@@ -25,15 +25,15 @@ namespace dcfs {
 
 SyncObjectGhost g_object;
 
-namespace {
-
-// Another request may change the object while a call waits.
 void TimePasses() {
   if (!Either("changed-meanwhile")) return;
   ++g_object.clock;
   g_object.last_change = g_object.clock;
   g_object.uncovered = true;
+  if (Either("a-write")) g_object.written_to = true;
 }
+
+namespace {
 
 // A status's code as it lies in memory (absl/status/status.h).
 constexpr uintptr_t Inlined(int code) {
@@ -43,18 +43,19 @@ constexpr uintptr_t Inlined(int code) {
 }  // namespace
 
 ObjectSnapshot BeginObjectSync(const Context &) {
-  return {.fills = {.seq = g_object.clock}, .seq = Any64("table-clock")};
+  return {.fills = {.seq = g_object.clock}, .seq = g_object.table_clock};
 }
 
 // Its descriptor is no number here: there is only the one.
 absl::StatusOr<FileDescriptor> OpenNode(Context &, InodeId id, int flags) {
   Check(id == kSyncedObject, "open-inode");
-  Check(!g_object.asked, "a-second-open");
   Check((flags & O_ACCMODE) == O_RDONLY, "open-flags");
   g_object.asked = true;
+  ++g_object.opens;
+  g_object.flags = flags;
   TimePasses();
-  if (!Either("open")) return FileDescriptor();
-  g_object.unopened = true;
+  g_object.unopened = Either("open");
+  if (!g_object.unopened) return FileDescriptor();
   g_object.may_be_gone = Either("may-be-gone");
   absl::Status failed = AnyErrno();
   // Forgotten, if its handle says ESTALE and it is known to be gone.
@@ -76,9 +77,13 @@ absl::Status FsyncFd(const FileDescriptor &, bool datasync) {
   g_object.fsynced = true;
   g_object.uncovered = false;
   g_object.runs = false;
+  uint64_t began = g_object.clock;
   TimePasses();
   g_object.synced = !Either("fsync");
-  if (g_object.synced) return absl::OkStatus();
+  if (g_object.synced) {
+    g_object.synced_at = began;
+    return absl::OkStatus();
+  }
   absl::Status failed = AnyErrno();
   g_object.error = StatusToErrno(failed);
   return failed;
@@ -87,7 +92,9 @@ absl::Status FsyncFd(const FileDescriptor &, bool datasync) {
 // Whether the kernel tells of a file's failed write once: of a regular file's
 // always, of a directory's on some filesystems.
 bool FsyncTellsOnce(const Context &, mode_t mode) {
-  return S_ISREG(mode) || (S_ISDIR(mode) && Either("a-directory-tells-once"));
+  g_object.tells_once =
+      S_ISREG(mode) || (S_ISDIR(mode) && Either("a-directory-tells-once"));
+  return g_object.tells_once;
 }
 
 absl::Status CheckStillRunning(Context &) {

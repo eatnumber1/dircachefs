@@ -10,5 +10,6 @@ BSD-3-Clause | copied permissive code, listed in third_party_files.txt
 ISC | copied permissive code, listed in third_party_files.txt
 0BSD | copied permissive code, listed in third_party_files.txt
 blessing | copied permissive code, listed in third_party_files.txt
-GPL-2.0-only | test-only patches to GPL code, listed with role test-only
+GPL-2.0-only | test-only patches to GPL code and code that is compiled with it, listed with role test-only
+GPL-2.0-only OR PolyForm-Noncommercial-1.0.0 | ours, test-only: stand-ins that a proof links with GPL code and another with dcfs (russ, 2026-12-26: "dual-license those as GPL and polyform")
 GPL-2.0-or-later | test-only patches to GPL code, listed with role test-only

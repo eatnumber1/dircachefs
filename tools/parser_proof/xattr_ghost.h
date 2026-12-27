@@ -7,6 +7,7 @@
 
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <string_view>
 
 #include "bedrock/capability_set.h"
@@ -38,8 +39,9 @@ inline constexpr size_t kLonger = 25;
 struct StoredXattr {
   ShortBytes name;
   ShortBytes value;
-  // Listed no more: a read of it finds none.
-  bool gone = false;
+  // Not 0: listed no more, and a read of it finds none. (A word, so that
+  // nothing here is padding.)
+  uint64_t gone = 0;
 };
 
 // A call that asks for a length (size 0) and the one that then reads: what the
@@ -63,6 +65,12 @@ struct XattrGhost {
   Sizing list_sizing = Sizing::kExact;
   Sizing value_sizing = Sizing::kExact;
   size_t raced = 0;
+  // Another request that changes the first xattr, whole, before the call
+  // `changes_at` (none: -1) or where AnotherMayChangeIt is asked after as many:
+  // into what, and whether it did.
+  int changes_at = -1;
+  StoredXattr then = {};
+  bool changed = false;
   // Whether a call failed so, for a value of which xattr; and whether a read
   // met more than its sizing had said.
   FailedCall failed = FailedCall::kNone;
@@ -87,6 +95,8 @@ Credentials XattrCaller();
 
 // Whether the call that is made now fails. Each stub of a call asks it once.
 bool XattrCallFails();
+// Where a call is made, or the cache asked: the other request, if it is due.
+void AnotherMayChangeIt();
 // The bytes of a known name.
 ShortBytes KnownName(std::string_view name);
 // Any bytes, `length` of them: a value's, or a name's, which has no NUL.

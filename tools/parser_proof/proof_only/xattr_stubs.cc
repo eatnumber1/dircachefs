@@ -70,7 +70,16 @@ ShortBytes KnownName(std::string_view name) {
   return known;
 }
 
-bool XattrCallFails() { return g_xattr.calls++ == g_xattr.failing; }
+void AnotherMayChangeIt() {
+  if (g_xattr.changed || g_xattr.calls != g_xattr.changes_at) return;
+  g_xattr.xattrs[0] = g_xattr.then;
+  g_xattr.changed = true;
+}
+
+bool XattrCallFails() {
+  AnotherMayChangeIt();
+  return g_xattr.calls++ == g_xattr.failing;
+}
 
 int AnyError() {
   int error = static_cast<int>(Any32("error"));
@@ -174,12 +183,15 @@ absl::StatusOr<size_t> ListOfNames(std::string_view path,
   size_t length = 0;
   std::span<const StoredXattr> all =
       std::span(g_xattr.xattrs).first(g_xattr.count);
-  for (const StoredXattr &xattr : all) length += xattr.name.length + 1;
+  for (const StoredXattr &xattr : all) {
+    if (xattr.gone == 0) length += xattr.name.length + 1;
+  }
   if (size == 0) return Sized(length, g_xattr.list_sizing);
   if (length > size) return DoesNotFit();
   std::span<signed char> out = SpanOf(list, size);
   size_t at = 0;
   for (const StoredXattr &xattr : all) {
+    if (xattr.gone != 0) continue;
     CopyBytes(xattr.name.view(), out.subspan(at));
     at += xattr.name.length;
     out[at++] = 0;
@@ -204,7 +216,7 @@ absl::StatusOr<size_t> BackingGetxattr(std::string_view path,
       dcfs::g_xattr.failed_xattr = i;
       return ErrnoToStatus(dcfs::g_xattr.error, "");
     }
-    if (xattr.gone) return ErrnoToStatus(ENODATA, "");
+    if (xattr.gone != 0) return ErrnoToStatus(ENODATA, "");
     size_t length = xattr.value.length;
     if (size == 0) {
       return dcfs::Sized(length, i == dcfs::g_xattr.raced
@@ -226,7 +238,7 @@ namespace dcfs {
 
 // NOLINTEND(misc-use-internal-linkage)
 
-// Refused, or the body once as the caller (harness_run_as_caller.cc).
+// Refused, or the body once as the caller (dcfs/as_caller_test.cc).
 absl::Status RunAsCaller(const Credentials &caller, CapabilitySet required,
                          RootCapabilities root,
                          absl::FunctionRef<void()> body) {

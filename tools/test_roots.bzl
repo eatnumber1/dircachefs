@@ -38,11 +38,13 @@ TEST_ROOT_PACKAGES = [
     "tools/dedup",
     "tools/diff_coverage",
     "tools/fuse_extract",
+    "tools/kernel_proof",
     "tools/licence_use",
     "tools/parser_proof",
     "tools/mutation",
     "tools/release",
     "tools/sbom",
+    "tools/sqlite_proof",
     "tools/style",
     "tools/warnings",
 ]

@@ -13,3 +13,11 @@ third_party/pynfs/0001-no-rpc-timeout.patch | GPL-2.0-only | test-only | patches
 third_party/pjdfstest/0001-linux-portability.patch | BSD-2-Clause | test-only | patches tests/conf and tests/misc.sh of pjdfstest (COPYING, two clauses)
 third_party/liburing/0001-absolute-cc-for-configure.patch | Apache-2.0 | build | edits the BCR overlay BUILD.bazel of liburing, whose line 1 is SPDX Apache-2.0; the added lines are ours (PolyForm-Noncommercial-1.0.0), the context lines are the overlay's
 third_party/e2fsprogs/mke2fs.conf | GPL-2.0-only | test-only | e2fsprogs 1.47.4's misc/mke2fs.conf.in apart from a header comment of ours and one change (README.md); Debian's copyright file for e2fsprogs says GPL-2 for Files: * and the file has no header of its own
+tools/kernel_proof/credential_calls.cc | GPL-2.0-only OR PolyForm-Noncommercial-1.0.0 | test-only | ours: the stand-ins of the kernel's calls; russ, 2026-12-26: "Let's prove the stand-ins like you suggest, dual-license those as GPL and polyform, and then prove dcfs against the stand-ins"
+tools/kernel_proof/credential_calls.h | GPL-2.0-only OR PolyForm-Noncommercial-1.0.0 | test-only | ours, as credential_calls.cc
+tools/kernel_proof/harness_credential_calls.cc | GPL-2.0-only OR PolyForm-Noncommercial-1.0.0 | test-only | ours: linked with the kernel's code in the proof of the stand-ins, as credential_calls.cc
+tools/kernel_proof/kernel_glue.h | GPL-2.0-only OR PolyForm-Noncommercial-1.0.0 | test-only | ours: read by kernel_glue.c and by the harness
+tools/kernel_proof/kernel_glue.c | GPL-2.0-only | test-only | ours: compiled as a file of the kernel, with its headers, for the proofs of tools/kernel_proof alone
+third_party/lkl/0001-linux-6.12.patch | GPL-2.0-only | test-only | patches arch/lkl (Linux Kernel Library) and headers of Linux 6.12, both GPL-2.0; the hunks for the headers are LKL's own or follow them
+third_party/lkl/0001-linux-6.18.patch | GPL-2.0-only | test-only | patches arch/lkl (Linux Kernel Library) and headers of Linux 6.18, both GPL-2.0; the hunks for the headers are LKL's own or follow them
+third_party/lkl/0001-linux-7.3.patch | GPL-2.0-only | test-only | patches arch/lkl (Linux Kernel Library) and headers of Linux 7.3, both GPL-2.0; the hunks for the headers are LKL's own or follow them

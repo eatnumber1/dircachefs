@@ -569,8 +569,8 @@ class SupervisorTest(unittest.TestCase):
         startup = ["--output_base=%s-coverage" % base, "--max_idle_secs=5400"]
         links = "--symlink_prefix=bazel-coverage-"
         for where, args, seen in (
-                (top, ["coverage", "--config=presubmit", "//..."],
-                 [*startup, "coverage", links, "--config=presubmit",
+                (top, ["coverage", "--config=fast", "//..."],
+                 [*startup, "coverage", links, "--config=fast",
                   "//..."]),
                 (top / "tools", ["coverage", "--nobuild", "--", "//x"],
                  [*startup, "coverage", links, "--nobuild", "--", "//x"]),
@@ -721,7 +721,7 @@ class SupervisorTest(unittest.TestCase):
         executable, log = self.logging_client()
         for args in (["test", "--test_timeout=900", "//x"],
                      ["test", "--test_timeout", "900", "//x"],
-                     ["--output_base=/x", "test", "--config=presubmit",
+                     ["--output_base=/x", "test", "--config=fast",
                       "--test_timeout=60,300,900,3600", "//x"],
                      ["coverage", "//x", "--test_timeout=900"]):
             with self.subTest(args=args):

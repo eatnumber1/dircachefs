@@ -104,7 +104,7 @@ absl::StatusOr<FileRun> RunFile(std::string_view dir, std::string_view file) {
   std::vector<std::string> argv = {testfixture,
                                    absl::StrCat(kRoot, "/sqlite/test/", file)};
   // The library Tcl would find at /usr/lib/tcl8.6 in the image, as the image
-  // is not the root here (tcl_library of mkxfstests_rootfs.py).
+  // is not the root here (guest_rootfs.h).
   std::vector<std::pair<std::string, std::string>> environment = {
       {"TCL_LIBRARY", absl::StrCat(kRoot, "/usr/lib/tcl8.6")}};
   ASSIGN_OR_RETURN(struct timespec before,

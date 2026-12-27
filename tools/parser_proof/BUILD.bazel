@@ -10,12 +10,14 @@
 # x86-64, and elsewhere (arm64) the proofs are skipped as incompatible.
 load("@bazel_skylib//rules:write_file.bzl", "write_file")
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
-load("//bedrock/proof:verdict_test.bzl", "verdict_test")
+load("//bedrock/proof:crux.bzl", "SETGROUPS_REWRITE")
+load("//bedrock/proof:verdict_test.bzl", "plant_source", "verdict_test")
 load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
 load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
 load("//tools:style_checks.bzl", "style_findings_here")
 load("//tools:tree_files.bzl", "tree_files")
 load(":acl_proofs.bzl", "acl_proof")
+load(":linked_licences.bzl", "linked_licences_tests")
 load(
     ":proofs.bzl",
     "call_proof",
@@ -29,6 +31,12 @@ load(":text_proofs.bzl", "text_proof")
 tree_files()
 
 package(default_testonly = True)
+
+# heap_canaries, for the proofs there.
+exports_files(
+    ["proof_only/harness_heap.cc"],
+    visibility = ["//tools/sqlite_proof:__pkg__"],
+)
 
 # The expectation of each decoded request (expectations.h), for the proofs.
 cc_library(
@@ -829,8 +837,10 @@ canary(
 # proved, up to what bounds, and what is not covered.
 cc_library(
     name = "io_ghost",
+    visibility = ["//tools/sqlite_proof:__pkg__"],
     hdrs = ["io_ghost.h"],
     deps = [
+        "//tools/kernel_proof:credential_calls",
         "@absl//absl/base:nullability",
         "@absl//absl/status",
     ],
@@ -839,19 +849,98 @@ cc_library(
 # The system calls (io_stubs.cc).
 cc_library(
     name = "io_stubs",
+    visibility = ["//tools/sqlite_proof:__pkg__"],
     srcs = ["proof_only/io_stubs.cc"],
     deps = [
         "//bedrock/proof:crucible",
         ":io_ghost",
         "//bedrock:backing_syscalls",
-        "//bedrock:capability_set",
-        "//bedrock:credentials",
         "//bedrock:span_of",
         "//bedrock:status",
-        "//bedrock:syscalls",
         "@absl//absl/base:nullability",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
+    ],
+)
+
+# The credential calls (credential_stubs.cc), over the stand-ins that
+# //tools/kernel_proof proves.
+cc_library(
+    name = "credential_stubs",
+    srcs = ["proof_only/credential_stubs.cc"],
+    deps = [
+        ":io_ghost",
+        ":real_thread",
+        "//bedrock:span_of",
+        "//bedrock:status",
+        "//tools/kernel_proof:credential_calls",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+    ],
+)
+
+# A test that is a proof as well (proved_test.h). A proof links the headers
+# alone, and stubs over them; the native test links the _native libraries too.
+cc_library(
+    name = "proved_test",
+    hdrs = ["proved_test.h"],
+    visibility = ["//dcfs:__pkg__"],
+    deps = [
+        "@absl//absl/base:nullability",
+        "@absl//absl/functional:function_ref",
+        "@googletest//:gtest",
+    ],
+)
+
+cc_library(
+    name = "proved_test_native",
+    srcs = ["proved_test_native.cc"],
+    visibility = ["//dcfs:__pkg__"],
+    deps = [
+        ":proved_test",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/base:nullability",
+        "@absl//absl/container:btree",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+    ],
+)
+
+cc_test(
+    name = "proved_test_native_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["proved_test_native_test.cc"],
+    deps = [
+        ":proved_test",
+        ":proved_test_native",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/strings:str_format",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
+    name = "real_thread",
+    hdrs = ["real_thread.h"],
+    visibility = ["//dcfs:__pkg__"],
+    deps = ["//tools/kernel_proof:credential_calls"],
+)
+
+cc_library(
+    name = "real_thread_native",
+    srcs = ["real_thread_native.cc"],
+    visibility = ["//dcfs:__pkg__"],
+    deps = [
+        ":real_thread",
+        "//bedrock:capability_set",
+        "//bedrock:syscalls",
+        "//tools/kernel_proof:credential_calls",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@googletest//:gtest",
     ],
 )
 
@@ -869,86 +958,306 @@ cc_library(
     ],
 )
 
+# The PROVED_TEST of RunAsCaller, in the test of as_caller.h.
+AS_CALLER_TEST_ENTRY = (
+    "proof_RunAsCallerTest_" +
+    "TheBodyRunsAsTheCallerOrNotAtAllAndRootIsBack"
+)
+
+AS_CALLER_TEST_DEPS = [
+    ":proved_test",
+    ":real_thread",
+    "//bedrock:status",
+    "//bedrock/testonly:assert_ok_and_assign",
+    "//dcfs:exit_status",
+    "//tools/kernel_proof:credential_calls",
+    "@absl//absl/log",
+    "@absl//absl/status:status_matchers",
+    "@googletest//:gtest",
+]
+
 call_proof(
     name = "run_as_caller",
-    source = "proof_only/harness_run_as_caller.cc",
+    source = "//dcfs:as_caller_test.cc",
     src = "as_caller.cc",
+    deps = AS_CALLER_TEST_DEPS,
+    entry = AS_CALLER_TEST_ENTRY,
+    rewrite = SETGROUPS_REWRITE,
+    sometimes = [
+        "answer.ok()",
+        "!answer.ok()",
+    ],
+    last = [":credential_stubs"],
     plants = [
         (
             "uid_not_taken",
-            "body-uid",
+            "'body.fsuid == caller.uid'",
             "  RETURN_IF_ERROR(syscalls::setfsuid(caller.uid));\n",
             "",
         ),
         (
             "gid_not_taken",
-            "body-gid",
+            "'body.fsgid == caller.gid'",
             "  RETURN_IF_ERROR(syscalls::setfsgid(caller.gid));\n",
             "",
         ),
         (
             "groups_not_taken",
-            "body-group",
+            "'body.group == group'",
             "  RETURN_IF_ERROR(syscalls::setgroups(caller.groups));\n",
             "",
         ),
         (
             "umask_not_taken",
-            "body-umask",
+            "'body.umask == caller.umask'",
             "syscalls::umask(caller.umask)",
             "syscalls::umask(0)",
         ),
         (
             "refused_step_passed_over",
-            "body-after-a-refused-step",
+            "'body.effective == effective'",
             "      RETURN_IF_ERROR(syscalls::capset(over));\n",
             "      static_cast<void>(syscalls::capset(over).ok());\n",
         ),
         (
             "setfcap_not_kept",
-            "body-capabilities",
+            "'body.effective == effective'",
             "  effective.Add(CAP_SETFCAP);\n",
             "",
         ),
         (
             "fowner_left",
-            "body-capabilities",
+            "'body.effective == effective'",
             "    if (caller.lacks_cap_fowner) effective.Remove(CAP_FOWNER);\n",
             "",
         ),
         (
             "fowner_alone_passed_over",
-            "body-capabilities",
+            "'body.effective == effective'",
             "  if (caller.uid != 0 || caller.lacks_cap_fowner ||\n",
             "  if (caller.uid != 0 ||\n",
         ),
         (
+            "sys_resource_left",
+            "'body.effective == effective'",
+            "    if (caller.lacks_cap_sys_resource) " +
+            "effective.Remove(CAP_SYS_RESOURCE);\n",
+            "",
+        ),
+        (
+            "sys_resource_alone_passed_over",
+            "'body.effective == effective'",
+            "      caller.lacks_cap_sys_resource || root",
+            "      root",
+        ),
+        (
             "fsgid_not_restored",
-            "after-ids",
+            "'after.fsgid == daemon.fsgid'",
             "  ExitIfNotRestored(syscalls::setfsgid(0));\n",
             "",
         ),
         (
             "groups_read_wrong",
-            "after-group",
+            "'after.group == daemon.group'",
             "  return std::vector<gid_t>(read.begin(), read.end());",
             "  return std::vector<gid_t>(read.size());",
         ),
         (
             "capabilities_not_put_back",
-            "after-capabilities",
+            "'after.effective == daemon.effective'",
             "        put_back = sets;\n",
             "",
         ),
         (
             "failed_step_back_passed_over",
-            "return-after-a-refused-step-back",
+            "'after.group == daemon.group'",
             "  if (!restored.ok()) ExitAfterFailedCredentialRestore(restored);",
             "  if (restored.code() == absl::StatusCode::kInternal) " +
             "ExitAfterFailedCredentialRestore(restored);",
         ),
+        (
+            "refusals_errno_lost",
+            "'answer.ok() || !valid || error == FirstRefusal()'",
+            "      RETURN_IF_ERROR(syscalls::capset(over));\n",
+            "      if (!syscalls::capset(over).ok()) " +
+            "return absl::InternalError(\"\");\n",
+        ),
+        (
+            "a_refusal_of_dcfs_own_making",
+            "'answer.ok() || !valid || error == FirstRefusal()'",
+            "      RETURN_IF_ERROR(syscalls::capset(over));\n",
+            "      over.permitted = {};\n" +
+            "      RETURN_IF_ERROR(syscalls::capset(over));\n",
+        ),
+        (
+            "an_id_that_is_none_taken",
+            "'valid || !answer.ok()'",
+            "  RETURN_IF_ERROR(syscalls::setfsuid(caller.uid));\n",
+            "  static_cast<void>(syscalls::setfsuid(caller.uid).ok());\n",
+        ),
+        (
+            "body_run_twice",
+            "'bodies.runs == answer.ok() ? 1 : 0'",
+            "  body();\n",
+            "  body();\n  body();\n",
+        ),
+        (
+            "umask_not_restored",
+            "'after.umask == daemon.umask'",
+            "    syscalls::umask(saved_umask);\n",
+            "    static_cast<void>(saved_umask);\n",
+        ),
+        (
+            "fsuid_not_restored",
+            "'after.fsuid == daemon.fsuid'",
+            "  ExitIfNotRestored(syscalls::setfsuid(0));\n",
+            "",
+        ),
+        (
+            "exit_after_a_step_back_that_took",
+            "exit-without-a-refusal",
+            "  if (!restored.ok()) ExitAfterFailedCredentialRestore(restored);",
+            "  if (restored.code() != absl::StatusCode::kInternal) " +
+            "ExitAfterFailedCredentialRestore(restored);",
+        ),
     ],
 )
+
+# A break in the wrappers of the calls (bedrock/syscalls.cc), which the proof of
+# RunAsCaller runs as they are.
+[
+    [
+        plant_source(
+            name = "run_as_caller_wrapper_plant_%s_plant" % plant,
+            src = "//bedrock:syscalls.cc",
+            substitutions = {old: new},
+        ),
+        cc_library(
+            name = "run_as_caller_wrapper_plant_%s_plant_lib" % plant,
+            srcs = [":run_as_caller_wrapper_plant_%s_plant" % plant],
+            deps = ["//bedrock:syscalls"],
+            target_compatible_with = HOST_ONLY_COMPATIBLE,
+        ),
+        call_run(
+            name = "run_as_caller_wrapper_plant_" + plant,
+            plants = [":run_as_caller_wrapper_plant_%s_plant_lib" % plant],
+            rewrite = SETGROUPS_REWRITE,
+            source = "//dcfs:as_caller_test.cc",
+            defines = ["DCFS_PROOF"],
+            deps = AS_CALLER_TEST_DEPS,
+            entry = AS_CALLER_TEST_ENTRY,
+            last = [":credential_stubs"],
+        ),
+        verdict_test(
+            "run_as_caller_wrapper_plant_%s_canary_test" % plant,
+            "run_as_caller_wrapper_plant_" + plant,
+            ["found", what],
+        ),
+    ]
+    for plant, what, old, new in [
+        (
+            "an_fsuid_that_did_not_take",
+            "'body.fsuid == caller.uid'",
+            "  if (fsuid() != uid) {\n",
+            "  if (fsuid() != uid && uid == 0) {\n",
+        ),
+        (
+            "the_high_capabilities_lost",
+            "'body.effective == effective'",
+            "    size_t shift = 32 * i;\n",
+            "    size_t shift = 0 * i;\n",
+        ),
+    ]
+]
+
+# absl::StrFormat, whose texts nothing decides by.
+cc_library(
+    name = "format_stub",
+    srcs = ["proof_only/format_stub.cc"],
+    deps = ["@absl//absl/base:nullability"],
+)
+
+# The proofs of dcfs/time_convert_test.cc, which gtest does not run.
+[
+    call_proof(
+        name = "time_convert_" + name,
+        source = "//dcfs:time_convert_test.cc",
+        src = "time_convert.cc",
+        stubs = [":format_stub"],
+        replaced = [
+            "_ZN4absl12lts_2026081719str_format_internal10FormatPackENS1_" +
+            "21UntypedFormatSpecImplENS0_4SpanIKNS1_13FormatArgImplEEE",
+        ],
+        deps = [
+            ":proved_test",
+            "//dcfs:time_convert",
+            "@absl//absl/base:nullability",
+            "@absl//absl/status:status_matchers",
+            "@absl//absl/time",
+            "@googletest//:gtest",
+        ],
+        entry = "proof_TimeConvertProof_" + entry,
+        plants = plants,
+        sometimes = sometimes,
+    )
+    for name, entry, sometimes, plants in [
+        (
+            "round_trip",
+            "ATimespecRoundTripsExactlyOrIsRefused",
+            ["time.ok()", "!time.ok()"],
+            [
+                (
+                    "a_billion_taken",
+                    "'time.ok() == IsValid(in)'",
+                    "ts.tv_nsec >= kNanosPerSecond",
+                    "ts.tv_nsec > kNanosPerSecond",
+                ),
+                (
+                    "microseconds_kept",
+                    "'out->tv_nsec == in.tv_nsec'",
+                    "absl::Nanoseconds(ts.tv_nsec)",
+                    "absl::Microseconds(ts.tv_nsec / 1000)",
+                ),
+                (
+                    "seconds_cut_to_32_bits",
+                    "'out->tv_sec == in.tv_sec'",
+                    "absl::FromUnixSeconds(ts.tv_sec)",
+                    "absl::FromUnixSeconds(static_cast<int32_t>(ts.tv_sec))",
+                ),
+                # The text is formatted, as crux cannot tell the error of a
+                # literal, a pointer, from OK.
+                (
+                    "a_time_before_the_epoch_refused",
+                    "out.ok()",
+                    "  return absl::ToTimespec(time);\n",
+                    "  if (time < absl::UnixEpoch()) {\n" +
+                    "    return absl::InvalidArgumentError(" +
+                    "absl::StrFormat(\"%d\", 0));\n  }\n" +
+                    "  return absl::ToTimespec(time);\n",
+                ),
+            ],
+        ),
+        (
+            "order",
+            "TimesAreInTheOrderOfTheirTimespecs",
+            ["same", "less"],
+            [
+                (
+                    "microseconds_kept",
+                    "'*time_a == *time_b == same'",
+                    "absl::Nanoseconds(ts.tv_nsec)",
+                    "absl::Microseconds(ts.tv_nsec / 1000)",
+                ),
+                (
+                    "nanoseconds_backwards",
+                    "'*time_a < *time_b == less'",
+                    "+ absl::Nanoseconds(ts.tv_nsec)",
+                    "- absl::Nanoseconds(ts.tv_nsec)",
+                ),
+            ],
+        ),
+    ]
+]
 
 # What the writes' proofs replace beside replaced_names.txt.
 RUN_AS_CALLER = (
@@ -1025,6 +1334,387 @@ call_proof(
             "    if (n == 0) return ErrnoToStatus(EIO, " +
             "\"a write of no bytes\");",
             "    if (n == 0) break;",
+        ),
+    ],
+)
+
+# One call on an open file (calls_stubs.cc).
+cc_library(
+    name = "calls_ghost",
+    hdrs = ["calls_ghost.h"],
+    deps = [
+        "//dcfs:as_caller",
+        "@llvm-raw//:c++_proof",
+    ],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+)
+
+cc_library(
+    name = "calls_stubs",
+    srcs = ["proof_only/calls_stubs.cc"],
+    deps = [
+        ":calls_ghost",
+        ":io_ghost",
+        "//bedrock:backing_syscalls",
+        "//bedrock:capability_set",
+        "//bedrock:credentials",
+        "//bedrock:span_of",
+        "//bedrock:syscalls",
+        "//dcfs:as_caller",
+        "@absl//absl/base:nullability",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@llvm-raw//:c++_proof",
+    ],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+)
+
+CALLS_DEPS = [
+    ":calls_ghost",
+    "//bedrock/proof:crucible",
+]
+
+CALLS_STUBS = [
+    "_ZN4dcfs11RunAsCallerERKN7bedrock11CredentialsENS0_13CapabilitySetENS_" +
+    "16RootCapabilitiesEN4absl12lts_2026081711FunctionRefIFvvEEE",
+    "_ZN7bedrock12BackingPreadERKNS_14FileDescriptorEPvml",
+    "_ZN7bedrock16BackingFallocateERKNS_14FileDescriptorEill",
+    "_ZN7bedrock20BackingCopyFileRangeERKNS_14FileDescriptorElS2_lmj",
+    "_ZN7bedrock8syscalls12call_with_fdERKNS_14FileDescriptorEN4absl12lts_2" +
+    "026081711FunctionRefIFiiEEENSt3__117basic_string_viewIcNS9_11char_trai" +
+    "tsIcEEEE",
+]
+
+call_proof(
+    name = "call_read_file",
+    source = "proof_only/harness_calls.cc",
+    src = "backing.cc",
+    defines = ["CALL=kRead"],
+    stubs = [":calls_stubs"],
+    replaced = CALLS_STUBS,
+    deps = CALLS_DEPS,
+    plants = [
+        (
+            "place_not_moved",
+            "another-place",
+            "    offset += static_cast<off_t>(n);\n" +
+            "  }\n" +
+            "  return std::string(buf.data()",
+            "  }\n" +
+            "  return std::string(buf.data()",
+        ),
+        (
+            "read_past_the_end",
+            "read-after-the-end",
+            "    ASSIGN_OR_RETURN(size_t n,\n" +
+            "                     BackingPread(fd, rest.data(), " +
+            "rest.size(), offset));\n" +
+            "    if (n == 0) break;  // EOF short of `size`.\n",
+            "    ASSIGN_OR_RETURN(size_t n,\n" +
+            "                     BackingPread(fd, rest.data(), " +
+            "rest.size(), offset));\n",
+        ),
+        (
+            "one_read_alone",
+            "short-of-the-end",
+            "  while (!rest.empty()) {\n" +
+            "    ASSIGN_OR_RETURN(size_t n,\n" +
+            "                     BackingPread(fd, rest.data(), " +
+            "rest.size(), offset));\n" +
+            "    if (n == 0) break;  // EOF short of `size`.\n",
+            "  for (bool first = true; first && !rest.empty(); first = " +
+            "false) {\n" +
+            "    ASSIGN_OR_RETURN(size_t n,\n" +
+            "                     BackingPread(fd, rest.data(), " +
+            "rest.size(), offset));\n" +
+            "    if (n == 0) break;  // EOF short of `size`.\n",
+        ),
+        (
+            "half_of_it_told",
+            "another-size",
+            "std::string(buf.data(), size - rest.size());",
+            "std::string(buf.data(), (size - rest.size()) / 2);",
+        ),
+        (
+            "error_told_as_the_end",
+            "another-errno",
+            "    ASSIGN_OR_RETURN(size_t n,\n" +
+            "                     BackingPread(fd, rest.data(), " +
+            "rest.size(), offset));\n" +
+            "    if (n == 0) break;  // EOF short of `size`.\n",
+            "    size_t n =\n" +
+            "        BackingPread(fd, rest.data(), rest.size(), " +
+            "offset).value_or(0);\n" +
+            "    if (n == 0) break;\n",
+        ),
+    ],
+)
+
+call_proof(
+    name = "call_copy_file_range",
+    source = "proof_only/harness_calls.cc",
+    src = "backing.cc",
+    defines = ["CALL=kCopy"],
+    stubs = [":calls_stubs"],
+    replaced = CALLS_STUBS,
+    deps = CALLS_DEPS,
+    plants = [
+        (
+            "offsets_exchanged",
+            "another-copy",
+            "fd_in, off_in, fd_out, off_out, len, flags);\n" +
+            "  });",
+            "fd_in, off_out, fd_out, off_in, len, flags);\n" +
+            "  });",
+        ),
+        (
+            "without_the_capability",
+            "another-requirement",
+            "  return AsCallerKeepingCapFsetid(caller, [&] {\n" +
+            "    return BackingCopyFileRange(fd_in, off_in, fd_out, " +
+            "off_out, len, flags);\n" +
+            "  });\n",
+            "  return AsCaller(caller, [&] {\n" +
+            "    return BackingCopyFileRange(fd_in, off_in, fd_out, " +
+            "off_out, len, flags);\n" +
+            "  });\n",
+        ),
+        (
+            "as_root",
+            "not-as-the-caller",
+            "  return AsCallerKeepingCapFsetid(caller, [&] {\n" +
+            "    return BackingCopyFileRange(fd_in, off_in, fd_out, " +
+            "off_out, len, flags);\n" +
+            "  });\n",
+            "  if (caller.uid == 0) {\n" +
+            "    return BackingCopyFileRange(fd_in, off_in, fd_out, " +
+            "off_out, len, flags);\n" +
+            "  }\n" +
+            "  return AsCallerKeepingCapFsetid(caller, [&] {\n" +
+            "    return BackingCopyFileRange(fd_in, off_in, fd_out, " +
+            "off_out, len, flags);\n" +
+            "  });\n",
+        ),
+        (
+            "all_of_it_told",
+            "another-count-told",
+            "  return AsCallerKeepingCapFsetid(caller, [&] {\n" +
+            "    return BackingCopyFileRange(fd_in, off_in, fd_out, " +
+            "off_out, len, flags);\n" +
+            "  });\n",
+            "  return AsCallerKeepingCapFsetid(caller, [&]() -> " +
+            "absl::StatusOr<size_t> {\n" +
+            "    RETURN_IF_ERROR(\n" +
+            "        BackingCopyFileRange(fd_in, off_in, fd_out, " +
+            "off_out, len, flags)\n" +
+            "            .status());\n" +
+            "    return len;\n" +
+            "  });\n",
+        ),
+    ],
+)
+
+call_proof(
+    name = "call_fallocate_file",
+    source = "proof_only/harness_calls.cc",
+    src = "backing.cc",
+    defines = ["CALL=kFallocate"],
+    stubs = [":calls_stubs"],
+    replaced = CALLS_STUBS,
+    deps = CALLS_DEPS,
+    plants = [
+        (
+            "length_as_the_place",
+            "another-fallocate",
+            "BackingFallocate(fd, mode, offset, length)",
+            "BackingFallocate(fd, mode, length, offset)",
+        ),
+        (
+            "without_the_capability",
+            "another-requirement",
+            "  return AsCallerKeepingCapFsetid(\n" +
+            "      caller, [&] { return BackingFallocate(fd, mode, " +
+            "offset, length); });\n",
+            "  return AsCaller(\n" +
+            "      caller, [&] { return BackingFallocate(fd, mode, " +
+            "offset, length); });\n",
+        ),
+    ],
+)
+
+call_proof(
+    name = "call_ioctl_as_root",
+    source = "proof_only/harness_calls.cc",
+    src = "backing.cc",
+    defines = ["CALL=kIoctl"],
+    stubs = [":calls_stubs"],
+    replaced = CALLS_STUBS,
+    deps = CALLS_DEPS,
+    plants = [
+        (
+            "buffer_not_zeroed",
+            "another-input",
+            "      std::max<size_t>({in.size(), out_size, " +
+            "FSLABEL_MAX}), '\\0');\n",
+            "      std::max<size_t>({in.size(), out_size, " +
+            "FSLABEL_MAX}), ' ');\n",
+        ),
+        (
+            "zeros_told",
+            "other-bytes",
+            "  RETURN_IF_ERROR(BackingIoctl(fd, cmd, " +
+            "buf.data()).status());\n" +
+            "  return std::string(buf.data(), out_size);\n",
+            "  RETURN_IF_ERROR(BackingIoctl(fd, cmd, " +
+            "buf.data()).status());\n" +
+            "  return std::string(out_size, '\\0');\n",
+        ),
+        (
+            "failure_told_as_done",
+            "another-errno",
+            "  RETURN_IF_ERROR(BackingIoctl(fd, cmd, " +
+            "buf.data()).status());\n" +
+            "  return std::string(buf.data(), out_size);\n",
+            "  BackingIoctl(fd, cmd, " +
+            "buf.data()).status().IgnoreError();\n" +
+            "  return std::string(buf.data(), out_size);\n",
+        ),
+    ],
+)
+
+call_proof(
+    name = "call_ioctl_as_caller",
+    source = "proof_only/harness_calls.cc",
+    src = "backing.cc",
+    defines = ["CALL=kIoctlAsCaller"],
+    stubs = [":calls_stubs"],
+    replaced = CALLS_STUBS,
+    deps = CALLS_DEPS,
+    plants = [
+        (
+            "input_left_out",
+            "another-input",
+            "  absl::c_copy(in, buf.begin());\n" +
+            "  return buf;\n",
+            "  return buf;\n",
+        ),
+        (
+            "as_root",
+            "not-as-the-caller",
+            "  return AsCaller(caller, [&] { return IoctlFd(fd, cmd, " +
+            "in, out_size); });\n",
+            "  if (caller.uid == 0) return IoctlFd(fd, cmd, in, " +
+            "out_size);\n" +
+            "  return AsCaller(caller, [&] { return IoctlFd(fd, cmd, " +
+            "in, out_size); });\n",
+        ),
+    ],
+)
+
+call_proof(
+    name = "call_set_flags",
+    source = "proof_only/harness_calls.cc",
+    src = "backing.cc",
+    defines = ["CALL=kSetFlags"],
+    stubs = [":calls_stubs"],
+    replaced = CALLS_STUBS,
+    deps = CALLS_DEPS,
+    plants = [
+        (
+            "all_of_roots_capabilities",
+            "another-root",
+            "RootCapabilities::kTheDaemonsButItsOwnSysResource",
+            "RootCapabilities::kTheDaemons",
+        ),
+        (
+            "another_request",
+            "another-ioctl",
+            "IoctlFd(fd, FS_IOC_SETFLAGS, in, out_size)",
+            "IoctlFd(fd, FS_IOC_GETFLAGS, in, out_size)",
+        ),
+    ],
+)
+
+call_proof(
+    name = "call_filesystem_ioctl",
+    source = "proof_only/harness_calls.cc",
+    src = "backing.cc",
+    defines = ["CALL=kFilesystemIoctl"],
+    stubs = [":calls_stubs"],
+    replaced = CALLS_STUBS,
+    deps = CALLS_DEPS,
+    plants = [
+        (
+            "capabilities_of_the_daemon",
+            "another-root",
+            "      caller, CapabilitySet(), " +
+            "RootCapabilities::kItsOwn,\n" +
+            "      [&]() -> absl::StatusOr<IoctlAnswer> {\n",
+            "      caller, CapabilitySet(), " +
+            "RootCapabilities::kTheDaemons,\n" +
+            "      [&]() -> absl::StatusOr<IoctlAnswer> {\n",
+        ),
+        (
+            "failure_told_as_done",
+            "another-result",
+            "            .result = done.ok() ? 0 : " +
+            "-StatusToErrno(done.status()),\n" +
+            "            .out = std::string(buf.data(), out_size)};\n",
+            "            .result = done.ok() ? 0 : 0,\n" +
+            "            .out = std::string(buf.data(), out_size)};\n",
+        ),
+        (
+            "input_told",
+            "other-bytes",
+            "            .out = std::string(buf.data(), out_size)};\n",
+            "            .out = std::string(in.data(), out_size)};\n",
+        ),
+        (
+            "zeros_told",
+            "other-bytes",
+            "            .result = done.ok() ? 0 : " +
+            "-StatusToErrno(done.status()),\n" +
+            "            .out = std::string(buf.data(), out_size)};\n",
+            "            .result = done.ok() ? 0 : " +
+            "-StatusToErrno(done.status()),\n" +
+            "            .out = std::string(out_size, '\\0')};\n",
+        ),
+    ],
+)
+
+call_proof(
+    name = "call_stop_filesystem",
+    source = "proof_only/harness_calls.cc",
+    src = "backing.cc",
+    defines = ["CALL=kStop"],
+    stubs = [":calls_stubs"],
+    replaced = CALLS_STUBS,
+    deps = CALLS_DEPS,
+    plants = [
+        (
+            "flag_of_zero_unread",
+            "another-address",
+            "fd, flag.has_value() ? &*flag : nullptr);",
+            "fd, flag.value_or(0) != 0 ? &*flag : nullptr);",
+        ),
+        (
+            "capabilities_of_the_daemon",
+            "another-root",
+            "  return AsCallerRaising(caller, CapabilitySet(), " +
+            "RootCapabilities::kItsOwn,\n" +
+            "                         [&]() -> absl::StatusOr<int> {",
+            "  return AsCallerRaising(caller, CapabilitySet(), " +
+            "RootCapabilities::kTheDaemons,\n" +
+            "                         [&]() -> absl::StatusOr<int> {",
+        ),
+        (
+            "errno_not_negative",
+            "another-result",
+            "return done.ok() ? 0 : -StatusToErrno(done.status());\n" +
+            "                         });",
+            "return done.ok() ? 0 : StatusToErrno(done.status());\n" +
+            "                         });",
         ),
     ],
 )
@@ -1957,6 +2647,15 @@ text_proof(
     ],
 )
 
+# One byte more: slower, so the breaks are planted above.
+text_proof(
+    name = "escape_3_bytes",
+    source = "proof_only/harness_escape.cc",
+    defines = ["MOST_BYTES=3"],
+    lib = "//bedrock:escape",
+    src = "//bedrock:escape.cc",
+)
+
 # Texts for which the answer outgrows the string's own bytes.
 text_proof(
     name = "escape_long",
@@ -2059,6 +2758,56 @@ text_proof(
             "path-round-trip",
             "                  (field[i + 3] - '0');\n",
             "                  0;\n",
+        ),
+    ],
+)
+
+text_proof(
+    name = "maps_line",
+    source = "proof_only/harness_maps_line.cc",
+    defines = ["MOST_BYTES=4"],
+    last = [":exact_memory_stubs"],
+    deps = ["//bedrock/proof:crucible"],
+    lib = "//dcfs:mount_holders",
+    src = "//dcfs:mount_holders.cc",
+    plants = [
+        (
+            "a_field_past_the_last",
+            "memory",
+            "if (fields.size() <= kDeviceField) return false;",
+            "if (fields.size() < kDeviceField) return false;",
+        ),
+        (
+            "a_short_line_taken",
+            "maps-short",
+            "if (fields.size() <= kDeviceField) return false;",
+            "if (fields.size() <= kDeviceField) return connection == 0;",
+        ),
+        (
+            "a_decimal_minor",
+            "maps-device",
+            "absl::SimpleHexAtoi(device[1], &minor)",
+            "absl::SimpleAtoi(device[1], &minor)",
+        ),
+        (
+            "any_major",
+            "maps-device",
+            "&minor) && major == 0 &&",
+            "&minor) &&",
+        ),
+        (
+            "a_third_number",
+            "maps-device",
+            "device.size() == 2 &&",
+            "device.size() >= 2 &&",
+        ),
+        # Only a line with a field after the device finds it, and only the
+        # devices of the kernel's lengths have one.
+        (
+            "the_last_field",
+            "maps-device",
+            "absl::StrSplit(fields[kDeviceField], ':')",
+            "absl::StrSplit(fields.back(), ':')",
         ),
     ],
 )
@@ -2810,6 +3559,1205 @@ call_proof(
             "  auto [apply_real, apply_opath] = RemoveXattrOps(caller, " +
             "name.substr(1));\n" +
             "  return ApplyXattrOpOn(",
+        ),
+    ],
+)
+
+cc_library(
+    name = "xattr_record_ghost",
+    hdrs = ["xattr_record_ghost.h"],
+    deps = [":xattr_ghost"],
+)
+
+cc_library(
+    name = "xattr_record_stubs",
+    srcs = ["proof_only/xattr_record_stubs.cc"],
+    deps = [
+        ":io_ghost",
+        ":xattr_change_ghost",
+        ":xattr_ghost",
+        ":xattr_record_ghost",
+        "//dcfs:backing",
+        "//dcfs:context",
+        "//dcfs:metadata_cache",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+    ],
+    alwayslink = True,
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+)
+
+XATTR_RECORD_NOT_INLINED = XATTR_CHANGE_NOT_INLINED + [
+    ("_ZN4dcfs12WarnUncachedERNS_7ContextElRKN4absl12lts_202608176StatusENSt" +
+     "3__117basic_string_viewIcNS7_11char_traitsIcEEEE"),
+    ("_ZN4dcfs16AnswerUnrecordedERNS_7ContextElNSt3__117basic_string_viewIcN" +
+     "S2_11char_traitsIcEEEERKN4absl12lts_202608176StatusE"),
+]
+
+# (OpenNode is in both.)
+XATTR_RECORD_REPLACED = (XATTR_CHANGE_REPLACED +
+                         XATTR_RECORD_NOT_INLINED[1:] + [
+    "_ZN4absl12lts_2026081712log_internal10LogMessage13WithVerbosityEi",
+    ("_ZN4absl12lts_2026081712log_internal10LogMessage19CopyToEncodedBuffe" +
+     "rILNS2_10StringTypeE1EEEvNSt3__117basic_string_viewIcNS5_11char_trai" +
+     "tsIcEEEE"),
+    "_ZN4absl12lts_2026081712log_internal10LogMessageC1EPKciNS2_10WarningTagE",
+    "_ZN4absl12lts_2026081712log_internal10LogMessageC1EPKciNS2_7InfoTagE",
+    ("_ZN4absl12lts_2026081712log_internal10LogMessagelsENSt3__117basic_st" +
+     "ring_viewIcNS3_11char_traitsIcEEEE"),
+    ("_ZN4absl12lts_2026081712log_internal10LogMessagelsERKNSt3__112basic_" +
+     "stringIcNS3_11char_traitsIcEENS3_9allocatorIcEEEE"),
+    "_ZN4absl12lts_2026081712log_internal10LogMessagelsIlEERS2_RKT_",
+    "_ZN4absl12lts_2026081712log_internal10LogMessagelsImEERS2_RKT_",
+    "_ZN4absl12lts_2026081712log_internal8VLogSite13SlowIsEnabledEii",
+    "_ZN4absl12lts_2026081712log_internal8VLogSite14SlowIsEnabled1Ei",
+    ("_ZN4dcfs10FillXattrsERNS_7ContextENS_12FillSnapshotElNSt3__14spanIKN" +
+     "S3_4pairINS3_12basic_stringIcNS3_11char_traitsIcEENS3_9allocatorIcEE" +
+     "EESB_EELm18446744073709551615EEE"),
+    ("_ZN7bedrock11EscapeBytesENSt3__117basic_string_viewIcNS0_11char_trai" +
+     "tsIcEEEE"),
+    ("_ZN4dcfs14CachedSetXattrERNS_7ContextElNSt3__117basic_string_viewIcN" +
+     "S2_11char_traitsIcEEEES6_"),
+    ("_ZN4dcfs17CachedRemoveXattrERNS_7ContextElNSt3__117basic_string_view" +
+     "IcNS2_11char_traitsIcEEEE"),
+    "_ZN4dcfs19MayRecordCapabilityERKNS_7ContextElbNS_16CapabilityRecordE",
+    "_ZN4dcfs19XattrsRecordedWholeERNS_7ContextEl",
+    "_ZN4dcfs9BeginFillERKNS_7ContextE",
+    ("_ZN4dcfs9FillXattrERNS_7ContextENS_12FillSnapshotElNSt3__117basic_st" +
+     "ring_viewIcNS3_11char_traitsIcEEEENS3_8optionalIS7_EE"),
+    "_ZNK4dcfs8Mutation4OwnsEl",
+])
+
+XATTR_RECORD_STUBS = [
+    ":xattr_record_stubs",
+    "//bedrock/proof:log_stubs",
+] + XATTR_CHANGE_STUBS
+
+XATTR_RECORD_DEPS = [":xattr_record_ghost"] + XATTR_CHANGE_DEPS
+
+call_proof(
+    name = "xattr_refresh",
+    source = "proof_only/harness_xattr_refresh.cc",
+    src = "backing.cc",
+    defines = ["READ=Read::kRefresh"],
+    last = [":exact_memory_stubs"],
+    not_inlined = XATTR_RECORD_NOT_INLINED,
+    replaced = XATTR_RECORD_REPLACED,
+    stubs = XATTR_RECORD_STUBS,
+    deps = XATTR_RECORD_DEPS,
+    plants = [
+        (
+            "no_snapshot",
+            "unrecorded",
+            "FillXattr(ctx, snapshot, id, name,",
+            "FillXattr(ctx, snapshot.seq == 0 ? snapshot : FillSnapshot(), " +
+            "id, name,",
+        ),
+        (
+            "the_snapshot_after_the_read",
+            "recorded-old",
+            "FillXattr(ctx, snapshot, id, name,",
+            "FillXattr(ctx, snapshot.seq == 0 ? snapshot : " +
+            "BeginFill(ctx), id, name,",
+        ),
+        (
+            "none_as_an_empty_one",
+            "recorded-old",
+            "std::optional<std::string_view>(*value)\n" +
+            "                                  : std::nullopt);",
+            "std::optional<std::string_view>(*value)\n" +
+            "                                  : std::string_view());",
+        ),
+        (
+            "a_failed_record_is_the_answer",
+            "error-of-no-call",
+            "  AnswerUnrecorded(ctx, id, \"xattr\", filled.status());",
+            "  RETURN_IF_ERROR(filled.status());",
+        ),
+        (
+            "a_failed_record_untold",
+            "told",
+            "  AnswerUnrecorded(ctx, id, \"xattr\", filled.status());\n",
+            "",
+        ),
+        (
+            "the_open_one_unused",
+            "call-object",
+            "if (open_fd.has_value()) return &*open_fd;",
+            "if (open_fd.has_value() && id == 0) return &*open_fd;",
+        ),
+        (
+            "a_failed_read_recorded_as_none",
+            "recorded-an-error",
+            "  ASSIGN_OR_RETURN(std::optional<std::string> value,\n" +
+            "                   XattrOf(ctx.filesystem, *fd, name));\n",
+            "  absl::StatusOr<std::optional<std::string>> read =\n" +
+            "      XattrOf(ctx.filesystem, *fd, name);\n" +
+            "  if (!read.ok()) {\n" +
+            "    FillXattr(ctx, snapshot, id, name, " +
+            "std::nullopt).IgnoreError();\n" +
+            "    return read.status();\n" +
+            "  }\n" +
+            "  std::optional<std::string> value = *std::move(read);\n",
+        ),
+        (
+            "the_descriptor_leaked",
+            "left-open",
+            "  return &*opened;\n",
+            "  return new FileDescriptor(*std::move(opened));\n",
+        ),
+    ],
+)
+
+call_proof(
+    name = "xattr_for_client",
+    source = "proof_only/harness_xattr_refresh.cc",
+    src = "backing.cc",
+    defines = ["READ=Read::kForClient"],
+    last = [":exact_memory_stubs"],
+    not_inlined = XATTR_RECORD_NOT_INLINED,
+    replaced = XATTR_RECORD_REPLACED,
+    stubs = XATTR_RECORD_STUBS,
+    deps = XATTR_RECORD_DEPS,
+    plants = [
+        (
+            "not_asked_again",
+            "error-of-no-call",
+            "if (ErrnoOf(value.status()) != ERANGE) return value.status();",
+            "if (!value.ok()) return value.status();",
+        ),
+        (
+            "a_failed_second_read_is_none",
+            "answer",
+            "  return ReadXattrSized(ctx, id, name, size, open_fd);\n",
+            "  absl::StatusOr<std::optional<XattrBytes>> again =\n" +
+            "      ReadXattrSized(ctx, id, name, size, open_fd);\n" +
+            "  if (!again.ok()) return std::nullopt;\n" +
+            "  return again;\n",
+        ),
+    ],
+)
+
+call_proof(
+    name = "xattr_phase3_read",
+    source = "proof_only/harness_xattr_refresh.cc",
+    src = "backing.cc",
+    defines = ["READ=Read::kPhase3"],
+    last = [":exact_memory_stubs"],
+    not_inlined = XATTR_RECORD_NOT_INLINED,
+    replaced = XATTR_RECORD_REPLACED,
+    stubs = XATTR_RECORD_STUBS,
+    deps = XATTR_RECORD_DEPS,
+    plants = [
+        (
+            "recorded_at_once",
+            "recorded",
+            "  BackingCall(ctx, \"XattrOf\");\n" +
+            "  return XattrOf(ctx.filesystem, *fd, name);",
+            "  return RefreshXattr(ctx, id, name, *fd);",
+        ),
+    ],
+)
+
+call_proof(
+    name = "xattr_derived",
+    source = "proof_only/harness_xattr_refresh.cc",
+    src = "backing.cc",
+    defines = ["READ=Read::kDerived"],
+    last = [":exact_memory_stubs"],
+    not_inlined = XATTR_RECORD_NOT_INLINED,
+    replaced = XATTR_RECORD_REPLACED,
+    stubs = XATTR_RECORD_STUBS,
+    deps = XATTR_RECORD_DEPS,
+    plants = [
+        (
+            "as_the_daemon",
+            "caller",
+            "return AsCaller(caller, [&] { return GetXattrOPath(*fd, " +
+            "name, size); });",
+            "static_cast<void>(caller);\n" +
+            "  return GetXattrOPath(*fd, name, size);",
+        ),
+        (
+            "the_length_alone",
+            "answer",
+            "return AsCaller(caller, [&] { return GetXattrOPath(*fd, " +
+            "name, size); });",
+            "return AsCaller(caller, [&] { return GetXattrOPath(*fd, " +
+            "name, size * 0); });",
+        ),
+    ],
+)
+
+call_proof(
+    name = "xattr_refresh_all",
+    source = "proof_only/harness_xattr_refresh_all.cc",
+    src = "backing.cc",
+    defines = ["READ=Read::kRefresh"],
+    last = [":exact_memory_stubs"],
+    not_inlined = XATTR_RECORD_NOT_INLINED,
+    replaced = XATTR_RECORD_REPLACED,
+    stubs = XATTR_RECORD_STUBS,
+    deps = XATTR_RECORD_DEPS,
+    plants = [
+        (
+            "no_snapshot",
+            "unrecorded",
+            "FillXattrs(ctx, snapshot, id, xattrs)",
+            "FillXattrs(ctx, snapshot.seq == 0 ? snapshot : FillSnapshot(), " +
+            "id, xattrs)",
+        ),
+        (
+            "the_snapshot_after_the_read",
+            "recorded-old",
+            "FillXattrs(ctx, snapshot, id, xattrs)",
+            "FillXattrs(ctx, snapshot.seq == 0 ? snapshot : " +
+            "BeginFill(ctx), id, xattrs)",
+        ),
+        (
+            "unread_is_none",
+            "recorded-old",
+            "ASSIGN_OR_RETURN((std::vector<std::pair<std::string, " +
+            "std::string>> xattrs),\n" +
+            "                   ReadXattrs(ctx, id));",
+            "absl::StatusOr<std::vector<std::pair<std::string, " +
+            "std::string>>> read =\n      ReadXattrs(ctx, id);\n" +
+            "  std::vector<std::pair<std::string, std::string>> xattrs;\n" +
+            "  if (read.ok()) xattrs = *std::move(read);",
+        ),
+        (
+            "a_failed_read_recorded_as_none",
+            "recorded-an-error",
+            "  ASSIGN_OR_RETURN((std::vector<std::pair<std::string, " +
+            "std::string>> xattrs),\n" +
+            "                   ReadXattrs(ctx, id));\n",
+            "  absl::StatusOr<std::vector<std::pair<std::string, " +
+            "std::string>>> read =\n" +
+            "      ReadXattrs(ctx, id);\n" +
+            "  if (!read.ok()) {\n" +
+            "    FillXattrs(ctx, snapshot, id, {}).IgnoreError();\n" +
+            "    return read.status();\n" +
+            "  }\n" +
+            "  std::vector<std::pair<std::string, std::string>> xattrs = " +
+            "*std::move(read);\n",
+        ),
+    ],
+)
+
+call_proof(
+    name = "xattr_released",
+    source = "proof_only/harness_xattr_refresh_all.cc",
+    src = "backing.cc",
+    defines = ["READ=Read::kReleased"],
+    last = [":exact_memory_stubs"],
+    not_inlined = XATTR_RECORD_NOT_INLINED,
+    replaced = XATTR_RECORD_REPLACED,
+    stubs = XATTR_RECORD_STUBS,
+    deps = XATTR_RECORD_DEPS,
+    plants = [
+        (
+            "while_a_dead_mount_may_write",
+            "read-for-nothing",
+            "  if (ctx.dead_held.contains(id)) return std::nullopt;\n" +
+            "  absl::StatusOr<bool> whole",
+            "  absl::StatusOr<bool> whole",
+        ),
+        (
+            "though_recorded_whole",
+            "read-for-nothing",
+            "  if (*whole) return std::nullopt;\n",
+            "",
+        ),
+        (
+            "though_the_cache_cannot_say",
+            "read-for-nothing",
+            "file are recorded, leaving them as they are\");\n" +
+            "    return std::nullopt;",
+            "file are recorded, leaving them as they are\");\n" +
+            "    whole = false;",
+        ),
+        (
+            "unread_is_none",
+            "set-though-unread",
+            "             << \", leaving them as they are: \" << " +
+            "read.status();\n" +
+            "    return std::nullopt;",
+            "             << \", leaving them as they are: \" << " +
+            "read.status();\n" +
+            "    return std::vector<std::pair<std::string, std::string>>();",
+        ),
+        (
+            "a_set_without_its_xattr",
+            "set",
+            "             << \", leaving them as they are: \" << " +
+            "read.status();\n" +
+            "    return std::nullopt;\n" +
+            "  }\n" +
+            "  return *std::move(read);\n",
+            "             << \", leaving them as they are: \" << " +
+            "read.status();\n" +
+            "    return std::nullopt;\n" +
+            "  }\n" +
+            "  read->clear();\n" +
+            "  return *std::move(read);\n",
+        ),
+        (
+            "none_is_unread",
+            "unread",
+            "             << \", leaving them as they are: \" << " +
+            "read.status();\n" +
+            "    return std::nullopt;\n" +
+            "  }\n" +
+            "  return *std::move(read);\n",
+            "             << \", leaving them as they are: \" << " +
+            "read.status();\n" +
+            "    return std::nullopt;\n" +
+            "  }\n" +
+            "  if (read->empty()) return std::nullopt;\n" +
+            "  return *std::move(read);\n",
+        ),
+    ],
+)
+
+call_proof(
+    name = "xattr_client_list",
+    source = "proof_only/harness_xattr_refresh_all.cc",
+    src = "backing.cc",
+    defines = ["READ=Read::kList"],
+    last = [":exact_memory_stubs"],
+    not_inlined = XATTR_RECORD_NOT_INLINED,
+    replaced = XATTR_RECORD_REPLACED,
+    stubs = XATTR_RECORD_STUBS,
+    deps = XATTR_RECORD_DEPS,
+    plants = [
+        (
+            "as_the_daemon",
+            "list-as-another",
+            "return ListXattrsFdSized(caller, fd, size);",
+            "static_cast<void>(caller);\n" +
+            "  return ListXattrsFdSized(fd, size);",
+        ),
+        (
+            "a_byte_more_room",
+            "too-long-for-the-room",
+            "return ListXattrsFdSized(caller, fd, size);",
+            "return ListXattrsFdSized(caller, fd, size == 0 ? 0 : size " +
+            "+ 1);",
+        ),
+        (
+            "asked_twice",
+            "one-call",
+            "  return ListXattrsFdSized(caller, fd, size);\n",
+            "  RETURN_IF_ERROR(ListXattrsFdSized(caller, fd, " +
+            "size).status());\n" +
+            "  return ListXattrsFdSized(caller, fd, size);\n",
+        ),
+        (
+            "the_length_alone",
+            "list",
+            "  return ListXattrsFdSized(caller, fd, size);\n",
+            "  ASSIGN_OR_RETURN(XattrBytes list, ListXattrsFdSized(caller, " +
+            "fd, size));\n" +
+            "  list.bytes.clear();\n" +
+            "  return list;\n",
+        ),
+        (
+            "the_descriptor_leaked",
+            "left-open",
+            "  return ListXattrsFdSized(caller, fd, size);\n",
+            "  auto *leaked = new FileDescriptor(std::move(fd));\n" +
+            "  return ListXattrsFdSized(caller, *leaked, size);\n",
+        ),
+    ],
+)
+
+call_proof(
+    name = "xattr_record",
+    source = "proof_only/harness_xattr_record.cc",
+    src = "backing.cc",
+    last = [":exact_memory_stubs"],
+    not_inlined = XATTR_RECORD_NOT_INLINED,
+    replaced = XATTR_RECORD_REPLACED,
+    stubs = XATTR_RECORD_STUBS,
+    deps = XATTR_RECORD_DEPS,
+    plants = [
+        (
+            "without_owning_it",
+            "recorded-where-it-may",
+            "if (!mutation.Owns(id)) {\n" +
+            "    if (VLOG_IS_ON(1)) {  // As in RecordPhase3Attrs.\n" +
+            "      LOG(INFO) << \"inode \" << id << \": not recording " +
+            "xattr \"",
+            "if (!mutation.Owns(id) && name.empty()) {\n" +
+            "    if (VLOG_IS_ON(1)) {  // As in RecordPhase3Attrs.\n" +
+            "      LOG(INFO) << \"inode \" << id << \": not recording " +
+            "xattr \"",
+        ),
+        (
+            "while_a_dead_mount_may_write",
+            "recorded-where-it-may",
+            "  if (DeadMountMayWrite(ctx, id)) return absl::OkStatus();\n" +
+            "  // Likewise a present capability",
+            "  // Likewise a present capability",
+        ),
+        (
+            "a_derived_one",
+            "recorded-where-it-may",
+            "  if (IsDerivedXattr(ctx.filesystem, name)) return " +
+            "absl::OkStatus();\n" +
+            "  if (!mutation.Owns(id)) {\n" +
+            "    if (VLOG_IS_ON(1)) {  // As in RecordPhase3Attrs.\n" +
+            "      LOG(INFO) << \"inode \" << id << \": not recording " +
+            "xattr \"",
+            "  if (!mutation.Owns(id)) {\n" +
+            "    if (VLOG_IS_ON(1)) {  // As in RecordPhase3Attrs.\n" +
+            "      LOG(INFO) << \"inode \" << id << \": not recording " +
+            "xattr \"",
+        ),
+        (
+            "any_capability",
+            "recorded-where-it-may",
+            "if (name == kCapabilityXattr &&\n" +
+            "      !MayRecordCapability(ctx, id, value.has_value(),",
+            "if (name.empty() &&\n" +
+            "      !MayRecordCapability(ctx, id, value.has_value(),",
+        ),
+        (
+            "an_absent_one_left",
+            "recorded-where-it-may",
+            "  if (value.has_value()) return CachedSetXattr(ctx, id, " +
+            "name, *value);\n" +
+            "  return CachedRemoveXattr(ctx, id, name);",
+            "  if (value.has_value()) return CachedSetXattr(ctx, id, " +
+            "name, *value);\n" +
+            "  return absl::OkStatus();",
+        ),
+        (
+            "an_absent_one_as_empty",
+            "recorded-as-read",
+            "  if (value.has_value()) return CachedSetXattr(ctx, id, " +
+            "name, *value);\n" +
+            "  return CachedRemoveXattr(ctx, id, name);",
+            "  return CachedSetXattr(ctx, id, name, value.value_or(\"\"));",
+        ),
+    ],
+)
+
+cc_library(
+    name = "xattr_request_ghost",
+    hdrs = ["xattr_request_ghost.h"],
+    deps = [
+        ":xattr_ghost",
+        "//dcfs:metadata_cache",
+    ],
+)
+
+cc_library(
+    name = "xattr_request_stubs",
+    srcs = ["proof_only/xattr_request_stubs.cc"],
+    deps = [
+        ":io_ghost",
+        ":xattr_ghost",
+        ":xattr_request_ghost",
+        "//bedrock:credentials",
+        "//bedrock:syscalls",
+        "//bedrock/proof:crucible",
+        "//dcfs:backing",
+        "//dcfs:context",
+        "//dcfs:interruption_point",
+        "//dcfs:metadata_cache",
+        "//dcfs:sqlite",
+        "//fusewire:fuse_request",
+        "@absl//absl/base:nullability",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/time",
+        "@absl//absl/types:optional_ref",
+    ],
+    alwayslink = True,
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+)
+
+XATTR_REQUEST_NOT_INLINED = [
+    ("_ZN4dcfs10DirCacheFS10RefuseStubERNS_11FuseRequestElNSt3__117basic_s" +
+     "tring_viewIcNS3_11char_traitsIcEEEEi"),
+]
+
+# ... and xattr_request_stubs.cc and small_table_stub.cc.
+XATTR_REQUEST_REPLACED = (LOG_STUBS + SMALL_TABLE_STUB +
+                          XATTR_REQUEST_NOT_INLINED + XATTR_STUBS + [
+    ("_ZN4absl12lts_2026081718container_internal12raw_hash_setINS1_17FlatH" +
+     "ashMapPolicyIlN4dcfs10DirCacheFS11BackingFileEEEJEE4findIlEENS8_8ite" +
+     "ratorERKl"),
+    ("_ZN4absl12lts_2026081718container_internal12raw_hash_setINS1_17FlatH" +
+     "ashMapPolicyIlN4dcfs10DirCacheFS7RemovedEEEJEE4findIlEENS8_8iterator" +
+     "ERKl"),
+    ("_ZN4dcfs10SetXattrFdERKN7bedrock11CredentialsERKNS0_14FileDescriptor" +
+     "ENSt3__117basic_string_viewIcNS7_11char_traitsIcEEEESB_i"),
+    "_ZN4dcfs10UpdateAttrERNS_7ContextElRK5statx",
+    "_ZN4dcfs11FuseRequest10ReplyErrnoEi",
+    ("_ZN4dcfs11RemoveXattrERNS_7ContextERKN7bedrock11CredentialsElNSt3__1" +
+     "17basic_string_viewIcNS6_11char_traitsIcEEEEN4absl12lts_2026081712op" +
+     "tional_refIKNS2_14FileDescriptorEEE"),
+    "_ZN4dcfs12GetSubvolumeERNS_7ContextEl",
+    "_ZN4dcfs12RefreshAttrsERNS_7ContextElP5statx",
+    ("_ZN4dcfs13BeginMutationERNS_7ContextENSt3__14spanIKlLm18446744073709" +
+     "551615EEEN4absl12lts_2026081711FunctionRefIFNS7_6StatusEvEEENS_10Dir" +
+     "tyNeedsES5_"),
+    ("_ZN4dcfs13RemoveXattrFdERKN7bedrock11CredentialsERKNS0_14FileDescrip" +
+     "torENSt3__117basic_string_viewIcNS7_11char_traitsIcEEEE"),
+    ("_ZN4dcfs14CachedSetXattrERNS_7ContextElNSt3__117basic_string_viewIcN" +
+     "S2_11char_traitsIcEEEES6_"),
+    "_ZN4dcfs15BeginAttrChangeERNS_7ContextElRKNS_16SideEffectXattrsE",
+    ("_ZN4dcfs15ReadPhase3AttrsERNS_7ContextElN4absl12lts_2026081712option" +
+     "al_refIKN7bedrock14FileDescriptorEEE"),
+    ("_ZN4dcfs15ReadPhase3XattrERNS_7ContextElNSt3__117basic_string_viewIc" +
+     "NS2_11char_traitsIcEEEEN4absl12lts_2026081712optional_refIKN7bedrock" +
+     "14FileDescriptorEEE"),
+    ("_ZN4dcfs16BeginXattrChangeERNS_7ContextElNSt3__117basic_string_viewI" +
+     "cNS2_11char_traitsIcEEEE"),
+    "_ZN4dcfs16CheckInterruptedERNS_7ContextENS_17InterruptionPointE",
+    "_ZN4dcfs16MarkAttrsUnknownERNS_7ContextEl",
+    ("_ZN4dcfs17CachedRemoveXattrERNS_7ContextElNSt3__117basic_string_view" +
+     "IcNS2_11char_traitsIcEEEE"),
+    ("_ZN4dcfs18RefreshAttrsFromFdERNS_7ContextElRKN7bedrock14FileDescript" +
+     "orEP5statx"),
+    "_ZN4dcfs18StatxTimesAreTimesERK5statx",
+    "_ZN4dcfs19MayRecordCapabilityERKNS_7ContextElbNS_16CapabilityRecordE",
+    "_ZN4dcfs6StatFdERKN7bedrock14FileDescriptorE",
+    "_ZN4dcfs7GetAttrERNS_7ContextEl",
+    ("_ZN4dcfs7sqlite310Connection11TransactionEN4absl12lts_2026081711Func" +
+     "tionRefIFNS3_6StatusEvEEENS0_10DurabilityE"),
+    "_ZN4dcfs8Mutation3EndEv",
+    "_ZN4dcfs8MutationC1EOS0_",
+    "_ZN4dcfs8MutationC2EOS0_",
+    "_ZN4dcfs8MutationD1Ev",
+    "_ZN4dcfs8MutationD2Ev",
+    ("_ZN4dcfs8SetXattrERNS_7ContextERKN7bedrock11CredentialsElNSt3__117ba" +
+     "sic_string_viewIcNS6_11char_traitsIcEEEESA_iN4absl12lts_2026081712op" +
+     "tional_refIKNS2_14FileDescriptorEEE"),
+    "_ZNK4dcfs11FuseRequest18CallerHasCapFsetidERKNS_7ProcDirE",
+    ("_ZNK4dcfs11FuseRequest28CallerIsShownWithoutAnywhereERKNS_7ProcDirE" +
+     "i"),
+    ("_ZNK4dcfs11FuseRequest32CallerHasNamespacedCapFsetidOverERKNS_7ProcD" +
+     "irEjj"),
+    ("_ZNK4dcfs11FuseRequest32CallerIsShownInAChownOfNobodyNewERKNS_7Proc" +
+     "DirE"),
+    "_ZNK4dcfs11FuseRequest6CallerERKNS_7ProcDirE",
+    "_ZNK4dcfs7sqlite310Connection13InTransactionEv",
+    "_ZNK4dcfs8Mutation3IdsEv",
+    "_ZNK4dcfs8Mutation4OwnsEl",
+])
+
+XATTR_REQUEST_STUBS = [
+    "//bedrock/proof:log_stubs",
+    ":small_table_stub",
+    ":xattr_request_stubs",
+    ":xattr_stubs",
+]
+
+XATTR_REQUEST_DEPS = [
+    ":xattr_context",
+    ":xattr_ghost",
+    ":xattr_request_ghost",
+    "//dcfs:backing_filesystem",
+    "//dcfs:context",
+    "//dcfs:dir_cache_fs",
+    "//dcfs:metadata_cache",
+    "//fusewire:fuse_request",
+    "//fusewire:kernel_cache",
+    "@absl//absl/time",
+]
+
+call_proof(
+    name = "xattr_set_acl",
+    source = "proof_only/harness_xattr_request.cc",
+    src = "dir_cache_fs.cc",
+    defines = ["NAME=Name::kAcl"],
+    last = [":exact_memory_stubs"],
+    not_inlined = XATTR_REQUEST_NOT_INLINED,
+    replaced = XATTR_REQUEST_REPLACED,
+    stubs = XATTR_REQUEST_STUBS,
+    deps = XATTR_REQUEST_DEPS,
+    plants = [
+        (
+            "cap_fsetid_not_asked",
+            "cap-fsetid",
+            "      SetCapFsetidForAcl(req, opts_.proc_dir, name, current.st, " +
+            "caller));\n",
+            "      SetCapFsetidForAcl(req, opts_.proc_dir, \"\", current.st, " +
+            "caller));\n",
+        ),
+        (
+            "attributes_not_recorded",
+            "attributes-not-recorded",
+            "    RETURN_IF_ERROR(Phase3Step(ctx_, op, own));\n" +
+            "    RETURN_IF_ERROR(RecordAttrs(mutation, reads, op));\n",
+            "    RETURN_IF_ERROR(Phase3Step(ctx_, op, own));\n",
+        ),
+        (
+            "a_failed_read_back_recorded_as_none",
+            "recorded-as-read",
+            "    if (!stored->ok()) return absl::OkStatus();\n" +
+            "    return RecordPhase3Xattr(ctx_, mutation, id, name, " +
+            "**stored);\n",
+            "    if (!stored->ok()) {\n" +
+            "      return RecordPhase3Xattr(ctx_, mutation, id, name, " +
+            "std::nullopt);\n" +
+            "    }\n" +
+            "    return RecordPhase3Xattr(ctx_, mutation, id, name, " +
+            "**stored);\n",
+        ),
+        (
+            "a_failed_read_back_told",
+            "answer",
+            "  NoteXattrReadFailure(\"Setxattr\", id, name, " +
+            "stored->status());\n",
+            "  RETURN_IF_ERROR(stored->status());\n",
+        ),
+        (
+            "a_failed_cap_fsetid_passed_over",
+            "changed-after-a-failure",
+            "  RETURN_IF_ERROR(\n" +
+            "      SetCapFsetidForAcl(req, opts_.proc_dir, name, current.st, " +
+            "caller));\n",
+            "  SetCapFsetidForAcl(req, opts_.proc_dir, name, current.st, " +
+            "caller).IgnoreError();\n",
+        ),
+        (
+            "a_removed_ones_cap_fsetid_not_asked",
+            "cap-fsetid",
+            "      RETURN_IF_ERROR(SetCapFsetidForAcl(req, opts_.proc_dir, " +
+            "name,\n" +
+            "                                         before.attr.st, " +
+            "caller));\n",
+            "      static_cast<void>(before);\n",
+        ),
+        (
+            "cap_fsetid_over_another",
+            "cap-fsetid-over-another",
+            "      caller.cap_fsetid_wrt_inode,\n" +
+            "      req.CallerHasNamespacedCapFsetidOver(proc, st.st_uid, " +
+            "st.st_gid)",
+            "      caller.cap_fsetid_wrt_inode,\n" +
+            "      req.CallerHasNamespacedCapFsetidOver(proc, st.st_gid, " +
+            "st.st_uid)",
+        ),
+        (
+            "a_removed_ones_row_asked",
+            "statement-of-a-removed-object",
+            "      ASSIGN_OR_RETURN(ReplyAttr before, " +
+            "RequireAttrOrRemoved(id));\n",
+            "      ASSIGN_OR_RETURN(ReplyAttr before, " +
+            "RequireAttrOrRemoved(id));\n" +
+            "      RETURN_IF_ERROR(RequireAttr(id).status());\n",
+        ),
+        (
+            "on_after_the_end",
+            "statement-after-the-end",
+            "    RETURN_IF_ERROR(Phase3Step(ctx_, op, own));\n",
+            "    if (!own().ok()) RETURN_IF_ERROR(own());\n",
+        ),
+    ],
+)
+
+call_proof(
+    name = "xattr_set_acl_of_two_names",
+    source = "proof_only/harness_xattr_request.cc",
+    src = "dir_cache_fs.cc",
+    defines = ["NAME=Name::kAclOfTwoNames"],
+    last = [":exact_memory_stubs"],
+    not_inlined = XATTR_REQUEST_NOT_INLINED,
+    replaced = XATTR_REQUEST_REPLACED,
+    stubs = XATTR_REQUEST_STUBS,
+    deps = XATTR_REQUEST_DEPS,
+    plants = [
+        (
+            "the_other_name_left",
+            "other-not-recorded",
+            "    read_back.push_back(*other);\n",
+            "    static_cast<void>(other);\n",
+        ),
+        (
+            "the_other_name_absent_if_unread",
+            "recorded-as-read",
+            "      NoteXattrReadFailure(op, id, name, value.status());\n" +
+            "      continue;\n",
+            "      NoteXattrReadFailure(op, id, name, value.status());\n" +
+            "      values.push_back({.name = name, .value = std::nullopt});\n" +
+            "      continue;\n",
+        ),
+    ],
+)
+
+call_proof(
+    name = "xattr_set_capability",
+    source = "proof_only/harness_xattr_request.cc",
+    src = "dir_cache_fs.cc",
+    defines = ["NAME=Name::kCapability"],
+    last = [":exact_memory_stubs"],
+    not_inlined = XATTR_REQUEST_NOT_INLINED,
+    replaced = XATTR_REQUEST_REPLACED,
+    stubs = XATTR_REQUEST_STUBS,
+    deps = XATTR_REQUEST_DEPS,
+    plants = [
+        (
+            "read_after_the_mutation",
+            "read-after-the-mutation",
+            "  // The reads, with the mutation in flight (the model's " +
+            "A_dstat).\n",
+            "  // The reads, with the mutation in flight (the model's " +
+            "A_dstat).\n" +
+            "  mutation.End();\n",
+        ),
+        (
+            "a_reply_in_the_mutation",
+            "reply-too-early",
+            "  LogPhase3Failure(op, recorded);\n" +
+            "  mutation.End();\n" +
+            "  // Nothing read: stx_mask 0.\n",
+            "  LogPhase3Failure(op, recorded);\n" +
+            "  // Nothing read: stx_mask 0.\n",
+        ),
+    ],
+)
+
+call_proof(
+    name = "xattr_set_derived",
+    source = "proof_only/harness_xattr_request.cc",
+    src = "dir_cache_fs.cc",
+    defines = ["NAME=Name::kDerived"],
+    last = [":exact_memory_stubs"],
+    not_inlined = XATTR_REQUEST_NOT_INLINED,
+    replaced = XATTR_REQUEST_REPLACED,
+    stubs = XATTR_REQUEST_STUBS,
+    deps = XATTR_REQUEST_DEPS,
+    plants = [
+        (
+            "as_any_other",
+            "phase-1-xattr",
+            "  if (IsDerivedXattr(ctx_.filesystem, name)) {\n" +
+            "    return BeginAttrChange(",
+            "  if (id == 0 && IsDerivedXattr(ctx_.filesystem, name)) {\n" +
+            "    return BeginAttrChange(",
+        ),
+    ],
+)
+
+call_proof(
+    name = "xattr_set_other",
+    source = "proof_only/harness_xattr_request.cc",
+    src = "dir_cache_fs.cc",
+    defines = ["NAME=Name::kOther"],
+    last = [":exact_memory_stubs"],
+    not_inlined = XATTR_REQUEST_NOT_INLINED,
+    replaced = XATTR_REQUEST_REPLACED,
+    stubs = XATTR_REQUEST_STUBS,
+    deps = XATTR_REQUEST_DEPS,
+    plants = [
+        (
+            "what_was_asked_recorded",
+            "recorded-as-read",
+            "    return RecordPhase3Xattr(ctx_, mutation, id, name, " +
+            "**stored);\n",
+            "    return RecordPhase3Xattr(ctx_, mutation, id, name, " +
+            "std::string(value));\n",
+        ),
+        (
+            "not_dropped",
+            "not-dropped",
+            "  // drop_after_change).\n" +
+            "  DropKernelAttrs(std::to_array({id}), \"Setxattr\");\n",
+            "  // drop_after_change).\n",
+        ),
+        (
+            "an_interruption_passed_over",
+            "changed-after-a-failure",
+            "      !interrupted.ok()) {\n" +
+            "    mutation.End();\n" +
+            "    return interrupted;\n" +
+            "  }\n" +
+            "\n" +
+            "  // Phase 2: the backing syscall, reusing this inode's shared " +
+            "backing fd\n",
+            "      !interrupted.ok()) {\n" +
+            "  }\n" +
+            "\n" +
+            "  // Phase 2: the backing syscall, reusing this inode's shared " +
+            "backing fd\n",
+        ),
+        (
+            "interrupted_late",
+            "interrupted-after-the-change",
+            "  // Model: AttrChangeSyscall.\n" +
+            "  MutationReturned(mutation, stored.status(), " +
+            "/*journaled=*/true);\n",
+            "  // Model: AttrChangeSyscall.\n" +
+            "  MutationReturned(mutation, stored.status(), " +
+            "/*journaled=*/true);\n" +
+            "  RETURN_IF_ERROR(CheckInterrupted(ctx_, " +
+            "InterruptionPoint(\"late\")));\n",
+        ),
+        (
+            "changed_before_phase_1",
+            "changed-though-known",
+            "  // ForgetXattr), and the attributes (setxattr(2) bumps " +
+            "ctime).\n",
+            "  // ForgetXattr), and the attributes (setxattr(2) bumps " +
+            "ctime).\n" +
+            "  absl::StatusOr<XattrReadBack> early =\n" +
+            "      SetXattr(ctx_, caller, id, name, value, flags, " +
+            "OpenFdOf(id));\n" +
+            "  RETURN_IF_ERROR(early.status());\n",
+        ),
+        (
+            "ended_before_the_syscall",
+            "changed-not-dirty",
+            "  absl::StatusOr<XattrReadBack> stored =\n",
+            "  mutation.End();\n" +
+            "  absl::StatusOr<XattrReadBack> stored =\n",
+        ),
+        (
+            "as_root",
+            "changed-as-another",
+            "  absl::StatusOr<XattrReadBack> stored =\n",
+            "  caller.uid = 0;\n" +
+            "  absl::StatusOr<XattrReadBack> stored =\n",
+        ),
+        (
+            "dropped_before_phase_3",
+            "drop-early",
+            "  NoteXattrReadFailure(\"Setxattr\", id, name, " +
+            "stored->status());\n",
+            "  NoteXattrReadFailure(\"Setxattr\", id, name, " +
+            "stored->status());\n" +
+            "  DropKernelAttrs(std::to_array({id}), \"Setxattr\");\n",
+        ),
+        (
+            "a_failure_told_done",
+            "answer",
+            "    NoteBestEffort(\"refresh after a failed setxattr\", " +
+            "RefreshAttrsOf(id));\n" +
+            "    return stored.status();\n",
+            "    NoteBestEffort(\"refresh after a failed setxattr\", " +
+            "RefreshAttrsOf(id));\n" +
+            "    return req.ReplyErrno(0);\n",
+        ),
+        (
+            "asked_again",
+            "a-second-change",
+            "  // Model: AttrChangeSyscall.\n" +
+            "  MutationReturned(mutation, stored.status(), " +
+            "/*journaled=*/true);\n",
+            "  if (!stored.ok()) {\n" +
+            "    stored = SetXattr(ctx_, caller, id, name, value, flags, " +
+            "OpenFdOf(id));\n" +
+            "  }\n" +
+            "  // Model: AttrChangeSyscall.\n" +
+            "  MutationReturned(mutation, stored.status(), " +
+            "/*journaled=*/true);\n",
+        ),
+        (
+            "the_open_file_unused",
+            "descriptor",
+            "SetXattr(ctx_, caller, id, name, value, flags, OpenFdOf(id));",
+            "SetXattr(ctx_, caller, id, name, value, flags, std::nullopt);",
+        ),
+        (
+            "dropped_after_the_reply",
+            "reply-before-the-drop",
+            "  // drop_after_change).\n" +
+            "  DropKernelAttrs(std::to_array({id}), \"Setxattr\");\n" +
+            "  return req.ReplyErrno(0);\n",
+            "  // drop_after_change).\n" +
+            "  absl::Status replied = req.ReplyErrno(0);\n" +
+            "  DropKernelAttrs(std::to_array({id}), \"Setxattr\");\n" +
+            "  return replied;\n",
+        ),
+        (
+            "another_error_told",
+            "error",
+            "    NoteBestEffort(\"refresh after a failed setxattr\", " +
+            "RefreshAttrsOf(id));\n" +
+            "    return stored.status();\n",
+            "    NoteBestEffort(\"refresh after a failed setxattr\", " +
+            "RefreshAttrsOf(id));\n" +
+            "    return absl::UnavailableError(\"\");\n",
+        ),
+        (
+            "the_attributes_alone_unknown",
+            "phase-1-without-the-xattr",
+            "  return BeginXattrChange(ctx_, id, name);\n",
+            "  return BeginAttrChange(ctx_, id);\n",
+        ),
+        (
+            "another_value",
+            "value",
+            "SetXattr(ctx_, caller, id, name, value, flags, OpenFdOf(id));",
+            "SetXattr(ctx_, caller, id, name, value.substr(1), flags, " +
+            "OpenFdOf(id));",
+        ),
+        (
+            "no_flags",
+            "flags",
+            "SetXattr(ctx_, caller, id, name, value, flags, OpenFdOf(id));",
+            "SetXattr(ctx_, caller, id, name, value, flags * 0, " +
+            "OpenFdOf(id));",
+        ),
+        (
+            "refreshed_in_the_mutation",
+            "refresh-early",
+            "  if (!stored.ok()) {\n" +
+            "    mutation.End();\n",
+            "  if (!stored.ok()) {\n",
+        ),
+        (
+            "a_removed_one_not_dropped",
+            "not-dropped",
+            "    if (!set.ok()) return DropAfterChange(id, \"Setxattr\", " +
+            "std::move(set));\n" +
+            "    // As below.\n" +
+            "    DropKernelAttrs(std::to_array({id}), \"Setxattr\");\n",
+            "    if (!set.ok()) return DropAfterChange(id, \"Setxattr\", " +
+            "std::move(set));\n",
+        ),
+        (
+            "a_stub_not_refused",
+            "stub",
+            "  if (IsStub(id)) return RefuseStub(req, id, \"setxattr\");\n",
+            "",
+        ),
+    ],
+)
+
+call_proof(
+    name = "xattr_remove_acl",
+    source = "proof_only/harness_xattr_request.cc",
+    src = "backing.cc",
+    defines = [
+        "REMOVE",
+        "NAME=Name::kAcl",
+    ],
+    last = [":exact_memory_stubs"],
+    not_inlined = XATTR_REQUEST_NOT_INLINED,
+    replaced = XATTR_REQUEST_REPLACED,
+    stubs = XATTR_REQUEST_STUBS,
+    deps = XATTR_REQUEST_DEPS,
+    plants = [
+        (
+            "attributes_not_recorded",
+            "attributes-not-recorded",
+            "    RETURN_IF_ERROR(UpdateAttr(ctx, id, stx));\n" +
+            "    if (MayStoreUnseen(ctx, id) || stx.stx_nlink == 0) {\n",
+            "    if (MayStoreUnseen(ctx, id) || stx.stx_nlink == 0) {\n",
+        ),
+        (
+            "attributes_not_owned",
+            "record-not-owned",
+            "  if (!mutation.Owns(id)) {\n" +
+            "    // A VLOG_IS_ON guard on LOG(INFO), not VLOG(1): the style " +
+            "check counts\n",
+            "  if (id == 0 && !mutation.Owns(id)) {\n" +
+            "    // A VLOG_IS_ON guard on LOG(INFO), not VLOG(1): the style " +
+            "check counts\n",
+        ),
+    ],
+)
+
+call_proof(
+    name = "xattr_remove_acl_of_two_names",
+    source = "proof_only/harness_xattr_request.cc",
+    src = "dir_cache_fs.cc",
+    defines = [
+        "REMOVE",
+        "NAME=Name::kAclOfTwoNames",
+    ],
+    last = [":exact_memory_stubs"],
+    not_inlined = XATTR_REQUEST_NOT_INLINED,
+    replaced = XATTR_REQUEST_REPLACED,
+    stubs = XATTR_REQUEST_STUBS,
+    deps = XATTR_REQUEST_DEPS,
+    plants = [
+        (
+            "the_other_name_left",
+            "other-not-recorded",
+            "    read_back.push_back(*other);\n",
+            "    static_cast<void>(other);\n",
+        ),
+    ],
+)
+
+call_proof(
+    name = "xattr_remove_capability",
+    source = "proof_only/harness_xattr_request.cc",
+    src = "dir_cache_fs.cc",
+    defines = [
+        "REMOVE",
+        "NAME=Name::kCapability",
+    ],
+    last = [":exact_memory_stubs"],
+    not_inlined = XATTR_REQUEST_NOT_INLINED,
+    replaced = XATTR_REQUEST_REPLACED,
+    stubs = XATTR_REQUEST_STUBS,
+    deps = XATTR_REQUEST_DEPS,
+    plants = [
+        (
+            "a_reply_in_the_mutation",
+            "reply-too-early",
+            "  LogPhase3Failure(op, recorded);\n" +
+            "  mutation.End();\n" +
+            "  // Nothing read: stx_mask 0.\n",
+            "  LogPhase3Failure(op, recorded);\n" +
+            "  // Nothing read: stx_mask 0.\n",
+        ),
+        (
+            "a_removal_without_cap_setfcap_made",
+            "removed-for-the-kernel",
+            "      (req.CallerIsShownWithoutAnywhere(opts_.proc_dir, " +
+            "CAP_SETFCAP) ||\n",
+            "      (\n",
+        ),
+        (
+            "a_removal_in_a_chown_made",
+            "removed-for-the-kernel",
+            " CAP_SETFCAP) ||\n" +
+            "       req.CallerIsShownInAChownOfNobodyNew(" +
+            "opts_.proc_dir))) {\n",
+            " CAP_SETFCAP))) {\n",
+        ),
+        (
+            "the_kernel_told_of_a_removal",
+            "answer-to-the-kernel",
+            "    NoteXattrRemoved(id, name);\n" +
+            "    return req.ReplyErrno(EOPNOTSUPP);\n",
+            "    NoteXattrRemoved(id, name);\n" +
+            "    return req.ReplyErrno(0);\n",
+        ),
+        (
+            "the_kernel_answered_without_a_row",
+            "answer-to-the-kernel",
+            "    RETURN_IF_ERROR(RequireAttrOrRemoved(id).status());\n" +
+            "    NoteXattrRemoved(id, name);\n",
+            "    NoteXattrRemoved(id, name);\n",
+        ),
+    ],
+)
+
+call_proof(
+    name = "xattr_remove_derived",
+    source = "proof_only/harness_xattr_request.cc",
+    src = "dir_cache_fs.cc",
+    defines = [
+        "REMOVE",
+        "NAME=Name::kDerived",
+    ],
+    last = [":exact_memory_stubs"],
+    not_inlined = XATTR_REQUEST_NOT_INLINED,
+    replaced = XATTR_REQUEST_REPLACED,
+    stubs = XATTR_REQUEST_STUBS,
+    deps = XATTR_REQUEST_DEPS,
+    plants = [
+        (
+            "as_any_other",
+            "phase-1-xattr",
+            "  if (IsDerivedXattr(ctx_.filesystem, name)) {\n" +
+            "    return BeginAttrChange(",
+            "  if (id == 0 && IsDerivedXattr(ctx_.filesystem, name)) {\n" +
+            "    return BeginAttrChange(",
+        ),
+    ],
+)
+
+call_proof(
+    name = "xattr_remove_other",
+    source = "proof_only/harness_xattr_request.cc",
+    src = "dir_cache_fs.cc",
+    defines = [
+        "REMOVE",
+        "NAME=Name::kOther",
+    ],
+    last = [":exact_memory_stubs"],
+    not_inlined = XATTR_REQUEST_NOT_INLINED,
+    replaced = XATTR_REQUEST_REPLACED,
+    stubs = XATTR_REQUEST_STUBS,
+    deps = XATTR_REQUEST_DEPS,
+    plants = [
+        (
+            "recorded_as_empty",
+            "recorded-as-read",
+            "    return RecordPhase3Xattr(ctx_, mutation, id, name, " +
+            "std::nullopt);\n",
+            "    return RecordPhase3Xattr(ctx_, mutation, id, name, " +
+            "std::string());\n",
+        ),
+        (
+            "not_interrupted",
+            "not-interrupted",
+            "  if (absl::Status interrupted = CheckInterrupted(\n" +
+            "          ctx_, InterruptionPoint(\"an xattr change's " +
+            "syscall\"));\n" +
+            "      !interrupted.ok()) {\n" +
+            "    mutation.End();\n" +
+            "    return interrupted;\n" +
+            "  }\n" +
+            "\n" +
+            "  // Phase 2: ENODATA (already removed, or never existed) " +
+            "passes straight\n",
+            "  // Phase 2: ENODATA (already removed, or never existed) " +
+            "passes straight\n",
+        ),
+        (
+            "not_recorded",
+            "xattr-not-recorded",
+            "    return RecordPhase3Xattr(ctx_, mutation, id, name, " +
+            "std::nullopt);\n",
+            "    return absl::OkStatus();\n",
+        ),
+        (
+            "not_dropped",
+            "not-dropped",
+            "  // As Setxattr's.\n" +
+            "  DropKernelAttrs(std::to_array({id}), \"Removexattr\");\n",
+            "  // As Setxattr's.\n",
+        ),
+        (
+            "a_failure_told_done",
+            "answer",
+            "    NoteBestEffort(\"refresh after a failed removexattr\", " +
+            "RefreshAttrsOf(id));\n" +
+            "    return absl::StatusBuilder(std::move(remove_status));\n",
+            "    NoteBestEffort(\"refresh after a failed removexattr\", " +
+            "RefreshAttrsOf(id));\n" +
+            "    return req.ReplyErrno(0);\n",
+        ),
+        (
+            "the_open_file_unused",
+            "descriptor",
+            "RemoveXattr(ctx_, caller, id, name, OpenFdOf(id));",
+            "RemoveXattr(ctx_, caller, id, name, std::nullopt);",
+        ),
+        (
+            "refreshed_in_the_mutation",
+            "refresh-early",
+            "  if (!remove_status.ok()) {\n" +
+            "    mutation.End();\n",
+            "  if (!remove_status.ok()) {\n",
+        ),
+        (
+            "a_removed_one_not_dropped",
+            "not-dropped",
+            "    // As Setxattr's.\n" +
+            "    DropKernelAttrs(std::to_array({id}), \"Removexattr\");\n",
+            "    // As Setxattr's.\n",
+        ),
+        (
+            "a_stub_not_refused",
+            "stub",
+            "  if (IsStub(id)) return RefuseStub(req, id, \"removexattr\");\n",
+            "",
         ),
     ],
 )
@@ -5429,6 +7377,727 @@ call_proof(
     ],
 )
 
+# What a sync point does with a directory's row (sync_turn_stubs.cc).
+cc_library(
+    name = "sync_turn_ghost",
+    hdrs = ["sync_turn_ghost.h"],
+    deps = ["//dcfs:metadata_cache"],
+)
+
+cc_library(
+    name = "sync_turn_stubs",
+    srcs = ["proof_only/sync_turn_stubs.cc"],
+    deps = [
+        ":io_ghost",
+        ":sync_point_ghost",
+        ":sync_turn_ghost",
+        "//dcfs:metadata_cache",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status:statusor",
+    ],
+)
+
+# The symbol that sync_turn_stubs.cc defines.
+SYNC_TURN_STUBS = [
+    "_ZN4dcfs9SyncPoint8TopDirtyERNS_7ContextERKNS_8DirtyRowE",
+]
+
+SYNC_DIRECTORY_PLANTS = [
+    (
+        "one_that_is_not_due",
+        "turn-of-what-is-not-due",
+        "  if (Due(row)) {\n    ASSIGN_OR_RETURN(turn",
+        "  if (Due(row) || row.seq == 1) {\n    ASSIGN_OR_RETURN(turn",
+    ),
+    (
+        "an_old_change_forgotten",
+        "old-change-left",
+        "    directory_left_ = directory_left_ || OldChange(row);\n",
+        "",
+    ),
+    (
+        "an_earlier_one_forgotten",
+        "old-change-left",
+        "directory_left_ = directory_left_ || OldChange(row);",
+        "directory_left_ = OldChange(row);",
+    ),
+    (
+        "a_directory_tried_for_ever",
+        "tried-again",
+        "  tried_.insert(turn->id);\n",
+        "",
+    ),
+    (
+        "a_turn_passed_over",
+        "opens",
+        "  if (!turn.has_value()) {",
+        "  if (!turn.has_value() || row.needs == DirtyNeeds::kCreated) {",
+    ),
+    (
+        "a_synced_one_told_as_passed",
+        "synced-but-not-told",
+        "  tried_.insert(turn->id);\n  return Looked::kSynced;",
+        "  tried_.insert(turn->id);\n  return Looked::kPassedOne;",
+    ),
+    (
+        "a_synced_one_left",
+        "left-though-synced",
+        "  tried_.insert(turn->id);\n",
+        "  tried_.insert(turn->id);\n  directory_left_ = true;\n",
+    ),
+    (
+        "a_passed_one_not_looked_at_again",
+        "tried-though-passed",
+        "    return Pass(row);\n  }\n  RETURN_IF_ERROR(Sync(ctx, *turn)",
+        "    tried_.insert(row.id);\n    return Pass(row);\n  }\n" +
+        "  RETURN_IF_ERROR(Sync(ctx, *turn)",
+    ),
+    (
+        "the_walk_goes_past_a_synced_one",
+        "walk-goes-past",
+        "  tried_.insert(turn->id);\n",
+        "  tried_.insert(turn->id);\n  after_ = row.id;\n",
+    ),
+    (
+        "one_passed_that_the_walk_stays_at",
+        "walk-stays",
+        "    return Pass(row);\n  }\n  RETURN_IF_ERROR(Sync(ctx, *turn)",
+        "    return Looked::kPassedOne;\n  }\n" +
+        "  RETURN_IF_ERROR(Sync(ctx, *turn)",
+    ),
+    (
+        "a_statements_failure_passed_over",
+        "stops",
+        "  RETURN_IF_ERROR(Sync(ctx, *turn).status());\n",
+        "  Sync(ctx, *turn).IgnoreError();\n",
+    ),
+    (
+        "one_opened_as_anything",
+        "opened-as-no-directory",
+        "(S_ISDIR(object.mode) ? O_DIRECTORY : 0)",
+        "(S_ISREG(object.mode) ? O_DIRECTORY : 0)",
+    ),
+    (
+        "a_failed_directory_unmarked",
+        "failed-not-marked",
+        "(object.needs == DirtyNeeds::kWritten ||\n" +
+        "                       FsyncTellsOnce(ctx, object.mode))",
+        "(FsyncTellsOnce(ctx, object.mode) &&\n" +
+        "                       object.needs == DirtyNeeds::kWritten)",
+    ),
+]
+
+# One that only the turn of a directory above finds.
+SYNC_DIRECTORY_ABOVE_PLANTS = [
+    (
+        "the_row_in_place_of_the_one_above",
+        "open-inode",
+        "  RETURN_IF_ERROR(Sync(ctx, *turn).status());\n",
+        "  RETURN_IF_ERROR(Sync(ctx, row).status());\n",
+    ),
+    (
+        "the_row_taken_for_tried_for_the_one_above",
+        "one-below-taken-for-tried",
+        "  tried_.insert(turn->id);\n",
+        "  tried_.insert(row.id);\n",
+    ),
+]
+
+# By whose turn it is, if one's: the directory's own, or one's above it.
+[
+    call_proof(
+        name = "sync_directory_" + name,
+        source = "proof_only/harness_sync_directory.cc",
+        src = "sync_point.cc",
+        defines = ["ABOVE=" + above],
+        stubs = [
+            "//bedrock/proof:log_stubs",
+            ":sync_object_stubs",
+            ":sync_turn_stubs",
+        ],
+        replaced = LOG_STUBS + SYNC_OBJECT_STUBS + SYNC_TURN_STUBS,
+        deps = [
+            ":sync_object_ghost",
+            ":sync_point_ghost",
+            ":sync_turn_ghost",
+            "//dcfs:context",
+            "//dcfs:metadata_cache",
+            "//dcfs:sqlite",
+            "//dcfs:sync_point",
+            "@absl//absl/random",
+        ],
+        plants = plants,
+    )
+    for name, above, plants in [
+        ("own", "false", SYNC_DIRECTORY_PLANTS),
+        ("above", "true", SYNC_DIRECTORY_ABOVE_PLANTS),
+    ]
+]
+
+# A call through a pointer to a member function (member_call_stubs.cc).
+cc_library(
+    name = "member_call_stubs",
+    srcs = ["proof_only/member_call_stubs.cc"],
+    deps = [
+        ":io_ghost",
+        "@absl//absl/base:nullability",
+    ],
+)
+
+# The symbol that member_call_stubs.cc defines.
+MEMBER_CALL_STUBS = [
+    "_ZN4absl12lts_2026081719functional_internal12InvokeObjectIRNSt3__114__" +
+    "bind_front_tIMN4dcfs9SyncPointEFNS0_8StatusOrINS6_6LookedEEERNS5_" +
+    "7ContextERKNS5_8DirtyRowEEJPS6_NS3_17reference_wrapperISA_EEEEES9_JSE_" +
+    "EEET0_NS1_7VoidPtrEDpNS1_8ForwardTIT1_E4typeE",
+]
+
+# The walks of a sync point (sync_table_stubs.cc).
+cc_library(
+    name = "sync_table_ghost",
+    hdrs = ["sync_table_ghost.h"],
+    deps = ["//dcfs:metadata_cache"],
+)
+
+cc_library(
+    name = "sync_table_stubs",
+    srcs = ["proof_only/sync_table_stubs.cc"],
+    deps = [
+        ":io_ghost",
+        ":sync_table_ghost",
+        "//dcfs:backing",
+        "//dcfs:context",
+        "//dcfs:metadata_cache",
+        "//dcfs:sync_point",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+    ],
+)
+
+# The symbols that sync_table_stubs.cc defines.
+SYNC_TABLE_STUBS = [
+    "_ZN4dcfs11StretchPastERNS_7ContextEli",
+    "_ZN4dcfs12ClearCoveredERNS_7ContextENSt3__14spanIKlLm184467440737095516" +
+    "15EEE",
+    "_ZN4dcfs12HasNewObjectERNS_7ContextERKNS_12DirtyStretchE",
+    "_ZN4dcfs14ListCoveredNewERNS_7ContextERKNS_12DirtyStretchEm",
+    "_ZN4dcfs14RecordFailuresERNS_7ContextE",
+    "_ZN4dcfs15BeginObjectSyncERKNS_7ContextE",
+    "_ZN4dcfs15ClearCoveredNewERNS_7ContextERKNS_12DirtyStretchEmNSt3__14sp" +
+    "anIKlLm18446744073709551615EEE",
+    "_ZN4dcfs16LookForHeldTimesERNS_7ContextE",
+    "_ZN4dcfs22FilesystemHasNotFailedERNS_7ContextE",
+    "_ZN4dcfs9CommitAllERNS_7ContextE",
+    "_ZN4dcfs9NextDirtyERNS_7ContextERKNS_12DirtyStretchENS_9DirtyKindE",
+    "_ZN4dcfs9SyncPoint11LookAtOtherERNS_7ContextERKNS_8DirtyRowE",
+    "_ZN4dcfs9SyncPoint11SyncWrittenERNS_7ContextERKNS_8DirtyRowE",
+    "_ZN4dcfs9SyncPoint15LookAtDirectoryERNS_7ContextERKNS_8DirtyRowE",
+    "_ZN4dcfs9SyncPoint8WriteOutERNS_7ContextERKNS_8DirtyRowE",
+]
+
+# The planted mistakes, by the first row that finds them.
+SYNC_WALKS_PLANTS = {
+    0: [
+        (
+            "a_walk_from_where_the_last_ended",
+            "a-row-not-looked-at",
+            "  after_ = 0;\n  part_ = next;\n",
+            "  part_ = next;\n",
+        ),
+        (
+            "no_end",
+            "the-point-ends",
+            "      case Looked::kNothingLeft:\n        return false;\n",
+            "      case Looked::kNothingLeft:\n        return true;\n",
+        ),
+        (
+            "a_stretch_walked_again",
+            "a-directory-passed-twice",
+            "  after_ = stretch.last;\n",
+            "  after_ = stretch.after;\n",
+        ),
+        (
+            "a_walk_of_new_objects_with_none",
+            "no-new-object-to-walk-for",
+            "      next = new_objects_ ? Part::kNewObjects : Part::kOthers;\n",
+            "      next = Part::kNewObjects;\n",
+        ),
+    ],
+    4: [
+        (
+            "a_new_object_of_an_earlier_stretch_forgotten",
+            "a-row-not-looked-at",
+            "  if (part_ == Part::kChangedDirectories && !new_objects_) {",
+            "  if (part_ == Part::kChangedDirectories) {",
+        ),
+    ],
+    6: [
+        (
+            "new_objects_made_since",
+            "new-objects-since-when",
+            "ListCoveredNew(ctx, stretch, began_.seq)",
+            "ListCoveredNew(ctx, stretch, began_.seq + 1)",
+        ),
+        (
+            "new_objects_not_counted",
+            "count",
+            "  cleared_ += static_cast<int64_t>(covered.size());\n",
+            "",
+        ),
+    ],
+    9: [
+        (
+            "the_others_before_the_new_objects",
+            "a-covered-one-left-for-later",
+            "      next = new_objects_ ? Part::kNewObjects : Part::kOthers;\n",
+            "      next = Part::kOthers;\n",
+        ),
+    ],
+    10: [
+        (
+            "a_stretch_with_none_taken_for_the_end",
+            "a-changed-directory-left-for-later",
+            "  if (stretch.is_the_rest) return",
+            "  if (stretch.is_the_rest || rows.empty()) return",
+        ),
+    ],
+    12: [
+        (
+            "an_outlived_row_left_for_the_next_step",
+            "an-outlived-row-left",
+            "  RETURN_IF_ERROR(ClearCoveredObjects(ctx));\n",
+            "  if (!more) RETURN_IF_ERROR(ClearCoveredObjects(ctx));\n",
+        ),
+        (
+            "outlived_rows_cleared_again",
+            "cleared-twice",
+            "  covered_.clear();\n",
+            "",
+        ),
+    ],
+}
+
+# The kinds and fates of a row (harness_sync_walks.cc, kCases), and those of them
+# with which a walk ends a step or loses the row, by kind.
+SYNC_WALKS_CASES = 18
+SYNC_WALKS_EVENTFUL = [2, 6, 9, 11, 12]
+
+# By the first row's, and the third's, if there is a third.
+[
+    call_proof(
+        name = "sync_walks_%d" % first +
+               ("" if third == SYNC_WALKS_CASES else "_%d" % third),
+        source = "proof_only/harness_sync_walks.cc",
+        src = "sync_point.cc",
+        defines = [
+            "FIRST=%d" % first,
+            "THIRD=%d" % third,
+        ],
+        stubs = [
+            ":member_call_stubs",
+            ":sync_table_stubs",
+        ],
+        replaced = MEMBER_CALL_STUBS + SYNC_TABLE_STUBS,
+        deps = [
+            ":sync_table_ghost",
+            "//dcfs:context",
+            "//dcfs:metadata_cache",
+            "//dcfs:sqlite",
+            "//dcfs:sync_point",
+            "@absl//absl/random",
+        ],
+        plants = SYNC_WALKS_PLANTS.get(
+            first,
+            [],
+        ) if third == SYNC_WALKS_CASES else [],
+    )
+    for first, third in [
+        (first, SYNC_WALKS_CASES)
+        for first in range(SYNC_WALKS_CASES)
+    ] + [
+        (first, third)
+        for first in SYNC_WALKS_EVENTFUL
+        for third in SYNC_WALKS_EVENTFUL
+    ]
+]
+
+# A whole sync point of one commit (sync_commit_stubs.cc).
+cc_library(
+    name = "sync_commit_ghost",
+    hdrs = ["sync_commit_ghost.h"],
+    deps = ["//dcfs:metadata_cache"],
+)
+
+cc_library(
+    name = "sync_commit_stubs",
+    srcs = ["proof_only/sync_commit_stubs.cc"],
+    deps = [
+        ":io_ghost",
+        ":sync_commit_ghost",
+        ":sync_object_ghost",
+        ":sync_point_ghost",
+        "//bedrock:backing_syscalls",
+        "//bedrock:status",
+        "//bedrock:syscalls",
+        "//dcfs:backing",
+        "//dcfs:context",
+        "//dcfs:interruption_point",
+        "//dcfs:metadata_cache",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+    ],
+)
+
+# The symbols that sync_commit_stubs.cc defines.
+SYNC_COMMIT_STUBS = [
+    "_ZN4dcfs10DirtySinceERNS_7ContextEl",
+    "_ZN4dcfs11StretchPastERNS_7ContextEli",
+    "_ZN4dcfs12ClearCoveredERNS_7ContextENSt3__14spanIKlLm184467440737095516" +
+    "15EEE",
+    "_ZN4dcfs12HasNewObjectERNS_7ContextERKNS_12DirtyStretchE",
+    "_ZN4dcfs14CachedParentOfERNS_7ContextEl",
+    "_ZN4dcfs14ListCoveredNewERNS_7ContextERKNS_12DirtyStretchEm",
+    "_ZN4dcfs14RecordFailuresERNS_7ContextE",
+    "_ZN7bedrock15BackingWriteOutERKNS_14FileDescriptorE",
+    "_ZN4dcfs15ClearCoveredNewERNS_7ContextERKNS_12DirtyStretchEmNSt3__14sp" +
+    "anIKlLm18446744073709551615EEE",
+    "_ZN4dcfs15NoMutationSinceERKNS_7ContextENS_12FillSnapshotEl",
+    "_ZN4dcfs16LookForHeldTimesERNS_7ContextE",
+    "_ZN4dcfs22FilesystemHasNotFailedERNS_7ContextE",
+    "_ZN4dcfs6IsKeptERKNS_7ContextEl",
+    "_ZN4dcfs8ParentOfERNS_7ContextElNSt3__18optionalINS_17InterruptionPoint" +
+    "EEE",
+    "_ZN4dcfs9BeginFillERKNS_7ContextE",
+    "_ZN4dcfs9CommitAllERNS_7ContextE",
+    "_ZN4dcfs9HoldersOfERNS_7ContextEl",
+    "_ZN4dcfs9NextDirtyERNS_7ContextERKNS_12DirtyStretchENS_9DirtyKindE",
+]
+
+# The planted mistakes, by the kind of row that finds them.
+SYNC_COMMIT_PLANTS = {
+    "btrfs_written": [
+        (
+            "nobody_asks_whether_the_commit_failed",
+            "cleared-though-it-may-have-failed",
+            "      RETURN_IF_ERROR(FilesystemHasNotFailed(ctx));\n",
+            "",
+        ),
+        (
+            "a_written_file_with_no_fsync_after",
+            "cleared-without-its-fsync",
+            "           ? Part::kWrittenFiles\n",
+            "           ? Part::kVerdict\n",
+        ),
+        (
+            "a_file_that_did_not_open",
+            "cleared-without-its-fsync",
+            "  if (!synced) tried_.insert(row.id);\n" +
+            "  return Looked::kSynced;",
+            "  if (!synced && row.id == 0) tried_.insert(row.id);\n" +
+            "  return Looked::kSynced;",
+        ),
+        (
+            "a_failed_file",
+            "cleared-though-failed",
+            "  if (!synced) tried_.insert(row.id);\n" +
+            "  return Looked::kSynced;",
+            "  if (!synced) covered_.push_back(row.id);\n" +
+            "  return Looked::kSynced;",
+        ),
+        (
+            "two_commits",
+            "a-second-commit",
+            "      GoTo(Part::kCommitted);\n",
+            "      GoTo(Part::kCommit);\n",
+        ),
+    ],
+    "ext4_directory": [
+        (
+            "a_snapshot_from_after_the_commit",
+            "cleared-changed-since-the-commit",
+            "  RETURN_IF_ERROR(CommitAll(ctx));\n",
+            "  RETURN_IF_ERROR(CommitAll(ctx));\n" +
+            "  began_ = BeginObjectSync(ctx);\n",
+        ),
+        (
+            "a_commits_failure_passed_over",
+            "cleared-before-the-commit",
+            "  RETURN_IF_ERROR(CommitAll(ctx));\n",
+            "  CommitAll(ctx).IgnoreError();\n",
+        ),
+        (
+            "a_proof_from_before_the_commit",
+            "cleared-though-it-may-have-failed",
+            "  committed_at_ = BeginFill(ctx);\n",
+            "",
+        ),
+        (
+            "a_commit_for_nothing",
+            "a-commit-with-nothing-due",
+            "      if (due_) next = Part::kCommit;\n",
+            "      next = Part::kCommit;\n",
+        ),
+        (
+            "a_commit_for_what_is_written_to",
+            "a-commit-with-nothing-due",
+            "  bool due = Due(row) && !IsKept(ctx, row.id);\n",
+            "  bool due = Due(row);\n",
+        ),
+        (
+            "a_row_cleared_again",
+            "cleared-twice",
+            "  cleared_ += static_cast<int64_t>(covered_.size());\n",
+            "  RETURN_IF_ERROR(ClearCovered(ctx, covered_));\n" +
+            "  cleared_ += static_cast<int64_t>(covered_.size());\n",
+        ),
+        (
+            "a_row_not_counted",
+            "count",
+            "  cleared_ += static_cast<int64_t>(covered_.size());\n",
+            "",
+        ),
+        (
+            "an_access_time_left",
+            "due-but-left",
+            "  if (Committed(ctx, row)) covered_",
+            "  if (Committed(ctx, row) && row.reason != " +
+            "DirtyReason::kAtime) covered_",
+        ),
+        (
+            "no_end_after_the_proof",
+            "the-point-ends",
+            "      next = Part::kCommitted;\n",
+            "      next = Part::kProof;\n",
+        ),
+    ],
+    "ext4_changed": [
+        (
+            "a_changed_file_written_between_the_walk_and_the_commit",
+            "cleared-though-its-data-is-not-out",
+            "own_call_first ? walked_from_ : began_;",
+            "own_call_first ? began_ : began_;",
+        ),
+    ],
+    "ext4_written": [
+        (
+            "an_end_without_a_proof",
+            "ended-without-a-proof",
+            "      if (!Proved(ctx)) return Looked::kNothingLeft;\n",
+            "      if (!Proved(ctx)) return GoTo(Part::kEnd);\n",
+        ),
+        (
+            "the_data_not_written",
+            "cleared-though-its-data-is-not-out",
+            "  ASSIGN_OR_RETURN(bool written, WriteData(ctx, row));\n",
+            "  bool written = true;\n",
+        ),
+        (
+            "a_file_written_between_its_own_call_and_the_commit",
+            "cleared-though-its-data-is-not-out",
+            "own_call_first ? walked_from_ : began_;",
+            "own_call_first ? began_ : began_;",
+        ),
+        (
+            "a_file_whose_data_failed",
+            "cleared-though-its-data-is-not-out",
+            "  if (!written) {\n" +
+            "    tried_.insert(row.id);\n" +
+            "  }\n",
+            "  if (!written) LOG(INFO) << \"not written\";\n",
+        ),
+        (
+            "the_data_of_one_not_due",
+            "touched-though-undue",
+            "  if (!due) {\n" +
+            "    tried_.insert(row.id);\n" +
+            "    return Pass(row);\n" +
+            "  }\n",
+            "",
+        ),
+    ],
+    "ext4_held_times": [
+        (
+            "times_left_in_memory",
+            "cleared-without-its-fsync",
+            "(row.needs == DirtyNeeds::kWritten || times_held_back_)",
+            "row.needs == DirtyNeeds::kWritten",
+        ),
+        (
+            "a_file_changed_between_its_own_fsync_and_the_commit",
+            "cleared-without-its-fsync",
+            "own_call_first ? walked_from_ : began_;",
+            "own_call_first ? began_ : began_;",
+        ),
+        (
+            "the_data_alone_for_held_times",
+            "cleared-without-its-fsync",
+            "return fsyncs ? FsyncFd(fd, /*datasync=*/false) : " +
+            "BackingWriteOut(fd);",
+            "return BackingWriteOut(fd);",
+        ),
+    ],
+}
+
+# By whether the filesystem tells that a commit failed (btrfs; else ext4), and
+# by the row's kind; with files' times in memory alone, where that matters; and
+# with other requests between the walk and the commit.
+[
+    call_proof(
+        name = "sync_commit_" + name,
+        source = "proof_only/harness_sync_commit.cc",
+        src = "sync_point.cc",
+        defines = [
+            "TELLS=" + tells,
+            "MODE=" + mode,
+            "NEEDS=" + needs,
+            "HOLDS_TIMES=" + holds_times,
+            "BETWEEN=" + between,
+        ],
+        stubs = [
+            "//bedrock/proof:log_stubs",
+            ":member_call_stubs",
+            ":sync_commit_stubs",
+            ":sync_object_stubs",
+        ],
+        replaced = LOG_STUBS + MEMBER_CALL_STUBS + SYNC_COMMIT_STUBS +
+                   SYNC_OBJECT_STUBS,
+        deps = [
+            ":sync_commit_ghost",
+            ":sync_object_ghost",
+            ":sync_point_ghost",
+            "//dcfs:backing_filesystem",
+            "//dcfs:context",
+            "//dcfs:metadata_cache",
+            "//dcfs:sqlite",
+            "//dcfs:sync_point",
+            "@absl//absl/random",
+        ],
+        plants = SYNC_COMMIT_PLANTS.get(name, []),
+    )
+    for name, tells, mode, needs, holds_times, between in [
+        ("btrfs_written", "true", "S_IFREG", "kWritten", "false", "false"),
+        ("btrfs_changed", "true", "S_IFREG", "kChanged", "false", "false"),
+        ("btrfs_created", "true", "S_IFREG", "kCreated", "false", "false"),
+        ("btrfs_directory", "true", "S_IFDIR", "kChanged", "false", "false"),
+        ("ext4_written", "false", "S_IFREG", "kWritten", "false", "false"),
+        ("ext4_changed", "false", "S_IFREG", "kChanged", "false", "true"),
+        ("ext4_created", "false", "S_IFREG", "kCreated", "false", "false"),
+        ("ext4_directory", "false", "S_IFDIR", "kChanged", "false", "false"),
+        ("ext4_held_times", "false", "S_IFREG", "kChanged", "true", "false"),
+    ]
+]
+
+# What a sync point of one commit leaves to a later one (sync_left_stubs.cc).
+cc_library(
+    name = "sync_left_ghost",
+    hdrs = ["sync_left_ghost.h"],
+    deps = ["//dcfs:metadata_cache"],
+)
+
+cc_library(
+    name = "sync_left_stubs",
+    srcs = ["proof_only/sync_left_stubs.cc"],
+    deps = [
+        ":io_ghost",
+        ":sync_left_ghost",
+        "//dcfs:context",
+        "//dcfs:metadata_cache",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status:statusor",
+    ],
+)
+
+call_proof(
+    name = "sync_left",
+    source = "proof_only/harness_sync_left.cc",
+    src = "sync_point.cc",
+    stubs = [":sync_left_stubs"],
+    # The symbol that sync_left_stubs.cc defines.
+    replaced = [
+        "_ZN4dcfs15FindOldestDirtyERNS_7ContextERKNS_11DirtyBoundsE",
+    ],
+    deps = [
+        ":sync_left_ghost",
+        "//dcfs:context",
+        "//dcfs:metadata_cache",
+        "//dcfs:sqlite",
+        "//dcfs:sync_point",
+        "@absl//absl/random",
+    ],
+    plants = [
+        (
+            "an_unseen_stores_row_noted",
+            "an-unseen-store-drives",
+            "  if (row.reason == DirtyReason::kStore) return;\n",
+            "",
+        ),
+        (
+            "a_row_that_the_commit_covered",
+            "a-covered-row-drives",
+            "  return due_ ? left : older(left, left_others_);",
+            "  return older(left, left_others_);",
+        ),
+        (
+            "an_access_times_seq_for_a_mutations",
+            "nobodys-seq",
+            "OldestDirty{.mutation = of(a.mutation, b.mutation),",
+            "OldestDirty{.mutation = of(a.mutation, b.atime),",
+        ),
+        (
+            "the_younger_of_two",
+            "a-newer-row-forgotten",
+            "std::max(x, y) : std::min(x, y);",
+            "std::max(x, y) : std::max(x, y);",
+        ),
+        (
+            "the_last_row_noted_in_place_of_the_oldest",
+            "a-left-row-forgotten",
+            "  if (seq == 0 || row.seq < seq) seq = row.seq;",
+            "  seq = row.seq;",
+        ),
+        (
+            "a_file_with_its_own_call_forgotten",
+            "a-left-row-forgotten",
+            "  left = older(left, left_written_);\n",
+            "",
+        ),
+        (
+            "a_file_with_held_times_taken_for_covered",
+            "a-left-row-forgotten",
+            "(row.needs == DirtyNeeds::kWritten || times_held_back_);",
+            "row.needs == DirtyNeeds::kWritten;",
+        ),
+        (
+            "nothing_left_without_a_commit",
+            "a-left-row-forgotten",
+            "  return due_ ? left : older(left, left_others_);",
+            "  return left;",
+        ),
+        (
+            "rows_made_since_the_commit_alone",
+            "since-another-moment",
+            "FindOldestDirty(ctx, {.mutation = walked_from_.seq,",
+            "FindOldestDirty(ctx, {.mutation = began_.seq,",
+        ),
+        (
+            "a_statements_failure_passed_over",
+            "a-statements-failure",
+            "  ASSIGN_OR_RETURN(OldestDirty left,\n" +
+            "                   FindOldestDirty(ctx, " +
+            "{.mutation = walked_from_.seq,\n" +
+            "                                         " +
+            ".atime = walked_from_.seq}));\n",
+            "  absl::StatusOr<OldestDirty> found =\n" +
+            "      FindOldestDirty(ctx, {.mutation = walked_from_.seq,\n" +
+            "                            .atime = walked_from_.seq});\n" +
+            "  if (!found.ok()) return OldestDirty{};\n" +
+            "  OldestDirty left = *found;\n",
+        ),
+    ],
+)
+
 # Which directory a sync point syncs first (sync_walk_stubs.cc).
 cc_library(
     name = "sync_walk_ghost",
@@ -5634,6 +8303,2313 @@ SYNC_TOP_DIRTY_LONG_PLANTS = [
     for last_above in range(length + 1)
 ]
 
+# A start after a crash or a stop (start_stubs.cc).
+cc_library(
+    name = "start_ghost",
+    hdrs = ["proof_only/start_ghost.h"],
+    deps = ["//dcfs:metadata_cache"],
+)
+
+cc_library(
+    name = "raw_answer",
+    hdrs = ["proof_only/raw_answer.h"],
+)
+
+cc_library(
+    name = "start_stubs",
+    srcs = ["proof_only/start_stubs.cc"],
+    deps = [
+        "//bedrock/proof:crucible",
+        ":io_ghost",
+        ":raw_answer",
+        ":start_ghost",
+        "//bedrock:backing_syscalls",
+        "//bedrock:clock_reading",
+        "//bedrock:span_of",
+        "//bedrock:syscalls",
+        "//dcfs:context",
+        "//dcfs:metadata_cache",
+        "//dcfs:mount_fds",
+        "//dcfs:sqlite",
+        "@absl//absl/base:nullability",
+        "@absl//absl/container:btree",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/status",
+        "@absl//absl/time",
+    ],
+)
+
+# Over what stubs.cc has for them.
+cc_library(
+    name = "start_text_stubs",
+    srcs = ["proof_only/start_text_stubs.cc"],
+    deps = [
+        "//bedrock:span_of",
+        "@absl//absl/base:nullability",
+    ],
+)
+
+# The symbols that log_stubs.cc and start_stubs.cc define.
+START_STUBS = [
+    name
+    for name in REMOVAL_STUBS
+    if "log_internal" in name or "EscapeBytes" in name
+] + [
+    "_ZN4absl12lts_2026081712log_internal10LogMessagelsIPKcEERS2_RKT_",
+    "_ZN4dcfs10CarryDirtyERNS_7ContextE",
+    "_ZN4dcfs10GetMountIdERNS_7sqlite310ConnectionE",
+    "_ZN4dcfs10SetDrivingERNS_7ContextERKNS_11OldestDirtyE",
+    "_ZN4dcfs10SetMountIdERNS_7sqlite310ConnectionEm",
+    "_ZN4dcfs10UpdateAttrERNS_7ContextElRK5statx",
+    "_ZN4dcfs11ForgetSidesERNS_7ContextENSt3__14spanIKlLm1844674407370955" +
+    "1615EEE",
+    "_ZN4dcfs11PresentNameERNS_7ContextEl",
+    "_ZN4dcfs11ReviseNeedsERNS_7ContextENS_7LastRunEb",
+    "_ZN7bedrock12BackingFsyncERKNS_14FileDescriptorE",
+    "_ZN7bedrock12FileClockNowEv",
+    "_ZN4dcfs12RecountDirtyERNS_7ContextE",
+    "_ZN4dcfs12RecoverDirtyERNS_7ContextEb",
+    "_ZN4dcfs12UncarryDirtyERNS_7ContextE",
+    "_ZN7bedrock13BackingSyncfsERKNS_14FileDescriptorE",
+    "_ZN4dcfs13HasDoubtedRowERNS_7ContextE",
+    "_ZN4dcfs14GetSourceIdMapERNS_7sqlite310ConnectionE",
+    "_ZN4dcfs14ListHeldMountsERNS_7sqlite310ConnectionE",
+    "_ZN4dcfs14MarkAtimeDirtyERNS_7ContextEl",
+    "_ZN4dcfs14SetSourceIdMapERNS_7sqlite310ConnectionENSt3__117basic_st" +
+    "ring_viewIcNS3_11char_traitsIcEEEE",
+    "_ZN7bedrock15BackingFstatvfsERKNS_14FileDescriptorE",
+    "_ZN4dcfs15HasMutationMarkERNS_7ContextEl",
+    "_ZN4dcfs15HasRowBelowRootERNS_7ContextE",
+    "_ZN4dcfs15MarkUnseenStoreERNS_7ContextEl",
+    "_ZN4dcfs15RemoveHeldMountERNS_7sqlite310ConnectionEj",
+    "_ZN4dcfs16ForgetEveryOwnerERNS_7ContextE",
+    "_ZN4dcfs16GetCleanShutdownERNS_7sqlite310ConnectionE",
+    "_ZN4dcfs16MarkAttrsUnknownERNS_7ContextEl",
+    "_ZN4dcfs16SetCleanShutdownERNS_7sqlite310ConnectionEb",
+    "_ZN4dcfs17DoubtUnlinkedRowsERNS_7ContextE",
+    "_ZN4dcfs17ForgetSourceIdMapERNS_7sqlite310ConnectionE",
+    "_ZN4dcfs17ForgetUnnamedRowsERNS_7ContextE",
+    "_ZN4dcfs17ListRowsToRecoverERNS_7ContextE",
+    "_ZN4dcfs18StatxTimesAreTimesERK5statx",
+    "_ZN4dcfs19ListNotShownOutsideERNS_7ContextERKN4absl12lts_202608179bt" +
+    "ree_setINSt3__112basic_stringIcNS5_11char_traitsIcEENS5_9allocatorIc" +
+    "EEEENS5_4lessISB_EENS9_ISB_EEEE",
+    "_ZN4dcfs20GetClosedMountpointsERNS_7sqlite310ConnectionE",
+    "_ZN4dcfs20SetClosedMountpointsERNS_7sqlite310ConnectionENSt3__117bas" +
+    "ic_string_viewIcNS3_11char_traitsIcEEEE",
+    "_ZN4dcfs7CanFillERKNS_7ContextENS_12FillSnapshotEl",
+    "_ZN4dcfs7EndHoldERNS_7ContextEl",
+    "_ZN4dcfs7GetAttrERNS_7ContextEl",
+    "_ZN4dcfs7sqlite310Connection11TransactionEN4absl12lts_2026081711Func" +
+    "tionRefIFNS3_6StatusEvEEENS0_10DurabilityE",
+    "_ZN4dcfs8HeldCopyERNS_7ContextEl",
+    "_ZN4dcfs8ListHeldERNS_7ContextE",
+    "_ZN4dcfs8StatNodeERNS_7ContextEl",
+    "_ZN4dcfs9BeginFillERKNS_7ContextE",
+    "_ZN4dcfs9GetBootIdERNS_7sqlite310ConnectionE",
+    "_ZN4dcfs9SameAttrsERKNS_10CachedAttrERK5statx",
+    "_ZN4dcfs9SetBootIdERNS_7sqlite310ConnectionENSt3__117basic_string_vi" +
+    "ewIcNS3_11char_traitsIcEEEE",
+    "_ZNK4absl12lts_202608176ByChar4FindENSt3__117basic_string_viewIcNS2_" +
+    "11char_traitsIcEEEEm",
+    "_ZNK4dcfs8MountFds3GetEv",
+]
+
+START_DEPS = [
+    ":start_ghost",
+    "//dcfs:context",
+    "//dcfs:metadata_cache",
+    "//dcfs:mount_fds",
+    "//dcfs:sqlite",
+    "@absl//absl/random",
+]
+
+# How LateClose begins, where it reads, and how it records.
+LATE_FILL_BEGINS = "  FillSnapshot snapshot = BeginFill(ctx);\n"
+
+LATE_READ = "  absl::StatusOr<struct statx> stx = StatNode(ctx, id);"
+
+LATE_RECORD = (
+    "    if (record.fill) RETURN_IF_ERROR(WriteAttrs(ctx, id, *stx));\n" +
+    "    if (!record.clean) {"
+)
+
+LATE_MARK = "      RETURN_IF_ERROR(MarkAtimeDirty(ctx, id));\n"
+
+LATE_CLEAN = "      RETURN_IF_ERROR(SetCleanShutdown(ctx.db, false));\n"
+
+call_proof(
+    name = "late_close",
+    source = "proof_only/harness_late_close.cc",
+    src = "backing.cc",
+    stubs = [
+        "//bedrock/proof:log_stubs",
+        ":start_stubs",
+    ],
+    replaced = START_STUBS,
+    deps = START_DEPS,
+    plants = [
+        (
+            "read_not_marked",
+            "read-not-owed",
+            LATE_MARK + "      // A mark after",
+            "      // A mark after",
+        ),
+        (
+            "always_clean",
+            "read-not-owed",
+            "  record.clean = FindsTheCopy(*held, *stx);",
+            "  record.clean = held->has_value() || FindsTheCopy(*held, *stx);",
+        ),
+        (
+            "same_as_no_copy",
+            "read-not-owed",
+            "  return held->valid && SameAttrs(*held, stx);",
+            "  return SameAttrs(*held, stx);",
+        ),
+        (
+            "never_clean",
+            "marked-though-unchanged",
+            "    if (!record.clean) {\n" + LATE_MARK,
+            "    if (!record.clean || record.fill) {\n" + LATE_MARK,
+        ),
+        (
+            "still_said_clean",
+            "clean-with-a-new-row",
+            LATE_CLEAN + "    }\n    return EndHold(ctx, id);",
+            "    }\n    return EndHold(ctx, id);",
+        ),
+        (
+            "read_marked_as_a_store",
+            "dirty-row-changed",
+            LATE_MARK + "      // A mark after",
+            "      RETURN_IF_ERROR(MarkUnseenStore(ctx, id));\n" +
+            "      // A mark after",
+        ),
+        (
+            "never_said_clean",
+            "clean-lost",
+            LATE_CLEAN + "    }\n    return EndHold(ctx, id);",
+            "    }\n" + LATE_CLEAN + "    return EndHold(ctx, id);",
+        ),
+        (
+            "clean_ended_first",
+            "failed-but-clean-changed",
+            LATE_FILL_BEGINS + LATE_READ,
+            "  RETURN_IF_ERROR(ctx.db.Transaction(\n" +
+            "      [&] { return SetCleanShutdown(ctx.db, false); }));\n" +
+            LATE_FILL_BEGINS + LATE_READ,
+        ),
+        (
+            "hold_left",
+            "hold-left",
+            "    return EndHold(ctx, id);\n  });\n}\n\nnamespace {\n\n// Why a",
+            "    return absl::OkStatus();\n  });\n}\n\nnamespace {\n\n// Why a",
+        ),
+        (
+            "row_that_went_marked",
+            "mark-of-a-row-that-went",
+            "    if (absl::IsNotFound(GetAttr(ctx, id).status())) " +
+            "return absl::OkStatus();\n    LOG(WARNING) << \"the start's",
+            "    LOG(WARNING) << \"the start's",
+        ),
+        (
+            "read_after_a_reboot",
+            "read-after-a-reboot",
+            "  if (rebooted || mutation) {",
+            "  if (mutation || (rebooted && mutation)) {",
+        ),
+        (
+            "mutations_row_read",
+            "read-of-a-mutations-row",
+            "  if (rebooted || mutation) {",
+            "  if (rebooted || (mutation && rebooted)) {",
+        ),
+        (
+            "snapshot_after_the_read",
+            "read-before-the-snapshot",
+            LATE_FILL_BEGINS + LATE_READ,
+            LATE_READ + "\n" + LATE_FILL_BEGINS,
+        ),
+        (
+            "fill_not_asked",
+            "record-not-allowed",
+            "  record.fill = CanFill(ctx, snapshot, id);",
+            "  record.fill = CanFill(ctx, snapshot, id) || true;",
+        ),
+        (
+            "removed_file_known",
+            "known-but-not-current",
+            "if (MayStoreUnseen(ctx, id) || stx.stx_nlink == 0) {",
+            "if (MayStoreUnseen(ctx, id)) {",
+        ),
+        (
+            "failed_mark_ignored",
+            "read-not-owed",
+            LATE_MARK + "      // A mark after",
+            "      MarkAtimeDirty(ctx, id).IgnoreError();\n" +
+            "      // A mark after",
+        ),
+        (
+            "hold_ended_first",
+            "failed-but-hold-lost",
+            LATE_FILL_BEGINS + LATE_READ,
+            "  RETURN_IF_ERROR(ctx.db.Transaction(\n" +
+            "      [&] { return EndHold(ctx, id); }));\n" +
+            LATE_FILL_BEGINS + LATE_READ,
+        ),
+        (
+            "unchanged_not_recorded",
+            "not-recorded",
+            LATE_RECORD,
+            LATE_RECORD.replace("fill)", "fill && !record.clean)"),
+        ),
+        (
+            "marked_after_a_reboot",
+            "marked-after-a-reboot",
+            "    return ctx.db.Transaction([&] { return EndHold(ctx, id); });" +
+            "\n  }\n  // On the same boot",
+            "    return ctx.db.Transaction([&]() -> absl::Status {\n" +
+            "      RETURN_IF_ERROR(MarkAtimeDirty(ctx, id));\n" +
+            "      return EndHold(ctx, id);\n    });" +
+            "\n  }\n  // On the same boot",
+        ),
+    ],
+)
+
+# How a last run ended, and the rows it left of two objects: their dirty rows,
+# whether they are held, and whether they are regular files
+# (harness_start_run.cc, Start and Shape).
+LEFT_ROWS = {
+    "changed": ("kOther, true, true", "kMutation, false, true"),
+    "writer": ("kMutation, true, true", "kNone, true, true"),
+    "held": ("kNone, true, true", "kOther, true, true"),
+    "read": ("kOther, false, true", "kNone, false, true"),
+}
+
+# Of dcfs.mountpoints, whose names the last start and this one have
+# (proof_only/start_ghost.h, Names), over the same rows.
+NAMES = {
+    "same_name": "kSame",
+    "same_name_read": "kSame",
+    "new_name": "kAdded",
+    "name_taken_out": "kTakenOut",
+    "name_taken": "kTaken",
+    "unguarded": "kUnguarded",
+    "old_record": "kOld",
+}
+
+NAMED_ROWS = {
+    names: (
+        # With no mutation's row to recover, nothing is in doubt.
+        "%s, false, true" % ("kOther" if "read" in names else "kMutation"),
+        "kNone, false, true",
+    )
+    for names in NAMES
+}
+
+# How the mounts of the last start and of this one map ids (Ids), over a row
+# that is held, whose late close reads it again, or not, and one with nothing.
+IDS = {
+    "ids_same": "kSame",
+    "ids_other": "kOther",
+    "ids_other_map": "kOtherMap",
+    "ids_unrecorded": "kUnrecorded",
+    "ids_not_shown": "kNotShown",
+}
+
+MAPPED_ROWS = {
+    ids: ("kNone, true, true", "kNone, false, true")
+    for ids in IDS
+}
+
+STARTS = {
+    "trusted": ("kTrusted", LEFT_ROWS | NAMED_ROWS | MAPPED_ROWS),
+    "died": ("kDied", LEFT_ROWS | NAMED_ROWS | {
+        "carried": ("kCarried, true, true", "kCarried, false, true"),
+        "ids_other": MAPPED_ROWS["ids_other"],
+    }),
+    "rebooted": ("kRebooted", LEFT_ROWS | NAMED_ROWS | {
+        # One held row alone: a start that heeds another mount's connection
+        # keeps it, in a set that crux cannot follow if it grows.
+        "opened": ("kNone, true, true", "kNone, false, true"),
+        "ids_not_shown": MAPPED_ROWS["ids_not_shown"],
+    }),
+    "another": ("kAnother", LEFT_ROWS | {
+        "ids_unrecorded": MAPPED_ROWS["ids_unrecorded"],
+        "ids_not_shown": MAPPED_ROWS["ids_not_shown"],
+    }),
+    "dead": ("kDead", {
+        "open": ("kOther, true, true", "kMutation, false, false"),
+        "writer": ("kMutation, false, true", "kNone, false, true"),
+        "held": ("kNone, true, true", "kOther, false, true"),
+        "both": ("kMutation, true, true", "kMutation, false, false"),
+    }),
+}
+
+# How StartRun does what the names ask for, and then recovers.
+START_NAMES = (
+    "  ASSIGN_OR_RETURN(std::string mountpoints,\n" +
+    "                   ForgetForMountpoints(ctx, rebooted));\n"
+)
+
+START_RECOVERS = (
+    "  if (!trusted) {\n" +
+    "    ASSIGN_OR_RETURN(recovered, RecoverDirty(ctx, dead_open));\n  }\n"
+)
+
+# In the run named, each is found by what it breaks.
+START_PLANTS = {
+    "trusted_ids_same": [
+        (
+            "owners_forgotten_for_nothing",
+            "ids-forgotten",
+            "      (shown || same_mount)) {",
+            "      (!shown || !same_mount)) {",
+        ),
+    ],
+    "trusted_ids_other": [
+        (
+            "another_mapping_believed",
+            "old-ids-served",
+            "  if (last == IdMapRecord(ctx.mounts.source_id_map(), " +
+            "ctx.overflow_ids) &&\n",
+            "  if (last.has_value() &&\n",
+        ),
+        (
+            "mapping_not_recorded",
+            "ids-not-recorded",
+            "        RETURN_IF_ERROR(SetSourceIdMap(\n            ctx.db, " +
+            "IdMapRecord(ctx.mounts.source_id_map(), ctx.overflow_ids)));\n",
+            "",
+        ),
+        (
+            "group_of_the_unmapped_left_out",
+            "another-record-of-the-ids",
+            "                      shown.gid);",
+            "                      shown.uid);",
+        ),
+    ],
+    "trusted_ids_other_map": [
+        (
+            "map_itself_not_compared",
+            "old-ids-served",
+            "  if (last == IdMapRecord(ctx.mounts.source_id_map(), " +
+            "ctx.overflow_ids) &&\n",
+            "  if (last.has_value() && last->size() > 1 &&\n" +
+            "      std::string_view(*last).substr(1) ==\n" +
+            "          std::string_view(IdMapRecord(ctx.mounts." +
+            "source_id_map(),\n" +
+            "                                       ctx.overflow_ids))\n" +
+            "              .substr(1) &&\n",
+        ),
+        (
+            "mapping_recorded_first",
+            "old-ids-vouched-for",
+            "  // A start that ends before it records its own mapping",
+            "  RETURN_IF_ERROR(ctx.db.Transaction([&] {\n" +
+            "    return SetSourceIdMap(\n" +
+            "        ctx.db, IdMapRecord(ctx.mounts.source_id_map(), " +
+            "ctx.overflow_ids));\n  }));\n" +
+            "  // A start that ends before it records its own mapping",
+        ),
+    ],
+    "trusted_ids_unrecorded": [
+        (
+            "no_record_believed",
+            "old-ids-served",
+            "  if (first_start) return absl::OkStatus();  // Nothing is",
+            "  if (first_start || same_mount) return absl::OkStatus();  // N",
+        ),
+    ],
+    "died_ids_other": [
+        (
+            "last_mapping_still_recorded",
+            "ids-under-another-record",
+            "    return ForgetSourceIdMap(ctx.db);\n",
+            "    return absl::OkStatus();\n",
+        ),
+    ],
+    "another_ids_not_shown": [
+        (
+            "hidden_mapping_believed",
+            "old-ids-served",
+            "      (shown || same_mount)) {",
+            "      (shown || !same_mount)) {",
+        ),
+    ],
+    "trusted_changed": [
+        (
+            "clean_left",
+            "clean-while-running",
+            "      [&]() -> absl::Status {\n" +
+            "        RETURN_IF_ERROR(SetCleanShutdown(ctx.db, false));\n" +
+            "        if (rebooted) {",
+            "      [&]() -> absl::Status {\n        if (rebooted) {",
+        ),
+        (
+            "not_durable",
+            "start-not-durable",
+            "      },\n      sqlite3::Durability::kSync));\n  // No row an",
+            "      }));\n  // No row an",
+        ),
+        (
+            "live_mounts_dropped",
+            "live-mount-dropped",
+            "        if (rebooted) {\n          // Every row",
+            "        if (clean) {\n          // Every row",
+        ),
+        (
+            "failed_close_ignored",
+            "hold-left",
+            "    RETURN_IF_ERROR(CloseHolds(ctx, held, rebooted));",
+            "    CloseHolds(ctx, held, rebooted).IgnoreError();",
+        ),
+    ],
+    "died_changed": [
+        (
+            "trusted_after_a_death",
+            "old-attributes-served",
+            "  bool trusted = clean && carries;",
+            "  bool trusted = carries;",
+        ),
+        (
+            "failed_recovery_ignored",
+            "old-attributes-served",
+            "    ASSIGN_OR_RETURN(recovered, RecoverDirty(ctx, dead_open));",
+            "    recovered = RecoverDirty(ctx, dead_open).value_or(0);",
+        ),
+        (
+            "write_errors_forgotten",
+            "write-error-forgotten",
+            "  return unclean ? LastRun::kDied : LastRun::kStopped;",
+            "  return unclean ? LastRun::kStopped : LastRun::kStopped;",
+        ),
+    ],
+    "died_held": [
+        (
+            "held_not_listed",
+            "list-of-the-accessed",
+            "  if (!trusted) AddHeld(held, rows);",
+            "  if (trusted) AddHeld(held, rows);",
+        ),
+    ],
+    "died_writer": [
+        (
+            "stores_not_marked",
+            "store-not-owed",
+            "      if (!rebooted) RETURN_IF_ERROR(MarkUnseenStore(ctx, id));",
+            "      if (rebooted) RETURN_IF_ERROR(MarkUnseenStore(ctx, id));",
+        ),
+    ],
+    "rebooted_changed": [
+        (
+            "boot_not_named",
+            "boot-not-named",
+            "        RETURN_IF_ERROR(SetBootId(ctx.db, boot_id));\n",
+            "",
+        ),
+        (
+            "same_mount_of_another_boot",
+            "needs-of-another-instance",
+            "last_boot_id == boot_id && last_mount_id == mount_id;",
+            "last_mount_id == mount_id;",
+        ),
+        (
+            "dead_mounts_kept",
+            "held-mount",
+            "        if (rebooted) {\n          // Every row",
+            "        if (rebooted && clean) {\n          // Every row",
+        ),
+        (
+            "died_on_another_boot",
+            "last-run-died",
+            "  rows.last_run_died = last == LastRun::kDied;",
+            "  rows.last_run_died = unclean;",
+        ),
+        (
+            "boot_named_first",
+            "boot-named-with-holds-left",
+            "  if (!carries) RETURN_IF_ERROR(UncarryDirty(ctx));",
+            "  if (!carries) RETURN_IF_ERROR(UncarryDirty(ctx));\n" +
+            "  RETURN_IF_ERROR(ctx.db.Transaction(\n" +
+            "      [&] { return SetBootId(ctx.db, boot_id); }));",
+        ),
+    ],
+    "trusted_new_name": [
+        (
+            "new_name_not_seen",
+            "sides-forgotten",
+            "!absl::c_includes(last.names, now.names);",
+            "!absl::c_includes(now.names, last.names);",
+        ),
+        (
+            "names_not_recorded",
+            "names-not-recorded",
+            "        return SetClosedMountpoints(ctx.db, mountpoints);",
+            "        return mountpoints.empty()\n" +
+            "                   ? SetClosedMountpoints(ctx.db, mountpoints)\n" +
+            "                   : absl::OkStatus();",
+        ),
+    ],
+    "died_same_name": [
+        (
+            "sides_told_after_the_recovery",
+            "sides-told-too-late",
+            START_NAMES + START_RECOVERS,
+            START_RECOVERS + START_NAMES,
+        ),
+        (
+            "doubted_row_passed_over",
+            "sides-forgotten",
+            "  if (!forget && !either.empty()) {",
+            "  if (forget && !either.empty()) {",
+        ),
+    ],
+    "died_same_name_read": [
+        (
+            "always_forgets",
+            "sides-forgotten",
+            "  bool forget = added;",
+            "  bool forget = added || !last.unguarded;",
+        ),
+    ],
+    "died_name_taken_out": [
+        (
+            "taken_out_name_not_noted",
+            "taken-out-not-noted",
+            "  mountpoints.taken_out = now.taken_out;",
+            "  mountpoints.taken_out = last.taken_out;",
+        ),
+    ],
+    "died_name_taken": [
+        (
+            "earlier_name_not_recorded",
+            "another-record-of-the-names",
+            "      (last.taken_out && !rebooted) ||",
+            "      (last.taken_out && rebooted) ||",
+        ),
+    ],
+    "died_unguarded": [
+        (
+            "unsynced_change_not_noted",
+            "another-record-of-the-names",
+            "      now.taken_out = true;",
+            "      now.taken_out = false;",
+        ),
+        (
+            "update_not_synced",
+            "sides-forgotten-unsynced",
+            "    } else if (has_rows) {",
+            "    } else if (!has_rows) {",
+        ),
+        (
+            "doubtful_sync_believed",
+            "sides-forgotten-unsynced",
+            "  return SyncfsMadeDurable(ctx, *fd);\n",
+            "  SyncfsMadeDurable(ctx, *fd).IgnoreError();\n" +
+            "  return absl::OkStatus();\n",
+        ),
+        (
+            "read_only_source_synced",
+            "synced-though-nothing-owed",
+            "      now.taken_out = true;",
+            "      now.taken_out = true;\n" +
+            "      RETURN_IF_ERROR(SyncEveryBacking(ctx));",
+        ),
+    ],
+    "rebooted_read": [
+        (
+            "old_count_believed",
+            "row-gone-by-an-old-count",
+            "  return DoubtUnlinkedRows(ctx);",
+            "  return had_last_run ? absl::OkStatus() : DoubtUnlinkedRows(ctx);",
+        ),
+    ],
+    "died_read": [
+        (
+            "bystander_forgotten",
+            "bystander-forgotten",
+            "  RETURN_IF_ERROR(SetDriving(ctx, {}));",
+            "  RETURN_IF_ERROR(ctx.db.Transaction(\n" +
+            "      [&] { return MarkAttrsUnknown(ctx, 7); }));\n" +
+            "  RETURN_IF_ERROR(SetDriving(ctx, {}));",
+        ),
+    ],
+    "rebooted_opened": [
+        (
+            "another_mounts_connection_heeded",
+            "hold-left",
+            "  bool dead_open = dead_connection_lives && !rebooted;",
+            "  bool dead_open = dead_connection_lives;",
+        ),
+    ],
+    "another_changed": [
+        (
+            "mount_not_named",
+            "mount-not-named",
+            "        RETURN_IF_ERROR(SetMountId(ctx.db, mount_id));\n",
+            "",
+        ),
+        (
+            "another_mount_trusted",
+            "old-attributes-served",
+            "last_boot_id == boot_id && last_mount_id == mount_id;",
+            "last_boot_id == boot_id && last_mount_id.has_value();",
+        ),
+        (
+            "left_carried",
+            "carried-across-more-than-a-death",
+            "  if (!carries) RETURN_IF_ERROR(UncarryDirty(ctx));",
+            "  if (carries) RETURN_IF_ERROR(UncarryDirty(ctx));",
+        ),
+    ],
+    "dead_open": [
+        (
+            "dead_connection_passed_over",
+            "dead-open-with-a-carried-row",
+            "  bool carries = same_instance && !dead_connection_lives;",
+            "  bool carries = same_instance;",
+        ),
+        (
+            "not_kept_for_the_dead",
+            "dead-held",
+            "    ctx.dead_held.insert(ids.begin(), ids.end());",
+            "    if (ids.empty()) ctx.dead_held.insert(ids.begin(), ids.end());",
+        ),
+        (
+            "closed_though_open",
+            "held-for-the-dead",
+            "  bool dead_open = dead_connection_lives && !rebooted;",
+            "  bool dead_open = dead_connection_lives && rebooted;",
+        ),
+    ],
+}
+
+[
+    call_proof(
+        name = "start_run_%s_%s" % (start, rows),
+        source = "proof_only/harness_start_run.cc",
+        src = "backing.cc",
+        defines = [
+            "START=" + how,
+            "'FIRST={Dirt::" + first + "}'",
+            "'SECOND={Dirt::" + second + "}'",
+            "NAMES=" + NAMES.get(rows, "kNone"),
+            "IDS=" + IDS.get(rows, "kPlain"),
+        ],
+        stubs = [
+            "//bedrock/proof:log_stubs",
+            ":start_stubs",
+        ],
+        replaced = START_STUBS,
+        last = [":start_text_stubs"],
+        deps = START_DEPS,
+        plants = START_PLANTS.get(start + "_" + rows, []),
+        asserts = False,
+    )
+    for start, (how, left) in STARTS.items()
+    for rows, (first, second) in left.items()
+]
+
+# The rest of a start: the probe and the re-read of what StartRun forgot.
+cc_library(
+    name = "probe_ghost",
+    hdrs = ["proof_only/probe_ghost.h"],
+    deps = ["//dcfs:metadata_cache"],
+)
+
+cc_library(
+    name = "probe_stubs",
+    srcs = ["proof_only/probe_stubs.cc"],
+    deps = [
+        "//bedrock/proof:crucible",
+        ":io_ghost",
+        ":probe_ghost",
+        ":raw_answer",
+        "//bedrock:clock_reading",
+        "//bedrock:span_of",
+        "//bedrock:syscalls",
+        "//dcfs:backing",
+        "//dcfs:backing_filesystem",
+        "//dcfs:context",
+        "//dcfs:file_handle",
+        "//dcfs:metadata_cache",
+        "//dcfs:sqlite",
+        "@absl//absl/base:nullability",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/time",
+    ],
+)
+
+# The symbols that log_stubs.cc and probe_stubs.cc define.
+PROBE_STUBS = [
+    name
+    for name in REMOVAL_STUBS
+    if "log_internal" in name or "EscapeBytes" in name
+] + [
+    "_ZN4absl12lts_202608176Status12ToStringSlowEmNS0_18StatusToStringModeE",
+    "_ZN4dcfs10ForgetNameERNS_7ContextElNSt3__117basic_string_viewIcNS2_1" +
+    "1char_traitsIcEEEE",
+    "_ZN4dcfs10ListXattrsERNS_7ContextEl",
+    "_ZN4dcfs10LookAtSideERNS_7ContextEl",
+    "_ZN4dcfs11UpsertInodeERNS_7ContextERKNS_10FileHandleERK5statxmNS_4Bo" +
+    "rnE",
+    "_ZN4dcfs12BackingNlinkERNS_7ContextEl",
+    "_ZN4dcfs12CachedLookupERNS_7ContextElNSt3__117basic_string_viewIcNS2" +
+    "_11char_traitsIcEEEE",
+    "_ZN7bedrock12FileClockNowEv",
+    "_ZN4dcfs12RefreshAttrsERNS_7ContextElP5statx",
+    "_ZN4dcfs13IsDirCompleteERNS_7ContextEl",
+    "_ZN4dcfs13RefreshXattrsERNS_7ContextEl",
+    "_ZN7bedrock15BackingFstatvfsERKNS_14FileDescriptorE",
+    "_ZN4dcfs15EnsureDirectoryERNS_7ContextEl",
+    "_ZN4dcfs15InvalidateInodeERNS_7ContextEl",
+    "_ZN4dcfs16ChildrenCompleteERNS_7ContextEl",
+    "_ZN4dcfs16LookupOrPopulateERNS_7ContextElNSt3__117basic_string_viewI" +
+    "cNS2_11char_traitsIcEEEE",
+    "_ZN4dcfs17PopulateDirectoryERNS_7ContextEl",
+    "_ZN4dcfs18RowOfBackingObjectERNS_7ContextERKNS_10FileHandleEmRK5statx",
+    "_ZN4dcfs21MarkDirectoriesFailedERNS_7ContextE",
+    "_ZN4dcfs26ListUnknownNamesInListingsERNS_7ContextE",
+    "_ZN4dcfs7GetAttrERNS_7ContextEl",
+    "_ZN4dcfs7sqlite310Connection11TransactionEN4absl12lts_2026081711Func" +
+    "tionRefIFNS3_6StatusEvEEENS0_10DurabilityE",
+    "_ZN4dcfs8InitRootERNS_7ContextEN7bedrock14FileDescriptorE",
+    "_ZN4dcfs8StartRunERNS_7ContextENSt3__117basic_string_viewIcNS2_11cha" +
+    "r_traitsIcEEEEmb",
+    "_ZN7bedrock8syscalls3dupERKNS_14FileDescriptorE",
+    "_ZNSt3__111__introsortINS_17_ClassicAlgPolicyERNS_6__lessIvvEEPNS_4p" +
+    "airImlEELb0EEEvT1_S8_T0_NS_15iterator_traitsIS8_E15difference_typeEb",
+]
+
+PROBE_DEPS = [
+    ":probe_ghost",
+    "//dcfs:context",
+    "//dcfs:sqlite",
+    "@absl//absl/random",
+]
+
+# Why each of two rows is asked about, what its handle answers, whether a
+# connection of an earlier run may have it open and where it is to
+# dcfs.mountpoints (proof_only/probe_ghost.h, ProbeShape), and whether the
+# cache lost track of a name.
+PROBES = {
+    "nothing": (
+        "Owed::kNothing, Reached::kObject",
+        "Owed::kNothing, Reached::kObject",
+        "kReadable",
+    ),
+    "reached": (
+        "Owed::kListed, Reached::kObject",
+        "Owed::kMutated, Reached::kObject",
+        "kNone",
+    ),
+    "gone": (
+        "Owed::kMutated, Reached::kGone",
+        "Owed::kAccessed, Reached::kObject",
+        "kNone",
+    ),
+    "another": (
+        "Owed::kAccessed, Reached::kObject",
+        "Owed::kMutated, Reached::kAnother",
+        "kNone",
+    ),
+    "stale": (
+        "Owed::kMutated, Reached::kNothing",
+        "Owed::kListed, Reached::kObject",
+        "kNone",
+    ),
+    "stale_twice": (
+        "Owed::kListed, Reached::kNothing",
+        "Owed::kMutated, Reached::kNothingNoRow",
+        "kNone",
+    ),
+    "failed": (
+        "Owed::kMutated, Reached::kFailure",
+        "Owed::kMutated, Reached::kNoRow",
+        "kNone",
+    ),
+    "below": (
+        "Owed::kListed, Reached::kObject, false, Side::kBelow",
+        "Owed::kMutated, Reached::kObject",
+        "kNone",
+    ),
+    "name_read": (
+        "Owed::kListed, Reached::kObject",
+        "Owed::kAccessed, Reached::kObject",
+        "kReadable",
+    ),
+    "name_unread": (
+        "Owed::kMutated, Reached::kNothing",
+        "Owed::kAccessed, Reached::kFailure",
+        "kUnreadable",
+    ),
+    "dead_stale": (
+        "Owed::kMutated, Reached::kNothing, true",
+        "Owed::kMutated, Reached::kObject",
+        "kNone",
+    ),
+    "dead_reached": (
+        "Owed::kMutated, Reached::kObject, true",
+        "Owed::kMutated, Reached::kFailure",
+        "kNone",
+    ),
+    "dead_accessed": (
+        "Owed::kAccessed, Reached::kObject, true",
+        "Owed::kListed, Reached::kObject",
+        "kNone",
+    ),
+}
+
+# In the run named, each is found by what it breaks.
+PROBE_PLANTS = {
+    "nothing": [
+        (
+            "read_only_misread",
+            "read-only-not-known",
+            "  ctx.source_read_only_at_start = (vfs.f_flag & ST_RDONLY) != 0;",
+            "  ctx.source_read_only_at_start = (vfs.f_flag & ST_RDONLY) == 0;",
+        ),
+        (
+            "always_rereads",
+            "asked-though-nothing-owed",
+            "  if (recovered) {\n    ctx.rereading = true;",
+            "  if (recovered || rows.mutated.empty()) {\n    ctx.rereading = true;",
+        ),
+        (
+            "directories_not_marked",
+            "directory-errors-forgotten",
+            "if (rows.last_run_died && FsyncTellsOnce(ctx, S_IFDIR)) {",
+            "if (!rows.last_run_died && FsyncTellsOnce(ctx, S_IFDIR)) {",
+        ),
+    ],
+    "reached": [
+        (
+            "live_row_forgotten",
+            "row-gone-of-a-live-object",
+            "if (nlink.has_value() && *nlink > 0) return RowProbe::kAlive;",
+            "if (!nlink.has_value() && *nlink > 0) return RowProbe::kAlive;",
+        ),
+        (
+            "side_not_asked",
+            "listed-before-its-side",
+            "    failed += RereadFailed(id, \"side\", LookAtSide(ctx, id));\n",
+            "",
+        ),
+        (
+            "listing_not_read",
+            "listing-not-read",
+            "    if (!absl::c_binary_search(rows.listed, id)) continue;",
+            "    if (absl::c_binary_search(rows.listed, id)) continue;",
+        ),
+        (
+            "attributes_not_read",
+            "attributes-not-read-again",
+            "failed += RereadAttrs(ctx, id) + RereadXattrs(ctx, id);",
+            "failed += RereadXattrs(ctx, id);",
+        ),
+        (
+            "xattrs_not_read",
+            "xattrs-not-read-again",
+            "failed += RereadAttrs(ctx, id) + RereadXattrs(ctx, id);",
+            "failed += RereadAttrs(ctx, id) +\n" +
+            "              (id == 0 ? RereadXattrs(ctx, id) : 0);",
+        ),
+        (
+            "still_rereading",
+            "rereading-left",
+            "    ctx.rereading = false;\n  }\n",
+            "  }\n",
+        ),
+    ],
+    "below": [
+        (
+            "listed_below",
+            "listed-though-below",
+            "    if (ctx.mountpoints.Below(id)) continue;\n    failed +=",
+            "    failed +=",
+        ),
+    ],
+    "gone": [
+        (
+            "gone_row_left",
+            "row-left-of-a-gone-object",
+            "    RETURN_IF_ERROR(ForgetStale(ctx, id));\n" +
+            "    return RowProbe::kGone;",
+            "    return RowProbe::kGone;",
+        ),
+    ],
+    "another": [
+        (
+            "ordered_after_the_probe",
+            "ordered-too-late",
+            "  OrderByPlace(ctx, rows.accessed);\n" +
+            "  std::vector<InodeId> alive = " +
+            "ProbeRecoveredRows(ctx, rows.mutated);\n",
+            "  std::vector<InodeId> alive = " +
+            "ProbeRecoveredRows(ctx, rows.mutated);\n" +
+            "  OrderByPlace(ctx, rows.accessed);\n",
+        ),
+        (
+            "accessed_not_read",
+            "attributes-not-read-again",
+            "    if (ctx.dead_held.contains(id)) continue;\n" +
+            "    failed += RereadAttrs(ctx, id);",
+            "    if (!ctx.dead_held.contains(id)) continue;\n" +
+            "    failed += RereadAttrs(ctx, id);",
+        ),
+    ],
+    "stale": [
+        (
+            "stale_taken_as_gone",
+            "row-gone-of-a-live-object",
+            "  RETURN_IF_ERROR(row);\n  return RowProbe::kUnknown;",
+            "  RETURN_IF_ERROR(ForgetStale(ctx, id));\n" +
+            "  return RowProbe::kUnknown;",
+        ),
+    ],
+    "name_read": [
+        (
+            "lost_name_not_asked",
+            "name-not-read-again",
+            "  int64_t failed = RereadNames(ctx);\n  for (InodeId id : alive)",
+            "  int64_t failed = alive.empty() ? RereadNames(ctx) : 0;\n" +
+            "  for (InodeId id : alive)",
+        ),
+    ],
+    "dead_reached": [
+        (
+            "held_file_read_again",
+            "read-again-though-held",
+            "    if (ctx.dead_held.contains(id)) continue;\n" +
+            "    failed += RereadAttrs(ctx, id) + ",
+            "    failed += RereadAttrs(ctx, id) + ",
+        ),
+    ],
+}
+
+[
+    call_proof(
+        name = "probe_" + name,
+        source = "proof_only/harness_probe.cc",
+        src = "backing.cc",
+        defines = [
+            "'FIRST={" + first + "}'",
+            "'SECOND={" + second + "}'",
+            "LOST_NAME=" + lost,
+        ],
+        stubs = [
+            "//bedrock/proof:log_stubs",
+            ":probe_stubs",
+        ],
+        replaced = PROBE_STUBS,
+        deps = PROBE_DEPS,
+        plants = PROBE_PLANTS.get(name, []),
+        asserts = False,
+    )
+    for name, (first, second, lost) in PROBES.items()
+]
+
+# A request on an open file's data (data_stubs.cc).
+cc_library(
+    name = "data_ghost",
+    hdrs = ["data_ghost.h"],
+    deps = [
+        "//bedrock:syscalls",
+        "//fusewire:kernel_cache",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+    ],
+)
+
+cc_library(
+    name = "data_world",
+    hdrs = ["data_world.h"],
+    deps = [
+        ":data_ghost",
+        ":io_ghost",
+        "//bedrock:syscalls",
+        "//dcfs:backing",
+        "//dcfs:context",
+        "//dcfs:dir_cache_fs",
+        "//dcfs:metadata_cache",
+        "//dcfs:protocol_events",
+        "//dcfs:sqlite",
+        "@absl//absl/base:nullability",
+        "@absl//absl/random",
+        "@absl//absl/status:statusor",
+        "@absl//absl/time",
+    ],
+)
+
+cc_library(
+    name = "data_stubs",
+    srcs = [
+        "proof_only/data_stubs.cc",
+        "proof_only/runtime_stubs.cc",
+        "proof_only/small_table_stub.cc",
+    ],
+    deps = [
+        ":data_ghost",
+        ":io_ghost",
+        "//bedrock:credentials",
+        "//bedrock:status",
+        "//bedrock:syscalls",
+        "//dcfs:backing",
+        "//dcfs:context",
+        "//dcfs:interruption_point",
+        "//dcfs:metadata_cache",
+        "//dcfs:sqlite",
+        "//fusewire:fuse_request",
+        "//fusewire:kernel_cache",
+        "//fusewire:proc_dir",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/base:nullability",
+        "@absl//absl/container:raw_hash_set",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/types:optional_ref",
+    ],
+)
+
+DATA_DEPS = [
+    ":data_ghost",
+    ":data_world",
+    "//dcfs:context",
+    "//dcfs:dir_cache_fs",
+    "//dcfs:metadata_cache",
+    "//dcfs:protocol_events",
+    "//dcfs:sqlite",
+    "//fusewire:fuse_request",
+    "//fusewire:fuse_wire",
+    "@absl//absl/random",
+    "@absl//absl/time",
+]
+
+DATA_STUBS = [
+    "_ZN4absl12lts_2026081712log_internal10LogMessage13WithVerbosityEi",
+    "_ZN4absl12lts_2026081712log_internal10LogMessage19CopyToEncodedBufferI" +
+    "LNS2_10StringTypeE1EEEvNSt3__117basic_string_viewIcNS5_11char_traitsIc" +
+    "EEEE",
+    "_ZN4absl12lts_2026081712log_internal10LogMessageC1EPKciNS2_10WarningTa" +
+    "gE",
+    "_ZN4absl12lts_2026081712log_internal10LogMessageC1EPKciNS2_7InfoTagE",
+    "_ZN4absl12lts_2026081712log_internal10LogMessagelsENSt3__117basic_stri" +
+    "ng_viewIcNS3_11char_traitsIcEEEE",
+    "_ZN4absl12lts_2026081712log_internal10LogMessagelsERKNSt3__112basic_st" +
+    "ringIcNS3_11char_traitsIcEENS3_9allocatorIcEEEE",
+    "_ZN4absl12lts_2026081712log_internal10LogMessagelsIlEERS2_RKT_",
+    "_ZN4absl12lts_2026081712log_internal10LogMessagelsImEERS2_RKT_",
+    "_ZN4absl12lts_2026081712log_internal8VLogSite13SlowIsEnabledEii",
+    "_ZN4absl12lts_2026081712log_internal8VLogSite14SlowIsEnabled1Ei",
+    "_ZN4absl12lts_2026081718container_internal12raw_hash_setINS1_17FlatHas" +
+    "hMapPolicyIlN4dcfs10DirCacheFS11BackingFileEEEJEE4findIlEENS8_8iterato" +
+    "rERKl",
+    "_ZN4absl12lts_2026081718container_internal12raw_hash_setINS1_17FlatHas" +
+    "hMapPolicyImN4dcfs10DirCacheFS8OpenFileEEEJEE4findImEENS8_8iteratorERK" +
+    "m",
+    "_ZN4absl12lts_2026081718container_internal17NextHashTableSeedEv",
+    "_ZN4absl12lts_2026081718container_internal24PrepareInsertSmallNonSooER" +
+    "NS1_12CommonFieldsERKNS1_15PolicyFunctionsENS0_11FunctionRefIFmmEEE",
+    "_ZN7bedrock11EscapeBytesENSt3__117basic_string_viewIcNS0_11char_traits" +
+    "IcEEEE",
+    "_ZN4dcfs11FallocateFdERKN7bedrock11CredentialsERKNS0_14FileDescriptorEill",
+    "_ZN4dcfs11FuseRequest10ReplyErrnoEi",
+    "_ZN4dcfs11FuseRequest10ReplyLseekEl",
+    "_ZN4dcfs11FuseRequest10ReplyWriteEm",
+    "_ZN4dcfs11FuseRequest8ReplyBufENSt3__117basic_string_viewIcNS1_11char_" +
+    "traitsIcEEEE",
+    "_ZN4dcfs13BeginMutationERNS_7ContextENSt3__14spanIKlLm1844674407370955" +
+    "1615EEEN4absl12lts_2026081711FunctionRefIFNS7_6StatusEvEEENS_10DirtyNe" +
+    "edsES5_",
+    "_ZN4dcfs14MarkSyncFailedERNS_7ContextEli",
+    "_ZN4dcfs14NoteWriteErrorERNS_7ContextEli",
+    "_ZN4dcfs14TellWriteErrorERNS_7ContextElRm",
+    "_ZN4dcfs15BeginAttrChangeERNS_7ContextElRKNS_16SideEffectXattrsE",
+    "_ZN4dcfs15CopyFileRangeFdERKN7bedrock11CredentialsERKNS0_14FileDescrip" +
+    "torElS6_lmj",
+    "_ZN4dcfs15ReadPhase3AttrsERNS_7ContextElN4absl12lts_2026081712optional" +
+    "_refIKN7bedrock14FileDescriptorEEE",
+    "_ZN4dcfs15ReadPhase3XattrERNS_7ContextElNSt3__117basic_string_viewIcNS" +
+    "2_11char_traitsIcEEEEN4absl12lts_2026081712optional_refIKN7bedrock14Fi" +
+    "leDescriptorEEE",
+    "_ZN4dcfs16CheckInterruptedERNS_7ContextENS_17InterruptionPointE",
+    "_ZN4dcfs17RecordPhase3AttrsERNS_7ContextERKNS_8MutationElRK5statx",
+    "_ZN4dcfs17RecordPhase3XattrERNS_7ContextERKNS_8MutationElNSt3__117basi" +
+    "c_string_viewIcNS5_11char_traitsIcEEEERKNS5_8optionalINS5_12basic_stri" +
+    "ngIcS8_NS5_9allocatorIcEEEEEE",
+    "_ZN4dcfs18RefreshAttrsFromFdERNS_7ContextElRKN7bedrock14FileDescriptor" +
+    "EP5statx",
+    "_ZN4dcfs19NoteIfRootIsRefusedERNS_7ContextERKN4absl12lts_202608176Stat" +
+    "usE",
+    "_ZN4dcfs6StatFdERKN7bedrock14FileDescriptorE",
+    "_ZN4dcfs7FsyncFdERKN7bedrock14FileDescriptorEb",
+    "_ZN4dcfs7LseekFdERKN7bedrock14FileDescriptorEli",
+    "_ZN4dcfs7sqlite310Connection11MakeDurableEv",
+    "_ZN4dcfs7sqlite310Connection11TransactionEN4absl12lts_2026081711Functi" +
+    "onRefIFNS3_6StatusEvEEENS0_10DurabilityE",
+    "_ZN4dcfs8Mutation3EndEv",
+    "_ZN4dcfs8MutationC1EOS0_",
+    "_ZN4dcfs8MutationC2EOS0_",
+    "_ZN4dcfs8MutationD1Ev",
+    "_ZN4dcfs8MutationD2Ev",
+    "_ZN4dcfs8OpenNodeERNS_7ContextEli",
+    "_ZN4dcfs8ReadFileERKN7bedrock14FileDescriptorEmlNS_6FileIoE",
+    "_ZN4dcfs8ReopenFdERKN7bedrock14FileDescriptorEi",
+    "_ZN7bedrock8syscalls5closeENS_14FileDescriptorE",
+    "_ZN4dcfs9BackingId8RegisterERKN7bedrock14FileDescriptorES4_",
+    "_ZN4dcfs9BackingIdD1Ev",
+    "_ZN4dcfs9WriteFileERKN7bedrock11CredentialsERKNS0_14FileDescriptorENSt" +
+    "3__14spanIKcLm18446744073709551615EEElNS_6FileIoE",
+    "_ZNK4dcfs11FuseRequest6CallerERKNS_7ProcDirE",
+    "_ZNK4dcfs7sqlite310Connection13InTransactionEv",
+    "_ZNK4dcfs7sqlite310Connection14StorageFailureEv",
+    "_ZNK4dcfs7sqlite310Connection21CommittedSinceDurableEv",
+    "_ZNK4dcfs8Mutation4OwnsEl",
+]
+
+call_proof(
+    name = "change_write",
+    source = "proof_only/harness_change_data.cc",
+    src = "dir_cache_fs.cc",
+    defines = ["CHANGE=kWrite"],
+    stubs = [
+        "//bedrock/proof:log_stubs",
+        ":data_stubs",
+    ],
+    replaced = DATA_STUBS,
+    deps = DATA_DEPS,
+    plants = [
+        (
+            "no_phase_1",
+            "asked-before-phase-1",
+            "  if (!removed_.Contains(id)) {\n" +
+            "    ASSIGN_OR_RETURN(\n" +
+            "        Mutation begun,\n" +
+            "        BeginAttrChange(\n" +
+            "            ctx_, id,\n" +
+            "            SideEffectXattrs{.changed",
+            "  if (!removed_.Contains(id) && request.offset != 0) {\n" +
+            "    ASSIGN_OR_RETURN(\n" +
+            "        Mutation begun,\n" +
+            "        BeginAttrChange(\n" +
+            "            ctx_, id,\n" +
+            "            SideEffectXattrs{.changed",
+        ),
+        (
+            "capability_not_forgotten",
+            "asked-with-a-known-capability",
+            ".changed = kXattrsRemovedByWrite, .removed = {}}));",
+            ".changed = {}, .removed = {}}));",
+        ),
+        (
+            "interrupt_passed_over",
+            "asked-though-interrupted",
+            "InterruptionPoint(\"a write's syscall\"));\n" +
+            "      !interrupted.ok()) {",
+            "InterruptionPoint(\"a write's syscall\"));\n" +
+            "      !interrupted.ok() && request.cache) {",
+        ),
+        (
+            "all_of_it_told",
+            "count",
+            "  return req.ReplyWrite(n);",
+            "  return req.ReplyWrite(n + request.data.size() - n);",
+        ),
+        (
+            "another_errno_told",
+            "another-errno",
+            "  ASSIGN_OR_RETURN(size_t n, WriteFile(caller, fd.get(), " +
+            "request.data,\n" +
+            "                                       static_cast<off_t>(request.offset),\n" +
+            "                                       request.cache ? " +
+            "FileIo::kWriteback\n" +
+            "                                                     : " +
+            "FileIoOf(open_flags)));\n",
+            "  absl::StatusOr<size_t> wrote = WriteFile(\n" +
+            "      caller, fd.get(), request.data, " +
+            "static_cast<off_t>(request.offset),\n" +
+            "      request.cache ? FileIo::kWriteback : " +
+            "FileIoOf(open_flags));\n" +
+            "  if (!wrote.ok()) return ErrnoToStatus(EIO, \"write\");\n" +
+            "  size_t n = *wrote;\n",
+        ),
+        (
+            "the_descriptor_to_read",
+            "not-the-descriptor-to-write",
+            "/*write=*/true));",
+            "/*write=*/request.cache));",
+        ),
+        (
+            "descriptor_of_other_flags",
+            "another-kind-of-write",
+            "if (!open.own_fd.has_value() || open.own_fd_flags != own) " +
+            "{",
+            "if (!open.own_fd.has_value()) {",
+        ),
+        (
+            "writeback_cut_short",
+            "another-way-to-write",
+            "request.cache ? FileIo::kWriteback",
+            "request.cache ? FileIo::kBuffered",
+        ),
+        (
+            "callers_errno_lost",
+            "another-errno-of-a-refusal",
+            "  ASSIGN_OR_RETURN(Credentials caller, " +
+            "req.Caller(opts_.proc_dir));\n" +
+            "\n" +
+            "  // Phase 1: the size/mtime",
+            "  absl::StatusOr<Credentials> asked = " +
+            "req.Caller(opts_.proc_dir);\n" +
+            "  if (!asked.ok()) return ErrnoToStatus(EIO, " +
+            "\"caller\");\n" +
+            "  const Credentials &caller = *asked;\n" +
+            "\n" +
+            "  // Phase 1: the size/mtime",
+        ),
+        (
+            "written_again_after_a_short_one",
+            "asked-twice",
+            "                                       request.cache ? " +
+            "FileIo::kWriteback\n" +
+            "                                                     : " +
+            "FileIoOf(open_flags)));\n" +
+            "\n",
+            "                                       request.cache ? " +
+            "FileIo::kWriteback\n" +
+            "                                                     : " +
+            "FileIoOf(open_flags)));\n" +
+            "  if (n < request.data.size()) {\n" +
+            "    ASSIGN_OR_RETURN(n, WriteFile(caller, fd.get(), " +
+            "request.data,\n" +
+            "                                  static_cast<off_t>(request.offset),\n" +
+            "                                  FileIoOf(open_flags)));\n" +
+            "  }\n" +
+            "\n",
+        ),
+    ],
+)
+
+call_proof(
+    name = "change_fallocate",
+    source = "proof_only/harness_change_data.cc",
+    src = "dir_cache_fs.cc",
+    defines = ["CHANGE=kFallocate"],
+    stubs = [
+        "//bedrock/proof:log_stubs",
+        ":data_stubs",
+    ],
+    replaced = DATA_STUBS,
+    deps = DATA_DEPS,
+    plants = [
+        (
+            "known_before_the_call",
+            "asked-with-known-attributes",
+            "  BackingCall(\"FallocateFd\");\n",
+            "  if (mutation.has_value()) {\n" +
+            "    AttrChangePhase3(*mutation, id, fd, read_back, " +
+            "\"Fallocate\",\n" +
+            "                     [] { return absl::OkStatus(); });\n" +
+            "  }\n" +
+            "  BackingCall(\"FallocateFd\");\n",
+        ),
+        (
+            "attributes_read_before_the_call",
+            "attributes-old",
+            "  absl::Status status = FallocateFd(caller, fd, " +
+            "static_cast<int>(request.mode),\n" +
+            "                                    static_cast<off_t>(request.offset),\n" +
+            "                                    static_cast<off_t>(request.length));\n",
+            "  std::vector<AttrsRead> early;\n" +
+            "  if (mutation.has_value()) ReadAttrs(id, fd, " +
+            "\"Fallocate\", early);\n" +
+            "  absl::Status status = FallocateFd(caller, fd, " +
+            "static_cast<int>(request.mode),\n" +
+            "                                    static_cast<off_t>(request.offset),\n" +
+            "                                    static_cast<off_t>(request.length));\n" +
+            "  if (mutation.has_value()) {\n" +
+            "    NoteBestEffort(\"Fallocate\", ctx_.db.Transaction([&] " +
+            "{\n" +
+            "      return RecordAttrs(*mutation, early, " +
+            "\"Fallocate\");\n" +
+            "    }));\n" +
+            "  }\n",
+        ),
+        (
+            "synced_before_the_call",
+            "synced-before-the-change",
+            "  absl::Status status = FallocateFd(caller, fd, " +
+            "static_cast<int>(request.mode),\n" +
+            "                                    static_cast<off_t>(request.offset),\n" +
+            "                                    static_cast<off_t>(request.length));\n",
+            "  absl::Status synced =\n" +
+            "      SyncIfAsked(open_it->second, " +
+            "open_it->second.sync_flags);\n" +
+            "  absl::Status status = FallocateFd(caller, fd, " +
+            "static_cast<int>(request.mode),\n" +
+            "                                    static_cast<off_t>(request.offset),\n" +
+            "                                    static_cast<off_t>(request.length));\n" +
+            "  if (status.ok()) {\n" +
+            "    if (mutation.has_value()) mutation->End();\n" +
+            "    for_this_call.reset();\n" +
+            "    RETURN_IF_ERROR(synced);\n" +
+            "    return req.ReplyErrno(0);\n" +
+            "  }\n",
+        ),
+        (
+            "as_root",
+            "not-as-the-caller",
+            "FallocateFd(caller, fd, static_cast<int>(request.mode),",
+            "FallocateFd({}, fd, static_cast<int>(request.mode),",
+        ),
+        (
+            "another_mode",
+            "another-fallocate",
+            "fd, static_cast<int>(request.mode),",
+            "fd, static_cast<int>(request.mode & 1),",
+        ),
+        (
+            "a_removed_files_row",
+            "row-of-a-removed-file",
+            "const bool removed = removed_.Contains(id);\n" +
+            "  std::optional<Mutation> mutation;\n" +
+            "  // The side",
+            "const bool removed = !removed_.Contains(id) && " +
+            "request.mode == 0;\n" +
+            "  std::optional<Mutation> mutation;\n" +
+            "  // The side",
+        ),
+        (
+            "refreshed_in_the_mutation",
+            "refresh-before-the-end",
+            "      mutation->End();\n" +
+            "      NoteBestEffort(\"refresh after a failed fallocate\",",
+            "      NoteBestEffort(\"refresh after a failed fallocate\",",
+        ),
+        (
+            "a_capability_made_up",
+            "capability-old",
+            ".value = *std::move(value)}",
+            ".value = std::string(\"c\")}",
+        ),
+        (
+            "a_capability_passed_over",
+            "capability-missed",
+            ".value = *std::move(value)}",
+            ".value = std::nullopt}",
+        ),
+        (
+            "mutation_not_ended",
+            "reply-with-the-mutation-in-flight",
+            "  LogPhase3Failure(op, recorded);\n" +
+            "  mutation.End();\n" +
+            "  // Nothing",
+            "  LogPhase3Failure(op, recorded);\n" +
+            "  // Nothing",
+        ),
+        (
+            "phase_3s_failure_told",
+            "done-but-an-error",
+            "    AttrChangePhase3(*mutation, id, fd, read_back, " +
+            "\"Fallocate\");\n",
+            "    if (AttrChangePhase3(*mutation, id, fd, read_back, " +
+            "\"Fallocate\").stx_mask ==\n" +
+            "        0) {\n" +
+            "      return ErrnoToStatus(EIO, \"Fallocate\");\n" +
+            "    }\n",
+        ),
+        (
+            "another_errno_told",
+            "another-errno",
+            "    return absl::StatusBuilder(std::move(status));\n" +
+            "  }\n" +
+            "\n" +
+            "  // Phase 3, at most",
+            "    return ErrnoToStatus(EIO, \"Fallocate\");\n" +
+            "  }\n" +
+            "\n" +
+            "  // Phase 3, at most",
+        ),
+        (
+            "descriptor_kept_for_the_reply",
+            "reply-with-a-descriptor-to-write",
+            "  // program from starting (KeepsWriteFd).\n" +
+            "  for_this_call.reset();\n",
+            "  // program from starting (KeepsWriteFd).\n",
+        ),
+        (
+            "not_synced",
+            "synced",
+            "  RETURN_IF_ERROR(SyncIfAsked(open_it->second, " +
+            "open_it->second.sync_flags));\n",
+            "",
+        ),
+        (
+            "data_alone_synced",
+            "synced-the-data-alone",
+            "/*datasync=*/sync_flags == O_DSYNC",
+            "/*datasync=*/sync_flags != 0",
+        ),
+        (
+            "failed_sync_passed_over",
+            "another-errno-of-the-sync",
+            "  RETURN_IF_ERROR(synced);\n" +
+            "  if (told != 0) {",
+            "  if (told != 0) {",
+        ),
+        (
+            "earlier_failure_passed_over",
+            "an-earlier-failure-not-told",
+            "  RETURN_IF_ERROR(synced);\n" +
+            "  if (told != 0) {",
+            "  RETURN_IF_ERROR(synced);\n" +
+            "  if (told != 0 && datasync) {",
+        ),
+        (
+            "failed_sync_forgotten",
+            "failure-not-kept",
+            "  } else if (!synced.ok()) {\n" +
+            "    // The kernel says it once",
+            "  } else if (!synced.ok() && !datasync) {\n" +
+            "    // The kernel says it once",
+        ),
+    ],
+)
+
+call_proof(
+    name = "change_copy",
+    source = "proof_only/harness_change_data.cc",
+    src = "dir_cache_fs.cc",
+    defines = ["CHANGE=kCopy"],
+    stubs = [
+        "//bedrock/proof:log_stubs",
+        ":data_stubs",
+    ],
+    replaced = DATA_STUBS,
+    deps = DATA_DEPS,
+    plants = [
+        (
+            "refreshed_in_the_mutation",
+            "refresh-before-the-end",
+            "      mutation->End();\n" +
+            "      NoteBestEffort(\"refresh after a failed " +
+            "copy_file_range\",",
+            "      NoteBestEffort(\"refresh after a failed " +
+            "copy_file_range\",",
+        ),
+        (
+            "capability_not_forgotten",
+            "asked-with-a-known-capability",
+            "        BeginAttrChange(ctx_, out,\n" +
+            "                        SideEffectXattrs{.changed = {},\n" +
+            "                                         .removed = " +
+            "kXattrsRemovedByWrite,",
+            "        BeginAttrChange(ctx_, out,\n" +
+            "                        SideEffectXattrs{.changed = {},\n" +
+            "                                         .removed = {},",
+        ),
+        (
+            "all_of_it_told",
+            "count",
+            "  return req.ReplyWrite(*copied);",
+            "  return req.ReplyWrite(request.length);",
+        ),
+        (
+            "nothing_copied_but_synced",
+            "synced",
+            "  if (*copied == 0) return req.ReplyWrite(0);\n",
+            "",
+        ),
+        (
+            "offsets_exchanged",
+            "another-copy",
+            "request.off_in, out_fd, request.off_out,",
+            "request.off_out, out_fd, request.off_in,",
+        ),
+        (
+            "append_only_refused",
+            "append-only-not-left-to-the-kernel",
+            "      return ErrnoToStatus(EOPNOTSUPP,\n" +
+            "                           \"a copy to",
+            "      return ErrnoToStatus(EPERM,\n" +
+            "                           \"a copy to",
+        ),
+        (
+            "interrupt_told_as_another",
+            "interrupted-but-not",
+            "          CheckInterrupted(ctx_, InterruptionPoint(\"a " +
+            "copy_file_range\"));\n" +
+            "      !interrupted.ok()) {\n" +
+            "    if (mutation.has_value()) mutation->End();\n" +
+            "    return interrupted;\n",
+            "          CheckInterrupted(ctx_, InterruptionPoint(\"a " +
+            "copy_file_range\"));\n" +
+            "      !interrupted.ok()) {\n" +
+            "    if (mutation.has_value()) mutation->End();\n" +
+            "    return ErrnoToStatus(EIO, \"interrupted\");\n",
+        ),
+        (
+            "opens_errno_lost",
+            "another-errno-of-a-refusal",
+            "    ASSIGN_OR_RETURN(for_this_call, std::move(opened));\n",
+            "    if (!opened.ok()) return ErrnoToStatus(EIO, " +
+            "\"open\");\n" +
+            "    for_this_call = *std::move(opened);\n",
+        ),
+        (
+            "to_the_appenders_descriptor",
+            "copy-to-an-appending-one",
+            "  if (!KeepsWriteFd(out_backing->second) ||\n" +
+            "      out_backing->second.write_fd_appends) {\n",
+            "  if (!KeepsWriteFd(out_backing->second)) {\n",
+        ),
+    ],
+)
+
+call_proof(
+    name = "change_copy_two_files",
+    source = "proof_only/harness_change_data.cc",
+    src = "dir_cache_fs.cc",
+    defines = [
+        "CHANGE=kCopy",
+        "TWO_FILES",
+    ],
+    stubs = [
+        "//bedrock/proof:log_stubs",
+        ":data_stubs",
+    ],
+    replaced = DATA_STUBS,
+    deps = DATA_DEPS,
+    plants = [
+        (
+            "from_the_file_itself",
+            "copy-from-another",
+            "caller, in_backing->second.fd,",
+            "caller, out_backing->second.fd,",
+        ),
+        (
+            "the_sources_flags_passed_over",
+            "synced",
+            "in_it->second.sync_flags | out_it->second.sync_flags",
+            "out_it->second.sync_flags",
+        ),
+    ],
+)
+
+call_proof(
+    name = "ask_read",
+    source = "proof_only/harness_ask_data.cc",
+    src = "dir_cache_fs.cc",
+    defines = ["ASK=kRead"],
+    stubs = [
+        "//bedrock/proof:log_stubs",
+        ":data_stubs",
+    ],
+    replaced = DATA_STUBS,
+    deps = DATA_DEPS,
+    plants = [
+        (
+            "the_descriptor_to_write",
+            "a-descriptor-to-write",
+            "/*write=*/false));",
+            "/*write=*/true));",
+        ),
+        (
+            "descriptor_of_other_flags",
+            "another-kind-of-read",
+            "if (!open.own_fd.has_value() || open.own_fd_flags != own) " +
+            "{",
+            "if (!open.own_fd.has_value()) {",
+        ),
+        (
+            "from_the_start",
+            "another-read",
+            "  ASSIGN_OR_RETURN(std::string buf, ReadFile(fd.get(), " +
+            "request.size,\n" +
+            "                                             static_cast<off_t>(request.offset),\n" +
+            "                                             FileIoOf(open_flags)));\n" +
+            "  return req.ReplyBuf(buf);\n",
+            "  ASSIGN_OR_RETURN(std::string buf, ReadFile(fd.get(), " +
+            "request.size,\n" +
+            "                                             static_cast<off_t>(0),\n" +
+            "                                             FileIoOf(open_flags)));\n" +
+            "  return req.ReplyBuf(buf);\n",
+        ),
+        (
+            "direct_one_buffered",
+            "another-way-to-read",
+            "  ASSIGN_OR_RETURN(std::string buf, ReadFile(fd.get(), " +
+            "request.size,\n" +
+            "                                             static_cast<off_t>(request.offset),\n" +
+            "                                             FileIoOf(open_flags)));\n" +
+            "  return req.ReplyBuf(buf);\n",
+            "  ASSIGN_OR_RETURN(std::string buf, ReadFile(fd.get(), " +
+            "request.size,\n" +
+            "                                             static_cast<off_t>(request.offset),\n" +
+            "                                             FileIo::kBuffered));\n" +
+            "  return req.ReplyBuf(buf);\n",
+        ),
+        (
+            "another_errno_told",
+            "another-errno",
+            "  ASSIGN_OR_RETURN(std::string buf, ReadFile(fd.get(), " +
+            "request.size,\n" +
+            "                                             static_cast<off_t>(request.offset),\n" +
+            "                                             FileIoOf(open_flags)));\n" +
+            "  return req.ReplyBuf(buf);\n",
+            "  absl::StatusOr<std::string> read =\n" +
+            "      ReadFile(fd.get(), request.size, " +
+            "static_cast<off_t>(request.offset),\n" +
+            "               FileIoOf(open_flags));\n" +
+            "  if (!read.ok()) return ErrnoToStatus(EIO, \"read\");\n" +
+            "  std::string buf = *std::move(read);\n" +
+            "  return req.ReplyBuf(buf);\n",
+        ),
+        (
+            "other_bytes_told",
+            "other-bytes",
+            "  ASSIGN_OR_RETURN(std::string buf, ReadFile(fd.get(), " +
+            "request.size,\n" +
+            "                                             static_cast<off_t>(request.offset),\n" +
+            "                                             FileIoOf(open_flags)));\n" +
+            "  return req.ReplyBuf(buf);\n",
+            "  ASSIGN_OR_RETURN(std::string buf, ReadFile(fd.get(), " +
+            "request.size,\n" +
+            "                                             static_cast<off_t>(request.offset),\n" +
+            "                                             FileIoOf(open_flags)));\n" +
+            "  return req.ReplyBuf(std::string_view(buf).substr(buf.size()));\n",
+        ),
+        (
+            "attributes_read_after_it",
+            "another-row",
+            "                                             FileIoOf(open_flags)));\n" +
+            "  return req.ReplyBuf(buf);\n",
+            "                                             FileIoOf(open_flags)));\n" +
+            "  RefreshAttrsFromFd(ctx_, it->second.ino, " +
+            "fd.get()).IgnoreError();\n" +
+            "  return req.ReplyBuf(buf);\n",
+        ),
+    ],
+)
+
+call_proof(
+    name = "ask_lseek",
+    source = "proof_only/harness_ask_data.cc",
+    src = "dir_cache_fs.cc",
+    defines = ["ASK=kLseek"],
+    stubs = [
+        "//bedrock/proof:log_stubs",
+        ":data_stubs",
+    ],
+    replaced = DATA_STUBS,
+    deps = DATA_DEPS,
+    plants = [
+        (
+            "writer_passed_over",
+            "not-by-the-size",
+            "!backing_file.backing_id.has_value() && " +
+            "backing_file.writable_refs > 0) {",
+            "!backing_file.backing_id.has_value() && " +
+            "backing_file.writable_refs > 1) {",
+        ),
+        (
+            "passthrough_passed_over",
+            "another-seek",
+            "      !backing_file.backing_id.has_value() && " +
+            "backing_file.writable_refs > 0) {\n" +
+            "    // No passthrough and a writer",
+            "      backing_file.writable_refs > 0) {\n" +
+            "    // No passthrough and a writer",
+        ),
+        (
+            "negative_not_asked",
+            "negative-not-asked",
+            "    if (offset < 0) {\n" +
+            "      // Refused",
+            "    if (offset < 0 && whence == SEEK_HOLE) {\n" +
+            "      // Refused",
+        ),
+        (
+            "negative_asked_for_data",
+            "another-seek",
+            "LseekFd(backing_file.fd, offset, SEEK_HOLE).status()",
+            "LseekFd(backing_file.fd, offset, whence).status()",
+        ),
+        (
+            "refusal_lost",
+            "asked-after-a-failure",
+            "RETURN_IF_ERROR(LseekFd(backing_file.fd, offset, " +
+            "SEEK_HOLE).status());",
+            "LseekFd(backing_file.fd, offset, " +
+            "SEEK_HOLE).status().IgnoreError();",
+        ),
+        (
+            "data_at_the_end",
+            "past-the-end",
+            "if (offset >= size) return ErrnoToStatus(ENXIO, " +
+            "\"lseek\");",
+            "if (offset > size) return ErrnoToStatus(ENXIO, \"lseek\");",
+        ),
+        (
+            "hole_where_data_is",
+            "a-hole-told",
+            "req.ReplyLseek(whence == SEEK_DATA ? offset : size);",
+            "req.ReplyLseek(whence == SEEK_DATA ? size : offset);",
+        ),
+        (
+            "place_asked_told",
+            "another-place",
+            "  return req.ReplyLseek(result);",
+            "  return req.ReplyLseek(result - result + offset);",
+        ),
+    ],
+)
+
+call_proof(
+    name = "ask_fsync",
+    source = "proof_only/harness_ask_data.cc",
+    src = "dir_cache_fs.cc",
+    defines = ["ASK=kFsync"],
+    stubs = [
+        "//bedrock/proof:log_stubs",
+        ":data_stubs",
+    ],
+    replaced = DATA_STUBS,
+    deps = DATA_DEPS,
+    plants = [
+        (
+            "interrupt_passed_over",
+            "fsync-though-interrupted",
+            "  RETURN_IF_ERROR(\n" +
+            "      CheckInterrupted(ctx_, InterruptionPoint(\"an " +
+            "fsync's syscall\")));\n",
+            "  CheckInterrupted(ctx_, InterruptionPoint(\"an fsync's " +
+            "syscall\"))\n" +
+            "      .IgnoreError();\n",
+        ),
+        (
+            "data_alone",
+            "another-fsync",
+            "  RETURN_IF_ERROR(SyncOpenFile(it->second, " +
+            "request.datasync));\n",
+            "  RETURN_IF_ERROR(SyncOpenFile(it->second, " +
+            "/*datasync=*/true));\n",
+        ),
+        (
+            "failure_not_kept",
+            "failure-not-kept",
+            "  } else if (!synced.ok()) {\n" +
+            "    // The kernel says it once",
+            "  } else if (!synced.ok() && datasync) {\n" +
+            "    // The kernel says it once",
+        ),
+        (
+            "removed_files_row_marked",
+            "row-of-a-removed-file",
+            "  if (!synced.ok() && removed_.Contains(id)) {",
+            "  if (!synced.ok() && datasync && removed_.Contains(id)) {",
+        ),
+        (
+            "earlier_failure_first",
+            "another-errno-of-the-sync",
+            "  RETURN_IF_ERROR(synced);\n" +
+            "  if (told != 0) {\n" +
+            "    return ErrnoToStatus(told, \"an earlier write of the " +
+            "file's data failed\");\n" +
+            "  }\n" +
+            "  return absl::OkStatus();\n",
+            "  if (told != 0) {\n" +
+            "    return ErrnoToStatus(told, \"an earlier write of the " +
+            "file's data failed\");\n" +
+            "  }\n" +
+            "  return synced;\n",
+        ),
+        (
+            "earlier_failure_not_told",
+            "an-earlier-failure-not-told",
+            "  RETURN_IF_ERROR(synced);\n" +
+            "  if (told != 0) {\n",
+            "  RETURN_IF_ERROR(synced);\n" +
+            "  if (told != 0 && datasync) {\n",
+        ),
+        (
+            "cache_durable_first",
+            "cache-before-the-fsync",
+            "  RETURN_IF_ERROR(SyncOpenFile(it->second, " +
+            "request.datasync));\n",
+            "  RETURN_IF_ERROR(MakeCacheDurable());\n" +
+            "  RETURN_IF_ERROR(SyncOpenFile(it->second, " +
+            "request.datasync));\n",
+        ),
+        (
+            "held_failure_lost",
+            "another-errno-of-the-cache",
+            "  RETURN_IF_ERROR(ctx_.db.StorageFailure());\n" +
+            "  ASSIGN_OR_RETURN(bool committed",
+            "  ctx_.db.StorageFailure().IgnoreError();\n" +
+            "  ASSIGN_OR_RETURN(bool committed",
+        ),
+        (
+            "commits_left_behind",
+            "cache-not-durable",
+            "  if (!committed) return absl::OkStatus();\n" +
+            "  RETURN_IF_ERROR(ctx_.db.MakeDurable",
+            "  if (committed) return absl::OkStatus();\n" +
+            "  RETURN_IF_ERROR(ctx_.db.MakeDurable",
+        ),
+        (
+            "interrupt_told_as_another",
+            "interrupted-but-not",
+            "  RETURN_IF_ERROR(\n" +
+            "      CheckInterrupted(ctx_, InterruptionPoint(\"an " +
+            "fsync's syscall\")));\n",
+            "  if (!CheckInterrupted(ctx_, InterruptionPoint(\"an " +
+            "fsync's syscall\")).ok()) {\n" +
+            "    return ErrnoToStatus(EIO, \"interrupted\");\n" +
+            "  }\n",
+        ),
+        (
+            "failure_told_again_later",
+            "not-asked-what-to-tell",
+            "  int told = TellWriteError(ctx_, id, " +
+            "open.write_errors_seen);\n" +
+            "  RETURN_IF_ERROR(synced);\n",
+            "  RETURN_IF_ERROR(synced);\n" +
+            "  int told = TellWriteError(ctx_, id, " +
+            "open.write_errors_seen);\n",
+        ),
+        (
+            "told_not_kept_for_the_open",
+            "another-opens-seen",
+            "  int told = TellWriteError(ctx_, id, " +
+            "open.write_errors_seen);\n" +
+            "  RETURN_IF_ERROR(synced);\n",
+            "  uint64_t seen = open.write_errors_seen;\n" +
+            "  int told = TellWriteError(ctx_, id, seen);\n" +
+            "  RETURN_IF_ERROR(synced);\n",
+        ),
+    ],
+)
+
+# An ioctl (ioctl_stubs.cc).
+cc_library(
+    name = "ioctl_ghost",
+    hdrs = ["ioctl_ghost.h"],
+)
+
+cc_library(
+    name = "ioctl_stubs",
+    srcs = ["proof_only/ioctl_stubs.cc"],
+    deps = [
+        ":data_ghost",
+        ":io_ghost",
+        ":ioctl_ghost",
+        "//bedrock:capability_set",
+        "//bedrock:credentials",
+        "//bedrock:span_of",
+        "//bedrock:status",
+        "//bedrock:syscalls",
+        "//dcfs:backing",
+        "//dcfs:context",
+        "//dcfs:metadata_cache",
+        "//fusewire:fuse_request",
+        "//fusewire:proc_dir",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+    ],
+)
+
+IOCTL_STUBS = [
+    "_ZN4absl12lts_2026081712log_internal10LogMessagelsIjEERS2_RKT_",
+    "_ZN4dcfs10FlagsSetFdERKN7bedrock11CredentialsERKNS0_14FileDescriptorEN" +
+    "St3__117basic_string_viewIcNS7_11char_traitsIcEEEEm",
+    "_ZN4dcfs11FuseRequest10ReplyIoctlEiNSt3__117basic_string_viewIcNS1_11c" +
+    "har_traitsIcEEEE",
+    "_ZN4dcfs12GetSubvolumeERNS_7ContextEl",
+    "_ZN4dcfs14LearnAtimeFlagERNS_7ContextElRKN7bedrock14FileDescriptorE",
+    "_ZN4dcfs16StopFilesystemFdERKN7bedrock11CredentialsERKNS0_14FileDescri" +
+    "ptorENSt3__18optionalIjEE",
+    "_ZN4dcfs17FilesystemIoctlFdERKN7bedrock11CredentialsERKNS0_14FileDescr" +
+    "iptorEjNSt3__117basic_string_viewIcNS7_11char_traitsIcEEEEm",
+    "_ZN4dcfs7GetAttrERNS_7ContextEl",
+    "_ZN4dcfs7IoctlFdERKN7bedrock11CredentialsERKNS0_14FileDescriptorEjNSt3" +
+    "__117basic_string_viewIcNS7_11char_traitsIcEEEEm",
+    "_ZN4dcfs7IoctlFdERKN7bedrock14FileDescriptorEjNSt3__117basic_string_vi" +
+    "ewIcNS4_11char_traitsIcEEEEm",
+    "_ZNK4dcfs11FuseRequest16ReadCallerMemoryEmNSt3__14spanIcLm184467440737" +
+    "09551615EEE",
+    "_ZNK4dcfs11FuseRequest25CallerWithItsCapabilitiesERKNS_7ProcDirE",
+]
+
+call_proof(
+    name = "ioctl_that_reads",
+    source = "proof_only/harness_ioctl.cc",
+    src = "dir_cache_fs.cc",
+    defines = ["KIND=kReads"],
+    stubs = [
+        "//bedrock/proof:log_stubs",
+        ":data_stubs",
+        ":ioctl_stubs",
+    ],
+    replaced = DATA_STUBS + IOCTL_STUBS,
+    deps = DATA_DEPS + [":ioctl_ghost"],
+    plants = [
+        (
+            "compat_passed_over",
+            "forwarded-though-not-listed",
+            "  if (forwarded == nullptr ||\n" +
+            "      ((flags & FUSE_IOCTL_COMPAT) && " +
+            "!forwarded->same_in_compat)) {\n",
+            "  if (forwarded == nullptr) {\n",
+        ),
+        (
+            "removed_file_by_its_row",
+            "row-of-a-removed-file",
+            "    if (auto it = removed_.Find(id); it != " +
+            "removed_.end()) {\n" +
+            "      BackingCall(\"ReopenFd\");\n" +
+            "      ASSIGN_OR_RETURN(\n" +
+            "          opened, ReopenFd(it->second.fd, O_RDONLY | " +
+            "O_NONBLOCK | O_NOCTTY));\n",
+            "    if (auto it = removed_.Find(id); it != removed_.end() " +
+            "&& flags != 0) {\n" +
+            "      BackingCall(\"ReopenFd\");\n" +
+            "      ASSIGN_OR_RETURN(\n" +
+            "          opened, ReopenFd(it->second.fd, O_RDONLY | " +
+            "O_NONBLOCK | O_NOCTTY));\n",
+        ),
+    ],
+)
+
+call_proof(
+    name = "ioctl_set_flags",
+    source = "proof_only/harness_ioctl.cc",
+    src = "dir_cache_fs.cc",
+    defines = ["KIND=kSetsFlags"],
+    stubs = [
+        "//bedrock/proof:log_stubs",
+        ":data_stubs",
+        ":ioctl_stubs",
+    ],
+    replaced = DATA_STUBS + IOCTL_STUBS,
+    deps = DATA_DEPS + [":ioctl_ghost"],
+    plants = [
+        (
+            "casefold_let_through",
+            "casefold-changed",
+            "    if (casefold) return req.ReplyErrno(EOPNOTSUPP);",
+            "    if (casefold && arg == 0) return " +
+            "req.ReplyErrno(EOPNOTSUPP);",
+        ),
+        (
+            "kernel_not_told",
+            "the-kernels-kept",
+            "  DropKernelAttrs(std::to_array({id}), \"Ioctl\");\n" +
+            "  return req.ReplyIoctl(0, *out);\n",
+            "  return req.ReplyIoctl(0, *out);\n",
+        ),
+        (
+            "kernel_told_late",
+            "dropped-after-the-reply",
+            "  DropKernelAttrs(std::to_array({id}), \"Ioctl\");\n" +
+            "  return req.ReplyIoctl(0, *out);\n",
+            "  absl::Status replied = req.ReplyIoctl(0, *out);\n" +
+            "  DropKernelAttrs(std::to_array({id}), \"Ioctl\");\n" +
+            "  return replied;\n",
+        ),
+        (
+            "no_phase_1",
+            "asked-before-phase-1",
+            "  std::optional<Mutation> mutation;\n" +
+            "  if (!removed) {\n" +
+            "    ASSIGN_OR_RETURN(\n" +
+            "        Mutation begun,\n" +
+            "        BeginAttrChange(ctx_, id, {.changed = side_effects",
+            "  std::optional<Mutation> mutation;\n" +
+            "  if (!removed && arg != 0) {\n" +
+            "    ASSIGN_OR_RETURN(\n" +
+            "        Mutation begun,\n" +
+            "        BeginAttrChange(ctx_, id, {.changed = side_effects",
+        ),
+        (
+            "interrupt_passed_over",
+            "asked-though-interrupted",
+            "          CheckInterrupted(ctx_, InterruptionPoint(\"an " +
+            "ioctl's syscall\"));\n" +
+            "      !interrupted.ok()) {\n",
+            "          CheckInterrupted(ctx_, InterruptionPoint(\"an " +
+            "ioctl's syscall\"));\n" +
+            "      !interrupted.ok() && arg == 0) {\n",
+        ),
+        (
+            "removed_files_failure_not_told",
+            "the-kernels-kept",
+            "    return DropAfterChange(id, \"Ioctl\", " +
+            "std::move(status));",
+            "    return status;",
+        ),
+        (
+            "casefold_told_as_another",
+            "another-errno-of-a-refusal",
+            "    if (casefold) return req.ReplyErrno(EOPNOTSUPP);\n",
+            "    if (casefold) return req.ReplyErrno(EINVAL);\n",
+        ),
+        (
+            "flags_xattr_not_forgotten",
+            "asked-with-a-known-xattr",
+            "{.changed = side_effects, .removed = {}}",
+            "{.changed = {}, .removed = {}}",
+        ),
+        (
+            "a_capability_added",
+            "other-capabilities",
+            "                              : req.Caller(opts_.proc_dir));\n" +
+            "  // A set changes",
+            "                              : req.Caller(opts_.proc_dir));\n" +
+            "  caller.capabilities.Add(CAP_SYS_ADMIN);\n" +
+            "  // A set changes",
+        ),
+        (
+            "interrupt_told_as_another",
+            "interrupted-but-not",
+            "InterruptionPoint(\"an ioctl's syscall\"));\n" +
+            "      !interrupted.ok()) {\n" +
+            "    if (mutation.has_value()) mutation->End();\n" +
+            "    return interrupted;\n",
+            "InterruptionPoint(\"an ioctl's syscall\"));\n" +
+            "      !interrupted.ok()) {\n" +
+            "    if (mutation.has_value()) mutation->End();\n" +
+            "    return ErrnoToStatus(EIO, \"interrupted\");\n",
+        ),
+    ],
+)
+
+call_proof(
+    name = "ioctl_set_xflags",
+    source = "proof_only/harness_ioctl.cc",
+    src = "dir_cache_fs.cc",
+    defines = ["KIND=kSetsXflags"],
+    stubs = [
+        "//bedrock/proof:log_stubs",
+        ":data_stubs",
+        ":ioctl_stubs",
+    ],
+    replaced = DATA_STUBS + IOCTL_STUBS,
+    deps = DATA_DEPS + [":ioctl_ghost"],
+    plants = [
+        (
+            "set_as_root",
+            "forwarded-as-another",
+            "                 : IoctlFd(caller, fd, cmd, in, out_size);",
+            "                 : IoctlFd(fd, cmd, in, out_size);",
+        ),
+        (
+            "failure_not_told_to_the_kernel",
+            "the-kernels-kept",
+            "    DropKernelAttrs(mutation.Ids(), absl::StrCat(\"a " +
+            "change (\", status, \")\"));\n",
+            "",
+        ),
+        (
+            "refreshed_in_flight",
+            "refresh-before-the-end",
+            "  mutation->End();\n" +
+            "  NoteBestEffort(\"refresh after a failed ioctl\",\n" +
+            "                 RefreshAttrsFromFd(ctx_, id, fd));\n",
+            "  NoteBestEffort(\"refresh after a failed ioctl\",\n" +
+            "                 RefreshAttrsFromFd(ctx_, id, fd));\n" +
+            "  mutation->End();\n",
+        ),
+        (
+            "another_errno_told",
+            "another-errno",
+            "  if (!out.ok()) return AfterFailedIoctl(id, fd, " +
+            "mutation, out.status());",
+            "  if (!out.ok()) {\n" +
+            "    return AfterFailedIoctl(id, fd, mutation, " +
+            "ErrnoToStatus(EIO, \"ioctl\"));\n" +
+            "  }",
+        ),
+        (
+            "attributes_read_before_the_call",
+            "attributes-old",
+            "  absl::StatusOr<std::string> out =\n" +
+            "      sets_flags ? FlagsSetFd(caller, fd, in, out_size)\n" +
+            "                 : IoctlFd(caller, fd, cmd, in, out_size);\n",
+            "  std::vector<AttrsRead> early;\n" +
+            "  if (mutation.has_value()) ReadAttrs(id, fd, " +
+            "\"Ioctl\", early);\n" +
+            "  absl::StatusOr<std::string> out =\n" +
+            "      sets_flags ? FlagsSetFd(caller, fd, in, out_size)\n" +
+            "                 : IoctlFd(caller, fd, cmd, in, out_size);\n" +
+            "  if (mutation.has_value()) {\n" +
+            "    NoteBestEffort(\"Ioctl\", ctx_.db.Transaction([&] {\n" +
+            "      return RecordAttrs(*mutation, early, \"Ioctl\");\n" +
+            "    }));\n" +
+            "  }\n",
+        ),
+    ],
+)
+
+call_proof(
+    name = "ioctl_of_filesystem",
+    source = "proof_only/harness_ioctl.cc",
+    src = "dir_cache_fs.cc",
+    defines = ["KIND=kFilesystem"],
+    stubs = [
+        "//bedrock/proof:log_stubs",
+        ":data_stubs",
+        ":ioctl_stubs",
+    ],
+    replaced = DATA_STUBS + IOCTL_STUBS,
+    deps = DATA_DEPS + [":ioctl_ghost"],
+    plants = [
+        (
+            "zeros_over_the_callers",
+            "another-size",
+            "    if (answer.result != 0 &&\n" +
+            "        (in.size() < out_size || answer.out == " +
+            "in.substr(0, out_size))) {\n",
+            "    if (answer.result != 0 && arg == 0 &&\n" +
+            "        (in.size() < out_size || answer.out == " +
+            "in.substr(0, out_size))) {\n",
+        ),
+        (
+            "written_range_not_told",
+            "another-size",
+            "    if (answer.result != 0 &&\n" +
+            "        (in.size() < out_size || answer.out == " +
+            "in.substr(0, out_size))) {\n",
+            "    if (answer.result != 0) {\n",
+        ),
+        (
+            "capabilities_of_the_daemon",
+            "capabilities-not-read",
+            "                     req.CallerWithItsCapabilities(opts_.proc_dir));\n" +
+            "    BackingCall(\"IoctlFd\");\n",
+            "                     req.Caller(opts_.proc_dir));\n" +
+            "    BackingCall(\"IoctlFd\");\n",
+        ),
+        (
+            "a_capability_added",
+            "other-capabilities",
+            "    BackingCall(\"IoctlFd\");\n" +
+            "    ASSIGN_OR_RETURN(IoctlAnswer answer,\n",
+            "    caller.capabilities.Add(CAP_SYS_ADMIN);\n" +
+            "    BackingCall(\"IoctlFd\");\n" +
+            "    ASSIGN_OR_RETURN(IoctlAnswer answer,\n",
+        ),
+        (
+            "input_told_for_the_output",
+            "other-bytes",
+            "    RETURN_IF_ERROR(req.ReplyIoctl(answer.result, answer.out));\n",
+            "    if (answer.result == 0 && in.size() == out_size) " +
+            "answer.out = in;\n" +
+            "    RETURN_IF_ERROR(req.ReplyIoctl(answer.result, answer.out));\n",
+        ),
+    ],
+)
+
+call_proof(
+    name = "ioctl_that_stops",
+    source = "proof_only/harness_ioctl.cc",
+    src = "dir_cache_fs.cc",
+    defines = ["KIND=kStops"],
+    stubs = [
+        "//bedrock/proof:log_stubs",
+        ":data_stubs",
+        ":ioctl_stubs",
+    ],
+    replaced = DATA_STUBS + IOCTL_STUBS,
+    deps = DATA_DEPS + [":ioctl_ghost"],
+    plants = [
+        (
+            "flag_read_for_anyone",
+            "read-for-a-caller-without-the-capability",
+            "  if (caller.capabilities.Has(CAP_SYS_ADMIN)) {\n" +
+            "    std::array",
+            "  if (caller.uid == 0 || " +
+            "caller.capabilities.Has(CAP_SYS_ADMIN)) {\n" +
+            "    std::array",
+        ),
+        (
+            "no_way_to_read_told_as_it_is",
+            "stop-with-no-flag-read",
+            "    if (StatusToErrno(read) == ENOSYS) {",
+            "    if (StatusToErrno(read) == ENOSYS && arg == 0) {",
+        ),
+        (
+            "unread_flag_sent",
+            "flag-not-read",
+            "    if (!absl::IsOutOfRange(read)) {\n" +
+            "      RETURN_IF_ERROR(read);\n" +
+            "      sent = std::bit_cast<uint32_t>(flag);\n" +
+            "    }\n",
+            "    if (!absl::IsOutOfRange(read)) " +
+            "RETURN_IF_ERROR(read);\n" +
+            "    sent = std::bit_cast<uint32_t>(flag);\n",
+        ),
+        (
+            "unread_flag_passed_over",
+            "asked-though-not-read",
+            "    if (!absl::IsOutOfRange(read)) {\n" +
+            "      RETURN_IF_ERROR(read);\n" +
+            "      sent = std::bit_cast<uint32_t>(flag);\n" +
+            "    }\n",
+            "    if (read.ok()) sent = std::bit_cast<uint32_t>(flag);\n",
+        ),
+        (
+            "a_capability_added",
+            "other-capabilities",
+            "  BackingCall(\"StopFilesystemFd\");\n",
+            "  caller.capabilities.Add(CAP_SYS_ADMIN);\n" +
+            "  BackingCall(\"StopFilesystemFd\");\n",
+        ),
+        (
+            "read_flag_not_sent",
+            "flag-sent",
+            "      sent = std::bit_cast<uint32_t>(flag);\n",
+            "      if (arg != 0) sent = std::bit_cast<uint32_t>(flag);\n",
+        ),
+    ],
+)
+
+call_proof(
+    name = "ioctl_not_listed",
+    source = "proof_only/harness_ioctl.cc",
+    src = "dir_cache_fs.cc",
+    defines = ["KIND=kNone"],
+    stubs = [
+        "//bedrock/proof:log_stubs",
+        ":data_stubs",
+        ":ioctl_stubs",
+    ],
+    replaced = DATA_STUBS + IOCTL_STUBS,
+    deps = DATA_DEPS + [":ioctl_ghost"],
+    plants = [
+        (
+            "another_errno_told",
+            "not-enotty",
+            "  if (forwarded == nullptr ||\n" +
+            "      ((flags & FUSE_IOCTL_COMPAT) && " +
+            "!forwarded->same_in_compat)) {\n" +
+            "    return req.ReplyErrno(ENOTTY);\n",
+            "  if (forwarded == nullptr ||\n" +
+            "      ((flags & FUSE_IOCTL_COMPAT) && " +
+            "!forwarded->same_in_compat)) {\n" +
+            "    return req.ReplyErrno(EINVAL);\n",
+        ),
+    ],
+)
+
 cc_library(
     name = "replaced_names_test_lib",
     testonly = True,
@@ -5662,6 +10638,56 @@ verdict_test(
     run = "no_body",
     args = ["found", "no-body"],
 )
+
+cc_library(
+    name = "linked_licences_lib",
+    srcs = ["linked_licences.cc"],
+    hdrs = ["linked_licences.h"],
+    deps = [
+        "//bedrock:status",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/types:span",
+        "@simdjson",
+    ],
+)
+
+cc_test(
+    name = "linked_licences_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["linked_licences_test.cc"],
+    deps = [
+        ":linked_licences_lib",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
+    name = "linked_licences_tree_test_lib",
+    testonly = True,
+    srcs = ["linked_licences_tree_test.cc"],
+    alwayslink = True,
+    visibility = ["//tools/kernel_proof:__pkg__"],
+    deps = [
+        ":linked_licences_lib",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "//tools:test_environment",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+)
+
+# No code under the GPL alone is linked with dcfs's.
+linked_licences_tests(name = "linked_licences_of_proofs")
 
 filegroup(
     name = "all_cxx_sources",

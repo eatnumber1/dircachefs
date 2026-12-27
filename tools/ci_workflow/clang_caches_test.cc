@@ -107,11 +107,11 @@ TEST(AnalyzerTest, AnotherJobThatNamesTheCacheIsRejected) {
 }
 
 TEST(CoverageClangTest, TheRunMayNameTheBuildsConfigItself) {
-  EXPECT_THAT(
-      CoverageClangProblems(CiEditedFrom(
-          "coverage", {.old_text = "coverage.sh --config=presubmit",
-                       .new_text = "coverage.sh --config=coverage_build"})),
-      IsEmpty());
+  EXPECT_THAT(CoverageClangProblems(CiEditedFrom(
+                  "coverage",
+                  {.old_text = "coverage.sh --test_size_filters=small,medium",
+                   .new_text = "coverage.sh --config=coverage_build"})),
+              IsEmpty());
 }
 
 TEST(CoverageClangTest, BadJobsAreRejected) {
@@ -140,7 +140,7 @@ TEST(CoverageClangTest, BadJobsAreRejected) {
            {.old_text = " && steps.clangcache.outputs.cache-hit != 'true' && "
                         "steps.clangbuild",
             .new_text = " && steps.clangbuild"},
-           {.old_text = "coverage.sh --config=presubmit",
+           {.old_text = "coverage.sh --test_size_filters=small,medium",
             .new_text = "coverage.sh"},
        })) {
     EXPECT_THAT(CoverageClangProblems(CiEditedFrom("coverage", edit)),
@@ -152,8 +152,8 @@ TEST(CoverageClangTest, BadJobsAreRejected) {
 TEST(CoverageClangTest, AnotherJobThatNamesTheCacheIsRejected) {
   EXPECT_THAT(
       CoverageClangProblems(CiEditedFrom(
-          "presubmit", {"ci_test_driver -- --config=presubmit",
-                        "ci_test_driver -- --config=presubmit "
+          "presubmit", {"ci_test_driver -- --sizes=small,medium",
+                        "ci_test_driver -- --sizes=small,medium "
                         "--disk_cache=$HOME/.cache/bazel-clang-cache"})),
       Contains("job presubmit names the Clang cache"));
 }

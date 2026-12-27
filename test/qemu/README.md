@@ -229,7 +229,7 @@ test's timeout class is its entry in `guest_limits.bzl` ("Guest timeout").
 | Tier | Command | Contents | Wall time (KVM) |
 |---|---|---|---|
 | small | `bazel test --config=fast //...` | unit tests, ext4 variant of each e2e matrix test, boot, cache_permissions, lifecycle | about 1 minute, plus about 2.5 for the 15 tests F304 moved here |
-| medium | `bazel test --config=presubmit //...` (small + medium) | xfs and btrfs variants, readdir_boundary, release_leak, mount_dcfs_systemd_test, pjdfstest on three filesystems (four shards each, 122 to 213 s on QEMU; the chown shards run on UML), destroy_test, sibylfs_sample_test, the rename and power trace tests | a few minutes, plus about 20 for the tests F304 moved here (small and medium together) |
+| medium | `bazel test --test_size_filters=small,medium //...` (small + medium) | xfs and btrfs variants, readdir_boundary, release_leak, mount_dcfs_systemd_test, pjdfstest on three filesystems (four shards each, 122 to 213 s on QEMU; the chown shards run on UML), destroy_test, sibylfs_sample_test, the rename and power trace tests | a few minutes, plus about 20 for the tests F304 moved here (small and medium together) |
 | large / enormous | `bazel test //...` (everything except `manual`; CI) | bench_full_test (large; idle_long_test is large too but runs on UML with time travel, about a minute), xfstests' generic tests on three filesystems (enormous: 23 shards each, `xfstests_<n>_test_<fstype>`; tag `xfstests`, run by their own CI job, not by `full`, `asan` or `ubsan`, and weekly under each sanitizer: see "xfstests (Phase 17)") | the minutes of bench_full_test (509 s); xfstests adds about 20 minutes per backing file system |
 
 F304 (2026-10-31) set each test's size from its measured time, four tests at a
@@ -257,7 +257,7 @@ Step 26.2 (docs/design.md, "Runtime invariant checks"). Every `small` and
 `medium` `qemu_test` boots `:initramfs_checked`, whose dcfs is the testonly
 checking build (`//dcfs:main_static_checked`); `large` and `enormous` boot
 `:initramfs`, the plain build that ships (`qemu_test.bzl`,
-`daemon_build`). So `--config=fast` and `--config=presubmit` run every
+`daemon_build`). So the small and medium tiers run every
 guest against the checks, and so does CI for those tiers, while CI's large
 tier runs what ships. `plain_dcfs = True` boots the plain build whatever
 the tier, for a test that measures what ships: `memory_test` (its RSS
@@ -508,7 +508,7 @@ sets its own; a test that is in neither table is refused at load, with what
 to add. Bazel's `timeout` cannot be a `select`, so one class serves every
 build, so a class holds for the slowest build any of us runs: each row's
 longest run is the longest over the plain gate logs and one run each of the
-asan, ubsan and coverage builds (coverage, `--config=presubmit`, runs only
+asan, ubsan and coverage builds (coverage runs only
 small and medium tests; the others are sized from the rest), and the row
 names the build that gave it.
 
@@ -1230,8 +1230,8 @@ gate is disabled.
 | man_page_test (man page sections/flags) | its own cases over canned pages |
 | flags_consistency_test (README/main.cc match) | its own cases over canned files |
 | sbom_test (pins have SBOM entries) | `//tools/sbom:sbom_test` (EveryPinHasAnEntry, AnEntryThatWasRemovedIsRefused) |
-| ownership_test (Debian image root ownership) | `//third_party/debian:mkrootfs_test` (its `--skip-ownership` control image must be user-owned, the real one root-owned) |
-| rootfs_invariant_test (Debian rootfs matches tar) | `//third_party/debian:rootfs_invariant_self_check` (imports the real `header_problems`) |
+| ownership_test (Debian image root ownership) | `//third_party/debian:mkrootfs_test` (an image from a small tar has the owners, groups and modes of the tar, which no builder without privilege can give files) |
+| rootfs_invariant_test (Debian rootfs matches tar) | `//third_party/debian:rootfs_expectation_test` (the comparison names a path whose mode, owner or size differs, and one that is missing) |
 | the C++ toolchain is the pinned clang (7.1) | `//tools:toolchain_test` (its own cases: a gcc and a wrong-version clang info file must be rejected) |
 | the coverage report has coverage in it (7.2) | `//test/qemu:coverage_pipeline_test` (an instrumented fixture: the function that ran has hits, the one that did not shows 0 hits; an empty lcov, a missing source and a covered function claimed uncovered are rejected by `check-lcov.sh`) |
 | the toolchain takes nothing from the host but glibc's runtime (7.1b: include list, C library files, configuration file, loaded libraries) | `//tools:toolchain_hermetic_self_check_test` (the real checker over a good probe and one probe per leak: a host include directory, a host `libc.a`, a host `libxml2` loaded, a second configuration file) |
@@ -1588,7 +1588,7 @@ test's `disks` with the guest's RAM instead of image files:
 `run-qemu.sh --ram-disks <fstools.cpio.gz>` makes no image, attaches no
 drive and passes `dcfs_ramdisks=vdb:ext4:335544320,vdc:ext4:67108864` on the
 kernel command line (sizes in bytes: `run-qemu.sh` is the one place a "320M"
-is read); the archive (`scripts/mkfstools.py`: mke2fs, mkfs.xfs,
+is read); the archive (`fstools_archive.h`: mke2fs, mkfs.xfs,
 mkfs.btrfs, their loader and libraries, the checked-in `mke2fs.conf`;
 2 MB) is appended to the initramfs. `guest/init` then makes each disk
 (`guest/ramdisk_lib.sh`) before the script starts: a sparse file in a tmpfs
@@ -2961,7 +2961,7 @@ in it, what was left out and which tests that turns into "not run".
 - **Sanitizers**: the shards build and run under `--config=asan` and
   `--config=ubsan` (the guests are glibc throughout). The sanitizer builds'
   helper programs and dcfs are larger, so the image is not a constant size:
-  `mkxfstests_rootfs.py --margin` makes it the staged tree plus the room the
+  `mkguest_rootfs --margin` makes it the staged tree plus the room the
   guest writes into it (`guest/init` copies dcfs and, under a sanitizer, its
   libraries into the image), and the guest's memory is E2E_ASAN_MEM or
   larger.

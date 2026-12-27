@@ -247,6 +247,7 @@ cc_library(
         "//dcfs/testonly:__pkg__",
         "//test/qemu:__pkg__",
         "//tools/parser_proof:__pkg__",
+        "//tools/sqlite_proof:__pkg__",
     ],
     srcs = ["sqlite.cc"],
     hdrs = ["sqlite.h"],
@@ -420,12 +421,9 @@ wrapped_qemu_cc_test(
 
 cc_test(
     name = "escape_test",
-    # Exhaustive over all byte strings up to length 3 (16.7 million), about
-    # 17 s even optimized: a presubmit test, not a constant one.
-    size = "medium",
-    timeout = "moderate",
+    size = "small",
+    timeout = "short",
     srcs = ["escape_test.cc"],
-    copts = ["-O2"],
     deps = [
       "//bedrock:escape",
       "@googletest//:gtest_main",
@@ -479,7 +477,7 @@ cc_test(
 cc_library(
     name = "exit_status",
     hdrs = ["exit_status.h"],
-    visibility = ["//test/qemu:__pkg__"],
+    visibility = ["//tools/parser_proof:__pkg__", "//test/qemu:__pkg__"],
 )
 
 
@@ -934,16 +932,28 @@ wrapped_qemu_cc_test(
 exports_files(
     [
       "as_caller.cc",
+      "as_caller_test.cc",
       "backing.cc",
       "dir_cache_fs.cc",
       "fuse_init_policy.cc",
       "lifetime_table.h",
+      "mount_holders.cc",
       "mounts_below.cc",
       "nfs4_acl.cc",
       "nfs4_acl.h",
       "sync_point.cc",
+      "time_convert.cc",
+      "time_convert_test.cc",
     ],
     visibility = ["//tools/parser_proof:__pkg__"],
+)
+
+exports_files(
+    [
+      "metadata_cache.cc",
+      "sqlite.cc",
+    ],
+    visibility = ["//tools/sqlite_proof:__pkg__"],
 )
 
 
@@ -1211,6 +1221,7 @@ cc_library(
         "//dcfs/testonly:__pkg__",
         "//test/qemu:__pkg__",
         "//tools/parser_proof:__pkg__",
+        "//tools/sqlite_proof:__pkg__",
     ],
     srcs = ["mount_fds.cc"],
     hdrs = ["mount_fds.h"],
@@ -1913,7 +1924,10 @@ cc_library(
     name = "time_convert",
     srcs = ["time_convert.cc"],
     hdrs = ["time_convert.h"],
-    visibility = ["//dcfs:__subpackages__"],
+    visibility = [
+        "//dcfs:__subpackages__",
+        "//tools/parser_proof:__pkg__",
+    ],
     deps = [
       "@absl//absl/status",
       "@absl//absl/status:statusor",
@@ -1929,6 +1943,9 @@ cc_test(
     srcs = ["time_convert_test.cc"],
     deps = [
       ":time_convert",
+      "//tools/parser_proof:proved_test",
+      "//tools/parser_proof:proved_test_native",
+      "@absl//absl/base:nullability",
       "@absl//absl/status",
       "@absl//absl/status:status_matchers",
       "@absl//absl/status:statusor",
@@ -2843,6 +2860,8 @@ qemu_cc_test(
 # The programs that keep a dead dcfs mount alive, found in /proc (F3058).
 cc_library(
     name = "mount_holders",
+    # //tools/parser_proof: the proof of MapsLineIsOn.
+    visibility = ["//tools/parser_proof:__pkg__"],
     srcs = ["mount_holders.cc"],
     hdrs = ["mount_holders.h"],
     deps = [
@@ -3307,6 +3326,7 @@ cc_library(
         "//dcfs/testonly:__pkg__",
         "//test/qemu:__pkg__",
         "//tools/parser_proof:__pkg__",
+        "//tools/sqlite_proof:__pkg__",
     ],
     srcs = ["migrate.cc"],
     hdrs = ["migrate.h"],
@@ -3430,6 +3450,7 @@ cc_library(
         "//dcfs/testonly:__pkg__",
         "//test/qemu:__pkg__",
         "//tools/parser_proof:__pkg__",
+        "//tools/sqlite_proof:__pkg__",
     ],
     hdrs = ["context.h"],
     deps = [
@@ -3461,6 +3482,7 @@ cc_library(
         "//dcfs/testonly:__pkg__",
         "//test/qemu:__pkg__",
         "//tools/parser_proof:__pkg__",
+        "//tools/sqlite_proof:__pkg__",
     ],
     srcs = ["metadata_cache.cc"],
     hdrs = ["metadata_cache.h"],
@@ -3693,45 +3715,29 @@ cc_library(
     ],
 )
 
-# The switch to the caller over every outcome of each system call it makes.
-wrapped_cc_test(
+# The switch to the caller, on a real kernel; one of its tests is a proof as
+# well (//tools/parser_proof:run_as_caller_proof_test).
+qemu_cc_test(
     name = "as_caller_test",
-    wrappers = "suite",
     size = "small",
-    timeout = "short",
-    visibility = ["//tools:__pkg__"],  # //tools:wrap_manifest reads it
     srcs = ["as_caller_test.cc"],
-    linkopts = ["-Wl,--wrap=" + function for function in [
-      "_ZN7bedrock8syscalls5fsuidEv",
-      "_ZN7bedrock8syscalls5fsgidEv",
-      "_ZN7bedrock8syscalls8setfsuidEj",
-      "_ZN7bedrock8syscalls8setfsgidEj",
-      "_ZN7bedrock8syscalls9setgroupsENSt3__14spanIKjLm18446744073709551615EEE",
-      "_ZN7bedrock8syscalls9getgroupsEiPj",
-      "_ZN7bedrock8syscalls5umaskEj",
-      "_ZN7bedrock8syscalls6capgetEv",
-      "_ZN7bedrock8syscalls6capsetERKNS0_14CapabilitySetsE",
-    ]],
     deps = [
       ":as_caller",
+      ":exit_status",
       "//bedrock:capability_set",
       "//bedrock:credentials",
-      ":exit_status",
       "//bedrock:status",
       "//bedrock:syscalls",
-      "//bedrock:syscalls_process",
-      "//bedrock/testonly:wrapper_calls",
-      "@absl//absl/algorithm:container",
-      "@absl//absl/base:no_destructor",
-      "@absl//absl/base:nullability",
-      "@absl//absl/container:btree",
+      "//bedrock/testonly:assert_ok_and_assign",
+      "//tools/kernel_proof:credential_calls",
+      "//tools/parser_proof:proved_test",
+      "//tools/parser_proof:proved_test_native",
+      "//tools/parser_proof:real_thread",
+      "//tools/parser_proof:real_thread_native",
       "@absl//absl/log",
       "@absl//absl/status",
-      "@absl//absl/status:status_macros",
       "@absl//absl/status:status_matchers",
       "@absl//absl/status:statusor",
-      "@absl//absl/strings",
-      "@absl//absl/strings:str_format",
       "@googletest//:gtest_main",
     ],
 )

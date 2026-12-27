@@ -1,0 +1,22 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+load("//tools:tree_files.bzl", "tree_files")
+
+tree_files()
+
+package(default_testonly = True)
+
+exports_files([
+    "0001-linux-6.12.patch",
+    "0001-linux-6.18.patch",
+    "0001-linux-7.3.patch",
+])
+
+# Of the archive (all of Linux 6.18.0) the one directory that the kernels' own
+# releases lack.
+genrule(
+    name = "arch_lkl",
+    srcs = ["@lkl_archive//file"],
+    outs = ["arch_lkl.tar"],
+    cmd = "gzip -dc $< | tar -x --strip-components=1 -C $(@D) --wildcards '*/arch/lkl' && tar -cf $@ -C $(@D) --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner arch",
+    visibility = ["//tools/kernel_proof:__pkg__"],
+)

@@ -74,9 +74,24 @@ third_party/debian/debs_lock.h | ours | - | - | -
 third_party/debian/debs_lock_main.cc | ours | - | - | -
 third_party/debian/debs_lock_test.cc | ours | - | - | -
 third_party/debian/host_tools_test.cc | ours | - | - | -
+third_party/debian/image_inodes.cc | ours | - | - | -
+third_party/debian/image_inodes.h | ours | - | - | -
+third_party/debian/mkrootfs.cc | ours | - | - | -
+third_party/debian/mkrootfs.h | ours | - | - | -
+third_party/debian/mkrootfs_main.cc | ours | - | - | -
+third_party/debian/mkrootfs_test.cc | ours | - | - | -
 third_party/debian/ownership_test.cc | ours | - | - | -
 third_party/debian/pahole_probe.cc | ours | - | - | -
 third_party/debian/pinned_test.cc | ours | - | - | -
+third_party/debian/rootfs_expectation.cc | ours | - | - | -
+third_party/debian/rootfs_expectation.h | ours | - | - | -
+third_party/debian/rootfs_expectation_test.cc | ours | - | - | -
+third_party/debian/rootfs_invariant_test.cc | ours | - | - | -
+third_party/debian/rootfs_tree.cc | ours | - | - | -
+third_party/debian/rootfs_tree.h | ours | - | - | -
+third_party/debian/tar_entries.cc | ours | - | - | -
+third_party/debian/tar_entries.h | ours | - | - | -
+third_party/debian/tar_entries_test.cc | ours | - | - | -
 third_party/debian/tree_links.cc | ours | - | - | -
 third_party/debian/tree_links.h | ours | - | - | -
 third_party/debian/tree_links_main.cc | ours | - | - | -
@@ -91,4 +106,4 @@ third_party/sqlite_src/lists_test.cc | ours | - | - | -
 third_party/sqlite_src/testfixture_test.cc | ours | - | - | -
 third_party/tcl/lists_test.cc | ours | - | - | -
 third_party/tcl/tclsh_test.cc | ours | - | - | -
-
+tools/kernel_proof/kernel_glue.c | ours | - | - | -

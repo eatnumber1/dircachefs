@@ -364,11 +364,6 @@ dcfs/dir_cache_fs_test.cc|void|static_new_state|6
 bedrock/errno.cc|ErrnoToErrorName|misc-include-cleaner|1
 bedrock/errno.cc|NameToErrnoTable|misc-include-cleaner|5
 bedrock/escape.cc|AppendUnescapedBytes|readability-function-cognitive-complexity|18
-dcfs/escape_test.cc|HexForMessage|cppcoreguidelines-avoid-magic-numbers|2
-dcfs/escape_test.cc|TEST|capturing_mutating_lambda|1
-dcfs/escape_test.cc|TEST|cppcoreguidelines-avoid-magic-numbers|7
-dcfs/escape_test.cc|TEST|readability-function-cognitive-complexity|18
-dcfs/escape_test.cc|TEST|readability-isolate-declaration|1
 dcfs/fd_test.cc|OpenTmpdir|concurrency-mt-unsafe|1
 dcfs/fd_test.cc|TEST|bugprone-use-after-move|2
 dcfs/fd_test.cc|TEST|const_local_value|6

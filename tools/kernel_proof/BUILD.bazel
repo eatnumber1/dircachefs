@@ -1,0 +1,206 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Proofs that the stand-ins which dcfs's proofs use for system calls do what
+# the kernel's own code does (README.md), on each kernel release the tests run
+# on, by crux-llvm.
+load("@rules_cc//cc:defs.bzl", "cc_library")
+load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
+load("//tools:style_checks.bzl", "style_findings_here")
+load("//tools:tree_files.bzl", "tree_files")
+load("//tools/parser_proof:linked_licences.bzl", "linked_licences_tests")
+load(":kernel_bitcode.bzl", "kernel_bitcode")
+load(":proofs.bzl", "stand_in_canary", "stand_in_proof")
+
+tree_files()
+
+package(default_testonly = True)
+
+cc_library(
+    name = "credential_calls_header",
+    hdrs = ["credential_calls.h"],
+)
+
+# The stand-ins of the credential calls. Under the GPL or dcfs's own licence:
+# the proof against the kernel takes the one, dcfs's proofs the other.
+cc_library(
+    name = "credential_calls",
+    srcs = ["credential_calls.cc"],
+    hdrs = ["credential_calls.h"],
+    visibility = [
+        "//dcfs:__pkg__",
+        "//tools/parser_proof:__pkg__",
+    ],
+)
+
+cc_library(
+    name = "kernel_glue_header",
+    hdrs = ["kernel_glue.h"],
+)
+
+KERNELS = {
+    "6_12": "6.12",
+    "6_18": "6.18",
+    "latest": "7.3",
+}
+
+[
+    kernel_bitcode(
+        name = "kernel_" + series,
+        patch = "//third_party/lkl:0001-linux-%s.patch" % release,
+        tarball = "@linux_%s_tarball//file" % series,
+    )
+    for series, release in KERNELS.items()
+]
+
+[
+    stand_in_proof(
+        name = "credential_calls_" + series,
+        kernel = ":kernel_" + series,
+        reached = [
+            "refused",
+            "setfsuid",
+            "setfsgid",
+            "setgroups",
+            "getgroups",
+            "umask",
+            "capget",
+            "capset",
+        ],
+    )
+    for series in KERNELS
+]
+
+# A rule of the stand-ins broken: the kernel does not do that.
+[
+    stand_in_canary(
+        name = "plant_" + name,
+        kernel = ":kernel_latest",
+        plant = (old, new),
+        what = what,
+    )
+    for name, what, old, new in [
+        (
+            "no_id_taken",
+            "as-the-stand-in",
+            "  if (id == kNoId) return false;\n",
+            "",
+        ),
+        (
+            "id_taken_without_the_capability",
+            "as-the-stand-in",
+            " || Holds(thread, capability);",
+            " || Holds(thread, capability) || capability == CAP_SETGID;",
+        ),
+        (
+            "capabilities_kept_with_the_callers_id",
+            "as-the-stand-in",
+            "  if (before == 0 && uid != 0) " +
+            "thread.effective &= ~kFilesystemCapabilities;\n",
+            "",
+        ),
+        (
+            "capabilities_that_are_not_permitted",
+            "as-the-stand-in",
+            "thread.permitted & kFilesystemCapabilities",
+            "kFilesystemCapabilities",
+        ),
+        (
+            "a_filesystem_capability_forgotten",
+            "as-the-stand-in",
+            " | Bit(CAP_MAC_OVERRIDE);",
+            ";",
+        ),
+        (
+            "groups_set_without_the_capability",
+            "as-the-stand-in",
+            "  if (!Holds(thread, CAP_SETGID)) return -EPERM;\n",
+            "",
+        ),
+        (
+            "groups_changed_by_a_refused_call",
+            "as-the-stand-in-refused",
+            "  if (refusal != 0) return refusal;\n" +
+            "  if (*groups == kNoId) return -EINVAL;\n" +
+            "  thread.group = *groups;\n",
+            "  if (*groups == kNoId) return -EINVAL;\n" +
+            "  thread.group = *groups;\n" +
+            "  if (refusal != 0) return refusal;\n",
+        ),
+        (
+            "a_negative_size_taken",
+            "as-the-stand-in",
+            "  if (size < 0) return -EINVAL;\n",
+            "",
+        ),
+        (
+            "umask_answered_after_the_change",
+            "as-the-stand-in",
+            "  uint32_t before = thread.umask;\n  thread.umask = mask;\n",
+            "  thread.umask = mask;\n  uint32_t before = thread.umask;\n",
+        ),
+        (
+            "a_high_capability_not_told",
+            "as-the-stand-in",
+            "static_cast<uint32_t>(thread.effective >> kLowWordBits)",
+            "0",
+        ),
+        (
+            "a_capability_gained",
+            "as-the-stand-in",
+            "  if ((permitted & ~thread.permitted) != 0) return -EPERM;\n",
+            "",
+        ),
+        (
+            "effective_beyond_permitted",
+            "as-the-stand-in",
+            "  if ((effective & ~permitted) != 0) return -EPERM;\n",
+            "",
+        ),
+    ]
+]
+
+# A rule of the kernel broken, which shows that it is the kernel's code that
+# the stand-ins are compared with.
+kernel_bitcode(
+    name = "kernel_that_gives_no_capability_back",
+    patch = "//third_party/lkl:0001-linux-7.3.patch",
+    plant = (
+        "security/commoncap.c",
+        "s/cap_raise_fs_set\\(new/cap_intersect(new/",
+    ),
+    tarball = "@linux_latest_tarball//file",
+)
+
+stand_in_canary(
+    name = "plant_kernel_gives_no_capability_back",
+    kernel = ":kernel_that_gives_no_capability_back",
+    what = "as-the-stand-in",
+)
+
+# No code of dcfs is linked with the kernel's.
+linked_licences_tests(name = "linked_licences")
+
+filegroup(
+    name = "all_cxx_sources",
+    srcs = glob([
+        "**/*.cc",
+        "**/*.h",
+    ]),
+    visibility = ["//tools:__pkg__"],
+)
+
+# Every test of the package: a root of //tools:test_graph
+# (tools/test_roots.bzl).
+test_suite(
+    name = "every_test",
+    tags = ["manual"],
+    visibility = ["//tools:__pkg__"],
+)
+
+# The manual guest tests, for //tools:test_graph. Last: it reads only the
+# targets declared above it (tools/test_needs_test checks the order).
+manual_guest_tests_suite(
+    name = "every_manual_test",
+    visibility = ["//tools:__pkg__"],
+)
+
+style_findings_here()

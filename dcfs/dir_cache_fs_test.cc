@@ -9483,76 +9483,6 @@ TEST_F(AtimeTest, PowerLossAfterAReadServesTheBackingsAtime) {
   EXPECT_EQ(CachedAtime(f), before);
 }
 
-// A last release whose statx fails (the RELEASE still succeeds) ends the
-// hold with the attributes unknown and the row dirty, atime only: the
-// reads' access time is unknown, and may not be durable yet.
-TEST_F(AtimeTest, ALastReleaseWhoseStatxFailsEndsTheHoldUnknown) {
-  MakeOldFile();
-  Start();
-  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
-  auto [open, fh] = Open(f, O_RDONLY);
-  ASSERT_EQ(open.error, 0);
-  ReadBacking(Path("f"));
-  StatxFailure() = EIO;
-  EXPECT_EQ(Release(f, fh).error, 0) << "a close does not fail over it";
-  StatxFailure() = 0;
-  ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, f));
-  EXPECT_FALSE(attr.valid);
-  EXPECT_THAT(Dirty(), Contains(f));
-  EXPECT_THAT(HeldRow(f), IsOkAndHolds(::testing::Eq(std::nullopt)));
-  // The record committed, so the hold ended: a later fill records.
-  ASSERT_THAT(RefreshAttrs(ctx_, f), IsOk());
-  EXPECT_EQ(CachedAtime(f), BackingAtime(Path("f")));
-}
-
-// A last release whose statx ran beside a mutation of the file (its phase
-// 1, begun and ended inside the statx, as under coroutines) cannot record
-// what it read (formal/dcfs_atime.tla, HeldFill: CanFillF): it ends the
-// hold with the attributes unknown.
-TEST_F(AtimeTest, ALastReleaseBesideAMutationRecordsTheAttributesUnknown) {
-  MakeOldFile();
-  Start();
-  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
-  auto [open, fh] = Open(f, O_RDONLY);
-  ASSERT_EQ(open.error, 0);
-  StatxHook() = [&] {
-    StatxHook() = {};
-    EXPECT_THAT(BeginAttrChange(ctx_, f), IsOk());  // Ends at once.
-    // A sync point clears the mutation's mark, so that the release's own
-    // is what is left: nothing read beside a mutation is clean.
-    EXPECT_THAT(SyncWhole(ctx_), IsOk());
-  };
-  EXPECT_EQ(Release(f, fh).error, 0);
-  ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, f));
-  EXPECT_FALSE(attr.valid);
-  EXPECT_THAT(HeldRow(f), IsOkAndHolds(::testing::Eq(std::nullopt)));
-  EXPECT_THAT(Dirty(), Contains(f));
-}
-
-// A last release whose record fails (its transaction rolls back: here the
-// dirty insert is refused) leaves the attributes unknown, as the hold had
-// them, and the held_inodes row in place.
-TEST_F(AtimeTest, ALastReleaseWhoseRecordFailsLeavesTheAttributesUnknown) {
-  MakeOldFile();
-  Start();
-  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
-  auto [open, fh] = Open(f, O_RDONLY);
-  ASSERT_EQ(open.error, 0);
-  ReadBacking(Path("f"));
-  ASSERT_THAT(db_.Exec("CREATE TEMP TRIGGER refuse_dirty BEFORE INSERT ON "
-                       "dirty BEGIN SELECT RAISE(FAIL, 'refused'); END"),
-              IsOk());
-  EXPECT_EQ(Release(f, fh).error, 0) << "a close does not fail over it";
-  ASSERT_THAT(db_.Exec("DROP TRIGGER refuse_dirty"), IsOk());
-  EXPECT_THAT(HeldRow(f), IsOkAndHolds(Ne(std::nullopt)));
-  // The hold did not end (its record is the step that ends it): a later
-  // fill records nothing current either, so no access time the backing
-  // has not written back becomes a clean record.
-  ASSERT_THAT(RefreshAttrs(ctx_, f), IsOk());
-  ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, f));
-  EXPECT_FALSE(attr.valid);
-}
-
 // A daemon crash while a file is held and has been read: the backing has
 // the read's access time in memory only. The start finds the hold's
 // held_inodes row and delivers the close that never came
@@ -11315,6 +11245,12 @@ class ClockTest : public DirCacheFSTest {
   // their own).
   void SetUp() override {
     DirCacheFSTest::SetUp();
+    // Clearly more than the day after which relatime stamps in any case: at
+    // just a day it would depend on the second in which a file was made.
+    constexpr absl::Duration kPastTheFiles = absl::Hours(48);
+    ASSERT_OK_AND_ASSIGN(absl::Time now, ctx_.now().ToStatusOr());
+    clock_.SetTime(absl::FromUnixSeconds(absl::ToUnixSeconds(now)) +
+                   kPastTheFiles);
     ctx_.now = [this]() -> ClockReading {
       if (clock_failure_ != 0) return ClockReading::Failed(clock_failure_);
       return clock_.TimeNow();
@@ -11360,7 +11296,8 @@ class ClockTest : public DirCacheFSTest {
     return attr->times->atime;
   }
 
-  absl::SimulatedClock clock_{absl::FromUnixSeconds(1'800'000'000)};
+  // From the start on past every time of the source's files.
+  absl::SimulatedClock clock_;
   // The errno a read of the clock fails with, if not 0.
   int clock_failure_ = 0;
 };
@@ -36389,12 +36326,12 @@ TEST_F(ReleaseRecordsXattrsTest, ALastReleaseAfterAFailedRecordReadsAgain) {
   ExpectXattrsFromTheCache(f);
 }
 
-// A last release reads no xattr where it could record none: its statx
-// failed (no link count to go by), the file has no link left (its row goes
-// with this release: RetireRemoved), or its row is gone (invalidated while
-// open). Each is a written file whose set is not recorded (its writable
-// open's phase 1 forgot the capability), so only these guards keep the
-// read away.
+// A last release reads no xattr where it could record none: the file has no
+// link left (its row goes with this release: RetireRemoved), or its row is
+// gone (invalidated while open). Each is a written file whose set is not
+// recorded (its writable open's phase 1 forgot the capability), so only these
+// guards keep the read away. (Nor where its statx failed: proved,
+// tools/parser_proof/proof_only/harness_release_record.cc.)
 class ReleaseReadsNoXattrsTest : public DirCacheFSTest {
  protected:
   // "f" written this run and opened for writing, its writer still open.
@@ -36420,17 +36357,6 @@ void ReleaseReadsNoXattrsTest::ExpectReleaseReadsNoXattrs(InodeId f,
   EXPECT_EQ(Release(f, fh).error, 0);
   EXPECT_THAT(Calls().listxattr, IsEmpty());
   EXPECT_THAT(Calls().getxattr, IsEmpty());
-}
-
-TEST_F(ReleaseReadsNoXattrsTest, AReadersWhoseStatxFails) {
-  uint64_t rw_fh = 0;
-  InodeId f = OpenWriter(rw_fh);
-  auto [ro, ro_fh] = Open(f, O_RDONLY);
-  ASSERT_EQ(ro.error, 0);
-  ASSERT_EQ(Release(f, rw_fh).error, 0);  // Not the last: reads nothing.
-  StatxFailure() = EIO;
-  ExpectReleaseReadsNoXattrs(f, ro_fh);
-  StatxFailure() = 0;
 }
 
 TEST_F(ReleaseReadsNoXattrsTest, AReadersOfAFileWithNoLinkLeft) {

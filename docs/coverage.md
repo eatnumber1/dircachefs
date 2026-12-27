@@ -47,15 +47,16 @@ not analyse under coverage fails CI's coverage job before any test runs (on
 files, so it cannot see that. The history gate therefore runs, on every
 range, at TIP, right before diff coverage and the tests (coverage has a Bazel
 server of its own, so the tests keep their analysis), `bazel coverage --nobuild`
-with the flags of `.github/ci/coverage.sh` and `--config=presubmit` over the
-tests AFTER runs (`//...`): nothing is built or run, the tree is only
-analysed. No list of the files that can change the analysis is complete (a
-repository patch, a lock file, a build file named in `MODULE.bazel`), so there
-is none. Bazel exits 1 after an analysis that succeeded, since nothing is left
-to run; the gate reads that exit with its one `Couldn't start the build` line
-as a pass. An analysis that fails refuses the range, naming the invocation's
-link, the first three errors with the line after each, and the command that
-reproduces it, `bazel coverage --config=presubmit --nobuild //...`; a run that
+with the flags of `.github/ci/coverage.sh` and
+`--test_size_filters=small,medium` over the tests AFTER runs (`//...`):
+nothing is built or run, the tree is only analysed. No list of the files that
+can change the analysis is complete (a repository patch, a lock file, a build
+file named in `MODULE.bazel`), so there is none. Bazel exits 1 after an
+analysis that succeeded, since nothing is left to run; the gate reads that exit
+with its one `Couldn't start the build` line as a pass. An analysis that fails
+refuses the range, naming the invocation's link, the first three errors with
+the line after each, and the command that reproduces it,
+`bazel coverage --test_size_filters=small,medium --nobuild //...`; a run that
 gives no verdict (Bazel's exit 2, or 34 for the remote service) is the gate's
 no verdict. CI's modes and `--local` run it as they run diff coverage. What
 analysis cannot see stays for CI: a data file missing at run time under
@@ -67,9 +68,9 @@ The history gate's test run is the plain build's, and diff coverage runs only
 the tests of the changed lines, so a range that changes the options of the
 coverage build could break a test that only CI's coverage job runs (on
 2026-12-25 three did, F4090). For such a range the gate runs that job's tests,
-`bazel coverage --config=presubmit --build_tests_only -- //...`, after the
-analysis. The options are the lines of `.bazelrc` for the command `coverage`
-and for every configuration they name with `--config=`, at any depth
+`bazel coverage --test_size_filters=small,medium --build_tests_only -- //...`,
+after the analysis. The options are the lines of `.bazelrc` for the command
+`coverage` and for every configuration they name with `--config=`, at any depth
 (`CoverageOptions` in `tools/history_gate.h`); comments do not count. A test
 that fails and a target that does not build refuse the range. It took 348 s for
 2481 tests, 462 of them run (2026-12-25), and 2 of 346 landings would have run
@@ -99,17 +100,19 @@ like a `.cc`. Not judged: `tools/kernel_bugs/*/*.c` (`casefold_helper.c`,
 a kernel or in manual guest tests that expect the kernel to fail, and are in
 no coverage object, so the report has no record of them (F4022). A line
 with no DA record in the report (a comment, a declaration) is not executable
-and is not checked. The report is the one `bazel coverage --config=presubmit`
-writes, so a line that only a large test reaches counts as uncovered: list it
-below, or cover it in a small or medium test. The commands, inputs and cost
-are in `docs/testing.md` ("Coverage") and `docs/plan/process.md` (4a).
+and is not checked. The report is the one
+`bazel coverage --test_size_filters=small,medium` writes, so a line that only a
+large test reaches counts as uncovered: list it below, or cover it in a small
+or medium test. The commands, inputs and cost are in `docs/testing.md`
+("Coverage") and `docs/plan/process.md` (4a).
 
 To see the untaken branches of one change in a minute or two, before the gate
 does: commit it, measure the tests that cover it, and judge its files alone.
 
 ```bash
 python3 -I tools/agents/bazel_gate.py bazel coverage --config=remote \
-    --config=presubmit --combined_report=lcov //dcfs:backing_test
+    --test_size_filters=small,medium --combined_report=lcov \
+    //dcfs:backing_test
 python3 -I tools/agents/bazel_gate.py bazel run --config=remote \
     //tools/diff_coverage:check -- --base=main --head=HEAD \
     --workspace="$PWD" --prefix=dcfs/backing --lcov=REPORT
@@ -168,7 +171,7 @@ both.
 For each `.cc` and `.h` file of `tools/` the range changes (not
 `tools/agents/`), and each `.cc` and `.h` file of `bench/`, it takes the tests
 CI's coverage job would run for it: the tests that depend on it, small and
-medium (`--config=presubmit`), not tagged manual and not incompatible with a
+medium, not tagged manual and not incompatible with a
 coverage build, guest (QEMU) tests included. For a file of `bench/` those are
 the host tests and the guest tests named `bench_*` only: `dcfs_bench` is carried
 in the initramfs of every guest test, which makes about 760 of them depend on
@@ -230,12 +233,12 @@ under `dcfs/`) is listed by the text `(no coverage record)`. A changed file
 with no record is also listed when rows match every one of its changed lines,
 as a line row lists a changed line of a file that has a record; one changed
 line no row matches leaves the file unlisted. A changed `.cc` under
-`bedrock/proof/proof_only/` or `tools/parser_proof/proof_only/` (the harnesses
-and stubs that only crux-llvm runs on bitcode) with no record needs no row: it
-is listed by its directory, and one that has a record is judged by it. A row
-without a reason is an error, and so is a table that is missing. The rows of
-"Gaps that cannot be covered" above are prose: when a change touches one of
-those lines, add its row here.
+`bedrock/proof/proof_only/`, `tools/parser_proof/proof_only/` or
+`tools/sqlite_proof/proof_only/` (the harnesses and stubs that only crux-llvm
+runs on bitcode) with no record needs no row: it is listed by its directory, and
+one that has a record is judged by it. A row without a reason is an error, and
+so is a table that is missing. The rows of "Gaps that cannot be covered" above
+are prose: when a change touches one of those lines, add its row here.
 
 | File | Text of the line | Reason |
 |---|---|---|
@@ -251,6 +254,12 @@ those lines, add its row here.
 | `tools/directories.cc` | `ASSIGN_OR_RETURN(count,` | the error side of a getdents64 on a directory just opened and being read by the one reader; the open is covered |
 | `tools/parser_proof/table_header_gen.cc` | `(no coverage record)` | the program the `row_shapes` and `reply_rules` genrules run to write row_shapes.h and reply_rules.h from the table; it is a few lines over row_shapes_text.cc and reply_rules_text.cc, which their own tests cover, and every proof builds with its output |
 | `bedrock/proof/verdict_main.cc` | `(no coverage record)` | the main of the proof and canary tests, which the sanitizer and coverage builds skip; verdict.cc, which it calls, is covered by verdict_unit_test |
+| `tools/parser_proof/real_thread_native.cc` | `sets.ok() ? sets->effective.ToKernel() : 0` | capget(2) of the thread itself, with a version the kernel knows, does not fail; the EXPECT_THAT above fails the test if it does |
+| `tools/parser_proof/real_thread_native.cc` | `sets.ok() ? sets->permitted.ToKernel() : 0` | capget(2) of the thread itself, with a version the kernel knows, does not fail; the EXPECT_THAT above fails the test if it does |
+| `tools/parser_proof/real_thread_native.cc` | `int FirstRefusal() { return 0; }` | a PROVED_TEST asks for it only once a call was refused, and the kernel refuses root none (as_caller_test); the proof has a function of its own (proof_only/credential_stubs.cc) |
+| `tools/kernel_proof/credential_calls.cc` | `(no coverage record)` | the stand-ins of the kernel's calls: crux-llvm alone runs them, on bitcode, and proves them against the kernel's code (tools/kernel_proof/README.md) |
+| `tools/kernel_proof/kernel_glue.c` | `(no coverage record)` | compiled as a file of the kernel, for the bitcode of that proof alone |
+| `tools/kernel_proof/harness_credential_calls.cc` | `(no coverage record)` | the harness of that proof, which crux-llvm alone runs |
 | `tools/fuse_extract/extract_main.cc` | `(no coverage record)` | the program the rows genrules run on the executor over a kernel's prepared tree; it links Clang, so no instrumented binary links it. table_check_test compares what it prints, byte for byte |
 | `tools/fuse_extract/table_regen.cc` | `(no coverage record)` | the one-command regeneration of the checked-in table (`bazel run`): no test runs it; table_check_test fails with its command when a file is stale, and compares the result |
 | `tools/licence_use/fixtures/approved_use.cc` | `(no coverage record)` | a source that //tools/licence_use:tree_test has read by the check, as text: no test binary links it, and nothing runs it |
@@ -579,6 +588,7 @@ those lines, add its row here.
 | `tools/diff_coverage/check_main.cc` | `ASSIGN_OR_RETURN(dcfs::ProgramRun run,` | RunProgram fails only when socketpair(2), fork(2), poll(2), read(2), send(2) or waitpid(2) does, which no test of this tool injects; the failing exit status of the same calls and a missing program are tested (check_test) |
 | `tools/diff_coverage/check_main.cc` | `ASSIGN_OR_RETURN(Environment environment, dcfs::ReadEnvironment());` | /proc/self/environ unreadable does not happen on a Linux that has /proc |
 | `tools/style/style_check_main.cc` | `ASSIGN_OR_RETURN(Environment environment, dcfs::ReadEnvironment());` | /proc/self/environ unreadable does not happen on a Linux that has /proc |
+| `tools/sqlite_proof/module_text.cc` | `ASSIGN_OR_RETURN(std::vector<std::string> arguments,` | SplitAtCommas fails only on an open bracket, and the line before has found the closing one of this list, so what is between them has none; an open bracket in the types and one in the list are tested (module_text_test) |
 
 ## Known coverage artifacts
 

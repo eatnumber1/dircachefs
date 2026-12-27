@@ -436,7 +436,7 @@ install_dcfs_into() {
   root=$1
   mkdir -p $root/usr/local/bin $root/sbin $root/tests
   # A copy that fails is a rootfs image with no room for it (the margin of
-  # mkxfstests_rootfs.py): end the guest here, not later with a truncated file.
+  # mkguest_rootfs): end the guest here, not later with a truncated file.
   set -- dcfs fhtest testutil kernel_oops cost_report mem_sampler drop_caches
   (cd /bin && cp "$@" $root/usr/local/bin/) && cp -a /tests/. $root/tests/ ||
     { echo "cp into $root: rootfs margin too small"; echo TEST-FAILED; finish; }
@@ -568,7 +568,7 @@ if [ -n "$SYSTEMD_ROOT" ]; then
 fi
 
 # qemu_test's optional rootfs= attribute (test/qemu/qemu_test.bzl) attaches
-# a Debian rootfs image (third_party/debian/scripts/mkrootfs.py) as an extra
+# a Debian rootfs image (third_party/debian/mkrootfs.cc) as an extra
 # virtio-blk disk and names it here. When present, run the test chrooted
 # into that Debian tree instead of directly from the initramfs, so it has
 # GNU userspace and nfs-utils (rpc.nfsd/rpc.mountd/exportfs/mount.nfs4)
