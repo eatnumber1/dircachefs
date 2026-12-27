@@ -943,6 +943,8 @@ exports_files(
       "nfs4_acl.cc",
       "nfs4_acl.h",
       "sync_point.cc",
+      "time_convert.cc",
+      "time_convert_test.cc",
     ],
     visibility = ["//tools/parser_proof:__pkg__"],
 )
@@ -1914,7 +1916,10 @@ cc_library(
     name = "time_convert",
     srcs = ["time_convert.cc"],
     hdrs = ["time_convert.h"],
-    visibility = ["//dcfs:__subpackages__"],
+    visibility = [
+        "//dcfs:__subpackages__",
+        "//tools/parser_proof:__pkg__",
+    ],
     deps = [
       "@absl//absl/status",
       "@absl//absl/status:statusor",
@@ -1930,6 +1935,9 @@ cc_test(
     srcs = ["time_convert_test.cc"],
     deps = [
       ":time_convert",
+      "//tools/parser_proof:proved_test",
+      "//tools/parser_proof:proved_test_native",
+      "@absl//absl/base:nullability",
       "@absl//absl/status",
       "@absl//absl/status:status_matchers",
       "@absl//absl/status:statusor",
