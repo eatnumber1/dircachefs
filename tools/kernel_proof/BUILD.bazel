@@ -25,7 +25,10 @@ cc_library(
     name = "credential_calls",
     srcs = ["credential_calls.cc"],
     hdrs = ["credential_calls.h"],
-    visibility = ["//tools/parser_proof:__pkg__"],
+    visibility = [
+        "//dcfs:__pkg__",
+        "//tools/parser_proof:__pkg__",
+    ],
 )
 
 cc_library(

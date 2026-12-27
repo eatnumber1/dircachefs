@@ -170,7 +170,8 @@ def call_run(
         deps = [],
         asserts = True,
         strategy = "always-merge",
-        stop_at_first = False):
+        stop_at_first = False,
+        entry = None):
     cc_library(
         name = name + "_lib",
         srcs = [source],
@@ -213,6 +214,7 @@ def call_run(
         strategy = strategy,
         config = config,
         stop_at_first = stop_at_first,
+        entry = entry,
     )
 
 def _proved_header(path):
@@ -233,7 +235,9 @@ def call_proof(
         asserts = True,
         strategy = "always-merge",
         stop_at_first = False,
-        deps = []):
+        deps = [],
+        entry = None,
+        sometimes = []):
     """A function that makes system calls, proved as it is (`source` says what).
 
     Tests: `NAME_proof_test`; `NAME_vacuity_accept_test` and `_refuse_test`,
@@ -259,11 +263,20 @@ def call_proof(
     `strategy` is crux_run's: split-dfs for a variant that crux cannot destroy
     unless it knows what is in it. With `stop_at_first` the canaries and the
     vacuity runs end at their first find, which must then be the one named.
+
+    `entry` is the symbol of a PROVED_TEST (proved_test.h) of `source`, a test
+    that is built here a second time; its checks are named by their text, and
+    each of `sometimes`, the text of its SOMETIMES, takes the place of the two
+    vacuity tests.
     """
     for function in not_inlined:
         # A misspelt one is ignored by clang; replaced_names checks `replaced`.
         if function not in replaced:
             fail("%s: %s is in not_inlined, not in replaced" % (name, function))
+    if entry:
+        if not sometimes:
+            fail("no `sometimes`: nothing says that the checks are reached")
+        defines = defines + ["DCFS_PROOF"]
     header = src.endswith(".h")
     as_it_is = defines
     if header:
@@ -280,6 +293,7 @@ def call_proof(
         deps = deps,
         asserts = asserts,
         strategy = strategy,
+        entry = entry,
     )
     proved = "merged" if strategy == "always-merge" else "valid"
     verdict_test(name + "_proof_test", name, [proved])
@@ -294,7 +308,7 @@ def call_proof(
             "//bedrock/proof:stubs_replaced_names.txt",
         ],
         env = {
-            "BESIDE": " ".join(replaced),
+            "BESIDE": " ".join(replaced + ([] if entry else ["main"])),
             "REPLACED": "$(rootpath :%s_replaced.txt)" % name,
             "WRITTEN": "$(rootpath replaced_names.txt) " +
                        "$(rootpath //bedrock/proof:stubs_replaced_names.txt)",
@@ -302,7 +316,29 @@ def call_proof(
         deps = [":replaced_names_test_lib"],
         target_compatible_with = HOST_ONLY_COMPATIBLE,
     )
-    for side in ["accept", "refuse"]:
+    if entry:
+        run = name + "_vacuity"
+        call_run(
+            run,
+            source,
+            defines + ["VACUITY"],
+            stubs,
+            last = last,
+            not_inlined = not_inlined,
+            config = config,
+            rewrite = rewrite,
+            deps = deps,
+            asserts = asserts,
+            strategy = strategy,
+            entry = entry,
+        )
+        for i, condition in enumerate(sometimes):
+            verdict_test(
+                "%s_%d_test" % (run, i),
+                run,
+                ["found", "'sometimes %s'" % condition],
+            )
+    for side in ["accept", "refuse"] if not entry else []:
         run = "%s_vacuity_%s" % (name, side)
         call_run(
             run,
@@ -352,6 +388,7 @@ def call_proof(
             asserts = asserts,
             strategy = strategy,
             stop_at_first = stop_at_first,
+            entry = entry,
         )
         verdict_test(run + "_canary_test", run, ["found", what])
 

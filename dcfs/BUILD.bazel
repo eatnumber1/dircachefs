@@ -478,7 +478,7 @@ cc_test(
 cc_library(
     name = "exit_status",
     hdrs = ["exit_status.h"],
-    visibility = ["//test/qemu:__pkg__"],
+    visibility = ["//tools/parser_proof:__pkg__", "//test/qemu:__pkg__"],
 )
 
 
@@ -933,6 +933,7 @@ wrapped_qemu_cc_test(
 exports_files(
     [
       "as_caller.cc",
+      "as_caller_test.cc",
       "backing.cc",
       "dir_cache_fs.cc",
       "fuse_init_policy.cc",
@@ -3681,45 +3682,29 @@ cc_library(
     ],
 )
 
-# The switch to the caller over every outcome of each system call it makes.
-wrapped_cc_test(
+# The switch to the caller, on a real kernel; one of its tests is a proof as
+# well (//tools/parser_proof:run_as_caller_proof_test).
+qemu_cc_test(
     name = "as_caller_test",
-    wrappers = "suite",
     size = "small",
-    timeout = "short",
-    visibility = ["//tools:__pkg__"],  # //tools:wrap_manifest reads it
     srcs = ["as_caller_test.cc"],
-    linkopts = ["-Wl,--wrap=" + function for function in [
-      "_ZN7bedrock8syscalls5fsuidEv",
-      "_ZN7bedrock8syscalls5fsgidEv",
-      "_ZN7bedrock8syscalls8setfsuidEj",
-      "_ZN7bedrock8syscalls8setfsgidEj",
-      "_ZN7bedrock8syscalls9setgroupsENSt3__14spanIKjLm18446744073709551615EEE",
-      "_ZN7bedrock8syscalls9getgroupsEiPj",
-      "_ZN7bedrock8syscalls5umaskEj",
-      "_ZN7bedrock8syscalls6capgetEv",
-      "_ZN7bedrock8syscalls6capsetERKNS0_14CapabilitySetsE",
-    ]],
     deps = [
       ":as_caller",
+      ":exit_status",
       "//bedrock:capability_set",
       "//bedrock:credentials",
-      ":exit_status",
       "//bedrock:status",
       "//bedrock:syscalls",
-      "//bedrock:syscalls_process",
-      "//bedrock/testonly:wrapper_calls",
-      "@absl//absl/algorithm:container",
-      "@absl//absl/base:no_destructor",
-      "@absl//absl/base:nullability",
-      "@absl//absl/container:btree",
+      "//bedrock/testonly:assert_ok_and_assign",
+      "//tools/kernel_proof:credential_calls",
+      "//tools/parser_proof:proved_test",
+      "//tools/parser_proof:proved_test_native",
+      "//tools/parser_proof:real_thread",
+      "//tools/parser_proof:real_thread_native",
       "@absl//absl/log",
       "@absl//absl/status",
-      "@absl//absl/status:status_macros",
       "@absl//absl/status:status_matchers",
       "@absl//absl/status:statusor",
-      "@absl//absl/strings",
-      "@absl//absl/strings:str_format",
       "@googletest//:gtest_main",
     ],
 )

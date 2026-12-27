@@ -226,7 +226,7 @@ namespace dcfs {
 
 // NOLINTEND(misc-use-internal-linkage)
 
-// Refused, or the body once as the caller (harness_run_as_caller.cc).
+// Refused, or the body once as the caller (dcfs/as_caller_test.cc).
 absl::Status RunAsCaller(const Credentials &caller, CapabilitySet required,
                          RootCapabilities root,
                          absl::FunctionRef<void()> body) {

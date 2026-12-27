@@ -140,7 +140,8 @@ def crux_run(
         keep = None,
         strategy = "split-dfs",
         config = None,
-        stop_at_first = False):
+        stop_at_first = False,
+        entry = None):
     """The output of crux-llvm on `module`, then "exit N" and the clock.
 
     With `keep` (what a canary's verdict names: "memory" for the error of a read
@@ -162,6 +163,8 @@ def crux_run(
     `stop_at_first` ends the run at the first goal that is disproved: a run
     that is to find something need not find it on every path, which costs
     seconds for each.
+
+    `entry` is the symbol of the function that crux runs, for main.
     """
     if config:
         _check_heap_canaries(name, config)
@@ -173,6 +176,8 @@ def crux_run(
             "--lax-pointers",
             "--config=$$PWD/$(location " + config + ")",
         )
+    if entry:
+        flags += " --entry-point=" + entry
     run = ("(export PATH=" +
            "$$(dirname $$PWD/$(location @dcfs_llvm//:bin/llvm-link)):" +
            "$$(dirname $$PWD/$(location " + Z3 + ")):$$PATH; " +

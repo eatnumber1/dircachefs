@@ -24,8 +24,8 @@ struct IoGhost {
   // refused the last one of those that change the thread.
   bool refused = false;
   bool last_refused = false;
-  // How often the body of the switch ran.
-  int bodies = 0;
+  // The errno of the first call that it refused.
+  int first_refusal = 0;
 
   // The request: who asks, what is to be written, and where.
   uid_t caller = 0;
@@ -52,6 +52,7 @@ void Assume(bool condition);
 // Any answer, and any errno the kernel has.
 bool Either(const void *absl_nonnull name);
 uint32_t Any32(const void *absl_nonnull name);
+uint32_t Any32UpTo(const void *absl_nonnull name, uint32_t most);
 uint64_t Any64(const void *absl_nonnull name);
 absl::Status AnyErrno();
 

@@ -862,9 +862,62 @@ cc_library(
     srcs = ["proof_only/credential_stubs.cc"],
     deps = [
         ":io_ghost",
+        ":real_thread",
         "//bedrock:span_of",
+        "//bedrock:status",
         "//tools/kernel_proof:credential_calls",
         "@absl//absl/base:nullability",
+        "@absl//absl/status",
+    ],
+)
+
+# A test that is a proof as well (proved_test.h). A proof links the headers
+# alone, and stubs over them; the native test links the _native libraries too.
+cc_library(
+    name = "proved_test",
+    hdrs = ["proved_test.h"],
+    visibility = ["//dcfs:__pkg__"],
+    deps = [
+        "@absl//absl/base:nullability",
+        "@absl//absl/functional:function_ref",
+        "@googletest//:gtest",
+    ],
+)
+
+cc_library(
+    name = "proved_test_native",
+    srcs = ["proved_test_native.cc"],
+    visibility = ["//dcfs:__pkg__"],
+    deps = [
+        ":proved_test",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/base:nullability",
+        "@absl//absl/container:btree",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+    ],
+)
+
+cc_library(
+    name = "real_thread",
+    hdrs = ["real_thread.h"],
+    visibility = ["//dcfs:__pkg__"],
+    deps = ["//tools/kernel_proof:credential_calls"],
+)
+
+cc_library(
+    name = "real_thread_native",
+    srcs = ["real_thread_native.cc"],
+    visibility = ["//dcfs:__pkg__"],
+    deps = [
+        ":real_thread",
+        "//bedrock:capability_set",
+        "//bedrock:syscalls",
+        "//tools/kernel_proof:credential_calls",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@googletest//:gtest",
     ],
 )
 
@@ -882,85 +935,160 @@ cc_library(
     ],
 )
 
+# The PROVED_TEST of RunAsCaller, in the test of as_caller.h.
+AS_CALLER_TEST_ENTRY = (
+    "proof_RunAsCallerTest_" +
+    "TheBodyRunsAsTheCallerOrNotAtAllAndRootIsBack"
+)
+
+AS_CALLER_TEST_DEPS = [
+    ":proved_test",
+    ":real_thread",
+    "//bedrock:status",
+    "//bedrock/testonly:assert_ok_and_assign",
+    "//dcfs:exit_status",
+    "//tools/kernel_proof:credential_calls",
+    "@absl//absl/log",
+    "@absl//absl/status:status_matchers",
+    "@googletest//:gtest",
+]
+
 call_proof(
     name = "run_as_caller",
-    source = "proof_only/harness_run_as_caller.cc",
+    source = "//dcfs:as_caller_test.cc",
     src = "as_caller.cc",
+    deps = AS_CALLER_TEST_DEPS,
+    entry = AS_CALLER_TEST_ENTRY,
     rewrite = SETGROUPS_REWRITE,
-    stubs = [":credential_stubs"],
+    sometimes = [
+        "answer.ok()",
+        "!answer.ok()",
+    ],
+    last = [":credential_stubs"],
     plants = [
         (
             "uid_not_taken",
-            "body-uid",
+            "'body.fsuid == caller.uid'",
             "  RETURN_IF_ERROR(syscalls::setfsuid(caller.uid));\n",
             "",
         ),
         (
             "gid_not_taken",
-            "body-gid",
+            "'body.fsgid == caller.gid'",
             "  RETURN_IF_ERROR(syscalls::setfsgid(caller.gid));\n",
             "",
         ),
         (
             "groups_not_taken",
-            "body-group",
+            "'body.group == group'",
             "  RETURN_IF_ERROR(syscalls::setgroups(caller.groups));\n",
             "",
         ),
         (
             "umask_not_taken",
-            "body-umask",
+            "'body.umask == caller.umask'",
             "syscalls::umask(caller.umask)",
             "syscalls::umask(0)",
         ),
         (
             "refused_step_passed_over",
-            "body-capabilities",
+            "'body.effective == effective'",
             "      RETURN_IF_ERROR(syscalls::capset(over));\n",
             "      static_cast<void>(syscalls::capset(over).ok());\n",
         ),
         (
             "setfcap_not_kept",
-            "body-capabilities",
+            "'body.effective == effective'",
             "  effective.Add(CAP_SETFCAP);\n",
             "",
         ),
         (
             "fowner_left",
-            "body-capabilities",
+            "'body.effective == effective'",
             "    if (caller.lacks_cap_fowner) effective.Remove(CAP_FOWNER);\n",
             "",
         ),
         (
             "fowner_alone_passed_over",
-            "body-capabilities",
+            "'body.effective == effective'",
             "  if (caller.uid != 0 || caller.lacks_cap_fowner ||\n",
             "  if (caller.uid != 0 ||\n",
         ),
         (
+            "sys_resource_left",
+            "'body.effective == effective'",
+            "    if (caller.lacks_cap_sys_resource) " +
+            "effective.Remove(CAP_SYS_RESOURCE);\n",
+            "",
+        ),
+        (
+            "sys_resource_alone_passed_over",
+            "'body.effective == effective'",
+            "      caller.lacks_cap_sys_resource || root",
+            "      root",
+        ),
+        (
             "fsgid_not_restored",
-            "after-ids",
+            "'after.fsgid == daemon.fsgid'",
             "  ExitIfNotRestored(syscalls::setfsgid(0));\n",
             "",
         ),
         (
             "groups_read_wrong",
-            "after-group",
+            "'after.group == daemon.group'",
             "  return std::vector<gid_t>(read.begin(), read.end());",
             "  return std::vector<gid_t>(read.size());",
         ),
         (
             "capabilities_not_put_back",
-            "after-capabilities",
+            "'after.effective == daemon.effective'",
             "        put_back = sets;\n",
             "",
         ),
         (
             "failed_step_back_passed_over",
-            "after-group",
+            "'after.group == daemon.group'",
             "  if (!restored.ok()) ExitAfterFailedCredentialRestore(restored);",
             "  if (restored.code() == absl::StatusCode::kInternal) " +
             "ExitAfterFailedCredentialRestore(restored);",
+        ),
+        (
+            "refusals_errno_lost",
+            "'answer.ok() || !valid || error == FirstRefusal()'",
+            "      RETURN_IF_ERROR(syscalls::capset(over));\n",
+            "      if (!syscalls::capset(over).ok()) " +
+            "return absl::InternalError(\"\");\n",
+        ),
+        (
+            "a_refusal_of_dcfs_own_making",
+            "'answer.ok() || !valid || error == FirstRefusal()'",
+            "      RETURN_IF_ERROR(syscalls::capset(over));\n",
+            "      over.permitted = {};\n" +
+            "      RETURN_IF_ERROR(syscalls::capset(over));\n",
+        ),
+        (
+            "an_id_that_is_none_taken",
+            "'valid || !answer.ok()'",
+            "  RETURN_IF_ERROR(syscalls::setfsuid(caller.uid));\n",
+            "  static_cast<void>(syscalls::setfsuid(caller.uid).ok());\n",
+        ),
+        (
+            "body_run_twice",
+            "'bodies.runs == answer.ok() ? 1 : 0'",
+            "  body();\n",
+            "  body();\n  body();\n",
+        ),
+        (
+            "umask_not_restored",
+            "'after.umask == daemon.umask'",
+            "    syscalls::umask(saved_umask);\n",
+            "    static_cast<void>(saved_umask);\n",
+        ),
+        (
+            "fsuid_not_restored",
+            "'after.fsuid == daemon.fsuid'",
+            "  ExitIfNotRestored(syscalls::setfsuid(0));\n",
+            "",
         ),
         (
             "exit_after_a_step_back_that_took",
@@ -991,8 +1119,11 @@ call_proof(
             name = "run_as_caller_wrapper_plant_" + plant,
             plants = [":run_as_caller_wrapper_plant_%s_plant_lib" % plant],
             rewrite = SETGROUPS_REWRITE,
-            source = "proof_only/harness_run_as_caller.cc",
-            stubs = [":credential_stubs"],
+            source = "//dcfs:as_caller_test.cc",
+            defines = ["DCFS_PROOF"],
+            deps = AS_CALLER_TEST_DEPS,
+            entry = AS_CALLER_TEST_ENTRY,
+            last = [":credential_stubs"],
         ),
         verdict_test(
             "run_as_caller_wrapper_plant_%s_canary_test" % plant,
@@ -1003,13 +1134,13 @@ call_proof(
     for plant, what, old, new in [
         (
             "an_fsuid_that_did_not_take",
-            "body-uid",
+            "'body.fsuid == caller.uid'",
             "  if (fsuid() != uid) {\n",
             "  if (fsuid() != uid && uid == 0) {\n",
         ),
         (
             "the_high_capabilities_lost",
-            "body-capabilities",
+            "'body.effective == effective'",
             "    size_t shift = 32 * i;\n",
             "    size_t shift = 0 * i;\n",
         ),

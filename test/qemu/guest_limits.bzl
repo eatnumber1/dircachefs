@@ -48,6 +48,7 @@ GUEST_LIMITS = {
     "//dcfs/testonly:trace_recorder_test": ("short", 118, 5.3, 15.2, "2026-12-19", "plain"),
     "//dcfs/testonly:wrapper_calls_test": ("short", 33, 4.5, 9.1, "2026-12-19", "coverage"),
     "//dcfs:absolute_paths_test": ("short", 99, 3.6, 8.8, "2026-12-19", "plain"),
+    "//dcfs:as_caller_test": ("moderate", 10, 3.78, 5.6, "2026-12-26", "plain"),
     "//dcfs:backing_boundary_test": ("short", 72, 5.55, 17.4, "2026-12-19", "plain"),
     "//dcfs:backing_fault_sweep_test": ("moderate", 10, 24.9, 30.7, "2026-12-25", "plain"),
     "//dcfs:backing_fault_test": ("moderate", 6, 12.3, 13.0, "2026-12-25", "plain"),
