@@ -54,6 +54,7 @@ using ::absl_testing::IsOk;
 using ::testing::Eq;
 using ::testing::HasSubstr;
 using ::testing::Not;
+using ::testing::SizeIs;
 using ::testing::UnorderedElementsAre;
 
 using Vars = std::vector<std::pair<std::string, std::string>>;
@@ -2178,7 +2179,7 @@ TEST_F(BuiltCheckTest, AScriptOfAnotherShapeIsNoVerdict) {
 // Building the check leaves a file at BASE that TIP also has: TIP cannot be
 // checked out again, which ends the gate, and with it the checkout is left on
 // the commit the gate was at.
-TEST_F(BuiltCheckTest, ATipThatCannotBeCheckedOutAgainIsNoVerdict) {
+TEST_F(BuiltCheckTest, ATipThatCannotBeCheckedOutIsNoVerdict) {
   Result run = Gate(
       {fakebase_, "HEAD"},
       Judged({{"FAKE_STRAY_BUILD", "diff_coverage/check=tools/widget.cc"}}));
@@ -5437,7 +5438,26 @@ TEST_F(DeletedFileTest, ASourceOfTheRootPackageIsNamedByItsPath) {
                    {{"FAKE_OWN_SOURCES", "//a:u=//:widget.cc"}});
 }
 
-// Two lost tests: BASE is checked out for the first alone.
+// Bazel analyses a tree again after each switch, so what reads BASE's (its list
+// of tests, a lost test's own files) is done before the one switch to TIP.
+TEST_F(DeletedFileTest, ARangeSwitchesFromBaseToTipOnce) {
+  std::string base = DeleteSubject("dcfs/widget.cc");
+  std::string tip = Rev("HEAD");
+  Result run = Gate({base, tip});
+  EXPECT_EQ(run.code, 0) << run.out;
+  EXPECT_THAT(Log(".ownsources"), HasSubstr(absl::StrCat(base, " //a:u")));
+  std::vector<std::string> switches;
+  std::string moves = Git({"reflog", "--format=%gs"});
+  for (std::string_view line : absl::StrSplit(moves, '\n')) {
+    if (absl::StrContains(line, absl::StrCat("moving from ", base, " to ")) &&
+        absl::StrContains(line, tip)) {
+      switches.emplace_back(line);
+    }
+  }
+  EXPECT_THAT(switches, SizeIs(1)) << moves;
+}
+
+// Two lost tests, each asked for once.
 TEST_F(DeletedFileTest, OneSubjectWaivesTwoTests) {
   Put("dcfs/widget.cc", "the subject\n");
   Commit("add the subject", kNoCoAuthor);
@@ -5454,22 +5474,26 @@ TEST_F(DeletedFileTest, OneSubjectWaivesTwoTests) {
             absl::StrCat(base, " //a:t\n", base, " //a:u\n"));
 }
 
-// BASE that cannot be checked out again for the lost test's files, after the
-// run set was listed, is no verdict.
-TEST_F(DeletedFileTest, ABaseThatCannotBeCheckedOutIsNoVerdict) {
-  std::string base = DeleteSubject("dcfs/widget.cc");
-  Result run =
-      Gate({base, "HEAD"},
-           GitFailingWhen(absl::StrCat(
-               "'checkout' in sys.argv and sys.argv[-1] == '", base,
-               "' and os.path.exists('", log_, ".runset') and len(open('", log_,
-               ".runset').readlines()) >= ", kListings)));
-  EXPECT_EQ(run.code, 2) << run.out;
-  EXPECT_THAT(run.out, HasSubstr(absl::StrCat("cannot check out ", base)));
+// An entry may name a test that BASE did not run, or one that another entry
+// names: only the files of a test of BASE are asked for, and once.
+TEST_F(DeletedFileTest, OnlyATestOfBaseIsAskedForItsFilesAndOnce) {
+  Put("dcfs/widget.cc", "the subject\n");
+  Commit("add the subject", kNoCoAuthor);
+  std::string base = Rev("HEAD");
+  Remove({Path("dcfs/widget.cc")});
+  Put("run_set.txt", "//a:t\n");
+  Commit("delete it",
+         absl::StrCat(
+             "Weakens: //a:u, //a:never: subject deleted: dcfs/widget.cc\n"
+             "Weakens: //a:u: subject deleted: dcfs/widget.cc, said again\n",
+             kNoCoAuthor));
+  Result run = Gate({base, "HEAD"});
+  EXPECT_EQ(run.code, 0) << run.out;
+  EXPECT_EQ(Log(".ownsources"), absl::StrCat(base, " //a:u\n"));
 }
 
-// Nor is a TIP that cannot be checked out again after them.
-TEST_F(DeletedFileTest, ATipThatCannotBeCheckedOutAgainIsNoVerdict) {
+// A TIP that cannot be checked out after them is no verdict.
+TEST_F(DeletedFileTest, ATipThatCannotBeCheckedOutIsNoVerdict) {
   std::string base = DeleteSubject("dcfs/widget.cc");
   std::string tip = Rev("HEAD");
   Result run =
@@ -5858,16 +5882,13 @@ TEST_F(RunSetTest, ATipThatCannotBeCheckedOutAfterBaseIsNoVerdict) {
   EXPECT_THAT(run.out, HasSubstr(absl::StrCat("cannot check out ", tip)));
 }
 
-// The tree checks ran at TIP: a BASE that cannot be checked out after them is
-// never listed from TIP's tree, which would lose no test.
-TEST_F(RunSetTest, ABaseThatCannotBeCheckedOutAfterTheTreeChecksIsNoVerdict) {
+// BASE is checked out once, for the tools and all that is read of it. One that
+// cannot be is never listed from another tree, which would lose no test.
+TEST_F(RunSetTest, ABaseThatCannotBeCheckedOutIsNoVerdict) {
   Change("docs", [&] { Append("README.md", "more\n"); });
-  Result run =
-      Expect(2, absl::StrCat("cannot check out ", base_), {base_, "HEAD"},
-             GitFailingWhen(
-                 absl::StrCat("'checkout' in sys.argv and sys.argv[-1] == '",
-                              base_, "' and os.path.exists('", log_, "')")));
-  EXPECT_THAT(run.out, HasSubstr("time: tree checks "));
+  Expect(2, absl::StrCat("cannot check out ", base_), {base_, "HEAD"},
+         GitFailingWhen(absl::StrCat(
+             "'checkout' in sys.argv and sys.argv[-1] == '", base_, "'")));
   EXPECT_EQ(Log(".runset"), "") << "a tree that is not BASE's was listed";
 }
 
