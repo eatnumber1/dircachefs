@@ -1136,6 +1136,10 @@ jobs:
       # The range starts at the last commit of main this gate passed (the
       # artifact `history-judged` of its run), not at the previous push, so a
       # cancelled or red run's range is judged by the next (tools/last_judged.h).
+      # `submits` are the commits main had after each merge since then: the gate
+      # judges each submit as the merge queue did. Judged as one range, a
+      # submit that cites a row of an earlier one was refused, and so was each
+      # later run (run 52063397351).
       # A pull request keeps its own base. With no such run: 05d6d33c0, whose
       # history job passed before the marker was (run 51236694270).
       - name: Find the last judged commit (history gate)
@@ -1143,7 +1147,7 @@ jobs:
         if: ${{ github.event_name == 'push' }}
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 -I tools/agents/bazel_gate.py bazel run //tools:last_judged -- --branch=main --marker=history-judged --head=${{ github.sha }} --fallback=05d6d33c0c14520f6ef3b83e51ce41a3d5137937 >>"$GITHUB_OUTPUT"
+        run: python3 -I tools/agents/bazel_gate.py bazel run //tools:last_judged -- --branch=main --marker=history-judged --head=${{ github.sha }} --fallback=05d6d33c0c14520f6ef3b83e51ce41a3d5137937 --submits >>"$GITHUB_OUTPUT"
       - name: History gate over the pushed range
         run: |
           # --pushed and --pull-request pick the base (the script says how);
@@ -1156,6 +1160,9 @@ jobs:
             [[ $PULL_REQUEST == true ]] || { echo "history: main was created or rewritten" >&2; exit 1; }
             start=$(git merge-base origin/main "$TIP")
           fi
+          # A pull request is one range.
+          if [[ $PULL_REQUEST == true ]]; then SUBMITS=$TIP; fi
+          [[ " $SUBMITS" == *" $TIP" ]] || { echo "history: the submits do not end at the tip" >&2; exit 1; }
           # On main, origin/main is the tip: never let the tip judge itself.
           [[ $start != "$TIP" ]] || { echo "history: the range starts at its tip" >&2; exit 1; }
           # The gate that runs is the start's: built from the start commit
@@ -1165,19 +1172,27 @@ jobs:
           # gate runs --local: every test here, the guest tests on KVM
           # (prepare.sh above). A script_path run builds it without holding
           # Bazel's lock, which the gate's own Bazel commands need.
-          git checkout -q --detach "$start"
-          if git cat-file -e "$start:tools/history_gate.cc" 2>/dev/null; then
-            python3 -I tools/agents/bazel_gate.py bazel run --script_path="$RUNNER_TEMP/history_gate" //tools:history_gate
-            git checkout -q --detach "$TIP"
-            "$RUNNER_TEMP/history_gate" --local "$mode" "$BEFORE" "$TIP"
-          else
-            git show "$start:tools/history_gate.sh" >"$RUNNER_TEMP/history_gate.sh"
-            git checkout -q --detach "$TIP"
-            bash "$RUNNER_TEMP/history_gate.sh" --local "$mode" "$BEFORE" "$TIP"
-          fi
+          # A refused submit does not hide what is wrong with the next.
+          failed=0
+          for tip in $SUBMITS; do
+            echo "history: judging $start..$tip"
+            git checkout -q --detach "$start"
+            if git cat-file -e "$start:tools/history_gate.cc" 2>/dev/null; then
+              python3 -I tools/agents/bazel_gate.py bazel run --script_path="$RUNNER_TEMP/history_gate" //tools:history_gate
+              git checkout -q --detach "$tip"
+              "$RUNNER_TEMP/history_gate" --local "$mode" "$start" "$tip" || failed=1
+            else
+              git show "$start:tools/history_gate.sh" >"$RUNNER_TEMP/history_gate.sh"
+              git checkout -q --detach "$tip"
+              bash "$RUNNER_TEMP/history_gate.sh" --local "$mode" "$start" "$tip" || failed=1
+            fi
+            start=$tip
+          done
+          exit "$failed"
         id: gate
         env:
           BEFORE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || steps.base.outputs.base }}
+          SUBMITS: ${{ steps.base.outputs.submits }}
       - name: Mark this commit judged (history gate)
         if: ${{ github.event_name == 'push' && steps.gate.outcome == 'success' }}
         run: echo "$TIP" >"$RUNNER_TEMP/history-judged.txt"
