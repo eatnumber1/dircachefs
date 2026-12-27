@@ -250,6 +250,9 @@ TEST_F(EnospcCacheTest, ASyncPointKeepsTheDirtySet) {
   EXPECT_THAT(RunCommand({std::string(kTestutil), "sync-point",
                           std::string(kMnt), "--", "/bin/ls", Served("/d")}),
               IsOk());
+  // It was tried: without this, no sync point at all would pass too.
+  EXPECT_THAT(mount_->Log(),
+              IsOkAndHolds(ContainsRegex("sync point.*(ENOSPC|full)")));
   EXPECT_THAT(Names(Served("/d")), AnyOf("keep new", "ENOSPC"));
   ASSERT_THAT(FreeCache(), IsOk());
   ExpectRecoveryAfterACrash();
