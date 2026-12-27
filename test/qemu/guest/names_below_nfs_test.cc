@@ -33,6 +33,7 @@
 #include "bedrock/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "test/qemu/guest/coarse_clock.h"
 #include "test/qemu/guest/cthon04_test.h"
 #include "test/qemu/guest/guest.h"
 #include "test/qemu/guest/nfs_server.h"
@@ -188,9 +189,14 @@ class NamesBelowNfsTest : public Cthon04Test {
     }
     return held;
   }
-  // Changes what is below natively, in the backing's directory `raw`.
+  // Changes what is below natively, in the backing's directory `raw`: in a
+  // later tick than the last name made there. Until Linux 6.13 two changes in
+  // one tick leave a directory one time, and the client, which has its names
+  // by that time, does not ask again.
   static absl::Status ChangeNatively(const FileDescriptor &raw,
                                      std::string_view text, mode_t mode) {
+    ASSIGN_OR_RETURN(struct stat sub, BackingFstatat(raw, "sub"));
+    RETURN_IF_ERROR(WaitOutACoarseStamp(sub.st_mtim));
     for (std::string_view name : {"direct", "sub/x"}) {
       RETURN_IF_ERROR(
           WriteFile(absl::StrCat(ProcFdPath(raw), "/", name), text));
