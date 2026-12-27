@@ -160,6 +160,7 @@ def call_run(
         not_inlined = [],
         config = None,
         rewrite = "",
+        flags = [],
         base_deps = _DCFS_DEPS,
         deps = [],
         asserts = True,
@@ -185,6 +186,7 @@ def call_run(
         last = last,
         not_inlined = not_inlined,
         asserts = asserts,
+        flags = flags,
         plants = plants,
         target_compatible_with = HOST_ONLY_COMPATIBLE,
     )
@@ -219,6 +221,7 @@ def call_proof(
         not_inlined = [],
         config = None,
         rewrite = "",
+        flags = [],
         asserts = True,
         strategy = "always-merge",
         stop_at_first = False,
@@ -241,7 +244,8 @@ def call_proof(
     the symbols that those define. `last` are the ones that replace a stub of
     stubs.cc or io_stubs.cc. `not_inlined` are those of `replaced` that dcfs's
     own file calls (bitcode.bzl). `config` is crux_run's and `rewrite`
-    crux_module's (crux.bzl). `deps` are what `source` needs beside what every
+    crux_module's (crux.bzl); `flags` are more of the compiler's (bitcode.bzl).
+    `deps` are what `source` needs beside what every
     one does.
 
     Without `asserts` the code is a release's, with NDEBUG (bitcode.bzl): for a
@@ -278,6 +282,7 @@ def call_proof(
         not_inlined = not_inlined,
         config = config,
         rewrite = rewrite,
+        flags = flags,
         deps = deps,
         asserts = asserts,
         strategy = strategy,
@@ -315,6 +320,7 @@ def call_proof(
             not_inlined = not_inlined,
             config = config,
             rewrite = rewrite,
+            flags = flags,
             deps = deps,
             asserts = asserts,
             strategy = strategy,
@@ -337,6 +343,7 @@ def call_proof(
             not_inlined = not_inlined,
             config = config,
             rewrite = rewrite,
+            flags = flags,
             deps = deps,
             asserts = asserts,
             strategy = strategy,
@@ -375,6 +382,7 @@ def call_proof(
             not_inlined = not_inlined,
             config = config,
             rewrite = rewrite,
+            flags = flags,
             deps = deps + (plant_lib if header else []),
             asserts = asserts,
             strategy = strategy,
