@@ -5203,19 +5203,23 @@ class MutateWhilePopulating : public ProtocolEvents {
 };
 
 // A lookup whose directory's listing cannot be recorded is answered from the
-// listing itself, caching nothing: the name is found.
+// listing itself, caching nothing: the name is found, or is not there.
 TEST_F(DirCacheFSTest, ALookupWhoseListingCannotBeRecordedIsAnsweredFromIt) {
   ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
   WriteFile(Path("d/f"));
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
-  MutateWhilePopulating mutate;
-  observers_->Add(&mutate);
-  auto [reply, entry] = Lookup(d, "f");
-  observers_->Remove(&mutate);
-  ASSERT_EQ(reply.error, 0);
-  EXPECT_NE(entry.nodeid, 0u) << "a negative entry";
-  EXPECT_THAT(ChildrenComplete(ctx_, d), IsOkAndHolds(false));
+  for (auto [name, found] : {std::pair(std::string_view("f"), true),
+                             std::pair(std::string_view("none"), false)}) {
+    SCOPED_TRACE(name);
+    MutateWhilePopulating mutate;
+    observers_->Add(&mutate);
+    auto [reply, entry] = Lookup(d, name);
+    observers_->Remove(&mutate);
+    ASSERT_EQ(reply.error, 0);
+    EXPECT_EQ(entry.nodeid != 0, found) << "0: a negative entry";
+    EXPECT_THAT(ChildrenComplete(ctx_, d), IsOkAndHolds(false));
+  }
 }
 
 // A change of the directory that begins and ends between the probe of a name
@@ -30278,7 +30282,7 @@ TEST_F(ListingPartsTest, ANameThatCannotBeRecordedKeepsNoneBeforeItBack) {
       IsOk());
   ASSERT_THAT(RefreshAttrs(ctx_, d_), IsOk());
   ASSERT_THAT(MarkDirComplete(ctx_, d_, true), IsOk());
-  Lose({Name(0), Name(1), Name(2), Name(kNames - 2)});
+  Lose({Name(0), Name(1), Name(2), Name(kNames - 2), Name(kNames - 1)});
   Damage(Name(1));
   Damage(Name(kNames - 2));
   ASSERT_OK_AND_ASSIGN(ListingPart part, ListPart(d_, false, kDots));
