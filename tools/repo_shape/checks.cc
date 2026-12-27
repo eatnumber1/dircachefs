@@ -1,13 +1,18 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "tools/repo_shape/checks.h"
 
+#include <iterator>
+#include <string>
+#include <string_view>
 #include <vector>
 
+#include "absl/container/btree_set.h"
 #include "tools/repo_shape/bazel_client_checks.h"
 #include "tools/repo_shape/build_text_checks.h"
 #include "tools/repo_shape/citation_checks.h"
 #include "tools/repo_shape/comment_checks.h"
 #include "tools/repo_shape/cxx_checks.h"
+#include "tools/repo_shape/graph_checks.h"
 #include "tools/repo_shape/guest_table_checks.h"
 #include "tools/repo_shape/licence_checks.h"
 #include "tools/repo_shape/list_checks.h"
@@ -27,6 +32,39 @@
 #include "tools/repo_shape/waiting_loop_checks.h"
 
 namespace dcfs {
+namespace {
+
+// The checks that are still tools/repo_shape.py's.
+constexpr std::string_view kPythonChecks[] = {
+    "approved_settings", "fds_never_paths", "python_parses"};
+
+std::vector<CheckResult> RunGraphChecks(
+    const SourceTree &tree, const TestGraph &graph,
+    const absl::btree_set<std::string> &checks) {
+  return {
+      {.name = "host_tests_kernel_layer",
+       .refusals = HostTestsKernelLayer(graph)},
+      {.name = "library_defines_main",
+       .refusals = LibraryDefinesMain(tree, graph)},
+      {.name = "mechanized_labels",
+       .refusals = MechanizedLabels(tree, graph, checks)},
+  };
+}
+
+// The name of every check, which a run over an empty tree gives.
+absl::btree_set<std::string> CheckNames() {
+  SourceTree nothing({});
+  absl::btree_set<std::string> names(std::begin(kPythonChecks),
+                                     std::end(kPythonChecks));
+  for (const auto &results :
+       {DeclaredFileChecks(nothing), EveryFileChecks(nothing),
+        RunGraphChecks(nothing, {}, {})}) {
+    for (const CheckResult &check : results) names.emplace(check.name);
+  }
+  return names;
+}
+
+}  // namespace
 
 std::vector<CheckResult> DeclaredFileChecks(const SourceTree &tree) {
   return {
@@ -104,6 +142,11 @@ std::vector<CheckResult> EveryFileChecks(const SourceTree &tree) {
       {.name = "ascii_only", .refusals = AsciiOnly(tree)},
       {.name = "shell_in_the_tree", .refusals = ShellInTheTree(tree)},
   };
+}
+
+std::vector<CheckResult> TestGraphChecks(const SourceTree &tree,
+                                         const TestGraph &graph) {
+  return RunGraphChecks(tree, graph, CheckNames());
 }
 
 }  // namespace dcfs

@@ -36,8 +36,8 @@ or `absl::SetFlag`, unless it is written in the main file of a translation
 unit, and that file defines a function named `main`. A flag in a library,
 in a header, in a file whose `main` is in a header, or in a test's own
 source (its main is gtest_main's) is refused; no allowlist (25.20). So
-that a library cannot become a main file by gaining one, `repo_shape.py`
-(`library_defines_main`, over the graph of `//tools:test_graph`) refuses a
+that a library cannot become a main file by gaining one,
+`library_defines_main` (`//tools/repo_shape:graph_test`) refuses a
 `.cc` source of a `cc_library` that defines `main` and names a flag; a
 library with a `main` and no flag is allowed by design (the runner of
 generated tests, as `gtest_main` is).

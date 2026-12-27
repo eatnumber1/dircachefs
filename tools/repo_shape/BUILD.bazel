@@ -11,12 +11,6 @@ tree_files()
 
 package(features = ["layering_check"])
 
-# //tools:repo_shape_self_check_test reads the names of the checks here.
-exports_files(
-    ["checks.cc"],
-    visibility = ["//tools:__pkg__"],
-)
-
 cc_binary(
     name = "repo_shape",
     testonly = True,
@@ -92,6 +86,7 @@ cc_library(
         ":citation_checks",
         ":comment_checks",
         ":cxx_checks",
+        ":graph_checks",
         ":guest_table_checks",
         ":licence_checks",
         ":list_checks",
@@ -110,6 +105,7 @@ cc_library(
         ":text_checks",
         ":waiting_loop_checks",
         "//tools:refusal",
+        "@absl//absl/container:btree",
     ],
 )
 
@@ -247,6 +243,26 @@ cc_library(
         "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+    ],
+)
+
+cc_library(
+    name = "graph_checks",
+    testonly = True,
+    srcs = ["graph_checks.cc"],
+    hdrs = ["graph_checks.h"],
+    deps = [
+        ":source_tree",
+        "//tools:guest_test_graph",
+        "//tools:refusal",
+        "//tools:rule_file",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/container:btree",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@re2",
     ],
 )
 
@@ -721,6 +737,7 @@ cc_test(
     deps = [
         ":checks",
         ":clean_tree_testonly",
+        ":graph_checks",
         ":source_tree",
         "//tools:refusal_testonly",
         "@absl//absl/algorithm:container",
@@ -891,6 +908,58 @@ cc_test(
         "//tools:script_test",
         "//tools/mutation:test_repository",
         "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "graph_checks_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["graph_checks_test.cc"],
+    data = ["//:rule_files"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":graph_checks",
+        ":source_tree",
+        "//tools:guest_test_graph",
+        "//tools:refusal",
+        "//tools:refusal_testonly",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# The checks that read the graph of the tests.
+cc_test(
+    name = "graph_test",
+    size = "small",
+    timeout = "moderate",
+    srcs = ["graph_test.cc"],
+    data = [
+        "//tools:all_files_manifest",
+        "//tools:test_graph",
+    ],
+    env = {
+        "ALL_FILES": "$(rootpath //tools:all_files_manifest)",
+        "TEST_GRAPH": "$(rootpath //tools:test_graph)",
+    },
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":checks",
+        ":graph_checks",
+        ":source_tree",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//tools:guest_test_graph",
+        "//tools:refusal",
+        "//tools:refusal_testonly",
+        "//tools:rule_tree",
+        "//tools:test_environment",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@googletest//:gtest",
         "@googletest//:gtest_main",

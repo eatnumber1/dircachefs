@@ -884,25 +884,15 @@ shipped_sources(
 py_test(
     name = "repo_shape_test",
     size = "small",
-    # 52 checks over the tree, 50 s of CPU, six at a time (its cpu tag). A
-    # hang inside a check emits no event, so Bazel's timeout is the only
-    # signal.
-    timeout = "long",
+    timeout = "short",
     srcs = ["repo_shape_test.py"],
     args = [
         "root=.",
         "files=$(rootpath :all_files_manifest)",
-        "test_graph=$(rootpath :test_graph)",
         "RepoShapeTest",
     ],
-    data = [
-        ":all_files_manifest",
-        ":test_graph",
-    ],
-    # The six processes of CHECKS_AT_A_TIME, as the executor sees them.
-    exec_properties = remote_cpus(6, 4096),
+    data = [":all_files_manifest"],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
-    tags = ["cpu:6"],
     deps = [":repo_shape_lib"],
 )
 
@@ -962,9 +952,7 @@ py_test(
         "//dcfs:coverage_baseline.txt",
         "//third_party/act:runner_image.txt",
         ":approved_settings_fixture_sources",
-        ":host_tests_kernel_layer.txt",
         ":repo_shape_fds_never_paths.txt",
-        ":repo_shape_libraries.txt",
         ":repo_shape_models.txt",
         "//:AGENTS.md",
         "//dcfs:main.cc",
@@ -983,7 +971,6 @@ py_test(
         "//third_party/debian:trixie_xfstests.lock",
         "//third_party/debian:trixie_xfstests_build.lock",
         "//tools/sbom:debian_sources.tsv",
-        "//tools/repo_shape:checks.cc",
         "//tools/sbom:pins.json",
         "//tools/style_matchers:matchers",
     ],
@@ -4539,6 +4526,7 @@ genrule(
     name = "test_graph_without_checkout",
     srcs = [":test_graph_query"],
     outs = ["test_graph"],
+    visibility = ["//tools/repo_shape:__pkg__"],
     cmd = GRAPH_WITHOUT_CHECKOUT,
 )
 
@@ -5096,6 +5084,7 @@ cc_library(
     srcs = ["guest_test_graph.cc"],
     hdrs = ["guest_test_graph.h"],
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    visibility = ["//tools/repo_shape:__pkg__"],
     deps = [
         "//bedrock/testonly:files",
         "@absl//absl/algorithm:container",
@@ -6837,6 +6826,8 @@ TREE_CHECKS = [
     "//tools/repo_shape:comment_checks_test",
     "//tools/repo_shape:cxx_checks_test",
     "//tools/repo_shape:declared_files_test",
+    "//tools/repo_shape:graph_checks_test",
+    "//tools/repo_shape:graph_test",
     "//tools/repo_shape:guest_table_checks_test",
     "//tools/repo_shape:licence_checks_test",
     "//tools/repo_shape:list_checks_test",

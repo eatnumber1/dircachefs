@@ -80,6 +80,7 @@ std::vector<std::string> *ListNamed(GuestRule *rule, std::string_view name) {
   if (name == "srcs") return &rule->srcs;
   if (name == "hdrs") return &rule->hdrs;
   if (name == "deps") return &rule->deps;
+  if (name == "implementation_deps") return &rule->implementation_deps;
   if (name == "data") return &rule->data;
   if (name == "args") return &rule->args;
   if (name == "tags") return &rule->tags;
@@ -169,6 +170,8 @@ class GraphReader {
   bool ReadNamedAttribute(std::string_view line) {
     if (absl::StartsWith(line, "<label name=\"modules\"")) {
       rule_->modules = Attribute(line, "value");
+    } else if (absl::StartsWith(line, "<label name=\"actual\"")) {
+      rule_->actual = Attribute(line, "value");
     } else if (absl::StartsWith(line, "<label name=\"initramfs\"")) {
       rule_->initramfs = Attribute(line, "value");
     } else if (absl::StartsWith(line, "<string name=\"timeout\"")) {

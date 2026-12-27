@@ -23,8 +23,9 @@ must not need root or a kernel.
 
 Every test of dcfs runs in a QEMU guest as root: `qemu_cc_test` for GoogleTest
 binaries, `qemu_test`/`qemu_test_matrix` for guest scripts; only checks that
-need neither root nor a kernel run on the host. repo_shape refuses a host test
-that links the FUSE-mounting source.
+need neither root nor a kernel run on the host. `host_tests_kernel_layer`
+(`//tools/repo_shape:graph_test`) refuses a host test that links the source that
+mounts FUSE.
 
 **Every test of dcfs runs in a QEMU guest as root**: `qemu_cc_test` for
 GoogleTest binaries, `qemu_test`/`qemu_test_matrix` for guest scripts
