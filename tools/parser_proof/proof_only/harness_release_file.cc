@@ -29,22 +29,26 @@
 // - if the row is deleted and the kernel still knows the inode, a removed
 //   object's record has the descriptor to answer from; if it is not, a file
 //   that was written has a descriptor until the last FORGET, unless the reopen
-//   for it failed;
+//   for it failed, a name of it went where that renames a held file
+//   (WrittenFiles::LoseName), or there is no room, for any cap and any number
+//   of other files that have one: then it has none;
+// - the count of the files that have one is right afterwards;
 // - EndWriteErrors comes once, at the last release, and for a removed object no
 //   failed write is noted after it; the reply is 0.
 //
 // Assumed, by reading dcfs: a file open for writing, or a removed object whose
 // row is back, has its hold's row; fewer than 2^30 opens.
 //
-// Not covered: Context::unmarked_holds after the release; a file whose name
-// went where that renames a held file (WrittenFiles::LoseName), or for whose
-// descriptor there is no room; other files' opens in the same tables; the opens
-// that a dead connection leaves (EndOpensNoProgramHas); an unlinked file whose
-// row could not be read, which stays; another id than this one, whose hash crux
-// would have to follow; that each stub is what its function does.
+// Not covered: Context::unmarked_holds after the release; other files' opens in
+// the same tables (of the written ones that have a descriptor only the count is
+// there); the opens that a dead connection leaves (EndOpensNoProgramHas); an
+// unlinked file whose row could not be read, which stays; another id than this
+// one, whose hash crux would have to follow; that each stub is what its
+// function does.
 
 #include <linux/stat.h>
 
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <type_traits>
@@ -71,6 +75,13 @@ struct Released {
   bool known = false;
   // The first of the writers there are found the file so.
   std::optional<struct statx> before_writes;
+  // A name of the file went where that renames a held file.
+  bool lost_a_name = false;
+  // The file has a descriptor since an earlier close.
+  bool holds = false;
+  // How many other files have one, and the most files that may.
+  size_t others_hold = 0;
+  size_t max_held = 0;
 };
 
 // The open that is released, one of those there are.
@@ -91,7 +102,15 @@ Released AnyOpen(World &world, Before &before) {
     open.before_writes = AnyStatx();
     BackingFiles(fs).find(kId)->second.before_writes = open.before_writes;
   }
-  if (before.written && Either("held-since-a-close")) {
+  open.max_held = Written(fs).max_held();
+  open.others_hold = Any64("others-hold");
+  Assume(open.others_hold <= open.max_held);
+  HeldCount(fs) = open.others_hold;
+  open.lost_a_name = Either("lost-a-name");
+  open.holds = before.written && !open.lost_a_name &&
+               open.others_hold < open.max_held && Either("held-since-a-close");
+  if (open.lost_a_name) Written(fs).LoseName(kId);
+  if (open.holds) {
     Check(Written(fs).Hold(kId, NewDescriptor(world.ctx())).ok(), "no-room");
   }
   open.known = Either("known-to-the-kernel");
@@ -139,7 +158,10 @@ void CheckLast(DirCacheFS &fs, const Before &before, const Released &open) {
   Check(g_open.exists == before.exists, "row-lost");
   if (to_be_tried_again || !before.written) return;
   Check(g_open.held || !before.held, "written-hold-lost");
-  Check(Written(fs).Holds(kId) || g_open.reopen_failed, "written-not-held");
+  bool may_hold = !open.lost_a_name && open.others_hold < open.max_held;
+  Check(Written(fs).Holds(kId) || !may_hold || g_open.reopen_failed,
+        "written-not-held");
+  Check(!Written(fs).Holds(kId) || may_hold, "held-though-it-may-not");
 }
 
 bool SameTime(const struct statx_timestamp &a,
@@ -163,7 +185,7 @@ void CheckWritesEnd(const Context &ctx, const Before &before,
 }
 
 void Prove() {
-  World world;
+  World world(Any64("max-held"));
   DirCacheFS &fs = world.fs();
   Before before = AnyFile(world.ctx(), fs, world.device(), /*others=*/true);
   bool had_write_fd = SharedFdOf(fs, kId).write_fd != SharedFd::WriteFd::kNone;
@@ -191,6 +213,8 @@ void Prove() {
                                   (Written(fs).Holds(kId) ? 1 : 0) +
                                   (RefusedHolds(fs) ? 1 : 0),
         "descriptors");
+  Check(HeldCount(fs) == open.others_hold + (Written(fs).Holds(kId) ? 1 : 0),
+        "held-count");
   if (now.refs > 0) {
     CheckOneLeft(fs, before);
   } else {

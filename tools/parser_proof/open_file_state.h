@@ -8,6 +8,7 @@
 
 #include <fcntl.h>
 
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <type_traits>
@@ -24,6 +25,7 @@
 #include "dcfs/metadata_cache.h"
 #include "dcfs/protocol_events.h"
 #include "dcfs/sqlite.h"
+#include "dcfs/written_files.h"
 #include "fusewire/kernel_cache.h"
 #include "tools/parser_proof/io_ghost.h"
 #include "tools/parser_proof/open_ghost.h"
@@ -67,6 +69,14 @@ struct WrittenTag {};
 constexpr auto MemberOf(WrittenTag);
 template struct Expose<WrittenTag, &DirCacheFS::written_>;
 inline auto &Written(DirCacheFS &fs) { return fs.*MemberOf(WrittenTag()); }
+
+// How many written files hold a descriptor.
+struct HeldCountTag {};
+constexpr auto MemberOf(HeldCountTag);
+template struct Expose<HeldCountTag, &WrittenFiles::held_>;
+inline size_t &HeldCount(DirCacheFS &fs) {
+  return Written(fs).*MemberOf(HeldCountTag());
+}
 
 struct RemovedObjectsTag {};
 constexpr auto MemberOf(RemovedObjectsTag);
@@ -202,10 +212,11 @@ inline Before AnyFile(Context &ctx, DirCacheFS &fs,
   return before;
 }
 
-// The DirCacheFS, whose end is no part of a proof.
+// The DirCacheFS, whose end is no part of a proof. At most `max_held` written
+// files may hold a descriptor.
 class World {
  public:
-  World() {
+  explicit World(size_t max_held = 1) {
     g_open.id = kId;
     new (&ctx_.value) Context{
         .db = db_.value, .mounts = mounts_.value, .rng = numbers_.value};
@@ -215,7 +226,7 @@ class World {
     ctx().filesystem.flushes_at_close = Either("flushes");
     ctx().filesystem.has_inode_flags = Either("flags");
     new (&options_.value) DirCacheFS::Options();
-    options_.value.max_held_fds = 1;
+    options_.value.max_held_fds = max_held;
     new (&fs_.value) DirCacheFS(ctx(), options_.value, absl::UnixEpoch());
     fs().set_device(device_);
   }

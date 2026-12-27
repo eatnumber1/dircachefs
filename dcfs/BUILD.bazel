@@ -1035,6 +1035,7 @@ exports_files(
       "sync_point.cc",
       "time_convert.cc",
       "time_convert_test.cc",
+      "written_files.cc",
     ],
     visibility = ["//tools/parser_proof:__pkg__"],
 )
@@ -1408,6 +1409,7 @@ qemu_cc_test(
 
 cc_library(
     name = "written_files",
+    visibility = ["//tools/parser_proof:__pkg__"],
     srcs = ["written_files.cc"],
     hdrs = ["written_files.h"],
     deps = [

@@ -20,6 +20,7 @@ namespace {
 absl::Status WriteHold(InodeId id) {
   Check(id == g_release.id, "hold-inode");
   if (Either("write-hold")) {
+    g_release.database_failed = true;
     if (g_release.transactions > 0 && Either("ends-the-transaction")) {
       g_release.ended = true;
     }
@@ -33,7 +34,10 @@ absl::Status WriteHold(InodeId id) {
 
 absl::StatusOr<bool> IsHeld(Context &, InodeId id) {
   Check(id == g_release.id, "is-held-inode");
-  if (Either("is-held")) return AnyErrno();
+  if (Either("is-held")) {
+    g_release.database_failed = true;
+    return AnyErrno();
+  }
   return g_release.rows.held;
 }
 
