@@ -1117,6 +1117,16 @@ TEST_F(RootCheckTest, ARefusalNamesAnUnknownBirthTime) {
                                 HasSubstr("birth time unknown")));
 }
 
+TEST_F(RootCheckTest, ARefusalNamesTheBirthTimesItKnows) {
+  ASSERT_THAT(root_.btime, Optional(_)) << "the source reports no birth time";
+  Sql(
+      absl::StrCat("UPDATE inodes SET backing_ino = backing_ino + 1 "
+                   "WHERE id = ",
+                   kRootInode));
+  EXPECT_THAT(Check(), StatusIs(absl::StatusCode::kFailedPrecondition,
+                                Not(HasSubstr("birth time unknown"))));
+}
+
 // An attribute of the root's row that is out of range does not keep the cache
 // from being mounted: the check reads only the identity, and InitRoot then
 // records the attributes anew.
