@@ -287,6 +287,29 @@ TEST(StackDepthInTest, AnOverlayFromAnEmptySourceIsOneAboveItsLayer) {
             Exact(1));
 }
 
+// A shared mount's line has fields between its options and the "-".
+TEST(StackDepthInTest, AnOverlayOnASharedMountIsRecognized) {
+  std::string mountinfo =
+      absl::StrCat(kStackMountinfo,
+                   "80 22 0:80 / /o rw shared:7 master:1 - overlay overlay "
+                   "rw,lowerdir=/base,upperdir=/one_upper,workdir=/one_work\n");
+  FakeMounts mounts = StackMounts();
+  EXPECT_EQ(StackDepthIn(mountinfo, kTestOverlay, std::ref(mounts)), Exact(1));
+}
+
+// A relative layer was resolved in the directory of whoever mounted it, which
+// nothing here knows: what the same path names from here is another object.
+TEST(StackDepthInTest, ARelativeLayerIsNotLookedUp) {
+  std::string mountinfo =
+      absl::StrCat(kStackMountinfo,
+                   "80 22 0:80 / /o rw - overlay overlay "
+                   "rw,lowerdir=base,upperdir=/one_upper,workdir=/one_work\n");
+  FakeMounts mounts({{"base", kRootMount}, {"/one_upper", kRootMount}});
+  EXPECT_EQ(StackDepthIn(mountinfo, kTestOverlay, std::ref(mounts)),
+            AtLeast(1));
+  EXPECT_THAT(mounts.asked(), ElementsAre("/one_upper"));
+}
+
 TEST(StackDepthInTest, AnOverlayOverAnOverlayIsAtDepthTwo) {
   FakeMounts mounts = StackMounts();
   EXPECT_EQ(StackDepthIn(kStackMountinfo, kOverlayTwo, std::ref(mounts)),
@@ -378,6 +401,17 @@ TEST(StackDepthInTest, LowerLayersSplitAtUnescapedColons) {
                      {"/f,g", kRootMount}});
   EXPECT_EQ(StackDepthIn(mountinfo, kTestOverlay, std::ref(mounts)), Exact(1));
   EXPECT_THAT(mounts.asked(), ElementsAre("/a:b", "/c\\d", "/e", "/f,g"));
+}
+
+TEST(StackDepthInTest, ABackslashThatEndsALayerStandsForNothing) {
+  // As ovl_unescape: "/a\\" is the layer "/a".
+  std::string mountinfo =
+      absl::StrCat(kStackMountinfo,
+                   "80 22 0:80 / /o rw - overlay overlay "
+                   "rw,lowerdir=/e,upperdir=/a\\134,workdir=/w\n");
+  FakeMounts mounts({{"/a", kRootMount}, {"/e", kRootMount}});
+  EXPECT_EQ(StackDepthIn(mountinfo, kTestOverlay, std::ref(mounts)), Exact(1));
+  EXPECT_THAT(mounts.asked(), ElementsAre("/e", "/a"));
 }
 
 TEST(StackDepthInTest, LayersAddedOneByOneAreTakenAsTheyAre) {
