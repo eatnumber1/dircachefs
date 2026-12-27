@@ -12,6 +12,7 @@
 #include <cerrno>
 #include <string>
 #include <string_view>
+#include <thread>
 
 #include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
@@ -26,6 +27,8 @@
 #include "bedrock/syscalls.h"
 #include "bedrock/syscalls_process.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/files.h"
+#include "dcfs/testonly/program_file.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -130,7 +133,35 @@ TEST(RunCopiedProgramTest, ItsFileIsBusyWhileItRuns) {
   EXPECT_EQ(StatusToErrno(syscalls::open(path, O_RDWR).status()), ETXTBSY);
   EXPECT_THAT(syscalls::open(path, O_RDONLY), IsOk());
   ASSERT_THAT(EndProgram(program), IsOk());
+  EXPECT_THAT(WaitUntilWritable(path), IsOk());
+}
+
+// The wait lasts until the program ends, which it does only once the waiter
+// sleeps, and the file is then open to writers.
+TEST(WaitUntilWritableTest, ItWaitsForTheProgramToEnd) {
+  std::string path = absl::StrCat(NewDirectory("waited"), "/program");
+  ASSERT_OK_AND_ASSIGN(pid_t program, RunCopiedProgram(path));
+  std::string waiter =
+      absl::StrCat("/proc/self/task/", syscalls::gettid(), "/status");
+  std::thread ender([&] {
+    // Nothing signals that a thread sleeps, so it is asked.
+    absl::StatusOr<std::string> status = "";
+    while (status.ok() && !absl::StrContains(*status, "State:\tS")) {
+      std::this_thread::yield();
+      status = ReadFileToString(waiter);
+    }
+    EXPECT_THAT(status, IsOk());
+    EXPECT_THAT(EndProgram(program), IsOk());
+  });
+  EXPECT_THAT(WaitUntilWritable(path), IsOk());
   EXPECT_THAT(syscalls::open(path, O_RDWR), IsOk());
+  ender.join();
+}
+
+// Any refusal but the program's is the caller's to see.
+TEST(WaitUntilWritableTest, AnotherFailureIsReturned) {
+  std::string missing = absl::StrCat(NewDirectory("no_program"), "/missing");
+  EXPECT_EQ(StatusToErrno(WaitUntilWritable(missing)), ENOENT);
 }
 
 // The namespace is made and its child reaped.
