@@ -262,7 +262,7 @@ on:
           Also run the `noisy` job (step 26.14e), which the weekly schedule
           always runs: the suite with the quiet kernel's sysctls at the kernel's
           defaults and two vCPUs per guest, three runs of each small and
-          medium test. About two hours on six runners.
+          medium test. Six legs of about two hours, two at a time.
         type: boolean
         default: false
       weekly:
@@ -1990,6 +1990,7 @@ jobs:
     timeout-minutes: 300
     strategy:
       fail-fast: false
+      max-parallel: 2
       matrix:
         include:
           - {suite: plain, shard: 0, fs: ext4}
@@ -2129,6 +2130,7 @@ jobs:
     timeout-minutes: 240
     strategy:
       fail-fast: false
+      max-parallel: 1
       matrix:
         shard: [0, 1, 2, 3]
     env:
@@ -2319,15 +2321,14 @@ jobs:
     # (local_test_jobs 4 on the runner's four vCPUs): about 40 minutes of
     # tests per leg if the long ones take their bounds, plus a cold start of
     # up to 45: 85 minutes; a single 3,600 s test makes it 105. Limit 180
-    # (about 2x), under the 360-minute job limit. Four legs, two at a time
-    # (max-parallel): the mutation rotation takes up to 6 of the
-    # account's 20 jobs.
+    # (about 2x), under the 360-minute job limit. Four legs, one at a time
+    # (kRunnersOfANight, tools/ci_workflow/push_jobs.h).
     if: ${{ github.event.schedule == '11 8 * * *' || (github.event_name == 'workflow_dispatch' && inputs.kernels) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     strategy:
       fail-fast: false
-      max-parallel: 2
+      max-parallel: 1
       matrix:
         kernel: ['6-12', '7-3']
         shard: [0, 1]
@@ -2422,6 +2423,7 @@ jobs:
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
+      max-parallel: 1
       matrix:
         config: [asan, ubsan]
     timeout-minutes: 180
@@ -2517,6 +2519,7 @@ jobs:
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
+      max-parallel: 1
       matrix:
         # The exact rows (guest/*.expected, the spin-up table) are judged in
         # plain alone, and unrun_exact_pins_test takes this job for their
@@ -2631,6 +2634,7 @@ jobs:
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
+      max-parallel: 1
       matrix:
         models:
           - others
@@ -2709,6 +2713,7 @@ jobs:
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
+      max-parallel: 1
       matrix:
         config: [asan, ubsan]
     timeout-minutes: 180
@@ -2796,6 +2801,7 @@ jobs:
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
+      max-parallel: 1
       matrix:
         config: [asan, ubsan]
     # Limit = 1.6x the upper estimate. A cell is 23 shards of 27 to 175 s unsanitized (about 20 minutes a file system on the `xfstests` job's runner), taken as 2 to 3 times that under ASan (40 to 60 minutes) and 1.5 times under UBSan; plus a cold fetch and sanitizer build of 45 to 60 minutes: 120 minutes at most, so 180. No run has measured a cell on a runner.
