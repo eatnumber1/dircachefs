@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "absl/algorithm/container.h"
+#include "absl/container/btree_map.h"
 #include "absl/container/btree_set.h"
 #include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
@@ -16,6 +17,7 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
+#include "absl/strings/strip.h"
 #include "absl/types/span.h"
 #include "simdjson.h"
 #include "tools/rule_tree.h"
@@ -104,6 +106,25 @@ std::optional<std::string_view> NearestPackage(const SourceTree &tree,
     if (tree.IsFile(BuildFileOf(path))) return path;
   }
   return std::nullopt;
+}
+
+SourceTree WithoutNestedModules(const SourceTree &tree) {
+  std::vector<std::string_view> modules;
+  for (const auto &[path, text] : tree.files()) {
+    std::string_view directory = path;
+    if (absl::ConsumeSuffix(&directory, "/MODULE.bazel")) {
+      modules.push_back(std::string_view(path).substr(0, directory.size() + 1));
+    }
+  }
+  SourceTree::Files files = tree.files();
+  absl::erase_if(files, [&modules](const auto &file) {
+    return IsBelowOneOf(file.first, modules);
+  });
+  absl::btree_set<std::string> binaries = tree.binaries();
+  absl::erase_if(binaries, [&modules](std::string_view path) {
+    return IsBelowOneOf(path, modules);
+  });
+  return SourceTree(std::move(files), std::move(binaries));
 }
 
 }  // namespace dcfs
