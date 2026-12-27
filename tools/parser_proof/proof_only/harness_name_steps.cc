@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// What the proofs of a RENAME, a LINK, a MKDIR, a MKNOD and a SYMLINK assume of
-// their syscalls (the stubs RenameAt and LinkAt in names_stubs.cc, MakeObject
-// in making_stubs.cc), against the stand-ins that are proved against the
-// kernel's own code (tools/kernel_proof/name_calls.h), for crux-llvm.
+// What the proofs of a RENAME, a LINK, a MKDIR, a MKNOD, a SYMLINK and a CREATE
+// assume of their syscalls (the stubs RenameAt and LinkAt in names_stubs.cc,
+// MakeObject in making_stubs.cc, CreateAt in opening_stubs.cc), against the
+// stand-ins that are proved against the kernel's own code
+// (tools/kernel_proof/name_calls.h), for crux-llvm.
 //
 // Proved, from any state of the two names and of what they hold, for any flags
 // and any refusal: what the stand-in answers and leaves is a thing that the
@@ -15,35 +16,43 @@
 //   says that the syscall changed it, which is what dcfs must have marked.
 // - Where the stand-in says an error, nothing changed, and the stub, told to
 //   fail, changes nothing either. The error is an errno, and the stub may say
-//   any.
+//   any. Only a create may have made its file then (with O_DIRECT, where the
+//   file system has none), and so does the stub, told to (BUT_CHANGES).
+// - The descriptor that a create answers is of the file that it made.
 //
-// The stub does more, which no kernel here does: a rename that says an error
-// though it was done, as over NFS (BUT_CHANGES), and a RENAME_NOREPLACE, or a
-// file in a directory's place, that is done.
+// The stub does more, which no stand-in does: any of these calls that says an
+// error though it was done, as over NFS, or as a create whose file a disk's own
+// file system made and then does not open; and a RENAME_NOREPLACE, or a file in
+// a directory's place, that is done.
 //
 // Not covered: what name_calls.h assumes or does not cover; a rename of one of
 // the two directories, or onto one, which the harness of a rename does not
 // cover either; how many links a directory has, which is not the same on each
 // file system; a link of a file made by O_TMPFILE that has no name yet; a
-// TMPFILE, which gives no name; a CREATE, whose stub (opening_stubs.cc) goes
-// through MakeObject too, but whose syscall is an openat with O_CREAT
-// (KernelCreateAt); that a directory cannot be opened for the syscall
-// (NOT_OPENED); and that dcfs's own RenameAt, LinkAt, MkdirAt, MknodAt and
-// SymlinkAt (dcfs/backing.cc), in whose place the stubs are, make the right
-// syscall with the directories, names and flags that they are given, which
-// harness_name_call.cc proves.
+// TMPFILE, which gives no name; a create that opens a file that was there,
+// which harness_make.cc does not cover either, or one with O_PATH or the sign
+// bit in its flags; that a directory cannot be opened for the syscall
+// (NOT_OPENED); and that dcfs's own RenameAt, LinkAt, MkdirAt, MknodAt,
+// SymlinkAt and CreateAt (dcfs/backing.cc), in whose place the stubs are, make
+// the right syscall with the directories, names and flags that they are given,
+// which harness_name_call.cc proves.
 //
 // A run is of one CALL; of a rename, in two directories or in one
 // (ONE_DIRECTORY).
+
+#include <fcntl.h>
+#include <sys/stat.h>
 
 #include <array>
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <utility>
 
 #include "absl/status/status.h"
 #include "bedrock/credentials.h"
+#include "bedrock/fd.h"
 #include "dcfs/backing.h"
 #include "dcfs/context.h"
 #include "dcfs/metadata_cache.h"
@@ -55,8 +64,9 @@
 namespace dcfs {
 namespace {
 
-enum class Call : uint8_t { kRename, kLink, kMake };
+enum class Call : uint8_t { kRename, kLink, kMake, kCreate };
 constexpr Call kCall = Call::CALL;
+constexpr bool kMakes = kCall == Call::kMake || kCall == Call::kCreate;
 #ifdef ONE_DIRECTORY
 constexpr bool kOneDirectory = true;
 #else
@@ -71,7 +81,7 @@ static_assert(InTree(kObjects) == kMadeObject);
 // make, any object but the request's is one that nobody has looked at.
 InodeId IdOf(size_t place) {
   if (place == kNothing) return 0;
-  if (kCall == Call::kMake) {
+  if (kMakes) {
     return place == kMadeObject ? kIds[kDestination] : kUnseen;
   }
   if (place == InTree(kDestination)) return kIds[kDestination];
@@ -139,6 +149,7 @@ NameTree AnyTree() {
   for (size_t at = 0; at < kObjects; ++at) AssumeLinks(tree, InTree(at));
   tree.makes_whiteouts = Either("makes-whiteouts");
   tree.full_target_errno = Either("as-xfs") ? EEXIST : ENOTEMPTY;
+  tree.opens_direct = Either("opens-direct");
   return tree;
 }
 
@@ -157,7 +168,7 @@ void SetUp(const NameTree &tree, NamedKind made) {
     g_names.objects[at].links = from.links;
     g_names.objects[at].dirty = true;
   }
-  if (kCall != Call::kMake) return;
+  if (!kMakes) return;
   Object &object = g_names.objects[kDestination];
   object.is_dir = made == NamedKind::kDirectory;
   object.is_symlink = made == NamedKind::kSymlink;
@@ -177,6 +188,9 @@ int64_t OfTheStandIn(NameTree &tree, NamedKind made) {
       return KernelLinkAt(tree, InTree(kDestination), 0, refusal);
     case Call::kMake:
       return KernelMakeAt(tree, 0, made, refusal);
+    case Call::kCreate:
+      // (With the flag that dcfs's CreateAt adds.)
+      return KernelCreateAt(tree, 0, g_names.flags | O_NOFOLLOW, refusal);
   }
   __builtin_unreachable();
 }
@@ -194,6 +208,10 @@ absl::Status OfTheStub() {
       return LinkAt(ctx.value, caller, kIds[kDestination], first, "a");
     case Call::kMake:
       return MakeObject(caller, "a");
+    case Call::kCreate:
+      return CreateAt(ctx.value, caller, FileDescriptor(), "a",
+                      static_cast<int>(g_names.flags), S_IFREG | g_names.mode)
+          .status();
   }
   __builtin_unreachable();
 }
@@ -220,22 +238,43 @@ bool IsTouched(const NameTree &before, const NameTree &after, size_t at) {
   return false;
 }
 
+// The flags of a create: any that are covered.
+void AnyCreateFlags() {
+  g_names.flags |= O_CREAT;
+  Assume((g_names.flags & O_PATH) == 0);
+  Assume(std::in_range<int>(g_names.flags));
+}
+
+// Whether the stand-in says that the call is done: a create's answer is then
+// the object that it opened.
+bool IsDone(int64_t answer, const NameTree &before) {
+  if (kCall != Call::kCreate || answer <= 0) return answer == 0;
+  // (It may open a file that was there, which is not covered.)
+  Assume(before.holds[0] == kNothing);
+  Check(answer == int64_t{kMadeObject}, "opened-another");
+  return true;
+}
+
 void Prove() {
   g_names.flags = Any32("flags");
   g_names.caller = Any32("caller");
   NameTree before = AnyTree();
-  NamedKind made = AnyKind(kKindsThatAreMade);
+  NamedKind made = NamedKind::kFile;
+  if (kCall == Call::kMake) made = AnyKind(kKindsThatAreMade);
+  if (kCall == Call::kCreate) AnyCreateFlags();
   SetUp(before, made);
   NameTree after = before;
   int64_t answer = OfTheStandIn(after, made);
 
-  Check(answer <= 0 && answer >= -kMaxErrno, "no-errno");
-  bool done = answer == 0;
+  bool done = IsDone(answer, before);
+  Check(done || (answer < 0 && answer >= -kMaxErrno), "no-errno");
+  bool made_it = kMakes && after.holds[0] == kMadeObject;
   // Where the stubs are done they assume that a name which is given held
   // nothing.
   Check(!done || kCall == Call::kRename || g_names.holds[0] == 0,
         "given-though-taken");
   g_names.fails = !done;
+  g_names.changes_though_it_fails = kCall == Call::kCreate && !done && made_it;
   absl::Status of_the_stub = OfTheStub();
 
   Check(of_the_stub.ok() == done && g_names.done == done, "answer");
@@ -245,12 +284,12 @@ void Prove() {
   for (size_t at = 0; at < kObjects; ++at) {
     bool touched = IsTouched(before, after, at);
     // (A make's is in another place of the tree.)
-    if (kCall == Call::kMake && at == kDestination) continue;
+    if (kMakes && at == kDestination) continue;
     const Object &object = g_names.objects[at];
     Check(SameLinks(after.objects[InTree(at)], object), "links");
     Check(!touched || object.changed, "not-said-to-change");
   }
-  if (kCall == Call::kMake && done) {
+  if (made_it) {
     Check(SameLinks(after.objects[kMadeObject], g_names.objects[kDestination]),
           "links");
   }

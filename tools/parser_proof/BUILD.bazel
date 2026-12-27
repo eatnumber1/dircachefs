@@ -15432,6 +15432,7 @@ NAME_STEPS = {
     ],
     "name_steps_link": ["CALL=kLink"],
     "name_steps_make": ["CALL=kMake"],
+    "name_steps_create": ["CALL=kCreate"],
 }
 
 [
@@ -15508,6 +15509,34 @@ NAME_STEPS_PLANTS = {
         "    Made().links = 1;\n",
         "    Made().links = 2;\n",
     ),
+    "a_file_left_by_an_error_forgotten": (
+        ":making_stubs",
+        "name_steps_create",
+        "holds",
+        "  if (g_names.done || g_names.changes_though_it_fails) {\n",
+        "  if (g_names.done) {\n",
+    ),
+    "a_failed_create_with_a_descriptor": (
+        ":opening_stubs",
+        "name_steps_create",
+        "answer",
+        "  if (!made.ok()) return made;\n",
+        "",
+    ),
+    "an_error_that_leaves_a_directory": (
+        "//tools/kernel_proof:name_calls",
+        "name_steps_make",
+        "holds",
+        "  Enter(tree, name, kMadeObject);\n  return 0;\n",
+        "  Enter(tree, name, kMadeObject);\n  return -EIO;\n",
+    ),
+    "a_descriptor_of_another_object": (
+        "//tools/kernel_proof:name_calls",
+        "name_steps_create",
+        "opened-another",
+        "  return static_cast<int64_t>(tree.holds[name]);\n",
+        "  return static_cast<int64_t>(tree.directory[name]);\n",
+    ),
     "an_error_that_is_no_errno": (
         "//tools/kernel_proof:name_calls",
         "name_steps_link",
@@ -15527,6 +15556,7 @@ NAME_STEPS_PLANTS = {
 NAME_STEPS_SOURCES = {
     ":names_stubs": "proof_only/names_stubs.cc",
     ":making_stubs": "proof_only/making_stubs.cc",
+    ":opening_stubs": "proof_only/opening_stubs.cc",
     "//tools/kernel_proof:name_calls": "//tools/kernel_proof:name_calls.cc",
 }
 
