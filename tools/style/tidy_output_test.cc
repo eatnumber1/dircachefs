@@ -110,6 +110,11 @@ TEST(ParseTidyOutputTest, AWalkWhoseCaretIsCutOffHasNoTable) {
   EXPECT_THAT(output.findings, ElementsAre(Field(&StyleFinding::message, "?")));
 }
 
+TEST(ParseTidyOutputTest, ADiagnosticThatIsTheLastLineHasNoSource) {
+  EXPECT_THAT(ParseTidyOutput("dcfs/a.cc:12:3: error: x [misc-a]").findings,
+              ElementsAre(Finding("dcfs/a.cc", 12, "misc-a")));
+}
+
 // clang-tidy prints the source line under the first diagnostic of a location
 // only.
 TEST(ParseTidyOutputTest, ALaterDiagnosticReadsTheLinesOfTheFirst) {

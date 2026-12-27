@@ -142,6 +142,10 @@ TEST(HeaderUsesTest, ANumberIsAUseAndSoIsWhatItsMacroNames) {
                           "struct | lib_request | 1"));
 }
 
+TEST(HeaderUsesTest, AMacroOfTheCompilerIsNotOfTheHeader) {
+  EXPECT_THAT(Uses("int n = __LINE__;"), IsEmpty());
+}
+
 TEST(HeaderUsesTest, AMacroHasTheLinesOfItsDefinition) {
   EXPECT_THAT(Uses("int n = LIB_SHIFT(1);"),
               ElementsAre("macro | LIB_SHIFT | 2"));
