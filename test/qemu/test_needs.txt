@@ -252,7 +252,6 @@
 //test/qemu:bench_write_test | module_dm_delay | the modules bundle has dm_delay
 //test/qemu:bench_write_test | smp | the client and the daemon overlap on 2 CPUs and the numbers change on 1
 //test/qemu:bench_write_test | stable_timing | prints request counts and google/benchmark numbers, no verdict; durations mean something only on an unloaded machine with real CPUs
-//test/qemu:boot_test | io_counters | guest/boot.sh:133 checks the cost counters against the disk's
 //test/qemu:boot_test | module_sd_mod | the modules bundle has sd_mod
 //test/qemu:boot_test | module_virtio_scsi | the modules bundle has virtio_scsi
 //test/qemu:boot_test | scsi | the modules bundle has virtio_scsi
@@ -271,8 +270,8 @@
 //test/qemu:cancel_inventory_test_uml | module_dm_delay | the modules bundle has dm_delay
 //test/qemu:cancel_test_uml | io_counters | guest/slow_backing.cc reads a block device's stat file
 //test/qemu:cancel_test_uml | module_dm_delay | the modules bundle has dm_delay
-//test/qemu:casefold_tune_oops_test | kernel_min_6_18 | EXT4_IOC_SET_TUNE_SB_PARAM exists from Linux 6.18 (guest/casefold_tune_oops.sh)
-//test/qemu:casefold_tune_oops_test | unicode | EXT4_IOC_SET_TUNE_SB_PARAM turns the casefold feature on, which needs the UTF-8 tables (guest/casefold_tune_oops.sh)
+//test/qemu:casefold_tune_oops_test | kernel_min_6_18 | EXT4_IOC_SET_TUNE_SB_PARAM exists from Linux 6.18 (tools/kernel_bugs/ext4_casefold_tune/reproduce.sh)
+//test/qemu:casefold_tune_oops_test | unicode | EXT4_IOC_SET_TUNE_SB_PARAM turns the casefold feature on, which needs the UTF-8 tables (tools/kernel_bugs/ext4_casefold_tune/reproduce.sh)
 //test/qemu:copy_test_btrfs | io_counters | guest/copy_test.cc:TearDown compares the disk's read requests for a verdict
 //test/qemu:copy_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:copy_test_ext4 | io_counters | guest/copy_test.cc:TearDown compares the disk's read requests for a verdict
@@ -280,15 +279,17 @@
 //test/qemu:copy_test_xfs | io_counters | guest/copy_test.cc:TearDown compares the disk's read requests for a verdict
 //test/qemu:copy_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:cpus_test | second_cpu | the test is that the guest reports 2 online CPUs
-//test/qemu:crash_test_btrfs | io_counters | guest/crash.sh:234 compares the disk's sectors-read counter for a verdict
+//test/qemu:crash_test_btrfs | io_counters | guest/crash_test.cc compares the cost cgroup's io.stat read count (CostCgroupReadRequests) for its verdict
 //test/qemu:crash_test_btrfs | module_btrfs | the modules bundle has btrfs
-//test/qemu:crash_test_ext4 | io_counters | guest/crash.sh:234 compares the disk's sectors-read counter for a verdict
-//test/qemu:crash_test_xfs | io_counters | guest/crash.sh:234 compares the disk's sectors-read counter for a verdict
+//test/qemu:crash_test_ext4 | io_counters | guest/crash_test.cc compares the cost cgroup's io.stat read count (CostCgroupReadRequests) for its verdict
+//test/qemu:crash_test_traced | io_counters | guest/crash_test.cc compares the cost cgroup's io.stat read count (CostCgroupReadRequests) for its verdict
+//test/qemu:crash_test_xfs | io_counters | guest/crash_test.cc compares the cost cgroup's io.stat read count (CostCgroupReadRequests) for its verdict
 //test/qemu:crash_test_xfs | module_xfs | the modules bundle has xfs
-//test/qemu:create_test_btrfs | io_counters | guest/create.sh:396 compares the disk's sectors-read counter for a verdict
+//test/qemu:create_test_btrfs | io_counters | guest/create_test.cc compares the cost cgroup's io.stat read count (CostCgroupReadRequests) for its verdict
 //test/qemu:create_test_btrfs | module_btrfs | the modules bundle has btrfs
-//test/qemu:create_test_ext4 | io_counters | guest/create.sh:396 compares the disk's sectors-read counter for a verdict
-//test/qemu:create_test_xfs | io_counters | guest/create.sh:396 compares the disk's sectors-read counter for a verdict
+//test/qemu:create_test_ext4 | io_counters | guest/create_test.cc compares the cost cgroup's io.stat read count (CostCgroupReadRequests) for its verdict
+//test/qemu:create_test_traced | io_counters | guest/create_test.cc compares the cost cgroup's io.stat read count (CostCgroupReadRequests) for its verdict
+//test/qemu:create_test_xfs | io_counters | guest/create_test.cc compares the cost cgroup's io.stat read count (CostCgroupReadRequests) for its verdict
 //test/qemu:create_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:credentials_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:credentials_test_ext4 | ext4_acl | guest/credentials_test.cc sets system.posix_acl_access on an ext4 file
@@ -605,7 +606,6 @@
 //test/qemu:idle_short_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:kernel_bug_btrfs_failed_inode_read_test | module_btrfs | the modules bundle has btrfs
 //test/qemu:kernel_bug_btrfs_failed_inode_read_test | module_dm_flakey | the modules bundle has dm_flakey
-//test/qemu:kernel_bug_ext4_casefold_tune_test | unicode | the reproducer turns the casefold feature on and lists a +F directory (guest/kernel_bug_repro.sh ext4_casefold_tune)
 //test/qemu:kernel_facts_blocked_disk_test | module_btrfs | the modules bundle has btrfs
 //test/qemu:kernel_facts_blocked_disk_test | module_sd_mod | the modules bundle has sd_mod
 //test/qemu:kernel_facts_blocked_disk_test | module_virtio_scsi | the modules bundle has virtio_scsi
@@ -1132,7 +1132,7 @@
 //test/qemu:kernel_facts_xfs_fsync_test_latest | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:kernel_facts_xfs_fsync_test_latest | module_xfs | the modules bundle has xfs
 //test/qemu:kernel_facts_xfs_fsync_test_latest | virtio_disk_names | guest/fsync_facts.cc:40 reads a disk's kernel name in sysfs
-//test/qemu:lifecycle_test | fuse_io_uring | the io-uring-refused case sets /sys/module/fuse/parameters/enable_uring (guest/lifecycle.sh); it skips without it, and Linux 6.14 added it
+//test/qemu:lifecycle_test | fuse_io_uring | the io-uring-refused case sets /sys/module/fuse/parameters/enable_uring (guest/lifecycle_test.cc); it fails without it, and Linux 6.14 added it
 //test/qemu:listing_atime_test | module_btrfs | the modules bundle has btrfs
 //test/qemu:listing_atime_test_6_12 | module_btrfs | the modules bundle has btrfs
 //test/qemu:listing_atime_test_latest | module_btrfs | the modules bundle has btrfs
@@ -1349,10 +1349,11 @@
 //test/qemu:power_cut_pairs_test_xfs_latest | module_virtio_scsi | the modules bundle has virtio_scsi
 //test/qemu:power_cut_pairs_test_xfs_latest | module_xfs | the modules bundle has xfs
 //test/qemu:power_cut_pairs_test_xfs_latest | scsi | the modules bundle has virtio_scsi
-//test/qemu:power_test_btrfs | io_counters | guest/power.sh:123 compares the disk's sectors-read counter for a verdict
+//test/qemu:power_test_btrfs | io_counters | guest/power_test.cc compares the cost cgroup's io.stat read count (CostCgroupReadRequests) for its verdict
 //test/qemu:power_test_btrfs | module_btrfs | the modules bundle has btrfs
-//test/qemu:power_test_ext4 | io_counters | guest/power.sh:123 compares the disk's sectors-read counter for a verdict
-//test/qemu:power_test_xfs | io_counters | guest/power.sh:123 compares the disk's sectors-read counter for a verdict
+//test/qemu:power_test_ext4 | io_counters | guest/power_test.cc compares the cost cgroup's io.stat read count (CostCgroupReadRequests) for its verdict
+//test/qemu:power_test_traced | io_counters | guest/power_test.cc compares the cost cgroup's io.stat read count (CostCgroupReadRequests) for its verdict
+//test/qemu:power_test_xfs | io_counters | guest/power_test.cc compares the cost cgroup's io.stat read count (CostCgroupReadRequests) for its verdict
 //test/qemu:power_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:pynfs_0_test_uml | module_nfsd | the modules bundle has nfsd
 //test/qemu:pynfs_0_test_uml | module_nfsv4 | the modules bundle has nfsv4
@@ -1444,10 +1445,11 @@
 //test/qemu:scsi_disks_test | module_sd_mod | the modules bundle has sd_mod
 //test/qemu:scsi_disks_test | module_virtio_scsi | the modules bundle has virtio_scsi
 //test/qemu:scsi_disks_test | scsi | the modules bundle has virtio_scsi
-//test/qemu:setattr_test_btrfs | io_counters | guest/setattr.sh:108 compares the disk's sectors-read counter for a verdict
+//test/qemu:setattr_test_btrfs | io_counters | guest/setattr_test.cc compares the cost cgroup's io.stat read count (CostCgroupReadRequests) for its verdict
 //test/qemu:setattr_test_btrfs | module_btrfs | the modules bundle has btrfs
-//test/qemu:setattr_test_ext4 | io_counters | guest/setattr.sh:108 compares the disk's sectors-read counter for a verdict
-//test/qemu:setattr_test_xfs | io_counters | guest/setattr.sh:108 compares the disk's sectors-read counter for a verdict
+//test/qemu:setattr_test_ext4 | io_counters | guest/setattr_test.cc compares the cost cgroup's io.stat read count (CostCgroupReadRequests) for its verdict
+//test/qemu:setattr_test_traced | io_counters | guest/setattr_test.cc compares the cost cgroup's io.stat read count (CostCgroupReadRequests) for its verdict
+//test/qemu:setattr_test_xfs | io_counters | guest/setattr_test.cc compares the cost cgroup's io.stat read count (CostCgroupReadRequests) for its verdict
 //test/qemu:setattr_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:setid_diff_test_btrfs_chown | module_btrfs | the modules bundle has btrfs
 //test/qemu:setid_diff_test_btrfs_copy_file_range | module_btrfs | the modules bundle has btrfs
@@ -1653,7 +1655,7 @@
 //test/qemu:sync_point_cost_test | module_xfs | the modules bundle has xfs
 //test/qemu:sync_point_cost_test | virtio_disk_names | guest/sync_point_cost_test.cc:496 names a disk by its kernel name in sysfs
 //test/qemu:sync_timer_test_uml | module_xfs | the modules bundle has xfs
-//test/qemu:syscall_traces_test | fuse_passthrough | guest/syscall_traces.sh:286 expects a write trace with no read or write line, which holds only when the writes bypass dcfs
+//test/qemu:syscall_traces_test | fuse_passthrough | guest/syscall_traces_test.cc expects a write trace with no read or write line, which holds only when the writes bypass dcfs
 //test/qemu:tcg_boot_test | module_sd_mod | the modules bundle has sd_mod
 //test/qemu:tcg_boot_test | module_virtio_scsi | the modules bundle has virtio_scsi
 //test/qemu:tcg_boot_test | scsi | the modules bundle has virtio_scsi
@@ -1675,18 +1677,18 @@
 //test/qemu:time_travel_schedule_write_first_test_uml | virtio_disk_names | guest/time_travel_schedule_test.cc:69 names a disk by its kernel name in sysfs
 //test/qemu:time_travel_unseeded_random_test_uml | io_counters | guest/time_travel_random_test.cc:73 reads a block device's stat file
 //test/qemu:time_travel_unseeded_random_test_uml | virtio_disk_names | guest/time_travel_random_test.cc:73 names a disk by its kernel name in sysfs
-//test/qemu:trace_crash_test | io_counters | guest/crash.sh:234 compares the disk's sectors-read counter for a verdict
-//test/qemu:trace_crash_test_uml | io_counters | guest/crash.sh:240 reads the disk's sectors read
-//test/qemu:trace_create_test | io_counters | guest/create.sh:396 compares the disk's sectors-read counter for a verdict
-//test/qemu:trace_create_test_uml | io_counters | guest/create.sh:308 reads the disk's sectors read
-//test/qemu:trace_power_test | io_counters | guest/power.sh:123 compares the disk's sectors-read counter for a verdict
-//test/qemu:trace_power_test_uml | io_counters | guest/power.sh:127 reads the disk's sectors read
+//test/qemu:trace_crash_test | io_counters | guest/crash_test.cc compares the cost cgroup's io.stat read count (CostCgroupReadRequests) for its verdict
+//test/qemu:trace_crash_test_uml | io_counters | guest/crash_test.cc compares the cost cgroup's io.stat read count (CostCgroupReadRequests) for its verdict
+//test/qemu:trace_create_test | io_counters | guest/create_test.cc compares the cost cgroup's io.stat read count (CostCgroupReadRequests) for its verdict
+//test/qemu:trace_create_test_uml | io_counters | guest/create_test.cc compares the cost cgroup's io.stat read count (CostCgroupReadRequests) for its verdict
+//test/qemu:trace_power_test | io_counters | guest/power_test.cc compares the cost cgroup's io.stat read count (CostCgroupReadRequests) for its verdict
+//test/qemu:trace_power_test_uml | io_counters | guest/power_test.cc compares the cost cgroup's io.stat read count (CostCgroupReadRequests) for its verdict
 //test/qemu:trace_rename_test | io_counters | guest/rename.sh:93 compares the disk's sectors-read counter for a verdict
 //test/qemu:trace_rename_test_uml | io_counters | guest/rename.sh:85 reads the disk's sectors read
-//test/qemu:trace_setattr_test | io_counters | guest/setattr.sh:108 compares the disk's sectors-read counter for a verdict
-//test/qemu:trace_setattr_test_uml | io_counters | guest/setattr.sh:109 reads the disk's sectors read
-//test/qemu:trace_write_test | io_counters | guest/write.sh:104 compares the disk's sectors-read counter for a verdict
-//test/qemu:trace_write_test_uml | io_counters | guest/write.sh:101 reads the disk's sectors read
+//test/qemu:trace_setattr_test | io_counters | guest/setattr_test.cc compares the cost cgroup's io.stat read count (CostCgroupReadRequests) for its verdict
+//test/qemu:trace_setattr_test_uml | io_counters | guest/setattr_test.cc compares the cost cgroup's io.stat read count (CostCgroupReadRequests) for its verdict
+//test/qemu:trace_write_test | io_counters | guest/write_test.cc compares the cost cgroup's io.stat read count (CostCgroupReadRequests) for its verdict
+//test/qemu:trace_write_test_uml | io_counters | guest/write_test.cc compares the cost cgroup's io.stat read count (CostCgroupReadRequests) for its verdict
 //test/qemu:trim_label_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:trim_label_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:unbound_subvolume_idle_test | drop_caches_evicts_btrfs_metadata | guest/unbound_subvolume_idle_test.cc expects a metadata read after the drop to count (btrfs 3649833a58b6, Linux 6.16)
@@ -1719,15 +1721,16 @@
 //test/qemu:write_error_test_latest | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:write_error_test_latest | module_xfs | the modules bundle has xfs
 //test/qemu:write_error_test_latest | virtio_disk_names | guest/fsync_facts.cc:40 reads a disk's kernel name in sysfs
-//test/qemu:write_test_btrfs | fuse_passthrough | guest/write.sh:276 passes only if a 64 MiB write makes fewer than 32 WRITEs of the daemon
-//test/qemu:write_test_btrfs | io_counters | guest/write.sh:104 compares the disk's sectors-read counter for a verdict
+//test/qemu:write_test_btrfs | fuse_passthrough | guest/write_test.cc (WriteLarge) passes only if a 64 MiB write makes fewer than 32 WRITEs of the daemon
+//test/qemu:write_test_btrfs | io_counters | guest/write_test.cc compares the cost cgroup's io.stat read count (CostCgroupReadRequests) for its verdict
 //test/qemu:write_test_btrfs | module_btrfs | the modules bundle has btrfs
-//test/qemu:write_test_ext4 | ext4_acl | guest/write.sh:524 sets system.posix_acl_access on an ext4 file
-//test/qemu:write_test_ext4 | ext4_security | guest/write.sh:552 sets security.capability through the mount on ext4, and :554, :565 and :571 judge the result
-//test/qemu:write_test_ext4 | fuse_passthrough | guest/write.sh:276 passes only if a 64 MiB write makes fewer than 32 WRITEs of the daemon
-//test/qemu:write_test_ext4 | io_counters | guest/write.sh:104 compares the disk's sectors-read counter for a verdict
-//test/qemu:write_test_xfs | fuse_passthrough | guest/write.sh:276 passes only if a 64 MiB write makes fewer than 32 WRITEs of the daemon
-//test/qemu:write_test_xfs | io_counters | guest/write.sh:104 compares the disk's sectors-read counter for a verdict
+//test/qemu:write_test_ext4 | ext4_acl | guest/write_test.cc (Acls) sets system.posix_acl_access on an ext4 file
+//test/qemu:write_test_ext4 | ext4_security | guest/write_test.cc (Capabilities) sets security.capability through the mount on ext4 and judges the result
+//test/qemu:write_test_ext4 | fuse_passthrough | guest/write_test.cc (WriteLarge) passes only if a 64 MiB write makes fewer than 32 WRITEs of the daemon
+//test/qemu:write_test_ext4 | io_counters | guest/write_test.cc compares the cost cgroup's io.stat read count (CostCgroupReadRequests) for its verdict
+//test/qemu:write_test_traced | io_counters | guest/write_test.cc compares the cost cgroup's io.stat read count (CostCgroupReadRequests) for its verdict
+//test/qemu:write_test_xfs | fuse_passthrough | guest/write_test.cc (WriteLarge) passes only if a 64 MiB write makes fewer than 32 WRITEs of the daemon
+//test/qemu:write_test_xfs | io_counters | guest/write_test.cc compares the cost cgroup's io.stat read count (CostCgroupReadRequests) for its verdict
 //test/qemu:write_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:writeback_follow_test | module_xfs | the modules bundle has xfs
 //test/qemu:writeback_follow_test_6_12 | module_xfs | the modules bundle has xfs

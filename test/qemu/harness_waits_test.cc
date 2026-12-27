@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // What the guest harness waits on, with the order of the events the test's to
-// choose: the real strace_op (guest/strace_lib.sh), and dump_profraw, finish
+// choose: dump_profraw, finish
 // and the wait for the root partition's node cut out of guest/init, run under
 // fakes (fake_tools.cc). Each event is released only after the code says it is
 // waiting for it, so a wait that gives up after a count of sleeps (sleep is a
@@ -40,7 +40,6 @@ using ::dcfs::Environment;
 using ::dcfs::EnvironmentOfThisProcess;
 using ::dcfs::TestEnvironmentValue;
 using ::testing::HasSubstr;
-using ::testing::Not;
 
 // The mode of the file a spawned process writes its output to.
 constexpr mode_t kOutputMode = 0644;
@@ -104,21 +103,14 @@ class Waits : public ::testing::Test {
     ASSERT_TRUE(mkdir((dir_ + "/bin").c_str(), 0755) == 0);
     // The unit guests' initramfs has no testutil: the cases that run where
     // the e2e guests have it link it themselves.
-    for (std::string_view name : {"sleep", "sync", "strace", "flight_recorder",
-                                  "reboot", "killall", "pidof", "tar"}) {
+    for (std::string_view name : {"sleep", "sync", "flight_recorder", "reboot",
+                                  "killall", "pidof", "tar"}) {
       Link(name);
     }
     env_ = {{"PATH", dir_ + "/bin:/usr/bin:/bin"},
             {"WORK", dir_},
             {"TESTUTIL", Absolute("TESTUTIL")},
-            {"FLIGHT_RECORDER", Absolute("FLIGHT_RECORDER")},
-            {"LIB", Absolute("LIB")},
-            {"STRACE_LIB", Absolute("STRACE_LIB")}};
-    // An idle daemon's counters, those that strace_op reads.
-    Write(dir_ + "/counters",
-          "steps 0\ntransactions 0\nok.OPEN 0\nok.CREATE 0\nok.TMPFILE "
-          "0\nok.OPENDIR 0\n"
-          "ended.RELEASE 0\nended.RELEASEDIR 0\nwork_left 0\n");
+            {"FLIGHT_RECORDER", Absolute("FLIGHT_RECORDER")}};
   }
 
   void Link(std::string_view name) {
@@ -169,98 +161,6 @@ class Waits : public ::testing::Test {
   pid_t process_ = 0;
   absl::btree_map<std::string, std::string> env_;
 };
-
-TEST_F(Waits, StraceOpWaitsForTheAttachLine) {
-  Link("testutil");
-  int attach = Fifo("ATTACH_FIFO");
-  int started = Fifo("STARTED_FIFO");
-  Fifo("HOLD_FIFO");
-  env_.insert({{"DAEMON_PID", absl::StrCat(getpid())},
-               {"SRC", "/src/t"},
-               {"DB", "/cache/dcfs.db"},
-               {"STRACE_TRACE", "all"},
-               {"STRACE_DIR", dir_ + "/ops"},
-               {"STRACE_COUNTERS", dir_ + "/counters"}});
-  pid_t shell = Bash(
-      ". \"$LIB\" >/dev/null 2>&1; . \"$STRACE_LIB\";"
-      " op() { grep -q attached \"$STRACE_DIR/late.err\" &&"
-      " echo yes >\"$WORK/ran\"; }; strace_op late op",
-      dir_ + "/out");
-  char c = 0;
-  ASSERT_EQ(read(started, &c, 1), 1);  // strace started; it has not attached
-  ASSERT_EQ(write(attach, "go\n", 3), 3);
-  EXPECT_EQ(Reap(shell), 0) << Read(dir_ + "/out");
-  EXPECT_EQ(Read(dir_ + "/ran"), "yes\n")
-      << "the command ran before the attach";
-}
-
-TEST_F(Waits, StraceOpSaysWhyStraceCouldNotAttach) {
-  Link("testutil");
-  env_.insert({{"DAEMON_PID", absl::StrCat(getpid())},
-               {"SRC", "/src/t"},
-               {"DB", "/cache/dcfs.db"},
-               {"STRACE_TRACE", "all"},
-               {"STRACE_DIR", dir_ + "/ops"},
-               {"STRACE_COUNTERS", dir_ + "/counters"},
-               {"FAKE_MODE", "refuse"}});
-  pid_t shell = Bash(
-      ". \"$LIB\" >/dev/null 2>&1; . \"$STRACE_LIB\";"
-      " strace_op refused true",
-      dir_ + "/out");
-  EXPECT_NE(Reap(shell), 0);
-  EXPECT_THAT(Read(dir_ + "/out"),
-              HasSubstr("strace did not attach: strace: attach: ptrace("));
-}
-
-// The daemon's file has every counter from the start: one that is not there
-// ends the script, and is no count of 0 that a budget accepts.
-TEST_F(Waits, StraceOpEndsTheScriptWhenACounterIsAbsent) {
-  Link("testutil");
-  Write(dir_ + "/counters",
-        "steps 0\nok.OPEN 0\nok.CREATE 0\nok.TMPFILE 0\nok.OPENDIR "
-        "0\nended.RELEASE 0\n"
-        "ended.RELEASEDIR 0\nwork_left 0\n");
-  env_.insert({{"SRC", "/src/t"},
-               {"DB", "/cache/dcfs.db"},
-               {"STRACE_TRACE", "all"},
-               {"STRACE_DIR", dir_ + "/ops"},
-               {"STRACE_COUNTERS", dir_ + "/counters"},
-               {"FAKE_MODE", "refuse"}});
-  pid_t shell = Bash(
-      ". \"$LIB\" >/dev/null 2>&1; . \"$STRACE_LIB\";"
-      " DAEMON_PID=$$; strace_op lacking true; echo went on",
-      dir_ + "/out");
-  EXPECT_EQ(Reap(shell), 1);
-  std::string out = Read(dir_ + "/out");
-  EXPECT_THAT(out, HasSubstr("has no counter transactions"));
-  EXPECT_THAT(out, Not(HasSubstr("went on")));
-}
-
-// The wait itself fails (waitline's own errors): strace, still attached and
-// running, must be stopped, or the wait for it blocks for good.
-TEST_F(Waits, StraceOpStopsStraceWhenItsWaitFails) {
-  Link("testutil");
-  Fifo("ATTACH_FIFO");
-  int started = Fifo("STARTED_FIFO");
-  Fifo("HOLD_FIFO");
-  int fail = Fifo("FAKE_TESTUTIL_FAIL");
-  env_.insert({{"DAEMON_PID", absl::StrCat(getpid())},
-               {"SRC", "/src/t"},
-               {"DB", "/cache/dcfs.db"},
-               {"STRACE_TRACE", "all"},
-               {"STRACE_DIR", dir_ + "/ops"},
-               {"STRACE_COUNTERS", dir_ + "/counters"}});
-  pid_t shell = Bash(
-      ". \"$LIB\" >/dev/null 2>&1; . \"$STRACE_LIB\";"
-      " strace_op broken true",
-      dir_ + "/out");
-  char c = 0;
-  ASSERT_EQ(read(started, &c, 1), 1);    // strace runs, and can be stopped
-  ASSERT_EQ(write(fail, "go\n", 3), 3);  // now the wait fails
-  EXPECT_NE(Reap(shell), 0);
-  EXPECT_EQ(access((dir_ + "/terminated").c_str(), F_OK), 0)
-      << "strace was left running";
-}
 
 TEST_F(Waits, DumpProfrawWaitsForTheInstrumentedProcessToExit) {
   int stop = Fifo("STOP_FIFO");

@@ -207,7 +207,7 @@ forwards that chown as an otherwise empty SETATTR (`FATTR_CTIME` is only
 sent with writeback caching), which `SetAttr` ignored. That was a
 real divergence from the backing filesystem, hidden only because POSIX
 also allows it; dcfs now applies such a request as the same
-`fchownat(-1, -1)`, as the caller (setattr.sh `chown-noop-ctime`), and
+`fchownat(-1, -1)`, as the caller (`setattr_test`), and
 fails those 19 checks exactly like ext4.
 
 **Harness: tmpfs, not ext4.** `guest/pjdfstest.sh` never mounted

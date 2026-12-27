@@ -43,10 +43,9 @@ both sizes the struct has had (6.18.0's `pad[64]`, later `pad[68]`).
 | 6.18.55-0-virt (Alpine linux-virt 6.18.55-r0, x86-64, QEMU microvm, one vCPU) | oops: `BUG: kernel NULL pointer dereference, address: 0000000000000018`, `RIP: utf8nlookup+0x14/0x240`, task `ls` |
 
 Run in the repository by
-`tools/bazel test //test/qemu:kernel_bug_ext4_casefold_tune_test` (manual tag;
-the guest runs this very script with `MKFS=0` on a 64 MiB disk the harness
-formatted without casefold) and, as a DISABLED_ check,
-`//test/qemu:casefold_tune_oops_test`. No other kernel was run. By reading the
+`tools/bazel test //test/qemu:casefold_tune_oops_test` (the guest runs this very
+script with `MKFS=0` on a 64 MiB disk the harness formatted without casefold).
+No other kernel was run. By reading the
 source: 6.17 has no such ioctl (`grep TUNE_SB fs/ext4/ioctl.c` finds nothing),
 and mainline `af32da41b032` (7.3-rc6 plus the net merge of 2026-10-09) has the
 same code (see the notes file for file:line).

@@ -14,7 +14,6 @@ test/qemu/guest/init for the guest side.
 
 load("//test/qemu:labels.bzl", "own", "own_location", "own_rootpath")
 load("@rules_cc//cc:defs.bzl", "cc_test")
-load("//test/env:kernel.bzl", "KERNEL_RELEASE")
 load(
     "//test/qemu:filesystems.bzl",
     "NO_JOURNAL_MKFS",
@@ -566,7 +565,7 @@ def uml_test_target(
             (time_travel_request_log_refusal).
         sanitizers: the target also runs in the ASan and UBSan builds: a shell
             test's kernel command line says which sanitizer its daemon has
-            (for guest/strace_lib.sh, which a C++ test does not use).
+            (DCFS_SANITIZER, which a C++ test does not use).
         expect: the label of the file of expected numbers, or None
             (uml_expect_args): the runner checks boot 1's measurements
             against the rows of this build.
@@ -718,8 +717,7 @@ def qemu_test(
         uml_expect = None,
         sanitized = False,
         kernel = "//test/env:kernel",
-        kernel_series = None,
-        kernel_release = False):
+        kernel_series = None):
     """Declares a QEMU end-to-end test.
 
     Args:
@@ -729,11 +727,6 @@ def qemu_test(
             on the others (kernel_variants.bzl). Otherwise the reason it has
             none (a native oracle, a harness self-test that starts no dcfs, a
             test about one kernel, an expensive family the CI owner sizes).
-        kernel_release: whether the guest is told the release of the kernel
-            its target boots, as the command line word dcfs_kernel_release=
-            (test/env/kernel.bzl's KERNEL_RELEASES: the base test's on the
-            default kernel, each variant's on its own), for a script that
-            compares `uname -r` to it (boot.sh).
         guest_script: label of the guest/*.sh script to run inside the
             guest. The guest gets it, and the scripts it needs, as an archive
             appended to the image (scripts_cpio).
@@ -1153,12 +1146,8 @@ def qemu_test(
         "tags": series["tags"],
         "target_compatible_with": [],
         "base": None,
-        "release": KERNEL_RELEASE,
     }] + [dict(variant, base = name) for variant in variants]
     for target in kernel_targets:
-        release_args = []
-        if kernel_release:
-            release_args = ["--cmdline", "dcfs_kernel_release=" + target["release"]]
         host_sh_test(
             name = target["name"],
             exec_properties = GUEST_TEST_EXEC_PROPERTIES,
@@ -1170,7 +1159,7 @@ def qemu_test(
             ] + qemu_data + [
                 initramfs,
             ] + ([guest_script] if guest_script else []) + rootfs_data + systemd_data + ram_disks_data + coverage_data(cov_objects),
-            args = qemu_args + ["--cpus", str(cpus)] + coverage_args(cov_objects) + kernel_failure_args + power_cut_args + expected_skips_select(expected_skips, expected_skips_asan, expected_skips_msan) + boots_args + rootfs_args + systemd_args + ram_disks_args + mem_args + sanitizer_cmdline + release_args + [
+            args = qemu_args + ["--cpus", str(cpus)] + coverage_args(cov_objects) + kernel_failure_args + power_cut_args + expected_skips_select(expected_skips, expected_skips_asan, expected_skips_msan) + boots_args + rootfs_args + systemd_args + ram_disks_args + mem_args + sanitizer_cmdline + [
                 "--modules",
                 "$(location " + modules_archive + ")",
                 "--scripts",

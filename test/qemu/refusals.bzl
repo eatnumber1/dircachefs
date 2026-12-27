@@ -595,6 +595,26 @@ def power_cut_refusal(name, power_cut, kill_on, uml):
         )
     return None
 
+def cc_kernel_failure_refusal(name, kernel_failure, uml):
+    """Why qemu_cc_test(name, kernel_failure = ...) refuses this, or None.
+
+    Only the QEMU runner tolerates a kernel's failure.
+    """
+    if kernel_failure not in (None, "expected"):
+        return refusal(
+            "qemu_cc_test(%s): kernel_failure must be None or " % name +
+            "\"expected\"",
+            "set kernel_failure = \"expected\", or drop it",
+            "test/qemu/qemu_cc_test.bzl, \"qemu_cc_test: kernel_failure\"",
+        )
+    if kernel_failure and uml:
+        return refusal(
+            "qemu_cc_test(%s): kernel_failure excludes uml" % name,
+            "drop kernel_failure or uml",
+            "test/qemu/qemu_cc_test.bzl, \"qemu_cc_test: kernel_failure\"",
+        )
+    return None
+
 def expect_hang_refusal(name, kill_on, env):
     """Why qemu_cc_test(name, expect_hang = True) refuses this call, or None.
 

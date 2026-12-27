@@ -2766,14 +2766,14 @@ TEST_F(RealTreeTest, TheManualGuestTestsAreInTheGraph) {
 }
 
 // A trace test has no binary of its own generator, so its own files come from
-// its initramfs and its guest script.
+// its initramfs: the source of the test it packs.
 TEST_F(RealTreeTest, TheOwnFilesOfTheTlaTraceTestsAreRead) {
   EXPECT_THAT(
       dcfs::GuestOwnFiles("//dcfs:dir_cache_fs_trace_a_test", rules_, root_),
       ::testing::Contains("//dcfs:dir_cache_fs_test.cc"));
   EXPECT_THAT(
       dcfs::GuestOwnFiles("//test/qemu:trace_create_test", rules_, root_),
-      ::testing::Contains("//test/qemu:guest/create.sh"));
+      ::testing::Contains("//test/qemu:guest/create_test.cc"));
 }
 
 // The UML targets of a list comprehension (`..._test_bin` is the binary of
@@ -2947,8 +2947,7 @@ TEST_F(RealTreeTest, TheTestsOfTheOptionNeedsDeclareThem) {
     declared.emplace(row.label, row.need);
   }
   for (std::string label :
-       {"//test/qemu:copy_test_ext4", "//test/qemu:casefold_tune_oops_test",
-        "//test/qemu:kernel_bug_ext4_casefold_tune_test"}) {
+       {"//test/qemu:copy_test_ext4", "//test/qemu:casefold_tune_oops_test"}) {
     EXPECT_TRUE(declared.contains({label, "unicode"}))
         << label << " lacks its option need unicode; fix: add the row `"
         << label << " | unicode | evidence` to test/qemu/test_needs.txt";
