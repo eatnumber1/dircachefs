@@ -15,14 +15,19 @@
 #include "gtest/gtest.h"
 #include "tools/refusal_testonly.h"
 #include "tools/repo_shape/clean_tree_testonly.h"
+#include "tools/repo_shape/graph_checks.h"
 #include "tools/repo_shape/source_tree.h"
 
 namespace dcfs {
 namespace {
 
 using ::testing::ContainerEq;
+using ::testing::ElementsAre;
+using ::testing::HasSubstr;
 using ::testing::IsEmpty;
 using ::testing::Not;
+using ::testing::Pair;
+using ::testing::StartsWith;
 
 // CleanTree, with a package, a function of the tests, and `files`.
 SourceTree Tree(SourceTree::Files files) {
@@ -199,6 +204,31 @@ TEST(Checks, PassATreeWithoutAFault) {
   for (const auto &[name, texts] : TextsByCheck(Tree({}))) {
     EXPECT_THAT(texts, IsEmpty()) << name;
   }
+}
+
+TEST(Checks, OfTheGraphRefuseTheirFaults) {
+  TestGraph graph;
+  graph["//a:lib"].kind = "cc_library";
+  graph["//a:lib"].srcs = {"//a:lib.cc"};
+  graph["//a:t"].kind = "cc_test";
+  graph["//a:t"].srcs = {"//dcfs:main.cc"};
+  SourceTree tree =
+      Tree({{"a/lib.cc", "int main() {}\nABSL_FLAG(int, x, 0, \"\");\n"},
+            {"docs/rules/style/b.md",
+             "---\nmechanized: [repo_shape:gone, repo_shape:mechanized_labels, "
+             "repo_shape:ascii_only, repo_shape:absl_std_aliases, "
+             "repo_shape:python_parses]\n---\n"}});
+  absl::btree_map<std::string_view, std::vector<std::string>> texts;
+  for (const CheckResult &result : TestGraphChecks(tree, graph)) {
+    texts[result.name] = TextsOfRealRules(result.refusals);
+  }
+  EXPECT_THAT(
+      texts,
+      ElementsAre(
+          Pair("host_tests_kernel_layer", ElementsAre(StartsWith("//a:t: "))),
+          Pair("library_defines_main", ElementsAre(StartsWith("a/lib.cc: "))),
+          Pair("mechanized_labels",
+               ElementsAre(HasSubstr("names the check repo_shape:gone,")))));
 }
 
 TEST(Checks, RefuseTheirFaults) {
