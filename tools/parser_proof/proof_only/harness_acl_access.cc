@@ -15,6 +15,18 @@
 // from 4294967200 to 4294967299 (the largest of 32 bits among them), before one
 // about everyone.
 //
+// With SURE, what dcfs takes for sure of the server (ModeSaysAll,
+// ServerSurelyLetsRead), of the same lists, for any mode of the object, older
+// than its ACL or not, any owner of it, and any user but 0:
+// - if the mode says all that the ACL does, whom the mode's bits let in, the
+//   server gives all the rights that this takes;
+// - if the server surely lets the user read, it gives them that right, whatever
+//   groups they are in. They are the owner exactly if theirs is the owner's
+//   number, but if that is one that the client shows for whom it cannot map:
+//   then they are or are not;
+// - the same of an object without an ACL, of which the server decides by the
+//   mode.
+//
 // Not covered:
 // - lists of more entries, and of three with one that decides nothing
 //   (kNobody);
@@ -38,7 +50,9 @@
 //   ACL's entry for the owner the above is proved.)
 // - that the server and the kernel take a user to be in the same groups, and a
 //   number for the same user (dcfs/nfs4_acl.h, ServerSurelyLetsRead);
-// - whom the ACL keeps out though the server would let them in.
+// - whom the ACL keeps out though the server would let them in, and of whom the
+//   server would be sure though dcfs asks it;
+// - user 0, who is root on the server too (nfs4_acl.h, PRECONDITION).
 
 #include <linux/nfs4.h>
 #include <linux/posix_acl.h>
@@ -289,16 +303,69 @@ bool KernelLetsIn(const PosixList &list, const Asker &asker, uint32_t want) {
   return false;
 }
 
+// Whether the bits of `mode` let `asker` do `want`, where no ACL is asked.
+bool ModeLetsIn(uint32_t mode, const Asker &asker, uint32_t want) {
+  constexpr unsigned kOwnerShift = 6;
+  constexpr unsigned kGroupShift = 3;
+  uint32_t of_others = mode;
+  uint32_t of_group = mode >> kGroupShift;
+  uint32_t bits = asker.in_owning_group ? of_group : of_others;
+  if (asker.owner) bits = mode >> kOwnerShift;
+  return (bits & want) == want;
+}
+
+// The owner's number, of whom `asker` is one or not, as the client shows it.
+uint32_t OwnerShownTo(const Asker &asker) {
+  constexpr uint32_t kNobody = 65534;
+  constexpr uint32_t kMinusTwo = 0xfffffffe;
+  uint32_t owner = Any32("owner");
+  bool mapped = owner != kNobody && owner != kMinusTwo;
+  Assume(!mapped || asker.owner == (asker.uid == owner));
+  return owner;
+}
+
+uint32_t AnyWant() {
+  constexpr uint32_t kAll = ACL_READ | ACL_WRITE | ACL_EXECUTE;
+  uint32_t want = Any32("want");
+  Assume(want != 0 && (want & ~kAll) == 0);
+  return want;
+}
+
+// What dcfs takes for sure by `posix`, against `aces`, of which it was made.
+[[maybe_unused]] void CheckSure(std::span<const Ace> aces,
+                                std::string_view posix, bool directory) {
+  Asker asker;
+  Assume(asker.uid != 0);
+  uint32_t owner = OwnerShownTo(asker);
+  uint32_t mode = Any32("mode");
+  uint32_t given = ServerGives(aces, asker);
+
+  uint32_t want = AnyWant();
+  uint32_t needed = RightsFor(want, directory);
+  bool lets_in = ModeSaysAll(posix, mode) && ModeLetsIn(mode, asker, want);
+  Check(!lets_in || (given & needed) == needed, "let-in-by-the-mode");
+
+  bool sure = ServerSurelyLetsRead(asker.uid, owner, mode, posix);
+  Check(!sure || (given & NFS4_ACE_READ_DATA) != 0, "not-sure");
+  bool sure_by_mode = ServerSurelyLetsRead(asker.uid, owner, mode, "");
+  Check(!sure_by_mode || ModeLetsIn(mode, asker, ACL_READ),
+        "not-sure-by-the-mode");
+#ifdef VACUITY_ACCEPT
+  Check(!sure, "vacuity-accept");
+#endif
+#ifdef VACUITY_REFUSE
+  Check(sure, "vacuity-refuse");
+#endif
+}
+
 // `posix` against `aces`, of which it was made.
-void CheckAccess(std::span<const Ace> aces, std::string_view posix,
-                 bool directory) {
+[[maybe_unused]] void CheckAccess(std::span<const Ace> aces,
+                                  std::string_view posix, bool directory) {
   Asker asker;
 #ifdef ANY_NUMBER
   asker.first_group = aces[0].id;
 #endif
-  constexpr uint32_t kAll = ACL_READ | ACL_WRITE | ACL_EXECUTE;
-  uint32_t want = Any32("want");
-  Assume(want != 0 && (want & ~kAll) == 0);
+  uint32_t want = AnyWant();
   uint32_t needed = RightsFor(want, directory);
   bool lets_in = KernelLetsIn(PosixList(posix), asker, want);
   bool gives = (ServerGives(aces, asker) & needed) == needed;
@@ -330,7 +397,11 @@ void Prove(const std::array<Ace, kEntries> &aces) {
   absl::StatusOr<std::string> posix =
       PosixAclOf(std::span<const char>(bytes).first(size), directory);
   Check(posix.ok(), "refused");
+#ifdef SURE
+  if (posix.ok()) CheckSure(aces, *posix, directory);
+#else
   if (posix.ok()) CheckAccess(aces, *posix, directory);
+#endif
 }
 
 // The cases are shared out among PARTS runs.

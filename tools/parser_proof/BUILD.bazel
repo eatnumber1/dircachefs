@@ -3015,6 +3015,118 @@ acl_proof(
     ],
 )
 
+acl_proof(
+    name = "acl_sure",
+    source = "proof_only/harness_acl_access.cc",
+    defines = ["SURE"],
+    parts = 24,
+    one = ["FIRST=2"],
+    plants = [
+        (
+            "the_owners_bits_not_compared",
+            "let-in-by-the-mode",
+            [
+                "FIRST=0",
+                "SECOND=2",
+            ],
+            "if ((of_owner & ~given) != 0) return false;",
+            "if ((of_owner & ~given & ~kPermissions) != 0) return false;",
+        ),
+        (
+            "the_owners_bits_compared_the_other_way",
+            "let-in-by-the-mode",
+            [
+                "FIRST=0",
+                "SECOND=2",
+            ],
+            "if ((of_owner & ~given) != 0) return false;",
+            "if ((given & ~of_owner) != 0) return false;",
+        ),
+        (
+            "the_groups_bits_not_compared",
+            "let-in-by-the-mode",
+            [
+                "FIRST=1",
+                "SECOND=2",
+            ],
+            "if (given != of_group) return false;",
+            "if ((of_group & ~kPermissions) != 0) return false;",
+        ),
+        (
+            "the_others_bits_not_compared",
+            "let-in-by-the-mode",
+            ["FIRST=1"],
+            "if (given != of_others) return false;",
+            "if ((of_others & ~kPermissions) != 0) return false;",
+        ),
+        (
+            "a_named_one_passed_over",
+            "not-sure",
+            [
+                "FIRST=3",
+                "SECOND=2",
+            ],
+            "      default:\n        return false;",
+            "      default:\n        break;",
+        ),
+        (
+            "nobody_is_the_owner",
+            "not-sure",
+            ["FIRST=0"],
+            "  if (IsUnmappedId(owner)) return",
+            "  if (IsUnmappedId(owner) && uid != owner) return",
+        ),
+        (
+            "minus_two_is_the_owner",
+            "not-sure",
+            ["FIRST=0"],
+            "id == kNobody || id == kMinusTwo;",
+            "id == kNobody || id == kMinusTwo + 1;",
+        ),
+        (
+            "an_unmapped_owners_bits_not_asked",
+            "not-sure",
+            [
+                "FIRST=0",
+                "SECOND=2",
+            ],
+            "return all_others_read && (mode & S_IRUSR) != 0;",
+            "return all_others_read;",
+        ),
+        (
+            "one_who_is_in_the_group",
+            "not-sure",
+            [
+                "FIRST=1",
+                "SECOND=2",
+            ],
+            "(mode & S_IRGRP) != 0 && (mode & S_IROTH) != 0;",
+            "(mode & S_IROTH) != 0;",
+        ),
+        (
+            "the_mode_not_compared",
+            "not-sure",
+            ["FIRST=1"],
+            "if (!ModeSaysAll(posix, mode)) return false;",
+            "if (!ModeSaysAll(posix.substr(0, 0), mode)) return false;",
+        ),
+        (
+            "without_an_acl_one_in_the_group",
+            "not-sure-by-the-mode",
+            ["FIRST=2"],
+            "(mode & S_IRGRP) != 0 && (mode & S_IROTH) != 0;",
+            "(mode & S_IROTH) != 0;",
+        ),
+        (
+            "without_an_acl_one_not_in_the_group",
+            "not-sure-by-the-mode",
+            ["FIRST=2"],
+            "(mode & S_IRGRP) != 0 && (mode & S_IROTH) != 0;",
+            "(mode & S_IRGRP) != 0;",
+        ),
+    ],
+)
+
 cc_library(
     name = "acl_common",
     hdrs = ["acl_common.h"],
