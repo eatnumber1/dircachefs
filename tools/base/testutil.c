@@ -310,7 +310,7 @@
  *       <nodes>, lookup_nodes must also equal it (the FORGETs after a
  *       drop_caches or an unlink). The pids after "--" are waitcount's:
  *       the wait ends with a failure if one ends first. Used by
- *       guest/daemon_costs.cc and guest/strace_lib.sh.
+ *       guest/daemon_costs.cc.
  *   testutil barrier <file> <dir> [-- <pid>...]
  *       Waits, as waitcount does, until the dcfs daemon of the mount <dir>
  *       has ended every request sent to it before this call, the work after
@@ -318,7 +318,7 @@
  *       <dir> (which the kernel never answers from a cache) and waits for
  *       ended.STATFS to be one more and work_left to be 0 (a sync point under
  *       way has ended). The daemon is single-threaded and
- *       counts in request order. Used by guest/syscall_traces.sh and
+ *       counts in request order. Used by
  *       test/qemu/guest/daemon_costs.cc.
  *   testutil waitheld <daemon pid> <dir> <client pid>
  *       Waits until a freeze holds the dcfs daemon: its main thread in

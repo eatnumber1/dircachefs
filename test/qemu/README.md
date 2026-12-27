@@ -374,7 +374,7 @@ no sync point of dcfs's own pins the quiet kernel's two settings for its run
 quiets the kernel's flusher too, where the old `--sync_interval_sec` silenced
 dcfs alone, so the noisy run's periodic writeback does not reach those tests:
 the fault tests (`fault_*`, `enospc_*`), `power_test`, `release_leak_test`,
-`sqlite_durability.sh`, `syscall_traces.sh`, `poison_cache_test`,
+`sqlite_durability.sh`, `syscall_traces_test`, `poison_cache_test`,
 `fault_lookup_test` and the two deployment tests that pin.
 
 Self-check, in both directions (the gate style of the table below):
@@ -1246,7 +1246,7 @@ gate is disabled.
 | shipped dependency golden (26.9) | `//tools:shipped_deps_test` (the real comparison over a golden with a line removed) |
 | repository shape: third_party READMEs, guest scripts used, DISABLED_ checks listed (26.13), no bare `sleep` in a guest script beyond the shrinking list (15.6b) | `//tools:repo_shape_self_check_test` (fixture trees with a missing README, an unreferenced script, an unlisted check) |
 | commit subjects on the CI push range (26.13) | `//tools:commit_subjects_test` (canned subject lists through the real `//tools:commit_subjects`) |
-| syscall-trace goldens and budgets (26.3, 26.4: the reducer, the golden comparison, the budget comparison) | `//test/qemu:strace_lib_test` (the real `guest/strace_lib.sh` over canned strace output, including a golden that differs and an interruption point's `poll` of `/dev/fuse`) |
+| syscall-trace goldens and budgets (26.3, 26.4: the reducer, the golden comparison, the budget comparison) | `//test/qemu:daemon_calls_test` (`guest/daemon_calls.h` over canned strace output, an interruption point's `poll` of `/dev/fuse` included, and counts above, at and without a budget) |
 | runtime invariant checks (26.2: each invariant the checker enforces) | `//dcfs:dir_cache_fs_test`'s `DirCacheFSDeathTest.*` (each breaks one invariant on purpose and expects the abort naming it) and `InvariantChecksReportAsAStatus` |
 | run-qemu.sh invariant-violation verdict (26.2) | `//test/qemu:run_qemu_verdict_test` (a canned `DCFS-INVARIANT-VIOLATION` line fails the run; the words mid-line do not) |
 | fast and presubmit tiers boot the checking build (26.2) | `//test/qemu:invariant_checks_on_test` (a small test whose daemon must say `invariant checks: on`) |
@@ -1257,7 +1257,7 @@ gate is disabled.
 | the load-starvation flag (26.17: the host's CPU pressure over the run's wall time, 20%) | `//test/qemu:run_qemu_cost_test` (a fake clock and a pressure file moved by the fake qemu: 30% and 20% flag a run in the time line and the verdict, 19% does not, a failing run and one without a MEM line carry it, a host without the file has none and says so) and `//test/qemu:run_qemu_verdict_test` (the first boot of a power cut carries it) |
 | the xfstests cost lines (26.17: the daemon's CPU and the disks' I/O per test; the comparison with the native run) | `//test/qemu:xfstests_costs_test` (canned dcfs and native logs: the numbers of a line, the order, extra time and how much of it is CPU, a test native did not run, a log from before the lines refused; the command line); `//test/qemu:dcfs_xfstests_plan_test` has the line that the guest prints; the guest's program itself is run by the `xfstests` job, and by `xfstests_dev_test_<fstype>` (`manual`) |
 | the disks' I/O is counted (26.17: `cost_disk_counts` and `cost_cgroup_io`, which no budget could notice failing, since a count below its budget passes) | `//test/qemu:boot_test` and `//test/qemu:ram_disks_test` (`cost_selfcheck`: a direct write of 1 MiB must show in the counters of a virtio disk, a SCSI disk (`boot_test`'s) and a RAM disk and in the cgroup's `io.stat`; with the disks' glob pointing at nothing both fail, saying `disks reads=0 writes=0 ...`), `//test/qemu:cost_report_test` (the sums, the difference of two readings and the cgroup's counts over canned files, other devices left out) and `//test/qemu:run_qemu_cost_test` (a COST line whose disk counts are `reads=?` fails) |
-| CPU time and the disks' and the daemon's counts are reports, never a verdict | `//test/qemu:run_qemu_cost_test` (fake qemu and canned serial logs through the real `run-qemu.sh`: a large CPU count passes without a load-starved mark; the CPU line `dcfs CPU ... (reported, not held)` is printed on noisy, TCG, ASan, UBSan, coverage and load-starved runs; the disks' and the daemon's counts are printed as reports and fail nothing) and `//test/qemu:strace_lib_test` (the hang-guard tolerance arithmetic) |
+| CPU time and the disks' and the daemon's counts are reports, never a verdict | `//test/qemu:run_qemu_cost_test` (fake qemu and canned serial logs through the real `run-qemu.sh`: a large CPU count passes without a load-starved mark; the CPU line `dcfs CPU ... (reported, not held)` is printed on noisy, TCG, ASan, UBSan, coverage and load-starved runs; the disks' and the daemon's counts are printed as reports and fail nothing) |
 | the TLA+ model passes its mechanical checks (12.27a: every constant a configuration needs assigned, every action's frame complete, no orphaned property, no undefined name; what the checks cannot read is a finding) | `//formal/spec_check:spec_check_test` (the real checks over committed known-bad modules, one per failure, with the exact file, line and name each must report, the 22.5 case (a constant of an extended module) included, and known-good ones; a module SANY rejects, a configuration TLC rejects and a recursive action fail closed) |
 | `check_cold` / `quiesce_daemon` (guest helper, not a gate of its own) | a helper whose gate, `quiesce_daemon`'s wait, is exercised by `//test/qemu:release_leak_test` and the `written-forgotten` check of idle (`guest/idle.sh`): both fail if the daemon is not quiesced |
 
@@ -1672,77 +1672,47 @@ its cost counter (`$DCFS_COUNTERS_FILE`) is the record of dcfs's intent.
 
 ## Syscall traces
 
-`//test/qemu:syscall_traces_test` (step 26.3) pins the backing-filesystem
-syscalls of each operation, observed with Debian's `strace` on the running
-daemon rather than from dcfs's own accounting. `strace` and its closure
-are in `//test/env:strace_root` (the `trixie_guest` set), installed by
-`mkinitramfs.sh` at their Debian paths (`/usr/bin/strace` and the glibc
-loader and libraries it needs).
+`//test/qemu:syscall_traces_test` pins the backing-filesystem syscalls of each
+operation, observed with Debian's `strace` on the running daemon rather than
+from dcfs's own accounting. A test traces one operation between two moments at
+which the daemon has nothing left to do (`AttachedStrace`,
+`guest/attached_strace.h`; `strace = True` puts the program in the guest), and
+`guest/daemon_calls.h` reads the log: each call is a line `name(kind)`, with
+` !ERRNO` after it on failure, where the kind says where its file lies
+(`CallKind`). A golden has the calls on the backing filesystem, those that reach
+it through `/proc/self/fd/N`, and those that no kind fits, of which there should
+be none.
 
-To trace one operation in a guest script (`guest/strace_lib.sh`, sourced
-after `lib.sh`; `DAEMON_PID`, `SRC` and `DB` set):
+UBSan's vptr check probes whether a vtable's prefix can be read, the first time
+that it sees a pair of types, with a pipe of its own in the daemon's process.
+The probe falls into whichever trace first reaches a new pair. In the UBSan
+build exactly that sequence is of the kind `sanitizer`, which no golden has; any
+other use of a pipe fails the golden.
 
-    strace_op NAME command...      # quiesce, attach, run, quiesce, detach
-    strace_golden CHECK NAME <<'EOT'
-    openat(backing)
-    EOT
-
-`strace_op` writes `/tmp/strace/NAME.{raw,all,trace,counts}`: `.all` is one
-`name(kind)` line per traced syscall (` !ERRNO` appended on failure), kind
-being `backing`, `cache`, `procfd` (`/proc/self/fd/N`, how dcfs reaches a
-backing object through a descriptor), `proc`, `fuse` or `other`; `.trace`
-keeps `backing`, `procfd` and `other` (a golden never has `other`), and
-`.counts` the number of calls of each kind for step 26.4's ratchets.
-
-Under `--config=ubsan` there is one more kind, `sanitizer`: UBSan's vptr check
-(`-fsanitize=vptr`) probes whether a vtable prefix is readable the first time
-it sees a (static type, dynamic type) pair, in the daemon's own process, with
-`pipe2`, `fcntl` (`F_GETFL`, `F_SETFL O_NONBLOCK`), a 16-byte `write` and two
-`close`s (compiler-rt's `IsAccessibleMemoryRange`). No report is printed and
-nothing is wrong; the probe lands in whichever trace first reaches a new
-pair (`cold-lookup`, the daemon's first request). The reducer files exactly
-that sequence under `sanitizer`, and only when the guest's `DCFS_SANITIZER`
-(from `qemu_test.bzl`, through the kernel command line) says `ubsan`; `.trace`
-leaves it out and `.counts` counts it. Any other use of a pipe, and the probe
-in a plain or ASan guest, stays `other` and fails the golden
-(`strace_lib_test` checks all three).
-
-To update a golden, run the test, read the diff it prints (the full trace and
-raw strace output follow it), and replace the heredoc in
-`guest/syscall_traces.sh`. A golden change needs a sentence of
-`docs/design.md` that explains the new syscalls: the comment above each golden
-names the passage that explains it. Run it on the quiet kernel ("A quiet
-kernel"), whose periodic writeback is off: dcfs's periodic sync point
-follows it (row F1062), or its `syncfs` lands in whichever trace is running
-at the time.
+To update a golden, run the test, read the difference and the full trace that it
+prints, and edit `guest/syscall_traces_test.cc` or the `guest/*.golden` file.
+The change needs a sentence of `docs/design.md` that explains the new syscalls.
 
 ### Budgets
 
-`guest/syscall_budgets.txt` (step 26.4) holds, per operation, the most calls
-of each kind it may make: `backing` and `procfd` syscalls and `sync` (fsync,
-fdatasync and syncfs of any kind, so the cache database's WAL fsyncs count)
-from strace, and `sql_stmts` (statement steps) and `sql_txns` (outermost
-`BEGIN`s) from the checking daemon's cost counter (step 26.4b,
-`dcfs/testonly/cost_counter.h`: `$DCFS_COUNTERS_FILE`, read by
-`testutil count`, which fails when a counter is absent; the checker's own
-statements are
-left out; until 26.4b they were counted from `--v=2` log lines, with the same
-results). `strace_budget` fails an operation whose count rose above its budget,
-naming both numbers; a count below passes.
+`guest/syscall_budgets.txt` holds the most calls of each kind that an operation
+may make: `backing` and `procfd` syscalls and `sync` (fsync, fdatasync and
+syncfs of any file, so the cache database's WAL fsyncs count) from strace, and
+`sql_stmts` (statement steps) and `sql_txns` (outermost `BEGIN`s) from the
+checking daemon's cost counter (`dcfs/testonly/cost_counter.h`), which leaves
+the checker's own statements out. A count above its budget fails, naming both
+numbers; one below passes. Raising a budget is a deliberate edit whose commit
+says why. The goldens pin the order; the budgets pin the counts where an order
+may legitimately change. Only deterministic counts are budgeted: no time, no
+sizes, and the cache database's own syscalls are printed on a failure and not
+held.
 Budgets are judged in the plain build only (russ, 2026-12-20, asked "Drop
 every count/bound check (the cancel tests' cost and max rows,
 syscall_budgets, request_budgets) from the asan, ubsan and coverage builds,
 keeping them in plain only?": "Yes, plain only (Recommended)", and "same
-question for coverage builds"): in asan, ubsan and coverage
-`strace_budget_compare` (`guest/strace_lib.sh`; the guest knows its build by
-`DCFS_SANITIZER` and `DCFS_COVERAGE`, from `guest/init`) returns 0 without
-comparing, so the check passes; the test's functional checks all run.
-The budgets started at the observed counts. Raising one is a deliberate edit
-of the file whose commit says why. The goldens pin the order; the budgets pin
-the counts where an order may legitimately change. Only deterministic counts
-are budgeted: no time, no sizes, and the cache database's own syscalls
-(`cache`) are reported, not gated. The gate's self-check is
-`//test/qemu:strace_lib_test`.
+question for coverage builds"; `CountsAreJudged`, `guest/daemon_costs.h`): the
+goldens are compared in every build. The self-check of both is
+`//test/qemu:daemon_calls_test`.
 
 ### Request counts
 
@@ -1877,19 +1847,19 @@ instructions instead; it is not built.
 
 The same `COST` line carries the I/O of the test's disks, summed over the virtio
 disks (the coverage disk apart) and the loop devices that are the RAM disks
-(`guest/cost_lib.sh`): `reads` and `writes` (the requests issued: completed
-plus merged into another request, see "Reads and writes count requests issued"
+(`guest/cost_lib.sh`): `reads` and `writes` (the requests issued: completed plus
+merged into another request, see "Reads and writes count requests issued"
 below), `sectors_read`, `sectors_written` and `flushes` (the flush requests,
 FLUSH/FUA: what an `fsync` costs the device) from `/sys/block/<disk>/stat`,
-between the start of the test (after the RAM disks
-are made) and a `sync` after its end; and what the processes that run dcfs's code
-caused on them, `dcfs_reads`, `dcfs_writes`, `dcfs_read_bytes` and
-`dcfs_write_bytes`, from the `io.stat` of the same cgroup. That is
-`/proc/<pid>/io`'s `read_bytes` and `write_bytes` for a daemon that may have been
-killed and started again, which `/proc/<pid>/io` (gone with the process) cannot
-say; its `syscr` and `syscw` are not counted, since `strace_op`'s counts of the
-daemon's syscalls (`syscall_budgets.txt`) are the budgets for those. The fsync
-counts of the traced operations stay there too (`sync`).
+between the start of the test (after the RAM disks are made) and a `sync` after
+its end; and what the processes that run dcfs's code caused on them,
+`dcfs_reads`, `dcfs_writes`, `dcfs_read_bytes` and `dcfs_write_bytes`, from the
+`io.stat` of the same cgroup. That is `/proc/<pid>/io`'s `read_bytes` and
+`write_bytes` for a daemon that may have been killed and started again, which
+`/proc/<pid>/io` (gone with the process) cannot say; its `syscr` and `syscw` are
+not counted, since `syscall_traces_test`'s counts of the daemon's syscalls
+(`syscall_budgets.txt`) are the budgets for those. The fsync counts of the
+traced operations stay there too (`sync`).
 
 The `io.stat` numbers are the bios the cgroup's own tasks submit. The guests
 have no `CONFIG_MEMCG`, so no cgroup writeback: what a flusher, `jbd2` or a

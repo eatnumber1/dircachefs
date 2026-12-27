@@ -9,6 +9,7 @@
 
 #include <array>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -20,6 +21,7 @@
 #include "absl/status/statusor.h"
 #include "bedrock/fd.h"
 #include "dcfs/file_handle.h"
+#include "test/qemu/guest/attached_strace.h"
 #include "test/qemu/guest/cthon04_test.h"
 #include "test/qemu/guest/guest.h"
 
@@ -83,8 +85,7 @@ class HeldRemoval {
 
  private:
   HeldRemoval() = default;
-  FileDescriptor said_;  // strace's stderr, open for as long as it runs.
-  std::unique_ptr<Background> absl_nullable strace_;
+  std::optional<AttachedStrace> strace_;
   std::unique_ptr<Background> absl_nullable program_;
 };
 

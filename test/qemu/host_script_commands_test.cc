@@ -626,15 +626,14 @@ std::string BaseName(std::string_view path) {
   return std::string(path.substr(path.rfind('/') + 1));
 }
 
-// The functions a script gets from a library it sources: run-qemu.sh's
-// budget library, and the guest libraries the self-checks source. A guest
+// The functions a script gets from a library it sources: the guest libraries
+// that the self-checks source. A guest
 // library's own commands run in guests (and, on the host, in the self-check
 // that sources it, which fails if one is missing there).
 absl::btree_set<std::string> SourcedFunctions(const std::string &script) {
   static const absl::NoDestructor<
       absl::btree_map<std::string_view, std::string_view>>
       kLibraries(absl::btree_map<std::string_view, std::string_view>{
-          {"run-qemu.sh", "STRACE_LIB"},
           {"cost_report_test.sh", "COST_LIB"},
           {"ram_disks_lib_test.sh", "RAM_DISKS_LIB"},
       });
