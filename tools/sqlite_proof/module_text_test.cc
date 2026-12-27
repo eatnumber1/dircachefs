@@ -153,12 +153,14 @@ TEST(TextForCruxTest, OrdersOfAddressesAreAsked) {
            "  %x = ptrtoint ptr %p to i64\n"
            "  %y = ptrtoint ptr %q to i64\n"
            "  %c = icmp ugt i64 %x, %y\n"
-           "  %d = icmp ugt i64 %x, %n"),
+           "  %d = icmp ugt i64 %x, %n\n"
+           "  %e = icmp ugt i64 %n, %x"),
       IsOkAndHolds(
           AllOf(HasSubstr("%a = call i1 @proof_address_from(ptr %p, ptr %q)"),
                 HasSubstr("%b = call i1 @proof_address_above(ptr %q, ptr %p)"),
                 HasSubstr("%c = call i1 @proof_address_above(ptr %p, ptr %q)"),
-                HasSubstr("%d = icmp ugt i64 %x, %n"))));
+                HasSubstr("%d = icmp ugt i64 %x, %n"),
+                HasSubstr("%e = icmp ugt i64 %n, %x"))));
 }
 
 TEST(TextForCruxTest, CopiesThatMayBeOfNothingAreAsked) {

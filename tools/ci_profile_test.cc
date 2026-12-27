@@ -297,6 +297,12 @@ TEST_F(CiProfileProgramTest, UsageAndAWriteThatFails) {
   EXPECT_THAT(Run(R"("$0")", {}), FieldsAre(2, HasSubstr("usage: ")));
   EXPECT_THAT(Run(R"("$0" "$1" >/dev/full)", {ScriptPathFromEnv("FIXTURE")}),
               FieldsAre(2, HasSubstr("writing the tables failed")));
+  // More than the buffer of the output holds.
+  constexpr size_t kMany = 100;
+  EXPECT_THAT(
+      Run(R"("$0" "$@" >/dev/full)",
+          std::vector<std::string>(kMany, ScriptPathFromEnv("FIXTURE"))),
+      FieldsAre(2, HasSubstr("writing the tables failed")));
 }
 
 }  // namespace

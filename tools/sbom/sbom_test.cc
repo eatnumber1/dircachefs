@@ -631,6 +631,8 @@ TEST(SelectedVersionsTest, AreThoseWithASource) {
                 "https://r/modules/a/1.1/source.json": "0"}})"),
               Refuses("a: two selected versions in MODULE.bazel.lock"));
   EXPECT_THAT(SelectedVersions("{}"), RefusesWith("no registryFileHashes"));
+  EXPECT_THAT(SelectedVersions("no JSON"),
+              RefusesWith("no registryFileHashes"));
 }
 
 TEST(ReadDebianPackagesTest, ThePackageIsFoundWithAndWithoutItsEpoch) {

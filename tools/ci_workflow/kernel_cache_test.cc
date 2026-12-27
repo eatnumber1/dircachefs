@@ -300,6 +300,14 @@ TEST(KernelCacheTest, ABadRestoreIsRejected) {
                          .new_text = "            bazel-kernels-v2-\n"}),
        .problem = "job fast: the kernel cache restore-keys is not its key's "
                   "prefix"},
+      {.what = "a key without a hash",
+       .text = Edited(good, {.old_text = "bazel-kernels-v2-plain-${{ "
+                                         "steps.kernelkey.outputs.hash }}",
+                             .new_text = "bazel-kernels-v2-plain-"}),
+       .problem = "job fast: the kernel cache restore-keys is not its key's "
+                  "prefix",
+       // Nor does it come from the step that computes it.
+       .count = 2},
       {.what = "coverage restores the plain entries",
        .text = absl::StrReplaceAll(
            good, {{"bazel-kernels-v2-coverage-", "bazel-kernels-v2-plain-"}}),

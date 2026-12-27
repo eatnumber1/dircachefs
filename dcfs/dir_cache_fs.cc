@@ -7023,9 +7023,8 @@ absl::Status DirCacheFS::Ioctl(FuseRequest &req, InodeId id, unsigned int cmd,
       XattrsChangedByIoctl(ctx_.filesystem, cmd);
   std::optional<Mutation> mutation;
   if (!removed) {
-    ASSIGN_OR_RETURN(
-        Mutation begun,
-        BeginAttrChange(ctx_, id, {.changed = side_effects, .removed = {}}));
+    SideEffectXattrs xattrs = {.changed = side_effects, .removed = {}};
+    ASSIGN_OR_RETURN(Mutation begun, BeginAttrChange(ctx_, id, xattrs));
     mutation.emplace(std::move(begun));
   }
   // An interruption point before the backing syscall
