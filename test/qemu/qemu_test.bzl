@@ -887,7 +887,7 @@ def qemu_test(
             time_travel (time_travel_request_log_refusal).
         uml_boots: with time_travel = "ext" and time_travel_request_log, how
             many times the UML guest is booted (the oracle of
-            guest/stress.sh's determinism: one target, not a mode of every
+            guest/stress_test.cc's determinism: one target, not a mode of every
             test). The boots' TT-REQ lines, less their boot numbers, must be
             the same bytes (uml_boots_refusal, uml_shell_boots_refusal).
         uml_expect: the label of a file of expected numbers (rows of

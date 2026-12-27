@@ -190,8 +190,6 @@ GUEST_BIN = {
     "mem_sampler": ":mem_sampler",
     "drop_caches": ":drop_caches",
     "dcfs_bench": "//bench:dcfs_bench",
-    "fsstress": "@xfstests//:fsstress",
-    "fsx": "@xfstests//:fsx",
     "replay-log": "@xfstests//:replay-log",
 }
 
@@ -1251,38 +1249,6 @@ qemu_cc_test(
         "@absl//absl/strings:str_format",
         "@googletest//:gtest",
     ],
-)
-
-# A seeded guest under a dcfs workload is the same guest on every boot (row
-# F1600): guest/stress.sh with fixed seeds (fsstress -p 8 -n 250,
-# fsx -N 2500),
-# booted twice, and the host's TT-REQ lines of the boots, less their boot
-# numbers, must be the same bytes: every request, its sector, its size and its
-# virtual times. A guest request is split by the block layer where the pages
-# of the buffer are not contiguous, so a different split is the first sign of
-# a guest whose memory is not the same. The one target that pays for the two
-# boots of a workload (uml_boots is not a mode of every test).
-qemu_test(
-    name = "time_travel_stress_determinism_test",
-    cpus = 1,
-    # vda is raw, so that nothing mounts it and ext4lazyinit does not start at a
-    # random guest time.
-    disks = [
-        ("vda", "raw", "16M"),
-        ("vdb", "ext4", "512M"),
-    ],
-    # At 250/2500 the boots differed while UML_RANDOM fed the host's
-    # /dev/random to the guest (third_party/linux/uml/base.config); at 60/600
-    # they did not show it.
-    cmdline = ("stress_seed=1 stress_fsx_seed=1 stress_ops=250 " +
-               "stress_fsx_ops=2500"),
-    guest_script = "guest/stress_random.sh",
-    mem = 320,
-    size = "medium",
-    time_travel = "ext",
-    time_travel_request_log = True,
-    uml = True,
-    uml_boots = 2,
 )
 
 # What a disk's counters say about 100 known direct reads
@@ -3761,6 +3727,7 @@ qemu_cc_test(
     "names_test",
     "passthrough_test",
     "readonly_test",
+    "stress_short_test",
 ]]
 
 # File contents served by FUSE passthrough.
@@ -7680,26 +7647,70 @@ cc_test(
     ],
 )
 
-# Step 11.2b: fsstress and fsx (xfstests' ltp/, built by
-# //third_party/xfstests) against dcfs on each backing filesystem, the cache
-# compared with the backing filesystem after each (guest/stress.sh,
-# guest/stress_lib.sh; self-check: stress_checks_test). stress_short is a
-# fixed-seed run (medium on all three), stress_long bigger
-# fixed seeds (large), stress_random seeds from the kernel's pool (manual:
-# bazel test //test/qemu:stress_random_test_ext4 --test_output=streamed).
-# Only stress_short checks require_no_reclaim: the long and random runs write
-# more file data than the guest has memory, so page-cache reclaim (and the
-# FORGETs it sends) is expected, and they assert nothing reclaim can
-# invalidate: every comparison is against the backing filesystem, none counts
-# held inodes or FORGETs.
-qemu_test_matrix(
-    name = "stress_short_test",
-    # fsstress -p 4. Not `needs = ["smp"]` (row F1510): an executor gives a
-    # test three CPUs, and the run uses about 1.2 of them emulated or not.
+cc_library(
+    name = "stress_checks",
+    testonly = 1,
+    srcs = ["guest/stress_checks.cc"],
+    hdrs = ["guest/stress_checks.h"],
+    deps = [
+        "//bedrock:backing_syscalls",
+        "//bedrock:escape",
+        "//bedrock:status",
+        "//bedrock:subprocess",
+        "//bedrock/testonly:files",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/base:nullability",
+        "@absl//absl/container:btree",
+        "@absl//absl/crc:crc32c",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@re2",
+    ],
+)
+
+_STRESS_TEST_DEPS = [
+    ":guest",
+    ":reclaim",
+    ":stress_checks",
+    "//bedrock:span_of",
+    "//bedrock:subprocess",
+    "//bedrock/testonly:assert_ok_and_assign",
+    "//bedrock/testonly:process",
+    "@absl//absl/base:nullability",
+    "@absl//absl/status",
+    "@absl//absl/status:status_macros",
+    "@absl//absl/status:status_matchers",
+    "@absl//absl/status:statusor",
+    "@absl//absl/strings",
+    "@absl//absl/strings:str_format",
+    "@googletest//:gtest",
+]
+
+_STRESS_TEST_DATA = [
+    "//tools/base:testutil",
+    "@xfstests//:fsstress",
+    "@xfstests//:fsx",
+]
+
+# fsstress and fsx (xfstests' ltp/, built by //third_party/xfstests) against
+# dcfs, and what it then serves against the backing filesystem
+# (guest/stress_test.cc). Two CPUs: fsstress has several processes, but not
+# `needs = ["smp"]` (row F1510), as an executor gives a test three CPUs and the
+# run uses about 1.2 of them, emulated or not. Only the short run checks that
+# nothing was reclaimed: the others write more than the guest has memory.
+[qemu_cc_test(
+    name = "stress_short_test_" + suffix,
+    size = "medium",
+    srcs = ["guest/stress_test.cc"],
+    args = ["--size=short"],
     cpus = 2,
-    disks = [("vdb", "ext4", "512M")],
-    guest_script = "guest/stress_short.sh",
-    # Step 26.21: the run's page cache (the same ~108 MiB of file data at any
+    data = _STRESS_TEST_DATA,
+    dcfs = True,
+    disks = [fs_disk(("vdb", fstype, "512M"), journal)],
+    # The run's page cache (the same ~108 MiB of file data at any
     # allowance: peak_cached stays 175 MiB under coverage at 320) and the
     # initramfs in tmpfs (38 MiB plain, 54 under `bazel coverage`, whose
     # instrumented binaries are larger: peak_shmem 48 and 67 MiB) left a
@@ -7711,59 +7722,94 @@ qemu_test_matrix(
     # ASan: at 896 MiB 37 to 62 MiB stayed free (2026-12-22). Measured at
     # 1344, three runs each: peak 824 MiB (btrfs); (824 + 49) x 1.5 = 1310.
     asan_mem = 1344,
-    size = "medium",
-    other_size = "medium",
-)
+    tags = fs_tags,
+    deps = _STRESS_TEST_DEPS,
+) for suffix, fstype, journal, fs_tags in fs_variants(
+    "stress_short_test",
+    SUPPORTED_FILESYSTEMS,
+)]
 
-qemu_test_matrix(
-    name = "stress_long_test",
-    # fsstress -p 8; no `needs = ["smp"]`, as stress_short_test above.
-    cpus = 2,
-    disks = [("vdb", "ext4", "512M")],
-    guest_script = "guest/stress_long.sh",
-    asan_mem = ASAN_STRESS_LONG_MEM,
+[qemu_cc_test(
+    name = "stress_long_test_" + fstype,
     # 112 to 278 s in two runs, then 170 to 386 s in three more
     # (docs/plan/notes/f304-sizing-2026-10-31.md): over medium's 300 s on xfs
     # and btrfs, so it stays large.
     size = "large",
-    other_size = "large",
+    srcs = ["guest/stress_test.cc"],
+    args = ["--size=long"],
+    mem = 256,
+    asan_mem = ASAN_STRESS_LONG_MEM,
+    cpus = 2,
+    data = _STRESS_TEST_DATA,
+    dcfs = True,
+    disks = [("vdb", fstype, "512M")],
     # Emulated, 412 s on xfs, 783 s on btrfs and 542 s on ext4: after a
     # landing, not before it (russ, 2026-12-13, row F1510). Before it,
     # stress_short_test runs the same checks on the three file systems.
-    tags_by_fstype = {
-        "btrfs": [
-            "manual",
-            "postsubmit",
-        ],
-        "ext4": [
-            "manual",
-            "postsubmit",
-        ],
-        "xfs": [
-            "manual",
-            "postsubmit",
-        ],
-    },
-)
+    tags = [
+        "manual",
+        "postsubmit",
+    ],
+    deps = _STRESS_TEST_DEPS,
+) for fstype in SUPPORTED_FILESYSTEMS]
 
-[qemu_test(
+[qemu_cc_test(
     name = "stress_random_test_" + fstype,
-    cpus = 2,
-    # fsstress -p 8. Not `needs = ["smp"]` (row F1510, russ 2026-12-13).
-    disks = [("vdb", fstype, "512M")],
-    guest_script = "guest/stress_random.sh",
-    asan_mem = ASAN_STRESS_RANDOM_MEM,
-    size = "enormous",
     # Emulated on an executor, 2026-12-19: 308 s on ext4, 562 s on xfs and
     # 398 s on btrfs (1489 s and 1810 s on xfs and btrfs on 12-13): the limit
     # catches a hang only, never judges a run. Manual, so no landing waits
-    # for it; daily_manual_tests runs it (row F1525), with fixed seeds, on
-    # the guest's command line and printed by stress.sh: the run is
-    # replayable and cached by its inputs (russ, 2026-12-14). A new seed is
-    # a change of this line.
-    cmdline = "stress_seed=20261219 stress_fsx_seed=20261219",
+    # for it; daily_manual_tests runs it (row F1525), with fixed seeds: the run
+    # is replayable and cached by its inputs (russ, 2026-12-14). A new seed is a
+    # change of `args`.
+    size = "enormous",
+    srcs = ["guest/stress_test.cc"],
+    args = [
+        "--size=random",
+        "--stress_seed=20261219",
+        "--stress_fsx_seed=20261219",
+    ],
+    mem = 256,
+    asan_mem = ASAN_STRESS_RANDOM_MEM,
+    cpus = 2,
+    data = _STRESS_TEST_DATA,
+    dcfs = True,
+    disks = [("vdb", fstype, "512M")],
     tags = ["manual"],
+    deps = _STRESS_TEST_DEPS,
 ) for fstype in SUPPORTED_FILESYSTEMS]
+
+# A seeded guest under a dcfs workload is the same guest on every boot (row
+# F1600): guest/stress_test.cc with fixed seeds (fsstress -p 8 -n 250,
+# fsx -N 2500), booted twice, and the host's TT-REQ lines of the boots, less
+# their boot numbers, must be the same bytes: every request, its sector, its
+# size and its virtual times. A guest request is split by the block layer where
+# the pages of the buffer are not contiguous, so a different split is the first
+# sign of a guest whose memory is not the same. The one target that pays for
+# the two boots of a workload (uml_boots is not a mode of every test).
+qemu_cc_test(
+    name = "time_travel_stress_determinism_test",
+    size = "medium",
+    srcs = ["guest/stress_test.cc"],
+    # At 250/2500 the boots differed while UML_RANDOM fed the host's
+    # /dev/random to the guest (third_party/linux/uml/base.config); at 60/600
+    # they did not show it.
+    args = [
+        "--size=random",
+        "--stress_seed=1",
+        "--stress_fsx_seed=1",
+        "--stress_ops=250",
+        "--stress_fsx_ops=2500",
+    ],
+    data = _STRESS_TEST_DATA,
+    dcfs = True,
+    disks = [("vda", "ext4", "512M")],
+    mem = 320,
+    time_travel = "ext",
+    time_travel_request_log = True,
+    uml = True,
+    uml_boots = 2,
+    deps = _STRESS_TEST_DEPS,
+)
 
 # copy_file_range, FICLONE, the forwarded ioctls and O_TMPFILE, each against
 # the backing filesystem. ext4 is made able to fold case, so that chattr +F
@@ -10180,54 +10226,31 @@ cc_test(
     ],
 )
 
-# Step 11.2b: self-check of the fsstress/fsx test's checks: the real
-# guest/stress_lib.sh functions over trees and logs damaged on purpose.
+# stress_checks over damaged trees and logs.
 cc_test(
     name = "stress_checks_test",
     size = "small",
     timeout = "short",
-    srcs = ["stress_checks_test.cc"],
-    data = [
-        "guest/lib.sh",
-        "guest/stress_lib.sh",
-        "//tools/base:testutil",
-        "//test/env:busybox",
-    ],
-    env = {
-        "BUSYBOX": "$(rootpath //test/env:busybox)",
-        "LIB_SH": "$(rootpath guest/lib.sh)",
-        "STRESS_LIB": "$(rootpath guest/stress_lib.sh)",
-        "TESTUTIL": "$(rootpath //tools/base:testutil)",
-    },
+    srcs = ["guest/stress_checks_test.cc"],
+    data = ["//tools/base:testutil"],
+    env = {"TESTUTIL": "$(rootpath //tools/base:testutil)"},
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
-        "//bedrock/testonly:assert_ok_and_assign",
-        ":busybox_shell",
-        ":environment",
+        ":stress_checks",
         ":test_environment_value",
+        "//bedrock:backing_syscalls",
+        "//bedrock:syscalls",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@googletest//:gtest_main",
+        "@re2",
     ],
-)
-
-py_test(
-    name = "stress_phases_test",
-    size = "small",
-    timeout = "short",
-    srcs = ["stress_phases_test.py"],
-    args = [
-        "$(location guest/stress.sh)",
-        "$(location //tools/base:testutil)",
-        "$(location //test/env:busybox)",
-    ],
-    data = [
-        "guest/stress.sh",
-        "//tools/base:testutil",
-        "//test/env:busybox",
-    ],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
 )
 
 # Step 26.3: golden backing-syscall traces per operation, from strace on the
@@ -10391,7 +10414,7 @@ cc_test(
     ),
     (
         "plain",
-        ":stress_long_test_ext4",
+        ":xfstests_dev_test_ext4",
         [
             "//dcfs:main_static",
             "//tools/base:fhtest",

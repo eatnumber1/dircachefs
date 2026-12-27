@@ -1505,30 +1505,30 @@
 //test/qemu:stop_proof_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:stop_proof_test_xfs_6_12 | module_xfs | the modules bundle has xfs
 //test/qemu:stop_proof_test_xfs_latest | module_xfs | the modules bundle has xfs
-//test/qemu:stress_long_test_btrfs | aio | fsstress workers call io_setup when they start and exit 1 if it fails (ltp/fsstress.c, built with -DAIO), guest/stress.sh
+//test/qemu:stress_long_test_btrfs | aio | fsstress workers call io_setup when they start and exit 1 if it fails (ltp/fsstress.c, built with -DAIO), guest/stress_test.cc
 //test/qemu:stress_long_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:stress_long_test_btrfs | smp | fsstress -p 8 workers in parallel in the kernel
-//test/qemu:stress_long_test_ext4 | aio | fsstress workers call io_setup when they start and exit 1 if it fails (ltp/fsstress.c, built with -DAIO), guest/stress.sh
+//test/qemu:stress_long_test_ext4 | aio | fsstress workers call io_setup when they start and exit 1 if it fails (ltp/fsstress.c, built with -DAIO), guest/stress_test.cc
 //test/qemu:stress_long_test_ext4 | smp | fsstress -p 8 workers in parallel in the kernel
-//test/qemu:stress_long_test_xfs | aio | fsstress workers call io_setup when they start and exit 1 if it fails (ltp/fsstress.c, built with -DAIO), guest/stress.sh
+//test/qemu:stress_long_test_xfs | aio | fsstress workers call io_setup when they start and exit 1 if it fails (ltp/fsstress.c, built with -DAIO), guest/stress_test.cc
 //test/qemu:stress_long_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:stress_long_test_xfs | smp | fsstress -p 8 workers in parallel in the kernel
-//test/qemu:stress_random_test_btrfs | aio | fsstress workers call io_setup when they start and exit 1 if it fails (ltp/fsstress.c, built with -DAIO), guest/stress.sh
+//test/qemu:stress_random_test_btrfs | aio | fsstress workers call io_setup when they start and exit 1 if it fails (ltp/fsstress.c, built with -DAIO), guest/stress_test.cc
 //test/qemu:stress_random_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:stress_random_test_btrfs | smp | fsstress -p 8 workers in parallel in the kernel
-//test/qemu:stress_random_test_ext4 | aio | fsstress workers call io_setup when they start and exit 1 if it fails (ltp/fsstress.c, built with -DAIO), guest/stress.sh
+//test/qemu:stress_random_test_ext4 | aio | fsstress workers call io_setup when they start and exit 1 if it fails (ltp/fsstress.c, built with -DAIO), guest/stress_test.cc
 //test/qemu:stress_random_test_ext4 | smp | fsstress -p 8 workers in parallel in the kernel
-//test/qemu:stress_random_test_xfs | aio | fsstress workers call io_setup when they start and exit 1 if it fails (ltp/fsstress.c, built with -DAIO), guest/stress.sh
+//test/qemu:stress_random_test_xfs | aio | fsstress workers call io_setup when they start and exit 1 if it fails (ltp/fsstress.c, built with -DAIO), guest/stress_test.cc
 //test/qemu:stress_random_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:stress_random_test_xfs | smp | fsstress -p 8 workers in parallel in the kernel
-//test/qemu:stress_short_test_btrfs | aio | fsstress workers call io_setup when they start and exit 1 if it fails (ltp/fsstress.c, built with -DAIO), guest/stress.sh
+//test/qemu:stress_short_test_btrfs | aio | fsstress workers call io_setup when they start and exit 1 if it fails (ltp/fsstress.c, built with -DAIO), guest/stress_test.cc
 //test/qemu:stress_short_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:stress_short_test_btrfs | smp | fsstress -p 4 workers in parallel in the kernel
-//test/qemu:stress_short_test_ext4 | aio | fsstress workers call io_setup when they start and exit 1 if it fails (ltp/fsstress.c, built with -DAIO), guest/stress.sh
+//test/qemu:stress_short_test_ext4 | aio | fsstress workers call io_setup when they start and exit 1 if it fails (ltp/fsstress.c, built with -DAIO), guest/stress_test.cc
 //test/qemu:stress_short_test_ext4 | smp | fsstress -p 4 workers in parallel in the kernel
-//test/qemu:stress_short_test_ext4_journal | aio | fsstress workers call io_setup when they start and exit 1 if it fails (ltp/fsstress.c, built with -DAIO), guest/stress.sh
+//test/qemu:stress_short_test_ext4_journal | aio | fsstress workers call io_setup when they start and exit 1 if it fails (ltp/fsstress.c, built with -DAIO), guest/stress_test.cc
 //test/qemu:stress_short_test_ext4_journal | smp | fsstress -p 4 workers in parallel in the kernel
-//test/qemu:stress_short_test_xfs | aio | fsstress workers call io_setup when they start and exit 1 if it fails (ltp/fsstress.c, built with -DAIO), guest/stress.sh
+//test/qemu:stress_short_test_xfs | aio | fsstress workers call io_setup when they start and exit 1 if it fails (ltp/fsstress.c, built with -DAIO), guest/stress_test.cc
 //test/qemu:stress_short_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:stress_short_test_xfs | smp | fsstress -p 4 workers in parallel in the kernel
 //test/qemu:subvolume_test | module_btrfs | the modules bundle has btrfs

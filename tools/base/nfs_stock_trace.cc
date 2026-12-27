@@ -201,7 +201,7 @@ absl::StatusOr<std::string> SummarizeStockNfsTrace(std::string_view trace) {
 
 }  // namespace dcfs
 
-// The C command dispatcher passes counted bytes; see stress_phase.cc.
+// The C command dispatcher passes counted bytes; see testutil.c.
 extern "C" int NfsStockTrace(const void *absl_nonnull command,
                              size_t command_size) {
   return dcfs::RunNfsStockTrace(

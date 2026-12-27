@@ -616,7 +616,6 @@ GUEST_LIMITS = {
     "//tools:process_runner_test": ("short", 91, 3.6, 15.4, "2026-12-19", "plain"),
     "//tools:rule_check_main_test": ("short", 5, 3.6, 6.2, "2026-12-26", "plain"),
     "//tools:stage_main_test": ("short", 13, 6.5, 10.9, "2026-12-19", "plain"),
-    "//tools/base:stress_phase_test": ("moderate", 90, 3.9, 24.9, "2026-12-19", "plain"),
     "//tools:trace_validate_test": ("short", 29, 3.9, 5.4, "2026-12-19", "asan"),
     "//tools:weakens_input_keys_gen_main_test": ("short", 22, 3.8, 8.9, "2026-12-19", "coverage"),
     "//tools:weakens_main_test": ("short", 117, 4.4, 15.9, "2026-12-19", "plain"),

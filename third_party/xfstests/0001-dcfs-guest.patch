@@ -50,7 +50,7 @@ diff -u -r a/ltp/fsstress.c b/ltp/fsstress.c
 +	 * dcfs (step 17.1): a failed operation has a negative event.res and
 +	 * res2 0 for file I/O, so e alone reads as success; the result is
 +	 * printed as the io_uring operations print theirs, for the test's
-+	 * verdict (guest/stress_lib.sh).
++	 * verdict (guest/stress_checks.cc).
 +	 */
  	if (v)
 -		printf("%d/%lld: %s %s%s [%lld,%d] %d\n",

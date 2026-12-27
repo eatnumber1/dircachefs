@@ -460,6 +460,8 @@
 //test/qemu:memory_test_btrfs_bin
 //test/qemu:memory_test_ext4_bin
 //test/qemu:memory_test_xfs_bin
+//test/qemu:stress_checks
+//test/qemu:stress_checks_test
 //test/qemu:names_below_nfs_test_bin
 //test/qemu:names_below_test_btrfs_bin
 //test/qemu:names_below_test_ext4_bin

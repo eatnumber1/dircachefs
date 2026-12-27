@@ -308,7 +308,7 @@ quiesce_backing() {
 # attributes, step 23.1) to land before a zero-reads baseline: the checking
 # daemon's lookup_nodes ($DCFS_COUNTERS_FILE) settles at N, the dcfs inodes
 # the script still holds; a wrong N hangs to Bazel's timeout. A production
-# daemon (stress_long, idle_long, readdir_boundary) writes no counters file:
+# daemon (a test of the large tier) writes no counters file:
 # its wait is quiesce_daemon's guess.
 drop_caches_quiesced() {
 	drop_caches

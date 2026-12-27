@@ -889,7 +889,7 @@ and 530,432 (ext4) kB, `mount.dcfs` `VmHWM` 421 to 440 MiB of it, `peak_shmem`
 182,040 to 187,396 kB (the initramfs), `min_avail` 0. The same guests passed
 locally at 832 MiB, but with `min_avail` of only 7 to 13 MiB and a
 `peak_anon` 31 to 49 MiB below CI's, so CI's peak tips them over.
-`guest/stress.sh` deliberately outgrows the page cache, so the guest lives at
+`guest/stress_test.cc` deliberately outgrows the page cache, so the guest lives at
 the reclaim limit; from 960 to 1024 MiB `min_avail` rose 56 to 72 MiB per
 64 MiB step. One local run per filesystem at each allowance, 2026-10-28; the
 `min_avail` columns are in MiB, the last column is the local `min_avail` minus
@@ -1253,7 +1253,7 @@ gate is disabled.
 | the cache database's crash oracle can fail (12.14) | `sqlite_durability_test`'s in-run self-checks: `oracle-refuses-a-commit-kept-after-a-lost-one` (a forged WAL that opens), `oracle-refuses-a-lost-synced-commit`, `log-apply-agrees-with-replay-log` (every epoch), `some-state-kept-a-later-frame` (the reordering reached SQLite); `sqlite_durability_lib_test` (every write of an epoch, the first included, reaches its crash states) |
 | the two disks of a power cut are of one instant (F422) | `power_cut_pairs_test`'s `TheCacheAheadOfTheSourceIsSeen` (the cache's disk at the end with the source's at the start must be reported); `disk_history_test` (a write of the trace without its log entry, an entry without its write, and an order that the log leaves open are refused) |
 | the ACE checker can fail (11.2) | `fault_ace_a_test`'s `fixtures` kind (a persistence point that was not made, and a name added behind dcfs's back, must each be reported) and `fault_power_test`'s `comparison-detects-*` checks (a name, a mode, a link count) and `snapshot-sees-contents` |
-| the fsstress/fsx test's checks (11.2b: tree digests, fsx's A-OK line and disabled set, fsstress's successes and EIO, the random seed) | `//test/qemu:stress_checks_test` (the real `guest/stress_lib.sh` under the guest's busybox over trees differing in one byte, a mode, a name, a symlink target, an mtime, an xattr or a file type, empty trees, and fsx and fsstress logs that are bad, short, empty, all-failed or EIO; with the success count made to count failures, it fails on the all-failed log) |
+| the fsstress/fsx test's checks (tree digests, fsx's A-OK line and disabled set, fsstress's successes and EIO) | `//test/qemu:stress_checks_test` (`guest/stress_checks.h` over trees differing in one byte, a mode, a name, a symlink target, an mtime, a ctime, an xattr or a file type, empty trees, and fsx and fsstress logs that are bad, short, empty, all-failed or EIO) |
 | the noisy run's knob takes effect (26.14e: sysctls, vCPUs, command-line word) | `//test/qemu:kernel_mode_test` (`guest/kernel_mode.h` over canned `/proc` trees: each mode rejects a guest of the other and every single departure), `//test/qemu:run_qemu_verdict_test` (`DCFS_NOISY` to `-smp` and `dcfs_noisy=1`), and the pair `quiet_kernel_test` / `noisy_kernel_test`, each failing under the other mode (the noisy job runs the second first) |
 | the identity oracle (26.14e: same object or ESTALE, never something gone) | `//test/qemu:identity_oracle_test` (the real `identity_check` over a fake `testutil`: a different object, another type, a ghost, a recycled backing inode, ENOENT, EIO, garbage and an empty answer are each rejected; ESTALE passes) and `fault_ace_mixed_test`'s `mixedfixtures` kind (a tampered handle record, and a file removed behind the running daemon, must be rejected by the real oracle) |
 | the noisy job's summary lists failed and flaky tests (26.14e) | `//tools:noisy_report_test` (canned build events: failures, flakes and timeouts listed, a clean run said clean, a damaged file an error, only findings' logs copied) |
@@ -2014,7 +2014,7 @@ cannot fail from load: `mount_dcfs.sh` (the unmount helper took at least a
 second with the backing disk's writes delayed by `dm-delay` for two, under
 UML's virtual clock: a lower bound on a latency the test injected, which load
 only lengthens). The timings that other scripts print (`cancel_inventory.sh`,
-`stress.sh`) decide nothing.
+`stress_test.cc`) decide nothing.
 
 ### Load starvation
 
@@ -2293,12 +2293,12 @@ bazel test //test/qemu:write_test
 bazel test //test/qemu:nfs_test_uml
 ```
 
-**Step 11.2b: fsstress and fsx.** `stress_{short,long}_test_<fstype>` run
+**fsstress and fsx.** `stress_{short,long}_test_<fstype>` run
 xfstests' `fsstress` (four or eight processes of random namespace and data
 operations, fixed seeds) and `fsx` (random reads, writes, truncates and mmap
 operations checked against its own model) against dcfs, then compare the tree
-seen through dcfs with the backing file system's own (`stress_digest` in
-`guest/stress_lib.sh`) three times: right after the run (mostly the kernel's
+seen through dcfs with the backing file system's own (`TreeDigest` in
+`guest/stress_checks.h`) three times: right after the run (mostly the kernel's
 FUSE caches, whose entries never expire, answer), after `drop_caches` with
 the same daemon running (dcfs's own cache answers), and after a restart
 (recovery, then cold lookups). In the small and medium tiers the daemon is
@@ -2307,20 +2307,20 @@ check. `stress_short_test_<fstype>` is medium on all three;
 `stress_long_test_<fstype>` is large (112 to 386 s on 2026-10-31);
 `stress_random_test_<fstype>`
 is `manual` (name it on the command line; CI's sharded `ci_test_driver` skips it
-too) and seeds both tools from the kernel's random pool and prints the seeds.
-To resize or replay it, give the target `cmdline = "stress_ops=N
-stress_fsx_ops=N stress_seed=S stress_fsx_seed=S"` (any subset). What is not
+too), larger again, with the seeds its target gives. To resize or replay a run,
+give the target the `args` `--stress_ops=N`, `--stress_fsx_ops=N`,
+`--stress_seed=S` and `--stress_fsx_seed=S` (any subset). What is not
 built (AIO, io_uring, btrfs subvolume operations, XFS ioctls) is in
 `third_party/xfstests/README.md`.
 
 What the comparison covers: names (sorted), type, mode, link count, owner,
 size, symlink target, device numbers, every xattr, mtime and ctime, and the
-md5 of every regular file. What it leaves out: atime, directory sizes,
+CRC32C of every regular file. What it leaves out: atime, directory sizes,
 `st_blocks`, inode numbers and generations, and the records of absent names
 (they show only through a listing that lacks the name and through the
 lookups the run made, which fsstress does not check).
 
-Only the short run checks `require_no_reclaim`. The long and random runs
+Only the short run checks `NothingReclaimed`. The long and random runs
 write more file data than the guest has memory (page cache of 400+ MiB in
 512 MiB, about 1.5 M pages scanned), so page-cache reclaim and the FORGETs it
 sends are expected, and they assert nothing reclaim can invalidate: every
@@ -2343,7 +2343,7 @@ set (measured on ext4, xfs and btrfs alike): clone range, dedupe range,
 RWF_DONTCACHE, and the fallocate modes collapse, insert, unshare and
 write-zeroes (atomic writes need O_DIRECT, which fsx only uses with `-Z`). A
 feature that starts working changes the set and fails the test until the
-expectation in `guest/stress.sh` moves. What the run does prove is that
+expectation in `guest/stress_test.cc` moves. What the run does prove is that
 whatever the operations did, dcfs and the backing file system agree
 afterwards, that nothing returned EIO, and that the daemon survived.
 
@@ -3641,7 +3641,7 @@ directory, prints it to its own standard error after the boot, and
 `UmlBootRequestsDifference` names the first line that differs; when the guest
 printed `TT-LOG` lines too, those are compared after them. The targets that
 do it are `cancel_test` and `cancel_inventory_test` (their numbers, above)
-and `time_travel_stress_determinism_test` (`guest/stress.sh`,
+and `time_travel_stress_determinism_test` (`guest/stress_test.cc`,
 `fsstress -p 8 -n 60` and `fsx -N 600` at fixed seeds): a seeded guest under a
 dcfs workload must submit the same requests at the same virtual times on
 every boot (row F1600). What made it fail: the UML kernel adds the gap
