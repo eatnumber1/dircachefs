@@ -74,8 +74,10 @@ cc_library(
         ":citation_checks",
         ":comment_checks",
         ":cxx_checks",
+        ":guest_table_checks",
         ":licence_checks",
         ":list_checks",
+        ":model_checks",
         ":rule_checks",
         ":shell_checks",
         ":source_tree",
@@ -223,6 +225,23 @@ cc_library(
 )
 
 cc_library(
+    name = "guest_table_checks",
+    testonly = True,
+    srcs = ["guest_table_checks.cc"],
+    hdrs = ["guest_table_checks.h"],
+    deps = [
+        ":carried_copies",
+        ":source_tree",
+        "//tools:refusal",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/container:btree",
+        "@absl//absl/strings",
+        "@re2",
+    ],
+)
+
+cc_library(
     name = "known_counts",
     testonly = True,
     srcs = ["known_counts.cc"],
@@ -284,6 +303,23 @@ cc_library(
         ":source_tree",
         "@absl//absl/algorithm:container",
         "@absl//absl/base:no_destructor",
+        "@absl//absl/strings",
+        "@re2",
+    ],
+)
+
+cc_library(
+    name = "model_checks",
+    testonly = True,
+    srcs = ["model_checks.cc"],
+    hdrs = ["model_checks.h"],
+    deps = [
+        ":source_tree",
+        "//dcfs/testonly:glob_match",
+        "//tools:refusal",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/container:btree",
         "@absl//absl/strings",
         "@re2",
     ],
@@ -544,6 +580,7 @@ cc_test(
     deps = [
         ":checks",
         ":list_checks",
+        ":model_checks",
         ":source_tree",
         "//bedrock/testonly:assert_ok_and_assign",
         "//tools:refusal",
@@ -618,6 +655,23 @@ cc_test(
 )
 
 cc_test(
+    name = "guest_table_checks_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["guest_table_checks_test.cc"],
+    data = ["//:rule_files"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":guest_table_checks",
+        ":source_tree",
+        "//tools:refusal_testonly",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
     name = "licence_checks_test",
     size = "small",
     timeout = "short",
@@ -659,6 +713,23 @@ cc_test(
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":markdown_text",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "model_checks_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["model_checks_test.cc"],
+    data = ["//:rule_files"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":model_checks",
+        ":source_tree",
+        "//tools:refusal_testonly",
+        "@absl//absl/strings",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],

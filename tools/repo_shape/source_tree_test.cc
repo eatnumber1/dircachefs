@@ -51,6 +51,7 @@ TEST(TextLines, LeavesOutTheEmptyLineAtTheEnd) {
   EXPECT_THAT(TextLines("a\n\nb\n"), ElementsAre("a", "", "b"));
   EXPECT_THAT(TextLines("a"), ElementsAre("a"));
   EXPECT_THAT(TextLines(""), IsEmpty());
+  EXPECT_THAT(TextLines(std::string_view()), IsEmpty());
 }
 
 TEST(BaseName, IsTheLastComponent) {

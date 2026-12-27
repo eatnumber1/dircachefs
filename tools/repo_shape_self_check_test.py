@@ -35,25 +35,6 @@ def write(root, path, text=""):
 # The header of a file of ours (docs/licenses.md).
 OURS = "PolyForm-Noncommercial-1.0.0"
 SPDX = "SPDX-License-Identifier: " + OURS
-MODELS_LIST = "tools/repo_shape_models.txt"
-MODELS_RULE = "docs/rules/process/formal-model-everything.md"
-GOOD_MODEL_ROW = ("widget | widget/main | formal/widget.tla | "
-                  "formal/WidgetTrace.tla\n")
-
-
-def tla(module, extends=None, body=""):
-    return ("\\* " + SPDX + "\n---- MODULE %s ----\n%s%s"
-            "====\n" % (module, "EXTENDS %s\n" % extends if extends else "",
-                        body))
-
-
-def add_model_registry(root, rows=GOOD_MODEL_ROW):
-    """The component `widget` with its model and a trace spec that EXTENDS
-    it, and the registry that lists it (plus `rows`)."""
-    write(root, "widget/main")
-    write(root, "formal/widget.tla", tla("widget", "Naturals"))
-    write(root, "formal/WidgetTrace.tla", tla("WidgetTrace", "widget, Json"))
-    write(root, MODELS_LIST, "# known\n" + rows)
 
 
 LIBRARIES_LIST = "tools/repo_shape_libraries.txt"
@@ -150,27 +131,6 @@ def add_one_copy(root, changed=None):
         write(root, path, text)
 
 
-def limits_row(label, name, longest, build="plain"):
-    """A row of GUEST_LIMITS: nine runs, a median of 4 s."""
-    return '    "%s": ("%s", 9, 4.0, %s, "2026-12-19", "%s"),' % (
-        label, name, longest, build)
-
-
-def write_guest_limits(root, limits=None, unmeasured=None, listed=None):
-    """test/qemu/guest_limits.bzl and its list, a clean pair by default:
-    `limits` the rows of GUEST_LIMITS, `unmeasured` those of UNMEASURED,
-    `listed` the rows of the text list."""
-    limits = [limits_row("//a:fast_test", "short", 10.0)] \
-        if limits is None else limits
-    unmeasured = ['    "//a:new_test",'] if unmeasured is None else unmeasured
-    listed = ["//a:new_test"] if listed is None else listed
-    write(root, "test/qemu/guest_limits.bzl",
-          "GUEST_LIMITS = {\n" + "".join(r + "\n" for r in limits) + "}\n"
-          "UNMEASURED = [\n" + "".join(r + "\n" for r in unmeasured) + "]\n")
-    write(root, "test/qemu/guest_limits_unmeasured.txt",
-          "# known\n# shrink-only: lines\n" + "".join(r + "\n" for r in listed))
-
-
 def good_tree(root):
     write(root, "third_party/pin/README.md")
     write_ltp_overlay(root, ltp_good_build(), ltp_good_readme())
@@ -181,7 +141,6 @@ def good_tree(root):
           '          size = "small")\n'
           'qemu_test(name = "l", guest_script = "guest/legacy.sh",\n'
           '          size = "small")\n'
-          'XFSTESTS_SLOW_SHARDS = {"ext4": 1, "xfs": 1, "btrfs": 1}\n'
           'style_findings_here()\n')
     write(root, ".clang-tidy", "HeaderFilterRegex: '^test/qemu/'\n")
     write(root, "tools/BUILD.bazel",
@@ -196,10 +155,6 @@ def good_tree(root):
           '    data = [":all_cxx_sources"],\n)\n'
           'filegroup(name = "all_cxx_sources", srcs = glob(["**/*.cc", '
           '"**/*.h"]))\n')
-    write(root, "test/qemu/guest/xfstests.slow", "generic/476 heavy\n")
-    for fstype in ("ext4", "xfs", "btrfs"):
-        write(root, "test/qemu/guest/xfstests.%s.slow" % fstype, "# empty\n")
-    write_guest_limits(root)
     write(root, "test/qemu/guest/lib.sh",
           'disabled() { :; }\n'
           'require_commands sleep sort\n')
@@ -228,7 +183,6 @@ def good_tree(root):
     write(root, "docs/plan/orchestrator.md", "# Orchestrator\n")
     write(root, "CLAUDE.md", "# Claude\n")
     write(root, "OPENCODE.md", "# OpenCode\n")
-    add_model_registry(root)
     add_one_copy(root)
 
 
@@ -261,126 +215,6 @@ def add_rules(root):
           "# Rules\n\n| Task | Read |\n|---|---|\n"
           "| Style | [style](docs/rules/index-style.md) |\n" +
           "".join("| Guide | [guide](%s) |\n" % page for page in pages))
-
-
-class SlowShardsTest(unittest.TestCase):
-
-    def setUp(self):
-        directory = tempfile.TemporaryDirectory()
-        self.addCleanup(directory.cleanup)
-        self.root = directory.name
-        write(self.root, "test/qemu/guest/xfstests.slow",
-              "# cost order\ngeneric/476 heavy\ngeneric/127 heavy\n"
-              "generic/409 light\ngeneric/410 light\n")
-        for fstype in ("ext4", "btrfs", "xfs"):
-            write(self.root, "test/qemu/guest/xfstests.%s.slow" % fstype,
-                  "generic/344 light\ngeneric/761 heavier\n"
-                  if fstype == "xfs" else "# empty\n")
-
-    def check_table(self, xfs):
-        write(self.root, "test/qemu/BUILD.bazel",
-              "XFSTESTS_SLOW_SHARDS = {\n"
-              '    "ext4": 2, "btrfs": 2, "xfs": %d,\n}\n' % xfs)
-        return repo_shape.xfstests_slow_shards(self.root)
-
-    def test_matching_counts(self):
-        self.assertEqual([], self.check_table(3))
-
-    def test_table_one_short(self):
-        problems = self.check_table(2)
-        self.assertEqual(1, len(problems))
-        for field in ("xfs", "2", "3", "fix:"):
-            self.assertIn(field, problems[0])
-
-    def test_table_one_over(self):
-        problems = self.check_table(4)
-        self.assertEqual(1, len(problems))
-        for field in ("xfs", "4", "3", "fix:"):
-            self.assertIn(field, problems[0])
-
-
-class GuestLimitsTest(unittest.TestCase):
-    """guest_limit_table: GUEST_LIMITS, UNMEASURED and the text list that
-    only shrinks agree, and a class is at least twice the longest run."""
-
-    def setUp(self):
-        directory = tempfile.TemporaryDirectory()
-        self.addCleanup(directory.cleanup)
-        self.root = directory.name
-
-    def problems(self, **kwargs):
-        write_guest_limits(self.root, **kwargs)
-        return repo_shape.guest_limit_table(self.root)
-
-    def test_a_consistent_table_is_clean(self):
-        self.assertEqual([], self.problems())
-
-    def test_a_label_in_unmeasured_and_not_in_the_list_is_reported(self):
-        found = self.problems(listed=[])
-        self.assertEqual(1, len(found), found)
-        self.assertIn("//a:new_test", found[0])
-        self.assertIn("fix:", found[0])
-
-    def test_a_listed_label_that_unmeasured_lacks_is_reported(self):
-        found = self.problems(listed=["//a:new_test", "//a:gone_test"])
-        self.assertEqual(1, len(found), found)
-        self.assertIn("//a:gone_test", found[0])
-
-    def test_a_label_in_both_tables_is_reported(self):
-        found = self.problems(
-            unmeasured=['    "//a:new_test",', '    "//a:fast_test",'],
-            listed=["//a:new_test", "//a:fast_test"])
-        self.assertEqual(1, len(found), found)
-        self.assertIn("//a:fast_test", found[0])
-
-    def test_a_class_under_twice_the_longest_run_is_reported(self):
-        # short: the guest has 45 s, and 2 x 30 s is 60 s.
-        found = self.problems(
-            limits=[limits_row("//a:slow_test", "short", 30.0)])
-        self.assertEqual(1, len(found), found)
-        self.assertIn("//a:slow_test", found[0])
-        self.assertIn("30", found[0])
-
-    def test_a_uml_test_has_the_guests_share_as_any_test(self):
-        # uml_runner takes its limit from sysrq_dump.h (GuestLimitSeconds):
-        # moderate's 240 s, not Bazel's 300 s. 2 x 50 s is 100 s: moderate
-        # has it, short's 45 s not; 2 x 130 s is 260 s: under Bazel's 300 s
-        # and over the share.
-        row = limits_row("//a:t_uml", "moderate", 50.0, "asan")
-        self.assertEqual([], self.problems(limits=[row]))
-        found = self.problems(limits=[row.replace("moderate", "short")])
-        self.assertEqual(1, len(found), found)
-        found = self.problems(
-            limits=[limits_row("//a:t_uml", "moderate", 130.0, "asan")])
-        self.assertEqual(1, len(found), found)
-        self.assertIn("240", found[0])
-
-    def test_a_build_that_is_none_of_those_known_is_reported(self):
-        found = self.problems(
-            limits=[limits_row("//a:x_test", "short", 3.0, "rtsan")])
-        self.assertEqual(1, len(found), found)
-        self.assertIn("rtsan", found[0])
-
-    def test_a_row_the_form_does_not_match_is_a_finding(self):
-        good = limits_row("//a:x_test", "short", 3.0)
-        five = ('    "//a:x_test": ("short", 5, 3.0, 40.0, "2026-12-20"),')
-        for what, row in (
-                ("a five-field row", five),
-                ("a trailing comment", good + "  # slower on Monday"),
-                ("a reformatted row", good.replace('": (', '":(')),
-                ("a row on two lines", good.replace(", 9,", ",\n        9,"))):
-            with self.subTest(what=what):
-                found = self.problems(limits=[row])
-                self.assertTrue(found, what)
-                self.assertIn("//a:x_test", found[0])
-                self.assertIn("not of the form", found[0])
-                self.assertIn("fix:", found[0])
-
-    def test_an_unknown_class_is_reported(self):
-        found = self.problems(
-            limits=[limits_row("//a:x_test", "forever", 3.0)])
-        self.assertEqual(1, len(found), found)
-        self.assertIn("forever", found[0])
 
 
 def ltp_good_build():
@@ -1070,204 +904,6 @@ class WaitingLoopsTest(unittest.TestCase):
         problems = self.loops({"tools/a.py": "while True\n    pass\n"})
         self.assertEqual(1, len(problems), problems)
         self.assertIn("tools/a.py: cannot be parsed", problems[0])
-
-
-def row(name, sources, model, trace):
-    return " | ".join((name, sources, model, trace))
-
-
-class FormalModelRegistryTest(unittest.TestCase):
-    """formal_model_registry: every stateful or concurrent
-    component lists the model and the trace spec that cover it, or a gap with
-    its reason (docs/rules/process/formal-model-everything.md)."""
-
-    def setUp(self):
-        self.dir = tempfile.TemporaryDirectory()
-        self.addCleanup(self.dir.cleanup)
-        self.root = self.dir.name
-        add_model_registry(self.root)
-
-    def registry(self, *lines):
-        write(self.root, MODELS_LIST,
-              "# known\n" + "".join(line + "\n" for line in lines))
-
-    def one_problem(self, *fields):
-        problems = repo_shape.formal_model_registry(self.root)
-        self.assertEqual(1, len(problems), problems)
-        for field in (MODELS_RULE, "; fix: ") + fields:
-            self.assertIn(field, problems[0])
-        return problems[0]
-
-    def test_a_listed_component_with_model_and_trace_is_clean(self):
-        self.assertEqual([], repo_shape.formal_model_registry(self.root))
-
-    def test_a_component_with_no_model_and_no_gap_is_reported(self):
-        self.registry(row("gadget", "widget/main", "-", "-"))
-        self.one_problem("gadget", "no model")
-
-    def test_a_component_with_no_trace_spec_and_no_gap_is_reported(self):
-        self.registry(row("gadget", "widget/main", "formal/widget.tla", "-"))
-        self.one_problem("gadget", "no trace spec")
-
-    def test_a_trace_spec_with_no_model_is_reported(self):
-        self.registry(row("gadget", "widget/main", "-",
-                          "formal/WidgetTrace.tla"))
-        self.one_problem("gadget", "no model")
-
-    def test_a_gap_with_a_reason_excuses_a_missing_model(self):
-        self.registry(row("gadget", "widget/main", "-", "-"),
-                      "gap: gadget | model in progress on another branch")
-        self.assertEqual([], repo_shape.formal_model_registry(self.root))
-
-    def test_a_gap_with_a_reason_excuses_a_missing_trace_spec(self):
-        self.registry(row("gadget", "widget/main", "formal/widget.tla", "-"),
-                      "gap: gadget | no recorder emits its events")
-        self.assertEqual([], repo_shape.formal_model_registry(self.root))
-
-    def test_a_gap_with_no_reason_is_reported(self):
-        for gap in ("gap: gadget", "gap: gadget |", "gap: gadget |   "):
-            with self.subTest(gap=gap):
-                self.registry(row("gadget", "widget/main", "-", "-"), gap)
-                problems = repo_shape.formal_model_registry(self.root)
-                self.assertTrue(problems)
-                for problem in problems:
-                    self.assertIn(MODELS_RULE, problem)
-                    self.assertIn("gadget", problem)
-                self.assertTrue(any("reason" in p for p in problems),
-                                problems)
-
-    def test_a_gap_for_a_component_with_model_and_trace_is_stale(self):
-        self.registry(GOOD_MODEL_ROW.strip(),
-                      "gap: widget | model not written yet")
-        self.one_problem("widget", "shrinks")
-
-    def test_a_gap_for_an_unlisted_component_is_reported(self):
-        self.registry(GOOD_MODEL_ROW.strip(), "gap: ghost | no such thing")
-        self.one_problem("ghost")
-
-    def test_a_missing_model_file_is_reported_even_with_a_gap(self):
-        self.registry(row("gadget", "widget/main", "formal/gone.tla", "-"),
-                      "gap: gadget | in progress")
-        self.one_problem("gadget", "formal/gone.tla")
-
-    def test_a_missing_trace_file_is_reported_even_with_a_gap(self):
-        self.registry(row("gadget", "widget/main", "formal/widget.tla",
-                          "formal/GoneTrace.tla"),
-                      "gap: gadget | in progress")
-        self.one_problem("gadget", "formal/GoneTrace.tla")
-
-    def test_a_model_outside_formal_is_reported(self):
-        write(self.root, "tools/widget.tla", tla("widget"))
-        self.registry(row("gadget", "widget/main", "tools/widget.tla",
-                          "formal/WidgetTrace.tla"))
-        self.one_problem("gadget", "tools/widget.tla")
-
-    def test_a_trace_spec_that_does_not_extend_the_model_is_reported(self):
-        write(self.root, "formal/WidgetTrace.tla",
-              tla("WidgetTrace", "other, Json"))
-        self.one_problem("widget", "formal/WidgetTrace.tla", "EXTENDS")
-
-    def test_a_comment_naming_the_model_is_not_an_extends(self):
-        write(self.root, "formal/WidgetTrace.tla",
-              tla("WidgetTrace", "other",
-                  "(* EXTENDS widget *)\n\\* EXTENDS widget\n"))
-        self.one_problem("widget", "EXTENDS")
-
-    def test_a_trace_spec_that_extends_a_longer_name_is_reported(self):
-        write(self.root, "formal/WidgetTrace.tla",
-              tla("WidgetTrace", "widget_more, Json"))
-        self.one_problem("widget", "EXTENDS")
-
-    def test_a_missing_source_path_is_reported(self):
-        self.registry(row("widget", "widget/main, widget/gone",
-                          "formal/widget.tla", "formal/WidgetTrace.tla"))
-        self.one_problem("widget", "widget/gone")
-
-    def test_a_source_glob_that_matches_nothing_is_reported(self):
-        self.registry(row("widget", "widget/none_*", "formal/widget.tla",
-                          "formal/WidgetTrace.tla"))
-        self.one_problem("widget", "widget/none_*")
-
-    def test_a_source_glob_or_directory_that_matches_is_clean(self):
-        write(self.root, "widget/more.cc")
-        self.registry(row("widget", "widget/m*.cc, widget",
-                          "formal/widget.tla", "formal/WidgetTrace.tla"))
-        self.assertEqual([], repo_shape.formal_model_registry(self.root))
-
-    def test_a_source_path_of_a_gap_is_checked_too(self):
-        self.registry(row("gadget", "widget/gone", "-", "-"),
-                      "gap: gadget | in progress")
-        self.one_problem("gadget", "widget/gone")
-
-    def test_a_registry_that_lists_no_component_is_no_answer(self):
-        for lines in ((), ("# only a comment",), ("",)):
-            with self.subTest(lines=lines):
-                self.registry(*lines)
-                self.one_problem("no component")
-
-    def test_a_missing_registry_is_no_answer(self):
-        os.remove(os.path.join(self.root, MODELS_LIST))
-        self.one_problem(repo_shape.MODELS_LIST_PATH, "no answer")
-
-    def test_a_component_listed_twice_is_reported(self):
-        self.registry(GOOD_MODEL_ROW.strip(), GOOD_MODEL_ROW.strip())
-        self.one_problem("widget", "twice")
-
-    def test_a_malformed_row_is_reported_not_raised(self):
-        self.registry(GOOD_MODEL_ROW.strip(), "gadget | widget/main",
-                      "gadget | | | ")
-        problems = repo_shape.formal_model_registry(self.root)
-        self.assertEqual(2, len(problems), problems)
-        for problem in problems:
-            self.assertIn(MODELS_RULE, problem)
-            self.assertIn("gadget", problem)
-
-    def test_every_problem_names_the_rule_and_the_component(self):
-        self.registry(
-            row("gadget", "widget/main", "-", "-"),
-            row("gizmo", "widget/gone", "formal/gone.tla", "-"),
-            row("sprocket", "widget/main", "formal/widget.tla",
-                "formal/GoneTrace.tla"),
-            "gap: ghost | no such thing", "gap: gizmo")
-        problems = repo_shape.formal_model_registry(self.root)
-        self.assertGreaterEqual(len(problems), 5)
-        for problem in problems:
-            self.assertIn(MODELS_RULE, problem)
-            self.assertTrue(any(name in problem for name in
-                                ("gadget", "gizmo", "sprocket", "ghost")),
-                            problem)
-
-    def test_tla_extends_reads_only_code(self):
-        self.assertEqual(
-            "gate, Json", repo_shape.tla_extends(
-                "(* EXTENDS no *)\n\\* EXTENDS no\nEXTENDS gate, Json\n"))
-        self.assertEqual("", repo_shape.tla_extends("(* EXTENDS gate *)\n"))
-
-
-class RealModelRegistryTest(unittest.TestCase):
-    """The real registry lists the components the intent names."""
-
-    REQUIRED = ("dcfs_protocol",)
-
-    def test_the_required_components_are_listed(self):
-        text = repo_shape.read(REAL["root"], MODELS_LIST)
-        for name in self.REQUIRED:
-            with self.subTest(component=name):
-                self.assertRegex(text, r"(?m)^%s \|" % name)
-
-    def test_the_gaps_have_reasons_and_name_their_evidence(self):
-        text = repo_shape.read(REAL["root"], MODELS_LIST)
-        gaps = re.findall(r"(?m)^gap: (\S+) \| (.+)$", text)
-        self.assertTrue(gaps)
-        for name, reason in gaps:
-            with self.subTest(gap=name):
-                self.assertGreaterEqual(len(reason.split()), 4, reason)
-
-    def test_the_rootfs_extractor_is_not_a_component(self):
-        # The lane image and its extractor are gone: the lane runs on the
-        # host's root (S3), so no row or gap names them.
-        text = repo_shape.read(REAL["root"], MODELS_LIST)
-        self.assertNotIn("lane_rootfs", text)
 
 
 class ShrinkOnlyMarkersTest(unittest.TestCase):
@@ -2803,7 +2439,6 @@ class RealOneCopyTest(unittest.TestCase):
 
 # One tree change per check that makes it report at least one problem.
 MUTATIONS = {
-    "guest_limit_table": lambda root: write_guest_limits(root, listed=[]),
     "repository_rules_reproducible": lambda root: write(
         root, "x/r.bzl", "r = repository_rule(implementation = f)\n"),
     "fail_takes_refusals": lambda root: write(
@@ -2815,11 +2450,6 @@ MUTATIONS = {
         root, ONE_COPY_LIST, "# known\n"),
     "bazel_through_the_gate": lambda root: write(
         root, "tools/x.sh", "#!/bin/bash\nbazel test //x\n"),
-    "formal_model_registry": lambda root: write(
-        root, MODELS_LIST, "# known\ngadget | widget/main | - | -\n"),
-    "xfstests_slow_shards": lambda root: write(
-        root, "test/qemu/guest/xfstests.xfs.slow",
-        "generic/344 light\ngeneric/761 heavier\n"),
     "ltp_overlay": lambda root: write_ltp_overlay(
         root,
         build_text=("cc_binary(\n"
