@@ -58,7 +58,7 @@ cc_test(
 # bazel build //third_party/google_styleguide:guides leaves the four guides and
 # the licence in bazel-bin/third_party/google_styleguide/ (README.md). As data
 # it also gives a tool the archive's own cppguide.html, pyguide.md and
-# shellguide.md, which tools/pinned_guides.py reads, in the runfiles directory
+# shellguide.md, which tools/pinned_guides.h reads, in the runfiles directory
 # of the archive.
 filegroup(
     name = "guides",
