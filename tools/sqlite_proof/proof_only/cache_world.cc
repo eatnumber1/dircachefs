@@ -5,14 +5,17 @@
 #include <cstdint>
 #include <optional>
 #include <random>
+#include <span>
 #include <string_view>
 #include <utility>
 
 #include "absl/base/nullability.h"
 #include "absl/random/random.h"
+#include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/time/time.h"
 #include "bedrock/proof/crucible.h"
+#include "bedrock/status.h"
 #include "dcfs/context.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/migrate.h"
@@ -51,8 +54,17 @@ bool Answers(Context &ctx, std::string_view name, LookupResult::Kind kind) {
          known->id == (kind == LookupResult::Kind::kFound ? 2 : 0);
 }
 
+// Whether both connections say of `row` what it says.
+bool BothSay(const WorldRow &row) {
+  absl::StatusOr<CachedAttr> writer = GetAttr(g_world->ctx, row.id);
+  absl::StatusOr<CachedAttr> reader = GetAttr(g_reader->ctx, row.id);
+  return writer.ok() && Is(*writer, row) && reader.ok() && Is(*reader, row);
+}
+
 bool TimesAre(const CachedAttr &attr, const WorldRow &row) {
-  if (!row.valid) return !attr.times.has_value() && !attr.btime.has_value();
+  if (row.nlink == UINT32_MAX) {
+    return !attr.times.has_value() && !attr.btime.has_value();
+  }
   return attr.times.has_value() && attr.btime.has_value() &&
          attr.times->atime == absl::TimeFromTimespec(row.times.atime) &&
          attr.times->mtime == absl::TimeFromTimespec(row.times.mtime) &&
@@ -98,11 +110,20 @@ void ProofPrefix() {
   Check(GetAttr(behind, 1).ok() && GetAttrAndHandle(behind, 1).ok() &&
             PresentName(behind, 1).ok(),
         "setup: a row");
+  // The second is refused, so that what undoes a transaction is prepared too.
+  Check(MarkAttrsUnknown(g_world->ctx, 2).ok() &&
+            !g_world->db
+                 .Transaction(
+                     []() -> absl::Status { return InternalErrorBuilder(); })
+                 .ok(),
+        "setup: a mark and an undo");
   Check(SetNegative(g_world->ctx, 1, kAbsent).ok(), "setup: a negative");
   g_reader = Opened();
   for (std::string_view name : {kPresent, kAbsent, std::string_view("yy")}) {
     CheckLookup(name, KnownOf(name), "setup: lookup");
   }
+  Check(GetAttr(g_world->ctx, 1).ok() && GetAttr(g_reader->ctx, 1).ok(),
+        "setup: a row of each");
 }
 
 Context &World() { return g_world->ctx; }
@@ -129,6 +150,19 @@ bool Is(const CachedAttr &attr, const WorldRow &row) {
          st.st_gid == row.gid && st.st_rdev == row.rdev &&
          st.st_size == row.size && st.st_blocks == row.blocks &&
          st.st_blksize == row.blksize && TimesAre(attr, row);
+}
+
+void CheckRows(std::span<const WorldRow> rows, InodeId unknown) {
+  // Two loops: the compiler makes one check of two that differ in their name
+  // alone, whose name crux then cannot read.
+  for (const WorldRow &row : rows) {
+    if (row.id != unknown) Check(BothSay(row), "another-row");
+  }
+  for (WorldRow row : rows) {
+    if (row.id != unknown) continue;
+    row.valid = false;
+    Check(BothSay(row), "its-row");
+  }
 }
 
 std::array<char, 2> AnyName() {
