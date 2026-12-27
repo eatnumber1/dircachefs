@@ -113,7 +113,9 @@ TEST_F(StyleCheckTest, APathMayHaveDotsAndRepeatedSlashes) {
 }
 
 TEST_F(StyleCheckTest, APathThatLeavesTheWorkspaceIsRefused) {
-  for (std::string_view path : {"../../a.cc", "../../../../../../../../a.cc"}) {
+  // (Of these only the last goes above the root wherever the test runs.)
+  for (std::string_view path :
+       {"../../a.cc", "../../../../../../../../a.cc", "/../a.cc"}) {
     ASSERT_OK_AND_ASSIGN(ScriptOutcome run, Check({std::string(path)}));
     EXPECT_THAT(run, Fails(absl::StrCat(path, ": not below"))) << path;
   }
