@@ -5604,6 +5604,176 @@ MEMBER_CALL_STUBS = [
     "EEET0_NS1_7VoidPtrEDpNS1_8ForwardTIT1_E4typeE",
 ]
 
+# The walks of a sync point (sync_table_stubs.cc).
+cc_library(
+    name = "sync_table_ghost",
+    hdrs = ["sync_table_ghost.h"],
+    deps = ["//dcfs:metadata_cache"],
+)
+
+cc_library(
+    name = "sync_table_stubs",
+    srcs = ["proof_only/sync_table_stubs.cc"],
+    deps = [
+        ":io_ghost",
+        ":sync_table_ghost",
+        "//dcfs:backing",
+        "//dcfs:context",
+        "//dcfs:metadata_cache",
+        "//dcfs:sync_point",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+    ],
+)
+
+# The symbols that sync_table_stubs.cc defines.
+SYNC_TABLE_STUBS = [
+    "_ZN4dcfs11StretchPastERNS_7ContextEli",
+    "_ZN4dcfs12ClearCoveredERNS_7ContextENSt3__14spanIKlLm184467440737095516" +
+    "15EEE",
+    "_ZN4dcfs12HasNewObjectERNS_7ContextERKNS_12DirtyStretchE",
+    "_ZN4dcfs14ListCoveredNewERNS_7ContextERKNS_12DirtyStretchEm",
+    "_ZN4dcfs14RecordFailuresERNS_7ContextE",
+    "_ZN4dcfs15BeginObjectSyncERKNS_7ContextE",
+    "_ZN4dcfs15ClearCoveredNewERNS_7ContextERKNS_12DirtyStretchEmNSt3__14sp" +
+    "anIKlLm18446744073709551615EEE",
+    "_ZN4dcfs16LookForHeldTimesERNS_7ContextE",
+    "_ZN4dcfs22FilesystemHasNotFailedERNS_7ContextE",
+    "_ZN4dcfs9CommitAllERNS_7ContextE",
+    "_ZN4dcfs9NextDirtyERNS_7ContextERKNS_12DirtyStretchENS_9DirtyKindE",
+    "_ZN4dcfs9SyncPoint11LookAtOtherERNS_7ContextERKNS_8DirtyRowE",
+    "_ZN4dcfs9SyncPoint11SyncWrittenERNS_7ContextERKNS_8DirtyRowE",
+    "_ZN4dcfs9SyncPoint15LookAtDirectoryERNS_7ContextERKNS_8DirtyRowE",
+    "_ZN4dcfs9SyncPoint8WriteOutERNS_7ContextERKNS_8DirtyRowE",
+]
+
+# The planted mistakes, by the first row that finds them.
+SYNC_WALKS_PLANTS = {
+    0: [
+        (
+            "a_walk_from_where_the_last_ended",
+            "a-row-not-looked-at",
+            "  after_ = 0;\n  part_ = next;\n",
+            "  part_ = next;\n",
+        ),
+        (
+            "no_end",
+            "the-point-ends",
+            "      case Looked::kNothingLeft:\n        return false;\n",
+            "      case Looked::kNothingLeft:\n        return true;\n",
+        ),
+        (
+            "a_stretch_walked_again",
+            "a-directory-passed-twice",
+            "  after_ = stretch.last;\n",
+            "  after_ = stretch.after;\n",
+        ),
+        (
+            "a_walk_of_new_objects_with_none",
+            "no-new-object-to-walk-for",
+            "      next = new_objects_ ? Part::kNewObjects : Part::kOthers;\n",
+            "      next = Part::kNewObjects;\n",
+        ),
+    ],
+    4: [
+        (
+            "a_new_object_of_an_earlier_stretch_forgotten",
+            "a-row-not-looked-at",
+            "  if (part_ == Part::kChangedDirectories && !new_objects_) {",
+            "  if (part_ == Part::kChangedDirectories) {",
+        ),
+    ],
+    6: [
+        (
+            "new_objects_made_since",
+            "new-objects-since-when",
+            "ListCoveredNew(ctx, stretch, began_.seq)",
+            "ListCoveredNew(ctx, stretch, began_.seq + 1)",
+        ),
+        (
+            "new_objects_not_counted",
+            "count",
+            "  cleared_ += static_cast<int64_t>(covered.size());\n",
+            "",
+        ),
+    ],
+    9: [
+        (
+            "the_others_before_the_new_objects",
+            "a-covered-one-left-for-later",
+            "      next = new_objects_ ? Part::kNewObjects : Part::kOthers;\n",
+            "      next = Part::kOthers;\n",
+        ),
+    ],
+    10: [
+        (
+            "a_stretch_with_none_taken_for_the_end",
+            "a-changed-directory-left-for-later",
+            "  if (stretch.is_the_rest) return",
+            "  if (stretch.is_the_rest || rows.empty()) return",
+        ),
+    ],
+    12: [
+        (
+            "an_outlived_row_left_for_the_next_step",
+            "an-outlived-row-left",
+            "  RETURN_IF_ERROR(ClearCoveredObjects(ctx));\n",
+            "  if (!more) RETURN_IF_ERROR(ClearCoveredObjects(ctx));\n",
+        ),
+        (
+            "outlived_rows_cleared_again",
+            "cleared-twice",
+            "  covered_.clear();\n",
+            "",
+        ),
+    ],
+}
+
+# The kinds and fates of a row (harness_sync_walks.cc, kCases), and those of them
+# with which a walk ends a step or loses the row, by kind.
+SYNC_WALKS_CASES = 18
+SYNC_WALKS_EVENTFUL = [2, 6, 9, 11, 12]
+
+# By the first row's, and the third's, if there is a third.
+[
+    call_proof(
+        name = "sync_walks_%d" % first +
+               ("" if third == SYNC_WALKS_CASES else "_%d" % third),
+        source = "proof_only/harness_sync_walks.cc",
+        src = "sync_point.cc",
+        defines = [
+            "FIRST=%d" % first,
+            "THIRD=%d" % third,
+        ],
+        stubs = [
+            ":member_call_stubs",
+            ":sync_table_stubs",
+        ],
+        replaced = MEMBER_CALL_STUBS + SYNC_TABLE_STUBS,
+        deps = [
+            ":sync_table_ghost",
+            "//dcfs:context",
+            "//dcfs:metadata_cache",
+            "//dcfs:sqlite",
+            "//dcfs:sync_point",
+            "@absl//absl/random",
+        ],
+        plants = SYNC_WALKS_PLANTS.get(
+            first,
+            [],
+        ) if third == SYNC_WALKS_CASES else [],
+    )
+    for first, third in [
+        (first, SYNC_WALKS_CASES)
+        for first in range(SYNC_WALKS_CASES)
+    ] + [
+        (first, third)
+        for first in SYNC_WALKS_EVENTFUL
+        for third in SYNC_WALKS_EVENTFUL
+    ]
+]
+
 # A whole sync point of one commit (sync_commit_stubs.cc).
 cc_library(
     name = "sync_commit_ghost",
