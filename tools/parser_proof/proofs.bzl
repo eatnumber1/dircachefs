@@ -15,6 +15,7 @@ its harness over the stubs of the calls (io_stubs.cc), with the paths merged.
 load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test")
 load("@bedrock//bedrock/proof:bitcode.bzl", "NOT_BUILT_NATIVELY", "bitcode", "replaced_names")
 load("@bedrock//bedrock/proof:crux.bzl", "crux_module", "crux_run", "heap_name")
+load("@bedrock//bedrock/proof:proved_test.bzl", "body_checks", "entry_of")
 load("@bedrock//bedrock/proof:verdict_test.bzl", "plant_source", "verdict_test")
 load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
 
@@ -166,7 +167,14 @@ def call_run(
         asserts = True,
         strategy = "always-merge",
         stop_at_first = False,
-        entry = None):
+        test = None):
+    """One run of crux on `source`: its main, or the body of `test`.
+
+    `test` is the "Suite.Name" of a PROVED_TEST or a PROOF.
+    """
+    if test:
+        defines = defines + ["BEDROCK_PROOF"]
+        stubs = stubs + ["@bedrock//bedrock/proof:proved_test_stubs"]
     cc_library(
         name = name + "_lib",
         srcs = [source],
@@ -203,7 +211,7 @@ def call_run(
         strategy = strategy,
         config = config,
         stop_at_first = stop_at_first,
-        entry = entry,
+        entry = entry_of(test) if test else None,
     )
 
 def _proved_header(path):
@@ -226,7 +234,7 @@ def call_proof(
         strategy = "always-merge",
         stop_at_first = False,
         deps = [],
-        entry = None,
+        test = None,
         sometimes = []):
     """A function that makes system calls, proved as it is (`source` says what).
 
@@ -256,19 +264,18 @@ def call_proof(
     unless it knows what is in it. With `stop_at_first` the canaries and the
     vacuity runs end at their first find, which must then be the one named.
 
-    `entry` is the symbol of a PROVED_TEST (proved_test.h) of `source`, a test
-    that is built here a second time; its checks are named by their text, and
-    each of `sometimes`, the text of its SOMETIMES, takes the place of the two
-    vacuity tests.
+    `test` is the "Suite.Name" of a PROVED_TEST or a PROOF of `source`
+    (bedrock/proof/proved_test.h), a test that is built here a second time; its
+    checks are named by their text, and each of `sometimes`, the text of its
+    SOMETIMES, takes the place of the two vacuity tests. The cc_test of `source`
+    depends on NAME_named (bedrock's proved_test.bzl, body_checks).
     """
     for function in not_inlined:
         # A misspelt one is ignored by clang; replaced_names checks `replaced`.
         if function not in replaced:
             fail("%s: %s is in not_inlined, not in replaced" % (name, function))
-    if entry:
-        if not sometimes:
-            fail("no `sometimes`: nothing says that the checks are reached")
-        defines = defines + ["DCFS_PROOF"]
+    if test and not sometimes:
+        fail("no `sometimes`: nothing says that the checks are reached")
     header = src.endswith(".h")
     as_it_is = defines
     if header:
@@ -286,7 +293,7 @@ def call_proof(
         deps = deps,
         asserts = asserts,
         strategy = strategy,
-        entry = entry,
+        test = test,
     )
     proved = "merged" if strategy == "always-merge" else "valid"
     verdict_test(name + "_proof_test", name, [proved])
@@ -301,7 +308,7 @@ def call_proof(
             "@bedrock//bedrock/proof:stubs_replaced_names.txt",
         ],
         env = {
-            "BESIDE": " ".join(replaced + ([] if entry else ["main"])),
+            "BESIDE": " ".join(replaced + ([] if test else ["main"])),
             "REPLACED": "$(rootpath :%s_replaced.txt)" % name,
             "WRITTEN": "$(rootpath replaced_names.txt) " +
                        "$(rootpath @bedrock//bedrock/proof:stubs_replaced_names.txt)",
@@ -309,7 +316,7 @@ def call_proof(
         deps = [":replaced_names_test_lib"],
         target_compatible_with = HOST_ONLY_COMPATIBLE,
     )
-    if entry:
+    if test:
         run = name + "_vacuity"
         call_run(
             run,
@@ -324,7 +331,14 @@ def call_proof(
             deps = deps,
             asserts = asserts,
             strategy = strategy,
-            entry = entry,
+            test = test,
+        )
+        body_checks(
+            name,
+            test,
+            ":%s_lib" % run,
+            sometimes,
+            visibility = ["//dcfs:__pkg__"],
         )
         for i, condition in enumerate(sometimes):
             verdict_test(
@@ -332,7 +346,7 @@ def call_proof(
                 run,
                 ["found", "'sometimes %s'" % condition],
             )
-    for side in ["accept", "refuse"] if not entry else []:
+    for side in ["accept", "refuse"] if not test else []:
         run = "%s_vacuity_%s" % (name, side)
         call_run(
             run,
@@ -387,7 +401,7 @@ def call_proof(
             asserts = asserts,
             strategy = strategy,
             stop_at_first = stop_at_first,
-            entry = entry,
+            test = test,
         )
         verdict_test(run + "_canary_test", run, ["found", what])
 

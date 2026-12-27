@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// The calling thread's credentials, for a PROVED_TEST (proved_test.h) of what
-// changes them. Under gtest the thread is a real one, and the kernel says
-// (real_thread_native.cc); in a proof it is the one that the stand-ins for the
-// kernel's calls keep (credential_stubs.cc).
+// The calling thread's credentials, for a PROVED_TEST
+// (bedrock/proof/proved_test.h) of what changes them. Under gtest the thread is
+// a real one, and the kernel says (real_thread_native.cc); in a proof it is the
+// one that the stand-ins for the kernel's calls keep (credential_stubs.cc).
 #ifndef TOOLS_PARSER_PROOF_REAL_THREAD_H_
 #define TOOLS_PARSER_PROOF_REAL_THREAD_H_
 
