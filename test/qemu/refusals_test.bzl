@@ -23,6 +23,7 @@ load(
     "fs_variants_refusal",
     "fs_family_of",
     "expect_hang_refusal",
+    "power_cut_refusal",
     "expected_skips_refusal",
     "guest_limit_refusal",
     "guest_margin_kind_refusal",
@@ -1093,6 +1094,20 @@ def _host_sh_env_impl(ctx):
         )
     return unittest.end(env)
 
+def _power_cut_impl(ctx):
+    env = unittest.begin(ctx)
+    refused = (
+        "qemu_cc_test(c): power_cut excludes kill_on and uml; fix: drop " +
+        "power_cut, or drop kill_on and uml (a time-travel test cuts by a " +
+        "time_travel_schedule); see test/qemu/qemu_cc_test.bzl, " +
+        "\"qemu_cc_test: power_cut\""
+    )
+    asserts.equals(env, None, power_cut_refusal("c", ["A"], None, False))
+    asserts.equals(env, None, power_cut_refusal("c", [], "WORD", True))
+    asserts.equals(env, refused, power_cut_refusal("c", ["A"], "WORD", False))
+    asserts.equals(env, refused, power_cut_refusal("c", ["A"], None, True))
+    return unittest.end(env)
+
 def _expect_hang_impl(ctx):
     env = unittest.begin(ctx)
     refused = (
@@ -1516,6 +1531,7 @@ _shard_test = unittest.make(_shard_impl)
 _host_sh_env_test = unittest.make(_host_sh_env_impl)
 _kernel_test = unittest.make(_kernel_impl)
 _expect_hang_test = unittest.make(_expect_hang_impl)
+_power_cut_test = unittest.make(_power_cut_impl)
 _qemu_test_targets_test = unittest.make(_qemu_test_targets_impl)
 _uml_shell_boots_test = unittest.make(_uml_shell_boots_impl)
 _uml_sanitizers_test = unittest.make(_uml_sanitizers_impl)
@@ -1579,6 +1595,7 @@ _TESTS = {
     "host_sh_env": _host_sh_env_test,
     "kernel": _kernel_test,
     "expect_hang": _expect_hang_test,
+    "power_cut": _power_cut_test,
     "time_travel": _time_travel_test,
     "time_travel_ext": _time_travel_ext_test,
     "qemu_test_targets": _qemu_test_targets_test,

@@ -4,7 +4,7 @@
 // exactly what the backing filesystem has, and an open that reads nothing
 // changes nothing. Directories and symlinks are read from the cache: dcfs
 // stamps their access time in its database by the relatime rule, never on the
-// backing filesystem. (After a power cut: guest/fault_power.sh's atime.)
+// backing filesystem. (After a power cut: guest/fault_power_test.cc.)
 // The comments name the checks of the shell script this replaced.
 #include <fcntl.h>
 #include <linux/fs.h>  // FS_NOATIME_FL

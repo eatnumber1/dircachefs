@@ -404,19 +404,34 @@
 //test/qemu:fault_power_kill_test_btrfs | killable_machine | runner flag --power-cut (the QEMU process is killed)
 //test/qemu:fault_power_kill_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:fault_power_kill_test_btrfs | module_dm_flakey | the modules bundle has dm_flakey
+//test/qemu:fault_power_kill_test_btrfs | module_sd_mod | the modules bundle has sd_mod
+//test/qemu:fault_power_kill_test_btrfs | module_virtio_scsi | the modules bundle has virtio_scsi
+//test/qemu:fault_power_kill_test_btrfs | scsi | the modules bundle has virtio_scsi
 //test/qemu:fault_power_kill_test_ext4 | killable_machine | runner flag --power-cut (the QEMU process is killed)
 //test/qemu:fault_power_kill_test_ext4 | module_dm_flakey | the modules bundle has dm_flakey
+//test/qemu:fault_power_kill_test_ext4 | module_sd_mod | the modules bundle has sd_mod
+//test/qemu:fault_power_kill_test_ext4 | module_virtio_scsi | the modules bundle has virtio_scsi
+//test/qemu:fault_power_kill_test_ext4 | scsi | the modules bundle has virtio_scsi
 //test/qemu:fault_power_kill_test_xfs | killable_machine | runner flag --power-cut (the QEMU process is killed)
 //test/qemu:fault_power_kill_test_xfs | module_dm_flakey | the modules bundle has dm_flakey
+//test/qemu:fault_power_kill_test_xfs | module_sd_mod | the modules bundle has sd_mod
+//test/qemu:fault_power_kill_test_xfs | module_virtio_scsi | the modules bundle has virtio_scsi
 //test/qemu:fault_power_kill_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:fault_power_kill_test_xfs | scsi | the modules bundle has virtio_scsi
 //test/qemu:fault_power_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:fault_power_test_btrfs | module_dm_flakey | the modules bundle has dm_flakey
-//test/qemu:fault_power_test_btrfs | module_loop | the modules bundle has loop
+//test/qemu:fault_power_test_btrfs | module_sd_mod | the modules bundle has sd_mod
+//test/qemu:fault_power_test_btrfs | module_virtio_scsi | the modules bundle has virtio_scsi
+//test/qemu:fault_power_test_btrfs | scsi | the modules bundle has virtio_scsi
 //test/qemu:fault_power_test_ext4 | module_dm_flakey | the modules bundle has dm_flakey
-//test/qemu:fault_power_test_ext4 | module_loop | the modules bundle has loop
+//test/qemu:fault_power_test_ext4 | module_sd_mod | the modules bundle has sd_mod
+//test/qemu:fault_power_test_ext4 | module_virtio_scsi | the modules bundle has virtio_scsi
+//test/qemu:fault_power_test_ext4 | scsi | the modules bundle has virtio_scsi
 //test/qemu:fault_power_test_xfs | module_dm_flakey | the modules bundle has dm_flakey
-//test/qemu:fault_power_test_xfs | module_loop | the modules bundle has loop
+//test/qemu:fault_power_test_xfs | module_sd_mod | the modules bundle has sd_mod
+//test/qemu:fault_power_test_xfs | module_virtio_scsi | the modules bundle has virtio_scsi
 //test/qemu:fault_power_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:fault_power_test_xfs | scsi | the modules bundle has virtio_scsi
 //test/qemu:fault_recover_btrfs_unpinned_test | drop_caches_evicts_btrfs_metadata | guest/fault_recover.sh:120 drops the caches so that the failing reads are met; btrfs keeps its metadata before 3649833a58b6 (Linux 6.16), so no read reaches the device on 6.12
 //test/qemu:fault_recover_btrfs_unpinned_test | io_counters | guest/fault_recover.sh:238 compares the disk's sectors-read counter for a verdict
 //test/qemu:fault_recover_btrfs_unpinned_test | module_btrfs | the modules bundle has btrfs

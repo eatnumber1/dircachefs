@@ -487,6 +487,7 @@ GUEST_LIMITS = {
     "//test/qemu:sibylfs_test_xfs": ("long", 166, 36.349999999999994, 147, "2026-12-19", "plain"),
     "//test/qemu:snapraid_layout_test": ("moderate", 31, 23.0, 42.2, "2026-12-19", "coverage"),
     "//test/qemu:snapraid_smoke_test": ("short", 20, 7.65, 15.6, "2026-12-19", "plain"),
+    "//test/qemu:snapshot_sh_test": ("short", 5, 5, 10, "2026-12-27", "plain"),
     "//test/qemu:sparse_copy_declined_test_btrfs": ("short", 149, 5.4, 18, "2026-12-19", "plain"),
     "//test/qemu:sparse_copy_declined_test_ext4": ("short", 149, 5.0, 15.2, "2026-12-19", "plain"),
     "//test/qemu:sparse_copy_declined_test_ext4_journal": ("short", 149, 5.0, 15.2, "2026-12-19", "plain"),

@@ -1765,8 +1765,7 @@ btrfs alike):
   completes (phase 3 records the outcome: no name is left unknown) and what is
   served equals the backing filesystem. A power cut while a rename or an
   unlink is held leaves the old names on the disk and the dirty rows in the
-  cache: the next start recovers them (`fault_power_kill_test`, `frozen_unlink`
-  and `frozen_rename`).
+  cache: the next start recovers them (`fault_power_kill_test`).
 - **A sync point** during a freeze does not block: a sync of a frozen
   filesystem returns at once (everything was flushed by the freeze), and dcfs
   makes no change of its own, which would wait for the thaw. On ext4 the rows go

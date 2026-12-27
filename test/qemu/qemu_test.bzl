@@ -799,7 +799,7 @@ def qemu_test(
             the same disk images, killing QEMU at the cut the first time (a
             real power loss) and giving the second boot's verdict; the guest
             script reads dcfs_cut=kill, dcfs_scenario= and dcfs_boot= from
-            its kernel command line (guest/fault_power.sh).
+            its kernel command line.
         checked_dcfs: boot the checking build of dcfs (:initramfs_checked)
             although the tier is large, for a large test that exercises what
             the invariant checks watch (the ACE sequences' recoveries). Not

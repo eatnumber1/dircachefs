@@ -22,7 +22,6 @@ test/qemu/guest/fault_ace.sh 475
 test/qemu/guest/fault_dcfs_lib.sh 120
 test/qemu/guest/fault_freeze.sh 313
 test/qemu/guest/fault_lib.sh 132
-test/qemu/guest/fault_power.sh 546
 test/qemu/guest/fault_recover.sh 472
 test/qemu/guest/fault_selftest.sh 130
 test/qemu/guest/init 254

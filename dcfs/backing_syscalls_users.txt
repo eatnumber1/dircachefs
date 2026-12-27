@@ -361,6 +361,12 @@
 //test/qemu:fault_lookup_test_xfs_bin
 //test/qemu:faulty_disks_test
 //test/qemu:frozen_request
+//test/qemu:fault_power_kill_test_btrfs_bin
+//test/qemu:fault_power_kill_test_ext4_bin
+//test/qemu:fault_power_kill_test_xfs_bin
+//test/qemu:fault_power_test_btrfs_bin
+//test/qemu:fault_power_test_ext4_bin
+//test/qemu:fault_power_test_xfs_bin
 //test/qemu:fault_shutdown_test_btrfs_bin
 //test/qemu:fault_shutdown_test_ext4_bin
 //test/qemu:fault_shutdown_test_xfs_bin
@@ -473,6 +479,7 @@
 //test/qemu:memory_test_btrfs_bin
 //test/qemu:memory_test_ext4_bin
 //test/qemu:memory_test_xfs_bin
+//test/qemu:snapshot_sh_test_bin
 //test/qemu:stress_checks
 //test/qemu:stress_checks_test
 //test/qemu:names_below_nfs_test_bin

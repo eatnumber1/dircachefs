@@ -348,7 +348,7 @@ on the detail:
   sync is its last kSync commit, the clean shutdown's checkpoint
   (`StopCkpt`), or the cache's durable point (an fsync of the WAL, step
   25.28b): the periodic sync point's (`CacheDurable`), which
-  `fault_power_test`'s `lag` scenario checks on real disks (a fill before
+  `fault_power_test` checks on real disks (a fill before
   the sync point survives a cut, one after it does not), and an FSYNC's or
   FSYNCDIR's before its reply (`FsyncDurable`). How old a commit
   stays losable needs a clock, which this model has not:
@@ -4835,7 +4835,7 @@ configuration; small tests):
 the second. Its links to the code: `CacheDurable` is the periodic sync
 point's durable point in `dcfs.tla` and its traces (the
 `CacheMadeDurable` event), `FsyncDurable` an FSYNC's or FSYNCDIR's;
-`fault_power_test`'s `lag` and `lagclean` scenarios cut the power on real
+`fault_power_test` cuts the power on real
 disks with a fill on each side of a periodic sync point, with a dirty set
 and without: the one before survives, the one after does not; and
 `sqlite_durability_test` judges the crash states of the durable points

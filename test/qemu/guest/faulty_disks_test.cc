@@ -83,7 +83,7 @@ void FaultyDisksTest::SetUp() {
   ASSERT_OK_AND_ASSIGN(cache_disk_,
                        FaultDisk::Wrap("fcache", "/dev/dcfs-scsi/sdd"));
   ASSERT_THAT(MountDisks(), IsOk());
-  ASSERT_THAT(Mkdir(Backing("")), IsOk());
+  ASSERT_THAT(OkIfErrno(Mkdir(Backing("")), EEXIST), IsOk());
 }
 
 void FaultyDisksTest::TearDown() {
@@ -116,9 +116,10 @@ absl::Status FaultyDisksTest::Start() {
 
 absl::Status FaultyDisksTest::HealAndStart() {
   mount_.reset();
+  // First, so that a disk that drops writes drops the unmount's too.
+  RETURN_IF_ERROR(UnmountDisks());
   RETURN_IF_ERROR(backing_disk_->Heal());
   RETURN_IF_ERROR(cache_disk_->Heal());
-  RETURN_IF_ERROR(UnmountDisks());
   RETURN_IF_ERROR(MountDisks());
   return Start();
 }

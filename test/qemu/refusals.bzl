@@ -584,6 +584,17 @@ def kernel_refusal(name, kernel, uml):
         )
     return None
 
+def power_cut_refusal(name, power_cut, kill_on, uml):
+    """Why qemu_cc_test(name, power_cut = [...]) refuses this call, or None."""
+    if power_cut and (kill_on or uml):
+        return refusal(
+            "qemu_cc_test(%s): power_cut excludes kill_on and uml" % name,
+            "drop power_cut, or drop kill_on and uml (a time-travel test " +
+            "cuts by a time_travel_schedule)",
+            "test/qemu/qemu_cc_test.bzl, \"qemu_cc_test: power_cut\"",
+        )
+    return None
+
 def expect_hang_refusal(name, kill_on, env):
     """Why qemu_cc_test(name, expect_hang = True) refuses this call, or None.
 
