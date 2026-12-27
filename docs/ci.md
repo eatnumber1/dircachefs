@@ -196,7 +196,9 @@ shard; neither is done until a `cold` run measures the shards.
   a pin change invalidates only the actions whose inputs changed; the keys
   end in the commit and fall back to the newest entry of the same job. The
   repository cache (the downloaded archives) has its own key, the hash of
-  `MODULE.bazel.lock`; the extracted repositories (13 GB) are never saved,
+  `MODULE.bazel` and `MODULE.bazel.lock`, and the `kernels` job alone saves
+  it, after it has loaded every package of the tree; the extracted
+  repositories (13 GB) are never saved,
   except the extracted LLVM toolchain (`@dcfs_llvm`, 0.58 GB compressed),
   whose unpacking took 3 to 8 minutes per job: it has its own key (the hash
   of `MODULE.bazel`, the lock file, `.bazelversion` and `third_party/llvm/*`),

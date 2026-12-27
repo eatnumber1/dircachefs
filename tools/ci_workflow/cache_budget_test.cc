@@ -136,7 +136,7 @@ TEST(FixedCachesTest, NoCacheSaveRunsOnAPullRequest) {
     EXPECT_THAT(step.condition, HasSubstr("github.event_name == 'push'"))
         << step.job << ": " << step.name;
   }
-  EXPECT_GT(saves, 20);
+  EXPECT_GT(saves, 10);
 }
 
 TEST(LlvmRestoreTest, AChangedKeyRestoresTheNewestOlderToolchain) {
@@ -164,12 +164,27 @@ TEST(RepositoryCacheTest, ABadWorkflowIsRejected) {
   std::string text = FileOf(kCi);
   constexpr std::string_view kDrop =
       "Leave the LLVM release archive out of the repository cache";
+  constexpr std::string_view kLoad = "Load every package of the tree";
   for (const std::string &broken : {
            // A save that ignores a failed drop.
            Edited(text, {.old_text = " && steps.repodrop.outcome == 'success'",
                          .new_text = ""}),
            WithoutStep(text, kDrop),
            Edited(text, {.old_text = "        id: repodrop\n", .new_text = ""}),
+           // A save of what the job happened to download.
+           WithoutStep(text, kLoad),
+           Edited(text, {.old_text = " && steps.repoload.outcome == 'success'",
+                         .new_text = ""}),
+           Edited(text, {.old_text = "        id: repoload\n", .new_text = ""}),
+           Edited(text, {.old_text = StepText(text, kLoad),
+                         .new_text = Edited(
+                             StepText(text, kLoad),
+                             {.old_text = "        continue-on-error: true\n",
+                              .new_text = ""})}),
+           // A key that a new archive does not change.
+           Edited(text, {.old_text = "hashFiles('MODULE.bazel', "
+                                     "'MODULE.bazel.lock') }}\n",
+                         .new_text = "hashFiles('MODULE.bazel.lock') }}\n"}),
            Edited(text, {.old_text = R"(exec "$RUNNER_TEMP/drop_llvm_archive")",
                          .new_text = "true"}),
            Edited(text, {.old_text = "bazel-repo-v2-${{",
@@ -186,6 +201,29 @@ TEST(RepositoryCacheTest, ABadWorkflowIsRejected) {
   }
 }
 
+TEST(RepositoryCacheTest, OnlyTheJobThatLoadsTheTreeSavesIt) {
+  std::string text = FileOf(kCi);
+  std::string save = StepText(text, "Save the repository cache");
+  Workflow broken = CiEditedFrom(
+      "coverage",
+      {.old_text = "      - name: Upload test logs\n",
+       .new_text = absl::StrCat(save, "      - name: Upload test logs\n")});
+  EXPECT_THAT(RepositoryCacheProblems(broken, /*saves=*/true),
+              Contains(HasSubstr("job coverage saves the repository cache")));
+}
+
+TEST(RepositoryCacheTest, EveryCommandOfBazelUsesTheCache) {
+  std::string prepare = FileOf(kPrepare);
+  EXPECT_THAT(RepositoryOptionProblems(prepare), IsEmpty());
+  for (std::string_view option :
+       {"--repository_cache", "--repo_contents_cache"}) {
+    EXPECT_THAT(RepositoryOptionProblems(Edited(
+                    prepare, {.old_text = absl::StrCat("common ", option),
+                              .new_text = absl::StrCat("build ", option)})),
+                ElementsAre(HasSubstr(option)));
+  }
+}
+
 // At the end of a job the runner may be too full for a build, so the drop runs
 // a program that is there already.
 TEST(RepositoryCacheTest, TheProgramOfTheDropIsBuiltBeforeTheTests) {
@@ -195,11 +233,15 @@ TEST(RepositoryCacheTest, TheProgramOfTheDropIsBuiltBeforeTheTests) {
       "does not build the program of the drop before its tests";
   std::string built = StepText(text, kBuild);
   std::string without = WithoutStep(text, kBuild);
-  std::string late = WithStepAfter(JobBlock(WorkflowOf(kCi), "reproducible"),
-                                   kBuild, "Reproducible build");
+  std::string late = Edited(
+      text, {.old_text = built,
+             .new_text = absl::StrCat(
+                 "      - name: Test\n"
+                 "        run: tools/bazel run //tools:ci_test_driver -- x\n",
+                 built)});
   for (const std::string &broken : {
            without,
-           absl::StrCat("jobs:\n  reproducible:\n", late),
+           late,
            Edited(text, {.old_text = built,
                          .new_text = Edited(
                              built, {.old_text = "github.event_name == 'push'",
