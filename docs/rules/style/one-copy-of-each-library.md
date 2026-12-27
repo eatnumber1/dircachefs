@@ -30,7 +30,7 @@ and host tools are outside it until the repository links against them
 something that we already use without linking (LLVM is today's example),
 then the rule starts applying to the dependency.").
 
-`repo_shape.one_copy_of_each_library` counts the providers of each
+`one_copy_of_each_library` of `//tools/repo_shape` counts the providers of each
 library: the modules `MODULE.bazel.lock` selects (transitive ones too), the
 `http_archive` and `http_file` pins of `MODULE.bazel`, the toolchain tarball
 and its Debian source packages, and what a provider bundles (Tcl's own zlib).

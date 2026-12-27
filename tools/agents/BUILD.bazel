@@ -102,25 +102,6 @@ py_test(
     ],
 )
 
-# The follow-up rows' reader, which //tools:repo_shape still imports (the
-# exceptions' `closes` check). Kept for that, not as process tooling.
-py_library(
-    name = "followups_lib",
-    srcs = ["followups.py"],
-    imports = ["."],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
-    visibility = ["//tools:__pkg__"],
-)
-
-py_test(
-    name = "followups_test",
-    size = "small",
-    timeout = "short",
-    srcs = ["followups_test.py"],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
-    deps = [":followups_lib"],
-)
-
 # Every test of the package: a root of //tools:test_graph (tools/test_roots.bzl).
 test_suite(
     name = "every_test",

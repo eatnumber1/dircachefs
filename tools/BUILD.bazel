@@ -857,12 +857,7 @@ py_library(
     name = "repo_shape_lib",
     srcs = ["repo_shape.py"],
     imports = ["."],
-    deps = [
-        ":banned_symbols_lib",
-        "//tools/agents:followups_lib",
-        # one_copy_of_each_library reads the pins with the SBOM's parsers.
-        "//tools/sbom:sbom_lib",
-    ],
+    deps = [":banned_symbols_lib"],
 )
 
 # Known-bad input of the approved_settings self-check: an Abseil flag and an
@@ -971,7 +966,6 @@ py_test(
         ":repo_shape_fds_never_paths.txt",
         ":repo_shape_libraries.txt",
         ":repo_shape_models.txt",
-        ":repo_shape_one_copy.txt",
         "//:AGENTS.md",
         "//dcfs:main.cc",
         "//:MODULE.bazel",
@@ -3172,7 +3166,10 @@ cc_library(
     name = "module_file",
     srcs = ["module_file.cc"],
     hdrs = ["module_file.h"],
-    visibility = ["//tools/sbom:__pkg__"],
+    visibility = [
+        "//tools/repo_shape:__pkg__",
+        "//tools/sbom:__pkg__",
+    ],
     deps = [
         "//bedrock:status",
         "@absl//absl/algorithm:container",
@@ -6845,6 +6842,7 @@ TREE_CHECKS = [
     "//tools/repo_shape:list_checks_test",
     "//tools/repo_shape:ltp_checks_test",
     "//tools/repo_shape:model_checks_test",
+    "//tools/repo_shape:one_copy_checks_test",
     "//tools/repo_shape:python_checks_test",
     "//tools/repo_shape:refusal_checks_test",
     "//tools/repo_shape:repository_rule_checks_test",

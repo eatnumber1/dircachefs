@@ -23,10 +23,12 @@ absl::btree_map<std::string, std::string> CleanTree() {
                                 "guest_shell_lines",
                                 "kernel_citations",
                                 "kernel_pins",
+                                "libraries",
                                 "line_citations",
                                 "long_lines",
                                 "markdown_form",
                                 "non_ascii",
+                                "one_copy",
                                 "python_files",
                                 "shell_absent_defaults",
                                 "shell_files",
@@ -75,7 +77,23 @@ style_findings_here()
 )
 style_findings_here()
 )py");
+  files["MODULE.bazel"] = kLicence;
+  files["MODULE.bazel.lock"] = R"({"registryFileHashes": {}})";
+  files["tools/sbom/pins.json"] =
+      R"({"shipped": {}, "toolchain_runtime": {}, "shipped_debs": {},
+          "bazel_dep": {}, "repository": {}, "script": {}, "build_only": {}})";
+  for (std::string_view empty :
+       {"dcfs/shipped_deps.txt", "third_party/debian/debs.lock",
+        "third_party/debian/trixie_guest.lock",
+        "third_party/debian/trixie_host.lock",
+        "third_party/debian/trixie_python.lock",
+        "third_party/debian/trixie_xfstests.lock",
+        "third_party/debian/trixie_xfstests_build.lock",
+        "tools/sbom/debian_sources.tsv"}) {
+    files[empty] = "";
+  }
   files["third_party/ltp/stub.cc"] = absl::StrCat("//", kLicence.substr(1));
+  files["third_party/debian/README.md"] = "";
   files["third_party/ltp/README.md"] =
       "fcntl15 (the parent closes only `fd[0]`, and both regions are "
       "re-lockable before `fd[1]` closes, but\nregion two stays locked in a "

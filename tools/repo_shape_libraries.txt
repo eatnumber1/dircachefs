@@ -1,5 +1,5 @@
 # Which library each pin supplies, and whether the repository links or loads
-# it. tools/repo_shape.py, one_copy_of_each_library
+# it. //tools/repo_shape, one_copy_of_each_library
 # (docs/rules/style/one-copy-of-each-library.md: russ, 2026-10-24: "Our
 # repository should have at most one copy of any library, to avoid diamond
 # dependency problems like this"; scope, russ, 2026-10-24: "Linked/loaded
@@ -43,8 +43,8 @@
 # product could link an outside module and the check would stay green) is as
 # of that query.
 #
-# The inventory (library_copies in tools/repo_shape.py, and what
-# docs/plan/notes/llvm-from-source-2026-10-24.md section 4 surveyed) is the
+# The inventory (what docs/plan/notes/llvm-from-source-2026-10-24.md section 4
+# surveyed) is the
 # libraries here with more than one provider, whatever the universe.
 # shrink-only: no
 

@@ -1,6 +1,6 @@
 # The libraries that have more than one linked provider today, each with its
 # reason and the open row or plan step that removes the copy.
-# tools/repo_shape.py, one_copy_of_each_library
+# //tools/repo_shape, one_copy_of_each_library
 # (docs/rules/style/one-copy-of-each-library.md).
 #
 # FORMAT, one row per library:

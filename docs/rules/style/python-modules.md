@@ -20,5 +20,5 @@ of a Python module must return the exit code.
 <!-- background -->
 
 A module docstring says what the file does and its plan step
-(`tools/sbom/sbom.py:1`); `argparse` for a command line; `main(argv)`
+(`tools/repo_shape.py` has one); `argparse` for a command line; `main(argv)`
 returns the exit code, called as `sys.exit(main(sys.argv[1:]))`.

@@ -144,6 +144,8 @@ absl::btree_map<std::string, Fault> Faults() {
        {.path = "dcfs/a.cc", .text = "absl::node_hash_map<int, int> by_id;\n"}},
       {"nodiscard_on_status",
        {.path = "dcfs/a.h", .text = "[[nodiscard]] absl::Status f();\n"}},
+      {"one_copy_of_each_library",
+       {.path = "dcfs/shipped_deps.txt", .text = "mystery+\n"}},
       {"project_prefix", {.path = "dcfs/a.h", .text = "DcfsThing f();\n"}},
       {"python_frozen", {.path = "tools/a.py", .text = ""}},
       {"refusal_clause",
