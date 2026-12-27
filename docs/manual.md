@@ -482,10 +482,7 @@ details.
 ### Running under systemd
 
 dcfs mounts from `/etc/fstab` like any other filesystem, with or without
-systemd: the filesystem type is `dcfs`, SOURCE is the first field, and the
-options are mount options. There is no unit file to install and no service
-that runs dcfs in the foreground; the daemon forks away from `mount.dcfs`
-and `umount` ends it.
+systemd. There is no unit file to install.
 
 ```text
 # SOURCE          MOUNTPOINT     TYPE  OPTIONS                                                                                             DUMP PASS
@@ -495,152 +492,101 @@ UUID=aaaa-aaaa    /srv/raw/data  ext4  defaults                                 
 /mnt/disk         /mnt/fast      dcfs  nofail,cache_db=/var/lib/dcfs/fast.db                                                                 0 0
 ```
 
-- **`cache_db` is required** on every line, one database per mount
-  (never shared: dcfs refuses a second instance on a database that is in
-  use). The database's directory is created mode 0700 if it does not exist,
-  but only that one level, and on whatever filesystem holds it at that
-  moment: if the cache lives on a filesystem of its own, mount that first.
-- **Options**: `defaults`, `rw`, `noauto`, `nofail`, `_netdev` and `x-*`
-  options are accepted, since mount(8) adds or reads them itself; any other
-  native option is an error, because dcfs makes no underlying mount to give it
-  to. `ro` makes the dcfs mount read-only.
-- **The sixth field** (the fsck pass): dcfs only checks its cache database; it
-  runs no checker on the backing filesystem (there is no device: dcfs serves a
-  directory). **Use `0` on the dcfs line under systemd**: its generator makes
-  `systemd-fsck@` units for device paths only, and a dcfs SOURCE is a directory,
-  so systemd runs no fsck for a dcfs line whatever the field says (checked at
-  boot in the systemd guest, `mount_dcfs_systemd_test`); run `fsck.dcfs` by hand
-  when you want the cache database checked. util-linux `fsck -A` does run
-  `fsck.dcfs` for a dcfs line with a non-zero field, on the directory (it
-  reports that there is no device to check and checks the cache database);
-  `fsck -A -N` lists it (same test). Only systemd and util-linux `fsck -A` are
-  tested. See [Checking a dcfs filesystem](#checking-a-dcfs-filesystem).
-- **Put `nofail` on every dcfs line.** A dcfs start refuses for many reasons
-  (a missing cache directory, a cache database in use, a backing that is
-  not there), and a mount that `local-fs.target` requires and that fails
-  sends the machine to emergency mode at boot. With `nofail` the machine
-  boots without that mount, so alert on the failure instead: an
-  `OnFailure=` drop-in on the mount unit
-  (`systemctl edit data.mount`: `[Unit]` and `OnFailure=notify-me.service`,
-  a unit of yours that mails or pages) fires when the start fails.
-  Whatever depends on the mount (a service with `RequiresMountsFor=`) is
-  then not started either, which is what you want.
-- **A line is a mount**: `mount /data`, `umount /data`, `mount -a` and
-  `umount -R /data` work as for any fstab entry, and `mount /data` takes
-  the line's options. Write absolute paths in the line.
+- **Each line needs a `cache_db` of its own.** dcfs creates the database's
+  directory if it is missing, but only that one level, on whatever is mounted
+  there at that moment. If the cache is on a filesystem of its own, mount that
+  first.
+- **Options**: `defaults`, `rw`, `noauto`, `nofail`, `_netdev` and `x-*` are
+  accepted besides dcfs's own (see "Options"). Write absolute paths.
+- **Put `nofail` on every dcfs line.** Otherwise a mount that fails, as for a
+  cache database in use or a backing that is not there, sends the machine to
+  emergency mode at boot. With `nofail` it boots without the mount, so alert on
+  the failure: an `OnFailure=` drop-in on the mount unit
+  (`systemctl edit data.mount`: `[Unit]` and `OnFailure=notify-me.service`, a
+  unit of yours that mails or pages) fires when the start fails. A service with
+  `RequiresMountsFor=` is then not started either.
+- **The sixth field** (the fsck pass): use `0`. systemd runs no fsck for a dcfs
+  line whatever the field says, since SOURCE is a directory, so run `fsck.dcfs`
+  by hand. util-linux `fsck -A` does run it for a non-zero field. See [Checking
+  a dcfs filesystem](#checking-a-dcfs-filesystem).
 
 **Network backings are not supported yet.** dcfs refuses to start on an NFS (or
 other network) backing. Support for NFS is planned;
 [NFS as a source](nfs-source.md) says what it will need.
 
-**Without systemd**, `mount -a` (from the init scripts, or by hand) mounts
-the lines in file order, so put parents before the children mounted inside
-them. Restart one instance with `umount /data/sub && mount /data/sub`
-(`umount` returns when the daemon has let go of its cache database, if
-`umount.fuse` is installed; `umount -c /data/sub` always does, see
-[Installing](#installing)); unmount a tree with `umount -R /data`.
+**Without systemd**, `mount -a` mounts the lines in file order, so put parents
+before the children mounted inside them. Restart one instance with
+`umount /data/sub && mount /data/sub`. `umount -c /data/sub` always returns only
+when the daemon has let go of its cache database; plain `umount` needs the
+`umount.fuse` link for that (see [Installing](#installing)). Unmount a tree with
+`umount -R /data`.
 
-**With systemd**, `systemd-fstab-generator` turns each line into a mount unit at
-boot and at `systemctl daemon-reload`;
-`systemd-escape -p --suffix=mount /data/sub` prints a unit's name
-(`data-sub.mount`). The unit is finished when `mount.dcfs` exits, which it does
-once dcfs answers the kernel's first request, so units that depend on the mount
-start when dcfs is serving. A mount unit requires and orders after the mount
-units of the directories above its mount point, so parents mount first and
-stopping a parent stops its children. systemd does not see what a line needs
-besides its mount point: a SOURCE that is itself a mount, and a cache database
-on another filesystem, need `x-systemd.requires-mounts-for=` on the line (for
+**With systemd**, each line becomes a mount unit at boot and at
+`systemctl daemon-reload`; `systemd-escape -p --suffix=mount /data/sub` prints
+its name (`data-sub.mount`). Units that depend on the mount start once dcfs is
+serving. systemd mounts parents first and stops children with their parent, but
+does not see what else a line needs: name a SOURCE that is itself a mount, and a
+cache database on another filesystem, with `x-systemd.requires-mounts-for=` (for
 example `x-systemd.requires-mounts-for=/var/lib/dcfs`). Restart one instance
-with `systemctl restart data-sub.mount`: systemd calls a mount unit stopped when
-`umount` returns, and `umount.fuse.dcfs` returns when the daemon has exited,
-having let go of its cache database first, so the start finds the cache database
-free. A daemon killed by systemd's stop timeout may leave it locked for an
-instant longer (see [Limitations](limitations.md)).
+with `systemctl restart data-sub.mount`. After a daemon that systemd's stop
+timeout killed, the start may find the cache database still locked for an
+instant (see [Limitations](limitations.md)).
 
 A mount that fails prints its message on the standard error of whatever ran
-`mount` (the journal, under systemd) and exits with a status from the list
-under [Usage](#usage); the mount unit then fails with it, and nothing is left
-mounted.
+`mount` (the journal, under systemd), exits with a status from [Usage](#usage),
+and leaves nothing mounted.
 
 ### Responsibilities of the administrator
 
 dcfs trusts what it has cached, so the setup has to keep it true.
 
-- **Each instance has exclusive access to what it serves.** Nothing else
-  writes to the backing tree: no other writer on the machine, nothing writing
-  to a network export from elsewhere, and no second dcfs over the same
-  objects (instances on different filesystems are fine; two on one
-  directory, or on overlapping directories of one filesystem, are not).
-  dcfs does not try to detect overlapping instances, except that it will
-  not open a cache database that another dcfs holds. Mounting dcfs over its
-  source (see above) keeps local writers honest. A directory of SOURCE's
-  root whose raw path is bound over its name in the dcfs mount, and named
-  in `mountpoints`, is outside dcfs's cache, and a tool may change it
-  natively: see "Binding a raw directory over its name" in [Instances,
-  trees and boundaries](#instances-trees-and-boundaries).
+- **Give each instance exclusive access to what it serves.** Nothing else may
+  write to the backing tree: no other program on the machine, nothing from
+  another one, and no second dcfs over the same or an overlapping directory,
+  which dcfs does not detect. Mounting dcfs over its source (above) keeps local
+  writers out. The one exception is a directory named in `mountpoints` whose raw
+  path is bound over its name: see "Binding a raw directory over its name" in
+  [Instances, trees and boundaries](#instances-trees-and-boundaries).
 - **Out-of-band changes are unsupported.** If one happens anyway, see
-  [Operations](#operations).
-- **The cache database is yours to place and protect**: on a local SSD
-  filesystem that supports SQLite's WAL mode, not on the backing disks, with
-  a directory only root can read (dcfs checks the permissions and warns).
-  A database belongs to one instance: dcfs refuses one built for a different
-  filesystem or source directory.
-- **Mount order and dependencies**: parents before children, the cache's
-  filesystem before the instance (above).
-- **Why dcfs runs as root and refuses otherwise**: FUSE passthrough and the
-  filesystem-identity ioctls need `CAP_SYS_ADMIN`, `open_by_handle_at` needs
-  `CAP_DAC_READ_SEARCH`, and serving each caller with that caller's credentials
-  needs `setfsuid`, `setfsgid` and `setgroups`. `mount.dcfs` as a normal user
-  exits with status 1 and says so; fstab's `user` option cannot work.
-- **NFS**: see [Exporting over NFS](#exporting-over-nfs).
+  [After an out-of-band change](#after-an-out-of-band-change).
+- **Place and protect the cache database**: on a local SSD, not on the backing
+  disks, in a directory only root can read. It belongs to one instance: dcfs
+  refuses one made for a different filesystem or source directory.
+- **Order the mounts**: parents before children, the cache's filesystem before
+  the instance.
 
 ### Exporting over NFS
 
-nfsd can reach the mount (dcfs always mounts with `allow_other`), and a FUSE
-filesystem is not stored on a device, so its export names an explicit `fsid=`
-(`exports(5)`, option `fsid=`; every export in `test/qemu/guest/nfs.sh` does);
-each exported dcfs mount needs its own. An `/etc/exports` line:
+Export the dcfs mount point itself, and give each exported dcfs mount an `fsid=`
+of its own (exports(5)), since a FUSE filesystem has no device:
 
 ```text
 /mnt/media  192.168.1.0/24(rw,fsid=1,no_subtree_check)
 ```
 
-Exporting the dcfs mountpoint directly is recommended.
-
-**Binds over dcfs need `crossmnt`.** When the administrator has bound a
-btrfs subvolume or another filesystem over a name of the dcfs mount (see
-[Instances, trees and boundaries](#instances-trees-and-boundaries)), knfsd
-shows a client what dcfs itself serves there unless the export has
-`crossmnt`: the stub of the subvolume (reads of it fail with an error the
-client prints as `Unknown error 524`) or the directory the other filesystem
-covers, not what is bound. With it the client sees the bound filesystems:
+**Binds over dcfs need `crossmnt`.** Without it a client does not see what you
+bound over a name of the dcfs mount, but what dcfs has there: the covered
+directory, or a btrfs subvolume's stub, whose reads fail with
+`Unknown error 524`. `crossmnt` shows a bound filesystem to every client the
+export names:
 
 ```text
 /mnt/btrfs.cached  192.168.1.0/24(rw,fsid=1,no_subtree_check,crossmnt)
 ```
 
-(`crossmnt` shows a bound filesystem to every client the export names;
-the alternative is one export of each bound path with an `fsid=` of its own,
-and NFSv3 clients also need `nohide` on each such child export.)
-`test/qemu/guest/deployment_systemd.cc` runs this layout from `/etc/fstab`
-under systemd, through a clean reboot and a power cut.
+The alternative is one export of each bound path with an `fsid=` of its own.
+NFSv3 clients also need `nohide` on each of these.
 
-NFS clients keep their handles across dcfs restarts. When the export path
-is the dcfs mountpoint itself, restarting an instance (unmounting and mounting
-it again) only requires flushing the export cache afterwards:
+**After a restart of dcfs**, flush the export cache. Until then nfsd answers
+`EIO`, as for any filesystem that is unmounted and mounted again. Clients keep
+their handles:
 
 ```bash
 sudo exportfs -f
 ```
 
-nfsd's export cache holds a reference to the old mount and answers `EIO`
-until it is flushed. This is ordinary NFS administration for any
-filesystem that is unmounted and remounted under an export.
-
-If you instead export a bind mount of the dcfs mountpoint, `exportfs -f`
-alone is not enough: the bind mount keeps the dead FUSE superblock alive,
-and knfsd serves `EIO` until the bind mount is remade on the new superblock.
-The restart order for a bind-mounted export must be:
+If you export a bind mount of the dcfs mount point instead, it keeps the dead
+mount alive and has to be made again too:
 
 1. Unexport the bind directory (`sudo exportfs -u <client>:<bind-path>`).
 2. Unmount the bind mount (`sudo umount <bind-path>`).
@@ -650,13 +596,10 @@ The restart order for a bind-mounted export must be:
 6. Re-export the directory (`sudo exportfs -r` or `sudo exportfs -a`).
 7. Flush the export cache (`sudo exportfs -f`).
 
-If the cache database is deleted, handles held by NFS clients become stale
-(`ESTALE`); they never resolve to a different file. A client that holds the
-file open and has run its state recovery logs
-`state recovery failed for open file ..., error = -116` (the `ESTALE`);
-its next read then fails `ESTALE` if it revalidates the file first and
-`EBADF` if not (the Linux NFS client's answer to an open whose reclaim
-failed). A read that comes before the recovery gets `ESTALE`.
+**If the cache database is deleted**, the clients' handles become stale. They
+fail with `ESTALE`, or `EBADF` for a file that a client holds open and could not
+recover (it logs `state recovery failed for open file ..., error = -116`). They
+never reach a different file.
 
 ### Shutdown, crashes and restarts
 
