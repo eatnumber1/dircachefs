@@ -42,12 +42,13 @@
 // Assumed, by reading dcfs: a file open for writing, or a removed object whose
 // row is back, has its hold's row; fewer than 2^30 opens.
 //
-// Not covered: Context::unmarked_holds after the release; other files' opens in
-// the same tables (of the written ones that have a descriptor only the count is
-// there); the opens that a dead connection leaves (EndOpensNoProgramHas); an
-// unlinked file whose row could not be read, which stays; another id than this
-// one, whose hash crux would have to follow; that each stub is what its
-// function does.
+// Not covered: a file on NFS whose last name became one of the client's own
+// (Context::hidden_files); Context::unmarked_holds after the release; other
+// files' opens in the same tables (of the written ones that have a descriptor
+// only the count is there); the opens that a dead connection leaves
+// (EndOpensNoProgramHas); an unlinked file whose row could not be read, which
+// stays; another id than this one, whose hash crux would have to follow; that
+// each stub is what its function does.
 
 #include <linux/stat.h>
 
