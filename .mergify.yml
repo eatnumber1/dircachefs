@@ -6,12 +6,11 @@
 # this file from main, so a pull request can't change the rules it is submitted
 # by.
 #
-# No batch_size: Mergify's Open Source plan has no batches. With parallel
-# checks, the second pull request in the queue is tested on top of the first
-# while the first is still being tested, and BuildBuddy's cache serves what the
-# two have in common.
+# Pull requests that wait together are tested together, in a batch. If a batch
+# fails, Mergify splits it to find the pull request at fault. With parallel
+# checks, the next batch is tested on top of the first while the first is still
+# being tested, and BuildBuddy's cache serves what the two have in common.
 merge_queue:
-  mode: serial
   # Each check uses most of the executors for a while, so the check of a third
   # pull request would wait for them.
   max_parallel_checks: 2
@@ -19,6 +18,7 @@ merge_queue:
 
 merge_protections_settings:
   # A pull request with this label enters the queue once queue_conditions hold.
+  # This works only while Merge Protections is on in Mergify's dashboard.
   # Never `true` or a list without the label: that would submit each pull
   # request whose check passes, whether or not anybody reviewed it.
   auto_merge_conditions:
@@ -29,6 +29,9 @@ queue_rules:
     # Each commit of the pull request is submitted as a commit of its own, in
     # one line.
     merge_method: rebase
+    # The most pull requests of a batch. It starts with fewer if no more come
+    # within 30 seconds of the first (batch_max_wait_time's default).
+    batch_size: 4
     queue_conditions:
       - base = main
       - -draft
