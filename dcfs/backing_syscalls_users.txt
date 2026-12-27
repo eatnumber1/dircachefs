@@ -441,6 +441,9 @@
 //dcfs/testonly:syscalls_extra_test_bin
 //test/qemu:combined_link_test
 //test/qemu:link_test_wire
+//test/qemu:memory_test_btrfs_bin
+//test/qemu:memory_test_ext4_bin
+//test/qemu:memory_test_xfs_bin
 //test/qemu:names_below_nfs_test_bin
 //test/qemu:names_below_test_btrfs_bin
 //test/qemu:names_below_test_ext4_bin

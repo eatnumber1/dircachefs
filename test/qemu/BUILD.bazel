@@ -188,7 +188,6 @@ GUEST_BIN = {
     "kernel_oops": ":kernel_oops",
     "quiet_kernel": ":quiet_kernel",
     "mem_sampler": ":mem_sampler",
-    "memory_verdicts": ":memory_verdicts",
     "drop_caches": ":drop_caches",
     "dcfs_bench": "//bench:dcfs_bench",
     "fsstress": "@xfstests//:fsstress",
@@ -1587,7 +1586,7 @@ cc_test(
 )
 
 # The program guest/lib.sh's drop_caches runs, statically linked as
-# :memory_verdicts is.
+# :cost_report is.
 cc_binary(
     name = "drop_caches",
     testonly = 1,
@@ -2416,7 +2415,7 @@ cc_test(
     ],
 )
 
-# What guest/memory.sh says of its measurements (guest/memory_verdicts.h): a
+# What memory_test says of its measurements (guest/memory_verdicts.h): a
 # pure function of the numbers, so that a host test gives it made-up ones.
 cc_library(
     name = "memory_verdicts_lib",
@@ -2435,28 +2434,6 @@ cc_test(
     deps = [
         ":memory_verdicts_lib",
         "@googletest//:gtest_main",
-    ],
-)
-
-# The program guest/memory.sh runs after its measurements
-# (/bin/memory_verdicts), statically linked as :cost_report is.
-cc_binary(
-    name = "memory_verdicts",
-    testonly = 1,
-    visibility = ["//visibility:public"],
-    srcs = ["guest/memory_verdicts_main.cc"],
-    features = select({
-        "//tools/build_settings:asan_build": [],
-        "//tools/build_settings:ubsan_build": [],
-        "//tools/build_settings:msan_build": [],
-        "//conditions:default": ["fully_static_link"],
-    }),
-    linkopts = ["-Wl,--strip-all"],
-    deps = [
-        ":memory_verdicts_lib",
-        "//bedrock:span_of",
-        "@absl//absl/strings",
-        "@absl//absl/strings:str_format",
     ],
 )
 
@@ -3715,6 +3692,7 @@ qemu_cc_test(
     "atime_test",
     "copy_test",
     "handles_test",
+    "memory_test",
     "names_random_test",
     "names_test",
     "passthrough_test",
@@ -8266,7 +8244,7 @@ cc_library(
 
 # Phase 10: the idle test (backing device I/O counters stay at zero while a
 # warm dcfs does only what a quiet server does) and the memory test (RSS
-# after find, and after drop_caches) -- see guest/idle.sh, guest/memory.sh.
+# after find, and after drop_caches) -- see guest/idle.sh and memory_test.
 # idle_short is the medium tier, idle_long large. The memory
 # disk is sparse and big enough for 100000 ext4 inodes (the host mkfs's
 # default one inode per 16 KiB).
@@ -8309,50 +8287,71 @@ qemu_test(
     uml_sanitizers = True,
 )
 
-qemu_test_matrix(
-    name = "memory_test",
-    disks = [("vdb", "ext4", "2G")],
-    guest_script = "guest/memory.sh",
+# dcfs's resident memory after a find over a large tree and after the kernel
+# forgets it. What ships is what is measured: the checking build's own memory
+# would be in the numbers.
+[qemu_cc_test(
+    name = "memory_test_" + suffix,
+    size = "medium",
+    srcs = ["guest/memory_test.cc"],
+    # ASan: peak 480 (ext4) to 594 (xfs) MiB on 2026-12-10, all with
+    # reclaim_scans=0, for the shell script it replaced.
+    asan_mem = 896,
+    data = ["//tools/base:testutil"],
+    dcfs = "//dcfs:main_static",
+    disks = [fs_disk(("vdb", fstype, "2G"), journal)],
+    # Twenty ASan runs: the first half added 5968 to 6288 KiB, the second 608
+    # to 3852, in allocator steps; the half bound failed three. Ten plain runs
+    # added 544 or 548 KiB every time.
     expected_skips_asan = {
-        "bytes-per-inode": (
+        "MemoryTest.AFileThatTheKernelReferencesCostsLittle": (
             "ASan: bytes per entry depend on the allocator, not asserted"
         ),
-        # Twenty ASan runs: the first half added 5968 to 6288 KiB, the
-        # second 608 to 3852, in allocator steps; the half bound failed
-        # three. Ten plain runs added 544 or 548 KiB every time.
-        "second-tree": (
+        "MemoryTest.TheMemoryOfForgottenFilesIsUsedAgain": (
             "ASan: the halves' growth moves in allocator steps, not asserted"
         ),
     },
     # MemorySanitizer's shadow and origins change the daemon's own memory: 351
-    # bytes per entry against the limit 256 (measured). The other verdicts of
-    # the test are asserted under msan; the growth of the halves is not.
+    # bytes per entry against the limit 256 (measured).
     expected_skips_msan = {
-        "bytes-per-inode": (
+        "MemoryTest.AFileThatTheKernelReferencesCostsLittle": (
             "MSan: bytes per entry include the shadow, not asserted"
         ),
-        "second-tree": (
+        "MemoryTest.TheMemoryOfForgottenFilesIsUsedAgain": (
             "MSan: the halves' growth moves with the shadow, not asserted"
         ),
     },
-    # What ships is what is measured (step 26.2): the checking build's full
-    # check at startup fills SQLite's page cache before the first find, and
-    # its per-request sets add to the heap, which the RSS ratios would count
-    # (measured: second-tree failed, 1108 KiB against 764).
-    plain_dcfs = True,
-    # Sized by reclaim_scans=0 (guest/memory.sh's require_no_reclaim), not by
+    # Sized by reclaim_scans=0 (NothingReclaimed in the test), not by
     # peak_used: the page cache of the tree's disk and the dentry and inode
     # slab of a find fill the guest to its limit, and kswapd evicts what the
-    # test measures. Measured (7.4b), the least RAM with no reclaim:
-    # plain 576 (xfs; ext4 and btrfs 512), ASan 768 (xfs; btrfs 576 reclaims),
-    # UBSan between 640 and 704 (xfs). Plus one 64 MiB step.
+    # test measures. The least RAM with no reclaim, measured for the script:
+    # 576 (xfs; ext4 and btrfs 512), UBSan between 640 and 704 (xfs).
     mem = 704,
-    # ASan: peak 480 (ext4) to 594 (xfs) MiB on 2026-12-10, all with
-    # reclaim_scans=0; was 832, where CI peaked at 623 of 781.
-    asan_mem = 896,
-    size = "medium",
-    other_size = "medium",  # 39 to 65 s four at a time (f304-sizing-2026-10-31.md)
-)
+    tags = fs_tags,
+    deps = [
+        ":daemon_costs",
+        ":guest",
+        ":memory_verdicts_lib",
+        ":reclaim",
+        "//bedrock:backing_syscalls",
+        "//bedrock:status",
+        "//bedrock:syscalls",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "@absl//absl/base:config",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+) for suffix, fstype, journal, fs_tags in fs_variants(
+    "memory_test",
+    SUPPORTED_FILESYSTEMS,
+)]
 
 # Phase 10: the benchmarks (bench/dcfs_bench.cc, run by guest/bench.sh). The
 # smoke tests run every benchmark for one iteration on tiny trees so the

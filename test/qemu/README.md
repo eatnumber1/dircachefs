@@ -693,8 +693,8 @@ target's mem; see test/qemu/README.md, "Guest memory"".
 `cancel_test` and `cancel_inventory_test` call it too: their request counts
 move with reclaim ("Disk request counts"). For a test that holds many
 inodes, size by `MemTotal - MemFree` at the end of the run instead.
-`memory_test` is sized that way (step 7.4b; `memory.sh` calls
-`require_no_reclaim`): its `peak_used` grows with the allowance (the page
+`memory_test` is sized that way (step 7.4b; it calls
+`NothingReclaimed`): its `peak_used` grows with the allowance (the page
 cache and slab fill what they are given), so the table's numbers are the
 `peak_used` at the allowance shown, and the allowance is the least that
 showed no reclaim (plain 576 on xfs, ASan 768) plus one 64 MiB step.
@@ -864,23 +864,22 @@ dcfs symbolizes to the same function in both and, from the build's, to a file
 and line.
 
 The helpers that few guests run (`RARE_GUEST_HELPERS` in `guest_helpers.bzl`:
-`dcfs_bench`, `crash_states`, `fsstress`, `fsx`, `replay-log`,
-`memory_verdicts`) are not in the image but in the archive of
-the guests that name them, which is appended after the image as the guest's
-scripts are (the scripts archive: `/bin/<name>` beside `/tests/`), so that a
-guest that needs none leaves 30 MB of the stripped ASan image (20 of the plain
-one) unpacked, and a change to one rebuilds the guests that run it and no
-others. `GUEST_HELPERS_OF_SCRIPT` says which script's guest holds which;
-`make_scripts_archive` reads the scripts of the guest's closure when it builds
-the archive and fails, with the fix, if they name a rare helper the entry
-lacks (`the guest's scripts name X, which its image does not hold`), if the
-entry has one no script names, or if a line builds a name under `/bin/` from
-a variable (end the line with `# helper-name-ok: why` when it is not one of
-the helpers). What it cannot see: a rare helper that C++ runs by path, and a
+`dcfs_bench`, `crash_states`, `fsstress`, `fsx`, `replay-log`) are not in the
+image but in the archive of the guests that name them, which is appended after
+the image as the guest's scripts are (the scripts archive: `/bin/<name>` beside
+`/tests/`), so that a guest that needs none leaves 30 MB of the stripped ASan
+image (20 of the plain one) unpacked, and a change to one rebuilds the guests
+that run it and no others. `GUEST_HELPERS_OF_SCRIPT` says which script's guest
+holds which; `make_scripts_archive` reads the scripts of the guest's closure
+when it builds the archive and fails, with the fix, if they name a rare helper
+the entry lacks (`the guest's scripts name X, which its image does not hold`),
+if the entry has one no script names, or if a line builds a name under `/bin/`
+from a variable (end the line with `# helper-name-ok: why` when it is not one
+of the helpers). What it cannot see: a rare helper that C++ runs by path, and a
 name assembled from parts. The image's `init` still names `dcfs_bench` in the
 coverage `pidof` and `killall` lists: both pass over a program that is not
-there. Not yet moved: SibylFS's `fs_test_*` and its suite tarball
-and the two `kernel_bugs` helpers (19 MB of the ASan image).
+there. Not yet moved: SibylFS's `fs_test_*` and its suite tarball and the two
+`kernel_bugs` helpers (19 MB of the ASan image).
 
 What follows is how `ASAN_STRESS_LONG_MEM` was sized at 1024 MiB before that,
 when the other large-dcfs tests had 832. CI run 40782487068 killed
@@ -3341,7 +3340,7 @@ ioctls; the guest has no dmsetup) are subcommands of the same binary.
 | `bench_write_test` | large, manual | only `Write` and `SetidWrite` with the request log on; prints request counts by operation, never fails on them (step 17.2c) |
 | `idle_short_test` (matrix) | medium | pass/fail, 60 s: the backing device's `/proc/diskstats` read and write counts do not move while a warm dcfs serves `statfs`, `stat` and `ls` of cached paths (after the kernel's caches were dropped) |
 | `idle_long_test` | large | the same for 600 s of virtual time: UML only, with time travel, about a minute of wall time (see "A UML guest with time travel"); its UML target is in the weekly ASan and UBSan runs; no QEMU run |
-| `memory_test` (matrix) | medium | pass/fail: RSS after `find` is under 256 bytes per entry, and after a `drop_caches` of half the tree a find over the other half adds nothing; see the comment in `guest/memory.sh` for why "RSS shrinks back" cannot be asserted |
+| `memory_test` (matrix) | medium | pass/fail: RSS after `find` is under 256 bytes per entry, and after a `drop_caches` of half the tree a find over the other half adds nothing; see the comment in `guest/memory_test.cc` for why "RSS shrinks back" cannot be asserted |
 | `cancel_inventory_test` | small | Phase 22.1: the wall time of each request path that waits on the backing filesystem, every backing I/O delayed 10 ms (dm-delay); prints the table below; passes if every step ran, two boots print the same times and they are the build's expected ones (UML with `time_travel = "ext"` only, no QEMU run; 2026-12-18) |
 | `cancel_test` | small | pass/fail (Phase 22): on the same delayed backing, an interrupted (`timeout -s INT 1`) or killed (`kill -9`) listing of an unlisted 20,000-entry directory (a different one each) does under a quarter of the reads of the full listing (UML with `time_travel = "ext"` only, no QEMU run: the QEMU kernel with virtio disks under dm-delay is not exercised; two boots print the same counts, which are asserted per build; 2026-12-18), dcfs serves other requests afterwards, and the listing then equals the backing directory's |
 

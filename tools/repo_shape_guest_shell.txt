@@ -39,7 +39,6 @@ test/qemu/guest/idle_short.sh
 test/qemu/guest/kernel_bug_repro.sh
 test/qemu/guest/lib.sh
 test/qemu/guest/lifecycle.sh
-test/qemu/guest/memory.sh
 test/qemu/guest/mount_dcfs.sh
 test/qemu/guest/mount_dcfs_systemd.sh
 test/qemu/guest/nfs.sh
