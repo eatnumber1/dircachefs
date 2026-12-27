@@ -65,10 +65,10 @@ its id changes.
 A queue request covers only the commits pushed before it. If Mergify holds one
 at "Waiting to learn when the head commit was pushed" for minutes, comment
 `@mergifyio dequeue` and queue it again; this happened to the first pull request
-that it saw. A pull request that somebody dequeued needs the comment
-`@mergifyio queue`: Mergify's [page on
-dequeuing](https://docs.mergify.com/commands/dequeue/) says that it never comes
-back on its own.
+that it saw. A pull request that left the queue because somebody took `submit`
+off comes back when the label is set again, though it still has Mergify's label
+`dequeued` (pull request 49, 2026-12-27). After `@mergifyio dequeue`, use the
+comment `@mergifyio queue`: whether the label is enough then has not been tried.
 
 A ruleset on `main` keeps everyone else out: it restricts updates, and only
 Mergify's app may bypass it, in the mode `exempt` (as Mergify's [page on
