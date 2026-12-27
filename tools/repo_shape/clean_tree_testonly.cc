@@ -27,6 +27,7 @@ absl::btree_map<std::string, std::string> CleanTree() {
                                 "long_lines",
                                 "markdown_form",
                                 "non_ascii",
+                                "python_files",
                                 "shell_absent_defaults",
                                 "shell_files",
                                 "shell_shebangs",

@@ -22,20 +22,15 @@ An author must not add a Python tool. An existing Python tool may grow.
 Python code added, but no new tools can be written in any language other
 than C++."). A new tool is C++ ([new tools are
 C++](/docs/rules/style/cpp-over-shell.md)). **How to apply** (Main's
-reading, 2026-11-14, not russ's words): its tests may grow too, and
-`tools/repo_shape_python_files.txt` lists every tracked `.py` file outside
-the unmodified carried copies (the project-owned Python under `third_party/`
-included) and every `py_binary` and `py_library` target as of the freeze,
-and only shrinks: a port that lands removes its lines. The check sees only
-the tree, not its history: a line added to that list is a new tool, and a
-reviewer refuses it (the history check is row F953). A new `.py` file fails
-unless a listed file imports it, directly or through other files it lets in
-(by path: a name that is only a standard-library module or an imported
-symbol matches nothing), or it is a test of one (a `*_test.py` file or a
-file under `testonly/`); a new test lets in only the test files it imports,
-and a new `py_binary` or `py_library` fails, read from the parsed BUILD and
-`.bzl` files. A missing list, a line twice in it and a file that does not
-parse fail too. A research note's one-off script is C++ or is not checked
+reading, 2026-11-14, not russ's words): `tools/repo_shape_python_files.txt`
+lists every `.py` file outside the unmodified carried copies (the project-owned
+Python under `third_party/` included) and every `py_binary` and `py_library`
+target, and only shrinks: a port that lands removes its lines. A tool grows in
+the files that it has. `//tools/repo_shape` (`python_frozen`) refuses a `.py`
+file or a target that the list does not have, and a line for one that is gone.
+It sees only the tree, not its history: a line that is added needs a `Grows`
+line in its commit. `python_parses` of `tools/repo_shape.py` refuses a file
+of the list that does not parse. A research note's one-off script is C++ or is not checked
 in.
 
 **Why** (Main's reading of russ's words of 2026-10-25, not his): every new

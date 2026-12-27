@@ -13,6 +13,7 @@
 #include "tools/repo_shape/list_checks.h"
 #include "tools/repo_shape/ltp_checks.h"
 #include "tools/repo_shape/model_checks.h"
+#include "tools/repo_shape/python_checks.h"
 #include "tools/repo_shape/refusal_checks.h"
 #include "tools/repo_shape/repository_rule_checks.h"
 #include "tools/repo_shape/rule_checks.h"
@@ -36,6 +37,7 @@ std::vector<CheckResult> DeclaredFileChecks(const SourceTree &tree) {
        .refusals = AgentsMdRulesSayWhen(tree)},
       {.name = "bazel_through_the_gate", .refusals = BazelThroughTheGate(tree)},
       {.name = "carried_copies", .refusals = CarriedCopies(tree)},
+      {.name = "code_after_main", .refusals = CodeAfterMain(tree)},
       {.name = "comment_names", .refusals = CommentNames(tree)},
       {.name = "debug_logging", .refusals = DebugLogging(tree)},
       {.name = "disabled_checks_listed",
@@ -69,6 +71,7 @@ std::vector<CheckResult> DeclaredFileChecks(const SourceTree &tree) {
        .refusals = NodeHashWithoutReason(tree)},
       {.name = "nodiscard_on_status", .refusals = NodiscardOnStatus(tree)},
       {.name = "project_prefix", .refusals = ProjectPrefix(tree)},
+      {.name = "python_frozen", .refusals = PythonFrozen(tree)},
       {.name = "refusal_clause", .refusals = RefusalClause(tree)},
       {.name = "repo_line_citations", .refusals = RepoLineCitations(tree)},
       {.name = "repository_rules_reproducible",
