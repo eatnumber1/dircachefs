@@ -72,7 +72,6 @@ test/qemu/guest/fault_power.sh 12
 test/qemu/guest/fault_recover.sh 2
 test/qemu/guest/fault_selftest.sh 1
 test/qemu/guest/fault_shutdown.sh 3
-test/qemu/guest/handles.sh 1
 test/qemu/guest/idle.sh 2
 test/qemu/guest/kernel_bug_repro.sh 1
 test/qemu/guest/lib.sh 6
