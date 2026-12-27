@@ -11313,6 +11313,12 @@ class ClockTest : public DirCacheFSTest {
   // their own).
   void SetUp() override {
     DirCacheFSTest::SetUp();
+    // Clearly more than the day after which relatime stamps in any case: at
+    // just a day it would depend on the second in which a file was made.
+    constexpr absl::Duration kPastTheFiles = absl::Hours(48);
+    ASSERT_OK_AND_ASSIGN(absl::Time now, ctx_.now().ToStatusOr());
+    clock_.SetTime(absl::FromUnixSeconds(absl::ToUnixSeconds(now)) +
+                   kPastTheFiles);
     ctx_.now = [this]() -> ClockReading {
       if (clock_failure_ != 0) return ClockReading::Failed(clock_failure_);
       return clock_.TimeNow();
@@ -11358,7 +11364,8 @@ class ClockTest : public DirCacheFSTest {
     return attr->times->atime;
   }
 
-  absl::SimulatedClock clock_{absl::FromUnixSeconds(1'800'000'000)};
+  // From the start on past every time of the source's files.
+  absl::SimulatedClock clock_;
   // The errno a read of the clock fails with, if not 0.
   int clock_failure_ = 0;
 };
