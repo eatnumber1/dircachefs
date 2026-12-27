@@ -5609,6 +5609,26 @@ class GoneRowsTest : public EstaleParentTest {
     Forget(id, 1);
     EXPECT_EQ(Getattr(id).first.error, -ESTALE);
   }
+  // An unnamed file, whose row's delete is refused at its last release and
+  // made at that of a second open (through /proc/self/fd), then linked as
+  // "named".
+  void LinkAfterADeleteThatWorkedAtLast(InodeId &id) {
+    Created unnamed = Tmpfile(kRootInode, O_RDWR);
+    ASSERT_EQ(unnamed.reply.error, 0);
+    id = unnamed.id;
+    {
+      RefusedDeletes refused(db_);
+      ASSERT_EQ(Release(id, unnamed.fh).error, 0);
+    }
+    ASSERT_TRUE(HasRow(id));
+    auto [again, fh] = Open(id, O_RDWR);
+    ASSERT_EQ(again.error, 0);
+    ASSERT_EQ(Release(id, fh).error, 0);
+    ASSERT_FALSE(HasRow(id));
+    ASSERT_TRUE(fs_->bookkeeping().IsRemoved(id));
+    ASSERT_EQ(LinkEntry(id, kRootInode, "named").first.error, 0);
+    ASSERT_TRUE(HasRow(id));
+  }
   absl::StatusOr<uint32_t> LinksRecorded(InodeId id) {
     ASSIGN_OR_RETURN(CachedAttr attr, GetAttr(ctx_, id));
     return static_cast<uint32_t>(attr.st.st_nlink);
@@ -6064,6 +6084,31 @@ TEST_F(GoneRowsTest, ALinkEndsTheRetryOfARefusedDelete) {
   ASSERT_EQ(LinkEntry(unnamed.id, kRootInode, "named").first.error, 0);
   EXPECT_EQ(Unlink(kRootInode, "other").error, 0);
   EXPECT_TRUE(HasRow(unnamed.id));
+}
+
+// Nor is a refused delete tried again that a later release made: the file may
+// have been linked since, and its row is a named file's ...
+TEST_F(GoneRowsTest, ADeleteThatWorkedIsNotTriedAgainAtTheNextRemoval) {
+  WriteFile(Path("other"));
+  Start();
+  InodeId id = 0;
+  ASSERT_NO_FATAL_FAILURE(LinkAfterADeleteThatWorkedAtLast(id));
+  EXPECT_EQ(Unlink(kRootInode, "other").error, 0);
+  EXPECT_TRUE(HasRow(id));
+}
+
+// ... nor at the stop: a mapping may store to the file through the dead mount
+// (an open of the backing file stands for one), so the next start needs the
+// row and its written hold.
+TEST_F(GoneRowsTest, ADeleteThatWorkedIsNotTriedAgainAtTheStop) {
+  Start();
+  InodeId id = 0;
+  ASSERT_NO_FATAL_FAILURE(LinkAfterADeleteThatWorkedAtLast(id));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor mapping,
+                       BackingOpenat(DirFd::Cwd(), Path("named"), O_RDWR));
+  EXPECT_EQ(Send(FUSE_DESTROY, 0, "").error, 0);
+  EXPECT_TRUE(HasRow(id));
+  EXPECT_THAT(HeldWritten(id), IsOkAndHolds(Optional(true)));
 }
 
 // With every recovered object read, the start syncs nothing.

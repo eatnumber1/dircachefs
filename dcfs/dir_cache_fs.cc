@@ -1003,6 +1003,9 @@ void DirCacheFS::RetiredInMemory(InodeId id,
                                  std::optional<FileDescriptor> held) {
   // An unnamed file that was never linked goes this way too.
   tmpfiles_.erase(id);
+  // The delete that was refused has worked: a retry would delete the row that
+  // a link may give the file back.
+  refused_deletes_.erase(id);
   // Its held descriptor would keep the unlinked file's space allocated
   // (design.md "mmap after close"); the removed record, if any, holds one.
   written_.Take(id);
