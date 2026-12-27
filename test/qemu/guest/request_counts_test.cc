@@ -24,6 +24,7 @@
 #include "gtest/gtest.h"
 #include "test/qemu/guest/daemon_costs.h"
 #include "test/qemu/guest/guest.h"
+#include "test/qemu/guest/kernel_release.h"
 #include "test/qemu/guest/reclaim.h"
 
 namespace dcfs {
@@ -124,13 +125,20 @@ class RequestCountsTest : public ::testing::Test {
   std::unique_ptr<DcfsMount> absl_nullable mount_;
 };
 
-// One lookup, of the directory: the entries come with their attributes.
+// One lookup, of the directory: the entries come with their attributes. Linux
+// asks for as many entries as the caller's buffer holds since v6.16, and for
+// one page of them before (fs/fuse/readdir.c, fuse_readdir_uncached). The last
+// READDIRPLUS finds the end.
 TEST_F(RequestCountsTest, LsOfAHundredFiles) {
-  ExpectRequests({"/bin/ls", "-l", absl::StrCat(kMnt, "/ls")},
-                 {{"request.LOOKUP", 1},
-                  {"request.OPENDIR", 1},
-                  {"request.READDIRPLUS", 2},
-                  {"request.RELEASEDIR", 1}});
+  constexpr int kByTheBuffer = 2;
+  constexpr int kByThePage = 6;
+  ASSERT_OK_AND_ASSIGN(bool fills_the_buffer, KernelIsAtLeast(6, 16));
+  ExpectRequests(
+      {"/bin/ls", "-l", absl::StrCat(kMnt, "/ls")},
+      {{"request.LOOKUP", 1},
+       {"request.OPENDIR", 1},
+       {"request.READDIRPLUS", fills_the_buffer ? kByTheBuffer : kByThePage},
+       {"request.RELEASEDIR", 1}});
 }
 
 // Two READDIRPLUS of each directory: the entries, then the end.
