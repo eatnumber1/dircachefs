@@ -349,7 +349,7 @@ def apart(argv, directory):
     coverage was 66 of the 130 analyses discarded on 2026-12-23 between 21:18
     and 23:00, and the sanitizers 108 of 189 in nine hours of 2026-12-24. The
     three share a base, since a lane mostly runs one of them. A command that
-    names its --output_base keeps it and gets no links (CI's coverage.sh: its
+    names its --output_base keeps it and gets no links (CI's coverage job: its
     runner has one configuration, and its toolchain is in the default base);
     for the same reason a sanitizer's job on a GitHub runner stays there.
     """

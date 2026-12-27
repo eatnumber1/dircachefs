@@ -5,8 +5,6 @@
 # counted by no_new_guest_shell and guest_shell_lines.
 # shrink-only: lines
 .github/ci/badges.sh
-.github/ci/coverage.sh
-.github/ci/filter_lcov.sh
 .github/ci/noisy.sh
 .github/ci/prepare.sh
 tools/githooks/commit-msg

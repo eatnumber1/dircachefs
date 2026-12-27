@@ -16,6 +16,7 @@
 #include "absl/status/statusor.h"
 #include "bedrock/fd.h"
 #include "tools/ci_test_driver.h"
+#include "tools/text_files.h"
 
 namespace dcfs {
 
@@ -33,6 +34,9 @@ class CiSystemHost : public CiHost {
   absl::StatusOr<std::string> WriteTemporaryFile(
       std::string_view contents) override;
   void RemoveFile(std::string_view path) override;
+  absl::StatusOr<std::string> ReadFile(std::string_view path) override;
+  absl::Status WriteFile(std::string_view path, std::string_view text,
+                         OldText old_text) override;
   absl::Status KeepTestLogs(std::string_view label) override;
   std::string AcceleratorLine() override;
   void Out(std::string_view text) override;

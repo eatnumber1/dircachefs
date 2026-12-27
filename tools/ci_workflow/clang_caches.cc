@@ -297,7 +297,7 @@ Problems AnalyzerProblems(const Workflow &ci) {
 }
 
 Problems CoverageClangProblems(const Workflow &ci) {
-  CacheSteps steps = FindSteps(ci, kCoverage, "coverage.sh");
+  CacheSteps steps = FindSteps(ci, kCoverage, "ci_test_driver -- --coverage ");
   Problems problems = OwnedCacheProblems(kCoverage, steps);
   if (steps.restore != nullptr) {
     Require(absl::StrContains(steps.restore->body, "'.bazelrc'"),

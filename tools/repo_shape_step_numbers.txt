@@ -6,7 +6,6 @@
 # shrink-only: count
 
 .github/ci/badges.sh 1
-.github/ci/coverage.sh 3
 .github/ci/noisy.sh 1
 .github/ci/prepare.sh 2
 bedrock/BUILD.bazel 1
@@ -109,7 +108,6 @@ test/qemu/modules.bzl 1
 test/qemu/qemu_cc_test.bzl 1
 test/qemu/qemu_test.bzl 7
 test/qemu/ram_disks_lib_test.sh 1
-test/qemu/scripts/check-lcov.sh 1
 test/qemu/scripts/cov-lcov.sh 2
 test/qemu/scripts/mkinitramfs.sh 6
 test/qemu/scripts/run-qemu.sh 39
