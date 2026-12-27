@@ -1267,8 +1267,8 @@ qemu_cc_test(
 qemu_test(
     name = "time_travel_stress_determinism_test",
     cpus = 1,
-    # The same two disks as idle_long_test: vda is raw, so that nothing mounts
-    # it and ext4lazyinit does not start at a random guest time.
+    # vda is raw, so that nothing mounts it and ext4lazyinit does not start at a
+    # random guest time.
     disks = [
         ("vda", "raw", "16M"),
         ("vdb", "ext4", "512M"),
@@ -3604,6 +3604,7 @@ qemu_cc_test(
     "atime_test",
     "copy_test",
     "handles_test",
+    "idle_short_test",
     "memory_test",
     "names_random_test",
     "names_test",
@@ -4918,6 +4919,7 @@ cc_library(
     # STATFS and waits on the counters file.
     deps = [
         "//bedrock:status",
+        "//bedrock:syscalls",
         "//bedrock/testonly:files",
         "//bedrock/testonly:process",
         "@absl//absl/container:btree",
@@ -8154,49 +8156,100 @@ cc_library(
     SUPPORTED_FILESYSTEMS,
 )]
 
-# Phase 10: the idle test (backing device I/O counters stay at zero while a
-# warm dcfs does only what a quiet server does) and the memory test (RSS
-# after find, and after drop_caches) -- see guest/idle.sh and memory_test.
-# idle_short is the medium tier, idle_long large. The memory
-# disk is sparse and big enough for 100000 ext4 inodes (the host mkfs's
-# default one inode per 16 KiB).
-qemu_test_matrix(
-    name = "idle_short_test",
-    mem = MEM_BIG_MODULES,
-    disks = [("vdb", "ext4", "320M")],
-    guest_script = "guest/idle_short.sh",
-    # ASan: OOM-killed at 832 (CI run 49463938087, and locally at
-    # fc33511ee and 231b2d96d alike: the checking daemon's anon RSS
-    # reaches about 430 MiB with a full quarantine, beside a 216-233 MiB
-    # image in tmpfs). At 1024 the peak in use was 853 to 873 of 970 MiB, 96
-    # to 117 MiB left (2026-12-23): 64 more for the 128 MiB floor.
-    asan_mem = 1088,
-    size = "medium",
-    other_size = "medium",  # 74 to 77 s four at a time (f304-sizing-2026-10-31.md)
+# The requests that a disk has served, for idle_test.
+cc_library(
+    name = "disk_requests",
+    testonly = 1,
+    srcs = ["guest/disk_requests.cc"],
+    hdrs = ["guest/disk_requests.h"],
+    deps = [
+        "//bedrock:status",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
 )
 
-# idle_long (ten minutes of the guest's clock) is UML's alone, with time
-# travel: the guest jumps from timer to timer, so the ten minutes cost about
-# a minute of wall time (guest/idle.sh waits on the disk's requests, not on
-# time, for everything but the window itself). It has no QEMU target (russ,
-# 2026-12-13: "Drop it"); its UML target runs in the ASan and UBSan builds
-# too (uml_sanitizers); idle_short covers the QEMU kernel's idle behaviour
-# with virtio disks for 60 s.
-qemu_test(
-    name = "idle_long_test",
-    disks = [
-        ("vda", "raw", "16M"),
-        ("vdb", "ext4", "320M"),
+cc_test(
+    name = "disk_requests_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["guest/disk_requests_test.cc"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":disk_requests",
+        "//bedrock:status",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@googletest//:gtest_main",
     ],
-    guest_script = "guest/idle_long.sh",
-    # Under ASan the daemon peaks at 442 MiB of the guest's 681 (measured
-    # 2026-12-13 on UML with a sample a second; the QEMU run's was 833 of
-    # 1024): at the default 704 the guest ran out of memory.
-    asan_mem = ASAN_STRESS_LONG_MEM,
+)
+
+_IDLE_TEST_DEPS = [
+    ":daemon_costs",
+    ":daemon_descriptors",
+    ":disk_requests",
+    ":guest",
+    ":reclaim",
+    "//bedrock:backing_syscalls",
+    "//bedrock:proc_file",
+    "//bedrock:span_of",
+    "//bedrock:syscalls",
+    "//bedrock/testonly:assert_ok_and_assign",
+    "//bedrock/testonly:files",
+    "//bedrock/testonly:process",
+    "@absl//absl/base:nullability",
+    "@absl//absl/status",
+    "@absl//absl/status:status_macros",
+    "@absl//absl/status:status_matchers",
+    "@absl//absl/status:statusor",
+    "@absl//absl/strings",
+    "@absl//absl/time",
+    "@googletest//:gtest",
+]
+
+# The backing disk's requests stay as they are while a warm dcfs does only what
+# a quiet server does, for a minute.
+[qemu_cc_test(
+    name = "idle_short_test_" + suffix,
+    size = "medium",
+    srcs = ["guest/idle_test.cc"],
+    args = ["--idle_seconds=60"],
+    # ASan, of the shell script it replaced: the peak in use at 1024 was 853 to
+    # 873 of 970 MiB, 96 to 117 MiB left (2026-12-23), and 64 more for the
+    # 128 MiB floor.
+    asan_mem = 1088,
+    data = ["//tools/base:testutil"],
+    dcfs = True,
+    disks = [fs_disk(("vdb", fstype, "320M"), journal)],
+    mem = MEM_BIG_MODULES,
+    tags = fs_tags,
+    deps = _IDLE_TEST_DEPS,
+) for suffix, fstype, journal, fs_tags in fs_variants(
+    "idle_short_test",
+    SUPPORTED_FILESYSTEMS,
+)]
+
+# Ten minutes of the guest's clock are UML's alone, with time travel: the guest
+# jumps from timer to timer, so they cost about a minute. It has no QEMU
+# target (russ, 2026-12-13: "Drop it"); its UML target runs in the ASan and
+# UBSan builds too. idle_short_test has the QEMU kernel and virtio disks.
+qemu_cc_test(
+    name = "idle_long_test",
     size = "large",
+    srcs = ["guest/idle_test.cc"],
+    args = ["--idle_seconds=600"],
+    # Under ASan the daemon peaked at 442 MiB of the guest's 681 (2026-12-13).
+    asan_mem = ASAN_STRESS_LONG_MEM,
+    data = ["//tools/base:testutil"],
+    dcfs = True,
+    disks = [("vda", "ext4", "320M")],
     time_travel = "ext",
     uml = True,
     uml_sanitizers = True,
+    deps = _IDLE_TEST_DEPS,
 )
 
 # dcfs's resident memory after a find over a large tree and after the kernel
@@ -8247,7 +8300,6 @@ qemu_test(
         ":reclaim",
         "//bedrock:backing_syscalls",
         "//bedrock:status",
-        "//bedrock:syscalls",
         "//bedrock/testonly:assert_ok_and_assign",
         "//bedrock/testonly:files",
         "@absl//absl/base:config",
@@ -11233,22 +11285,19 @@ cc_test(
 
 _BUSYBOX = "//test/env:busybox"
 
-# The helpers of the idle tests (guest/lib.sh disk_kernel_name and
-# blocked_in_kernel, guest/idle.sh io_counts) over canned files, run by the
-# guest's own busybox.
+# The helpers of guest/lib.sh for a guest whose clock may jump (disk_kernel_name
+# and blocked_in_kernel) over canned files, run by the guest's own busybox.
 cc_test(
     name = "idle_helpers_test",
     size = "small",
     timeout = "short",
     srcs = ["idle_helpers_test.cc"],
     data = [
-        "guest/idle.sh",
         "guest/lib.sh",
         _BUSYBOX,
     ],
     env = {
         "IDLE_HELPERS_BUSYBOX": "$(location %s)" % _BUSYBOX,
-        "IDLE_HELPERS_IDLE": "$(location guest/idle.sh)",
         "IDLE_HELPERS_LIB": "$(location guest/lib.sh)",
     },
     target_compatible_with = HOST_ONLY_COMPATIBLE,

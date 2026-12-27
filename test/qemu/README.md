@@ -686,7 +686,7 @@ a third of its held descriptors. `reclaim_scans` is the pages kswapd and
 direct reclaim scanned since the sampler started (`slabs_scanned`, the slab
 shrinkers' objects, also counts `drop_caches`, so only the first is judged).
 `run-qemu.sh` warns when it is nonzero; a test whose meaning depends on
-nothing being evicted (`destroy_test`, `idle.sh`, `release_leak_test`) calls
+nothing being evicted (`destroy_test`, `idle_test.cc`, `release_leak_test`) calls
 `require_no_reclaim` (`guest/lib.sh`) or, in C++, `NothingReclaimed`
 (`guest/reclaim.h`), and fails, saying "fix: raise the
 target's mem; see test/qemu/README.md, "Guest memory"".
@@ -1991,7 +1991,7 @@ than the mount does. btrfs and xfs have no such reader. dcfs's sync points
 follow the kernel's writeback (row F1062), off on the quiet kernel, so none runs
 on its own; a test that needs one at a moment makes that request under
 `testutil sync-point`, which sets the kernel's periodic writeback off and its
-expiry to zero for it (`idle.sh`, the fault tests).
+expiry to zero for it (`idle_test.cc`, the fault tests).
 
 **Reads and writes count requests issued, merged ones included (26.34).** The
 block layer merges adjacent requests by how fast the disk takes them, and that
@@ -3147,7 +3147,7 @@ every run.
 The plain forget windows cannot show dcfs's hold. In one `drop_caches` the
 FUSE inode and the client's inode go together, and the FORGET may come before
 or after the client's inode, so the forget finds dcfs's hold or not, with the
-same calls either way. The window pair that shows it follows idle.sh's order:
+same calls either way. The window pair that shows it follows idle_test's order:
 the user holds an O_PATH descriptor on every file through dcfs (so the kernel
 keeps the FUSE inodes), the caches are dropped (a client inode that dcfs's own
 descriptor holds survives, any other goes: `reclaim-pinned`, and the walk
@@ -3576,12 +3576,12 @@ writeback changes them); a noisy run prints one line saying so.
 
 A shell test asks for it with `time_travel = True` on `qemu_test` (with
 `uml = True`): the macro then declares `<name>_uml` alone, with no QEMU
-target, as `qemu_cc_test` does. `idle_long_test` is the first (600 s of the
-guest's clock in about a minute of wall time; no QEMU run of it at all:
-russ, 2026-12-13, "Drop it"). What `guest/idle.sh` does to wait on events:
-it reads the disk's counters only when `/proc/diskstats` shows no request in
-flight on it, in a loop that does not sleep (a sleeping guest jumps to its
-next timer without waiting for the host), and `quiesce_daemon` does not
+target, as `qemu_cc_test` does. `idle_long_test`, a `qemu_cc_test`, has 600 s
+of the guest's clock in seconds of wall time, and no QEMU run at all (russ,
+2026-12-13, "Drop it"). What `guest/idle_test.cc` does to wait on
+events: it reads the disk's counters only when `/proc/diskstats` shows no
+request in flight on it, in a loop that does not sleep (a sleeping guest jumps
+to its next timer without waiting for the host). `quiesce_daemon` does not
 count a daemon blocked in the kernel as quiet. The disk's name is the
 kernel's (`disk_kernel_name` in `guest/lib.sh`: vdb under virtio-blk, ubdb
 under UML). The weekly ASan and UBSan runs are of its UML target

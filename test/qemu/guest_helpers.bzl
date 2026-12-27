@@ -30,8 +30,6 @@ GUEST_HELPERS_OF_SCRIPT = {
     "cancel.sh": ["dcfs_bench"],
     "cancel_inventory.sh": ["dcfs_bench"],
     "fault_recover.sh": ["dcfs_bench"],
-    "idle_long.sh": ["dcfs_bench"],
-    "idle_short.sh": ["dcfs_bench"],
     "sqlite_durability.sh": ["crash_states", "replay-log"],
     "stress_long.sh": ["fsstress", "fsx"],
     "stress_random.sh": ["fsstress", "fsx"],

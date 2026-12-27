@@ -11,8 +11,7 @@
 // include-cleaner looks for setenv in <stdlib.h>, not <cstdlib>.
 // NOLINTNEXTLINE(modernize-deprecated-headers): setenv's header
 #include <stdlib.h>
-#include <sys/stat.h>    // IWYU pragma: keep (struct stat)
-#include <sys/statfs.h>  // IWYU pragma: keep (struct statfs)
+#include <sys/stat.h>  // IWYU pragma: keep (struct stat)
 
 #include <cstddef>
 #include <cstdint>
@@ -34,7 +33,6 @@
 #include "bedrock/backing_syscalls.h"
 #include "bedrock/fd.h"
 #include "bedrock/status.h"
-#include "bedrock/syscalls.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/files.h"
 #include "gmock/gmock.h"
@@ -109,14 +107,10 @@ absl::Status Find(std::string_view root) {
 }
 
 // Drops the kernel's dentries and inodes, and returns once dcfs has read the
-// FORGETs of them: this build writes no counters, and a STATFS, which the
-// kernel never answers itself, is what QueuedForgetsRead's barrier sends.
+// FORGETs of them.
 absl::Status ForgetAll() {
   RETURN_IF_ERROR(WriteStringToFile("/proc/sys/vm/drop_caches", "2"));
-  for (int i = 0; i < kForgetBarriers; ++i) {
-    RETURN_IF_ERROR(syscalls::statfs(kMnt).status());
-  }
-  return absl::OkStatus();
+  return ForgetsRead(kMnt);
 }
 
 class MemoryTest : public ::testing::Test {

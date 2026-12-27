@@ -338,10 +338,6 @@
  *       sync point that <client>, testutil sync-point, saw to its end. One of
  *       the three comes, so it has no timeout. Used by
  *       guest/fault_dcfs_lib.sh, fd_blocked.
- *   testutil opath-hold <path>
- *       open(2)s <path> O_PATH, prints "READY", and sleeps forever with it
- *       open, until killed: on a dcfs mount the kernel then keeps the
- *       file's inode (no FORGET) without any FUSE open (idle.sh).
  *   testutil opath-hold-tree <dir>
  *       open(2)s every regular file below <dir> O_PATH (raising its own
  *       RLIMIT_NOFILE to fs.nr_open first), prints "READY <n>", and sleeps
@@ -1576,18 +1572,6 @@ static int cmd_userns(char *argv[]) {
   execvp(argv[3], &argv[3]);
   print_err(errno);
   return 127;
-}
-
-static int cmd_opath_hold(const char *path) {
-  int fd = open(path, O_PATH);
-
-  if (fd == -1) {
-    print_err(errno);
-    return 1;
-  }
-  printf("READY\n");
-  fflush(stdout);
-  for (;;) pause();
 }
 
 static long opath_held;
@@ -3172,8 +3156,6 @@ int main(int argc, char *argv[]) {
     return cmd_sync_point(argv);
   if (argc == 2 && strcmp(argv[1], "quiet-writeback") == 0)
     return cmd_quiet_writeback();
-  if (argc == 3 && strcmp(argv[1], "opath-hold") == 0)
-    return cmd_opath_hold(argv[2]);
   if (argc == 3 && strcmp(argv[1], "opath-hold-tree") == 0)
     return cmd_opath_hold_tree(argv[2]);
   if (argc == 4 && strcmp(argv[1], "copyrange-into") == 0)
