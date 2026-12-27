@@ -397,6 +397,14 @@ TEST(FuseRequestChannelTest, ANamespacesModeCapabilitiesGoByTheIdsItMaps) {
                                                     want.ToKernel())))
         << ids.first << ":" << ids.second;
   }
+  // Another uid's request does not get what this one's process holds.
+  FakeChannel other;
+  other.mode_capabilities_over = std::pair<uid_t, gid_t>(kMapped, 0);
+  other.request_pid = static_cast<uint32_t>(child);
+  other.request_uid = kThreadFsuid + 1;
+  RunGetattr(other);
+  EXPECT_THAT(other.mode_capabilities, testing::Optional(testing::Property(
+                                           &CapabilitySet::ToKernel, 0)));
   here = FileDescriptor();
   int status = -1;
   EXPECT_THAT(syscalls::waitpid(child, &status, 0),
