@@ -1434,6 +1434,7 @@ cc_library(
         "//third_party/sqlite_src:__pkg__",
         "//third_party/tcl:__pkg__",
         "//tools/diff_coverage:__pkg__",
+        "//tools/mutation:__pkg__",
         "//tools/sbom:__pkg__",
         "//tools/style:__pkg__",
     ],
@@ -2193,6 +2194,7 @@ cc_library(
     name = "gate_child",
     srcs = ["gate_child.cc"],
     hdrs = ["gate_child.h"],
+    visibility = ["//tools/mutation:__pkg__"],
     deps = [
         ":process_runner",
         "//bedrock:backing_syscalls",
@@ -2665,6 +2667,7 @@ cc_library(
     name = "directories",
     srcs = ["directories.cc"],
     hdrs = ["directories.h"],
+    visibility = ["//tools/mutation:__pkg__"],
     deps = [
         "//bedrock:backing_syscalls",
         "//bedrock:dirents",
@@ -4105,6 +4108,7 @@ cc_test(
         "$(rootpaths //tools/fuse_extract:style_findings)",
         "$(rootpaths //tools/kernel_proof:style_findings)",
         "$(rootpaths //tools/licence_use:style_findings)",
+        "$(rootpaths //tools/mutation:style_findings)",
         "$(rootpaths //tools/parser_proof:style_findings)",
         "$(rootpaths //tools/sqlite_proof:style_findings)",
         "$(rootpaths //tools/release:style_findings)",
@@ -4149,6 +4153,7 @@ cc_test(
         "//tools/fuse_extract:style_findings",
         "//tools/kernel_proof:style_findings",
         "//tools/licence_use:style_findings",
+        "//tools/mutation:style_findings",
         "//tools/parser_proof:style_findings",
         "//tools/sqlite_proof:style_findings",
         "//tools/release:style_findings",
@@ -5491,6 +5496,7 @@ cc_library(
     visibility = [
         "//test/qemu:__pkg__",
         "//tools/diff_coverage:__pkg__",
+        "//tools/mutation:__pkg__",
         "//tools/release:__pkg__",
         "//tools/sbom:__pkg__",
     ],
@@ -5505,6 +5511,7 @@ cc_library(
     visibility = [
         "//test/qemu:__pkg__",
         "//tools/diff_coverage:__pkg__",
+        "//tools/mutation:__pkg__",
         "//tools/release:__pkg__",
         "//tools/sbom:__pkg__",
         "//tools/style:__pkg__",

@@ -1,7 +1,7 @@
-# Arid nodes (plan step 26.5d; arid.py says what each rule means): code in
+# Arid nodes (plan step 26.5d; cpp_arid.h says what each rule means): code in
 # which a mutant changes nothing a test can observe, so it could only ever
 # survive. A rule is `kind NAME... | reason`; every rule needs its reason
-# (arid_test.py checks).
+# (cpp_arid_test checks).
 # Each rule exempts code from mutation; growth needs a Grows: reason.
 # shrink-only: bars:1
 

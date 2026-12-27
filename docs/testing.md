@@ -1049,7 +1049,7 @@ the mutant `flaky`, not killed.
 **Survivor policy.** A survivor is resolved by a new test, a deletion, or an
 entry in `equivalent.txt` with a reason (43 entries today, among them `End()`
 deletions on a path that returns at once after a refused interruption point,
-each with a reason that `mutate_test.py` enforces; the list only grows with a
+each with a reason that the tool enforces; the list only grows with a
 `Grows:` trailer). A survivor does not fail CI: only a tooling error (exit 2)
 fails the job, as `mutation.yml` says.
 Making C++ survivors fail the per-push job was approved by russ on 2026-10-10
