@@ -36,8 +36,11 @@ queue_rules:
     # one line.
     merge_method: rebase
     # The most pull requests of a batch. It starts with fewer if no more come
-    # within 30 seconds of the first (batch_max_wait_time's default).
-    batch_size: 4
+    # within 30 seconds of the first (batch_max_wait_time's default). While
+    # Mergify splits a failed batch, no other starts. With two parallel checks
+    # it finds the one at fault in at most two rounds for 4 to 7 pull requests,
+    # and in three for 8 (docs.mergify.com/merge-queue/batches/failures).
+    batch_size: 7
     # How long a batch's check may take, the wait for a runner included.
     # Mergify's default is what recent checks took, about 30 minutes: while a
     # full CI run held the runners it threw a good pull request out (#52,
