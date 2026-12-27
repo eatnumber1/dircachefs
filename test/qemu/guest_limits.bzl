@@ -931,7 +931,7 @@ GUEST_LIMITS = {
     "//test/qemu:trace_fault_driver_generation_moves": ("moderate", 11, 2.6, 3.4, "2026-12-26", "msan"),
     "//test/qemu:trace_fault_driver_recheck_blind": ("moderate", 11, 2.5, 4.6, "2026-12-26", "msan"),
     "//test/qemu:trace_fault_driver_unfaulted": ("moderate", 11, 2.4, 2.8, "2026-12-26", "asan"),
-    "//test/qemu:trace_lifecycle_test": ("moderate", 29, 75.6, 114.6, "2026-12-26", "ubsan"),
+    "//test/qemu:trace_lifecycle_test": ("long", 29, 75.6, 209.1, "2026-12-27", "coverage"),
     "//test/qemu:trace_removed_test": ("eternal", 31, 176.5, 511.3, "2026-12-26", "coverage"),
     "//test/qemu:trace_setattr_test": ("long", 30, 39.5, 143.9, "2026-12-26", "plain"),
     "//test/qemu:trace_write_test": ("eternal", 28, 161.2, 588.4, "2026-12-26", "asan"),
