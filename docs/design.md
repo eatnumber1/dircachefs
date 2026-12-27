@@ -2847,7 +2847,8 @@ Step 23.4.
   first writer's open asks (above: "One backing file per inode").
   Where dcfs keeps a write descriptor, that reopened one becomes it (the first
   writer's; an `O_APPEND` one gives way to one without, review L-a, because
-  `copy_file_range` refuses an `O_APPEND` destination; it
+  `copy_file_range` refuses an `O_APPEND` destination, and until then a copy
+  opens a descriptor for itself, F3234; it
   goes with the last writable open), which fallback writes without
   `O_DIRECT` or `O_NOATIME`, `fallocate` and `copy_file_range` use (review L1:
   they got `EBADF`). Fallback writes with either flag use the open's own

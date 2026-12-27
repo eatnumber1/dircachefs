@@ -6194,7 +6194,13 @@ absl::Status DirCacheFS::CopyFileRange(FuseRequest &req, InodeId /*ino_in*/,
       << "CopyFileRange on an inode with no BackingFile";
   ASSIGN_OR_RETURN(Credentials caller, req.Caller(opts_.proc_dir));
   std::optional<FileDescriptor> for_this_call;
-  if (!KeepsWriteFd(out_backing->second)) {
+  // No copy may go to a descriptor with O_APPEND. The program's own has it no
+  // more: the kernel would have refused the copy itself, before any request
+  // (fs/read_write.c:generic_copy_file_checks, Linux v7.3-rc7). It was opened
+  // with it, and fcntl(2) cleared it since, of which no request tells.
+  // Pinned: WritableOpenFactsTest.ACopyIsRefusedOnlyWhileTheDestinationAppends
+  if (!KeepsWriteFd(out_backing->second) ||
+      out_backing->second.write_fd_appends) {
     absl::StatusOr<FileDescriptor> opened =
         OpenToWrite(out_backing->second, O_WRONLY);
     // A file made append-only since the program opened it takes no such open,

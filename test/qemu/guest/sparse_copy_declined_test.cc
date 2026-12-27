@@ -10,6 +10,7 @@
 // size alone, so that a copy by data ranges (cp(1)) does not skip the store.
 
 #include <fcntl.h>
+#include <stdio.h>  // NOLINT(modernize-deprecated-headers): SEEK_END is its own
 #include <sys/mman.h>
 
 #include <cerrno>
@@ -40,6 +41,7 @@ namespace dcfs {
 namespace {
 
 using ::absl_testing::IsOk;
+using ::absl_testing::IsOkAndHolds;
 using ::testing::HasSubstr;
 
 // chosen: a file of 1 MiB with one block of data at the start; the store is
@@ -152,6 +154,54 @@ TEST(SparseCopyDeclinedTest, ANegativeOffsetIsWhatTheBackingTakesItFor) {
   EXPECT_THAT(log, HasSubstr(kPassthroughOff))
       << "the test needs passthrough declined\n"
       << log;
+  writer = FileDescriptor();
+  native = FileDescriptor();
+  EXPECT_THAT(declined.mount->Unmount(), IsOk());
+}
+
+// A program may open a file to append and then clear the flag with fcntl(2)
+// (F_SETFL), of which no request tells dcfs: what it writes, allocates and
+// copies from then on goes where it says, as natively.
+TEST(SparseCopyDeclinedTest, AnAppenderThatStopsAppendingWritesAndCopies) {
+  ASSERT_OK_AND_ASSIGN(Declined declined, MountDeclined("appender"));
+  std::string copy = "copy";
+  std::string source = absl::StrCat(declined.served, ".source");
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor from,
+      BackingOpenat(DirFd::kCwd, source, O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC,
+                    0644));
+  ASSERT_THAT(BackingPwrite(from, copy.data(), copy.size(), 0),
+              IsOkAndHolds(copy.size()));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor writer,
+                       BackingOpenat(DirFd::kCwd, declined.served,
+                                     O_WRONLY | O_APPEND | O_CLOEXEC));
+  ASSERT_OK_AND_ASSIGN(int flags, syscalls::fcntl<F_GETFL>(writer));
+  ASSERT_THAT(syscalls::fcntl<F_SETFL>(writer, flags & ~O_APPEND), IsOk());
+
+  EXPECT_THAT(BackingPwrite(writer, "w", 1, 0), IsOkAndHolds(1));
+  EXPECT_THAT(BackingFallocate(writer, 0, kFileSize, kBlock), IsOk());
+  EXPECT_THAT(BackingCopyFileRange(from, 0, writer, kStoreAt, copy.size(), 0),
+              IsOkAndHolds(copy.size()));
+  EXPECT_THAT(BackingFsync(writer), IsOk());
+
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor native,
+      BackingOpenat(DirFd::kCwd, declined.backing, O_RDONLY | O_CLOEXEC));
+  std::string start(2, '\0');
+  EXPECT_THAT(BackingPread(native, start.data(), start.size(), 0),
+              IsOkAndHolds(start.size()));
+  EXPECT_EQ(start, "wx");
+  std::string copied(copy.size(), '\0');
+  EXPECT_THAT(BackingPread(native, copied.data(), copied.size(), kStoreAt),
+              IsOkAndHolds(copied.size()));
+  EXPECT_EQ(copied, copy);
+  EXPECT_THAT(BackingLseek(native, 0, SEEK_END),
+              IsOkAndHolds(kFileSize + static_cast<off_t>(kBlock)));
+  ASSERT_OK_AND_ASSIGN(std::string log, declined.mount->Log());
+  EXPECT_THAT(log, HasSubstr(kPassthroughOff))
+      << "the test needs passthrough declined\n"
+      << log;
+  from = FileDescriptor();
   writer = FileDescriptor();
   native = FileDescriptor();
   EXPECT_THAT(declined.mount->Unmount(), IsOk());

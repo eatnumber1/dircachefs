@@ -1090,6 +1090,25 @@ TEST(WritableOpenFactsTest, AnOpenKeepsItsRightsWhenTheFlagsChange) {
               IsOkAndHolds(ElementsAre("EPERM", "EPERM", "EPERM", "EPERM")));
 }
 
+// Whether a copy may go to an open file is asked of the flags that it has at
+// the copy (fs/read_write.c:generic_copy_file_checks), not at the open.
+TEST(WritableOpenFactsTest, ACopyIsRefusedOnlyWhileTheDestinationAppends) {
+  std::string path = Path(Native(), "appends");
+  std::string source = Path(Native(), "appends_source");
+  ASSERT_THAT(WriteFile(path, "a"), IsOk());
+  ASSERT_THAT(WriteFile(source, "b"), IsOk());
+  ASSERT_OK_AND_ASSIGN(FileDescriptor from, syscalls::open(source, O_RDONLY));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor to,
+                       syscalls::open(path, O_WRONLY | O_APPEND));
+  auto copy = [&] {
+    return Result(BackingCopyFileRange(from, 0, to, 0, 1, 0).status());
+  };
+  EXPECT_EQ(copy(), "EBADF");
+  ASSERT_OK_AND_ASSIGN(int flags, syscalls::fcntl<F_GETFL>(to));
+  ASSERT_THAT(syscalls::fcntl<F_SETFL>(to, flags & ~O_APPEND), IsOk());
+  EXPECT_EQ(copy(), "ok");
+}
+
 // ---------------------------------------------------------------------------
 // flock(2), pidfds and the files of a killed process
 //
