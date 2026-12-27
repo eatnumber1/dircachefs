@@ -510,7 +510,7 @@ Problems SaveProblems(const Workflow &workflow, const WorkflowStep &save) {
 std::vector<const WorkflowStep *> TestSteps(const Workflow &workflow) {
   static const absl::NoDestructor<RE2> kRunsTests(
       R"(bazel (test|coverage)\b|noisy\.sh|ci_test_driver)"
-      R"(|mutate\.py)");
+      R"(|mutation:mutate)");
   StepList steps;
   for (const WorkflowStep &step : workflow.steps) {
     if (!absl::c_linear_search(kNoKernelStep, step.job) &&

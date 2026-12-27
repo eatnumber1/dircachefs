@@ -1,9 +1,8 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-load("@rules_python//python:py_binary.bzl", "py_binary")
-load("@rules_python//python:py_library.bzl", "py_library")
-load("@rules_python//python:py_test.bzl", "py_test")
+load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
 load("//third_party/tlaplus:tlc.bzl", "tlc_test")
 load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
+load("//tools:style_checks.bzl", "style_findings_here")
 load("//tools:tree_files.bzl", "tree_files")
 
 tree_files()
@@ -26,77 +25,603 @@ exports_files([
     "testdata/tiny.tla",
 ])
 
-py_binary(
+# What the operators of both languages make.
+cc_library(
+    name = "mutant",
+    srcs = ["mutant.cc"],
+    hdrs = ["mutant.h"],
+    deps = [
+        "//bedrock:status",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_library(
+    name = "cpp_ast",
+    srcs = ["cpp_ast.cc"],
+    hdrs = ["cpp_ast.h"],
+    deps = [
+        "//bedrock:status",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/base:nullability",
+        "@absl//absl/container:btree",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@simdjson",
+    ],
+)
+
+cc_library(
+    name = "cpp_operators",
+    srcs = ["cpp_operators.cc"],
+    hdrs = ["cpp_operators.h"],
+    deps = [
+        ":cpp_ast",
+        ":mutant",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/container:btree",
+        "@absl//absl/numeric:int128",
+        "@absl//absl/strings",
+        "@re2",
+    ],
+)
+
+cc_library(
+    name = "cpp_arid",
+    srcs = ["cpp_arid.cc"],
+    hdrs = ["cpp_arid.h"],
+    deps = [
+        ":cpp_ast",
+        ":cpp_operators",
+        "//bedrock:status",
+        "@absl//absl/base:nullability",
+        "@absl//absl/container:btree",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@re2",
+    ],
+)
+
+cc_library(
+    name = "cpp_mutants",
+    srcs = ["cpp_mutants.cc"],
+    hdrs = ["cpp_mutants.h"],
+    deps = [
+        ":cpp_arid",
+        ":cpp_ast",
+        ":cpp_operators",
+        ":mutant",
+        "//bedrock:status",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:nullability",
+        "@absl//absl/container:btree",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@re2",
+    ],
+)
+
+cc_library(
+    name = "tla_module",
+    srcs = ["tla_module.cc"],
+    hdrs = ["tla_module.h"],
+    deps = [
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/container:btree",
+        "@absl//absl/strings",
+        "@re2",
+    ],
+)
+
+cc_library(
+    name = "tla_junctions",
+    srcs = ["tla_junctions.cc"],
+    hdrs = ["tla_junctions.h"],
+    deps = [
+        ":tla_module",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/container:btree",
+    ],
+)
+
+cc_library(
+    name = "tla_rules",
+    srcs = ["tla_rules.cc"],
+    hdrs = ["tla_rules.h"],
+    deps = [
+        "//bedrock:status",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/base:nullability",
+        "@absl//absl/container:btree",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@re2",
+    ],
+)
+
+cc_library(
+    name = "tla_operators",
+    srcs = ["tla_operators.cc"],
+    hdrs = ["tla_operators.h"],
+    deps = [
+        ":mutant",
+        ":tla_junctions",
+        ":tla_module",
+        ":tla_rules",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/base:nullability",
+        "@absl//absl/container:btree",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_library(
+    name = "sha256",
+    srcs = ["sha256.cc"],
+    hdrs = ["sha256.h"],
+    # The wrapper of LLVM's library exports no headers of its own.
+    features = ["-layering_check"],
+    deps = [
+        "//third_party/llvm:support",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_library(
+    name = "json_text",
+    srcs = ["json_text.cc"],
+    hdrs = ["json_text.h"],
+    deps = [
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+        "@simdjson",
+    ],
+)
+
+cc_library(
+    name = "mutant_record",
+    srcs = ["mutant_record.cc"],
+    hdrs = ["mutant_record.h"],
+    deps = [
+        ":json_text",
+        ":mutant",
+        "//bedrock:status",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+        "@simdjson",
+    ],
+)
+
+cc_library(
+    name = "one_line",
+    srcs = ["one_line.cc"],
+    hdrs = ["one_line.h"],
+    deps = [
+        ":cpp_operators",
+        ":mutant",
+        ":mutant_record",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/strings",
+        "@re2",
+    ],
+)
+
+cc_library(
+    name = "equivalent",
+    srcs = ["equivalent.cc"],
+    hdrs = ["equivalent.h"],
+    deps = [
+        ":mutant",
+        ":mutant_record",
+        ":one_line",
+        "//bedrock:status",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@simdjson",
+    ],
+)
+
+cc_library(
+    name = "selection",
+    srcs = ["selection.cc"],
+    hdrs = ["selection.h"],
+    deps = [
+        ":equivalent",
+        ":mutant",
+        ":mutant_record",
+        ":sha256",
+        "//bedrock:status",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/container:btree",
+        "@absl//absl/container:fixed_array",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_library(
+    name = "program_host",
+    srcs = ["program_host.cc"],
+    hdrs = ["program_host.h"],
+    deps = [
+        "//bedrock:ret_check",
+        "//bedrock:status",
+        "//bedrock:syscalls",
+        "//tools:gate_child",
+        "//tools:process_runner",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:status_builder",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/time",
+    ],
+)
+
+cc_library(
+    name = "verdict",
+    srcs = ["verdict.cc"],
+    hdrs = ["verdict.h"],
+    deps = [
+        ":mutant_record",
+        ":program_host",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/strings",
+        "@re2",
+    ],
+)
+
+cc_library(
+    name = "changed_lines",
+    srcs = ["changed_lines.cc"],
+    hdrs = ["changed_lines.h"],
+    deps = [
+        ":mutant",
+        "//bedrock:status",
+        "//tools:command_runner",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@re2",
+    ],
+)
+
+cc_library(
+    name = "test_graph",
+    srcs = ["test_graph.cc"],
+    hdrs = ["test_graph.h"],
+    deps = [
+        ":mutant_record",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/container:btree",
+        "@re2",
+    ],
+)
+
+cc_library(
+    name = "report",
+    srcs = ["report.cc"],
+    hdrs = ["report.h"],
+    deps = [
+        ":mutant",
+        ":mutant_record",
+        ":one_line",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:nullability",
+        "@absl//absl/container:btree",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+        "@absl//absl/types:optional_ref",
+    ],
+)
+
+cc_library(
+    name = "rotation",
+    testonly = True,
+    srcs = ["rotation.cc"],
+    hdrs = ["rotation.h"],
+    deps = [
+        ":json_text",
+        ":mutant",
+        ":mutant_record",
+        ":report",
+        ":selection",
+        ":sha256",
+        "//bedrock:status",
+        "//bedrock/testonly:files",
+        "//tools:directories",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/base:nullability",
+        "@absl//absl/container:btree",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@re2",
+        "@simdjson",
+    ],
+)
+
+cc_library(
+    name = "reach",
+    srcs = ["reach.cc"],
+    hdrs = ["reach.h"],
+    deps = [
+        "//bedrock:ret_check",
+        ":json_text",
+        "//bedrock:status",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/container:btree",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@simdjson",
+    ],
+)
+
+cc_library(
+    name = "scope_graph",
+    srcs = ["scope_graph.cc"],
+    hdrs = ["scope_graph.h"],
+    deps = [
+        "//bedrock:status",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/base:nullability",
+        "@absl//absl/container:btree",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@re2",
+        "@simdjson",
+    ],
+)
+
+cc_library(
+    name = "killers",
+    srcs = ["killers.cc"],
+    hdrs = ["killers.h"],
+    deps = [
+        ":mutant_record",
+        ":program_host",
+        ":test_graph",
+        ":verdict",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:nullability",
+        "@absl//absl/container:btree",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/time",
+    ],
+)
+
+cc_library(
+    name = "scratch_tree",
+    testonly = True,
+    srcs = ["scratch_tree.cc"],
+    hdrs = ["scratch_tree.h"],
+    deps = [
+        ":mutant",
+        ":mutant_record",
+        ":program_host",
+        "//bedrock:ret_check",
+        "//bedrock:syscalls",
+        "//bedrock/testonly:files",
+        "//tools:directories",
+        "@absl//absl/container:btree",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_library(
+    name = "run_limits",
+    srcs = ["run_limits.cc"],
+    hdrs = ["run_limits.h"],
+    deps = [
+        ":report",
+        "@absl//absl/container:btree",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/time",
+    ],
+)
+
+cc_library(
+    name = "confirm",
+    testonly = True,
+    srcs = ["confirm.cc"],
+    hdrs = ["confirm.h"],
+    deps = [
+        ":killers",
+        ":mutant",
+        ":mutant_record",
+        ":program_host",
+        ":run_limits",
+        ":scratch_tree",
+        ":verdict",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:nullability",
+        "@absl//absl/container:btree",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/time",
+    ],
+)
+
+cc_library(
+    name = "run_mutants",
+    testonly = True,
+    srcs = ["run_mutants.cc"],
+    hdrs = ["run_mutants.h"],
+    deps = [
+        ":confirm",
+        ":killers",
+        ":mutant",
+        ":mutant_record",
+        ":program_host",
+        ":reach",
+        ":report",
+        ":run_limits",
+        ":scratch_tree",
+        ":verdict",
+        "//bedrock:status",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/base:nullability",
+        "@absl//absl/container:btree",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/time",
+        "@re2",
+    ],
+)
+
+cc_library(
+    name = "candidates",
+    testonly = True,
+    srcs = ["candidates.cc"],
+    hdrs = ["candidates.h"],
+    deps = [
+        ":changed_lines",
+        ":cpp_arid",
+        ":cpp_ast",
+        ":cpp_mutants",
+        ":cpp_operators",
+        ":mutant",
+        ":mutant_record",
+        ":program_host",
+        ":scope_graph",
+        ":tla_module",
+        ":tla_operators",
+        ":tla_rules",
+        "//bedrock/testonly:files",
+        "//bedrock:status",
+        "//tools:command_runner",
+        "//tools:directories",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/container:btree",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@re2",
+        "@simdjson",
+    ],
+)
+
+cc_library(
+    name = "mutate_commands",
+    testonly = True,
+    srcs = ["mutate_commands.cc"],
+    hdrs = ["mutate_commands.h"],
+    deps = [
+        ":candidates",
+        ":changed_lines",
+        ":cpp_arid",
+        ":cpp_mutants",
+        ":cpp_operators",
+        ":equivalent",
+        ":json_text",
+        ":killers",
+        ":mutant_record",
+        ":program_host",
+        ":reach",
+        ":report",
+        ":rotation",
+        ":run_limits",
+        ":run_mutants",
+        ":scope_graph",
+        ":scratch_tree",
+        ":selection",
+        ":tla_rules",
+        "//bedrock/testonly:files",
+        "//bedrock:status",
+        "//tools:command_runner",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/container:btree",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/time",
+        "@simdjson",
+    ],
+)
+
+cc_binary(
     name = "mutate",
-    srcs = ["mutate.py"],
-    data = [
-        "arid.txt",
-        "equivalent.txt",
-        "scope.txt",
-        "tla_arid.txt",
-        "tla_scope.txt",
-        "tla_sets.txt",
+    testonly = True,
+    srcs = ["mutate_main.cc"],
+    deps = [
+        ":mutate_commands",
+        ":program_host",
+        "//bedrock:environment",
+        "//bedrock:syscalls",
+        "//bedrock:status",
+        "//tools:process_runner",
+        "@absl//absl/base:nullability",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/flags:flag",
+        "@absl//absl/flags:parse",
+        "@absl//absl/flags:usage",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+        "@absl//absl/time",
     ],
-    main = "mutate.py",
-    deps = [":mutate_lib"],
 )
 
-py_library(
-    name = "mutate_lib",
-    srcs = [
-        "arid.py",
-        "mutate.py",
-        "operators.py",
-        "reach.py",
-        "scope_graph.py",
-        "tla_operators.py",
-    ],
-    imports = ["."],
-)
-
-py_test(
-    name = "reach_test",
-    size = "small",
-    timeout = "short",
-    srcs = ["reach_test.py"],
-    deps = [":mutate_lib"],
-)
-
-py_test(
-    name = "scope_graph_test",
-    size = "small",
-    timeout = "short",
-    srcs = ["scope_graph_test.py"],
-    deps = [":mutate_lib"],
-)
-
-py_test(
-    name = "mutate_test",
-    size = "small",
-    timeout = "short",
-    srcs = ["mutate_test.py"],
-    args = [
-        "arid=$(rootpath arid.txt)",
-        "equivalent=$(rootpath equivalent.txt)",
-        "gate=$(rootpath //tools/agents:bazel_gate.py)",
-    ],
-    data = [
-        "arid.txt",
-        "equivalent.txt",
-        "scope.txt",
-        "//tools/agents:bazel_gate.py",
-    ],
-    deps = [":mutate_lib"],
-)
-
-# The operators and the arid nodes, on the AST of a committed C++ fixture:
-# the test runs the pinned clang (the same command line mutate.py builds for
-# dcfs/, with no sysroot: the fixture includes nothing) on fixture.cc, so
-# the AST is the real thing and nothing is checked in but the source.
-# The fixture is test-only input of operators_test: C++ that is never built
-# or linked, only parsed.
+# The mutants of a C++ fixture, of which the pinned clang prints the AST: the
+# fixture includes nothing, so it needs no sysroot.
 filegroup(
-    name = "operators_fixture",
+    name = "cpp_fixture",
     testonly = True,
     srcs = [
         "fixture.cc",
@@ -104,28 +629,6 @@ filegroup(
     ],
 )
 
-py_test(
-    name = "operators_test",
-    size = "small",
-    timeout = "short",
-    srcs = ["operators_test.py"],
-    args = [
-        "clang_files=$(rootpaths @dcfs_llvm//:clang)",
-        "fixture=$(rootpath fixture.cc)",
-        "arid=$(rootpath arid.txt)",
-    ],
-    data = [
-        "arid.txt",
-        "fixture.cc",
-        ":operators_fixture",
-        "@dcfs_llvm//:clang",
-        "@dcfs_llvm//:runtime_libs",
-    ],
-    deps = [":mutate_lib"],
-)
-
-# Step 12.13: the TLA+ operators, on constructs copied from formal/dcfs.tla
-# (testdata/snippets.tla) and on the real model.
 SCOPE_MODULES = [
     "//formal:dcfs_modules",
     "//formal:ident.tla",
@@ -137,25 +640,709 @@ SCOPE_MODULES = [
     "//formal:RevalTrace.tla",
 ]
 
-py_test(
+cc_library(
+    name = "test_mutants",
+    testonly = True,
+    srcs = ["test_mutants.cc"],
+    hdrs = ["test_mutants.h"],
+    deps = [
+        ":mutant",
+        ":mutant_record",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_library(
+    name = "test_ast",
+    testonly = True,
+    srcs = ["test_ast.cc"],
+    hdrs = ["test_ast.h"],
+    deps = [
+        ":cpp_operators",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_library(
+    name = "test_repository",
+    testonly = True,
+    srcs = ["test_repository.cc"],
+    hdrs = ["test_repository.h"],
+    deps = [
+        "//bedrock:status",
+        "//tools:process_runner",
+        "//tools:script_test",
+        "@absl//absl/container:btree",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_test(
+    name = "sha256_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["sha256_test.cc"],
+    deps = [
+        ":sha256",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "mutant_record_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["mutant_record_test.cc"],
+    deps = [
+        ":mutant_record",
+        ":test_mutants",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "json_text_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["json_text_test.cc"],
+    deps = [
+        ":json_text",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "one_line_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["one_line_test.cc"],
+    deps = [
+        ":mutant_record",
+        ":one_line",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "equivalent_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["equivalent_test.cc"],
+    data = ["equivalent.txt"],
+    env = {"EQUIVALENT": "$(rootpath equivalent.txt)"},
+    deps = [
+        ":equivalent",
+        ":mutant",
+        ":mutant_record",
+        ":test_mutants",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//tools:script_test",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "changed_lines_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["changed_lines_test.cc"],
+    deps = [
+        ":changed_lines",
+        ":mutant",
+        ":test_repository",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//tools:process_runner",
+        "//tools:script_test",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "test_graph_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["test_graph_test.cc"],
+    deps = [
+        ":mutant_record",
+        ":test_graph",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "selection_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["selection_test.cc"],
+    deps = [
+        ":equivalent",
+        ":mutant_record",
+        ":selection",
+        ":test_mutants",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/container:btree",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "verdict_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["verdict_test.cc"],
+    deps = [
+        ":mutant_record",
+        ":program_host",
+        ":verdict",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "report_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["report_test.cc"],
+    deps = [
+        ":mutant_record",
+        ":report",
+        ":test_mutants",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "reach_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["reach_test.cc"],
+    deps = [
+        ":reach",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "@absl//absl/container:btree",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
+        "@absl//absl/types:optional_ref",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "scope_graph_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["scope_graph_test.cc"],
+    deps = [
+        ":mutant",
+        ":scope_graph",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/container:btree",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "rotation_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["rotation_test.cc"],
+    deps = [
+        ":mutant_record",
+        ":rotation",
+        ":selection",
+        ":test_mutants",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "//tools:script_test",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
+    name = "fake_program_host",
+    testonly = True,
+    srcs = ["fake_program_host.cc"],
+    hdrs = ["fake_program_host.h"],
+    deps = [
+        ":program_host",
+        "//bedrock:status",
+        "//tools:process_runner",
+        "//tools:script_test",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/container:btree",
+        "@absl//absl/functional:any_invocable",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_library(
+    name = "command_harness",
+    testonly = True,
+    srcs = ["command_harness.cc"],
+    hdrs = ["command_harness.h"],
+    deps = [
+        ":fake_program_host",
+        ":mutant_record",
+        ":mutate_commands",
+        ":run_limits",
+        ":test_repository",
+        "//bedrock:status",
+        "//bedrock:syscalls",
+        "//bedrock/testonly:files",
+        "//tools:command_runner",
+        "//tools:process_runner",
+        "//tools:script_test",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:nullability",
+        "@absl//absl/container:btree",
+        "@absl//absl/functional:any_invocable",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/log:log_entry",
+        "@absl//absl/log:log_sink",
+        "@absl//absl/log:log_sink_registry",
+        "@absl//absl/memory",
+        "@absl//absl/status",
+        "@absl//absl/status:status_builder",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/time",
+        "@googletest//:gtest",
+    ],
+)
+
+cc_test(
+    name = "command_harness_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["command_harness_test.cc"],
+    deps = [
+        ":command_harness",
+        ":fake_program_host",
+        ":test_repository",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//tools:script_test",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "mutate_main_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["mutate_main_test.cc"],
+    data = [":mutate"],
+    env = {"MUTATE": "$(rootpath :mutate)"},
+    deps = [
+        ":mutant_record",
+        ":mutate_commands",
+        ":test_mutants",
+        ":test_repository",
+        "//bedrock:syscalls",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "//tools:process_runner",
+        "//tools:script_test",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "mutate_run_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["mutate_run_test.cc"],
+    data = ["//tools/agents:bazel_gate.py"],
+    env = {"GATE": "$(rootpath //tools/agents:bazel_gate.py)"},
+    deps = [
+        ":command_harness",
+        ":fake_program_host",
+        ":mutant",
+        ":mutant_record",
+        ":mutate_commands",
+        ":program_host",
+        ":run_limits",
+        ":scratch_tree",
+        ":test_mutants",
+        ":test_repository",
+        "//bedrock:syscalls",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "//tools:script_test",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:status_builder",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+        "@re2",
+    ],
+)
+
+cc_test(
+    name = "mutate_reach_run_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["mutate_reach_run_test.cc"],
+    deps = [
+        ":command_harness",
+        ":confirm",
+        ":killers",
+        ":mutant",
+        ":mutant_record",
+        ":mutate_commands",
+        ":program_host",
+        ":reach",
+        ":run_limits",
+        ":test_mutants",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:status_builder",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "program_host_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["program_host_test.cc"],
+    deps = [
+        ":program_host",
+        "//bedrock:syscalls",
+        "//bedrock:syscalls_process",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//tools:script_test",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/time",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "mutate_generate_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["mutate_generate_test.cc"],
+    data = [
+        "scope.txt",
+        "testdata/tiny.tla",
+        "tla_arid.txt",
+        "tla_scope.txt",
+        "tla_sets.txt",
+        "@dcfs_llvm//:clang",
+        "@dcfs_llvm//:runtime_libs",
+    ] + SCOPE_MODULES,
+    env = {
+        "CLANG_FILES": "$(rootpaths @dcfs_llvm//:clang)",
+        "CPP_SCOPE": "$(rootpath scope.txt)",
+        "SCOPE_MODULES": " ".join(["$(rootpaths %s)" % m for m in SCOPE_MODULES]),
+        "TINY_TLA": "$(rootpath testdata/tiny.tla)",
+        "TLA_ARID": "$(rootpath tla_arid.txt)",
+        "TLA_SCOPE": "$(rootpath tla_scope.txt)",
+        "TLA_SETS": "$(rootpath tla_sets.txt)",
+    },
+    deps = [
+        ":candidates",
+        ":command_harness",
+        ":cpp_mutants",
+        ":json_text",
+        ":killers",
+        ":mutant",
+        ":mutant_record",
+        ":mutate_commands",
+        ":program_host",
+        ":rotation",
+        ":test_mutants",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "//tools:script_test",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:nullability",
+        "@absl//absl/container:btree",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "mutate_tla_e2e_test",
+    size = "medium",
+    timeout = "moderate",
+    srcs = ["mutate_tla_e2e_test.cc"],
+    data = [
+        "testdata/tiny.cfg",
+        "testdata/tiny.tla",
+        "tla_arid.txt",
+        "tla_sets.txt",
+        "@remotejdk21_linux//:jdk",
+        "@tla2tools//file",
+    ],
+    env = {
+        "JDK_FILES": "$(rootpaths @remotejdk21_linux//:jdk)",
+        "TINY_CFG": "$(rootpath testdata/tiny.cfg)",
+        "TINY_TLA": "$(rootpath testdata/tiny.tla)",
+        "TLA2TOOLS": "$(rootpath @tla2tools//file)",
+        "TLA_ARID": "$(rootpath tla_arid.txt)",
+        "TLA_SETS": "$(rootpath tla_sets.txt)",
+    },
+    deps = [
+        ":command_harness",
+        ":mutant",
+        ":mutant_record",
+        ":program_host",
+        "//bedrock:status",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "//tools:script_test",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "cpp_mutants_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["cpp_mutants_test.cc"],
+    data = [
+        "arid.txt",
+        "fixture.cc",
+        ":cpp_fixture",
+        "@dcfs_llvm//:clang",
+        "@dcfs_llvm//:runtime_libs",
+    ],
+    env = {
+        "ARID": "$(rootpath arid.txt)",
+        "CLANG_FILES": "$(rootpaths @dcfs_llvm//:clang)",
+        "FIXTURE": "$(rootpath fixture.cc)",
+    },
+    deps = [
+        ":cpp_arid",
+        ":cpp_ast",
+        ":cpp_mutants",
+        ":cpp_operators",
+        ":mutant",
+        ":test_ast",
+        "//bedrock:status",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//tools:script_test",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "cpp_ast_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["cpp_ast_test.cc"],
+    deps = [
+        ":cpp_ast",
+        ":test_ast",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "cpp_operators_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["cpp_operators_test.cc"],
+    deps = [
+        ":cpp_ast",
+        ":cpp_operators",
+        ":mutant",
+        ":test_ast",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "cpp_arid_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["cpp_arid_test.cc"],
+    data = ["arid.txt"],
+    env = {"ARID": "$(rootpath arid.txt)"},
+    deps = [
+        ":cpp_arid",
+        ":cpp_ast",
+        ":test_ast",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//tools:script_test",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "mutant_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["mutant_test.cc"],
+    deps = [
+        ":mutant",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "tla_module_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["tla_module_test.cc"],
+    deps = [
+        ":tla_module",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "tla_rules_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["tla_rules_test.cc"],
+    data = ["tla_arid.txt"],
+    env = {"TLA_ARID": "$(rootpath tla_arid.txt)"},
+    deps = [
+        ":tla_rules",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//tools:script_test",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# On constructs copied from the model (testdata/snippets.tla) and on the model.
+cc_test(
     name = "tla_operators_test",
     size = "small",
     timeout = "short",
-    srcs = ["tla_operators_test.py"],
-    args = [
-        "snippets=$(rootpath testdata/snippets.tla)",
-        "\"dcfs=$(rootpaths //formal:dcfs_modules)\"",
-        "arid=$(rootpath tla_arid.txt)",
-        "sets=$(rootpath tla_sets.txt)",
-    ],
+    srcs = ["tla_operators_test.cc"],
     data = [
-        "tla_arid.txt",
-        "tla_sets.txt",
         "testdata/snippets.tla",
+        "tla_sets.txt",
         "//formal:dcfs_modules",
     ],
+    env = {
+        "DCFS_MODULES": "$(rootpaths //formal:dcfs_modules)",
+        "SNIPPETS": "$(rootpath testdata/snippets.tla)",
+        "TLA_SETS": "$(rootpath tla_sets.txt)",
+    },
     visibility = ["//formal:__pkg__"],
-    deps = [":mutate_lib"],
+    deps = [
+        ":mutant",
+        ":tla_module",
+        ":tla_operators",
+        ":tla_rules",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//tools:script_test",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/container:btree",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
 )
 
 # The tiny module of the end-to-end test of the TLA+ mode: a counter whose
@@ -168,65 +1355,6 @@ tlc_test(
     timeout = "short",
     config = "testdata/tiny.cfg",
     spec = "testdata/tiny.tla",
-)
-
-py_test(
-    name = "mutate_tla_test",
-    size = "small",
-    timeout = "short",
-    srcs = ["mutate_tla_test.py"],
-    args = [
-        "scope=$(rootpath tla_scope.txt)",
-        "arid=$(rootpath tla_arid.txt)",
-        "sets=$(rootpath tla_sets.txt)",
-        "tiny=$(rootpath testdata/tiny.tla)",
-        "tiny_cfg=$(rootpath testdata/tiny.cfg)",
-        "java_files=$(rootpaths @remotejdk21_linux//:jdk)",
-        "jar=$(rootpath @tla2tools//file)",
-        "\"modules=" + " ".join(["$(rootpaths %s)" % m for m in SCOPE_MODULES]) + "\"",
-        "e2e=none",
-    ],
-    data = [
-        "tla_arid.txt",
-        "tla_scope.txt",
-        "tla_sets.txt",
-        "testdata/tiny.cfg",
-        "testdata/tiny.tla",
-        "@remotejdk21_linux//:jdk",
-        "@tla2tools//file",
-    ] + SCOPE_MODULES,
-    deps = [":mutate_lib"],
-)
-
-# The same file's real-TLC end-to-end class: a killed, a surviving and an
-# invalid mutant of testdata/tiny.tla, one JVM and TLC run each.
-py_test(
-    name = "mutate_tla_e2e_test",
-    size = "medium",
-    timeout = "moderate",
-    srcs = ["mutate_tla_test.py"],
-    main = "mutate_tla_test.py",
-    args = [
-        "scope=$(rootpath tla_scope.txt)",
-        "arid=$(rootpath tla_arid.txt)",
-        "sets=$(rootpath tla_sets.txt)",
-        "tiny=$(rootpath testdata/tiny.tla)",
-        "tiny_cfg=$(rootpath testdata/tiny.cfg)",
-        "java_files=$(rootpaths @remotejdk21_linux//:jdk)",
-        "jar=$(rootpath @tla2tools//file)",
-        "\"modules=" + " ".join(["$(rootpaths %s)" % m for m in SCOPE_MODULES]) + "\"",
-        "e2e=only",
-    ],
-    data = [
-        "tla_arid.txt",
-        "tla_scope.txt",
-        "tla_sets.txt",
-        "testdata/tiny.cfg",
-        "testdata/tiny.tla",
-        "@remotejdk21_linux//:jdk",
-        "@tla2tools//file",
-    ] + SCOPE_MODULES,
-    deps = [":mutate_lib"],
 )
 
 # Every C++ source of this package, for //tools:approved_macros_test (the
@@ -251,3 +1379,5 @@ manual_guest_tests_suite(
     name = "every_manual_test",
     visibility = ["//tools:__pkg__"],
 )
+
+style_findings_here()

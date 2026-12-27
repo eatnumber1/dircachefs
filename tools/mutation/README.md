@@ -4,12 +4,10 @@ Limited mutation testing of the protocol code: a mutant that no test kills is
 a missing test. It is a tool, not a test or a gate: running it takes hours and
 starts Bazel itself. (Its own tests are host tests: `//tools/mutation/...`.)
 
-Exceptions to "everything goes through Bazel", on purpose: the tool drives
+An exception to "everything goes through Bazel", on purpose: the tool drives
 Bazel, so `generate` runs the pinned clang on the file's own compile command
-(from `bazel aquery`) outside the action graph for the AST dump, and the
-workflows run it with the runner's system `python3`, not a Bazel-built one
-(`bazel run //tools/mutation:mutate` works too). Its unit tests run the same
-pinned clang as a Bazel data dependency.
+(from `bazel aquery`) outside the action graph for the AST dump. Its unit tests
+run the same pinned clang as a Bazel data dependency.
 
 ## What is mutated
 
@@ -26,10 +24,10 @@ of the main file is dropped (`sane()`).
 
 ## Operators
 
-Each is a small class in `operators.py` (`visit(node, ctx)` returns the
-`Site`s at one AST node) with a unit test in `operators_test.py` on the
+Each is a function in `cpp_operators.cc`, with a unit test in
+`cpp_mutants_test.cc` on the
 committed C++ fixture `fixture.cc`. The test compiles the fixture with the
-pinned clang (a Bazel data dependency) through `mutate.ast_dump_command`, the
+pinned clang (a Bazel data dependency) through `AstDumpArguments`, the
 function production uses on `dcfs/`, so the AST under test is clang's own and
 nothing but the source is checked in (the dump takes 0.3 s; the fixture
 includes no header, its `absl` and logging pieces are stubs with the real
@@ -45,7 +43,7 @@ names). The report's unit is the operator's name:
 | `delete-statement` | an expression statement (a call, an assignment, `++`/`--`) or a void call anywhere becomes `(void)0` (`delete-call End`, `delete-statement`); a `Begin*`/`End*`/`Mark*` call returning `absl::Status` and used as a value becomes `absl::OkStatus()` |
 | `status-return` | in a function returning `absl::Status`: `return <error>` becomes OK and `return OkStatus()` an error; in one returning `absl::StatusOr<T>`: a returned value becomes an error (an error has no OK value to make up; returns inside lambdas are not the function's) |
 | `swap-args` | two adjacent arguments of one call, of the same type and different text, exchanged |
-| `drop-branch` | not in the default set (`generate --operator drop-branch`): the condition `X` of an `if` or `?:` is made to never hold, `(X) && false` (`drop-branch never if`), or to always hold, `(X) \|\| true` (`drop-branch always if`; `?:` likewise). See "Drop-branch" |
+| `drop-branch` | not in the default set (`generate --operators=drop-branch`): the condition `X` of an `if` or `?:` is made to never hold, `(X) && false` (`drop-branch never if`), or to always hold, `(X) \|\| true` (`drop-branch always if`; `?:` likewise). See "Drop-branch" |
 
 ## Drop-branch
 
@@ -72,19 +70,19 @@ test still passes, that arm, or the condition, is a candidate to delete.
   `RET_CHECK`) are not touched: their `if` is spelled in a header, and the error
   arm is `status-return`'s subject. Arid places stay arid (`LOG`...).
 - A mutant is `(X) && false` as `before`/`after` for `equivalent.txt`, the
-  usual key. When the file is written (`operators.mutated_source`), its
+  usual key. When the file is written (`WithMutants`), its
   first line is a pragma that ignores `-Wunreachable-code-aggressive`,
   followed by `#line 1`: clang reports the dead code of a constant
   condition as an error under our -Weverything, also code before the
   condition (the `++i` of a loop whose body now always returns), and a
   pragma inside a macro's argument is not supported.
 - It is not in the nightly's set: it doubles the mutants of every `if`.
-  `generate --operator drop-branch` (repeatable, any operator) asks for it.
+  `generate --operators=drop-branch` (any operators, with commas) asks for it.
 
 ### Who notices
 
 For a killed mutant of `drop-branch`, `run` sorts the killers by kind, from
-Bazel's build graph (`bazel query --output=graph`, `kind_of` in `mutate.py`),
+Bazel's build graph (`bazel query --output=graph`, `test_graph.h`),
 not from names. The daemon is a `cc_binary` of `dcfs/main.cc`. A test is
 `inside` when it reaches the mutated file's library without passing a daemon
 (its own binary links it: `dir_cache_fs_test`), `outside` when it reaches it
@@ -97,7 +95,7 @@ What the usual killers cover: `--config=fast //dcfs/...` and the trace test run
 only inside tests (110 small tests of `//dcfs`, each a guest or a host
 binary; none runs the daemon but `warning_flags_link_test`). The tests of the
 finished daemon are in `//test/...` (207 small, 91 medium, 2 large and 45
-enormous on 2026-12-25), none of them among the killers. `--outside-tests`
+enormous on 2026-12-25), none of them among the killers. `--outside_tests`
 runs the small ones first, in one Bazel invocation, and so is the cost of
 knowing: a mutant that no outside test kills has run all of them. The run on
 the unmutated tree has them too, since one that fails there would kill every
@@ -116,10 +114,10 @@ the run work), `outside_tests` (default off: the small tests of the finished
 daemon run first; their cost is unmeasured, and a small run measures it) and
 `count_killers` (default off: slow).
 
-The files come from the build graph (`scope_graph.py`, `generate --from-graph`):
+The files come from the build graph (`scope_graph.h`, `generate --from_graph`):
 a `.cc` or `.h` that a `cc_library` or `cc_binary` that is not `testonly` owns.
 A test file is out. A header is dumped with the compile command of a source
-that includes it (`includer_of`): first the sources of its own library, then
+that includes it (`scope_graph.h`): first the sources of its own library, then
 those of every other shipped rule, in rule-name order, the first that includes
 it directly or through headers; that rule's own command, with its own include
 path, is the one used. A header with no branch is "0 mutants", not a gap. A
@@ -141,7 +139,7 @@ functions (diagnostic strings): 2,458 in all.
 The `plan` job makes the list once; `mutate` runs it in shards of 25 mutants
 (`max-parallel: 10`: GitHub gives 20 jobs at once, the rest is the ordinary
 CI's), each uploading its result and manifest; `report` merges them
-(`mutate.py report --shards-dir`) into the summary and the artifact
+(`mutate report --shards_dir`) into the summary and the artifact
 `backfill-result`, and is red when a shard is missing, was cut, or a mutant
 ended in a tooling error.
 
@@ -163,7 +161,7 @@ false can be noticed only by a test in which the condition was true at least
 once, one that makes it always true only by a test in which it was false. So:
 
 1. One `bazel coverage` run of the small tests that run a daemon and the usual
-   killers, with `--build_event_json_file=BEP`; then `mutate.py reach` with
+   killers, with `--build_event_json_file=BEP`; then `mutate reach` with
    `--testlogs` (the run's testlogs directory), `--bep` and
    `--out`. Only the tests the run's event file names are read (an output
    base keeps the `coverage.dat` of tests the last run did not run, with other
@@ -174,7 +172,7 @@ once, one that makes it always true only by a test in which it was false. So:
    its QEMU target. A line's conditions are a union: a test is never left out
    wrongly.
 
-2. `run --reach reach.json` (implies `--outside-tests`; `--batch N`, default
+2. `run --reach reach.json` (implies `--outside_tests`; `--batch N`, default
    20). Phase A, per mutant: the outside tests that saw the needed side, then
    the usual killers that did. A kill is a kill. What A does not kill, and
    what only a test linking the library killed while some outside tests have
@@ -190,20 +188,20 @@ once, one that makes it always true only by a test in which it was false. So:
 ## Arid nodes
 
 `arid.txt` lists, with a reason per rule, where a mutant is noise and none is
-generated (`arid.py` documents the rule kinds): `LOG`/`VLOG`/`PLOG`/`DLOG`/
+generated (`cpp_arid.h` documents the rule kinds): `LOG`/`VLOG`/`PLOG`/`DLOG`/
 `LOG_IF`... statements and `DCHECK*` (a text scan finds the statement), the
 message streamed after a `CHECK(cond)` (the condition itself is mutated: it
 aborts), functions named `AbslStringify`, `ToString` or `DebugString`, testonly
 hooks (`...ForTesting`, `TestOnly...`), and the message streamed into an error
 builder (`NotFoundErrorBuilder() << "..." << x`: an AST rule on the head of a
-`<<` chain). A test (`operators_test.py`, `AridTest`) shows that a mutant in a
+`<<` chain). A test (`cpp_arid_test.cc`) shows that a mutant in a
 log stream is not generated and that every rule has a reason.
 
 ## Sampling
 
 `generate` keeps the cost flat as operators are added:
 
-- at most **one mutant per source line** and at most `--per-function N`
+- at most **one mutant per source line** and at most `--per_function N`
   (default 2) per function, the operators taking turns inside a function so a
   cut keeps each represented;
 - the choice is the order of a hash of `--seed` (default 1; printed; the
@@ -216,7 +214,7 @@ log stream is not generated and that every rule has a reason.
 taking turns. Nothing scheduled samples any more: the nightly mode has no
 budget and the rotation has no choice at all. These options remain for a
 hand run (`generate` without `--group`, `changed` with a small
-`--max-mutants`, `run --sample`, `--time-budget`), which is why they were
+`--max_mutants`, `run --sample`, `--time_budget`), which is why they were
 kept when the weekly sample went.
 
 ## Equivalent mutants
@@ -226,7 +224,7 @@ keyed by a stable id: `file`, `function`, `op`, `before`, `after` (text, not
 line numbers; whitespace-insensitive; `after` is empty for a deletion, as
 TLA's `drop-step`) and optionally `nth` (the n-th identical mutant of the
 function, in source order), with a `reason` that
-`mutate_test.py` insists on. `run` and `changed` do not run a listed mutant:
+the tool insists on. `run` and `changed` do not run a listed mutant:
 its result is `suppressed` (with the reason) and the summary counts it apart.
 Today it holds the 11 `End()` deletions on a path that returns at once after
 a refused interruption point (`if (interrupted) { mutation.End(); return
@@ -314,19 +312,19 @@ SURVIVOR dcfs/dir_cache_fs.cc:1738 in Release: relational: `<` -> `<=`
 
 (the diff is the tokens that changed). `report RESULT.json...` merges result
 files (the rotation's `report` job puts its output in the job summary, so
-the next sweep can be judged against the last). `--survivors-out` and
-`--summary-out` write them to files.
+the next sweep can be judged against the last). `--survivors_out` and
+`--summary_out` write them to files.
 
 ## In CI, and `changed` by hand (step 26.5b)
 
-- **`changed`** is for local use: `mutate.py changed --range BASE..TIP
-  --max-mutants 0 --time-budget 0 [--shard K/N]` mutates
+- **`changed`** is for local use: `mutate changed --range=BASE..TIP
+  --max_mutants 0 --time_budget 0 [--shard K/N]` mutates
   the functions of `scope.txt` (`--lang tla`: of `tla_scope.txt`) whose lines
   the range touches (the `git diff -U0` hunks, mapped to the AST's function
   ranges), minus the suppressed ones, and runs every candidate:
-  `--max-mutants 0` means no budget, no one-per-line sample and no seed
+  `--max_mutants 0` means no budget, no one-per-line sample and no seed
   (given a number, it is the seeded sample's first N and the surplus is
-  reported as "not run"; `--time-budget` does the same for the wall clock).
+  reported as "not run"; `--time_budget` does the same for the wall clock).
   Every shard makes the same selection (source order) and runs the K-th of
   N shards, which tile it: contiguous id slices of C++, every N-th id of
   TLA+. A range that touches
@@ -348,11 +346,11 @@ night in the week, so we get a full rotation by the end of the week."
 
 `generate --group K/7` writes **every** candidate of a language, minus those
 of `equivalent.txt` (which go along as `suppressed`), that belongs to group K.
-The group is a hash of the mutant's stable key (`stable_key`: file, function,
+The group is a hash of the mutant's stable key (`MutantKey`: file, function,
 operator, before and after text; never a line, a position or a seed), so an
 edit elsewhere moves no mutant to another night, and two mutants of one key
-(`nth`) share a group. It refuses `--seed`, `--max-mutants`, `--per-function`,
-`--all` and `--changed`. On 2026-12-24 the real scopes (2,392 C++ candidates,
+(`nth`) share a group. It refuses `--seed`, `--max_mutants`, `--per_function`,
+`--all` and `--range`. On 2026-12-24 the real scopes (2,392 C++ candidates,
 7,845 TLA+) split into groups of 311 to 370 C++ and 987 to 1,229 TLA+.
 
 `mutation.yml` runs one group a night, both languages, the whole scope:
@@ -372,9 +370,9 @@ edit elsewhere moves no mutant to another night, and two mutants of one key
   kernel cache is linked in first, so a C++ baseline is not 35 to 56 minutes;
 - no time budget: the content of a run never depends on a clock. The
   350-minute limit only ends a hung or mis-sized shard. Each shard writes a
-  manifest first (`run --manifest-out`), so the report names the mutants a cut
+  manifest first (`run --manifest_out`), so the report names the mutants a cut
   or dead shard left undone, and the run is red;
-- `mutate.py rotation` (the `report` job) merges the shards and compares with
+- `mutate rotation` (the `report` job) merges the shards and compares with
   the latest earlier completed run of the same group, by stable key: first
   the new survivors (surviving now, not surviving or not present then), then
   the survivors gone, then the count of the standing ones (the full list is
@@ -418,7 +416,7 @@ before slicing (identities in order: language, key, `nth`, start, end).
 `rotation` is red, and "Not compared", unless all shards of a language agree
 on both and the union of their slices has that size with no mutant twice.
 
-`mutate_test` covers the modes: sampling (one per line, the per-function
+The tests cover the modes: sampling (one per line, the per-function
 bound, seeds, the budget), the groups and the rotation report, equivalents,
 the report, the hunk-to-function
 mapping, the shards, the exit codes (survivor: 0 on the schedule and 1 per
@@ -427,7 +425,7 @@ with a fake bazel.
 
 ## First sweep (2026-10-08, step 26.5d)
 
-`generate` (seed 1, `--per-function 2`) gave 354 mutants (343 to run and 11
+`generate` (seed 1, `--per_function 2`) gave 354 mutants (343 to run and 11
 suppressed) from 1582 candidates over `dcfs/metadata_cache.cc`,
 `dir_cache_fs.cc` and `backing.cc`. A full run would take about 30 hours at
 this machine's load, so `run --sample 30 --seed 1` ran 30 of the live ones
@@ -466,7 +464,7 @@ The `BackingCall` deletion is a trace hook; others may be equivalent or arid
 
 ## TLA+ mode (step 12.13)
 
-`mutate.py --lang tla` mutates the TLA+ model (`formal/dcfs.tla` and the
+`mutate --lang=tla` mutates the TLA+ model (`formal/dcfs.tla` and the
 modules of `tla_scope.txt`: the `dcfs_*` modules, `ident`, `lifetime`,
 `reval` and the `Trace*` modules; not the `MC*` harnesses, whose mutants
 would change a test, nor the
@@ -476,24 +474,24 @@ the model, with that step changed, still passes every test, including that
 every known-bug and limitation test still finds its counterexample (a mutant
 that silences a known bug is killed by that test). It is one tool and one
 report: the same `generate`, `run`, `changed` and `report`, the same sampling
-(one mutant per line, `--per-function`, the seeded hash order), the same
+(one mutant per line, `--per_function`, the seeded hash order), the same
 `equivalent.txt` (an entry for a `.tla` file is matched only in this mode),
 the same table and `SURVIVOR` lines.
 
 ```
 bazel run //tools/mutation:mutate -- generate --lang tla \
-    --module formal/dcfs.tla --seed 1 --max-mutants 20 --out /tmp/tla.json
+    --modules=formal/dcfs.tla --seed 1 --max_mutants 20 --out /tmp/tla.json
 bazel run //tools/mutation:mutate -- run --mutants /tmp/tla.json \
-    --result /tmp/tla-result.json --tier small [--time-budget 90]
+    --result /tmp/tla-result.json --tier small [--time_budget 90]
 bazel run //tools/mutation:mutate -- changed --lang tla --tier small \
-    --range BASE..TIP --max-mutants 10 --result /tmp/tla-changed.json
+    --range BASE..TIP --max_mutants 10 --result /tmp/tla-changed.json
 ```
 
 `generate --lang tla` needs neither Bazel nor clang (about half a second for
 `dcfs.tla`: 1,350 candidates). `run` takes the language from the mutants file.
-`--max-mutants N` keeps N of the sample (seeded, operators in turn);
-`--time-budget MIN` stops `run` from starting a mutant after MIN minutes (the
-remaining ones are "not run"); `--module PATH` (repeatable) replaces the scope
+`--max_mutants N` keeps N of the sample (seeded, operators in turn);
+`--time_budget MIN` stops `run` from starting a mutant after MIN minutes (the
+remaining ones are "not run"); `--modules=PATH,...` replaces the scope
 file. `run` copies the tree as before, writes the mutated module into the
 copy and runs, with one Bazel invocation per phase,
 
@@ -528,15 +526,15 @@ in the set. A baseline run of the same phases on the unmutated tree comes first.
 
 ### Operators
 
-There is no parser. A conjunct-aware token scanner (`tla_operators.py`)
-masks the comments and strings (offsets kept), tokenizes with line, column and
-bracket depth, finds the definitions (a token at column 0 followed by `==`),
-the bulleted `/\` and `\/` lists (the first bullet at the start of a line or
-after `IN`, `THEN`, `ELSE`, `:`, `==` ...; the others at the same column and
-depth; nested lists, `LET`/`IN`, `\A`/`\E` and `IF` inside items work), the
-inline chains `a /\ b /\ c`, and which definitions and items are *effectful*
-(a primed variable, `UNCHANGED`, or a definition that has one, transitively
-and through the modules a module extends). The unit tests
+There is no parser. A conjunct-aware token scanner (`tla_module.h`,
+`tla_junctions.h`) masks the comments and strings (offsets kept), tokenizes
+with line, column and bracket depth, finds the definitions (a token at column 0
+followed by `==`), the bulleted `/\` and `\/` lists (the first bullet at the
+start of a line or after `IN`, `THEN`, `ELSE`, `:`, `==` ...; the others at the
+same column and depth; nested lists, `LET`/`IN`, `\A`/`\E` and `IF` inside
+items work), the inline chains `a /\ b /\ c`, and which definitions and items
+are *effectful* (a primed variable, `UNCHANGED`, or a definition that has one,
+transitively and through the modules a module extends). The unit tests
 (`tla_operators_test`) run on `testdata/snippets.tla`, constructs copied from
 `dcfs.tla` (bulleted lists, nested indentation, `LET`, `\A`, `\E`, `EXCEPT`,
 primes, `UNCHANGED`, tuples, `Commit` calls), and on `dcfs.tla` itself
@@ -580,7 +578,7 @@ x' = y   \* mutation: arid the reason (this line only)
 ```
 
 A marker without a reason, an `end` without a `begin` or a `begin` never
-closed is a tooling error. `tla_operators_test` (`AridTest`) covers each.
+closed is a tooling error. `tla_rules_test` covers each.
 
 ### Survivor workflow
 
@@ -607,8 +605,8 @@ sweep pass: a survivor is the next step's finding.
 
 ### First TLA+ run (2026-10-09, step 12.13)
 
-A proving run of the tool, not a sweep: `generate --lang tla --module
-formal/dcfs.tla --seed 1 --per-function 2 --max-mutants 20` (1,351 candidates,
+A proving run of the tool, not a sweep: `generate --lang tla --modules
+formal/dcfs.tla --seed 1 --per_function 2 --max_mutants 20` (1,351 candidates,
 20 sampled, the operators in turn), `run --tier small`: the killers are the
 small tier of `//formal/...` only (the medium tier, with the known bugs, would
 turn most survivors into kills or into the same survivors at ten times the

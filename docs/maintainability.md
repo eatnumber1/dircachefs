@@ -798,7 +798,7 @@ question is only whether they keep untested or dead code out.
   are listed with reasons in `docs/coverage.md`. **The limit:** the gate is on
   the total, so a new uncovered branch passes while the total stays above the
   floor. A per-change gate is item 5 of step 25.39 (planned).
-- **Mutation.** `tools/mutation/mutate.py` mutates clang AST sites of
+- **Mutation.** `//tools/mutation:mutate` mutates clang AST sites of
   `dcfs/metadata_cache.cc`, `dcfs/backing.cc`, the protocol paths of
   `dcfs/dir_cache_fs.cc` and the sync-point calls in `dcfs/fuse_dispatch.cc`
   (`tools/mutation/scope.txt`: four files; the TLA+ model is mutated

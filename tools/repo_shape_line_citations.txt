@@ -8,12 +8,12 @@ docs/abseil-utilities.md 20
 docs/maintainability.md 18
 docs/plan/log.md 21
 docs/plan/notes/24.10-integration-2026-10-26.md 1
-docs/plan/notes/25.44-survey-2026-10-24.md 26
+docs/plan/notes/25.44-survey-2026-10-24.md 25
 docs/plan/notes/25.69-survey-2026-10-24.md 17
 docs/plan/notes/25.75-survey-2026-10-24.md 18
 docs/plan/notes/25.76-survey-2026-10-24.md 46
 docs/plan/notes/25.77-survey-2026-10-24.md 13
-docs/plan/notes/25.78-survey-2026-10-24.md 40
+docs/plan/notes/25.78-survey-2026-10-24.md 22
 docs/plan/notes/25.79-survey-2026-10-24.md 24
 docs/plan/notes/25.81-survey-2026-10-24.md 24
 docs/plan/notes/25.89-survey-2026-10-22.md 10
@@ -58,7 +58,7 @@ docs/plan/notes/msan-libstdcxx-and-llvm-abi-2026-11-02.md 6
 docs/plan/notes/opencode-pending-2026-10-21.md 2
 docs/plan/notes/p6-rename-tests-design-2026-10-31.md 92
 docs/plan/notes/p6-s1-evidence-2026-11-01.md 4
-docs/plan/notes/p6-s7-evidence-2026-11-02.md 7
+docs/plan/notes/p6-s7-evidence-2026-11-02.md 6
 docs/plan/notes/perf-spike-2026-10-24.md 1
 docs/plan/notes/performance-budgets-history-2026-10-17.md 15
 docs/plan/notes/plan-inventory-2026-10-24.md 1

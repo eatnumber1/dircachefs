@@ -99,7 +99,7 @@ tools/kernel_bugs/btrfs_failed_inode_read/BUILD.bazel 1
 tools/kernel_bugs/btrfs_failed_inode_read/handle_helper.c 1
 tools/kernel_bugs/ext4_casefold_tune/BUILD.bazel 1
 tools/kernel_bugs/ext4_casefold_tune/casefold_helper.c 1
-tools/mutation/BUILD.bazel 2
+tools/mutation/BUILD.bazel 1
 tools/mutation/fixture.cc 1
 tools/mutation/fixture_macros.h 1
 tools/repo_shape.py 1
