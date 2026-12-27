@@ -240,6 +240,33 @@ def _snapshot_module(name):
         ready = True,
     )
 
+# The canaries in which another check than the one they name fails first: these
+# run to their end. Every other run that is to find something ends at its first
+# find (crux_run's stop_at_first), which must then be the one named.
+_FOUND_LATER = [
+    "clear_dirty_plant_a_changed_file_cleared",
+    "clear_dirty_plant_a_changing_file_cleared",
+    "clear_dirty_plant_a_file_open_before_cleared",
+    "clear_dirty_plant_an_open_file_cleared",
+    "clear_dirty_plant_cleared_though_forgotten",
+    "delete_inode_plant_its_hold_kept",
+    "fill_xattrs_plant_a_failure_passed_over",
+    "invalidate_inode_plant_a_row_kept",
+    "mark_dirty_plant_as_an_unseen_store",
+    "mark_held_copied_plant_the_copy_dropped",
+    "mark_sync_failed_plant_another_one_marked",
+    "mark_unseen_store_plant_as_a_mutation",
+    "mark_written_held_copied_plant_the_copy_left",
+    "mark_written_held_plant_a_copy_made",
+    "set_negative_cached_plant_another_name_forgotten",
+    "set_negative_fails_plant_an_error_of_its_own",
+    "set_negative_fails_plant_another_name_forgotten",
+    "set_negative_plant_a_name_written_as_another",
+    "transaction_fails_plant_a_failed_commit_is_done",
+    "transaction_fails_plant_a_failed_read_is_done",
+    "upsert_root_reused_plant_the_other_stays",
+]
+
 # Every local variable of dcfs is written at its start, with a pattern.
 _FILL_LOCALS = ["-ftrivial-auto-var-init=pattern"]
 
@@ -251,7 +278,8 @@ def _run(
         plants = [],
         sqlite = ":sqlite",
         asserts = True,
-        fill_locals = False):
+        fill_locals = False,
+        stop_at_first = False):
     cc_library(
         name = name + "_lib",
         srcs = [source],
@@ -283,6 +311,7 @@ def _run(
         name + "_crux",
         ":" + name + "_module",
         config = "crux.conf",
+        stop_at_first = stop_at_first,
         tags = ["resources:memory:%d" % memory_mb],
     )
 
@@ -330,6 +359,7 @@ def snapshot_proof(
             defines + ["VACUITY_" + side.upper()],
             asserts = asserts,
             fill_locals = fill_locals,
+            stop_at_first = True,
         )
         verdict_test(run + "_test", run, ["found", "vacuity-" + side])
     for plant, what, src, old, new in plants:
@@ -361,6 +391,7 @@ def snapshot_proof(
                 sqlite = ":" + run + "_plant_lib",
                 asserts = asserts,
                 fill_locals = fill_locals,
+                stop_at_first = run not in _FOUND_LATER,
             )
         else:
             cc_library(
@@ -378,5 +409,6 @@ def snapshot_proof(
                 plants = [":" + run + "_plant_lib"],
                 asserts = asserts,
                 fill_locals = fill_locals,
+                stop_at_first = run not in _FOUND_LATER,
             )
         verdict_test(run + "_canary_test", run, ["found", what])
