@@ -660,6 +660,16 @@ inline constexpr auto kSqlListNamesOfInodesText =
     kRecoveredMutationInodes + FixedString(" ORDER BY i.id");
 inline constexpr std::string_view kSqlListNamesOfInodes =
     kSqlListNamesOfInodesText;
+// ListInodes (dcfs/fsck_source.h).
+inline constexpr std::string_view kSqlListInodes =
+    "SELECT id FROM inodes ORDER BY backing_ino";
+// ForgetValues (dcfs/fsck_source.h).
+inline constexpr std::string_view kSqlForgetValues =
+    "UPDATE inodes SET attrs_valid = 0, mode = NULL, nlink = NULL, "
+    "uid = NULL, gid = NULL, rdev = NULL, size = NULL, blocks = NULL, "
+    "blksize = NULL, atime_s = NULL, atime_ns = NULL, mtime_s = NULL, "
+    "mtime_ns = NULL, ctime_s = NULL, ctime_ns = NULL, btime_s = NULL, "
+    "btime_ns = NULL WHERE id = ?";
 inline constexpr std::string_view kSqlHasRowBelowRoot =
     "SELECT EXISTS (SELECT 1 FROM inodes WHERE id > 1)";
 inline constexpr std::string_view kSqlHasDoubtedRow =
@@ -885,6 +895,14 @@ inline constexpr std::string_view kSqlFsckDamagedFlags =
     "(0, 1) UNION ALL SELECT format('cache_state.sync_owed of row %d is "
     "%d', id, sync_owed) FROM cache_state WHERE sync_owed NOT IN (0, 1)";
 
+// IsCarried.
+inline constexpr std::string_view kSqlIsCarried =
+    "SELECT 1 FROM dirty WHERE inode = ? AND carried = 1";
+
+// SQL statements prepared by dcfs/fsck_source.cc.
+inline constexpr std::string_view kSqlCountInodes =
+    "SELECT COUNT(*) FROM inodes";
+
 // All SQL statements prepared by dcfs against the real schema.
 inline constexpr std::array kAllSqlStatements = {
     kSqlRequireInode,
@@ -925,6 +943,7 @@ inline constexpr std::array kAllSqlStatements = {
     kSqlSelectDentryNamesInParent,
     kSqlDirectoriesIn,
     kSqlListNamesOfInodes,
+    kSqlListInodes,
     kSqlHasRowBelowRoot,
     kSqlHasDoubtedRow,
     kSqlKnownOutside,
@@ -1038,6 +1057,9 @@ inline constexpr std::array kAllSqlStatements = {
     kSqlAddHeldMount,
     kSqlRemoveHeldMount,
     kSqlFsckDamagedFlags,
+    kSqlIsCarried,
+    kSqlCountInodes,
+    kSqlForgetValues,
 };
 
 inline std::span<const std::string_view> AllSqlStatements() {
