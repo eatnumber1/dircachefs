@@ -8,6 +8,7 @@
 //
 // Also the order of two addresses (module_text.h, step 5): crux has one between
 // two in the same object only, and SQLite asks of null too, which is below all.
+// And the copies of a length that is a value (step 6): of no bytes, none.
 #include <cstddef>
 #include <cstdint>
 #include <iterator>
@@ -22,9 +23,12 @@ namespace dcfs {
 // text gives them.
 void *absl_nonnull Allocate(size_t size) __asm__("malloc");
 void Release(void *absl_nonnull block) __asm__("free");
-void Copy(void *absl_nonnull to, const void *absl_nullable from,
-          size_t size) __asm__("memcpy");
-void Fill(void *absl_nonnull to, int byte, size_t size) __asm__("memset");
+void *absl_nonnull Copy(void *absl_nonnull to, const void *absl_nullable from,
+                        size_t size) __asm__("memcpy");
+void *absl_nonnull Move(void *absl_nonnull to, const void *absl_nullable from,
+                        size_t size) __asm__("memmove");
+void *absl_nonnull Fill(void *absl_nonnull to, int byte,
+                        size_t size) __asm__("memset");
 
 bool AddressFrom(const void *absl_nullable a,
                  const void *absl_nullable b) __asm__("proof_address_from");
@@ -38,6 +42,20 @@ bool AddressAbove(const void *absl_nullable a,
 bool AddressAbove(const void *absl_nullable a, const void *absl_nullable b) {
   if (a == nullptr) return false;
   return b == nullptr || a > b;
+}
+
+void CopySome(void *absl_nonnull to, const void *absl_nullable from,
+              size_t size, bool is_volatile) __asm__("proof_memcpy");
+void CopySome(void *absl_nonnull to, const void *absl_nullable from,
+              size_t size, bool /*is_volatile*/) {
+  if (size != 0) Copy(to, from, size);
+}
+
+void MoveSome(void *absl_nonnull to, const void *absl_nullable from,
+              size_t size, bool is_volatile) __asm__("proof_memmove");
+void MoveSome(void *absl_nonnull to, const void *absl_nullable from,
+              size_t size, bool /*is_volatile*/) {
+  if (size != 0) Move(to, from, size);
 }
 
 void *absl_nonnull HeapMalloc(size_t size) __asm__("proof_heap_malloc");

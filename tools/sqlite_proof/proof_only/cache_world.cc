@@ -6,6 +6,7 @@
 #include <optional>
 #include <random>
 #include <span>
+#include <string>
 #include <string_view>
 #include <utility>
 
@@ -54,11 +55,79 @@ bool Answers(Context &ctx, std::string_view name, LookupResult::Kind kind) {
          known->id == (kind == LookupResult::Kind::kFound ? 2 : 0);
 }
 
-// Whether both connections say of `row` what it says.
-bool BothSay(const WorldRow &row) {
-  absl::StatusOr<CachedAttr> writer = GetAttr(g_world->ctx, row.id);
-  absl::StatusOr<CachedAttr> reader = GetAttr(g_reader->ctx, row.id);
-  return writer.ok() && Is(*writer, row) && reader.ok() && Is(*reader, row);
+// Marks inode 2, whose attributes are not known, in a transaction in which
+// another one is refused, and has one refused that is in none: so that all that
+// makes and undoes one is prepared.
+bool MarksAndUndoes(Context &ctx) {
+  auto refuse = []() -> absl::Status { return InternalErrorBuilder(); };
+  absl::Status marked = ctx.db.Transaction([&]() -> absl::Status {
+    if (ctx.db.Transaction([&] { return ctx.db.Exec(kSqlOfARowThatIs); })
+            .ok()) {
+      return absl::OkStatus();
+    }
+    return ctx.db.Transaction([&] { return MarkAttrsUnknown(ctx, 2); });
+  });
+  return marked.ok() && !ctx.db.Transaction(refuse).ok();
+}
+
+// A row that the setup deletes again, so that what deletes one is prepared.
+constexpr InodeId kGoneAgain = 5;
+
+// Whether inode kHeld is held in the end, for writing, and all that makes and
+// ends a hold is prepared.
+bool Holds(Context &ctx) {
+  return HoldInode(ctx, kHeld).ok() && MarkHeld(ctx, kHeld).ok() &&
+         EndHold(ctx, kHeld).ok() && MarkWrittenHeld(ctx, kHeld).ok();
+}
+
+// Prepares what reads the holds.
+bool ReadsHolds(Context &ctx) {
+  return IsHeld(ctx, kHeld).ok() && HeldCopy(ctx, kHeld).ok() &&
+         ListHeld(ctx).ok();
+}
+
+// Prepares what begins the writes of a file: of one that is not dirty, and of
+// one that is.
+bool BeginsWrites(Context &ctx) {
+  constexpr std::array<InodeId, 1> kIds = {kGoneAgain};
+  auto nothing = [] { return absl::OkStatus(); };
+  return BeginMutation(ctx, kIds, nothing).ok() &&
+         BeginWrites(ctx, kGoneAgain,
+                     {.changed = kChangedByWrites, .removed = {}})
+             .ok() &&
+         HasCapability(ctx, kGoneAgain, /*has=*/false);
+}
+
+// Whether the row of cache_state is kLastStart then, and all that writes it is
+// prepared.
+bool StartsOnce(Context &ctx) {
+  sqlite3::Connection &db = ctx.db;
+  return ForgetLastStart(ctx).ok() && ForgetSourceIdMap(db).ok() &&
+         SetCleanShutdown(db, kLastStart.clean).ok() &&
+         SetBootId(db, kLastStart.boot.value_or("")).ok() &&
+         SetMountId(db, kLastStart.mount.value_or(0)).ok() &&
+         SetSyncOwed(db, kLastStart.owed).ok() &&
+         SetSourceIdMap(db, kLastStart.id_map.value_or("")).ok() &&
+         SetClosedMountpoints(db, kLastStart.closed).ok();
+}
+
+// Prepares what reads the row of cache_state. (That it is right is what a
+// planted break may change.)
+bool ReadsLastStart(Context &ctx) {
+  sqlite3::Connection &db = ctx.db;
+  return GetSchemaVersion(db).ok() && GetSourceIdentity(db).ok() &&
+         GetCleanShutdown(db).ok() && GetBootId(db).ok() &&
+         GetMountId(db).ok() && GetSyncOwed(db).ok() &&
+         GetSourceIdMap(db).ok() && GetClosedMountpoints(db).ok();
+}
+
+// Leaves inode kGoneAgain, which has a row that needs what no sync gives, none
+// that is dirty, and prepares what clears one and reads one.
+bool Clears(Context &ctx) {
+  absl::StatusOr<bool> cleared =
+      ClearSynced(ctx, BeginObjectSync(ctx), kGoneAgain);
+  return cleared.ok() && *cleared &&
+         ctx.db.Exec("DELETE FROM dirty WHERE inode = 5").ok();
 }
 
 bool TimesAre(const CachedAttr &attr, const WorldRow &row) {
@@ -74,6 +143,8 @@ bool TimesAre(const CachedAttr &attr, const WorldRow &row) {
 
 constexpr std::string_view kRows =
     "INSERT INTO inodes (id, backing_ino, backing_gen, handle_type, handle,"
+    " fuse_gen, attrs_valid) VALUES (5, 40, 41, 1, x'05', 42, 0);"
+    "INSERT INTO inodes (id, backing_ino, backing_gen, handle_type, handle,"
     " fuse_gen, attrs_valid) VALUES (2, 7, 8, 1, x'02', 9, 0);"
     "INSERT INTO dentries (parent, name, state, inode)"
     " VALUES (1, x'6162', 'present', 2);"
@@ -87,7 +158,11 @@ constexpr std::string_view kRows =
     "  1024, 31, 32, 33, 34, 35, 36, 37, 38);"
     "INSERT INTO dentries (parent, name, state, inode)"
     " VALUES (3, x'612d66696c652d6f662d7477656e74792d74776f2d62', 'present', "
-    "4)";
+    "4);"
+    // security.capability.
+    "INSERT INTO xattrs (inode, name, state, value) VALUES"
+    " (2, x'73656375726974792e6361706162696c697479', 'present', x'01'),"
+    " (4, x'73656375726974792e6361706162696c697479', 'present', x'01')";
 
 }  // namespace
 
@@ -98,25 +173,37 @@ void ProofPrefix() __asm__("proof_prefix");
 void ProofPrefix() {
   g_world = Opened();
   Check(Migrate(g_world->db,
-                RootIdentity{.backing_ino = 2,
+                RootIdentity{.source = kSource,
+                             .backing_ino = 2,
                              .backing_gen = 0,
                              .btime = std::nullopt,
                              .handle = {.handle_type = 1, .bytes = {1}}})
             .ok(),
         "setup: migrate");
   Check(g_world->db.ExecScript(kRows).ok(), "setup: rows");
+  Check(StartsOnce(g_world->ctx), "setup: a start");
+  // Room for all inodes, as after a while: a table that grows takes its seed
+  // from an address, which crux has no number for.
+  DirtyState &dirty = g_world->ctx.dirty;
+  FillGuards &fills = g_world->ctx.fills;
+  dirty.durable.reserve(kGoneAgain);
+  fills.touched.reserve(kGoneAgain);
+  fills.inflight.reserve(kGoneAgain);
+  dirty.write_errors.reserve(kGoneAgain);
+  Check(BeginsWrites(g_world->ctx), "setup: writes");
+  Check(InvalidateInode(g_world->ctx, kGoneAgain).ok(), "setup: a row less");
+  // It changes nothing that is known. (Its name is not in the root: there one
+  // of two unknown bytes may be it, which doubles what set_negative takes.)
+  Check(BeginRemove(g_world->ctx, 2, "xx", 1).ok(), "setup: a mutation");
   g_behind = Opened();
   Context &behind = g_behind->ctx;
   Check(GetAttr(behind, 1).ok() && GetAttrAndHandle(behind, 1).ok() &&
-            PresentName(behind, 1).ok(),
+            PresentName(behind, 1).ok() && ReadsHolds(behind),
         "setup: a row");
-  // The second is refused, so that what undoes a transaction is prepared too.
-  Check(MarkAttrsUnknown(g_world->ctx, 2).ok() &&
-            !g_world->db
-                 .Transaction(
-                     []() -> absl::Status { return InternalErrorBuilder(); })
-                 .ok(),
+  Check(ReadsLastStart(behind), "setup: a last start");
+  Check(MarksAndUndoes(g_world->ctx) && MarksAndUndoes(behind),
         "setup: a mark and an undo");
+  Check(Holds(g_world->ctx), "setup: a hold");
   Check(SetNegative(g_world->ctx, 1, kAbsent).ok(), "setup: a negative");
   g_reader = Opened();
   for (std::string_view name : {kPresent, kAbsent, std::string_view("yy")}) {
@@ -124,13 +211,80 @@ void ProofPrefix() {
   }
   Check(GetAttr(g_world->ctx, 1).ok() && GetAttr(g_reader->ctx, 1).ok(),
         "setup: a row of each");
+  Check(ReadsHolds(g_world->ctx) && ReadsHolds(g_reader->ctx),
+        "setup: the holds");
+  Check(MarkSyncFailed(g_world->ctx, kGoneAgain, 1).ok(), "setup: a failure");
+  Check(Clears(g_world->ctx), "setup: a row cleared");
+  g_world->ctx.dirty.durable.erase(kGoneAgain);
+  g_world->ctx.dirty.write_errors.clear();
+  Check(HasCapability(g_world->ctx, 2, /*has=*/true) &&
+            HasCapability(g_reader->ctx, 2, /*has=*/true),
+        "setup: a capability");
+  Check(ReadsLastStart(g_world->ctx) && ReadsLastStart(g_reader->ctx),
+        "setup: the last start of each");
+  absl::StatusOr<bool> dirty_row = IsDirty(g_reader->ctx, 2);
+  Check(dirty_row.ok() && *dirty_row, "setup: a dirty row");
+  Check(DirtyRowIs(g_world->ctx, kGoneAgain, nullptr) &&
+            DirtyRowIs(g_reader->ctx, kGoneAgain, nullptr),
+        "setup: no dirty row");
 }
 
 Context &World() { return g_world->ctx; }
 Context &BehindWorld() { return g_behind->ctx; }
+Context &Reader() { return g_reader->ctx; }
+
+bool Says(Context &ctx, const WorldRow &row, bool marked) {
+  absl::StatusOr<CachedAttr> attr = GetAttr(ctx, row.id);
+  return attr.ok() && Is(*attr, row, marked);
+}
 
 void Check(bool condition, const void *absl_nonnull what) {
   CrucibleAssert(static_cast<uint8_t>(condition), what, 0);
+}
+
+bool DirtyRowIs(Context &ctx, InodeId id, const DirtySays *absl_nullable row) {
+  absl::StatusOr<sqlite3::Statement *> prepared =
+      ctx.db.Prepared("SELECT needs, untold FROM dirty WHERE inode = ?");
+  if (!prepared.ok() || !(*prepared)->Bind(1, id).ok()) return false;
+  sqlite3::Statement &read = **prepared;
+  absl::StatusOr<bool> found = read.Step();
+  bool is = found.ok() && *found == (row != nullptr);
+  if (is && row != nullptr) {
+    is = read.Column<int64_t>(0) == row->needs &&
+         read.Column<int64_t>(1) == row->untold;
+  }
+  return read.Reset().ok() && is;
+}
+
+absl::Status ForgetLastStart(Context &ctx) {
+  absl::StatusOr<sqlite3::Statement *> prepared = ctx.db.Prepared(
+      "UPDATE cache_state SET boot_id = NULL, mount_id = NULL,"
+      " source_id_map = NULL WHERE id = 1");
+  if (!prepared.ok()) return prepared.status();
+  return (*prepared)->ExecuteOnce();
+}
+
+bool LastStartIs(Context &ctx, const LastStart &last) {
+  sqlite3::Connection &db = ctx.db;
+  auto is = [](const auto &read, auto expected) {
+    return read.ok() && *read == expected;
+  };
+  return is(GetSchemaVersion(db), kSchemaVersion) &&
+         is(GetSourceIdentity(db), kSource) &&
+         is(GetCleanShutdown(db), last.clean) && is(GetBootId(db), last.boot) &&
+         is(GetMountId(db), last.mount) && is(GetSyncOwed(db), last.owed) &&
+         is(GetSourceIdMap(db), last.id_map) &&
+         is(GetClosedMountpoints(db), last.closed);
+}
+
+bool HasCapability(Context &ctx, InodeId id, bool has) {
+  absl::StatusOr<std::optional<std::string>> value =
+      GetXattr(ctx, id, kChangedByWrites.front());
+  return value.ok() && value->has_value() == has;
+}
+
+bool HasNoRow(Context &ctx, InodeId id) {
+  return absl::IsNotFound(GetAttr(ctx, id).status());
 }
 
 const WorldRow *absl_nullable RowOf(InodeId id) {
@@ -141,9 +295,10 @@ const WorldRow *absl_nullable RowOf(InodeId id) {
   return row;
 }
 
-bool Is(const CachedAttr &attr, const WorldRow &row) {
+bool Is(const CachedAttr &attr, const WorldRow &row, bool marked) {
   const StatFields &st = attr.st;
-  return attr.valid == row.valid && attr.backing_ino == row.backing_ino &&
+  return attr.valid == (row.valid && !marked) &&
+         attr.backing_ino == row.backing_ino &&
          attr.backing_gen == row.backing_gen && attr.fuse_gen == row.fuse_gen &&
          st.st_ino == row.backing_ino && st.st_mode == row.mode &&
          st.st_nlink == row.nlink && st.st_uid == row.uid &&
@@ -156,12 +311,16 @@ void CheckRows(std::span<const WorldRow> rows, InodeId unknown) {
   // Two loops: the compiler makes one check of two that differ in their name
   // alone, whose name crux then cannot read.
   for (const WorldRow &row : rows) {
-    if (row.id != unknown) Check(BothSay(row), "another-row");
+    if (row.id == unknown) continue;
+    Check(Says(World(), row, /*marked=*/false) &&
+              Says(Reader(), row, /*marked=*/false),
+          "another-row");
   }
-  for (WorldRow row : rows) {
+  for (const WorldRow &row : rows) {
     if (row.id != unknown) continue;
-    row.valid = false;
-    Check(BothSay(row), "its-row");
+    Check(Says(World(), row, /*marked=*/true) &&
+              Says(Reader(), row, /*marked=*/true),
+          "its-row");
   }
 }
 

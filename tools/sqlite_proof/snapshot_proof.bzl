@@ -237,7 +237,8 @@ def _run(
         memory_mb,
         defines = [],
         plants = [],
-        sqlite = ":sqlite"):
+        sqlite = ":sqlite",
+        asserts = True):
     cc_library(
         name = name + "_lib",
         srcs = [source],
@@ -246,6 +247,7 @@ def _run(
             ":cache_world",
             ":os_ghost",
             "//dcfs:metadata_cache",
+            "//dcfs:migrate",
             "//bedrock/proof:crucible",
             "@absl//absl/status:statusor",
             "@llvm-raw//:c++_proof",
@@ -255,6 +257,7 @@ def _run(
     bitcode(
         name = name + "_bc",
         dep = ":" + name + "_lib",
+        asserts = asserts,
         overrides = [":cache_world", ":heap", ":os_stubs", sqlite],
         flags = _NO_EARLY_READ,
         only_needed = True,
@@ -287,7 +290,8 @@ def snapshot_proof(
         memory_mb,
         vacuity,
         defines = [],
-        plants = []):
+        plants = [],
+        asserts = True):
     """`source` proved: NAME_proof_test, and that the proof can fail.
 
     `memory_mb` is what one run of crux takes (its .measure), for Bazel not to
@@ -296,12 +300,21 @@ def snapshot_proof(
     refute; `plants` the breaks crux must find: a name, what the disproved check
     is named, the file, the text and what is put in its place. The file is one
     of //dcfs, or SQLite's: of a copy, compiled for this one run.
+
+    Without `asserts` dcfs's code is a release's, with NDEBUG (bitcode.bzl): for
+    a function that uses absl's B-tree, as in //tools/parser_proof:proofs.bzl.
     """
-    _run(name, source, memory_mb, defines)
+    _run(name, source, memory_mb, defines, asserts = asserts)
     _verdict_test(name + "_proof_test", name, ["valid"])
     for side in vacuity:
         run = "%s_vacuity_%s" % (name, side)
-        _run(run, source, memory_mb, defines + ["VACUITY_" + side.upper()])
+        _run(
+            run,
+            source,
+            memory_mb,
+            defines + ["VACUITY_" + side.upper()],
+            asserts = asserts,
+        )
         _verdict_test(run + "_test", run, ["found", "vacuity-" + side])
     for plant, what, src, old, new in plants:
         run = "%s_plant_%s" % (name, plant)
@@ -329,6 +342,7 @@ def snapshot_proof(
                 memory_mb,
                 defines,
                 sqlite = ":" + run + "_plant_lib",
+                asserts = asserts,
             )
         else:
             cc_library(
@@ -343,5 +357,6 @@ def snapshot_proof(
                 memory_mb,
                 defines,
                 plants = [":" + run + "_plant_lib"],
+                asserts = asserts,
             )
         _verdict_test(run + "_canary_test", run, ["found", what])
