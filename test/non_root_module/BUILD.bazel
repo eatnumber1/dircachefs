@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+load("@dircachefs//third_party/linux:linux.bzl", "linux_prepared_tree_run")
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_test")
 
 # Compiles only with the pinned toolchain.
@@ -43,5 +44,28 @@ cc_test(
         "@absl//absl/time",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
+    ],
+)
+
+# A program of this module's own over the source of a kernel, with the compile
+# commands of the kernel's build.
+linux_prepared_tree_run(
+    name = "readdir_command",
+    cmd = 'grep -F fs/fuse/readdir.c "$$work/compile.log" ' +
+          '>"$$exec_root/$(location readdir_command.txt)"',
+    compile_files = ["fs/fuse/readdir.o"],
+    config = "@dircachefs//third_party/linux:qemu_6_18_config",
+    outs = ["readdir_command.txt"],
+    tarball = "@dircachefs//third_party/linux:linux_6_18_tarball",
+)
+
+# A program over Clang's parser and its control-flow graphs.
+cc_test(
+    name = "clang_libraries_test",
+    size = "small",
+    srcs = ["clang_libraries_test.cc"],
+    deps = [
+        "@dircachefs//third_party/llvm:clang_analysis",
+        "@dircachefs//third_party/llvm:clang_tooling",
     ],
 )
