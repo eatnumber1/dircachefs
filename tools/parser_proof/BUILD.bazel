@@ -4049,7 +4049,9 @@ cc_library(
     hdrs = ["xattr_request_ghost.h"],
     deps = [
         ":xattr_ghost",
+        "//bedrock:syscalls",
         "//dcfs:metadata_cache",
+        "@absl//absl/status",
     ],
 )
 
@@ -4758,6 +4760,710 @@ call_proof(
             "stub",
             "  if (IsStub(id)) return RefuseStub(req, id, \"removexattr\");\n",
             "",
+        ),
+    ],
+)
+
+cc_library(
+    name = "xattr_read_ghost",
+    hdrs = ["xattr_read_ghost.h"],
+    deps = [
+        ":xattr_ghost",
+        "//fusewire:fuse_request",
+    ],
+)
+
+cc_library(
+    name = "xattr_read_request",
+    testonly = True,
+    hdrs = ["xattr_read_request.h"],
+    deps = [
+        ":io_ghost",
+        ":xattr_context",
+        ":xattr_ghost",
+        ":xattr_read_ghost",
+        ":xattr_request_ghost",
+        "//bedrock:syscalls",
+        "//dcfs:backing_filesystem",
+        "//dcfs:context",
+        "//dcfs:dir_cache_fs",
+        "//dcfs:metadata_cache",
+        "//fusewire:fuse_request",
+        "//fusewire:fuse_wire",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/status",
+        "@absl//absl/time",
+    ],
+)
+
+cc_library(
+    name = "xattr_read_stubs",
+    srcs = ["proof_only/xattr_read_stubs.cc"],
+    deps = [
+        ":io_ghost",
+        ":xattr_ghost",
+        ":xattr_read_ghost",
+        ":xattr_request_ghost",
+        "//bedrock:clock_reading",
+        "//bedrock:credentials",
+        "//bedrock:syscalls",
+        "//dcfs:backing",
+        "//dcfs:context",
+        "//dcfs:metadata_cache",
+        "//fusewire:fuse_request",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/time",
+        "@absl//absl/types:optional_ref",
+    ],
+    alwayslink = True,
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+)
+
+# The symbols that xattr_read_stubs.cc defines beside.
+XATTR_READ_REPLACED = XATTR_REQUEST_REPLACED + [
+    "_ZN4dcfs10AccessFdAsERKN7bedrock11CredentialsERKNS0_14FileDescriptorEi",
+    ("_ZN4dcfs10FillXattrsERNS_7ContextENS_12FillSnapshotElNSt3__14spanIKN" +
+     "S3_4pairINS3_12basic_stringIcNS3_11char_traitsIcEENS3_9allocatorIcEE" +
+     "EESB_EELm18446744073709551615EEE"),
+    "_ZN4dcfs10ListXattrsERNS_7ContextEl",
+    "_ZN4dcfs10ReadXattrsERNS_7ContextEl",
+    "_ZN4dcfs11FuseRequest14ReplyXattrSizeEm",
+    ("_ZN4dcfs11FuseRequest8ReplyBufENSt3__117basic_string_viewIcNS1_11cha" +
+     "r_traitsIcEEEE"),
+    ("_ZN4dcfs11ModeSaysAllENSt3__117basic_string_viewIcNS0_11char_traitsI" +
+     "cEEEEj"),
+    "_ZN4dcfs12KnownOutsideERNS_7ContextEl",
+    ("_ZN4dcfs12RefreshXattrERNS_7ContextElNSt3__117basic_string_viewIcNS2" +
+     "_11char_traitsIcEEEEN4absl12lts_2026081712optional_refIKN7bedrock14F" +
+     "ileDescriptorEEE"),
+    "_ZN4dcfs15ListXattrsSizedERNS_7ContextERKN7bedrock11CredentialsElm",
+    ("_ZN4dcfs16ReadDerivedXattrERNS_7ContextERKN7bedrock11CredentialsElNS" +
+     "t3__117basic_string_viewIcNS6_11char_traitsIcEEEEmN4absl12lts_202608" +
+     "1712optional_refIKNS2_14FileDescriptorEEE"),
+    ("_ZN4dcfs16ReadXattrFdSizedERKN7bedrock14FileDescriptorENSt3__117basi" +
+     "c_string_viewIcNS4_11char_traitsIcEEEEm"),
+    ("_ZN4dcfs17ListXattrsFdSizedERKN7bedrock11CredentialsERKNS0_14FileDes" +
+     "criptorEm"),
+    ("_ZN4dcfs20ServerSurelyLetsReadEjjjNSt3__117basic_string_viewIcNS0_11" +
+     "char_traitsIcEEEE"),
+    ("_ZN4dcfs21ResolveXattrForClientERNS_7ContextElNSt3__117basic_string_" +
+     "viewIcNS2_11char_traitsIcEEEEmN4absl12lts_2026081712optional_refIKN7" +
+     "bedrock14FileDescriptorEEE"),
+    ("_ZN4dcfs8AccessAsERNS_7ContextERKN7bedrock11CredentialsEliN4absl12lt" +
+     "s_2026081712optional_refIKNS2_14FileDescriptorEEE"),
+    ("_ZN4dcfs8GetXattrERNS_7ContextElNSt3__117basic_string_viewIcNS2_11ch" +
+     "ar_traitsIcEEEE"),
+    "_ZN4dcfs9BeginFillERKNS_7ContextE",
+    "_ZN4dcfs9ReadAclFdERKN7bedrock14FileDescriptorE",
+    "_ZN7bedrock12FileClockNowEv",
+]
+
+XATTR_READ_STUBS = XATTR_REQUEST_STUBS + [":xattr_read_stubs"]
+
+XATTR_READ_DEPS = XATTR_REQUEST_DEPS + [
+    ":xattr_read_ghost",
+    ":xattr_read_request",
+]
+
+call_proof(
+    name = "xattr_get_acl",
+    source = "proof_only/harness_xattr_get_request.cc",
+    src = "dir_cache_fs.cc",
+    defines = ["NAME=Name::kAcl"],
+    last = [":exact_memory_stubs"],
+    not_inlined = XATTR_REQUEST_NOT_INLINED,
+    replaced = XATTR_READ_REPLACED,
+    stubs = XATTR_READ_STUBS,
+    deps = XATTR_READ_DEPS,
+    # (The names of the mountpoints are a B-tree.)
+    asserts = False,
+    plants = [
+        (
+            "the_kernels_copy_kept",
+            "not-dropped",
+            "    DropKernelAttrs(std::to_array({id}), \"Getxattr\");\n",
+            "    static_cast<void>(row);\n",
+        ),
+        (
+            "kept_where_nobody_can_say",
+            "not-dropped",
+            "  return known.ok() && *known;\n",
+            "  return !known.ok() || *known;\n",
+        ),
+        (
+            "always_dropped",
+            "dropped-for-nothing",
+            "kAclXattrPrefix) && !IsKnownOutside(id)) {\n" +
+            "    DropKernelAttrs(",
+            "kAclXattrPrefix)) {\n" +
+            "    DropKernelAttrs(",
+        ),
+    ],
+)
+
+call_proof(
+    name = "xattr_get_made_acl",
+    source = "proof_only/harness_xattr_get_request.cc",
+    src = "dir_cache_fs.cc",
+    defines = ["NAME=Name::kMadeAcl"],
+    last = [":exact_memory_stubs"],
+    not_inlined = XATTR_REQUEST_NOT_INLINED,
+    replaced = XATTR_READ_REPLACED,
+    stubs = XATTR_READ_STUBS,
+    deps = XATTR_READ_DEPS,
+    plants = [
+        (
+            "what_the_mode_says_told",
+            "errno",
+            "  if (ModeSaysAll(acl, mode)) return req.ReplyErrno(ENODATA);\n",
+            "  static_cast<void>(mode);\n",
+        ),
+        (
+            "unknown_told_as_none",
+            "answer",
+            "  if (!known.ok() && !absl::IsNotFound(known.status())) return " +
+            "known.status();\n",
+            "  if (!known.ok() && !absl::IsNotFound(known.status())) return " +
+            "\"\";\n",
+        ),
+        (
+            "read_again",
+            "read-though-known",
+            "  if (known.ok() && known->has_value()) return " +
+            "*std::move(*known);\n",
+            "",
+        ),
+        (
+            "by_another_mode",
+            "another-mode",
+            "return ReplyAcl(req, id, size, row.attr.st.st_mode);",
+            "return ReplyAcl(req, id, size, 0);",
+        ),
+        (
+            "no_room_no_error",
+            "errno",
+            "  if (size != 0 && acl.size() > size) return " +
+            "req.ReplyErrno(ERANGE);\n" +
+            "  return ReplyXattr(req, size, acl.size(), acl);\n",
+            "  if (size == 0) return req.ReplyXattrSize(acl.size());\n" +
+            "  return req.ReplyBuf(acl);\n",
+        ),
+    ],
+)
+
+call_proof(
+    name = "xattr_get_user",
+    source = "proof_only/harness_xattr_get_request.cc",
+    src = "dir_cache_fs.cc",
+    defines = ["NAME=Name::kUserOfServer"],
+    last = [":exact_memory_stubs"],
+    not_inlined = XATTR_REQUEST_NOT_INLINED,
+    replaced = XATTR_READ_REPLACED,
+    stubs = XATTR_READ_STUBS,
+    deps = XATTR_READ_DEPS,
+    plants = [
+        (
+            "nobody_asked",
+            "told-though-it-may-not-read",
+            "    RETURN_IF_ERROR(AskToRead(req, id, row.attr));\n" +
+            "  }\n" +
+            "  if (IsDerivedXattr(ctx_.filesystem, name)) {\n" +
+            "    return ReplyDerivedXattr(",
+            "    static_cast<void>(row);\n" +
+            "  }\n" +
+            "  if (IsDerivedXattr(ctx_.filesystem, name)) {\n" +
+            "    return ReplyDerivedXattr(",
+        ),
+        (
+            "old_attributes_trusted",
+            "told-though-it-may-not-read",
+            "  if (attr.valid && is_sure_with(\"\")) {\n",
+            "  if (is_sure_with(\"\")) {\n",
+        ),
+        (
+            "the_mode_alone_asked",
+            "told-though-it-may-not-read",
+            "    if (acl.ok() && is_sure_with(*acl)) return " +
+            "absl::OkStatus();\n",
+            "    if (acl.ok()) return absl::OkStatus();\n",
+        ),
+        (
+            "an_unread_acl_taken_for_none",
+            "told-though-it-may-not-read",
+            "    if (acl.ok() && is_sure_with(*acl)) return " +
+            "absl::OkStatus();\n",
+            "    if (!acl.ok() || is_sure_with(*acl)) return " +
+            "absl::OkStatus();\n",
+        ),
+        (
+            "asked_as_root",
+            "read-as-another",
+            "  return AccessAs(ctx_, caller, id, mode, OpenFdOf(id));\n",
+            "  caller.uid = 0;\n" +
+            "  return AccessAs(ctx_, caller, id, mode, OpenFdOf(id));\n",
+        ),
+        (
+            "asked_for_another_right",
+            "asked-for-another-right",
+            "  return AskAsCaller(req, id, R_OK);\n",
+            "  return AskAsCaller(req, id, W_OK);\n",
+        ),
+        (
+            "not_interrupted",
+            "not-interrupted",
+            "  RETURN_IF_ERROR(\n" +
+            "      CheckInterrupted(ctx_, InterruptionPoint(\"the server's " +
+            "check\")));\n",
+            "",
+        ),
+        (
+            "another_owner",
+            "decided-of-another",
+            "ServerSurelyLetsRead(req.caller_uid(), attr.st.st_uid,",
+            "ServerSurelyLetsRead(req.caller_uid(), attr.st.st_gid,",
+        ),
+    ],
+)
+
+call_proof(
+    name = "xattr_get_unsupported",
+    source = "proof_only/harness_xattr_get_request.cc",
+    src = "dir_cache_fs.cc",
+    defines = ["NAME=Name::kUnsupported"],
+    last = [":exact_memory_stubs"],
+    not_inlined = XATTR_REQUEST_NOT_INLINED,
+    replaced = XATTR_READ_REPLACED,
+    stubs = XATTR_READ_STUBS,
+    deps = XATTR_READ_DEPS,
+    plants = [
+        (
+            "the_server_asked",
+            "asked-for-nothing",
+            "  if (IsUserXattr(name) && !IsUnsupportedXattr(ctx_, name)) {\n",
+            "  if (IsUserXattr(name)) {\n",
+        ),
+        (
+            "told_as_none",
+            "errno",
+            "    return req.ReplyErrno(IsUnsupportedXattr(ctx_, name) ? " +
+            "EOPNOTSUPP\n" +
+            "                                                         : " +
+            "ENODATA);\n",
+            "    return req.ReplyErrno(ENODATA);\n",
+        ),
+    ],
+)
+
+call_proof(
+    name = "xattr_get_derived",
+    source = "proof_only/harness_xattr_get_request.cc",
+    src = "dir_cache_fs.cc",
+    defines = ["NAME=Name::kDerived"],
+    last = [":exact_memory_stubs"],
+    not_inlined = XATTR_REQUEST_NOT_INLINED,
+    replaced = XATTR_READ_REPLACED,
+    stubs = XATTR_READ_STUBS,
+    deps = XATTR_READ_DEPS,
+    plants = [
+        (
+            "as_any_other",
+            "cache-asked-of-a-derived-xattr",
+            "  if (IsDerivedXattr(ctx_.filesystem, name)) {\n" +
+            "    return ReplyDerivedXattr(",
+            "  if (id == 0 && IsDerivedXattr(ctx_.filesystem, name)) {\n" +
+            "    return ReplyDerivedXattr(",
+        ),
+        (
+            "as_root",
+            "read-as-another",
+            "  ASSIGN_OR_RETURN(\n" +
+            "      XattrBytes made,\n",
+            "  caller.uid = 0;\n" +
+            "  ASSIGN_OR_RETURN(\n" +
+            "      XattrBytes made,\n",
+        ),
+        (
+            "the_open_file_unused",
+            "descriptor",
+            "              : OpenFdOf(id)));\n" +
+            "  return ReplyXattr(req, size, made",
+            "              : absl::optional_ref<const FileDescriptor>()));\n" +
+            "  return ReplyXattr(req, size, made",
+        ),
+    ],
+)
+
+call_proof(
+    name = "xattr_get_other",
+    source = "proof_only/harness_xattr_get_request.cc",
+    src = "dir_cache_fs.cc",
+    defines = ["NAME=Name::kOther"],
+    last = [":exact_memory_stubs"],
+    not_inlined = XATTR_REQUEST_NOT_INLINED,
+    replaced = XATTR_READ_REPLACED,
+    stubs = XATTR_READ_STUBS,
+    deps = XATTR_READ_DEPS,
+    plants = [
+        (
+            "too_little_room",
+            "errno",
+            "  if (size < length) return req.ReplyErrno(ERANGE);\n",
+            "",
+        ),
+        (
+            "the_length_as_bytes",
+            "length-or-bytes",
+            "  if (size == 0) return req.ReplyXattrSize(length);\n" +
+            "  if (size < length) return req.ReplyErrno(ERANGE);\n",
+            "  if (size != 0 && size < length) return " +
+            "req.ReplyErrno(ERANGE);\n",
+        ),
+        (
+            "another_length",
+            "length",
+            "    return XattrBytes{.length = (*value)->size(), .bytes = " +
+            "**std::move(value)};\n",
+            "    return XattrBytes{.length = name.size(), .bytes = " +
+            "**std::move(value)};\n",
+        ),
+        (
+            "other_bytes",
+            "bytes",
+            "    return XattrBytes{.length = (*value)->size(), .bytes = " +
+            "**std::move(value)};\n",
+            "    return XattrBytes{.length = (*value)->size(), .bytes = " +
+            "std::string(name)};\n",
+        ),
+        (
+            "a_known_one_read",
+            "read-though-known",
+            "  if (value->has_value()) {\n" +
+            "    return XattrBytes{",
+            "  if (id == 0 && value->has_value()) {\n" +
+            "    return XattrBytes{",
+        ),
+        (
+            "read_with_another_size",
+            "read-of-another",
+            "  return ResolveXattrForClient(ctx_, id, name, size, " +
+            "OpenFdOf(id));\n",
+            "  return ResolveXattrForClient(ctx_, id, name, 0, " +
+            "OpenFdOf(id));\n",
+        ),
+        (
+            "the_open_file_unused",
+            "descriptor",
+            "  return ResolveXattrForClient(ctx_, id, name, size, " +
+            "OpenFdOf(id));\n",
+            "  return ResolveXattrForClient(ctx_, id, name, size);\n",
+        ),
+        (
+            "no_row_no_error",
+            "answer",
+            "  ASSIGN_OR_RETURN(ReplyAttr row, RequireAttrOrRemoved(id));\n" +
+            "  // A stub has no xattrs",
+            "  ReplyAttr row = " +
+            "RequireAttrOrRemoved(id).value_or(ReplyAttr{});\n" +
+            "  // A stub has no xattrs",
+        ),
+        (
+            "a_failure_of_the_cache_passed_over",
+            "answer",
+            "  RETURN_IF_ERROR(value.status());\n" +
+            "  if (value->has_value()) {\n" +
+            "    return XattrBytes{",
+            "  if (value.ok() && value->has_value()) {\n" +
+            "    return XattrBytes{",
+        ),
+        (
+            "a_removed_one_in_the_cache",
+            "statement-of-a-removed-object",
+            "  if (auto it = removed_.Find(id); it != removed_.end()) {\n" +
+            "    // Read through the held descriptor",
+            "  if (auto it = removed_.Find(id); id == 0 && it != " +
+            "removed_.end()) {\n" +
+            "    // Read through the held descriptor",
+        ),
+        (
+            "a_stub_as_any_other",
+            "statement-of-another",
+            "  if (IsStub(id)) return req.ReplyErrno(ENODATA);\n",
+            "",
+        ),
+        (
+            "dropped_late",
+            "drop-after-the-reply",
+            "  return ReplyXattr(req, size, read->length, read->bytes);\n",
+            "  absl::Status replied = ReplyXattr(req, size, read->length, " +
+            "read->bytes);\n" +
+            "  DropKernelAttrs(std::to_array({id}), \"Getxattr\");\n" +
+            "  return replied;\n",
+        ),
+    ],
+)
+
+call_proof(
+    name = "xattr_list_local",
+    source = "proof_only/harness_xattr_list_request.cc",
+    src = "dir_cache_fs.cc",
+    defines = ["NAME=Name::kLocal"],
+    last = [":exact_memory_stubs"],
+    not_inlined = XATTR_REQUEST_NOT_INLINED,
+    replaced = XATTR_READ_REPLACED,
+    stubs = XATTR_READ_STUBS,
+    deps = XATTR_READ_DEPS,
+    plants = [
+        (
+            "read_again",
+            "read-though-known",
+            "  ASSIGN_OR_RETURN(names, ListXattrs(ctx_, id));\n",
+            "  ASSIGN_OR_RETURN(names, ListXattrs(ctx_, id));\n" +
+            "  names.reset();\n",
+        ),
+        (
+            "not_recorded",
+            "not-handed-to-be-recorded",
+            "  AnswerUnrecorded(ctx, id, \"xattrs\",\n" +
+            "                   FillXattrs(ctx, snapshot, id, " +
+            "*xattrs).status());\n",
+            "  static_cast<void>(snapshot);\n",
+        ),
+        (
+            "half_recorded",
+            "recorded-as-read",
+            "  AnswerUnrecorded(ctx, id, \"xattrs\",\n" +
+            "                   FillXattrs(ctx, snapshot, id, " +
+            "*xattrs).status());\n",
+            "  AnswerUnrecorded(ctx, id, \"xattrs\",\n" +
+            "                   FillXattrs(ctx, snapshot, id, \n" +
+            "                              " +
+            "std::span(*xattrs).first(xattrs->size() / 2)).status());\n",
+        ),
+        (
+            "a_late_snapshot",
+            "snapshot-after-the-read",
+            "  FillSnapshot snapshot = BeginFill(ctx);\n" +
+            "  absl::StatusOr<std::vector<std::pair<std::string, " +
+            "std::string>>> xattrs =\n" +
+            "      ReadXattrs(ctx, id);\n",
+            "  absl::StatusOr<std::vector<std::pair<std::string, " +
+            "std::string>>> xattrs =\n" +
+            "      ReadXattrs(ctx, id);\n" +
+            "  FillSnapshot snapshot = BeginFill(ctx);\n",
+        ),
+        (
+            "unread_told_as_none",
+            "length",
+            "                   << xattrs.status();\n" +
+            "    }\n" +
+            "    return std::nullopt;\n",
+            "                   << xattrs.status();\n" +
+            "    }\n" +
+            "    return std::vector<std::string>();\n",
+        ),
+        (
+            "a_removed_one_in_the_cache",
+            "statement-of-a-removed-object",
+            "  std::optional<std::vector<std::string>> names;\n" +
+            "  if (auto it = removed_.Find(id); it != removed_.end()) {\n",
+            "  std::optional<std::vector<std::string>> names;\n" +
+            "  if (auto it = removed_.Find(id); id == 0 && it != " +
+            "removed_.end()) {\n",
+        ),
+        (
+            "a_stub_as_any_other",
+            "statement-of-another",
+            "  // None (see Getxattr).\n" +
+            "  if (IsStub(id)) {\n" +
+            "    return ReplyXattr(req, size, 0, \"\");\n" +
+            "  }\n",
+            "",
+        ),
+        (
+            "a_name_lost",
+            "length",
+            "  std::string buf = XattrListBytes(*std::move(names));\n",
+            "  if (names->size() > 1) names->pop_back();\n" +
+            "  std::string buf = XattrListBytes(*std::move(names));\n",
+        ),
+        (
+            "unsorted",
+            "bytes",
+            "  std::string buf = XattrListBytes(*std::move(names));\n",
+            "  std::string buf;\n" +
+            "  for (const std::string &name : *names) " +
+            "buf.append(name).push_back('\\0');\n",
+        ),
+    ],
+)
+
+call_proof(
+    name = "xattr_list_local_failures",
+    source = "proof_only/harness_xattr_list_request.cc",
+    src = "dir_cache_fs.cc",
+    defines = [
+        "FAILURES",
+        "NAME=Name::kLocal",
+    ],
+    last = [":exact_memory_stubs"],
+    not_inlined = XATTR_REQUEST_NOT_INLINED,
+    replaced = XATTR_READ_REPLACED,
+    stubs = XATTR_READ_STUBS,
+    deps = XATTR_READ_DEPS,
+    plants = [
+        (
+            "a_failure_of_the_cache_passed_over",
+            "answer",
+            "  ASSIGN_OR_RETURN(names, ListXattrs(ctx_, id));\n",
+            "  absl::StatusOr<std::optional<std::vector<std::string>>> known " +
+            "=\n" +
+            "      ListXattrs(ctx_, id);\n" +
+            "  if (known.ok()) names = *std::move(known);\n",
+        ),
+        (
+            "a_failed_record_told",
+            "answer",
+            "  AnswerUnrecorded(ctx, id, \"xattrs\",\n" +
+            "                   FillXattrs(ctx, snapshot, id, " +
+            "*xattrs).status());\n",
+            "  RETURN_IF_ERROR(FillXattrs(ctx, snapshot, id, " +
+            "*xattrs).status());\n",
+        ),
+    ],
+)
+
+call_proof(
+    name = "xattr_list_of_server_failures",
+    source = "proof_only/harness_xattr_list_request.cc",
+    src = "dir_cache_fs.cc",
+    defines = [
+        "FAILURES",
+        "NAME=Name::kOfServer",
+    ],
+    last = [":exact_memory_stubs"],
+    not_inlined = XATTR_REQUEST_NOT_INLINED,
+    replaced = XATTR_READ_REPLACED,
+    stubs = XATTR_READ_STUBS,
+    deps = XATTR_READ_DEPS,
+    plants = [
+        (
+            "a_failure_to_ask_passed_over",
+            "answer",
+            "  if (absl::c_any_of(*names, IsUserXattr)) {\n" +
+            "    RETURN_IF_ERROR(AskToRead(req, id, row.attr));\n" +
+            "  }\n",
+            "  if (absl::c_any_of(*names, IsUserXattr)) {\n" +
+            "    AskToRead(req, id, row.attr).IgnoreError();\n" +
+            "  }\n",
+        ),
+    ],
+)
+
+call_proof(
+    name = "xattr_list_trusted",
+    source = "proof_only/harness_xattr_list_request.cc",
+    src = "dir_cache_fs.cc",
+    defines = ["NAME=Name::kTrusted"],
+    last = [":exact_memory_stubs"],
+    not_inlined = XATTR_REQUEST_NOT_INLINED,
+    replaced = XATTR_READ_REPLACED,
+    stubs = XATTR_READ_STUBS,
+    deps = XATTR_READ_DEPS,
+    plants = [
+        (
+            "told_to_anyone",
+            "length",
+            "    if (listed == TrustedNamesListedTo::kCapSysAdmin) {\n" +
+            "      std::erase_if(*names, IsTrustedXattr);\n" +
+            "    }\n",
+            "",
+        ),
+        (
+            "told_where_dcfs_does_not_know",
+            "length",
+            "    if (listed == TrustedNamesListedTo::kUnknown) return " +
+            "list_as_caller(caller);\n",
+            "",
+        ),
+        (
+            "hidden_from_root",
+            "length",
+            "  return caller.uid == 0 || " +
+            "caller.capabilities.Has(CAP_SYS_ADMIN);\n",
+            "  return caller.capabilities.Has(CAP_SYS_ADMIN);\n",
+        ),
+        (
+            "hidden_from_cap_sys_admin",
+            "length",
+            "  return caller.uid == 0 || " +
+            "caller.capabilities.Has(CAP_SYS_ADMIN);\n",
+            "  return caller.uid == 0;\n",
+        ),
+        (
+            "listed_as_root",
+            "read-as-another",
+            "    ASSIGN_OR_RETURN(XattrBytes read, ListXattrsSized(ctx_, " +
+            "caller, id, size));\n",
+            "    Credentials root = caller;\n" +
+            "    root.uid = 0;\n" +
+            "    ASSIGN_OR_RETURN(XattrBytes read, ListXattrsSized(ctx_, " +
+            "root, id, size));\n",
+        ),
+    ],
+)
+
+call_proof(
+    name = "xattr_list_of_server",
+    source = "proof_only/harness_xattr_list_request.cc",
+    src = "dir_cache_fs.cc",
+    defines = ["NAME=Name::kOfServer"],
+    last = [":exact_memory_stubs"],
+    not_inlined = XATTR_REQUEST_NOT_INLINED,
+    replaced = XATTR_READ_REPLACED,
+    stubs = XATTR_READ_STUBS,
+    deps = XATTR_READ_DEPS,
+    plants = [
+        (
+            "the_made_acl_told",
+            "length",
+            "  if (ctx_.filesystem.nfs4_acls) {\n" +
+            "    std::erase(*names, kAclAccessXattr);\n" +
+            "  }\n",
+            "",
+        ),
+        (
+            "nobody_asked",
+            "told-though-it-may-not-read",
+            "  if (absl::c_any_of(*names, IsUserXattr)) {\n" +
+            "    RETURN_IF_ERROR(AskToRead(req, id, row.attr));\n" +
+            "  }\n",
+            "  static_cast<void>(row);\n",
+        ),
+        (
+            "asked_for_any_names",
+            "asked-for-nothing",
+            "  if (absl::c_any_of(*names, IsUserXattr)) {\n" +
+            "    RETURN_IF_ERROR(AskToRead(req, id, row.attr));\n" +
+            "  }\n",
+            "  RETURN_IF_ERROR(AskToRead(req, id, row.attr));\n",
+        ),
+        (
+            "a_symlink_as_any_other",
+            "length",
+            "  if (!S_ISLNK(row.attr.st.st_mode)) {\n" +
+            "    names->insert(",
+            "  if (row.attr.st.st_mode != 0) {\n" +
+            "    names->insert(",
+        ),
+        (
+            "the_derived_one_lost",
+            "length",
+            "  if (!S_ISLNK(row.attr.st.st_mode)) {\n" +
+            "    names->insert(",
+            "  if (row.attr.st.st_mode == 0) {\n" +
+            "    names->insert(",
         ),
     ],
 )
