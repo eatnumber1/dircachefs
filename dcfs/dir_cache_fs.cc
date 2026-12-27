@@ -4061,7 +4061,11 @@ void DirCacheFS::ForgetRecord(InodeId id, ReinstatedHold hold) {
   auto it = removed_.Find(id);
   if (it == removed_.end()) return;
   const Removed &removed = it->second;
-  if (removed.named) RecordNamedRow(id, removed, hold);
+  // Named by a link of dcfs's, or by one behind it that a resolve found (the
+  // row it gave back is not settled yet: SettleReinstated).
+  if (removed.named || removed_.identities().Reinstated(id)) {
+    RecordNamedRow(id, removed, hold);
+  }
   removed_.Erase(id);
 }
 

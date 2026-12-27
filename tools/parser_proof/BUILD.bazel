@@ -10508,9 +10508,17 @@ call_proof(
         (
             "named_object_let_go",
             "named-without-a-row",
-            "  if (removed.named) RecordNamedRow(id, removed, hold);\n",
-            "  if (removed.named && removed.row.valid) RecordNamedRow(id, " +
-            "removed, hold);\n",
+            "  if (removed.named || " +
+            "removed_.identities().Reinstated(id)) {\n",
+            "  if (removed.row.valid && (removed.named || " +
+            "removed_.identities().Reinstated(id))) {\n",
+        ),
+        (
+            "object_linked_outside_let_go",
+            "named-objects-hold-left",
+            "  if (removed.named || " +
+            "removed_.identities().Reinstated(id)) {\n",
+            "  if (removed.named) {\n",
         ),
         (
             "named_objects_hold_left",
