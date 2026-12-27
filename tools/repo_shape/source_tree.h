@@ -79,6 +79,10 @@ std::string BuildFileOf(std::string_view package);
 std::optional<std::string_view> NearestPackage(const SourceTree &tree,
                                                std::string_view path);
 
+// `tree` without the files of the Bazel modules below its root: a directory
+// that has a MODULE.bazel, and all below it.
+SourceTree WithoutNestedModules(const SourceTree &tree);
+
 }  // namespace dcfs
 
 #endif  // DCFS_TOOLS_REPO_SHAPE_SOURCE_TREE_H_

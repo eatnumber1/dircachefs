@@ -30,7 +30,8 @@ absl::StatusOr<std::string> Problems() {
   ASSIGN_OR_RETURN(dcfs::SourceTree tree, dcfs::ReadCheckout(root));
   std::string problems;
   for (const auto &results :
-       {dcfs::DeclaredFileChecks(tree), dcfs::EveryFileChecks(tree)}) {
+       {dcfs::DeclaredFileChecks(dcfs::WithoutNestedModules(tree)),
+        dcfs::EveryFileChecks(tree)}) {
     for (const dcfs::CheckResult &check : results) {
       problems += dcfs::Report(check.refusals);
     }
