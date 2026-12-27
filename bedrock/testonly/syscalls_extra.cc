@@ -7,10 +7,12 @@
 #include <linux/filter.h>
 #include <linux/io_uring.h>
 #include <linux/mman.h>
+#include <linux/mount.h>
 #include <linux/seccomp.h>
 #include <sys/epoll.h>
 #include <sys/klog.h>
 #include <sys/mman.h>
+#include <sys/mount.h>  // IWYU pragma: keep (fsconfig)
 #include <sys/personality.h>
 #include <sys/ptrace.h>
 #include <sys/reboot.h>
@@ -109,6 +111,16 @@ absl::Status Cachestat(const FileDescriptor &fd,
   if (::syscall(SYS_cachestat, DescriptorNumber(fd), &range, &cstat, flags) ==
       -1) {
     return ErrnoToStatus(errno, "cachestat");
+  }
+  return absl::OkStatus();
+}
+
+absl::Status FsconfigFd(const FileDescriptor &context, std::string_view key,
+                        const FileDescriptor &value) {
+  if (::fsconfig(DescriptorNumber(context), FSCONFIG_SET_FD,
+                 std::string(key).c_str(), nullptr,
+                 DescriptorNumber(value)) == -1) {
+    return ErrnoToStatus(errno, absl::StrCat("fsconfig(", key, ")"));
   }
   return absl::OkStatus();
 }

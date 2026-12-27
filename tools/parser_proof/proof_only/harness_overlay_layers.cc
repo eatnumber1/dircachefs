@@ -8,8 +8,9 @@
 // - a lowerdir of up to MOST_BYTES bytes is split at each ':' that no backslash
 //   escapes, a piece without a byte is no layer, and a layer is its piece
 //   without the backslashes that escape;
-// - an upperdir of up to three bytes is one layer, without the backslashes
-//   that escape, and a lowerdir+ or a datadir+ is one layer as it is;
+// - an upperdir, a lowerdir+ or a datadir+ of up to three bytes is one layer,
+// as
+//   it is, but an upperdir with a backslash is one that is not known;
 // - an octal escape of the kernel's (seq_show_option) is its byte before any of
 //   this, and is undone once: an escaped backslash escapes, also before three
 //   digits, and a ',' or a ' ' is in a layer;
@@ -17,7 +18,7 @@
 //   second, and a workdir, or a key of eight or nine bytes that is no other of
 //   these, has none;
 // - StackDepthIn asks for each layer that starts with '/', once and in order,
-//   and for nothing else. Its answer is one, exact if no layer is relative;
+//   and for nothing else. Its answer is one, exact if each layer is absolute;
 // - nothing outside the text is read.
 //
 // These are four proofs, to run beside each other. The first of the list is
@@ -35,6 +36,7 @@
 // or whose mount cannot be told, and how an octal escape is read, which
 // harness_mount_path.cc proves.
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -171,16 +173,15 @@ enum class Key : uint8_t { kLowerdir, kUpperdir, kLowerdirPlus, kDatadirPlus };
 // Whether a byte of a shape is a backslash in the value.
 bool IsBackslash(char kind) { return kind == '\\' || kind == kOctalBackslash; }
 
-// The layers of a value of `shape` in which backslashes escape, parted at each
-// ':' that is not escaped, if `parted`. An empty piece is no layer then.
-void AddUnescaped(std::string_view shape, const Value &value, bool parted,
-                  Layers &layers) {
+// The layers of a lowerdir of `shape`: its pieces between the ':' that no
+// backslash escapes. An empty piece is no layer.
+void AddPieces(std::string_view shape, const Value &value, Layers &layers) {
   Value layer;
-  bool empty = parted;  // Whether the piece has no byte, of either kind.
+  bool empty = true;  // Whether the piece has no byte, of either kind.
   bool escaped = false;
   for (size_t i = 0; i < shape.size(); ++i) {
     bool escapes = IsBackslash(shape[i]) && !escaped;
-    if (parted && shape[i] == ':' && !escaped) {
+    if (shape[i] == ':' && !escaped) {
       if (!empty) layers.all[layers.count++] = layer;
       layer = {};
       empty = true;
@@ -195,11 +196,14 @@ void AddUnescaped(std::string_view shape, const Value &value, bool parted,
 
 void AddLayers(Key key, std::string_view shape, const Value &value,
                Layers &layers) {
-  if (key == Key::kLowerdir || key == Key::kUpperdir) {
-    AddUnescaped(shape, value, /*parted=*/key == Key::kLowerdir, layers);
-  } else {
-    layers.all[layers.count++] = value;
+  if (key == Key::kLowerdir) {
+    AddPieces(shape, value, layers);
+    return;
   }
+  // An empty path stands for a layer that is not known.
+  bool known =
+      key != Key::kUpperdir || !std::ranges::any_of(shape, IsBackslash);
+  layers.all[layers.count++] = known ? value : Value();
 }
 
 constexpr std::string_view NameOf(Key key) {

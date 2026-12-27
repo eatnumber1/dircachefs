@@ -10,10 +10,12 @@
 
 #include <fcntl.h>
 #include <linux/ext4.h>
+#include <linux/mount.h>
 #include <linux/stat.h>
 #include <sys/mount.h>  // IWYU pragma: keep (MS_* macros)
 #include <sys/stat.h>
 #include <sys/sysmacros.h>
+#include <sys/utsname.h>
 
 #include <cerrno>
 #include <cstddef>
@@ -37,6 +39,7 @@
 #include "bedrock/syscalls.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/files.h"
+#include "bedrock/testonly/syscalls_extra.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/guest.h"
@@ -127,6 +130,49 @@ TEST(OverlayOptionsFactsTest, TheLayersAreShownAsTheirMounterWroteThem) {
   EXPECT_THAT(data_added,
               ElementsAre(absl::StrCat("lowerdir+=", in, "/c\\040d"),
                           absl::StrCat("datadir+=", in, "/a:b")));
+}
+
+// A layer can be given as a descriptor (fs/overlayfs/params.c:ovl_parse_layer;
+// not in v6.12), and is shown as the kernel's path of it: a backslash of its
+// name is no escape, which the text of an upperdir does not tell from one that
+// is, and the root of a detached mount is "/".
+TEST(OverlayOptionsFactsTest, ALayerGivenAsADescriptorIsShownAsItsPath) {
+  std::string in = absl::StrCat(TestTmp(), "/described");
+  for (std::string_view name : {"", "/lower", "/up\\per", "/work", "/mnt"}) {
+    ASSERT_THAT(Mkdir(absl::StrCat(in, name)), IsOk());
+  }
+  ASSERT_OK_AND_ASSIGN(FileDescriptor context, syscalls::fsopen("overlay", 0));
+  auto add = [&](std::string_view key, std::string_view name) -> absl::Status {
+    ASSIGN_OR_RETURN(FileDescriptor directory,
+                     BackingOpenat(DirFd::kCwd, absl::StrCat(in, name),
+                                   O_RDONLY | O_DIRECTORY));
+    return FsconfigFd(context, key, directory);
+  };
+  ASSERT_OK_AND_ASSIGN(struct utsname uts, syscalls::uname());
+  if (absl::StartsWith(uts.release, "6.12.")) {
+    EXPECT_EQ(StatusToErrno(add("upperdir", "/up\\per")), EINVAL);
+    return;
+  }
+  EXPECT_THAT(add("upperdir", "/up\\per"), IsOk());
+  EXPECT_THAT(add("workdir", "/work"), IsOk());
+  std::string lower = absl::StrCat(in, "/lower");
+  ASSERT_THAT(BackingMount("tmpfs", lower, "tmpfs", 0, nullptr), IsOk());
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor detached,
+      syscalls::open_tree(DirFd::kCwd, lower, OPEN_TREE_CLONE));
+  EXPECT_THAT(BackingUmount2(lower, 0), IsOk());
+  EXPECT_THAT(FsconfigFd(context, "lowerdir+", detached), IsOk());
+  ASSERT_THAT(syscalls::fsconfig(context, FSCONFIG_CMD_CREATE), IsOk());
+  ASSERT_OK_AND_ASSIGN(FileDescriptor mount, syscalls::fsmount(context, 0, 0));
+  std::string mountpoint = absl::StrCat(in, "/mnt");
+  ASSERT_THAT(syscalls::move_mount(mount, "", DirFd::kCwd, mountpoint,
+                                   MOVE_MOUNT_F_EMPTY_PATH),
+              IsOk());
+  EXPECT_THAT(
+      SuperOptions(mountpoint, {"lowerdir", "upperdir"}),
+      IsOkAndHolds(ElementsAre("lowerdir+=/",
+                               absl::StrCat("upperdir=", in, "/up\\134per"))));
+  EXPECT_THAT(BackingUmount2(mountpoint, MNT_DETACH), IsOk());
 }
 
 // A layer named by a symlink is the directory it leads to
