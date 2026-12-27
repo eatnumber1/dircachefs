@@ -39,6 +39,7 @@
 #include "dcfs/protocol_events.h"
 #include "dcfs/sqlite.h"
 #include "tools/parser_proof/cache_ghost.h"
+#include "tools/parser_proof/cleared.h"
 #include "tools/parser_proof/io_ghost.h"
 
 namespace dcfs {
@@ -97,7 +98,7 @@ void Prove() {
   open.value.insert(open_id);
   Storage<Context> ctx;
   // In place: a move would read what the map of another leaves unset.
-  new (&ctx.value)
+  new (Cleared(ctx.value))
       Context{.db = db.value, .mounts = mounts.value, .rng = numbers.value};
   ctx.value.open_for_write = &writable.value;
   ctx.value.open_files = &open.value;

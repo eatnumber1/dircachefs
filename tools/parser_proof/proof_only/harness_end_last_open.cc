@@ -54,6 +54,7 @@
 #include "dcfs/protocol_events.h"
 #include "dcfs/sqlite.h"
 #include "dcfs/written_files.h"
+#include "tools/parser_proof/cleared.h"
 #include "tools/parser_proof/io_ghost.h"
 #include "tools/parser_proof/release_ghost.h"
 
@@ -186,7 +187,7 @@ void Prove() {
   Storage<absl::BitGen> numbers;
   ProtocolEvents events;
   Storage<Context> ctx;
-  new (&ctx.value)
+  new (Cleared(ctx.value))
       Context{.db = db.value, .mounts = mounts.value, .rng = numbers.value};
   ctx.value.now = [] { return absl::UnixEpoch(); };
   ctx.value.events = &events;

@@ -12,8 +12,8 @@
 // - the ACL has entries of the known tags only, and one for the others.
 // With ANY_NUMBER, the same of an entry about a user or a group of any number
 // of up to three digits, from 65530 to 65539 (nobody's 65534 among them), or
-// from 4294967200 to 4294967299 (the largest of 32 bits among them), before one
-// about everyone.
+// from 4294967200 to 4294967299 (among them the largest of 32 bits, which is
+// ACL_UNDEFINED_ID, no user's and no group's), before one about everyone.
 //
 // With SURE, what dcfs takes for sure of the server (ModeSaysAll,
 // ServerSurelyLetsRead), of the same lists, for any mode of the object, older
@@ -45,8 +45,6 @@
 //   server knows whom it means, and the kernel takes them for one of the others
 //   (row F3093). Here both take the same user for the owner. (What is said of
 //   ServerSurelyLetsRead does cover such an owner.)
-// - an entry about the number 4294967295, ACL_UNDEFINED_ID: the kernel refuses
-//   the whole ACL (row F3093);
 // - its owner, whom the kernel lets in by the mode, without the ACL. (Of the
 //   ACL's entry for the owner the above is proved.)
 // - that the server and the kernel take a user to be in the same groups, and a
@@ -135,9 +133,10 @@ struct Ace {
   }
 
   // Makes the entry's name any number that begins with `known`, digits, and has
-  // `digits` more, and that is one of 32 bits or not, as `fits` says.
+  // `digits` more, and that may be a user's or a group's or not, as `is_id`
+  // says: it is below ACL_UNDEFINED_ID, the largest of 32 bits.
   [[maybe_unused]] void NameAnyNumber(std::string_view known, size_t digits,
-                                      bool fits) {
+                                      bool is_id) {
     constexpr unsigned kTen = 10;
     uint64_t number = 0;
     length = known.size() + digits;
@@ -152,8 +151,8 @@ struct Ace {
       number = (number * kTen) + static_cast<uint64_t>(name[i] - '0');
     }
     id = static_cast<uint32_t>(number);
-    Assume((number <= std::numeric_limits<uint32_t>::max()) == fits);
-    if (!fits) who = Who::kName;
+    Assume((number < std::numeric_limits<uint32_t>::max()) == is_id);
+    if (!is_id) who = Who::kName;
   }
 };
 
@@ -419,15 +418,34 @@ void ProveAll() { Prove<1>({Ace(kKinds[FIRST])}); }
 struct Number {
   std::string_view known;
   size_t digits = 0;
-  bool fits = true;
+  bool is_id = true;
 };
+// (In tens and ones near ACL_UNDEFINED_ID: crux takes minutes and 20 GB over
+// whether any of the hundred numbers is that one.)
 constexpr auto kNumbers = std::to_array<Number>({
     {.known = "", .digits = 1},
     {.known = "", .digits = 2},
     {.known = "", .digits = 3},
     {.known = "6553", .digits = 1},
-    {.known = "42949672", .digits = 2},
-    {.known = "42949672", .digits = 2, .fits = false},
+    {.known = "429496720", .digits = 1},
+    {.known = "429496721", .digits = 1},
+    {.known = "429496722", .digits = 1},
+    {.known = "429496723", .digits = 1},
+    {.known = "429496724", .digits = 1},
+    {.known = "429496725", .digits = 1},
+    {.known = "429496726", .digits = 1},
+    {.known = "429496727", .digits = 1},
+    {.known = "429496728", .digits = 1},
+    {.known = "4294967290"},
+    {.known = "4294967291"},
+    {.known = "4294967292"},
+    {.known = "4294967293"},
+    {.known = "4294967294"},
+    {.known = "4294967295", .is_id = false},
+    {.known = "4294967296", .is_id = false},
+    {.known = "4294967297", .is_id = false},
+    {.known = "4294967298", .is_id = false},
+    {.known = "4294967299", .is_id = false},
 });
 
 void ProveAll() {
@@ -435,7 +453,7 @@ void ProveAll() {
     for (Who who : {Who::kUser, Who::kGroup}) {
       if (!IsMine()) continue;
       Ace number({.who = who, .name = ""});
-      number.NameAnyNumber(any.known, any.digits, any.fits);
+      number.NameAnyNumber(any.known, any.digits, any.is_id);
       Prove<2>({number, Ace({.who = Who::kEveryone, .name = "EVERYONE@"})});
     }
   }

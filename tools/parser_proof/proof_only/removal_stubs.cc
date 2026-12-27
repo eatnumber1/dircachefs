@@ -223,29 +223,49 @@ absl::StatusOr<SubvolumeRow> GetSubvolume(Context &, InodeId) {
   return SubvolumeRow{};
 }
 
+// absl::StatusOr<LookupResult> as it lies in memory (RawAttr).
+// NOLINTNEXTLINE(cppcoreguidelines-pro-type-member-init): NameLookup sets it.
+struct RawLookup {
+  uintptr_t status;
+  LookupResult value;
+};
+RawLookup NameLookup(Context &, InodeId parent, std::string_view) __asm__(
+    "_ZN4dcfs16LookupOrPopulateERNS_7ContextElNSt3__117basic_string_viewIcNS2_"
+    "11char_traitsIcEEEE");
 // The name is what the backing filesystem has, or an error; what it records of
 // it, it may fail to.
-absl::StatusOr<LookupResult> LookupOrPopulate(Context &, InodeId parent,
-                                              std::string_view) {
+RawLookup NameLookup(Context &, InodeId parent, std::string_view) {
   Check(parent == g_removal.parent, "lookup-parent");
   Check(g_removal.transactions == 0, "lookup-in-a-transaction");
+  RawLookup raw;
+  // Any value, the padding too: RemoveChild copies the whole result.
+  CrucibleHavocMemory(&raw, sizeof(raw));
+  raw.status = Inlined(0);
+  raw.value.id = 0;
   if (Fails("lookup")) {
     MayForget(parent);
-    return AnyErrno();
+    raw.status = Inlined(AnyErrno().raw_code());
+    raw.value.kind = Kind::kUnknown;
+    return raw;
   }
   if (!g_removal.backing.name) {
     if (g_removal.db.parent_row && Either("recorded")) {
       g_removal.db.name = Kind::kNegative;
     }
-    return LookupResult{.kind = Kind::kNegative};
+    raw.value.kind = Kind::kNegative;
+    return raw;
   }
   if (Either("refused")) {
-    return LookupResult{.kind = Kind::kRefused, .id = -1};
+    raw.value.kind = Kind::kRefused;
+    raw.value.id = -1;
+    return raw;
   }
   if (g_removal.db.parent_row && Either("recorded")) {
     g_removal.db.name = Kind::kFound;
   }
-  return LookupResult{.kind = Kind::kFound, .id = g_removal.child};
+  raw.value.kind = Kind::kFound;
+  raw.value.id = g_removal.child;
+  return raw;
 }
 
 // Phase 1: durable before it returns, or nothing of it.

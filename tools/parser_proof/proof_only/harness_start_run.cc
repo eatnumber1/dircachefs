@@ -72,6 +72,7 @@
 #include "dcfs/metadata_cache.h"
 #include "dcfs/mount_fds.h"
 #include "dcfs/sqlite.h"
+#include "tools/parser_proof/cleared.h"
 #include "tools/parser_proof/io_ghost.h"
 #include "tools/parser_proof/proof_only/start_ghost.h"
 
@@ -293,7 +294,7 @@ void Prove() {
   mounts.value.SetNoAtime(FileDescriptor(), SourceIdMap(MappingOfThis()));
   Storage<absl::BitGen> numbers;
   Storage<Context> ctx;
-  new (&ctx.value)
+  new (Cleared(ctx.value))
       Context{.db = db.value, .mounts = mounts.value, .rng = numbers.value};
 
   ctx.value.source_read_only_at_start = g_start.read_only;

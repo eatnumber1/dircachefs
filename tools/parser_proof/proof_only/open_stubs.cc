@@ -257,9 +257,9 @@ struct RawStatx {
   uintptr_t status;
   struct statx value;
 };
-RawStatx OpenStatx(const int &fd) __asm__(
-    "_ZN4dcfs6StatFdERKN7bedrock14FileDescriptorE");
-RawStatx OpenStatx(const int &fd) {
+RawStatx OpenStatx(Context &ctx, const int &fd) __asm__(
+    "_ZN4dcfs6StatFdERNS_7ContextERKN7bedrock14FileDescriptorE");
+RawStatx OpenStatx(Context &, const int &fd) {
   CheckIsOpen(fd);
   g_open.stx = AnyStatx();
   RawStatx raw = {.status = Inlined(0), .value = g_open.stx};
