@@ -2389,6 +2389,8 @@ cc_binary(
         ":ci_program",
         ":ci_system_host",
         ":drop_llvm_archive_lib",
+        "@bedrock//bedrock:span_of",
+        "@absl//absl/base:nullability",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",

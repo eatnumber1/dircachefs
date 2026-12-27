@@ -238,7 +238,8 @@
 # The repository cache (bazel-repo-v2-<hash of the lock>) leaves out the LLVM
 # release archive (1,939 MB of the 3,679 MB of bazel-repo-, 2026-12-22; the
 # sha256 `llvm_distribution` pins in MODULE.bazel, which the step before each
-# save reads from there and removes, //tools:drop_llvm_archive): every job that restores the repository
+# save reads from there and removes, //tools:drop_llvm_archive, built before the
+# tests): every job that restores the repository
 # cache restores the extracted toolchain too, so Bazel never asks for the
 # archive, and a miss of bazel-llvm- downloads it once. Caches cannot be
 # overwritten, so the smaller cache has a key prefix of its own (`v2`), whose
@@ -401,6 +402,9 @@ jobs:
           key: bazel-kernels-v2-plain-${{ steps.kernelkey.outputs.hash }}
           restore-keys: |
             bazel-kernels-v2-plain-
+      - name: Build the drop of the LLVM archive
+        if: ${{ inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' }}
+        uses: ./.github/actions/llvm-archive-drop
       - name: Record when the kernel build starts
         id: kernelstart
         if: ${{ inputs.cold != true && steps.kernels.outputs.cache-hit != 'true' }}
@@ -422,7 +426,7 @@ jobs:
       - name: Leave the LLVM release archive out of the repository cache
         id: repodrop
         if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' }}
-        run: tools/bazel run //tools:drop_llvm_archive
+        run: exec "$RUNNER_TEMP/drop_llvm_archive" "$GITHUB_WORKSPACE"
       - name: Save the repository cache
         if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' && steps.repodrop.outcome == 'success' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -534,6 +538,9 @@ jobs:
           key: bazel-kernels-v2-plain-${{ needs.kernels.outputs.kernel_key }}
           restore-keys: |
             bazel-kernels-v2-plain-
+      - name: Build the drop of the LLVM archive
+        if: ${{ inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' }}
+        uses: ./.github/actions/llvm-archive-drop
       - name: Build the kernels
         id: kernelbuild
         if: ${{ steps.kernels.outputs.cache-hit == 'true' }}
@@ -580,7 +587,7 @@ jobs:
       - name: Leave the LLVM release archive out of the repository cache
         id: repodrop
         if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' }}
-        run: tools/bazel run //tools:drop_llvm_archive
+        run: exec "$RUNNER_TEMP/drop_llvm_archive" "$GITHUB_WORKSPACE"
       - name: Save the repository cache
         if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' && steps.repodrop.outcome == 'success' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -708,6 +715,9 @@ jobs:
           key: bazel-kernels-v2-coverage-${{ steps.kernelkey.outputs.hash }}
           restore-keys: |
             bazel-kernels-v2-coverage-
+      - name: Build the drop of the LLVM archive
+        if: ${{ inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' }}
+        uses: ./.github/actions/llvm-archive-drop
       - name: Record when the kernel build starts
         id: kernelstart
         run: echo "epoch=$(date +%s)" >>"$GITHUB_OUTPUT"
@@ -817,7 +827,7 @@ jobs:
       - name: Leave the LLVM release archive out of the repository cache
         id: repodrop
         if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' }}
-        run: tools/bazel run //tools:drop_llvm_archive
+        run: exec "$RUNNER_TEMP/drop_llvm_archive" "$GITHUB_WORKSPACE"
       - name: Save the repository cache
         if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' && steps.repodrop.outcome == 'success' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -891,6 +901,9 @@ jobs:
           key: bazel-analyzer-v2-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', 'third_party/llvm/*.bazel', 'third_party/llvm/*.bzl', 'third_party/llvm/*.py', 'tools/fuse_extract/*.bazel', 'tools/fuse_extract/*.bzl', 'third_party/linux/linux.bzl', 'third_party/libcxx_msan/llvm_raw.BUILD') }}
           restore-keys: |
             bazel-analyzer-v2-
+      - name: Build the drop of the LLVM archive
+        if: ${{ inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' }}
+        uses: ./.github/actions/llvm-archive-drop
       - name: Record when the analyzer build starts
         id: analyzerstart
         if: ${{ inputs.cold != true && steps.analyzer.outputs.cache-hit != 'true' }}
@@ -939,7 +952,7 @@ jobs:
       - name: Leave the LLVM release archive out of the repository cache
         id: repodrop
         if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' }}
-        run: tools/bazel run //tools:drop_llvm_archive
+        run: exec "$RUNNER_TEMP/drop_llvm_archive" "$GITHUB_WORKSPACE"
       - name: Save the repository cache
         if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' && steps.repodrop.outcome == 'success' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -1067,6 +1080,9 @@ jobs:
           key: bazel-repo-v2-${{ hashFiles('MODULE.bazel.lock') }}
           restore-keys: |
             bazel-repo-v2-
+      - name: Build the drop of the LLVM archive
+        if: ${{ inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' }}
+        uses: ./.github/actions/llvm-archive-drop
       - name: Reproducible build
         run: exec tools/bazel run //tools:reproducible_build
       - name: Upload the Bazel profile
@@ -1079,7 +1095,7 @@ jobs:
       - name: Leave the LLVM release archive out of the repository cache
         id: repodrop
         if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' }}
-        run: tools/bazel run //tools:drop_llvm_archive
+        run: exec "$RUNNER_TEMP/drop_llvm_archive" "$GITHUB_WORKSPACE"
       - name: Save the repository cache
         if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' && steps.repodrop.outcome == 'success' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -1257,6 +1273,9 @@ jobs:
           key: bazel-kernels-v2-plain-${{ needs.kernels.outputs.kernel_key }}
           restore-keys: |
             bazel-kernels-v2-plain-
+      - name: Build the drop of the LLVM archive
+        if: ${{ inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' }}
+        uses: ./.github/actions/llvm-archive-drop
       - name: Build the kernels
         id: kernelbuild
         if: ${{ steps.kernels.outputs.cache-hit == 'true' }}
@@ -1283,7 +1302,7 @@ jobs:
       - name: Leave the LLVM release archive out of the repository cache
         id: repodrop
         if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' }}
-        run: tools/bazel run //tools:drop_llvm_archive
+        run: exec "$RUNNER_TEMP/drop_llvm_archive" "$GITHUB_WORKSPACE"
       - name: Save the repository cache
         if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' && steps.repodrop.outcome == 'success' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -1377,6 +1396,9 @@ jobs:
           key: bazel-kernels-v2-plain-${{ needs.kernels.outputs.kernel_key }}
           restore-keys: |
             bazel-kernels-v2-plain-
+      - name: Build the drop of the LLVM archive
+        if: ${{ inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' }}
+        uses: ./.github/actions/llvm-archive-drop
       - name: Build the kernels
         id: kernelbuild
         if: ${{ steps.kernels.outputs.cache-hit == 'true' }}
@@ -1410,7 +1432,7 @@ jobs:
       - name: Leave the LLVM release archive out of the repository cache
         id: repodrop
         if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' }}
-        run: tools/bazel run //tools:drop_llvm_archive
+        run: exec "$RUNNER_TEMP/drop_llvm_archive" "$GITHUB_WORKSPACE"
       - name: Save the repository cache
         if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' && steps.repodrop.outcome == 'success' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -1492,6 +1514,9 @@ jobs:
           key: bazel-kernels-v2-plain-${{ needs.kernels.outputs.kernel_key }}
           restore-keys: |
             bazel-kernels-v2-plain-
+      - name: Build the drop of the LLVM archive
+        if: ${{ inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' }}
+        uses: ./.github/actions/llvm-archive-drop
       - name: Build the kernels
         id: kernelbuild
         if: ${{ steps.kernels.outputs.cache-hit == 'true' }}
@@ -1525,7 +1550,7 @@ jobs:
       - name: Leave the LLVM release archive out of the repository cache
         id: repodrop
         if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' }}
-        run: tools/bazel run //tools:drop_llvm_archive
+        run: exec "$RUNNER_TEMP/drop_llvm_archive" "$GITHUB_WORKSPACE"
       - name: Save the repository cache
         if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' && steps.repodrop.outcome == 'success' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -1615,6 +1640,9 @@ jobs:
           key: bazel-kernels-v2-plain-${{ needs.kernels.outputs.kernel_key }}
           restore-keys: |
             bazel-kernels-v2-plain-
+      - name: Build the drop of the LLVM archive
+        if: ${{ inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' }}
+        uses: ./.github/actions/llvm-archive-drop
       - name: Build the kernels
         id: kernelbuild
         if: ${{ steps.kernels.outputs.cache-hit == 'true' }}
@@ -1648,7 +1676,7 @@ jobs:
       - name: Leave the LLVM release archive out of the repository cache
         id: repodrop
         if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' }}
-        run: tools/bazel run //tools:drop_llvm_archive
+        run: exec "$RUNNER_TEMP/drop_llvm_archive" "$GITHUB_WORKSPACE"
       - name: Save the repository cache
         if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' && steps.repodrop.outcome == 'success' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -1736,6 +1764,9 @@ jobs:
           key: bazel-kernels-v2-plain-${{ needs.kernels.outputs.kernel_key }}
           restore-keys: |
             bazel-kernels-v2-plain-
+      - name: Build the drop of the LLVM archive
+        if: ${{ inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' }}
+        uses: ./.github/actions/llvm-archive-drop
       - name: Build the kernels
         id: kernelbuild
         if: ${{ steps.kernels.outputs.cache-hit == 'true' }}
@@ -1769,7 +1800,7 @@ jobs:
       - name: Leave the LLVM release archive out of the repository cache
         id: repodrop
         if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' }}
-        run: tools/bazel run //tools:drop_llvm_archive
+        run: exec "$RUNNER_TEMP/drop_llvm_archive" "$GITHUB_WORKSPACE"
       - name: Save the repository cache
         if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' && steps.repodrop.outcome == 'success' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

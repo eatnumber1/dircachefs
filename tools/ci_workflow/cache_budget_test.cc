@@ -170,8 +170,8 @@ TEST(RepositoryCacheTest, ABadWorkflowIsRejected) {
                          .new_text = ""}),
            WithoutStep(text, kDrop),
            Edited(text, {.old_text = "        id: repodrop\n", .new_text = ""}),
-           Edited(text, {.old_text = "//tools:drop_llvm_archive\n",
-                         .new_text = "//tools:ci_profile\n"}),
+           Edited(text, {.old_text = R"(exec "$RUNNER_TEMP/drop_llvm_archive")",
+                         .new_text = "true"}),
            Edited(text, {.old_text = "bazel-repo-v2-${{",
                          .new_text = "bazel-repo-${{"}),
            Edited(text, {.old_text = "            bazel-repo-v2-\n",
@@ -183,6 +183,43 @@ TEST(RepositoryCacheTest, ABadWorkflowIsRejected) {
        }) {
     EXPECT_THAT(RepositoryCacheProblems(ParseWorkflow(broken), /*saves=*/true),
                 Not(IsEmpty()));
+  }
+}
+
+// At the end of a job the runner may be too full for a build, so the drop runs
+// a program that is there already.
+TEST(RepositoryCacheTest, TheProgramOfTheDropIsBuiltBeforeTheTests) {
+  std::string text = FileOf(kCi);
+  constexpr std::string_view kBuild = "Build the drop of the LLVM archive";
+  constexpr std::string_view kProblem =
+      "does not build the program of the drop before its tests";
+  std::string built = StepText(text, kBuild);
+  std::string without = WithoutStep(text, kBuild);
+  std::string late = WithStepAfter(JobBlock(WorkflowOf(kCi), "reproducible"),
+                                   kBuild, "Reproducible build");
+  for (const std::string &broken : {
+           without,
+           absl::StrCat("jobs:\n  reproducible:\n", late),
+           Edited(text, {.old_text = built,
+                         .new_text = Edited(
+                             built, {.old_text = "github.event_name == 'push'",
+                                     .new_text = "inputs.cold == true"})}),
+       }) {
+    EXPECT_THAT(RepositoryCacheProblems(ParseWorkflow(broken), /*saves=*/true),
+                Contains(HasSubstr(kProblem)));
+  }
+}
+
+TEST(RepositoryCacheTest, TheActionBuildsTheProgramAndKeepsIt) {
+  std::string action = FileOf("DROP_ACTION");
+  EXPECT_THAT(DropActionProblems(action), IsEmpty());
+  for (const Edit &edit : std::to_array<Edit>({
+           {.old_text = "bazel build //tools:drop_llvm_archive",
+            .new_text = "true"},
+           {.old_text = "cp bazel-bin/tools/drop_llvm_archive",
+            .new_text = "true"},
+       })) {
+    EXPECT_THAT(DropActionProblems(Edited(action, edit)), SizeIs(1));
   }
 }
 

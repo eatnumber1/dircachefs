@@ -90,7 +90,7 @@ TEST(StepsOfSeveralStatementsTest, AreTheKnownOnes) {
     }
   }
   for (std::string_view variable :
-       {"KEY_ACTION", "RESTORE_ACTION", "SAVE_ACTION"}) {
+       {"DROP_ACTION", "KEY_ACTION", "RESTORE_ACTION", "SAVE_ACTION"}) {
     for (const std::string &step : StepsOfSeveralStatements(
              RequiredVariable(variable), ParseActionSteps(FileOf(variable)))) {
       found.push_back(step);

@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Builds the program that takes the LLVM release archive out of the repository
+# cache before a job saves it (tools/drop_llvm_archive_main.cc), and copies it
+# out of bazel-bin. A job runs this before its tests: after them the runner
+# may be too full for a build.
+name: Build the drop of the LLVM archive
+description: >-
+  Leaves the program drop_llvm_archive in the runner's temporary directory.
+runs:
+  using: composite
+  steps:
+    - name: Build the program
+      shell: bash
+      run: tools/bazel build //tools:drop_llvm_archive
+    - name: Keep the program
+      shell: bash
+      run: cp bazel-bin/tools/drop_llvm_archive "$RUNNER_TEMP/drop_llvm_archive"
