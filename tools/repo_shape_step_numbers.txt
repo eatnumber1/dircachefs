@@ -6,7 +6,6 @@
 # shrink-only: count
 
 .github/ci/badges.sh 1
-.github/ci/noisy.sh 1
 .github/ci/prepare.sh 2
 dcfs/BUILD.bazel 33
 dcfs/asan_runtime_test.cc 1

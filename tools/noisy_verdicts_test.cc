@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Self-check of the noisy job's determinism check (tools/noisy_verdicts.h)
-// over fixture testlogs directories, of its command (NOISY_VERDICTS) and of
-// the wiring in .github/ci/noisy.sh.
+// over fixture testlogs directories.
 #include "tools/noisy_verdicts.h"
 
 #include <string>
@@ -11,7 +10,6 @@
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
-#include "absl/strings/str_split.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -21,11 +19,7 @@ namespace dcfs {
 namespace {
 
 using ::absl_testing::IsOk;
-using ::dcfs::RunScript;
 using ::dcfs::ScriptNewDirectory;
-using ::dcfs::ScriptOutcome;
-using ::dcfs::ScriptPathFromEnv;
-using ::dcfs::ScriptReadFile;
 using ::dcfs::ScriptWriteFile;
 using ::testing::ElementsAre;
 using ::testing::HasSubstr;
@@ -229,74 +223,6 @@ TEST(NoisyVerdictsLines, TheVerdictLinesAreSortedAndTheRestIsDropped) {
                   "[  FAILED  ] S.C", "not ok 3 - x", "ok 1 - y",
                   "run-qemu.sh: the guest's kernel oops is expected",
                   "trace_validate: 12 valid"));
-}
-
-class NoisyVerdictsCommandTest : public NoisyVerdictsTest {
- protected:
-  static ScriptOutcome Command(const std::string &directory) {
-    absl::StatusOr<ScriptOutcome> run =
-        RunScript(ScriptPathFromEnv("NOISY_VERDICTS"),
-                  {absl::StrCat("--testlogs=", directory)});
-    EXPECT_THAT(run, IsOk());
-    return run.ok() ? *run : ScriptOutcome{.exit_code = -1};
-  }
-};
-
-TEST_F(NoisyVerdictsCommandTest, ItExitsZeroWhenTheRunsAgree) {
-  ThreeAlike("tools/a_test", kPass);
-  EXPECT_EQ(Command(logs_).exit_code, 0);
-}
-
-TEST_F(NoisyVerdictsCommandTest, ItExitsOneAndPrintsTheDifference) {
-  Run("tools/a_test", 1, "TEST a PASS\n");
-  Run("tools/a_test", 2, "TEST a FAIL\n");
-  ScriptOutcome outcome = Command(logs_);
-  EXPECT_EQ(outcome.exit_code, 1);
-  EXPECT_THAT(outcome.output, HasSubstr("//tools:a_test"));
-  EXPECT_THAT(outcome.output, HasSubstr("TEST a FAIL"));
-}
-
-TEST_F(NoisyVerdictsCommandTest, ItExitsTwoOnAMissingDirectory) {
-  EXPECT_EQ(Command(absl::StrCat(logs_, "/absent")).exit_code, 2);
-}
-
-// A usage error: no argument at all, another flag, or one argument too many.
-TEST_F(NoisyVerdictsCommandTest, ItExitsTwoAndSaysUsageOnBadArguments) {
-  for (const std::vector<std::string> &arguments :
-       {std::vector<std::string>{}, std::vector<std::string>{"--other=x"},
-        std::vector<std::string>{absl::StrCat("--testlogs=", logs_), "x"}}) {
-    absl::StatusOr<ScriptOutcome> run =
-        RunScript(ScriptPathFromEnv("NOISY_VERDICTS"), arguments);
-    ASSERT_THAT(run, IsOk());
-    EXPECT_EQ(run->exit_code, 2);
-    EXPECT_THAT(run->output, HasSubstr("usage: noisy_verdicts"));
-  }
-}
-
-// The job runs the check after the report and fails on a difference, though
-// it still exits 0 when tests merely failed.
-TEST(NoisyJob, NoisyShRunsTheCheckAndFailsTheJobOnADifference) {
-  ASSERT_OK_AND_ASSIGN(std::string script,
-                       ScriptReadFile(ScriptPathFromEnv("NOISY_SH")));
-  // Where bazel-testlogs points is read before either `bazel run`, which may
-  // repoint it, and never again.
-  std::vector<std::string_view> around_read =
-      absl::StrSplit(script, "readlink -f bazel-testlogs");
-  ASSERT_EQ(around_read.size(), 2U);
-  EXPECT_THAT(around_read[0], Not(HasSubstr("run //tools:noisy_")));
-  EXPECT_THAT(
-      around_read[1],
-      HasSubstr("tools/bazel run //tools:noisy_report -- --name=\"$name\" "
-                "--bep=\"$bep\" \\\n\t\t--testlogs=\"$testlogs\" "
-                "\\\n\t\t--logs_out="));
-  EXPECT_THAT(around_read[1],
-              HasSubstr("tools/bazel run //tools:noisy_verdicts -- "
-                        "--testlogs=\"$testlogs\""));
-  EXPECT_THAT(script, HasSubstr("differ=1"));
-  EXPECT_THAT(script, HasSubstr("exit \"$differ\""));
-  ASSERT_OK_AND_ASSIGN(std::string ci,
-                       ScriptReadFile(ScriptPathFromEnv("CI_YML")));
-  EXPECT_THAT(ci, HasSubstr("tools/noisy_verdicts.h"));
 }
 
 }  // namespace

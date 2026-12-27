@@ -1412,7 +1412,6 @@ tools/last_judged.cc|ParsePage|status_without_builder|3
 tools/last_judged_main.cc|main|pointer_without_nullability|1
 tools/last_judged_test.cc|Run|status_without_builder|1
 tools/noisy_verdicts.cc|ParseRunDirectory|pointer_without_nullability|2
-tools/noisy_verdicts_main.cc|main|pointer_without_nullability|1
 tools/process_runner_test.cc|RunSh|const_local_value|1
 tools/process_runner_test.cc|TEST|const_local_value|4
 bench/dcfs_bench.cc|RegisterBenchmarks|char_pointer_string|2

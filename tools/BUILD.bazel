@@ -2607,6 +2607,21 @@ cc_library(
     ],
 )
 
+# The main() that the programs of CI share.
+cc_library(
+    name = "ci_program",
+    srcs = ["ci_program.cc"],
+    hdrs = ["ci_program.h"],
+    deps = [
+        ":ci_driver",
+        ":ci_system_host",
+        "@bedrock//bedrock:environment",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/status",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
 # From the checkout:
 #   bazel run //tools:ci_test_driver
 #       -- --config=fast
@@ -2615,15 +2630,10 @@ cc_binary(
     srcs = ["ci_test_driver_main.cc"],
     deps = [
         ":ci_coverage",
-        ":ci_system_host",
         ":ci_driver",
+        ":ci_program",
+        ":ci_system_host",
         "@bedrock//bedrock:span_of",
-        "@bedrock//bedrock:syscalls",
-        "@absl//absl/container:flat_hash_map",
-        "@absl//absl/status",
-        "@absl//absl/strings",
-        "@absl//absl/strings:str_format",
-        "@bedrock//bedrock:environment",
     ],
 )
 
@@ -2642,15 +2652,10 @@ cc_binary(
     linkstatic = True,
     deps = [
         ":ci_coverage",
-        ":ci_system_host",
         ":ci_driver",
+        ":ci_program",
+        ":ci_system_host",
         "@bedrock//bedrock:span_of",
-        "@bedrock//bedrock:syscalls",
-        "@absl//absl/container:flat_hash_map",
-        "@absl//absl/status",
-        "@absl//absl/strings",
-        "@absl//absl/strings:str_format",
-        "@bedrock//bedrock:environment",
     ],
 )
 
@@ -3454,7 +3459,7 @@ cc_test(
     ],
 )
 
-# Step 26.14e: the summary of the noisy CI job (.github/ci/noisy.sh): the tests
+# Step 26.14e: the summary of the noisy CI job (:ci_noisy): the tests
 # that failed or were flaky in a run of `--runs_per_test=3` under the noisy
 # kernel, from Bazel's build event file; findings, not failures.
 cc_library(
@@ -3477,30 +3482,11 @@ cc_library(
     ],
 )
 
-cc_binary(
-    name = "noisy_report",
-    testonly = True,
-    srcs = ["noisy_report_main.cc"],
-    deps = [
-        ":noisy_report_lib",
-        "@bedrock//bedrock:span_of",
-        "@bedrock//bedrock:status",
-        "@bedrock//bedrock/testonly:files",
-        "@absl//absl/base:nullability",
-        "@absl//absl/status",
-        "@absl//absl/status:status_macros",
-        "@absl//absl/strings",
-        "@absl//absl/strings:str_format",
-    ],
-)
-
 cc_test(
     name = "noisy_report_test",
     size = "small",
     timeout = "short",
     srcs = ["noisy_report_test.cc"],
-    data = [":noisy_report"],
-    env = {"NOISY_REPORT": "$(rootpath :noisy_report)"},
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":noisy_report_lib",
@@ -3511,6 +3497,7 @@ cc_test(
         "@bedrock//bedrock/testonly:files",
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
@@ -3558,16 +3545,63 @@ cc_library(
     ],
 )
 
-cc_binary(
-    name = "noisy_verdicts",
+# CI's noisy job: a run of the test driver, its report and its determinism
+# check. From the checkout:
+#   tools/bazel run //tools:ci_noisy -- NAME
+cc_library(
+    name = "ci_noisy_lib",
     testonly = True,
-    srcs = ["noisy_verdicts_main.cc"],
-    visibility = ["//visibility:public"],
+    srcs = ["ci_noisy.cc"],
+    hdrs = ["ci_noisy.h"],
     deps = [
+        ":ci_driver",
+        ":noisy_report_lib",
         ":noisy_verdicts_lib",
+        ":text_files",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
-        "@absl//absl/strings:str_format",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_binary(
+    name = "ci_noisy",
+    testonly = True,
+    srcs = ["ci_noisy_main.cc"],
+    deps = [
+        ":ci_driver",
+        ":ci_noisy_lib",
+        ":ci_program",
+        ":ci_system_host",
         "@bedrock//bedrock:span_of",
+        "@absl//absl/base:nullability",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+cc_test(
+    name = "ci_noisy_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["ci_noisy_test.cc"],
+    data = [":ci_noisy"],
+    env = {"CI_NOISY": "$(rootpath :ci_noisy)"},
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":ci_driver",
+        ":ci_noisy_lib",
+        ":script_test",
+        ":text_files",
+        "@bedrock//bedrock:status",
+        "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
     ],
 )
 
@@ -3773,16 +3807,6 @@ cc_test(
     size = "small",
     timeout = "short",
     srcs = ["noisy_verdicts_test.cc"],
-    data = [
-        ":noisy_verdicts",
-        "//:.github/ci/noisy.sh",
-        "//:.github/workflows/ci.yml",
-    ],
-    env = {
-        "CI_YML": "$(rootpath //:.github/workflows/ci.yml)",
-        "NOISY_SH": "$(rootpath //:.github/ci/noisy.sh)",
-        "NOISY_VERDICTS": "$(rootpath :noisy_verdicts)",
-    },
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":noisy_verdicts_lib",

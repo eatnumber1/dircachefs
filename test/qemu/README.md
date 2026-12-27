@@ -397,13 +397,13 @@ Self-check, in both directions (the gate style of the table below):
   (quiet passes, noisy fails), then the same with `--test_env=DCFS_NOISY=1`
   (noisy passes, quiet fails).
 
-What the job runs (`.github/ci/noisy.sh`; two guests at a time):
+What the job runs (`//tools:ci_noisy`; two guests at a time):
 the plain suite's third of the small and medium tiers with
 `--runs_per_test=3`, its large and enormous tests once, and the long tail of
 the mixed-fault sequences (below); the ASan share of the small and medium
 tiers, three runs each; six runners, about two hours (the estimates and how
 they were made are in the job's comment in `ci.yml`). A failed test is a
-finding, not a red push: nothing needs the job, `noisy.sh` exits 0 when
+finding, not a red push: nothing needs the job, `ci_noisy` exits 0 when
 tests failed, and `tools/noisy_report.h` puts a table of the failed and
 flaky tests in the job summary and their logs in the
 `noisy-report-<suite>-<shard>` artifact. Each finding becomes a
@@ -415,8 +415,8 @@ deterministic, so the cache key is always accurate. If the test is timer
 reliant or relies on the interleaving of two timers, all possible
 interleavings of those timers should get added as separate tests with their
 own cache keys."): the three runs of one test have the same inputs, so they
-must print the same verdicts. After the report, `noisy.sh` runs
-`//tools:noisy_verdicts` (`tools/noisy_verdicts.h`) over Bazel's testlogs. It
+must print the same verdicts. After the report, `ci_noisy` runs
+the check of `tools/noisy_verdicts.h` over Bazel's testlogs. It
 reads `run_N_of_3/test.log` of each target (for a sharded test,
 `shard_K_of_S_run_N_of_3/test.log`, run against run within each shard) and
 keeps the verdict lines: the `TEST`, xfstests, gtest and TAP lines, the

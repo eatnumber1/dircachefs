@@ -1972,7 +1972,7 @@ jobs:
     # (//tools:ci_test_driver --shard=I/3).
     #
     # A failed test here is a finding, not a red push: nothing `needs` this
-    # job, it is not part of the push gate, and .github/ci/noisy.sh exits 0
+    # job, it is not part of the push gate, and //tools:ci_noisy exits 0
     # when tests failed. A finding is closed by a deterministic test that
     # reproduces it, never by a run that is green again (russ, 2026-12-24: "It
     # can stay. Every failure in it needs a deterministic test added that
@@ -1985,7 +1985,7 @@ jobs:
     # for the quiet default, fails under it and is left out by its quiet-only
     # tag); and when the runs of one test (the three of `--runs_per_test=3`,
     # which share their inputs) print different verdicts
-    # (tools/noisy_verdicts.h, which noisy.sh runs): russ, 2026-12-14, "The
+    # (tools/noisy_verdicts.h, which ci_noisy runs): russ, 2026-12-14, "The
     # tests should be made deterministic, so the cache key is always
     # accurate." A flaky test (some runs failed) differs from itself too, so
     # it fails the job. The fix is a test per interleaving, each with its own
@@ -2018,7 +2018,7 @@ jobs:
           - {suite: asan, shard: 1, fs: ext4}
           - {suite: asan, shard: 2, fs: ext4}
     env:
-      # Step 26.16: noisy.sh gives each invocation its own file beside this one.
+      # Step 26.16: ci_noisy gives each invocation its own file beside this one.
       DCFS_CI_PROFILE: ${{ github.workspace }}/ci-profile/noisy-${{ matrix.suite }}-${{ matrix.shard }}.json.gz
       # The ASan runners build with --config=asan; the plain ones with none.
       DCFS_NOISY_CONFIG: ${{ matrix.suite == 'asan' && '--config=asan' || '' }}
@@ -2092,18 +2092,18 @@ jobs:
           //test/qemu:noisy_kernel_test
       - name: Small and medium tests, three runs each (shard ${{ matrix.shard }} of 3)
         run: >-
-          ./.github/ci/noisy.sh ${{ matrix.suite }}-small-medium-${{ matrix.shard }}
+          tools/bazel run //tools:ci_noisy -- ${{ matrix.suite }}-small-medium-${{ matrix.shard }}
           $DCFS_NOISY_CONFIG --sizes=small,medium --shard=${{ matrix.shard }}/3
           --runs_per_test=3
       - name: Large and enormous tests, once (shard ${{ matrix.shard }} of 3)
         if: ${{ matrix.suite == 'plain' }}
         run: >-
-          ./.github/ci/noisy.sh plain-large-${{ matrix.shard }}
+          tools/bazel run //tools:ci_noisy -- plain-large-${{ matrix.shard }}
           --sizes=large,enormous --shard=${{ matrix.shard }}/3
       - name: Mixed-fault long tail on ${{ matrix.fs }} (seed ${{ github.run_number }})
         if: ${{ matrix.suite == 'plain' }}
         run: >-
-          ./.github/ci/noisy.sh plain-mixed-${{ matrix.shard }}
+          tools/bazel run //tools:ci_noisy -- plain-mixed-${{ matrix.shard }}
           --targets=//test/qemu:fault_ace_mixed_long_test_${{ matrix.fs }}
           --test_env=DCFS_SEED=${{ github.run_number }}
       - name: Upload the Bazel profile
