@@ -191,25 +191,23 @@ model that relies on it lists it as temporary
   it's multi-threaded."). Today it does not request it; what the kernel
   serializes today is in [Today](#today). Plan step: none numbered yet.
 - **Requests run as C++ coroutines over io_uring**, with FUSE over io_uring
-  for requests and io_uring for backing I/O. io_uring is required, with no
+  for requests and io_uring for backing I/O. Both are required, with no
   fallback (russ, 2026-10-17, `docs/plan/README.md`, "Coroutines over
-  io_uring"); FUSE over io_uring is not: it arrived in 6.14 and the
-  minimum kernel is 6.12, so dcfs uses it where the kernel offers it and
-  the FUSE device otherwise (russ, 2026-12-10: "Keep 6.12 as the minimum
-  and make io_uring optional."; row F1431). The test kernel (6.18.68,
-  `//third_party/linux:qemu_6_18`) builds `CONFIG_FUSE_IO_URING=y`, but the
-  `fuse` module parameter `enable_uring` defaults to false
-  (`fs/fuse/dev_uring.c:15-17`; `FUSE_INIT` offers it only if
-  `fuse_uring_enabled()`, `fs/fuse/inode.c:1522-1523`; Linux v6.18), so it
-  stays off until the guest or host sets `fuse.enable_uring=1`; dcfs will
-  set it itself (today `Init` leaves out `FUSE_OVER_IO_URING`). libfuse
-  3.18.2 owns its ring, one thread per CPU
-  (`lib/fuse_uring.c:511,864-870`), and its public API cannot take a
-  caller-owned ring: dcfs's coroutine ring would be a second ring unless
-  dcfs speaks `FUSE_IO_URING_CMD` itself (`fs/fuse/dev_uring.c:1126-1191`,
-  `fuse_uring_cmd`, Linux v6.18). Which of the two is open, not decided.
-  The pinned sources were read for these facts, and a fact check confirmed
-  all six claims (2026-10-31).
+  io_uring"; russ, 2026-12-27: "Fusewire should become a fuse library for
+  using fuse over io_uring." and "There should not even be library bindings
+  generated that don't use coroutines + io_uring"). FUSE over io_uring
+  arrived in 6.14, so the minimum kernel becomes 6.18, the oldest one it was
+  tried on (russ's choice, 2026-12-27; it replaces "Keep 6.12 as the minimum
+  and make io_uring optional." of 2026-12-10; row F1431). Today's dcfs still
+  runs on 6.12. The kernel offers the ring only while the `fuse` module's
+  parameter `enable_uring` is on, and it is off by default
+  (`fs/fuse/dev_uring.c:15-17`; `fs/fuse/inode.c:1522-1523`; Linux v6.18).
+  It is turned on just before the mount, with no option for anyone to set
+  (russ, 2026-12-27: "NO NEW KNOBS"); where that fails, dcfs refuses to
+  start. fusewire speaks `FUSE_IO_URING_CMD` itself and owns the rings and
+  their threads
+  ([design note](https://claude.ai/artifact/Jfu4Lyj9ZN5QraE7kTzL4S)).
+  Today `Init` leaves out `FUSE_OVER_IO_URING`.
   Plan step: none numbered yet; see [Future work](#future-work).
 - **Cancellation is a per-request token, checked at every await, and in-flight
   backing I/O on the ring is cancelled with `IORING_OP_ASYNC_CANCEL`;
