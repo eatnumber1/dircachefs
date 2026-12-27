@@ -23,6 +23,7 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
 #include "bedrock/backing_syscalls.h"
+#include "bedrock/status.h"
 #include "bedrock/syscalls.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/files.h"
@@ -30,6 +31,7 @@
 #include "gtest/gtest.h"
 #include "tools/ci_driver_cases.h"
 #include "tools/ci_system_host.h"
+#include "tools/text_files.h"
 
 namespace dcfs {
 namespace {
@@ -93,6 +95,13 @@ class ScriptedHost : public CiHost {
     return std::string(kFakeQueryFile);
   }
   void RemoveFile(std::string_view) override {}
+  absl::StatusOr<std::string> ReadFile(std::string_view path) override {
+    return InternalErrorBuilder() << path;
+  }
+  absl::Status WriteFile(std::string_view path, std::string_view,
+                         OldText) override {
+    return InternalErrorBuilder() << path;
+  }
   absl::Status KeepTestLogs(std::string_view label) override {
     kept_ += absl::StrCat("logs kept: ", label, "\n");
     return faults_.keep_logs;
@@ -447,6 +456,14 @@ TEST(CiTestDriverFaultTest, LogsThatCannotBeKeptAreSaidAndChangeNoStatus) {
   EXPECT_THAT(run.outcome.output, HasSubstr("test.sh: INTERNAL: ro\n"));
 }
 
+TEST(CiTestDriverFaultTest, ACqueryThatCannotStartEndsTheRunBeforeTheTests) {
+  Faulty run = DriveWithFaults({"--shard=0/1", "--sizes=small"}, "",
+                               {.unstartable_command = "cquery"});
+  EXPECT_NE(run.exit_code, 0);
+  EXPECT_THAT(run.outcome.output, HasSubstr("cquery cannot be started"));
+  EXPECT_THAT(run.outcome.calls, Not(HasSubstr("[test]")));
+}
+
 // The noisy job's arguments are longer than the name of a file may be.
 TEST(CiTestDriverFaultTest, TheDirectoryOfTheLogsHasANameThatFits) {
   Faulty run = DriveWithFaults(
@@ -504,6 +521,20 @@ TEST(SystemHostTest, MakesNestedDirectoriesAndTemporaryFiles) {
   RemoveAll(root);
 }
 
+TEST(SystemHostTest, WritesAndReadsAFile) {
+  ASSERT_OK_AND_ASSIGN(std::string root, syscalls::mkdtemp("/tmp/host.XXXXXX"));
+  CiSystemHost host("/bin", root);
+  std::string file = root + "/file";
+  EXPECT_THAT(host.WriteFile(file, "old", OldText::kReplaced),
+              ::absl_testing::IsOk());
+  EXPECT_THAT(host.WriteFile(file, "a", OldText::kReplaced),
+              ::absl_testing::IsOk());
+  EXPECT_THAT(host.WriteFile(file, "b", OldText::kKept),
+              ::absl_testing::IsOk());
+  EXPECT_THAT(host.ReadFile(file), ::absl_testing::IsOkAndHolds("ab"));
+  RemoveAll(root);
+}
+
 TEST(SystemHostTest, ADirectoryUnderAFileIsAnError) {
   ASSERT_OK_AND_ASSIGN(std::string root, syscalls::mkdtemp("/tmp/host.XXXXXX"));
   CiSystemHost host("/bin", root);
@@ -534,10 +565,12 @@ TEST(SystemHostTest, TakesItsSettingsFromTheEnvironmentVariables) {
   CiVariables variables = {{"PATH", "/bin"},
                            {"TMPDIR", "/var/tmp"},
                            {"DCFS_CI_KVM", "1"},
-                           {"DCFS_CI_PROFILE", "p.json.gz"}};
+                           {"DCFS_CI_PROFILE", "p.json.gz"},
+                           {"GITHUB_STEP_SUMMARY", "summary.md"}};
   CiEnvironment environment = CiEnvironmentFor(variables);
   EXPECT_TRUE(environment.kvm);
   EXPECT_EQ(environment.profile, "p.json.gz");
+  EXPECT_EQ(environment.summary, "summary.md");
   CiVariables bare = {{"DCFS_CI_KVM", "0"}};
   EXPECT_FALSE(CiEnvironmentFor(bare).kvm);
   EXPECT_EQ(CiEnvironmentFor(bare).profile, "");

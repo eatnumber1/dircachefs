@@ -33,6 +33,7 @@
 #include "tools/ci_test_logs.h"
 #include "tools/directories.h"
 #include "tools/process_runner.h"
+#include "tools/text_files.h"
 
 namespace dcfs {
 namespace {
@@ -90,6 +91,15 @@ void CiSystemHost::RemoveFile(std::string_view path) {
   syscalls::unlink(path).IgnoreError();
 }
 
+absl::StatusOr<std::string> CiSystemHost::ReadFile(std::string_view path) {
+  return ReadTextFile(path);
+}
+
+absl::Status CiSystemHost::WriteFile(std::string_view path,
+                                     std::string_view text, OldText old_text) {
+  return WriteTextFile(path, text, old_text);
+}
+
 absl::Status CiSystemHost::KeepTestLogs(std::string_view label) {
   return CopyTestLogs(kTestLogs, absl::StrCat("ci-test-logs/", label));
 }
@@ -121,6 +131,8 @@ CiEnvironment CiEnvironmentFor(const CiVariables &variables) {
   environment.kvm = kvm != variables.end() && kvm->second == "1";
   auto profile = variables.find("DCFS_CI_PROFILE");
   if (profile != variables.end()) environment.profile = profile->second;
+  auto summary = variables.find("GITHUB_STEP_SUMMARY");
+  if (summary != variables.end()) environment.summary = summary->second;
   return environment;
 }
 

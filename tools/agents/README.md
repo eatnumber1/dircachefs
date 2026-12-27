@@ -147,7 +147,7 @@ every other command and the other way round. Measured on 2026-12-23 in one lane:
 the next test after coverage took 5 to 9 s with nothing discarded; coverage
 itself 274 s the first time in its base, 90 s on a new server and 4 s on a live
 one, whose memory was 0.74 GB. A command that names its `--output_base` is left
-as it is (CI's `coverage.sh`). A lane's `-coverage` and `-sanitizer` bases go
+as it is (CI's coverage job). A lane's `-coverage` and `-sanitizer` bases go
 when its own does. The sanitizers were 108 of the 189 analyses discarded in nine
 hours of 2026-12-24. A `--copt` on the command line is another configuration
 too, and was 52 of them: leave it out.
@@ -276,8 +276,7 @@ bazel run //tools/diff_coverage:check -- --base=FIRST^ [--lcov=PATH]
   different. Now it makes the diff itself (`git diff`, with Git's myers
   algorithm whatever the user's `diff.algorithm` says, read from a pipe) and
   reads the report where it is. The tree can be read-only. `ci-coverage/` in
-  CI is written by `.github/ci/coverage.sh`, the coverage step, not by this
-  command, which only reads it.
+  CI is written by the coverage job, not by this command, which only reads it.
 - `FIRST` is the slice's (or the step branch's) first commit; `FIRST^` is the
   base, so the first commit's tests are in the diff. `--head=REV` (default
   `HEAD`) ends the range. The workspace is `BUILD_WORKSPACE_DIRECTORY`, which
@@ -292,7 +291,8 @@ bazel run //tools/diff_coverage:check -- --base=FIRST^ [--lcov=PATH]
   `bench/` and `tools/`); it must have been made at `HEAD`: the line numbers of
   the diff are the line numbers of the report. Take it from the CI run of the
   pushed commit (artifact `coverage-lcov`) or make it by running
-  `.github/ci/coverage.sh --test_size_filters=small,medium`, whose report is then
+  `bazel run //tools:ci_test_driver -- --coverage` with
+  `--test_size_filters=small,medium`, whose report is then
   `--lcov=ci-coverage/coverage.lcov`: 40:50 with the test cache off
   and the build cache warm, 12 s when nothing changed (F277c cost note).
 - Why it is not a Bazel test any more: a test's inputs are declared files, and
