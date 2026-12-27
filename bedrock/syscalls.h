@@ -3,6 +3,7 @@
 #define BEDROCK_SYSCALLS_H_
 
 #include <fcntl.h>
+#include <linux/perf_event.h>
 #include <linux/prctl.h>
 #include <poll.h>
 #include <sys/ioctl.h>
@@ -295,6 +296,13 @@ absl::StatusOr<FileDescriptor> pidfd_getfd(const FileDescriptor &pidfd,
 // Pinned: ProcessVmReadvFactsTest.WithoutCapSysPtraceTheRealUidDecides
 absl::StatusOr<size_t> process_vm_readv(pid_t pid, std::span<char> local,
                                         uint64_t remote);
+
+// perf_event_open(2) of thread `tid` on any CPU, in no group, close-on-exec:
+// an event of `attr`, whose size this sets. Of another's thread it needs
+// CAP_PERFMON or CAP_SYS_ADMIN, whatever kernel.perf_event_paranoid is.
+// UNIMPLEMENTED (ENOSYS) without CONFIG_PERF_EVENTS.
+absl::StatusOr<FileDescriptor> perf_event_open(struct perf_event_attr attr,
+                                               pid_t tid);
 
 // sysconf(_SC_PAGESIZE): the size of a page in bytes, which differs by
 // architecture and kernel configuration (4 KiB on x86-64; 4, 16 or 64 KiB on

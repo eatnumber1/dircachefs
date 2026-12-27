@@ -51,6 +51,7 @@
 #include "absl/strings/string_view.h"
 #include "absl/time/time.h"
 #include "bedrock/backing_syscalls.h"
+#include "bedrock/context_switches.h"
 #include "bedrock/fd.h"
 #include "bedrock/fusectl.h"
 #include "bedrock/proc_file.h"
@@ -1096,6 +1097,19 @@ absl::Status RequireInitUserNamespace(std::string_view program) {
             "CAP_FSETID)";
 }
 
+// The event by which dcfs waits for a caller to go to sleep in its system call
+// (ProcDir::IsInAChownOfNobodyNew). Tried on this thread, at the start, where a
+// kernel without it is still an error of the mount.
+absl::Status RequireContextSwitchEvents(std::string_view program) {
+  absl::Status opened = ContextSwitches::Open(syscalls::gettid()).status();
+  if (opened.ok()) return opened;
+  return FailedPreconditionErrorBuilder()
+         << program
+         << " needs the kernel's software perf events (CONFIG_PERF_EVENTS), "
+            "to tell a caller's chown from its write: "
+         << opened;
+}
+
 // A start that failed before the daemon's own report: logged, and the exit
 // status of its error.
 int FailedStart(const absl::Status &status) {
@@ -1108,7 +1122,8 @@ int FailedStart(const absl::Status &status) {
 absl::Status RequireHelperPrivileges() {
   RETURN_IF_ERROR(RequireRoot(kMountHelperName));
   RETURN_IF_ERROR(RequireInitUserNamespace(kMountHelperName));
-  return RequireFullPrivileges(kMountHelperName);
+  RETURN_IF_ERROR(RequireFullPrivileges(kMountHelperName));
+  return RequireContextSwitchEvents(kMountHelperName);
 }
 
 // The Abseil flags the mount line set (v=2, ...), applied in order.

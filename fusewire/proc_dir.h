@@ -48,6 +48,15 @@ class ProcDir final {
   // has exited.
   absl::StatusOr<bool> IsKernelThread(pid_t tid) const;
 
+  // Whether thread `tid`, which waits for the reply to a request, waits in a
+  // chown of nobody new (IsAChownOfNobodyNew of <tid>/task/<tid>/syscall). It
+  // may not have gone to sleep yet: then this waits until it has. False of a
+  // thread that is no program's own (ShowsItsOwnSyscallStat). Reading the file
+  // needs ptrace attach access to the task, which the daemon has through
+  // CAP_SYS_PTRACE unless a security module refuses it; then this fails, as it
+  // does for a thread that has exited.
+  absl::StatusOr<bool> IsInAChownOfNobodyNew(pid_t tid) const;
+
   // Whether thread `tid`'s user namespace is this process's: the nsfs inode
   // fstatat(2) of <tid>/task/<tid>/ns/user reaches, against the one Open
   // read (the daemon calls neither setns(2) nor unshare(2), so its own

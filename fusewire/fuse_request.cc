@@ -459,6 +459,30 @@ bool FuseRequest::CallerIsShownWithout(const ProcDir &proc_dir, int capability,
   return false;
 }
 
+bool FuseRequest::CallerIsShownWithoutAnywhere(const ProcDir &proc_dir,
+                                               int capability) const {
+  std::optional<pid_t> pid = CallerPid(header_);
+  // Caller() has logged both of these.
+  if (!pid.has_value()) return false;
+  const absl::StatusOr<ProcCredentials> &proc =
+      CallerProcCredentials(proc_dir, *pid);
+  return proc.ok() && proc->fsuid == header_.uid &&
+         !proc->cap_effective.Has(capability);
+}
+
+bool FuseRequest::CallerIsShownInAChownOfNobodyNew(const ProcDir &proc) const {
+  std::optional<pid_t> pid = CallerPid(header_);
+  // Caller() has logged this.
+  if (!pid.has_value()) return false;
+  absl::StatusOr<bool> chown = proc.IsInAChownOfNobodyNew(*pid);
+  if (chown.ok()) return *chown;
+  // Rate limited: one per request while it lasts.
+  LOG_EVERY_N_SEC(WARNING, 60)
+      << "pid " << *pid << ": its system call is not shown (" << chown.status()
+      << "); a chown of nobody new is taken for a write";
+  return false;
+}
+
 CapabilitySet FuseRequest::CallerModeCapabilitiesOver(const ProcDir &proc_dir,
                                                       uid_t file_uid,
                                                       gid_t file_gid) const {

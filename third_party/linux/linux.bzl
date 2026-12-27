@@ -322,7 +322,7 @@ def linux_kernel(
         `:NAME_toolenv` records where they resolve to as well, and which are
         not looked for as "absent" (pahole, for a kernel with BTF).
       patches: labels of patches (`patch -p1`, from the source's root) applied
-        to the unpacked source before the build, in this order.
+        to the unpacked source before it is configured, in this order.
       visibility: of every target.
     """
     # The environment of every action: what its PATH reaches is exactly the
@@ -340,11 +340,17 @@ def linux_kernel(
     llvm_inputs = _LLVM_LIBS + _LLVM_DATA
     frags = " ".join(["$(location %s)" % f for f in fragments])
     keys = list(outputs.keys())
+
+    # Before the configuration too: a patch may add an option.
+    apply_patches = "".join([
+        'patch -p1 -d "$$src" -i "$$exec_root/$(location %s)"\n' % p
+        for p in patches
+    ])
     native.genrule(
         name = name + "_config",
-        srcs = [tarball] + llvm_inputs + fragments + setup_srcs,
+        srcs = [tarball] + llvm_inputs + fragments + patches + setup_srcs,
         outs = [name + ".config"],
-        cmd = (prologue + _CHECK +
+        cmd = (prologue + _CHECK + apply_patches +
                _CONFIGURE.replace("__MAKE__", make).replace(
                    "__BASE__",
                    base,
@@ -358,11 +364,7 @@ def linux_kernel(
         srcs = [tarball, ":" + name + "_config"] +
                llvm_inputs + fragments + patches + setup_srcs,
         outs = ["%s.%s" % (name, k) for k in keys],
-        cmd = (prologue + _CHECK +
-               "".join([
-                   'patch -p1 -d "$$src" -i "$$exec_root/$(location %s)"\n' % p
-                   for p in patches
-               ]) +
+        cmd = (prologue + _CHECK + apply_patches +
                'mkdir "$$work/build"\n' +
                'cp $(location :%s_config) "$$work/build/.config"\n' % name +
                make + 'olddefconfig\n' +

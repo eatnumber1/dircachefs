@@ -79,6 +79,10 @@ namespace dcfs {
 struct AttrUpdate {
   SetattrRequest request;
   bool kill_priv = false;
+  // The same marker for security.capability, which a write's removal takes away
+  // where DirCacheFS::Removexattr put that off to it. (A truncate and a chown
+  // of the backing do so themselves.)
+  bool remove_capability = false;
   // BackingFilesystem::checks_the_requester: a truncate(2) goes as the caller,
   // by the object's path, not through a descriptor of root's.
   bool filesystem_checks_caller = false;
@@ -1359,6 +1363,8 @@ absl::Status FinishRun(Context &ctx,
 // `kill_priv` without a mode change
 // clears from the node's mode, as root, what a write by `caller`, taken to
 // lack CAP_FSETID, clears, and makes no chmod where that is nothing;
+// after it `remove_capability` removes security.capability, as root, if there
+// is one;
 // kill_suidgid is not acted on here (docs/design.md, "Caller
 // credentials", "Setuid and setgid on writes").
 // Size is only ever valid for a regular file -- EISDIR/EINVAL otherwise, as

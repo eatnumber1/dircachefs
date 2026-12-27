@@ -1929,6 +1929,19 @@ TEST(ProcDirTest, OpenGoesByThePidsOfItsOwnStatus) {
   EXPECT_THAT(OpenWithStatus("Name:\tdcfs\n"), IsOk());
 }
 
+// A stat file without a task's flags is not taken for a program's, nor an empty
+// syscall file for a call's.
+TEST(ProcDirTest, ACallIsReadOnlyFromFilesThatShowOne) {
+  ASSERT_OK_AND_ASSIGN(ProcDir proc, ProcDir::Open());
+  for (std::string_view stat : {"7", "7 (a) S 1 1 1 0 -1 0"}) {
+    // The next file read is empty.
+    g_fake_contents = stat;
+    absl::StatusOr<bool> chown = proc.IsInAChownOfNobodyNew(syscalls::getpid());
+    g_fake_contents.reset();
+    EXPECT_THAT(chown, StatusIs(absl::StatusCode::kInvalidArgument)) << stat;
+  }
+}
+
 // How a child that ran ProcDir::Open exits (RefusalExit): 0 for the refusal
 // Open owes, or what else it got.
 constexpr int kRefused = 0;

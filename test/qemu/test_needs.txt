@@ -97,9 +97,8 @@
 #                     process_vm_readv(2) (CONFIG_CROSS_MEMORY_ATTACH): the test
 #                     calls it, or dcfs does for a FS_IOC_SHUTDOWN (row F1442).
 #   ia32_emulation    the system calls of i386 programs (CONFIG_IA32_EMULATION):
-#                     the test makes one with `int $0x80`. No test uses it yet
-#                     (row F1045). UML cannot provide it: the option is
-#                     arch/x86's.
+#                     the test makes one with `int $0x80`. UML cannot
+#                     provide it: the option is arch/x86's.
 #   thp               transparent huge pages (CONFIG_TRANSPARENT_HUGEPAGE) and
 #                     the huge page size in /proc/meminfo (CONFIG_HUGETLBFS):
 #                     xfstests' generic/759 and generic/760 are "not run"
@@ -601,8 +600,11 @@
 //test/qemu:kernel_facts_btrfs_subvol_test | module_btrfs | the modules bundle has btrfs
 //test/qemu:kernel_facts_btrfs_subvol_test_6_12 | module_btrfs | the modules bundle has btrfs
 //test/qemu:kernel_facts_btrfs_subvol_test_latest | module_btrfs | the modules bundle has btrfs
+//test/qemu:kernel_facts_caller_syscall_test | ia32_emulation | guest/kernel_facts_caller_syscall_test.cc makes the calls of i386 programs
 //test/qemu:kernel_facts_caller_syscall_test | module_overlay | the modules bundle has overlay
+//test/qemu:kernel_facts_caller_syscall_test_6_12 | ia32_emulation | guest/kernel_facts_caller_syscall_test.cc makes the calls of i386 programs
 //test/qemu:kernel_facts_caller_syscall_test_6_12 | module_overlay | the modules bundle has overlay
+//test/qemu:kernel_facts_caller_syscall_test_latest | ia32_emulation | guest/kernel_facts_caller_syscall_test.cc makes the calls of i386 programs
 //test/qemu:kernel_facts_caller_syscall_test_latest | module_overlay | the modules bundle has overlay
 //test/qemu:kernel_facts_capability_removal_test | module_overlay | the modules bundle has overlay
 //test/qemu:kernel_facts_capability_removal_test_6_12 | module_overlay | the modules bundle has overlay
