@@ -22,6 +22,7 @@
 #include "dcfs/metadata_cache.h"
 #include "tools/parser_proof/io_ghost.h"
 #include "tools/parser_proof/open_ghost.h"
+#include "tools/parser_proof/proof_only/raw_answer.h"
 #include "tools/parser_proof/release_counts_ghost.h"
 
 namespace dcfs {
@@ -31,11 +32,6 @@ ReleaseCounts g_counts;
 namespace {
 
 using XattrSet = std::vector<std::pair<std::string, std::string>>;
-
-// A status's code as it lies in memory (absl/status/status.h).
-constexpr uintptr_t Inlined(int code) {
-  return (static_cast<uintptr_t>(code) << 2) + 1;
-}
 
 bool MayBeWritten(const Context &ctx) {
   return ctx.open_for_write->contains(g_open.id);
@@ -67,7 +63,7 @@ RawStatx StatxOfOpen(Context &ctx, InodeId id, const int &fd) {
   Check(MayBeWritten(ctx), "read-after-the-writes-ended");
   RawStatx raw = {.status = Inlined(0), .value = {}};
   if (OpenFails("statx-of-open")) {
-    raw.status = Inlined(AnyErrno().raw_code());
+    raw.status = Inlined(AnyErrno());
   } else {
     raw.value = ReadTheFile();
   }

@@ -25,6 +25,7 @@
 #include "fusewire/fuse_wire.h"
 #include "tools/parser_proof/io_ghost.h"
 #include "tools/parser_proof/names_ghost.h"
+#include "tools/parser_proof/proof_only/raw_answer.h"
 
 // NOLINTBEGIN(misc-use-internal-linkage): the linker resolves the names that
 // are given by `__asm__`.
@@ -82,7 +83,7 @@ RawCounted CountOpen(const void *absl_nonnull, InodeId id, int flags,
   // The file is opened by its handle.
   if (Either("open-made") || !g_names.db.rows[kDestination].present) {
     MayForget(id);
-    counted.status = (static_cast<uintptr_t>(AnyErrno().raw_code()) << 2) + 1;
+    counted.status = Inlined(AnyErrno());
     return counted;
   }
   if (Either("passthrough")) counted.backing_id = kBackingId;

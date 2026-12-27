@@ -36,6 +36,7 @@
 #include "fusewire/proc_dir.h"
 #include "tools/parser_proof/data_ghost.h"
 #include "tools/parser_proof/io_ghost.h"
+#include "tools/parser_proof/proof_only/raw_answer.h"
 
 namespace dcfs {
 
@@ -46,11 +47,6 @@ using Statements = absl::FunctionRef<absl::Status()>;
 using FdRef = absl::optional_ref<const FileDescriptor>;
 
 namespace {
-
-// A status's code as it lies in memory (absl/status/status.h).
-constexpr uintptr_t Inlined(int code) {
-  return (static_cast<uintptr_t>(code) << 2) + 1;
-}
 
 constexpr uint32_t Bit(int fd) { return uint32_t{1} << fd; }
 
@@ -74,7 +70,7 @@ void CheckRowOf(InodeId id) {
 
 absl::Status Refusal() {
   absl::Status refused = AnyErrno();
-  if (g_data.refused == 0) g_data.refused = refused.raw_code();
+  if (g_data.refused == 0) g_data.refused = CarriedErrno(refused);
   return refused;
 }
 
@@ -141,7 +137,7 @@ absl::Status AnyChange(int fd) {
   if (mode == O_RDONLY) {
     Check(!IsOpen(kWriterFd), "not-the-descriptor-to-write");
     absl::Status failed = AnyErrno();
-    g_data.error = failed.raw_code();
+    g_data.error = CarriedErrno(failed);
     return failed;
   }
   bool fails = Either("change");
@@ -151,7 +147,7 @@ absl::Status AnyChange(int fd) {
   }
   if (!fails) return absl::OkStatus();
   absl::Status failed = AnyErrno();
-  g_data.error = failed.raw_code();
+  g_data.error = CarriedErrno(failed);
   return failed;
 }
 
@@ -192,8 +188,8 @@ RawFd Reopen(const int &fd, int flags) {
   raw.status = Inlined(0);
   if (Fails("reopen")) {
     absl::Status refused = Refusal();
-    raw.status = Inlined(refused.raw_code());
-    fds.refused = refused == ErrnoToStatus(EPERM, "");
+    raw.status = Inlined(refused);
+    fds.refused = CarriedErrno(refused) == EPERM;
     return raw;
   }
   if (fds.refused && (flags & O_APPEND) != 0) fds.append_only = true;
@@ -215,7 +211,7 @@ RawFd OpenByHandle(Context &, InodeId id, int flags) {
   RawFd raw;
   raw.status = Inlined(0);
   if (Fails("open")) {
-    raw.status = Inlined(Refusal().raw_code());
+    raw.status = Inlined(Refusal());
     if (Either("row-gone")) g_data.row = DataRow();
     return raw;
   }
@@ -348,7 +344,7 @@ RawStatx Phase3Statx(Context &, InodeId id, FdRef fd) {
   raw.value.stx_mask = STATX_BASIC_STATS;
   raw.value.stx_ino = static_cast<uint64_t>(id);
   raw.value.stx_ctime.tv_sec = g_data.changes;
-  if (Fails("statx")) raw.status = Inlined(AnyErrno().raw_code());
+  if (Fails("statx")) raw.status = Inlined(AnyErrno());
   return raw;
 }
 // NOLINTEND(misc-use-internal-linkage)
@@ -550,14 +546,12 @@ absl::Status FsyncFd(const FileDescriptor &fd, bool datasync) {
   g_data.synced_data_alone = datasync;
   if (!Fails("fsync")) return absl::OkStatus();
   absl::Status failed = AnyErrno();
-  g_data.sync_error = failed.raw_code();
+  g_data.sync_error = CarriedErrno(failed);
   return failed;
 }
 absl::Status MarkSyncFailed(Context &, InodeId id, int error) {
   CheckRowOf(id);
-  Check(error == *GetErrnoFromStatus(absl::Status(
-                     static_cast<absl::StatusCode>(g_data.sync_error), "")),
-        "another-failure-marked");
+  Check(error == g_data.sync_error, "another-failure-marked");
   // (Kept in memory first, whatever becomes of the row.)
   g_data.failure_kept = true;
   if (Fails("mark")) return AnyErrno();
@@ -565,9 +559,7 @@ absl::Status MarkSyncFailed(Context &, InodeId id, int error) {
 }
 void NoteWriteError(Context &, InodeId id, int error) {
   Check(id == kDataFile, "failure-of-another");
-  Check(error == *GetErrnoFromStatus(absl::Status(
-                     static_cast<absl::StatusCode>(g_data.sync_error), "")),
-        "another-failure-marked");
+  Check(error == g_data.sync_error, "another-failure-marked");
   g_data.failure_kept = true;
 }
 // The calls that only read.
@@ -585,7 +577,7 @@ void CheckMayRead(int fd) {
 absl::Status AnswerOf(const void *absl_nonnull name) {
   if (!Fails(name)) return absl::OkStatus();
   absl::Status failed = AnyErrno();
-  g_data.error = failed.raw_code();
+  g_data.error = CarriedErrno(failed);
   return failed;
 }
 
@@ -638,7 +630,7 @@ absl::Status AnyCacheAnswer(const void *absl_nonnull name) {
   Check(g_data.synced_at >= 0, "cache-before-the-fsync");
   if (!Either(name)) return absl::OkStatus();
   absl::Status failed = AnyErrno();
-  g_data.cache_error = failed.raw_code();
+  g_data.cache_error = CarriedErrno(failed);
   return failed;
 }
 

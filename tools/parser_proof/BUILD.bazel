@@ -95,6 +95,7 @@ cc_library(
     visibility = ["//tools/sqlite_proof:__pkg__"],
     srcs = ["proof_only/io_stubs.cc"],
     deps = [
+        ":raw_answer",
         "@bedrock//bedrock/proof:crucible",
         ":io_ghost",
         "@bedrock//bedrock:backing_syscalls",
@@ -627,6 +628,7 @@ cc_library(
     name = "calls_stubs",
     srcs = ["proof_only/calls_stubs.cc"],
     deps = [
+        "@bedrock//bedrock:status",
         ":calls_ghost",
         ":io_ghost",
         "@bedrock//bedrock:backing_syscalls",
@@ -1005,6 +1007,7 @@ cc_library(
     name = "cache_stubs",
     srcs = ["proof_only/cache_stubs.cc"],
     deps = [
+        ":raw_answer",
         ":cache_ghost",
         ":io_ghost",
         "//dcfs:context",
@@ -1174,6 +1177,8 @@ cc_library(
     name = "removal_stubs",
     srcs = ["proof_only/removal_stubs.cc"],
     deps = [
+        "@bedrock//bedrock:status",
+        ":raw_answer",
         "@bedrock//bedrock/proof:crucible",
         ":io_ghost",
         ":removal_ghost",
@@ -1470,6 +1475,7 @@ cc_library(
         "proof_only/written_table_stub.cc",
     ],
     deps = [
+        ":raw_answer",
         ":io_ghost",
         ":release_ghost",
         "@bedrock//bedrock:syscalls",
@@ -1781,6 +1787,7 @@ cc_library(
         "proof_only/written_table_stub.cc",
     ],
     deps = [
+        ":raw_answer",
         ":io_ghost",
         ":release_ghost",
         "@bedrock//bedrock:syscalls",
@@ -4124,6 +4131,7 @@ cc_library(
     name = "xattr_change_stubs",
     srcs = ["proof_only/xattr_change_stubs.cc"],
     deps = [
+        ":raw_answer",
         ":io_ghost",
         ":xattr_change_ghost",
         ":xattr_ghost",
@@ -5314,6 +5322,7 @@ cc_library(
     name = "xattr_request_stubs",
     srcs = ["proof_only/xattr_request_stubs.cc"],
     deps = [
+        "@bedrock//bedrock:status",
         ":io_ghost",
         ":xattr_ghost",
         ":xattr_request_ghost",
@@ -6582,6 +6591,7 @@ cc_library(
     name = "xattr_read_stubs",
     srcs = ["proof_only/xattr_read_stubs.cc"],
     deps = [
+        "@bedrock//bedrock:status",
         ":io_ghost",
         ":xattr_ghost",
         ":xattr_read_ghost",
@@ -7785,6 +7795,8 @@ cc_library(
     name = "durable_stubs",
     srcs = ["proof_only/durable_stubs.cc"],
     deps = [
+        "@bedrock//bedrock:status",
+        ":raw_answer",
         ":durable_ghost",
         ":io_ghost",
         "@bedrock//bedrock:backing_syscalls",
@@ -7833,6 +7845,7 @@ DURABLE_STUBS = [
 ]
 
 DURABLE_DEPS = [
+    "@bedrock//bedrock:status",
     ":durable_ghost",
     "@bedrock//bedrock:clock_reading",
     "//dcfs:backing_filesystem",
@@ -7854,7 +7867,7 @@ call_proof(
         "@bedrock//bedrock/proof:log_stubs",
     ],
     replaced = DURABLE_STUBS,
-    deps = DURABLE_DEPS,
+    deps = DURABLE_DEPS + [":raw_answer"],
     plants = [
         (
             "commit_not_asked_after",
@@ -8295,6 +8308,7 @@ cc_library(
     name = "open_stubs",
     srcs = ["proof_only/open_stubs.cc"],
     deps = [
+        ":raw_answer",
         ":io_ghost",
         ":open_ghost",
         "@bedrock//bedrock:status",
@@ -8323,6 +8337,7 @@ cc_library(
     name = "release_file_stubs",
     srcs = ["proof_only/release_file_stubs.cc"],
     deps = [
+        ":raw_answer",
         ":io_ghost",
         ":open_ghost",
         ":release_counts_ghost",
@@ -8346,6 +8361,7 @@ cc_library(
     name = "forget_stubs",
     srcs = ["proof_only/forget_stubs.cc"],
     deps = [
+        ":raw_answer",
         ":forget_ghost",
         ":io_ghost",
         ":open_ghost",
@@ -9728,6 +9744,7 @@ cc_library(
     name = "make_stubs",
     srcs = ["proof_only/make_stubs.cc"],
     deps = [
+        ":raw_answer",
         ":io_ghost",
         ":make_ghost",
         ":open_ghost",
@@ -11191,6 +11208,7 @@ cc_library(
     name = "sync_object_stubs",
     srcs = ["proof_only/sync_object_stubs.cc"],
     deps = [
+        ":raw_answer",
         ":io_ghost",
         ":sync_object_ghost",
         ":sync_point_ghost",
@@ -11401,6 +11419,7 @@ cc_library(
     name = "sync_turn_stubs",
     srcs = ["proof_only/sync_turn_stubs.cc"],
     deps = [
+        ":raw_answer",
         ":io_ghost",
         ":sync_point_ghost",
         ":sync_turn_ghost",
@@ -12141,6 +12160,7 @@ cc_library(
     name = "sync_walk_stubs",
     srcs = ["proof_only/sync_walk_stubs.cc"],
     deps = [
+        ":raw_answer",
         ":id_set_ghost",
         ":io_ghost",
         ":sync_walk_ghost",
@@ -12326,6 +12346,7 @@ cc_library(
 cc_library(
     name = "raw_answer",
     hdrs = ["proof_only/raw_answer.h"],
+    deps = ["@absl//absl/status"],
 )
 
 cc_library(
@@ -13412,6 +13433,7 @@ cc_library(
         "proof_only/small_table_stub.cc",
     ],
     deps = [
+        ":raw_answer",
         ":data_ghost",
         ":io_ghost",
         "@bedrock//bedrock:credentials",
@@ -14666,6 +14688,8 @@ cc_library(
     name = "names_stubs",
     srcs = ["proof_only/names_stubs.cc"],
     deps = [
+        "@bedrock//bedrock:status",
+        ":raw_answer",
         "@bedrock//bedrock/proof:crucible",
         ":io_ghost",
         ":names_ghost",
@@ -14717,6 +14741,7 @@ cc_library(
     name = "making_stubs",
     srcs = ["proof_only/making_stubs.cc"],
     deps = [
+        ":raw_answer",
         ":io_ghost",
         ":names_ghost",
         "@bedrock//bedrock:backing_syscalls",
@@ -14737,6 +14762,7 @@ cc_library(
     name = "opening_stubs",
     srcs = ["proof_only/opening_stubs.cc"],
     deps = [
+        ":raw_answer",
         ":io_ghost",
         ":names_ghost",
         "@bedrock//bedrock:credentials",
@@ -16925,6 +16951,7 @@ cc_library(
     name = "identity_stubs",
     srcs = ["proof_only/identity_stubs.cc"],
     deps = [
+        ":raw_answer",
         "@bedrock//bedrock/proof:crucible",
         ":identity_ghost",
         ":io_ghost",
@@ -17223,6 +17250,7 @@ cc_library(
     name = "parent_stubs",
     srcs = ["proof_only/parent_stubs.cc"],
     deps = [
+        ":raw_answer",
         "@bedrock//bedrock/proof:crucible",
         ":io_ghost",
         ":parent_ghost",

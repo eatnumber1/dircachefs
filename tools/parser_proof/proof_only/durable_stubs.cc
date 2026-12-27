@@ -23,12 +23,14 @@
 #include "absl/time/time.h"
 #include "bedrock/backing_syscalls.h"
 #include "bedrock/fd.h"
+#include "bedrock/status.h"
 #include "dcfs/backing_filesystem.h"
 #include "dcfs/context.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/mount_fds.h"
 #include "tools/parser_proof/durable_ghost.h"
 #include "tools/parser_proof/io_ghost.h"
+#include "tools/parser_proof/proof_only/raw_answer.h"
 
 namespace dcfs {
 
@@ -107,7 +109,7 @@ namespace {
 
 absl::Status Refuse() {
   absl::Status error = AnyErrno();
-  if (!g_durable.refused) g_durable.refusal = error.raw_code();
+  if (!g_durable.refused) g_durable.refusal = CarriedErrno(error);
   g_durable.refused = true;
   return error;
 }
@@ -189,14 +191,6 @@ absl::Status BackingFsync(const FileDescriptor &fd) {
 }  // namespace bedrock
 
 namespace dcfs {
-
-namespace {
-
-uintptr_t Inlined(const absl::Status &status) {
-  return (static_cast<uintptr_t>(status.raw_code()) << 2) + 1;
-}
-
-}  // namespace
 
 // The linker resolves the names that are given by `__asm__`, and each returns
 // the type that its symbol returns.

@@ -78,18 +78,15 @@ union Descriptor {
   FileDescriptor value;
 };
 
-// The errno's place, or OK, as a function told it.
-template <typename T>
-void CheckFailure(const absl::StatusOr<T> &answer) {
-  Check(answer.status().raw_code() == g_calls.error, "another-errno");
+// A function tells the errno that ended its calls, or OK.
+void CheckFailure(const absl::Status &told) {
+  Check(
+      told.ok() == (g_calls.error == 0) && CarriedErrno(told) == g_calls.error,
+      "another-errno");
 }
 
 // As a reply has it: 0, or the errno's negative.
-int ResultOfTheCall() {
-  if (g_calls.error == 0) return 0;
-  return -StatusToErrno(
-      absl::Status(static_cast<absl::StatusCode>(g_calls.error), ""));
-}
+int ResultOfTheCall() { return -g_calls.error; }
 
 absl::Status ProveRead(const FileDescriptor &fd) {
   CrucibleHavocMemory(g_calls.bytes.data(), g_calls.bytes.size());
@@ -98,7 +95,7 @@ absl::Status ProveRead(const FileDescriptor &fd) {
   Assume(g_calls.size <= kMostRead);
   absl::StatusOr<std::string> read =
       ReadFile(fd, g_calls.size, g_calls.offset, FileIo::kBuffered);
-  CheckFailure(read);
+  CheckFailure(read.status());
   if (!read.ok()) return read.status();
   Check(read->size() == g_calls.taken, "another-size");
   Check(g_calls.taken == g_calls.size || g_calls.at_end, "short-of-the-end");
@@ -116,7 +113,7 @@ absl::Status ProveCopy(const Credentials &caller, const FileDescriptor &from,
   absl::StatusOr<size_t> copied =
       CopyFileRangeFd(caller, from, g_calls.offset, to, g_calls.offset_out,
                       g_calls.size, g_calls.flags);
-  CheckFailure(copied);
+  CheckFailure(copied.status());
   if (copied.ok()) Check(*copied == g_calls.count, "another-count-told");
   return copied.status();
 }
@@ -127,7 +124,7 @@ absl::Status ProveFallocate(const Credentials &caller,
   absl::Status told =
       FallocateFd(caller, fd, static_cast<int>(g_calls.flags), g_calls.offset,
                   static_cast<off_t>(g_calls.size));
-  Check(told.raw_code() == g_calls.error, "another-errno");
+  CheckFailure(told);
   return told;
 }
 
@@ -183,7 +180,7 @@ absl::Status ProveIoctl(const Credentials &caller, const FileDescriptor &fd,
     return absl::OkStatus();
   }
   absl::StatusOr<std::string> out = SetOrGet(caller, fd, cmd, in, out_size);
-  CheckFailure(out);
+  CheckFailure(out.status());
   if (out.ok()) CheckOut(*out, out_size);
   return out.status();
 }

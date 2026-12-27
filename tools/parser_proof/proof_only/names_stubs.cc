@@ -47,6 +47,7 @@
 #include "fusewire/proc_dir.h"
 #include "tools/parser_proof/io_ghost.h"
 #include "tools/parser_proof/names_ghost.h"
+#include "tools/parser_proof/proof_only/raw_answer.h"
 
 namespace dcfs {
 
@@ -178,11 +179,6 @@ size_t NameOf(InodeId parent, std::string_view text) {
 void CheckMayRead() {
   Check(g_names.in_flight, "statx-after-the-mutation");
   Check(g_names.transactions == 0, "statx-in-a-transaction");
-}
-
-// A status's code as it lies in memory (absl/status/status.h).
-constexpr uintptr_t Inlined(int code) {
-  return (static_cast<uintptr_t>(code) << 2) + 1;
 }
 
 // The replaced object's slots in dcfs's tables: its id, then the kernel's
@@ -317,7 +313,7 @@ RawAttr AnyAttr(Context &, InodeId id) {
   if (Fails("getattr")) {
     absl::Status failed =
         g_names.transactions > 0 ? FailedStatement() : AnyErrno();
-    raw.status = Inlined(failed.raw_code());
+    raw.status = Inlined(failed);
   }
   return raw;
 }
@@ -399,7 +395,7 @@ RawLookup AnyLookup(Context &, InodeId parent, std::string_view name) {
   raw.value.id = holds;
   if (Either("lookup")) {
     MayForget(parent);
-    raw.status = Inlined(AnyErrno().raw_code());
+    raw.status = Inlined(AnyErrno());
     return raw;
   }
   if (holds == 0) return raw;
@@ -661,7 +657,7 @@ RawStatx Phase3Statx(Context &, InodeId id, FdRef fd) {
   if (object.unreadable) {
     object.unread = true;
     if (!fd.has_value()) MayForget(id);
-    raw.status = Inlined(AnyErrno().raw_code());
+    raw.status = Inlined(AnyErrno());
   } else {
     // By its handle, one with no row fails: another run's, where it does.
     Assume(fd.has_value() || g_names.db.rows[at].present);
@@ -687,11 +683,11 @@ RawRemovedRead RemovedStatx(Context &, InodeId id) {
     object.unread = true;
   }
   if (Either("read-removed")) {
-    raw.status = Inlined(AnyErrno().raw_code());
+    raw.status = Inlined(AnyErrno());
     object.unread = true;
   }
   if (!g_names.db.rows[at].present) {
-    raw.status = Inlined(NoRow().raw_code());
+    raw.status = Inlined(NoRow());
     object.unread = true;
   }
   return raw;

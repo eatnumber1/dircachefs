@@ -44,6 +44,7 @@
 #include "absl/time/time.h"
 #include "bedrock/clock_reading.h"
 #include "bedrock/fd.h"
+#include "bedrock/status.h"
 #include "dcfs/backing.h"
 #include "dcfs/backing_filesystem.h"
 #include "dcfs/context.h"
@@ -52,6 +53,7 @@
 #include "dcfs/sqlite.h"
 #include "tools/parser_proof/durable_ghost.h"
 #include "tools/parser_proof/io_ghost.h"
+#include "tools/parser_proof/proof_only/raw_answer.h"
 
 namespace dcfs {
 namespace {
@@ -72,9 +74,9 @@ union Storage {
 class Events : public ProtocolEvents {
  public:
   void SyncEnd(Context &, const absl::Status &status) override {
-    code = status.raw_code();
+    told = Inlined(status);
   }
-  int code = 0;
+  uintptr_t told = Inlined(0);
 };
 
 ClockReading AnyClock() {
@@ -121,7 +123,7 @@ void Prove() {
 
   bool clears = g.scheme == SyncScheme::kOneCommit ||
                 g.scheme == SyncScheme::kEachObjectAndAsk;
-  if (clears) Check(events.code == answer.raw_code(), "frame-answer");
+  if (clears) Check(events.told == Inlined(answer), "frame-answer");
   if (g.syncfs_failed) Check(g.marked, "failed-syncfs-not-marked");
   if (answer.ok()) {
     Check(!g.refused, "answer-though-refused");
@@ -134,7 +136,7 @@ void Prove() {
     Check(g.cleared == (clears && !as_at_start), "answer-rows");
   } else {
     Check(!g.cleared, "error-but-cleared");
-    if (g.refused) Check(answer.raw_code() == g.refusal, "answer-errno");
+    if (g.refused) Check(CarriedErrno(answer) == g.refusal, "answer-errno");
   }
 #ifdef VACUITY_ACCEPT
   // The rarest OK: the rows went, of a source that was read-only at the start.

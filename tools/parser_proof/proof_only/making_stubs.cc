@@ -33,6 +33,7 @@
 #include "dcfs/metadata_cache.h"
 #include "tools/parser_proof/io_ghost.h"
 #include "tools/parser_proof/names_ghost.h"
+#include "tools/parser_proof/proof_only/raw_answer.h"
 
 // NOLINTBEGIN(misc-use-internal-linkage): the linker resolves the names that
 // are given by `__asm__`.
@@ -162,7 +163,7 @@ RawHandle HandleOf(const FileDescriptor &) {
   CheckMayProbe();
   RawHandle handle;
   if (ProbeFails(Probe::kHandle)) {
-    handle.status = (static_cast<uintptr_t>(AnyErrno().raw_code()) << 2) + 1;
+    handle.status = Inlined(AnyErrno());
   }
   return handle;
 }

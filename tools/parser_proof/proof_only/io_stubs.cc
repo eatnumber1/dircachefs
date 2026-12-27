@@ -30,6 +30,7 @@
 #include "bedrock/span_of.h"
 #include "bedrock/status.h"
 #include "tools/parser_proof/io_ghost.h"
+#include "tools/parser_proof/proof_only/raw_answer.h"
 
 namespace dcfs {
 
@@ -175,13 +176,9 @@ struct RawStat {
 RawStat AnyStat(const FileDescriptor &) __asm__(
     "_ZN7bedrock12BackingFstatERKNS_14FileDescriptorE");
 RawStat AnyStat(const FileDescriptor &) {
-  // As absl/status/status.h has it.
-  constexpr auto kInlined = [](int code) {
-    return (static_cast<uintptr_t>(code) << 2) + 1;
-  };
-  RawStat raw = {.status = kInlined(0), .value = {}};
+  RawStat raw = {.status = Inlined(0), .value = {}};
   raw.value.st_size = g_io.file_size;
-  if (Either("fstat")) raw.status = kInlined(AnyErrno().raw_code());
+  if (Either("fstat")) raw.status = Inlined(AnyErrno());
   return raw;
 }
 

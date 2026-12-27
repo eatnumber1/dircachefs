@@ -102,12 +102,9 @@ absl::Status Ask(DirCacheFS &fs, FuseRequest &request) {
                            .flags = g_data.flags});
 }
 
-// The errno told, as the code of a status, or 0.
+// The errno told, or 0.
 int ToldTo(const absl::Status &answer) {
-  if (g_data.replies == 0) return answer.raw_code();
-  return g_data.reply_errno == 0
-             ? 0
-             : ErrnoToStatus(g_data.reply_errno, "").raw_code();
+  return g_data.replies == 0 ? StatusToErrno(answer) : g_data.reply_errno;
 }
 
 // Before the call.
@@ -117,8 +114,7 @@ void CheckRefusal(int told) {
     Check(told == g_data.refused, "another-errno-of-a-refusal");
   }
   if (kChange == Change::kCopy && g_data.fds.append_only) {
-    Check(told == ErrnoToStatus(EOPNOTSUPP, "").raw_code(),
-          "append-only-not-left-to-the-kernel");
+    Check(told == EOPNOTSUPP, "append-only-not-left-to-the-kernel");
   }
 }
 
@@ -142,8 +138,7 @@ void CheckAnswer(int told, int sync_flags) {
     return;
   }
   if (syncs && g_data.told != 0) {
-    Check(told == ErrnoToStatus(g_data.told, "").raw_code(),
-          "an-earlier-failure-not-told");
+    Check(told == g_data.told, "an-earlier-failure-not-told");
     return;
   }
   Check(told == 0, "done-but-an-error");

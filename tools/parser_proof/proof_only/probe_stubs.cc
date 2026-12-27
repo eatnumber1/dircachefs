@@ -77,13 +77,13 @@ absl::Status FailedStatement() {
 
 uintptr_t ReadStatus(const void *absl_nonnull name) {
   CheckMayRun();
-  return Inlined(Either(name) ? FailedStatement().raw_code() : 0);
+  return Inlined(Either(name) ? FailedStatement() : absl::OkStatus());
 }
 
 // The status of a read of which it is fixed whether it fails.
 uintptr_t AnswerUnless(bool fails) {
   CheckMayRun();
-  return Inlined(fails ? AnyErrno().raw_code() : 0);
+  return Inlined(fails ? AnyErrno() : absl::OkStatus());
 }
 
 ProbeRow &RowOf(InodeId id) { return g_probe.db.rows[ProbeIndex(id)]; }
@@ -246,7 +246,7 @@ RawAttr AnyAttr(Context &, InodeId id) {
   raw.value.valid = RowOf(id).attrs_known;
   // The later row's object is first on the disk.
   raw.value.backing_ino = kProbeRows - ProbeIndex(id);
-  if (!RowOf(id).there) raw.status = Inlined(NoRow().raw_code());
+  if (!RowOf(id).there) raw.status = Inlined(NoRow());
   return raw;
 }
 
@@ -264,7 +264,7 @@ Raw<std::optional<uint64_t>> LinksByHandle(Context &, InodeId id) {
       // VerifyBackingIdentity: the row goes, or that fails.
       if (Either("other-not-forgotten")) {
         AskedOf(id).row_stuck = true;
-        return {Inlined(AnyErrno().raw_code()), std::nullopt};
+        return {Inlined(AnyErrno()), std::nullopt};
       }
       DeleteRow(id);
       return {Inlined(0), std::nullopt};
@@ -275,7 +275,7 @@ Raw<std::optional<uint64_t>> LinksByHandle(Context &, InodeId id) {
     case Reached::kNoRow:
       break;
   }
-  return {Inlined(AnyErrno().raw_code()), std::nullopt};
+  return {Inlined(AnyErrno()), std::nullopt};
 }
 
 Raw<bool> AnyChildrenComplete(Context &, InodeId dir) __asm__(
@@ -286,7 +286,7 @@ Raw<bool> AnyChildrenComplete(Context &, InodeId dir) {
     if (status != Inlined(0)) g_probe.db.lost_name_doubted = true;
     return {status, g_probe.db.lost_name_listed};
   }
-  if (!RowOf(dir).there) status = Inlined(NoRow().raw_code());
+  if (!RowOf(dir).there) status = Inlined(NoRow());
   if (status != Inlined(0)) AskedOf(dir).listing = true;
   return {status, RowOf(dir).listing_whole};
 }
@@ -300,7 +300,7 @@ Raw<std::optional<std::vector<std::string>>> AnyXattrs(
     Context &, InodeId id) __asm__("_ZN4dcfs10ListXattrsERNS_7ContextEl");
 Raw<std::optional<std::vector<std::string>>> AnyXattrs(Context &, InodeId id) {
   uintptr_t status = ReadStatus("list-xattrs");
-  if (!RowOf(id).there) status = Inlined(NoRow().raw_code());
+  if (!RowOf(id).there) status = Inlined(NoRow());
   std::optional<std::vector<std::string>> names;
   if (RowOf(id).xattrs_known) names.emplace();
   return {status, std::move(names)};

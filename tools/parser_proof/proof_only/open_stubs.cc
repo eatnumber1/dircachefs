@@ -31,6 +31,7 @@
 #include "fusewire/fuse_wire.h"
 #include "tools/parser_proof/io_ghost.h"
 #include "tools/parser_proof/open_ghost.h"
+#include "tools/parser_proof/proof_only/raw_answer.h"
 
 namespace dcfs {
 
@@ -63,20 +64,11 @@ struct statx AnyStatx() {
   return stx;
 }
 
-namespace {
-
-// A status's code as it lies in memory (absl/status/status.h).
-constexpr uintptr_t Inlined(int code) {
-  return (static_cast<uintptr_t>(code) << 2) + 1;
-}
-
-}  // namespace
-
 RawFd NewFd(const void *absl_nonnull name) {
   RawFd raw;
   raw.status = Inlined(0);
   if (OpenFails(name)) {
-    raw.status = Inlined(AnyErrno().raw_code());
+    raw.status = Inlined(AnyErrno());
     return raw;
   }
   raw.fd = g_open.kernel.next_fd++;
@@ -171,7 +163,7 @@ RawRegistration Register(const void *absl_nonnull device, const int &fd) {
   raw.status = Inlined(0);
   raw.id = {.device = device, .value = kBackingId};
   if (Either("register")) {
-    raw.status = Inlined(AnyErrno().raw_code());
+    raw.status = Inlined(AnyErrno());
   } else {
     g_open.kernel.registered = true;
   }
@@ -237,7 +229,7 @@ namespace {
 RawAttr AnyAttr(const void *absl_nonnull name) {
   RawAttr raw = {.status = Inlined(0), .value = {}};
   raw.value.attr.st.st_mode = Either("is-a-directory") ? S_IFDIR : S_IFREG;
-  if (OpenFails(name)) raw.status = Inlined(AnyErrno().raw_code());
+  if (OpenFails(name)) raw.status = Inlined(AnyErrno());
   return raw;
 }
 }  // namespace
@@ -267,7 +259,7 @@ RawStatx OpenStatx(Context &, const int &fd) {
   CheckIsOpen(fd);
   g_open.stx = AnyStatx();
   RawStatx raw = {.status = Inlined(0), .value = g_open.stx};
-  if (Either("statx")) raw.status = Inlined(AnyErrno().raw_code());
+  if (Either("statx")) raw.status = Inlined(AnyErrno());
   return raw;
 }
 // NOLINTEND(misc-use-internal-linkage)

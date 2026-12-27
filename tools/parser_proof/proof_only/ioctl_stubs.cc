@@ -43,8 +43,6 @@ namespace {
 
 constexpr int kMaxErrno = 4095;  // include/linux/err.h:MAX_ERRNO (Linux v6.18)
 
-int CodeOfErrno(int error) { return ErrnoToStatus(error, "").raw_code(); }
-
 // Before any call on the object.
 void CheckMayCall(const FileDescriptor &fd) {
   Check(IsOpen(NumberOf(fd)), "descriptor-not-open");
@@ -77,7 +75,7 @@ std::string AnyOutput() {
 
 absl::Status AnyFailure() {
   absl::Status failed = AnyErrno();
-  g_data.error = failed.raw_code();
+  g_data.error = CarriedErrno(failed);
   return failed;
 }
 
@@ -107,7 +105,7 @@ absl::StatusOr<CachedAttr> GetAttr(Context &, InodeId id) {
   Check(g_data.file == nullptr && id == kDataFile && !g_data.removed,
         "another-row");
   if (Either("no-row")) {
-    g_data.refused = CodeOfErrno(ESTALE);
+    g_data.refused = ESTALE;
     return absl::Status(absl::StatusCode::kNotFound, "");
   }
   if (Either("row-unread")) {
@@ -234,13 +232,14 @@ absl::Status FuseRequest::ReadCallerMemory(uint64_t address,
   Check(!g_ioctl.read, "read-twice");
   g_ioctl.read = true;
   if (Either("no-such-page")) {
+    g_ioctl.no_such_page = true;
     absl::Status failed(absl::StatusCode::kOutOfRange, "");
-    g_ioctl.read_error = failed.raw_code();
+    g_ioctl.read_error = StatusToErrno(failed);
     return failed;
   }
   if (Either("read")) {
     absl::Status failed = AnyErrno();
-    g_ioctl.read_error = failed.raw_code();
+    g_ioctl.read_error = CarriedErrno(failed);
     return failed;
   }
   auto bytes = std::bit_cast<std::array<char, sizeof(uint32_t)>>(g_ioctl.flag);
