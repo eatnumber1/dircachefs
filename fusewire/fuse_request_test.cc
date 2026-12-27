@@ -90,6 +90,19 @@ TEST(AppendDirEntriesTest, StopsBeforeAnEntryThatDoesNotFit) {
   EXPECT_EQ(used, one_entry);
 }
 
+// Nor is one after it given that would fit: the next request goes on from the
+// last offset given, so the one left out would never be listed.
+TEST(AppendDirEntriesTest, NothingFollowsAnEntryThatDoesNotFit) {
+  std::vector<FuseDirEntry> entries = {
+      {.name = "a", .stbuf = MakeStat(1, S_IFREG), .off = 0},
+      {.name = "a name too long", .stbuf = MakeStat(1, S_IFREG), .off = 1},
+      {.name = "b", .stbuf = MakeStat(1, S_IFREG), .off = 2},
+  };
+  size_t one_entry = KernelDirentSize(entries[0].name.size());
+  std::vector<char> buf(2 * one_entry);
+  EXPECT_EQ(AppendDirEntries(buf, entries), one_entry);
+}
+
 TEST(AppendDirEntriesTest, ZeroSizeBufferYieldsNothing) {
   std::vector<FuseDirEntry> entries = {
       {.name = "x", .stbuf = MakeStat(1, S_IFREG), .off = 1},
@@ -121,6 +134,19 @@ TEST(AppendDirEntriesPlusTest, StopsBeforeAnEntryThatDoesNotFit) {
   std::vector<char> buf(one_entry);
   size_t used = AppendDirEntriesPlus(buf, entries);
   EXPECT_EQ(used, one_entry);
+}
+
+TEST(AppendDirEntriesPlusTest, NothingFollowsAnEntryThatDoesNotFit) {
+  std::vector<FuseDirEntryPlus> entries = {
+      {.name = "a", .entry = MakeEntryParam(1, S_IFREG), .off = 0},
+      {.name = "a name too long",
+       .entry = MakeEntryParam(1, S_IFREG),
+       .off = 1},
+      {.name = "b", .entry = MakeEntryParam(1, S_IFREG), .off = 2},
+  };
+  size_t one_entry = KernelDirentPlusSize(entries[0].name.size());
+  std::vector<char> buf(2 * one_entry);
+  EXPECT_EQ(AppendDirEntriesPlus(buf, entries), one_entry);
 }
 
 TEST(StatusToErrnoTest, ErrnoPayloadStatusRoundTrips) {
