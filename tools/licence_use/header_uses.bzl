@@ -16,7 +16,7 @@ load(
 )
 load("@rules_cc//cc/common:cc_common.bzl", "cc_common")
 load("@rules_cc//cc/common:cc_info.bzl", "CcInfo")
-load("//tools:style_checks.bzl", "compile_flags")
+load("@bedrock//tools:style_checks.bzl", "compile_flags")
 
 HeaderUsesInfo = provider(
     doc = "How a target and everything it is built from is compiled.",

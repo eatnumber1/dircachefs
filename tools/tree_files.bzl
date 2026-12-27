@@ -66,7 +66,6 @@ TREE_PACKAGES = [
     "tools/agents",
     "tools/badges",
     "tools/base",
-    "tools/build_settings",
     "tools/ci_workflow",
     "tools/dedup",
     "tools/diff_coverage",
@@ -83,7 +82,6 @@ TREE_PACKAGES = [
     "tools/sbom",
     "tools/sqlite_proof",
     "tools/style",
-    "tools/style_matchers",
     "tools/warnings",
 ]
 

@@ -174,7 +174,7 @@ std::vector<std::string> SanitizedTransitionProblems(
   std::vector<std::string> problems;
   for (std::string_view config : {"asan", "ubsan"}) {
     std::string sanitizer =
-        absl::StrCat("--//tools/build_settings:sanitizer=", config);
+        absl::StrCat("--@bedrock//tools/build_settings:sanitizer=", config);
     AppendUnreproduced(kFile, config, bazelrc, {"--strip=never", sanitizer},
                        problems);
   }
@@ -212,7 +212,7 @@ std::vector<std::string> UnsanitizedTransitionProblems(
   AppendOtherCommands(kFile, bazelrc, problems);
   for (std::string_view config : kConfigs) {
     std::string sanitizer =
-        absl::StrCat("--//tools/build_settings:sanitizer=", config);
+        absl::StrCat("--@bedrock//tools/build_settings:sanitizer=", config);
     for (std::string_view flag : BuildFlags(bazelrc, config)) {
       if (flag != sanitizer && !RE2::FullMatch(flag, *kReproduced)) {
         problems.push_back(absl::StrCat(

@@ -77,7 +77,8 @@ TEST(RealGraph, KeepsTheBranchesOfAnEnvSelect) {
     for (const DictElement &element : record.env) {
       if (element.size() < 2) continue;
       ++selected;
-      EXPECT_TRUE(element.contains("//tools/build_settings:coverage_build"))
+      EXPECT_TRUE(
+          element.contains("@@bedrock+//tools/build_settings:coverage_build"))
           << label;
     }
   }

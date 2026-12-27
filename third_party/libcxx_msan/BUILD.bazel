@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 load("@rules_cc//cc:defs.bzl", "cc_library")
-load("//tools:style_checks.bzl", "style_findings_here")
+load("@bedrock//tools:style_checks.bzl", "style_findings_here")
 load("//tools:tree_files.bzl", "tree_files")
 
 tree_files()
@@ -24,15 +24,15 @@ cc_library(
     # A report is symbolized by the pinned llvm-symbolizer, which comes to every
     # test's runfiles through here (.bazelrc: MSAN_SYMBOLIZER_PATH).
     data = select({
-        "//tools/build_settings:msan_build": ["@dcfs_llvm//:symbolizer"],
+        "@bedrock//tools/build_settings:msan_build": ["@dcfs_llvm//:symbolizer"],
         "//conditions:default": [],
     }),
     linkopts = select({
-        "//tools/build_settings:msan_build": ["-nostdlib++"],
+        "@bedrock//tools/build_settings:msan_build": ["-nostdlib++"],
         "//conditions:default": [],
     }),
     deps = select({
-        "//tools/build_settings:msan_build": [":c++_msan", ":c++abi_msan"],
+        "@bedrock//tools/build_settings:msan_build": [":c++_msan", ":c++abi_msan"],
         "//conditions:default": [],
     }),
     visibility = ["//visibility:public"],

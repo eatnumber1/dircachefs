@@ -1,7 +1,7 @@
 ---
 id: rule-failure-handled
 kind: local
-mechanized: [//tools:style_checks_test, //tools:style_matchers_test, style_matcher:failure_dropped]
+mechanized: [//tools:style_checks_test, style_matcher:failure_dropped]
 audience: [author, style-review]
 strength: rule
 section: 1.6

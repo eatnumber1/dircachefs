@@ -49,11 +49,11 @@ _INPUTS = [
     "//command_line_option:copt",
     "//command_line_option:linkopt",
     "//command_line_option:custom_malloc",
-    "//tools/build_settings:sanitizer",
+    "@bedrock//tools/build_settings:sanitizer",
 ]
 
 def _unsanitize_impl(settings, _attr):
-    sanitizer = settings["//tools/build_settings:sanitizer"]
+    sanitizer = settings["@bedrock//tools/build_settings:sanitizer"]
     if sanitizer not in _COPTS:
         return {name: settings[name] for name in _INPUTS}
     return {
@@ -68,7 +68,7 @@ def _unsanitize_impl(settings, _attr):
             if f not in _LINKOPTS[sanitizer]
         ],
         "//command_line_option:custom_malloc": None,
-        "//tools/build_settings:sanitizer": "",
+        "@bedrock//tools/build_settings:sanitizer": "",
     }
 
 _unsanitize = transition(

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Runs the checks that read the build graph of the tests, TEST_GRAPH, over the
-// files that ALL_FILES names.
+// files that ALL_FILES names, and those of bedrock that BEDROCK_FILES names.
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "absl/status/status_macros.h"
@@ -29,12 +30,19 @@ using ::testing::IsEmpty;
 using ::testing::Key;
 using ::testing::Not;
 
-// The files of ALL_FILES, with the content of those that the test has.
+// The files of ALL_FILES, with the content of those that the test has, and the
+// matchers of bedrock's lint, which a rule may name.
 absl::StatusOr<SourceTree> TreeOfThisRepository() {
   ASSIGN_OR_RETURN(std::string manifest,
                    ReadTextFile(RequiredVariable("ALL_FILES")));
   std::vector<std::string> paths =
       absl::StrSplit(manifest, '\n', absl::SkipEmpty());
+  ASSIGN_OR_RETURN(std::string bedrock,
+                   ReadTextFile(RequiredVariable("BEDROCK_FILES")));
+  for (std::string_view path :
+       absl::StrSplit(bedrock, '\n', absl::SkipEmpty())) {
+    if (path.starts_with("tools/style_matchers/")) paths.emplace_back(path);
+  }
   return ReadSourceTree(".", paths);
 }
 

@@ -47,12 +47,12 @@
 | [Enums are enum class](/docs/rules/style/enum-class.md) | `//tools:style_checks_test` |
 | [Switches over our enums are exhaustive; the rest have a default](/docs/rules/style/exhaustive-switches.md) | `style_matcher:switch_exhaustive` |
 | [Existing retry loops](/docs/rules/style/existing-retry-loops.md) | `repo_shape:waiting_loops` |
-| [A failure that can happen is handled](/docs/rules/style/failure-handled.md) | `//tools:style_checks_test`, `//tools:style_matchers_test`, `style_matcher:failure_dropped` |
+| [A failure that can happen is handled](/docs/rules/style/failure-handled.md) | `//tools:style_checks_test`, `style_matcher:failure_dropped` |
 | [absl::FixedArray for a buffer sized once](/docs/rules/style/fixed-arrays.md) | `repo_shape:fixed_arrays` |
-| [Flags are defined only in main](/docs/rules/style/flags-in-main-only.md) | `//tools:style_checks_test`, `//tools:style_matchers_test`, `style_matcher:flags_outside_main`, `repo_shape:library_defines_main`, `//tools:repo_shape_test` |
+| [Flags are defined only in main](/docs/rules/style/flags-in-main-only.md) | `//tools:style_checks_test`, `style_matcher:flags_outside_main`, `repo_shape:library_defines_main`, `//tools:repo_shape_test` |
 | [A cache database is locked through InstanceLock](/docs/rules/style/flock-gate.md) | `//tools:flock_users_test` |
 | [Formatting is enforced and is Google's](/docs/rules/style/formatting-enforced.md) | `//tools:format_test` |
-| [Function shape, the checks](/docs/rules/style/function-shape-mechanized.md) | `style_matcher:happy_path_nested`, `style_matcher:status_uninitialized`, `//tools/style:allowlist_test`, `//dcfs/testonly:sql_simple_test` |
+| [Function shape, the checks](/docs/rules/style/function-shape-mechanized.md) | `style_matcher:happy_path_nested`, `style_matcher:status_uninitialized`, `//dcfs/testonly:sql_simple_test` |
 | [Every guest script is used](/docs/rules/style/guest-scripts-used.md) | `repo_shape:guest_scripts_used` |
 | [Which hash table, and no kept address of a moving element](/docs/rules/style/hash-table-choice.md) | `style_matcher:kept_element_address`, `repo_shape:node_hash_without_reason` |
 | [Include blocks](/docs/rules/style/include-blocks.md) | `//tools:format_test` |
@@ -61,6 +61,7 @@
 | [Never lower the coverage baseline](/docs/rules/style/never-lower-coverage.md) | `//tools/diff_coverage:diff_coverage_test`, `//tools:coverage_gate_test`, `//tools:gated_files_test`, `//tools:history_gate_test` |
 | [A new guest script is thin glue](/docs/rules/style/new-guest-script-thin-glue.md) | `repo_shape:guest_shell_lines`, `repo_shape:new_guest_script_thin_glue` |
 | [No binary blobs](/docs/rules/style/no-binary-blobs.md) | `repo_shape:approved_binaries` |
+| [No blocking call in a coroutine](/docs/rules/style/no-blocking-in-coroutines.md) | `style_matcher:blocking_in_coroutine` |
 | [No char * for strings](/docs/rules/style/no-char-pointer-strings.md) | `style_matcher:char_pointer_string` |
 | [No intentional crashes, the checks](/docs/rules/style/no-crashes-mechanized.md) | `//tools:banned_symbols_test`, `style_matcher:check_in_production` |
 | [No first person in reference docs](/docs/rules/style/no-first-person-in-reference-docs.md) | `repo_shape:first_person_in_docs` |
@@ -69,15 +70,17 @@
 | [No raw syscalls](/docs/rules/style/no-raw-syscalls.md) | `//tools:style_checks_test` |
 | [No test peers](/docs/rules/style/no-test-peers.md) | `style_matcher:friend_of_testonly`, `repo_shape:no_testonly_friends` |
 | [Where \[\[nodiscard\]\] goes](/docs/rules/style/nodiscard.md) | `repo_shape:nodiscard_on_status` |
+| [One coroutine library](/docs/rules/style/one-coroutine-library.md) | `style_matcher:coroutine_promise` |
 | [Optional read-only arguments](/docs/rules/style/optional-ref-arguments.md) | `style_matcher:optional_ref_argument` |
 | [Every pointer says whether it may be null](/docs/rules/style/pointer-nullability.md) | `style_matcher:pointer_without_nullability` |
 | [A POSIX macro comes from its C header](/docs/rules/style/posix-macro-includes.md) | `//tools:style_checks_test` |
 | [Program output is absl::PrintF](/docs/rules/style/program-output.md) | `style_matcher:program_output` |
+| [References in coroutines](/docs/rules/style/references-in-coroutines.md) | `style_matcher:coroutine_reference` |
 | [A span of a pointer and a count comes from SpanOf](/docs/rules/style/span-of-factory.md) | `repo_shape:unsafe_buffer_pragma` |
 | [Status is the only error channel](/docs/rules/style/status-only-error-channel.md) | `repo_shape:errno_outside_wrappers` |
 | [Build a status with StatusBuilder](/docs/rules/style/statusbuilder.md) | `style_matcher:status_without_builder` |
 | [std::string_view and std::optional](/docs/rules/style/std-optional-string-view.md) | `repo_shape:absl_std_aliases` |
-| [Structural style rules are checked by LLVM](/docs/rules/style/structural-style-checks.md) | `//tools:style_checks_test`, `//tools:style_matchers_test`, `repo_shape:style_findings_last` |
+| [Structural style rules are checked by LLVM](/docs/rules/style/structural-style-checks.md) | `//tools:style_checks_test`, `repo_shape:style_findings_last` |
 | [Suite-wide test state](/docs/rules/style/suite-wide-test-state.md) | `style_matcher:static_new_state` |
 | [A warning is suppressed at the narrowest scope that works](/docs/rules/style/suppress-narrowly.md) | `repo_shape:warning_suppressions` |
 | [Helpers do not live in syscalls](/docs/rules/style/syscall-helpers-not-in-syscalls.md) | `style_matcher:syscalls_helper` |

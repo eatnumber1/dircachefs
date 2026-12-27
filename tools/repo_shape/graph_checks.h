@@ -32,8 +32,9 @@ std::vector<Refusal> HostTestsKernelLayer(const TestGraph &graph);
 
 // Each check that a rule file names as `mechanized` is there: `//pkg:target` is
 // a test of `graph`, `repo_shape:NAME` one of `checks`, and
-// `style_matcher:NAME` a file of tools/style_matchers. Whether the check covers
-// the whole rule is not seen.
+// `style_matcher:NAME` a file of tools/style_matchers, which is bedrock's:
+// `tree` has to have its files too. Whether the check covers the whole rule is
+// not seen.
 std::vector<Refusal> MechanizedLabels(
     const SourceTree &tree, const TestGraph &graph,
     const absl::btree_set<std::string> &checks);

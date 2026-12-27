@@ -9,7 +9,7 @@ load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library")
 load("//test/qemu:wrapper_calls.bzl", "wrapped_qemu_cc_test")
 load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
 load("//test/qemu:qemu_cc_test.bzl", "qemu_cc_test")
-load("//tools:style_checks.bzl", "style_findings_here")
+load("@bedrock//tools:style_checks.bzl", "style_findings_here")
 load("//tools:tree_files.bzl", "tree_files")
 
 tree_files()
@@ -46,10 +46,10 @@ cc_binary(
     testonly = True,
     srcs = ["testutil.c"],
     features = select({
-        "//tools/build_settings:asan_build": [],
-        "//tools/build_settings:ubsan_build": [],
-        "//tools/build_settings:msan_build": [],
-        "//tools/build_settings:tsan_build": [],
+        "@bedrock//tools/build_settings:asan_build": [],
+        "@bedrock//tools/build_settings:ubsan_build": [],
+        "@bedrock//tools/build_settings:msan_build": [],
+        "@bedrock//tools/build_settings:tsan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
     # Stripped, as :kernel_oops is: the image is in every guest's root tmpfs,

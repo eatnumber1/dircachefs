@@ -171,7 +171,8 @@ TEST(MechanizedLabels, RefusesACheckThatIsNot) {
               ElementsAre(StartsWith(
                   absl::StrCat(kNames,
                                "style_matcher:gone, which has no "
-                               "tools/style_matchers/gone.query; fix: "))));
+                               "tools/style_matchers/gone.query in bedrock; "
+                               "fix: "))));
   EXPECT_THAT(Labels("tools/a.cc"),
               ElementsAre(StartsWith(absl::StrCat(
                   kNames, "tools/a.cc, which is neither //pkg:target, "))));

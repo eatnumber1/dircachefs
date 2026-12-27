@@ -23,25 +23,16 @@ using ::testing::IsEmpty;
 constexpr std::string_view kCxx = "cc_test(name = 'a', srcs = ['a.cc'])\n";
 constexpr std::string_view kCall = "style_findings_here()\n";
 constexpr std::string_view kUncovered = "tools/repo_shape_style_uncovered.txt";
-constexpr std::string_view kUnjudged = "tools/repo_shape_style_unjudged.txt";
-
-// A path that kOurPaths leaves out.
-constexpr std::string_view kOutside = "third_party/pin";
 
 std::string CxxAndCall() { return absl::StrCat(kCxx, kCall); }
 
-// tools/BUILD.bazel, whose //tools:style_checks_test has the packages `args`
-// among its args and `data` in its data, each as `//PACKAGE` or empty.
-std::string TestBuild(std::initializer_list<std::string_view> args,
-                      std::initializer_list<std::string_view> data) {
+// tools/BUILD.bazel, whose //tools:style_checks_test reads the findings of
+// `packages`, each `//PACKAGE` or empty.
+std::string TestBuild(std::initializer_list<std::string_view> packages) {
   std::string build =
       "cc_test(name = 'other')\n"
-      "cc_test(\n    name = 'style_checks_test',\n    args = ['--x',";
-  for (std::string_view package : args) {
-    absl::StrAppend(&build, "'$(rootpaths ", package, ":style_findings)',");
-  }
-  absl::StrAppend(&build, "],\n    data = [':x',");
-  for (std::string_view package : data) {
+      "style_checks_test(\n    name = 'style_checks_test',\n    findings = [";
+  for (std::string_view package : packages) {
     absl::StrAppend(&build, "'", package, ":style_findings',");
   }
   return absl::StrCat(build, "],\n)\n", kCall);
@@ -52,7 +43,7 @@ std::string TestBuild(std::initializer_list<std::string_view> args,
 std::vector<std::string> Style(
     SourceTree::Files files,
     std::initializer_list<std::string_view> packages = {""}) {
-  files.try_emplace("tools/BUILD.bazel", TestBuild(packages, packages));
+  files.try_emplace("tools/BUILD.bazel", TestBuild(packages));
   files.try_emplace("docs/plan/followups/F1.tsv", "F1\n");
   return TextsOfRealRules(StyleFindingsLast(SourceTree(files)));
 }
@@ -132,14 +123,11 @@ TEST(StyleFindingsLast, WantsAReasonThatItKnows) {
               ElementsAre(HasSubstr("names F7, which is no file of")));
   EXPECT_THAT(Uncovered(kCxx, "known-bad fixtures"),
               ElementsAre(HasSubstr("names no follow-up row")));
-  for (std::string_view path :
-       {"tools/style_matchers/BUILD.bazel", "tools/warnings/BUILD.bazel"}) {
-    EXPECT_THAT(Style({{std::string(path), std::string(kCxx)},
-                       {std::string(kUncovered),
-                        absl::StrCat(path, " known-bad fixtures\n")}}),
-                IsEmpty())
-        << path;
-  }
+  constexpr std::string_view kKnownBad = "tools/warnings/BUILD.bazel";
+  EXPECT_THAT(Style({{std::string(kKnownBad), std::string(kCxx)},
+                     {std::string(kUncovered),
+                      absl::StrCat(kKnownBad, " known-bad fixtures\n")}}),
+              IsEmpty());
 }
 
 TEST(StyleFindingsLast, RefusesAStaleRow) {
@@ -181,17 +169,20 @@ TEST(StyleFindingsLast, WantsTheTestToReadEachPackageWithTheCall) {
       Style({{"dcfs/BUILD.bazel", CxxAndCall()}}),
       ElementsAre(HasSubstr("dcfs/BUILD.bazel: calls style_findings_here(), "
                             "but //tools:style_checks_test does not have")));
-  EXPECT_THAT(Style({{"dcfs/BUILD.bazel", CxxAndCall()},
-                     {"tools/BUILD.bazel", TestBuild({"//dcfs", ""}, {""})}}),
-              ElementsAre(HasSubstr("has //dcfs:style_findings in its args "
-                                    "and not in its data")));
-  for (const std::string &build :
-       {TestBuild({"//dcfs", ""}, {""}), TestBuild({""}, {"//dcfs", ""})}) {
-    EXPECT_THAT(Style({{"tools/BUILD.bazel", build}}),
-                ElementsAre(HasSubstr(
-                    "reads //dcfs:style_findings, which has no call")))
-        << build;
-  }
+  EXPECT_THAT(
+      Style({}, {"//dcfs", ""}),
+      ElementsAre(HasSubstr("reads //dcfs:style_findings, which has no call")));
+}
+
+// Another file among the `findings` does not stand for its package's.
+TEST(StyleFindingsLast, PassesOverWhatIsNoFindings) {
+  EXPECT_THAT(
+      Style({{"tools/BUILD.bazel",
+              absl::StrCat("style_checks_test(name = 'style_checks_test', "
+                           "findings = [':style_findings.txt'])\n",
+                           kCall)}}),
+      ElementsAre(HasSubstr("tools/BUILD.bazel: calls style_findings_here(), "
+                            "but //tools:style_checks_test does not have")));
 }
 
 TEST(StyleFindingsLast, WantsTheTest) {
@@ -222,66 +213,12 @@ TEST(StyleFindingsLast, RefusesAFileThatDoesNotParse) {
               IsEmpty());
 }
 
-// What the check says of a package outside kOurPaths that has the call and the
-// file `file`, where the list of those packages has `rows`.
-std::vector<std::string> Outside(std::string_view file,
-                                 std::string_view rows = "") {
-  return Style({{absl::StrCat(kOutside, "/BUILD.bazel"), CxxAndCall()},
-                {absl::StrCat(kOutside, "/", file), ""},
-                {std::string(kUnjudged), std::string(rows)}},
-               {"//third_party/pin", ""});
-}
-
-TEST(StyleFindingsLast, WantsTheCxxOnThePathsOfTheTest) {
-  EXPECT_THAT(Outside("x.cc"),
-              ElementsAre(HasSubstr(
-                  "third_party/pin/BUILD.bazel: calls style_findings_here(), "
-                  "but kOurPaths drops the findings of 1 file(s), "
-                  "third_party/pin/x.cc")));
-  EXPECT_THAT(Outside("x.c"), IsEmpty());
-  EXPECT_THAT(Style({{"dcfs/BUILD.bazel", CxxAndCall()}, {"dcfs/x.cc", ""}},
-                    {"//dcfs", ""}),
+// The findings of a directory whose name no list of ours has.
+TEST(StyleFindingsLast, TakesAPackageAnywhere) {
+  EXPECT_THAT(Style({{"third_party/pin/BUILD.bazel", CxxAndCall()},
+                     {"third_party/pin/x.cc", ""}},
+                    {"//third_party/pin", ""}),
               IsEmpty());
-}
-
-TEST(StyleFindingsLast, TakesAListedPackageOutsideThosePaths) {
-  EXPECT_THAT(Outside("x.cc", "third_party/pin a gap (F1)\n"), IsEmpty());
-  for (std::string_view reason :
-       {"carried third-party code (F1)", "C sources only (F1)",
-        "known-bad fixtures (F1)"}) {
-    EXPECT_THAT(Outside("x.cc", absl::StrCat(kOutside, " ", reason, "\n")),
-                ElementsAre(HasSubstr("is a form of the other list")))
-        << reason;
-  }
-  EXPECT_THAT(Outside("x.cc", "third_party/pin a gap\n"),
-              ElementsAre(HasSubstr("names no follow-up row")));
-  EXPECT_THAT(Outside("x.cc", "third_party/pin a gap (F9)\n"),
-              ElementsAre(HasSubstr("names F9, which is no file of")));
-}
-
-TEST(StyleFindingsLast, RefusesAListedPackageThatHasNoCall) {
-  EXPECT_THAT(
-      Style({{"third_party/pin/BUILD.bazel", "filegroup()\n"},
-             {"third_party/pin/x.cc", ""},
-             {std::string(kUnjudged), "third_party/pin a gap (F1)\n"}},
-            {"//third_party/pin", ""}),
-      ElementsAre(HasSubstr("reads //third_party/pin:style_findings, which "
-                            "has no call"),
-                  HasSubstr("which has no C++ file outside kOurPaths")));
-}
-
-TEST(StyleFindingsLast, RefusesAStalePackageOutsideThosePaths) {
-  constexpr std::string_view kStale =
-      "lists third_party/pin, which has no C++ file outside kOurPaths";
-  constexpr std::string_view kRow = "third_party/pin a gap (F1)\n";
-  EXPECT_THAT(Outside("x.c", kRow), ElementsAre(HasSubstr(kStale)));
-  EXPECT_THAT(Style({{std::string(kUnjudged), std::string(kRow)}}),
-              ElementsAre(HasSubstr(kStale)));
-  EXPECT_THAT(Style({{"third_party/pin/BUILD.bazel", "filegroup()\n"},
-                     {"third_party/pin/x.cc", ""},
-                     {"tools/BUILD.bazel", "filegroup()\n"},
-                     {std::string(kUnjudged), std::string(kRow)}}),
-              ElementsAre(HasSubstr(kStale)));
 }
 
 }  // namespace

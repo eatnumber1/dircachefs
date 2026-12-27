@@ -1,7 +1,7 @@
 ---
 id: rule-structural-style-checks
 kind: local
-mechanized: [//tools:style_checks_test, //tools:style_matchers_test, repo_shape:style_findings_last]
+mechanized: [//tools:style_checks_test, repo_shape:style_findings_last]
 audience: [author, style-review]
 strength: rule
 section: 1.1
@@ -24,9 +24,9 @@ test of tier `small`** (25.21): `//tools:style_checks_test` runs
 clang-tidy (`.clang-tidy`: the `google-`, `abseil-`, `bugprone-`, `cert-`,
 `concurrency-`, `misc-`, `modernize-`, `performance-`, `portability-` and
 `readability-` groups minus a deny-list in which every entry has a reason)
-and the matchers (one file per rule in `tools/style_matchers/`, each
+and the matchers (one file per rule in bedrock's `tools/style_matchers/`, each
 beginning with the style section it enforces, with a known-bad and a
-known-good fixture that `//tools:style_matchers_test` checks), which
+known-good fixture that its `//tools:style_matchers_test` checks), which
 clang-tidy runs in the same pass as custom checks (`--experimental-custom-checks`,
 the configuration generated from the files at build time: F4044), over `dcfs/`,
 `bench/` and `tools/` with the build's own flags (`tools/style_checks.bzl`:
@@ -47,7 +47,5 @@ allowlist is legacy backlog only: it shrinks and never gains a line. Every
 BUILD file that declares C or C++ targets ends with `style_findings_here()`
 (it reads only the targets above it); `repo_shape:style_findings_last` fails otherwise, and the packages with
 no call are listed in `tools/repo_shape_style_uncovered.txt`, which only
-shrinks. A package with the call is also read by the test and inside
-`kOurPaths` of `tools/style/tidy_output.h`, or listed in
-`tools/repo_shape_style_unjudged.txt` with a followup row. The edit loop's scoped run of the same checks is
+shrinks. A package with the call is also read by the test. The edit loop's scoped run of the same checks is
 [`rule-quiet-output`](/docs/rules/process/quiet-output.md).

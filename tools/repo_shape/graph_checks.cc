@@ -89,7 +89,9 @@ std::string WhyNoCheck(const SourceTree &tree, const TestGraph &graph,
   }
   if (absl::ConsumePrefix(&name, "style_matcher:")) {
     std::string query = absl::StrCat("tools/style_matchers/", name, ".query");
-    return tree.IsFile(query) ? "" : absl::StrCat("which has no ", query);
+    return tree.IsFile(query)
+               ? ""
+               : absl::StrCat("which has no ", query, " in bedrock");
   }
   return "which is neither //pkg:target, repo_shape:NAME nor "
          "style_matcher:NAME";
