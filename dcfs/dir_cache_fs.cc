@@ -5962,7 +5962,6 @@ absl::Status DirCacheFS::ReplyAcl(FuseRequest &req, InodeId id, size_t size,
                                   mode_t mode) {
   ASSIGN_OR_RETURN(std::string acl, AclOf(id));
   if (ModeSaysAll(acl, mode)) return req.ReplyErrno(ENODATA);
-  if (size != 0 && acl.size() > size) return req.ReplyErrno(ERANGE);
   return ReplyXattr(req, size, acl.size(), acl);
 }
 
