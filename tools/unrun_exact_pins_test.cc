@@ -3,8 +3,8 @@
 // baseline list, a golden) goes stale unnoticed: row F4028, where
 // trace_lifecycle_test_uml's pin of 13 valid traces and 277 events was 12 and
 // 265 on main. A manual test that holds an exact pin must be run by something
-// that runs on its own: the history gate's formal stage (a manual TLC test),
-// or a CI job that selects it (a `--tag=` of ci.yml that the test carries, or
+// that runs on its own: the history gate (//:presubmit, a manual TLC test), or
+// a CI job that selects it (a `--tag=` of ci.yml that the test carries, or
 // its label named there), or it has a row of tools/unrun_exact_pins.txt.
 #include <cstddef>
 #include <string>
@@ -563,10 +563,11 @@ TEST(UnrunExactPinsTest, ARowAcceptsATestAndAStaleRowIsRefused) {
              {"//t:d_test", "why"},
              {"//t:gone_test", "why"}},
             ""),
-      ElementsAre(HasSubstr("//t:b_test holds no exact pin"),
-                  HasSubstr("//t:c_test is not a manual test"),
-                  HasSubstr("//t:d_test is run by the history gate's formal"),
-                  HasSubstr("//t:gone_test is not a manual test")));
+      ElementsAre(
+          HasSubstr("//t:b_test holds no exact pin"),
+          HasSubstr("//t:c_test is not a manual test"),
+          HasSubstr("//t:d_test is run by the history gate (//:presubmit)"),
+          HasSubstr("//t:gone_test is not a manual test")));
 }
 
 TEST(UnrunExactPinsTest, ARowNeedsAReasonAndAnotherRowIsAProblem) {

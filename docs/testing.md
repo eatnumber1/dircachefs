@@ -203,7 +203,7 @@ line, and no verdict reads it. CI's modes ask for none
 | Where | What runs | Source |
 |---|---|---|
 | Developer loop | `bazel test --config=fast //...` (about a minute once built, with KVM); `--config=presubmit` before review | `AGENTS.md`; `docs/plan/process.md`, "Running tests" |
-| Before main moves | the history gate (`.git/hooks/history_gate`): the range checks (commit subjects, the coverage baseline and gated lists, `Weakens:` trailers, the diff coverage of `tools/` changes, the untagged dependents of the static analyzer, the analysis of the tree under `bazel coverage --nobuild`), then every test of the tree at the tip through Bazel, remotely under `//tools:stage` (a result Bazel serves from its cache is a pass) | `AGENTS.md`, "How a change lands"; `tools/history_gate_main.cc` |
+| Before main moves | the history gate (`.git/hooks/history_gate`): the range checks (commit subjects, the coverage baseline and gated lists, `Weakens:` trailers, the diff coverage of `tools/` changes, the untagged dependents of the static analyzer, the analysis of the tree under `bazel coverage --nobuild`), then every test of the tree at the tip through Bazel, the manual ones of `//:presubmit` (`BUILD.bazel`: the models that take minutes) among them, remotely under `//tools:stage` (a result Bazel serves from its cache is a pass) | `AGENTS.md`, "How a change lands"; `tools/history_gate_main.cc` |
 | CI (GitHub Actions) | every job, per push and weekly, with what each runs and needs | `docs/ci.md`; `.github/workflows/ci.yml` |
 | Mutation rotation | a seventh of all mutants a night | `mutation.yml` |
 | By name only | the `manual` targets: `bazel query 'attr(tags, manual, tests(//...))'` | |

@@ -202,22 +202,6 @@ os.execv(")py",
     base_ = Rev("HEAD");
   }
 
-  // A MODULE.bazel with the calls that fetch the model checker's jar and its
-  // community modules, and one that does not, each with the hash given.
-  static std::string ModuleBazel(std::string_view jar,
-                                 std::string_view community,
-                                 std::string_view other) {
-    std::string text = "module(name = \"x\")\n\n";
-    using Call = std::pair<std::string_view, std::string_view>;
-    for (const auto &[name, hash] :
-         {Call{"tla2tools", jar}, Call{"tla_community_modules", community},
-          Call{"other", other}}) {
-      absl::StrAppend(&text, "http_file(\n    name = \"", name,
-                      "\",\n    sha256 = \"", hash, "\",\n)\n\n");
-    }
-    return text;
-  }
-
   std::string Path(std::string_view relative) const {
     return absl::StrCat(repo_, "/", relative);
   }
@@ -611,7 +595,7 @@ TEST_F(HistoryGateTest, ALoweredBaselineIsRefusedAndEndsTheGate) {
 TEST_F(HistoryGateTest, AChangeToModuleBazelIsNotRefused) {
   Branch("module_bazel", base_);
   Change("change the module",
-         [&] { Put("MODULE.bazel", ModuleBazel("1", "1", "1")); });
+         [&] { Put("MODULE.bazel", "module(name = \"x\")\n"); });
   Passes();
 }
 
@@ -645,7 +629,7 @@ TEST_F(HistoryGateTest, ACleanRangeIsJudgedOnceAtTipThroughBasesBazelGate) {
   // the test roots and the named checks whatever TIP tags them.
   std::string prefix =
       absl::StrCat(Rev("HEAD"), " ", Rev("HEAD^{tree}"), " 1", RunPrefix());
-  std::string roots = "//x:every_test";
+  std::string roots = "//x:every_test //:presubmit";
   std::string want = absl::StrCat(prefix, " -- //tools:repo_shape_test");
   for (std::string_view target :
        {"format_test", "style_checks_test", "repo_shape_self_check_test",
@@ -1182,23 +1166,25 @@ TEST_F(HistoryGateTest, ATreeThatDoesNotBuildEndsTheGateBeforeTheCoverage) {
                              kRemoteDownload, " -- //...\n")));
 }
 
-// The remote run is given the roots and `//...`, with the outputs left on
-// BuildBuddy (the default downloads each target's, guest kernels among them);
-// the local run only the roots.
+// The remote run is given the roots, //:presubmit (the manual tests a landing
+// runs) and `//...`, with the outputs left on BuildBuddy (the default downloads
+// each target's, guest kernels among them); the local run the roots and
+// //:presubmit. The range changes a document alone: the gate names //:presubmit
+// for every range, and Bazel's cache tells what of it runs.
 TEST_F(HistoryGateTest, TheRemoteRunBuildsTheWholeTree) {
   Branch("clean", base_);
   Change("docs", [&] { Append("README.md", "more\n"); });
   ForgetLogs();
   Passes();
   std::string log = Log();
-  EXPECT_THAT(log,
-              HasSubstr(absl::StrCat(" ", kRemoteFilter, " ", kRemoteDownload,
-                                     " -- //x:every_test //...\n")));
-  EXPECT_THAT(log,
-              HasSubstr(absl::StrCat(kLocalFilter, " -- //x:every_test\n")));
+  EXPECT_THAT(
+      log, HasSubstr(absl::StrCat(" ", kRemoteFilter, " ", kRemoteDownload,
+                                  " -- //x:every_test //:presubmit //...\n")));
+  EXPECT_THAT(log, HasSubstr(absl::StrCat(
+                       kLocalFilter, " -- //x:every_test //:presubmit\n")));
   ForgetLogs();
   Expect(0, "PASSED", {"--local", base_, "HEAD"});
-  EXPECT_THAT(Log(), HasSubstr(" -- //x:every_test //...\n"))
+  EXPECT_THAT(Log(), HasSubstr(" -- //x:every_test //:presubmit //...\n"))
       << "--local did not build the tree here";
   EXPECT_THAT(Log(), Not(HasSubstr("--remote_download_outputs")));
 }
@@ -2486,7 +2472,7 @@ TEST_F(HistoryGateTest, TheRootsAreReadWithWhitespaceStripped) {
   });
   ForgetLogs();
   Passes();
-  EXPECT_THAT(Log(), HasSubstr("-- //x:every_test //y:every_test"))
+  EXPECT_THAT(Log(), HasSubstr("-- //x:every_test //y:every_test //:presubmit"))
       << "a spaced root was dropped";
 }
 
@@ -3693,8 +3679,8 @@ TEST_F(BeforeTestsTest, RunsTheRangeChecksAndTheCoverageAndNothingElse) {
 // What it judged and what it did not, in its last line.
 constexpr std::string_view kBeforeTestsEnd =
     ": judged the range checks, the run set, the tree checks, the analysis "
-    "of the tree and diff coverage; not judged the formal models and AFTER; "
-    "no refusal; no pass of the range, nothing recorded";
+    "of the tree and diff coverage; not judged AFTER; no refusal; "
+    "no pass of the range, nothing recorded";
 
 // It is no pass of the range: neither the closing line nor a record says so,
 // which the main checkout's guard reads.
@@ -4487,7 +4473,7 @@ TEST_F(CoverageAnalysisTest, EveryRangeRunsTheAnalysisAndPasses) {
                 " --config=remote --keep_going --config=presubmit"
                 " --combined_report=lcov --skip_incompatible_explicit_targets"
                 " --nobuild --ui_event_filters=+info,+error,+warning"
-                " -- //x:every_test //...\n"));
+                " -- //x:every_test //:presubmit //...\n"));
   EXPECT_THAT(run.out, HasSubstr("history gate: time: coverage analysis "));
   EXPECT_EQ(Log(".coverage"), "") << "a coverage run of tests was made";
   EXPECT_THAT(Log(), Not(Eq(""))) << "AFTER did not run";
@@ -5970,554 +5956,6 @@ TEST_F(BeforeTestsRunSetTest, ARangeThatChangesNothingInTheRunSetPasses) {
   EXPECT_THAT(Log(".runset"), Not(Eq("")));
 }
 
-// The manual formal model checks a range affects (history_gate_main.cc,
-// FormalModels): the manual tests that depend on a .tla or .cfg of formal/ the
-// range changed, which AFTER (`//...`) leaves out, run as further labels of
-// AFTER's first invocation. The fake of history_gate_fixtures.cc answers
-// FAKE_FORMAL_TESTS to the query and logs the query and the invocation that
-// is given them to .formal.
-class FormalModelsTest : public HistoryGateTest {
- protected:
-  static constexpr std::string_view kViewA = "//formal:atime_view_a_test";
-  static constexpr std::string_view kViewB = "//formal:atime_view_b_test";
-  static constexpr size_t kShortId = 12;
-
-  void SetUp() override {
-    HistoryGateTest::SetUp();
-    Branch("formal", base_);
-    Change("the models", [&] {
-      Put("formal/BUILD.bazel", "# the models\n");
-      Put("formal/m.tla", "---- MODULE m ----\n====\n");
-      Put("formal/m.cfg", "SPECIFICATION Spec\n");
-      Put("formal/known_bugs/b.tla", "---- MODULE b ----\n====\n");
-      Put("formal/README.md", "docs\n");
-      Put("formal/sub/BUILD.bazel", "# a subpackage\n");
-      Put("formal/sub/s.tla", "---- MODULE s ----\n====\n");
-      Put("third_party/tlaplus/tlc.bzl", "# the rule\n");
-      Put("formal/old/BUILD", "# a package with a plain BUILD file\n");
-      Put("MODULE.bazel", ModuleBazel("1", "1", "1"));
-    });
-    formal_base_ = Rev("HEAD");
-    Forget();
-  }
-
-  void Forget() {
-    ForgetLogs();
-    Remove({absl::StrCat(log_, ".formal")});
-  }
-
-  std::string Short() { return Rev("HEAD").substr(0, kShortId); }
-
-  Result RunRange(const Vars &extra = {}) {
-    return Succeeds({formal_base_, "HEAD"}, extra);
-  }
-
-  Result Expects(int status, std::string_view want, const Vars &extra = {}) {
-    return Expect(status, want, {formal_base_, "HEAD"}, extra);
-  }
-
-  // The query of the manual tests that depend on `labels`, as asked.
-  static std::string Query(std::string_view labels) {
-    return absl::StrCat(
-        "attr(tags, 'manual', kind(\".*_test rule\", "
-        "rdeps(//formal/..., set(",
-        labels, "))))\n");
-  }
-
-  // The end of the arguments of AFTER's first invocation, given `tests`
-  // after `//...`, the targets of the tree.
-  static std::string TestRun(std::string_view tests) {
-    return absl::StrCat(" ", kRemoteDownload, " -- ", "//x:every_test",
-                        " //... ", tests, "\n");
-  }
-
-  static Vars Tests(std::string_view table, Vars more = {}) {
-    more.emplace_back("FAKE_FORMAL_TESTS", std::string(table));
-    return more;
-  }
-
-  static Vars Invocation(Vars more = {}) {
-    more.emplace_back("FAKE_INVOCATION", "https://x.example/invocation/7");
-    return more;
-  }
-
-  // The refusal of the failed tests `failed`, whole.
-  std::string Failed(std::string_view failed, std::string_view run) {
-    return absl::StrCat(
-        "history gate: REFUSED: manual formal model checks fail at ", Short(),
-        ": ", failed,
-        " (https://x.example/invocation/7); fix: run `bazel test ", run,
-        "` and fix the change or the model; if it fails on main too, that is a "
-        "red test on main, and is fixed first (AGENTS.md)\n");
-  }
-
-  // A commit that changes the files named, each with a line appended.
-  void Touch(const std::vector<std::string> &files) {
-    Change("a change", [&] {
-      for (const std::string &file : files) Append(file, "# more\n");
-    });
-    Forget();
-  }
-
-  std::string formal_base_;
-};
-
-// A range that changes no model file runs nothing, and says so.
-TEST_F(FormalModelsTest, NoFormalChangeRunsNothing) {
-  Touch({"README.md", "formal/README.md"});
-  Result run = RunRange();
-  EXPECT_THAT(run.out,
-              HasSubstr("history gate: formal models: ran nothing: no model "
-                        "file of formal/ (.tla, .cfg, BUILD.bazel, .bzl), "
-                        "file of third_party/tlaplus/ or pin of the model "
-                        "checker changed\n"));
-  EXPECT_EQ(Log(".formal"), "");
-}
-
-// A changed .tla runs exactly the manual tests that depend on it, as labels of
-// AFTER's first invocation and in no run of their own; a test that depends on
-// another file does not.
-TEST_F(FormalModelsTest, AChangedTlaRunsItsManualDependents) {
-  Touch({"formal/m.tla"});
-  Result run =
-      RunRange(Tests(absl::StrCat("//formal:m.tla=", kViewA, ",", kViewB,
-                                  " //formal:m.cfg=//formal:other_test")));
-  EXPECT_THAT(Log(".formal"), HasSubstr(Query("//formal:m.tla")));
-  EXPECT_THAT(Log(".formal"),
-              HasSubstr(TestRun(absl::StrCat(kViewA, " ", kViewB))));
-  EXPECT_EQ(Count(Log(".formal"), "--keep_going"), 1u);
-  EXPECT_THAT(run.out, HasSubstr(absl::StrCat("history gate: formal models: "
-                                              "passed: ",
-                                              kViewA, ", ", kViewB, "\n")));
-  // One invocation holds them: the tests' own log has them once, and no
-  // stage of its own is timed.
-  EXPECT_EQ(Count(Log(), std::string(kViewA)), 1u);
-  EXPECT_THAT(run.out, Not(HasSubstr("history gate: time: formal models")));
-  EXPECT_LT(run.out.find("history gate: time: AFTER"),
-            run.out.find("history gate: formal models: passed"));
-  // The run set and the list kept of it hold no manual test.
-  EXPECT_THAT(Log(".runset"), Not(HasSubstr("//formal:")));
-}
-
-// Every changed model file is asked about in the one query, a file of a
-// subdirectory by its label, in order.
-TEST_F(FormalModelsTest, EveryChangedModelFileIsOneQuery) {
-  Touch({"formal/m.cfg", "formal/known_bugs/b.tla", "formal/README.md"});
-  RunRange(Tests(absl::StrCat("//formal:m.cfg=", kViewB,
-                              " //formal:known_bugs/b.tla=", kViewA)));
-  EXPECT_THAT(Log(".formal"),
-              HasSubstr(Query("//formal:known_bugs/b.tla //formal:m.cfg")));
-  EXPECT_THAT(Log(".formal"),
-              HasSubstr(TestRun(absl::StrCat(kViewA, " ", kViewB))));
-  EXPECT_EQ(Count(Log(".formal"), "attr(tags"), 1u);
-}
-
-// A change to the BUILD file or a .bzl of formal/ may change any model's
-// targets: every manual formal test runs (chosen over the rdeps of the
-// targets the file defines, which Bazel does not tell from the whole
-// package).
-TEST_F(FormalModelsTest, ABuildFileChangeRunsEveryManualFormalTest) {
-  Touch({"formal/BUILD.bazel"});
-  RunRange(Tests(absl::StrCat("ALL=", kViewA, ",", kViewB)));
-  EXPECT_THAT(Log(".formal"),
-              HasSubstr("attr(tags, 'manual', kind(\".*_test rule\", "
-                        "//formal/...))\n"));
-  EXPECT_THAT(Log(".formal"),
-              HasSubstr(TestRun(absl::StrCat(kViewA, " ", kViewB))));
-}
-
-TEST_F(FormalModelsTest, ABzlChangeRunsEveryManualFormalTest) {
-  Change("a macro", [&] { Put("formal/macros.bzl", "# a macro\n"); });
-  Forget();
-  RunRange(Tests(absl::StrCat("ALL=", kViewA)));
-  EXPECT_THAT(Log(".formal"), HasSubstr("//formal/...))\n"));
-  EXPECT_THAT(Log(".formal"), HasSubstr(TestRun(kViewA)));
-}
-
-// A model file that no manual test depends on runs nothing, and says so.
-TEST_F(FormalModelsTest, NoManualDependentRunsNothingAndSaysSo) {
-  Touch({"formal/m.tla"});
-  Result run = RunRange(Tests("//formal:m.cfg=//formal:other_test"));
-  EXPECT_THAT(run.out, HasSubstr("history gate: formal models: ran nothing: "
-                                 "no manual test depends on a changed model "
-                                 "file; AFTER runs the others\n"));
-  EXPECT_THAT(run.out, Not(HasSubstr("formal models: passed")));
-  EXPECT_THAT(Log(), Not(HasSubstr("//formal:")));
-}
-
-// A model file that no Bazel target names (Bazel fails its query) has no test.
-TEST_F(FormalModelsTest, AModelFileNoTargetNamesRunsNothing) {
-  Touch({"formal/m.tla"});
-  Result run = RunRange({{"FAKE_UNDECLARED", "//formal:m.tla"}});
-  EXPECT_THAT(run.out,
-              HasSubstr("history gate: formal models: ran nothing: no changed "
-                        "model file is named by a Bazel target\n"));
-  EXPECT_EQ(Log(".formal"), "");
-}
-
-// A failed test refuses the range with the whole text, by its own name; the
-// tests of AFTER ran in the same invocation.
-TEST_F(FormalModelsTest, AFailedTestRefusesWithTheWholeText) {
-  Touch({"formal/m.tla"});
-  Result run = Expects(
-      1, Failed(kViewB, kViewB),
-      Invocation({{"FAKE_FORMAL_TESTS",
-                   absl::StrCat("//formal:m.tla=", kViewA, ",", kViewB)},
-                  {"FAKE_FORMAL_FAIL", std::string(kViewB)}}));
-  EXPECT_THAT(Log(), HasSubstr("//x:every_test"));
-  EXPECT_THAT(run.out, Not(HasSubstr("AFTER: //formal:")));
-  EXPECT_THAT(run.out, Not(HasSubstr("formal models: passed")));
-}
-
-// Without a BuildBuddy link the refusal is the same but for it.
-TEST_F(FormalModelsTest, AFailedModelOfARunWithNoLinkIsRefused) {
-  Touch({"formal/m.tla"});
-  Expects(1,
-          absl::StrCat("history gate: REFUSED: manual formal model checks fail "
-                       "at ",
-                       Short(), ": ", kViewB, "; fix: run `bazel test "),
-          Tests(absl::StrCat("//formal:m.tla=", kViewB),
-                {{"FAKE_FORMAL_FAIL", std::string(kViewB)}}));
-}
-
-// A model that fails and a test of the tree that fails are both refused, each
-// in its own words.
-TEST_F(FormalModelsTest, AFailedModelAndAFailedTestAreBothRefused) {
-  Touch({"formal/m.tla"});
-  Result run = Expects(1, Failed(kViewB, kViewB),
-                       Invocation({{"FAKE_FORMAL_TESTS",
-                                    absl::StrCat("//formal:m.tla=", kViewB)},
-                                   {"FAKE_FORMAL_FAIL", std::string(kViewB)},
-                                   {"TREE_FAIL", "//x:every_test"}}));
-  EXPECT_THAT(run.out, HasSubstr("history gate: REFUSED: AFTER: "
-                                 "//x:every_test fails at "));
-}
-
-// A model Bazel reports no verdict for (a filter or a skip left it out) is no
-// pass.
-TEST_F(FormalModelsTest, AModelWithNoVerdictLineIsNoVerdict) {
-  Touch({"formal/m.tla"});
-  Expects(2,
-          absl::StrCat("the manual formal test ", kViewA,
-                       " has no verdict in AFTER's run at "),
-          Tests(absl::StrCat("//formal:m.tla=", kViewA),
-                {{"FAKE_VERDICTS", absl::StrCat(kViewA, "=none")}}));
-}
-
-// A passing model served from Bazel's cache is a pass.
-TEST_F(FormalModelsTest, AModelServedFromTheCacheIsAPass) {
-  Touch({"formal/m.tla"});
-  Result run =
-      Succeeds({formal_base_, "HEAD"},
-               Tests(absl::StrCat("//formal:m.tla=", kViewA),
-                     {{"FAKE_VERDICTS", absl::StrCat(kViewA, "=cached")}}));
-  EXPECT_THAT(run.out, HasSubstr(absl::StrCat("history gate: formal models: "
-                                              "passed: ",
-                                              kViewA, "\n")));
-}
-
-TEST_F(FormalModelsTest, EveryFailedTestIsNamed) {
-  Touch({"formal/m.tla"});
-  Expects(
-      1,
-      Failed(absl::StrCat(kViewA, ", ", kViewB),
-             absl::StrCat(kViewA, " ", kViewB)),
-      Invocation({{"FAKE_FORMAL_TESTS",
-                   absl::StrCat("//formal:m.tla=", kViewA, ",", kViewB)},
-                  {"FAKE_FORMAL_FAIL", absl::StrCat(kViewA, " ", kViewB)}}));
-}
-
-// Bazel's exit 3 with no failed test in its summary still refuses: no name
-// says which test of the run it was.
-TEST_F(FormalModelsTest, AFailureWithNoNamedTestStillRefuses) {
-  Touch({"formal/m.tla"});
-  Expects(1,
-          absl::StrCat("history gate: REFUSED: AFTER: a test of the tree "
-                       "fails at ",
-                       Short(), "\n"),
-          Tests(absl::StrCat("//formal:m.tla=", kViewA),
-                {{"FAKE_FORMAL_STATUS", "3"}}));
-}
-
-// Any other exit of the run is no verdict, and so is a query that fails.
-TEST_F(FormalModelsTest, AnyOtherExitOfTheRunIsNoVerdict) {
-  Touch({"formal/m.tla"});
-  Expects(2, "the tests gave no verdict at ",
-          Tests(absl::StrCat("//formal:m.tla=", kViewA),
-                {{"FAKE_FORMAL_STATUS", "1"}}));
-}
-
-TEST_F(FormalModelsTest, ARunWithNoKeyNamesTheRemedy) {
-  Touch({"formal/m.tla"});
-  Expects(2, "no BuildBuddy key: run with --local",
-          Tests(absl::StrCat("//formal:m.tla=", kViewA),
-                {{"FAKE_FORMAL_STATUS", "1"},
-                 {"FAKE_FORMAL_OUT",
-                  "ERROR: PERMISSION_DENIED: Missing API "
-                  "key"}}));
-}
-
-TEST_F(FormalModelsTest, AQueryThatFailsIsNoVerdict) {
-  Touch({"formal/m.tla"});
-  Expects(2, "the manual formal tests cannot be listed at ",
-          {{"FAKE_FORMAL_QUERY_STATUS", "7"}});
-}
-
-// CI's modes run no AFTER and none of this: the range is no landing pass.
-TEST_F(FormalModelsTest, CiModesSayTheyRunNoneOfIt) {
-  Touch({"formal/m.tla"});
-  Git({"update-ref", "refs/remotes/origin/main", formal_base_});
-  Result run = Succeeds({"--pushed", formal_base_, "HEAD"},
-                        Tests(absl::StrCat("//formal:m.tla=", kViewA)));
-  EXPECT_THAT(run.out, HasSubstr("history gate: formal models: not run in "
-                                 "CI's modes\n"));
-  EXPECT_EQ(Log(".formal"), "");
-}
-
-// With --local the one whole-tree invocation holds them, in the local
-// configuration.
-TEST_F(FormalModelsTest, LocalRunsThemInTheWholeRunWithLocalConfig) {
-  Touch({"formal/m.tla"});
-  Succeeds({"--local", formal_base_, "HEAD"},
-           Tests(absl::StrCat("//formal:m.tla=", kViewA)));
-  EXPECT_THAT(Log(".formal"), HasSubstr(" --config=local "));
-  EXPECT_THAT(Log(".formal"), Not(HasSubstr("--config=remote")));
-  EXPECT_THAT(Log(".formal"), HasSubstr(absl::StrCat(
-                                  " -- //x:every_test //... ", kViewA, "\n")));
-  EXPECT_EQ(Count(Log(".formal"), "--keep_going"), 1u);
-  ExpectEveryBazelLocal();
-}
-
-// Targets of formal/ that Bazel cannot list, or a git that cannot list the
-// files the range changed there, give no verdict.
-TEST_F(FormalModelsTest, ATargetListThatFailsIsNoVerdict) {
-  Touch({"formal/m.tla"});
-  Expects(2, "the targets of formal cannot be listed at TIP ",
-          {{"FAKE_TARGETS_STATUS", "7"}});
-}
-
-TEST_F(FormalModelsTest, AGitThatFailsToListTheFilesIsNoVerdict) {
-  Touch({"formal/m.tla"});
-  absl::StatusOr<std::string> git = ResolveProgram("git", ScriptEnv("PATH"));
-  absl::StatusOr<std::string> python =
-      ResolveProgram("python3", ScriptEnv("PATH"));
-  ASSERT_THAT(git, IsOk());
-  ASSERT_THAT(python, IsOk());
-  std::string directory = absl::StrCat(root_, "/failing_git");
-  Run("mkdir", {directory});
-  ASSERT_THAT(ScriptWriteFile(absl::StrCat(directory, "/git"),
-                              absl::StrCat("#!", *python, R"py(
-import os, sys
-if "formal/" in sys.argv:
-    sys.exit(128)
-os.execv(")py",
-                                           *git, R"py(", [")py", *git,
-                                           R"py("] + sys.argv[1:])
-)py")),
-              IsOk());
-  Run("chmod", {"+x", absl::StrCat(directory, "/git")});
-  Expects(2,
-          absl::StrCat("history gate: `git diff --name-only ",
-                       formal_base_.substr(0, kShortId), " ", Short(),
-                       " -- formal/` failed (exit 128); fix: run the gate "
-                       "again"),
-          {{"PATH", absl::StrCat(directory, ":", ScriptEnv("PATH"))}});
-}
-
-TEST_F(FormalModelsTest, ASigtermWhileTheTargetsAreListedEndsTheGate) {
-  Touch({"formal/m.tla"});
-  ExpectSignalEnds("TERM", kSigtermExit, {formal_base_, "HEAD"},
-                   {{"FAKE_TARGETS_HANG", "1"}});
-}
-
-// A model in a package below formal/ is found by its own label, in the same
-// query as the others.
-TEST_F(FormalModelsTest, AModelOfASubpackageRunsItsDependents) {
-  Touch({"formal/sub/s.tla", "formal/m.tla"});
-  RunRange(Tests(
-      absl::StrCat("//formal/sub:s.tla=", kViewB, " //formal:m.tla=", kViewA)));
-  EXPECT_THAT(Log(".formal"),
-              HasSubstr(Query("//formal/sub:s.tla //formal:m.tla")));
-  EXPECT_THAT(Log(".formal"),
-              HasSubstr(TestRun(absl::StrCat(kViewA, " ", kViewB))));
-}
-
-// The TLC rule and checker are every model's verdict path: a change to
-// third_party/tlaplus/ runs every manual formal test.
-TEST_F(FormalModelsTest, ACheckerChangeRunsEveryManualFormalTest) {
-  Touch({"third_party/tlaplus/tlc.bzl"});
-  RunRange(Tests(absl::StrCat("ALL=", kViewA, ",", kViewB)));
-  EXPECT_THAT(Log(".formal"), HasSubstr("//formal/...))\n"));
-  EXPECT_THAT(Log(".formal"),
-              HasSubstr(TestRun(absl::StrCat(kViewA, " ", kViewB))));
-}
-
-// So is the pin of the TLC jar or of the community modules in MODULE.bazel,
-// by its hash alone; the other calls of the file, and a comment inside the
-// call, are not.
-TEST_F(FormalModelsTest, AChangedHashOfTheJarRunsEveryManualFormalTest) {
-  Change("a new jar", [&] { Put("MODULE.bazel", ModuleBazel("2", "1", "1")); });
-  Forget();
-  RunRange(Tests(absl::StrCat("ALL=", kViewA)));
-  EXPECT_THAT(Log(".formal"), HasSubstr(TestRun(kViewA)));
-}
-
-TEST_F(FormalModelsTest, AChangedHashOfTheCommunityModulesRunsEveryTest) {
-  Change("new modules",
-         [&] { Put("MODULE.bazel", ModuleBazel("1", "2", "1")); });
-  Forget();
-  RunRange(Tests(absl::StrCat("ALL=", kViewA)));
-  EXPECT_THAT(Log(".formal"), HasSubstr(TestRun(kViewA)));
-}
-
-TEST_F(FormalModelsTest, AnotherCallOfModuleBazelRunsNothing) {
-  Change("another pin",
-         [&] { Put("MODULE.bazel", ModuleBazel("1", "1", "2")); });
-  Forget();
-  Result run = RunRange();
-  EXPECT_THAT(run.out, HasSubstr("history gate: formal models: ran nothing: "));
-  EXPECT_EQ(Log(".formal"), "");
-}
-
-TEST_F(FormalModelsTest, ACommentInsideTheCallOfTheJarRunsNothing) {
-  Change("a note", [&] {
-    Replace("MODULE.bazel", "    name = \"tla2tools\",",
-            "# a note\n    name = \"tla2tools\",");
-  });
-  Forget();
-  RunRange();
-  EXPECT_EQ(Log(".formal"), "");
-}
-
-// The file added or deleted by the range is a change to the pin as well.
-TEST_F(FormalModelsTest, AModuleBazelAddedOrDeletedRunsEveryManualTest) {
-  Branch("added", base_);
-  Change("add", [&] { Put("MODULE.bazel", ModuleBazel("1", "1", "1")); });
-  Forget();
-  Succeeds({base_, "HEAD"}, Tests(absl::StrCat("ALL=", kViewA)));
-  EXPECT_THAT(Log(".formal"), HasSubstr(TestRun(kViewA)));
-  Checkout("formal");
-  Change("delete", [&] { Remove({Path("MODULE.bazel")}); });
-  Forget();
-  RunRange(Tests(absl::StrCat("ALL=", kViewB)));
-  EXPECT_THAT(Log(".formal"), HasSubstr(TestRun(kViewB)));
-}
-
-// A git that cannot show MODULE.bazel's change, or the file at a commit, is
-// no verdict.
-TEST_F(FormalModelsTest, AGitThatFailsToDiffModuleBazelIsNoVerdict) {
-  Touch({"README.md"});
-  Expects(2, "`git diff MODULE.bazel` failed (exit 128)",
-          GitFailingWhen("\"MODULE.bazel\" in sys.argv"));
-}
-
-TEST_F(FormalModelsTest, AGitThatFailsToShowModuleBazelIsNoVerdict) {
-  Change("a new jar", [&] { Put("MODULE.bazel", ModuleBazel("2", "1", "1")); });
-  Forget();
-  Expects(2, ":MODULE.bazel` failed (exit 128)",
-          GitFailingWhen("sys.argv[1] == \"show\" and "
-                         "sys.argv[2].endswith(\":MODULE.bazel\")"));
-}
-
-TEST_F(FormalModelsTest, AGitThatFailsToShowTheNewModuleBazelIsNoVerdict) {
-  Branch("added", base_);
-  Change("add", [&] { Put("MODULE.bazel", ModuleBazel("1", "1", "1")); });
-  Forget();
-  Expect(2, ":MODULE.bazel` failed (exit 128)", {base_, "HEAD"},
-         GitFailingWhen("sys.argv[1] == \"show\" and "
-                        "sys.argv[2].endswith(\":MODULE.bazel\")"));
-}
-
-// A file deleted from formal/ that a rule still names is a change to its
-// dependents; one that no rule names changes none.
-TEST_F(FormalModelsTest, ADeletedModelFileRunsItsDependents) {
-  Change("delete", [&] { Remove({Path("formal/m.tla")}); });
-  Forget();
-  RunRange(Tests(absl::StrCat("//formal:m.tla=", kViewA),
-                 {{"FAKE_TARGETS_EXTRA", "//formal:m.tla"}}));
-  EXPECT_THAT(Log(".formal"), HasSubstr(Query("//formal:m.tla")));
-  EXPECT_THAT(Log(".formal"), HasSubstr(TestRun(kViewA)));
-}
-
-TEST_F(FormalModelsTest, ADeletedModelFileNoRuleNamesRunsNothing) {
-  Change("delete", [&] { Remove({Path("formal/m.tla")}); });
-  Forget();
-  Result run = RunRange(Tests(absl::StrCat("//formal:m.tla=", kViewA)));
-  EXPECT_THAT(run.out, HasSubstr("ran nothing: no changed model file is "
-                                 "named by a Bazel target"));
-}
-
-// A BUILD file of any name, in any package of formal/, changes the targets.
-TEST_F(FormalModelsTest, APlainBuildFileRunsEveryManualFormalTest) {
-  Touch({"formal/old/BUILD"});
-  RunRange(Tests(absl::StrCat("ALL=", kViewA)));
-  EXPECT_THAT(Log(".formal"), HasSubstr("//formal/...))\n"));
-  EXPECT_THAT(Log(".formal"), HasSubstr(TestRun(kViewA)));
-}
-
-// Either quote and any spacing name the call; an indented comment inside it
-// is no change.
-TEST_F(FormalModelsTest, ARespelledCallIsStillTheCallOfThePin) {
-  Change("respell", [&] {
-    Replace("MODULE.bazel", "name = \"tla2tools\"", "name='tla2tools'");
-  });
-  std::string respelled = Rev("HEAD");
-  Change("a new jar", [&] { Replace("MODULE.bazel", "\"1\"", "\"2\""); });
-  Forget();
-  Succeeds({respelled, "HEAD"}, Tests(absl::StrCat("ALL=", kViewA)));
-  EXPECT_THAT(Log(".formal"), HasSubstr(TestRun(kViewA)));
-}
-
-TEST_F(FormalModelsTest, AnIndentedCommentInsideTheCallRunsNothing) {
-  Change("a note", [&] {
-    Replace("MODULE.bazel", "    name = \"tla2tools\",",
-            "    # a note\n    name = \"tla2tools\",");
-  });
-  Forget();
-  RunRange();
-  EXPECT_EQ(Log(".formal"), "");
-}
-
-// A file deleted from formal/ that a rule still names makes Bazel fail the
-// build, as a refusal that names the file; not as no verdict.
-TEST_F(FormalModelsTest, ADeletedFileARuleStillNamesIsRefusedByName) {
-  Change("delete", [&] { Remove({Path("formal/m.tla")}); });
-  Forget();
-  Expects(1,
-          "history gate: REFUSED: a manual formal test cannot be built at " +
-              Short() +
-              ": //formal:m.tla is named by a rule but is not in the tree; "
-              "fix: remove it from the rule, or restore the file\n",
-          Tests(absl::StrCat("//formal:m.tla=", kViewA),
-                {{"FAKE_TARGETS_EXTRA", "//formal:m.tla"},
-                 {"FAKE_FORMAL_MISSING", "//formal:m.tla"}}));
-}
-
-// Another missing file breaks no model: it is the tree's build that fails.
-TEST_F(FormalModelsTest, AMissingFileOfAnotherPackageIsTheBuildsFailure) {
-  Touch({"formal/m.tla"});
-  Result run = Expects(1,
-                       absl::StrCat("history gate: REFUSED: the build "
-                                    "of //... fails at ",
-                                    Short()),
-                       Tests(absl::StrCat("//formal:m.tla=", kViewA),
-                             {{"FAKE_FORMAL_MISSING", "//dcfs:gone.cc"}}));
-  EXPECT_THAT(run.out, Not(HasSubstr("a manual formal test cannot be built")));
-}
-
-TEST_F(FormalModelsTest, ASigtermWhileTheQueryRunsEndsTheGate) {
-  Touch({"formal/m.tla"});
-  ExpectSignalEnds("TERM", kSigtermExit, {formal_base_, "HEAD"},
-                   {{"FAKE_FORMAL_QUERY_HANG", "1"}});
-}
-
-TEST_F(FormalModelsTest, ASigintWhileTheTestsRunEndsTheGate) {
-  Touch({"formal/m.tla"});
-  ExpectSignalEnds("INT", kSigintExit, {formal_base_, "HEAD"},
-                   Tests(absl::StrCat("//formal:m.tla=", kViewA),
-                         {{"FAKE_FORMAL_HANG", "1"}}));
-}
-
 // The kernel variants of the guest tests whose own source the range changed
 // (history_gate_main.cc, KernelVariants): found by one query of the graph of
 // the variants' dependencies, run as further labels of AFTER's first
@@ -6607,8 +6045,8 @@ class KernelVariantsTest : public HistoryGateTest {
 
   // The arguments of AFTER's first invocation after `//...`.
   static std::string TestRun(std::string_view variants) {
-    return absl::StrCat(" ", kRemoteDownload, " -- ", "//x:every_test //... ",
-                        variants, "\n");
+    return absl::StrCat(" ", kRemoteDownload, " -- ",
+                        "//x:every_test //:presubmit //... ", variants, "\n");
   }
 
   std::string variants_base_;

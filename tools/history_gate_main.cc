@@ -103,16 +103,6 @@
 //     ends the gate at once, and the coverage stages with it. They run beside
 //     these, on the server of AFTER, which then finds them in Bazel's cache: a
 //     range that passes hardly waits for them;
-//   - the manual formal model checks the range affects (FormalModels): the
-//     manual tests that depend on a .tla or .cfg under formal/ the range
-//     changed (every manual one if a BUILD file or .bzl under formal/, a file
-//     of third_party/tlaplus/ or the pin of the TLC jar in MODULE.bazel
-//     changed), found by one query and run as further labels of AFTER's first
-//     invocation (AFTER's targets leave out the manual ones, and `bazel test`
-//     runs a manual test that is named): the models and the tests of the tree
-//     take the longer of the two, not their sum, on the executors. A failed
-//     model refuses the range by its own name, a model Bazel says nothing of
-//     is no pass, and none of them is in the run set or the list kept of it;
 //   - the kernel variants of the guest tests whose own source the range
 //     changed (KernelVariants): every guest test has variants on two more
 //     kernels (test/qemu/kernel_variants.bzl), which only the night's run and
@@ -122,8 +112,8 @@
 //     names (not BUILD files, .bzl and .md)
 //     bring the variants that depend on them, found by one query of the
 //     variants' dependencies (cut to the repository's own) and a search in
-//     process; they run as further labels of AFTER's first invocation, as the
-//     formal ones do. A file that more than kVariantLimit variants depend on
+//     process; they run as further labels of AFTER's first invocation. A
+//     file that more than kVariantLimit variants depend on
 //     runs none, and is printed with the command to run them by hand. A
 //     variant that Bazel skips as incompatible with the platform is left out
 //     by name, since naming it would end the run, and so is one tagged
@@ -145,7 +135,13 @@
 //     kernel (the push set and the night run it), and a variant that a BUILD
 //     file or .bzl alone creates or changes.
 //   - AFTER (not in CI's modes, see below): at TIP, `bazel test
-//     --keep_going` of the test roots (tools/test_roots.bzl) and `//...`: the
+//     --keep_going` of the test roots (tools/test_roots.bzl), `//:presubmit`
+//     and `//...`. `//:presubmit` is the suite of the manual tests, which
+//     `//...` leaves out, that a landing runs too (BUILD.bazel says which):
+//     every range names it, and Bazel's cache serves those that nothing changed
+//     (russ, 2026-12-26, on the check of the changed model files that stood
+//     here: "can we use the bazel cache instead?"). They are in the run set, so
+//     one that leaves the suite is a test that stops running. The
 //     tests build only what they need, so a library no test depends on could
 //     break the build unseen (3d568d441's did), and `//...` builds every
 //     target as CI's presubmit does (it leaves out the targets tagged
@@ -178,8 +174,8 @@
 // groups 1 and 2 over BASE..TIP in the lane (the tools built at BASE, the range
 // checks, the run set, the analyzer's dependents, the tree checks, the analysis
 // of the tree and diff coverage: the same code as the gate's stages), so that
-// a worker knows what the gate would refuse before it takes a slot. No formal
-// stage, no kernel variants and no AFTER, and no CPU group, since it is no
+// a worker knows what the gate would refuse before it takes a slot. No kernel
+// variants and no AFTER, and no CPU group, since it is no
 // landing. It records nothing and says so: its closing line is no "PASSED" (the
 // main checkout's guard reads that); CI's modes are refused with it, and
 // --record-in only says where to read the kept lists of passed gates (F4059),
@@ -927,14 +923,6 @@ class Gate {
   void WriteScratchOwner() const;
   void MarkRunning();
   void RemoveStaleScratch() const;
-  bool FormalModels();
-  bool FormalQuery(std::string *expression);
-  bool ListManualFormal(const std::string &expression,
-                        std::vector<std::string> *tests);
-  bool CheckerPinChanged(bool *changed);
-  bool CheckerCalls(const std::string &rev, std::vector<std::string> *calls);
-  std::string FormalRefusal(const std::vector<std::string> &failed,
-                            const std::string &link) const;
   bool Judged(const std::vector<std::string> &labels, std::string_view what,
               std::string_view stage);
   std::vector<std::string> AfterTargets() const;
@@ -1119,10 +1107,8 @@ class Gate {
   std::string lane_;
   std::vector<std::string> commits_;
   std::vector<std::string> roots_;
-  // The manual formal tests the range affects, which AFTER's first invocation
-  // runs beside the roots (FormalModels).
-  std::vector<std::string> formal_;
-  // The kernel variants the range affects, run beside them (KernelVariants).
+  // The kernel variants the range affects, which AFTER's first invocation runs
+  // beside the roots (KernelVariants).
   std::vector<std::string> variants_;
   // The variants of AFTER's run that failed, the lines that say what the stage
   // did not run (said again before the pass), and the seconds the stage took
@@ -1515,9 +1501,21 @@ bool Gate::NoKey(std::string_view output) {
   return true;
 }
 
+// The suite of the manual tests that a landing runs (BUILD.bazel).
+constexpr std::string_view kPresubmitSuite = "//:presubmit";
+
+// The suites whose tests AFTER runs: the test roots of `text`, the contents of
+// tools/test_roots.bzl, and the manual tests of kPresubmitSuite. None if `text`
+// has no root.
+std::vector<std::string> RootSuites(std::string_view text) {
+  std::vector<std::string> roots = dcfs::ReadRoots(text);
+  if (!roots.empty()) roots.emplace_back(kPresubmitSuite);
+  return roots;
+}
+
 bool Gate::ReadRoots(const std::string &commit) {
   absl::StatusOr<std::string> text = ReadFile("tools/test_roots.bzl");
-  roots_ = text.ok() ? dcfs::ReadRoots(*text) : std::vector<std::string>();
+  roots_ = text.ok() ? RootSuites(*text) : std::vector<std::string>();
   if (roots_.empty()) {
     return Die(absl::StrCat(Short(commit),
                             " has no test roots (tools/test_roots.bzl)"));
@@ -1742,14 +1740,9 @@ void Gate::TakeFailures(const std::string &output) {
   std::vector<std::string> failed = dcfs::FailedTargets(output);
   if (failed.empty()) failed.emplace_back("a test of the tree");
   std::string link = dcfs::InvocationLink(output);
-  std::vector<std::string> models;
   std::vector<std::string> kernels;
   for (const std::string &target : failed) {
     ShowFailureLog(target, output);
-    if (absl::c_linear_search(formal_, target)) {
-      models.push_back(target);
-      continue;
-    }
     if (absl::c_linear_search(variants_, target)) {
       kernels.push_back(target);
       continue;
@@ -1758,7 +1751,6 @@ void Gate::TakeFailures(const std::string &output) {
         absl::StrCat("AFTER: ", target, " fails at ", Short(tip_),
                      link.empty() ? "" : absl::StrCat(" (", link, ")")));
   }
-  if (!models.empty()) failures_.push_back(FormalRefusal(models, link));
   if (!kernels.empty()) {
     failures_.push_back(VariantRefusal(kernels, link));
     variants_failed_.insert(variants_failed_.end(), kernels.begin(),
@@ -1781,19 +1773,6 @@ std::string Gate::VariantRefusal(const std::vector<std::string> &failed,
       "(AGENTS.md)");
 }
 
-// The refusal of the manual formal tests `failed` (of AFTER's run, whose
-// BuildBuddy link is `link`), in the words of the stage they had of their own.
-std::string Gate::FormalRefusal(const std::vector<std::string> &failed,
-                                const std::string &link) const {
-  return absl::StrCat(
-      "manual formal model checks fail at ", Short(tip_), ": ",
-      absl::StrJoin(failed, ", "),
-      link.empty() ? "" : absl::StrCat(" (", link, ")"),
-      "; fix: run `bazel test ", absl::StrJoin(failed, " "),
-      "` and fix the change or the model; if it fails on main too, that is a "
-      "red test on main, and is fixed first (AGENTS.md)");
-}
-
 // The failures of a run that exited 1 (Bazel's build failed): the first few
 // targets Bazel names, with the run's BuildBuddy link, and how many more.
 // False if Bazel names none: the wrapper exits 1 too, for its own refusals,
@@ -1804,22 +1783,6 @@ bool Gate::TakeBuildFailures(const std::string &output) {
   if (failed.empty()) return false;
   build_failed_ = true;
   std::string link = dcfs::InvocationLink(output);
-  // A model file a rule names that is not in the tree breaks a manual formal
-  // test's build: named as such, with the fix, in place of the error lines.
-  std::vector<std::string> missing;
-  for (std::string &file : dcfs::MissingInputs(output)) {
-    if (file.starts_with("//formal")) missing.push_back(std::move(file));
-  }
-  if (!formal_.empty() && !missing.empty()) {
-    std::erase_if(failed, [](const std::string &line) {
-      return absl::StrContains(line, "missing input file '//formal");
-    });
-    failures_.push_back(absl::StrCat(
-        "a manual formal test cannot be built at ", Short(tip_), ": ",
-        absl::StrJoin(missing, ", "),
-        " is named by a rule but is not in the tree; fix: remove it from the "
-        "rule, or restore the file"));
-  }
   size_t shown = std::min(failed.size(), kBuildFailuresShown);
   for (size_t n = 0; n < shown; ++n) {
     failures_.push_back(absl::StrCat(
@@ -2125,8 +2088,8 @@ bool Gate::After() {
   // when it is not --build_tests_only: a build failure refuses with the
   // targets that broke (TakeBuildFailures), and a test of the tree, which the
   // roots hold, is run once.
-  // The manual formal tests and the kernel variants the range affects
-  // (FormalModels, KernelVariants) are labels of this run too.
+  // The kernel variants the range affects (KernelVariants) are labels of this
+  // run too.
   if (!AfterRun(first_mode, AfterTargets())) return false;
   // A range whose build failed is refused now, with the tests of this run
   // that failed too: the run here is no use to it.
@@ -2136,8 +2099,7 @@ bool Gate::After() {
     return true;
   }
   ReportTimes();
-  if (!Judged(formal_, "the manual formal test", "formal models") ||
-      !Judged(variants_, "the kernel variant", "kernel variants")) {
+  if (!Judged(variants_, "the kernel variant", "kernel variants")) {
     return false;
   }
   // Bazel's last line says how many of the tests it ran (`Executed 11 out of
@@ -2977,13 +2939,12 @@ std::vector<std::string> Gate::TreeTargets() const {
   return targets;
 }
 
-// What AFTER's first invocation runs the tests of: TreeTargets, the manual
-// formal tests and the kernel variants of the range. The run set, its listing
-// and the analysis of the tree leave the manual tests out: no listing holds
-// them, so they are neither lost nor new tests.
+// What AFTER's first invocation runs the tests of: TreeTargets and the
+// kernel variants of the range. The run set, its listing and the analysis of
+// the tree leave those out: no listing holds them, so they are neither lost nor
+// new tests.
 std::vector<std::string> Gate::AfterTargets() const {
   std::vector<std::string> targets = TreeTargets();
-  targets.insert(targets.end(), formal_.begin(), formal_.end());
   targets.insert(targets.end(), variants_.begin(), variants_.end());
   return targets;
 }
@@ -3067,10 +3028,9 @@ bool Gate::CoverageRunSet(const std::vector<std::string> &candidates,
 }
 
 // The labels of those of `files` that a Bazel target names (a file's package
-// is the nearest directory above it with a BUILD file, else `fallback_package`:
-// formal/ has one in every package, and the root package holds the rest of the
-// tree), put in `labels`: Bazel fails a query of a file no target names. False
-// once a failure ended the gate.
+// is the nearest directory above it with a BUILD file, else
+// `fallback_package`), put in `labels`: Bazel fails a query of a file no target
+// names. False once a failure ended the gate.
 bool Gate::NamedLabels(const std::vector<std::string> &files,
                        std::string_view fallback_package,
                        absl::btree_set<std::string> *absl_nonnull labels) {
@@ -3088,138 +3048,6 @@ bool Gate::NamedLabels(const std::vector<std::string> &files,
     std::string label = dcfs::SourceLabel(package, file);
     if ((*known)->contains(label)) labels->insert(label);
   }
-  return true;
-}
-
-// The calls of MODULE.bazel at `rev` that fetch the model checker's jar and
-// its community modules, put in `calls`. False once a failure ended the gate.
-bool Gate::CheckerCalls(const std::string &rev,
-                        std::vector<std::string> *calls) {
-  GitResult text = Git({"show", absl::StrCat(rev, ":MODULE.bazel")});
-  if (text.code != 0) {
-    return Die(absl::StrCat("`git show ", Short(rev), ":MODULE.bazel` failed ",
-                            "(exit ", text.code, "); fix: run the gate again"));
-  }
-  *calls = dcfs::NamedCalls(
-      text.out, std::vector<std::string_view>(dcfs::kCheckerPins.begin(),
-                                              dcfs::kCheckerPins.end()));
-  return true;
-}
-
-// Whether the range changes a call of MODULE.bazel that fetches the model
-// checker (kCheckerPins), on any line of it (a hash alone is one): the call is
-// the unit, since a pin is whichever of its lines was edited. That changes
-// every model's verdict path. A rules_java bump changes the JVM of every TLC
-// run too, but it is outside the ruling (model files and the checker), so it
-// triggers nothing. False once a failure ended the gate.
-bool Gate::CheckerPinChanged(bool *changed) {
-  GitResult status = Git({"diff", "--name-status", "--no-renames", base_, tip_,
-                          "--", "MODULE.bazel"});
-  if (status.code != 0) {
-    return Die(absl::StrCat("`git diff MODULE.bazel` failed (exit ",
-                            status.code, "); fix: run the gate again"));
-  }
-  if (status.out.empty()) return true;
-  std::vector<std::string> before;
-  std::vector<std::string> after;
-  if ((!status.out.starts_with("A") && !CheckerCalls(base_, &before)) ||
-      (!status.out.starts_with("D") && !CheckerCalls(tip_, &after))) {
-    return false;
-  }
-  *changed = before != after;
-  return true;
-}
-
-// The query of the manual formal tests the range affects (the header), in
-// `expression`, or empty with a line said for why nothing runs: the manual
-// dependents, over //formal/..., of the .tla and .cfg under formal/ that
-// BASE..TIP changed that a Bazel target names; every manual formal test if a
-// BUILD file or .bzl under formal/, anything of third_party/tlaplus/ (the TLC
-// rule and checker) or the pin of the TLC jar changed (not the rdeps of the
-// targets such a file defines: Bazel gives a package's BUILD file as a
-// dependency of all of them, the same set). False once a failure ended the
-// gate.
-bool Gate::FormalQuery(std::string *expression) {
-  GitResult names = Git({"-c", "core.quotePath=false", "diff", "--name-only",
-                         "--no-renames", "--diff-filter=AMD", base_, tip_, "--",
-                         "formal/", "third_party/tlaplus/"});
-  if (names.code != 0) {
-    return Die(absl::StrCat("`git diff --name-only ", Short(base_), " ",
-                            Short(tip_), " -- formal/` failed (exit ",
-                            names.code, "); fix: run the gate again"));
-  }
-  bool every = false;
-  std::vector<std::string> models;
-  for (const std::string &file : SplitLines(names.out)) {
-    bool formal = file.starts_with("formal/");
-    if (!formal || file.ends_with("/BUILD.bazel") || file.ends_with("/BUILD") ||
-        file.ends_with(".bzl")) {
-      every = true;
-    } else if (file.ends_with(".tla") || file.ends_with(".cfg")) {
-      models.push_back(file);
-    }
-  }
-  if (!every && !CheckerPinChanged(&every)) return false;
-  if (every) {
-    *expression = "attr(tags, 'manual', kind(\".*_test rule\", //formal/...))";
-    return true;
-  }
-  if (models.empty()) {
-    Say("history gate: formal models: ran nothing: no model file of formal/ "
-        "(.tla, .cfg, BUILD.bazel, .bzl), file of third_party/tlaplus/ or pin "
-        "of the model checker changed");
-    return true;
-  }
-  absl::btree_set<std::string> labels;
-  if (!NamedLabels(models, "formal", &labels)) return false;
-  if (labels.empty()) {
-    Say("history gate: formal models: ran nothing: no changed model file is "
-        "named by a Bazel target");
-    return true;
-  }
-  *expression = absl::StrCat(
-      "attr(tags, 'manual', kind(\".*_test rule\", rdeps(//formal/..., set(",
-      absl::StrJoin(labels, " "), "))))");
-  return true;
-}
-
-// The manual formal tests Bazel lists for `expression`, put in `tests`. False
-// once a failure ended the gate.
-bool Gate::ListManualFormal(const std::string &expression,
-                            std::vector<std::string> *tests) {
-  absl::StatusOr<std::string> listed =
-      BazelOutput({"query", "--output=label", expression});
-  if (!listed.ok()) {
-    if (SignalPending()) return Interrupted();
-    return Die(absl::StrCat("the manual formal tests cannot be listed at TIP (",
-                            listed.status().ToString(),
-                            "); fix: run the gate again"));
-  }
-  *tests = NonBlankLines(*listed);
-  return true;
-}
-
-// The manual formal model checks the range affects (the header): the manual
-// tests FormalQuery finds, left in `formal_` for AFTER, whose first invocation
-// runs them (AFTER's own targets leave out the manual ones). A failed one is a
-// refusal there; CI's modes run none of it, as they run no AFTER.
-bool Gate::FormalModels() {
-  formal_.clear();
-  if (!mode_.empty()) {
-    Say("history gate: formal models: not run in CI's modes");
-    return true;
-  }
-  std::string expression;
-  if (!FormalQuery(&expression)) return false;
-  if (expression.empty()) return true;
-  std::vector<std::string> tests;
-  if (!ListManualFormal(expression, &tests)) return false;
-  if (tests.empty()) {
-    Say("history gate: formal models: ran nothing: no manual test depends on a "
-        "changed model file; AFTER runs the others");
-    return true;
-  }
-  formal_ = std::move(tests);
   return true;
 }
 
@@ -3794,12 +3622,12 @@ bool Gate::ToolTests() {
   return EndEarly();
 }
 
-// Group 3: the tests of //tools, the models, the kernel variants and the tests.
+// Group 3: the tests of //tools, the kernel variants and the tests.
 // False once there is no verdict or a test of //tools refused; any other
 // refusal is in refusals_.
 bool Gate::TestStages() {
   if (!ToolTests()) return false;
-  if (!FormalModels() || !KernelVariants()) return false;
+  if (!KernelVariants()) return false;
   bool done = After();
   KeepVariantsLine();
   return done;
@@ -4132,7 +3960,7 @@ bool Gate::UseKeptList(absl::btree_set<std::string> *absl_nonnull tests) {
   GitResult source =
       Git({"show", absl::StrCat(base_, ":tools/test_roots.bzl")});
   // The roots are part of the key (the listings' arguments name them).
-  std::vector<std::string> key = ListKey(base_, dcfs::ReadRoots(source.out));
+  std::vector<std::string> key = ListKey(base_, RootSuites(source.out));
   std::vector<std::string> repos = {common_};
   if (!record_dir_.empty()) repos.insert(repos.begin(), record_dir_);
   std::string why;
@@ -4486,16 +4314,16 @@ bool Gate::JudgeHere() { return before_tests_ ? JudgeBeforeTests() : Judge(); }
 // The gate's groups 1 and 2 as a tool (--before-tests): this process is BASE's
 // own gate. Group 1 (the range checks), which ends it on a refusal, and group 2
 // (the run set, the tree checks, the analyzer's dependents, the analysis of
-// the tree and diff coverage), whose refusals come together; the formal
-// models and AFTER are left out, and nothing is recorded.
+// the tree and diff coverage), whose refusals come together; AFTER is
+// left out, and nothing is recorded.
 bool Gate::JudgeBeforeTests() {
   if (!BeforeCoverage() || !CoverageAlone()) return false;
   StageTime("total", SinceStart());
   Say(absl::StrCat(
       "history gate: before tests: ", base_, "..", tip_,
       ": judged the range checks, the run set, the tree checks, the "
-      "analysis of the tree and diff coverage; not judged the formal models "
-      "and AFTER; no refusal; no pass of the range, nothing recorded"));
+      "analysis of the tree and diff coverage; not judged AFTER; no refusal; "
+      "no pass of the range, nothing recorded"));
   return true;
 }
 

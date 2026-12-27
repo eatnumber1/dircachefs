@@ -13,8 +13,8 @@ Checks that:
    partial subset. The validator stages the files that trace.bzl names (the
    same chain), so it holds no list of its own.
 4. Every _tlc_test lists, in `srcs`, each module its spec EXTENDS or
-   INSTANCEs, through the whole closure, so that Bazel's rdeps of a changed
-   module finds every test to rerun (the history gate's formal stage).
+   INSTANCEs, through the whole closure, so that a changed module takes every
+   test of it out of Bazel's cache (the history gate's //:presubmit).
 """
 
 import ast
@@ -885,9 +885,9 @@ class RealChainTest(unittest.TestCase):
 
 
 class TlcClosureTest(unittest.TestCase):
-    """A model's targets list every module it needs, so that Bazel's rdeps of
-    a module is exactly the tests to rerun (tools/history_gate_main.cc, the
-    formal stage)."""
+    """A model's targets list every module it needs, so that Bazel's cache
+    serves no test of a module that changed (the history gate's
+    //:presubmit)."""
 
     MODULES = {
         "Top": "---- MODULE Top ----\nEXTENDS Mid, TLC\n====\n",
