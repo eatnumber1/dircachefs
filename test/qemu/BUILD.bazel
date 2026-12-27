@@ -3473,22 +3473,41 @@ qemu_test_matrix(
     other_size = "medium",
 )
 
-# Step 11.4 (a): the backing filesystem out of space under dcfs (its disk in
-# a healthy dm device: guest/fault_dcfs_lib.sh). vdb is 320M for mkfs.xfs.
-qemu_test_matrix(
-    name = "enospc_backing_test",
-    disks = [
-        ("vdb", "ext4", "320M"),
-        ("vdc", "ext4", "64M"),
-    ],
-    guest_script = "guest/enospc_backing.sh",
-    mem = MEM_BIG_MODULES,
-    # Step 11.4c: ASan peak 486 MiB on btrfs, 286-314 on ext4/xfs.
+# The backing filesystem out of space under dcfs.
+[qemu_cc_test(
+    name = "enospc_backing_test_" + suffix,
+    size = "small" if fstype == "ext4" else "medium",
+    srcs = ["guest/enospc_backing_test.cc"],
+    # ASan, of the shell script it replaced: a peak of 486 MiB on btrfs.
     asan_mem = 832,
-    modules = ["dm_flakey"],
-    size = "small",
-    other_size = "medium",
-)
+    data = ["//tools/base:testutil"],
+    dcfs = True,
+    disks = [fs_disk(("vdb", fstype, "320M"), journal)],
+    mem = MEM_BIG_MODULES,
+    tags = fs_tags,
+    deps = [
+        ":guest",
+        ":reclaim",
+        "//bedrock:backing_syscalls",
+        "//bedrock:status",
+        "//bedrock:syscalls",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "//bedrock/testonly:process",
+        "@absl//absl/base:nullability",
+        "@absl//absl/container:btree",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+) for suffix, fstype, journal, fs_tags in fs_variants(
+    "enospc_backing_test",
+    SUPPORTED_FILESYSTEMS,
+)]
 
 # Step 11.4 (b): the cache database's filesystem out of space, before a
 # create's phase 1, during its phase 3 and before a sync point.
@@ -3602,6 +3621,7 @@ qemu_cc_test(
 ) for name in [
     "atime_test",
     "copy_test",
+    "enospc_backing_test",
     "handles_test",
     "idle_short_test",
     "memory_test",
