@@ -3,6 +3,7 @@
   "decl": {
     "@@//": "PolyForm-Noncommercial-1.0.0",
     "@@abseil-cpp+": "Apache-2.0",
+    "@@bedrock+": "PolyForm-Noncommercial-1.0.0",
     "@@gloop+": "Apache-2.0",
     "@@googletest+": "BSD-3-Clause",
     "@@protobuf+": "BSD-3-Clause",

@@ -98,15 +98,6 @@ TEST(StyleChecksTest, EveryTargetIsAnalysed) {
   EXPECT_THAT(problems, IsEmpty()) << absl::StrJoin(problems, "\n");
 }
 
-TEST(StyleChecksTest, TheTwinMatcherListsWhatTheBackingLayerCalls) {
-  ASSERT_OK_AND_ASSIGN(const Tree &tree, OurTree());
-  ASSERT_OK_AND_ASSIGN(std::string query,
-                       ArgumentText("/thin_syscall_twin.query"));
-  std::vector<std::string> problems =
-      TwinListProblems(query, tree.found.findings);
-  EXPECT_THAT(problems, IsEmpty()) << absl::StrJoin(problems, "\n");
-}
-
 TEST(StyleChecksTest, TheRawCallMatcherHasTheNamesOfItsList) {
   ASSERT_OK_AND_ASSIGN(std::string query, ArgumentText("/raw_syscall.query"));
   ASSERT_OK_AND_ASSIGN(std::string names,

@@ -4,6 +4,7 @@
 #include "tools/kernel_pins.h"
 
 #include <cstddef>
+#include <iterator>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -396,10 +397,20 @@ TEST(IsProductSource, IsASourceOfDcfsThatIsNoTestAndNoTestonly) {
   EXPECT_FALSE(IsProductSource("dcfs/BUILD.bazel"));
 }
 
+// The sources that `variable` names, and those of bedrock.
+std::vector<std::string> SourcesOf(std::string_view variable) {
+  std::vector<std::string> paths =
+      absl::StrSplit(RequiredVariable(variable), ' ', absl::SkipEmpty());
+  std::vector<std::string> bedrock =
+      absl::StrSplit(Slurp("BEDROCK_FILES"), '\n', absl::SkipEmpty());
+  EXPECT_FALSE(bedrock.empty());
+  absl::c_move(bedrock, std::back_inserter(paths));
+  return paths;
+}
+
 TEST(RealTree, EveryPinnedCaseExistsAndRunsWithoutDcfsOnEveryKernel) {
   std::vector<PinnedCase> pins;
-  for (std::string_view path : absl::StrSplit(
-           RequiredVariable("PRODUCT_SOURCES"), ' ', absl::SkipEmpty())) {
+  for (const std::string &path : SourcesOf("PRODUCT_SOURCES")) {
     if (!IsProductSource(path)) continue;
     absl::StatusOr<std::string> text = ReadFileToString(path);
     ASSERT_TRUE(text.ok()) << path << ": " << text.status();
@@ -408,8 +419,7 @@ TEST(RealTree, EveryPinnedCaseExistsAndRunsWithoutDcfsOnEveryKernel) {
     }
   }
   absl::btree_map<std::string, std::vector<std::string>> defined;
-  for (std::string_view path : absl::StrSplit(RequiredVariable("TEST_SOURCES"),
-                                              ' ', absl::SkipEmpty())) {
+  for (const std::string &path : SourcesOf("TEST_SOURCES")) {
     absl::StatusOr<std::string> text = ReadFileToString(path);
     ASSERT_TRUE(text.ok()) << path << ": " << text.status();
     for (const std::string &name : DefinedCasesOf(*text)) {

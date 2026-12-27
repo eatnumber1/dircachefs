@@ -14,9 +14,9 @@ pointer for a number, which crux cannot.
 """
 
 load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test")
-load("//bedrock/proof:bitcode.bzl", "NOT_BUILT_NATIVELY", "bitcode", "replaced_names")
-load("//bedrock/proof:crux.bzl", "crux_module", "crux_run")
-load("//bedrock/proof:verdict_test.bzl", "plant_source", "verdict_test")
+load("@bedrock//bedrock/proof:bitcode.bzl", "NOT_BUILT_NATIVELY", "bitcode", "replaced_names")
+load("@bedrock//bedrock/proof:crux.bzl", "crux_module", "crux_run")
+load("@bedrock//bedrock/proof:verdict_test.bzl", "plant_source", "verdict_test")
 load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
 
 _INCLUDE = "#include \"dcfs/nfs4_acl.h\"\n"
@@ -35,8 +35,8 @@ def _code(name, plant):
         srcs = [":" + name + "_source"],
         hdrs = ["//dcfs:nfs4_acl.h"],
         deps = [
-            "//bedrock:span_of",
-            "//bedrock:status",
+            "@bedrock//bedrock:span_of",
+            "@bedrock//bedrock:status",
             "@absl//absl/algorithm:container",
             "@absl//absl/container:btree",
             "@absl//absl/status:status_macros",
@@ -55,7 +55,7 @@ def _run(name, source, code, defines, stubs, deps, keep = None):
         deps = [
             code,
             ":acl_common",
-            "//bedrock/proof:crucible",
+            "@bedrock//bedrock/proof:crucible",
             "@absl//absl/status:statusor",
             "@llvm-raw//:c++_proof",
         ] + deps,

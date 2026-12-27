@@ -76,9 +76,11 @@ absl::StatusOr<absl::btree_map<std::string, ShippedPin>> ReadShipped(
              << "pins.json: http_archive of " << entry.key << " in '" << name
              << "' is not true or false";
     }
-    if (pin.version.empty() || pin.repo.empty() ||
-        (pin.tag.empty() && !pin.http_archive) || pin.commit.empty() ||
-        pin.osv.empty()) {
+    // Nor has a module that git_override pins by a commit, its version, a tag.
+    bool tagged =
+        !pin.tag.empty() || pin.http_archive || pin.version == pin.commit;
+    if (pin.version.empty() || pin.repo.empty() || !tagged ||
+        pin.commit.empty() || pin.osv.empty()) {
       return InvalidArgumentErrorBuilder()
              << "pins.json: " << entry.key << " in '" << name
              << "' needs version, repo, tag, commit and osv";

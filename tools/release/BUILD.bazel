@@ -63,9 +63,9 @@ cc_binary(
     srcs = ["bundle_main.cc"],
     deps = [
         ":notices",
-        "//bedrock:syscalls",
+        "@bedrock//bedrock:syscalls",
         "//dcfs:version",
-        "//bedrock/testonly:files",
+        "@bedrock//bedrock/testonly:files",
         "@absl//absl/container:btree",
         "@absl//absl/container:flat_hash_map",
         "@absl//absl/container:flat_hash_set",
@@ -118,6 +118,7 @@ genrule(
 TEXTS = {
     "abseil-cpp/LICENSE": "@release_licences//:abseil-cpp/LICENSE",
     "debian/libc6-dev/copyright": "@release_licences//:libc6-dev/copyright",
+    "bedrock/LICENSE": "@bedrock//:LICENSE",
     "dcfs/LICENSE": "//:LICENSE",
     "glibc/COPYING.LIB": "@release_licences//:glibc/COPYING.LIB",
     "gloop/LICENSE": "@release_licences//:gloop/LICENSE",
@@ -162,7 +163,7 @@ cc_test(
     },
     deps = [
         ":notices",
-        "//bedrock/testonly:files",
+        "@bedrock//bedrock/testonly:files",
         "//tools:test_environment",
         "@absl//absl/container:flat_hash_map",
         "@absl//absl/container:flat_hash_set",
@@ -193,9 +194,9 @@ cc_test(
     target_compatible_with = BANNED_SYMBOLS_COMPATIBLE,
     deps = [
         ":versions",
-        "//bedrock:syscalls",
+        "@bedrock//bedrock:syscalls",
         "//dcfs:version",
-        "//bedrock/testonly:files",
+        "@bedrock//bedrock/testonly:files",
         "//tools:command_runner",
         "//tools:process_runner",
         "//tools:shipped_glibc",

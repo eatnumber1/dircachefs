@@ -252,6 +252,9 @@ SbomComponent TestComponent(const TestPin &pin, std::string_view name,
 // each repository.
 struct ModulePins {
   absl::btree_map<std::string, std::string> modules;
+  // The commit of each module that git_override takes from its repository: it
+  // is in no registry, so MODULE.bazel.lock does not name it.
+  absl::btree_map<std::string, std::string> overrides;
   absl::btree_map<std::string, ModuleCall> repositories;
   std::string llvm_version;
 };
@@ -265,6 +268,9 @@ ModulePins PinsOf(const std::vector<ModuleCall> &calls) {
     } else if (call.function == "http_archive" ||
                call.function == "http_file") {
       pins.repositories.insert_or_assign(call.Text("name"), call);
+    } else if (call.function == "git_override") {
+      pins.overrides.insert_or_assign(call.Text("module_name"),
+                                      call.Text("commit"));
     }
     if (call.function == "llvm_distribution") {
       RE2::FullMatch(call.Text("strip_prefix"), *kRelease, &pins.llvm_version);
@@ -321,6 +327,9 @@ absl::StatusOr<std::vector<SbomComponent>> LinkedComponents(
   }
   absl::btree_map<std::string, std::string> versions;
   ASSIGN_OR_RETURN(versions, SelectedVersions(files.lock));
+  for (const auto &[name, commit] : module.overrides) {
+    versions.insert_or_assign(name, commit);
+  }
   std::vector<SbomComponent> components;
   for (const std::string &name : linked) {
     ASSIGN_OR_RETURN(SbomComponent component,

@@ -86,12 +86,16 @@ Refusal Unreadable(std::string_view path, const absl::Status &status) {
           kRule};
 }
 
-// Adds the repositories that `calls` make.
+// Adds the repositories that `calls` make, and the modules that git_override
+// takes from their own, which are in no registry and not in the lock file.
 void AddRepositories(const std::vector<ModuleCall> &calls,
                      Providers &providers) {
   for (const ModuleCall &call : calls) {
     std::string provider = absl::StrCat("repository:", call.Text("name"));
-    if (call.function == "http_archive" || call.function == "http_file") {
+    if (call.function == "git_override") {
+      providers.names.insert(absl::StrCat("module:", call.Text("module_name")));
+    } else if (call.function == "http_archive" ||
+               call.function == "http_file") {
       providers.names.insert(std::move(provider));
     } else if (call.function == "empty_libraries") {
       providers.names.insert(provider);

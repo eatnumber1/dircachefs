@@ -132,6 +132,14 @@ TEST(ApprovedSettings, ExcusesTheObjectThatHandsOnTheEnvironment) {
   }
 }
 
+TEST(ApprovedSettings, TakesTheObjectsOfBedrockByTheirOwnPackage) {
+  EXPECT_THAT(
+      Settings({{"bedrock/a.cc", std::string(kCopy)}}, "",
+               "allow bedrock+/bedrock/_objs/a/* environ | pass-through to a "
+               "child's exec (russ, 2026-12-22): copied for a child\n"),
+      IsEmpty());
+}
+
 TEST(ApprovedSettings, RefusesAListOfSymbolsThatItCannotRead) {
   EXPECT_THAT(Settings({}, "", "ban\n"),
               ElementsAre(AllOf(

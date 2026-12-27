@@ -134,6 +134,20 @@ TEST(OneCopyOfEachLibrary, TakesAListedSecondCopyAndOneThatIsNotLinked) {
   EXPECT_THAT(Found({}), IsEmpty());
 }
 
+TEST(OneCopyOfEachLibrary, WantsARowForAModuleThatAnOverridePins) {
+  constexpr std::string_view kOverride =
+      "git_override(module_name = \"mine\", commit = \"c\", remote = "
+      "\"r\")\n";
+  EXPECT_THAT(FoundWithMore("MODULE.bazel", kOverride),
+              ElementsAre(HasSubstr("module:mine")));
+  EXPECT_THAT(
+      Found({{"MODULE.bazel", absl::StrCat(kModuleText, kOverride)},
+             {std::string(kLibraries),
+              absl::StrCat(kLibraryRows,
+                           "module:mine | mine | linked | dcfs links it\n")}}),
+      IsEmpty());
+}
+
 TEST(OneCopyOfEachLibrary, RefusesASecondLinkedCopy) {
   EXPECT_THAT(
       Found({{std::string(kExceptions), "# none\n"}}),

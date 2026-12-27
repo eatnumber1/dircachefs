@@ -142,6 +142,12 @@ TEST(ExplicitTestTier, PassesOverTheCallOfAMacroThatSetsTheTier) {
   }
 }
 
+TEST(ExplicitTestTier, PassesOverTheVerdictOfAProofWhichBedrockDefines) {
+  EXPECT_THAT(
+      Tiers({{"tools/BUILD.bazel", "verdict_test(name = 'a', of = ':b')\n"}}),
+      IsEmpty());
+}
+
 TEST(ExplicitTestTier, HoldsTheListToTheNumberOfTests) {
   constexpr std::string_view kOne = "sh_test(name = 'a', size = 'small')\n";
   std::string two = absl::StrCat(kOne, kOne);

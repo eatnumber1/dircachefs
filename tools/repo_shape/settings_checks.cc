@@ -12,6 +12,7 @@
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
+#include "absl/strings/strip.h"
 #include "re2/re2.h"
 #include "tools/banned_symbols.h"
 #include "tools/refusal.h"
@@ -25,7 +26,8 @@ namespace {
 constexpr Rule kKnobless("docs/rules/design/knobless.md");
 
 // The sources, without their suffix, that hand the environment to a child:
-// P/T, for an `environ` line of the object of target T of package P.
+// P/T, for an `environ` line of the object of target T of package P. A package
+// of bedrock's is bedrock+/P there.
 absl::btree_set<std::string> EnvironmentHanders(const DenyList &list) {
   static const absl::NoDestructor<RE2> kObjects(R"((.+)/_objs/([^/]+)/\*)");
   absl::btree_set<std::string> sources;
@@ -34,7 +36,8 @@ absl::btree_set<std::string> EnvironmentHanders(const DenyList &list) {
     std::string target;
     if (line.symbol == "environ" && line.reason.starts_with(kPassThrough) &&
         RE2::FullMatch(line.origin, *kObjects, &package, &target)) {
-      sources.insert(absl::StrCat(package, "/", target));
+      sources.insert(
+          absl::StrCat(absl::StripPrefix(package, "bedrock+/"), "/", target));
     }
   }
   return sources;

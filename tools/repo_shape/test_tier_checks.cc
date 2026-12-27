@@ -75,7 +75,9 @@ using StarlarkFiles = absl::btree_map<std::string, StarlarkNode>;
 // The names of the macros that take no size. One that is defined twice is not
 // of them if either takes a size.
 absl::btree_set<std::string> SizelessMacros(const StarlarkFiles &files) {
-  absl::btree_set<std::string> macros;
+  // bedrock's macro of a proof's verdict, whose file is not in this tree, sets
+  // the size and the timeout itself.
+  absl::btree_set<std::string> macros = {"verdict_test"};
   absl::btree_set<std::string> sized;
   for (const auto &[path, file] : files) {
     if (IsBuildFile(path)) continue;

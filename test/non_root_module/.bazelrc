@@ -5,3 +5,15 @@ common --downloader_config=../../tools/bazel_downloader.cfg
 common --lockfile_mode=off
 # No bazel-* links in the checkout.
 build --symlink_prefix=/
+
+# `--config=remote`, as in the repository's .bazelrc: BuildBuddy. Without these
+# lines a default of it in ~/.bazelrc builds here on the machine, unseen.
+common:remote --bes_results_url=https://app.buildbuddy.io/invocation/
+common:remote --bes_backend=grpcs://remote.buildbuddy.io
+common:remote --remote_cache=grpcs://remote.buildbuddy.io
+common:remote --remote_timeout=10m
+common:remote --remote_download_outputs=minimal
+common:remote --rewind_lost_inputs
+common:remote --remote_cache_compression
+common:remote --remote_executor=grpcs://remote.buildbuddy.io
+common:remote --jobs=64

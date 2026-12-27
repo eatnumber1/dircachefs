@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // SQLite, which the proofs that link this never reach: each function of its
 // that dcfs calls is a check that fails. crux-llvm cannot read SQLite's own
-// code (bedrock/proof/bitcode.bzl), and what dcfs does where a server forgets
-// a file with its last name (Context::hidden_files) refers to statements that
-// no other stub of theirs stands for. Their Context has no such files, so none
-// of it runs, which is proved here and not assumed.
+// code (@bedrock//bedrock/proof:bitcode.bzl), and what dcfs does where a server
+// forgets a file with its last name (Context::hidden_files) refers to
+// statements that no other stub of theirs stands for. Their Context has no such
+// files, so none of it runs, which is proved here and not assumed.
 //
 // Only the names are SQLite's: with other parameters than a call gives, crux
 // fails the call itself.

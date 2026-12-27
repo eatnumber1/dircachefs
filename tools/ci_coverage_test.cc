@@ -43,7 +43,7 @@ std::string Record(std::string_view file) {
 
 // Of every file the job asks for.
 std::string GoodReport() {
-  return absl::StrCat(Record("bedrock/status.cc"),
+  return absl::StrCat(Record("dcfs/hidden_names.cc"),
                       Record("dcfs/metadata_cache.cc"), Record("dcfs/main.cc"));
 }
 
@@ -133,7 +133,7 @@ TEST_F(CiCoverageTest, AReportThatPassesIsPublished) {
   EXPECT_THAT(host_.files[kGateText],
               HasSubstr("coverage_gate.sh: dcfs: lines 27/30 = 90.00%"));
   EXPECT_THAT(host_.out,
-              HasSubstr("coverage: 9 lines of bedrock/status.cc ran\n"));
+              HasSubstr("coverage: 9 lines of dcfs/hidden_names.cc ran\n"));
   EXPECT_THAT(host_.out, HasSubstr(host_.files[kGateText]));
   EXPECT_EQ(host_.err, "accelerator: fake\n");
   EXPECT_THAT(host_.directories, ElementsAre("ci-coverage"));
@@ -191,7 +191,7 @@ TEST_F(CiCoverageTest, ARiseIsAddedToTheSummaryOfAJobThatFails) {
 // A harness that stopped shipping the guests' profiles.
 TEST_F(CiCoverageTest, AReportWithoutHitsInAFileThatMustHaveThemFails) {
   for (std::string_view source :
-       {"bedrock/status.cc", "dcfs/metadata_cache.cc", "dcfs/main.cc"}) {
+       {"dcfs/hidden_names.cc", "dcfs/metadata_cache.cc", "dcfs/main.cc"}) {
     host_.files[kReportPath] =
         absl::StrReplaceAll(GoodReport(), {{Record(source), ""}});
     host_.err.clear();

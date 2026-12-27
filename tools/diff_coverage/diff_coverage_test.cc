@@ -91,8 +91,7 @@ std::string Table(std::string_view rows) {
 
 // The report of the check for a change of the lines, with those rows.
 std::string Judge(const ChangedLines &changed, std::string_view rows = "",
-                  std::vector<std::string> prefixes = {"bedrock/", "dcfs/",
-                                                       "tools/"},
+                  std::vector<std::string> prefixes = {"dcfs/", "tools/"},
                   std::string_view lcov = kReport) {
   absl::StatusOr<CoverageReport> report = ParseCoverageReport(lcov);
   absl::StatusOr<std::vector<Exemption>> exemptions =
@@ -295,9 +294,6 @@ TEST(JudgeDiffCoverageTest, AnUnknownSourceNeedsARowForItOrForEachLine) {
 
 TEST(JudgeDiffCoverageTest, WhatOnlyProofsRunNeedsNoRecord) {
   EXPECT_THAT(Judge({{"tools/parser_proof/proof_only/harness.cc",
-                      {{.number = 1, .text = "x"}}}}),
-              AllOf(HasSubstr("a source only proofs run"), EndsWith(kOk)));
-  EXPECT_THAT(Judge({{"bedrock/proof/proof_only/stubs.cc",
                       {{.number = 1, .text = "x"}}}}),
               AllOf(HasSubstr("a source only proofs run"), EndsWith(kOk)));
   EXPECT_THAT(Judge({{"tools/sqlite_proof/proof_only/heap.cc",

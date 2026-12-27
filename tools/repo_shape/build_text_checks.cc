@@ -203,9 +203,8 @@ std::vector<Refusal> NoAlpineLabels(const SourceTree &tree) {
 }
 
 std::vector<Refusal> ScanCoversCxx(const SourceTree &tree) {
-  static constexpr std::array<std::string_view, 7> kScanned = {
-      "bedrock/",  "bench/",     "dcfs/", "examples/",
-      "fusewire/", "test/qemu/", "tools/"};
+  static constexpr std::array<std::string_view, 6> kScanned = {
+      "bench/", "dcfs/", "examples/", "fusewire/", "test/qemu/", "tools/"};
   std::string_view scanned_groups = ScannedGroups(tree);
   std::vector<Refusal> refusals;
   for (const auto &[path, unused] : tree.files()) {
