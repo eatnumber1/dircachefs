@@ -286,9 +286,6 @@ def _run(
         tags = ["resources:memory:%d" % memory_mb],
     )
 
-def _verdict_test(name, run, args):
-    verdict_test(name, run, args, tags = ["slow-build"])
-
 def snapshot_proof(
         name,
         source,
@@ -323,7 +320,7 @@ def snapshot_proof(
         asserts = asserts,
         fill_locals = fill_locals,
     )
-    _verdict_test(name + "_proof_test", name, ["valid"])
+    verdict_test(name + "_proof_test", name, ["valid"])
     for side in vacuity:
         run = "%s_vacuity_%s" % (name, side)
         _run(
@@ -334,7 +331,7 @@ def snapshot_proof(
             asserts = asserts,
             fill_locals = fill_locals,
         )
-        _verdict_test(run + "_test", run, ["found", "vacuity-" + side])
+        verdict_test(run + "_test", run, ["found", "vacuity-" + side])
     for plant, what, src, old, new in plants:
         run = "%s_plant_%s" % (name, plant)
         of_sqlite = src == "@sqlite//:sqlite3.c"
@@ -382,4 +379,4 @@ def snapshot_proof(
                 asserts = asserts,
                 fill_locals = fill_locals,
             )
-        _verdict_test(run + "_canary_test", run, ["found", what])
+        verdict_test(run + "_canary_test", run, ["found", what])
