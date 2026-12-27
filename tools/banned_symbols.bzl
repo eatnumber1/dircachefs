@@ -9,6 +9,7 @@ BANNED_SYMBOLS_COMPATIBLE = select({
     "//tools/build_settings:asan_build": ["@platforms//:incompatible"],
     "//tools/build_settings:ubsan_build": ["@platforms//:incompatible"],
     "//tools/build_settings:msan_build": ["@platforms//:incompatible"],
+    "//tools/build_settings:tsan_build": ["@platforms//:incompatible"],
     "//tools/build_settings:coverage_build": ["@platforms//:incompatible"],
     "//conditions:default": [],
 })

@@ -57,7 +57,7 @@ fi
 own=
 if [[ ${command[*]} == coverage ]]; then
 	own=coverage idle=5400
-elif [[ $flags =~ \ --config=(asan|ubsan|msan)\  && -z ${GITHUB_ACTIONS:-} ]]; then
+elif [[ $flags =~ \ --config=(asan|ubsan|msan|tsan)\  && -z ${GITHUB_ACTIONS:-} ]]; then
 	own=sanitizer idle=900
 fi
 if [[ -n $own && " ${startup[*]}" != *" --output_base"* ]]; then

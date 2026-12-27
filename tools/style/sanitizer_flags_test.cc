@@ -33,13 +33,17 @@ constexpr std::string_view kStyleBzl =
     "    \"msan\": [\n"
     "        \"-fsanitize=memory\",\n"
     "    ],\n"
+    "    \"tsan\": [\n"
+    "        \"-fsanitize=thread\",\n"
+    "    ],\n"
     "}\n";
 constexpr std::string_view kStyleRc =
     "build:asan --copt -fsanitize=address\n"
     "build:asan --copt -g\n"
     "build:asan --linkopt -x\n"
     "build:ubsan --copt -fsanitize=undefined\n"
-    "build:msan --copt -fsanitize=memory\n";
+    "build:msan --copt -fsanitize=memory\n"
+    "build:tsan --copt -fsanitize=thread\n";
 
 TEST(StyleFlagProblemsTest, TheSameFlagsHaveNone) {
   EXPECT_THAT(StyleFlagProblems(kStyleBzl, kStyleRc), IsEmpty());
@@ -53,6 +57,9 @@ TEST(StyleFlagProblemsTest, NamesTheConfigurationThatDiffers) {
   EXPECT_THAT(StyleFlagProblems(
                   kStyleBzl, absl::StrCat(kStyleRc, "build:msan --copt -g\n")),
               ElementsAre(HasSubstr("[msan]")));
+  EXPECT_THAT(StyleFlagProblems(
+                  kStyleBzl, absl::StrCat(kStyleRc, "build:tsan --copt -g\n")),
+              ElementsAre(HasSubstr("[tsan]")));
 }
 
 TEST(StyleFlagProblemsTest, AFileWithNoListIsRefused) {
@@ -124,14 +131,24 @@ TEST(SanitizedTransitionProblemsTest, AFileWithNoTablesIsRefused) {
 }
 
 constexpr std::string_view kUnsanitizedBzl =
-    "_MSAN_COPTS = [\n"
-    "    \"-fsanitize=memory\",\n"
-    "    \"-g\",\n"
-    "]\n"
+    "_COPTS = {\n"
+    "    \"msan\": [\n"
+    "        \"-fsanitize=memory\",\n"
+    "        \"-g\",\n"
+    "    ],\n"
+    "    \"tsan\": [\n"
+    "        \"-fsanitize=thread\",\n"
+    "    ],\n"
+    "}\n"
     "\n"
-    "_MSAN_LINKOPTS = [\n"
-    "    \"-fsanitize=memory\",\n"
-    "]\n";
+    "_LINKOPTS = {\n"
+    "    \"msan\": [\n"
+    "        \"-fsanitize=memory\",\n"
+    "    ],\n"
+    "    \"tsan\": [\n"
+    "        \"-fsanitize=thread\",\n"
+    "    ],\n"
+    "}\n";
 constexpr std::string_view kUnsanitizedRc =
     "build:msan --strip=never\n"
     "build:msan --copt -fsanitize=memory\n"
@@ -139,7 +156,12 @@ constexpr std::string_view kUnsanitizedRc =
     "build:msan --linkopt -fsanitize=memory\n"
     "build:msan --custom_malloc=//x:y\n"
     "build:msan --//tools/build_settings:sanitizer=msan\n"
-    "test:msan --test_env=MSAN_OPTIONS=a=b\n";
+    "test:msan --test_env=MSAN_OPTIONS=a=b\n"
+    "build:tsan --strip=never\n"
+    "build:tsan --copt -fsanitize=thread\n"
+    "build:tsan --linkopt -fsanitize=thread\n"
+    "build:tsan --//tools/build_settings:sanitizer=tsan\n"
+    "test:tsan --test_env=TSAN_OPTIONS=a=b\n";
 
 TEST(UnsanitizedTransitionProblemsTest, TheSameFlagsHaveNone) {
   EXPECT_THAT(UnsanitizedTransitionProblems(kUnsanitizedBzl, kUnsanitizedRc),
@@ -150,18 +172,24 @@ TEST(UnsanitizedTransitionProblemsTest, NamesTheListThatDiffers) {
   EXPECT_THAT(UnsanitizedTransitionProblems(
                   kUnsanitizedBzl,
                   absl::StrCat(kUnsanitizedRc, "build:msan --copt -fx\n")),
-              ElementsAre(HasSubstr("_MSAN_COPTS")));
+              ElementsAre(HasSubstr("_COPTS[msan]")));
   EXPECT_THAT(UnsanitizedTransitionProblems(
                   kUnsanitizedBzl,
                   absl::StrCat(kUnsanitizedRc, "build:msan --linkopt -x\n")),
-              ElementsAre(HasSubstr("_MSAN_LINKOPTS")));
+              ElementsAre(HasSubstr("_LINKOPTS[msan]")));
+  EXPECT_THAT(UnsanitizedTransitionProblems(
+                  kUnsanitizedBzl,
+                  absl::StrCat(kUnsanitizedRc, "build:tsan --linkopt -x\n")),
+              ElementsAre(HasSubstr("_LINKOPTS[tsan]")));
 }
 
 TEST(UnsanitizedTransitionProblemsTest, NamesALineItDoesNotReproduce) {
   for (std::string_view line :
        {"build:msan --features=x", "build:msan --define=a=b",
         "test:msan --copt -DX", "common:msan --linkopt -x",
-        "coverage:msan --custom_malloc=//a:b", "test:msan --copt=-DY"}) {
+        "coverage:msan --custom_malloc=//a:b", "test:msan --copt=-DY",
+        "build:tsan --features=x", "test:tsan --copt -DX",
+        "build:tsan --//tools/build_settings:sanitizer=msan"}) {
     EXPECT_THAT(UnsanitizedTransitionProblems(
                     kUnsanitizedBzl, absl::StrCat(kUnsanitizedRc, line, "\n")),
                 ElementsAre(HasSubstr(line)));

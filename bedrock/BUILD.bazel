@@ -378,6 +378,23 @@ cc_library(
     ],
 )
 
+# The ThreadSanitizer build's fork(2), whose child has one thread
+# (tsan_fork.cc). alwayslink: it replaces the runtime's weak `fork`, which the
+# linker would otherwise be content with.
+cc_library(
+    name = "tsan_fork",
+    srcs = ["tsan_fork.cc"],
+    target_compatible_with = select({
+        "//tools/build_settings:tsan_build": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
+    deps = [
+        ":status",
+        ":syscalls",
+    ],
+    alwayslink = True,
+)
+
 # Process-control wrappers (fork, execv, waitpid, dup2, _exit): the benchmark
 # driver (bench/) and the mount.dcfs wrapper, which forks the
 # daemon and runs mount(8). The daemon itself never serves from a process it
@@ -396,7 +413,10 @@ cc_library(
       "@absl//absl/status",
       "@absl//absl/status:statusor",
       "@absl//absl/strings",
-    ],
+    ] + select({
+        "//tools/build_settings:tsan_build": [":tsan_fork"],
+        "//conditions:default": [],
+    }),
 )
 
 # A FUSE caller's ids, groups and capabilities, and its user

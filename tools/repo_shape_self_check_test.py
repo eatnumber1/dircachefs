@@ -402,11 +402,11 @@ class GuestLimitsTest(unittest.TestCase):
         self.assertEqual(1, len(found), found)
         self.assertIn("240", found[0])
 
-    def test_a_build_that_is_none_of_the_four_is_reported(self):
+    def test_a_build_that_is_none_of_those_known_is_reported(self):
         found = self.problems(
-            limits=[limits_row("//a:x_test", "short", 3.0, "tsan")])
+            limits=[limits_row("//a:x_test", "short", 3.0, "rtsan")])
         self.assertEqual(1, len(found), found)
-        self.assertIn("tsan", found[0])
+        self.assertIn("rtsan", found[0])
 
     def test_a_row_the_form_does_not_match_is_a_finding(self):
         good = limits_row("//a:x_test", "short", 3.0)

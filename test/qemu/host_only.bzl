@@ -30,6 +30,7 @@ HOST_ONLY_COMPATIBLE = select({
     own("//tools/build_settings:coverage_build"): [own("@platforms//:incompatible")],
     own("//tools/build_settings:ubsan_build"): [own("@platforms//:incompatible")],
     own("//tools/build_settings:msan_build"): [own("@platforms//:incompatible")],
+    own("//tools/build_settings:tsan_build"): [own("@platforms//:incompatible")],
     "//conditions:default": [],
 })
 
@@ -46,6 +47,7 @@ NOT_SANITIZER_COMPATIBLE = select({
     own("//tools/build_settings:asan_build"): [own("@platforms//:incompatible")],
     own("//tools/build_settings:ubsan_build"): [own("@platforms//:incompatible")],
     own("//tools/build_settings:msan_build"): [own("@platforms//:incompatible")],
+    own("//tools/build_settings:tsan_build"): [own("@platforms//:incompatible")],
     "//conditions:default": [],
 })
 
@@ -61,6 +63,7 @@ UML_COVERAGE_COMPATIBLE = select({
     own("//tools/build_settings:asan_build"): [own("@platforms//:incompatible")],
     own("//tools/build_settings:ubsan_build"): [own("@platforms//:incompatible")],
     own("//tools/build_settings:msan_build"): [own("@platforms//:incompatible")],
+    own("//tools/build_settings:tsan_build"): [own("@platforms//:incompatible")],
     "//conditions:default": [],
 })
 
@@ -68,21 +71,44 @@ UML_COVERAGE_COMPATIBLE = select({
 # (`sanitizers = True`): in `bazel coverage`, but not in coverage with a
 # sanitizer. Not in the msan build: MemorySanitizer's runtime stops at its own
 # start in a UML guest (msan_thread.cpp CHECK AddrIsInStack), which the QEMU
-# guests do not do. F4005 finds why and whether UML's stack can satisfy it.
+# guests do not do. F4005 finds why and whether UML's stack can satisfy it. Nor
+# in the tsan build, where nobody has tried one.
 UML_SANITIZED_COVERAGE_COMPATIBLE = select({
     own("//tools/build_settings:msan_build"): [own("@platforms//:incompatible")],
+    own("//tools/build_settings:tsan_build"): [own("@platforms//:incompatible")],
     own("//tools/build_settings:coverage_asan_build"): [own("@platforms//:incompatible")],
     own("//tools/build_settings:coverage_ubsan_build"): [own("@platforms//:incompatible")],
     "//conditions:default": [],
 })
 
 # The sanitizer UML targets (`sanitizers = True`) with a QEMU target: not in
-# the coverage builds, nor the msan build (UML_SANITIZED_COVERAGE_COMPATIBLE).
+# the coverage builds, nor the msan and tsan builds
+# (UML_SANITIZED_COVERAGE_COMPATIBLE).
 NOT_COVERAGE_COMPATIBLE = select({
     own("//tools/build_settings:msan_build"): [own("@platforms//:incompatible")],
+    own("//tools/build_settings:tsan_build"): [own("@platforms//:incompatible")],
     own("//tools/build_settings:coverage_build"): [own("@platforms//:incompatible")],
     own("//tools/build_settings:coverage_asan_build"): [own("@platforms//:incompatible")],
     own("//tools/build_settings:coverage_ubsan_build"): [own("@platforms//:incompatible")],
+    "//conditions:default": [],
+})
+
+# A test that needs a signal's handler to run while the call it interrupts is
+# still made. ThreadSanitizer runs a handler only once the thread next enters
+# its runtime, so such a test hangs or fails in that build.
+# kernel_facts_fuse_requests_test also starts a thread in the child of a program
+# that had several, which ThreadSanitizer ends the program for.
+HANDLER_AT_ONCE_COMPATIBLE = select({
+    own("//tools/build_settings:tsan_build"): [own("@platforms//:incompatible")],
+    "//conditions:default": [],
+})
+
+# A test that takes so long under ThreadSanitizer that a limit twice its time
+# would be an hour, for every build (guest_limits.bzl has one limit for all),
+# or, as the exhaustive tests of the SQL, some 15 minutes in each target. Each
+# runs, in one thread, code that other tests of that build run.
+SHORT_OF_TSAN_COMPATIBLE = select({
+    own("//tools/build_settings:tsan_build"): [own("@platforms//:incompatible")],
     "//conditions:default": [],
 })
 

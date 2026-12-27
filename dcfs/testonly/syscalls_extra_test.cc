@@ -137,7 +137,9 @@ TEST(SyscallsExtraTest, MadviseDontForkLeavesTheRangeOutOfAChild) {
                                       MAP_SHARED, zero, 0));
   EXPECT_EQ(StatusToErrno(MadviseDontFork(SecondByteOf(map), 1)), EINVAL);
   ASSERT_THAT(MadviseDontFork(map, kPage), IsOk());
-  ASSERT_OK_AND_ASSIGN(pid_t pid, syscalls::fork());
+  // Not fork(2): the thread that ThreadSanitizer's starts in the child may map
+  // memory in the hole.
+  ASSERT_OK_AND_ASSIGN(pid_t pid, syscalls::clone3({}));
   if (pid == 0) {
     unsigned char resident = 0;
     syscalls::_exit(
