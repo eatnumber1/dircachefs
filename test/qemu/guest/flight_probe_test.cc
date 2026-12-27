@@ -133,8 +133,10 @@ std::string ErrorLog() {
   return log.ok() ? *log : std::string("(no error_log)");
 }
 
-// Runs one rename of a file between two directories of a fresh tree while the
-// instance records, and returns its trace.
+// Runs one rename of a file `f` between two directories of a fresh tree while
+// the instance records, and returns its trace. The probe sees the whole guest,
+// whose memory sampler (mem_sampler.cc) renames a file of its own whenever it
+// takes a sample; `other` is renamed too, so that each trace has such a rename.
 absl::StatusOr<std::string> TraceOneRename(std::string_view probe,
                                            std::string_view event) {
   RETURN_IF_ERROR(NewInstance());
@@ -152,6 +154,11 @@ absl::StatusOr<std::string> TraceOneRename(std::string_view probe,
   ASSIGN_OR_RETURN(auto file, BackingOpenat(DirFd::kCwd, root + "/from_dir/f",
                                             O_CREAT | O_WRONLY, kFileMode));
   (void)file;
+  ASSIGN_OR_RETURN(auto other, BackingOpenat(DirFd::kCwd, root + "/other.new",
+                                             O_CREAT | O_WRONLY, kFileMode));
+  (void)other;
+  RETURN_IF_ERROR(BackingRenameat2(DirFd::kCwd, root + "/other.new",
+                                   DirFd::kCwd, root + "/other", 0));
   RETURN_IF_ERROR(BackingRenameat2(DirFd::kCwd, root + "/from_dir/f",
                                    DirFd::kCwd, root + "/to_dir/f", 0));
   RETURN_IF_ERROR(Write(TracefsPath("tracing_on"), "0"));
@@ -204,7 +211,8 @@ TEST(FlightProbeTest, KprobeOnVfsRenameFiresOncePerRename) {
   int hits = 0;
   for (std::string_view line : absl::StrSplit(trace, '\n')) {
     if (!line.starts_with("#") &&
-        absl::StrContains(line, "flight_probe_vfsren")) {
+        absl::StrContains(line, "flight_probe_vfsren") &&
+        absl::StrContains(line, "old=\"f\"")) {
       ++hits;
     }
   }
