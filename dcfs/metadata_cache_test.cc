@@ -4517,6 +4517,41 @@ TEST_F(MetadataCacheTest, AMutationRaisesItsRowsNeedsOrFailsWithoutBeginning) {
       << "kept what it needed";
 }
 
+// A file that a program has open for writing may be stored to with no request,
+// so its row needs the file written out, whatever the change needs itself.
+TEST_F(MetadataCacheTest, AChangeOfAFileOpenForWritingNeedsItWritten) {
+  ASSERT_OK_AND_ASSIGN(UpsertResult f, Make(30));
+  absl::flat_hash_set<int64_t> open_for_write = {f.id};
+  ctx_.open_for_write = &open_for_write;
+  InodeId ids[] = {f.id};
+  EXPECT_THAT(
+      BeginMutation(
+          ctx_, ids, [] { return absl::OkStatus(); }, DirtyNeeds::kChanged),
+      IsOk());
+  ctx_.open_for_write = nullptr;
+  EXPECT_THAT(
+      CountRows(db_, absl::StrCat("dirty WHERE needs = ",
+                                  static_cast<int>(DirtyNeeds::kWritten))),
+      IsOkAndHolds(1));
+}
+
+// A row that no sync point may clear hides none that one may, whichever way
+// it is kept.
+TEST_F(MetadataCacheTest, TheOldestDirtyRowIsFoundPastTheKeptOnes) {
+  ASSERT_OK_AND_ASSIGN(UpsertResult kept, Make(30));
+  ASSERT_OK_AND_ASSIGN(UpsertResult other, Make(31));
+  ASSERT_THAT(MarkDirty(ctx_, {{kept.id}}), IsOk());
+  ASSERT_THAT(MarkDirty(ctx_, {{other.id}}), IsOk());
+  absl::flat_hash_set<int64_t> ids = {kept.id};
+  for (auto keeping : {&Context::open_for_write, &Context::unmarked_holds}) {
+    ctx_.*keeping = &ids;
+    absl::StatusOr<OldestDirty> oldest = FindOldestDirty(ctx_);
+    ctx_.*keeping = nullptr;
+    ASSERT_THAT(oldest, IsOk());
+    EXPECT_EQ(oldest->mutation, ctx_.dirty.seq);
+  }
+}
+
 // What a start keeps of a failed write that nobody was told of: the errno only
 // if SOURCE's superblock is the one that failed. And what a written file needs
 // from then on: as much as a failed one if the daemon died, which may have
