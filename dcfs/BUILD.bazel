@@ -1344,6 +1344,7 @@ qemu_cc_test(
 # The dcfs mount's nosuid, nodev and noexec, which are the backing mount's.
 cc_library(
     name = "mount_flags",
+    visibility = ["//tools/parser_proof:__pkg__"],
     hdrs = ["mount_flags.h"],
     srcs = ["mount_flags.cc"],
     deps = [
@@ -1417,7 +1418,10 @@ cc_library(
 cc_library(
     name = "mount_dcfs",
     # //test/qemu: crashed_daemon_test names the daemon's files in /run/dcfs.
-    visibility = ["//test/qemu:__pkg__"],
+    visibility = [
+        "//test/qemu:__pkg__",
+        "//tools/parser_proof:__pkg__",
+    ],
     srcs = ["mount_dcfs.cc"],
     hdrs = ["mount_dcfs.h"],
     deps = [

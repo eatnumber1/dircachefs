@@ -21,8 +21,12 @@ def _text_run(
         stubs,
         last,
         deps,
+        flags = [],
+        rewrite = "",
+        strategy = "always-merge",
         plants = [],
-        keep = None):
+        keep = None,
+        stop_at_first = False):
     cc_library(
         name = name + "_lib",
         srcs = [source],
@@ -40,15 +44,22 @@ def _text_run(
         overrides = ["//bedrock/proof:stubs"] + stubs,
         only_needed = True,
         last = last,
+        flags = flags,
         plants = plants,
         target_compatible_with = HOST_ONLY_COMPATIBLE,
     )
-    crux_module(name + "_module", ":" + name + "_bc", extract = False)
+    crux_module(
+        name + "_module",
+        ":" + name + "_bc",
+        extract = False,
+        rewrite = rewrite,
+    )
     crux_run(
         name + "_crux",
         ":" + name + "_module",
         keep = keep,
-        strategy = "always-merge",
+        strategy = strategy,
+        stop_at_first = stop_at_first,
     )
 
 def text_proof(
@@ -61,6 +72,9 @@ def text_proof(
         defines = [],
         stubs = [],
         last = [],
+        flags = [],
+        rewrite = "",
+        strategy = "always-merge",
         deps = []):
     """A function that reads a text, proved as it is (`source` says what).
 
@@ -68,10 +82,27 @@ def text_proof(
     green only if crux finds an answer of each kind; and for each of `plants`, a
     break in `src` that crux must find: its name, what the disproved check is
     named ("memory" for a read outside the text), the text and what is put in
-    its place. `last` are the libraries that replace a stub of stubs.cc.
+    its place. `last` are the libraries that replace a stub of stubs.cc, and
+    `flags` more flags of the compiler's (bitcode.bzl), and `rewrite`
+    crux_module's (crux.bzl). `strategy` is crux_run's: split-dfs for a harness
+    whose every case is a path of its own. A run of it that is to find something
+    ends at its first find, which must then be the one named.
     """
-    _text_run(name, source, lib, defines, stubs, last, deps)
-    verdict_test(name + "_proof_test", name, ["merged"])
+    _text_run(
+        name,
+        source,
+        lib,
+        defines,
+        stubs,
+        last,
+        deps,
+        flags,
+        rewrite,
+        strategy,
+    )
+    proved = "merged" if strategy == "always-merge" else "valid"
+    verdict_test(name + "_proof_test", name, [proved])
+    stop_at_first = strategy != "always-merge"
     for side in ["accept", "refuse"]:
         run = "%s_vacuity_%s" % (name, side)
         _text_run(
@@ -82,6 +113,10 @@ def text_proof(
             stubs,
             last,
             deps,
+            flags,
+            rewrite,
+            strategy,
+            stop_at_first = stop_at_first,
         )
         verdict_test(run + "_test", run, ["found", "vacuity-" + side])
     for plant, what, old, new in plants:
@@ -105,8 +140,12 @@ def text_proof(
             stubs,
             last,
             deps,
+            flags,
+            rewrite,
+            strategy,
             [":" + run + "_plant_lib"],
             # A run that prints its whole memory for each find (crux_run).
             keep = what if what == "memory" else None,
+            stop_at_first = stop_at_first,
         )
         verdict_test(run + "_canary_test", run, ["found", what])
