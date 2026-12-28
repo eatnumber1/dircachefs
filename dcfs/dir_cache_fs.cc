@@ -3831,9 +3831,17 @@ void DirCacheFS::RefreshAfterFailure(std::span<const InodeId> parents) {
   }
 }
 
-void DirCacheFS::SettleReinstated() {
+bool DirCacheFS::HasReinstated() {
+  return removed_.identities().AnyReinstated();
+}
+
+bool DirCacheFS::SettleReinstated() {
+  return !HasReinstated() || SettleEachReinstated();
+}
+
+bool DirCacheFS::SettleEachReinstated() {
   RemovedIdentities &identities = removed_.identities();
-  if (!identities.AnyReinstated()) return;
+  bool all_read = true;
   for (InodeId id : identities.TakeReinstated()) {
     // Noted twice (a row given back, rolled back and given back again in
     // one request), and let go at the first.
@@ -3854,7 +3862,9 @@ void DirCacheFS::SettleReinstated() {
     LOG(ERROR) << "could not read whether inode " << id
                << " got its row back from its removed record: " << row.status();
     identities.NoteReinstated(id);
+    all_read = false;
   }
+  return all_read;
 }
 
 void DirCacheFS::NoteRowBack(InodeId id, const RemovedFile &removed) {
