@@ -461,7 +461,7 @@ absl::StatusOr<std::vector<UnknownRow>> ListUnknownRows(Context &, InodeId dir,
 
 // absl::StatusOr<LookupResult> as it lies in memory (RawAttr).
 struct RawLookup {
-  uintptr_t status = 0;
+  uintptr_t status = Inlined(0);
   LookupResult value = {};
 };
 RawLookup LookedUpAlone(Context &, InodeId parent,

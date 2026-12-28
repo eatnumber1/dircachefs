@@ -13119,6 +13119,7 @@ PROBE_STUBS = [
     "_ZN7bedrock15BackingFstatvfsERKNS_14FileDescriptorE",
     "_ZN4dcfs15EnsureDirectoryERNS_7ContextEl",
     "_ZN4dcfs15InvalidateInodeERNS_7ContextEl",
+    "_ZN4dcfs15ListUnknownRowsERNS_7ContextElll",
     "_ZN4dcfs16ChildrenCompleteERNS_7ContextEl",
     "_ZN4dcfs16LookupOrPopulateERNS_7ContextElNSt3__117basic_string_viewIcN" +
     "S2_11char_traitsIcEEEE",
