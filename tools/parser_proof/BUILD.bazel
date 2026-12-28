@@ -21490,6 +21490,346 @@ NAME_CALLS = {
     for name, (call, plants) in NAME_CALLS.items()
 ]
 
+cc_library(
+    name = "hidden_step_ghost",
+    hdrs = ["hidden_step_ghost.h"],
+    deps = [
+        "//dcfs:metadata_cache",
+        "@absl//absl/base:nullability",
+        "@bedrock//bedrock:credentials",
+    ],
+)
+
+cc_library(
+    name = "hidden_step_stubs",
+    srcs = [
+        "proof_only/hidden_step_stubs.cc",
+        "proof_only/runtime_stubs.cc",
+    ],
+    deps = [
+        ":hidden_step_ghost",
+        ":io_ghost",
+        "//dcfs:as_caller",
+        "//dcfs:backing",
+        "//dcfs:context",
+        "//dcfs:file_handle",
+        "//dcfs:hidden_files",
+        "//dcfs:hidden_names",
+        "//dcfs:metadata_cache",
+        "//dcfs:sqlite",
+        "@absl//absl/base:nullability",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/time",
+        "@bedrock//bedrock:backing_syscalls",
+        "@bedrock//bedrock:capability_set",
+        "@bedrock//bedrock:credentials",
+        "@bedrock//bedrock:span_of",
+        "@bedrock//bedrock:status",
+        "@bedrock//bedrock:syscalls",
+    ],
+)
+
+# What hidden_step_stubs.cc defines of dcfs's and bedrock's.
+HIDDEN_STEPS_REPLACED = LOG_STUBS + [
+    RUN_AS_CALLER,
+    "_Znwm",
+    "_ZN4dcfs10FileHandle6FromFdERKN7bedrock14FileDescriptorE",
+    "_ZN4dcfs11HiddenFiles4MakeERKNS_14HiddenNameFileEllm",
+    "_ZN4dcfs11HiddenFiles4NoteERKNS_10FileHandleENS_7sqlite310DurabilityE",
+    "_ZN4dcfs11HiddenFiles4TakeENS0_10UnreturnedERKNS_10FileHandleE",
+    "_ZN4dcfs11HiddenFiles4WaitEmRKNS_15NameInDirectoryE",
+    "_ZN4dcfs11HiddenFiles5DoubtEmNS_15NameInDirectoryE",
+    "_ZN4dcfs11HiddenFiles6RemoveEmRKNS_15NameInDirectoryE",
+    "_ZN4dcfs11HiddenFiles8DropTimeEl",
+    "_ZN4dcfs11HiddenFiles8EndDoubtEmRKNS_15NameInDirectoryE",
+    "_ZN4dcfs11HiddenFiles8GiveBackEv",
+    "_ZN4dcfs11HiddenFiles8KeepTimeEmlN4absl12lts_202608174TimeE",
+    "_ZN4dcfs15NoteMutationRowERNS_7ContextE",
+    "_ZN4dcfs16GetAttrAndHandleERNS_7ContextEl",
+    "_ZN4dcfs8OpenNodeERNS_7ContextEli",
+    "_ZN7bedrock12BackingStatxENS_5DirFdENSt3__117basic_string_viewIcNS1_11" +
+    "char_traitsIcEEEEij",
+    "_ZN7bedrock13BackingLinkatENS_5DirFdENSt3__117basic_string_viewIcNS1_1" +
+    "1char_traitsIcEEEES0_S5_i",
+    "_ZN7bedrock13BackingOpenatENS_5DirFdENSt3__117basic_string_viewIcNS1_1" +
+    "1char_traitsIcEEEEij",
+    "_ZN7bedrock15BackingUnlinkatENS_5DirFdENSt3__117basic_string_viewIcNS1" +
+    "_11char_traitsIcEEEEi",
+    "_ZN7bedrock16BackingRenameat2ENS_5DirFdENSt3__117basic_string_viewIcNS" +
+    "1_11char_traitsIcEEEES0_S5_j",
+    "_ZN7bedrock8syscalls5closeENS_14FileDescriptorE",
+    "_ZNK4dcfs11HiddenFiles11MayBeOpenByElRKNS_15NameInDirectoryE",
+    "_ZNK4dcfs11HiddenFiles8KeptTimeEm",
+]
+
+# dcfs's steps with hidden names (harness_hidden_step.cc), and the mistakes that
+# are planted in each.
+HIDDEN_STEPS = {
+    "hide": (
+        "kHide",
+        [
+            (
+                "hidden_by_dcfs_itself",
+                "as-whom",
+                "  absl::Status renamed = AsCaller(caller, [&] {\n" +
+                "    return BackingRenameat2(hidden.dir_fd, name, " +
+                "hidden.dir_fd, hidden.name, 0);\n" +
+                "  });\n",
+                "  static_cast<void>(caller);\n" +
+                "  absl::Status renamed =\n" +
+                "      BackingRenameat2(hidden.dir_fd, name, " +
+                "hidden.dir_fd, hidden.name, 0);\n",
+            ),
+            (
+                "forgotten_after_a_lost_answer",
+                "hidden-name-forgotten",
+                "  hidden_files.Doubt(hidden.file.ino, hidden_name);\n",
+                "  hidden_files.Remove(hidden.file.ino, hidden_name);\n",
+            ),
+            (
+                "the_time_not_kept",
+                "time-not-kept",
+                "  hidden_files.KeepTime(before.backing_ino, dir, " +
+                "times->mtime);\n",
+                "  static_cast<void>(dir);\n",
+            ),
+            (
+                "no_doubt_after_a_lost_answer",
+                "a-link-too-few",
+                "  hidden_files.Doubt(hidden.file.ino, hidden_name);\n",
+                "",
+            ),
+            (
+                "the_client_is_believed",
+                "believed-the-client",
+                "  RETURN_IF_ERROR(AskForNamesAgain(ctx, hidden.dir_fd));\n" +
+                "  ASSIGN_OR_RETURN(std::optional<FileHandle> there,\n" +
+                "                   HeldBy(ctx, hidden.dir_fd, " +
+                "hidden.name));\n",
+                "  ASSIGN_OR_RETURN(std::optional<FileHandle> there,\n" +
+                "                   HeldBy(ctx, hidden.dir_fd, " +
+                "hidden.name));\n",
+            ),
+            (
+                "a_note_that_a_power_loss_takes",
+                "noted-too-weakly",
+                "linked ? sqlite3::Durability::kSync\n",
+                "linked ? sqlite3::Durability::kNormal\n",
+            ),
+            (
+                "hidden_without_a_note",
+                "hidden-though-not-noted",
+                "  if (linked) return std::nullopt;\n",
+                "",
+            ),
+            (
+                "the_time_of_no_change_kept",
+                "time-of-nothing",
+                "  if (hidden.keeps_time) hidden_files.DropTime(parent);\n",
+                "",
+            ),
+            (
+                "a_time_of_before_dropped",
+                "time-of-nothing",
+                "  if (hidden.keeps_time) hidden_files.DropTime(parent);\n",
+                "  hidden_files.DropTime(parent);\n",
+            ),
+            (
+                "a_doubt_that_stays",
+                "doubted-in-vain",
+                "    hidden_files.EndDoubt(hidden.file.ino, hidden_name);\n",
+                "",
+            ),
+        ],
+    ),
+    "remove": (
+        "kRemove",
+        [
+            (
+                "no_doubt_after_an_error",
+                "a-link-too-few",
+                "    hidden_files.Doubt(ino, name);\n",
+                "",
+            ),
+            (
+                "forgotten_after_an_error",
+                "answer",
+                "    hidden_files.Doubt(ino, name);\n" +
+                "    return removed;\n",
+                "",
+            ),
+            (
+                "gone_is_an_error",
+                "gone-not-believed",
+                "!removed.ok() && ErrnoOf(removed) != ENOENT",
+                "!removed.ok()",
+            ),
+            (
+                "no_change_noted",
+                "change-not-noted",
+                "  // Their rows may be cleared from now on.\n" +
+                "  NoteMutationRow(ctx);\n",
+                "",
+            ),
+        ],
+    ),
+    "replace_linked": (
+        "kReplaceLinked",
+        [
+            (
+                "another_error_than_the_renames",
+                "errno",
+                "  return renamed;\n" +
+                "}\n" +
+                "\n" +
+                "// The name that was taken is a file's again, for good.\n",
+                "  return ErrnoToStatus(EIO, \"rename\");\n" +
+                "}\n" +
+                "\n" +
+                "// The name that was taken is a file's again, for good.\n",
+            ),
+            (
+                "a_rename_that_was_done_refused",
+                "answer",
+                "    return UnlessDone(ctx, parent, name, " +
+                "std::move(renamed));\n",
+                "    return renamed;\n",
+            ),
+            (
+                "the_last_name_removed",
+                "file-lost",
+                "  if (there.has_value() && there != " +
+                "hidden.file.handle) return absl::OkStatus();\n",
+                "",
+            ),
+            (
+                "no_link_of_an_unknown_count",
+                "file-lost",
+                "  if (!file.before.valid || file.before.st.st_nlink <= 1) {",
+                "  if (file.before.valid && file.before.st.st_nlink <= 1) {",
+            ),
+            (
+                "a_hidden_name_left_for_ever",
+                "hidden-for-ever",
+                "    hidden_files.Wait(hidden.file.ino, hidden_name);\n",
+                "",
+            ),
+        ],
+    ),
+    "replace_taken": (
+        "kReplaceTaken",
+        [
+            (
+                "a_note_that_ends_too_soon",
+                "note-ended-too-soon",
+                "  if (!is_hidden) GiveBack(hidden_files);\n",
+                "  GiveBack(hidden_files);\n",
+            ),
+            (
+                "a_rename_that_was_done_refused",
+                "answer",
+                "    if (!returned) renamed = absl::OkStatus();\n",
+                "    static_cast<void>(returned);\n",
+            ),
+            (
+                "the_other_file_replaced",
+                "another-file-replaced",
+                "  if (there.has_value()) return false;\n",
+                "",
+            ),
+        ],
+    ),
+    "replace_untaken": (
+        "kReplaceUntaken",
+        [
+            (
+                "no_link_after_a_refused_take",
+                "file-lost",
+                "  if (!file.before.valid || file.before.st.st_nlink <= 1) {",
+                "  if (!opened_by_it &&\n" +
+                "      (!file.before.valid || file.before.st.st_nlink <= 1)) {",
+            ),
+        ],
+    ),
+    "replace_taken_unknown": ("kReplaceTakenUnknown", []),
+    "replace_unnoted": (
+        "kReplaceUnnoted",
+        [
+            (
+                "taken_without_a_note",
+                "taken-unnoted",
+                "    WasNotMade(hidden_files, parent, *hidden);\n" +
+                "    return false;\n",
+                "",
+            ),
+        ],
+    ),
+    "settle": (
+        "kSettle",
+        [
+            (
+                "the_client_is_believed",
+                "believed-the-client",
+                "  RETURN_IF_ERROR(AskForNamesAgain(ctx, dir_fd));\n" +
+                "  ASSIGN_OR_RETURN(std::optional<FileHandle> " +
+                "there, HeldBy(ctx, dir_fd, name));\n" +
+                "  if (there.has_value()) return false;\n",
+                "  ASSIGN_OR_RETURN(std::optional<FileHandle> " +
+                "there, HeldBy(ctx, dir_fd, name));\n" +
+                "  if (there.has_value()) return false;\n",
+            ),
+            (
+                "a_name_not_given_back",
+                "note-ended-too-soon",
+                "  RETURN_IF_ERROR(ReturnName(ctx, hidden_files, " +
+                "*taken).status());\n",
+                "  ReturnName(ctx, hidden_files, *taken).IgnoreError();\n",
+            ),
+            (
+                "no_doubt_after_a_lost_answer",
+                "a-link-too-few",
+                "    hidden_files.Doubt(taken.ino, hidden_name);\n",
+                "",
+            ),
+        ],
+    ),
+}
+
+[
+    call_proof(
+        name = "hidden_step_" + name,
+        src = "backing.cc",
+        defines = ["STEP=" + step],
+        flags = MOVED_STRINGS_FLAGS,
+        last = [
+            ":any_heap_stub",
+            ":hidden_step_stubs",
+        ],
+        not_inlined = ["_ZN4dcfs8OpenNodeERNS_7ContextEli"],
+        plants = plants,
+        replaced = HIDDEN_STEPS_REPLACED,
+        rewrite = ANY_STACK_REWRITE,
+        source = "proof_only/harness_hidden_step.cc",
+        stubs = ["@bedrock//bedrock/proof:log_stubs"],
+        deps = [
+            ":cleared",
+            ":hidden_step_ghost",
+            ":xattr_context",
+            "//dcfs:context",
+            "//dcfs:hidden_files",
+            "//dcfs:hidden_name_notes",
+            "//dcfs:metadata_cache",
+            "//dcfs:silly_renames",
+            "@absl//absl/random:bit_gen_ref",
+            "@absl//absl/time",
+            "@bedrock//bedrock:status",
+        ],
+    )
+    for name, (step, plants) in HIDDEN_STEPS.items()
+]
+
 # The symbols that tmpfile_stubs.cc defines.
 TMPFILE_STUBS = [
     "_ZN4absl12lts_2026081718container_internal12raw_hash_setINS1_17FlatHas" +
