@@ -86,6 +86,7 @@
 #include "dcfs/testonly/dir_cache_fs_test_fixture.h"
 #include "dcfs/testonly/fs_faults.h"
 #include "dcfs/testonly/invariant_checker.h"
+#include "dcfs/testonly/list_and_probe.h"
 #include "dcfs/testonly/observers.h"
 #include "dcfs/testonly/trace_recorder.h"
 #include "gmock/gmock.h"
@@ -1850,7 +1851,7 @@ TEST_F(AtimeTest, RecoveryOfAnAtimeOnlyRowForgetsOnlyItsAttributes) {
   const uint8_t v[] = {'v'};
   ASSERT_THAT(BackingSetxattr(Path("f"), "user.k", v, 0), IsOk());
   Start();
-  ASSERT_THAT(PopulateDirectory(ctx_, kRootInode), IsOk());
+  ASSERT_THAT(ListAndProbe(ctx_, kRootInode), IsOk());
   ASSERT_THAT(SetCleanShutdown(db_, false), IsOk());  // A running daemon.
   ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
   ASSERT_EQ(Getxattr(f, "user.k").error, 0);
@@ -3072,7 +3073,7 @@ class IdmappedSourceTest : public ListingAtimeTest {
   // Takes what the test changed on the source for d's row and its names.
   void ReadAgain() {
     ASSERT_THAT(RefreshAttrs(ctx_, d_), IsOk());
-    ASSERT_THAT(PopulateDirectory(ctx_, d_), IsOk());
+    ASSERT_THAT(ListAndProbe(ctx_, d_), IsOk());
   }
 
   void TearDown() override {
@@ -3343,7 +3344,7 @@ class UnrecordableStampTest : public ListingAtimeTest {
 // the later one, so it shows once the attributes are read again.
 TEST_F(UnrecordableStampTest, AReadFromTheCacheIsStampedOnTheSource) {
   StartOverOldBoth();
-  ASSERT_THAT(PopulateDirectory(ctx_, d_), IsOk());  // It stamps nothing.
+  ASSERT_THAT(ListAndProbe(ctx_, d_), IsOk());  // It stamps nothing.
   RefuseStamps(true);
   WarningCapture capture;
   EXPECT_THAT(List(d_, false), IsOkAndHolds(Contains("f")));
@@ -3362,7 +3363,7 @@ TEST_F(UnrecordableStampTest, AReadFromTheCacheIsStampedOnTheSource) {
 // asked for no more then.
 TEST_F(UnrecordableStampTest, AnOpenDirectorysListingIsStampedOnTheSource) {
   StartOverOldBoth();
-  ASSERT_THAT(PopulateDirectory(ctx_, d_), IsOk());
+  ASSERT_THAT(ListAndProbe(ctx_, d_), IsOk());
   RefuseStamps(true);
   for (bool failed_before : {false, true}) {
     SCOPED_TRACE(failed_before);
@@ -3409,7 +3410,7 @@ TEST_F(UnrecordableStampTest, AReadlinkOfAnUnknownTargetIsStampedOnTheSource) {
 // record neither them nor the time.
 TEST_F(UnrecordableStampTest, AReadWithUnknownAttributesIsStampedOnTheSource) {
   StartOverOldBoth();
-  ASSERT_THAT(PopulateDirectory(ctx_, d_), IsOk());
+  ASSERT_THAT(ListAndProbe(ctx_, d_), IsOk());
   for (InodeId id : {d_, s_}) ASSERT_THAT(MarkAttrsUnknown(ctx_, id), IsOk());
   ASSERT_THAT(db_.Exec("PRAGMA query_only = 1"), IsOk());
   WarningCapture capture;
@@ -3425,7 +3426,7 @@ TEST_F(UnrecordableStampTest, AReadWithUnknownAttributesIsStampedOnTheSource) {
 // The attributes can be recorded, and then the time cannot.
 TEST_F(UnrecordableStampTest, AReadWhoseTimeAloneIsRefusedIsStampedToo) {
   StartOverOldBoth();
-  ASSERT_THAT(PopulateDirectory(ctx_, d_), IsOk());
+  ASSERT_THAT(ListAndProbe(ctx_, d_), IsOk());
   ASSERT_THAT(MarkAttrsUnknown(ctx_, d_), IsOk());
   RefuseStamps(true);
   EXPECT_THAT(List(d_, false), IsOkAndHolds(Contains("f")));
@@ -3437,7 +3438,7 @@ TEST_F(UnrecordableStampTest, AReadWhoseTimeAloneIsRefusedIsStampedToo) {
 // time): nothing says that the object is a directory either.
 TEST_F(UnrecordableStampTest, AListingWhoseRowCannotBeReadIsServed) {
   StartOverOldBoth();
-  ASSERT_THAT(PopulateDirectory(ctx_, d_), IsOk());
+  ASSERT_THAT(ListAndProbe(ctx_, d_), IsOk());
   ASSERT_THAT(MarkAttrsUnknown(ctx_, d_), IsOk());
   checker_->RecordViolations(true);  // The corrupt row is its finding.
   // The listing reads the row before, and the stamp begins with the clock. (So
@@ -3461,7 +3462,7 @@ TEST_F(UnrecordableStampTest, AListingWhoseRowCannotBeReadIsServed) {
 // Whether a time is due is not known: the source is left to say it.
 TEST_F(UnrecordableStampTest, AReadWithoutTheFineClockIsStampedOnTheSource) {
   StartOverOldBoth();
-  ASSERT_THAT(PopulateDirectory(ctx_, d_), IsOk());
+  ASSERT_THAT(ListAndProbe(ctx_, d_), IsOk());
   ASSERT_THAT(MarkAttrsUnknown(ctx_, d_), IsOk());
   ASSERT_THAT(db_.Exec("PRAGMA query_only = 1"), IsOk());
   constexpr absl::Duration kPastTheChange = absl::Hours(10'000);  // chosen
@@ -3499,7 +3500,7 @@ TEST_F(UnrecordableStampTest, AReadlinkThatNothingCanStampIsServed) {
 // The source cannot be read either: the listing is answered, both are said.
 TEST_F(UnrecordableStampTest, AListingThatNothingCanStampIsServed) {
   StartOverOldBoth();
-  ASSERT_THAT(PopulateDirectory(ctx_, d_), IsOk());
+  ASSERT_THAT(ListAndProbe(ctx_, d_), IsOk());
   RefuseStamps(true);
   WarningCapture capture;
   StatxFailure() = EIO;
@@ -4581,7 +4582,7 @@ class UnrecordableReadTest : public DirCacheFSTest {
     ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
     WriteFile(Path("d/a"));
     Start();
-    ASSERT_THAT(PopulateDirectory(ctx_, kRootInode), IsOk());
+    ASSERT_THAT(ListAndProbe(ctx_, kRootInode), IsOk());
     ASSERT_OK_AND_ASSIGN(f_, Id("f"));
     ASSERT_OK_AND_ASSIGN(s_, Id("s"));
     ASSERT_OK_AND_ASSIGN(d_, Id("d"));

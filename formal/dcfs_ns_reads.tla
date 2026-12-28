@@ -30,9 +30,8 @@ RDFromCode(p, r) ==
                ELSE Reply(p, r, Rep("EAGAIN", {}))
     /\ UnchangedBacking /\ UnchangedDB /\ UnchangedGuards /\ UNCHANGED stamp
 
-\* A complete listing with unknown names, as a mutation that could not record
-\* its result leaves one, or a population that ended early (FillMayEnd).
-\* Either the reply is what is known of it, with no
+\* A listing with unknown names, as a population leaves it, or a mutation that
+\* could not record its result. Either the reply is what is known of it, with no
 \* word that it is all (in the code: the known rows before the first unknown
 \* one, once the reply holds an entry; listing.tla has the order), or an
 \* unknown name is resolved alone first (ListResolves), and D is looked at
@@ -44,9 +43,9 @@ RDFromCode(p, r) ==
 \* changing between a probe and the reply, and each is looked at by itself,
 \* CanFill of its own snapshot; and dcfs has one request at a time.)
 \*
-\* So too with the names that a listing which was interrupted amid the reading
-\* of them had read (Waits): then D is not complete, and no reply is the whole.
-Waits(r) == r.attempts = 2
+\* So too with the names of the parts that were read while D is not complete
+\* (Waits: by this request, or by one before it): then no reply is the whole.
+Waits(r) == FillMayEnd /\ r.attempts \in {0, WaitingListing}
 \* The name just found gone, unless D changed since: it may be there again.
 JustGone(r) ==
     IF r.res.k = "gone" /\ CanFill(r.res.v) THEN {r.res.name}
@@ -54,22 +53,23 @@ JustGone(r) ==
 \* What the reply says of it. (known_bugs/fill_ends_part_as_all overrides it
 \* with ListRes: the reader takes it for the whole.)
 KnownPart(s) == PartRes(s)
+\* The reply of what is known.
+KnownReplyFrom(p, r) ==
+    LET all == dbCur.complete
+               /\ \A x \in DNames \ JustGone(r) : dbCur.dent[x] # Unknown
+        part == IF all THEN ListRes(Listing(dbCur))
+                ELSE KnownPart(Listing(dbCur)) IN
+    /\ all \/ Listing(dbCur) # {}
+    /\ Serve(part)
+    /\ IF r.kind = "readdir" \/ dbCur.attrValid
+       THEN Reply(p, r, Rep("ok", IF r.kind = "readdir" THEN {part}
+                                  ELSE {part, AttrRes(dbCur.attr)}))
+       ELSE Syscall(p, [r EXCEPT !.pc = "RDP_stat", !.snap = seq,
+                                 !.res = part, !.lk = None, !.cont = None])
 RDPartFrom(p, r) ==
-    /\ \/ LET all == dbCur.complete
-                      /\ \A x \in DNames \ JustGone(r) : dbCur.dent[x] # Unknown
-              part == IF all THEN ListRes(Listing(dbCur))
-                      ELSE KnownPart(Listing(dbCur)) IN
-          /\ all \/ Listing(dbCur) # {}
-          /\ IF r.kind = "readdir" \/ dbCur.attrValid
-             THEN /\ Serve(part)
-                  /\ Reply(p, r, Rep("ok", IF r.kind = "readdir" THEN {part}
-                                        ELSE {part, AttrRes(dbCur.attr)}))
-             ELSE /\ Serve(part)
-                  /\ Syscall(p, [r EXCEPT !.pc = "RDP_stat", !.snap = seq,
-                                          !.res = part])
-       \* Each name read so far is gone: the next part.
-       \/ /\ ~dbCur.complete /\ Listing(dbCur) = {}
-          /\ \A x \in DNames : dbCur.dent[x] # Unknown
+    /\ \/ KnownReplyFrom(p, r)
+       \* No name read so far is after the reader's place: the next part.
+       \/ /\ ~dbCur.complete
           /\ NoServe /\ Syscall(p, [r EXCEPT !.pc = "PD_read", !.attempts = 1])
        \/ /\ r.res.k \in {"found", "neg", "gone"} /\ dbCur.dent[r.res.name] = Unknown
           /\ JustGone(r) = {}

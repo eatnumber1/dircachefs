@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// The readings of directories' names that a request was interrupted amid, each
-// at the place where the next request goes on with it (formal/listing.tla, rule
-// 4). Without them a program whose timer is shorter than the reading of a large
-// directory would never come to the end of its listing, which natively it does:
-// an open directory keeps its place.
+// The readings of directories' names that have not come to their end, each at
+// the place where the next request goes on with it (formal/listing.tla, rule
+// 4): a request reads one part. Without them the next would begin again, and a
+// large directory's listing would never come to its end.
 #ifndef DCFS_INTERRUPTED_READINGS_H_
 #define DCFS_INTERRUPTED_READINGS_H_
 
@@ -79,12 +78,12 @@ class InterruptedReadings {
   void Leave(int64_t dir, DirectoryNames names);
   // Takes out what a request left of `dir`, if one did.
   std::optional<DirectoryNames> Take(int64_t dir);
-  // Whether a request left one of `dir`.
-  bool Holds(int64_t dir) const;
+  // The epoch at which the one that a request left of `dir` began, if one did.
+  std::optional<int64_t> EpochOf(int64_t dir) const;
   // `name` in `dir` changes. (Of a directory whose names change without end
   // and that nobody lists on, the reading is dropped at the bound too.)
   void Changed(int64_t dir, std::string_view name);
-  // `dir` is gone, forgotten or closed.
+  // `dir` is gone or forgotten.
   void Drop(int64_t dir);
 
   bool empty() const { return waiting_.empty(); }

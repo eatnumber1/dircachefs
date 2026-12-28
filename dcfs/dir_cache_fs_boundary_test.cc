@@ -64,6 +64,7 @@
 #include "dcfs/subvolume.h"
 #include "dcfs/testonly/dir_cache_fs_test_fixture.h"
 #include "dcfs/testonly/fs_faults.h"
+#include "dcfs/testonly/list_and_probe.h"
 #include "dcfs/testonly/observers.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -1059,7 +1060,7 @@ TEST_F(DirCacheFSTest, BoundaryStubIsRecordedWithItsDentry) {
   WriteFile(Path("a"));
   Start();
   FakeSubvolume("mp");
-  ASSERT_THAT(PopulateDirectory(ctx_, kRootInode), IsOk());
+  ASSERT_THAT(ListAndProbe(ctx_, kRootInode), IsOk());
   auto [first, first_entry] = Lookup(kRootInode, "mp");
   ASSERT_EQ(first.error, 0);
   ASSERT_GE(first_entry.nodeid, kSubvolumeNodeidBase);

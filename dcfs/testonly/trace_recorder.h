@@ -263,6 +263,7 @@ class TraceRecorder final : public ProtocolEvents {
     bool probe_absent = false;  // a create's probe found nothing
     bool owned = false;         // Mutation::Owns at its End
     bool interrupted = false;   // an interruption point found it interrupted
+    bool listed = false;        // a listing's: the reply's names are taken
     // A lookup's: what LookupOrPopulate answered (JSON: "neg", "refused" or
     // the object's key), for its reply line.
     std::string answer = {};
@@ -359,6 +360,11 @@ class TraceRecorder final : public ProtocolEvents {
   std::vector<Ino> MutatedDirs(const Frame &request);
   // The key of `id`'s row ("" if none).
   std::string KeyOf(Context &ctx, Ino id);
+  // A listing found its interrupt. Only one that has not taken the names of its
+  // reply has interruption points in the model. (One before its first line has
+  // none to tell of: it replies the names that are known, as it may without an
+  // interrupt.)
+  void ListingInterrupted(Context &ctx, Ino dir, Req &req);
   // The line of a listing that resolves `name` next, and a probe's.
   void ResolveLine(Context &ctx, Ino dir, std::string_view name);
   void ProbeLine(Context &ctx, Ino parent, std::string_view name,
@@ -495,7 +501,12 @@ class TraceRecorder final : public ProtocolEvents {
   // one after the other. So the lines of each wait for its own record, until
   // which it counts as unknown. One whose probe failed has none.
   std::optional<Ino> resolving_;
-  std::vector<std::pair<std::string, NameProbe>> resolves_waiting_;
+  struct WaitingResolve {
+    std::string name;
+    NameProbe probe = {};
+    bool interrupted_after = false;  // The interrupt was seen after it.
+  };
+  std::vector<WaitingResolve> resolves_waiting_;
   absl::btree_map<Ino, int64_t> parent_marks_;
   // The directory whose listing or resolve just committed (0 otherwise),
   // while After() writes the begin lines of the rows it inserted: their

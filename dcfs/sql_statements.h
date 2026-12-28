@@ -304,6 +304,10 @@ inline constexpr std::string_view kSqlNegativeDentriesToUnknown =
     "UPDATE dentries SET state = 'unknown' "
     "WHERE parent = ? AND state IN ('absent', 'refused')";
 
+inline constexpr std::string_view kSqlPositiveDentriesToUnknown =
+    "UPDATE dentries SET state = 'unknown', inode = NULL "
+    "WHERE parent = ? AND state = 'present'";
+
 inline constexpr std::string_view kSqlInvalidateAttr =
     "UPDATE inodes SET attrs_valid = 0 WHERE id = ?";
 
@@ -1077,6 +1081,7 @@ inline constexpr std::array kAllSqlStatements = {
     kSqlDeleteDentriesOfParent,
     kSqlDeleteDentry,
     kSqlNegativeDentriesToUnknown,
+    kSqlPositiveDentriesToUnknown,
     kSqlInvalidateAttr,
     kSqlInvalidateLinked,
     kSqlCountLinkOff,

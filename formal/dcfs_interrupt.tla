@@ -4,9 +4,9 @@ EXTENDS dcfs_sync
 (***************************************************************************)
 (* FUSE_INTERRUPT (Phase 22; docs/design.md, "Cancellation"): an interrupt *)
 (* arriving during a request (InterruptArrives) ends only work that the    *)
-(* request can do without, a population under way (F3068). The request     *)
-(* then gives what it has, or asks the backing filesystem for its one      *)
-(* name: no request replies EINTR, as no wait on a local disk ends for a   *)
+(* request can do without: a listing that has an entry probes no further   *)
+(* name (F3068), and replies what it has. No request replies EINTR, as no  *)
+(* wait on a local disk ends for a                                         *)
 (* signal. After the interrupt it takes at most Run(kind) more backing     *)
 (* syscalls (InterruptBound), and it eventually replies                    *)
 (* (InterruptedReplies). The interruption points and the counting of steps *)
@@ -62,33 +62,11 @@ InterruptArrives(p) ==
 \* known_bugs/interrupt_not_replied overrides it: it never replies.
 InterruptReplies == TRUE
 
-\* A population interrupted between two parts of the names. The reading waits
-\* where it is (listing.tla), and D stays incomplete. Of the names it read, one
-\* or more, each gets a row: some may be probed (on NFS) and are recorded, the
-\* others are unknown, and a listing resolves each alone as it comes to it. A
-\* readdir replies what is known, with no word that it is all (RDPartFrom).
-\* (known_bugs/interrupted_listing_goes_on overrides WaitingListing.)
-WaitingListing == 2
-PDWaitsFrom(p, r) ==
-    /\ LET ok == FillRecords(r)
-       IN \E s \in IF ok THEN SUBSET NamesRead(r) ELSE {{}} :
-          \E u \in IF ok THEN SUBSET {x \in NamesRead(r) \ s : dbCur.dent[x] = NoRow}
-                   ELSE {{}} :
-            LET new == [dbCur EXCEPT !.dent = [x \in Names |->
-                          IF x \in s THEN r.rdList[x]
-                          ELSE IF x \in u THEN Unknown ELSE dbCur.dent[x]]]
-            IN /\ ok => \E x \in NamesRead(r) : new.dent[x] # NoRow
-               /\ IF s \cup u # {} THEN Commit(new, FALSE) ELSE UnchangedDB
-               /\ NoServe
-               \* Not Then: finer than the code, so that the fairness
-               \* of another request's steps needs no order of arrival.
-               /\ Syscall(p, [r EXCEPT
-                                !.pc = "RD",
-                                !.attempts = IF ok THEN WaitingListing ELSE @,
-                                !.snap = 0, !.esnap = 0,
-                                !.nsys = RecountedAt(r, ok),
-                                !.rdList = [x \in Names |-> NoObj]])
-    /\ UnchangedBacking /\ UnchangedGuards /\ UNCHANGED stamp
+\* A listing that is interrupted before it probes its next name, with an entry:
+\* it replies what is known.
+ListingEndsFrom(p, r) ==
+    /\ KnownReplyFrom(p, r)
+    /\ UnchangedBacking /\ UnchangedDB /\ UnchangedGuards /\ UNCHANGED stamp
 
 \* Not the code: a mutation that an interrupt ends with EINTR, before its
 \* syscall or (BugInterruptAfterSyscall) after it, putting a rename's source
@@ -116,7 +94,7 @@ MutationInterrupted(p, r) ==
 \* (T_Interrupt).
 InterruptFrom(p, r) ==
     /\ InterruptReplies /\ mode = "up" /\ Free(p)
-    /\ \/ AtInterruptionPoint(r) /\ (PDEndsFrom(p, r) \/ PDWaitsFrom(p, r))
+    /\ \/ AtInterruptionPoint(r) /\ ListingEndsFrom(p, r)
        \/ MutationInterrupted(p, r)
     /\ UNCHANGED <<mode, muts, crashes, bStop>>
 

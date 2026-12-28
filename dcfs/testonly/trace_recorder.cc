@@ -518,7 +518,7 @@ TraceRecorder::State TraceRecorder::SnapshotState(Context &ctx, Ino dir) {
   if (resolving_ != dir) return out;
   for (auto &[name, value] : out.dent) {
     if (absl::c_any_of(resolves_waiting_, [&](const auto &waiting) {
-          return waiting.first == name;
+          return waiting.name == name;
         })) {
       value = "unknown";
     }
@@ -1092,7 +1092,7 @@ void TraceRecorder::ResolveProbed(Context &ctx, Ino parent,
                                   const NameProbe &probe) {
   Enter("ResolveProbed");
   if (!resolves_waiting_.empty()) {
-    resolves_waiting_.back().second = probe;
+    resolves_waiting_.back().probe = probe;
     return;
   }
   ProbeLine(ctx, parent, name, probe);
@@ -1131,9 +1131,11 @@ void TraceRecorder::ResolveCommitted(Context &ctx, Ino parent,
                                      std::string_view name,
                                      uint64_t /*snapshot*/, bool recorded) {
   Enter("ResolveCommitted");
-  if (!resolves_waiting_.empty() && resolves_waiting_.front().first == name) {
+  bool interrupted_after = false;
+  if (!resolves_waiting_.empty() && resolves_waiting_.front().name == name) {
     ResolveLine(ctx, parent, name);
-    ProbeLine(ctx, parent, name, resolves_waiting_.front().second);
+    ProbeLine(ctx, parent, name, resolves_waiting_.front().probe);
+    interrupted_after = resolves_waiting_.front().interrupted_after;
     resolves_waiting_.erase(resolves_waiting_.begin());
   }
   if (Traced(parent)) {
@@ -1143,6 +1145,7 @@ void TraceRecorder::ResolveCommitted(Context &ctx, Ino parent,
     } else {
       Emit(ctx, parent, req, "resolve_commit",
            absl::StrCat(",\"recorded\":", Bool(recorded)));
+      if (interrupted_after) Emit(ctx, parent, req, "interrupt_arrives", "");
       if (req->kind == "lookup") req->terminal = true;
     }
   }
@@ -1290,9 +1293,7 @@ void TraceRecorder::PopulateCommitted(Context &ctx, Ino dir,
     if (req == nullptr) {
       Unexplained(ctx, dir, "a listing outside a request");
     } else {
-      // An interrupted population's commit and the act on its interrupt are
-      // one step of the model (Interrupted).
-      Emit(ctx, dir, req, req->interrupted ? "interrupt" : "populate_commit",
+      Emit(ctx, dir, req, "populate_commit",
            absl::StrCat(",\"recorded\":", Bool(recorded)));
       // A lookup request's answer; a readdir checks its listing again, a
       // mutation's resolve goes on.
@@ -1318,6 +1319,7 @@ void TraceRecorder::ListingStep(Context &ctx, Ino dir, std::string_view ev,
   Req &req =
       rf->reqs.contains(dir) ? rf->reqs[dir] : Open(*rf, dir, m.req_kind);
   Emit(ctx, dir, &req, ev, fields);
+  req.listed = served;
   if (served && req.kind == "readdir") req.terminal = true;
 }
 
@@ -1325,8 +1327,13 @@ void TraceRecorder::ListChecked(Context &ctx, Ino dir, bool complete) {
   Enter("ListChecked");
   resolving_.reset();
   resolves_waiting_.clear();
+  // A listing that is not whole is of the parts that a reading, which waits,
+  // has read.
+  bool waits = complete && ctx.interrupted_readings.EpochOf(dir).has_value();
   ListingStep(ctx, dir, "list_check",
-              absl::StrCat(",\"complete\":", Bool(complete)), complete);
+              absl::StrCat(",\"complete\":", Bool(complete),
+                           waits ? ",\"waits\":true" : ""),
+              complete);
   After(ctx);
 }
 
@@ -1341,7 +1348,7 @@ void TraceRecorder::NamesReadAlone(Context &ctx, Ino dir) {
 void TraceRecorder::ListResolves(Context &ctx, Ino dir, std::string_view name) {
   Enter("ListResolves");
   if (resolving_.has_value()) {
-    resolves_waiting_.emplace_back(name, NameProbe{});
+    resolves_waiting_.push_back({.name = std::string(name)});
     return;
   }
   // The model's fill snapshot is taken after this, as after LookupDecided. (Of
@@ -2110,19 +2117,23 @@ void TraceRecorder::FileReleased(Context &ctx, Ino id, bool writable,
 
 // --- Interrupts -------------------------------------------------------------
 
+void TraceRecorder::ListingInterrupted(Context &ctx, Ino dir, Req &req) {
+  bool listing = req.kind == "readdir" || req.kind == "readdirplus";
+  if (!Traced(dir) || !listing || !req.arrived || req.listed) return;
+  if (std::exchange(req.interrupted, true)) return;
+  if (resolving_ == dir && !resolves_waiting_.empty()) {
+    // After the lines of the names that it has probed.
+    resolves_waiting_.back().interrupted_after = true;
+    return;
+  }
+  Emit(ctx, dir, &req, "interrupt_arrives", "");
+}
+
 void TraceRecorder::Interrupted(Context &ctx) {
   Enter("Interrupted");
-  // Of the innermost FUSE request (and the frames inside it), the directory
-  // requests that are at a population: only that has interruption points in the
-  // model. It records what it has, and its line is written then
-  // (PopulateCommitted). A listing with entries may stop too, but its model
-  // request has replied already, a longer one.
+  // Of the innermost FUSE request, and the frames inside it.
   for (auto &frame : std::views::reverse(frames_)) {
-    for (auto &[dir, req] : frame.reqs) {
-      if (!Traced(dir)) continue;
-      const Dir &state = dirs_.at(dir);
-      if (state.reading && state.read_slot == req.slot) req.interrupted = true;
-    }
+    for (auto &[dir, req] : frame.reqs) ListingInterrupted(ctx, dir, req);
     if (frame.kind == Frame::Kind::kRequest) break;
   }
   After(ctx);

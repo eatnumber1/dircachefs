@@ -545,7 +545,7 @@ RawLookup AnyLookup(Context &, InodeId parent, std::string_view name) __asm__(
     "_ZN4dcfs16LookupOrPopulateERNS_7ContextElNSt3__117basic_string_viewIcNS2_"
     "11char_traitsIcEEEE");
 // The name is what the backing filesystem has, or an error. What it reads
-// besides (the whole directory, PopulateDirectory) it may record or not, before
+// besides (the directory itself) it may record or not, before
 // an error too.
 RawLookup AnyLookup(Context &, InodeId parent, std::string_view name) {
   size_t at = NameOf(parent, name);

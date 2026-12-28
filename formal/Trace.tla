@@ -153,11 +153,22 @@ Stutter == UNCHANGED vars
 
 HDB == Header.db
 
+\* Whether the listing at event i read D's names to their end: then its commit
+\* completed D.
+ReadsToTheEnd(i) ==
+    LET is == {j \in DOMAIN Events :
+                 j > i /\ Events[j].ev = "populate_commit" /\ Events[j].p = Events[i].p}
+    IN /\ is # {}
+       /\ Events[CHOOSE j \in is : \A k \in is : j <= k].db.complete
 \* The first event that observes name x on the backing filesystem: a probe
-\* of it, or a listing (which observes every name). 0 if none.
-Observes(e, x) == \/ e.ev = "populate_read"
-                  \/ e.ev = "probe" /\ e.n = x
-FirstObs(x) == LET is == {i \in DOMAIN Events : Observes(Events[i], x)}
+\* of it, or a listing that has it or that read to the end (which observes every
+\* name). 0 if none.
+Observes(i, x) ==
+    LET e == Events[i] IN
+    \/ e.ev = "probe" /\ e.n = x
+    \/ /\ e.ev = "populate_read"
+       /\ (\E k \in DOMAIN e.listing : e.listing[k][1] = x) \/ ReadsToTheEnd(i)
+FirstObs(x) == LET is == {i \in DOMAIN Events : Observes(i, x)}
                IN IF is = {} THEN 0
                   ELSE CHOOSE i \in is : \A j \in is : i <= j
 \* Whether a syscall that may have changed x comes before event i.
@@ -401,28 +412,17 @@ T_PopulateRead ==
     /\ LET listed == {E.listing[k][1] : k \in DOMAIN E.listing}
            keyOf(x) == E.listing[CHOOSE k \in DOMAIN E.listing :
                                     E.listing[k][1] = x][2]
-           \* (A name not probed, as an interrupted population leaves it, is
-           \* there; which object it is nobody saw.)
+           \* (A name not probed is there; which object it is nobody saw.)
            probed == {x \in listed : keyOf(x) # "unprobed"}
-       IN /\ \A x \in Names : (x \in listed) = (ps'[P].rdList[x] # NoObj)
+       \* (A part of the names, perhaps, and none that changed since it was
+       \* read: which it had the commit says.)
+       IN /\ listed \subseteq NamesRead(ps'[P])
           /\ Matches(E, {<<ps'[P].rdList[x], keyOf(x)>> : x \in probed})
 
-\* The line of the population's read, the last before this one, has a name that
-\* was not probed: a request that was interrupted had read it, and this one
-\* brought the reading to its end.
-ReadBeforeUnprobed ==
-    LET reads == {k \in 1..(l - 1) :
-                    Events[k].ev = "populate_read" /\ Events[k].p = P}
-    IN /\ reads # {}
-       /\ LET listing == Events[CHOOSE k \in reads : \A j \in reads : j <= k].listing
-          IN \E k \in DOMAIN listing : listing[k][2] = "unprobed"
 T_PopulateCommit ==
     /\ Ev("populate_commit")
     /\ E.recorded = FillRecords(ps[P])
-    /\ \/ PopulateCommit(P)
-       \/ /\ ReadBeforeUnprobed
-          /\ At(P, "PD_commit") /\ PDEndsFrom(P, ps[P])
-          /\ UNCHANGED <<mode, muts, crashes, bStop>>
+    /\ PopulateCommit(P)
     /\ Matches(E, {})
 
 \* A readdir's arrival. A recovering start's re-read of a listing
@@ -434,16 +434,15 @@ T_PopulateCommit ==
 \* A list_check line says whether the listing was taken from the cache then
 \* (up to its first unknown name); a list_resolve line, that the unknown name
 \* E.n is resolved next.
-\* (So too a listing whose reading of the names was interrupted: it is what
-\* that had read, and D is not complete.)
+\* (So too a listing of the parts read so far: D is not complete then, but the
+\* code has a reading that waits, `waits`.)
 ListOutcome(e, p) ==
     IF e.ev = "list_resolve"
     THEN ps'[p].pc = "RN_probe" /\ ps'[p].lk = e.n
     ELSE /\ ps'[p].pc # "RN_probe"
-         /\ e.complete = (/\ \/ dbCur.complete
-                             \/ /\ ps[p].pc # "idle" /\ Waits(ps[p])
-                                /\ ps'[p].pc # "PD_read"
+         /\ e.complete = (/\ ps'[p].pc # "PD_read"
                           /\ ~(ps'[p].pc = "idle" /\ ps'[p].rep.e = "EAGAIN"))
+         /\ e.complete => dbCur.complete \/ (Has(e, "waits") /\ e.waits)
 T_ArriveReaddir ==
     /\ Ev("list_check") \/ Ev("list_resolve")
     /\ ps[P].pc = "idle"
@@ -652,23 +651,21 @@ T_SyncClearDirty ==
 T_CacheDurable ==
     /\ Ev("cache_durable") /\ MakeCacheDurable /\ Matches(E, {})
 
-\* An interruption point found the request interrupted (FUSE_INTERRUPT), at its
-\* population, which records what it has: the line is its commit's. The
-\* interrupt's arrival is that same event (CanArrive, then the act: two
-\* model steps with nothing between), unless an interrupt_arrives line
-\* came first, or an earlier population of the request.
+\* A request acts on its interrupt (FUSE_INTERRUPT). Only hand-written traces have
+\* the line: a listing that ends for one has its list_check line, after the
+\* interrupt_arrives line. The interrupt's arrival is that same event
+\* (CanArrive, then the act: two model steps with nothing between), unless an
+\* interrupt_arrives line came first.
 T_Interrupt ==
     /\ Ev("interrupt")
     /\ AtInterruptionPoint(ps[P])
-    /\ E.recorded = FillRecords(ps[P])
     /\ \/ Interrupt(P)
        \/ CanArrive(P) /\ InterruptFrom(P, ps[P])
     /\ Matches(E, {})
 
-\* Step 22.5: the interrupt became visible before the request acts on it
-\* (a mutation's, whose interrupt line waits for its End): from here on, at
-\* an interruption point the model allows only Interrupt, so a backing
-\* syscall the code takes there instead is rejected at its line.
+\* Step 22.5: an interruption point of a listing found the request interrupted:
+\* from here on, at an interruption point the model allows only Interrupt, so a
+\* name that the code probes there instead is rejected at its line.
 T_InterruptArrives ==
     Ev("interrupt_arrives") /\ InterruptArrives(P) /\ Matches(E, {})
 

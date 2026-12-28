@@ -1,4 +1,4 @@
 DCFS-TRACE t 2 {"i":2,"c":"BeginAll","ev":"begin","origin":"existing","db":{"dent":[],"complete":false,"epoch":0,"valid":true,"dirty":false,"clean":true,"durable":false,"inflight":0}}
 DCFS-TRACE t 2 {"i":3,"c":"ListChecked","ev":"list_check","p":"p1","req":{"k":"readdir","n":"","m":""},"complete":false}
-DCFS-TRACE t 2 {"i":4,"c":"PopulateRead","ev":"populate_read","p":"p1","listing":[["a","k:15.1798375443.544468809"],["b","k:16.1798375443.544468809"]],"db":{"dent":[],"complete":false,"epoch":0,"valid":true,"dirty":false,"clean":true,"durable":false,"inflight":0}}
+DCFS-TRACE t 2 {"i":4,"c":"PopulateRead","ev":"populate_read","p":"p1","listing":[["a","unprobed"],["b","unprobed"]],"db":{"dent":[],"complete":false,"epoch":0,"valid":true,"dirty":false,"clean":true,"durable":false,"inflight":0}}
 DCFS-TRACE t 2 {"i":5,"c":"PopulateCommitted","ev":"populate_commit","p":"p1","recorded":true,"db":{"dent":[["a","k:15.1798375443.544468809"],["b","unknown"]],"complete":true,"epoch":0,"valid":true,"dirty":false,"clean":true,"durable":false,"inflight":0}}

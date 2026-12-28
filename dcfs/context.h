@@ -437,7 +437,7 @@ struct Context {
   // (ResolveName).
   bool rereading = false;
   FillGuards fills = {};
-  // The directories whose names a request was interrupted amid the reading of
+  // The directories of whose names requests have read a part
   // (PopulateDirectory). MarkUnknown tells it of each name that changes.
   InterruptedReadings interrupted_readings = InterruptedReadings();
   // What the sync points follow (PeriodicSync::RunDueSyncPoint, SyncDue).

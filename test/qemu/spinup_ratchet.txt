@@ -53,6 +53,7 @@ qemu-nfs-7_3.ext4.relatime.w01-mount-fresh.nfs-GETXATTR 1
 qemu-nfs-7_3.ext4.relatime.w01-mount-fresh.nfs-LISTXATTRS 1
 qemu-nfs-7_3.ext4.relatime.w01-mount-fresh.nfs-STATFS 13
 qemu-nfs-7_3.ext4.relatime.w03-forget.nfs-ACCESS 1
+qemu-nfs-7_3.ext4.relatime.w03-forget.nfs-DELEGRETURN 8 | each directory's, which its listing's second request has now; the disk sleeps on
 qemu-nfs-7_3.ext4.relatime.w08-reclaim-pinned.nfs-ACCESS 1
 qemu-nfs-7_3.ext4.relatime.w11-forget-after-burst.flushes 1
 qemu-nfs-7_3.ext4.relatime.w11-forget-after-burst.nfs-ACCESS 1

@@ -35,6 +35,7 @@
 #include "dcfs/mount_fds.h"
 #include "dcfs/protocol_events.h"
 #include "dcfs/testonly/dir_cache_fs_test_fixture.h"
+#include "dcfs/testonly/list_and_probe.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -213,7 +214,7 @@ class DeadConnectionTest : public AtimeTest {
   // start that finds kConnection alive: f is kept for it.
   absl::StatusOr<InodeId> KeepAHeldFile() {
     Start();
-    RETURN_IF_ERROR(PopulateDirectory(ctx_, kRootInode).status());
+    RETURN_IF_ERROR(ListAndProbe(ctx_, kRootInode));
     ASSIGN_OR_RETURN(InodeId f, Id("f"));
     if (Open(f, O_RDONLY).first.error != 0) {
       return absl::InternalError("the open failed");
