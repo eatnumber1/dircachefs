@@ -160,7 +160,7 @@ void Write(std::span<char> buffer, size_t &at, std::string_view name) {
 // The linker resolves this name, as the symbol it overrides.
 // NOLINTBEGIN(misc-use-internal-linkage)
 absl::Status CloseSysfs(int *absl_nonnull fd) __asm__(
-    "_ZN7bedrock8syscalls5closeENS_14FileDescriptorE");
+    "_ZN7bedrock8syscalls5closeEONS_14FileDescriptorE");
 absl::Status CloseSysfs(int *absl_nonnull fd) {
   if (*fd >= 0) --g_sysfs.open;
   *fd = -1;

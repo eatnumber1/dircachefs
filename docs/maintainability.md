@@ -762,7 +762,7 @@ weight the review of risky code. The dead-code category (5) is why a
 - **Contracts cite their source where they are written.** A claim about what
   the backing, the kernel or POSIX promises cites POSIX text, a man page, or
   the kernel code path. A kernel citation follows
-  [how to cite the kernel](/docs/rules/style/kernel-citation-form.md). A
+  [how to cite the kernel](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/kernel-citation-form.md). A
   native differential test (the same operation with dcfs out of the loop) backs
   a claim wherever one can be measured. The kernel source is pinned
   (`@bedrock//third_party/linux`), so a citation can be checked against that

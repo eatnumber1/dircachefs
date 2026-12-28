@@ -13,7 +13,7 @@ op/getattr 1195796
 op/create 52060815
 op/write4k 9521737
 op/fsync 212387
-op/readdir100 163080592
+op/readdir100 82444216
 op/rename 60063724
 op/unlink 44834934
 op/release 7780882
@@ -118,26 +118,26 @@ fn/fsync	5020	absl::lts_20260817::container_internal::raw_hash_set<absl::lts_202
 fn/fsync	5000	dcfs::DirCacheFS::Fsync(dcfs::FuseRequest&, long, dcfs::FsyncRequest const&)
 fn/fsync	4837	absl::lts_20260817::Duration::operator-=(absl::lts_20260817::Duration)
 fn/fsync	4500	dcfs::(anonymous namespace)::DecodeBody(dcfs::(anonymous namespace)::ArgReader&, unsigned int)
-fn/readdir100	29705145	sqlite3VdbeExec
+fn/readdir100	29713945	sqlite3VdbeExec
 fn/readdir100	11710350	sqlite3_column_int64
-fn/readdir100	8348845	_int_malloc
-fn/readdir100	5274466	sqlite3VdbeSerialGet
-fn/readdir100	5098800	sqlite3RunParser
-fn/readdir100	4217856	pthread_mutex_lock
-fn/readdir100	4150444	free
-fn/readdir100	4129229	__memcpy_avx_unaligned_erms
-fn/readdir100	3592800	yy_reduce
-fn/readdir100	3473600	resolveExprStep
-fn/readdir100	3296861	sqlite3Malloc
+fn/readdir100	5269566	sqlite3VdbeSerialGet
+fn/readdir100	3225512	__memcpy_avx_unaligned_erms
 fn/readdir100	3007200	sqlite3_column_type
-fn/readdir100	2899776	__pthread_mutex_unlock_usercnt
-fn/readdir100	2655682	malloc
-fn/readdir100	2216714	_int_free_chunk
-fn/readdir100	2199522	malloc_consolidate
-fn/readdir100	2013033	sqlite3DbNNFreeNN
-fn/readdir100	1958600	sqlite3GetToken
-fn/readdir100	1591200	dcfs::(anonymous namespace)::DecodeAttr(dcfs::sqlite3::Statement&, int, dcfs::CachedAttr&)
+fn/readdir100	1591200	dcfs::(anonymous namespace)::DecodeAttr(bedrock::sqlite3::Statement&, int, dcfs::CachedAttr&)
 fn/readdir100	1487400	sqlite3VdbeIdxRowid
+fn/readdir100	1351600	absl::lts_20260817::Status absl::lts_20260817::functional_internal::InvokeObject<dcfs::ListDir(dcfs::Context&, long, long, absl::lts_20260817::FunctionRef<absl::lts_20260817::StatusOr<bool> (std::__1:...
+fn/readdir100	1243441	sqlite3BtreeTableMoveto
+fn/readdir100	1162800	dcfs::(anonymous namespace)::ReadTime(bedrock::sqlite3::Statement&, int)
+fn/readdir100	1060800	absl::lts_20260817::Duration::operator+=(absl::lts_20260817::Duration)
+fn/readdir100	1039054	__strlen_avx2
+fn/readdir100	1027272	btreeParseCellPtr
+fn/readdir100	1020000	dcfs::(anonymous namespace)::ReadTimes(bedrock::sqlite3::Statement&, int)
+fn/readdir100	1020000	dcfs::FromTimespec(timespec const&)
+fn/readdir100	962800	absl::lts_20260817::StatusOr<bool> absl::lts_20260817::functional_internal::InvokeObject<dcfs::DirCacheFS::ListKnown(long, long, long, unsigned long, absl::lts_20260817::FunctionRef<unsigned long (std...
+fn/readdir100	827700	sqlite3VdbeRecordCompareWithSkip
+fn/readdir100	817919	getCellInfo
+fn/readdir100	680183	sqlite3_step
+fn/readdir100	675200	sqlite3BtreeNext
 fn/rename	7565528	sqlite3VdbeExec
 fn/rename	6784852	__memset_avx2_unaligned_erms
 fn/rename	3199586	walChecksumBytes

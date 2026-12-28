@@ -106,7 +106,7 @@ RawFd MakeNumberedFd(XattrFd fd) __asm__("_ZN4dcfs10NumberedFdEm");
 RawFd MakeNumberedFd(XattrFd fd) { return RawFd(static_cast<int>(fd)); }
 
 absl::Status CloseNumbered(int *absl_nonnull fd) __asm__(
-    "_ZN7bedrock8syscalls5closeENS_14FileDescriptorE");
+    "_ZN7bedrock8syscalls5closeEONS_14FileDescriptorE");
 absl::Status CloseNumbered(int *absl_nonnull fd) {
   bool &closed = g_xattr_change.closed[static_cast<size_t>(*fd)];
   Check(!closed, "closed-twice");

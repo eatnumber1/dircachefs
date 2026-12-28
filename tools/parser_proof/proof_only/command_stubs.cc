@@ -64,7 +64,7 @@ std::string StatsPrometheus(std::string_view mountpoint, const Stats &stats) {
 // NOLINTBEGIN(misc-use-internal-linkage): the linker resolves these names, as
 // the symbols they override (the `__asm__` of each).
 absl::Status CloseMount(int *absl_nonnull fd) __asm__(
-    "_ZN7bedrock8syscalls5closeENS_14FileDescriptorE");
+    "_ZN7bedrock8syscalls5closeEONS_14FileDescriptorE");
 absl::Status CloseMount(int *absl_nonnull fd) {
   if (*fd == kMount) g_command.open = false;
   *fd = -1;

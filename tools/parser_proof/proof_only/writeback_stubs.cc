@@ -69,7 +69,7 @@ bool Fails() { return g_writeback.calls++ == g_writeback.fails; }
 
 // Its argument stops owning the number (bedrock/syscalls.h).
 absl::Status CloseFd(int &fd) __asm__(
-    "_ZN7bedrock8syscalls5closeENS_14FileDescriptorE");
+    "_ZN7bedrock8syscalls5closeEONS_14FileDescriptorE");
 absl::Status CloseFd(int &fd) {
   fd = -1;
   return absl::OkStatus();

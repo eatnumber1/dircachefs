@@ -217,7 +217,7 @@ RawFd Reopen(const int &fd, int flags) {
 }
 // Its argument stops owning the number (bedrock/syscalls.h).
 absl::Status CloseFd(int &fd) __asm__(
-    "_ZN7bedrock8syscalls5closeENS_14FileDescriptorE");
+    "_ZN7bedrock8syscalls5closeEONS_14FileDescriptorE");
 absl::Status CloseFd(int &fd) {
   CheckIsOpen(fd);
   --g_open.kernel.open;

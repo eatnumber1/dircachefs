@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The graph half of the check of the kernel facts the code cites (row F4066,
-// docs/rules/style/kernel-citation-form.md): a comment of a product source
+// docs/rules/style/kernel-fact-pins.md): a comment of a product source
 // that says `Pinned: Suite.Case` rests on a case that exists, that runs
 // without dcfs (no test target that holds it reaches a label of
 // tools/kernel_fact_dcfs.txt, by any edge of //tools:test_graph), and that

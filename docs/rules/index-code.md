@@ -73,9 +73,6 @@ indexes to read for which task.
   `except Exception` or a narrower handler reaches is a finding (Main's reading
   of russ's "Add the rule", 2026-11-18, message 677). [style
   5](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/python-release-on-error.md)
-- No timers in the codebase (russ, 2026-10-09: "Timers are inherently
-  brittle."): wait on the event. [style
-  1.11](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/no-timers.md)
 - While working anything goes, but what is submitted obeys the rules (russ,
   2026-10-11). [style
   1.11](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/anything-goes-while-working.md)

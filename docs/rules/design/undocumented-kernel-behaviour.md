@@ -41,7 +41,7 @@ requirement each would cost, and the case that pins the behaviour, named
 as `test/qemu/guest/kernel_facts_test.cc:CASE` ([kernel invariants are
 pinned](/docs/rules/style/kernel-invariants-pinned.md); the case cites
 the kernel as [how to cite the
-kernel](/docs/rules/style/kernel-citation-form.md) says). The check that
+kernel](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/kernel-citation-form.md) says). The check that
 each such paragraph names a case that exists is row F1291. Paragraphs
 that relied on one before this rule, such as the sync point's fsync of a
 source's root ("Sync points", `docs/design.md`), are brought under it by

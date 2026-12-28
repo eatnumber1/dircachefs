@@ -35,3 +35,8 @@ _ZN7bedrock12BackingFstatERKNS_14FileDescriptorE
 _ZN7bedrock13BackingPwriteERKNS_14FileDescriptorEPKvml
 _ZN7bedrock15BackingPwritev2ERKNS_14FileDescriptorENSt3__14spanIK5iovecLm18446744073709551615EEEli
 _ZN7bedrock8syscalls5_ExitEi
+
+# The engine's stubs.cc: the end of the output stream. bedrock's list has these
+# two from 40735c5 on; they go from here when the pin passes it.
+_ZNSt3__113basic_ostreamIcNS_11char_traitsIcEEED2Ev
+_ZNSt3__19basic_iosIcNS_11char_traitsIcEEED2Ev
