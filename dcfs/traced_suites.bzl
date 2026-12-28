@@ -17,7 +17,11 @@ DIR_CACHE_FS_TRACED_SUITES = [
 # suites above. A trace in any other file but dir_cache_fs_test.cc fails its
 # test, so none is left out.
 DIR_CACHE_FS_TRACED_SUBJECTS = [
+    "listing",
     "open",
+    "relink",
     "restart",
+    "start",
+    "sweep",
     "times",
 ]
