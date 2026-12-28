@@ -68,8 +68,10 @@ The calls on extended attributes: `getxattr`, `setxattr`, `removexattr` and
 name of each namespace, on which objects, which sizes and names are refused, and
 the order in which the kernel looks. What a file system then does with an xattr
 is the glue's, after the manual pages, and not proved.
-`harness_xattr_calls.cc` says what is proved, and `xattrs.bzl` has the runs. No
-proof of dcfs uses these stand-ins yet either.
+`harness_xattr_calls.cc` says what is proved, and `xattrs.bzl` has the runs.
+`harness_xattr_steps.cc` in `tools/parser_proof/proof_only` proves that the
+stubs of dcfs's reads and changes of xattrs (`xattr_stubs.cc`,
+`xattr_change_stubs.cc`) answer and leave what these do.
 
 The calls that change attributes: `fchmodat2`, `fchownat`, `utimensat`,
 `truncate` and `ftruncate`, on the same releases. The stand-ins say who may
