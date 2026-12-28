@@ -391,11 +391,13 @@ absl::StatusOr<InitChoice> DirCacheFS::Init(const InitOffer &offer) {
   auto page_size = static_cast<uint32_t>(syscalls::page_size());
   // The clone keeps the rule for access times that it had at the start.
   // Pinned: CloneFactsTest.ARemountsAccessTimeRuleDoesNotReachTheClone
+  bool acls = HasPosixAcls(ctx_);
   ASSIGN_OR_RETURN(
       InitChoice choice,
       ChooseInit(offer, declared, page_size,
                  ctx_.atime == AtimePolicy::kNever ? SymlinkRereads::kKernel
-                                                   : SymlinkRereads::kDcfs));
+                                                   : SymlinkRereads::kDcfs,
+                 acls ? PosixAcls::kKernel : PosixAcls::kNobody));
   // ChooseInit names a stack depth exactly when it grants passthrough.
   bool passthrough = choice.limits.max_stack_depth != 0;
 
@@ -407,8 +409,9 @@ absl::StatusOr<InitChoice> DirCacheFS::Init(const InitOffer &offer) {
       << "; FUSE_PASSTHROUGH "
       << (passthrough ? "granted" : "NOT granted (not offered)")
       << ", backing stack depth " << backing << " declared as " << declared
-      << "; FUSE_POSIX_ACL, FUSE_DONT_MASK and FUSE_HANDLE_KILLPRIV_V2 "
-         "granted"
+      << "; FUSE_POSIX_ACL "
+      << (acls ? "granted" : "NOT granted (the source's mount has no ACLs)")
+      << "; FUSE_DONT_MASK and FUSE_HANDLE_KILLPRIV_V2 granted"
       << "; FUSE_ATOMIC_O_TRUNC, FUSE_OVER_IO_URING and FUSE_SPLICE_READ "
          "intentionally not granted";
   return choice;
@@ -6192,13 +6195,6 @@ namespace {
 // Pinned: BackingCallsFactsTest.OnlyAUsersXattrNeedsTheRightToReadTheObject
 bool IsUserXattr(std::string_view name) { return name.starts_with("user."); }
 
-// Whether the source's mount has no support for xattr `name` at all.
-bool IsUnsupportedXattr(const Context &ctx, std::string_view name) {
-  return absl::c_any_of(ctx.unsupported_xattrs, [name](std::string_view kind) {
-    return kind.ends_with('.') ? name.starts_with(kind) : name == kind;
-  });
-}
-
 }  // namespace
 
 absl::Status DirCacheFS::ReplyAcl(FuseRequest &req, InodeId id, size_t size,
@@ -6253,6 +6249,12 @@ absl::Status DirCacheFS::Getxattr(FuseRequest &req, InodeId id,
   // A stub has no xattrs (the kernel asks for its ACLs when checking
   // permissions on it: none, so its mode decides).
   if (IsStub(id)) return req.ReplyErrno(ENODATA);
+  bool derived = IsDerivedXattr(ctx_.filesystem, name);
+  if (!derived) {
+    // Before the cache, which keeps no row for what no object can have.
+    ASSIGN_OR_RETURN(int error, ErrnoWithoutXattrHandler(ctx_, name));
+    if (error != 0) return req.ReplyErrno(error);
+  }
   // The kernel keeps an ACL with the inode, whatever its attributes' timeout:
   // dropped before the reply, which it then does not keep.
   // Pinned: FuseAclTest.AnAclIsKeptUnlessInvalidatedWhileItIsRead
@@ -6262,18 +6264,11 @@ absl::Status DirCacheFS::Getxattr(FuseRequest &req, InodeId id,
   if (ctx_.filesystem.nfs4_acls && name == kAclAccessXattr) {
     return ReplyAcl(req, id, size, row.attr.st.st_mode);
   }
-  if (IsUserXattr(name) && !IsUnsupportedXattr(ctx_, name)) {
-    RETURN_IF_ERROR(AskToRead(req, id, row.attr));
-  }
-  if (IsDerivedXattr(ctx_.filesystem, name)) {
-    return ReplyDerivedXattr(req, id, name, size);
-  }
+  if (IsUserXattr(name)) RETURN_IF_ERROR(AskToRead(req, id, row.attr));
+  if (derived) return ReplyDerivedXattr(req, id, name, size);
   ASSIGN_OR_RETURN(std::optional<XattrBytes> read,
                    ReadKnownXattr(id, name, size));
-  if (!read.has_value()) {
-    return req.ReplyErrno(IsUnsupportedXattr(ctx_, name) ? EOPNOTSUPP
-                                                         : ENODATA);
-  }
+  if (!read.has_value()) return req.ReplyErrno(ENODATA);
   return ReplyXattr(req, size, read->length, read->bytes);
 }
 

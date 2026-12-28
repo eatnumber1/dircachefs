@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "absl/base/nullability.h"
 #include "absl/functional/function_ref.h"
@@ -19,6 +20,7 @@
 #include "bedrock/backing_syscalls.h"
 #include "bedrock/fd.h"
 #include "bedrock/ioctl_requests.h"  // IWYU pragma: keep
+#include "dcfs/backing.h"
 #include "dcfs/backing_filesystem.h"
 #include "dcfs/context.h"
 #include "dcfs/device_id.h"
@@ -60,6 +62,12 @@ BackingFilesystem BackingFilesystemFor(int64_t, std::string_view) {
           .sync_scheme = g_durable.scheme,
           .syncfs_leaves_commits = g_durable.syncfs_leaves_commits,
           .has_own_choices = Either("own-choices")};
+}
+// None: nothing here reads the list.
+absl::StatusOr<std::vector<std::string>> UnsupportedXattrs(
+    const BackingFilesystem &, const FileDescriptor &) {
+  if (Either("unsupported-xattrs")) return AnyErrno();
+  return std::vector<std::string>();
 }
 void AskHowToSync(int64_t, const FileDescriptor &, BackingFilesystem &) {}
 // A line of the log.

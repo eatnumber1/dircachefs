@@ -657,6 +657,22 @@ not do. The [manual](manual.md) says how to run it.
   on the backing filesystem itself; ext4 cannot, unless it was made with
   `ea_inode` (`test/qemu/guest/caller_capabilities_test.cc`:
   `AnAclLongerThanAPageIsE2bigOnlyThroughDcfs`).
+- **On a source mounted without ACLs, setting an ACL fails with another
+  error.** Of ext4, xfs and btrfs only btrfs has such a mount (`noacl`).
+  Natively each change of an ACL is `EOPNOTSUPP` there. The kernel takes every
+  FUSE mount for one with ACLs, so it first checks the object and the caller,
+  and answers by itself: `EPERM` to one who is not the owner, `EACCES` for a
+  default ACL on a file, and success for the removal of one, which changes
+  nothing. Any other change of an ACL gets the `EOPNOTSUPP`
+  (`test/qemu/guest/xattr_errors_test.cc`). The fix is entry 17 of the
+  [kernel patches list](plan/notes/kernel-patches.md).
+- **Whether the source has ACLs is asked once, at the start.** A remount of a
+  btrfs can turn them on or off while dcfs runs: one that does not repeat
+  `noacl` turns them on (by reading, Linux 6.18: `btrfs_init_fs_context` and
+  `btrfs_reconfigure` in `fs/btrfs/super.c`). dcfs does not see it. Where they
+  were off it goes on answering `EOPNOTSUPP` for them, and the kernel checks
+  permissions by the mode alone, so an entry of an ACL that denies access is
+  not obeyed. Restart dcfs after such a remount.
 - **A program refused by fanotify or by a security module on the backing
   sees `EIO`.** The kernel opens the backing file itself for each open of a
   file through dcfs, and answers any failure of that with `EIO`, not with

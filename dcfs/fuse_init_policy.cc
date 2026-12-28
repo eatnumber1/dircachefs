@@ -23,7 +23,8 @@ constexpr uint32_t kPagesWithoutMaxPages = 32;
 absl::StatusOr<InitChoice> ChooseInit(const InitOffer &offer,
                                       uint32_t max_backing_stack_depth,
                                       uint32_t page_size,
-                                      SymlinkRereads symlink_rereads) {
+                                      SymlinkRereads symlink_rereads,
+                                      PosixAcls posix_acls) {
   InitChoice choice = {.grants = InitGrants(offer), .limits = {}};
   // Required: DirCacheFS::Init's comment says why each is.
   for (auto [flag, name] :
@@ -31,6 +32,13 @@ absl::StatusOr<InitChoice> ChooseInit(const InitOffer &offer,
         std::pair{InitFlag::kDontMask, std::string_view("FUSE_DONT_MASK")},
         std::pair{InitFlag::kHandleKillprivV2,
                   std::string_view("FUSE_HANDLE_KILLPRIV_V2")}}) {
+    // With the flag the kernel answers for an ACL that is not there itself,
+    // ENODATA, and asks for one at each check of a group's rights.
+    // Read, not pinned: fs/posix_acl.c:vfs_get_acl, fs/fuse/acl.c (Linux
+    // v6.18). xattr_errors_test shows the first through dcfs.
+    if (flag == InitFlag::kPosixAcl && posix_acls == PosixAcls::kNobody) {
+      continue;
+    }
     if (!choice.grants.Grant(flag)) {
       return FailedPreconditionErrorBuilder()
              << "The kernel does not offer " << name
