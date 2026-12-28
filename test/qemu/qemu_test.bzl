@@ -236,7 +236,7 @@ def scripts_cpio(script, ram_disks, systemd, helpers):
             srcs = [":" + name + ".cpio"],
             outs = [name + ".cpio.gz"],
             cmd = "gzip -n -1 <$< >$@",
-            visibility = [own("//examples/loopback:__pkg__")],
+            visibility = ["//visibility:public"],
         )
     return ":" + name + ".cpio.gz"
 
