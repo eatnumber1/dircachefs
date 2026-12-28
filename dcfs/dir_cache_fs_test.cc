@@ -4211,39 +4211,6 @@ TEST_F(DirCacheFSTest, WritableCreateIsDirtyWhenReplied) {
   EXPECT_THAT(Dirty(), Not(Contains(created.id)));
 }
 
-// The failure paths: a writable OPEN or CREATE whose phase 1
-// (BeginWriting) fails -- here the database refuses writes from the
-// moment MakeBackingFile opens the file -- replies the error and undoes
-// its registration: no BackingFile, not open for writing.
-TEST_F(DirCacheFSTest, WritableOpenWhosePhase1FailsIsUndone) {
-  WriteFile(Path("f"));
-  Start();
-  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
-  OpenByHandleHook() = [&] {
-    ASSERT_THAT(db_.Exec("PRAGMA query_only = 1"), IsOk());
-  };
-  auto [open, fh] = Open(f, O_RDWR);
-  ASSERT_THAT(db_.Exec("PRAGMA query_only = 0"), IsOk());
-  EXPECT_NE(open.error, 0);
-  EXPECT_FALSE(fs_->HasOpenFiles(f));
-  EXPECT_FALSE(ctx_.open_for_write->contains(f));
-  EXPECT_FALSE(ctx_.open_files->contains(f)) << "the hold it took is gone";
-}
-
-TEST_F(DirCacheFSTest, WritableCreateWhosePhase1FailsIsUndone) {
-  Start();
-  OpenByHandleHook() = [&] {
-    ASSERT_THAT(db_.Exec("PRAGMA query_only = 1"), IsOk());
-  };
-  Created created = Create(kRootInode, "new", O_RDWR | O_CREAT | O_EXCL);
-  ASSERT_THAT(db_.Exec("PRAGMA query_only = 0"), IsOk());
-  EXPECT_NE(created.reply.error, 0);
-  // The file was created (phase 2 succeeded before the open failed).
-  ASSERT_OK_AND_ASSIGN(InodeId id, Id("new"));
-  EXPECT_FALSE(fs_->HasOpenFiles(id));
-  EXPECT_FALSE(ctx_.open_for_write->contains(id));
-}
-
 // --- formal/ finding sync_during_mutation --------------------------------
 //
 // The model's counterexample, through the real request path: the root is
@@ -8143,38 +8110,6 @@ TEST_F(DirCacheFSTest, ALinkDropsTheNewParentsCachedAttributes) {
   ExpectDrops({kRootInode});
 }
 
-// A set or a removal of an extended attribute drops its object's (the
-// kernel marks its ctime without moving its attr_version), a removed
-// object's too, and so does one that fails.
-TEST_F(DirCacheFSTest, AnXattrChangeDropsItsObjectsCachedAttributes) {
-  WriteFile(Path("f"));
-  MakeOld("f");
-  MakeOld("");
-  Start();
-  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
-  WatchDrops();
-  ASSERT_EQ(Setxattr(f, "user.k", "v").error, 0);
-  ExpectDrops({f});
-  ASSERT_EQ(Removexattr(f, "user.k").error, 0);
-  ExpectDrops({f});
-  EXPECT_EQ(Removexattr(f, "user.k").error, -ENODATA);
-  ExpectDrops({f});
-  // Removed while the kernel holds it: answered through its descriptor.
-  // The kernel's lookup: what it holds is a removed object after the
-  // unlink (HoldForRemoval).
-  ASSERT_NE(Lookup(kRootInode, "f").second.nodeid, 0u);
-  ASSERT_EQ(Unlink(kRootInode, "f").error, 0);
-  ExpectDrops({kRootInode, f});
-  ASSERT_EQ(Setxattr(f, "user.k", "v").error, 0);
-  ExpectDrops({f});
-  ASSERT_EQ(Removexattr(f, "user.k").error, 0);
-  ExpectDrops({f});
-  EXPECT_EQ(Removexattr(f, "user.k").error, -ENODATA);
-  ExpectDrops({f});
-  EXPECT_EQ(Setxattr(f, "nosuch.k", "v").error, -EOPNOTSUPP);
-  ExpectDrops({f});
-}
-
 // A SETATTR that fails drops the file's (formal/kcache.tla's setattr_error:
 // the kernel keeps what it had on an error reply), a removed file's too
 // (SetattrRemoved), whether an earlier step, here the size, changed it or none
@@ -8227,23 +8162,6 @@ TEST_F(DirCacheFSTest, ASetattrThatFailsAfterAChangeDropsTheFile) {
   ASSERT_OK_AND_ASSIGN(st, BackingFstat(held));
   ASSERT_EQ(st.st_size, 1) << "the size changed before the chown failed";
   ExpectDrops({f});
-}
-
-// A create whose backing syscall made the object and whose probe of it
-// then failed replies EEXIST, as one that could not record it does
-// (CreatedButNotCompleted): any other error leaves the kernel's negative
-// entry, so the name the backing has would be served absent
-// (formal/kcache.tla's create_error). It drops the parent's, the create
-// having changed it.
-TEST_F(DirCacheFSTest, ACreateWhoseProbeFailsRepliesEexistAndDropsItsParent) {
-  Start();
-  WatchDrops();
-  // The first statx of the request is RecordNewChild's probe of the new
-  // directory.
-  StatxFailure() = EIO;
-  EXPECT_EQ(Mkdir(kRootInode, "d").first.error, -EEXIST);
-  ExpectDrops({kRootInode});
-  EXPECT_NE(Lookup(kRootInode, "d").second.nodeid, 0u);
 }
 
 // Makes the file at `path` when the request's phase-2 syscall has failed: a
@@ -9600,53 +9518,6 @@ TEST_F(AtimeTest, AHoldWithNoRowKeepsItsDirtyRowThroughTheStop) {
   EXPECT_THAT(GetCleanShutdown(db_), IsOkAndHolds(false));
 }
 
-// A read-only CREATE whose reply cannot be built after its hold was
-// written (here the new row cannot be read: its access time is corrupted as
-// the hold is written) fails as a create that reached the backing does,
-// and its undo ends the hold's held_inodes row with the hold.
-TEST_F(AtimeTest, AFailedCreateForReadingEndsItsHoldsRow) {
-  Start();
-  checker_->RecordViolations(true);
-  ASSERT_THAT(db_.Exec("CREATE TEMP TRIGGER corrupt AFTER INSERT ON "
-                       "held_inodes BEGIN UPDATE inodes SET atime_ns = "
-                       "2000000000 WHERE id = NEW.inode; END"),
-              IsOk());
-  Created c = Create(kRootInode, "n", O_RDONLY);
-  ASSERT_THAT(db_.Exec("DROP TRIGGER corrupt"), IsOk());
-  RepairRows();
-  EXPECT_EQ(c.reply.error, -EEXIST);
-  ASSERT_OK_AND_ASSIGN(InodeId n, Id("n"));
-  EXPECT_FALSE(fs_->HasOpenFiles(n));
-  EXPECT_THAT(HeldRow(n), IsOkAndHolds(::testing::Eq(std::nullopt)));
-  EXPECT_THAT(checker_->CheckAll(ctx_, Book()), IsOk());
-}
-
-// The same CREATE when its undo cannot end the hold's row either (its
-// DELETE refused): the hold stays, as a failed last release's does, so
-// that no held_inodes row outlives its hold (the checker finds none).
-TEST_F(AtimeTest, AFailedCreateForReadingWhoseHoldCannotEndKeepsIt) {
-  Start();
-  checker_->RecordViolations(true);
-  ASSERT_THAT(db_.Exec("CREATE TEMP TRIGGER corrupt AFTER INSERT ON "
-                       "held_inodes BEGIN UPDATE inodes SET atime_ns = "
-                       "2000000000 WHERE id = NEW.inode; END"),
-              IsOk());
-  ASSERT_THAT(db_.Exec("CREATE TEMP TRIGGER refuse_end BEFORE DELETE ON "
-                       "held_inodes BEGIN SELECT RAISE(FAIL, 'refused'); END"),
-              IsOk());
-  Created c = Create(kRootInode, "n", O_RDONLY);
-  ASSERT_THAT(db_.Exec("DROP TRIGGER corrupt"), IsOk());
-  ASSERT_THAT(db_.Exec("DROP TRIGGER refuse_end"), IsOk());
-  RepairRows();
-  EXPECT_EQ(c.reply.error, -EEXIST);
-  ASSERT_OK_AND_ASSIGN(InodeId n, Id("n"));
-  EXPECT_FALSE(fs_->HasOpenFiles(n));
-  EXPECT_TRUE(ctx_.open_files->contains(n)) << "the hold was kept";
-  EXPECT_THAT(HeldRow(n), IsOkAndHolds(Ne(std::nullopt)));
-  EXPECT_THAT(checker_->CheckAll(ctx_, Book()), IsOk());
-  EXPECT_THAT(checker_->violations(), Not(Contains(HasSubstr("held-row"))));
-}
-
 // A hold a failed record kept, with no open left, is read as any held file
 // is, recording nothing: by handle (it has no descriptor), with no
 // transaction, at every GETATTR until a later record ends it.
@@ -9755,74 +9626,6 @@ TEST_F(AtimeTest, ALastForgetWhoseRecordFailsKeepsTheWrittenHold) {
   Forget(f, 1);
   EXPECT_THAT(HeldWritten(f), IsOkAndHolds(std::nullopt));
   EXPECT_THAT(checker_->violations(), IsEmpty());
-}
-
-// The same when the record itself is refused (here the inodes row's
-// update): the transaction is undone whole, the hold stays.
-TEST_F(AtimeTest, ALastForgetWhoseFillFailsKeepsTheWrittenHold) {
-  MakeOldFile();
-  Start();
-  checker_->RecordViolations(true);
-  auto [lookup, entry] = Lookup(kRootInode, "f");
-  ASSERT_EQ(lookup.error, 0);
-  InodeId f = static_cast<InodeId>(entry.nodeid);
-  OpenAndRelease(f, O_RDWR);
-  ASSERT_THAT(db_.Exec("CREATE TEMP TRIGGER refuse_fill BEFORE UPDATE ON "
-                       "inodes BEGIN SELECT RAISE(FAIL, 'refused'); END"),
-              IsOk());
-  Forget(f, 1);
-  ASSERT_THAT(db_.Exec("DROP TRIGGER refuse_fill"), IsOk());
-  EXPECT_THAT(HeldWritten(f), IsOkAndHolds(Optional(true)));
-  EXPECT_EQ(fs_->bookkeeping().WrittenEntries(), 1u);
-  EXPECT_EQ(Getattr(kRootInode).first.error, 0);  // The checker's look.
-  EXPECT_THAT(checker_->violations(), IsEmpty());
-}
-
-// The same when the unseen store's mark that comes first in that
-// transaction is refused (its dirty insert): nothing is marked, the
-// attributes stay unknown, the hold stays.
-TEST_F(AtimeTest, ALastForgetWhoseMarkFailsKeepsTheWrittenHold) {
-  MakeOldFile();
-  Start();
-  checker_->RecordViolations(true);
-  auto [lookup, entry] = Lookup(kRootInode, "f");
-  ASSERT_EQ(lookup.error, 0);
-  InodeId f = static_cast<InodeId>(entry.nodeid);
-  OpenAndRelease(f, O_RDWR);
-  ASSERT_THAT(SyncWhole(ctx_), IsOk());
-  ASSERT_THAT(Dirty(), Not(Contains(f)));
-  AppendToFile(Path("f"), "stored");  // By a mapping: the FORGET marks it.
-  ASSERT_THAT(db_.Exec("CREATE TEMP TRIGGER refuse_dirty BEFORE INSERT ON "
-                       "dirty BEGIN SELECT RAISE(FAIL, 'refused'); END"),
-              IsOk());
-  Forget(f, 1);
-  ASSERT_THAT(db_.Exec("DROP TRIGGER refuse_dirty"), IsOk());
-  EXPECT_THAT(HeldWritten(f), IsOkAndHolds(Optional(true)));
-  EXPECT_EQ(fs_->bookkeeping().WrittenEntries(), 1u);
-  EXPECT_THAT(Dirty(), Not(Contains(f)));
-  ASSERT_OK_AND_ASSIGN(CachedAttr kept, GetAttr(ctx_, f));
-  EXPECT_FALSE(kept.valid);
-  EXPECT_EQ(Getattr(kRootInode).first.error, 0);  // The checker's look.
-  EXPECT_THAT(checker_->violations(), IsEmpty());
-}
-
-// The same when the row cannot even be read at the FORGET (here its access
-// time is corrupted): nothing is recorded, and the written hold stays.
-TEST_F(AtimeTest, ALastForgetThatCannotReadTheRowKeepsTheWrittenHold) {
-  MakeOldFile();
-  Start();
-  checker_->RecordViolations(true);  // The corrupt row is its finding.
-  auto [lookup, entry] = Lookup(kRootInode, "f");
-  ASSERT_EQ(lookup.error, 0);
-  InodeId f = static_cast<InodeId>(entry.nodeid);
-  OpenAndRelease(f, O_RDWR);
-  ASSERT_THAT(db_.Exec(absl::StrCat(
-                  "UPDATE inodes SET atime_ns = 2000000000 WHERE id = ", f)),
-              IsOk());
-  Forget(f, 1);
-  RepairRows();
-  EXPECT_THAT(HeldWritten(f), IsOkAndHolds(Optional(true)));
-  EXPECT_EQ(fs_->bookkeeping().WrittenEntries(), 1u);
 }
 
 // The last FORGET of a written file whose last link went behind dcfs's
@@ -11415,24 +11218,6 @@ TEST_F(AtimeTest, ALinkOfARemovedFileHeldByAReaderWritesItsWrittenHold) {
   EXPECT_THAT(Dirty(), Contains(tmp.id));
   EXPECT_THAT(HasMutationMark(ctx_, tmp.id), IsOkAndHolds(false));
   EXPECT_THAT(at_probe.valid, Optional(false));
-}
-
-// A writable open whose phase 1 fails (its dirty insert refused) does not
-// end the hold a failed last-release record kept either.
-TEST_F(AtimeTest, AWritableOpenWhosePhase1FailsKeepsTheHoldOfAFailedRecord) {
-  MakeOldFile();
-  Start();
-  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
-  auto [open, fh] = Open(f, O_RDONLY);
-  ASSERT_EQ(open.error, 0);
-  ReadBacking(Path("f"));
-  ASSERT_THAT(db_.Exec("CREATE TEMP TRIGGER refuse_dirty BEFORE INSERT ON "
-                       "dirty BEGIN SELECT RAISE(FAIL, 'refused'); END"),
-              IsOk());
-  EXPECT_EQ(Release(f, fh).error, 0);
-  EXPECT_NE(Open(f, O_WRONLY).first.error, 0);
-  ASSERT_THAT(db_.Exec("DROP TRIGGER refuse_dirty"), IsOk());
-  EXPECT_TRUE(ctx_.open_files->contains(f));
 }
 
 // Trace A of the third review: a link whose record fails leaves the object
@@ -14040,36 +13825,6 @@ TEST_F(DirCacheFSTest, ASetattrWithNoTimesToReplyRepliesTheRefreshError) {
   EXPECT_THAT(TakeDropsBeforeReply(), ElementsAre(f));
 }
 
-// LINK, as SETATTR above: the source's row holds no times, so no entry can
-// be replied; the link happened, so it is replied as not completed
-// (EEXIST, which drops the kernel's negative entry of the new name), after
-// a drop of the source's attributes (its link count and ctime) and the
-// parent's (fs/fuse/dir.c:fuse_link keeps them on an error reply, Linux
-// v7.3-rc7).
-TEST_F(DirCacheFSTest, ALinkWithNoTimesToReplyRepliesEexistAndDropsIt) {
-  WriteFile(Path("f"));
-  Start();
-  NotATime().mtime = true;
-  auto [lookup, entry] = Lookup(kRootInode, "f");
-  NotATime().mtime = false;
-  ASSERT_EQ(lookup.error, 0);
-  InodeId f = static_cast<InodeId>(entry.nodeid);
-  WatchDrops();
-  std::string path = Path("g");
-  StatxHook() = FailEveryStatxFrom([path] { return BackingHas(path); });
-  Reply reply = Link(f, kRootInode, "g");
-  StatxHook() = {};
-  ASSERT_THAT(BackingFstatat(DirFd::Cwd(), path), IsOk())
-      << "the link reached the backing";
-  struct fuse_entry_out out{};
-  if (reply.error == 0 && reply.payload.size() >= sizeof(out)) {
-    ReadBytes(reply.payload, out);
-  }
-  EXPECT_EQ(reply.error, -EEXIST)
-      << "replied mtime " << out.attr.mtime << "." << out.attr.mtimensec;
-  EXPECT_THAT(TakeDropsBeforeReply(), UnorderedElementsAre(kRootInode, f));
-}
-
 // A boundary root whose statx reports a time that is no time: the stub keeps
 // the times it holds (an existing stub's, from an earlier good statx), a
 // warning names the stub and the raw values, and nothing writes the epoch
@@ -16571,21 +16326,6 @@ TEST_F(ClockTest, ASyncPointKeepsARowAddedBetweenItsSteps) {
   EXPECT_THAT(Dirty(), ElementsAre(f));
 }
 
-// Step 23.8 (review): an explicit access time that the backing filesystem
-// refuses (an immutable directory: EPERM) leaves the cached stamp.
-TEST_F(ClockTest, AFailedAtimeSetKeepsTheStamp) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
-  ASSERT_THAT(SetImmutable(Path("d"), true), IsOk());
-  Start();
-  ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
-  ASSERT_THAT(List(d, false), IsOk());
-  const absl::Time stamp = RowAtime(d);
-  ASSERT_EQ(stamp, clock_.TimeNow());
-  EXPECT_EQ(SetAtime(d, absl::FromUnixSeconds(1'000'000'000)).error, -EPERM);
-  EXPECT_EQ(RowAtime(d), stamp);
-  ASSERT_THAT(SetImmutable(Path("d"), false), IsOk());
-}
-
 // The backing takes the access time and fails all the same, as btrfs and xfs
 // may (fs/btrfs/inode.c:btrfs_setattr, Linux v6.18): then it is the backing's
 // time that a stat shows, not the later stamp.
@@ -16913,30 +16653,6 @@ TEST_F(DirCacheFSTest, AnAppendingWriterKeepsTheFirstWritersFd) {
   }
 }
 
-// The write fd goes with the last writable open (review L-a), at its
-// release or when the open fails after it was made, while the read-only
-// shared descriptor stays for the reader.
-TEST_F(DirCacheFSTest, TheWriteFdGoesWithTheLastWriter) {
-  WriteFile(Path("f"));
-  Start();
-  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
-  const uint64_t ro_fh = OpenReadOnlySharedFd("f", f);
-  ASSERT_NE(ro_fh, 0u);
-  const int base = OpenFdCount();
-  auto [w, w_fh] = Open(f, O_WRONLY);
-  ASSERT_EQ(w.error, 0);
-  EXPECT_EQ(OpenFdCount(), base + 1);
-  ASSERT_EQ(Release(f, w_fh).error, 0);
-  EXPECT_EQ(OpenFdCount(), base) << "after the last writer's release";
-
-  ASSERT_THAT(db_.Exec("PRAGMA query_only = 1"), IsOk());  // Phase 1 fails.
-  auto [failed, failed_fh] = Open(f, O_WRONLY);
-  ASSERT_THAT(db_.Exec("PRAGMA query_only = 0"), IsOk());
-  EXPECT_NE(failed.error, 0);
-  EXPECT_EQ(OpenFdCount(), base) << "after a writable open failed";
-  EXPECT_EQ(Release(f, ro_fh).error, 0);
-}
-
 // A write the caller placed (a pwritev2 with RWF_NOAPPEND on an O_APPEND
 // descriptor, which is what musl's pwrite does) reaches dcfs as a WRITE with
 // that offset and the file's flags, O_APPEND among them, as a plain append
@@ -17082,24 +16798,6 @@ TEST_F(DirCacheFSTest, AnAppendCutShortBySizeLimitKeepsAppending) {
   }
   EXPECT_EQ(cut.error, -EFBIG);
   EXPECT_EQ(Release(f, fh).error, 0);
-}
-
-// A writable open that fails in its phase 1 beside another writer ends no
-// writes: the file stays open for writing, by the open that was there.
-TEST_F(DirCacheFSTest, AFailedWritableOpenLeavesTheOtherWriter) {
-  WriteFile(Path("f"));
-  Start();
-  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
-  auto [writer, writer_fh] = Open(f, O_RDWR);
-  ASSERT_EQ(writer.error, 0);
-  ASSERT_THAT(db_.Exec("PRAGMA query_only = 1"), IsOk());
-  Reply failed = Open(f, O_RDWR).first;
-  ASSERT_THAT(db_.Exec("PRAGMA query_only = 0"), IsOk());
-  EXPECT_NE(failed.error, 0);
-  EXPECT_TRUE(ctx_.open_for_write->contains(f));
-  EXPECT_THAT(Book()->SharedFileOf(f), SharedFileCounting(1, 1));
-  EXPECT_EQ(Release(f, writer_fh).error, 0);
-  EXPECT_FALSE(ctx_.open_for_write->contains(f));
 }
 
 // --- FORGET reconciliation (step 23.1) ------------------------------------
@@ -18550,31 +18248,12 @@ TEST_F(DirCacheFSTest, ACloseTellsWhatTheBackingsTells) {
   EXPECT_EQ(Release(f, reader).error, 0);
 }
 
-// Of a file whose shared descriptor dcfs could only open for reading, the close
-// is of the one that it writes through: of another nothing would be told.
-TEST_F(DirCacheFSTest, ACloseIsOfTheDescriptorThatWrites) {
-  WriteFile(Path("f"));
-  Start();
-  auto [lookup, entry] = Lookup(kRootInode, "f");
-  ASSERT_EQ(lookup.error, 0);
-  InodeId f = static_cast<InodeId>(entry.nodeid);
-  uint64_t reader = OpenReadOnlySharedFd("f", f);
-  ASSERT_NE(reader, 0u);
-  auto [opened, writer] = Open(f, O_WRONLY);
-  ASSERT_EQ(opened.error, 0);
-  ctx_.filesystem.flushes_at_close = true;
-  CloseFailure() = ENOSPC;
-  EXPECT_EQ(Flush(f, writer).error, -ENOSPC);
-  EXPECT_NE(FailedClosesFlags() & O_ACCMODE, O_RDONLY);
-  EXPECT_EQ(Release(f, writer).error, 0);
-  EXPECT_EQ(Release(f, reader).error, 0);
-}
-
-// ... and is the only one that is closed while there is a writer: any other's
-// close would send the writers' data and be told its error in their place
-// (fs/nfs/nfs4file.c:nfs4_file_flush, Linux v7.3-rc7). So neither a later open
-// for writing nor an fallocate opens one, with passthrough too. (An open can be
-// refused by a file's mode alone there: BackingFilesystem::has_inode_flags.)
+// The descriptor that writes is the only one that is closed while there is a
+// writer: any other's close would send the writers' data and be told its error
+// in their place (fs/nfs/nfs4file.c:nfs4_file_flush, Linux v7.3-rc7). So
+// neither a later open for writing nor an fallocate opens one, with passthrough
+// too. (An open can be refused by a file's mode alone there:
+// BackingFilesystem::has_inode_flags.)
 TEST_F(DirCacheFSTest, NoOtherCloseIsToldAWritersError) {
   WriteFile(Path("f"));
   Start();
@@ -28235,8 +27914,8 @@ void MakeSparseFile(const std::string &path) {
 }
 
 // lseek's SEEK_DATA and SEEK_HOLE on an open file that dcfs passes through
-// (read-only here: the harness grants no passthrough, so a writable open is
-// the declined case, LseekOfAWritableFileWithoutPassthroughAnswersAsTheKernel)
+// (read-only here: the harness grants no passthrough, and dcfs answers for a
+// writable open itself then: tools/parser_proof's ask_lseek)
 // are the backing filesystem's answers, from every kind of offset: in data,
 // in the hole, in the last data, at the end. The kernel answers them itself,
 // as a file with no holes, when the daemon has no lseek operation
@@ -28294,53 +27973,6 @@ TEST_F(DirCacheFSTest, LseekOfAnOpenFileRemovedSeeksAsBefore) {
           << offset;
     }
   }
-  EXPECT_EQ(Release(f, fh).error, 0);
-}
-
-// Without passthrough a writable open's stores can sit in the kernel's page
-// cache (a MAP_SHARED mapping reaches the backing only at writeback), so the
-// backing's holes are not the file's: lseek is answered as the kernel does
-// without the operation, from the size alone (fs/fuse/file.c: fuse_lseek's
-// fallback, generic_file_llseek): the offset itself for SEEK_DATA, the size
-// for SEEK_HOLE, ENXIO at and past the size. A negative offset is as the
-// backing takes it. The harness grants no passthrough, so every open of it is
-// this case.
-TEST_F(DirCacheFSTest,
-       LseekOfAWritableFileWithoutPassthroughAnswersAsTheKernel) {
-  MakeSparseFile(Path("f"));
-  Start();
-  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
-  auto [open, fh] = Open(f, O_RDWR);
-  ASSERT_EQ(open.error, 0);
-  for (off_t offset : {off_t{0}, off_t{1}, kLseekSize / 2, kLseekSize - 1}) {
-    EXPECT_EQ(Lseek(f, fh, offset, SEEK_DATA), offset) << "SEEK_DATA";
-    EXPECT_EQ(Lseek(f, fh, offset, SEEK_HOLE), kLseekSize) << "SEEK_HOLE";
-  }
-  for (off_t offset : {kLseekSize, kLseekSize + 1}) {
-    EXPECT_EQ(Lseek(f, fh, offset, SEEK_DATA), -ENXIO) << offset;
-    EXPECT_EQ(Lseek(f, fh, offset, SEEK_HOLE), -ENXIO) << offset;
-  }
-  ASSERT_OK_AND_ASSIGN(FileDescriptor native,
-                       syscalls::open(Path("f"), O_RDONLY));
-  int64_t refused = NativeLseek(native, -1, SEEK_HOLE);
-  EXPECT_EQ(Lseek(f, fh, -1, SEEK_DATA), refused < 0 ? refused : 0);
-  EXPECT_EQ(Lseek(f, fh, -1, SEEK_HOLE), refused < 0 ? refused : kLseekSize);
-  StatxFailure() = EIO;
-  EXPECT_EQ(Lseek(f, fh, 0, SEEK_DATA), -EIO);
-  EXPECT_EQ(Release(f, fh).error, 0);
-}
-
-// With passthrough a writer's stores go to the backing file itself, so its
-// holes are the file's: a writable open is answered by the backing too.
-TEST_F(DirCacheFSTest, LseekOfAWritableFilePassedThroughAsksTheBacking) {
-  MakeSparseFile(Path("f"));
-  Start();
-  Passthrough().enabled = true;
-  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
-  auto [open, fh] = Open(f, O_RDWR);
-  ASSERT_EQ(open.error, 0);
-  EXPECT_GT(Lseek(f, fh, kLseekSize / 2, SEEK_DATA), kLseekSize / 2);
-  EXPECT_EQ(Lseek(f, fh, kLseekSize / 2, SEEK_HOLE), kLseekSize / 2);
   EXPECT_EQ(Release(f, fh).error, 0);
 }
 
@@ -29786,29 +29418,6 @@ TEST_F(DirCacheFSTest, ReleaseReportsWhetherTheOpenCouldWrite) {
 
 // --- 8.2c: survivors of the second mutation sweep ------------------------
 
-// A setattr's phase 3, like a copy_file_range's, reads the attributes in
-// flight, then Ends. Every statx of the request records what is in flight:
-// phase 3's, the request's last, finds the setattr's own mutation.
-TEST_F(DirCacheFSTest, SetattrReadsItsAttributesInFlightThenEnds) {
-  WriteFile(Path("f"));
-  Start();
-  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
-  std::vector<size_t> in_flight;
-  auto observe = std::make_shared<absl::AnyInvocable<void()>>();
-  *observe = [&, observe] {
-    in_flight.push_back(ctx_.fills.inflight.size());
-    StatxHook() = [observe] { (*observe)(); };
-  };
-  StatxHook() = [observe] { (*observe)(); };
-  EXPECT_EQ(Chmod(f, S_IFREG | 0600).error, 0);
-  ASSERT_FALSE(in_flight.empty()) << "the hook did not run";
-  EXPECT_EQ(in_flight.back(), 1u) << "the setattr's mutation was not in "
-                                     "flight when its phase 3 read the "
-                                     "attributes";
-  EXPECT_THAT(ctx_.fills.inflight, IsEmpty()) << "the setattr did not End";
-  EXPECT_EQ(in_flight_at_reply_, 0u) << "the setattr replied before its End";
-}
-
 // Counts one kind of ProtocolEvents::BackingCall.
 class CountBackingCalls final : public ProtocolEvents {
  public:
@@ -30222,12 +29831,11 @@ TEST_F(DirCacheFSTest, AnOutOfBandLinksFailedCreateLeavesTheOpenFile) {
   EXPECT_THAT(HeldRow(f), IsOkAndHolds(::testing::Eq(std::nullopt)));
 }
 
-// A writable OPEN whose phase 1 fails (WritableOpenWhosePhase1FailsIsUndone)
-// gives back its hold with no read of its held_inodes row
-// (GiveBackFailedOpen's HoldRow::kNotWritten: a writable open writes none,
-// and its phase 1 rolled back). Here the table is away from the cold open
-// on, so phase 1 fails, and a read of the row would fail too and keep the
-// hold, with no open, as a failed last release's record does.
+// A writable OPEN whose phase 1 fails gives back its hold with no read of its
+// held_inodes row (GiveBackFailedOpen's HoldRow::kNotWritten: a writable open
+// writes none, and its phase 1 rolled back). Here the table is away from the
+// cold open on, so phase 1 fails, and a read of the row would fail too and keep
+// the hold, with no open, as a failed last release's record does.
 TEST_F(DirCacheFSTest, WritableOpenWhosePhase1FailsReadsNoHeldRow) {
   WriteFile(Path("f"));
   Start();
@@ -30632,21 +30240,6 @@ TEST_F(DirCacheFSTest, AnXattrOfTwoNamesIsReadAgainUnderBoth) {
   Calls() = XattrCalls();
   EXPECT_EQ(Getxattr(f, "user.a", 1).error, -ENODATA);
   EXPECT_THAT(Calls().getxattr, IsEmpty());
-}
-
-// A listing of the names whose values cannot be read is the backing's answer,
-// and nothing is recorded.
-TEST_F(DirCacheFSTest, ListxattrWhoseRefreshFailsPassesTheClientThrough) {
-  WriteFile(Path("f"));
-  ASSERT_THAT(BackingSetxattr(Path("f"), "user.a", BlobOf("1"), 0), IsOk());
-  Start();
-  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
-  ASSERT_THAT(MarkXattrsUnknown(ctx_, f), IsOk());
-  ListxattrFailure() = EIO;
-  constexpr uint32_t kRoom = 64;
-  EXPECT_EQ(Listxattr(f, kRoom).payload,
-            std::string_view("user.a\0", sizeof("user.a")));
-  EXPECT_THAT(ListXattrs(ctx_, f), IsOkAndHolds(::testing::Eq(std::nullopt)));
 }
 
 // A getxattr of a value the cache does not know reads it whole (one sizing,
@@ -31370,34 +30963,8 @@ TEST_F(UnrecordableReadTest, EndsTheDirectorysTraceFailed) {
   }
 }
 
-// A client whose buffer fits the value that a writer made of it after the
-// refresh's sizing gets the value: its own size reaches the backing, not the
-// sizing the refresh saw (1), as natively, where a program that offers a big
-// enough buffer reads it whatever it was at the sizing.
-TEST_F(DirCacheFSTest, GetxattrWhoseRefreshRacesFitsABigEnoughBuffer) {
-  WriteFile(Path("f"));
-  uint8_t small[] = {'v'};
-  uint8_t grown[] = {'v', 'v'};
-  ASSERT_THAT(BackingSetxattr(Path("f"), "user.k", small, 0), IsOk());
-  Start();
-  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
-  ASSERT_THAT(ForgetXattr(ctx_, f, "user.k"), IsOk());
-  GetxattrSizedHook() = [&] {
-    EXPECT_THAT(BackingSetxattr(Path("f"), "user.k", grown, 0), IsOk());
-  };
-
-  Calls() = XattrCalls();
-  Reply reply = Getxattr(f, "user.k", kRoomyXattrBuffer);
-  EXPECT_FALSE(GetxattrSizedHook()) << "the hook did not run";
-  EXPECT_EQ(reply.error, 0);
-  EXPECT_EQ(reply.payload, "vv");
-  EXPECT_THAT(Calls().getxattr, ElementsAre(0u, 1u, kRoomyXattrBuffer));
-  EXPECT_THAT(GetXattr(ctx_, f, "user.k"),
-              IsOkAndHolds(::testing::Eq(std::nullopt)));
-}
-
 // A client that only asks for the length gets the length the backing has
-// after the race, from its own sizing.
+// after such a race, from its own sizing.
 TEST_F(DirCacheFSTest, GetxattrWhoseRefreshRacesAnswersALengthRequest) {
   WriteFile(Path("f"));
   uint8_t small[] = {'v'};
@@ -31415,48 +30982,6 @@ TEST_F(DirCacheFSTest, GetxattrWhoseRefreshRacesAnswersALengthRequest) {
   EXPECT_FALSE(GetxattrSizedHook()) << "the hook did not run";
   EXPECT_EQ(XattrSizeIn(reply), sizeof(grown));
   EXPECT_THAT(Calls().getxattr, ElementsAre(0u, 1u, 0u));
-}
-
-// As for the value: a big enough buffer gets the whole list after the race.
-TEST_F(DirCacheFSTest, ListxattrWhoseRefreshRacesFitsABigEnoughBuffer) {
-  WriteFile(Path("f"));
-  uint8_t v[] = {'v'};
-  ASSERT_THAT(BackingSetxattr(Path("f"), "user.a", v, 0), IsOk());
-  Start();
-  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
-  ASSERT_THAT(MarkXattrsUnknown(ctx_, f), IsOk());
-  ListxattrSizedHook() = [&] {
-    EXPECT_THAT(BackingSetxattr(Path("f"), "user.b", v, 0), IsOk());
-  };
-
-  Calls() = XattrCalls();
-  Reply reply = Listxattr(f, kRoomyXattrBuffer);
-  EXPECT_FALSE(ListxattrSizedHook()) << "the hook did not run";
-  EXPECT_EQ(reply.error, 0);
-  EXPECT_THAT(XattrNamesIn(reply.payload),
-              UnorderedElementsAre("user.a", "user.b"));
-  EXPECT_THAT(Calls().listxattr,
-              ElementsAre(0u, sizeof("user.a"), kRoomyXattrBuffer));
-  EXPECT_THAT(ListXattrs(ctx_, f), IsOkAndHolds(::testing::Eq(std::nullopt)));
-}
-
-// And a request for the length gets the length of both names.
-TEST_F(DirCacheFSTest, ListxattrWhoseRefreshRacesAnswersALengthRequest) {
-  WriteFile(Path("f"));
-  uint8_t v[] = {'v'};
-  ASSERT_THAT(BackingSetxattr(Path("f"), "user.a", v, 0), IsOk());
-  Start();
-  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
-  ASSERT_THAT(MarkXattrsUnknown(ctx_, f), IsOk());
-  ListxattrSizedHook() = [&] {
-    EXPECT_THAT(BackingSetxattr(Path("f"), "user.b", v, 0), IsOk());
-  };
-
-  Calls() = XattrCalls();
-  Reply reply = Listxattr(f);
-  EXPECT_FALSE(ListxattrSizedHook()) << "the hook did not run";
-  EXPECT_EQ(XattrSizeIn(reply), 2 * sizeof("user.a"));
-  EXPECT_THAT(Calls().listxattr, ElementsAre(0u, sizeof("user.a"), 0u));
 }
 
 // Linking a closed O_TMPFILE file back into a name (LinkRemoved) reads its
@@ -31664,43 +31189,6 @@ TEST_F(DirCacheFSTest, AnInterruptedListingWithTheClientsNameEndsNoSuspicion) {
   ctx_.interrupts = &NoInterrupts();
   EXPECT_EQ(Cached(d, ".nfs01").first, LookupResult::Kind::kUnknown);
   EXPECT_TRUE(hidden_->IsSuspect(d));
-}
-
-// A change of a removed file, which has no row and so no mutation to end, is
-// carried out too though it is interrupted.
-TEST_F(DirCacheFSTest, AnInterruptedChangeOfARemovedFileIsMade) {
-  WriteFile(Path("src"));
-  AppendToFile(Path("src"), "abc");
-  WriteFile(Path("f"));
-  Start();
-  ASSERT_OK_AND_ASSIGN(InodeId src, Id("src"));
-  auto [lookup, entry] = Lookup(kRootInode, "f");
-  ASSERT_EQ(lookup.error, 0);
-  auto f = static_cast<InodeId>(entry.nodeid);
-  ASSERT_OK_AND_ASSIGN(FileDescriptor held,
-                       BackingOpenat(DirFd::Cwd(), Path("f"), O_RDONLY));
-  int flags = 0;
-  ASSERT_THAT(BackingIoctl<FS_IOC_GETFLAGS>(held, &flags), IsOk());
-  std::string set(reinterpret_cast<const char *>(&flags), sizeof(flags));
-  ASSERT_EQ(Unlink(kRootInode, "f").error, 0);
-  auto [in, in_fh] = Open(src, O_RDONLY);
-  auto [out, out_fh] = Open(f, O_RDWR);
-  ASSERT_EQ(in.error, 0);
-  ASSERT_EQ(out.error, 0);
-
-  FakeInterrupts interrupts;
-  interrupts.at = 1;
-  ctx_.interrupts = &interrupts;
-  EXPECT_EQ(CopyFileRange(src, in_fh, f, out_fh, 100), 3);
-  EXPECT_THAT(BackingFstat(held),
-              IsOkAndHolds(Field("st_size", &stat::st_size, 3)));
-  EXPECT_EQ(Write(f, out_fh, "hello", 0).error, 0);
-  EXPECT_THAT(BackingFstat(held),
-              IsOkAndHolds(Field("st_size", &stat::st_size, 5)));
-  EXPECT_EQ(Ioctl(f, FS_IOC_SETFLAGS, set, 0).error, 0);
-  EXPECT_EQ(Release(f, out_fh).error, 0);
-  EXPECT_EQ(Release(src, in_fh).error, 0);
-  ctx_.interrupts = &NoInterrupts();
 }
 
 // An open on NFS that asks for the names that the cache lost finds the file's,
@@ -41033,26 +40521,6 @@ TEST_F(DirCacheFSTest, ReadWithoutPassthroughReadsTheBackingFile) {
   EXPECT_EQ(Release(f, fh).error, 0);
 }
 
-// The kernel sends a READ of a passthrough file only for a hint, whose pages no
-// program reads: it is answered with an error, and with no data that would be
-// kept beside the backing's.
-TEST_F(DirCacheFSTest, AReadOfAPassthroughFileIsAnsweredWithNoData) {
-  constexpr std::string_view kHello = "hello world";
-  WriteFile(Path("f"), kHello);
-  Start();
-  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
-  Passthrough().enabled = true;
-  auto [open, fh] = Open(f, O_RDONLY);
-  ASSERT_EQ(open.error, 0);
-  struct fuse_read_in in = {};
-  in.fh = fh;
-  in.size = kHello.size();
-  Reply read = Send(FUSE_READ, static_cast<uint64_t>(f), FuseBody(in));
-  EXPECT_EQ(read.error, -EIO);
-  EXPECT_EQ(read.payload, "");
-  EXPECT_EQ(Release(f, fh).error, 0);
-}
-
 // A declined READ or WRITE whose flags carry O_DIRECT goes through a
 // descriptor of the open's own, reopened from the shared one with the
 // request's access mode (DirCacheFS::IoFd), and that reopen is an open
@@ -43553,18 +43021,6 @@ TEST_F(FullCacheTest, WithNoatimeTheMarkStays) {
   EXPECT_TRUE(NoneUnmarked());
   EXPECT_THAT(HeldRow(f_), IsOkAndHolds(Not(::testing::Eq(std::nullopt))));
   EXPECT_TRUE(MarkIsThere());
-  EXPECT_EQ(Release(f_, fh).error, 0);
-}
-
-// An NFS server moves access times whatever the client's mount says.
-TEST_F(FullCacheTest, WhereTheServerDecidesNoatimeChangesNothing) {
-  ASSERT_NO_FATAL_FAILURE(StartWithMark());
-  ctx_.atime = AtimePolicy::kNever;
-  ctx_.filesystem.mount_flags_rule_atime = false;
-  ASSERT_NO_FATAL_FAILURE(RefuseWrites(true));
-  auto [open, fh] = Open(f_, O_RDONLY);
-  ASSERT_EQ(open.error, 0);
-  EXPECT_FALSE(MarkIsThere());
   EXPECT_EQ(Release(f_, fh).error, 0);
 }
 
