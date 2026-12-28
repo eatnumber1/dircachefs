@@ -126,9 +126,9 @@ TEST(MarkdownLinks, SaysTheLineOfEachTarget) {
               ElementsAre(FieldsAre("b.md", 1), FieldsAre("/e#f", 2)));
 }
 
-TEST(LinkedPath, OfASharedRuleIsItsPathInGroundrules) {
+TEST(LinkedPath, OfASharedRuleIsItsPathInBedrock) {
   constexpr std::string_view kBlob =
-      "https://github.com/eatnumber1/groundrules/blob/";
+      "https://github.com/eatnumber1/bedrock/blob/";
   for (std::string_view commit : {"main", "1933e4a"}) {
     EXPECT_EQ(LinkedPath("a/b.md", absl::StrCat(kBlob, commit,
                                                 "/docs/rules/style/a.md#x")),

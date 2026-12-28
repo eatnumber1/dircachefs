@@ -34,7 +34,7 @@ cc_binary(
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
         "@bedrock//bedrock:environment",
-        "@groundrules//groundrules:refusal",
+        "@bedrock//groundrules:refusal",
     ],
 )
 
@@ -50,7 +50,7 @@ cc_library(
         "@absl//absl/base:no_destructor",
         "@absl//absl/container:btree",
         "@absl//absl/strings",
-        "@groundrules//groundrules:refusal",
+        "@bedrock//groundrules:refusal",
         "@re2",
     ],
 )
@@ -100,7 +100,7 @@ cc_library(
         ":text_checks",
         ":waiting_loop_checks",
         "@absl//absl/container:btree",
-        "@groundrules//groundrules:refusal",
+        "@bedrock//groundrules:refusal",
     ],
 )
 
@@ -122,7 +122,7 @@ cc_library(
         "@absl//absl/container:flat_hash_set",
         "@absl//absl/functional:function_ref",
         "@absl//absl/strings",
-        "@groundrules//groundrules:refusal",
+        "@bedrock//groundrules:refusal",
         "@re2",
     ],
 )
@@ -179,7 +179,7 @@ cc_library(
         "@absl//absl/container:btree",
         "@absl//absl/container:flat_hash_set",
         "@absl//absl/strings",
-        "@groundrules//groundrules:refusal",
+        "@bedrock//groundrules:refusal",
         "@re2",
     ],
 )
@@ -214,9 +214,9 @@ cc_library(
         "@absl//absl/algorithm:container",
         "@absl//absl/base:no_destructor",
         "@absl//absl/strings",
+        "@bedrock//checks:source_checks_lib",
+        "@bedrock//groundrules:refusal",
         "@bedrock//tools/style:cxx_text",
-        "@groundrules//checks:source_checks_lib",
-        "@groundrules//groundrules:refusal",
         "@re2",
     ],
 )
@@ -283,8 +283,9 @@ cc_library(
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
-        "@groundrules//groundrules:refusal",
-        "@groundrules//groundrules:rule_file",
+        "@bedrock//checks:check_names",
+        "@bedrock//groundrules:refusal",
+        "@bedrock//groundrules:rule_file",
         "@re2",
     ],
 )
@@ -301,7 +302,7 @@ cc_library(
         "@absl//absl/base:no_destructor",
         "@absl//absl/container:btree",
         "@absl//absl/strings",
-        "@groundrules//groundrules:refusal",
+        "@bedrock//groundrules:refusal",
         "@re2",
     ],
 )
@@ -316,7 +317,7 @@ cc_library(
         "@absl//absl/container:btree",
         "@absl//absl/functional:function_ref",
         "@absl//absl/strings",
-        "@groundrules//groundrules:refusal",
+        "@bedrock//groundrules:refusal",
     ],
 )
 
@@ -333,7 +334,7 @@ cc_library(
         "@absl//absl/base:no_destructor",
         "@absl//absl/container:btree",
         "@absl//absl/strings",
-        "@groundrules//groundrules:refusal",
+        "@bedrock//groundrules:refusal",
         "@re2",
     ],
 )
@@ -355,7 +356,7 @@ cc_library(
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@absl//absl/types:span",
-        "@groundrules//groundrules:refusal",
+        "@bedrock//groundrules:refusal",
         "@re2",
     ],
 )
@@ -373,7 +374,7 @@ cc_library(
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
-        "@groundrules//groundrules:refusal",
+        "@bedrock//groundrules:refusal",
     ],
 )
 
@@ -405,7 +406,7 @@ cc_library(
         "@absl//absl/base:no_destructor",
         "@absl//absl/container:btree",
         "@absl//absl/strings",
-        "@groundrules//groundrules:refusal",
+        "@bedrock//groundrules:refusal",
         "@re2",
     ],
 )
@@ -430,7 +431,7 @@ cc_library(
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
-        "@groundrules//groundrules:refusal",
+        "@bedrock//groundrules:refusal",
         "@re2",
     ],
 )
@@ -465,7 +466,7 @@ cc_library(
         "@absl//absl/algorithm:container",
         "@absl//absl/container:btree",
         "@absl//absl/strings",
-        "@groundrules//groundrules:refusal",
+        "@bedrock//groundrules:refusal",
     ],
 )
 
@@ -485,7 +486,7 @@ cc_library(
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
-        "@groundrules//groundrules:refusal",
+        "@bedrock//groundrules:refusal",
         "@re2",
     ],
 )
@@ -506,7 +507,7 @@ cc_library(
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
-        "@groundrules//groundrules:refusal",
+        "@bedrock//groundrules:refusal",
         "@re2",
     ],
 )
@@ -524,7 +525,7 @@ cc_library(
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
-        "@groundrules//groundrules:refusal",
+        "@bedrock//groundrules:refusal",
         "@re2",
     ],
 )
@@ -543,8 +544,8 @@ cc_library(
         "@absl//absl/container:btree",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
-        "@groundrules//groundrules:refusal",
-        "@groundrules//groundrules:rule_file",
+        "@bedrock//groundrules:refusal",
+        "@bedrock//groundrules:rule_file",
         "@re2",
     ],
 )
@@ -564,7 +565,7 @@ cc_library(
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
-        "@groundrules//groundrules:refusal",
+        "@bedrock//groundrules:refusal",
         "@re2",
     ],
 )
@@ -600,7 +601,7 @@ cc_library(
         "@absl//absl/container:btree",
         "@absl//absl/functional:function_ref",
         "@absl//absl/strings",
-        "@groundrules//groundrules:refusal",
+        "@bedrock//groundrules:refusal",
         "@re2",
     ],
 )
@@ -675,7 +676,7 @@ cc_library(
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
-        "@groundrules//groundrules:refusal",
+        "@bedrock//groundrules:refusal",
         "@re2",
     ],
 )
@@ -695,7 +696,7 @@ cc_library(
         "@absl//absl/container:btree",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
-        "@groundrules//groundrules:refusal",
+        "@bedrock//groundrules:refusal",
     ],
 )
 
@@ -710,8 +711,8 @@ cc_library(
         "@absl//absl/base:no_destructor",
         "@absl//absl/container:flat_hash_set",
         "@absl//absl/strings",
+        "@bedrock//groundrules:refusal",
         "@bedrock//tools/style:cxx_text",
-        "@groundrules//groundrules:refusal",
         "@re2",
     ],
 )
@@ -730,7 +731,7 @@ cc_library(
         "@absl//absl/base:no_destructor",
         "@absl//absl/container:btree",
         "@absl//absl/strings",
-        "@groundrules//groundrules:refusal",
+        "@bedrock//groundrules:refusal",
         "@re2",
     ],
 )
@@ -749,7 +750,7 @@ cc_library(
         "@absl//absl/base:no_destructor",
         "@absl//absl/container:btree",
         "@absl//absl/strings",
-        "@groundrules//groundrules:refusal",
+        "@bedrock//groundrules:refusal",
         "@re2",
     ],
 )
@@ -783,9 +784,9 @@ cc_test(
         ":build_text_checks",
         ":source_tree",
         "@absl//absl/strings",
+        "@bedrock//groundrules:refusal_testonly",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
-        "@groundrules//groundrules:refusal_testonly",
     ],
 )
 
@@ -821,9 +822,9 @@ cc_test(
         "@absl//absl/algorithm:container",
         "@absl//absl/container:btree",
         "@absl//absl/strings",
+        "@bedrock//groundrules:refusal_testonly",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
-        "@groundrules//groundrules:refusal_testonly",
     ],
 )
 
@@ -838,9 +839,9 @@ cc_test(
         ":citation_checks",
         ":source_tree",
         "@absl//absl/strings",
+        "@bedrock//groundrules:refusal_testonly",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
-        "@groundrules//groundrules:refusal_testonly",
     ],
 )
 
@@ -883,9 +884,9 @@ cc_test(
         ":comment_checks",
         ":source_tree",
         "@absl//absl/strings",
+        "@bedrock//groundrules:refusal_testonly",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
-        "@groundrules//groundrules:refusal_testonly",
     ],
 )
 
@@ -913,9 +914,9 @@ cc_test(
         ":cxx_checks",
         ":source_tree",
         "@absl//absl/strings",
+        "@bedrock//groundrules:refusal_testonly",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
-        "@groundrules//groundrules:refusal_testonly",
     ],
 )
 
@@ -1011,10 +1012,10 @@ cc_test(
         ":source_tree",
         "//tools:guest_test_graph",
         "@absl//absl/strings",
+        "@bedrock//groundrules:refusal",
+        "@bedrock//groundrules:refusal_testonly",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
-        "@groundrules//groundrules:refusal",
-        "@groundrules//groundrules:refusal_testonly",
     ],
 )
 
@@ -1048,10 +1049,10 @@ cc_test(
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@bedrock//groundrules:refusal",
+        "@bedrock//groundrules:refusal_testonly",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
-        "@groundrules//groundrules:refusal",
-        "@groundrules//groundrules:refusal_testonly",
     ],
 )
 
@@ -1066,9 +1067,9 @@ cc_test(
         ":guest_table_checks",
         ":source_tree",
         "@absl//absl/strings",
+        "@bedrock//groundrules:refusal_testonly",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
-        "@groundrules//groundrules:refusal_testonly",
     ],
 )
 
@@ -1083,9 +1084,9 @@ cc_test(
         ":licence_checks",
         ":source_tree",
         "@absl//absl/strings",
+        "@bedrock//groundrules:refusal_testonly",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
-        "@groundrules//groundrules:refusal_testonly",
     ],
 )
 
@@ -1100,9 +1101,9 @@ cc_test(
         ":list_checks",
         ":source_tree",
         "@absl//absl/strings",
+        "@bedrock//groundrules:refusal_testonly",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
-        "@groundrules//groundrules:refusal_testonly",
     ],
 )
 
@@ -1119,9 +1120,9 @@ cc_test(
         ":source_tree",
         "@absl//absl/container:btree",
         "@absl//absl/strings",
+        "@bedrock//groundrules:refusal_testonly",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
-        "@groundrules//groundrules:refusal_testonly",
     ],
 )
 
@@ -1150,9 +1151,9 @@ cc_test(
         ":model_checks",
         ":source_tree",
         "@absl//absl/strings",
+        "@bedrock//groundrules:refusal_testonly",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
-        "@groundrules//groundrules:refusal_testonly",
     ],
 )
 
@@ -1169,9 +1170,9 @@ cc_test(
         "@absl//absl/base:nullability",
         "@absl//absl/container:btree",
         "@absl//absl/strings",
+        "@bedrock//groundrules:refusal_testonly",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
-        "@groundrules//groundrules:refusal_testonly",
     ],
 )
 
@@ -1200,9 +1201,9 @@ cc_test(
         ":path_checks",
         ":source_tree",
         "@absl//absl/strings",
+        "@bedrock//groundrules:refusal_testonly",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
-        "@groundrules//groundrules:refusal_testonly",
     ],
 )
 
@@ -1217,9 +1218,9 @@ cc_test(
         ":python_checks",
         ":source_tree",
         "@absl//absl/strings",
+        "@bedrock//groundrules:refusal_testonly",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
-        "@groundrules//groundrules:refusal_testonly",
     ],
 )
 
@@ -1234,9 +1235,9 @@ cc_test(
         ":refusal_checks",
         ":source_tree",
         "@absl//absl/strings",
+        "@bedrock//groundrules:refusal_testonly",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
-        "@groundrules//groundrules:refusal_testonly",
     ],
 )
 
@@ -1274,9 +1275,9 @@ cc_test(
         ":repository_rule_checks",
         ":source_tree",
         "@absl//absl/strings",
+        "@bedrock//groundrules:refusal_testonly",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
-        "@groundrules//groundrules:refusal_testonly",
     ],
 )
 
@@ -1291,9 +1292,9 @@ cc_test(
         ":rule_checks",
         ":source_tree",
         "@absl//absl/strings",
+        "@bedrock//groundrules:refusal_testonly",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
-        "@groundrules//groundrules:refusal_testonly",
     ],
 )
 
@@ -1308,9 +1309,9 @@ cc_test(
         ":settings_checks",
         ":source_tree",
         "@absl//absl/strings",
+        "@bedrock//groundrules:refusal_testonly",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
-        "@groundrules//groundrules:refusal_testonly",
     ],
 )
 
@@ -1339,9 +1340,9 @@ cc_test(
         ":shell_checks",
         ":source_tree",
         "@absl//absl/strings",
+        "@bedrock//groundrules:refusal_testonly",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
-        "@groundrules//groundrules:refusal_testonly",
     ],
 )
 
@@ -1390,9 +1391,9 @@ cc_test(
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@bedrock//groundrules:refusal",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
-        "@groundrules//groundrules:refusal",
     ],
 )
 
@@ -1443,9 +1444,9 @@ cc_test(
         ":source_tree",
         ":style_call_checks",
         "@absl//absl/strings",
+        "@bedrock//groundrules:refusal_testonly",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
-        "@groundrules//groundrules:refusal_testonly",
     ],
 )
 
@@ -1461,9 +1462,9 @@ cc_test(
         ":test_tier_checks",
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
+        "@bedrock//groundrules:refusal_testonly",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
-        "@groundrules//groundrules:refusal_testonly",
     ],
 )
 
@@ -1477,9 +1478,9 @@ cc_test(
     deps = [
         ":source_tree",
         ":testonly_friends",
+        "@bedrock//groundrules:refusal_testonly",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
-        "@groundrules//groundrules:refusal_testonly",
     ],
 )
 
@@ -1495,9 +1496,9 @@ cc_test(
         ":text_checks",
         "@absl//absl/container:btree",
         "@absl//absl/strings",
+        "@bedrock//groundrules:refusal_testonly",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
-        "@groundrules//groundrules:refusal_testonly",
     ],
 )
 
@@ -1512,9 +1513,9 @@ cc_test(
         ":source_tree",
         ":waiting_loop_checks",
         "@absl//absl/strings",
+        "@bedrock//groundrules:refusal_testonly",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
-        "@groundrules//groundrules:refusal_testonly",
     ],
 )
 

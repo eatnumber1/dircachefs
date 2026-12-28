@@ -67,7 +67,7 @@ main, and a test that fails intermittently on main is a red test on main
 (russ, 2026-12-12: "I'll take your recommendation.").
 
 The reviewer judges the `Weakens` and `Grows` lines ([who
-judges](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/test-weakening.md)). A pull request runs its own
+judges](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/test-weakening.md)). A pull request runs its own
 version of the presubmit check, so when it changes `.github`, `.mergify.yml`
 or the presubmit, the reviewer looks for what the check would now let through,
 even if the change is one line. The author is never that reviewer.

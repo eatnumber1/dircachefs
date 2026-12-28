@@ -148,7 +148,7 @@ Designs and models assume this target, not today's code. Each fact below is
 stated in this document or in the plan, and its source says where. A fact
 that holds only today is marked as such where this document states it, and a
 model that relies on it lists it as temporary
-([design from the intent](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/design-from-intent.md)).
+([design from the intent](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/design-from-intent.md)).
 
 - **dcfs becomes multi-threaded, with a worker pool.** The memory bound
   counts the requests in flight, which the thread pool bounds
@@ -1999,7 +1999,7 @@ backing file's.
 - dcfs never compares the depth with the kernel's limit
   (`FILESYSTEM_MAX_STACK_DEPTH`, 2;
   [reuse the paths you
-  have](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/design/reuse-existing-paths.md)). Over an overlayfs
+  have](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/design/reuse-existing-paths.md)). Over an overlayfs
   over an overlayfs (depth 2) it declares 2; the kernel takes no
   `max_stack_depth` over its limit and leaves passthrough off, silently, so
   every registration fails with `EPERM` (fuse_backing_open again; dcfs holds

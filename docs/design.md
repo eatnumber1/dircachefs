@@ -184,7 +184,7 @@ Designs and models assume this target, not today's code. Each fact below is
 stated in this document or in the plan, and its source says where. A fact
 that holds only today is marked as such where this document states it, and a
 model that relies on it lists it as temporary
-([design from the intent](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/design-from-intent.md)).
+([design from the intent](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/design-from-intent.md)).
 
 - **dcfs becomes multi-threaded, with a worker pool.** The memory bound
   counts the requests in flight, which the thread pool bounds
@@ -2068,7 +2068,7 @@ backing file's.
 - dcfs never compares the depth with the kernel's limit
   (`FILESYSTEM_MAX_STACK_DEPTH`, 2;
   [reuse the paths you
-  have](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/design/reuse-existing-paths.md)). Over an overlayfs
+  have](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/design/reuse-existing-paths.md)). Over an overlayfs
   over an overlayfs (depth 2) it declares 2; the kernel takes no
   `max_stack_depth` over its limit and leaves passthrough off, silently, so
   every registration fails with `EPERM` (fuse_backing_open again; dcfs holds
@@ -5124,7 +5124,7 @@ A guest must not have a fifth virtio device. [details](/docs/rules/design/design
 ### Test-first
 
 When an author fixes a bug, the author must first write a failing test. When a
-bug is irreproducible, the author must state the limits of the test. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/design/design-test-first.md)
+bug is irreproducible, the author must state the limits of the test. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/design/design-test-first.md)
 
 ### Runtime invariant checks
 
@@ -5314,15 +5314,15 @@ must delete the workaround. [details](/docs/rules/design/fuse-only-fallback.md)
 ## Syscall fault injection stays link-time (russ, 2026-10-16)
 
 A test must inject a syscall failure with a `--wrap` fake. Each syscall library
-must be a separate Bazel target. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/design/link-time-fault-injection.md)
+must be a separate Bazel target. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/design/link-time-fault-injection.md)
 
 ## General design guidance
 
 When an existing code path handles a situation, code must not add a branch for
-the situation. Code must not copy a limit or a policy of another component. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/design/reuse-existing-paths.md)
+the situation. Code must not copy a limit or a policy of another component. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/design/reuse-existing-paths.md)
 
 Forward compatibility must not justify a cost. Forward compatibility may break
-a tie. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/design/forward-compatibility-tiebreaker.md)
+a tie. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/design/forward-compatibility-tiebreaker.md)
 
 dcfs must not have a setting without the approval of russ. dcfs must choose a
 value from an observed fact instead of a setting. [details](/docs/rules/design/knobless.md)

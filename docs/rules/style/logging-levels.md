@@ -28,7 +28,7 @@ index_with: status-or-log
 
 **Levels (russ, 2026-10-08).**
 - `FATAL` is not used: russ banned intentional crashes a day later
-  ([no intentional crashes](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/no-intentional-crashes.md)).
+  ([no intentional crashes](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/no-intentional-crashes.md)).
 - `ERROR`: the caller got an error that dcfs produced rather than one it
   forwarded from the backing filesystem, or dcfs refused to do its job:
   startup refusals, a failed reply or close, a cache-disk I/O error shown

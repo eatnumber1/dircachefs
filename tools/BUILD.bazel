@@ -90,7 +90,7 @@ cc_library(
         "@bedrock//bedrock:status",
         "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock/testonly:files",
-        "@groundrules//weakens:command_runner",
+        "@bedrock//weakens:command_runner",
         "@re2",
     ],
 )
@@ -125,7 +125,7 @@ cc_binary(
         "@bedrock//bedrock:environment",
         "@bedrock//bedrock:span_of",
         "@bedrock//bedrock:status",
-        "@groundrules//weakens:process_runner",
+        "@bedrock//weakens:process_runner",
     ],
 )
 
@@ -181,10 +181,10 @@ cc_test(
         "@absl//absl/strings",
         "@bedrock//bedrock:status",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@bedrock//weakens:command_runner",
+        "@bedrock//weakens:process_runner",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
-        "@groundrules//weakens:command_runner",
-        "@groundrules//weakens:process_runner",
     ],
 )
 
@@ -233,7 +233,7 @@ cc_library(
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@bedrock//bedrock:status",
-        "@groundrules//weakens:command_runner",
+        "@bedrock//weakens:command_runner",
         "@re2",
     ],
 )
@@ -294,9 +294,9 @@ cc_test(
         "@absl//absl/strings",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "@bedrock//bedrock/testonly:files",
+        "@bedrock//weakens:process_runner",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
-        "@groundrules//weakens:process_runner",
     ],
 )
 
@@ -344,10 +344,10 @@ cc_test(
         "@bedrock//bedrock:status",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "@bedrock//bedrock/testonly:files",
+        "@bedrock//weakens:command_runner",
+        "@bedrock//weakens:process_runner",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
-        "@groundrules//weakens:command_runner",
-        "@groundrules//weakens:process_runner",
     ],
 )
 
@@ -594,10 +594,10 @@ cc_test(
         ":test_environment",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@bedrock//weakens:command_runner",
+        "@bedrock//weakens:process_runner",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
-        "@groundrules//weakens:command_runner",
-        "@groundrules//weakens:process_runner",
     ],
 )
 
@@ -641,10 +641,10 @@ cc_test(
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@bedrock//bedrock/testonly:files",
+        "@bedrock//weakens:command_runner",
+        "@bedrock//weakens:process_runner",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
-        "@groundrules//weakens:command_runner",
-        "@groundrules//weakens:process_runner",
     ],
 )
 
@@ -873,9 +873,9 @@ cc_test(
         "@absl//absl/container:btree",
         "@absl//absl/strings",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@bedrock//groundrules:refusal",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
-        "@groundrules//groundrules:refusal",
     ],
 )
 
@@ -893,7 +893,7 @@ cc_library(
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
-        "@groundrules//groundrules:rule_file",
+        "@bedrock//groundrules:rule_file",
         "@re2",
     ],
 )
@@ -986,8 +986,8 @@ cc_binary(
     name = "rules_gen",
     testonly = True,
     srcs = ["rules_gen_main.cc"],
-    args = ["$(rootpaths @groundrules//:rules)"],
-    data = ["@groundrules//:rules"],
+    args = ["$(rootpaths @bedrock//:rules)"],
+    data = ["@bedrock//:rules"],
     deps = [
         ":rule_tree",
         ":rules_gen_lib",
@@ -1009,12 +1009,12 @@ cc_test(
     args = [
         "--check",
         "--root=.",
-        "$(rootpaths @groundrules//:rules)",
+        "$(rootpaths @bedrock//:rules)",
     ],
     data = [
         "//:guide_pages",
         "//:own_rule_files",
-        "@groundrules//:rules",
+        "@bedrock//:rules",
     ],
     deps = [
         ":rule_tree",
@@ -1120,9 +1120,9 @@ cc_test(
         ":rules_gen_lib",
         "@absl//absl/strings",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@bedrock//groundrules:rule_file",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
-        "@groundrules//groundrules:rule_file",
     ],
 )
 
@@ -1136,13 +1136,13 @@ cc_binary(
         "$(rootpath @google_styleguide//:cppguide.html)",
         "$(rootpath @google_styleguide//:pyguide.md)",
         "$(rootpath @google_styleguide//:shellguide.md)",
-        "$(rootpaths @groundrules//:rules)",
+        "$(rootpaths @bedrock//:rules)",
     ],
     data = [
+        "@bedrock//:rules",
         "@google_styleguide//:cppguide.html",
         "@google_styleguide//:pyguide.md",
         "@google_styleguide//:shellguide.md",
-        "@groundrules//:rules",
     ],
     deps = [
         ":google_stubs_lib",
@@ -1172,15 +1172,15 @@ cc_test(
         "$(rootpath @google_styleguide//:cppguide.html)",
         "$(rootpath @google_styleguide//:pyguide.md)",
         "$(rootpath @google_styleguide//:shellguide.md)",
-        "$(rootpaths @groundrules//:rules)",
+        "$(rootpaths @bedrock//:rules)",
     ],
     data = [
         "//:guide_pages",
         "//:own_rule_files",
+        "@bedrock//:rules",
         "@google_styleguide//:cppguide.html",
         "@google_styleguide//:pyguide.md",
         "@google_styleguide//:shellguide.md",
-        "@groundrules//:rules",
     ],
     deps = [
         ":google_stubs_lib",
@@ -1244,7 +1244,7 @@ cc_library(
         "@absl//absl/strings",
         "@bedrock//bedrock:status",
         "@bedrock//bedrock:subprocess",
-        "@groundrules//weakens:process_runner",
+        "@bedrock//weakens:process_runner",
     ],
 )
 
@@ -1267,7 +1267,7 @@ cc_binary(
         "@bedrock//bedrock:status",
         "@bedrock//bedrock:subprocess",
         "@bedrock//bedrock:syscalls",
-        "@groundrules//weakens:process_runner",
+        "@bedrock//weakens:process_runner",
     ],
 )
 
@@ -1317,7 +1317,7 @@ cc_binary(
         "@bedrock//bedrock:status",
         "@bedrock//bedrock:subprocess",
         "@bedrock//bedrock:syscalls",
-        "@groundrules//weakens:process_runner",
+        "@bedrock//weakens:process_runner",
     ],
 )
 
@@ -1403,9 +1403,9 @@ cc_test(
         "@absl//absl/strings",
         "@bedrock//bedrock:subprocess",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@bedrock//weakens:process_runner",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
-        "@groundrules//weakens:process_runner",
         "@re2",
     ],
 )
@@ -1461,8 +1461,8 @@ cc_library(
         "@absl//absl/strings",
         "@bedrock//bedrock:backing_syscalls",
         "@bedrock//bedrock:syscalls",
-        "@groundrules//groundrules:refusal",
-        "@groundrules//weakens:command_runner",
+        "@bedrock//groundrules:refusal",
+        "@bedrock//weakens:command_runner",
     ],
 )
 
@@ -1479,8 +1479,8 @@ cc_library(
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@bedrock//bedrock:syscalls",
-        "@groundrules//groundrules:refusal",
-        "@groundrules//weakens:command_runner",
+        "@bedrock//groundrules:refusal",
+        "@bedrock//weakens:command_runner",
     ],
 )
 
@@ -1500,9 +1500,9 @@ cc_test(
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@bedrock//weakens:command_runner",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
-        "@groundrules//weakens:command_runner",
     ],
 )
 
@@ -1523,8 +1523,8 @@ cc_binary(
         "@bedrock//bedrock:span_of",
         "@bedrock//bedrock:subprocess",
         "@bedrock//bedrock:syscalls",
-        "@groundrules//groundrules:refusal",
-        "@groundrules//weakens:process_runner",
+        "@bedrock//groundrules:refusal",
+        "@bedrock//weakens:process_runner",
     ],
 )
 
@@ -1541,10 +1541,10 @@ cc_test(
     deps = [
         ":commit_subjects_lib",
         "@absl//absl/status:statusor",
+        "@bedrock//groundrules:refusal_testonly",
+        "@bedrock//weakens:command_runner",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
-        "@groundrules//groundrules:refusal_testonly",
-        "@groundrules//weakens:command_runner",
     ],
 )
 
@@ -1564,7 +1564,7 @@ cc_library(
         "@absl//absl/strings",
         "@bedrock//bedrock:subprocess",
         "@bedrock//bedrock:syscalls",
-        "@groundrules//weakens:process_runner",
+        "@bedrock//weakens:process_runner",
         "@simdjson",
     ],
 )
@@ -1619,7 +1619,7 @@ cc_library(
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@bedrock//bedrock:status",
-        "@groundrules//weakens:command_runner",
+        "@bedrock//weakens:command_runner",
         "@simdjson",
     ],
 )
@@ -1636,7 +1636,7 @@ cc_binary(
         "@absl//absl/strings:str_format",
         "@bedrock//bedrock:environment",
         "@bedrock//bedrock:span_of",
-        "@groundrules//weakens:process_runner",
+        "@bedrock//weakens:process_runner",
     ],
 )
 
@@ -1653,9 +1653,9 @@ cc_test(
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@bedrock//weakens:command_runner",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
-        "@groundrules//weakens:command_runner",
     ],
 )
 
@@ -1671,7 +1671,7 @@ cc_library(
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@bedrock//bedrock:status",
-        "@groundrules//weakens:command_runner",
+        "@bedrock//weakens:command_runner",
         "@simdjson",
     ],
 )
@@ -1685,7 +1685,7 @@ cc_binary(
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
         "@bedrock//bedrock:environment",
-        "@groundrules//weakens:process_runner",
+        "@bedrock//weakens:process_runner",
     ],
 )
 
@@ -1701,9 +1701,9 @@ cc_test(
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@bedrock//weakens:command_runner",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
-        "@groundrules//weakens:command_runner",
     ],
 )
 
@@ -1762,7 +1762,7 @@ cc_binary(
         "@bedrock//bedrock:status",
         "@bedrock//bedrock:subprocess",
         "@bedrock//bedrock:syscalls",
-        "@groundrules//weakens:process_runner",
+        "@bedrock//weakens:process_runner",
     ],
 )
 
@@ -1828,10 +1828,10 @@ cc_library(
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@absl//absl/time",
-        "@groundrules//weakens",
-        "@groundrules//weakens:command_runner",
-        "@groundrules//weakens:test_label",
-        "@groundrules//weakens:weakens_config",
+        "@bedrock//weakens",
+        "@bedrock//weakens:command_runner",
+        "@bedrock//weakens:test_label",
+        "@bedrock//weakens:weakens_config",
         "@simdjson",
     ],
 )
@@ -1869,10 +1869,10 @@ cc_test(
         "@absl//absl/strings",
         "@bedrock//bedrock:status",
         "@bedrock//bedrock/testonly:files",
+        "@bedrock//weakens",
+        "@bedrock//weakens:weakens_config",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
-        "@groundrules//weakens",
-        "@groundrules//weakens:weakens_config",
     ],
 )
 
@@ -1894,7 +1894,7 @@ cc_library(
         "@bedrock//bedrock:subprocess",
         "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock:syscalls_process",
-        "@groundrules//weakens:process_runner",
+        "@bedrock//weakens:process_runner",
     ],
 )
 
@@ -1948,7 +1948,7 @@ cc_binary(
         "@bedrock//bedrock:span_of",
         "@bedrock//bedrock:subprocess",
         "@bedrock//bedrock:syscalls",
-        "@groundrules//weakens:process_runner",
+        "@bedrock//weakens:process_runner",
     ],
 )
 
@@ -1970,9 +1970,9 @@ cc_test(
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@bedrock//weakens:process_runner",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
-        "@groundrules//weakens:process_runner",
     ],
 )
 
@@ -2013,11 +2013,11 @@ cc_binary(
         "@bedrock//bedrock:subprocess",
         "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock:syscalls_process",
-        "@groundrules//weakens",
-        "@groundrules//weakens:command_runner",
-        "@groundrules//weakens:process_runner",
-        "@groundrules//weakens:weakens_config",
-        "@groundrules//weakens:weakens_lines",
+        "@bedrock//weakens",
+        "@bedrock//weakens:command_runner",
+        "@bedrock//weakens:process_runner",
+        "@bedrock//weakens:weakens_config",
+        "@bedrock//weakens:weakens_lines",
     ],
 )
 
@@ -2042,7 +2042,7 @@ cc_binary(
         "@bedrock//bedrock:subprocess",
         "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock:syscalls_process",
-        "@groundrules//weakens:process_runner",
+        "@bedrock//weakens:process_runner",
     ],
 )
 
@@ -2145,10 +2145,10 @@ cc_test(
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@bedrock//weakens:command_runner",
+        "@bedrock//weakens:process_runner",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
-        "@groundrules//weakens:command_runner",
-        "@groundrules//weakens:process_runner",
     ],
 )
 
@@ -2562,7 +2562,7 @@ cc_library(
         "@bedrock//bedrock:status",
         "@bedrock//bedrock:subprocess",
         "@bedrock//bedrock:syscalls",
-        "@groundrules//weakens:process_runner",
+        "@bedrock//weakens:process_runner",
     ],
 )
 
@@ -2664,10 +2664,10 @@ qemu_cc_test(
         "@bedrock//bedrock:syscalls_process",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "@bedrock//bedrock/testonly:files",
+        "@bedrock//weakens:command_runner",
+        "@bedrock//weakens:process_runner",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
-        "@groundrules//weakens:command_runner",
-        "@groundrules//weakens:process_runner",
     ],
 )
 
@@ -2850,8 +2850,8 @@ cc_binary(
         "@bedrock//bedrock:status",
         "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock/testonly:files",
-        "@groundrules//weakens:command_runner",
-        "@groundrules//weakens:process_runner",
+        "@bedrock//weakens:command_runner",
+        "@bedrock//weakens:process_runner",
     ],
 )
 
@@ -3094,7 +3094,7 @@ cc_library(
         "@absl//absl/base:no_destructor",
         "@absl//absl/container:btree",
         "@absl//absl/strings",
-        "@groundrules//groundrules:refusal",
+        "@bedrock//groundrules:refusal",
         "@re2",
     ],
 )
@@ -3124,10 +3124,10 @@ cc_test(
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@bedrock//bedrock/testonly:files",
+        "@bedrock//groundrules:refusal",
+        "@bedrock//groundrules:refusal_testonly",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
-        "@groundrules//groundrules:refusal",
-        "@groundrules//groundrules:refusal_testonly",
     ],
 )
 
@@ -4164,10 +4164,14 @@ module_tree(
     visibility = ["//visibility:public"],
 )
 
-# The shared rules as docs/rules/TOPIC/NAME.md, for what cites or reads one.
+# The shared rules as docs/rules/TOPIC/NAME.md, and their index, for what cites
+# or reads one.
 module_tree(
     name = "groundrules_tree",
-    srcs = ["@groundrules//:rules"],
+    srcs = [
+        "@bedrock//:docs/rules/index.md",
+        "@bedrock//:rules",
+    ],
     visibility = ["//visibility:public"],
 )
 
@@ -4337,10 +4341,10 @@ cc_test(
         "@absl//absl/strings",
         "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@bedrock//weakens:command_runner",
+        "@bedrock//weakens:process_runner",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
-        "@groundrules//weakens:command_runner",
-        "@groundrules//weakens:process_runner",
     ],
 )
 
@@ -4717,7 +4721,7 @@ cc_library(
         "@absl//absl/algorithm:container",
         "@absl//absl/container:flat_hash_set",
         "@absl//absl/strings",
-        "@groundrules//groundrules:refusal",
+        "@bedrock//groundrules:refusal",
     ],
 )
 
@@ -4736,10 +4740,10 @@ cc_test(
     ],
     deps = [
         ":wrap_binds",
+        "@bedrock//groundrules:refusal",
+        "@bedrock//groundrules:refusal_testonly",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
-        "@groundrules//groundrules:refusal",
-        "@groundrules//groundrules:refusal_testonly",
     ],
 )
 
@@ -4773,11 +4777,11 @@ cc_test(
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@bedrock//bedrock/testonly:files",
+        "@bedrock//groundrules:refusal",
+        "@bedrock//weakens:command_runner",
+        "@bedrock//weakens:process_runner",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
-        "@groundrules//groundrules:refusal",
-        "@groundrules//weakens:command_runner",
-        "@groundrules//weakens:process_runner",
     ],
 )
 
@@ -5137,7 +5141,7 @@ cc_library(
         "@absl//absl/container:btree",
         "@absl//absl/functional:function_ref",
         "@absl//absl/strings",
-        "@groundrules//groundrules:refusal",
+        "@bedrock//groundrules:refusal",
     ],
 )
 
@@ -5175,10 +5179,10 @@ cc_test(
         "@absl//absl/container:btree",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@bedrock//groundrules:refusal",
+        "@bedrock//groundrules:refusal_testonly",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
-        "@groundrules//groundrules:refusal",
-        "@groundrules//groundrules:refusal_testonly",
     ],
 )
 
@@ -5201,7 +5205,7 @@ cc_library(
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
-        "@groundrules//groundrules:refusal",
+        "@bedrock//groundrules:refusal",
     ],
 )
 
@@ -5252,10 +5256,10 @@ cc_test(
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@bedrock//bedrock/testonly:files",
+        "@bedrock//groundrules:refusal",
+        "@bedrock//groundrules:refusal_testonly",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
-        "@groundrules//groundrules:refusal",
-        "@groundrules//groundrules:refusal_testonly",
     ],
 )
 
@@ -5334,7 +5338,7 @@ cc_library(
         "@absl//absl/algorithm:container",
         "@absl//absl/container:btree",
         "@absl//absl/strings",
-        "@groundrules//groundrules:refusal",
+        "@bedrock//groundrules:refusal",
     ],
 )
 
@@ -5362,7 +5366,7 @@ cc_binary(
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
         "@bedrock//bedrock:span_of",
-        "@groundrules//groundrules:refusal",
+        "@bedrock//groundrules:refusal",
     ],
 )
 
@@ -5461,16 +5465,16 @@ cc_test(
         "@bedrock//bedrock:subprocess",
         "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock/testonly:files",
+        "@bedrock//groundrules:refusal",
+        "@bedrock//groundrules:refusal_testonly",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
-        "@groundrules//groundrules:refusal",
-        "@groundrules//groundrules:refusal_testonly",
     ],
 )
 
 # ---- F282: the test-weakening check -----------------------------------------
 
-# What the weakens check (@groundrules//weakens) reads of dcfs alone: the
+# What the weakens check (@bedrock//weakens) reads of dcfs alone: the
 # expectation files and the skip lists of the guest tests. weakens.conf has the
 # rest.
 cc_library(
@@ -5490,8 +5494,8 @@ cc_library(
         "@absl//absl/container:flat_hash_map",
         "@absl//absl/container:flat_hash_set",
         "@absl//absl/strings",
-        "@groundrules//weakens",
-        "@groundrules//weakens:weakens_config",
+        "@bedrock//weakens",
+        "@bedrock//weakens:weakens_config",
     ],
 )
 
@@ -5513,9 +5517,9 @@ cc_binary(
         "@absl//absl/strings:str_format",
         "@bedrock//bedrock:subprocess",
         "@bedrock//bedrock:syscalls",
-        "@groundrules//weakens",
-        "@groundrules//weakens:process_runner",
-        "@groundrules//weakens:weakens_config",
+        "@bedrock//weakens",
+        "@bedrock//weakens:process_runner",
+        "@bedrock//weakens:weakens_config",
     ],
 )
 
@@ -5540,11 +5544,11 @@ cc_test(
         "@absl//absl/strings",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "@bedrock//bedrock/testonly:files",
+        "@bedrock//weakens",
+        "@bedrock//weakens:command_runner",
+        "@bedrock//weakens:weakens_config",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
-        "@groundrules//weakens",
-        "@groundrules//weakens:command_runner",
-        "@groundrules//weakens:weakens_config",
     ],
 )
 
@@ -5573,9 +5577,9 @@ cc_binary(
         "@absl//absl/strings:str_format",
         "@bedrock//bedrock:subprocess",
         "@bedrock//bedrock:syscalls",
-        "@groundrules//weakens",
-        "@groundrules//weakens:process_runner",
-        "@groundrules//weakens:weakens_config",
+        "@bedrock//weakens",
+        "@bedrock//weakens:process_runner",
+        "@bedrock//weakens:weakens_config",
     ],
 )
 
@@ -5597,9 +5601,9 @@ qemu_cc_test(
         "@bedrock//bedrock:subprocess",
         "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@bedrock//weakens:command_runner",
+        "@bedrock//weakens:process_runner",
         "@googletest//:gtest",
-        "@groundrules//weakens:command_runner",
-        "@groundrules//weakens:process_runner",
     ],
 )
 
@@ -5617,7 +5621,7 @@ cc_library(
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@bedrock//bedrock:status",
-        "@groundrules//weakens:command_runner",
+        "@bedrock//weakens:command_runner",
     ],
 )
 
@@ -5632,7 +5636,7 @@ cc_library(
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@bedrock//bedrock:syscalls",
-        "@groundrules//weakens:command_runner",
+        "@bedrock//weakens:command_runner",
     ],
 )
 
@@ -5650,7 +5654,7 @@ cc_binary(
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
         "@bedrock//bedrock:environment",
-        "@groundrules//weakens:process_runner",
+        "@bedrock//weakens:process_runner",
     ],
 )
 
@@ -5674,9 +5678,9 @@ qemu_cc_test(
         "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "@bedrock//bedrock/testonly:files",
+        "@bedrock//weakens:command_runner",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
-        "@groundrules//weakens:command_runner",
     ],
 )
 
@@ -5697,7 +5701,7 @@ cc_library(
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@bedrock//bedrock:status",
-        "@groundrules//weakens:command_runner",
+        "@bedrock//weakens:command_runner",
     ],
 )
 
@@ -5713,7 +5717,7 @@ cc_library(
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
         "@bedrock//bedrock:syscalls",
-        "@groundrules//weakens:command_runner",
+        "@bedrock//weakens:command_runner",
     ],
 )
 
@@ -5734,7 +5738,7 @@ cc_binary(
         "@absl//absl/strings:str_format",
         "@bedrock//bedrock:subprocess",
         "@bedrock//bedrock:syscalls",
-        "@groundrules//weakens:process_runner",
+        "@bedrock//weakens:process_runner",
     ],
 )
 
@@ -5763,7 +5767,7 @@ cc_binary(
         "@absl//absl/strings:str_format",
         "@bedrock//bedrock:subprocess",
         "@bedrock//bedrock:syscalls",
-        "@groundrules//weakens:process_runner",
+        "@bedrock//weakens:process_runner",
     ],
 )
 
@@ -5785,9 +5789,9 @@ qemu_cc_test(
         "@bedrock//bedrock:subprocess",
         "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@bedrock//weakens:command_runner",
+        "@bedrock//weakens:process_runner",
         "@googletest//:gtest",
-        "@groundrules//weakens:command_runner",
-        "@groundrules//weakens:process_runner",
     ],
 )
 
@@ -5806,9 +5810,9 @@ qemu_cc_test(
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@bedrock//weakens:command_runner",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
-        "@groundrules//weakens:command_runner",
     ],
 )
 
@@ -5930,10 +5934,10 @@ qemu_cc_test(
         "@bedrock//bedrock:backing_syscalls",
         "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@bedrock//weakens:command_runner",
+        "@bedrock//weakens:process_runner",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
-        "@groundrules//weakens:command_runner",
-        "@groundrules//weakens:process_runner",
     ],
 )
 
@@ -6480,10 +6484,10 @@ qemu_cc_test(
         "@bedrock//bedrock:backing_syscalls",
         "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@bedrock//weakens:command_runner",
+        "@bedrock//weakens:process_runner",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
-        "@groundrules//weakens:command_runner",
-        "@groundrules//weakens:process_runner",
     ],
 )
 
@@ -6693,7 +6697,7 @@ cc_library(
         "@absl//absl/container:btree",
         "@absl//absl/container:flat_hash_set",
         "@absl//absl/strings",
-        "@groundrules//groundrules:refusal",
+        "@bedrock//groundrules:refusal",
     ],
 )
 
@@ -6711,10 +6715,10 @@ cc_test(
         ":tree_checks_lib",
         "@absl//absl/container:btree",
         "@absl//absl/strings",
+        "@bedrock//groundrules:refusal",
+        "@bedrock//groundrules:refusal_testonly",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
-        "@groundrules//groundrules:refusal",
-        "@groundrules//groundrules:refusal_testonly",
     ],
 )
 
@@ -6744,9 +6748,9 @@ cc_test(
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@bedrock//bedrock/testonly:files",
+        "@bedrock//groundrules:refusal",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
-        "@groundrules//groundrules:refusal",
     ],
 )
 
@@ -6951,10 +6955,10 @@ qemu_cc_test(
         "@bedrock//bedrock:syscalls_process",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "@bedrock//bedrock/testonly:files",
+        "@bedrock//weakens:command_runner",
+        "@bedrock//weakens:process_runner",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
-        "@groundrules//weakens:command_runner",
-        "@groundrules//weakens:process_runner",
     ],
 )
 
@@ -7013,10 +7017,10 @@ cc_test(
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@bedrock//weakens:command_runner",
+        "@bedrock//weakens:process_runner",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
-        "@groundrules//weakens:command_runner",
-        "@groundrules//weakens:process_runner",
     ],
 )
 

@@ -10,9 +10,9 @@ the guide. A rule a check enforces is in
 ## General design guidance
 
 - [Reuse the paths you have; don't restate another component's
-  rules](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/design/reuse-existing-paths.md)
+  rules](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/design/reuse-existing-paths.md)
 - [Forward compatibility is a
-  tiebreaker](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/design/forward-compatibility-tiebreaker.md)
+  tiebreaker](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/design/forward-compatibility-tiebreaker.md)
 
 ## Google C++ Style Guide
 
@@ -283,75 +283,73 @@ the guide. A rule a check enforces is in
 ## Obligations if a dcfs binary is shipped
 
 - [No AGPL, GPL or LGPL is linked into a shipped
-  binary](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/licenses/gpl-no-linking.md)
+  binary](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/licenses/gpl-no-linking.md)
 - [Third-party test-only code may be checked
   in](/docs/rules/licenses/test-only-code.md)
 
 ## Running tests
 
 - [No host
-  programs](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/no-host-programs.md)
+  programs](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/no-host-programs.md)
 
 ## Rules for every agent
 
 -
-  [Pronouns](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/russ-pronouns.md)
+  [Pronouns](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/russ-pronouns.md)
 
 ## dcfs style guide
 
 - [Google's rulings are
-  law](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/google-is-law.md)
+  law](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/google-is-law.md)
 
 ## Precedence, and the Abseil Tips of the Week
 
 - [Precedence, and the Abseil Tips of the
-  Week](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/precedence-abseil-tips.md)
+  Week](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/precedence-abseil-tips.md)
 
 ## 1.1 Enforced mechanically
 
 - [A mechanical reformat
-  commit](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/reformat-commit.md)
+  commit](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/reformat-commit.md)
 - [A check works from the authoritative
-  model](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/authoritative-model.md)
+  model](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/authoritative-model.md)
 - [Include what you use,
-  enforced](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/include-what-you-use.md)
+  enforced](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/include-what-you-use.md)
 - [No copies of UAPI definitions](/docs/rules/style/no-uapi-copies.md)
 - [Kernel headers match the tested
   kernel](/docs/rules/style/kernel-headers-match-test-kernel.md)
 - [Warnings are
-  errors](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/warnings-are-errors.md)
+  errors](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/warnings-are-errors.md)
 - [Move logic to compile
-  time](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/compile-time-logic.md)
+  time](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/compile-time-logic.md)
 - [Prefer consteval or
-  constexpr](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/prefer-consteval.md)
+  constexpr](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/prefer-consteval.md)
 - [Every number cites its
-  source](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/numbers-cite-their-source.md)
+  source](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/numbers-cite-their-source.md)
 - [Mechanize every rule you
-  can](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/mechanize-rules.md)
+  can](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/mechanize-rules.md)
 
 ## 1.2 Narrowing Google's rules
 
 - [Function
-  names](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/function-names.md)
-- [Macros are
-  discouraged](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/macros-discouraged.md)
+  names](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/function-names.md)
 - [Abseil time
-  types](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/absl-time.md)
+  types](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/absl-time.md)
 - [Reach for Abseil before writing a
-  helper](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/reach-for-abseil.md)
+  helper](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/reach-for-abseil.md)
 - [Composition over
-  inheritance](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/composition-over-inheritance.md)
+  inheritance](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/composition-over-inheritance.md)
 - [Where test-only code
-  goes](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/test-only-code-location.md)
+  goes](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/test-only-code-location.md)
 - [Module
-  layout](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/module-layout.md)
+  layout](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/module-layout.md)
 - [No
-  exceptions](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/no-exceptions.md)
+  exceptions](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/no-exceptions.md)
 - [Integer types](/docs/rules/style/integer-types.md)
 -
-  [Ownership](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/ownership.md)
+  [Ownership](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/ownership.md)
 - [TODO names what it waits
-  for](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/todo-topic.md)
+  for](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/todo-topic.md)
 - [ReadOne is for unique lookups
   only](/docs/rules/style/readone-unique-lookups.md)
 
@@ -364,65 +362,65 @@ the guide. A rule a check enforces is in
 ## 1.4 Enums
 
 - [Express invariants in types, not
-  comments](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/types-over-comments.md)
+  comments](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/types-over-comments.md)
 - [Parse, don't
-  validate](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/parse-dont-validate.md)
+  validate](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/parse-dont-validate.md)
 
 ## 1.5 `syscalls.h`
 
 - [One thin wrapper per
-  syscall](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/syscall-wrappers.md)
+  syscall](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/syscall-wrappers.md)
 - [Prefer pidfds over
-  pids](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/pidfds-over-pids.md)
+  pids](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/pidfds-over-pids.md)
 
 ## 1.6 Errors
 
 - [Error handling on one page](/docs/rules/style/error-handling-one-page.md)
 - [No Backing class](/docs/rules/style/no-backing-class.md)
 - [Propagate with the short Abseil
-  macros](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/propagate-with-macros.md)
+  macros](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/propagate-with-macros.md)
 - [Status message
-  accumulation](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/status-messages.md)
+  accumulation](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/status-messages.md)
 - [A Status is never dropped from a
-  message](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/status-never-dropped.md)
+  message](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/status-never-dropped.md)
 
 ## 1.6b No intentional crashes
 
 - [Tests may crash on what is not under
-  test](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/tests-may-crash.md)
+  test](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/tests-may-crash.md)
 
 ## 1.6a Shape of a function that does several things
 
 - [Shape of a function that does several
-  things](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/function-shape.md)
+  things](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/function-shape.md)
 - [Write the failure message where it is
-  found](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/failure-message-where-found.md)
+  found](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/failure-message-where-found.md)
 - [Blank lines separate a function's
-  things](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/blank-lines-separate-things.md)
+  things](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/blank-lines-separate-things.md)
 - [Undo is an
-  absl::Cleanup](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/undo-is-cleanup.md)
+  absl::Cleanup](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/undo-is-cleanup.md)
 - [Release on a function's own error
-  paths](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/release-on-own-error-paths.md)
+  paths](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/release-on-own-error-paths.md)
 - [The signature says whether a call can
-  fail](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/signature-says-can-fail.md)
+  fail](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/signature-says-can-fail.md)
 - [Comments are facts at the
-  line](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/comments-are-facts.md)
+  line](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/comments-are-facts.md)
 - [Prefer a Status consumed by its
-  statement](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/prefer-status-consumed.md)
+  statement](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/prefer-status-consumed.md)
   (guidance)
 - [Rulings from the first style
-  review](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/first-review-rulings.md)
+  review](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/first-review-rulings.md)
 
 ## 1.7 Logging
 
 - [Log levels](/docs/rules/style/logging-levels.md)
 - [Return a failed Status or log, never
-  both](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/status-or-log.md)
+  both](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/status-or-log.md)
 
 ## 1.8 The dcfs invariants as code rules
 
 - [No globals, singletons or
-  thread_local](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/no-globals.md)
+  thread_local](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/no-globals.md)
 - [No paths after startup](/docs/rules/style/no-paths-after-startup.md)
 - [Backing syscalls are made only in
   backing.cc](/docs/rules/style/backing-syscalls-only-in-backing.md)
@@ -432,72 +430,68 @@ the guide. A rule a check enforces is in
 - [A protocol change updates the
   model](/docs/rules/style/protocol-change-updates-model.md)
 - [Names are
-  bytes](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/names-are-bytes.md)
+  bytes](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/names-are-bytes.md)
 - [Requests are cancellable](/docs/rules/style/requests-cancellable.md)
 
 ## 1.9 Comments and documentation standards
 
 - [Comments explain the
-  why](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/comments-explain-why.md)
+  why](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/comments-explain-why.md)
 - [Self-explanatory code
-  first](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/comments-self-explanatory.md)
+  first](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/comments-self-explanatory.md)
 - [Document invariants and
-  footguns](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/comments-invariants.md)
+  footguns](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/comments-invariants.md)
 - [No echoing
-  docstrings](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/no-echo-docstrings.md)
+  docstrings](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/no-echo-docstrings.md)
 - [A lower layer's comment is for any
-  caller](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/comments-lower-layer.md)
+  caller](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/comments-lower-layer.md)
 - [Code added for a reason names its
-  source](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/comments-name-source.md)
-- [Cite this repository by symbol, not by
-  line](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/cite-by-symbol.md)
+  source](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/comments-name-source.md)
 - [Comment
-  length](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/comments-length.md)
+  length](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/comments-length.md)
 - [A comment stands
-  alone](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/no-step-numbers-in-comments.md)
+  alone](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/no-step-numbers-in-comments.md)
 - [/* */ only for argument
-  names](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/block-comments-argument-names.md)
+  names](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/block-comments-argument-names.md)
 - [Sync-point terms](/docs/rules/style/sync-point-terms.md)
 
 ## 1.10 One abstraction over variants; branching is discouraged
 
 - [One abstraction over
-  variants](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/one-abstraction-over-variants.md)
+  variants](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/one-abstraction-over-variants.md)
 - [Branching is
-  discouraged](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/branching-discouraged.md)
+  discouraged](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/branching-discouraged.md)
 - [Branching is not error
-  handling](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/branching-not-error-handling.md)
+  handling](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/branching-not-error-handling.md)
 - [One way to do each
-  thing](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/one-way-to-do-each-thing.md)
+  thing](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/one-way-to-do-each-thing.md)
 
 ## 1.10a Every branch names its reachable cause; no code for the impossible
 
 - [Every branch names its reachable
-  cause](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/reachable-cause.md)
+  cause](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/reachable-cause.md)
 
 ## 1.11 No timers
 
 - [No
-  timers](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/no-timers.md)
+  timers](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/no-timers.md)
 - [While working, anything
-  goes](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/anything-goes-while-working.md)
+  goes](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/anything-goes-while-working.md)
 - [Host-side tools get no timer
-  exemption](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/timers-host-tools.md)
+  exemption](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/timers-host-tools.md)
 
 ## 1.12 No retry loops
 
-- [No retry
-  loops](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/no-retry-loops.md)
 - [No statistics on the
   knowable](/docs/rules/style/no-statistics-on-the-knowable.md)
 - [Measure, do not
-  estimate](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/measure-dont-estimate.md)
+  estimate](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/measure-dont-estimate.md)
 - [Contention is a mutex or an unbounded
-  retry](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/bounded-retry-contention.md)
+  retry](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/bounded-retry-contention.md)
 - [A FUSE operation keeps the backing
   contract](/docs/rules/style/fuse-keeps-backing-contract.md)
 - [What is not a retry
-  loop](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/not-retry-loops.md)
+  loop](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/not-retry-loops.md)
 
 ## 1.13 Rely on library defaults, and test the ones we rely on
 
@@ -507,37 +501,37 @@ the guide. A rule a check enforces is in
 ## 2. Tests
 
 - [Test
-  first](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/test-first.md)
+  first](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/test-first.md)
 - [Test against the minimum
   kernel](/docs/rules/style/test-against-minimum-kernel.md)
 - [Every test runs in a QEMU guest](/docs/rules/style/tests-in-qemu.md)
 - [GoogleTest](/docs/rules/style/googletest.md)
 - [Extend an existing test or write a new
-  one](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/extend-or-new-test.md)
+  one](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/extend-or-new-test.md)
 - [EXPECT, not
-  ASSERT](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/expect-not-assert.md)
+  ASSERT](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/expect-not-assert.md)
 - [Matchers over
-  booleans](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/matchers-over-booleans.md)
+  booleans](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/matchers-over-booleans.md)
 - [Test a debug string by its
-  fields](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/test-strings-by-fields.md)
+  fields](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/test-strings-by-fields.md)
 - [Fakes, not
-  mocks](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/fakes-not-mocks.md)
+  mocks](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/fakes-not-mocks.md)
 - [A test helper reuses no production
-  struct](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/test-helper-structs.md)
+  struct](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/test-helper-structs.md)
 - [The forged-request harness](/docs/rules/style/forged-request-harness.md)
 - [Guest script line protocol](/docs/rules/style/guest-script-line-protocol.md)
 - [Test tiers](/docs/rules/style/test-tiers.md)
 - [Shard with
-  shard_count](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/shard-count.md)
+  shard_count](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/shard-count.md)
 - [Kernel-facts pins run in the gate](/docs/rules/style/kernel-facts-in-gate.md)
 - [Kernel invariants are pinned by a
   test](/docs/rules/style/kernel-invariants-pinned.md)
 - [Tests are
-  load-agnostic](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/load-agnostic-tests.md)
+  load-agnostic](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/load-agnostic-tests.md)
 - [A ported test takes a behavior
-  sentence](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/ported-test-names.md)
+  sentence](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/ported-test-names.md)
 - [Test each behaviour one
-  way](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/test-each-behaviour-one-way.md)
+  way](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/test-each-behaviour-one-way.md)
 - [Power failure is a machine
   kill](/docs/rules/style/power-failure-is-machine-kill.md)
 - [A test says what it needs, not where it
@@ -545,60 +539,58 @@ the guide. A rule a check enforces is in
 
 ## 3. Bazel
 
-- [Bazel
-  style](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/bazel-style.md)
 - [Everything goes through
-  Bazel](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/everything-through-bazel.md)
+  Bazel](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/everything-through-bazel.md)
 - [Bazel target
-  names](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/bazel-target-names.md)
+  names](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/bazel-target-names.md)
 - [Bazel
-  comments](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/bazel-comments.md)
+  comments](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/bazel-comments.md)
 - [Bazel dependency
-  lists](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/bazel-dependency-lists.md)
+  lists](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/bazel-dependency-lists.md)
 - [Third-party code is fetched by
-  Bazel](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/third-party-by-bazel.md)
+  Bazel](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/third-party-by-bazel.md)
 - [MODULE.bazel
-  pins](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/module-bazel-pins.md)
+  pins](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/module-bazel-pins.md)
 - [One copy of each
-  library](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/one-copy-of-each-library.md)
+  library](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/one-copy-of-each-library.md)
 - [Third-party dependencies stay
-  unmodified](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/third-party-unmodified.md)
+  unmodified](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/third-party-unmodified.md)
 
 ## 4. Shell
 
 - [Minimize shell; new tools are
-  C++](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/cpp-over-shell.md)
+  C++](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/cpp-over-shell.md)
 - [Google's shell guide
-  applies](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/google-shell-applies.md)
+  applies](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/google-shell-applies.md)
 - [Host-side scripts are
-  bash](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/host-scripts-bash.md)
+  bash](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/host-scripts-bash.md)
 - [Guest scripts are busybox sh](/docs/rules/style/guest-scripts-busybox-sh.md)
 - [Guest scripts do not use set -e](/docs/rules/style/guest-scripts-no-set-e.md)
 - [C++ over shell, two
-  allowances](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/cpp-over-shell-allowances.md)
+  allowances](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/cpp-over-shell-allowances.md)
 - [A script's header
-  comment](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/script-header-comment.md)
+  comment](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/script-header-comment.md)
 - [Converting a guest script to
   shfmt](/docs/rules/style/guest-script-shfmt-conversion.md)
 
 ## 5. Python
 
 - [Python
-  style](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/python-style.md)
+  style](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/python-style.md)
 - [Python
-  modules](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/python-modules.md)
+  modules](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/python-modules.md)
 - [Python
-  tests](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/python-tests.md)
+  tests](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/python-tests.md)
 - [Python tests inject the
-  environment](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/python-tests-inject-environment.md)
+  environment](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/python-tests-inject-environment.md)
 - [Python: with, finally or catch-all
-  release](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/python-release-on-error.md)
+  release](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/python-release-on-error.md)
 - [Host tooling has a
-  style](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/host-tooling-has-style.md)
+  style](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/host-tooling-has-style.md)
 - [Python reviewer
-  decisions](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/python-reviewer-decisions.md)
+  decisions](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/python-reviewer-decisions.md)
 - [Python is
-  frozen](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/freeze-python.md)
+  frozen](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/freeze-python.md)
 
 ## 6. TLA+
 
@@ -609,15 +601,15 @@ the guide. A rule a check enforces is in
 - [Where things go](/docs/rules/style/where-things-go.md)
 - [Search before you write a helper](/docs/rules/style/search-before-writing.md)
 -
-  [Prose](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/prose-style.md)
+  [Prose](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/prose-style.md)
 - [Markdown
-  style](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/markdown-style.md)
+  style](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/markdown-style.md)
 - [Commit
-  subject](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/commit-subject.md)
+  subject](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/commit-subject.md)
 - [Commit
-  body](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/commit-body.md)
+  body](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/commit-body.md)
 
 ## 8. No test-only things in production code
 
 - [No test-only things in production
-  code](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/no-test-only-things.md)
+  code](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/no-test-only-things.md)

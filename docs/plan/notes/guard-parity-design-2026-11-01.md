@@ -47,7 +47,7 @@ Layer 2 even inside the sandbox. Outside the sandbox (Main, russ), where
 place (Main decision, 2026-11-01). Both share one set of test vectors to catch
 drift.
 R4. A guard that does not run is no answer
-([fail-no-answer](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/fail-no-answer.md)): an adapter that
+([fail-no-answer](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/fail-no-answer.md)): an adapter that
 cannot decide refuses the command. Adapters fail closed: `normalize()` sets
 `tool_name` and `cwd` (for agy, derived from `workspacePaths[0]` or the hook's
 `cwd`); `bash_guard` refuses (exit 2) on unreadable input, an unparseable

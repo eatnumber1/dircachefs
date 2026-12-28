@@ -9133,9 +9133,9 @@ cc_test(
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@bedrock//bedrock/testonly:files",
+        "@bedrock//weakens:command_runner",
+        "@bedrock//weakens:process_runner",
         "@googletest//:gtest_main",
-        "@groundrules//weakens:command_runner",
-        "@groundrules//weakens:process_runner",
     ],
 ) for name, image, host, default_debug in [
     (

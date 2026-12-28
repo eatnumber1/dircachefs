@@ -109,7 +109,7 @@ cc_library(
         "@absl//absl/algorithm:container",
         "@absl//absl/container:btree",
         "@absl//absl/strings",
-        "@groundrules//groundrules:refusal",
+        "@bedrock//groundrules:refusal",
     ],
 )
 
@@ -122,9 +122,9 @@ cc_test(
     deps = [
         ":policy",
         "@absl//absl/strings",
+        "@bedrock//groundrules:refusal_testonly",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
-        "@groundrules//groundrules:refusal_testonly",
     ],
 )
 
@@ -212,9 +212,9 @@ cc_test(
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@bedrock//bedrock/testonly:files",
+        "@bedrock//groundrules:refusal",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
-        "@groundrules//groundrules:refusal",
     ],
 )
 

@@ -76,7 +76,7 @@ TEST(CitedFilesTest, OtherPathsAreNotOurs) {
 }
 
 TEST(CitedFilesTest, TheLinkOfASharedRuleNamesItsFile) {
-  EXPECT_THAT(InPage("[a](https://github.com/eatnumber1/groundrules/blob/main/"
+  EXPECT_THAT(InPage("[a](https://github.com/eatnumber1/bedrock/blob/main/"
                      "docs/rules/style/a.md#x)"),
               ElementsAre("docs/rules/style/a.md"));
 }

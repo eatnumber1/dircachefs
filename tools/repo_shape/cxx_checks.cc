@@ -31,6 +31,13 @@ constexpr std::array<std::string_view, 3> kProduct = {"bedrock/", "dcfs/",
 constexpr std::array<std::string_view, 6> kOurs = {
     "bedrock/", "bench/", "dcfs/", "fusewire/", "test/", "tools/"};
 
+// The rules whose shared check has a copy here, with a list of exceptions that
+// names code of dcfs/ or tools/.
+constexpr std::array<std::string_view, 3> kRulesWithOurList = {
+    "docs/rules/process/nonreproducible-failure-ratchet.md",
+    "docs/rules/style/comments-length.md",
+    "docs/rules/style/no-step-numbers-in-comments.md"};
+
 constexpr std::string_view kUnseededList = "tools/repo_shape_unseeded.txt";
 constexpr Rule kUnseededRule(
     "docs/rules/process/nonreproducible-failure-ratchet.md");
@@ -540,8 +547,11 @@ std::vector<Refusal> SharedSourceChecks(const SourceTree &tree) {
          return (IsCxxFile(path) || path.ends_with(".c")) && !IsOfTests(path) &&
                 (path.starts_with("dcfs/") || path.starts_with("tools/"));
        })) {
-    absl::c_move(groundrules::SourceChecks(file.path, file.text),
-                 std::back_inserter(refusals));
+    absl::c_copy_if(groundrules::SourceChecks(file.path, file.text),
+                    std::back_inserter(refusals), [](const Refusal &refusal) {
+                      return !absl::c_linear_search(kRulesWithOurList,
+                                                    refusal.rule());
+                    });
   }
   return refusals;
 }

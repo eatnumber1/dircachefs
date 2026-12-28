@@ -5,11 +5,11 @@ Row F332 (F226), 2026-11-02. Status: revised after the Opus review of
 Opus review of the revision (2 HIGH, 1 MED, 5 LOW), each finding disposed
 of in appendix A, under Main's rulings below, for Main before any code.
 Written under
-[design from the intent](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/design-from-intent.md),
+[design from the intent](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/design-from-intent.md),
 [formal model everything](/docs/rules/process/formal-model-everything.md)
 and [the production path first](/docs/rules/process/design-note-path.md).
 Code is cited by path and symbol
-([cite by symbol](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/cite-by-symbol.md)), in this checkout
+([cite by symbol](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/cite-by-symbol.md)), in this checkout
 (main at `1c3435c1`); the kernel is Linux v7.3-rc7, libfuse 3.19.0-rc0
 (the pin is 3.18.2, in `MODULE.bazel`, which S5 re-reads), the man pages
 man-pages 6.7. Kernel and libfuse code is cited by path and function, as

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// The test-weakening check of a slice (@groundrules//weakens), with what it
+// The test-weakening check of a slice (@bedrock//weakens), with what it
 // has to know of dcfs: tools/weakens.conf, the expectation files
 // (weakens_lists.h) and the guest tests' skip lists (weakens_skips.h).
 //

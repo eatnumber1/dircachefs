@@ -17,22 +17,22 @@ process (its waves and file ownership table) is in `history.md`.
 
 - Before an author writes a new tool or a new check, the author must survey the
   prior art. The brief of a new tool must name the mechanism and the reason for
-  the mechanism. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/survey-and-name-mechanism.md)
+  the mechanism. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/survey-and-name-mechanism.md)
 
 ## A step, start to finish
 
-An agent must not work in the main checkout. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/lane-clones.md)
+An agent must not work in the main checkout. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/lane-clones.md)
 
-When an agent starts a worker, the agent must name the lane of the worker. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/warm-lanes-only.md)
+When an agent starts a worker, the agent must name the lane of the worker. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/warm-lanes-only.md)
 - When a machine has a lane, an agent must work in a trusted lane.
 - When a machine has a lane, an agent must not create a checkout.
-- Only russ may trust a lane. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/numbered-trusted-lanes.md)
+- Only russ may trust a lane. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/numbered-trusted-lanes.md)
 
 3. **Test first.** The agent writes the step's tests, runs them, and
    records them failing on the unchanged code (quoted output), then makes
    them pass.
 When a commit moves a name, the reviewer must check whether the name fits the
-new home. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/moved-names-redecided.md)
+new home. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/moved-names-redecided.md)
 - An author must not weaken a test for speed or a pass.
 - When a commit weakens a test, the commit must carry a `Weakens` line.
 - A reviewer must judge each `Weakens` line.
@@ -48,10 +48,10 @@ new home. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rul
 - When a commit deletes product behaviour, russ must judge the `Weakens` line.
 - When a commit removes a test from the history gate, the `Weakens` line must
   name the replacement, the deleted subject or the ruling of russ.
-- When a commit grows a shrink-only list, the commit must carry a `Grows` line. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/test-weakening.md)
+- When a commit grows a shrink-only list, the commit must carry a `Grows` line. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/test-weakening.md)
 
 An agent must not edit a file in the main checkout. Only Integration may move
-the main checkout. Integration must move the main checkout by fast-forward. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/main-checkout-never-dirty.md)
+the main checkout. Integration must move the main checkout by fast-forward. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/main-checkout-never-dirty.md)
 
 - An agent must not land an ungated range.
 - The history gate must run each test that does not carry the `manual` tag.
@@ -73,38 +73,38 @@ the main checkout. Integration must move the main checkout by fast-forward. [det
 - A reviewer must not report a defect of wording.
 - A reviewer must check whether each behaviour change has a failing test.
 - When an author fixes a finding, the reviewer must read the fix alone.
-- An author may land a document or a follow-up row without a review. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/one-review.md)
+- An author may land a document or a follow-up row without a review. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/one-review.md)
 
-An agent may merge a pull request without the approval of russ. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/merge-without-approval.md)
+An agent may merge a pull request without the approval of russ. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/merge-without-approval.md)
 
 - Before an author adds a procedure, the author must delete an old procedure.
 - Work on dcfs, a test or a model should come before work on a tool.
-- A worker must not coordinate another agent. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/little-process.md)
+- A worker must not coordinate another agent. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/little-process.md)
 
 ## Docs are code
 
 A commit must not add a file that each change edits. Each item of a new list
-must have a file of the item. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/no-conflict-files.md)
+must have a file of the item. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/no-conflict-files.md)
 
 ## Running tests
 
-A build step must not use a host tool. A test must not use a host tool. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/no-host-programs.md)
+A build step must not use a host tool. A test must not use a host tool. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/no-host-programs.md)
 - Each Bazel command must run through `tools/bazel`. [details](/docs/rules/process/tools-bazel.md)
 - When a machine has KVM, an agent must run Bazel with KVM. When a Bazel server
-  lacks KVM, the agent must stop the Bazel server. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/bazel-kvm.md)
+  lacks KVM, the agent must stop the Bazel server. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/bazel-kvm.md)
 
 An agent must run Bazel with BuildBuddy. When a machine lacks the credential of
 BuildBuddy, an agent may run Bazel without BuildBuddy. The `.bazelrc` of a
 project must have a `remote` configuration. A cloud thread must limit the jobs
-of the cloud thread to `64` jobs. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/build-on-buildbuddy.md)
-- An agent must not run Bazel in a pipe without `set -o pipefail`. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/no-pipe-bazel.md)
+of the cloud thread to `64` jobs. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/build-on-buildbuddy.md)
+- An agent must not run Bazel in a pipe without `set -o pipefail`. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/no-pipe-bazel.md)
 - An agent must not run `tools/bazel run --config=fast`. [details](/docs/rules/process/no-bazel-run-fast.md)
 - An agent must not run `git reset --hard` in a checkout with an uncommitted
-  change. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/no-reset-hard-dirty.md)
-- An agent must not run `git commit` or `git merge` with `--no-verify`. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/no-commit-no-verify.md)
+  change. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/no-reset-hard-dirty.md)
+- An agent must not run `git commit` or `git merge` with `--no-verify`. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/no-commit-no-verify.md)
 - An agent must not run `git stash drop` or `git stash pop` without the name of
   a `git stash` entry. An agent must not run `git stash drop` or
-  `git stash pop` in a command with `git stash push`. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/name-the-stash.md)
+  `git stash pop` in a command with `git stash push`. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/name-the-stash.md)
 - Until Phase 6 lands: `tools/bazel test //...` runs everything, about 30
   minutes for the full ext4/xfs/btrfs matrix; `tools/bazel test //dcfs:...` or
   single targets during development; `--config=asan` at the end of each
@@ -118,13 +118,13 @@ of the cloud thread to `64` jobs. [details](https://github.com/eatnumber1/ground
 - From Phase 5, CI must be green on the merged commit.
 - When a commit raises the coverage baseline, the commit must carry a
   `Coverage-run` line. The coverage baseline must match the coverage run of the
-  `Coverage-run` line. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/coverage-baseline.md)
+  `Coverage-run` line. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/coverage-baseline.md)
 
 ## Sanitizer runs do not block steps (russ, 2026-10-06)
 
 When a commit changes C++, the author must run the affected tests with
 `--config=asan`. A change must not wait for the full asan suite. When a
-sanitizer finds a defect, an agent must fix the defect before new work. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/sanitizers-do-not-block.md)
+sanitizer finds a defect, an agent must fix the defect before new work. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/sanitizers-do-not-block.md)
 
 ## Parallelism and budget
 
@@ -133,11 +133,11 @@ sanitizer finds a defect, an agent must fix the defect before new work. [details
   disjoint files.
 - A rule must not limit the number of the live lanes. The `user.bazelrc` of a
   lane must limit the jobs, the CPU and the memory of the lane. After the work,
-  an agent must stop the Bazel server of the agent. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/parallelism-and-budget.md)
+  an agent must stop the Bazel server of the agent. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/parallelism-and-budget.md)
 - **No backward compatibility until the first deployment** (russ,
   2026-10-10/11): moved to `docs/design.md`, "Assumptions".
 - Work on a test or a model must come before work on a feature. A failing test
-  must come before the fix of the failing test. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/tests-and-tooling-first.md)
+  must come before the fix of the failing test. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/tests-and-tooling-first.md)
 - Since 7.1b (2026-10-08) the first Bazel command in an output base
   extracts `@dcfs_llvm` (a streaming extract of the 11.6 GB LLVM release
   to 1.9 GB): 4 CPU minutes, 10-15 minutes of wall on a loaded host. An
@@ -161,51 +161,51 @@ sanitizer finds a defect, an agent must fix the defect before new work. [details
   An agent may open a pull request. Only Integration may publish a release.
   Integration must not push a tag without the approval of russ. [details](/docs/rules/process/never-push.md)
 - Before an agent takes a destructive action, russ must approve the destructive
-  action. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/confirm-destructive.md)
+  action. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/confirm-destructive.md)
 - An agent must not use a foreign container. An agent must not change a foreign
   Docker image, Docker volume or Docker network. An agent must not run a Docker
-  prune. An agent must not change the configuration of the Docker daemon. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/docker-is-production.md)
+  prune. An agent must not change the configuration of the Docker daemon. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/docker-is-production.md)
 
 ## Rules for every agent
 
 What every agent that works a step does, wherever its brief is silent:
 - When an error defeats an agent twice, the agent must stop the work. When an
-  error defeats an agent twice, the agent must report the error. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/two-failures-stop.md)
+  error defeats an agent twice, the agent must report the error. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/two-failures-stop.md)
 - An agent must not report an unobserved result. A report must quote the
-  command and the output. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/report-only-observed.md)
+  command and the output. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/report-only-observed.md)
 
 Before an agent proposes a change to a restriction, the agent must find the
 mechanism, the rule and the reason of the restriction. The proposal must name
 each untraced part. An agent must fix a wrong restriction in the file of the
-restriction. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/chesterton-fence.md)
+restriction. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/chesterton-fence.md)
 
-- An agent must not write a file outside the lane of the agent. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/stay-in-lane.md)
+- An agent must not write a file outside the lane of the agent. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/stay-in-lane.md)
 
 An agent must run a test through Bazel. An agent must not run a test script, a
-test binary or `pytest` outside Bazel. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/no-direct-test-run.md)
+test binary or `pytest` outside Bazel. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/no-direct-test-run.md)
 
 An agent must not signal a foreign process. An agent may signal an orphan
-process. An agent must signal a process by the PID of the process. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/kill-only-your-own.md)
+process. An agent must signal a process by the PID of the process. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/kill-only-your-own.md)
 
 - Only Integration may delete the output base of a lane. Integration must not
   delete the output base of a live lane. When a run uses an output base,
-  Integration must not delete the output base. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/bazel-output-bases.md)
+  Integration must not delete the output base. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/bazel-output-bases.md)
 
 - An agent must run Bazel with `--config=agent`. When an agent debugs a change,
   the agent must not build the whole tree. Before the history gate, an agent
   must run `//tools:tree_checks`. A worker must report a summary instead of raw
   output. [details](/docs/rules/process/quiet-output.md)
 - A text may use a masculine pronoun for russ. A reviewer must not report a
-  guessed pronoun. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/russ-pronouns.md)
+  guessed pronoun. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/russ-pronouns.md)
 
 ## Tests exercise the production path (russ, 2026-10-29)
 
 A test must cover a production path. A test must run in the cheapest
-environment that shows the property. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/cheapest-environment.md)
+environment that shows the property. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/cheapest-environment.md)
 Before an agent chooses an option, the agent must check whether a property
-needs the option. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/binary-choice-needed.md)
+needs the option. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/binary-choice-needed.md)
 A design must be the simplest design that proves the property. The author of a
-larger design must state the reason for the larger design. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/simplest-design-proves-property.md)
+larger design must state the reason for the larger design. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/simplest-design-proves-property.md)
 Only a host-only property may have a host acceptance check. A host acceptance
 check must not need a privilege. A host acceptance check must not run in CI. A
 host acceptance check must name the inputs of the check. A host acceptance
@@ -224,12 +224,12 @@ write outside the scratch directory. [details](/docs/rules/process/host-acceptan
 A design must state the intent, the requirements, the property and the check.
 The model of the property must come before the code. The author must check the
 design against the intent instead of a metric. When a problem returns after a
-patch, an author must write a design instead of a second patch. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/design-from-intent.md)
+patch, an author must write a design instead of a second patch. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/design-from-intent.md)
 
 ## Checks that give no answer (russ, 2026-10-24, 2026-10-30)
 
 When a check does not decide, a tool must not report a pass or a verdict. When
-a check has no input, the check must fail. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/fail-no-answer.md)
+a check has no input, the check must fail. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/fail-no-answer.md)
 
 ## What russ asked for in conversation
 
@@ -237,26 +237,26 @@ Standing preferences russ gave in conversation, collected here from notes (2026-
 Before an agent states a claim, the agent must read the source of the claim. An
 agent must mark each unchecked claim. A note must not be the source of a claim.
 Before an agent proposes a change, the agent must search for the evidence
-against the change. An answer to russ must not list the checks of the agent. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/check-before-claiming.md)
+against the change. An answer to russ must not list the checks of the agent. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/check-before-claiming.md)
 When a failure is irreproducible, an agent must improve the debug output before
-the pass. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/nonreproducible-failure-ratchet.md)
+the pass. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/nonreproducible-failure-ratchet.md)
 - An author may move a test to a later CI wave. When a test finds a bug before
   the review, an author must not move the test to a later CI wave. [details](/docs/rules/process/review-is-bottleneck.md)
 
 - An agent must not print, log, copy or commit a credential. An agent must not
   send a credential. A tool may send a credential to the service of the
   credential. Only the tool of an installed credential may read the installed
-  credential. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/keys-stay-on-this-machine.md)
+  credential. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/keys-stay-on-this-machine.md)
 - An agent must keep the durable state of the project in the repository. An
   agent must record each ruling of russ in a rule file. The repository must not
   contain a cache, a machine file or a scratch file. The repository must
   contain the source of the host configuration of dcfs. An installer must not
   change foreign configuration. [details](/docs/rules/process/default-to-the-repo.md)
-- Before an agent reports a fix, the agent must observe the outcome of the fix. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/outcome-not-mechanism.md)
+- Before an agent reports a fix, the agent must observe the outcome of the fix. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/outcome-not-mechanism.md)
 - An agent must not skip a check for speed. Before an agent changes a state,
-  the agent must check the state. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/no-hurry.md)
-- The name of a design parameter must describe the design parameter. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/descriptive-names.md)
-- When a model fits a question, an agent must propose a model step to russ. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/formal-methods-proposals.md)
+  the agent must check the state. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/no-hurry.md)
+- The name of a design parameter must describe the design parameter. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/descriptive-names.md)
+- When a model fits a question, an agent must propose a model step to russ. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/formal-methods-proposals.md)
 
 - Recommended, not a rule (russ, 2026-10-18: "The fresh-agent rule can get
   adopted as a soft recommendation, not a rule. You should be allowed to make
@@ -265,7 +265,7 @@ the pass. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rul
   reached about 450k tokens on 2026-10-18; every resumed turn re-reads it). A
   judgement call case by case.
 - A commit must carry a `Co-Authored-By` line. The `Co-Authored-By` line must
-  name the model of the author. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/coauthor-trailer.md)
+  name the model of the author. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/coauthor-trailer.md)
 
 
 ## Host installs (russ, 2026-10-24)
@@ -273,13 +273,15 @@ the pass. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rul
 The repository must fetch each dependency through Bazel. An agent must not
 install host software without the approval of russ. An agent may install
 self-contained software in `~/.cache/dcfs` for a one-off run. After the one-off
-run, the agent must delete the self-contained software. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/no-host-installs.md)
+run, the agent must delete the self-contained software. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/no-host-installs.md)
 
 ## Repository-changing tools (russ, 2026-10-24)
 
 - A scratch script must not change the repository.
 - When no reviewed tool fits, an agent must file a follow-up.
-- An agent must not write a parallel tool. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/repository-tools.md)
+- An agent must not write a parallel tool. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/repository-tools.md)
+When an agent lands a rule or a new check in `groundrules`, the agent must move
+the pin of each project. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/move-the-pin.md)
 
 ## Questions for russ, and rulings (russ, 2026-10-17)
 
