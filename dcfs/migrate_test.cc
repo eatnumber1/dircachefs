@@ -2,9 +2,11 @@
 #include "dcfs/migrate.h"
 
 #include <fcntl.h>
+#include <sys/types.h>
 
 #include <cerrno>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -12,6 +14,7 @@
 #include <vector>
 
 #include "absl/algorithm/container.h"
+#include "absl/base/nullability.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
@@ -24,7 +27,9 @@
 #include "bedrock/ret_check.h"
 #include "bedrock/span_of.h"
 #include "bedrock/status.h"
+#include "bedrock/syscalls.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
+#include "dcfs/cache_mark.h"
 #include "dcfs/device_id.h"
 #include "dcfs/file_handle.h"
 #include "dcfs/held_mounts.h"
@@ -384,6 +389,76 @@ TEST_F(MigrateTest, AMalformedSourceIdentityIsADamagedDatabase) {
               StatusIs(absl::StatusCode::kFailedPrecondition,
                        AllOf(HasSubstr("SourceIdentity::Parse"),
                              HasSubstr("delete the database"))));
+}
+
+// The mark beside a cache (dcfs/cache_mark.h).
+class MigrateMarkTest : public MigrateTest {
+ protected:
+  void SetUp() override {
+    MigrateTest::SetUp();
+    ASSERT_OK_AND_ASSIGN(dir_, syscalls::mkdtemp("/tmp/migrate_mark_XXXXXX"));
+    ASSERT_OK_AND_ASSIGN(
+        FileDescriptor dir,
+        BackingOpenat(DirFd::kCwd, dir_, O_RDONLY | O_DIRECTORY));
+    mark_ = std::make_unique<CacheMark>(std::move(dir), "db");
+  }
+  void TearDown() override {
+    if (mark_ != nullptr) EXPECT_THAT(mark_->Remove(), IsOk());
+    EXPECT_THAT(BackingUnlinkat(DirFd::kCwd, dir_, AT_REMOVEDIR), IsOk());
+  }
+
+  absl::Status MigrateWithMark() {
+    return Migrate(db_, TestRoot(), StartFacts{.mark = mark_.get()});
+  }
+
+  std::string dir_;
+  absl_nullable std::unique_ptr<CacheMark> mark_;
+};
+
+// A new cache gets its mark; one of this version that has lost it does not: a
+// start has to see that first.
+TEST_F(MigrateMarkTest, OnlyACacheWithNoVersionThatHasOneGetsTheMark) {
+  ASSERT_THAT(MigrateWithMark(), IsOk());
+  EXPECT_THAT(mark_->IsThere(), IsOkAndHolds(true));
+  ASSERT_THAT(mark_->Remove(), IsOk());
+  ASSERT_THAT(MigrateWithMark(), IsOk());
+  EXPECT_THAT(mark_->IsThere(), IsOkAndHolds(false));
+}
+
+// Nor does a cold one in the place of that (on NFS, with nothing to compare): a
+// crash may leave the old one.
+TEST_F(MigrateMarkTest, AColdCacheInPlaceOfOneThatLostItsMarkGetsNone) {
+  RootIdentity root = TestRoot();
+  root.source = {.kind = SourceIdentity::Kind::kNfs};
+  root.handle = {.handle_type = 1, .bytes = {1}};
+  ASSERT_THAT(Migrate(db_, root), IsOk());
+  ASSERT_THAT(SetSyncOwed(db_, false), IsOk());
+  ASSERT_THAT(Migrate(db_, root, StartFacts{.mark = mark_.get()}), IsOk());
+  EXPECT_THAT(GetSyncOwed(db_), IsOkAndHolds(true)) << "not cold";
+  EXPECT_THAT(mark_->IsThere(), IsOkAndHolds(false));
+}
+
+// A cache of the last version without the mark keeps that version until the
+// mark is there (formal/known_bugs/full_cache_version_first): the other way
+// round, a crash between the two would leave a cache that seems to have lost
+// it. (The schemas of the two are the same.)
+TEST_F(MigrateMarkTest, TheMarkIsMadeBeforeTheVersionSaysThatThereIsOne) {
+  constexpr int kLastWithout = kFirstWithMark - 1;
+  constexpr mode_t kDirectoryMode = 0700;
+  ASSERT_THAT(Migrate(db_, TestRoot()), IsOk());
+  ASSERT_THAT(db_.Exec(absl::StrCat("UPDATE cache_state SET schema_version = ",
+                                    kLastWithout)),
+              IsOk());
+  // A directory in the mark's place: it cannot be made.
+  std::string in_its_place = absl::StrCat(dir_, "/db", CacheMark::kSuffix);
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, in_its_place, kDirectoryMode),
+              IsOk());
+  EXPECT_THAT(MigrateWithMark(), Not(IsOk()));
+  EXPECT_THAT(GetSchemaVersion(db_), IsOkAndHolds(kLastWithout));
+  ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, in_its_place, AT_REMOVEDIR), IsOk());
+  ASSERT_THAT(MigrateWithMark(), IsOk());
+  EXPECT_THAT(GetSchemaVersion(db_), IsOkAndHolds(kSchemaVersion));
+  EXPECT_THAT(mark_->IsThere(), IsOkAndHolds(true));
 }
 
 // Every fresh database owes the backing a sync before it caches anything:

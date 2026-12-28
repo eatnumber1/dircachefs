@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // A failed fsync of the cache database's WAL poisons the cache.
-// The request it failed in gets EIO; the daemon renames the database, its
-// -wal and its -shm to *.poisoned, over an older set, and ends with exit
+// The request it failed in gets EIO; the daemon renames the database and its
+// -wal to *.poisoned, over an older set, and ends with exit
 // status 32 (kMountExitFailure), a failed Status returned out of main(); the
 // next start makes a fresh database. The daemon is //dcfs:main_static_hold
 // (dcfs/testonly/hold_hooks.cc), whose fsync of a -wal file under
@@ -52,7 +52,9 @@ constexpr std::string_view kCacheDir = "/cache";
 // guest/init made /mnt.
 constexpr std::string_view kMnt = "/mnt";
 // The cache database's files.
-constexpr std::string_view kSuffixes[] = {"", "-wal", "-shm"};
+constexpr std::string_view kSuffixes[] = {"", "-wal"};
+// The file that SQLite would keep the WAL's index in, and dcfs has none of.
+constexpr std::string_view kIndex = "-shm";
 
 std::string CacheFile(std::string_view suffix, std::string_view poisoned = "") {
   return absl::StrCat(kCacheDir, "/poison.db", suffix, poisoned);
@@ -74,6 +76,7 @@ TEST(PoisonCacheTest, AFailedWalFsyncEndsTheDaemonAndTheNextStartIsFresh) {
   for (std::string_view suffix : kSuffixes) {
     ASSERT_THAT(WriteFile(CacheFile(suffix, ".poisoned"), "old"), IsOk());
   }
+  ASSERT_THAT(WriteFile(CacheFile(kIndex, ".poisoned"), "old"), IsOk());
   std::string src = absl::StrCat(TestTmp(), "/src");
   ASSERT_THAT(Mkdir(src), IsOk());
   ASSERT_THAT(WriteFile(absl::StrCat(src, "/f"), "x"), IsOk());
@@ -124,6 +127,8 @@ TEST(PoisonCacheTest, AFailedWalFsyncEndsTheDaemonAndTheNextStartIsFresh) {
     ASSERT_THAT(aside, IsOk()) << suffix;
     EXPECT_NE(*aside, "old") << suffix;
   }
+  EXPECT_FALSE(Exists(CacheFile(kIndex)));
+  EXPECT_FALSE(Exists(CacheFile(kIndex, ".poisoned")));
   // SQLite's header (https://sqlite.org/fileformat2.html, "The Database
   // Header").
   EXPECT_THAT(ReadFileToString(CacheFile("", ".poisoned")),

@@ -106,7 +106,8 @@ start() {
 # sql QUERY: the cache database's answer, rows joined by ";" (read only, and
 # only while the daemon is idle: a reader can make the clean shutdown's
 # checkpoint see SQLITE_BUSY).
-sql() { "$TESTUTIL" sql "$DB" "$1" | tr '\n' ';'; }
+# (No answer ends the test: a check that something is not there would pass.)
+sql() { { "$TESTUTIL" sql "$DB" "$1" || kill -KILL $$; } | tr '\n' ';'; }
 
 # quiet: the kernel's caches dropped without a sync (a sync would wait on, or
 # fail with, the failed disk) and the daemon past the FORGETs that sent, so

@@ -43,6 +43,11 @@ struct OpenGhost {
   // Whether that hold was written as an open's (MarkHeld), which a written
   // file's (MarkWrittenHeld) is not.
   bool held_as_open = false;
+  // Whether it has a mutation's row in `dirty`, which tells the next start as
+  // much as the hold's; and whether the cache's mark (dcfs/cache_mark.h) is
+  // durably gone, which tells it that rows are missing.
+  bool mutation_row = false;
+  bool mark_gone = false;
   // Whether the mark of the writes to come is in the database, and whether the
   // kernel's cached attributes were dropped after it.
   bool marked = false;

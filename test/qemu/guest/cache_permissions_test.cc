@@ -50,7 +50,8 @@ constexpr std::string_view kTooOpenFile =
     "grants more access than the backing root";
 constexpr std::string_view kAlicesFile = "owned by uid 1000";
 
-// The database and the files SQLite keeps beside it.
+// The database and the files SQLite can keep beside it. dcfs makes no -shm, but
+// one can be there before it starts.
 std::vector<std::string> CacheFiles(std::string_view database) {
   return {std::string(database), absl::StrCat(database, "-wal"),
           absl::StrCat(database, "-shm")};
@@ -109,9 +110,9 @@ class CachePermissionsTest : public ::testing::Test {
     EXPECT_THAT(Start(database_), StatusIs(_, HasSubstr(why)));
   }
 
-  // The three files are root's alone, and alice reads none.
+  // The files that dcfs made are root's alone, and alice reads none.
   static void ExpectPrivate(const std::string &database) {
-    for (const std::string &path : CacheFiles(database)) {
+    for (const std::string &path : {database, absl::StrCat(database, "-wal")}) {
       ExpectRootsWithMode(path, kPrivateFile);
       EXPECT_THAT(CatAsAlice(path), IsOkAndHolds(Ne(0))) << path;
     }

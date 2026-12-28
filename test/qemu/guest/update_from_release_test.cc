@@ -55,9 +55,6 @@ using ::testing::IsSupersetOf;
 using ::testing::MatchesRegex;
 using ::testing::Not;
 
-constexpr std::string_view kReleasedDcfs =
-    "/test/data/released_dcfs/v0.3.0/mount.dcfs";
-constexpr int kReleasedSchema = 21;
 constexpr std::string_view kXattr = "user.kept";
 constexpr std::string_view kDirectory = "/d";
 constexpr std::string_view kMountpoint = "/mp";  // of the mountpoints option
@@ -243,13 +240,36 @@ absl::Status MakeSubvolume(const std::string &dir, std::string_view name) {
   return BackingIoctl<BTRFS_IOC_SUBVOL_CREATE>(at, &args).status();
 }
 
+// A release whose caches this build updates.
+struct Release {
+  std::string_view name;     // the test case's
+  std::string_view version;  // the directory of its program
+  int schema;
+  std::string_view option_prefix;
+  // How its cache records the names of the mountpoints option: v0.3.0 by an id
+  // that only its second start finds, a later one as paths.
+  std::string_view closed_mountpoints;
+};
+constexpr std::array<Release, 2> kReleases = {{
+    {.name = "V030",
+     .version = "v0.3.0",
+     .schema = 21,
+     .option_prefix = "dcfs.",
+     .closed_mountpoints = "[0-9]+"},
+    {.name = "V040",
+     .version = "v0.4.0",
+     .schema = 22,
+     .option_prefix = "",
+     .closed_mountpoints = "/mp/"},
+}};
+
 // The source is a directory of the guest's first disk, an ext4, or a btrfs of
 // its own, which has a subvolume.
 enum class On { kExt4, kBtrfs };
 enum class End { kStop, kCrash };
 
 class UpdateFromReleaseTest
-    : public ::testing::TestWithParam<std::tuple<On, End>> {
+    : public ::testing::TestWithParam<std::tuple<Release, On, End>> {
  protected:
   void SetUp() override {
     // No sync point of a daemon's own empties the dirty set.
@@ -298,24 +318,27 @@ class UpdateFromReleaseTest
     if (mounted_) EXPECT_THAT(BackingUmount2(source_, 0), IsOk());
     for (const std::string &path :
          {source_, mnt_, cache_, absl::StrCat(cache_, "-wal"),
-          absl::StrCat(cache_, "-shm"), copy_, absl::StrCat(copy_, "-wal"),
-          absl::StrCat(copy_, "-shm")}) {
+          absl::StrCat(cache_, "-shm"), absl::StrCat(cache_, "-recorded"),
+          copy_, absl::StrCat(copy_, "-wal"), absl::StrCat(copy_, "-shm")}) {
       RemoveAll(path);
     }
   }
 
-  static bool OnBtrfs() { return std::get<0>(GetParam()) == On::kBtrfs; }
-  static bool Crashes() { return std::get<1>(GetParam()) == End::kCrash; }
+  static const Release &Released() { return std::get<0>(GetParam()); }
+  static bool OnBtrfs() { return std::get<1>(GetParam()) == On::kBtrfs; }
+  static bool Crashes() { return std::get<2>(GetParam()) == End::kCrash; }
 
   // The options are spelled as the release reads them, not as this build does.
   absl::Status StartReleased() {
+    std::string_view prefix = Released().option_prefix;
     ASSIGN_OR_RETURN(
         daemon_,
         DaemonMount::Start(
-            {.program = std::string(kReleasedDcfs),
+            {.program = absl::StrCat("/test/data/released_dcfs/",
+                                     Released().version, "/mount.dcfs"),
              .argv = {"mount.dcfs", "-o",
-                      absl::StrCat("dcfs.cache_db=", cache_,
-                                   ",dcfs.foreground,dcfs.mountpoints=mp"),
+                      absl::StrCat(prefix, "cache_db=", cache_, ",", prefix,
+                                   "foreground,", prefix, "mountpoints=mp"),
                       source_, mnt_},
              .type = "fuse.dcfs",
              .mountpoint = mnt_}));
@@ -383,7 +406,7 @@ class UpdateFromReleaseTest
 // NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
 TEST_P(UpdateFromReleaseTest, NothingOfTheCacheIsLost) {
   // Two runs: only the second start finds the row of the mountpoints option's
-  // name, which v0.3.0 then records by its id, as no later build does.
+  // name (Release::closed_mountpoints).
   ASSERT_THAT(StartReleased(), IsOk());
   ASSERT_THAT(Shown(mnt_), IsOk());
   ASSERT_THAT(daemon_->Unmount(), IsOk());
@@ -405,8 +428,9 @@ TEST_P(UpdateFromReleaseTest, NothingOfTheCacheIsLost) {
   ASSERT_THAT(released.absences, Not(IsEmpty()));
   {
     ASSERT_OK_AND_ASSIGN(sqlite3::Connection db, Open(copy_));
-    ASSERT_THAT(GetSchemaVersion(db), IsOkAndHolds(kReleasedSchema));
-    ASSERT_THAT(GetClosedMountpoints(db), IsOkAndHolds(MatchesRegex("[0-9]+")));
+    ASSERT_THAT(GetSchemaVersion(db), IsOkAndHolds(Released().schema));
+    ASSERT_THAT(GetClosedMountpoints(db),
+                IsOkAndHolds(MatchesRegex(Released().closed_mountpoints)));
     ASSERT_OK_AND_ASSIGN(Tables columns, ColumnsOf(db));
     ASSERT_OK_AND_ASSIGN(Tables before, RowsOf(db, columns));
     std::vector<std::string> filled = {
@@ -419,7 +443,7 @@ TEST_P(UpdateFromReleaseTest, NothingOfTheCacheIsLost) {
     for (const std::string &table : filled) {
       EXPECT_THAT(before[table], Not(IsEmpty())) << table;
     }
-    ASSERT_THAT(TakeSchemaSteps(db, kReleasedSchema, kSchemaSteps), IsOk());
+    ASSERT_THAT(TakeSchemaSteps(db, Released().schema, kSchemaSteps), IsOk());
     ASSERT_THAT(GetSchemaVersion(db), IsOkAndHolds(kSchemaVersion));
     ASSERT_OK_AND_ASSIGN(Tables after, RowsOf(db, columns));
     EXPECT_EQ(after, before);
@@ -456,13 +480,15 @@ TEST_P(UpdateFromReleaseTest, NothingOfTheCacheIsLost) {
 
 // NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
 INSTANTIATE_TEST_SUITE_P(
-    V030, UpdateFromReleaseTest,
-    ::testing::Combine(::testing::Values(On::kExt4, On::kBtrfs),
+    Releases, UpdateFromReleaseTest,
+    ::testing::Combine(::testing::ValuesIn(kReleases),
+                       ::testing::Values(On::kExt4, On::kBtrfs),
                        ::testing::Values(End::kStop, End::kCrash)),
     [](const ::testing::TestParamInfo<UpdateFromReleaseTest::ParamType> &test) {
       return absl::StrCat(
-          std::get<0>(test.param) == On::kExt4 ? "Ext4" : "Btrfs",
-          std::get<1>(test.param) == End::kStop ? "AfterAStop" : "AfterACrash");
+          std::get<0>(test.param).name,
+          std::get<1>(test.param) == On::kExt4 ? "Ext4" : "Btrfs",
+          std::get<2>(test.param) == End::kStop ? "AfterAStop" : "AfterACrash");
     });
 
 }  // namespace

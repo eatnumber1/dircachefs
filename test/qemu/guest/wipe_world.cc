@@ -125,7 +125,7 @@ absl::Status WipeWorld::Stop(StopHow how) {
 }
 
 absl::Status WipeWorld::WipeCache() const {
-  for (std::string_view suffix : {"", "-wal", "-shm"}) {
+  for (std::string_view suffix : {"", "-wal", "-shm", "-recorded"}) {
     RETURN_IF_ERROR(RemoveIfThere(absl::StrCat(CacheDb(), suffix)));
   }
   return absl::OkStatus();

@@ -625,6 +625,18 @@ SqlOutcome NoOwnerKnown(const SqlDb &db, std::span<const SqlCell>) {
   return out;
 }
 
+// ForgetEveryFilesAttrs: no regular file's attributes are known.
+SqlOutcome NoFileKnown(const SqlDb &db, std::span<const SqlCell>) {
+  SqlOutcome out{.after = db};
+  for (const SqlRow &row : SqlRowsOf(out.after, "inodes")) {
+    if (row["mode"] != SqlCell() &&
+        S_ISREG(static_cast<mode_t>(row.Int("mode")))) {
+      row["attrs_valid"] = int64_t{0};
+    }
+  }
+  return out;
+}
+
 // DoubtUnlinkedRows: of a count of 0 nothing is known from now on.
 SqlOutcome UnlinkedDoubted(const SqlDb &db, std::span<const SqlCell>) {
   SqlOutcome out{.after = db};
@@ -1882,6 +1894,18 @@ std::vector<SqlEntry> MakeDirtyEntries() {
       .spec = NoOwnerKnown,
       // A present xattr has a value, by a CHECK.
       .vary = {"xattrs.value"}});
+  entries.push_back(
+      SqlEntry{.name = "ForgetEveryFilesAttrs",
+               .group = SqlGroup::kDirty,
+               .tables = {"inodes"},
+               .statements = {kSqlForgetFilesAttributes},
+               .arguments = "",
+               .function = [](Context &ctx, std::span<const SqlCell>)
+                   -> absl::StatusOr<std::vector<SqlCells>> {
+                 RETURN_IF_ERROR(ForgetEveryFilesAttrs(ctx));
+                 return std::vector<SqlCells>{};
+               },
+               .spec = NoFileKnown});
   entries.push_back(
       SqlEntry{.name = "DoubtUnlinkedRows",
                .group = SqlGroup::kDirty,

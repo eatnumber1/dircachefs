@@ -9,6 +9,7 @@
 #include <stdlib.h>
 #include <sys/types.h>
 
+#include <array>
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
@@ -41,6 +42,7 @@
 #include "bedrock/fusectl.h"
 #include "bedrock/status.h"
 #include "bedrock/subprocess.h"
+#include "dcfs/cache_mark.h"
 #include "dcfs/fsck_source.h"
 #include "dcfs/held_mounts.h"
 #include "dcfs/instance_lock.h"
@@ -175,13 +177,34 @@ absl::Status ReadWhole(const FileDescriptor &file) {
   return absl::OkStatus();
 }
 
-// Opens the database read-only (a check changes nothing: a repair deletes the
+// The database, held for a look alone (CheckCacheDatabase has its instance
+// lock).
+absl::StatusOr<sqlite3::Connection> OpenToLook(const std::string &path) {
+  // SQLite would play it back into the database at the first read, whatever
+  // the connection may write. Only a crash while a database was made leaves
+  // one: in WAL mode there is none.
+  absl::Status journal =
+      BackingFstatat(DirFd::kCwd, absl::StrCat(path, "-journal"),
+                     AT_SYMLINK_NOFOLLOW)
+          .status();
+  if (journal.ok()) {
+    return FailedPreconditionErrorBuilder()
+           << "a rollback journal (-journal) is beside it";
+  }
+  if (StatusToErrno(journal) != ENOENT) return journal;
+  sqlite3::ConnectionFactory look = {
+      .path = path, .flags = SQLITE_OPEN_READWRITE, .only_look = true};
+  ASSIGN_OR_RETURN(sqlite3::Connection db, look.Open());
+  // Inspect names a row that breaks one, with its column and value.
+  RETURN_IF_ERROR(db.Exec("PRAGMA ignore_check_constraints=ON"));
+  return db;
+}
+
+// Opens the database for a look (a check changes nothing: a repair deletes the
 // whole thing) and looks: SQLite's integrity_check, the schema version, the
 // flags, the dirty set.
 Finding Inspect(const std::string &path) {
-  absl::StatusOr<sqlite3::Connection> opened =
-      sqlite3::ConnectionFactory{.path = path, .flags = SQLITE_OPEN_READONLY}
-          .Open();
+  absl::StatusOr<sqlite3::Connection> opened = OpenToLook(path);
   if (!opened.ok()) {
     if (!OpenSaysDamage(opened.status())) {
       return Unread("cannot be opened", opened.status());
@@ -232,10 +255,8 @@ Finding Inspect(const std::string &path) {
 
   // The flags that are neither 0 nor 1, and the reasons (dirty.reason) of no
   // kind. PRAGMA integrity_check does not find them: most of the columns have
-  // no CHECK, and those of the ones that do (dirty, held_inodes, xattrs)
-  // SQLite leaves out of the schema it reads on a
-  // read-only connection, which this is (sqlite3.c, sqlite3AddCheckConstraint:
-  // sqlite3BtreeIsReadonly, SQLite 3.53.4).
+  // no CHECK, and OpenToLook has it pass over those of the ones that do
+  // (dirty, held_inodes, xattrs).
   absl::StatusOr<std::vector<std::string>> flags =
       FirstRows(db, kSqlFsckDamagedFlags, kMostNamed);
   if (flags.ok() && !flags->empty()) {
@@ -344,9 +365,7 @@ Finding Judge(const std::string &path, const FileDescriptor &cache,
 std::string WhyNotDeleted(const std::string &path) {
   constexpr std::string_view kNotKnown =
       "whether an earlier dcfs mount of it still lives is not known: ";
-  absl::StatusOr<sqlite3::Connection> db =
-      sqlite3::ConnectionFactory{.path = path, .flags = SQLITE_OPEN_READONLY}
-          .Open();
+  absl::StatusOr<sqlite3::Connection> db = OpenToLook(path);
   if (!db.ok()) {
     if (!OpenSaysDamage(db.status())) {
       return absl::StrCat(kNotKnown, db.status());
@@ -448,7 +467,8 @@ void SayNamelessRows(const SourceComparison &found, const SourceToCompare &what,
 
 // Deletes the cache database at `path`, whose lock the caller holds.
 absl::Status DeleteDatabase(const std::string &path) {
-  for (std::string_view suffix : {"", "-wal", "-shm"}) {
+  for (std::string_view suffix : std::to_array<std::string_view>(
+           {"", "-wal", "-shm", CacheMark::kSuffix})) {
     absl::Status removed =
         BackingUnlinkat(DirFd::kCwd, absl::StrCat(path, suffix), 0);
     if (!removed.ok() && StatusToErrno(removed) != ENOENT) {

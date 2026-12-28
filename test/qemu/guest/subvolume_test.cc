@@ -363,7 +363,7 @@ class SubvolumeTest : public ::testing::Test {
   absl::Status RestartWiped() {
     RETURN_IF_ERROR(mount_->Unmount());
     mount_.reset();
-    for (std::string_view suffix : {"", "-wal", "-shm"}) {
+    for (std::string_view suffix : {"", "-wal", "-shm", "-recorded"}) {
       absl::Status gone =
           BackingUnlinkat(DirFd::kCwd, absl::StrCat(db_, suffix), 0);
       if (!gone.ok() && StatusToErrno(gone) != ENOENT) return gone;

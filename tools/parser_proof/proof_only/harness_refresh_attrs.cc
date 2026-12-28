@@ -23,6 +23,7 @@
 // that); the fields of the statx that the stubs do not compare.
 
 #include <linux/stat.h>
+#include <sys/stat.h>
 
 #include <cstdint>
 #include <memory>
@@ -104,10 +105,12 @@ void Prove() {
   ctx.value.open_files = &open.value;
   ctx.value.dead_held.insert(dead_id);
   ctx.value.events = &events;
+  ctx.value.files_unseen = Either("files-unseen");
   // The first call was made: its time is not asked for again.
   ctx.value.first_backing_call = "first";
   g_cache.unseen = writable_id == g_cache.id || open_id == g_cache.id ||
-                   dead_id == g_cache.id;
+                   dead_id == g_cache.id ||
+                   (ctx.value.files_unseen && S_ISREG(g_cache.stx.stx_mode));
 
   FileDescriptor fd;
   struct statx fetched = {};

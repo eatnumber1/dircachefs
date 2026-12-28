@@ -6489,13 +6489,13 @@ qemu_cc_test(
         ":daemon_costs",
         ":daemon_descriptors",
         ":dcfs_mount",
+        ":fill_filesystem",
         ":guest",
         ":reclaim",
         "@bedrock//bedrock:backing_syscalls",
         "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "@bedrock//bedrock/testonly:files",
-        "//dcfs:sqlite",
         "@absl//absl/status:status_matchers",
         "@absl//absl/strings",
         "@googletest//:gtest",
@@ -8260,6 +8260,39 @@ qemu_cc_test(
     ],
 )
 
+# Files read while the cache's disk, a tmpfs, is full
+# (guest/full_cache_read_test.cc).
+qemu_cc_test(
+    name = "full_cache_read_test",
+    size = "small",
+    srcs = ["guest/full_cache_read_test.cc"],
+    dcfs = True,
+    # The others are the cache's, each in its turn.
+    disks = [
+        ("vdb", "ext4", "64M"),
+        ("sda", "ext4", "64M"),
+        ("sdb", "xfs", "320M"),
+        ("sdc", "btrfs", "320M"),
+    ],
+    deps = [
+        ":dcfs_mount",
+        ":guest",
+        "@bedrock//bedrock:backing_syscalls",
+        "@bedrock//bedrock:status",
+        "@bedrock//bedrock:subprocess",
+        "@bedrock//bedrock:syscalls",
+        "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/time",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # The clock of a listing's access time (guest/listing_atime_test.cc).
 qemu_cc_test(
     name = "listing_atime_test",
@@ -8330,16 +8363,23 @@ qemu_cc_test(
     deps = PROFILE_WORKLOAD_DEPS,
 )
 
-# v0.3.0 as it was released, by the name its argv[0] dispatch reads.
-genrule(
-    name = "released_dcfs_v0_3_0",
-    testonly = 1,
-    srcs = ["@dcfs_v0_3_0//file"],
-    outs = ["released_dcfs/v0.3.0/mount.dcfs"],
-    cmd = "install -m 755 $< $@",
-)
+# Each release that a cache is updated from, by the name its argv[0] dispatch
+# reads.
+[
+    genrule(
+        name = "released_dcfs_v" + release.replace(".", "_"),
+        testonly = 1,
+        srcs = ["@dcfs_v" + release.replace(".", "_") + "//file"],
+        outs = ["released_dcfs/v" + release + "/mount.dcfs"],
+        cmd = "install -m 755 $< $@",
+    )
+    for release in [
+        "0.3.0",
+        "0.4.0",
+    ]
+]
 
-# This build's start over a cache that the released v0.3.0 filled in the same
+# This build's start over a cache that a released dcfs filled in the same
 # guest, after an orderly stop and after a crash: no row lost, nodeids and
 # generations as a new cache has them (row F3100;
 # guest/update_from_release_test.cc).
@@ -8347,7 +8387,10 @@ qemu_cc_test(
     name = "update_from_release_test",
     size = "small",
     srcs = ["guest/update_from_release_test.cc"],
-    data = ["released_dcfs/v0.3.0/mount.dcfs"],
+    data = [
+        "released_dcfs/v0.3.0/mount.dcfs",
+        "released_dcfs/v0.4.0/mount.dcfs",
+    ],
     dcfs = True,
     disks = [
         ("vdb", "ext4", "64M"),
@@ -13800,6 +13843,8 @@ qemu_cc_test(
         ":dcfs_mount",
         ":guest",
         "@bedrock//bedrock:backing_syscalls",
+        "//dcfs:dcfs_ioctl",
+        "//dcfs:dcfs_ioctl_request",
         "//dcfs:instance_lock",
         "//dcfs:migrate",
         "//dcfs:mount_dcfs",

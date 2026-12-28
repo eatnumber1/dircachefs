@@ -220,9 +220,11 @@ absl::StatusOr<struct statx> StatNode(Context &ctx, InodeId id);
 // formal/dcfs.tla's HeldUnknown); a writable open of it was outstanding
 // this run and its last FORGET has not come (Context::written: a mapping
 // may store); or it got its row back as a removed object in this request
-// (RemovedIdentities::Reinstated). Every record keeps its attributes
+// (RemovedIdentities::Reinstated); or it is a regular file (`mode`) and an
+// earlier run did not record which ones its dead mount's programs may read
+// (Context::files_unseen). Every record keeps its attributes
 // unknown, and DirCacheFS::FreshAttr reads them, recording nothing.
-bool MayStoreUnseen(const Context &ctx, InodeId id);
+bool MayStoreUnseen(const Context &ctx, InodeId id, mode_t mode);
 
 // Whether the NFS client may change `id` when it will: a directory that may
 // have a name of the client's, or a file that may have one
@@ -1372,6 +1374,12 @@ absl::Status RequireFullPrivileges(std::string_view program);
 // stop and the start make none (FinishRun, StartRun).
 enum class SyncPointLog { kInfo, kVerbose };
 absl::Status SyncBacking(Context &ctx, SyncPointLog log = SyncPointLog::kInfo);
+
+// No program is left that may read through a dead mount: ends
+// Context::files_unseen, after a sync of the backing filesystem, since the
+// access times that such reads moved are recorded from here on with no dirty
+// row (formal/full_cache.tla, DeadGone). If that fails, nothing changes.
+absl::Status EndUnseenReads(Context &ctx);
 
 // Asked after an fsync: fails if the backing filesystem has stopped, so that a
 // 0 may mean nothing, and a failure is not one object's: it went read-only by

@@ -15,7 +15,8 @@
 // - its attributes are current afterwards exactly if a last reader's release
 //   read them, no mutation came between, and nothing may store to it unseen;
 // - an unmarked hold that ends is unmarked no more, and a sync point is due for
-//   the dirty row that it kept; one that goes on without its row stays there;
+//   the mutation's row that it kept, if there is one; one that goes on without
+//   its row stays there;
 // - the caller, and the table of the written files for the last FORGET, get
 //   what was read of the file, and nothing if nothing was.
 // The proof of FillReleasedAttrs alone (harness_release_record.cc) says more of
@@ -40,6 +41,7 @@
 // function does; the callers (Release, EndOpensNoProgramHas).
 
 #include <linux/stat.h>
+#include <sys/stat.h>
 
 #include <cstdint>
 #include <optional>
@@ -107,6 +109,7 @@ void AnyRows() {
   g_release.rows = {.known = false,
                     .dirty = Either("dirty"),
                     .held = g_release.exists && Either("held")};
+  g_release.mutation_row = g_release.rows.dirty && Either("mutation-row");
   g_release.had_hold = g_release.rows.held;
   g_release.copied = g_release.rows.held && Either("copied");
   g_release.same = Either("same");
@@ -130,7 +133,9 @@ End AnyEnd(Context &ctx) {
   g_release.in_written_files = Either("in-written-files");
   g_release.dead = Either("dead");
   g_release.written = g_release.in_written_files || reinstated;
-  g_release.unseen = g_release.dead || g_release.written;
+  ctx.files_unseen = Either("files-unseen");
+  g_release.unseen = g_release.dead || g_release.written ||
+                     (ctx.files_unseen && S_ISREG(g_release.stx.stx_mode));
   Own(ctx.open_files).insert(kId);
   if (reinstated) ctx.removed->NoteReinstated(kId);
   if (end.unmarked) Own(ctx.unmarked_holds).insert(kId);
@@ -138,6 +143,10 @@ End AnyEnd(Context &ctx) {
   if (end.writes && g_release.exists) {
     Assume(g_release.written && g_release.rows.held);
   }
+  // An open that the cache could not record left the attributes as they were
+  // (DirCacheFS::HoldForReading).
+  g_release.rows.known = end.unmarked && g_release.exists &&
+                         !g_release.rows.held && Either("known");
   return end;
 }
 
@@ -146,7 +155,8 @@ void CheckRows(const End &end, const ReleasedRows &before, bool still_held) {
   bool stays = g_release.dead || g_release.written;
   if (still_held) {
     Check(g_release.database_failed, "held-on-without-a-failed-database");
-    Check(rows.held == before.held && !rows.known, "failed-end-changed-rows");
+    Check(rows.held == before.held && rows.known == before.known,
+          "failed-end-changed-rows");
   } else if (g_release.exists) {
     Check(rows.held == (stays && before.held), "hold-row");
   }
@@ -154,7 +164,7 @@ void CheckRows(const End &end, const ReleasedRows &before, bool still_held) {
   bool current = may_be_current && g_release.answered &&
                  g_release.fill_allowed && g_release.times_are_times &&
                  !g_release.unseen && g_release.stx.stx_nlink != 0;
-  Check(rows.known == current, "current");
+  Check(still_held || rows.known == current, "current");
   Check(!rows.xattrs || end.xattrs, "xattrs-not-wanted");
 }
 
@@ -163,7 +173,9 @@ void CheckUnmarked(const Context &ctx, const End &end, bool still_held) {
   Check(!still_unmarked || (end.unmarked && still_held), "unmarked-left");
   if (!end.unmarked) return;
   // A sync point may clear its dirty row from here on.
-  if (!still_unmarked) Check(ctx.dirty.any, "no-sync-point-for-the-row");
+  if (!still_unmarked && g_release.mutation_row) {
+    Check(ctx.dirty.any, "no-sync-point-for-the-row");
+  }
   if (still_held && g_release.exists && !g_release.rows.held) {
     Check(still_unmarked, "unmarked-lost");
   }

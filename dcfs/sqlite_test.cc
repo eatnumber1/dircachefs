@@ -31,6 +31,7 @@
 #include "bedrock/ret_check.h"
 #include "bedrock/status.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/files.h"
 #include "dcfs/protocol_events.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -265,6 +266,113 @@ TEST(ConnectionTest, TheLogFoundStaysUntilTheFirstCheckpoint) {
   ASSERT_THAT(conn.Close(), IsOk());
   EXPECT_THAT(BackingFstatat(DirFd::kCwd, wal_path),
               StatusIs(absl::StatusCode::kNotFound));
+}
+
+// The only user of a database makes no -shm file, writes and checkpoints
+// without one, finds what a crash left in the log, and shuts others out until
+// its close.
+TEST(ConnectionTest, TheOnlyUserMakesNoShmFile) {
+  std::string path = TestTmpFile("only_user.sqlite");
+  std::string shm_path = absl::StrCat(path, "-shm");
+  ConnectionFactory factory = {.path = path, .only_user = true};
+  ConnectionFactory another = {.path = path};
+  {
+    ASSERT_OK_AND_ASSIGN(Connection crashed, factory.Open());
+    ASSERT_THAT(crashed.Exec("CREATE TABLE t (x INTEGER)"), IsOk());
+    ASSERT_THAT(crashed.LeaveWalAsFound(), IsOk());
+    ASSERT_THAT(crashed.Close(), IsOk());
+  }
+  ASSERT_OK_AND_ASSIGN(Connection conn, factory.Open());
+  ASSERT_THAT(conn.Exec("INSERT INTO t VALUES (1)"), IsOk());
+  EXPECT_THAT(BackingFstatat(DirFd::kCwd, shm_path),
+              StatusIs(absl::StatusCode::kNotFound));
+  EXPECT_THAT(another.Open(), StatusIs(absl::StatusCode::kUnavailable,
+                                       HasSubstr("database is locked")));
+  ASSERT_THAT(conn.Checkpoint(), IsOk());
+  ASSERT_THAT(conn.Close(), IsOk());
+  EXPECT_THAT(BackingFstatat(DirFd::kCwd, shm_path),
+              StatusIs(absl::StatusCode::kNotFound));
+  EXPECT_THAT(another.Open(), IsOk());
+}
+
+// A -shm file that an older dcfs left at a crash, whatever is in it, misleads
+// neither the only user, which leaves it, nor a later connection that uses it.
+TEST(ConnectionTest, AnOldShmFileMisleadsNobody) {
+  std::string path = TestTmpFile("old_shm.sqlite");
+  std::string shm_path = absl::StrCat(path, "-shm");
+  ConnectionFactory only = {.path = path, .only_user = true};
+  ConnectionFactory normal = {.path = path};
+  auto expect_rows = [](Connection &conn, int64_t rows) {
+    ASSERT_OK_AND_ASSIGN(Statement count,
+                         Statement::Prepare(conn, "SELECT count(*) FROM t"));
+    ASSERT_THAT(count.Step(), IsOkAndHolds(true));
+    EXPECT_EQ(count.Column<int64_t>(0), rows);
+  };
+  auto leave = [&](Connection &conn) {
+    ASSERT_THAT(conn.Exec("INSERT INTO t VALUES (1)"), IsOk());
+    ASSERT_THAT(conn.LeaveWalAsFound(), IsOk());
+    ASSERT_THAT(conn.Close(), IsOk());
+    ASSERT_THAT(WriteStringToFile(shm_path, std::string(32768, 'x')), IsOk());
+  };
+  {
+    ASSERT_OK_AND_ASSIGN(Connection older, normal.Open());
+    ASSERT_THAT(older.Exec("CREATE TABLE t (x INTEGER)"), IsOk());
+    ASSERT_NO_FATAL_FAILURE(leave(older));
+  }
+  {
+    ASSERT_OK_AND_ASSIGN(Connection conn, only.Open());
+    ASSERT_NO_FATAL_FAILURE(expect_rows(conn, 1));
+    ASSERT_NO_FATAL_FAILURE(leave(conn));
+  }
+  ASSERT_OK_AND_ASSIGN(Connection later, normal.Open());
+  ASSERT_NO_FATAL_FAILURE(expect_rows(later, 2));
+}
+
+// A look reads what a crash left in the log, and changes neither file.
+TEST(ConnectionTest, ALookChangesNothing) {
+  std::string path = TestTmpFile("only_look.sqlite");
+  std::vector<std::string> files = {path, absl::StrCat(path, "-wal")};
+  ConnectionFactory look = {
+      .path = path, .flags = SQLITE_OPEN_READWRITE, .only_look = true};
+  {
+    ConnectionFactory only = {.path = path, .only_user = true};
+    ASSERT_OK_AND_ASSIGN(Connection crashed, only.Open());
+    ASSERT_THAT(crashed.Exec("CREATE TABLE t (x INTEGER)"), IsOk());
+    ASSERT_THAT(crashed.LeaveWalAsFound(), IsOk());
+    ASSERT_THAT(crashed.Close(), IsOk());
+  }
+  std::vector<std::string> before;
+  for (const std::string &file : files) {
+    ASSERT_OK_AND_ASSIGN(before.emplace_back(), ReadFileToString(file));
+  }
+  {
+    ASSERT_OK_AND_ASSIGN(Connection conn, look.Open());
+    EXPECT_THAT(conn.Exec("SELECT x FROM t"), IsOk());
+    EXPECT_THAT(conn.Exec("INSERT INTO t VALUES (1)"), Not(IsOk()));
+    EXPECT_THAT(BackingFstatat(DirFd::kCwd, absl::StrCat(path, "-shm")),
+                StatusIs(absl::StatusCode::kNotFound));
+    ASSERT_THAT(conn.Close(), IsOk());
+  }
+  for (size_t i = 0; i < files.size(); ++i) {
+    EXPECT_THAT(ReadFileToString(files[i]), IsOkAndHolds(before[i]));
+  }
+}
+
+// Nor does it put a database of another journal mode in WAL mode.
+TEST(ConnectionTest, ALookRefusesAnotherJournalMode) {
+  std::string path = TestTmpFile("only_look_delete.sqlite");
+  {
+    ASSERT_OK_AND_ASSIGN(Connection conn,
+                         ConnectionFactory{.path = path}.Open());
+    ASSERT_THAT(conn.Exec("CREATE TABLE t (x INTEGER)"), IsOk());
+    ASSERT_THAT(conn.Exec("PRAGMA journal_mode=DELETE"), IsOk());
+  }
+  ASSERT_OK_AND_ASSIGN(std::string before, ReadFileToString(path));
+  ConnectionFactory look = {
+      .path = path, .flags = SQLITE_OPEN_READWRITE, .only_look = true};
+  EXPECT_THAT(look.Open(), StatusIs(absl::StatusCode::kFailedPrecondition,
+                                    HasSubstr("in WAL mode")));
+  EXPECT_THAT(ReadFileToString(path), IsOkAndHolds(before));
 }
 
 TEST(ConnectionTest, CheckpointWithReaderIsUnavailable) {

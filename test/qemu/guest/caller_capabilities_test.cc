@@ -183,7 +183,7 @@ absl::StatusOr<std::string> StartOutcome(MountSpec spec) {
 // from every test after it. A file already absent is fine: SQLite removes
 // the -wal at its last close, and a refused start makes no database.
 void RemoveCacheDb(std::string_view db) {
-  for (std::string_view suffix : {"", "-wal", "-shm"}) {
+  for (std::string_view suffix : {"", "-wal", "-shm", "-recorded"}) {
     std::string path = absl::StrCat(db, suffix);
     absl::Status removed = syscalls::unlink(path);
     EXPECT_TRUE(removed.ok() || StatusToErrno(removed) == ENOENT)

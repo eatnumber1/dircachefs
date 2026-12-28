@@ -20,6 +20,11 @@ struct MakeGhost {
   // The generation that the last read of the file's row gave, or -1 if it
   // failed. Before a read it is what dcfs never notes.
   int64_t generation = -2;
+  // Whether the create asked only to read, and whether its hold then needs no
+  // row even with the cache's mark there: no read moves an access time, or the
+  // open joins others and a mutation's row tells the next start as much.
+  bool only_reads = false;
+  bool needs_no_row = false;
 };
 // The stubs' own state is named proof_, which the module keeps (crux.bzl).
 extern MakeGhost g_make __asm__("proof_make_ghost");
