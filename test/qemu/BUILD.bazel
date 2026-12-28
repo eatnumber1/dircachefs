@@ -4974,6 +4974,25 @@ qemu_cc_test(
     ],
 )
 
+# Whether the kernel of a test has the patch of docs/plan/notes/
+# nfs-names-fix-draft.md: a test links the answer for its kernel, as a kernel
+# does not say which patches it has.
+cc_library(
+    name = "nfs_directory_names",
+    testonly = 1,
+    hdrs = ["guest/nfs_directory_names.h"],
+)
+
+[cc_library(
+    name = "nfs_directory_names_" + answer,
+    testonly = 1,
+    srcs = ["guest/nfs_directory_names_%s.cc" % answer],
+    deps = [":nfs_directory_names"],
+) for answer in [
+    "released",
+    "patched",
+]]
+
 # What the Linux NFS client does that an NFS backing depends on, on the
 # guest's own knfsd (guest/kernel_facts_nfs_test.cc; docs/plan/notes/
 # nfs-backing-recheck-2026-12-23.md, each of its measurements but M7, M9 and
@@ -4985,6 +5004,7 @@ cc_library(
     deps = CTHON04_TEST_DEPS + [
         ":failing_commit",
         ":nfs_booted_client",
+        ":nfs_directory_names",
         ":nfsd_delegations",
         ":source_clone",
         ":timestamps",
@@ -5035,6 +5055,38 @@ kernel_facts_test(
     rootfs = "@fsgauntlet//third_party/debian:rootfs_cthon04",
     deps = [
         ":kernel_facts_nfs_lib",
+        ":nfs_directory_names_released",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# The names of a directory under a delegation, on the kernel that has the patch:
+# the client has the server's. The other facts are not the patch's.
+qemu_cc_test(
+    name = "nfs_directory_names_fix_test",
+    size = "small",
+    srcs = [],
+    args = [
+        "--gtest_filter=NfsDelegationFactsTest.*",
+        "--gtest_fail_if_no_test_selected",
+    ],
+    disks = [
+        ("sda", "ext4", "64M"),
+        ("sdb", "ext4", "16M"),
+        ("sdc", "ext4", "8M"),
+        fs_disk(
+            ("sdd", "ext4", "8M"),
+            False,
+        ),
+    ],
+    kernel = "//third_party/linux:qemu_latest_nfs_names_fix",
+    kernel_series = "a kernel with a patch that no release has",
+    mem = 320,
+    modules = CTHON04_MODULES["nfs3"] + CTHON04_MODULES["nfs4"][1:],
+    rootfs = "@fsgauntlet//third_party/debian:rootfs_cthon04",
+    deps = [
+        ":kernel_facts_nfs_lib",
+        ":nfs_directory_names_patched",
         "@googletest//:gtest_main",
     ],
 )

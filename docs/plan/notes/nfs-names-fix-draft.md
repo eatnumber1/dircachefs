@@ -1,9 +1,10 @@
 # The NFS client keeps the old names of a directory under a delegation
 
 Found by `kernel_facts_nfs_test` on 2026-12-25; row 13 of
-`kernel-patches.md`. Nothing here was sent to anybody. The kernel with the
-patch, the tests that boot it and the reproducer as a test are on the local
-branch `nfs-names-fix`.
+`kernel-patches.md`. russ sent the reproducer to the author on the same day
+(F2024). The kernel with the patch is bedrock's
+`//third_party/linux:qemu_latest_nfs_names_fix`, and
+`//test/qemu:nfs_directory_names_fix_test` boots it.
 
 ## Upstream has a patch, not merged
 
@@ -71,8 +72,7 @@ the request and the `nfs_inode_set_delegation` call after the RPC.
 ## Measured
 
 Bazel, QEMU guests, v7.3.9 built by us, the guest's knfsd as server. A is
-v7.3.9; B is v7.3.9 with the patch above. The files of the patched run are
-on `nfs-names-fix`.
+v7.3.9; B is v7.3.9 with the patch above.
 
 The reproducer, in the guest, on NFSv4.2: A says "wrong" (a: server 7535,
 client 7528; gone: server none, client 7529; new: server 7537, client none),
@@ -100,8 +100,8 @@ to have left nfsd's list when the server's open went on, and nfsd ends the
 lease first. The test waits for the list now.
 
 What a delegation is for is kept: with the delegation held and nothing
-changed, `ADelegatedDirectoryAsksNothingAgain` (in `kernel_facts_nfs_test.cc`
-on this branch) sends no request for five rounds of a forced statx, a
+changed, `ADelegatedDirectoryAsksNothingAgain` (in `kernel_facts_nfs_test.cc`)
+sends no request for five rounds of a forced statx, a
 listing and lookups, on A and on B. After a change, B's long listing costs
 546 LOOKUPs where A's made none, because its names are now the server's.
 
@@ -197,7 +197,7 @@ and a delegation of a file.
 
 ## What dcfs does
 
-`kernel_facts_nfs_test` pins the old names on v7.3.9 as they are; with a
-kernel that has the patch, `NamesUnderADelegationOfTheDirectory` and
-`ALongListingLeavesTheOldNames` turn red, which is the sign to change the
-pins and the NFS refusal of F3181.
+`kernel_facts_nfs_test` pins the old names on v7.3.9 as they are, and
+on B the server's (`AttributesAreTakenBeforeTheDelegation`). When a release has
+the patch, `kernel_facts_nfs_test_latest` turns red, which is the sign to change
+the pins and the NFS refusal of F3181, and to take B out.
