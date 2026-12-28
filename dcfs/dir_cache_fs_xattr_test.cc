@@ -60,6 +60,7 @@
 #include "bedrock/span_of.h"
 #include "bedrock/status.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/case_name.h"
 #include "bedrock/testonly/files.h"
 #include "bedrock/testonly/thread_at_fsuid.h"
 #include "dcfs/backing.h"
@@ -1592,20 +1593,20 @@ TEST_F(DirCacheFSTest, ALastReleaseWhoseXattrRecordFailsLeavesTheSetUnknown) {
 // backing alone, leaves nothing stale to serve. Through a LINK that records
 // (`record_fails` false: RecordRelinked) and through a LOOKUP's resolve
 // after one that does not (RecordChild's UpsertInode).
-class RelinkCapabilityTest : public DirCacheFSTest {
- protected:
-  void RelinkAndPunch(bool record_fails);
-};
+class RelinkCapabilityTest
+    : public DirCacheFSTest,
+      public testing::WithParamInterface<bedrock::NamedInput<bool>> {};
 
-TEST_F(RelinkCapabilityTest, ALinksRecordLeavesTheCapabilityUnrecorded) {
-  RelinkAndPunch(/*record_fails=*/false);
-}
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, RelinkCapabilityTest,
+    testing::Values(bedrock::NamedInput<bool>{"ALinksRecord", false},
+                    bedrock::NamedInput<bool>{"AResolvesReinstatement", true}),
+    bedrock::CaseName());
 
-TEST_F(RelinkCapabilityTest, AResolvesReinstatementLeavesItUnrecorded) {
-  RelinkAndPunch(/*record_fails=*/true);
-}
-
-void RelinkCapabilityTest::RelinkAndPunch(bool record_fails) {
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(RelinkCapabilityTest, LeavesTheCapabilityUnrecorded) {
+  bool record_fails = GetParam().input;
   Start();
   Created tmp = Tmpfile(kRootInode, O_RDWR);
   ASSERT_EQ(tmp.reply.error, 0);

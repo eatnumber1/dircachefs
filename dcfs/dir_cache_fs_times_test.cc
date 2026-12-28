@@ -68,6 +68,7 @@
 #include "bedrock/status.h"
 #include "bedrock/syscalls.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/case_name.h"
 #include "bedrock/testonly/files.h"
 #include "bedrock/testonly/process.h"
 #include "dcfs/backing.h"
@@ -1640,20 +1641,20 @@ TEST_F(AtimeTest, AWritersReleaseOfAnUnsettledRelinkKeepsItsWrittenHold) {
 // (formal/dcfs_atime.tla's ASSUME), so its set is not recorded at its
 // release, as RecordXattrs records none for it at a probe; the set stays
 // as it was, unknown, for a request to read.
-class UnsettledRelinkXattrsTest : public AtimeTest {
- protected:
-  void ExpectItsLastReleaseReadsNoXattrs(int flags);
-};
+class UnsettledRelinkXattrsTest
+    : public AtimeTest,
+      public testing::WithParamInterface<bedrock::NamedInput<int>> {};
 
-TEST_F(UnsettledRelinkXattrsTest, AReadersLastReleaseReadsNoXattrs) {
-  ExpectItsLastReleaseReadsNoXattrs(O_RDONLY);
-}
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, UnsettledRelinkXattrsTest,
+    testing::Values(bedrock::NamedInput<int>{"AReaders", O_RDONLY},
+                    bedrock::NamedInput<int>{"AWriters", O_RDWR}),
+    bedrock::CaseName());
 
-TEST_F(UnsettledRelinkXattrsTest, AWritersLastReleaseReadsNoXattrs) {
-  ExpectItsLastReleaseReadsNoXattrs(O_RDWR);
-}
-
-void UnsettledRelinkXattrsTest::ExpectItsLastReleaseReadsNoXattrs(int flags) {
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(UnsettledRelinkXattrsTest, ItsLastReleaseReadsNoXattrs) {
+  int flags = GetParam().input;
   Start();
   checker_->RecordViolations(true);  // The corrupt row, a finding.
   Created tmp = Tmpfile(kRootInode, O_RDWR);
