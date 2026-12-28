@@ -27,8 +27,10 @@
 #include "dcfs/context.h"
 #include "dcfs/interruption_point.h"
 #include "dcfs/metadata_cache.h"
+#include "dcfs/written_files.h"
 #include "fusewire/fuse_request.h"
 #include "fusewire/fuse_wire.h"
+#include "tools/parser_proof/cache_invariant.h"
 #include "tools/parser_proof/io_ghost.h"
 #include "tools/parser_proof/open_ghost.h"
 #include "tools/parser_proof/proof_only/raw_answer.h"
@@ -49,6 +51,59 @@ void CheckIsOpen(int fd) {
         "descriptor-not-open");
 }
 
+ObjectState StateOf(const FileRows &rows) {
+  return {.links = g_open.links_there,
+          .change_unsynced = g_open.change_unsynced,
+          .store_unsynced = g_open.store_unsynced,
+          .row = rows.exists,
+          .known = All(rows.exists, rows.known),
+          .current = rows.current,
+          .row_links = rows.links,
+          .dirty = rows.mutation_row,
+          .store_row = rows.store_row,
+          .held = All(rows.exists, rows.held),
+          .held_written = All(rows.exists, rows.held_written)};
+}
+
+void Committed(bool durable) {
+  if (durable || Either("reaches-the-disk")) {
+    g_open.on_disk = static_cast<const FileRows &>(g_open);
+  }
+  // (Of the clauses for a kill, the one that needs nothing of dcfs's memory.)
+  Check(Any(!g_open.exists, !g_open.store_unsynced, g_open.links_there == 0,
+            g_open.mutation_row, g_open.store_row,
+            All(g_open.held, g_open.held_written)),
+        "store-not-owed-at-a-commit");
+  EachClauseOnDisk(StateOf(g_open), [](bool holds, std::string_view name) {
+    Check(holds, name.data());
+  });
+}
+
+void EndTheHold() {
+  g_open.held = false;
+  g_open.held_written = false;
+}
+void DropRows() {
+  g_open.exists = false;
+  g_open.known = false;
+  EndTheHold();
+}
+
+bool IsUnseen() {
+  const Context &ctx = *g_open.ctx;
+  return Any(
+      ctx.open_files->contains(g_open.id),
+      ctx.open_for_write->contains(g_open.id), ctx.written->Contains(g_open.id),
+      ctx.removed->Reinstated(g_open.id), ctx.dead_held.contains(g_open.id));
+}
+
+void MayRecordAttrs() {
+  if (!g_open.exists || !Either("recorded")) return;
+  g_open.known = All(!IsUnseen(), g_open.links_there != 0);
+  g_open.current = true;
+  g_open.links = g_open.links_there;
+}
+
 struct statx AnyStatx() {
   struct statx stx{};
   stx.stx_mask = STATX_BASIC_STATS;
@@ -60,6 +115,30 @@ struct statx AnyStatx() {
        {&stx.stx_atime, &stx.stx_mtime, &stx.stx_ctime}) {
     time->tv_sec = static_cast<int64_t>(Any64("seconds"));
     time->tv_nsec = Any32("nanoseconds");
+  }
+  return stx;
+}
+
+void RowComesBack(bool held) {
+  g_open.exists = true;
+  g_open.known = false;
+  g_open.links = g_open.links_there;
+  g_open.mutation_row = true;
+  g_open.held = held;
+  g_open.held_written = held;
+  Committed(false);
+}
+
+struct statx ReadTheFile() {
+  struct statx stx = AnyStatx();
+  Assume(stx.stx_nlink <= g_open.links_there);
+  Assume(!g_open.exists || !g_open.known ||
+         stx.stx_nlink == g_open.links_there);
+  g_open.links_there = stx.stx_nlink;
+  if (g_open.released.has_value() &&
+      *g_open.released == WrittenFiles::StoreFields::Of(stx)) {
+    g_open.store_unsynced =
+        All(g_open.store_unsynced, g_open.unsynced_at_release);
   }
   return stx;
 }
@@ -83,13 +162,9 @@ namespace {
 // (ForgetIfGone, ForgetStale), and its hold's row with it.
 void MayForget() {
   if (!Either("forgotten")) return;
-  g_open.exists = false;
-  g_open.held = false;
+  DropRows();
+  Committed(Either("forgotten-durably"));
 }
-
-}  // namespace
-
-namespace {
 
 // `flags` are what `raw` was opened with.
 RawFd OpenedWith(const RawFd &raw, int flags) {
@@ -115,7 +190,13 @@ RawFd OpenByHandle(Context &, InodeId id,
 RawFd OpenByHandle(Context &, InodeId id, int flags) {
   Check(id == g_open.id, "open-inode");
   RawFd raw = NewFd("open-by-handle");
-  if (raw.fd < 0) MayForget();
+  if (raw.fd < 0) {
+    MayForget();
+  } else if (!g_open.all_succeed) {
+    // Its look at the identity records what changed behind dcfs.
+    MayRecordAttrs();
+    Committed(false);
+  }
   return OpenedWith(raw, flags);
 }
 RawFd Reopen(const int &fd,
@@ -202,7 +283,7 @@ OpenTransaction(sqlite3::Connection &, absl::FunctionRef<absl::Status()> body, s
     "FunctionRefIFNS3_6StatusEvEEENS0_10DurabilityE");
 absl::Status OpenTransaction(sqlite3::Connection &,
                              absl::FunctionRef<absl::Status()> body,
-                             sqlite3::Durability) {
+                             sqlite3::Durability durability) {
   ++g_open.begins;
   auto undone = [](const absl::Status &status) {
     g_open.reconcile_failed = true;
@@ -210,13 +291,18 @@ absl::Status OpenTransaction(sqlite3::Connection &,
     return Unheld(status);
   };
   if (OpenFails("begin")) return undone(AnyErrno());
-  bool held = g_open.held;
+  FileRows rows = static_cast<const FileRows &>(g_open);
   OpenGhost::Recorded recorded = g_open.recorded;
   ++g_open.transactions;
   absl::Status status = body();
   --g_open.transactions;
-  if (status.ok() && !OpenFails("commit")) return status;
-  g_open.held = held;
+  if (status.ok() && !OpenFails("commit")) {
+    if (g_open.transactions == 0) {
+      Committed(durability == sqlite3::Durability::kSync);
+    }
+    return status;
+  }
+  static_cast<FileRows &>(g_open) = rows;
   g_open.recorded = recorded;
   return undone(status.ok() ? AnyErrno() : status);
 }
@@ -266,7 +352,12 @@ RawAttr FreshOf(void *absl_nonnull, InodeId, const ReplyAttr &,
                 std::optional<InterruptionPoint> point) {
   Check(!point.has_value(), "refresh-looks-for-an-interrupt");
   RawAttr raw = AnyAttr("not-read");
-  if (raw.status != Inlined(0)) MayForget();
+  if (raw.status != Inlined(0)) {
+    MayForget();
+  } else {
+    MayRecordAttrs();
+    Committed(false);
+  }
   return raw;
 }
 
@@ -279,7 +370,7 @@ RawStatx OpenStatx(Context &ctx, const int &fd) __asm__(
 RawStatx OpenStatx(Context &, const int &fd) {
   CheckIsOpen(fd);
   ++g_open.statxes;
-  g_open.stx = AnyStatx();
+  g_open.stx = ReadTheFile();
   RawStatx raw = {.status = Inlined(0), .value = g_open.stx};
   if (Either("statx")) {
     raw.status = Inlined(AnyErrno());
@@ -295,15 +386,28 @@ absl::Status CheckInterrupted(Context &, InterruptionPoint) {
   return absl::OkStatus();
 }
 
-// Nothing, and no error, for an inode with no row.
-absl::Status HoldInode(Context &, InodeId id) {
+namespace {
+
+// A hold's row, and no error, but nothing for an inode with no row. `written`:
+// whether it is a written file's. Alone, it is a commit.
+absl::Status WriteHold(InodeId id, bool written, bool forgets_attrs) {
   Check(id == g_open.id, "hold-inode");
   if (OpenFails("hold")) {
     g_open.hold_failed = true;
     return Unheld(AnyErrno());
   }
   g_open.held = g_open.exists;
+  g_open.held_written = g_open.exists && written;
+  if (forgets_attrs) g_open.known = false;
+  if (g_open.transactions == 0) Committed(false);
   return absl::OkStatus();
+}
+
+}  // namespace
+
+// It keeps the kind of a row that is there.
+absl::Status HoldInode(Context &, InodeId id) {
+  return WriteHold(id, g_open.held_written, /*forgets_attrs=*/true);
 }
 absl::StatusOr<bool> IsHeld(Context &, InodeId) {
   if (OpenFails("is-held")) {
@@ -312,8 +416,8 @@ absl::StatusOr<bool> IsHeld(Context &, InodeId) {
   }
   return g_open.held;
 }
-absl::Status MarkHeld(Context &ctx, InodeId id, sqlite3::Durability) {
-  absl::Status held = HoldInode(ctx, id);
+absl::Status MarkHeld(Context &, InodeId id, sqlite3::Durability) {
+  absl::Status held = WriteHold(id, /*written=*/false, /*forgets_attrs=*/false);
   g_open.held_as_open = held.ok() && g_open.exists;
   return held;
 }
@@ -327,12 +431,13 @@ Raw<bool> MutationMarkOf(Context &, InodeId id) {
           g_open.mutation_row};
 }
 // NOLINTEND(misc-use-internal-linkage)
-absl::Status MarkWrittenHeld(Context &ctx, InodeId id) {
-  return HoldInode(ctx, id);
+absl::Status MarkWrittenHeld(Context &, InodeId id) {
+  return WriteHold(id, /*written=*/true, /*forgets_attrs=*/false);
 }
 absl::Status EndHold(Context &, InodeId) {
   if (OpenFails("end-hold")) return AnyErrno();
-  g_open.held = false;
+  EndTheHold();
+  if (g_open.transactions == 0) Committed(false);
   return absl::OkStatus();
 }
 
@@ -357,12 +462,18 @@ absl::StatusOr<Mutation> BeginWrites(Context &ctx, InodeId id,
   ++g_open.phase_1s;
   if (OpenFails("phase-1")) {
     g_open.phase_1_failed = true;
-    return AnyErrno();
+    return AnyDatabaseError();
   }
   if (!g_open.exists) return absl::Status(absl::StatusCode::kNotFound, "");
   g_open.marked = true;
+  // Durable, but for a mark that is known to be on the disk, or that was born
+  // with the row, in a commit that may not be there (RecordChild).
+  bool synced = g_open.on_disk.exists && !g_open.on_disk.mutation_row;
   g_open.mutation_row = true;
   g_open.held = true;
+  g_open.held_written = true;
+  g_open.known = false;
+  Committed(synced);
   return BeginMutation(
       ctx, {}, [] { return absl::OkStatus(); }, DirtyNeeds::kWritten);
 }

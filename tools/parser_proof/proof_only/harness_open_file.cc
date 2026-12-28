@@ -30,24 +30,29 @@
 //   access time;
 // - one that may write has marked the file before (BeginWrites), then dropped
 //   the kernel's attributes, and has made it a written file, but for a removed
-//   object, whose row, if it is back, ReinstateInode marked;
+//   object that has no row;
 // - each failure that no reply tells of, and that the kernel or the server
 //   refuses what dcfs does without, is a line of the log, once, at its level,
 //   with the inode and the error, but that the mark cannot be removed is said
 //   once a minute at most; nothing else is logged. (The lines of passthrough,
 //   of root and of the mark are of no inode, and of data that was not written
 //   the error is not compared);
+// - the cache's invariant (cache_invariant.h) holds after it, if it did before,
+//   for any rows of the file, of the database and of what a power cut leaves of
+//   it, and also at each commit what the next start relies on;
 // - nothing looks for the request's interrupt.
 //
 // An open whose reply fails stays counted: the connection is gone then, and no
 // release comes for any open (EndOpensNoProgramHas ends them).
 //
-// Assumed, by reading dcfs: a file open for writing, or a removed object whose
-// row is back, has its hold's row (BeginWrites, ReinstateInode); fewer than
+// Assumed: the invariant, but that an open may lack its hold's row; fewer than
 // 2^30 opens.
 //
 // Not covered:
 // - Create, Tmpfile and their undo;
+// - a commit that fails but is durable;
+// - a file of which more may change unseen on a server (Context::files_unseen,
+//   a suspect file: MayStoreUnseen);
 // - whether the reply asks for no FLUSH, which is held by
 //   DirCacheFSTest.OnlyACloseThatCanTellAnErrorIsFlushed, and for a create's
 //   and an O_TMPFILE's by
@@ -106,7 +111,10 @@ void CheckGranted(DirCacheFS &fs, const Before &before, const SharedFd &now,
   if (!writes) return;
   Check(before.removed || g_open.marked, "not-marked");
   Check(before.removed || Written(fs).Contains(kId), "not-a-written-file");
-  Check(g_open.phase_1s == (before.removed ? 0 : 1), "phase-1-not-once");
+  // (A removed object may have a row only if it was given back.)
+  bool without_a_row =
+      before.removed && !RemovedObjects(fs).identities().Reinstated(kId);
+  Check(g_open.phase_1s == (without_a_row ? 0 : 1), "phase-1-not-once");
   Check(g_open.dropped && g_open.marked_when_dropped == g_open.marked,
         "dropped-before-the-mark");
 }
@@ -223,10 +231,21 @@ void CheckLog(DirCacheFS &fs, const Before &before, const Quiet &quiet,
   Check(closes == g_open.failed_closes, "another-line");
 }
 
+// Those that are open are the file's own, and what a removal has.
+void CheckDescriptors(const Before &before, const SharedFd &now,
+                      bool has_write_fd) {
+  Check(g_open.kernel.open == (now.held ? 1 : 0) + (has_write_fd ? 1 : 0) +
+                                  (before.removed ? 1 : 0) +
+                                  (before.refused_holds ? 1 : 0),
+        "descriptors");
+}
+
 void Prove() {
   World world;
   DirCacheFS &fs = world.fs();
-  Before before = AnyFile(world.ctx(), fs, world.device(), OTHERS);
+  // (An open that joins others also mends what a hold of theirs lacks.)
+  Before before = AnyFile(world.ctx(), fs, world.device(), OTHERS,
+                          /*without=*/"open-without-a-hold");
   bool had_write_fd = SharedFdOf(fs, kId).write_fd != SharedFd::WriteFd::kNone;
   g_open.begins = g_open.reopens = 0;
   g_open.not_registered = 0;
@@ -270,13 +289,12 @@ void Prove() {
       (!g_open.kernel.registered || world.ctx().filesystem.flushes_at_close);
   Check(has_write_fd || !wants_one, "no-write-descriptor");
   Check(!has_write_fd || now.writable_refs > 0, "write-descriptor");
-  Check(g_open.kernel.open == (now.held ? 1 : 0) + (has_write_fd ? 1 : 0) +
-                                  (before.removed ? 1 : 0),
-        "descriptors");
+  CheckDescriptors(before, now, has_write_fd);
   Check(OpenForWrite(fs).contains(kId) == (now.writable_refs > 0),
         "open-for-write");
   Check(OpenFilesHeld(fs).contains(kId) == (granted || before.held_on),
         "open-files");
+  CheckTheInvariant(fs, before);
 #ifdef VACUITY_ACCEPT
   if (answer.ok() && writes) Check(false, "vacuity-accept");
 #endif

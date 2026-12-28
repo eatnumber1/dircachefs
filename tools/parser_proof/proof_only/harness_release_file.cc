@@ -47,6 +47,11 @@
 //   (WrittenFiles::LoseName), or there is no room, for any cap and any number
 //   of other files that have one: then it has none;
 // - the count of the files that have one is right afterwards;
+// - the cache's invariant (cache_invariant.h) holds after it, if it did before,
+//   for any rows of the file, of the database and of what a power cut leaves of
+//   it, and also at each commit what the next start relies on;
+// - what the release notes for the last FORGET to compare with has no store
+//   before it that the row does not owe;
 // - EndWriteErrors comes once, at the last release, and for a removed object no
 //   failed write is noted after it; the reply is 0;
 // - each failure, and that a written file finds no room to stay open, is a line
@@ -54,16 +59,18 @@
 //   tells of it; nothing else is logged. (Of data that was not written the
 //   error is not compared, and that there is no room is said of no inode.)
 //
-// Assumed, by reading dcfs: a file open for writing, or a removed object whose
-// row is back, has its hold's row; fewer than 2^30 opens.
+// Assumed: the invariant; that a file's links go down behind dcfs, if at all,
+// and not while the cache knows its attributes; fewer than 2^30 opens.
 //
-// Not covered: a file on NFS whose last name became one of the client's own
-// (Context::hidden_files); Context::unmarked_holds after the release; other
-// files' opens in the same tables (of the written ones that have a descriptor
-// only the count is there); the opens that a dead connection leaves
-// (EndOpensNoProgramHas); an unlinked file whose row could not be read, which
-// stays; another id than this one, whose hash crux would have to follow; that
-// each stub is what its function does.
+// Not covered: a commit that fails but is durable; a file on NFS whose last
+// name became one of the client's own (Context::hidden_files), or of which more
+// may change unseen (Context::files_unseen, a suspect file);
+// Context::unmarked_holds after the release; other files' opens in the same
+// tables (of the written ones that have a descriptor only the count is there);
+// the opens that a dead connection leaves (EndOpensNoProgramHas); an unlinked
+// file whose row could not be read, which stays; another id than this one,
+// whose hash crux would have to follow; that each stub is what its function
+// does.
 
 #include <linux/stat.h>
 
@@ -75,7 +82,6 @@
 
 #include "absl/base/nullability.h"
 #include "absl/status/status.h"
-#include "bedrock/fd.h"
 #include "dcfs/dir_cache_fs.h"
 #include "dcfs/open_files.h"
 #include "dcfs/protocol_events.h"
@@ -105,9 +111,6 @@ struct Released {
   // How many other files have one, and the most files that may.
   size_t others_hold = 0;
   size_t max_held = 0;
-  // An earlier delete of its row was refused, and has a descriptor.
-  bool refused = false;
-  bool refused_holds = false;
   // A name of it went, and nobody could read it since.
   bool unread_removal = false;
   // It is among Context::unmarked_holds.
@@ -117,13 +120,6 @@ struct Released {
 // What earlier removals left of the file.
 void AnyEarlierRemoval(World &world, Released &open) {
   DirCacheFS &fs = world.fs();
-  open.refused = Either("refused-before");
-  if (open.refused) {
-    std::optional<FileDescriptor> object;
-    open.refused_holds = Either("refused-held");
-    if (open.refused_holds) object = NewDescriptor(world.ctx());
-    RefusedDeletes(fs).emplace(kId, std::move(object));
-  }
   open.unread_removal = Either("unread-removal");
   if (open.unread_removal) {
     UnreadRemovals(fs).emplace(kId, NewDescriptor(world.ctx()));
@@ -176,17 +172,17 @@ bool RefusedHolds(DirCacheFS &fs) {
          refused->second.held.has_value();
 }
 
-void CheckNoNewRefusal(DirCacheFS &fs, const Released &open) {
-  Check(RefusedDeletes(fs).contains(kId) == open.refused, "row-of-no-link");
-  Check(RefusedHolds(fs) == open.refused_holds, "earlier-refusal");
+void CheckNoNewRefusal(DirCacheFS &fs, const Before &before) {
+  Check(RefusedDeletes(fs).contains(kId) == before.refused, "row-of-no-link");
+  Check(RefusedHolds(fs) == before.refused_holds, "earlier-refusal");
 }
 
-void CheckOneLeft(DirCacheFS &fs, const Before &before, const Released &open) {
+void CheckOneLeft(DirCacheFS &fs, const Before &before) {
   Check(g_open.kernel.registered == before.kernel.registered,
         "registration-of-the-others");
   Check(OpenFilesHeld(fs).contains(kId), "open-files-of-the-others");
   Check(g_open.exists == before.exists, "row-of-an-open-file");
-  CheckNoNewRefusal(fs, open);
+  CheckNoNewRefusal(fs, before);
   Check(g_open.held || !before.held, "hold-of-an-open-file");
   Check(g_counts.records == 0 && g_counts.errors_ended == 0, "not-the-last");
 }
@@ -214,7 +210,7 @@ void CheckLast(DirCacheFS &fs, const Before &before, const Released &open,
     Check(RefusedHolds(fs), "refused-without-a-descriptor");
     return;
   }
-  CheckNoNewRefusal(fs, open);
+  CheckNoNewRefusal(fs, before);
   if (!before.written) return;
   Check(g_open.held || !before.held, "written-hold-lost");
   bool may_hold = !open.lost_a_name && open.others_hold < open.max_held;
@@ -334,6 +330,14 @@ void CheckLog(const Before &before, const Released &open, bool last,
   Check(g_log.others == g_open.failed_closes, "another-line");
 }
 
+// What the file's last FORGET takes it for if it reads as it did at this
+// release (ReleasedBefore).
+void CheckWhatIsNoted(DirCacheFS &fs) {
+  Check(!Written(fs).ReleasedOf(kId).has_value() || !g_open.exists ||
+            g_open.links_there == 0 || g_open.mutation_row || g_open.store_row,
+        "released-and-not-owed");
+}
+
 void Prove() {
   World world(Any64("max-held"));
   DirCacheFS &fs = world.fs();
@@ -375,7 +379,7 @@ void Prove() {
         "held-count");
   bool writes_end = open.writable && now.writable_refs == 0;
   if (now.refs > 0) {
-    CheckOneLeft(fs, before, open);
+    CheckOneLeft(fs, before);
   } else {
     CheckLast(fs, before, open, writes_end);
   }
@@ -386,6 +390,8 @@ void Prove() {
   } else {
     Check(g_open.writes_ended == 0, "writes-ended");
   }
+  CheckTheInvariant(fs, before);
+  CheckWhatIsNoted(fs);
 #ifdef VACUITY_ACCEPT
   if (answer.ok() && g_counts.deleted && RemovedObjects(fs).Contains(kId)) {
     Check(false, "vacuity-accept");

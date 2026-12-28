@@ -38,8 +38,8 @@ bool MayBeWritten(const Context &ctx) {
 }
 
 // A statx of the file, which has a mask.
-struct statx ReadTheFile() {
-  g_counts.stx = AnyStatx();
+struct statx ReadToRelease() {
+  g_counts.stx = ReadTheFile();
   g_counts.read = true;
   g_counts.unlinked = g_counts.stx.stx_nlink == 0;
   return g_counts.stx;
@@ -73,7 +73,7 @@ RawStatx StatxOfOpen(Context &ctx, InodeId id, const int &fd) {
     raw.status = Inlined(AnyErrno());
     g_counts.unread = raw.status;
   } else {
-    raw.value = ReadTheFile();
+    raw.value = ReadToRelease();
   }
   return raw;
 }
@@ -115,11 +115,19 @@ absl::Status FillReleasedAttrs(Context &ctx, InodeId id, const FileDescriptor &,
   ++g_counts.records;
   ++g_counts.attrs_asked;
   if (!OpenFails("statx-of-record") && fetched != nullptr) {
-    *fetched = ReadTheFile();
+    *fetched = ReadToRelease();
   }
   if (!g_open.exists) return absl::OkStatus();
   if (OpenFails("record")) return Told(AnyErrno(), g_counts.unrecorded);
-  if (!written) g_open.held = false;
+  // The attributes are unknown if they are not recorded; and a written file's
+  // are to be read again, as those of one that was read may be.
+  g_open.known = false;
+  if (g_counts.read) MayRecordAttrs();
+  if (written || Either("access-time-moved")) {
+    g_open.store_row = !g_open.mutation_row;
+  }
+  if (!written) EndTheHold();
+  Committed(false);
   return absl::OkStatus();
 }
 
@@ -163,9 +171,9 @@ absl::Status DeleteInode(Context &, InodeId id,
     return Told({absl::StatusCode::kInternal, ""}, g_counts.undeleted);
   }
   g_counts.deleted = true;
-  g_open.exists = false;
-  g_open.held = false;
+  DropRows();
   deleted();
+  Committed(false);
   return absl::OkStatus();
 }
 

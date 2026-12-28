@@ -170,8 +170,14 @@ void AnyNames() {
 void AnyObjects() {
   Object &source = g_names.objects[kSource];
   Object &replaced = g_names.objects[kDestination];
+  // (Of two sets of unreadable objects a run for each answer: the time of
+  // crux.)
+#ifdef MOVES_A_DIRECTORY
+  source.is_dir = MOVES_A_DIRECTORY;
+#else
   source.is_dir = kDirectoriesThen == DirectoriesThen::kOnlyTheMovedIsGone ||
                   Either("directory");
+#endif
   replaced.is_dir = kExchange ? Either("directory") : kReplacesADirectory;
   for (size_t at : {kSource, kDestination}) {
     Object &object = g_names.objects[at];

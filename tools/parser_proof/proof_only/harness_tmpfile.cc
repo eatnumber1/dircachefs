@@ -17,13 +17,16 @@
 //   (DirCacheFS::deletes_) if the row is still of the generation that
 //   dcfs read of it then;
 // - dcfs has open the descriptor that the opens share and at most one to write
-//   with, and nothing else: none is lost and none is closed twice.
+//   with, and nothing else: none is lost and none is closed twice;
+// - the cache's invariant (cache_invariant.h) holds of the file after it, and
+//   at each commit what the next start relies on.
 //
 // Assumed: the file's id is new, so dcfs has nothing of it before.
 //
-// Not covered: what else an open remembers and whether the reply asks for no
-// FLUSH (harness_open_file.cc says both); another id than this one, whose hash
-// crux would have to follow; that each stub is what its function does.
+// Not covered: a commit that fails but is durable; what else an open remembers
+// and whether the reply asks for no FLUSH (harness_open_file.cc says both);
+// another id than this one, whose hash crux would have to follow; that each
+// stub is what its function does.
 
 #include "absl/status/status.h"
 #include "dcfs/dir_cache_fs.h"
@@ -90,6 +93,9 @@ void Prove() {
   bool has_write_fd = now.write_fd != SharedFd::WriteFd::kNone;
   Check(g_open.kernel.open == (now.held ? 1 : 0) + (has_write_fd ? 1 : 0),
         "descriptors");
+  Before before;
+  before.invariant = true;
+  CheckTheInvariant(fs, before);
 #ifdef VACUITY_ACCEPT
   if (answer.ok()) Check(false, "vacuity-accept");
 #endif

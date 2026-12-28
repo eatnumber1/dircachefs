@@ -22,13 +22,18 @@
 //   ends the hold; its row is marked as one that may have been stored to
 //   unseen, unless it is as its last release found it and has no capability;
 //   and if something failed the file stays a written one, with its rows as they
-//   were.
+//   were;
+// - the cache's invariant (cache_invariant.h) holds after it, if it did before,
+//   for any rows of the file, of the database and of what a power cut leaves of
+//   it, and also at each commit what the next start relies on.
 //
-// Assumed, by reading dcfs: a written file with a row has its hold's row.
+// Assumed: the invariant, and what harness_forget.cc does.
 //
-// Not covered: several files, which go in one transaction; another id than this
-// one, whose hash crux would have to follow; the other steps of the stop
-// (harness_stop.cc); that each stub is what its function does.
+// Not covered: a commit that fails but is durable; a file of which more may
+// change unseen on a server (Context::files_unseen); several files, which go in
+// one transaction; another id than this one, whose hash crux would have to
+// follow; the other steps of the stop (harness_stop.cc); that each stub is what
+// its function does.
 
 #include <cstddef>
 #include <optional>
@@ -66,14 +71,13 @@ Stop AnyStop(World &world) {
   Stop stop;
   stop.before = AnyFile(world.ctx(), fs, world.device(), Either("open"));
   if (stop.before.written) {
-    if (stop.before.exists) Assume(stop.before.held);
     stop.held_open = Either("held-since-a-close");
     if (stop.held_open) {
       Check(Written(fs).Hold(kId, NewDescriptor(world.ctx())).ok(), "no-room");
     }
     if (Either("released")) {
       stop.released = WrittenFiles::StoreFields::Of(AnyStatx());
-      Written(fs).NoteReleased(kId, *stop.released);
+      ReleasedBefore(fs, *stop.released);
     }
   }
   stop.mount_gone = Either("mount-gone");
@@ -122,6 +126,7 @@ void Prove() {
   } else {
     CheckAsAtFirst(fs, stop);
   }
+  CheckTheInvariant(fs, stop.before);
 #ifdef VACUITY_ACCEPT
   if (g_written_stop.none_left && g_open.recorded.attrs && !g_open.held) {
     Check(false, "vacuity-accept");

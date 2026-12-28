@@ -30,7 +30,8 @@ struct ObjectState {
   // On NFS, without those of its hidden names.
   uint64_t links = 1;
   // Whether a power cut may undo a change that a request made to it, or a store
-  // of the kernel's own (a mapping's, or a write past dcfs).
+  // of the kernel's own (a mapping's, or a write past dcfs). (Of a file with no
+  // link the cut leaves nothing, so no store then counts until it has one.)
   bool change_unsynced = false;
   bool store_unsynced = false;
 
@@ -48,6 +49,9 @@ struct ObjectState {
   // mark, durably gone, says of every file (dcfs/cache_mark.h), or which nobody
   // needs to know (FileHolds::HoldForReading).
   bool unrecorded = false;
+  // Whether its row is to go: a delete was refused, and is tried again
+  // (PendingDeletes).
+  bool to_be_deleted = false;
 
   // Its row: whether its attributes are marked current, whether they are, and
   // the links that it counts. (`current` and `row_links` say nothing without
@@ -104,7 +108,7 @@ class AllClauses {
   bool hold_ = true;
 };
 
-// Of the database as a power cut or a kill may leave it: what a start relies on
+// Of the database as a power cut may leave it: what a start relies on
 // (CheckNothingOwedIsLost). An older state than the last commit is one too, as
 // long as no durable commit came after it.
 inline void EachClauseOnDisk(const ObjectState &object, ClauseSink says) {
@@ -120,8 +124,10 @@ inline void EachClauseOnDisk(const ObjectState &object, ClauseSink says) {
   says(Any(!row, object.is_dir, object.row_links >= object.links, object.dirty),
        "links-too-few-not-owed");
   says(Any(!row, !object.change_unsynced, object.dirty), "change-not-owed");
-  says(Any(!row, !object.store_unsynced, recovered, written_hold),
-       "store-not-owed");
+  // (Nothing is left to sync after the cut, so that unknown attributes owe
+  // nothing.)
+  says(Any(!object.known, !object.store_unsynced, recovered, written_hold),
+       "store-to-a-known-one-not-owed");
 }
 inline void EachClauseOnDisk(const NameState &name, ClauseSink says) {
   bool found = name.says == LookupResult::Kind::kFound;
@@ -133,11 +139,15 @@ inline void EachClauseOnDisk(const NameState &name, ClauseSink says) {
        "name-without-a-directory");
 }
 
-// And of the database as the next request reads it.
+// And of the database as the next request, or the start after a kill, reads it.
 inline void EachClause(const ObjectState &object, ClauseSink says) {
   EachClauseOnDisk(object, says);
   bool row = object.row;
   bool known = object.known;
+  // (Of a file with no link nothing outlives a power cut.)
+  says(Any(!row, !object.store_unsynced, object.links == 0, object.dirty,
+           object.store_row, All(object.held, object.held_written)),
+       "store-not-owed");
   says(Any(!object.in_flight, object.dirty), "changes-and-not-dirty");
   says(Any(!object.about_to_change, !known), "known-while-it-changes");
   says(Any(!known, object.current), "attributes-old");
@@ -156,7 +166,13 @@ inline void EachClause(const ObjectState &object, ClauseSink says) {
   // but no mapping is left either that could store to it.)
   says(Any(!row, !object.written, object.held_written),
        "written-without-its-hold");
-  says(Any(!object.held, object.unseen), "hold-of-nothing");
+  says(Any(!object.held, object.unseen, object.to_be_deleted),
+       "hold-of-nothing");
+  says(Any(!object.held_written, object.written, object.to_be_deleted),
+       "written-hold-of-no-written-file");
+  // (A link ends the delete before its mutation ends.)
+  says(Any(!object.to_be_deleted, object.links == 0, object.in_flight),
+       "to-be-deleted-with-a-link");
 }
 inline void EachClause(const NameState &name, ClauseSink says) {
   EachClauseOnDisk(name, says);

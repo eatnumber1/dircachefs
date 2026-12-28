@@ -4009,9 +4009,9 @@ call_proof(
         (
             "noted_unread",
             "noted",
-            "  if (released.stx_mask != 0) {\n" +
+            "  if (recorded && released.stx_mask != 0) {\n" +
             "    written_.NoteReleased(",
-            "  if (released.stx_mask != 0 || writes) {\n" +
+            "  if (recorded && (released.stx_mask != 0 || writes)) {\n" +
             "    written_.NoteReleased(",
         ),
         (
@@ -13619,13 +13619,19 @@ call_proof(
 cc_library(
     name = "open_ghost",
     hdrs = ["open_ghost.h"],
-    deps = ["@absl//absl/base:nullability"],
+    deps = [
+        ":cache_invariant",
+        "//dcfs:context",
+        "//dcfs:written_files",
+        "@absl//absl/base:nullability",
+    ],
 )
 
 cc_library(
     name = "open_stubs",
     srcs = ["proof_only/open_stubs.cc"],
     deps = [
+        ":cache_invariant",
         ":io_ghost",
         ":open_ghost",
         ":raw_answer",
@@ -13633,6 +13639,7 @@ cc_library(
         "//dcfs:context",
         "//dcfs:interruption_point",
         "//dcfs:metadata_cache",
+        "//dcfs:written_files",
         "@absl//absl/base:nullability",
         "@absl//absl/container:raw_hash_set",
         "@absl//absl/functional:function_ref",
@@ -13701,6 +13708,7 @@ cc_library(
     hdrs = ["open_file_state.h"],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
+        ":cache_invariant",
         ":io_ghost",
         ":open_ghost",
         ":raw_answer",
@@ -13971,13 +13979,18 @@ call_proof(
         (
             "written_before_the_mark",
             "failed-written-file",
-            "  RETURN_IF_ERROR(BeginWrites(ctx_, id,\n" +
-            "                              SideEffectXattrs{.changed = " +
-            "kXattrsRemovedByWrite,",
-            "  written_.Add(id);\n" +
-            "  RETURN_IF_ERROR(BeginWrites(ctx_, id,\n" +
-            "                              SideEffectXattrs{.changed = " +
-            "kXattrsRemovedByWrite,",
+            "  absl::Status begun =\n" +
+            "      BeginWrites(\n",
+            "  if (!removed) written_.Add(id);\n" +
+            "  absl::Status begun =\n" +
+            "      BeginWrites(\n",
+        ),
+        (
+            "row_given_back_not_marked",
+            "written-to-and-not-dirty",
+            "  if (removed && !removed_.identities().Reinstated(id)) " +
+            "return absl::OkStatus();\n",
+            "  if (removed) return absl::OkStatus();\n",
         ),
         (
             "kernels_attributes_kept",
@@ -14088,9 +14101,9 @@ call_proof(
         (
             "phase_1_made_twice",
             "phase-1-not-once",
-            "  RETURN_IF_ERROR(BeginWrites(ctx_, id,\n",
+            "  absl::Status begun =\n",
             "  RETURN_IF_ERROR(BeginWrites(ctx_, id, {}).status());\n" +
-            "  RETURN_IF_ERROR(BeginWrites(ctx_, id,\n",
+            "  absl::Status begun =\n",
         ),
         (
             "another_descriptor_beside_a_writer",
@@ -14443,8 +14456,8 @@ call_proof(
             "a_failed_records_hold_let_go",
             "hold-of-a-failure-ended",
             "      holds_.Hold(id);\n" +
-            "      LOG(WARNING) << \"Release: could not record",
-            "      LOG(WARNING) << \"Release: could not record",
+            "      recorded = false;\n",
+            "      recorded = false;\n",
         ),
         (
             "unwritten_hold_told_each_time",
@@ -14560,6 +14573,20 @@ call_proof(
             "      LOG(INFO) << \"Release: \" << written_.held()",
         ),
         (
+            "written_file_forgotten_with_its_hold_left",
+            "written-hold-of-no-written-file",
+            "  if (recorded && released.stx_mask != 0) {\n",
+            "  if (writes) written_.Take(id);\n" +
+            "  if (recorded && released.stx_mask != 0) {\n",
+        ),
+        (
+            "note_of_a_row_given_back_lost",
+            "removed-one-with-a-row-unnoted",
+            "  if (recorded && released.stx_mask != 0) {\n",
+            "  removed_.identities().TakeReinstated();\n" +
+            "  if (recorded && released.stx_mask != 0) {\n",
+        ),
+        (
             "a_written_files_row_written_again",
             "written-for-nothing",
             "  if (wanted == present) return absl::OkStatus();\n",
@@ -14596,6 +14623,12 @@ call_proof(
             "  if (!last) {\n    // The revalidation",
             "  if (!last) {\n    holds_.Reconcile(id).IgnoreError();\n" +
             "    // The revalidation",
+        ),
+        (
+            "unrecorded_release_noted",
+            "released-and-not-owed",
+            "      recorded = false;\n",
+            "      recorded = true;\n",
         ),
         (
             "open_not_counted_off",
@@ -14935,6 +14968,13 @@ call_proof(
     name = "flush_file",
     src = "dir_cache_fs.cc",
     plants = [
+        (
+            "hold_ended",
+            "store-not-owed-at-a-commit",
+            "  if (CloseCanFail(found.open.writable)) {\n",
+            "  EndHold(ctx_, found.open.ino).IgnoreError();\n" +
+            "  if (CloseCanFail(found.open.writable)) {\n",
+        ),
         (
             "readers_close_asks",
             "server-asked",
@@ -15388,6 +15428,15 @@ call_proof(
             "    LOG(INFO) << \"Destroy: could not reopen inode \"",
         ),
         (
+            "kept_ones_hold_ended_in_the_cache",
+            "store-not-owed-at-a-commit",
+            "    if (!NoProgramHasOpen(id, file)) continue;\n",
+            "    if (!NoProgramHasOpen(id, file)) {\n" +
+            "      EndHold(ctx_, id).IgnoreError();\n" +
+            "      continue;\n" +
+            "    }\n",
+        ),
+        (
             "asks_without_passthrough",
             "asked-though-no-answer-counts",
             "  if (!file.passthrough_ended || opts_.backing_stack_depth != StackDepth{}) {\n",
@@ -15792,6 +15841,19 @@ call_proof(
     defines = ["OTHERS=false"],
     plants = [
         (
+            "failed_ones_written_file_let_go",
+            "written-hold-of-no-written-file",
+            "    return CreatedButNotCompleted(parent, name, entry.status());\n" +
+            "  }\n" +
+            "\n" +
+            "  OpenReply opened",
+            "    written_.Take(child.id);\n" +
+            "    return CreatedButNotCompleted(parent, name, entry.status());\n" +
+            "  }\n" +
+            "\n" +
+            "  OpenReply opened",
+        ),
+        (
             "failed_hold_not_undone",
             "failed-create-counted",
             "    GiveBackFailedOpen(child.id, writable, counted->held_here,\n" +
@@ -16036,6 +16098,13 @@ call_proof(
     name = "unnamed_file",
     src = "dir_cache_fs.cc",
     plants = [
+        (
+            "hold_as_an_opens",
+            "written-without-its-hold",
+            "  absl::StatusOr<EntryReply> entry = EntryFor(child.id);\n",
+            "  MarkHeld(ctx_, child.id, sqlite3::Durability::kNormal).IgnoreError();\n" +
+            "  absl::StatusOr<EntryReply> entry = EntryFor(child.id);\n",
+        ),
         (
             "undo_leaves_the_writer",
             "failed-ones-hold",
@@ -16436,6 +16505,12 @@ call_proof(
             "    ReconcileWritten(ids);\n",
         ),
         (
+            "unseen_store_not_owed",
+            "store-not-owed-at-a-commit",
+            "  if (!unchanged) RETURN_IF_ERROR(MarkUnseenStore(ctx, id));\n",
+            "  static_cast<void>(unchanged);\n",
+        ),
+        (
             "record_left",
             "record-left",
             "    ForgetRemovedFile(id);\n" +
@@ -16655,6 +16730,12 @@ call_proof(
     # (WrittenFiles::ForEach walks the table's slots.)
     asserts = False,
     plants = [
+        (
+            "known_and_still_held",
+            "held-but-known",
+            "  return EndWrittenHold(ctx, id);\n",
+            "  return absl::OkStatus();\n",
+        ),
         (
             "asks_over_a_stack",
             "asked",
@@ -20574,6 +20655,7 @@ INVARIANT_START_WITHOUT = {
     "old-name-not-owed": "old-rest-not-owed",
     "old-absence-not-owed": "old-rest-not-owed",
     "store-not-owed": "store-not-owed",
+    "store-to-a-known-one-not-owed": "old-attributes-not-owed",
     "attributes-old": "old-attributes-not-owed",
 }
 
@@ -23123,6 +23205,21 @@ RENAME_MOVED_UNREADABLE = [
     for unreadable in range(4, 8)
 ]
 
+# The runs of RENAME_SPLIT that take crux about 15 minutes even so: that of its
+# name moves a file, and the one here a directory.
+RENAME_LONGEST = [
+    "rename_onto_a_file_unreadable_3",
+    "rename_onto_a_file_unreadable_6",
+]
+
+RENAME_OF_A_DIRECTORY = {
+    name + "_of_a_directory": RENAME_RUNS[name] + [
+        "HELD",
+        "MOVES_A_DIRECTORY=true",
+    ]
+    for name in RENAME_LONGEST
+}
+
 # (One that is gone cannot be read by its handle, so that it is for the runs in
 # which it cannot. Those of a failure have both.)
 RENAME_MORE = {
@@ -23155,12 +23252,16 @@ RENAME_MORE = {
         name = name,
         defines = defines + (
             ["HELD"] if name in RENAME_SPLIT else []
+        ) + (
+            ["MOVES_A_DIRECTORY=false"] if name in RENAME_LONGEST else []
         ),
         source = "proof_only/harness_rename.cc",
         stubs = NAMES_OVER,
         deps = NAMES_DEPS,
     )
-    for name, defines in (RENAME_RUNS | RENAME_MORE).items()
+    for name, defines in (
+        RENAME_RUNS | RENAME_MORE | RENAME_OF_A_DIRECTORY
+    ).items()
 ]
 
 [
@@ -23169,7 +23270,7 @@ RENAME_MORE = {
         args = ["merged"],
         run = name,
     )
-    for name in RENAME_RUNS | RENAME_MORE
+    for name in RENAME_RUNS | RENAME_MORE | RENAME_OF_A_DIRECTORY
 ]
 
 # The end can be reached in the cases of RENAME_MORE, too, of which some are

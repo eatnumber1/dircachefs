@@ -78,6 +78,9 @@ struct Object {
   // Whether it is open for reading with no record of that, which the cache's
   // mark, durably gone, says of every file (dcfs/cache_mark.h).
   bool unrecorded = false;
+  // Whether a delete of its row was refused, and is to be tried again
+  // (PendingDeletes). Only a link's harness sets it.
+  bool to_be_deleted = false;
   // Whether an open to hold it fails, and whether one did.
   bool hold_fails = false;
   bool hold_refused = false;
