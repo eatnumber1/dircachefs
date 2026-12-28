@@ -13,9 +13,9 @@
 
 #include "absl/log/check.h"
 #include "absl/status/statusor.h"
+#include "bedrock/sqlite.h"
 #include "dcfs/context.h"
 #include "dcfs/metadata_cache.h"
-#include "dcfs/sqlite.h"
 
 namespace dcfs {
 

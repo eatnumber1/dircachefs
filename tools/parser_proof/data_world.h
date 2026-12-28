@@ -15,6 +15,7 @@
 #include "absl/random/random.h"
 #include "absl/time/time.h"
 #include "bedrock/fd.h"
+#include "bedrock/sqlite.h"
 #include "dcfs/backing.h"
 #include "dcfs/context.h"
 #include "dcfs/dir_cache_fs.h"
@@ -22,7 +23,6 @@
 #include "dcfs/metadata_cache.h"
 #include "dcfs/open_files.h"
 #include "dcfs/protocol_events.h"
-#include "dcfs/sqlite.h"
 #include "tools/parser_proof/data_ghost.h"
 #include "tools/parser_proof/io_ghost.h"
 

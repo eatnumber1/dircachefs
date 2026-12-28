@@ -21,9 +21,9 @@
 #include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
+#include "bedrock/sqlite.h"
 #include "dcfs/file_handle.h"
 #include "dcfs/hidden_names.h"
-#include "dcfs/sqlite.h"
 
 namespace dcfs {
 

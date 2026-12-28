@@ -6,11 +6,11 @@
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
+#include "bedrock/sqlite.h"
 #include "dcfs/cache_mark.h"
 #include "dcfs/context.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/sorted_keys.h"
-#include "dcfs/sqlite.h"
 
 namespace dcfs {
 

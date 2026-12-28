@@ -16,12 +16,12 @@
 #include "absl/strings/str_cat.h"
 #include "absl/time/time.h"
 #include "bedrock/clock_reading.h"
+#include "bedrock/sqlite.h"
 #include "bedrock/status.h"
 #include "dcfs/backing.h"
 #include "dcfs/context.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/protocol_events.h"
-#include "dcfs/sqlite.h"
 #include "dcfs/sync_point.h"
 
 namespace dcfs {

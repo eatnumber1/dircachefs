@@ -65,7 +65,7 @@ uint32_t Any32(const void *absl_nonnull name);
 uint32_t Any32UpTo(const void *absl_nonnull name, uint32_t most);
 uint64_t Any64(const void *absl_nonnull name);
 absl::Status AnyErrno();
-// What a statement of the database may fail with (dcfs/sqlite.cc:
+// What a statement of the database may fail with (bedrock/sqlite.cc:
 // MakeSqliteStatus): a code with no errno, or the EIO or the ENOMEM that dcfs
 // gives it. Never NotFound, which would say that there is no row. Of SQLite's
 // codes only SQLITE_NOTFOUND becomes that (Sqlite3ErrorCodeToCanonical), and no

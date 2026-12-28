@@ -55,7 +55,7 @@ bedrock+//bedrock:fusectl
 # the daemon's lock directory /run/dcfs and procfs's root, held from startup: after its mount the daemon reaches its lock file and its own /proc files with *at calls on them, never by path (docs/rules/design/fds-never-paths.md; russ, 2026-12-11: "FDs only."); a failed credential restore's exit leaves the files, as a killed daemon does
 //dcfs:umount_helper
 # SQLite's unix VFS's open, stat, access, unlink and directory open of the cache database's files, made with *at calls on its directory held from startup (docs/rules/design/fds-never-paths.md); a failed credential restore's exit leaves them, and SQLite keeps the -wal for the next start
-//dcfs:sqlite_files_at
+bedrock+//bedrock:sqlite_files_at
 # the record that the cache's disk failed, in the daemon's lock directory, held from startup: made, read and removed with *at calls on it
 //dcfs:cache_failure
 //dcfs:cache_failure_test
@@ -457,9 +457,6 @@ fsgauntlet+//test/qemu:kernel_facts_nfs_stack
 //dcfs:backing_version_gate_test_bin
 //dcfs:mounts_below_test_bin
 bedrock+//bedrock:proc_file_test_lib
-//dcfs:sqlite_files_at_test_bin
-//dcfs:sqlite_test_bin
-//dcfs:sqlite_durable_test_bin
 //dcfs:absolute_paths_test_bin
 //test/qemu:subvolume_test_bin
 fsgauntlet+//test/qemu:xfstests

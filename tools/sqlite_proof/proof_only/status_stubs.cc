@@ -14,7 +14,7 @@
 #include "absl/base/nullability.h"
 #include "absl/status/status.h"
 #include "bedrock/proof/crucible.h"
-#include "dcfs/sqlite.h"
+#include "bedrock/sqlite.h"
 
 namespace dcfs {
 
@@ -41,7 +41,7 @@ absl::Status InvalidArgument(std::string_view, std::source_location) {
   return {absl::StatusCode::kInvalidArgument, ""};
 }
 
-// MakeSqliteStatus of dcfs/sqlite.cc, a local function (snapshot_proof.bzl).
+// MakeSqliteStatus of bedrock/sqlite.cc, a local function (snapshot_proof.bzl).
 absl::Status StatusOfSqlite(int code,
                             std::string_view) __asm__("proof_sqlite_status");
 absl::Status StatusOfSqlite(int code, std::string_view) {
@@ -65,12 +65,13 @@ void SentryDestroy(void *absl_nonnull sentry) __asm__(
 void SentryDestroy(void *absl_nonnull) {}
 // NOLINTEND(misc-use-internal-linkage)
 
-namespace sqlite3 {
+}  // namespace dcfs
+
+namespace bedrock::sqlite3 {
 
 // The real one asks the payload: either answer.
 bool IsStorageFailure(const absl::Status & /*status*/) {
-  return CrucibleInt8("storage failure") != 0;
+  return dcfs::CrucibleInt8("storage failure") != 0;
 }
 
-}  // namespace sqlite3
-}  // namespace dcfs
+}  // namespace bedrock::sqlite3
