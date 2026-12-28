@@ -301,7 +301,7 @@ not do. The [manual](manual.md) says how to run it.
   served until the thaw, and a signal to the waiting process cannot help (the
   daemon is inside the syscall; the interruption points before it have
   passed).
-  Measured (`//test/qemu:fault_freeze_test`, `test/qemu/README.md`): while
+  Measured (`fault_freeze_test`, `test/qemu/README.md`): while
   nothing is held, a frozen backing filesystem does not stop reads: stat,
   listings of cached directories, lookups, opens and reads (including
   passthrough reads) are answered, and a write through passthrough blocks

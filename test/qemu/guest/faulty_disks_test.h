@@ -5,6 +5,7 @@
 // What the tests of failing disks share: dcfs over two disks that a test can
 // make fail, the backing filesystem's and the cache's.
 
+#include <cstdint>
 #include <memory>
 #include <optional>
 #include <string>
@@ -13,6 +14,7 @@
 
 #include "absl/base/nullability.h"
 #include "absl/status/status.h"
+#include "absl/status/statusor.h"
 #include "absl/strings/str_replace.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/dcfs_mount.h"
@@ -70,6 +72,10 @@ class FaultyDisksTest : public ::testing::Test {
 
   // A request that runs a sync point.
   static absl::Status SyncPoint();
+
+  // The number that `sql` counts in the test's cache, read from a copy of it:
+  // the daemon may be held in the middle of a change.
+  absl::StatusOr<int64_t> CountInCache(std::string_view sql) const;
 
   static std::string Served(std::string_view path);
   std::string Backing(std::string_view path) const;

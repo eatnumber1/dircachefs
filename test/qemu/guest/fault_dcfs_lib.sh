@@ -17,8 +17,6 @@
 #   fd_freeze/fd_thaw NAME   FIFREEZE/FITHAW of the filesystem on a disk, to
 #                         hold the daemon in a phase (a mutation blocks in its
 #                         first write to a frozen filesystem)
-#   fd_blocked PID DIR CLIENT  waits until PID (its main thread) sleeps
-#                         uninterruptibly on DIR's filesystem: a freeze holds it
 #   fd_recovered LOG      the number the recovery WARNING of the daemon's log
 #                         names ("recovered N dirty"), 0 if there is none; "?",
 #                         which no numeric check accepts, if LOG is unreadable
@@ -122,28 +120,6 @@ fd_disk_dir() {
 }
 fd_freeze() { "$TESTUTIL" fsfreeze "$(fd_disk_dir "$1")" freeze; }
 fd_thaw() { "$TESTUTIL" fsfreeze "$(fd_disk_dir "$1")" thaw; }
-
-# fd_blocked PID DIR CLIENT: waits until a freeze holds the daemon PID on DIR's
-# filesystem, in a request of the process CLIENT or a sync point it runs, and
-# says where; fails when that will not come any more (testutil waitheld).
-fd_blocked() {
-	fb_where=$("$TESTUTIL" waitheld "$1" "$2" "$3") || {
-		fail daemon-held "$fb_where"
-		return 1
-	}
-	echo "held: $fb_where"
-}
-
-# fd_fd PID: the descriptor PID's current syscall names (its first argument,
-# which /proc/PID/syscall prints in hex or decimal).
-fd_fd() { echo $(($(cut -d' ' -f2 "/proc/$1/syscall" 2>/dev/null))); }
-
-# fd_where PID: what PID is blocked in, "<syscall number> -> <path of the
-# descriptor it names>" (informational: which write a freeze is holding).
-fd_where() {
-  echo "syscall $(cut -d' ' -f1 "/proc/$1/syscall" 2>/dev/null)," \
-    "fd -> $(readlink "/proc/$1/fd/$(fd_fd "$1")" 2>/dev/null)"
-}
 
 fd_recovered() {
   [ -r "$1" ] || { echo "?"; return 1; }

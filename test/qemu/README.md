@@ -1305,10 +1305,8 @@ the request's client has ended without that.
 | `fault_recover_test` | each failure mode (backing reads, writes, both, no device) over every operation class (11.3) | the error goes back, the database never says the operation succeeded, after the recovery the same operations work and the served tree is the backing filesystem's |
 | `fault_power_test`, `fault_power_kill_test` (C++, `guest/fault_power_test.cc`) | a power cut (drop-writes, or a real kill of QEMU) before a create, between phases 1 and 2, between 2 and 3 (backing durable), after the cache has what the backing filesystem lost ("cache ahead"), and inside a sync point | after a restart every entry served matches the backing filesystem (type, size, mode, listings), and the recovery names the dirty rows that survived; a comparison that never differs would pass everything, so one test adds a name behind dcfs's back and requires the comparison to fail |
 
-Step 11.6 (`fault_freeze_test`, `guest/fault_freeze.sh`, medium on every
-filesystem; `testutil fsfreeze` and, new, `testutil sql` for a read-only
-query of the cache database while the daemon is held) measured a frozen
-backing filesystem. The `freeze-table:` lines of its log are:
+`fault_freeze_test` (`guest/fault_freeze_test.cc`, on each filesystem) has the
+backing filesystem frozen under a running dcfs:
 
 | Request, backing filesystem frozen | Nothing held | A mutation held |
 |---|---|---|
@@ -1316,9 +1314,16 @@ backing filesystem. The `freeze-table:` lines of its log are:
 | write through passthrough | blocks the client (the daemon is not involved); the daemon serves the rest | (n/a) |
 | create, mkdir, unlink, rename, chmod, setxattr, truncate | blocked in the backing syscall (the daemon in state D); record unknown and dirty meanwhile; complete after the thaw | (the held one) |
 | a sync point (`syncfs` of the frozen filesystem) | runs, returns at once, clears the dirty set | cannot run |
-| `SIGTERM` | the daemon exits within 100 ms, recorded clean | waits for the thaw; the clean flag is then left unset (the held create's file is still open) and the next start recovers its dirty entry |
+| `SIGTERM` | ends before the thaw, recorded clean | waits for the thaw |
 
-Each blocked check is "still running when the thaw happens, then completes".
+A held change is one in whose backing call the daemon sleeps
+(`testutil waitheld`), and the request behind it is one that the FUSE connection
+counts as sent and not answered; both end after the thaw. That request is for a
+name in a directory that the change does not lock, as the kernel would hold any
+other before dcfs has it. The stop that waited finds a file still open for
+writing, so it is not a clean one, and the next start recovers the dirty
+entries.
+
 The cut while a rename or an unlink is held is in `fault_power_kill_test`
 and `fault_power_test`.
 
@@ -1419,27 +1424,20 @@ ESTALE and ENOENT replies and the warning on record, and
 `run_qemu_verdict_test` checks the tolerance. A fixed kernel logs no warning
 and the test passes.
 
-`fault_selftest_test`, `fault_freeze_test` and `fault_recover_test` (the
-three file systems each; not `fault_recover_btrfs_unpinned_test`, whose
-expected kernel failure UML does not carry) run on UML with
-`time_travel = "ext"` only, as `_uml` targets, since 2026-12-19: no QEMU
-run, so the QEMU kernel's own block layer under dm-flakey and `fsfreeze` is
-not exercised. The probes' waits (`PROBE_WAIT`) are the guest's virtual
-time, which jumps when the guest is idle: the three tests took 10, 20 to 31
-and 44 to 46 s of guest time on QEMU
-(about 10, 19 to 21 and 27 s of it idle, measured 2026-12-19) and take 1.4,
-6 to 7 and 10 to 32 s a boot now (btrfs 32 s: its mkfs and checks are CPU,
-not waits). They were `ram_disks` on QEMU; a time-travel guest serves its
-disks from the host's images (vda is a raw 16M spare, which
-`qemu_test_matrix` adds), as `DCFS_RAM_DISKS=0` did, which the script's
-verdicts never depended on. Two things followed from a clock that does not
-run while the guest works: on ext4 `fault_recover.sh` writes back (`sync`)
-what its priming dirtied before it injects the failure (the journal keeps a
-directory block dirty, and a dropped cache does not drop it, so a failure
-never met it), and `fault_freeze.sh`'s blocked probes are blocked while the
-guest is idle, which is when the clock moves. `fault_freeze_test` cannot
-produce a coverage report on either guest (the counter-underflow refusal of
-`cov_collect`, on QEMU too).
+`fault_selftest_test` and `fault_recover_test` (the three file systems each; not
+`fault_recover_btrfs_unpinned_test`, whose expected kernel failure UML does not
+carry) run on UML with `time_travel = "ext"` only, as `_uml` targets, since
+2026-12-19: no QEMU run, so the QEMU kernel's own block layer under dm-flakey is
+exercised by the C++ fault tests alone. The two took 10 and 44 to 46 s of guest
+time on QEMU (about 10 and 27 s of it idle, measured 2026-12-19) and take 1.4
+and 10 to 32 s a boot now (btrfs 32 s: its mkfs and checks are CPU, not waits).
+They were `ram_disks` on QEMU; a time-travel guest serves its disks from the
+host's images (vda is a raw 16M spare, which `qemu_test_matrix` adds), as
+`DCFS_RAM_DISKS=0` did, which the script's verdicts never depended on. One thing
+followed from a clock that does not run while the guest works: on ext4
+`fault_recover.sh` writes back (`sync`) what its priming dirtied before it
+injects the failure (the journal keeps a directory block dirty, and a dropped
+cache does not drop it, so a failure never met it).
 
 Not covered: a failure that starts during a mutation (the freeze tests and
 the fault sweep of `//dcfs:dir_cache_fs_fault_sites_test` cover phases);
