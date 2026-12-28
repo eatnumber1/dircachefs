@@ -8,20 +8,25 @@
 // whatever fails: the request leaves the invariant, and has it at each commit
 // and when the syscall is made, also in what a power cut leaves of the database
 // then, so that it holds after any number of such requests; the caller is
-// told of a removal exactly if there was one; the kernel's attributes of both
-// objects are dropped after any change; the row of an open file stays; a
-// removed object that the kernel holds is kept for it; nothing looks for the
-// request's interrupt. Where nothing fails and
-// no other change overlaps, all that is known is recorded: the absent name,
-// both objects' attributes, and that the row of an object that is gone goes.
+// told of a removal exactly if there was one, and else the errno of the one
+// step that ended the request: ENOENT for a name that is not there, EBUSY for a
+// boundary stub and ESTALE for a directory or a stub with no row, else what the
+// step failed with, whatever fails after it; the syscall is made as the caller
+// (its uid); the kernel's attributes of both objects, and of no other, are
+// dropped after any change and before the reply; the row of an open file stays;
+// a removed object that the kernel holds is kept for it; nothing looks for the
+// request's interrupt. Where nothing fails and no other change overlaps, all
+// that is known is recorded: the absent name, both objects' attributes, and
+// that the row of an object that is gone goes.
 
 // Assumed, as the contract of a lookup: that it leaves the invariant too, also
 // where it makes the child's row.
 
 // Not covered: a source on NFS, where the parent's attributes too may go
-// stale unseen (Context::hidden_files); a parent that is a stub, other ids than
-// these two, deletes refused earlier (RetryRefusedDeletes), and a commit that
-// fails but is durable.
+// stale unseen (Context::hidden_files) and the errors of dcfs/hidden_files.h
+// are answered too; a parent that is a stub, other ids than these two, deletes
+// refused earlier (RetryRefusedDeletes), and a commit that fails but is
+// durable.
 #include <cstdint>
 #include <optional>
 #include <type_traits>
@@ -29,6 +34,7 @@
 #include "absl/random/random.h"
 #include "absl/status/status.h"
 #include "absl/time/time.h"
+#include "bedrock/status.h"
 #include "dcfs/context.h"
 #include "dcfs/dir_cache_fs.h"
 #include "dcfs/metadata_cache.h"
@@ -61,7 +67,9 @@ class Kernel final : public KernelCache {
     // old attributes again; after a failure nothing is.
     Check(g_removal.backing.asked && g_removal.transactions == 0, "drop-early");
     Check(!g_removal.in_flight || !g_removal.backing.removed, "drop-early");
+    Check(!g_removal.replied, "drop-after-the-reply");
     InodeId id = static_cast<InodeId>(ino);
+    Check(id == g_removal.parent || id == g_removal.child, "drop-of-another");
     if (id == g_removal.parent) g_removal.dropped_parent = true;
     if (id == g_removal.child) g_removal.dropped_child = true;
     if (Either("drop")) return AnyErrno();
@@ -89,6 +97,14 @@ void CheckAllIsRecorded() {
   }
 }
 
+// What the caller is told.
+void CheckAnswer(const absl::Status &answer) {
+  Check(g_removal.replied || !answer.ok(), "no-reply");
+  int told = g_removal.replied ? g_removal.errnum : StatusToErrno(answer);
+  Check((told == 0) == g_removal.backing.removed, "answer");
+  Check(told == g_removal.error, "another-errno");
+}
+
 // A database with the invariant, whichever it is.
 Database AnyDatabase() {
   Database db;
@@ -114,6 +130,7 @@ void Prove() {
   g_removal.parent = kRemovedParent;
   g_removal.child = kRemovedChild;
   g_removal.is_dir = kIsDir;
+  g_removal.caller = Any32("uid");
   g_removal.owns_parent = Either("owns-parent");
   g_removal.owns_child = Either("owns-child");
   g_removal.backing.name = Either("name");
@@ -161,10 +178,9 @@ void Prove() {
 
   Check(g_removal.transactions == 0, "transaction-left-open");
   Check(!g_removal.in_flight, "mutation-left-open");
-  Check(g_removal.replied || !answer.ok(), "no-reply");
   CheckTheDatabaseIsTrue();
+  CheckAnswer(answer);
   bool success = g_removal.replied && g_removal.errnum == 0;
-  Check(success == g_removal.backing.removed, "answer");
   if (g_removal.backing.changed) {
     Check(g_removal.dropped_parent && g_removal.dropped_child, "not-dropped");
   }

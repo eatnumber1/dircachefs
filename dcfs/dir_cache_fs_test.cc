@@ -4588,7 +4588,8 @@ TEST_F(DirCacheFSTest, ARefusedRenameReresolvesBothNames) {
 // The errno of each failed backing call of the mutating operations is the
 // backing's own: the night's mutation run replied a failed unlink as success,
 // and no unit test said so (row F3091). The errnos asked for elsewhere in this
-// file are not asked for again.
+// file are not asked for again, nor a removal's, which are proved
+// (tools/parser_proof/proof_only/harness_remove_child.cc).
 class FailedBackingCallTest : public DirCacheFSTest {
  protected:
   // The directory "d" (0755), holding the file "f" (0644), the empty
@@ -4623,26 +4624,6 @@ class FailedBackingCallTest : public DirCacheFSTest {
 
   InodeId d_ = 0;
 };
-
-TEST_F(FailedBackingCallTest, ARemovalTheBackingRefusesRepliesItsErrno) {
-  EXPECT_EQ(SendTo(FUSE_RMDIR, d_, NameBody("full")).error, -ENOTEMPTY);
-  EXPECT_EQ(Unlink(d_, "e").error, -EISDIR);
-  EXPECT_EQ(SendTo(FUSE_RMDIR, d_, NameBody("f")).error, -ENOTDIR);
-  EXPECT_EQ(SendTo(FUSE_UNLINK, d_, NameBody("f"), kStranger, kStranger).error,
-            -EACCES);
-  EXPECT_EQ(SendTo(FUSE_RMDIR, d_, NameBody("e"), kStranger, kStranger).error,
-            -EACCES);
-  // Nothing went: the backing has all four, and the cache finds them.
-  for (std::string_view name : {"f", "e", "full/x"}) {
-    EXPECT_THAT(BackingFstatat(DirFd::Cwd(), Path(absl::StrCat("d/", name)),
-                               AT_SYMLINK_NOFOLLOW),
-                IsOk())
-        << name;
-  }
-  for (std::string_view name : {"f", "e", "full"}) {
-    EXPECT_THAT(Id(name, d_), IsOk()) << name;
-  }
-}
 
 TEST_F(FailedBackingCallTest, ACreationTheBackingRefusesRepliesItsErrno) {
   struct fuse_create_in create = {};
@@ -7913,33 +7894,6 @@ TEST_F(DirCacheFSTest, ACreateDropsItsParentsCachedAttributes) {
   EXPECT_EQ(Release(created.id, created.fh).error, 0);
   EXPECT_EQ(Mkdir(d, "sub").first.error, -EEXIST);
   ExpectDrops({d});
-}
-
-// An unlink or an rmdir drops the parent's and the removed object's, and so
-// does one that the backing refuses; one that finds nothing drops nothing.
-TEST_F(DirCacheFSTest, ARemovalDropsTheParentsAndTheObjectsCachedAttributes) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d/e"), 0755), IsOk());
-  WriteFile(Path("d/f"));
-  for (std::string_view rel : {"d", "d/e", "d/f"}) MakeOld(rel);
-  Start();
-  ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
-  ASSERT_OK_AND_ASSIGN(InodeId e, Id("e", d));
-  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f", d));
-  WatchDrops();
-  ASSERT_EQ(Unlink(d, "f").error, 0);
-  ExpectDrops({d, f});
-  ASSERT_EQ(Send(FUSE_RMDIR, static_cast<uint64_t>(d), NameBody("e")).error, 0);
-  ExpectDrops({d, e});
-  EXPECT_EQ(Unlink(d, "f").error, -ENOENT);
-  ExpectDrops({});
-  ASSERT_EQ(Mkdir(d, "full").first.error, 0);
-  ASSERT_OK_AND_ASSIGN(InodeId full, Id("full", d));
-  ASSERT_EQ(Mkdir(full, "sub").first.error, 0);
-  ExpectDrops({d, full});
-  EXPECT_EQ(Send(FUSE_RMDIR, static_cast<uint64_t>(d), NameBody("full")).error,
-            -ENOTEMPTY);
-  ExpectDrops({d, full});
 }
 
 // A change of names that fails reads the attributes it made unknown again while
