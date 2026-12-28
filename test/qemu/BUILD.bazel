@@ -13046,7 +13046,7 @@ qemu_cc_test(
 # guest/rename_crash_test.cc: the T3 crash cases of the rename tests (docs/plan/
 # notes/p6-rename-tests-design-2026-10-31.md): a power cut (dm-flakey) while
 # the daemon of //dcfs:main_static_hold is held at a point of a
-# cross-directory rename; after the restart dcfs serves the backing
+# cross-directory rename or exchange; after the restart dcfs serves the backing
 # filesystem's tree. sdb is TEST_TMPDIR, sdc the backing filesystem and sdd
 # the cache's.
 qemu_cc_test(
