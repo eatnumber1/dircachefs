@@ -20,7 +20,7 @@ qemu_cc_test(
         "@absl//absl/strings",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "@bedrock//bedrock/testonly:files",
-        "@dircachefs//test/qemu:guest",
+        "@dircachefs//test/qemu:daemon_mount",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],

@@ -53,7 +53,7 @@ class FailingDiskTest : public ::testing::Test {
   absl::Status Unmount() const;
 
   // From now on every write fails and reads work (dm-flakey in its down
-  // interval for good, as fault_lib.sh's error-writes).
+  // interval for good).
   absl::Status FailWrites();
   // Where the one block of the file `path` lies. (Asking writes the file's
   // data out first, fs/iomap/fiemap.c:iomap_bmap, Linux v6.18.)
@@ -62,9 +62,9 @@ class FailingDiskTest : public ::testing::Test {
   // log's among them, reach the disk.
   absl::Status FailRange(const DiskRange &range);
   // From now on every write is acknowledged and dropped, and reads work: the
-  // disk as a power cut leaves it (dm-flakey's drop_writes, as fault_lib.sh's
-  // drop-writes). What the filesystem writes after this, an unmount included,
-  // is lost; Works, then a new mount, shows what was on the disk at this call.
+  // disk as a power cut leaves it (dm-flakey's drop_writes). What the
+  // filesystem writes after this, an unmount included, is lost; Works, then a
+  // new mount, shows what was on the disk at this call.
   absl::Status DropWrites();
   // From now on every I/O reaches the disk.
   absl::Status Works();

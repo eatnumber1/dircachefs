@@ -755,7 +755,7 @@ TEST(PassthroughCapabilityFactsTest, AWriteRemovesItThroughTheMount) {
 // Both counters must be there: a kernel built without
 // CONFIG_VM_EVENT_COUNTERS prints neither (Linux 6.12 and 6.18), and a sum
 // over lines that are not there is 0, which is no proof that nothing was
-// reclaimed. (testutil's reclaim-counters, tools/base/testutil.c, is the
+// reclaimed. (testutil's reclaim-counters, bedrock's testutil.c, is the
 // shell's.)
 absl::StatusOr<uint64_t> PagesScannedIn(std::string_view vmstat) {
   constexpr std::string_view kKswapd = "pgscan_kswapd";
@@ -798,7 +798,7 @@ TEST(ReclaimCountersTest, BothCountersAreSummedAndEitherMissingIsAnError) {
 
 // The mount, and the check that the guest never ran short of memory: the
 // residency checks read the backing's page cache, which reclaim would empty
-// (the cc-test form of lib.sh's require_no_reclaim; /proc/vmstat counts pages
+// (/proc/vmstat counts pages
 // scanned by kswapd and by direct reclaim).
 class FactsEnvironment : public ::testing::Environment {
  public:

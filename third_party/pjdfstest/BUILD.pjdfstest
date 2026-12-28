@@ -34,7 +34,7 @@
 # (not present in this project's busybox-only guest image) rather than
 # busybox's own `md5sum` applet.
 
-load("@dircachefs//test/qemu:guest_helper.bzl", "guest_helper_binary")
+load("@bedrock//test/qemu:guest_helper.bzl", "guest_helper_binary")
 
 genrule(
     name = "config_h",
@@ -66,7 +66,7 @@ EOF
 """,
 )
 
-# fully_static_link (like //dcfs:main_static and //tools/base:testutil): the
+# fully_static_link (like //dcfs:main_static and @bedrock//tools/base:testutil): the
 # QEMU initramfs has no dynamic loader or shared libc. Same
 # --config=asan/--config=ubsan select() as those two (glibc cannot be
 # fully statically linked with a sanitizer runtime) -- pjdfstest is always

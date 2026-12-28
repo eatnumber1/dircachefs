@@ -42,7 +42,7 @@ All three are declared in `MODULE.bazel`.
   - The guest runs only `fs_test_posix` and `fs_test_check`. The binaries
     are dynamically linked against glibc (`libc`, `libm`, `libdl`); the
     guest's loader and libraries come from the toolchain's sysroot like any
-    dynamic guest binary (`test/qemu/scripts/mkinitramfs.sh`, `copy_deps`).
+    dynamic guest binary (`make_guest_image`).
 - **Test suite**: `@sibylfs_test_suite`, `github.com/sibylfs/sibylfs_test_suite`
   at commit `14f81504ca2d497e8b945133cd6fe0159e163079`, the tip of `master`
   (last pushed 2015-08-19), as the tarball GitHub makes of that commit.

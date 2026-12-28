@@ -8,7 +8,7 @@ built e2fsprogs and libarchive from source; only the profile stays.
 ## `mke2fs.conf`
 
 Every filesystem the tests make with mke2fs (the scratch disks by
-`run-qemu.sh`, the Debian rootfs by `third_party/debian/mkrootfs.cc`)
+`run_qemu`, the Debian rootfs by `third_party/debian/mkrootfs.cc`)
 runs with `MKE2FS_CONFIG` pointing at this file, so the feature set never
 depends on the host's `/etc/mke2fs.conf` or on a default of the build. It
 is e2fsprogs 1.47's own profile written out, with 4 KiB blocks at every size

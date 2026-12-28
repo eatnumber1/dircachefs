@@ -104,7 +104,7 @@ std::string Env(std::string_view name) {
 }
 
 // One entry of a newc cpio archive (busybox cpio -o -H newc, what
-// mkinitramfs.sh writes and the guest's kernel unpacks): its path and the
+// make_guest_image writes and the guest's kernel unpacks): its path and the
 // size of its contents.
 struct Entry {
   std::string name;

@@ -19,8 +19,8 @@
 # Developed with nektos/act before publication: see docs/ci.md and
 # third_party/act/README.md (`bazel run //third_party/act -- -j presubmit`).
 #
-# Kernel matrix: not yet. The tests boot our own kernel (//test/env:kernel,
-# series 6.18, built from kernel.org's release by third_party/linux); testing
+# Kernel matrix: not yet. The tests boot our own kernel
+# (@bedrock//test/env:kernel, series 6.18, built from kernel.org's release); testing
 # the minimum supported kernel (6.12, README.md) as well needs a second
 # kernel, and a Bazel flag selecting it in the qemu_test macros. See
 # "Kernel matrix" in third_party/linux/README.md.
@@ -105,10 +105,10 @@
 # the newest older copy (restore-keys) and saves the new one.
 #
 # The kernels (row F1615): the kernel builds (DCFS_KERNEL_TARGETS below, one
-# target of all in CACHED_KERNELS of test/env/kernel.bzl) took, when they were
-# six, about 75 of 120 minutes of a test run. Every job that runs tests
-# restores `bazel-kernels-v2-<hash>`, a disk cache of those builds' outputs
-# only (~/.cache/bazel-kernel-cache), and,
+# target of all in CACHED_KERNELS of @bedrock//test/env:kernel.bzl) took, when
+# they were six, about 75 of 120 minutes of a test run. Every job that runs
+# tests restores `bazel-kernels-v2-<hash>`, a disk cache of those builds'
+# outputs only (~/.cache/bazel-kernel-cache), and,
 # on a hit, builds them from it in seconds, so its tests find them in the
 # output base. The hash is //tools:ci_kernel_key's (what it hashes is in
 # tools/ci_kernel_key.h; its unit test changes each input). The build and the
@@ -332,10 +332,10 @@ concurrency:
 permissions:
   contents: read
 
-# The kernels of test/env/kernel.bzl and the UML kernel, built by every job
-# that runs tests (the top of this file, "The kernels").
+# The kernels of @bedrock//test/env:kernel.bzl and the UML kernel, built by
+# every job that runs tests (the top of this file, "The kernels").
 env:
-  DCFS_KERNEL_TARGETS: //test/env:cached_kernels
+  DCFS_KERNEL_TARGETS: "@bedrock//test/env:cached_kernels"
 
 jobs:
   kernels:
@@ -1808,7 +1808,7 @@ jobs:
     # quiet-kernel sysctls at the kernel's defaults (writeback every 5 s,
     # landing mid-operation) and every guest at two vCPUs (real parallelism
     # between the daemon's threads and the kernel). One knob does it,
-    # `--test_env=DCFS_NOISY=1` (run-qemu.sh; test/qemu/README.md, "A noisy
+    # `--test_env=DCFS_NOISY=1` (run_qemu; test/qemu/README.md, "A noisy
     # run"), so the same test targets run in both modes and the test-result
     # cache keeps the two apart. Per runner: the plain suite's share of the
     # small and medium tiers, three runs of each test (`--runs_per_test=3`), then
@@ -1932,11 +1932,11 @@ jobs:
         # A noisy run whose guests were quiet would report nothing and mean
         # nothing: this target passes only when the guest has two vCPUs, the
         # kernel's own writeback sysctls and dcfs_noisy=1 on its command line
-        # (test/qemu/guest/noisy_kernel_test.cc).
+        # (@bedrock//test/qemu:guest/noisy_kernel_test.cc).
         run: >-
           tools/bazel test $DCFS_NOISY_CONFIG --test_env=DCFS_NOISY=1
           --test_output=errors --nocache_test_results
-          //test/qemu:noisy_kernel_test
+          @bedrock//test/qemu:noisy_kernel_test
       - name: Small and medium tests, three runs each (shard ${{ matrix.shard }} of 3)
         run: >-
           tools/bazel run //tools:ci_noisy -- ${{ matrix.suite }}-small-medium-${{ matrix.shard }}

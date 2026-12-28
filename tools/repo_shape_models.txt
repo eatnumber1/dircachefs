@@ -68,14 +68,13 @@ gap: dcfs_spinup | formal/spinup.tla adds the device's idle timeout, the kernel'
 
 # The flight recorder's capture channel (the guest reader, the console, the host
 # file and the host's end of the guest). formal/flight_recorder.tla is the first
-# draft of the design (docs/plan/notes/kernel-tracing-2026-10-31.md). The guest
-# reader (flight_recorder.cc) streams the records; the host's check of the kept
-# file is CheckRecorderStream in flight_recorder_check.cc over the decoder in
-# flight_stream.cc (flight_check_main.cc forwards the two calls of
-# test/qemu/scripts/run-qemu.sh).
+# draft of the design (docs/plan/notes/kernel-tracing-2026-10-31.md). Its code is
+# bedrock's: the guest reader (@bedrock//test/qemu:guest/flight_recorder.cc)
+# streams the records, and @bedrock//test/qemu:flight_recorder_check.cc checks
+# the kept file on the host.
 # What no code yet makes is a decoded trace that a trace spec can read (S4's
 # decoder JSON), so the row names a gap until the trace spec, which is S4/S5's.
-# run-qemu.sh is the host side: its timeout (the QEMU run) and the kill -KILL of
+# bedrock's run_qemu is the host side: its timeout (the QEMU run) and the kill -KILL of
 # a power cut.
-flight_recorder | docs/plan/notes/kernel-tracing-2026-10-31.md, test/qemu/scripts/run-qemu.sh, test/qemu/guest/flight_recorder.cc, test/qemu/flight_recorder_check.cc, test/qemu/flight_stream.cc | formal/flight_recorder.tla | -
+flight_recorder | docs/plan/notes/kernel-tracing-2026-10-31.md | formal/flight_recorder.tla | -
 gap: flight_recorder | formal/flight_recorder.tla has code (S1 of the kernel tracing note built the guest reader; the trace spec, S4/S5, is not written, Main, 2026-11-18); checked by TLC against six known bugs, seven reach witnesses and six configurations until the trace spec

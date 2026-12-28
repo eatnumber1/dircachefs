@@ -50,8 +50,8 @@ std::string PathOfLabel(std::string_view label) {
 }
 
 std::string KernelLabelOf(const Kernels &kernels, const std::string &name) {
-  if (name == kernels.default_name) return "//test/env:kernel";
-  return absl::StrCat("//test/env:kernel_", name);
+  if (name == kernels.default_name) return "@bedrock//test/env:kernel";
+  return absl::StrCat("@bedrock//test/env:kernel_", name);
 }
 
 // The labels a rule reaches by any input, itself included. A guest target's

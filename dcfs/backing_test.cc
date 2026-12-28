@@ -462,8 +462,8 @@ TEST_F(BackingTest, ReadGeneration) {
 // ReadGeneration() must recognize that via the errno payload
 // bedrock::ErrnoToStatus() attaches and report "generation unknown" (0) rather
 // than propagating an error. TEST_TMPDIR may be a real disk (see
-// test/qemu/guest/init), so this creates the file directly under /tmp,
-// which is always tmpfs in the QEMU guest.
+// @bedrock//test/qemu:guest/init_main.cc), so this creates the file directly
+// under /tmp, which is always tmpfs in the QEMU guest.
 TEST_F(BackingTest, ReadGenerationOnTmpfsFileIsZero) {
   std::string path = "/tmp/dcfs_backing_test_tmpfs_XXXXXX";
   ASSERT_OK_AND_ASSIGN(FileDescriptor file, syscalls::mkstemp(path));
@@ -1344,7 +1344,7 @@ class StoppedExt4Test : public BackingTest {
     // commit=2147483: the journal commits when asked, not by its timer;
     // no_prefetch_block_bitmaps: no background reads after the mount, so
     // that the disk's counts do not depend on how long the test ran
-    // (tools/base/testutil.c, cmd_mount_long_commit, has the bounds).
+    // (bedrock's testutil.c, cmd_mount_long_commit, has the bounds).
     ASSERT_THAT(BackingMount("/dev/vdc", mount_point_, "ext4", 0,
                              "errors=remount-ro,commit=2147483,"
                              "no_prefetch_block_bitmaps"),

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The initramfs gets glibc from two places: the toolchain's sysroot (for the
-// test binaries, copy_deps of scripts/mkinitramfs.sh) and the Debian trees
+// test binaries, copy_deps of make_guest_image) and the Debian trees
 // (for the Debian programs). Both land at the same path of the archive, where
 // the first copy wins, so the two must be one libc6: the same files, byte for
 // byte (the sysroot is trixie's libc6, MODULE.bazel).

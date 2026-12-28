@@ -192,7 +192,6 @@ STAYING_FAMILIES = {
     # has no ext4 target: moving it would leave nothing before a landing
     "no ext4 target exists": [
         "rename_observer_test",
-        "time_travel_mounted_test",
     ],
 }
 

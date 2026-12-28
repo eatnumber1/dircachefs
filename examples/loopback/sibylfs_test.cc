@@ -19,7 +19,7 @@
 #include "bedrock/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
-#include "test/qemu/guest/guest.h"
+#include "test/qemu/guest/daemon_mount.h"
 
 namespace loopback {
 namespace {

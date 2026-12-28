@@ -44,7 +44,7 @@ docs/plan/phases/26-bumpers.md 1
 docs/rules/design/_sections.md 1
 docs/rules/design/write-through-phases.md 1
 formal/README.md 6
-test/qemu/README.md 9
+test/qemu/README.md 7
 third_party/act/README.md 2
 tools/agents/README.md 1
 tools/mutation/README.md 6

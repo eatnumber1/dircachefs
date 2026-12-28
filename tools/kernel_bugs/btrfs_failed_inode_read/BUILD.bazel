@@ -3,8 +3,8 @@
 # after a failed inode read (see README.md). No dcfs in it; run by
 # //test/qemu:kernel_bug_btrfs_failed_inode_read_test.
 
+load("@bedrock//test/qemu:stripped.bzl", "stripped")
 load("@rules_cc//cc:defs.bzl", "cc_binary")
-load("//test/qemu:stripped.bzl", "stripped")
 load("//tools:tree_files.bzl", "tree_files")
 
 tree_files()
@@ -29,7 +29,7 @@ cc_binary(
     visibility = ["//visibility:private"],
 )
 
-# The guest's copy has no debug sections (test/qemu/stripped.bzl).
+# The guest's copy has no debug sections (@bedrock//test/qemu:stripped.bzl).
 stripped(
     name = "handle_helper_stripped",
     src = ":handle_helper_with_debug",
@@ -37,8 +37,12 @@ stripped(
     visibility = ["//test/qemu:__pkg__"],
 )
 
-# The reproducer itself, for its test and //test/qemu:guest_syntax_test.
+# The reproducer itself, for its test and
+# //tools:btrfs_failed_inode_read_reproducer_test.
 exports_files(
     ["reproduce.sh"],
-    visibility = ["//test/qemu:__pkg__"],
+    visibility = [
+        "//test/qemu:__pkg__",
+        "//tools:__pkg__",
+    ],
 )

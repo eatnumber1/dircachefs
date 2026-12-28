@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The repository's guest harness mounts and tests another module's file system.
 
-#include "test/qemu/guest/guest.h"
-
 #include <memory>
 #include <string>
 
@@ -12,6 +10,7 @@
 #include "bedrock/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "test/qemu/guest/daemon_mount.h"
 
 namespace other_project {
 namespace {

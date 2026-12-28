@@ -71,7 +71,7 @@ absl::StatusOr<std::optional<std::string>> CmdlineValue(std::string_view name) {
 }
 
 TEST(CmdlineValueTest, AbsentWordIsNoValueAndPresentWordHasOne) {
-  // run-qemu.sh --rootfs puts dcfs_rootfs=DEVICE on the command line.
+  // run_qemu --rootfs puts dcfs_rootfs=DEVICE on the command line.
   ASSERT_OK_AND_ASSIGN(std::optional<std::string> absent,
                        CmdlineValue("dcfs_no_such_word"));
   EXPECT_EQ(absent, std::nullopt);

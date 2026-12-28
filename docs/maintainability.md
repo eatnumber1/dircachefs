@@ -284,7 +284,7 @@ Source: [`.clang-tidy`](../.clang-tidy),
   own code and test strings (`tools/style_checks*.py`, `.bzl`). The other 28 are
   in C++ and make 18 suppressions: 9 `NOLINTBEGIN`/`NOLINTEND` pairs in
   `dcfs/testonly/` (link-time fakes that need external linkage), 4 in
-  `test/qemu/guest/guest.cc`, 1 in `dcfs/dir_cache_fs_test.cc:529`, 3 in the
+  bedrock's `guest/guest.cc`, 1 in `dcfs/dir_cache_fs_test.cc:529`, 3 in the
   macro in `bedrock/ret_check.h:119-144` and 1 in
   `bedrock/testonly/process.cc:4`. One more line (`ret_check.h:114`) is prose
   naming them. No production `.cc` file has one.
@@ -525,7 +525,7 @@ The conventions are `docs/style.md` 1.5 to 1.7. Their enforcement is mixed.
 | A failed Status is returned, logged or put whole into the replacement, never dropped | **report-only**: `status_dropped`, 23 findings |
 | Function shape: guards, then a straight line of effects; no `else` after `return` | `readability-else-after-return` (enforced, 0 findings), `readability-function-cognitive-complexity` at 15 (39 backlog), `happy_path_nested` (heuristic; 1); the rest is review |
 | Production code has no crash sites | enforced: `check_in_production` and the banned-symbols list (section 6) |
-| A `Status` is serialized one way | there is one serializer for the guest tests, `test/qemu/guest/status_wire` (`SerializeStatus`, length-prefixed fields), added in step 25.34; the `status_message` matcher names it as an exemption. That there is exactly one is a review and design fact, not a mechanical one |
+| A `Status` is serialized one way | there is one serializer for the guest tests, `@bedrock//test/qemu:guest/status_wire.h` (`SerializeStatus`, length-prefixed fields), added in step 25.34; the `status_message` matcher names it as an exemption. That there is exactly one is a review and design fact, not a mechanical one |
 | Logging uses Abseil logging with Abseil's semantics; ERROR means dcfs produced the failure rather than forwarded the backing's | review plus tests: `ProducedByDcfs` marks a Status dcfs made, so the reply handler logs ERROR only for those (step 25.3); end-to-end tests assert at `--v` levels (e.g. `cancel.sh`). No static check of log levels |
 | Three kinds of message (step 25.33b) | review |
 
@@ -558,21 +558,22 @@ How the rules about it are held:
   macro, a lambda, a template or a function pointer is seen), plus any use of
   `std::filesystem`, `std::ifstream`, `std::ofstream`, `std::fstream` and
   `absl::Now(`. It cannot see code a build does not compile (an `#if` arm that
-  is off) or a name not on the list. `tools/base/fhtest.c` and `tools/base/testutil.c`
-  (C programs for the guest) are out of scope. Step 25.1c (done, commit
+  is off) or a name not on the list. `tools/base/fhtest.c`
+  (a C program for the guest) is out of scope. Step 25.1c (done, commit
   752c573), replaced by the matcher in F1572.
 - **Only the backing layer reaches the backing filesystem.**
   `//dcfs:backing_syscalls_users` is a `genquery` of the direct dependents of
   `@bedrock//bedrock:backing_syscalls`, compared with the golden
   `dcfs/backing_syscalls_users.txt` by `//tools:backing_syscalls_users_test`.
   A new dependent needs a deliberate, reviewed edit to the golden, with a
-  comment saying which syscalls it uses. The thin layer `@bedrock//bedrock:syscalls`
-  holds the same calls without a door and any target may depend on it, so the
-  `thin_syscall_twin` check (a clang-query matcher with a shrink-only list of
-  sites, `tools/thin_syscall_twin_sites.txt`) refuses a call of a thin
-  function that has a `Backing*` twin outside the two layers. Together they
-  are the invariant in `docs/style.md` 1.8: every syscall that can reach the
-  backing is made in `backing.cc` or a layer below it, plus startup and fsck.
+  comment saying which syscalls it uses. The thin layer
+  `@bedrock//bedrock:syscalls` holds the same calls without a door and any
+  target may depend on it, so the `thin_syscall_twin` check (a clang-query
+  matcher with a shrink-only list of sites, `tools/thin_syscall_twin_sites.txt`)
+  refuses a call of a thin function that has a `Backing*` twin outside the two
+  layers. Together they are the invariant in `docs/style.md` 1.8: every syscall
+  that can reach the backing is made in `backing.cc` or a layer below it, plus
+  startup and fsck.
 - **The wrapper's return type records whether a call can fail.** A wrapper
   returns `Status`/`StatusOr` unless the manpage says the call cannot fail.
   Because `Status` is must-use, a dropped result of a fallible call does not

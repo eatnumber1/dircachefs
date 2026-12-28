@@ -6,15 +6,17 @@ otherwise. It is a struct, not a provider: the macros choose labels by the
 test's size while the package loads, and a provider is read only in analysis.
 """
 
+load("@bedrock//test/qemu:guest_tables.bzl", "guest_tables")
 load("//test/qemu:labels.bzl", "own")
 load(
     "//test/qemu:refusals.bzl",
     "fs_build_refusal",
     "guest_filesystem_refusal",
 )
+load("//test/qemu:tables.bzl", "TABLES")
 
-# The image with a stand-in for the daemon, which serves every file system.
-_NO_DAEMON_IMAGE = own("//test/qemu:initramfs_no_dcfs")
+# The image with no daemon, which serves every file system.
+_NO_DAEMON_IMAGE = str(Label("@bedrock//test/qemu:initramfs"))
 
 def guest_filesystem(name, daemons, images = {}, limits = None):
     """Describes a file system to the guest test macros.
@@ -63,6 +65,12 @@ def fs_image(fs, build):
     if refusal:
         fail(refusal)
     return images[build]
+
+def fs_tables(fs):
+    """The guest_tables of the tests of `fs`, for bedrock's macros."""
+    if fs.limits == None:
+        return TABLES
+    return guest_tables(limits = fs.limits)
 
 DCFS = guest_filesystem(
     name = "dcfs",

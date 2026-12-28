@@ -21,10 +21,5 @@ dcfs/umount_helper_test.cc 1 | a test sets errno in a --wrap fake of a libc call
 test/qemu/guest/cthon04_failure_test.cc 4 | a guest test reads the errno of a libc call it makes to see the kernel's answer
 test/qemu/guest/fsck_source_fault_test.cc 1 | a test sets errno in a --wrap fake of a libc call, or reads it after one it makes
 test/qemu/guest/kernel_cache_test.cc 1 | a guest test reads the errno of a libc call it makes to see the kernel's answer
-test/qemu/spawn.cc 5 | a host-side test tool reads the errno of its own libc calls (EINTR loops, mkdir, write)
-test/qemu/uml_guest.cc 4 | a host-side test tool reads the errno of its own libc calls (EINTR loops, mkdir, write)
-test/qemu/uml_runner.cc 2 | a host-side test tool reads the errno of its own libc calls (EINTR loops, mkdir, write)
-test/qemu/uml_verdict.cc 7 | a host-side test tool reads the errno of its own libc calls (EINTR loops, mkdir, write)
-test/qemu/waitexit_test.cc 2 | a host-side test tool reads the errno of its own libc calls (EINTR loops, mkdir, write)
 tools/base/nfs_stock_trace_test.cc 4 | a test fakes or reads the errno of a libc call it makes
 tools/script_test.cc 2 | a test fakes or reads the errno of a libc call it makes

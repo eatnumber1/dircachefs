@@ -10,25 +10,25 @@ formal/RevalTrace.tla, a nodeid's against formal/LifetimeTrace.tla and
 formal/IdentTrace.tla). TLC
 runs on the host on the pinned JDK; the guest under the pinned QEMU and
 kernel, exactly as qemu_test/qemu_cc_test run them
-(test/qemu/scripts/run-qemu.sh). With `uml` the guest is the one of
+(@bedrock//test/qemu:run_qemu). With `uml` the guest is the one of
 test/qemu's `_uml` targets instead: the traced initramfs under UML with
 time-travel=ext and seeded disks (uml_runner), whose console is the serial
 log; the virtual clock, not the host's, drives writeback, so the traces
 repeat byte for byte.
 """
 
+load("@bedrock//test/qemu:guest_limits.bzl", "guest_timeout")
+load("@bedrock//test/qemu:modules.bzl", "modules_cpio", "test_modules")
+load("@bedrock//test/qemu:qemu_cc_test.bzl", "UNIT_ASAN_MEM", "UNIT_MEM")
+load("@bedrock//test/qemu:qemu_test.bzl", "QEMU_OVERHEAD_MB", "mem_args_for", "resolve_mem", "uml_runner_args", "uml_runner_data")
+load("@bedrock//test/qemu:refusals.bzl", "expected_skips_args", "expected_skips_refusal")
+load("@bedrock//test/qemu:xfs_mkfs_options.bzl", "XFS_MKFS_WORD")
 load("@rules_java//java/common:java_common.bzl", "java_common")
-load("//test/qemu:guest_limits.bzl", "guest_timeout")
 load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
-load("//test/qemu:modules.bzl", "modules_cpio", "test_modules")
-load("//test/qemu:qemu_cc_test.bzl", "UNIT_ASAN_MEM", "UNIT_MEM")
-load("//test/qemu:qemu_test.bzl", "E2E_ASAN_MEM", "E2E_CPUS", "E2E_MEM", "QEMU_OVERHEAD_MB", "mem_args_for", "resolve_mem", "uml_runner_args", "uml_runner_data")
-load("//test/qemu:refusals.bzl", "expected_skips_args", "expected_skips_refusal")
-load("//test/qemu:xfs_mkfs_options.bzl", "XFS_MKFS_WORD")
+load("//test/qemu:tables.bzl", "TABLES")
 load(
     ":refusals.bzl",
     "tla_trace_cut_list_refusal",
-    "tla_trace_guest_script_refusal",
     "tla_trace_timeout_refusal",
 )
 
@@ -95,14 +95,13 @@ def _unquote(word):
     return word
 
 def _qemu_args(ctx, wrapper):
-    """run-qemu.sh's arguments, but for the guest script and the disks."""
+    """run_qemu's arguments, but for the guest script and the disks."""
 
     def sp(f):
         return f.short_path
 
     qemu_args = []
-    if ctx.attr.unit:
-        qemu_args.append("--unit")
+    qemu_args.append("--unit")
     qemu_args += ctx.attr.mem_args
     qemu_args += ["--cpus", str(ctx.attr.cpus)]
     qemu_args += expected_skips_args(ctx.attr.expected_skips)
@@ -154,16 +153,7 @@ def _tla_trace_test_impl(ctx):
         ]
     else:
         qemu_args = _qemu_args(ctx, wrapper)
-    refusal = tla_trace_guest_script_refusal(
-        ctx.label.name,
-        ctx.attr.unit,
-        ctx.attr.guest_script,
-    )
-    if refusal:
-        fail(refusal)
     if not ctx.attr.uml:
-        if not ctx.attr.unit:
-            qemu_args.append(ctx.attr.guest_script)
         qemu_args += ctx.attr.disks
 
     options_file, _ = _validate_options(
@@ -263,8 +253,7 @@ _tla_trace_test = rule(
         "initramfs": attr.label(
             allow_single_file = True,
             mandatory = True,
-            doc = "The guest initramfs: a qemu_cc_test's <name>.cpio.gz " +
-                  "(unit = True), or an e2e one that runs guest_script.",
+            doc = "The guest initramfs: a qemu_cc_test's <name>.cpio.gz.",
         ),
         "modules": attr.label(
             allow_single_file = True,
@@ -273,24 +262,18 @@ _tla_trace_test = rule(
         ),
         "expected_skips": attr.string_dict(
             doc = "The guest checks that may skip, each with its reason " +
-                  "(run-qemu.sh --expected-skips; qemu_test's attribute).",
-        ),
-        "unit": attr.bool(
-            doc = "A qemu_cc_test's initramfs (run-qemu.sh --unit).",
+                  "(run_qemu --expected-skips; qemu_test's attribute).",
         ),
         "mem_args": attr.string_list(
-            doc = "run-qemu.sh's --mem flag; set by tla_trace_test from " +
+            doc = "run_qemu's --mem flag; set by tla_trace_test from " +
                   "its mem/asan_mem (a select() on the sanitizer builds).",
         ),
         "cpus": attr.int(
             default = 1,
-            doc = "The guest's vCPUs (run-qemu.sh --cpus; step 26.14).",
-        ),
-        "guest_script": attr.string(
-            doc = "For an e2e initramfs: the guest/*.sh script to run.",
+            doc = "The guest's vCPUs (run_qemu --cpus; step 26.14).",
         ),
         "disks": attr.string_list(
-            doc = "Disk specs for run-qemu.sh, e.g. \"vdb:ext4:320M\".",
+            doc = "Disk specs for run_qemu, e.g. \"vdb:ext4:320M\".",
         ),
         "lock": attr.bool(
             doc = "Whether the run kept the kernel's directory lock (the " +
@@ -385,38 +368,38 @@ _tla_trace_test = rule(
         "_ident_trace_cfg": attr.label(default = "//formal:IdentTrace.cfg", allow_single_file = True),
         "_ident_tla": attr.label(default = "//formal:ident.tla", allow_single_file = True),
         "_run_qemu": attr.label(
-            default = "//test/qemu:scripts/run-qemu.sh",
+            default = "@bedrock//test/qemu:run_qemu_of_a_test",
             allow_single_file = True,
         ),
-        # What runs run-qemu.sh, under the declared sh and tools
-        # (test/qemu/host_sh.bzl), not its shebang.
+        # What runs run_qemu, under the declared sh and tools
+        # (@bedrock//test/qemu:host_sh.bzl), not its shebang.
         "_launcher": attr.label(
-            default = "//test/qemu:host_sh_launcher_of_a_test",
+            default = "@bedrock//test/qemu:host_sh_launcher_of_a_test",
             executable = True,
             cfg = "target",
         ),
         "_kernel": attr.label(
-            default = "//test/env:kernel",
+            default = "@bedrock//test/env:kernel",
             allow_single_file = True,
         ),
         "_qemu": attr.label(
-            default = "//test/env:qemu_system",
+            default = "@bedrock//test/env:qemu_system",
             allow_files = True,
         ),
         "_qboot": attr.label(
-            default = "//test/env:qboot",
+            default = "@bedrock//test/env:qboot",
             allow_single_file = True,
         ),
         "_mke2fs": attr.label(
-            default = "//test/env:mke2fs",
+            default = "@bedrock//test/env:mke2fs",
             allow_files = True,
         ),
         "_host_tools": attr.label(
-            default = "//test/qemu:host_tools",
+            default = "@bedrock//test/qemu:host_tools",
             allow_single_file = True,
         ),
         "_pressure_probe": attr.label(
-            default = "//test/qemu:pressure_probe_of_a_test",
+            default = "@bedrock//test/qemu:pressure_probe_of_a_test",
             allow_single_file = True,
         ),
         "_mke2fs_conf": attr.label(
@@ -424,11 +407,11 @@ _tla_trace_test = rule(
             allow_single_file = True,
         ),
         "_mkfs_xfs": attr.label(
-            default = "//test/env:mkfs_xfs",
+            default = "@bedrock//test/env:mkfs_xfs",
             allow_files = True,
         ),
         "_mkfs_btrfs": attr.label(
-            default = "//test/env:mkfs_btrfs",
+            default = "@bedrock//test/env:mkfs_btrfs",
             allow_files = True,
         ),
         "_overrides": attr.label(
@@ -450,12 +433,12 @@ _tla_trace_test = rule(
     },
 )
 
-def tla_trace_test(name, tags = [], disks = [], modules = [], mem = None, asan_mem = None, cpus = E2E_CPUS, uml = False, **kwargs):
+def tla_trace_test(name, tags = [], disks = [], modules = [], mem = None, asan_mem = None, cpus = 1, uml = False, **kwargs):
     """Declares a trace validation test (see _tla_trace_test's attributes).
 
     It boots a QEMU guest, so it carries qemu_test's tags (no sandbox,
     the guest's resources) on top of `tags`, and takes the same guest memory
-    allowances (test/qemu/qemu_test.bzl; the unit or e2e defaults). `modules`
+    allowances (the unit defaults). `modules`
     are the kernel modules beyond the defaults (qemu_test's); `cpus` the
     guest's vCPUs (step 26.14: qemu_test's, one unless concurrency is the point).
     The timeout is the test's class in GUEST_LIMITS
@@ -464,7 +447,7 @@ def tla_trace_test(name, tags = [], disks = [], modules = [], mem = None, asan_m
     Args:
       name: the test's name.
       tags: more tags.
-      disks: disk specs for run-qemu.sh, e.g. "vdb:ext4:320M".
+      disks: disk specs for run_qemu, e.g. "vdb:ext4:320M".
       modules: kernel modules beyond the defaults.
       mem: the guest's memory.
       asan_mem: the guest's memory under the sanitizers.
@@ -477,9 +460,7 @@ def tla_trace_test(name, tags = [], disks = [], modules = [], mem = None, asan_m
           vda is added in front, as cancel_test's) and the guest limit is
           that of its own label (guest_limits.bzl). The plain build only.
       daemon: (in kwargs) whether the guest runs the traced daemon;
-          defaults to true for a guest script, false for a unit guest.
-      guest_script: (in kwargs) the guest/*.sh script to run; required
-          unless `unit = True`.
+          defaults to false.
       cut_list: (in kwargs) test/qemu/trace_cuts.txt, whose lines of
           `cut_list_suite` (in kwargs, required with it) must be exactly the
           run's cuts (tools/trace_validate.h, CheckCutList); the categories
@@ -496,16 +477,11 @@ def tla_trace_test(name, tags = [], disks = [], modules = [], mem = None, asan_m
     refusal = expected_skips_refusal("tla_trace_test", name, kwargs.get("expected_skips", {}))
     if refusal:
         fail(refusal)
-    unit = kwargs.get("unit", False)
-
-    # A guest script runs the traced initramfs's daemon; a unit guest's
-    # test binary may start one (it says so) or record itself.
-    daemon = kwargs.pop("daemon", not unit)
     mem, asan_mem = resolve_mem(
         mem,
         asan_mem,
-        UNIT_MEM if unit else E2E_MEM,
-        UNIT_ASAN_MEM if unit else E2E_ASAN_MEM,
+        UNIT_MEM,
+        UNIT_ASAN_MEM,
     )
     uml_kwargs = {}
     if uml:
@@ -516,18 +492,22 @@ def tla_trace_test(name, tags = [], disks = [], modules = [], mem = None, asan_m
         initramfs = kwargs["initramfs"]
         uml_kwargs = dict(
             uml = True,
-            uml_runner = "//test/qemu:uml_runner_main",
+            uml_runner = "@bedrock//test/qemu:uml_runner_main",
             uml_args = uml_runner_args(
                 "//%s:%s" % (native.package_name(), name),
                 initramfs,
                 mem,
                 asan_mem,
                 uml_disks,
-                e2e_script = kwargs.get("guest_script"),
                 time_travel = "ext",
                 expected_skips = kwargs.get("expected_skips", {}),
+                needs = TABLES.needs,
             ),
-            uml_data = uml_runner_data(initramfs, time_travel = "ext"),
+            uml_data = uml_runner_data(
+                initramfs,
+                time_travel = "ext",
+                needs = TABLES.needs,
+            ),
             # The plain build alone: the sanitizer and coverage builds run
             # these as the QEMU targets, whose guest is told the sanitizer.
             target_compatible_with = HOST_ONLY_COMPATIBLE,
@@ -536,14 +516,13 @@ def tla_trace_test(name, tags = [], disks = [], modules = [], mem = None, asan_m
         name = name,
         mem_args = mem_args_for(mem, asan_mem),
         cpus = cpus,
-        daemon = daemon,
         disks = disks,
         modules = modules_cpio(test_modules(
             [d.split(":") for d in disks],
             modules,
         )),
         tags = ["e2e", "cpu:%d" % cpus, "resources:memory:%d" % (mem + QEMU_OVERHEAD_MB)] + tags,
-        timeout = guest_timeout(name),
+        timeout = guest_timeout(name, tables = TABLES),
         **dict(kwargs, **uml_kwargs)
     )
 
