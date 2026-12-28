@@ -436,9 +436,45 @@ class PowerCutPairsTest : public ::testing::Test {
                        "--", "/bin/true"});
   }
 
+  // How many of the source's files dcfs has open: a written one until its last
+  // FORGET.
+  absl::StatusOr<int> FilesHeld() const {
+    ASSIGN_OR_RETURN(pid_t pid, mount_->Running());
+    ASSIGN_OR_RETURN(struct stat source, syscalls::stat(kSrc));
+    std::string fds = absl::StrCat("/proc/", pid, "/fd");
+    ASSIGN_OR_RETURN(std::vector<std::string> names, ListDirectory(fds));
+    int held = 0;
+    for (const std::string &name : names) {
+      absl::StatusOr<struct stat> st =
+          syscalls::stat(absl::StrCat(fds, "/", name));
+      // dcfs may have closed it since the listing.
+      if (StatusToErrno(st.status()) == ENOENT) continue;
+      RETURN_IF_ERROR(st.status());
+      if (S_ISREG(st->st_mode) && st->st_dev == source.st_dev) ++held;
+    }
+    return held;
+  }
+
+  // Has the kernel forget every file, and dcfs end the FORGETs. One drop of the
+  // caches may leave them, and a FORGET is a request that nothing waits for.
+  absl::Status ForgetFiles() {
+    // chosen: far more than it takes.
+    constexpr int kDrops = 64;
+    int held = 0;
+    for (int i = 0; i < kDrops; ++i) {
+      RETURN_IF_ERROR(DropKernelCaches());
+      RETURN_IF_ERROR(syscalls::statfs(kMnt).status());
+      ASSIGN_OR_RETURN(held, FilesHeld());
+      if (held == 0) return absl::OkStatus();
+    }
+    return InternalErrorBuilder() << "dcfs still holds " << held << " files";
+  }
+
   // Clears the rows of all that has changed, and makes both disks hold what
-  // dcfs then knows.
+  // dcfs then knows. A point leaves the row of a file whose FORGET comes after
+  // its beginning. Nothing may be open on the mount.
   absl::Status Settle() {
+    RETURN_IF_ERROR(ForgetFiles());
     RETURN_IF_ERROR(SyncPoint());
     RETURN_IF_ERROR(RecordAll());
     return Syncfs(kSrc);

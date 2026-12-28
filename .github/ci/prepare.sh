@@ -27,11 +27,12 @@ fi
 # Python, QEMU and the kernel all come from Bazel); deleting them leaves the
 # space to Bazel. GitHub sets RUNNER_ENVIRONMENT=github-hosted on its own
 # runners only, so `act` and a developer's machine keep their files. Deleting
-# their 22 GB takes a minute or more, so it happens only below 60 GB free: the
-# runners had 85 on 2026-12-26, and a presubmit shard used 32.
+# their 22 GB takes a minute or more, so it happens only below 60 GB free, or
+# what the job says it needs in DCFS_DISK_NEEDED_GIB: the runners had 85 on
+# 2026-12-26, and a presubmit shard used 32.
 if [ "${RUNNER_ENVIRONMENT:-}" = "github-hosted" ]; then
 	df -h / || true
-	if [ "$(df --output=avail -k / | tail -n 1)" -lt $((60 * 1024 * 1024)) ]; then
+	if [ "$(df --output=avail -k / | tail -n 1)" -lt $((${DCFS_DISK_NEEDED_GIB:-60} * 1024 * 1024)) ]; then
 		$SUDO rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc \
 			/usr/local/.ghcup /opt/hostedtoolcache/CodeQL
 		df -h / || true

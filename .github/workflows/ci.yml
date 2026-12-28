@@ -1606,6 +1606,8 @@ jobs:
       # Step 26.16: where Bazel writes its profile (ci_test_driver,
       # reproducible_build); the steps below summarize and upload it.
       DCFS_CI_PROFILE: ${{ github.workspace }}/ci-profile/msan-${{ matrix.shard }}.json.gz
+      # More than a runner has free (prepare.sh): shard 0 of run 52180620795, which built nearly everything, filled the 85 GB.
+      DCFS_DISK_NEEDED_GIB: 100
     # Reviews happen before CI, so the order does not change what is caught before review, and wave 3 starts about 10 minutes sooner.
     if: ${{ !cancelled() && (needs.kernels.result == 'success' || needs.kernels.result == 'failure') }}
     needs: [kernels, clang-tidy]

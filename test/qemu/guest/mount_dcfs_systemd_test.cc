@@ -288,6 +288,8 @@ absl::StatusOr<std::string> UuidOf(std::string_view disk) {
 // _netdev over a local directory, for the order; a nofail line of a device
 // that is not there; and, with noauto, one that fails to start, a parent and
 // child to restart, which nothing requires, and a native bind under dcfs.
+// no_prefetch_block_bitmaps: TheCacheSurvived counts the reads of that disk,
+// and the kernel would make some of its own a while after the mount.
 absl::StatusOr<std::string> FstabText() {
   ASSIGN_OR_RETURN(std::string ext4, UuidOf(kDisk));
   ASSIGN_OR_RETURN(std::string xfs, UuidOf(kXfsDisk));
@@ -297,7 +299,8 @@ absl::StatusOr<std::string> FstabText() {
   };
   constexpr std::string_view kInfo = "stderrthreshold=0";
   return absl::StrCat(
-      "UUID=", ext4, " /srv/raw/data ext4 noatime 0 2\n",  //
+      "UUID=", ext4,
+      " /srv/raw/data ext4 noatime,no_prefetch_block_bitmaps 0 2\n",  //
       "/srv/raw/data /data dcfs ", after("/srv/raw/data"), ",",
       CacheOption("data"), ",", kInfo, " 0 2\n",  //
       kNestedSource, " /data/sub dcfs ro,", CacheOption("sub"), ",", kInfo,
