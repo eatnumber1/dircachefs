@@ -64,6 +64,7 @@
 #include "bedrock/termination_signals.h"
 #include "dcfs/absolute_paths.h"
 #include "dcfs/backing.h"
+#include "dcfs/cache_failure.h"
 #include "dcfs/cache_fs_regime.h"
 #include "dcfs/cache_mark.h"
 #include "dcfs/clone_namespace.h"
@@ -566,33 +567,32 @@ absl::Status RecordHeldMount(sqlite3::Connection &db, uint32_t number) {
                         sqlite3::Durability::kSync);
 }
 
-// The cache's poison (docs/design.md, "Sync points"): if `db` holds a
-// failure of the cache's storage (StorageFailure), closes it and renames
-// `cache_db`, its -wal and its -shm aside to *.poisoned (RenameAside), so
-// that the next start makes a fresh database rather than recover a WAL
-// with a gap, and logs where they went or the rename that failed. Runs
-// while the instance lock is held, so no other daemon has the files.
-void DiscardIfPoisoned(sqlite3::Connection &db, std::string_view cache_db) {
+// If `db` holds a failure of the cache's storage (StorageFailure), records it,
+// for every start before the next boot to refuse the database
+// (RefuseFailedCache; docs/design.md, "Sync points"), and says what the
+// administrator has to do. The database's files stay as they are. Once a run.
+// Runs while the instance lock is held and `db` is open, whose rows name the
+// earlier mounts.
+void RecordIfFailed(sqlite3::Connection &db, std::string_view cache_db,
+                    CacheFailureRecord &record) {
   absl::Status failure = db.StorageFailure();
-  if (failure.ok()) return;
-  if (absl::Status closed = db.Close(); !closed.ok()) {
-    LOG(ERROR) << "closing the poisoned cache database: " << closed;
-  }
-  // cache_db is a canonical path, so it has a '/'.
-  std::string_view name = cache_db.substr(cache_db.rfind('/') + 1);
-  if (absl::Status renamed = SqliteFilesAt::RenameAside(name); !renamed.ok()) {
-    LOG(ERROR) << "the cache database's storage failed (" << failure
-               << "), and renaming " << cache_db
-               << " and its -wal and -shm aside to *.poisoned failed: "
-               << renamed << "; delete them before the next mount";
-    return;
-  }
-  LOG(ERROR) << "the cache database's storage failed (" << failure
-             << "), so its WAL may have a gap on disk that recovery stops at: "
-                "dcfs discarded the cache, renaming it to "
-             << cache_db << ".poisoned (and its -wal.poisoned and "
-             << "-shm.poisoned), and stops; the next mount starts a fresh "
-                "cache. Check the cache's disk";
+  if (failure.ok() || record.IsMade()) return;
+  LOG(ERROR) << "the storage of the cache database " << cache_db << " failed ("
+             << failure
+             << "): dcfs stops, and leaves the cache as it is and its mount "
+                "dead. "
+             << FailedCacheAdvice(cache_db);
+  absl::StatusOr<std::vector<uint32_t>> held = HeldMountsOfThisBoot(db);
+  LOG_IF(ERROR, !held.ok()) << "the mounts of the cache database " << cache_db
+                            << " cannot be read: " << held.status();
+  absl::Status written = record.Write(
+      failure, held.ok() ? std::optional<std::span<const uint32_t>>(*held)
+                         : std::nullopt);
+  LOG_IF(ERROR, !written.ok())
+      << "the failure could not be recorded, so the next start may not refuse "
+         "the cache database "
+      << cache_db
+      << ". Do what is said above before you mount again: " << written;
 }
 
 // Has `loop` serve the sync timer, `timer`, which outlives its run, for `fs`
@@ -729,15 +729,22 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
   std::unique_ptr<SqliteFilesAt> sqlite_files =
       std::move(prepared.sqlite_files);
 
+  // A copy: PrepareDaemonFiles takes the directory's descriptor below.
+  ASSIGN_OR_RETURN(FileDescriptor failure_dir,
+                   syscalls::dup(request.dirs.lock_dir));
+  CacheFailureRecord failure_record(std::move(failure_dir), cache_db);
+  // Before SQLite reads or changes anything of it.
+  RETURN_IF_ERROR(RefuseFailedCache(failure_record, cache_db,
+                                    instance_lock.file(), fusectl));
   sqlite3::ConnectionFactory database = {.path = cache_db, .only_user = true};
   ASSIGN_OR_RETURN(sqlite3::Connection db, database.Open());
   // A start that is refused changes nothing of a crashed cache.
   RETURN_IF_ERROR(db.LeaveWalAsFound());
-  // On every return from here on, a failed fsync of the WAL
-  // discards the cache, before `instance_lock` (declared before `db`) is
-  // let go; the serving path's end invokes it at its place in the order.
-  absl::Cleanup discard_if_poisoned = [&db, &cache_db] {
-    DiscardIfPoisoned(db, cache_db);
+  // On every return from here on, a failed fsync of the WAL is recorded, before
+  // `instance_lock` (declared before `db`) is let go; the serving path's end
+  // invokes it at its place in the order.
+  absl::Cleanup record_if_failed = [&db, &cache_db, &failure_record] {
+    RecordIfFailed(db, cache_db, failure_record);
   };
   RETURN_IF_ERROR(SqliteFilesAt::Reaches(db));
   MountFds mounts;
@@ -942,6 +949,9 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
   ctx.interrupts = &loop;
   ctx.kernel_cache = &loop;
   absl::Status served = loop.Run();
+  // At once: the stop below may wait long for a disk, and a dcfs that is killed
+  // meanwhile records nothing.
+  RecordIfFailed(db, cache_db, failure_record);
   ctx.interrupts = &NoInterrupts();
   ctx.kernel_cache = &NoKernelCache();
 
@@ -952,7 +962,7 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
   // cache database closed: nothing should still be able to write to it once
   // we start closing it. The backing filesystem is not synced (FinishRun).
   // The mount stays, dead, until umount, which is said. A poisoned cache gets
-  // no clean shutdown (DiscardIfPoisoned).
+  // no clean shutdown, and stays as it is (RecordIfFailed).
   fs.EndPassthrough();
   AbortConnection(device, request.dirs.dev_null);
   // Blocked from here to the exit, so that no termination signal ends dcfs, or
@@ -994,7 +1004,7 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
   // FinishRun's own fsyncs (its checkpoint, its kSync commit) may have
   // failed too: read after it.
   absl::Status poisoned = db.StorageFailure();
-  std::move(discard_if_poisoned).Invoke();
+  std::move(record_if_failed).Invoke();
   absl::Status close_status = db.Close();
   if (!close_status.ok()) {
     LOG(ERROR) << "closing cache database: " << close_status;
@@ -1014,7 +1024,7 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
 
   // A chain of failed Status out of main(), no exit call.
   RETURN_IF_ERROR(poisoned)
-      << "the cache was discarded after its storage failed";
+      << "dcfs stopped, as the storage of its cache failed";
   return DaemonOutcome(served, last_error.has_value() ? last_error->text : "");
 }
 

@@ -241,6 +241,11 @@ are prose: when a change touches one of those lines, add its row here.
 
 | File | Text of the line | Reason |
 |---|---|---|
+| `dcfs/cache_failure.cc` | `ASSIGN_OR_RETURN(struct stat st, BackingFstat(database));` | fstat(2) of the database that the start holds open fails only on an I/O error of its file system; the error is returned as it is, and the start refused |
+| `dcfs/fsck.cc` | `ASSIGN_OR_RETURN(std::string canonical,` | readlink(2) of the /proc/self/fd entry of a descriptor just opened fails only for a guest without /proc or out of memory; what a failure here gives is tested with the two calls beside it (WithNoAnswerAboutTheDiskNothingIsDeleted) |
+| `dcfs/fsck.cc` | `if (st.ok() && st->st_size == 0) {` | fstat(2) of the database just opened fails only on an I/O error of its file system; the check then goes on, and reads the file itself |
+| `dcfs/main.cc` | `failure, held.ok() ? std::optional<std::span<const uint32_t>>(*held)` | the rows of the earlier mounts cannot be read when the disk that failed also refuses a read of a page that SQLite has not in memory; what the next start makes of such a record is tested (ANewDatabaseIsRefusedIfTheEarlierMountsAreNotKnown) |
+| `dcfs/main.cc` | `ASSIGN_OR_RETURN(FileDescriptor failure_dir,` | dup(2) of an open descriptor fails only for a full descriptor table, at the start, where the daemon holds a few |
 | `tools/release/bundle_main.cc` | `(no coverage record)` | the program the `bundle` rule runs on the executor to write the release directory; no test runs it, and no instrumented binary links it. What it does is in `tools/release/notices.cc`, which notices_test covers, and `bundle_test` checks the files it wrote, byte for byte against their sources |
 | `dcfs/disk_counters.cc` | `while (true) {` | NamesIn's loop, whose false side `true` has not; it is left only by its returns |
 | `dcfs/disk_counters.cc` | `RETURN_IF_ERROR(length.status());` | getdents64(2) of a directory just opened: sysfs, which answers it from memory, gives no error, and the test's directories of files neither |

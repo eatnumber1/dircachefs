@@ -334,9 +334,10 @@ class Connection {
   // The failure of the cache's storage this connection holds (an fsync of
   // the WAL that failed, in MakeDurable, a kSync COMMIT, SQLite's
   // checkpoint after a commit or Checkpoint), still after Close(); OK while
-  // there is none. Dcfs ends the daemon on it and renames the
-  // database's files aside (main.cc), so that no later run recovers a WAL
-  // with a gap (formal/durability.tla's `poisoned`).
+  // there is none. Dcfs ends the daemon on it and records it
+  // (dcfs/cache_failure.h), so that no later run on the same boot takes for
+  // durable what the kernel shows of the WAL (formal/durability.tla's
+  // `poisoned`).
   absl::Status StorageFailure() const;
 
   // Whether a transaction committed since the last MakeDurable() (or since

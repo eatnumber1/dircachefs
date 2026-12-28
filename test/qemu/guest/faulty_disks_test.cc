@@ -130,6 +130,7 @@ absl::Status FaultyDisksTest::HealAndStart() {
   RETURN_IF_ERROR(backing_disk_->Heal());
   RETURN_IF_ERROR(cache_disk_->Heal());
   RETURN_IF_ERROR(MountDisks());
+  RETURN_IF_ERROR(ForgetCacheFailures());
   return Start();
 }
 

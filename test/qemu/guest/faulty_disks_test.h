@@ -65,7 +65,7 @@ class FaultyDisksTest : public ::testing::Test {
 
   absl::Status Start();
   // With the daemon gone: both disks healthy, both filesystems mounted afresh
-  // from what the disks hold, and dcfs started again.
+  // from what the disks hold, and dcfs started again, as after a reboot.
   absl::Status HealAndStart();
 
   // dcfs serves what the backing filesystem has, by names and contents.

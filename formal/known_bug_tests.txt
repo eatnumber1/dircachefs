@@ -432,6 +432,7 @@ dead_open_keeps_clean | //dcfs:dir_cache_fs_test DeadConnectionTest.TheRowKeptFo
 dead_open_unmarked | //dcfs:dir_cache_fs_test DeadConnectionTest.TheStartMarksAFileOpenWhenTheRunEnded
 late_close_before_gone | //dcfs:dir_cache_fs_test DeadConnectionTest.NothingIsClosedWhileTheConnectionLives
 durability_carry_drops_dirty | //dcfs:dir_cache_fs_test StopStartTest.StopsAndStartsKeepTheDirtySetAsItWas
+durability_failure_not_recorded | //test/qemu:poison_cache_test PoisonCacheTest.AFailedWalFsyncEndsTheDaemonAndTheCacheIsLeftAsItIs
 carry_touched_row | //dcfs:dir_cache_fs_test StopStartTest.ACrashRecoversTheCarriedRowsItsRunTouched
 crash_rows_carried | //dcfs:dir_cache_fs_test StopStartTest.ACrashedRunsRowsAreRecoveredByEveryStart
 start_trusts_after_reboot | //dcfs:dir_cache_fs_test StopStartTest.ANewBootRecoversTheCarriedRows
