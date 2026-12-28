@@ -19,6 +19,7 @@
 #include "re2/re2.h"
 #include "tools/guest_test_graph.h"
 #include "tools/repo_shape/source_tree.h"
+#include "tools/rules_gen.h"
 
 namespace dcfs {
 namespace {
@@ -78,6 +79,7 @@ absl::btree_set<std::string_view> KernelLayerUsers(const TestGraph &graph) {
 std::string WhyNoCheck(const SourceTree &tree, const TestGraph &graph,
                        const absl::btree_set<std::string> &checks,
                        std::string_view label) {
+  if (IsBuildCheckOfBedrock(label)) return "";
   if (label.starts_with("//")) {
     auto rule = graph.find(label);
     bool is_test = rule != graph.end() && IsTest(rule->second);

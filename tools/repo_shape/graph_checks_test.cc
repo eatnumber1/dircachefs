@@ -159,9 +159,14 @@ TEST(MechanizedLabels, TakesTheChecksThatAreThere) {
   }
 }
 
+TEST(MechanizedLabels, TakesABuildCheckOfBedrock) {
+  EXPECT_THAT(Labels("//checks:a.bzl"), IsEmpty());
+}
+
 TEST(MechanizedLabels, RefusesACheckThatIsNot) {
   constexpr std::string_view kNames = "docs/rules/style/a.md: names the check ";
-  for (std::string_view label : {"//t:gone", "//t:lib"}) {
+  for (std::string_view label :
+       {"//t:gone", "//t:lib", "//t:a.bzl", "//checks:a"}) {
     EXPECT_THAT(Labels(label), ElementsAre(StartsWith(absl::StrCat(
                                    kNames, label, ", which is no test of "))));
   }

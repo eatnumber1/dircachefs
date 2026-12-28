@@ -185,15 +185,3 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   me to run the host acceptance check on the machine. Can we frame this as a
   general rule and not a one-off exception?").
   [process](/docs/rules/process/host-acceptance-check.md)
-- The history check lists every deleted test case, every assertion statement
-  that is gone from the function that had it and every expected value changed in
-  a looser assertion (a change from one exact expectation to another is none;
-  russ, 2026-12-18; "Fix the weakens trailer so it's only needed on weakening
-  tests") in a diff and refuses the commit unless it carries a Weakens: trailer
-  with a reason; the reviewer judges the reason; a real loosening of a dcfs test
-  goes to russ, who is also asked where AGENTS.md says so. A test that stops
-  running is refused by the gate unless a Weakens entry names its label and
-  gives one of three reasons, each checked: moved to or subsumed by a test in
-  the run set at TIP, subject deleted (a path at BASE and not at TIP, no part of
-  the test), or russ's dated words.
-  [process](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/test-weakening.md)
