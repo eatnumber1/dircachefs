@@ -185,6 +185,7 @@ OpenTransaction(sqlite3::Connection &, absl::FunctionRef<absl::Status()> body, s
 absl::Status OpenTransaction(sqlite3::Connection &,
                              absl::FunctionRef<absl::Status()> body,
                              sqlite3::Durability) {
+  ++g_open.begins;
   if (OpenFails("begin")) {
     g_open.reconcile_failed = true;
     return AnyErrno();
@@ -323,6 +324,7 @@ absl::Status RemoveMark(void *absl_nonnull) {
 absl::StatusOr<Mutation> BeginWrites(Context &ctx, InodeId id,
                                      const SideEffectXattrs &) {
   Check(id == g_open.id, "writes-inode");
+  ++g_open.phase_1s;
   if (OpenFails("phase-1")) {
     g_open.phase_1_failed = true;
     return AnyErrno();

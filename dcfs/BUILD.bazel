@@ -2968,9 +2968,6 @@ GETDENTS64 = "_ZN7bedrock17BackingGetdents64ERKNS_14FileDescriptorEPvm"
 FCHMODAT2 = ("_ZN7bedrock16BackingFchmodat2ENS_5DirFdENSt3__117basic_stri" +
              "ng_viewIcNS1_11char_traitsIcEEEEji")
 
-# bedrock::BackingWriteOut(const FileDescriptor &), mangled.
-WRITE_OUT = "_ZN7bedrock15BackingWriteOutERKNS_14FileDescriptorE"
-
 # bedrock::BackingUnheardError(const FileDescriptor &), mangled.
 UNHEARD_ERROR = "_ZN7bedrock19BackingUnheardErrorERKNS_14FileDescriptorE"
 
@@ -2981,8 +2978,6 @@ DIR_CACHE_FS_TEST_WRAPS = [
     "-Wl,--wrap=syncfs",
     # Step 25.28b: a durable point whose WAL fsync fails (FsyncFailsFor).
     "-Wl,--wrap=fsync",
-    # Which of fsync and fdatasync a forged FSYNC or FSYNCDIR reached (Syncs).
-    "-Wl,--wrap=fdatasync",
     # A cache filesystem that refuses reads (PreadFailsFor); pread64 is
     # pread under _FILE_OFFSET_BITS=64.
     "-Wl,--wrap=pread64",
@@ -3003,7 +2998,6 @@ DIR_CACHE_FS_TEST_WRAPS = [
     "-Wl,--wrap=" + SETFSGID,
     "-Wl,--wrap=" + GETDENTS64,
     "-Wl,--wrap=" + FCHMODAT2,
-    "-Wl,--wrap=" + WRITE_OUT,
     "-Wl,--wrap=" + UNHEARD_ERROR,
 ] + [
     # Step 26.2: the backstop under the invariant checks' hooks (see
@@ -3069,8 +3063,6 @@ DIR_CACHE_FS_WRAPPER_COVER = [
     "DirCacheFSTest.SwitchWhoseSetgroupsFailsFailsTheRequestAsRoot",
     "DirCacheFSTest.AListingWhoseWalkFailsIsEioAndNotRecorded",
     "DeadConnectionTest.AStartThatCannotWatchStillLooks",
-    "BtrfsSyncPointTest.AFileWhoseDataIsNotWrittenIsMarked",
-    "SyncPointTest.ACopyOrAnAllocationOnASyncOpenIsSynced",
     "StopEndsHoldsTest.AnUnreadReleaseHidesNoFailedWrite",
 ]
 

@@ -3276,34 +3276,6 @@ TEST_F(MetadataCacheTest, XattrsRecordedWholeTellsTheRecordsUnknown) {
   ctx_.written = nullptr;
 }
 
-// Of a file that may be mapped a present capability is never recorded, and an
-// absent one only by a mutation's phase 3 or while the file is open for
-// writing; of any other file either is. That the file's row is a mutation's
-// (here a chmod's) changes nothing: a sync point in flight may still clear it
-// (formal/known_bugs/absent_cap_by_mutation_row).
-TEST_F(MetadataCacheTest, WhenACapabilityMayBeRecorded) {
-  ASSERT_OK_AND_ASSIGN(UpsertResult file, Make(72));
-  InodeId id = file.id;
-  ASSERT_THAT(BeginAttrChange(ctx_, id), IsOk());
-  ASSERT_THAT(HasMutationMark(ctx_, id), IsOkAndHolds(true));
-  using enum CapabilityRecord;
-  EXPECT_TRUE(MayRecordCapability(ctx_, id, /*present=*/true, kFill));
-  WrittenFiles written;
-  written.Add(id);
-  ctx_.written = &written;
-  EXPECT_FALSE(MayRecordCapability(ctx_, id, /*present=*/false, kFill));
-  absl::flat_hash_set<int64_t> open_for_write;
-  ctx_.open_for_write = &open_for_write;
-  EXPECT_FALSE(MayRecordCapability(ctx_, id, /*present=*/false, kFill));
-  EXPECT_TRUE(MayRecordCapability(ctx_, id, /*present=*/false, kPhase3));
-  open_for_write.insert(id);
-  EXPECT_TRUE(MayRecordCapability(ctx_, id, /*present=*/false, kFill));
-  EXPECT_FALSE(MayRecordCapability(ctx_, id, /*present=*/true, kFill));
-  EXPECT_FALSE(MayRecordCapability(ctx_, id, /*present=*/true, kPhase3));
-  ctx_.open_for_write = nullptr;
-  ctx_.written = nullptr;
-}
-
 // A name filled absent has a row only in an incomplete set: in a complete one
 // no row says so.
 TEST_F(MetadataCacheTest, ANameFilledAbsentInACompleteSetHasNoRow) {

@@ -55,8 +55,9 @@ struct OpenGhost {
   bool marked = false;
   bool dropped = false;
   bool marked_when_dropped = false;
-  // Whether the mark was refused.
+  // Whether the mark was refused, and how often it was asked for.
   bool phase_1_failed = false;
+  int phase_1s = 0;
 
   // How often a failed write was put in the row (MarkSyncFailed).
   int failed_writes_marked = 0;
@@ -71,7 +72,9 @@ struct OpenGhost {
     bool attrs = false;
   };
   Recorded recorded;
+  // How many of them are open, and how many there were.
   int transactions = 0;
+  int begins = 0;
   // Whether the hold's row could not be read, or a transaction failed.
   bool reconcile_failed = false;
 
