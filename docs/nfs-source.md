@@ -78,7 +78,12 @@ root squashed), and
 `/sys/module/nfs/parameters/nfs4_disable_idmapping` must be `Y`, which is the
 default. A mount keeps what that file said when it was made: after a change,
 unmount every mount of that export, those in containers too, and mount SOURCE
-again.
+again. The server must take numbers as well, as Linux's does unless
+`/sys/module/nfsd/parameters/nfs4_disable_idmapping` there says `N`: once it has
+refused one, the client sends names. dcfs looks at the mount when it starts, and
+refuses one that sends names. But it sees a server that refuses numbers only if
+it has refused one on this mount already. Else the first change of an owner
+finds it, and only the kernel's log says so ("does not accept raw uid/gids").
 
 ## Who gets in
 

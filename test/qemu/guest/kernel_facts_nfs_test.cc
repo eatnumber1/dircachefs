@@ -72,6 +72,7 @@
 #include "bedrock/fd.h"
 #include "bedrock/ioctl_fuse_backing_open.h"  // IWYU pragma: keep
 #include "bedrock/ioctl_requests.h"           // IWYU pragma: keep
+#include "bedrock/proc_file.h"
 #include "bedrock/ret_check.h"
 #include "bedrock/span_of.h"
 #include "bedrock/status.h"
@@ -82,6 +83,7 @@
 #include "bedrock/testonly/dm_device.h"
 #include "bedrock/testonly/files.h"
 #include "bedrock/testonly/process.h"
+#include "dcfs/clone_source.h"
 #include "dcfs/nfs4_acl.h"
 #include "dcfs/nfs_client.h"
 #include "fusewire/testonly/fuse_read_buffer.h"
@@ -2130,6 +2132,56 @@ TEST_F(NfsFactsTest, AMountShowsWhatDcfsAsksOfItsOptions) {
     EXPECT_THAT(
         ShownOptions(nfs, kAskedOptions),
         IsOkAndHolds("hard fatal_neterrors=ENETDOWN:ENETUNREACH sec=sys"));
+  }
+}
+
+// The caps of a mount say whether it sends ids as numbers: by what the client's
+// parameter said when it was made, whatever that says later, and no more once
+// the server has refused a number, as knfsd does while it maps names itself.
+// Before it has, a new mount doesn't show that it will.
+TEST_F(NfsFactsTest, AMountShowsWhetherItSendsIdsAsNumbers) {
+  constexpr std::string_view kServerTakesNumbers =
+      "/sys/module/nfsd/parameters/nfs4_disable_idmapping";
+  constexpr uid_t kNobodysUid = 54321;
+  auto sends_numbers = [](std::string_view nfs) -> absl::StatusOr<bool> {
+    ASSIGN_OR_RETURN(FileDescriptor root,
+                     BackingOpenat(DirFd::Cwd(), nfs, O_RDONLY | O_DIRECTORY));
+    ASSIGN_OR_RETURN(FileDescriptor stats, OpenMountStats(root));
+    ASSIGN_OR_RETURN(std::string text, ReadProcFile(stats));
+    absl::Status refused = RefuseMountWithIdsByName(text);
+    if (!refused.ok()) {
+      RET_CHECK(absl::StrContains(refused.ToString(), "users' names"))
+          << refused;
+    }
+    return refused.ok();
+  };
+  ASSERT_THAT(ReadProcFile(kNumericIdsFile), IsOkAndHolds("Y\n"));
+  ASSERT_THAT(ReadProcFile(kServerTakesNumbers), IsOkAndHolds("Y\n"));
+  absl::Cleanup restore = [&] {
+    EXPECT_THAT(WriteStringToFile(kNumericIdsFile, "Y"), IsOk());
+    EXPECT_THAT(WriteStringToFile(kServerTakesNumbers, "Y"), IsOk());
+  };
+  for (NfsClientVersion version :
+       {NfsClientVersion::kV41, NfsClientVersion::kV42}) {
+    ASSERT_THAT(WriteStringToFile(kNumericIdsFile, "N"), IsOk());
+    ASSERT_OK_AND_ASSIGN(std::string nfs, Remount(version));
+    ASSERT_THAT(WriteStringToFile(kNumericIdsFile, "Y"), IsOk());
+    EXPECT_THAT(sends_numbers(nfs), IsOkAndHolds(false));
+
+    ASSERT_OK_AND_ASSIGN(nfs, Remount(version));
+    EXPECT_THAT(sends_numbers(nfs), IsOkAndHolds(true));
+    std::string file = absl::StrCat(nfs, "/f");
+    ASSERT_THAT(WriteStringToFile(file, ""), IsOk());
+    ASSERT_THAT(BackingFchownat(DirFd::Cwd(), file, kNobodysUid, 0, 0), IsOk());
+    EXPECT_THAT(sends_numbers(nfs), IsOkAndHolds(true));
+    ASSERT_THAT(WriteStringToFile(kServerTakesNumbers, "N"), IsOk());
+    ASSERT_OK_AND_ASSIGN(nfs, Remount(version));
+    file = absl::StrCat(nfs, "/f");
+    EXPECT_THAT(sends_numbers(nfs), IsOkAndHolds(true));
+    EXPECT_THAT(BackingFchownat(DirFd::Cwd(), file, kNobodysUid + 1, 0, 0),
+                testing::Not(IsOk()));
+    ASSERT_THAT(WriteStringToFile(kServerTakesNumbers, "Y"), IsOk());
+    EXPECT_THAT(sends_numbers(nfs), IsOkAndHolds(false));
   }
 }
 

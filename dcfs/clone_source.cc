@@ -19,10 +19,12 @@
 #include "absl/strings/str_cat.h"
 #include "bedrock/backing_syscalls.h"
 #include "bedrock/fd.h"
+#include "bedrock/proc_file.h"
 #include "bedrock/status.h"
 #include "bedrock/syscalls.h"
 #include "dcfs/clone_namespace.h"
 #include "dcfs/mount_fds.h"
+#include "dcfs/mounts_below.h"
 
 namespace dcfs {
 namespace {
@@ -99,6 +101,11 @@ absl::StatusOr<FileDescriptor> OpenMountStats(const FileDescriptor &source) {
   return OpenMountStatsOf([&source](ReadFdLink read_link) {
     return CloneFoundAgain(source, read_link);
   });
+}
+
+absl::StatusOr<std::string> ReadMountStats(const HeldSourceMount &source) {
+  ASSIGN_OR_RETURN(FileDescriptor stats, OpenMountStats(source.fd_));
+  return ReadProcFile(stats);
 }
 
 absl::StatusOr<FileDescriptor> CloneSource(const FileDescriptor &source) {

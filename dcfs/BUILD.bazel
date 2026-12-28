@@ -3455,11 +3455,13 @@ cc_library(
     deps = [
         ":clone_namespace",
         ":mount_fds",
+        ":mounts_below",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@bedrock//bedrock:backing_syscalls",
+        "@bedrock//bedrock:proc_file",
         "@bedrock//bedrock:status",
         "@bedrock//bedrock:syscalls",
     ],
@@ -3499,6 +3501,7 @@ wrapped_qemu_cc_test(
     wrappers = "suite",
     deps = [
         ":clone_source",
+        ":mounts_below",
         "@absl//absl/base:no_destructor",
         "@absl//absl/cleanup",
         "@absl//absl/status",
@@ -3622,11 +3625,23 @@ cc_test(
 )
 
 cc_library(
+    name = "nfs_mount_stats",
+    srcs = ["nfs_mount_stats.cc"],
+    hdrs = ["nfs_mount_stats.h"],
+    deps = [
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@bedrock//bedrock:status",
+    ],
+)
+
+cc_library(
     name = "silly_renames",
     srcs = ["silly_renames.cc"],
     hdrs = ["silly_renames.h"],
     visibility = ["//test/qemu:__pkg__"],
     deps = [
+        ":nfs_mount_stats",
         "@absl//absl/log",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
@@ -3662,8 +3677,10 @@ cc_library(
     visibility = ["//test/qemu:__pkg__"],
     deps = [
         ":as_caller",
+        ":nfs_mount_stats",
         "@absl//absl/algorithm:container",
         "@absl//absl/status",
+        "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@bedrock//bedrock:backing_syscalls",
@@ -3680,8 +3697,10 @@ cc_test(
     srcs = ["nfs_client_test.cc"],
     deps = [
         ":nfs_client",
+        "//dcfs/testonly:mount_stats_text",
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
         "@bedrock//bedrock:status",
         "@googletest//:gtest_main",
     ],

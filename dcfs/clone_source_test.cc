@@ -38,6 +38,7 @@
 #include "bedrock/syscalls_process.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/wrapper_calls.h"
+#include "dcfs/mounts_below.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -486,6 +487,18 @@ TEST(CloneSourceFaultTest, EachFailureComesBack) {
 
 TEST(CloneSourceFaultTest, EachFailureOfTheMountStatsComesBack) {
   ExpectEachComesBack(kMountStatsCases, OpenMountStats);
+}
+
+// The text, from the mount held apart, or why there is none.
+TEST(CloneSourceFaultTest, TheMountStatsOfTheHeldMountAreRead) {
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor source,
+      BackingOpenat(DirFd::kCwd, ::testing::TempDir(), O_RDONLY | O_DIRECTORY));
+  HeldSourceMount held(std::move(source));
+  EXPECT_THAT(ReadMountStats(held),
+              IsOkAndHolds(HasSubstr(" mounted on / with fstype ")));
+  g_fault = {.call = "open_tree", .skip = 0};
+  EXPECT_EQ(StatusToErrno(ReadMountStats(held).status()), EIO);
 }
 
 // The file tells of the clone alone, now and later, and the caller is where it
