@@ -1094,15 +1094,12 @@ TEST(RealTreeTest, ADirCacheFsTestYieldsItsCases) {
       "//dcfs:dir_cache_fs_test", rules,
       [](const std::string &label) { return Slurp(PathOf(label)); });
   EXPECT_THAT(cases.size(), testing::Gt(kFewestCases));
-  EXPECT_THAT(
-      cases,
-      testing::IsSupersetOf(
-          {"DirCacheFSTest.ALookupAfterAnUnrecordedRelinkKeepsTheNodeid",
-           "DirCacheFSTest.AReaddirplusAfterAnUnrecordedRelinkHandsOut"
-           "TheRow",
-           "DirCacheFSTest.DestroyAfterAnUnrecordedRelinkGivesItsRow"
-           "Back",
-           "DirCacheFSTest.ReaddirplusListsWhatWasCompleteWhenChecked"}));
+  EXPECT_THAT(cases,
+              testing::IsSupersetOf(
+                  {"DirCacheFSTest.CommonRequestsMatchTheModel",
+                   "DirCacheFSTest.RenameFlagsAndRefusalsMatchTheModel",
+                   "DirCacheFSTest.CrashBetweenUnlinkAndPhase3LeavesNoRow",
+                   "DirCacheFSTest.RemovedFileIsServedUntilItsLastForget"}));
   // Of a fixture that is declared in a header.
   EXPECT_THAT(dcfs::TestCases("//dcfs:dir_cache_fs_times_test", rules,
                               [](const std::string &label) {
@@ -1115,16 +1112,17 @@ TEST(RealTreeTest, ADirCacheFsTestYieldsItsCases) {
                    "AtimeTest.NoatimeFlagIsRespected"}));
 }
 
-TEST(RealTreeTest, ADirCacheFsTestsFilterLeavesOutTheSweeps) {
+// No proof: none was tried, as the subject is the guest graph of the tree's
+// own BUILD files, a file that a build writes and no symbolic run can hold.
+TEST(RealTreeTest, ASweepsFilterLeavesOutTheOtherSweepsOfItsFile) {
   auto rules = dcfs::ReadGuestGraph(ReadFile("TEST_GRAPH"));
   absl::StatusOr<std::optional<std::string>> filter =
-      dcfs::GtestFilterOf("//dcfs:dir_cache_fs_test", rules);
+      dcfs::GtestFilterOf("//dcfs:dir_cache_fs_interrupt_sweep_test", rules);
   ASSERT_THAT(filter, IsOk());
   if (!filter->has_value()) FAIL() << "no filter";
   const std::string &text = **filter;
   EXPECT_FALSE(dcfs::GtestFilterRuns(text, "FaultSitesTest.AnyCase"));
-  EXPECT_TRUE(dcfs::GtestFilterRuns(
-      text, "DirCacheFSTest.ALookupAfterAnUnrecordedRelinkKeepsTheNodeid"));
+  EXPECT_TRUE(dcfs::GtestFilterRuns(text, "InterruptSweepTest.AnyCase"));
   absl::StatusOr<std::optional<std::string>> sweep =
       dcfs::GtestFilterOf("//dcfs:dir_cache_fs_fault_sites_test", rules);
   ASSERT_THAT(sweep, IsOk());
@@ -1153,24 +1151,26 @@ TEST(RealTreeTest, ATraceTestYieldsTheCasesAndTheFilterOfItsBinary) {
   }
 }
 
-// SlopeClassTest is a TEST_P instantiated as Classes: dir_cache_fs_test's
-// filter leaves out Classes/SlopeClassTest.* and the slope target runs it.
+// CrashSweepTest is a TEST_P instantiated as Cases: the crash target runs
+// Cases/CrashSweepTest.*, and the filter of another target of its file does
+// not.
 TEST(RealTreeTest, AParameterizedCaseIsJudgedByItsInstancesInTheTree) {
   auto rules = dcfs::ReadGuestGraph(ReadFile("TEST_GRAPH"));
   std::string table =
-      "slope_a | //dcfs:dir_cache_fs_test SlopeClassTest.IsBoundedByANPlusB\n"
-      "slope_b | //dcfs:dir_cache_fs_slope_test "
-      "SlopeClassTest.IsBoundedByANPlusB\n";
+      "crash_a | //dcfs:dir_cache_fs_fault_sites_test "
+      "CrashSweepTest.EachCrashIsRecoveredFrom\n"
+      "crash_b | //dcfs:dir_cache_fs_crash_sites_test "
+      "CrashSweepTest.EachCrashIsRecoveredFrom\n";
   std::vector<dcfs::Refusal> problems = dcfs::KnownBugTestsProblems(
-      table, "", {"slope_a", "slope_b"}, rules,
+      table, "", {"crash_a", "crash_b"}, rules,
       [](const std::string &label) { return Slurp(PathOf(label)); }, TextOfRow);
   ASSERT_EQ(problems.size(), 1u) << dcfs::Report(problems);
   EXPECT_THAT(
       problems.front().text(),
       testing::StartsWith("formal/known_bug_tests.txt line 1 names the case "
-                          "SlopeClassTest.IsBoundedByANPlusB of "
-                          "//dcfs:dir_cache_fs_test, which the test's "
-                          "--gtest_filter=-FaultSitesTest.*:"));
+                          "CrashSweepTest.EachCrashIsRecoveredFrom of "
+                          "//dcfs:dir_cache_fs_fault_sites_test, which the "
+                          "test's --gtest_filter=FaultSitesTest.*"));
 }
 
 TEST(RealTreeTest, TheUnmappedRowsOnlyShrink) {

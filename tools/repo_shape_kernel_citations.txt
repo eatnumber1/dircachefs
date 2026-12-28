@@ -18,7 +18,7 @@ dcfs/backing_fault_test.cc 1
 dcfs/backing_test.cc 4
 dcfs/dir_cache_fs.cc 10
 dcfs/dir_cache_fs_privileges_test.cc 6
-dcfs/dir_cache_fs_test.cc 3
+dcfs/dir_cache_fs_test.cc 2
 dcfs/metadata_cache_test.cc 2
 dcfs/mount_dcfs.cc 1
 dcfs/proc_status_test.cc 1

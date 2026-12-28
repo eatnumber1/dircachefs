@@ -257,7 +257,7 @@ class InvariantChecker final : public ProtocolEvents {
   // rows.
   absl::Status CheckAll(Context &ctx, const Bookkeeping *fs);
 
-  // For the step 26.6 fault sweep (dcfs/dir_cache_fs_test.cc,
+  // For the step 26.6 fault sweep (dcfs/dir_cache_fs_sweep_test.cc,
   // FaultSitesTest). `observer` is called with each backing call's site,
   // after its checks (empty: none). With `record` the hooks record a
   // violation (violations()) instead of aborting, so that one iteration's

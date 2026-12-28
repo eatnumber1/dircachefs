@@ -2161,6 +2161,62 @@ std::invoke_result_t<Request &> AsRootWithout(int cap, Request request) {
   return reply;
 }
 
+// Counts what a request does again: the resolves of each name an unlink or
+// a rename resolves (one more after each refused phase 1, in the code that
+// had one), the populations of a directory, and the requests.
+class RetryCounter final : public ProtocolEvents {
+ public:
+  void RequestBegin(Context &, const ProtocolRequest &) override { ++requests; }
+  void NameResolved(Context &ctx, Ino parent, std::string_view name,
+                    bool present) override;
+  void PopulateStarted(Context &, Ino) override { ++populations; }
+  int requests = 0;
+  std::vector<std::string> resolved;
+  int populations = 0;
+};
+
+// A mutation of `dir` that begins and ends once its population has taken
+// its snapshot, so that the listing cannot be recorded (the guard moved).
+class MutateWhilePopulating : public ProtocolEvents {
+ public:
+  explicit MutateWhilePopulating(bool every_time = false)
+      : every_time_(every_time) {}
+  void PopulateStarted(Context &ctx, Ino dir) override;
+
+ private:
+  bool every_time_;
+  bool done_ = false;
+};
+
+// A change of the directory that begins and ends between the probe of a name
+// and its record.
+class MutateAfterTheProbe : public ProtocolEvents {
+ public:
+  void ResolveProbed(Context &ctx, Ino parent, std::string_view name,
+                     const NameProbe &probe) override;
+};
+
+// Counts the Destroys begun (ProtocolEvents::CheckDestroying).
+class DestroyCounter final : public ProtocolEvents {
+ public:
+  void CheckDestroying(Context &ctx, const Bookkeeping &book) override;
+  int destroying = 0;
+};
+
+// An interruption source that is pending once its test says so.
+class SweepInterrupts final : public Interrupts {
+ public:
+  bool Interrupted() override;
+  bool pending = false;
+};
+
+// Whether the backing has an entry at `path`, by fstatat, not statx.
+bool BackingHas(const std::string &path);
+
+// A name long enough (about 45 bytes) that 1,200 of them take more than
+// one getdents64 buffer of 64 KiB.
+std::string LongName(int i);
+
 }  // namespace dcfs
 
 #endif  // DCFS_TESTONLY_DIR_CACHE_FS_TEST_FIXTURE_H_

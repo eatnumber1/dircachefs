@@ -2944,19 +2944,6 @@ DIR_CACHE_FS_TEST_WRAPS = [
     ]
 ]
 
-# The tests of dir_cache_fs_test.cc that have targets of their own.
-DIR_CACHE_FS_OWN_TARGETS = [
-    "FaultSitesTest.*",
-    "Cases/NfsFaultSitesTest.*",
-    "Cases/CrashSweepTest.*",
-    "CrashSitesTest.*",
-    "InterruptSweepTest.*",
-    "SlopeTest.*",
-    "Classes/SlopeClassTest.*",
-    "TransactionCountTest.*",
-    "FailedRestoreTest.*",
-]
-
 # The tests that between them fire every required --wrap of the binary
 # (bedrock/testonly/wrapper_calls.h): dir_cache_fs_wrappers_test runs these and
 # no others, unsharded, and checks that each wrapper fires; dir_cache_fs_test
@@ -2998,8 +2985,10 @@ wrapped_qemu_cc_test(
         "dir_cache_fs_boundary_test.cc",
         "dir_cache_fs_invariants_test.cc",
         "dir_cache_fs_ioctl_test.cc",
+        "dir_cache_fs_listing_test.cc",
         "dir_cache_fs_privileges_test.cc",
         "dir_cache_fs_restart_test.cc",
+        "dir_cache_fs_start_test.cc",
         "dir_cache_fs_sync_test.cc",
         "dir_cache_fs_test.cc",
         "dir_cache_fs_xattr_test.cc",
@@ -3019,9 +3008,7 @@ wrapped_qemu_cc_test(
     name = "dir_cache_fs_test",
     size = "small",
     srcs = ["dir_cache_fs_test.cc"],
-    args = ["--gtest_filter=-" + ":".join(
-        DIR_CACHE_FS_OWN_TARGETS + DIR_CACHE_FS_WRAPPER_COVER,
-    )],
+    args = ["--gtest_filter=-" + ":".join(DIR_CACHE_FS_WRAPPER_COVER)],
     asan_mem = 1600,  # as dir_cache_fs_wrappers_test
     disks = [("vdb", "ext4", "32M")],  # InitRoot needs FS_IOC_GETFSUUID
     linkopts = DIR_CACHE_FS_TEST_WRAPS,
@@ -3035,7 +3022,7 @@ wrapped_qemu_cc_test(
     deps = DIR_CACHE_FS_TEST_DEPS,
 )
 
-# The tests of one subject each, of a file of that name, in one guest each. As
+# The tests of one subject each, of a file of that name. As
 # dir_cache_fs_test: the tests that dir_cache_fs_wrappers_test runs are left to
 # it.
 DIR_CACHE_FS_SUBJECT_TESTS = [
@@ -3043,11 +3030,14 @@ DIR_CACHE_FS_SUBJECT_TESTS = [
     "dir_cache_fs_hidden_names_test",
     "dir_cache_fs_invariants_test",
     "dir_cache_fs_ioctl_test",
+    "dir_cache_fs_listing_test",
     "dir_cache_fs_nfs_test",
     "dir_cache_fs_open_test",
     "dir_cache_fs_privileges_test",
+    "dir_cache_fs_relink_test",
     "dir_cache_fs_restart_test",
     "dir_cache_fs_stale_test",
+    "dir_cache_fs_start_test",
     "dir_cache_fs_sync_test",
     "dir_cache_fs_times_test",
     "dir_cache_fs_xattr_test",
@@ -3062,6 +3052,9 @@ DIR_CACHE_FS_SUBJECT_TESTS = [
         asan_mem = 1600,  # as dir_cache_fs_wrappers_test
         disks = [("vdb", "ext4", "32M")],  # InitRoot needs FS_IOC_GETFSUUID
         linkopts = DIR_CACHE_FS_TEST_WRAPS,
+        # The listings of many names: 152 s in one guest, over 240 s emulated,
+        # and 240 s under ASan for the slowest of 4 shards (2026-12-28).
+        shard_count = 8 if name == "dir_cache_fs_listing_test" else None,
         wrappers = "off",
         deps = DIR_CACHE_FS_TEST_DEPS,
     )
@@ -3074,12 +3067,11 @@ DIR_CACHE_FS_SUBJECT_TESTS = [
 # dcfs/instruction_counts.txt to 1%. Built `-c opt` whatever the invocation
 # (optimized.bzl), without the release's LTO and profile. Plain build only
 # (valgrind does not run a sanitized binary), and x86-64 only through the
-# targets it depends on. Its code is in dir_cache_fs_test.cc under
-# DCFS_INSTRUCTION_COUNTS, so that the other targets of the file need none of it.
+# targets it depends on.
 wrapped_qemu_cc_test(
     name = "instruction_counts_test",
     size = "small",
-    srcs = ["dir_cache_fs_test.cc"],
+    srcs = ["instruction_counts_test.cc"],
     args = ["--gtest_filter=InstructionCountsTest.*"],
     data = [
         "instruction_counts.txt",
@@ -3090,7 +3082,6 @@ wrapped_qemu_cc_test(
     ],
     disks = [("vda", "ext4", "64M")],
     linkopts = DIR_CACHE_FS_TEST_WRAPS,
-    local_defines = ["DCFS_INSTRUCTION_COUNTS"],
     mem = 1024,
     optimized = True,
     target_compatible_with = select({
@@ -3115,14 +3106,14 @@ wrapped_qemu_cc_test(
 )
 
 # A credential switch that cannot be undone ends the process (FailedRestoreTest
-# in dir_cache_fs_test.cc). The tests run the daemon in a forked child; the
+# in dir_cache_fs_failed_restore_test.cc). The tests run the daemon in a forked child; the
 # target is separate, built with DCFS_FAILED_RESTORE, so that the wrappers of
 # setfsuid and setfsgid, which fire only in that child's tests, are scenario
 # counters of it alone (optional in the targets that leave the test out).
 wrapped_qemu_cc_test(
     name = "dir_cache_fs_failed_restore_test",
     size = "small",
-    srcs = ["dir_cache_fs_test.cc"],
+    srcs = ["dir_cache_fs_failed_restore_test.cc"],
     args = ["--gtest_filter=FailedRestoreTest.*"],
     disks = [("vdb", "ext4", "32M")],
     linkopts = DIR_CACHE_FS_TEST_WRAPS,
@@ -3135,7 +3126,7 @@ wrapped_qemu_cc_test(
     ] + ["//dcfs/testonly:restore_faults_required"],
 )
 
-# Step 26.4b: the slope tests (SlopeTest in dir_cache_fs_test.cc): every
+# Step 26.4b: the slope tests (SlopeTest): every
 # operation class N times in one directory at N = 100 and 1000, its SQLite
 # steps, transactions, WAL fsyncs and backing syscalls bounded by a * N + b.
 # And the transactions each request begins (TransactionCountTest), counted
@@ -3143,7 +3134,7 @@ wrapped_qemu_cc_test(
 wrapped_qemu_cc_test(
     name = "dir_cache_fs_slope_test",
     size = "medium",
-    srcs = ["dir_cache_fs_test.cc"],
+    srcs = ["dir_cache_fs_slope_test.cc"],
     args = [
         "--gtest_filter=SlopeTest.*:Classes/SlopeClassTest.*:" +
         "TransactionCountTest.*",
@@ -3163,14 +3154,14 @@ wrapped_qemu_cc_test(
     deps = DIR_CACHE_FS_TEST_DEPS,
 )
 
-# Step 26.6: the fault sweep (FaultSitesTest in dir_cache_fs_test.cc): one
+# Step 26.6: the fault sweep (FaultSitesTest): one
 # short workload per operation type, every backing call site it reaches
 # failed once (EIO, and each errno the code branches on there), the
 # invariant checks and a recovery after each.
 wrapped_qemu_cc_test(
     name = "dir_cache_fs_fault_sites_test",
     size = "small",
-    srcs = ["dir_cache_fs_test.cc"],
+    srcs = ["dir_cache_fs_sweep_test.cc"],
     args = ["--gtest_filter=FaultSitesTest.*"],
     # Under ASan it peaks at 576 MiB in use (MEM peak_used=589700 KiB at
     # -m 1536, 2026-10-08: a fresh fixture per iteration, through ASan's
@@ -3190,7 +3181,7 @@ wrapped_qemu_cc_test(
 wrapped_qemu_cc_test(
     name = "dir_cache_fs_fault_sites_nfs_test",
     size = "small",
-    srcs = ["dir_cache_fs_test.cc"],
+    srcs = ["dir_cache_fs_sweep_test.cc"],
     args = [
         "--gtest_fail_if_no_test_selected",
         "--gtest_filter=Cases/NfsFaultSitesTest.*",
@@ -3204,7 +3195,7 @@ wrapped_qemu_cc_test(
     deps = DIR_CACHE_FS_TEST_DEPS + ["//dcfs/testonly:step_faults"],
 )
 
-# Row F185: the crash sweep (CrashSweepTest in dir_cache_fs_test.cc): each
+# Row F185: the crash sweep (CrashSweepTest): each
 # workload's daemon, in a forked child, dies before each transaction and
 # each backing call in turn, and once after the workload; after each, the
 # start that follows a crash, checked by the invariant checker and against
@@ -3215,10 +3206,10 @@ wrapped_qemu_cc_test(
 wrapped_qemu_cc_test(
     name = "dir_cache_fs_crash_sites_test",
     size = "medium",
-    srcs = ["dir_cache_fs_test.cc"],
+    srcs = ["dir_cache_fs_sweep_test.cc"],
     args = [
-        "--gtest_filter=Cases/CrashSweepTest.*:CrashSitesTest.*-" +
-        "CrashSitesTest.SweepReports*",
+        "--gtest_filter=Cases/CrashSweepTest.*:Cases/CrashTraceTest.*:" +
+        "CrashSitesTest.*-CrashSitesTest.SweepReports*",
     ],
     # Under ASan a shard peaks at 635 MiB in use (at -m 1088, 2026-12-19:
     # the parent's fixtures through ASan's quarantine, as the fault
@@ -3241,7 +3232,7 @@ wrapped_qemu_cc_test(
 wrapped_qemu_cc_test(
     name = "dir_cache_fs_crash_sites_fault_test",
     size = "small",
-    srcs = ["dir_cache_fs_test.cc"],
+    srcs = ["dir_cache_fs_sweep_test.cc"],
     args = [
         "--gtest_filter=CrashSitesTest." +
         "SweepReportsARecoveryThatForgetsNothing",
@@ -3261,7 +3252,7 @@ wrapped_qemu_cc_test(
 wrapped_qemu_cc_test(
     name = "dir_cache_fs_crash_sites_attrs_fault_test",
     size = "small",
-    srcs = ["dir_cache_fs_test.cc"],
+    srcs = ["dir_cache_fs_sweep_test.cc"],
     args = [
         "--gtest_filter=CrashSitesTest." +
         "SweepReportsARecoveryThatForgetsNothingOfAnAttribute",
@@ -3277,14 +3268,14 @@ wrapped_qemu_cc_test(
     ],
 )
 
-# Step 22.5: the interrupt sweep (InterruptSweepTest in dir_cache_fs_test.cc):
+# Step 22.5: the interrupt sweep (InterruptSweepTest):
 # each request scenario interrupted at every backing call, the backing calls
 # after it counted against the request kind's run (formal/dcfs.tla's
 # InterruptBound, in the code's calls).
 wrapped_qemu_cc_test(
     name = "dir_cache_fs_interrupt_sweep_test",
     size = "small",
-    srcs = ["dir_cache_fs_test.cc"],
+    srcs = ["dir_cache_fs_sweep_test.cc"],
     args = ["--gtest_filter=InterruptSweepTest.*"],
     # Under ASan it peaks at 593 MiB in use (at -m 896, 2026-10-18): with
     # the kernel's 18.5 MiB, 612 + 50% rounds up to 960 (test/qemu/README.md,
@@ -3307,22 +3298,20 @@ wrapped_qemu_cc_test(
 # traces of the tests it ran. A and B name their tests (balanced by the
 # validation time each target took, measured: 225, 208 and 448 s under load at
 # the first split, whence the second); C is the rest of DirCacheFSTest, as a
-# negative filter, and D the other suites that record a trace
-# (DIR_CACHE_FS_TRACED_SUITES, whose check leaves none out). Each of
-# DIR_CACHE_FS_TRACED_SUBJECTS is a group of its own, of the file of that name.
-# `dir_cache_fs_trace_test` is the suite of them all.
+# negative filter. Each of DIR_CACHE_FS_TRACED_SUBJECTS is a group of its own,
+# of the file of that name, whose binary is in TRACE_GROUP_BINARIES if no
+# target has the file's name: it runs that file's DirCacheFSTest and the other
+# suites that record a trace (DIR_CACHE_FS_TRACED_SUITES). The check of both
+# lists leaves no trace out. `dir_cache_fs_trace_test` is the suite of them all.
 TRACE_GROUP_A = [
     "DirCacheFSTest.CommonRequestsMatchTheModel",
     "DirCacheFSTest.TmpfileLinkedIntoANameIsACreate",
     "DirCacheFSTest.RemovedFileIsServedUntilItsLastForget",
-    "DirCacheFSTest.TraceScenarioMkdirDuringListing",
     "DirCacheFSTest.UnknownAttributesAreRefreshed",
-    "DirCacheFSTest.TmpfileRowGoesAtTheStartAfterACrash",
     "DirCacheFSTest.ReleaseDuringASyncPointKeepsTheDirtyRow",
 ]
 
 TRACE_GROUP_B = [
-    "DirCacheFSTest.ReaddirGivesUpWhenItsListingCannotBeRecorded",
     "DirCacheFSTest.TraceScenarioMkdirDuringSync",
     "DirCacheFSTest.DestroyLetsGoOfEveryNodeid",
     "DirCacheFSTest.ForgetMultiTakesOffEachEntrysCount",
@@ -3333,21 +3322,25 @@ TRACE_GROUP_B = [
     "DirCacheFSTest.OutOfBandReplacementGetsEstaleFromItsHandle",
 ]
 
+# Each suite that may record a trace, in the files that have a group.
+TRACED_SUITES_FILTER = ":".join([
+    suite + ".*"
+    for suite in ["DirCacheFSTest"] + DIR_CACHE_FS_TRACED_SUITES
+])
+
 TRACE_GROUP_FILTERS = {
     "a": ":".join(TRACE_GROUP_A),
     "b": ":".join(TRACE_GROUP_B),
-    # The rest of DirCacheFSTest, and in d the other suites that record a
-    # trace. The rest of the binary records none, and dir_cache_fs_test runs it
-    # (d ran it too: 435 s under coverage, 2026-12-25, of which the four suites
-    # were 59 and the checks of their traces 64).
-    "c": "DirCacheFSTest.*-" + ":".join(TRACE_GROUP_A + TRACE_GROUP_B),
-    "d": ":".join([suite + ".*" for suite in DIR_CACHE_FS_TRACED_SUITES]),
+    # The rest. The binary's other suites record no trace, and
+    # dir_cache_fs_test runs them.
+    "c": TRACED_SUITES_FILTER + "-" + ":".join(TRACE_GROUP_A + TRACE_GROUP_B),
 } | {
-    name: ":".join([
-        suite + ".*"
-        for suite in ["DirCacheFSTest"] + DIR_CACHE_FS_TRACED_SUITES
-    ])
+    name: TRACED_SUITES_FILTER
     for name in DIR_CACHE_FS_TRACED_SUBJECTS
+}
+
+TRACE_GROUP_BINARIES = {
+    "sweep": ":dir_cache_fs_crash_sites_test_bin",
 }
 
 [
@@ -3356,8 +3349,11 @@ TRACE_GROUP_FILTERS = {
         out = "dir_cache_fs_trace_%s.cpio.gz" % group,
         args = ["--gtest_filter=" + filt],
         disks = [("vdb", "ext4")],
-        test = ":dir_cache_fs_%stest_bin" % (
-            group + "_" if group in DIR_CACHE_FS_TRACED_SUBJECTS else ""
+        test = TRACE_GROUP_BINARIES.get(
+            group,
+            ":dir_cache_fs_%stest_bin" % (
+                group + "_" if group in DIR_CACHE_FS_TRACED_SUBJECTS else ""
+            ),
         ),
     )
     for group, filt in TRACE_GROUP_FILTERS.items()
@@ -3475,6 +3471,7 @@ DIR_CACHE_FS_FAULTS = {
         # The mkdir's syscall start, written although d's lines were held
         # for the listing's reads.
         event = "\"c\":\"MutationSyscallStarting\",\"ev\":\"unexplained\",\"why\":\"a mutation's syscall started before its phase 1\"",
+        subject = "listing_",
         test = "TraceScenarioMkdirDuringListing",
         wraps = [BEGIN_CREATE],
     ),
@@ -3489,6 +3486,7 @@ DIR_CACHE_FS_FAULTS = {
         # The probe of "b", after the interruption point before it saw the
         # interrupt: the model has the listing reply "a" alone.
         event = "\"c\":\"ResolveCommitted\",\"ev\":\"probe\".*\"n\":\"b\"",
+        subject = "listing_",
         test = "TraceScenarioInterruptedListing",
         wraps = [CHECK_INTERRUPTED],
     ),
@@ -3498,7 +3496,7 @@ DIR_CACHE_FS_FAULTS = {
     wrapped_qemu_cc_test(
         name = "dir_cache_fs_fault_%s_test" % fault,
         size = "small",
-        srcs = ["dir_cache_fs_test.cc"],
+        srcs = ["dir_cache_fs_%stest.cc" % spec.get("subject", "")],
         args = ["--gtest_filter=DirCacheFSTest." + spec["test"]],
         disks = [("vdb", "ext4", "32M")],
         linkopts = DIR_CACHE_FS_TEST_WRAPS + ["-Wl,--wrap=" + w for w in spec["wraps"]],
@@ -3538,7 +3536,7 @@ BACKING_NLINK = "_ZN4dcfs12BackingNlinkERNS_7ContextEl"
 wrapped_qemu_cc_test(
     name = "dir_cache_fs_crash_during_recovery_test",
     size = "small",
-    srcs = ["dir_cache_fs_test.cc"],
+    srcs = ["dir_cache_fs_start_test.cc"],
     args = ["--gtest_filter=DirCacheFSTest.CrashDuringRecoveryRecoversAgain"],
     disks = [("vdb", "ext4", "32M")],
     linkopts = DIR_CACHE_FS_TEST_WRAPS + [
