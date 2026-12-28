@@ -915,10 +915,9 @@ and the model's `InterruptBound`, step 22.5, 2026-10-18). Evidence:
 
 Limits: kernel-blocked syscalls are uninterruptible until coroutines or
 io_uring (documented, `docs/plan/README.md` row 22). `cancel_test`'s verdict is
-a count of backing reads, under the virtual clock. Step 22.7
-(a lookup resolves one name instead of populating the directory, as the backing
-does) is decided in `docs/design.md` but queued; until it lands the first
-lookup in a directory populates it.
+a count of backing reads, under the virtual clock. The first listing of a
+directory still reads all of it in one request, unless it is interrupted (the
+rest of step 22.7 is queued).
 
 ## Sanitizers
 
@@ -1327,9 +1326,9 @@ or unmodelled and the planned step that would address it, if there is one.
   17.2g (passthrough writes carry the daemon's `CAP_SYS_RESOURCE`, so ext4's
   root-reserved blocks are open to every caller: `fs/fuse/backing.c:122`,
   `fs/ext4/balloc.c:654-657` (Linux v7.3-rc7)). All three are queued.
-- Behaviour that differs from the backing today: a lookup populates its
-  directory (decided against, step 22.7 queued); kernel-blocked syscalls are
-  uninterruptible; atime of directories and
+- Behaviour that differs from the backing today: the first listing of a
+  directory reads all of it at once (step 22.7 queued); kernel-blocked
+  syscalls are uninterruptible; atime of directories and
   symlinks is the cache's; mtime and ctime after a store through a shared
   mapping following the last close are late; a frozen backing holds the whole
   daemon, cached reads included; no submounts or btrfs subvolumes (boundary

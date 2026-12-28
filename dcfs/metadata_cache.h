@@ -515,7 +515,8 @@ absl::Status MoveDentryToTheEnd(Context &ctx, InodeId parent,
 // keeps a subdirectory's ".." resolvable meanwhile. Dropping a refused dentry
 // here never causes a false "absent" reading (see the identity-model note
 // above): `dir` is marked incomplete in the same transaction, so the next
-// lookup or readdir repopulates it rather than ever answering from the gap.
+// lookup reads the name and the next readdir the directory, rather than ever
+// answering from the gap.
 // NotFound if no row for `dir`.
 absl::Status ForgetNegativeDentries(Context &ctx, InodeId dir);
 

@@ -263,7 +263,7 @@ between two syscalls runs without interruption (one thread, synchronous
 SQLite), but a crash can still happen between any two of its transactions.
 One switch says how much the environment serializes:
 
-- `KernelDirLock`: the kernel holds D's lock across a lookup that populates, a
+- `KernelDirLock`: the kernel holds D's lock across a lookup that asks dcfs, a
   readdir and a namespace mutation of D (the parent's `i_rwsem`, plus FUSE's
   per-directory lock because dcfs does not request `FUSE_CAP_PARALLEL_DIROPS`),
   but not across a getattr or an fsync. TRUE in `MC_rename.cfg` and the other
@@ -2190,7 +2190,7 @@ the run of 2026-10-06). `Arrive` is split by request kind.
 | a recovering start's re-read (`T_ArriveReaddir` ... `T_Reply`, after `T_ProbesDone`) | crash, power |
 | composite `T_GetattrWhole` | harness, crash, power, rename, create |
 | `Arrive`: attrchange (`T_ArriveAttrChange`), `AttrChangeSyscall`, `AttrChangeDirStat`, `AttrChangePhase3` (step 12.11; phase 3 one transaction since row F1513) | harness (a chmod and an xattr set of a directory in `CommonRequestsMatchTheModel`), crash |
-| `Interrupt` (`T_Interrupt`) | harness (the cancellation tests: a lookup before its population, a population at its first probe batch, a readdir's population of an empty directory, a getattr before its refresh, a readdirplus before "."'s refresh, an unlink and a mkdir before their syscalls) |
+| `Interrupt` (`T_Interrupt`) | harness (the cancellation tests: a lookup before its probe, a population at its first probe batch, a readdir's population of an empty directory, a getattr before its refresh, a readdirplus before "."'s refresh, an unlink and a mkdir before their syscalls) |
 
 Never taken: **`UnlinkFailed`, `RenameFailed`, `RenameFailed2`**. They need
 the name to vanish between the resolve and the syscall, which nothing in

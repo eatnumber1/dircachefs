@@ -32236,8 +32236,8 @@ TEST_F(ListingPartsTest, AChangeCountsForTheNamesBeforeABadOne) {
   observers_->Remove(&mutate);
 }
 
-// A lookup that needs a population is answered though it is interrupted from
-// its arrival, with one probe: the names that it read are left unknown.
+// A lookup in a directory that is not listed is answered though it is
+// interrupted from its arrival, with one probe: the other names stay unknown.
 TEST_F(DirCacheFSTest, AnInterruptedLookupIsAnswered) {
   ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
   WriteFile(Path("d/f"));
@@ -37465,8 +37465,7 @@ class CacheDisagreementsTest : public DirCacheFSTest {
     ASSERT_OK_AND_ASSIGN(s_, Id("s"));
     ASSERT_OK_AND_ASSIGN(e_, Id("e"));
     ASSERT_THAT(List(d_, true), IsOk());
-    // An absent row, made by hand: a lookup in a small directory lists it
-    // whole, and a complete listing keeps no absent rows.
+    // An absent row, made by hand: a complete listing keeps none.
     Sql(
         absl::StrCat("UPDATE directories SET children_complete = 0 WHERE "
                      "inode = ",
