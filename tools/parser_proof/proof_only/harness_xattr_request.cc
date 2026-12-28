@@ -211,6 +211,10 @@ void AnObject(const Case &c, const ShortBytes &value) {
   g_request.mode = static_cast<uint16_t>(Any32("mode"));
   g_request.owner = Any32("owner");
   g_request.group = Any32("group");
+  g_request.row_is_old = true;
+  g_request.old_mode = static_cast<uint16_t>(Any32("old-mode"));
+  g_request.old_owner = Any32("old-owner");
+  g_request.old_group = Any32("old-group");
   // (Of a removed object the database has nothing, nor of a derived xattr.)
   if (g_request.removed) {
     g_request.db = {
@@ -249,6 +253,7 @@ void CheckError(const Case &c, const absl::Status &answer) {
       Check(error == ESTALE, "error");
       return;
     case Step::kCaller:
+    case Step::kReadOwner:
     case Step::kStatRemoved:
     case Step::kSyscall:
     case Step::kSyscallThatChanged:
