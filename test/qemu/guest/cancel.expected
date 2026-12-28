@@ -41,8 +41,8 @@ max | disk1-flush | runs | 51
 cost | daemon | backing_calls | 20204
 cost | daemon | cache_durable_points | 0
 cost | daemon | durable_transactions | 3
-cost | daemon | io_backing_read_bytes | 2479
-cost | daemon | io_backing_read_calls | 21
+cost | daemon | io_backing_read_bytes | 2483
+cost | daemon | io_backing_read_calls | 23
 cost | daemon | io_backing_resize_calls | 0
 cost | daemon | io_backing_sync_calls | 1
 cost | daemon | io_backing_write_bytes | 0

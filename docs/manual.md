@@ -29,6 +29,13 @@ For whoever runs dcfs. The man page dcfs(8) is made from this page, from
   table shows it, and does not start if that fails. The daemon does not need
   `/sys/fs/fuse/connections`; the unmount helper does (see
   [Limitations](limitations.md)).
+- **No time limit on FUSE requests.** Leave the sysctls
+  `fs.fuse.default_request_timeout` and `fs.fuse.max_request_timeout` (Linux
+  6.15 and later) at 0, their default. With either set, the kernel aborts the
+  dcfs mount when a request takes longer than the limit, so a limit shorter than
+  the disks' slowest answer, spin-up included, ends the mount. dcfs warns of a
+  limit when it starts, and serves. It does not look again later: a change
+  counts from the next mount.
 - **SOURCE on ext4, xfs or btrfs**, which the tests cover. Another filesystem
   needs file handles (`name_to_handle_at(2)`) and a UUID that
   `FS_IOC_GETFSUUID` reports; dcfs serves it with a warning. ZFS reports none,
@@ -946,6 +953,8 @@ it noticed or survived. "The kernel log" is `dmesg`.
 | WARNING `the cache database X is on an ext4 with no journal, outside the cache's crash contract ...` | The same. Run `tune2fs -O has_journal` on the unmounted filesystem, or move `cache_db`. |
 | WARNING `the cache database X is on a filesystem of type T, which the cache's crash contract does not cover ...` | The same may be so: nobody has examined this filesystem. Move `cache_db` to xfs, btrfs or an ext4 with a journal. |
 | WARNING `could not tell whether the filesystem of the cache database X keeps the cache's crash contract: ...` | dcfs started unchecked, as a call failed or procfs or sysfs is missing. See "Requirements" in the manual for what the filesystem must be. |
+| WARNING `the kernel has a time limit on FUSE requests (fs.fuse.default_request_timeout=N, ...` | The kernel aborts the mount when a request takes longer than N seconds, as one that waits for a disk to spin up can. Set `fs.fuse.default_request_timeout` and `fs.fuse.max_request_timeout` to 0, then unmount and mount again. |
+| WARNING `could not read fs.fuse.default_request_timeout: ...` (or `max_request_timeout`) | dcfs started without knowing whether the kernel has such a limit. See "Requirements" in the manual. |
 | WARNING `the source is on a filesystem of type T, which dcfs has no choices of its own for and no tests on: it is served the generic way, ...` | SOURCE is not on ext4, xfs, btrfs or tmpfs. dcfs has not been tested there, and cannot see a failed write that `fsync` does not report: after a power loss the cache may name what the disk lost. Test the filesystem yourself before you rely on it. |
 | WARNING `no periodic sync point, and no access time of a listing, while the time cannot be read: ...` | Something that supervises dcfs (seccomp, a tracer) refused it `clock_gettime(2)`. Requests are served. Remove what refuses the call. |
 | WARNING `the stop will not tell whether this mount is gone, ...` | A call failed at the start, or a security policy refuses `quotactl(2)`. dcfs serves as ever, but a file closed right before an unmount may make the next start read the disk. |
