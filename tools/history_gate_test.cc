@@ -29,9 +29,9 @@
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
-#include "tools/command_runner.h"
-#include "tools/process_runner.h"
 #include "tools/script_test.h"
+#include "weakens/command_runner.h"
+#include "weakens/process_runner.h"
 
 namespace dcfs {
 namespace {
@@ -202,6 +202,8 @@ class HistoryGateTest : public ::testing::Test {
     Put("tools/test_roots.bzl", "TEST_ROOT_PACKAGES = [\n    \"x\",\n]\n");
     // tools/ is a Bazel package (a file elsewhere in it names none).
     Put("tools/BUILD.bazel", "# a package\n");
+    // What the weakens check and the run set read of the tree.
+    Put("tools/weakens.conf", ReadOrEmpty(ScriptPathFromEnv("WEAKENS_CONF")));
     Put("tools/bazel", FakeBazel("tests"));
     Run("chmod", {"+x", Path("tools/bazel")});
     Put("tools/githooks/reference-transaction",
@@ -5424,6 +5426,16 @@ TEST_F(DeletedFileTest, ATipThatCannotBeCheckedOutIsNoVerdict) {
                       absl::StrCat("when-file ", log_, ".ownsources")}));
   EXPECT_EQ(run.code, 2) << run.out;
   EXPECT_THAT(run.out, HasSubstr(absl::StrCat("cannot check out ", tip)));
+}
+
+// Which files are tests is not known without the config of BASE.
+TEST_F(DeletedFileTest, AConfigThatCannotBeReadAtBaseIsNoVerdict) {
+  std::string base = DeleteSubject("dcfs/widget.cc");
+  std::string conf = absl::StrCat(base, ":tools/weakens.conf");
+  Result run = Gate({base, "HEAD"},
+                    GitFailingWhen({absl::StrCat("when-args show ", conf)}));
+  EXPECT_EQ(run.code, 2) << run.out;
+  EXPECT_THAT(run.out, HasSubstr(absl::StrCat("cannot read ", conf)));
 }
 
 TEST_F(DeletedFileTest, SourcesThatCannotBeReadAtBaseAreNoWaiver) {

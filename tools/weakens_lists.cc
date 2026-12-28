@@ -19,7 +19,7 @@
 #include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
 #include "tools/test_needs_vocabulary.h"
-#include "tools/weakens.h"
+#include "weakens/weakens.h"
 
 namespace dcfs {
 namespace {
@@ -521,6 +521,14 @@ std::vector<WeakensFinding> ListFindings(
     AddedFindings(kind, file, is, Index(was), findings);
   }
   return findings;
+}
+
+bool ListJudge::Reads(std::string_view path) const { return IsListFile(path); }
+
+std::vector<WeakensFinding> ListJudge::Findings(
+    const FileDiff &file,
+    const absl::flat_hash_set<std::string> &added_targets) const {
+  return ListFindings(file, added_targets);
 }
 
 }  // namespace dcfs

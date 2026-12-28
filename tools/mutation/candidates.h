@@ -11,7 +11,6 @@
 
 #include "absl/functional/function_ref.h"
 #include "absl/status/statusor.h"
-#include "tools/command_runner.h"
 #include "tools/mutation/cpp_arid.h"
 #include "tools/mutation/cpp_mutants.h"
 #include "tools/mutation/cpp_operators.h"
@@ -19,6 +18,7 @@
 #include "tools/mutation/program_host.h"
 #include "tools/mutation/scope_graph.h"
 #include "tools/mutation/tla_rules.h"
+#include "weakens/command_runner.h"
 
 namespace dcfs {
 

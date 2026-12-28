@@ -35,8 +35,8 @@
 //   - //tools:weakens_tool: a commit that deletes a test case or changes an
 //     expected value carries a `Weakens: REASON` trailer, and no `Weakens:`
 //     entry gives a reason that waives a lost test to a label that does not
-//     come first, or gives it in a wrong form (tools/weakens_waiver.h): it
-//     waives nothing;
+//     come first, or gives it in a wrong form (weakens_waiver.h of
+//     groundrules): it waives nothing;
 //   - //tools:grows_tool: a commit that adds a row to a list that only shrinks
 //     (a `# shrink-only:` line in its header), or raises a count in one,
 //     carries a `Grows: PATH REASON` trailer naming it (tools/grows.h).
@@ -260,13 +260,14 @@
 #include "bedrock/syscalls.h"
 #include "bedrock/syscalls_process.h"
 #include "tools/analyzer_dependents.h"
-#include "tools/command_runner.h"
 #include "tools/gate_child.h"
 #include "tools/history_gate.h"
-#include "tools/process_runner.h"
 #include "tools/unchanged_lines.h"
-#include "tools/weakens_lines.h"
-#include "tools/weakens_waiver.h"
+#include "weakens/command_runner.h"
+#include "weakens/process_runner.h"
+#include "weakens/weakens_config.h"
+#include "weakens/weakens_lines.h"
+#include "weakens/weakens_waiver.h"
 
 namespace {
 
@@ -3337,19 +3338,16 @@ bool Gate::ListRun(const std::string &commit,
 // untracked rc file or the machine is not in the key; TIP's list is kept only
 // after it was compared with BASE's, so a checkout whose rc drops a test is
 // refused at that gate.
-constexpr std::array<std::string_view, 12> kKeptSources = {
+constexpr std::array<std::string_view, 9> kKeptSources = {
     "tools/history_gate_main.cc",
     "tools/history_gate.cc",
     "tools/history_gate.h",
     "tools/test_roots.bzl",
     "tools/bazel",
     ".bazelrc",
-    "tools/test_label.cc",
-    "tools/test_label.h",
     "tools/verdict_lines.cc",
     "tools/verdict_lines.h",
-    "tools/command_runner.cc",
-    "tools/command_runner.h"};
+    "MODULE.bazel"};
 
 // The lines of the key of the list of `commit`, which `roots` are the test
 // roots of: the commit, the blobs of the gate's sources at BASE, how the run is
@@ -3682,6 +3680,16 @@ bool Gate::JudgeLosses(const absl::btree_set<std::string> &tip_tests) {
   auto exists_at = [this](const std::string &commit, std::string_view path) {
     return Git({"cat-file", "-e", absl::StrCat(commit, ":", path)}).code == 0;
   };
+  std::string conf = absl::StrCat(base_, ":tools/weakens.conf");
+  GitResult text = Git({"show", conf});
+  absl::StatusOr<dcfs::WeakensConfig> config =
+      text.code == 0
+          ? dcfs::ParseWeakensConfig(conf, text.out)
+          : absl::StatusOr<dcfs::WeakensConfig>(absl::NotFoundError(text.out));
+  if (!config.ok()) {
+    return Die(
+        absl::StrCat("cannot read ", conf, ": ", config.status().ToString()));
+  }
   dcfs::WaiverFacts facts = {
       .tip_run = tip_tests,
       .exists_at_base =
@@ -3692,7 +3700,8 @@ bool Gate::JudgeLosses(const absl::btree_set<std::string> &tip_tests) {
       .own_sources =
           [this](std::string_view label) {
             return own_sources_.at(std::string(label));
-          }};
+          },
+      .config = *std::move(config)};
   std::vector<std::string> unwaived;
   std::vector<std::string> problems;
   for (const std::string &lost : dcfs::LostTests(base_tests_, tip_tests)) {

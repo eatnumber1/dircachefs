@@ -20,8 +20,8 @@
 #include "bedrock/subprocess.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
-#include "tools/process_runner.h"
 #include "tools/script_test.h"
+#include "weakens/process_runner.h"
 
 namespace dcfs {
 namespace {
@@ -49,6 +49,10 @@ HookedRepo::HookedRepo(std::string_view name) {
   // A runfile is read-only where Bazel stages it, and the installer copies the
   // hooks with their mode, twice in some tests.
   Run("chmod", {"-R", "u+w", "tools"});
+  // weakens_tool reads its config from the commits: the first commit of each
+  // test has it.
+  Run("cp", {"-L", ScriptPathFromEnv("WEAKENS_CONF"), "tools/"});
+  Git({"add", "tools/weakens.conf"});
   InstallHooks();
 }
 

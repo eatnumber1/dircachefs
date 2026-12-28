@@ -11,7 +11,7 @@
 #include "absl/strings/str_join.h"
 #include "bedrock/status.h"
 #include "bedrock/subprocess.h"
-#include "tools/process_runner.h"
+#include "weakens/process_runner.h"
 
 namespace dcfs {
 namespace {

@@ -37,8 +37,8 @@
 #include "bedrock/syscalls.h"
 #include "tools/commit_subjects_hook.h"
 #include "tools/git_hook.h"
-#include "tools/process_runner.h"
 #include "tools/text_files.h"
+#include "weakens/process_runner.h"
 
 namespace {
 

@@ -22,7 +22,7 @@
 #include "bedrock/environment.h"
 #include "bedrock/span_of.h"
 #include "tools/last_judged.h"
-#include "tools/process_runner.h"
+#include "weakens/process_runner.h"
 
 namespace {
 

@@ -23,7 +23,7 @@
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
 #include "bedrock/status.h"
-#include "tools/command_runner.h"
+#include "weakens/command_runner.h"
 
 namespace dcfs {
 namespace {

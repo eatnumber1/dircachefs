@@ -23,7 +23,8 @@
 #include "absl/functional/any_invocable.h"
 #include "absl/functional/function_ref.h"
 #include "absl/status/statusor.h"
-#include "tools/weakens_waiver.h"
+#include "weakens/weakens_config.h"
+#include "weakens/weakens_waiver.h"
 
 namespace dcfs {
 
@@ -271,6 +272,8 @@ struct WaiverFacts {
   absl::AnyInvocable<absl::StatusOr<std::vector<std::string>>(
       std::string_view label) const>
       own_sources;
+  // Which files are tests (tools/weakens.conf).
+  WeakensConfig config;
 };
 
 // The labels of the entry `text` if its reason is `subject deleted:`, the one

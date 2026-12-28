@@ -20,7 +20,7 @@
 #include "absl/strings/str_format.h"
 #include "bedrock/environment.h"
 #include "tools/gated_files_cli.h"
-#include "tools/process_runner.h"
+#include "weakens/process_runner.h"
 
 // NOLINTBEGIN(misc-use-internal-linkage): the flag objects ABSL_FLAG defines
 // are looked up by name from other translation units

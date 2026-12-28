@@ -37,7 +37,7 @@
 #include "tools/mutation/mutate_commands.h"
 #include "tools/mutation/program_host.h"
 #include "tools/mutation/run_limits.h"
-#include "tools/process_runner.h"
+#include "weakens/process_runner.h"
 
 namespace {
 

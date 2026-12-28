@@ -18,6 +18,7 @@
 #include "absl/container/btree_map.h"
 #include "absl/container/btree_set.h"
 #include "absl/status/status.h"
+#include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
@@ -29,7 +30,8 @@
 #include "gtest/gtest.h"
 #include "tools/history_gate.h"
 #include "tools/test_environment.h"
-#include "tools/weakens_waiver.h"
+#include "weakens/weakens_config.h"
+#include "weakens/weakens_waiver.h"
 
 namespace dcfs {
 namespace {
@@ -661,6 +663,19 @@ TEST(LostTests, AreTheTestsOfBaseThatTipLacks) {
 // The waivers of a test that stopped running (history_gate.h, WaiverProblem):
 // the run set at TIP holds //x:t and //x:m, //x:old is a path that BASE had and
 // TIP has not, and the commit is dated 2026-12-24.
+WeakensConfig Config() {
+  absl::StatusOr<WeakensConfig> config = []() -> absl::StatusOr<WeakensConfig> {
+    ASSIGN_OR_RETURN(std::string text,
+                     ReadFileToString(RequiredVariable("WEAKENS_CONF")));
+    return ParseWeakensConfig("tools/weakens.conf", text);
+  }();
+  if (!config.ok()) {
+    ADD_FAILURE() << config.status();
+    return {};
+  }
+  return *std::move(config);
+}
+
 WaiverFacts Facts() {
   return {
       .tip_run = {"//x:t", "//x:m"},
@@ -676,7 +691,8 @@ WaiverFacts Facts() {
           return InternalErrorBuilder() << "bazel exit 7";
         }
         return std::vector<std::string>{"old/own.cc", "a/data.txt"};
-      }};
+      },
+      .config = Config()};
 }
 
 constexpr std::string_view kDate = "2026-12-24";
@@ -828,7 +844,7 @@ std::vector<size_t> Unusable(const std::vector<std::string_view> &texts) {
   entries.reserve(texts.size());
   for (std::string_view text : texts) entries.push_back(Entry(text));
   std::vector<size_t> found;
-  for (const UnusableWaiver &unusable : UnusableWaivers(entries)) {
+  for (const UnusableWaiver &unusable : UnusableWaivers(entries, Config())) {
     EXPECT_FALSE(unusable.problem.empty());
     found.push_back(unusable.entry);
   }
@@ -940,7 +956,7 @@ TEST(FormatWaiverRefusal, ListsTheTestsThenWhyThenTheWayOut) {
 }
 
 TEST(WaiverGrammar, SaysTheThreeFormsAndThatTheThirdMeansAskingRuss) {
-  std::string_view grammar = WaiverGrammar();
+  std::string grammar = WaiverGrammar();
   EXPECT_THAT(grammar, HasSubstr("moved to //x:t[, WHY]"));
   EXPECT_THAT(grammar, HasSubstr("subsumed by //x:t[, WHY]"));
   EXPECT_THAT(grammar, HasSubstr("subject deleted: PATH[, WHY]"));

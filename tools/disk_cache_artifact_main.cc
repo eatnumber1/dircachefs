@@ -15,7 +15,7 @@
 #include "absl/strings/str_split.h"
 #include "bedrock/environment.h"
 #include "tools/disk_cache_artifact.h"
-#include "tools/process_runner.h"
+#include "weakens/process_runner.h"
 
 // The standard library throws only on allocation failure, which this tool does
 // not handle (no catch: style 1.2).

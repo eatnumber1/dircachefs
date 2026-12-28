@@ -10,9 +10,9 @@
 
 #include "absl/functional/function_ref.h"
 #include "absl/status/statusor.h"
-#include "tools/command_runner.h"
 #include "tools/mutation/program_host.h"
 #include "tools/mutation/run_limits.h"
+#include "weakens/command_runner.h"
 
 namespace dcfs {
 

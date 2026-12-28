@@ -23,7 +23,7 @@
 #include "absl/strings/str_join.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
-#include "tools/command_runner.h"
+#include "weakens/command_runner.h"
 
 namespace dcfs {
 namespace {
