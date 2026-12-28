@@ -15222,6 +15222,8 @@ NAMES_STUBS = LOG_STUBS + SMALL_TABLE_STUB + NO_SQLITE_STUBS + [
     "_ZN4absl12lts_2026081718container_internal12raw_hash_setINS1_17FlatHas" +
     "hMapPolicyIlmEEJEE4findIlEENS5_8iteratorERKl",
     "_ZN4dcfs10DirCacheFS14RemovedRecords4KeepElNS0_7RemovedE",
+    "_ZN4dcfs10DirCacheFS17NoteRefusedDeleteElNSt3__18optionalIN7bedrock14" +
+    "FileDescriptorEEE",
     "_ZN4dcfs10UpdateAttrERNS_7ContextElRK5statx",
     "_ZN4dcfs10LinkDentryERNS_7ContextElNSt3__117basic_string_viewIcNS2_11" +
     "char_traitsIcEEEEl",

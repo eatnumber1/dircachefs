@@ -789,6 +789,19 @@ void KeepRecord(void *absl_nonnull, InodeId id, void *absl_nonnull) {
   object.kept = true;
 }
 
+// A refused delete, kept for another try. It reads the row, and no result of it
+// is here: harness_tmpfile.cc and harness_release_file.cc prove what it notes,
+// with it as it is. (Here crux took from 3 to over 15 minutes for its entry in
+// refused_deletes_, a table that no request here reads again. `void *`: a
+// std::optional<FileDescriptor>, which the caller ends.)
+void NoteRefused(void *absl_nonnull, InodeId id, void *absl_nonnull) __asm__(
+    "_ZN4dcfs10DirCacheFS17NoteRefusedDeleteElNSt3__18optionalIN7bedrock14"
+    "FileDescriptorEEE");
+void NoteRefused(void *absl_nonnull, InodeId id, void *absl_nonnull) {
+  CheckMayRun();
+  Place(id);
+}
+
 // What dcfs has in memory of the child, in its two tables: the kernel's lookups
 // and the open files. Their hash is not run: a find answers from the ghost.
 // (Found is an iterator of absl's table as it lies in memory: the control
