@@ -1049,11 +1049,7 @@ absl::Status DirCacheFS::ChangeHiddenName(
 }
 
 absl::Status DirCacheFS::CacheFailure() const {
-  absl::Status failure = ctx_.db.StorageFailure();
-  if (ctx_.hidden_files.has_value()) {
-    failure.Update(ctx_.hidden_files->StorageFailure());
-  }
-  return failure;
+  return ctx_.db.StorageFailure();
 }
 
 bool DirCacheFS::HasPriorHiddenNames() const {

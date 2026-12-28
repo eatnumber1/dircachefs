@@ -948,11 +948,11 @@ server moves the times of the directory when a hidden name goes, and dcfs puts
 them back (`nfs_removal_test`). The daemon refuses an NFS source as yet, so it
 does not set this up; a test's own mount does (`HiddenFiles::Open`).
 
-What a run cannot know of an earlier one costs requests. On its first start over
-a source, dcfs has no note that says when it last ran there, so a run on this
-boot may have left names which the client will remove and the cache was not told
-of. Until the machine restarts, it asks for the link count of each file with
-several names each time (`HiddenNameNotes::Before::cache_missed_removals`).
+What a run cannot know of an earlier one costs requests. A new cache does not
+say whether dcfs ran over the source before it, so a run on this boot may have
+left names which the client will remove and the cache was not told of. Until the
+machine restarts, it asks for the link count of each file with several names
+each time (`HiddenNameNotes::Before::cache_missed_removals`).
 
 A `.nfs` name can still come of a file that nobody has open: where a server's
 write delegation has a space limit above 0 (knfsd's is 0), a close may return
@@ -1427,7 +1427,8 @@ version 14 added `cache_state.mount_id` and `dirty.carried`; version 15
 `dirty.reason`, `held_inodes.written` and `xattrs.recorded`; version 16
 `dirty.needs`; version 17 removed the `filesystems` table and
 `inodes.device_id`, and named `cache_state.source_device_id`
-`source_identity`; version 18 gave it a leading byte for its kind.
+`source_identity`; version 18 gave it a leading byte for its kind. Later ones
+are in `dcfs/migrate.h` alone.
 
 ### `cache_state`: one row of cache-wide state
 
@@ -1622,6 +1623,21 @@ serves; a row goes with its own run's clean stop, if the mount is gone by
 then, when a start or a run finds its connection gone, when a start keeps
 no file for it, and after a reboot. See "The dead connection" under
 [Access times](#access-times).
+
+### The notes of hidden names
+
+NFS sources only (`dcfs/hidden_name_notes.h`; `formal/nfs_removal.tla`, rules 4,
+5 and 13). `hidden_name_key` has the key of the names that dcfs gives to removed
+files, never logged; `noted_directories` the directories where a run made one;
+`taken_name` the name, if any, that a replacement took from its file and that
+has to come back if the replacement did not happen; `late_objects` what the
+server may still change for a killed run, until the machine boots. Nothing else
+has any of it, so the cache is the source of truth for it, as it is for the
+handles that NFS clients have (russ, 2026-12-28: "Just put it in the main db.
+We're accepting being the source-of-truth for some things with NFS already (e.g.
+handles), so there's no reason to make it separate."). So a start that makes a
+cold cache in the place of one leaves these four tables (`kTablesOfNotes`), and
+`docs/nfs-source.md` says what a deleted cache costs.
 
 ### Completeness flags, summarized
 

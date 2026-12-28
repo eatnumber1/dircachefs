@@ -4,7 +4,6 @@
 // would wake a disk that sleeps.
 #include <cstdint>
 #include <string>
-#include <utility>
 
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
@@ -13,6 +12,7 @@
 #include "bedrock/testonly/files.h"
 #include "dcfs/hidden_name_notes.h"
 #include "dcfs/hidden_names.h"
+#include "dcfs/migrate.h"
 #include "dcfs/sqlite.h"
 #include "dcfs/testonly/io_counts.h"
 #include "gmock/gmock.h"
@@ -32,20 +32,22 @@ TEST(HiddenNameNotesSyncTest, WhatALaterRunMustHaveIsSynced) {
   ASSERT_OK_AND_ASSIGN(
       sqlite3::Connection db,
       sqlite3::ConnectionFactory{.path = absl::StrCat(dir, "/n")}.Open());
+  ASSERT_THAT(Migrate(db, RootIdentity()), IsOk());
+  // (A new log's header is synced in any case: sqlite3.c:walFrames, SQLite
+  // 3.53.4.)
+  ASSERT_THAT(db.MakeDurable(), IsOk());
   int64_t before = Syncs();
   ASSERT_OK_AND_ASSIGN(
       HiddenNameNotes notes,
-      HiddenNameNotes::Open(
-          std::move(db),
-          []() -> absl::StatusOr<HiddenNameKey> { return HiddenNameKey(); }));
-  // A new log's header is synced in any case (sqlite3.c:walFrames, SQLite
-  // 3.53.4), before the key is written: the second is the key's.
-  EXPECT_EQ(Syncs(), before + 2);
+      HiddenNameNotes::Open(db, []() -> absl::StatusOr<HiddenNameKey> {
+        return HiddenNameKey();
+      }));
+  EXPECT_EQ(Syncs(), before + 1);
 
   // Also if nothing changes: an earlier run may have left something unsynced.
   for (int run = 0; run < 2; ++run) {
     before = Syncs();
-    EXPECT_THAT(notes.BeginRun("0d1f", "0d1f"), IsOk());
+    EXPECT_THAT(notes.BeginRun("0d1f"), IsOk());
     EXPECT_GT(Syncs(), before);
   }
 
