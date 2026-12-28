@@ -9,3 +9,5 @@ a7a3e7126c0d16354dbe479c1f573ccc6e9e8967
 4e587057695cd075232022b254abc7ecd7995315
 # 26.41: the two-space indent of test/qemu/guest/fault_dcfs_lib.sh.
 efd384f22b2452070a5b8f6fa43d2ee882e4ad01
+# 7.6b: buildifier's format for the BUILD and .bzl files.
+8e161137db812da6b8ee3ab88c0b14cd67b4330f
