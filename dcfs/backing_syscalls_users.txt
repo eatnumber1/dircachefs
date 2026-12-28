@@ -12,6 +12,7 @@
 //dcfs:disk_counters
 //dcfs:disk_counters_test
 //dcfs:file_handle
+//dcfs:sync_point
 //dcfs:unmapped_mount
 //dcfs:xfs_generation
 
@@ -460,6 +461,7 @@ fusewire+//fusewire/testonly:raw_fuse
 //dcfs:handle_identity_test_bin
 //dcfs:fuse_request_channel_test_bin
 //dcfs:mount_fds_test_bin
+//dcfs:backing_version_gate_test_bin
 //dcfs:mounts_below_test_bin
 bedrock+//bedrock:proc_file_test_lib
 //dcfs:sqlite_files_at_test_bin
