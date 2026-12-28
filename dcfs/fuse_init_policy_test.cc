@@ -63,7 +63,7 @@ InitOffer Offer(uint64_t flags, uint32_t max_readahead) {
 }
 
 // Any flags that the decoder can give: the upper ones only with FUSE_INIT_EXT
-// (proved: tools/parser_proof/proof_only/harness_ops.cc, FUSE_INIT). The
+// (proved in fusewire: proofs/proof_only/harness_ops.cc, FUSE_INIT). The
 // required ones have a value of their own, for the native run, whose few
 // values of 64 bits seldom have all three.
 uint64_t AnyFlags() {

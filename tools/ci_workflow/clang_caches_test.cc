@@ -49,8 +49,7 @@ TEST(AnalyzerTest, BadJobsAreRejected) {
             .new_text = "bazel-analyzer-v0-${{"},
            {.old_text = "'third_party/llvm/*.bazel'",
             .new_text = "'third_party/llvm/x'"},
-           {.old_text = "'tools/fuse_extract/*.bazel', ", .new_text = ""},
-           {.old_text = "'tools/fuse_extract/*.bzl', ", .new_text = ""},
+           {.old_text = "'third_party/linux/linux.bzl', ", .new_text = ""},
            {.old_text =
                 "          restore-keys: |\n            bazel-analyzer-v2-\n",
             .new_text = ""},
@@ -119,7 +118,7 @@ TEST(CoverageClangTest, BadJobsAreRejected) {
   for (const Edit &edit : std::to_array<Edit>({
            {.old_text = "bazel-clang-cov-v2-${{",
             .new_text = "bazel-clang-cov-v0-${{"},
-           {.old_text = "'tools/fuse_extract/*.bzl', ", .new_text = ""},
+           {.old_text = "'third_party/linux/linux.bzl', ", .new_text = ""},
            {.old_text = "'.bazelrc'", .new_text = "'.bazelversion'"},
            {.old_text =
                 "          restore-keys: |\n            bazel-clang-cov-v2-\n",

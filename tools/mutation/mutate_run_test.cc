@@ -123,13 +123,15 @@ ProgramOutcome AnswerQuery(std::string_view command) {
   if (absl::StrContains(command, "kind(cc_binary")) {
     return {.output = "//dcfs:main\n"};
   }
-  if (absl::StrContains(command, "attr(size, small, rdeps(")) {
+  if (absl::StrContains(command,
+                        "attr(size, small, rdeps(//dcfs/... + //test/...,")) {
     return {.output = "//test:guest\n"};
   }
-  if (absl::StrContains(command, "attr(size, medium, rdeps(")) {
+  if (absl::StrContains(command,
+                        "attr(size, medium, rdeps(//dcfs/... + //test/...,")) {
     return {.output = "//test:m1\n//test:m2\n"};
   }
-  if (absl::StrContains(command, "attr(size, small, tests(")) {
+  if (absl::StrContains(command, "attr(size, small, tests(//dcfs/...)")) {
     return {.output = "//dcfs:far_test\n//dcfs:x_test\n"};
   }
   if (absl::StrContains(command, "--output=graph")) {
@@ -160,7 +162,8 @@ class MutateRunTest : public ::testing::Test {
   virtual absl::StatusOr<ProgramOutcome> Bazel(const ProgramRequest &request) {
     std::string command = absl::StrJoin(request.argv, " ");
     if (absl::c_contains(request.argv, "query")) {
-      bool outside = absl::StrContains(command, "attr(size, small, rdeps(");
+      bool outside = absl::StrContains(
+          command, "attr(size, small, rdeps(//dcfs/... + //test/...,");
       if (outside && !has_guests_) return ProgramOutcome();
       return AnswerQuery(command);
     }

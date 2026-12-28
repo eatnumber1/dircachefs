@@ -208,8 +208,8 @@ cc_test(
     ],
 )
 
-# The production code of //bedrock, //fusewire, //dcfs and //bench. Built when
-# asked for: it parses each of their sources.
+# The production code of //dcfs and //bench. Built when asked for: it parses
+# each of their sources.
 similar_functions_report(
     name = "similar_functions_all",
     testonly = True,  # //bench is testonly (it links the test helpers)
@@ -219,7 +219,6 @@ similar_functions_report(
     functions = [
         "//bench:defined_functions",
         "//dcfs:defined_functions",
-        "//fusewire:defined_functions",
     ],
     least_percent = 60,
     tags = [

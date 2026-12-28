@@ -70,10 +70,11 @@ ProgramOutcome AnswerQuery(std::string_view command) {
   if (absl::StrContains(command, "kind(cc_binary")) {
     return {.output = "//dcfs:main\n"};
   }
-  if (absl::StrContains(command, "attr(size, small, rdeps(")) {
+  if (absl::StrContains(command,
+                        "attr(size, small, rdeps(//dcfs/... + //test/...,")) {
     return {.output = absl::StrCat(kGuest1, "\n", kGuest2, "\n")};
   }
-  if (absl::StrContains(command, "attr(size, small, tests(")) {
+  if (absl::StrContains(command, "attr(size, small, tests(//dcfs/...)")) {
     return {.output = absl::StrCat(kOtherInside, "\n", kInside, "\n")};
   }
   if (!absl::StrContains(command, "--output=graph")) return {};
@@ -136,11 +137,12 @@ class ReachRunTest : public ::testing::Test {
   }
 
   ProgramOutcome Query(std::string_view command) const {
-    bool outside = absl::StrContains(command, "attr(size, small, rdeps(");
+    bool outside = absl::StrContains(
+        command, "attr(size, small, rdeps(//dcfs/... + //test/...,");
     if (outside && !has_guests_) return {};
     ProgramOutcome answer = AnswerQuery(command);
     if (has_trace_test_ && absl::StrContains(command, kTraceTest) &&
-        absl::StrContains(command, "attr(size, small, tests(")) {
+        absl::StrContains(command, "attr(size, small, tests(//dcfs/...)")) {
       absl::StrAppend(&answer.output, kTraceTest, "\n");
     }
     return answer;
