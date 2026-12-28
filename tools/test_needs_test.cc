@@ -2830,7 +2830,7 @@ TEST_F(RealTreeTest, TheGeneratedFitFileHoldsTheGuestTestsWithNoNeeds) {
       EXPECT_TRUE(fit.contains(label)) << label << " has no need: not listed";
     }
   }
-  EXPECT_THAT(fit, ::testing::Contains("//dcfs:fd_test"));
+  EXPECT_THAT(fit, ::testing::Contains("//dcfs:syscalls_test"));
   EXPECT_THAT(fit,
               ::testing::Not(::testing::Contains("//test/qemu:boot_test")));
 }

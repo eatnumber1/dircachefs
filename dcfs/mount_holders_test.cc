@@ -4,8 +4,8 @@
 // search goes over a directory of the shape of /proc whose processes ended
 // or whose files cannot be read; what it says when the listing fails (the
 // getdents64 of BackingGetdents64 is wrapped by its mangled name, --wrap in
-// dcfs/BUILD.bazel, as fusectl_test does); and how the refusal lists the
-// programs.
+// dcfs/BUILD.bazel, as bedrock's fusectl_test does); and how the refusal
+// lists the programs.
 #include "dcfs/mount_holders.h"
 
 #include <sys/stat.h>

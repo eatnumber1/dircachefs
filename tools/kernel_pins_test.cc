@@ -28,6 +28,7 @@ namespace dcfs {
 namespace {
 
 using ::testing::AllOf;
+using ::testing::Contains;
 using ::testing::ElementsAre;
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
@@ -225,6 +226,16 @@ TEST(ModuleCasesOf, ReadsTheKernelsAndTheCases) {
       ModuleCasesOf("# A comment.\nkernels 6.12 7.3\nA.B\nC.D\n");
   EXPECT_THAT(module.series, ElementsAre("6.12", "7.3"));
   EXPECT_THAT(module.cases, ElementsAre("A.B", "C.D"));
+}
+
+TEST(KernelPinProblems, ACaseOfBedrocksTestsNeedsNoTargetHere) {
+  absl::btree_map<std::string, std::vector<std::string>> defined = {
+      {"XFactsTest.Holds", {"test/bedrock/x_test.cc"}}};
+  KernelPinWorld world = World();
+  EXPECT_THAT(KernelPinProblems(Pin(), defined, Native(), world),
+              ElementsAre(HasSubstr("XFactsTest.Holds")));
+  world.bedrock_tests = {"test/bedrock/x_test.cc"};
+  EXPECT_THAT(KernelPinProblems(Pin(), defined, Native(), world), IsEmpty());
 }
 
 TEST(KernelPinProblems, ACaseOnlyATargetThatReachesDcfsHoldsIsRefused) {
@@ -448,6 +459,13 @@ TEST(RealTree, EveryPinnedCaseExistsAndRunsWithoutDcfsOnEveryKernel) {
     world.kernels.names.emplace_back(name);
   }
   world.kernels.default_name = RequiredVariable("DEFAULT_KERNEL");
+  std::string module_files = Slurp("MODULE_FILES");
+  for (std::string_view path : absl::StrSplit(module_files, '\n')) {
+    if (absl::StartsWith(path, "test/bedrock/")) {
+      world.bedrock_tests.emplace(path);
+    }
+  }
+  EXPECT_THAT(world.bedrock_tests, Contains("test/bedrock/syscalls_test.cc"));
   ModuleCases fusewire = ModuleCasesOf(Slurp("FUSEWIRE_CASES"));
   // A kernel that dcfs is tested on and fusewire is not would have no facts.
   EXPECT_THAT(fusewire.series,

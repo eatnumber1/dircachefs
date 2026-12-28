@@ -766,81 +766,15 @@ qemu_cc_test(
     ],
 )
 
-qemu_cc_test(
-    name = "syscalls_process_test",
-    size = "small",
-    srcs = ["syscalls_process_test.cc"],
-    deps = [
-      "@absl//absl/algorithm:container",
-      "@bedrock//bedrock:status",
-      "@bedrock//bedrock:syscalls",
-      "@bedrock//bedrock:backing_syscalls",
-      "@bedrock//bedrock:syscalls_process",
-      "@bedrock//bedrock/testonly:assert_ok_and_assign",
-      "@bedrock//bedrock/testonly:files",
-      "@absl//absl/status",
-      "@absl//absl/status:status_matchers",
-      "@absl//absl/strings",
-      "@googletest//:gtest_main",
-    ],
-)
-
-
-
-qemu_cc_test(
-    name = "backing_fd_test",
-    size = "small",
-    srcs = ["backing_fd_test.cc"],
-    deps = [
-      "@bedrock//bedrock:backing_fd",
-      "@bedrock//bedrock:syscalls",
-      "@bedrock//bedrock/testonly:assert_ok_and_assign",
-      "//dcfs/testonly:backing_adopt",
-      "@absl//absl/status:status_matchers",
-      "@googletest//:gtest_main",
-    ],
-)
-
-qemu_cc_test(
-    name = "fd_test",
-    size = "small",
-    srcs = ["fd_test.cc"],
-    deps = [
-      "@bedrock//bedrock:fd_raw",
-      "@bedrock//bedrock:status",
-      "@bedrock//bedrock:syscalls",
-      "@bedrock//bedrock:backing_syscalls",
-      "@absl//absl/base:log_severity",
-      "@absl//absl/log:check",
-      "@absl//absl/log:scoped_mock_log",
-      "@absl//absl/status",
-      "@absl//absl/status:status_matchers",
-      "@absl//absl/status:statusor",
-      "@googletest//:gtest_main",
-    ],
-)
-
 SYSCALLS_TEST_DEPS = [
       "@bedrock//bedrock:backing_syscalls",
-      "@bedrock//bedrock:dirents",
-      "@bedrock//bedrock:span_of",
       "@bedrock//bedrock:status",
       "@bedrock//bedrock:syscalls",
       ":syscalls_flock",
-      "@bedrock//bedrock:syscalls_process",
       ":syscalls_timerfd",
       "@bedrock//bedrock/testonly:assert_ok_and_assign",
-      "//dcfs/testonly:capabilities",
-      "@bedrock//bedrock/testonly:files",
-      "@absl//absl/algorithm:container",
-      "@absl//absl/cleanup",
-      "@absl//absl/container:fixed_array",
-      "@absl//absl/functional:any_invocable",
-      "@absl//absl/status",
-      "@absl//absl/status:status_macros",
       "@absl//absl/status:status_matchers",
       "@absl//absl/status:statusor",
-      "@absl//absl/strings",
       "@absl//absl/time",
       "@googletest//:gtest_main",
 ]
@@ -849,92 +783,7 @@ qemu_cc_test(
     name = "syscalls_test",
     size = "small",
     srcs = ["syscalls_test.cc"],
-    disks = [("vdb", "ext4", "32M")],  # name_to_handle_at/FS_IOC_GETVERSION/xattrs need a real filesystem
     deps = SYSCALLS_TEST_DEPS,
-)
-
-# Every Backing* function answers a failed syscall with its errno.
-qemu_cc_test(
-    name = "backing_syscalls_test",
-    size = "small",
-    srcs = ["backing_syscalls_test.cc"],
-    # name_to_handle_at, xattrs and FS_IOC_GETVERSION need a real filesystem.
-    disks = [("vdb", "ext4", "32M")],
-    deps = [
-      "@bedrock//bedrock:backing_fd",
-      "@bedrock//bedrock:backing_syscalls",
-      "@bedrock//bedrock:dirents",
-      "@bedrock//bedrock:span_of",
-      "@absl//absl/status:statusor",
-      "@bedrock//bedrock:status",
-      "@bedrock//bedrock:syscalls",
-      "@bedrock//bedrock:syscalls_process",
-      "@bedrock//bedrock/testonly:assert_ok_and_assign",
-      "@bedrock//bedrock/testonly:files",
-      "@absl//absl/cleanup",
-      "@absl//absl/container:fixed_array",
-      "@absl//absl/log",
-      "@absl//absl/status",
-      "@absl//absl/status:status_matchers",
-      "@googletest//:gtest_main",
-    ],
-)
-
-# The typed overloads of backing_syscalls.h reach the same hook as their
-# Backing* twins: a fault wrapped on the thin function fails both, by its
-# mangled name.
-wrapped_qemu_cc_test(
-    name = "backing_syscalls_hooks_test",
-    wrappers = "suite",
-    size = "small",
-    srcs = [
-      "backing_syscalls_hooks_test.cc",
-      "backing_syscalls_hooks_test_fakes.h",
-    ],
-    linkopts = ["-Wl,--wrap=" + symbol for symbol in [
-      "_ZN7bedrock8syscalls4readERKNS_14FileDescriptorEPvm",
-      "_ZN7bedrock8syscalls4readERKNS_9BackingFdEPvm",
-      "_ZN7bedrock8syscalls6openatENS_5DirFdENSt3__117basic_string_viewIcN" +
-      "S2_11char_traitsIcEEEEij",
-      "_ZN7bedrock8syscalls9renameat2ENS_5DirFdENSt3__117basic_string_viewIcN" +
-      "S2_11char_traitsIcEEEES1_S6_j",
-      "_ZN7bedrock8syscalls15copy_file_rangeERKNS_14FileDescriptorElS3_lmj",
-      "_ZN7bedrock8syscalls5fsyncERKNS_14FileDescriptorE",
-      "_ZN7bedrock8syscalls9fdatasyncERKNS_14FileDescriptorE",
-      "_ZN7bedrock8syscalls6syncfsERKNS_14FileDescriptorE",
-      "_ZN7bedrock8syscalls9open_treeERKNS_9BackingFdENSt3__117basic_st" +
-      "ring_viewIcNS4_11char_traitsIcEEEEj",
-      "_ZN7bedrock8syscalls17inotify_add_watchERKNS_14FileDescriptorERK" +
-      "NS_9BackingFdEj",
-      "_ZN7bedrock8syscalls8getxattrERKNS_9BackingFdENSt3__117basic_str" +
-      "ing_viewIcNS4_11char_traitsIcEEEEPvm",
-      "_ZN7bedrock8syscalls9listxattrERKNS_9BackingFdEPvm",
-      "_ZN7bedrock8syscalls8setxattrERKNS_9BackingFdENSt3__117basic_str" +
-      "ing_viewIcNS4_11char_traitsIcEEEENS4_4spanIKhLm18446744073709551" +
-      "615EEEi",
-      "_ZN7bedrock8syscalls11removexattrERKNS_9BackingFdENSt3__117basic" +
-      "_string_viewIcNS4_11char_traitsIcEEEE",
-      "_ZN7bedrock8syscalls8truncateERKNS_9BackingFdEl",
-      "_ZN7bedrock8syscalls4openERKNS_9BackingFdEij",
-      "_ZN7bedrock8syscalls8fchmodatERKNS_9BackingFdEj",
-      "_ZN7bedrock8syscalls9utimensatERKNS_9BackingFdEPK8timespec",
-      "_ZN7bedrock8syscalls8readlinkERKNS_14FileDescriptorERKNS_9BackingFdE",
-      "_ZN7bedrock8syscalls5ioctlILm1074849025EQaa17IoctlWithArgumentIX" +
-      "T_EEsr3stdE9is_same_vINS_12IoctlRequestIXT_EE8ArgumentERKNS_14Fi" +
-      "leDescriptorEEEEN4absl12lts_202608178StatusOrINS_15IoctlResultTy" +
-      "peIXT_EE4TypeEEES7_RKNS_9BackingFdE",
-    ]],
-    deps = [
-      "@bedrock//bedrock:backing_fd",
-      "@bedrock//bedrock:backing_syscalls",
-      "@bedrock//bedrock:status",
-      "@bedrock//bedrock:syscalls",
-      "@bedrock//bedrock/testonly:wrapper_calls",
-      "@absl//absl/status",
-      "@absl//absl/status:status_matchers",
-      "@absl//absl/status:statusor",
-      "@googletest//:gtest_main",
-    ],
 )
 
 # Step 26.44: the same tests under forced TCG, with the TCG checks linked in:
@@ -943,7 +792,6 @@ qemu_cc_test(
     name = "syscalls_tcg_test",
     size = "medium",
     srcs = ["syscalls_test.cc"],
-    disks = [("vdb", "ext4", "32M")],
     env = {"DCFS_FORCE_TCG": "1"},
     deps = SYSCALLS_TEST_DEPS + ["//test/qemu:tcg_boot_lib"],
 )
@@ -3497,39 +3345,6 @@ cc_library(
       "@absl//absl/status:status_macros",
       "@absl//absl/status:statusor",
       "@absl//absl/strings",
-    ],
-)
-
-# MountFusectl's mount, and its answer when each of its calls fails, failed
-# on demand by their mangled names; ConnectionLives of a connection of the
-# test's own before and after its unmount, and when the lookup fails.
-wrapped_qemu_cc_test(
-    name = "fusectl_test",
-    wrappers = "suite",
-    size = "small",
-    srcs = ["fusectl_test.cc"],
-    linkopts = ["-Wl,--wrap=" + symbol for symbol in [
-      "_ZN7bedrock8syscalls6fsopenENSt3__117basic_string_viewIcNS1_11ch" +
-      "ar_traitsIcEEEEj",
-      "_ZN7bedrock8syscalls8fsconfigERKNS_14FileDescriptorEj",
-      "_ZN7bedrock8syscalls7fsmountERKNS_14FileDescriptorEjj",
-      "_ZN7bedrock14BackingFstatatENS_5DirFdENSt3__117basic_string_viewIcNS1" +
-      "_11char_traitsIcEEEEi",
-    ]],
-    deps = [
-      "@bedrock//bedrock/testonly:wrapper_calls",
-      "@bedrock//bedrock:backing_syscalls",
-      "@bedrock//bedrock:fusectl",
-      "@bedrock//bedrock:status",
-      "@bedrock//bedrock:syscalls",
-      "@bedrock//bedrock/testonly:assert_ok_and_assign",
-      "@bedrock//bedrock/testonly:files",
-      "@absl//absl/status",
-      "@absl//absl/status:status_macros",
-      "@absl//absl/status:status_matchers",
-      "@absl//absl/status:statusor",
-      "@absl//absl/strings",
-      "@googletest//:gtest_main",
     ],
 )
 

@@ -174,10 +174,6 @@
 # long the wait takes is not real_time).
 # Guarded by the weakens check (tools/weakens_lists.cc), not this one.
 # shrink-only: no
-//dcfs/testonly:files_test | module_btrfs | the modules bundle has btrfs
-//dcfs/testonly:syscalls_extra_test | aio | calls io_setup(2) and io_destroy(2): dcfs/testonly/syscalls_extra_test.cc IoSetupAndDestroy
-//dcfs/testonly:syscalls_extra_test | kprobes | calls bpf(2): dcfs/testonly/syscalls_extra_test.cc reads a BPF_SYSCALL answer
-//dcfs/testonly:syscalls_extra_test | rseq | calls rseq(2): dcfs/testonly/syscalls_extra_test.cc RseqOfAnUnregisteredAreaIsEinval
 //dcfs:backing_boundary_test | module_btrfs | the modules bundle has btrfs
 //dcfs:backing_fault_test | ext4_security | dcfs/backing_fault_test.cc:763 sets security.capability on an ext4 file
 //dcfs:backing_subvolume_fault_test | module_btrfs | the modules bundle has btrfs
@@ -191,7 +187,6 @@
 //dcfs:handle_identity_test | module_xfs | the modules bundle has xfs
 //dcfs:handle_identity_test | scsi | the modules bundle has virtio_scsi
 //dcfs:mounts_below_test | module_overlay | the modules bundle has overlay
-//dcfs:syscalls_test | cachestat | SyscallsTest.Cachestat calls cachestat(2), which answers ENOSYS without it
 //dcfs:unmapped_mount_test | module_sd_mod | the modules bundle has sd_mod
 //dcfs:unmapped_mount_test | module_virtio_scsi | the modules bundle has virtio_scsi
 //dcfs:unmapped_mount_test | module_xfs | the modules bundle has xfs

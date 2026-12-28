@@ -15,7 +15,6 @@ bedrock+//bedrock:syscalls_process
 
 # the tests' helpers that need a number (DescriptorNumber, ReleaseDescriptor), and the test of FileDescriptor itself
 bedrock+//bedrock/testonly:files
-//dcfs:fd_test_bin
 
 # the testonly wrappers of the calls only tests make: memfd_create, for one
 bedrock+//bedrock/testonly:syscalls_extra
