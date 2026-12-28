@@ -100,10 +100,12 @@ void SetUp(const NameTree &tree) {
   g_removal.child = kRemovedChild;
   g_removal.is_dir = kIsDir;
   g_removal.in_flight = true;
-  g_removal.db.dirty = true;
+  g_removal.db.parent_dirty = true;
+  g_removal.db.child_dirty = true;
   g_removal.backing.name = tree.holds[0] != kNothing;
   g_removal.backing.links = tree.objects[kChild].links;
   g_removal.db.child_links = tree.objects[kChild].links;
+  g_removal.on_disk = g_removal.db;
 }
 
 void Prove() {

@@ -8,6 +8,7 @@
 #include <cstdint>
 
 #include "dcfs/metadata_cache.h"
+#include "tools/parser_proof/cache_invariant.h"
 
 namespace dcfs {
 
@@ -35,8 +36,13 @@ struct Database {
   bool parent_row = true;
   bool child_row = true;
   uint64_t child_links = 0;
-  // Whether both objects are durably dirty.
-  bool dirty = false;
+  // Their dirty rows, a mutation's, and the hold of the child.
+  bool parent_dirty = false;
+  bool child_dirty = false;
+  // A dirty row of the child's that is of a store unseen.
+  bool child_store_row = false;
+  bool child_held = false;
+  bool child_held_written = false;
 };
 
 // The two objects' ids.
@@ -59,6 +65,9 @@ struct RemovalGhost {
   Backing backing;
   UnlinkChoice unlink;
   Database db;
+  // The database as a power cut may leave it: any state that it had since the
+  // last commit that was durable, which one is chosen as it goes.
+  Database on_disk;
   int transactions = 0;
   // Whether a statement's failure has ended the whole transaction.
   bool ended = false;
@@ -82,6 +91,16 @@ struct RemovalGhost {
   // kernel, a descriptor taken before the syscall (or refused), and the record
   // that serves a removed object to the kernel.
   bool open = false;
+  // A written file (WrittenFiles), and one that the kernel may store to unseen
+  // for another reason than that, or than an open.
+  bool written = false;
+  bool unseen_besides = false;
+  // Open for reading, with no record of that (ObjectState::unrecorded).
+  bool unrecorded = false;
+  // Whether a power cut may undo an earlier change of either, or a store.
+  bool parent_unsynced = false;
+  bool child_unsynced = false;
+  bool child_store_unsynced = false;
   bool counted = false;
   bool renames_held = false;
   bool held = false;
@@ -91,8 +110,16 @@ struct RemovalGhost {
 // The stubs' own state is named proof_, which the module keeps (crux.bzl).
 extern RemovalGhost g_removal __asm__("proof_removal_ghost");
 
-// What a stop or a power cut may find at any moment: nothing in the database
-// says other than what the backing filesystem has.
+// The two objects and the name as the cache's invariant sees them, by `db`.
+ObjectState ParentIn(const Database &db);
+ObjectState ChildIn(const Database &db);
+NameState NameIn(const Database &db);
+
+// What a request before this one left: the cache's invariant
+// (cache_invariant.h) and nothing more.
+void AssumeTheInvariant();
+// What this one leaves, and a stop or a power cut may find at any moment: the
+// same, and a row that goes, goes with its object.
 void CheckTheDatabaseIsTrue();
 
 }  // namespace dcfs
