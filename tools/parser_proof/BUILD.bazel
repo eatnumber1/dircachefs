@@ -8453,10 +8453,10 @@ ATTRIBUTE_CHANGE_DEPS = [
                 (
                     "setuid_alone",
                     "mode",
-                    "return FchmodOPath(fd, mode & ~cleared);\n}\n\n// A " +
-                    "SETATTR's size",
+                    "return FchmodOPath(fd, mode & ~cleared);\n}\n\n// The " +
+                    "truncate(2)",
                     "return FchmodOPath(fd, mode & ~(cleared & S_ISUID));\n" +
-                    "}\n\n// A SETATTR's size",
+                    "}\n\n// The truncate(2)",
                 ),
                 (
                     "as_a_chown_of_nothing",
@@ -8932,20 +8932,66 @@ SETATTR_DEPS = [
                 (
                     "another_size",
                     "values",
-                    "  if (IsStub(id)) return RefuseStub(req, id, " +
-                    "\"setattr\");\n",
-                    "  if (IsStub(id)) return RefuseStub(req, id, " +
-                    "\"setattr\");\n" +
+                    "      .writer = WriterFor(request, file)};\n",
+                    "      .writer = WriterFor(request, file)};\n" +
                     "  update.request.size += 1;\n",
                 ),
                 (
                     "the_daemon_for_the_caller",
                     "who-checks-the-caller",
-                    "      .request = request,\n" +
                     "      .filesystem_checks_caller = " +
-                    "ctx_.filesystem.checks_the_requester};\n",
-                    "      .request = request, .filesystem_checks_caller = " +
-                    "false};\n",
+                    "ctx_.filesystem.checks_the_requester,\n",
+                    "      .filesystem_checks_caller = false,\n",
+                ),
+                (
+                    "every_one_through_a_descriptor",
+                    "how-truncated",
+                    "  return filesystem_checks_caller || request.size != 0 " +
+                    "|| !is_open;\n",
+                    "  return filesystem_checks_caller && (request.size != 0 " +
+                    "|| !is_open);\n",
+                ),
+                (
+                    "an_open_by_the_path",
+                    "how-truncated",
+                    "  return filesystem_checks_caller || request.size != 0 " +
+                    "|| !is_open;\n",
+                    "  return filesystem_checks_caller || request.size != 0 " +
+                    "|| is_open;\n",
+                ),
+                (
+                    "a_server_not_told_the_caller",
+                    "how-truncated",
+                    "  return filesystem_checks_caller || request.size != 0 " +
+                    "|| !is_open;\n",
+                    "  static_cast<void>(filesystem_checks_caller);\n" +
+                    "  return request.size != 0 || !is_open;\n",
+                ),
+                (
+                    "a_handle_by_the_path",
+                    "how-truncated",
+                    "  if (!request.changes.size || request.fh.has_value()) " +
+                    "return false;\n",
+                    "  if (!request.changes.size) return false;\n",
+                ),
+                (
+                    "the_write_descriptor_left",
+                    "truncated-through-another",
+                    "  return *file->write_fd;\n",
+                    "  return std::nullopt;\n",
+                ),
+                (
+                    "the_descriptor_to_read",
+                    "truncated-through-another",
+                    "  return *file->write_fd;\n",
+                    "  return file->fd;\n",
+                ),
+                (
+                    "the_write_descriptor_for_a_path",
+                    "truncated-through-another",
+                    "  if (!request.changes.size || !request.fh.has_value() " +
+                    "|| file == nullptr ||\n",
+                    "  if (!request.changes.size || file == nullptr ||\n",
                 ),
             ],
         ),
@@ -9034,10 +9080,8 @@ SETATTR_DEPS = [
                 (
                     "not_what_is_asked",
                     "changes",
-                    "  if (IsStub(id)) return RefuseStub(req, id, " +
-                    "\"setattr\");\n",
-                    "  if (IsStub(id)) return RefuseStub(req, id, " +
-                    "\"setattr\");\n" +
+                    "      .writer = WriterFor(request, file)};\n",
+                    "      .writer = WriterFor(request, file)};\n" +
                     "  update.request.changes.mtime_now = true;\n",
                 ),
             ],

@@ -108,6 +108,12 @@ void CheckIsAsked(const Credentials &caller, const AttrUpdate &update,
         "remove-capability");
   Check(update.filesystem_checks_caller == g_setattr.server_checks,
         "who-checks-the-caller");
+  Check(update.truncates_by_path == g_setattr.truncates_by_path,
+        "how-truncated");
+  Check(update.writer.has_value() == g_setattr.through_the_writers &&
+            (!update.writer.has_value() ||
+             NumberOf(*update.writer) == kRequestWriteFd),
+        "truncated-through-another");
   bool holds = g_request.cap_fsetid || g_request.namespaced_cap_fsetid;
   Check(caller.cap_fsetid_wrt_inode == (g_setattr.runs_a_chown && holds),
         "cap-fsetid-of-a-chown");
