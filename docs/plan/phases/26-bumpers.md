@@ -1083,7 +1083,7 @@ never weaken a test (AGENTS.md).
   added to `tools/repo_shape_guest_shell.txt`, a list that should only
   shrink: port it to C++. Owner: dcfs-implementer, after 25.34 merges.
 
-## 26.38 The cache database's permissions are the administrator's (russ, 2026-10-17; queued)
+## 26.38 The cache database's permissions are the administrator's (russ, 2026-10-17; done 2026-12-28)
 
 russ, on the Gemini finding that dcfs "tightens" a stricter 0400 database
 up to 0600: "I changed my mind about this. If we create the file, make it
