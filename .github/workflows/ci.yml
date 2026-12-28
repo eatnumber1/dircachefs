@@ -1107,20 +1107,23 @@ jobs:
         with:
           artifacts: bazel-disk-v2-presubmit-0
       # The range starts at the last commit of main this gate passed (the
-      # artifact `history-judged` of its run), not at the previous push, so a
-      # cancelled or red run's range is judged by the next (tools/last_judged.h).
+      # artifact `history-judged-since-bedrock` of its run), not at the previous
+      # push, so a cancelled or red run's range is judged by the next
+      # (tools/last_judged.h).
       # `submits` are the commits main had after each merge since then: the gate
       # judges each submit as the merge queue did. Judged as one range, a
       # submit that cites a row of an earlier one was refused, and so was each
       # later run (run 52063397351).
-      # A pull request keeps its own base. With no such run: 05d6d33c0, whose
-      # history job passed before the marker was (run 51236694270).
+      # A pull request keeps its own base. With no such run: f0991b1bb, the
+      # first commit that builds without the groundrules repository, which is
+      # deleted. No job can judge the commits before it any more; each passed
+      # the gate in the merge queue.
       - name: Find the last judged commit (history gate)
         id: base
         if: ${{ github.event_name == 'push' }}
         env:
           GH_TOKEN: ${{ github.token }}
-        run: tools/bazel run //tools:last_judged -- --branch=main --marker=history-judged --head=${{ github.sha }} --fallback=05d6d33c0c14520f6ef3b83e51ce41a3d5137937 --submits >>"$GITHUB_OUTPUT"
+        run: tools/bazel run //tools:last_judged -- --branch=main --marker=history-judged-since-bedrock --head=${{ github.sha }} --fallback=f0991b1bb7af0679237bbeb2aa6f6fedfe546176 --submits >>"$GITHUB_OUTPUT"
       - name: History gate over the pushed range
         run: exec tools/bazel run //tools:judge_submits
         id: gate
@@ -1134,7 +1137,7 @@ jobs:
         if: ${{ github.event_name == 'push' && steps.gate.outcome == 'success' }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: history-judged
+          name: history-judged-since-bedrock
           path: ${{ runner.temp }}/history-judged.txt
 
   full:
