@@ -860,6 +860,8 @@ bumped to 96.26 / 80.85 as the gate printed.
 
 ## 26.25 The ACE harness's dropahead window on xfs (parked; oracle soundness)
 
+Dropped (russ, 2026-12-28: "drop these").
+
 From 26.24: for xfs, replace drop_writes plus a healthy freeze with an
 image copy taken at `dropahead` and restored at the cut; and decide what
 "dropahead then sync" means (a disk that lies about fsync is outside the
@@ -868,6 +870,8 @@ treats the sequence as a disk fault rather than a dcfs one). Protocol
 agent (it is the oracle's premise). After the trial.
 
 ## 26.27 Coverage gate on regions, not lines (russ, 2026-10-11: "coverage counts lines? It doesn't count C++ statements?")
+
+Dropped (russ, 2026-12-28: "drop these"). Not built.
 
 The gate sums lcov lines, which formatting changes (the 7.6a reformat
 moved the figure 0.22 points with no logic touched). llvm-cov's

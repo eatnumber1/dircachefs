@@ -119,6 +119,8 @@ are then the same on every machine and in CI.
 - 7.6b (after the reset): buildifier, shfmt (`-i 2 -ci -bn`) and
   shellcheck pinned and added to `//tools:format` and `format_test`, the
   shell and BUILD reformat in one commit each, the pre-commit hook.
+  buildifier was started on 2026-12-28; shfmt and shellcheck are dropped
+  (russ, 2026-12-28: "drop this").
 - 7.6 Formatting enforced (russ, 2026-10-07; `docs/style.md`): the pinned
   LLVM's clang-format and a pinned buildifier (BCR or `http_file`) behind
   `bazel run //tools:format` (replaces `tools/format.sh`'s "if installed"),

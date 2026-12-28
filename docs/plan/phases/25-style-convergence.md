@@ -5639,7 +5639,9 @@ foreman set hooksPath in lanes, and an install target plus README cover
 fresh clones. Main's hook was installed with russ's approval. Test a
 73-column refusal and a valid message first.
 
-## 25.141 Flat namespaces and constexpr values (Q, open)
+## 25.141 Flat namespaces and constexpr values (Q, dropped)
+
+Dropped with row F79 (russ, 2026-12-28: "drop these").
 
 F79; russ: "Agreed with your recommendations on the namespace fixes,
 and the Cwd() rule you proposed" (2026-10-24). After 25.147:
@@ -5860,7 +5862,9 @@ explicit read-only tools/allowedTools and strict MCP configuration;
 fake-CLI haiku_plan_upgrade tests fail first. F130's survey follow-up
 is delivered by `831b2369`, not another open step.
 
-## 25.163 Trust metrics (H, open)
+## 25.163 Trust metrics (H, dropped)
+
+Dropped (russ, 2026-12-28: "drop these"): the dashboard it fed is gone.
 
 F107; after 25.161 and 25.144's scope inventory. russ's second goal:
 "(2) find a way I can trust the code an AI generates" (2026-10-24).

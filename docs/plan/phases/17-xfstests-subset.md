@@ -299,6 +299,8 @@ added in `test/qemu/BUILD.bazel`.
 
 ## 17.4 Spike: In-daemon CPU breakdown under serial metadata storms (russ, 2026-10-11)
 
+Dropped (russ, 2026-12-28: "drop these"). Row F1633 profiles the same cost.
+
 Step 17.3 proved that in-guest daemon CPU accounts for 80%–98% of the latency
 difference between dcfs and native ext4 under metadata storms.
 This spike profiles the daemon during a representative serial metadata storm
