@@ -387,6 +387,10 @@ the approval and the reason. [details](https://github.com/eatnumber1/bedrock/blo
 
 ## 2. Tests
 
+- When a proof is possible, an author must write the proof instead of a test.
+  When a proof is impossible, an author may write a test. The comment of the
+  test must state each attempted proof and the reason. When a proof subsumes a
+  test, an author must delete the test. A failing proof is a failing test. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/proofs-instead-of-tests.md)
 - When an author changes behaviour, the author must first write a failing test.
   A commit that changes behaviour must quote the failure of the test. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/test-first.md)
 - A test must run on the minimum supported kernel. [details](/docs/rules/style/test-against-minimum-kernel.md)
@@ -397,9 +401,9 @@ the approval and the reason. [details](https://github.com/eatnumber1/bedrock/blo
 - The name of a test must state a behaviour. A test must not carry the
   `DISABLED_` prefix. When a guest filesystem lacks a capability, a test may
   skip with a reason. [details](/docs/rules/style/googletest.md)
-- When a behaviour is new, an author must write a new test. When a setup is
-  new, an author must write a new test. When an existing scenario lacks a
-  check, an author must extend the existing test. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/extend-or-new-test.md)
+- When an unprovable behaviour is new, an author must write a new test. When a
+  setup is new, an author must write a new test. When an existing scenario lacks
+  a check, an author must extend the existing test. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/extend-or-new-test.md)
 - A test must use `EXPECT_*` instead of `ASSERT_*`. When a later check depends
   on a value, a test may check the value with `ASSERT_*`. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/expect-not-assert.md)
 - A test must check a value with a matcher instead of a boolean. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/matchers-over-booleans.md)

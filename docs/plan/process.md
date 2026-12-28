@@ -98,7 +98,7 @@ BuildBuddy, an agent may run Bazel without BuildBuddy. The `.bazelrc` of a
 project must have a `remote` configuration. A cloud thread must limit the jobs
 of the cloud thread to `64` jobs. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/build-on-buildbuddy.md)
 - An agent must not run Bazel in a pipe without `set -o pipefail`. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/no-pipe-bazel.md)
-- An agent must not run `tools/bazel run --config=fast`. [details](/docs/rules/process/no-bazel-run-fast.md)
+- An agent must not run `tools/bazel run --config=fast`. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/no-bazel-run-fast.md)
 - An agent must not run `git reset --hard` in a checkout with an uncommitted
   change. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/no-reset-hard-dirty.md)
 - An agent must not run `git commit` or `git merge` with `--no-verify`. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/no-commit-no-verify.md)

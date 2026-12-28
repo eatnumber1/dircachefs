@@ -81,7 +81,7 @@ std::string WhyNoCheck(const SourceTree &tree, const TestGraph &graph,
                        std::string_view label) {
   if (IsBuildCheckOfBedrock(label)) return "";
   if (label.starts_with("//")) {
-    auto rule = graph.find(label);
+    auto rule = graph.find(OwnCheck(label));
     bool is_test = rule != graph.end() && IsTest(rule->second);
     return is_test ? "" : "which is no test of //tools:test_graph";
   }

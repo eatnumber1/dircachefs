@@ -210,6 +210,19 @@ TEST(RulesGenTest, ARuleWhoseOnlyCheckIsABuildCheckOfBedrockHasNoCheck) {
               HasSubstr(absl::StrCat("](", path, ") | `//t:a` |")));
 }
 
+// No proof, and none tried: a page is made of long texts, and crux-llvm has no
+// body for a long std::string (bedrock's README).
+TEST(RulesGenTest, TheTableNamesDcfssOwnTestForOneOfBedrock) {
+  FileTexts files = StyleRules();
+  files[StylePath("epsilon")] =
+      RuleText("epsilon",
+               "mechanized: [//tools/banned_symbols:banned_symbols_test.bzl, "
+               "//tools/coverage:diff_coverage_test]");
+  EXPECT_THAT(RulePages(files)["docs/rules/mechanized.md"],
+              HasSubstr("| `//tools:banned_symbols_test`, "
+                        "`//tools/diff_coverage:diff_coverage_test` |\n"));
+}
+
 TEST(RulesGenTest, BackgroundIsOnNoPageButALinkToItIs) {
   FileTexts files = StyleRules();
   files[StylePath("alpha")] =
