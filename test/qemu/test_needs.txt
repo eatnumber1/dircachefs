@@ -1588,28 +1588,64 @@
 //test/qemu:sqlite_durability_short_test | module_dm_log_writes | the modules bundle has dm_log_writes
 //test/qemu:sqlite_durability_short_test | module_dm_snapshot | the modules bundle has dm_snapshot
 //test/qemu:sqlite_durability_short_test | module_loop | the modules bundle has loop
+//test/qemu:sqlite_durability_short_test | module_sd_mod | the modules bundle has sd_mod
+//test/qemu:sqlite_durability_short_test | module_virtio_scsi | the modules bundle has virtio_scsi
+//test/qemu:sqlite_durability_short_test | scsi | the modules bundle has virtio_scsi
+//test/qemu:sqlite_durability_short_test_6_12 | module_sd_mod | the modules bundle has sd_mod
+//test/qemu:sqlite_durability_short_test_6_12 | module_virtio_scsi | the modules bundle has virtio_scsi
+//test/qemu:sqlite_durability_short_test_6_12 | scsi | the modules bundle has virtio_scsi
+//test/qemu:sqlite_durability_short_test_latest | module_sd_mod | the modules bundle has sd_mod
+//test/qemu:sqlite_durability_short_test_latest | module_virtio_scsi | the modules bundle has virtio_scsi
+//test/qemu:sqlite_durability_short_test_latest | scsi | the modules bundle has virtio_scsi
 //test/qemu:sqlite_durability_test_btrfs | cpus_faster | judges the states of an epoch in one worker per CPU: 3 CPUs against 1 under TCG, remotely, 163 and 268 s against 856 s; 2026-12-14
 //test/qemu:sqlite_durability_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:sqlite_durability_test_btrfs | module_dm_log_writes | the modules bundle has dm_log_writes
 //test/qemu:sqlite_durability_test_btrfs | module_dm_snapshot | the modules bundle has dm_snapshot
 //test/qemu:sqlite_durability_test_btrfs | module_loop | the modules bundle has loop
+//test/qemu:sqlite_durability_test_btrfs | module_sd_mod | the modules bundle has sd_mod
+//test/qemu:sqlite_durability_test_btrfs | module_virtio_scsi | the modules bundle has virtio_scsi
 //test/qemu:sqlite_durability_test_btrfs | module_xfs | the modules bundle has xfs
+//test/qemu:sqlite_durability_test_btrfs | scsi | the modules bundle has virtio_scsi
+//test/qemu:sqlite_durability_test_btrfs_6_12 | module_sd_mod | the modules bundle has sd_mod
+//test/qemu:sqlite_durability_test_btrfs_6_12 | module_virtio_scsi | the modules bundle has virtio_scsi
 //test/qemu:sqlite_durability_test_btrfs_6_12 | module_xfs | the modules bundle has xfs
+//test/qemu:sqlite_durability_test_btrfs_6_12 | scsi | the modules bundle has virtio_scsi
+//test/qemu:sqlite_durability_test_btrfs_latest | module_sd_mod | the modules bundle has sd_mod
+//test/qemu:sqlite_durability_test_btrfs_latest | module_virtio_scsi | the modules bundle has virtio_scsi
 //test/qemu:sqlite_durability_test_btrfs_latest | module_xfs | the modules bundle has xfs
+//test/qemu:sqlite_durability_test_btrfs_latest | scsi | the modules bundle has virtio_scsi
 //test/qemu:sqlite_durability_test_ext4 | cpus_faster | judges the states of an epoch in one worker per CPU: 3 CPUs against 1 under TCG, remotely, 126 to 182 s against 197 to 308 s; 2026-12-23
 //test/qemu:sqlite_durability_test_ext4 | module_dm_log_writes | the modules bundle has dm_log_writes
 //test/qemu:sqlite_durability_test_ext4 | module_dm_snapshot | the modules bundle has dm_snapshot
 //test/qemu:sqlite_durability_test_ext4 | module_loop | the modules bundle has loop
+//test/qemu:sqlite_durability_test_ext4 | module_sd_mod | the modules bundle has sd_mod
+//test/qemu:sqlite_durability_test_ext4 | module_virtio_scsi | the modules bundle has virtio_scsi
 //test/qemu:sqlite_durability_test_ext4 | module_xfs | the modules bundle has xfs
+//test/qemu:sqlite_durability_test_ext4 | scsi | the modules bundle has virtio_scsi
+//test/qemu:sqlite_durability_test_ext4_6_12 | module_sd_mod | the modules bundle has sd_mod
+//test/qemu:sqlite_durability_test_ext4_6_12 | module_virtio_scsi | the modules bundle has virtio_scsi
 //test/qemu:sqlite_durability_test_ext4_6_12 | module_xfs | the modules bundle has xfs
+//test/qemu:sqlite_durability_test_ext4_6_12 | scsi | the modules bundle has virtio_scsi
+//test/qemu:sqlite_durability_test_ext4_latest | module_sd_mod | the modules bundle has sd_mod
+//test/qemu:sqlite_durability_test_ext4_latest | module_virtio_scsi | the modules bundle has virtio_scsi
 //test/qemu:sqlite_durability_test_ext4_latest | module_xfs | the modules bundle has xfs
+//test/qemu:sqlite_durability_test_ext4_latest | scsi | the modules bundle has virtio_scsi
 //test/qemu:sqlite_durability_test_xfs | cpus_faster | judges the states of an epoch in one worker per CPU: 3 CPUs against 1 under TCG, remotely, 78 and 141 s against 341 s; 2026-12-14
 //test/qemu:sqlite_durability_test_xfs | module_dm_log_writes | the modules bundle has dm_log_writes
 //test/qemu:sqlite_durability_test_xfs | module_dm_snapshot | the modules bundle has dm_snapshot
 //test/qemu:sqlite_durability_test_xfs | module_loop | the modules bundle has loop
+//test/qemu:sqlite_durability_test_xfs | module_sd_mod | the modules bundle has sd_mod
+//test/qemu:sqlite_durability_test_xfs | module_virtio_scsi | the modules bundle has virtio_scsi
 //test/qemu:sqlite_durability_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:sqlite_durability_test_xfs | scsi | the modules bundle has virtio_scsi
+//test/qemu:sqlite_durability_test_xfs_6_12 | module_sd_mod | the modules bundle has sd_mod
+//test/qemu:sqlite_durability_test_xfs_6_12 | module_virtio_scsi | the modules bundle has virtio_scsi
 //test/qemu:sqlite_durability_test_xfs_6_12 | module_xfs | the modules bundle has xfs
+//test/qemu:sqlite_durability_test_xfs_6_12 | scsi | the modules bundle has virtio_scsi
+//test/qemu:sqlite_durability_test_xfs_latest | module_sd_mod | the modules bundle has sd_mod
+//test/qemu:sqlite_durability_test_xfs_latest | module_virtio_scsi | the modules bundle has virtio_scsi
 //test/qemu:sqlite_durability_test_xfs_latest | module_xfs | the modules bundle has xfs
+//test/qemu:sqlite_durability_test_xfs_latest | scsi | the modules bundle has virtio_scsi
 //test/qemu:stacked_backing_test | fuse_passthrough | guest/stacked_backing_test.cc:195 expects exactly one "too deep" line, which only a passthrough backing registration produces
 //test/qemu:stacked_backing_test | module_overlay | the modules bundle has overlay
 //test/qemu:stacked_backing_test_6_12 | virtio_disk_names | guest/fsync_facts.cc:88 reads a disk's kernel name in sysfs

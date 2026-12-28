@@ -4,7 +4,4 @@
 # shrink-only: count
 test/qemu/guest/cost_lib.sh 1
 test/qemu/guest/init 1
-test/qemu/guest/lib.sh 1
-test/qemu/guest/sqlite_durability.sh 1
-test/qemu/guest/sqlite_durability_lib.sh 1
 test/qemu/scripts/run-qemu.sh 4

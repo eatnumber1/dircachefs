@@ -374,7 +374,7 @@ no sync point of dcfs's own pins the quiet kernel's two settings for its run
 quiets the kernel's flusher too, where the old `--sync_interval_sec` silenced
 dcfs alone, so the noisy run's periodic writeback does not reach those tests:
 the fault tests (`fault_*`, `enospc_*`), `power_test`, `release_leak_test`,
-`sqlite_durability.sh`, `syscall_traces_test`, `poison_cache_test`,
+`sqlite_durability_test`, `syscall_traces_test`, `poison_cache_test`,
 `fault_lookup_test` and the two deployment tests that pin.
 
 Self-check, in both directions (the gate style of the table below):
@@ -846,23 +846,21 @@ have one build ID, the image's has no `.debug_` section, and an address in
 dcfs symbolizes to the same function in both and, from the build's, to a file
 and line.
 
-The helpers that few guests run (`RARE_GUEST_HELPERS` in `guest_helpers.bzl`:
-`crash_states`, `replay-log`) are not in the image but in the archive of the
-guests that name them, which is appended after the image as the guest's scripts
-are (the scripts archive: `/bin/<name>` beside `/tests/`), so that a guest that
-needs none leaves 30 MB of the stripped ASan image (20 of the plain one)
-unpacked, and a change to one rebuilds the guests that run it and no others.
-`GUEST_HELPERS_OF_SCRIPT` says which script's guest holds which;
-`make_scripts_archive` reads the scripts of the guest's closure when it builds
-the archive and fails, with the fix, if they name a rare helper the entry lacks
+A helper that few guests run (`RARE_GUEST_HELPERS` in `guest_helpers.bzl`; there
+is none now) would not be in the image but in the archive of the guests that
+name it, which is appended after the image as the guest's scripts are (the
+scripts archive: `/bin/<name>` beside `/tests/`). A C++ test carries its
+programs as its data instead. `GUEST_HELPERS_OF_SCRIPT` says which script's
+guest holds which; `make_scripts_archive` reads the scripts of the guest's
+closure when it builds the archive and fails, with the fix, if they name a rare
+helper the entry lacks
 (`the guest's scripts name X, which its image does not hold`), if the entry has
 one no script names, or if a line builds a name under `/bin/` from a variable
 (end the line with `# helper-name-ok: why` when it is not one of the helpers).
-What it cannot see: a rare helper that C++ runs by path, and a name assembled
-from parts. The image's `init` still names `dcfs_bench` in the coverage `pidof`
-and `killall` lists, for the C++ tests that carry it. Not yet moved: SibylFS's
-`fs_test_*` and its suite tarball and the two `kernel_bugs` helpers (19 MB of
-the ASan image).
+What it cannot see is a name assembled from parts. The image's `init` still
+names `dcfs_bench` in the coverage `pidof` and `killall` lists, for the C++
+tests that carry it. Not yet moved: SibylFS's `fs_test_*` and its suite tarball
+and the two `kernel_bugs` helpers (19 MB of the ASan image).
 
 What follows is how `ASAN_STRESS_LONG_MEM` was sized at 1024 MiB before that,
 when the other large-dcfs tests had 832. CI run 40782487068 killed
@@ -1235,9 +1233,9 @@ gate is disabled.
 | `FaultDisk`, the C++ tests' failing disk, fails (11.1) | `//test/qemu:fault_disk_test` (each mode: whether a write and a read fail, and what the disk has once it is healthy again) |
 | a power cut's first boot has a verdict (11.2) | `//test/qemu:run_qemu_verdict_test` (fake QEMUs: no marker, the marker only inside another line, a failed check, an oops on the console, a `KERNEL-OOPS:` or `MEM-OOM:` line (the guest prints the kernel log's failures and OOM-killer lines itself before the marker, from `guest/lib.sh`, whose OOM pattern the test checks is `guest/init`'s; the kernel-failure pattern is `kernel_oops`'s, checked by `//test/qemu:kernel_oops_test`), an invariant violation, a QEMU that ended on its own: each fails; QEMU must die of our SIGKILL, status 137) |
 | the kill-mode cut keeps what was synced and loses the rest (11.2) | `//test/qemu:fault_power_kill_test_ext4` and its xfs and btrfs variants (`ACutLosesWhatWasNotSynced`: a file synced before the cut must survive it and a file written after must not) |
-| the cache database's crash oracle can fail (12.14) | `sqlite_durability_test`'s in-run self-checks: `oracle-refuses-a-commit-kept-after-a-lost-one` (a forged WAL that opens), `oracle-refuses-a-lost-synced-commit`, `log-apply-agrees-with-replay-log` (every epoch), `some-state-kept-a-later-frame` (the reordering reached SQLite); `sqlite_durability_lib_test` (every write of an epoch, the first included, reaches its crash states) |
+| the cache database's crash oracle can fail (12.14) | `sqlite_durability_test`'s in-run self-checks: `CheckOracle` (a forged WAL that opens and has lost a commit and kept the next, and a lost synced commit), `ReplayEpoch` (our `log-apply` and `replay-log` agree, every epoch), `CheckWhatWasReached` (the reordering reached SQLite); `crash_epochs_test` (every write of an epoch, the first included, reaches its crash states); `durability_oracle_test` |
 | the two disks of a power cut are of one instant (F422) | `power_cut_pairs_test`'s `TheCacheAheadOfTheSourceIsSeen` (the cache's disk at the end with the source's at the start must be reported); `disk_history_test` (a write of the trace without its log entry, an entry without its write, and an order that the log leaves open are refused) |
-| the ACE checker can fail (11.2) | `fault_ace_test`'s `ACutLosesAChangeThatWasNotPersisted` (with no persistence point, the backing filesystem is seen to differ) and `fault_power_test`'s `TheComparisonSeesAChangeBehindDcfs` (a name, a mode, a link count; for contents `guest_test`'s `CompareTreesTest`; for lib.sh's `snapshot`, `snapshot_sh_test`) |
+| the ACE checker can fail (11.2) | `fault_ace_test`'s `ACutLosesAChangeThatWasNotPersisted` (with no persistence point, the backing filesystem is seen to differ) and `fault_power_test`'s `TheComparisonSeesAChangeBehindDcfs` (a name, a mode, a link count; for contents `guest_test`'s `CompareTreesTest`) |
 | the fsstress/fsx test's checks (tree digests, fsx's A-OK line and disabled set, fsstress's successes and EIO) | `//test/qemu:stress_checks_test` (`guest/stress_checks.h` over trees differing in one byte, a mode, a name, a symlink target, an mtime, a ctime, an xattr or a file type, empty trees, and fsx and fsstress logs that are bad, short, empty, all-failed or EIO) |
 | the noisy run's knob takes effect (26.14e: sysctls, vCPUs, command-line word) | `//test/qemu:kernel_mode_test` (`guest/kernel_mode.h` over canned `/proc` trees: each mode rejects a guest of the other and every single departure), `//test/qemu:run_qemu_verdict_test` (`DCFS_NOISY` to `-smp` and `dcfs_noisy=1`), and the pair `quiet_kernel_test` / `noisy_kernel_test`, each failing under the other mode (the noisy job runs the second first) |
 | the oracle of handles (26.14e: same object or ESTALE, never something gone) | `//test/qemu:held_handles_test` (another object, another type, a ghost, a new object with the old inode number, ENOENT and EIO are each rejected; ESTALE passes) and `fault_ace_mixed_test`'s `AHandleOfAFileThatIsGoneIsSeen` (a file removed behind the running daemon) |
@@ -1513,11 +1511,10 @@ as before. Scripts read a disk's size with `device_sectors` and its counters
 with `sectors_read` (`guest/lib.sh`), which go by the node's major and minor
 number, not `/sys/class/block/vdb`, which is `loopN`; `sectors_read` stops the
 script if the device has no counters. The loop device exists when `losetup`
-returns, so nothing waits. `sqlite_durability`'s log, replay and
-copy-on-write devices are made by the same helpers (`ram_disk_tmpfs`,
-`ram_disk_file`, `ram_disk_attach`; the replay disk is a copy of the cache
-disk, so it is not a `ram_disks_make` disk); its data disks (vdb, vdc) stay
-on the host.
+returns, so nothing waits. The log, replay and copy-on-write devices of
+`sqlite_durability_test` and `power_cut_pairs_test` are loop devices too, which
+the tests make themselves (`guest/loop_disk.h`); their data disks stay on the
+host.
 
 Cost: the guest holds its disks. Peak in use at 1024 MiB (an upper bound: it
 falls with the allowance, since the page cache fills what it is given) was
@@ -1540,7 +1537,7 @@ latency-noisy run shows in.
 
 `sqlite_durability_test` (`_ext4` medium, `_xfs` small, `_btrfs` medium; the
 matrix is over the cache filesystem, the backing one is ext4;
-`guest/sqlite_durability.sh`) checks the model's abstraction of the cache
+`guest/sqlite_durability_test.cc`) checks the model's abstraction of the cache
 database (`formal/README.md`, "Abstractions": a normal commit may be lost, an
 acknowledged synced one may not, the surviving commits are a prefix) against
 what SQLite leaves on a disk that reorders writes, which `drop-writes` and a
@@ -1549,11 +1546,11 @@ killed QEMU cannot show (neither loses a write the disk completed).
 eight-operation script and a budget of 500 states. All boot the checking build:
 its cost counter (`$DCFS_COUNTERS_FILE`) is the record of dcfs's intent.
 
-- **The disks.** The cache filesystem sits on dm-log-writes
-  (`dm_log_writes`). The log, the replay disk and the copy-on-write store of
-  `dm_snapshot` are loop devices over sparse tmpfs files: a guest has four
-  usable virtio disks (the fifth's interrupt, 8, is the RTC's, and its probe
-  fails with a kernel warning), and the coverage run adds one.
+- **The disks.** The cache filesystem sits on dm-log-writes (`dm_log_writes`).
+  The log, the replay disk and the copy-on-write stores of `dm_snapshot` are
+  loop devices over sparse tmpfs files: a guest has four usable virtio disks
+  (the fifth's interrupt, 8, is the RTC's, and its probe fails with a kernel
+  warning), and the coverage run adds one.
 - **The regime tested.** dcfs first creates files until SQLite checkpoints
   and restarts its WAL, so that every later frame overwrites an older one in
   place. Then a script of mutations runs in that one WAL generation, with
@@ -1565,50 +1562,47 @@ its cost counter (`$DCFS_COUNTERS_FILE`) is the record of dcfs's intent.
   serves after every request queued before it), the WAL's commit count, the
   cost counter's synced transactions and durable points (step 25.28b: an
   `FSYNC`'s, and a periodic sync point's after the clock was moved past the
-  interval) and a log mark; strace of the daemon (`strace -D`) gives each
+  interval) and a log mark; strace of the daemon gives each
   fsync of the WAL and the commit it follows. The synced transactions and
   durable points of the operations, in order, must be the WAL's fsyncs, each
   within its operation's commits, and each operation's durable points what
   dcfs's rules say.
-- **The crash states** (CrashMonkey's method on the log): every entry
-  before each FLUSH after the start mark; in each epoch between two
-  FLUSHes, every prefix of its FUA writes, all of them with a subset of its
-  ordinary writes (every subset when they are few, else each write lost,
-  each kept and seeded random ones: `dcfs_sd_seed=`, `dcfs_sd_budget=`),
-  and its writes of several 4 KiB blocks torn (the WAL's writeback among
-  them); and the whole log. Each is replayed onto a snapshot of the replay
-  disk (kept at the epoch's FLUSH by xfstests' `replay-log`), mounted, and
-  its database opened by SQLite and fingerprinted
+- **The crash states** (CrashMonkey's method on the log): every entry before
+  each FLUSH after the start mark; in each epoch between two FLUSHes, every
+  prefix of its FUA writes, all of them with a subset of its ordinary writes
+  (every subset when they are few, else each write lost, each kept and seeded
+  random ones: `StatesOfEpoch` of `crash_epochs.h`), and its writes of several
+  4 KiB blocks torn (the WAL's writeback among them); and the whole log. Each
+  is replayed onto a snapshot of the replay disk (kept at the epoch's FLUSH by
+  xfstests' `replay-log`), mounted, and its database recovered by SQLite
   (`//test/qemu:crash_states`). Mixtures of an epoch's ordinary writes with
-  only some of its FUA writes are not taken (the log does not order the
-  two). On btrfs every state of an epoch recovers the same database (its
-  log tree commits the WAL with the epoch's FLUSH), so its states amount to
-  the FLUSH prefixes.
-- **The oracle.** The fingerprint must be the reference state after some
-  commit k (the database and its WAL copied at the end, the WAL cut after
-  commit k), k at least the last synced commit of every operation marked
-  before the epoch's FLUSH, and at most what the operations before the
-  next FLUSH can have written. Some state of the script's epochs must hold
-  a WAL frame of the generation past one that did not land, or the
-  reordering never reached SQLite. The whole log must recover the final
-  state, and dcfs started on it serves what the backing filesystem holds.
+  only some of its FUA writes are not taken (the log does not order the two).
+  On btrfs every state of an epoch recovers the same database (its log tree
+  commits the WAL with the epoch's FLUSH), so its states amount to the FLUSH
+  prefixes.
+- **The oracle.** (`durability_oracle.h`) The database must be the reference
+  state after some commit k (the database and its WAL copied at the end, the
+  WAL cut after commit k), k at least the last synced commit of every operation
+  marked before the epoch's FLUSH, and at most what the operations before the
+  next FLUSH can have written. Some state of the script's epochs must hold a
+  WAL frame of the generation past one that did not land, or the reordering
+  never reached SQLite. The whole log must recover the final state, and dcfs
+  started on it serves what the backing filesystem holds.
 - **Self-checks.** In the run: a WAL with a commit lost and the next kept
-  (`crash_states wal-skip`, one that opens) matches no state; the state
-  before a synced commit is refused against it as the bound; in every epoch, our
+  (`crash_states wal-skip`, one that opens) matches no state; the state before
+  a synced commit is refused against it as the bound; in every epoch, our
   `log-apply` of the whole epoch leaves the disk `replay-log` does
   (`crash_states log-cross-check`: a hash of every 64 KiB block of the whole
   disk, and the sectors the epoch's entries write one by one). When it does
-  not, the failure lists the differing blocks and sectors, the entries
-  covering them (whose data each side holds), every entry of the epoch and
-  the pairs of entries that overlap; a violating state's failure line is
-  followed by the epoch's entries and their overlapping pairs. A freeze and
-  thaw of the cache filesystem in the script (`cache-writeback`, and
-  `cache-writeback-2` with commits still in the page cache) makes the epoch
-  of the filesystem's own metadata writeback (xfs's AGF and AGI) on
-  purpose. On the
-  host, `crash_states_test` checks the comparison and `judge_summary_test`
-  the report, and `sqlite_durability_lib_test` runs
-  `guest/sqlite_durability_lib.sh`'s `epoch_states` over a synthetic log.
+  not, the failure lists the differing blocks and sectors, the entries covering
+  them (whose data each side holds), every entry of the epoch and the pairs of
+  entries that overlap; a violating state's failure line is followed by the
+  epoch's entries and their overlapping pairs. A freeze and thaw of the cache
+  filesystem in the script (`WriteBackCache`, once more with commits still in
+  the page cache) makes the epoch of the filesystem's own metadata writeback
+  (xfs's AGF and AGI) on purpose. On the host, `crash_states_test` checks the
+  comparison, `judge_summary_test` the report, `crash_epochs_test` the choice
+  of states over a synthetic log, and `durability_oracle_test` the bounds.
 
 ## Syscall traces
 
