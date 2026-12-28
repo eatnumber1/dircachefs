@@ -72,6 +72,7 @@ std::vector<CheckResult> DeclaredFileChecks(const SourceTree &tree) {
       {.name = "carried_copies", .refusals = CarriedCopies(tree)},
       {.name = "code_after_main", .refusals = CodeAfterMain(tree)},
       {.name = "comment_names", .refusals = CommentNames(tree)},
+      {.name = "confession_comments", .refusals = NoConfessionComments(tree)},
       {.name = "debug_logging", .refusals = DebugLogging(tree)},
       {.name = "disabled_checks_listed",
        .refusals = DisabledChecksListed(tree)},
