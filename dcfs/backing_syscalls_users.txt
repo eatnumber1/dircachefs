@@ -74,6 +74,7 @@ bedrock+//bedrock/testonly:files
 //dcfs/testonly:invariant_checker
 //dcfs/testonly:main_recorder
 bedrock+//bedrock/testonly:process
+bedrock+//bedrock:whole_file
 //fusewire/testonly:fuse_read_buffer
 //fusewire/testonly:raw_fuse
 //dcfs/testonly:snapshot_after_syncfs
