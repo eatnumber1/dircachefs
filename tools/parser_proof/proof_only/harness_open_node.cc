@@ -196,7 +196,7 @@ void Prove() {
   new (&ctx.value)
       Context{.db = db.value, .mounts = mounts.value, .rng = numbers.value};
   ctx.value.events = &events;
-  ctx.value.first_backing_call = "first";
+  ctx.value.request.first_backing_call = "first";
 #ifdef BY_NAME
   g_identities.by_name = true;
   ctx.value.filesystem.removal_renames_held_files = true;

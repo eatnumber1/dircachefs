@@ -35,7 +35,7 @@ class XattrContext {
         .db = db_.value, .mounts = mounts_.value, .rng = numbers_.value};
     ctx_.value.events = &events_;
     // The first call was made: its time is not asked for again.
-    ctx_.value.first_backing_call = "first";
+    ctx_.value.request.first_backing_call = "first";
   }
   Context &get() { return ctx_.value; }
 

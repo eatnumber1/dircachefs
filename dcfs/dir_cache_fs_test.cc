@@ -325,7 +325,7 @@ class RetryCounter final : public ProtocolEvents {
 };
 
 // The unique of a request's header, which SessionLoop publishes in
-// ctx_.request_unique while it serves it, reaches the request a served
+// ctx_.request.unique while it serves it, reaches the request a served
 // operation begins with (the join key of the kernel's trace): the
 // request-begin observers see it, and the slot holds 0 again after.
 TEST_F(DirCacheFSTest, ARequestCarriesThePublishedUnique) {
@@ -337,7 +337,7 @@ TEST_F(DirCacheFSTest, ARequestCarriesThePublishedUnique) {
   observers_->Remove(&recorder);
   EXPECT_THAT(recorder.begun, ::testing::ElementsAre(getattr));
   EXPECT_THAT(recorder.checked, ::testing::ElementsAre(getattr));
-  EXPECT_EQ(ctx_.request_unique, 0);
+  EXPECT_EQ(ctx_.request.unique, 0);
 }
 
 // Likewise for FORGET and BATCH_FORGET, which begin no protocol-event frame.
@@ -6919,10 +6919,10 @@ class ListingPartsTest : public DirCacheFSTest {
     ASSERT_OK_AND_ASSIGN(d_, Id("d"));
     ASSERT_OK_AND_ASSIGN(whole_, List(d_, false));
     ASSERT_THAT(whole_, ::testing::SizeIs(kDots + kNames));
-    ctx_.interrupts = &interrupts_;
+    ctx_.request.interrupts = &interrupts_;
   }
   void TearDown() override {
-    ctx_.interrupts = &NoInterrupts();
+    ctx_.request.interrupts = &NoInterrupts();
     DirCacheFSTest::TearDown();
   }
 
@@ -8075,7 +8075,7 @@ TEST_F(DirCacheFSTest, AnInterruptedLookupIsAnswered) {
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
   FakeInterrupts interrupts;
-  ctx_.interrupts = &interrupts;
+  ctx_.request.interrupts = &interrupts;
   StartTrace();
   interrupts.at = 1;
   std::shared_ptr<int> probes = CountProbes();
@@ -8085,7 +8085,7 @@ TEST_F(DirCacheFSTest, AnInterruptedLookupIsAnswered) {
   EXPECT_THAT(ChildrenComplete(ctx_, d), IsOkAndHolds(false));
   EXPECT_FALSE(ctx_.db.InTransaction());
   EXPECT_EQ(Lookup(d, "none").second.nodeid, 0U);
-  ctx_.interrupts = &NoInterrupts();
+  ctx_.request.interrupts = &NoInterrupts();
 }
 
 // A directory of more names than two batches of probes, whose population is
@@ -8104,12 +8104,12 @@ class InterruptedPopulationTest : public DirCacheFSTest {
     }
     Start();
     ASSERT_OK_AND_ASSIGN(d_, Id("d"));
-    ctx_.interrupts = &interrupts_;
+    ctx_.request.interrupts = &interrupts_;
     observers_->Add(&probes_);
   }
   void TearDown() override {
     observers_->Remove(&probes_);
-    ctx_.interrupts = &NoInterrupts();
+    ctx_.request.interrupts = &NoInterrupts();
     DirCacheFSTest::TearDown();
   }
 
@@ -8204,7 +8204,7 @@ TEST_F(DirCacheFSTest, InterruptedPopulationIsTraced) {
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
   FakeInterrupts interrupts;
-  ctx_.interrupts = &interrupts;
+  ctx_.request.interrupts = &interrupts;
   StartTrace();
   // After the one between its two getdents64 calls.
   constexpr int kBeforeFirstBatch = 2;
@@ -8214,7 +8214,7 @@ TEST_F(DirCacheFSTest, InterruptedPopulationIsTraced) {
   EXPECT_THAT(IsDirComplete(ctx_, d), IsOkAndHolds(false));
   interrupts.at = 0;
   EXPECT_THAT(List(d, false), IsOkAndHolds(::testing::SizeIs(5)));
-  ctx_.interrupts = &NoInterrupts();
+  ctx_.request.interrupts = &NoInterrupts();
 }
 
 // One interrupted amid the reading of its names records those, and the next
@@ -8225,7 +8225,7 @@ TEST_F(DirCacheFSTest, APopulationInterruptedAmidTheNamesIsTraced) {
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
   FakeInterrupts interrupts;
-  ctx_.interrupts = &interrupts;
+  ctx_.request.interrupts = &interrupts;
   StartTrace();
   interrupts.at = 1;  // before the second read
   EXPECT_THAT(List(d, false), IsOkAndHolds(Not(IsEmpty())));
@@ -8234,7 +8234,7 @@ TEST_F(DirCacheFSTest, APopulationInterruptedAmidTheNamesIsTraced) {
   EXPECT_EQ(Mkdir(d, "b").first.error, 0);
   EXPECT_EQ(Unlink(d, "a").error, 0);
   EXPECT_THAT(List(d, false), IsOkAndHolds(ElementsAre(".", "..", "b")));
-  ctx_.interrupts = &NoInterrupts();
+  ctx_.request.interrupts = &NoInterrupts();
 }
 
 // A name long enough (about 45 bytes) that 1,200 of them take more than
@@ -8278,13 +8278,13 @@ TEST_F(DirCacheFSTest, AnInterruptedReaddirOfAnEmptyDirectoryIsWhole) {
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
   FakeInterrupts interrupts;
-  ctx_.interrupts = &interrupts;
+  ctx_.request.interrupts = &interrupts;
   StartTrace();
   interrupts.at = 1;
   EXPECT_THAT(List(d, false), IsOkAndHolds(ElementsAre(".", "..")));
   EXPECT_THAT(List(d, false, /*offset=*/2), IsOkAndHolds(IsEmpty()));
   EXPECT_THAT(IsDirComplete(ctx_, d), IsOkAndHolds(true));
-  ctx_.interrupts = &NoInterrupts();
+  ctx_.request.interrupts = &NoInterrupts();
 }
 
 // The request is interrupted once `at` of `calls` are made (0: never).
@@ -8346,7 +8346,7 @@ class InterruptedReadingTest : public DirCacheFSTest {
     ASSERT_OK_AND_ASSIGN(d_, Id("d"));
     observers_->Add(&reads_);
     observers_->Add(&probes_);
-    ctx_.interrupts = &interrupts_;
+    ctx_.request.interrupts = &interrupts_;
   }
   void MakeLargeDirectory(std::string_view dir) {
     ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path(dir), 0755), IsOk());
@@ -8357,7 +8357,7 @@ class InterruptedReadingTest : public DirCacheFSTest {
   void TearDown() override {
     observers_->Remove(&probes_);
     observers_->Remove(&reads_);
-    ctx_.interrupts = &NoInterrupts();
+    ctx_.request.interrupts = &NoInterrupts();
     DirCacheFSTest::TearDown();
   }
 
@@ -8491,7 +8491,7 @@ TEST_F(InterruptedReadingTest, AListingInterruptedAtEachRequestComesToItsEnd) {
   StartCounting();
   FakeInterrupts interrupts;
   interrupts.at = 1;
-  ctx_.interrupts = &interrupts;
+  ctx_.request.interrupts = &interrupts;
   std::vector<std::string> names;
   ListingPart part;
   do {
@@ -8526,9 +8526,9 @@ TEST_F(InterruptedReadingTest, APartWhoseNamesAreGoneIsNotTheEnd) {
   }
   FakeInterrupts interrupts;
   interrupts.at = 1;
-  ctx_.interrupts = &interrupts;
+  ctx_.request.interrupts = &interrupts;
   EXPECT_THAT(List(d_, false, /*offset=*/2), IsOkAndHolds(Not(IsEmpty())));
-  ctx_.interrupts = &interrupts_;
+  ctx_.request.interrupts = &interrupts_;
   EXPECT_THAT(ListWhole(),
               IsOkAndHolds(::testing::UnorderedElementsAreArray(Held())));
 }
@@ -8562,7 +8562,7 @@ TEST_F(InterruptedReadingTest, APartWhoseNamesGoOutOfBandIsNotTheEnd) {
           IsOk());
     }
   });
-  ctx_.interrupts = &interrupts;
+  ctx_.request.interrupts = &interrupts;
   EXPECT_THAT(List(d_, false, /*offset=*/2), IsOkAndHolds(ElementsAre(last)));
 }
 
@@ -8584,7 +8584,7 @@ TEST_F(InterruptedReadingTest, APartOfNamesGivenBeforeIsNotTheEnd) {
   ASSERT_THAT(MarkDirComplete(ctx_, d_, false), IsOk());
   FakeInterrupts interrupts;
   interrupts.at = 1;
-  ctx_.interrupts = &interrupts;
+  ctx_.request.interrupts = &interrupts;
   EXPECT_THAT(List(d_, false, end), IsOkAndHolds(ElementsAre(last)));
 }
 
@@ -8595,7 +8595,7 @@ TEST_F(InterruptedReadingTest, ATinyBufferReadsNoFurther) {
   Interrupt(d_);
   FakeInterrupts interrupts;
   interrupts.at = 1;
-  ctx_.interrupts = &interrupts;
+  ctx_.request.interrupts = &interrupts;
   constexpr uint32_t kTiny = 16;
   ASSERT_OK_AND_ASSIGN(ListingPart part,
                        ListPart(d_, false, /*offset=*/2, kTiny));
@@ -8782,7 +8782,7 @@ class InterruptedInTurnTest : public InterruptedReadingTest {
   void BuildInTurn() {
     InterruptedReadingTest::Build();
     ctx_.filesystem.attributes_come_with_names = true;
-    ctx_.interrupts = &at_probe_;
+    ctx_.request.interrupts = &at_probe_;
   }
   void InterruptAtProbe(int probe) {
     at_probe_.at = probe;
@@ -8791,7 +8791,7 @@ class InterruptedInTurnTest : public InterruptedReadingTest {
   }
   // Lists d with no more interrupts.
   absl::StatusOr<std::vector<std::string>> ListTheRest() {
-    ctx_.interrupts = &NoInterrupts();
+    ctx_.request.interrupts = &NoInterrupts();
     return InterruptedReadingTest::ListWhole();
   }
   // The names of d that the cache knows to be there.
@@ -8854,7 +8854,7 @@ TEST_F(InterruptedInTurnTest, APartNotRecordedIsRecordedLater) {
 // So too where one request reads all the parts, none of which it may record.
 TEST_F(InterruptedInTurnTest, AWholeReadingNotRecordedIsReadAgain) {
   BuildInTurn();
-  ctx_.interrupts = &NoInterrupts();
+  ctx_.request.interrupts = &NoInterrupts();
   EXPECT_EQ(ErrnoOf(ListAmidAChange().status()), EAGAIN);
   EXPECT_EQ(reads_.count, kReads);
   EXPECT_THAT(Known(), IsEmpty());
@@ -8865,7 +8865,7 @@ TEST_F(InterruptedInTurnTest, AWholeReadingNotRecordedIsReadAgain) {
 // A name of an early part that cannot be probed does not end the reading.
 TEST_F(InterruptedInTurnTest, AFailedProbeLeavesTheRestRead) {
   BuildInTurn();
-  ctx_.interrupts = &NoInterrupts();
+  ctx_.request.interrupts = &NoInterrupts();
   NameToHandleFailure() = EIO;
   EXPECT_THAT(List(d_, false), IsOk());
   EXPECT_EQ(NameToHandleFailure(), 0);
@@ -8880,7 +8880,7 @@ TEST_F(InterruptedInTurnTest, ARecordedNameThatGoesStaysGone) {
   InterruptAtProbe(kProbes);
   std::vector<std::string> known = Known();
   ASSERT_THAT(known, ::testing::SizeIs(kProbes));
-  ctx_.interrupts = &NoInterrupts();
+  ctx_.request.interrupts = &NoInterrupts();
   KnowAbsent("renamed");
   EXPECT_EQ(Unlink(d_, known[0]).error, 0);
   EXPECT_EQ(Rename(d_, known[1], d_, "renamed").error, 0);
@@ -8901,7 +8901,7 @@ TEST_F(InterruptedInTurnTest, ARemovalThatLeavesTheClientsNameEndsIt) {
   InterruptAtProbe(kProbes);
   std::vector<std::string> known = Known();
   ASSERT_THAT(known, ::testing::SizeIs(kProbes));
-  ctx_.interrupts = &NoInterrupts();
+  ctx_.request.interrupts = &NoInterrupts();
   // As the client's rename and its removal of the file.
   ASSERT_THAT(BackingLinkat(DirFd::Cwd(), Path(absl::StrCat("d/", known[0])),
                             DirFd::Cwd(), Path("d/.nfs01"), 0),
@@ -8964,7 +8964,7 @@ TEST_F(DirCacheFSTest, ReaddirInterruptedAtItsParentRepliesTheEntriesBefore) {
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
   ASSERT_THAT(List(d, false), IsOk());
   FakeInterrupts interrupts;
-  ctx_.interrupts = &interrupts;
+  ctx_.request.interrupts = &interrupts;
   interrupts.at = 1;
   // d's own dentry unknown, so ParentOf must read the backing filesystem.
   ASSERT_THAT(MarkUnknown(ctx_, kRootInode, {{"d"}}), IsOk());
@@ -8973,7 +8973,7 @@ TEST_F(DirCacheFSTest, ReaddirInterruptedAtItsParentRepliesTheEntriesBefore) {
   interrupts.at = 0;
   EXPECT_THAT(List(d, false),
               IsOkAndHolds(::testing::ElementsAre(".", "..", "f")));
-  ctx_.interrupts = &NoInterrupts();
+  ctx_.request.interrupts = &NoInterrupts();
 }
 
 // A READDIRPLUS refreshes its first entry whatever comes (the kernel's
@@ -8989,7 +8989,7 @@ TEST_F(DirCacheFSTest, ReaddirplusRefreshesItsFirstEntryAndStopsAtALaterOne) {
   ASSERT_THAT(List(d, false), IsOk());
   ASSERT_OK_AND_ASSIGN(InodeId f, Id("f", d));
   FakeInterrupts interrupts;
-  ctx_.interrupts = &interrupts;
+  ctx_.request.interrupts = &interrupts;
   interrupts.at = 1;
   ASSERT_THAT(MarkAttrsUnknown(ctx_, d), IsOk());
   ASSERT_THAT(MarkAttrsUnknown(ctx_, f), IsOk());
@@ -9002,7 +9002,7 @@ TEST_F(DirCacheFSTest, ReaddirplusRefreshesItsFirstEntryAndStopsAtALaterOne) {
   interrupts.at = 0;
   EXPECT_THAT(List(d, true),
               IsOkAndHolds(::testing::ElementsAre(".", "..", "f")));
-  ctx_.interrupts = &NoInterrupts();
+  ctx_.request.interrupts = &NoInterrupts();
 }
 
 // A listing resumed at "..", interrupted from the start: ".." first,
@@ -9016,7 +9016,7 @@ TEST_F(DirCacheFSTest, ListingFromDotDotBuildsItsFirstEntry) {
   ASSERT_THAT(List(d, false), IsOk());
   ASSERT_OK_AND_ASSIGN(InodeId f, Id("f", d));
   FakeInterrupts interrupts;
-  ctx_.interrupts = &interrupts;
+  ctx_.request.interrupts = &interrupts;
   interrupts.at = 1;
   // d's own dentry and f's attributes unknown.
   ASSERT_THAT(MarkUnknown(ctx_, kRootInode, {{"d"}}), IsOk());
@@ -9026,7 +9026,7 @@ TEST_F(DirCacheFSTest, ListingFromDotDotBuildsItsFirstEntry) {
   interrupts.checkpoints = 0;
   EXPECT_THAT(List(d, true, /*offset=*/1),
               IsOkAndHolds(::testing::ElementsAre("..")));
-  ctx_.interrupts = &NoInterrupts();
+  ctx_.request.interrupts = &NoInterrupts();
 }
 
 // A listing's first entry whose refresh fails with EINTR of its own (a
@@ -9188,7 +9188,7 @@ TEST_F(DirCacheFSTest, AnInterruptedRequestRefreshesWhatItNeeds) {
   ASSERT_EQ(mp.error, 0);
   InodeId stub = static_cast<InodeId>(mp_entry.nodeid);
   FakeInterrupts interrupts;
-  ctx_.interrupts = &interrupts;
+  ctx_.request.interrupts = &interrupts;
   interrupts.at = 1;
   CountBackingCalls opens("open_by_handle_at");
   observers_->Add(&opens);
@@ -9210,7 +9210,7 @@ TEST_F(DirCacheFSTest, AnInterruptedRequestRefreshesWhatItNeeds) {
     EXPECT_TRUE(attr.valid) << what;
   }
   observers_->Remove(&opens);
-  ctx_.interrupts = &NoInterrupts();
+  ctx_.request.interrupts = &NoInterrupts();
 }
 
 // Interrupted once its syscall has run (here: during its phase 3), a
@@ -9220,7 +9220,7 @@ TEST_F(DirCacheFSTest, MutationInterruptedAfterItsSyscallCompletes) {
   Start();
   ASSERT_THAT(List(kRootInode, false), IsOk());  // f cached, no lookup.
   FakeInterrupts interrupts;
-  ctx_.interrupts = &interrupts;
+  ctx_.request.interrupts = &interrupts;
   StartTrace();
   // The first open by handle comes after the interruption point: the backing
   // unlink's or phase 3's.
@@ -9230,7 +9230,7 @@ TEST_F(DirCacheFSTest, MutationInterruptedAfterItsSyscallCompletes) {
   EXPECT_THAT(BackingFstatat(DirFd::Cwd(), Path("f")).status(),
               ::absl_testing::StatusIs(absl::StatusCode::kNotFound));
   EXPECT_EQ(Cached(kRootInode, "f").first, LookupResult::Kind::kNegative);
-  ctx_.interrupts = &NoInterrupts();
+  ctx_.request.interrupts = &NoInterrupts();
 }
 
 // A readdir of an uncached directory interrupted at its population's first
@@ -9244,11 +9244,11 @@ TEST_F(DirCacheFSTest, TraceScenarioInterruptedListing) {
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
   FakeInterrupts interrupts;
-  ctx_.interrupts = &interrupts;
+  ctx_.request.interrupts = &interrupts;
   StartTrace();
   interrupts.at = 1;
   List(d, false).status().IgnoreError();
-  ctx_.interrupts = &NoInterrupts();
+  ctx_.request.interrupts = &NoInterrupts();
 }
 
 // End to end: the kernel's FUSE_INTERRUPT for the request being served,
@@ -9260,7 +9260,7 @@ TEST_F(DirCacheFSTest, ForgedFuseInterruptStopsAPopulation) {
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
   SessionLoop &loop = LoopFor(se_);
-  ctx_.interrupts = &loop;
+  ctx_.request.interrupts = &loop;
   // (Not traced: the trace spec's initial states range over every subset of
   // the names, 2^200 here.)
   // The readdir about to be sent is next_unique_; its caller is
@@ -9273,7 +9273,7 @@ TEST_F(DirCacheFSTest, ForgedFuseInterruptStopsAPopulation) {
   EXPECT_TRUE(KernelReadsEmpty());
   // Not interrupted: served.
   EXPECT_THAT(List(d, false), IsOk());
-  ctx_.interrupts = &NoInterrupts();
+  ctx_.request.interrupts = &NoInterrupts();
 }
 
 // default_permissions is required (dcfs(8), "Flags"): a DirCacheFS whose
@@ -9706,7 +9706,7 @@ TEST_F(DirCacheFSTest, AnInterruptedFailureIsReplied) {
   Start();
   ASSERT_THAT(List(kRootInode, false), IsOk());
   FakeInterrupts interrupts;
-  ctx_.interrupts = &interrupts;
+  ctx_.request.interrupts = &interrupts;
   interrupts.at = 1;
   StartTrace();
   EXPECT_EQ(Mkdir(kRootInode, "a").first.error, -EEXIST);
@@ -9715,7 +9715,7 @@ TEST_F(DirCacheFSTest, AnInterruptedFailureIsReplied) {
             -EEXIST);
   EXPECT_EQ(Cached(kRootInode, "a").first, LookupResult::Kind::kFound);
   EXPECT_EQ(Cached(kRootInode, "b").first, LookupResult::Kind::kFound);
-  ctx_.interrupts = &NoInterrupts();
+  ctx_.request.interrupts = &NoInterrupts();
 }
 
 // What an interruption point drains besides the interrupt: the first other
@@ -9727,7 +9727,7 @@ TEST_F(DirCacheFSTest, DrainedRequestIsServedAfterTheInterruptedOne) {
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
   SessionLoop &loop = LoopFor(se_);
-  ctx_.interrupts = &loop;
+  ctx_.request.interrupts = &loop;
   UniqueRecorder recorder;
   observers_->Add(&recorder);
   const uint64_t readdir = NextUnique();
@@ -9744,7 +9744,7 @@ TEST_F(DirCacheFSTest, DrainedRequestIsServedAfterTheInterruptedOne) {
   // publishes it), which the serve's end takes back.
   EXPECT_THAT(List(d, false), IsOkAndHolds(Not(IsEmpty())));
   EXPECT_THAT(recorder.begun, ::testing::Contains(readdir));
-  EXPECT_EQ(ctx_.request_unique, 0);
+  EXPECT_EQ(ctx_.request.unique, 0);
   // The interrupt and the first GETATTR were read; the second was not.
   EXPECT_EQ(KernelReadsLeft(), 1u);
   EXPECT_EQ(TakeReply(first).error, -EIO);  // not served yet
@@ -9756,9 +9756,9 @@ TEST_F(DirCacheFSTest, DrainedRequestIsServedAfterTheInterruptedOne) {
   EXPECT_EQ(TakeReply(second).error, 0);
   // Each queued request began under its own unique, and none is left over.
   EXPECT_THAT(recorder.begun, ::testing::IsSupersetOf({first, second}));
-  EXPECT_EQ(ctx_.request_unique, 0);
+  EXPECT_EQ(ctx_.request.unique, 0);
   observers_->Remove(&recorder);
-  ctx_.interrupts = &NoInterrupts();
+  ctx_.request.interrupts = &NoInterrupts();
 }
 
 // A request that changes something, or makes a change durable, is carried out
@@ -9952,13 +9952,13 @@ TEST_P(InterruptedChangeTest, IsCarriedOutThoughInterrupted) {
   }
   ASSERT_THAT(SyncWhole(ctx_), IsOk());  // A sync point: all clean.
   FakeInterrupts interrupts;
-  ctx_.interrupts = &interrupts;
+  ctx_.request.interrupts = &interrupts;
   interrupts.at = 1;
   EXPECT_THAT(c.send(*this, f, fh, fh2).error, ::testing::Ge(0));
   EXPECT_EQ(interrupts.checkpoints, 0);
   EXPECT_TRUE(ctx_.fills.inflight.empty());
   EXPECT_FALSE(ctx_.db.InTransaction());
-  ctx_.interrupts = &NoInterrupts();
+  ctx_.request.interrupts = &NoInterrupts();
   ExpectHappened(c.name);
 }
 
@@ -10033,12 +10033,12 @@ TEST_F(FailedMakeTest, AnInterruptedLookFindsTheName) {
     SCOPED_TRACE(make.name);
     InterruptAfterFailedMake maker(Path(make.name));
     observers_->Add(&maker);
-    ctx_.interrupts = &maker.interrupts;
+    ctx_.request.interrupts = &maker.interrupts;
     EXPECT_EQ(Ask(make), -ESTALE);
     EXPECT_EQ(maker.syscalls, 1);
     EXPECT_EQ(LookupError(make.name), -make.error);
     ExpectFound(make.name);
-    ctx_.interrupts = &NoInterrupts();
+    ctx_.request.interrupts = &NoInterrupts();
     observers_->Remove(&maker);
   }
 }
@@ -10049,11 +10049,11 @@ TEST_F(FailedMakeTest, AnInterruptedLookFindsASymlink) {
   ASSERT_THAT(BackingSymlinkat("target", DirFd::Cwd(), Path("link")), IsOk());
   InterruptAfterFailedMake maker(Path("target"));
   observers_->Add(&maker);
-  ctx_.interrupts = &maker.interrupts;
+  ctx_.request.interrupts = &maker.interrupts;
   EXPECT_EQ(Ask(Creat("link"), /*uid=*/0), -ESTALE);
   EXPECT_EQ(LookupError("link"), 0);
   ExpectFound("link");
-  ctx_.interrupts = &NoInterrupts();
+  ctx_.request.interrupts = &NoInterrupts();
   observers_->Remove(&maker);
 }
 
@@ -10088,13 +10088,13 @@ class InterruptRun : public DirCacheFSTest {
     MakeTree(scenario);
     Start();
     Prepare(scenario);
-    ctx_.interrupts = &sweep_.interrupts;
+    ctx_.request.interrupts = &sweep_.interrupts;
     observers_->Add(&sweep_);
   }
 
   void End() {
     observers_->Remove(&sweep_);
-    ctx_.interrupts = &NoInterrupts();
+    ctx_.request.interrupts = &NoInterrupts();
     TearDown();
   }
 

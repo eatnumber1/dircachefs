@@ -315,6 +315,30 @@ class RemovedIdentities {
   std::vector<int64_t> reinstated_;
 };
 
+// What belongs to one request, and not to the cache. Context has that of the
+// request that runs now.
+struct RequestState {
+  // The `unique` of the FUSE request, 0 outside one (the join key of the
+  // kernel's trace: docs/plan/notes/kernel-tracing-2026-10-31.md, "The join:
+  // dcfs's events carry `unique`, nodeid and names"). SessionLoop::ServeMessage
+  // writes the header's around each message it serves, and fuse_dispatch.cc's
+  // Serve, Forget and ForgetMulti read it into the request they begin.
+  uint64_t unique = 0;
+  // Whether the request was interrupted (fusewire/interrupts.h): SessionLoop in
+  // the daemon, never in unit tests unless they set one. Never null; not owned.
+  Interrupts *absl_nonnull interrupts = &NoInterrupts();
+  // How often it reached the backing filesystem, and the first such call: for
+  // its `--v=1` line, for the INFO line about the first backing access after an
+  // idle period (fuse_dispatch.cc, which begins each request with none), and
+  // for DirCacheFS::OwnerMayShowOtherwise.
+  // `first_backing_call` is a view of the string literal each BackingCall site
+  // passes, so it is safe to keep. `first_backing_at` is the clock then (the
+  // idle line's time), read only for a request's first call.
+  uint64_t backing_calls = 0;
+  std::string_view first_backing_call = {};
+  ClockReading first_backing_at = absl::InfinitePast();
+};
+
 // Everything a dcfs operation may touch, passed explicitly as the first
 // argument of every cache/backing-layer call instead of living in globals.
 // Keeping it explicit means there is exactly one place per thread (later:
@@ -502,21 +526,12 @@ struct Context {
   // production; trace validation's recorder in the testonly builds. Never
   // null; not owned.
   ProtocolEvents *absl_nonnull events = &NoProtocolEvents();
-  // Whether the request being served was interrupted (fusewire/interrupts.h):
-  // SessionLoop in the daemon, never in unit tests unless they set one.
-  // Never null; not owned.
-  Interrupts *absl_nonnull interrupts = &NoInterrupts();
+  // Of the request that runs now, or of none.
+  RequestState request = {};
   // The kernel's FUSE caches, for the attributes it keeps after a file
   // attribute set (fusewire/kernel_cache.h): SessionLoop in the daemon, never
   // in unit tests unless they set one. Never null; not owned.
   KernelCache *absl_nonnull kernel_cache = &NoKernelCache();
-  // The `unique` of the FUSE request being served, 0 outside one (the join
-  // key of the kernel's trace: docs/plan/notes/kernel-tracing-2026-10-31.md,
-  // "The join: dcfs's events carry `unique`, nodeid and names").
-  // SessionLoop::ServeMessage writes the header's around each message it
-  // serves, and fuse_dispatch.cc's Serve, Forget and ForgetMulti read it
-  // into the request they begin.
-  uint64_t request_unique = 0;
   // The time, for every decision by it (the periodic sync point, relatime at a
   // listing or readlink): in tests an absl::SimulatedClock's. Production code
   // reads it nowhere else (tools/banned_symbols.txt).
@@ -528,23 +543,15 @@ struct Context {
   absl::Time last_uncached_warning = absl::InfinitePast();
   // The same of MayWarnUnread.
   absl::Time last_unread_warning = absl::InfinitePast();
-  // How often a request reached the backing filesystem so far (each
-  // ProtocolEvents::BackingCall site), and the first such call since
-  // `first_backing_call` was last cleared. The request handler
-  // (fuse_dispatch.cc) reads the difference around a request for its
-  // `--v=1` line and for the INFO line about the first backing access after
-  // an idle period.
-  // `first_backing_call` is a view of the string literal each BackingCall
-  // site passes, so it is safe to keep. `first_backing_at` is the clock then
-  // (the idle line's time), read only for a request's first call.
+  // How often the backing filesystem was reached so far, in a request or not
+  // (each ProtocolEvents::BackingCall site).
   uint64_t backing_calls = 0;
-  std::string_view first_backing_call = {};
-  ClockReading first_backing_at = absl::InfinitePast();
   void NoteBackingCall(std::string_view what) {
     ++backing_calls;
-    if (first_backing_call.empty()) {
-      first_backing_call = what;
-      first_backing_at = now();
+    ++request.backing_calls;
+    if (request.first_backing_call.empty()) {
+      request.first_backing_call = what;
+      request.first_backing_at = now();
     }
   }
 };

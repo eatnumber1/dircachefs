@@ -3725,7 +3725,7 @@ TEST_F(UnrecordableStampTest, AListingWhoseRowCannotBeReadIsServed) {
   // The listing reads the row before, and the stamp begins with the clock. (So
   // does a request, which has made no backing call yet.)
   ctx_.now = [this]() -> ClockReading {
-    if (ctx_.first_backing_call.empty()) return clock_.TimeNow();
+    if (ctx_.request.first_backing_call.empty()) return clock_.TimeNow();
     EXPECT_THAT(db_.Exec(absl::StrCat(
                     "UPDATE inodes SET atime_ns = 2000000000 WHERE id = ", d_)),
                 IsOk());

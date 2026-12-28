@@ -23277,15 +23277,15 @@ DISPATCH_PLANTS = {
         (
             "an_answer_not_counted",
             "not-one-answer-counted",
-            "    fs.spinups().Answered(request, ctx.backing_calls != backing_before, errnum,\n" +
+            "    fs.spinups().Answered(request, ctx.request.backing_calls != 0, errnum,\n" +
             "                          arrived);\n",
             "    static_cast<void>(errnum);\n",
         ),
         (
             "a_failure_counted_as_answered",
             "counted-another-errno",
-            "ctx.backing_calls != backing_before, errnum,",
-            "ctx.backing_calls != backing_before, 0,",
+            "ctx.request.backing_calls != 0, errnum,",
+            "ctx.request.backing_calls != 0, 0,",
         ),
         (
             "lookup_is_unlink",
@@ -23358,14 +23358,14 @@ DISPATCH_PLANTS = {
         (
             "the_kernels_unique_for_ours",
             "told-another-unique",
-            "request.unique = ctx.request_unique;",
+            "request.unique = ctx.request.unique;",
             "request.unique = in.request.header.unique;",
         ),
         (
             "interrupts_by_our_unique",
             "interrupts-of-another",
             "Begin(in.request.header.unique,",
-            "Begin(ctx.request_unique,",
+            "Begin(ctx.request.unique,",
         ),
         (
             "interrupts_of_no_caller",
@@ -23376,7 +23376,7 @@ DISPATCH_PLANTS = {
         (
             "no_end_of_the_interrupts",
             "not-one-frame",
-            "  ctx.interrupts->End();\n",
+            "  ctx.request.interrupts->End();\n",
             "",
         ),
         (
@@ -23419,9 +23419,9 @@ DISPATCH_PLANTS = {
         (
             "an_end_without_its_unique",
             "told-another-unique",
-            "  ctx.interrupts->End();\n" +
+            "  ctx.request.interrupts->End();\n" +
             "  ctx.events->CheckRequestEnd(ctx, fs.bookkeeping(), request);",
-            "  ctx.interrupts->End();\n" +
+            "  ctx.request.interrupts->End();\n" +
             "  ctx.events->CheckRequestEnd(ctx, fs.bookkeeping(), unnumbered);",
         ),
         (
@@ -23482,7 +23482,7 @@ DISPATCH_PLANTS = {
             "a_forget_can_be_interrupted",
             "a-frame-of-a-forget",
             "  fs.Forget(fr, in.node(), r.nlookup);\n",
-            "  ctx.interrupts->Begin(in.request.header.unique, 0);\n" +
+            "  ctx.request.interrupts->Begin(in.request.header.unique, 0);\n" +
             "  fs.Forget(fr, in.node(), r.nlookup);\n",
         ),
         (
