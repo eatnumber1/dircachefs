@@ -26,18 +26,26 @@ namespace dcfs {
 
 // The schema version this build of dcfs creates, one up at each change of
 // schema.sql, which needs a step once a release has the version before it
-// (kSchemaSteps). Of late: v14 mount_id, dirty.carried; v15 dirty.reason,
-// held_inodes.written, xattrs.recorded; v16 dirty.needs; v17 source_identity
-// (v18: its kind); v19 removing_only_link, `kept_rows`; v20 dirty.needs's
-// failed, dirty.untold; v21 closed_mountpoints; v22 source_id_map; v23
-// dirty.fuse_gen, unnamed_rows, and nodeids and generations of the backing's
-// (BackingFilesystem::handle_format); v24 the mark beside the database
-// (kFirstWithMark).
-inline constexpr int kSchemaVersion = 24;
+// (kSchemaSteps). Of late: v17 source_identity (v18: its kind); v19
+// removing_only_link, `kept_rows`; v20 dirty.needs's failed, dirty.untold; v21
+// closed_mountpoints; v22 source_id_map; v23 dirty.fuse_gen, unnamed_rows, and
+// nodeids and generations of the backing's (BackingFilesystem::handle_format);
+// v24 the mark beside the database (kFirstWithMark); v25 the notes of hidden
+// names (kTablesOfNotes).
+inline constexpr int kSchemaVersion = 25;
 
 // The first schema whose caches have a CacheMark: only of one of those does its
 // absence say anything.
 inline constexpr int kFirstWithMark = 24;
+
+// The first schema with the notes of hidden names.
+inline constexpr int kFirstWithNotes = 25;
+
+// The tables of dcfs/hidden_name_notes.h, which say of the backing filesystem
+// what nothing else does: a cold cache takes them over from the one it
+// replaces.
+inline constexpr std::array<std::string_view, 4> kTablesOfNotes = {
+    "hidden_name_key", "noted_directories", "taken_name", "late_objects"};
 
 // What makes a database of schema version `from` one of `from` + 1.
 struct SchemaStep {
@@ -62,7 +70,7 @@ struct SchemaStep {
 // gives_derived_nodeids, so it cannot rebuild a table that others refer to the
 // plain way: DROP TABLE deletes the rows first, and the deletion of `inodes`'s
 // takes every name and xattr along.
-inline constexpr std::array<SchemaStep, 3> kSchemaSteps = {{
+inline constexpr std::array<SchemaStep, 4> kSchemaSteps = {{
     {.from = 21,
      .sql = "ALTER TABLE cache_state ADD COLUMN source_id_map TEXT"},
     {.from = 22,
@@ -79,6 +87,31 @@ inline constexpr std::array<SchemaStep, 3> kSchemaSteps = {{
      .gives_derived_nodeids = true},
     // Nothing in the database: Migrate makes the mark first.
     {.from = 23, .sql = ""},
+    {.from = 24,
+     .sql = "ALTER TABLE cache_state ADD COLUMN missed_boot_id TEXT;"
+            "CREATE TABLE hidden_name_key ("
+            "id INTEGER PRIMARY KEY CHECK (id = 1), "
+            "key BLOB NOT NULL) STRICT;"
+            "CREATE TABLE noted_directories ("
+            "seq INTEGER PRIMARY KEY, "
+            "handle_type INTEGER NOT NULL, "
+            "handle BLOB NOT NULL, "
+            "boot_id TEXT NOT NULL, "
+            "connection INTEGER NOT NULL, "
+            "UNIQUE (handle_type, handle, boot_id, connection)) STRICT;"
+            "CREATE TABLE taken_name ("
+            "id INTEGER PRIMARY KEY CHECK (id = 1), "
+            "handle_type INTEGER NOT NULL, "
+            "handle BLOB NOT NULL, "
+            "name BLOB NOT NULL, "
+            "hidden_name BLOB NOT NULL) STRICT;"
+            "CREATE TABLE late_objects ("
+            "handle_type INTEGER NOT NULL, "
+            "handle BLOB NOT NULL, "
+            "ino INTEGER NOT NULL, "
+            "changed INTEGER NOT NULL CHECK (changed IN (0, 1)), "
+            "boot_id TEXT NOT NULL, "
+            "PRIMARY KEY (handle_type, handle)) STRICT"},
 }};
 
 // Whether `steps` go one version at a time and end at `version`.
@@ -215,15 +248,14 @@ absl::Status RefuseDamagedDatabase(std::string_view cache_db,
                                    const absl::Status &status);
 
 // Creates the cache in `db` for `root`, or finds that it is `root`'s and can be
-// served; a start does this first (migrate.cc has why). An existing database is
-// only read until then, and a refused one is left as it was, its write-ahead
-// log too. FailedPrecondition, naming the file and the way out, if it holds
-// what no mount can be served over (a schema of a later build,
-// RefuseDamagedDatabase) or is another filesystem's or directory's; what says
-// so is in docs/design.md, "Whose cache it is". Then a cache of an older schema
-// that is kept (IsKept) takes the steps to this build's. One that is not, or
-// one on NFS with nothing to compare, is replaced with a cold one if
-// `facts.may_start_cold`. A cache of no schema with a mark gets `facts.mark`.
+// served; a start does this first. Until then a database is only read, and a
+// refused one stays as it was. FailedPrecondition, naming the file and the way
+// out, if it holds what no mount can be served over (RefuseDamagedDatabase), or
+// is another filesystem's or directory's (docs/design.md, "Whose cache it is").
+// A cache of an older schema that is kept (IsKept) takes the steps to this
+// build's. One that is not, or one on NFS with nothing to compare, is replaced
+// with a cold one if `facts.may_start_cold`, which keeps kTablesOfNotes. A
+// cache of no schema with a mark gets `facts.mark`.
 absl::Status Migrate(sqlite3::Connection &db, const RootIdentity &root,
                      const StartFacts &facts = {});
 

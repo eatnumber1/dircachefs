@@ -289,9 +289,18 @@ cases differ from the NFS mount or from a local filesystem:
 - **Names that stay.** If the server exports SOURCE with `subtree_check`, a
   file's handle depends on its directory, so a later run does not know a name
   that was moved to the directory above, and it stays there as an ordinary file.
-  The names also stay, as ordinary files that programs see, if the database
-  beside the cache that has their key is deleted. You can remove them once no
-  program has the files.
+  The names also stay, as ordinary files that programs see, if the cache
+  database is deleted (below). You can remove them once no program has the
+  files.
+
+**Do not delete the cache of an NFS source after dcfs was killed.** Restart the
+machine, and mount and unmount dcfs once more: that start finishes what the kill
+cut off, and nothing else than the cache says what that is. If you delete the
+cache before, a removed file that a program still had is an ordinary one from
+then on, named `.dcfs-removed-...`. A file that was being replaced may have only
+such a name, and none has the name that it had: rename it back. And until the
+machine is restarted, `stat` may show a file that dcfs was changing as it was
+before the change. (`fsck.dcfs -y` deletes a cache that is corrupt.)
 
 **Do not delete the cache of an NFS source while NFS clients have dcfs's own
 mount.** An NFS file handle has up to 128 bytes, which does not fit in the node

@@ -187,3 +187,13 @@ SELECT id FROM inodes ORDER BY backing_ino
 
 SELECT connection FROM held_mounts ORDER BY connection
 | Startup lists the FUSE connections of this cache's runs (F1630), a few.
+
+SELECT handle_type, handle, boot_id, connection FROM noted_directories ORDER BY
+seq
+| A start on NFS lists the directories with noted hidden names, in key order.
+
+SELECT handle_type, handle, ino, changed FROM late_objects ORDER BY ino
+| A start on NFS lists the objects a late request can change, a few.
+
+DELETE FROM late_objects WHERE boot_id <> ?
+| A start on NFS after a reboot forgets the same few objects, all of them.

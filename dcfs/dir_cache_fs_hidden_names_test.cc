@@ -959,9 +959,9 @@ TEST_F(DirCacheFSTest, ANoteOfAHiddenNameHasTheRunsConnection) {
                   Field(&NotedDirectory::connection, kConnection))));
 }
 
-// Where the notes' disk fails, dcfs stops, as when the cache's does
-// (SessionLoop::SetEndCheck).
-TEST_F(DirCacheFSTest, AFailureOfTheNotesDiskIsOneOfTheCaches) {
+// A file that has another name gets no hidden name where that cannot be noted:
+// nothing would say after a crash that the hidden one counts for no program.
+TEST_F(DirCacheFSTest, AFileWithAnotherNameIsNotHiddenWhereItCannotBeNoted) {
   for (std::string_view name : {"file", "replaced"}) {
     WriteFile(Path(name));
     ASSERT_THAT(BackingLinkat(DirFd::Cwd(), Path(name), DirFd::Cwd(),
@@ -975,17 +975,11 @@ TEST_F(DirCacheFSTest, AFailureOfTheNotesDiskIsOneOfTheCaches) {
     InodeId id = static_cast<InodeId>(Lookup(kRootInode, name).second.nodeid);
     ASSERT_EQ(Open(id, O_RDONLY).first.error, 0);
   }
-  EXPECT_THAT(fs_->CacheFailure(), IsOk());
-  ASSERT_OK_AND_ASSIGN(
-      struct statx wal,
-      BackingStatx(DirFd::Cwd(), absl::StrCat(DbPath(), ".names-wal"), 0,
-                   STATX_INO));
-  FsyncFailsFor() = wal.stx_ino;
+  ASSERT_THAT(db_.Exec("ALTER TABLE noted_directories RENAME TO away"), IsOk());
   EXPECT_EQ(Unlink(kRootInode, "file").error, 0);
   EXPECT_EQ(Rename(kRootInode, "new", kRootInode, "replaced").error, 0);
-  FsyncFailsFor() = 0;
   EXPECT_THAT(HiddenIn(source_), IsOkAndHolds(IsEmpty()));
-  EXPECT_THAT(fs_->CacheFailure(), Not(IsOk()));
+  ASSERT_THAT(db_.Exec("ALTER TABLE away RENAME TO noted_directories"), IsOk());
 }
 
 // While the server does not give back a name that dcfs took, what needs the

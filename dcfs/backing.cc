@@ -7015,9 +7015,7 @@ absl::Status Startup(Context &ctx, FileDescriptor source_fd,
   ctx.source_read_only_at_start = (vfs.f_flag & ST_RDONLY) != 0;
   if (ctx.hidden_files.has_value()) {
     // Before StartRun has the cache say that its last run was on this boot.
-    ASSIGN_OR_RETURN(std::optional<std::string> cache_boot_id,
-                     GetBootId(ctx.db));
-    RETURN_IF_ERROR(ctx.hidden_files->BeginRun(std::move(cache_boot_id)));
+    RETURN_IF_ERROR(ctx.hidden_files->BeginRun());
   }
   ASSIGN_OR_RETURN(RowsToRecover rows,
                    StartRun(ctx, boot_id, mount_id, dead_connection_lives));

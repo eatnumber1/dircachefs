@@ -15,19 +15,19 @@
 plain | ls-sigint-reads | count | 136
 plain | find-sigkill-reads | count | 140
 plain | full-listing-reads | count | 1391
-plain | disk0-read | runs | 448
-plain | disk0-read | bytes | 9421824
+plain | disk0-read | runs | 335
+plain | disk0-read | bytes | 9810944
 plain | disk1-read | runs | 456
 plain | disk1-read | bytes | 7292928
 plain | disk0-write | runs | 79
-plain | disk0-write | bytes | 15228928
+plain | disk0-write | bytes | 15278080
 plain | disk0-flush | runs | 43
 plain | disk0-flush | bytes | 0
 plain | disk1-write | runs | 1324
 plain | disk1-write | bytes | 198537216
 plain | disk1-flush | runs | 51
 plain | disk1-flush | bytes | 0
-plain | clock-at-end | ns | 1700000008835166827
+plain | clock-at-end | ns | 1700000008715166827
 plain | rng-at-end | hash | 4896198409725199512
 
 # Upper bounds, in the plain build: the backing disk's runs (disk 1, vdb)
@@ -47,12 +47,12 @@ cost | daemon | io_backing_resize_calls | 0
 cost | daemon | io_backing_sync_calls | 2
 cost | daemon | io_backing_write_bytes | 0
 cost | daemon | io_backing_write_calls | 0
-cost | daemon | io_cache_read_bytes | 26267756
-cost | daemon | io_cache_read_calls | 6415
+cost | daemon | io_cache_read_bytes | 26292332
+cost | daemon | io_cache_read_calls | 6421
 cost | daemon | io_cache_resize_calls | 2
 cost | daemon | io_cache_sync_calls | 9
-cost | daemon | io_cache_write_bytes | 14671660
-cost | daemon | io_cache_write_calls | 5589
+cost | daemon | io_cache_write_bytes | 14720956
+cost | daemon | io_cache_write_calls | 5607
 cost | daemon | requests_GETATTR | 1
 cost | daemon | requests_LOOKUP | 9
 cost | daemon | requests_OPENDIR | 4

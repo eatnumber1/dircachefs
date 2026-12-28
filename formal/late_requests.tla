@@ -25,8 +25,9 @@
 (*     v6.18), and dcfs learns of the object only from the answer. So is   *)
 (*     one that this run makes, links or moves there: the old request goes *)
 (*     by the names, whatever has them once it is done.                    *)
-(*  5. The notes are not in the cache's database: they stay when that is   *)
-(*     deleted. (But rule 2 reads the cache: DeletedAfterKill.)            *)
+(*  5. The notes are in the cache's database, and stay when a start makes  *)
+(*     an empty cache by itself, which first does what rule 2 says. (Who   *)
+(*     deletes the cache deletes them too: CacheDeleted.)                  *)
 (*  6. They end with the boot. The server gives the machine no session     *)
 (*     until the requests of its earlier boot are done, and does none of   *)
 (*     them after (NfsFactsTest.ABootedClientWaitsForTheOldOnesCalls).     *)
@@ -52,8 +53,8 @@ CONSTANTS
     MaxChanges,   \* bound on changes
     MaxStarts,    \* bound on starts
     ServerWaits,  \* rule 6 holds of the server
-    DeletedAfterKill, \* the cache may be deleted between a kill and the next
-                  \* start: what would be noted goes with it
+    CacheDeleted, \* somebody deletes the cache, after a kill too: what is
+                  \* noted goes with it, and what would be
     Bugs          \* the rules left out, by name: known_bugs/late_requests_*
 
 \* Rule 1: dcfs's own changes make no mark.
@@ -70,8 +71,10 @@ BugFoundRecorded == "found_recorded" \in Bugs
 BugPutRecorded == "put_recorded" \in Bugs
 \* Or what it moves there.
 BugMovedRecorded == "moved_recorded" \in Bugs
-\* Rule 5: the notes go with the cache.
+\* Rule 5: the notes go when a start makes an empty cache.
 BugNotesInCache == "notes_in_cache" \in Bugs
+\* Or the marks go with the rows, before rule 2.
+BugMarksDropped == "marks_dropped" \in Bugs
 \* Rule 6: they last for one run.
 BugOneRun == "one_run" \in Bugs
 
@@ -247,21 +250,26 @@ Kill ==
     /\ kernel' = [o \in Objects |-> Unknown]
     /\ UNCHANGED <<server, moved, row, dirty, noted, changes, starts>>
 
-Start(boot, deleted) ==
+\* `empty`: the cache is as it was ("no"), or an empty one, which the start
+\* makes in the place of it ("start") or which has none before it ("deleted").
+Start(boot, empty) ==
     /\ run # "up" /\ starts < MaxStarts /\ starts' = starts + 1
     /\ (boot /\ ServerWaits) => late = {}
-    /\ (deleted /\ run = "killed") => DeletedAfterKill
-    /\ LET before == IF boot \/ BugOneRun \/ (deleted /\ BugNotesInCache)
+    /\ empty = "deleted" => CacheDeleted
+    /\ LET before == IF \/ boot \/ BugOneRun \/ empty = "deleted"
+                        \/ empty = "start" /\ BugNotesInCache
                      THEN [k \in {"changed", "found"} |-> {}] ELSE noted
-           changed == IF run # "killed" \/ boot \/ deleted \/ BugNotNoted
+           changed == IF \/ run # "killed" \/ boot \/ empty = "deleted"
+                         \/ empty = "start" /\ BugMarksDropped
+                         \/ BugNotNoted
                       THEN {}
                       ELSE {o \in dirty : row[o] = Unknown}
        IN noted' = [before EXCEPT !["changed"] = @ \cup changed]
     /\ row' = [o \in Objects |->
-                 IF deleted THEN None
+                 IF empty # "no" THEN None
                  ELSE IF run = "killed" /\ o \in dirty THEN Unknown
                  ELSE row[o]]
-    /\ dirty' = IF deleted THEN {} ELSE dirty
+    /\ dirty' = IF empty # "no" THEN {} ELSE dirty
     /\ run' = "up"
     /\ UNCHANGED <<server, moved, late, kernel, op, changes>>
 
@@ -270,7 +278,8 @@ Next ==
     \/ ServerDoes \/ NextRequest \/ End
     \/ (\E o \in Objects : Use(o)) \/ SyncPoint \/ LateRequest
     \/ Stop \/ Kill
-    \/ \E boot, deleted \in BOOLEAN : Start(boot, deleted)
+    \/ \E boot \in BOOLEAN, empty \in {"no", "start", "deleted"} :
+        Start(boot, empty)
 
 Spec == Init /\ [][Next]_vars
 

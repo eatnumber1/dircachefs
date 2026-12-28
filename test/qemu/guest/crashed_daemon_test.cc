@@ -471,6 +471,9 @@ TEST_F(CrashedDaemonTest, AnUpdateFromV030StartsOverAReadOnlyMount) {
   };
   ASSERT_NO_FATAL_FAILURE(serves());
   ASSERT_THAT(RunSql(cache,
+                     "DROP TABLE noted_directories; DROP TABLE taken_name;"
+                     "DROP TABLE late_objects; DROP TABLE hidden_name_key;"
+                     "ALTER TABLE cache_state DROP COLUMN missed_boot_id;"
                      "ALTER TABLE cache_state DROP COLUMN source_id_map;"
                      "ALTER TABLE cache_state DROP COLUMN unnamed_rows;"
                      "DROP TRIGGER inodes_deleted_dirty;"

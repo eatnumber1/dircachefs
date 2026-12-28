@@ -498,7 +498,6 @@ cc_library(
         "//dcfs:fuse_dispatch",
         "//dcfs:held_mounts",
         "//dcfs:hidden_files",
-        "//dcfs:hidden_name_notes",
         "//dcfs:hidden_names",
         "//dcfs:migrate",
         "//dcfs:mount_fds",
@@ -1260,6 +1259,8 @@ cc_library(
         "//dcfs:file_handle",
         "//dcfs:fsck",
         "//dcfs:fsck_source",
+        "//dcfs:hidden_name_notes",
+        "//dcfs:hidden_names",
         "//dcfs:metadata_cache",
         "//dcfs:migrate",
         "//dcfs:sql_statements",
@@ -1638,6 +1639,7 @@ cc_test(
     data = [
         "cache_facts.txt",
         "//:docs/manual.md",
+        "//:docs/nfs-source.md",
         "//tools:followup_rows",
     ],
     deps = [

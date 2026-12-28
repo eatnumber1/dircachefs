@@ -10538,11 +10538,11 @@ class FaultIteration : public DirCacheFSTest {
     }
     Start();
     if (OnNfs(workload)) {
-      ASSERT_THAT(SetBootId(db_, "boot"), IsOk());
       HideRemovedFiles();
       if (workload == kMissedRemovals) {
-        ASSERT_THAT(hidden_->BeginRun(/*cache_boot_id=*/std::nullopt), IsOk());
+        ASSERT_THAT(hidden_->BeginRun(), IsOk());
       }
+      ASSERT_THAT(SetBootId(db_, "boot"), IsOk());
       Sweep().by_path = true;
     }
     checker_->RecordViolations(true);

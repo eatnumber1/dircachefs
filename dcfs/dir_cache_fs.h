@@ -136,9 +136,7 @@ class DirCacheFS : private Bookkeeping {
   absl::StatusOr<InitChoice> Init(const InitOffer &offer);
   void Destroy();
   // The failure of the cache's storage its connection holds
-  // (sqlite3::Connection::StorageFailure), or that of the hidden names' notes
-  // beside it, without which no removal can be done as it should: OK while
-  // there is none.
+  // (sqlite3::Connection::StorageFailure): OK while there is none.
   absl::Status CacheFailure() const;
 
   // Row F1630: the FUSE connections of earlier runs of this cache that the

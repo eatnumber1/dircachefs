@@ -380,9 +380,10 @@ struct NoPin {
   std::string_view fact;
   std::string_view reason;
 };
-constexpr std::array<NoPin, 2> kNoPin = {{
+constexpr std::array<NoPin, 3> kNoPin = {{
     {.fact = "H4", .reason = "pinned by //test/qemu:wipe_fault_test"},
     {.fact = "H5", .reason = "pinned by //test/qemu:wipe_fault_test"},
+    {.fact = "H7", .reason = "the daemon refuses NFS (row F3184 owes the pin)"},
 }};
 constexpr std::array<std::string_view, 5> kPinned = {"H1", "H1b", "H2", "H3",
                                                      "H6"};

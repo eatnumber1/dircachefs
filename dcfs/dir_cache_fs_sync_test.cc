@@ -543,8 +543,13 @@ TEST_F(FullCacheTest, ACacheOfVersion23GetsTheMarkAndForgetsNothing) {
   ASSERT_NO_FATAL_FAILURE(StartWithMark());
   between_runs_ = [this] {
     ASSERT_THAT(ctx_.mark->Remove(), IsOk());
-    ASSERT_THAT(db_.Exec(absl::StrCat(
-                    "UPDATE cache_state SET schema_version = ", kLastWithout)),
+    // Without what the later steps add.
+    ASSERT_THAT(db_.ExecScript(absl::StrCat(
+                    "DROP TABLE noted_directories; DROP TABLE taken_name; "
+                    "DROP TABLE late_objects; DROP TABLE hidden_name_key; "
+                    "ALTER TABLE cache_state DROP COLUMN missed_boot_id; "
+                    "UPDATE cache_state SET schema_version = ",
+                    kLastWithout)),
                 IsOk());
     ASSERT_NO_FATAL_FAILURE(NewMark());
     ASSERT_OK_AND_ASSIGN(FileDescriptor source, OpenSource());
