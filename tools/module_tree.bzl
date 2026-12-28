@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-"""The files of another module, where a test reads them by their own names.
+"""The files of other modules, where a test reads them by their own names.
 
 `module_tree(name, srcs)` puts each file of `srcs` into the runfiles of what
 has it as data at its path in its own repository: bedrock's syscalls.h is
@@ -24,7 +24,7 @@ module_tree = rule(
     attrs = {
         "srcs": attr.label_list(
             allow_files = True,
-            doc = "Source files of one other module.",
+            doc = "Source files of other modules.",
             mandatory = True,
         ),
     },

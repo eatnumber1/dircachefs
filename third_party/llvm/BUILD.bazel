@@ -119,7 +119,7 @@ llvm_library(
 # Clang's parser, AST and CFG (clang/Analysis/CFG.h, in the overlay's
 # `analysis` library) without the Static Analyzer, for a tool, here or in
 # another module, that walks the CFG with its own transfer functions
-# (tools/fuse_extract/analysis.h). With static_analyzer's tag, so CI builds it
+# (fusewire's kernel/extract/analysis.h). With static_analyzer's tag, so CI builds it
 # only in the job that builds LLVM. Unlike static_analyzer it builds for
 # `bazel coverage` too, without instrumentation (NOT_SANITIZER_COMPATIBLE,
 # overlay.bzl): the tool's tests measure the analysis, on whose soundness the

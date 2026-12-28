@@ -124,10 +124,8 @@ std::vector<std::string> OpenProductFiles(
 CoverageRounds RoundsOf(const std::vector<std::string> &tests) {
   CoverageRounds rounds;
   for (const std::string &test : tests) {
-    bool own = absl::StartsWith(test, "//dcfs:") ||
-               absl::StartsWith(test, "//dcfs/") ||
-               absl::StartsWith(test, "//fusewire:") ||
-               absl::StartsWith(test, "//fusewire/");
+    bool own =
+        absl::StartsWith(test, "//dcfs:") || absl::StartsWith(test, "//dcfs/");
     (own ? rounds.own : rounds.others).push_back(test);
   }
   return rounds;

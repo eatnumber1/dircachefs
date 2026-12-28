@@ -134,8 +134,8 @@ TEST(CoverageGateTest, ACounterUnderflowFailsByName) {
               HasSubstr("dcfs/a.cc:863 branch 1.2 count 4294967295\n"));
 }
 
-// The 2,454,216,170 comparisons of the kernel's analysis in tools/fuse_extract
-// are a count.
+// The 2,454,216,170 comparisons of the kernel's analysis, which was here before
+// it was fusewire's, are a count.
 TEST(CoverageGateTest, ALargeRealCountPasses) {
   ASSERT_OK_AND_ASSIGN(CoverageVerdict verdict, Judge("large_count.lcov"));
   EXPECT_TRUE(verdict.passed);
@@ -160,17 +160,6 @@ TEST(CoverageGateTest, TheFirstArtifactIsThreeTimesTwoToTheThirtieth) {
 TEST(CoverageGateTest, TestsOwnSourcesDoNotCount) {
   ASSERT_OK_AND_ASSIGN(CoverageVerdict verdict, Judge("test_sources.lcov"));
   EXPECT_TRUE(verdict.passed);
-  EXPECT_THAT(verdict.report, HasSubstr("ok: lines 80.00"));
-}
-
-// The library of this repository that dcfs is built on counts with it.
-TEST(CoverageGateTest, FusewireCountsAsDcfs) {
-  constexpr std::string_view kRecord =
-      "/a.cc\nBRF:2\nBRH:1\nLF:10\nLH:8\nend_of_record\n";
-  ASSERT_OK_AND_ASSIGN(
-      CoverageVerdict verdict,
-      JudgeCoverage(absl::StrCat("SF:fusewire", kRecord), kBaseline));
-  EXPECT_TRUE(verdict.passed) << verdict.failure;
   EXPECT_THAT(verdict.report, HasSubstr("ok: lines 80.00"));
 }
 
