@@ -4,6 +4,7 @@
 
 #include <sys/types.h>
 
+#include <cstdint>
 #include <future>
 #include <memory>
 #include <string>
@@ -54,6 +55,14 @@ class HeldChange {
   // daemon `daemon` in the change, or fails when it no longer can.
   absl::Status AwaitHeld(pid_t daemon, const std::string &frozen) const;
 
+  // The same for a call that a freeze holds in the change's own process, as a
+  // write through passthrough: one on a file of the mount at `served`.
+  absl::Status AwaitClientHeld(const std::string &served) const;
+  // Returns once `requests` requests of all FUSE mounts are sent and not
+  // answered, this one's too, or fails when the change is over.
+  absl::Status AwaitQueued(int64_t requests) const;
+
+  bool Ended() const;
   // Waits for the change: "ok" or an errno's name.
   absl::StatusOr<std::string> Outcome() { return outcome_.get(); }
 

@@ -78,8 +78,7 @@ dmesg_oom_lines() {
 # snapshot DIR [atime]: one line per entry under DIR (lost+found left out),
 # sorted: "<path> <type> <size> <mode> <links>" and, for a regular file, the
 # md5sum of its contents. What two trees must agree on to be the same tree:
-# dcfs's served one and the backing filesystem's (guest/fault_freeze.sh,
-# guest/fault_recover.sh).
+# dcfs's served one and the backing filesystem's (guest/fault_recover.sh).
 #
 # With "atime" (step 23.8), also every entry's access time to the nanosecond,
 # except a directory's or a symlink's: dcfs serves files' from the backing
@@ -338,17 +337,6 @@ daemon_wakeups() {
 # (`|| exit 1`) instead of comparing 0 with 0.
 daemon_fd_count() { ls -l "/proc/${1:-$DAEMON_PID}/fd" |
 	grep -v -e "> ${DCFS_COUNTERS_FILE:-/-}\(.tmp\)\?$" | grep -c ' -> '; }
-
-# wait_exit PID...: blocks until each process has exited, on its pidfd
-# (testutil waitexit; a process that is gone already counts): an event, not a
-# poll, and no timeout of its own: a hung daemon is bounded by the test's
-# timeout (Bazel's, and run-qemu.sh's allowance from it), which says "hung" and
-# never "slow". Works for a process that is not a child, which `wait` cannot:
-# a daemon that failed to start or was killed, which umount.fuse.dcfs cannot
-# wait for.
-wait_exit() {
-	[ "$#" -eq 0 ] || testutil waitexit "$@"
-}
 
 # cell NAME CMD: runs CMD (sh -c) with a limit of $CELL_LIMIT seconds (30) as
 # a hang guard, not a verdict on time: sets CELL_OUT (its output) and CELL_RC
