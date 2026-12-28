@@ -181,6 +181,11 @@ one that asks the server waits without limit. `kill -9` does not end a program
 that waits so, in `close(2)` for one; on the NFS mount itself it does. (What the
 kernel knows without asking dcfs goes on.)
 
+**A file lock taken through dcfs does not reach the server.** It holds between
+the programs that use the dcfs mount, and no program on another machine sees it.
+On the NFS mount itself the server knows of it. dcfs needs the export to itself
+in any case.
+
 **The access time of a file read through a mapping after its last close** is
 not seen until the file is opened again: the server moves it when it sends the
 pages, and no request tells dcfs. (A local filesystem moves it at the `mmap`.)
