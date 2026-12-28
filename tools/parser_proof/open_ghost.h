@@ -34,6 +34,31 @@ struct OpenGhost {
   // Whether one failed, and whether that was the reopen of a descriptor.
   bool failed = false;
   bool reopen_failed = false;
+  // How many closes failed: each is a line of the log (bedrock's fd.cc).
+  int failed_closes = 0;
+  // What each that failed told, as it lies in memory (raw_answer.h, Inlined; 0
+  // if it did not): the last reopen (not that of an O_PATH descriptor), the
+  // registration, the last statx of a descriptor (StatFd), the removal of the
+  // cache's mark, and the drop of the kernel's attributes.
+  uintptr_t not_reopened = 0;
+  uintptr_t not_registered = 0;
+  uintptr_t unread = 0;
+  uintptr_t mark_left = 0;
+  uintptr_t undropped = 0;
+  // And the last transaction that was undone, the first step of the hold's row
+  // that failed (its read, its write or their transaction), and the last reopen
+  // of any descriptor.
+  uintptr_t undone = 0;
+  uintptr_t unheld = 0;
+  uintptr_t no_reopen = 0;
+  // How often a registration was tried.
+  int registrations = 0;
+  // How often the cache's mark was removed.
+  int marks_removed = 0;
+  // Whether a line that comes every so many seconds was let through, and how
+  // many seconds it asked for.
+  bool logs_now = false;
+  int log_every = 0;
   // How often a reopen was tried.
   int reopens = 0;
   KernelHeld kernel;
@@ -77,6 +102,8 @@ struct OpenGhost {
   int begins = 0;
   // Whether the hold's row could not be read, or a transaction failed.
   bool reconcile_failed = false;
+  // Whether the hold's row could not be written.
+  bool hold_failed = false;
 
   // The answer of the last statx of a descriptor (StatFd), and how many there
   // were.

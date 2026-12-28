@@ -99,6 +99,12 @@ RawFd OpenedWith(const RawFd &raw, int flags) {
   return raw;
 }
 
+// `failed`, of a step of the hold's row.
+absl::Status Unheld(absl::Status failed) {
+  if (g_open.unheld == 0) g_open.unheld = Inlined(failed);
+  return failed;
+}
+
 }  // namespace
 
 // NOLINTBEGIN(misc-use-internal-linkage): the linker resolves the names that
@@ -118,7 +124,14 @@ RawFd Reopen(const int &fd, int flags) {
   CheckIsOpen(fd);
   ++g_open.reopens;
   RawFd raw = NewFd("reopen");
-  if (raw.fd < 0) g_open.reopen_failed = true;
+  if (raw.fd < 0) {
+    g_open.reopen_failed = true;
+    g_open.no_reopen = raw.status;
+    // (`fd`'s, not the new one's.)
+    bool path =
+        ((g_open.kernel.path_only >> static_cast<unsigned>(fd)) & 1) != 0;
+    if (!path) g_open.not_reopened = raw.status;
+  }
   return OpenedWith(raw, flags);
 }
 // Its argument stops owning the number (bedrock/syscalls.h).
@@ -130,7 +143,10 @@ absl::Status CloseFd(int &fd) {
   g_open.kernel.fds &= ~(uint32_t{1} << static_cast<unsigned>(fd));
   g_open.kernel.path_only &= g_open.kernel.fds;
   fd = -1;
-  if (OpenFails("close")) return AnyErrno();
+  if (OpenFails("close")) {
+    ++g_open.failed_closes;
+    return AnyErrno();
+  }
   return absl::OkStatus();
 }
 
@@ -157,6 +173,7 @@ Register(const void *absl_nonnull device, const int &fd) __asm__(
     "_ZN4dcfs9BackingId8RegisterERKN7bedrock14FileDescriptorES4_");
 RawRegistration Register(const void *absl_nonnull device, const int &fd) {
   CheckIsOpen(fd);
+  ++g_open.registrations;
   // The kernel has one for an inode while that is open.
   // Pinned: FusePassthroughFactsTest.AnInodeHasOneRegistrationWhileItIsOpen
   Check(!g_open.kernel.registered, "a-second-registration");
@@ -165,6 +182,7 @@ RawRegistration Register(const void *absl_nonnull device, const int &fd) {
   raw.id = {.device = device, .value = kBackingId};
   if (Either("register")) {
     raw.status = Inlined(AnyErrno());
+    g_open.not_registered = raw.status;
   } else {
     g_open.kernel.registered = true;
   }
@@ -186,20 +204,21 @@ absl::Status OpenTransaction(sqlite3::Connection &,
                              absl::FunctionRef<absl::Status()> body,
                              sqlite3::Durability) {
   ++g_open.begins;
-  if (OpenFails("begin")) {
+  auto undone = [](const absl::Status &status) {
     g_open.reconcile_failed = true;
-    return AnyErrno();
-  }
+    g_open.undone = Inlined(status);
+    return Unheld(status);
+  };
+  if (OpenFails("begin")) return undone(AnyErrno());
   bool held = g_open.held;
   OpenGhost::Recorded recorded = g_open.recorded;
   ++g_open.transactions;
   absl::Status status = body();
   --g_open.transactions;
   if (status.ok() && !OpenFails("commit")) return status;
-  g_open.reconcile_failed = true;
   g_open.held = held;
   g_open.recorded = recorded;
-  return status.ok() ? AnyErrno() : status;
+  return undone(status.ok() ? AnyErrno() : status);
 }
 
 // What the server says of the caller's rights (DirCacheFS::AskAsCaller).
@@ -262,7 +281,10 @@ RawStatx OpenStatx(Context &, const int &fd) {
   ++g_open.statxes;
   g_open.stx = AnyStatx();
   RawStatx raw = {.status = Inlined(0), .value = g_open.stx};
-  if (Either("statx")) raw.status = Inlined(AnyErrno());
+  if (Either("statx")) {
+    raw.status = Inlined(AnyErrno());
+    g_open.unread = raw.status;
+  }
   return raw;
 }
 // NOLINTEND(misc-use-internal-linkage)
@@ -276,14 +298,17 @@ absl::Status CheckInterrupted(Context &, InterruptionPoint) {
 // Nothing, and no error, for an inode with no row.
 absl::Status HoldInode(Context &, InodeId id) {
   Check(id == g_open.id, "hold-inode");
-  if (OpenFails("hold")) return AnyErrno();
+  if (OpenFails("hold")) {
+    g_open.hold_failed = true;
+    return Unheld(AnyErrno());
+  }
   g_open.held = g_open.exists;
   return absl::OkStatus();
 }
 absl::StatusOr<bool> IsHeld(Context &, InodeId) {
   if (OpenFails("is-held")) {
     g_open.reconcile_failed = true;
-    return AnyErrno();
+    return Unheld(AnyErrno());
   }
   return g_open.held;
 }
@@ -315,7 +340,12 @@ absl::Status EndHold(Context &, InodeId) {
 absl::Status RemoveMark(void *absl_nonnull) __asm__(
     "_ZN4dcfs9CacheMark6RemoveEv");
 absl::Status RemoveMark(void *absl_nonnull) {
-  if (OpenFails("remove-mark")) return AnyErrno();
+  if (OpenFails("remove-mark")) {
+    absl::Status failed = AnyErrno();
+    g_open.mark_left = Inlined(failed);
+    return failed;
+  }
+  ++g_open.marks_removed;
   g_open.mark_gone = true;
   return absl::OkStatus();
 }
@@ -396,7 +426,11 @@ void *absl_nonnull LogChars(void *absl_nonnull message,
 // Whether a line that comes every so many seconds comes now: it reads a clock.
 bool LogNow(void *absl_nonnull state, double seconds) __asm__(
     "_ZN4absl12lts_2026081712log_internal17LogEveryNSecState9ShouldLogEd");
-bool LogNow(void *absl_nonnull, double) { return Either("log-now"); }
+bool LogNow(void *absl_nonnull, double seconds) {
+  g_open.log_every = static_cast<int>(seconds);
+  g_open.logs_now = Either("log-now");
+  return g_open.logs_now;
+}
 
 // A static of a function, made once: there is one thread.
 int GuardAcquireOnce(const uint8_t *absl_nonnull guard) __asm__(

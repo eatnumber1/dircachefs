@@ -38,6 +38,8 @@
 //   unless the reopen for it failed or there is no room;
 // - a file whose opens are ended has no open file of dcfs's left at the steps
 //   after, one of which reads it: that end may give back blocks (xfs);
+// - that the file stays open and this could not be recorded is said, once, at
+//   ERROR, and that it could not be reopened at WARNING, both with its inode;
 // - that the kernel could not be asked is said, once, and that a program has
 //   the file open is not;
 // - at the end dcfs has open the descriptors of the opens that stay, and
@@ -57,6 +59,7 @@
 // another id than this one, whose hash crux would have to follow; that each
 // stub is what its function does.
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <utility>
@@ -66,6 +69,7 @@
 #include "dcfs/open_files.h"
 #include "dcfs/protocol_events.h"
 #include "tools/parser_proof/io_ghost.h"
+#include "tools/parser_proof/log_ghost.h"
 #include "tools/parser_proof/open_file_state.h"
 #include "tools/parser_proof/open_ghost.h"
 #include "tools/parser_proof/stop_ghost.h"
@@ -94,6 +98,32 @@ struct Stop {
   uint32_t open_fds = 0;
 };
 Stop g_found;
+
+// What a stop may log of a file that is open.
+enum class Line : uint8_t { kUnrecorded, kNotReopened, kNotHeld };
+using enum Line;
+constexpr auto kLines = std::to_array<NamedLine>({
+    {.level = LogLevel::kError,
+     .begins = "Destroy: could not record that inode "},
+    {.level = LogLevel::kWarning, .begins = "Destroy: could not reopen inode "},
+    {.level = LogLevel::kWarning,
+     .begins = "Release: could not hold written inode "},
+});
+
+void CheckLog(bool held) {
+  bool unrecorded = held && (g_open.hold_failed || g_open.reconcile_failed);
+  Check(LineOf(kUnrecorded).times == (unrecorded ? 1 : 0),
+        "unrecorded-hold-not-said");
+  // The reopen of a file's descriptor, before the question who has it open or
+  // for a written file.
+  Check(LineOf(kNotReopened).times + LineOf(kNotHeld).times ==
+            (g_open.reopen_failed ? 1 : 0),
+        "failed-reopen-not-said");
+  for (Line line : {kUnrecorded, kNotReopened, kNotHeld}) {
+    Check(LineOf(line).times == 0 || LineOf(line).number == kId,
+          "line-of-another-inode");
+  }
+}
 
 void AnyStop(World &world) {
   DirCacheFS &fs = world.fs();
@@ -208,11 +238,13 @@ void Prove() {
   DirCacheFS &fs = world.fs();
   AnyStop(world);
 
+  g_log = {.named = kLines};
   fs.Destroy();
 
   SharedFd now = SharedFdOf(fs, kId);
   Check(g_stop.steps == kStepsAfter, "steps");
   CheckTheOpens(fs);
+  CheckLog(now.held);
   if (now.held) {
     bool said = UnmarkedHolds(fs).contains(kId);
     Check(g_open.held || !g_open.exists || said, "kept-without-a-row");

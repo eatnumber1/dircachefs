@@ -30,6 +30,13 @@
 //   ended, unless something failed: then a hold that is left is a written
 //   file's again. (Such a file may also be left with no row, if nobody could
 //   read that it has none.)
+// - each failure is told, once, at its level, with the error and the inode, and
+//   so is that the kernel gives back more than dcfs counted, and, with the
+//   times, that one is no time; nothing else is. (The numbers in the line of
+//   what is given back too often are not compared, and that of a refused delete
+//   of the row has no inode);
+// - that an inode has a time that is no time can be told again once the kernel
+//   has forgotten it, no sooner.
 //
 // Assumed, by reading dcfs: a written file with a row has its hold's row; a
 // removed object that has a row was named by a link (LinkRemoved) or is noted
@@ -43,8 +50,8 @@
 // names the inode again after its last lookup; a file kept for a dead
 // connection (EndWrittenHold then keeps its row); an inode that a failed last
 // release left in Context::open_files, which stays there; what else a last
-// FORGET lets go (placeholders_, walks_, bad_time_warned_,
-// Context::keeps_atime, Context::owner_is_mapped); DESTROY; another id than
+// FORGET lets go (placeholders_, walks_, Context::keeps_atime,
+// Context::owner_is_mapped); DESTROY; another id than
 // this one, whose hash crux would have to follow; that each stub is what its
 // function does.
 
@@ -53,6 +60,7 @@
 #include <optional>
 #include <utility>
 
+#include "absl/base/nullability.h"
 #include "bedrock/fd.h"
 #include "dcfs/dir_cache_fs.h"
 #include "dcfs/written_files.h"
@@ -60,6 +68,7 @@
 #include "fusewire/fuse_wire.h"
 #include "tools/parser_proof/forget_ghost.h"
 #include "tools/parser_proof/io_ghost.h"
+#include "tools/parser_proof/log_ghost.h"
 #include "tools/parser_proof/open_file_state.h"
 #include "tools/parser_proof/open_ghost.h"
 #include "tools/parser_proof/written_forgotten.h"
@@ -82,6 +91,8 @@ struct Kept {
   bool named = false;
   bool held_open = false;
   bool lost_a_name = false;
+  // That it has a time that is no time was told.
+  bool warned = false;
   // The delete of its row was refused.
   bool refused = false;
   // What its last release found.
@@ -121,6 +132,8 @@ Kept AnyKept(World &world, Before &before) {
     kept.named = by_dcfs || row_given_back;
     Assume(kept.named || !before.exists);
   }
+  kept.warned = Either("warned");
+  if (kept.warned) BadTimeWarned(fs).insert(kId);
   KeepOfARemoval(world, kept);
   if (before.written) {
     if (before.exists) Assume(before.held);
@@ -137,6 +150,67 @@ Kept AnyKept(World &world, Before &before) {
   return kept;
 }
 
+// What a FORGET may log.
+enum class Line : uint8_t {
+  kUndercount,
+  kNamedUnread,
+  kUnnamed,
+  kRowUnread,
+  kUnread,
+  kUndeleted,
+  kUnrecorded,
+};
+using enum Line;
+constexpr auto kLines = std::to_array<NamedLine>({
+    {.level = LogLevel::kError, .begins = "FORGET of "},
+    {.level = LogLevel::kError, .begins = "could not read whether inode "},
+    {.level = LogLevel::kError,
+     .begins = "inode ",
+     .says = " has a name on the backing filesystem"},
+    {.level = LogLevel::kError,
+     .begins = "could not read the cached attributes of written "},
+    {.level = LogLevel::kWarning,
+     .begins = "could not re-read the attributes of written inode "},
+    {.level = LogLevel::kError, .begins = ": the backing change happened"},
+    {.level = LogLevel::kError,
+     .begins = "could not record the attributes of "},
+});
+
+// The line is there, once and with what failed, exactly if something did.
+void CheckLine(Line line, uintptr_t status, const void *absl_nonnull check) {
+  const WrittenLine &written = LineOf(line);
+  Check(written.times == (status != 0 ? 1 : 0), check);
+  Check(status == 0 || written.status == status, "line-of-another-failure");
+}
+
+void CheckLog(const Before &before, const Kept &kept) {
+  bool undercount = kGives == Gives::kTooMany || kGives == Gives::kUncounted;
+  Check(LineOf(kUndercount).times == (undercount ? 1 : 0),
+        "undercount-not-said");
+  // A removed object that has a name again has its row looked for, and is then
+  // reconciled as a written file, if it has one.
+  bool named = before.removed && kept.named;
+  CheckLine(kNamedUnread, named ? g_forget.rows_unread[0] : 0,
+            "named-unread-not-said");
+  CheckLine(kUnnamed, g_forget.unnamed, "unnamed-not-said");
+  CheckLine(kRowUnread, g_forget.rows_unread[named ? 1 : 0],
+            "row-unread-not-said");
+  CheckLine(kUnread, g_open.unread, "unread-not-said");
+  CheckLine(kUndeleted, g_forget.undeleted, "undeleted-not-said");
+  CheckLine(kUnrecorded, g_open.undone, "unrecorded-not-said");
+  for (Line line : {kNamedUnread, kUnnamed, kRowUnread, kUnread}) {
+    Check(LineOf(line).times == 0 || LineOf(line).number == kId,
+          "line-of-another-inode");
+  }
+  // How many they are, and the first.
+  const WrittenLine &unrecorded = LineOf(kUnrecorded);
+  Check(unrecorded.times == 0 ||
+            (unrecorded.number == 1 && unrecorded.last_number == kId),
+        "unrecorded-of-another");
+  Check(g_forget.bad_times_told == g_forget.bad_times, "bad-times-not-said");
+  Check(g_log.others == g_open.failed_closes, "another-line");
+}
+
 void CheckStillKnown(DirCacheFS &fs, const Before &before, const Kept &kept,
                      uint64_t left) {
   auto counted = LookupCounts(fs).find(kId);
@@ -148,6 +222,7 @@ void CheckStillKnown(DirCacheFS &fs, const Before &before, const Kept &kept,
   Check(Written(fs).LostAName(kId) == kept.lost_a_name, "lost-name-gone");
   Check(RefusedDeletes(fs).contains(kId) == kept.refused,
         "refused-delete-gone");
+  Check(BadTimeWarned(fs).contains(kId) == kept.warned, "warning-gone");
   Check(g_open.kernel.open == before.kernel.open, "closed-too-early");
   Check(g_open.exists == before.exists && g_open.held == before.held &&
             !g_open.recorded.store && !g_open.recorded.attrs,
@@ -161,6 +236,7 @@ void CheckForgotten(DirCacheFS &fs, const Before &before, const Kept &kept) {
   Check(RefusedDeletes(fs).contains(kId) == kept.refused,
         "refused-delete-forgotten");
   Check(!Written(fs).LostAName(kId), "lost-name-left");
+  Check(!BadTimeWarned(fs).contains(kId), "warned-for-good");
   if (before.written) {
     CheckWrittenForgotten(fs, before, kept.held_open, kept.released);
     return;
@@ -209,6 +285,10 @@ void Prove() {
   Before before = AnyFile(world.ctx(), fs, world.device(), /*others=*/false);
   Kept kept = AnyKept(world, before);
   g_open.failed = false;
+  g_open.failed_closes = 0;
+  g_open.unread = 0;
+  g_open.undone = 0;
+  g_log = {.named = kLines};
 
   Storage<FuseRequest> request;
   uint64_t given = AnyOfThoseGivenBack(kept.lookups);
@@ -222,6 +302,7 @@ void Prove() {
   }
 
   Check(g_open.replies == 1, "replies");
+  CheckLog(before, kept);
   if (kGives == Gives::kLess) {
     CheckStillKnown(fs, before, kept, kept.lookups - given);
 #ifdef VACUITY_ACCEPT

@@ -24,13 +24,15 @@
 //   open for writing or was written, may else change unseen, is removed or
 //   covered, may be below a mountpoint, also if that cannot be told, may show
 //   another owner, or has times that are no times;
-// - a covered directory shows its number, mode and owner, and is empty.
+// - a covered directory shows its number, mode and owner, and is empty;
+// - times that are no times are told, once, with the inode, if a line may come
+//   now, and an answer logs nothing else.
 //
 // Not covered: a stub's own attributes (StubEntry), of which only the error and
 // the reply are; when an owner may show otherwise (OwnerMayShowOtherwise); a
 // cache that missed removals; a row with no times; a root with no row, which is
 // not ESTALE; that a placeholder which nobody holds goes again
-// (SettlePlaceholder); birth times; what is logged.
+// (SettlePlaceholder); birth times; what is logged of a failure.
 
 #include <asm-generic/errno.h>
 #include <sys/stat.h>
@@ -38,6 +40,7 @@
 #include <sys/types.h>
 
 #include <algorithm>
+#include <array>
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
@@ -53,6 +56,7 @@
 #include "dcfs/written_files.h"
 #include "tools/parser_proof/getattr_ghost.h"
 #include "tools/parser_proof/io_ghost.h"
+#include "tools/parser_proof/log_ghost.h"
 #include "tools/parser_proof/xattr_read_request.h"
 #include "tools/parser_proof/xattr_request_ghost.h"
 
@@ -124,6 +128,12 @@ GhostAttrs AnyAttrs(mode_t type) {
   return any;
 }
 
+constexpr auto kLines = std::to_array<NamedLine>({
+    {.level = LogLevel::kWarning,
+     .begins = "inode ",
+     .says = ": the backing reports a time that is no time"},
+});
+
 void AnObject(const Case &c) {
   g_getattr = {};
   g_getattr.failing = c.failing;
@@ -144,6 +154,8 @@ void AnObject(const Case &c) {
   g_getattr.owner_may_differ = Either("owner-may-differ");
   g_getattr.outside = Either("outside");
   g_getattr.unnamed_rows = Either("unnamed-rows");
+  g_getattr.may_warn = Either("may-warn");
+  g_log = {.named = kLines};
 }
 
 absl::Status Answer(const Case &c, bool files_unseen) {
@@ -249,6 +261,14 @@ void CheckRead(const Case &c) {
   }
 }
 
+void CheckLog(const Case &c) {
+  bool said = c.no_times && g_getattr.reads > 0 && g_getattr.may_warn;
+  Check(g_log.lines[0].times == (said ? 1 : 0), "bad-times-not-said");
+  Check(!said || g_log.lines[0].number == kRequestInode,
+        "line-of-another-inode");
+  Check(g_log.others == 0, "another-line");
+}
+
 void CheckKept(const Case &c, bool files_unseen) {
   bool raw = c.no_times && g_getattr.reads > 0;
   bool may_write = c.what == What::kOpenForWriting || c.what == What::kHeld ||
@@ -268,6 +288,7 @@ void ProveAnswered(const Case &c) {
   absl::Status answer = Answer(c, files_unseen);
   Check(answer.ok() && g_getattr.replies == 1, "answer");
   CheckRead(c);
+  CheckLog(c);
   const GhostAttrs &right = g_getattr.reads > 0 ? g_getattr.now : g_getattr.row;
   CheckOwnerAndMode(right);
   CheckKept(c, files_unseen);

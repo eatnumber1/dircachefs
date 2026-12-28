@@ -45,6 +45,12 @@ struct statx ReadTheFile() {
   return g_counts.stx;
 }
 
+// `failed`, which is kept in `told`.
+absl::Status Told(absl::Status failed, uintptr_t &told) {
+  told = Inlined(failed);
+  return failed;
+}
+
 }  // namespace
 
 // NOLINTBEGIN(misc-use-internal-linkage): the linker resolves the names that
@@ -65,6 +71,7 @@ RawStatx StatxOfOpen(Context &ctx, InodeId id, const int &fd) {
   RawStatx raw = {.status = Inlined(0), .value = {}};
   if (OpenFails("statx-of-open")) {
     raw.status = Inlined(AnyErrno());
+    g_counts.unread = raw.status;
   } else {
     raw.value = ReadTheFile();
   }
@@ -87,7 +94,13 @@ RawRow RowRead(Context &, InodeId id) {
   } else if (OpenFails("get-attr")) {
     // Never NotFound (release_stubs.cc says why).
     raw.status = Inlined(static_cast<int>(absl::StatusCode::kInternal));
-    if (g_counts.row_reads == 0) g_counts.row_unread = true;
+    if (g_counts.row_reads == 0) {
+      g_counts.row_unread = true;
+      g_counts.row_unread_as = raw.status;
+    } else {
+      // (The delete reads it again, DeleteRemovedRow.)
+      g_counts.undeleted = raw.status;
+    }
   }
   ++g_counts.row_reads;
   return raw;
@@ -105,7 +118,7 @@ absl::Status FillReleasedAttrs(Context &ctx, InodeId id, const FileDescriptor &,
     *fetched = ReadTheFile();
   }
   if (!g_open.exists) return absl::OkStatus();
-  if (OpenFails("record")) return AnyErrno();
+  if (OpenFails("record")) return Told(AnyErrno(), g_counts.unrecorded);
   if (!written) g_open.held = false;
   return absl::OkStatus();
 }
@@ -135,7 +148,9 @@ absl::StatusOr<bool> FillXattrs(
   // (MayRecordCapability.)
   Check(MayBeWritten(ctx), "xattrs-after-the-writes-ended");
   ++g_counts.fills;
-  if (OpenFails("fill-xattrs")) return AnyErrno();
+  if (OpenFails("fill-xattrs")) {
+    return Told(AnyErrno(), g_counts.xattrs_unrecorded);
+  }
   return Either("filled");
 }
 
@@ -144,7 +159,9 @@ absl::Status DeleteInode(Context &, InodeId id,
                          absl::FunctionRef<void()> deleted) {
   Check(id == g_open.id, "delete-inode");
   Check(g_counts.read && g_counts.unlinked, "deleted-without-a-look");
-  if (OpenFails("delete")) return {absl::StatusCode::kInternal, ""};
+  if (OpenFails("delete")) {
+    return Told({absl::StatusCode::kInternal, ""}, g_counts.undeleted);
+  }
   g_counts.deleted = true;
   g_open.exists = false;
   g_open.held = false;

@@ -53,14 +53,10 @@
 #include "absl/functional/any_invocable.h"
 #include "absl/functional/function_ref.h"
 #include "absl/log/check.h"
-#include "absl/log/log_entry.h"
-#include "absl/log/log_sink.h"
-#include "absl/log/log_sink_registry.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
-#include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
 #include "absl/strings/string_view.h"
@@ -74,7 +70,6 @@
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/files.h"
 #include "bedrock/testonly/process.h"
-#include "dcfs/backing.h"
 #include "dcfs/backing_filesystem.h"
 #include "dcfs/context.h"
 #include "dcfs/dir_cache_fs.h"
@@ -83,7 +78,6 @@
 #include "dcfs/testonly/cost_counter.h"
 #include "dcfs/testonly/dir_cache_fs_test_fixture.h"
 #include "dcfs/testonly/fs_faults.h"
-#include "dcfs/testonly/invariant_checker.h"
 #include "dcfs/testonly/observers.h"
 #include "dcfs/testonly/program_file.h"
 #include "gmock/gmock.h"
@@ -95,7 +89,6 @@ namespace {
 using ::absl_testing::IsOk;
 using ::absl_testing::IsOkAndHolds;
 using ::absl_testing::StatusIs;
-using ::testing::AllOf;
 using ::testing::Contains;
 using ::testing::ElementsAre;
 using ::testing::HasSubstr;
@@ -781,43 +774,6 @@ TEST_F(DirCacheFSTest, TmpfileAndCreateRepliesCarryTheirOpenPart) {
   }
 }
 
-// A last RELEASE whose record fails because the row cannot be read (a
-// corrupt time) leaves the attributes unknown, as the hold kept them
-// (HeldUnknown), and says so.
-TEST_F(DirCacheFSTest, AReleaseThatCannotReadTheRowLeavesItUnknown) {
-  WriteFile(Path("f"));
-  Start();
-  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
-  auto [open, fh] = Open(f, O_RDONLY);
-  ASSERT_EQ(open.error, 0);
-  ASSERT_THAT(db_.Exec(absl::StrCat("UPDATE inodes SET atime_ns = ",
-                                    kNanosPerSecond, " WHERE id = ", f)),
-              IsOk());
-  AllLogCapture log;
-  EXPECT_EQ(Release(f, fh).error, 0);
-  EXPECT_EQ(log.Count(absl::LogSeverity::kWarning,
-                      absl::StrCat("Release: could not record the attributes "
-                                   "of inode ",
-                                   f)),
-            1)
-      << log.Dump();
-  ASSERT_OK_AND_ASSIGN(sqlite3::Statement * valid,
-                       db_.Prepared("SELECT attrs_valid FROM inodes "
-                                    "WHERE id = ?"));
-  ASSERT_THAT(valid->Bind(1, f), IsOk());
-  ASSERT_THAT(valid->Step(), IsOkAndHolds(true));
-  EXPECT_THAT(valid->ColumnInRange<bool>(0), IsOkAndHolds(false));
-  ASSERT_THAT(valid->Reset(), IsOk());
-  // The fixture's DESTROY checks the rows: leave this one a time.
-  ASSERT_THAT(
-      db_.Exec(absl::StrCat("UPDATE inodes SET atime_ns = 0 WHERE id = ", f)),
-      IsOk());
-  // The hold did not end: a later fill records nothing current.
-  ASSERT_THAT(RefreshAttrs(ctx_, f), IsOk());
-  ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, f));
-  EXPECT_FALSE(attr.valid);
-}
-
 // The last writer leaving a reader, and DESTROY, write a held_inodes row
 // only for an inode that has a row: one invalidated meanwhile has nothing
 // cached to keep, and that is no error.
@@ -835,26 +791,6 @@ TEST_F(DirCacheFSTest, AHoldOfAnInvalidatedRowWritesNoHeldRowAndNoError) {
   EndSession(se_);
   se_ = nullptr;
   EXPECT_EQ(log.Count(absl::LogSeverity::kError, "could not record that"), 0)
-      << log.Dump();
-}
-
-// DESTROY whose write of a held_inodes row fails (the insert refused) says
-// so at ERROR: the next start will not find the hold.
-TEST_F(DirCacheFSTest, ADestroyThatCannotWriteAHeldRowSaysSo) {
-  MakeOldFileAt(Path("f"));
-  Start();
-  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
-  ASSERT_EQ(Open(f, O_RDWR).first.error, 0);
-  ASSERT_THAT(db_.Exec("CREATE TEMP TRIGGER refuse_held BEFORE INSERT ON "
-                       "held_inodes BEGIN SELECT RAISE(FAIL, 'refused'); END"),
-              IsOk());
-  AllLogCapture log;
-  EndSession(se_);
-  se_ = nullptr;
-  EXPECT_EQ(log.Count(absl::LogSeverity::kError,
-                      absl::StrCat("Destroy: could not record that inode ", f,
-                                   " stays open on the dead mount")),
-            1)
       << log.Dump();
 }
 
@@ -1510,32 +1446,6 @@ TEST(DefaultMaxHeldFdsTest, LeavesAReserve) {
   EXPECT_EQ(DirCacheFS::DefaultMaxHeldFds(65536), 32768u);
   EXPECT_EQ(DirCacheFS::DefaultMaxHeldFds(131072), 65536u);
   EXPECT_EQ(DirCacheFS::DefaultMaxHeldFds(1048576), 983040u);
-}
-
-// Holding no descriptor at all (cap 0) disables the workaround: said once,
-// at WARNING, when dcfs starts, with what it costs; not again at each
-// release.
-TEST_F(DirCacheFSTest, NoHeldDescriptorsIsAWarningAtStartup) {
-  WriteFile(Path("f"));
-  options_.max_held_fds = 0;
-  WarningCapture capture;
-  Start();
-  auto said = [&](std::string_view text) {
-    return absl::c_count_if(capture.lines, [&](const std::string &line) {
-      return absl::StrContains(line, text);
-    });
-  };
-  EXPECT_EQ(said("no descriptors on written files"), 1)
-      << absl::StrJoin(capture.lines, "\n");
-  auto [lookup, entry] = Lookup(kRootInode, "f");
-  ASSERT_EQ(lookup.error, 0);
-  const InodeId f = static_cast<InodeId>(entry.nodeid);
-  for (int i = 0; i < 2; ++i) {
-    auto [open, fh] = Open(f, O_RDWR);
-    ASSERT_EQ(open.error, 0);
-    ASSERT_EQ(Release(f, fh).error, 0);
-  }
-  EXPECT_EQ(said("hold a descriptor"), 0) << absl::StrJoin(capture.lines, "\n");
 }
 
 // A held descriptor is closed at the file's last FORGET, when dcfs removes
@@ -2334,115 +2244,6 @@ TEST_F(DirCacheFSTest, AnOutOfBandLinksFailedCreateLeavesTheOpenFile) {
   EXPECT_THAT(HeldRow(f), IsOkAndHolds(::testing::Eq(std::nullopt)));
 }
 
-// A writable OPEN whose phase 1 fails gives back its hold with no read of its
-// held_inodes row (GiveBackFailedOpen's HoldRow::kNotWritten: a writable open
-// writes none, and its phase 1 rolled back). Here the table is away from the
-// cold open on, so phase 1 fails, and a read of the row would fail too and keep
-// the hold, with no open, as a failed last release's record does.
-TEST_F(DirCacheFSTest, WritableOpenWhosePhase1FailsReadsNoHeldRow) {
-  WriteFile(Path("f"));
-  Start();
-  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
-  // The table's absence fails the request end's checks too: recorded.
-  checker_->RecordViolations(true);
-  OpenByHandleHook() = [&] {
-    ASSERT_THAT(db_.Exec("ALTER TABLE held_inodes RENAME TO held_aside"),
-                IsOk());
-  };
-  {
-    WarningCapture capture;
-    EXPECT_NE(Open(f, O_RDWR).first.error, 0);
-    EXPECT_THAT(capture.lines,
-                Not(Contains(HasSubstr("could not end the hold of inode"))));
-  }
-  ASSERT_THAT(db_.Exec("ALTER TABLE held_aside RENAME TO held_inodes"), IsOk());
-  EXPECT_FALSE(ctx_.open_files->contains(f)) << "the hold it took is gone";
-  auto [again, again_fh] = Open(f, O_RDWR);
-  ASSERT_EQ(again.error, 0);
-  EXPECT_EQ(Release(f, again_fh).error, 0);
-  EXPECT_FALSE(ctx_.open_files->contains(f));
-}
-
-// The lines DirCacheFS logs about passthrough while it lives, at any severity.
-class PassthroughLog : public absl::LogSink {
- public:
-  PassthroughLog() { absl::AddLogSink(this); }
-  PassthroughLog(const PassthroughLog &) = delete;
-  PassthroughLog &operator=(const PassthroughLog &) = delete;
-  PassthroughLog(PassthroughLog &&) = delete;
-  PassthroughLog &operator=(PassthroughLog &&) = delete;
-  ~PassthroughLog() override { absl::RemoveLogSink(this); }
-  void Send(const absl::LogEntry &entry) override {
-    if (absl::StrContains(entry.text_message(), "passthrough")) {
-      lines.emplace_back(entry.text_message());
-    }
-  }
-  std::vector<std::string> lines;
-};
-
-// A connection the kernel left passthrough off for refuses its first backing
-// registration with EPERM (fs/fuse/backing.c:fuse_backing_open, Linux
-// v7.3-rc7, for a daemon that holds CAP_SYS_ADMIN): dcfs says so once and
-// asks no more, whatever the file, and every open is served by dcfs.
-TEST_F(DirCacheFSTest, PassthroughOffIsLoggedOnceAndNotAskedForAgain) {
-  for (std::string_view name : {"f", "g", "h"}) WriteFile(Path(name));
-  Start();
-  Passthrough().enabled = true;
-  Passthrough().refuse_errno = EPERM;
-  PassthroughLog log;
-  for (std::string_view name : {"f", "g", "h"}) {
-    SCOPED_TRACE(name);
-    ASSERT_OK_AND_ASSIGN(InodeId id, Id(name));
-    auto [open, fh] = Open(id, O_RDONLY);
-    ASSERT_EQ(open.error, 0);
-    struct fuse_open_out out{};
-    ASSERT_GE(open.payload.size(), sizeof(out));
-    ReadBytes(open.payload, out);
-    EXPECT_EQ(out.backing_id, 0);
-    EXPECT_EQ(Release(id, fh).error, 0);
-  }
-  // chosen: an ordinary file's mode.
-  constexpr mode_t kNewFileMode = 0644;
-  Created created = Create(kRootInode, "new", O_RDWR, kNewFileMode);
-  ASSERT_EQ(created.reply.error, 0);
-  EXPECT_EQ(created.backing_id, 0);
-  EXPECT_EQ(Release(created.id, created.fh).error, 0);
-  EXPECT_EQ(Passthrough().asked, 1);
-  EXPECT_THAT(log.lines, ElementsAre(HasSubstr("the kernel left FUSE "
-                                               "passthrough off for this "
-                                               "connection")));
-}
-
-// A backing file the kernel refuses alone (ELOOP: its filesystem is stacked
-// at or above the declared depth) is served by dcfs; the next file is still
-// asked for, and the refusal is logged once, not per file.
-TEST_F(DirCacheFSTest, ATooDeepBackingFileIsRefusedPerFileAndLoggedOnce) {
-  for (std::string_view name : {"f", "g", "h"}) WriteFile(Path(name));
-  Start();
-  Passthrough().enabled = true;
-  Passthrough().refuse_errno = ELOOP;
-  PassthroughLog log;
-  auto backing_id_of_open = [&](std::string_view name) {
-    absl::StatusOr<InodeId> id = Id(name);
-    EXPECT_THAT(id, IsOk());
-    auto [open, fh] = Open(*id, O_RDONLY);
-    EXPECT_EQ(open.error, 0);
-    struct fuse_open_out out{};
-    EXPECT_GE(open.payload.size(), sizeof(out));
-    ReadBytes(open.payload, out);
-    EXPECT_EQ(Release(*id, fh).error, 0);
-    return out.backing_id;
-  };
-  EXPECT_EQ(backing_id_of_open("f"), 0);
-  EXPECT_EQ(backing_id_of_open("g"), 0);
-  Passthrough().refuse_errno = 0;
-  EXPECT_GT(backing_id_of_open("h"), 0);
-  EXPECT_EQ(Passthrough().asked, 3);
-  EXPECT_THAT(log.lines,
-              ElementsAre(HasSubstr("the kernel refused passthrough for a "
-                                    "backing file stacked too deep")));
-}
-
 // A passthrough id that cannot be closed at the last release is reported;
 // one that closes is not.
 TEST_F(DirCacheFSTest, ReleaseReportsAFailedPassthroughClose) {
@@ -2464,70 +2265,6 @@ TEST_F(DirCacheFSTest, ReleaseReportsAFailedPassthroughClose) {
           << absl::StrJoin(capture.lines, "\n");
     }
   }
-}
-
-// The last writable release reads the attributes from the shared fd and
-// records nothing; a failure of that read is logged and skips none of the
-// release's teardown (the 2a4f672 regression: a failure returned before
-// the refs dropped leaked the fd and the passthrough registration). Its
-// statx is the release's first.
-TEST_F(DirCacheFSTest, AFailedReadAtTheLastWritableReleaseLeaksNothing) {
-  WriteFile(Path("f"));
-  Start();
-  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
-  Passthrough().enabled = true;
-  auto [open, fh] = Open(f, O_RDWR);
-  ASSERT_EQ(open.error, 0);
-  struct fuse_open_out out{};
-  ASSERT_GE(open.payload.size(), sizeof(out));
-  ReadBytes(open.payload, out);
-  ASSERT_GT(out.backing_id, 0);
-  ASSERT_TRUE(Book()->SharedFileOf(f).has_value());
-  WarningCapture capture;
-  StatxFailure() = EIO;
-
-  EXPECT_EQ(Release(f, fh).error, 0);
-
-  EXPECT_THAT(capture.lines,
-              Contains(HasSubstr(absl::StrCat(
-                  "Release: could not read the attributes of inode ", f))));
-  EXPECT_THAT(Passthrough().closed, ElementsAre(out.backing_id));
-  EXPECT_FALSE(fs_->HasOpenFiles(f));
-  EXPECT_FALSE(Book()->SharedFileOf(f).has_value())
-      << "the shared backing fd is torn down";
-  EXPECT_EQ(Getattr(f).first.error, 0);
-}
-
-// The last release of a reader that cannot read the file's attributes says why.
-TEST_F(DirCacheFSTest, AReadersLastReleaseSaysWhyItReadNoAttributes) {
-  WriteFile(Path("f"));
-  Start();
-  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
-  auto [open, fh] = Open(f, O_RDONLY);
-  ASSERT_EQ(open.error, 0);
-  WarningCapture capture;
-  StatxFailure() = EIO;
-  EXPECT_EQ(Release(f, fh).error, 0);
-  EXPECT_THAT(capture.lines,
-              ElementsAre(AllOf(HasSubstr("could not read the attributes of"),
-                                HasSubstr("errno='EIO'"))));
-}
-
-// An open for writing that cannot read what the file was before its first write
-// says so: its writes count as made, which costs a sync.
-TEST_F(DirCacheFSTest, AnOpenForWritingSaysThatItCannotCompareLater) {
-  WriteFile(Path("f"));
-  Start();
-  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
-  AtBackingCall stat("StatFd", [](int /*n*/) { StatxFailure() = EIO; });
-  observers_->Add(&stat);
-  WarningCapture capture;
-  auto [open, fh] = Open(f, O_RDWR);
-  observers_->Remove(&stat);
-  ASSERT_EQ(open.error, 0);
-  EXPECT_THAT(capture.lines,
-              ElementsAre(HasSubstr("before the first open for writing")));
-  EXPECT_EQ(Release(f, fh).error, 0);
 }
 
 // An open that fails after the passthrough id was granted gives it back (a
