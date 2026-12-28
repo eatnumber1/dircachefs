@@ -266,6 +266,9 @@ are prose: when a change touches one of those lines, add its row here.
 | `tools/kernel_proof/name_calls.cc` | `if ((flags & O_DIRECT) != 0 && !tree.opens_direct) return -EINVAL;` | a file system without O_DIRECT, which ext4, xfs and btrfs are not; the proof takes this branch on ramfs (its plant `a_direct_open_on_ramfs`) |
 | `tools/kernel_proof/name_glue.c` | `(no coverage record)` | compiled as a file of the kernel, for the bitcode of that proof alone |
 | `tools/kernel_proof/harness_name_calls.cc` | `(no coverage record)` | the harness of that proof, which crux-llvm alone runs |
+| `tools/kernel_proof/sync_calls.cc` | `(no coverage record)` | the stand-ins of the calls that write out: crux-llvm alone runs them, on bitcode, and proves them against the kernel's code (tools/kernel_proof/README.md) |
+| `tools/kernel_proof/sync_glue.c` | `(no coverage record)` | compiled as a file of the kernel, for the bitcode of that proof alone |
+| `tools/kernel_proof/harness_sync_calls.cc` | `(no coverage record)` | the harness of that proof, which crux-llvm alone runs |
 | `tools/licence_use/fixtures/approved_use.cc` | `(no coverage record)` | a source that //tools/licence_use:tree_test has read by the check, as text: no test binary links it, and nothing runs it |
 | `tools/licence_use/fixtures/refused_use.cc` | `(no coverage record)` | as approved_use.cc: the use that the check refuses |
 | `tools/stage.cc` | `BackingOpenat(cwd, map, O_WRONLY));` | the helper opens the uid_map of a process it has just seen unshare, as root with the privilege over it; a refusal is the trial's, which says so and makes the launcher stage on the disk (the stage_main_test case for no /dev/shm covers that path of the trial) |
