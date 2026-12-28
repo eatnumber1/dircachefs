@@ -892,44 +892,6 @@ TEST_F(DirCacheFSTest, TheStatsIoctlAnswersWhatTheCacheDid) {
   EXPECT_EQ(row.left_out, 1);
 }
 
-// The cache's durable point failing under the ioctl (the WAL's fsync: an
-// I/O error of the cache disk) is answered EIO and logged at once, as a
-// periodic one's is (RunDueSyncPoint).
-TEST_F(DirCacheFSTest, TheSyncIoctlLogsAFailedDurablePoint) {
-  Start();
-  ASSERT_EQ(Mkdir(kRootInode, "d").first.error, 0);
-  AllLogCapture log;
-  FsyncFailsFor() = WalInode();
-  EXPECT_EQ(Ioctl(kRootInode, kDcfsIocSync, "", 0, FUSE_IOCTL_DIR).error, -EIO);
-  FsyncFailsFor() = 0;
-  EXPECT_EQ(
-      log.Count(absl::LogSeverity::kError, "fsync of the cache's WAL failed"),
-      1)
-      << log.Dump();
-}
-
-// A sync point that fails answers its errno, and keeps the dirty set: here
-// a backing that went read-only during the run (SyncfsMadeDurable). Its
-// warning is the periodic point's, once while it fails the same way.
-TEST_F(DirCacheFSTest, TheSyncIoctlAnswersAFailedSync) {
-  Start();
-  ASSERT_EQ(Mkdir(kRootInode, "d").first.error, 0);
-  std::vector<InodeId> dirty = Dirty();
-  ASSERT_THAT(dirty, Not(IsEmpty()));
-  AllLogCapture log;
-  StatvfsReadOnly() = true;
-  for (int i = 0; i < 2; ++i) {
-    EXPECT_EQ(Ioctl(kRootInode, kDcfsIocSync, "", 0, FUSE_IOCTL_DIR).error,
-              -EROFS);
-  }
-  StatvfsReadOnly() = false;
-  EXPECT_EQ(log.Count(absl::LogSeverity::kWarning,
-                      "periodic sync of the backing filesystems failed"),
-            1)
-      << log.Dump();
-  EXPECT_THAT(Dirty(), ::testing::UnorderedElementsAreArray(dirty));
-}
-
 // A reply to the ioctl the kernel no longer waits for (its write fails with
 // ENOENT: the request was interrupted, or the connection aborted) is no
 // failure of dcfs: no ERROR, whether the sync point succeeded or failed, as

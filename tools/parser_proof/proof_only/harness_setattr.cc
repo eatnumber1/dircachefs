@@ -28,6 +28,9 @@
 //   one, with the attributes read after it, and else the error of the step that
 //   failed. What phase 3 cannot read or record is no error; nothing looks for
 //   the request's interrupt;
+// - an answer from the row, as nothing could be read after the change, is a
+//   line at ERROR, with the error, unless that is ENOENT; the line comes only
+//   where the daemon's limit lets it (harness_log_limits.cc);
 // - the kernel may keep the attributes only if they were read after the change,
 //   and no change of them can go unseen; where it is not told them after a
 //   change, those that it has are dropped;
@@ -54,11 +57,12 @@
 // of a removed object where the set of it failed and the look after it too;
 // that the reply arrives (one that fails counts as told, and the kernel's
 // attributes are not dropped then); that a chown forgets whether the owner is
-// mapped; what is logged.
+// mapped; what else is logged.
 
 #include <asm-generic/errno.h>
 #include <sys/stat.h>
 
+#include <array>
 #include <cerrno>
 #include <cstdint>
 #include <memory>
@@ -80,6 +84,7 @@
 #include "fusewire/kernel_cache.h"
 #include "tools/parser_proof/cleared.h"
 #include "tools/parser_proof/io_ghost.h"
+#include "tools/parser_proof/log_ghost.h"
 #include "tools/parser_proof/setattr_ghost.h"
 #include "tools/parser_proof/xattr_context.h"
 #include "tools/parser_proof/xattr_ghost.h"
@@ -313,6 +318,13 @@ void ARemovedOne() {
   g_removed_record.fd = kRequestRemovedFd;
 }
 
+enum class Line : uint8_t { kUnrecorded };
+constexpr auto kLines = std::to_array<NamedLine>({
+    {.level = LogLevel::kError,
+     .begins = ": the backing change happened",
+     .after = "reply"},
+});
+
 // Whether the change was made and there is nothing to tell of it.
 bool CannotAnswer(const Case &c) {
   if (IsRemoved(c)) return c.stat_then_fails;
@@ -381,6 +393,18 @@ void CheckTheStamp(const Case &c) {
   }
 }
 
+// The line that a reply comes from what dcfs had, as nothing could be read: not
+// of an ENOENT, which stands for an object that went meanwhile.
+void CheckUnreadLine(const Case &c) {
+  bool unread = g_request.succeeded && !CannotAnswer(c) &&
+                g_setattr.unread != 0 &&
+                !absl::IsNotFound(
+                    *reinterpret_cast<const absl::Status *>(&g_setattr.unread));
+  const WrittenLine &line = LineOf(Line::kUnrecorded);
+  Check(line.times == (unread ? 1 : 0), "unread-not-said");
+  Check(!unread || line.status == g_setattr.unread, "line-of-another-failure");
+}
+
 void CheckAnswer(const Case &c, const absl::Status &answer) {
   Check(!g_request.in_flight && g_request.transactions == 0, "left-open");
   if (c.object == Object::kStub) {
@@ -396,6 +420,7 @@ void CheckAnswer(const Case &c, const absl::Status &answer) {
   Check((g_request.replies == 1) == told, "answer");
   Check(answer.ok() == (told && c.failing != Step::kReply), "answer");
   if (!answer.ok()) CheckError(c, answer);
+  CheckUnreadLine(c);
   CheckTheStamp(c);
   // What stays true is not read from the disk again for nothing.
   if (!IsRemoved(c)) {
@@ -421,6 +446,7 @@ void CheckAllIsRecorded(const Case &c) {
 }
 
 void ProveRequest(const Case &c) {
+  g_log = {.named = kLines};
   AnObject(c);
   ARemovedOne();
   Storage<SetattrRequest> request;

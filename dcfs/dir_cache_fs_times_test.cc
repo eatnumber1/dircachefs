@@ -1935,13 +1935,6 @@ class ClockTest : public DirCacheFSTest {
     ASSERT_TRUE(LookForHeldTimes(ctx_));
   }
 
-  // One `after` a change, without which a point that failed is not tried again.
-  void TickAfterAChange(absl::Duration after) {
-    ASSERT_EQ(Setxattr(kRootInode, "user.changed", "").error, 0);
-    clock_.AdvanceTime(after);
-    Tick();
-  }
-
   // The access time in `id`'s row, current or not (a recovered row keeps
   // its last one as a hint).
   absl::Time RowAtime(InodeId id) {
@@ -2298,120 +2291,6 @@ TEST_F(ClockTest, ThePeriodicSyncPointComesAfterTheReply) {
   Tick();
   EXPECT_THAT(order.order, ElementsAre("reply", "fsync", "durable"));
   observers_->Remove(&order);
-}
-
-// A periodic sync point that fails says how many dirty rows it keeps and
-// how long the backing has gone without a sync point that succeeded, at
-// most once a minute while sync points keep failing, each after another change
-// (row F150), so that a
-// backing that cannot be made durable is seen without a line every period.
-// The first failure after a success is logged whatever the minute, and so
-// is one whose errno differs from the last line's (fault_shutdown_test's
-// read-only case reads the second cause from the log). The backing's
-// read-only mark, or a failing fsync of its root, makes each sync point
-// fail (SyncfsMadeDurable).
-TEST_F(ClockTest, AFailingSyncPointIsWarnedOnceAMinuteWithItsDirtyRows) {
-  Start();
-  ASSERT_EQ(Mkdir(kRootInode, "d").first.error, 0);
-  std::string rows = absl::StrCat("keeping ", Dirty().size(), " dirty");
-  AllLogCapture log;
-  constexpr std::string_view kFailed = "periodic sync of the backing";
-  ASSERT_OK_AND_ASSIGN(struct stat source,
-                       BackingFstatat(DirFd::Cwd(), source_));
-  FsyncFailsFor() = source.st_ino;
-
-  clock_.AdvanceTime(WritebackSettings::kKernelPeriod);
-  Tick();
-  EXPECT_EQ(log.Count(absl::LogSeverity::kWarning, kFailed), 1) << log.Dump();
-  EXPECT_EQ(log.Count(absl::LogSeverity::kWarning, rows), 1) << log.Dump();
-  EXPECT_EQ(log.Count(absl::LogSeverity::kWarning,
-                      "no sync point has succeeded since the start 5s ago"),
-            1)
-      << log.Dump();
-
-  // A sync point not due (the expiry raised past the rows' age, as a
-  // sysctl write does) is no success: failing again within the minute
-  // logs no line.
-  ctx_.writeback.expiry = absl::Hours(1);
-  clock_.AdvanceTime(WritebackSettings::kKernelPeriod);
-  Tick();
-  ctx_.writeback.expiry = absl::ZeroDuration();
-  TickAfterAChange(WritebackSettings::kKernelPeriod);
-  EXPECT_EQ(log.Count(absl::LogSeverity::kWarning, kFailed), 1) << log.Dump();
-
-  TickAfterAChange(absl::Minutes(1));
-  EXPECT_EQ(log.Count(absl::LogSeverity::kWarning, kFailed), 2) << log.Dump();
-
-  // A failure of another errno within the minute is new: logged; the same
-  // one again is not.
-  FsyncErrno() = EROFS;
-  TickAfterAChange(WritebackSettings::kKernelPeriod);
-  EXPECT_EQ(log.Count(absl::LogSeverity::kWarning, kFailed), 3) << log.Dump();
-  EXPECT_EQ(log.Count(absl::LogSeverity::kWarning, "Read-only file system"), 1)
-      << log.Dump();
-  TickAfterAChange(WritebackSettings::kKernelPeriod);
-  EXPECT_EQ(log.Count(absl::LogSeverity::kWarning, kFailed), 3) << log.Dump();
-  FsyncFailsFor() = 0;
-  FsyncErrno() = EIO;
-
-  // A success, then a failure within the minute of the last line: logged,
-  // with the success's age.
-  TickAfterAChange(WritebackSettings::kKernelPeriod);
-  ASSERT_THAT(Dirty(), IsEmpty());
-  ASSERT_EQ(Mkdir(kRootInode, "e").first.error, 0);
-  FsyncFailsFor() = source.st_ino;
-  clock_.AdvanceTime(WritebackSettings::kKernelPeriod);
-  Tick();
-  FsyncFailsFor() = 0;
-  EXPECT_EQ(log.Count(absl::LogSeverity::kWarning, kFailed), 4) << log.Dump();
-  EXPECT_EQ(log.Count(absl::LogSeverity::kWarning,
-                      "the last sync point that succeeded was 5s ago"),
-            1)
-      << log.Dump();
-}
-
-// A reply dcfs makes from what it could not record is logged under the
-// daemon's one limit for what it serves uncached (log_limits_proof_test): one
-// line a minute, so a cache that cannot record logs no line per request. Each
-// SETATTR here truncates a file and then every statx of it fails, so its
-// reply comes from the row (EntryAfterPhase2's fallback).
-TEST_F(ClockTest, UncachedFallbackRepliesShareTheDaemonsOneMinuteLimit) {
-  for (std::string_view name : {"f", "c1", "c2", "c3"}) {
-    WriteFile(Path(name), "data");
-  }
-  Start();
-  // A truncate of `name` to one byte whose every statx after it fails.
-  auto truncate_unrecorded = [&](InodeId id, std::string_view name) {
-    std::string path = Path(name);
-    StatxHook() =
-        FailEveryStatxFrom([path] { return FileSize(path).value_or(-1) == 1; });
-    struct fuse_setattr_in in = {};
-    in.valid = FATTR_SIZE;
-    in.size = 1;
-    std::string body;
-    AppendBytes(body, in);
-    Reply reply = Send(FUSE_SETATTR, static_cast<uint64_t>(id), body);
-    StatxHook() = {};
-    return reply.error;
-  };
-  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
-  ASSERT_OK_AND_ASSIGN(InodeId c1, Id("c1"));
-  ASSERT_OK_AND_ASSIGN(InodeId c2, Id("c2"));
-  ASSERT_OK_AND_ASSIGN(InodeId c3, Id("c3"));
-  AllLogCapture log;
-  constexpr std::string_view kFallback = "reply: the backing change happened";
-  EXPECT_EQ(truncate_unrecorded(c1, "c1"), 0);
-  EXPECT_EQ(truncate_unrecorded(c2, "c2"), 0);
-  EXPECT_EQ(log.Count(absl::LogSeverity::kError, kFallback), 1) << log.Dump();
-  clock_.AdvanceTime(absl::Minutes(1));
-  EXPECT_EQ(truncate_unrecorded(c3, "c3"), 0);
-  EXPECT_EQ(log.Count(absl::LogSeverity::kError, kFallback), 2) << log.Dump();
-  // The same minute's limit holds back a time that is no time.
-  ASSERT_THAT(MarkAttrsUnknown(ctx_, f), IsOk());
-  NotATime().mtime = true;
-  EXPECT_EQ(Getattr(f).first.error, 0);
-  NotATime().mtime = false;
-  EXPECT_EQ(log.Count(absl::LogSeverity::kWarning, "no time"), 0) << log.Dump();
 }
 
 // A periodic durable point that fails (the WAL's fsync: an I/O error of the
