@@ -11,9 +11,10 @@
 # checks, the next batch is tested on top of the first while the first is still
 # being tested, and BuildBuddy's cache serves what the two have in common.
 merge_queue:
-  # Each check uses most of the executors for a while, so the check of a third
-  # pull request would wait for them.
-  max_parallel_checks: 2
+  # Each takes one of the 20 runners that all our repositories share (docs/ci.md,
+  # "The jobs of ci.yml"). BuildBuddy is no limit: an action waited 0.06 s for an
+  # executor (median, 2026-12-28).
+  max_parallel_checks: 3
   status_comments: outcomes
 
 merge_protections_settings:
@@ -40,9 +41,9 @@ queue_rules:
     merge_method: rebase
     # The most pull requests of a batch. It starts with fewer if no more come
     # within 30 seconds of the first (batch_max_wait_time's default). While
-    # Mergify splits a failed batch, no other starts. With two parallel checks
-    # it finds the one at fault in at most two rounds for 4 to 7 pull requests,
-    # and in three for 8 (docs.mergify.com/merge-queue/batches/failures).
+    # Mergify splits a failed batch, no other starts. With three parallel
+    # checks it finds the one at fault in one round for up to 4 pull requests,
+    # and in two for up to 13 (docs.mergify.com/merge-queue/batches/failures).
     batch_size: 7
     # How long a batch's check may take, the wait for a runner included.
     # Mergify's default is what recent checks took, about 30 minutes: while a
