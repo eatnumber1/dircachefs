@@ -80,14 +80,18 @@ inline void AnyUse(Object &object) {
 inline void MayBeSuspect(size_t at) {
   Object &object = g_names.objects[at];
   object.suspect = kIsNfs && Either("suspect");
-  object.unseen = object.unseen || object.suspect;
+  // An earlier request may have ended after it noted that.
+  object.known_though_late =
+      object.suspect && !object.unseen && Either("known-though-late");
+  object.unseen =
+      object.unseen || (object.suspect && !object.known_though_late);
 }
 // ... so that nothing of it is recorded, which no mutation owns then. After
 // AnyKnowledge.
 inline void MayBeLate([[maybe_unused]] size_t at) {
 #ifdef NFS
   Object &object = g_names.objects[at];
-  bool late = object.suspect && Either("late");
+  bool late = object.known_though_late || (object.suspect && Either("late"));
   g_nfs_names.late[at] = late;
   object.owned = object.owned && !late;
 #endif
@@ -102,7 +106,8 @@ inline void AnyKnowledge(size_t at) {
   object.unrecorded =
       object.unseen && !object.written && Either("unrecorded-open");
   g_names.db.rows[at].known = (!object.unseen || object.unrecorded) &&
-                              !object.suspect && Either("known");
+                              (!object.suspect || object.known_though_late) &&
+                              Either("known");
 }
 
 // Whether the row of a directory is gone before the request.
@@ -126,6 +131,15 @@ inline void MayKnowTheName(size_t name) {
 }
 
 #ifdef NFS
+// Whether the object may be one of the two that a name which dcfs took is of,
+// as the rename that took it left them.
+inline bool MayHoldTaken(size_t at) {
+  const Object &object = g_names.objects[at];
+  return All(object.suspect, !object.known_though_late,
+             g_names.db.dirty_rows[at].dirty,
+             g_names.on_disk.dirty_rows[at].dirty);
+}
+
 // SOURCE's hidden files, whose own state is the stubs' (nfs_names_stubs.cc).
 inline void PutHiddenFiles(Context &ctx) {
   Storage<HiddenNameNotes> notes;
@@ -136,6 +150,15 @@ inline void PutHiddenFiles(Context &ctx) {
     NfsDirectory &directory = g_nfs_names.directories[at];
     directory.waits = !g_nfs_names.quiet && Either("a-name-waits");
     directory.time_kept = Either("time-kept");
+    bool is_linked = g_names.gives_a_name && !g_names.makes_an_object;
+    directory.waits_for_the_object =
+        directory.waits && is_linked && Either("waits-for-the-object");
+    Assume(Any(!directory.waits_for_the_object,
+               g_names.objects[kDestination].links != 0));
+    directory.taken = MayHoldTaken(at) && Either("a-taken-name");
+    directory.taken_from_the_object = directory.taken && is_linked &&
+                                      MayHoldTaken(kDestination) &&
+                                      Either("taken-from-the-object");
   }
 }
 #endif

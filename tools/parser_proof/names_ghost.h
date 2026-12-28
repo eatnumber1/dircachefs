@@ -73,6 +73,10 @@ struct Object {
   // On NFS: whether the client may have made a name of its own of it, or in it
   // (HiddenFiles::IsSuspect), which a read may then count. It is `unseen` then.
   bool suspect = false;
+  // Whether it is suspect only since its next name may be one of those, while
+  // what the database says of it was read before, and is true until then
+  // (NoteNamedInLateDirectory). It is not `unseen` for that.
+  bool known_though_late = false;
   // Whether what it may store is more than a time of access
   // (DirCacheFS::KernelMayWrite).
   bool written = false;

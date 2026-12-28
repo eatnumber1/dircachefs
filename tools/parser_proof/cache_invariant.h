@@ -3,7 +3,8 @@
 // to leave, whatever came before it. A proof of a request starts from any state
 // that has it and shows that the request leaves it, at each commit too; so it
 // holds after any number of requests, in any order. (But links-old, for NFS, is
-// shown of a removal alone yet, and of no other request or start: F3214.)
+// shown yet of a removal, a link and the making of an object alone, and of no
+// other request or start: F3214.)
 //
 // It is said of one object and of one name at a time. A request changes a few
 // of each, and leaves the others as they are, or knows less of them.

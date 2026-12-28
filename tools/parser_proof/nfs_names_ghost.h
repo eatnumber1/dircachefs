@@ -18,6 +18,12 @@ struct NfsDirectory {
   // tried.
   bool waits = false;
   bool waiting_tried = false;
+  // Whether it is a name of the object at kDestination, which has others.
+  bool waits_for_the_object = false;
+  // Whether dcfs took a name in it from a file, that object or another, and has
+  // it to give back. Both are suspect then, and durably dirty.
+  bool taken = false;
+  bool taken_from_the_object = false;
   // Whether a name in it that dcfs took from a file is a file's again.
   bool settled = false;
   // Whether a modification time is kept for it, which is then given back to it.
