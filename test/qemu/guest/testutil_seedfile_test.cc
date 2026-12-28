@@ -25,6 +25,7 @@
 #include "bedrock/subprocess.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/files.h"
+#include "dcfs/sqlite.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/guest.h"
@@ -176,6 +177,26 @@ TEST(TestutilSeedfileTest, ACapabilityThatIsNoneIsAFailure) {
                        Testutil({"dropcap", "64", "--", "/bin/true"}));
   EXPECT_THAT(run.exit_code, Eq(1));
   EXPECT_THAT(run.output, HasSubstr("ERR EINVAL"));
+}
+
+// The query tool must not be able to change the database that a test looks
+// into.
+TEST(TestutilSeedfileTest, AQueryThatWritesIsRefused) {
+  std::string database = absl::StrCat(TestTmp(), "/refused.db");
+  // It stays open, as a daemon's does: the last close would remove the -wal
+  // that the tool copies.
+  sqlite3::ConnectionFactory factory = {.path = database};
+  ASSERT_OK_AND_ASSIGN(sqlite3::Connection db, factory.Open());
+  ASSERT_THAT(db.Exec("CREATE TABLE kept (row INTEGER)"), IsOk());
+  ASSERT_THAT(db.Exec("INSERT INTO kept VALUES (7)"), IsOk());
+  ASSERT_OK_AND_ASSIGN(Outcome refused,
+                       Testutil({"sql", database, "DELETE FROM kept"}));
+  EXPECT_THAT(refused.exit_code, Eq(1));
+  EXPECT_THAT(refused.output, HasSubstr("refusing a statement that writes"));
+  ASSERT_OK_AND_ASSIGN(Outcome rows,
+                       Testutil({"sql", database, "SELECT row FROM kept"}));
+  EXPECT_THAT(rows.exit_code, Eq(0));
+  EXPECT_THAT(rows.output, Eq("7\n"));
 }
 
 TEST(TestutilSeedfileTest, AnUnknownCommandPrintsTheUsageAndExitsTwo) {

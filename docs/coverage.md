@@ -660,19 +660,19 @@ Numbers in the report that are not counts of what ran.
   negative, and its parent-leg branch (`child == 0` false) reads 0 although it
   ran (an undercount of two branches).
 - **A fork whose child execs, inline** (found in the Mechanization pass of
-  2026-12-19: `bazel coverage` of `//test/qemu:fault_freeze_test` and its UML
-  targets, `tools/base/testutil.c` `sync-point`, line count 2^64-1 and two branch
-  counts 4294967295, 3 of 3 runs). The same artifact as the one above, with
-  a child that never returns: the child bumps the caller's counters in the
-  shared profile and execs, so the caller's continuation, derived as entry
-  minus the child's branch, goes negative. Fix: the function boundary: the
+  2026-12-19: `bazel coverage` of the script that `fault_freeze_test` was and
+  its UML targets, `tools/base/testutil.c` `sync-point`, line count 2^64-1 and
+  two branch counts 4294967295, 3 of 3 runs). The same artifact as the one
+  above, with a child that never returns: the child bumps the caller's counters
+  in the shared profile and execs, so the caller's continuation, derived as
+  entry minus the child's branch, goes negative. Fix: the function boundary: the
   child's whole life is in a function that is not the one whose parent side
   continues (`fork_exec` in `tools/base/testutil.c`; its
-  `no_profile_instrument_function` only keeps the child's zero lines out of
-  the report). `//test/qemu:coverage_pipeline_test` guards the shapes of its
-  fixture (the inline one refused, the separate function accepted), not
-  testutil.c; a caller of `testutil sync-point` under `bazel coverage` does
-  (e.g. `//test/qemu:fault_freeze_test`). The same inline shape remains in
+  `no_profile_instrument_function` only keeps the child's zero lines out of the
+  report). `//test/qemu:coverage_pipeline_test` guards the shapes of its fixture
+  (the inline one refused, the separate function accepted), not testutil.c; a
+  caller of `testutil sync-point` under `bazel coverage` does (e.g.
+  `//test/qemu:fault_shutdown_test_ext4`). The same inline shape remains in
   `dcfs/umount_helper.cc` (RunUmount) and `bedrock/subprocess.cc` (RunProgram).
 - **A defaulted operator<=>** (found 2026-12-27 in `tools/style`: a branch count
   of 12884899944 in CI run 52032925153, and the same in a run on BuildBuddy).

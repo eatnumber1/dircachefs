@@ -10,7 +10,6 @@
 test/qemu/cost_report_test.sh
 test/qemu/guest/cost_lib.sh
 test/qemu/guest/fault_dcfs_lib.sh
-test/qemu/guest/fault_freeze.sh
 test/qemu/guest/fault_lib.sh
 test/qemu/guest/fault_recover.sh
 test/qemu/guest/fault_selftest.sh

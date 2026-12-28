@@ -254,8 +254,6 @@ inline constexpr std::pair<std::string_view, int> kTestSeconds[] = {
     {"//test/qemu:fault_ace_mixed_test_xfs", 29},
     {"//test/qemu:fault_ace_mixed_test_xfs_6_12", 28},
     {"//test/qemu:fault_ace_mixed_test_xfs_latest", 28},
-    {"//test/qemu:fault_freeze_test_btrfs_uml", 21},
-    {"//test/qemu:fault_freeze_test_xfs_uml", 38},
     {"//test/qemu:fault_power_kill_test_btrfs", 39},
     {"//test/qemu:fault_power_kill_test_btrfs_6_12", 44},
     {"//test/qemu:fault_power_kill_test_btrfs_latest", 44},

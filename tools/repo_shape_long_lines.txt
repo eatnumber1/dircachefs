@@ -84,12 +84,11 @@ docs/style.md 1
 docs/testing.md 1
 formal/README.md 12
 formal/trace.bzl 4
-test/qemu/BUILD.bazel 5
+test/qemu/BUILD.bazel 4
 test/qemu/cost_report_test.sh 13
 test/qemu/coverage.bzl 1
 test/qemu/guest/cost_lib.sh 7
 test/qemu/guest/fault_dcfs_lib.sh 1
-test/qemu/guest/fault_freeze.sh 16
 test/qemu/guest/fault_lib.sh 1
 test/qemu/guest/fault_recover.sh 37
 test/qemu/guest/fault_selftest.sh 2

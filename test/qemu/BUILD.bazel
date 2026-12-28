@@ -3129,7 +3129,6 @@ POWER_CUT_DEPS = [
     "@bedrock//bedrock/testonly:assert_ok_and_assign",
     "@bedrock//bedrock/testonly:files",
     "@bedrock//bedrock/testonly:process",
-    "//dcfs:sqlite",
     "@absl//absl/base:no_destructor",
     "@absl//absl/base:nullability",
     "@absl//absl/functional:any_invocable",
@@ -3462,27 +3461,49 @@ cc_test(
     for fstype in SUPPORTED_FILESYSTEMS
 ]
 
-# Step 11.6: the backing filesystem frozen (guest/fault_freeze.sh): what blocks
-# (a held mutation holds the single-threaded daemon, so every request behind it,
-# cached reads too), what does not, a sync point and SIGTERM during a freeze.
-qemu_test_matrix(
-    name = "fault_freeze_test",
-    disks = [
-        ("vdb", "ext4", "320M"),
-        ("vdc", "ext4", "64M"),
-    ],
-    guest_script = "guest/fault_freeze.sh",
-    asan_mem = 704,  # ASan with RAM disks: peak 410 MiB (xfs; ext4 and btrfs not run)
-    mem = 448,  # RAM disks (step 26.17): peak 191-248 MiB (xfs the most)
-    modules = ["dm_flakey"],
-    size = "medium",  # about 40 s: more than the fast tier should carry
-    other_size = "medium",  # 34 to 41 s four at a time (f304-sizing-2026-10-31.md)
-    time_travel = "ext",
-    time_travel_request_log = True,
-    uml = True,
-    uml_boots = 2,
-    uml_sanitizers = True,
-)
+# guest/fault_freeze_test.cc: what a frozen backing filesystem holds, and what
+# it does not.
+[
+    qemu_cc_test(
+        name = "fault_freeze_test_" + fstype,
+        size = "small",
+        srcs = ["guest/fault_freeze_test.cc"],
+        data = ["//tools/base:testutil"],
+        dcfs = True,
+        disks = [
+            ("sdb", "ext4", "64M"),
+            ("sdc", fstype, "320M"),
+            ("sdd", "ext4", "64M"),
+        ],
+        dmsetup = True,
+        # The value is a C string literal (fault_lookup_test's).
+        local_defines = ["'DCFS_BACKING_FSTYPE=\"%s\"'" % fstype],
+        modules = ["dm_flakey"],
+        deps = [
+            ":daemon_costs",
+            ":dcfs_mount",
+            ":faulty_disks_test",
+            ":frozen_request",
+            ":guest",
+            "@bedrock//bedrock:backing_syscalls",
+            "@bedrock//bedrock:status",
+            "@bedrock//bedrock:syscalls",
+            "@bedrock//bedrock:syscalls_process",
+            "@bedrock//bedrock/testonly:assert_ok_and_assign",
+            "@bedrock//bedrock/testonly:files",
+            "@absl//absl/base:nullability",
+            "@absl//absl/functional:any_invocable",
+            "@absl//absl/log",
+            "@absl//absl/status",
+            "@absl//absl/status:status_macros",
+            "@absl//absl/status:status_matchers",
+            "@absl//absl/status:statusor",
+            "@absl//absl/strings",
+            "@googletest//:gtest_main",
+        ],
+    )
+    for fstype in SUPPORTED_FILESYSTEMS
+]
 
 # Step 11.3: a failed backing operation (each failure mode of
 # guest/fault_lib.sh, each over every operation class)
@@ -3561,8 +3582,10 @@ cc_library(
     deps = [
         ":guest",
         "@bedrock//bedrock:backing_syscalls",
+        "@bedrock//bedrock:fusectl",
         "@bedrock//bedrock:status",
         "@bedrock//bedrock:syscalls",
+        "@bedrock//bedrock/testonly:files",
         "@bedrock//bedrock/testonly:process",
         "@absl//absl/base:nullability",
         "@absl//absl/functional:any_invocable",
@@ -3570,6 +3593,7 @@ cc_library(
         "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@absl//absl/time",
     ],
 )
 
@@ -4910,6 +4934,7 @@ qemu_cc_test(
         "@bedrock//bedrock:subprocess",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "@bedrock//bedrock/testonly:files",
+        "//dcfs:sqlite",
         "@absl//absl/container:flat_hash_set",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:status_matchers",
@@ -13076,6 +13101,7 @@ cc_library(
         ":guest",
         ":reclaim",
         "@bedrock//bedrock:backing_syscalls",
+        "//dcfs:sqlite",
         "@bedrock//bedrock:status",
         "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",

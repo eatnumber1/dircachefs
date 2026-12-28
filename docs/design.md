@@ -1863,9 +1863,8 @@ Code must not contain complexity for the coroutine design. [details](/docs/rules
 
 One thread means one request at a time, so a request blocked in a backing
 syscall blocks the daemon, and with it every request behind it, a read of
-cached state included. Step 11.6 measured it with FIFREEZE
-(`guest/fault_freeze.sh`, `//test/qemu:fault_freeze_test`, ext4, xfs and
-btrfs alike):
+cached state included. `guest/fault_freeze_test.cc` measures it with FIFREEZE,
+on ext4, xfs and btrfs alike:
 
 - **Nothing held:** a frozen filesystem refuses writes only. A request dcfs
   answers from its cache or by reading the backing filesystem (stat, readdir

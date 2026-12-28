@@ -343,12 +343,10 @@ exceptions are listed after the mechanisms. The mechanisms:
   shrinking list (`tools/repo_shape_sleeps.txt`); the project forbids timers
   and retry loops in production code (`docs/style.md` 1.11, 1.12).
 
-Open exceptions, where a verdict still depends on time:
-`fault_freeze_test`'s probe wait (listed in `tools/repo_shape_sleeps.txt` as
-"a verdict on time"); about 26 guest scripts whose `sleep` stands in for an
-event; and the further verdicts on time the step 26.36 audit found outside
-that list (`docs/plan/phases/26-bumpers.md`, 26.36 A-H, and step 26.43,
-"Load-agnostic to zero", queued).
+Open exceptions, where a verdict still depends on time: about 26 guest scripts
+whose `sleep` stands in for an event; and the further verdicts on time the step
+26.36 audit found outside that list (`docs/plan/phases/26-bumpers.md`, 26.36
+A-H, and step 26.43, "Load-agnostic to zero", queued).
 
 **Gates have self-checks.** The rule is that every gate (a test or check whose
 job is to reject something) ships a committed self-check that feeds it known-bad
@@ -819,7 +817,6 @@ send LOOKUP of the directory's `.` and of its `..` (the root), and that the
 kernel then never forgets the root while mounted: `lookup_nodes` stays at 1
 after every descriptor is closed and `drop_caches` 2 has run, and is 0 only
 once the filesystem is unmounted. The control, a plain `stat`, ends at 0.
-`guest/fault_freeze.sh` waits for 0 where nothing was opened by handle.
 The third test pins that `ended.RELEASE` equals `ok.OPEN` plus `ok.CREATE`
 and `ended.RELEASEDIR` equals `ok.OPENDIR`: a refused open sends no release,
 and no input makes the kernel fail an open the daemon granted (an OK

@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // A guest test boots the scripts it runs and no others (row F1479). Its
 // qemu_test has an archive of those scripts and a list file of what the
-// archive's closure holds, built beside it; a change to guest/fault_freeze.sh
+// archive's closure holds, built beside it; a change to guest/fault_recover.sh
 // must reach the tests that run or source it and no other. So: every script
 // guest_test_graph reads as a test's own file (its script and what it sources)
 // is in the test's list, which may hold more (the scripts it only names); and
-// guest/fault_freeze.sh is in the lists of the tests that run it and of none
+// guest/fault_recover.sh is in the lists of the tests that run it and of none
 // else. Reads //tools:test_graph, and the lists and the scripts as data.
 #include <cstddef>
 #include <filesystem>
@@ -133,10 +133,10 @@ TEST_F(GuestScriptClosure, EveryGuestTestsListHoldsItsOwnScripts) {
       << " script of their own";
 }
 
-// One script of few users: guest/fault_freeze.sh is in the lists of the
+// One script of few users: guest/fault_recover.sh is in the lists of the
 // tests that run it, whichever file system they boot, and of no other test.
 TEST_F(GuestScriptClosure, EveryUmlGuestWithScriptsIsChecked) {
-  std::string label = "//test/qemu:fault_freeze_test_ext4_uml";
+  std::string label = "//test/qemu:fault_recover_test_ext4_uml";
   EXPECT_THAT(tests_, ::testing::Contains(label))
       << label << " has a scripts archive and is no QEMU target: its "
       << "closure must be checked as a QEMU target's is";
@@ -148,19 +148,19 @@ TEST_F(GuestScriptClosure, OnlyTheTestsThatRunAScriptHoldIt) {
   for (const std::string &label : tests_) {
     std::string archive = ArchiveOf(rules_.at(label));
     if (!archive.empty() &&
-        ListOf(archive, root_).contains("fault_freeze.sh")) {
+        ListOf(archive, root_).contains("fault_recover.sh")) {
       holders.insert(label);
     }
-    if (absl::c_linear_search(rules_.at(label).args, "fault_freeze.sh")) {
+    if (absl::c_linear_search(rules_.at(label).args, "fault_recover.sh")) {
       runners.insert(label);
     }
   }
   EXPECT_THAT(runners, ::testing::Not(::testing::IsEmpty()));
   EXPECT_EQ(holders, runners)
-      << "the tests whose archive lists guest/fault_freeze.sh are not the "
+      << "the tests whose archive lists guest/fault_recover.sh are not the "
          "tests "
          "that run it; fix: a test that holds it without running it has a "
-         "script that names fault_freeze.sh: stop it naming it, or run it "
+         "script that names fault_recover.sh: stop it naming it, or run it "
          "(test/qemu/qemu_test.bzl)";
 }
 
