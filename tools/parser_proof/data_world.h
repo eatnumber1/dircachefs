@@ -121,6 +121,8 @@ class World {
   // Whether a program may store to the file with the backing told later: it is
   // open for writing, and not passed through.
   bool written_past_the_backing() const { return past_the_backing_; }
+  // Whether the kernel makes the programs' reads and writes itself.
+  bool passed_through() const { return passed_through_; }
 
  private:
   static FileDescriptor NewDescriptor(int number, int flags) {
@@ -148,6 +150,7 @@ class World {
     if (Either("passed-through")) {
       file.backing_id.emplace(*BackingId::Register(device_, file.fd));
     }
+    passed_through_ = file.backing_id.has_value();
     past_the_backing_ = writes && !file.backing_id.has_value();
     bool keeps_one =
         !file.backing_id.has_value() || ctx_.value.filesystem.flushes_at_close;
@@ -224,6 +227,7 @@ class World {
   bool flags_change_the_xattr_ = false;
   int sync_flags_ = 0;
   bool past_the_backing_ = false;
+  bool passed_through_ = false;
 };
 
 }  // namespace dcfs

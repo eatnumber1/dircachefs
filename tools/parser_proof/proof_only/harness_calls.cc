@@ -8,6 +8,8 @@
 //   asked for, all that it has there up to what was asked for, however the
 //   kernel cuts the reads; an error is the call's own, and nothing is read
 //   after it or after the file's end;
+// - ReadAhead: one POSIX_FADV_WILLNEED, for the bytes that were asked for; the
+//   errno is the kernel's;
 // - CopyFileRangeFd and FallocateFd: one call, as it was asked for, with the
 //   caller's rights and CAP_FSETID; the count and the errno are the kernel's;
 // - IoctlFd (as root and as the caller), FlagsSetFd and FilesystemIoctlFd: one
@@ -16,13 +18,14 @@
 //   own;
 // - StopFilesystemFd: a flag that could not be read goes down as no address.
 //
-// Not covered: a read of more than kMostRead bytes (the loop is the same for
-// the rest after any of them); a file that changes between two reads; direct
-// I/O, whose buffer's address crux cannot reckon with (dcfs/backing_test.cc has
-// it); an ioctl's bytes beside those of kWatched, and other sizes than those of
-// the allowlist's requests, the label's 256 bytes among them (crux takes
-// minutes over them; the code asks nothing of the size but the length of what
-// it copies).
+// Not covered: a hint of size 0, which the kernel takes for all up to the
+// file's end (posix_fadvise(2)); a read of more than kMostRead bytes (the loop
+// is the same for the rest after any of them); a file that changes between two
+// reads; direct I/O, whose buffer's address crux cannot reckon with
+// (dcfs/backing_test.cc has it); an ioctl's bytes beside those of kWatched, and
+// other sizes than those of the allowlist's requests, the label's 256 bytes
+// among them (crux takes minutes over them; the code asks nothing of the size
+// but the length of what it copies).
 // The caller is known by its uid alone. WriteFile has its own proof
 // (harness_write_file.cc).
 
@@ -56,6 +59,7 @@ namespace {
 // What CALL says.
 enum class Call : uint8_t {
   kRead,
+  kReadAhead,
   kCopy,
   kFallocate,
   kIoctl,
@@ -108,6 +112,13 @@ absl::Status ProveRead(const FileDescriptor &fd) {
     Check((*read)[at] == g_calls.bytes.at(at), "other-bytes");
   }
   return absl::OkStatus();
+}
+
+absl::Status ProveReadAhead(const FileDescriptor &fd) {
+  g_calls.size = Any64("size");
+  absl::Status told = ReadAhead(fd, g_calls.size, g_calls.offset);
+  Check(told.raw_code() == g_calls.error, "another-errno");
+  return told;
 }
 
 absl::Status ProveCopy(const Credentials &caller, const FileDescriptor &from,
@@ -217,6 +228,8 @@ absl::Status ProveCall(const Credentials &caller, const FileDescriptor &fd,
   switch (kCall) {
     case Call::kRead:
       return ProveRead(fd);
+    case Call::kReadAhead:
+      return ProveReadAhead(fd);
     case Call::kCopy:
       return ProveCopy(caller, fd, other);
     case Call::kFallocate:
@@ -232,7 +245,8 @@ absl::Status ProveCall(const Credentials &caller, const FileDescriptor &fd,
 }
 
 void Prove() {
-  g_calls.switches = kCall != Call::kRead && kCall != Call::kIoctl;
+  g_calls.switches = kCall != Call::kRead && kCall != Call::kReadAhead &&
+                     kCall != Call::kIoctl;
   g_calls.caller = Any32("uid");
   if (kCall == Call::kCopy || kCall == Call::kFallocate) {
     g_calls.required = uint64_t{1} << CAP_FSETID;
