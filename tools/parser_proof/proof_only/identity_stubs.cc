@@ -477,6 +477,8 @@ RawStatx AnyStatx(DirFd fd, std::string_view path, int flags, unsigned int) {
   bool reported = another ? is.btime_known : Either("birth-time-reported");
   bool any_time = !another && (!is.btime_known || !reported);
   RawStatx raw = {.status = Inlined(0), .value = {}};
+  // (That of a symlink's target, read below.)
+  raw.value.stx_size = 1;
   raw.value.stx_ino = is.ino;
   raw.value.stx_mode = static_cast<uint16_t>(Any32("mode"));
   raw.value.stx_btime.tv_sec =
@@ -486,6 +488,25 @@ RawStatx AnyStatx(DirFd fd, std::string_view path, int flags, unsigned int) {
   raw.value.stx_mask = reported ? STATX_BTIME : 0;
   if (Fails(level, "statx")) raw.status = Inlined(ErrorOf(level));
   return raw;
+}
+
+// (BackingReadlinkat, whose room is a char * by the shape of its syscall.) An
+// ESTALE of its own is left out: it is told as it is.
+absl::StatusOr<size_t>
+ReadTarget(DirFd fd, std::string_view path, signed char *absl_nonnull buf, size_t size) __asm__(
+    "_ZN7bedrock17BackingReadlinkatENS_5DirFdENSt3__117basic_string_viewIcNS1_1"
+    "1char_traitsIcEEEEPcm");
+absl::StatusOr<size_t> ReadTarget(DirFd fd, std::string_view path,
+                                  signed char *absl_nonnull buf, size_t size) {
+  Check(path.empty() && size > 1, "readlink");
+  g_identities.read_through = NumberOf(*fd.descriptor());
+  if (Either("readlink")) {
+    absl::Status error = AnyErrno();
+    Assume(CarriedErrno(error) != ESTALE);
+    return error;
+  }
+  *buf = 'a';
+  return 1;
 }
 // NOLINTEND(misc-use-internal-linkage)
 

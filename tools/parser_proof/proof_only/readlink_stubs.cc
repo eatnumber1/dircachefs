@@ -9,6 +9,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include "absl/base/nullability.h"
 #include "absl/status/status.h"
@@ -18,6 +19,7 @@
 #include "dcfs/context.h"
 #include "dcfs/interruption_point.h"
 #include "dcfs/metadata_cache.h"
+#include "dcfs/mount_fds.h"
 #include "tools/parser_proof/io_ghost.h"
 #include "tools/parser_proof/proof_only/raw_answer.h"
 #include "tools/parser_proof/readlink_ghost.h"
@@ -56,6 +58,8 @@ void Others(Context &ctx) {
   uint64_t clock = ctx.fills.seq;
   uint64_t steps = Any32("steps-of-others");
   ctx.fills.seq = clock + steps;
+  ctx.request.unique = Any64("unique-of-another");
+  ctx.request.backing_calls = Any64("calls-of-another");
   g_link.target = AnyLetter("target");
   g_link.row = AnyLetter("row");
   g_link.recorded = Either("recorded-by-others");
@@ -99,14 +103,34 @@ RawAttr FreshOf(void *absl_nonnull, InodeId, const ReplyAttr &, Point) {
   return raw;
 }
 
-absl::StatusOr<std::string> ReadSymlink(Context &, InodeId id) {
+absl::StatusOr<SymlinkQuestion> BeginReadSymlink(Context &ctx, InodeId id) {
   Check(id == kLink && g_link.is_link, "other-inode");
-  if (Fails("read-symlink")) return AnyErrno();
+  Check(ctx.request.unique == kUnique, "state-of-another");
+  if (Fails("begin-read-symlink")) return AnyDatabaseError();
+  return SymlinkQuestion{.id = id, .snapshot = {}, .row = {}};
+}
+SymlinkAnswer AskSymlink(MountFds &, const SymlinkQuestion &question) {
+  Check(question.id == kLink, "other-inode");
+  if (Fails("read-symlink")) {
+    return {.reached = absl::Status(absl::StatusCode::kUnknown, ""),
+            .target = AnyErrno()};
+  }
   ++g_link.reads;
   g_link.told = true;
   g_link.answer = g_link.target;
-  return Text(g_link.target);
+  return {.reached = absl::Status(absl::StatusCode::kUnknown, ""),
+          .target = Text(g_link.target)};
 }
+// NOLINTBEGIN(performance-unnecessary-value-param): the product's signature
+absl::StatusOr<std::string> EndReadSymlink(Context &ctx,
+                                           SymlinkQuestion question,
+                                           SymlinkAnswer answer) {
+  Check(question.id == kLink, "other-inode");
+  Check(ctx.request.unique == kUnique, "state-of-another");
+  if (Fails("end-read-symlink")) return AnyDatabaseError();
+  return std::move(answer.target);
+}
+// NOLINTEND(performance-unnecessary-value-param)
 absl::StatusOr<std::string> ReadSymlinkFd(const FileDescriptor &fd) {
   Check(*reinterpret_cast<const int *>(&fd) == kLinkFd, "other-descriptor");
   if (Fails("read-symlink-fd")) return AnyErrno();
