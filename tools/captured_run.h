@@ -5,7 +5,6 @@
 #ifndef DCFS_TOOLS_CAPTURED_RUN_H_
 #define DCFS_TOOLS_CAPTURED_RUN_H_
 
-#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -19,19 +18,13 @@ struct CapturedRun {
   std::vector<std::string> argv;
   // The file that gets its standard output and error, as they came.
   std::string output;
-  // What goes before the exit status on a line after the output, if it goes
-  // there. The status is then an answer, and no failure.
-  std::optional<std::string> status_prefix = std::nullopt;
-  // The highest exit status that is no failure.
-  int max_status = 0;
   // A file for one line, "status=N found=BOOL", and the text that is found or
   // not in the output. The status is then an answer, and no failure.
   std::string verdict = {};
   std::string find = {};
 };
 
-// Reads --output=FILE [--status_prefix=TEXT] [--max_status=N]
-// [--verdict=FILE --find=TEXT] -- PROGRAM ARG...
+// Reads --output=FILE [--verdict=FILE --find=TEXT] -- PROGRAM ARG...
 absl::StatusOr<CapturedRun> ParseCapturedRun(
     std::span<const std::string> arguments);
 

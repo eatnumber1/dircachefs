@@ -24,9 +24,7 @@ namespace {
 using ::absl_testing::IsOk;
 using ::absl_testing::IsOkAndHolds;
 using ::absl_testing::StatusIs;
-using ::testing::AllOf;
 using ::testing::HasSubstr;
-using ::testing::StartsWith;
 
 class CapturedRunTest : public ::testing::Test {
  protected:
@@ -64,20 +62,11 @@ TEST_F(CapturedRunTest, AProgramThatPassesLeavesItsOutput) {
   EXPECT_THAT(ScriptReadFile(Output()), IsOkAndHolds(""));
 }
 
-TEST_F(CapturedRunTest, AStatusOverTheHighestIsAFailure) {
-  EXPECT_EQ(Start({"--max_status=1"}, {program_}), 2);
+TEST_F(CapturedRunTest, AFailureKeepsItsStatusAndShowsItsOutput) {
+  EXPECT_EQ(Start({}, {program_}), 2);
   EXPECT_THAT(ScriptReadFile(Output()), IsOkAndHolds(HasSubstr("usage: ")));
   // Bazel deletes the file of a failed action, so the output is shown as well.
   EXPECT_THAT(shown_, HasSubstr("usage: "));
-  EXPECT_EQ(Start({"--max_status=2"}, {program_}), 0);
-  EXPECT_EQ(shown_, "");
-}
-
-TEST_F(CapturedRunTest, AStatusLineMakesTheStatusAnAnswer) {
-  EXPECT_EQ(Start({"--status_prefix=status: "}, {program_}), 0);
-  EXPECT_THAT(ScriptReadFile(Output()),
-              IsOkAndHolds(AllOf(StartsWith("captured_run: "),
-                                 HasSubstr("\nstatus: 2\n"))));
 }
 
 TEST_F(CapturedRunTest, AVerdictSaysWhetherTheTextIsThere) {
@@ -94,7 +83,7 @@ TEST_F(CapturedRunTest, ADeathBySignalIsAShellsStatus) {
 }
 
 TEST_F(CapturedRunTest, AProgramThatIsNotThereIsAShellsStatus) {
-  EXPECT_EQ(Start({"--max_status=1"}, {directory_ + "/absent"}), 127);
+  EXPECT_EQ(Start({}, {directory_ + "/absent"}), 127);
 }
 
 TEST_F(CapturedRunTest, AnOutputThatCannotBeWrittenIsAnError) {
@@ -128,7 +117,6 @@ TEST(ParseCapturedRunTest, RefusesWhatIsNoCommand) {
            {"--output=o", "--"},
            {"--", "a"},
            {"--output=o", "--other=1", "--", "a"},
-           {"--output=o", "--max_status=x", "--", "a"},
            {"--output=o", "--verdict=v", "--", "a"},
            {"--output=o", "--find=f", "--", "a"}}) {
     EXPECT_THAT(ParseCapturedRun(bad),

@@ -9,13 +9,11 @@
 #include <span>
 #include <string>
 #include <string_view>
-#include <utility>
 
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/match.h"
-#include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
 #include "absl/strings/strip.h"
@@ -31,14 +29,11 @@ absl::Status ParseFlag(std::string_view argument, CapturedRun &run) {
   std::string_view value = argument;
   if (absl::ConsumePrefix(&value, "--output=")) {
     run.output = value;
-  } else if (absl::ConsumePrefix(&value, "--status_prefix=")) {
-    run.status_prefix = value;
   } else if (absl::ConsumePrefix(&value, "--verdict=")) {
     run.verdict = value;
   } else if (absl::ConsumePrefix(&value, "--find=")) {
     run.find = value;
-  } else if (!absl::ConsumePrefix(&value, "--max_status=") ||
-             !absl::SimpleAtoi(value, &run.max_status)) {
+  } else {
     return InvalidArgumentErrorBuilder() << "not a flag: " << argument;
   }
   return absl::OkStatus();
@@ -64,8 +59,8 @@ absl::StatusOr<CapturedRun> ParseCapturedRun(
   if (arguments.size() < 2 || run.output.empty() ||
       run.verdict.empty() != run.find.empty()) {
     return InvalidArgumentErrorBuilder()
-           << "usage: --output=FILE [--status_prefix=TEXT] [--max_status=N] "
-              "[--verdict=FILE --find=TEXT] -- PROGRAM ARG...";
+           << "usage: --output=FILE [--verdict=FILE --find=TEXT] -- PROGRAM "
+              "ARG...";
   }
   run.argv.assign(arguments.begin() + 1, arguments.end());
   return run;
@@ -75,21 +70,17 @@ absl::StatusOr<int> RunCaptured(const CapturedRun &run) {
   ASSIGN_OR_RETURN(ProgramRun ran, RunProgram(run.argv.front(), run.argv,
                                               Capture::kOutput, {.input = ""}));
   int status = StatusOf(ran);
-  std::string output = std::move(ran.output);
-  bool found = absl::StrContains(output, run.find);
-  if (run.status_prefix.has_value()) {
-    absl::StrAppend(&output, *run.status_prefix, status, "\n");
-  }
-  RETURN_IF_ERROR(WriteTextFile(run.output, output, OldText::kReplaced));
+  RETURN_IF_ERROR(WriteTextFile(run.output, ran.output, OldText::kReplaced));
   if (!run.verdict.empty()) {
+    bool found = absl::StrContains(ran.output, run.find);
     std::string verdict = absl::StrCat(
         "status=", status, " found=", found ? "true" : "false", "\n");
     RETURN_IF_ERROR(WriteTextFile(run.verdict, verdict, OldText::kReplaced));
+    return 0;
   }
-  bool is_answer = run.status_prefix.has_value() || !run.verdict.empty();
-  if (is_answer || status <= run.max_status) return 0;
+  if (status == 0) return 0;
   // Bazel deletes the outputs of an action that fails.
-  absl::FPrintF(stderr, "%s", output);
+  absl::FPrintF(stderr, "%s", ran.output);
   return status;
 }
 
