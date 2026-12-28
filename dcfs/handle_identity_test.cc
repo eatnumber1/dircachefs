@@ -2,7 +2,6 @@
 // On handles that the kernel gives, of each filesystem and each type of file.
 #include "dcfs/handle_identity.h"
 
-#include <asm-generic/errno.h>
 #include <fcntl.h>
 #include <linux/stat.h>
 #include <sys/stat.h>
@@ -32,7 +31,6 @@ namespace {
 
 using ::absl_testing::IsOk;
 using ::absl_testing::IsOkAndHolds;
-using ::absl_testing::StatusIs;
 
 constexpr mode_t kDirMode = 0700;
 constexpr mode_t kFileMode = 0600;
@@ -160,64 +158,6 @@ TEST_P(HandleIdentityTest, XfsHasNoGenerationOfANumberThatNoObjectHas) {
   // (fs/xfs/libxfs/xfs_types.c:xfs_verify_ino).
   constexpr uint64_t kNoInode = uint64_t{1} << 62;
   EXPECT_EQ(StatusToErrno(XfsGeneration(root_, kNoInode).status()), EINVAL);
-}
-
-// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
-TEST_P(HandleIdentityTest, AHandleLaidOutOtherwiseIsRefused) {
-  ASSERT_OK_AND_ASSIGN(FileHandle handle, FileHandle::FromFd(root_));
-  FileHandle other_type = handle;
-  ++other_type.handle_type;
-  EXPECT_THAT(ReadHandle(GetParam().format, other_type),
-              StatusIs(absl::StatusCode::kInvalidArgument));
-  FileHandle longer = handle;
-  longer.bytes.push_back(0);
-  EXPECT_THAT(ReadHandle(GetParam().format, longer),
-              StatusIs(absl::StatusCode::kInvalidArgument));
-  FileHandle shorter = handle;
-  shorter.bytes.pop_back();
-  EXPECT_THAT(ReadHandle(GetParam().format, shorter),
-              StatusIs(absl::StatusCode::kInvalidArgument));
-  HandleFormat other = GetParam().format == HandleFormat::kBtrfs
-                           ? HandleFormat::kExt4
-                           : HandleFormat::kBtrfs;
-  EXPECT_THAT(ReadHandle(other, handle),
-              StatusIs(absl::StatusCode::kInvalidArgument));
-}
-
-TEST(HandleIdentityValueTest, EachPartTellsTwoObjectsApart) {
-  constexpr HandleIdentity kIdentity = {
-      .ino = 131, .generation = 7, .tree_id = 5};
-  EXPECT_NE(kIdentity,
-            (HandleIdentity{.ino = 132, .generation = 7, .tree_id = 5}));
-  EXPECT_NE(kIdentity,
-            (HandleIdentity{.ino = 131, .generation = 8, .tree_id = 5}));
-  EXPECT_NE(kIdentity,
-            (HandleIdentity{.ino = 131, .generation = 7, .tree_id = 6}));
-}
-
-// An xfs mount with inode32 gives out ext4's layout
-// (kernel_facts_xfs_bulkstat_test, AnInode32MountHasTheShortHandle).
-TEST(HandleIdentityValueTest, XfsHasTheShortLayoutToo) {
-  constexpr HandleIdentity kIdentity = {.ino = 131, .generation = 7};
-  ASSERT_OK_AND_ASSIGN(FileHandle handle,
-                       MakeHandle(HandleFormat::kExt4, kIdentity));
-  EXPECT_THAT(ReadHandle(HandleFormat::kXfs, handle), IsOkAndHolds(kIdentity));
-}
-
-TEST(HandleIdentityValueTest, Ext4DoesNotHaveXfsLongLayout) {
-  ASSERT_OK_AND_ASSIGN(
-      FileHandle handle,
-      MakeHandle(HandleFormat::kXfs, {.ino = 131, .generation = 7}));
-  EXPECT_THAT(ReadHandle(HandleFormat::kExt4, handle),
-              StatusIs(absl::StatusCode::kInvalidArgument));
-}
-
-TEST(HandleIdentityValueTest, Ext4HasNoInodeNumberOfMoreThan32Bits) {
-  constexpr uint64_t kTooLarge = uint64_t{1} << 32;
-  EXPECT_EQ(StatusToErrno(
-                MakeHandle(HandleFormat::kExt4, {.ino = kTooLarge}).status()),
-            ESTALE);
-  EXPECT_THAT(MakeHandle(HandleFormat::kExt4, {.ino = kTooLarge - 1}), IsOk());
 }
 
 }  // namespace

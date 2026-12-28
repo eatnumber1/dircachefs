@@ -21,6 +21,7 @@ load(":acl_proofs.bzl", "acl_proof")
 load(":linked_licences.bzl", "linked_licences_tests")
 load(
     ":proofs.bzl",
+    "ERROR_TEXT_NOT_INLINED",
     "call_proof",
     "call_run",
     "heap_canaries",
@@ -629,6 +630,730 @@ cc_library(
         ),
     ]
 ]
+
+# The text of the one error that a proof makes, and Status::message().
+cc_library(
+    name = "error_text_stubs",
+    srcs = ["proof_only/error_text_stubs.cc"],
+    deps = [
+        ":written_text",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@bedrock//bedrock/proof:crucible",
+    ],
+)
+
+# The symbols that exact_memory_stubs.cc, report_text_stubs.cc and
+# error_text_stubs.cc replace beside replaced_names.txt.
+ERROR_TEXT_REPLACED = [
+    "_ZN4absl12lts_202608176Status23MakeRepFromStringRvalueEmONSt3__" +
+    "112basic_stringIcNS2_11char_traitsIcEENS2_9allocatorIcEEEENS2_" +
+    "15source_locationE",
+    "_ZNSt3__111__introsortB9nqn230108INS_17_ClassicAlgPolicyERNS_6__lessIvv" +
+    "EEPNS_12basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEELb0EEEvT1" +
+    "_SC_T0_NS_15iterator_traitsISC_E15difference_typeEb",
+]
+
+# The proofs of dcfs/mount_flags_test.cc.
+[
+    call_proof(
+        name = "mount_flags_" + name,
+        src = "mount_flags.cc",
+        last = [
+            ":exact_memory_stubs",
+            ":report_text_stubs",
+            ":error_text_stubs",
+        ] if name == "text" else [],
+        not_inlined = ERROR_TEXT_NOT_INLINED if name == "text" else [],
+        plants = plants,
+        replaced = ERROR_TEXT_REPLACED if name == "text" else [],
+        sometimes = sometimes,
+        source = "//dcfs:mount_flags_test.cc",
+        test = test,
+        deps = [
+            "//dcfs:mount_flags",
+            "@absl//absl/base:nullability",
+            "@bedrock//bedrock/proof:proved_test",
+            "@googletest//:gtest",
+        ],
+    )
+    for name, test, sometimes, plants in [
+        (
+            "read",
+            "MountFlagsTest.TheFlagsAreTheBackingMounts",
+            [
+                "flags.nosuid",
+                "!flags.nosuid",
+            ],
+            [
+                (
+                    "another_flag_taken_for_nodev",
+                    "'flags.nodev == (vfs.f_flag & ST_NODEV) != 0'",
+                    "(vfs.f_flag & ST_NODEV) != 0",
+                    "(vfs.f_flag & (ST_NODEV | ST_NOATIME)) != 0",
+                ),
+                (
+                    "noexec_always",
+                    "'flags.noexec == (vfs.f_flag & ST_NOEXEC) != 0'",
+                    "(vfs.f_flag & ST_NOEXEC) != 0",
+                    "true",
+                ),
+            ],
+        ),
+        (
+            "word",
+            "MountFlagsTest.TheWordHasEachFlagAndNothingElse",
+            [
+                "word == 0",
+                "word == kAll",
+            ],
+            [
+                (
+                    "nosuid_forced",
+                    "'(word & MS_NOSUID) != 0 == flags.nosuid'",
+                    "uint64_t word = 0;",
+                    "uint64_t word = MS_NOSUID;",
+                ),
+                (
+                    "another_flag_set",
+                    "'word & ~kAll == 0'",
+                    "word |= MS_RDONLY;",
+                    "word |= MS_RDONLY | MS_NOATIME;",
+                ),
+            ],
+        ),
+        (
+            "request",
+            "ApplyRequestTest.EachFlagIsTheBackingsOrTheStricterOneAsked",
+            [
+                "applied.ok()",
+                "!applied.ok()",
+            ],
+            [
+                (
+                    "a_looser_one_taken",
+                    "'applied.ok() == !refused'",
+                    "request == FlagRequest::kLooser && backing_has",
+                    "request == FlagRequest::kLooser && !backing_has",
+                ),
+                (
+                    "a_stricter_one_ignored",
+                    "'applied->nosuid == backing.nosuid || " +
+                    "request.nosuid == kStricter'",
+                    "backing_has || request == FlagRequest::kStricter",
+                    "backing_has",
+                ),
+                (
+                    "one_flags_request_for_another",
+                    "'applied.ok() == !refused'",
+                    "ApplyOne(backing.nodev, request.nodev,",
+                    "ApplyOne(backing.nodev, request.noexec,",
+                ),
+            ],
+        ),
+        (
+            "text",
+            "ApplyRequestTest.ARefusalNamesTheOption",
+            ["which == 2"],
+            [
+                (
+                    "the_wrong_option_named",
+                    "'Says(ApplyRequest(backing, request), kDevRefused)'",
+                    "request.nodev, \"dev\", \"nodev\"",
+                    "request.nodev, \"suid\", \"nodev\"",
+                ),
+            ],
+        ),
+    ]
+]
+
+# The proofs of dcfs/rename_plan_test.cc.
+[
+    call_proof(
+        name = "rename_plan_" + name,
+        src = "rename_plan.cc",
+        plants = plants,
+        sometimes = sometimes,
+        source = "//dcfs:rename_plan_test.cc",
+        test = "RenamePlanTest." + test,
+        deps = [
+            "//dcfs:rename_plan",
+            "@absl//absl/base:nullability",
+            "@bedrock//bedrock/proof:proved_test",
+            "@googletest//:gtest",
+        ],
+    )
+    for name, test, sometimes, plants in [
+        (
+            "flags",
+            "TheFlagsThatTheKernelTakesAreTaken",
+            ["RenameTakesFlags(flags)"],
+            [
+                (
+                    "an_unknown_flag_taken",
+                    "'RenameTakesFlags(flags) == KernelTakes(flags)'",
+                    "if ((flags & ~kKnown) != 0) return false;",
+                    "if ((flags & ~kKnown & 0xff) != 0) return false;",
+                ),
+                (
+                    "an_exchange_with_another_flag_taken",
+                    "'RenameTakesFlags(flags) == KernelTakes(flags)'",
+                    "|| flags == RENAME_EXCHANGE;",
+                    "|| flags != RENAME_EXCHANGE;",
+                ),
+            ],
+        ),
+        (
+            "marked",
+            "WhatMayChangeIsMarkedOnce",
+            [
+                "named",
+                "!named",
+                "other",
+            ],
+            [
+                (
+                    "the_displaced_not_marked",
+                    "'Times(plan->changed, id) == named ? 1 : 0'",
+                    "if (plan.displaced.has_value()) plan.changed.Add(*plan.displaced);",
+                    "",
+                ),
+                (
+                    "ids_compared_in_32_bits",
+                    "'Times(plan->changed, id) == named ? 1 : 0'",
+                    "names.newparent != names.parent",
+                    "static_cast<int32_t>(names.newparent) != static_cast<int32_t>(names.parent)",
+                ),
+                (
+                    "the_source_displaced",
+                    "'plan->displaced.has_value() == other'",
+                    "if (!plan.does_nothing) plan.displaced = names.dst;",
+                    "plan.displaced = names.dst;",
+                ),
+            ],
+        ),
+        (
+            "recorded",
+            "EveryRenameIsRecordedAsRenameat2LeavesIt",
+            [
+                "plan->does_nothing",
+                "lost",
+            ],
+            [
+                (
+                    "a_whiteout_taken_for_nothing",
+                    "'Same(planned, after->oldpath)'",
+                    "RenamePlan::OldName::kUnknown",
+                    "RenamePlan::OldName::kNothing",
+                ),
+                (
+                    "an_exchange_loses_the_destination",
+                    "'plan->replaced == lost'",
+                    "plan.displaced.has_value() && !exchange;",
+                    "plan.displaced.has_value();",
+                ),
+                (
+                    "the_new_parent_not_read",
+                    "'Times(plan->read_again, names.newparent) == 1'",
+                    "if (two_directories) plan.read_again.Add(names.newparent);",
+                    "",
+                ),
+                (
+                    "the_exchanged_object_not_read",
+                    "'Times(plan->read_again, *names.dst) == 1'",
+                    "if (plan.displaced.has_value() && !plan.replaced) {",
+                    "if (plan.displaced.has_value() && !plan.replaced && !exchange) {",
+                ),
+                (
+                    "a_link_of_the_source_loses_its_name",
+                    "'Same(planned, after->oldpath)'",
+                    "if (exchange || plan.does_nothing) {",
+                    "if (exchange) {",
+                ),
+            ],
+        ),
+    ]
+]
+
+# The proofs of dcfs/spinup_estimate_test.cc.
+call_proof(
+    name = "spinup_estimate_start",
+    src = "spinup_estimate.cc",
+    plants = [
+        (
+            "asleep_from_the_last_use",
+            "'Same(row.with_dcfs, awake, now)'",
+            "disks.asleep += quiet - kSpindownTimes[which];",
+            "disks.asleep += quiet;",
+        ),
+        (
+            "a_row_of_another_time",
+            "'row.spindown == kSpindownTimes[which]'",
+            "rows[which] = {.spindown = kSpindownTimes[which],",
+            "rows[which] = {.spindown = kSpindownTimes[0],",
+        ),
+    ],
+    sometimes = ["row.with_dcfs.asleep > absl::ZeroDuration()"],
+    source = "//dcfs:spinup_estimate_test.cc",
+    test = "SpinupEstimateTest.TheDisksAreAwakeAtTheStart",
+    deps = [
+        "//dcfs:spinup_estimate",
+        "@absl//absl/base:nullability",
+        "@absl//absl/time",
+        "@bedrock//bedrock/proof:proved_test",
+        "@googletest//:gtest",
+    ],
+)
+
+[
+    call_proof(
+        name = "spinup_estimate_after_%d_minutes" % minutes,
+        src = "spinup_estimate.cc",
+        plants = [
+            (
+                "asleep_too_early",
+                "'Same(row.with_dcfs, told.with_dcfs, now)'",
+                "if (quiet > kSpindownTimes[which]) {",
+                "if (quiet + absl::Minutes(1) > kSpindownTimes[which]) {",
+            ),
+            (
+                "counted_from_another_row",
+                "'Same(row.without_dcfs, told.without_dcfs, now)'",
+                "    if (until.asleep > disks_[which].asleep) " +
+                "++disks_[which].spinups;\n",
+                "    if (until.asleep > disks_[which].asleep) {\n" +
+                "      size_t other = (which + 1) % kSpindownTimes.size();\n" +
+                "      disks_[which].spinups = disks_[other].spinups + 1;\n" +
+                "    }\n",
+            ),
+            (
+                "no_spinup_counted",
+                "'Same(row.without_dcfs, told.without_dcfs, now)'",
+                "if (until.asleep > disks_[which].asleep) ++disks_[which].spinups;",
+                "",
+            ),
+            (
+                "a_clock_set_back_is_not_seen",
+                "'Same(row.with_dcfs, told.with_dcfs, now)'",
+                "if (at < with_dcfs_.last_use()) with_dcfs_.AwakeUntil(at);",
+                "",
+            ),
+            (
+                "an_unknown_use_always_left_out",
+                "'row.left_out == told.left_out'",
+                "bool slept = quiet_until - last_use > spindown;",
+                "bool slept = quiet_until < last_use && spindown < absl::ZeroDuration();",
+            ),
+        ],
+        sometimes = ["row.left_out > before.left_out"],
+        source = "//dcfs:spinup_estimate_test.cc",
+        test = "SpinupEstimateTest.AnEventCountsForDisksThatStopAfter" +
+               written + "Minutes",
+        deps = [
+            "//dcfs:spinup_estimate",
+            "@absl//absl/base:nullability",
+            "@absl//absl/time",
+            "@bedrock//bedrock/proof:proved_test",
+            "@googletest//:gtest",
+        ],
+    )
+    for minutes, written in [
+        (5, "Five"),
+        (10, "Ten"),
+        (20, "Twenty"),
+        (30, "Thirty"),
+        (60, "Sixty"),
+    ]
+]
+
+# The proofs of dcfs/dirty_ages_test.cc.
+[
+    call_proof(
+        name = "dirty_ages_" + name,
+        src = "dirty_ages.cc",
+        plants = plants,
+        sometimes = sometimes,
+        source = "//dcfs:dirty_ages_test.cc",
+        test = "DirtyAgesTest." + test,
+        deps = [
+            "//dcfs:dirty_ages",
+            "@absl//absl/base:nullability",
+            "@absl//absl/time",
+            "@bedrock//bedrock/proof:proved_test",
+            "@googletest//:gtest",
+        ],
+    )
+    for name, test, sometimes, plants in [
+        (
+            "old",
+            "ARowIsOldEnoughOnceItsPairIs",
+            [
+                "found == all[1].seq",
+                "found == 0",
+            ],
+            [
+                (
+                    "a_pair_of_the_future_kept",
+                    "'found >= told.seq'",
+                    "pairs_.back().at > now) pairs_",
+                    "pairs_.back().at > now + absl::Minutes(1)) pairs_",
+                ),
+                (
+                    "a_quarter_of_the_wait",
+                    "'found >= told.seq'",
+                    "constexpr int kPairsPerWait = 8;",
+                    "constexpr int kPairsPerWait = 4;",
+                ),
+                (
+                    "a_row_too_young",
+                    "'told_so || found == 0'",
+                    "if (now - pair.at < wait) break;",
+                    "if (now - pair.at < wait - absl::Seconds(1)) break;",
+                ),
+            ],
+        ),
+        (
+            "seen",
+            "ARowIsAsOldAsTheFirstPairThatHasIt",
+            ["seq > all[0].seq"],
+            [
+                (
+                    "a_pair_before_the_row",
+                    "told_so",
+                    "if (pair.seq >= seq) return pair.at;",
+                    "if (pair.seq + 1 >= seq) return pair.at;",
+                ),
+                (
+                    "the_newest_pair",
+                    "'*seen < *first + kEighth || all.back().at - *seen >= " +
+                    "kWait'",
+                    "if (pair.seq >= seq) return pair.at;",
+                    "if (pair.seq >= seq) return pairs_.back().at;",
+                ),
+            ],
+        ),
+        (
+            "no_wait",
+            "WithNoWaitEveryRowIsOldEnough",
+            ["ages.size() == 1"],
+            [
+                (
+                    "the_same_time_told_twice",
+                    "'ages.OldEnough(told.at, absl::ZeroDuration()) == told.seq'",
+                    "    pairs_.back().seq = seq;\n    return;",
+                    "    return;",
+                ),
+            ],
+        ),
+    ]
+]
+
+# The proofs of dcfs/handle_layout_test.cc.
+[
+    call_proof(
+        name = "handle_layout_" + name,
+        src = "handle_identity.cc",
+        plants = plants,
+        sometimes = sometimes,
+        source = "//dcfs:handle_layout_test.cc",
+        test = "HandleLayoutTest." + test,
+        deps = [
+            "//dcfs:file_handle",
+            "//dcfs:handle_identity",
+            "@absl//absl/base:nullability",
+            "@bedrock//bedrock:status",
+            "@bedrock//bedrock/proof:proved_test",
+            "@googletest//:gtest",
+        ],
+    )
+    for name, test, sometimes, plants in [
+        (
+            "equal",
+            "IdentitiesAreEqualIfEveryPartIs",
+            [
+                "one == other",
+                "!(one == other)",
+            ],
+            [],
+        ),
+        (
+            "made",
+            "AHandleSaysTheIdentityItWasMadeOf",
+            [
+                "!handle.ok()",
+                "btrfs",
+            ],
+            [
+                (
+                    "a_large_inode_cut_short",
+                    "'handle.ok() == fits'",
+                    "if (identity.ino > std::numeric_limits<uint32_t>::max()) {",
+                    "if (identity.ino == std::numeric_limits<uint64_t>::max()) {",
+                ),
+                (
+                    "the_tree_lost",
+                    "'Same(*read, identity)'",
+                    "  Append(handle, identity.tree_id);\n",
+                    "  Append(handle, uint64_t{0});\n",
+                ),
+                (
+                    "another_errno",
+                    "'StatusToErrno(handle.status()) == ESTALE'",
+                    "            ESTALE, absl::StrCat(",
+                    "            EINVAL, absl::StrCat(",
+                ),
+            ],
+        ),
+        (
+            "read",
+            "AHandleIsReadWholeOrRefused",
+            ["read.ok()"],
+            [
+                (
+                    "any_length_taken",
+                    "'read.ok() == IsLaidOutAs(format, type, length)'",
+                    "handle.bytes.size() == bytes;",
+                    "handle.bytes.size() >= bytes;",
+                ),
+                (
+                    "xfss_layout_on_ext4",
+                    "'read.ok() == IsLaidOutAs(format, type, length)'",
+                    "format == HandleFormat::kXfs &&",
+                    "format != HandleFormat::kBtrfs &&",
+                ),
+                (
+                    "the_generation_not_read",
+                    "'Same(*again, handle)'",
+                    "    identity.ino = Take<uint32_t>(bytes);\n" +
+                    "    identity.generation = Take<uint32_t>(bytes);",
+                    "    identity.ino = Take<uint32_t>(bytes);",
+                ),
+            ],
+        ),
+    ]
+]
+
+# What a hidden name is of.
+cc_library(
+    name = "sip_hash_ghost",
+    hdrs = ["sip_hash_ghost.h"],
+    deps = ["//dcfs:sip_hash"],
+)
+
+cc_library(
+    name = "sip_hash_stub",
+    srcs = ["proof_only/sip_hash_stub.cc"],
+    deps = [
+        ":sip_hash_ghost",
+        "//dcfs:sip_hash",
+        "@bedrock//bedrock/proof:crucible",
+    ],
+)
+
+call_proof(
+    name = "hidden_names",
+    src = "hidden_names.cc",
+    plants = [
+        (
+            "lengths_left_out",
+            "another-file",
+            "  Append(bytes, handle.bytes.size());\n",
+            "",
+        ),
+        (
+            "the_directory_left_out",
+            "another-file",
+            "  Append(in, file.directory);\n",
+            "",
+        ),
+        (
+            "the_type_left_out",
+            "another-file",
+            "  Append(bytes, static_cast<uint64_t>(handle.handle_type));\n",
+            "",
+        ),
+        (
+            "the_random_number_left_out",
+            "another-file",
+            "  Append(in, random);\n",
+            "  Append(in, random & 0);\n",
+        ),
+        (
+            "another_key",
+            "key",
+            "  return SipHash(key.bytes, in);\n",
+            "  HiddenNameKey other = key;\n  other.bytes[0] ^= 1;\n" +
+            "  return SipHash(other.bytes, in);\n",
+        ),
+        (
+            "half_the_inode",
+            "another-file",
+            "  Append(in, file.ino);\n",
+            "  Append(in, file.ino & 0xffffffff);\n",
+        ),
+    ],
+    replaced = [
+        "_ZN4absl12lts_2026081719str_format_internal10FormatPackENS1_" +
+        "21UntypedFormatSpecImplENS0_4SpanIKNS1_13FormatArgImplEEE",
+        "_ZN4dcfs7SipHashERKNSt3__15arrayIhLm16EEENS0_4spanIKhLm" +
+        "18446744073709551615EEE",
+    ],
+    source = "proof_only/harness_hidden_names.cc",
+    stubs = [
+        ":format_stub",
+        ":sip_hash_stub",
+    ],
+    deps = [
+        ":sip_hash_ghost",
+        ":text_harness",
+        "//dcfs:file_handle",
+        "//dcfs:hidden_names",
+        "//dcfs:sip_hash",
+        "@bedrock//bedrock/proof:crucible",
+    ],
+)
+
+# The mark beside the cache's database.
+cc_library(
+    name = "mark_ghost",
+    hdrs = ["mark_ghost.h"],
+)
+
+cc_library(
+    name = "mark_stubs",
+    srcs = ["proof_only/mark_stubs.cc"],
+    deps = [
+        ":io_ghost",
+        ":mark_ghost",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@bedrock//bedrock:backing_syscalls",
+        "@bedrock//bedrock:status",
+        "@bedrock//bedrock:syscalls",
+    ],
+)
+
+call_proof(
+    name = "cache_mark",
+    src = "cache_mark.cc",
+    last = [
+        ":exact_memory_stubs",
+        ":report_text_stubs",
+    ],
+    plants = [
+        (
+            "gone_without_a_sync",
+            "gone-durably",
+            "  RETURN_IF_ERROR(BackingFsync(dir_)) << " +
+            "\"syncing the removal of \" << name_;\n",
+            "",
+        ),
+        (
+            "a_sync_only_of_what_was_there",
+            "gone-durably",
+            "  if (StatusToErrno(removed) != ENOENT) {\n",
+            "  if (StatusToErrno(removed) == ENOENT) {\n" +
+            "    is_gone_ = true;\n    return absl::OkStatus();\n  } else {\n",
+        ),
+        (
+            "made_but_still_gone",
+            "gone-after-make",
+            "  is_gone_ = false;\n  RETURN",
+            "  RETURN",
+        ),
+        (
+            "made_without_a_sync",
+            "made-durably",
+            "  RETURN_IF_ERROR(BackingFsync(dir_)) << " +
+            "\"syncing the making of \" << name_;\n",
+            "",
+        ),
+        (
+            "a_removal_that_may_fail_unsaid",
+            "missing-after-remove",
+            "  is_missing_ = true;\n",
+            "",
+        ),
+        (
+            "a_missing_one_is_there",
+            "is-there",
+            "  if (is_missing_) return false;\n",
+            "  if (is_missing_) return true;\n",
+        ),
+        (
+            "synced_twice",
+            "one-fsync",
+            "  is_gone_ = true;\n",
+            "  RETURN_IF_ERROR(BackingFsync(dir_));\n  is_gone_ = true;\n",
+        ),
+        (
+            "another_errno",
+            "errno",
+            "  RETURN_IF_ERROR(BackingFsync(dir_)) << \"syncing the making of \"",
+            "  if (!BackingFsync(dir_).ok()) return ErrnoToStatus(EIO, name_);\n" +
+            "  RETURN_IF_ERROR(absl::OkStatus()) << \"syncing the making of \"",
+        ),
+        (
+            "said_to_be_there_too_soon",
+            "missing-unsaid",
+            "  is_gone_ = false;\n",
+            "  is_gone_ = false;\n  is_missing_ = false;\n",
+        ),
+        (
+            "the_mark_left_open",
+            "left-open",
+            "  RETURN_IF_ERROR(BackingOpenat(dir_, name_,\n" +
+            "                                O_WRONLY | O_CREAT | " +
+            "O_NOFOLLOW | O_CLOEXEC,\n" +
+            "                                kMode)\n" +
+            "                      .status())\n",
+            "  absl::StatusOr<FileDescriptor> made = BackingOpenat(\n" +
+            "      dir_, name_, O_WRONLY | O_CREAT | O_NOFOLLOW | " +
+            "O_CLOEXEC, kMode);\n" +
+            "  if (made.ok()) std::move(*made).Leak();\n" +
+            "  RETURN_IF_ERROR(made.status())\n",
+        ),
+        (
+            "gone_removed_again",
+            "gone-costs-nothing",
+            "  if (is_gone_) return absl::OkStatus();\n",
+            "",
+        ),
+        (
+            "an_unknown_error_is_missing",
+            "answer",
+            "  is_missing_ = StatusToErrno(found) == ENOENT;\n",
+            "  is_missing_ = !found.ok();\n",
+        ),
+        (
+            "another_name",
+            "name",
+            "name_(absl::StrCat(database, kSuffix))",
+            "name_(absl::StrCat(kSuffix, database))",
+        ),
+    ],
+    replaced = [
+        "_ZN7bedrock12BackingFsyncERKNS_14FileDescriptorE",
+        "_ZN7bedrock13BackingOpenatENS_5DirFdENSt3__117basic_string_viewIcNS1_" +
+        "11char_traitsIcEEEEij",
+        "_ZN7bedrock14BackingFstatatENS_5DirFdENSt3__117basic_string_viewIcNS1" +
+        "_11char_traitsIcEEEEi",
+        "_ZN7bedrock15BackingUnlinkatENS_5DirFdENSt3__117basic_string_viewIcNS" +
+        "1_11char_traitsIcEEEEi",
+        "_ZN7bedrock8syscalls5closeENS_14FileDescriptorE",
+        "_ZNSt3__111__introsortB9nqn230108INS_17_ClassicAlgPolicyERNS_6__lessIvv" +
+        "EEPNS_12basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEELb0EEEvT1" +
+        "_SC_T0_NS_15iterator_traitsISC_E15difference_typeEb",
+    ],
+    source = "proof_only/harness_cache_mark.cc",
+    stubs = [":mark_stubs"],
+    deps = [
+        ":mark_ghost",
+        "//dcfs:cache_mark",
+        "@bedrock//bedrock:status",
+    ],
+)
 
 # What the writes' proofs replace beside replaced_names.txt.
 RUN_AS_CALLER = (

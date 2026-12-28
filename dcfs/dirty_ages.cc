@@ -9,8 +9,8 @@
 namespace dcfs {
 namespace {
 
-// chosen: a row waits at most this part of the wait longer, for eleven pairs
-// at most.
+// chosen: a row waits at most this part of the wait longer, for eleven pairs of
+// evenly spaced times and 17 of any.
 constexpr int kPairsPerWait = 8;
 
 }  // namespace

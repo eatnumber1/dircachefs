@@ -1,37 +1,36 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// Every rename that differs from another in what PlanRename may tell apart:
-// which of the ids are one, and the flags. What renameat2(2) does is said here
-// as rename(2) says it, on a file system of two names; then what a cache has to
-// do about it.
+// What renameat2(2) does is said here as rename(2) says it, on a file system of
+// two names; then what a cache has to do about it, for any ids and any flags.
 #include "dcfs/rename_plan.h"
 
 #include <linux/fs.h>  // NOLINT(misc-include-cleaner): stdio.h has RENAME_* too
 
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <utility>
 
-#include "absl/algorithm/container.h"
-#include "absl/container/btree_set.h"
-#include "absl/strings/str_cat.h"
-#include "gmock/gmock.h"
-#include "gtest/gtest.h"
+#include "absl/base/nullability.h"
+#include "bedrock/proof/proved_test.h"
+#include "gtest/gtest.h"  // NOLINT(misc-include-cleaner): not in the proof
 
 namespace dcfs {
 namespace {
 
-using ::testing::AnyOfArray;
-using ::testing::Each;
-using ::testing::UnorderedElementsAreArray;
-
-// The object that RENAME_WHITEOUT makes, which has no id in the cache.
-constexpr int64_t kWhiteout = -1;
-
-// What a name in a directory holds, if anything.
-struct Entry {
-  int64_t directory = 0;
-  std::optional<int64_t> object;
+// What a name holds.
+enum class Holds {
+  kNothing,
+  kObject,
+  // The object that RENAME_WHITEOUT makes, which has no id in the cache.
+  kWhiteout,
 };
+struct Entry {
+  Holds what = Holds::kNothing;
+  int64_t id = 0;  // of a kObject
+};
+bool Same(const Entry &one, const Entry &other) {
+  return one.what == other.what && one.id == other.id;
+}
 struct TwoNames {
   Entry oldpath;
   Entry newpath;
@@ -57,130 +56,133 @@ bool KernelTakes(uint32_t flags) {
 std::optional<TwoNames> AfterRename(TwoNames names, uint32_t flags) {
   bool exchange = (flags & RENAME_EXCHANGE) != 0;
   bool no_replace = (flags & RENAME_NOREPLACE) != 0;
-  bool is_there = names.newpath.object.has_value();
+  bool is_there = names.newpath.what != Holds::kNothing;
   // ENOENT, EEXIST.
   if ((exchange && !is_there) || (no_replace && is_there)) return std::nullopt;
   // "If oldpath and newpath are existing hard links referring to the same file,
   // then rename() does nothing, and returns a success status."
-  if (names.oldpath.object == names.newpath.object) return names;
+  if (Same(names.oldpath, names.newpath)) return names;
   if (exchange) {
-    std::swap(names.oldpath.object, names.newpath.object);
+    std::swap(names.oldpath, names.newpath);
     return names;
   }
-  names.newpath.object = std::exchange(names.oldpath.object, std::nullopt);
-  if ((flags & RENAME_WHITEOUT) != 0) names.oldpath.object = kWhiteout;
+  names.newpath = names.oldpath;
+  bool whiteout = (flags & RENAME_WHITEOUT) != 0;
+  names.oldpath = {.what = whiteout ? Holds::kWhiteout : Holds::kNothing};
   return names;
 }
 
-// What the plan says the old name holds after; nullopt for "unknown".
-std::optional<std::optional<int64_t>> PlannedOldName(const RenamePlan &plan,
-                                                     const RenameNames &names) {
-  switch (plan.old_name) {
-    case RenamePlan::OldName::kNothing:
-      return std::optional<int64_t>();
-    case RenamePlan::OldName::kDestination:
-      return names.dst;
-    case RenamePlan::OldName::kUnknown:
-      break;
+// How often `list` has `id`.
+size_t Times(const IdList &list, int64_t id) {
+  size_t times = 0;
+  for (size_t i = 0; i < IdList::kMost; ++i) {
+    if (i < list.count && list.ids[i] == id) ++times;
   }
-  return std::nullopt;
+  return times;
 }
 
-// The times (and of a directory the link count) of `id` have changed, if
-// `changed`; or it has lost its name, if `lost`.
-void ExpectSeenTo(const RenamePlan &plan, int64_t id, bool changed, bool lost) {
-  SCOPED_TRACE(absl::StrCat("inode ", id));
-  auto drops = absl::c_count(plan.changed.Span(), id);
-  auto reads = absl::c_count(plan.read_again.Span(), id);
-  EXPECT_LE(drops, 1);
-  if (changed) EXPECT_EQ(drops, 1) << "known still, whatever comes of it";
-  // One that has lost its name may be gone: its removal reads it.
-  EXPECT_EQ(plan.replaced && plan.displaced == id, lost);
-  EXPECT_LE(reads, lost ? 0 : 1);
-  if (changed && !lost) EXPECT_EQ(reads, 1) << "the cache keeps what it was";
+int64_t AnyId(const void *absl_nonnull name) {
+  return static_cast<int64_t>(Any64(name));
 }
 
-// `plan` is what a cache has to do about a rename that made `after` of
-// `before`.
-void ExpectRecorded(const RenamePlan &plan, const RenameNames &names,
-                    const TwoNames &before, const TwoNames &after) {
-  EXPECT_EQ(after.newpath.object, names.src) << "the caller records that";
-  // Unknown only where the cache cannot know: it costs a read of the disk.
-  std::optional<std::optional<int64_t>> old_name = PlannedOldName(plan, names);
-  EXPECT_EQ(!old_name.has_value(), after.oldpath.object == kWhiteout);
-  if (old_name.has_value()) EXPECT_EQ(*old_name, after.oldpath.object);
+// No object is one of the directories: a rename that would have one of them so
+// is refused by the kernel, before it asks dcfs.
+bool MayBeRenamed(const RenameNames &names) {
+  bool source = names.src != names.parent && names.src != names.newparent;
+  return source && names.dst != names.parent && names.dst != names.newparent;
+}
 
-  bool old_changed = after.oldpath.object != before.oldpath.object;
-  bool new_changed = after.newpath.object != before.newpath.object;
-  EXPECT_EQ(plan.does_nothing, !old_changed && !new_changed);
-  ExpectSeenTo(plan, before.oldpath.directory, old_changed, /*lost=*/false);
-  ExpectSeenTo(plan, before.newpath.directory, new_changed, /*lost=*/false);
-  ExpectSeenTo(plan, names.src, old_changed, /*lost=*/false);
-  if (names.dst.has_value() && *names.dst != names.src) {
-    EXPECT_EQ(plan.displaced, names.dst);
-    bool lost = after.oldpath.object != names.dst;
-    ExpectSeenTo(plan, *names.dst, /*changed=*/true, lost);
-  } else {
-    EXPECT_EQ(plan.displaced, std::nullopt);
-  }
+RenameNames AnyNames() {
+  RenameNames names = {.parent = AnyId("parent"),
+                       .newparent = AnyId("newparent"),
+                       .src = AnyId("src")};
+  int64_t dst = AnyId("dst");
+  if (Either("is there")) names.dst = dst;
+  return names;
+}
+
+PROVED_TEST(RenamePlanTest, TheFlagsThatTheKernelTakesAreTaken) {
+  uint32_t flags = Any32("flags");
+  EXPECT_EQ(RenameTakesFlags(flags), KernelTakes(flags));
+  SOMETIMES(RenameTakesFlags(flags));
 }
 
 // The cache marks `changed` before the call, which may yet fail or do nothing:
-// both directories and both objects, each once, and nothing else.
-void ExpectMarked(const RenamePlan &plan, const RenameNames &names) {
-  absl::btree_set<int64_t> all = {names.parent, names.newparent, names.src};
-  if (names.dst.has_value()) all.insert(*names.dst);
-  EXPECT_THAT(plan.changed.Span(), UnorderedElementsAreArray(all));
-  // And what it reads after the call is among them.
-  EXPECT_THAT(plan.read_again.Span(), Each(AnyOfArray(all)));
-}
-
-void ExpectPlanned(const RenameNames &names, uint32_t flags) {
-  ASSERT_EQ(RenameTakesFlags(flags), KernelTakes(flags));
-  if (!KernelTakes(flags)) return;
-  TwoNames before = {
-      .oldpath = {.directory = names.parent, .object = names.src},
-      .newpath = {.directory = names.newparent, .object = names.dst}};
-  std::optional<TwoNames> after = AfterRename(before, flags);
+// both directories and both objects, each once, and nothing else. And what it
+// reads after the call is among them.
+PROVED_TEST(RenamePlanTest, WhatMayChangeIsMarkedOnce) {
+  RenameNames names = AnyNames();
+  uint32_t flags = Any32("flags");
+  if (!MayBeRenamed(names) || !KernelTakes(flags)) return;
+  bool exchange = (flags & RENAME_EXCHANGE) != 0;
   std::optional<RenamePlan> plan = PlanRename(names, flags);
-  // An EEXIST is the backing's to say, so it has a plan, whose first half is
-  // carried out before the call: what is there marked, and held.
-  bool exchanges = (flags & RENAME_EXCHANGE) != 0;
-  EXPECT_EQ(plan.has_value(), after.has_value() || !exchanges);
+  // An EEXIST is the backing's to say, so it has a plan.
+  EXPECT_EQ(plan.has_value(), names.dst.has_value() || !exchange);
   if (!plan.has_value()) return;
-  ExpectMarked(*plan, names);
-  if (after.has_value()) {
-    ExpectRecorded(*plan, names, before, *after);
-    return;
-  }
-  bool other = names.dst != names.src;
-  EXPECT_EQ(plan->displaced, other ? names.dst : std::nullopt);
-  EXPECT_EQ(plan->replaced, other);
+  int64_t id = AnyId("id");
+  bool named = id == names.parent || id == names.newparent || id == names.src ||
+               id == names.dst;
+  EXPECT_EQ(Times(plan->changed, id), named ? 1 : 0);
+  EXPECT_TRUE(Times(plan->read_again, id) <= (named ? 1 : 0));
+  bool other = names.dst.has_value() && *names.dst != names.src;
+  EXPECT_EQ(plan->displaced.has_value(), other);
+  if (other) EXPECT_EQ(plan->displaced, names.dst);
+  EXPECT_EQ(plan->replaced, other && !exchange);
+  SOMETIMES(named);
+  SOMETIMES(!named);
+  SOMETIMES(other);
 }
 
-TEST(RenamePlanTest, EveryRenameIsRecordedAsRenameat2LeavesIt) {
-  // The others differ from these above the lower 32 bits alone.
-  constexpr int64_t kParent = 1;
-  constexpr int64_t kSource = 2;
-  constexpr int64_t kFar = int64_t{1} << 32;
-  constexpr uint32_t kFirstUnknown = 1U << 3;
-  for (int64_t newparent : {kParent, kParent + kFar}) {
-    for (std::optional<int64_t> dst :
-         {std::optional<int64_t>(), std::optional(kSource),
-          std::optional(kSource + kFar)}) {
-      auto with = [&](uint32_t flags) {
-        SCOPED_TRACE(absl::StrCat("new parent ", newparent, ", destination ",
-                                  dst.has_value() ? absl::StrCat(*dst) : "none",
-                                  ", flags ", flags));
-        ExpectPlanned({.parent = kParent,
-                       .newparent = newparent,
-                       .src = kSource,
-                       .dst = dst},
-                      flags);
-      };
-      for (uint32_t flags = 0; flags < kFirstUnknown; ++flags) with(flags);
-      for (uint32_t bit = kFirstUnknown; bit != 0; bit <<= 1) with(bit);
-    }
+// A rename that succeeds is recorded as renameat2(2) leaves the two names, and
+// everything it changes is read again, but an object that it replaced: that may
+// be gone, and its removal reads it.
+PROVED_TEST(RenamePlanTest, EveryRenameIsRecordedAsRenameat2LeavesIt) {
+  RenameNames names = AnyNames();
+  uint32_t flags = Any32("flags");
+  if (!MayBeRenamed(names) || !KernelTakes(flags)) return;
+  Entry source = {.what = Holds::kObject, .id = names.src};
+  Entry destination;
+  if (names.dst.has_value()) {
+    destination = {.what = Holds::kObject, .id = *names.dst};
+  }
+  std::optional<TwoNames> after =
+      AfterRename({.oldpath = source, .newpath = destination}, flags);
+  if (!after.has_value()) return;
+  std::optional<RenamePlan> plan = PlanRename(names, flags);
+  EXPECT_TRUE(plan.has_value());
+  if (!plan.has_value()) return;
+
+  // The caller records that.
+  EXPECT_TRUE(Same(after->newpath, source));
+  // Unknown only where the cache cannot know: it costs a read of the disk.
+  Entry planned;
+  switch (plan->old_name) {
+    case RenamePlan::OldName::kNothing:
+      break;
+    case RenamePlan::OldName::kDestination:
+      planned = destination;
+      break;
+    case RenamePlan::OldName::kUnknown:
+      planned.what = Holds::kWhiteout;
+      break;
+  }
+  EXPECT_TRUE(Same(planned, after->oldpath));
+
+  bool old_changed = !Same(after->oldpath, source);
+  bool new_changed = !Same(after->newpath, destination);
+  EXPECT_EQ(plan->does_nothing, !old_changed && !new_changed);
+  SOMETIMES(plan->does_nothing);
+  bool lost = names.dst.has_value() && !Same(after->oldpath, destination) &&
+              !Same(after->newpath, destination);
+  EXPECT_EQ(plan->replaced, lost);
+  SOMETIMES(lost);
+  if (lost) EXPECT_EQ(Times(plan->read_again, *names.dst), 0);
+  if (plan->does_nothing) return;
+  EXPECT_EQ(Times(plan->read_again, names.parent), 1);
+  EXPECT_EQ(Times(plan->read_again, names.newparent), 1);
+  EXPECT_EQ(Times(plan->read_again, names.src), 1);
+  if (names.dst.has_value() && !lost) {
+    EXPECT_EQ(Times(plan->read_again, *names.dst), 1);
   }
 }
 
