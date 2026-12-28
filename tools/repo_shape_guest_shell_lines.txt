@@ -19,7 +19,7 @@ test/qemu/guest/fault_freeze.sh 313
 test/qemu/guest/fault_lib.sh 48
 test/qemu/guest/fault_recover.sh 472
 test/qemu/guest/fault_selftest.sh 130
-test/qemu/guest/init 254
+test/qemu/guest/init 253
 test/qemu/guest/lib.sh 203
 test/qemu/guest/ram_disks.sh 97
 test/qemu/guest/ram_disks_lib.sh 47

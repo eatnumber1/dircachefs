@@ -2599,6 +2599,12 @@ How it boots, in `qemu_test(systemd_image = ..., boots = 2)`:
    chroot uses), runs `guest/systemd_install.sh` (the oneshot unit, the
    masked getty templates and network services, an empty `/etc/fstab`), moves
    `/proc`, `/sys` and `/dev` over and `exec switch_root`s into systemd.
+   It raises systemd's limit on mount events
+   (`SYSTEMD_DEFAULT_MOUNT_RATE_LIMIT_BURST`): by default PID 1 takes five a
+   second and then none until the second is over, and systemd 257 sometimes
+   does not run a waiting job afterwards. A stop or a reboot then stands until
+   something else wakes it, with a plain bind mount as with dcfs (8 of 7,374
+   stops with the default, 0 of 9,048 with the limit raised, 2026-12-27).
 3. `dcfs-test.service` (after `multi-user.target`) runs
    `guest/systemd_run.sh`: it starts the memory sampler again (the one
    `guest/init` started lives in the old root; the program is the file

@@ -390,6 +390,10 @@ class FirstBoot : public ::testing::Environment {
 TEST(MachineTest, SystemdAndUtilLinuxRunIt) {
   EXPECT_THAT(syscalls::readlink("/proc/1/exe"),
               IsOkAndHolds(testing::EndsWith("/systemd")));
+  // Else a job is lost now and then (README.md, "The systemd guest").
+  EXPECT_THAT(ReadFileToString("/proc/1/environ"),
+              IsOkAndHolds(
+                  HasSubstr("SYSTEMD_DEFAULT_MOUNT_RATE_LIMIT_BURST=1000000")));
   EXPECT_THAT(MountWith({"--version"}), Exits(0, HasSubstr("util-linux")));
   for (std::string_view helper :
        {"/sbin/mount.dcfs", "/sbin/mount.fuse.dcfs"}) {
