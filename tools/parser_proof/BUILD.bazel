@@ -19449,6 +19449,972 @@ call_proof(
     deps = STARTUP_CHANNEL_DEPS,
 )
 
+# The daemon's side of its lock file (dcfs/umount_helper.cc).
+cc_library(
+    name = "daemon_files_ghost",
+    hdrs = ["daemon_files_ghost.h"],
+    deps = ["@bedrock//bedrock:syscalls"],
+)
+
+cc_library(
+    name = "daemon_files_stubs",
+    srcs = ["proof_only/syscalls_daemon_files.cc"],
+    deps = [
+        ":added_text",
+        ":daemon_files_ghost",
+        ":io_ghost",
+        ":raw_answer",
+        "//dcfs:mount_dcfs",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@bedrock//bedrock:backing_syscalls",
+        "@bedrock//bedrock:span_of",
+        "@bedrock//bedrock:status",
+        "@bedrock//bedrock:syscalls",
+    ],
+)
+
+cc_library(
+    name = "copied_error_stub",
+    srcs = ["proof_only/copied_error_stub.cc"],
+    deps = ["@absl//absl/base:nullability"],
+)
+
+DAEMON_FILES_DEPS = [
+    ":daemon_files_ghost",
+    ":log_ghost",
+    ":raw_answer",
+    "//dcfs:umount_helper",
+    "@absl//absl/base:nullability",
+    "@bedrock//bedrock:status",
+]
+
+DAEMON_FILES_LAST = [
+    ":added_text_stub",
+    ":copied_error_stub",
+    ":daemon_files_stubs",
+    ":exact_memory_stubs",
+    ":log_ghost_stubs",
+]
+
+# The symbols that those define.
+DAEMON_FILES_REPLACED = LOG_STUBS + [
+    "_ZN4absl12lts_2026081713StatusBuilder3RepC1ERKS2_",
+    "_ZN4absl12lts_2026081713StatusBuilder3RepC2ERKS2_",
+    ("_ZN4absl12lts_2026081719str_format_internal10FormatPackENS1_21UntypedF" +
+     "ormatSpecImplENS0_4SpanIKNS1_13FormatArgImplEEE"),
+    ("_ZN4dcfs14DaemonLockPathENSt3__117basic_string_viewIcNS0_11char_traits" +
+     "IcEEEES4_"),
+    ("_ZN4dcfs17TopmostMountEntryENSt3__117basic_string_viewIcNS0_11char_tra" +
+     "itsIcEEEES4_"),
+    "_ZN4dcfs8syscalls5flockERKN7bedrock14FileDescriptorEi",
+    "_ZN7bedrock11BackingReadERKNS_14FileDescriptorEPvm",
+    ("_ZN7bedrock13BackingOpenatENS_5DirFdENSt3__117basic_string_viewIcNS1_1" +
+     "1char_traitsIcEEEEij"),
+    ("_ZN7bedrock15BackingUnlinkatENS_5DirFdENSt3__117basic_string_viewIcNS1" +
+     "_11char_traitsIcEEEEi"),
+    ("_ZN7bedrock16BackingRenameat2ENS_5DirFdENSt3__117basic_string_viewIcNS" +
+     "1_11char_traitsIcEEEES0_S5_j"),
+    "_ZN7bedrock8syscalls5closeEONS_14FileDescriptorE",
+    ("_ZN7bedrock8syscalls5mkdirENSt3__117basic_string_viewIcNS1_11char_trai" +
+     "tsIcEEEEj"),
+    ("_ZN7bedrock8syscalls8realpathENSt3__117basic_string_viewIcNS1_11char_t" +
+     "raitsIcEEEE"),
+    ("_ZNSt3__111__introsortB9nqn230108INS_17_ClassicAlgPolicyERNS_6__lessIv" +
+     "vEEPNS_12basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEELb0EEEvT" +
+     "1_SC_T0_NS_15iterator_traitsISC_E15difference_typeEb"),
+    ("_ZNSt3__124__put_character_sequenceB9nqn230108IcNS_11char_traitsIcEEEE" +
+     "RNS_13basic_ostreamIT_T0_EES7_PKS4_m"),
+]
+
+call_proof(
+    name = "daemon_files_directory",
+    src = "umount_helper.cc",
+    defines = ["PART=kDirectory"],
+    last = DAEMON_FILES_LAST,
+    lines = True,
+    plants = [
+        (
+            "for_everybody",
+            "another-directory",
+            "kLockDirMode = 0700",
+            "kLockDirMode = 0755",
+        ),
+        (
+            "only_a_new_directory",
+            "answer",
+            "  if (!made.ok() && StatusToErrno(made) != EEXIST) {",
+            "  if (!made.ok()) {",
+        ),
+        (
+            "opened_though_not_made",
+            "opened-though-not-there",
+            "  if (!made.ok() && StatusToErrno(made) != EEXIST) {",
+            "  if (!made.ok() && StatusToErrno(made) == EPERM) {",
+        ),
+        (
+            "any_file_opened",
+            "opened-otherwise",
+            "dir, O_PATH | O_DIRECTORY);\n" +
+            "}",
+            "dir, O_PATH);\n" +
+            "}",
+        ),
+        (
+            "what_was_made_not_said",
+            "step-not-said",
+            "StatusBuilder(made) << \"creating \" << dir;",
+            "StatusBuilder(made) << dir;",
+        ),
+    ],
+    replaced = DAEMON_FILES_REPLACED,
+    source = "proof_only/harness_daemon_files.cc",
+    stubs = ["@bedrock//bedrock/proof:log_stubs"],
+    deps = DAEMON_FILES_DEPS,
+)
+
+call_proof(
+    name = "daemon_files_prepare",
+    src = "umount_helper.cc",
+    defines = ["PART=kPrepare"],
+    last = DAEMON_FILES_LAST,
+    lines = True,
+    plants = [
+        (
+            "a_file_not_made_is_well",
+            "answer",
+            "      _ << \"making the lock file \" << kDaemonLockDir <" +
+            "< \"/\" << lock_name);\n",
+            "      (static_cast<void>(_), PendingDaemonFiles()));\n",
+        ),
+        (
+            "not_new",
+            "made-otherwise",
+            "O_RDWR | O_CREAT | O_EXCL, 0600)",
+            "O_RDWR | O_CREAT, 0600)",
+        ),
+        (
+            "for_everybody",
+            "made-otherwise",
+            "O_RDWR | O_CREAT | O_EXCL, 0600)",
+            "O_RDWR | O_CREAT | O_EXCL, 0644)",
+        ),
+        (
+            "half_of_the_bits",
+            "not-the-random-bits",
+            ".lock\", high, low);",
+            ".lock\", high, high);",
+        ),
+        (
+            "another_name",
+            "another-name",
+            "\"pending-%016x%016x.lock\"",
+            "\"pending-%x%x.lock\"",
+        ),
+        (
+            "names_that_are_not_random",
+            "goes-on-after-a-failure",
+            "  RETURN_IF_ERROR(syscalls::getrandom(bits));",
+            "  syscalls::getrandom(bits).IgnoreError();",
+        ),
+        (
+            "not_locked",
+            "not-locked",
+            "  RETURN_IF_ERROR(syscalls::flock(pending.lock, LOCK_EX | LO" +
+            "CK_NB))\n" +
+            "      << \"locking \" << kDaemonLockDir << \"/\" << pending." +
+            "lock_name;\n",
+            "",
+        ),
+        (
+            "waits_for_its_own_lock",
+            "locked-otherwise",
+            "flock(pending.lock, LOCK_EX | LOCK_NB)",
+            "flock(pending.lock, LOCK_EX)",
+        ),
+        (
+            "left_when_dropped",
+            "pending-file-left",
+            "  if (dir.valid()) RemoveDaemonFile(dir, lock_name);\n",
+            "",
+        ),
+        (
+            "left_when_not_locked",
+            "pending-file-left",
+            "  pending.dir = std::move(dir);\n" +
+            "  pending.lock = std::move(lock);\n" +
+            "  pending.lock_name = std::move(lock_name);\n" +
+            "  RETURN_IF_ERROR(syscalls::flock(pending.lock, LOCK_EX | LO" +
+            "CK_NB))\n" +
+            "      << \"locking \" << kDaemonLockDir << \"/\" << pending." +
+            "lock_name;\n",
+            "  pending.lock = std::move(lock);\n" +
+            "  pending.lock_name = std::move(lock_name);\n" +
+            "  RETURN_IF_ERROR(syscalls::flock(pending.lock, LOCK_EX | LO" +
+            "CK_NB))\n" +
+            "      << \"locking \" << kDaemonLockDir << \"/\" << pending." +
+            "lock_name;\n" +
+            "  pending.dir = std::move(dir);\n",
+        ),
+        (
+            "unlocked_before_it_is_removed",
+            "lock-let-go-before-the-name",
+            "  if (dir.valid()) RemoveDaemonFile(dir, lock_name);\n",
+            "  lock.Close().IgnoreError();\n" +
+            "  if (dir.valid()) RemoveDaemonFile(dir, lock_name);\n",
+        ),
+        (
+            "anothers_file_removed",
+            "removes-anothers",
+            "      _ << \"making the lock file \" << kDaemonLockDir << \"" +
+            "/\" << lock_name);\n",
+            "      (RemoveDaemonFile(dir, lock_name),\n" +
+            "       _ << \"making the lock file \" << kDaemonLockDir << " +
+            "\"/\" << lock_name));\n",
+        ),
+        (
+            "which_file_not_said",
+            "step-not-said",
+            "_ << \"making the lock file \" <<",
+            "_ <<",
+        ),
+        (
+            "which_lock_not_said",
+            "step-not-said",
+            "      << \"locking \" << kDaemonLockDir << \"/\" << pending." +
+            "lock_name;\n",
+            "      << pending.lock_name;\n",
+        ),
+        (
+            "a_failed_removal_not_told",
+            "failed-removal-not-said",
+            "    LOG(WARNING) << removed;",
+            "    LOG(INFO) << removed;",
+        ),
+        (
+            "another_line_told",
+            "another-line",
+            "  PendingDaemonFiles pending;\n",
+            "  LOG(WARNING) << \"made\";\n" +
+            "  PendingDaemonFiles pending;\n",
+        ),
+    ],
+    replaced = DAEMON_FILES_REPLACED,
+    source = "proof_only/harness_daemon_files.cc",
+    stubs = ["@bedrock//bedrock/proof:log_stubs"],
+    deps = DAEMON_FILES_DEPS,
+)
+
+call_proof(
+    name = "daemon_files_publish",
+    src = "umount_helper.cc",
+    defines = ["PART=kPublish"],
+    last = DAEMON_FILES_LAST,
+    lines = True,
+    plants = [
+        (
+            "the_old_file_kept",
+            "old-file-kept",
+            "    RETURN_IF_ERROR(LockOldFile(*old, lock));\n",
+            "    RETURN_IF_ERROR(LockOldFile(*old, lock));\n" +
+            "    std::move(*old).Leak();\n",
+        ),
+        (
+            "the_wait_not_told",
+            "wait-not-said",
+            " is locked); waiting for it to exit\"",
+            " is locked)\"",
+        ),
+        (
+            "from_the_working_directory",
+            "renamed-otherwise",
+            "BackingRenameat2(lock.dir, pending.lock_name,",
+            "BackingRenameat2(lock.dir.valid() ? DirFd::kCwd : DirFd(" +
+            "lock.dir), pending.lock_name,",
+        ),
+        (
+            "over_anothers",
+            "renamed-over-anothers",
+            "    RETURN_IF_ERROR(LockOldFile(*old, lock));\n",
+            "    LockOldFile(*old, lock).IgnoreError();\n",
+        ),
+        (
+            "not_locked_first",
+            "renamed-over-anothers",
+            "    RETURN_IF_ERROR(LockOldFile(*old, lock));\n",
+            "    if (lock.device.empty()) RETURN_IF_ERROR(LockOldFile(*ol" +
+            "d, lock));\n",
+        ),
+        (
+            "no_old_file_is_a_failure",
+            "answer",
+            "} else if (StatusToErrno(old.status()) != ENOENT) {",
+            "} else {",
+        ),
+        (
+            "one_that_cannot_be_opened_is_none",
+            "renamed-over-anothers",
+            "} else if (StatusToErrno(old.status()) != ENOENT) {",
+            "} else if (StatusToErrno(old.status()) == EIO) {",
+        ),
+        (
+            "no_wait",
+            "answer",
+            "  if (StatusToErrno(locked) != EWOULDBLOCK) {",
+            "  if (!locked.ok()) {",
+        ),
+        (
+            "waits_whatever_failed",
+            "goes-on-after-a-failure",
+            "  if (StatusToErrno(locked) != EWOULDBLOCK) {",
+            "  if (locked.ok()) {",
+        ),
+        (
+            "asks_again_and_does_not_wait",
+            "answer",
+            "StatusBuilder(syscalls::flock(old, LOCK_EX))",
+            "StatusBuilder(syscalls::flock(old, LOCK_EX | LOCK_NB))",
+        ),
+        (
+            "waits_in_silence",
+            "wait-not-said",
+            "  LOG(INFO) << \"The daemon of an earlier mount (device \"",
+            "  LOG(INFO) << \"(device \"",
+        ),
+        (
+            "shares_the_old_lock",
+            "locked-otherwise",
+            "syscalls::flock(old, LOCK_EX | LOCK_NB);",
+            "syscalls::flock(old, LOCK_SH | LOCK_NB);",
+        ),
+        (
+            "exchanged",
+            "renamed-otherwise",
+            "lock.dir, lock.lock_name, 0))",
+            "lock.dir, lock.lock_name, 2))",
+        ),
+        (
+            "the_lock_let_go",
+            "lock-let-go",
+            "  std::move(pending.lock).Leak();\n",
+            "",
+        ),
+        (
+            "the_pending_name_left",
+            "pending-file-left",
+            "    RemoveDaemonFile(lock.dir, pending.lock_name);\n",
+            "    if (lock.device.empty()) RemoveDaemonFile(lock.dir, pend" +
+            "ing.lock_name);\n",
+        ),
+        (
+            "the_devices_name_removed",
+            "removes-anothers",
+            "    RemoveDaemonFile(lock.dir, pending.lock_name);\n",
+            "    RemoveDaemonFile(lock.dir, pending.lock_name);\n" +
+            "    RemoveDaemonFile(lock.dir, lock.lock_name);\n",
+        ),
+        (
+            "removed_though_published",
+            "not-at-its-name",
+            "  std::move(remove_pending).Cancel();\n",
+            "",
+        ),
+        (
+            "not_renamed",
+            "not-at-its-name",
+            "  RETURN_IF_ERROR(PutLockFileInPlace(lock, pending));\n",
+            "  if (lock.device.empty()) return PutLockFileInPlace(lock, p" +
+            "ending);\n",
+        ),
+        (
+            "another_device_told",
+            "another-lock-told",
+            "lock{.device = mount.device,",
+            "lock{.device = \"\",",
+        ),
+        (
+            "what_was_opened_not_said",
+            "step-not-said",
+            "StatusBuilder(old.status()) << \"opening \" << lock.lock_name",
+            "StatusBuilder(old.status()) << lock.lock_name",
+        ),
+        (
+            "what_was_locked_not_said",
+            "step-not-said",
+            "StatusBuilder(locked) << \"locking \" << lock.lock_name",
+            "StatusBuilder(locked) << lock.lock_name",
+        ),
+        (
+            "the_wait_not_said",
+            "step-not-said",
+            "         << \"waiting for the lock \" << lock.lock_name;",
+            "         << lock.lock_name;",
+        ),
+        (
+            "the_rename_not_said",
+            "step-not-said",
+            "         << \"putting the lock file in place as \" << lock.l" +
+            "ock_name;",
+            "         << lock.lock_name;",
+        ),
+    ],
+    replaced = DAEMON_FILES_REPLACED,
+    source = "proof_only/harness_daemon_files.cc",
+    stubs = ["@bedrock//bedrock/proof:log_stubs"],
+    deps = DAEMON_FILES_DEPS,
+)
+
+call_proof(
+    name = "daemon_files_remove",
+    src = "umount_helper.cc",
+    defines = ["PART=kRemove"],
+    last = DAEMON_FILES_LAST,
+    lines = True,
+    plants = [
+        (
+            "not_removed",
+            "not-removed",
+            "void RemoveDaemonFiles(const DaemonLock &lock) {\n",
+            "void RemoveDaemonFiles(const DaemonLock &lock) {\n" +
+            "  if (lock.device == \"d\") return;\n",
+        ),
+        (
+            "gone_already_is_told",
+            "failed-removal-not-said",
+            "      !removed.ok() && StatusToErrno(removed) != ENOENT) {",
+            "      !removed.ok()) {",
+        ),
+        (
+            "a_failure_not_told",
+            "failed-removal-not-said",
+            "    LOG(WARNING) << removed;",
+            "    LOG(INFO) << removed;",
+        ),
+        (
+            "a_directory_removed",
+            "removes-elsewhere",
+            "BackingUnlinkat(dir, name, 0)",
+            "BackingUnlinkat(dir, name, AT_REMOVEDIR)",
+        ),
+        (
+            "below_this_directory",
+            "removes-elsewhere",
+            "BackingUnlinkat(dir, name, 0)",
+            "BackingUnlinkat(dir.valid() ? DirFd::kCwd : DirFd(dir), name" +
+            ", 0)",
+        ),
+    ],
+    replaced = DAEMON_FILES_REPLACED,
+    source = "proof_only/harness_daemon_files.cc",
+    stubs = ["@bedrock//bedrock/proof:log_stubs"],
+    deps = DAEMON_FILES_DEPS,
+)
+
+call_proof(
+    name = "daemon_files_table",
+    src = "umount_helper.cc",
+    defines = ["PART=kTable"],
+    last = DAEMON_FILES_LAST,
+    lines = True,
+    plants = [
+        (
+            "one_byte_of_each_read",
+            "not-all-read",
+            "    contents.append(buf, n);\n",
+            "    contents.append(buf, 1);\n",
+        ),
+        (
+            "one_read",
+            "not-all-read",
+            "    contents.append(buf, n);\n",
+            "    contents.append(buf, n);\n" +
+            "    return contents;\n",
+        ),
+        (
+            "the_last_read_alone",
+            "not-all-read",
+            "    contents.append(buf, n);\n",
+            "    contents.assign(buf, n);\n",
+        ),
+        (
+            "other_bytes",
+            "not-as-read",
+            "    contents.append(buf, n);\n",
+            "    contents.append(n, '?');\n",
+        ),
+        (
+            "another_table",
+            "another-table",
+            "\"self/mountinfo\"",
+            "\"self/mounts\"",
+        ),
+        (
+            "a_failed_read_is_the_end",
+            "answer",
+            "    ASSIGN_OR_RETURN(size_t n, BackingRead(fd, buf, sizeof(b" +
+            "uf)));\n",
+            "    size_t n = BackingRead(fd, buf, sizeof(buf)).value_or(0)" +
+            ";\n",
+        ),
+    ],
+    replaced = DAEMON_FILES_REPLACED,
+    source = "proof_only/harness_daemon_files.cc",
+    stubs = ["@bedrock//bedrock/proof:log_stubs"],
+    deps = DAEMON_FILES_DEPS,
+)
+
+call_proof(
+    name = "daemon_files_mount_point",
+    src = "umount_helper.cc",
+    defines = ["PART=kMountPoint"],
+    last = DAEMON_FILES_LAST,
+    lines = True,
+    plants = [
+        (
+            "left_for_whom_not_said",
+            "mount-left-not-said",
+            "\" is left for umount: dcfs does not unmount itself\"",
+            "\" stays: dcfs does not unmount itself\"",
+        ),
+        (
+            "as_given",
+            "another-path-told",
+            "  return syscalls::realpath(mountpoint);\n",
+            "  RETURN_IF_ERROR(syscalls::realpath(mountpoint).status());\n" +
+            "  return std::string(mountpoint);\n",
+        ),
+        (
+            "a_failure_is_the_path",
+            "answer",
+            "  return syscalls::realpath(mountpoint);\n",
+            "  if (!syscalls::realpath(mountpoint).ok()) {\n" +
+            "    return std::string(mountpoint);\n" +
+            "  }\n" +
+            "  return syscalls::realpath(mountpoint);\n",
+        ),
+        (
+            "any_mount_is_ours",
+            "mount-left-not-said",
+            "  if (!entry.has_value() || entry->fstype != \"fuse.dcfs\" |" +
+            "|\n" +
+            "      entry->device != device) {",
+            "  if (!entry.has_value() || entry->device != device) {",
+        ),
+        (
+            "of_any_device",
+            "mount-left-not-said",
+            "  if (!entry.has_value() || entry->fstype != \"fuse.dcfs\" |" +
+            "|\n" +
+            "      entry->device != device) {",
+            "  if (!entry.has_value() || entry->fstype != \"fuse.dcfs\" |" +
+            "|\n" +
+            "      entry->device.size() != device.size()) {",
+        ),
+        (
+            "told_as_a_failure",
+            "another-line",
+            "  LOG(INFO) << \"the mount at \"",
+            "  LOG(WARNING) << \"the mount at \"",
+        ),
+    ],
+    replaced = DAEMON_FILES_REPLACED,
+    source = "proof_only/harness_daemon_files.cc",
+    stubs = ["@bedrock//bedrock/proof:log_stubs"],
+    deps = DAEMON_FILES_DEPS,
+)
+
+# umount.fuse.dcfs's unmount and its wait (dcfs/umount_helper.cc).
+cc_library(
+    name = "umount_wait_ghost",
+    hdrs = ["umount_wait_ghost.h"],
+    deps = ["@bedrock//bedrock:syscalls"],
+)
+
+cc_library(
+    name = "umount_wait_stubs",
+    srcs = ["proof_only/syscalls_umount_wait.cc"],
+    deps = [
+        ":added_text",
+        ":io_ghost",
+        ":raw_answer",
+        ":umount_wait_ghost",
+        "//dcfs:mount_dcfs",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@bedrock//bedrock:proc_file",
+        "@bedrock//bedrock:status",
+        "@bedrock//bedrock:subprocess",
+        "@bedrock//bedrock:syscalls",
+        "@bedrock//bedrock:syscalls_process",
+    ],
+)
+
+UMOUNT_WAIT_DEPS = [
+    ":log_ghost",
+    ":raw_answer",
+    ":umount_wait_ghost",
+    "//dcfs:mount_dcfs",
+    "//dcfs:umount_helper",
+    "@absl//absl/base:nullability",
+    "@bedrock//bedrock:status",
+]
+
+UMOUNT_WAIT_LAST = [
+    ":added_text_stub",
+    ":any_heap_stub",
+    ":copied_error_stub",
+    ":exact_memory_stubs",
+    ":log_ghost_stubs",
+    ":umount_wait_stubs",
+]
+
+# The symbols that those define.
+UMOUNT_WAIT_REPLACED = LOG_STUBS + [
+    "_ZN4absl12lts_2026081713StatusBuilder3RepC1ERKS2_",
+    "_ZN4absl12lts_2026081713StatusBuilder3RepC2ERKS2_",
+    ("_ZN4dcfs14DaemonLockPathENSt3__117basic_string_viewIcNS0_11char_traits" +
+     "IcEEEES4_"),
+    ("_ZN4dcfs16NativeMountErrorEiNSt3__117basic_string_viewIcNS0_11char_tra" +
+     "itsIcEEEE"),
+    ("_ZN4dcfs17TopmostMountEntryENSt3__117basic_string_viewIcNS0_11char_tra" +
+     "itsIcEEEES4_"),
+    "_ZN4dcfs8syscalls5flockERKN7bedrock14FileDescriptorEi",
+    "_ZN7bedrock10ProcFdPathERKNS_14FileDescriptorE",
+    "_ZN7bedrock13ReadMountinfoEv",
+    "_ZN7bedrock18CallersEnvironmentEv",
+    ("_ZN7bedrock8syscalls11posix_spawnENSt3__117basic_string_viewIcNS1_11ch" +
+     "ar_traitsIcEEEENS1_4spanIKNS0_11SpawnActionELm18446744073709551615EEEN" +
+     "S6_IKNS1_12basic_stringIcS4_NS1_9allocatorIcEEEELm18446744073709551615" +
+     "EEESF_"),
+    ("_ZN7bedrock8syscalls4openENSt3__117basic_string_viewIcNS1_11char_trait" +
+     "sIcEEEEij"),
+    ("_ZN7bedrock8syscalls4statENSt3__117basic_string_viewIcNS1_11char_trait" +
+     "sIcEEEE"),
+    "_ZN7bedrock8syscalls5closeEONS_14FileDescriptorE",
+    "_ZN7bedrock8syscalls7waitpidEiPii",
+    ("_ZN7bedrock8syscalls8realpathENSt3__117basic_string_viewIcNS1_11char_t" +
+     "raitsIcEEEE"),
+    ("_ZNSt3__111__introsortB9nqn230108INS_17_ClassicAlgPolicyERNS_6__lessIv" +
+     "vEEPNS_12basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEELb0EEEvT" +
+     "1_SC_T0_NS_15iterator_traitsISC_E15difference_typeEb"),
+    ("_ZNSt3__124__put_character_sequenceB9nqn230108IcNS_11char_traitsIcEEEE" +
+     "RNS_13basic_ostreamIT_T0_EES7_PKS4_m"),
+    "_Znwm",
+]
+
+call_proof(
+    name = "umount_wait",
+    src = "umount_helper.cc",
+    last = UMOUNT_WAIT_LAST,
+    lines = True,
+    plants = [
+        (
+            "a_path_never_resolved",
+            "canonical-path-not-resolved",
+            "  if (!entry.has_value()) {\n" +
+            "    // Not as given",
+            "  if (mountinfo->empty()) {\n" +
+            "    // Not as given",
+        ),
+        (
+            "the_lock_file_never_looked_for",
+            "lock-file-not-looked-for",
+            "  std::optional<FileDescriptor> lock_file = LockFileToWa" +
+            "itFor(entry->device);\n",
+            "  if (!mountinfo->empty()) return std::nullopt;\n" +
+            "  std::optional<FileDescriptor> lock_file = LockFileToWa" +
+            "itFor(entry->device);\n",
+        ),
+        (
+            "looks_for_a_lazy_unmount",
+            "table-asked-for",
+            "  if (!args.lazy && !args.other_namespace) wait = WhatToWait" +
+            "For(args.target);\n",
+            "  if (!args.other_namespace) wait = WhatToWaitFor(args.targe" +
+            "t);\n",
+        ),
+        (
+            "looks_in_another_namespace",
+            "table-asked-for",
+            "  if (!args.lazy && !args.other_namespace) wait = WhatToWait" +
+            "For(args.target);\n",
+            "  if (!args.lazy) wait = WhatToWaitFor(args.target);\n",
+        ),
+        (
+            "looks_after_the_unmount",
+            "asks-after-the-unmount",
+            "  if (!args.lazy && !args.other_namespace) wait = WhatToWait" +
+            "For(args.target);\n" +
+            "  RETURN_IF_ERROR(RunUmount(args));\n",
+            "  RETURN_IF_ERROR(RunUmount(args));\n" +
+            "  if (!args.lazy && !args.other_namespace) wait = WhatToWait" +
+            "For(args.target);\n",
+        ),
+        (
+            "no_table_is_no_unmount",
+            "not-run-once",
+            "  if (!args.lazy && !args.other_namespace) wait = WhatToWait" +
+            "For(args.target);\n",
+            "  if (!args.lazy && !args.other_namespace) wait = WhatToWait" +
+            "For(args.target);\n" +
+            "  if (!args.lazy && !args.other_namespace && !wait.has_value" +
+            "()) {\n" +
+            "    return absl::OkStatus();\n" +
+            "  }\n",
+        ),
+        (
+            "a_failed_unmount_waited_for",
+            "goes-on-after-a-failure",
+            "  RETURN_IF_ERROR(RunUmount(args));\n",
+            "  RunUmount(args).IgnoreError();\n",
+        ),
+        (
+            "any_mount_is_ours",
+            "looks-at-anothers-mount",
+            "  if (!entry.has_value() || entry->fstype != \"fuse.dcfs\") " +
+            "return std::nullopt;\n",
+            "  if (!entry.has_value()) return std::nullopt;\n",
+        ),
+        (
+            "a_link_not_followed",
+            "canonical-path-not-asked",
+            "      entry = TopmostMountEntry(*mountinfo, *canonical);\n",
+            "      static_cast<void>(*canonical);\n",
+        ),
+        (
+            "a_mounted_path_resolved",
+            "asks-a-mounted-path",
+            "  if (!entry.has_value()) {\n" +
+            "    // Not as given",
+            "  if (entry.has_value()) {\n" +
+            "    // Not as given",
+        ),
+        (
+            "fusectl_followed",
+            "opened-otherwise",
+            "syscalls::open(kFuseConnections, O_PATH | O_DIRECTORY)",
+            "syscalls::open(kFuseConnections, O_RDONLY | O_DIRECTORY)",
+        ),
+        (
+            "the_connection_of_any_fusectl",
+            "opens-another",
+            "syscalls::open(absl::StrCat(ProcFdPath(*fusectl), \"/\",\n",
+            "syscalls::open(absl::StrCat(kFuseConnections, \"/\",\n",
+        ),
+        (
+            "the_whole_device_number",
+            "opens-another",
+            "entry->device.substr(entry->device.find(':') + 1)",
+            "entry->device.substr(0)",
+        ),
+        (
+            "another_devices_lock_file",
+            "another-lock-name",
+            "LockFileToWaitFor(entry->device);",
+            "LockFileToWaitFor(connection_name);",
+        ),
+        (
+            "a_lock_file_opened_to_write",
+            "opened-otherwise",
+            "syscalls::open(path, O_RDONLY)",
+            "syscalls::open(path, O_RDWR)",
+        ),
+        (
+            "no_lock_file_is_told",
+            "another-line",
+            "    LOG(INFO) << kSelf << \": no daemon's lock file",
+            "    LOG(WARNING) << kSelf << \": no daemon's lock file",
+        ),
+        (
+            "an_unopened_lock_file_not_told",
+            "unopened-lock-file-not-said",
+            "    LOG(WARNING) << kSelf << \": cannot open",
+            "    LOG(INFO) << kSelf << \": cannot open",
+        ),
+        (
+            "another_program",
+            "runs-another",
+            "\"/bin/umount\"",
+            "\"/usr/bin/umount\"",
+        ),
+        (
+            "asked_for_the_helper_again",
+            "run-otherwise",
+            "{\"umount\", \"-i\"}",
+            "{\"umount\", \"-n\"}",
+        ),
+        (
+            "the_options_lost",
+            "run-otherwise",
+            "  command.insert(command.end(), args.forwarded.begin(), args" +
+            ".forwarded.end());\n",
+            "",
+        ),
+        (
+            "the_target_first",
+            "run-otherwise",
+            "  command.insert(command.end(), args.forwarded.begin(), args" +
+            ".forwarded.end());\n" +
+            "  command.push_back(args.target);\n",
+            "  command.push_back(args.target);\n" +
+            "  command.insert(command.end(), args.forwarded.begin(), args" +
+            ".forwarded.end());\n",
+        ),
+        (
+            "no_environment",
+            "another-environment",
+            "{}, command, CallersEnvironment())",
+            "{}, command, {})",
+        ),
+        (
+            "what_was_run_not_said",
+            "step-not-said",
+            "_ << \"running \" << kUmountProgram",
+            "_ << kUmountProgram",
+        ),
+        (
+            "what_was_waited_for_not_said",
+            "step-not-said",
+            "      << \"while waiting for \" << kUmountProgram;",
+            "      << kUmountProgram;",
+        ),
+        (
+            "waits_for_no_end",
+            "waits-for-another",
+            "syscalls::waitpid(child, &wait_status, 0)",
+            "syscalls::waitpid(child, &wait_status, WNOHANG)",
+        ),
+        (
+            "any_exit_is_well",
+            "umounts-failure-lost",
+            "  if (WIFEXITED(wait_status) && WEXITSTATUS(wait_status) == " +
+            "0) {",
+            "  if (WIFEXITED(wait_status)) {",
+        ),
+        (
+            "a_signal_is_well",
+            "umounts-failure-lost",
+            "  if (WIFEXITED(wait_status) && WEXITSTATUS(wait_status) == " +
+            "0) {",
+            "  if (WEXITSTATUS(wait_status) == 0) {",
+        ),
+        (
+            "any_failure_is_the_same",
+            "another-exit-status",
+            "WIFEXITED(wait_status) ? WEXITSTATUS(wait_status) : 32, \"\")",
+            "32, \"\")",
+        ),
+        (
+            "a_signal_is_its_number",
+            "another-exit-status",
+            "WIFEXITED(wait_status) ? WEXITSTATUS(wait_status) : 32, \"\")",
+            "WIFEXITED(wait_status) ? WEXITSTATUS(wait_status) : 33, \"\")",
+        ),
+        (
+            "umounts_failure_told_again",
+            "umounts-failure-said-again",
+            "WIFEXITED(wait_status) ? WEXITSTATUS(wait_status) : 32, \"\")",
+            "WIFEXITED(wait_status) ? WEXITSTATUS(wait_status) : 32, \"um" +
+            "ount\")",
+        ),
+        (
+            "waits_though_mounted",
+            "waited-for-the-daemon",
+            "  if (named) {\n",
+            "  if (named && target.empty()) {\n",
+        ),
+        (
+            "waits_though_fusectl_went",
+            "waited-for-the-daemon",
+            "  if (!fusectl_named) {\n",
+            "  if (!fusectl_named && target.empty()) {\n",
+        ),
+        (
+            "one_inode_is_enough",
+            "waited-for-the-daemon",
+            "return a.st_dev == b.st_dev && a.st_ino == b.st_ino;",
+            "return a.st_ino == b.st_ino;",
+        ),
+        (
+            "one_device_is_enough",
+            "waited-for-the-daemon",
+            "return a.st_dev == b.st_dev && a.st_ino == b.st_ino;",
+            "return a.st_dev == b.st_dev;",
+        ),
+        (
+            "no_name_is_a_failure",
+            "answer",
+            "  if (StatusToErrno(named.status()) == ENOENT) return false;\n",
+            "",
+        ),
+        (
+            "any_failure_is_no_name",
+            "answer",
+            "  if (StatusToErrno(named.status()) == ENOENT) return false;\n",
+            "  if (!named.ok()) return false;\n",
+        ),
+        (
+            "the_name_not_said",
+            "step-not-said",
+            "  return absl::StatusBuilder(named.status()) << path;\n",
+            "  return named.status();\n",
+        ),
+        (
+            "alone",
+            "locked-otherwise",
+            "syscalls::flock(lock_file, LOCK_SH)",
+            "syscalls::flock(lock_file, LOCK_EX)",
+        ),
+        (
+            "does_not_wait",
+            "locked-otherwise",
+            "syscalls::flock(lock_file, LOCK_SH)",
+            "syscalls::flock(lock_file, LOCK_SH | LOCK_NB)",
+        ),
+        (
+            "the_wait_not_said",
+            "step-not-said",
+            "      << \"waiting for the daemon of \" << EscapeBytes(targe" +
+            "t) << \" to exit\";",
+            "      << EscapeBytes(target) << \" to exit\";",
+        ),
+        (
+            "the_lock_kept",
+            "lock-kept",
+            "  LogIfFailed(syscalls::flock(lock_file, LOCK_UN),\n" +
+            "              \"the daemon's lock file stays locked until th" +
+            "is helper exits, \"\n" +
+            "              \"and a start of its device waits for that\");\n",
+            "",
+        ),
+        (
+            "a_kept_lock_not_told",
+            "kept-lock-not-said",
+            "  LogIfFailed(syscalls::flock(lock_file, LOCK_UN),\n" +
+            "              \"the daemon's lock file stays locked until th" +
+            "is helper exits, \"\n" +
+            "              \"and a start of its device waits for that\");\n",
+            "  syscalls::flock(lock_file, LOCK_UN).IgnoreError();\n",
+        ),
+        (
+            "a_kept_lock_is_a_failure",
+            "answer",
+            "  LogIfFailed(syscalls::flock(lock_file, LOCK_UN),\n" +
+            "              \"the daemon's lock file stays locked until th" +
+            "is helper exits, \"\n" +
+            "              \"and a start of its device waits for that\");\n",
+            "  RETURN_IF_ERROR(syscalls::flock(lock_file, LOCK_UN));\n",
+        ),
+    ],
+    replaced = UMOUNT_WAIT_REPLACED,
+    source = "proof_only/harness_umount_wait.cc",
+    stubs = ["@bedrock//bedrock/proof:log_stubs"],
+    deps = UMOUNT_WAIT_DEPS,
+)
+
 # When a sync point runs (dcfs/periodic_sync.cc).
 cc_library(
     name = "periodic_sync_ghost",

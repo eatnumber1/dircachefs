@@ -18,7 +18,7 @@ docs/plan/notes/25.79-survey-2026-10-24.md 19
 docs/plan/notes/25.81-survey-2026-10-24.md 23
 docs/plan/notes/25.89-survey-2026-10-22.md 10
 docs/plan/notes/25.90-survey-2026-10-22.md 1
-docs/plan/notes/26.46-round2-map-2026-10-22.md 30
+docs/plan/notes/26.46-round2-map-2026-10-22.md 25
 docs/plan/notes/F277c-diff-coverage-cost-2026-10-30.md 1
 docs/plan/notes/F279-sqlite-test-survey-2026-10-29.md 6
 docs/plan/notes/F288-boringssl-survey-2026-10-29.md 3

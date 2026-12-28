@@ -920,6 +920,7 @@ exports_files(
         "sync_point.cc",
         "time_convert.cc",
         "time_convert_test.cc",
+        "umount_helper.cc",
         "written_files.cc",
     ],
     visibility = ["//tools/parser_proof:__pkg__"],
@@ -1794,6 +1795,7 @@ cc_library(
     name = "umount_helper",
     srcs = ["umount_helper.cc"],
     hdrs = ["umount_helper.h"],
+    visibility = ["//tools/parser_proof:__pkg__"],
     deps = [
         ":mount_dcfs",
         ":syscalls_flock",
@@ -2023,48 +2025,6 @@ wrapped_qemu_cc_test(
         "@googletest//:gtest",
         "@googletest//:gtest_main",
         "@sqlite//:sqlite3",
-    ],
-)
-
-wrapped_qemu_cc_test(
-    name = "umount_helper_test",
-    size = "small",
-    srcs = ["umount_helper_test.cc"],
-    linkopts = [
-        # Fail on demand: BackingRenameat2 by its mangled name (the lock
-        # file given its device's name).
-        "-Wl,--wrap=_ZN7bedrock16BackingRenameat2ENS_5DirFdENSt3__117bas" +
-        "ic_string_viewIcNS1_11char_traitsIcEEEES0_S5_j",
-        # Fail on demand: the lock's flock.
-        "-Wl,--wrap=posix_spawn",
-        "-Wl,--wrap=flock",
-    ],
-    wrappers = "suite",
-    deps = [
-        ":mount_dcfs",
-        ":syscalls_flock",
-        ":umount_helper",
-        "@absl//absl/base:log_severity",
-        "@absl//absl/base:nullability",
-        "@absl//absl/log",
-        "@absl//absl/log:log_entry",
-        "@absl//absl/log:log_sink",
-        "@absl//absl/log:log_sink_registry",
-        "@absl//absl/status",
-        "@absl//absl/status:status_macros",
-        "@absl//absl/status:status_matchers",
-        "@absl//absl/status:statusor",
-        "@absl//absl/strings",
-        "@bedrock//bedrock:backing_syscalls",
-        "@bedrock//bedrock:proc_file",
-        "@bedrock//bedrock:status",
-        "@bedrock//bedrock:syscalls",
-        "@bedrock//bedrock:syscalls_process",
-        "@bedrock//bedrock/testonly:assert_ok_and_assign",
-        "@bedrock//bedrock/testonly:files",
-        "@bedrock//bedrock/testonly:wrapper_calls",
-        "@googletest//:gtest",
-        "@googletest//:gtest_main",
     ],
 )
 
