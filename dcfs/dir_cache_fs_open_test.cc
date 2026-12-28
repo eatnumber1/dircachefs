@@ -850,13 +850,14 @@ TEST_F(DirCacheFSTest, WritableOpenAfterChattrMinusIWritesThroughItsFd) {
   auto [rw, rw_fh] = Open(f, O_WRONLY);
   ASSERT_EQ(rw.error, 0);
 
+  constexpr int64_t kGrownSize = 4096;
   struct fuse_fallocate_in falloc = {};
   falloc.fh = rw_fh;
-  falloc.length = 4096;
+  falloc.length = kGrownSize;
   std::string body;
   AppendBytes(body, falloc);
   EXPECT_EQ(Send(FUSE_FALLOCATE, static_cast<uint64_t>(f), body).error, 0);
-  EXPECT_EQ(FileSize(Path("f")).value_or(-1), 4096);
+  EXPECT_EQ(FileSize(Path("f")).value_or(-1), kGrownSize);
   auto [in, in_fh] = Open(src, O_RDONLY);
   ASSERT_EQ(in.error, 0);
   EXPECT_EQ(CopyFileRange(src, in_fh, f, rw_fh, 3), 3);
@@ -1819,11 +1820,11 @@ TEST_F(DirCacheFSTest, PassthroughForEveryMode) {
     mode_t mode;
   };
   Case cases[] = {
-      {.name = "suid_sgid", .mode = 06666},
-      {.name = "suid_sgid_gx", .mode = 06676},
-      {.name = "sgid", .mode = 02666},
-      {.name = "suid", .mode = 04666},
-      {.name = "plain", .mode = 0666},
+      {.name = "suid_sgid", .mode = S_ISUID | S_ISGID | kRw},
+      {.name = "suid_sgid_gx", .mode = S_ISUID | S_ISGID | kRw | S_IXGRP},
+      {.name = "sgid", .mode = S_ISGID | kRw},
+      {.name = "suid", .mode = S_ISUID | kRw},
+      {.name = "plain", .mode = kRw},
   };
   for (const Case &c : cases) {
     WriteFile(Path(c.name), "data");
@@ -1850,12 +1851,12 @@ TEST_F(DirCacheFSTest, PassthroughForEveryMode) {
     EXPECT_EQ(Release(f, rw_fh).error, 0);
   }
 
-  Created created = Create(kRootInode, "new", O_RDWR, 06666);
+  Created created = Create(kRootInode, "new", O_RDWR, S_ISUID | S_ISGID | kRw);
   ASSERT_EQ(created.reply.error, 0);
   EXPECT_GT(created.backing_id, 0);
   EXPECT_EQ(Release(created.id, created.fh).error, 0);
 
-  Created tmpfile = Tmpfile(kRootInode, O_RDWR, 06666);
+  Created tmpfile = Tmpfile(kRootInode, O_RDWR, S_ISUID | S_ISGID | kRw);
   ASSERT_EQ(tmpfile.reply.error, 0);
   EXPECT_GT(tmpfile.backing_id, 0);
   EXPECT_EQ(Release(tmpfile.id, tmpfile.fh).error, 0);
@@ -2373,8 +2374,11 @@ TEST_F(DirCacheFSTest, WritableOpenWhosePhase1FailsClosesItsPassthroughId) {
 // Without passthrough for a file (the harness's passthrough_open fails:
 // ENOTTY), the kernel sends READ and dcfs serves it from the backing file.
 TEST_F(DirCacheFSTest, ReadWithoutPassthroughReadsTheBackingFile) {
+  constexpr std::string_view kText = "hello world";
+  constexpr std::string_view kWord = "world";
+  constexpr uint32_t kMoreThanTheFile = 4096;
   WriteFile(Path("f"));
-  AppendToFile(Path("f"), "hello world");
+  AppendToFile(Path("f"), kText);
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
   auto [open, fh] = Open(f, O_RDONLY);
@@ -2390,13 +2394,13 @@ TEST_F(DirCacheFSTest, ReadWithoutPassthroughReadsTheBackingFile) {
     in.size = size;
     return Send(FUSE_READ, static_cast<uint64_t>(f), FuseBody(in));
   };
-  Reply middle = fuse_read(6, 5);
+  Reply middle = fuse_read(kText.find(kWord), uint32_t{kWord.size()});
   EXPECT_EQ(middle.error, 0);
-  EXPECT_EQ(middle.payload, "world");
-  Reply whole = fuse_read(0, 4096);
+  EXPECT_EQ(middle.payload, kWord);
+  Reply whole = fuse_read(0, kMoreThanTheFile);
   EXPECT_EQ(whole.error, 0);
-  EXPECT_EQ(whole.payload, "hello world");
-  Reply past_end = fuse_read(100, 10);
+  EXPECT_EQ(whole.payload, kText);
+  Reply past_end = fuse_read(kMoreThanTheFile, 1);
   EXPECT_EQ(past_end.error, 0);
   EXPECT_EQ(past_end.payload, "");
   EXPECT_EQ(Release(f, fh).error, 0);

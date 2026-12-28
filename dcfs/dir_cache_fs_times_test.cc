@@ -1975,7 +1975,7 @@ TEST_F(ClockTest, PeriodicSyncPointFollowsTheInjectedClock) {
   ASSERT_THAT(Dirty(), Contains(f));
   ASSERT_EQ(syncs.count, 0);
 
-  clock_.AdvanceTime(absl::Seconds(4));
+  clock_.AdvanceTime(WritebackSettings::kKernelPeriod - absl::Seconds(1));
   Tick();
   EXPECT_EQ(syncs.count, 0) << "before the interval has elapsed";
 
@@ -2085,7 +2085,7 @@ TEST_F(ClockTest, PeriodicSyncPointMakesTheCacheDurable) {
   ASSERT_THAT(Dirty(), Contains(d));
   counter_.Reset();
 
-  clock_.AdvanceTime(absl::Seconds(5));
+  clock_.AdvanceTime(WritebackSettings::kKernelPeriod);
   Tick();
   EXPECT_THAT(Dirty(), ::testing::IsEmpty()) << "the sync point ran";
   EXPECT_EQ(counter_.counts().cache_durable_points, 1)
@@ -2126,12 +2126,12 @@ TEST_F(ClockTest, CommitsAloneDriveThePeriodicDurablePoint) {
   WriteFile(Path("f"));
   Start();
   // A sync point now: the start's commits durable, nothing dirty.
-  clock_.AdvanceTime(absl::Seconds(5));
+  clock_.AdvanceTime(WritebackSettings::kKernelPeriod);
   Tick();
   ASSERT_THAT(Dirty(), ::testing::IsEmpty());
   counter_.Reset();
 
-  clock_.AdvanceTime(absl::Seconds(5));
+  clock_.AdvanceTime(WritebackSettings::kKernelPeriod);
   Tick();
   EXPECT_EQ(counter_.counts().cache_durable_points, 0)
       << "no commit since the last durable point";
@@ -2139,7 +2139,7 @@ TEST_F(ClockTest, CommitsAloneDriveThePeriodicDurablePoint) {
   auto [lookup, entry] = Lookup(kRootInode, "f");  // A fill: root's listing.
   ASSERT_EQ(lookup.error, 0);
   ASSERT_THAT(Dirty(), ::testing::IsEmpty());
-  clock_.AdvanceTime(absl::Seconds(4));
+  clock_.AdvanceTime(WritebackSettings::kKernelPeriod - absl::Seconds(1));
   Tick();
   EXPECT_EQ(counter_.counts().cache_durable_points, 0)
       << "before the interval has elapsed";
@@ -2151,7 +2151,7 @@ TEST_F(ClockTest, CommitsAloneDriveThePeriodicDurablePoint) {
   EXPECT_EQ(counter_.counts().backing_calls, 0)
       << "a durable point alone reaches no backing filesystem";
 
-  clock_.AdvanceTime(absl::Seconds(5));
+  clock_.AdvanceTime(WritebackSettings::kKernelPeriod);
   Tick();
   EXPECT_EQ(counter_.counts().cache_durable_points, 1)
       << "not again without another commit";
@@ -2192,7 +2192,7 @@ TEST_F(ClockTest, FsyncAndFsyncdirMakeTheCacheDurableBeforeTheReply) {
   ASSERT_EQ(mkdir.error, 0);
   ReplyAndDurableOrder order;
   observers_->Add(&order);
-  clock_.AdvanceTime(absl::Seconds(4));
+  clock_.AdvanceTime(WritebackSettings::kKernelPeriod - absl::Seconds(1));
 
   ASSERT_EQ(Fsync(f, fh).error, 0);
   EXPECT_THAT(order.order, ElementsAre("durable", "reply")) << "FSYNC";
@@ -2287,7 +2287,7 @@ TEST_F(ClockTest, ThePeriodicSyncPointComesAfterTheReply) {
   ASSERT_EQ(Mkdir(kRootInode, "d").first.error, 0);
   ReplyAndDurableOrder order;
   observers_->Add(&order);
-  clock_.AdvanceTime(absl::Seconds(5));
+  clock_.AdvanceTime(WritebackSettings::kKernelPeriod);
   Tick();
   EXPECT_THAT(order.order, ElementsAre("reply", "fsync", "durable"));
   observers_->Remove(&order);
@@ -2306,7 +2306,7 @@ TEST_F(ClockTest, FailedPeriodicDurablePointFailsEveryLaterOne) {
   {
     AllLogCapture capture;
     FsyncFailsFor() = WalInode();
-    clock_.AdvanceTime(absl::Seconds(5));
+    clock_.AdvanceTime(WritebackSettings::kKernelPeriod);
     Tick();
     FsyncFailsFor() = 0;
     EXPECT_EQ(capture.Count(absl::LogSeverity::kWarning,
@@ -2318,7 +2318,7 @@ TEST_F(ClockTest, FailedPeriodicDurablePointFailsEveryLaterOne) {
   EXPECT_EQ(counter_.counts().cache_durable_points, 0);
 
   AllLogCapture capture;
-  clock_.AdvanceTime(absl::Seconds(5));
+  clock_.AdvanceTime(WritebackSettings::kKernelPeriod);
   Tick();
   EXPECT_EQ(capture.Count(absl::LogSeverity::kWarning,
                           "fsync of the cache's WAL failed"),
@@ -2340,12 +2340,12 @@ TEST_F(ClockTest, ForgetsAreFollowedByADueSyncPoint) {
   ASSERT_EQ(lg.error, 0);
   ASSERT_EQ(Mkdir(kRootInode, "d").first.error, 0);
   counter_.Reset();
-  clock_.AdvanceTime(absl::Seconds(5));
+  clock_.AdvanceTime(WritebackSettings::kKernelPeriod);
   Forget(static_cast<InodeId>(ef.nodeid), 1);
   EndSyncPoint();
   EXPECT_EQ(counter_.counts().cache_durable_points, 1) << "FORGET";
   ASSERT_EQ(Mkdir(kRootInode, "e").first.error, 0);
-  clock_.AdvanceTime(absl::Seconds(5));
+  clock_.AdvanceTime(WritebackSettings::kKernelPeriod);
   BatchForget({{static_cast<InodeId>(eg.nodeid), 1}});
   EndSyncPoint();
   EXPECT_EQ(counter_.counts().cache_durable_points, 2) << "BATCH_FORGET";
@@ -2369,7 +2369,7 @@ TEST_F(ClockTest, ASyncPointIsLoggedAtInfoWithItsRows) {
   EXPECT_EQ(capture.Count(absl::LogSeverity::kInfo, "sync point"), 0)
       << "before the interval has elapsed\n"
       << capture.Dump();
-  clock_.AdvanceTime(absl::Seconds(6));
+  clock_.AdvanceTime(WritebackSettings::kKernelPeriod + absl::Seconds(1));
   Tick();
   ASSERT_EQ(capture.Count(absl::LogSeverity::kInfo, "sync point"), 1)
       << capture.Dump();
@@ -2392,6 +2392,9 @@ TEST_F(ClockTest, TheFirstBackingAccessAfterAnIdlePeriodIsLoggedAtInfo) {
   auto [lookup, entry] = Lookup(kRootInode, "f");
   ASSERT_EQ(lookup.error, 0);
   const InodeId f = static_cast<InodeId>(entry.nodeid);
+  // Shorter and longer than DirCacheFS::kIdleThreshold.
+  constexpr absl::Duration kShortPause = absl::Seconds(30);
+  constexpr absl::Duration kLongPause = absl::Seconds(90);
   AllLogCapture capture;
   auto reach_backing = [&] {
     ASSERT_THAT(MarkAttrsUnknown(ctx_, f), IsOk());
@@ -2401,12 +2404,12 @@ TEST_F(ClockTest, TheFirstBackingAccessAfterAnIdlePeriodIsLoggedAtInfo) {
   EXPECT_EQ(capture.Count(absl::LogSeverity::kInfo, "idle"), 0)
       << "the first access of the run\n"
       << capture.Dump();
-  clock_.AdvanceTime(absl::Seconds(30));
+  clock_.AdvanceTime(kShortPause);
   reach_backing();
   EXPECT_EQ(capture.Count(absl::LogSeverity::kInfo, "idle"), 0)
       << "a short pause\n"
       << capture.Dump();
-  clock_.AdvanceTime(absl::Seconds(90));
+  clock_.AdvanceTime(kLongPause);
   EXPECT_EQ(Getattr(f).first.error, 0);  // from the cache: attributes valid
   EXPECT_EQ(capture.Count(absl::LogSeverity::kInfo, "idle"), 0)
       << "a request that did not reach the backing\n"
@@ -2564,7 +2567,8 @@ TEST_F(ClockTest, ReaddirStampsTheAtimeInTheCacheOnly) {
   ASSERT_THAT(List(d, true), IsOk());
   EXPECT_EQ(RowAtime(d), first);
   // A day later: the new time.
-  clock_.AdvanceTime(absl::Hours(23));
+  constexpr absl::Duration kDay = absl::Hours(24);
+  clock_.AdvanceTime(kDay);
   ASSERT_THAT(List(d, false), IsOk());
   const absl::Time second = clock_.TimeNow();
   EXPECT_EQ(RowAtime(d), second);
@@ -2598,7 +2602,9 @@ TEST_F(ClockTest, ReadlinkStampsTheAtimeInTheCacheOnly) {
   ASSERT_OK_AND_ASSIGN(InodeId s, Id("s"));
   ASSERT_EQ(Send(FUSE_READLINK, static_cast<uint64_t>(s), "").error, 0);
   const absl::Time backing = BackingAtime(Path("s"));
-  clock_.AdvanceTime(absl::Hours(48));
+  // Over the day after which relatime stamps in any case.
+  constexpr absl::Duration kDue = absl::Hours(48);
+  clock_.AdvanceTime(kDue);
   ASSERT_EQ(Send(FUSE_READLINK, static_cast<uint64_t>(s), "").error, 0);
   EXPECT_EQ(RowAtime(s), clock_.TimeNow());
   EXPECT_EQ(BackingAtime(Path("s")), backing) << "written to the backing";
@@ -3684,7 +3690,7 @@ TEST_F(ClockTest, AtimeOnlyDirtyRowsDoNotDriveSyncPoints) {
   ASSERT_OK_AND_ASSIGN(InodeId h, Id("h"));
   // A first sync point settles Context::dirty.any (conservatively true
   // until one has run).
-  clock_.AdvanceTime(absl::Seconds(6));
+  clock_.AdvanceTime(WritebackSettings::kKernelPeriod + absl::Seconds(1));
   Tick();
   ASSERT_THAT(Dirty(), ::testing::IsEmpty());
   SyncCount syncs;
@@ -3700,7 +3706,7 @@ TEST_F(ClockTest, AtimeOnlyDirtyRowsDoNotDriveSyncPoints) {
     ASSERT_EQ(Release(f, fh).error, 0);
   }
   EXPECT_THAT(Dirty(), Contains(f));
-  clock_.AdvanceTime(absl::Seconds(6));
+  clock_.AdvanceTime(WritebackSettings::kKernelPeriod + absl::Seconds(1));
   Tick();
   EXPECT_EQ(syncs.count, 0) << "a sync point for atime-only rows";
   EXPECT_THAT(Dirty(), Contains(f));
@@ -3710,7 +3716,7 @@ TEST_F(ClockTest, AtimeOnlyDirtyRowsDoNotDriveSyncPoints) {
   ASSERT_EQ(open.error, 0);
   ReadBacking(Path("h"));
   ASSERT_EQ(Chmod(g, 0600).error, 0);
-  clock_.AdvanceTime(absl::Seconds(6));
+  clock_.AdvanceTime(WritebackSettings::kKernelPeriod + absl::Seconds(1));
   Tick();
   EXPECT_EQ(syncs.count, 1);
   EXPECT_THAT(Dirty(), Contains(f)) << "no sooner than its own expiry";
@@ -3723,11 +3729,12 @@ TEST_F(ClockTest, AtimeOnlyDirtyRowsDoNotDriveSyncPoints) {
 // older than the kernel's dirtytime expiry (by then it writes the access
 // times back anyway).
 TEST_F(ClockTest, AtimeOnlyRowsDriveASyncPointAfterTheDirtytimeExpiry) {
-  ctx_.writeback.atime_expiry = absl::Seconds(30);
+  constexpr absl::Duration kAtimeExpiry = absl::Seconds(30);
+  ctx_.writeback.atime_expiry = kAtimeExpiry;
   MakeOldFileAt(Path("f"));
   StartLazily();
   ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
-  clock_.AdvanceTime(absl::Seconds(6));
+  clock_.AdvanceTime(WritebackSettings::kKernelPeriod + absl::Seconds(1));
   Tick();
   ASSERT_THAT(Dirty(), ::testing::IsEmpty());
   {
@@ -3742,10 +3749,10 @@ TEST_F(ClockTest, AtimeOnlyRowsDriveASyncPointAfterTheDirtytimeExpiry) {
   absl::Cleanup stop = [&observers = *observers_, &syncs] {
     observers.Remove(&syncs);
   };
-  clock_.AdvanceTime(absl::Seconds(6));
+  clock_.AdvanceTime(WritebackSettings::kKernelPeriod + absl::Seconds(1));
   Tick();
   EXPECT_EQ(syncs.count, 0) << "within the expiry";
-  clock_.AdvanceTime(absl::Seconds(30));
+  clock_.AdvanceTime(kAtimeExpiry);
   Tick();
   EXPECT_EQ(syncs.count, 1) << "past it";
   EXPECT_THAT(Dirty(), ::testing::IsEmpty());
@@ -4026,14 +4033,14 @@ TEST_F(ClockTest, ASyncPointKeepsARowAddedBetweenItsSteps) {
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
   ASSERT_OK_AND_ASSIGN(InodeId g, Id("g"));
-  clock_.AdvanceTime(absl::Seconds(6));
+  clock_.AdvanceTime(WritebackSettings::kKernelPeriod + absl::Seconds(1));
   Tick();
   ASSERT_THAT(Dirty(), ::testing::IsEmpty());
   auto [open, fh] = Open(f, O_RDONLY);
   ASSERT_EQ(open.error, 0);
   ReadBacking(Path("f"));
   EXPECT_EQ(Chmod(g, 0600).error, 0);  // What drives the sync point.
-  clock_.AdvanceTime(absl::Seconds(6));
+  clock_.AdvanceTime(WritebackSettings::kKernelPeriod + absl::Seconds(1));
   SyncCount syncs;
   observers_->Add(&syncs);
   counter_.Reset();
