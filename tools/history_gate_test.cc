@@ -600,7 +600,9 @@ TEST_F(HistoryGateTest, ACleanRangeIsJudgedOnceAtTipThroughBasesToolsBazel) {
   std::string prefix =
       absl::StrCat(Rev("HEAD"), " ", Rev("HEAD^{tree}"), " ''", RunPrefix());
   std::string roots = "//x:every_test //:presubmit";
-  std::string want = absl::StrCat(prefix, " -- //tools:repo_shape_test");
+  // A changed header has its thousands of lints made for the checks.
+  std::string want =
+      absl::StrCat(prefix, " --jobs=200 -- //tools:repo_shape_test");
   for (std::string_view target :
        {"format_test", "style_checks_test", "gpl_link_test",
         "google_stubs_current_test", "rules_gen_current_test",
