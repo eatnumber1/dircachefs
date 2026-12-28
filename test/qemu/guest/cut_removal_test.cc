@@ -32,7 +32,7 @@
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
-#include "test/qemu/guest/cthon04_test.h"
+#include "test/qemu/guest/dcfs_cthon04.h"
 #include "test/qemu/guest/guest.h"
 #include "test/qemu/guest/nfs_server.h"
 
@@ -46,11 +46,11 @@ absl::StatusOr<FileDescriptor> OpenToRead(std::string_view path) {
   return BackingOpenat(DirFd::kCwd, path, O_RDONLY);
 }
 
-class CutRemovalTest : public Cthon04Test {
+class CutRemovalTest : public DcfsCthon04Test {
  protected:
   static constexpr NfsVersion kVersion = NfsVersion::kV3;
 
-  // Exports `dir`, by fsid as NfsServing.
+  // Exports `dir` by its fsid.
   static absl::Status Export(std::string_view dir, int fsid) {
     return InDebian(
         {"/usr/sbin/exportfs", "-o",

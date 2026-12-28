@@ -34,7 +34,7 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/coarse_clock.h"
-#include "test/qemu/guest/cthon04_test.h"
+#include "test/qemu/guest/dcfs_cthon04.h"
 #include "test/qemu/guest/dcfs_mount.h"
 #include "test/qemu/guest/guest.h"
 #include "test/qemu/guest/nfs_server.h"
@@ -57,7 +57,7 @@ std::string Outcome(const absl::Status &status) {
   return status.ok() ? "ok" : absl::StrCat("errno ", StatusToErrno(status));
 }
 
-class NamesBelowNfsTest : public Cthon04Test {
+class NamesBelowNfsTest : public DcfsCthon04Test {
  protected:
   static constexpr NfsVersion kVersion = NfsVersion::kV3;
 

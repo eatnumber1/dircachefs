@@ -232,8 +232,8 @@ TEST_F(PinsTest, AModuleWithoutAVersionIsRefused) {
 
 TEST_F(PinsTest, AnEntryThatWasRemovedIsRefused) {
   Pins pins = pins_;
-  pins_.repository.erase("pjdfstest");
-  EXPECT_THAT(Make(), RefusesWith("repository pjdfstest: no entry"));
+  pins_.repository.erase("snapraid");
+  EXPECT_THAT(Make(), RefusesWith("repository snapraid: no entry"));
   pins_ = pins;
   pins_.script.erase("bazelisk");
   EXPECT_THAT(Make(), Refuses("bazelisk: no entry in tools/sbom/pins.json; "
@@ -272,20 +272,20 @@ TEST_F(PinsTest, AFileThatCannotBeReadIsRefused) {
 }
 
 TEST_F(PinsTest, AVersionRuleThatFindsNoneIsRefused) {
-  TestPin &pin = pins_.repository.at("pjdfstest");
+  TestPin &pin = pins_.repository.at("snapraid");
   pin.version = "url:/no/([0-9]+)/such";
-  EXPECT_THAT(Make(), RefusesWith("pjdfstest: url:/no/([0-9]+)/such matches "
+  EXPECT_THAT(Make(), RefusesWith("snapraid: url:/no/([0-9]+)/such matches "
                                   "none of https://"));
   for (std::string_view no_rule : {"url:/no/group", "url:("}) {
     pin.version = no_rule;
     EXPECT_THAT(Make(), RefusesWith("is no regular expression with one group"));
   }
   pin.version = "";
-  EXPECT_THAT(Make(), RefusesWith("pjdfstest: unknown version rule ''"));
+  EXPECT_THAT(Make(), RefusesWith("snapraid: unknown version rule ''"));
   pin.version = "strip_prefix";
   files_.module =
-      absl::StrReplaceAll(files_.module, {{"\"pjdfstest-", "\"pjdfstest"}});
-  EXPECT_THAT(Make(), RefusesWith("pjdfstest: no version in strip_prefix"));
+      absl::StrReplaceAll(files_.module, {{"\"snapraid-", "\"snapraid"}});
+  EXPECT_THAT(Make(), RefusesWith("snapraid: no version in strip_prefix"));
 }
 
 TEST_F(PinsTest, BazeliskNeedsItsVersion) {
@@ -301,7 +301,7 @@ TEST_F(PinsTest, TheGraphListsWhatIsLinkedAndNothingOfTheTests) {
   EXPECT_THAT(linked, IsSupersetOf({"abseil-cpp+", "sqlite3+", "gloop+",
                                     "+http_archive+siphash"}));
   for (std::string_view test_only :
-       {"googletest+", "google_benchmark+", "pjdfstest", "tla2tools", "act",
+       {"googletest+", "google_benchmark+", "snapraid", "tla2tools", "act",
         "rules_python+"}) {
     EXPECT_THAT(linked, Not(Contains(test_only)));
   }

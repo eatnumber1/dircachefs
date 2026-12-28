@@ -32,12 +32,17 @@ git_override(
     remote = "https://github.com/eatnumber1/ringwork.git",
 )
 
+# fsgauntlet (github.com/eatnumber1/fsgauntlet): the file system test suites
+# (pjdfstest, xfstests, LTP, SibylFS, pynfs and Connectathon) and their guests.
+bazel_dep(name = "fsgauntlet", version = "0.1.0")
+git_override(
+    module_name = "fsgauntlet",
+    commit = "59ca648b2d8a1a271a3681490bd9c2143766537d",
+    remote = "https://github.com/eatnumber1/fsgauntlet.git",
+)
+
 bazel_dep(name = "re2", version = "2025-11-05.bcr.1")
 bazel_dep(name = "sqlite3", version = "3.53.4", repo_name = "sqlite")
-
-# libaio, and liburing below: linked only into the testonly xfstests programs of the
-# guest (third_party/xfstests/README.md).
-bazel_dep(name = "libaio", version = "0.3.113.bcr.2")
 bazel_dep(name = "rules_cc", version = "0.2.25")
 bazel_dep(name = "platforms", version = "1.0.0")
 bazel_dep(name = "googletest", version = "1.18.0.bcr.1")
@@ -48,26 +53,7 @@ bazel_dep(name = "google_benchmark", version = "1.9.5")
 bazel_dep(name = "simdjson", version = "5.3.0")
 bazel_dep(name = "pugixml", version = "1.15")
 
-# pjdfstest (step 4.5): github.com/pjd/pjdfstest, pinned to the current
-# master commit as of 2026-09-27. See third_party/pjdfstest/BUILD.pjdfstest
-# for how it's built (no autoconf; config.h is hand-written for Linux/
-# glibc) and 0001-linux-portability.patch for the two guest-shell fixes
-# (tests/conf's filesystem-type detection, tests/misc.sh's use of
-# `openssl md5` where this project's busybox-only guest has no openssl).
 http_archive = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_archive")
-
-http_archive(
-    name = "pjdfstest",
-    build_file = "//third_party/pjdfstest:BUILD.pjdfstest",
-    integrity = "sha256-IAXN2Dt2IEF3zxNnkrHyBYp0GLT8WyA/USdKaYVH11Q=",
-    patch_args = ["-p1"],
-    patches = [
-        "//third_party/pjdfstest:0001-linux-portability.patch",
-        "//third_party/pjdfstest:0002-sleep-margin.patch",
-    ],
-    strip_prefix = "pjdfstest-85a8aea9e685999ef0540392fd80535f873d7ff7",
-    url = "https://github.com/pjd/pjdfstest/archive/85a8aea9e685999ef0540392fd80535f873d7ff7.tar.gz",
-)
 
 # SQLite's own test suite (F279): the canonical source tree, from which the Tcl
 # test fixture is built (third_party/sqlite_src/README.md). sqlite.org publishes
@@ -100,23 +86,9 @@ http_archive(
     url = "https://downloads.sourceforge.net/project/tcl/Tcl/8.6.18/tcl8.6.18-src.tar.gz",
 )
 
-# xfstests (step 11.2b): github.com/kdave/xfstests (a mirror of xfstests-dev),
-# tag v2026.05.17. Only ltp/fsstress.c and ltp/fsx.c are built, as test-only
-# binaries; GPL-2.0, never copied into the repository. See
-# third_party/xfstests/README.md.
-http_archive(
-    name = "xfstests",
-    build_file = "//third_party/xfstests:BUILD.xfstests",
-    integrity = "sha256-N//Niuj3qKt4iBNwj2eun8XvzLzZPg+3/7niSy0W45M=",
-    patch_args = ["-p1"],
-    patches = ["//third_party/xfstests:0001-dcfs-guest.patch"],
-    strip_prefix = "xfstests-2026.05.17",
-    url = "https://github.com/kdave/xfstests/archive/refs/tags/v2026.05.17.tar.gz",
-)
-
 # xfsprogs 6.13.0 (the version of the guest's Debian xfsprogs, from the same
-# snapshot): libhandle's two files, LGPL-2.1, built statically into the
-# testonly src/t_immutable of xfstests and never copied into the repository.
+# snapshot): the header <xfs/xfs_fs.h>, LGPL-2.1, never copied into the
+# repository.
 # See third_party/xfsprogs/README.md.
 http_archive(
     name = "xfsprogs",
@@ -124,66 +96,6 @@ http_archive(
     integrity = "sha256-BFmTP5PZTIK8J4nnvWN0InPZ10IHza5n3DAyA42ggzc=",
     strip_prefix = "xfsprogs-6.13.0",
     url = "https://snapshot.debian.org/archive/debian/20261006T082722Z/pool/main/x/xfsprogs/xfsprogs_6.13.0.orig.tar.xz",
-)
-
-# LTP (F1131): github.com/linux-test-project/ltp, tag 20260930, the full
-# release tarball (it ships the pre-generated configure; a git archive would
-# not). lib/ is built as a cc_library and the fcntl and flock lock
-# tests as test-only binaries for the QEMU guest; GPL-2.0, test-only, never
-# copied into the repository. testcases/open_posix_testsuite/BUILD is a
-# plain-text build-notes file, not a Makefile or a Bazel file; it is removed
-# (as compat/zlib's are, above) so that //... loads; the pkg-config stub
-# (//third_party/ltp:pkg_config) is built in-tree, because the
-# tarball has no pkg-config and configure fails fatally when none is on the
-# PATH. See third_party/ltp/README.md.
-http_archive(
-    name = "ltp",
-    build_file = "//third_party/ltp:BUILD.ltp",
-    integrity = "sha256-uYN0gRNPpuq86RwvulfZZpX4E2BGj4PhHmmCWErU0p0=",
-    patch_cmds = ["rm -f testcases/open_posix_testsuite/BUILD"],
-    strip_prefix = "ltp-full-20260930",
-    url = "https://github.com/linux-test-project/ltp/releases/download/20260930/ltp-full-20260930.tar.xz",
-)
-
-# pynfs (F1131): github.com/linux-nfs/pynfs, the NFSv4 server
-# conformance suite (it speaks the protocol itself, so it tests knfsd serving
-# a dcfs export with no kernel NFS client in between), tag pynfs-0.5. Nothing
-# is compiled: the suite's XDR-generated modules (nfs4_const.py and friends,
-# which the repository does not ship) are generated by the pinned
-# xdr/xdrgen.py, which the in-guest runner (third_party/pynfs/pynfs_runner.cc)
-# runs in the pynfs guest with the guest's python3 (apt.install, python3) and
-# PLY from the distribution's python3-ply package. The lock functions (LOCK,
-# LOCKT, LOCKU, RELEASE_LOCKOWNER) are NFSv4.0 suite tests
-# (nfs4.0/servertests/); the reboot and RECLAIM_COMPLETE groups are run from
-# the same tree's nfs4.1/server41tests/. GPL-2.0, test-only, never linked into
-# a dcfs binary (docs/rules/licenses/gpl-no-linking.md); see
-# third_party/pynfs/README.md for the pin, the licence reading and the map of
-# the suite's locking-group behaviour. Patch 0001-no-rpc-timeout.patch
-# takes the 4.0 client's 15 second socket timeout off; 0002-unique-owners.patch
-# names its lock owners and verifier by a count, not the time.
-http_archive(
-    name = "pynfs",
-    build_file = "//third_party/pynfs:BUILD.pynfs",
-    integrity = "sha256-DjpKAhA5ou36tIxCqvjpc+MtoG9m9FCL+gi81Kjj8Lg=",
-    patch_args = ["-p1"],
-    patches = [
-        "//third_party/pynfs:0001-no-rpc-timeout.patch",
-        "//third_party/pynfs:0002-unique-owners.patch",
-    ],
-    strip_prefix = "pynfs-pynfs-0.5",
-    url = "https://github.com/linux-nfs/pynfs/archive/refs/tags/pynfs-0.5.tar.gz",
-)
-
-# cthon04: the Connectathon NFS test suite, from its official GitHub mirror.
-# Its lock tests (lock/tlock.c) are built as test-only guest binaries and are
-# to replace the hand-written lock tests (planned; only tlock1 runs so far).
-# The pin, its licence and the test map are third_party/cthon04/README.md.
-http_archive(
-    name = "cthon04",
-    build_file = "//third_party/cthon04:BUILD.cthon04",
-    integrity = "sha256-u9fxP6Jrkr2NtHOu2cwwQKSQMxx1pbOnfgHDE1CV2Xs=",
-    strip_prefix = "cthon04-86a4501a6e1e415844dc632894a85a5253cc1505",
-    url = "https://github.com/linux-nfs/cthon04/archive/86a4501a6e1e415844dc632894a85a5253cc1505.tar.gz",
 )
 
 # SipHash's reference implementation, for the names that dcfs gives removed
@@ -717,7 +629,7 @@ trixie.install(
 
 # The libraries and headers that compile and link two xfstests programs
 # (src/t_immutable, src/dbtest) statically: nothing of this set is in a guest
-# image (third_party/xfstests/README.md).
+# image (@fsgauntlet//third_party/xfstests:README.md).
 trixie.install(
     dependency_set = "trixie_xfstests_build",
     include_transitive = False,
@@ -793,28 +705,6 @@ exports_files(["lib/apalache.jar"], visibility = ["//visibility:public"])
     sha256 = "0d135c7a5756a0bb47174a6767ca05dbebbc6ad3e2254f0f19fa574ea86d4da8",
     strip_prefix = "apalache",
     urls = ["https://github.com/apalache-mc/apalache/releases/download/v0.63.0/apalache.tgz"],
-)
-
-# SibylFS (step 12.18b): the 2015 executable POSIX file-system specification
-# (github.com/sibylfs), used as a differential second oracle by
-# test/qemu/guest/sibylfs.h. The prebuilt x86_64 checker and trace runner
-# (release 2015-10-05 of sibylfs_binaries) and the generated test suite
-# (sibylfs_test_suite at 14f8150), both pinned by hash and fetched by Bazel,
-# not vendored: neither repository has a licence file (the source is ISC).
-# See third_party/sibylfs/README.md.
-http_archive(
-    name = "sibylfs_checker",
-    build_file = "//third_party/sibylfs:BUILD.checker",
-    sha256 = "080c5bced08bbb34dedde43cdbd4f8fd3e1c5d678c60dff7067cc6f189208879",
-    strip_prefix = "sibylfs",
-    url = "https://github.com/sibylfs/sibylfs_binaries/releases/download/2015-10-05/sibylfs_linux_amd64.tar.gz",
-)
-
-http_file(
-    name = "sibylfs_test_suite",
-    downloaded_file_path = "sibylfs_test_suite.tar.gz",
-    sha256 = "39205e0803f7773f9e86751b7e030cdfe24fcf23a29be098b735645b2400813d",
-    urls = ["https://github.com/sibylfs/sibylfs_test_suite/archive/14f81504ca2d497e8b945133cd6fe0159e163079.tar.gz"],
 )
 
 # SibylFS's model source: the Lem definitions formal/Ideal.tla is translated
@@ -1012,19 +902,6 @@ libc_settings = use_repo_rule(
 )
 
 libc_settings(name = "llvm")
-
-# liburing: see third_party/liburing/README.md, which says why it is no
-# bazel_dep. The BUILD file is the Bazel Central Registry's.
-http_archive(
-    name = "liburing",
-    integrity = "sha256-X4CWQQiYHGrZecc18LSHfV9JkUwqBi+OiCgvJr9h3gw=",
-    patch_args = ["-p1"],
-    patches = ["//third_party/liburing:0001-absolute-cc-for-configure.patch"],
-    remote_file_integrity = {"BUILD.bazel": "sha256-kGSANWQ6XWFmBYDIe8xKPvnn4NplBczFVSDJDUgd/jM="},
-    remote_file_urls = {"BUILD.bazel": ["https://bcr.bazel.build/modules/liburing/2.14/overlay/BUILD.bazel"]},
-    strip_prefix = "liburing-liburing-2.14",
-    url = "https://github.com/axboe/liburing/archive/refs/tags/liburing-2.14.tar.gz",
-)
 
 # The kernel.org release the 6.18 User-Mode Linux kernel is built from
 # (third_party/linux/README.md, "User-Mode Linux"). 6.18 is the current

@@ -191,31 +191,6 @@
 //dcfs:unmapped_mount_test | module_virtio_scsi | the modules bundle has virtio_scsi
 //dcfs:unmapped_mount_test | module_xfs | the modules bundle has xfs
 //dcfs:unmapped_mount_test | scsi | the modules bundle has virtio_scsi
-//examples/loopback:cthon04_test_nfs3 | module_lockd | the modules bundle has lockd
-//examples/loopback:cthon04_test_nfs3 | module_nfsd | the modules bundle has nfsd
-//examples/loopback:cthon04_test_nfs3 | module_nfsv3 | the modules bundle has nfsv3
-//examples/loopback:cthon04_test_nfs3 | nfs_server | the modules bundle has nfsd
-//examples/loopback:cthon04_test_nfs4 | module_nfsd | the modules bundle has nfsd
-//examples/loopback:cthon04_test_nfs4 | module_nfsv4 | the modules bundle has nfsv4
-//examples/loopback:cthon04_test_nfs4 | nfs_server | the modules bundle has nfsd
-//examples/loopback:pynfs_0_test_uml | module_nfsd | the modules bundle has nfsd
-//examples/loopback:pynfs_0_test_uml | module_nfsv4 | the modules bundle has nfsv4
-//examples/loopback:pynfs_0_test_uml | nfs_server | the modules bundle has nfsd
-//examples/loopback:pynfs_1_test_uml | module_nfsd | the modules bundle has nfsd
-//examples/loopback:pynfs_1_test_uml | module_nfsv4 | the modules bundle has nfsv4
-//examples/loopback:pynfs_1_test_uml | nfs_server | the modules bundle has nfsd
-//examples/loopback:pynfs_2_test_uml | module_nfsd | the modules bundle has nfsd
-//examples/loopback:pynfs_2_test_uml | module_nfsv4 | the modules bundle has nfsv4
-//examples/loopback:pynfs_2_test_uml | nfs_server | the modules bundle has nfsd
-//examples/loopback:pynfs_3_test_uml | module_nfsd | the modules bundle has nfsd
-//examples/loopback:pynfs_3_test_uml | module_nfsv4 | the modules bundle has nfsv4
-//examples/loopback:pynfs_3_test_uml | nfs_server | the modules bundle has nfsd
-//examples/loopback:xfstests_test | module_loop | the modules bundle has loop
-//examples/loopback:xfstests_test | module_overlay | the modules bundle has overlay
-//examples/loopback:xfstests_test_6_12 | module_loop | the modules bundle has loop
-//examples/loopback:xfstests_test_6_12 | module_overlay | the modules bundle has overlay
-//examples/loopback:xfstests_test_latest | module_loop | the modules bundle has loop
-//examples/loopback:xfstests_test_latest | module_overlay | the modules bundle has overlay
 //test/qemu:atime_test_btrfs | io_counters | guest/atime_test.cc:AClosedFilesComesFromTheCache compares the disk's read requests for a verdict
 //test/qemu:atime_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:atime_test_ext4 | io_counters | guest/atime_test.cc:AClosedFilesComesFromTheCache compares the disk's read requests for a verdict
@@ -293,10 +268,6 @@
 //test/qemu:credentials_test_ext4 | ext4_acl | guest/credentials_test.cc sets system.posix_acl_access on an ext4 file
 //test/qemu:credentials_test_ext4_journal | ext4_acl | guest/credentials_test.cc sets system.posix_acl_access on an ext4 file
 //test/qemu:credentials_test_xfs | module_xfs | the modules bundle has xfs
-//test/qemu:cthon04_failure_test | module_nfsd | the modules bundle has nfsd
-//test/qemu:cthon04_failure_test | module_nfsv4 | the modules bundle has nfsv4
-//test/qemu:cthon04_failure_test | nfs_server | the modules bundle has nfsd
-//test/qemu:cthon04_failure_test | proc_children | guest/cthon04_failure_test.cc reads /proc/self/task/TID/children to check that no child is left
 //test/qemu:cthon04_tlock1_ext4_nfs3 | module_lockd | the modules bundle has lockd
 //test/qemu:cthon04_tlock1_ext4_nfs3 | module_nfsd | the modules bundle has nfsd
 //test/qemu:cthon04_tlock1_ext4_nfs3 | module_nfsv3 | the modules bundle has nfsv3
@@ -2522,15 +2493,6 @@
 //test/qemu:xfstests_generic_705_test_xfs | module_loop | the modules bundle has loop
 //test/qemu:xfstests_generic_705_test_xfs | module_overlay | the modules bundle has overlay
 //test/qemu:xfstests_generic_705_test_xfs | module_xfs | the modules bundle has xfs
-//test/qemu:xfstests_image_test | module_sd_mod | the modules bundle has sd_mod
-//test/qemu:xfstests_image_test | module_virtio_scsi | the modules bundle has virtio_scsi
-//test/qemu:xfstests_image_test | scsi | the modules bundle has virtio_scsi
-//test/qemu:xfstests_image_test_6_12 | module_sd_mod | the modules bundle has sd_mod
-//test/qemu:xfstests_image_test_6_12 | module_virtio_scsi | the modules bundle has virtio_scsi
-//test/qemu:xfstests_image_test_6_12 | scsi | the modules bundle has virtio_scsi
-//test/qemu:xfstests_image_test_latest | module_sd_mod | the modules bundle has sd_mod
-//test/qemu:xfstests_image_test_latest | module_virtio_scsi | the modules bundle has virtio_scsi
-//test/qemu:xfstests_image_test_latest | scsi | the modules bundle has virtio_scsi
 //test/qemu:xfstests_notrun_1_test_btrfs | aio | the xfstests guest runs fsstress and fsx with libaio and liburing and src/feature, which ask the kernel for AIO
 //test/qemu:xfstests_notrun_1_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:xfstests_notrun_1_test_btrfs | module_loop | the modules bundle has loop
