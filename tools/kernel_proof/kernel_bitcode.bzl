@@ -96,6 +96,12 @@ ACCESS_MODE_EDIT = (
     "MAY_READ | MAY_WRITE)/",
 )
 
+# LKL has no swap, so that no file is one of it.
+SWAP_EDIT = (
+    "include/linux/fs.h",
+    "s/^#ifdef CONFIG_SWAP/#if 1/",
+)
+
 # From 7.0 on: a guard that is given no lock notes with the number 1, in place
 # of a lock's address, that it holds, and asks whether that is an errno. Any
 # address does.
