@@ -28,7 +28,8 @@ namespace {
 // the tree whose change makes an installed copy stale.
 struct HookTool {
   std::string_view name;
-  std::string_view sources;  // a pathspec (gitglossary(7))
+  // Pathspecs (gitglossary(7)), with a space between two.
+  std::string_view sources;
 };
 
 // The exit code of a tool that refuses (kWeakensRejected of groundrules and
@@ -36,7 +37,8 @@ struct HookTool {
 constexpr int kRefusedExit = 3;
 
 constexpr std::array<HookTool, 2> kTools = {{
-    {.name = "weakens_tool", .sources = "tools/weakens_*"},
+    // MODULE.bazel pins groundrules, which most of it is made from.
+    {.name = "weakens_tool", .sources = "tools/weakens_* MODULE.bazel"},
     {.name = "grows_tool", .sources = "tools/grows*"},
 }};
 
@@ -77,8 +79,11 @@ enum class Fit { kReady, kMissing, kStale };
 // cannot give is no staleness.
 bool SourceNewerThan(CommandRunner &runner, const CommitToolsInput &input,
                      const HookTool &tool, const struct stat &installed) {
-  absl::StatusOr<CommandResult> listed = runner.Run(std::vector<std::string>{
-      "git", "ls-files", "--", std::string(tool.sources)});
+  std::vector<std::string> list = {"git", "ls-files", "--"};
+  for (std::string_view pathspec : absl::StrSplit(tool.sources, ' ')) {
+    list.emplace_back(pathspec);
+  }
+  absl::StatusOr<CommandResult> listed = runner.Run(list);
   if (!listed.ok() || listed->exit_code != 0) return false;
   for (std::string_view file :
        absl::StrSplit(listed->output, '\n', absl::SkipEmpty())) {

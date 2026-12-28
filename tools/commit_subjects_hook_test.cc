@@ -301,6 +301,21 @@ TEST_F(CommitSubjectsHookTest, AToolOlderThanItsSourcesIsStale) {
   EXPECT_FALSE(runner_.Ran("/weakens_tool --workspace"));
 }
 
+// MODULE.bazel pins groundrules, which most of weakens_tool is made from.
+TEST_F(CommitSubjectsHookTest, AWeakensToolOlderThanItsPinIsStale) {
+  std::string pin = absl::StrCat(work_, "/MODULE.bazel");
+  ASSERT_THAT(ScriptWriteFile(pin, "."), IsOk());
+  ASSERT_THAT(ScriptSetModificationTime(pin, kFreshTime, kNanoseconds), IsOk());
+  runner_.Say("git ls-files -- tools/weakens_* MODULE.bazel",
+              Exit(0, "MODULE.bazel\ntools/weakens.cc\n"));
+  BothAccept();
+  CommitToolsVerdict verdict = CheckCommitTools(runner_, input_);
+  ASSERT_THAT(verdict.warnings, SizeIs(1));
+  EXPECT_THAT(verdict.warnings.front(), HasSubstr("weakens_tool"));
+  EXPECT_THAT(verdict.warnings.front(), Not(HasSubstr("grows_tool")));
+  EXPECT_FALSE(runner_.Ran("/weakens_tool --workspace"));
+}
+
 TEST_F(CommitSubjectsHookTest, ASourceOfTheSameSecondIsJudgedByNanoseconds) {
   std::string source = absl::StrCat(work_, "/tools/weakens.cc");
   ASSERT_THAT(ScriptSetModificationTime(source, kFreshTime, kNanoseconds),

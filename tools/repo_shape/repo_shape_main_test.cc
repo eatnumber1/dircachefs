@@ -6,8 +6,10 @@
 #include <vector>
 
 #include "absl/container/btree_map.h"
+#include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/str_cat.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -24,8 +26,13 @@ using ::testing::IsEmpty;
 using ::testing::Not;
 
 absl::StatusOr<ScriptOutcome> RunIn(std::string_view directory) {
+  // These trees have no shared rules: the list of them is empty.
+  ASSIGN_OR_RETURN(std::string scratch, ScriptNewDirectory("shared"));
+  std::string shared = absl::StrCat(scratch, "/rules.txt");
+  RETURN_IF_ERROR(ScriptWriteFile(shared, ""));
   std::vector<std::pair<std::string, std::string>> environment = {
-      {"BUILD_WORKSPACE_DIRECTORY", std::string(directory)}};
+      {"BUILD_WORKSPACE_DIRECTORY", std::string(directory)},
+      {"SHARED_RULES", shared}};
   return RunScript(ScriptPathFromEnv("REPO_SHAPE"), {},
                    {.environment = environment});
 }
@@ -73,6 +80,27 @@ TEST(RepoShapeMain, LeavesOutANestedModuleWhereTheDeclaredFilesDo) {
 TEST(RepoShapeMain, HasNoVerdictWithoutACheckout) {
   for (std::string_view directory : {"", "/nonesuch"}) {
     ASSERT_OK_AND_ASSIGN(ScriptOutcome outcome, RunIn(directory));
+    EXPECT_THAT(outcome.output, HasSubstr("repo_shape: "));
+    EXPECT_EQ(outcome.exit_code, 2);
+  }
+}
+
+TEST(RepoShapeMain, HasNoVerdictWithoutTheSharedRules) {
+  ASSERT_OK_AND_ASSIGN(TestRepository repository,
+                       TestRepository::Create("unlisted"));
+  ASSERT_THAT(repository.Commit(CleanTree()), IsOk());
+  // No list, one that is not there, and one that names a directory.
+  ASSERT_OK_AND_ASSIGN(std::string scratch, ScriptNewDirectory("shared"));
+  std::string unreadable = absl::StrCat(scratch, "/rules.txt");
+  ASSERT_THAT(ScriptWriteFile(unreadable, ".\n"), IsOk());
+  for (const std::string &listing :
+       std::vector<std::string>{"", "/nonesuch", unreadable}) {
+    std::vector<std::pair<std::string, std::string>> environment = {
+        {"BUILD_WORKSPACE_DIRECTORY", std::string(repository.path())},
+        {"SHARED_RULES", listing}};
+    ASSERT_OK_AND_ASSIGN(ScriptOutcome outcome,
+                         RunScript(ScriptPathFromEnv("REPO_SHAPE"), {},
+                                   {.environment = environment}));
     EXPECT_THAT(outcome.output, HasSubstr("repo_shape: "));
     EXPECT_EQ(outcome.exit_code, 2);
   }
