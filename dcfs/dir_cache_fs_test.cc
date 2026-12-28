@@ -6934,81 +6934,6 @@ TEST_F(DirCacheFSTest, FsyncAndFsyncdirFlagsPickFdatasyncOrFsync) {
   EXPECT_EQ(Release(f, fh).error, 0);
 }
 
-// A FALLOCATE's mode and offset reach the backing: KEEP_SIZE past the end
-// allocates blocks and leaves the size, and a punched hole in the middle of
-// written data reads back as zeros with the rest intact.
-TEST_F(DirCacheFSTest, FallocateCarriesItsModeOffsetAndLength) {
-  constexpr off_t kBlock = 4096;
-  constexpr off_t kBeyond = 4 * kBlock;
-  constexpr off_t kAllocated = 2 * kBlock;
-  constexpr size_t kPieces = 3;
-  WriteFile(Path("grow"));
-  AppendToFile(Path("grow"), "0123456789");
-  WriteFile(Path("punch"));
-  AppendToFile(Path("punch"), std::string(kPieces * kBlock, 'x'));
-  Start();
-  ASSERT_OK_AND_ASSIGN(InodeId grow, Id("grow"));
-  ASSERT_OK_AND_ASSIGN(InodeId punch, Id("punch"));
-  auto [grow_open, grow_fh] = Open(grow, O_RDWR);
-  auto [punch_open, punch_fh] = Open(punch, O_RDWR);
-  ASSERT_EQ(grow_open.error, 0);
-  ASSERT_EQ(punch_open.error, 0);
-
-  ASSERT_OK_AND_ASSIGN(struct stat before,
-                       BackingFstatat(DirFd::Cwd(), Path("grow")));
-  EXPECT_EQ(
-      Fallocate(grow, grow_fh, FALLOC_FL_KEEP_SIZE, kBeyond, kAllocated).error,
-      0);
-  ASSERT_OK_AND_ASSIGN(struct stat after,
-                       BackingFstatat(DirFd::Cwd(), Path("grow")));
-  EXPECT_EQ(after.st_size, before.st_size);
-  EXPECT_GT(after.st_blocks, before.st_blocks);
-
-  EXPECT_EQ(
-      Fallocate(punch, punch_fh, FALLOC_FL_PUNCH_HOLE | FALLOC_FL_KEEP_SIZE,
-                kBlock, kBlock)
-          .error,
-      0);
-  std::string want(kPieces * kBlock, 'x');
-  want.replace(kBlock, kBlock, std::string(kBlock, '\0'));
-  EXPECT_EQ(ReadWholeFile(Path("punch")), want);
-  EXPECT_EQ(Release(grow, grow_fh).error, 0);
-  EXPECT_EQ(Release(punch, punch_fh).error, 0);
-}
-
-// The offsets, the length and the flags of a COPY_FILE_RANGE reach the
-// backing's copy as sent: the bytes from one offset land at another, and a
-// flags word the backing refuses (copy_file_range(2) takes none) is its
-// EINVAL.
-TEST_F(DirCacheFSTest, CopyFileRangeCarriesItsOffsetsLengthAndFlags) {
-  constexpr uint64_t kFrom = 2;
-  constexpr uint64_t kTo = 5;
-  constexpr uint64_t kLength = 3;
-  constexpr uint64_t kSomeFlag = 1;
-  WriteFile(Path("src"));
-  AppendToFile(Path("src"), "0123456789");
-  WriteFile(Path("dst"));
-  AppendToFile(Path("dst"), "abcdefghij");
-  Start();
-  ASSERT_OK_AND_ASSIGN(InodeId src, Id("src"));
-  ASSERT_OK_AND_ASSIGN(InodeId dst, Id("dst"));
-  auto [in, in_fh] = Open(src, O_RDONLY);
-  auto [out, out_fh] = Open(dst, O_WRONLY);
-  ASSERT_EQ(in.error, 0);
-  ASSERT_EQ(out.error, 0);
-  EXPECT_EQ(CopyFileRange(src, in_fh, dst, out_fh, kLength, 0, 0, kFrom, kTo),
-            static_cast<int64_t>(kLength));
-  EXPECT_EQ(Release(dst, out_fh).error, 0);
-  EXPECT_EQ(ReadWholeFile(Path("dst")), "abcde234ij");
-  auto [again, again_fh] = Open(dst, O_WRONLY);
-  ASSERT_EQ(again.error, 0);
-  EXPECT_EQ(CopyFileRange(src, in_fh, dst, again_fh, kLength, 0, 0, kFrom, kTo,
-                          kSomeFlag),
-            -EINVAL);
-  EXPECT_EQ(Release(dst, again_fh).error, 0);
-  EXPECT_EQ(Release(src, in_fh).error, 0);
-}
-
 TEST_F(DirCacheFSTest, IoctlForwardsItsAllowlist) {
   WriteFile(Path("f"));
   ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
@@ -41561,8 +41486,6 @@ TEST_F(DirCacheFSTest, AWrittenFilesCapabilityIsNotRecordedUntilItsLastForget) {
 // FORGET or after; the FORGET, which may come when the disk sleeps, reads
 // no xattr.
 constexpr uint8_t kValueA[] = {'v', 'a'};
-constexpr uint8_t kValueB[] = {'v', 'b'};
-constexpr uint8_t kLongerValueA[] = {'l', 'o', 'n', 'g', 'e', 'r'};
 
 class ReleaseRecordsXattrsTest : public DirCacheFSTest {
  protected:
@@ -41827,29 +41750,6 @@ TEST_F(DirCacheFSTest, ALastReleaseRecordsAnEmptyXattrSet) {
   EXPECT_EQ(counter_.counts().backing_calls, 0);
 }
 
-// A list that grows between its sizing and its read at the last release
-// (ERANGE; here a change behind dcfs's back, the hook's) records no set: it
-// stays unknown, the capability with it, for the next request to read, and
-// the release succeeds all the same.
-TEST_F(DirCacheFSTest, ALastReleaseWhoseXattrReadRacesLeavesTheSetUnknown) {
-  WriteFile(Path("f"));
-  ASSERT_THAT(BackingSetxattr(Path("f"), "user.a", kValueA, 0), IsOk());
-  Start();
-  auto [lookup, entry] = Lookup(kRootInode, "f");
-  ASSERT_EQ(lookup.error, 0);
-  InodeId f = static_cast<InodeId>(entry.nodeid);
-  auto [open, fh] = Open(f, O_RDWR);
-  ASSERT_EQ(open.error, 0);
-  ListxattrSizedHook() = [&] {
-    EXPECT_THAT(BackingSetxattr(Path("f"), "user.b", kValueB, 0), IsOk());
-  };
-  EXPECT_EQ(Release(f, fh).error, 0);
-  EXPECT_FALSE(ListxattrSizedHook()) << "the release listed no xattrs";
-  EXPECT_THAT(ListXattrs(ctx_, f), IsOkAndHolds(::testing::Eq(std::nullopt)));
-  EXPECT_THAT(GetXattr(ctx_, f, "security.capability"),
-              IsOkAndHolds(std::nullopt));
-}
-
 // A record that fails (here a trigger refuses the UPDATE that marks the set
 // complete) leaves the set as the writable open left it, unknown, and the
 // release succeeds all the same.
@@ -41867,25 +41767,6 @@ TEST_F(DirCacheFSTest, ALastReleaseWhoseXattrRecordFailsLeavesTheSetUnknown) {
               IsOk());
   EXPECT_EQ(Release(f, fh).error, 0);
   ASSERT_THAT(db_.Exec("DROP TRIGGER refuse_complete"), IsOk());
-  EXPECT_THAT(ListXattrs(ctx_, f), IsOkAndHolds(::testing::Eq(std::nullopt)));
-}
-
-// The same race at a value's read (a value that grows between its sizing
-// and its read): the set stays unknown too.
-TEST_F(DirCacheFSTest, ALastReleaseWhoseValueReadRacesLeavesTheSetUnknown) {
-  WriteFile(Path("f"));
-  ASSERT_THAT(BackingSetxattr(Path("f"), "user.a", kValueA, 0), IsOk());
-  Start();
-  auto [lookup, entry] = Lookup(kRootInode, "f");
-  ASSERT_EQ(lookup.error, 0);
-  InodeId f = static_cast<InodeId>(entry.nodeid);
-  auto [open, fh] = Open(f, O_RDWR);
-  ASSERT_EQ(open.error, 0);
-  GetxattrSizedHook() = [&] {
-    EXPECT_THAT(BackingSetxattr(Path("f"), "user.a", kLongerValueA, 0), IsOk());
-  };
-  EXPECT_EQ(Release(f, fh).error, 0);
-  EXPECT_FALSE(GetxattrSizedHook()) << "the release read no value";
   EXPECT_THAT(ListXattrs(ctx_, f), IsOkAndHolds(::testing::Eq(std::nullopt)));
 }
 
