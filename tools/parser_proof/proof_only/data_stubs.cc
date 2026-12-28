@@ -591,7 +591,7 @@ absl::Status AnswerOf(const void *absl_nonnull name) {
 
 }  // namespace
 
-// (harness_calls.cc proves it, CopyFileRangeFd and FallocateFd.)
+// (harness_calls.cc proves it, ReadAhead, CopyFileRangeFd and FallocateFd.)
 absl::StatusOr<std::string> ReadFile(const FileDescriptor &fd, size_t size,
                                      off_t offset, FileIo io) {
   int number = NumberOf(fd);
@@ -609,6 +609,15 @@ absl::StatusOr<std::string> ReadFile(const FileDescriptor &fd, size_t size,
   RETURN_IF_ERROR(AnswerOf("read"));
   if (g_data.at_end) return std::string();
   return std::string(1, g_data.byte);
+}
+absl::Status ReadAhead(const FileDescriptor &fd, size_t size, off_t offset) {
+  int number = NumberOf(fd);
+  CheckMayRead(number);
+  Check(number == kSharedFd, "hint-to-another");
+  Check(!g_data.hinted, "hinted-twice");
+  g_data.hinted = true;
+  Check(size == g_data.size && offset == g_data.offset, "another-hint");
+  return AnswerOf("read-ahead");
 }
 absl::StatusOr<off_t> LseekFd(const FileDescriptor &fd, off_t offset,
                               int whence) {

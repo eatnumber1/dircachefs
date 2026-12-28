@@ -656,6 +656,7 @@ CALLS_STUBS = [
     "16RootCapabilitiesEN4absl12lts_2026081711FunctionRefIFvvEEE",
     "_ZN7bedrock12BackingPreadERKNS_14FileDescriptorEPvml",
     "_ZN7bedrock16BackingFallocateERKNS_14FileDescriptorEill",
+    "_ZN7bedrock19BackingPosixFadviseERKNS_14FileDescriptorElli",
     "_ZN7bedrock20BackingCopyFileRangeERKNS_14FileDescriptorElS2_lmj",
     "_ZN7bedrock8syscalls12call_with_fdERKNS_14FileDescriptorEN4absl12lts_2" +
     "026081711FunctionRefIFiiEEENSt3__117basic_string_viewIcNS9_11char_trai" +
@@ -723,6 +724,42 @@ call_proof(
             "        BackingPread(fd, rest.data(), rest.size(), " +
             "offset).value_or(0);\n" +
             "    if (n == 0) break;\n",
+        ),
+    ],
+)
+
+call_proof(
+    name = "call_read_ahead",
+    source = "proof_only/harness_calls.cc",
+    src = "backing.cc",
+    defines = ["CALL=kReadAhead"],
+    stubs = [":calls_stubs"],
+    replaced = CALLS_STUBS,
+    deps = CALLS_DEPS,
+    plants = [
+        (
+            "length_as_the_place",
+            "another-hint",
+            "BackingPosixFadvise(fd, offset, static_cast<off_t>(size),",
+            "BackingPosixFadvise(fd, static_cast<off_t>(size), offset,",
+        ),
+        (
+            "another_advice",
+            "another-hint",
+            "POSIX_FADV_WILLNEED);",
+            "POSIX_FADV_DONTNEED);",
+        ),
+        (
+            "error_passed_over",
+            "another-errno",
+            "  return BackingPosixFadvise(fd, offset, " +
+            "static_cast<off_t>(size),\n" +
+            "                             POSIX_FADV_WILLNEED);\n",
+            "  BackingPosixFadvise(fd, offset, " +
+            "static_cast<off_t>(size),\n" +
+            "                      POSIX_FADV_WILLNEED)\n" +
+            "      .IgnoreError();\n" +
+            "  return absl::OkStatus();\n",
         ),
     ],
 )
@@ -13611,6 +13648,7 @@ DATA_STUBS = [
     "_ZN7bedrock8syscalls5closeENS_14FileDescriptorE",
     "_ZN4dcfs9BackingId8RegisterERKN7bedrock14FileDescriptorES4_",
     "_ZN4dcfs9BackingIdD1Ev",
+    "_ZN4dcfs9ReadAheadERKN7bedrock14FileDescriptorEml",
     "_ZN4dcfs9WriteFileERKN7bedrock11CredentialsERKNS0_14FileDescriptorENSt" +
     "3__14spanIKcLm18446744073709551615EEElNS_6FileIoE",
     "_ZNK4dcfs11FuseRequest6CallerERKNS_7ProcDirE",
@@ -14057,6 +14095,43 @@ call_proof(
     replaced = DATA_STUBS,
     deps = DATA_DEPS,
     plants = [
+        (
+            "a_hint_read",
+            "hint-or-read",
+            "  if (backing_it->second.backing_id.has_value()) {\n" +
+            "    // A read, a splice",
+            "  if (request.size == 0) {\n" +
+            "    // A read, a splice",
+        ),
+        (
+            "a_hint_from_the_start",
+            "another-hint",
+            "    RETURN_IF_ERROR(ReadAhead(backing_it->second.fd, " +
+            "request.size,\n" +
+            "                              " +
+            "static_cast<off_t>(request.offset)));\n",
+            "    RETURN_IF_ERROR(\n" +
+            "        ReadAhead(backing_it->second.fd, request.size, 0));\n",
+        ),
+        (
+            "a_hint_followed_by_the_read",
+            "read-for-a-hint",
+            "    return req.ReplyErrno(EIO);\n" +
+            "  }\n" +
+            "  // The declined path",
+            "  }\n" +
+            "  // The declined path",
+        ),
+        (
+            "a_hint_told_as_the_end",
+            "another-answer-to-a-hint",
+            "    return req.ReplyErrno(EIO);\n" +
+            "  }\n" +
+            "  // The declined path",
+            "    return req.ReplyErrno(0);\n" +
+            "  }\n" +
+            "  // The declined path",
+        ),
         (
             "the_descriptor_to_write",
             "a-descriptor-to-write",

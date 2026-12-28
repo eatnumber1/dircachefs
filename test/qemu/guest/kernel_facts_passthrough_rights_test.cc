@@ -190,6 +190,8 @@ class PassthroughServer {
   void AnswerOpens(std::vector<OpenAnswer> answers) {
     opens_.assign(answers.begin(), answers.end());
   }
+  // Answers each READ from here on with `error`, or with its data for 0.
+  void AnswerReadsWith(int error) { read_error_ = error; }
   const std::vector<WriteSeen> &writes() const { return writes_; }
   const std::vector<ReadSeen> &reads() const { return reads_; }
   size_t getattrs() const { return getattrs_; }
@@ -374,6 +376,10 @@ class PassthroughServer {
       case FUSE_READ: {
         auto in = Load<fuse_read_in>(body);
         reads_.push_back({.offset = in.offset, .size = in.size});
+        if (read_error_ != 0) {
+          Reply(header.unique, read_error_, "");
+          return;
+        }
         std::string data(in.size, '\0');
         absl::StatusOr<size_t> n = BackingPread(
             backing_, data.data(), data.size(), static_cast<off_t>(in.offset));
@@ -437,6 +443,7 @@ class PassthroughServer {
   std::deque<OpenAnswer> opens_;
   std::vector<WriteSeen> writes_;
   std::vector<ReadSeen> reads_;
+  int read_error_ = 0;
   size_t getattrs_ = 0;
   absl::btree_map<uint32_t, size_t> opcodes_;
 };
@@ -550,6 +557,22 @@ absl::StatusOr<std::string> SendfileOf(const FileDescriptor &from_fd,
   return std::string(buf, n);
 }
 
+// The four bytes at the start of `fd`'s file, by a read, a sendfile(2) into the
+// file `scratch` and a mapping that is told to read ahead first.
+absl::StatusOr<std::string> ReadEveryWay(const FileDescriptor &fd,
+                                         std::string_view scratch) {
+  char buf[kText] = {};
+  ASSIGN_OR_RETURN(size_t n, BackingPread(fd, buf, sizeof buf, 0));
+  ASSIGN_OR_RETURN(std::string sent, SendfileOf(fd, scratch));
+  ASSIGN_OR_RETURN(
+      void *at, syscalls::mmap(nullptr, kBlock, PROT_READ, MAP_SHARED, fd, 0));
+  absl::Status advised = Madvise(at, kBlock, MADV_WILLNEED);
+  std::string mapped(static_cast<const char *>(at), kText);
+  RETURN_IF_ERROR(syscalls::munmap(at, kBlock));
+  RETURN_IF_ERROR(advised);
+  return absl::StrCat(std::string_view(buf, n), " ", sent, " ", mapped);
+}
+
 // Four bytes stored through a shared mapping of `fd`.
 absl::Status StoreThroughMapping(const FileDescriptor &fd,
                                  std::string_view text) {
@@ -584,6 +607,56 @@ std::string SendfileAfter(PassthroughServer &server,
                       sent.ok() ? *sent : Outcome(sent.status()), ", ",
                       server.reads().size() - reads, " READ", where, ", ",
                       server.getattrs() - getattrs, " GETATTR\n");
+}
+
+// Nothing that reads a file through a passthrough open sends a READ
+// (fs/fuse/file.c:fuse_file_read_iter, fuse_splice_read, fuse_file_mmap): only
+// a hint does (mm/fadvise.c:generic_fadvise, fuse_readahead), and an error in
+// answer to it is told to nobody (fuse_readpages_end). It leaves the file's
+// size as it was, and its pages are no data: neither the open nor a later one
+// without passthrough, which reads the mount's page cache, sees them.
+TEST(PassthroughRightsFactsTest, OnlyAHintReadsAPassthroughFile) {
+  ASSERT_OK_AND_ASSIGN(std::string backing, NewBackingFile("hint"));
+  ASSERT_OK_AND_ASSIGN(std::string scratch, NewBackingFile("hint_out"));
+  {
+    ASSERT_OK_AND_ASSIGN(FileDescriptor fd, OpenFile(backing, O_RDWR));
+    ASSERT_THAT(WriteText(fd, std::string(2 * kBlock, 'a')), IsOk());
+  }
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<PassthroughServer> server,
+                       PassthroughServer::Start("hint", backing, false));
+  ASSERT_OK_AND_ASSIGN(int32_t id, server->Register({}));
+  server->AnswerOpens({Pure(id), {.open_flags = 0, .backing_id = {}}});
+  server->AnswerReadsWith(EIO);
+  std::string file = server->In("f");
+  ASSERT_OK_AND_ASSIGN(FileDescriptor pure,
+                       server->Serve([&] { return OpenFile(file, O_RDONLY); }));
+  auto read = [&] { return ReadEveryWay(pure, scratch); };
+  EXPECT_THAT(server->Serve(read), IsOkAndHolds("aaaa aaaa aaaa"));
+  EXPECT_THAT(server->reads(), IsEmpty());
+
+  EXPECT_THAT(server->Serve([&] {
+    return BackingPosixFadvise(pure, 0, 2 * kBlock, POSIX_FADV_WILLNEED);
+  }),
+              IsOk());
+  ASSERT_EQ(server->reads().size(), 1u);
+  EXPECT_EQ(server->reads()[0].offset, 0u);
+  EXPECT_EQ(server->reads()[0].size, 2 * kBlock);
+
+  EXPECT_THAT(server->Serve(read), IsOkAndHolds("aaaa aaaa aaaa"));
+  EXPECT_EQ(server->reads().size(), 1u);
+  ASSERT_OK_AND_ASSIGN(struct stat st,
+                       server->Serve([&] { return BackingFstat(pure); }));
+  EXPECT_EQ(st.st_size, 2 * kBlock);
+  ASSERT_THAT(server->Serve([&] { return syscalls::close(std::move(pure)); }),
+              IsOk());
+
+  server->AnswerReadsWith(0);
+  EXPECT_THAT(server->Serve([&]() -> absl::StatusOr<std::string> {
+    ASSIGN_OR_RETURN(FileDescriptor cached, OpenFile(file, O_RDONLY));
+    return ReadEveryWay(cached, scratch);
+  }),
+              IsOkAndHolds("aaaa aaaa aaaa"));
+  EXPECT_GT(server->reads().size(), 1u);
 }
 
 // sendfile(2) writes at the output's own file position, which a sendfile
