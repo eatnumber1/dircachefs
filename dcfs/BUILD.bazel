@@ -1830,6 +1830,7 @@ qemu_cc_test(
     size = "small",
     srcs = ["startup_channel_test.cc"],
     deps = [
+        ":exit_status",
         ":mount_dcfs",
         ":startup_channel",
         "@absl//absl/status",
@@ -2046,6 +2047,7 @@ qemu_cc_test(
     size = "small",
     srcs = ["mount_dcfs_test.cc"],
     deps = [
+        ":exit_status",
         ":mount_dcfs",
         ":mount_flags",
         "@absl//absl/flags:commandlineflag",
@@ -2249,6 +2251,7 @@ qemu_cc_test(
     deps = [
         ":file_handle",
         ":mount_fds",
+        "@absl//absl/algorithm:container",
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",

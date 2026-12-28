@@ -21,7 +21,9 @@ namespace dcfs {
 
 // Documentation/admin-guide/iostats.rst: completed plus merged requests,
 // sectors and flushes, never elapsed times or discards.
-using DiskCounts = std::array<uint64_t, 5>;
+// The five are reads, writes, sectors read, sectors written and flushes.
+inline constexpr size_t kDiskCountsSize = 5;
+using DiskCounts = std::array<uint64_t, kDiskCountsSize>;
 
 // Whether /sys/block's `block_name` is a disk whose counters are a test's: a
 // virtio-blk, SCSI, loop or User-Mode Linux (ubd) disk.
