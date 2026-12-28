@@ -43,7 +43,7 @@ absl::StatusOr<FileDescriptor> TmpfileAt(Context &, const Credentials &caller,
   Check(mode == (S_IFREG | g_names.mode), "make-mode");
   Check(std::cmp_equal(flags, g_names.flags), "create-flags");
   g_names.asked = true;
-  if (Either("make")) return AnyErrno();
+  if (Either("make")) return RefusedSyscall();
   g_names.done = true;
   return FileDescriptor();
 }
@@ -52,7 +52,7 @@ absl::StatusOr<FileDescriptor> TmpfileAt(Context &, const Credentials &caller,
 absl::StatusOr<FileDescriptor> ReopenFd(const FileDescriptor &, int flags) {
   Check(g_names.done && g_names.transactions == 0, "reopen-early");
   Check((flags & O_ACCMODE) == O_RDONLY, "shared-may-write");
-  if (Either("reopen")) return AnyErrno();
+  if (Either("reopen")) return RefusedSyscall();
   return FileDescriptor();
 }
 
@@ -118,6 +118,8 @@ PreparedFile PrepareMember(const void *absl_nonnull, const InodeId &id) __asm__(
     "shSetPolicyIlEEJEE22find_or_prepare_insertIlEENSt3__14pairIPlbEERKT_");
 PreparedFile PrepareMember(const void *absl_nonnull, const InodeId &id) {
   static InodeId member;
+  // (The set of the boundaries that were told of.)
+  if (id == kBoundary) return {.slot = &member, .inserted = true};
   Check(id == kIds[kDestination] && Made().open, "member-inode");
   ++g_names.member_of;
   return {.slot = &member, .inserted = true};

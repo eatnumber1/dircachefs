@@ -174,6 +174,12 @@ RawFd OpenedWith(const RawFd &raw, int flags) {
   return raw;
 }
 
+// `failed`, as it lies in memory, which ends an OPEN.
+uintptr_t Refused(uintptr_t failed) {
+  g_open.refused = failed;
+  return failed;
+}
+
 // `failed`, of a step of the hold's row.
 absl::Status Unheld(absl::Status failed) {
   if (g_open.unheld == 0) g_open.unheld = Inlined(failed);
@@ -189,8 +195,10 @@ RawFd OpenByHandle(Context &, InodeId id,
                    int) __asm__("_ZN4dcfs15OpenNodeToServeERNS_7ContextEli");
 RawFd OpenByHandle(Context &, InodeId id, int flags) {
   Check(id == g_open.id, "open-inode");
+  g_open.read_flags = flags;
   RawFd raw = NewFd("open-by-handle");
   if (raw.fd < 0) {
+    Refused(raw.status);
     MayForget();
   } else if (!g_open.all_succeed) {
     // Its look at the identity records what changed behind dcfs.
@@ -204,14 +212,20 @@ RawFd Reopen(const int &fd,
 RawFd Reopen(const int &fd, int flags) {
   CheckIsOpen(fd);
   ++g_open.reopens;
+  if ((flags & O_ACCMODE) != O_RDONLY) {
+    g_open.write_flags = flags;
+  } else {
+    g_open.read_flags = flags;
+  }
   RawFd raw = NewFd("reopen");
   if (raw.fd < 0) {
     g_open.reopen_failed = true;
-    g_open.no_reopen = raw.status;
+    g_open.no_reopen = Refused(raw.status);
     // (`fd`'s, not the new one's.)
     bool path =
         ((g_open.kernel.path_only >> static_cast<unsigned>(fd)) & 1) != 0;
     if (!path) g_open.not_reopened = raw.status;
+    if ((flags & O_ACCMODE) != O_RDONLY) g_open.write_refused = raw.status;
   }
   return OpenedWith(raw, flags);
 }
@@ -310,20 +324,25 @@ absl::Status OpenTransaction(sqlite3::Connection &,
 // What the server says of the caller's rights (DirCacheFS::AskAsCaller).
 absl::Status AskServer(void *absl_nonnull, FuseRequest &, InodeId, int) __asm__(
     "_ZN4dcfs10DirCacheFS11AskAsCallerERNS_11FuseRequestEli");
-absl::Status AskServer(void *absl_nonnull, FuseRequest &, InodeId, int) {
+absl::Status AskServer(void *absl_nonnull, FuseRequest &, InodeId, int rights) {
+  g_open.asked_rights = rights;
   if (!OpenFails("ask")) return absl::OkStatus();
   MayForget();
-  return AnyErrno();
+  absl::Status failed = AnyErrno();
+  Refused(Inlined(failed));
+  return failed;
 }
 
-// A boundary stub's answer: no file's.
+// A boundary stub's answer: no file's. (What it does is proved with the
+// requests that change names: harness_make.cc.)
 absl::Status
-Refuse(void *absl_nonnull, FuseRequest &, InodeId, std::string_view, int) __asm__(
+Refuse(void *absl_nonnull, FuseRequest &, InodeId id, std::string_view, int errnum) __asm__(
     "_ZN4dcfs10DirCacheFS10RefuseStubERNS_11FuseRequestElNSt3__117basic_"
     "string_viewIcNS3_11char_traitsIcEEEEi");
-absl::Status Refuse(void *absl_nonnull, FuseRequest &, InodeId,
-                    std::string_view, int) {
-  Check(false, "refused-as-a-stub");
+absl::Status Refuse(void *absl_nonnull, FuseRequest &, InodeId id,
+                    std::string_view, int errnum) {
+  Check(id < 0, "refused-as-a-stub");
+  g_open.refused_as_a_stub = errnum;
   return absl::OkStatus();
 }
 
@@ -335,8 +354,9 @@ struct RawAttr {
 namespace {
 RawAttr AnyAttr(const void *absl_nonnull name) {
   RawAttr raw = {.status = Inlined(0), .value = {}};
-  raw.value.attr.st.st_mode = Either("is-a-directory") ? S_IFDIR : S_IFREG;
-  if (OpenFails(name)) raw.status = Inlined(AnyErrno());
+  g_open.is_a_directory = Either("is-a-directory");
+  raw.value.attr.st.st_mode = g_open.is_a_directory ? S_IFDIR : S_IFREG;
+  if (OpenFails(name)) raw.status = Refused(Inlined(AnyErrno()));
   return raw;
 }
 }  // namespace
@@ -462,9 +482,15 @@ absl::StatusOr<Mutation> BeginWrites(Context &ctx, InodeId id,
   ++g_open.phase_1s;
   if (OpenFails("phase-1")) {
     g_open.phase_1_failed = true;
-    return AnyDatabaseError();
+    absl::Status failed = AnyDatabaseError();
+    Refused(Inlined(failed));
+    return failed;
   }
-  if (!g_open.exists) return absl::Status(absl::StatusCode::kNotFound, "");
+  if (!g_open.exists) {
+    absl::Status gone(absl::StatusCode::kNotFound, "");
+    Refused(Inlined(gone));
+    return gone;
+  }
   g_open.marked = true;
   // Durable, but for a mark that is known to be on the disk, or that was born
   // with the row, in a commit that may not be there (RecordChild).
@@ -515,6 +541,7 @@ absl::Status MarkSyncFailed(Context &, InodeId, int) {
 // The flags of the file, for the message of a refusal.
 absl::StatusOr<std::string> IoctlFd(const FileDescriptor &, unsigned int,
                                     std::string_view, size_t) {
+  ++g_open.flag_reads;
   if (OpenFails("ioctl")) return AnyErrno();
   using std::string_literals::operator""s;
   return Either("immutable") ? "\x10\0\0\0"s : "\0\0\0\0"s;
