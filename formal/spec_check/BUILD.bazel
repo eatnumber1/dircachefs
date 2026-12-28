@@ -204,14 +204,14 @@ cc_test(
         "@bedrock//bedrock:all_cxx_sources",
         "//dcfs:all_cxx_sources",
         "//formal:model_files",
-        "//fusewire:all_cxx_sources",
+        "@fusewire//fusewire:all_cxx_sources",
         "//tools:model_code_ops_unnamed.txt",
     ],
     env = {
         "MODEL_FILES": "$(rootpaths //formal:model_files)",
         "SOURCES": "$(rootpaths //dcfs:all_cxx_sources) " +
                    "$(rootpaths @bedrock//bedrock:all_cxx_sources) " +
-                   "$(rootpaths //fusewire:all_cxx_sources)",
+                   "$(rootpaths @fusewire//fusewire:all_cxx_sources)",
         "UNNAMED": "$(rootpath //tools:model_code_ops_unnamed.txt)",
     },
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,

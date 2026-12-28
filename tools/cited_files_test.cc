@@ -169,8 +169,9 @@ TEST(CitedFilesTreeTest, EveryFileThatIsNamedIsThere) {
       files.push_back({.path = path, .text = Contents(path)});
     }
   }
-  // A comment may name a file of bedrock's or a shared rule, too.
-  for (std::string_view list : {"BEDROCK_FILES", "SHARED_RULES"}) {
+  // A comment may name a file of bedrock's, of fusewire's or a shared rule,
+  // too.
+  for (std::string_view list : {"MODULE_FILES", "SHARED_RULES"}) {
     std::string others = Contents(RequiredVariable(list));
     for (std::string_view path :
          absl::StrSplit(others, '\n', absl::SkipEmpty())) {

@@ -22,6 +22,23 @@ git_override(
     remote = "https://github.com/eatnumber1/groundrules.git",
 )
 
+# fusewire (github.com/eatnumber1/fusewire): the FUSE protocol and the loop that
+# serves it. It is in no registry, and its own pin of bedrock is not read here.
+bazel_dep(name = "fusewire", version = "0.1.0")
+git_override(
+    module_name = "fusewire",
+    commit = "b887ea0cc4009dc021a40be8749a051527fad7d4",
+    remote = "https://github.com/eatnumber1/fusewire.git",
+)
+
+# ringwork, the coroutines of fusewire's io_uring server. Nothing here uses it,
+# but Bazel reads an override of the root module only.
+git_override(
+    module_name = "ringwork",
+    commit = "126b71a0fec850f5729c3452aaa39fd6dcdfafab",
+    remote = "https://github.com/eatnumber1/ringwork.git",
+)
+
 bazel_dep(name = "re2", version = "2025-11-05.bcr.1")
 bazel_dep(name = "sqlite3", version = "3.53.4", repo_name="sqlite")
 # libaio, and liburing below: linked only into the testonly xfstests programs of the
@@ -1056,20 +1073,6 @@ http_file(
     urls = ["https://github.com/lkl/linux/archive/81e4bf92d7b9af95ddf37b11908824e6dc3f4913.tar.gz"],
 )
 
-# The FUSE protocol header dcfs speaks, include/uapi/linux/fuse.h of Linux
-# v7.3 (protocol 7.46), the newest tested kernel's: see
-# third_party/linux_uapi/README.md. One file, not the tarball, so that the
-# protocol dcfs speaks moves only by an edit of this pin.
-http_file(
-    name = "linux_uapi_fuse_h",
-    downloaded_file_path = "fuse.h",
-    sha256 = "51b9f0f650fbfe85e93949eb499691b14f90336dada852258f22f680b2f37dd1",
-    urls = [
-        "https://raw.githubusercontent.com/torvalds/linux/v7.3/include/uapi/linux/fuse.h",
-        "https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/plain/include/uapi/linux/fuse.h?h=v7.3.9",
-    ],
-)
-
 # glibc's LGPL-2.1 text, COPYING.LIB of the upstream tag of the sysroot's glibc
 # (the Debian package does not carry it; its copyright file names
 # /usr/share/common-licenses). The release's THIRD_PARTY_NOTICES.md quotes it
@@ -1099,7 +1102,7 @@ release_licences(
         "libcxx/LICENSE.TXT": "@llvm-raw//:libcxx/LICENSE.TXT",
         "libcxxabi/LICENSE.TXT": "@llvm-raw//:libcxxabi/LICENSE.TXT",
         "libunwind/LICENSE.TXT": "@llvm-raw//:libunwind/LICENSE.TXT",
-        "linux/fuse.h": "@linux_uapi_fuse_h//file:fuse.h",
+        "linux/fuse.h": "@@fusewire++http_file+linux_uapi_fuse_h//file:fuse.h",
         "llvm-project/LICENSE.TXT": "@llvm-raw//:LICENSE.TXT",
     },
 )

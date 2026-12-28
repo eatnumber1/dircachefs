@@ -2141,7 +2141,7 @@ a reply, and one write transaction per cold read-only open and per last
   next open: the release's record is the truth until then;
 - FUSE passthrough reads and mmaps call `fuse_invalidate_atime`, so the
   kernel drops its cached access time and the next `stat` reaches dcfs
-  (`test/qemu/guest/kernel_facts_fusectl_test.cc`, its
+  (fusewire's `kernel_facts_fusectl_test`, its
   `fuse_invalidate_atime` case).
 
 The protocol around it, for the crash cases (the model's "Access times of a
@@ -3123,8 +3123,8 @@ seccomp filter that does not know it: a container runtime's, or one of systemd's
 with `SystemCallErrorNumber=ENOSYS`. So an errno known only at run time goes to
 the kernel by `ReplyError::IfError`, which makes `EOPNOTSUPP` of an `ENOSYS`,
 and only the opcodes that dcfs does not serve are answered `ENOSYS`, by name
-(`FuseRequest::ReplyUnsupported`). `tools/parser_proof/proof_only/harness_reply.cc` proves
-the first for every int.
+(`FuseRequest::ReplyUnsupported`). fusewire's `proofs/proof_only/harness_reply.cc`
+proves the first for every int.
 
 ### Why the kernel is not told
 

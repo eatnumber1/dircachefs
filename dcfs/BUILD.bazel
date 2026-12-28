@@ -34,15 +34,15 @@ MAIN_DEPS = [
     "@bedrock//bedrock:fusectl",
     ":held_mounts",
     ":protocol_events",
-    "//fusewire:interrupts",
-    "//fusewire:kernel_cache",
-    "//fusewire:session_loop",
+    "@fusewire//fusewire:interrupts",
+    "@fusewire//fusewire:kernel_cache",
+    "@fusewire//fusewire:session_loop",
     "@bedrock//bedrock:termination_signals",
     ":context",
     ":dir_cache_fs",
     ":file_handle",
     ":fuse_dispatch",
-    "//fusewire:fuse_mount",
+    "@fusewire//fusewire:fuse_mount",
     ":metadata_cache",
     ":migrate",
     ":mount_fds",
@@ -979,7 +979,7 @@ BACKING_FAULT_DEPS = [
       "@bedrock//bedrock:credentials",
       ":exit_status",
       ":handle_identity",
-      "//fusewire:proc_dir",
+      "@fusewire//fusewire:proc_dir",
       ":metadata_cache",
       ":migrate",
       ":mount_fds",
@@ -1136,7 +1136,7 @@ qemu_cc_test(
     size = "small",
     srcs = ["proc_status_test.cc"],
     deps = [
-      "//fusewire:proc_dir",
+      "@fusewire//fusewire:proc_dir",
       "@bedrock//bedrock:context_switches",
       "@bedrock//bedrock:proc_status",
       "@bedrock//bedrock:status",
@@ -1164,12 +1164,11 @@ cc_library(
     srcs = ["fuse_init_policy.cc"],
     visibility = [
         "//dcfs/testonly:__pkg__",
-        "//tools/fuse_extract:__pkg__",
         "//tools/parser_proof:__pkg__",
     ],
     deps = [
-      "//fusewire:fuse_wire",
-      "//fusewire:init_choice",
+      "@fusewire//fusewire:fuse_wire",
+      "@fusewire//fusewire:init_choice",
       "@bedrock//bedrock:status",
       "@absl//absl/status:statusor",
     ],
@@ -1183,9 +1182,9 @@ cc_test(
     deps = [
       ":fuse_init_policy",
       "@bedrock//bedrock:span_of",
-      "//fusewire:fuse_wire",
-      "//fusewire:init_choice",
-      "//fusewire:linux_uapi_fuse",
+      "@fusewire//fusewire:fuse_wire",
+      "@fusewire//fusewire:init_choice",
+      "@fusewire//fusewire:linux_uapi_fuse",
       "@bedrock//bedrock/proof:proved_test",
       "@bedrock//bedrock/proof:proved_test_native",
       "//tools/parser_proof:reply_init_named",
@@ -1208,13 +1207,13 @@ cc_library(
     srcs = ["fuse_dispatch.cc"],
     deps = [
       ":context",
-      "//fusewire:interrupts",
+      "@fusewire//fusewire:interrupts",
       ":protocol_events",
       ":dcfs_ioctl",
       ":dir_cache_fs",
-      "//fusewire:init_choice",
-      "//fusewire:fuse_request",
-      "//fusewire:fuse_wire",
+      "@fusewire//fusewire:init_choice",
+      "@fusewire//fusewire:fuse_request",
+      "@fusewire//fusewire:fuse_wire",
       ":metadata_cache",
       ":spinup_monitor",
       ":stats",
@@ -1905,7 +1904,7 @@ cc_library(
       ":subvolume",
       "@bedrock//bedrock:syscalls",
       ":time_convert",
-      "//fusewire:proc_dir",
+      "@fusewire//fusewire:proc_dir",
       "@absl//absl/algorithm:container",
       "@absl//absl/container:btree",
       "@absl//absl/container:fixed_array",
@@ -2236,7 +2235,7 @@ cc_library(
         "@bedrock//bedrock:backing_syscalls",
         "@bedrock//bedrock:status",
         "@bedrock//bedrock:syscalls",
-        "//fusewire:proc_dir",
+        "@fusewire//fusewire:proc_dir",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
@@ -2269,7 +2268,7 @@ qemu_cc_test(
         "@bedrock//bedrock:status",
         "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
-        "//fusewire:proc_dir",
+        "@fusewire//fusewire:proc_dir",
         "@absl//absl/random",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
@@ -2546,11 +2545,11 @@ cc_library(
     hdrs = ["dir_cache_fs.h"],
     deps = [
       "@bedrock//bedrock:proc_status",
-        "//fusewire:proc_dir",
+        "@fusewire//fusewire:proc_dir",
       ":backing_filesystem",
       ":fuse_init_policy",
-      "//fusewire:init_choice",
-      "//fusewire:linux_uapi_fuse",
+      "@fusewire//fusewire:init_choice",
+      "@fusewire//fusewire:linux_uapi_fuse",
       ":handle_walks",
       ":lifetime_table",
       ":written_files",
@@ -2573,9 +2572,9 @@ cc_library(
       ":migrate",
       ":mount_fds",
       ":mounts_below",
-      "//fusewire:fuse_request",
-      "//fusewire:fuse_wire",
-      "//fusewire:kernel_cache",
+      "@fusewire//fusewire:fuse_request",
+      "@fusewire//fusewire:fuse_wire",
+      "@fusewire//fusewire:kernel_cache",
       ":metadata_cache",
       ":mount_options",
       ":nfs4_acl",
@@ -2632,8 +2631,8 @@ DIR_CACHE_FS_TEST_DEPS = [
     ":dir_cache_fs",
     ":fuse_dispatch",
     ":fuse_init_policy",
-    "//fusewire:init_choice",
-    "//fusewire:fuse_wire",
+    "@fusewire//fusewire:init_choice",
+    "@fusewire//fusewire:fuse_wire",
     "@bedrock//bedrock:fusectl",
     ":file_handle",
     ":hidden_files",
@@ -2641,11 +2640,11 @@ DIR_CACHE_FS_TEST_DEPS = [
     ":silly_renames",
     "//dcfs/testonly:mount_stats_text",
     ":hidden_names",
-    "//fusewire:linux_uapi_fuse",
+    "@fusewire//fusewire:linux_uapi_fuse",
     ":mounts_below",
-    "//fusewire:interrupts",
-    "//fusewire:kernel_cache",
-    "//fusewire:session_loop",
+    "@fusewire//fusewire:interrupts",
+    "@fusewire//fusewire:kernel_cache",
+    "@fusewire//fusewire:session_loop",
     "@bedrock//bedrock:termination_signals",
     ":metadata_cache",
     ":migrate",
@@ -4083,8 +4082,8 @@ cc_library(
       ":interrupted_readings",
       "@bedrock//bedrock:syscalls",
       ":write_error",
-      "//fusewire:interrupts",
-      "//fusewire:kernel_cache",
+      "@fusewire//fusewire:interrupts",
+      "@fusewire//fusewire:kernel_cache",
       ":mount_fds",
       ":protocol_events",
       ":sqlite",
@@ -4306,8 +4305,8 @@ cc_library(
       ":handle_identity",
       ":unmapped_mount",
       ":xfs_generation",
-      "//fusewire:fuse_wire",
-      "//fusewire:proc_dir",
+      "@fusewire//fusewire:fuse_wire",
+      "@fusewire//fusewire:proc_dir",
       ":hidden_files",
       ":hidden_names",
       ":metadata_cache",
@@ -4437,7 +4436,7 @@ wrapped_qemu_cc_test(
       "@bedrock//bedrock:backing_syscalls",
       ":context",
       ":file_handle",
-      "//fusewire:interrupts",
+      "@fusewire//fusewire:interrupts",
       ":metadata_cache",
       ":mount_fds",
       ":protocol_events",
@@ -4513,7 +4512,7 @@ wrapped_qemu_cc_test(
     deps = [
         "@absl//absl/types:source_location",
         "@absl//absl/functional:any_invocable",
-        "//fusewire:proc_dir",
+        "@fusewire//fusewire:proc_dir",
       ":as_caller",
       "@bedrock//bedrock:span_of",
       "@bedrock//bedrock/testonly:wrapper_calls",
@@ -4885,6 +4884,7 @@ shipped_sources(
     binaries = [":main"],
     visibility = [
         "//tools/licence_use:__pkg__",
+        "//tools/parser_proof:__pkg__",
         "//tools/repo_shape:__pkg__",
     ],
 )
@@ -4983,6 +4983,161 @@ qemu_cc_test(
     ],
 )
 
+qemu_cc_test(
+    name = "fuse_request_test",
+    size = "small",
+    srcs = ["fuse_request_test.cc"],
+    deps = [
+      "@fusewire//fusewire:proc_dir",
+      "@fusewire//fusewire:fuse_request",
+      "@bedrock//bedrock:span_of",
+      "@fusewire//fusewire:fuse_wire",
+      "@fusewire//fusewire:linux_uapi_fuse",
+      "@bedrock//bedrock:status",
+      "@absl//absl/base:log_severity",
+      "@absl//absl/log:log_entry",
+      "@absl//absl/log:log_sink",
+      "@absl//absl/log:log_sink_registry",
+      "@absl//absl/status",
+      "@absl//absl/time",
+      "@googletest//:gtest_main",
+    ],
+)
+
+# FuseRequest over a fake device whose write of a reply fails with a chosen
+# errno, and its caller's credentials from the request's header and /proc
+# (fuse_request_channel_test.cc).
+qemu_cc_test(
+    name = "fuse_request_channel_test",
+    size = "small",
+    srcs = ["fuse_request_channel_test.cc"],
+    deps = [
+      "@fusewire//fusewire:proc_dir",
+      "@bedrock//bedrock:capability_set",
+      "@bedrock//bedrock:credentials",
+      "@fusewire//fusewire:fuse_request",
+      "@fusewire//fusewire:fuse_wire",
+      "@fusewire//fusewire:linux_uapi_fuse",
+      "@bedrock//bedrock:status",
+      "@bedrock//bedrock:syscalls",
+      "@bedrock//bedrock:backing_syscalls",
+      "@bedrock//bedrock/testonly:assert_ok_and_assign",
+      "@bedrock//bedrock/testonly:files",
+      "@bedrock//bedrock/testonly:process",
+      "@bedrock//bedrock/testonly:thread_at_fsuid",
+      "@absl//absl/functional:any_invocable",
+      "@absl//absl/log:log_sink",
+      "@absl//absl/log:log_sink_registry",
+      "@absl//absl/strings",
+      "@absl//absl/synchronization",
+      "@absl//absl/time",
+      "@absl//absl/status",
+      "@absl//absl/status:status_matchers",
+      "@googletest//:gtest_main",
+    ],
+)
+
+# SessionLoop's FUSE_INIT callback, on forged requests. The wrap
+# of poll sends SIGTERM just before the loop's wait.
+wrapped_qemu_cc_test(
+    name = "session_loop_test",
+    wrappers = "suite",
+    size = "small",
+    srcs = ["session_loop_test.cc"],
+    linkopts = [
+      "-Wl,--wrap=poll",
+      "-Wl,--wrap=sigaction",
+      "-Wl,--wrap=_ZN7bedrock8syscalls15pthread_sigmaskEiRK10__sigset_t",
+      "-Wl,--wrap=_ZN7bedrock8syscalls13signalfd_readERKNS_14FileDescriptorE",
+    ],
+    deps = [
+      "@bedrock//bedrock:span_of",
+      "@absl//absl/base:nullability",
+      "@absl//absl/algorithm:container",
+      "@fusewire//fusewire:init_choice",
+      "@fusewire//fusewire:fuse_request",
+      "@fusewire//fusewire:fuse_wire",
+      "@fusewire//fusewire:linux_uapi_fuse",
+      "@fusewire//fusewire:session_loop",
+      "@bedrock//bedrock:status",
+      "@bedrock//bedrock:syscalls",
+      "@bedrock//bedrock:backing_syscalls",
+      "@bedrock//bedrock:syscalls_process",
+      "@bedrock//bedrock:termination_signals",
+      "@bedrock//bedrock/testonly:assert_ok_and_assign",
+      "@bedrock//bedrock/testonly:files",
+      "@bedrock//bedrock/testonly:wrapper_calls",
+      "@absl//absl/base:log_severity",
+      "@absl//absl/cleanup",
+      "@absl//absl/functional:any_invocable",
+      "@absl//absl/log:log_entry",
+      "@absl//absl/log:log_sink",
+      "@absl//absl/log:log_sink_registry",
+      "@absl//absl/status",
+      "@absl//absl/status:status_macros",
+      "@absl//absl/status:status_matchers",
+      "@absl//absl/status:statusor",
+      "@absl//absl/strings",
+      "@absl//absl/synchronization",
+      "@googletest//:gtest_main",
+    ],
+)
+
+# The tests of fusewire's libraries, which stand there: here they run in each
+# build of this repository, the sanitizers' and coverage's.
+
+cc_test(
+    name = "fuse_wire_test",
+    size = "small",
+    timeout = "short",
+    deps = [
+        "@fusewire//fusewire:fuse_wire_test_lib",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "fuse_layout_test",
+    size = "small",
+    timeout = "short",
+    deps = [
+        "@fusewire//fusewire:fuse_layout_test_lib",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# The mount's data. The mount itself is every guest test's that mounts
+# dcfs; //test/qemu:mount_flags_mirror_test pins its call and its failures.
+cc_test(
+    name = "fuse_mount_test",
+    size = "small",
+    timeout = "short",
+    deps = [
+        "@fusewire//fusewire:fuse_mount_test_lib",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "fuse_device_test",
+    size = "small",
+    timeout = "short",
+    deps = [
+        "@fusewire//fusewire:fuse_device_test_lib",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "fuse_read_buffer_test",
+    size = "small",
+    timeout = "short",
+    deps = [
+        "@fusewire//fusewire/testonly:fuse_read_buffer_test_lib",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # The direct dependents of @bedrock//bedrock:backing_syscalls, for
 # //tools:backing_syscalls_users_test (step 26.7): which targets may reach the
 # backing filesystem through syscalls is a golden list
@@ -4998,7 +5153,7 @@ test_suite(
 )
 
 # Who links a library, for the goldens below: its direct dependents in the
-# transitive closure of every test of dcfs, of fusewire and of the guest tests
+# transitive closure of every test of dcfs and of the guest tests
 # (//test/qemu:every_test), the daemon variants and the benchmark library.
 USERS_UNIVERSE = [
     "//dcfs:every_test",
@@ -5007,7 +5162,6 @@ USERS_UNIVERSE = [
     "//dcfs:main_static_traced",
     "//bench:bench_lib",
     "//dcfs/testonly:every_test",
-    "//fusewire:every_test",
     "//test/qemu:every_test",
 ]
 
@@ -5154,7 +5308,7 @@ filegroup(
     visibility = [
         "//formal/spec_check:__pkg__",
         "//tools:__pkg__",
-        "//tools/fuse_extract:__pkg__",
+        "//tools/parser_proof:__pkg__",
     ],
 )
 

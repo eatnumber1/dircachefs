@@ -1222,16 +1222,11 @@ TEST(OpenProductFiles, AreAllOfThemWhereNoFindingNamesOne) {
 }
 
 TEST(RoundsOf, DcfssOwnTestsComeFirstAndTheOthersSecond) {
-  CoverageRounds rounds =
-      RoundsOf({"//dcfs:status_test", "//test/qemu:boot_test",
-                "//dcfs/testonly:files_test", "//dcfsx:a_test",
-                "//fusewire:fuse_wire_test",
-                "//fusewire/testonly:observed_test", "//tools:b_test"});
+  CoverageRounds rounds = RoundsOf(
+      {"//dcfs:status_test", "//test/qemu:boot_test",
+       "//dcfs/testonly:files_test", "//dcfsx:a_test", "//tools:b_test"});
   EXPECT_THAT(rounds.own, ::testing::ElementsAre("//dcfs:status_test",
-                                                 "//dcfs/testonly:files_test",
-                                                 "//fusewire:fuse_wire_test",
-                                                 "//fusewire/testonly:"
-                                                 "observed_test"));
+                                                 "//dcfs/testonly:files_test"));
   EXPECT_THAT(rounds.others,
               ::testing::ElementsAre("//test/qemu:boot_test", "//dcfsx:a_test",
                                      "//tools:b_test"));

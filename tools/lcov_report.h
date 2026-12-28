@@ -11,8 +11,8 @@
 namespace dcfs {
 
 // The records of the lcov report `lcov` that are of our code (dcfs/,
-// fusewire/, bench/, examples/, tools/) and measured a line: Bazel lists test
-// files and scripts with LF:0. What is already cut comes back as it is.
+// bench/, examples/, tools/) and measured a line: Bazel lists test files and
+// scripts with LF:0. What is already cut comes back as it is.
 std::string CutToOurCode(std::string_view lcov);
 
 // How many lines of the file `source` ran, by its record in `lcov`. An error

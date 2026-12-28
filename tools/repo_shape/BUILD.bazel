@@ -1050,13 +1050,13 @@ cc_test(
     srcs = ["graph_test.cc"],
     data = [
         "//tools:all_files_manifest",
-        "//tools:bedrock_tree",
+        "//tools:modules_tree",
         "//tools:groundrules_tree",
         "//tools:test_graph",
     ],
     env = {
         "ALL_FILES": "$(rootpath //tools:all_files_manifest)",
-        "BEDROCK_FILES": "$(rootpath //tools:bedrock_tree)",
+        "MODULE_FILES": "$(rootpath //tools:modules_tree)",
         "SHARED_RULES": "$(rootpath //tools:groundrules_tree)",
         "TEST_GRAPH": "$(rootpath //tools:test_graph)",
     },
@@ -1395,7 +1395,7 @@ cc_test(
         "//tools:approved_settings.txt",
         "//tools:approved_settings_fixture_sources",
         "//tools:banned_symbols.txt",
-        "//tools:bedrock_tree",
+        "//tools:modules_tree",
         "//tools:repo_shape_fds_never_paths.txt",
     ],
     env = {
