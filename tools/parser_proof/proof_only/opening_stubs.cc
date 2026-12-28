@@ -120,7 +120,7 @@ absl::Status Hold(InodeId id, bool writable) {
 // was open already, which is not covered.
 absl::Status HoldToRead(
     const void *absl_nonnull, InodeId id,
-    bool joins) __asm__("_ZN4dcfs10DirCacheFS14HoldForReadingElb");
+    bool joins) __asm__("_ZN4dcfs9FileHolds14HoldForReadingElb");
 absl::Status HoldToRead(const void *absl_nonnull, InodeId id, bool joins) {
   Check(!joins, "joined");
   return Hold(id, false);

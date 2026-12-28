@@ -310,7 +310,7 @@ absl::StatusOr<std::vector<std::pair<InodeId, bool>>> ReadHeldRows(
 // Whether `id` may be held with no row that says so, and with attributes that
 // its own row says are known: its open for reading could not be recorded, and
 // either no read moves an access time, or the cache's mark is gone, durably, so
-// that the next start knows (DirCacheFS::HoldForReading;
+// that the next start knows (FileHolds::HoldForReading;
 // formal/full_cache.tla, UnrecordedHasNoMark).
 bool HeldWithoutItsRow(const Context &ctx, InodeId id) {
   return ctx.unmarked_holds != nullptr && ctx.unmarked_holds->contains(id) &&

@@ -2063,17 +2063,17 @@ call_proof(
         (
             "held_during_the_record",
             "failed-end-changed-rows",
-            "  open_files_held_.erase(id);\n" +
+            "  holds_.LetGo(id);\n" +
             "  if (writes) {",
             "  if (writes) {\n" +
-            "    open_files_held_.erase(id);",
+            "    holds_.LetGo(id);",
         ),
         (
             "failed_record_not_held",
             "hold-row",
             "      // next start (cache::RecoverDirty) if no release " +
             "records first.\n" +
-            "      open_files_held_.insert(id);\n",
+            "      holds_.Hold(id);\n",
             "      // next start (cache::RecoverDirty) if no release " +
             "records first.\n",
         ),
@@ -2118,39 +2118,37 @@ call_proof(
             "current",
             "    if (absl::Status filled = FillReleasedAttrs(ctx_, id, fd, " +
             "IsWrittenFile(id),",
-            "    open_for_write_.insert(id);\n" +
+            "    holds_.BeginWriting(id);\n" +
             "    if (absl::Status filled = FillReleasedAttrs(ctx_, id, fd, " +
             "IsWrittenFile(id),",
         ),
         (
             "unmarked_left",
             "unmarked-left",
-            "    if (!open_files_held_.contains(id) && " +
-            "unmarked_holds_.erase(id) == 1) {",
-            "    if (!open_files_held_.contains(id) && " +
-            "unmarked_holds_.contains(id)) {",
+            "  if (!Holds(id) && unmarked_.erase(id) == 1) ",
+            "  if (!Holds(id) && unmarked_.contains(id)) ",
+            "file_holds.cc",
         ),
         (
             "writers_unmarked_left",
             "unmarked-left",
-            "  } else if (unmarked_holds_.erase(id) == 1 &&",
-            "  } else if (unmarked_holds_.contains(id) &&",
+            "  } else if (unmarked_.erase(id) == 1 &&",
+            "  } else if (unmarked_.contains(id) &&",
+            "file_holds.cc",
         ),
         (
             "unmarked_lost",
             "unmarked-lost",
-            "    if (!open_files_held_.contains(id) && " +
-            "unmarked_holds_.erase(id) == 1) {",
-            "    if (unmarked_holds_.erase(id) == 1) {",
+            "  if (!Holds(id) && unmarked_.erase(id) == 1) ",
+            "  if (unmarked_.erase(id) == 1) ",
+            "file_holds.cc",
         ),
         (
             "no_sync_point",
             "no-sync-point-for-the-row",
-            "unmarked_holds_.erase(id) == 1) {\n" +
-            "      NoteNoLongerKept(id);\n" +
-            "    }",
-            "unmarked_holds_.erase(id) == 1) {\n" +
-            "    }",
+            "  if (!Holds(id) && unmarked_.erase(id) == 1) NoteNoLongerKept(id);\n",
+            "  if (!Holds(id)) unmarked_.erase(id);\n",
+            "file_holds.cc",
         ),
         (
             "noted_unread",
@@ -2186,10 +2184,9 @@ call_proof(
         (
             "written_hold_not_wanted",
             "hold-lost",
-            "      open_files_held_.contains(id) || written || " +
-            "ctx_.dead_held.contains(id);",
-            "      open_files_held_.contains(id) || " +
-            "ctx_.dead_held.contains(id);",
+            "held_.contains(id) || written || ctx_.dead_held",
+            "held_.contains(id) || ctx_.dead_held",
+            "file_holds.cc",
         ),
     ],
     replaced = RELEASE_STUBS + HOLD_STUBS + NO_SQLITE_STUBS,
@@ -6110,6 +6107,7 @@ SETATTR_DEPS = [
     ":xattr_request_ghost",
     "//dcfs:dir_cache_fs",
     "//dcfs:metadata_cache",
+    "//dcfs:file_holds",
     "//dcfs:open_files",
     "@fusewire//fusewire:fuse_request",
     "@fusewire//fusewire:fuse_wire",
@@ -6464,7 +6462,7 @@ SETATTR_DEPS = [
                     "a_closed_files_caller_looked_at",
                     "caller-looked-at",
                     "  bool write_removal = SetsNothing(update) && " +
-                    "open_for_write_.contains(id) &&\n",
+                    "holds_.IsWriting(id) &&\n",
                     "  bool write_removal = SetsNothing(update) &&\n",
                 ),
             ],
@@ -8701,6 +8699,7 @@ cc_library(
         "//dcfs:cache_mark",
         "//dcfs:context",
         "//dcfs:dir_cache_fs",
+        "//dcfs:file_holds",
         "//dcfs:metadata_cache",
         "//dcfs:open_files",
         "//dcfs:protocol_events",
@@ -8721,6 +8720,7 @@ OPEN_DEPS = [
     ":open_file_state",
     ":open_ghost",
     "//dcfs:dir_cache_fs",
+    "//dcfs:file_holds",
     "//dcfs:open_files",
     "//dcfs:protocol_events",
     "@fusewire//fusewire:fuse_request",
@@ -8813,7 +8813,7 @@ call_proof(
         (
             "refused_writers_hold_left",
             "open-files",
-            "        if (held_here) open_files_held_.erase(id);\n",
+            "        if (held_here) holds_.LetGo(id);\n",
             "",
         ),
         (
@@ -8825,8 +8825,8 @@ call_proof(
         (
             "failed_hold_ignored",
             "granted-without-a-hold",
-            "      RETURN_IF_ERROR(HoldForReading(id, /*joins=*/false));\n",
-            "      HoldForReading(id, /*joins=*/false).IgnoreError();\n",
+            "      RETURN_IF_ERROR(holds_.HoldForReading(id, /*joins=*/false));\n",
+            "      holds_.HoldForReading(id, /*joins=*/false).IgnoreError();\n",
         ),
         (
             "mark_left",
@@ -8834,21 +8834,24 @@ call_proof(
             "  if (absl::Status removed = ctx_.mark->Remove(); " +
             "!removed.ok()) {",
             "  if (absl::Status removed; !removed.ok()) {",
+            "file_holds.cc",
         ),
         (
             "servers_atime_overlooked",
             "granted-without-a-hold",
             "  if (ReadsMoveNoAtime(ctx_)) {",
             "  if (ctx_.atime == AtimePolicy::kNever) {",
+            "file_holds.cc",
         ),
         (
             "missing_hold_forgotten",
             "missing-hold-not-kept",
-            "  unmarked_holds_.insert(id);\n" +
+            "  unmarked_.insert(id);\n" +
             "  return absl::OkStatus();\n" +
-            "}\n\nvoid DirCacheFS::ReconcileUnmarked",
+            "}\n\nabsl::Status FileHolds::ReconcileRow",
             "  return absl::OkStatus();\n" +
-            "}\n\nvoid DirCacheFS::ReconcileUnmarked",
+            "}\n\nabsl::Status FileHolds::ReconcileRow",
+            "file_holds.cc",
         ),
         (
             "hold_not_this_opens",
@@ -8927,11 +8930,11 @@ call_proof(
         (
             "an_interrupt_looked_for",
             "looks-for-an-interrupt",
-            "  // Whether this open put `id` in open_files_held_ (its " +
+            "  // Whether this open put `id` in holds_ (its " +
             "undo takes it out).\n",
             "  RETURN_IF_ERROR(CheckInterrupted(ctx_, " +
             "InterruptionPoint(\"a\")));\n" +
-            "  // Whether this open put `id` in open_files_held_ (its " +
+            "  // Whether this open put `id` in holds_ (its " +
             "undo takes it out).\n",
         ),
     ],
@@ -8987,7 +8990,7 @@ call_proof(
         (
             "missing_hold_not_written",
             "granted-without-a-hold",
-            "    if (!writable) RETURN_IF_ERROR(HoldForReading(id, " +
+            "    if (!writable) RETURN_IF_ERROR(holds_.HoldForReading(id, " +
             "/*joins=*/true));\n",
             "",
         ),
@@ -8996,6 +8999,7 @@ call_proof(
             "granted-without-a-hold",
             "    if (mutation.ok() && *mutation) return absl::OkStatus();",
             "    if (mutation.ok()) return absl::OkStatus();",
+            "file_holds.cc",
         ),
         (
             "registration_not_told",
@@ -9494,7 +9498,7 @@ call_proof(
             "hold_reconciled",
             "rows",
             "  if (CloseCanFail(found.open.writable)) {\n",
-            "  ReconcileHold(found.open.ino).IgnoreError();\n" +
+            "  holds_.Reconcile(found.open.ino).IgnoreError();\n" +
             "  if (CloseCanFail(found.open.writable)) {\n",
         ),
     ],
@@ -9895,7 +9899,7 @@ call_proof(
         (
             "writers_failed_mark_unsaid",
             "writers-hold-not-an-opens",
-            "    if (writer && !marked.ok()) unmarked_holds_.insert(id);\n",
+            "    if (writer && !marked.ok()) holds_.NoteUnmarked(id);\n",
             "",
         ),
         (
@@ -9968,7 +9972,7 @@ call_proof(
             "open-files",
             "    if (!NoProgramHasOpen(id, file)) continue;\n",
             "    if (!NoProgramHasOpen(id, file)) {\n" +
-            "      open_files_held_.erase(id);\n" +
+            "      holds_.LetGo(id);\n" +
             "      continue;\n" +
             "    }\n",
         ),
@@ -10050,7 +10054,7 @@ call_proof(
         (
             "ended_though_the_record_failed",
             "open-files-left",
-            "    if (open_files_held_.contains(id)) continue;\n" +
+            "    if (holds_.Holds(id)) continue;\n" +
             "    HoldUntilForget(id, file.fd);\n",
             "    HoldUntilForget(id, file.fd);\n",
         ),
@@ -10212,7 +10216,7 @@ call_proof(
             "not_held",
             "replied-with-no-hold",
             "    // of this open.\n" +
-            "    held_here = open_files_held_.insert(id).second;\n",
+            "    held_here = holds_.Hold(id);\n",
             "    // of this open.\n",
         ),
         (
@@ -10221,15 +10225,17 @@ call_proof(
             "  if (absl::Status removed = ctx_.mark->Remove(); " +
             "!removed.ok()) {",
             "  if (absl::Status removed; !removed.ok()) {",
+            "file_holds.cc",
         ),
         (
             "missing_hold_forgotten",
             "missing-hold-not-kept",
-            "  unmarked_holds_.insert(id);\n" +
+            "  unmarked_.insert(id);\n" +
             "  return absl::OkStatus();\n" +
-            "}\n\nvoid DirCacheFS::ReconcileUnmarked",
+            "}\n\nabsl::Status FileHolds::ReconcileRow",
             "  return absl::OkStatus();\n" +
-            "}\n\nvoid DirCacheFS::ReconcileUnmarked",
+            "}\n\nabsl::Status FileHolds::ReconcileRow",
+            "file_holds.cc",
         ),
         (
             "write_mode_not_said",
@@ -10240,7 +10246,7 @@ call_proof(
         (
             "failed_ones_hold_left",
             "failed-creates-hold",
-            "  open_files_held_.erase(id);\n" +
+            "  holds_.LetGo(id);\n" +
             "  if (row == HoldRow::kNotWritten) return;\n",
             "  if (row == HoldRow::kNotWritten) return;\n",
         ),
@@ -10343,8 +10349,8 @@ call_proof(
         (
             "missing_hold_not_written",
             "replied-with-no-hold",
-            "  return HoldForReading(id, joins);\n",
-            "  return joins ? absl::OkStatus() : HoldForReading(id, joins);\n",
+            "  return holds_.HoldForReading(id, joins);\n",
+            "  return joins ? absl::OkStatus() : holds_.HoldForReading(id, joins);\n",
         ),
         (
             "failure_ends_the_registration",
@@ -10366,7 +10372,7 @@ call_proof(
             "  open_files_.Erase(id);\n" +
             "  if (!held_here) return;\n",
             "  if (--file.refs > 0) {\n" +
-            "    open_files_held_.erase(id);\n" +
+            "    holds_.LetGo(id);\n" +
             "    return;\n" +
             "  }\n" +
             "  open_files_.Erase(id);\n" +
@@ -10412,13 +10418,13 @@ call_proof(
             "undo_leaves_the_open",
             "failed-ones-open",
             "    open_files_.Erase(child.id);\n" +
-            "    open_files_held_",
-            "    open_files_held_",
+            "    holds_.LetGo(child.id)",
+            "    holds_.LetGo(child.id)",
         ),
         (
             "undo_leaves_the_hold",
             "failed-ones-hold",
-            "open_files_held_.erase(child.id);\n" +
+            "holds_.LetGo(child.id);\n" +
             "    tmpfiles_.erase(child.id);\n" +
             "    written_.Take(child.id);\n",
             "tmpfiles_.erase(child.id);\n" +
@@ -10427,19 +10433,19 @@ call_proof(
         (
             "undo_leaves_the_unnamed",
             "failed-ones-unnamed-file",
-            "open_files_held_.erase(child.id);\n" +
+            "holds_.LetGo(child.id);\n" +
             "    tmpfiles_.erase(child.id);\n" +
             "    written_.Take(child.id);\n",
-            "open_files_held_.erase(child.id);\n" +
+            "holds_.LetGo(child.id);\n" +
             "    written_.Take(child.id);\n",
         ),
         (
             "undo_leaves_the_written",
             "failed-ones-written-file",
-            "open_files_held_.erase(child.id);\n" +
+            "holds_.LetGo(child.id);\n" +
             "    tmpfiles_.erase(child.id);\n" +
             "    written_.Take(child.id);\n",
-            "open_files_held_.erase(child.id);\n" +
+            "holds_.LetGo(child.id);\n" +
             "    tmpfiles_.erase(child.id);\n",
         ),
         (
@@ -10551,16 +10557,16 @@ call_proof(
         (
             "not_held",
             "replied-with-no-hold",
-            "  open_files_held_.insert(child.id);\n" +
+            "  holds_.Hold(child.id);\n" +
             "  tmpfiles_.insert(child.id);\n",
             "  tmpfiles_.insert(child.id);\n",
         ),
         (
             "not_an_unnamed_one",
             "not-an-unnamed-file",
-            "  open_files_held_.insert(child.id);\n" +
+            "  holds_.Hold(child.id);\n" +
             "  tmpfiles_.insert(child.id);\n",
-            "  open_files_held_.insert(child.id);\n",
+            "  holds_.Hold(child.id);\n",
         ),
         (
             "written_file_let_go",
@@ -10579,7 +10585,7 @@ call_proof(
             "  RETURN_IF_ERROR(req.ReplyCreate(*entry, opened));\n" +
             "  CountLookup(child.id);\n" +
             "  ctx_.events->FileOpened(ctx_, child.id, open_flags, /*shared=*/false,\n",
-            "  open_for_write_.erase(child.id);\n" +
+            "  holds_.EndWriting(child.id);\n" +
             "  RETURN_IF_ERROR(req.ReplyCreate(*entry, opened));\n" +
             "  CountLookup(child.id);\n" +
             "  ctx_.events->FileOpened(ctx_, child.id, open_flags, /*shared=*/false,\n",
@@ -14010,6 +14016,7 @@ cc_library(
         "//dcfs:backing",
         "//dcfs:context",
         "//dcfs:dir_cache_fs",
+        "//dcfs:file_holds",
         "//dcfs:metadata_cache",
         "//dcfs:open_files",
         "//dcfs:protocol_events",
@@ -16296,7 +16303,7 @@ OPENING_STUBS = [
     "hMapPolicyImN4dcfs8OpenFileEEEJEE22find_or_prepare_insertI" +
     "mEENSt3__14pairIPNS1_13map_slot_typeImS5_EEbEERKT_",
     "_ZN4dcfs10DirCacheFS12BeginWritingEl",
-    "_ZN4dcfs10DirCacheFS14HoldForReadingElb",
+    "_ZN4dcfs9FileHolds14HoldForReadingElb",
     "_ZN4dcfs10DirCacheFS16CountCreatedOpenElib",
     "_ZN4dcfs10DirCacheFS18GiveBackFailedOpenElbbNS0_7HoldRowE",
     "_ZN4dcfs10OpenFileAtERNS_7ContextERKN7bedrock11CredentialsERKNS2_14FileD" +
@@ -17472,10 +17479,10 @@ call_proof(
             "reply-backing",
             "  OpenReply opened = OpenReplyOf(IdOf(made), /*writable=*/true);\n" +
             "  open_files_.Add(child.id, std::move(made));\n" +
-            "  open_files_held_.insert(child.id);\n  tmpfiles_",
+            "  holds_.Hold(child.id);\n  tmpfiles_",
             "  OpenReply opened;\n" +
             "  open_files_.Add(child.id, std::move(made));\n" +
-            "  open_files_held_.insert(child.id);\n  tmpfiles_",
+            "  holds_.Hold(child.id);\n  tmpfiles_",
         ),
         (
             "lookup_not_counted",

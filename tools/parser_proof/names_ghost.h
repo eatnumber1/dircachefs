@@ -140,7 +140,7 @@ struct Names {
   uint64_t handle = 0;
   bool passthrough = false;
   // Whether the new object has no name, a TMPFILE's; how many of dcfs's two
-  // sets of it have it (open_files_held_, tmpfiles_); and whether it was ever
+  // sets of it have it (holds_, tmpfiles_); and whether it was ever
   // held for writes.
   bool unnamed = false;
   uint32_t member_of = 0;

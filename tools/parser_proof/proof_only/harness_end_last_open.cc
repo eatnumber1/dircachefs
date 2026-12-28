@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The end of a file's last open (dcfs/dir_cache_fs.cc: EndLastOpen, as it is,
-// with ReconcileHold, ReconcileHoldRow, WrittenFiles::NoteReleased and
+// with FileHolds::Reconcile, WrittenFiles::NoteReleased and
 // backing.cc's FillReleasedAttrs), for crux-llvm, over the stubs of the
 // metadata cache and of the reads of the file (release_stubs.cc,
 // hold_stubs.cc).
@@ -25,19 +25,20 @@
 // Assumed, by reading dcfs: no writer is left (Release: EndWriting); and after
 // a writer's open an inode with a row is a written file with its hold's row.
 // - BeginWrites writes that row in the transaction that lets the open go on.
-// - Until the last FORGET, ReconcileHold, CheckDeadConnections and DESTROY keep
+// - Until the last FORGET, FileHolds::Reconcile, CheckDeadConnections and
+// DESTROY keep
 //   it, and the kernel sends no FORGET for an open file.
 // - One that went with the inode's row comes back with it (ReinstateInode, in
 //   one transaction).
 // The second assumption hides this: for a writer's file without its hold's row,
-// a ReconcileHold that fails here would take the inode out of
+// a FileHolds::Reconcile that fails here would take the inode out of
 // Context::unmarked_holds, and EndLastOpen would hold it on with nothing that
 // keeps its dirty row.
 //
 // Not covered: a kept file that lost its hold's row gets none from a reader's
-// last release; that ReconcileHoldRow writes a missing one for a writer's file
-// that has a row in `inodes` (the assumption excludes it); another id than this
-// one, whose hash crux would have to follow; that each stub is what its
+// last release; that FileHolds::Reconcile writes a missing one for a writer's
+// file that has a row in `inodes` (the assumption excludes it); another id than
+// this one, whose hash crux would have to follow; that each stub is what its
 // function does; the callers (Release, EndOpensNoProgramHas).
 
 #include <linux/stat.h>
@@ -144,7 +145,7 @@ End AnyEnd(Context &ctx) {
     Assume(g_release.written && g_release.rows.held);
   }
   // An open that the cache could not record left the attributes as they were
-  // (DirCacheFS::HoldForReading).
+  // (FileHolds::HoldForReading).
   g_release.rows.known = end.unmarked && g_release.exists &&
                          !g_release.rows.held && Either("known");
   return end;

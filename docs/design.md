@@ -2395,7 +2395,7 @@ file", `formal/dcfs.tla`):
   it (`Context::unmarked_holds`): a failed step never ends the hold.
 - **An open for reading that cannot be recorded** (the cache's disk is full; row
   F3122; `formal/full_cache.tla`) is answered all the same
-  (`DirCacheFS::HoldForReading`). The file joins `Context::unmarked_holds`, and
+  (`FileHolds::HoldForReading`). The file joins `Context::unmarked_holds`, and
   while it is there no answer comes from its row (`GetAttr`, `ListDir`). The
   next start has to learn of it without a row, so first the mark goes
   (`CacheMark`, a file `-recorded` beside the database, made while there was
