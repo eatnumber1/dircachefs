@@ -16847,6 +16847,66 @@ call_proof(
 )
 
 call_proof(
+    name = "settle",
+    src = "dir_cache_fs.cc",
+    plants = [
+        (
+            "an_unread_row_told_as_settled",
+            "answer",
+            "    all_read = false;\n",
+            "",
+        ),
+        (
+            "an_unread_row_not_asked_again",
+            "not-asked-again",
+            "    identities.NoteReinstated(id);\n" +
+            "    all_read = false;\n",
+            "    all_read = false;\n",
+        ),
+        (
+            "no_row_told_as_unread",
+            "answer",
+            "    if (absl::IsNotFound(row.status())) continue;\n" +
+            "    // Whether the row is there is unknown",
+            "    // Whether the row is there is unknown",
+        ),
+        (
+            "record_left_beside_its_row",
+            "record-left",
+            "      NoteRowBack(id, removed->second);\n" +
+            "      removed_.Erase(id);\n",
+            "      NoteRowBack(id, removed->second);\n",
+        ),
+        (
+            "not_a_written_file_again",
+            "not-a-written-file",
+            "      NoteRowBack(id, removed->second);\n" +
+            "      removed_.Erase(id);\n",
+            "      removed_.Erase(id);\n",
+        ),
+        (
+            "nothing_settled",
+            "read",
+            "  return !HasReinstated() || SettleEachReinstated();\n",
+            "  return true;\n",
+        ),
+    ],
+    replaced = OPEN_STUBS + FORGET_STUBS + NO_SQLITE_STUBS,
+    source = "proof_only/harness_settle.cc",
+    stubs = [
+        ":no_sqlite_stubs",
+        ":forget_stubs",
+        "@bedrock//bedrock/proof:log_stubs",
+        ":open_stubs",
+        ":small_table_stub",
+    ],
+    deps = OPEN_DEPS + [
+        ":forget_ghost",
+        "//dcfs:written_files",
+    ],
+)
+
+call_proof(
     name = "forget_too_many",
     src = "dir_cache_fs.cc",
     defines = ["GIVES=kTooMany"],
@@ -27193,6 +27253,7 @@ DISPATCH_STUBS = LOG_STUBS + SMALL_TABLE_STUB + [
     "_ZN4dcfs10DirCacheFS14TakeFailedMakeERKNS_11FuseRequestERKNS_15Protocol" +
     "RequestE",
     "_ZN4dcfs10DirCacheFS15RunDueSyncPointEv",
+    "_ZN4dcfs10DirCacheFS13HasReinstatedEv",
     "_ZN4dcfs10DirCacheFS15ServeMountpointERNS_11FuseRequestERKNS_15Protocol" +
     "RequestENSt3__117basic_string_viewIcNS6_11char_traitsIcEEEEN4absl12lts_" +
     "2026081711FunctionRefIFNSC_6StatusEvEEE",
@@ -27404,6 +27465,20 @@ DISPATCH_PLANTS = {
             "not-settled-once",
             "    fs.SettleReinstated();\n",
             "",
+        ),
+        (
+            "earlier_ones_not_settled",
+            "earlier-ones-not-settled",
+            "      !fs.HasReinstated() || EndsAnOpen(request.op) || " +
+            "fs.SettleReinstated();\n",
+            "      request.op != Op::kOther;\n",
+        ),
+        (
+            "served_past_an_unread_row",
+            "not-one-method",
+            "  if (settled) return absl::OkStatus();\n",
+            "  if (settled || request.op != Op::kOther) return " +
+            "absl::OkStatus();\n",
         ),
         (
             "nothing_reconciled",
