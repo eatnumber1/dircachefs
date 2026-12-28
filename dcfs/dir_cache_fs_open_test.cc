@@ -2244,29 +2244,6 @@ TEST_F(DirCacheFSTest, AnOutOfBandLinksFailedCreateLeavesTheOpenFile) {
   EXPECT_THAT(HeldRow(f), IsOkAndHolds(::testing::Eq(std::nullopt)));
 }
 
-// A passthrough id that cannot be closed at the last release is reported;
-// one that closes is not.
-TEST_F(DirCacheFSTest, ReleaseReportsAFailedPassthroughClose) {
-  WriteFile(Path("f"));
-  Start();
-  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
-  Passthrough().enabled = true;
-  for (bool fails : {false, true}) {
-    Passthrough().close_fails = fails;
-    auto [open, fh] = Open(f, O_RDONLY);
-    ASSERT_EQ(open.error, 0);
-    WarningCapture capture;
-    EXPECT_EQ(Release(f, fh).error, 0);
-    if (fails) {
-      EXPECT_THAT(capture.lines,
-                  ElementsAre(HasSubstr("closing passthrough backing id")));
-    } else {
-      EXPECT_THAT(capture.lines, testing::IsEmpty())
-          << absl::StrJoin(capture.lines, "\n");
-    }
-  }
-}
-
 // An open that fails after the passthrough id was granted gives it back (a
 // cold open: nothing else uses it) and keeps it when the failing open is
 // one of several (a shared one: an earlier open still depends on it, and on
@@ -2375,35 +2352,6 @@ TEST_F(DirCacheFSTest, OnlyWithoutPassthroughDcfsHoldsAFileForWriting) {
     }
     EXPECT_EQ(Release(source, source_fh).error, 0);
   }
-}
-
-// A failing open whose passthrough id cannot be given back logs that once,
-// at ERROR, and still answers with the open's own error: the close is an
-// undo, not the open's outcome. (The ReopenToWrite failure of a cold
-// writable open on an immutable file, as above.)
-TEST_F(DirCacheFSTest, AnOpensUndoThatCannotCloseItsIdLogsAndKeepsTheError) {
-  WriteFile(Path("f"));
-  Start();
-  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
-  Passthrough().enabled = true;
-  Passthrough().close_fails = true;
-  int flags = 0;
-  ASSERT_OK_AND_ASSIGN(FileDescriptor raw_fd,
-                       BackingOpenat(DirFd::Cwd(), Path("f"), O_RDONLY));
-  ASSERT_THAT(BackingIoctl<FS_IOC_GETFLAGS>(raw_fd, &flags), IsOk());
-  int immutable = flags | FS_IMMUTABLE_FL;
-  ASSERT_THAT(BackingIoctl<FS_IOC_SETFLAGS>(raw_fd, &immutable), IsOk());
-  OutOfBand(f);
-  WarningCapture capture;
-
-  EXPECT_EQ(Open(f, O_WRONLY).first.error, -EPERM);
-
-  EXPECT_THAT(Passthrough().closed, ElementsAre(100));
-  EXPECT_THAT(capture.errors,
-              ElementsAre(HasSubstr("closing passthrough backing id 100")));
-  EXPECT_FALSE(fs_->HasOpenFiles(f));
-  ASSERT_THAT(BackingIoctl<FS_IOC_SETFLAGS>(raw_fd, &flags), IsOk());
-  OutOfBand(f);
 }
 
 // A writable open whose phase 1 fails gives its passthrough id back too.

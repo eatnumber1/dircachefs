@@ -77,6 +77,9 @@ struct SetattrGhost {
   // What happened.
   bool stamp_dropped = false;
   bool read_after = false;
+  // The failure of a read for the reply as it lies in memory (raw_answer.h,
+  // Inlined), if there was one.
+  uintptr_t unread = 0;
 };
 extern SetattrGhost g_setattr __asm__("proof_setattr");
 

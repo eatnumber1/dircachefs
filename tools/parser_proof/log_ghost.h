@@ -17,11 +17,13 @@ enum class LogLevel : uint8_t { kInfo, kWarning, kError };
 
 // A line that the harness asks about: its level, how its first literal begins,
 // and, if other lines begin so too, how one of the texts after that begins, a
-// literal or a std::string_view.
+// literal or a std::string_view, or how a std::string_view does that comes
+// before the first literal.
 struct NamedLine {
   LogLevel level;
   std::string_view begins;
   std::string_view says = {};
+  std::string_view after = {};
 };
 
 // What was written of one of them.
@@ -43,11 +45,13 @@ struct LogGhost {
   // The lines at WARNING and above that the harness does not name.
   int others = 0;
   // The line that is being written: its level, which of the named it is, if any
-  // is, whether its first literal, the text that tells it from others and its
-  // first number have come, and what the line is to count for then.
+  // is, what came before its first literal, whether that, the text that tells
+  // it from others and its first number have come, and what the line is to
+  // count for then.
   static constexpr size_t kNone = kMostLines;
   LogLevel level = LogLevel::kInfo;
   size_t now = kNone;
+  std::string_view before = {};
   bool begun = false;
   bool said = false;
   bool numbered = false;

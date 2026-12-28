@@ -37,6 +37,7 @@
 #include "fusewire/fuse_wire.h"
 #include "fusewire/proc_dir.h"
 #include "tools/parser_proof/io_ghost.h"
+#include "tools/parser_proof/proof_only/raw_answer.h"
 #include "tools/parser_proof/setattr_ghost.h"
 #include "tools/parser_proof/xattr_ghost.h"
 #include "tools/parser_proof/xattr_request_ghost.h"
@@ -68,6 +69,12 @@ struct statx StatxNow() {
   stx.stx_ctime.tv_sec = g_request.changed ? kChangedAfter : kChangedBefore;
   if (g_setattr.no_times) stx.stx_mtime.tv_nsec = kNoNanoseconds;
   return stx;
+}
+
+// A read for the reply that fails.
+absl::Status Unread(absl::Status failed) {
+  g_setattr.unread = Inlined(failed);
+  return failed;
 }
 
 // The backing filesystem's statx after a change, for the reply.
@@ -271,7 +278,8 @@ bedrock::CapabilitySet ModeCapabilitiesOver(const fusewire::Caller &,
 }
 
 // NOLINTEND(misc-use-internal-linkage)
-bool MayWarnUncached(Context &) { return false; }
+// (By a limit of its own: harness_log_limits.cc.)
+bool MayWarnUncached(Context &) { return true; }
 void AnswerUnrecorded(Context &, InodeId, std::string_view,
                       const absl::Status &) {}
 
@@ -350,7 +358,7 @@ absl::StatusOr<struct statx> StatNode(Context &, InodeId id) {
     return StatxNow();
   }
   // For the reply, of what may change unseen.
-  if (g_setattr.refresh != Refresh::kWorks) return TheError();
+  if (g_setattr.refresh != Refresh::kWorks) return Unread(TheError());
   return ReadsAfter();
 }
 absl::StatusOr<struct statx> ReadAttrsFromFd(Context &, InodeId id,
@@ -358,7 +366,7 @@ absl::StatusOr<struct statx> ReadAttrsFromFd(Context &, InodeId id,
   Check(id == kRequestInode && g_request.open && NumberOf(fd) == kRequestOpenFd,
         "descriptor");
   Check(!g_request.in_flight, "stat-early");
-  if (g_setattr.refresh != Refresh::kWorks) return TheError();
+  if (g_setattr.refresh != Refresh::kWorks) return Unread(TheError());
   return ReadsAfter();
 }
 
@@ -400,7 +408,7 @@ absl::Status RefreshAttrs(Context &, InodeId id,
   CheckMayRun(id);
   Check(!g_request.in_flight && g_request.transactions == 0, "refresh-early");
   Check(g_request.asked, "refresh-for-nothing");
-  if (g_setattr.refresh == Refresh::kUnread) return Cannot();
+  if (g_setattr.refresh == Refresh::kUnread) return Unread(Cannot());
   if (fetched != nullptr) *fetched = ReadsAfter();
   if (g_setattr.refresh == Refresh::kUnrecorded) return Cannot();
   if (g_request.open || g_setattr.no_times) return absl::OkStatus();
