@@ -2,17 +2,15 @@
 #include "tools/ci_workflow/presubmit.h"
 
 #include <array>
-#include <optional>
+#include <cstddef>
 #include <string>
 #include <string_view>
 #include <vector>
 
-#include "absl/base/no_destructor.h"
-#include "absl/base/nullability.h"
+#include "absl/algorithm/container.h"
 #include "absl/strings/ascii.h"
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
-#include "absl/strings/str_replace.h"
 #include "absl/strings/str_split.h"
 #include "re2/re2.h"
 #include "tools/ci_workflow/workflow.h"
@@ -20,7 +18,7 @@
 namespace dcfs {
 namespace {
 
-constexpr std::string_view kJob = "presubmit";
+constexpr std::string_view kLabelJob = "take-off";
 constexpr std::string_view kKeyAction = "./.github/actions/buildbuddy-key";
 constexpr std::string_view kKeyInput =
     "          api-key: ${{ secrets.BUILDBUDDY_API_KEY }}";
@@ -31,12 +29,20 @@ constexpr auto kPrintingFlags =
 // The flags with which the presubmit does not run every test on BuildBuddy.
 constexpr auto kPartialGate = std::to_array<std::string_view>(
     {"--local", "--pull-request", "--pushed", "--before-tests"});
+constexpr std::string_view kChecksOutTheBase =
+    "git checkout -q --detach refs/presubmit/base";
 constexpr std::string_view kChecksOutTheTip =
-    R"(git checkout -q --detach "$TIP")";
-// Where the output base of the coverage stages' server (BothHalves in
-// tools/history_gate_main.cc) has its repositories.
-constexpr std::string_view kCoverageExternal =
-    "${DCFS_BAZEL_EXTERNAL%/external}-coverage/external";
+    "git checkout -q --detach refs/presubmit/tip";
+constexpr std::string_view kBuildsThePresubmit =
+    R"re(tools/bazel run --config=remote --script_path="$HOME/history_gate" //tools:history_gate -- "$(git rev-parse refs/presubmit/base)" "$(git rev-parse refs/presubmit/tip)")re";
+constexpr std::string_view kRunsThePresubmit = R"('"$HOME/history_gate"')";
+// The step that needs the key, and the one place that names it. `:?` fails
+// without one.
+constexpr std::string_view kWritesTheKey =
+    R"re(printf '%s\n' "common:remote --remote_header=x-buildbuddy-api-key=${BUILDBUDDY_API_KEY:?this is a fork; to submit it, push its commits to a branch of this repository}" "common:remote --bes_header=x-buildbuddy-api-key=$BUILDBUDDY_API_KEY" >"$HOME/.bazelrc")re";
+constexpr std::string_view kEachPullRequest =
+    "\n    triggers:\n      pull_request:\n        branches: [\"main\"]\n"
+    "        merge_with_base: false\n      schedule:\n";
 // The whole script of the step that takes the label `submit` off, and what the
 // step is given. A missing label is no error.
 constexpr std::string_view kTakesTheLabelOff = R"( |
@@ -49,6 +55,14 @@ constexpr std::string_view kLabelStepEnv =
     "\n        env:\n"
     "          NUMBER: ${{ github.event.pull_request.number }}\n"
     "          TOKEN: ${{ github.token }}\n";
+// When submit-label.yml starts, and all that its token may do.
+constexpr std::string_view kAtEachPush =
+    "\non:\n  pull_request:\n    types: [opened, synchronize, reopened]\n\n"
+    "permissions:\n  pull-requests: write\n\n";
+
+// The queue's own pull requests have no label to take off.
+constexpr std::string_view kNotOnADraft =
+    "!startsWith(github.head_ref, 'mergify/merge-queue/')";
 
 Problems PrintingProblems(std::string_view text) {
   std::string code = CodeLines(text);
@@ -60,107 +74,68 @@ Problems PrintingProblems(std::string_view text) {
   return problems;
 }
 
-bool RefusesForks(const WorkflowStep &step) {
-  return step.condition ==
-             absl::StrCat("${{ github.event_name == 'pull_request' && ",
-                          kFromAFork, " }}") &&
-         absl::StripAsciiWhitespace(step.script) == "exit 1";
-}
-
-// The two `permissions:` that presubmit.yml has: the workflow's and the job's.
-constexpr std::string_view kWorkflowMayRead =
-    "\npermissions:\n  contents: read\n\n";
-constexpr std::string_view kJobMayWrite =
-    "\n    permissions:\n      contents: read\n      pull-requests: write\n"
-    "    env:\n";
-
-// What could give the branch's code the token that may write to pull requests.
-Problems TokenProblems(const Workflow &presubmit) {
-  std::string code = CodeLines(presubmit.text);
-  std::string others = absl::StrReplaceAll(
-      code, {{kWorkflowMayRead, "\n"}, {kJobMayWrite, "\n"}});
-  std::vector<std::string_view> tokens = absl::StrSplit(code, "github.token");
-  Problems problems;
-  Require(absl::StrContains(code, kWorkflowMayRead) &&
-              absl::StrContains(code, kJobMayWrite) &&
-              !absl::StrContains(others, "permissions:"),
-          "the job's token may do more than read and write to pull requests",
-          problems);
-  Require(tokens.size() == 2 && !absl::StrContains(code, "GITHUB_TOKEN"),
-          "another step is given the token", problems);
-  Require(absl::StrContains(code, "\n          persist-credentials: false\n"),
-          "the checkout leaves the token in .git/config", problems);
-  return problems;
+// Where the step whose whole script is `script` stands, or the number of steps.
+size_t PlaceOf(const std::vector<WorkflowStep> &steps,
+               std::string_view script) {
+  auto step = absl::c_find_if(steps, [script](const WorkflowStep &s) {
+    return absl::StripAsciiWhitespace(s.script) == script;
+  });
+  return static_cast<size_t>(step - steps.begin());
 }
 
 }  // namespace
 
-Problems PresubmitProblems(const Workflow &presubmit) {
-  const WorkflowJob *job = FindJob(presubmit, kJob);
-  if (job == nullptr) return {"no job presubmit"};
+Problems PresubmitProblems(std::string_view buildbuddy) {
+  std::string code = CodeLines(buildbuddy);
   Problems problems;
-  // ci.yml's job `presubmit` is skipped for our own branches, and its check has
-  // that name.
-  Require(absl::StrContains(job->block, "\n    name: //:presubmit\n"),
-          "the job's check is not named //:presubmit", problems);
-  Require(job->condition.empty(),
-          "the job has a condition, and GitHub counts a skipped job as passed",
+  std::vector<std::string_view> actions = absl::StrSplit(code, "\n  - ");
+  Require(actions.size() == 2 &&
+              absl::StartsWith(actions.back(), "name: //:presubmit\n"),
+          "there is not one action, named //:presubmit", problems);
+  Require(absl::StrContains(code, kEachPullRequest),
+          "the action does not run on every pull request to main, as it was "
+          "pushed",
           problems);
-  Require(absl::StrContains(CodeLines(presubmit.text),
-                            "\non:\n  pull_request:\n  merge_group:\n\n"),
-          "the workflow does not run on every pull request and merge group, "
-          "and on nothing else",
-          problems);
-  std::vector<const WorkflowStep *> steps = JobSteps(presubmit, kJob);
-  Require(!steps.empty() && RefusesForks(*steps.front()),
+  std::vector<WorkflowStep> steps = ParseBuildBuddySteps(buildbuddy);
+  Require(PlaceOf(steps, kWritesTheKey) == 0,
           "the first step does not fail for a pull request from a fork",
           problems);
-  std::erase_if(steps, [](const WorkflowStep *absl_nonnull step) {
-    return !absl::StrContains(step->script,
-                              R"(exec "$RUNNER_TEMP/history_gate")");
-  });
-  if (steps.size() != 1) {
-    problems.emplace_back("the job has not one step that runs the presubmit");
-    return problems;
-  }
+  size_t base = PlaceOf(steps, kChecksOutTheBase);
+  size_t built = PlaceOf(steps, kBuildsThePresubmit);
+  size_t tip = PlaceOf(steps, kChecksOutTheTip);
+  size_t run = PlaceOf(steps, kRunsThePresubmit);
   // Under .bazelrc's --run_under the script of --script_path drops its own
   // arguments, so the build has to put the range into it.
-  Require(
-      absl::StrContains(job->block, R"(//tools:history_gate -- "$BASE" "$TIP")"
-                                    "\n"),
-      "the presubmit is not built with the range", problems);
-  Require(absl::StripAsciiWhitespace(steps.front()->script) ==
-              R"(exec "$RUNNER_TEMP/history_gate")",
-          "the presubmit's script is given arguments, which it drops",
-          problems);
+  Require(built < steps.size() && base + 1 == built,
+          "the base's presubmit is not built with the range", problems);
+  Require(built < tip && tip < run && run + 1 == steps.size(),
+          "the last step does not run the presubmit at the tip", problems);
   for (std::string_view flag : kPartialGate) {
-    Require(!absl::StrContains(CodeLines(job->block), flag),
+    Require(!absl::StrContains(code, flag),
             absl::StrCat("with ", flag, " the presubmit is not whole"),
             problems);
   }
-  Require(steps.front()->condition.empty(), "the presubmit may be skipped",
-          problems);
-  Require(!absl::StrContains(job->block, "continue-on-error"),
-          "the job may fail and pass", problems);
   return problems;
 }
 
-Problems UnpacksTwice(const Workflow &presubmit) {
-  bool toolchain = false;
-  bool contents = false;
-  for (const WorkflowStep *step : JobSteps(presubmit, kJob)) {
-    if (absl::StrContains(step->script, "bazel ")) break;
-    toolchain =
-        toolchain || (absl::StrContains(step->script, kCoverageExternal) &&
-                      absl::StrContains(step->script, "cp -al "));
-    contents = contents || absl::StrContains(CodeLines(step->body),
-                                             "build --repo_contents_cache=~/");
-  }
+Problems MachineProblems(std::string_view buildbuddy) {
   Problems problems;
-  Require(toolchain,
-          "the coverage server unpacks LLVM again: no step before the first "
-          "Bazel links the restored one into its output base",
-          problems);
+  Require(absl::StrContains(CodeLines(buildbuddy),
+                            "\n      allow-universal-snapshot: \"false\"\n"),
+          "a check may start from the machine of another branch", problems);
+  return problems;
+}
+
+Problems UnpacksTwice(std::string_view buildbuddy) {
+  Problems problems;
+  bool contents = false;
+  for (const WorkflowStep &step : ParseBuildBuddySteps(buildbuddy)) {
+    if (absl::StrContains(step.script, "bazel ")) break;
+    contents = contents ||
+               (absl::StrContains(step.script, "\"common --") &&
+                absl::StrContains(step.script, " --repo_contents_cache=~/") &&
+                absl::EndsWith(step.script, ">user.bazelrc"));
+  }
   Require(contents,
           "the coverage server unpacks each repository again: the repo "
           "contents cache is off",
@@ -168,22 +143,33 @@ Problems UnpacksTwice(const Workflow &presubmit) {
   return problems;
 }
 
-Problems DependentProblems(const Workflow &presubmit) {
-  bool at_tip = false;
-  for (const WorkflowStep *step : JobSteps(presubmit, kJob)) {
-    at_tip = at_tip || absl::StrContains(step->script, kChecksOutTheTip);
-    if (at_tip && step->condition == "${{ !cancelled() }}" &&
-        absl::StrContains(step->body,
-                          "\n        working-directory: "
-                          "test/non_root_module\n") &&
-        absl::StrContains(step->script, "bazel build --nobuild ") &&
-        absl::StrContains(step->script, " --target_pattern_file=targets.txt")) {
+Problems DependentProblems(std::string_view buildbuddy) {
+  std::vector<WorkflowStep> steps = ParseBuildBuddySteps(buildbuddy);
+  size_t run = PlaceOf(steps, kRunsThePresubmit);
+  for (size_t at = PlaceOf(steps, kChecksOutTheTip); at < run; ++at) {
+    std::string_view script = steps[at].script;
+    if (absl::StrContains(script,
+                          "env -C test/non_root_module ../../tools/bazel build "
+                          "--nobuild ") &&
+        absl::StrContains(script, " --target_pattern_file=targets.txt")) {
       return {};
     }
   }
   return {
       "no step analyzes the targets of test/non_root_module at the tip, "
       "whether or not the tests pass"};
+}
+
+Problems BuildBuddyKeyProblems(std::string_view buildbuddy) {
+  Problems problems = PrintingProblems(buildbuddy);
+  for (const WorkflowStep &step : ParseBuildBuddySteps(buildbuddy)) {
+    std::string_view script = absl::StripAsciiWhitespace(step.script);
+    Require(
+        !absl::StrContains(script, "API_KEY") || script == kWritesTheKey,
+        absl::StrCat("the BuildBuddy key is used outside its step: ", script),
+        problems);
+  }
+  return problems;
 }
 
 Problems KeyProblems(const Workflow &workflow) {
@@ -230,18 +216,15 @@ Problems QueueProblems(std::string_view mergify) {
   Problems problems;
   // Mergify joins the list's entries with "and", so more of them only narrow
   // it. After a push the label is wrong until the job take-off has run, and
-  // stays if the job fails. The presubmit may have passed on the same commit
-  // before, so it must not be running again. take-off was a job of its own
-  // until 2026-12-27; a branch from before then still has it.
+  // stays if the job fails or never starts. The presubmit may have passed on
+  // the same commit before, so it must not be running again.
   Require(absl::StrContains(code,
                             "\nmerge_protections_settings:\n"
                             "  auto_merge_conditions:\n    - label = submit\n"
-                            "    - -check-pending = take-off\n"
-                            "    - -check-failure = take-off\n"
+                            "    - check-success = take-off\n"
                             "    - -check-pending = //:presubmit\n"),
           "auto_merge_conditions does not ask for label = submit, for "
-          "take-off to be neither pending nor failed, and for //:presubmit "
-          "not to be pending",
+          "take-off to have passed, and for //:presubmit not to be pending",
           problems);
   for (std::string_view key : {"autoqueue", "pull_request_rules"}) {
     Require(!absl::StrContains(code, key),
@@ -278,47 +261,24 @@ Problems QueueProblems(std::string_view mergify) {
   return problems;
 }
 
-Problems LabelProblems(const Workflow &presubmit) {
-  std::vector<const WorkflowStep *> steps = JobSteps(presubmit, kJob);
-  if (steps.size() < 2 || !absl::StrContains(steps[1]->script, "-X DELETE")) {
-    return {"the removal of the label submit is not the second step"};
+Problems LabelProblems(const Workflow &label) {
+  std::vector<const WorkflowStep *> steps = JobSteps(label, kLabelJob);
+  if (label.jobs.size() != 1 || steps.size() != 1) {
+    return {"there is not one job, take-off, of one step"};
   }
-  const WorkflowStep &step = *steps[1];
+  const WorkflowStep &step = *steps.front();
   Problems problems;
-  Require(step.condition ==
-              "${{ github.event.action == 'synchronize' || "
-              "github.event.action == 'reopened' }}",
+  Require(absl::StrContains(CodeLines(label.text), kAtEachPush) &&
+              label.jobs.front().condition == kNotOnADraft &&
+              step.condition.empty(),
           "the label is not taken off at each push and reopening", problems);
   Require(step.script == kTakesTheLabelOff,
           "the script does not delete the label submit, or hides an error",
           problems);
-  Require(absl::StrContains(step.body, kLabelStepEnv),
+  Require(absl::EndsWith(step.body, kLabelStepEnv),
           "the step is given something else than the pull request's number and "
           "the token",
           problems);
-  Append(TokenProblems(presubmit), problems);
-  return problems;
-}
-
-Problems ClosedProblems(const Workflow &closed, const Workflow &presubmit) {
-  static const absl::NoDestructor<RE2> kGroup(
-      R"((?m)^(concurrency:\n  group: .*\n  cancel-in-progress: true\n))");
-  Problems problems;
-  Require(absl::StrContains(closed.text,
-                            "\non:\n  pull_request:\n    types: [closed]\n\n"),
-          "it does not start for closed pull requests alone", problems);
-  std::optional<std::string> group = FirstGroup(closed.text, *kGroup);
-  Require(group.has_value() && group == FirstGroup(presubmit.text, *kGroup),
-          "it does not end the runs of the presubmit's concurrency group",
-          problems);
-  for (const WorkflowJob &job : closed.jobs) {
-    Require(job.condition == "false",
-            absl::StrCat("job ", job.name, " takes a runner"), problems);
-    // GitHub counts a skipped check as passed.
-    Require(job.name != kJob && !absl::StrContains(job.block, "\n    name: "),
-            absl::StrCat("job ", job.name, " may pass for the presubmit"),
-            problems);
-  }
   return problems;
 }
 

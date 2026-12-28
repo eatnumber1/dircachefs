@@ -211,7 +211,11 @@ TEST_F(BazelScriptTest, ABuildSaysWhatRunsIt) {
                .tag = "gate"},
         Source{.variables = {{"HISTORY_GATE_JUDGE", "1"},
                              {"GITHUB_ACTIONS", "true"}},
-               .tag = "github"}}) {
+               .tag = "github"},
+        // The presubmit on BuildBuddy's own machine (buildbuddy.yaml).
+        Source{.variables = {{"HISTORY_GATE_JUDGE", "1"},
+                             {"BUILDBUDDY_ACTION_NAME", "//:presubmit"}},
+               .tag = "buildbuddy"}}) {
     for (std::string_view command : {"build", "coverage", "run", "test"}) {
       EXPECT_THAT(Started({std::string(command), "//a"}, source.variables),
                   Contains(absl::StrCat("--build_metadata=TAGS=", source.tag)));

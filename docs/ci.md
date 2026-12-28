@@ -29,37 +29,43 @@ main runs the rest. So a new finding of `osv` shows on main, not before.
 
 ## The presubmit
 
-`.github/workflows/presubmit.yml` has one job, whose check is called
-`//:presubmit` on GitHub. It decides whether a pull request may be submitted. It
-runs the presubmit that also judges a submission by hand
-(`tools/history_gate_main.cc`), whole: the checks of the range, the coverage of
-the changed lines and every test, over the commits that the pull request adds to
-main. So it runs more than a target of that name does. Its builds and tests run
-on BuildBuddy (`--config=remote`), so what an earlier presubmit, lane or pull
-request built is served from the cache. The tests tagged `no-remote-exec` run on
-the runner, which has KVM. A last step analyzes a module that depends on this
-one (`test/non_root_module`).
+`buildbuddy.yaml` has one action, whose check is called `//:presubmit` on
+GitHub. It decides whether a pull request may be submitted. It runs the
+presubmit that also judges a submission by hand (`tools/history_gate_main.cc`),
+whole: the checks of the range, the coverage of the changed lines and every
+test, over the commits that the pull request adds to main. So it runs more than
+a target of that name does. BuildBuddy runs it on [a machine of its
+own](https://www.buildbuddy.io/docs/workflows-config) and reports the result to
+GitHub, so it takes none of GitHub's runners. The builds and tests run on
+BuildBuddy's executors (`--config=remote`), so what an earlier presubmit, lane
+or pull request built is served from the cache. The tests tagged
+`no-remote-exec` run on the machine, which has no KVM. One step analyzes a
+module that depends on this one (`test/non_root_module`).
 
-Its coverage stages have a Bazel server and an output base of their own, so that
-they run beside the tests. The job links the restored LLVM toolchain into that
-base and turns Bazel's repo contents cache on, so that the second server unpacks
-nothing again: its analysis of the tree took 29 s with both and 97 without (4
-CPUs, nothing beside it, 2026-12-27).
+The machine is a saved one, with a Bazel server that has read the tree already,
+as main had it at the last scheduled run (every two hours). A presubmit whose
+builds were all in the cache took 2.5 to 3 minutes from a saved machine, 6 on a
+new one and 8 to 10 on GitHub's runners (2026-12-28). It starts from
+main's machine or from its own branch's, never from another branch's. Its
+coverage stages have a Bazel server and an output base of their own, so that
+they run beside the tests, and Bazel's repo contents cache lets the two share
+what one of them unpacked.
 
 A merge queue tests pull requests together before it submits them. It may join
 them with merge commits, which the presubmit refuses, and then submit the
-commits by a rebase: the job makes that rebase first, checks that it changed no
-file, and judges its commits. Main stays one line.
+commits by a rebase: the check makes that rebase first, checks that it changed
+no file, and judges its commits. Main stays one line.
 
 Mergify's queue (`.mergify.yml`) submits pull requests. Somebody with write
 access puts the label `submit` on one, and it enters the queue once it has
-passed `//:presubmit`. After a push or a reopening, the job's second step takes
-the label off, so put it on when the check has passed and not before. If the
-check is run again, put the label on again after it. If main has moved since, or
-others wait in the queue too, Mergify joins main, the pull requests ahead of it
-and a batch of up to seven in a draft pull request, and waits for `//:presubmit`
-there. If that fails, it splits the batch to find the one at fault. It submits
-the commits by a rebase: each keeps its message, but its id changes.
+passed `//:presubmit`. After a push or a reopening, the job `take-off`
+(`.github/workflows/submit-label.yml`) takes the label off, so put it on when
+the check has passed and not before. If the check is run again, put the label on
+again after it. If main has moved since, or others wait in the queue too,
+Mergify joins main, the pull requests ahead of it and a batch of up to seven in
+a draft pull request, and waits for `//:presubmit` there. If that fails, it
+splits the batch to find the one at fault. It submits the commits by a rebase:
+each keeps its message, but its id changes.
 
 An agent uses the label and no comment to Mergify. How a pull request that left
 the queue comes back depends on why it left (its check `Mergify Merge Queue`
@@ -81,33 +87,34 @@ commit that has passed. No deploy key and no role is on the bypass list.
 It also restricts deletions and blocks force pushes. It leaves "Require branches
 to be up to date" off, which would stop the parallel checks: the queue itself
 tests a pull request on top of what `main` will hold. `//:presubmit` is required
-from GitHub Actions alone, so that no other app can report it; GitHub offers
+from BuildBuddy's app alone, so that no other app can report it; GitHub offers
 that source once the check has run.
 `.mergify.yml` names `//:presubmit` twice, to enter the queue and to be
 submitted, so the queue asks for it whatever GitHub's settings say. The ruleset
 covers `main` only: other branches, `badges` among them, and release tags are
 pushed as before.
 
-The job needs the secret `BUILDBUDDY_API_KEY` of the repository
-(Settings, Secrets and variables, Actions), a BuildBuddy key that may write the
-cache and run actions. Only `.github/actions/buildbuddy-key` gets it, which
-writes it to `~/.bazelrc`. GitHub gives no secret to a pull request from a fork:
-the job fails there at its first step. GitHub counts a skipped job as passed, so
-the job has no condition, and its check is not called plain `presubmit`: the job
-`presubmit` of ci.yml is skipped for a branch of this repository. To submit a
-pull request from a fork, push its commits to a branch of this repository.
-`//tools/ci_workflow:ci_workflow_test` holds the workflow and the key's use to
-this.
+The check runs once somebody has linked the repository to BuildBuddy
+(https://app.buildbuddy.io/workflows/, which installs its GitHub app).
+BuildBuddy hands the app's token to each step, and with the read-write app that
+token can push a branch, as whoever may change the steps can too. BuildBuddy
+gives the steps its key too, and shows their log to everyone. The first step
+writes the key to `~/.bazelrc`, and no other names it. A pull request from a
+fork gets no key: the check fails there at its first step. To submit it, push
+its commits to a branch of this repository. The jobs of ci.yml take the key from
+the secret `BUILDBUDDY_API_KEY` of the repository (Settings, Secrets and
+variables, Actions), a BuildBuddy key that may write the cache and run actions.
+Only `.github/actions/buildbuddy-key` gets it.
+`//tools/ci_workflow:ci_workflow_test` holds `buildbuddy.yaml`, the workflows
+and the key's use to this.
 
-When a pull request is closed, its presubmit ends (`presubmit-closed.yml`): the
-queue closes the pull request of a batch that it has given up. If another
-open pull request has the same head commit, it loses its check too: close the
-old one first, or run the check again.
+A push to a branch ends the check of the push before it. Closing a pull request
+does not: its check runs to its end.
 
-A pull request runs its own version of `presubmit.yml`, so whoever queues one
-reads what it changes under `.github` first. The queue takes no pull request
-from a fork (`-from-fork` in `.mergify.yml`), because it would test it on a
-branch of this repository, with the key.
+A pull request runs its own version of `buildbuddy.yaml`, so whoever queues one
+reads what it changes there and under `.github` first. The queue takes no pull
+request from a fork (`-from-fork` in `.mergify.yml`), because it would test it
+on a branch of this repository, with the key.
 
 These jobs take from BuildBuddy what the presubmit built there
 (`--config=remote_cache` in `.bazelrc`) and run their tests themselves:
@@ -131,12 +138,12 @@ runs every test of these jobs.
 
 ## The jobs of ci.yml
 
-GitHub gives the account 20 runners at a time, for all its repositories, and the
-merge queue's check needs one of them. A push therefore holds at most 6
-(`kRunnersOfAPush`, `tools/ci_workflow/push_jobs.h`), so that the runs of main
-and of a release branch leave 8. `full`, `asan`, `ubsan` and `msan` run one of
-their shards at a time and `presubmit` two. The short jobs take turns ahead of
-the long ones, by `needs:`, each whatever the one before it found:
+GitHub gives the account 20 runners at a time, for all its repositories. A push
+therefore holds at most 6 (`kRunnersOfAPush`, `tools/ci_workflow/push_jobs.h`),
+so that the runs of main and of a release branch leave 8. `full`, `asan`,
+`ubsan` and `msan` run one of their shards at a time and `presubmit` two. The
+short jobs take turns ahead of the long ones, by `needs:`, each whatever the one
+before it found:
 
 - `coverage`;
 - `kernels`, `full`, `asan`;

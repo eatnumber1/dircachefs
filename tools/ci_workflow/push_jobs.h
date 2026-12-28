@@ -63,9 +63,8 @@ Problems JudgedBaseProblems(const Workflow &ci);
 std::vector<std::string> EventsWithoutCoverage(const Workflow &ci);
 
 // The most runners that a run of a push holds at once. GitHub gives the account
-// 20 for all its repositories, and //:presubmit waits for one like any other
-// job: two whole runs, main's and a release branch's, leave 8. The short jobs
-// take turns ahead of the long ones (`needs:`).
+// 20 for all its repositories: two whole runs, main's and a release branch's,
+// leave 8. The short jobs take turns ahead of the long ones (`needs:`).
 inline constexpr int kRunnersOfAPush = 6;
 
 // Why a run of a push could hold more than kRunnersOfAPush runners.
@@ -81,8 +80,8 @@ Problems ScheduledRunnerProblems(const Workflow &ci);
 
 // Which jobs run on a pull request from a branch of this repository, the merge
 // queue's own among them. None may: `//:presubmit` alone judges it
-// (presubmit.yml), the push to main runs every job over the same commits, and
-// each job would take one of the account's runners from the presubmits.
+// (buildbuddy.yaml), the push to main runs every job over the same commits, and
+// each job would take one of the account's runners.
 Problems OwnPullRequestProblems(const Workflow &ci);
 
 // What is wrong with the job `reports`, which alone runs the tools that make
