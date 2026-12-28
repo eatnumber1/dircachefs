@@ -5094,13 +5094,12 @@ its own: the sync point's period is no good, since a sync point's sync
 only runs while the dirty set holds a due row, so a read-only workload
 would log a line after every five-second pause) between two requests that
 reached the backing filesystem, measured from the clock at each request's
-first backing call (`Context::first_backing_at`, read once per such request
+first backing call (`RequestState::first_backing_at`, read once per such request
 through `Context::now`, no syscall). Blind spot: only requests served through
 `Serve` (`fuse_dispatch.cc`) count. Reads and writes of an open file go through
 FUSE passthrough and never reach dcfs, and FORGET, the sync points and the
-start's own reads do not go through `Serve`, so a daemon whose only traffic
-is passthrough I/O logs the line at the next request that does reach the
-backing.
+start's own reads do not go through `Serve`, so a daemon whose only traffic is
+passthrough I/O logs the line at the next request that does reach the backing.
 
 A request's failure is logged once, by the FUSE handler that replies: at
 ERROR if dcfs produced the error (a status with no errno, one built by

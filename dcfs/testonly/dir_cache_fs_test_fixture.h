@@ -1601,7 +1601,7 @@ class DirCacheFSTest : public ::testing::Test {
     session->device = *std::move(device);
     session->source = std::make_unique<QueueSource>(session->device);
     session->loop = std::make_unique<SessionLoop>(
-        *session->source, ctx_.request_unique, capture_sink_, handler,
+        *session->source, ctx_.request.unique, capture_sink_, handler,
         termination_, ProcDir());
     sessions_.push_back(std::move(session));
     return sessions_.back().get();

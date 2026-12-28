@@ -906,7 +906,7 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
   DeviceMessageSource messages(device);
   DeviceReplySink replies(device);
   FuseDispatch dispatch(fs);
-  SessionLoop loop(messages, ctx.request_unique, replies, dispatch, termination,
+  SessionLoop loop(messages, ctx.request.unique, replies, dispatch, termination,
                    request.dirs.proc);
   // The mount is attached once dcfs serves it; if it cannot be, or the wrapper
   // cannot be told, the loop ends right after the INIT's message (SetOnInit).
@@ -946,13 +946,13 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
     fs.CheckDeadConnections();
     return fs.CacheFailure();
   });
-  ctx.interrupts = &loop;
+  ctx.request.interrupts = &loop;
   ctx.kernel_cache = &loop;
   absl::Status served = loop.Run();
   // At once: the stop below may wait long for a disk, and a dcfs that is killed
   // meanwhile records nothing.
   RecordIfFailed(db, cache_db, failure_record);
-  ctx.interrupts = &NoInterrupts();
+  ctx.request.interrupts = &NoInterrupts();
   ctx.kernel_cache = &NoKernelCache();
 
   // Shutdown order matters: the connection ends first, so that nothing can

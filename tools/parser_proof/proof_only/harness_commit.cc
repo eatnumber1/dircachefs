@@ -106,7 +106,7 @@ void Prove() {
   Storage<Context> ctx;
   new (&ctx.value)
       Context{.db = db.value, .mounts = mounts.value, .rng = numbers.value};
-  ctx.value.first_backing_call = "first";
+  ctx.value.request.first_backing_call = "first";
   ctx.value.filesystem.sync_scheme = g.scheme;
   ctx.value.filesystem.syncfs_leaves_commits = g.syncfs_leaves_commits;
   ctx.value.syncfs_fails_if_stopped = g.syncfs_says_stopped;

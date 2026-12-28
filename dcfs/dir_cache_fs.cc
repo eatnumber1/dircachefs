@@ -1933,7 +1933,7 @@ bool DirCacheFS::OwnerMayShowOtherwise(const CachedAttr &attr) const {
   if (!ctx_.mounts.source_is_idmapped()) return false;
   if (ctx_.overflow_ids.MayBeOf(attr.st.st_uid, attr.st.st_gid)) return true;
   // From the rows alone, which were read when the settings were those.
-  if (ctx_.first_backing_call.empty()) return false;
+  if (ctx_.request.first_backing_call.empty()) return false;
   // Read during this request, before or after a change of them in it.
   absl::StatusOr<OverflowIds> now = opts_.proc_dir.ReadOverflowIds();
   return !now.ok() || now->MayBeOf(attr.st.st_uid, attr.st.st_gid);
