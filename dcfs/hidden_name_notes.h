@@ -3,12 +3,14 @@
 #define DCFS_HIDDEN_NAME_NOTES_H_
 // The database beside the cache's that has what must outlive a deleted cache:
 // the key of the names that dcfs gives removed files (dcfs/hidden_names.h), the
-// directories that may have such names, and a name that a replacement took away
-// and has not given back. NFS sources only. (formal/nfs_removal.tla, rules 4, 5
-// and 13: `noted`, `synced`, `before`, `intent` and `ran`.)
+// directories that may have such names, a name that a replacement took away and
+// has not given back, and what a killed run's last request may still change.
+// NFS sources only. (formal/nfs_removal.tla, rules 4, 5 and 13: `noted`,
+// `synced`, `before`, `intent` and `ran`.)
 
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -47,6 +49,18 @@ struct TakenName {
   std::string hidden_name;
 
   friend bool operator==(const TakenName &, const TakenName &) = default;
+};
+
+// An object that a run was changing when it was killed: the server may do the
+// change at any time until the client machine has booted (row F3155).
+struct LateObject {
+  FileHandle object;
+  uint64_t ino = 0;
+  // Whether it is one of those of the change itself. (Else a run after that one
+  // found it in a directory which is, and it may be what the change makes.)
+  bool changed = false;
+
+  friend bool operator==(const LateObject &, const LateObject &) = default;
 };
 
 class HiddenNameNotes {
@@ -99,6 +113,13 @@ class HiddenNameNotes {
   absl::Status Take(const TakenName &taken);
   absl::Status GiveBack();
   absl::StatusOr<std::optional<TakenName>> Taken();
+
+  // Notes `objects` for every later run on `boot_id`. A kill takes nothing of
+  // it; a power loss may, and ends the boot.
+  absl::Status NoteLate(std::span<const LateObject> objects,
+                        std::string_view boot_id);
+  // Those noted on the boot of the run that began last (BeginRun).
+  absl::StatusOr<std::vector<LateObject>> Late();
 
   // The failure of its disk that the connection holds
   // (sqlite3::Connection::StorageFailure): nothing is noted from then on. What

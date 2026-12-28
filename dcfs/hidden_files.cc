@@ -40,7 +40,26 @@ absl::StatusOr<HiddenFiles> HiddenFiles::Open(
 absl::Status HiddenFiles::BeginRun(std::optional<std::string> cache_boot_id) {
   ASSIGN_OR_RETURN(before_,
                    notes_.BeginRun(boot_id_, std::move(cache_boot_id)));
+  ASSIGN_OR_RETURN(std::vector<LateObject> late, notes_.Late());
+  for (LateObject &object : late) {
+    FileHandle handle = object.object;
+    late_.insert_or_assign(std::move(handle), std::move(object));
+  }
   return absl::OkStatus();
+}
+
+absl::Status HiddenFiles::AddLate(std::span<const LateObject> objects) {
+  RETURN_IF_ERROR(notes_.NoteLate(objects, boot_id_));
+  for (const LateObject &object : objects) {
+    late_.try_emplace(object.object, object).first->second.changed |=
+        object.changed;
+  }
+  return absl::OkStatus();
+}
+
+void HiddenFiles::NoteHandle(int64_t id, const FileHandle &handle) {
+  auto late = late_.find(handle);
+  if (late != late_.end()) late_ids_[id] = late->second.changed;
 }
 
 absl::Status HiddenFiles::Note(const FileHandle &directory,
@@ -129,6 +148,7 @@ absl::btree_set<int64_t> HiddenFiles::Marked() const {
     marked.insert(directory);
     marked.insert(suspected.files.begin(), suspected.files.end());
   }
+  for (const auto &[id, changed] : late_ids_) marked.insert(id);
   return marked;
 }
 
@@ -155,9 +175,9 @@ absl::btree_set<int64_t> HiddenFiles::EndSuspicion(int64_t directory) {
 }
 
 bool HiddenFiles::IsSuspect(int64_t id) const {
-  return absl::c_any_of(suspects_, [id](const auto &suspect) {
-    return suspect.first == id || suspect.second.files.contains(id);
-  });
+  return IsLate(id) || absl::c_any_of(suspects_, [id](const auto &suspect) {
+           return suspect.first == id || suspect.second.files.contains(id);
+         });
 }
 
 std::vector<NameInDirectory> HiddenFiles::NamesOf(uint64_t ino) const {

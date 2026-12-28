@@ -13283,7 +13283,7 @@ PROBE_PLANTS = {
         (
             "listed_below",
             "listed-though-below",
-            "    if (ctx.mountpoints.Below(id)) continue;\n    failed +=",
+            "    if (IsNeverRecorded(ctx, id)) continue;\n    failed +=",
             "    failed +=",
         ),
     ],

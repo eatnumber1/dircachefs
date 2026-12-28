@@ -39,6 +39,7 @@
 #include "dcfs/context.h"
 #include "dcfs/file_handle.h"
 #include "dcfs/handle_identity.h"
+#include "dcfs/hidden_name_notes.h"
 #include "dcfs/migrate.h"
 #include "dcfs/protocol_events.h"
 #include "dcfs/rename_plan.h"
@@ -1217,6 +1218,9 @@ absl::StatusOr<UpsertResult> UpsertInode(Context &ctx, const FileHandle &handle,
     if (born == Born::kHere) return absl::OkStatus();
     return JudgeNewRow(ctx, result.id, stx);
   }));
+  if (ctx.hidden_files.has_value()) {
+    ctx.hidden_files->NoteHandle(result.id, handle);
+  }
   return result;
 }
 
@@ -1884,6 +1888,75 @@ absl::StatusOr<std::optional<InodeId>> RowOfBackingObject(
   return rows.existing->id;
 }
 
+namespace {
+
+// The rows of kSqlFindMatchingInodes: which has the handle.
+struct HandleSearch {
+  static constexpr int kTypeColumn = 3;
+  static constexpr int kBytesColumn = 4;
+  void Take(Statement &row) {
+    if (row.Column<int64_t>(kTypeColumn) == handle.handle_type &&
+        row.Column<std::vector<uint8_t>>(kBytesColumn) == handle.bytes) {
+      found = row.Column<int64_t>(0);
+    }
+  }
+  const FileHandle &handle;
+  std::optional<InodeId> found = std::nullopt;
+};
+
+// The row of the object with that number and handle, which nothing has read
+// again (compare RowOfBackingObject).
+absl::StatusOr<std::optional<InodeId>> RowOfHandle(Context &ctx, uint64_t ino,
+                                                   const FileHandle &handle) {
+  ASSIGN_OR_RETURN(Statement * find, Query(ctx, kSqlFindMatchingInodes, ino));
+  HandleSearch search{.handle = handle};
+  RETURN_IF_ERROR(find->ForEachRow([&](Statement &row) {
+    search.Take(row);
+    return absl::OkStatus();
+  }));
+  return search.found;
+}
+
+}  // namespace
+
+absl::Status NoteLateObjects(Context &ctx, HiddenFiles &hidden_files,
+                             std::span<const InodeId> mutated) {
+  std::vector<LateObject> late;
+  for (InodeId id : mutated) {
+    absl::StatusOr<AttrAndHandle> row = GetAttrAndHandle(ctx, id);
+    // A mark outlives the row of what a removal took, which was then recorded.
+    if (absl::IsNotFound(row.status())) continue;
+    RETURN_IF_ERROR(row.status());
+    if (row->attr.valid) continue;
+    late.push_back({.object = std::move(row->handle),
+                    .ino = row->attr.backing_ino,
+                    .changed = true});
+  }
+  return hidden_files.AddLate(late);
+}
+
+absl::Status NoteNamedInLateDirectory(Context &ctx, InodeId dir, InodeId id) {
+  if (!ctx.hidden_files.has_value()) return absl::OkStatus();
+  HiddenFiles &hidden_files = *ctx.hidden_files;
+  if (!hidden_files.MayGetLateName(dir) || hidden_files.IsLate(id)) {
+    return absl::OkStatus();
+  }
+  ASSIGN_OR_RETURN(AttrAndHandle row, GetAttrAndHandle(ctx, id));
+  LateObject late[] = {{.object = row.handle, .ino = row.attr.backing_ino}};
+  RETURN_IF_ERROR(hidden_files.AddLate(late));
+  hidden_files.NoteHandle(id, row.handle);
+  return absl::OkStatus();
+}
+
+absl::Status FindLateRows(Context &ctx, HiddenFiles &hidden_files) {
+  for (const auto &[handle, late] : hidden_files.late()) {
+    ASSIGN_OR_RETURN(std::optional<InodeId> id,
+                     RowOfHandle(ctx, late.ino, handle));
+    if (id.has_value()) hidden_files.NoteHandle(*id, handle);
+  }
+  return absl::OkStatus();
+}
+
 absl::Status ForgetName(Context &ctx, InodeId parent, std::string_view name) {
   return ctx.db.Transaction([&]() -> absl::Status {
     RETURN_IF_ERROR(PutDentry(ctx, parent, name, "unknown", std::nullopt));
@@ -2056,8 +2129,13 @@ void EndWrites(Context &ctx, InodeId id) {
   ctx.events->WritesEnded(ctx, id);
 }
 
+bool IsNeverRecorded(const Context &ctx, InodeId id) {
+  return ctx.mountpoints.Below(id) ||
+         (ctx.hidden_files.has_value() && ctx.hidden_files->IsLate(id));
+}
+
 bool CanFill(const Context &ctx, FillSnapshot snapshot, InodeId id) {
-  return !ctx.mountpoints.Below(id) && NoMutationSince(ctx, snapshot, id);
+  return !IsNeverRecorded(ctx, id) && NoMutationSince(ctx, snapshot, id);
 }
 
 bool NoMutationSince(const Context &ctx, FillSnapshot snapshot, InodeId id) {
@@ -2076,7 +2154,7 @@ Mutation::Mutation(Mutation &&other) noexcept
 Mutation::~Mutation() { End(); }
 
 bool Mutation::Owns(InodeId id) const {
-  if (ctx_->mountpoints.Below(id)) return false;
+  if (IsNeverRecorded(*ctx_, id)) return false;
   const FillGuards &fills = ctx_->fills;
   for (const auto &[mine, seq] : ids_) {
     if (mine != id) continue;
