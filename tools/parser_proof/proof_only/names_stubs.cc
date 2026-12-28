@@ -773,9 +773,9 @@ absl::StatusOr<FileDescriptor> OpenNode(Context &, InodeId id, int) {
 }
 
 // The record of a removed object, once its row is gone for good. (`void *`: the
-// record's type is DirCacheFS's own.)
+// stubs know no RemovedFiles.)
 void KeepRecord(void *absl_nonnull, InodeId id, void *absl_nonnull) __asm__(
-    "_ZN4dcfs10DirCacheFS14RemovedRecords4KeepElNS0_7RemovedE");
+    "_ZN4dcfs12RemovedFiles4KeepElNS_11RemovedFileE");
 void KeepRecord(void *absl_nonnull, InodeId id, void *absl_nonnull) {
   Object &object = g_names.objects[Place(id)];
   Check(object.held && object.counted, "kept-not-held");
@@ -788,10 +788,10 @@ void KeepRecord(void *absl_nonnull, InodeId id, void *absl_nonnull) {
 // A refused delete, kept for another try. It reads the row, and no result of it
 // is here: harness_tmpfile.cc and harness_release_file.cc prove what it notes,
 // with it as it is. (Here crux took from 3 to over 15 minutes for its entry in
-// refused_deletes_, a table that no request here reads again. `void *`: a
+// PendingDeletes, a table that no request here reads again. `void *`: a
 // std::optional<FileDescriptor>, which the caller ends.)
 void NoteRefused(void *absl_nonnull, InodeId id, void *absl_nonnull) __asm__(
-    "_ZN4dcfs10DirCacheFS17NoteRefusedDeleteElNSt3__18optionalIN7bedrock14"
+    "_ZN4dcfs14PendingDeletes11NoteRefusedElNSt3__18optionalIN7bedrock14"
     "FileDescriptorEEE");
 void NoteRefused(void *absl_nonnull, InodeId id, void *absl_nonnull) {
   CheckMayRun();

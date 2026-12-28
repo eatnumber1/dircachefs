@@ -1373,7 +1373,7 @@ REMOVAL_STUBS = LOG_STUBS + SMALL_TABLE_STUB + [
     "rERKl",
     "_ZN4absl12lts_2026081718container_internal12raw_hash_setINS1_17FlatHas" +
     "hMapPolicyIlmEEJEE4findIlEENS5_8iteratorERKl",
-    "_ZN4dcfs10DirCacheFS14RemovedRecords4KeepElNS0_7RemovedE",
+    "_ZN4dcfs12RemovedFiles4KeepElNS_11RemovedFileE",
     "_ZN4dcfs10UpdateAttrERNS_7ContextElRK5statx",
     "_ZN4dcfs11BeginRemoveERNS_7ContextElNSt3__117basic_string_viewIcNS2_11" +
     "char_traitsIcEEEEl",
@@ -5610,7 +5610,7 @@ XATTR_REQUEST_REPLACED = (LOG_STUBS + SMALL_TABLE_STUB +
      "ashMapPolicyIlN4dcfs11BackingFileEEEJEE4findIlEENS7_8ite" +
      "ratorERKl"),
     ("_ZN4absl12lts_2026081718container_internal12raw_hash_setINS1_17FlatH" +
-     "ashMapPolicyIlN4dcfs10DirCacheFS7RemovedEEEJEE4findIlEENS8_8iterator" +
+     "ashMapPolicyIlN4dcfs11RemovedFileEEEJEE4findIlEENS7_8iterator" +
      "ERKl"),
     ("_ZN4dcfs10SetXattrFdERKN7bedrock11CredentialsERKNS0_14FileDescriptor" +
      "ENSt3__117basic_string_viewIcNS7_11char_traitsIcEEEESB_i"),
@@ -6109,6 +6109,8 @@ SETATTR_DEPS = [
     "//dcfs:metadata_cache",
     "//dcfs:file_holds",
     "//dcfs:open_files",
+    "//dcfs:pending_deletes",
+    "//dcfs:removed_files",
     "@fusewire//fusewire:fuse_request",
     "@fusewire//fusewire:fuse_wire",
     "@fusewire//fusewire:kernel_cache",
@@ -8702,7 +8704,9 @@ cc_library(
         "//dcfs:file_holds",
         "//dcfs:metadata_cache",
         "//dcfs:open_files",
+        "//dcfs:pending_deletes",
         "//dcfs:protocol_events",
+        "//dcfs:removed_files",
         "//dcfs:sqlite",
         "//dcfs:written_files",
         "@absl//absl/random",
@@ -8722,6 +8726,8 @@ OPEN_DEPS = [
     "//dcfs:dir_cache_fs",
     "//dcfs:file_holds",
     "//dcfs:open_files",
+    "//dcfs:pending_deletes",
+    "//dcfs:removed_files",
     "//dcfs:protocol_events",
     "@fusewire//fusewire:fuse_request",
 ]
@@ -9190,14 +9196,14 @@ call_proof(
             "refused_delete_not_kept",
             "row-of-no-link",
             "                   << id << \": \" << retired;\n" +
-            "      NoteRefusedDelete(id, std::move(held));\n",
+            "      deletes_.NoteRefused(id, std::move(held));\n",
             "                   << id << \": \" << retired;\n",
         ),
         (
             "refused_delete_lets_the_file_go",
             "refused-without-a-descriptor",
-            "      NoteRefusedDelete(id, std::move(held));\n",
-            "      NoteRefusedDelete(id, std::nullopt);\n",
+            "      deletes_.NoteRefused(id, std::move(held));\n",
+            "      deletes_.NoteRefused(id, std::nullopt);\n",
         ),
         (
             "earlier_refusal_dropped",
@@ -9205,7 +9211,7 @@ call_proof(
             "  open_files_.Erase(id);\n" +
             "  ctx_.events->FileReleased",
             "  open_files_.Erase(id);\n" +
-            "  refused_deletes_.erase(id);\n" +
+            "  deletes_.Drop(id);\n" +
             "  ctx_.events->FileReleased",
         ),
         (
@@ -9214,10 +9220,7 @@ call_proof(
             "  open_files_.Erase(id);\n" +
             "  ctx_.events->FileReleased",
             "  open_files_.Erase(id);\n" +
-            "  if (auto refused = refused_deletes_.find(id);\n" +
-            "      refused != refused_deletes_.end()) {\n" +
-            "    refused->second.held.reset();\n" +
-            "  }\n" +
+            "  deletes_.Forgotten(id);\n" +
             "  ctx_.events->FileReleased",
         ),
         (
@@ -9226,7 +9229,7 @@ call_proof(
             "  open_files_.Erase(id);\n" +
             "  ctx_.events->FileReleased",
             "  open_files_.Erase(id);\n" +
-            "  unread_removals_.erase(id);\n" +
+            "  deletes_.Forgotten(id);\n" +
             "  ctx_.events->FileReleased",
         ),
         (
@@ -9238,7 +9241,7 @@ call_proof(
         (
             "made_delete_tried_again",
             "deleted-yet-refused",
-            "  refused_deletes_.erase(id);\n" +
+            "  deletes_.Drop(id);\n" +
             "  // Its held descriptor",
             "  // Its held descriptor",
         ),
@@ -10453,14 +10456,14 @@ call_proof(
             "failed-ones-row",
             "    if (absl::Status forgotten = ForgetRemoved(child.id); !forgotten.ok()) {\n" +
             "      LogPhase3Failure(\"Tmpfile undo\", forgotten);\n" +
-            "      NoteRefusedDelete(child.id, std::nullopt);\n" +
+            "      deletes_.NoteRefused(child.id, std::nullopt);\n" +
             "    }\n",
             "",
         ),
         (
             "refused_delete_dropped",
             "refused-delete-not-kept",
-            "      NoteRefusedDelete(child.id, std::nullopt);\n",
+            "      deletes_.NoteRefused(child.id, std::nullopt);\n",
             "",
         ),
         (
@@ -10468,7 +10471,7 @@ call_proof(
             "refused-delete-not-kept",
             "    if (absl::Status forgotten = ForgetRemoved(child.id); !forgotten.ok()) {\n" +
             "      LogPhase3Failure(\"Tmpfile undo\", forgotten);\n",
-            "    NoteRefusedDelete(child.id, std::nullopt);\n" +
+            "    deletes_.NoteRefused(child.id, std::nullopt);\n" +
             "    if (absl::Status forgotten = ForgetRemoved(child.id); !forgotten.ok()) {\n" +
             "      LogPhase3Failure(\"Tmpfile undo\", forgotten);\n",
         ),
@@ -10477,6 +10480,7 @@ call_proof(
             "refused-generation",
             "    refused.fuse_gen = row->fuse_gen;\n",
             "",
+            "pending_deletes.cc",
         ),
         (
             "refused_delete_of_an_unread_row",
@@ -10485,6 +10489,7 @@ call_proof(
             "    refused.fuse_gen = row->fuse_gen;\n" +
             "  }\n",
             "",
+            "pending_deletes.cc",
         ),
         (
             "live_file_to_be_deleted",
@@ -10492,7 +10497,7 @@ call_proof(
             "  RETURN_IF_ERROR(req.ReplyCreate(*entry, opened));\n" +
             "  CountLookup(child.id);\n" +
             "  ctx_.events->FileOpened(ctx_, child.id, open_flags, /*shared=*/false,\n",
-            "  NoteRefusedDelete(child.id, std::nullopt);\n" +
+            "  deletes_.NoteRefused(child.id, std::nullopt);\n" +
             "  RETURN_IF_ERROR(req.ReplyCreate(*entry, opened));\n" +
             "  CountLookup(child.id);\n" +
             "  ctx_.events->FileOpened(ctx_, child.id, open_flags, /*shared=*/false,\n",
@@ -10652,18 +10657,14 @@ call_proof(
             "refused_delete_let_go",
             "closed-too-early",
             "  if (DropLookups(lookups_, id, nlookup)) {\n",
-            "  if (DropLookups(lookups_, id, nlookup) || " +
-            "refused_deletes_.contains(id)) {\n",
+            "  deletes_.Forgotten(id);\n" +
+            "  if (DropLookups(lookups_, id, nlookup)) {\n",
         ),
         (
             "refused_delete_with_no_descriptor_let_go",
             "refused-delete-gone",
             "  if (DropLookups(lookups_, id, nlookup)) {\n",
-            "  if (auto refused = refused_deletes_.find(id);\n" +
-            "      refused != refused_deletes_.end() && " +
-            "!refused->second.held.has_value()) {\n" +
-            "    refused_deletes_.erase(refused);\n" +
-            "  }\n" +
+            "  deletes_.Drop(id);\n" +
             "  if (DropLookups(lookups_, id, nlookup)) {\n",
         ),
         (
@@ -10715,19 +10716,21 @@ call_proof(
             "descriptor-left",
             "    refused->second.held.reset();\n",
             "",
+            "pending_deletes.cc",
         ),
         (
             "refused_delete_forgotten",
             "refused-delete-forgotten",
             "    refused->second.held.reset();\n",
-            "    refused_deletes_.erase(refused);\n",
+            "    refused_.erase(refused);\n",
+            "pending_deletes.cc",
         ),
         (
             "unread_removal_left",
             "descriptor-left",
-            "  unread_removals_.erase(id);\n" +
-            "  auto it = removed_.Find(id);\n",
-            "  auto it = removed_.Find(id);\n",
+            "  unread_.erase(id);\n",
+            "",
+            "pending_deletes.cc",
         ),
         (
             "lost_name_left",
@@ -14019,7 +14022,9 @@ cc_library(
         "//dcfs:file_holds",
         "//dcfs:metadata_cache",
         "//dcfs:open_files",
+        "//dcfs:pending_deletes",
         "//dcfs:protocol_events",
+        "//dcfs:removed_files",
         "//dcfs:sqlite",
         "@absl//absl/base:nullability",
         "@absl//absl/random",
@@ -15443,9 +15448,9 @@ NAMES_STUBS = LOG_STUBS + SMALL_TABLE_STUB + NO_SQLITE_STUBS + [
     "rERKl",
     "_ZN4absl12lts_2026081718container_internal12raw_hash_setINS1_17FlatHas" +
     "hMapPolicyIlmEEJEE4findIlEENS5_8iteratorERKl",
-    "_ZN4dcfs10DirCacheFS14RemovedRecords4KeepElNS0_7RemovedE",
-    "_ZN4dcfs10DirCacheFS17NoteRefusedDeleteElNSt3__18optionalIN7bedrock14" +
-    "FileDescriptorEEE",
+    "_ZN4dcfs12RemovedFiles4KeepElNS_11RemovedFileE",
+    "_ZN4dcfs14PendingDeletes11NoteRefusedElNSt3__18optionalIN7bedrock14Fil" +
+    "eDescriptorEEE",
     "_ZN4dcfs10UpdateAttrERNS_7ContextElRK5statx",
     "_ZN4dcfs10LinkDentryERNS_7ContextElNSt3__117basic_string_viewIcNS2_11" +
     "char_traitsIcEEEEl",
@@ -16013,8 +16018,7 @@ OWNER_MAY_SHOW_OTHERWISE = (
 
 # The symbols that entry_stubs.cc defines, beside names_stubs.cc's.
 ENTRY_STUBS = [
-    "_ZN4absl12lts_2026081718container_internal12raw_hash_setINS1_17FlatHas" +
-    "hMapPolicyIlN4dcfs10DirCacheFS13RefusedDeleteEEEJEE5eraseIlEEmRKl",
+    "_ZN4dcfs14PendingDeletes4DropEl",
     "_ZN4absl12lts_2026081718container_internal12raw_hash_setINS1_17FlatHas" +
     "hSetPolicyIlEEJEE5eraseIlEEmRKl",
     "_ZN4dcfs10DirCacheFS11LinkRemovedERNS_11FuseRequestEllNSt3__117basic_s" +
@@ -16116,7 +16120,7 @@ LINK_PLANTS = {
         (
             "delete_still_refused",
             "still-unnamed",
-            "  refused_deletes_.erase(src);\n",
+            "  deletes_.Drop(src);\n",
             "\n",
         ),
         (
@@ -17499,7 +17503,7 @@ call_proof(
             "    if (absl::Status forgotten = ForgetRemoved(child.id); " +
             "!forgotten.ok()) {\n" +
             "      LogPhase3Failure(\"Tmpfile undo\", forgotten);\n" +
-            "      NoteRefusedDelete(child.id, std::nullopt);\n" +
+            "      deletes_.NoteRefused(child.id, std::nullopt);\n" +
             "    }\n",
             "",
         ),

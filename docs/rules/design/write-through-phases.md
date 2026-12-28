@@ -272,9 +272,9 @@ kernel's reads (attributes with `nlink` 0, xattrs, a symlink's target,
 `statfs`) until the last `FORGET` closes it. The descriptor keeps the
 backing object alive exactly as the kernel's reference would on a local
 filesystem. If the cache refuses the delete of the row, the descriptor
-waits with the delete (`refused_deletes_`) for the next removal or the stop:
+waits with the delete (`PendingDeletes`) for the next removal or the stop:
 until then the row's handle reaches the object because the descriptor keeps
-it. So it does (`unread_removals_`) if the object could not be read and its
+it. So it does if the object could not be read and its
 row's count says nothing: the next removal reads it again.
 
 Nothing about such an object is in the database, so nothing about it

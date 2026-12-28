@@ -39,7 +39,7 @@ struct ObjectState {
   bool unseen = false;
   // Whether it is open for reading with no record of that, which the cache's
   // mark, durably gone, says of every file (dcfs/cache_mark.h), or which nobody
-  // needs to know (DirCacheFS::HoldForReading).
+  // needs to know (FileHolds::HoldForReading).
   bool unrecorded = false;
 
   // Its row: whether its attributes are marked current, whether they are, and

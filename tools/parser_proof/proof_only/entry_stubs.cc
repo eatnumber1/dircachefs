@@ -81,14 +81,11 @@ size_t EraseFromSet(const void *absl_nonnull set, const InodeId &id) {
   }
   return Either("in-the-set") ? 1 : 0;
 }
-// (The refused deletes, which are a table.)
-size_t
-EraseFromTable(const void *absl_nonnull table, const InodeId &id) __asm__(
-    "_ZN4absl12lts_2026081718container_internal12raw_hash_setINS1_17"
-    "FlatHashMapPolicyIlN4dcfs10DirCacheFS13RefusedDeleteEEEJEE5eraseIlEE"
-    "mRKl");
-size_t EraseFromTable(const void *absl_nonnull table, const InodeId &id) {
-  return EraseFromSet(table, id);
+// (The refused deletes, which are a table: PendingDeletes::Drop.)
+void DropRefused(const void *absl_nonnull deletes,
+                 InodeId id) __asm__("_ZN4dcfs14PendingDeletes4DropEl");
+void DropRefused(const void *absl_nonnull deletes, InodeId id) {
+  EraseFromSet(deletes, id);
 }
 
 // A link of an object that has no row any more (DirCacheFS::removed_), which

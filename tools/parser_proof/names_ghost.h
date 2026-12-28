@@ -184,7 +184,7 @@ struct Names {
   bool entry_sent = false;
   bool lookup_counted = false;
   // The sets of dcfs that the object at kDestination was taken from before the
-  // reply: DirCacheFS::tmpfiles_ (it has no name) and refused_deletes_.
+  // reply: DirCacheFS::tmpfiles_ (it has no name) and deletes_.
   std::array<const void *absl_nullable, 2> taken_from = {};
   // Who asks (its uid), and the mode and the device number that a new object is
   // asked for with.

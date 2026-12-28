@@ -23963,7 +23963,7 @@ void FailCommitsFromTheNextStatx() {
 // Row F1513 (review T1): an unlink whose phase 3 reached its last step (the
 // removed file's row deleted) and whose COMMIT then fails records nothing:
 // the row stays, so no removed record stands for it, and the descriptor held
-// across the unlink waits for the retry of the delete (refused_deletes_), or
+// across the unlink waits for the retry of the delete (PendingDeletes), or
 // the last FORGET.
 TEST_F(DirCacheFSTest, AnUnlinkWhosePhase3CommitFailsKeepsNoRecord) {
   WriteFile(Path("f"));

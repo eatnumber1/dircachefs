@@ -35,8 +35,8 @@
 // object that is one of the two directories (the kernel sends no such
 // rename); a new name that is the old one; deletes refused earlier
 // (RetryRefusedDeletes), and that one refused now is noted for the retry
-// (NoteRefusedDelete, for which there is a stub), or that the descriptor of a
-// replaced object whose row cannot be read is kept for it (unread_removals_);
+// (NoteRefused, for which there is a stub), or that the descriptor of a
+// replaced object whose row cannot be read is kept for it (NoteUnread);
 // dcfs's list of the files that were written (written_), which is empty here; a
 // drop of the kernel's attributes that fails, which dcfs only logs; a commit
 // that fails but is durable; a held file that an NFS client only renames
