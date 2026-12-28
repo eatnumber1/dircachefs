@@ -22,9 +22,9 @@ use a nested namespace.
 All code is in `namespace dcfs`, and the code of `bedrock/` in
 `namespace bedrock`. Both are flat: no nested namespaces, with two
 exceptions, `syscalls` (its wrappers keep their libc names and so need
-the qualifier) and `dcfs::sqlite3` (the SQLite wrapper layer). Call them as
+the qualifier) and `bedrock::sqlite3` (the SQLite wrapper layer). Call them as
 `syscalls::open(...)` and `sqlite3::Connection`, never
-`bedrock::syscalls::open` or `dcfs::sqlite3::Connection` and never with a
+`bedrock::syscalls::open` or `bedrock::sqlite3::Connection` and never with a
 `using`. The other sub-namespaces (`cache`, `backing`, `testonly`, `events`,
 `internal`) go: name things so that a flat `dcfs::` stays unambiguous (N1,
 N2, N3, N5, N6). `backing` folded into `dcfs` as free functions (russ,

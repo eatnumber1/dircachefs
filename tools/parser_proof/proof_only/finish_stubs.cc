@@ -10,10 +10,10 @@
 #include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
+#include "bedrock/sqlite.h"
 #include "dcfs/context.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/migrate.h"
-#include "dcfs/sqlite.h"
 #include "tools/parser_proof/io_ghost.h"
 #include "tools/parser_proof/proof_only/finish_ghost.h"
 
@@ -63,7 +63,7 @@ absl::Status RemoveHeldMount(sqlite3::Connection &, uint32_t connection) {
 // are given by `__asm__`.
 
 absl::Status Truncate(sqlite3::Connection &) __asm__(
-    "_ZN4dcfs7sqlite310Connection10CheckpointEv");
+    "_ZN7bedrock7sqlite310Connection10CheckpointEv");
 absl::Status Truncate(sqlite3::Connection &) {
   Check(g_finish.failures_recorded, "checkpoint-before-the-failures");
   if (Fails("checkpoint")) return AnyErrno();
@@ -75,7 +75,7 @@ absl::Status Truncate(sqlite3::Connection &) {
 // may still leave all of it (RunTransaction).
 absl::Status
 Commit(sqlite3::Connection &, absl::FunctionRef<absl::Status()> body, sqlite3::Durability) __asm__(
-    "_ZN4dcfs7sqlite310Connection11TransactionEN4absl12lts_2026081711"
+    "_ZN7bedrock7sqlite310Connection11TransactionEN4absl12lts_2026081711"
     "FunctionRefIFNS3_6StatusEvEEENS0_10DurabilityE");
 absl::Status Commit(sqlite3::Connection &,
                     absl::FunctionRef<absl::Status()> body,

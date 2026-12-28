@@ -55,6 +55,7 @@
 #include "absl/strings/str_cat.h"
 #include "absl/types/source_location.h"
 #include "bedrock/escape.h"
+#include "bedrock/sqlite.h"
 // Ino, Lifetime and LifetimeStep are this interface's as much as the
 // lifetime table's; they live apart so that the table needs none of this
 // header's dependencies.
@@ -427,14 +428,14 @@ using ListingFn = absl::FunctionRef<void(
 // Calls `each(id)` for a set of inode ids.
 using IdsFn = absl::FunctionRef<void(absl::FunctionRef<void(Ino id)> each)>;
 
-class ProtocolEvents {
+class ProtocolEvents : public bedrock::sqlite3::ConnectionObserver {
  public:
   ProtocolEvents() = default;
   ProtocolEvents(const ProtocolEvents &) = delete;
   ProtocolEvents &operator=(const ProtocolEvents &) = delete;
   ProtocolEvents(ProtocolEvents &&) = delete;
   ProtocolEvents &operator=(ProtocolEvents &&) = delete;
-  virtual ~ProtocolEvents();
+  ~ProtocolEvents() override;
 
   // --- Frames ---------------------------------------------------------
   //
@@ -850,11 +851,11 @@ class ProtocolEvents {
   // set_observer), which has no Context.
 
   // sqlite3::Statement::Step is about to step the statement `sql`.
-  virtual void SqliteStep(std::string_view /*sql*/) {}
+  void SqliteStep(std::string_view /*sql*/) override {}
   // sqlite3::Connection::Transaction began an outermost transaction
   // (BEGIN; a nested one is a SAVEPOINT), committed durably (a WAL fsync)
   // iff `durable` (Durability::kSync).
-  virtual void SqliteTransaction(bool /*durable*/) {}
+  void SqliteTransaction(bool /*durable*/) override {}
 };
 
 // The implementation every production Context uses: records nothing. A

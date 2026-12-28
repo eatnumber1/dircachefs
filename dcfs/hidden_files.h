@@ -22,11 +22,11 @@
 #include "absl/status/statusor.h"
 #include "absl/time/time.h"
 #include "bedrock/fd.h"
+#include "bedrock/sqlite.h"
 #include "dcfs/file_handle.h"
 #include "dcfs/hidden_name_notes.h"
 #include "dcfs/hidden_names.h"
 #include "dcfs/silly_renames.h"
-#include "dcfs/sqlite.h"
 
 namespace dcfs {
 

@@ -32,10 +32,10 @@
 
 #include "absl/random/random.h"
 #include "absl/status/status.h"
+#include "bedrock/sqlite.h"
 #include "dcfs/backing.h"
 #include "dcfs/context.h"
 #include "dcfs/metadata_cache.h"
-#include "dcfs/sqlite.h"
 #include "tools/parser_proof/cleared.h"
 #include "tools/parser_proof/io_ghost.h"
 #include "tools/parser_proof/proof_only/start_ghost.h"

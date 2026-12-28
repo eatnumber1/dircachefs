@@ -28,7 +28,6 @@
 .bazelrc | -Wno-covered-switch-default | every compile of ours (phase 7.3's deny-list) | the exhaustive-switches rule asks for a default on a switch over an enum that is not ours (Linux, libc)
 .bazelrc | -Wno-c2y-extensions | every compile of ours (phase 7.3's deny-list) | __COUNTER__ inside the Abseil macros
 .bazelrc | -Wno-declaration-after-statement | our .c files | it says that this C is not C89, and we write C11
-.bazelrc | -Wno-cast-function-type-strict | dcfs/sqlite_files_at.cc and its test | sqlite3_syscall_ptr is void(*)() and the SQLite API takes no other type
 .bazelrc | -Wno-reserved-identifier | test sources (*_test*, *_guest*) | the linker's __wrap_NAME and __real_NAME fakes
 .bazelrc | -Wno-reserved-identifier | dcfs/testonly/*.cc | the linker's __wrap_NAME and __real_NAME fakes
 .bazelrc | -Wno-unsafe-buffer-usage | our .c files | a C++ check: std::span is the remedy, and C has none

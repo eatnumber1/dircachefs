@@ -13,8 +13,8 @@ bedrock+//bedrock:syscalls_process
 # ringwork's ring, which gives the kernel the numbers of the files it works on
 ringwork+//ringwork:io
 
-# SQLite's unix VFS's system calls (dcfs/sqlite_files_at.h): SQLite takes and closes the number of each file it opens; numbers go only to SQLite
-//dcfs:sqlite_files_at
+# SQLite's unix VFS's system calls (bedrock/sqlite_files_at.h): SQLite takes and closes the number of each file it opens; numbers go only to SQLite
+bedrock+//bedrock:sqlite_files_at
 
 # the tests' helpers that need a number (DescriptorNumber, ReleaseDescriptor), and the test of FileDescriptor itself
 bedrock+//bedrock/testonly:files

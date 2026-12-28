@@ -4711,7 +4711,7 @@ a discrete clock and keeps only what the question needs:
 | `Phase1` | A kSync commit that marks a row dirty: everything so far durable (`Durable`: unless a durable point failed before it); not in a `poisoned` run, whose connection refuses it with its failure | `BeginMutation`, `Connection::Transaction` |
 | `Phase1Fails` | The same, its COMMIT's fsync of the WAL failing: rolled back, the mutation replies `EIO`; sets `failed`, and `poisoned` (row F1581; not under `BugCommitErrorForgotten`) | `Connection::RunTransaction` |
 | `AutoCheckpoint` | SQLite's own checkpoint, every 1000 pages (`Durable` too) | SQLite, under dcfs's wal hook |
-| `AutoCheckpointFails` | The same, failing (an I/O error of the cache disk): sets `failed`, and `poisoned` (row F1581; not under `BugCheckpointErrorIgnored`) | `CheckpointAfterCommit` in `dcfs/sqlite.cc` |
+| `AutoCheckpointFails` | The same, failing (an I/O error of the cache disk): sets `failed`, and `poisoned` (row F1581; not under `BugCheckpointErrorIgnored`) | `CheckpointAfterCommit` in bedrock's `sqlite.cc` |
 | `Start` | A request starts; not in a `poisoned` run | `SessionLoop::ServeMessage` |
 | `Fsync` | An FSYNC or FSYNCDIR (step 25.28b): a sync point of a file that runs no `syncfs` (the clock and the dirty set stay), but the cache's durable point before its reply; only while not `poisoned` | `DirCacheFS::Fsync`, `Fsyncdir`, `MakeCacheDurable` |
 | `FsyncFails` | The same with a durable point that fails (its fsync, or the failure the connection holds): the request replies `EIO`, and the run is `poisoned` | the same |
@@ -4762,7 +4762,7 @@ for it, `sqlite3WalDefaultHook` (`main.c`, SQLite 3.53.4), returns
 `SQLITE_OK` whatever the checkpoint returned, and the error it consumed
 is gone from the next fsync, so dcfs runs that checkpoint from a hook of
 its own that records a failure of the cache's storage
-(`dcfs/sqlite.cc`'s `CheckpointAfterCommit`; `sqlite_durable_test`'s
+(`CheckpointAfterCommit` in bedrock's `sqlite.cc`; `sqlite_durable_test`'s
 `FailedAutocheckpointFailsEveryLaterDurablePoint`). `dcfs.tla`'s
 `dbOpts` makes the same assumption as the abstraction above and does not
 model this.
@@ -5336,7 +5336,7 @@ commit or a later one (`dcfs_base.tla`'s `Commit`, `dcfs_steps.tla`'s
 persistence contract, and SQLite's recovery at open. SQLite is 3.53.4
 (`MODULE.bazel`; the symbols are in its `src/`), Linux v6.18.
 
-What dcfs runs (`dcfs/sqlite.cc`): `journal_mode=WAL` and
+What dcfs runs (bedrock's `sqlite.cc`): `journal_mode=WAL` and
 `synchronous=NORMAL` (`ApplyOpenPragmas`), `synchronous=FULL` around a
 kSync transaction (`Connection::Transaction`), an fsync of the WAL at a
 durable point (`Connection::MakeDurable`), the default autocheckpoint

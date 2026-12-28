@@ -18,8 +18,6 @@ dcfs/file_handle.h 1
 dcfs/metadata_cache.cc 2
 dcfs/metadata_cache.h 11
 dcfs/mount_dcfs.h 1
-dcfs/sqlite.cc 1
-dcfs/sqlite.h 1
 test/qemu/crash_states.c 1
 test/qemu/guest/crashed_daemon_test.cc 1
 test/qemu/guest/removed_test.cc 1

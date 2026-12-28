@@ -58,6 +58,7 @@
 #include "bedrock/fusectl.h"
 #include "bedrock/ioctl_requests.h"  // IWYU pragma: keep
 #include "bedrock/proc_status.h"
+#include "bedrock/sqlite.h"
 #include "bedrock/status.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/case_name.h"
@@ -70,7 +71,6 @@
 #include "dcfs/migrate.h"
 #include "dcfs/mount_fds.h"
 #include "dcfs/protocol_events.h"
-#include "dcfs/sqlite.h"
 #include "dcfs/testonly/atime_fixture.h"
 #include "dcfs/testonly/cost_counter.h"
 #include "dcfs/testonly/dir_cache_fs_test_fixture.h"

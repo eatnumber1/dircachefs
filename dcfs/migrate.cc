@@ -25,6 +25,7 @@
 #include "absl/time/time.h"
 #include "bedrock/ret_check.h"
 #include "bedrock/span_of.h"
+#include "bedrock/sqlite.h"
 #include "bedrock/status.h"
 #include "dcfs/cache_mark.h"
 #include "dcfs/device_id.h"
@@ -32,7 +33,6 @@
 #include "dcfs/handle_identity.h"
 #include "dcfs/schema.h"
 #include "dcfs/sql_statements.h"
-#include "dcfs/sqlite.h"
 #include "dcfs/time_convert.h"
 #include "sqlite3.h"
 

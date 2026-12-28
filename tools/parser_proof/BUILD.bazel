@@ -2359,10 +2359,10 @@ cc_library(
         ":raw_answer",
         "//dcfs:context",
         "//dcfs:metadata_cache",
-        "//dcfs:sqlite",
         "@absl//absl/base:nullability",
         "@absl//absl/functional:function_ref",
         "@absl//absl/status",
+        "@bedrock//bedrock:sqlite",
         "@bedrock//bedrock:syscalls",
     ],
 )
@@ -2375,7 +2375,7 @@ CACHE_STUBS = [
     "_ZN4dcfs16MarkAttrsUnknownERNS_7ContextEl",
     "_ZN4dcfs18StatxTimesAreTimesERK5statx",
     "_ZN4dcfs7CanFillERKNS_7ContextENS_12FillSnapshotEl",
-    "_ZN4dcfs7sqlite310Connection11TransactionEN4absl12lts_2026081711" +
+    "_ZN7bedrock7sqlite310Connection11TransactionEN4absl12lts_2026081711" +
     "FunctionRefIFNS3_6StatusEvEEENS0_10DurabilityE",
     "_ZN4dcfs9BeginFillERKNS_7ContextE",
 ]
@@ -2515,9 +2515,9 @@ call_proof(
         "//dcfs:lifetime",
         "//dcfs:metadata_cache",
         "//dcfs:protocol_events",
-        "//dcfs:sqlite",
         "@absl//absl/container:flat_hash_set",
         "@absl//absl/random",
+        "@bedrock//bedrock:sqlite",
     ],
 )
 
@@ -2553,7 +2553,6 @@ cc_library(
         "//dcfs:context",
         "//dcfs:interruption_point",
         "//dcfs:metadata_cache",
-        "//dcfs:sqlite",
         "//dcfs:written_files",
         "@absl//absl/base:nullability",
         "@absl//absl/functional:function_ref",
@@ -2563,6 +2562,7 @@ cc_library(
         "@absl//absl/time",
         "@absl//absl/types:optional_ref",
         "@bedrock//bedrock:credentials",
+        "@bedrock//bedrock:sqlite",
         "@bedrock//bedrock:status",
         "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock/proof:crucible",
@@ -2814,7 +2814,7 @@ REMOVAL_STUBS = LOG_STUBS + SMALL_TABLE_STUB + [
     "_ZN4dcfs16ReadRemovedAttrsERNS_7ContextEl",
     "_ZN4dcfs18StatxTimesAreTimesERK5statx",
     "_ZN4dcfs7GetAttrERNS_7ContextEl",
-    "_ZN4dcfs7sqlite310Connection11TransactionEN4absl12lts_2026081711Functi" +
+    "_ZN7bedrock7sqlite310Connection11TransactionEN4absl12lts_2026081711Functi" +
     "onRefIFNS3_6StatusEvEEENS0_10DurabilityE",
     "_ZN4dcfs8Mutation3EndEv",
     "_ZN4dcfs8MutationC1EOS0_",
@@ -2825,7 +2825,7 @@ REMOVAL_STUBS = LOG_STUBS + SMALL_TABLE_STUB + [
     "_ZN4dcfs8UnlinkAtERNS_7ContextERKN7bedrock11CredentialsElNSt3__117basi" +
     "c_string_viewIcNS6_11char_traitsIcEEEEi",
     "_ZNK4dcfs11FuseRequest6CallerERKNS_7ProcDirE",
-    "_ZNK4dcfs7sqlite310Connection13InTransactionEv",
+    "_ZNK7bedrock7sqlite310Connection13InTransactionEv",
     "_ZNK4dcfs8Mutation4OwnsEl",
 ]
 
@@ -2838,7 +2838,7 @@ REMOVAL_DEPS = [
     "@fusewire//fusewire:fuse_request",
     "@fusewire//fusewire:kernel_cache",
     "//dcfs:metadata_cache",
-    "//dcfs:sqlite",
+    "@bedrock//bedrock:sqlite",
     "@absl//absl/random",
     "@absl//absl/time",
 ]
@@ -3142,11 +3142,11 @@ cc_library(
         "//dcfs:backing",
         "//dcfs:context",
         "//dcfs:metadata_cache",
-        "//dcfs:sqlite",
         "@absl//absl/base:nullability",
         "@absl//absl/functional:function_ref",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
+        "@bedrock//bedrock:sqlite",
         "@bedrock//bedrock:syscalls",
     ],
 )
@@ -3156,7 +3156,7 @@ RELEASE_DEPS = [
     ":release_ghost",
     "//dcfs:context",
     "//dcfs:protocol_events",
-    "//dcfs:sqlite",
+    "@bedrock//bedrock:sqlite",
     "@absl//absl/container:flat_hash_set",
     "@absl//absl/random",
     "@absl//absl/time",
@@ -3197,7 +3197,7 @@ RELEASE_STUBS = [
     "_ZN4dcfs7CanFillERKNS_7ContextENS_12FillSnapshotEl",
     "_ZN4dcfs7EndHoldERNS_7ContextEl",
     "_ZN4dcfs7GetAttrERNS_7ContextEl",
-    "_ZN4dcfs7sqlite310Connection11TransactionEN4absl12lts_2026081711Functi" +
+    "_ZN7bedrock7sqlite310Connection11TransactionEN4absl12lts_2026081711Functi" +
     "onRefIFNS3_6StatusEvEEENS0_10DurabilityE",
     "_ZN4dcfs8HeldCopyERNS_7ContextEl",
     "_ZN4dcfs9BeginFillERKNS_7ContextE",
@@ -3459,11 +3459,11 @@ cc_library(
         "//dcfs:backing",
         "//dcfs:context",
         "//dcfs:metadata_cache",
-        "//dcfs:sqlite",
         "@absl//absl/base:nullability",
         "@absl//absl/functional:function_ref",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
+        "@bedrock//bedrock:sqlite",
         "@bedrock//bedrock:syscalls",
     ],
 )
@@ -6175,8 +6175,8 @@ cc_library(
         ":cleared",
         "//dcfs:context",
         "//dcfs:protocol_events",
-        "//dcfs:sqlite",
         "@absl//absl/random",
+        "@bedrock//bedrock:sqlite",
     ],
 )
 
@@ -7802,7 +7802,6 @@ cc_library(
         "//dcfs:context",
         "//dcfs:interruption_point",
         "//dcfs:metadata_cache",
-        "//dcfs:sqlite",
         "@absl//absl/base:nullability",
         "@absl//absl/functional:function_ref",
         "@absl//absl/status",
@@ -7811,6 +7810,7 @@ cc_library(
         "@absl//absl/time",
         "@absl//absl/types:optional_ref",
         "@bedrock//bedrock:credentials",
+        "@bedrock//bedrock:sqlite",
         "@bedrock//bedrock:status",
         "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock/proof:crucible",
@@ -7870,7 +7870,7 @@ XATTR_REQUEST_REPLACED = (LOG_STUBS + SMALL_TABLE_STUB +
     "_ZN4dcfs19MayRecordCapabilityERKNS_7ContextElbNS_16CapabilityRecordE",
     "_ZN4dcfs6StatFdERNS_7ContextERKN7bedrock14FileDescriptorE",
     "_ZN4dcfs7GetAttrERNS_7ContextEl",
-    ("_ZN4dcfs7sqlite310Connection11TransactionEN4absl12lts_2026081711Func" +
+    ("_ZN7bedrock7sqlite310Connection11TransactionEN4absl12lts_2026081711Func" +
      "tionRefIFNS3_6StatusEvEEENS0_10DurabilityE"),
     "_ZN4dcfs8Mutation3EndEv",
     "_ZN4dcfs8MutationC1EOS0_",
@@ -7884,7 +7884,7 @@ XATTR_REQUEST_REPLACED = (LOG_STUBS + SMALL_TABLE_STUB +
     ("_ZNK4dcfs11FuseRequest32CallerHasNamespacedCapFsetidOverERKNS_7ProcD" +
      "irEjj"),
     "_ZNK4dcfs11FuseRequest6CallerERKNS_7ProcDirE",
-    "_ZNK4dcfs7sqlite310Connection13InTransactionEv",
+    "_ZNK7bedrock7sqlite310Connection13InTransactionEv",
     "_ZNK4dcfs8Mutation3IdsEv",
     "_ZNK4dcfs8Mutation4OwnsEl",
     "_ZNK8fusewire6Caller22IsShownWithoutAnywhereERKN4dcfs7ProcDirEi",
@@ -12316,7 +12316,7 @@ DURABLE_DEPS = [
     "//dcfs:context",
     "//dcfs:metadata_cache",
     "//dcfs:protocol_events",
-    "//dcfs:sqlite",
+    "@bedrock//bedrock:sqlite",
     "@absl//absl/container:flat_hash_set",
     "@absl//absl/random",
     "@absl//absl/time",
@@ -12817,12 +12817,12 @@ cc_library(
         "//dcfs:file_handle",
         "//dcfs:metadata_cache",
         "//dcfs:migrate",
-        "//dcfs:sqlite",
         "@absl//absl/base:nullability",
         "@absl//absl/functional:function_ref",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@bedrock//bedrock:backing_syscalls",
+        "@bedrock//bedrock:sqlite",
         "@bedrock//bedrock:syscalls",
     ],
 )
@@ -12837,8 +12837,8 @@ FIRST_START_NOT_INLINED = [
 FIRST_START_STUBS = FIRST_START_NOT_INLINED + [
     "_ZN4dcfs10FileHandle6FromFdERKN7bedrock14FileDescriptorE",
     "_ZN4dcfs10UpsertRootERNS_7ContextERKNS_10FileHandleERK5statxm",
-    "_ZN4dcfs11GetSyncOwedERNS_7sqlite310ConnectionE",
-    "_ZN4dcfs11SetSyncOwedERNS_7sqlite310ConnectionEb",
+    "_ZN4dcfs11GetSyncOwedERN7bedrock7sqlite310ConnectionE",
+    "_ZN4dcfs11SetSyncOwedERN7bedrock7sqlite310ConnectionEb",
     "_ZN4dcfs12AskHowToSyncElRKN7bedrock14FileDescriptorERNS_17BackingFilesystemE",
     "_ZN7bedrock14BackingFstatfsERKNS_14FileDescriptorE",
     "_ZN4dcfs14IdentifySourceERKN7bedrock14FileDescriptorE",
@@ -12849,7 +12849,7 @@ FIRST_START_STUBS = FIRST_START_NOT_INLINED + [
     "_ZN4dcfs17GenericWayWarningEl",
     "_ZN4dcfs20BackingFilesystemForElNSt3__117basic_string_viewIcNS0_11char_tra" +
     "itsIcEEEE",
-    "_ZN4dcfs7sqlite310Connection11TransactionEN4absl12lts_2026081711FunctionRe" +
+    "_ZN7bedrock7sqlite310Connection11TransactionEN4absl12lts_2026081711FunctionRe" +
     "fIFNS3_6StatusEvEEENS0_10DurabilityE",
     "_ZN7bedrock8syscalls18statmount_sb_flagsEm",
     "_ZN7bedrock8syscalls5unameEv",
@@ -12873,11 +12873,11 @@ cc_library(
         "//dcfs:context",
         "//dcfs:metadata_cache",
         "//dcfs:migrate",
-        "//dcfs:sqlite",
         "@absl//absl/base:nullability",
         "@absl//absl/functional:function_ref",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
+        "@bedrock//bedrock:sqlite",
     ],
 )
 
@@ -13001,12 +13001,12 @@ call_proof(
     ],
     replaced = LOG_STUBS + SMALL_TABLE_STUB + [
         "_ZN4dcfs14RecordFailuresERNS_7ContextE",
-        "_ZN4dcfs15RemoveHeldMountERNS_7sqlite310ConnectionEj",
-        "_ZN4dcfs16SetCleanShutdownERNS_7sqlite310ConnectionEb",
+        "_ZN4dcfs15RemoveHeldMountERN7bedrock7sqlite310ConnectionEj",
+        "_ZN4dcfs16SetCleanShutdownERN7bedrock7sqlite310ConnectionEb",
         "_ZN4dcfs20ListHeldMutationRowsERNS_7ContextE",
-        "_ZN4dcfs7sqlite310Connection10CheckpointEv",
-        "_ZN4dcfs7sqlite310Connection11TransactionEN4absl12lts_2026081711Functi" +
-        "onRefIFNS3_6StatusEvEEENS0_10DurabilityE",
+        "_ZN7bedrock7sqlite310Connection10CheckpointEv",
+        "_ZN7bedrock7sqlite310Connection11TransactionEN4absl12lts_2026081711Func" +
+        "tionRefIFNS3_6StatusEvEEENS0_10DurabilityE",
     ],
     source = "proof_only/harness_finish_run.cc",
     stubs = [
@@ -13019,9 +13019,9 @@ call_proof(
         ":finish_ghost",
         "//dcfs:context",
         "//dcfs:metadata_cache",
-        "//dcfs:sqlite",
         "@absl//absl/container:flat_hash_set",
         "@absl//absl/random",
+        "@bedrock//bedrock:sqlite",
     ],
 )
 
@@ -13140,12 +13140,12 @@ cc_library(
         "//dcfs:context",
         "//dcfs:interruption_point",
         "//dcfs:metadata_cache",
-        "//dcfs:sqlite",
         "@absl//absl/base:nullability",
         "@absl//absl/container:raw_hash_set",
         "@absl//absl/functional:function_ref",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
+        "@bedrock//bedrock:sqlite",
         "@bedrock//bedrock:status",
         "@bedrock//bedrock:syscalls",
         "@fusewire//fusewire:fuse_request",
@@ -13220,12 +13220,12 @@ cc_library(
         "//dcfs:pending_deletes",
         "//dcfs:protocol_events",
         "//dcfs:removed_files",
-        "//dcfs:sqlite",
         "//dcfs:written_files",
         "@absl//absl/random",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@absl//absl/time",
+        "@bedrock//bedrock:sqlite",
         "@bedrock//bedrock:syscalls",
         "@fusewire//fusewire:fuse_request",
         "@fusewire//fusewire:fuse_wire",
@@ -13292,9 +13292,9 @@ OPEN_STUBS = [
     "_ZN4dcfs7EndHoldERNS_7ContextEl",
     "_ZN4dcfs7IoctlFdERKN7bedrock14FileDescriptorEjNSt3__117basic_string_vi" +
     "ewIcNS4_11char_traitsIcEEEEm",
-    "_ZN4dcfs7sqlite310Connection11TransactionEN4absl12lts_2026081711Functi" +
+    "_ZN7bedrock7sqlite310Connection11TransactionEN4absl12lts_2026081711Functi" +
     "onRefIFNS3_6StatusEvEEENS0_10DurabilityE",
-    "_ZN4dcfs8MarkHeldERNS_7ContextElNS_7sqlite310DurabilityE",
+    "_ZN4dcfs8MarkHeldERNS_7ContextElN7bedrock7sqlite310DurabilityE",
     "_ZN4dcfs8Mutation3EndEv",
     "_ZN4dcfs8MutationC1EOS0_",
     "_ZN4dcfs8MutationC2EOS0_",
@@ -14351,10 +14351,10 @@ call_proof(
         "//dcfs:lifetime",
         "//dcfs:metadata_cache",
         "//dcfs:protocol_events",
-        "//dcfs:sqlite",
         "@absl//absl/container:flat_hash_set",
         "@absl//absl/random",
         "@absl//absl/time",
+        "@bedrock//bedrock:sqlite",
     ],
 )
 
@@ -16403,9 +16403,9 @@ call_proof(
         "//dcfs:backing_filesystem",
         "//dcfs:context",
         "//dcfs:metadata_cache",
-        "//dcfs:sqlite",
         "//dcfs:sync_point",
         "@absl//absl/random",
+        "@bedrock//bedrock:sqlite",
     ],
 )
 
@@ -16613,9 +16613,9 @@ call_proof(
         ":sync_point_ghost",
         "//dcfs:context",
         "//dcfs:metadata_cache",
-        "//dcfs:sqlite",
         "//dcfs:sync_point",
         "@absl//absl/random",
+        "@bedrock//bedrock:sqlite",
     ],
 )
 
@@ -16766,9 +16766,9 @@ SYNC_DIRECTORY_ABOVE_PLANTS = [
             ":sync_turn_ghost",
             "//dcfs:context",
             "//dcfs:metadata_cache",
-            "//dcfs:sqlite",
             "//dcfs:sync_point",
             "@absl//absl/random",
+            "@bedrock//bedrock:sqlite",
         ],
     )
     for name, above, plants in [
@@ -16957,9 +16957,9 @@ SYNC_WALKS_EVENTFUL = [
             ":sync_table_ghost",
             "//dcfs:context",
             "//dcfs:metadata_cache",
-            "//dcfs:sqlite",
             "//dcfs:sync_point",
             "@absl//absl/random",
+            "@bedrock//bedrock:sqlite",
         ],
     )
     for first, third in [
@@ -17243,9 +17243,9 @@ SYNC_COMMIT_PLANTS = {
             "//dcfs:backing_filesystem",
             "//dcfs:context",
             "//dcfs:metadata_cache",
-            "//dcfs:sqlite",
             "//dcfs:sync_point",
             "@absl//absl/random",
+            "@bedrock//bedrock:sqlite",
         ],
     )
     for name, tells, mode, needs, holds_times, between in [
@@ -17364,9 +17364,9 @@ call_proof(
         ":sync_left_ghost",
         "//dcfs:context",
         "//dcfs:metadata_cache",
-        "//dcfs:sqlite",
         "//dcfs:sync_point",
         "@absl//absl/random",
+        "@bedrock//bedrock:sqlite",
     ],
 )
 
@@ -17570,9 +17570,9 @@ SYNC_TOP_DIRTY_LONG_PLANTS = [
             ":sync_walk_ghost",
             "//dcfs:context",
             "//dcfs:metadata_cache",
-            "//dcfs:sqlite",
             "//dcfs:sync_point",
             "@absl//absl/random",
+            "@bedrock//bedrock:sqlite",
         ],
     )
     for length in [
@@ -17606,7 +17606,6 @@ cc_library(
         "//dcfs:context",
         "//dcfs:metadata_cache",
         "//dcfs:mount_fds",
-        "//dcfs:sqlite",
         "@absl//absl/base:nullability",
         "@absl//absl/container:btree",
         "@absl//absl/functional:function_ref",
@@ -17616,6 +17615,7 @@ cc_library(
         "@bedrock//bedrock:backing_syscalls",
         "@bedrock//bedrock:clock_reading",
         "@bedrock//bedrock:span_of",
+        "@bedrock//bedrock:sqlite",
         "@bedrock//bedrock:status",
         "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock/proof:crucible",
@@ -17640,15 +17640,15 @@ START_STUBS = [
 ] + [
     "_ZN4absl12lts_2026081712log_internal10LogMessagelsIPKcEERS2_RKT_",
     "_ZN4dcfs10CarryDirtyERNS_7ContextE",
-    "_ZN4dcfs10GetMountIdERNS_7sqlite310ConnectionE",
+    "_ZN4dcfs10GetMountIdERN7bedrock7sqlite310ConnectionE",
     "_ZN4dcfs10SetDrivingERNS_7ContextERKNS_11OldestDirtyE",
-    "_ZN4dcfs10SetMountIdERNS_7sqlite310ConnectionEm",
+    "_ZN4dcfs10SetMountIdERN7bedrock7sqlite310ConnectionEm",
     "_ZN4dcfs10UpdateAttrERNS_7ContextElRK5statx",
     "_ZN4dcfs11ForgetSidesERNS_7ContextENSt3__14spanIKlLm1844674407370955" +
     "1615EEE",
     "_ZN4dcfs11PresentNameERNS_7ContextEl",
     "_ZN4dcfs11ReviseNeedsERNS_7ContextENS_7LastRunEb",
-    "_ZN4dcfs11SetSyncOwedERNS_7sqlite310ConnectionEb",
+    "_ZN4dcfs11SetSyncOwedERN7bedrock7sqlite310ConnectionEb",
     "_ZN7bedrock12BackingFsyncERKNS_14FileDescriptorE",
     "_ZN7bedrock12FileClockNowEv",
     "_ZN4dcfs12RecountDirtyERNS_7ContextE",
@@ -17656,23 +17656,23 @@ START_STUBS = [
     "_ZN4dcfs12UncarryDirtyERNS_7ContextE",
     "_ZN7bedrock13BackingSyncfsERKNS_14FileDescriptorE",
     "_ZN4dcfs13HasDoubtedRowERNS_7ContextE",
-    "_ZN4dcfs14GetSourceIdMapERNS_7sqlite310ConnectionE",
-    "_ZN4dcfs14GetUnnamedRowsERNS_7sqlite310ConnectionE",
-    "_ZN4dcfs14ListHeldMountsERNS_7sqlite310ConnectionE",
+    "_ZN4dcfs14GetSourceIdMapERN7bedrock7sqlite310ConnectionE",
+    "_ZN4dcfs14GetUnnamedRowsERN7bedrock7sqlite310ConnectionE",
+    "_ZN4dcfs14ListHeldMountsERN7bedrock7sqlite310ConnectionE",
     "_ZN4dcfs14MarkAtimeDirtyERNS_7ContextEl",
-    "_ZN4dcfs14SetSourceIdMapERNS_7sqlite310ConnectionENSt3__117basic_st" +
-    "ring_viewIcNS3_11char_traitsIcEEEE",
+    "_ZN4dcfs14SetSourceIdMapERN7bedrock7sqlite310ConnectionENSt3__117basic_st" +
+    "ring_viewIcNS4_11char_traitsIcEEEE",
     "_ZN7bedrock15BackingFstatvfsERKNS_14FileDescriptorE",
     "_ZN4dcfs15HasMutationMarkERNS_7ContextEl",
     "_ZN4dcfs15HasRowBelowRootERNS_7ContextE",
     "_ZN4dcfs15MarkUnseenStoreERNS_7ContextEl",
-    "_ZN4dcfs15RemoveHeldMountERNS_7sqlite310ConnectionEj",
+    "_ZN4dcfs15RemoveHeldMountERN7bedrock7sqlite310ConnectionEj",
     "_ZN4dcfs16ForgetEveryOwnerERNS_7ContextE",
-    "_ZN4dcfs16GetCleanShutdownERNS_7sqlite310ConnectionE",
+    "_ZN4dcfs16GetCleanShutdownERN7bedrock7sqlite310ConnectionE",
     "_ZN4dcfs16MarkAttrsUnknownERNS_7ContextEl",
-    "_ZN4dcfs16SetCleanShutdownERNS_7sqlite310ConnectionEb",
+    "_ZN4dcfs16SetCleanShutdownERN7bedrock7sqlite310ConnectionEb",
     "_ZN4dcfs17DoubtUnlinkedRowsERNS_7ContextE",
-    "_ZN4dcfs17ForgetSourceIdMapERNS_7sqlite310ConnectionE",
+    "_ZN4dcfs17ForgetSourceIdMapERN7bedrock7sqlite310ConnectionE",
     "_ZN4dcfs17ForgetUnnamedRowsERNS_7ContextE",
     "_ZN4dcfs17ListNamesToForgetERNS_7ContextEb",
     "_ZN4dcfs17ListRowsToRecoverERNS_7ContextE",
@@ -17680,24 +17680,24 @@ START_STUBS = [
     "_ZN4dcfs19ListNotShownOutsideERNS_7ContextERKN4absl12lts_202608179bt" +
     "ree_setINSt3__112basic_stringIcNS5_11char_traitsIcEENS5_9allocatorIc" +
     "EEEENS5_4lessISB_EENS9_ISB_EEEE",
-    "_ZN4dcfs20GetClosedMountpointsERNS_7sqlite310ConnectionE",
-    "_ZN4dcfs20SetClosedMountpointsERNS_7sqlite310ConnectionENSt3__117bas" +
-    "ic_string_viewIcNS3_11char_traitsIcEEEE",
+    "_ZN4dcfs20GetClosedMountpointsERN7bedrock7sqlite310ConnectionE",
+    "_ZN4dcfs20SetClosedMountpointsERN7bedrock7sqlite310ConnectionENSt3__117bas" +
+    "ic_string_viewIcNS4_11char_traitsIcEEEE",
     "_ZN4dcfs21ForgetEveryFilesAttrsERNS_7ContextE",
     "_ZN4dcfs7CanFillERKNS_7ContextENS_12FillSnapshotEl",
     "_ZN4dcfs7EndHoldERNS_7ContextEl",
     "_ZN4dcfs7GetAttrERNS_7ContextEl",
-    "_ZN4dcfs7sqlite310Connection11TransactionEN4absl12lts_2026081711Func" +
+    "_ZN7bedrock7sqlite310Connection11TransactionEN4absl12lts_2026081711Func" +
     "tionRefIFNS3_6StatusEvEEENS0_10DurabilityE",
     "_ZN4dcfs8HeldCopyERNS_7ContextEl",
     "_ZN4dcfs8ListHeldERNS_7ContextE",
     "_ZN4dcfs8StatNodeERNS_7ContextEl",
     "_ZN4dcfs9BeginFillERKNS_7ContextE",
     "_ZN4dcfs9CacheMark7IsThereEv",
-    "_ZN4dcfs9GetBootIdERNS_7sqlite310ConnectionE",
+    "_ZN4dcfs9GetBootIdERN7bedrock7sqlite310ConnectionE",
     "_ZN4dcfs9SameAttrsERKNS_10CachedAttrERK5statx",
-    "_ZN4dcfs9SetBootIdERNS_7sqlite310ConnectionENSt3__117basic_string_vi" +
-    "ewIcNS3_11char_traitsIcEEEE",
+    "_ZN4dcfs9SetBootIdERN7bedrock7sqlite310ConnectionENSt3__117basic_string_vi" +
+    "ewIcNS4_11char_traitsIcEEEE",
     "_ZNK4absl12lts_202608176ByChar4FindENSt3__117basic_string_viewIcNS2_" +
     "11char_traitsIcEEEEm",
     "_ZNK4dcfs8MountFds3GetEv",
@@ -17710,7 +17710,7 @@ START_DEPS = [
     "//dcfs:context",
     "//dcfs:metadata_cache",
     "//dcfs:mount_fds",
-    "//dcfs:sqlite",
+    "@bedrock//bedrock:sqlite",
     "@absl//absl/random",
 ]
 
@@ -18495,7 +18495,6 @@ cc_library(
         "//dcfs:context",
         "//dcfs:file_handle",
         "//dcfs:metadata_cache",
-        "//dcfs:sqlite",
         "@absl//absl/base:nullability",
         "@absl//absl/functional:function_ref",
         "@absl//absl/status",
@@ -18503,6 +18502,7 @@ cc_library(
         "@absl//absl/time",
         "@bedrock//bedrock:clock_reading",
         "@bedrock//bedrock:span_of",
+        "@bedrock//bedrock:sqlite",
         "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock/proof:crucible",
     ],
@@ -18541,7 +18541,7 @@ PROBE_STUBS = [
     "_ZN4dcfs18RowOfBackingObjectERNS_7ContextERKNS_10FileHandleEmRK5statx",
     "_ZN4dcfs21MarkDirectoriesFailedERNS_7ContextE",
     "_ZN4dcfs7GetAttrERNS_7ContextEl",
-    "_ZN4dcfs7sqlite310Connection11TransactionEN4absl12lts_2026081711Func" +
+    "_ZN7bedrock7sqlite310Connection11TransactionEN4absl12lts_2026081711Func" +
     "tionRefIFNS3_6StatusEvEEENS0_10DurabilityE",
     "_ZN4dcfs8InitRootERNS_7ContextEN7bedrock14FileDescriptorE",
     "_ZN4dcfs8OpenNodeERNS_7ContextEli",
@@ -18557,7 +18557,7 @@ PROBE_DEPS = [
     ":cleared",
     ":probe_ghost",
     "//dcfs:context",
-    "//dcfs:sqlite",
+    "@bedrock//bedrock:sqlite",
     "@absl//absl/random",
 ]
 
@@ -18860,11 +18860,11 @@ cc_library(
         "//dcfs:pending_deletes",
         "//dcfs:protocol_events",
         "//dcfs:removed_files",
-        "//dcfs:sqlite",
         "@absl//absl/base:nullability",
         "@absl//absl/random",
         "@absl//absl/status:statusor",
         "@absl//absl/time",
+        "@bedrock//bedrock:sqlite",
         "@bedrock//bedrock:syscalls",
     ],
 )
@@ -18884,7 +18884,6 @@ cc_library(
         "//dcfs:context",
         "//dcfs:interruption_point",
         "//dcfs:metadata_cache",
-        "//dcfs:sqlite",
         "@absl//absl/base:no_destructor",
         "@absl//absl/base:nullability",
         "@absl//absl/container:raw_hash_set",
@@ -18894,6 +18893,7 @@ cc_library(
         "@absl//absl/status:statusor",
         "@absl//absl/types:optional_ref",
         "@bedrock//bedrock:credentials",
+        "@bedrock//bedrock:sqlite",
         "@bedrock//bedrock:status",
         "@bedrock//bedrock:syscalls",
         "@fusewire//fusewire:fuse_request",
@@ -18910,7 +18910,7 @@ DATA_DEPS = [
     "//dcfs:dir_cache_fs",
     "//dcfs:metadata_cache",
     "//dcfs:protocol_events",
-    "//dcfs:sqlite",
+    "@bedrock//bedrock:sqlite",
     "@fusewire//fusewire:fuse_request",
     "@fusewire//fusewire:fuse_wire",
     "@absl//absl/random",
@@ -18976,8 +18976,8 @@ DATA_STUBS = [
     "_ZN4dcfs6StatFdERNS_7ContextERKN7bedrock14FileDescriptorE",
     "_ZN4dcfs7FsyncFdERKN7bedrock14FileDescriptorEb",
     "_ZN4dcfs7LseekFdERKN7bedrock14FileDescriptorEli",
-    "_ZN4dcfs7sqlite310Connection11MakeDurableEv",
-    "_ZN4dcfs7sqlite310Connection11TransactionEN4absl12lts_2026081711Functi" +
+    "_ZN7bedrock7sqlite310Connection11MakeDurableEv",
+    "_ZN7bedrock7sqlite310Connection11TransactionEN4absl12lts_2026081711Functi" +
     "onRefIFNS3_6StatusEvEEENS0_10DurabilityE",
     "_ZN4dcfs8Mutation3EndEv",
     "_ZN4dcfs8MutationC1EOS0_",
@@ -18994,9 +18994,9 @@ DATA_STUBS = [
     "_ZN4dcfs9WriteFileERKN7bedrock11CredentialsERKNS0_14FileDescriptorENSt" +
     "3__14spanIKcLm18446744073709551615EEElNS_6FileIoE",
     "_ZNK4dcfs11FuseRequest6CallerERKNS_7ProcDirE",
-    "_ZNK4dcfs7sqlite310Connection13InTransactionEv",
-    "_ZNK4dcfs7sqlite310Connection14StorageFailureEv",
-    "_ZNK4dcfs7sqlite310Connection21CommittedSinceDurableEv",
+    "_ZNK7bedrock7sqlite310Connection13InTransactionEv",
+    "_ZNK7bedrock7sqlite310Connection14StorageFailureEv",
+    "_ZNK7bedrock7sqlite310Connection21CommittedSinceDurableEv",
     "_ZNK4dcfs8Mutation4OwnsEl",
 ]
 
@@ -20187,10 +20187,10 @@ cc_library(
         "//dcfs:context",
         "//dcfs:dir_cache_fs",
         "//dcfs:metadata_cache",
-        "//dcfs:sqlite",
         "@absl//absl/random",
         "@absl//absl/status",
         "@absl//absl/time",
+        "@bedrock//bedrock:sqlite",
         "@bedrock//bedrock:status",
         "@fusewire//fusewire:fuse_request",
         "@fusewire//fusewire:fuse_wire",
@@ -20218,7 +20218,6 @@ cc_library(
         "//dcfs:interruption_point",
         "//dcfs:metadata_cache",
         "//dcfs:rename_plan",
-        "//dcfs:sqlite",
         "@absl//absl/base:no_destructor",
         "@absl//absl/base:nullability",
         "@absl//absl/functional:function_ref",
@@ -20228,6 +20227,7 @@ cc_library(
         "@absl//absl/time",
         "@absl//absl/types:optional_ref",
         "@bedrock//bedrock:credentials",
+        "@bedrock//bedrock:sqlite",
         "@bedrock//bedrock:status",
         "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock/proof:crucible",
@@ -20363,7 +20363,7 @@ NAMES_STUBS = LOG_STUBS + SMALL_TABLE_STUB + NO_SQLITE_STUBS + [
     "_ZN4dcfs6LinkAtERNS_7ContextERKN7bedrock11CredentialsEllNSt3__117basic" +
     "_string_viewIcNS6_11char_traitsIcEEEE",
     "_ZN4dcfs7GetAttrERNS_7ContextEl",
-    "_ZN4dcfs7sqlite310Connection11TransactionEN4absl12lts_2026081711Functi" +
+    "_ZN7bedrock7sqlite310Connection11TransactionEN4absl12lts_2026081711Functi" +
     "onRefIFNS3_6StatusEvEEENS0_10DurabilityE",
     "_ZN4dcfs8Mutation3EndEv",
     "_ZN4dcfs8MutationC1EOS0_",
@@ -20376,7 +20376,7 @@ NAMES_STUBS = LOG_STUBS + SMALL_TABLE_STUB + NO_SQLITE_STUBS + [
     "_ZN4dcfs9BeginLinkERNS_7ContextEllNSt3__117basic_string_viewIcNS2_11ch" +
     "ar_traitsIcEEEENS2_4spanIKlLm18446744073709551615EEE",
     "_ZNK4dcfs11FuseRequest6CallerERKNS_7ProcDirE",
-    "_ZNK4dcfs7sqlite310Connection13InTransactionEv",
+    "_ZNK7bedrock7sqlite310Connection13InTransactionEv",
     "_ZNK4dcfs8Mutation4OwnsEl",
 ]
 
@@ -22417,7 +22417,6 @@ cc_library(
         "//dcfs:hidden_files",
         "//dcfs:hidden_names",
         "//dcfs:metadata_cache",
-        "//dcfs:sqlite",
         "@absl//absl/base:nullability",
         "@absl//absl/functional:function_ref",
         "@absl//absl/status",
@@ -22427,6 +22426,7 @@ cc_library(
         "@bedrock//bedrock:capability_set",
         "@bedrock//bedrock:credentials",
         "@bedrock//bedrock:span_of",
+        "@bedrock//bedrock:sqlite",
         "@bedrock//bedrock:status",
         "@bedrock//bedrock:syscalls",
     ],
@@ -22438,7 +22438,8 @@ HIDDEN_STEPS_REPLACED = LOG_STUBS + [
     "_Znwm",
     "_ZN4dcfs10FileHandle6FromFdERKN7bedrock14FileDescriptorE",
     "_ZN4dcfs11HiddenFiles4MakeERKNS_14HiddenNameFileEllm",
-    "_ZN4dcfs11HiddenFiles4NoteERKNS_10FileHandleENS_7sqlite310DurabilityE",
+    "_ZN4dcfs11HiddenFiles4NoteERKNS_10FileHandleEN7bedrock7sqlite310Dura" +
+    "bilityE",
     "_ZN4dcfs11HiddenFiles4TakeENS0_10UnreturnedERKNS_10FileHandleE",
     "_ZN4dcfs11HiddenFiles4WaitEmRKNS_15NameInDirectoryE",
     "_ZN4dcfs11HiddenFiles5DoubtEmNS_15NameInDirectoryE",
@@ -23094,7 +23095,7 @@ OPEN_NODE_DEPS = [
     "//dcfs:context",
     "//dcfs:metadata_cache",
     "//dcfs:protocol_events",
-    "//dcfs:sqlite",
+    "@bedrock//bedrock:sqlite",
     "@absl//absl/random",
 ]
 
@@ -23336,13 +23337,13 @@ cc_library(
         "//dcfs:interruption_point",
         "//dcfs:metadata_cache",
         "//dcfs:mount_fds",
-        "//dcfs:sqlite",
         "@absl//absl/base:nullability",
         "@absl//absl/functional:function_ref",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@absl//absl/time",
         "@bedrock//bedrock:backing_syscalls",
+        "@bedrock//bedrock:sqlite",
         "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock/proof:crucible",
     ],
@@ -23404,7 +23405,7 @@ PARENT_OF_STUBS = [
     "_ZN4dcfs18StatxTimesAreTimesERK5statx",
     "_ZN4dcfs7CanFillERKNS_7ContextENS_12FillSnapshotEl",
     "_ZN4dcfs7GetAttrERNS_7ContextEl",
-    "_ZN4dcfs7sqlite310Connection11TransactionEN4absl12lts_2026081711Fu" +
+    "_ZN7bedrock7sqlite310Connection11TransactionEN4absl12lts_2026081711Fu" +
     "nctionRefIFNS3_6StatusEvEEENS0_10DurabilityE",
     "_ZN7bedrock8syscalls5closeENS_14FileDescriptorE",
     "_ZN4dcfs9BeginFillERKNS_7ContextE",
@@ -23573,9 +23574,9 @@ call_proof(
         "//dcfs:interruption_point",
         "//dcfs:metadata_cache",
         "//dcfs:protocol_events",
-        "//dcfs:sqlite",
         "//dcfs:subvolume",
         "@absl//absl/random",
+        "@bedrock//bedrock:sqlite",
     ],
 )
 
@@ -24102,10 +24103,10 @@ DISPATCH_PLANTS = {
             "//dcfs:lifetime",
             "//dcfs:mount_fds",
             "//dcfs:protocol_events",
-            "//dcfs:sqlite",
             "@absl//absl/random",
             "@absl//absl/time",
             "@bedrock//bedrock:span_of",
+            "@bedrock//bedrock:sqlite",
             "@bedrock//bedrock:status",
             "@fusewire//fusewire:fuse_request",
             "@fusewire//fusewire:fuse_wire",
@@ -24163,7 +24164,7 @@ READLINK_DEPS = [
     "//dcfs:metadata_cache",
     "//dcfs:protocol_events",
     "//dcfs:removed_files",
-    "//dcfs:sqlite",
+    "@bedrock//bedrock:sqlite",
     "@absl//absl/base:nullability",
     "@absl//absl/random",
     "@absl//absl/time",

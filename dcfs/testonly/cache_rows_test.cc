@@ -5,8 +5,8 @@
 
 #include "absl/status/status_matchers.h"
 #include "absl/strings/str_cat.h"
+#include "bedrock/sqlite.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
-#include "dcfs/sqlite.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 

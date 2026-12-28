@@ -13,12 +13,12 @@
 
 #include "absl/base/nullability.h"
 #include "absl/status/status.h"
+#include "bedrock/sqlite.h"
 #include "dcfs/context.h"
 #include "dcfs/device_id.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/migrate.h"
 #include "dcfs/mount_fds.h"
-#include "dcfs/sqlite.h"
 
 namespace dcfs {
 
@@ -188,6 +188,10 @@ bool LastStartIs(Context &ctx, const LastStart &last);
 inline constexpr std::string_view kSqlOfARowThatIs =
     "INSERT INTO inodes (id, backing_ino, backing_gen, fuse_gen, attrs_valid)"
     " VALUES (1, 1, 1, 1, 0)";
+
+// Steps a statement that reads the rows of the inodes to the first one, the
+// root's, and leaves it there. The setup prepares it in BehindWorld().
+absl::Status ReadFirstOfRows(Context &ctx);
 
 // The world of the setup, for `main`.
 Context &World();

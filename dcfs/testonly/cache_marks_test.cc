@@ -17,7 +17,7 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
-#include "dcfs/sqlite.h"
+#include "bedrock/sqlite.h"
 #include "dcfs/testonly/forget_list.h"
 #include "dcfs/testonly/repo_file.h"
 #include "gmock/gmock.h"

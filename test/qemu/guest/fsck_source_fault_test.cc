@@ -40,6 +40,7 @@
 #include "bedrock/fd.h"
 #include "bedrock/ioctl_requests.h"  // IWYU pragma: keep (BTRFS_IOC_*, FS_IOC_*)
 #include "bedrock/span_of.h"
+#include "bedrock/sqlite.h"
 #include "bedrock/syscalls.h"
 #include "bedrock/syscalls_process.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
@@ -47,7 +48,6 @@
 #include "bedrock/testonly/wrapper_calls.h"
 #include "dcfs/fsck.h"
 #include "dcfs/fsck_source.h"
-#include "dcfs/sqlite.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "sqlite3.h"
