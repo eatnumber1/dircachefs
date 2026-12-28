@@ -5059,9 +5059,25 @@ genquery(
     visibility = ["//tools:__pkg__"],
 )
 
+# The direct dependents of @bedrock//bedrock:whole_file, for
+# //tools:whole_file_users_test: it reaches the filesystem by itself, for tests
+# and programs of the build, so its users are a golden list too
+# (whole_file_users.txt). :backing_syscalls_users names whole_file alone.
+genquery(
+    name = "whole_file_users",
+    expression = USERS_QUERY.format(target = "@bedrock//bedrock:whole_file"),
+    opts = [
+        "--output=label",
+        "--noimplicit_deps",
+    ],
+    scope = USERS_UNIVERSE,
+    visibility = ["//tools:__pkg__"],
+)
+
 exports_files([
     "fd_raw_users.txt",
     "flock_users.txt",
+    "whole_file_users.txt",
 ])
 
 # Our code builds with every warning an error (.bazelrc): a compile of one of
