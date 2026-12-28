@@ -4,7 +4,7 @@
 
 // An interruption point (docs/design.md, "Cancellation", lists where they
 // are; formal/dcfs.tla's Interrupt): OK, or, if the request being served
-// was interrupted (Context::interrupts), ProtocolEvents::Interrupted and
+// was interrupted (RequestState::interrupts), ProtocolEvents::Interrupted and
 // EINTR naming the point. No request replies that: as on a local disk, what an
 // interrupt ends is work that the request can do without. So there is one only
 // in a population, and in a listing that has an entry to reply.

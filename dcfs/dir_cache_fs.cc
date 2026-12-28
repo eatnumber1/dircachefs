@@ -3167,14 +3167,19 @@ void DirCacheFS::ForgetMulti(FuseRequest &req,
 
 namespace {
 
-// `call`, which returns a StatusOr, where it may block.
+// `call`, which is system calls alone, where it may block. Others may be served
+// meanwhile, and `ctx` has this request's state again after it. An error is
+// that the request was cancelled before the call was made.
 template <typename Call, typename Answer = std::invoke_result_t<Call &>>
-co::Co<Answer> OffThread(Call call) {
+co::Co<absl::StatusOr<Answer>> OffThread(Context &ctx, Call call) {
+  RequestState state = ctx.request;
   std::optional<Answer> answer;
-  CO_RETURN_IF_ERROR((co_await co::Blocking([&] {
-                       answer.emplace(call());
-                       return 0;
-                     })).status());
+  absl::Status made = (co_await co::Blocking([&] {
+                        answer.emplace(call());
+                        return 0;
+                      })).status();
+  ctx.request = state;
+  CO_RETURN_IF_ERROR(made);
   // NOLINTNEXTLINE(bugprone-unchecked-optional-access): the call has been made
   co_return *std::move(answer);
 }
@@ -3184,8 +3189,11 @@ co::Co<Answer> OffThread(Call call) {
 co::Co<absl::StatusOr<std::string>> DirCacheFS::ReadTarget(InodeId id) {
   if (auto it = removed_.Find(id); it != removed_.end()) {
     BackingCall("ReadSymlinkFd");
-    co_return co_await OffThread(
-        [&fd = it->second.fd] { return ReadSymlinkFd(fd); });
+    CO_ASSIGN_OR_RETURN(absl::StatusOr<std::string> target,
+                        co_await OffThread(ctx_, [&fd = it->second.fd] {
+                          return ReadSymlinkFd(fd);
+                        }));
+    co_return target;
   }
   // Confirm this really is a symlink (rather than, say, a caller racing a
   // stale nodeid) before reading the backing filesystem.
@@ -3197,12 +3205,16 @@ co::Co<absl::StatusOr<std::string>> DirCacheFS::ReadTarget(InodeId id) {
   }
 
   FillSnapshot snapshot = BeginFill(ctx_);
-  CO_ASSIGN_OR_RETURN(std::string target, co_await OffThread([this, id] {
-                        return ReadSymlink(ctx_, id);
+  CO_ASSIGN_OR_RETURN(SymlinkQuestion question, BeginReadSymlink(ctx_, id));
+  CO_ASSIGN_OR_RETURN(SymlinkAnswer answer, co_await OffThread(ctx_, [&] {
+                        return AskSymlink(ctx_.mounts, question);
                       }));
+  absl::StatusOr<std::string> read =
+      EndReadSymlink(ctx_, std::move(question), std::move(answer));
+  CO_ASSIGN_OR_RETURN(std::string target, std::move(read));
   AnswerUnrecorded(ctx_, id, "symlink target",
                    FillSymlink(ctx_, snapshot, id, target).status());
-  // That read of the source moved no access time (ReadTarget of backing.cc).
+  // That read of the source moved no access time (AskSymlink).
   StampAtime(id);
   co_return target;
 }
@@ -3221,9 +3233,9 @@ absl::Status DirCacheFS::Readlink(FuseRequest &req, InodeId id) {
     if (!absl::IsNotFound(cached.status())) return cached.status();
   }
   // An Io that waits needs more of ReadTarget first: the descriptor of a
-  // removed object has to stay open and in its place meanwhile, and only system
-  // calls may be in OffThread, where ReadSymlink also uses `ctx_` and its
-  // database.
+  // removed object has to stay open and in its place meanwhile, and nothing may
+  // set or close one of ctx_.mounts, which is not thread-safe and which
+  // AskSymlink reads.
   InlineIo io;
   co::Request<absl::StatusOr<std::string>> request(io, ReadTarget(id));
   request.Start();

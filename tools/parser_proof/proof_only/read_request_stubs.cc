@@ -12,6 +12,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include "absl/base/nullability.h"
 #include "absl/status/status.h"
@@ -21,6 +22,7 @@
 #include "dcfs/context.h"
 #include "dcfs/interruption_point.h"
 #include "dcfs/metadata_cache.h"
+#include "dcfs/mount_fds.h"
 #include "dcfs/periodic_sync.h"
 #include "fusewire/fuse_request.h"
 #include "fusewire/fuse_wire.h"
@@ -134,11 +136,26 @@ absl::StatusOr<std::string> CachedReadlink(Context &, InodeId id) {
   return std::string(g_own.target.value.view());
 }
 
-absl::StatusOr<std::string> ReadSymlink(Context &, InodeId id) {
+absl::StatusOr<SymlinkQuestion> BeginReadSymlink(Context &, InodeId id) {
   CheckHasARow(id);
   Check(!g_own.target_known, "read-though-known");
+  if (Fails(OwnStep::kReadTarget) && Either("before-the-calls")) {
+    return TheError();
+  }
+  return SymlinkQuestion{.id = id, .snapshot = {}, .row = {}};
+}
+SymlinkAnswer AskSymlink(MountFds &, const SymlinkQuestion &question) {
+  CheckHasARow(question.id);
   g_read.read = true;
-  return TheTarget();
+  return {.reached = absl::Status(absl::StatusCode::kUnknown, ""),
+          .target = TheTarget()};
+}
+// (An error of this one is told as one of the second.)
+// NOLINTNEXTLINE(performance-unnecessary-value-param): the product's signature
+absl::StatusOr<std::string> EndReadSymlink(Context &, SymlinkQuestion question,
+                                           SymlinkAnswer answer) {
+  CheckHasARow(question.id);
+  return std::move(answer.target);
 }
 
 absl::StatusOr<std::string> ReadSymlinkFd(const FileDescriptor &fd) {

@@ -1245,20 +1245,21 @@ absl::Status ReconcileAttrs(Context &ctx, FillSnapshot snapshot, InodeId id,
 
 namespace {
 
-// What a handle reaches now: a descriptor on it, and its attributes, every one
-// the cache stores.
-struct Reached {
-  FileDescriptor fd;
-  struct statx stx = {};
-};
+// The two below are system calls alone, which know no Context: a request may
+// wait for them while others are served.
 
-// `fd`, which was opened as an object, with its attributes.
-absl::StatusOr<Reached> StatOpened(Context &ctx,
-                                   absl::StatusOr<FileDescriptor> fd) {
-  Reached reached;
+// `fd`, which was opened as the object of the row `attr`, with what is compared
+// with that.
+absl::StatusOr<ReachedObject> AskOpened(absl::StatusOr<FileDescriptor> fd,
+                                        const CachedAttr &attr) {
+  ReachedObject reached;
   ASSIGN_OR_RETURN(reached.fd, std::move(fd));
-  BackingCall(ctx, "statx");
-  ASSIGN_OR_RETURN(reached.stx, StatFd(ctx, reached.fd));
+  ASSIGN_OR_RETURN(reached.stx,
+                   BackingStatx(reached.fd, "", AT_EMPTY_PATH, kAttrMask));
+  if (reached.stx.stx_ino == attr.backing_ino && attr.backing_gen != 0) {
+    ASSIGN_OR_RETURN(reached.generation,
+                     ReadGeneration(reached.fd, reached.stx.stx_mode));
+  }
   return reached;
 }
 
@@ -1273,13 +1274,13 @@ enum class OpenBy { kHandle, kName, kHandleQuietly };
 // NFS client opens one whose inode it has cached without asking the server
 // (fs/nfs/export.c:nfs_fh_to_dentry, Linux v6.18), and the statx then says
 // what the open would have.
-absl::StatusOr<Reached> Reach(Context &ctx, const AttrAndHandle &row, int flags,
-                              OpenBy by) {
-  BackingCall(ctx, "open_by_handle_at");
+absl::StatusOr<ReachedObject> AskByHandle(MountFds &mounts,
+                                          const AttrAndHandle &row, int flags,
+                                          OpenBy by) {
   absl::StatusOr<FileDescriptor> fd =
       by == OpenBy::kHandleQuietly
-          ? row.handle.OpenQuietly(ctx.mounts, flags)
-          : row.handle.Open(ctx.mounts, row.attr.st.st_mode, flags);
+          ? row.handle.OpenQuietly(mounts, flags)
+          : row.handle.Open(mounts, row.attr.st.st_mode, flags);
   if (ErrnoOf(fd.status()) == EPERM) {
     // open_by_handle_at needs CAP_DAC_READ_SEARCH; dcfs is required to
     // run as root (see the design doc), so this is a misconfiguration,
@@ -1288,7 +1289,20 @@ absl::StatusOr<Reached> Reach(Context &ctx, const AttrAndHandle &row, int flags,
                                  "open_by_handle_at: dcfs must run as root "
                                  "(CAP_DAC_READ_SEARCH)");
   }
-  return StatOpened(ctx, std::move(fd));
+  return AskOpened(std::move(fd), row.attr);
+}
+
+// Notes the calls of AskOpened for a row of `attr`, before they are made.
+void NoteAskOpened(Context &ctx, const CachedAttr &attr) {
+  BackingCall(ctx, "statx");
+  if (attr.backing_gen != 0) BackingCall(ctx, "ReadGeneration");
+}
+
+absl::StatusOr<ReachedObject> Reach(Context &ctx, const AttrAndHandle &row,
+                                    int flags, OpenBy by) {
+  BackingCall(ctx, "open_by_handle_at");
+  NoteAskOpened(ctx, row.attr);
+  return AskByHandle(ctx.mounts, row, flags, by);
 }
 
 // An object found by a name of it.
@@ -1340,16 +1354,22 @@ void NoteOpenedBy(Context &ctx, InodeId id,
   }
 }
 
+// As Reach, by the descriptor `fd` of the object, which stays on its dentry.
+absl::StatusOr<ReachedObject> ReachThrough(Context &ctx,
+                                           const FileDescriptor &fd,
+                                           const CachedAttr &attr, int flags) {
+  BackingCall(ctx, "ReopenFd");
+  NoteAskOpened(ctx, attr);
+  return AskOpened(ReopenFd(fd, flags), attr);
+}
+
 // As Reach, but on the dentry of `id`'s name if it can be found there: why it
 // cannot is no matter, as the handle tells what is wrong with the object.
-absl::StatusOr<Reached> ReachByName(Context &ctx, InodeId id,
-                                    const AttrAndHandle &row, int flags) {
+absl::StatusOr<ReachedObject> ReachByName(Context &ctx, InodeId id,
+                                          const AttrAndHandle &row, int flags) {
   absl::StatusOr<FoundByName> found = FindByName(ctx, id, row.handle);
   NoteOpenedBy(ctx, id, found);
-  if (found.ok()) {
-    BackingCall(ctx, "ReopenFd");
-    return StatOpened(ctx, ReopenFd(found->fd, flags));
-  }
+  if (found.ok()) return ReachThrough(ctx, found->fd, row.attr, flags);
   return Reach(ctx, row, flags, OpenBy::kHandle);
 }
 
@@ -1364,14 +1384,11 @@ absl::StatusOr<FileDescriptor> VerifyBackingIdentity(Context &ctx,
                                                      FillSnapshot snapshot,
                                                      InodeId id,
                                                      const CachedAttr &attr,
-                                                     Reached reached) {
-  const FileDescriptor &fd = reached.fd;
-  const struct statx &stx = reached.stx;
+                                                     ReachedObject reached) {
+  ASSIGN_OR_RETURN(struct statx stx, SettleStat(ctx, reached.fd, reached.stx));
   bool same = stx.stx_ino == attr.backing_ino;
-  uint64_t gen = 0;
+  uint64_t gen = reached.generation;
   if (same && attr.backing_gen != 0) {
-    BackingCall(ctx, "ReadGeneration");
-    ASSIGN_OR_RETURN(gen, ReadGeneration(fd, stx.stx_mode));
     // 0 means the generation cannot be read right now, not that it changed.
     same = gen == 0 || gen == attr.backing_gen;
   }
@@ -1432,6 +1449,17 @@ struct OpenedOnce {
   absl::StatusOr<FileDescriptor> fd;
 };
 
+// The end of an open of `id` by `row`, which was read at `snapshot`: what was
+// reached is compared with it.
+OpenedOnce Compared(Context &ctx, FillSnapshot snapshot, InodeId id,
+                    AttrAndHandle row, absl::StatusOr<ReachedObject> reached) {
+  absl::StatusOr<FileDescriptor> fd =
+      reached.ok() ? VerifyBackingIdentity(ctx, snapshot, id, row.attr,
+                                           *std::move(reached))
+                   : absl::StatusOr<FileDescriptor>(reached.status());
+  return {.row = std::move(row), .fd = std::move(fd)};
+}
+
 // Opens `id` once: by its handle, read and compared with its row, or the root
 // through the mount's descriptor. An ESTALE is the backing's bare answer if
 // `id`'s row is still there after it (IsBareEstale); if not,
@@ -1446,14 +1474,10 @@ OpenedOnce OpenOnce(Context &ctx, InodeId id, int flags,
   FillSnapshot snapshot = BeginFill(ctx);
   absl::StatusOr<AttrAndHandle> row = GetAttrAndHandle(ctx, id);
   if (!row.ok()) return {.row = {}, .fd = row.status()};
-  absl::StatusOr<Reached> reached = by == OpenBy::kName
-                                        ? ReachByName(ctx, id, *row, flags)
-                                        : Reach(ctx, *row, flags, by);
-  absl::StatusOr<FileDescriptor> fd =
-      reached.ok() ? VerifyBackingIdentity(ctx, snapshot, id, row->attr,
-                                           *std::move(reached))
-                   : absl::StatusOr<FileDescriptor>(reached.status());
-  return {.row = *std::move(row), .fd = std::move(fd)};
+  absl::StatusOr<ReachedObject> reached =
+      by == OpenBy::kName ? ReachByName(ctx, id, *row, flags)
+                          : Reach(ctx, *row, flags, by);
+  return Compared(ctx, snapshot, id, *std::move(row), std::move(reached));
 }
 
 // Whether `status` is a bare ESTALE for `id` (OpenOnce), which says nothing
@@ -1611,15 +1635,21 @@ void NoteIfRootIsRefused(Context &ctx, const absl::Status &status) {
 
 namespace {
 
-absl::StatusOr<FileDescriptor> OpenNodeBy(Context &ctx, InodeId id, int flags,
-                                          OpenBy by) {
-  OpenedOnce opened = OpenOnce(ctx, id, flags, by);
+// What the open of `id` ends in: its row goes if its object is gone, which a
+// bare ESTALE alone does not say.
+absl::StatusOr<FileDescriptor> EndOpen(Context &ctx, InodeId id,
+                                       OpenedOnce opened) {
   if (IsBareEstale(ctx, id, opened.fd.status())) {
     RETURN_IF_ERROR(
         ForgetIfGone(ctx, {.id = id, .row = std::move(opened.row)}));
   }
   NoteIfRootIsRefused(ctx, opened.fd.status());
   return std::move(opened.fd);
+}
+
+absl::StatusOr<FileDescriptor> OpenNodeBy(Context &ctx, InodeId id, int flags,
+                                          OpenBy by) {
+  return EndOpen(ctx, id, OpenOnce(ctx, id, flags, by));
 }
 
 }  // namespace
@@ -2411,12 +2441,35 @@ absl::Status FsyncDir(Context &ctx, InodeId id, bool datasync) {
   return FsyncFd(fd, datasync);
 }
 
-absl::StatusOr<std::string> ReadSymlink(Context &ctx, InodeId id) {
-  ASSIGN_OR_RETURN(FileDescriptor fd, OpenNode(ctx, id, O_PATH | O_NOFOLLOW));
-  ASSIGN_OR_RETURN(FileHandle handle, FileHandle::FromFd(fd));
-  BackingCall(ctx, "statx, open_by_handle_at, readlinkat");
-  ASSIGN_OR_RETURN(struct statx stx, StatFd(ctx, fd));
-  return ReadTarget(ctx, handle, stx.stx_size);
+absl::StatusOr<SymlinkQuestion> BeginReadSymlink(Context &ctx, InodeId id) {
+  // The row is compared with what is read after this.
+  SymlinkQuestion question = {.id = id, .snapshot = BeginFill(ctx), .row = {}};
+  ASSIGN_OR_RETURN(question.row, GetAttrAndHandle(ctx, id));
+  BackingCall(ctx, "open_by_handle_at");
+  NoteAskOpened(ctx, question.row.attr);
+  BackingCall(ctx, "readlinkat");
+  return question;
+}
+
+SymlinkAnswer AskSymlink(MountFds &mounts, const SymlinkQuestion &question) {
+  // Quietly, as ReadTarget: no access time moves.
+  absl::StatusOr<ReachedObject> reached = AskByHandle(
+      mounts, question.row, O_PATH | O_NOFOLLOW, OpenBy::kHandleQuietly);
+  absl::StatusOr<std::string> target =
+      reached.ok() ? ReadLinkAt(reached->fd, reached->stx.stx_size)
+                   : absl::StatusOr<std::string>(reached.status());
+  return {.reached = std::move(reached), .target = std::move(target)};
+}
+
+absl::StatusOr<std::string> EndReadSymlink(Context &ctx,
+                                           SymlinkQuestion question,
+                                           SymlinkAnswer answer) {
+  RETURN_IF_ERROR(
+      EndOpen(ctx, question.id,
+              Compared(ctx, question.snapshot, question.id,
+                       std::move(question.row), std::move(answer.reached)))
+          .status());
+  return std::move(answer.target);
 }
 
 absl::StatusOr<std::vector<std::pair<std::string, std::string>>> ReadXattrs(
@@ -5443,6 +5496,11 @@ absl::StatusOr<RemovedRead> ReadRemovedAttrs(Context &ctx, InodeId id) {
 absl::StatusOr<struct statx> StatFd(Context &ctx, const FileDescriptor &fd) {
   ASSIGN_OR_RETURN(struct statx stx,
                    BackingStatx(fd, "", AT_EMPTY_PATH, kAttrMask));
+  return SettleStat(ctx, fd, stx);
+}
+
+absl::StatusOr<struct statx> SettleStat(Context &ctx, const FileDescriptor &fd,
+                                        struct statx stx) {
   if (!ctx.hidden_files.has_value()) return stx;
   HiddenFiles &hidden_files = *ctx.hidden_files;
   RETURN_IF_ERROR(SettleDoubts(ctx, hidden_files, stx.stx_ino));

@@ -8,12 +8,14 @@
 // - the errno told is that of the call that failed, and none is made after it;
 // - FsyncDir and FsyncDirFd: one fsync(2) or fdatasync(2), as it was asked for,
 //   of the directory that was asked for;
-// - ReadSymlink and ReadSymlinkFd: the target, whole, or ERANGE where it became
+// - AskSymlink and ReadSymlinkFd: the target, whole, or ERANGE where it became
 //   longer since its size was read; and where the object was asked for by its
 //   nodeid, it is read on the mount that moves no access time, or not at all;
 // - StatFilesystem: what fstatvfs(3) says of the source's mount.
 //
-// Not covered: how a nodeid is opened (harness_open_node.cc); a symlink that
+// Not covered: how a nodeid is opened, and that the target of a symlink is told
+// only if it is that of the row's object (harness_open_node.cc); the read of a
+// generation (ReadGeneration), as the row here has none; a symlink that
 // reports no size, as procfs's do; targets of other lengths than these.
 
 #include <sys/statvfs.h>
@@ -41,7 +43,7 @@ namespace {
 enum class Call : uint8_t {
   kSync,
   kSyncFd,
-  kReadSymlink,
+  kAskSymlink,
   kReadSymlinkFd,
   kStatFilesystem
 };
@@ -78,16 +80,24 @@ void ProveSync(Context &ctx, const FileDescriptor &fd) {
             /*calls=*/2);
 }
 
+// What AskSymlink says of the object that is asked for.
+absl::StatusOr<std::string> AskedSymlink(Context &ctx) {
+  SymlinkQuestion question;
+  question.id = kReadInode;
+  question.row.handle.handle_type = kReadHandleType;
+  return AskSymlink(ctx.mounts, question).target;
+}
+
 // A target of `length` bytes, of which its statx said `size`.
 void ProveSymlink(Context &ctx, const FileDescriptor &fd, size_t length,
                   size_t size) {
   g_calls.target = AnyLongValue(length);
   g_calls.size = size;
   absl::StatusOr<std::string> target =
-      g_calls.by_nodeid ? ReadSymlink(ctx, kReadInode) : ReadSymlinkFd(fd);
+      g_calls.by_nodeid ? AskedSymlink(ctx) : ReadSymlinkFd(fd);
   if (g_calls.error == 0 && length > size) g_calls.error = ERANGE;
-  // The open, handle, statx, mount, open and readlink.
-  constexpr int kByNodeid = 6;
+  // The mount, open, statx and readlink.
+  constexpr int kByNodeid = 4;
   CheckTold(target.status(), g_calls.by_nodeid ? kByNodeid : 2);
   if (target.ok()) {
     Check(target->size() == length, "another-length");
@@ -116,13 +126,13 @@ void ProveStatFilesystem(Context &ctx) {
 void Prove() {
   XattrContext context;
   Given fd;
-  g_calls.by_nodeid = kCall == Call::kSync || kCall == Call::kReadSymlink;
+  g_calls.by_nodeid = kCall == Call::kSync || kCall == Call::kAskSymlink;
   switch (kCall) {
     case Call::kSync:
     case Call::kSyncFd:
       ProveSync(context.get(), fd.value);
       break;
-    case Call::kReadSymlink:
+    case Call::kAskSymlink:
     case Call::kReadSymlinkFd:
       ProveSymlinks(context.get(), fd.value);
       break;
