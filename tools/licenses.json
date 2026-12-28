@@ -7,6 +7,8 @@
     "@@fsgauntlet+": "PolyForm-Noncommercial-1.0.0",
     "@@fusewire+": "PolyForm-Noncommercial-1.0.0",
     "@@gloop+": "Apache-2.0",
+    "@@liburing+": "MIT",
+    "@@ringwork+": "PolyForm-Noncommercial-1.0.0",
     "@@googletest+": "BSD-3-Clause",
     "@@protobuf+": "BSD-3-Clause",
     "@@re2+": "BSD-3-Clause",

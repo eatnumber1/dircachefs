@@ -492,6 +492,16 @@ are prose: when a change touches one of those lines, add its row here.
 | `dcfs/dir_cache_fs.cc` | `ASSIGN_OR_RETURN(entry.attr, StatOf(reply));` | EntryForThisReply: StatOf fails only for a reply with no times (its RET_CHECK) or a time that TimespecFromTime refuses; both callers have looked that the row has times, or carry the probe's raw ones |
 | `dcfs/dir_cache_fs.cc` | `ASSIGN_OR_RETURN(keeps_bits, req.CallerHasCapFsetid(opts_.proc_dir));` | fails only on a request already replied to (its RET_CHECK), and Setattr has not replied yet; an unreadable /proc is the answer "no" |
 | `dcfs/dir_cache_fs.cc` | `ASSIGN_OR_RETURN(Mutation begun, BeginAttrChange(ctx_, id, xattrs));` | Ioctl's: `//tools/parser_proof:ioctl_set_flags_proof_test` proves that a flag change which cannot be recorded is not made (asked-before-phase-1), and the coverage build skips the proofs |
+| `dcfs/dir_cache_fs.cc` | `void Cancel(co::Operation & /*operation*/) override {}` | InlineIo has answered an operation before anything could cancel it |
+| `dcfs/dir_cache_fs.cc` | `co::Inbox &inbox() override { return inbox_.emplace(nullptr); }` | InlineIo's: only an Event or a pool asks for it, and no handler has one yet |
+| `dcfs/dir_cache_fs.cc` | `CO_ASSIGN_OR_RETURN(CachedAttr row, RequireAttr(id));` | ReadTarget's: `//tools/parser_proof:readlink_proof_test` proves that READLINK then answers an error and records nothing false |
+| `dcfs/dir_cache_fs.cc` | `CO_ASSIGN_OR_RETURN(ReplyAttr reply, FreshAttr(id, ReplyAttr{.attr = row}));` | as the row above |
+| `dcfs/dir_cache_fs.cc` | `if (!S_ISLNK(reply.attr.st.st_mode)) {` | the kernel sends READLINK for a symlink alone; the same proof has the object that is none |
+| `dcfs/dir_cache_fs.cc` | `co_return absl::InternalError(` | as the row above |
+| `dcfs/dir_cache_fs.cc` | `absl::StrCat("Readlink on non-symlink inode ", id));` | as the row above |
+| `dcfs/dir_cache_fs.cc` | `CO_ASSIGN_OR_RETURN(std::string target, co_await OffThread([this, id] {` | ReadTarget's: `//tools/parser_proof:readlink_proof_test` proves that READLINK then answers an error and records nothing false |
+| `dcfs/dir_cache_fs.cc` | `RET_CHECK(request.result().has_value());` | Readlink's: InlineIo leaves no operation waiting, so the request has ended when Start returns; `//tools/parser_proof:request_readlink_proof_test` proves it |
+| `dcfs/dir_cache_fs.cc` | `ASSIGN_OR_RETURN(std::string target, *std::move(request.result()));` | Readlink's: the errors of ReadTarget, as the rows above |
 | `tools/badges/badge_json_main.cc` | `if (absl::PrintF("%s", json) < 0 \|\| std::fflush(stdout) != 0) {` | the never-taken branch is a failed PrintF: the one short line stays in the buffer until the fflush, whose failure and success badge_json_test covers |
 | `dcfs/backing.cc` | `ASSIGN_OR_RETURN(bool maps, IdMapMaps(map, id));` | the propagation of IdMapMaps's error, which needs a malformed /proc/<tid>/uid_map that the kernel never writes, at a hard-coded path; IdMapMaps's own malformed-line case is tested directly (proc_status_test); the seam would be an injectable proc root (F846) |
 | `dcfs/clone_source.cc` | `ASSIGN_OR_RETURN(std::optional<std::string> maps,` | statmount(2) of a mount that the statmount just before it has answered for, and that dcfs holds open; the wrapper's own error is tested directly (TheKernelShowsAMountsMapsSince615) |

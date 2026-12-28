@@ -12,4 +12,6 @@ bedrock+
 fusewire+
 fusewire++http_file+linux_uapi_fuse_h
 gloop+
+liburing+
+ringwork+
 sqlite3+
