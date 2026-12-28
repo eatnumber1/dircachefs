@@ -1152,7 +1152,7 @@ start, or something?"
 Owner: dcfs-implementer, effort medium (the default touches 25.28b's
 bound and its model's Interval; check the model's comment still holds).
 
-## 26.42 Warn about FUSE request timeouts (russ, 2026-10-18; queued, M2)
+## 26.42 Warn about FUSE request timeouts (russ, 2026-10-18; done 2026-12-28)
 
 russ: "Maybe also LOG(WARNING) at startup if it's set."
 
@@ -1165,16 +1165,16 @@ russ: "Maybe also LOG(WARNING) at startup if it's set."
   `fs/fuse/sysctl.c:23-50`, registered under `fs/fuse` by
   `fuse_sysctl_register` (`fs/fuse/inode.c:2089`), range 0 to 65535, with
   the default 0 (`fs/fuse/req_timeout.c:21`, `:29`). They first appear in
-  the v6.19 tag (earliest tag containing them; the adding commit was not
-  pinned, and the step's author should pin it).
+  v6.15 (absent from v6.14's `fs/fuse/sysctl.c`; commit `0f6439f61a6e`).
 - If either is non-zero, LOG(WARNING) once at startup, naming the value and
   the risk: a timeout shorter than the disks' worst-case response (spin-up
   included) aborts dcfs mounts.
 - Start-only: the check runs at startup and nowhere else. No inotify watch
   and no reread (russ, 2026-10-18: "It's not worth an inotify watch just
-  to log a warning."); the README says the warning is checked at start.
-- README: warn that a value shorter than the disks' worst-case response
-  (spin-up included) aborts dcfs mounts; recommend leaving both unset.
+  to log a warning."); the manual says the warning is checked at start.
+- The manual ("Requirements"): warn that a value shorter than the disks'
+  worst-case response (spin-up included) aborts dcfs mounts; recommend leaving
+  both unset.
 - Test first: a guest test with the sysctl set gets the WARNING, and a
   guest test with both at 0 gets none.
 

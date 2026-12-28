@@ -273,6 +273,34 @@ void RaiseFileLimit() {
   }
 }
 
+// Warns if the kernel has a time limit on FUSE requests (Linux 6.15 and
+// later): it aborts a mount one of whose requests takes longer, and takes the
+// limit when it reads the answer to FUSE_INIT, though dcfs asks for none
+// (fs/fuse/inode.c:init_server_timeout, Linux v6.15). Looked at once: a later
+// change does not reach the mount. A kernel without the settings has no limit.
+// Read, not pinned: were it to change, the warning would be wrong or missing
+void WarnOfRequestTimeouts() {
+  std::vector<std::string> limits;
+  for (std::string_view name :
+       {"default_request_timeout", "max_request_timeout"}) {
+    std::string path = absl::StrCat("/proc/sys/fs/fuse/", name);
+    absl::StatusOr<std::string> value = ReadProcValue(path.c_str());
+    if (absl::IsNotFound(value.status())) continue;
+    if (!value.ok()) {
+      LOG(WARNING) << "could not read fs.fuse." << name << ": "
+                   << value.status();
+    } else if (*value != "0") {
+      limits.push_back(absl::StrCat("fs.fuse.", name, "=", *value));
+    }
+  }
+  if (limits.empty()) return;
+  LOG(WARNING) << "the kernel has a time limit on FUSE requests ("
+               << absl::StrJoin(limits, ", ")
+               << ", in seconds): it aborts the dcfs mount when a request "
+                  "takes longer, as one that waits for a disk to spin up can; "
+                  "set it to 0 and mount again";
+}
+
 // What the daemon reaches after its mount by descriptor, opened at startup
 // (docs/rules/design/fds-never-paths.md): its one /proc, this pid
 // namespace's (ProcDir::Open refuses any other), through which it
@@ -791,6 +819,8 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
   // start that cannot make it leaves nothing (russ, 2026-12-19, row F1630:
   // "We should fail to start if fusectl is not mounted").
   ASSIGN_OR_RETURN(FileDescriptor fusectl, MountFusectl());
+  // After that mount, which loads the fuse module: the settings are its.
+  WarnOfRequestTimeouts();
   ASSIGN_OR_RETURN(PreparedDaemon prepared,
                    PrepareDaemon(args, cache_db, options));
   // Held while the daemon runs: an umount of SOURCE's own mount then fails

@@ -260,6 +260,7 @@ GUEST_LIMITS = {
     "//test/qemu:forget_power_loss_test_btrfs": ("moderate", 30, 22.2, 33.7, "2026-12-26", "plain"),
     "//test/qemu:forget_power_loss_test_ext4": ("moderate", 30, 23.9, 36.0, "2026-12-26", "plain"),
     "//test/qemu:forget_power_loss_test_xfs": ("moderate", 30, 21.3, 34.0, "2026-12-26", "plain"),
+    "//test/qemu:fuse_request_timeout_test": ("short", 3, 4.7, 6.6, "2026-12-28", "plain"),
     "//test/qemu:guest_test": ("moderate", 147, 6.0, 30.4, "2026-12-19", "plain"),
     "//test/qemu:handle_open_test": ("short", 40, 4.9, 13.8, "2026-12-19", "asan"),
     "//test/qemu:handle_open_test_6_12": ("short", 40, 6.1, 15, "2026-12-19", "coverage"),

@@ -13938,6 +13938,28 @@ qemu_cc_test(
     ],
 )
 
+# A start on a kernel with a time limit on FUSE requests warns and serves.
+qemu_cc_test(
+    name = "fuse_request_timeout_test",
+    size = "small",
+    srcs = ["guest/fuse_request_timeout_test.cc"],
+    dcfs = True,
+    disks = [("vdb", "ext4", "320M")],
+    deps = [
+        ":dcfs_mount",
+        ":guest",
+        "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@bedrock//bedrock/testonly:files",
+        "@bedrock//bedrock/testonly:process",
+        "@absl//absl/cleanup",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # A name the host mounts on after dcfs started is neither removed nor moved by
 # a request through dcfs (formal/ident.tla, HostMountsKept): its requests run
 # in the host's mount namespace, not the clone's.
