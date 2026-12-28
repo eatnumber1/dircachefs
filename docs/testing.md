@@ -367,10 +367,10 @@ that day (`git grep -E '^\s*(TEST|TEST_F|TEST_P)\('`). They run in guests as
 binary (`test/qemu/wrapper_calls.bzl`). The tests of
 `DirCacheFS` are in a file and a target per subject
 (`dcfs/dir_cache_fs_*_test.cc`) over one fixture
-(`dcfs/testonly/dir_cache_fs_test_fixture.h`), and `dir_cache_fs_test.cc`
-is split by `--gtest_filter` into the trace, fault sweep, interrupt sweep,
-slope and crash-during-recovery targets in `dcfs/BUILD.bazel`; the same
-filters also split off `FailedRestoreTest`.
+(`dcfs/testonly/dir_cache_fs_test_fixture.h`). `--gtest_filter` splits
+`dir_cache_fs_sweep_test.cc` into the fault, crash and interrupt sweep targets
+in `dcfs/BUILD.bazel`, and makes the trace targets of the files that record
+traces.
 
 **Fakes, not mocks.** The project bans mocks
 ([fakes, not mocks](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/fakes-not-mocks.md)). Dependencies are
@@ -882,7 +882,7 @@ and never between a mutation's syscall and its phase 3, and to have a
 cancellation test. Built in Phase 22 (merged 2026-10-08; interruption points
 and the model's `InterruptBound`, step 22.5, 2026-10-18). Evidence:
 
-- **Unit harness** (`dcfs/dir_cache_fs_test.cc`, forged requests): the tests
+- **Unit harness** (`dcfs/dir_cache_fs_*test.cc`, forged requests): the tests
   named `*Interrupt*` (an interrupted lookup is answered; an interrupted
   listing keeps what it probed; one that is interrupted at each request comes to
   its end; a forged `FUSE_INTERRUPT` read by the real

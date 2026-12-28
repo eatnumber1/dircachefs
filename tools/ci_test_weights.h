@@ -41,7 +41,6 @@ inline constexpr std::pair<std::string_view, int> kTestSeconds[] = {
     {"//dcfs:dir_cache_fs_trace_a_test", 50},
     {"//dcfs:dir_cache_fs_trace_b_test", 34},
     {"//dcfs:dir_cache_fs_trace_c_test", 91},
-    {"//dcfs:dir_cache_fs_trace_d_test", 67},
     {"//dcfs:instruction_counts_test_uml", 22},
     {"//formal/spec_check:model_specs_test", 465},
     {"//formal/spec_check:spec_check_test", 28},

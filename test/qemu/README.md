@@ -1816,7 +1816,7 @@ in identical runs).
 
 What a request costs the daemon, in SQLite transactions and commits, is gated
 exactly, by case, in `dcfs/transaction_counts.txt`
-(`dcfs/dir_cache_fs_test.cc:TransactionCountTest`). The guests' totals are not:
+(`dcfs/dir_cache_fs_slope_test.cc:TransactionCountTest`). The guests' totals are not:
 they are the sum of those costs over the requests the kernel happens to send,
 and that stream varies between identical runs (2026-12-14, 10 runs of
 `fault_ace_mixed_test_ext4` and 12 of `fault_cache_test_ext4`,

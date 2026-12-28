@@ -2980,7 +2980,7 @@ point only where a short reply is possible, a listing with entries already built
 (a `READDIR`'s or `READDIRPLUS`'s "..", a `READDIRPLUS`'s entries after its
 first).
 
-`InterruptSweepTest` (`dcfs/dir_cache_fs_test.cc`, its own target) is the
+`InterruptSweepTest` (`dcfs/dir_cache_fs_sweep_test.cc`, its own target) is the
 bound in the code's own calls: each scenario's request (a lookup, its reply
 entry refreshed, a readdir of an uncached directory, an empty one and one of
 more than 64 KiB of names, a readdirplus with "."'s and an entry's
