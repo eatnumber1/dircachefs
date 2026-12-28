@@ -7,6 +7,7 @@ harness_xattr_calls.cc says what is proved.
 
 load(
     ":kernel_bitcode.bzl",
+    "COPY_TO_USER_EDITS",
     "DESCRIPTOR_EDITS",
     "ERROR_POINTER_EDITS",
     "GUARD_EDIT",
@@ -29,26 +30,11 @@ _SOURCES = [
     "arch/lkl/lib/string",
 ]
 
-# The caller's memory is the glue's: a copy to it is inlined here from 7.0 on.
-_EDITS = [
-    (
-        "include/linux/uaccess.h",
-        "s/return _(inline_)?copy_to_user\\(to, from, n\\);/" +
-        "return kernel_proof_copy_to_user(to, from, n);/",
-    ),
-    (
-        "include/linux/uaccess.h",
-        "s/^#include <linux\\/instrumented.h>/&\\n" +
-        "unsigned long kernel_proof_copy_to_user(void __user *to, " +
-        "const void *from, unsigned long length);/",
-    ),
-]
-
 def xattr_kernel(name, series, tarball, patch, plant = None):
     """kernel_bitcode of the calls on xattrs, for the release `series`."""
     kernel_bitcode(
         name = name,
-        edits = _EDITS + ERROR_POINTER_EDITS + DESCRIPTOR_EDITS +
+        edits = COPY_TO_USER_EDITS + ERROR_POINTER_EDITS + DESCRIPTOR_EDITS +
                 ([GUARD_EDIT] if series == "latest" else []),
         glue = "xattr_glue",
         glue_in = "fs",

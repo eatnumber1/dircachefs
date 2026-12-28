@@ -72,6 +72,21 @@ ERROR_POINTER_EDITS = [
     ),
 ]
 
+# The caller's memory is the glue's: a copy to it is inlined here from 7.0 on.
+COPY_TO_USER_EDITS = [
+    (
+        "include/linux/uaccess.h",
+        "s/return _(inline_)?copy_to_user\\(to, from, n\\);/" +
+        "return kernel_proof_copy_to_user(to, from, n);/",
+    ),
+    (
+        "include/linux/uaccess.h",
+        "s/^#include <linux\\/instrumented.h>/&\\n" +
+        "unsigned long kernel_proof_copy_to_user(void __user *to, " +
+        "const void *from, unsigned long length);/",
+    ),
+]
+
 # From 7.0 on: a guard that is given no lock notes with the number 1, in place
 # of a lock's address, that it holds, and asks whether that is an errno. Any
 # address does.
