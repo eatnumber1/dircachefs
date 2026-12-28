@@ -62,6 +62,8 @@ struct RemovalGhost {
   InodeId parent = 0;
   InodeId child = 0;
   bool is_dir = false;
+  // The uid of the one who asks.
+  uint32_t caller = 0;
   Backing backing;
   UnlinkChoice unlink;
   Database db;
@@ -74,6 +76,9 @@ struct RemovalGhost {
   // Whether any call but the reply and the drops failed, or answered less than
   // it could.
   bool failed = false;
+  // The errno of what ended the request before it changed anything, or that the
+  // syscall gave; 0 where nothing did.
+  int error = 0;
   // Whether the child's row went because its handle was found to reach nothing,
   // or another object (dcfs/backing.cc, ForgetStale), which says nothing of the
   // links.

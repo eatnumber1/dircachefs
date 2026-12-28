@@ -3,6 +3,7 @@
 // metadata cache, the backing filesystem, the caller and the reply. Each stub
 // is the contract of the function it is linked over: any answer that it may
 // give, failures included, and its change of the ghost (removal_ghost.h).
+#include <asm-generic/errno.h>
 #include <linux/stat.h>
 
 #include <array>
@@ -25,6 +26,7 @@
 #include "bedrock/credentials.h"
 #include "bedrock/fd.h"
 #include "bedrock/proof/crucible.h"
+#include "bedrock/status.h"
 #include "dcfs/backing.h"
 #include "dcfs/context.h"
 #include "dcfs/interruption_point.h"
@@ -140,6 +142,25 @@ bool Fails(const void *absl_nonnull name) {
   bool fails = Either(name);
   g_removal.failed = g_removal.failed || fails;
   return fails;
+}
+
+// Whether the request is before its phase 1, where a step that fails ends it.
+bool MayStillEnd() { return !g_removal.in_flight && !g_removal.backing.asked; }
+
+// `failed`, which the caller must be told of if it ends the request.
+absl::Status Told(absl::Status failed) {
+  if (MayStillEnd()) {
+    Check(g_removal.error == 0, "goes-on-after-a-failure");
+    g_removal.error = StatusToErrno(failed);
+  }
+  return failed;
+}
+
+// An error of phase 2, which the caller must be told of whatever fails after.
+absl::Status FailedSyscall() {
+  absl::Status failed = AnyErrno();
+  g_removal.error = StatusToErrno(failed);
+  return failed;
 }
 
 // A statement fails alone, or ends the transaction that it is in.
@@ -294,6 +315,7 @@ RawAttr AnyAttr(Context &, InodeId id) {
   if (of_child ? !g_removal.db.child_row
                : !g_removal.db.parent_row || Fails("no-row")) {
     raw.status = Inlined(kNoRow);
+    if (MayStillEnd()) g_removal.error = ESTALE;
   }
   // A read's failure too may end the transaction (SQLITE_IOERR, SQLITE_NOMEM:
   // sqlite3VdbeHalt, SQLite 3.53.4).
@@ -301,13 +323,18 @@ RawAttr AnyAttr(Context &, InodeId id) {
     absl::Status failed =
         g_removal.transactions > 0 ? FailedStatement() : AnyDatabaseError();
     raw.status = Inlined(failed);
+    if (MayStillEnd()) g_removal.error = StatusToErrno(failed);
   }
   return raw;
 }
 
 absl::StatusOr<SubvolumeRow> GetSubvolume(Context &, InodeId) {
   if (Fails("subvolume")) return AnyDatabaseError();
-  if (Either("no-subvolume")) return NoRow();
+  if (Either("no-subvolume")) {
+    // The stub's nodeid is a stale one.
+    if (MayStillEnd()) g_removal.error = ESTALE;
+    return NoRow();
+  }
   return SubvolumeRow{};
 }
 
@@ -332,7 +359,7 @@ RawLookup NameLookup(Context &, InodeId parent, std::string_view) {
   raw.value.id = 0;
   if (Fails("lookup")) {
     MayForget(parent);
-    raw.status = Inlined(AnyErrno());
+    raw.status = Inlined(Told(AnyErrno()));
     raw.value.kind = Kind::kUnknown;
     return raw;
   }
@@ -341,10 +368,13 @@ RawLookup NameLookup(Context &, InodeId parent, std::string_view) {
       g_removal.db.name = Kind::kNegative;
       Committed(false);
     }
+    if (MayStillEnd()) g_removal.error = ENOENT;
     raw.value.kind = Kind::kNegative;
     return raw;
   }
   if (Either("refused")) {
+    // As a mount point.
+    if (MayStillEnd()) g_removal.error = EBUSY;
     raw.value.kind = Kind::kRefused;
     raw.value.id = -1;
     return raw;
@@ -364,7 +394,7 @@ absl::StatusOr<Mutation> BeginMutation(Context &ctx,
                                        std::span<const InodeId> ids,
                                        Statements body, DirtyNeeds,
                                        std::span<const InodeId>) {
-  if (Fails("phase-1")) return AnyDatabaseError();
+  if (Fails("phase-1")) return Told(AnyDatabaseError());
   RETURN_IF_ERROR(body());
   g_removal.db.parent_dirty = true;
   g_removal.db.child_dirty = true;
@@ -423,8 +453,9 @@ absl::Status CheckInterrupted(Context &, InterruptionPoint) {
 // Phase 2. What the database says now is what a power cut leaves beside
 // whatever the syscall did. That this may do all that the kernel's unlinkat
 // does is proved (harness_unlink_step.cc).
-absl::Status UnlinkAt(Context &, const Credentials &, InodeId parent,
+absl::Status UnlinkAt(Context &, const Credentials &caller, InodeId parent,
                       std::string_view, int flags) {
+  Check(caller.uid == g_removal.caller, "unlink-caller");
   Check(parent == g_removal.parent, "unlink-parent");
   Check((flags != 0) == g_removal.is_dir, "unlink-flags");
   Check(g_removal.transactions == 0, "unlink-in-a-transaction");
@@ -433,12 +464,13 @@ absl::Status UnlinkAt(Context &, const Credentials &, InodeId parent,
   Check(!g_removal.db.parent.known && !g_removal.db.child.known,
         "unlink-attributes-cached");
   Check(!g_removal.backing.asked, "a-second-unlink");
+  Check(g_removal.error == 0, "goes-on-after-a-failure");
   g_removal.backing.asked = true;
   const UnlinkChoice &choice = g_removal.unlink;
   g_removal.failed = g_removal.failed || choice.not_opened || choice.fails;
   if (choice.not_opened) {
     MayForget(parent);
-    return AnyErrno();
+    return FailedSyscall();
   }
   g_removal.backing.removed = !choice.fails;
   if (g_removal.backing.removed || choice.changes_though_it_fails) {
@@ -449,7 +481,7 @@ absl::Status UnlinkAt(Context &, const Credentials &, InodeId parent,
   // A kill or a power cut now finds the syscall's work and the database as it
   // was before.
   CheckTheDatabaseIsTrue();
-  if (!g_removal.backing.removed) return AnyErrno();
+  if (!g_removal.backing.removed) return FailedSyscall();
   return absl::OkStatus();
 }
 
@@ -650,8 +682,9 @@ absl::Status DeleteInode(Context &, InodeId id,
 // NOLINTBEGIN(readability-convert-member-functions-to-static): members of a
 // class of dcfs's own.
 absl::StatusOr<Credentials> FuseRequest::Caller(const ProcDir &) const {
-  if (Fails("caller")) return AnyErrno();
-  return Credentials{.uid = 0, .gid = 0, .groups = {}, .capabilities = {}};
+  if (Fails("caller")) return Told(AnyErrno());
+  return Credentials{
+      .uid = g_removal.caller, .gid = 0, .groups = {}, .capabilities = {}};
 }
 
 // What the reply says is so when it is sent.
