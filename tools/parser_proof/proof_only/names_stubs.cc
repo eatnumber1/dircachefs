@@ -8,6 +8,7 @@
 // An NFS client may only rename a file that is open where its name is taken
 // (.nfsXXXX), and count its link still: here a name taken is a link less.
 
+#include <asm-generic/errno.h>
 // include-cleaner attributes struct iovec to this header, not <sys/uio.h>.
 #include <bits/types/struct_iovec.h>
 #include <linux/stat.h>
@@ -38,6 +39,7 @@
 #include "bedrock/fd.h"
 #include "bedrock/proof/crucible.h"
 #include "bedrock/sqlite.h"
+#include "bedrock/status.h"
 #include "dcfs/backing.h"
 #include "dcfs/context.h"
 #include "dcfs/interruption_point.h"
@@ -217,6 +219,28 @@ bool Fails(const void *absl_nonnull name) {
 absl::Status FailedStatement() {
   if (Either("ends-the-transaction")) g_names.ended = true;
   return AnyDatabaseError();
+}
+
+namespace {
+
+// Whether the request can end without a change of any name.
+bool MayStillEnd() { return !g_names.in_flight && !g_names.asked; }
+
+// It ends here, or goes on to what may end it otherwise.
+void TellsUnlessItGoesOn(int error) {
+  if (MayStillEnd()) g_names.error = error;
+}
+
+}  // namespace
+
+absl::Status Told(absl::Status failed) {
+  TellsUnlessItGoesOn(StatusToErrno(failed));
+  return failed;
+}
+absl::Status RefusedSyscall() {
+  absl::Status failed = AnyErrno();
+  g_names.error = StatusToErrno(failed);
+  return failed;
 }
 
 void CheckMayRun() { Check(!g_names.ended, "statement-after-the-end"); }
@@ -442,20 +466,24 @@ RawAttr AnyAttr(Context &, InodeId id) {
   raw.value.st.st_mode = StatxOf(id).stx_mode;
   if (!row.present) {
     raw.status = Inlined(kNoRow);
+    TellsUnlessItGoesOn(ESTALE);
   }
   // A read's failure too may end the transaction (SQLITE_IOERR, SQLITE_NOMEM:
   // sqlite3VdbeHalt, SQLite 3.53.4).
   if (Fails("getattr")) {
     absl::Status failed =
         g_names.transactions > 0 ? FailedStatement() : AnyDatabaseError();
-    raw.status = Inlined(failed);
+    raw.status = Inlined(Told(failed));
   }
   return raw;
 }
 
 absl::StatusOr<SubvolumeRow> GetSubvolume(Context &, InodeId) {
   if (Either("subvolume")) return AnyDatabaseError();
-  if (Either("no-subvolume")) return NoRow();
+  if (Either("no-subvolume")) {
+    TellsUnlessItGoesOn(ESTALE);
+    return NoRow();
+  }
   return SubvolumeRow{};
 }
 
@@ -535,10 +563,15 @@ RawLookup AnyLookup(Context &, InodeId parent, std::string_view name) {
   raw.value.id = holds;
   if (Either("lookup")) {
     MayForget(parent);
-    raw.status = Inlined(AnyErrno());
+    raw.status = Inlined(Told(AnyErrno()));
     return raw;
   }
-  if (holds == 0) return raw;
+  if (holds == 0) {
+    bool needed = at == 0 || (g_names.flags & RENAME_EXCHANGE) != 0;
+    if (needed) TellsUnlessItGoesOn(ENOENT);
+    g_names.found_absent = g_names.asked;
+    return raw;
+  }
   // A refusal before the syscall, or none, is the run's (names_ghost.h).
   bool refused = g_names.asked && Either("refused-again");
   if (!g_names.asked && g_names.ends_at_a_lookup) {
@@ -546,8 +579,9 @@ RawLookup AnyLookup(Context &, InodeId parent, std::string_view name) {
     Assume(refused || (at == 0 && !g_names.one_name));
   }
   if (refused) {
+    TellsUnlessItGoesOn(EXDEV);
     raw.value.kind = Kind::kRefused;
-    raw.value.id = -1;
+    raw.value.id = kBoundary;
   }
   return raw;
 }
@@ -559,8 +593,9 @@ absl::StatusOr<Mutation> BeginMutation(Context &ctx,
                                        std::span<const InodeId> crossing) {
   Check(crossing.empty(), "phase-1-crosses");
   Check(g_names.transactions == 0, "phase-1-in-a-transaction");
-  if (Fails("phase-1")) return AnyDatabaseError();
-  RETURN_IF_ERROR(body());
+  if (Fails("phase-1")) return Told(AnyDatabaseError());
+  absl::Status marked = body();
+  if (!marked.ok()) return Told(marked);
   Mutation mutation(&ctx);
   for (InodeId id : ids) {
     // One that is named twice is never the mutation's own (Mutation::Owns).
@@ -581,7 +616,7 @@ absl::StatusOr<Mutation> BeginMutation(Context &ctx,
     g_names.db.dirty_rows[at] = {.dirty = true};
   }
   Committed(!all_on_disk);
-  g_names.in_flight = true;
+  g_names.begun = g_names.in_flight = true;
   CheckTheNamesAreTrue();
   return mutation;
 }
@@ -682,9 +717,14 @@ absl::Status Opened(InodeId directory, bool fails) {
   bool there = g_names.db.rows[Place(directory)].present;
   if (there && !fails) return absl::OkStatus();
   g_names.open_refused = true;
-  if (!there) return NoRow();
+  if (!there) {
+    // The row was there when the request began (RequireAttr). (dcfs tells this
+    // as ENOENT, not as ESTALE: row F3270.)
+    g_names.error = ENOENT;
+    return NoRow();
+  }
   MayForget(directory);
-  return AnyErrno();
+  return RefusedSyscall();
 }
 
 // The object at kDestination has lost a name.
@@ -734,7 +774,7 @@ absl::Status LinkAt(Context &, const Credentials &, InodeId src,
     ++linked.links;
   }
   CheckTheNamesAreTrue();
-  if (!g_names.done) return AnyErrno();
+  if (!g_names.done) return RefusedSyscall();
   return absl::OkStatus();
 }
 absl::Status RenameAt(Context &, const Credentials &, InodeId parent,
@@ -765,7 +805,7 @@ absl::Status RenameAt(Context &, const Credentials &, InodeId parent,
     ExchangeOrMove(flags);
   }
   CheckTheNamesAreTrue();
-  if (!g_names.done) return AnyErrno();
+  if (!g_names.done) return RefusedSyscall();
   return absl::OkStatus();
 }
 
@@ -1082,7 +1122,7 @@ absl::Status DeleteInode(Context &, InodeId id,
 // NOLINTBEGIN(readability-convert-member-functions-to-static): members of a
 // class of dcfs's own.
 absl::StatusOr<Credentials> FuseRequest::Caller(const ProcDir &) const {
-  if (Either("caller")) return AnyErrno();
+  if (Either("caller")) return Told(AnyErrno());
   return Credentials{
       .uid = g_names.caller, .gid = 0, .groups = {}, .capabilities = {}};
 }

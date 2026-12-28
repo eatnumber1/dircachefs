@@ -61,7 +61,7 @@ absl::Status AccessAs(Context &, const Credentials &, InodeId id, int,
   Check(id == kIds[g_names.directory[0]], "access-inode");
   if (Either("access")) {
     MayForget(id);
-    return AnyErrno();
+    return Told(AnyErrno());
   }
   return absl::OkStatus();
 }

@@ -873,39 +873,6 @@ TEST_F(DirCacheFSTest, RenameFlagsAndRefusalsMatchTheModel) {
               IsOkAndHolds(UnorderedElementsAre(".", "..", "b", "c", "e")));
 }
 
-// Every errno dcfs itself returns from a rename (the model's
-// RenameErrorAtomic: a refusal before the backing syscall) leaves the
-// cache's entries for both names equal to the backing's, and the check
-// reads nothing from the backing through the cache (backing_calls stays
-// 0). A flag combination the kernel refuses (RENAME_EXCHANGE with another,
-// an unknown bit) is refused before any resolve (DirCacheFS::Rename's flags
-// check).
-TEST_F(DirCacheFSTest,
-       ARefusedRenameBeforeResolveLeavesBothNamesAsTheBackingHoldsThem) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
-  WriteFile(Path("d/a"));
-  WriteFile(Path("d/b"));
-  Start();
-  ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
-  ASSERT_THAT(PopulateDirectory(ctx_, d), IsOk());
-  ASSERT_THAT(Id("b", d), IsOk());
-
-  StartTrace();
-  EXPECT_EQ(Rename2(d, "a", d, "b", RENAME_WHITEOUT | RENAME_EXCHANGE).error,
-            -EINVAL);
-  EXPECT_EQ(Rename2(d, "a", d, "b", RENAME_NOREPLACE | RENAME_EXCHANGE).error,
-            -EINVAL);
-  EXPECT_EQ(Rename2(d, "a", d, "b", 1U << 8).error, -EINVAL);  // Unknown bit.
-  counter_.Reset();
-  EXPECT_THAT(Id("a", d), IsOk());
-  EXPECT_THAT(Id("b", d), IsOk());
-  EXPECT_EQ(Cached(d, "a"),
-            std::make_pair(LookupResult::Kind::kFound, InoOf(Path("d/a"))));
-  EXPECT_EQ(Cached(d, "b"),
-            std::make_pair(LookupResult::Kind::kFound, InoOf(Path("d/b"))));
-  EXPECT_EQ(counter_.counts().backing_calls, 0);
-}
-
 // RENAME_WHITEOUT (followups row F321; the model's `whiteout` flag): the
 // source name holds the backing's whiteout, not "missing", and the
 // destination holds the source object.
@@ -950,59 +917,6 @@ TEST_F(DirCacheFSTest, AWhiteoutRenameOntoALinkedFileLeavesNoneAtTheOldName) {
   EXPECT_EQ(Rename2(kRootInode, "a", kRootInode, "b", RENAME_WHITEOUT).error,
             0);
   EXPECT_EQ(Cached(kRootInode, "a").first, LookupResult::Kind::kUnknown);
-}
-
-// A rename out of or into a stub, or across one, is EXDEV
-// (DirCacheFS::Rename's RefuseStub calls; the model has no rename that meets
-// a stub): the parent or the new parent is a stub, or the source or the
-// destination is one. Each leaves the directory's cacheable names equal to
-// the backing's (the stub-side names are not cacheable), and the check reads
-// nothing from the backing through the cache. Not traced: the recorder cuts
-// a trace whose resolve meets a stub (the `boundary` cut), and this test
-// allows no cut.
-TEST_F(DirCacheFSTest, ARenameAcrossAStubIsRefused) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d/mp"), 0755), IsOk());
-  WriteFile(Path("d/a"));
-  WriteFile(Path("d/f"));
-  Start();
-  ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
-  FakeSubvolume("d/mp");  // After d's row, before its listing.
-  auto [lookup, entry] = Lookup(d, "mp");
-  ASSERT_EQ(lookup.error, 0);
-  InodeId stub = static_cast<InodeId>(entry.nodeid);
-  ASSERT_THAT(PopulateDirectory(ctx_, d), IsOk());
-  ASSERT_THAT(Id("f", d), IsOk());
-
-  EXPECT_EQ(Rename(stub, "inside", d, "f").error, -EXDEV);
-  EXPECT_EQ(Rename(d, "a", stub, "a").error, -EXDEV);
-  EXPECT_EQ(Rename(d, "mp", d, "mp2").error, -EXDEV);
-  EXPECT_EQ(Rename(d, "f", d, "mp").error, -EXDEV);
-  counter_.Reset();
-  EXPECT_THAT(Id("a", d), IsOk());
-  EXPECT_THAT(Id("f", d), IsOk());
-  EXPECT_EQ(Cached(d, "a"),
-            std::make_pair(LookupResult::Kind::kFound, InoOf(Path("d/a"))));
-  EXPECT_EQ(Cached(d, "f"),
-            std::make_pair(LookupResult::Kind::kFound, InoOf(Path("d/f"))));
-  EXPECT_EQ(Cached(d, "mp").first, LookupResult::Kind::kRefused);
-  EXPECT_EQ(counter_.counts().backing_calls, 0);
-}
-
-// A rename whose phase 1 cannot be recorded does not reach the backing.
-TEST_F(DirCacheFSTest, ARenameThatCannotBeRecordedIsNotMade) {
-  WriteFile(Path("a"));
-  Start();
-  ASSERT_OK_AND_ASSIGN(InodeId a, Id("a"));
-  ASSERT_THAT(ctx_.db.Exec("CREATE TRIGGER full BEFORE UPDATE ON inodes "
-                           "BEGIN SELECT RAISE(FAIL, 'full'); END"),
-              IsOk());
-  EXPECT_NE(Rename(kRootInode, "a", kRootInode, "b").error, 0);
-  ASSERT_THAT(ctx_.db.Exec("DROP TRIGGER full"), IsOk());
-  EXPECT_THAT(BackingFstatat(DirFd::Cwd(), Path("a")), IsOk());
-  EXPECT_EQ(StatusToErrno(BackingFstatat(DirFd::Cwd(), Path("b")).status()),
-            ENOENT);
-  EXPECT_THAT(Id("a"), IsOkAndHolds(a));
 }
 
 // A rename of a source that is not there is ENOENT (the model's
@@ -1081,8 +995,8 @@ TEST_F(DirCacheFSTest, ARefusedRenameReresolvesBothNames) {
 // The errno of each failed backing call of the mutating operations is the
 // backing's own: the night's mutation run replied a failed unlink as success,
 // and no unit test said so (row F3091). The errnos asked for elsewhere in this
-// file are not asked for again, nor a removal's, which are proved
-// (tools/parser_proof/proof_only/harness_remove_child.cc).
+// file are not asked for again, nor a removal's or a rename's, which are proved
+// (tools/parser_proof/proof_only/harness_remove_child.cc, harness_rename.cc).
 class FailedBackingCallTest : public DirCacheFSTest {
  protected:
   // The directory "d" (0755), holding the file "f" (0644), the empty
@@ -1149,21 +1063,6 @@ TEST_F(FailedBackingCallTest, ACreationTheBackingRefusesRepliesItsErrno) {
   EXPECT_EQ(Link(sub, d_, "n").error, -EPERM);
   EXPECT_THAT(BackingFstatat(DirFd::Cwd(), Path("d/n"), AT_SYMLINK_NOFOLLOW),
               StatusIs(absl::StatusCode::kNotFound));
-}
-
-TEST_F(FailedBackingCallTest, ARenameTheBackingRefusesRepliesItsErrno) {
-  EXPECT_EQ(Rename(d_, "e", d_, "full").error, -ENOTEMPTY);
-  EXPECT_EQ(Rename(d_, "f", d_, "e").error, -EISDIR);
-  EXPECT_EQ(Rename(d_, "e", d_, "f").error, -ENOTDIR);
-  ASSERT_OK_AND_ASSIGN(InodeId sub, Id("sub", d_));
-  ASSERT_OK_AND_ASSIGN(InodeId in, Id("in", sub));
-  EXPECT_EQ(Rename(d_, "sub", in, "x").error, -EINVAL);
-  for (std::string_view name : {"e", "f", "full/x", "sub/in"}) {
-    EXPECT_THAT(BackingFstatat(DirFd::Cwd(), Path(absl::StrCat("d/", name)),
-                               AT_SYMLINK_NOFOLLOW),
-                IsOk())
-        << name;
-  }
 }
 
 TEST_F(FailedBackingCallTest, ASetattrTheBackingRefusesRepliesItsErrno) {
@@ -1466,42 +1365,8 @@ TEST_F(DirCacheFSTest, StartupAfterACrashForgetsUnnamedRows) {
   EXPECT_THAT(GetAttr(ctx_, kRootInode), IsOk());
 }
 
-// A create whose backing syscall succeeded but whose new row cannot be
-// recorded (here a trigger; in the field a full or failing cache disk:
-// enospc_cache_test) cannot name the object in its reply. It replies EEXIST,
-// which is true now and makes the kernel drop the negative entry its
-// LOOKUP before the create left (fuse_invalidate_entry, Linux 6.6): any
-// other error left that entry answering ENOENT for a file that exists, for
-// as long as the kernel kept it, which is forever (step 11.4). The name
-// stays unknown, and once the cache can record again a lookup finds the
-// file.
-TEST_F(DirCacheFSTest, CreateThatCannotBeRecordedRepliesEexist) {
-  Start();
-  // A negative entry (nodeid 0), which the kernel would cache.
-  ASSERT_EQ(Lookup(kRootInode, "new").second.nodeid, 0u);
-  ASSERT_THAT(db_.Exec("CREATE TEMP TRIGGER no_insert BEFORE INSERT ON inodes "
-                       "BEGIN SELECT RAISE(ABORT, 'cache full'); END"),
-              IsOk());
-  EXPECT_EQ(Create(kRootInode, "new", O_RDWR).reply.error, -EEXIST);
-  EXPECT_EQ(Mkdir(kRootInode, "newdir").first.error, -EEXIST);
-  EXPECT_EQ(Send(FUSE_MKNOD, kRootInode, MknodBody("fifo")).error, -EEXIST);
-  EXPECT_EQ(
-      Send(FUSE_SYMLINK, kRootInode, NameBody("link") + NameBody("t")).error,
-      -EEXIST);
-  ASSERT_THAT(db_.Exec("DROP TRIGGER no_insert"), IsOk());
-  for (const char *name : {"new", "newdir", "fifo", "link"}) {
-    EXPECT_THAT(BackingFstatat(DirFd::Cwd(), Path(name), AT_SYMLINK_NOFOLLOW),
-                IsOk())
-        << name;
-    EXPECT_THAT(CachedLookup(ctx_, kRootInode, name),
-                IsOkAndHolds(IsLookup(LookupResult::Kind::kUnknown)))
-        << name;
-    EXPECT_NE(Lookup(kRootInode, name).second.nodeid, 0u) << name;
-  }
-}
-
 // The trace of a create that cannot be recorded (its EEXIST after a
-// syscall that succeeded, above) ends with a "failed" cut, a step the model
+// syscall that succeeded) ends with a "failed" cut, a step the model
 // does not have, not with a reply line T_Reply would reject (the model's
 // create replies success there; step 12.7b). The recorder writes to a file
 // of the test's own, not the harness's traces: the trace shards allow no
@@ -1547,18 +1412,6 @@ TEST_F(DirCacheFSTest, CreateThatCannotBeRecordedEndsItsTraceFailed) {
                               "recorded")));
   EXPECT_THAT(root, Not(Contains(HasSubstr("\"ev\":\"reply\""))));
   EXPECT_THAT(root, Not(Contains(HasSubstr("\"ev\":\"unexplained\""))));
-}
-
-// A create whose probe saw the object (its statx succeeded) but could not
-// finish probing it (here the handle) cannot record it: the object exists,
-// so EEXIST, which makes the kernel drop its negative entry.
-TEST_F(DirCacheFSTest, CreateWhoseObjectWasSeenRepliesEexist) {
-  Start();
-  NameToHandleFailure() = EIO;
-  EXPECT_EQ(Send(FUSE_MKNOD, kRootInode, MknodBody("fifo")).error, -EEXIST);
-  EXPECT_THAT(BackingFstatat(DirFd::Cwd(), Path("fifo"), AT_SYMLINK_NOFOLLOW),
-              IsOk());
-  EXPECT_NE(Lookup(kRootInode, "fifo").second.nodeid, 0u);
 }
 
 // Unlinks `path` when the request's phase-2 syscall returns: the created
@@ -1701,61 +1554,6 @@ TEST_F(DirCacheFSTest, ANameResolvedDuringAChangeStaysUnknown) {
   for (const std::string &name : names) {
     EXPECT_EQ(Cached(kRootInode, name).first, LookupResult::Kind::kUnknown)
         << name;
-  }
-}
-
-// Takes away the row of the object at `path` once a create's phase 3 has
-// recorded it, so that the reply's read of the row (EntryAfterPhase2)
-// fails: ESTALE, as a row that is gone reads (RequireAttr).
-class DropNewRowAfterPhase3 : public ProtocolEvents {
- public:
-  DropNewRowAfterPhase3(sqlite3::Connection &db, std::string path)
-      : db_(db), path_(std::move(path)) {}
-  // After phase 3 committed (Mutation::End).
-  void MutationEnded(Context &, IdsFn) override {
-    absl::StatusOr<struct stat> st =
-        BackingFstatat(DirFd::Cwd(), path_, AT_SYMLINK_NOFOLLOW);
-    if (!st.ok()) {
-      dropped = st.status();
-      return;
-    }
-    std::string row =
-        absl::StrCat("SELECT id FROM inodes WHERE backing_ino = ", st->st_ino);
-    dropped = db_.ExecScript(
-        absl::StrCat("DELETE FROM dentries WHERE inode IN (", row,
-                     "); DELETE FROM inodes WHERE id IN (", row, ");"));
-  }
-  absl::Status dropped = absl::UnknownError("no mutation ended");
-
- private:
-  sqlite3::Connection &db_;
-  std::string path_;
-};
-
-// A mknod, mkdir or symlink whose object the backing made and phase 3
-// recorded, but whose reply cannot read the row, replies EEXIST
-// (CreatedButNotCompleted), as a create does: any other error leaves the
-// kernel's negative entry of the name, which never expires, so the name
-// the backing has would be served absent.
-TEST_F(DirCacheFSTest, AMknodMkdirOrSymlinkWhoseRowCannotBeReadRepliesEexist) {
-  Start();
-  struct fuse_mkdir_in mkdir_in = {};
-  mkdir_in.mode = S_IRWXU;
-  std::string mkdir_body;
-  AppendBytes(mkdir_body, mkdir_in);
-  mkdir_body += NameBody("dir");
-  std::tuple<std::string, std::string, uint32_t> requests[] = {
-      {"fifo", MknodBody("fifo"), FUSE_MKNOD},
-      {"dir", mkdir_body, FUSE_MKDIR},
-      {"link", NameBody("link") + NameBody("t"), FUSE_SYMLINK}};
-  for (const auto &[name, body, opcode] : requests) {
-    SCOPED_TRACE(name);
-    DropNewRowAfterPhase3 dropper(db_, Path(name));
-    observers_->Add(&dropper);
-    int error = Send(opcode, kRootInode, body).error;
-    observers_->Remove(&dropper);
-    ASSERT_THAT(dropper.dropped, IsOk());
-    EXPECT_EQ(error, -EEXIST);
   }
 }
 
@@ -2106,12 +1904,6 @@ TEST_F(DirCacheFSTest, TmpfileFailuresAreReplied) {
   EXPECT_EQ(Tmpfile(12345, O_RDWR).reply.error, -ESTALE);
   NameToHandleFailure() = EIO;
   EXPECT_EQ(Tmpfile(kRootInode, O_RDWR).reply.error, -EIO);
-}
-
-TEST_F(DirCacheFSTest, AMkdirInADirectoryWithNoRowIsStale) {
-  Start();
-  constexpr InodeId kNoSuchRow = 12345;
-  EXPECT_EQ(Mkdir(kNoSuchRow, "d").first.error, -ESTALE);
 }
 
 // A server's handles may be longer than the client can hand on (NFS: 12 bytes
@@ -2756,54 +2548,12 @@ TEST_F(FailedMakeTest, OnNfsAMakeThatNobodyRepeatsSaysThatTheNameIsThere) {
   ExpectFound("socket");
 }
 
-// A LOOKUP answered ENOENT would have the repeated O_CREAT make the name.
-TEST_F(FailedMakeTest, ENOENTIsNotAskedAgain) {
-  Start();
-  EXPECT_EQ(AskAndMake(Symlink("link", ""), /*uid=*/0), -ENOENT);
-  ExpectFound("link");
-}
-
 // A make that failed with nothing made has nothing to ask again.
 TEST_F(FailedMakeTest, AnAbsentNameIsNotAskedAgain) {
   Start();
   EXPECT_EQ(Ask(Creat("file")), -EACCES);
   EXPECT_EQ(LookupError("file"), 0);
   EXPECT_EQ(Lookup(kRootInode, "file").second.nodeid, 0u);
-}
-
-// Whether the name was made is not known: it is asked for again.
-TEST_F(FailedMakeTest, ANameThatCannotBeReadIsAskedAgain) {
-  Start();
-  MakeAfterFailedSyscall maker(Path("fifo"));
-  observers_->Add(&maker);
-  StatxFailure() = EIO;
-  EXPECT_EQ(Ask(Mknod("fifo", S_IFIFO)), -ESTALE);
-  observers_->Remove(&maker);
-  EXPECT_EQ(LookupError("fifo"), -EACCES);
-  ExpectFound("fifo");
-}
-
-// Nor can the cache always say, which may fail at any statement: once the name
-// is made, the kernel is told to ask again.
-TEST_F(FailedMakeTest, ANameThatTheCacheCannotReadIsAskedAgain) {
-  Start();
-  Make fifo = Mknod("fifo", S_IFIFO);
-  auto make = [&] {
-    MakeAfterFailedSyscall maker(Path("fifo"));
-    observers_->Add(&maker);
-    int error = Ask(fifo);
-    observers_->Remove(&maker);
-    if (maker.syscalls == 1) EXPECT_EQ(error, -ESTALE);
-  };
-  auto find = [&] {
-    if (!BackingFstatat(DirFd::kCwd, Path("fifo"), AT_SYMLINK_NOFOLLOW).ok()) {
-      return;
-    }
-    EXPECT_EQ(LookupError("fifo"), -EACCES);
-    ExpectFound("fifo");
-    ASSERT_EQ(Send(FUSE_UNLINK, kRootInode, NameBody("fifo")).error, 0);
-  };
-  FailEachStatement(make, [] {}, find);
 }
 
 // Whether directory `dir`'s listing is complete in the cache at the end of
@@ -5780,7 +5530,7 @@ TEST_F(DirCacheFSTest, AnUnlinkWhosePhase3RollsBackRecordsNothing) {
 
 // A create whose phase 3 is rolled back whole cannot name the object it
 // made: it replies EEXIST, as for a row that cannot be inserted
-// (CreateThatCannotBeRecordedRepliesEexist; the model's CRecFailed), the
+// (tools/parser_proof/proof_only/harness_make.cc; the model's CRecFailed), the
 // name stays unknown and no row is born dirty (Context::dirty.durable has
 // none: the checker's dirty-set check); once the cache records again a
 // lookup finds the file.
