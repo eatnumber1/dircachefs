@@ -117,9 +117,13 @@ inline void AnObjectToRead(const ReadCase &c, mode_t type, bool may_ask) {
 class AskedRequest {
  public:
   explicit AskedRequest(const ReadCase &c)
-      : id_(c.object == Object::kStub ? kStub : kRequestInode) {
+      : AskedRequest(c.object == Object::kStub ? kStub : kRequestInode,
+                     c.caller) {}
+  AskedRequest(InodeId id, uid_t caller) : id_(id) {
     new (&request_.value) FuseRequest(
-        NoSink(), DecodedRequest{.header = {.uid = c.caller}, .body = {}});
+        NoSink(), DecodedRequest{.header = {.nodeid = static_cast<uint64_t>(id),
+                                            .uid = caller},
+                                 .body = {}});
   }
   Context &ctx() { return context_.get(); }
   DirCacheFS &fs() {

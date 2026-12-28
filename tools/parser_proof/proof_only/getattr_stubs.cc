@@ -5,7 +5,6 @@
 // for, fails if the ghost (getattr_ghost.h) says so, and else answers of the
 // ghost's object. That RefreshAttrs keeps its contract is proved beside
 // (harness_refresh_attrs.cc, of the same read by descriptor).
-#include <bits/types/struct_iovec.h>
 #include <linux/stat.h>
 #include <sys/stat.h>
 #include <sys/sysmacros.h>
@@ -15,11 +14,9 @@
 #include <cstdint>
 #include <ctime>
 #include <optional>
-#include <span>
 #include <string>
 #include <string_view>
 
-#include "absl/base/no_destructor.h"
 #include "absl/base/nullability.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
@@ -36,7 +33,6 @@
 #include "tools/parser_proof/getattr_ghost.h"
 #include "tools/parser_proof/io_ghost.h"
 #include "tools/parser_proof/proof_only/raw_answer.h"
-#include "tools/parser_proof/xattr_read_ghost.h"
 #include "tools/parser_proof/xattr_request_ghost.h"
 
 namespace dcfs {
@@ -135,21 +131,7 @@ struct {
 int g_held_fd = kGetattrHeldFd;
 constexpr signed char kFull = 1;
 
-// The kernel's side, which no reply here reaches.
-class Unwritten final : public ReplySink {
- public:
-  absl::Status Write(std::span<const struct iovec>) override {
-    Check(false, "written");
-    return absl::OkStatus();
-  }
-};
-
 }  // namespace
-
-ReplySink &NoSink() {
-  static absl::NoDestructor<Unwritten> sink;
-  return *sink;
-}
 
 // NOLINTBEGIN(misc-use-internal-linkage): the linker resolves the names that
 // are given by `__asm__`.

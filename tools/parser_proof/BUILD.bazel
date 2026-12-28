@@ -9229,6 +9229,21 @@ cc_library(
     hdrs = ["getattr_ghost.h"],
 )
 
+# (Of a request whose reply is a stub.)
+cc_library(
+    name = "no_sink",
+    srcs = ["proof_only/no_sink.cc"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":io_ghost",
+        ":xattr_read_ghost",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/status",
+        "@fusewire//fusewire:fuse_request",
+    ],
+    alwayslink = True,
+)
+
 cc_library(
     name = "getattr_stubs",
     srcs = [
@@ -9240,13 +9255,11 @@ cc_library(
         ":getattr_ghost",
         ":io_ghost",
         ":raw_answer",
-        ":xattr_read_ghost",
         ":xattr_request_ghost",
         "//dcfs:backing",
         "//dcfs:context",
         "//dcfs:metadata_cache",
         "//dcfs:written_files",
-        "@absl//absl/base:no_destructor",
         "@absl//absl/base:nullability",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
@@ -9573,6 +9586,7 @@ call_proof(
     stubs = [
         "@bedrock//bedrock/proof:log_stubs",
         ":getattr_stubs",
+        ":no_sink",
         ":no_sqlite_stubs",
         ":small_table_stub",
     ],
@@ -9585,6 +9599,417 @@ call_proof(
         "//dcfs:file_holds",
         "//dcfs:written_files",
         "@absl//absl/time",
+        "@bedrock//bedrock:status",
+    ],
+)
+
+cc_library(
+    name = "lookup_ghost",
+    hdrs = ["lookup_ghost.h"],
+    deps = ["//dcfs:metadata_cache"],
+)
+
+cc_library(
+    name = "lookup_stubs",
+    srcs = [
+        "proof_only/lookup_stubs.cc",
+        "proof_only/runtime_stubs.cc",
+    ],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":cleared",
+        ":io_ghost",
+        ":lookup_ghost",
+        ":raw_answer",
+        ":xattr_context",
+        ":xattr_request_ghost",
+        "//dcfs:backing",
+        "//dcfs:context",
+        "//dcfs:interruption_point",
+        "//dcfs:metadata_cache",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/time",
+        "@bedrock//bedrock:status",
+        "@fusewire//fusewire:fuse_request",
+        "@fusewire//fusewire:fuse_wire",
+        "@fusewire//fusewire:proc_dir",
+    ],
+    alwayslink = True,
+)
+
+# The shorter of an entry's own timeout and another (std::min) is copied onto
+# itself, which LLVM's memcpy allows and crux refuses: a memmove is the same.
+# (It would hide a copy onto a part of itself, which no copy of an object is.)
+TIMEOUT_COPY_REWRITE = [(
+    "@llvm\\.memcpy\\.p0\\.p0\\.i64\\((.*), i64 12, ",
+    "@llvm.memmove.p0.p0.i64(\\1, i64 12, ",
+)]
+
+LOOKUP_NOT_INLINED = [
+    ("_ZN4dcfs10DirCacheFS10RefuseStubERNS_11FuseRequestElNSt3__117basic_stri" +
+     "ng_viewIcNS3_11char_traitsIcEEEEi"),
+    "_ZN4dcfs10DirCacheFS11AskAsCallerERNS_11FuseRequestEli",
+    "_ZN4dcfs10DirCacheFS11CountLookupEl",
+    "_ZN4dcfs10DirCacheFS12NoteLifetimeElNS_12LifetimeStepEm",
+    "_ZN4dcfs10DirCacheFS14SubvolumeEntryEl",
+    "_ZN4dcfs10DirCacheFS16SettleReinstatedEv",
+    "_ZN4dcfs10DirCacheFS17SettlePlaceholderEl",
+    "_ZN4dcfs10DirCacheFS21KernelSearchesRightlyEl",
+    "_ZN4dcfs10DirCacheFS8EntryForElNSt3__18optionalINS_17InterruptionPointEEE",
+    ("_ZNK4dcfs13LifetimeTableIN7bedrock14FileDescriptorENS_10CachedAttrEE7Co" +
+     "untedEl"),
+]
+
+call_proof(
+    name = "request_lookup",
+    src = "dir_cache_fs.cc",
+    # (The names of the mountpoints are a B-tree.)
+    asserts = False,
+    last = [":exact_memory_stubs"],
+    not_inlined = LOOKUP_NOT_INLINED,
+    plants = [
+        (
+            "a_walk_not_asked_about",
+            "not-asked",
+            "  if (req.caller_uid() == 0 || " +
+            "KernelSearchesRightly(dir)) return false;\n",
+            "  if (req.caller_uid() != 0 || " +
+            "KernelSearchesRightly(dir)) return false;\n",
+        ),
+        (
+            "root_asked_about",
+            "asked-for-root",
+            "  if (req.caller_uid() == 0 || " +
+            "KernelSearchesRightly(dir)) return false;\n",
+            "  if (KernelSearchesRightly(dir)) return false;\n",
+        ),
+        (
+            "an_interruption_as_no_memory",
+            "answer",
+            "  if (error == EINTR || error == ESTALE) return asked;\n",
+            "  if (error == ESTALE) return asked;\n",
+        ),
+        (
+            "a_held_one_unmounted",
+            "answer",
+            "  if (!may_be_held) return asked;\n",
+            "  if (!may_be_held || error != 0) return asked;\n",
+        ),
+        (
+            "one_not_held_as_no_memory",
+            "answer",
+            "  if (!may_be_held) return asked;\n",
+            "  if (!may_be_held && error == 0) return asked;\n",
+        ),
+        (
+            "an_unresolved_one_as_not_held",
+            "answer",
+            "      !found.ok() || (found->kind != " +
+            "LookupResult::Kind::kNegative &&\n" +
+            "                      " +
+            "lookups_.Counted(found->id).has_value());\n",
+            "      found.ok() && found->kind != " +
+            "LookupResult::Kind::kNegative &&\n" +
+            "      lookups_.Counted(found->id).has_value();\n",
+        ),
+        (
+            "another_errno_than_no_memory",
+            "unmounts-what-is-below",
+            "  RETURN_IF_ERROR(req.ReplyErrno(ENOMEM));\n" +
+            "  return true;\n",
+            "  RETURN_IF_ERROR(req.ReplyErrno(error));\n" +
+            "  return true;\n",
+        ),
+        (
+            "absent_told_for_ever",
+            "name-kept",
+            "        std::min(NegativeTimeoutIn(parent), " +
+            "EntryTimeoutFor(name)));\n",
+            "        std::max(NegativeTimeoutIn(parent), " +
+            "EntryTimeoutFor(name)));\n",
+        ),
+        (
+            "a_clients_name_kept",
+            "name-kept",
+            "  entry.entry_timeout = std::min(entry.entry_timeout, " +
+            "EntryTimeoutFor(name));\n" +
+            "  RETURN_IF_ERROR(ReplyEntry(req, entry));\n",
+            "  RETURN_IF_ERROR(ReplyEntry(req, entry));\n",
+        ),
+        (
+            "a_name_that_may_move_kept",
+            "name-kept",
+            "  bool may_move = !S_ISDIR(entry.attr.st_mode) || " +
+            "ctx_.mountpoints.Below(dir);\n",
+            "  bool may_move = ctx_.mountpoints.Below(dir);\n",
+        ),
+        (
+            "a_name_of_the_unrecorded_kept",
+            "name-kept",
+            "  if (!searched_rightly || IsNeverRecorded(ctx_, dir)) " +
+            "{\n",
+            "  if (!searched_rightly) {\n",
+        ),
+        (
+            "a_name_that_the_server_guards_kept",
+            "name-kept",
+            "  if (!searched_rightly || IsNeverRecorded(ctx_, dir)) " +
+            "{\n",
+            "  if ((!searched_rightly && dir == 0) || " +
+            "IsNeverRecorded(ctx_, dir)) {\n",
+        ),
+        (
+            "counted_before_the_reply",
+            "counts-what-was-not-told",
+            "  RETURN_IF_ERROR(req.ReplyEntry(entry));\n" +
+            "  CountLookup(static_cast<InodeId>(entry.nodeid));\n",
+            "  CountLookup(static_cast<InodeId>(entry.nodeid));\n" +
+            "  RETURN_IF_ERROR(req.ReplyEntry(entry));\n",
+        ),
+        (
+            "not_counted",
+            "counted",
+            "  CountLookup(static_cast<InodeId>(entry.nodeid));\n" +
+            "  NoteLifetime(static_cast<InodeId>(entry.nodeid), " +
+            "LifetimeStep::kLookup);\n" +
+            "  return absl::OkStatus();\n",
+            "  NoteLifetime(static_cast<InodeId>(entry.nodeid), " +
+            "LifetimeStep::kLookup);\n" +
+            "  return absl::OkStatus();\n",
+        ),
+        (
+            "no_row_for_a_handles_object",
+            "not-recorded",
+            "    RETURN_IF_ERROR(RecordObjectOfHandle(parent));\n" +
+            "    ASSIGN_OR_RETURN(EntryReply entry, " +
+            "EntryFor(parent));\n",
+            "    ASSIGN_OR_RETURN(EntryReply entry, " +
+            "EntryFor(parent));\n",
+        ),
+        (
+            "a_subvolume_as_any_other",
+            "another-entry",
+            "  if (name == \".\" && IsSubvolumeStub(parent)) {\n",
+            "  if (name == \".\" && parent == 0) {\n",
+        ),
+        (
+            "a_name_in_a_stub_served",
+            "a-stub-as-any-other",
+            "    if (name != \"..\") return RefuseStub(req, parent, " +
+            "\"lookup\");\n",
+            "",
+        ),
+        (
+            "a_wiped_subvolume_is_stale",
+            "answer",
+            "        absl::IsNotFound(GetSubvolume(ctx_, " +
+            "parent).status())) {\n" +
+            "      ASSIGN_OR_RETURN(InodeId up,",
+            "        absl::IsInternal(GetSubvolume(ctx_, " +
+            "parent).status())) {\n" +
+            "      ASSIGN_OR_RETURN(InodeId up,",
+        ),
+        (
+            "a_stub_with_no_row_told_as_absent",
+            "another-errno",
+            "    RETURN_IF_ERROR(RequireAttr(parent).status());  // " +
+            "ESTALE if gone\n",
+            "",
+        ),
+        (
+            "not_noted_in_the_root",
+            "noted",
+            "  if (parent == kRootInode) {\n" +
+            "    RETURN_IF_ERROR(NoteInRoot(ctx_, name, " +
+            "result.id));\n" +
+            "  }\n" +
+            "  absl::Cleanup remade",
+            "  absl::Cleanup remade",
+        ),
+        (
+            "the_parent_as_itself",
+            "entry-of-another",
+            "    ASSIGN_OR_RETURN(InodeId up, ParentOf(ctx_, " +
+            "parent));\n" +
+            "    ASSIGN_OR_RETURN(EntryReply entry, EntryFor(up));\n" +
+            "    return ReplyEntry(req, entry);\n" +
+            "  }\n" +
+            "\n" +
+            "  ASSIGN_OR_RETURN(bool refused,",
+            "    ASSIGN_OR_RETURN(InodeId up, ParentOf(ctx_, " +
+            "parent));\n" +
+            "    ASSIGN_OR_RETURN(EntryReply entry, EntryFor(up == " +
+            "0 ? up : parent));\n" +
+            "    return ReplyEntry(req, entry);\n" +
+            "  }\n" +
+            "\n" +
+            "  ASSIGN_OR_RETURN(bool refused,",
+        ),
+        (
+            "an_unread_directory_unmounted",
+            "answer",
+            "  if (entry.ok()) return entry;\n" +
+            "  return EntryOfKnownDirectory(id, entry.status());\n",
+            "  return entry;\n",
+        ),
+        (
+            "an_interruption_answered",
+            "answer",
+            "  return err != EINTR && err != ENOMEM;\n",
+            "  return err != ENOMEM;\n",
+        ),
+        (
+            "one_that_is_gone_answered",
+            "answer",
+            "  if (err == ESTALE) return MayBeGone(unread);\n",
+            "",
+        ),
+        (
+            "an_unread_file_answered",
+            "answer",
+            "  if (!S_ISDIR(row.st.st_mode) || " +
+            "!row.times.has_value()) return unread;\n",
+            "  if (!row.times.has_value()) return unread;\n",
+        ),
+        (
+            "a_row_without_times_answered",
+            "another-errno",
+            "  if (!S_ISDIR(row.st.st_mode) || " +
+            "!row.times.has_value()) return unread;\n",
+            "  if (!S_ISDIR(row.st.st_mode)) return unread;\n",
+        ),
+        (
+            "old_attributes_kept",
+            "attributes-kept",
+            "  entry.attr_timeout = absl::ZeroDuration();\n" +
+            "  entry.entry_timeout = kKernelCacheTimeout;\n" +
+            "  return entry;\n" +
+            "}\n" +
+            "\n" +
+            "absl::StatusOr<EntryReply> " +
+            "DirCacheFS::EntryOfKnownDirectory",
+            "  entry.attr_timeout = kKernelCacheTimeout;\n" +
+            "  entry.entry_timeout = kKernelCacheTimeout;\n" +
+            "  return entry;\n" +
+            "}\n" +
+            "\n" +
+            "absl::StatusOr<EntryReply> " +
+            "DirCacheFS::EntryOfKnownDirectory",
+        ),
+        (
+            "another_errno_than_the_resolvers",
+            "another-errno",
+            "  ASSIGN_OR_RETURN(LookupResult result, " +
+            "LookupOrPopulate(ctx_, parent, name));\n" +
+            "  if (result.kind == LookupResult::Kind::kNegative) {\n" +
+            "    return req",
+            "  ASSIGN_OR_RETURN(LookupResult result, " +
+            "LookupOrPopulate(ctx_, parent, name),\n" +
+            "                   absl::InternalError(\"\"));\n" +
+            "  if (result.kind == LookupResult::Kind::kNegative) {\n" +
+            "    return req",
+        ),
+        (
+            "another_errno_than_of_a_stubs_parent",
+            "another-errno",
+            "    ASSIGN_OR_RETURN(EntryReply entry, " +
+            "EntryFor(stub.parent));\n",
+            "    ASSIGN_OR_RETURN(EntryReply entry, " +
+            "EntryFor(stub.parent),\n" +
+            "                     ErrnoToStatus(ESTALE, \"\"));\n",
+        ),
+        (
+            "another_errno_than_of_a_subvolumes_parent",
+            "another-errno",
+            "      ASSIGN_OR_RETURN(InodeId up, " +
+            "SubvolumeParent(ctx_, parent));\n",
+            "      ASSIGN_OR_RETURN(InodeId up, " +
+            "SubvolumeParent(ctx_, parent),\n" +
+            "                       absl::InternalError(\"\"));\n",
+        ),
+        (
+            "another_generation_than_the_rows",
+            "another-generation",
+            "    InodeId id, const ReplyAttr &reply) {\n" +
+            "  EntryReply entry{};\n" +
+            "  entry.nodeid = static_cast<uint64_t>(id);\n" +
+            "  entry.generation = reply.attr.fuse_gen;\n",
+            "    InodeId id, const ReplyAttr &reply) {\n" +
+            "  EntryReply entry{};\n" +
+            "  entry.nodeid = static_cast<uint64_t>(id);\n",
+        ),
+        (
+            "a_covered_unread_one_shown",
+            "covered-not-empty",
+            "absl::StatusOr<EntryReply> DirCacheFS::" +
+            "LastKnownEntry(InodeId id,\n" +
+            "                                                      " +
+            "CachedAttr row) const {\n" +
+            "  if (ctx_.mountpoints.Covers(id)) {\n",
+            "absl::StatusOr<EntryReply> DirCacheFS::" +
+            "LastKnownEntry(InodeId id,\n" +
+            "                                                      " +
+            "CachedAttr row) const {\n" +
+            "  if (ctx_.mountpoints.Covers(0)) {\n",
+        ),
+        (
+            "an_unread_row_recorded",
+            "records-another",
+            "      !absl::IsNotFound(GetAttr(ctx_, id).status())) {\n",
+            "      GetAttr(ctx_, id).ok()) {\n",
+        ),
+        (
+            "a_covered_ones_old_times",
+            "covered-with-times",
+            "    row.times = {.atime = absl::UnixEpoch(),\n" +
+            "                 .mtime = absl::UnixEpoch(),\n" +
+            "                 .ctime = absl::UnixEpoch()};\n",
+            "",
+        ),
+    ],
+    replaced = (LOOKUP_NOT_INLINED + LOG_STUBS + SMALL_TABLE_STUB +
+                NO_SQLITE_STUBS) + [
+        ("_ZN4dcfs10NoteInRootERNS_7ContextENSt3__117basic_string_viewIcNS2_1" +
+         "1char_traitsIcEEEEl"),
+        "_ZN4dcfs11FuseRequest10ReplyEntryERKNS_10EntryReplyE",
+        "_ZN4dcfs11FuseRequest10ReplyErrnoEi",
+        ("_ZN4dcfs11FuseRequest18ReplyNegativeEntryEN4absl12lts_202608178Dura" +
+         "tionE"),
+        "_ZN4dcfs12GetSubvolumeERNS_7ContextEl",
+        "_ZN4dcfs13MayWarnUnreadERNS_7ContextE",
+        "_ZN4dcfs14RecordByNumberERNS_7ContextERKNS_7ProcDirEl",
+        "_ZN4dcfs15IsNeverRecordedERKNS_7ContextEl",
+        "_ZN4dcfs15SubvolumeParentERNS_7ContextEl",
+        ("_ZN4dcfs16LookupOrPopulateERNS_7ContextElNSt3__117basic_string_view" +
+         "IcNS2_11char_traitsIcEEEE"),
+        ("_ZN4dcfs19MayHaveNameOfClientERKNS_7ContextENSt3__117basic_string_v" +
+         "iewIcNS3_11char_traitsIcEEEE"),
+        "_ZN4dcfs7GetAttrERNS_7ContextEl",
+        ("_ZN4dcfs8ParentOfERNS_7ContextElNSt3__18optionalINS_17InterruptionP" +
+         "ointEEE"),
+        "_ZN4dcfs9MayBeGoneERKN4absl12lts_202608176StatusE",
+        ("_ZNSt3__111__introsortB9nqn230108INS_17_ClassicAlgPolicyERNS_6__les" +
+         "sIvvEEPNS_12basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEELb" +
+         "0EEEvT1_SC_T0_NS_15iterator_traitsISC_E15difference_typeEb"),
+    ],
+    rewrite = TIMEOUT_COPY_REWRITE,
+    source = "proof_only/harness_lookup.cc",
+    stubs = [
+        "@bedrock//bedrock/proof:log_stubs",
+        ":lookup_stubs",
+        ":no_sink",
+        ":no_sqlite_stubs",
+        ":small_table_stub",
+    ],
+    deps = [
+        ":lookup_ghost",
+        ":xattr_read_request",
+        ":xattr_request_ghost",
+        "//dcfs:context",
+        "//dcfs:dir_cache_fs",
+        "//dcfs:handle_identity",
+        "//dcfs:metadata_cache",
         "@bedrock//bedrock:status",
     ],
 )
