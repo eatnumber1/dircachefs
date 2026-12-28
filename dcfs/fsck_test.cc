@@ -40,9 +40,11 @@
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/files.h"
 #include "bedrock/testonly/wrapper_calls.h"
+#include "dcfs/cache_failure.h"
 #include "dcfs/device_id.h"
 #include "dcfs/instance_lock.h"
 #include "dcfs/migrate.h"
+#include "dcfs/mount_dcfs.h"
 #include "dcfs/sqlite.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -439,6 +441,17 @@ TEST(CheckCacheDatabaseTest, NoFileIsNothingToCheck) {
   EXPECT_EQ(report.status, kFsckOk);
   EXPECT_THAT(Joined(report), HasSubstr("no cache database"));
   EXPECT_FALSE(Exists(path)) << "checking creates nothing";
+}
+
+TEST(CheckCacheDatabaseTest, AnEmptyFileIsNoCacheYet) {
+  std::string path = TestFile("fsck_empty.db");
+  ASSERT_THAT(WriteStringToFile(path, ""), IsOk());
+  for (FsckMode mode : {FsckMode::kReport, FsckMode::kRepair}) {
+    CacheReport report = CheckCacheDatabase(path, mode);
+    EXPECT_EQ(report.status, kFsckOk) << Joined(report);
+    EXPECT_THAT(Joined(report), HasSubstr("is empty"));
+    EXPECT_TRUE(Exists(path));
+  }
 }
 
 TEST(CheckCacheDatabaseTest, AHealthyCacheIsLeftAlone) {
@@ -1162,6 +1175,35 @@ TEST(CheckCacheDatabaseTest, ALinkIsNotFollowed) {
     EXPECT_THAT(Joined(report), HasSubstr("cannot open"));
     EXPECT_TRUE(Exists(target));
   }
+}
+
+void ExpectNoAnswerAboutTheDisk(const std::string &path) {
+  CacheReport report = CheckCacheDatabase(path, FsckMode::kRepair);
+  EXPECT_EQ(report.status, kFsckOperational) << Joined(report);
+  EXPECT_THAT(Joined(report), HasSubstr("cannot tell whether the disk"));
+  EXPECT_TRUE(Exists(path));
+}
+
+// Whether a run recorded that the cache's disk failed (dcfs/cache_failure.h)
+// cannot be read: what might be such a cache is not deleted.
+TEST(CheckCacheDatabaseTest, WithNoAnswerAboutTheDiskNothingIsDeleted) {
+  std::string path = TestFile("fsck_unknown_disk.db");
+  ASSERT_THAT(WriteStringToFile(path, "no database"), IsOk());
+  // Not the daemons' directory, which this guest has not made.
+  ASSERT_THAT(WriteStringToFile(kDaemonLockDir, ""), IsOk());
+  absl::Cleanup remove = [] { RemoveAll(kDaemonLockDir); };
+  ExpectNoAnswerAboutTheDisk(path);
+
+  // The directory, with a record that is no file.
+  ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, kDaemonLockDir, 0), IsOk());
+  ASSERT_THAT(MakeDirectory(kDaemonLockDir), IsOk());
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor lock_dir,
+      BackingOpenat(DirFd::kCwd, kDaemonLockDir, O_PATH | O_DIRECTORY));
+  ASSERT_THAT(
+      MakeDirectory(CacheFailureRecord(std::move(lock_dir), path).Path()),
+      IsOk());
+  ExpectNoAnswerAboutTheDisk(path);
 }
 
 // --- fsck.dcfs as a process: the programs it runs

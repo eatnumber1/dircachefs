@@ -15,7 +15,6 @@
 #include <utility>
 
 #include "absl/status/status.h"
-#include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
@@ -176,12 +175,6 @@ void Uninstall(sqlite3_vfs *unix_vfs) {
   delete std::exchange(g_held, nullptr);
 }
 
-// `status`, or OK if it says that the file was not there.
-absl::Status OkIfMissing(absl::Status status) {
-  if (StatusToErrno(status) == ENOENT) return absl::OkStatus();
-  return status;
-}
-
 }  // namespace
 
 absl::StatusOr<std::unique_ptr<SqliteFilesAt>> SqliteFilesAt::Install(
@@ -241,23 +234,6 @@ absl::Status SqliteFilesAt::Reaches(const sqlite3::Connection &db) {
   return absl::FailedPreconditionError(
       absl::StrCat("SQLite names the cache database ", main, ", not a file in ",
                    g_held->dir_path, ": its calls on it would go by path"));
-}
-
-absl::Status SqliteFilesAt::RenameAside(std::string_view name) {
-  if (g_held == nullptr) {
-    return absl::FailedPreconditionError(
-        "SQLite's calls are not made on a held directory");
-  }
-  const FileDescriptor &dir = g_held->dir;
-  for (std::string_view suffix : {"", "-wal", "-shm"}) {
-    std::string file = absl::StrCat(name, suffix);
-    std::string aside = absl::StrCat(file, ".poisoned");
-    absl::Status renamed = BackingRenameat2(dir, file, dir, aside, 0);
-    if (renamed.ok()) continue;
-    RETURN_IF_ERROR(OkIfMissing(std::move(renamed)));
-    RETURN_IF_ERROR(OkIfMissing(BackingUnlinkat(dir, aside, 0)));
-  }
-  return absl::OkStatus();
 }
 
 SqliteFilesAt::~SqliteFilesAt() { Uninstall(sqlite3_vfs_find("unix")); }

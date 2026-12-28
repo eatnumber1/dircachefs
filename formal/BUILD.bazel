@@ -1790,7 +1790,7 @@ tlc_test(
     spec = "MC.tla",
 )
 
-# Row F1607 (open): a start with a fresh or poisoned database while a dead
+# Row F1607 (open): a start with a fresh database while a dead
 # connection of the cache lives (limitations/dead_conn_fresh_db.tla).
 tlc_test(
     name = "limitation_dead_conn_fresh_db_test",
@@ -2139,7 +2139,8 @@ tlc_test(
 
 # Its known bugs: the code before 25.28 (no durable point at a sync point),
 # 25.28's (none at a sync point that clears a dirty set), and the code
-# before 25.28d (a run that serves on after a failed fsync of the WAL).
+# before 25.28d (a run that serves on after a failed fsync of the WAL). And
+# not the code: a start on the same boot over the cache of such a failure.
 [
     tlc_test(
         name = "known_bug_%s_test" % bug,
@@ -2152,6 +2153,7 @@ tlc_test(
         spec = "known_bugs/%s.tla" % bug,
     )
     for bug in [
+        "durability_failure_not_recorded",
         "durability_never_checkpoint",
         "durability_poisoned_run_goes_on",
         "durability_sync_point_skips_checkpoint",

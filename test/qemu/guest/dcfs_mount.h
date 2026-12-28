@@ -63,6 +63,11 @@ absl::StatusOr<std::unique_ptr<DaemonMount> absl_nonnull> StartDcfsMount(
 // error unless the daemon's exit status is 0. `mount` is done with.
 absl::Status StopDcfsMount(DaemonMount &mount, std::string_view mountpoint);
 
+// What a reboot does to /run, for a test that plays one with no dcfs mounted:
+// the records that the disk of a cache failed go (dcfs/cache_failure.h), for
+// which a start refuses the cache.
+absl::Status ForgetCacheFailures();
+
 }  // namespace dcfs
 
 #endif  // TEST_QEMU_GUEST_DCFS_MOUNT_H_

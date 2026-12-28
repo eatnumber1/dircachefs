@@ -87,6 +87,10 @@ std::string LiveMountsClause(std::span<const DeadConnection> live) {
       live.front().number, " in /sys/fs/fuse/connections, is still there)");
 }
 
+std::string LiveMountHolders(std::span<const DeadConnection> live) {
+  return NameMountHolders(Numbers(live), kProcRoot);
+}
+
 absl::Status RefuseColdStartOverLiveMount(sqlite3::Connection &db,
                                           std::string_view cache_db,
                                           const FileDescriptor &fusectl,
@@ -114,7 +118,7 @@ absl::Status RefuseColdStartOverLiveMount(sqlite3::Connection &db,
          << ", then mount again. If that connection is another filesystem's by "
             "now, delete the database "
          << cache_db << " instead\n"
-         << NameMountHolders(Numbers(live), kProcRoot);
+         << LiveMountHolders(live);
 }
 
 }  // namespace dcfs

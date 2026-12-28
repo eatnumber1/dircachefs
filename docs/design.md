@@ -1773,8 +1773,9 @@ durability proof must not depend on a time. When a write fails, the sync point
 must keep the dirty row. The sync of a durability proof must start after the
 last change of the object. The stop of dcfs must not start a sync. Before the
 reply of an `FSYNC`, dcfs must make the cache durable. When a sync of the cache
-database fails, dcfs must rename the cache database. When a sync of the cache
-database fails, dcfs must stop. [details](/docs/rules/design/sync-points.md)
+database fails, dcfs must stop. After a cache failure, dcfs must not replace
+the cache database. After a cache failure, dcfs must refuse the cache database
+until a new boot. [details](/docs/rules/design/sync-points.md)
 
 A dirty row must not start a sync before the writeback of the kernel. [details](/docs/rules/design/dirty-row-no-sooner.md)
 
@@ -2487,9 +2488,10 @@ file", `formal/dcfs.tla`):
     (row F3056). Mostly there is none: the stop ends the written hold of
     each file no mapping is left of (*The stop's proof*, under "mmap after
     close").
-  - Known gaps. A
-    poisoned cache's fresh database has no `held_mounts` rows, so files
-    the dead mount still holds are not kept (row F1607). A lazy late
+  - Known gaps. After an administrator deletes the database, the fresh
+    one has no `held_mounts` rows, so files a dead mount still holds are
+    not kept (row F1607). Where the cache's disk had failed, the start
+    refuses instead (`RefuseFailedCache`). A lazy late
     close on the same boot, which would keep the `held_inodes` row past
     the start and compare at the file's first fill, so that a start
     reads nothing of the backing, is not built (row F3010).
@@ -4708,7 +4710,7 @@ the disk could not read the object either, its row would go.
 
 *A cache whose disk fails.* A sync of the repair's transaction that fails leaves
 the write-ahead log with what may be a gap, which no later sync mends or tells
-(`sqlite3::Connection::StorageFailure`). The daemon sets such a cache aside, and
+(`sqlite3::Connection::StorageFailure`). The daemon leaves such a cache, and
 `-y` deletes it, as it deletes a corrupt one.
 
 *Statuses* are fsck(8)'s bits, the backing's and the cache's or'ed as fsck(8)
@@ -4940,7 +4942,7 @@ fuse_abort_conn, Linux v7.3-rc7). Then, in order (`RunDaemon`):
    durably, and with it, if the superblock is gone, the end of this run's
    `held_mounts` row. A failure is logged and leaves the flag at 0, so the
    next start recovers; a row that stays is the next start's to look at;
-3. set a poisoned cache aside (`DiscardIfPoisoned`) and close the
+3. record a poisoned cache (`RecordIfFailed`), and close the
    database;
 4. if the mount is gone, remove the lock file's name in `/run/dcfs`; then
    let go of the instance lock. The lock file's flock goes with the

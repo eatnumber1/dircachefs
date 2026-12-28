@@ -17,8 +17,11 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/strip.h"
 #include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
 #include "bedrock/status.h"
 #include "bedrock/syscalls_process.h"
+#include "bedrock/testonly/files.h"
+#include "dcfs/mount_dcfs.h"
 
 namespace dcfs {
 
@@ -62,6 +65,17 @@ absl::Status StopDcfsMount(DaemonMount &mount, std::string_view mountpoint) {
                                   << " ended with wait status " << wait_status;
   }
   return BackingUmount2(mountpoint, 0);
+}
+
+absl::Status ForgetCacheFailures() {
+  ASSIGN_OR_RETURN(std::vector<std::string> names,
+                   ListDirectory(kDaemonLockDir));
+  for (const std::string &name : names) {
+    if (!name.ends_with(".failed")) continue;
+    RETURN_IF_ERROR(BackingUnlinkat(
+        DirFd::kCwd, absl::StrCat(kDaemonLockDir, "/", name), 0));
+  }
+  return absl::OkStatus();
 }
 
 }  // namespace dcfs

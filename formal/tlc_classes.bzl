@@ -166,6 +166,7 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "known_bug_adopted_populate_cap_recorded_test": "small",  # not yet measured
     "known_bug_crash_f1_phase1_not_durable_test": "small",  # 31,957
     "known_bug_crash_f3_create_keeps_parent_attrs_test": "small",  # 1,388
+    "known_bug_durability_failure_not_recorded_test": "small",  # 415
     "known_bug_durability_never_checkpoint_test": "small",  # 372
     "known_bug_durability_poisoned_run_goes_on_test": "small",  # not yet measured
     "known_bug_durability_sync_point_skips_checkpoint_test": "small",  # 429

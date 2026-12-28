@@ -425,7 +425,6 @@ dcfs/sqlite_files_at.cc|Generic|function_pointer|1
 dcfs/sqlite_files_at.cc|Own|function_pointer|1
 dcfs/sqlite_files_at.cc|SqliteFilesAt::Install|status_without_builder|4
 dcfs/sqlite_files_at.cc|SqliteFilesAt::Reaches|status_without_builder|2
-dcfs/sqlite_files_at.cc|SqliteFilesAt::RenameAside|status_without_builder|1
 dcfs/sqlite_files_at_test.cc|<file scope>|pointer_without_nullability|2
 dcfs/sqlite_files_at_test.cc|TEST|pointer_without_nullability|4
 dcfs/sqlite_files_at_test.cc|TEST|function_pointer|2
@@ -1301,7 +1300,6 @@ test/qemu/guest/kernel_facts_test.cc|TEST|failure_dropped|6
 test/qemu/guest/kernel_facts_test.cc|TEST_F|failure_dropped|1
 test/qemu/guest/kernel_facts_test.cc|~ScratchMount|bugprone-unused-return-value|2
 test/qemu/guest/kernel_facts_test.cc|~ScratchMount|failure_dropped|2
-test/qemu/guest/poison_cache_test.cc|TEST|failure_dropped|3
 test/qemu/guest/remount_ro_durable_test.cc|SetUp|failure_dropped|2
 test/qemu/guest/remount_ro_durable_test.cc|TEST_F|failure_dropped|2
 test/qemu/guest/rename_crash_test.cc|CutDuring|failure_dropped|3

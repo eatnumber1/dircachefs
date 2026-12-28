@@ -29,7 +29,7 @@ class FuseDispatch final : public RequestHandler {
     return fs_.Init(offer);
   }
   // DirCacheFS::Destroy, inside the protocol events' destroy checks; none of
-  // it for a poisoned cache, which main.cc discards.
+  // it for a poisoned cache, which main.cc records.
   void Destroy() override;
 
  private:

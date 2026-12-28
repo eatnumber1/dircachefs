@@ -570,7 +570,7 @@ on the detail:
   (`dead_open_unmarked`). Gone with the adoption scan:
   `Adopt`, `DeadClose`, `ScanSeesNoHolder` and the limitations
   `scan_misses_a_holder` (row F1605) and `dead_writers_no_fusectl` (row
-  F1561). Not delivered yet: the start after a poisoned or fresh
+  F1561). Not delivered yet: the start after a fresh
   database, which has no record of what was open (every inode is to be
   served uncached while a dead connection of the cache lives; row F1607,
   witnessed by `limitations/dead_conn_fresh_db`, `DeadConnUnknown`). The
@@ -4689,7 +4689,8 @@ a discrete clock and keeps only what the question needs:
 | `PointStep` | The sync point syncs one object and clears its row (a normal commit); requests are served between two steps | the same |
 | `PointEnds` | The sync point ends with its durable point | the same, `MakeCacheDurable` |
 | `DurablePointFails` | The same with a durable point that fails (an I/O error of the cache disk): the run is `poisoned`, and its request's end is the run's | its WARNING, `SessionLoop::Run` |
-| `DiscardAndRestart` | A `poisoned` run ends with its cache renamed aside, and the next start makes a fresh one: nothing is left to lose, and no dirty row; the backing's changes not yet durable stay, so it owes a sync (`owedSync`; not under `BugDiscardSkipsSync`) | `main.cc`'s `DiscardIfPoisoned`, the first mount's path |
+| `DeleteAndRestart` | A `poisoned` run ends, the administrator deletes its cache, and the next start makes a fresh one: nothing is left to lose, and no dirty row; the backing's changes not yet durable stay, so it owes a sync (`owedSync`; not under `BugDiscardSkipsSync`) | `RefuseFailedCache` of an empty database, the first mount's path |
+| `RestartOverFailed` | Not the code (`BugFailureNotRecorded`): a start on the same boot over the cache that a `poisoned` run left; its connection holds no failure, and the gap stays (`failed`) | what `RefuseFailedCache` refuses |
 | `StopAndCarry` | An orderly stop and a start on the same boot over the same instance of the backing: neither syncs it, so its changes not yet durable stay, and so does the dirty set (`CarriedDirty`), its age counted from the start; the stop's checkpoint and the start's kSync commit make every commit durable | `FinishRun`, `StartRun`'s `CarryDirty` |
 | `OwedSync` | A fresh database's start syncs the backing before it caches anything or serves (`Commit`, `Phase1` and `Start` wait for it) | `InitRoot`'s `SyncIfOwed` |
 | `Tick` | One tick of time passes (saturating at `MaxAge`) | the clock |
@@ -4717,9 +4718,11 @@ set until the run ends, and every durable point after a failure leaves
 (`poisoned`, step 25.28d; row F1581 made the connection hold it): the
 request it failed in replies `EIO`, the run serves no other request,
 makes no kSync commit and replies OK to no FSYNC, and it ends with its
-cache database renamed aside (`DiscardAndRestart`), so that the next
-start makes a fresh one rather than recover a WAL with a gap. A power
-loss before the rename is an ordinary one: recovery stops at the gap,
+cache database left for the administrator (russ, 2026-12-28). On the same
+boot no start takes it, only a fresh one once the administrator has deleted
+it (`DeleteAndRestart`): the kernel would show the new run every commit, and
+the gap would stay (`known_bugs/durability_failure_not_recorded`). A power
+loss or a reboot is an ordinary one: recovery stops at the gap,
 which comes after the last durable point that succeeded, so it loses
 only what `oldest` says a power loss may lose. The failure may be a
 kSync commit's, which SQLite rolls back, or SQLite's
@@ -4795,6 +4798,7 @@ configuration; small tests):
 | `durability_commit_error_forgotten` | before row F1581: a kSync commit whose fsync of the WAL failed, rolled back and reported to its mutation only (`BugCommitErrorForgotten`) | `FsyncedDurable` | a fill, a failed phase 1, a request whose FSYNC replies OK with the fill still losable |
 | `durability_poisoned_run_goes_on` | before step 25.28d (row F1581's code): the connection holds a failed fsync of the WAL, but the run serves on (`BugPoisonedRunGoesOn`) | `BoundAtRequestEnd` | a fill, three ticks, a request whose sync point's durable point fails, and which ends with the fill still losable |
 | `durability_carry_drops_dirty` | not the code: the start after an orderly stop on the same boot and instance drops the dirty set, though the stop synced nothing (`CarriedDirty <- NothingCarried`) | `UnsyncedIsDirty` | a phase 1, the stop, the start |
+| `durability_failure_not_recorded` | not the code: a start on the same boot takes the cache whose disk failed, as after a kill of the daemon (`BugFailureNotRecorded`) | `BoundAtRequestEnd` | a fill, a failure, the start, and a request whose sync point ends with the fill still losable |
 | `durability_discard_skips_sync` | not the code (review finding 1 on step 25.28d): the start after a poisoned run caches before it syncs the backing (`BugDiscardSkipsSync`) | `UnsyncedIsDirty` | the backing holds a change not yet durable at the first start, an autocheckpoint fails, and the fresh start leaves the change undirtied |
 | `durability_fill_before_owed_sync` | not the code (the poison's review): a fresh database's start fills before it pays the sync it owes, as `InitRoot` filled the root before `SyncIfOwed` (`BugFillBeforeOwedSync`) | `NoFillOfUnsynced` | the first start over a backing with a change not yet durable, and a fill |
 | `durability_durable_point_error_forgotten` | before row F1581: a durable point's failed fsync reported once, the next one fsyncing again (`BugDurablePointErrorForgotten`) | `FsyncedDurable` | a fill, a request whose FSYNC fails and then replies OK to a second FSYNC with the fill still losable |
@@ -4819,6 +4823,7 @@ tools/bazel test //formal:durability_test //formal:known_bug_durability_never_ch
            //formal:known_bug_durability_commit_error_forgotten_test \
            //formal:known_bug_durability_durable_point_error_forgotten_test \
            //formal:known_bug_durability_poisoned_run_goes_on_test \
+           //formal:known_bug_durability_failure_not_recorded_test \
            //formal:known_bug_durability_carry_drops_dirty_test \
            //formal:known_bug_durability_discard_skips_sync_test \
            //formal:known_bug_durability_fill_before_owed_sync_test \

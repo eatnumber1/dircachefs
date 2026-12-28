@@ -229,7 +229,8 @@ Unmount ==
     /\ Promise("unmount", Objects)
     /\ UNCHANGED <<remount, cacheFailed, pending, broken, queued>>
 
-\* A new mount: a fresh run (a poisoned cache was renamed aside).
+\* A new mount: a fresh run (a poisoned cache was deleted, or
+\* the machine rebooted).
 Mount ==
     /\ ~mounted /\ mounted' = TRUE /\ cacheFailed' = FALSE
     /\ UNCHANGED <<ro, remount, pending, promised, broken, queued>>
