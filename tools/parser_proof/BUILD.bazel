@@ -10730,10 +10730,17 @@ call_proof(
         (
             "named_objects_hold_left",
             "named-objects-hold-left",
-            "    if (hold == ReinstatedHold::kNone) {\n" +
-            "      AdvanceGuard",
-            "    if (hold != ReinstatedHold::kNone) {\n" +
-            "      AdvanceGuard",
+            "    written_.Add(id);\n" +
+            "    LOG_IF(ERROR, !row.ok())\n",
+            "    LOG_IF(ERROR, !row.ok())\n",
+        ),
+        (
+            "named_objects_unread_row_let_go",
+            "named-objects-hold-without-an-owner",
+            "    written_.Add(id);\n" +
+            "    LOG_IF(ERROR, !row.ok())\n",
+            "    if (row.ok()) written_.Add(id);\n" +
+            "    LOG_IF(ERROR, !row.ok())\n",
         ),
         (
             "file_of_a_link_deleted",

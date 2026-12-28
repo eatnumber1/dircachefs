@@ -74,7 +74,8 @@ struct Stop {
   size_t max_held = 0;
   bool own_fd = false;
   bool has_write_fd = false;
-  // A link gave the removed object a name.
+  // A link gave the removed object a name: one of dcfs's, or one behind it that
+  // a resolve found, which gave the row back.
   bool named = false;
   // Whether nothing speaks against an end of the opens, and whether the kernel
   // may be asked.
@@ -101,8 +102,11 @@ void AnyStop(World &world) {
   if (Either("known-to-the-kernel")) LookupCounts(fs).emplace(kId, 1);
 
   if (g_found.before.removed) {
-    g_found.named = Either("named");
-    RemovedObjects(fs).Find(kId)->second.named = g_found.named;
+    bool by_dcfs = Either("named");
+    RemovedObjects(fs).Find(kId)->second.named = by_dcfs;
+    bool row_given_back = Either("row-given-back");
+    if (row_given_back) RemovedObjects(fs).identities().NoteReinstated(kId);
+    g_found.named = by_dcfs || row_given_back;
   }
 
   g_stop.mount_gone = Either("mount-gone");
