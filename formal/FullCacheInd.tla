@@ -1,19 +1,25 @@
 \* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 ---------------------------- MODULE FullCacheInd ----------------------------
 (***************************************************************************)
-(* The full cache model (formal/full_cache.tla) by induction, for any      *)
-(* number of reads, crashes and fills, from a cache with or without a      *)
-(* mark. ../apalache-trial-2026-12-28.md says how to run it. No test runs  *)
-(* this file.                                                              *)
+(* The full cache model (full_cache.tla) by induction, for any number of   *)
+(* reads, crashes and fills, from a cache with or without a mark.          *)
+(* README.md, "The proofs by induction".                                   *)
 (***************************************************************************)
 EXTENDS full_cache, Apalache
 \* Every value of the model's bounds, and no known bug.
 CInit == MaxReads \in Nat /\ MaxDowns \in Nat /\ MaxFills \in Nat
          /\ InitVersion \in {0, 1} /\ Bugs = {}
+\* The same with one of the known bugs, under which the step must fail.
+CBug == MaxReads \in Nat /\ MaxDowns \in Nat /\ MaxFills \in Nat
+        /\ InitVersion \in {0, 1} /\ Bugs = {"mark_early"}
+\* What Any assumes of the two strings. Ind has it too: a value that the model
+\* gained and that is not here then fails the step.
+Modes == {"up", "down", "start"}
+Pcs == {"idle", "opening", "unlinked", "recorded", "made"}
+Strings == mode \in Modes /\ pc \in Pcs
 \* Any state of the right shape (Gen: a value the solver chooses).
 Any == /\ atime = Gen(1) /\ db = Gen(1) /\ mark = Gen(1) /\ count = Gen(1)
-       /\ mode \in {"up", "down", "start"}
-       /\ pc \in {"idle", "opening", "unlinked", "recorded", "made"}
+       /\ mode \in Modes /\ pc \in Pcs
        /\ full \in BOOLEAN /\ open \in BOOLEAN /\ held \in BOOLEAN
        /\ unrec \in BOOLEAN /\ dead \in BOOLEAN /\ keep \in BOOLEAN
        /\ lost \in BOOLEAN /\ spell \in BOOLEAN /\ needless \in BOOLEAN
@@ -70,9 +76,9 @@ DiskRow == K.valid /\ K.at # atime.disk =>
 \* The invariants of MC_full_cache.cfg.
 Safe == RowTrue /\ NoNeedlessForget /\ UnrecordedHasNoMark
 Ind ==
-    /\ TypeOK /\ Safe /\ Memory /\ Pc /\ Version /\ MarkSpell /\ HoldUnknown
-    /\ HeldRecorded /\ KeepUnknown /\ DeadKnown /\ Order /\ RowNow /\ DiskRow
-    /\ LateNoMark /\ HoldHeld /\ CleanDurable /\ OwedUnknown /\ Unsynced
-    /\ Recorded
+    /\ TypeOK /\ Strings /\ Safe /\ Memory /\ Pc /\ Version /\ MarkSpell
+    /\ HoldUnknown /\ HeldRecorded /\ KeepUnknown /\ DeadKnown /\ Order
+    /\ RowNow /\ DiskRow /\ LateNoMark /\ HoldHeld /\ CleanDurable
+    /\ OwedUnknown /\ Unsynced /\ Recorded
 IndInit == Any /\ Ind
 =============================================================================
