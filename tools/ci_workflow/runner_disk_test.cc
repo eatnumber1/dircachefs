@@ -91,6 +91,17 @@ TEST(RunnerDiskTest, AJobThatNeedsMoreDiskGetsTheToolchainsPlace) {
   EXPECT_THAT(Deleted("github-hosted", 107, kNeeds), IsOkAndHolds(IsEmpty()));
 }
 
+// Of the 85 GB asan (0) of run 52203455765 left 15 and ubsan (0) 26.
+TEST(RunnerDiskTest, TheLargestBuildsAskForTheToolchainsPlace) {
+  Workflow ci = WorkflowOf(kCi);
+  for (std::string_view name : {"asan", "msan"}) {
+    const WorkflowJob *job = FindJob(ci, name);
+    ASSERT_NE(job, nullptr) << name;
+    EXPECT_THAT(job->block, HasSubstr("\n      DCFS_DISK_NEEDED_GIB: 100\n"))
+        << name;
+  }
+}
+
 // With a repo contents cache, external/<repo> is a symlink into it, and the
 // LLVM save would hold the link (354 bytes in run 50621104275). An empty
 // value turns the cache off.
