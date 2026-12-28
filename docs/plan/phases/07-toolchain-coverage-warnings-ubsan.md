@@ -139,8 +139,7 @@ are then the same on every machine and in CI.
   includes only headers of its direct deps; needs the clang toolchain) on
   our targets, and clang-tidy's `misc-include-cleaner` in 7.5's
   configuration. Findings fixed in batches, mechanical. Both are on
-  (2026-12-28); `layering_check` is still off in `test/qemu/` and a few
-  packages of `tools/`.
+  (2026-12-28).
 Owner: Sonnet (7.1, 7.2), Opus review; findings from 7.4 by owner of
 the affected area. Order: right after the CI phase, before the benchmarks
 (so every later phase runs under UBSan and has coverage); within it,

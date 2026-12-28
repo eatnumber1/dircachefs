@@ -1075,6 +1075,7 @@ _UPDATES_ATTR = """  return ctx.db.Transaction([&]() -> absl::Status {
             "accept",
             "refuse",
         ],
+        deps = ["@absl//absl/time"],
     )
     for name, defines, plants in [
         (
@@ -1985,6 +1986,7 @@ _COMMIT_IS_OK = "if (commit_status.ok()) return absl::OkStatus();"
             "accept",
             "refuse",
         ],
+        deps = ["//dcfs:sqlite"],
     )
     for source, name, defines, plants in [
         (
@@ -2113,6 +2115,7 @@ _MARKS_THE_WRITTEN = """  RETURN_IF_ERROR(ctx.db.Transaction([&]() -> absl::Stat
         ],
         source = "proof_only/harness_%s.cc" % harness,
         vacuity = vacuity,
+        deps = ["@absl//absl/container:flat_hash_set"],
     )
     for name, harness, defines, vacuity, plants in [
         (
@@ -2240,6 +2243,11 @@ _MARKS_THE_WRITTEN = """  RETURN_IF_ERROR(ctx.db.Transaction([&]() -> absl::Stat
         source = "proof_only/harness_start_again.cc",
         vacuity = ["refuse"] +
                   (["accept"] if "EARLY_CALLS" not in defines else []),
+        deps = [
+            "//dcfs:device_id",
+            "@absl//absl/time",
+            "@bedrock//bedrock:status",
+        ],
     )
     for name, defines, plants in [
         (
@@ -2540,6 +2548,10 @@ _RETURNS_THE_OBJECT = """    return JudgeNewRow(ctx, result.id, stx);
         source = "proof_only/harness_upsert_inode.cc",
         vacuity = ["refuse"] +
                   (["accept"] if "EARLY_CALLS" not in defines else []),
+        deps = [
+            "//dcfs:file_handle",
+            "//dcfs:handle_identity",
+        ],
     )
     for name, defines, plants in [
         (

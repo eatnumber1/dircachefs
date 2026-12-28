@@ -131,6 +131,9 @@ def text_proof(
             name = run + "_plant_lib",
             srcs = [":" + run + "_plant"],
             deps = [lib] + plant_deps,
+            # The file that it is a copy of is checked in its own library, whose
+            # deps are not known here.
+            features = ["-layering_check"],
             tags = NOT_BUILT_NATIVELY,
             target_compatible_with = HOST_ONLY_COMPATIBLE,
         )

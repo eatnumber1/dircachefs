@@ -467,15 +467,13 @@ real use teaches):
    code is touched for other reasons, not as a campaign.
 
    Checked 2026-12-28. Done: 15.11 (12.17 went with it), 25.9b, 17.1b, 17.1c,
-   17.2f, 17.2g, 7.3 (52fb4a70c), 26.23 (as a sysrq dump), 12.11b and 12.11c
-   for the traces of a file, a nodeid and an identity (the rest is row F184),
-   and 11.7's oracle of handles (`fault_ace_mixed_test`). Done in part: 25.16
-   and 25.24 (the checks are on, with 623 and 65 old findings listed; row
-   F4134), 7.7 (`misc-include-cleaner` is on; `layering_check` is off only in
-   `test/qemu/` and a few packages of `tools/`), 26.18 (15
-   guest scripts are left), 14.9 (handles are tested over an upgrade; the
-   epoch was replaced), 25.13 (its comment check is on; russ dropped the rest).
-   Overtaken:
+   17.2f, 17.2g, 7.3 (52fb4a70c), 7.7, 26.23 (as a sysrq dump), 12.11b and
+   12.11c for the traces of a file, a nodeid and an identity (the rest is row
+   F184), and 11.7's oracle of handles (`fault_ace_mixed_test`). Done in part:
+   25.16 and 25.24 (the checks are on, with 623 and 65 old findings listed; row
+   F4134), 26.18 (15 guest scripts are left), 14.9 (handles are tested over an
+   upgrade; the epoch was replaced), 25.13 (its comment check is on; russ
+   dropped the rest). Overtaken:
    15.10 (dcfs never unmounts), 11.3c (the fault scripts switch the disk's
    table themselves). Not done: 25.11 (row F176), 25.20 and
    25.25 (row F4135), the pre-commit hook of 7.6b (buildifier is done;
