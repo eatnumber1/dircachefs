@@ -1031,6 +1031,7 @@ cc_test(
         "//tools/parser_proof:listing_probes_named",
         "//tools/parser_proof:listing_read_named",
         "//tools/parser_proof:listing_row_named",
+        "//tools/parser_proof:listing_step_named",
         "@bedrock//bedrock/proof:proved_test",
         "@bedrock//bedrock/proof:proved_test_native",
         "@googletest//:gtest",

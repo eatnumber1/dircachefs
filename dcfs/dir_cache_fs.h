@@ -1028,9 +1028,14 @@ class DirCacheFS : private Bookkeeping {
     std::optional<int64_t> waiting_since = std::nullopt;
     // How many names it has probed.
     size_t probed = 0;
+    // Whether it has read a part of the names.
+    bool has_read = false;
   };
   // ListUntilComplete, for the listing that has `resolved`.
   absl::Status ReadOn(InodeId dir, Resolved &resolved);
+  // The state of the listing from `cursor` on once it has read on.
+  absl::StatusOr<ListingState> StateAfterReading(InodeId dir, int64_t cursor,
+                                                 Resolved &resolved);
   // The state of the listing of `dir` as a request from `cursor` finds it, or
   // after the first part, which it reads if nobody has.
   absl::StatusOr<ListingState> FirstListingState(InodeId dir, int64_t cursor,

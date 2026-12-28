@@ -5160,12 +5160,19 @@ absl::StatusOr<ListingState> DirCacheFS::FirstListingState(InodeId dir,
   if (state.complete) return state;
   ASSIGN_OR_RETURN(resolved.waiting_since, ReadingWaits(ctx_, dir));
   if (resolved.waiting_since.has_value()) return state;
+  return StateAfterReading(dir, cursor, resolved);
+}
+
+absl::StatusOr<ListingState> DirCacheFS::StateAfterReading(InodeId dir,
+                                                           int64_t cursor,
+                                                           Resolved &resolved) {
   RETURN_IF_ERROR(ReadOn(dir, resolved));
   return GetListingState(ctx_, dir, cursor, resolved.of);
 }
 
 absl::Status DirCacheFS::ReadOn(InodeId dir, Resolved &resolved) {
   ASSIGN_OR_RETURN(bool every_name, ListUntilComplete(ctx_, dir));
+  resolved.has_read = true;
   resolved.waiting_since = std::nullopt;
   if (!every_name) {
     ASSIGN_OR_RETURN(resolved.waiting_since, DirEpoch(ctx_, dir));
@@ -5225,26 +5232,27 @@ absl::StatusOr<std::vector<DirCacheFS::Listed>> DirCacheFS::ListCached(
                                /*reading=*/std::nullopt));
     ASSIGN_OR_RETURN(std::vector<UnknownRow> unknown,
                      UnknownToList(dir, state, known, resolved, entry_size));
-    if (resolved.stopped.ok() && !state.complete && unknown.empty() &&
-        known.listed.empty() && !known.full) {
-      // None that the reading has come to is there after `cursor`.
-      // An empty reply would be the end, so it reads another part.
-      RETURN_IF_ERROR(ReadOn(dir, resolved));
-      ASSIGN_OR_RETURN(state,
-                       GetListingState(ctx_, dir, resolved.asked, resolved.of));
+    ListingStep step = NextStep(
+        {.of_names = of == ListingOf::kNames,
+         .complete = state.complete,
+         .has_read = resolved.has_read,
+         .probed = resolved.probed,
+         .stopped = !resolved.stopped.ok(),
+         .has_name = !known.listed.empty(),
+         .is_full = known.full,
+         .unknown_next = !unknown.empty(),
+         .unknown_fits = !unknown.empty() &&
+                         entry_size(unknown.front().name) <= known.room});
+    if (step == ListingStep::kReadOn) {
+      ASSIGN_OR_RETURN(state, StateAfterReading(dir, resolved.asked, resolved));
       continue;
     }
-    bool whole =
-        unknown.empty() || entry_size(unknown.front().name) > known.room;
-    bool any = !known.listed.empty();
-    if (resolved.stopped.ok()
-            ? whole || (any && resolved.probed >= kProbesOfOneRequest)
-            : any) {
+    if (step == ListingStep::kReply) {
       // Model: ReaddirStep (or the readdir's Arrive) serving.
       ctx_.events->ListChecked(ctx_, dir, true);
       return std::move(known.listed);
     }
-    if (!resolved.stopped.ok()) {
+    if (step == ListingStep::kFail) {
       ctx_.events->ListChecked(ctx_, dir, false);
       return resolved.stopped;
     }
