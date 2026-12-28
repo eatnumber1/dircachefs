@@ -8,7 +8,7 @@ the source that the planted mistakes change.
 """
 
 load("@bedrock//bedrock/proof:bitcode.bzl", "NOT_BUILT_NATIVELY", "bitcode")
-load("@bedrock//bedrock/proof:crux.bzl", "crux_module", "crux_run")
+load("@bedrock//bedrock/proof:crux.bzl", "crux_module", "crux_run", "reached_lines")
 load("@bedrock//bedrock/proof:verdict_test.bzl", "plant_source", "verdict_test")
 load("@rules_cc//cc:defs.bzl", "cc_library")
 load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
@@ -26,7 +26,8 @@ def _text_run(
         strategy = "always-merge",
         plants = [],
         keep = None,
-        stop_at_first = False):
+        stop_at_first = False,
+        lines = False):
     cc_library(
         name = name + "_lib",
         srcs = [source],
@@ -39,16 +40,18 @@ def _text_run(
         tags = NOT_BUILT_NATIVELY,
         target_compatible_with = HOST_ONLY_COMPATIBLE,
     )
-    bitcode(
-        name = name + "_bc",
-        dep = ":" + name + "_lib",
-        overrides = ["@bedrock//bedrock/proof:stubs"] + stubs,
-        only_needed = True,
-        last = last,
-        flags = flags,
-        plants = plants,
-        target_compatible_with = HOST_ONLY_COMPATIBLE,
-    )
+    builds = {"_bc": []} | ({"_lines_bc": ["-gline-tables-only"]} if lines else {})
+    for suffix, more_flags in builds.items():
+        bitcode(
+            name = name + suffix,
+            dep = ":" + name + "_lib",
+            overrides = ["@bedrock//bedrock/proof:stubs"] + stubs,
+            only_needed = True,
+            last = last,
+            flags = flags + more_flags,
+            plants = plants,
+            target_compatible_with = HOST_ONLY_COMPATIBLE,
+        )
     crux_module(
         name + "_module",
         ":" + name + "_bc",
@@ -62,6 +65,14 @@ def _text_run(
         strategy = strategy,
         stop_at_first = stop_at_first,
     )
+    if lines:
+        reached_lines(
+            name + "_lines",
+            ":" + name + "_lines_bc",
+            files = "dcfs/",
+            rewrite = rewrite,
+            strategy = strategy,
+        )
 
 def text_proof(
         name,
@@ -76,6 +87,7 @@ def text_proof(
         flags = [],
         rewrite = [],
         strategy = "always-merge",
+        lines = False,
         deps = []):
     """A function that reads a text, proved as it is (`source` says what).
 
@@ -87,7 +99,8 @@ def text_proof(
     `flags` more flags of the compiler's (bitcode.bzl), and `rewrite`
     crux_module's (crux.bzl). `strategy` is crux_run's: split-dfs for a harness
     whose every case is a path of its own. A run of it that is to find something
-    ends at its first find, which must then be the one named.
+    ends at its first find, which must then be the one named. With `lines` the
+    lines of dcfs that it runs count as covered (proofs.bzl, call_proof).
     """
     _text_run(
         name,
@@ -100,6 +113,7 @@ def text_proof(
         flags,
         rewrite,
         strategy,
+        lines = lines,
     )
     proved = "merged" if strategy == "always-merge" else "valid"
     verdict_test(name + "_proof_test", name, [proved])

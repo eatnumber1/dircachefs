@@ -44,10 +44,10 @@ int NumberOf(const FileDescriptor &fd) {
   return *reinterpret_cast<const int *>(&fd);
 }
 
-void NoteAdded(char first) {
+void NoteAdded(std::string_view text) {
   if (g_files.failed_step == Step::kNothing) return;
-  if (g_files.added_first == 0) g_files.added_first = first;
-  g_files.added_last = first;
+  if (g_files.added_first == 0) g_files.added_first = text.front();
+  g_files.added_last = text.front();
 }
 
 namespace {

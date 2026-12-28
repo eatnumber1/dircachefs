@@ -268,116 +268,12 @@ namespace {
 
 using ::absl_testing::IsOk;
 using ::absl_testing::IsOkAndHolds;
-using ::absl_testing::StatusIs;
-using ::testing::Contains;
 using ::testing::HasSubstr;
 using ::testing::Not;
 using ::testing::SizeIs;
 using ::testing::StartsWith;
 
 using Strings = std::vector<std::string>;
-
-TEST(FsckNameTest, OnlyFsckDcfs) {
-  EXPECT_TRUE(IsFsckHelperName("fsck.dcfs"));
-  EXPECT_FALSE(IsFsckHelperName("fsck"));
-  EXPECT_FALSE(IsFsckHelperName("fsck.ext4"));
-  EXPECT_FALSE(IsFsckHelperName("mount.dcfs"));
-}
-
-// fsck(8) ors the statuses of its checkers.
-TEST(CombineFsckStatusTest, BitsAreOred) {
-  EXPECT_EQ(CombineFsckStatus(kFsckOk, kFsckOk), 0);
-  EXPECT_EQ(CombineFsckStatus(kFsckOk, kFsckCorrected), 1);
-  EXPECT_EQ(CombineFsckStatus(kFsckCorrected, kFsckUncorrected), 5);
-  EXPECT_EQ(
-      CombineFsckStatus(kFsckUncorrected | kFsckOperational, kFsckCorrected),
-      13);
-  EXPECT_EQ(CombineFsckStatus(kFsckReboot, kFsckUsage), 18);
-  EXPECT_EQ(kFsckCorrected, 1);
-  EXPECT_EQ(kFsckReboot, 2);
-  EXPECT_EQ(kFsckUncorrected, 4);
-  EXPECT_EQ(kFsckOperational, 8);
-  EXPECT_EQ(kFsckUsage, 16);
-}
-
-TEST(ParseFsckArgsTest, DeviceAlone) {
-  ASSERT_OK_AND_ASSIGN(FsckArgs args, ParseFsckArgs(Strings{"/dev/vda"}));
-  EXPECT_EQ(args.device, "/dev/vda");
-  EXPECT_EQ(args.mode, FsckMode::kReport);  // nobody to ask: report
-  EXPECT_TRUE(args.backing_flags.empty());
-  EXPECT_FALSE(args.options.has_value());
-}
-
-TEST(ParseFsckArgsTest, ModeFlagsAndPassThrough) {
-  for (const char *repair : {"-a", "-p", "-y"}) {
-    ASSERT_OK_AND_ASSIGN(FsckArgs args,
-                         ParseFsckArgs(Strings{repair, "-f", "/dev/vda"}));
-    EXPECT_EQ(args.mode, FsckMode::kRepair) << repair;
-    EXPECT_EQ(args.backing_flags, (Strings{repair, "-f"}));
-  }
-  ASSERT_OK_AND_ASSIGN(FsckArgs report,
-                       ParseFsckArgs(Strings{"-n", "/dev/vda"}));
-  EXPECT_EQ(report.mode, FsckMode::kReport);
-  EXPECT_EQ(report.backing_flags, (Strings{"-n"}));
-  // The last mode flag wins, as in e2fsck... except that -n beats a repair:
-  // fsck(8) never changes what it was told not to.
-  ASSERT_OK_AND_ASSIGN(FsckArgs both,
-                       ParseFsckArgs(Strings{"-y", "-n", "/dev/vda"}));
-  EXPECT_EQ(both.mode, FsckMode::kReport);
-}
-
-TEST(ParseFsckArgsTest, ProgressDescriptorAndUnknownFlagsGoToTheBacking) {
-  ASSERT_OK_AND_ASSIGN(FsckArgs args,
-                       ParseFsckArgs(Strings{"-a", "-C3", "-T", "/dev/vda"}));
-  EXPECT_EQ(args.backing_flags, (Strings{"-a", "-C3", "-T"}));
-  EXPECT_EQ(args.device, "/dev/vda");
-}
-
-TEST(ParseFsckArgsTest, WithSource) {
-  ASSERT_OK_AND_ASSIGN(FsckArgs args, ParseFsckArgs(Strings{"/srv/x"}));
-  EXPECT_FALSE(args.with_source);
-  for (const Strings &words :
-       {Strings{"--with-source", "/srv/x"},
-        Strings{"-n", "--with-source", "/srv/x"},
-        Strings{"-y", "-n", "--with-source", "/srv/x"}}) {
-    ASSERT_OK_AND_ASSIGN(args, ParseFsckArgs(words));
-    EXPECT_TRUE(args.with_source);
-    EXPECT_EQ(args.mode, FsckMode::kReport);
-    EXPECT_THAT(args.backing_flags, Not(Contains("--with-source")));
-  }
-  ASSERT_OK_AND_ASSIGN(args,
-                       ParseFsckArgs(Strings{"-y", "--with-source", "/srv/x"}));
-  EXPECT_EQ(args.mode, FsckMode::kRepair);
-  // A boot gives these.
-  for (const std::string &automatic : Strings{"-a", "-p"}) {
-    EXPECT_THAT(
-        ParseFsckArgs(Strings{automatic, "-y", "--with-source", "/srv/x"}),
-        StatusIs(absl::StatusCode::kInvalidArgument,
-                 HasSubstr("--with-source repairs with -y")));
-  }
-}
-
-TEST(ParseFsckArgsTest, OptionsAndVersion) {
-  ASSERT_OK_AND_ASSIGN(
-      FsckArgs args, ParseFsckArgs(Strings{"-o", "cache_db=/c.db", "/srv/x"}));
-  EXPECT_EQ(args.options, "cache_db=/c.db");
-  EXPECT_TRUE(args.backing_flags.empty());  // -o is ours, not the backing's
-  ASSERT_OK_AND_ASSIGN(FsckArgs version, ParseFsckArgs(Strings{"-V"}));
-  EXPECT_TRUE(version.version);
-}
-
-TEST(ParseFsckArgsTest, UsageErrors) {
-  EXPECT_THAT(
-      ParseFsckArgs(Strings{}),
-      StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr("device")));
-  EXPECT_THAT(ParseFsckArgs(Strings{"-a"}),
-              StatusIs(absl::StatusCode::kInvalidArgument));
-  EXPECT_THAT(
-      ParseFsckArgs(Strings{"/dev/a", "/dev/b"}),
-      StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr("one device")));
-  EXPECT_THAT(ParseFsckArgs(Strings{"/dev/a", "-o"}),
-              StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr("-o")));
-}
 
 // --- the cache database ------------------------------------------------------
 

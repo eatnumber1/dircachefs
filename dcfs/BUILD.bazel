@@ -887,6 +887,7 @@ exports_files(
         "disk_counters_test.cc",
         "file_handle.cc",
         "file_holds.cc",
+        "fsck.cc",
         "fuse_dispatch.cc",
         "fuse_init_policy.cc",
         "fuse_init_policy_test.cc",
@@ -1824,6 +1825,7 @@ cc_library(
     visibility = [
         "//dcfs/testonly:__pkg__",
         "//test/qemu:__pkg__",
+        "//tools/parser_proof:__pkg__",
     ],
     deps = [
         ":cache_failure",

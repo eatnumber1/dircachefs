@@ -45,9 +45,9 @@ int NumberOf(const FileDescriptor &fd) {
   return *reinterpret_cast<const int *>(&fd);
 }
 
-void NoteAdded(char first) {
+void NoteAdded(std::string_view text) {
   if (g_startup.texts_added >= kMostTexts) return;
-  g_startup.added[g_startup.texts_added++] = first;
+  g_startup.added[g_startup.texts_added++] = text.front();
 }
 
 namespace {
