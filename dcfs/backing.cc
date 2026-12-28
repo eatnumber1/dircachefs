@@ -7203,14 +7203,26 @@ absl::Status ChangeMode(const Credentials &caller, const FileDescriptor &fd,
   return FchmodOPath(fd, mode & ~cleared);
 }
 
+// The truncate(2) of `fd`'s object. The kernel has checked on the FUSE side
+// that the caller may write to it: CAP_DAC_OVERRIDE keeps the backing
+// filesystem from asking again, but where it decides by itself.
+absl::Status TruncateByPath(const Credentials &caller, const FileDescriptor &fd,
+                            off_t size, bool filesystem_checks_caller) {
+  auto truncate = [&] { return BackingTruncate(ProcFdPath(fd), size); };
+  if (filesystem_checks_caller) return AsCaller(caller, truncate);
+  CapabilitySet required;
+  required.Add(CAP_FSETID);  // As AsCallerKeepingCapFsetid.
+  required.Add(CAP_DAC_OVERRIDE);
+  return AsCallerRaising(caller, required, RootCapabilities::kTheDaemons,
+                         truncate);
+}
+
 // A SETATTR's size: only ever valid for a regular file, same as the
 // kernel's own VFS-level check (notify_change() rejects ATTR_SIZE on
-// anything else before a filesystem ever sees it). As the caller to a server
-// that decides (`by_path`, a truncate(2)): an NFS client sends one through a
-// descriptor as who opened it.
+// anything else before a filesystem ever sees it).
 absl::Status ApplySize(const Credentials &caller,
-                       const FileDescriptor &opath_fd, mode_t type, off_t size,
-                       bool by_path) {
+                       const FileDescriptor &opath_fd, mode_t type,
+                       const AttrUpdate &update) {
   if (S_ISDIR(type)) {
     return ErrnoToStatus(EISDIR, "truncate on a directory");
   }
@@ -7218,13 +7230,18 @@ absl::Status ApplySize(const Credentials &caller,
     return ErrnoToStatus(EINVAL,
                          "truncate on a non-regular, non-directory file");
   }
-  if (by_path) {
-    return AsCaller(
-        caller, [&] { return BackingTruncate(ProcFdPath(opath_fd), size); });
+  auto size = static_cast<off_t>(update.request.size);
+  if (update.truncates_by_path) {
+    return TruncateByPath(caller, opath_fd, size,
+                          update.filesystem_checks_caller);
   }
+  auto truncate = [&](const FileDescriptor &fd) {
+    return AsCallerKeepingCapFsetid(caller,
+                                    [&] { return BackingFtruncate(fd, size); });
+  };
+  if (update.writer.has_value()) return truncate(*update.writer);
   ASSIGN_OR_RETURN(FileDescriptor fd, ReopenFd(opath_fd, O_WRONLY | O_CLOEXEC));
-  return AsCallerKeepingCapFsetid(caller,
-                                  [&] { return BackingFtruncate(fd, size); });
+  return truncate(fd);
 }
 
 // AttrUpdate::remove_capability. As root: any writer of the file takes the
@@ -7279,12 +7296,7 @@ absl::Status SetAttrFd(const Credentials &caller, const FileDescriptor &fd,
       BackingStatx(fd, "", AT_EMPTY_PATH, STATX_MODE | STATX_UID | STATX_GID));
   mode_t type = stx.stx_mode & S_IFMT;
 
-  if (set.size) {
-    // An ftruncate(2) goes by its descriptor's open.
-    bool by_path = update.filesystem_checks_caller && !attr.fh.has_value();
-    RETURN_IF_ERROR(
-        ApplySize(caller, fd, type, static_cast<off_t>(attr.size), by_path));
-  }
+  if (set.size) RETURN_IF_ERROR(ApplySize(caller, fd, type, update));
 
   // A SETATTR that sets nothing is a chown(path, -1, -1) (see SetAttr's
   // declaration comment).

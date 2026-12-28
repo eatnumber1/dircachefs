@@ -24,6 +24,8 @@ inline constexpr int64_t kChangedAfter = 200;
 inline constexpr int64_t kReadAt = 50;
 inline constexpr int64_t kStamp = 90;
 inline constexpr int64_t kModifiedAt = 70;
+// The write descriptor of the open file.
+inline constexpr int kRequestWriteFd = 13;
 // A nanosecond field that is no time's.
 inline constexpr uint32_t kNoNanoseconds = 1'000'000'000;
 
@@ -51,6 +53,10 @@ struct SetattrGhost {
   bool server_checks = false;
   bool runs_a_chown = false;
   bool may_ask_for_a_chown = false;
+  // The size: by the object's path, or through the write descriptor that dcfs
+  // holds, or else through one opened for it.
+  bool truncates_by_path = false;
+  bool through_the_writers = false;
 
   // The world.
   Attributes before;
