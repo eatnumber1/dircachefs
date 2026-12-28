@@ -141,6 +141,20 @@ jobs:
         env:
           DCFS_CI_BAZELRC: "build --experimental_disk_cache_gc_max_size=0"
         run: ./.github/ci/prepare.sh
+      # The presubmit's jobs take their builds from BuildBuddy, by options that
+      # are part of each test's key. Without them here no result of theirs is a
+      # hit, and the baseline runs every test again: over its 2 hours for the
+      # model tests (run 52289917216).
+      - name: Take builds from BuildBuddy's cache
+        continue-on-error: true
+        uses: ./.github/actions/buildbuddy-key
+        with:
+          api-key: ${{ secrets.BUILDBUDDY_API_KEY }}
+          cache-only: true
+      - name: Take the results of the model tests too
+        # Not for C++: its tests boot guests, which BuildBuddy runs without KVM.
+        if: ${{ matrix.lang == 'tla' }}
+        run: echo "build --modify_execution_info=TestRunner=-no-remote-cache" >>user.bazelrc
       - name: Restore the repository cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
