@@ -2186,17 +2186,24 @@ absl::StatusOr<ReplyAttr> DirCacheFS::FreshAttr(
 absl::Status DirCacheFS::BeginWriting(InodeId id) {
   holds_.BeginWriting(id);
   // A removed object has no row to mark (see Setattr); being in
-  // holds_ still gives its attribute replies a zero timeout.
-  if (removed_.Contains(id)) return absl::OkStatus();
+  // holds_ still gives its attribute replies a zero timeout. But one that a
+  // resolve gave its row back, which the settle could not read
+  // (SettleReinstated), is marked: a sync point may have cleared the row that
+  // ReinstateInode marked, and what is stored from here on is owed.
+  bool removed = removed_.Contains(id);
+  if (removed && !removed_.identities().Reinstated(id)) return absl::OkStatus();
   // Ends right away: for as long as the open lasts, holds_ (not an
   // in-flight mutation) is what keeps the attributes unknown (see
   // RefreshAttrs), and the kernel itself removes
   // security.capability through the mount before any write. The copy a
   // read-only open's hold keeps goes in the same phase 1 (FOpenW).
-  RETURN_IF_ERROR(BeginWrites(ctx_, id,
-                              SideEffectXattrs{.changed = kXattrsRemovedByWrite,
-                                               .removed = {}})
-                      .status());
+  absl::Status begun =
+      BeginWrites(
+          ctx_, id,
+          SideEffectXattrs{.changed = kXattrsRemovedByWrite, .removed = {}})
+          .status();
+  if (removed) return absl::IsNotFound(begun) ? absl::OkStatus() : begun;
+  RETURN_IF_ERROR(begun);
   // Its last FORGET looks at it again (see ReconcileWritten); the held
   // descriptor comes at its last close. Only once its phase 1 wrote the
   // written hold: a failed one leaves the open failed and nothing to hold
@@ -4663,6 +4670,7 @@ absl::Status DirCacheFS::Flush(FuseRequest &req, InodeId /*ino*/,
 
 void DirCacheFS::EndLastOpen(InodeId id, const FileDescriptor &fd, bool writes,
                              bool xattrs, struct statx &released) {
+  bool recorded = true;
   holds_.LetGo(id);
   if (writes) {
     // The last writer's own release has nothing to record: its row is a
@@ -4694,14 +4702,17 @@ void DirCacheFS::EndLastOpen(InodeId id, const FileDescriptor &fd, bool writes,
       // and its held_inodes row, which the transaction left, ends at the
       // next start (cache::RecoverDirty) if no release records first.
       holds_.Hold(id);
+      recorded = false;
       LOG(WARNING) << "Release: could not record the attributes of inode " << id
                    << " read through its held descriptor, leaving "
                    << "them unknown: " << filled;
     }
     holds_.MarkRecorded(id);
   }
-  // What a written file's last FORGET compares with (ReconcileWritten).
-  if (released.stx_mask != 0) {
+  // What a written file's last FORGET compares with (ReconcileWritten): a file
+  // that is still so owes nothing but its dirty row. A record that failed left
+  // none for what a mapping stored since the last sync point.
+  if (recorded && released.stx_mask != 0) {
     written_.NoteReleased(id, WrittenFiles::StoreFields::Of(released));
   }
 }

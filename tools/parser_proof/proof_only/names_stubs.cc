@@ -95,6 +95,7 @@ ObjectState ObjectIn(size_t at, const NamesDatabase &db) {
       .written = object.written,
       .unseen = object.unseen,
       .unrecorded = object.unrecorded,
+      .to_be_deleted = object.to_be_deleted,
       .row = row.present,
       .known = All(row.present, row.known),
       .current = Any(row.fresh, !object.changed),
@@ -304,6 +305,14 @@ bool MayBeGone(size_t at, DirectoriesThen directories) {
   return g_names.objects[at].is_dir;
 }
 
+// Whether the directory at `at` is the parent that is gone: with one of both
+// names it is known which. (With an Either and the Assume in MayForget instead,
+// crux takes over 20 minutes for a directory that is moved.)
+bool IsTheParentThatGoes(size_t at, DirectoriesThen directories) {
+  return directories == DirectoriesThen::kAParentIsGone &&
+         at == g_names.directory[0] && at == g_names.directory[1];
+}
+
 }  // namespace
 
 void MayForget(InodeId id, DirectoriesThen directories) {
@@ -311,6 +320,11 @@ void MayForget(InodeId id, DirectoriesThen directories) {
   size_t gone = Place(id);
   if (Either("undecided")) g_names.db.rows[gone].known = false;
   for (size_t at = 0; at < kObjects; ++at) {
+    if (IsTheParentThatGoes(at, directories)) {
+      Check(g_names.db.rows[at].present, "parent-gone-before");
+      MayBeForgottenNow(at, true);
+      continue;
+    }
     bool may = at == gone || MayBeGone(at, directories);
     MayBeForgottenNow(at, All(may, Either("forgotten")));
   }
@@ -494,8 +508,10 @@ bool HasARow(InodeId id) {
   size_t at = Place(id);
   Row &row = g_names.db.rows[at];
   if (!row.present && Either("a-row-again")) {
-    // (With the hold that ReinstateInode gives.)
+    // (With the hold that ReinstateInode gives, and a written file from then
+    // on.)
     bool unseen = g_names.objects[at].unseen;
+    g_names.objects[at].written = Any(g_names.objects[at].written, unseen);
     row = {.links = g_names.objects[at].links,
            .held = unseen,
            .held_written = unseen};
@@ -771,6 +787,9 @@ absl::Status LinkAt(Context &, const Credentials &, InodeId src,
     g_names.holds[0] = src;
     Changes(g_names.directory[0]);
     Changes(kDestination);
+    // What was stored to it with no link counts from now on.
+    linked.store_unsynced =
+        Any(linked.store_unsynced, All(linked.links == 0, linked.unseen));
     ++linked.links;
   }
   CheckTheNamesAreTrue();

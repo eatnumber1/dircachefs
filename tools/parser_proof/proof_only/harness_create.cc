@@ -26,24 +26,30 @@
 //   is durably gone, or no read moves an access time, or the open joined others
 //   and a mutation's row is there;
 // - one that may write has marked the file before the reply, and made it a
-//   written file.
+//   written file;
+// - the cache's invariant (cache_invariant.h) holds after it, if it did before,
+//   for any rows of the file, of the database and of what a power cut leaves of
+//   it, and also at each commit what the next start relies on.
 //
 // A create that fails after its phase 1 leaves the file among the written ones,
 // with its hold's row, though the kernel may not know the inode. Its attributes
 // are then asked of the backing until a lookup's FORGET or the next start
 // (F3243).
 //
-// Assumed, by reading dcfs: a file that is open has had its row all along (a
-// new row would have another id), and a file open for writing its hold's row;
-// the file is no removed object; fewer than 2^30 opens.
+// Assumed: the invariant, but that an open may lack its hold's row; dcfs has
+// nothing of a file that has no row; the file is no removed object; fewer than
+// 2^30 opens.
 //
-// Not covered: CreateChild itself; a removed object that a link made behind
-// dcfs gave the name (its row comes back with a hold: ReinstateInode); which
-// error a failed create is answered with; what else an open remembers and
-// whether the reply asks for no FLUSH (harness_open_file.cc says both);
-// Context::unmarked_holds after another create; a dcfs without a mark
-// (Context::mark is null), as a unit test has; another id than this one, whose
-// hash crux would have to follow; that each stub is what its function does.
+// Not covered: CreateChild itself; an id that is given again, where ids come
+// from inode numbers, so that the disk may still have an older file's row of it
+// (InsertNewRow); a commit that fails but is durable; a removed object that a
+// link made behind dcfs gave the name (its row comes back with a hold:
+// ReinstateInode); which error a failed create is answered with; what else an
+// open remembers and whether the reply asks for no FLUSH (harness_open_file.cc
+// says both); Context::unmarked_holds after another create; a dcfs without a
+// mark (Context::mark is null), as a unit test has; another id than this one,
+// whose hash crux would have to follow; that each stub is what its function
+// does.
 
 #include <fcntl.h>
 
@@ -99,9 +105,17 @@ void CheckFailed(DirCacheFS &fs, const Before &before, const SharedFd &now) {
 void Prove() {
   World world;
   DirCacheFS &fs = world.fs();
-  Before before = AnyFile(world.ctx(), fs, world.device(), OTHERS);
+  // (An open that joins others also mends what a hold of theirs lacks.)
+  Before before = AnyFile(world.ctx(), fs, world.device(), OTHERS,
+                          /*without=*/"open-without-a-hold");
   Assume(!before.removed);
-  if (before.refs > 0) Assume(before.exists);
+  // One that has a name has a link (so that no delete of its row is refused).
+  Assume(!before.exists || g_open.links_there != 0);
+  // Of a new file dcfs has nothing.
+  Assume(before.exists ||
+         !(before.refs > 0 || before.held_on || before.written ||
+           before.refused || g_open.mutation_row || g_open.store_row ||
+           g_open.on_disk.exists));
 
   NamedRequest request;
   uint32_t flags = Any32("open-flags");
@@ -129,6 +143,7 @@ void Prove() {
         "descriptors");
   Check(OpenForWrite(fs).contains(kId) == (now.writable_refs > 0),
         "open-for-write");
+  CheckTheInvariant(fs, before);
 #ifdef VACUITY_ACCEPT
   if (answer.ok() && writes) Check(false, "vacuity-accept");
 #endif

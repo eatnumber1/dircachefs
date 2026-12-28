@@ -8,8 +8,12 @@
 #include <linux/stat.h>
 
 #include <cstdint>
+#include <optional>
 
 #include "absl/base/nullability.h"
+#include "dcfs/context.h"
+#include "dcfs/written_files.h"
+#include "tools/parser_proof/cache_invariant.h"
 
 namespace dcfs {
 
@@ -27,8 +31,43 @@ struct KernelHeld {
   bool registered = false;
 };
 
-struct OpenGhost {
+// The rows that the database has of the inode.
+struct FileRows {
+  // Its row in `inodes` (a failed open by handle may find the object gone, and
+  // the row goes): whether its attributes are marked current, whether they are
+  // (but for an access time that a read moved: docs/testing.md,
+  // power_cut_pairs_test), and the links that it counts.
+  bool exists = false;
+  bool known = false;
+  bool current = true;
+  uint64_t links = 1;
+  // Its row in `held_inodes`, and whether that is a written file's.
+  bool held = false;
+  bool held_written = false;
+  // Whether it has a mutation's row in `dirty`, which tells the next start as
+  // much as the hold's; or that of a store unseen or of an access time, by
+  // which it reads the attributes again.
+  bool mutation_row = false;
+  bool store_row = false;
+};
+
+// The inode's rows as the next statement reads them are the ghost's own.
+struct OpenGhost : FileRows {
   int64_t id = 0;
+  // What dcfs has in memory (open_file_state.h).
+  const Context *absl_nullable ctx = nullptr;
+  // The rows as a power cut may leave them: any that there were since the last
+  // commit that was durable, which one is chosen as it goes.
+  FileRows on_disk;
+  // The file itself: its links, and whether a power cut may undo a change that
+  // a request made to it, or a store of the kernel's own.
+  uint64_t links_there = 1;
+  bool change_unsynced = false;
+  bool store_unsynced = false;
+  // What its last release found of it, if dcfs has noted that, and whether a
+  // power cut may undo a store that came before.
+  std::optional<WrittenFiles::StoreFields> released;
+  bool unsynced_at_release = false;
   // Whether each call succeeds: while the harness makes the state before.
   bool all_succeed = false;
   // Whether one failed, and whether that was the reopen of a descriptor.
@@ -63,17 +102,11 @@ struct OpenGhost {
   int reopens = 0;
   KernelHeld kernel;
 
-  // The inode's row in `inodes` (a failed open by handle may find the object
-  // gone, and the row goes), and in `held_inodes`.
-  bool exists = false;
-  bool held = false;
-  // Whether that hold was written as an open's (MarkHeld), which a written
+  // Whether the hold was written as an open's (MarkHeld), which a written
   // file's (MarkWrittenHeld) is not.
   bool held_as_open = false;
-  // Whether it has a mutation's row in `dirty`, which tells the next start as
-  // much as the hold's; and whether the cache's mark (dcfs/cache_mark.h) is
-  // durably gone, which tells it that rows are missing.
-  bool mutation_row = false;
+  // Whether the cache's mark (dcfs/cache_mark.h) is durably gone, which tells
+  // the next start that rows are missing.
   bool mark_gone = false;
   // Whether the mark of the writes to come is in the database, and whether the
   // kernel's cached attributes were dropped after it.
@@ -121,6 +154,29 @@ extern OpenGhost g_open __asm__("proof_open_ghost");
 // Whether this call fails.
 bool OpenFails(const void *absl_nonnull name);
 void CheckIsOpen(int fd);
+
+// The file and `rows`, with nothing said of what dcfs has in memory.
+ObjectState StateOf(const FileRows &rows);
+// A commit: what a power cut may leave from now on has what the next start
+// relies on (EachClauseOnDisk).
+void Committed(bool durable);
+// The row goes, and with it its hold's (ON DELETE CASCADE).
+void DropRows();
+void EndTheHold();
+// Whether the kernel may store to the file with no request, by what dcfs has in
+// memory of it (MayStoreUnseen).
+bool IsUnseen();
+// A removed object's row comes back (ReinstateInode), with a written hold or
+// none.
+void RowComesBack(bool held);
+// A statx of the file. Its links may have gone down behind dcfs, unless its
+// attributes are known: then dcfs may take them for what they are. If it is as
+// its last release found it, nothing was stored to it since.
+struct statx ReadTheFile();
+// The file's attributes were read, and may be recorded: as current ones unless
+// it IsUnseen or has no link. In the transaction of the caller, who tells of
+// the commit.
+void MayRecordAttrs();
 
 // absl::StatusOr<FileDescriptor> as it lies in memory. (The destructor has it
 // returned as that is: in memory, not in registers.)

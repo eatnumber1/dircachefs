@@ -39,6 +39,9 @@
 // (NOT_OPENED), or is on the boundary (ON_THE_BOUNDARY); all of them together
 // are all links of a file that has a row.
 
+// Assumed, by reading dcfs: a hold that nothing in memory answers for is of a
+// file that the kernel does not know (PendingDeletes), so not of this one.
+
 // Not covered: a name in mountpoints=, or an object that was
 // removed (LinkRemoved); a file with no name that is not open; one
 // that dcfs reads through a descriptor that it keeps after the last close (its
@@ -65,6 +68,7 @@
 #include "dcfs/dir_cache_fs.h"
 #include "dcfs/metadata_cache.h"
 #include "fusewire/fuse_request.h"
+#include "tools/parser_proof/cache_invariant.h"
 #include "tools/parser_proof/io_ghost.h"
 #include "tools/parser_proof/names_ghost.h"
 #include "tools/parser_proof/proof_only/names_harness.h"
@@ -140,6 +144,9 @@ void Prove() {
   // One that is open may have no name yet (O_TMPFILE).
   linked.links = Any32("links");
   Assume(linked.links != 0 || linked.open);
+  // Then the delete of its row may have been refused. (Not where the syscall
+  // denies a link that it made: NFS alone does, which has no such files.)
+  linked.to_be_deleted = !kButChanges && Either("to-be-deleted");
   // Fewer than a statx can say: one more is to come.
   Assume(linked.links < std::numeric_limits<uint32_t>::max());
   g_names.db.rows[kDestination].links = Any32("cached-links");
@@ -154,6 +161,12 @@ void Prove() {
   }
   MayKnowTheName(0);
   AnyRest();
+  // (A hold that nothing answers for is of a file that the kernel forgot, or
+  // never knew: none is left to link then, as nothing has it open.)
+  Assume(Any(!linked.to_be_deleted, linked.written,
+             !g_names.db.rows[kDestination].held_written));
+  Assume(Any(!linked.to_be_deleted, linked.unseen,
+             !g_names.db.rows[kDestination].held));
 
   absl::Status answer = Serve([](DirCacheFS &fs, FuseRequest &request) {
     return Request(fs, request);

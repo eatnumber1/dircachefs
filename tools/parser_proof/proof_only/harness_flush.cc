@@ -14,6 +14,9 @@
 // - it changes nothing that dcfs holds of the file: its counts, its handle, its
 //   descriptors, its registration, its rows, and that it is held.
 //
+// Assumed: the cache's invariant (cache_invariant.h), which so holds after it
+// too.
+//
 // Not covered: a close of a handle that there is none of (a RET_CHECK); other
 // files' opens in the same tables; another id than this one, whose hash crux
 // would have to follow; that each stub is what its function does.
@@ -87,6 +90,7 @@ void Prove() {
   Check(told || g_open.replies == 1, "no-reply");
   Check(answer.ok() || told || g_open.failed, "answer-of-an-error");
   CheckNothingChanged(fs, before, was);
+  CheckTheInvariant(fs, before);
 #ifdef VACUITY_ACCEPT
   if (answer.ok() && asks) Check(false, "vacuity-accept");
 #endif

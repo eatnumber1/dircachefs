@@ -28,40 +28,41 @@
 // - a removed object that a link gave a name, one of dcfs's or one behind it
 //   that a resolve found, gets its row back, or has the hold of the one it has
 //   ended, unless something failed: then a hold that is left is a written
-//   file's again. (Such a file may also be left with no row, if nobody could
-//   read that it has none.)
+//   file's again (such a file may also be left with no row, if nobody could
+//   read that it has none);
 // - each failure is told, once, at its level, with the error and the inode, and
 //   so is that the kernel gives back more than dcfs counted, and, with the
 //   times, that one is no time; nothing else is. (The numbers in the line of
 //   what is given back too often are not compared, and that of a refused delete
 //   of the row has no inode);
 // - that an inode has a time that is no time can be told again once the kernel
-//   has forgotten it, no sooner.
+//   has forgotten it, no sooner;
+// - the cache's invariant (cache_invariant.h) holds after it, if it did before,
+//   for any rows of the file, of the database and of what a power cut leaves of
+//   it, and also at each commit what the next start relies on.
 //
-// Assumed, by reading dcfs: a written file with a row has its hold's row; a
-// removed object that has a row was named by a link (LinkRemoved) or is noted
-// as one whose row a resolve gave back (ReinstateInode, SettleReinstated); and
-// a removed object is not a written file too (RetiredInMemory, BeginWriting,
-// NoteRowBack).
+// Assumed: the invariant; that a file that reads as its last release found it
+// was not stored to since, and that its row owed what was stored before
+// (harness_release_file.cc); and that a removed object is not a written file
+// too (RetiredInMemory, BeginWriting, NoteRowBack).
 //
-// Not covered: a file on NFS whose last name became one of the client's own
-// (Context::hidden_files); LifetimeTable itself (its stub counts); two inodes
-// in one ForgetMulti; a batch that gives back less than the kernel has, or that
-// names the inode again after its last lookup; a file kept for a dead
-// connection (EndWrittenHold then keeps its row); an inode that a failed last
-// release left in Context::open_files, which stays there; what else a last
-// FORGET lets go (placeholders_, walks_, Context::keeps_atime,
-// Context::owner_is_mapped); DESTROY; another id than
+// Not covered: a commit that fails but is durable; a file on NFS whose last
+// name became one of the client's own (Context::hidden_files), or of which more
+// may change unseen (Context::files_unseen, a suspect file); LifetimeTable
+// itself (its stub counts); two inodes in one ForgetMulti; a batch that gives
+// back less than the kernel has, or that names the inode again after its last
+// lookup; a file kept for a dead connection (EndWrittenHold then keeps its
+// row); an inode that a failed last release left in Context::open_files, which
+// stays there; what else a last FORGET lets go (placeholders_, walks_,
+// Context::keeps_atime, Context::owner_is_mapped); DESTROY; another id than
 // this one, whose hash crux would have to follow; that each stub is what its
 // function does.
 
 #include <array>
 #include <cstdint>
 #include <optional>
-#include <utility>
 
 #include "absl/base/nullability.h"
-#include "bedrock/fd.h"
 #include "dcfs/dir_cache_fs.h"
 #include "dcfs/written_files.h"
 #include "fusewire/fuse_request.h"
@@ -93,22 +94,14 @@ struct Kept {
   bool lost_a_name = false;
   // That it has a time that is no time was told.
   bool warned = false;
-  // The delete of its row was refused.
-  bool refused = false;
   // What its last release found.
   std::optional<WrittenFiles::StoreFields> released;
 };
 
-// What dcfs may keep of any inode, a removed object too: a delete that was
-// refused, an unread removal, and that a name went.
+// What dcfs may keep of any inode, a removed object too: an unread removal, and
+// that a name went.
 void KeepOfARemoval(World &world, Kept &kept) {
   DirCacheFS &fs = world.fs();
-  kept.refused = Either("refused-delete");
-  if (kept.refused) {
-    std::optional<FileDescriptor> object;
-    if (Either("refused-held")) object = NewDescriptor(world.ctx());
-    RefusedDeletes(fs).emplace(kId, std::move(object));
-  }
   if (Either("unread-removal")) {
     UnreadRemovals(fs).emplace(kId, NewDescriptor(world.ctx()));
   }
@@ -127,23 +120,19 @@ Kept AnyKept(World &world, Before &before) {
   if (before.removed) {
     bool by_dcfs = Either("named");
     RemovedObjects(fs).Find(kId)->second.named = by_dcfs;
-    bool row_given_back = Either("row-given-back");
-    if (row_given_back) RemovedObjects(fs).identities().NoteReinstated(kId);
-    kept.named = by_dcfs || row_given_back;
-    Assume(kept.named || !before.exists);
+    kept.named = by_dcfs || RemovedObjects(fs).identities().Reinstated(kId);
   }
   kept.warned = Either("warned");
   if (kept.warned) BadTimeWarned(fs).insert(kId);
   KeepOfARemoval(world, kept);
   if (before.written) {
-    if (before.exists) Assume(before.held);
     kept.held_open = !kept.lost_a_name && Either("held-since-a-close");
     if (kept.held_open) {
       Check(Written(fs).Hold(kId, NewDescriptor(world.ctx())).ok(), "no-room");
     }
     if (Either("released")) {
       kept.released = WrittenFiles::StoreFields::Of(AnyStatx());
-      Written(fs).NoteReleased(kId, *kept.released);
+      ReleasedBefore(fs, *kept.released);
     }
   }
   before.kernel = g_open.kernel;
@@ -220,7 +209,7 @@ void CheckStillKnown(DirCacheFS &fs, const Before &before, const Kept &kept,
   Check(Written(fs).Contains(kId) == before.written, "written-gone");
   Check(Written(fs).Holds(kId) == kept.held_open, "held-gone");
   Check(Written(fs).LostAName(kId) == kept.lost_a_name, "lost-name-gone");
-  Check(RefusedDeletes(fs).contains(kId) == kept.refused,
+  Check(RefusedDeletes(fs).contains(kId) == before.refused,
         "refused-delete-gone");
   Check(BadTimeWarned(fs).contains(kId) == kept.warned, "warning-gone");
   Check(g_open.kernel.open == before.kernel.open, "closed-too-early");
@@ -233,7 +222,7 @@ void CheckForgotten(DirCacheFS &fs, const Before &before, const Kept &kept) {
   Check(LookupCounts(fs).empty(), "lookups-kept");
   Check(!RemovedObjects(fs).Contains(kId), "record-left");
   Check(g_open.kernel.open == 0, "descriptor-left");
-  Check(RefusedDeletes(fs).contains(kId) == kept.refused,
+  Check(RefusedDeletes(fs).contains(kId) == before.refused,
         "refused-delete-forgotten");
   Check(!Written(fs).LostAName(kId), "lost-name-left");
   Check(!BadTimeWarned(fs).contains(kId), "warned-for-good");
@@ -303,6 +292,7 @@ void Prove() {
 
   Check(g_open.replies == 1, "replies");
   CheckLog(before, kept);
+  CheckTheInvariant(fs, before);
   if (kGives == Gives::kLess) {
     CheckStillKnown(fs, before, kept, kept.lookups - given);
 #ifdef VACUITY_ACCEPT

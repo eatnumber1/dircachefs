@@ -18,7 +18,8 @@
 //   the mutation's row that it kept, if there is one; one that goes on without
 //   its row stays there;
 // - the caller, and the table of the written files for the last FORGET, get
-//   what was read of the file, and nothing if nothing was.
+//   what was read of the file, and nothing if nothing was; the table also gets
+//   nothing if a reader's record failed.
 // The proof of FillReleasedAttrs alone (harness_release_record.cc) says more of
 // the record.
 //
@@ -188,7 +189,11 @@ void CheckWhatWasRead(const Context &ctx, const End &end,
   bool answered = end.read_before || g_release.answered;
   Check(answered == (released.stx_mask != 0), "released");
   std::optional<WrittenFiles::StoreFields> noted = ctx.written->ReleasedOf(kId);
-  Check(noted.has_value() == (answered && g_release.in_written_files), "noted");
+  // (A record that failed marks no row for what was stored before it.)
+  bool recorded = end.writes || !ctx.open_files->contains(kId);
+  Check(
+      noted.has_value() == (answered && recorded && g_release.in_written_files),
+      "noted");
   if (noted.has_value()) {
     Check(*noted == WrittenFiles::StoreFields::Of(g_release.stx),
           "noted-the-statx");
