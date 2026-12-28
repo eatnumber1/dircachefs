@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The invariant of the cache: what every request may rely on finding, and has
-// to leave, whatever came before it. A proof of a request starts from any state
-// that has it and shows that the request leaves it, at each commit too; so it
-// holds after any number of requests, in any order. (But links-old, for NFS, is
-// shown yet of a removal, a link and the making of an object alone, and of no
-// other request or start: F3214.)
+// to leave. A proof of a request starts from any state that has it and shows
+// that the request leaves it, at each commit too; so it holds after any number
+// of requests, in any order. (But links-old, for NFS, is shown yet of a
+// removal, a link and the making of an object alone: F3214; and xattrs-old and
+// old-xattrs-not-owed of SETATTR, SETXATTR, REMOVEXATTR and the start: F3275.)
 //
 // It is said of one object and of one name at a time. A request changes a few
 // of each, and leaves the others as they are, or knows less of them.
@@ -61,6 +61,10 @@ struct ObjectState {
   bool known = false;
   bool current = false;
   uint64_t row_links = 1;
+  // Whether the database says of one of its xattrs, or that it has none of a
+  // name, what is not so. (Of the capability, which a store unseen takes away
+  // too, it is not told whether that is owed.)
+  bool xattrs_old = false;
   // Its dirty row, a mutation's or, if it has none of those, that of a store
   // unseen (MarkUnseenStore); and its hold's, an open's or a written one.
   bool dirty = false;
@@ -125,6 +129,8 @@ inline void EachClauseOnDisk(const ObjectState &object, ClauseSink says) {
   says(Any(!row, object.is_dir, object.row_links >= object.links, object.dirty),
        "links-too-few-not-owed");
   says(Any(!row, !object.change_unsynced, object.dirty), "change-not-owed");
+  // (By any other row a start reads the attributes again, and not these.)
+  says(Any(!row, !object.xattrs_old, object.dirty), "old-xattrs-not-owed");
   // (Nothing is left to sync after the cut, so that unknown attributes owe
   // nothing.)
   says(Any(!object.known, !object.store_unsynced, recovered, written_hold),
@@ -155,6 +161,7 @@ inline void EachClause(const ObjectState &object, ClauseSink says) {
   says(Any(!object.on_nfs, !known, object.is_dir,
            object.row_links == object.links),
        "links-old");
+  says(Any(!row, !object.xattrs_old), "xattrs-old");
   says(Any(!known, object.links != 0), "known-though-removed");
   says(Any(!known, !object.unseen, object.unrecorded),
        "known-though-stored-to-unseen");

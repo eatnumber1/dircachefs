@@ -40,6 +40,7 @@
 #include "fusewire/caller.h"
 #include "fusewire/fuse_request.h"
 #include "fusewire/proc_dir.h"
+#include "tools/parser_proof/cache_invariant.h"
 #include "tools/parser_proof/io_ghost.h"
 #include "tools/parser_proof/xattr_ghost.h"
 #include "tools/parser_proof/xattr_request_ghost.h"
@@ -61,6 +62,117 @@ void CheckWhatIsKnownIsTrue() {
           "other-xattr-old");
   }
   Check(db.attributes == Known::kNo || db.attributes == old, "attributes-old");
+}
+
+namespace {
+
+void Tell(bool holds, std::string_view name) { Check(holds, name.data()); }
+
+// Whether no other xattr changes with it.
+bool OtherStays() { return g_request.other_stays || g_request.other.empty(); }
+
+void ThereIsAChange() {
+  g_request.rows.change_unsynced = true;
+  ObjectState &disk = g_request.on_disk;
+  disk.change_unsynced = true;
+  disk.current = false;
+  disk.xattrs_old =
+      Any(disk.xattrs_old,
+          All(!g_request.xattr_stays, g_request.on_disk_says_xattr),
+          All(!OtherStays(), g_request.on_disk_says_other));
+}
+
+// A commit: a power cut leaves it or, unless it is `durable`, what it might
+// have left before.
+void Committed(bool durable) {
+  if (!g_request.has_rows) return;
+  CheckTheInvariant();
+  if (!durable && !Either("reaches-the-disk")) return;
+  g_request.on_disk = TheObject();
+  g_request.on_disk_says_xattr = g_request.db.xattr != Known::kNo;
+  g_request.on_disk_says_other = g_request.db.other != Known::kNo;
+}
+
+// Whether what the database says, `known`, is another value than there is.
+bool IsOld(Known known, bool stays) {
+  if (known == Known::kNo || stays) return false;
+  return known != (g_request.changed ? Known::kAfter : Known::kBefore);
+}
+
+}  // namespace
+
+void RecordTheRefresh() {
+  ObjectState &rows = g_request.rows;
+  rows.row_links = rows.links;
+  if (!rows.unseen && rows.links != 0) {
+    g_request.db.attributes =
+        g_request.changed ? Known::kAfter : Known::kBefore;
+  }
+  Committed(false);
+}
+
+ObjectState TheObject() {
+  ObjectState object = g_request.rows;
+  const KnownOf &db = g_request.db;
+  object.known = db.attributes != Known::kNo;
+  object.current = !IsOld(db.attributes, /*stays=*/false);
+  object.xattrs_old = Any(IsOld(db.xattr, g_request.xattr_stays),
+                          IsOld(db.other, OtherStays()));
+  object.dirty = Any(object.dirty, g_request.dirty);
+  object.in_flight = g_request.in_flight;
+  object.about_to_change = g_request.in_flight && !g_request.asked;
+  return object;
+}
+
+void AnyRowsOf(const ObjectState &object) {
+  g_request.has_rows = true;
+  g_request.rows = object;
+  ObjectState &rows = g_request.rows;
+  rows.to_be_deleted = All(object.links == 0, Either("to-be-deleted"));
+  rows.change_unsynced = Either("change-unsynced");
+  rows.store_unsynced = Either("store-unsynced");
+  rows.unrecorded = All(object.open, !object.written, Either("unrecorded"));
+  rows.row_links = Any64("row-links");
+  rows.dirty = Either("dirty");
+  rows.store_row = Either("store-row");
+  rows.held = Either("held");
+  rows.held_written = Either("held-written");
+  ObjectState &disk = g_request.on_disk;
+  disk = rows;
+  disk.row = Either("disk-row");
+  disk.known = Either("disk-known");
+  disk.current = Either("disk-current");
+  disk.row_links = Any64("disk-row-links");
+  disk.xattrs_old = Either("disk-xattrs-old");
+  disk.dirty = Either("disk-dirty");
+  disk.store_row = Either("disk-store-row");
+  disk.held = Either("disk-held");
+  disk.held_written = Either("disk-held-written");
+  g_request.on_disk_says_xattr = true;
+  g_request.on_disk_says_other = true;
+  AllClauses clauses;
+  EachClause(TheObject(), clauses);
+  EachClauseOnDisk(disk, clauses);
+  // (The removal's row, until a sync point has it on the disk.)
+  clauses(Any(object.row, !disk.row, disk.dirty), "removed-ones-old-row");
+  Assume(clauses.hold());
+}
+
+void SyscallReturned() {
+  if (g_request.changed) ThereIsAChange();
+  CheckTheInvariant();
+}
+
+void CheckTheInvariant() {
+  if (!g_request.has_rows) return;
+  EachClause(TheObject(), Tell);
+  EachClauseOnDisk(g_request.on_disk, Tell);
+}
+
+void CheckWhatIsNoted(bool noted) {
+  if (!g_request.has_rows) return;
+  ObjectState object = TheObject();
+  Check(Any(!noted, object.dirty, object.store_row), "released-and-not-owed");
 }
 
 bool Fails(Step step) {
@@ -125,6 +237,7 @@ absl::Status Changes() {
   g_request.succeeded =
       !Fails(Step::kSyscall) && !Fails(Step::kSyscallThatChanged);
   g_request.changed = !Fails(Step::kSyscall);
+  SyscallReturned();
   if (!g_request.succeeded) return TheError();
   return absl::OkStatus();
 }
@@ -174,6 +287,7 @@ absl::Status AnyTransaction(sqlite3::Connection &, Statements body,
   bool outermost = g_request.transactions == 0;
   if (outermost && Fails(Step::kBegin)) return Cannot();
   KnownOf before = g_request.db;
+  uint64_t links_before = g_request.rows.row_links;
   ++g_request.transactions;
   absl::Status status = body();
   --g_request.transactions;
@@ -181,14 +295,17 @@ absl::Status AnyTransaction(sqlite3::Connection &, Statements body,
   if (outermost) g_request.ended = false;
   if (!status.ok()) {
     g_request.db = before;
+    g_request.rows.row_links = links_before;
     return status;
   }
   if (!outermost) return absl::OkStatus();
   CheckWhatIsKnownIsTrue();
   if (Fails(Step::kCommit)) {
     g_request.db = before;
+    g_request.rows.row_links = links_before;
     return Cannot();
   }
+  Committed(false);
   return absl::OkStatus();
 }
 
@@ -318,7 +435,8 @@ absl::StatusOr<SubvolumeRow> GetSubvolume(Context &, InodeId id) {
   return row;
 }
 
-// Phase 1: durable before it returns, or nothing of it.
+// Phase 1, or nothing of it: durable before it returns, but where a dirty row
+// is on the disk already.
 absl::StatusOr<Mutation> BeginMutation(Context &ctx,
                                        std::span<const InodeId> ids,
                                        Statements body, DirtyNeeds,
@@ -330,6 +448,7 @@ absl::StatusOr<Mutation> BeginMutation(Context &ctx,
   RETURN_IF_ERROR(body());
   g_request.dirty = true;
   g_request.in_flight = true;
+  Committed(!g_request.on_disk.dirty);
   Mutation mutation(&ctx);
   mutation.ids_.emplace_back(ids[0], 1);
   return mutation;
@@ -449,7 +568,7 @@ absl::StatusOr<struct statx> ReadPhase3Attrs(Context &, InodeId id, FdRef fd) {
   if (Fails(Step::kStatx)) return TheError();
   struct statx stx = {};
   stx.stx_ino = static_cast<uint64_t>(id);
-  stx.stx_nlink = 1;
+  stx.stx_nlink = static_cast<uint32_t>(g_request.rows.links);
   return stx;
 }
 
@@ -508,6 +627,7 @@ absl::Status UpdateAttr(Context &, InodeId id, const struct statx &stx) {
   Check(stx.stx_ino == static_cast<uint64_t>(id), "attributes-of-another");
   if (Fails(Step::kRecordAttributes)) return CannotRecord();
   g_request.db.attributes = Known::kAfter;
+  g_request.rows.row_links = g_request.rows.links;
   return absl::OkStatus();
 }
 absl::Status MarkAttrsUnknown(Context &, InodeId id) {
@@ -524,7 +644,7 @@ absl::Status Refreshes(InodeId id) {
   Check(!g_request.in_flight && g_request.transactions == 0, "refresh-early");
   Check(g_request.asked, "refresh-for-nothing");
   if (g_request.refresh_fails) return Cannot();
-  g_request.db.attributes = g_request.changed ? Known::kAfter : Known::kBefore;
+  RecordTheRefresh();
   return absl::OkStatus();
 }
 
