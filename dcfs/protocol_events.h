@@ -497,10 +497,9 @@ class ProtocolEvents {
 
   // --- Reading the cache and the backing filesystem ------------------
 
-  // LookupOrPopulate read the cache and decided (`listed`: whether the
-  // listing was complete, for an unknown name). Model: LookupStep (or the
-  // Arrive of a lookup, unlink or rename): serve, ResolveProbe next, or
-  // PopulateRead next. `child` is the cached row for kFound.
+  // LookupOrPopulate read the cache and decided. Model: LookupStep (or the
+  // Arrive of a lookup, unlink or rename): serve, or ResolveProbe next.
+  // `child` is the cached row for kFound.
   virtual void LookupDecided(Context & /*ctx*/, Ino /*parent*/,
                              std::string_view /*name*/,
                              LookupOutcome /*outcome*/, Ino /*child*/) {}

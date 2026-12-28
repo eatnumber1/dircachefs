@@ -153,6 +153,8 @@ TEST_F(NamesTest, ARestartKeepsEveryName) {
   ASSERT_THAT(MakeCorpus(Src("pre")), IsOk());
   ASSERT_THAT(Start(), IsOk());
   ASSERT_THAT(NamesCommand("verify", {Mnt("pre"), "open"}), IsOk());
+  // "verify" asks for each name alone; this lists the directories.
+  ASSERT_THAT(NamesCommand("dump", {Mnt("pre"), "meta"}), IsOk());
   ASSERT_THAT(MakeCorpus(Mnt("post")), IsOk());
   auto handles = [](std::string_view tree) {
     return absl::StrCat("/tmp/handles-", tree);
