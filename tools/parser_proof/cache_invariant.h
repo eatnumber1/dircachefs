@@ -2,7 +2,8 @@
 // The invariant of the cache: what every request may rely on finding, and has
 // to leave, whatever came before it. A proof of a request starts from any state
 // that has it and shows that the request leaves it, at each commit too; so it
-// holds after any number of requests, in any order.
+// holds after any number of requests, in any order. (But links-old, for NFS, is
+// shown of a removal alone yet, and of no other request or start: F3214.)
 //
 // It is said of one object and of one name at a time. A request changes a few
 // of each, and leaves the others as they are, or knows less of them.
@@ -21,7 +22,12 @@ namespace dcfs {
 // An object: as the backing filesystem has it, what dcfs has of it in memory,
 // and its rows.
 struct ObjectState {
+  // Whether the server forgets a file with its last name, so that dcfs may
+  // unlink one only if its row says that it has another. (It holds elsewhere
+  // too, but nothing relies on it there, and it costs some proofs minutes.)
+  bool on_nfs = false;
   bool is_dir = false;
+  // On NFS, without those of its hidden names.
   uint64_t links = 1;
   // Whether a power cut may undo a change that a request made to it, or a store
   // of the kernel's own (a mapping's, or a write past dcfs).
@@ -135,6 +141,9 @@ inline void EachClause(const ObjectState &object, ClauseSink says) {
   says(Any(!object.in_flight, object.dirty), "changes-and-not-dirty");
   says(Any(!object.about_to_change, !known), "known-while-it-changes");
   says(Any(!known, object.current), "attributes-old");
+  says(Any(!object.on_nfs, !known, object.is_dir,
+           object.row_links == object.links),
+       "links-old");
   says(Any(!known, object.links != 0), "known-though-removed");
   says(Any(!known, !object.unseen, object.unrecorded),
        "known-though-stored-to-unseen");

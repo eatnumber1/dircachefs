@@ -7,6 +7,8 @@
 
 #include <cstdint>
 
+#include "absl/base/nullability.h"
+#include "absl/status/status.h"
 #include "dcfs/metadata_cache.h"
 #include "tools/parser_proof/cache_invariant.h"
 
@@ -62,6 +64,7 @@ struct RemovalGhost {
   InodeId parent = 0;
   InodeId child = 0;
   bool is_dir = false;
+  bool on_nfs = false;
   // The uid of the one who asks.
   uint32_t caller = 0;
   Backing backing;
@@ -76,6 +79,12 @@ struct RemovalGhost {
   // Whether any call but the reply and the drops failed, or answered less than
   // it could.
   bool failed = false;
+  // Whether the lookup found the child.
+  bool looked_up = false;
+  // As `failed`, before the syscall that removes; and whether a row was not
+  // read before it, or is not there.
+  bool failed_before = false;
+  bool row_unread = false;
   // The errno of what ended the request before it changed anything, or that the
   // syscall gave; 0 where nothing did.
   int error = 0;
@@ -100,6 +109,11 @@ struct RemovalGhost {
   // for another reason than that, or than an open.
   bool written = false;
   bool unseen_besides = false;
+  // On NFS: whether the client may have made a name of its own of the child, or
+  // in the parent (HiddenFiles::IsSuspect). What is read of either then may
+  // count that name.
+  bool parent_suspect = false;
+  bool child_suspect = false;
   // Open for reading, with no record of that (ObjectState::unrecorded).
   bool unrecorded = false;
   // Whether a power cut may undo an earlier change of either, or a store.
@@ -126,6 +140,25 @@ void AssumeTheInvariant();
 // What this one leaves, and a stop or a power cut may find at any moment: the
 // same, and a row that goes, goes with its object.
 void CheckTheDatabaseIsTrue();
+
+// For the stubs of what only a source on NFS needs (nfs_removal_stubs.cc).
+//
+// Whether this call fails, or answers less than it could.
+bool Fails(const void *absl_nonnull name);
+// `failed`, which the caller must be told of if it ends the request.
+absl::Status Told(absl::Status failed);
+// An error of phase 2, which the caller must be told of whatever fails after.
+absl::Status FailedSyscall();
+// NotFound, with no text.
+absl::Status NoRow();
+// What a failure to open or to read `id` by its handle may do besides: its row
+// goes, and what the database knows by it.
+void MayForget(InodeId id);
+// After a commit: a power cut may leave the database as it is, and must leave
+// no older one if that was `durable`.
+void Committed(bool durable);
+// Before a call that takes the name out of `parent`, as `caller`.
+void CheckMayRemove(uint32_t caller, InodeId parent);
 
 }  // namespace dcfs
 

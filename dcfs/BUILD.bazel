@@ -4223,6 +4223,7 @@ cc_library(
     name = "interrupted_readings",
     srcs = ["interrupted_readings.cc"],
     hdrs = ["interrupted_readings.h"],
+    visibility = ["//tools/parser_proof:__pkg__"],
     deps = [
         "@absl//absl/algorithm:container",
         "@absl//absl/container:btree",
