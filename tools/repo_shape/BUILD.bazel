@@ -209,6 +209,7 @@ cc_library(
         ":comment_text",
         ":known_counts",
         ":source_tree",
+        "@groundrules//checks:source_checks_lib",
         "@groundrules//groundrules:refusal",
         "@bedrock//tools/style:cxx_text",
         "@absl//absl/algorithm:container",
