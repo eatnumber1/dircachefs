@@ -286,6 +286,7 @@ cc_test(
         ":mkrootfs_lib",
         ":tar_entries",
         "//tools:script_test",
+        "@absl//absl/algorithm:container",
         "@absl//absl/container:btree",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
@@ -296,6 +297,7 @@ cc_test(
         "@bedrock//bedrock:status",
         "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -320,6 +322,7 @@ cc_test(
         "@bedrock//bedrock:backing_syscalls",
         "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -559,6 +562,7 @@ cc_test(
         "@absl//absl/algorithm:container",
         "@absl//absl/container:btree",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -594,6 +598,7 @@ cc_test(
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -807,6 +812,7 @@ cc_test(
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -846,6 +852,7 @@ cc_test(
         "@absl//absl/strings",
         "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -869,6 +876,7 @@ cc_test(
         "@absl//absl/strings",
         "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 ) for name, which, env in [
@@ -1002,6 +1010,7 @@ cc_test(
         "@absl//absl/strings",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "@bedrock//bedrock/testonly:files",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -1047,6 +1056,7 @@ cc_test(
         "@absl//absl/container:btree",
         "@absl//absl/strings",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -1087,6 +1097,7 @@ cc_test(
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )

@@ -8,10 +8,6 @@ load("//tools:tree_files.bzl", "tree_files")
 
 tree_files()
 
-# A target of this package includes only headers of its direct deps
-# (layering_check).
-package(features = ["layering_check"])
-
 # The endpoint JSON of the README's coverage badge (shields.io reads
 # coverage.json from the `badges` branch; ci.yml's job `badges` commits it).
 # Exit 2 when the job's printed line is not there.

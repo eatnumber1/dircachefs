@@ -1,0 +1,4 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Each target declares the library of every header that its sources include
+# (groundrules/README.md of bedrock, "The checks of the files").
+repo(features = ["layering_check"])

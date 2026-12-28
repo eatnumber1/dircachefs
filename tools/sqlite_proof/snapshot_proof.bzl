@@ -285,6 +285,7 @@ def _run(
         source,
         memory_mb,
         defines = [],
+        deps = [],
         plants = [],
         sqlite = ":sqlite",
         asserts = True,
@@ -297,12 +298,15 @@ def _run(
         deps = [
             ":cache_world",
             ":os_ghost",
+            "//dcfs:context",
             "//dcfs:metadata_cache",
             "//dcfs:migrate",
             "@bedrock//bedrock/proof:crucible",
+            "@absl//absl/base:nullability",
+            "@absl//absl/status",
             "@absl//absl/status:statusor",
             "@llvm-raw//:c++_proof",
-        ],
+        ] + deps,
         tags = NOT_BUILT_NATIVELY,
         target_compatible_with = HOST_ONLY_COMPATIBLE,
     )
@@ -332,6 +336,7 @@ def snapshot_proof(
         vacuity,
         defines = [],
         plants = [],
+        deps = [],
         asserts = True,
         fill_locals = False):
     """`source` proved: NAME_proof_test, and that the proof can fail.
@@ -341,7 +346,8 @@ def snapshot_proof(
     runs. `vacuity` are the sides (accept, refuse) that `source` can be asked to
     refute; `plants` the breaks crux must find: a name, what the disproved check
     is named, the file, the text and what is put in its place. The file is one
-    of //dcfs, or SQLite's: of a copy, compiled for this one run.
+    of //dcfs, or SQLite's: of a copy, compiled for this one run. `deps` are
+    what `source` includes beside what every one does.
 
     Without `asserts` dcfs's code is a release's, with NDEBUG (bitcode.bzl): for
     a function that uses absl's B-tree, as in //tools/parser_proof:proofs.bzl.
@@ -356,6 +362,7 @@ def snapshot_proof(
         source,
         memory_mb,
         defines,
+        deps,
         asserts = asserts,
         fill_locals = fill_locals,
     )
@@ -367,6 +374,7 @@ def snapshot_proof(
             source,
             memory_mb,
             defines + ["VACUITY_" + side.upper()],
+            deps,
             asserts = asserts,
             fill_locals = fill_locals,
             stop_at_first = True,
@@ -398,6 +406,7 @@ def snapshot_proof(
                 source,
                 memory_mb,
                 defines,
+                deps,
                 sqlite = ":" + run + "_plant_lib",
                 asserts = asserts,
                 fill_locals = fill_locals,
@@ -408,6 +417,9 @@ def snapshot_proof(
                 name = run + "_plant_lib",
                 srcs = [":" + run + "_plant"],
                 deps = [src.removesuffix(".cc")],
+                # The file that it is a copy of is checked in its own
+                # library, whose deps are not known here.
+                features = ["-layering_check"],
                 tags = NOT_BUILT_NATIVELY,
                 target_compatible_with = HOST_ONLY_COMPATIBLE,
             )
@@ -416,6 +428,7 @@ def snapshot_proof(
                 source,
                 memory_mb,
                 defines,
+                deps,
                 plants = [":" + run + "_plant_lib"],
                 asserts = asserts,
                 fill_locals = fill_locals,

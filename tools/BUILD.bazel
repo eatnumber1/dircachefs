@@ -51,11 +51,6 @@ load("//tools:wrap_binaries.bzl", "wrap_manifest")
 
 tree_files()
 
-# A target of this package includes only headers of its direct deps
-# (layering_check): the feature is on for the package, so that it cannot slide
-# back while other packages wait.
-package(features = ["layering_check"])
-
 # It holds the pin of Bazelisk.
 exports_files(
     ["bazel"],
