@@ -1575,7 +1575,6 @@ tools/parser_proof/proof_only/report_text_stubs.cc|DigitsOf|bedrock-constant-com
 tools/parser_proof/proof_only/start_ghost.h|<file scope>|bedrock-constant-comment|3
 tools/parser_proof/proof_only/start_text_stubs.cc|DigitsOf|bedrock-constant-comment|2
 tools/parser_proof/proof_only/writeback_ghost.h|<file scope>|bedrock-constant-comment|1
-tools/parser_proof/proof_only/xattr_read_stubs.cc|<file scope>|bedrock-constant-comment|1
 tools/parser_proof/proof_only/xattr_stubs.cc|<file scope>|bedrock-constant-comment|3
 tools/parser_proof/removal_ghost.h|<file scope>|bedrock-constant-comment|1
 tools/parser_proof/setattr_ghost.h|<file scope>|bedrock-constant-comment|4

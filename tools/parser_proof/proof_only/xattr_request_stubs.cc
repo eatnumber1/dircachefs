@@ -216,9 +216,10 @@ RawAttr TheRow(Context &, InodeId id) {
   std::construct_at(&raw.value.btime, absl::UnixEpoch());
   std::construct_at(&raw.value.times, StatxTimeSet{});
   raw.value.valid = g_request.db.attributes != Known::kNo;
-  raw.value.st.st_mode = g_request.mode;
-  raw.value.st.st_uid = g_request.owner;
-  raw.value.st.st_gid = g_request.group;
+  bool old = g_request.row_is_old;
+  raw.value.st.st_mode = old ? g_request.old_mode : g_request.mode;
+  raw.value.st.st_uid = old ? g_request.old_owner : g_request.owner;
+  raw.value.st.st_gid = old ? g_request.old_group : g_request.group;
   if (Fails(Step::kNoRow)) raw.status = Inlined(absl::StatusCode::kNotFound);
   if (Fails(Step::kGetAttr)) raw.status = Inlined(kCannot);
   return raw;

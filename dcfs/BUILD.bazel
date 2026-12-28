@@ -1020,6 +1020,7 @@ exports_files(
         "backing.cc",
         "device_id.cc",
         "dir_cache_fs.cc",
+        "file_handle.cc",
         "file_holds.cc",
         "fuse_dispatch.cc",
         "fuse_init_policy.cc",
@@ -3038,9 +3039,9 @@ DIR_CACHE_FS_WRAPPER_COVER = [
     "DirCacheFSTest.RemovedFileCopyAndIoctl",
     "DirCacheFSTest.SwitchWhoseSetgroupsFailsFailsTheRequestAsRoot",
     "DirCacheFSTest.AListingWhoseWalkFailsIsEioAndNotRecorded",
-    "DirCacheFSTest.FsyncAndFsyncdirFlagsPickFdatasyncOrFsync",
     "DeadConnectionTest.AStartThatCannotWatchStillLooks",
     "BtrfsSyncPointTest.AFileWhoseDataIsNotWrittenIsMarked",
+    "SyncPointTest.ACopyOrAnAllocationOnASyncOpenIsSynced",
     "StopEndsHoldsTest.AnUnreadReleaseHidesNoFailedWrite",
 ]
 

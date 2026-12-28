@@ -1,0 +1,141 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// The functions of dcfs/backing.cc, as they are, that read a symlink or the
+// filesystem's size, or sync a directory, with FileHandle::OpenQuietly
+// (dcfs/file_handle.cc), for crux-llvm, over the stubs of the opens and
+// of the calls (read_calls_stubs.cc). One proof for each, by CALL.
+//
+// Proved, for every answer of the calls:
+// - the errno told is that of the call that failed, and none is made after it;
+// - FsyncDir and FsyncDirFd: one fsync(2) or fdatasync(2), as it was asked for,
+//   of the directory that was asked for;
+// - ReadSymlink and ReadSymlinkFd: the target, whole, or ERANGE where it became
+//   longer since its size was read; and where the object was asked for by its
+//   nodeid, it is read on the mount that moves no access time, or not at all;
+// - StatFilesystem: what fstatvfs(3) says of the source's mount.
+//
+// Not covered: how a nodeid is opened (harness_open_node.cc); a symlink that
+// reports no size, as procfs's do; targets of other lengths than these.
+
+#include <sys/statvfs.h>
+
+#include <cerrno>
+#include <cstddef>
+#include <cstdint>
+#include <string>
+
+#include "absl/status/status.h"
+#include "absl/status/statusor.h"
+#include "bedrock/fd.h"
+#include "bedrock/status.h"
+#include "dcfs/backing.h"
+#include "dcfs/context.h"
+#include "tools/parser_proof/io_ghost.h"
+#include "tools/parser_proof/read_calls_ghost.h"
+#include "tools/parser_proof/xattr_context.h"
+#include "tools/parser_proof/xattr_ghost.h"
+
+namespace dcfs {
+namespace {
+
+// What CALL says.
+enum class Call : uint8_t {
+  kSync,
+  kSyncFd,
+  kReadSymlink,
+  kReadSymlinkFd,
+  kStatFilesystem
+};
+constexpr Call kCall = Call::CALL;
+
+// The descriptor that is given; it is never closed.
+union Given {
+  Given() : number(static_cast<int>(ReadFd::kGiven)) {}
+  Given(const Given &) = delete;
+  Given &operator=(const Given &) = delete;
+  Given(Given &&) = delete;
+  Given &operator=(Given &&) = delete;
+  ~Given() {}
+  int number;
+  FileDescriptor value;
+};
+
+void CheckTold(const absl::Status &told, int calls) {
+  Check(StatusToErrno(told) == g_calls.error, "another-errno");
+  if (told.ok()) Check(g_calls.calls == calls, "not-each-call");
+#ifdef VACUITY_ACCEPT
+  if (told.ok()) Check(false, "vacuity-accept");
+#endif
+#ifdef VACUITY_REFUSE
+  if (!told.ok()) Check(false, "vacuity-refuse");
+#endif
+}
+
+void ProveSync(Context &ctx, const FileDescriptor &fd) {
+  g_calls.datasync = Either("datasync");
+  // (An open and a sync.)
+  CheckTold(g_calls.by_nodeid ? FsyncDir(ctx, kReadInode, g_calls.datasync)
+                              : FsyncDirFd(fd, g_calls.datasync),
+            /*calls=*/2);
+}
+
+// A target of `length` bytes, of which its statx said `size`.
+void ProveSymlink(Context &ctx, const FileDescriptor &fd, size_t length,
+                  size_t size) {
+  g_calls.target = AnyLongValue(length);
+  g_calls.size = size;
+  absl::StatusOr<std::string> target =
+      g_calls.by_nodeid ? ReadSymlink(ctx, kReadInode) : ReadSymlinkFd(fd);
+  if (g_calls.error == 0 && length > size) g_calls.error = ERANGE;
+  // The open, handle, statx, mount, open and readlink.
+  constexpr int kByNodeid = 6;
+  CheckTold(target.status(), g_calls.by_nodeid ? kByNodeid : 2);
+  if (target.ok()) {
+    Check(target->size() == length, "another-length");
+    Check(*target == g_calls.target.view(), "another-target");
+  }
+}
+
+void ProveSymlinks(Context &ctx, const FileDescriptor &fd) {
+  if (Either("as-its-size")) {
+    ProveSymlink(ctx, fd, kLong, kLong);
+  } else if (Either("shorter")) {
+    ProveSymlink(ctx, fd, kLong, kLonger);
+  } else {
+    ProveSymlink(ctx, fd, kLonger, kLong);
+  }
+}
+
+void ProveStatFilesystem(Context &ctx) {
+  g_calls.blocks = Any64("blocks");
+  absl::StatusOr<struct statvfs> size = StatFilesystem(ctx);
+  // (The mount and the call.)
+  CheckTold(size.status(), /*calls=*/2);
+  if (size.ok()) Check(size->f_blocks == g_calls.blocks, "another-size");
+}
+
+void Prove() {
+  XattrContext context;
+  Given fd;
+  g_calls.by_nodeid = kCall == Call::kSync || kCall == Call::kReadSymlink;
+  switch (kCall) {
+    case Call::kSync:
+    case Call::kSyncFd:
+      ProveSync(context.get(), fd.value);
+      break;
+    case Call::kReadSymlink:
+    case Call::kReadSymlinkFd:
+      ProveSymlinks(context.get(), fd.value);
+      break;
+    case Call::kStatFilesystem:
+      ProveStatFilesystem(context.get());
+      break;
+  }
+}
+
+}  // namespace
+}  // namespace dcfs
+
+int main() {
+  dcfs::Prove();
+  return 0;
+}
