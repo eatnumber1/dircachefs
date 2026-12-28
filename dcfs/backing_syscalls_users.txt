@@ -110,6 +110,7 @@ fusewire+//fusewire/testonly:raw_fuse
 //test/qemu:nfs_late_request_test_bin
 //test/qemu:nfs_recall_test_bin
 //test/qemu:nfsd_delegations
+//test/qemu:projects
 //test/qemu:rename_diff_test_bin
 //test/qemu:rename_diff_test_btrfs_bin
 //test/qemu:rename_diff_test_xfs_bin

@@ -50,6 +50,7 @@
 #include "test/qemu/guest/guest.h"
 #include "test/qemu/guest/nfs_server.h"
 #include "test/qemu/guest/nfsd_delegations.h"
+#include "test/qemu/guest/projects.h"
 #include "test/qemu/guest/timestamps.h"
 
 namespace dcfs {
@@ -163,6 +164,7 @@ class NfsRemovalTest : public Cthon04Test {
   static void ExpectOpenFilesToStay();
   static void ExpectAFileHeldByItsPathToStay();
   static void ExpectAnotherNamesDirectoryToGo();
+  static void ExpectAFileOfAnotherProjectToGo();
   void ExpectAStartAfterACrashToFindWhatIsLeft();
   void ExpectAnOpenToAskLittle();
   void MountKept();
@@ -632,6 +634,109 @@ void NfsRemovalTest::ExpectAnotherNamesDirectoryToGo() {
   }
 }
 
+// How a file is used before the removal of its name, by a program that has the
+// descriptor from then until after it, and whether the name goes.
+struct Use {
+  std::string_view name;
+  absl::FunctionRef<absl::StatusOr<FileDescriptor>(const std::string &path)>
+      use;
+  bool goes = true;
+};
+
+// Removes the name of a file that the server refuses to rename, in the
+// directory `through` of dcfs's mount, by an unlink or (`replaced`) by a rename
+// over it.
+void ExpectTheNameToGoAsItMay(const std::string &through, const Use &use,
+                              bool replaced) {
+  SCOPED_TRACE(use.name);
+  std::string path = absl::StrCat(through, "/", use.name);
+  std::string newer = absl::StrCat(through, "/newer");
+  if (replaced) ASSERT_THAT(WriteFile(newer, "newer"), IsOk());
+  ASSERT_OK_AND_ASSIGN(FileDescriptor held, use.use(path));
+  absl::Status removed =
+      replaced ? BackingRenameat2(DirFd::kCwd, newer, DirFd::kCwd, path, 0)
+               : BackingUnlinkat(DirFd::kCwd, path, 0);
+  if (!use.goes) {
+    // The client's own answers
+    // (NfsParentTest.AParentThatHandsAnotherProjectDownRefusesAFileOfExt4,
+    // NfsFactsTest.ARemovalOnAFullDisk).
+    EXPECT_EQ(StatusToErrno(removed), replaced ? ETXTBSY : EXDEV) << removed;
+    EXPECT_THAT(ReadFileToString(path), IsOkAndHolds("text"));
+    return;
+  }
+  EXPECT_THAT(removed, IsOk());
+  if (replaced) {
+    EXPECT_THAT(ReadFileToString(path), IsOkAndHolds("newer"));
+  } else {
+    EXPECT_THAT(Stat(path), testing::HasSubstr("No such file"));
+  }
+}
+
+// The server refuses to rename a file within a directory that hands down a
+// project which the file, being older, does not have. So a removal of its name
+// ends as the client's own only if dcfs has let go of the file before it
+// (row F3208): the client would rename a file that dcfs holds.
+void NfsRemovalTest::ExpectAFileOfAnotherProjectToGo() {
+  // Any project.
+  constexpr uint32_t kProject = 7;
+  auto open_file = [](const std::string &path, int flags) {
+    return BackingOpenat(DirFd::kCwd, path, flags | O_CLOEXEC);
+  };
+  auto unused = [](const std::string &) -> absl::StatusOr<FileDescriptor> {
+    return FileDescriptor();
+  };
+  auto written =
+      [&](const std::string &path) -> absl::StatusOr<FileDescriptor> {
+    ASSIGN_OR_RETURN(FileDescriptor fd, open_file(path, O_WRONLY));
+    EXPECT_THAT(BackingPwrite(fd, "TEXT", 4, 0), IsOkAndHolds(4));
+    RETURN_IF_ERROR(fd.Close());
+    return FileDescriptor();
+  };
+  auto read = [&](const std::string &path) -> absl::StatusOr<FileDescriptor> {
+    EXPECT_THAT(ReadFileToString(path), IsOkAndHolds("text"));
+    return FileDescriptor();
+  };
+  auto by_path = [&](const std::string &path) {
+    return open_file(path, O_PATH);
+  };
+  // Its last close leaves the file with the O_PATH holder.
+  auto written_and_by_path =
+      [&](const std::string &path) -> absl::StatusOr<FileDescriptor> {
+    ASSIGN_OR_RETURN(FileDescriptor held, open_file(path, O_PATH));
+    RETURN_IF_ERROR(written(path).status());
+    return held;
+  };
+  auto open = [&](const std::string &path) {
+    return open_file(path, O_RDONLY);
+  };
+  Use uses[] = {
+      {.name = "unused", .use = unused},
+      {.name = "written", .use = written},
+      {.name = "read", .use = read},
+      {.name = "by_path", .use = by_path},
+      {.name = "written_and_by_path", .use = written_and_by_path},
+      {.name = "open", .use = open, .goes = false},
+  };
+  for (std::string directory : {"older", "older_replaced"}) {
+    SCOPED_TRACE(directory);
+    std::string through = Through(directory);
+    ASSERT_THAT(Mkdir(through), IsOk());
+    for (const Use &use : uses) {
+      ASSERT_THAT(WriteFile(absl::StrCat(through, "/", use.name), "text"),
+                  IsOk());
+    }
+    ASSERT_THAT(SetProject(OnServer(directory), kProject), IsOk());
+    ASSERT_THAT(DropCaches(Outside(kSrc)), IsOk());
+    for (const Use &use : uses) {
+      ExpectTheNameToGoAsItMay(through, use, directory == "older_replaced");
+      ExpectTheServers(directory, absl::StrCat("after ", use.name));
+    }
+    EXPECT_THAT(
+        ListDirectory(OnServer(directory)),
+        IsOkAndHolds(testing::Each(testing::Not(testing::StartsWith(".")))));
+  }
+}
+
 // dcfs is killed while programs have files open on its mount, which stays,
 // dead. The next run knows the hidden name of the file that was removed before,
 // and tells no program of it (row F3215). A file that then loses the name by
@@ -777,6 +882,7 @@ TEST_F(NfsRemovalTest, WhatIsLeftIsTheServers) {
   ExpectOpenFilesToStay();
   ExpectAFileHeldByItsPathToStay();
   ExpectAnotherNamesDirectoryToGo();
+  ExpectAFileOfAnotherProjectToGo();
   ExpectAStartAfterACrashToFindWhatIsLeft();
 }
 
