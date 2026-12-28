@@ -2141,7 +2141,7 @@ tool.
 
 ## e2e tests (`qemu_test`)
 
-`boot_test` and `readonly_test` (`test/qemu/BUILD.bazel`) are the bigger,
+`boot_test` and `create_test` (`test/qemu/BUILD.bazel`) are the bigger,
 slower, whole-daemon tests: they boot `//dcfs:main_static` and
 `//tools/base:fhtest` in a shared initramfs and drive them through a
 `guest/<name>.sh` script picked by the `dcfs_test=` kernel command-line
@@ -2152,7 +2152,6 @@ a plain `tools/bazel test //...`; `--config=fast`/`presubmit` select tiers.
 
 ```
 tools/bazel test //test/qemu:boot_test
-tools/bazel test //test/qemu:readonly_test
 tools/bazel test //test/qemu:passthrough_test
 tools/bazel test //test/qemu:lifecycle_test
 tools/bazel test //test/qemu:handles_test
@@ -2227,38 +2226,29 @@ order, and `pjdfstest_shards_test` refuses a directory that is in no shard. A
 shard fails unless exactly the checks listed for its files fail, of exactly the
 number that `guest/pjdfstest.checks` says.
 
-**Step 5.2: ext4, xfs and btrfs.** `readonly_test`, `passthrough_test`,
-`setattr_test`, `handles_test`, `create_test`, `rename_test`, `write_test`,
-`crash_test`, `power_test`, `credentials_test`, `removed_test` and
-`pjdfstest_test` are each generated three times -- `<name>_ext4`,
-`<name>_xfs`, `<name>_btrfs` -- by `qemu_test_matrix` (`qemu_test.bzl`),
-which varies only the first (`vdb`) disk's filesystem across the three
-calls to plain `qemu_test` it makes; every command above still works
-unchanged (`<name>` is a plain `alias` to `<name>_ext4`), and
+**Step 5.2: ext4, xfs and btrfs.** `passthrough_test`, `setattr_test`,
+`handles_test`, `create_test`, `rename_test`, `write_test`, `crash_test`,
+`power_test`, `credentials_test`, `removed_test` and `pjdfstest_test` are each
+generated three times -- `<name>_ext4`, `<name>_xfs`, `<name>_btrfs` -- by
+`qemu_test_matrix` (`qemu_test.bzl`), which varies only the first (`vdb`) disk's
+filesystem across the three calls to plain `qemu_test` it makes; every command
+above still works unchanged (`<name>` is a plain `alias` to `<name>_ext4`), and
 `tools/bazel test //...` runs all three variants of each. No guest script is
-duplicated: `guest/lib.sh`'s `backing_fstype` detects which filesystem
-`vdb` actually is (from the `statfs(2)` magic number -- `stat -f -c %T`
-is useless for this, since it prints "ext2/ext3" for ext4's magic
-regardless of actual ext2/3/4 version), and the few scripts that have a
-genuine filesystem-specific branch use it. See README.md's "tested on" line
-and docs/conformance.md
-for what step 5.2 found: one real dcfs bug (btrfs does not support
-`FS_IOC_GETFSUUID` at all; fixed with a `BTRFS_IOC_FS_INFO` fallback) and
-otherwise no behavioral differences across the three filesystems --
-generation handling, ACL-equivalent-to-mode suppression, and
-`security.capability` stripping are all generic VFS behavior, identical on
-ext4, xfs and btrfs.
+duplicated: `guest/lib.sh`'s `backing_fstype` detects which filesystem `vdb`
+actually is (from the `statfs(2)` magic number -- `stat -f -c %T` is useless for
+this, since it prints "ext2/ext3" for ext4's magic regardless of actual ext2/3/4
+version), and the few scripts that have a genuine filesystem-specific branch use
+it. See README.md's "tested on" line and docs/conformance.md for what step 5.2
+found: one real dcfs bug (btrfs does not support `FS_IOC_GETFSUUID` at all;
+fixed with a `BTRFS_IOC_FS_INFO` fallback) and otherwise no behavioral
+differences across the three filesystems -- generation handling,
+ACL-equivalent-to-mode suppression, and `security.capability` stripping are all
+generic VFS behavior, identical on ext4, xfs and btrfs.
 
 - `boot_test` (`guest/boot_test.cc`): the guest's busybox is the pinned one, a
   small test disk has a real one's 4 KiB blocks, `cost_report` counts a direct
   write to a virtio and to a SCSI disk, and `testutil`'s waits see their event
   and the end of the process they watch.
-- `readonly_test_<fstype>` (`guest/readonly_test.cc`): names, attributes and
-  link targets are the backing filesystem's, inode numbers included, and a
-  second listing of the tree reads nothing from the backing disk, also after a
-  restart with the same cache database. With vdc mounted below SOURCE after
-  the start, the directory vdc covers is served as itself: dcfs reads SOURCE
-  through a clone of its mount.
 - `deployment_test_<fstype>` (`guest/deployment_test.cc`): russ's layout
   with vdc mounted below SOURCE before or after the start, and vdc's mount
   bound over the same name in the dcfs mount, cold and then warm: dcfs
@@ -2347,17 +2337,18 @@ ext4, xfs and btrfs.
   to the disk (served from dcfs's own cache, not a fresh read), including a
   final whole-tree pass and the same pass after a restart of the daemon
   against the same cache database.
-- `create_test` (`guest/create_test.cc`): step 4.2's create-family write-through
-  ops -- mkdir (plain, nested, EEXIST, ENOENT on a missing parent), create
-  via a shell redirect (content, size immediately after close, and
-  O_EXCL/noclobber -> EEXIST without touching the existing file), mknod (a
-  FIFO), symlink (resolving and dangling), link (nlink/inode agreement
-  between the two names and both sides) -- each checked against both `/src`
-  and `/mnt`; a normalized `find`+`stat` listing of the whole tree agreeing
-  between the two sides; and (checked via `/sys/block/<dev>/stat`, as in
-  `readonly_test`) that a full metadata pass over everything just created
-  causes *zero* reads from the backing block device, including after
-  killing and restarting the daemon against the same cache database.
+- `create_test` (`guest/create_test.cc`): a tree that was there before the start
+  is listed as the backing filesystem has it, inode numbers included; then step
+  4.2's create-family write-through ops -- mkdir (plain, nested, EEXIST, ENOENT
+  on a missing parent), create via a shell redirect (content, size immediately
+  after close, and O_EXCL/noclobber -> EEXIST without touching the existing
+  file), mknod (a FIFO), symlink (resolving and dangling), link (nlink/inode
+  agreement between the two names and both sides) -- each checked against both
+  `/src` and `/mnt`; a normalized `find`+`stat` listing of the whole tree
+  agreeing between the two sides; and (checked via `/sys/block/<dev>/stat`) that
+  a full metadata pass over everything just created causes *zero* reads from the
+  backing block device, including after killing and restarting the daemon
+  against the same cache database.
 - `rename_test` (`guest/rename_test.cc`): the remove and rename write-through
   ops -- unlink (plain, of one hard link, and of a file still open, whose
   content stays readable and whose row, and so its handle, lives until the

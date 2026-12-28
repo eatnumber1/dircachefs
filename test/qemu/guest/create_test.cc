@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// What is made through dcfs (directories, files, a FIFO, symlinks, a hard
-// link) is on the backing filesystem and in the cache: the two trees list
-// alike, and the served one is listed with no read of the disk, before and
-// after a restart. One test: its run is traced too (trace_create_test).
+// What was there before dcfs is served as the backing filesystem has it, inode
+// numbers included. What is made through dcfs (directories, files, a FIFO,
+// symlinks, a hard link) is on the backing filesystem and in the cache. The two
+// trees list alike, and the served one is listed with no read of the disk,
+// before and after a restart. One test: its run is traced too
+// (trace_create_test).
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <sys/types.h>
@@ -61,8 +63,7 @@ class CreateTest : public ::testing::Test {
  protected:
   void SetUp() override {
     ASSERT_THAT(Mkdir(source_), IsOk());
-    // A directory that dcfs did not make.
-    ASSERT_THAT(Mkdir(Src("old")), IsOk());
+    ASSERT_THAT(MakeOldTree(), IsOk());
     ASSERT_THAT(CountInto(daemon_.counters), IsOk());
     ASSERT_THAT(Start(), IsOk());
   }
@@ -81,6 +82,30 @@ class CreateTest : public ::testing::Test {
 
   std::string Src(std::string_view name) const {
     return absl::StrCat(source_, "/", name);
+  }
+
+  // What dcfs did not make: three levels of directories, one of them empty,
+  // with files, a symlink and two names of one file.
+  absl::Status MakeOldTree() const {
+    for (std::string_view name : {"old", "old/d", "old/d/d", "old/empty"}) {
+      RETURN_IF_ERROR(Mkdir(Src(name)));
+    }
+    for (std::string_view name : {"old/f", "old/d/f", "old/d/d/f"}) {
+      RETURN_IF_ERROR(WriteFile(Src(name), name));
+    }
+    RETURN_IF_ERROR(BackingSymlinkat("d/f", DirFd::kCwd, Src("old/l")));
+    return BackingLinkat(DirFd::kCwd, Src("old/f"), DirFd::kCwd, Src("old/fh"),
+                         0);
+  }
+
+  // Listed through dcfs first, from an empty cache.
+  void ExpectOldTreeServed() const {
+    ASSERT_OK_AND_ASSIGN(std::vector<std::string> served, Listing(kMnt));
+    // The root, and what MakeOldTree makes.
+    constexpr int kEntries = 10;
+    EXPECT_THAT(served, SizeIs(kEntries));
+    EXPECT_THAT(Listing(source_), IsOkAndHolds(served));
+    EXPECT_THAT(Stat(Mnt("nope")), StatusIs(absl::StatusCode::kNotFound));
   }
 
   void MakeDirectories() const {
@@ -141,13 +166,14 @@ class CreateTest : public ::testing::Test {
 };
 
 TEST_F(CreateTest, WhatIsMadeIsOnTheBackingAndInTheCache) {
+  ASSERT_NO_FATAL_FAILURE(ExpectOldTreeServed());
   ASSERT_NO_FATAL_FAILURE(MakeDirectories());
   ASSERT_NO_FATAL_FAILURE(MakeFiles());
   ASSERT_NO_FATAL_FAILURE(MakeLinks());
 
   ASSERT_OK_AND_ASSIGN(std::vector<std::string> listing, Listing(source_));
-  // The root, d1, d1/d2, f1, f1h, f2, l1, l2, old and p1.
-  constexpr int kEntries = 10;
+  // The old tree and d1, d1/d2, f1, f1h, f2, l1, l2 and p1.
+  constexpr int kEntries = 18;
   EXPECT_THAT(listing, SizeIs(kEntries));
   EXPECT_THAT(Listing(kMnt), IsOkAndHolds(listing));
   ASSERT_NO_FATAL_FAILURE(ExpectListedFromTheCache(listing));
