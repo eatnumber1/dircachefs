@@ -446,7 +446,10 @@ TEST_F(BackingTest, BackingReadsByInode) {
   ASSERT_OK_AND_ASSIGN(InodeId dir, Id("dir"));
   ASSERT_OK_AND_ASSIGN(struct statx file_stx, StatNode(ctx_, file));
   EXPECT_EQ(file_stx.stx_size, 5u);
-  EXPECT_THAT(ReadSymlink(ctx_, link), IsOkAndHolds("file"));
+  ASSERT_OK_AND_ASSIGN(SymlinkQuestion question, BeginReadSymlink(ctx_, link));
+  SymlinkAnswer answer = AskSymlink(ctx_.mounts, question);
+  EXPECT_THAT(EndReadSymlink(ctx_, std::move(question), std::move(answer)),
+              IsOkAndHolds("file"));
   EXPECT_THAT(ReadXattrs(ctx_, link), IsOk());
   EXPECT_THAT(ReadXattrs(ctx_, fifo), IsOk());
   if (xattrs_supported_) {
