@@ -28,7 +28,7 @@
 | [Kill only your own processes](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/kill-only-your-own.md) | `//tools/agents:bash_guard_test` |
 | [The main checkout](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/main-checkout-never-dirty.md) | `//tools:githooks_test` |
 | [Name the stash you drop](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/name-the-stash.md) | `//tools/agents:bash_guard_test` |
-| [No bazel run fast](/docs/rules/process/no-bazel-run-fast.md) | `//tools/agents:bash_guard_test` |
+| [No bazel run fast](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/no-bazel-run-fast.md) | `//tools/agents:bash_guard_test` |
 | [No commit without its hook](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/no-commit-no-verify.md) | `//tools/agents:bash_guard_test` |
 | [No direct test run](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/no-direct-test-run.md) | `//tools/agents:bash_guard_test` |
 | [No pipe bazel](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/no-pipe-bazel.md) | `//tools/agents:bash_guard_test` |

@@ -147,7 +147,8 @@ std::vector<std::string> Labels(std::string_view mechanized,
                   {"tools/style_matchers/real.query", "m\n"}}),
       {{"//t:cc", RuleOf("cc_test")},
        {"//t:sh", RuleOf("sh_test")},
-       {"//t:lib", RuleOf("cc_library")}},
+       {"//t:lib", RuleOf("cc_library")},
+       {"//tools:banned_symbols_test", RuleOf("cc_test")}},
       {"real"}));
 }
 
@@ -162,6 +163,16 @@ TEST(MechanizedLabels, TakesTheChecksThatAreThere) {
 
 TEST(MechanizedLabels, TakesABuildCheckOfBedrock) {
   EXPECT_THAT(Labels("//checks:a.bzl"), IsEmpty());
+}
+
+// No proof, and none tried: the check reads the text of a rule file, and
+// crux-llvm has no body for RE2 or a long std::string (bedrock's README).
+TEST(MechanizedLabels, TakesACheckOfBedrockForDcfssOwn) {
+  EXPECT_THAT(Labels("//tools/banned_symbols:banned_symbols_test.bzl"),
+              IsEmpty());
+  // The graph has no //tools/diff_coverage:diff_coverage_test.
+  EXPECT_THAT(Labels("//tools/coverage:diff_coverage_test"),
+              ElementsAre(HasSubstr(", which is no test of ")));
 }
 
 TEST(MechanizedLabels, RefusesACheckThatIsNot) {

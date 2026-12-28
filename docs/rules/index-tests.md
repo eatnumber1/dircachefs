@@ -9,6 +9,9 @@ is a ratified rule, in russ's words, or marked as an orchestrator ruling, with
 the date where there is one and a link to the section that holds its reasoning.
 `AGENTS.md` says which indexes to read for which task.
 
+- Prove a behaviour instead of testing it; a test is only for what cannot be
+  proved, and says what was tried (russ, 2026-12-28). [style
+  2](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/proofs-instead-of-tests.md)
 - Test first: write the test, show it failing on the current code, then fix;
   never weaken a test to make it pass. [style
   2](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/test-first.md),

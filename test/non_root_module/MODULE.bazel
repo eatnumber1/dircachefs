@@ -18,7 +18,7 @@ local_path_override(
 bazel_dep(name = "bedrock")
 git_override(
     module_name = "bedrock",
-    commit = "1f402077c25a4a62fcb78869e41e7e3149675b41",
+    commit = "532ea6a65fe5bab06c50cd3ce635af4c0abec800",
     remote = "https://github.com/eatnumber1/bedrock.git",
 )
 
