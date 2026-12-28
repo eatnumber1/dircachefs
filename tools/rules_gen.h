@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The pages made from the rule files, docs/rules/<topic>/<name>.md: each
 // topic's guide page, the indexes, and the table of the rules a check enforces.
-// Most rules are shared: their files are groundrules's
-// (github.com/eatnumber1/groundrules), of the commit that MODULE.bazel pins,
+// Most rules are shared: their files are bedrock's
+// (github.com/eatnumber1/bedrock), of the commit that MODULE.bazel pins,
 // and the pages link them there.
 //
 // The front matter of a rule file (groundrules/rule_file.h) has these keys:

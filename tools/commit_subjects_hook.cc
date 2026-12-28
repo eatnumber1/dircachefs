@@ -32,12 +32,12 @@ struct HookTool {
   std::string_view sources;
 };
 
-// The exit code of a tool that refuses (kWeakensRejected of groundrules and
+// The exit code of a tool that refuses (kWeakensRejected of bedrock and
 // tools/grows.h kGrowsRefused, which are the same); 2 is no verdict.
 constexpr int kRefusedExit = 3;
 
 constexpr std::array<HookTool, 2> kTools = {{
-    // MODULE.bazel pins groundrules, which most of it is made from.
+    // MODULE.bazel pins bedrock, which most of it is made from.
     {.name = "weakens_tool", .sources = "tools/weakens_* MODULE.bazel"},
     {.name = "grows_tool", .sources = "tools/grows*"},
 }};

@@ -40,10 +40,10 @@ void AddMentions(std::string_view text, std::vector<std::string> &mentions) {
   // What is before the path tells ours from a label (//tools), a path of a
   // guest (/test) and one of another tree (linux/tools); only the target of a
   // link of a page is ours with a slash first. A link to a shared rule has the
-  // rule's path in groundrules.
+  // rule's path in bedrock.
   static const absl::NoDestructor<RE2> kMention(
       "(?:^|[\\s(\\[\"'`|,;=]|\\]\\(/|"
-      "https://github[.]com/eatnumber1/groundrules/blob/main/)"
+      "https://github[.]com/eatnumber1/bedrock/blob/main/)"
       "((?:\\.github|bedrock|bench|dcfs|docs|examples|formal|fusewire|man|test|"
       "third_party|tools)/[\\w./+-]*)");
   static const absl::NoDestructor<RE2> kIsPath(R"(.*/.*(?:/.*|\.\w+))");

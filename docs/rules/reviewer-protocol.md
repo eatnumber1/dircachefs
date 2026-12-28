@@ -69,7 +69,7 @@ the guide. A rule a check enforces is in
 ## Designs start from intent (russ, 2026-10-29)
 
 - [Design from the
-  intent](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/design-from-intent.md)
+  intent](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/design-from-intent.md)
 
 ## 1.8 The dcfs invariants as code rules
 
@@ -81,13 +81,13 @@ the guide. A rule a check enforces is in
 - [A protocol change updates the
   model](/docs/rules/style/protocol-change-updates-model.md)
 - [Names are
-  bytes](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/names-are-bytes.md)
+  bytes](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/names-are-bytes.md)
 - [Requests are cancellable](/docs/rules/style/requests-cancellable.md)
 
 ## 1.11 No timers
 
 - [No
-  timers](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/no-timers.md)
+  timers](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/no-timers.md)
 
 ## 6. TLA+
 

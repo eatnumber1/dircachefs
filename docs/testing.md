@@ -371,7 +371,7 @@ slope and crash-during-recovery targets in `dcfs/BUILD.bazel`; the same
 filters also split off `FailedRestoreTest`.
 
 **Fakes, not mocks.** The project bans mocks
-([fakes, not mocks](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/fakes-not-mocks.md)). Dependencies are
+([fakes, not mocks](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/fakes-not-mocks.md)). Dependencies are
 injected and replaced by small fakes in `*_test.cc` or in `testonly/`
 directories whose targets set `testonly = 1`; test-only code never lives in
 production files, and no production comment may justify code by tests

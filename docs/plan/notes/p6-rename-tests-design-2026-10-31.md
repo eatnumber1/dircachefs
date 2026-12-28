@@ -4,7 +4,7 @@ Step P6-1d, 2026-10-31. Status: reviewed (DeepSeek's findings folded in)
 and ruled (Main's rulings on Q1-Q8, 2026-10-31, in section 6); S1 builds
 on it. Q2 stays open for russ. The first slice of the P6 trial
 (`docs/plan/followups.tsv` F297). Written under
-[design from the intent](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/design-from-intent.md) and
+[design from the intent](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/design-from-intent.md) and
 [formal model everything](/docs/rules/process/formal-model-everything.md):
 the model slice comes first (section 3), the tests after it (section 4).
 Citations are `file:line` in this checkout (main at `1245c0b0`); what was
@@ -142,7 +142,7 @@ The costs russ named. Trust: the moratorium was imposed because of
 "repeated breakages and then repeated nearsighted attempts to fix it"
 (russ, 2026-10-29, F297); the trial is how he decides to widen product
 work again. No regressions, and no weakening of a test to make it pass
-(`AGENTS.md`, "Test first"; [style 2](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/test-first.md)).
+(`AGENTS.md`, "Test first"; [style 2](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/test-first.md)).
 russ, 2026-10-31: "Ok, the P6 trial is approved"; "dcfs will request
 parallel directory operations when it's multi-threaded" (the brief's
 change 2).
@@ -589,7 +589,7 @@ mutation):
 Coverage evidence: the slice reports the line and branch coverage of
 `dir_cache_fs.cc:1348-1540` and `metadata_cache.cc:1377-1391` from the
 coverage gate before and after (the baseline only rises; [style
-2](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/never-lower-coverage.md)), and names any rename line
+2](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/never-lower-coverage.md)), and names any rename line
 still uncovered with why.
 
 ## 5. Environment and incident history

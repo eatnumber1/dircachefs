@@ -270,7 +270,7 @@ every time, so mechanize the rule or narrow the slice, never accept
 variance." Resampling accepts variance, so Main asked for this list as
 the fix. russ's own words for it are not on file, and no rule file homes
 it; the nearest is
-[mechanize-rules](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/mechanize-rules.md). Row F1304
+[mechanize-rules](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/mechanize-rules.md). Row F1304
 carries homing it.
 
 Each late finding, the rule it breaks and whether a check could enforce

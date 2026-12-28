@@ -13,6 +13,7 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/strip.h"
+#include "checks/check_names.h"
 #include "groundrules/refusal.h"
 #include "groundrules/rule_file.h"
 #include "re2/re2.h"
@@ -93,8 +94,13 @@ std::string WhyNoCheck(const SourceTree &tree, const TestGraph &graph,
                ? ""
                : absl::StrCat("which has no ", query, " in bedrock");
   }
-  return "which is neither //pkg:target, repo_shape:NAME nor "
-         "style_matcher:NAME";
+  if (absl::ConsumePrefix(&name, "groundrules:")) {
+    return absl::c_linear_search(groundrules::CheckNames(), name)
+               ? ""
+               : "which is no check of @bedrock//checks";
+  }
+  return "which is neither //pkg:target, repo_shape:NAME, style_matcher:NAME "
+         "nor groundrules:NAME";
 }
 
 }  // namespace

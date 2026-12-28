@@ -61,8 +61,9 @@ std::vector<Refusal> FixedArrays(const SourceTree &tree);
 // it.
 std::vector<Refusal> NoTestOnlyComments(const SourceTree &tree);
 
-// What the checks of groundrules that read one file refuse of the code of dcfs/
-// and tools/, but for the tests. A new one of them arrives with its pin.
+// What the checks of bedrock that read one file refuse of the code of dcfs/
+// and tools/, but for the tests and for the checks that are here too with a
+// list of exceptions. A new one of them arrives with its pin.
 std::vector<Refusal> SharedSourceChecks(const SourceTree &tree);
 
 }  // namespace dcfs

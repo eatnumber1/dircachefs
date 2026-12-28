@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Unit tests of what the test-weakening check (weakens/weakens.h of
-// groundrules) knows of dcfs: the expectation files, the skip lists and
+// bedrock) knows of dcfs: the expectation files, the skip lists and
 // tools/weakens.conf. The runner is scripted: no git is run.
 #include "weakens/weakens.h"
 

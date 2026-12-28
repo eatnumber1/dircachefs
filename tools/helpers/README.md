@@ -17,7 +17,7 @@ The catalogue is made by the build and linked into the program, so it is
 current and nothing of it is checked in. Clang reads each header of a
 `cc_library` as the build compiles it (`declared_helpers.h`); the headers are
 those of our packages (`BUILD.bazel` lists them) and of what they depend on in
-bedrock, fusewire and groundrules. A library of those three that nothing here
+bedrock and fusewire. A library of those two that nothing here
 uses yet is not in it.
 
 A word finds the same word in other forms (`file` finds `Files`), not one of the

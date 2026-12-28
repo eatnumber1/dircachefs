@@ -75,7 +75,7 @@ well. They stay on this machine, for now. I'll probably move them to a
 separate repo at some point, but not now." (Reading:) so option 3
 without the off-machine backup of the keys: the keys stay here, and a cold
 boot is given its own; the separate repository is row F635. The rule is
-[keys stay on this machine](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/keys-stay-on-this-machine.md).
+[keys stay on this machine](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/keys-stay-on-this-machine.md).
 
 ## 4. The cold-boot test
 

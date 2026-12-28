@@ -307,7 +307,7 @@ cc_library(
         "@bedrock//bedrock:status",
         "@bedrock//bedrock:subprocess",
         "@bedrock//bedrock:syscalls",
-        "@groundrules//weakens:process_runner",
+        "@bedrock//weakens:process_runner",
         "@re2",
     ],
 )

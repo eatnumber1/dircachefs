@@ -46,68 +46,65 @@ indexes to read for which task.
 - No backward compatibility until the first deployment (russ, 2026-10-10/11:
   "we've never shipped dcfs"). [design](/docs/rules/design/no-backcompat.md)
 - File names are bytes; escape them whenever printed (from phase 9). [style
-  1.8](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/names-are-bytes.md),
+  1.8](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/names-are-bytes.md),
   [design](/docs/rules/design/design-names-are-bytes.md)
 - Descriptors and handles, never paths, after startup.
   [style 1.8](/docs/rules/style/no-paths-after-startup.md),
   [design](/docs/rules/design/fds-never-paths.md)
 - `Context &ctx` first, no globals or `thread_local`, no database transaction
   across a backing syscall. [style
-  1.8](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/no-globals.md),
+  1.8](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/no-globals.md),
   [style 1.8](/docs/rules/style/no-txn-across-syscall.md)
 - No raw syscalls anywhere (russ, 2026-10-07: a firm rule); one thin wrapper per
   syscall, named for its manpage. [style
-  1.5](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/syscall-wrappers.md)
+  1.5](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/syscall-wrappers.md)
 - Prefer pidfds over plain pids (russ, 2026-10-18). [style
-  1.5](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/pidfds-over-pids.md)
+  1.5](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/pidfds-over-pids.md)
 - Syscall fault injection stays link-time (russ, 2026-10-16: "I agree. Revert
   it.").
-  [design](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/design/link-time-fault-injection.md)
+  [design](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/design/link-time-fault-injection.md)
 - A function that acquires a resource releases it on its own error paths (russ,
   2026-11-18: "Add the rule"; its scope, every resource in C++ and Python, is
   Main's reading, message 677); a fault that only today's callers mask is still
   a finding (Main's reading, message 677). [style
-  1.6a](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/release-on-own-error-paths.md)
+  1.6a](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/release-on-own-error-paths.md)
 - In Python a function releases what it acquired in a `with`, a `finally`, or a
   handler that catches everything and re-raises; a release that only
   `except Exception` or a narrower handler reaches is a finding (Main's reading
   of russ's "Add the rule", 2026-11-18, message 677). [style
-  5](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/python-release-on-error.md)
+  5](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/python-release-on-error.md)
 - No timers in the codebase (russ, 2026-10-09: "Timers are inherently
   brittle."): wait on the event. [style
-  1.11](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/no-timers.md)
+  1.11](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/no-timers.md)
 - While working anything goes, but what is submitted obeys the rules (russ,
   2026-10-11). [style
-  1.11](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/anything-goes-while-working.md)
+  1.11](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/anything-goes-while-working.md)
 - Host-side tools get no blanket exemption from the timer rule (orchestrator
   ruling, 2026-10-16). [style
-  1.11](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/timers-host-tools.md)
-- No retry loops (russ, 2026-10-10: "if you think one is necessary, come to
-  me"). [style
-  1.12](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/no-retry-loops.md)
+  1.11](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/timers-host-tools.md)
 - No statistical methods on things which can be known definitively; a system
   with no documentation or source may be probed and backed off (russ,
   2026-10-23). [style 1.12](/docs/rules/style/no-statistics-on-the-knowable.md)
 - Do not estimate what can be measured directly; before saying a thing has no
   meter, read the provider's documentation and try it (russ, 2026-11-01). [style
-  1.12](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/measure-dont-estimate.md)
+  1.12](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/measure-dont-estimate.md)
 - Every branch names its reachable cause, and code nothing uses any more,
   including rows and text that agents read, is deleted, not kept for history
   (russ, 2026-10-10 and 2026-11-20). [style
-  1.10a](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/reachable-cause.md)
+  1.10a](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/reachable-cause.md)
 - One way to do each thing (an agent's rule; russ, 2026-12-22: "I agree with the
   rule"). [style
-  1.10](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/one-way-to-do-each-thing.md)
+  1.10](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/one-way-to-do-each-thing.md)
 - One abstraction over variants; branching is discouraged, not forbidden (russ,
   2026-10-08). [style
-  1.10](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/one-abstraction-over-variants.md),
+  1.10](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/one-abstraction-over-variants.md),
   [style
-  1.10](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/branching-discouraged.md)
+  1.10](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/branching-discouraged.md)
 - Reuse the paths you have; don't restate another component's rules (russ,
   2026-10-25).
-  [design](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/design/reuse-existing-paths.md)
+  [design](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/design/reuse-existing-paths.md)
 - Forward compatibility is a tiebreaker (russ, 2026-10-25).
-  [design](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/design/forward-compatibility-tiebreaker.md)
+  [design](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/design/forward-compatibility-tiebreaker.md)
 - A setting exists only with russ's approval; otherwise dcfs decides from what
   it can observe (russ, 2026-11-14: "I want all settings to come to me to
   approve. I want dcfs to be as "knbless" as possible. In nearly all cases we
@@ -124,18 +121,18 @@ indexes to read for which task.
   [design](/docs/rules/design/no-interim-compromises.md)
 - Mechanize every rule you can, and move logic to compile time (russ, 2026-10-09
   and 2026-10-17). [style
-  1.1](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/mechanize-rules.md),
+  1.1](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/mechanize-rules.md),
   [style
-  1.1](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/compile-time-logic.md)
+  1.1](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/compile-time-logic.md)
 - A tool or check works from the authoritative model of its input (the compiler,
   `bazel query`, git plumbing, a real parser); text matching only where the
   model cannot answer, with the reason beside it (russ, 2026-10-19: "If you want
   to come up with fewer rules that are more broad, that's ok too"). [style
-  1.1](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/authoritative-model.md)
+  1.1](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/authoritative-model.md)
 - Syscall wrappers, crashes, branches and retries, split out of larger rules:
   [No Backing class](/docs/rules/style/no-backing-class.md) (orchestrator
   ruling, 2026-10-11), [Contention is a mutex or an unbounded
-  retry](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/bounded-retry-contention.md)
+  retry](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/bounded-retry-contention.md)
   (russ, 2026-10-10), [A FUSE operation keeps the backing
   contract](/docs/rules/style/fuse-keeps-backing-contract.md) (russ, 2026-10-10
   and 2026-10-17).
@@ -144,9 +141,9 @@ indexes to read for which task.
   [Backing syscalls are made only in
   backing.cc](/docs/rules/style/backing-syscalls-only-in-backing.md), [Branching
   is not error
-  handling](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/branching-not-error-handling.md),
+  handling](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/branching-not-error-handling.md),
   [What is not a retry
-  loop](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/not-retry-loops.md).
+  loop](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/not-retry-loops.md).
 - dcfs never unmounts itself: on a backing failure or a signal it leaves a dead
   mount until the administrator's umount, and a start that fails leaves no mount
   (russ, 2026-12-11). [design](/docs/rules/design/dcfs-never-unmounts.md)

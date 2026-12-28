@@ -70,7 +70,7 @@ cc_library(
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@bedrock//bedrock:status",
-        "@groundrules//groundrules:refusal",
+        "@bedrock//groundrules:refusal",
         "@re2",
     ],
 )
@@ -86,7 +86,7 @@ cc_library(
         "@absl//absl/algorithm:container",
         "@absl//absl/functional:function_ref",
         "@absl//absl/strings",
-        "@groundrules//groundrules:refusal",
+        "@bedrock//groundrules:refusal",
     ],
 )
 
@@ -100,7 +100,7 @@ cc_library(
         ":shell_command",
         "@absl//absl/algorithm:container",
         "@absl//absl/strings",
-        "@groundrules//groundrules:refusal",
+        "@bedrock//groundrules:refusal",
     ],
 )
 
@@ -114,7 +114,7 @@ cc_library(
         "@absl//absl/algorithm:container",
         "@absl//absl/base:no_destructor",
         "@absl//absl/strings",
-        "@groundrules//groundrules:refusal",
+        "@bedrock//groundrules:refusal",
         "@re2",
     ],
 )
@@ -137,7 +137,7 @@ cc_library(
         "@absl//absl/algorithm:container",
         "@absl//absl/functional:function_ref",
         "@absl//absl/strings",
-        "@groundrules//groundrules:refusal",
+        "@bedrock//groundrules:refusal",
         "@simdjson",
     ],
 )
@@ -180,8 +180,8 @@ cc_binary(
         "@bedrock//bedrock:status",
         "@bedrock//bedrock:subprocess",
         "@bedrock//bedrock:syscalls",
-        "@groundrules//groundrules:refusal",
-        "@groundrules//weakens:process_runner",
+        "@bedrock//groundrules:refusal",
+        "@bedrock//weakens:process_runner",
     ],
 )
 
@@ -243,8 +243,8 @@ cc_library(
         "@absl//absl/strings",
         "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock/testonly:files",
+        "@bedrock//groundrules:refusal",
         "@googletest//:gtest",
-        "@groundrules//groundrules:refusal",
     ],
 )
 
@@ -267,9 +267,9 @@ cc_test(
         "@absl//absl/strings",
         "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock/testonly:files",
+        "@bedrock//groundrules:refusal",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
-        "@groundrules//groundrules:refusal",
     ],
 )
 
