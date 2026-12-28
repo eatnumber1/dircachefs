@@ -22,6 +22,7 @@
 #include "dcfs/sqlite.h"
 #include "fusewire/fuse_request.h"
 #include "fusewire/fuse_wire.h"
+#include "tools/parser_proof/cache_invariant.h"
 #include "tools/parser_proof/cleared.h"
 #include "tools/parser_proof/io_ghost.h"
 #include "tools/parser_proof/names_ghost.h"
@@ -40,12 +41,14 @@ union Storage {
   T value;
 };
 
-// How many links an object has, and as many or more by its row.
+// How many links an object has, and as many or more by its row, but for a
+// directory's, which may count any (cache_invariant.h).
 inline void AnyLinks(size_t at) {
   g_names.objects[at].links = Any32("links");
   Assume(g_names.objects[at].links > 0);
   g_names.db.rows[at].links = Any32("cached-links");
-  Assume(g_names.db.rows[at].links >= g_names.objects[at].links);
+  Assume(Any(g_names.objects[at].is_dir,
+             g_names.db.rows[at].links >= g_names.objects[at].links));
 }
 
 // What dcfs has in memory of the object that a request takes a name from. A
@@ -55,6 +58,7 @@ inline void AnyUse(Object &object) {
   object.unseen = object.unseen || object.open;
   object.counted = Either("held-by-the-kernel");
   g_names.renames_held = Either("renames-held-files");
+  object.hold_fails = Either("hold-refused");
 }
 
 // Whether another change overlaps the object's, whether one of its times is no
@@ -63,7 +67,10 @@ inline void AnyKnowledge(size_t at) {
   Object &object = g_names.objects[at];
   object.owned = Either("owned");
   object.no_times = Either("no-times");
-  g_names.db.rows[at].known = !object.unseen && Either("known");
+  object.unrecorded =
+      object.unseen && !object.written && Either("unrecorded-open");
+  g_names.db.rows[at].known =
+      (!object.unseen || object.unrecorded) && Either("known");
 }
 
 // Whether the row of a directory is gone before the request.

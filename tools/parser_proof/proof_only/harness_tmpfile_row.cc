@@ -69,6 +69,7 @@ void Prove() {
   made.forgotten = true;
   AnyKnowledge(kDestination);
   g_names.db.rows[kDestination] = {.present = false};
+  AnyRest();
 
   absl::Status answer = Serve([](DirCacheFS &fs, FuseRequest &request) {
     return Request(fs, request);
@@ -77,7 +78,8 @@ void Prove() {
   CheckIsOver(answer);
   bool success = g_names.entry_replied;
   Check(g_names.entry_sent == g_names.lookup_counted, "lookup-not-counted");
-  Check(!success || !row.present || (row.marked && !row.known),
+  Check(!success || !row.present ||
+            (g_names.db.dirty_rows[kDestination].dirty && !row.known),
         "row-not-as-written");
   Check(success || !row.present || (g_names.undoing && g_names.failed),
         "row-left");

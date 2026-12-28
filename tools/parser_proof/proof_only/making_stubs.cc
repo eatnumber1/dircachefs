@@ -65,6 +65,7 @@ absl::Status MakeObject(const Credentials &caller, std::string_view name) {
     Made().links = 1;
     Made().dirty = true;
   }
+  CheckTheNamesAreTrue();
   if (!g_names.done) return AnyErrno();
   return absl::OkStatus();
 }
@@ -256,7 +257,8 @@ bool CanFill(const Context &, FillSnapshot, InodeId id) {
 bool MayBePunched(const Context &, InodeId) { return Either("punched"); }
 
 // The object's row, with what the statx said; another request may have made it
-// first, and it is then one that a sync point may have cleaned.
+// first, and it is then one that a sync point may have cleaned. What the kernel
+// may store to has its hold by who opened it, or by ReinstateInode.
 absl::StatusOr<UpsertResult>
 UpsertRow(Context &, const void *absl_nonnull, const struct statx &stx, uint64_t, Born born) __asm__(
     "_ZN4dcfs11UpsertInodeERNS_7ContextERKNS_10FileHandleERK5statxmNS_4BornE");
@@ -277,7 +279,11 @@ absl::StatusOr<UpsertResult> UpsertRow(Context &, const void *absl_nonnull,
                .links = stx.stx_nlink,
                .without_times = Made().no_times,
                .born = created,
-               .overlapped = !Made().owned};
+               .overlapped = !Made().owned,
+               .held = Made().unseen,
+               .held_written = Made().written};
+  g_names.db.dirty_rows[kDestination].dirty =
+      !created && Either("dirty-by-another");
   if (Made().no_times) Made().unread = true;
   return UpsertResult{
       .id = kIds[kDestination], .fuse_gen = 1, .created = created};
@@ -311,7 +317,8 @@ absl::Status MarkDirty(Context &, std::span<const InodeId> ids,
                        DirtyNeeds needs) {
   Check(ids.size() == 1 && needs == NeedsOfTheMade(), "dirty-needs");
   absl::Status marked = OfTheMade(ids[0], "mark-dirty");
-  if (marked.ok()) MadeRow().marked = true;
+  if (!marked.ok()) return marked;
+  g_names.db.dirty_rows[kDestination] = {.dirty = true};
   return marked;
 }
 // It records something only with names in mountpoints=, of which the

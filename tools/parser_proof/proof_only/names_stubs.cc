@@ -45,6 +45,7 @@
 #include "dcfs/sqlite.h"
 #include "fusewire/fuse_request.h"
 #include "fusewire/proc_dir.h"
+#include "tools/parser_proof/cache_invariant.h"
 #include "tools/parser_proof/io_ghost.h"
 #include "tools/parser_proof/names_ghost.h"
 #include "tools/parser_proof/proof_only/raw_answer.h"
@@ -59,40 +60,149 @@ using Statements = absl::FunctionRef<absl::Status()>;
 
 namespace {
 
-// What the database says of an object that has a row.
-void CheckTheRowIsTrue(const Object &object, const Row &row) {
-  if (row.known) {
-    Check(row.fresh || !object.changed, "attributes-old");
-    Check(object.links != 0, "known-though-removed");
-    Check(!object.unseen || object.unrecorded, "known-though-written-unseen");
-    Check(!row.overlapped, "known-though-overlapped");
+// Whether the request is of this object, which is known in each run: of the
+// others there is nothing to say.
+bool IsConcerned(size_t at) {
+  if (at == kNewDirectory) {
+    return !g_names.one_name && g_names.directory[1] == kNewDirectory;
   }
-  if (!object.is_dir) Check(row.links >= object.links, "links-too-few");
-  // A power cut may take the object and leave its row.
-  Check(!row.born || row.marked, "born-clean");
+  if (at == kSource) return !g_names.one_name;
+  if (at == kDestination) return !g_names.one_object;
+  return true;
+}
+
+// Whether the request makes it, so that the database has nothing of it yet.
+bool IsNew(size_t at) { return g_names.makes_an_object && at == kDestination; }
+
+}  // namespace
+
+ObjectState ObjectIn(size_t at, const NamesDatabase &db) {
+  const Object &object = g_names.objects[at];
+  const Row &row = db.rows[at];
+  const DirtyMark &dirty = db.dirty_rows[at];
+  // (Not a new object, of which phase 1 could know nothing.)
+  bool in_flight = All(g_names.in_flight, object.dirty, !IsNew(at));
+  return {
+      .is_dir = object.is_dir,
+      .links = object.links,
+      .change_unsynced = Any(object.change_unsynced, object.changed, row.born),
+      .store_unsynced = object.store_unsynced,
+      .in_flight = in_flight,
+      .about_to_change = All(in_flight, !g_names.asked),
+      .open = object.open,
+      .written = object.written,
+      .unseen = object.unseen,
+      .unrecorded = object.unrecorded,
+      .row = row.present,
+      .known = All(row.present, row.known),
+      .current = Any(row.fresh, !object.changed),
+      .row_links = row.links,
+      .dirty = dirty.dirty,
+      .store_row = dirty.store_row,
+      .held = All(row.present, row.held),
+      .held_written = All(row.present, row.held_written)};
+}
+NameState NameIn(size_t name, const NamesDatabase &db) {
+  const Dentry &dentry = db.dentries[name];
+  size_t directory = g_names.directory[name];
+  return {.there = g_names.holds[name] != 0,
+          .same_object = g_names.holds[name] == dentry.id,
+          .directory_row = db.rows[directory].present,
+          .directory_dirty = db.dirty_rows[directory].dirty,
+          .about_to_change = All(g_names.in_flight, !g_names.asked),
+          .says = dentry.kind};
+}
+
+namespace {
+
+void EachClauseOfTheDatabase(ClauseSink says) {
+  for (size_t at = 0; at < kObjects; ++at) {
+    if (IsConcerned(at)) EachClause(ObjectIn(at, g_names.db), says);
+  }
+  for (size_t name = 0; name < (g_names.one_name ? 1 : kNames); ++name) {
+    EachClause(NameIn(name, g_names.db), says);
+  }
+}
+void EachClauseAfterAPowerCut(ClauseSink says) {
+  for (size_t at = 0; at < kObjects; ++at) {
+    if (IsConcerned(at)) EachClauseOnDisk(ObjectIn(at, g_names.on_disk), says);
+  }
+  for (size_t name = 0; name < (g_names.one_name ? 1 : kNames); ++name) {
+    EachClauseOnDisk(NameIn(name, g_names.on_disk), says);
+  }
+}
+
+// (`name` is a whole literal.)
+void CheckClause(bool holds, std::string_view name) {
+  Check(holds, name.data());
 }
 
 }  // namespace
 
+void Committed(bool durable) {
+  if (durable || Either("reaches-the-disk")) g_names.on_disk = g_names.db;
+}
+
+namespace {
+
+void AnyFlags(Row &row, DirtyMark &dirty) {
+  dirty.dirty = Either("row-dirty");
+  dirty.store_row = !dirty.dirty && Either("store-row");
+  row.held = Either("row-held");
+  row.held_written = Either("row-held-written");
+}
+void AnyOnDisk(size_t at) {
+  Row &row = g_names.on_disk.rows[at];
+  row.present = Either("on-disk");
+  row.known = Either("known-on-disk");
+  row.links = Any32("links-on-disk");
+  AnyFlags(row, g_names.on_disk.dirty_rows[at]);
+}
+void AnyOnDiskOfTheName(size_t name) {
+  Dentry &dentry = g_names.on_disk.dentries[name];
+  if (Either("absent-on-disk")) dentry.kind = Kind::kNegative;
+  if (Either("found-on-disk")) {
+    dentry = {.kind = Kind::kFound,
+              .id = Either("another-on-disk") ? kUnseen : g_names.holds[name]};
+  }
+}
+
+}  // namespace
+
+void AnyRest() {
+  for (size_t at = 0; at < kObjects; ++at) {
+    if (!IsConcerned(at)) continue;
+    if (IsNew(at)) {
+      g_names.on_disk.rows[at] = g_names.db.rows[at];
+      continue;
+    }
+    g_names.objects[at].change_unsynced = Either("change-unsynced");
+    g_names.objects[at].store_unsynced = Either("store-unsynced");
+    AnyFlags(g_names.db.rows[at], g_names.db.dirty_rows[at]);
+    AnyOnDisk(at);
+  }
+  for (size_t name = 0; name < (g_names.one_name ? 1 : kNames); ++name) {
+    AnyOnDiskOfTheName(name);
+  }
+  AllClauses all;
+  EachClauseOfTheDatabase(all);
+  EachClauseAfterAPowerCut(all);
+  Assume(all.hold());
+}
+
 void CheckTheNamesAreTrue() {
-  for (size_t name = 0; name < kNames; ++name) {
-    const Dentry &dentry = g_names.db.dentries[name];
-    if (dentry.kind == Kind::kFound) {
-      Check(g_names.holds[name] == dentry.id, "cached-name-is-another");
-    }
-    if (dentry.kind == Kind::kNegative) {
-      Check(g_names.holds[name] == 0, "cached-absent-exists");
-    }
+  if (g_names.checks_the_invariant) {
+    EachClauseOfTheDatabase(CheckClause);
+    EachClauseAfterAPowerCut(CheckClause);
   }
   for (size_t at = 0; at < kObjects; ++at) {
     const Object &object = g_names.objects[at];
     const Row &row = g_names.db.rows[at];
-    if (!row.present) {
-      Check(object.forgotten || !object.open, "row-deleted-of-an-open-file");
-      Check(object.forgotten || object.links == 0, "row-deleted-of-a-live-one");
-      continue;
-    }
-    CheckTheRowIsTrue(object, row);
+    Check(Any(!row.present, !row.known, !row.overlapped),
+          "known-though-overlapped");
+    bool there = Any(row.present, object.forgotten);
+    Check(Any(there, !object.open), "row-deleted-of-an-open-file");
+    Check(Any(there, object.links == 0), "row-deleted-of-a-live-one");
   }
 }
 
@@ -136,32 +246,56 @@ bool ForObject(InodeId id, Body body) {
   return answer;
 }
 
-// A row goes, and what the database knows by it.
-void DropRow(size_t at) {
-  g_names.db.rows[at].present = false;
+// If `goes`, a row goes, and what the database knows by it. Without a branch:
+// one for each directory takes crux several times as long.
+void MayDropRow(size_t at, bool goes) {
+  Row &row = g_names.db.rows[at];
+  row.present = All(row.present, !goes);
   for (size_t name = 0; name < kNames; ++name) {
     Dentry &dentry = g_names.db.dentries[name];
-    if (g_names.directory[name] == at ||
-        (dentry.kind == Kind::kFound && dentry.id == kIds[at])) {
-      dentry = {};
-    }
+    bool by_it =
+        All(goes, Any(g_names.directory[name] == at,
+                      All(dentry.kind == Kind::kFound, dentry.id == kIds[at])));
+    dentry.kind = by_it ? Dentry{}.kind : dentry.kind;
+    dentry.id = by_it ? Dentry{}.id : dentry.id;
   }
 }
-void Forget(size_t at) {
-  g_names.objects[at].forgotten = true;
-  DropRow(at);
+void DropRow(size_t at) { MayDropRow(at, true); }
+void MayBeForgottenNow(size_t at, bool forgotten) {
+  Object &object = g_names.objects[at];
+  object.forgotten = Any(object.forgotten, forgotten);
+  MayDropRow(at, forgotten);
 }
 
 }  // namespace
 
-void MayForget(InodeId id) {
+namespace {
+
+// Whether an open that fails may find the directory at `at` gone.
+bool MayBeGone(size_t at, DirectoriesThen directories) {
+  if (directories == DirectoriesThen::kStay) return false;
+  if (directories == DirectoriesThen::kOnlyTheMovedIsGone && at != kSource) {
+    return false;
+  }
+  return g_names.objects[at].is_dir;
+}
+
+}  // namespace
+
+void MayForget(InodeId id, DirectoriesThen directories) {
   Check(g_names.transactions == 0, "forgotten-in-a-transaction");
   size_t gone = Place(id);
   if (Either("undecided")) g_names.db.rows[gone].known = false;
   for (size_t at = 0; at < kObjects; ++at) {
-    if (at != gone && !g_names.objects[at].is_dir) continue;
-    if (Either("forgotten")) Forget(at);
+    bool may = at == gone || MayBeGone(at, directories);
+    MayBeForgottenNow(at, All(may, Either("forgotten")));
   }
+  bool parent_gone = Any(!g_names.db.rows[kOldDirectory].present,
+                         !g_names.db.rows[kNewDirectory].present);
+  Assume(Any(directories != DirectoriesThen::kAParentIsGone, parent_gone));
+  Assume(Any(directories != DirectoriesThen::kOnlyTheMovedIsGone,
+             !g_names.db.rows[kSource].present));
+  Committed(Either("forgotten-durably"));
   CheckTheNamesAreTrue();
 }
 
@@ -239,7 +373,7 @@ AnyTransaction(sqlite3::Connection &, Statements, Durability) __asm__(
     "_ZN4dcfs7sqlite310Connection11TransactionEN4absl12lts_2026081711"
     "FunctionRefIFNS3_6StatusEvEEENS0_10DurabilityE");
 absl::Status AnyTransaction(sqlite3::Connection &, Statements body,
-                            sqlite3::Durability) {
+                            sqlite3::Durability durability) {
   CheckMayRun();
   if (Fails("begin")) return AnyDatabaseError();
   NamesDatabase before = g_names.db;
@@ -263,6 +397,7 @@ absl::Status AnyTransaction(sqlite3::Connection &, Statements body,
   const Row &row = g_names.db.rows[kDestination];
   bool committed = outermost && row.present && row.born;
   made.forgotten = made.forgotten && !committed;
+  if (outermost) Committed(durability == sqlite3::Durability::kSync);
   return absl::OkStatus();
 }
 
@@ -331,7 +466,11 @@ bool HasARow(InodeId id) {
   size_t at = Place(id);
   Row &row = g_names.db.rows[at];
   if (!row.present && Either("a-row-again")) {
-    row = {.links = g_names.objects[at].links};
+    // (With the hold that ReinstateInode gives.)
+    bool unseen = g_names.objects[at].unseen;
+    row = {.links = g_names.objects[at].links,
+           .held = unseen,
+           .held_written = unseen};
     g_names.objects[at].forgotten = false;
   }
   return row.present;
@@ -384,6 +523,7 @@ RawLookup AnyLookup(Context &, InodeId parent, std::string_view name) {
   size_t at = NameOf(parent, name);
   Check(!g_names.in_flight && g_names.transactions == 0, "lookup-early");
   MayRecord(g_names.directory[at]);
+  Committed(false);
   CheckTheNamesAreTrue();
   InodeId holds = g_names.holds[at];
   RawLookup raw;
@@ -432,7 +572,17 @@ absl::StatusOr<Mutation> BeginMutation(Context &ctx,
     g_names.objects[Place(id)].dirty = true;
     mutation.ids_.emplace_back(id, 1);
   }
+  // Of what is durably dirty already the mark needs no sync: a power cut may
+  // then leave what was known of it, which the dirty row says not to trust.
+  bool all_on_disk = true;
+  for (InodeId id : ids) {
+    size_t at = Place(id);
+    all_on_disk = all_on_disk && g_names.on_disk.dirty_rows[at].dirty;
+    g_names.db.dirty_rows[at] = {.dirty = true};
+  }
+  Committed(!all_on_disk);
   g_names.in_flight = true;
+  CheckTheNamesAreTrue();
   return mutation;
 }
 
@@ -583,6 +733,7 @@ absl::Status LinkAt(Context &, const Credentials &, InodeId src,
     Changes(kDestination);
     ++linked.links;
   }
+  CheckTheNamesAreTrue();
   if (!g_names.done) return AnyErrno();
   return absl::OkStatus();
 }
@@ -613,6 +764,7 @@ absl::Status RenameAt(Context &, const Credentials &, InodeId parent,
       (g_names.done || g_names.changes_though_it_fails)) {
     ExchangeOrMove(flags);
   }
+  CheckTheNamesAreTrue();
   if (!g_names.done) return AnyErrno();
   return absl::OkStatus();
 }
@@ -709,6 +861,10 @@ void MayFill(size_t at) {
   row.links = object.links;
   row.without_times = false;
 }
+void Fill(size_t at) {
+  MayFill(at);
+  Committed(false);
+}
 
 // Any answer of a read of `id` and of its record. Whether it was read.
 bool ReadAndFill(InodeId id, struct statx *absl_nullable fetched) {
@@ -731,7 +887,7 @@ absl::Status RefreshAttrs(Context &, InodeId id,
     return AnyErrno();
   }
   if (Fails("fill")) return AnyErrno();
-  MayFill(at);
+  Fill(at);
   return absl::OkStatus();
 }
 absl::Status RefreshAttrsFromFd(Context &, InodeId id, const FileDescriptor &fd,
@@ -739,7 +895,7 @@ absl::Status RefreshAttrsFromFd(Context &, InodeId id, const FileDescriptor &fd,
   CheckIsOpen(id, fd);
   if (!ReadAndFill(id, fetched)) return AnyErrno();
   if (Fails("fill")) return AnyErrno();
-  MayFill(Place(id));
+  Fill(Place(id));
   return absl::OkStatus();
 }
 
@@ -763,9 +919,9 @@ absl::StatusOr<FileDescriptor> OpenNode(Context &, InodeId id, int) {
   Check(id == kIds[kDestination] && object.counted, "hold-inode");
   Check(!g_names.renames_held && !object.held, "hold-not-allowed");
   Check(!g_names.asked && g_names.in_flight, "hold-too-late");
-  if (Either("open")) {
+  if (object.hold_fails) {
     object.hold_refused = true;
-    MayForget(id);
+    MayForget(id, object.directories_then);
     return AnyErrno();
   }
   object.held = true;
@@ -822,6 +978,8 @@ Found FindOpen(const void *absl_nonnull, const InodeId &id) __asm__(
     "FlatHashMapPolicyIlN4dcfs11BackingFileEEEJEE4findIlEENS7_8"
     "iteratorERKl");
 Found FindOpen(const void *absl_nonnull, const InodeId &id) {
+  // (No request here asks for the file of the object that it moves.)
+  Check(id != kIds[kSource] || !g_names.objects[kSource].open, "other-open");
   if (id != kIds[kDestination] || !g_names.objects[kDestination].open) {
     return {};
   }
