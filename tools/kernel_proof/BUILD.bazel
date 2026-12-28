@@ -12,6 +12,7 @@ load("//tools/parser_proof:linked_licences.bzl", "linked_licences_tests")
 load(":kernel_bitcode.bzl", "kernel_bitcode")
 load(":names.bzl", "name_canary", "name_kernel", "name_proofs")
 load(":proofs.bzl", "stand_in_canary", "stand_in_proof")
+load(":syncs.bzl", "sync_canary", "sync_kernel", "sync_proofs")
 
 tree_files()
 
@@ -524,6 +525,417 @@ name_canary(
     name = "plant_name_kernel_forgets_the_replaced",
     kernel = ":name_kernel_that_forgets_the_replaced",
     run = "rename_in_two_directories_file",
+)
+
+cc_library(
+    name = "sync_calls_header",
+    hdrs = ["sync_calls.h"],
+)
+
+# The stand-ins of the calls that write out, under either licence too.
+cc_library(
+    name = "sync_calls",
+    srcs = ["sync_calls.cc"],
+    hdrs = ["sync_calls.h"],
+    visibility = ["//tools/parser_proof:__pkg__"],
+)
+
+cc_library(
+    name = "sync_glue_header",
+    hdrs = ["sync_glue.h"],
+)
+
+[
+    sync_kernel(
+        name = "sync_kernel_" + series,
+        patch = "//third_party/lkl:0001-linux-%s.patch" % release,
+        tarball = "@linux_%s_tarball//file" % series,
+    )
+    for series, release in KERNELS.items()
+]
+
+[
+    sync_proofs(
+        name = "sync_calls_" + series,
+        kernel = ":sync_kernel_" + series,
+        vacuity = series == "latest",
+    )
+    for series in KERNELS
+]
+
+# A rule of the stand-ins broken. Together they break each one.
+[
+    sync_canary(
+        name = "plant_" + name,
+        kernel = ":sync_kernel_latest",
+        plant = (old, new),
+        run = run,
+        what = what,
+    )
+    for name, run, what, old, new in [
+        (
+            "a_late_error_that_is_not_kept",
+            "a_late_write",
+            "errors-of-the-file",
+            "  errors.last = error;\n",
+            "",
+        ),
+        (
+            "a_late_error_that_was_told_of",
+            "a_late_write",
+            "errors-of-the-file",
+            "  errors.told = false;\n",
+            "",
+        ),
+        (
+            "a_late_error_owed_to_one_descriptor",
+            "a_late_write",
+            "errors-of-the-filesystem",
+            "for (bool &owed : errors.owed) owed = true;",
+            "errors.owed[0] = true;",
+        ),
+        (
+            "no_late_error_taken_for_one",
+            "a_late_write",
+            "errors-of-the-file",
+            "  if (error == 0) return;\n",
+            "",
+        ),
+        (
+            "a_late_error_of_the_file_forgotten",
+            "a_late_write",
+            "errors-of-the-file",
+            "  Record(state.file, fate.file_error);\n",
+            "",
+        ),
+        (
+            "a_late_error_of_the_filesystem_forgotten",
+            "a_late_write",
+            "errors-of-the-filesystem",
+            "  Record(state.filesystem, fate.filesystem_error);\n",
+            "",
+        ),
+        (
+            "an_error_told_of_that_is_not_owed",
+            "syncfs",
+            "answer",
+            "  if (!errors.owed[descriptor]) return 0;\n",
+            "",
+        ),
+        (
+            "an_error_told_of_twice",
+            "syncfs",
+            "errors-of-the-filesystem",
+            "  errors.owed[descriptor] = false;\n",
+            "",
+        ),
+        (
+            "an_error_that_nobody_knows_was_told",
+            "syncfs",
+            "errors-of-the-filesystem",
+            "  errors.told = true;\n",
+            "",
+        ),
+        (
+            "an_open_that_is_owed_nothing",
+            "an_open",
+            "errors-of-the-file",
+            "errors->last != 0 && !errors->told",
+            "false",
+        ),
+        (
+            "an_open_that_is_owed_what_was_told",
+            "an_open",
+            "errors-of-the-file",
+            " && !errors->told;",
+            ";",
+        ),
+        (
+            "an_open_that_is_owed_no_error",
+            "an_open",
+            "errors-of-the-filesystem",
+            "errors->last != 0 && !errors->told",
+            "!errors->told",
+        ),
+        (
+            "an_open_that_forgets_the_filesystem",
+            "an_open",
+            "errors-of-the-filesystem",
+            "{&state.file, &state.filesystem}",
+            "{&state.file}",
+        ),
+        (
+            "an_fsync_that_looks_once",
+            "fsync",
+            "errors-of-the-file",
+            "    int64_t told = Look(state.file, descriptor);\n" +
+            "    if (fate",
+            "    int64_t told = " +
+            "fate == &pages ? Look(state.file, descriptor) : 0;\n" +
+            "    if (fate",
+        ),
+        (
+            "an_fsync_that_fails_before_it_looks",
+            "fsync",
+            "errors-of-the-file",
+            "    int64_t told = Look(state.file, descriptor);\n" +
+            "    if (fate->refusal != 0) return fate->refusal;\n",
+            "    if (fate->refusal != 0) return fate->refusal;\n" +
+            "    int64_t told = Look(state.file, descriptor);\n",
+        ),
+        (
+            "an_fsync_that_answers_the_late_error_first",
+            "fsync",
+            "answer",
+            "    if (fate->refusal != 0) return fate->refusal;\n" +
+            "    if (told != 0) return told;\n",
+            "    if (told != 0) return told;\n" +
+            "    if (fate->refusal != 0) return fate->refusal;\n",
+        ),
+        (
+            "an_fsync_that_goes_on_after_a_late_error",
+            "fsync",
+            "answer",
+            "    if (told != 0) return told;\n" +
+            "  }\n" +
+            "  KernelWriteFails(state, flush);\n",
+            "    (void)told;\n" +
+            "  }\n" +
+            "  KernelWriteFails(state, flush);\n",
+        ),
+        (
+            "an_fsync_that_goes_on_after_a_refusal",
+            "fsync",
+            "answer",
+            "    if (fate->refusal != 0) return fate->refusal;\n",
+            "",
+        ),
+        (
+            "a_flush_with_no_late_error",
+            "fsync",
+            "errors-of-the-file",
+            "  KernelWriteFails(state, flush);\n",
+            "",
+        ),
+        (
+            "a_flush_that_cannot_fail",
+            "fdatasync",
+            "answer",
+            "  return flush.refusal;\n",
+            "  return 0;\n",
+        ),
+        (
+            "a_syncfs_that_writes_what_is_read_only",
+            "syncfs",
+            "answer",
+            "  if (state.read_only) " +
+            "return Look(state.filesystem, descriptor);\n",
+            "",
+        ),
+        (
+            "a_syncfs_that_reads_the_files_errors",
+            "syncfs",
+            "answer",
+            "  int64_t told = Look(state.filesystem, descriptor);\n",
+            "  int64_t told = Look(state.file, descriptor);\n",
+        ),
+        (
+            "a_syncfs_with_no_late_error",
+            "syncfs",
+            "answer",
+            "  KernelWriteFails(state, fate);\n" +
+            "  int64_t told = Look(state.filesystem, descriptor);\n",
+            "  int64_t told = Look(state.filesystem, descriptor);\n",
+        ),
+        (
+            "a_syncfs_that_answers_the_late_error_first",
+            "syncfs",
+            "answer",
+            "return fate.refusal != 0 ? fate.refusal : told;",
+            "return told != 0 ? told : fate.refusal;",
+        ),
+        (
+            "a_range_with_an_unknown_flag",
+            "sync_file_range",
+            "answer",
+            "(flags & ~kKnown) != 0",
+            "(flags & ~kKnown) > 8U",
+        ),
+        (
+            "a_range_past_the_end",
+            "sync_file_range",
+            "answer",
+            "  int64_t end = 0;\n" +
+            "  return !__builtin_add_overflow(offset, length, &end) && offset",
+            "  return offset",
+        ),
+        (
+            "a_range_that_starts_before_0",
+            "sync_file_range",
+            "answer",
+            " && offset >= 0",
+            "",
+        ),
+        (
+            "a_range_that_is_less_than_empty",
+            "sync_file_range",
+            "answer",
+            " &&\n" +
+            "         length >= 0",
+            "",
+        ),
+        (
+            "a_wait_before_that_nobody_asked_for",
+            "sync_file_range",
+            "errors-of-the-file",
+            "  if ((flags & SYNC_FILE_RANGE_WAIT_BEFORE) != 0) {\n",
+            "  {\n",
+        ),
+        (
+            "a_wait_before_with_no_late_error",
+            "sync_file_range",
+            "errors-of-the-file",
+            "    KernelWriteFails(state, waiting);\n",
+            "    (void)waiting;\n",
+        ),
+        (
+            "a_wait_before_that_goes_on_after_an_error",
+            "sync_file_range",
+            "answer",
+            "    if (told != 0) return told;\n" +
+            "  }\n" +
+            "  KernelWriteFails(state, writing);\n",
+            "    (void)told;\n" +
+            "  }\n" +
+            "  KernelWriteFails(state, writing);\n",
+        ),
+        (
+            "a_range_written_with_no_late_error",
+            "sync_file_range",
+            "errors-of-the-file",
+            "  KernelWriteFails(state, writing);\n",
+            "",
+        ),
+        (
+            "a_range_that_cannot_be_refused",
+            "sync_file_range",
+            "answer",
+            "  if (writing.refusal != 0) return writing.refusal;\n",
+            "",
+        ),
+        (
+            "a_wait_after_that_nobody_asked_for",
+            "sync_file_range",
+            "errors-of-the-file",
+            "  if ((flags & SYNC_FILE_RANGE_WAIT_AFTER) == 0) return 0;\n",
+            "",
+        ),
+    ]
+]
+
+# A rule of the kernel broken: what the harness asks of the kernel's records and
+# steps is not true of any code.
+[
+    [
+        sync_kernel(
+            name = "sync_kernel_" + name,
+            patch = "//third_party/lkl:0001-linux-7.3.patch",
+            plant = plant,
+            tarball = "@linux_latest_tarball//file",
+        ),
+        sync_canary(
+            name = "plant_sync_kernel_" + name,
+            kernel = ":sync_kernel_" + name,
+            run = run,
+            what = what,
+        ),
+    ]
+    for name, run, what, plant in [
+        (
+            "that_tells_nobody",
+            "syncfs",
+            "errors-of-the-filesystem",
+            ("lib/errseq.c", "s/new = old \\| ERRSEQ_SEEN;/new = old;/"),
+        ),
+        (
+            "that_counts_no_errors",
+            "a_late_write",
+            "records-keep-to-it",
+            ("lib/errseq.c", "s/new \\+= ERRSEQ_CTR_INC;/;/"),
+        ),
+        (
+            "that_flushes_no_disk",
+            "fsync",
+            "written",
+            (
+                "fs/libfs.c",
+                "/^int simple_fsync\\(/,/^}/" +
+                "s/return blkdev_issue_flush.*;/return 0;/",
+            ),
+        ),
+        (
+            "that_waits_for_no_page",
+            "fsync",
+            "written",
+            (
+                "mm/filemap.c",
+                "/^int file_write_and_wait_range\\(/,/^}/" +
+                "s/__filemap_fdatawait_range\\(.*;/;/",
+            ),
+        ),
+        (
+            "that_leaves_out_busy_pages",
+            "fsync",
+            "written",
+            (
+                "mm/filemap.c",
+                "/^int filemap_fdatawrite_range\\(/,/^}/" +
+                "s/WB_SYNC_ALL/WB_SYNC_NONE/",
+            ),
+        ),
+        (
+            "that_waits_for_no_inode",
+            "fdatasync",
+            "written",
+            (
+                "fs/libfs.c",
+                "/^int simple_fsync_noflush\\(/,/^}/" +
+                "s/sync_inode_metadata\\(inode, 1\\)/" +
+                "sync_inode_metadata(inode, 0)/",
+            ),
+        ),
+        (
+            "that_waits_for_no_filesystem",
+            "syncfs",
+            "written",
+            ("fs/sync.c", "s/sync_fs\\(sb, 1\\)/sync_fs(sb, 0)/"),
+        ),
+        (
+            "that_writes_what_is_read_only",
+            "syncfs",
+            "read-only-asked",
+            ("fs/sync.c", "s/if \\(sb_rdonly\\(sb\\)\\)/if (0)/"),
+        ),
+    ]
+]
+
+# Only the releases before 7.0 have this step.
+sync_kernel(
+    name = "sync_kernel_that_writes_no_buffers",
+    patch = "//third_party/lkl:0001-linux-6.18.patch",
+    plant = (
+        "fs/libfs.c",
+        "/^int __generic_file_fsync\\(/,/^}/" +
+        "s/ret = sync_mapping_buffers\\(.*;/ret = 0;/",
+    ),
+    tarball = "@linux_6_18_tarball//file",
+)
+
+sync_canary(
+    name = "plant_sync_kernel_that_writes_no_buffers",
+    kernel = ":sync_kernel_that_writes_no_buffers",
+    run = "fdatasync",
+    what = "written",
 )
 
 # No code of dcfs is linked with the kernel's.
