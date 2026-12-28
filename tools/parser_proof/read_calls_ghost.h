@@ -30,6 +30,8 @@ enum class ReadFd : int {
 struct ReadCallsGhost {
   // Whether the object is asked for by its nodeid, not by a descriptor on it.
   bool by_nodeid = false;
+  // Whether its statx is to be of all the attributes that the cache stores.
+  bool every_attribute = false;
   // What is asked: fdatasync(2) rather than fsync(2), or a symlink's target,
   // the size that its statx says, and the filesystem's size.
   bool datasync = false;

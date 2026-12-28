@@ -957,6 +957,14 @@ absl::Status RefreshAttrs(Context &, InodeId id,
   Fill(at);
   return absl::OkStatus();
 }
+// The record alone, of what was read before.
+absl::Status FillAttrsFromStatx(Context &, InodeId id, FillSnapshot,
+                                const struct statx &) {
+  Check(!g_names.in_flight && g_names.transactions == 0, "refresh-early");
+  if (Fails("fill")) return AnyErrno();
+  Fill(Place(id));
+  return absl::OkStatus();
+}
 absl::Status RefreshAttrsFromFd(Context &, InodeId id, const FileDescriptor &fd,
                                 struct statx *absl_nullable fetched) {
   CheckIsOpen(id, fd);

@@ -14,6 +14,7 @@
 
 #include "absl/base/nullability.h"
 #include "absl/status/status.h"
+#include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
 #include "absl/time/time.h"
 #include "absl/types/optional_ref.h"
@@ -27,6 +28,7 @@
 #include "fusewire/fuse_request.h"
 #include "fusewire/fuse_wire.h"
 #include "fusewire/proc_dir.h"
+#include "ringwork/co.h"
 #include "tools/parser_proof/io_ghost.h"
 #include "tools/parser_proof/names_ghost.h"
 
@@ -52,6 +54,28 @@ absl::StatusOr<struct statx> ReadAttrsFromFd(Context &, InodeId id,
   CheckIsOpen(id, fd);
   if (Either("stat-open")) return AnyErrno();
   return StatxOf(id);
+}
+
+// A read of attributes that are not known. How it reads, by a descriptor that
+// is held or not, is for harness_readlink.cc (ATTRIBUTES), and so is the wait:
+// here any read may fail, and one that does not may be recorded, but of an
+// object that is open, whose attributes are never recorded.
+co::Co<absl::StatusOr<ReplyAttr>> DirCacheFS::ReadAttr(InodeId id,
+                                                       ReplyAttr /*current*/) {
+  co_return [&]() -> absl::StatusOr<ReplyAttr> {
+    struct statx stx{};
+    size_t at = PlaceOf(id);
+    if (at < kObjects && g_names.objects[at].open) {
+      Check(!g_names.in_flight && g_names.transactions == 0, "stat-early");
+      if (Either("stat-open")) return AnyErrno();
+      stx = StatxOf(id);
+    } else {
+      absl::Status refreshed = RefreshAttrs(ctx_, id, &stx);
+      if (stx.stx_mask == 0) return refreshed;
+    }
+    ASSIGN_OR_RETURN(CachedAttr row, RequireAttr(id));
+    return WithStatxLogged(id, row, stx);
+  }();
 }
 
 // The server's check of the caller, before anything is done.

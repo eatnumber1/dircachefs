@@ -20,6 +20,7 @@
 #include <utility>
 #include <vector>
 
+#include "absl/base/nullability.h"
 #include "absl/container/btree_map.h"
 #include "absl/container/flat_hash_map.h"
 #include "absl/functional/function_ref.h"
@@ -234,9 +235,44 @@ bool MayBeGone(const absl::Status &status);
 bool OfAStaleHandle(const absl::Status &status);
 
 // Fresh attributes of `id` from the backing filesystem (STATX_BASIC_STATS
-// and STATX_BTIME). Does not update the cache. Its errors are OpenNode's, or
-// those of a statx after it, whose ESTALE says nothing about the row.
+// and STATX_BTIME). Does not update the cache. Its errors are OpenNode's.
 absl::StatusOr<struct statx> StatNode(Context &ctx, InodeId id);
+
+// What a handle reaches now: a descriptor on it, its attributes, every one the
+// cache stores, and its generation, 0 if that cannot be told or the inode
+// number says already that it is another object than its row's.
+struct ReachedObject {
+  FileDescriptor fd;
+  struct statx stx = {};
+  uint64_t generation = 0;
+};
+
+// StatNode in three parts, of which the first and the last use the database.
+// The second is system calls alone, so a request may wait for it while others
+// are served.
+//
+//   ASSIGN_OR_RETURN(AttrsQuestion question, BeginReadAttrs(ctx, id, held));
+//   absl::StatusOr<ReachedObject> answer = AskAttrs(ctx.mounts, question);
+//   return EndReadAttrs(ctx, std::move(question), std::move(answer));
+//
+// What `held` is on, if it is given, is read through that, and with no row:
+// it stays open until the last part.
+struct AttrsQuestion {
+  InodeId id = 0;
+  // From before `row` was read.
+  FillSnapshot snapshot;
+  const FileDescriptor *absl_nullable held = nullptr;
+  // None of the root or with `held`.
+  AttrAndHandle row;
+};
+absl::StatusOr<AttrsQuestion> BeginReadAttrs(
+    Context &ctx, InodeId id, absl::optional_ref<const FileDescriptor> held);
+// (Its descriptor is none if the question has `held`.)
+absl::StatusOr<ReachedObject> AskAttrs(MountFds &mounts,
+                                       const AttrsQuestion &question);
+// `answer` is told only if it is of the object of the question's row.
+absl::StatusOr<struct statx> EndReadAttrs(Context &ctx, AttrsQuestion question,
+                                          absl::StatusOr<ReachedObject> answer);
 
 // Whether the kernel may change `id` with no request, the one statement of
 // it: dcfs holds it open (Context::open_files: unknown on read,
@@ -271,7 +307,7 @@ absl::Status AskAgainForNamesOfClient(Context &ctx, InodeId dir);
 // if `fetched` is given it receives the statx, for the caller to answer
 // from (so it never depends on the cache having recorded it).
 absl::Status RefreshAttrs(Context &ctx, InodeId id,
-                          struct statx *fetched = nullptr);
+                          struct statx *absl_nullable fetched = nullptr);
 
 // As RefreshAttrs, but statx's an fd the caller already has open on `id`
 // (a real, non-O_PATH fd is not required -- AT_EMPTY_PATH works on O_PATH
@@ -280,7 +316,7 @@ absl::Status RefreshAttrs(Context &ctx, InodeId id,
 // writes' effect on size/mtime/etc. before the fd closes.
 absl::Status RefreshAttrsFromFd(Context &ctx, InodeId id,
                                 const FileDescriptor &fd,
-                                struct statx *fetched = nullptr);
+                                struct statx *absl_nullable fetched = nullptr);
 
 // --- A mutation's phase 3 (row F1513) ----------------------------------------
 //
@@ -394,6 +430,8 @@ absl::Status Phase3Step(Context &ctx, std::string_view op,
 // the statx needs no disk access.
 absl::StatusOr<struct statx> ReadAttrsFromFd(Context &ctx, InodeId id,
                                              const FileDescriptor &fd);
+// Tells the protocol events of such a read, which gave `stx`.
+void NoteHeldAttrsRead(Context &ctx, InodeId id, const struct statx &stx);
 
 // The last release's record (formal/dcfs_atime.tla, HeldFill): `id`'s
 // attributes from `fd`, the descriptor of its opens, which no kernel file
@@ -423,7 +461,8 @@ absl::StatusOr<struct statx> ReadAttrsFromFd(Context &ctx, InodeId id,
 // them that fails fails the transaction, as any part of it does.
 absl::Status FillReleasedAttrs(Context &ctx, InodeId id,
                                const FileDescriptor &fd, bool written,
-                               bool xattrs, struct statx *fetched = nullptr);
+                               bool xattrs,
+                               struct statx *absl_nullable fetched = nullptr);
 
 // How ReadFile and WriteFile move the bytes (docs/design.md, "A count short of
 // what was asked", says why each). kBuffered loops for a read, up to EOF or an
@@ -630,15 +669,6 @@ absl::Status FsyncFd(const FileDescriptor &fd, bool datasync);
 // (a plain read is enough; fsync needs no write access) and syncs it. dcfs
 // tracks no separate directory state that would need flushing first.
 absl::Status FsyncDir(Context &ctx, InodeId id, bool datasync);
-
-// What a handle reaches now: a descriptor on it, its attributes, every one the
-// cache stores, and its generation, 0 if that cannot be told or the inode
-// number says already that it is another object than its row's.
-struct ReachedObject {
-  FileDescriptor fd;
-  struct statx stx = {};
-  uint64_t generation = 0;
-};
 
 // The target of symlink `id`, read from the backing filesystem, in three parts:
 //
@@ -1041,7 +1071,7 @@ absl::StatusOr<NewChild> RecordNewChild(Context &ctx, const Mutation &mutation,
                                         const FileDescriptor &parent_fd,
                                         std::string_view name,
                                         bool open_for_write = false,
-                                        bool *probed = nullptr);
+                                        bool *absl_nullable probed = nullptr);
 
 // mkdirat(2)/mknodat(2)/symlinkat(2) of `name` inside the already-open
 // `parent_fd`, as `caller` (AsCaller): the new object is the caller's, with
@@ -1636,8 +1666,8 @@ bool RunsAChown(const AttrUpdate &update);
 // watch of dcfs's fusectl mount (DirCacheFS::OnDeadConnectionEvents) and of
 // the kernel's writeback settings (WritebackWatch), read as the rest of
 // backing.cc's reads.
-absl::StatusOr<size_t> ReadInotifyEvents(const FileDescriptor &fd, void *buf,
-                                         size_t size);
+absl::StatusOr<size_t> ReadInotifyEvents(const FileDescriptor &fd,
+                                         void *absl_nonnull buf, size_t size);
 
 // The inotify events of `bytes`, what ReadInotifyEvents read (inotify(7)'s
 // records, one after another).
@@ -1683,7 +1713,7 @@ class WritebackWatch {
   // Reads setting `which` again from its file into settings_.
   absl::Status Read(size_t which);
 
-  WritebackSettings *settings_;
+  WritebackSettings *absl_nonnull settings_;
   FileDescriptor inotify_;
   std::array<File, kSettings> files_;
 };
