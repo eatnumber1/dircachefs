@@ -62,3 +62,5 @@ TheDeclaredStackDepthIsTheSuperblocks	fusewire, kernel/facts/kernel_facts_fuse_r
 TheGenerationInTheHandleIsTheLow32BitsOfTheReply	fusewire, kernel/facts/kernel_facts_fuse_handles_test.cc
 TheRepeatedWalkSendsFourKindsOfRequest	fusewire, kernel/facts/kernel_facts_fuse_cache_test.cc
 TheServersModeAndAclDecideWhoSearches	fusewire, kernel/facts/kernel_facts_fuse_handles_test.cc
+SessionLoopEndCheckTest	fusewire, fusewire/guest/session_loop_test.cc
+TerminationSignalsTest	fusewire, fusewire/guest/session_loop_test.cc

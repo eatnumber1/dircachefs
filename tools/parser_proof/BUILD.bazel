@@ -44,6 +44,7 @@ cc_test(
     data = [
         "reply_answers.txt",
         "@fusewire//kernel/extract:table.txt",
+        "@fusewire//fusewire:loop_cases.txt",
         "//:README.md",
         "//:docs_for_totw",
         "//dcfs:all_cxx_sources",
@@ -53,6 +54,7 @@ cc_test(
     ],
     env = {
         "ANSWERS": "$(rootpath reply_answers.txt)",
+        "LOOP_CASES": "$(rootpath @fusewire//fusewire:loop_cases.txt)",
         "PROOFS": "$(rootpath @fusewire//proofs:reply_proofs.txt)",
         "SHIPPED_SOURCES": "$(rootpath //dcfs:shipped_sources)",
         "TABLE": "$(rootpath @fusewire//kernel/extract:table.txt)",

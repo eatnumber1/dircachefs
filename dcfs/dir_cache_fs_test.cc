@@ -3377,7 +3377,7 @@ class DirCacheFSTest : public ::testing::Test {
 
  private:
   // The loops' termination flag, which no handler sets here: the harness
-  // installs none (session_loop_test's TerminationSignalsTest has them).
+  // installs none (fusewire's TerminationSignalsTest has them).
   TerminationFlag termination_;
   // The handlers and sessions (Start's, NewSession's).
   std::vector<std::unique_ptr<FuseDispatch>> dispatches_;
@@ -42849,7 +42849,7 @@ TEST_F(DirtyNeedsTest, TheCheckerSeesAWritersRowThatSaysLess) {
 
 // Row F3061: a sync point of fsyncs, the generic way (dcfs/sync_point.h;
 // formal/writeback.tla). Whole points here, the session loop's part being
-// session_loop_test's.
+// that of fusewire's session_loop_test.
 class SyncPointTest : public DirtyNeedsTest {
  protected:
   // The objects synced since the last call, in order.
