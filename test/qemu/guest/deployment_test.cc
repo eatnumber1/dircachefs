@@ -503,13 +503,31 @@ TEST(DeploymentSubmountTest, MountedBeforeStartColdThenWarm) {
 }
 
 // vdc is mounted after dcfs listed `sub`, from a cold cache and then a warm
-// one: dcfs keeps serving the covered directory it listed. (A name never
-// looked up before the mount is readonly_test.cc's.)
+// one: dcfs keeps serving the covered directory it listed.
 TEST(DeploymentSubmountTest, MountedAfterStartOverACachedNameColdThenWarm) {
   ASSERT_OK_AND_ASSIGN(Layout l, NewLayout("after"));
   ASSERT_NO_FATAL_FAILURE(RunPass(l, Submount::kMountedOverCachedName));
   ASSERT_NO_FATAL_FAILURE(RunPass(l, Submount::kMountedOverCachedName));
   ASSERT_NO_FATAL_FAILURE(ExpectCleanStart(l));
+}
+
+// vdc is mounted after the start over a name that dcfs was never asked for: the
+// covered directory is served and written, because dcfs reads SOURCE through a
+// clone of its mount without the mounts below it.
+TEST(DeploymentSubmountTest, MountedAfterStartOverANameNeverLookedUp) {
+  ASSERT_OK_AND_ASSIGN(Layout l, NewLayout("unseen"));
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DaemonMount> mount, StartDaemon(l));
+  ASSERT_THAT(MountSubmount(l), IsOk());
+  ASSERT_NO_FATAL_FAILURE(ExpectCoveredServed(l));
+  EXPECT_THAT(WriteFile(absl::StrCat(l.BindTarget(), "/new"), "new"), IsOk());
+  ASSERT_OK_AND_ASSIGN(std::string log, mount->Log());
+  EXPECT_THAT(ErrorLines(log), IsEmpty());
+
+  // The new file is in the directory that vdc covered.
+  ASSERT_THAT(BackingUmount2(l.Below(), 0), IsOk());
+  EXPECT_THAT(ListDirectory(l.Below()),
+              IsOkAndHolds(ElementsAre(kCoveredFile, "new")));
+  EXPECT_THAT(mount->Unmount(), IsOk());
 }
 
 absl::StatusOr<int64_t> VdbMagic() {

@@ -30,11 +30,11 @@ crash cut dir cross-directory-rename: a rename across directories at ? #1 after 
 crash cut dir dir-itself: a mutation of the directory itself at /d/sub #1 after 2
 crash cut dir link: a link into the directory at /d2 #1 after 14
 
-create kind Trace valid 4 events 226
+create kind Trace valid 7 events 443
 create kind RevalTrace valid 2 events 4
-create kind LifetimeTrace valid 8 events 79
-create kind IdentTrace valid 8 events 85
-create cut dir link: a link into the directory at / #1 after 74
+create kind LifetimeTrace valid 15 events 147
+create kind IdentTrace valid 15 events 156
+create cut dir link: a link into the directory at / #1 after 85
 
 lifecycle kind Trace valid 15 events 334
 lifecycle kind RevalTrace valid 1 events 1
