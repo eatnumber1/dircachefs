@@ -13120,6 +13120,8 @@ PROBE_STUBS = [
     "_ZN4dcfs15EnsureDirectoryERNS_7ContextEl",
     "_ZN4dcfs15InvalidateInodeERNS_7ContextEl",
     "_ZN4dcfs16ChildrenCompleteERNS_7ContextEl",
+    "_ZN4dcfs16LookupOrPopulateERNS_7ContextElNSt3__117basic_string_viewIcN" +
+    "S2_11char_traitsIcEEEE",
     "_ZN4dcfs17PopulateDirectoryERNS_7ContextEl",
     "_ZN4dcfs18RowOfBackingObjectERNS_7ContextERKNS_10FileHandleEmRK5statx",
     "_ZN4dcfs21MarkDirectoriesFailedERNS_7ContextE",
@@ -13127,6 +13129,7 @@ PROBE_STUBS = [
     "_ZN4dcfs7sqlite310Connection11TransactionEN4absl12lts_2026081711Func" +
     "tionRefIFNS3_6StatusEvEEENS0_10DurabilityE",
     "_ZN4dcfs8InitRootERNS_7ContextEN7bedrock14FileDescriptorE",
+    "_ZN4dcfs8OpenNodeERNS_7ContextEli",
     "_ZN4dcfs8StartRunERNS_7ContextENSt3__117basic_string_viewIcNS2_11cha" +
     "r_traitsIcEEEEmb",
     "_ZN7bedrock8syscalls3dupERKNS_14FileDescriptorE",
@@ -13144,9 +13147,10 @@ PROBE_DEPS = [
 ]
 
 # Why each of two rows is asked about, what its handle answers, whether a
-# connection of an earlier run may have it open and where it is to
-# dcfs.mountpoints (proof_only/probe_ghost.h, ProbeShape), and whether the
-# cache lost track of a name.
+# connection of an earlier run may have it open, where it is to
+# dcfs.mountpoints and whether the cache had a name in it
+# (proof_only/probe_ghost.h, ProbeShape), and whether the cache lost track of a
+# name of the root.
 PROBES = {
     "nothing": (
         "Owed::kNothing, Reached::kObject",
@@ -13198,6 +13202,16 @@ PROBES = {
         "Owed::kAccessed, Reached::kFailure",
         "kUnreadable",
     ),
+    "known_name": (
+        "Owed::kMutated, Reached::kObject, false, Side::kOutside, true",
+        "Owed::kAccessed, Reached::kObject",
+        "kNone",
+    ),
+    "known_name_below": (
+        "Owed::kMutated, Reached::kObject, false, Side::kBelow, true",
+        "Owed::kAccessed, Reached::kObject",
+        "kNone",
+    ),
     "dead_stale": (
         "Owed::kMutated, Reached::kNothing, true",
         "Owed::kMutated, Reached::kObject",
@@ -13248,14 +13262,15 @@ PROBE_PLANTS = {
         (
             "side_not_asked",
             "listed-before-its-side",
-            "    failed += RereadFailed(id, \"side\", LookAtSide(ctx, id));\n",
+            "    if (listed) failed += RereadFailed(id, \"side\", " +
+            "LookAtSide(ctx, id));\n",
             "",
         ),
         (
             "listing_not_read",
             "listing-not-read",
-            "    if (!absl::c_binary_search(rows.listed, id)) continue;",
-            "    if (absl::c_binary_search(rows.listed, id)) continue;",
+            "    failed += listed ? RereadFailed(",
+            "    failed += listed && id == 0 ? RereadFailed(",
         ),
         (
             "attributes_not_read",
@@ -13327,14 +13342,38 @@ PROBE_PLANTS = {
         (
             "lost_name_not_asked",
             "name-not-read-again",
-            "  int64_t failed = RereadNames(ctx, rows.names);\n",
+            "  int64_t failed = RereadNames(ctx, rows);\n",
             "  int64_t failed =\n" +
-            "      alive.empty() ? RereadNames(ctx, rows.names) : 0;\n",
+            "      alive.empty() ? RereadNames(ctx, rows) : 0;\n",
         ),
         (
             "name_of_an_incomplete_listing_asked",
             "name-of-an-incomplete-listing",
-            "    if (listed.ok() && !*listed) continue;\n",
+            "ChildrenComplete(ctx, dir).value_or(true);",
+            "ChildrenComplete(ctx, dir).value_or(true) ||\n" +
+            "                  dir == kRootInode;",
+        ),
+    ],
+    "known_name": [
+        (
+            "known_name_not_asked",
+            "known-name-not-read-again",
+            "    failed += RereadNamesAlone(ctx, dir, names);\n",
+            "    if (dir == 0) failed += RereadNamesAlone(ctx, dir, names);\n",
+        ),
+        (
+            "known_name_before_its_side",
+            "name-read-before-its-side",
+            "  int64_t failed = RereadFailed(dir, \"side\", " +
+            "LookAtSide(ctx, dir));\n",
+            "  int64_t failed = 0;\n",
+        ),
+    ],
+    "known_name_below": [
+        (
+            "known_name_read_below",
+            "name-read-though-below",
+            "  if (ctx.mountpoints.Below(dir)) return failed;\n",
             "",
         ),
     ],
@@ -13365,6 +13404,7 @@ PROBE_PLANTS = {
             ":probe_stubs",
         ],
         replaced = PROBE_STUBS + NO_SQLITE_STUBS,
+        not_inlined = ["_ZN4dcfs8OpenNodeERNS_7ContextEli"],
         deps = PROBE_DEPS,
         plants = PROBE_PLANTS.get(name, []),
         asserts = False,

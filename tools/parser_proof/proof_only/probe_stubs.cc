@@ -227,6 +227,12 @@ RawAttr AnyAttr(Context &, InodeId id) {
   RawAttr raw;
   // Any value, the padding too: a load of the time's second half takes some.
   CrucibleHavocMemory(&raw, sizeof(raw));
+  if (id == kRootInode) {  // of the lost name, and always there
+    std::construct_at(&raw.value.btime, absl::UnixEpoch());
+    std::construct_at(&raw.value.times, StatxTimeSet{});
+    raw.status = Inlined(0);
+    return raw;
+  }
   // What the probe reads fails as the shape says. Before it the row is read for
   // the order in which the disk is asked, by which nothing is decided.
   int reads = AskedOf(id).row_reads++;
@@ -357,6 +363,7 @@ absl::Status RefreshXattrs(Context &ctx, InodeId id) {
 absl::Status LookAtSide(Context &ctx, InodeId id) {
   CheckMayAskTheBacking();
   CheckRereading(ctx);
+  if (id == kRootInode) return absl::OkStatus();  // outside every name
   AskedOf(id).side = true;
   // One that could not be told counts as below, whatever failed.
   bool fails = Either("side");
@@ -434,6 +441,61 @@ absl::StatusOr<ResolvedNames> ResolveNames(Context &ctx, InodeId parent,
   resolved.results.emplace_back();
   return resolved;
 }
+
+// The one name of a directory that is not listed, if the cache had one there.
+absl::StatusOr<std::vector<UnknownRow>> ListUnknownRows(Context &, InodeId dir,
+                                                        int64_t cursor,
+                                                        int64_t) {
+  std::vector<UnknownRow> rows;
+  if (Either("unknown-rows")) {
+    AskedOf(dir).name = true;
+    return FailedStatement();
+  }
+  if (ShapeOf(dir).known_name && cursor == 0) {
+    rows.push_back({.cursor = 1, .name = "k"});
+  }
+  return rows;
+}
+
+// NOLINTBEGIN(misc-use-internal-linkage): the linker resolves these names too.
+
+// absl::StatusOr<LookupResult> as it lies in memory (RawAttr).
+struct RawLookup {
+  uintptr_t status = 0;
+  LookupResult value = {};
+};
+RawLookup LookedUpAlone(Context &, InodeId parent,
+                        std::string_view name) __asm__(
+    "_ZN4dcfs16LookupOrPopulateERNS_7ContextElNSt3__117basic_string_viewIcNS2_"
+    "11char_traitsIcEEEE");
+RawLookup LookedUpAlone(Context &ctx, InodeId parent, std::string_view name) {
+  CheckMayAskTheBacking();
+  CheckRereading(ctx);
+  if (parent != kRootInode) {
+    Check(name == "k", "another-name");
+    Check(AskedOf(parent).side, "name-read-before-its-side");
+    Check(!AskedOf(parent).below, "name-read-though-below");
+    AskedOf(parent).name = true;
+    return {.status = ReadStatus("lookup")};
+  }
+  Check(name == "n", "another-name");
+  if (g_probe.name == LostName::kUnreadable) {
+    g_probe.names_unread = true;
+    return {.status = Inlined(AnyErrno().raw_code())};
+  }
+  FindTheLostName();
+  return {};
+}
+
+// Of a directory where a lookup failed, to tell whether it was that.
+Raw<FileDescriptor> OpenedNode(Context &, InodeId, int) __asm__(
+    "_ZN4dcfs8OpenNodeERNS_7ContextEli");
+Raw<FileDescriptor> OpenedNode(Context &, InodeId, int) {
+  CheckMayAskTheBacking();
+  return {ReadStatus("open-node"), FileDescriptor()};
+}
+
+// NOLINTEND(misc-use-internal-linkage)
 
 // The names of dcfs.mountpoints have no part here: there are none.
 namespace {

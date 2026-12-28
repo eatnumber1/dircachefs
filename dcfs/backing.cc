@@ -6514,11 +6514,14 @@ int64_t RereadNamesOf(Context &ctx, InodeId dir,
 }
 
 // As RereadNamesOf, of a directory that is not listed: each as a lookup of it,
-// which the trace has them as (a listing would read the directory). If the
-// directory itself cannot be opened, none is tried after the first.
+// which the trace has them as (a listing would read the directory). None if
+// `dir` is below a name of mountpoints=, or that cannot be told: nothing there
+// is recorded. If the directory itself cannot be opened, none is tried after
+// the first.
 int64_t RereadNamesAlone(Context &ctx, InodeId dir,
                          std::span<const std::string> names) {
-  int64_t failed = 0;
+  int64_t failed = RereadFailed(dir, "side", LookAtSide(ctx, dir));
+  if (ctx.mountpoints.Below(dir)) return failed;
   for (const std::string &name : names) {
     absl::Status read = LookupOrPopulate(ctx, dir, name).status();
     if (read.ok()) continue;
