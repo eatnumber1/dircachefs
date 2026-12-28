@@ -494,6 +494,13 @@ common:remote_cache --jobs=auto
 common:remote_cache --local_test_jobs=auto
 build:remote_cache --modify_execution_info=TestRunner=+no-remote-cache
 
+# `--config=executors`, after `--config=remote_cache`: the builds, and the tests
+# of the command, run on BuildBuddy after all. CI's test driver gives it to the
+# first of its two commands (tools/ci_test_driver.cc), whose tests boot no
+# guest. The options of remote_cache for an outage hold.
+common:executors --remote_executor=grpcs://remote.buildbuddy.io
+common:executors --jobs=64
+
 # `--config=local`: for a machine whose own rc makes remote the default, so
 # that nothing leaves it and nothing runs elsewhere. A command line is read
 # after every rc file, so this comes after the default and empties what that

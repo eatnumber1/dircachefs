@@ -63,9 +63,18 @@ class CiHost {
 // The environment variables the driver reads.
 struct CiEnvironment {
   bool kvm = false;          // DCFS_CI_KVM is 1
+  bool executors = false;    // DCFS_CI_EXECUTORS is 1: BuildBuddy runs actions
   std::string profile = {};  // DCFS_CI_PROFILE, or empty
   std::string summary = {};  // GITHUB_STEP_SUMMARY, or empty
 };
+
+// The tags of the tests that boot a guest, by its number of processors: every
+// one of them has one (//tools:test_needs_test). They stay off BuildBuddy's
+// executors, which have no KVM. User-Mode Linux needs none, but one of its
+// guests, cancel_test_uml, which takes 83 s on a runner under ASan, was not
+// done there after 735 s (2026-12-28).
+inline constexpr std::string_view kCiGuestTags[] = {"cpu:1", "cpu:2", "cpu:3",
+                                                    "cpu:4"};
 
 // The command that gives Bazel `args`: the tools/bazel of the checkout.
 std::vector<std::string> CiBazelArgv(std::span<const std::string> args);

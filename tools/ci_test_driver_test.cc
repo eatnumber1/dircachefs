@@ -180,6 +180,109 @@ TEST(CiTestDriverTest, AnIncompatibleTestOfATagWithoutManualIsLeftOut) {
   EXPECT_EQ(host.Finish(exit_code).out, "//t:a_test\n");
 }
 
+// A run that has BuildBuddy's executors, whose commands end with `statuses`.
+CiOutcome DriveWithExecutors(std::vector<int> statuses) {
+  CiCanned canned;
+  canned.labels_of_size = {{"small", {"//t:a_test"}}};
+  canned.first_test_statuses = std::move(statuses);
+  std::vector<std::string> args = {"--config=asan", "--shard=0/1",
+                                   "--sizes=small"};
+  ScriptedHost host(canned);
+  int exit_code = DriveCiTest(
+      args, {.kvm = true, .executors = true, .profile = "p.json.gz"}, host);
+  return host.Finish(exit_code);
+}
+
+// The `bazel test` commands in the log of the calls.
+int CountOfTests(std::string_view calls) {
+  constexpr std::string_view kTest = "\n  [test]\n";
+  int count = 0;
+  for (size_t at = calls.find(kTest); at != std::string_view::npos;
+       at = calls.find(kTest, at + 1)) {
+    ++count;
+  }
+  return count;
+}
+
+// Run 52225192886: a runner compiled for about half an hour of each sanitizer
+// shard, and half of the tests' time was of tests that boot no guest.
+TEST(CiTestDriverTest, BuildBuddyBuildsAndRunsWhatNeedsNoGuest) {
+  CiOutcome outcome = DriveWithExecutors({0, 0});
+  EXPECT_EQ(outcome.exit_code, 0);
+  EXPECT_EQ(CountOfTests(outcome.calls), 2);
+  constexpr std::string_view kExecutors =
+      "  [--execution_log_compact_file=p-executors.execlog.zst]\n"
+      "  [--config=executors]\n"
+      "  [--nobuild_tests_only]\n"
+      "  [--test_tag_filters=-cpu:1,-cpu:2,-cpu:3,-cpu:4]\n"
+      "  [--config=asan]\n  [--]\n  [//t:a_test]\n";
+  constexpr std::string_view kHere =
+      "  [--execution_log_compact_file=p.execlog.zst]\n"
+      "  [--test_tag_filters=cpu:1,cpu:2,cpu:3,cpu:4]\n"
+      "  [--config=asan]\n  [--]\n  [//t:a_test]\n";
+  EXPECT_THAT(outcome.calls, HasSubstr(kExecutors));
+  EXPECT_THAT(outcome.calls, HasSubstr(kHere));
+  EXPECT_LT(outcome.calls.find(kExecutors), outcome.calls.find(kHere));
+}
+
+TEST(CiTestDriverTest, ARunInTwoCommandsFailsWithEither) {
+  struct Statuses {
+    std::vector<int> commands;
+    int run;
+  };
+  // 1: a build failed; 3: a test failed; 4: there was no test to run.
+  for (const Statuses &statuses : std::vector<Statuses>{
+           {.commands = {3, 0}, .run = 3},
+           {.commands = {1, 0}, .run = 1},
+           {.commands = {0, 3}, .run = 3},
+           {.commands = {3, 4}, .run = 3},
+           {.commands = {4, 3}, .run = 3},
+           {.commands = {0, 4}, .run = 0},
+           {.commands = {4, 0}, .run = 0},
+           {.commands = {4, 4}, .run = 4},
+       }) {
+    CiOutcome outcome = DriveWithExecutors(statuses.commands);
+    EXPECT_EQ(outcome.exit_code, statuses.run)
+        << statuses.commands[0] << " " << statuses.commands[1];
+    EXPECT_EQ(CountOfTests(outcome.calls), 2);
+  }
+}
+
+// 34 and 39 are Bazel's when BuildBuddy fails: the shard is tested as without
+// it.
+TEST(CiTestDriverTest, WithoutAnAnswerOfBuildBuddyThisMachineTestsAll) {
+  for (int failure : {34, 39}) {
+    CiOutcome outcome = DriveWithExecutors({failure, 0});
+    EXPECT_EQ(outcome.exit_code, 0);
+    EXPECT_EQ(CountOfTests(outcome.calls), 2);
+    EXPECT_THAT(outcome.calls,
+                HasSubstr("  [--execution_log_compact_file=p.execlog.zst]\n"
+                          "  [--config=asan]\n  [--]\n"));
+    EXPECT_THAT(outcome.output,
+                HasSubstr("this machine builds and tests everything\n"));
+  }
+}
+
+TEST(CiTestDriverTest, AnyOtherFailureOfTheFirstCommandEndsTheRun) {
+  constexpr int kInterrupted = 8;
+  CiOutcome outcome = DriveWithExecutors({kInterrupted});
+  EXPECT_EQ(outcome.exit_code, kInterrupted);
+  EXPECT_EQ(CountOfTests(outcome.calls), 1);
+}
+
+// The whole suite is a pattern with tag filters of its own, which those of the
+// two commands would replace.
+TEST(CiTestDriverTest, TheWholeSuiteIsOneCommandWithExecutorsToo) {
+  ScriptedHost host(CiCanned{});
+  std::vector<std::string> args = {"--config=asan"};
+  int exit_code = DriveCiTest(args, {.kvm = true, .executors = true}, host);
+  CiOutcome outcome = host.Finish(exit_code);
+  EXPECT_EQ(exit_code, 0);
+  EXPECT_EQ(CountOfTests(outcome.calls), 1);
+  EXPECT_THAT(outcome.calls,
+              HasSubstr("  [--test_tag_filters=-llvm_static_analyzer]\n"));
+}
+
 // The three long tests of the table (tools/ci_test_weights.h) sit at positions
 // 0, 3 and 6 of the sorted listing: dealt by position they would all be shard
 // 0's (966 s of 972), dealt by weight each shard gets one. The run before
@@ -563,16 +666,20 @@ TEST(SystemHostTest, TakesItsSettingsFromTheEnvironmentVariables) {
   CiVariables variables = {{"PATH", "/bin"},
                            {"TMPDIR", "/var/tmp"},
                            {"DCFS_CI_KVM", "1"},
+                           {"DCFS_CI_EXECUTORS", "1"},
                            {"DCFS_CI_PROFILE", "p.json.gz"},
                            {"GITHUB_STEP_SUMMARY", "summary.md"}};
   CiEnvironment environment = CiEnvironmentFor(variables);
   EXPECT_TRUE(environment.kvm);
+  EXPECT_TRUE(environment.executors);
   EXPECT_EQ(environment.profile, "p.json.gz");
   EXPECT_EQ(environment.summary, "summary.md");
-  CiVariables bare = {{"DCFS_CI_KVM", "0"}};
+  CiVariables bare = {{"DCFS_CI_KVM", "0"}, {"DCFS_CI_EXECUTORS", "0"}};
   EXPECT_FALSE(CiEnvironmentFor(bare).kvm);
+  EXPECT_FALSE(CiEnvironmentFor(bare).executors);
   EXPECT_EQ(CiEnvironmentFor(bare).profile, "");
   EXPECT_FALSE(CiEnvironmentFor({}).kvm);
+  EXPECT_FALSE(CiEnvironmentFor({}).executors);
   // The directory of the temporary files: TMPDIR, else /tmp.
   ASSERT_OK_AND_ASSIGN(std::string root, syscalls::mkdtemp("/tmp/host.XXXXXX"));
   CiVariables with_directory = {{"TMPDIR", root}};

@@ -48,6 +48,7 @@
 #include "test/qemu/guest/xfstests_lists.h"
 #include "test/qemu/uml_verdict.h"
 #include "third_party/linux/need_fragment.h"
+#include "tools/ci_test_driver.h"
 #include "tools/guest_test_graph.h"
 #include "tools/test_environment.h"
 #include "tools/test_needs_rows.h"
@@ -2689,6 +2690,20 @@ TEST_F(RealTreeTest, EveryTimeTravelGuestNeedsOnlyWhatUmlProvides) {
   EXPECT_THAT(UmlProblems(rules_, rows, Slurp("UML_PROVIDES"),
                           Slurp("UML_EXT_PROVIDES")),
               IsEmpty());
+}
+
+// CI's test driver tells by the tags which tests to keep off BuildBuddy's
+// executors: a guest without one would run there, many times slower.
+TEST_F(RealTreeTest, EveryGuestHasATagOfTheTestDriver) {
+  int guests = 0;
+  for (const auto &[label, rule] : rules_) {
+    if (!dcfs::IsGuestTest(rule)) continue;
+    ++guests;
+    EXPECT_TRUE(absl::c_any_of(dcfs::kCiGuestTags, [&rule](auto tag) {
+      return absl::c_linear_search(rule.tags, tag);
+    })) << label;
+  }
+  EXPECT_GT(guests, kFewGuests);
 }
 
 TEST_F(RealTreeTest, TheTlaTraceTestsAreGuestTests) {

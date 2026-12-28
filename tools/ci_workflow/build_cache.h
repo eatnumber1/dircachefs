@@ -15,6 +15,9 @@ namespace dcfs {
 // The jobs with a step that takes builds from BuildBuddy, in order.
 std::vector<std::string> JobsThatTakeBuilds(const Workflow &workflow);
 
+// Those of them whose test driver may have BuildBuddy run actions, in order.
+std::vector<std::string> JobsWithExecutors(const Workflow &workflow);
+
 // What is wrong with those steps. A job that has no key, or that BuildBuddy
 // does not answer, must build everything itself, and a `cold` run must.
 Problems TakeBuildsProblems(const Workflow &workflow);

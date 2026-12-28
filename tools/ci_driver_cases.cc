@@ -275,7 +275,12 @@ CiReply CiGateDouble::Handle(
   if (command == "query") return AnyQuery(argv[kQueryExpressionIndex]);
   if (command == "cquery") return Cquery(contents);
   if (command == "test") {
-    return {.exit_code = canned_.test_status,
+    int status = canned_.test_status;
+    if (!canned_.first_test_statuses.empty()) {
+      status = canned_.first_test_statuses.front();
+      canned_.first_test_statuses.erase(canned_.first_test_statuses.begin());
+    }
+    return {.exit_code = status,
             .out = "bazel test ran\n",
             .err = "bazel test said so\n"};
   }

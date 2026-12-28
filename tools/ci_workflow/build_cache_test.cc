@@ -33,6 +33,12 @@ TEST(TakeBuildsTest, EachJobWhoseBuildsWereMadeThereTakesThem) {
   EXPECT_THAT(TakeBuildsProblems(WorkflowOf(kCi)), IsEmpty());
 }
 
+// The presubmit runs the plain builds' tests there already.
+TEST(TakeBuildsTest, TheSanitizerJobsHaveBuildBuddyRunActions) {
+  EXPECT_THAT(JobsWithExecutors(WorkflowOf(kCi)),
+              ElementsAre("asan", "ubsan", "msan"));
+}
+
 // The presubmit has the key too, and builds on BuildBuddy.
 TEST(TakeBuildsTest, AJobThatBuildsOnBuildBuddyIsNotOne) {
   EXPECT_THAT(JobsThatTakeBuilds(WorkflowOf("PRESUBMIT_WORKFLOW")), IsEmpty());

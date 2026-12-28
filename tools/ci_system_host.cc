@@ -129,6 +129,9 @@ CiEnvironment CiEnvironmentFor(const CiVariables &variables) {
   CiEnvironment environment;
   auto kvm = variables.find("DCFS_CI_KVM");
   environment.kvm = kvm != variables.end() && kvm->second == "1";
+  auto executors = variables.find("DCFS_CI_EXECUTORS");
+  environment.executors =
+      executors != variables.end() && executors->second == "1";
   auto profile = variables.find("DCFS_CI_PROFILE");
   if (profile != variables.end()) environment.profile = profile->second;
   auto summary = variables.find("GITHUB_STEP_SUMMARY");
