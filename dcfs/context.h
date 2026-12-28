@@ -265,8 +265,8 @@ struct MountpointNames {
 // The number alone names the object: a record's O_PATH descriptor pins
 // the inode, and a filesystem reuses a number only once its inode is
 // freed; FindMatchingRows's generation, handle and birth time tell apart
-// objects that held one number at different times, which cannot happen
-// while the record lives (formal/ident.tla's HeldAt).
+// objects that held one number at different times. While the record lives,
+// no other object gets its number (formal/ident.tla's HeldAt).
 class RemovedIdentities {
  public:
   // The nodeid a record answers for, and its FUSE generation.

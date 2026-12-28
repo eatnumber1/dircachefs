@@ -1073,10 +1073,10 @@ deletions on a path that returns at once after a refused interruption point,
 each with a reason that the tool enforces; the list only grows with a
 `Grows:` trailer). A survivor does not fail CI: only a tooling error (exit 2)
 fails the job, as `mutation.yml` says.
-Making C++ survivors fail the per-push job was approved by russ on 2026-10-10
-(step 25.13, `docs/plan/phases/25-style-convergence.md`) and is not
-built; until then a survivor blocks a merge only if a reviewer holds the step to
-it.
+Nothing will make it fail a push: that requirement (step 25.13,
+`docs/plan/phases/25-style-convergence.md`) was never built, and russ dropped it
+on 2026-12-28 ("drop the mutation testing requirement"). A survivor blocks a
+merge only if a reviewer holds the step to it.
 
 **When it runs.** In the rotation alone (russ, 2026-12-24, asked "Drop the
 nightly C++ mutation testing?", that of the functions changed since the last
@@ -1292,8 +1292,7 @@ or unmodelled and the planned step that would address it, if there is one.
   names a coverage target.
 - Mutation testing is a sample, not a sweep: the recorded C++ sweeps ran 30
   and 60 mutants; there is no recorded current score or survivor baseline;
-  survivors do not fail CI (step 25.13, approved and not built, makes them;
-  row F4138).
+  survivors do not fail CI, and will not (russ, 2026-12-28; step 25.13).
 
 **Flaky and load-sensitive tests, as documented.**
 
