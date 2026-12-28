@@ -1,0 +1,279 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+load("@bedrock//tools:style_checks.bzl", "style_findings_here")
+load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
+load(
+    "//test/qemu:host_only.bzl",
+    "HOST_ONLY_CC_COMPATIBLE",
+    "NOT_SANITIZER_COMPATIBLE",
+)
+load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
+load("//tools:tree_files.bzl", "tree_files")
+load(":catalogue.bzl", "helpers_catalogue")
+
+tree_files()
+
+# The functions, types and macros that our headers declare, and the search for
+# the one that does what is wanted (README.md).
+cc_library(
+    name = "helper",
+    srcs = ["helper.cc"],
+    hdrs = ["helper.h"],
+    deps = [
+        "@absl//absl/algorithm:container",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@bedrock//bedrock:status",
+    ],
+)
+
+cc_test(
+    name = "helper_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["helper_test.cc"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":helper",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# The helpers of a header, by Clang's own parser. The tag and the constraint are
+# those of //third_party/llvm:clang_tooling.
+cc_library(
+    name = "declared_helpers_lib",
+    srcs = ["declared_helpers.cc"],
+    hdrs = ["declared_helpers.h"],
+    tags = ["llvm_static_analyzer"],
+    target_compatible_with = NOT_SANITIZER_COMPATIBLE,
+    deps = [
+        ":helper",
+        "//third_party/llvm:clang_analysis",
+        "//third_party/llvm:clang_tooling",
+        "//tools/dedup:parsed_source",
+        "@absl//absl/base:nullability",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_binary(
+    name = "declared_helpers",
+    testonly = True,
+    srcs = ["declared_helpers_main.cc"],
+    linkstatic = True,
+    tags = ["llvm_static_analyzer"],
+    target_compatible_with = NOT_SANITIZER_COMPATIBLE,
+    deps = [
+        ":declared_helpers_lib",
+        ":helper",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/strings:str_format",
+        "@bedrock//bedrock:span_of",
+        "@bedrock//bedrock:status",
+        "@bedrock//bedrock/testonly:files",
+    ],
+)
+
+cc_binary(
+    name = "catalogue_source",
+    testonly = True,
+    srcs = ["catalogue_source_main.cc"],
+    deps = [
+        ":helper",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+        "@bedrock//bedrock:span_of",
+        "@bedrock//bedrock:status",
+        "@bedrock//bedrock/testonly:files",
+    ],
+)
+
+cc_library(
+    name = "first",
+    testonly = True,
+    hdrs = ["testdata/first.h"],
+)
+
+cc_library(
+    name = "second",
+    testonly = True,
+    hdrs = [
+        "testdata/first.h",
+        "testdata/second.h",
+    ],
+    deps = [":first"],
+)
+
+helpers_catalogue(
+    name = "fixture_catalogue",
+    testonly = True,
+    tags = ["llvm_static_analyzer"],
+    target_compatible_with = NOT_SANITIZER_COMPATIBLE,
+    targets = [":second"],
+)
+
+# The program over the fixtures: the coverage build has this one, not :helpers.
+cc_binary(
+    name = "fixture_helpers",
+    testonly = True,
+    srcs = ["helpers_main.cc"],
+    tags = ["llvm_static_analyzer"],
+    target_compatible_with = NOT_SANITIZER_COMPATIBLE,
+    deps = [
+        ":fixture_catalogue",
+        ":helper",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings:str_format",
+        "@bedrock//bedrock:span_of",
+    ],
+)
+
+cc_test(
+    name = "catalogue_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["catalogue_test.cc"],
+    data = [
+        "testdata/declarations.h.in",
+        "testdata/first.h",
+        ":catalogue_source",
+        ":declared_helpers",
+        ":fixture_helpers",
+    ],
+    env = {
+        "CATALOGUE_SOURCE": "$(rootpath :catalogue_source)",
+        "DECLARED_HELPERS": "$(rootpath :declared_helpers)",
+        "HELPERS": "$(rootpath :fixture_helpers)",
+    },
+    tags = ["llvm_static_analyzer"],
+    target_compatible_with = NOT_SANITIZER_COMPATIBLE,
+    deps = [
+        ":declared_helpers_lib",
+        ":fixture_catalogue",
+        ":helper",
+        "//tools:script_test",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
+        "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# Every package that //tools:style_checks_test reads (tree_catalogue_test),
+# without third_party and this one, whose style_findings has the catalogue.
+helpers_catalogue(
+    name = "catalogue",
+    testonly = True,
+    tags = ["llvm_static_analyzer"],
+    target_compatible_with = NOT_SANITIZER_COMPATIBLE,
+    targets = [
+        "//bench:style_findings",
+        "//dcfs/testonly:style_findings",
+        "//dcfs:style_findings",
+        "//examples/loopback:style_findings",
+        "//formal/spec_check:style_findings",
+        "//test/qemu:style_findings",
+        "//tools/agents:style_findings",
+        "//tools/badges:style_findings",
+        "//tools/base:style_findings",
+        "//tools/ci_workflow:style_findings",
+        "//tools/dedup:style_findings",
+        "//tools/diff_coverage:style_findings",
+        "//tools/kernel_proof:style_findings",
+        "//tools/licence_use:style_findings",
+        "//tools/mutation:style_findings",
+        "//tools/parser_proof:style_findings",
+        "//tools/release:style_findings",
+        "//tools/repo_shape:style_findings",
+        "//tools/sbom:style_findings",
+        "//tools/sqlite_proof:style_findings",
+        "//tools/style:style_findings",
+        "//tools:style_findings",
+    ],
+)
+
+cc_binary(
+    name = "helpers",
+    testonly = True,
+    srcs = ["helpers_main.cc"],
+    tags = ["llvm_static_analyzer"],
+    target_compatible_with = NOT_SANITIZER_COMPATIBLE,
+    deps = [
+        ":catalogue",
+        ":helper",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings:str_format",
+        "@bedrock//bedrock:span_of",
+    ],
+)
+
+cc_test(
+    name = "tree_catalogue_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["tree_catalogue_test.cc"],
+    data = [
+        "BUILD.bazel",
+        ":helpers",
+        "//tools:tree_build",
+    ],
+    env = {"HELPERS": "$(rootpath :helpers)"},
+    tags = ["llvm_static_analyzer"],
+    target_compatible_with = NOT_SANITIZER_COMPATIBLE,
+    deps = [
+        "//tools:script_test",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/container:btree",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@googletest//:gtest_main",
+        "@re2",
+    ],
+)
+
+# Every C++ source of this package, for //tools:approved_macros_test (the
+# scan of macro definitions); //tools/repo_shape checks that no package
+# with C++ lacks this group.
+filegroup(
+    name = "all_cxx_sources",
+    srcs = glob([
+        "**/*.cc",
+        "**/*.h",
+    ]),
+    visibility = ["//tools:__pkg__"],
+)
+
+# Every test of the package: a root of //tools:test_graph (tools/test_roots.bzl).
+test_suite(
+    name = "every_test",
+    tags = ["manual"],
+    visibility = ["//tools:__pkg__"],
+)
+
+# The manual guest tests, for //tools:test_graph. Last: it reads only
+# the targets declared above it (tools/test_needs_test checks the order).
+manual_guest_tests_suite(
+    name = "every_manual_test",
+    visibility = ["//tools:__pkg__"],
+)
+
+style_findings_here()
