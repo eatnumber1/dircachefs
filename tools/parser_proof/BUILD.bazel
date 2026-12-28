@@ -1361,6 +1361,9 @@ RUN_AS_CALLER = (
     "SetENS_16RootCapabilitiesEN4absl12lts_2026081711FunctionRefIFvvEEE"
 )
 
+# The copy of CopyFileRangeFd.
+COPIED = "BackingCopyFileRange(fd_in, off_in, fd_out, off_out, len, flags)"
+
 # Where a write at an offset is the answer, in WriteAt.
 WRITE_ANSWERED = (
     "  if (written.ok() || ErrnoOf(written.status()) != EPERM) return " +
@@ -1662,6 +1665,150 @@ cc_library(
                 ),
             ],
         ),
+    ]
+]
+
+# An fallocate and a copy_file_range on the stand-ins that are proved against
+# the kernel (harness_space_change.cc).
+cc_library(
+    name = "space_change_ghost",
+    hdrs = ["space_change_ghost.h"],
+    deps = [
+        "//tools/kernel_proof:space_calls",
+        "@absl//absl/base:nullability",
+        "@bedrock//bedrock:syscalls",
+    ],
+)
+
+cc_library(
+    name = "space_change_stubs",
+    srcs = ["proof_only/space_change_stubs.cc"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":io_ghost",
+        ":space_change_ghost",
+        "//dcfs:as_caller",
+        "//tools/kernel_proof:space_calls",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@bedrock//bedrock:backing_syscalls",
+        "@bedrock//bedrock:capability_set",
+        "@bedrock//bedrock:credentials",
+        "@bedrock//bedrock:status",
+        "@bedrock//bedrock:syscalls",
+    ],
+)
+
+[
+    call_proof(
+        name = "space_change_" + name,
+        src = "backing.cc",
+        defines = [
+            "CALL=Call::" + call,
+            "FROM=" + where,
+            "WAY=" + way,
+        ],
+        plants = plants,
+        replaced = [
+            RUN_AS_CALLER,
+            "_ZN7bedrock16BackingFallocateERKNS_14FileDescriptorEill",
+            "_ZN7bedrock20BackingCopyFileRangeERKNS_14FileDescriptorElS2_lmj",
+        ],
+        source = "proof_only/harness_space_change.cc",
+        stubs = [":space_change_stubs"],
+        deps = [
+            ":space_change_ghost",
+            "//tools/kernel_proof:space_calls",
+            "@absl//absl/base:nullability",
+            "@bedrock//bedrock:status",
+        ],
+    )
+    for name, call, where, way, plants in [
+        (
+            "fallocate",
+            "kFallocate",
+            "kSameFileSystem",
+            "kReadAndWrite",
+            [
+                (
+                    "another_mode",
+                    "asked-for",
+                    "BackingFallocate(fd, mode, offset, length)",
+                    "BackingFallocate(fd, mode ^ 1, offset, length)",
+                ),
+                (
+                    "another_length",
+                    "asked-for",
+                    "BackingFallocate(fd, mode, offset, length)",
+                    "BackingFallocate(fd, mode, offset, length - 1)",
+                ),
+                (
+                    # 2: FALLOC_FL_PUNCH_HOLE
+                    "a_hole_only_told",
+                    "asked",
+                    "  return AsCallerKeepingCapFsetid(\n" +
+                    "      caller, [&] { return BackingFallocate(",
+                    "  if ((mode & 2) != 0) return absl::OkStatus();\n" +
+                    "  return AsCallerKeepingCapFsetid(\n" +
+                    "      caller, [&] { return BackingFallocate(",
+                ),
+                (
+                    "that_removes_privileges",
+                    "removes-privileges",
+                    "  return AsCallerKeepingCapFsetid(\n" +
+                    "      caller, [&] { return BackingFallocate(",
+                    "  return AsCaller(\n" +
+                    "      caller, [&] { return BackingFallocate(",
+                ),
+                (
+                    "as_the_daemon",
+                    "changed-as-the-daemon",
+                    "  return AsCallerKeepingCapFsetid(\n" +
+                    "      caller, [&] { return BackingFallocate(",
+                    "  if (mode == 0) {\n" +
+                    "    return BackingFallocate(fd, mode, offset, length);\n" +
+                    "  }\n  return AsCallerKeepingCapFsetid(\n" +
+                    "      caller, [&] { return BackingFallocate(",
+                ),
+            ],
+        ),
+    ] + [
+        (
+            "copy_" + where_name + "_" + way_name,
+            "kCopy",
+            where,
+            way,
+            [
+                (
+                    "from_an_even_place",
+                    "from",
+                    COPIED,
+                    COPIED.replace("off_in", "off_in & ~1"),
+                ),
+                (
+                    "to_an_even_place",
+                    "to",
+                    COPIED,
+                    COPIED.replace("off_out", "off_out & ~1"),
+                ),
+                (
+                    "of_a_byte_less",
+                    "answer",
+                    COPIED,
+                    COPIED.replace("len", "len - 1"),
+                ),
+            ] if where_name == "between_files" and way == "kOwn" else [],
+        )
+        for where_name, where in [
+            ("in_a_file", "kSameFile"),
+            ("between_files", "kSameFileSystem"),
+        ]
+        for way_name, way in [
+            ("read_and_write", "kReadAndWrite"),
+            ("clone", "kClone"),
+            ("own", "kOwn"),
+        ]
     ]
 ]
 
