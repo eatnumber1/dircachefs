@@ -6,6 +6,7 @@
 # on a kernel yet does not join it without a `Grows:` trailer.
 # shrink-only: lines
 
+//test/qemu:avoided_spinups_btrfs_test | 6_12
 //test/qemu:casefold_tune_oops_test | 6_12
 //test/qemu:deployment_systemd_test | 6_12
 //test/qemu:fault_recover_btrfs_unpinned_test | 6_12

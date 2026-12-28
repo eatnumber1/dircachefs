@@ -228,6 +228,7 @@ _DROP_CACHES = (
 # kernel and the change behind it (a commit or a source line), or the
 # failure that keeps the test off the kernel until it is fixed.
 NOT_ON = {
+    "//test/qemu:avoided_spinups_btrfs_test": {"6_12": _DROP_CACHES},
     "//test/qemu:casefold_tune_oops_test": {
         "6_12": "EXT4_IOC_SET_TUNE_SB_PARAM exists from Linux 6.18 (need " +
                 "kernel_min_6_18, test_needs.txt)",
