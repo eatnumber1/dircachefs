@@ -16,6 +16,7 @@ namespace dcfs {
 // also printed as "  would FAIL (kernel: LINE)": the host tolerates the
 // kernel's failure only in a guest that says so (qemu_cc_test's
 // kernel_failure).
+// The kernel prints nothing on the console from here on.
 absl::StatusOr<std::string> ReproduceKernelBug(std::string_view helper);
 
 }  // namespace dcfs

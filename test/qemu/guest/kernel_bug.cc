@@ -19,6 +19,7 @@
 #include "absl/strings/strip.h"
 #include "bedrock/status.h"
 #include "bedrock/subprocess.h"
+#include "bedrock/testonly/files.h"
 #include "bedrock/testonly/process.h"
 
 namespace dcfs {
@@ -33,6 +34,12 @@ constexpr int kKernelLoggedTheBug = 1;
 }  // namespace
 
 absl::StatusOr<std::string> ReproduceKernelBug(std::string_view helper) {
+  // A kernel that prints an oops does not wait for the serial port's lock
+  // (serial8250_console_write, drivers/tty/serial/8250/8250_port.c, 6.18). With
+  // two CPUs it can undo the other's switching on of the transmit interrupt,
+  // which stops the guest's output for good. An oops raises the console's level
+  // unless it is 0 (console_verbose, kernel/printk/printk.c).
+  RETURN_IF_ERROR(WriteStringToFile("/proc/sys/kernel/printk", "0"));
   std::array environment = {
       std::pair<std::string, std::string>("MKFS", "0"),
       std::pair<std::string, std::string>("HELPER",
