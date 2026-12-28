@@ -200,13 +200,14 @@ TEST_F(DeviceIdFaultTest, AnotherTypeWithoutAUuidIsRefusedSayingWhy) {
 }
 
 TEST_F(DeviceIdFaultTest, AUuidOfTheWrongLengthIsRefused) {
-  GetFaults().getfsuuid_len = 17;
+  constexpr uint8_t kOneTooLong = sizeof(kFakeUuid) + 1;
+  GetFaults().getfsuuid_len = kOneTooLong;
   EXPECT_THAT(IdOf("/"),
               StatusIs(absl::StatusCode::kFailedPrecondition, HasSubstr("17")));
 }
 
 TEST_F(DeviceIdFaultTest, A16ByteUuidIsTakenAsIs) {
-  GetFaults().getfsuuid_len = 16;
+  GetFaults().getfsuuid_len = sizeof(kFakeUuid);
   absl::StatusOr<SourceIdentity> id = IdOf("/");
   ASSERT_THAT(id, IsOk());
   EXPECT_EQ(id->uuid, kFakeUuid);
@@ -215,11 +216,13 @@ TEST_F(DeviceIdFaultTest, A16ByteUuidIsTakenAsIs) {
 
 TEST_F(DeviceIdFaultTest, BtrfsReportsItsFilesystemUuidAndSubvolume) {
   GetFaults().fstatfs_type = BTRFS_SUPER_MAGIC;
-  GetFaults().btrfs_treeid = 257;
+  // The first subvolume's is BTRFS_FIRST_FREE_OBJECTID, 256.
+  constexpr uint64_t kSubvolume = 257;
+  GetFaults().btrfs_treeid = kSubvolume;
   absl::StatusOr<SourceIdentity> id = IdOf("/");
   ASSERT_THAT(id, IsOk());
   EXPECT_EQ(id->uuid, kFakeUuid);
-  EXPECT_EQ(id->subvol_id, 257u);
+  EXPECT_EQ(id->subvol_id, kSubvolume);
 }
 
 TEST_F(DeviceIdFaultTest, BtrfsFsInfoFailureIsNamed) {
@@ -233,8 +236,11 @@ TEST_F(DeviceIdFaultTest, BtrfsFsInfoFailureIsNamed) {
 }
 
 TEST_F(DeviceIdFaultTest, BtrfsSubvolumeInfoFailureIsNamed) {
+  // BTRFS_FS_TREE_OBJECTID, which <linux/btrfs.h> does not have.
+  constexpr uint64_t kTopLevelSubvolume = 5;
   GetFaults().fstatfs_type = BTRFS_SUPER_MAGIC;
-  GetFaults().btrfs_treeid = 5;  // FS_INFO answers; the next ioctl fails
+  GetFaults().btrfs_treeid = kTopLevelSubvolume;
+  // FS_INFO answers; the next ioctl fails.
   GetFaults().ioctl_errno[BTRFS_IOC_GET_SUBVOL_INFO] = EACCES;
   absl::StatusOr<SourceIdentity> id = IdOf("/");
   ASSERT_FALSE(id.ok());

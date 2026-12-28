@@ -472,11 +472,14 @@ TEST_F(StatementTest, BindAndColumnRoundTripEveryOverload) {
   EXPECT_FALSE(select->ColumnIsNull(6));
   EXPECT_TRUE(select->ColumnIsNull(9));
 
-  auto opt_text = select->Column<std::optional<std::string>>(8);
+  // The places of the last two columns.
+  constexpr int kOptText = 8;
+  constexpr int kOptBlob = 9;
+  auto opt_text = select->Column<std::optional<std::string>>(kOptText);
   ASSERT_TRUE(opt_text.has_value());
   EXPECT_EQ(*opt_text, "present");
 
-  auto opt_blob = select->Column<std::optional<std::vector<uint8_t>>>(9);
+  auto opt_blob = select->Column<std::optional<std::vector<uint8_t>>>(kOptBlob);
   EXPECT_FALSE(opt_blob.has_value());
 
   ASSERT_THAT(select->Step(), IsOkAndHolds(false));

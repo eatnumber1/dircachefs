@@ -33,13 +33,17 @@ using ::absl_testing::IsOkAndHolds;
 using ::absl_testing::StatusIs;
 
 constexpr std::array<uint8_t, 16> kZeroUuid{};
+// A UUID whose bytes all differ, so that a byte out of place is seen.
+constexpr std::array<uint8_t, 16> kUuid = {0x01, 0x02, 0x03, 0x04, 0x05, 0x06,
+                                           0x07, 0x08, 0x09, 0x0a, 0x0b, 0x0c,
+                                           0x0d, 0x0e, 0x0f, 0xf0};
 
 // What the database stores comes back, of either kind.
 TEST(DeviceIdTest, SerializeParseRoundTrip) {
   SourceIdentity uuid;
-  uuid.uuid = {0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08,
-               0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f, 0x10};
-  uuid.subvol_id = 0x1122334455667788ULL;
+  constexpr uint64_t kEveryByteDiffers = 0x1122334455667788ULL;
+  uuid.uuid = kUuid;
+  uuid.subvol_id = kEveryByteDiffers;
   SourceIdentity zeros;
   SourceIdentity nfs{.kind = SourceIdentity::Kind::kNfs};
   for (const SourceIdentity &id : {uuid, zeros, nfs}) {
@@ -66,30 +70,33 @@ TEST(DeviceIdTest, ParseRefusesWhatIsNoIdentity) {
 
 // As the kernel prints a uuid, with btrfs's subvolume.
 TEST(DeviceIdTest, ToStringNamesTheFilesystem) {
+  // BTRFS_FS_TREE_OBJECTID, which <linux/btrfs.h> does not have.
+  constexpr uint64_t kTopLevelSubvolume = 5;
   SourceIdentity id;
-  id.uuid = {0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08,
-             0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f, 0xf0};
+  id.uuid = kUuid;
   EXPECT_EQ(id.ToString(), "01020304-0506-0708-090a-0b0c0d0e0ff0");
-  id.subvol_id = 5;
+  id.subvol_id = kTopLevelSubvolume;
   EXPECT_EQ(id.ToString(), "01020304-0506-0708-090a-0b0c0d0e0ff0/subvol=5");
   EXPECT_EQ(SourceIdentity{.kind = SourceIdentity::Kind::kNfs}.ToString(),
             "NFS");
 }
 
 TEST(DeviceIdTest, Equality) {
+  constexpr uint64_t kSubvolume = 7;
+  constexpr uint8_t kEveryBit = 0xFF;
   SourceIdentity a;
-  a.uuid.fill(0x42);
-  a.subvol_id = 7;
+  a.uuid = kUuid;
+  a.subvol_id = kSubvolume;
 
   SourceIdentity b = a;
   EXPECT_EQ(a, b);
 
   SourceIdentity different_subvol = a;
-  different_subvol.subvol_id = 8;
+  different_subvol.subvol_id = kSubvolume + 1;
   EXPECT_NE(a, different_subvol);
 
   SourceIdentity different_uuid = a;
-  different_uuid.uuid[0] ^= 0xFF;
+  different_uuid.uuid[0] ^= kEveryBit;
   EXPECT_NE(a, different_uuid);
 
   SourceIdentity nfs = a;
