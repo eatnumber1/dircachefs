@@ -15,6 +15,7 @@ load("@bedrock//test/qemu:stripped.bzl", "stripped")
 load("@bedrock//test/qemu:tree_zip.bzl", "tree_zip")
 load("@bedrock//test/qemu:unsanitized.bzl", "unsanitized")
 load("@bedrock//test/qemu:xfs_mkfs_options.bzl", "XFS_MKFS_OPTIONS")
+load("@bedrock//third_party/debian:trixie.bzl", "TEST_HOST_PROGRAMS")
 load("@bedrock//tools:style_checks.bzl", "style_findings_here")
 load("@fsgauntlet//test/qemu:ltp_lock_tests.bzl", "LTP_LOCK_PROGRAMS")
 load("@fsgauntlet//test/qemu:sibylfs_data.bzl", "SIBYLFS_DATA")
@@ -31,7 +32,6 @@ load(
     "SHORT_OF_TSAN_COMPATIBLE",
 )
 load("//test/qemu:wrapper_calls.bzl", "wrapped_qemu_cc_test")
-load("//third_party/debian:trixie.bzl", "TEST_HOST_PROGRAMS")
 load("//tools:banned_symbols.bzl", "BANNED_SYMBOLS_COMPATIBLE")
 load("//tools:tree_files.bzl", "tree_files")
 load(":block_size_env_test.bzl", "block_size_env_test")
@@ -140,10 +140,8 @@ exports_files([
     "guest_limits.bzl",
     "kernel_series_off.txt",
     "kernel_variants.bzl",
-    "need_kernel_config.txt",
     "sanitized.bzl",
     "test_needs.txt",
-    "uml_provides.txt",
 ])
 
 # The images of the qemu_tests: bedrock's, with the daemon as /bin/dcfs and as
@@ -4449,7 +4447,7 @@ cc_library(
 # The kernel modules of each mount kind beyond the defaults (fuse, ext4,
 # virtio_blk): nfsd and the NFSv4 client for nfs4 (nfs_test's list), and
 # for nfs3 the NFSv3 client and the kernel's lockd (NLM) on top of nfsd --
-# both built into our kernel (third_party/linux/required_options.txt lists
+# both built into our kernel (@bedrock//third_party/linux/required_options.txt lists
 # them).
 CTHON04_MODULES = {
     "local": [],
@@ -4508,7 +4506,7 @@ CTHON04_TEST_DEPS = [
 ]
 
 # dcfs exported over real NFSv4 (guest/nfs_test.cc) by the guest's nfsd and the
-# nfs-utils of the Debian image (//third_party/debian:rootfs). UML with
+# nfs-utils of the Debian image (@bedrock//third_party/debian:rootfs). UML with
 # time-travel=ext only (no QEMU run): the grace and lease waits are jumps of the
 # guest's clock. Two boots must make the same requests (uml_boots = 2).
 [qemu_cc_test(
@@ -4529,7 +4527,7 @@ CTHON04_TEST_DEPS = [
     modules = CTHON04_MODULES["nfs4"] + (
         ["btrfs"] if fstype == "btrfs" else []
     ),
-    rootfs = "//third_party/debian:rootfs",
+    rootfs = "@bedrock//third_party/debian:rootfs",
     time_travel = "ext",
     time_travel_request_log = True,
     uml = True,
@@ -4591,7 +4589,7 @@ qemu_cc_test(
     ],
     mem = MEM_BIG_MODULES,
     modules = CTHON04_MODULES["nfs4"],
-    rootfs = "//third_party/debian:rootfs",
+    rootfs = "@bedrock//third_party/debian:rootfs",
     deps = CTHON04_TEST_DEPS + [
         "//tools/base:nfs_stock_trace",
         "@absl//absl/base:no_destructor",
@@ -5535,7 +5533,7 @@ qemu_cc_test(
     size = "medium",
     srcs = ["guest/stress_test.cc"],
     # At 250/2500 the boots differed while UML_RANDOM fed the host's
-    # /dev/random to the guest (third_party/linux/uml/base.config); at 60/600
+    # /dev/random to the guest (@bedrock//third_party/linux/uml/base.config); at 60/600
     # they did not show it.
     args = [
         "--size=random",
@@ -8531,16 +8529,16 @@ genrule(
     cmd = "$(location @fsgauntlet//test/qemu:mkguest_rootfs) --image sqlite --out $@ " +
           "--margin 140M --debugfs $(location @bedrock//test/env:debugfs) " +
           "--mke2fs $(location @bedrock//test/env:mke2fs) " +
-          "--mke2fs-conf $(location //third_party/e2fsprogs:mke2fs.conf) " +
+          "--mke2fs-conf $(location @bedrock//third_party/e2fsprogs:mke2fs.conf) " +
           "--busybox $(location @bedrock//test/env:busybox) " +
           "--testfixture $(location @sqlite_src//:testfixture) " +
           "--tcl-library $(locations @tcl//:library) " +
           "--tests $(locations @sqlite_src//:test_files)",
     tools = [
-        "//third_party/e2fsprogs:mke2fs.conf",
         "@bedrock//test/env:debugfs",
         "@bedrock//test/env:host_tools_root",
         "@bedrock//test/env:mke2fs",
+        "@bedrock//third_party/e2fsprogs:mke2fs.conf",
         "@fsgauntlet//test/qemu:mkguest_rootfs",
     ],
 )
@@ -8563,7 +8561,6 @@ cc_test(
     },
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
-        "//third_party/debian:image_inodes",
         "//tools:script_test",
         "@absl//absl/container:btree",
         "@absl//absl/status:status_macros",
@@ -8571,6 +8568,7 @@ cc_test(
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@bedrock//third_party/debian:image_inodes",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],

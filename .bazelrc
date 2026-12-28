@@ -1,7 +1,6 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 common --enable_bzlmod
-# MODULE.bazel.lock pins the Debian packages (rules_distroless's apt extension
-# records the resolved package list and sha256s there): never rewrite it
+# MODULE.bazel.lock pins what the modules resolve to: never rewrite it
 # silently. Change a pin with `bazel mod deps --lockfile_mode=update`.
 common --lockfile_mode=error
 
@@ -368,13 +367,13 @@ coverage:ubsan --config=ubsan
 
 # Per-checkout settings that are not committed: a machine's limits, never a
 # `startup` line (docs/contributing.md, "Local files").
-# The Debian trees (third_party/debian, tree artifacts) come down whole when
-# built or found in a cache (F1558). A tree a local action only prefetched is
-# partial here, and Bazel then ran its unpack again on every invocation
-# ("action changed since cached execution" in --explain), deleting the tree
-# under the prefetcher: local tests failed staging with ENOENT on a directory
-# of it (exit 36). For every configuration, not for `remote` alone: CI's disk
-# cache makes partial trees too (run 51258327957).
+# The Debian trees (@bedrock//third_party/debian, tree artifacts) come down
+# whole when built or found in a cache (F1558). A tree a local action only
+# prefetched is partial here, and Bazel then ran its unpack again on every
+# invocation ("action changed since cached execution" in --explain), deleting
+# the tree under the prefetcher: local tests failed staging with ENOENT on a
+# directory of it (exit 36). For every configuration, not for `remote` alone:
+# CI's disk cache makes partial trees too (run 51258327957).
 common --remote_download_regex=.*/third_party/debian/trixie_[a-z]+_tree($|/.*)
 
 # Remote build with BuildBuddy: `--config=remote`. The API key is not here:

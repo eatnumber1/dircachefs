@@ -153,7 +153,7 @@ def _tla_trace_test_impl(ctx):
     def sp(f):
         return f.short_path
 
-    # A wrapper of third_party/debian is two files, the program and its .cfg;
+    # A wrapper of @bedrock//third_party/debian is two files, the program and its .cfg;
     # the runfiles of the attribute (merged below) carry the cfg and the tree.
     def wrapper(files):
         return [f for f in files if not f.basename.endswith(".cfg")][0]
@@ -475,7 +475,7 @@ _tla_trace_test = rule(
             allow_single_file = True,
         ),
         "_mke2fs_conf": attr.label(
-            default = "//third_party/e2fsprogs:mke2fs.conf",
+            default = "@bedrock//third_party/e2fsprogs:mke2fs.conf",
             allow_single_file = True,
         ),
         "_mkfs_xfs": attr.label(

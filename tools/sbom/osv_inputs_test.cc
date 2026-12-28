@@ -219,10 +219,5 @@ TEST(SeededFixtureTest, IsADeliberatelyOldLibfuse) {
       IsOkAndHolds("cfdca8c6a0f901f409d0a66dd158bd6c8b470bb6\n"));
 }
 
-TEST(JoinLocksTest, SortsAndLeavesOutWhatIsTwice) {
-  EXPECT_EQ(JoinLocks({"b 1\nc 2", "a 3\nb 1\n\n", ""}), "a 3\nb 1\nc 2\n");
-  EXPECT_EQ(JoinLocks({""}), "");
-}
-
 }  // namespace
 }  // namespace dcfs

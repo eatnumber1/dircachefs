@@ -35,9 +35,6 @@ absl::StatusOr<std::vector<std::string>> TagProblems(
 absl::StatusOr<std::vector<std::string>> WriteGitRoots(
     const Sbom &sbom, std::string_view directory);
 
-// The lines of `texts` in order, each once.
-std::string JoinLocks(const std::vector<std::string> &texts);
-
 }  // namespace dcfs
 
 #endif  // DCFS_TOOLS_SBOM_OSV_INPUTS_H_

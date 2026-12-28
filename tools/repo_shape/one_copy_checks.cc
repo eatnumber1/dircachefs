@@ -2,7 +2,6 @@
 #include "tools/repo_shape/one_copy_checks.h"
 
 #include <cstddef>
-#include <iterator>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -11,7 +10,6 @@
 
 #include "absl/algorithm/container.h"
 #include "absl/base/no_destructor.h"
-#include "absl/base/nullability.h"
 #include "absl/container/btree_map.h"
 #include "absl/container/btree_set.h"
 #include "absl/status/status.h"
@@ -42,16 +40,6 @@ constexpr std::string_view kModuleLock = "MODULE.bazel.lock";
 constexpr std::string_view kPins = "tools/sbom/pins.json";
 constexpr std::string_view kSources = "tools/sbom/debian_sources.tsv";
 constexpr std::string_view kToolchain = "tools/sbom/toolchain_files.txt";
-
-// The packages of the NFS rootfs and of the guests.
-constexpr std::string_view kDebLocks[] = {
-    "third_party/debian/debs.lock",
-    "third_party/debian/trixie_guest.lock",
-    "third_party/debian/trixie_host.lock",
-    "third_party/debian/trixie_python.lock",
-    "third_party/debian/trixie_xfstests.lock",
-    "third_party/debian/trixie_xfstests_build.lock",
-};
 
 // The library of a provider that supplies none.
 constexpr std::string_view kNoLibrary = "-";
@@ -108,42 +96,6 @@ void AddRepositories(const std::vector<ModuleCall> &calls,
   }
 }
 
-// Adds the source packages of the guests' packages. One with two versions is
-// two copies.
-std::vector<Refusal> AddGuestPackages(const SourceTree &tree,
-                                      Providers &providers) {
-  std::vector<Refusal> refusals;
-  // By the source package and its version, the locks that have it.
-  absl::btree_map<std::string,
-                  absl::btree_map<std::string, absl::btree_set<std::string>>>
-      locks;
-  for (std::string_view lock : kDebLocks) {
-    absl::StatusOr<std::vector<DebianPackage>> packages =
-        ReadDebianPackages(TextOf(tree, lock), TextOf(tree, kSources));
-    if (!packages.ok()) {
-      refusals.push_back(Unreadable(lock, packages.status()));
-      continue;
-    }
-    for (const DebianPackage &package : *packages) {
-      locks[package.source][package.source_version].emplace(BaseName(lock));
-    }
-  }
-  for (const auto &[source, versions] : locks) {
-    providers.names.insert(absl::StrCat("rootfs-deb:", source));
-    if (versions.size() == 1) continue;
-    std::string where = absl::StrJoin(
-        versions, "; ", [](std::string *absl_nonnull out, const auto &entry) {
-          absl::StrAppend(out, entry.first, " in ",
-                          absl::StrJoin(entry.second, ", "));
-        });
-    refusals.emplace_back(
-        Phrase::About("third_party/debian", "has ", source, " at ",
-                      versions.size(), " versions (", where, ")"),
-        Phrase("move every lock to one version of ", source), kRule);
-  }
-  return refusals;
-}
-
 // Adds every pin of `tree` to `providers`. Returns what is wrong with them,
 // after which `providers` may lack some.
 std::vector<Refusal> AddProviders(const SourceTree &tree,
@@ -169,7 +121,7 @@ std::vector<Refusal> AddProviders(const SourceTree &tree,
   for (const auto &[name, pin] : pins->toolchain_runtime) {
     providers.names.insert(absl::StrCat("toolchain:", name));
   }
-  return AddGuestPackages(tree, providers);
+  return {};
 }
 
 // The rows of the list at `path`, which has the fields that `form` names. A row
@@ -207,7 +159,7 @@ struct LibraryRows {
 std::optional<Refusal> LibraryRowDefect(
     const std::vector<std::string> &fields) {
   static const absl::NoDestructor<RE2> kProvider(
-      "(?:module|repository|toolchain|toolchain-deb|rootfs-deb):.+");
+      "(?:module|repository|toolchain|toolchain-deb):.+");
   constexpr size_t kLeastWords = 3;
   const std::string &provider = fields[0];
   const std::string &library = fields[1];
@@ -217,7 +169,7 @@ std::optional<Refusal> LibraryRowDefect(
         Phrase::About(kLibraries, "has a row for ", provider,
                       ", which is of no known kind"),
         Phrase("write the provider as kind:name; the kinds are module, "
-               "repository, toolchain, toolchain-deb and rootfs-deb"),
+               "repository, toolchain and toolchain-deb"),
         kRule);
   }
   if (universe != "linked" && universe != "outside") {
@@ -451,12 +403,11 @@ void CompareCopies(const LinkedCopies &copies, const LinkedCopies &exceptions,
 }  // namespace
 
 std::vector<Refusal> OneCopyOfEachLibrary(const SourceTree &tree) {
-  std::vector<std::string_view> inputs = {kLibraries, kExceptions, kShippedDeps,
+  constexpr std::string_view kInputs[] = {kLibraries, kExceptions, kShippedDeps,
                                           kModule,    kModuleLock, kPins,
                                           kSources,   kToolchain};
-  absl::c_copy(kDebLocks, std::back_inserter(inputs));
   std::vector<Refusal> refusals;
-  for (std::string_view path : inputs) {
+  for (std::string_view path : kInputs) {
     if (tree.Text(path).has_value()) continue;
     refusals.emplace_back(
         Phrase::About(path,

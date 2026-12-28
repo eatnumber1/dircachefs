@@ -87,6 +87,8 @@ cc_binary(
     name = "sbom",
     testonly = True,
     srcs = ["sbom_main.cc"],
+    data = ["@bedrock//third_party/debian:locked_debs"],
+    env = {"DEBS": "$(rootpath @bedrock//third_party/debian:locked_debs)"},
     visibility = ["//tools/release:__pkg__"],  # the release bundle's SBOMs
     deps = [
         ":osv_inputs",
@@ -110,7 +112,7 @@ cc_binary(
 )
 
 # Fails when a pin (bazel_dep, http_archive/http_file in
-# MODULE.bazel, a .deb in third_party/debian/debs.lock, Bazelisk) has no
+# MODULE.bazel, a .deb of bedrock's package sets, Bazelisk) has no
 # SBOM entry, and when an external repository of the dependency graph of the
 # binaries (//dcfs:linked_deps) has no shipped entry (or a test-only one is
 # linked).
@@ -126,13 +128,13 @@ cc_test(
         "//:MODULE.bazel",
         "//:MODULE.bazel.lock",
         "//dcfs:linked_deps",
-        "//third_party/debian:sbom_debs.lock",
         "//tools:bazel",
+        "@bedrock//third_party/debian:locked_debs",
         "@bedrock//third_party/llvm:toolchain.bzl",
     ],
     env = {
         "BAZEL_LAUNCHER": "$(rootpath //tools:bazel)",
-        "DEBS": "$(rootpath //third_party/debian:sbom_debs.lock)",
+        "DEBS": "$(rootpath @bedrock//third_party/debian:locked_debs)",
         "GRAPH": "$(rootpath //dcfs:linked_deps)",
         "LOCK": "$(rootpath //:MODULE.bazel.lock)",
         "MODULE": "$(rootpath //:MODULE.bazel)",
@@ -232,15 +234,11 @@ cc_test(
         "//:MODULE.bazel.lock",
         "//:osv-scanner.toml",
         "//dcfs:linked_deps",
-        "//third_party/debian:debs.lock",
-        "//third_party/debian:trixie_guest.lock",
-        "//third_party/debian:trixie_host.lock",
-        "//third_party/debian:trixie_python.lock",
-        "//third_party/debian:trixie_xfstests.lock",
-        "//third_party/debian:trixie_xfstests_build.lock",
         "//tools:bazel",
+        "@bedrock//third_party/debian:locked_debs",
     ],
     env = {
+        "DEBS": "$(rootpath @bedrock//third_party/debian:locked_debs)",
         "FAKE_GIT": "$(rootpath :fake_git)",
         "GRAPH": "$(rootpath //dcfs:linked_deps)",
         "PINS": "$(rootpath pins.json)",

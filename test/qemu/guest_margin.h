@@ -37,9 +37,9 @@ struct MarginOverhead {
 };
 
 // The kernel series the table was measured on (major.minor of the release in
-// its configuration, third_party/linux:config): another series fails the
-// test. The kernel is our own build of one release (third_party/linux,
-// @bedrock//test/env:kernel.bzl: 6.18.68), every driver built in.
+// its configuration): another series fails the test. The kernel is our own
+// build of one release (@bedrock//test/env:kernel.bzl: 6.18.68), every driver
+// built in.
 inline constexpr std::string_view kMeasuredSeries = "6.18";
 
 // Measured on the remote executors (TCG) on our 6.18.68 kernel, 2026-12-16

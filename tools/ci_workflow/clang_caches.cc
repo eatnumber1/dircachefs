@@ -33,8 +33,7 @@ constexpr int kGithubMinutes = 360;
 // name the globs.
 constexpr auto kPins = std::to_array<std::string_view>(
     {"'MODULE.bazel'", "'MODULE.bazel.lock'", "'.bazelversion'",
-     "'third_party/llvm/*.bazel'", "'third_party/linux/linux.bzl'",
-     "'third_party/libcxx_msan/llvm_raw.BUILD'"});
+     "'third_party/llvm/*.bazel'", "'third_party/libcxx_msan/llvm_raw.BUILD'"});
 
 // The cache of one job.
 struct OwnedCache {

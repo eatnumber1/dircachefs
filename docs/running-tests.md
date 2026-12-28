@@ -18,23 +18,23 @@ boot), so `tools/bazel test //...` is dominated by compilation, not booting.
 1. Install `truncate` (coreutils; creates the scratch-disk images). QEMU,
    the mkfs tools, its qboot firmware and busybox are Debian trixie
    packages pinned to a snapshot and fetched by Bazel
-   (`//third_party/debian`), and the test kernels are built by Bazel from
-   kernel.org's releases (`//third_party/linux`); there is no host QEMU,
-   qboot, busybox or manual kernel build step any more -- see
+   (`@bedrock//third_party/debian`), and the test kernels are built by Bazel
+   from kernel.org's releases (`@bedrock//third_party/linux`); there is no host
+   QEMU, qboot, busybox or manual kernel build step any more -- see
    `test/qemu/README.md`.
 2. Get write access to `/dev/kvm`: `sudo usermod -aG kvm "$USER"`, then log
    in again. KVM is optional: without it QEMU falls back to software
    emulation (TCG), 2-9x slower (`DCFS_FORCE_TCG=1` forces this).
 3. For `nfs_test` only, the small Debian root image it chroots into is
    built by Bazel from a pinned package set
-   (`third_party/debian/mkrootfs.cc`, with Debian's `mke2fs` and
+   (`@bedrock//third_party/debian/mkrootfs.cc`, with Debian's `mke2fs` and
    `debugfs`; no host tool, no root):
 
    ```bash
-   tools/bazel build //third_party/debian:rootfs
+   tools/bazel build @bedrock//third_party/debian:rootfs
    ```
 
-   See `third_party/debian/README.md` for the pin and package list.
+   See `@bedrock//third_party/debian/README.md` for the pin and package list.
 
 ## The `kvm` group and the Bazel server
 

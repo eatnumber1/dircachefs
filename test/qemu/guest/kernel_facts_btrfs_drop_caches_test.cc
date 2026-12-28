@@ -12,7 +12,8 @@
 // The tests that read the cost cgroup's io.stat after a drop and expect a
 // metadata read to count (kernel_facts_btrfs_subvol_reads_test) need the fact:
 // they name the need drop_caches_evicts_btrfs_metadata, which the kernels
-// that have the fix provide (third_party/linux/qemu/provides_6_18.txt).
+// that have the fix provide
+// (@bedrock//third_party/linux/qemu/provides_6_18.txt).
 //
 // The kernel is told apart by its release (uname(2)), as
 // kernel_facts_test.cc does for ext4's emergency_ro; the test passes on each

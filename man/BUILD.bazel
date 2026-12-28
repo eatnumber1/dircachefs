@@ -9,7 +9,7 @@ tree_files()
 # build if a named section no longer exists. "Limitations" is all of its file.
 #
 # TODO(Phase 24): add a `groff -man -ww -z` render check once groff is
-# pinned (a Debian package of third_party/debian); no host groff is called.
+# pinned (a Debian package of @bedrock//third_party/debian); no host groff is called.
 genrule(
     name = "manual_and_limitations",
     srcs = [
