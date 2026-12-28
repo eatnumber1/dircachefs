@@ -100,7 +100,10 @@ absl::StatusOr<std::string> ProgramOfEnv(std::string_view name,
   if (found == files.end()) {
     return NotFoundErrorBuilder() << "no " << suffix << " in $" << name;
   }
-  return syscalls::realpath(*found);
+  size_t slash = found->rfind('/');
+  ASSIGN_OR_RETURN(std::string directory,
+                   syscalls::realpath(found->substr(0, slash)));
+  return absl::StrCat(directory, found->substr(slash));
 }
 
 CommandHarness::CommandHarness(std::string directory, TestRepository repository)
