@@ -53,7 +53,7 @@ cc_binary(
     }),
     # Stripped, as :kernel_oops is: the image is in every guest's root tmpfs,
     # and the margin of guest_margin_test is what it leaves (6,070,936 bytes
-    # unstripped, 4,480,632 stripped, with judge-summary).
+    # unstripped, 4,480,632 stripped).
     linkopts = ["-Wl,--strip-all"],
     linkstatic = True,
     # Public, as :kernel_oops and :mem_sampler: guest/init runs it in every
@@ -62,7 +62,6 @@ cc_binary(
     deps = [
         ":progress",
         ":waitexit",
-        "//test/qemu:judge_summary_main",
         "@sqlite//:sqlite3",
     ],
 )

@@ -74,9 +74,6 @@
  *       before printing "MAPPED": the store then comes after the last close
  *       (on dcfs, after the last RELEASE), through a mapping that holds only
  *       the backing file (step 23.1).
- *   testutil catnoatime <path>
- *       open(2)s <path> O_RDONLY | O_NOATIME, copies it to standard output
- *       and closes it (busybox cannot ask for O_NOATIME).
  *   testutil reclaim-counters
  *       The reclaim counters of the kernel, "<pgscan_kswapd + pgscan_direct>
  *       <slabs_scanned>", read from /proc/vmstat (or the file the variable
@@ -265,14 +262,6 @@
  *       needs). Exits 0 when they have all exited, 2 for an argument that is
  *       not a pid. guest/lib.sh wait_exit: a daemon that failed to start or
  *       was killed, which umount.fuse.dcfs cannot wait for.
- *   testutil judge-summary failures-with-entries <entries> <from> <to>
- *       <results>...
- *   testutil judge-summary totals <variables> <expected> <results>...
- *       The crash states guest/sqlite_durability.sh judged in several
- *       workers at once: each violating state's FAIL line and, if any,
- *       the log entries from <entries> (crash_states log-list's output)
- *       <from> to <to>, or the totals and the shell variables they set
- *       (test/qemu/judge_summary.h).
  *   testutil waitcount <file> <predicate>... [-- <pid>...]
  *       Waits, with no timeout and no polling interval, until every
  *       predicate holds over <file>, a counters file of lines "<key>
@@ -412,7 +401,6 @@
 #include <time.h>
 #include <unistd.h>
 
-#include "test/qemu/judge_summary_main.h"
 #include "tools/base/progress.h"
 #if __has_feature(memory_sanitizer)
 #include <sanitizer/msan_interface.h>
@@ -824,36 +812,6 @@ static int cmd_reclaim_check(const char *base_pages) {
       "mem; see test/qemu/README.md, \"Guest memory\"\n",
       pages - bp, pages, bp);
   return 1;
-}
-
-static int cmd_catnoatime(const char *path) {
-  char buf[4096];
-  ssize_t n;
-  int fd = open(path, O_RDONLY | O_NOATIME);
-
-  if (fd == -1) {
-    print_err(errno);
-    return 1;
-  }
-  while ((n = read(fd, buf, sizeof(buf))) > 0) {
-    ssize_t done = 0;
-
-    while (done < n) {
-      ssize_t w = write(STDOUT_FILENO, buf + done, (size_t)(n - done));
-
-      if (w == -1) {
-        print_err(errno);
-        return 1;
-      }
-      done += w;
-    }
-  }
-  if (n == -1) {
-    print_err(errno);
-    return 1;
-  }
-  close(fd);
-  return 0;
 }
 
 static int cmd_removed_link(const char *path) {
@@ -2868,27 +2826,6 @@ static int cmd_names_random(const char *root, const char *seed_str,
   return nfail != 0;
 }
 
-/* judge-summary: the arguments, each with its NUL, in one buffer for the C++
- * command. */
-static int cmd_judge_summary(char **args, int count) {
-  size_t size = 0;
-  for (int i = 0; i < count; i++) size += strlen(args[i]) + 1;
-  char *joined = malloc(size);
-  if (joined == NULL) {
-    perror("testutil judge-summary: malloc");
-    return 1;
-  }
-  size_t used = 0;
-  for (int i = 0; i < count; i++) {
-    size_t length = strlen(args[i]) + 1;
-    memcpy(joined + used, args[i], length);
-    used += length;
-  }
-  int status = JudgeSummaryMain(joined, size);
-  free(joined);
-  return status;
-}
-
 int main(int argc, char *argv[]) {
   if (argc == 4 && strcmp(argv[1], "truncate") == 0)
     return cmd_truncate(argv[2], argv[3]);
@@ -2926,8 +2863,6 @@ int main(int argc, char *argv[]) {
     return cmd_reclaim_report(argv[2], argv[3]);
   if (argc == 3 && strcmp(argv[1], "reclaim-check") == 0)
     return cmd_reclaim_check(argv[2]);
-  if (argc == 3 && strcmp(argv[1], "catnoatime") == 0)
-    return cmd_catnoatime(argv[2]);
   if (argc == 3 && strcmp(argv[1], "heldstat") == 0)
     return cmd_heldstat(argv[2]);
   if (argc == 3 && strcmp(argv[1], "removed-link") == 0)
@@ -2949,8 +2884,6 @@ int main(int argc, char *argv[]) {
     return cmd_waitpath(argv[2], argc == 4 ? argv[3] : NULL);
   if (argc >= 3 && strcmp(argv[1], "waitexit") == 0)
     return cmd_waitexit(argv + 2, argc - 2);
-  if (argc >= 3 && strcmp(argv[1], "judge-summary") == 0)
-    return cmd_judge_summary(argv + 2, argc - 2);
   if (argc >= 3 && strcmp(argv[1], "waitcount") == 0)
     return cmd_waitcount(argv + 2, argc - 2);
   if (strcmp(argv[1], "count") == 0) return cmd_count(argv + 2, argc - 2);
@@ -3044,8 +2977,6 @@ int main(int argc, char *argv[]) {
       "       testutil waitline <file> <text> [pid]\n"
       "       testutil waitpath <path> [pid]\n"
       "       testutil waitexit <pid>...\n"
-      "       testutil judge-summary <failures-with-entries|totals> "
-      "<argument>...\n"
       "       testutil waitcount <file> <predicate>... [-- <pid>...]\n"
       "       testutil count <file> <key>\n"
       "       testutil waithandles <file> <before> [nodes] [-- <pid>...]\n"

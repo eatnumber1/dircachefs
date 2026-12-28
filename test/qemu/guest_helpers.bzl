@@ -13,15 +13,10 @@ entry here lacks, or when the entry names one no script does.
 """
 
 # Each is staged at guest_bin/<name> (GUEST_BIN in BUILD.bazel).
-RARE_GUEST_HELPERS = [
-    "crash_states",
-    "replay-log",
-]
+RARE_GUEST_HELPERS = []
 
 # The rare helpers of the guest that runs each script, by script file name.
-GUEST_HELPERS_OF_SCRIPT = {
-    "sqlite_durability.sh": ["crash_states", "replay-log"],
-}
+GUEST_HELPERS_OF_SCRIPT = {}
 
 def guest_helpers(script):
     """The sorted rare helpers of the guest that runs `script`.

@@ -339,7 +339,7 @@ on the detail:
   `cachefs_wal.tla` ([The cache filesystem's
   WAL](#the-cache-filesystems-wal)), and checked against SQLite itself by
   `//test/qemu:sqlite_durability_test` (step
-  12.14, `test/qemu/guest/sqlite_durability.sh`) in one regime: one WAL
+  12.14, `test/qemu/guest/sqlite_durability_test.cc`) in one regime: one WAL
   generation after a forced restart, frames overwriting old ones in place,
   no checkpoint, restart or growth of the WAL meanwhile; dm-log-writes
   replays of the cache disk (ext4, xfs, btrfs) to every FLUSH after the
