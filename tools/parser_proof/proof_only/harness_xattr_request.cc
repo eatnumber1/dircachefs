@@ -28,7 +28,9 @@
 //   CAP_SETFCAP, or is in a chown of nobody new) is answered EOPNOTSUPP, or the
 //   error of the step that failed, and nothing is changed or forgotten;
 // - of a removed object nothing is asked of the database, nor of a stub, which
-//   is refused.
+//   is refused;
+// - the owner of a removed object is read only to set the access ACL, and to
+//   see whose removal of the capability it is.
 //
 // Whether a record may be made is decided in dcfs/backing.cc, which runs here
 // as it is: the planted mistakes of that are harness_xattr_record.cc's, but for
@@ -287,6 +289,9 @@ void ProveRequest(const Case &c) {
 
   CheckWhatIsKnownIsTrue();
   CheckAnswer(c, answer);
+  bool needs_ids =
+      kRemove ? kName == Name::kCapability : g_request.name == kAccessAcl;
+  Check(!g_request.ids_read || needs_ids, "ids-read-for-nothing");
   bool cached = c.object != Object::kStub && c.object != Object::kRemoved;
   if (cached && c.owns && c.failing == Step::kNone && !IsTheKernelsOwn(c)) {
     CheckAllIsRecorded(c);

@@ -34,6 +34,8 @@ struct OpenGhost {
   // Whether one failed, and whether that was the reopen of a descriptor.
   bool failed = false;
   bool reopen_failed = false;
+  // How often a reopen was tried.
+  int reopens = 0;
   KernelHeld kernel;
 
   // The inode's row in `inodes` (a failed open by handle may find the object
@@ -73,8 +75,10 @@ struct OpenGhost {
   // Whether the hold's row could not be read, or a transaction failed.
   bool reconcile_failed = false;
 
-  // The answer of the last statx of a descriptor (StatFd).
+  // The answer of the last statx of a descriptor (StatFd), and how many there
+  // were.
   struct statx stx{};
+  int statxes = 0;
 
   // The reply: how many, and what it said.
   int replies = 0;

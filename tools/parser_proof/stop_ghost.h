@@ -18,6 +18,10 @@ struct AfterTheOpens {
   bool open_files = false;
   bool removed = false;
   bool written = false;
+  // The descriptors that are no O_PATH ones, a bit for each.
+  uint32_t open_fds = 0;
+  // How often a reopen was tried.
+  int reopens = 0;
   // A written file's descriptor, and the hold's row.
   bool written_holds = false;
   bool hold_row = false;
@@ -36,6 +40,9 @@ struct StopGhost {
   bool reader_failed = false;
   uint32_t reader = 0;
   bool asked = false;
+  // Whether the kernel could not say it, and how often that was said.
+  bool lease_failed = false;
+  int warned = 0;
   bool none_left = false;
 
   // How often dcfs heard what no program was told of the writes, how often that
