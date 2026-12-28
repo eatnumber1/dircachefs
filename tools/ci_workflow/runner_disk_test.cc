@@ -111,6 +111,14 @@ TEST(RunnerDiskTest, ExternalRepositoriesAreNoLinksIntoAnUnsavedCache) {
       ElementsAre(""));
 }
 
+// bedrock's debian_root builds the kernels in a user namespace. Ubuntu lets a
+// user make one that can do nothing, and no kernel was built (run 52303836622).
+TEST(RunnerDiskTest, AUserNamespaceHasItsPrivilegesOnAHostedRunner) {
+  EXPECT_THAT(FileOf(kPrepare),
+              HasSubstr("$SUDO sysctl -w "
+                        "kernel.apparmor_restrict_unprivileged_userns=0\n"));
+}
+
 // The classes of test/qemu/guest_limits.bzl are KVM's. What TCG takes is not
 // measured, so a guest test keeps the 7200 s it had before them.
 TEST(RunnerDiskTest, WithoutKvmEveryClassKeepsTheOldCeiling) {
