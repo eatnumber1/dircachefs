@@ -64,6 +64,7 @@ ObjectState AnyObject() {
           .known = Either("known"),
           .current = Either("current"),
           .row_links = Any32("row-links"),
+          .xattrs_old = Either("xattrs-old"),
           .dirty = Either("dirty"),
           .store_row = Either("store-row"),
           .held = Either("held"),
@@ -105,7 +106,8 @@ void Leave(const ObjectState &object, const NameState &name, const End &end,
       .known = object.known,
       .fresh = object.current && !change_undone && !store_undone,
       // Its names, its listing, its xattrs or its target.
-      .rest_old = change_undone || (object.is_dir && IsOld(name)),
+      .rest_old =
+          change_undone || object.xattrs_old || (object.is_dir && IsOld(name)),
       .dirty = object.dirty || object.store_row,
       .mutation = object.dirty,
       .store = !object.dirty && object.store_row,

@@ -8228,9 +8228,22 @@ call_proof(
 )
 
 cc_library(
+    name = "noted_opens",
+    hdrs = ["noted_opens.h"],
+    deps = [
+        "//dcfs:dir_cache_fs",
+        "//dcfs:file_holds",
+        "//dcfs:metadata_cache",
+        "//dcfs:open_files",
+        "//dcfs:written_files",
+    ],
+)
+
+cc_library(
     name = "xattr_request_ghost",
     hdrs = ["xattr_request_ghost.h"],
     deps = [
+        ":cache_invariant",
         ":xattr_ghost",
         "//dcfs:metadata_cache",
         "@absl//absl/status",
@@ -8244,6 +8257,7 @@ cc_library(
     srcs = ["proof_only/xattr_request_stubs.cc"],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
+        ":cache_invariant",
         ":io_ghost",
         ":xattr_ghost",
         ":xattr_request_ghost",
@@ -8349,6 +8363,8 @@ XATTR_REQUEST_STUBS = [
 ]
 
 XATTR_REQUEST_DEPS = [
+    ":cache_invariant",
+    ":noted_opens",
     "@bedrock//bedrock:status",
     ":xattr_context",
     ":xattr_ghost",
@@ -8368,6 +8384,7 @@ call_proof(
     defines = ["NAME=Name::kAcl"],
     last = [":exact_memory_stubs"],
     not_inlined = XATTR_REQUEST_NOT_INLINED,
+    plant_defines = ["PLANTED"],
     plants = [
         (
             "cap_fsetid_not_asked",
@@ -8460,6 +8477,7 @@ call_proof(
     defines = ["NAME=Name::kAclOfTwoNames"],
     last = [":exact_memory_stubs"],
     not_inlined = XATTR_REQUEST_NOT_INLINED,
+    plant_defines = ["PLANTED"],
     plants = [
         (
             "the_other_name_left",
@@ -8489,6 +8507,7 @@ call_proof(
     defines = ["NAME=Name::kCapability"],
     last = [":exact_memory_stubs"],
     not_inlined = XATTR_REQUEST_NOT_INLINED,
+    plant_defines = ["PLANTED"],
     plants = [
         (
             "read_after_the_mutation",
@@ -8521,6 +8540,7 @@ call_proof(
     defines = ["NAME=Name::kDerived"],
     last = [":exact_memory_stubs"],
     not_inlined = XATTR_REQUEST_NOT_INLINED,
+    plant_defines = ["PLANTED"],
     plants = [
         (
             "as_any_other",
@@ -8543,6 +8563,7 @@ call_proof(
     defines = ["NAME=Name::kOther"],
     last = [":exact_memory_stubs"],
     not_inlined = XATTR_REQUEST_NOT_INLINED,
+    plant_defines = ["PLANTED"],
     plants = [
         (
             "a_removed_ones_owner_read_for_nothing",
@@ -9116,6 +9137,85 @@ cc_library(
     alwayslink = True,
 )
 
+# Mistakes in the stub of phase 1, which has the place of dcfs's: one that no
+# commit makes durable, for what a power cut leaves; and one that leaves the
+# xattr known, for what the syscall finds.
+XATTR_PHASE_1_PLANTS = {
+    "not_durable": (
+        "  Committed(!g_request.on_disk.dirty);\n",
+        "  Committed(false);\n",
+        [
+            "change-not-owed",
+            "old-xattrs-not-owed",
+        ],
+    ),
+    "forgets_no_xattr": (
+        "g_request.db = {.xattr = Known::kNo,\n",
+        "g_request.db = {.xattr = g_request.db.xattr,\n",
+        ["xattrs-old"],
+    ),
+    "marks_nothing_dirty": (
+        "  g_request.dirty = true;\n",
+        "",
+        [
+            "changes-and-not-dirty",
+            "released-and-not-owed",
+        ],
+    ),
+}
+
+[
+    plant_source(
+        name = "xattr_phase_1_%s_plant" % plant,
+        src = "proof_only/xattr_request_stubs.cc",
+        substitutions = {old: new},
+    )
+    for plant, (old, new, _) in XATTR_PHASE_1_PLANTS.items()
+]
+
+[
+    cc_library(
+        name = "xattr_phase_1_%s_stub" % plant,
+        srcs = [":xattr_phase_1_%s_plant" % plant],
+        # The file that it is a copy of is checked in its own library, whose
+        # deps are not known here.
+        features = ["-layering_check"],
+        tags = NOT_BUILT_NATIVELY,
+        target_compatible_with = HOST_ONLY_COMPATIBLE,
+        deps = [":xattr_request_stubs"],
+    )
+    for plant in XATTR_PHASE_1_PLANTS
+]
+
+[
+    call_run(
+        name = "xattr_phase_1_%s" % plant,
+        defines = ["NAME=Name::kOther"],
+        last = [":exact_memory_stubs"],
+        not_inlined = XATTR_REQUEST_NOT_INLINED,
+        source = "proof_only/harness_xattr_request.cc",
+        stubs = [
+            ":xattr_phase_1_%s_stub" % plant if stub == ":xattr_request_stubs" else stub
+            for stub in XATTR_REQUEST_STUBS
+        ],
+        deps = XATTR_REQUEST_DEPS,
+    )
+    for plant in XATTR_PHASE_1_PLANTS
+]
+
+[
+    verdict_test(
+        name = "xattr_phase_1_%s_%s_canary_test" % (plant, what),
+        args = [
+            "found",
+            what,
+        ],
+        run = "xattr_phase_1_" + plant,
+    )
+    for plant, (_, _, found) in XATTR_PHASE_1_PLANTS.items()
+    for what in found
+]
+
 SETATTR_OWN_NOT_INLINED = [
     "_ZN4dcfs10DirCacheFS11LogBadTimesElRKNS_9ReplyAttrE",
     "_ZNK4dcfs10DirCacheFS21OwnerMayShowOtherwiseERKNS_10CachedAttrE",
@@ -9144,6 +9244,8 @@ SETATTR_REPLACED = XATTR_REQUEST_REPLACED + SETATTR_OWN_NOT_INLINED + [
 ]
 
 SETATTR_DEPS = [
+    ":cache_invariant",
+    ":noted_opens",
     "@bedrock//bedrock:status",
     ":cleared",
     ":log_ghost",
@@ -9174,6 +9276,7 @@ SETATTR_DEPS = [
             ":setattr_stubs",
         ],
         not_inlined = SETATTR_NOT_INLINED,
+        plant_defines = ["PLANTED"],
         plants = plants,
         replaced = SETATTR_REPLACED,
         source = "proof_only/harness_setattr.cc",
@@ -9709,6 +9812,28 @@ SETATTR_DEPS = [
     ]
 ]
 
+call_run(
+    name = "setattr_size_ways",
+    defines = [
+        "THE_WAYS",
+        "WHAT=kSize",
+    ],
+    last = [
+        ":exact_memory_stubs",
+        ":setattr_stubs",
+    ],
+    not_inlined = SETATTR_NOT_INLINED,
+    source = "proof_only/harness_setattr.cc",
+    stubs = XATTR_REQUEST_STUBS,
+    deps = SETATTR_DEPS,
+)
+
+verdict_test(
+    name = "setattr_size_ways_proof_test",
+    args = ["merged"],
+    run = "setattr_size_ways",
+)
+
 call_proof(
     name = "xattr_remove_acl",
     src = "backing.cc",
@@ -9727,6 +9852,19 @@ call_proof(
             "stx));\n    if (may_change || stx.stx_nlink == 0) {\n",
             "    ASSIGN_OR_RETURN(bool may_change, MayChangeUnseen(ctx, id, " +
             "stx));\n    if (may_change || stx.stx_nlink == 0) {\n",
+        ),
+        (
+            "recorded_though_it_may_be_stored_to",
+            "known-though-stored-to-unseen",
+            "    if (may_change || stx.stx_nlink == 0) {\n",
+            "    static_cast<void>(may_change);\n" +
+            "    if (stx.stx_nlink == 0) {\n",
+        ),
+        (
+            "recorded_though_it_has_no_link",
+            "known-though-removed",
+            "    if (may_change || stx.stx_nlink == 0) {\n",
+            "    if (may_change) {\n",
         ),
         (
             "attributes_not_owned",
@@ -9754,6 +9892,7 @@ call_proof(
     ],
     last = [":exact_memory_stubs"],
     not_inlined = XATTR_REQUEST_NOT_INLINED,
+    plant_defines = ["PLANTED"],
     plants = [
         (
             "the_other_name_left",
@@ -9777,6 +9916,7 @@ call_proof(
     ],
     last = [":exact_memory_stubs"],
     not_inlined = XATTR_REQUEST_NOT_INLINED,
+    plant_defines = ["PLANTED"],
     plants = [
         (
             "a_reply_in_the_mutation",
@@ -9850,6 +9990,7 @@ call_proof(
     ],
     last = [":exact_memory_stubs"],
     not_inlined = XATTR_REQUEST_NOT_INLINED,
+    plant_defines = ["PLANTED"],
     plants = [
         (
             "as_any_other",
@@ -9875,6 +10016,7 @@ call_proof(
     ],
     last = [":exact_memory_stubs"],
     not_inlined = XATTR_REQUEST_NOT_INLINED,
+    plant_defines = ["PLANTED"],
     plants = [
         (
             "recorded_as_empty",
@@ -20939,6 +21081,7 @@ INVARIANT_START_WITHOUT = {
     "change-not-owed": "old-rest-not-owed",
     "old-name-not-owed": "old-rest-not-owed",
     "old-absence-not-owed": "old-rest-not-owed",
+    "old-xattrs-not-owed": "old-rest-not-owed",
     "store-not-owed": "store-not-owed",
     "store-to-a-known-one-not-owed": "old-attributes-not-owed",
     "attributes-old": "old-attributes-not-owed",

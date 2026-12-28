@@ -15,6 +15,7 @@
 #include "bedrock/fd.h"
 #include "bedrock/status.h"
 #include "dcfs/metadata_cache.h"
+#include "tools/parser_proof/cache_invariant.h"
 #include "tools/parser_proof/xattr_ghost.h"
 
 namespace dcfs {
@@ -132,6 +133,15 @@ struct XattrRequestGhost {
   bool refused = false;
   int replies = 0;
   int errnum = 0;
+
+  // Whether the harness tells the rest of the object too (AnyRowsOf): as it is,
+  // but for what `db` and the above say, and as a power cut may leave it.
+  bool has_rows = false;
+  ObjectState rows;
+  ObjectState on_disk;
+  // Whether what a power cut leaves says anything of either xattr.
+  bool on_disk_says_xattr = false;
+  bool on_disk_says_other = false;
 };
 // The stubs' own state is named proof_, which the module keeps (crux.bzl).
 extern XattrRequestGhost g_request __asm__("proof_xattr_request");
@@ -139,6 +149,24 @@ extern XattrRequestGhost g_request __asm__("proof_xattr_request");
 // What a stop or a power cut may find at any moment: nothing in the database
 // says other than what the backing filesystem has.
 void CheckWhatIsKnownIsTrue();
+
+// The object, with what the database says of it now.
+ObjectState TheObject();
+// Any state of its rows that has the invariant (cache_invariant.h) and what is
+// told of the object: the request finds no other.
+void AnyRowsOf(const ObjectState &object);
+// After the syscall, which may have changed the object: no part of that is on
+// the disk yet.
+void SyscallReturned();
+// A refresh records the attributes as they are: as current ones, unless the
+// kernel may store to the object with no request or it has no link.
+void RecordTheRefresh();
+// The invariant, as the request leaves the object or a kill finds it, and what
+// a power cut leaves.
+void CheckTheInvariant();
+// What is `noted` of a written file, for its last FORGET to compare with, has
+// no store before it that the row does not owe.
+void CheckWhatIsNoted(bool noted);
 
 // Whether the call `step`, which is made now, fails.
 bool Fails(Step step);
