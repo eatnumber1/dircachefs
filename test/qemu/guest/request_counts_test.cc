@@ -150,13 +150,12 @@ TEST_F(RequestCountsTest, StatOfADeepPath) {
                  {{"request.LOOKUP", kDeepComponents}});
 }
 
-// No READ: the kernel reads the backing file itself, by passthrough.
+// No READ: the kernel reads the backing file itself, by passthrough. And no
+// FLUSH: a close of a file on ext4 does nothing that can fail.
 TEST_F(RequestCountsTest, CatOfAFile) {
-  ExpectRequests({"/bin/cat", absl::StrCat(kMnt, "/cat.txt")},
-                 {{"request.FLUSH", 1},
-                  {"request.LOOKUP", 1},
-                  {"request.OPEN", 1},
-                  {"request.RELEASE", 1}});
+  ExpectRequests(
+      {"/bin/cat", absl::StrCat(kMnt, "/cat.txt")},
+      {{"request.LOOKUP", 1}, {"request.OPEN", 1}, {"request.RELEASE", 1}});
 }
 
 }  // namespace

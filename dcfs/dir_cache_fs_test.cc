@@ -9414,7 +9414,8 @@ TEST_F(DirCacheFSTest, CreateCarriesItsAppendFlag) {
 // A forged TMPFILE's mode and umask make the unnamed file's mode, and its
 // access mode counts the open as writing; the reply's open part carries the
 // handle and no open flag, and the passthrough one carries FOPEN_PASSTHROUGH
-// with the backing id, as a CREATE's.
+// with the backing id, as a CREATE's, and FOPEN_NOFLUSH unless a close can fail
+// (OnlyACloseThatCanTellAnErrorIsFlushed).
 TEST_F(DirCacheFSTest, TmpfileAndCreateRepliesCarryTheirOpenPart) {
   constexpr mode_t kUmask = S_IWGRP | S_IRWXO;
   constexpr mode_t kAllBits = S_IRWXU | S_IRWXG | S_IRWXO;
@@ -9428,25 +9429,67 @@ TEST_F(DirCacheFSTest, TmpfileAndCreateRepliesCarryTheirOpenPart) {
   struct Variant {
     std::string name;
     bool passthrough;
+    bool flushes_at_close;
     bool tmpfile;
+    int access;
+    uint32_t open_flags;
   };
-  Variant variants[] = {
-      {.name = "declined_create", .passthrough = false, .tmpfile = false},
-      {.name = "declined_tmpfile", .passthrough = false, .tmpfile = true},
-      {.name = "passthrough_create", .passthrough = true, .tmpfile = false},
-      {.name = "passthrough_tmpfile", .passthrough = true, .tmpfile = true}};
+  constexpr uint32_t kNoFlush = FOPEN_PASSTHROUGH | FOPEN_NOFLUSH;
+  Variant variants[] = {{.name = "declined_create",
+                         .passthrough = false,
+                         .flushes_at_close = false,
+                         .tmpfile = false,
+                         .access = O_RDWR,
+                         .open_flags = 0},
+                        {.name = "declined_tmpfile",
+                         .passthrough = false,
+                         .flushes_at_close = false,
+                         .tmpfile = true,
+                         .access = O_RDWR,
+                         .open_flags = 0},
+                        {.name = "passthrough_create",
+                         .passthrough = true,
+                         .flushes_at_close = false,
+                         .tmpfile = false,
+                         .access = O_RDWR,
+                         .open_flags = kNoFlush},
+                        {.name = "passthrough_tmpfile",
+                         .passthrough = true,
+                         .flushes_at_close = false,
+                         .tmpfile = true,
+                         .access = O_RDWR,
+                         .open_flags = kNoFlush},
+                        {.name = "nfs_create",
+                         .passthrough = true,
+                         .flushes_at_close = true,
+                         .tmpfile = false,
+                         .access = O_RDWR,
+                         .open_flags = FOPEN_PASSTHROUGH},
+                        {.name = "nfs_create_to_read",
+                         .passthrough = true,
+                         .flushes_at_close = true,
+                         .tmpfile = false,
+                         .access = O_RDONLY,
+                         .open_flags = kNoFlush},
+                        {.name = "nfs_tmpfile",
+                         .passthrough = true,
+                         .flushes_at_close = true,
+                         .tmpfile = true,
+                         .access = O_RDWR,
+                         .open_flags = FOPEN_PASSTHROUGH}};
   for (const Variant &v : variants) {
     SCOPED_TRACE(v.name);
     Passthrough().enabled = v.passthrough;
-    Created made = v.tmpfile ? Tmpfile(kRootInode, O_RDWR)
-                             : Create(kRootInode, v.name, O_RDWR | O_CREAT);
+    ctx_.filesystem.flushes_at_close = v.flushes_at_close;
+    Created made = v.tmpfile ? Tmpfile(kRootInode, v.access)
+                             : Create(kRootInode, v.name, v.access | O_CREAT);
     ASSERT_EQ(made.reply.error, 0);
     struct fuse_open_out open{};
     ASSERT_GE(made.reply.payload.size(),
               sizeof(struct fuse_entry_out) + sizeof(open));
     ReadBytes(made.reply.payload, open, sizeof(fuse_entry_out));
     EXPECT_EQ(open.fh, made.fh);
-    EXPECT_EQ(open.open_flags, v.passthrough ? FOPEN_PASSTHROUGH : 0u);
+    EXPECT_EQ(open.open_flags, v.open_flags);
     EXPECT_EQ(open.backing_id > 0, v.passthrough);
     EXPECT_EQ(Release(made.id, made.fh).error, 0);
   }
@@ -29933,6 +29976,60 @@ TEST_F(DirCacheFSTest, OpenRepliesWithTheGrantedBackingIdAndReleaseClosesIt) {
   EXPECT_THAT(Passthrough().closed, testing::IsEmpty());
   ASSERT_EQ(Release(f, second_fh).error, 0);
   EXPECT_THAT(Passthrough().closed, ElementsAre(id));
+}
+
+// The kernel sends no FLUSH of a passthrough open where Flush would do nothing:
+// of a reader's anywhere, and of a writer's where no close on the backing can
+// fail. A declined open's is always sent, for the pages the kernel holds.
+TEST_F(DirCacheFSTest, OnlyACloseThatCanTellAnErrorIsFlushed) {
+  WriteFile(Path("f"));
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  struct Variant {
+    std::string_view name;
+    bool passthrough;
+    bool flushes_at_close;
+    int flags;
+    uint32_t open_flags;
+  };
+  constexpr Variant kVariants[] = {
+      {.name = "declined",
+       .passthrough = false,
+       .flushes_at_close = false,
+       .flags = O_RDWR,
+       .open_flags = 0},
+      {.name = "reader",
+       .passthrough = true,
+       .flushes_at_close = false,
+       .flags = O_RDONLY,
+       .open_flags = FOPEN_PASSTHROUGH | FOPEN_NOFLUSH},
+      {.name = "writer",
+       .passthrough = true,
+       .flushes_at_close = false,
+       .flags = O_RDWR,
+       .open_flags = FOPEN_PASSTHROUGH | FOPEN_NOFLUSH},
+      {.name = "nfs_reader",
+       .passthrough = true,
+       .flushes_at_close = true,
+       .flags = O_RDONLY,
+       .open_flags = FOPEN_PASSTHROUGH | FOPEN_NOFLUSH},
+      {.name = "nfs_writer",
+       .passthrough = true,
+       .flushes_at_close = true,
+       .flags = O_RDWR,
+       .open_flags = FOPEN_PASSTHROUGH}};
+  for (const Variant &v : kVariants) {
+    SCOPED_TRACE(v.name);
+    Passthrough().enabled = v.passthrough;
+    ctx_.filesystem.flushes_at_close = v.flushes_at_close;
+    auto [opened, fh] = Open(f, v.flags);
+    ASSERT_EQ(opened.error, 0);
+    struct fuse_open_out out{};
+    ASSERT_GE(opened.payload.size(), sizeof(out));
+    ReadBytes(opened.payload, out);
+    EXPECT_EQ(out.open_flags, v.open_flags);
+    EXPECT_EQ(Release(f, fh).error, 0);
+  }
 }
 
 // While a file is open, each open of it is answered as the first was: with its

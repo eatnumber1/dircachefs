@@ -99,7 +99,8 @@ class CostCounter final : public ProtocolEvents {
   };
 
   // When it writes. kEveryRequest (a file a test named, read by guest
-  // scripts while the daemon runs): at each request's reply and its end.
+  // scripts while the daemon runs): at each request's reply and its end, and
+  // at the begin of one that finds no work left.
   // kDurablePoints (the daemon's own file in $DCFS_COUNTERS_DIR, which only
   // cost_report reads at the end of the guest): never per request, a report; a
   // killed daemon leaves the counts of its last durable point. Both write at
@@ -142,7 +143,8 @@ class CostCounter final : public ProtocolEvents {
   void DeadConnectionsGone(Context &ctx) override;
   // "work_left <0 or 1>": 1 from a request's begin until the work that follows
   // it is done, a whole sync point too, which goes on between requests
-  // (testutil barrier waits for the 0).
+  // (testutil barrier waits for the 0, and waithandles, which must not take
+  // the counts of before an OPEN that the program has its reply to).
   void DaemonWorked(Context &ctx, bool work_left) override;
   // DESTROY is no request: its backing calls (the reconciliation of the
   // written files) are written when it ends, for guest/destroy_test.cc. That is
