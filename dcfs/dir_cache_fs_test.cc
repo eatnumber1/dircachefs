@@ -9122,17 +9122,33 @@ TEST_F(ListingOfAGoneRowTest, TheNewObjectOfTheNameIsListed) {
   }
 }
 
-TEST_F(ListingOfAGoneRowTest, ANameThatIsGoneIsNotListed) {
+// The parameter is the size of the reply.
+class ListingOfAGoneNameTest
+    : public ListingOfAGoneRowTest,
+      public testing::WithParamInterface<bedrock::NamedInput<uint32_t>> {
+ public:
+  using ListingOfAGoneRowTest::kOneName;
+  using ListingOfAGoneRowTest::kRoomyListingBuffer;
+};
+
+// No proof, and none tried: no harness of tools/parser_proof runs the code of
+// a listing. The one of the dispatch has a stub in its place.
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(ListingOfAGoneNameTest, IsWithoutTheName) {
   ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("d/b"), 0), IsOk());
-  EXPECT_THAT(ListWhole(kRoomyListingBuffer),
+  EXPECT_THAT(ListWhole(GetParam().input),
               IsOkAndHolds(UnorderedElementsAre(".", "..", "a", "c")));
 }
 
-TEST_F(ListingOfAGoneRowTest, AFirstNameThatIsGoneIsNotTheEnd) {
-  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("d/b"), 0), IsOk());
-  EXPECT_THAT(ListWhole(kOneName),
-              IsOkAndHolds(UnorderedElementsAre(".", "..", "a", "c")));
-}
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, ListingOfAGoneNameTest,
+    testing::Values(
+        bedrock::NamedInput<uint32_t>{
+            "AmidAReply", ListingOfAGoneNameTest::kRoomyListingBuffer},
+        bedrock::NamedInput<uint32_t>{"FirstInAReply",
+                                      ListingOfAGoneNameTest::kOneName}),
+    bedrock::CaseName());
 
 // No name leads to a directory's own entry, so there the error stays.
 TEST_F(ListingOfAGoneRowTest, ADirectoryThatIsGoneIsNoListing) {
@@ -11435,6 +11451,7 @@ class CrashIteration : public FaultIteration {
     if (std::fflush(stdout) != 0) return false;
     const ::testing::TestInfo *info =
         ::testing::UnitTest::GetInstance()->current_test_info();
+    ExpectTraceIsRead(info->test_suite_name(), info->file());
     recorder_ = std::make_unique<TraceRecorder>(
         stdout_fd_.get(),
         absl::StrCat(info->test_suite_name(), ".", info->name()));
