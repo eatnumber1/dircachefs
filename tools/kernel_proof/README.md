@@ -13,11 +13,12 @@ So there are two proofs, which meet at the stand-in and share no module:
   its system call wrappers and the stand-in, so the module is under dcfs's own
   licence.
 
-The stand-ins (`credential_calls.*`, `name_calls.*` and `sync_calls.*`) are
-under either licence (russ, 2026-12-26: "Let's prove the stand-ins like you
-suggest, dual-license those as GPL and polyform, and then prove dcfs against the
-stand-ins"). They include nothing else of the repository, and nothing of Abseil,
-so that the first proof has no code that the GPL does not go with.
+The stand-ins (`credential_calls.*`, `name_calls.*`, `sync_calls.*` and
+`xattr_calls.*`) are under either licence (russ, 2026-12-26: "Let's prove the
+stand-ins like you suggest, dual-license those as GPL and polyform, and then
+prove dcfs against the stand-ins"). They include nothing else of the repository,
+and nothing of Abseil, so that the first proof has no code that the GPL does not
+go with.
 
 `linked_licences_kernel_test` here and `linked_licences_of_proofs_dcfs_test` in
 `tools/parser_proof` read the source files linked into every module of their
@@ -61,6 +62,14 @@ owed after the call, and that an answer of 0 means that every step was done.
 proof of dcfs uses these stand-ins yet: `durable_stubs.cc` in
 `tools/parser_proof/proof_only` still has rules of its own.
 
+The calls on extended attributes: `getxattr`, `setxattr`, `removexattr` and
+`listxattr`, on the same releases. The stand-ins say who may read and change a
+name of each namespace, on which objects, which sizes and names are refused, and
+the order in which the kernel looks. What a file system then does with an xattr
+is the glue's, after the manual pages, and not proved.
+`harness_xattr_calls.cc` says what is proved, and `xattrs.bzl` has the runs. No
+proof of dcfs uses these stand-ins yet either.
+
 ## How the kernel's code is read
 
 `kernel_bitcode.bzl` unpacks the kernel.org release, lays LKL's architecture
@@ -77,11 +86,17 @@ locks for one thread, and a mount that can be written. A pointer that is an
 errno (`ERR_PTR`) is a pointer into an array that no file defines: compared with
 the errnos one by one, as numbers, it took crux-llvm more than 15 GB.
 
+The calls on extended attributes (`xattrs.bzl`, `xattr_glue.c`) end at the
+permission bits, at the mount and at the file system's handlers, each of which
+may refuse.
+
 The calls that write out (`syncs.bzl`, `sync_glue.c`) end at the writing of a
 file's pages, of an inode and of the disk: each such step may fail with any
-error. crux-llvm joins their paths again after each branch
-(`--path-strategy=always-merge`). Then a condition of the harness that is a
-branch costs more than the whole call, so it has none.
+error.
+
+For these two crux-llvm joins the paths again after each branch
+(`--path-strategy=always-merge`). For the calls that write out, a condition of
+the harness that is a branch costs more than the whole call, so it has none.
 
 A variable that no source here defines stays without a value, and crux-llvm ends
 with an error where the kernel reads it. So nothing is taken to be 0 that is
@@ -90,9 +105,9 @@ not. The memory that the allocator gives holds any bytes.
 ## Adding a call
 
 1. Add its source to `CREDENTIAL_SOURCES` in `kernel_bitcode.bzl` or to
-   `_SOURCES` in `names.bzl` or `syncs.bzl`, and its entry to the glue. A name
-   that the link does not find is one that the proof reaches and nobody defines:
-   crux-llvm says which.
+   `_SOURCES` in `names.bzl`, `syncs.bzl` or `xattrs.bzl`, and its entry to the
+   glue. A name that the link does not find is one that the proof reaches and
+   nobody defines: crux-llvm says which.
 2. Write the stand-in, with the kernel's function named above it, add the call
    to the harness, and plant a break of each of its rules in `BUILD.bazel`.
 3. Use the stand-in in a proof of dcfs through a stub of the C library's
