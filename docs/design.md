@@ -1933,9 +1933,8 @@ Code must not contain complexity for the coroutine design. [details](/docs/rules
 
 One thread means one request at a time, so a request blocked in a backing
 syscall blocks the daemon, and with it every request behind it, a read of
-cached state included. Step 11.6 measured it with FIFREEZE
-(`guest/fault_freeze.sh`, `//test/qemu:fault_freeze_test`, ext4, xfs and
-btrfs alike):
+cached state included. `guest/fault_freeze_test.cc` measures it with FIFREEZE,
+on ext4, xfs and btrfs alike:
 
 - **Nothing held:** a frozen filesystem refuses writes only. A request dcfs
   answers from its cache or by reading the backing filesystem (stat, readdir
@@ -2557,9 +2556,8 @@ which a real read never does (alternative 4 of the note). A stamp that the cache
 cannot record is given by one more read of the object on the serving mount
 (`StampOnSource`), which the backing filesystem stamps by its own rule; the row
 says the old time until its attributes are read again. The fault tests'
-"served equals backing" comparisons therefore leave directories' and
-symlinks' access times out, and only those (`guest/lib.sh`'s `snapshot
-DIR atime`).
+"served equals backing" comparisons (`CompareTrees` of `guest/guest.h`) leave
+access times out; `atime_test` and `power_cut_pairs_test` compare files'.
 
 ### mmap after close (held-fd workaround)
 

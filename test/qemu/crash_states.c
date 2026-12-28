@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 */
 /*
  * crash_states - the crash states of the cache database's disk, for
- * guest/sqlite_durability.sh (plan step 12.14): reads a dm-log-writes log,
+ * guest/sqlite_durability_test.cc (plan step 12.14): reads a dm-log-writes log,
  * writes a chosen subset of its entries to a device, and reads, cuts and
  * forges SQLite WAL files and fingerprints the database a WAL recovers to.
  *
@@ -95,8 +95,7 @@
  *       beside it, as dcfs's next start would), requires PRAGMA
  *       integrity_check to say "ok", checkpoints every recovered frame into
  *       <db> (PRAGMA wal_checkpoint(TRUNCATE)) and closes it: the file's
- *       bytes are then the recovered database, page for page, and its
- *       md5sum the state's fingerprint.
+ *       bytes are then the recovered database, page for page.
  *
  * WAL recovery as SQLite does it: the 32-byte header is valid if its magic
  * is 0x377f0682 or 0x377f0683 (the low bit set: checksums over big-endian

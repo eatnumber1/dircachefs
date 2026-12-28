@@ -75,42 +75,6 @@ dmesg_oom_lines() {
 		head -n 10 | sed 's/^/MEM-OOM: /'
 }
 
-# snapshot DIR [atime]: one line per entry under DIR (lost+found left out),
-# sorted: "<path> <type> <size> <mode> <links>" and, for a regular file, the
-# md5sum of its contents. What two trees must agree on to be the same tree:
-# dcfs's served one and the backing filesystem's (guest/fault_freeze.sh,
-# guest/fault_recover.sh).
-#
-# With "atime" (step 23.8), also every entry's access time to the nanosecond,
-# except a directory's or a symlink's: dcfs serves files' from the backing
-# filesystem, and stamps directories' and symlinks' in its own database only
-# (README "Limitations"), so those are the only two left out of "served
-# equals backing". The files are read with O_NOATIME (testutil catnoatime,
-# which busybox cannot do), so that the snapshot moves no access time: not
-# the backing tree's, not the served tree's through dcfs (which passes the
-# flag to the backing file), and so the two snapshots, and a snapshot taken
-# after a power cut and the one before it, compare whatever the clock or
-# relatime does. (Reads that moved atimes made the comparison depend on the
-# guest clock: a second boot's clock can be behind the ctime of files the
-# first boot made, and relatime then moves the atime at every read, step
-# 26.21.) The other columns come first, before any read: a read through dcfs
-# reopens the file and so re-reads its attributes, which would hide an
-# out-of-band change the comparison's self-checks make.
-snapshot() {
-	(cd "$1" && find . -path ./lost+found -prune -o -print | sort |
-		while IFS= read -r sn_p; do
-			sn_line=$(stat -c '%n %F %s %a %h' "$sn_p" 2>&1) || sn_line="$sn_p stat failed: $sn_line"
-			sn_md5=""
-			if [ -f "$sn_p" ] && [ ! -L "$sn_p" ]; then
-				sn_md5=" $("${TESTUTIL:-/bin/testutil}" catnoatime "$sn_p" 2>&1 | md5sum | cut -d' ' -f1)"
-			fi
-			if [ "$2" = atime ] && [ ! -L "$sn_p" ] && [ ! -d "$sn_p" ]; then
-				sn_line="$sn_line atime=$(stat -c %x "$sn_p" 2>&1)"
-			fi
-			echo "$sn_line$sn_md5"
-		done)
-}
-
 # The commands the guest scripts run, as busybox applets of the
 # initramfs (/bin/busybox), checked whenever a script sources this file
 # there. The
@@ -125,22 +89,6 @@ if [ -x /bin/busybox ]; then
 	# shellcheck disable=SC2086 # one word per command
 	require_commands $GUEST_COMMANDS
 fi
-
-# disabled NAME REASON CHECK [ARGS...]: a check that fails for a reason
-# outside dcfs (a kernel limitation) and is kept, googletest-style, so the
-# day it starts passing shows in the log. Runs CHECK ARGS (exit status 0:
-# pass; its output is the detail) and reports "TEST DISABLED_NAME DISABLED
-# (REASON)" either way, never failing the run, then its would-be verdict on
-# the next line: "would PASS" or "would FAIL (detail)".
-disabled() {
-	d_name=$1
-	d_reason=$2
-	shift 2
-	d_verdict="would FAIL"
-	d_detail=$("$@" 2>&1) && d_verdict="would PASS"
-	echo "TEST DISABLED_$d_name DISABLED ($d_reason)"
-	echo "  $d_verdict${d_detail:+ ($d_detail)}"
-}
 
 is_mounted() { grep -q " $1 " /proc/mounts; }
 
@@ -262,7 +210,7 @@ drop_caches() {
 
 # quiesce_backing: drains any backing-filesystem work the PREVIOUS mutation
 # left running in the background before a zero-backing-reads baseline is
-# taken. (Moved here from rename.sh; every zero-reads baseline uses it via
+# taken. (Every zero-reads baseline uses it via
 # drop_caches_quiesced, review L12.)
 #
 # xfs defers the on-disk half of removing an inode (freeing its extents and
@@ -338,30 +286,6 @@ daemon_wakeups() {
 # (`|| exit 1`) instead of comparing 0 with 0.
 daemon_fd_count() { ls -l "/proc/${1:-$DAEMON_PID}/fd" |
 	grep -v -e "> ${DCFS_COUNTERS_FILE:-/-}\(.tmp\)\?$" | grep -c ' -> '; }
-
-# wait_exit PID...: blocks until each process has exited, on its pidfd
-# (testutil waitexit; a process that is gone already counts): an event, not a
-# poll, and no timeout of its own: a hung daemon is bounded by the test's
-# timeout (Bazel's, and run-qemu.sh's allowance from it), which says "hung" and
-# never "slow". Works for a process that is not a child, which `wait` cannot:
-# a daemon that failed to start or was killed, which umount.fuse.dcfs cannot
-# wait for.
-wait_exit() {
-	[ "$#" -eq 0 ] || testutil waitexit "$@"
-}
-
-# cell NAME CMD: runs CMD (sh -c) with a limit of $CELL_LIMIT seconds (30) as
-# a hang guard, not a verdict on time: sets CELL_OUT (its output) and CELL_RC
-# (its status), and FAILs NAME, returning 1, when CMD did not return in time.
-# The limit is timeout's: busybox's exits 143 (TERM) on expiry, coreutils'
-# 124, and no command of a cell ends by TERM or 124 of its own accord.
-cell() {
-	CELL_OUT=$(timeout "${CELL_LIMIT:-30}" sh -c "$2" 2>&1)
-	CELL_RC=$?
-	case $CELL_RC in
-	124 | 143) fail "$1" "did not return (rc $CELL_RC)"; return 1 ;;
-	esac
-}
 
 # quiesce_daemon PID: waits (up to 10s) until the daemon has had no wakeup
 # for 0.3s. drop_caches makes the kernel send a FORGET for every cached inode

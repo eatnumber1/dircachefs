@@ -29,7 +29,7 @@ written, independently. For the database that is the model's abstraction
 (`formal/README.md`, "Abstractions"): a normal commit may be lost, a
 `kSync` commit that returned may not, and the commits that survive are a
 prefix. `sqlite_durability_test` checks it on ext4, xfs and btrfs (step
-12.14, `test/qemu/guest/sqlite_durability.sh`) for one WAL generation
+12.14, `test/qemu/guest/sqlite_durability_test.cc`) for one WAL generation
 after a forced restart, its frames overwriting old ones in place, with no
 checkpoint, restart or WAL growth during it: the cache disk under
 dm-log-writes, every FLUSH prefix of the log after the start, write

@@ -13,31 +13,10 @@ COVERAGE_BUILD = own("@bedrock//tools/build_settings:coverage_build")
 
 # The binaries of the shared e2e initramfs that are our code, beside the daemon
 # (guest_filesystem.bzl).
-_E2E_OBJECTS = [
+E2E_COVERAGE_OBJECTS = [
     own("//tools/base:fhtest"),
     own("//tools/base:testutil"),
 ]
-
-# The rare helpers (guest_helpers.bzl) that coverage measures, by name.
-_RARE_HELPER_OBJECTS = {
-    "dcfs_bench": own("//bench:dcfs_bench"),
-}
-
-def e2e_coverage_objects(helpers):
-    """The measured binaries, beside the daemon, of a script guest.
-
-    Args:
-        helpers: the guest's rare helpers (guest_helpers.bzl). A guest holds no
-            other, so it can cover no line of one that is left out here.
-
-    Returns:
-        Their labels.
-    """
-    return _E2E_OBJECTS + [
-        _RARE_HELPER_OBJECTS[helper]
-        for helper in helpers
-        if helper in _RARE_HELPER_OBJECTS
-    ]
 
 _TOOLS = [
     own("//test/qemu:cov_collect"),

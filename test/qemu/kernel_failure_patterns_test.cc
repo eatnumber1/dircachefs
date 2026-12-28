@@ -2,8 +2,8 @@
 // The kernel's warning lines in both of the forms kernel/panic.c's __warn
 // prints (Linux 6.12.122 and 7.3.9), against the places that name them:
 // run-qemu.sh's KERNEL_FAIL_RE and KERNEL_OOPS_ONLY, pressure_probe_test's
-// copy of the first, the btrfs_destroy_inode patterns of guest/fault_recover.sh
-// and tools/kernel_bugs/btrfs_failed_inode_read/reproduce.sh, and the C++
+// copy of the first, the btrfs_destroy_inode pattern of
+// tools/kernel_bugs/btrfs_failed_inode_read/reproduce.sh, and the C++
 // StartsWithKernelWarning that kernel_oops and uml_verdict use. The patterns
 // are read from the files, so a change to one that this test does not see
 // fails it.
@@ -187,8 +187,7 @@ TEST_F(KernelFailurePatternsTest,
     }
   }
   for (std::string_view file :
-       {"test/qemu/guest/fault_recover.sh",
-        "tools/kernel_bugs/btrfs_failed_inode_read/reproduce.sh"}) {
+       {"tools/kernel_bugs/btrfs_failed_inode_read/reproduce.sh"}) {
     std::string text = ReadRepoFile(file);
     int searches = 0;
     for (std::string_view line : absl::StrSplit(text, '\n')) {

@@ -19,23 +19,6 @@ namespace {
 
 using ::testing::ElementsAre;
 
-TEST(ExpectedSkipsArgsTest, AMatrixTargetCarriesItsOwnFileSystemsNamesSorted) {
-  std::string ext4 = TestEnvironmentValue("ARGS_EXT4");
-  EXPECT_TRUE(absl::StrContains(ext4,
-                                "--expected-skips=?error-reads-setattr,"
-                                "?error-reads-setxattr,"
-                                "fsynced-then-error-reads-data-fsync-fails,"
-                                "?fsynced-then-error-reads-setattr,"
-                                "?fsynced-then-error-reads-setxattr"))
-      << ext4;
-}
-
-TEST(ExpectedSkipsArgsTest, AnotherFileSystemHasItsOwnNotThatOne) {
-  std::string xfs = TestEnvironmentValue("ARGS_XFS");
-  EXPECT_TRUE(absl::StrContains(xfs, "--expected-skips=\"")) << xfs;
-  EXPECT_FALSE(absl::StrContains(xfs, "error-reads-setattr")) << xfs;
-}
-
 // The label of the select() branch that holds `needle`: the last `Label("...")`
 // before it.
 std::string LabelOf(const std::string &args, const std::string &needle) {

@@ -104,8 +104,8 @@ TEST(GuestMarginTest, TheKernelIsTheSeriesTheOverheadsWereMeasuredOn) {
          "(guest_margin.h)";
 }
 
-// The rows of a qemu_test guest and of a tla_trace_test one, as the
-// parsing of their rules' arguments finds them.
+// The rows of two qemu_test guests, one with scripts of its own and one with
+// RAM disks, as the parsing of their rule's arguments finds them.
 TEST(GuestMarginTest, TheTableHasTheRowsOfPinnedGuests) {
   std::string table = ReadFile(TestEnvironmentValue("GUEST_MARGIN_TABLE"));
   std::vector<std::string_view> lines = absl::StrSplit(table, '\n');

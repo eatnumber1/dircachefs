@@ -385,7 +385,7 @@ R3(p) ==
     /\ UnchangedBacking /\ UNCHANGED <<servedWrong, stamp>>
 
 \* Phase 3's transaction fails after the rename's syscall (a full cache
-\* disk; audit-races F7, rename.sh's phase3-failure-still-succeeds):
+\* disk; audit-races F7, enospc_cache_test's rename):
 \* nothing is committed, the names and the attributes stay unknown,
 \* Mutation::End, and the reply (0). Phase3CanFail enables it, and a
 \* create's (FCRecFailed, CRecFailed), an unlink's and an attribute

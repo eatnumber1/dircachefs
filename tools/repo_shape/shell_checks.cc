@@ -34,9 +34,10 @@ constexpr Rule kCppOverShell("docs/rules/style/cpp-over-shell.md");
 constexpr Rule kThinGlue("docs/rules/style/new-guest-script-thin-glue.md");
 
 // The scripts of the guest that no test names: the library, the guest's init,
-// and the two that init and the systemd guest's unit run.
-constexpr std::array<std::string_view, 4> kNotTests = {
-    "lib.sh", "init", "systemd_install.sh", "systemd_run.sh"};
+// the library of init's, and the two that init and the systemd guest's unit
+// run.
+constexpr std::array<std::string_view, 5> kNotTests = {
+    "lib.sh", "init", "ramdisk_lib.sh", "systemd_install.sh", "systemd_run.sh"};
 
 // Markdown shows a shebang as documentation, and the notes that are data quote
 // one.
