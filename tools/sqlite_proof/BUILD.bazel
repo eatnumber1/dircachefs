@@ -219,6 +219,7 @@ cc_library(
         "@absl//absl/algorithm:container",
         "@absl//absl/base:nullability",
         "@absl//absl/status",
+        "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
         "@absl//absl/time",
         "@bedrock//bedrock:span_of",
@@ -889,6 +890,114 @@ snapshot_proof(
         "ends",
     ],
 )
+
+_AFTER_ITS_END = """if (!InTransaction()) {
+    status.Update(InternalErrorBuilder()"""
+
+_RESETS_EACH = """sqlite3_reset(stmt);
+  }"""
+
+_ENDS_IT = "undo_failed_ = RollBack(/*depth=*/0);"
+
+_BODY_IS_OVER = """absl::Status status = body();
+  --savepoint_depth_;
+  if (!InTransaction()) {"""
+
+# The setup has made a read transaction, which has to be OK, before this
+# connection changes its first row.
+_AFTER_THE_SETUP = "(sqlite3_total_changes(db_) > 0)"
+
+[
+    snapshot_proof(
+        name = name,
+        defines = defines,
+        memory_mb = 8000,
+        plants = [
+            (plant, what, "@bedrock//bedrock:sqlite.cc", old, new)
+            for plant, what, old, new in plants
+        ],
+        source = "proof_only/harness_read_transaction.cc",
+        vacuity = vacuity,
+        deps = [
+            "@absl//absl/status:status_macros",
+            "@sqlite//:sqlite3",
+        ],
+    )
+    for name, defines, vacuity, plants in [
+        (
+            "read_transaction_fails",
+            [],
+            [
+                "accept",
+                "refuse",
+                "ends",
+            ],
+            [
+                (
+                    "the_end_not_seen",
+                    "ok-though-it-ended",
+                    _AFTER_ITS_END,
+                    "if (savepoint_depth_ > 99) {\n    status.Update(InternalErrorBuilder()",
+                ),
+                (
+                    "not_out_of_it",
+                    "not-again",
+                    _BODY_IS_OVER,
+                    _BODY_IS_OVER.replace("--", "if (status.ok()) --"),
+                ),
+                (
+                    "a_read_is_a_write",
+                    "an-error-with-no-failure",
+                    "== SQLITE_TXN_WRITE",
+                    ">= SQLITE_TXN_WRITE - " + _AFTER_THE_SETUP,
+                ),
+                (
+                    "a_statement_left",
+                    "a-statement-in-the-middle",
+                    _RESETS_EACH,
+                    "}",
+                ),
+            ],
+        ),
+        (
+            "read_transaction_fails_eio",
+            ["WITH_EIO"],
+            [
+                "accept",
+                "refuse",
+            ],
+            [],
+        ),
+        (
+            "read_transaction_writes",
+            ["A_BODY_WRITES"],
+            [
+                "accept",
+                "refuse",
+            ],
+            [
+                (
+                    "a_write_is_ok",
+                    "ok-though-it-wrote",
+                    "== SQLITE_TXN_WRITE",
+                    "== -2",
+                ),
+                (
+                    "never_ended",
+                    "left-open",
+                    _ENDS_IT,
+                    "if (status.ok()) " + _ENDS_IT,
+                ),
+                (
+                    "a_write_kept",
+                    "as-it-was",
+                    _ENDS_IT,
+                    """undo_failed_ = Run("COMMIT");""",
+                ),
+            ],
+        ),
+    ]
+]
 
 _REQUIRE = """RETURN_IF_ERROR(RequireInode(ctx, id));
     ctx.events->InodeForgetting(ctx, id);"""

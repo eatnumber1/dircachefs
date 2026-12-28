@@ -268,6 +268,8 @@ _FOUND_LATER = [
     "mark_unseen_store_plant_as_a_mutation",
     "mark_written_held_copied_plant_the_copy_left",
     "mark_written_held_plant_a_copy_made",
+    "read_transaction_fails_plant_a_read_is_a_write",
+    "read_transaction_fails_plant_not_out_of_it",
     "set_negative_cached_plant_another_name_forgotten",
     "set_negative_fails_plant_an_error_of_its_own",
     "set_negative_fails_plant_another_name_forgotten",

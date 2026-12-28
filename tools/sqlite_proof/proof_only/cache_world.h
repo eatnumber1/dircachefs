@@ -189,6 +189,10 @@ inline constexpr std::string_view kSqlOfARowThatIs =
     "INSERT INTO inodes (id, backing_ino, backing_gen, fuse_gen, attrs_valid)"
     " VALUES (1, 1, 1, 1, 0)";
 
+// Steps a statement that reads the rows of the inodes to the first one, the
+// root's, and leaves it there. The setup prepares it in BehindWorld().
+absl::Status ReadFirstOfRows(Context &ctx);
+
 // The world of the setup, for `main`.
 Context &World();
 
