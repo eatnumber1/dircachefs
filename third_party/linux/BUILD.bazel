@@ -1,15 +1,15 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
+load("@bedrock//tools:style_checks.bzl", "style_findings_here")
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
 load("//test/env:kernel.bzl", "KERNEL_RELEASES")
 load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
 load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
+load("//tools:tree_files.bzl", "tree_files")
 load(":kernel_fragment.bzl", "kernel_fragment")
 load(":linux.bzl", "uml_kernel")
 load(":qemu_kernel.bzl", "qemu_kernel")
 load(":refusals_test.bzl", "linux_refusals_test_suite")
-load("@bedrock//tools:style_checks.bzl", "style_findings_here")
-load("//tools:tree_files.bzl", "tree_files")
 
 tree_files()
 
@@ -84,13 +84,13 @@ uml_kernel(
 # kernel.org release of each series. Nothing uses them yet.
 qemu_kernel(
     name = "qemu_6_18",
+    boot_test = "qemu_boot_test_6_18",
     exceptions = ["qemu/required_exceptions.txt"],
     provides = [
         "qemu/provides.txt",
         "qemu/provides_6_18.txt",
         "qemu/provides_nfs.txt",
     ],
-    boot_test = "qemu_boot_test_6_18",
     release = KERNEL_RELEASES["6_18"],
     tarball = "@linux_6_18_tarball//file",
     visibility = ["//visibility:public"],
@@ -100,6 +100,7 @@ qemu_kernel(
 # without the needs of qemu/provides_nfs.txt.
 qemu_kernel(
     name = "qemu_6_18_no_nfs",
+    boot_test = "qemu_boot_test_6_18_no_nfs",
     exceptions = [
         "qemu/required_exceptions.txt",
         "qemu/required_exceptions_no_nfs.txt",
@@ -109,7 +110,6 @@ qemu_kernel(
         "qemu/provides_6_18.txt",
         "qemu/provides_no_nfs.txt",
     ],
-    boot_test = "qemu_boot_test_6_18_no_nfs",
     release = KERNEL_RELEASES["6_18"],
     tarball = "@linux_6_18_tarball//file",
     visibility = ["//visibility:public"],
@@ -120,6 +120,7 @@ qemu_kernel(
 # other guest's kernel carries them.
 qemu_kernel(
     name = "qemu_6_18_failslab",
+    boot_test = "qemu_boot_test_6_18_failslab",
     exceptions = ["qemu/required_exceptions.txt"],
     provides = [
         "qemu/provides.txt",
@@ -127,7 +128,6 @@ qemu_kernel(
         "qemu/provides_nfs.txt",
         "qemu/provides_failslab.txt",
     ],
-    boot_test = "qemu_boot_test_6_18_failslab",
     release = KERNEL_RELEASES["6_18"],
     tarball = "@linux_6_18_tarball//file",
     visibility = ["//visibility:public"],
@@ -138,6 +138,7 @@ qemu_kernel(
 # so that no other guest's kernel carries it.
 qemu_kernel(
     name = "qemu_6_18_shrinker",
+    boot_test = "qemu_boot_test_6_18_shrinker",
     exceptions = ["qemu/required_exceptions.txt"],
     provides = [
         "qemu/provides.txt",
@@ -145,7 +146,6 @@ qemu_kernel(
         "qemu/provides_nfs.txt",
         "qemu/provides_shrinker_debug.txt",
     ],
-    boot_test = "qemu_boot_test_6_18_shrinker",
     release = KERNEL_RELEASES["6_18"],
     tarball = "@linux_6_18_tarball//file",
     visibility = ["//visibility:public"],
@@ -153,6 +153,7 @@ qemu_kernel(
 
 qemu_kernel(
     name = "qemu_6_12_shrinker",
+    boot_test = "qemu_boot_test_6_12_shrinker",
     exceptions = [
         "qemu/required_exceptions.txt",
         "qemu/required_exceptions_6_12.txt",
@@ -162,7 +163,6 @@ qemu_kernel(
         "qemu/provides_nfs.txt",
         "qemu/provides_shrinker_debug.txt",
     ],
-    boot_test = "qemu_boot_test_6_12_shrinker",
     release = KERNEL_RELEASES["6_12"],
     tarball = "@linux_6_12_tarball//file",
     visibility = ["//visibility:public"],
@@ -170,18 +170,18 @@ qemu_kernel(
 
 qemu_kernel(
     name = "qemu_latest_shrinker",
+    boot_test = "qemu_boot_test_latest_shrinker",
     exceptions = [
         "qemu/required_exceptions.txt",
         "qemu/required_exceptions_latest.txt",
     ],
+    gone = "qemu/gone_latest.txt",
     provides = [
         "qemu/provides.txt",
         "qemu/provides_6_18.txt",
         "qemu/provides_nfs.txt",
         "qemu/provides_shrinker_debug.txt",
     ],
-    boot_test = "qemu_boot_test_latest_shrinker",
-    gone = "qemu/gone_latest.txt",
     release = KERNEL_RELEASES["latest"],
     tarball = "@linux_latest_tarball//file",
     visibility = ["//visibility:public"],
@@ -189,6 +189,7 @@ qemu_kernel(
 
 qemu_kernel(
     name = "qemu_6_12",
+    boot_test = "qemu_boot_test_6_12",
     exceptions = [
         "qemu/required_exceptions.txt",
         "qemu/required_exceptions_6_12.txt",
@@ -197,7 +198,6 @@ qemu_kernel(
         "qemu/provides.txt",
         "qemu/provides_nfs.txt",
     ],
-    boot_test = "qemu_boot_test_6_12",
     release = KERNEL_RELEASES["6_12"],
     tarball = "@linux_6_12_tarball//file",
     visibility = ["//visibility:public"],
@@ -207,17 +207,17 @@ qemu_kernel(
 # of qemu_6_18, whose kernel-version facts hold from 6.18 on.
 qemu_kernel(
     name = "qemu_latest",
+    boot_test = "qemu_boot_test_latest",
     exceptions = [
         "qemu/required_exceptions.txt",
         "qemu/required_exceptions_latest.txt",
     ],
+    gone = "qemu/gone_latest.txt",
     provides = [
         "qemu/provides.txt",
         "qemu/provides_6_18.txt",
         "qemu/provides_nfs.txt",
     ],
-    boot_test = "qemu_boot_test_latest",
-    gone = "qemu/gone_latest.txt",
     release = KERNEL_RELEASES["latest"],
     tarball = "@linux_latest_tarball//file",
     visibility = ["//visibility:public"],
@@ -239,23 +239,23 @@ cc_binary(
     testonly = 1,
     srcs = ["qemu_boot_init.cc"],
     features = ["fully_static_link"],
+    linkstatic = True,
     # The guest's one file must be static, which the asan runtime cannot be
     # ("undefined symbol: _DYNAMIC"): as its boot test, it is for the plain
     # builds.
     target_compatible_with = HOST_ONLY_COMPATIBLE,
-    linkstatic = True,
     deps = [
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
         "@bedrock//bedrock:span_of",
         "@bedrock//bedrock:status",
         "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock:syscalls_process",
         "@bedrock//bedrock/testonly:files",
         "@bedrock//bedrock/testonly:syscalls_extra",
-        "@absl//absl/status",
-        "@absl//absl/status:status_macros",
-        "@absl//absl/status:statusor",
-        "@absl//absl/strings",
-        "@absl//absl/strings:str_format",
     ],
 )
 
@@ -304,11 +304,6 @@ cc_library(
     hdrs = ["kernel_tree.h"],
     deps = [
         ":config_fragments",
-        "@bedrock//bedrock:environment",
-        "@bedrock//bedrock:status",
-        "@bedrock//bedrock:subprocess",
-        "@bedrock//bedrock:syscalls",
-        "@groundrules//weakens:process_runner",
         "@absl//absl/algorithm:container",
         "@absl//absl/base:no_destructor",
         "@absl//absl/container:btree",
@@ -318,6 +313,11 @@ cc_library(
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
+        "@bedrock//bedrock:environment",
+        "@bedrock//bedrock:status",
+        "@bedrock//bedrock:subprocess",
+        "@bedrock//bedrock:syscalls",
+        "@groundrules//weakens:process_runner",
         "@re2",
     ],
 )
@@ -332,11 +332,11 @@ cc_binary(
     ],
     deps = [
         ":kernel_tree",
-        "@bedrock//bedrock:span_of",
         "@absl//absl/base:nullability",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@absl//absl/strings:str_format",
+        "@bedrock//bedrock:span_of",
     ],
 )
 
@@ -359,14 +359,14 @@ cc_binary(
     srcs = ["fake_merge_config_main.cc"],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
-        "@bedrock//bedrock:span_of",
-        "@bedrock//bedrock:status",
         "//tools:script_test",
         "@absl//absl/base:nullability",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
+        "@bedrock//bedrock:span_of",
+        "@bedrock//bedrock:status",
     ],
 )
 
@@ -411,13 +411,13 @@ cc_test(
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
         ":kernel_tree",
-        "@bedrock//bedrock:syscalls",
-        "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "//tools:script_test",
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@bedrock//bedrock:syscalls",
+        "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
@@ -432,12 +432,12 @@ cc_library(
     # tools:test_needs_test reads the table with ParseTable too.
     visibility = ["//tools:__pkg__"],
     deps = [
-        "@bedrock//bedrock:status",
         "@absl//absl/container:btree",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@bedrock//bedrock:status",
     ],
 )
 
@@ -447,9 +447,6 @@ cc_binary(
     visibility = ["//visibility:public"],
     deps = [
         ":need_fragment_lib",
-        "@bedrock//bedrock:status",
-        "@bedrock//bedrock:subprocess",
-        "@bedrock//bedrock:syscalls",
         "@absl//absl/flags:flag",
         "@absl//absl/flags:parse",
         "@absl//absl/status",
@@ -457,6 +454,9 @@ cc_binary(
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
+        "@bedrock//bedrock:status",
+        "@bedrock//bedrock:subprocess",
+        "@bedrock//bedrock:syscalls",
     ],
 )
 
@@ -472,7 +472,10 @@ kernel_fragment(
 # baseline, and the options of two needs.
 kernel_fragment(
     name = "qemu_need_fragment_sample",
-    provides = ["module_loop", "module_xfs"],
+    provides = [
+        "module_loop",
+        "module_xfs",
+    ],
     runner = "qemu/runner.config",
 )
 
@@ -486,12 +489,12 @@ cc_test(
     env = {"NEED_FRAGMENT": "$(rootpath :need_fragment)"},
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
-        "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "//tools:script_test",
         "@absl//absl/algorithm:container",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "@googletest//:gtest_main",
     ],
 )
@@ -526,16 +529,16 @@ cc_test(
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
         ":need_fragment_lib",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@bedrock//bedrock:environment",
         "@bedrock//bedrock:status",
         "@bedrock//bedrock:subprocess",
         "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
-        "@bedrock//bedrock:environment",
-        "@absl//absl/container:flat_hash_map",
-        "@absl//absl/status",
-        "@absl//absl/status:statusor",
-        "@absl//absl/status:status_matchers",
-        "@absl//absl/strings",
         "@googletest//:gtest_main",
     ],
 )
@@ -546,9 +549,9 @@ cc_test(
     size = "small",
     timeout = "short",
     srcs = ["uml_toolenv_test.cc"],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
     data = [":uml_6_18_toolenv"],
     env = {"TOOLENV": "$(rootpath :uml_6_18_toolenv)"},
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
         "//tools:script_test",
         "@absl//absl/algorithm:container",
@@ -566,8 +569,8 @@ cc_binary(
     # static, which the asan runtime cannot be ("undefined symbol: _DYNAMIC"):
     # as its smoke test, it is for the plain builds.
     features = ["fully_static_link"],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
     linkstatic = True,
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
         "@absl//absl/strings:str_format",
     ],
@@ -582,8 +585,6 @@ cc_test(
     size = "medium",
     timeout = "moderate",
     srcs = ["uml_smoke_test.cc"],
-    # Sanitizer and coverage builds change the host test, not the kernel.
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
     data = [
         ":uml_6_18",
         ":uml_smoke_init",
@@ -598,12 +599,14 @@ cc_test(
         "UML_KERNEL": "$(rootpath :uml_6_18)",
         "UML_RELEASE": "6.18.68",
     },
+    # Sanitizer and coverage builds change the host test, not the kernel.
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
-        "@bedrock//bedrock:span_of",
-        "@bedrock//bedrock:syscalls_process",
         "//tools:script_test",
         "@absl//absl/container:btree",
         "@absl//absl/strings",
+        "@bedrock//bedrock:span_of",
+        "@bedrock//bedrock:syscalls_process",
         "@googletest//:gtest_main",
     ],
 )

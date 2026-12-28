@@ -15,8 +15,8 @@
 #     XFS-only ioctls fsstress issues fail on dcfs (it has no ioctl).
 #   - libattr: not needed (fsstress's xattr operations use <sys/xattr.h>).
 
-load("@dircachefs//third_party/xfstests:helpers.bzl", "XFSTESTS_AIO_DIO_REGRESS", "XFSTESTS_HELPERS")
 load("@dircachefs//test/qemu:guest_helper.bzl", "guest_helper_binary")
+load("@dircachefs//third_party/xfstests:helpers.bzl", "XFSTESTS_AIO_DIO_REGRESS", "XFSTESTS_HELPERS")
 load("@rules_cc//cc:defs.bzl", "cc_library")
 
 genrule(
@@ -79,11 +79,11 @@ cc_library(
         "src/vfs/*.h",
         "include/*.h",
     ]),
-    textual_hdrs = ["src/iopat.c"],  # included by the preallo_rw_pattern_* programs
     includes = [
         "include",
         "src",
     ],
+    textual_hdrs = ["src/iopat.c"],  # included by the preallo_rw_pattern_* programs
 )
 
 _COMMON_COPTS = [
@@ -112,7 +112,10 @@ _STATIC = select({
 # The asynchronous operations of fsstress and fsx (aread, awrite, afsync,
 # uring_*; fsx -A and -U): libaio and liburing from the Bazel registry,
 # linked statically into these test-only programs.
-_ASYNC_COPTS = ["-DAIO", "-DURING"]
+_ASYNC_COPTS = [
+    "-DAIO",
+    "-DURING",
+]
 
 _ASYNC_DEPS = [
     "@libaio//:aio",
@@ -199,11 +202,23 @@ cc_library(
 
 # Headers that the real <xfs/xfs.h> pulls in and our shim does not.
 _HELPER_COPTS = {
-    "punch-alternating": ["-include", "sys/vfs.h"],
-    "unwritten_mmap": ["-include", "errno.h"],
+    "punch-alternating": [
+        "-include",
+        "sys/vfs.h",
+    ],
+    "unwritten_mmap": [
+        "-include",
+        "errno.h",
+    ],
     "dbtest": ["-DHAVE_GDBM_NDBM_H=1"],
-    "preallo_rw_pattern_reader": ["-include", "stdio.h"],
-    "preallo_rw_pattern_writer": ["-include", "stdio.h"],
+    "preallo_rw_pattern_reader": [
+        "-include",
+        "stdio.h",
+    ],
+    "preallo_rw_pattern_writer": [
+        "-include",
+        "stdio.h",
+    ],
 }
 
 # dbtest links the static gdbm of the Debian -dev packages
@@ -226,7 +241,11 @@ _HELPER_ASYNC_DEPS = {
     srcs = ["src/%s.c" % name],
     copts = _COMMON_COPTS + _NO_SAN + ["-DHAVE_FALLOCATE"] + _HELPER_COPTS.get(name, []),
     features = _STATIC,
-    linkopts = ["-lm", "-lpthread", "-lrt"],
+    linkopts = [
+        "-lm",
+        "-lpthread",
+        "-lrt",
+    ],
     linkstatic = True,
     visibility = ["//visibility:public"],
     deps = [
@@ -268,7 +287,11 @@ guest_helper_binary(
     srcs = ["src/aio-dio-regress/%s.c" % name],
     copts = _COMMON_COPTS + _NO_SAN + ["-DHAVE_FALLOCATE"],
     features = _STATIC,
-    linkopts = ["-lm", "-lpthread", "-lrt"],
+    linkopts = [
+        "-lm",
+        "-lpthread",
+        "-lrt",
+    ],
     linkstatic = True,
     visibility = ["//visibility:public"],
     deps = [
@@ -286,7 +309,11 @@ guest_helper_binary(
     srcs = ["ltp/aio-stress.c"],
     copts = _COMMON_COPTS + _NO_SAN + _ASYNC_COPTS,
     features = _STATIC,
-    linkopts = ["-lm", "-lpthread", "-lrt"],
+    linkopts = [
+        "-lm",
+        "-lpthread",
+        "-lrt",
+    ],
     linkstatic = True,
     visibility = ["//visibility:public"],
     deps = [
@@ -346,7 +373,10 @@ filegroup(
     name = "helper_vfs_" + name,
     testonly = 1,
     srcs = ["src/vfs/%s" % src for src in srcs],
-    copts = _COMMON_COPTS + _NO_SAN + ["-include", "sys/sysmacros.h"],
+    copts = _COMMON_COPTS + _NO_SAN + [
+        "-include",
+        "sys/sysmacros.h",
+    ],
     features = _STATIC,
     linkopts = ["-lpthread"],
     linkstatic = True,

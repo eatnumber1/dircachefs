@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
+load("@bedrock//tools:style_checks.bzl", "style_findings_here")
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
 load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
 load("//tools:banned_symbols.bzl", "BANNED_SYMBOLS_COMPATIBLE")
-load("@bedrock//tools:style_checks.bzl", "style_findings_here")
 load("//tools:tree_files.bzl", "tree_files")
 load(":bundle.bzl", "release_bundle")
 
@@ -64,12 +64,7 @@ cc_binary(
     srcs = ["bundle_main.cc"],
     deps = [
         ":notices",
-        "@bedrock//bedrock:status",
-        "@bedrock//bedrock:subprocess",
-        "@bedrock//bedrock:syscalls",
         "//dcfs:version",
-        "@groundrules//weakens:process_runner",
-        "@bedrock//bedrock/testonly:files",
         "@absl//absl/container:btree",
         "@absl//absl/container:flat_hash_map",
         "@absl//absl/container:flat_hash_set",
@@ -82,6 +77,11 @@ cc_binary(
         "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@bedrock//bedrock:status",
+        "@bedrock//bedrock:subprocess",
+        "@bedrock//bedrock:syscalls",
+        "@bedrock//bedrock/testonly:files",
+        "@groundrules//weakens:process_runner",
     ],
 )
 
@@ -117,7 +117,7 @@ genrule(
         "--toolchain-files=$(location //tools/sbom:toolchain_files.txt)",
         "--out-dir=$(RULEDIR)/sboms >/dev/null",
     ]),
-    tools = ["//tools/sbom:sbom"],
+    tools = ["//tools/sbom"],
 )
 
 # The files of the notices' licence texts, by the names components.txt gives.
@@ -158,9 +158,9 @@ cc_test(
     srcs = ["notices_test.cc"],
     data = [
         "components.txt",
+        "sboms/shipped.cdx.json",
         "//dcfs:linked_deps",
         "//tools:licenses.json",
-        "sboms/shipped.cdx.json",
     ],
     env = {
         "COMPONENTS": "$(rootpath components.txt)",
@@ -170,12 +170,12 @@ cc_test(
     },
     deps = [
         ":notices",
-        "@bedrock//bedrock/testonly:files",
         "//tools:test_environment",
         "@absl//absl/container:flat_hash_map",
         "@absl//absl/container:flat_hash_set",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@bedrock//bedrock/testonly:files",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
@@ -202,18 +202,18 @@ cc_test(
     target_compatible_with = BANNED_SYMBOLS_COMPATIBLE,
     deps = [
         ":versions",
-        "@bedrock//bedrock:syscalls",
         "//dcfs:version",
-        "@bedrock//bedrock/testonly:files",
-        "@groundrules//weakens:command_runner",
-        "@groundrules//weakens:process_runner",
         "//tools:shipped_glibc",
         "//tools:test_environment",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@bedrock//bedrock:syscalls",
+        "@bedrock//bedrock/testonly:files",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
+        "@groundrules//weakens:command_runner",
+        "@groundrules//weakens:process_runner",
     ],
 )
 

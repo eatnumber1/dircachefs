@@ -1,11 +1,12 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
+load("@bedrock//tools:style_checks.bzl", "style_findings_here")
+
 # Proofs that the stand-ins which dcfs's proofs use for system calls do what
 # the kernel's own code does (README.md), on each kernel release the tests run
 # on, by crux-llvm.
 load("@rules_cc//cc:defs.bzl", "cc_library")
 load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
-load("@bedrock//tools:style_checks.bzl", "style_findings_here")
 load("//tools:tree_files.bzl", "tree_files")
 load("//tools/parser_proof:linked_licences.bzl", "linked_licences_tests")
 load(":kernel_bitcode.bzl", "kernel_bitcode")

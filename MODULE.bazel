@@ -1,7 +1,11 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-module(name = "dircachefs", version = "0.5.0")
+module(
+    name = "dircachefs",
+    version = "0.5.0",
+)
 
-bazel_dep(name = "abseil-cpp", version = "20260817.0", repo_name="absl")
+bazel_dep(name = "abseil-cpp", version = "20260817.0", repo_name = "absl")
+
 # bedrock (github.com/eatnumber1/bedrock): the wrappers of system calls and the
 # other libraries under dcfs/. It is in no registry.
 bazel_dep(name = "bedrock", version = "0.1.0")
@@ -40,7 +44,8 @@ git_override(
 )
 
 bazel_dep(name = "re2", version = "2025-11-05.bcr.1")
-bazel_dep(name = "sqlite3", version = "3.53.4", repo_name="sqlite")
+bazel_dep(name = "sqlite3", version = "3.53.4", repo_name = "sqlite")
+
 # libaio, and liburing below: linked only into the testonly xfstests programs of the
 # guest (third_party/xfstests/README.md).
 bazel_dep(name = "libaio", version = "0.3.113.bcr.2")
@@ -75,7 +80,6 @@ http_archive(
     url = "https://github.com/pjd/pjdfstest/archive/85a8aea9e685999ef0540392fd80535f873d7ff7.tar.gz",
 )
 
-
 # SQLite's own test suite (F279): the canonical source tree, from which the Tcl
 # test fixture is built (third_party/sqlite_src/README.md). sqlite.org publishes
 # no checksum for 3.53.4 (its download page lists only the current release), so
@@ -99,10 +103,10 @@ http_archive(
 http_archive(
     name = "tcl",
     build_file = "//third_party/tcl:BUILD.tcl",
+    integrity = "sha256-FPmvMrF2f/cYR3qPl0rQPDQ0EJfmtD9M5UZE7pdOJo4=",
     # compat/zlib is a Bazel package of its own upstream (a BUILD.bazel and a
     # MODULE.bazel of zlib's); it is compiled here as part of Tcl.
     patch_cmds = ["rm -f compat/zlib/BUILD.bazel compat/zlib/MODULE.bazel"],
-    integrity = "sha256-FPmvMrF2f/cYR3qPl0rQPDQ0EJfmtD9M5UZE7pdOJo4=",
     strip_prefix = "tcl8.6.18",
     url = "https://downloads.sourceforge.net/project/tcl/Tcl/8.6.18/tcl8.6.18-src.tar.gz",
 )
@@ -180,6 +184,7 @@ http_archive(
     strip_prefix = "pynfs-pynfs-0.5",
     url = "https://github.com/linux-nfs/pynfs/archive/refs/tags/pynfs-0.5.tar.gz",
 )
+
 # cthon04: the Connectathon NFS test suite, from its official GitHub mirror.
 # Its lock tests (lock/tlock.c) are built as test-only guest binaries and are
 # to replace the hand-written lock tests (planned; only tlock1 runs so far).
@@ -191,8 +196,6 @@ http_archive(
     strip_prefix = "cthon04-86a4501a6e1e415844dc632894a85a5253cc1505",
     url = "https://github.com/linux-nfs/cthon04/archive/86a4501a6e1e415844dc632894a85a5253cc1505.tar.gz",
 )
-
-
 
 # SipHash's reference implementation, for the names that dcfs gives removed
 # files on NFS (dcfs/sip_hash.h). The pin and the licence are
@@ -257,7 +260,10 @@ trixie = use_extension(
 trixie.sources_list(
     architectures = ["amd64"],
     components = ["main"],
-    suites = ["trixie", "trixie-updates"],
+    suites = [
+        "trixie",
+        "trixie-updates",
+    ],
     types = ["deb"],
     uris = ["https://snapshot.debian.org/archive/debian/20261006T082722Z"],
 )
@@ -295,10 +301,15 @@ trixie.install(
         "util-linux",
         "xfsprogs",
     ],
-    suites = ["trixie", "trixie-updates", "trixie-security"],
+    suites = [
+        "trixie",
+        "trixie-updates",
+        "trixie-security",
+    ],
 )
 trixie.install(
     dependency_set = "trixie_host",
+    include_transitive = False,
     packages = [
         "adduser",
         "base-passwd",
@@ -460,11 +471,15 @@ trixie.install(
         "zlib1g",
         "zlib1g-dev",
     ],
-    include_transitive = False,
-    suites = ["trixie", "trixie-updates", "trixie-security"],
+    suites = [
+        "trixie",
+        "trixie-updates",
+        "trixie-security",
+    ],
 )
 trixie.install(
     dependency_set = "trixie_guest",
+    include_transitive = False,
     packages = [
         "btrfs-progs",
         "busybox-static",
@@ -501,11 +516,15 @@ trixie.install(
         "xfsprogs",
         "zlib1g",
     ],
-    include_transitive = False,
-    suites = ["trixie", "trixie-updates", "trixie-security"],
+    suites = [
+        "trixie",
+        "trixie-updates",
+        "trixie-security",
+    ],
 )
 trixie.install(
     dependency_set = "trixie_xfstests",
+    include_transitive = False,
     packages = [
         "acct",
         "acl",
@@ -668,11 +687,15 @@ trixie.install(
         "xz-utils",
         "zlib1g",
     ],
-    include_transitive = False,
-    suites = ["trixie", "trixie-updates", "trixie-security"],
+    suites = [
+        "trixie",
+        "trixie-updates",
+        "trixie-security",
+    ],
 )
 trixie.install(
     dependency_set = "trixie_python",
+    include_transitive = False,
     packages = [
         "gcc-14-base",
         "libbz2-1.0",
@@ -696,14 +719,19 @@ trixie.install(
         "readline-common",
         "zlib1g",
     ],
-    include_transitive = False,
-    suites = ["trixie", "trixie-updates", "trixie-security"],
+    suites = [
+        "trixie",
+        "trixie-updates",
+        "trixie-security",
+    ],
 )
+
 # The libraries and headers that compile and link two xfstests programs
 # (src/t_immutable, src/dbtest) statically: nothing of this set is in a guest
 # image (third_party/xfstests/README.md).
 trixie.install(
     dependency_set = "trixie_xfstests_build",
+    include_transitive = False,
     packages = [
         "libacl1-dev",
         "libattr1-dev",
@@ -711,8 +739,11 @@ trixie.install(
         "libgdbm-dev",
         "uuid-dev",
     ],
-    include_transitive = False,
-    suites = ["trixie", "trixie-updates", "trixie-security"],
+    suites = [
+        "trixie",
+        "trixie-updates",
+        "trixie-security",
+    ],
 )
 use_repo(
     trixie,
@@ -727,6 +758,7 @@ use_repo(
 # rules_distroless's rule that recompresses a package's files names the zstd
 # toolchain in the repository of the package, so ours have to see it.
 bazel_dep(name = "bazel_lib", version = "3.1.0")
+
 bazel_lib_toolchains = use_extension("@bazel_lib//lib:extensions.bzl", "toolchains")
 use_repo(bazel_lib_toolchains, "zstd_toolchains")
 
@@ -903,7 +935,6 @@ python.toolchain(
     is_default = True,
     python_version = "3.12",
 )
-
 use_repo(python, "python_3_12_x86_64-unknown-linux-gnu")
 
 # The pinned, hermetic C/C++ toolchain of every build, host and exec

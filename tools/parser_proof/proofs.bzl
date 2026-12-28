@@ -10,11 +10,11 @@ that has one planted break, and a test that is green only if the tool finds
 it. A tool that stops finding things turns the canary red.
 """
 
-load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test")
 load("@bedrock//bedrock/proof:bitcode.bzl", "NOT_BUILT_NATIVELY", "bitcode", "replaced_names")
 load("@bedrock//bedrock/proof:crux.bzl", "crux_module", "crux_run", "heap_name")
 load("@bedrock//bedrock/proof:proved_test.bzl", "body_checks", "entry_of")
 load("@bedrock//bedrock/proof:verdict_test.bzl", "plant_source", "verdict_test")
+load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test")
 load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
 
 def _kept(what):

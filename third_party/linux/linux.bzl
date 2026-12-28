@@ -127,13 +127,59 @@ _UML_TOOLCHAIN = [
 # The tools the kernel build runs: each must resolve to a declared input of
 # the action (a path under external/), never to the executor image's.
 _USED = [
-    "ar", "as", "awk", "basename", "cat", "chmod", "clang", "cmp", "cp", "cut",
-    "date", "dirname", "echo", "env", "expr", "false", "find", "flex",
-    "getconf", "grep", "gzip", "head", "ld", "ln", "ls", "make", "mkdir",
-    "mktemp", "mv", "nm", "nproc", "objcopy", "patch", "perl", "printf",
+    "ar",
+    "as",
+    "awk",
+    "basename",
+    "cat",
+    "chmod",
+    "clang",
+    "cmp",
+    "cp",
+    "cut",
+    "date",
+    "dirname",
+    "echo",
+    "env",
+    "expr",
+    "false",
+    "find",
+    "flex",
+    "getconf",
+    "grep",
+    "gzip",
+    "head",
+    "ld",
+    "ln",
+    "ls",
+    "make",
+    "mkdir",
+    "mktemp",
+    "mv",
+    "nm",
+    "nproc",
+    "objcopy",
+    "patch",
+    "perl",
+    "printf",
     "readlink",
-    "rm", "rmdir", "sed", "sha1sum", "sort", "tail", "tar", "tee", "test",
-    "touch", "tr", "true", "uname", "uniq", "wc", "xargs", "xz",
+    "rm",
+    "rmdir",
+    "sed",
+    "sha1sum",
+    "sort",
+    "tail",
+    "tar",
+    "tee",
+    "test",
+    "touch",
+    "tr",
+    "true",
+    "uname",
+    "uniq",
+    "wc",
+    "xargs",
+    "xz",
 ]
 
 # The wrappers the actions' tools are (a wrapper is a `:NAME` target of the
@@ -160,8 +206,20 @@ _KBUILD_TOOLS = [t for t in _USED if t != "clang"] + ["bc", "bison", "m4"]
 # of ours (the repository's Python freeze does not apply), and nothing else
 # uses it: no guest tree, no other host tool, no UML kernel (still absent).
 _ABSENT = [
-    "bindgen", "c++", "cc", "g++", "git", "ld.bfd", "ld.gold", "objdump",
-    "pahole", "python3", "ranlib", "readelf", "rustc", "strip",
+    "bindgen",
+    "c++",
+    "cc",
+    "g++",
+    "git",
+    "ld.bfd",
+    "ld.gold",
+    "objdump",
+    "pahole",
+    "python3",
+    "ranlib",
+    "readelf",
+    "rustc",
+    "strip",
 ]
 
 def linux_kernel(
@@ -227,6 +285,7 @@ def linux_kernel(
         kbuild would make twice at once.
       visibility: of every target.
     """
+
     # What every action gets: its PATH reaches exactly the pinned clang's
     # directory and the kbuild wrappers.
     source = _source(tarball, kbuild)

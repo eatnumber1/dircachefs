@@ -1,5 +1,7 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
+load("@bedrock//tools:style_checks.bzl", "style_findings_here")
+
 # What the tests and the host tools stand on, and nothing that changes often:
 # the guest helpers (testutil, fhtest, waitexit and what testutil links), and
 # the library that reads the process environment. A package of its own, and
@@ -7,10 +9,9 @@
 # analyse anew every target of its package and every target above those, and
 # these are under 2,688 targets outside //tools (2026-12-24).
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library")
-load("//test/qemu:wrapper_calls.bzl", "wrapped_qemu_cc_test")
 load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
 load("//test/qemu:qemu_cc_test.bzl", "qemu_cc_test")
-load("@bedrock//tools:style_checks.bzl", "style_findings_here")
+load("//test/qemu:wrapper_calls.bzl", "wrapped_qemu_cc_test")
 load("//tools:tree_files.bzl", "tree_files")
 
 tree_files()
@@ -76,22 +77,21 @@ cc_library(
     hdrs = ["nfs_stock_trace.h"],
     visibility = ["//test/qemu:__pkg__"],
     deps = [
-        "@bedrock//bedrock:backing_syscalls",
-        "@bedrock//bedrock:status",
-        "@bedrock//bedrock:syscalls",
-        "@bedrock//bedrock/testonly:files",
         "@absl//absl/base:nullability",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
+        "@bedrock//bedrock:backing_syscalls",
+        "@bedrock//bedrock:status",
+        "@bedrock//bedrock:syscalls",
+        "@bedrock//bedrock/testonly:files",
     ],
 )
 
 wrapped_qemu_cc_test(
     name = "nfs_stock_trace_test",
-    wrappers = "suite",
     size = "small",
     srcs = ["nfs_stock_trace_test.cc"],
     # Test-local libc faults; ordinary calls still reach the guest kernel.
@@ -103,20 +103,21 @@ wrapped_qemu_cc_test(
         "-Wl,--wrap=write",
     ],
     modules = ["nfsv4"],
+    wrappers = "suite",
     deps = [
-        "@bedrock//bedrock/testonly:wrapper_calls",
         ":nfs_stock_trace",
-        "@bedrock//bedrock:backing_syscalls",
-        "@bedrock//bedrock:syscalls",
-        "@bedrock//bedrock:syscalls_process",
-        "@bedrock//bedrock/testonly:assert_ok_and_assign",
-        "@bedrock//bedrock/testonly:files",
         "@absl//absl/base:no_destructor",
         "@absl//absl/base:nullability",
         "@absl//absl/cleanup",
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
         "@absl//absl/strings",
+        "@bedrock//bedrock:backing_syscalls",
+        "@bedrock//bedrock:syscalls",
+        "@bedrock//bedrock:syscalls_process",
+        "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@bedrock//bedrock/testonly:files",
+        "@bedrock//bedrock/testonly:wrapper_calls",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
@@ -126,14 +127,14 @@ wrapped_qemu_cc_test(
 qemu_cc_test(
     name = "nfs_stock_trace_no_client_test",
     size = "small",
-    kernel = "//test/env:kernel_no_nfs",
     srcs = ["nfs_stock_trace_no_client_test.cc"],
+    kernel = "//test/env:kernel_no_nfs",
     deps = [
         ":nfs_stock_trace",
-        "@bedrock//bedrock:backing_syscalls",
-        "@bedrock//bedrock:syscalls",
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
+        "@bedrock//bedrock:backing_syscalls",
+        "@bedrock//bedrock:syscalls",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
@@ -143,12 +144,12 @@ cc_library(
     name = "progress",
     srcs = ["progress.cc"],
     hdrs = ["progress.h"],
+    visibility = ["//test/qemu:__pkg__"],
     deps = [
         "@absl//absl/base:nullability",
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
     ],
-    visibility = ["//test/qemu:__pkg__"],
 )
 
 cc_library(
@@ -157,7 +158,6 @@ cc_library(
     hdrs = ["testutil.h"],
     visibility = ["//test/qemu:__pkg__"],
 )
-
 
 # Our C++ here: //tools/repo_shape wants this group in every package with C++.
 filegroup(

@@ -21,6 +21,7 @@ git_override(
     commit = "5271a683a5f31cf1b51058a062e7583cd8178010",
     remote = "https://github.com/eatnumber1/bedrock.git",
 )
+
 bazel_dep(name = "groundrules")
 git_override(
     module_name = "groundrules",
@@ -44,6 +45,7 @@ git_override(
 # that the repository's come from. Nothing here builds them: they are here to
 # leave the repository's packages alone.
 bazel_dep(name = "rules_distroless", version = "0.9.4")
+
 apt = use_extension("@rules_distroless//apt:extensions.bzl", "apt")
 apt.sources_list(
     architectures = ["amd64"],

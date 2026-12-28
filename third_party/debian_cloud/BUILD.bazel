@@ -8,8 +8,8 @@ tree_files()
 # README.md; the download itself is the http_file in MODULE.bazel.
 alias(
     name = "image",
-    actual = "@debian_cloud_image//file",
     testonly = 1,
+    actual = "@debian_cloud_image//file",
     visibility = [
         "//test/qemu:__pkg__",
         "//third_party/debian:__pkg__",

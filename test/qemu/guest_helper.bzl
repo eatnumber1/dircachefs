@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """A third-party program that a guest image carries (see unsanitized.bzl)."""
 
-load("@rules_cc//cc:defs.bzl", "cc_binary")
 load("@dircachefs//test/qemu:unsanitized.bzl", "unsanitized")
+load("@rules_cc//cc:defs.bzl", "cc_binary")
 
 # A third-party program measures nothing of dcfs: under `bazel coverage` it is
 # built as in the plain build, without counters (.bazelrc's coverage_build takes

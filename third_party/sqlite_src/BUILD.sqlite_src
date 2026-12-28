@@ -5,8 +5,8 @@
 # This is not the SQLite dcfs links (that is @sqlite, the BCR amalgamation);
 # //third_party/sqlite_src:identity_test ties the two pins together.
 
-load("@dircachefs//third_party/sqlite_src:lists.bzl", "GENERATED_SRC", "SQLITE_SRC", "TESTFIXTURE_FLAGS", "TESTSRC")
 load("@dircachefs//test/qemu:guest_helper.bzl", "guest_helper_binary")
+load("@dircachefs//third_party/sqlite_src:lists.bzl", "GENERATED_SRC", "SQLITE_SRC", "TESTFIXTURE_FLAGS", "TESTSRC")
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library")
 
 exports_files(
@@ -79,10 +79,10 @@ genrule(
         ":lemon",
         ":mkkeywordhash",
         ":mksourceid",
+        "@dircachefs//third_party/sqlite_src:gen_sources",
         "@tcl//:library",
         "@tcl//:library/init.tcl",
         "@tcl//:tclsh",
-        "@dircachefs//third_party/sqlite_src:gen_sources",
     ],
 )
 
@@ -98,23 +98,23 @@ cc_library(
         "src/*.h",
         "ext/**/*.h",
     ]) + [
-        "sqlite3.h",
-        "sqlite3ext.h",
+        "fts5.h",
+        "keywordhash.h",
         "opcodes.h",
         "parse.h",
-        "keywordhash.h",
         "pragma.h",
-        "fts5.h",
+        "sqlite3.h",
+        "sqlite3ext.h",
         "sqlite_cfg.h",
     ],
     includes = [
         ".",
-        "src",
         "ext/fts3",
         "ext/icu",
         "ext/misc",
         "ext/rtree",
         "ext/session",
+        "src",
     ],
     textual_hdrs = glob(["ext/**/*.c"]),
 )
@@ -149,7 +149,7 @@ guest_helper_binary(
     visibility = ["//visibility:public"],
     deps = [
         ":headers",
-        "@tcl//:tcl",
+        "@tcl",
     ],
 )
 

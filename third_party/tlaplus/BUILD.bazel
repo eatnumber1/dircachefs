@@ -9,10 +9,8 @@ load(":testonly/tlc_classes_test.bzl", "tlc_classes_test")
 # The resource classes' tags, workers and heap limit, and an unknown class
 # failing.
 
-tlc_classes_test(name = "tlc_classes_test")
-
-# Every refusal of tlc_test (F1618).
-tlc_refusals_test_suite(name = "refusals_test")
+load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
+load("//tools:tree_files.bzl", "tree_files")
 
 # Phase 12.2: trace validation (formal/Trace.tla) reads traces with the
 # CommunityModules' Json module (@tla_community_modules). TLC loads the
@@ -26,8 +24,11 @@ load(
     "tlc_overrides_jar",
     "tlc_run_classes",
 )
-load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
-load("//tools:tree_files.bzl", "tree_files")
+
+tlc_classes_test(name = "tlc_classes_test")
+
+# Every refusal of tlc_test (F1618).
+tlc_refusals_test_suite(name = "refusals_test")
 
 tree_files()
 
