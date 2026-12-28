@@ -155,6 +155,7 @@ def qemu_kernel(
             "//tools:script_test",
             "@absl//absl/algorithm:container",
             "@absl//absl/strings",
+            "@googletest//:gtest",
             "@googletest//:gtest_main",
         ],
     )
@@ -188,6 +189,7 @@ def qemu_kernel(
             "@absl//absl/status:status_matchers",
             "@absl//absl/status:statusor",
             "@absl//absl/strings",
+            "@googletest//:gtest",
             "@googletest//:gtest_main",
         ],
     )
@@ -223,6 +225,7 @@ def qemu_kernel(
             "@absl//absl/strings",
             "@absl//absl/strings:str_format",
             "@absl//absl/time",
+            "@googletest//:gtest",
             "@googletest//:gtest_main",
         ],
     )

@@ -169,6 +169,7 @@ def guest_margin_test(name, floor_mb, pins):
             "@absl//absl/status:statusor",
             "@absl//absl/strings",
             "@absl//absl/strings:str_format",
+            "@googletest//:gtest",
             "@googletest//:gtest_main",
         ],
     )

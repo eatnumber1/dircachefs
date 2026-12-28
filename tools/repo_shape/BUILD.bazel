@@ -11,8 +11,6 @@ load("//tools:tree_files.bzl", "tree_files")
 
 tree_files()
 
-package(features = ["layering_check"])
-
 # The list of the shared rules, for what reads them beside the files of dcfs.
 _SHARED_RULES = {"SHARED_RULES": "$(rootpath //tools:groundrules_tree)"}
 

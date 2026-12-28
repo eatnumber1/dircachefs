@@ -15,10 +15,6 @@ load("//tools:tree_files.bzl", "tree_files")
 
 tree_files()
 
-# A target of this package includes only headers of its direct deps
-# (layering_check).
-package(features = ["layering_check"])
-
 # File-handle test client (name_to_handle_at / open_by_handle_at /
 # FS_IOC_GETVERSION), in the guest image for a session by hand; the tests have
 # ExportedHandle (test/qemu/guest/exported_handle.h).

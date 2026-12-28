@@ -68,6 +68,7 @@ cc_test(
         "@absl//absl/status:status_matchers",
         "@absl//absl/strings",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -153,6 +154,7 @@ cc_test(
         "@absl//absl/status:status_matchers",
         "@absl//absl/strings",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -225,6 +227,7 @@ cc_test(
     deps = [
         "//tools:script_test",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )

@@ -421,6 +421,8 @@ fusewire+//fusewire/testonly:raw_fuse
 //test/qemu:unbound_subvolume_idle_test_bin
 //dcfs:dir_cache_fs_fault_syscall_before_phase1_test_bin
 //test/qemu:xattr_errors_test_bin
+//test/qemu:xattr_limits_test_ext4_bin
+//test/qemu:xattr_limits_test_xfs_bin
 //test/qemu:xfs_acl_names_test_bin
 //dcfs:dir_cache_fs_test_bin
 //dcfs:dir_cache_fs_wrappers_test_bin

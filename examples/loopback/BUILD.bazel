@@ -23,8 +23,6 @@ load(":filesystem.bzl", "LOOPBACK")
 
 tree_files()
 
-package(features = ["layering_check"])
-
 # testonly: an example to read and to test, which no dcfs package ships.
 cc_binary(
     name = "loopback",
