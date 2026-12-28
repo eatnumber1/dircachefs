@@ -6,7 +6,7 @@
 
 #include <version>
 
-#if !defined(__clang__) || __clang_major__ != 22
+#if !defined(__clang__) || __clang_major__ != 23
 #error "not the pinned clang"
 #endif
 #ifndef _LIBCPP_VERSION

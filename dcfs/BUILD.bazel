@@ -18,10 +18,6 @@ load("//tools/warnings:flags_test.bzl", "flags_test")
 
 tree_files()
 
-# A target of this package names every library whose header its .cc files
-# include (layering_check): the feature is on for the package.
-package(features = ["layering_check"])
-
 # Shared by :main, :main_static (the QEMU-initramfs copy, see below),
 # :main_static_traced and :main_static_checked so their dependency lists
 # can't drift apart. Every binary adds exactly one definition of
@@ -172,6 +168,7 @@ cc_library(
     hdrs = ["protocol_events.h"],
     visibility = [
         "//dcfs/testonly:__pkg__",
+        "//test/qemu:__pkg__",
         "//tools/parser_proof:__pkg__",
     ],
     deps = [
@@ -1218,6 +1215,7 @@ cc_library(
     visibility = [
         "//dcfs/testonly:__pkg__",
         "//test/qemu:__pkg__",
+        "//tools/parser_proof:__pkg__",
     ],
     deps = [
         "@absl//absl/status:statusor",
@@ -2241,6 +2239,7 @@ cc_library(
         "//dcfs/testonly:__pkg__",
         "//test/qemu:__pkg__",
         "//tools/parser_proof:__pkg__",
+        "//tools/sqlite_proof:__pkg__",
     ],
     deps = [
         ":mount_fds",
@@ -2261,6 +2260,8 @@ cc_library(
     visibility = [
         "//dcfs/testonly:__pkg__",
         "//test/qemu:__pkg__",
+        "//tools/parser_proof:__pkg__",
+        "//tools/sqlite_proof:__pkg__",
     ],
     deps = [
         ":file_handle",

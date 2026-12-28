@@ -12,12 +12,7 @@ load("//tools:tree_files.bzl", "tree_files")
 
 tree_files()
 
-# A target of this package names every library whose header its .cc files
-# include (layering_check): the feature is on for the package.
-package(
-    default_testonly = 1,
-    features = ["layering_check"],
-)
+package(default_testonly = 1)
 
 # The order in which a cache connection writes the rows a mutation's phase 1
 # writes (dirty, xattrs and inodes), read from temp triggers

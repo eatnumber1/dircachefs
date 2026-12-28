@@ -9,11 +9,6 @@ load(":bundle.bzl", "release_bundle")
 
 tree_files()
 
-# A target of this package includes only headers of its direct deps
-# (layering_check): the feature is on for the package, so that it cannot slide
-# back while other packages wait.
-package(features = ["layering_check"])
-
 # What a dcfs release publishes, made by one target (docs/licenses.md, "The
 # release bundle"): //tools/release:bundle is a directory holding the stripped
 # optimized binary, THIRD_PARTY_NOTICES.md (generated, with the licence

@@ -37,6 +37,7 @@ it is measured as before. In every other build the setting is already off,
 so the transition leaves their configuration unchanged.
 """
 
+load("@bedrock//tools:exported_headers.bzl", "exported_headers")
 load("@rules_cc//cc/common:cc_info.bzl", "CcInfo")
 
 _SETTINGS = {
@@ -65,7 +66,7 @@ def _llvm_library_impl(ctx):
     dep = ctx.attr.dep[0]
     return [dep[CcInfo], DefaultInfo(files = dep[DefaultInfo].files)]
 
-llvm_library = rule(
+_llvm_library = rule(
     implementation = _llvm_library_impl,
     attrs = {
         "dep": attr.label(
@@ -80,3 +81,29 @@ llvm_library = rule(
     doc = "The cc library `dep` of @llvm-project, without zlib, zstd or libpfm.",
     provides = [CcInfo],
 )
+
+def llvm_library(name, dep, visibility, **kwargs):
+    """The cc library `dep` of @llvm-project, without zlib, zstd or libpfm.
+
+    LLVM's own libraries have no headers of their own, and a target may include
+    only those of its dependencies (layering_check), so this one has them.
+
+    Args:
+        name: the library's name.
+        dep: the label of LLVM's library.
+        visibility: the library's.
+        **kwargs: more attributes of the library (`tags`, for one).
+    """
+    _llvm_library(
+        name = name + "_without_headers",
+        dep = dep,
+        visibility = ["//visibility:private"],
+        **kwargs
+    )
+    exported_headers(
+        name = name,
+        dep = ":" + name + "_without_headers",
+        headers = ["include/llvm/"] + (["include/clang/"] if "//clang:" in dep else []),
+        visibility = visibility,
+        **kwargs
+    )
