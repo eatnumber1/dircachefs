@@ -40,6 +40,8 @@ namespace {
 // verdict lines than the thirty it shows (kVerdictLines of history_gate.cc).
 constexpr int kLongLog = 40;
 constexpr int kManyVerdicts = 35;
+// More lines than the ten it shows of a failure's message (kMessageLines).
+constexpr int kLongMessage = 12;
 // bash(1), "Exit Status": 128 plus the signal that ended the gate.
 constexpr int kSighupExit = 129;
 constexpr int kSigintExit = 130;
@@ -764,6 +766,45 @@ TEST_F(HistoryGateTest, AFailingTestsFailingVerdictLinesAreShownBeforeItsTail) {
   EXPECT_LT(verdicts, tail);
   EXPECT_EQ(Count(run.out, "TEST generic/001 FAIL"), 1u)
       << "a repeat was shown again, or the tail reached the early line";
+}
+
+// What failed is said by the lines under googletest's `FILE:LINE: Failure`, and
+// no verdict line has them.
+TEST_F(HistoryGateTest, AFailingTestsFirstMessagesAreShownBeforeItsVerdicts) {
+  Branch("clean", base_);
+  Change("docs", [&] { Append("README.md", "more\n"); });
+  std::string log =
+      "[ RUN      ] A.B\n\x1b[31mx/a_test.cc:9: Failure\x1b[0m\n"
+      "Expected: (n) > (0), actual: 0 vs 0\n\nstep\n";
+  for (std::string_view line : {"10", "11", "12", "13"}) {
+    absl::StrAppend(&log, "x/a_test.cc:", line, ": Failure\n");
+    for (int i = 0; i < kLongMessage; ++i) {
+      absl::StrAppend(&log, "line ", i, " of ", line, "\n");
+    }
+    absl::StrAppend(&log, "\n");
+  }
+  absl::StrAppend(&log, "[  FAILED  ] A.B (3 ms)\n");
+  for (int line = 0; line < kLongLog; ++line) {
+    absl::StrAppend(&log, "step ", line, "\n");
+  }
+  Result run = Gate({base_, "HEAD"}, {{"TREE_FAIL", "//tools:x_test"},
+                                      {"TREE_STATUS", "3"},
+                                      {"FAKE_TEST_LOG", log}});
+  EXPECT_EQ(run.code, 1) << run.out;
+  size_t messages = run.out.find(
+      "the first failures in the log of //tools:x_test:\n"
+      "  x/a_test.cc:9: Failure\n"
+      "  Expected: (n) > (0), actual: 0 vs 0\n"
+      "  x/a_test.cc:10: Failure\n"
+      "  line 0 of 10\n");
+  EXPECT_NE(messages, std::string::npos) << run.out;
+  EXPECT_LT(messages, run.out.find("the failing verdict lines of the log of"));
+  // A long message is cut short, and so is a long list of them.
+  EXPECT_THAT(run.out, HasSubstr("  line 8 of 10\n  ...\n"
+                                 "  x/a_test.cc:11: Failure\n"));
+  EXPECT_THAT(run.out, Not(HasSubstr("line 9 of 10")));
+  EXPECT_THAT(run.out, HasSubstr("  ... and 2 more\n"));
+  EXPECT_THAT(run.out, Not(HasSubstr("x/a_test.cc:12")));
 }
 
 TEST_F(HistoryGateTest,

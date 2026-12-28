@@ -554,19 +554,20 @@ int ServedFromCache(const TestsCounted &counts) {
 }
 
 // What the output of a run has of the log of the failed test `target`: its
-// failing verdict lines, and the last lines of the log.
+// first failures' messages, its failing verdict lines, and its last lines.
 void ShowFailureLog(const std::string &target, const std::string &output) {
-  std::vector<std::string> verdicts = dcfs::FailingVerdicts(target, output);
-  if (!verdicts.empty()) {
-    Warn(absl::StrCat("history gate: the failing verdict lines of the log of ",
-                      target, ":"));
-    for (const std::string &line : verdicts) Warn(absl::StrCat("  ", line));
-  }
-  std::vector<std::string> tail = dcfs::LogTail(target, output);
-  if (tail.empty()) return;
-  Warn(
-      absl::StrCat("history gate: the last lines of the log of ", target, ":"));
-  for (const std::string &line : tail) Warn(absl::StrCat("  ", line));
+  auto show = [](const std::string &title,
+                 const std::vector<std::string> &lines) {
+    if (lines.empty()) return;
+    Warn(absl::StrCat("history gate: ", title, ":"));
+    for (const std::string &line : lines) Warn(absl::StrCat("  ", line));
+  };
+  show(absl::StrCat("the first failures in the log of ", target),
+       dcfs::FailureMessages(target, output));
+  show(absl::StrCat("the failing verdict lines of the log of ", target),
+       dcfs::FailingVerdicts(target, output));
+  show(absl::StrCat("the last lines of the log of ", target),
+       dcfs::LogTail(target, output));
 }
 
 // Whether a `--nobuild` run (the analysis of the tree under coverage, or a
