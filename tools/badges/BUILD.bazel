@@ -77,16 +77,6 @@ cc_test(
     ],
 )
 
-# Our C++ here: //tools/repo_shape wants this group in every package with C++.
-filegroup(
-    name = "all_cxx_sources",
-    srcs = glob([
-        "*.cc",
-        "*.h",
-    ]),
-    visibility = ["//tools:__pkg__"],
-)
-
 # Every test of the package: a root of //tools:test_graph (tools/test_roots.bzl).
 test_suite(
     name = "every_test",

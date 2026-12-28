@@ -114,7 +114,6 @@ std::vector<CheckResult> DeclaredFileChecks(const SourceTree &tree) {
        .refusals = RepositoryRulesReproducible(tree)},
       {.name = "rule_links", .refusals = RuleLinks(tree)},
       {.name = "rule_waits", .refusals = RuleWaits(tree)},
-      {.name = "scan_covers_cxx", .refusals = ScanCoversCxx(tree)},
       {.name = "shell_absent_defaults", .refusals = ShellAbsentDefaults(tree)},
       {.name = "shrink_only_markers", .refusals = ShrinkOnlyMarkers(tree)},
       {.name = "spdx_licenses", .refusals = SpdxLicenses(tree)},

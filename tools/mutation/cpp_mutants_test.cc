@@ -404,12 +404,10 @@ TEST(CppOperatorTest, EachIsFoundByItsName) {
 }
 
 // A source that builds clean with every warning, which the fixture does not.
-// The `#` stands apart, else //tools:approved_macros_test reads our macro.
 class DropBranchBuildTest : public ::testing::Test {
  protected:
   static constexpr std::string_view kSource =
-      "#"
-      R"src(define PICK(x) (x)
+      R"src(#define PICK(x) (x)
 namespace dcfs {
 struct Handle { explicit operator bool() const; };
 Handle OpenHandle(int a);

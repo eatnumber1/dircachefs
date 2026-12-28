@@ -208,19 +208,19 @@ CheckOptions:
   readability-identifier-naming.ClassConstantCase: CamelCase
   readability-identifier-naming.ClassConstantPrefix: k
   # Macros take the DCFS_ prefix and UPPER_CASE. The ignore regex below holds
-  # the header-guard pattern (a real guard ends in _H_; the scan of
-  # //tools:approved_macros_test checks that a name ending in _H_ is a guard
-  # in structure, so no other macro hides behind the pattern) and, generated
+  # the header-guard pattern (a real guard ends in _H_; bedrock-macro-definition
+  # reports a name of that shape that is no guard, so no other macro hides
+  # behind the pattern) and, generated
   # from tools/approved_macros.txt, every exempt and third_party name (the
   # Google-internal mirrors, the private helpers that end in an underscore,
   # names russ chose such as CONCAT, libraries' names).
   readability-identifier-naming.MacroDefinitionPrefix: DCFS_
   readability-identifier-naming.MacroDefinitionCase: UPPER_CASE
-  readability-identifier-naming.MacroDefinitionIgnoredRegexp: '^(CHECK|F|LOG|RETURN_IF_ERROR|[A-Z][A-Z0-9_]*_H_)$'
+  readability-identifier-naming.MacroDefinitionIgnoredRegexp: '^(F|[A-Z][A-Z0-9_]*_H_)$'
   # Macros are discouraged (docs/style.md 1.2, rule-macros-discouraged). Two
-  # independent checks. The approval policy is the source scan of
-  # //tools:approved_macros_test against tools/approved_macros.txt: it sees
-  # every macro, which this check does not (it reports only function-like,
+  # independent checks. The approval policy is bedrock-macro-definition
+  # (tools/tidy_plugin), whose findings tools/style/verdict.cc compares with
+  # tools/approved_macros.txt: it sees every macro, which this check does not (it reports only function-like,
   # variadic and all-literal macros). This check is kept for what it says, a
   # macro that another language feature could express (russ, 2026-10-19: it
   # "likely should go un-exempted, as it's calling out macros that can be

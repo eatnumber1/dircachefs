@@ -174,6 +174,7 @@ licence file was read there.
 |---|---|---|---|---|
 | LLVM release (clang, lld, clang-tidy, llvm-nm, ...) | 23.1.8 (`LLVM-23.1.8-Linux-X64.tar.xz`) | Apache-2.0 WITH LLVM-exception | the headers carry the SPDX line (section 1); no LICENSE.TXT in the tarball | build tool; the runtime parts it supplies are in section 1 |
 | Toolchain runtime libraries (the `runtime_debs` of bedrock's toolchain, a set of its own, not the trixie rootfs packages of section 4 although the names coincide: libgcc-s1 and libstdc++6 14.2.0-19 of gcc-14, libgmp10 and zlib1g) | as in `tools/sbom/toolchain_files.txt` | **unverified**: these debs are not read (libgcc-s1 and libstdc++6 have no `copyright` file of their own; GCC's runtime is GPL-3.0-or-later WITH GCC-exception-3.1 upstream, not read here) | | shared libraries the pinned clang needs to run: build tool only, never linked into dcfs |
+| libstdc++'s headers (the `plugin_api_debs` of bedrock's toolchain: libstdc++-14-dev 14.2.0-19 of gcc-14) | as in `tools/sbom/toolchain_files.txt` | **unverified**: the deb is not read (GCC's runtime is GPL-3.0-or-later WITH GCC-exception-3.1 upstream, not read here) | | compiles bedrock's clang-tidy plugin (`tools/tidy_plugin`), which only the lint loads: never in a program of ours |
 | Python | 3.12 (python-build-standalone, via rules_python) | PSF-2.0 | `lib/python3.12/LICENSE.txt` ("A. HISTORY OF THE SOFTWARE", the PSF licence); the libraries bundled into the standalone build are **unverified** | build tool and the tests' Python (standard library only: every `import` in `*.py` is the standard library) |
 | JDK (`remotejdk21_linux`) | Azul Zulu 21.0.9+10 (`release`: `IMPLEMENTOR="Azul Systems, Inc."`) | GPL-2.0 WITH Classpath-exception | `legal/java.base/LICENSE` (GPL v2), `ASSEMBLY_EXCEPTION`, `ADDITIONAL_LICENSE_INFO` | runs TLC only; never distributed |
 | bazel_lib tool binaries (uutils coreutils, zstd, bsdtar) | per bazel_lib | uutils coreutils MIT (`coreutils/LICENSE`, "Copyright (c) uutils developers"); zstd and bsdtar **unverified** (the fetched directories hold the binary only) | | build tools |
@@ -390,7 +391,8 @@ What changed since bookworm (the 150 `.deb`s the bookworm audit counted,
 
 The toolchain's `runtime_debs` (`tools/sbom/toolchain_files.txt`: gcc-14's
 libgcc-s1 and libstdc++6 14.2.0-19, libgmp10 and zlib1g) are bedrock's pins;
-section 3 describes them and they stay unread.
+section 3 describes them and they stay unread. So does its
+`plugin_api_debs`, gcc-14's libstdc++-14-dev 14.2.0-19.
 
 Debian trixie sets for the test environments (F1338 S1: `trixie_host`,
 `trixie_guest`, `trixie_xfstests`; nothing uses them until S5 and S7). Their

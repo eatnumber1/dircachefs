@@ -12,7 +12,6 @@ the BUILD files, the matchers and `tools/repo_shape.py`, not from a run.
 | Compiler warnings, `-Weverything -Werror` (`.bazelrc`) | every C and C++ file we compile | external repositories |
 | `//tools:format_test` | every C++ file of the tree (`TREE_CPP_FILES`, held against `git ls-files`) | carried copies (`tools/carried_copies.txt`) |
 | clang-tidy and the matchers, `//tools:style_checks_test` | every `.cc` and `.h` of a package that calls `style_findings_here()` | the packages of the next table; every `.c` file; code under some local defines (below) |
-| `//tools:approved_macros_test` | `dcfs/`, `bench/`, `tools/`, `test/qemu/` (`repo_shape:scan_covers_cxx`) | the matchers' fixtures; `third_party/` |
 | `repo_shape:waiting_loops` | every `.c`, `.cc` and `.h` of the tree | unmodified carried copies |
 | `repo_shape:no_test_only_comments` | `dcfs/` and `bench/`, no tests | the rule is about production code |
 | `//tools:banned_symbols_test` | `//dcfs:main` and the libraries it links | every other program (below) |
