@@ -39,6 +39,9 @@ struct ProbeShape {
   // Whether a connection of an earlier run may have it open.
   bool dead_held = false;
   Side side = Side::kOutside;
+  // Of a directory that is not listed: whether the cache had a name in it,
+  // which StartRun made unknown with the rest.
+  bool known_name = false;
 };
 
 struct ProbeRow {
@@ -49,9 +52,8 @@ struct ProbeRow {
   bool listing_whole = false;
 };
 
-// A name in a listing of the root that StartRun made unknown: none, or one that
-// a probe can read or not. (That listing may have to be read again, and then
-// the name is not asked for.)
+// A name in the root that StartRun made unknown: none, or one that a probe can
+// read or not. (The root may be listed or not.)
 enum class LostName : uint8_t { kNone, kReadable, kUnreadable };
 
 inline constexpr size_t kProbeRows = 2;
@@ -59,10 +61,11 @@ inline constexpr std::array<InodeId, kProbeRows> kProbeIds = {3, 7};
 
 struct ProbeDatabase {
   std::array<ProbeRow, kProbeRows> rows;
-  // Whether the lost name is still unknown, in a listing that is complete.
+  // Whether the lost name is still unknown, and whether it is in a listing that
+  // is complete.
   bool lost_name = false;
   bool lost_name_listed = false;
-  // Whether that could not be read: then the name may be asked for.
+  // Whether that could not be read: then it is asked for as if it were.
   bool lost_name_doubted = false;
 };
 
@@ -80,6 +83,9 @@ struct ProbeAsked {
   bool attrs = false;
   bool xattrs = false;
   bool listing = false;
+  // Its known name (ProbeShape::known_name), or it could not be told that it
+  // has one.
+  bool name = false;
 };
 
 struct ProbeGhost {

@@ -3701,6 +3701,7 @@ TEST_F(DirCacheFSTest, ReaddirplusListsWhatWasCompleteWhenChecked) {
   WriteFile(Path("d/y"));
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
+  ASSERT_THAT(PopulateDirectory(ctx_, d), IsOk());
   ASSERT_OK_AND_ASSIGN(InodeId x, Id("x", d));
   ASSERT_THAT(IsDirComplete(ctx_, d), IsOkAndHolds(true));
   ASSERT_THAT(MarkAttrsUnknown(ctx_, d), IsOk());
@@ -3726,6 +3727,7 @@ TEST_F(DirCacheFSTest, ReaddirListsWhatWasCompleteWhenChecked) {
   WriteFile(Path("d/y"));
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
+  ASSERT_THAT(PopulateDirectory(ctx_, d), IsOk());
   ASSERT_OK_AND_ASSIGN(InodeId x, Id("x", d));
   ASSERT_THAT(IsDirComplete(ctx_, d), IsOkAndHolds(true));
   ASSERT_THAT(MarkUnknown(ctx_, kRootInode, std::vector<std::string>{"d"}),
@@ -3985,7 +3987,8 @@ class NoRefusalTest : public DirCacheFSTest {
     ino_ = InoOf(Path("d/a"));
     Start();
     ASSERT_OK_AND_ASSIGN(d_, Id("d"));
-    ASSERT_OK_AND_ASSIGN(a_, Id("a", d_));  // Populates d.
+    ASSERT_THAT(PopulateDirectory(ctx_, d_), IsOk());
+    ASSERT_OK_AND_ASSIGN(a_, Id("a", d_));
     ASSERT_THAT(MarkUnknown(ctx_, d_, std::vector<std::string>{"a"}), IsOk());
   }
 
@@ -4260,7 +4263,7 @@ TEST_F(DirCacheFSTest, ReaddirGivesUpWhenItsListingCannotBeRecorded) {
   WriteFile(Path("d/a"));
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
-  ASSERT_THAT(Id("a", d), IsOk());  // Populates d.
+  ASSERT_THAT(PopulateDirectory(ctx_, d), IsOk());
   ASSERT_THAT(MarkDirComplete(ctx_, d, false), IsOk());
 
   StartTrace();
@@ -4282,7 +4285,8 @@ TEST_F(DirCacheFSTest, ReaddirGivesUpWhenItsListingCannotBeRecorded) {
 
 // A listing with a record that does not fit what getdents64 answered fails
 // (EIO) and records nothing: a listing taken for the whole directory without
-// the names after that record would make them absent.
+// the names after that record would make them absent. A lookup reads no
+// listing.
 TEST_F(DirCacheFSTest, AListingWhoseWalkFailsIsEioAndNotRecorded) {
   ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
   WriteFile(Path("d/a"));
@@ -4295,9 +4299,10 @@ TEST_F(DirCacheFSTest, AListingWhoseWalkFailsIsEioAndNotRecorded) {
     for (bool plus : {false, true}) {
       EXPECT_EQ(ErrnoOf(List(d, plus).status()), EIO);
     }
-    EXPECT_EQ(Lookup(d, "a").first.error, -EIO);
     EXPECT_THAT(IsDirComplete(ctx_, d), IsOkAndHolds(false));
   }
+
+  EXPECT_EQ(Lookup(d, "a").first.error, 0);
 
   ShortGetdents() = 0;
   EXPECT_THAT(List(d, false),
@@ -4378,7 +4383,7 @@ TEST_F(DirCacheFSTest, RenameFlagsAndRefusalsMatchTheModel) {
   WriteFile(Path("d/c"));
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
-  ASSERT_THAT(Id("a", d), IsOk());  // Populates d.
+  ASSERT_THAT(PopulateDirectory(ctx_, d), IsOk());
 
   StartTrace();
   EXPECT_EQ(Rename2(d, "a", d, "b", RENAME_NOREPLACE).error, -EEXIST);
@@ -4404,7 +4409,7 @@ TEST_F(DirCacheFSTest,
   WriteFile(Path("d/b"));
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
-  ASSERT_THAT(Id("a", d), IsOk());  // Populates d.
+  ASSERT_THAT(PopulateDirectory(ctx_, d), IsOk());
   ASSERT_THAT(Id("b", d), IsOk());
 
   StartTrace();
@@ -4488,7 +4493,7 @@ TEST_F(DirCacheFSTest, ARenameAcrossAStubIsRefused) {
   auto [lookup, entry] = Lookup(d, "mp");
   ASSERT_EQ(lookup.error, 0);
   InodeId stub = static_cast<InodeId>(entry.nodeid);
-  ASSERT_THAT(Id("a", d), IsOk());  // Populates d.
+  ASSERT_THAT(PopulateDirectory(ctx_, d), IsOk());
   ASSERT_THAT(Id("f", d), IsOk());
 
   EXPECT_EQ(Rename(stub, "inside", d, "f").error, -EXDEV);
@@ -4532,7 +4537,7 @@ TEST_F(DirCacheFSTest, ARenameOfAMissingSourceIsNoent) {
   WriteFile(Path("d/b"));
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
-  ASSERT_THAT(Id("b", d), IsOk());  // Populates d.
+  ASSERT_THAT(PopulateDirectory(ctx_, d), IsOk());
 
   StartTrace();
   EXPECT_EQ(Rename(d, "missing", d, "b").error, -ENOENT);
@@ -4555,7 +4560,7 @@ TEST_F(DirCacheFSTest, AnExchangeWithAMissingDestinationIsNoent) {
   WriteFile(Path("d/a"));
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
-  ASSERT_THAT(Id("a", d), IsOk());  // Populates d.
+  ASSERT_THAT(PopulateDirectory(ctx_, d), IsOk());
 
   StartTrace();
   EXPECT_EQ(Rename2(d, "a", d, "missing", RENAME_EXCHANGE).error, -ENOENT);
@@ -4580,7 +4585,7 @@ TEST_F(DirCacheFSTest, ARefusedRenameReresolvesBothNames) {
   WriteFile(Path("d/c"));
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
-  ASSERT_THAT(Id("b", d), IsOk());  // Populates d.
+  ASSERT_THAT(PopulateDirectory(ctx_, d), IsOk());
   ASSERT_THAT(Id("c", d), IsOk());
 
   StartTrace();
@@ -4729,7 +4734,7 @@ TEST_F(DirCacheFSTest, UnknownAttributesAreRefreshed) {
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId d1, Id("d1"));
   ASSERT_OK_AND_ASSIGN(InodeId d2, Id("d2"));
-  ASSERT_THAT(Id("a", d2), IsOk());  // Populates d2.
+  ASSERT_THAT(PopulateDirectory(ctx_, d2), IsOk());
   ASSERT_THAT(MarkAttrsUnknown(ctx_, d1), IsOk());
   ASSERT_THAT(MarkAttrsUnknown(ctx_, d2), IsOk());
 
@@ -4758,7 +4763,7 @@ TEST_F(DirCacheFSTest, TraceScenarioUnlink) {
   WriteFile(Path("a"));
   WriteFile(Path("b"));
   Start();
-  ASSERT_THAT(Id("a"), IsOk());  // Populates the root.
+  ASSERT_THAT(PopulateDirectory(ctx_, kRootInode), IsOk());
 
   StartTrace();
   Unlink(kRootInode, "a");
@@ -4769,7 +4774,7 @@ TEST_F(DirCacheFSTest, TraceScenarioRename) {
   WriteFile(Path("a"));
   WriteFile(Path("b"));
   Start();
-  ASSERT_THAT(Id("a"), IsOk());  // Populates the root.
+  ASSERT_THAT(PopulateDirectory(ctx_, kRootInode), IsOk());
 
   StartTrace();
   Rename(kRootInode, "a", kRootInode, "b");
@@ -4795,7 +4800,7 @@ TEST_F(DirCacheFSTest, TraceScenarioMkdirDuringListing) {
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
   // The fault test names its trace by d's nodeid.
   ASSERT_EQ(d, kDerivedNodeidBase + 14);
-  ASSERT_THAT(Id("a", d), IsOk());  // Populates d.
+  ASSERT_THAT(PopulateDirectory(ctx_, d), IsOk());
   ASSERT_THAT(MarkDirComplete(ctx_, d, false), IsOk());
 
   StartTrace();
@@ -4811,7 +4816,7 @@ TEST_F(DirCacheFSTest, TraceScenarioMkdirDuringListing) {
 TEST_F(DirCacheFSTest, CreateMarksItsNameUnknown) {
   WriteFile(Path("a"));
   Start();
-  ASSERT_THAT(Id("a"), IsOk());  // Populates the root.
+  ASSERT_THAT(PopulateDirectory(ctx_, kRootInode), IsOk());
   ASSERT_THAT(IsDirComplete(ctx_, kRootInode), IsOkAndHolds(true));
 
   StartTrace();
@@ -5044,7 +5049,7 @@ TEST_F(DirCacheFSTest, TmpfileLinkedIntoANameIsACreate) {
   WriteFile(Path("d/taken"));
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
-  ASSERT_THAT(Id("taken", d), IsOk());  // Populates d.
+  ASSERT_THAT(PopulateDirectory(ctx_, d), IsOk());
   StartTrace();
   Created tmp = Tmpfile(d, O_RDWR);
   ASSERT_EQ(tmp.reply.error, 0);
@@ -5682,7 +5687,9 @@ class EstaleParentTest : public DirCacheFSTest {
     ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d/e"), 0755), IsOk());
     WriteFile(Path("d/e/g"));
     Start();
+    ASSERT_THAT(PopulateDirectory(ctx_, kRootInode), IsOk());
     ASSERT_OK_AND_ASSIGN(d_, Id("d"));
+    ASSERT_THAT(PopulateDirectory(ctx_, d_), IsOk());
     ASSERT_OK_AND_ASSIGN(f_, Id("f", d_));
     ASSERT_OK_AND_ASSIGN(e_, Id("e", d_));
     ASSERT_OK_AND_ASSIGN(g_, Id("g", e_));
@@ -10443,6 +10450,7 @@ class DeadConnectionTest : public AtimeTest {
   // start that finds kConnection alive: f is kept for it.
   absl::StatusOr<InodeId> KeepAHeldFile() {
     Start();
+    RETURN_IF_ERROR(PopulateDirectory(ctx_, kRootInode).status());
     ASSIGN_OR_RETURN(InodeId f, Id("f"));
     if (Open(f, O_RDONLY).first.error != 0) {
       return absl::InternalError("the open failed");
@@ -11640,6 +11648,7 @@ TEST_F(AtimeTest, RecoveryOfAnAtimeOnlyRowForgetsOnlyItsAttributes) {
   const uint8_t v[] = {'v'};
   ASSERT_THAT(BackingSetxattr(Path("f"), "user.k", v, 0), IsOk());
   Start();
+  ASSERT_THAT(PopulateDirectory(ctx_, kRootInode), IsOk());
   ASSERT_THAT(SetCleanShutdown(db_, false), IsOk());  // A running daemon.
   ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
   ASSERT_EQ(Getxattr(f, "user.k").error, 0);
@@ -14751,6 +14760,7 @@ TEST_F(DirCacheFSTest, RecoveryCountsTheRowsItCouldNotProbe) {
 TEST_F(DirCacheFSTest, ARowGoneDuringPhase3IsNotLoggedAsAFailure) {
   WriteFile(Path("a"));
   Start();
+  ASSERT_THAT(PopulateDirectory(ctx_, kRootInode), IsOk());
   auto [lookup, entry] = Lookup(kRootInode, "a");
   ASSERT_EQ(lookup.error, 0);
   const InodeId a = static_cast<InodeId>(entry.nodeid);
@@ -14867,7 +14877,7 @@ class ListingAtimeTest : public ClockTest {
 TEST_F(ListingAtimeTest, ALookupInAColdDirectoryMovesNone) {
   StartOverOldDirectory();
   ASSERT_EQ(Lookup(d_, "f").first.error, 0);
-  ASSERT_THAT(IsDirComplete(ctx_, d_), IsOkAndHolds(true)) << "not listed";
+  ASSERT_THAT(IsDirComplete(ctx_, d_), IsOkAndHolds(false)) << "listed";
   EXPECT_EQ(BackingAtime(Path("d")), old_);
   EXPECT_EQ(Served(), old_);
   ASSERT_THAT(MarkAttrsUnknown(ctx_, d_), IsOk());
@@ -15445,7 +15455,7 @@ class UnrecordableStampTest : public ListingAtimeTest {
 // the later one, so it shows once the attributes are read again.
 TEST_F(UnrecordableStampTest, AReadFromTheCacheIsStampedOnTheSource) {
   StartOverOldBoth();
-  ASSERT_EQ(Lookup(d_, "f").first.error, 0);  // Lists d, and stamps nothing.
+  ASSERT_THAT(PopulateDirectory(ctx_, d_), IsOk());  // It stamps nothing.
   RefuseStamps(true);
   WarningCapture capture;
   EXPECT_THAT(List(d_, false), IsOkAndHolds(Contains("f")));
@@ -15464,7 +15474,7 @@ TEST_F(UnrecordableStampTest, AReadFromTheCacheIsStampedOnTheSource) {
 // asked for no more then.
 TEST_F(UnrecordableStampTest, AnOpenDirectorysListingIsStampedOnTheSource) {
   StartOverOldBoth();
-  ASSERT_EQ(Lookup(d_, "f").first.error, 0);
+  ASSERT_THAT(PopulateDirectory(ctx_, d_), IsOk());
   RefuseStamps(true);
   for (bool failed_before : {false, true}) {
     SCOPED_TRACE(failed_before);
@@ -15511,7 +15521,7 @@ TEST_F(UnrecordableStampTest, AReadlinkOfAnUnknownTargetIsStampedOnTheSource) {
 // record neither them nor the time.
 TEST_F(UnrecordableStampTest, AReadWithUnknownAttributesIsStampedOnTheSource) {
   StartOverOldBoth();
-  ASSERT_EQ(Lookup(d_, "f").first.error, 0);
+  ASSERT_THAT(PopulateDirectory(ctx_, d_), IsOk());
   for (InodeId id : {d_, s_}) ASSERT_THAT(MarkAttrsUnknown(ctx_, id), IsOk());
   ASSERT_THAT(db_.Exec("PRAGMA query_only = 1"), IsOk());
   WarningCapture capture;
@@ -15527,7 +15537,7 @@ TEST_F(UnrecordableStampTest, AReadWithUnknownAttributesIsStampedOnTheSource) {
 // The attributes can be recorded, and then the time cannot.
 TEST_F(UnrecordableStampTest, AReadWhoseTimeAloneIsRefusedIsStampedToo) {
   StartOverOldBoth();
-  ASSERT_EQ(Lookup(d_, "f").first.error, 0);
+  ASSERT_THAT(PopulateDirectory(ctx_, d_), IsOk());
   ASSERT_THAT(MarkAttrsUnknown(ctx_, d_), IsOk());
   RefuseStamps(true);
   EXPECT_THAT(List(d_, false), IsOkAndHolds(Contains("f")));
@@ -15539,7 +15549,7 @@ TEST_F(UnrecordableStampTest, AReadWhoseTimeAloneIsRefusedIsStampedToo) {
 // time): nothing says that the object is a directory either.
 TEST_F(UnrecordableStampTest, AListingWhoseRowCannotBeReadIsServed) {
   StartOverOldBoth();
-  ASSERT_EQ(Lookup(d_, "f").first.error, 0);
+  ASSERT_THAT(PopulateDirectory(ctx_, d_), IsOk());
   ASSERT_THAT(MarkAttrsUnknown(ctx_, d_), IsOk());
   checker_->RecordViolations(true);  // The corrupt row is its finding.
   // The listing reads the row before, and the stamp begins with the clock. (So
@@ -15563,7 +15573,7 @@ TEST_F(UnrecordableStampTest, AListingWhoseRowCannotBeReadIsServed) {
 // Whether a time is due is not known: the source is left to say it.
 TEST_F(UnrecordableStampTest, AReadWithoutTheFineClockIsStampedOnTheSource) {
   StartOverOldBoth();
-  ASSERT_EQ(Lookup(d_, "f").first.error, 0);
+  ASSERT_THAT(PopulateDirectory(ctx_, d_), IsOk());
   ASSERT_THAT(MarkAttrsUnknown(ctx_, d_), IsOk());
   ASSERT_THAT(db_.Exec("PRAGMA query_only = 1"), IsOk());
   constexpr absl::Duration kPastTheChange = absl::Hours(10'000);  // chosen
@@ -15601,7 +15611,7 @@ TEST_F(UnrecordableStampTest, AReadlinkThatNothingCanStampIsServed) {
 // The source cannot be read either: the listing is answered, both are said.
 TEST_F(UnrecordableStampTest, AListingThatNothingCanStampIsServed) {
   StartOverOldBoth();
-  ASSERT_EQ(Lookup(d_, "f").first.error, 0);
+  ASSERT_THAT(PopulateDirectory(ctx_, d_), IsOk());
   RefuseStamps(true);
   WarningCapture capture;
   StatxFailure() = EIO;
@@ -18696,6 +18706,7 @@ TEST_F(Nfs4AclsTest, AnUnreadableAclIsAnErrorOfTheQuestionForIt) {
   FakeNfs4Acl() = Nfs4AclRefusing({kRefused});
   StartOnNfs();
   Nfs4AclFailures() = {EIO};
+  ASSERT_THAT(PopulateDirectory(ctx_, kRootInode), IsOk());
   ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
   EXPECT_THAT(Nfs4AclFailures(), IsEmpty())
       << "the directory's, in the listing";
@@ -19763,9 +19774,9 @@ TEST_F(DirCacheFSTest, AnOpenAsksForTheNamesThatTheCacheLost) {
 }
 
 // After a crash every name of a changed directory is unknown. One that cannot
-// be listed is tried once by an open, not once for each, and what is below a
+// be opened is tried once by an open, not once for each, and what is below a
 // name of mountpoints= is not asked for, as nothing of it is recorded.
-TEST_F(DirCacheFSTest, AnOpenListsADirectoryWithLostNamesOnce) {
+TEST_F(DirCacheFSTest, AnOpenTriesADirectoryWithLostNamesOnce) {
   constexpr std::array<std::string_view, 4> kDirectories = {"1", "2", "3", "4"};
   for (std::string_view name : kDirectories) {
     ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path(name), 0755), IsOk());
@@ -19794,7 +19805,8 @@ TEST_F(DirCacheFSTest, AnOpenListsADirectoryWithLostNamesOnce) {
   }
   ASSERT_THAT(MarkUnknown(ctx_, good, std::vector<std::string>{"f"}), IsOk());
 
-  OpenByHandleFailures() = {EIO};
+  // The open of `bad` for its first name, and the one that shows why.
+  OpenByHandleFailures() = {EIO, EIO};
   ASSERT_EQ(Open(file, O_RDONLY).first.error, 0);
   EXPECT_THAT(OpenByHandleFailures(), IsEmpty());
   for (const std::string &name : lost) {
@@ -19817,8 +19829,8 @@ TEST_F(DirCacheFSTest, LostNamesThatCannotBeReadAreNotAskedFor) {
        std::to_array<std::pair<std::string, std::string>>(
            {{"ALTER TABLE dentries RENAME COLUMN name TO taken",
              "ALTER TABLE dentries RENAME COLUMN taken TO name"},
-            {"ALTER TABLE directories RENAME TO taken",
-             "ALTER TABLE taken RENAME TO directories"}})) {
+            {"ALTER TABLE dentries RENAME TO taken",
+             "ALTER TABLE taken RENAME TO dentries"}})) {
     SCOPED_TRACE(damage);
     ASSERT_THAT(ctx_.db.Exec(damage), IsOk());
     EXPECT_THAT(AskForLostNames(ctx_, file), IsOk());
@@ -21039,6 +21051,7 @@ TEST_F(DirCacheFSTest, TheTimesOfADirectoryAreGivenBackOnce) {
   Start();
   HideRemovedFiles();
   ASSERT_OK_AND_ASSIGN(InodeId dir, Id("d"));
+  ASSERT_THAT(PopulateDirectory(ctx_, dir), IsOk());
   BackingCalls calls;
   observers_->Add(&calls);
   for (std::string_view name : {"a", "b", "c"}) {
@@ -22789,18 +22802,15 @@ TEST_F(DirCacheFSTest, AnUnidentifiedNameOfAListingNotRecordedIsNotAbsent) {
   EXPECT_EQ(Lookup(kRootInode, "mp").first.error, -EIO);
 }
 
-// So too with a name that is there and one that is not: each answer comes from
-// the listing itself, and is not recorded.
-TEST_F(DirCacheFSTest, AListingNotRecordedAnswersForEachName) {
+// So too with a probe beside a change of its directory: each answer is what the
+// probe read, and is not recorded.
+TEST_F(DirCacheFSTest, AProbeNotRecordedAnswersForItsName) {
   WriteFile(Path("f"));
   Start();
-  auto overlap = [this] {  // At the probe of f.
-    EXPECT_THAT(MarkDirComplete(ctx_, kRootInode, false), IsOk());
-  };
-  NameToHandleHook() = overlap;
+  absl::StatusOr<Mutation> other = BeginCreate(ctx_, kRootInode, "other");
+  ASSERT_THAT(other, IsOk());
   EXPECT_THAT(LookupOrPopulate(ctx_, kRootInode, "g"),
               IsOkAndHolds(IsLookup(LookupResult::Kind::kNegative)));
-  NameToHandleHook() = overlap;
   EXPECT_THAT(LookupOrPopulate(ctx_, kRootInode, "f"),
               IsOkAndHolds(IsLookup(LookupResult::Kind::kFound)));
   for (std::string_view name : {"f", "g"}) {
@@ -23000,7 +23010,7 @@ TEST_F(DirCacheFSTest, BoundaryStubIsRecordedWithItsDentry) {
   WriteFile(Path("a"));
   Start();
   FakeSubvolume("mp");
-  ASSERT_THAT(Id("a"), IsOk());  // Populates the root.
+  ASSERT_THAT(PopulateDirectory(ctx_, kRootInode), IsOk());
   auto [first, first_entry] = Lookup(kRootInode, "mp");
   ASSERT_EQ(first.error, 0);
   ASSERT_GE(first_entry.nodeid, kSubvolumeNodeidBase);
@@ -23081,8 +23091,6 @@ TEST_F(DirCacheFSTest, BackingInodeNumbersInTheStubRangeAreRefused) {
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
   FakeInodeNumbers()[InoOf(Path("d/big"))] = kSubvolumeNodeidBase + 5;
-  // Listing d probes every name, so the whole listing is refused (and
-  // recorded as nothing: neither name is cached absent).
   AllLogCapture capture;
   EXPECT_EQ(Lookup(d, "big").first.error, -ENOTSUP);
   EXPECT_GE(capture.Count(absl::LogSeverity::kError,
@@ -23091,10 +23099,13 @@ TEST_F(DirCacheFSTest, BackingInodeNumbersInTheStubRangeAreRefused) {
             1)
       << "the ERROR names the number after its label\n"
       << capture.Dump();
-  EXPECT_EQ(Lookup(d, "small").first.error, -ENOTSUP);
+  // Listing d probes every name, so the whole listing is refused (and
+  // recorded as nothing: neither name is cached absent).
   EXPECT_EQ(ErrnoOf(List(d, false).status()), ENOTSUP);
   EXPECT_EQ(Cached(d, "big").first, LookupResult::Kind::kUnknown);
   EXPECT_EQ(Cached(d, "small").first, LookupResult::Kind::kUnknown);
+  // A lookup probes its own name alone.
+  EXPECT_EQ(Lookup(d, "small").first.error, 0);
 
   // A number below the range is served again.
   FakeInodeNumbers().clear();
@@ -23258,10 +23269,7 @@ TEST_F(DirCacheFSTest, ListingDoesNotReuseARowWithAnotherBirthTime) {
     absl::Cleanup drop_recorder = [this, &recorder] {
       observers_->Remove(&recorder);
     };
-    ASSERT_THAT(db_.Exec(absl::StrCat("UPDATE directories SET "
-                                      "children_complete = 0 WHERE inode = ",
-                                      d)),
-                IsOk());
+    ASSERT_THAT(MarkDirComplete(ctx_, d, false), IsOk());
 
     absl::StatusOr<std::vector<std::string>> names = List(d, false);
     ASSERT_OK_AND_ASSIGN(InodeId x_again, Id("x", d));
@@ -24628,6 +24636,7 @@ TEST_F(DirCacheFSTest, CrashDuringRecoveryRecoversAgain) {
   WriteFile(Path("f"));
   WriteFile(Path("g"));
   Start();
+  ASSERT_THAT(PopulateDirectory(ctx_, kRootInode), IsOk());
   ASSERT_THAT(SetCleanShutdown(db_, false), IsOk());  // A running daemon.
   ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
   ASSERT_THAT(IsDirComplete(ctx_, kRootInode), IsOkAndHolds(true));
@@ -24726,7 +24735,8 @@ class StopStartTest : public DirCacheFSTest {
     ASSERT_THAT(SetCleanShutdown(db_, false), IsOk());
     ASSERT_THAT(SetBootId(db_, "boot"), IsOk());
     ASSERT_THAT(SetMountId(db_, kMountId), IsOk());
-    // The kernel looks a name up before it makes it, which lists the root.
+    ASSERT_THAT(PopulateDirectory(ctx_, kRootInode), IsOk());
+    // The kernel looks a name up before it makes it.
     ASSERT_EQ(Lookup(kRootInode, "new").second.nodeid, 0u);
     ASSERT_EQ(Mkdir(kRootInode, "new").first.error, 0);
     ASSERT_OK_AND_ASSIGN(new_, Id("new"));
@@ -24966,7 +24976,9 @@ class RereadTest : public DirCacheFSTest {
     ASSERT_THAT(SetCleanShutdown(db_, false), IsOk());
     ASSERT_THAT(SetBootId(db_, "boot"), IsOk());
     ASSERT_THAT(SetMountId(db_, kMountId), IsOk());
+    ASSERT_THAT(PopulateDirectory(ctx_, kRootInode), IsOk());
     ASSERT_OK_AND_ASSIGN(listed_, Id("listed"));
+    ASSERT_THAT(PopulateDirectory(ctx_, listed_), IsOk());
     for (size_t i = 0; i < kFiles; ++i) {
       ASSERT_OK_AND_ASSIGN(files_[i], Id(absl::StrCat("f", i), listed_));
     }
@@ -25039,7 +25051,9 @@ class IdMapRestartTest : public DirCacheFSTest {
     std::array<uint8_t, 1> value = {'v'};
     ASSERT_THAT(BackingSetxattr(Path("d/f"), "user.k", value, 0), IsOk());
     Start();
+    ASSERT_THAT(PopulateDirectory(ctx_, kRootInode), IsOk());
     ASSERT_OK_AND_ASSIGN(d_, Id("d"));
+    ASSERT_THAT(PopulateDirectory(ctx_, d_), IsOk());
     ASSERT_OK_AND_ASSIGN(f_, Id("f", d_));
     ASSERT_THAT(IsDirComplete(ctx_, d_), IsOkAndHolds(true));
   }
@@ -25350,7 +25364,7 @@ TEST_F(RereadTest, ALostNameThatCannotBeReadKeepsNoOtherBack) {
 // start goes on.
 TEST_F(RereadTest, LostNamesOfAnUnreadableDirectoryStayUnknown) {
   WriteFile(Path("other"));
-  ASSERT_THAT(MarkDirComplete(ctx_, kRootInode, false), IsOk());
+  ASSERT_THAT(PopulateDirectory(ctx_, kRootInode), IsOk());
   ASSERT_OK_AND_ASSIGN(InodeId other, Id("other"));
   MarkMutated(files_[0]);
   MarkMutated(files_[1]);
@@ -25418,8 +25432,9 @@ TEST_F(RereadTest, AnObjectReadByItsNameIsNotReadByItsHandleToo) {
   ExpectNamedAndStattedFromTheCache("link", link_);
 }
 
-// A mutated directory is listed again only if its listing was complete: one
-// that was never listed lost nothing a listing would bring back.
+// A mutated directory is listed again only if its listing was complete. Of one
+// that was never listed the names that the cache had are read again, each
+// alone.
 TEST_F(RereadTest, OnlyADirectoryThatWasListedIsListedAgain) {
   MarkMutated(listed_);
   StartAgainOverAnotherInstance();
@@ -25433,25 +25448,44 @@ TEST_F(RereadTest, OnlyADirectoryThatWasListedIsListedAgain) {
   MarkMutated(listed_);
   StartAgainOverAnotherInstance();
   EXPECT_EQ(StartMade("getdents64"), 0);
-  EXPECT_EQ(StartMade("ProbeChild"), 1) << "\"listed\" in the root";
+  EXPECT_EQ(StartMade("ProbeChild"), kFiles + 2)
+      << "\"listed\" in the root, and all that was known in it";
+  ExpectNamedAndStattedFromTheCache("f0", files_[0]);
   EXPECT_THAT(IsDirComplete(ctx_, listed_), IsOkAndHolds(false));
   EXPECT_THAT(GetAttr(ctx_, listed_),
               IsOkAndHolds(Field(&CachedAttr::valid, true)));
 }
 
-// A modified file whose directory was not listed: a lookup of its name would
-// list the directory before the recovery as after it, so the name stays
-// unknown; the file's own attributes are read by its handle, for a holder of
-// that (an NFS client).
-TEST_F(RereadTest, AFileInAnUnlistedDirectoryIsReadByItsHandle) {
+// A modified file whose directory was not listed: its name is read again, which
+// reads the file's own attributes too, and no other.
+TEST_F(RereadTest, AFileInAnUnlistedDirectoryIsReadByItsName) {
   ASSERT_THAT(MarkDirComplete(ctx_, listed_, false), IsOk());
   MarkMutated(files_[0]);
   StartAgainOverAnotherInstance();
-  EXPECT_EQ(StartMade("ProbeChild"), 0);
+  EXPECT_EQ(StartMade("ProbeChild"), 1);
   EXPECT_EQ(StartMade("getdents64"), 0);
+  ExpectNamedAndStattedFromTheCache("f0", files_[0]);
   EXPECT_THAT(GetAttr(ctx_, files_[0]),
               IsOkAndHolds(Field(&CachedAttr::valid, true)));
   EXPECT_THAT(ListXattrs(ctx_, files_[0]), IsOkAndHolds(Optional(IsEmpty())));
+}
+
+// A directory that the start finds gone has no name to read again.
+TEST_F(RereadTest, NoNameOfADirectoryThatIsGoneIsRead) {
+  ASSERT_THAT(MarkDirComplete(ctx_, listed_, false), IsOk());
+  MarkMutated(listed_);
+  MarkMutated(files_[0]);
+  // Its handle opens it as long as another program has it open.
+  ASSERT_OK_AND_ASSIGN(FileDescriptor held,
+                       BackingOpenat(DirFd::Cwd(), Path("listed"),
+                                     O_RDONLY | O_DIRECTORY | O_CLOEXEC));
+  RemoveAll(Path("listed"));
+  AllLogCapture capture;
+  StartAgainOverAnotherInstance();
+  EXPECT_THAT(GetAttr(ctx_, listed_).status(),
+              StatusIs(absl::StatusCode::kNotFound));
+  EXPECT_EQ(capture.Count(absl::LogSeverity::kWarning, "could not re-read"), 0)
+      << capture.Dump();
 }
 
 // A user's own listing does not read a target the cache holds either.
@@ -25926,7 +25960,7 @@ class NoPhase1RefusalDeathTest : public DirCacheFSDeathTest {
     WriteFile(Path("d/c"));
     Start();
     ASSERT_OK_AND_ASSIGN(d_, Id("d"));
-    ASSERT_THAT(Id("a", d_), IsOk());  // Populates d.
+    ASSERT_THAT(PopulateDirectory(ctx_, d_), IsOk());
     ASSERT_THAT(MarkUnknown(ctx_, d_, std::vector<std::string>{"a"}), IsOk());
   }
 
@@ -30602,6 +30636,7 @@ class UnrecordableReadTest : public DirCacheFSTest {
     ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
     WriteFile(Path("d/a"));
     Start();
+    ASSERT_THAT(PopulateDirectory(ctx_, kRootInode), IsOk());
     ASSERT_OK_AND_ASSIGN(f_, Id("f"));
     ASSERT_OK_AND_ASSIGN(s_, Id("s"));
     ASSERT_OK_AND_ASSIGN(d_, Id("d"));
@@ -31172,6 +31207,8 @@ TEST_F(DirCacheFSTest, AnInterruptedOpenFindsTheLostNameAllTheSame) {
   Start();
   HideRemovedFiles();
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
+  // The file's name is asked for last.
+  ASSERT_THAT(MarkUnknown(ctx_, d, names), IsOk());
   InodeId file = static_cast<InodeId>(Lookup(d, names.back()).second.nodeid);
   FakeInterrupts interrupts;
   ctx_.interrupts = &interrupts;
@@ -31218,7 +31255,7 @@ TEST_F(DirCacheFSTest, AnInterruptedOpenFindsTheLostNameAllTheSame) {
     EXPECT_EQ(Release(file, again_fh).error, 0);
     ctx_.interrupts = &interrupts;
   }
-  EXPECT_GT(interrupts.at, 3);
+  EXPECT_GT(interrupts.at, static_cast<int>(names.size()));
   ctx_.interrupts = &NoInterrupts();
 }
 
@@ -31834,19 +31871,78 @@ TEST_F(ListingPartsTest, AFirstListingHasTheNamesThatCannotBeRead) {
   }
 }
 
-// A lookup fails for its own name alone, not for another that the listing it
-// needs meets; and the next one needs no listing.
-TEST_F(ListingPartsTest, ALookupOutlivesAnotherNamesFailure) {
+// A lookup fails for its own name alone, and in a directory that no program has
+// listed it reads that name and no listing.
+TEST_F(ListingPartsTest, ALookupReadsItsOwnNameAlone) {
   Build();
   Unlist();
-  NameToHandleFailure() = EIO;
-  EXPECT_EQ(Lookup(d_, Name(1)).first.error, 0);
-  EXPECT_EQ(NameToHandleFailure(), 0) << "not probed";
   CountBackingCalls reads("getdents64");
+  CountBackingCalls probes("ProbeChild");
   observers_->Add(&reads);
+  observers_->Add(&probes);
+  NameToHandleFailure() = EIO;
+  EXPECT_EQ(Lookup(d_, Name(1)).first.error, -EIO);
   EXPECT_EQ(Lookup(d_, Name(kNames - 1)).first.error, 0);
+  observers_->Remove(&probes);
   observers_->Remove(&reads);
   EXPECT_EQ(reads.count, 0);
+  EXPECT_EQ(probes.count, 2);
+}
+
+// The names that the listings of a population give its observers.
+class NamesListed : public ProtocolEvents {
+ public:
+  void PopulateRead(Context & /*ctx*/, Ino /*dir*/,
+                    ListingFn listing) override {
+    listing([this](std::string_view name, const NameProbe & /*probe*/) {
+      names.emplace_back(name);
+    });
+  }
+  std::vector<std::string> names;
+};
+
+// The names that lookups have read are not read again when the directory is
+// first listed, but one that leads to another object by now is.
+TEST_F(DirCacheFSTest, AFirstListingProbesTheNamesNotLookedUp) {
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  for (std::string_view name : {"d/a", "d/b", "d/c", "d/e", "other"}) {
+    WriteFile(Path(name));
+  }
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
+  ASSERT_OK_AND_ASSIGN(InodeId a, Id("a", d));
+  ASSERT_OK_AND_ASSIGN(InodeId b, Id("b", d));
+  ASSERT_THAT(BackingRenameat2(DirFd::Cwd(), Path("other"), DirFd::Cwd(),
+                               Path("d/b"), 0),
+              IsOk());
+  // So that the change is not seen by the directory's times.
+  ASSERT_THAT(MarkAttrsUnknown(ctx_, d), IsOk());
+  std::shared_ptr<int> probes = CountProbes();
+  NamesListed listed;
+  observers_->Add(&listed);
+  EXPECT_THAT(List(d, false), IsOkAndHolds(UnorderedElementsAre(
+                                  ".", "..", "a", "b", "c", "e")));
+  observers_->Remove(&listed);
+  EXPECT_EQ(*probes, 3) << "b, c and e";
+  EXPECT_THAT(listed.names, UnorderedElementsAre("a", "b", "c", "e"));
+  EXPECT_THAT(IsDirComplete(ctx_, d), IsOkAndHolds(true));
+  EXPECT_THAT(Id("a", d), IsOkAndHolds(a));
+  EXPECT_THAT(Id("b", d), IsOkAndHolds(Not(b)));
+}
+
+// Nor does it end the suspicion of a client's name that a lookup has read.
+TEST_F(DirCacheFSTest, AListingThatKnowsTheClientsNameEndsNoSuspicion) {
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  WriteFile(Path("d/.nfs01"));
+  Start();
+  HideRemovedFiles();
+  ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
+  ASSERT_THAT(Id(".nfs01", d), IsOk());
+  hidden_->Suspect(d, {});
+  std::shared_ptr<int> probes = CountProbes();
+  ASSERT_THAT(PopulateDirectory(ctx_, d).status(), IsOk());
+  EXPECT_EQ(*probes, 0);
+  EXPECT_TRUE(hidden_->IsSuspect(d));
 }
 
 // A disk that fails may take seconds for each failure: after the first one an
@@ -32363,8 +32459,8 @@ TEST_F(ListingPartsTest, AChangeCountsForTheNamesBeforeABadOne) {
   observers_->Remove(&mutate);
 }
 
-// A lookup that needs a population is answered though it is interrupted from
-// its arrival, with one probe: the names that it read are left unknown.
+// A lookup in a directory that is not listed is answered though it is
+// interrupted from its arrival, with one probe: the other names stay unknown.
 TEST_F(DirCacheFSTest, AnInterruptedLookupIsAnswered) {
   ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
   WriteFile(Path("d/f"));
@@ -32769,18 +32865,24 @@ TEST_F(InterruptedReadingTest, EachRequestGoesOnWithIt) {
   EXPECT_EQ(probes_.count, kNames);
 }
 
-// A lookup's too, though each is interrupted: of a name that is not there,
-// which none can tell before the end.
-TEST_F(InterruptedReadingTest, ALookupGoesOnWithIt) {
+// A lookup leaves it as it is, and answers for its own name, there or not. The
+// next listing goes on with it, and has each name once.
+TEST_F(InterruptedReadingTest, ALookupLeavesIt) {
   Build();
-  for (int read = 1; read <= kReads; ++read) {
-    interrupts_.at = read;
-    auto [reply, entry] = Lookup(d_, absl::StrCat("none", read));
-    EXPECT_EQ(reply.error, 0);
-    EXPECT_EQ(entry.nodeid, 0U);
-    EXPECT_EQ(reads_.count, read);
-  }
-  EXPECT_THAT(ChildrenComplete(ctx_, d_), IsOkAndHolds(true));
+  Interrupt(d_);
+  ASSERT_EQ(reads_.count, 1);
+  auto [none, no_entry] = Lookup(d_, "none");
+  EXPECT_EQ(none.error, 0);
+  EXPECT_EQ(no_entry.nodeid, 0U);
+  std::vector<std::string> held = Held();
+  auto [last, entry] = Lookup(d_, held.back());
+  EXPECT_EQ(last.error, 0);
+  EXPECT_NE(entry.nodeid, 0U);
+  EXPECT_EQ(reads_.count, 1);
+  EXPECT_THAT(ChildrenComplete(ctx_, d_), IsOkAndHolds(false));
+  EXPECT_THAT(ListWhole(),
+              IsOkAndHolds(::testing::UnorderedElementsAreArray(held)));
+  EXPECT_EQ(reads_.count, kReads);
 }
 
 // So a program that has a signal pending at each of its requests comes to the
@@ -34358,6 +34460,7 @@ TEST_F(NamesBelowTest, AStartOverAnotherMountOpensWhatWasFirstFound) {
   ASSERT_NO_FATAL_FAILURE(StartAgain({"mp"}));
   InodeId a = Find(mp2_, "a");
   EXPECT_EQ(ModeOf(a), kOldMode);
+  ASSERT_THAT(PopulateDirectory(ctx_, mp2_), IsOk());
   EXPECT_THAT(Dirty(), UnorderedElementsAre(mp2_, a));
   auto opens = [&] {
     return absl::c_count(
@@ -35346,6 +35449,7 @@ class RenameAcrossTest : public DirCacheFSTest {
       // (The handle of what is in "mp", from before it was a name.)
       ASSERT_OK_AND_ASSIGN(side->top, Id("a", name));
       side->deep = Find(side->top, "b");
+      ASSERT_THAT(PopulateDirectory(ctx_, side->top), IsOk());
       ASSERT_THAT(List(side->deep, true), IsOk());
     }
     ASSERT_THAT(SyncWhole(ctx_), IsOk());  // The marks of the first records.
@@ -36759,10 +36863,9 @@ struct InterruptCase {
   // getdents64 calls and probes: the longest stretch of them with no
   // interruption point before one, less the one the interrupt arrives at.
   int run = 0;
-  // Its getdents64 calls of a directory at the most, if it is interrupted
-  // before the first, and how many directories it begins to list.
+  // A listing's getdents64 calls at the most, if it is interrupted before the
+  // first. Every other request makes none.
   int reads = 1;
-  int directories = 1;
   // Sweep only the first this many backing calls (-1: all).
   int max_at = -1;
   // What it replies, interrupted or not.
@@ -36771,13 +36874,13 @@ struct InterruptCase {
 
 // The runs, in hooks (an OpenNode is three: open_by_handle_at, its identity
 // statx and ReadGeneration; a refresh is an OpenNode and a statx): the code's
-// form of the model's Run(kind). A population's are its OpenNode and statx, and
-// the volume's mark; then a lookup or a listing resolves one name (an OpenNode
-// and a statx) if it has none to answer with, and a listing asks for its
-// maximum name length. A readdirplus refreshes its first entry. Every other
-// request makes each call that it makes uninterrupted.
+// form of the model's Run(kind). A lookup resolves its one name (an OpenNode
+// and a statx). A population's are its OpenNode and statx, and the volume's
+// mark; then the listing resolves one name if it has none to answer with, and
+// asks for its maximum name length. A readdirplus refreshes its first entry.
+// Every other request makes each call that it makes uninterrupted.
 const InterruptCase kInterruptCases[] = {
-    {.scenario = "lookup", .run = 9},
+    {.scenario = "lookup", .run = 4},
     {.scenario = "lookup_refresh", .run = 4},
     // Of an object that an NFS client's handle names and the cache has lost.
     {.scenario = "lookup_handle", .run = 5},
@@ -36801,16 +36904,15 @@ const InterruptCase kInterruptCases[] = {
     {.scenario = "release", .run = 1},
     {.scenario = "fsyncdir", .run = 2},
     // Of names in a directory that is not listed yet. A request that needs a
-    // name first begins to list that, and resolves the name alone; a rename
-    // does so for each of its two, here of two directories. A create needs none
-    // unless it fails, and then after its syscall.
+    // name resolves it alone; a rename does so for each of its two. A create
+    // needs none unless it fails, and then after its syscall.
     {.scenario = "readdirplus_unlisted", .run = 10},
     {.scenario = "create_unlisted", .run = 7},
-    {.scenario = "create_unlisted_exists", .run = 17, .error = EEXIST},
+    {.scenario = "create_unlisted_exists", .run = 12, .error = EEXIST},
     {.scenario = "create_file_unlisted", .run = 12},
-    {.scenario = "unlink_unlisted", .run = 18},
-    {.scenario = "rename_unlisted", .run = 37, .directories = 2},
-    {.scenario = "rename_unlisted_over", .run = 38, .directories = 2},
+    {.scenario = "unlink_unlisted", .run = 13},
+    {.scenario = "rename_unlisted", .run = 27},
+    {.scenario = "rename_unlisted_over", .run = 28},
 };
 
 // What `c`'s request did after an interrupt that arrived at its `at`-th
@@ -36830,24 +36932,12 @@ SweepRun RunInterrupted(const InterruptCase &c, int at, int total) {
   int64_t getdents = absl::c_count(after, "getdents64");
   int64_t probes = absl::c_count(after, "ProbeChild");
   int64_t other = static_cast<int64_t>(after.size()) - getdents - probes;
-  // Those before the interrupt: of the last directory begun, and how many were.
-  int64_t begun = 0;
-  int64_t read = 0;
-  std::string_view previous;
-  for (std::string_view call :
-       absl::MakeConstSpan(outcome.every)
-           .first(outcome.every.size() - after.size())) {
-    if (call == "getdents64") {
-      if (previous != call) {
-        ++begun;
-        read = 0;
-      }
-      ++read;
-    }
-    previous = call;
+  // Those that the interrupt left it.
+  int64_t may_read = 0;
+  if (InterruptRun::IsListing(c.scenario)) {
+    int64_t read = absl::c_count(outcome.every, "getdents64") - getdents;
+    may_read = std::max<int64_t>(0, c.reads - read);
   }
-  int64_t may_read = c.reads * (c.directories - begun);
-  if (begun > 0) may_read += std::max<int64_t>(0, c.reads - read);
   return {
       .what = absl::StrCat(
           c.scenario, " interrupted ",
@@ -37679,8 +37769,7 @@ class CacheDisagreementsTest : public DirCacheFSTest {
     ASSERT_OK_AND_ASSIGN(s_, Id("s"));
     ASSERT_OK_AND_ASSIGN(e_, Id("e"));
     ASSERT_THAT(List(d_, true), IsOk());
-    // An absent row, made by hand: a lookup in a small directory lists it
-    // whole, and a complete listing keeps no absent rows.
+    // An absent row, made by hand: a complete listing keeps none.
     Sql(
         absl::StrCat("UPDATE directories SET children_complete = 0 WHERE "
                      "inode = ",
@@ -38913,6 +39002,13 @@ class SlopeRun : public DirCacheFSTest {
  public:
   void TestBody() override {}
 
+  // The kernel looks the new name of a rename up first; a listing of `parent`
+  // answers that.
+  void ListForRename(std::string_view op, InodeId parent) {
+    if (op != "rename") return;
+    EXPECT_THAT(PopulateDirectory(ctx_, parent), IsOk());
+  }
+
   // `extra`, if given, runs after each operation (the self-check's added
   // cost). `op` with the suffix "-sub" is that operation in a subdirectory
   // of the root rather than in the root itself: the root is reached
@@ -38946,6 +39042,7 @@ class SlopeRun : public DirCacheFSTest {
     // (dcfs/main.cc:RaiseFileLimit).
     constexpr rlim_t kFiles = 4096;
     OpenFileLimit limit(kFiles);
+    ListForRename(op, parent);
     if (existing && op != "cold-lookup") {
       for (int i = 0; i < n; ++i) {
         auto [lookup, entry] = Lookup(parent, absl::StrCat("f", i));
@@ -39108,6 +39205,10 @@ constexpr std::array<int, kSlopeSizes> kTmpfileSizes = {
 // Row F3078 (a phase 1 marks its objects with no savepoint of each one's own,
 // two steps): create 60 to 58, mkdir 43 to 41, unlink 35 to 31, rename 47 to
 // 43 (and the same in a subdirectory).
+//
+// Row F3120 (a lookup reads its one name, and lists nothing): the first
+// look-ups of n names are n probes with a transaction each, not one listing: 19
+// n + 15 steps to 22 n, one transaction to n, 5 n + 2 backing syscalls to 7 n.
 struct SlopeBound {
   const char *op;
   int64_t steps_a, steps_b;
@@ -39159,14 +39260,14 @@ constexpr SlopeBound kSlopeBounds[] = {
      .backing_a = 9,
      .backing_b = 0},
     {.op = "cold-lookup",
-     .steps_a = 19,
-     .steps_b = 15,
-     .transaction_cases = "",
-     .transactions_b = 1,
+     .steps_a = 22,
+     .steps_b = 0,
+     .transaction_cases = "lookup-cold",
+     .transactions_b = 0,
      .durable_a = 0,
      .durable_b = 0,
-     .backing_a = 5,
-     .backing_b = 2},
+     .backing_a = 7,
+     .backing_b = 0},
     {.op = "setattr",
      .steps_a = 30,
      .steps_b = 0,
@@ -39450,6 +39551,11 @@ class TransactionRun : public DirCacheFSTest {
     auto [reply, entry] = Lookup(parent, name);
     EXPECT_EQ(reply.error, 0) << name;
     return static_cast<InodeId>(entry.nodeid);
+  }
+
+  // The same of a name that is not there, as before a rename to it.
+  void LookedForInVain(InodeId parent, std::string_view name) {
+    EXPECT_EQ(Lookup(parent, name).second.nodeid, 0u) << name;
   }
 
   // `f` written through a writable open and released, then changed behind
@@ -39798,6 +39904,7 @@ std::span<const TransactionCase> TransactionRun::NameCases() {
              WriteFile(r.Path("f"));
              r.Start();
              r.Looked(kRootInode, "f");
+             r.LookedForInVain(kRootInode, "g");
              r.Measured([&] {
                EXPECT_EQ(r.Rename(kRootInode, "f", kRootInode, "g").error, 0);
              });
@@ -39852,6 +39959,7 @@ std::span<const TransactionCase> TransactionRun::NameCases() {
              WriteFile(r.Path("f"));
              r.Start();
              r.Looked(kRootInode, "f");
+             r.LookedForInVain(kRootInode, "g");
              r.Measured([&] {
                EXPECT_EQ(
                    r.Rename2(kRootInode, "f", kRootInode, "g", RENAME_WHITEOUT)
@@ -41928,6 +42036,7 @@ TEST_F(DeadConnectionTest, ACrashsStartRereadsAClearedWrittenFile) {
 TEST_F(DeadConnectionTest, ATrustingStartDistrustsAWrittenFileAlone) {
   MakeOldFile();
   Start();
+  ASSERT_THAT(PopulateDirectory(ctx_, kRootInode), IsOk());
   ASSERT_EQ(Mkdir(kRootInode, "d").first.error, 0);
   ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));

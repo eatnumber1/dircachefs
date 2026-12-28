@@ -857,17 +857,16 @@ A change whose outcome dcfs could not record leaves the file without a name in
 the cache, and the name as unknown. dcfs asks for the unknown names then, one
 after the other, until one leads to the file (`AskForLostNames`), and records
 what each is, so none is asked for twice. After a crash every name of a changed
-directory is unknown: the first one asked for lists it, and if that fails, the
-open goes on to the next directory. A signal that the program outlives ends none
-of this, though it ends any other listing early: such signals come at any time,
-and a file that is opened without its name is lost to the program if it is
+directory is unknown: each is read alone, and if the directory itself cannot be
+opened, the open goes on to the next one. A signal that the program outlives
+ends none of this, though it ends a listing early: such signals come at any
+time, and a file that is opened without its name is lost to the program if it is
 removed. After one that ends the program (`Interrupts::Killed`) the open fails
-with `EINTR`, before the next name, or in a listing after at most 16 probes:
-that is safe if the program lives on after all, as when a tracer that dcfs
-cannot see drops the signal. Nothing below a name of `mountpoints=` is recorded,
-so nothing there is asked for. A run that is killed after such an open has thus
-left the file on a name, and a removal by the next run leaves its program the
-file.
+with `EINTR`, before the next name: that is safe if the program lives on after
+all, as when a tracer that dcfs cannot see drops the signal. Nothing below a
+name of `mountpoints=` is recorded, so nothing there is asked for. A run that is
+killed after such an open has thus left the file on a name, and a removal by the
+next run leaves its program the file.
 
 The open is on a nameless dentry still where no name leads to it, as for an NFS
 client of dcfs that opens by handle, or after a change behind dcfs. And the
@@ -1177,10 +1176,10 @@ asked:
 
 - of SOURCE, where the start fails;
 - of each directory that a listing or a lookup probes, which becomes the stub;
-- of a directory about to be listed, for one that the cache has as any other
-  (an older dcfs made the row, or the flag was set behind dcfs): `ENOTSUP`.
-  This is one `ioctl` more for each listing on ext4, on the descriptor that
-  reads the names, and nothing from the disk;
+- of a directory about to be listed, or to have an unknown name of it read, for
+  one that the cache has as any other (an older dcfs made the row, or the flag
+  was set behind dcfs): `ENOTSUP`. This is one `ioctl` more for each on ext4, on
+  the descriptor that reads the names, and nothing from the disk;
 - of a directory that an NFS handle opens or leads up to: refused too.
 
 Nothing makes one through dcfs: a new directory takes both properties from its
@@ -1591,14 +1590,22 @@ invalidation. A mutation never clears them; it marks only its own names
 
 ## Population policy
 
-*Plan step 22.7 replaces this policy (russ, 2026-10-17, the fetch-minimum
-rule above): a lookup in an incomplete
-directory resolves only that name and caches the answer, and a directory
-completes only when a client reads its listing to the last page. The text
-below is as built and stays until 22.7 lands.*
+**A request reads what it asks for, and no more** (russ, 2026-10-17, the
+fetch-minimum rule above; 2026-12-28: "No, read only what was asked").
 
-**One spin-up per directory.** The first time a directory's contents are
-needed and its listing is not complete, `PopulateDirectory` reads
+**Single-name resolve.** A lookup, or a change, of a name that the cache does
+not know reads that name alone (`ResolveName`), whether or not a program has
+listed the directory, and the cache keeps the answer, also that the name is
+absent. So a lookup never waits for the rest of a big directory, and leaves the
+directory's listing as incomplete as it was. The cost, which russ accepted:
+another name of the directory, or its listing, may wake a disk that went to
+sleep since (`formal/limitations/spinup_lookup_apart.cfg`). A failed mutation
+(an `rmdir` that gets `ENOTEMPTY`, a `mkdir` that gets `EEXIST`) re-resolves its
+names the same way.
+
+**A listing reads the directory.** *Plan step 22.7's next slices replace this
+part: each request of a listing will read one part.* The first time a program
+lists a directory whose listing is not complete, `PopulateDirectory` reads
 all of it: `getdents64` (on NFS in turn with the rest: "What a listing asks the
 server for"), then for each child `openat(dir_fd, name,
 O_PATH | O_NOFOLLOW)`, `statx` (all basic attributes and the birth time),
@@ -1608,7 +1615,11 @@ cannot be freed and recycled between the reads, and the statx, the handle
 and the generation describe one object whatever their order; read by name
 instead, a recycling after the statx would go unnoticed in either order
 without a birth time (`formal/README.md`, "The order of the handle and the
-generation"). The children are probed in the order of
+generation"). A child that a lookup has read already is not read again, if
+`getdents64` names it with the inode number that the cache has, unless the
+directory's completeness was ever cleared (`TakeKnown`): the first `ls` after a
+bind mount was made over a directory would else take what changed below the
+mount for a change behind dcfs. The children are probed in the order of
 their inode numbers and recorded in the listing's, which `readdir` keeps
 (`AListingKeepsTheBackingsOrder`). `getdents64` gives a large directory's names
 by a hash, and an aged ext4 has their inodes all over the disk: of 100,000
@@ -1622,13 +1633,6 @@ names that no longer exist, and marks the directory complete. After that
 every lookup and listing in the directory is answered from the cache,
 including lookups of names that do not exist (a complete listing makes a
 missing name absent: `CachedLookup` answers it negative, with no row).
-
-**Single-name resolve.** If the listing is complete but one name is
-`unknown` (left by a mutation, a failed mutation, or an invalidation),
-`ResolveName` probes just that name instead of relisting the
-directory. A failed mutation (an `rmdir` that gets `ENOTEMPTY`, a `mkdir`
-that gets `EEXIST`) re-resolves its names the same way, so the common
-failures cost one probe rather than a relist.
 
 **Readdir** needs the listing recorded, not merely read, because its
 offsets are dentry rowids: `DirCacheFS::ListCached` populates an incomplete

@@ -65,11 +65,11 @@ practice:
   a time as clients read them; listxattr's name list (one syscall returns
   it whole, with no offset: `fs/xattr.c` `listxattr`) is cached as
   returned; population does not prefetch xattrs. This also applies to
-  lookups (today a lookup populates the whole directory for
-  negative-lookup completeness), and is decided (russ, 2026-10-17): it
-  does. A lookup resolves one name and caches the answer; a directory
-  completes only when a client reads its listing to the end (plan step
-  22.7).
+  lookups (russ, 2026-10-17): a lookup resolves one name and caches the
+  answer. Nor does dcfs finish reading a directory after it has answered
+  (russ, 2026-12-28: "No, read only what was asked"), though what nobody has
+  read yet may wake the disk later. A directory completes only when a client
+  reads its listing (to the end, once plan step 22.7 is whole).
 - **Name limits are the backing's.** russ, 2026-10-17. NAME_MAX (255) is
   not the kernel's limit on a path component (`fs/readdir.c:151-153`:
   PATH_MAX is "the real kernel limit on a possible path component, not
@@ -77,7 +77,7 @@ practice:
   `fs/fuse/fuse_i.h:45`), so dcfs imposes none of its own: it reads the
   source's `f_namelen` once (`fstatfs(2)`, `Context::name_max`), and a name
   longer than that skips the cache and is resolved alone on the backing,
-  even in an incomplete directory (nothing populates). A complete listing
+  whatever the cache holds. A complete listing
   would answer ENOENT where the backing answers ENAMETOOLONG (pjdfstest
   `chmod/02.t`). On the supported backings `f_namelen` is the exact byte
   limit and lookup checks it before any I/O (Linux v7.3-rc7: ext4

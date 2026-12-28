@@ -293,7 +293,10 @@ END;
 
 -- epoch: bumped by every write that clears children_complete, so that a
 -- mutation's phase 3 can restore the completeness its own phase 1 cleared
--- only if nothing else cleared it meanwhile (cache::RestoreDirComplete).
+-- only if nothing else cleared it meanwhile (cache::RestoreDirComplete). While
+-- it is 0 no change of the directory behind dcfs was seen, and a first listing
+-- probes no name that a lookup has read (dcfs/backing.cc:TakeKnown). So a
+-- recovery leaves it alone where children_complete is 0 already.
 CREATE TABLE directories (
   inode INTEGER PRIMARY KEY REFERENCES inodes (id) ON DELETE CASCADE,
   children_complete INTEGER NOT NULL DEFAULT 0,  -- bool
