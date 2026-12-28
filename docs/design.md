@@ -134,7 +134,12 @@ directory. dcfs must not hold a whole directory. [details](/docs/rules/design/bo
   `docs/manual.md`, "Requirements", says which do. dcfs warns of a cache
   outside it at each start and serves (row F1564; russ, 2026-12-16: "Warn
   and start"; 2026-12-17: "Warn, except tmpfs", as a tmpfs cache does not
-  outlive the crash).
+  outlive the crash). The in-memory cache is such a tmpfs, and no code of
+  dcfs's (russ, 2026-10-17: "That way we don't have to rewrite any of the
+  existing code, and the fsyncs can stay but are no-ops"): a daemon's crash
+  leaves the database for ordinary recovery, and a reboot leaves none, which is
+  a first start
+  (`CacheFsRegimeTest.ACacheOnATmpfsOutlivesTheDaemonAndNotAReboot`).
 - CI must run each guest test on the minimum supported kernel and the newest
   stable kernel. An author may assume the support of a kernel in the range of
   the tested kernels. [details](/docs/rules/design/test-minimum-kernel.md)

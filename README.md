@@ -72,7 +72,8 @@ These decide whether dcfs suits you.
 - Root with every capability. There is no unprivileged mode.
 - A source on ext4, xfs or btrfs.
 - A cache database on a local xfs, btrfs or ext4 (with a journal, and not
-  mounted `data=writeback`), best on an SSD.
+  mounted `data=writeback`), best on an SSD; or on a tmpfs, for
+  [an in-memory cache](docs/manual.md#an-in-memory-cache) that a reboot empties.
 
 The manual has [the details and the reasons](docs/manual.md#requirements).
 

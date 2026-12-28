@@ -38,8 +38,9 @@ For whoever runs dcfs. The man page dcfs(8) is made from this page, from
   `data=ordered` (the default) or `data=journal`. On ext4 with `data=writeback`
   or without a journal, a power loss can leave a torn or stale cache that dcfs
   then serves wrongly. No other filesystem has been examined. dcfs warns of such
-  a place at each start, and serves. A cache on a tmpfs is lost in a crash, so
-  the next start is a cold one; dcfs does not warn of it.
+  a place at each start, and serves. A cache on a tmpfs is lost with the
+  machine's memory, so the next start is a cold one; dcfs does not warn of it
+  ([An in-memory cache](#an-in-memory-cache)).
 
 An overlayfs, such as Docker's storage, can have a directory of dcfs as a layer
 if SOURCE is on ext4, xfs or btrfs. If SOURCE is on an overlayfs whose own layer
@@ -677,6 +678,35 @@ mounted over its own source, since the dead mount hides the source.
 one that another process holds, and on one made for a different filesystem or
 source directory. To start with a cold cache, delete it as
 [Wiping the cache of one instance](#wiping-the-cache-of-one-instance) says.
+
+### An in-memory cache
+
+Put the cache database on a tmpfs, and dcfs writes nothing to a disk of its own.
+There is no option for it: name a path there.
+
+```text
+tmpfs            /run/dcfs-cache  tmpfs  X-mount.mkdir=0700,size=256M,mode=0700  0 0
+/srv/raw/media   /srv/media       dcfs   nofail,x-systemd.requires-mounts-for=/srv/raw/media,x-systemd.requires-mounts-for=/run/dcfs-cache,cache_db=/run/dcfs-cache/media.db  0 0
+```
+
+- **When dcfs is restarted, or crashes,** the cache is still there and the next
+  start is warm, as with a cache on a disk.
+- **After a reboot or a power loss** the cache is gone, and the next start is a
+  first one: each directory's first listing reads the backing disk again, and
+  what else a deleted cache loses is under
+  [Wiping the cache of one instance](#wiping-the-cache-of-one-instance).
+- **`size=`** bounds the memory. A tree of 16,000 names took 9.5 MB at its
+  largest: 5.5 for the database and 4 for its log (`-wal`), which grows little
+  with the tree. Long names, ACLs and other extended attributes take more, and
+  the first start after an update of dcfs may convert the cache, which can need
+  as much again as the database for a while. A tmpfs that is full is a cache
+  disk that is full: some requests fail with `ENOSPC`. The kernel may move a
+  tmpfs to swap.
+
+`X-mount.mkdir` makes the directory, since `/run` is empty after a boot.
+
+Do not use `/run/dcfs` itself: dcfs keeps its lock files there, and a tmpfs
+mounted over them hides those of the instances that run.
 
 ## Operations
 
