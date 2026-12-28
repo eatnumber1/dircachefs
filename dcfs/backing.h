@@ -83,9 +83,16 @@ struct AttrUpdate {
   // where DirCacheFS::Removexattr put that off to it. (A truncate and a chown
   // of the backing do so themselves.)
   bool remove_capability = false;
-  // BackingFilesystem::checks_the_requester: a truncate(2) goes as the caller,
-  // by the object's path, not through a descriptor of root's.
+  // BackingFilesystem::checks_the_requester: a truncate(2) goes with the
+  // caller's own rights alone.
   bool filesystem_checks_caller = false;
+  // The size is a truncate(2)'s, which leaves the times where the file has that
+  // size already (xfs, btrfs; an ftruncate(2) sets them): set the same way.
+  bool truncates_by_path = false;
+  // The size is an ftruncate(2)'s and dcfs holds this descriptor of a writer's
+  // (BackingFile::write_fd): it goes through it, which may write where a new
+  // open may not, if the file became immutable since.
+  absl::optional_ref<const FileDescriptor> writer = std::nullopt;
 };
 
 // The capabilities a caller holds in a user namespace of its own over an inode
