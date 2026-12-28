@@ -255,7 +255,6 @@ NOT_ON = {
                 "four lines of shell, which the shell list that only " +
                 "shrinks allows with russ's approval",
     },
-    "//test/qemu:readonly_test_btrfs": {"6_12": _DROP_CACHES},
     "//test/qemu:rename_diff_test_btrfs": {"6_12": _DROP_CACHES},
     "//test/qemu:spinup_ratchet_btrfs_lazytime_test": {"6_12": _DROP_CACHES},
     "//test/qemu:spinup_ratchet_btrfs_noatime_test": {"6_12": _DROP_CACHES},

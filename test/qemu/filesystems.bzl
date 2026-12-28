@@ -120,7 +120,6 @@ STAYING_FAMILIES = {
         "names_test",
         "kernel_facts_passthrough_test",
         "passthrough_test",
-        "readonly_test",
         "rename_diff_test",
         "rename_test",
         "setattr_test",

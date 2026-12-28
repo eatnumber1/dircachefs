@@ -73,7 +73,7 @@ tests) in `bazel-testlogs/<package>/<target>/test.outputs/serial.log`.
   through the mount and directly on the backing filesystem. Many of them
   also read `/sys/block/<dev>/stat` to prove that a warm metadata pass
   reads zero sectors from the backing disk, including after a restart:
-  `readonly_test`, `passthrough_test`, `lifecycle_test`, `handles_test`,
+  `passthrough_test`, `lifecycle_test`, `handles_test`,
   `setattr_test`, `create_test`, `rename_test`, `write_test`,
   `credentials_test`, `crash_test`, `power_test`, `release_leak_test`,
   `readdir_boundary_test`, `removed_test`, `boundary_test`, `names_test`,
