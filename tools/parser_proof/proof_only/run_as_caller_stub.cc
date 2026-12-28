@@ -10,6 +10,7 @@
 #include "absl/status/status.h"
 #include "bedrock/capability_set.h"
 #include "bedrock/credentials.h"
+#include "bedrock/status.h"
 #include "dcfs/as_caller.h"
 #include "tools/parser_proof/io_ghost.h"
 
@@ -18,14 +19,16 @@ namespace dcfs {
 absl::Status RunAsCaller(const Credentials &caller, CapabilitySet required,
                          RootCapabilities root,
                          absl::FunctionRef<void()> body) {
-  Check(caller.uid == g_io.caller, "switch-caller");
+  Check(&caller == g_io.caller, "switch-caller");
   // A write keeps CAP_FSETID: the kernel has removed what a write removes.
   Check(required.ToKernel() == uint64_t{1} << CAP_FSETID, "switch-required");
   Check(root == RootCapabilities::kTheDaemons, "switch-root");
   Check(!g_io.refused && !g_io.asked, "switch-once");
   if (Either("switch")) {
     g_io.refused = true;
-    return AnyErrno();
+    absl::Status refused = AnyErrno();
+    g_io.error = StatusToErrno(refused);
+    return refused;
   }
   g_io.as_caller = true;
   body();

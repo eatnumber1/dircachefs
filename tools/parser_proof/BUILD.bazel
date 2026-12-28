@@ -91,6 +91,7 @@ cc_library(
         "//tools/kernel_proof:credential_calls",
         "@absl//absl/base:nullability",
         "@absl//absl/status",
+        "@bedrock//bedrock:credentials",
     ],
 )
 
@@ -205,6 +206,16 @@ cc_library(
         "@bedrock//bedrock:capability_set",
         "@bedrock//bedrock:credentials",
         "@bedrock//bedrock:status",
+    ],
+)
+
+cc_library(
+    name = "align_stub",
+    srcs = ["proof_only/align_stub.cc"],
+    deps = [
+        ":io_ghost",
+        "@absl//absl/base:nullability",
+        "@bedrock//bedrock:span_of",
     ],
 )
 
@@ -608,6 +619,20 @@ RUN_AS_CALLER = (
     "SetENS_16RootCapabilitiesEN4absl12lts_2026081711FunctionRefIFvvEEE"
 )
 
+# Where a write at an offset is the answer, in WriteAt.
+WRITE_ANSWERED = (
+    "  if (written.ok() || ErrnoOf(written.status()) != EPERM) return " +
+    "written;\n"
+)
+
+# std::align, which the header defines.
+STD_ALIGN = "_ZNSt3__114__align_inline5alignB9nqn230108EmmRPvRm"
+
+# What WriteFile does for direct I/O.
+DIRECT_ANSWER = (
+    "        caller, [&] { return WriteAt(fd, bounce.bytes(), offset); });\n"
+)
+
 # What WriteFile ends with, for a buffered write.
 BUFFERED_ANSWER = " : WriteAt(fd, buf, offset);\n  });"
 
@@ -639,6 +664,36 @@ call_proof(
             BUFFERED_ANSWER,
             BUFFERED_ANSWER.replace("});", "}).value_or(0);"),
         ),
+        (
+            "another_errno_than_the_writes",
+            "another-errno",
+            WRITE_ANSWERED,
+            "  if (written.ok()) return written;\n" +
+            "  if (ErrnoOf(written.status()) != EPERM) {\n" +
+            "    return ErrnoToStatus(EIO, \"\");\n" +
+            "  }\n",
+        ),
+        (
+            "the_writes_errno_for_the_stats",
+            "another-errno",
+            "  ASSIGN_OR_RETURN(struct stat st, BackingFstat(fd));\n" +
+            "  if (st.st_size != at)",
+            "  ASSIGN_OR_RETURN(struct stat st, BackingFstat(fd),\n" +
+            "                   written.status());\n" +
+            "  if (st.st_size != at)",
+        ),
+        (
+            "an_append_after_any_error",
+            "write-after-an-error",
+            WRITE_ANSWERED,
+            "  if (written.ok()) return written;\n",
+        ),
+        (
+            "no_append",
+            "no-append",
+            "if (st.st_size != at) return written;",
+            "if (st.st_size >= 0) return written;",
+        ),
     ],
     replaced = [RUN_AS_CALLER],
     source = "proof_only/harness_write_file.cc",
@@ -662,6 +717,13 @@ call_proof(
             "    rest = rest.subspan(n);\n    at +=",
             "    rest = rest.first(rest.size() - n);\n    at +=",
         ),
+        # Right for the second write, wrong from the third.
+        (
+            "the_rest_of_the_whole",
+            "write-of-the-rest",
+            "    rest = rest.subspan(n);\n    at +=",
+            "    rest = buf.subspan(n);\n    at +=",
+        ),
         (
             "the_rest_told",
             "answer-count",
@@ -675,10 +737,72 @@ call_proof(
             "\"a write of no bytes\");",
             "    if (n == 0) break;",
         ),
+        (
+            "another_errno_of_a_write_of_none",
+            "another-errno",
+            "    if (n == 0) return ErrnoToStatus(EIO, " +
+            "\"a write of no bytes\");",
+            "    if (n == 0) return ErrnoToStatus(ENXIO, \"\");",
+        ),
+        (
+            "asked_again_after_a_write_of_none",
+            "write-after-an-error",
+            "    if (n == 0) return ErrnoToStatus(EIO, " +
+            "\"a write of no bytes\");",
+            "    if (n == 0) continue;",
+        ),
     ],
     replaced = [RUN_AS_CALLER],
     source = "proof_only/harness_write_file.cc",
     stubs = [":run_as_caller_stub"],
+)
+
+call_proof(
+    name = "write_direct",
+    src = "backing.cc",
+    defines = ["DIRECT"],
+    not_inlined = [STD_ALIGN],
+    plants = [
+        (
+            "not_from_the_copy",
+            "write-of-the-rest",
+            DIRECT_ANSWER,
+            DIRECT_ANSWER.replace("bounce.bytes()", "buf"),
+        ),
+        (
+            "another_copy",
+            "write-of-the-rest",
+            "    absl::c_copy(buf, bounce.bytes().begin());\n",
+            "    absl::c_fill(bounce.bytes(), '\\0');\n",
+        ),
+        (
+            "not_aligned",
+            "another-alignment",
+            "std::align(kDirectIoAlignment, size, start, space)",
+            "std::align(1, size, start, space)",
+        ),
+        (
+            "no_room_to_align",
+            "no-room-to-align",
+            "storage_(size + kDirectIoAlignment - 1)",
+            "storage_(size + kDirectIoAlignment - 2)",
+        ),
+        (
+            "as_another_caller",
+            "switch-caller",
+            DIRECT_ANSWER,
+            DIRECT_ANSWER.replace("caller, ", "Credentials(caller), "),
+        ),
+    ],
+    replaced = [
+        RUN_AS_CALLER,
+        STD_ALIGN,
+    ],
+    source = "proof_only/harness_write_file.cc",
+    stubs = [
+        ":align_stub",
+        ":run_as_caller_stub",
+    ],
 )
 
 # One call on an open file (calls_stubs.cc).
