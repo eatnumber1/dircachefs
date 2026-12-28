@@ -264,6 +264,8 @@ absl::Status Move(Context &ctx, HiddenFiles &hidden_files) {
   // The names' random numbers are taken to differ.
   g_hidden.at_source = Holds::kNothing;
   g_hidden.at_hidden = is_there ? Holds::kTheFile : Holds::kNothing;
+  // What left the name in doubt may have left the client with an old answer.
+  g_hidden.may_be_old = g_hidden.doubted;
 
   absl::Status moved = MoveHiddenTo(
       ctx, hidden_files,
