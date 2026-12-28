@@ -25479,6 +25479,13 @@ HIDDEN_STEPS = {
                 "",
             ),
             (
+                "the_client_is_believed_of_a_name_in_doubt",
+                "believed-the-client",
+                "  RETURN_IF_ERROR(AskForNamesAgain(ctx, from_fd));\n" +
+                "  BackingCall(ctx, \"openat, ",
+                "  BackingCall(ctx, \"openat, ",
+            ),
+            (
                 "no_doubt_of_the_old_name",
                 "a-link-too-few",
                 "    hidden_files.Doubt(ino, from);\n",
