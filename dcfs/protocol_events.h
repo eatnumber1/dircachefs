@@ -286,7 +286,7 @@ struct NameProbe {
   uint32_t btime_nsec = 0;
 };
 
-// A file's shared backing descriptor (DirCacheFS::BackingFile), as an open
+// A file's shared backing descriptor (BackingFile), as an open
 // or a release left it. For the revalidation model (formal/reval.tla).
 struct SharedFd {
   enum class WriteFd { kNone, kPlain, kAppend };
@@ -308,7 +308,7 @@ using LifetimeFn = absl::FunctionRef<Lifetime()>;
 // can stand in for it.
 class Bookkeeping {
  public:
-  // The counts of a nodeid's shared backing file (DirCacheFS::BackingFile).
+  // The counts of a nodeid's shared backing file (BackingFile).
   struct SharedFile {
     int refs = 0;           // its outstanding opens
     int writable_refs = 0;  // ... that may write
@@ -352,7 +352,7 @@ class Bookkeeping {
   virtual size_t RemovedEntries() const = 0;
   virtual void ForEachRemoved(absl::FunctionRef<void(Ino)> each) const = 0;
 
-  // The shared backing files of the open inodes (backing_files_).
+  // The shared backing files of the open inodes (OpenFiles).
   virtual std::optional<SharedFile> SharedFileOf(Ino id) const = 0;
   virtual void ForEachSharedFile(
       absl::FunctionRef<void(Ino, const SharedFile &)> each) const = 0;
