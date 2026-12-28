@@ -6,6 +6,8 @@
 #include <string>
 
 #include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/files.h"
+#include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/kernel_bug.h"
 
@@ -15,6 +17,12 @@ namespace {
 TEST(CasefoldTuneOopsTest, ListsADirectoryMadeCaseInsensitiveOnline) {
   ASSERT_OK_AND_ASSIGN(std::string report,
                        ReproduceKernelBug("casefold_helper"));
+  // An oops that finds the console's level at 0 leaves it there, and else
+  // raises it and prints, which can stop the serial port (kernel_bug.cc). No
+  // proof: this is what the kernel does, and crux has no kernel.
+  ASSERT_OK_AND_ASSIGN(std::string levels,
+                       ReadFileToString("/proc/sys/kernel/printk"));
+  EXPECT_THAT(levels, testing::StartsWith("0\t"));
   if (!report.empty()) GTEST_SKIP() << "a kernel bug: " << report;
 }
 

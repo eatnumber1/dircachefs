@@ -5621,6 +5621,7 @@ cc_library(
         "@absl//absl/strings:str_format",
         "@bedrock//bedrock:status",
         "@bedrock//bedrock:subprocess",
+        "@bedrock//bedrock/testonly:files",
         "@bedrock//bedrock/testonly:process",
     ],
 )
@@ -5647,6 +5648,7 @@ qemu_cc_test(
     deps = [
         ":kernel_bug",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@bedrock//bedrock/testonly:files",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],

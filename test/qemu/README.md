@@ -2311,7 +2311,9 @@ ext4, xfs and btrfs.
   (only mount does), `chattr +F` checks only the feature bit, and the next
   readdir of the directory dereferences NULL in `utf8byte`. It skips on a
   kernel with the bug, and passes when the listing works or the kernel refuses
-  the ioctl or `+F`. `kernel_bug_btrfs_failed_inode_read_test` (manual) runs
+  the ioctl or `+F`. The kernel is kept from printing on the console meanwhile:
+  an oops printed there can stop the serial port of a guest with two CPUs
+  (`guest/kernel_bug.cc`). `kernel_bug_btrfs_failed_inode_read_test` (manual) runs
   the reproducer of btrfs's warning after a failed inode read the same way.
 - `setattr_test` (`guest/setattr_test.cc`): `Setattr`'s write-through --
   chmod on a regular file, a directory, and a fifo (the three dispatch
