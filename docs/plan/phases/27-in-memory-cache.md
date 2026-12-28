@@ -44,7 +44,8 @@ choices itself; no new option.
 
 Measured 2026-12-28 ([the
 note](/docs/plan/notes/in-memory-cache-2026-12-28.md)): the one gain is the
-kernel keeping listings, and it is as large with the cache on a disk. Open: russ
-decides whether to build it (row F3259).
+kernel keeping listings, and it is as large with the cache on a disk. russ,
+2026-12-28: "Yes to turning it on.", for every cache. Row F3259 builds it, after
+the redesign of how a listing is read.
 
 Scheduled between M2 and M3 (milestone M2.5).
