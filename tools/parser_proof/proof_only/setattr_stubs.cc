@@ -141,6 +141,7 @@ absl::Status Changes() {
   g_request.succeeded =
       !Fails(Step::kSyscall) && !Fails(Step::kSyscallThatChanged);
   g_request.changed = !Fails(Step::kSyscall);
+  SyscallReturned();
   if (!g_request.succeeded) return TheError();
   return absl::OkStatus();
 }
@@ -399,6 +400,7 @@ absl::Status UpdateAttr(Context &, InodeId id, const struct statx &stx) {
   }
   // A time that is no time leaves them unknown.
   g_request.db.attributes = g_setattr.no_times ? Known::kNo : Known::kAfter;
+  if (!g_setattr.no_times) g_request.rows.row_links = g_request.rows.links;
   return absl::OkStatus();
 }
 
@@ -412,7 +414,7 @@ absl::Status RefreshAttrs(Context &, InodeId id,
   if (fetched != nullptr) *fetched = ReadsAfter();
   if (g_setattr.refresh == Refresh::kUnrecorded) return Cannot();
   if (g_request.open || g_setattr.no_times) return absl::OkStatus();
-  g_request.db.attributes = g_request.changed ? Known::kAfter : Known::kBefore;
+  RecordTheRefresh();
   return absl::OkStatus();
 }
 
