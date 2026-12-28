@@ -959,6 +959,14 @@ request that sets its attributes, and a request goes by names, whatever has them
 by then. As a rename takes a name's timeout with it, the kernel gets no name
 with one while anything is noted.
 
+A listing of a noted directory gives the names that the server has now, but with
+the offsets of any other listing, the numbers of their rows (row F3218). A name
+without a row gets one, which says that it is unknown (`ReadNamesAlone`, as on a
+disk whose reads fail). So an NFS client that was in the middle of a listing
+goes on with it over the kill, and over the boot that ends the notes. An open
+directory reads the names once and again from the start; nfsd opens it for each
+part.
+
 The notes end with the boot. The server gives a client machine that has booted
 no session while it does a request of the boot before
 (`NfsFactsTest.ABootedClientWaitsForTheOldOnesCalls`). It knows the machine by

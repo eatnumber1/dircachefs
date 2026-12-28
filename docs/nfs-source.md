@@ -200,14 +200,12 @@ nothing of what that change was about until this machine has booted: the file
 and its directory (for a rename both directories), and files that were open for
 writing. What is made in such a directory, or linked or moved into it, isn't
 cached either. Each look at them asks the server, a listing of the directory
-too. The kernel then also asks dcfs, though not the server, for each name of a
-path, in the whole mount. The log says at the start how many objects these are,
-and names up to three. A clean stop of dcfs leaves none, and starting dcfs again
-doesn't end it.
-
-An NFS client of dcfs that is in the middle of a listing of such a directory
-when dcfs is killed, or when this machine boots after that, can get names twice,
-or be told too early that the listing has ended, without an error (row F3218).
+too. An NFS client of dcfs's own mount gets a very large listing of this kind
+slowly: its server opens the directory again for each part, and each time dcfs
+reads all the names from the start. The kernel then also asks dcfs, though not
+the server, for each name of a path, in the whole mount. The log says at the
+start how many objects these are, and names up to three. A clean stop of dcfs
+leaves none, and starting dcfs again doesn't end it.
 
 **After a kill, start dcfs once before you delete its cache.** The cache is what
 tells the next start of the change. Without it dcfs may go on showing a name

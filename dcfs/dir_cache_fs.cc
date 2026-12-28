@@ -5320,7 +5320,8 @@ absl::StatusOr<std::vector<DirCacheFS::Listed>> DirCacheFS::ListCached(
 absl::StatusOr<std::vector<DirCacheFS::Listed>> DirCacheFS::ListAlone(
     InodeId dir, int64_t cursor, size_t budget,
     absl::FunctionRef<size_t(std::string_view)> entry_size,
-    const DirectoryReading &reading) {
+    const DirectoryReading &reading,
+    absl::FunctionRef<bool(std::string_view)> leave_out) {
   std::vector<Listed> listed;
   size_t room = budget;
   while (true) {
@@ -5337,10 +5338,7 @@ absl::StatusOr<std::vector<DirCacheFS::Listed>> DirCacheFS::ListAlone(
     cursor = end;
     auto alone = reading.names.find(unknown.front().name);
     if (alone == reading.names.end()) continue;
-    // Whose file cannot be read to tell whether the name is dcfs's own.
-    if (ctx_.hidden_files.has_value() && MayBeHiddenName(alone->first)) {
-      continue;
-    }
+    if (leave_out(alone->first)) continue;
     size_t size = entry_size(alone->first);
     if (size > room) return listed;
     room -= size;
@@ -5358,7 +5356,12 @@ absl::StatusOr<std::vector<DirCacheFS::Listed>> DirCacheFS::ListFrom(
   if (off == 0 || !open.reading.has_value()) {
     ASSIGN_OR_RETURN(open.reading, ReadNamesAlone(ctx_, dir, cursor));
   }
-  return ListAlone(dir, cursor, budget, entry_size, *open.reading);
+  // Whose file cannot be read to tell whether the name is dcfs's own.
+  auto may_be_hidden = [this](std::string_view name) {
+    return ctx_.hidden_files.has_value() && MayBeHiddenName(name);
+  };
+  return ListAlone(dir, cursor, budget, entry_size, *open.reading,
+                   may_be_hidden);
 }
 
 absl::StatusOr<std::optional<InodeId>> DirCacheFS::ParentToList(
@@ -5555,11 +5558,6 @@ absl::StatusOr<std::vector<BackingDirent>> DirCacheFS::NamesBelow(InodeId dir,
     ASSIGN_OR_RETURN(std::vector<BackingDirent> listed,
                      ReadDirectoryFrom(ctx_, dir, off, size));
     if (!ctx_.hidden_files.has_value() || listed.empty()) return listed;
-    for (BackingDirent &dirent : listed) {
-      // The root is its own parent, as in any listing (AppendDirEntries).
-      if (dir != kRootInode || dirent.name != "..") continue;
-      ASSIGN_OR_RETURN(dirent.ino, MountpointIno(dir));
-    }
     off = listed.back().next;
     std::erase_if(listed, [&](const BackingDirent &dirent) {
       return IsNotShown(ctx_, dir, dirent.name);
@@ -5569,10 +5567,67 @@ absl::StatusOr<std::vector<BackingDirent>> DirCacheFS::NamesBelow(InodeId dir,
   }
 }
 
+namespace {
+
+// ReadNamesAlone, without the names that no listing shows.
+absl::StatusOr<DirectoryReading> ReadShownNames(Context &ctx, InodeId dir,
+                                                int64_t cursor) {
+  ASSIGN_OR_RETURN(DirectoryReading reading, ReadNamesAlone(ctx, dir, cursor));
+  for (const std::string &name : SortedKeys(reading.names)) {
+    if (IsNotShown(ctx, dir, name)) reading.names.erase(name);
+  }
+  return reading;
+}
+
+}  // namespace
+
+absl::StatusOr<std::vector<BackingDirent>> DirCacheFS::NamesOfLate(
+    InodeId dir, uint64_t fh, off_t off, size_t size) {
+  auto found = open_directories_.find(fh);
+  OpenDirectory unopened = {.ino = dir};
+  OpenDirectory &open =
+      found != open_directories_.end() ? found->second : unopened;
+  int64_t cursor = CursorFromOffset(off);
+  // The names of a failed listing (ListFrom) may have hidden ones among them.
+  if (off == 0 || open.read_failed || !open.reading.has_value()) {
+    ASSIGN_OR_RETURN(open.reading, ReadShownNames(ctx_, dir, cursor));
+    open.read_failed = false;
+  }
+  const DirectoryReading &reading = *open.reading;
+  std::vector<BackingDirent> names;
+  if (off < 1 && GivesDots(reading)) {
+    ASSIGN_OR_RETURN(ino_t dot, MountpointIno(dir));
+    names.push_back({.name = ".", .ino = dot, .type = S_IFDIR, .next = 1});
+  }
+  if (off < 2 && reading.dot_dot.has_value()) {
+    ino_t up = *reading.dot_dot;
+    // The root is its own parent, as in any listing (AppendDirEntries).
+    if (dir == kRootInode) {
+      ASSIGN_OR_RETURN(up, MountpointIno(dir));
+    }
+    names.push_back({.name = "..", .ino = up, .type = S_IFDIR, .next = 2});
+  }
+  ASSIGN_OR_RETURN(std::vector<Listed> listed,
+                   ListAlone(dir, cursor, size, DirEntrySize, reading,
+                             [](std::string_view) { return false; }));
+  for (const Listed &row : listed) {
+    names.push_back(reading.names.at(row.name));
+    names.back().next = row.next_cursor + 2;
+  }
+  if (names.empty()) RETURN_IF_ERROR(reading.end);
+  return names;
+}
+
+absl::StatusOr<std::vector<BackingDirent>> DirCacheFS::NamesUnrecorded(
+    InodeId dir, uint64_t fh, off_t off, size_t size) {
+  if (ctx_.mountpoints.Below(dir)) return NamesBelow(dir, off, size);
+  return NamesOfLate(dir, fh, off, size);
+}
+
 absl::Status DirCacheFS::ReaddirBelow(FuseRequest &req, InodeId dir,
-                                      size_t size, off_t off) {
+                                      uint64_t fh, size_t size, off_t off) {
   ASSIGN_OR_RETURN(std::vector<BackingDirent> listed,
-                   NamesBelow(dir, off, size));
+                   NamesUnrecorded(dir, fh, off, size));
   std::vector<FuseDirEntry> entries;
   size_t used = 0;
   for (const BackingDirent &dirent : listed) {
@@ -5611,7 +5666,7 @@ EntryReply DirCacheFS::ListedBelow(InodeId dir, const BackingDirent &dirent) {
 }
 
 absl::Status DirCacheFS::ReaddirplusBelow(FuseRequest &req, InodeId dir,
-                                          size_t size, off_t off) {
+                                          uint64_t fh, size_t size, off_t off) {
   std::vector<FuseDirEntryPlus> entries;
   absl::Cleanup settle = [&] {
     for (const FuseDirEntryPlus &e : entries) {
@@ -5619,7 +5674,7 @@ absl::Status DirCacheFS::ReaddirplusBelow(FuseRequest &req, InodeId dir,
     }
   };
   ASSIGN_OR_RETURN(std::vector<BackingDirent> listed,
-                   NamesBelow(dir, off, size));
+                   NamesUnrecorded(dir, fh, off, size));
   size_t used = 0;
   for (const BackingDirent &dirent : listed) {
     used += DirEntryPlusSize(dirent.name);
@@ -5722,7 +5777,7 @@ absl::Status DirCacheFS::Readdir(FuseRequest &req, InodeId dir, uint64_t fh,
     return req.ReplyDirs(entries, size);
   }
   if (IsStub(dir)) return RefuseStub(req, dir, "readdir");
-  if (IsNeverRecorded(ctx_, dir)) return ReaddirBelow(req, dir, size, off);
+  if (IsNeverRecorded(ctx_, dir)) return ReaddirBelow(req, dir, fh, size, off);
   std::vector<FuseDirEntry> entries;
   RETURN_IF_ERROR(ListForOpen(dir, fh, [&](OpenDirectory &open) {
     entries.clear();
@@ -5818,7 +5873,7 @@ absl::Status DirCacheFS::Readdirplus(FuseRequest &req, InodeId dir, uint64_t fh,
   }
   if (IsStub(dir)) return RefuseStub(req, dir, "readdirplus");
   if (IsNeverRecorded(ctx_, dir)) {
-    return ReaddirplusBelow(req, dir, size, off);
+    return ReaddirplusBelow(req, dir, fh, size, off);
   }
   std::vector<FuseDirEntryPlus> entries;
   // The placeholders listed in a reply that did not reach the kernel go.
