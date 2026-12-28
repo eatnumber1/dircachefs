@@ -48,6 +48,7 @@
 #include "fusewire/fuse_request.h"
 #include "fusewire/fuse_wire.h"
 #include "fusewire/init_choice.h"
+#include "fusewire/proc_dir.h"
 #include "fusewire/session_loop.h"
 
 namespace loopback {
@@ -749,7 +750,9 @@ absl::Status Serve(const MountRequest &request) {
   dcfs::DeviceMessageSource messages(device);
   dcfs::DeviceReplySink replies(device);
   uint64_t unique = 0;
-  dcfs::SessionLoop loop(messages, unique, replies, fs, termination);
+  // Without /proc: this file system never asks whether its caller was killed.
+  dcfs::SessionLoop loop(messages, unique, replies, fs, termination,
+                         dcfs::ProcDir());
   absl::Status served =
       request.background ? GoToBackground() : absl::OkStatus();
   if (served.ok()) served = loop.Run();

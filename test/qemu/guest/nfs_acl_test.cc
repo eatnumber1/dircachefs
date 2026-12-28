@@ -864,8 +864,14 @@ void NfsAclTest::AnOpenBothDirectAndAppendingIsRefused() {
     EXPECT_EQ(open("both_flags", O_DIRECT | O_APPEND), "EINVAL");
     EXPECT_EQ(open("both_flags", O_DIRECT), "ok");
     EXPECT_EQ(open("both_flags", O_APPEND), "ok");
+    constexpr int kNew = O_CREAT | O_EXCL;
     EXPECT_EQ(open("not_made", O_CREAT | O_DIRECT | O_APPEND), "EINVAL");
+    EXPECT_EQ(open("not_made", kNew | O_DIRECT | O_APPEND), "EINVAL");
     EXPECT_EQ(open("not_made", 0), "ENOENT");
+    // dcfs adds O_DIRECT of its own to an exclusive create (CreateAt).
+    EXPECT_EQ(open("made", kNew | O_APPEND), "ok");
+    ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, absl::StrCat(dir, "made"), 0),
+                IsOk());
   }
 }
 

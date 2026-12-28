@@ -23,6 +23,7 @@
 #include "dcfs/context.h"
 #include "dcfs/dir_cache_fs.h"
 #include "dcfs/metadata_cache.h"
+#include "fusewire/caller.h"
 #include "fusewire/fuse_request.h"
 #include "fusewire/fuse_wire.h"
 #include "fusewire/proc_dir.h"
@@ -189,12 +190,6 @@ absl::Status ReplyWithEntry(const EntryReply &entry) {
 absl::Status FuseRequest::ReplyEntry(const EntryReply &entry) {
   return ReplyWithEntry(entry);
 }
-
-bool FuseRequest::CallerIsShownAProgram(const ProcDir &) const {
-  Check(g_names.asked && (!g_names.in_flight || g_names.opens_what_it_makes),
-        "ask-early");
-  return g_names.by_a_program;
-}
 // NOLINTEND(readability-convert-member-functions-to-static)
 
 // The kernel's count of its lookups: one more for each entry that it got.
@@ -212,6 +207,16 @@ absl::StatusOr<Lifetimes::Effects> CountLookup(Lifetimes &,
   Check(g_names.entry_sent && !g_names.lookup_counted, "lookup-not-of-a-reply");
   g_names.lookup_counted = true;
   return Lifetimes::Effects{};
+}
+
+// The members of fusewire's Caller, linked over by name: this file opens no
+// namespace of another project.
+bool IsShownAProgram(const fusewire::Caller &, const ProcDir &) __asm__(
+    "_ZNK8fusewire6Caller15IsShownAProgramERKN4dcfs7ProcDirE");
+bool IsShownAProgram(const fusewire::Caller &, const ProcDir &) {
+  Check(g_names.asked && (!g_names.in_flight || g_names.opens_what_it_makes),
+        "ask-early");
+  return g_names.by_a_program;
 }
 
 // NOLINTEND(misc-use-internal-linkage)

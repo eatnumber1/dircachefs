@@ -37,6 +37,7 @@
 #include "dcfs/interruption_point.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/sqlite.h"
+#include "fusewire/caller.h"
 #include "fusewire/fuse_request.h"
 #include "fusewire/proc_dir.h"
 #include "tools/parser_proof/io_ghost.h"
@@ -279,6 +280,26 @@ Found FindOpen(const void *absl_nonnull, const InodeId &id) __asm__(
 Found FindOpen(const void *absl_nonnull, const InodeId &id) {
   if (id != kRequestInode || !g_request.open) return {};
   return {.control = &kFull, .slot = &g_open_slot};
+}
+
+// The members of fusewire's Caller, linked over by name: this file opens no
+// namespace of another project.
+// Of the capability's removal alone: /proc is not read for another's.
+bool IsShownWithoutAnywhere(const fusewire::Caller &, const ProcDir &, int) __asm__(
+    "_ZNK8fusewire6Caller22IsShownWithoutAnywhereERKN4dcfs7ProcDirEi");
+bool IsShownWithoutAnywhere(const fusewire::Caller &, const ProcDir &,
+                            int capability) {
+  Check(g_request.remove && g_request.name == kCapabilityXattr,
+        "caller-looked-at");
+  Check(capability == CAP_SETFCAP, "another-capability");
+  return g_request.lacks_cap_setfcap;
+}
+bool IsShownInAChownOfNobodyNew(const fusewire::Caller &, const ProcDir &) __asm__(
+    "_ZNK8fusewire6Caller26IsShownInAChownOfNobodyNewERKN4dcfs7ProcDirE");
+bool IsShownInAChownOfNobodyNew(const fusewire::Caller &, const ProcDir &) {
+  Check(g_request.remove && g_request.name == kCapabilityXattr,
+        "caller-looked-at");
+  return g_request.in_a_chown;
 }
 
 // NOLINTEND(misc-use-internal-linkage)
@@ -527,20 +548,6 @@ absl::StatusOr<Credentials> FuseRequest::Caller(const ProcDir &) const {
                         .capabilities = {}};
   if (g_request.admin) caller.capabilities.Add(CAP_SYS_ADMIN);
   return caller;
-}
-
-// Of the capability's removal alone: /proc is not read for another's.
-bool FuseRequest::CallerIsShownWithoutAnywhere(const ProcDir &,
-                                               int capability) const {
-  Check(g_request.remove && g_request.name == kCapabilityXattr,
-        "caller-looked-at");
-  Check(capability == CAP_SETFCAP, "another-capability");
-  return g_request.lacks_cap_setfcap;
-}
-bool FuseRequest::CallerIsShownInAChownOfNobodyNew(const ProcDir &) const {
-  Check(g_request.remove && g_request.name == kCapabilityXattr,
-        "caller-looked-at");
-  return g_request.in_a_chown;
 }
 
 // What the reply says is so when it is sent.

@@ -269,8 +269,9 @@ struct BackingFilesystem {
   // knfsd keeps the client's verifier in them for a while, so it may stamp them
   // anew when the file's delegation is returned (fs/nfsd/nfs4proc.c:
   // nfsd4_create_file, fs/nfsd/nfs4state.c:nfsd4_finalize_deleg_timestamps,
-  // Linux v7.3.9), which dcfs would take for an out-of-band change.
-  // Read, not pinned: if knfsd stopped, O_EXCL would only be missing here
+  // Linux v7.3.9), which dcfs would take for an out-of-band change. It costs a
+  // SETATTR for each file besides. CreateAt says what a create does instead.
+  // Pinned: NfsDelegationFactsTest.WhatCreateMovesTheTimesOfTheFile
   bool exclusive_create_keeps_times = true;
 
   // Whether the type has choices of its own above (and tests on them): false

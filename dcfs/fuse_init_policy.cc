@@ -2,6 +2,7 @@
 #include "dcfs/fuse_init_policy.h"
 
 #include <cstdint>
+#include <limits>
 #include <string_view>
 #include <utility>
 
@@ -24,7 +25,8 @@ absl::StatusOr<InitChoice> ChooseInit(const InitOffer &offer,
                                       uint32_t max_backing_stack_depth,
                                       uint32_t page_size,
                                       SymlinkRereads symlink_rereads,
-                                      PosixAcls posix_acls) {
+                                      PosixAcls posix_acls,
+                                      CloseOrder close_order) {
   InitChoice choice = {.grants = InitGrants(offer), .limits = {}};
   // Required: DirCacheFS::Init's comment says why each is.
   for (auto [flag, name] :
@@ -65,6 +67,9 @@ absl::StatusOr<InitChoice> ChooseInit(const InitOffer &offer,
   bool passthrough = choice.grants.Grant(InitFlag::kPassthrough);
   choice.limits = {
       .max_readahead = offer.max_readahead,
+      .max_background = passthrough && close_order == CloseOrder::kKept
+                            ? std::numeric_limits<uint16_t>::max()
+                            : uint16_t{0},
       .max_write =
           (max_pages ? kMaxWritePages : kPagesWithoutMaxPages) * page_size,
       .max_pages = max_pages ? kMaxWritePages : uint16_t{0},
