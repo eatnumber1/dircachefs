@@ -5121,7 +5121,10 @@ every I/O of a point finds the disk awake. `NotSooner`: no point covers a
 change before its expiry and one flusher period.
 
 **The answer: 35 s to 57.5 s with the defaults** (expiry 30 s, flusher
-every 5 s), whatever the commit interval and whatever the point sends:
+every 5 s), whatever the point sends, if the commit interval is shorter
+than the wait. With a longer one (`commit=60`) a change of metadata alone
+may still be in memory when the point comes, and the point wakes the disk
+for it (`docs/plan/notes/apalache-trial-2026-12-28.md`). Within that:
 `shortest` and `longest` hold, one tick less finds the kernel's write
 still to come (`limitations/writeback_clock_too_short`), and 60 s finds
 the disk asleep after a high-water write and its commit right after the
