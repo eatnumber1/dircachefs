@@ -30,8 +30,9 @@ struct ScriptedNumbers {
   size_t calls = 0;
 };
 
-// The absolute path of the file that ends with `suffix` of those that the
-// environment variable `name` lists.
+// The absolute path of the file that ends with `suffix`, "/NAME", of those that
+// the environment variable `name` lists. A link is not followed: a launcher
+// starts the program that it is called.
 absl::StatusOr<std::string> ProgramOfEnv(std::string_view name,
                                          std::string_view suffix);
 
