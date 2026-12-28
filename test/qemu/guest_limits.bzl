@@ -955,7 +955,7 @@ GUEST_LIMITS = {
     "//test/qemu:xfstests_generic_208_test_ext4_journal": ("eternal", 11, 203.9, 207, "2026-12-26", "msan"),
     "//test/qemu:xfstests_generic_208_test_xfs": ("eternal", 11, 204, 204.8, "2026-12-26", "ubsan"),
     "//test/qemu:xfstests_generic_251_test_btrfs": ("long", 11, 46.6, 62.3, "2026-12-26", "msan"),
-    "//test/qemu:xfstests_generic_251_test_ext4": ("moderate", 12, 84.5, 112, "2026-12-26", "plain"),
+    "//test/qemu:xfstests_generic_251_test_ext4": ("long", 5, 195, 218.8, "2026-12-27", "asan"),
     "//test/qemu:xfstests_generic_251_test_ext4_journal": ("long", 11, 64.6, 95.8, "2026-12-26", "msan"),
     "//test/qemu:xfstests_generic_251_test_xfs": ("long", 11, 47.5, 60.5, "2026-12-26", "msan"),
     "//test/qemu:xfstests_generic_323_test_btrfs": ("eternal", 11, 124.7, 140.3, "2026-12-26", "msan"),
