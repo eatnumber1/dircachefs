@@ -387,7 +387,10 @@ cc_library(
     name = "hidden_files",
     srcs = ["hidden_files.cc"],
     hdrs = ["hidden_files.h"],
-    visibility = ["//dcfs/testonly:__pkg__"],
+    visibility = [
+        "//dcfs/testonly:__pkg__",
+        "//tools/parser_proof:__pkg__",
+    ],
     deps = [
         ":file_handle",
         ":hidden_name_notes",
@@ -440,7 +443,10 @@ cc_library(
     name = "hidden_name_notes",
     srcs = ["hidden_name_notes.cc"],
     hdrs = ["hidden_name_notes.h"],
-    visibility = ["//dcfs/testonly:__pkg__"],
+    visibility = [
+        "//dcfs/testonly:__pkg__",
+        "//tools/parser_proof:__pkg__",
+    ],
     deps = [
         ":file_handle",
         ":hidden_names",
@@ -4001,6 +4007,7 @@ cc_library(
     visibility = [
         "//dcfs/testonly:__pkg__",
         "//test/qemu:__pkg__",
+        "//tools/parser_proof:__pkg__",
     ],
     deps = [
         ":nfs_mount_stats",
