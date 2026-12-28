@@ -70,6 +70,13 @@ struct ReleaseGhost {
   bool times_are_times = false;
   bool asked = false;
   bool answered = false;
+  // What each that failed told, as it lies in memory (raw_answer.h, Inlined; 0
+  // if it did not): the statx, the question whether the extended attributes
+  // are recorded, their read, and that of the hold's copy.
+  uintptr_t unread = 0;
+  uintptr_t whole_unknown = 0;
+  uintptr_t xattrs_unread = 0;
+  uintptr_t copy_unread = 0;
   // Whether the extended attributes were read, and how that ended.
   bool xattrs_read = false;
   bool xattrs_answered = false;

@@ -96,23 +96,35 @@ RawRow RowRead(Context &, InodeId id) {
     status = NoRow();
   }
   if (!status.ok()) raw.status = Inlined(status);
+  Check(g_forget.row_reads < ForgetGhost::kMostReads, "row-reads");
+  bool unread = !status.ok() && !absl::IsNotFound(status);
+  g_forget.rows_unread[g_forget.row_reads++] = unread ? raw.status : 0;
   return raw;
 }
 // Its warning.
 void BadTimes(void *absl_nonnull, InodeId, const ReplyAttr &) __asm__(
     "_ZN4dcfs10DirCacheFS11LogBadTimesElRKNS_9ReplyAttrE");
-void BadTimes(void *absl_nonnull, InodeId, const ReplyAttr &) {
+void BadTimes(void *absl_nonnull, InodeId id, const ReplyAttr &reply) {
+  ++g_forget.bad_times_told;
+  Check(id == g_open.id, "bad-times-of-another");
   Check(!g_forget.times_are_times, "bad-times-of-good-ones");
+  // The real one logs nothing without them (harness_log_limits.cc).
+  Check(reply.raw_times.has_value(), "bad-times-without-the-times");
 }
 // NOLINTEND(misc-use-internal-linkage)
 
 std::optional<StatxTimeSet> StatxTimes(const struct statx &) {
   g_forget.times_are_times = Either("times-are-times");
-  if (!g_forget.times_are_times) return std::nullopt;
+  if (!g_forget.times_are_times) {
+    ++g_forget.bad_times;
+    return std::nullopt;
+  }
   return StatxTimeSet{};
 }
 ReplyAttr WithStatx(CachedAttr attr, const struct statx &) {
-  return {.attr = attr};
+  ReplyAttr reply = {.attr = attr};
+  if (!g_forget.times_are_times) reply.raw_times.emplace();
+  return reply;
 }
 
 absl::StatusOr<std::optional<std::string>> GetXattr(Context &, InodeId id,
@@ -157,7 +169,11 @@ absl::Status DeleteInode(Context &, InodeId id) {
   Check(id == g_open.id, "delete-inode");
   Check(g_forget.has_snapshot && g_open.stx.stx_nlink == 0,
         "deleted-without-a-look");
-  if (OpenFails("delete")) return DatabaseError();
+  if (OpenFails("delete")) {
+    absl::Status failed = DatabaseError();
+    g_forget.undeleted = Inlined(failed);
+    return failed;
+  }
   g_forget.deleted = true;
   g_open.exists = false;
   g_open.held = false;
@@ -177,7 +193,11 @@ absl::Status NamedRecorded(Context &, InodeId id, uint32_t, const int &fd,
   Check(!g_open.exists, "a-second-row");
   CheckIsOpen(fd);
   Check(hold == ReinstatedHold::kNone, "hold-of-a-forgotten-file");
-  if (OpenFails("record-named")) return AnyErrno();
+  if (OpenFails("record-named")) {
+    absl::Status failed = AnyErrno();
+    g_forget.unnamed = Inlined(failed);
+    return failed;
+  }
   g_open.exists = true;
   return absl::OkStatus();
 }

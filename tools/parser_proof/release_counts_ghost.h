@@ -37,6 +37,14 @@ struct ReleaseCounts {
   int attrs_asked = 0;
   int xattrs_asked = 0;
   int fills = 0;
+  // What each that failed told, as it lies in memory (raw_answer.h, Inlined; 0
+  // if it did not): the read before the writes ended, the last reader's record,
+  // the extended attributes' one, the row's read and its delete.
+  uintptr_t unread = 0;
+  uintptr_t unrecorded = 0;
+  uintptr_t xattrs_unrecorded = 0;
+  uintptr_t row_unread_as = 0;
+  uintptr_t undeleted = 0;
 };
 // The stubs' own state is named proof_, which the module keeps (crux.bzl).
 extern ReleaseCounts g_counts __asm__("proof_release_counts");

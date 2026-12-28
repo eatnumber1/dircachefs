@@ -26,6 +26,11 @@
 //   read of the hold's copy is no error either;
 // - the extended attributes are read after the statx, by the same snapshot, and
 //   recorded in the same transaction or not at all;
+// - a read that fails, of the attributes, of the extended ones or of the hold's
+//   copy, and the question whether the extended ones are recorded, is a line of
+//   the log at WARNING, once, with the inode and the error, but that the first
+//   and the last of these are said once a minute at most; nothing else is
+//   logged at that level;
 // - the caller gets the statx's answer whenever there is one, and the
 //   protocol's event says what was recorded.
 //
@@ -41,10 +46,12 @@
 #include <linux/stat.h>
 #include <sys/stat.h>
 
+#include <array>
 #include <cstdint>
 #include <memory>
 #include <type_traits>
 
+#include "absl/base/nullability.h"
 #include "absl/container/flat_hash_set.h"
 #include "absl/random/random.h"
 #include "absl/status/status.h"
@@ -58,6 +65,7 @@
 #include "dcfs/protocol_events.h"
 #include "tools/parser_proof/cleared.h"
 #include "tools/parser_proof/io_ghost.h"
+#include "tools/parser_proof/log_ghost.h"
 #include "tools/parser_proof/release_ghost.h"
 
 namespace dcfs {
@@ -137,11 +145,55 @@ void AnyRelease() {
 }
 
 // It decides whether a line is logged, and nothing else.
-absl::Time AnyClock() {
-  return Either("clock") ? absl::UnixEpoch() : absl::InfinitePast();
+absl::Time Clock() { return absl::UnixEpoch(); }
+
+// What a release's record may log.
+enum class Line : uint8_t {
+  kUnread,
+  kWholeUnknown,
+  kXattrsUnread,
+  kCopyUnread
+};
+using enum Line;
+// The seconds between two of the lines that are limited.
+constexpr int kMinute = 60;
+constexpr auto kLines = std::to_array<NamedLine>({
+    {.level = LogLevel::kWarning,
+     .begins = "inode ",
+     .says = "could not read the attributes of a released file"},
+    {.level = LogLevel::kWarning,
+     .begins = "inode ",
+     .says = "could not ask the cache whether the xattrs of a released file"},
+    {.level = LogLevel::kWarning,
+     .begins = "Release: could not read the xattrs of written inode "},
+    {.level = LogLevel::kWarning,
+     .begins = "Release: could not read the copy of inode "},
+});
+
+// The line is there, once, of this inode and with what failed, exactly if
+// something failed (`status`) and `may` be said.
+void CheckLine(Line line, uintptr_t status, bool may,
+               const void *absl_nonnull check) {
+  const WrittenLine &written = LineOf(line);
+  bool said = status != 0 && may;
+  Check(written.times == (said ? 1 : 0), check);
+  Check(!said || written.number == g_release.id, "line-of-another-inode");
+  Check(!said || written.status == status, "line-of-another-failure");
+}
+
+// `warned`: a line that is written once a minute was, less than one ago.
+void CheckLog(bool warned) {
+  CheckLine(kUnread, g_release.unread, !warned, "unread-not-said");
+  CheckLine(kWholeUnknown, g_release.whole_unknown, !warned,
+            "xattrs-unknown-not-said");
+  CheckLine(kXattrsUnread, g_release.xattrs_unread, true,
+            "xattrs-unread-not-said");
+  CheckLine(kCopyUnread, g_release.copy_unread, true, "copy-unread-not-said");
+  Check(g_log.others == 0, "another-line");
 }
 
 void Prove() {
+  g_log = {.named = kLines};
   AnyRelease();
 
   Storage<sqlite3::Connection> db;
@@ -174,7 +226,10 @@ void Prove() {
   ctx.value.open_files = &open.value;
   ctx.value.written = &written.value;
   ctx.value.removed = &removed.value;
-  ctx.value.now = AnyClock;
+  ctx.value.now = Clock;
+  bool warned = Either("warned-within-the-minute");
+  ctx.value.last_uncached_warning =
+      Clock() - absl::Seconds(warned ? kMinute - 1 : kMinute);
   ctx.value.dead_held.insert(dead_id);
   ctx.value.events = &events;
   ctx.value.files_unseen = Either("files-unseen");
@@ -196,6 +251,7 @@ void Prove() {
       FillReleasedAttrs(ctx.value, g_release.id, fd, g_release.written,
                         Either("wants-xattrs"), &fetched);
 
+  CheckLog(warned);
   Check(g_release.transactions == 0, "transaction-left-open");
   Check(g_release.asked, "no-statx");
   if (g_release.answered) Check(IsTheReleasedStatx(fetched), "fetched");
@@ -226,6 +282,7 @@ void Prove() {
 }
 
 }  // namespace
+
 }  // namespace dcfs
 
 int main() {

@@ -15,7 +15,8 @@
 //   in Context::open_files, and those of its row and its hold's row that it
 //   had;
 // - after the last one, none of the first two is left, and
-//   Context::open_files has the file only if something failed;
+//   Context::open_files has the file exactly if the last reader's record, or
+//   the end of the last writer's hold, failed;
 // - a writer's descriptor is there only while a writer is, and the file is in
 //   Context::open_for_write exactly as long; the last writer's end is told once
 //   (EndWrites), after the file and its extended attributes were read, and a
@@ -47,7 +48,11 @@
 //   of other files that have one: then it has none;
 // - the count of the files that have one is right afterwards;
 // - EndWriteErrors comes once, at the last release, and for a removed object no
-//   failed write is noted after it; the reply is 0.
+//   failed write is noted after it; the reply is 0;
+// - each failure, and that a written file finds no room to stay open, is a line
+//   of the log, once, at its level, with the inode and the error, as no reply
+//   tells of it; nothing else is logged. (Of data that was not written the
+//   error is not compared, and that there is no room is said of no inode.)
 //
 // Assumed, by reading dcfs: a file open for writing, or a removed object whose
 // row is back, has its hold's row; fewer than 2^30 opens.
@@ -62,11 +67,13 @@
 
 #include <linux/stat.h>
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <utility>
 
+#include "absl/base/nullability.h"
 #include "absl/status/status.h"
 #include "bedrock/fd.h"
 #include "dcfs/dir_cache_fs.h"
@@ -74,6 +81,7 @@
 #include "dcfs/protocol_events.h"
 #include "fusewire/fuse_request.h"
 #include "tools/parser_proof/io_ghost.h"
+#include "tools/parser_proof/log_ghost.h"
 #include "tools/parser_proof/open_file_state.h"
 #include "tools/parser_proof/open_ghost.h"
 #include "tools/parser_proof/release_counts_ghost.h"
@@ -102,6 +110,8 @@ struct Released {
   bool refused_holds = false;
   // A name of it went, and nobody could read it since.
   bool unread_removal = false;
+  // It is among Context::unmarked_holds.
+  bool unmarked = false;
 };
 
 // What earlier removals left of the file.
@@ -181,9 +191,12 @@ void CheckOneLeft(DirCacheFS &fs, const Before &before, const Released &open) {
   Check(g_counts.records == 0 && g_counts.errors_ended == 0, "not-the-last");
 }
 
-void CheckLast(DirCacheFS &fs, const Before &before, const Released &open) {
+void CheckLast(DirCacheFS &fs, const Before &before, const Released &open,
+               bool writes_end) {
   Check(!g_open.kernel.registered, "registration-left");
-  Check(!OpenFilesHeld(fs).contains(kId) || g_open.failed, "open-files-left");
+  bool goes_on = (writes_end ? g_open.unheld : g_counts.unrecorded) != 0;
+  Check(!OpenFilesHeld(fs).contains(kId) || goes_on, "open-files-left");
+  Check(OpenFilesHeld(fs).contains(kId) || !goes_on, "hold-of-a-failure-ended");
   Check(g_counts.records == (open.writable ? 0 : 1), "records");
   Check(g_counts.errors_ended == 1, "write-errors-left");
   bool goes = before.exists && g_counts.unlinked && !g_counts.row_unread;
@@ -241,6 +254,86 @@ void CheckCalls(const Before &before, bool last, bool writes_end) {
   Check(g_open.begins <= transactions, "written-for-nothing");
 }
 
+// What a release may log.
+enum class Line : uint8_t {
+  kDataUnwritten,
+  kUnread,
+  kXattrsUnrecorded,
+  kReadersHoldUnwritten,
+  kHoldUnwritten,
+  kHoldUnended,
+  kUnrecorded,
+  kNotHeld,
+  kRowUnread,
+  kUndeleted,
+  kNoRoom,
+};
+using enum Line;
+constexpr auto kLines = std::to_array<NamedLine>({
+    {.level = LogLevel::kWarning, .begins = "data of inode "},
+    {.level = LogLevel::kWarning,
+     .begins = "Release: could not read the attributes of inode "},
+    {.level = LogLevel::kWarning,
+     .begins = "Release: could not record the xattrs of written inode "},
+    {.level = LogLevel::kError,
+     .begins = "Release: could not record that inode "},
+    {.level = LogLevel::kWarning, .begins = "the held_inodes row of inode "},
+    {.level = LogLevel::kWarning,
+     .begins = "Release: could not end the hold of inode "},
+    {.level = LogLevel::kWarning,
+     .begins = "Release: could not record the attributes of inode "},
+    {.level = LogLevel::kWarning,
+     .begins = "Release: could not hold written inode "},
+    {.level = LogLevel::kWarning,
+     .begins = "Release: could not read the cached attributes of "},
+    {.level = LogLevel::kWarning,
+     .begins = "Release: could not delete the row of unlinked inode "},
+    {.level = LogLevel::kWarning, .begins = "Release: "},
+});
+
+// A line is there, once and of the file, exactly if `said`.
+void CheckLine(Line line, bool said, const void *absl_nonnull check) {
+  const WrittenLine &written = LineOf(line);
+  Check(written.times == (said ? 1 : 0), check);
+  Check(!said || written.number == kId, "line-of-another-inode");
+}
+// And tells the failure `status`, if that is one.
+void CheckTold(Line line, uintptr_t status, const void *absl_nonnull check) {
+  CheckLine(line, status != 0, check);
+  Check(status == 0 || LineOf(line).status == status,
+        "line-of-another-failure");
+}
+
+// (Its number is not the inode's.)
+void CheckRoomLine(bool said) {
+  Check(LineOf(kNoRoom).times == (said ? 1 : 0), "no-room-not-said");
+}
+
+void CheckLog(const Before &before, const Released &open, bool last,
+              bool writes_end) {
+  CheckTold(kUnread, g_counts.unread, "unread-not-said");
+  CheckTold(kXattrsUnrecorded, g_counts.xattrs_unrecorded,
+            "xattrs-unrecorded-not-said");
+  CheckTold(kUnrecorded, g_counts.unrecorded, "unrecorded-not-said");
+  CheckTold(kRowUnread, last ? g_counts.row_unread_as : 0,
+            "row-unread-not-said");
+  CheckTold(kUndeleted, g_counts.undeleted, "undeleted-not-said");
+  CheckLine(kDataUnwritten, g_open.failed_writes_marked > 0,
+            "data-unwritten-not-said");
+  uintptr_t unheld = writes_end ? g_open.unheld : 0;
+  CheckTold(kReadersHoldUnwritten, last ? 0 : unheld, "readers-hold-not-said");
+  CheckTold(kHoldUnwritten, last || open.unmarked ? 0 : unheld,
+            "unwritten-hold-not-said");
+  CheckTold(kHoldUnended, last ? unheld : 0, "hold-not-said");
+  CheckTold(kNotHeld, g_open.no_reopen, "not-held-not-said");
+  bool stays =
+      last && (!before.exists || !g_counts.unlinked || g_counts.row_unread);
+  bool no_room = !open.holds && !open.lost_a_name && open.max_held > 0 &&
+                 open.others_hold == open.max_held;
+  CheckRoomLine(stays && before.written && no_room);
+  Check(g_log.others == g_open.failed_closes, "another-line");
+}
+
 void Prove() {
   World world(Any64("max-held"));
   DirCacheFS &fs = world.fs();
@@ -249,6 +342,10 @@ void Prove() {
   Released open = AnyOpen(world, before);
   g_open.failed = false;
   g_open.begins = 0;
+  g_open.unheld = g_open.no_reopen = 0;
+  open.unmarked = UnmarkedHolds(fs).contains(kId);
+  g_open.failed_closes = 0;
+  g_log = {.named = kLines};
 
   Storage<FuseRequest> request;
   absl::Status answer = fs.Release(request.value, kId, {.fh = kHandle});
@@ -276,13 +373,14 @@ void Prove() {
         "unread-removal");
   Check(HeldCount(fs) == open.others_hold + (Written(fs).Holds(kId) ? 1 : 0),
         "held-count");
+  bool writes_end = open.writable && now.writable_refs == 0;
   if (now.refs > 0) {
     CheckOneLeft(fs, before, open);
   } else {
-    CheckLast(fs, before, open);
+    CheckLast(fs, before, open, writes_end);
   }
-  bool writes_end = open.writable && now.writable_refs == 0;
   CheckCalls(before, now.refs == 0, writes_end);
+  CheckLog(before, open, now.refs == 0, writes_end);
   if (writes_end) {
     CheckWritesEnd(world.ctx(), before, open, now.refs == 0);
   } else {
@@ -301,6 +399,7 @@ void Prove() {
 }
 
 }  // namespace
+
 }  // namespace dcfs
 
 int main() {

@@ -98,6 +98,12 @@ void CheckMayRead(const FileDescriptor *absl_nullable fd) {
   }
 }
 
+// `failed`, which is kept in `told`.
+absl::Status Told(absl::Status failed, uintptr_t &told) {
+  told = Inlined(failed);
+  return failed;
+}
+
 }  // namespace
 
 // NOLINTBEGIN(misc-use-internal-linkage): the linker resolves the names that
@@ -172,6 +178,7 @@ RawStatx ReleaseStatx(DirFd fd, std::string_view, int, unsigned int) {
   RawStatx raw = {.status = Inlined(0), .value = g_release.stx};
   if (Either("statx")) {
     raw.status = Inlined(AnyErrno());
+    g_release.unread = raw.status;
   } else {
     g_release.answered = true;
   }
@@ -208,7 +215,10 @@ RawCopy ReleasedCopy(Context &, InodeId id) {
   RawCopy raw = {.status = Inlined(0), .value = CachedAttr{}};
   raw.value->valid = g_release.copied;
   if (!g_release.rows.held) raw.value.reset();
-  if (Either("held-copy")) raw.status = Inlined(AnyDatabaseError());
+  if (Either("held-copy")) {
+    raw.status = Inlined(AnyDatabaseError());
+    g_release.copy_unread = raw.status;
+  }
   return raw;
 }
 
@@ -272,7 +282,9 @@ absl::Status EndHold(Context &, InodeId id) {
 
 absl::StatusOr<bool> XattrsRecordedWhole(Context &, InodeId id) {
   Check(id == g_release.id, "xattrs-inode");
-  if (Either("whole-fails")) return AnyDatabaseError();
+  if (Either("whole-fails")) {
+    return Told(AnyDatabaseError(), g_release.whole_unknown);
+  }
   return Either("whole");
 }
 
@@ -284,7 +296,9 @@ absl::StatusOr<XattrSet> ReadXattrs(Context &, const FileDescriptor &fd) {
   Check(g_release.answered, "xattrs-before-the-statx");
   Check(!g_release.dead, "xattrs-of-a-dead-mounts-file");
   g_release.xattrs_read = true;
-  if (Either("read-xattrs")) return AnyErrno();
+  if (Either("read-xattrs")) {
+    return Told(AnyErrno(), g_release.xattrs_unread);
+  }
   g_release.xattrs_answered = true;
   return XattrSet(1);
 }
