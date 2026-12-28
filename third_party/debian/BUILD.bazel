@@ -2,12 +2,12 @@
 
 load("@bedrock//test/qemu:unsanitized.bzl", "unsanitized")
 load("@bedrock//tools:style_checks.bzl", "style_findings_here")
+load("@fsgauntlet//third_party/pynfs:pynfs_test.bzl", "pynfs_rootfs")
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
 load("@rules_distroless//distroless:defs.bzl", "flatten")
 load("//test/qemu:host_only.bzl", "HOST_ONLY_CC_COMPATIBLE")
 load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
 load("//test/qemu:qemu_cc_test.bzl", "qemu_cc_test")
-load("//third_party/pynfs:pynfs_test.bzl", "pynfs_rootfs")
 load("//tools:tree_files.bzl", "tree_files")
 load(":debian.bzl", "debian_file", "debian_tree")
 load(":trixie.bzl", "KBUILD_TOOL_PROGRAMS", "KBUILD_USERS", "PYTHON_PATH", "TEST_TOOL_PROGRAMS", "trixie_host_tools", "trixie_python_tool")
@@ -165,50 +165,15 @@ genrule(
 )
 
 # The same image with the pinned pynfs tree, the differential runner and the
-# runner's baseline laid under /opt/pynfs (third_party/pynfs/README.md): the
-# guest //test/qemu:pynfs_test chroots into. Everything the first image has,
-# plus those files (the --tree inputs are root-owned; the runner keeps its
-# exec bit); python3 and python3-ply are package set changes, not tree ones.
+# runner's baseline laid under /opt/pynfs
+# (@fsgauntlet//third_party/pynfs:README.md): the guest //test/qemu:pynfs_test
+# chroots into. Everything the first image has, plus those files (the --tree
+# inputs are root-owned; the runner keeps its exec bit); python3 and python3-ply
+# are package set changes, not tree ones.
 pynfs_rootfs(
     name = "rootfs_pynfs",
     filesystem = None,  # guest/init brings dcfs
     visibility = ["//test/qemu:__pkg__"],
-)
-
-# The same image with the three pinned cthon04 lock binaries (tlock, tlocklfs,
-# tlock64 of @cthon04, third_party/cthon04/README.md) in /usr/local/bin: the
-# guest //test/qemu:cthon04_* tests mount and chroot into it. Laid with
-# --tree like rootfs_pynfs's files; the binaries are built with a
-# deterministic toolchain, so the image is reproducible too.
-genrule(
-    name = "rootfs_cthon04",
-    testonly = 1,
-    srcs = [
-        "@debian//:flat",
-        "@cthon04//:tlock",
-        "@cthon04//:tlock64",
-        "@cthon04//:tlocklfs",
-    ],
-    outs = ["rootfs-cthon04.ext4"],
-    cmd = "$(location :mkrootfs) --flat $(location @debian//:flat) " +
-          "--out $@ --size 768M " +
-          "--mke2fs $(location @bedrock//test/env:mke2fs) " +
-          "--debugfs $(location @bedrock//test/env:debugfs) " +
-          "--mke2fs-conf $(location //third_party/e2fsprogs:mke2fs.conf) " +
-          "--source-date-epoch 1796908391 " +
-          # An empty prefix names each by its basename: the binaries are generated
-          # files, whose paths carry the build configuration.
-          "--tree /usr/local/bin= " +
-          "$(locations @cthon04//:tlock) $(locations @cthon04//:tlock64) " +
-          "$(locations @cthon04//:tlocklfs)",
-    tools = [
-        ":mkrootfs",
-        "//third_party/e2fsprogs:mke2fs.conf",
-        "@bedrock//test/env:debugfs",
-        "@bedrock//test/env:host_tools_root",
-        "@bedrock//test/env:mke2fs",
-    ],
-    visibility = ["//visibility:public"],
 )
 
 # The NFS userland and btrfs-progs with what they need: what the cloud image

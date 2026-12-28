@@ -51,7 +51,7 @@
 #include "dcfs/testonly/in_process_mount.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
-#include "test/qemu/guest/cthon04_test.h"
+#include "test/qemu/guest/dcfs_cthon04.h"
 #include "test/qemu/guest/guest.h"
 #include "test/qemu/guest/nfs_server.h"
 #include "test/qemu/guest/nfsd_delegations.h"
@@ -236,7 +236,7 @@ class LinesWith : public absl::LogSink {
   std::atomic<int> count_ = 0;
 };
 
-class NfsAclTest : public Cthon04Test {
+class NfsAclTest : public DcfsCthon04Test {
  protected:
   void SetUp() override {
     ASSERT_THAT(EnterDebian(), IsOk());
@@ -283,7 +283,7 @@ class NfsAclTest : public Cthon04Test {
   }
   void TearDown() override {
     if (mount_ != nullptr) EXPECT_THAT(mount_->Stop(), IsOk());
-    Cthon04Test::TearDown();
+    DcfsCthon04Test::TearDown();
   }
 
   std::string OnServer(std::string_view name) const {

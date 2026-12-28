@@ -132,7 +132,6 @@ absl::btree_map<std::string, Fault> Faults() {
        {.path = "dcfs/a.cc", .text = absl::StrCat(comment, "int x;\n")}},
       {"long_lines",
        {.path = "docs/a.md", .text = absl::StrCat(long_line, "\n")}},
-      {"ltp_overlay", {.path = "third_party/ltp/README.md", .text = ""}},
       {"markdown_form", {.path = "docs/a.md", .text = "* a bullet\n"}},
       {"new_guest_script_thin_glue",
        {.path = "test/qemu/guest/a.sh", .text = "f() {\n:\n}\n"}},

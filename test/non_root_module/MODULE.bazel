@@ -12,7 +12,7 @@ local_path_override(
     path = "../..",
 )
 
-# bedrock, fusewire and ringwork are in no registry, and Bazel
+# bedrock, fsgauntlet, fusewire and ringwork are in no registry, and Bazel
 # reads an override of the root module only, so those of dircachefs's
 # MODULE.bazel do not count here.
 bazel_dep(name = "bedrock")
@@ -20,6 +20,12 @@ git_override(
     module_name = "bedrock",
     commit = "c78c42f3115781227e8d02fc5b115dc4ba31e290",
     remote = "https://github.com/eatnumber1/bedrock.git",
+)
+
+git_override(
+    module_name = "fsgauntlet",
+    commit = "59ca648b2d8a1a271a3681490bd9c2143766537d",
+    remote = "https://github.com/eatnumber1/fsgauntlet.git",
 )
 
 git_override(

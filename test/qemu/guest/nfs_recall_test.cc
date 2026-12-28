@@ -37,7 +37,7 @@
 #include "dcfs/testonly/in_process_mount.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
-#include "test/qemu/guest/cthon04_test.h"
+#include "test/qemu/guest/dcfs_cthon04.h"
 #include "test/qemu/guest/guest.h"
 #include "test/qemu/guest/nfs_server.h"
 #include "test/qemu/guest/nfsd_delegations.h"
@@ -60,7 +60,7 @@ constexpr int kSynced = 3;
 
 std::string ClientsDir() { return Outside("/proc/fs/nfsd/clients"); }
 
-class NfsRecallTest : public Cthon04Test {
+class NfsRecallTest : public DcfsCthon04Test {
  protected:
   void SetUp() override {
     // dcfs holds a descriptor on each written file only if the soft limit is
@@ -89,7 +89,7 @@ class NfsRecallTest : public Cthon04Test {
   void TearDown() override {
     opened_.clear();
     if (mount_ != nullptr) EXPECT_THAT(mount_->Stop(), IsOk());
-    Cthon04Test::TearDown();
+    DcfsCthon04Test::TearDown();
   }
   static std::string Through(std::string_view name) {
     return absl::StrCat(Outside(kMnt), "/", name);

@@ -405,22 +405,6 @@ TEST(WeakensLists, AReorderedOrCommentedListIsNoFinding) {
               IsEmpty());
 }
 
-TEST(WeakensLists, ALoweredOrRemovedCountIsAFinding) {
-  constexpr char kChecks[] = "test/qemu/guest/pjdfstest.checks";
-  EXPECT_THAT(Loosened(kChecks, "# c\nrename 2386\nchown 1497\n",
-                       "# c\nrename 2385\nchown 1497\n"),
-              ElementsAre("rename"));
-  EXPECT_THAT(Loosened(kChecks, "rename 2386\nchown 1497\n", "chown 1497\n"),
-              ElementsAre("rename"));
-}
-
-TEST(WeakensLists, ARaisedOrAddedCountIsNoFinding) {
-  constexpr char kChecks[] = "test/qemu/guest/pjdfstest.checks";
-  EXPECT_THAT(Loosened(kChecks, "rename 2386\n", "rename 2390\n"), IsEmpty());
-  EXPECT_THAT(Loosened(kChecks, "rename 2386\n", "rename 2386\nrest 5\n"),
-              IsEmpty());
-}
-
 TEST(WeakensLists, AnAddedNeedThatNarrowsWhereATestRunsIsAFinding) {
   EXPECT_THAT(Loosened(kNeeds, "//a:t | smp | two CPUs\n",
                        "//a:t | smp | two CPUs\n//a:t | real_time | races\n"
@@ -613,26 +597,6 @@ TEST(WeakensLists, AnyChangeOfAGoldenLineIsAFinding) {
   EXPECT_THAT(
       Loosened(kGolden, golden, "# other\nfstatfs\nunless P: fsync\nsyncfs\n"),
       IsEmpty());
-}
-
-TEST(WeakensLists, ABaselineEntryAddedOrWithItsMessageChangedIsAFinding) {
-  constexpr char kBaseline[] = "third_party/pynfs/baseline.txt";
-  std::string line = "LOCK1 40 FAILURE FAILURE msg one";
-  EXPECT_THAT(Loosened(kBaseline, absl::StrCat("# c\n", line, " | why\n"),
-                       absl::StrCat("# c\n", line,
-                                    " | why\nLOCK2 41 PASS "
-                                    "FAILURE other | why two\n")),
-              ElementsAre("LOCK2 41 PASS FAILURE other"));
-  EXPECT_THAT(Loosened(kBaseline, absl::StrCat(line, " | why\n"),
-                       "LOCK1 40 FAILURE FAILURE a broader message | why\n"),
-              ElementsAre("LOCK1 40 FAILURE FAILURE a broader message"));
-}
-
-TEST(WeakensLists, ABaselineWhyIsFreeText) {
-  constexpr char kBaseline[] = "third_party/pynfs/baseline.txt";
-  EXPECT_THAT(Loosened(kBaseline, "LOCK1 40 FAILURE FAILURE m | one\n",
-                       "LOCK1 40 FAILURE FAILURE m | another\n"),
-              IsEmpty());
 }
 
 TEST(WeakensLists, AFileOfTheSameNameElsewhereIsNotRead) {

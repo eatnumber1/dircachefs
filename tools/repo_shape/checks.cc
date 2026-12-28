@@ -13,7 +13,6 @@
 #include "tools/repo_shape/guest_table_checks.h"
 #include "tools/repo_shape/licence_checks.h"
 #include "tools/repo_shape/list_checks.h"
-#include "tools/repo_shape/ltp_checks.h"
 #include "tools/repo_shape/model_checks.h"
 #include "tools/repo_shape/one_copy_checks.h"
 #include "tools/repo_shape/path_checks.h"
@@ -92,7 +91,6 @@ std::vector<CheckResult> DeclaredFileChecks(const SourceTree &tree) {
       {.name = "kernel_fact_pins", .refusals = KernelFactPins(tree)},
       {.name = "long_comment_blocks", .refusals = LongCommentBlocks(tree)},
       {.name = "long_lines", .refusals = LongLines(tree)},
-      {.name = "ltp_overlay", .refusals = LtpOverlay(tree)},
       {.name = "markdown_form", .refusals = MarkdownForm(tree)},
       {.name = "new_guest_script_thin_glue",
        .refusals = NewGuestScriptThinGlue(tree)},

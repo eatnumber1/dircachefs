@@ -68,10 +68,10 @@
 // renewal (a SEQUENCE every lease/3 of idleness) and the server's laundromat
 // (fs/nfsd/nfs4state.c:nfs4_laundromat) come at the earliest an hour into the
 // guest's life, which the run does not reach; the grace period stays 10 s: a
-// longer one makes the first OPEN wait it (guest/nfs_server.h). A call that
-// comes by a timer shows as the operation it is (SEQUENCE, RENEW, DELEGRETURN)
-// in a window with no row for it, and fails the test by its name; the check is
-// not widened.
+// longer one makes the first OPEN wait it
+// (@fsgauntlet//test/qemu:guest/nfs_server.h). A call that comes by a timer
+// shows as the operation it is (SEQUENCE, RENEW, DELEGRETURN) in a window with
+// no row for it, and fails the test by its name; the check is not widened.
 //
 // A LONE SEQUENCE IS NOT COUNTED. The calls of the mount are what dcfs makes
 // the client ask; a SEQUENCE sent by itself (the operation's own line of
@@ -189,7 +189,7 @@
 #include "dcfs/testonly/in_process_mount.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
-#include "test/qemu/guest/cthon04_test.h"
+#include "test/qemu/guest/dcfs_cthon04.h"
 #include "test/qemu/guest/guest.h"
 #include "test/qemu/guest/kernel_facts_nfs.h"
 #include "test/qemu/guest/nfs_server.h"
@@ -779,7 +779,7 @@ absl::Status Scenario::Run() {
   return SayClocks("end");
 }
 
-class SpinupRatchetNfsTest : public Cthon04Test {
+class SpinupRatchetNfsTest : public DcfsCthon04Test {
  protected:
   void SetUp() override {
     // dcfs holds a descriptor on each written file only if the soft
@@ -825,7 +825,7 @@ class SpinupRatchetNfsTest : public Cthon04Test {
       EXPECT_THAT(InDebian({"/bin/umount", std::string(kNfs)}), IsOk());
     }
     EXPECT_THAT(InDebian({"/usr/sbin/exportfs", "-ua"}), IsOk());
-    Cthon04Test::TearDown();
+    DcfsCthon04Test::TearDown();
     // nfsd is stopped: the export is the test's alone to unmount.
     if (disk_ != nullptr && disk_->Mounted()) {
       EXPECT_THAT(disk_->Unmount(), IsOk());

@@ -84,7 +84,7 @@ docs/style.md 1
 docs/testing.md 1
 formal/README.md 12
 formal/trace.bzl 4
-test/qemu/BUILD.bazel 2
+test/qemu/BUILD.bazel 1
 test/qemu/README.md 16
 tools/BUILD.bazel 1
 tools/ci_profile_testdata/expected.md 1

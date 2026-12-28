@@ -46,7 +46,7 @@
 #include "dcfs/testonly/in_process_mount.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
-#include "test/qemu/guest/cthon04_test.h"
+#include "test/qemu/guest/dcfs_cthon04.h"
 #include "test/qemu/guest/guest.h"
 #include "test/qemu/guest/nfs_server.h"
 #include "test/qemu/guest/nfsd_delegations.h"
@@ -86,7 +86,7 @@ constexpr int kListedFiles = 4;
 // How a hidden name of dcfs's begins (dcfs/hidden_names.h).
 constexpr char kHiddenPrefix[] = ".dcfs-removed-";
 
-class NfsRemovalTest : public Cthon04Test {
+class NfsRemovalTest : public DcfsCthon04Test {
  protected:
   void SetUp() override {
     ASSERT_THAT(EnterDebian(), IsOk());
@@ -116,7 +116,7 @@ class NfsRemovalTest : public Cthon04Test {
   }
   void TearDown() override {
     if (mount_ != nullptr) EXPECT_THAT(mount_->Stop(), IsOk());
-    Cthon04Test::TearDown();
+    DcfsCthon04Test::TearDown();
   }
   static std::string Through(std::string_view name) {
     return absl::StrCat(Outside(kMnt), "/d/", name);

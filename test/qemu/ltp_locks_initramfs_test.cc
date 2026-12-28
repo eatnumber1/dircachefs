@@ -1,16 +1,15 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// Host-side check of the initramfs of //test/qemu:ltp_locks_test_ext4
-// (F1131). Before a guest is booted it walks the built cpio archives -- the
-// genrule :ltp_locks_initramfs_cpio unwraps the two cpio.gz files, because
-// nothing on this host decompresses one -- and checks what
-// guest/ltp_locks_test.cc would otherwise fail on only in the guest: every
-// lock case of the MAP table of third_party/ltp/README.md shipped at
-// /test/data, no out-of-scope case, the dcfs binary beside them, the runner
-// at /test/run. It also holds the guest's allowance to the initramfs boot
-// floor (test/qemu/README.md, "Guest memory": 2 x unpacked + compressed + the
-// kernel's reservation), which the BUILD names per configuration as
-// LTP_ALLOWANCE_MIB. Nothing here needs root or a kernel
-// (docs/rules/style/tests-in-qemu.md).
+// Host-side check of the initramfs of //test/qemu:ltp_locks_test_ext4 (F1131).
+// Before a guest is booted it walks the built cpio archives -- the genrule
+// :ltp_locks_initramfs_cpio unwraps the two cpio.gz files, because nothing on
+// this host decompresses one -- and checks what guest/ltp_locks_test.cc would
+// otherwise fail on only in the guest: every lock case of the MAP table of
+// @fsgauntlet//third_party/ltp:README.md shipped at /test/data, no out-of-scope
+// case, the dcfs binary beside them, the runner at /test/run. It also holds the
+// guest's allowance to the initramfs boot floor (test/qemu/README.md, "Guest
+// memory": 2 x unpacked + compressed + the kernel's reservation), which the
+// BUILD names per configuration as LTP_ALLOWANCE_MIB. Nothing here needs root
+// or a kernel (docs/rules/style/tests-in-qemu.md).
 
 #include <sys/stat.h>
 
@@ -58,14 +57,14 @@ constexpr std::string_view kRunner = "test/run";
 constexpr std::string_view kDaemon = "test/data/dcfs";
 
 // The 29 lock cases F1131 ships, in LTP's name order (the MAP table of
-// third_party/ltp/README.md, one row per candidate, read from each case's
-// source at the pin's tag 20260930): the POSIX (F_SETLK/F_SETLKW/F_GETLK),
-// OFD (F_OFD_*) and flock lock tests, and the lease cases
-// (F_SETLEASE/F_GETLEASE): leases are locks -- a conflicting open or a
+// @fsgauntlet//third_party/ltp:README.md, one row per candidate, read from each
+// case's source at the pin's tag 20260930): the POSIX
+// (F_SETLK/F_SETLKW/F_GETLK), OFD (F_OFD_*) and flock lock tests, and the lease
+// cases (F_SETLEASE/F_GETLEASE): leases are locks -- a conflicting open or a
 // truncation breaks one (Linux 6.18.65 fs/locks.c:fcntl_setlease,
-// fs/locks.c:__break_lease, fs/open.c:do_dentry_open,
-// fs/open.c:vfs_truncate; third_party/linux/BUILD.bazel:vmlinuz is the
-// guest kernel, whose release the retained guest capture records).
+// fs/locks.c:__break_lease, fs/open.c:do_dentry_open, fs/open.c:vfs_truncate;
+// third_party/linux/BUILD.bazel:vmlinuz is the guest kernel, whose release the
+// retained guest capture records).
 constexpr std::string_view kLockCases[] = {
     "fcntl05", "fcntl09", "fcntl10", "fcntl11", "fcntl13", "fcntl14",
     "fcntl15", "fcntl16", "fcntl17", "fcntl18", "fcntl19", "fcntl20",
