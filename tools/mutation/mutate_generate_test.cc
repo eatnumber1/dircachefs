@@ -407,7 +407,7 @@ TEST(DefaultPhasesTest, AreTheTiersOfTheLanguage) {
   EXPECT_THAT(DefaultPhases(MutantLanguage::kTla, /*small_only=*/true),
               ElementsAre(ElementsAre("--config=fast", "//formal/...")));
   EXPECT_THAT(DefaultPhases(MutantLanguage::kCpp, /*small_only=*/true),
-              Contains(Contains("//dcfs/...")));
+              Contains(ElementsAre("--config=fast", "//dcfs/...")));
   EXPECT_THAT(ParsePhases("--config=fast //a/... ; //b:c"),
               ElementsAre(ElementsAre("--config=fast", "//a/..."),
                           ElementsAre("//b:c")));

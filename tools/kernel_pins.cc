@@ -361,6 +361,19 @@ absl::btree_set<std::string> DcfsLabelsOf(std::string_view text) {
   return labels;
 }
 
+ModuleCases ModuleCasesOf(std::string_view text) {
+  ModuleCases module;
+  for (std::string_view line : absl::StrSplit(text, '\n', absl::SkipEmpty())) {
+    if (absl::StartsWith(line, "#")) continue;
+    if (absl::ConsumePrefix(&line, "kernels ")) {
+      module.series = absl::StrSplit(line, ' ', absl::SkipEmpty());
+    } else {
+      module.cases.emplace(line);
+    }
+  }
+  return module;
+}
+
 std::vector<std::string> KernelPinProblems(
     const std::vector<PinnedCase> &pins,
     const absl::btree_map<std::string, std::vector<std::string>> &defined,
@@ -375,12 +388,14 @@ std::vector<std::string> KernelPinProblems(
       problems.push_back(std::move(refusal));
       continue;
     }
+    if (world.fusewire.contains(pin.name)) continue;
     auto files = defined.find(pin.name);
     if (files == defined.end()) {
       problems.push_back(absl::StrCat(
           pin.place, ": Pinned: ", pin.name,
           " names no case: there is no TEST, TEST_F or TEST_P of that name "
-          "in the test sources; fix: keep the reference, and name the case "
+          "in the test sources or in fusewire's list; fix: keep the reference, "
+          "and name the case "
           "that holds the fact now, or write `Read, not pinned: WHAT`; see ",
           kRule));
       continue;
