@@ -167,7 +167,28 @@ inline void CheckLinkIsCountedOff(const Object &object, const Row &row) {
 // After any request.
 inline void CheckIsOver(const absl::Status &answer) {
   Check(g_names.replied || !answer.ok(), "no-reply");
+  Check(!g_names.begun || g_names.asked || g_names.open_refused,
+        "forgotten-for-nothing");
   CheckTheNamesAreTrue();
+}
+
+// What the caller is told.
+inline int ToldErrno(const absl::Status &answer) {
+  return g_names.replied ? g_names.errnum : StatusToErrno(answer);
+}
+
+// Of a request that gives one name, what the caller is told if the syscall was
+// not made or says that it did nothing: that errno. But where the name may be
+// there, a program is told ESTALE, on which the kernel asks for it again, of
+// any other than one that says what is so.
+inline void CheckErrorOfMaking(const absl::Status &answer) {
+  if (g_names.done) return;
+  int error = g_names.error;
+  bool not_opened = g_names.makes_an_object && g_names.open_refused;
+  bool asks_again =
+      All(g_names.asked, g_names.by_a_program, !not_opened,
+          !g_names.found_absent, error != EEXIST, error != ENOENT);
+  Check(ToldErrno(answer) == (asks_again ? ESTALE : error), "another-errno");
 }
 
 // After a request that gives one name and answers with an entry. Whether it was

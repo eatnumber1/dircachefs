@@ -208,12 +208,18 @@ struct Names {
   bool ended = false;
   // Whether a statement or a transaction failed.
   bool failed = false;
+  // Whether phase 1 made the names unknown, and until the mutation ends.
+  bool begun = false;
   bool in_flight = false;
   // Whether the syscall was made, and whether it said OK.
   bool asked = false;
   bool done = false;
   bool replied = false;
   int errnum = 0;
+  // The errno of what ended the request before the syscall, or that this says;
+  // and whether the name was found absent after it.
+  int error = 0;
+  bool found_absent = false;
   // Whether the reply is an entry, whether that was sent, and whether dcfs has
   // counted it as a lookup.
   bool entry_replied = false;
@@ -258,6 +264,9 @@ void MayForget(InodeId id, DirectoriesThen directories = DirectoriesThen::kAny);
 // The syscall changes this object: what the cache says of it was made unknown,
 // durably, before.
 void Changes(size_t at);
+// The nodeid of a directory that dcfs does not cross into, as another
+// subvolume's (IsStub).
+inline constexpr InodeId kBoundary = -1;
 // NotFound, with no text.
 absl::Status NoRow();
 // Whether a statement or a transaction fails, and before each statement. One
@@ -265,6 +274,10 @@ absl::Status NoRow();
 bool Fails(const void *absl_nonnull name);
 void CheckMayRun();
 absl::Status FailedStatement();
+// `failed`, which the caller is to be told of if it is before the change: it
+// ends the request. And an errno of the syscall, which is told in any case.
+absl::Status Told(absl::Status failed);
+absl::Status RefusedSyscall();
 // Phase 2 of a request of `caller` that makes an object of the name `name`: it
 // is there, or the errno says why not.
 absl::Status MakeObject(const Credentials &caller, std::string_view name);

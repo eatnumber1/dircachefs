@@ -8,7 +8,14 @@
 // - The request leaves the invariant, and has it at each commit and when the
 //   syscall is made, also in what a power cut leaves of the database then.
 // - The caller is told of a rename exactly if the syscall said that there was
-//   one.
+//   one. Else it is told the errno of what ended the request: EINVAL of flags
+//   that rename(2) does not take, ENOENT of a source that is not there and of
+//   an exchange with nothing, EXDEV of an object behind the boundary, ESTALE of
+//   one that had no row when the request began (but ENOENT if a directory's
+//   goes meanwhile: row F3270), and that of the lookup, the statement or the
+//   syscall that failed.
+// - A request that ends before its syscall leaves what is known of the names,
+//   unless a directory cannot be opened for the syscall.
 // - dcfs asks the kernel to drop its attributes of all that changed, behind an
 //   error too.
 // - A replaced object's row goes only with its last link and not while it is
@@ -30,27 +37,31 @@
 // (FAILS), having done the rename (BUT_CHANGES) or not, a directory cannot be
 // opened for it (NOT_OPENED), or neither, and phase 3 cannot read UNREADABLE;
 // or the request ends at a lookup before, or for want of a directory's row
-// (ENDS_AT_A_LOOKUP).
+// (ENDS_AT_A_LOOKUP), or as a directory is on the boundary (ON_THE_BOUNDARY).
 
-// Not covered: a name in mountpoints=; a directory that is a stub; an
-// object that is one of the two directories (the kernel sends no such
-// rename); a new name that is the old one; deletes refused earlier
-// (RetryRefusedDeletes), and that one refused now is noted for the retry
-// (NoteRefused, for which there is a stub), or that the descriptor of a
-// replaced object whose row cannot be read is kept for it (NoteUnread);
-// dcfs's list of the files that were written (written_), which is empty here; a
-// drop of the kernel's attributes that fails, which dcfs only logs; a commit
-// that fails but is durable; a held file that an NFS client only renames
-// (names_stubs.cc); that a row that is made again has the hold of what the
-// kernel may store to, as its open or ReinstateInode gave it (HasARow); and the
-// statements of BeginRename, for which there is a stub: that both names and the
-// attributes of all that the plan changes are unknown, and dirty, before the
-// syscall is assumed, and only that the plan names all that changes is proved.
+// Not covered: a name in mountpoints=; an object that is one of the two
+// directories (the kernel sends no such rename); a new name that is the old
+// one; deletes refused earlier (RetryRefusedDeletes), and that one refused now
+// is noted for the retry (NoteRefused, for which there is a stub), or that the
+// descriptor of a replaced object whose row cannot be read is kept for it
+// (NoteUnread); dcfs's list of the files that were written (written_), which is
+// empty here; a drop of the kernel's attributes that fails, which dcfs only
+// logs; a commit that fails but is durable; a held file that an NFS client only
+// renames (names_stubs.cc); that a row that is made again has the hold of what
+// the kernel may store to, as its open or ReinstateInode gave it (HasARow); and
+// the statements of BeginRename, for which there is a stub: that both names and
+// the attributes of all that the plan changes are unknown, and dirty, before
+// the syscall is assumed, and only that the plan names all that changes is
+// proved.
+
+// Nor an NFS source, where the errno may be another: EINTR of a rename that may
+// have been made (AnswerToFailedChange).
 
 // RENAME_*: include-cleaner takes the last definition for the one that is used,
 // and <stdio.h> repeats them after this.
 #include <linux/fs.h>  // NOLINT(misc-include-cleaner): see above
 
+#include <cerrno>
 #include <cstddef>
 #include <cstdint>
 
@@ -58,6 +69,7 @@
 #include "dcfs/dir_cache_fs.h"
 #include "dcfs/metadata_cache.h"
 #include "fusewire/fuse_request.h"
+#include "tools/parser_proof/cache_invariant.h"
 #include "tools/parser_proof/io_ghost.h"
 #include "tools/parser_proof/names_ghost.h"
 #include "tools/parser_proof/proof_only/names_harness.h"
@@ -124,10 +136,18 @@ constexpr bool kReplaces = false;
 constexpr bool kReplaces = true;
 #endif
 
+// The request is out of a directory that is on the boundary, or into one: it
+// ends at once.
+#ifdef ON_THE_BOUNDARY
+constexpr bool kOnTheBoundary = true;
+#else
+constexpr bool kOnTheBoundary = false;
+#endif
+
 // The runs whose request ends before the syscall: an exchange with nothing,
 // too.
 [[maybe_unused]] constexpr bool kNoSyscall =
-    kEndsAtALookup || (kExchange && !kReplaces);
+    kEndsAtALookup || kOnTheBoundary || (kExchange && !kReplaces);
 
 // Whether that the source cannot be read is for a run of its own.
 constexpr bool kSourceHasARun =
@@ -211,6 +231,15 @@ void AnyObjects() {
          !g_names.objects[kDestination].forgotten;
 }
 
+// (The kernel's rule: an exchange has no other flag.)
+bool TakesTheFlags() {
+  constexpr uint32_t kFlags =
+      RENAME_NOREPLACE | RENAME_EXCHANGE | RENAME_WHITEOUT;
+  uint32_t flags = g_names.flags;
+  return All((flags & ~kFlags) == 0,
+             Any((flags & RENAME_EXCHANGE) == 0, flags == RENAME_EXCHANGE));
+}
+
 void Prove() {
   uint32_t flags = Any32("flags");
   g_names.flags =
@@ -229,11 +258,24 @@ void Prove() {
   AnyRest();
 
   absl::Status answer = Serve([](DirCacheFS &fs, FuseRequest &request) {
-    return fs.Rename(request, kIds[kOldDirectory], "a", kIds[kSecondDirectory],
-                     "b", g_names.flags);
+    InodeId parent = kIds[kOldDirectory];
+    InodeId newparent = kIds[kSecondDirectory];
+    if (kOnTheBoundary) {
+      g_names.error = EXDEV;
+      if (Either("out-of-it")) {
+        parent = kBoundary;
+      } else {
+        newparent = kBoundary;
+      }
+    }
+    return fs.Rename(request, parent, "a", newparent, "b", g_names.flags);
   });
 
   [[maybe_unused]] bool success = CheckAfter(answer, !kExchange);
+  if (!g_names.done) {
+    int right = TakesTheFlags() ? g_names.error : EINVAL;
+    Check(ToldErrno(answer) == right, "another-errno");
+  }
 #ifdef VACUITY_ACCEPT
   Check(!Rarest(success), "vacuity-accept");
 #endif

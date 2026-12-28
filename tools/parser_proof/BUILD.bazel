@@ -20381,6 +20381,7 @@ NAMES_STUBS = LOG_STUBS + SMALL_TABLE_STUB + NO_SQLITE_STUBS + [
 ]
 
 NAMES_DEPS = [
+    ":cache_invariant",
     ":names_ghost",
     ":names_harness",
     "//dcfs:dir_cache_fs",
@@ -20396,6 +20397,20 @@ RENAME_PLANTS = {
             "answer",
             "if (!plan.has_value()) return req.ReplyErrno(ENOENT);",
             "if (!plan.has_value()) return req.ReplyErrno(0);",
+        ),
+        (
+            "two_flags_taken",
+            "another-errno",
+            "(flags & RENAME_EXCHANGE) == 0 || flags == " +
+            "RENAME_EXCHANGE;",
+            "flags != (RENAME_EXCHANGE | RENAME_NOREPLACE);",
+            "rename_plan.cc",
+        ),
+        (
+            "an_exchange_with_nothing_told_as_flags",
+            "another-errno",
+            "if (!plan.has_value()) return req.ReplyErrno(ENOENT);",
+            "if (!plan.has_value()) return req.ReplyErrno(EINVAL);",
         ),
     ],
     "rename_exchange_with_itself_in_one_directory": [
@@ -20598,6 +20613,24 @@ RENAME_PLANTS = {
     ],
     "rename_onto_nothing_in_one_directory_that_fails_but_changes": [
         (
+            "made_though_phase_1_failed",
+            "syscall-not-dirty",
+            "  ASSIGN_OR_RETURN(Mutation mutation, BeginRename(ctx_, " +
+            "parent, name, newparent,\n" +
+            "                                                  " +
+            "newname, *plan, crossing));",
+            "  absl::StatusOr<Mutation> begun = BeginRename(\n" +
+            "      ctx_, parent, name, newparent, newname, *plan, " +
+            "crossing);\n" +
+            "  if (!begun.ok()) {\n" +
+            "    RenameAt(ctx_, caller, parent, name, newparent, " +
+            "newname, flags)\n" +
+            "        .IgnoreError();\n" +
+            "    return begun.status();\n" +
+            "  }\n" +
+            "  Mutation mutation = *std::move(begun);",
+        ),
+        (
             "failure_drops_nothing",
             "not-dropped",
             "    DropKernelAttrs(mutation.Ids(), absl::StrCat(\"a change " +
@@ -20620,6 +20653,29 @@ RENAME_PLANTS = {
             "  if (!renamed.ok()) mutation.End();\n" +
             "  MutationReturned(mutation, renamed, " +
             "/*journaled=*/!plan->does_nothing);\n",
+        ),
+        (
+            "the_backings_error_not_told",
+            "another-errno",
+            "    RefreshAfterFailure(std::to_array({parent, " +
+            "newparent}));\n" +
+            "    return answer;",
+            "    RefreshAfterFailure(std::to_array({parent, " +
+            "newparent}));\n" +
+            "    return req.ReplyErrno(answer.ok() ? 0 : EIO);",
+        ),
+        (
+            "a_failed_phase_1_told_as_another",
+            "another-errno",
+            "  ASSIGN_OR_RETURN(Mutation mutation, BeginRename(ctx_, " +
+            "parent, name, newparent,\n" +
+            "                                                  " +
+            "newname, *plan, crossing));",
+            "  absl::StatusOr<Mutation> begun = BeginRename(\n" +
+            "      ctx_, parent, name, newparent, newname, *plan, " +
+            "crossing);\n" +
+            "  if (!begun.ok()) return req.ReplyErrno(ESTALE);\n" +
+            "  Mutation mutation = *std::move(begun);",
         ),
     ],
     "rename_onto_nothing_in_one_directory": [
@@ -20707,6 +20763,89 @@ RENAME_PLANTS = {
             "rename_plan.cc",
         ),
     ],
+    "rename_ends_at_a_lookup": [
+        (
+            "forgotten_for_flags",
+            "forgotten-for-nothing",
+            "if (!RenameTakesFlags(flags)) return " +
+            "req.ReplyErrno(EINVAL);",
+            "if (!RenameTakesFlags(flags)) {\n" +
+            "    absl::StatusOr<Mutation> begun =\n" +
+            "        BeginRename(ctx_, parent, name, newparent, " +
+            "newname, RenamePlan{}, {});\n" +
+            "    return begun.ok() ? req.ReplyErrno(EINVAL) : " +
+            "begun.status();\n" +
+            "  }",
+        ),
+        (
+            "flags_told_as_unknown",
+            "another-errno",
+            "if (!RenameTakesFlags(flags)) return " +
+            "req.ReplyErrno(EINVAL);",
+            "if (!RenameTakesFlags(flags)) return " +
+            "req.ReplyErrno(ENOSYS);",
+        ),
+        (
+            "an_unknown_flag_taken",
+            "another-errno",
+            "if ((flags & ~kKnown) != 0) return false;",
+            "if ((flags & ~kKnown) > RENAME_WHITEOUT << 1U) return " +
+            "false;",
+            "rename_plan.cc",
+        ),
+        (
+            "an_absent_source_told_as_stale",
+            "another-errno",
+            "  if (src.kind == LookupResult::Kind::kNegative) {\n" +
+            "    return req.ReplyErrno(ENOENT);",
+            "  if (src.kind == LookupResult::Kind::kNegative) {\n" +
+            "    return req.ReplyErrno(ESTALE);",
+        ),
+        (
+            "a_refused_source_told_as_busy",
+            "another-errno",
+            "return RefuseStub(req, src.id, \"rename\", EXDEV);",
+            "return RefuseStub(req, src.id, \"rename\", EBUSY);",
+        ),
+        (
+            "a_refused_destination_told_as_busy",
+            "another-errno",
+            "return RefuseStub(req, dst.id, \"rename\", EXDEV);",
+            "return RefuseStub(req, dst.id, \"rename\", EBUSY);",
+        ),
+        (
+            "a_stub_that_is_gone_told_as_absent",
+            "another-errno",
+            "    return req.ReplyErrno(ESTALE);",
+            "    return req.ReplyErrno(ENOENT);",
+        ),
+        (
+            "a_failed_lookup_told_as_absent",
+            "another-errno",
+            "  ASSIGN_OR_RETURN(LookupResult src, " +
+            "LookupOrPopulate(ctx_, parent, name));\n" +
+            "  // Model: RenameResolveDst.",
+            "  absl::StatusOr<LookupResult> found = " +
+            "LookupOrPopulate(ctx_, parent, name);\n" +
+            "  if (!found.ok()) return req.ReplyErrno(ENOENT);\n" +
+            "  LookupResult src = *found;\n" +
+            "  // Model: RenameResolveDst.",
+        ),
+    ],
+    "rename_on_the_boundary": [
+        (
+            "out_of_it_told_as_unsupported",
+            "another-errno",
+            "return RefuseStub(req, parent, \"rename\", EXDEV);",
+            "return RefuseStub(req, parent, \"rename\");",
+        ),
+        (
+            "into_it_told_as_unsupported",
+            "another-errno",
+            "return RefuseStub(req, newparent, \"rename\", EXDEV);",
+            "return RefuseStub(req, newparent, \"rename\");",
+        ),
+    ],
 }
 
 # The kinds of rename (harness_rename.cc), and of each the sets of objects that
@@ -20777,6 +20916,7 @@ RENAME_PROOFS = {
         "NO_OBJECT",
     ],
     "rename_ends_at_a_lookup": ["ENDS_AT_A_LOOKUP"],
+    "rename_on_the_boundary": ["ON_THE_BOUNDARY"],
 }
 
 RENAME_RUNS = {
@@ -21208,6 +21348,42 @@ LINK_PLANTS = {
             "  }\n  NamesChanged({newparent});\n\n" +
             "  // Phase 3, one transaction (row F1513): the new dentry,",
         ),
+        (
+            "no_row_told_as_absent",
+            "another-errno",
+            "  RETURN_IF_ERROR(RequireAttr(src).status());\n" +
+            "  ASSIGN_OR_RETURN(Credentials caller, " +
+            "req.Caller(opts_.proc_dir));\n" +
+            "  RETURN_IF_ERROR(PrepareNames({{newparent, newname}}));",
+            "  if (!GetAttr(ctx_, src).ok()) return " +
+            "req.ReplyErrno(ENOENT);\n" +
+            "  ASSIGN_OR_RETURN(Credentials caller, " +
+            "req.Caller(opts_.proc_dir));\n" +
+            "  RETURN_IF_ERROR(PrepareNames({{newparent, newname}}));",
+        ),
+        (
+            "a_refusal_told_as_another",
+            "another-errno",
+            "  RETURN_IF_ERROR(AskAsCaller(req, newparent, W_OK | " +
+            "X_OK));\n" +
+            "  if (auto removed = removed_.Find(src);",
+            "  if (!AskAsCaller(req, newparent, W_OK | X_OK).ok()) {\n" +
+            "    return req.ReplyErrno(EACCES);\n" +
+            "  }\n" +
+            "  if (auto removed = removed_.Find(src);",
+        ),
+        (
+            "an_absent_name_asked_for_again",
+            "another-errno",
+            "  if (absent) return failed;\n",
+            "  if (absent && asked_again == nullptr) return failed;\n",
+        ),
+        (
+            "a_taken_name_asked_for_again",
+            "another-errno",
+            "if (error == EEXIST || error == ENOENT) return failed;",
+            "if (error == ENOENT) return failed;",
+        ),
     ],
     "link_file_that_fails_but_changes": [
         (
@@ -21230,6 +21406,20 @@ LINK_PLANTS = {
             "  if (absent) return failed;\n",
             "  if (!now.ok()) return now.status();\n" +
             "  if (absent) return failed;\n",
+        ),
+    ],
+    "link_file_on_the_boundary": [
+        (
+            "of_it_told_as_unsupported",
+            "another-errno",
+            "return RefuseStub(req, src, \"link\", EXDEV);",
+            "return RefuseStub(req, src, \"link\");",
+        ),
+        (
+            "into_it_told_as_unsupported",
+            "another-errno",
+            "return RefuseStub(req, newparent, \"link\", EXDEV);",
+            "return RefuseStub(req, newparent, \"link\");",
         ),
     ],
 }
@@ -21255,6 +21445,7 @@ LINK_PLANTS = {
             "BUT_CHANGES",
         ],
         "link_file_not_opened": ["NOT_OPENED"],
+        "link_file_on_the_boundary": ["ON_THE_BOUNDARY"],
     }.items()
 ]
 
@@ -21333,6 +21524,25 @@ MAKING_REPLACED = ENTRY_REPLACED + MAKING_STUBS + OPENING_STUBS
 MAKE_PLANTS = {
     "make_dir_in_an_unreadable_directory": [
         (
+            "an_entry_that_fails_told",
+            "answer",
+            "    return CreatedButNotCompleted(parent, name, " +
+            "entry.status());\n" +
+            "  }\n" +
+            "  return ReplyEntry(req, *entry);\n" +
+            "}\n" +
+            "\n" +
+            "// Unlink, Rmdir and Rename never call " +
+            "fuse_lowlevel_notify_inval_entry():\n",
+            "    return entry.status();\n" +
+            "  }\n" +
+            "  return ReplyEntry(req, *entry);\n" +
+            "}\n" +
+            "\n" +
+            "// Unlink, Rmdir and Rename never call " +
+            "fuse_lowlevel_notify_inval_entry():\n",
+        ),
+        (
             "complete_though_overlapped",
             "complete-though-another",
             "    if (S_ISDIR(record.stx.stx_mode) && child_ok && !below) {",
@@ -21341,6 +21551,25 @@ MAKE_PLANTS = {
         ),
     ],
     "make_node": [
+        (
+            "an_entry_that_fails_told",
+            "answer",
+            "    return CreatedButNotCompleted(parent, name, " +
+            "entry.status());\n" +
+            "  }\n" +
+            "  return ReplyEntry(req, *entry);\n" +
+            "}\n" +
+            "\n" +
+            "absl::Status DirCacheFS::Mkdir(FuseRequest &req, InodeId " +
+            "parent,\n",
+            "    return entry.status();\n" +
+            "  }\n" +
+            "  return ReplyEntry(req, *entry);\n" +
+            "}\n" +
+            "\n" +
+            "absl::Status DirCacheFS::Mkdir(FuseRequest &req, InodeId " +
+            "parent,\n",
+        ),
         (
             "an_interrupt_looked_for",
             "looks-for-an-interrupt",
@@ -21508,6 +21737,23 @@ MAKE_PLANTS = {
     ],
     "make_symlink": [
         (
+            "an_entry_that_fails_told",
+            "answer",
+            "    return CreatedButNotCompleted(parent, name, " +
+            "entry.status());\n" +
+            "  }\n" +
+            "  return ReplyEntry(req, *entry);\n" +
+            "}\n" +
+            "\n" +
+            "namespace {\n",
+            "    return entry.status();\n" +
+            "  }\n" +
+            "  return ReplyEntry(req, *entry);\n" +
+            "}\n" +
+            "\n" +
+            "namespace {\n",
+        ),
+        (
             "another_target",
             "other-target",
             "SetSymlink(ctx, row.id, *record.symlink_target));",
@@ -21598,12 +21844,41 @@ MAKE_PLANTS = {
     ],
     "make_node_that_fails": [
         (
+            "no_row_told_as_absent",
+            "another-errno",
+            "    attr = ErrnoToStatus(ESTALE, absl::StrCat(\"No cached " +
+            "row for nodeid \", id));",
+            "    attr = ErrnoToStatus(ENOENT, absl::StrCat(\"No cached " +
+            "row for nodeid \", id));",
+        ),
+        (
+            "a_failed_look_taken_as_absent",
+            "another-errno",
+            "bool absent = now.ok() && now->kind == " +
+            "LookupResult::Kind::kNegative;",
+            "bool absent = !now.ok() || now->kind == " +
+            "LookupResult::Kind::kNegative;",
+        ),
+        (
             "failed_but_taken_as_made",
             "probe-early",
             "  if (!created.ok()) {\n    mutation.End();\n" +
             "    return AnswerToFailedMake(asked_again, parent, name, " +
             "std::move(created));\n  }\n",
             "  static_cast<void>(asked_again);\n",
+        ),
+        (
+            "an_absent_directory_asked_for_again",
+            "another-errno",
+            "if (error == EEXIST || error == ENOENT) return failed;",
+            "if (error == EEXIST) return failed;",
+        ),
+        (
+            "told_as_there_though_it_failed",
+            "another-errno",
+            "  if (absent) return failed;\n",
+            "  if (absent) return ErrnoToStatus(EEXIST, \"a make " +
+            "failed\");\n",
         ),
     ],
     "make_dir_that_fails_but_changes": [
@@ -21613,6 +21888,59 @@ MAKE_PLANTS = {
             "    DropKernelAttrs(mutation.Ids(), " +
             "absl::StrCat(\"a change (\", status, \")\"));\n",
             "",
+        ),
+    ],
+    "make_node_not_opened": [
+        (
+            "a_directory_not_opened_told_as_another",
+            "another-errno",
+            "  ASSIGN_OR_RETURN(FileDescriptor parent_fd,\n" +
+            "                   OpenNode(ctx_, parent, O_RDONLY | " +
+            "O_DIRECTORY));\n" +
+            "  ctx_.events->MutationSyscallStarting(ctx_);\n" +
+            "  absl::Status created",
+            "  absl::StatusOr<FileDescriptor> opened =\n" +
+            "      OpenNode(ctx_, parent, O_RDONLY | O_DIRECTORY);\n" +
+            "  if (!opened.ok()) return ErrnoToStatus(EIO, \"an open " +
+            "failed\");\n" +
+            "  FileDescriptor parent_fd = *std::move(opened);\n" +
+            "  ctx_.events->MutationSyscallStarting(ctx_);\n" +
+            "  absl::Status created",
+        ),
+    ],
+    "make_dir_that_fails": [
+        (
+            "the_backings_error_not_told",
+            "another-errno",
+            "    return AnswerToFailedMake(asked_again, parent, name, " +
+            "std::move(created));",
+            "    return AnswerToFailedMake(asked_again, parent, name,\n" +
+            "                              ErrnoToStatus(EIO, \"a make " +
+            "failed\"));",
+        ),
+    ],
+    "make_dir_on_the_boundary": [
+        (
+            "told_as_across",
+            "another-errno",
+            "return RefuseStub(req, parent, \"mkdir\");",
+            "return RefuseStub(req, parent, \"mkdir\", EXDEV);",
+        ),
+    ],
+    "make_node_on_the_boundary": [
+        (
+            "told_as_across",
+            "another-errno",
+            "return RefuseStub(req, parent, \"mknod\");",
+            "return RefuseStub(req, parent, \"mknod\", EXDEV);",
+        ),
+    ],
+    "make_symlink_on_the_boundary": [
+        (
+            "told_as_across",
+            "another-errno",
+            "return RefuseStub(req, parent, \"symlink\");",
+            "return RefuseStub(req, parent, \"symlink\", EXDEV);",
         ),
     ],
 }
@@ -21627,6 +21955,7 @@ MAKE_RUNS = {
         "BUT_CHANGES",
     ],
     "_not_opened": ["NOT_OPENED"],
+    "_on_the_boundary": ["ON_THE_BOUNDARY"],
 }
 
 [
@@ -21659,9 +21988,12 @@ MAKE_RUNS = {
         "make_open_file": ["CREATE"],
     }.items()
     for end, end_defines in MAKE_RUNS.items()
-    # The target is asked of an object that was made alone.
-    if not ("TARGET_CACHED" in defines and
-            ("FAILS" in end_defines or "NOT_OPENED" in end_defines))
+    # The target is asked of an object that was made alone. (And which error a
+    # CREATE answers is not asked yet.)
+    if not ("TARGET_CACHED" in defines and end not in [
+        "",
+        "_in_an_unreadable_directory",
+    ]) and not ("CREATE" in defines and "ON_THE_BOUNDARY" in end_defines)
 ]
 
 # The syscalls of names_stubs.cc and making_stubs.cc against the stand-ins that
