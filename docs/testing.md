@@ -85,7 +85,7 @@ pages), the same interruptibility, and no stronger or weaker guarantees. This
 gives the testing a concrete oracle: the backing filesystem itself, run
 without dcfs. Where a claim about the backing, the kernel or POSIX is made, it
 cites its source (a man page, POSIX text, or the kernel, as [how to cite the
-kernel](/docs/rules/style/kernel-citation-form.md) sets out), and where it
+kernel](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/kernel-citation-form.md) sets out), and where it
 can be measured a native differential test backs it
 ([behave like the backing](/docs/rules/design/behave-like-backing.md)).
 
@@ -782,7 +782,7 @@ ASan and UBSan on each backing filesystem (`xfstests-sanitizers-weekly`).
 ext4, xfs or btrfs as its name says, and on every kernel series built here:
 `NAME` on the 6.18 default and `NAME_6_12`, `NAME_latest`; `kernel_facts.bzl`).
 Each pins a fact about the kernel that dcfs relies on, with its kernel
-citation ([how to cite the kernel](/docs/rules/style/kernel-citation-form.md)),
+citation ([how to cite the kernel](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/kernel-citation-form.md)),
 and fails when the kernel stops doing it. The facts include `O_DIRECT`
 through passthrough, inotify, the rules dcfs's own removal of setuid, setgid
 and file capabilities follows (step 17.2e: whom a write, truncate, fallocate,

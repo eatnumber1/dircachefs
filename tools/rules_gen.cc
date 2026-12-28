@@ -108,7 +108,7 @@ bool IsStub(const RuleFile &file) { return Has(file, "source"); }
 std::vector<std::string_view> ChecksOf(const RuleEntry &rule) {
   std::vector<std::string_view> checks;
   for (std::string_view label : List(rule.file, "mechanized")) {
-    if (!IsBuildCheckOfBedrock(label)) checks.push_back(OwnCheck(label));
+    if (!IsOnlyRunByOthers(label)) checks.push_back(OwnCheck(label));
   }
   return checks;
 }
@@ -848,8 +848,15 @@ absl::btree_set<std::string_view> ReviewingAudiences(
 
 }  // namespace
 
-bool IsBuildCheckOfBedrock(std::string_view label) {
-  return label.starts_with("//checks:") && label.ends_with(".bzl");
+bool IsOnlyRunByOthers(std::string_view label) {
+  return (label.starts_with("//checks:") && label.ends_with(".bzl")) ||
+         label == "//tools:style_matchers_test" ||
+         label == "groundrules:module_pins" ||
+         label == "groundrules:shell_sleeps" ||
+         label == "groundrules:time_verdicts" ||
+         label == "groundrules:twin_tests" ||
+         label == "groundrules:uncached_tests" ||
+         label == "groundrules:unrun_tests";
 }
 
 std::string_view OwnCheck(std::string_view label) {
@@ -858,6 +865,9 @@ std::string_view OwnCheck(std::string_view label) {
   }
   if (label == "//tools/coverage:diff_coverage_test") {
     return "//tools/diff_coverage:diff_coverage_test";
+  }
+  if (label == "groundrules:totw_citations") {
+    return "//tools:totw_citations_test";
   }
   return label;
 }

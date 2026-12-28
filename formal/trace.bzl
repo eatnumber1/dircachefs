@@ -23,8 +23,9 @@ repeat byte for byte.
 
 load("@bazel_skylib//rules:common_settings.bzl", "BuildSettingInfo")
 load("@bedrock//test/qemu:guest_limits.bzl", "guest_timeout")
+load("@bedrock//test/qemu:guest_snapshot.bzl", "UNIT_MEM")
 load("@bedrock//test/qemu:modules.bzl", "modules_cpio", "test_modules")
-load("@bedrock//test/qemu:qemu_cc_test.bzl", "UNIT_ASAN_MEM", "UNIT_MEM")
+load("@bedrock//test/qemu:qemu_cc_test.bzl", "UNIT_ASAN_MEM")
 load("@bedrock//test/qemu:qemu_test.bzl", "QEMU_OVERHEAD_MB", "mem_args_for", "resolve_mem", "uml_runner_args", "uml_runner_data")
 load("@bedrock//test/qemu:refusals.bzl", "expected_skips_args", "expected_skips_refusal")
 load("@bedrock//test/qemu:xfs_mkfs_options.bzl", "XFS_MKFS_WORD")

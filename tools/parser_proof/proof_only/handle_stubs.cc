@@ -49,7 +49,7 @@ bool Refuses() {
 // The linker resolves this name, as the symbol it overrides.
 // NOLINTBEGIN(misc-use-internal-linkage)
 absl::Status CloseHandles(int *absl_nonnull fd) __asm__(
-    "_ZN7bedrock8syscalls5closeENS_14FileDescriptorE");
+    "_ZN7bedrock8syscalls5closeEONS_14FileDescriptorE");
 absl::Status CloseHandles(int *absl_nonnull fd) {
   if (*fd == kFirstOpened) g_kernel.holds_first = false;
   *fd = -1;

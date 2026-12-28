@@ -5369,7 +5369,8 @@ must delete the workaround. [details](/docs/rules/design/fuse-only-fallback.md)
 ## Syscall fault injection stays link-time (russ, 2026-10-16)
 
 A test must inject a syscall failure with a `--wrap` fake. Each syscall library
-must be a separate Bazel target. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/design/link-time-fault-injection.md)
+must be a separate Bazel target. A `--wrap` fake must count each call of the
+`--wrap` fake. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/design/link-time-fault-injection.md)
 
 ## General design guidance
 

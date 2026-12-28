@@ -1463,7 +1463,7 @@ call_proof(
         "_11char_traitsIcEEEEi",
         "_ZN7bedrock15BackingUnlinkatENS_5DirFdENSt3__117basic_string_viewIcNS" +
         "1_11char_traitsIcEEEEi",
-        "_ZN7bedrock8syscalls5closeENS_14FileDescriptorE",
+        "_ZN7bedrock8syscalls5closeEONS_14FileDescriptorE",
         SORTED_STRINGS,
     ],
     source = "proof_only/harness_cache_mark.cc",
@@ -1568,7 +1568,7 @@ call_proof(
         "ewIcNS1_11char_traitsIcEEEER11file_handleRii",
         "_ZN7bedrock21BackingOpenByHandleAtERKNS_14FileDescriptorERK11file_han" +
         "dlei",
-        "_ZN7bedrock8syscalls5closeENS_14FileDescriptorE",
+        "_ZN7bedrock8syscalls5closeEONS_14FileDescriptorE",
         SORTED_STRINGS,
     ],
     source = "proof_only/harness_file_handle.cc",
@@ -4579,7 +4579,7 @@ call_proof(
         "_ZN7bedrock17BackingGetdents64ERKNS_14FileDescriptorEPvm",
         "_ZN7bedrock8syscalls4openENSt3__117basic_string_viewIcNS1_11char_t" +
         "raitsIcEEEEij",
-        "_ZN7bedrock8syscalls5closeENS_14FileDescriptorE",
+        "_ZN7bedrock8syscalls5closeEONS_14FileDescriptorE",
     ],
     rewrite = ANY_STACK_REWRITE,
     source = "proof_only/harness_disk_counters.cc",
@@ -4850,7 +4850,7 @@ call_proof(
         SORTED_STRINGS,
         "_ZN7bedrock8syscalls4openENSt3__117basic_string_viewIcNS1_11char_trai" +
         "tsIcEEEEij",
-        "_ZN7bedrock8syscalls5closeENS_14FileDescriptorE",
+        "_ZN7bedrock8syscalls5closeEONS_14FileDescriptorE",
         "_Znwm",
     ],
     # What stdout is, only the stubs are told, which do not ask.
@@ -6269,7 +6269,7 @@ WRITEBACK_STUBS = LOG_STUBS + [
     "_ZN7bedrock8syscalls13inotify_init1Ei",
     "_ZN7bedrock8syscalls17inotify_add_watchERKNS_14FileDescriptorENSt3__117" +
     "basic_string_viewIcNS4_11char_traitsIcEEEEj",
-    "_ZN7bedrock8syscalls5closeENS_14FileDescriptorE",
+    "_ZN7bedrock8syscalls5closeEONS_14FileDescriptorE",
 ]
 
 call_proof(
@@ -7167,7 +7167,7 @@ XATTR_CHANGE_REPLACED = XATTR_STUBS + [
     ("_ZN7bedrock19BackingFremovexattrERKNS_14FileDescriptorENSt3__117basi" +
      "c_string_viewIcNS3_11char_traitsIcEEEE"),
     "_ZN4dcfs8OpenNodeERNS_7ContextEli",
-    "_ZN7bedrock8syscalls5closeENS_14FileDescriptorE",
+    "_ZN7bedrock8syscalls5closeEONS_14FileDescriptorE",
 ]
 
 XATTR_CHANGE_NOT_INLINED = ["_ZN4dcfs8OpenNodeERNS_7ContextEli"]
@@ -12109,7 +12109,7 @@ READ_CALLS_REPLACED = XATTR_STUBS + READ_CALLS_NOT_INLINED + [
     "_ZN7bedrock16BackingFdatasyncERKNS_14FileDescriptorE",
     ("_ZN7bedrock17BackingReadlinkatENS_5DirFdENSt3__117basic_string_viewIcN" +
      "S1_11char_traitsIcEEEEPcm"),
-    "_ZN7bedrock8syscalls5closeENS_14FileDescriptorE",
+    "_ZN7bedrock8syscalls5closeEONS_14FileDescriptorE",
     "_ZNK4dcfs8MountFds10GetNoAtimeEv",
     "_ZNK4dcfs8MountFds3GetEv",
 ]
@@ -13803,7 +13803,7 @@ OPEN_STUBS = [
     "_ZN4dcfs8MutationD1Ev",
     "_ZN4dcfs8MutationD2Ev",
     "_ZN4dcfs8ReopenFdERKN7bedrock14FileDescriptorEi",
-    "_ZN7bedrock8syscalls5closeENS_14FileDescriptorE",
+    "_ZN7bedrock8syscalls5closeEONS_14FileDescriptorE",
     "_ZN4dcfs9BackingId8RegisterERKN7bedrock14FileDescriptorES4_",
     "_ZN4dcfs9BackingIdD1Ev",
     "_ZN4dcfs9CacheMark6RemoveEv",
@@ -21193,7 +21193,7 @@ DATA_STUBS = [
     "_ZN4dcfs8OpenNodeERNS_7ContextEli",
     "_ZN4dcfs8ReadFileERKN7bedrock14FileDescriptorEmlNS_6FileIoE",
     "_ZN4dcfs8ReopenFdERKN7bedrock14FileDescriptorEi",
-    "_ZN7bedrock8syscalls5closeENS_14FileDescriptorE",
+    "_ZN7bedrock8syscalls5closeEONS_14FileDescriptorE",
     "_ZN4dcfs9BackingId8RegisterERKN7bedrock14FileDescriptorES4_",
     "_ZN4dcfs9BackingIdD1Ev",
     "_ZN4dcfs9ReadAheadERKN7bedrock14FileDescriptorEml",
@@ -24607,7 +24607,7 @@ NAME_CALLS_REPLACED = [
     "_ZN7bedrock16BackingSymlinkatENSt3__117basic_string_viewIcNS0_11char_" +
     "traitsIcEEEENS_5DirFdES4_",
     "_ZN4dcfs8OpenNodeERNS_7ContextEli",
-    "_ZN7bedrock8syscalls5closeENS_14FileDescriptorE",
+    "_ZN7bedrock8syscalls5closeEONS_14FileDescriptorE",
 ]
 
 # The calls of dcfs that change what names hold (harness_name_call.cc), and
@@ -25479,7 +25479,7 @@ HIDDEN_STEPS_REPLACED = LOG_STUBS + [
     "_11char_traitsIcEEEEi",
     "_ZN7bedrock16BackingRenameat2ENS_5DirFdENSt3__117basic_string_viewIcNS" +
     "1_11char_traitsIcEEEES0_S5_j",
-    "_ZN7bedrock8syscalls5closeENS_14FileDescriptorE",
+    "_ZN7bedrock8syscalls5closeEONS_14FileDescriptorE",
     "_ZNK4dcfs11HiddenFiles11MayBeOpenByElRKNS_15NameInDirectoryE",
     "_ZNK4dcfs11HiddenFiles8KeptTimeEm",
 ]
@@ -25868,7 +25868,7 @@ HIDDEN_CHANGE_STUBS = LOG_STUBS + [
     "_ZN4absl12lts_2026081719str_format_internal10FormatPackENS1_21UntypedF" +
     "ormatSpecImplENS0_4SpanIKNS1_13FormatArgImplEEE",
     "_ZN4absl12lts_202608176Status15PrepareToModifyEm",
-    "_ZN7bedrock8syscalls5closeENS_14FileDescriptorE",
+    "_ZN7bedrock8syscalls5closeEONS_14FileDescriptorE",
 ]
 
 # The length of a string is reckoned both ways, for a short one and a long one,
@@ -26418,7 +26418,7 @@ OPEN_NODE_STUBS = [
     "_ZN4dcfs16GetAttrAndHandleERNS_7ContextEl",
     "_ZN4dcfs16MarkAttrsUnknownERNS_7ContextEl",
     "_ZN4dcfs7GetAttrERNS_7ContextEl",
-    "_ZN7bedrock8syscalls5closeENS_14FileDescriptorE",
+    "_ZN7bedrock8syscalls5closeEONS_14FileDescriptorE",
     "_ZN4dcfs9BeginFillERKNS_7ContextE",
     "_ZNK4absl12lts_2026081718container_internal12raw_hash_setINS1_17Fl" +
     "atHashSetPolicyIlEEJEE19EmplaceDecomposableclIlJRKlEEENSt3__14pair" +
@@ -26777,7 +26777,7 @@ PARENT_OF_STUBS = [
     "_ZN4dcfs7GetAttrERNS_7ContextEl",
     "_ZN7bedrock7sqlite310Connection11TransactionEN4absl12lts_2026081711Fu" +
     "nctionRefIFNS3_6StatusEvEEENS0_10DurabilityE",
-    "_ZN7bedrock8syscalls5closeENS_14FileDescriptorE",
+    "_ZN7bedrock8syscalls5closeEONS_14FileDescriptorE",
     "_ZN4dcfs9BeginFillERKNS_7ContextE",
     "_ZN4dcfs9MarkDirtyERNS_7ContextENSt3__14spanIKlLm18446744073709551" +
     "615EEENS_10DirtyNeedsE",
@@ -27062,7 +27062,7 @@ DISPATCH_STUBS = LOG_STUBS + SMALL_TABLE_STUB + [
     "_ZN4dcfs13SpinupMonitor6BeginsEN7bedrock12ClockReadingE",
     "_ZN4dcfs13SpinupMonitor8AnsweredERKNS_15ProtocolRequestEbiN7bedrock12ClockReadingE",
     "_ZN7bedrock12FileClockNowEv",
-    "_ZN7bedrock8syscalls5closeENS_14FileDescriptorE",
+    "_ZN7bedrock8syscalls5closeEONS_14FileDescriptorE",
     "_ZNK4dcfs13SpinupMonitor8ReportAtEN4absl12lts_202608174TimeE",
     "_ZNK4dcfs10DirCacheFS12MountpointOfERKNS_15ProtocolRequestE",
     "_ZNK4dcfs10DirCacheFS16IsUnnamedTmpfileEl",
@@ -27562,7 +27562,7 @@ READLINK_REPLACED = LOG_STUBS + SMALL_TABLE_STUB + READLINK_NOT_INLINED + [
     "_ZN4dcfs16AnswerUnrecordedERNS_7ContextElNSt3__117basic_string_viewIcNS2_" +
     "11char_traitsIcEEEERKN4absl12lts_202608176StatusE",
     "_ZN4dcfs7GetAttrERNS_7ContextEl",
-    "_ZN7bedrock8syscalls5closeENS_14FileDescriptorE",
+    "_ZN7bedrock8syscalls5closeEONS_14FileDescriptorE",
 ]
 
 READLINK_STUBS = [
