@@ -77,7 +77,6 @@ dcfs/backing.cc|DecideReleaseRecord|pointer_without_nullability|2
 dcfs/backing.cc|FillAttrs|capturing_mutating_lambda|1
 dcfs/backing.cc|FillAttrs|const_local_value|1
 dcfs/backing.cc|FillAttrs|pointer_without_nullability|1
-dcfs/backing.cc|FillReleasedAttrs|pointer_without_nullability|1
 dcfs/backing.cc|GetXattrOPath|const_local_value|1
 dcfs/backing.cc|InitRoot|readability-implicit-bool-conversion|2
 dcfs/backing.cc|ListXattrOPath|const_local_value|1
@@ -92,20 +91,16 @@ dcfs/backing.cc|ProbeChild|const_local_value|1
 dcfs/backing.cc|ProbeChild|pointer_without_nullability|1
 dcfs/backing.cc|ReadGeneration|const_local_value|1
 dcfs/backing.cc|ReadGeneration|pointer_without_nullability|1
-dcfs/backing.cc|ReadInotifyEvents|pointer_without_nullability|1
 dcfs/backing.cc|RecordChild|const_local_value|2
 dcfs/backing.cc|RecordNewChild|capturing_mutating_lambda|1
 dcfs/backing.cc|RecordNewChild|const_local_value|3
-dcfs/backing.cc|RecordNewChild|pointer_without_nullability|1
 dcfs/backing.cc|RecordPhase3Attrs|pointer_without_nullability|1
 dcfs/backing.cc|RecordPhase3Xattr|pointer_without_nullability|1
 dcfs/backing.cc|RecordPhase3Xattr|optional_ref_argument|1
 dcfs/backing.cc|RecordTmpfile|capturing_mutating_lambda|1
 dcfs/backing.cc|RecordTmpfile|const_local_value|2
 dcfs/backing.cc|RefreshAttrs|const_local_value|1
-dcfs/backing.cc|RefreshAttrs|pointer_without_nullability|1
 dcfs/backing.cc|RefreshAttrsFromFd|const_local_value|1
-dcfs/backing.cc|RefreshAttrsFromFd|pointer_without_nullability|1
 dcfs/backing.cc|RefreshXattr|const_local_value|2
 dcfs/backing.cc|RefreshXattr|pointer_without_nullability|1
 dcfs/backing.cc|RefreshXattrs|const_local_value|2
@@ -114,7 +109,6 @@ dcfs/backing.cc|ResolveName|pointer_without_nullability|1
 dcfs/backing.cc|StartRun|const_local_value|2
 dcfs/backing.cc|SyncBacking|pointer_without_nullability|1
 dcfs/backing.cc|FindsTheCopy|optional_ref_argument|1
-dcfs/backing.h|<file scope>|pointer_without_nullability|6
 dcfs/backing.h|<file scope>|optional_ref_argument|1
 dcfs/backing_fault_test.cc|<file scope>|pointer_without_nullability|12
 dcfs/backing_fault_test.cc|FailThisSqliteCall|pointer_without_nullability|1
@@ -161,7 +155,6 @@ dcfs/dir_cache_fs.cc|DirCacheFS::DefaultMaxHeldFds|bugprone-implicit-widening-of
 dcfs/dir_cache_fs.cc|DirCacheFS::DefaultMaxHeldFds|const_local_value|1
 dcfs/dir_cache_fs.cc|DirCacheFS::Fallocate|const_local_value|1
 dcfs/dir_cache_fs.cc|DirCacheFS::Forget|const_local_value|1
-dcfs/dir_cache_fs.cc|DirCacheFS::FreshAttr|const_local_value|1
 dcfs/dir_cache_fs.cc|DirCacheFS::Init|const_local_value|1
 dcfs/dir_cache_fs.cc|DirCacheFS::Ioctl|const_local_value|1
 dcfs/dir_cache_fs.cc|DirCacheFS::Ioctl|readability-function-cognitive-complexity|30

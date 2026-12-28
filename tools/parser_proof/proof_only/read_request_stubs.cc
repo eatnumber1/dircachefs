@@ -20,12 +20,14 @@
 #include "bedrock/fd.h"
 #include "dcfs/backing.h"
 #include "dcfs/context.h"
+#include "dcfs/dir_cache_fs.h"
 #include "dcfs/interruption_point.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/mount_fds.h"
 #include "dcfs/periodic_sync.h"
 #include "fusewire/fuse_request.h"
 #include "fusewire/fuse_wire.h"
+#include "ringwork/co.h"
 #include "tools/parser_proof/io_ghost.h"
 #include "tools/parser_proof/proof_only/raw_answer.h"
 #include "tools/parser_proof/read_request_ghost.h"
@@ -97,6 +99,13 @@ RawReplyAttr Fresh(void *absl_nonnull, InodeId id, const ReplyAttr &current,
     now.attr.st.st_gid = g_request.group;
   }
   return {fails ? Inlined(TheError()) : Inlined(absl::StatusCode::kOk), now};
+}
+
+// The same, where it may wait: READLINK's own proof has others meanwhile.
+co::Co<absl::StatusOr<ReplyAttr>> DirCacheFS::ReadAttr(InodeId id,
+                                                       ReplyAttr current) {
+  Check(!current.attr.valid, "read-though-known");
+  co_return FreshAttr(id, current);
 }
 
 // (That no time could be stamped is told nobody.)

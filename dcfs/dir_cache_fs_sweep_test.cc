@@ -337,35 +337,35 @@ struct InterruptCase {
 };
 
 // The runs, in hooks (an OpenNode is three: open_by_handle_at, its identity
-// statx and ReadGeneration; a refresh is an OpenNode and a statx): the code's
-// form of the model's Run(kind). A lookup resolves its one name (an OpenNode
-// and a statx). A population's are its OpenNode and statx, and the volume's
-// mark, and it asks for its maximum name length; a readdirplus resolves one
-// name before that if it has none to answer with. A readdirplus refreshes its
-// first entry. Every other request makes each call that it makes uninterrupted.
+// statx and ReadGeneration; a refresh is an OpenNode): the code's form of the
+// model's Run(kind). A lookup resolves its one name (an OpenNode and a statx).
+// A population's are its OpenNode and statx, and the volume's mark, and it asks
+// for its maximum name length; a readdirplus resolves one name before that if
+// it has none to answer with. A readdirplus refreshes its first entry. Every
+// other request makes each call that it makes uninterrupted.
 const InterruptCase kInterruptCases[] = {
     {.scenario = "lookup", .run = 4},
-    {.scenario = "lookup_refresh", .run = 4},
+    {.scenario = "lookup_refresh", .run = 3},
     // Of an object that an NFS client's handle names and the cache has lost.
-    {.scenario = "lookup_handle", .run = 5},
+    {.scenario = "lookup_handle", .run = 4},
     {.scenario = "readdir_uncached", .run = 6, .reads = 2},
     // Its names' end, too: there is no name to give before it.
     {.scenario = "readdir_empty", .run = 6, .reads = 2},
     {.scenario = "readdir_large", .run = 6},
-    {.scenario = "readdirplus", .run = 4},
-    {.scenario = "readdirplus_parent", .run = 4},
+    {.scenario = "readdirplus", .run = 3},
+    {.scenario = "readdirplus_parent", .run = 3},
     // The first unknown name's end is at the directory's OpenNode: then "."'s
     // refresh follows it, as the reply has no entry before that.
-    {.scenario = "readdirplus_partly", .run = 7},
-    {.scenario = "getattr", .run = 4},
+    {.scenario = "readdirplus_partly", .run = 6},
+    {.scenario = "getattr", .run = 3},
     {.scenario = "getattr_held", .run = 1},
-    {.scenario = "opendir", .run = 4},
+    {.scenario = "opendir", .run = 3},
     {.scenario = "create", .run = 5},
     {.scenario = "create_file", .run = 10},
     {.scenario = "unlink", .run = 5},
-    {.scenario = "rename", .run = 9},
-    {.scenario = "rename_whiteout", .run = 9},
-    {.scenario = "setattr", .run = 12},
+    {.scenario = "rename", .run = 8},
+    {.scenario = "rename_whiteout", .run = 8},
+    {.scenario = "setattr", .run = 11},
     {.scenario = "write", .run = 1},
     {.scenario = "release", .run = 1},
     {.scenario = "fsyncdir", .run = 2},
@@ -374,11 +374,11 @@ const InterruptCase kInterruptCases[] = {
     // needs none unless it fails, and then after its syscall.
     {.scenario = "readdirplus_unlisted", .run = 10, .reads = 2},
     {.scenario = "create_unlisted", .run = 7},
-    {.scenario = "create_unlisted_exists", .run = 12, .error = EEXIST},
+    {.scenario = "create_unlisted_exists", .run = 11, .error = EEXIST},
     {.scenario = "create_file_unlisted", .run = 12},
-    {.scenario = "unlink_unlisted", .run = 13},
-    {.scenario = "rename_unlisted", .run = 27},
-    {.scenario = "rename_unlisted_over", .run = 28},
+    {.scenario = "unlink_unlisted", .run = 12},
+    {.scenario = "rename_unlisted", .run = 24},
+    {.scenario = "rename_unlisted_over", .run = 25},
 };
 
 // What `c`'s request did after an interrupt that arrived at its `at`-th

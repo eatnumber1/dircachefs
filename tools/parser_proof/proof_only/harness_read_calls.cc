@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// The functions of dcfs/backing.cc, as they are, that read a symlink or the
-// filesystem's size, or sync a directory, with FileHandle::OpenQuietly
-// (dcfs/file_handle.cc), for crux-llvm, over the stubs of the opens and
-// of the calls (read_calls_stubs.cc). One proof for each, by CALL.
+// The functions of dcfs/backing.cc, as they are, that read a symlink, an
+// object's attributes or the filesystem's size, or sync a directory, with
+// FileHandle::OpenQuietly (dcfs/file_handle.cc), for crux-llvm, over the stubs
+// of the opens and of the calls (read_calls_stubs.cc). One proof for each, by
+// CALL.
 //
 // Proved, for every answer of the calls:
 // - the errno told is that of the call that failed, and none is made after it;
@@ -11,12 +12,16 @@
 // - AskSymlink and ReadSymlinkFd: the target, whole, or ERANGE where it became
 //   longer since its size was read; and where the object was asked for by its
 //   nodeid, it is read on the mount that moves no access time, or not at all;
+// - AskAttrs: every attribute that the cache stores, of the descriptor that
+// dcfs
+//   holds, or of what the handle reaches or of the root, on that mount too;
 // - StatFilesystem: what fstatvfs(3) says of the source's mount.
 //
-// Not covered: how a nodeid is opened, and that the target of a symlink is told
-// only if it is that of the row's object (harness_open_node.cc); the read of a
-// generation (ReadGeneration), as the row here has none; a symlink that
-// reports no size, as procfs's do; targets of other lengths than these.
+// Not covered: how a nodeid is opened, and that a symlink's target or
+// attributes are told only if they are those of the row's object
+// (harness_open_node.cc); the read of a generation (ReadGeneration), as the row
+// here has none; a symlink that reports no size, as procfs's do; targets of
+// other lengths than these.
 
 #include <sys/statvfs.h>
 
@@ -31,6 +36,7 @@
 #include "bedrock/status.h"
 #include "dcfs/backing.h"
 #include "dcfs/context.h"
+#include "dcfs/metadata_cache.h"
 #include "tools/parser_proof/io_ghost.h"
 #include "tools/parser_proof/read_calls_ghost.h"
 #include "tools/parser_proof/xattr_context.h"
@@ -45,6 +51,7 @@ enum class Call : uint8_t {
   kSyncFd,
   kAskSymlink,
   kReadSymlinkFd,
+  kAskAttrs,
   kStatFilesystem
 };
 constexpr Call kCall = Call::CALL;
@@ -115,6 +122,30 @@ void ProveSymlinks(Context &ctx, const FileDescriptor &fd) {
   }
 }
 
+void ProveAskAttrs(Context &ctx, const FileDescriptor &fd) {
+  AttrsQuestion question;
+  question.id = kReadInode;
+  // The calls of one that is not held.
+  constexpr int kMountOpenAndStatx = 3;
+  int calls = kMountOpenAndStatx;
+  if (Either("held")) {
+    question.held = &fd;
+    calls = 1;
+  } else {
+    g_calls.by_nodeid = true;
+    if (Either("root")) {
+      question.id = kRootInode;
+    } else {
+      question.row.handle.handle_type = kReadHandleType;
+    }
+  }
+  g_calls.every_attribute = true;
+  g_calls.size = Any64("size");
+  absl::StatusOr<ReachedObject> answer = AskAttrs(ctx.mounts, question);
+  CheckTold(answer.status(), calls);
+  if (answer.ok()) Check(answer->stx.stx_size == g_calls.size, "another-size");
+}
+
 void ProveStatFilesystem(Context &ctx) {
   g_calls.blocks = Any64("blocks");
   absl::StatusOr<struct statvfs> size = StatFilesystem(ctx);
@@ -135,6 +166,9 @@ void Prove() {
     case Call::kAskSymlink:
     case Call::kReadSymlinkFd:
       ProveSymlinks(context.get(), fd.value);
+      break;
+    case Call::kAskAttrs:
+      ProveAskAttrs(context.get(), fd.value);
       break;
     case Call::kStatFilesystem:
       ProveStatFilesystem(context.get());

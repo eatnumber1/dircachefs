@@ -2047,15 +2047,15 @@ absl::Duration DirCacheFS::AttrTimeoutFor(InodeId id, mode_t mode) const {
   return kKernelCacheTimeout;
 }
 
-absl::Status DirCacheFS::RefreshAttrsOf(InodeId id, struct statx *fetched) {
+absl::Status DirCacheFS::RefreshAttrsOf(InodeId id) {
   // Always the case for an inode open for writing (its attributes stay
   // unknown while the kernel may be writing to it): the fd is already open,
   // so this is one statx that touches no disk, not a reopen by handle.
   if (absl::optional_ref<const FileDescriptor> fd = OpenFdOf(id);
       fd.has_value()) {
-    return RefreshAttrsFromFd(ctx_, id, *fd, fetched);
+    return RefreshAttrsFromFd(ctx_, id, *fd);
   }
-  return RefreshAttrs(ctx_, id, fetched);
+  return RefreshAttrs(ctx_, id);
 }
 
 absl::StatusOr<EntryReply> DirCacheFS::EntryAfterPhase2(
@@ -2141,50 +2141,100 @@ absl::StatusOr<EntryReply> DirCacheFS::LastKnownEntry(InodeId id,
   return EntryForThisReply(id, ReplyAttr{.attr = row});
 }
 
+namespace {
+
+// `call`, which is system calls alone, where it may block. Others may be served
+// meanwhile, and `ctx` has this request's state again after it. An error is
+// that the request was cancelled before the call was made.
+template <typename Call, typename Answer = std::invoke_result_t<Call &>>
+co::Co<absl::StatusOr<Answer>> OffThread(Context &ctx, Call call) {
+  RequestState state = ctx.request;
+  std::optional<Answer> answer;
+  absl::Status made = (co_await co::Blocking([&] {
+                        answer.emplace(call());
+                        return 0;
+                      })).status();
+  ctx.request = state;
+  CO_RETURN_IF_ERROR(made);
+  // NOLINTNEXTLINE(bugprone-unchecked-optional-access): the call has been made
+  co_return *std::move(answer);
+}
+
+// What `request` answers, whose Io is an InlineIo, so that nothing makes it
+// wait. One that waits needs more first: the descriptor of a removed or held
+// object has to stay open and in its place meanwhile, and nothing may set or
+// close one of Context::mounts, which is not thread-safe and which the calls
+// read.
+template <typename T>
+absl::StatusOr<T> AnswerAtOnce(co::Request<absl::StatusOr<T>> &request) {
+  request.Start();
+  RET_CHECK(request.result().has_value());
+  // NOLINTNEXTLINE(bugprone-unchecked-optional-access): checked right above
+  return *std::move(request.result());
+}
+
+}  // namespace
+
+co::Co<absl::StatusOr<ReplyAttr>> DirCacheFS::ReadAttr(InodeId id,
+                                                       ReplyAttr current) {
+  // Model: a getattr's first step (GAFrom), refreshed.
+  Scope scope(*ctx_.events, ctx_, &ProtocolEvents::GetattrBegin,
+              &ProtocolEvents::GetattrEnd, id, false);
+  // The frame's result is its End's status.
+  co_return scope.Finish(co_await ReadAttrOfSource(id, current));
+}
+
+co::Co<absl::StatusOr<ReplyAttr>> DirCacheFS::ReadAttrOfSource(
+    InodeId id, ReplyAttr current) {
+  // The kernel may change it unseen: the row is unknown (`current` says
+  // so, read with no syscall since) until its last release (a read
+  // moves its access time: unknown on read) or its last FORGET (a write
+  // through a mapping), so the backing is read and nothing is recorded
+  // (formal/dcfs_atime.tla, HeldRead and WritingFill): through a
+  // descriptor dcfs holds (UnseenFdOf), or past the cap by handle, which
+  // would otherwise commit a record of unknown values at every request until
+  // the FORGET.
+  absl::optional_ref<const FileDescriptor> held = UnseenFdOf(id);
+  bool recorded =
+      !held.has_value() && !MayStoreUnseen(ctx_, id, current.attr.st.st_mode);
+  CO_ASSIGN_OR_RETURN(AttrsQuestion question, BeginReadAttrs(ctx_, id, held));
+  FillSnapshot snapshot = question.snapshot;
+  CO_ASSIGN_OR_RETURN(absl::StatusOr<ReachedObject> answer,
+                      co_await OffThread(ctx_, [&] {
+                        return AskAttrs(ctx_.mounts, question);
+                      }));
+  absl::StatusOr<struct statx> read =
+      EndReadAttrs(ctx_, std::move(question), std::move(answer));
+  CO_ASSIGN_OR_RETURN(struct statx stx, std::move(read));
+  if (held.has_value()) NoteHeldAttrsRead(ctx_, id, stx);
+  if (recorded) {
+    AnswerUnrecorded(ctx_, id, "attributes",
+                     FillAttrsFromStatx(ctx_, id, snapshot, stx));
+  }
+  // The row itself (fuse_gen, identity) may have changed meanwhile, e.g.
+  // an invalidation by the open's identity check: re-read it.
+  CO_ASSIGN_OR_RETURN(CachedAttr row, RequireAttr(id));
+  co_return WithStatxLogged(id, row, stx);
+}
+
 absl::StatusOr<ReplyAttr> DirCacheFS::FreshAttr(
     InodeId id, ReplyAttr current,
     std::optional<InterruptionPoint> interruption_point) {
+  if (current.attr.valid) {
+    // Model: a getattr's first step (GAFrom), served. Every caller read
+    // `current` from the cache with no syscall since. A held file's row is
+    // unknown (HeldUnknown), so a held one never returns here.
+    Scope scope(*ctx_.events, ctx_, &ProtocolEvents::GetattrBegin,
+                &ProtocolEvents::GetattrEnd, id, true);
+    return current;
+  }
   // The caller's interruption point, if it has one, before a backing read.
-  const auto stop_if_interrupted = [&]() -> absl::Status {
-    return interruption_point.has_value()
-               ? CheckInterrupted(ctx_, *interruption_point)
-               : absl::OkStatus();
-  };
-  // Model: a getattr's first step (GAFrom), served or refreshed. Every
-  // caller read `attr` from the cache with no syscall since.
-  Scope scope(*ctx_.events, ctx_, &ProtocolEvents::GetattrBegin,
-              &ProtocolEvents::GetattrEnd, id, current.attr.valid);
-  // The frame's result is its End's status.
-  return scope.Finish([&]() -> absl::StatusOr<ReplyAttr> {
-    // A held file's row is unknown (HeldUnknown), so a held one never
-    // returns here.
-    if (current.attr.valid) return current;
-    RETURN_IF_ERROR(stop_if_interrupted());
-    struct statx stx{};
-    // The kernel may change it unseen: the row is unknown (`current` says
-    // so, read with no syscall since) until its last release (a read
-    // moves its access time: unknown on read) or its last FORGET (a write
-    // through a mapping), so the backing is read and nothing is recorded
-    // (formal/dcfs_atime.tla, HeldRead and WritingFill): through a
-    // descriptor dcfs holds (UnseenFdOf), or past the cap by handle
-    // (StatNode), which would otherwise commit a record of unknown values
-    // at every request until the FORGET.
-    if (absl::optional_ref<const FileDescriptor> fd = UnseenFdOf(id);
-        fd.has_value()) {
-      ASSIGN_OR_RETURN(stx, ReadAttrsFromFd(ctx_, id, *fd));
-    } else if (MayStoreUnseen(ctx_, id, current.attr.st.st_mode)) {
-      ASSIGN_OR_RETURN(stx, StatNode(ctx_, id));
-    } else {
-      absl::Status refreshed = RefreshAttrsOf(id, &stx);
-      // Nothing read (stx_mask 0): there is nothing to answer with.
-      if (stx.stx_mask == 0) RETURN_IF_ERROR(refreshed);
-      AnswerUnrecorded(ctx_, id, "attributes", refreshed);
-    }
-    // The row itself (fuse_gen, identity) may have changed meanwhile, e.g.
-    // an invalidation by the open's identity check: re-read it.
-    ASSIGN_OR_RETURN(CachedAttr row, RequireAttr(id));
-    return WithStatxLogged(id, row, stx);
-  }());
+  if (interruption_point.has_value()) {
+    RETURN_IF_ERROR(CheckInterrupted(ctx_, *interruption_point));
+  }
+  InlineIo io;
+  co::Request<absl::StatusOr<ReplyAttr>> request(io, ReadAttr(id, current));
+  return AnswerAtOnce(request);
 }
 
 absl::StatusOr<StatFields> DirCacheFS::OwnerNow(InodeId id,
@@ -3187,27 +3237,6 @@ void DirCacheFS::ForgetMulti(FuseRequest &req,
   req.ReplyNone();
 }
 
-namespace {
-
-// `call`, which is system calls alone, where it may block. Others may be served
-// meanwhile, and `ctx` has this request's state again after it. An error is
-// that the request was cancelled before the call was made.
-template <typename Call, typename Answer = std::invoke_result_t<Call &>>
-co::Co<absl::StatusOr<Answer>> OffThread(Context &ctx, Call call) {
-  RequestState state = ctx.request;
-  std::optional<Answer> answer;
-  absl::Status made = (co_await co::Blocking([&] {
-                        answer.emplace(call());
-                        return 0;
-                      })).status();
-  ctx.request = state;
-  CO_RETURN_IF_ERROR(made);
-  // NOLINTNEXTLINE(bugprone-unchecked-optional-access): the call has been made
-  co_return *std::move(answer);
-}
-
-}  // namespace
-
 co::Co<absl::StatusOr<std::string>> DirCacheFS::ReadTarget(InodeId id) {
   if (auto it = removed_.Find(id); it != removed_.end()) {
     BackingCall("ReadSymlinkFd");
@@ -3220,7 +3249,10 @@ co::Co<absl::StatusOr<std::string>> DirCacheFS::ReadTarget(InodeId id) {
   // Confirm this really is a symlink (rather than, say, a caller racing a
   // stale nodeid) before reading the backing filesystem.
   CO_ASSIGN_OR_RETURN(CachedAttr row, RequireAttr(id));
-  CO_ASSIGN_OR_RETURN(ReplyAttr reply, FreshAttr(id, ReplyAttr{.attr = row}));
+  ReplyAttr reply = {.attr = row};
+  if (!row.valid) {
+    CO_ASSIGN_OR_RETURN(reply, co_await ReadAttr(id, reply));
+  }
   if (!S_ISLNK(reply.attr.st.st_mode)) {
     co_return absl::InternalError(
         absl::StrCat("Readlink on non-symlink inode ", id));
@@ -3254,16 +3286,9 @@ absl::Status DirCacheFS::Readlink(FuseRequest &req, InodeId id) {
     }
     if (!absl::IsNotFound(cached.status())) return cached.status();
   }
-  // An Io that waits needs more of ReadTarget first: the descriptor of a
-  // removed object has to stay open and in its place meanwhile, and nothing may
-  // set or close one of ctx_.mounts, which is not thread-safe and which
-  // AskSymlink reads.
   InlineIo io;
   co::Request<absl::StatusOr<std::string>> request(io, ReadTarget(id));
-  request.Start();
-  RET_CHECK(request.result().has_value());
-  // NOLINTNEXTLINE(bugprone-unchecked-optional-access): checked right above
-  ASSIGN_OR_RETURN(std::string target, *std::move(request.result()));
+  ASSIGN_OR_RETURN(std::string target, AnswerAtOnce(request));
   return req.ReplyReadlink(target);
 }
 

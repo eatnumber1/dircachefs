@@ -9582,6 +9582,23 @@ XATTR_PHASE_1_PLANTS = {
     for what in found
 ]
 
+# DirCacheFS::ReadAttr, a coroutine.
+READ_ATTR = "_ZN4dcfs10DirCacheFS8ReadAttrElNS_9ReplyAttrE"
+
+# The symbols that read_attrs_stubs.cc defines.
+READ_ATTRS_STUBS = [
+    "_ZN4dcfs12EndReadAttrsERNS_7ContextENS_13AttrsQuestionEN4absl12lts_" +
+    "202608178StatusOrINS_13ReachedObjectEEE",
+    "_ZN4dcfs14BeginReadAttrsERNS_7ContextElN4absl12lts_2026081712optional_" +
+    "refIKN7bedrock14FileDescriptorEEE",
+    "_ZN4dcfs17NoteHeldAttrsReadERNS_7ContextElRK5statx",
+    "_ZN4dcfs8AskAttrsERNS_8MountFdsERKNS_13AttrsQuestionE",
+]
+
+FILL_ATTRS_FROM_STATX = (
+    "_ZN4dcfs18FillAttrsFromStatxERNS_7ContextElNS_12FillSnapshotERK5statx"
+)
+
 SETATTR_OWN_NOT_INLINED = [
     "_ZN4dcfs10DirCacheFS11LogBadTimesElRKNS_9ReplyAttrE",
     "_ZNK4dcfs10DirCacheFS21OwnerMayShowOtherwiseERKNS_10CachedAttrE",
@@ -9605,7 +9622,8 @@ SETATTR_REPLACED = [
     function
     for function in XATTR_REQUEST_REPLACED
     if function != OWNER_NOW
-] + SETATTR_OWN_NOT_INLINED + [
+] + SETATTR_OWN_NOT_INLINED + READ_ATTRS_STUBS + [
+    FILL_ATTRS_FROM_STATX,
     "_ZN4dcfs11FuseRequest9ReplyAttrERK4statN4absl12lts_202608178DurationE",
     "_ZN4dcfs12FromTimespecERK8timespec",
     "_ZN4dcfs13BeginAtimeSetERNS_7ContextElRKNS_16SideEffectXattrsE",
@@ -9654,6 +9672,7 @@ SETATTR_DEPS = [
         last = [
             ":exact_memory_stubs",
             ":log_ghost_stubs",
+            ":read_attrs_stubs",
             ":setattr_stubs",
         ],
         not_inlined = SETATTR_NOT_INLINED,
@@ -11318,6 +11337,7 @@ cc_library(
         ":xattr_request_ghost",
         "//dcfs:backing",
         "//dcfs:context",
+        "//dcfs:dir_cache_fs",
         "//dcfs:interruption_point",
         "//dcfs:metadata_cache",
         "//dcfs:mount_fds",
@@ -11328,6 +11348,7 @@ cc_library(
         "@bedrock//bedrock:syscalls",
         "@fusewire//fusewire:fuse_request",
         "@fusewire//fusewire:fuse_wire",
+        "@ringwork//ringwork:co",
     ],
     alwayslink = True,
 )
@@ -11336,6 +11357,7 @@ READ_REQUEST_NOT_INLINED = XATTR_REQUEST_NOT_INLINED + [
     "_ZN4dcfs10DirCacheFS10StampAtimeElNS0_11SourceReadsE",
     ("_ZN4dcfs10DirCacheFS9FreshAttrElNS_9ReplyAttrENSt3__18optionalINS_17" +
      "InterruptionPointEEE"),
+    READ_ATTR,
 ]
 
 # The symbols that read_request_stubs.cc defines beside.
@@ -11416,6 +11438,23 @@ cc_library(
         "@bedrock//bedrock:syscalls",
         "@fusewire//fusewire:fuse_request",
         "@fusewire//fusewire:fuse_wire",
+    ],
+    alwayslink = True,
+)
+
+cc_library(
+    name = "read_attrs_stubs",
+    srcs = ["proof_only/read_attrs_stubs.cc"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":io_ghost",
+        "//dcfs:backing",
+        "//dcfs:context",
+        "//dcfs:metadata_cache",
+        "//dcfs:mount_fds",
+        "@absl//absl/status:statusor",
+        "@absl//absl/types:optional_ref",
+        "@bedrock//bedrock:syscalls",
     ],
     alwayslink = True,
 )
@@ -11546,8 +11585,11 @@ call_proof(
         (
             "a_failed_record_not_noted",
             "not-noted",
-            "      AnswerUnrecorded(ctx_, id, \"attributes\", refreshed);\n",
-            "",
+            """    AnswerUnrecorded(ctx_, id, "attributes",
+                     FillAttrsFromStatx(ctx_, id, snapshot, stx));
+""",
+            """    FillAttrsFromStatx(ctx_, id, snapshot, stx).IgnoreError();
+""",
         ),
         (
             "an_error_replied_and_told",
@@ -11566,16 +11608,20 @@ call_proof(
         (
             "a_read_error_told_as_eio",
             "another-errno",
-            "      if (stx.stx_mask == 0) RETURN_IF_ERROR(refreshed);\n",
-            "      if (stx.stx_mask == 0 && !refreshed.ok()) {\n" +
-            "        return absl::InternalError(\"\");\n" +
-            "      }\n",
+            """  CO_ASSIGN_OR_RETURN(struct statx stx, std::move(read));
+""",
+            """  CO_ASSIGN_OR_RETURN(struct statx stx, std::move(read),
+                      absl::InternalError(""));
+""",
         ),
         (
             "a_failed_record_told",
             "answer",
-            "      if (stx.stx_mask == 0) RETURN_IF_ERROR(refreshed);\n",
-            "      RETURN_IF_ERROR(refreshed);\n",
+            """    AnswerUnrecorded(ctx_, id, "attributes",
+                     FillAttrsFromStatx(ctx_, id, snapshot, stx));
+""",
+            "    CO_RETURN_IF_ERROR(" +
+            "FillAttrsFromStatx(ctx_, id, snapshot, stx));\n",
         ),
         (
             "a_row_that_is_gone_told_as_absent",
@@ -11587,22 +11633,26 @@ call_proof(
         (
             "known_attributes_read_again",
             "read-though-known",
-            "    if (current.attr.valid) return current;\n",
-            "",
+            """  if (current.attr.valid) {
+    // Model""",
+            """  if (current.attr.valid && id == 0) {
+    // Model""",
         ),
         (
             "the_rows_attributes_told",
             "another-mode",
-            "    return WithStatxLogged(id, row, stx);\n" +
-            "  }());\n",
-            "    return ReplyAttr{.attr = row};\n" +
-            "  }());\n",
+            """  co_return WithStatxLogged(id, row, stx);
+""",
+            """  co_return ReplyAttr{.attr = row};
+""",
         ),
         (
             "an_open_file_read_by_handle",
             "read-by",
-            "      ASSIGN_OR_RETURN(stx, ReadAttrsFromFd(ctx_, id, *fd));\n",
-            "      ASSIGN_OR_RETURN(stx, StatNode(ctx_, id));\n",
+            """BeginReadAttrs(ctx_, id, held));
+""",
+            """BeginReadAttrs(ctx_, id, std::nullopt));
+""",
         ),
         (
             "a_held_file_recorded",
@@ -11613,9 +11663,10 @@ call_proof(
         (
             "an_unseen_store_recorded",
             "read-by",
-            "    } else if (MayStoreUnseen(ctx_, id, " +
-            "current.attr.st.st_mode)) {\n",
-            "    } else if (id == 0) {\n",
+            "      !held.has_value() && " +
+            "!MayStoreUnseen(ctx_, id, current.attr.st.st_mode);\n",
+            """      !held.has_value() && !current.attr.valid;
+""",
         ),
         (
             "not_a_time_kept",
@@ -11724,7 +11775,8 @@ call_proof(
         ),
     ],
     replaced = (GETATTR_NOT_INLINED + LOG_STUBS + SMALL_TABLE_STUB +
-                NO_SQLITE_STUBS) + [
+                NO_SQLITE_STUBS + READ_ATTRS_STUBS) + [
+        FILL_ATTRS_FROM_STATX,
         ("_ZN4absl12lts_2026081718container_internal12raw_hash_setINS1_17FlatH" +
          "ashMapPolicyIlN4dcfs11BackingFileEEEJEE4findIlEENS7_8iteratorERKl"),
         ("_ZN4absl12lts_2026081718container_internal12raw_hash_setINS1_17FlatH" +
@@ -11733,15 +11785,12 @@ call_proof(
          "E"),
         "_ZN4dcfs12FromTimespecERK8timespec",
         "_ZN4dcfs12KnownOutsideERNS_7ContextEl",
-        "_ZN4dcfs12RefreshAttrsERNS_7ContextElP5statx",
         "_ZN4dcfs14FormatRawTimesERKNS_8RawTimesE",
         "_ZN4dcfs14MayStoreUnseenERKNS_7ContextElj",
         "_ZN4dcfs15MayWarnUncachedERNS_7ContextE",
         "_ZN4dcfs15ReadAttrsFromFdERNS_7ContextElRKN7bedrock14FileDescriptorE",
         ("_ZN4dcfs16AnswerUnrecordedERNS_7ContextElNSt3__117basic_string_viewI" +
          "cNS2_11char_traitsIcEEEERKN4absl12lts_202608176StatusE"),
-        ("_ZN4dcfs18RefreshAttrsFromFdERNS_7ContextElRKN7bedrock14FileDescript" +
-         "orEP5statx"),
         "_ZN4dcfs6StatFdERNS_7ContextERKN7bedrock14FileDescriptorE",
         "_ZN4dcfs7GetAttrERNS_7ContextEl",
         "_ZN4dcfs8StatNodeERNS_7ContextEl",
@@ -11757,6 +11806,7 @@ call_proof(
         ":getattr_stubs",
         ":no_sink",
         ":no_sqlite_stubs",
+        ":read_attrs_stubs",
         ":small_table_stub",
     ],
     deps = [
@@ -14036,6 +14086,8 @@ READ_CALLS_REPLACED = XATTR_STUBS + READ_CALLS_NOT_INLINED + [
     "_ZN7bedrock12BackingFsyncERKNS_14FileDescriptorE",
     ("_ZN7bedrock12BackingStatxENS_5DirFdENSt3__117basic_string_viewIcNS1_11" +
      "char_traitsIcEEEEij"),
+    ("_ZN7bedrock13BackingOpenatENS_5DirFdENSt3__117basic_string_viewIcNS1_1" +
+     "1char_traitsIcEEEEij"),
     "_ZN7bedrock15BackingFstatvfsERKNS_14FileDescriptorE",
     "_ZN7bedrock16BackingFdatasyncERKNS_14FileDescriptorE",
     ("_ZN7bedrock17BackingReadlinkatENS_5DirFdENSt3__117basic_string_viewIcN" +
@@ -14050,6 +14102,7 @@ READ_CALLS_DEPS = [
     ":xattr_context",
     ":xattr_ghost",
     "//dcfs:context",
+    "//dcfs:metadata_cache",
     "@bedrock//bedrock:status",
 ]
 
@@ -14165,6 +14218,56 @@ call_proof(
             "another-errno",
             "                   : absl::StatusOr<std::string>(reached.status());\n",
             "                   : ErrnoToStatus(ENXIO, \"\");\n",
+        ),
+    ],
+    replaced = READ_CALLS_REPLACED,
+    source = "proof_only/harness_read_calls.cc",
+    stubs = [
+        ":read_calls_stubs",
+        ":xattr_stubs",
+    ],
+    deps = READ_CALLS_DEPS,
+)
+
+call_proof(
+    name = "call_ask_attrs",
+    src = "backing.cc",
+    defines = ["CALL=kAskAttrs"],
+    last = [":exact_memory_stubs"],
+    not_inlined = READ_CALLS_NOT_INLINED,
+    plants = [
+        (
+            "the_root_on_the_other_mount",
+            "moves-the-access-time",
+            """  if (question.held == nullptr) {
+    ASSIGN_OR_RETURN(const FileDescriptor *mount, mounts.GetNoAtime());
+""",
+            """  if (question.held == nullptr) {
+    ASSIGN_OR_RETURN(const FileDescriptor *mount, mounts.Get());
+""",
+        ),
+        (
+            "any_open_by_handle",
+            "moves-the-access-time",
+            "kFlags, OpenBy::kHandleQuietly);",
+            "kFlags, OpenBy::kHandle);",
+        ),
+        (
+            "a_held_one_opened",
+            "another-descriptor",
+            "BackingStatx(question.held == nullptr ? reached.fd : " +
+            "*question.held, \"\",\n",
+            "BackingStatx(reached.fd, \"\",\n",
+        ),
+        (
+            "not_every_attribute",
+            "attributes-not-asked-for",
+            """                   AT_EMPTY_PATH, kAttrMask));
+  return reached;
+""",
+            """                   AT_EMPTY_PATH, STATX_SIZE));
+  return reached;
+""",
         ),
     ],
     replaced = READ_CALLS_REPLACED,
@@ -26604,6 +26707,7 @@ cc_library(
         "//dcfs:metadata_cache",
         "@absl//absl/base:nullability",
         "@absl//absl/status",
+        "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
         "@absl//absl/time",
         "@absl//absl/types:optional_ref",
@@ -26613,6 +26717,7 @@ cc_library(
         "@fusewire//fusewire:fuse_request",
         "@fusewire//fusewire:fuse_wire",
         "@fusewire//fusewire:proc_dir",
+        "@ringwork//ringwork:co",
     ],
 )
 
@@ -26677,6 +26782,7 @@ cc_library(
 # The symbols that names_stubs.cc defines, and log_stubs.cc and
 # small_table_stub.cc.
 NAMES_STUBS = LOG_STUBS + SMALL_TABLE_STUB + NO_SQLITE_STUBS + [
+    FILL_ATTRS_FROM_STATX,
     "_ZN4absl12lts_2026081718container_internal12raw_hash_setINS1_17FlatHas" +
     "hMapPolicyIlN4dcfs11BackingFileEEEJEE4findIlEENS7_8iterato" +
     "rERKl",
@@ -27548,6 +27654,7 @@ ENTRY_STUBS = [
     "_ZN4dcfs10DirCacheFS11LogBadTimesElRKNS_9ReplyAttrE",
     "_ZN4dcfs10DirCacheFS15MountpointEntryEl",
     "_ZN4dcfs10DirCacheFS9StubEntryEl",
+    READ_ATTR,
     "_ZN4dcfs11FuseRequest10ReplyEntryERKNS_10EntryReplyE",
     "_ZN4dcfs12FromTimespecERK8timespec",
     "_ZN4dcfs12KnownOutsideERNS_7ContextEl",
@@ -27572,6 +27679,12 @@ ENTRY_STUBS = [
 ENTRY_OVER = NAMES_OVER + [":entry_stubs"]
 
 ENTRY_REPLACED = NAMES_STUBS + ENTRY_STUBS
+
+# Those that are called in dir_cache_fs.cc.
+ENTRY_NOT_INLINED = [
+    OWNER_MAY_SHOW_OTHERWISE,
+    READ_ATTR,
+]
 
 # The mistakes that are planted in a link, by the proof that finds them.
 LINK_PLANTS = {
@@ -27810,7 +27923,7 @@ LINK_PLANTS = {
         name = name,
         src = "dir_cache_fs.cc",
         defines = defines,
-        not_inlined = [OWNER_MAY_SHOW_OTHERWISE],
+        not_inlined = ENTRY_NOT_INLINED,
         plants = LINK_PLANTS.get(name, []),
         replaced = ENTRY_REPLACED,
         source = "proof_only/harness_link.cc",
@@ -27833,7 +27946,7 @@ LINK_PLANTS = {
 call_run(
     name = "link_file_failed_commit",
     defines = ["A_FAILED_COMMIT_IS_KEPT"],
-    not_inlined = [OWNER_MAY_SHOW_OTHERWISE],
+    not_inlined = ENTRY_NOT_INLINED,
     source = "proof_only/harness_link.cc",
     stubs = ENTRY_OVER,
     deps = NAMES_DEPS,
@@ -27963,7 +28076,7 @@ NFS_LINK_PLANTS = {
         name = name + "_on_nfs",
         src = "dir_cache_fs.cc",
         defines = ["NFS"] + defines,
-        not_inlined = [OWNER_MAY_SHOW_OTHERWISE] + NFS_NAMES_MEMBERS,
+        not_inlined = ENTRY_NOT_INLINED + NFS_NAMES_MEMBERS,
         plants = NFS_LINK_PLANTS.get(name, []),
         replaced = ENTRY_REPLACED + NFS_NAMES_STUBS,
         source = "proof_only/harness_link.cc",
@@ -28532,7 +28645,7 @@ MAKE_RUNS = {
         name = name + end,
         src = "dir_cache_fs.cc",
         defines = defines + end_defines,
-        not_inlined = [OWNER_MAY_SHOW_OTHERWISE],
+        not_inlined = ENTRY_NOT_INLINED,
         # The canary of a symlink's target takes over 15 minutes in all states.
         plant_defines = [
             "ALL_GOES_WELL",
@@ -28594,7 +28707,7 @@ NFS_MAKE_PLANTS = {
         defines = ["NFS"] + defines + end_defines + (
             ["QUIET"] if "unreadable" in end else []
         ),
-        not_inlined = [OWNER_MAY_SHOW_OTHERWISE] + NFS_NAMES_MEMBERS,
+        not_inlined = ENTRY_NOT_INLINED + NFS_NAMES_MEMBERS,
         plant_defines = ["ALL_GOES_WELL"],
         plants = NFS_MAKE_PLANTS.get(
             name + end,
@@ -30599,7 +30712,7 @@ TMPFILE_STUBS = [
 call_proof(
     name = "make_tmpfile",
     src = "dir_cache_fs.cc",
-    not_inlined = [OWNER_MAY_SHOW_OTHERWISE],
+    not_inlined = ENTRY_NOT_INLINED,
     plants = [
         (
             "unopened_directory_told_as_another",
@@ -31176,6 +31289,25 @@ OPEN_NODE_PLANTS = {
 """,
         ),
     ],
+    "open_node_attributes_in_root_2_replaced": [
+        (
+            "the_attributes_of_another_told",
+            "descriptor-of-another",
+            "  if (!same.ok()) return {.row = std::move(row), " +
+            ".fd = std::move(same)};\n",
+            "  if (!same.ok() && !reached.ok()) {\n" +
+            "    return {.row = std::move(row), .fd = std::move(same)};\n" +
+            "  }\n",
+        ),
+    ],
+    "open_node_attributes_of_root_3": [
+        (
+            "none_told_as_read",
+            "descriptor-of-something-else",
+            "    return SettleStat(ctx, answer->fd, answer->stx);\n",
+            "    return SettleStat(ctx, answer->fd, {});\n",
+        ),
+    ],
     "open_node_by_name_in_root_2": [
         (
             "the_root_not_opened_for_a_name",
@@ -31260,6 +31392,22 @@ OPEN_NODE_PLANTS = {
             (2, "_replaced"),
             (3, ""),
             (4, ""),
+        ]
+    ] + [
+        # The attributes of an object in the root, and of the root.
+        (
+            "open_node_attributes_%s_%d%s" % (of, stale, replaced),
+            lowest,
+            stale,
+            ["ATTRIBUTES"] + (["REPLACED"] if replaced else []),
+        )
+        for of, lowest, stale, replaced in [
+            ("in_root", 2, 2, ""),
+            ("in_root", 2, 2, "_replaced"),
+            ("in_root", 2, 3, ""),
+            ("in_root", 2, 4, ""),
+            ("of_root", 3, 3, ""),
+            ("of_root", 3, 4, ""),
         ]
     ]
 ]
@@ -32108,7 +32256,9 @@ cc_library(
     deps = [
         ":io_ghost",
         "//dcfs:context",
+        "//dcfs:metadata_cache",
         "@absl//absl/base:nullability",
+        "@absl//absl/status:statusor",
     ],
 )
 
@@ -32121,12 +32271,45 @@ cc_library(
         ":readlink_ghost",
         "//dcfs:backing",
         "//dcfs:context",
-        "//dcfs:interruption_point",
         "//dcfs:metadata_cache",
         "//dcfs:mount_fds",
         "@absl//absl/base:nullability",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
+        "@bedrock//bedrock:syscalls",
+    ],
+)
+
+cc_library(
+    name = "readlink_attrs_stub",
+    srcs = ["proof_only/readlink_attrs_stub.cc"],
+    deps = [
+        ":io_ghost",
+        ":readlink_ghost",
+        "//dcfs:context",
+        "//dcfs:dir_cache_fs",
+        "//dcfs:metadata_cache",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@ringwork//ringwork:co",
+    ],
+)
+
+cc_library(
+    name = "attrs_wait_stubs",
+    srcs = ["proof_only/attrs_wait_stubs.cc"],
+    deps = [
+        ":io_ghost",
+        ":readlink_ghost",
+        "//dcfs:backing",
+        "//dcfs:context",
+        "//dcfs:metadata_cache",
+        "//dcfs:mount_fds",
+        "//dcfs:written_files",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/types:optional_ref",
         "@bedrock//bedrock:syscalls",
     ],
 )
@@ -32149,8 +32332,6 @@ READLINK_DEPS = [
 
 READLINK_NOT_INLINED = [
     "_ZN4dcfs10DirCacheFS10StampAtimeElNS0_11SourceReadsE",
-    "_ZN4dcfs10DirCacheFS9FreshAttrElNS_9ReplyAttrENSt3__18optionalINS_17" +
-    "InterruptionPointEEE",
 ]
 
 # The symbols that log_stubs.cc, small_table_stub.cc and readlink_stubs.cc
@@ -32181,7 +32362,7 @@ READLINK_STUBS = [
 call_proof(
     name = "readlink",
     src = "dir_cache_fs.cc",
-    not_inlined = READLINK_NOT_INLINED,
+    not_inlined = READLINK_NOT_INLINED + [READ_ATTR],
     plants = [
         (
             # Only an overlap shows it.
@@ -32250,11 +32431,92 @@ call_proof(
             "answer.emplace(call());",
             "static_cast<void>(call()), answer.emplace(absl::UnknownError(\"\"));",
         ),
+        (
+            "a_failed_read_not_ended",
+            "half-read",
+            "  absl::StatusOr<std::string> read =\n      EndReadSymlink(",
+            "  if (!answer.target.ok()) co_return answer.target.status();\n" +
+            "  absl::StatusOr<std::string> read =\n      EndReadSymlink(",
+        ),
     ],
-    replaced = READLINK_REPLACED,
+    replaced = READLINK_REPLACED + [READ_ATTR],
     source = "proof_only/harness_readlink.cc",
+    stop_at_first = True,
     strategy = "split-dfs",
-    stubs = READLINK_STUBS,
+    stubs = READLINK_STUBS + [":readlink_attrs_stub"],
+    deps = READLINK_DEPS,
+)
+
+# The same of a read of attributes (ReadAttr).
+call_proof(
+    name = "getattr_wait",
+    src = "dir_cache_fs.cc",
+    defines = ["ATTRIBUTES"],
+    not_inlined = READLINK_NOT_INLINED,
+    plants = [
+        (
+            # Only an overlap shows it.
+            "snapshot_after_the_wait",
+            "row-of-another",
+            "FillAttrsFromStatx(ctx_, id, snapshot, stx)",
+            "FillAttrsFromStatx(\n" +
+            "    ctx_, id, snapshot.seq == 0 ? snapshot : BeginFill(ctx_), " +
+            "stx)",
+        ),
+        (
+            "an_unseen_change_recorded",
+            "recorded-though-unseen",
+            "      !held.has_value() && " +
+            "!MayStoreUnseen(ctx_, id, current.attr.st.st_mode);\n",
+            "      !held.has_value() && !current.attr.valid;\n",
+        ),
+        (
+            "a_held_one_read_by_handle",
+            "other-descriptor",
+            "BeginReadAttrs(ctx_, id, held));\n",
+            "BeginReadAttrs(ctx_, id, std::nullopt));\n",
+        ),
+        (
+            "not_recorded",
+            "not-recorded",
+            "  if (recorded) {\n",
+            "  if (recorded && snapshot.seq == 0 && id == 0) {\n",
+        ),
+        (
+            "the_rows_attributes_told",
+            "answer",
+            "  co_return WithStatxLogged(id, row, stx);\n",
+            "  co_return ReplyAttr{.attr = row};\n",
+        ),
+        (
+            "the_state_of_another",
+            "state-of-another",
+            "  ctx.request = state;\n",
+            "  static_cast<void>(state);\n",
+        ),
+        (
+            "a_failed_read_not_ended",
+            "half-read",
+            "  absl::StatusOr<struct statx> read =\n      EndReadAttrs(",
+            "  if (!answer.ok()) co_return answer.status();\n" +
+            "  absl::StatusOr<struct statx> read =\n      EndReadAttrs(",
+        ),
+        (
+            "one_by_handle_noted_as_held",
+            "noted-as-held",
+            "  if (held.has_value()) NoteHeldAttrsRead(ctx_, id, stx);\n",
+            "  NoteHeldAttrsRead(ctx_, id, stx);\n",
+        ),
+    ],
+    replaced = READLINK_REPLACED + READ_ATTRS_STUBS + [
+        FILL_ATTRS_FROM_STATX,
+        "_ZN4dcfs14MayStoreUnseenERKNS_7ContextElj",
+        "_ZNK4dcfs12WrittenFiles6HeldOfEl",
+    ],
+    source = "proof_only/harness_readlink.cc",
+    stop_at_first = True,
+    strategy = "split-dfs",
+    stubs = READLINK_STUBS + [":attrs_wait_stubs"],
     deps = READLINK_DEPS,
 )
 
