@@ -21,6 +21,14 @@
 //   (EndWrites), after the file and its extended attributes were read, and a
 //   sync point is due then unless the file has the size and times that it had
 //   before the first of the writers;
+// - the file is asked for its attributes at the last release alone, once, and
+//   not if a writer's is that of a removed object; for its extended ones when
+//   the last writer goes, once at most, beside those that a reader's record may
+//   read (FillReleasedAttrs); a release that is neither asks for nothing;
+// - a last reader's writes one record to the database, and a last writer's that
+//   of the extended attributes, once at most; no other transaction begins, but
+//   for an empty one of a written file whose row is gone, and one that ends the
+//   hold of a removed object;
 // - of a writer's release, the extended attributes are recorded only if they
 //   were read, by a snapshot that was taken before the read;
 // - dcfs has open what it needs and nothing else: none is lost, none is closed
@@ -222,6 +230,17 @@ void CheckWritesEnd(const Context &ctx, const Before &before,
   Check(!before.removed || !g_counts.read, "read-of-a-removed-object");
 }
 
+// How often the file was asked, and the database written, beside the deletes.
+void CheckCalls(const Before &before, bool last, bool writes_end) {
+  int attrs = last && !(writes_end && before.removed) ? 1 : 0;
+  Check(g_counts.attrs_asked == attrs, "attributes-asked");
+  Check(g_counts.xattrs_asked <= (writes_end ? 1 : 0), "xattrs-asked");
+  Check(g_counts.fills <= g_counts.xattrs_asked, "xattrs-recorded-twice");
+  // (Without a row in `inodes` a written file's hold has none to write.)
+  int transactions = writes_end && (!before.exists || before.removed) ? 1 : 0;
+  Check(g_open.begins <= transactions, "written-for-nothing");
+}
+
 void Prove() {
   World world(Any64("max-held"));
   DirCacheFS &fs = world.fs();
@@ -229,6 +248,7 @@ void Prove() {
   bool had_write_fd = SharedFdOf(fs, kId).write_fd != SharedFd::WriteFd::kNone;
   Released open = AnyOpen(world, before);
   g_open.failed = false;
+  g_open.begins = 0;
 
   Storage<FuseRequest> request;
   absl::Status answer = fs.Release(request.value, kId, {.fh = kHandle});
@@ -261,7 +281,9 @@ void Prove() {
   } else {
     CheckLast(fs, before, open);
   }
-  if (open.writable && now.writable_refs == 0) {
+  bool writes_end = open.writable && now.writable_refs == 0;
+  CheckCalls(before, now.refs == 0, writes_end);
+  if (writes_end) {
     CheckWritesEnd(world.ctx(), before, open, now.refs == 0);
   } else {
     Check(g_open.writes_ended == 0, "writes-ended");

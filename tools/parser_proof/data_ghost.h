@@ -45,6 +45,8 @@ struct DataFds {
   bool append_only = false;
   // The number the next reopened one gets: 0, by its flags.
   int next = 0;
+  // How often the request tried to open one to write.
+  int reopens = 0;
 };
 
 // What the cache says of an xattr.

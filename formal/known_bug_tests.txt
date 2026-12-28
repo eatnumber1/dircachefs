@@ -31,7 +31,7 @@
 #   some_bug | //dcfs:dir_cache_fs_test DirCacheFSTest.SomeCase
 #
 # shrink-only: bars:1 prefix=unmapped:
-app_sync_fsync_answers_early | //dcfs:dir_cache_fs_sync_test SyncPointTest.AProgramsFailedFsyncMarksTheFile | //tools/parser_proof:request_fsyncdir_proof_test
+app_sync_fsync_answers_early | //tools/parser_proof:ask_fsync_proof_test | //tools/parser_proof:request_fsyncdir_proof_test
 unmapped: app_sync_remount_skips_sync
 unmapped: app_sync_remount_syncs_before_flip
 unmapped: atime_held_fill_no_touch
@@ -331,7 +331,7 @@ unmapped: sync_straddles_attach
 sync_unseen_store_no_bit | //dcfs:dir_cache_fs_sync_test DirtyNeedsTest.AnyChangeOfAFileAMappingMayStoreToMayHideAGrowth
 sync_written_bit_slow_path | //dcfs:dir_cache_fs_sync_test DirtyNeedsTest.AFileOpenForWritingMayGrow
 unmapped: sync_written_row_on_commit
-writeback_changed_since_commit | //dcfs:dir_cache_fs_sync_test BtrfsSyncPointTest.AChangeSinceTheCommitKeepsItsRow
+writeback_changed_since_commit | //tools/parser_proof:sync_decisions_proof_test
 writeback_chmod_proves | //dcfs:dir_cache_fs_sync_test Ext4SyncPointTest.OnlyAChangeThatNeedsTheJournalProvesIt
 writeback_clears_at_fsync | //dcfs:dir_cache_fs_sync_test Ext4SyncPointTest.OneFsyncForAllAndTheNextChangeProvesIt
 writeback_clock_sum | //dcfs:dir_cache_fs_sync_test SyncTimerTest.ItComesOnceAfterTheKernelsWriteback
@@ -347,29 +347,29 @@ writeback_evicted_size | //dcfs:dir_cache_fs_sync_test SyncPointTest.APointSeesT
 writeback_failed_forgotten | //dcfs:dir_cache_fs_sync_test SyncPointTest.AFileWhoseDataFailedKeepsItsRow
 writeback_failed_in_memory | //dcfs:dir_cache_fs_sync_test SyncPointTest.AFileWhoseDataFailedKeepsItsRow
 writeback_failure_unrecorded | //dcfs:dir_cache_fs_sync_test SyncPointTest.AFailureTheCacheCannotRecordIsNotForgotten
-writeback_fsync_trusted | //dcfs:dir_cache_fs_sync_test BtrfsSyncPointTest.NoRowGoesOverAFailedCallOfThePoint
+writeback_fsync_trusted | //tools/parser_proof:sync_commit_btrfs_written_proof_test
 writeback_holder_unknown | //dcfs:dir_cache_fs_sync_test SyncPointTest.ANewObjectOfAnUnknownDirectoryIsSyncedItself
 writeback_lazytime_no_fsync | //dcfs:dir_cache_fs_sync_test Ext4SyncPointTest.WhereTimesStayInMemoryEveryFileHasItsFsync
 writeback_lazytime_read | //dcfs:dir_cache_fs_sync_test Ext4SyncPointTest.WhereTimesStayInMemoryEveryFileHasItsFsync
-writeback_moved_in_point | //dcfs:dir_cache_fs_sync_test SyncPointTest.ABusyDirectoryKeepsNoOtherObjectWaiting
+writeback_moved_in_point | //tools/parser_proof:sync_decisions_proof_test
 writeback_name_not_durable | //dcfs:dir_cache_fs_sync_test SyncPointTest.AFileWaitsForTheDirectoryThatHoldsIt
 unmapped: writeback_name_without_object
-writeback_old_proof | //dcfs:dir_cache_fs_sync_test Ext4SyncPointTest.AChangeBegunBeforeTheCommitReturnedProvesNothing
-writeback_one_start_sync | //dcfs:dir_cache_fs_sync_test BtrfsSyncPointTest.NoRowGoesOverAFailedCallOfThePoint
-writeback_range_error_dropped | //dcfs:dir_cache_fs_wrappers_test BtrfsSyncPointTest.AFileWhoseDataIsNotWrittenIsMarked
-writeback_range_error_dropped_ext4 | //dcfs:dir_cache_fs_sync_test Ext4SyncPointTest.AFileWhoseDataIsNotWrittenIsMarked
+writeback_old_proof | //tools/parser_proof:sync_commit_ext4_directory_proof_test
+writeback_one_start_sync | //tools/parser_proof:commit_all_proof_test | //tools/parser_proof:sync_commit_btrfs_written_proof_test
+writeback_range_error_dropped | //tools/parser_proof:sync_commit_btrfs_written_proof_test
+writeback_range_error_dropped_ext4 | //tools/parser_proof:sync_commit_ext4_written_proof_test
 writeback_remount_trusted | //dcfs:dir_cache_fs_sync_test SyncPointTest.AFileWhoseDataFailedKeepsItsRow
 writeback_rename_leaves_created | //dcfs:dir_cache_fs_sync_test DirtyNeedsTest.AChangeRightAfterTheCreateNeedsTheObjectToo
-writeback_signal_before | //dcfs:dir_cache_fs_sync_test SyncPointTest.XfsIsAskedWhetherItStoppedAfterEachFsync
+writeback_signal_before | //tools/parser_proof:sync_file_proof_test | //tools/parser_proof:sync_directory_own_proof_test
 unmapped: writeback_signal_before_ext4
-writeback_statvfs_signal | //dcfs:dir_cache_fs_sync_test BtrfsSyncPointTest.NoRowGoesOverAFailedCallOfThePoint
+writeback_statvfs_signal | //tools/parser_proof:commit_all_proof_test
 writeback_syncfs_clears_dirs | //dcfs:dir_cache_fs_sync_test SyncPointTest.ADirectoryWhoseWriteFailedKeepsItsRow
 writeback_syncfs_clears_written | //dcfs:dir_cache_fs_sync_test SyncPointTest.AProgramsSyncLeavesAWrittenFilesRow
 writeback_syncfs_failure_held | //dcfs:dir_cache_fs_sync_test SyncPointTest.AFailedSyncMarksAFileAMappingMayStoreToAsWell
 writeback_syncfs_failure_unmarked | //dcfs:dir_cache_fs_sync_test SyncPointTest.AProgramsSyncLeavesAWrittenFilesRow
 writeback_unseen_no_bit | //dcfs:dir_cache_fs_sync_test DirtyNeedsTest.AnyChangeOfAFileAMappingMayStoreToMayHideAGrowth
 writeback_unseen_no_bit_btrfs | //dcfs:dir_cache_fs_sync_test DirtyNeedsTest.AnyChangeOfAFileAMappingMayStoreToMayHideAGrowth
-writeback_wait_alone | //dcfs:dir_cache_fs_sync_test BtrfsSyncPointTest.NoRowGoesOverAFailedCallOfThePoint
+writeback_wait_alone | //tools/parser_proof:commit_all_proof_test
 unmapped: tristate_f1_unguarded_fills
 unmapped: tristate_f4_restore_complete
 unmapped: unlink_reply_eagain
@@ -451,7 +451,7 @@ stop_trusts_abort | //test/qemu:crashed_daemon_test CrashedDaemonTest.AStopForge
 stop_clears_writer_row | //dcfs:dir_cache_fs_restart_test DeadConnectionTest.TheStopKeepsAWritersRow | //test/qemu:destroy_open_file_test DestroyWithOpenFileTest.TheShutdownWithAWriterLeftIsNotClean
 forget_marks_nothing | //dcfs:dir_cache_fs_restart_test DeadConnectionTest.TheLastForgetOfAnUnchangedFileMarksNothing
 absent_cap_filled_while_mapped | //dcfs:dir_cache_fs_xattr_test DirCacheFSTest.AMappedFilesAbsentCapabilityIsNotRecorded | //dcfs:dir_cache_fs_restart_test PunchUndoneTest.AMappedFilesListingRecordsNoAbsentCapability
-absent_cap_by_mutation_row | //dcfs:metadata_cache_test MetadataCacheTest.WhenACapabilityMayBeRecorded
+absent_cap_by_mutation_row | //tools/parser_proof:capability_record_proof_test
 reader_release_records_absent_cap |//dcfs:dir_cache_fs_restart_test PunchUndoneTest.AReadersLastReleaseRecordsNoAbsentCapability
 sync_kept_row_drives | //dcfs:dir_cache_fs_restart_test DeadConnectionTest.AKeptFilesRowDrivesNoSyncPoint
 sync_clears_dead_held |//dcfs:dir_cache_fs_restart_test DeadConnectionTest.ASyncPointKeepsAKeptFilesRow
@@ -459,8 +459,8 @@ nfs_sync_fsync_alone | //dcfs:dir_cache_fs_sync_test SyncPointOnNfsTest.AFailure
 nfs_sync_one_syncfs | //dcfs:dir_cache_fs_test DirCacheFSTest.AFreshStartOnNfsSyncsTheSourceTwice | //dcfs:dir_cache_fs_test DirCacheFSTest.WhatDcfsPromisesOnNfsNeedsTwoSyncfs
 instance_attach_first | //test/qemu:fds_never_paths_test FdsNeverPathsTest.ALockFileRenameThatFailsLeavesNoMountAndNoFile | //test/qemu:startup_window_test StartupWindowTest.AnAttachThatFailsIsReportedAndLeavesTheCacheFree
 instance_sends_early | //test/qemu:startup_window_test StartupWindowTest.AWrapperKilledBeforeTheAttachLeavesNothing
-writeback_written_between | //dcfs:dir_cache_fs_sync_test Ext4SyncPointTest.AFileWrittenSinceItsWriteOutKeepsItsRow
-writeback_written_between_lazytime | //dcfs:dir_cache_fs_sync_test Ext4SyncPointTest.AFileWrittenSinceItsFsyncKeepsItsRow
+writeback_written_between | //tools/parser_proof:sync_commit_ext4_written_proof_test
+writeback_written_between_lazytime | //tools/parser_proof:sync_commit_ext4_held_times_proof_test
 late_requests_change_recorded | //dcfs:dir_cache_fs_nfs_test LateRequestTest.NorIsWhatThisRunChangesThereRecorded
 late_requests_found_recorded | //dcfs:dir_cache_fs_nfs_test LateRequestTest.SoAreTheAttributesOfAFileFoundThere
 late_requests_kernel_keeps | //dcfs:dir_cache_fs_nfs_test LateRequestTest.WhatItMayChangeIsAskedOfTheServerEachTime

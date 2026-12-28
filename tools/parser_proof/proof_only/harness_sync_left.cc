@@ -10,11 +10,13 @@
 // commit replaces; and any other only if the point made no commit. An unseen
 // store's row drives none (dcfs/schema.sql, dirty.reason).
 
-// Not covered: that the walk tells NoteLeft of each row that it does not sync,
-// and what its caller makes of the answer (PeriodicSync::CountLeft), which also
-// counts the rows that a request has changed since the walk began. A point that
-// had to commit (due_) is taken for one that did: CountLeft asks only once the
-// point has ended without an error, and a failed commit is one.
+// That the walk tells NoteLeft of a row that it leaves is proved in
+// harness_sync_commit.cc.
+
+// Not covered: what its caller makes of the answer (PeriodicSync::CountLeft),
+// which also counts the rows that a request has changed since the walk began. A
+// point that had to commit (due_) is taken for one that did: CountLeft asks
+// only once the point has ended without an error, and a failed commit is one.
 #include <sys/stat.h>
 
 #include <array>

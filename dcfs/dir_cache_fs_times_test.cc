@@ -309,27 +309,6 @@ TEST_F(AtimeTest, AnOpenJoiningAReadersHoldWithNoRowWritesItAsAReadHold) {
   EXPECT_EQ(Release(f, ro_fh).error, 0);
 }
 
-// A writable open joining such a hold writes the row in its phase 1, its one
-// transaction.
-TEST_F(AtimeTest, AWritableOpenJoiningAHoldWithNoRowWritesItOnce) {
-  MakeOldFile();
-  Start();
-  checker_->RecordViolations(true);
-  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
-  auto [ro, ro_fh] = Open(f, O_RDONLY);
-  ASSERT_EQ(ro.error, 0);
-  ASSERT_THAT(
-      db_.Exec(absl::StrCat("DELETE FROM held_inodes WHERE inode = ", f)),
-      IsOk());
-  counter_.Reset();
-  auto [rw, rw_fh] = Open(f, O_RDWR);
-  ASSERT_EQ(rw.error, 0);
-  EXPECT_EQ(counter_.counts().transactions, 1);
-  EXPECT_THAT(HeldWritten(f), IsOkAndHolds(Optional(true)));
-  EXPECT_EQ(Release(f, rw_fh).error, 0);
-  EXPECT_EQ(Release(f, ro_fh).error, 0);
-}
-
 // A last release whose record fails leaves the file held, and if the hold has
 // no row (the writer's leaving could not write it), it stays owed: a later
 // request's end writes it.
@@ -760,28 +739,6 @@ TEST_F(AtimeTest, ALastReleaseAfterAKeptHoldIsNotClean) {
   ASSERT_THAT(Dirty(), Not(Contains(f)));
   EXPECT_EQ(Release(f, second_fh).error, 0);
   EXPECT_THAT(Dirty(), Contains(f));
-}
-
-// A release that leaves another open of the file only drops its count: no
-// statx, no transaction, the hold and its row as they were
-// (formal/dcfs_atime.tla, FReleaseFrom).
-TEST_F(AtimeTest, ANonLastReleaseOnlyDropsItsCount) {
-  MakeOldFile();
-  Start();
-  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
-  auto [first, first_fh] = Open(f, O_RDONLY);
-  ASSERT_EQ(first.error, 0);
-  auto [second, second_fh] = Open(f, O_RDONLY);
-  ASSERT_EQ(second.error, 0);
-  ReadBacking(Path("f"));
-  counter_.Reset();
-  ASSERT_EQ(Release(f, first_fh).error, 0);
-  EXPECT_EQ(counter_.counts().backing_calls, 0);
-  EXPECT_EQ(counter_.counts().transactions, 0);
-  ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, f));
-  EXPECT_FALSE(attr.valid);
-  EXPECT_THAT(HeldRow(f), IsHeldRow(true));
-  EXPECT_EQ(Release(f, second_fh).error, 0);
 }
 
 // DESTROY with a file still open for reading (a SIGTERM, a lazy unmount):
