@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // What dcfs does with the hidden names of removed files, on a server that
 // forgets a file with its last name (dcfs/backing.cc: HideAt, ReplaceAt,
-// SettleTakenName and RemoveHiddenAt, as they are, with what they call there),
-// for crux-llvm, over an NFS server of three names (hidden_step_stubs.cc). They
-// are formal/nfs_removal.tla's rules 1, 4 and 7.
+// SettleTakenName, RemoveHiddenAt and MoveHiddenTo, as they are, with what they
+// call there), for crux-llvm, over an NFS server of three names
+// (hidden_step_stubs.cc). They are formal/nfs_removal.tla's rules 1, 4 and 7.
 //
 // Proved, whatever fails, if the server does a call and the client is told that
 // it failed, and if the client answers from its memory until it is asked not
@@ -28,6 +28,9 @@
 //   the other has it, and it is noted no more. After an error the note stays.
 // - RemoveHiddenAt: OK if the hidden name is gone, and dcfs does not know it
 //   any more. After an error it knows it still.
+// - MoveHiddenTo: OK if the file has the new hidden name and not the old one.
+//   After an error it has one of them, the old one unless the server could not
+//   be asked. dcfs knows the one that it has.
 // - The caller's renames are made as the caller, and dcfs's own calls as dcfs.
 // - Every descriptor is closed.
 //
@@ -80,7 +83,8 @@ enum class Step : uint8_t {
   kReplaceUntaken,
   kReplaceUnnoted,
   kSettle,
-  kRemove
+  kRemove,
+  kMove
 };
 constexpr Step kStep = Step::STEP;
 
@@ -251,6 +255,36 @@ absl::Status Remove(Context &ctx, HiddenFiles &hidden_files) {
   return removed;
 }
 
+absl::Status Move(Context &ctx, HiddenFiles &hidden_files) {
+  g_hidden.moves = true;
+  g_hidden.known = true;
+  g_hidden.doubted = Either("doubted-before");
+  bool is_there = Either("hidden-name-there");
+  Assume(is_there || g_hidden.doubted);
+  // The names' random numbers are taken to differ.
+  g_hidden.at_source = Holds::kNothing;
+  g_hidden.at_hidden = is_there ? Holds::kTheFile : Holds::kNothing;
+
+  absl::Status moved = MoveHiddenTo(
+      ctx, hidden_files,
+      {.ino = kFileIno,
+       .name = {.directory = kDirectory, .name = std::string(kHiddenName)}},
+      g_hidden.source_directory);
+
+  bool is_moved = g_hidden.at_source == Holds::kTheFile;
+  bool stayed = g_hidden.at_hidden == Holds::kTheFile;
+  Check(is_there ? is_moved != stayed : !is_moved && !stayed, "file-lost");
+  Check(moved.ok() ? is_moved : stayed || !is_there || g_hidden.could_not_ask,
+        "answer");
+  Check(!is_moved || g_hidden.moved_known, "hidden-name-forgotten");
+  Check(!g_hidden.moved_known || is_moved || g_hidden.moved_doubted,
+        "a-link-too-few");
+  Check(!moved.ok() || !g_hidden.moved_doubted, "doubted-in-vain");
+  Check(moved.ok() == !g_hidden.known, "answer");
+  Check(!moved.ok() || g_hidden.change_noted, "change-not-noted");
+  return moved;
+}
+
 absl::Status Do(Context &ctx, HiddenFiles &hidden_files,
                 const Credentials &caller) {
   switch (kStep) {
@@ -266,6 +300,8 @@ absl::Status Do(Context &ctx, HiddenFiles &hidden_files,
       return Settle(ctx, hidden_files);
     case Step::kRemove:
       return Remove(ctx, hidden_files);
+    case Step::kMove:
+      return Move(ctx, hidden_files);
   }
   __builtin_unreachable();
 }
