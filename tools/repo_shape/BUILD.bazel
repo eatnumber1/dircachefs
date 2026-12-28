@@ -11,20 +11,27 @@ tree_files()
 
 package(features = ["layering_check"])
 
+# The list of the shared rules, for what reads them beside the files of dcfs.
+_SHARED_RULES = {"SHARED_RULES": "$(rootpath //tools:groundrules_tree)"}
+
 cc_binary(
     name = "repo_shape",
     testonly = True,
     srcs = ["repo_shape_main.cc"],
+    data = ["//tools:groundrules_tree"],
+    env = _SHARED_RULES,
     deps = [
         ":checks",
         ":git_files",
         ":source_tree",
+        "//tools:rule_tree",
         "@bedrock//bedrock:environment",
         "@groundrules//groundrules:refusal",
         "@absl//absl/status",
         "@absl//absl/status:status_builder",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
+        "@absl//absl/strings",
         "@absl//absl/strings:str_format",
     ],
 )
@@ -936,27 +943,31 @@ cc_test(
     ],
 )
 
-# These checks read every file that git tracks, so this reads the checkout.
+# This runs the program as `bazel run` does, over the checkout.
 cc_test(
     name = "every_file_test",
     size = "small",
     timeout = "short",
     srcs = ["every_file_test.cc"],
-    data = ["//:MODULE.bazel"],
-    env = {"MODULE_BAZEL": "$(rootpath //:MODULE.bazel)"},
+    data = [
+        ":repo_shape",
+        "//:MODULE.bazel",
+        "//tools:groundrules_tree",
+    ],
+    env = _SHARED_RULES | {
+        "MODULE_BAZEL": "$(rootpath //:MODULE.bazel)",
+        "REPO_SHAPE": "$(rootpath :repo_shape)",
+    },
     tags = [
         "external",
         "no-remote-exec",
     ],
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
-        ":checks",
-        ":git_files",
-        ":source_tree",
+        "//tools:script_test",
+        "//tools:test_environment",
         "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
-        "@groundrules//groundrules:refusal",
-        "//tools:test_environment",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
@@ -1267,8 +1278,10 @@ cc_test(
         "//tools:script_test",
         "//tools/mutation:test_repository",
         "@absl//absl/container:btree",
+        "@absl//absl/status:status_macros",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
+        "@absl//absl/strings",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
