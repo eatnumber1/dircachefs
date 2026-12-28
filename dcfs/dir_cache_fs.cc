@@ -4163,7 +4163,7 @@ absl::Status DirCacheFS::Link(FuseRequest &req, InodeId src, InodeId newparent,
 
 absl::StatusOr<DirCacheFS::BackingFile> DirCacheFS::MakeBackingFile(
     InodeId id) {
-  RETURN_IF_ERROR(CheckDevice());
+  RETURN_IF_ERROR(registrar_.CheckDevice());
   // A removed object (step 23.2) is reopened through the descriptor its
   // record holds (an open of /proc/<pid>/fd/<n> of an O_PATH descriptor on
   // an unlinked file); anything else as OpenNodeToServe does.
@@ -4181,11 +4181,11 @@ absl::StatusOr<DirCacheFS::BackingFile> DirCacheFS::MakeBackingFile(
   // backing file on `fd`'s object, opened with each client's flags
   // (fs/fuse/passthrough.c:fuse_passthrough_open, Linux v7.3-rc7): `fd`
   // names the object; no client I/O goes through it. No backing id means
-  // the kernel refused (RegisterBackingFile), not a dcfs-level error:
+  // the kernel refused (PassthroughRegistrar), not a dcfs-level error:
   // Read()/Write() below serve the data themselves. This is called at most
   // once per inode (see BackingFile's comment): every later Open()/Create()
   // of the same inode reuses the backing_id this call returns.
-  std::optional<BackingId> backing_id = RegisterBackingFile(fd);
+  std::optional<BackingId> backing_id = registrar_.Register(fd);
 
   return BackingFile{.fd = std::move(fd), .backing_id = std::move(backing_id)};
 }
@@ -4319,38 +4319,6 @@ absl::Status DirCacheFS::ReopenToWrite(InodeId id, BackingFile &shared,
     RecordWriteError(id, goes->Close(), /*last=*/false);
   }
   return absl::OkStatus();
-}
-
-absl::Status DirCacheFS::CheckDevice() const {
-  // Invariant: main.cc gives the DirCacheFS its device (set_device) before
-  // the loop serves the first request, and only a request registers a
-  // backing file.
-  RET_CHECK(device_ != nullptr)
-      << "no FUSE device to register backing files on";
-  return absl::OkStatus();
-}
-
-std::optional<BackingId> DirCacheFS::RegisterBackingFile(
-    const FileDescriptor &fd) {
-  // device_ is set: each caller's CheckDevice.
-  if (passthrough_off_.load()) return std::nullopt;
-  absl::StatusOr<BackingId> id = BackingId::Register(*device_, fd);
-  if (id.ok()) return *std::move(id);
-  // Not libfuse's fuse_passthrough_open, which logs every refusal at ERR:
-  // EPERM is the connection's (passthrough off), the rest the file's.
-  int err = CarriedErrno(id.status());
-  if (err == EPERM) {
-    if (!passthrough_off_.exchange(true)) {
-      LOG(INFO) << "the kernel left FUSE passthrough off for this connection ("
-                << id.status() << "); dcfs serves every file's I/O itself";
-    }
-  } else if (!told_file_refused_.exchange(true)) {
-    LOG(INFO) << "the kernel refused passthrough for a backing file"
-              << (err == ELOOP ? " stacked too deep" : "") << " ("
-              << id.status()
-              << "); dcfs serves such files' I/O itself, and says so once";
-  }
-  return std::nullopt;
 }
 
 namespace {
@@ -4967,7 +4935,7 @@ absl::Status DirCacheFS::Release(FuseRequest &req, InodeId /*ino*/,
 
   // Erasing drops the BackingFile, which ends its passthrough registration, and
   // whose FileDescriptor closes our own fd (the kernel took its own reference
-  // to the backing file back in RegisterBackingFile, independent of this one)
+  // to the backing file back in PassthroughRegistrar, independent of this one)
   // -- unless the file is gone and the kernel still holds its nodeid: then the
   // fd is kept for the removed record (RetireRemoved).
   std::optional<FileDescriptor> held;
@@ -6894,7 +6862,7 @@ absl::Status DirCacheFS::StopBacking(FuseRequest &req, const FileDescriptor &fd,
 absl::Status DirCacheFS::Tmpfile(FuseRequest &req, InodeId parent,
                                  const TmpfileRequest &request) {
   if (IsStub(parent)) return RefuseStub(req, parent, "tmpfile");
-  RETURN_IF_ERROR(CheckDevice());
+  RETURN_IF_ERROR(registrar_.CheckDevice());
   int open_flags = static_cast<int>(request.flags);
   // Missing row -> ESTALE; see RequireAttr().
   RETURN_IF_ERROR(RequireAttr(parent).status());
@@ -6908,7 +6876,7 @@ absl::Status DirCacheFS::Tmpfile(FuseRequest &req, InodeId parent,
   BackingCall("ReopenFd");
   ASSIGN_OR_RETURN(FileDescriptor shared, ReopenFd(fd, O_RDONLY | O_CLOEXEC));
   ASSIGN_OR_RETURN(NewChild child, RecordTmpfile(ctx_, fd));
-  std::optional<BackingId> registered = RegisterBackingFile(shared);
+  std::optional<BackingId> registered = registrar_.Register(shared);
   BackingFile made{.fd = std::move(shared),
                    .backing_id = std::move(registered),
                    .writable_refs = 1,

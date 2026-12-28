@@ -21,8 +21,8 @@
 // TMPFILE makes; a stub; a directory's name in mountpoints=; an object with
 // xattrs; dcfs without its device (CheckDevice); a commit that fails but is
 // durable; a reply that is not sent, after which the connection has ended; and
-// what BeginWriting, EndWrites, RegisterBackingFile and UpsertInode do, for
-// which there are stubs.
+// what BeginWriting, EndWrites, PassthroughRegistrar::Register and UpsertInode
+// do, for which there are stubs.
 
 #include <fcntl.h>
 #include <sys/stat.h>
