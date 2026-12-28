@@ -34,6 +34,7 @@ TREE_PACKAGES = [
     "test/qemu",
     "third_party/abseil_tips",
     "third_party/act",
+    "third_party/buildifier",
     "third_party/buildozer",
     "third_party/cthon04",
     "third_party/debian",

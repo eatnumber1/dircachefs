@@ -40,8 +40,9 @@ author may decline a review finding on an Abseil tip with a reason. [details](ht
 
 ### 1.1 Enforced mechanically
 
-- `tools/bazel run //tools:format` must format each C file and each C++ file.
-  `.clang-format` must match the Google style with `PointerAlignment: Right`. [details](/docs/rules/style/formatting-enforced.md)
+- `tools/bazel run //tools:format` must format each C file, each C++ file and
+  each Bazel file. `.clang-format` must match the Google style with
+  `PointerAlignment: Right`. [details](/docs/rules/style/formatting-enforced.md)
 - A reformat commit may use the `style:` prefix. `.git-blame-ignore-revs` must
   list each reformat commit. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/reformat-commit.md)
 - An author must fix a clang-tidy finding in the code. When no fix exists, the

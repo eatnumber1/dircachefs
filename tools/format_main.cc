@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// Formats the C and C++ files of the checkout with the pinned clang-format:
+// Formats the C and C++ files of the checkout with the pinned clang-format, and
+// its Bazel files with the pinned buildifier:
 //
 //   bazel run //tools:format [-- --all | --check] [-- --root=DIR]
 //
@@ -36,7 +37,7 @@ struct Arguments {
   bool check = false;
   bool all = false;
   std::string root;
-  dcfs::ClangFormat clang_format;
+  dcfs::Formatters formatters;
 };
 
 absl::StatusOr<Arguments> Parse(const std::vector<std::string_view> &args,
@@ -44,7 +45,7 @@ absl::StatusOr<Arguments> Parse(const std::vector<std::string_view> &args,
   Arguments parsed = {.check = false,
                       .all = false,
                       .root = std::string(workspace),
-                      .clang_format = {}};
+                      .formatters = {}};
   for (std::string_view arg : args) {
     if (arg == "--check") {
       parsed.check = true;
@@ -53,15 +54,17 @@ absl::StatusOr<Arguments> Parse(const std::vector<std::string_view> &args,
     } else if (absl::ConsumePrefix(&arg, "--root=")) {
       parsed.root = arg;
     } else if (absl::ConsumePrefix(&arg, "--clang-format=")) {
-      parsed.clang_format.program = arg;
+      parsed.formatters.clang_format = arg;
     } else if (absl::ConsumePrefix(&arg, "--style=")) {
-      parsed.clang_format.style = arg;
+      parsed.formatters.style = arg;
+    } else if (absl::ConsumePrefix(&arg, "--buildifier=")) {
+      parsed.formatters.buildifier = arg;
     } else {
       return dcfs::InvalidArgumentErrorBuilder() << "no such option: " << arg;
     }
   }
-  if (parsed.root.empty() || parsed.clang_format.program.empty() ||
-      parsed.clang_format.style.empty()) {
+  if (parsed.root.empty() || parsed.formatters.clang_format.empty() ||
+      parsed.formatters.style.empty() || parsed.formatters.buildifier.empty()) {
     return dcfs::InvalidArgumentErrorBuilder()
            << "usage: tools/bazel run //tools:format [-- --all | --check]";
   }
@@ -77,9 +80,9 @@ absl::StatusOr<int> Run(const std::vector<std::string_view> &args) {
   if (arguments.check) {
     ASSIGN_OR_RETURN(std::vector<std::string> files,
                      dcfs::TrackedFilesToFormat(runner, arguments.root));
-    ASSIGN_OR_RETURN(dcfs::FormatVerdict verdict,
-                     dcfs::CheckFormat(runner, arguments.clang_format,
-                                       arguments.root, files));
+    ASSIGN_OR_RETURN(
+        dcfs::FormatVerdict verdict,
+        dcfs::CheckFormat(runner, arguments.formatters, arguments.root, files));
     absl::FPrintF(stderr, "%s", verdict.output);
     absl::PrintF("%d of %d files need formatting\n", verdict.unformatted.size(),
                  files.size());
@@ -91,7 +94,7 @@ absl::StatusOr<int> Run(const std::vector<std::string_view> &args) {
                        : dcfs::ChangedFilesToFormat(runner, arguments.root));
   absl::PrintF("format: %d files\n", files.size());
   RETURN_IF_ERROR(
-      dcfs::Format(runner, arguments.clang_format, arguments.root, files));
+      dcfs::Format(runner, arguments.formatters, arguments.root, files));
   return 0;
 }
 

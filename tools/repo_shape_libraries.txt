@@ -109,6 +109,7 @@ module:yq.bzl | - | outside | build rules that no C++ product links
 # The http_archive and http_file pins of MODULE.bazel:
 repository:abseil_tips | - | outside | documentation fetched for the style rules
 repository:act | - | outside | a host tool that runs CI jobs
+repository:buildifier | - | outside | a host tool (BUILD file formatter)
 repository:buildozer | - | outside | a host tool (BUILD file editor)
 repository:cthon04 | cthon04 | linked | tlock, tlocklfs and tlock64 are built from it as test binaries
 repository:dcfs_v0_3_0 | - | outside | dcfs as it was released, a program that a guest runs to fill a cache for the test of an update

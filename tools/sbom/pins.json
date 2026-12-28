@@ -73,6 +73,7 @@
     "act": {"purl": "pkg:github/nektos/act", "kind": "tool", "version": "url:/download/v([^/]+)/"},
     "pandoc": {"purl": "pkg:github/jgm/pandoc", "kind": "tool", "version": "url:/download/([^/]+)/"},
     "dcfs_v0_3_0": {"purl": "pkg:github/eatnumber1/dircachefs", "kind": "tool", "version": "url:/download/v([^/]+)/"},
+    "buildifier": {"purl": "pkg:github/bazelbuild/buildtools", "kind": "tool", "version": "url:/download/v([^/]+)/"},
     "buildozer": {"purl": "pkg:github/bazelbuild/buildtools", "kind": "tool", "version": "url:/download/v([^/]+)/"},
     "google_styleguide": {"purl": "pkg:github/google/styleguide", "kind": "tool", "version": "url:/archive/([0-9a-f]+)\\.tar"},
     "abseil_tips": {"purl": "pkg:github/abseil/abseil.github.io", "kind": "tool", "version": "url:/archive/([0-9a-f]+)\\.tar"},
