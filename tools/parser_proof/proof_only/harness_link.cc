@@ -15,7 +15,15 @@
 //   EEXIST, on which the kernel forgets that the name is absent. One that the
 //   syscall denies though it was made, as on a soft NFS mount whose server's
 //   answer is lost, is answered to a program so that the kernel looks for the
-//   name again.
+//   name again (ESTALE).
+// - Any other link that is not made is answered with the errno of what ended
+//   the request: EXDEV of a file or a directory on the boundary, ESTALE of a
+//   file or a directory that has no row, and that of the question whether the
+//   caller may, of the statement or of the syscall that failed. But where the
+//   name may be there after the syscall, a program is told ESTALE too, unless
+//   the errno is EEXIST or ENOENT.
+// - A request that ends before its syscall leaves what is known of the names,
+//   unless a directory cannot be opened for the syscall.
 // - dcfs asks the kernel to drop its attributes of both objects after any
 //   change, or those of the linked object come in the reply.
 // - Each entry that is sent is counted as a lookup, and a file that was linked
@@ -28,10 +36,11 @@
 
 // A run is of a link that is made, or that fails (FAILS), having made the link
 // (BUT_CHANGES) or not, or whose file or directory cannot be opened
-// (NOT_OPENED); all of them together are all links of a file that has a row.
+// (NOT_OPENED), or is on the boundary (ON_THE_BOUNDARY); all of them together
+// are all links of a file that has a row.
 
-// Not covered: a stub, a name in mountpoints=, or an object that was
-// removed (RefuseStub, LinkRemoved); a file with no name that is not open; one
+// Not covered: a name in mountpoints=, or an object that was
+// removed (LinkRemoved); a file with no name that is not open; one
 // that dcfs reads through a descriptor that it keeps after the last close (its
 // list of written files, written_, is empty here); a drop of the kernel's
 // attributes that fails, which dcfs only logs; a commit that fails but is
@@ -42,6 +51,10 @@
 // dcfs is not shown a program for, as nfsd's; an ENOENT, which is taken to be
 // true; and what is answered to the requests that follow
 // (DirCacheFS::TakeFailedMake).
+
+// Nor an NFS source, where the errno may be another: EEXIST of a name that may
+// have been made (MadeAllTheSame), and what is asked again differs
+// (AsTheSourceAnswers).
 
 #include <cerrno>
 #include <cstddef>
@@ -75,15 +88,37 @@ constexpr bool kNotOpened = true;
 constexpr bool kNotOpened = false;
 #endif
 
+// The file or the directory is on the boundary: the request ends at once.
+#ifdef ON_THE_BOUNDARY
+constexpr bool kOnTheBoundary = true;
+#else
+constexpr bool kOnTheBoundary = false;
+#endif
+
 // The rarest that a run is for: the link recorded and replied; a change behind
 // an error.
 [[maybe_unused]] bool Rarest(bool success) {
+  if (kOnTheBoundary) return g_names.replied;
   if (kFails || kNotOpened) {
     return g_names.asked &&
            g_names.objects[kDestination].changed == kButChanges;
   }
   return success && g_names.db.dentries[0].kind == LookupResult::Kind::kFound &&
          g_names.db.rows[kDestination].known;
+}
+
+absl::Status Request(DirCacheFS &fs, FuseRequest &request) {
+  InodeId source = kIds[kDestination];
+  InodeId newparent = kIds[kOldDirectory];
+  if (kOnTheBoundary) {
+    g_names.error = EXDEV;
+    if (Either("of-it")) {
+      source = kBoundary;
+    } else {
+      newparent = kBoundary;
+    }
+  }
+  return fs.Link(request, source, newparent, "a");
 }
 
 void Prove() {
@@ -121,15 +156,16 @@ void Prove() {
   AnyRest();
 
   absl::Status answer = Serve([](DirCacheFS &fs, FuseRequest &request) {
-    return fs.Link(request, kIds[kDestination], kIds[kOldDirectory], "a");
+    return Request(fs, request);
   });
 
   [[maybe_unused]] bool success = CheckAfterMaking(answer);
+  CheckErrorOfMaking(answer);
 #ifdef VACUITY_ACCEPT
   Check(!Rarest(success), "vacuity-accept");
 #endif
 #ifdef VACUITY_REFUSE
-  Check(answer.ok() || !g_names.asked, "vacuity-refuse");
+  Check(answer.ok() || !(g_names.asked || kOnTheBoundary), "vacuity-refuse");
 #endif
 }
 

@@ -23,7 +23,15 @@
 //   EEXIST, on which the kernel forgets that the name is absent, or ENOENT if
 //   the name is gone again. One that the syscall denies though it was made, as
 //   on a soft NFS mount whose server's answer is lost, is answered to a program
-//   so that the kernel looks for the name again.
+//   so that the kernel looks for the name again (ESTALE).
+// - But for CREATE, any other object that is not made is answered with the
+//   errno of what ended the request: ENOTSUP in a directory on the boundary,
+//   ESTALE in one that has no row, and that of the statement, of the open of
+//   the directory or of the syscall that failed. But where the name may be
+//   there after the syscall, a program is told ESTALE too, unless the errno is
+//   EEXIST or ENOENT.
+// - A request that ends before its syscall leaves what is known of the names,
+//   unless a directory cannot be opened for the syscall.
 // - dcfs asks the kernel to drop its attributes of the directory after any
 //   change.
 // - Each entry that is sent is counted as a lookup.
@@ -38,27 +46,35 @@
 
 // A run is of one kind of object (MKDIR, SYMLINK, CREATE, or none for a MKNOD),
 // which is made, or not (FAILS), though it is there (BUT_CHANGES) or not, or
-// whose directory cannot be opened for it (NOT_OPENED). The directory's
-// attributes can be read after an object was made there, or not (UNREADABLE);
-// the other runs are of both. Of a new symlink, another request recorded the
-// target meanwhile (TARGET_CACHED), or not.
+// whose directory cannot be opened for it (NOT_OPENED) or is on the boundary
+// (ON_THE_BOUNDARY). The directory's attributes can be read after an object was
+// made there, or not (UNREADABLE); the other runs are of both. Of a new
+// symlink, another request recorded the target meanwhile (TARGET_CACHED), or
+// not.
 
-// Not covered: a stub, or a name in mountpoints=; an object with xattrs; a
-// MKNOD of a FIFO, a socket or a device; a CREATE that opens a file that was
-// there, or that dcfs has open or holds already, or one that is write-only; a
-// statx of the new object's descriptor that says ENOENT; a drop of the kernel's
-// attributes that fails, which dcfs only logs; a commit that fails but is
-// durable; that the row has the hold of what the kernel may store to, as an
-// open or ReinstateInode gave it (UpsertRow in making_stubs.cc, HasARow in
-// names_stubs.cc); and the statements of BeginCreate and UpsertInode and the
-// counting of a CREATE's open, for which there are stubs. Nor, of an object
-// that the syscall denies though it was made: the mark of the row that the
-// second lookup gives it (dcfs/backing.cc, RecordChild); a request that dcfs is
-// not shown a program for, as nfsd's; an ENOENT, which is taken to be true; and
-// what is answered to the requests that follow (DirCacheFS::TakeFailedMake).
+// Not covered: a CREATE in a directory on the boundary, or a name in
+// mountpoints=; an object with xattrs; a MKNOD of a FIFO, a socket or a device;
+// a CREATE that opens a file that was there, or that dcfs has open or holds
+// already, or one that is write-only; a statx of the new object's descriptor
+// that says ENOENT; a drop of the kernel's attributes that fails, which dcfs
+// only logs; a commit that fails but is durable; that the row has the hold of
+// what the kernel may store to, as an open or ReinstateInode gave it (UpsertRow
+// in making_stubs.cc, HasARow in names_stubs.cc); and the statements of
+// BeginCreate and UpsertInode and the counting of a CREATE's open, for which
+// there are stubs. Nor, of an object that the syscall denies though it was
+// made: the mark of the row that the second lookup gives it (dcfs/backing.cc,
+// RecordChild); a request that dcfs is not shown a program for, as nfsd's; an
+// ENOENT, which is taken to be true; and what is answered to the requests that
+// follow (DirCacheFS::TakeFailedMake).
+
+// Nor an NFS source, where the errno may be another: EEXIST of a name that may
+// have been made (MadeAllTheSame), and what is asked again differs
+// (AsTheSourceAnswers).
 
 #include <fcntl.h>
 #include <sys/stat.h>
+
+#include <cerrno>
 
 #include "absl/status/status.h"
 #include "dcfs/dir_cache_fs.h"
@@ -112,9 +128,17 @@ constexpr bool kUnreadable = true;
 constexpr bool kUnreadable = false;
 #endif
 
+// The directory is on the boundary: the request ends at once.
+#ifdef ON_THE_BOUNDARY
+constexpr bool kOnTheBoundary = true;
+#else
+constexpr bool kOnTheBoundary = false;
+#endif
+
 // The rarest that a run is for: the object recorded and replied; a change
 // behind an error.
 [[maybe_unused]] bool Rarest(bool success) {
+  if (kOnTheBoundary) return g_names.replied;
   if (kNotOpened) return g_names.open_refused;
   if (kFails) {
     return g_names.asked &&
@@ -126,6 +150,10 @@ constexpr bool kUnreadable = false;
 
 absl::Status Request(DirCacheFS &fs, FuseRequest &request) {
   InodeId parent = kIds[kOldDirectory];
+  if (kOnTheBoundary) {
+    parent = kBoundary;
+    g_names.error = ENOTSUP;
+  }
   if (kIsOpened) {
     return fs.Create(
         request, parent,
@@ -195,6 +223,7 @@ void Prove() {
   });
 
   [[maybe_unused]] bool success = CheckAfterMaking(answer);
+  if (!kIsOpened) CheckErrorOfMaking(answer);
   Check(!g_names.known_dirty || NotedNeeds() == NeedsOfTheMade(),
         "noted-needs");
   // The open is there exactly if it was replied.
@@ -204,7 +233,8 @@ void Prove() {
   Check(!Rarest(success), "vacuity-accept");
 #endif
 #ifdef VACUITY_REFUSE
-  Check(answer.ok() || !(kNotOpened ? g_names.open_refused : g_names.asked),
+  Check(answer.ok() || !(kOnTheBoundary ||
+                         (kNotOpened ? g_names.open_refused : g_names.asked)),
         "vacuity-refuse");
 #endif
 }

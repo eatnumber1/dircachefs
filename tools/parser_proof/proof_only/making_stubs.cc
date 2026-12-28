@@ -66,7 +66,7 @@ absl::Status MakeObject(const Credentials &caller, std::string_view name) {
     Made().dirty = true;
   }
   CheckTheNamesAreTrue();
-  if (!g_names.done) return AnyErrno();
+  if (!g_names.done) return RefusedSyscall();
   return absl::OkStatus();
 }
 
