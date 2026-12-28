@@ -4,6 +4,3 @@
 # lines. //tools/repo_shape, python_frozen.
 # shrink-only: lines
 tools/agents/bash_guard.py
-tools/repo_shape.py
-tools/repo_shape_self_check_test.py
-//tools:repo_shape_lib

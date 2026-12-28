@@ -2,7 +2,6 @@
 #include "tools/repo_shape/checks.h"
 
 #include <string>
-#include <string_view>
 #include <vector>
 
 #include "absl/container/btree_set.h"
@@ -34,9 +33,6 @@
 namespace dcfs {
 namespace {
 
-// The check that is tools/repo_shape.py's.
-constexpr std::string_view kPythonCheck = "python_parses";
-
 std::vector<CheckResult> RunGraphChecks(
     const SourceTree &tree, const TestGraph &graph,
     const absl::btree_set<std::string> &checks) {
@@ -53,7 +49,7 @@ std::vector<CheckResult> RunGraphChecks(
 // The name of every check, which a run over an empty tree gives.
 absl::btree_set<std::string> CheckNames() {
   SourceTree nothing({});
-  absl::btree_set<std::string> names = {std::string(kPythonCheck)};
+  absl::btree_set<std::string> names;
   for (const auto &results :
        {DeclaredFileChecks(nothing), EveryFileChecks(nothing),
         ShippedSourceChecks(nothing, nothing),

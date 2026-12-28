@@ -1,8 +1,6 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
 load("@rules_python//python:py_binary.bzl", "py_binary")
-load("@rules_python//python:py_library.bzl", "py_library")
-load("@rules_python//python:py_test.bzl", "py_test")
 load(
     "//test/env:kernel.bzl",
     "CACHED_KERNELS",
@@ -872,22 +870,6 @@ cc_test(
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
-)
-
-py_library(
-    name = "repo_shape_lib",
-    srcs = ["repo_shape.py"],
-    imports = ["."],
-)
-
-# Unnamed by the history gate now, so the next change can delete it.
-py_test(
-    name = "repo_shape_self_check_test",
-    size = "small",
-    timeout = "short",
-    srcs = ["repo_shape_self_check_test.py"],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
-    deps = [":repo_shape_lib"],
 )
 
 # The pages made from the rule files of docs/rules (rules_gen.h).
