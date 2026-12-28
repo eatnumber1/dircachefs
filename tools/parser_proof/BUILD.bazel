@@ -22432,6 +22432,457 @@ cc_library(
     ],
 )
 
+cc_library(
+    name = "hidden_files_stubs",
+    srcs = ["proof_only/hidden_files_stubs.cc"],
+    deps = ["//dcfs:hidden_names"],
+)
+
+# What a call does to the hidden names (harness_hidden_files.cc), and the mistake
+# that is planted in it.
+HIDDEN_FILES = {
+    "make": (
+        "kMake",
+        [
+            (
+                "no_nodeid",
+                "marked-set",
+                "  files_[file.ino].id = id;\n",
+                "",
+            ),
+        ],
+    ),
+    "add": (
+        "kAdd",
+        [
+            (
+                "directory_not_counted",
+                "marked",
+                "  ++directories_[directory];\n",
+                "  static_cast<void>(directory);\n",
+            ),
+        ],
+    ),
+    "found": (
+        "kFound",
+        [
+            (
+                "known_and_yet_found",
+                "found",
+                "  if (!Insert(ino, name)) return false;\n",
+                "  Insert(ino, name);\n",
+            ),
+        ],
+    ),
+    "remove": (
+        "kRemove",
+        [
+            (
+                "waits_unless_in_doubt",
+                "waits",
+                "  EndDoubt(ino, name);\n" +
+                "  prior_.erase({.ino = ino, .name = name});\n" +
+                "  EndWait({.ino = ino, .name = name});\n",
+                "  if (doubted_.contains(ino)) EndWait({.ino = ino, " +
+                ".name = name});\n" +
+                "  EndDoubt(ino, name);\n" +
+                "  prior_.erase({.ino = ino, .name = name});\n",
+            ),
+            (
+                "doubt_kept",
+                "doubted",
+                "  EndDoubt(ino, name);\n" +
+                "  prior_.erase",
+                "  prior_.erase",
+            ),
+            (
+                "nodeid_kept",
+                "marked",
+                "  if (file->second.id.has_value()) " +
+                "inos_.erase(*file->second.id);\n",
+                "",
+            ),
+        ],
+    ),
+    "move": (
+        "kMove",
+        [
+            (
+                "no_longer_of_an_earlier_run",
+                "prior",
+                "    prior_.insert({.ino = ino, .name = to});\n",
+                "    static_cast<void>(to);\n",
+            ),
+        ],
+    ),
+    "doubt": (
+        "kDoubt",
+        [
+            (
+                "of_another_file",
+                "doubted",
+                "  doubted_[ino].insert(std::move(name));\n",
+                "  doubted_[ino + 1].insert(std::move(name));\n",
+            ),
+        ],
+    ),
+    "end_doubt": (
+        "kEndDoubt",
+        [
+            (
+                "of_every_name",
+                "doubted",
+                "  names->second.erase(name);\n",
+                "  static_cast<void>(name);\n" +
+                "  names->second.clear();\n",
+            ),
+        ],
+    ),
+    "wait": (
+        "kWait",
+        [
+            (
+                "of_no_directory",
+                "waits",
+                "  waiting_[name.directory].insert(",
+                "  waiting_[0].insert(",
+            ),
+            (
+                "of_every_directory",
+                "waits",
+                "  auto names = waiting_.find(directory);\n" +
+                "  if (names == waiting_.end()) return {};\n" +
+                "  return {names->second.begin(), names->second.end()};\n",
+                "  static_cast<void>(directory);\n" +
+                "  std::vector<HiddenName> all;\n" +
+                "  for (const auto &[any, names] : waiting_) {\n" +
+                "    all.insert(all.end(), names.begin(), names.end());\n" +
+                "  }\n" +
+                "  return all;\n",
+            ),
+        ],
+    ),
+    "keep_prior": (
+        "kKeepPrior",
+        [
+            (
+                "still_waits",
+                "waits",
+                "  EndWait(hidden);\n" +
+                "  prior_.insert(hidden);\n",
+                "  prior_.insert(hidden);\n",
+            ),
+        ],
+    ),
+    "end_prior": (
+        "kEndPrior",
+        [
+            (
+                "one_that_waits_is_needed",
+                "ended",
+                "!ended.contains(hidden) && !IsWaiting(hidden);",
+                "!ended.contains(hidden);",
+            ),
+        ],
+    ),
+    "forgotten": (
+        "kForgotten",
+        [
+            (
+                "one_of_an_earlier_run_waits",
+                "waits",
+                "    if (!IsPrior({.ino = ino->second, .name = name})) " +
+                "Wait(ino->second, name);\n",
+                "    Wait(ino->second, name);\n",
+            ),
+            (
+                "another_files_forget",
+                "waits",
+                "  auto ino = inos_.find(id);\n",
+                "  auto ino = inos_.begin();\n",
+            ),
+        ],
+    ),
+}
+
+[
+    call_proof(
+        name = "hidden_files_%s_%s_%s" % (name, beside, order),
+        src = "hidden_files.cc",
+        asserts = False,
+        defines = [
+            "STEP=" + step,
+            "BESIDE=" + second,
+            "IS_LOWER=" + is_lower,
+        ],
+        flags = MOVED_STRINGS_FLAGS,
+        last = MOVED_STRINGS_STUBS,
+        plants = plants if (beside, order) == ("own", "lower") else [],
+        replaced = [
+            "_Znwm",
+            "_ZN4dcfs14MakeHiddenNameERKNS_13HiddenNameKeyERKNS_14HiddenNameFileEm",
+            SORTED_STRINGS,
+        ],
+        rewrite = ANY_STACK_REWRITE,
+        source = "proof_only/harness_hidden_files.cc",
+        stop_at_first = True,
+        strategy = "split-dfs",
+        stubs = [":hidden_files_stubs"],
+        deps = [
+            ":cleared",
+            ":xattr_context",
+            "//dcfs:hidden_files",
+            "//dcfs:hidden_name_notes",
+            "//dcfs:silly_renames",
+            "@absl//absl/base:nullability",
+            "@absl//absl/container:btree",
+        ],
+    )
+    for name, (step, plants) in HIDDEN_FILES.items()
+    for beside, second in [
+        ("own", "kOtherDirectory"),
+        ("near", "kSameDirectory"),
+        ("others", "kOtherFile"),
+    ]
+    for order, is_lower in [
+        ("lower", "true"),
+        ("higher", "false"),
+    ]
+    # (A name becomes another of the same file.)
+    if name != "move" or beside != "others"
+]
+
+cc_library(
+    name = "hidden_memory_ghost",
+    hdrs = ["hidden_memory_ghost.h"],
+)
+
+cc_library(
+    name = "hidden_memory_stubs",
+    srcs = ["proof_only/hidden_memory_stubs.cc"],
+    deps = [
+        ":hidden_memory_ghost",
+        "//dcfs:hidden_name_notes",
+        "@absl//absl/status",
+        "@bedrock//bedrock:status",
+    ],
+)
+
+# The same for what dcfs remembers beside them (harness_hidden_memory.cc). One
+# call has no mistake planted: it is in the header.
+HIDDEN_MEMORY = {
+    "keep_time": (
+        "kKeepTime",
+        [
+            (
+                "the_last_kept",
+                "time",
+                "  times_.try_emplace(ino, Time{",
+                "  times_.insert_or_assign(ino, Time{",
+            ),
+        ],
+    ),
+    "drop_time": (
+        "kDropTime",
+        [
+            (
+                "of_others_too",
+                "time",
+                "    return time.second.directory == directory;\n",
+                "    return time.second.directory >= directory;\n",
+            ),
+        ],
+    ),
+    "drop_time_of": ("kDropTimeOf", []),
+    "opened": (
+        "kOpened",
+        [
+            (
+                "another_file",
+                "open-by",
+                "  opens_[id].names.insert(std::move(name));\n",
+                "  opens_[id + 1].names.insert(std::move(name));\n",
+            ),
+        ],
+    ),
+    "opened_by_any": (
+        "kOpenedByAny",
+        [
+            (
+                "forgotten_at_once",
+                "open-by",
+                "{ opens_[id].any = true; }",
+                "{ opens_[id].any = false; }",
+            ),
+        ],
+    ),
+    "renamed": (
+        "kRenamed",
+        [
+            (
+                "one_that_was_not_opened_by_it",
+                "open-by",
+                "  if (opens == opens_.end() || " +
+                "opens->second.names.erase(from) == 0) return;\n",
+                "  if (opens == opens_.end()) return;\n" +
+                "  opens->second.names.erase(from);\n",
+            ),
+        ],
+    ),
+    "forgotten": (
+        "kForgotten",
+        [
+            (
+                "opens_kept",
+                "open-by",
+                "  opens_.erase(id);\n",
+                "",
+            ),
+        ],
+    ),
+    "suspect": (
+        "kSuspect",
+        [
+            (
+                "files_before_lost",
+                "suspect",
+                "  suspects_[directory].files.insert(files.begin(), " +
+                "files.end());\n",
+                "  suspects_[directory].files = {files.begin(), " +
+                "files.end()};\n",
+            ),
+        ],
+    ),
+    "found_clients_name": (
+        "kFoundClientsName",
+        [
+            (
+                "no_name_told",
+                "clients-name",
+                "  return {suspected->second.names.begin(), " +
+                "suspected->second.names.end()};\n",
+                "  return {};\n",
+            ),
+        ],
+    ),
+    "end_suspicion": (
+        "kEndSuspicion",
+        [
+            (
+                "no_file_told",
+                "ended",
+                "  absl::btree_set<int64_t> files = " +
+                "std::move(suspected->second.files);\n",
+                "  absl::btree_set<int64_t> files;\n",
+            ),
+            (
+                "still_suspect",
+                "suspect",
+                "  suspects_.erase(suspected);\n",
+                "",
+            ),
+        ],
+    ),
+    "add_late": (
+        "kAddLate",
+        [
+            (
+                "no_longer_of_the_change",
+                "late-changed",
+                "  for (const LateObject &object : objects) {\n" +
+                "    late_.try_emplace(object.object, " +
+                "object).first->second.changed |=\n" +
+                "        object.changed;\n",
+                "  for (const LateObject &object : objects) {\n" +
+                "    late_.insert_or_assign(object.object, object);\n",
+            ),
+            (
+                "added_though_not_noted",
+                "add",
+                "  RETURN_IF_ERROR(notes_.NoteLate(objects, boot_id_));\n",
+                "  notes_.NoteLate(objects, boot_id_).IgnoreError();\n",
+            ),
+        ],
+    ),
+    "note_handle": (
+        "kNoteHandle",
+        [
+            (
+                "another_object",
+                "is-late",
+                "late_ids_[id] = late->second.changed;",
+                "late_ids_[id + 1] = late->second.changed;",
+            ),
+            (
+                "always_of_the_change",
+                "late-name",
+                "late_ids_[id] = late->second.changed;",
+                "late_ids_[id] = true;",
+            ),
+        ],
+    ),
+    "take": (
+        "kTake",
+        [
+            (
+                "not_remembered",
+                "taken",
+                "  unreturned_ = std::move(taken);\n",
+                "",
+            ),
+        ],
+    ),
+    "give_back": (
+        "kGiveBack",
+        [
+            (
+                "still_taken",
+                "taken",
+                "  unreturned_.reset();\n",
+                "",
+            ),
+        ],
+    ),
+}
+
+[
+    call_proof(
+        name = "hidden_memory_" + name,
+        src = "hidden_files.cc",
+        asserts = False,
+        defines = ["STEP=" + step],
+        flags = MOVED_STRINGS_FLAGS,
+        last = MOVED_STRINGS_STUBS,
+        plants = plants,
+        replaced = [
+            "_Znwm",
+            "_ZN4dcfs15HiddenNameNotes4TakeERKNS_9TakenNameE",
+            "_ZN4dcfs15HiddenNameNotes8GiveBackEv",
+            "_ZN4dcfs15HiddenNameNotes8NoteLateENSt3__14spanIKNS_10LateObject" +
+            "ELm18446744073709551615EEENS1_17basic_string_viewIcNS1_11char_tr" +
+            "aitsIcEEEE",
+            SORTED_STRINGS,
+        ],
+        rewrite = ANY_STACK_REWRITE,
+        source = "proof_only/harness_hidden_memory.cc",
+        stop_at_first = True,
+        strategy = "split-dfs",
+        stubs = [":hidden_memory_stubs"],
+        deps = [
+            ":cleared",
+            ":hidden_memory_ghost",
+            ":xattr_context",
+            "//dcfs:hidden_files",
+            "//dcfs:hidden_name_notes",
+            "//dcfs:silly_renames",
+            "@absl//absl/container:btree",
+            "@absl//absl/time",
+            "@bedrock//bedrock:span_of",
+        ],
+    )
+    for name, (step, plants) in HIDDEN_MEMORY.items()
+]
+
 # What hidden_step_stubs.cc defines of dcfs's and bedrock's.
 HIDDEN_STEPS_REPLACED = LOG_STUBS + [
     RUN_AS_CALLER,

@@ -256,11 +256,9 @@ std::vector<HiddenFiles::HiddenName> HiddenFiles::Names() const {
 }
 
 std::vector<int64_t> HiddenFiles::DirectoriesWithTimes() const {
-  std::vector<int64_t> directories;
-  directories.reserve(times_.size());
-  for (const auto &[ino, time] : times_) directories.push_back(time.directory);
-  absl::c_sort(directories);
-  return directories;
+  absl::btree_set<int64_t> directories;
+  for (const auto &[ino, time] : times_) directories.insert(time.directory);
+  return {directories.begin(), directories.end()};
 }
 
 void HiddenFiles::KeepTime(uint64_t ino, int64_t directory,
