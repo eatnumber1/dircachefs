@@ -87,6 +87,15 @@ COPY_TO_USER_EDITS = [
     ),
 ]
 
+# The table of access modes, which crux-llvm would search all of memory for.
+ACCESS_MODE_EDIT = (
+    "include/linux/fs.h",
+    "s/^#define ACC_MODE\\(x\\) .*/#define ACC_MODE(x) " +
+    "(((x) \\& O_ACCMODE) == O_RDONLY ? MAY_READ : " +
+    "((x) \\& O_ACCMODE) == O_WRONLY ? MAY_WRITE : " +
+    "MAY_READ | MAY_WRITE)/",
+)
+
 # From 7.0 on: a guard that is given no lock notes with the number 1, in place
 # of a lock's address, that it holds, and asks whether that is an errno. Any
 # address does.

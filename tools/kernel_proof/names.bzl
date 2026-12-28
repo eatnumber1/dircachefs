@@ -6,6 +6,7 @@ harness_name_calls.cc says what is proved.
 
 load(
     ":kernel_bitcode.bzl",
+    "ACCESS_MODE_EDIT",
     "DESCRIPTOR_EDITS",
     "ERROR_POINTER_EDITS",
     "GUARD_EDIT",
@@ -123,13 +124,7 @@ _EDITS = [
     # the access mode, whose table crux-llvm would search all of memory for;
     # O_SYNC; O_APPEND; and O_NOATIME, which is now looked at only for a caller
     # who may not set it.
-    (
-        "include/linux/fs.h",
-        "s/^#define ACC_MODE\\(x\\) .*/#define ACC_MODE(x) " +
-        "(((x) \\& O_ACCMODE) == O_RDONLY ? MAY_READ : " +
-        "((x) \\& O_ACCMODE) == O_WRONLY ? MAY_WRITE : " +
-        "MAY_READ | MAY_WRITE)/",
-    ),
+    ACCESS_MODE_EDIT,
     (
         "fs/open.c",
         "s/if \\(flags & __O_SYNC\\)/" +

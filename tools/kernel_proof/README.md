@@ -14,9 +14,9 @@ So there are two proofs, which meet at the stand-in and share no module:
   licence.
 
 The stand-ins (`credential_calls.*`, `name_calls.*`, `sync_calls.*`,
-`xattr_calls.*`, `attribute_calls.*` and `stat_calls.*`) are under either
-licence (russ, 2026-12-26: "Let's prove the stand-ins like you suggest,
-dual-license those as GPL and polyform, and then prove dcfs against the
+`xattr_calls.*`, `attribute_calls.*`, `stat_calls.*` and `open_calls.*`) are
+under either licence (russ, 2026-12-26: "Let's prove the stand-ins like you
+suggest, dual-license those as GPL and polyform, and then prove dcfs against the
 stand-ins"). They include nothing else of the repository, and nothing of Abseil,
 so that the first proof has no code that the GPL does not go with.
 
@@ -82,6 +82,12 @@ which flags and masks are refused, and what each part of the caller's
 `struct statx` is. `harness_stat_calls.cc` says what is proved, and `stats.bzl`
 has the runs. No proof of dcfs uses this stand-in yet either.
 
+`openat` of what is there, without `O_CREAT` and `O_TMPFILE`, on the same
+releases. The stand-in says who may open which object with which flags, what
+`fcntl(2)` tells of the descriptor, and what the object's count of writers is
+after. `harness_open_calls.cc` says what is proved, and `opens.bzl` has the
+runs. No proof of dcfs uses this stand-in yet either.
+
 ## How the kernel's code is read
 
 `kernel_bitcode.bzl` unpacks the kernel.org release, lays LKL's architecture
@@ -110,11 +116,16 @@ check for a file that is swapped to.
 `statx` (`stats.bzl`, `stat_glue.c`) ends at the walk to a path, a block
 device's own part and the file system, which may refuse.
 
+`openat` (`opens.bzl`, `open_glue.c`) walks through the kernel's own code to an
+object that is always found, and through its check of the permission bits. It
+ends at the mount, the truncation and the file system, which may refuse. Its
+options for crux-llvm are in `hash_consing.conf`.
+
 The calls that write out (`syncs.bzl`, `sync_glue.c`) end at the writing of a
 file's pages, of an inode and of the disk: each such step may fail with any
 error.
 
-For these four crux-llvm joins the paths again after each branch
+For these five crux-llvm joins the paths again after each branch
 (`--path-strategy=always-merge`). For the calls that write out, a condition of
 the harness that is a branch costs more than the whole call, so it has none.
 
@@ -125,9 +136,10 @@ not. The memory that the allocator gives holds any bytes.
 ## Adding a call
 
 1. Add its source to `CREDENTIAL_SOURCES` in `kernel_bitcode.bzl` or to
-   `_SOURCES` in `names.bzl`, `syncs.bzl`, `xattrs.bzl`, `attributes.bzl` or
-   `stats.bzl`, and its entry to the glue. A name that the link does not find is
-   one that the proof reaches and nobody defines: crux-llvm says which.
+   `_SOURCES` in `names.bzl`, `syncs.bzl`, `xattrs.bzl`, `attributes.bzl`,
+   `stats.bzl` or `opens.bzl`, and its entry to the glue. A name that the link
+   does not find is one that the proof reaches and nobody defines: crux-llvm
+   says which.
 2. Write the stand-in, with the kernel's function named above it, add the call
    to the harness, and plant a break of each of its rules in `BUILD.bazel`.
 3. Use the stand-in in a proof of dcfs through a stub of the C library's
