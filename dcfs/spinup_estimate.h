@@ -34,7 +34,6 @@ class SpinupEstimate {
     int64_t spinups = 0;
     absl::Duration asleep;
 
-    friend bool operator==(const Disks &, const Disks &) = default;
     template <typename Sink>
     friend void AbslStringify(Sink &sink, const Disks &disks) {
       absl::Format(&sink, "%d spin-ups, %v asleep", disks.spinups,
@@ -48,8 +47,6 @@ class SpinupEstimate {
     // The quiet times left out, awake in both histories: the disks were used
     // in each, at a time that is not known.
     int64_t left_out = 0;
-
-    friend bool operator==(const Row &, const Row &) = default;
   };
   using Rows = std::array<Row, kSpindownTimes.size()>;
 

@@ -10,7 +10,6 @@
 #include <string>
 
 #include "absl/strings/str_replace.h"
-#include "dcfs/file_handle.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -45,6 +44,8 @@ TEST(HiddenNameTest, TheNameOfAKeyAFileAndANumberIsFixed) {
             ".dcfs-removed-0000000000001234-fedcba9876543210-26b474e729effaef");
 }
 
+// That no other file has the name is proved
+// (tools/parser_proof/proof_only/harness_hidden_names.cc).
 TEST(HiddenNameTest, ANameIsOfItsKeyAndItsFileAlone) {
   std::string name = MakeHiddenName(kKey, File(), kRandom);
   EXPECT_TRUE(IsHiddenName(kKey, name, File()));
@@ -56,41 +57,6 @@ TEST(HiddenNameTest, ANameIsOfItsKeyAndItsFileAlone) {
   HiddenNameKey other_key = kKey;
   ++other_key.bytes[0];
   EXPECT_FALSE(IsHiddenName(other_key, name, File()));
-}
-
-// A copy that a restore made under the old name, and which the server gave the
-// inode number of the file that went.
-TEST(HiddenNameTest, AnotherFileWithTheSameNumberDoesNotFit) {
-  std::string name = MakeHiddenName(kKey, File(), kRandom);
-  HiddenNameFile other = File();
-  ++other.handle.bytes.back();
-  EXPECT_FALSE(IsHiddenName(kKey, name, other));
-  other = File();
-  ++other.handle.handle_type;
-  EXPECT_FALSE(IsHiddenName(kKey, name, other));
-}
-
-// A copy of the tree by hard links, cp -al on the server, has the name of a
-// leftover with the leftover's file.
-TEST(HiddenNameTest, TheSameFileInAnotherDirectoryDoesNotFit) {
-  std::string name = MakeHiddenName(kKey, File(), kRandom);
-  HiddenNameFile other = File();
-  ++other.directory.bytes.back();
-  EXPECT_FALSE(IsHiddenName(kKey, name, other));
-  other = File();
-  ++other.directory.handle_type;
-  EXPECT_FALSE(IsHiddenName(kKey, name, other));
-}
-
-// The handles have no fixed length: a byte is of one of them.
-TEST(HiddenNameTest, AByteOfOneHandleIsNoneOfTheOther) {
-  // Without their lengths the two would be the same row of zeros.
-  HiddenNameFile file = {
-      .ino = kIno, .handle = {.bytes = {0}}, .directory = {}};
-  HiddenNameFile other = {
-      .ino = kIno, .handle = {}, .directory = {.bytes = {0}}};
-  EXPECT_NE(MakeHiddenName(kKey, file, kRandom),
-            MakeHiddenName(kKey, other, kRandom));
 }
 
 // A file that a program gave such a name is that program's.

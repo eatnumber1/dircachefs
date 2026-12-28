@@ -1,178 +1,213 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// The two histories as dcfs/spinup_estimate.h tells them, each kept here for
+// one spin-down time in whole seconds: at the start, and after one event more,
+// from whatever the events before it left. So after any number of them, as long
+// as their times and the sleep stay in the ranges of AnySecond and kMostAsleep.
 #include "dcfs/spinup_estimate.h"
 
+#include <algorithm>
+#include <array>
+#include <bit>
+#include <cstddef>
 #include <cstdint>
-#include <string>
-#include <string_view>
-#include <vector>
 
-#include "absl/strings/str_cat.h"
+#include "absl/base/nullability.h"
 #include "absl/time/time.h"
-#include "gmock/gmock.h"
-#include "gtest/gtest.h"
+#include "bedrock/proof/proved_test.h"
+#include "gtest/gtest.h"  // NOLINT(misc-include-cleaner): not in the proof
 
 namespace dcfs {
 namespace {
 
-using ::testing::AllOf;
-using ::testing::Each;
-using ::testing::Field;
+constexpr int64_t kStart = 1'800'000'000;
 
-constexpr absl::Duration kTwentyMinutes = kSpindownTimes[2];
+// Disks that spin down after `spindown` seconds.
+struct Told {
+  int64_t spindown = 0;
+  int64_t awake_until = kStart;
+  int64_t spinups = 0;
+  int64_t asleep = 0;
 
-// "1h30m".
-absl::Duration For(std::string_view time) {
-  absl::Duration duration;
-  EXPECT_TRUE(absl::ParseDuration(time, &duration)) << time;
-  return duration;
-}
-
-// "10:05", of one day.
-absl::Time At(std::string_view time) {
-  absl::Time at;
-  std::string error;
-  EXPECT_TRUE(absl::ParseTime("%Y-%m-%d %H:%M",
-                              absl::StrCat("2027-01-15 ", time), &at, &error))
-      << error;
-  return at;
-}
-
-// The disks did I/O at `at` and dcfs saw when.
-void Use(SpinupEstimate &estimate, absl::Time at) {
-  estimate.DisksUsed(at, at);
-}
-
-SpinupEstimate::Row RowOf(const SpinupEstimate &estimate,
-                          absl::Duration spindown, absl::Time now) {
-  for (const SpinupEstimate::Row &row : estimate.Report(now)) {
-    if (row.spindown == spindown) return row;
+  // Asleep until `now`, if they are.
+  int64_t Asleep(int64_t now) const {
+    int64_t quiet = now - awake_until;
+    return quiet > spindown ? quiet - spindown : 0;
   }
-  ADD_FAILURE() << "no row for " << spindown;
-  return {};
-}
-
-SpinupEstimate::Disks Disks(int64_t spinups, absl::Duration asleep) {
-  return {.spinups = spinups, .asleep = asleep};
-}
-
-// Listings from the cache at 10:00, 10:05 and 10:50, and a film at 11:00:
-// without dcfs the first and the third listing spin the disks up, with it the
-// film alone does.
-TEST(SpinupEstimateTest, RequestsCloseTogetherAreOneSpinup) {
-  SpinupEstimate estimate(At("08:00"));
-  estimate.AnsweredFromCache(At("10:00"));
-  estimate.AnsweredFromCache(At("10:05"));
-  estimate.AnsweredFromCache(At("10:50"));
-  Use(estimate, At("11:00"));
-  SpinupEstimate::Row row = RowOf(estimate, kTwentyMinutes, At("11:00"));
-  // Asleep from 8:20 to 10:00 and from 10:25 to 10:50; and from 8:20 to 11:00.
-  EXPECT_EQ(row.without_dcfs, Disks(2, For("125m")));
-  EXPECT_EQ(row.with_dcfs, Disks(1, For("160m")));
-  EXPECT_EQ(row.left_out, 0);
-}
-
-// Two films with listings between them: without dcfs the disks never sleep,
-// with it they do, which costs a spin-up more.
-TEST(SpinupEstimateTest, SleepBetweenTwoUsesCostsASpinup) {
-  SpinupEstimate estimate(At("09:50"));
-  Use(estimate, At("10:00"));
-  estimate.AnsweredFromCache(At("10:15"));
-  estimate.AnsweredFromCache(At("10:30"));
-  Use(estimate, At("10:45"));
-  SpinupEstimate::Row row = RowOf(estimate, kTwentyMinutes, At("10:45"));
-  EXPECT_EQ(row.without_dcfs, Disks(0, absl::ZeroDuration()));
-  EXPECT_EQ(row.with_dcfs, Disks(1, For("25m")));
-}
-
-// A quiet time as long as the spin-down time is none longer than it: awake.
-TEST(SpinupEstimateTest, TheDisksSleepOnlyAfterTheSpindownTime) {
-  SpinupEstimate estimate(At("10:00"));
-  Use(estimate, At("10:20"));
-  EXPECT_EQ(RowOf(estimate, kTwentyMinutes, At("10:20")).with_dcfs,
-            Disks(0, absl::ZeroDuration()));
-  Use(estimate, At("10:41"));
-  EXPECT_EQ(RowOf(estimate, kTwentyMinutes, At("10:41")).with_dcfs,
-            Disks(1, For("1m")));
-}
-
-// Every spin-down time has its row, in order, each with its own count.
-TEST(SpinupEstimateTest, EachSpindownTimeIsCountedApart) {
-  SpinupEstimate estimate(At("10:00"));
-  Use(estimate, At("10:25"));
-  std::vector<absl::Duration> times;
-  std::vector<int64_t> spinups;
-  for (const SpinupEstimate::Row &row : estimate.Report(At("10:25"))) {
-    times.push_back(row.spindown);
-    spinups.push_back(row.with_dcfs.spinups);
+  void Use(int64_t at) {
+    int64_t slept = Asleep(at);
+    if (slept > 0) ++spinups;
+    asleep += slept;
+    awake_until = at;
   }
-  EXPECT_THAT(times, testing::ElementsAreArray(kSpindownTimes));
-  EXPECT_THAT(spinups, testing::ElementsAre(1, 1, 1, 0, 0));
+};
+
+// Any second of the two hours before the start (a clock that is set back) and
+// the two after it: more than twice the longest spin-down time.
+int64_t AnySecond(const void *absl_nonnull name) {
+  constexpr uint32_t kEachWay = 8192;
+  return kStart - kEachWay + Any32UpTo(name, (2 * kEachWay) - 1);
 }
 
-// I/O at an unknown time of a long quiet time (a film that plays from an open
-// file, another program): awake all of it in both histories, and said.
-TEST(SpinupEstimateTest, UseAtAnUnknownTimeIsLeftOut) {
-  SpinupEstimate estimate(At("10:00"));
-  estimate.DisksUsed(At("10:00"), At("13:00"));
-  SpinupEstimate::Row row = RowOf(estimate, kTwentyMinutes, At("13:00"));
-  EXPECT_EQ(row.without_dcfs, Disks(0, absl::ZeroDuration()));
-  EXPECT_EQ(row.with_dcfs, Disks(0, absl::ZeroDuration()));
-  EXPECT_EQ(row.left_out, 1);
-  // The disks were awake until then.
-  Use(estimate, At("13:15"));
-  EXPECT_EQ(RowOf(estimate, kTwentyMinutes, At("13:15")).with_dcfs.spinups, 0);
+struct Event {
+  bool cache;
+  int64_t quiet_until;
+  int64_t at;
+};
+struct TwoHistories {
+  Told without_dcfs;
+  Told with_dcfs;
+  int64_t left_out = 0;
+
+  void Happens(const Event &event) {
+    if (event.cache) {
+      without_dcfs.Use(event.at);
+      // The clock was set back: no sleep, and the time goes on from there.
+      with_dcfs.awake_until = std::min(with_dcfs.awake_until, event.at);
+      return;
+    }
+    // The use came at a time between, which is not known.
+    int64_t from = with_dcfs.Asleep(event.quiet_until) > 0
+                       ? event.quiet_until
+                       : with_dcfs.awake_until;
+    if (event.at - from > with_dcfs.spindown) ++left_out;
+    without_dcfs.Use(event.quiet_until);
+    with_dcfs.Use(event.quiet_until);
+    without_dcfs.awake_until = event.at;
+    with_dcfs.awake_until = event.at;
+  }
+};
+
+bool Same(const SpinupEstimate::Disks &disks, const Told &told, int64_t now) {
+  return disks.spinups == told.spinups &&
+         disks.asleep == absl::Seconds(told.asleep + told.Asleep(now));
 }
 
-// The disks were seen quiet for hours first: the use after that is a spin-up
-// whenever it came, and only the time after the last look is left out.
-TEST(SpinupEstimateTest, QuietSeenBeforeAnUnknownUseCounts) {
-  SpinupEstimate estimate(At("10:00"));
-  estimate.DisksUsed(At("14:00"), At("14:10"));
-  SpinupEstimate::Row row = RowOf(estimate, kTwentyMinutes, At("14:10"));
-  EXPECT_EQ(row.with_dcfs, Disks(1, For("220m")));
-  EXPECT_EQ(row.without_dcfs, row.with_dcfs);
-  EXPECT_EQ(row.left_out, 0);
+// What an estimate holds, for one that starts in any state that a sequence of
+// events can leave: SpinupEstimate's own members, in their order.
+struct HistoryState {
+  absl::Time last_use;
+  std::array<SpinupEstimate::Disks, kSpindownTimes.size()> disks = {};
+};
+struct EstimateState {
+  HistoryState without_dcfs;
+  HistoryState with_dcfs;
+  std::array<int64_t, kSpindownTimes.size()> left_out = {};
+};
+
+SpinupEstimate::Disks DisksOf(const Told &told) {
+  return {.spinups = told.spinups, .asleep = absl::Seconds(told.asleep)};
 }
 
-// A sleep that has not ended counts as sleep and as no spin-up; and asking
-// changes nothing.
-TEST(SpinupEstimateTest, ASleepThatLastsIsReported) {
-  SpinupEstimate estimate(At("10:00"));
-  estimate.AnsweredFromCache(At("11:00"));
-  for (int asked = 0; asked < 2; ++asked) {
-    SpinupEstimate::Row row = RowOf(estimate, kTwentyMinutes, At("12:00"));
-    EXPECT_EQ(row.without_dcfs, Disks(1, For("80m")));
-    EXPECT_EQ(row.with_dcfs, Disks(0, For("100m")));
+// `told` in the row `which`, and `others` in every other.
+HistoryState StateOf(const Told &told, const Told &others, size_t which) {
+  HistoryState state = {.last_use = absl::FromUnixSeconds(told.awake_until)};
+  state.disks.fill(DisksOf(others));
+  state.disks[which] = DisksOf(told);
+  return state;
+}
+
+SpinupEstimate EstimateOf(const TwoHistories &told, const TwoHistories &others,
+                          size_t which) {
+  EstimateState state = {
+      .without_dcfs = StateOf(told.without_dcfs, others.without_dcfs, which),
+      .with_dcfs = StateOf(told.with_dcfs, others.with_dcfs, which)};
+  state.left_out.fill(others.left_out);
+  state.left_out[which] = told.left_out;
+  return std::bit_cast<SpinupEstimate>(state);
+}
+
+PROVED_TEST(SpinupEstimateTest, TheDisksAreAwakeAtTheStart) {
+  int64_t now = AnySecond("now");
+  SpinupEstimate estimate(absl::FromUnixSeconds(kStart));
+  SpinupEstimate::Rows rows = estimate.Report(absl::FromUnixSeconds(now));
+  for (size_t which = 0; which < kSpindownTimes.size(); ++which) {
+    const SpinupEstimate::Row &row = rows[which];
+    Told awake = {.spindown = absl::ToInt64Seconds(kSpindownTimes[which])};
+    EXPECT_EQ(row.spindown, kSpindownTimes[which]);
+    EXPECT_TRUE(Same(row.without_dcfs, awake, now));
+    EXPECT_TRUE(Same(row.with_dcfs, awake, now));
+    EXPECT_EQ(row.left_out, 0);
+    SOMETIMES(row.with_dcfs.asleep > absl::ZeroDuration());
   }
 }
 
-// A clock set back makes no sleep and no spin-up, and the counts go on from
-// the new time.
-TEST(SpinupEstimateTest, AClockSetBackCountsNothing) {
-  SpinupEstimate estimate(At("10:00"));
-  Use(estimate, At("07:00"));
-  EXPECT_THAT(estimate.Report(At("06:00")),
-              Each(AllOf(Field(&SpinupEstimate::Row::without_dcfs,
-                               Disks(0, absl::ZeroDuration())),
-                         Field(&SpinupEstimate::Row::with_dcfs,
-                               Disks(0, absl::ZeroDuration())),
-                         Field(&SpinupEstimate::Row::left_out, 0))));
-  Use(estimate, At("07:30"));
-  EXPECT_EQ(RowOf(estimate, kTwentyMinutes, At("07:30")).with_dcfs,
-            Disks(1, For("10m")));
+// The rows of the report, as the tests below name them.
+enum class Which : uint8_t { kFive, kTen, kTwenty, kThirty, kSixty };
+constexpr std::array kNamed = {absl::Minutes(5), absl::Minutes(10),
+                               absl::Minutes(20), absl::Minutes(30),
+                               absl::Minutes(60)};
+static_assert(kNamed == kSpindownTimes);
+
+// The row of one spin-down time: crux ends on no proof of all of them together.
+template <Which kWhich>
+void AnEventCountsAsTold() {
+  constexpr auto kRow = static_cast<size_t>(kWhich);
+  constexpr uint32_t kMostAsleep = 1U << 20;
+  TwoHistories before = {
+      .without_dcfs = {.awake_until = AnySecond("without's last use"),
+                       .spinups = Any32("without's spin-ups"),
+                       .asleep = Any32UpTo("without's sleep", kMostAsleep)},
+      .with_dcfs = {.awake_until = AnySecond("with's last use"),
+                    .spinups = Any32("with's spin-ups"),
+                    .asleep = Any32UpTo("with's sleep", kMostAsleep)},
+      .left_out = Any32("left out")};
+  // What the other rows have, which is none of this one's: parts of two words,
+  // as a PROVED_TEST may ask for thirteen values.
+  uint64_t spinups = Any64("spin-ups elsewhere");
+  uint64_t rest = Any64("sleep and left out elsewhere");
+  constexpr int kHalf = 32;
+  constexpr int kSleepBits = std::bit_width(kMostAsleep - 1);
+  TwoHistories others = {
+      .without_dcfs = {.spinups = static_cast<uint32_t>(spinups),
+                       .asleep = static_cast<int64_t>(rest % kMostAsleep)},
+      .with_dcfs = {.spinups = static_cast<int64_t>(spinups >> kHalf),
+                    .asleep = static_cast<int64_t>((rest >> kSleepBits) %
+                                                   kMostAsleep)},
+      .left_out = static_cast<int64_t>(rest >> (2 * kSleepBits))};
+  SpinupEstimate estimate = EstimateOf(before, others, kRow);
+  Event event = {.cache = Either("cache"),
+                 .quiet_until = AnySecond("quiet until"),
+                 .at = AnySecond("at")};
+  absl::Time at = absl::FromUnixSeconds(event.at);
+  if (event.cache) {
+    estimate.AnsweredFromCache(at);
+  } else {
+    estimate.DisksUsed(absl::FromUnixSeconds(event.quiet_until), at);
+  }
+  int64_t now = AnySecond("now");
+  SpinupEstimate::Rows rows = estimate.Report(absl::FromUnixSeconds(now));
+  TwoHistories told = before;
+  told.without_dcfs.spindown = absl::ToInt64Seconds(kSpindownTimes[kRow]);
+  told.with_dcfs.spindown = told.without_dcfs.spindown;
+  told.Happens(event);
+  const SpinupEstimate::Row &row = rows[kRow];
+  EXPECT_TRUE(Same(row.without_dcfs, told.without_dcfs, now));
+  EXPECT_TRUE(Same(row.with_dcfs, told.with_dcfs, now));
+  EXPECT_EQ(row.left_out, told.left_out);
+  SOMETIMES(row.left_out > before.left_out);
 }
 
-TEST(SpinupEstimateTest, OtherCountsAreNotEqual) {
-  EXPECT_NE(Disks(1, For("5m")), Disks(2, For("5m")));
+PROVED_TEST(SpinupEstimateTest, AnEventCountsForDisksThatStopAfterFiveMinutes) {
+  AnEventCountsAsTold<Which::kFive>();
 }
 
-// With no use of the disks since: neither history has slept longer.
-TEST(SpinupEstimateTest, ACacheAnswerAfterAClockSetBackMovesBoth) {
-  SpinupEstimate estimate(At("10:00"));
-  estimate.AnsweredFromCache(At("07:00"));
-  SpinupEstimate::Row row = RowOf(estimate, kTwentyMinutes, At("08:00"));
-  EXPECT_EQ(row.without_dcfs, Disks(0, For("40m")));
-  EXPECT_EQ(row.with_dcfs, row.without_dcfs);
+PROVED_TEST(SpinupEstimateTest, AnEventCountsForDisksThatStopAfterTenMinutes) {
+  AnEventCountsAsTold<Which::kTen>();
+}
+
+PROVED_TEST(SpinupEstimateTest,
+            AnEventCountsForDisksThatStopAfterTwentyMinutes) {
+  AnEventCountsAsTold<Which::kTwenty>();
+}
+
+PROVED_TEST(SpinupEstimateTest,
+            AnEventCountsForDisksThatStopAfterThirtyMinutes) {
+  AnEventCountsAsTold<Which::kThirty>();
+}
+
+PROVED_TEST(SpinupEstimateTest,
+            AnEventCountsForDisksThatStopAfterSixtyMinutes) {
+  AnEventCountsAsTold<Which::kSixty>();
 }
 
 }  // namespace

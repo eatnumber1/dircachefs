@@ -17,6 +17,13 @@ load("@bedrock//bedrock/proof:verdict_test.bzl", "plant_source", "verdict_test")
 load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test")
 load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
 
+# What gives an error its text, which status.cc calls itself: `not_inlined` of a
+# proof that links error_text_stubs. (replaced_names.txt has it.)
+ERROR_TEXT_NOT_INLINED = [
+    "_ZN4absl12lts_202608176Status21MakeRepFromStringViewEmNSt3__117basic_" +
+    "string_viewIcNS2_11char_traitsIcEEEENS2_15source_locationE",
+]
+
 def _kept(what):
     # crux prints its whole memory for each such find (crux_run's `keep`).
     return what if what in ["memory", "memory-store"] else None
@@ -139,7 +146,7 @@ def call_proof(
     `stubs` are the libraries linked over dcfs's beside io_stubs, and `replaced`
     the symbols that those define. `last` are the ones that replace a stub of
     stubs.cc or io_stubs.cc. `not_inlined` are those of `replaced` that dcfs's
-    own file calls (bitcode.bzl). `config` is crux_run's and `rewrite`
+    own file calls (bitcode.bzl), or ERROR_TEXT_NOT_INLINED. `config` is crux_run's and `rewrite`
     crux_module's (crux.bzl); `flags` are more of the compiler's (bitcode.bzl).
     `deps` are what `source` needs beside what every
     one does.
@@ -160,7 +167,7 @@ def call_proof(
     """
     for function in not_inlined:
         # A misspelt one is ignored by clang; replaced_names checks `replaced`.
-        if function not in replaced:
+        if function not in replaced + ERROR_TEXT_NOT_INLINED:
             fail("%s: %s is in not_inlined, not in replaced" % (name, function))
     if test and not sometimes:
         fail("no `sometimes`: nothing says that the checks are reached")

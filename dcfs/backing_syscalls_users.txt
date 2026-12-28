@@ -62,7 +62,6 @@ bedrock+//bedrock:fusectl
 //dcfs:cache_failure_test
 # the mark beside the cache database (row F3122): made, removed and looked for with *at calls on the same directory, held from startup
 //dcfs:cache_mark
-//dcfs:cache_mark_test_bin
 
 # testonly code and benchmark driver (trace file, invariant-violation console line, fault wraps, test fixtures)
 //dcfs/testonly:backing_fixture

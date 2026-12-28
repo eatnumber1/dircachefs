@@ -6,168 +6,141 @@
 
 #include <cstdint>
 #include <string_view>
-#include <vector>
 
+#include "absl/base/nullability.h"
 #include "absl/status/status.h"
-#include "absl/status/status_matchers.h"
-#include "absl/strings/str_cat.h"
-#include "gmock/gmock.h"
-#include "gtest/gtest.h"
+#include "absl/status/statusor.h"
+#include "bedrock/proof/proved_test.h"
+#include "gtest/gtest.h"  // NOLINT(misc-include-cleaner): not in the proof
 
 namespace dcfs {
 namespace {
 
-using ::absl_testing::IsOkAndHolds;
-using ::absl_testing::StatusIs;
-using ::testing::AllOf;
-using ::testing::Field;
-using ::testing::HasSubstr;
-
-// A mount whose f_flag has the three flags `flags` names, and some other
-// flags of statvfs that are no business of the mirror.
-struct statvfs StatvfsOf(const MountFlags &flags, bool others) {
+// The dcfs mount has the backing mount's three flags, set or not, and no other
+// flag of f_flag changes them.
+PROVED_TEST(MountFlagsTest, TheFlagsAreTheBackingMounts) {
   struct statvfs vfs = {};
-  if (flags.nosuid) vfs.f_flag |= ST_NOSUID;
-  if (flags.nodev) vfs.f_flag |= ST_NODEV;
-  if (flags.noexec) vfs.f_flag |= ST_NOEXEC;
-  if (others) vfs.f_flag |= ST_RDONLY | ST_NOATIME | ST_RELATIME;
-  return vfs;
-}
-
-// Matches the MountFlags with the three flags `expected` names.
-auto SameFlags(const MountFlags &expected) {
-  return AllOf(Field("nosuid", &MountFlags::nosuid, expected.nosuid),
-               Field("nodev", &MountFlags::nodev, expected.nodev),
-               Field("noexec", &MountFlags::noexec, expected.noexec));
-}
-
-// Whether `actual` has the three flags `expected` names.
-void ExpectFlags(const MountFlags &actual, const MountFlags &expected) {
-  EXPECT_EQ(actual.nosuid, expected.nosuid);
-  EXPECT_EQ(actual.nodev, expected.nodev);
-  EXPECT_EQ(actual.noexec, expected.noexec);
-}
-
-// The dcfs mount has the backing mount's three flags, set or not, for all
-// eight combinations, and no other flag of f_flag changes them.
-TEST(MountFlagsTest, TheFlagsAreTheBackingMounts) {
-  for (bool nosuid : {false, true}) {
-    for (bool nodev : {false, true}) {
-      for (bool noexec : {false, true}) {
-        MountFlags flags = {.nosuid = nosuid, .nodev = nodev, .noexec = noexec};
-        ExpectFlags(MountFlagsOf(StatvfsOf(flags, false)), flags);
-        ExpectFlags(MountFlagsOf(StatvfsOf(flags, true)), flags);
-      }
-    }
-  }
+  vfs.f_flag = Any64("f_flag");
+  MountFlags flags = MountFlagsOf(vfs);
+  EXPECT_EQ(flags.nosuid, (vfs.f_flag & ST_NOSUID) != 0);
+  EXPECT_EQ(flags.nodev, (vfs.f_flag & ST_NODEV) != 0);
+  EXPECT_EQ(flags.noexec, (vfs.f_flag & ST_NOEXEC) != 0);
+  SOMETIMES(flags.nosuid);
+  SOMETIMES(!flags.nosuid);
 }
 
 // Each flag, and read-only, is its own bit of the mount call's word, and
 // nothing else is set: no flag is forced on (libfuse's start at nosuid,nodev
 // is gone with it).
-// The eight combinations of the three flags.
-std::vector<MountFlags> EveryCombination() {
-  std::vector<MountFlags> all;
-  for (bool nosuid : {false, true}) {
-    for (bool nodev : {false, true}) {
-      for (bool noexec : {false, true}) {
-        all.push_back({.nosuid = nosuid, .nodev = nodev, .noexec = noexec});
-      }
-    }
-  }
-  return all;
+PROVED_TEST(MountFlagsTest, TheWordHasEachFlagAndNothingElse) {
+  MountFlags flags = {.nosuid = Either("nosuid"),
+                      .nodev = Either("nodev"),
+                      .noexec = Either("noexec")};
+  bool read_only = Either("read_only");
+  uint64_t word = MountFlagWord(flags, read_only);
+  EXPECT_EQ((word & MS_RDONLY) != 0, read_only);
+  EXPECT_EQ((word & MS_NOSUID) != 0, flags.nosuid);
+  EXPECT_EQ((word & MS_NODEV) != 0, flags.nodev);
+  EXPECT_EQ((word & MS_NOEXEC) != 0, flags.noexec);
+  constexpr uint64_t kAll = MS_RDONLY | MS_NOSUID | MS_NODEV | MS_NOEXEC;
+  EXPECT_EQ(word & ~kAll, 0);
+  SOMETIMES(word == 0);
+  SOMETIMES(word == kAll);
 }
 
-// The word of `flags` and `read_only`, bit by bit.
-uint64_t ExpectedWord(const MountFlags &flags, bool read_only) {
-  uint64_t word = 0;
-  if (read_only) word |= MS_RDONLY;
-  if (flags.nosuid) word |= MS_NOSUID;
-  if (flags.nodev) word |= MS_NODEV;
-  if (flags.noexec) word |= MS_NOEXEC;
-  return word;
+FlagRequest AnyRequest(const void *absl_nonnull name) {
+  return static_cast<FlagRequest>(
+      Any32UpTo(name, static_cast<uint32_t>(FlagRequest::kLooser)));
 }
 
-TEST(MountFlagsTest, EachFlagIsItsBitOfTheMountCall) {
-  for (bool read_only : {false, true}) {
-    for (const MountFlags &flags : EveryCombination()) {
-      EXPECT_EQ(MountFlagWord(flags, read_only), ExpectedWord(flags, read_only))
-          << read_only << flags.nosuid << flags.nodev << flags.noexec;
-    }
-  }
-}
-
-// One flag of the table: how to reach it in a MountFlags and in a request,
-// and the looser option's name.
-struct FlagColumn {
-  bool MountFlags::*flag;
-  FlagRequest MountFlagRequest::*request;
-  std::string_view looser;
+struct Asked {
+  MountFlags backing;
+  MountFlagRequest request;
 };
+Asked AnyAsked() {
+  return {.backing = {.nosuid = Either("backing nosuid"),
+                      .nodev = Either("backing nodev"),
+                      .noexec = Either("backing noexec")},
+          .request = {.nosuid = AnyRequest("request nosuid"),
+                      .nodev = AnyRequest("request nodev"),
+                      .noexec = AnyRequest("request noexec")}};
+}
 
-constexpr FlagColumn kColumns[] = {
-    {.flag = &MountFlags::nosuid,
-     .request = &MountFlagRequest::nosuid,
-     .looser = "suid"},
-    {.flag = &MountFlags::nodev,
-     .request = &MountFlagRequest::nodev,
-     .looser = "dev"},
-    {.flag = &MountFlags::noexec,
-     .request = &MountFlagRequest::noexec,
-     .looser = "exec"},
-};
+// Whether a flag is asked to be looser than the backing's.
+bool Refused(bool backing_has, FlagRequest request) {
+  return backing_has && request == FlagRequest::kLooser;
+}
 
 // Per flag, the backing's flag against the request (russ, 2026-12-21: "the
 // mount helper may apply mount's generic flags to make our mount stricter,
 // yes."): nothing asked gives the backing's; the stricter one sets it
 // whatever the backing has; the looser one cannot loosen, and where the
-// backing has the flag it is refused by the option's name. Each flag on its
-// own: the others stay as the backing has them.
-TEST(ApplyRequestTest, EachFlagAgainstTheBackings) {
-  for (const FlagColumn &column : kColumns) {
-    for (bool backing_has : {false, true}) {
-      MountFlags backing;
-      backing.*column.flag = backing_has;
-      MountFlagRequest unasked;
-      EXPECT_THAT(ApplyRequest(backing, unasked),
-                  IsOkAndHolds(SameFlags(backing)))
-          << column.looser << backing_has;
-
-      MountFlagRequest stricter;
-      stricter.*column.request = FlagRequest::kStricter;
-      MountFlags set = backing;
-      set.*column.flag = true;
-      EXPECT_THAT(ApplyRequest(backing, stricter), IsOkAndHolds(SameFlags(set)))
-          << column.looser << backing_has;
-
-      MountFlagRequest looser;
-      looser.*column.request = FlagRequest::kLooser;
-      if (backing_has) {
-        EXPECT_THAT(
-            ApplyRequest(backing, looser),
-            StatusIs(
-                absl::StatusCode::kInvalidArgument,
-                AllOf(HasSubstr(absl::StrCat(column.looser, " is refused")),
-                      HasSubstr("no looser than the backing"))))
-            << column.looser;
-      } else {
-        EXPECT_THAT(ApplyRequest(backing, looser),
-                    IsOkAndHolds(SameFlags(backing)))
-            << column.looser;
-      }
-    }
+// backing has the flag it is refused. Each flag on its own.
+PROVED_TEST(ApplyRequestTest, EachFlagIsTheBackingsOrTheStricterOneAsked) {
+  Asked asked = AnyAsked();
+  const auto &[backing, request] = asked;
+  absl::StatusOr<MountFlags> applied = ApplyRequest(backing, request);
+  bool refused = Refused(backing.nosuid, request.nosuid) ||
+                 Refused(backing.nodev, request.nodev) ||
+                 Refused(backing.noexec, request.noexec);
+  EXPECT_EQ(applied.ok(), !refused);
+  SOMETIMES(applied.ok());
+  SOMETIMES(!applied.ok());
+  if (!applied.ok()) {
+    EXPECT_TRUE(absl::IsInvalidArgument(applied.status()));
+    return;
   }
+  constexpr FlagRequest kStricter = FlagRequest::kStricter;
+  EXPECT_EQ(applied->nosuid, backing.nosuid || request.nosuid == kStricter);
+  EXPECT_EQ(applied->nodev, backing.nodev || request.nodev == kStricter);
+  EXPECT_EQ(applied->noexec, backing.noexec || request.noexec == kStricter);
 }
 
-// The three flags together: each is the backing's or the request's.
-TEST(ApplyRequestTest, TheFlagsAreIndependent) {
-  MountFlags backing = {.nosuid = true, .nodev = false, .noexec = false};
-  MountFlagRequest request = {.nosuid = FlagRequest::kUnasked,
-                              .nodev = FlagRequest::kStricter,
-                              .noexec = FlagRequest::kLooser};
-  EXPECT_THAT(ApplyRequest(backing, request),
-              IsOkAndHolds(SameFlags(
-                  MountFlags{.nosuid = true, .nodev = true, .noexec = false})));
+constexpr std::string_view kSuidRefused =
+    "suid is refused: the backing mount is nosuid, and dcfs mounts no looser "
+    "than the backing";
+constexpr std::string_view kDevRefused =
+    "dev is refused: the backing mount is nodev, and dcfs mounts no looser "
+    "than the backing";
+constexpr std::string_view kExecRefused =
+    "exec is refused: the backing mount is noexec, and dcfs mounts no looser "
+    "than the backing";
+
+// The refusal itself is what is told, so its text alone.
+std::string_view StatusToString(const absl::Status &status) {
+  return status.message();
+}
+
+bool Says(const absl::StatusOr<MountFlags> &applied, std::string_view text) {
+  return !applied.ok() && StatusToString(applied.status()) == text;
+}
+
+// The refusal names the first option that is refused, whatever else is asked.
+// (A looser option before it is of a backing that is loose already.)
+PROVED_TEST(ApplyRequestTest, ARefusalNamesTheOption) {
+  auto [backing, request] = AnyAsked();
+  uint32_t which = Any32UpTo("which", 2);
+  SOMETIMES(which == 2);
+  switch (which) {
+    case 0:
+      backing.nosuid = true;
+      request.nosuid = FlagRequest::kLooser;
+      EXPECT_TRUE(Says(ApplyRequest(backing, request), kSuidRefused));
+      break;
+    case 1:
+      if (request.nosuid == FlagRequest::kLooser) backing.nosuid = false;
+      backing.nodev = true;
+      request.nodev = FlagRequest::kLooser;
+      EXPECT_TRUE(Says(ApplyRequest(backing, request), kDevRefused));
+      break;
+    default:
+      if (request.nosuid == FlagRequest::kLooser) backing.nosuid = false;
+      if (request.nodev == FlagRequest::kLooser) backing.nodev = false;
+      backing.noexec = true;
+      request.noexec = FlagRequest::kLooser;
+      EXPECT_TRUE(Says(ApplyRequest(backing, request), kExecRefused));
+      break;
+  }
 }
 
 }  // namespace
