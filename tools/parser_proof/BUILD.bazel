@@ -8227,6 +8227,7 @@ cc_library(
         "//dcfs:metadata_cache",
         "//dcfs:migrate",
         "//dcfs:sqlite",
+        "@absl//absl/base:nullability",
         "@absl//absl/functional:function_ref",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
@@ -8242,6 +8243,9 @@ FIRST_START_STUBS = [
     "_ZN4dcfs12AskHowToSyncElRKN7bedrock14FileDescriptorERNS_17BackingFilesystemE",
     "_ZN7bedrock14BackingFstatfsERKNS_14FileDescriptorE",
     "_ZN4dcfs14IdentifySourceERKN7bedrock14FileDescriptorE",
+    "_ZN4dcfs18IoctlAllowingOPathILm2148034049EQ17IoctlWithArgumentIXT_EEEEN4a" +
+    "bsl12lts_202608176StatusERKN7bedrock14FileDescriptorENS4_12IoctlRequestIX" +
+    "T_EE8ArgumentE",
     "_ZN4dcfs15EnsureDirectoryERNS_7ContextEl",
     "_ZN4dcfs17GenericWayWarningEl",
     "_ZN4dcfs20BackingFilesystemForElNSt3__117basic_string_viewIcNS0_11char_tra" +
@@ -8328,6 +8332,22 @@ call_proof(
             "  RETURN_IF_ERROR(SyncIfOwed(ctx));\n",
             "  RETURN_IF_ERROR(EnsureDirectory(ctx, kRootInode));\n" +
             "  RETURN_IF_ERROR(SyncIfOwed(ctx));\n",
+        ),
+        (
+            "unkept_names_passed_over",
+            "started-with-unkept-names",
+            "  RETURN_IF_ERROR(RefuseIfNamesCannotBeKept(probe.filesystem, " +
+            "source_fd,\n" +
+            "                                            probe.stx, \"the " +
+            "source directory\"));\n",
+            "",
+        ),
+        (
+            "case_insensitive_passed_over",
+            "started-with-unkept-names",
+            "  if ((flags & FS_CASEFOLD_FL) != 0) return " +
+            "\"case-insensitive\";\n",
+            "",
         ),
     ],
 )
@@ -17382,6 +17402,7 @@ cc_library(
         "@bedrock//bedrock:backing_syscalls",
         "@bedrock//bedrock:syscalls",
         "//dcfs:backing",
+        "//dcfs:backing_filesystem",
         "//dcfs:context",
         "//dcfs:metadata_cache",
         "//dcfs:sqlite",
@@ -17440,6 +17461,9 @@ PARENT_OF_STUBS = [
     "chedAttrERK5statx",
     "_ZN4dcfs15EnsureDirectoryERNS_7ContextEl",
     "_ZN4dcfs15InvalidateInodeERNS_7ContextEl",
+    "_ZN4dcfs18IoctlAllowingOPathILm2148034049EQ17IoctlWithArgumentIXT_E" +
+    "EEEN4absl12lts_202608176StatusERKN7bedrock14FileDescriptorENS4_12Io" +
+    "ctlRequestIXT_EE8ArgumentE",
     "_ZN4dcfs16CheckInterruptedERNS_7ContextENS_17InterruptionPointE",
     "_ZN4dcfs16GetAttrAndHandleERNS_7ContextEl",
     "_ZN4dcfs16MarkAttrsUnknownERNS_7ContextEl",
@@ -17578,6 +17602,20 @@ PARENT_OF_PLANTS = [
         "    RETURN_IF_ERROR(EnsureDirectory(ctx, row.id));\n    found.id " +
         "= row.id;\n",
         "    found.id = row.id;\n",
+    ),
+    (
+        "unkept_names_passed_over",
+        "a-row-of-unkept-names",
+        "  RETURN_IF_ERROR(RefuseIfNamesCannotBeKept(ctx.filesystem, fd, " +
+        "stx, what));\n",
+        "",
+    ),
+    (
+        "case_insensitive_passed_over",
+        "a-row-of-unkept-names",
+        "  if ((flags & FS_CASEFOLD_FL) != 0) return " +
+        "\"case-insensitive\";\n",
+        "",
     ),
 ]
 

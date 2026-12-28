@@ -38,13 +38,13 @@ TEST(BackingFilesystemTest, AFileSystemNotNamedGetsTheGenericAnswers) {
       auto [identity, syncfs_fails_when_stopped, trusted_names,
             empty_subvolume_dir_ino, subvolume_root_ino,
             inode_answers_from_memory, flushes_at_close, has_inode_flags,
-            has_generations, derived_xattrs, two_named_xattrs, xattrs_of_flags,
-            mount_flags_rule_atime, attributes_come_with_names,
-            removal_renames_held_files, nfs4_acls, checks_the_requester,
-            refuses_direct_append, passes_on_a_stale_handle, sync_scheme,
-            syncfs_leaves_commits, handle_format, root_ino,
-            exclusive_create_keeps_times, has_own_choices] =
-          BackingFilesystemFor(f_type, release);
+            has_casefold_directories, has_generations, derived_xattrs,
+            two_named_xattrs, xattrs_of_flags, mount_flags_rule_atime,
+            attributes_come_with_names, removal_renames_held_files, nfs4_acls,
+            checks_the_requester, refuses_direct_append,
+            passes_on_a_stale_handle, sync_scheme, syncfs_leaves_commits,
+            handle_format, root_ino, exclusive_create_keeps_times,
+            has_own_choices] = BackingFilesystemFor(f_type, release);
       EXPECT_EQ(identity, DeviceIdentity::kFsUuid) << f_type;
       EXPECT_FALSE(handle_format.has_value()) << f_type;
       EXPECT_FALSE(root_ino.has_value()) << f_type;
@@ -58,6 +58,7 @@ TEST(BackingFilesystemTest, AFileSystemNotNamedGetsTheGenericAnswers) {
       EXPECT_EQ(inode_answers_from_memory, f_type == TMPFS_MAGIC) << f_type;
       EXPECT_EQ(flushes_at_close, f_type != TMPFS_MAGIC) << f_type;
       EXPECT_TRUE(has_inode_flags) << f_type;
+      EXPECT_TRUE(has_casefold_directories) << f_type;
       EXPECT_TRUE(has_generations) << f_type;
       EXPECT_EQ(derived_xattrs, "") << f_type;
       EXPECT_TRUE(two_named_xattrs.empty()) << f_type;
@@ -237,11 +238,11 @@ TEST(BackingFilesystemTest, NfsHasOnlyItsTypeForAnIdentity) {
     auto [identity, syncfs_fails_when_stopped, trusted_names,
           empty_subvolume_dir_ino, subvolume_root_ino,
           inode_answers_from_memory, flushes_at_close, has_inode_flags,
-          has_generations, derived_xattrs, two_named_xattrs, xattrs_of_flags,
-          mount_flags_rule_atime, attributes_come_with_names,
-          removal_renames_held_files, nfs4_acls, checks_the_requester,
-          refuses_direct_append, passes_on_a_stale_handle, sync_scheme,
-          syncfs_leaves_commits, handle_format, root_ino,
+          has_casefold_directories, has_generations, derived_xattrs,
+          two_named_xattrs, xattrs_of_flags, mount_flags_rule_atime,
+          attributes_come_with_names, removal_renames_held_files, nfs4_acls,
+          checks_the_requester, refuses_direct_append, passes_on_a_stale_handle,
+          sync_scheme, syncfs_leaves_commits, handle_format, root_ino,
           exclusive_create_keeps_times, has_own_choices] =
         BackingFilesystemFor(NFS_SUPER_MAGIC, release);
     EXPECT_EQ(identity, DeviceIdentity::kNfsType);
@@ -255,6 +256,7 @@ TEST(BackingFilesystemTest, NfsHasOnlyItsTypeForAnIdentity) {
     EXPECT_FALSE(inode_answers_from_memory);
     EXPECT_TRUE(flushes_at_close);
     EXPECT_FALSE(has_inode_flags);
+    EXPECT_FALSE(has_casefold_directories);
     EXPECT_FALSE(has_generations);
     EXPECT_EQ(derived_xattrs, "system.nfs4_");
     EXPECT_TRUE(two_named_xattrs.empty());
@@ -270,6 +272,21 @@ TEST(BackingFilesystemTest, NfsHasOnlyItsTypeForAnIdentity) {
     EXPECT_FALSE(exclusive_create_keeps_times);
     EXPECT_EQ(sync_scheme, SyncScheme::kEachObject);
     EXPECT_TRUE(has_own_choices);
+  }
+}
+
+// Only a type that cannot have a case-insensitive directory is not asked for
+// the flag of one.
+TEST(BackingFilesystemTest, XfsAndBtrfsHaveNoCaseInsensitiveDirectories) {
+  for (std::string_view release : kReleases) {
+    for (int64_t f_type :
+         {int64_t{XFS_SUPER_MAGIC}, int64_t{BTRFS_SUPER_MAGIC}}) {
+      EXPECT_FALSE(
+          BackingFilesystemFor(f_type, release).has_casefold_directories)
+          << f_type;
+    }
+    EXPECT_TRUE(BackingFilesystemFor(EXT4_SUPER_MAGIC, release)
+                    .has_casefold_directories);
   }
 }
 

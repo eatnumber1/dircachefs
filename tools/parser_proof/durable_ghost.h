@@ -76,6 +76,14 @@ struct DurableGhost {
   bool owed = false;
   bool debt_cleared_as_durable = false;
   bool recorded = false;
+  // The source directory as WhyNamesCannotBeKept asks after it: what its statx
+  // says beside its type, its flags, and whether the filesystem may have
+  // case-insensitive directories; and whether dcfs was told that it cannot keep
+  // the names in it.
+  uint64_t attributes = 0;
+  int flags = 0;
+  bool has_casefold_directories = false;
+  bool told_of_unkept_names = false;
 
   // Whether the source may fail with no call saying so: an ext4 whose journal
   // aborted while idle (Ext4AbortFactsTest), or a filesystem dcfs knows

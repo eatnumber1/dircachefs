@@ -242,7 +242,12 @@ RawStatx RootStatx(DirFd dir, std::string_view path, int flags, unsigned int) {
   raw.value.stx_ino = Any64("inode-number");
   bool shut_down =
       g_durable.stopped && g_durable.scheme == SyncScheme::kEachObjectAndAsk;
-  if (shut_down || Either("statx")) raw.status = Inlined(Refuse());
+  if (g_durable.starting) raw.value.stx_attributes = g_durable.attributes;
+  if (shut_down || Either("statx")) {
+    raw.status = Inlined(Refuse());
+  } else if ((raw.value.stx_attributes & STATX_ATTR_ENCRYPTED) != 0) {
+    g_durable.told_of_unkept_names = true;
+  }
   return raw;
 }
 

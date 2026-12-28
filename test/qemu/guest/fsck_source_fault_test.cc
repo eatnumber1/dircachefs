@@ -959,6 +959,35 @@ TEST_F(FsckSourceFaultTest, ATimeThatIsNoneIsADifference) {
   EXPECT_THAT(compared.lines, Each(HasSubstr(", not a time (")));
 }
 
+// A directory that may be a case-insensitive one, of which the cache would have
+// a stub: only its flags say. On a tmpfs, as btrfs has none and is not asked.
+TEST_F(FsckSourceFaultTest, ADirectoryWhoseFlagsCannotBeReadIsNoDifference) {
+  src_ = root_ + "/tmpfs";
+  ASSERT_THAT(Mkdir(src_), IsOk());
+  ASSERT_THAT(BackingMount("tmpfs", src_, "tmpfs", 0, nullptr), IsOk());
+  ASSERT_THAT(Mkdir(src_ + "/d"), IsOk());
+  ASSERT_THAT(CacheAll(), IsOk());
+  Compared whole = Compare();
+  ASSERT_THAT(whole.found, IsOk());
+  EXPECT_THAT(whole.lines, IsEmpty());
+
+  int calls = GetFaultState().calls;
+  int unread = 0;
+  for (int call = 1; call <= calls; ++call) {
+    Compared compared = Compare(call);
+    if (!compared.found.ok() || compared.found->unread == 0 ||
+        !absl::StrContains(compared.lines.front(), "FS_IOC_GETFLAGS")) {
+      continue;
+    }
+    EXPECT_THAT(compared.lines,
+                ElementsAre(HasSubstr("d: could not be read: ")));
+    ++unread;
+  }
+  EXPECT_GT(unread, 0);
+  dcfs_ = nullptr;
+  EXPECT_THAT(BackingUmount2(src_, 0), IsOk());
+}
+
 // dcfs has no inode number for the stub of such a subvolume.
 TEST_F(FsckSourceFaultTest, ASubvolumeWhoseIdIsTooLargeCannotBeRead) {
   ASSERT_THAT(CacheAll(), IsOk());

@@ -1073,7 +1073,7 @@ point for the administrator's bind, while nothing behind it is cached or
 served. A btrfs subvolume (and a snapshot's placeholder of a nested one) is a
 stub; where its identity and attributes come from is in
 [Subvolumes and the clone of SOURCE](#subvolumes-and-the-clone-of-source). So is
-an automount point (below).
+an automount point, and a case-insensitive or encrypted directory (both below).
 
 - **Identity.** A stub's nodeid is at or above 2^63 (`IsStub`: a
   negative `InodeId`), a range `inodes.id` never reaches. Its inode
@@ -1145,6 +1145,32 @@ them
 are mounted and exported before SOURCE is served, and that the cache is deleted
 after a change. A look at the stubs at each start would find only the export
 that went, and not the worse case of one that came, at a request for each.
+
+**A case-insensitive or encrypted directory** (phase 16; russ, 2026-10-05: no
+support, and refused if to find it costs nothing) is served as an automount
+point is, with its row's attributes and a nodeid from the same counter. It is
+on SOURCE's own filesystem, but its names are none to cache: one file of a
+`chattr +F` directory answers to many names, and those of an encrypted one
+change with its key, of which no time tells. Without the refusal a write to
+`NAME` put its data into `Name` while dcfs listed two files.
+`WhyNamesCannotBeKept` (`dcfs/backing.h`) tells one by `STATX_ATTR_ENCRYPTED`,
+which each statx has, and by `FS_IOC_GETFLAGS`, one more open and ioctl of a
+directory whose inode the probe has just read, and only where the filesystem may
+have such directories (`BackingFilesystem::has_casefold_directories`). It is
+asked:
+
+- of SOURCE, where the start fails;
+- of each directory that a listing or a lookup probes, which becomes the stub;
+- of a directory about to be listed, for one that the cache has as any other
+  (an older dcfs made the row, or the flag was set behind dcfs): `ENOTSUP`.
+  This is one `ioctl` more for each listing on ext4, on the descriptor that
+  reads the names, and nothing from the disk;
+- of a directory that an NFS handle opens or leads up to: refused too.
+
+Nothing makes one through dcfs: a new directory takes both properties from its
+parent alone, `chattr +F` is refused, and the ioctls of fscrypt are not
+forwarded. The owner in the row is of SOURCE's id mapping, so a start that finds
+another mapping forgets each refused name (`cache::ForgetEveryOwner`).
 
 One database serves one filesystem, so no row and no handle says which it is
 of, and `MountFds` holds one descriptor, SOURCE's (`dcfs/mount_fds.h`). What
@@ -5033,6 +5059,7 @@ database. "Zero sectors" below means the backing device's read counter in
 | `crashed_daemon_test` | The umount helper with real daemons (step 26.46): for a SIGKILLed daemon it returns only once the cache database is free (the moment of a dying daemon with one lock released and the database's still held, made to last with `pidfd_getfd(2)` copies of its descriptors: deterministic, idle or loaded); a healthy unmount writes nothing without `-v`; `-v` says what it does in lines with no log prefix; it does not wait for another daemon of the same database that took it after a kill; a cache database under the mount being unmounted does not keep the mount busy. |
 | `readonly_test` | Read-only operations are served from the cache with backing inode numbers; a warm metadata pass reads zero sectors, also after a restart; a filesystem mounted below `SOURCE` after dcfs started is not seen: the directory it covers is listed, written and logged no ERROR. |
 | `subvolume_test` | A btrfs subvolume below the source is a stub directory: listed, a directory with the subvolume root's mode, owner and times, inode number 2^63 plus its tree id (`d_ino` agrees; the native filesystem's differ) and a FUSE generation from its uuid; `ENOTSUP` for everything inside (logged once per stub), `EXDEV` for renaming the stub, `EBUSY` for removing it, nothing reaching either side; the same identity after a restart and after the cache is wiped; a snapshot's placeholder of a nested subvolume is a stub too, its attributes made from its parent's at each lookup as btrfs makes them, field for field, with no backing call, and kept while it is held; handles that decode from the tree id after a restart and a wipe and are stale for a deleted, replaced, moved-out, nested or SOURCE subvolume; a write inside seen at the next stat and a deleted subvolume gone at the next stat (live attributes); subvolumes made and deleted in the host while dcfs runs (one made in a directory already listed is the out-of-band change F1545 covers). Cold and warm. |
+| `refused_directories_test` | A case-insensitive and an encrypted directory of an ext4: below `SOURCE` each is a stub with the directory's attributes, `ENOTSUP` inside and one ERROR that names it, also after a restart; the start fails with one as `SOURCE`; one can be bound over its name; one that the cache has as any other is not listed, and `fsck.dcfs` mends the cache; no NFS handle leads into one. `kernel_facts_unkept_names_test` pins on every kernel why no cache of their names can be right. |
 | `deployment_test` | An administrator's layout over dcfs: a filesystem mounted below `SOURCE` before the start, or after dcfs listed the name, is served as the covered directory; its mount bound over that name of the dcfs mount costs no request, nor does anything under it; a walk of the cached tree after the kernel's caches are dropped makes no backing call; `umount` of dcfs under the bind is `EBUSY`, and unmounting the bind and then dcfs ends with status 0 and a clean shutdown. ext4, xfs and btrfs. |
 | `kernel_facts_clone_test_<fs>`, `kernel_facts_btrfs_subvol_test` | The kernel's behaviour the clone of SOURCE and the subvolume identity rest on (`docs/plan/notes/clone-of-source-plan-2026-12-15.md`, C1 to C8 and B1 to B9), pinned on a real kernel: what a non-recursive clone shows, that a private namespace keeps host mounts out of it, that a descriptor on SOURCE keeps its mount busy and the clone alone does not, the mount flags the clone takes, `EBUSY` on removing a host mount point, a subvolume's `st_ino`, `d_ino`, handle and `GET_SUBVOL_INFO`, deletion, nesting and a snapshot's placeholder. Manual (`manual` tag), run by the kernel-facts suites of the CI job. |
 | `passthrough_test` | File contents go through passthrough: reads match, move the backing read counter, and reach the daemon as no READ request for 64 MiB; opens do not leak descriptors; all of it survives a restart. |
