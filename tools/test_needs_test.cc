@@ -869,7 +869,7 @@ std::string TraceXml(const Guest &guest) {
           : absl::StrCat(R"(<label name="modules" value="//t:modules_)",
                          guest.bundle, ".cpio.gz\"/>\n");
   // As the real rules do: a unit test's initramfs is built by a genrule from
-  // a binary of its own; a script test's is the shared initramfs_traced,
+  // a binary of its own; a script test's is a shared one,
   // named by its rule.
   std::string initramfs;
   std::string rules;
@@ -889,12 +889,12 @@ std::string TraceXml(const Guest &guest) {
   }
   std::string script;
   if (!guest.trace_script.empty()) {
-    initramfs = "<label name=\"initramfs\" value=\"//t:initramfs_traced\"/>\n";
+    initramfs = "<label name=\"initramfs\" value=\"//t:initramfs_shared\"/>\n";
     script = absl::StrCat(R"(<string name="guest_script" value=")",
                           guest.trace_script, "\"/>\n");
     rules = absl::StrCat(
         "<rule class=\"genrule\" location=\"t:5:1\" "
-        "name=\"//t:initramfs_traced\">\n<list name=\"srcs\">\n"
+        "name=\"//t:initramfs_shared\">\n<list name=\"srcs\">\n"
         "<label value=\"//t:shared_bin\"/>\n</list>\n</rule>\n"
         "<rule class=\"cc_binary\" location=\"t:6:1\" "
         "name=\"//t:shared_bin\">\n"

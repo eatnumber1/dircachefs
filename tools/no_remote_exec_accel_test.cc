@@ -398,7 +398,7 @@ TEST(ReadGraph, ATlaTraceTestIsAUnitGuestOnlyWhereUnitIsTrue) {
 TEST_F(FixtureTest, ATlaTraceTestDoesNotReadTheBinariesEveryTracedGuestHas) {
   std::string base =
       "<rule class=\"genrule\" location=\"t:5:1\" "
-      "name=\"//test/qemu:initramfs_traced\">\n"
+      "name=\"//test/qemu:initramfs_checked\">\n"
       "<list name=\"srcs\">\n<label value=\"//t:base_bin\"/>\n</list>\n"
       "</rule>\n";
   std::string unit =
@@ -420,9 +420,9 @@ TEST_F(FixtureTest, ATlaTraceTestDoesNotReadTheBinariesEveryTracedGuestHas) {
 
 TEST_F(FixtureTest, ATlaTraceTestReadsItsGuestScriptNotTheSharedInitramfs) {
   std::string xml = absl::StrCat(
-      TraceRule("<label name=\"initramfs\" value=\"//t:initramfs_traced\"/>\n"
+      TraceRule("<label name=\"initramfs\" value=\"//t:initramfs_shared\"/>\n"
                 "<string name=\"guest_script\" value=\"a.sh\"/>\n"),
-      Genrule("initramfs_traced", "other_bin", ""), Binary("other", "a.cc"));
+      Genrule("initramfs_shared", "other_bin", ""), Binary("other", "a.cc"));
   EXPECT_THAT(
       Check({{"a.cc", "int f() { return HypervisorSignature(); }\n"},
              {"test/qemu/guest/a.sh", "echo \"$DCFS_ACCEL\"\n"}},

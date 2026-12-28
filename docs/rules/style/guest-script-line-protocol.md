@@ -26,6 +26,6 @@ There is no `DISABLED` state. Shared helpers are in `lib.sh`
 (`start_daemon`, `restart_daemon`, `drop_caches_quiesced`,
 `backing_fstype`, `sectors_read`). "Served from the cache" is checked by
 dropping every kernel cache and comparing the backing device's sectors
-read before and after (`check_cold` in `rename.sh`). A test about filesystem-dependent behavior is a
+read before and after. A test about filesystem-dependent behavior is a
 `qemu_test_matrix` (ext4, xfs, btrfs) and branches on `backing_fstype`
 only for a genuine per-filesystem difference.

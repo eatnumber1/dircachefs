@@ -194,6 +194,7 @@ fusewire+//fusewire/testonly:raw_fuse
 //test/qemu:create_test_lib
 //test/qemu:power_test_lib
 //test/qemu:setattr_test_lib
+//test/qemu:rename_test_lib
 //test/qemu:lifecycle_test_lib
 //test/qemu:tree_listing
 //test/qemu:write_test_lib

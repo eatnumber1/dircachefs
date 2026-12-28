@@ -46,17 +46,17 @@ power kind RevalTrace valid 8 events 15
 power kind LifetimeTrace valid 11 events 113
 power kind IdentTrace valid 11 events 135
 
-rename kind Trace valid 9 events 431
-rename kind RevalTrace valid 4 events 8
-rename kind LifetimeTrace valid 25 events 553
-rename kind IdentTrace valid 25 events 590
-rename cut dir cross-directory-rename: a rename across directories at /dA #1 after 34
-rename cut dir dir-itself: a mutation of the directory itself at /d1 #1 after 49
-rename cut dir dir-itself: a mutation of the directory itself at /dempty #1 after 38
-rename cut dir dir-itself: a mutation of the directory itself at /dsrc #1 after 36
-rename cut dir dir-itself: a mutation of the directory itself at /e1 #1 after 24
-rename cut dir dir-itself: a mutation of the directory itself at /n1 #1 after 26
-rename cut dir link: a link into the directory at / #1 after 68
+rename kind Trace valid 8 events 874
+rename kind RevalTrace valid 3 events 6
+rename kind LifetimeTrace valid 24 events 697
+rename kind IdentTrace valid 24 events 731
+rename cut dir cross-directory-rename: a rename across directories at /dA #1 after 82
+rename cut dir dir-itself: a mutation of the directory itself at /d1 #1 after 155
+rename cut dir dir-itself: a mutation of the directory itself at /dempty #1 after 137
+rename cut dir dir-itself: a mutation of the directory itself at /dsrc #1 after 135
+rename cut dir dir-itself: a mutation of the directory itself at /e1 #1 after 47
+rename cut dir dir-itself: a mutation of the directory itself at /n1 #1 after 58
+rename cut dir link: a link into the directory at / #1 after 60
 
 setattr kind Trace valid 3 events 178
 setattr kind RevalTrace valid 1 events 2
