@@ -97,7 +97,9 @@ runs. No proof of dcfs uses this stand-in yet either.
 `pread`, `pwrite` and `pwritev2` of a file, on the same releases. The stand-ins
 say how many bytes go where, which are refused, how long the file is after, and
 whether what was written is synced. `harness_io_calls.cc` says what is proved,
-and `ios.bzl` has the runs.
+and `ios.bzl` has the runs. `harness_io_change.cc` in
+`tools/parser_proof/proof_only` runs dcfs's own `ReadFile` and `WriteFile` on
+them, and proves that they do what the program's own calls would.
 
 ## How the kernel's code is read
 
