@@ -6,7 +6,6 @@
 #include <sys/resource.h>
 #include <sys/types.h>
 
-#include <atomic>
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
@@ -42,6 +41,7 @@
 #include "dcfs/metadata_cache.h"
 #include "dcfs/mount_options.h"
 #include "dcfs/mounts_below.h"
+#include "dcfs/passthrough_registrar.h"
 #include "dcfs/periodic_sync.h"
 #include "dcfs/protocol_events.h"
 #include "dcfs/rename_plan.h"
@@ -118,11 +118,13 @@ class DirCacheFS : private Bookkeeping {
   Context &context() { return ctx_; }
 
   // The FUSE device serving this DirCacheFS, which registers backing files
-  // for passthrough (RegisterBackingFile); not owned, and it must outlive
+  // for passthrough (PassthroughRegistrar); not owned, and it must outlive
   // the serving. main.cc sets it before the loop serves (the mount opens
   // the device after the DirCacheFS is made, so it cannot be a
   // constructor argument); an open without one fails its RET_CHECK.
-  void set_device(const FileDescriptor &device) { device_ = &device; }
+  void set_device(const FileDescriptor &device) {
+    registrar_.set_device(device);
+  }
 
   // The reply to the kernel's INIT `offer` (fuse_init_policy.h's ChooseInit
   // for the backing's stack depth), or FailedPrecondition, naming it, for a
@@ -1685,31 +1687,10 @@ class DirCacheFS : private Bookkeeping {
   void GiveBackFailedOpen(InodeId id, bool writable, bool held_here,
                           HoldRow row);
 
-  // Asks the kernel to serve `fd`'s object's reads and writes itself
-  // (FUSE_DEV_IOC_BACKING_OPEN on the session's device): its backing id, or
-  // none for dcfs to serve them. Never an error: a refusal is a fallback. Needs
-  // the device: its callers ask CheckDevice first.
-  std::optional<BackingId> RegisterBackingFile(const FileDescriptor &fd);
-  // A failed RET_CHECK if the DirCacheFS has no device (set_device), which
-  // main.cc rules out: it sets one before the loop serves.
-  absl::Status CheckDevice() const;
-
   Context &ctx_;
   Options opts_;
-  // set_device's; null until then.
-  const FileDescriptor *absl_nullable device_ = nullptr;
-  // Set by the first registration the kernel refuses with EPERM: dcfs holds
-  // CAP_SYS_ADMIN (main.cc refuses to start without it), so the connection
-  // has passthrough off (fs/fuse/backing.c:fuse_backing_open, Linux
-  // v7.3-rc7), for good. No registration is asked for after it. Atomic:
-  // opens on several threads read it, and the one exchange that sets it is
-  // the one that logs.
-  // Pinned: FusePassthroughFactsTest.ARegistrationWithoutTheGrantIsEperm
-  std::atomic<bool> passthrough_off_ = false;
-  // Set by the first registration refused for its file alone (ELOOP, or
-  // anything else); the exchange that sets it logs, once: they recur per
-  // file.
-  std::atomic<bool> told_file_refused_ = false;
+  // The passthrough registrations of the backing files.
+  PassthroughRegistrar registrar_;
 
   // fi.fh handles: never a raw pointer (fi.fh crosses the kernel boundary
   // and outlives nothing we control), just a small monotonically
