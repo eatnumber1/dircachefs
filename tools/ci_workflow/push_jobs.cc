@@ -56,8 +56,9 @@ struct Judge {
   std::string_view job;
   std::string_view marker;
   std::string_view verdict_step;
-  // The last commit the step passed at before it left a marker (the coverage
-  // job of run 51200366265, the history job of run 51236694270).
+  // Where the step starts when no run left its marker. For the coverage job it
+  // is the last commit it passed at before it left one (run 51200366265). For
+  // the history job, see its step in ci.yml.
   std::string_view fallback;
 };
 constexpr auto kJudges = std::to_array<Judge>({
@@ -66,9 +67,9 @@ constexpr auto kJudges = std::to_array<Judge>({
      .verdict_step = "diffcov",
      .fallback = "30e22cf623153dab24d5d397299dc0339d27d235"},
     {.job = "history",
-     .marker = "history-judged",
+     .marker = "history-judged-since-bedrock",
      .verdict_step = "gate",
-     .fallback = "05d6d33c0c14520f6ef3b83e51ce41a3d5137937"},
+     .fallback = "f0991b1bb7af0679237bbeb2aa6f6fedfe546176"},
 });
 
 std::vector<std::string> LabelsIn(std::string_view text) {

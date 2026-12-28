@@ -56,9 +56,9 @@ TEST(JudgedBaseTest, BadWorkflowsAreRejected) {
   for (const Edit &edit : std::to_array<Edit>({
            {.old_text = "steps.diffbase.outputs.base }}",
             .new_text = "github.event.before }}"},
-           {.old_text = "--marker=history-judged",
+           {.old_text = "--marker=history-judged-since-bedrock",
             .new_text = "--marker=diff-coverage-judged"},
-           {.old_text = "--fallback=05d6d33c0c14520f6ef3b83e51ce41a3d5137937 "
+           {.old_text = "--fallback=f0991b1bb7af0679237bbeb2aa6f6fedfe546176 "
                         "--submits >>",
             .new_text = "--fallback= >>"},
            {.old_text = "      actions: read\n    steps:",
