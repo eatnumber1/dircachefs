@@ -4,7 +4,12 @@
 harness_name_calls.cc says what is proved.
 """
 
-load(":kernel_bitcode.bzl", "kernel_bitcode")
+load(
+    ":kernel_bitcode.bzl",
+    "DESCRIPTOR_EDITS",
+    "OPERAND_REWRITE",
+    "kernel_bitcode",
+)
 load(":proofs.bzl", "stand_in_canary", "stand_in_proof")
 
 # The calls and what is common to all file systems (fs/), ramfs, the boot's
@@ -130,16 +135,7 @@ _EDITS = [
         "bool kernel_proof_is_error(const void *pointer);\\n" +
         "long kernel_proof_error_of(const void *pointer);/",
     ),
-    # The two low bits of a descriptor's file say what is to be undone after
-    # its use, in a process with more threads than one, or for a file with a
-    # position. Where one is set (CLONED_FD), crux-llvm still ends with an
-    # error, so nothing is hidden by not looking at them.
-    (
-        "include/linux/file.h",
-        "s/\\(\\(struct file \\*\\)\\(\\(f\\)\\.word & .*/" +
-        "((struct file *)(f).word)/",
-    ),
-    ("include/linux/file.h", "s/fd\\.word & FDPUT_FPUT/0/"),
+] + DESCRIPTOR_EDITS + [
     # openat's flags. Each that the kernel branches on doubles the paths, and
     # these decide nothing of names. Four get the same value without a branch:
     # the access mode, whose table crux-llvm would search all of memory for;
@@ -201,15 +197,13 @@ _MORE_EDITS = {
 
 # Two of LLVM's functions that crux-llvm 0.12 lacks are name_glue.c's, and so
 # is the return address, which only the allocator is told. A value that LLVM
-# calls poison is any value, and an empty asm that hands back its operand is
-# that operand.
+# calls poison is any value.
 _REWRITE = " ".join(["-e '%s'" % expression for expression in [
     "/^declare .*@llvm\\.(u(add|sub)\\.sat\\.i64|returnaddress\\.p0)/d",
     "s/@llvm\\.u(add|sub)\\.sat\\.i64/@kernel_proof_u\\1_sat/g",
     "s/@llvm\\.returnaddress\\.p0\\(/@kernel_proof_returnaddress(/",
     "s/([ ,(])poison([,) ]|$$)/\\1undef\\2/g",
-    "s/= (tail )?call i64 asm \"\", \"=r,0,[^\"]*\"\\(i64 " +
-    "(range\\([^)]*\\) )?(%[A-Za-z0-9_.]+)\\).*/= add i64 \\3, 0/",
+    OPERAND_REWRITE,
 ]])
 
 def name_kernel(name, series, tarball, patch, plant = None):

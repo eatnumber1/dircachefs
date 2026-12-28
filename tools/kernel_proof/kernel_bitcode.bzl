@@ -33,6 +33,20 @@ CREDENTIAL_SOURCES = [
     "arch/lkl/lib/string",
 ]
 
+# What the calls on a descriptor need (`edits` below).
+DESCRIPTOR_EDITS = [
+    # The two low bits of a descriptor's file say what is to be undone after
+    # its use, in a process with more threads than one, or for a file with a
+    # position. Where one is set (CLONED_FD), crux-llvm still ends with an
+    # error, so nothing is hidden by not looking at them.
+    (
+        "include/linux/file.h",
+        "s/\\(\\(struct file \\*\\)\\(\\(f\\)\\.word & .*/" +
+        "((struct file *)(f).word)/",
+    ),
+    ("include/linux/file.h", "s/fd\\.word & FDPUT_FPUT/0/"),
+]
+
 # As dcfs's bitcode (@bedrock//bedrock/proof:bitcode.bzl): no jump tables and no
 # speculation. The kernel's short wchar_t would be a module flag at odds with
 # the C library's, and no debug records are read.
@@ -71,6 +85,12 @@ _REWRITE = ("-e '/^@llvm\\.(compiler\\.)?used = /d' " +
             "-e '/^ *(tail )?call void asm sideeffect \"\", " +
             "\"[^\"]*~\\{memory\\}[^\"]*\"\\(\\)/d' " +
             "-e 's/^(%(struct|union)[^ ]* = type) opaque/\\1 { i64 }/'")
+
+# For a `rewrite`: an empty asm that hands back its operand is that operand.
+OPERAND_REWRITE = (
+    "s/= (tail )?call i64 asm \"\", \"=r,0,[^\"]*\"\\(i64 " +
+    "(range\\([^)]*\\) )?(%[A-Za-z0-9_.]+)\\).*/= add i64 \\3, 0/"
+)
 
 def kernel_bitcode(
         name,
