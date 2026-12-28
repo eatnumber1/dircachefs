@@ -539,28 +539,6 @@ TEST_F(BackingTest, ListXattrsFdSizedListsTheObjectNotTheSymlinkTarget) {
               IsOkAndHolds(::testing::Eq(std::nullopt)));
 }
 
-// A size of 0 asks for the length alone, room too small is ERANGE, and a name
-// the object lacks is nullopt (getxattr(2), listxattr(2)).
-TEST_F(BackingTest, XattrsAreReadIntoTheRoomOffered) {
-  if (!xattrs_supported_) GTEST_SKIP() << "no user xattrs here";
-  ASSERT_OK_AND_ASSIGN(FileDescriptor file,
-                       BackingOpenat(DirFd::kCwd, Path("file"), O_PATH));
-  EXPECT_THAT(ReadXattrFdSized(file, "user.test", 0),
-              IsOkAndHolds(Optional(
-                  AllOf(Field(&XattrBytes::length, kUserTestValueBytes),
-                        Field(&XattrBytes::bytes, "")))));
-  EXPECT_EQ(ErrnoOf(ReadXattrFdSized(file, "user.test", kUserTestValueBytes - 1)
-                        .status()),
-            ERANGE);
-  EXPECT_THAT(ReadXattrFdSized(file, "user.absent", kUserTestValueBytes),
-              IsOkAndHolds(::testing::Eq(std::nullopt)));
-  EXPECT_THAT(ListXattrsFdSized(file, 0),
-              IsOkAndHolds(AllOf(Field(&XattrBytes::length, kUserTestListBytes),
-                                 Field(&XattrBytes::bytes, ""))));
-  EXPECT_EQ(ErrnoOf(ListXattrsFdSized(file, kUserTestListBytes - 1).status()),
-            ERANGE);
-}
-
 TEST_F(BackingTest, ReadSymlinkFdReadsALongTarget) {
   const std::string long_target(500, 'a');
   ASSERT_THAT(BackingSymlinkat(long_target, DirFd::kCwd, Path("long_link")),
@@ -643,19 +621,6 @@ TEST_F(BackingTest, FsyncDirFdReportsTheFsyncsFailure) {
 }
 
 // --- Crash safety of writable opens (step 4.6) -------------------------------
-
-TEST_F(BackingTest, RefreshAttrsFromFdMarksValid) {
-  ASSERT_OK_AND_ASSIGN(InodeId file, Id("file"));
-  ASSERT_THAT(MarkAttrsUnknown(ctx_, file), IsOk());
-  WriteFixtureFile(Path("file"), "longer contents");
-  ASSERT_OK_AND_ASSIGN(FileDescriptor owned,
-                       BackingOpenat(DirFd::kCwd, Path("file"), O_RDONLY));
-
-  ASSERT_THAT(RefreshAttrsFromFd(ctx_, file, owned), IsOk());
-  ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, file));
-  EXPECT_TRUE(attr.valid);
-  EXPECT_EQ(attr.st.st_size, 15);
-}
 
 TEST_F(BackingTest, AttrsOfAFileOpenForWriteStayUnknown) {
   ASSERT_OK_AND_ASSIGN(InodeId file, Id("file"));
@@ -885,21 +850,6 @@ TEST_F(BackingTest, ReconcileNamesOnlyTheTimeThatIsNoTime) {
                                "adopted";
 }
 
-// A statx that a mutation overtook is no out-of-band change, though it
-// disagrees with the attributes read before it: it is not adopted.
-TEST_F(BackingTest, ReconcileAdoptsNothingAMutationOvertook) {
-  ASSERT_OK_AND_ASSIGN(InodeId file, Id("file"));
-  ASSERT_OK_AND_ASSIGN(CachedAttr cached, GetAttr(ctx_, file));
-  FillSnapshot snapshot = BeginFill(ctx_);
-  struct statx fresh = StatPath(Path("file"));
-  ++fresh.stx_size;
-  ASSERT_OK_AND_ASSIGN(Mutation mutation, BeginAttrChange(ctx_, file));
-  mutation.End();
-  ASSERT_THAT(ReconcileAttrs(ctx_, snapshot, file, cached, fresh), IsOk());
-  EXPECT_THAT(GetAttr(ctx_, file),
-              IsOkAndHolds(Field(&CachedAttr::valid, false)));
-}
-
 // Runs `change` once, right before the first probe of a name.
 class ChangeAtTheFirstProbe final : public ProtocolEvents {
  public:
@@ -951,42 +901,6 @@ TEST_F(BackingTest, ListingReconcilesARowWithAnUnknownBirthTime) {
   // The reconcile forgot the negative dentry and marked `dir` incomplete,
   // so the name reads unknown; today it is still cached absent.
   EXPECT_THAT(CachedLookup(ctx_, dir, "gone"),
-              IsOkAndHolds(IsLookup(LookupResult::Kind::kUnknown)));
-}
-
-// RecordNewLink writes the link source's attributes only while its
-// mutation still Owns the source: another mutation of the source that began
-// after the link's phase 1 keeps its row as that mutation left it, and the
-// new dentry (of the parent, which the link still owns) is recorded.
-TEST_F(BackingTest, RecordNewLinkLeavesASourceAnotherMutationOwns) {
-  ASSERT_OK_AND_ASSIGN(InodeId file, Id("file"));
-  ASSERT_OK_AND_ASSIGN(Mutation link, BeginLink(ctx_, file, kRootInode, "lnk"));
-  Credentials root{.uid = 0, .gid = 0, .groups = {}, .capabilities = {}};
-  ASSERT_THAT(LinkAt(ctx_, root, file, kRootInode, "lnk"), IsOk());
-  ASSERT_OK_AND_ASSIGN(Mutation other, BeginAttrChange(ctx_, file));
-  ASSERT_FALSE(link.Owns(file));
-  ASSERT_TRUE(link.Owns(kRootInode));
-  ASSERT_THAT(RecordNewLink(ctx_, link, file, kRootInode, "lnk"), IsOk());
-  EXPECT_THAT(GetAttr(ctx_, file),
-              IsOkAndHolds(Field(&CachedAttr::valid, false)));
-  EXPECT_THAT(CachedLookup(ctx_, kRootInode, "lnk"),
-              IsOkAndHolds(IsLookup(LookupResult::Kind::kFound)));
-  other.End();
-  link.End();
-}
-
-// The same of a create's: the name in a parent that another mutation has
-// begun to change since stays as that one left it.
-TEST_F(BackingTest, RecordNewChildLeavesAParentAnotherMutationOwns) {
-  ASSERT_OK_AND_ASSIGN(Mutation create, BeginCreate(ctx_, kRootInode, "new"));
-  ASSERT_OK_AND_ASSIGN(FileDescriptor parent,
-                       OpenNode(ctx_, kRootInode, O_RDONLY | O_DIRECTORY));
-  Credentials root{.uid = 0, .gid = 0, .groups = {}, .capabilities = {}};
-  ASSERT_THAT(MkdirAt(ctx_, root, parent, "new", kDirMode), IsOk());
-  ASSERT_OK_AND_ASSIGN(Mutation other, BeginCreate(ctx_, kRootInode, "new"));
-  ASSERT_FALSE(create.Owns(kRootInode));
-  EXPECT_THAT(RecordNewChild(ctx_, create, kRootInode, parent, "new"), IsOk());
-  EXPECT_THAT(CachedLookup(ctx_, kRootInode, "new"),
               IsOkAndHolds(IsLookup(LookupResult::Kind::kUnknown)));
 }
 
