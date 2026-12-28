@@ -113,11 +113,15 @@ These jobs take from BuildBuddy what the presubmit built there
 (`--config=remote_cache` in `.bazelrc`) and run their tests themselves:
 `kernels`, `presubmit`, `coverage`, `static-analyzer`, `clang-tidy`, `full`,
 `xfstests`, `kernels-push`, and the nightly and weekly jobs that run tests.
+`asan`, `ubsan` and `msan` have BuildBuddy build their tests and run those that
+boot no guest (`--config=executors`), and then run the guests themselves, under
+KVM: a runner compiled for half an hour of each shard, and half of the tests'
+time was of tests without a guest (run 52225192886). When BuildBuddy does not
+answer, the shard does it all.
 Without the secret, or when BuildBuddy no longer has a result, a job builds it;
-a `cold` run builds everything. The sanitizers' jobs take what the daily sweep
-built there. `history` builds itself; it reads the disk cache that `presubmit`'s
-first shard saves, which holds only what that job built or used. A job downloads
-only what runs in it (`tools/ci_workflow/build_cache.h`).
+a `cold` run builds everything. `history` builds itself; it reads the disk cache
+that `presubmit`'s first shard saves, which holds only what that job built or
+used. A job downloads only what runs in it (`tools/ci_workflow/build_cache.h`).
 
 `asan`, `ubsan`, `msan`, `xfstests` and `kernels-push` save the results of their
 tests, and no build, for the next push: a test whose inputs have not changed is

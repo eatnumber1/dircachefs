@@ -38,6 +38,19 @@ namespace {
 // Status": 127 when a command is not found).
 constexpr int kCommandNotRun = 127;
 
+// The next five are Bazel's (https://bazel.build/run/scripts#exit-codes). 1:
+// the build failed.
+constexpr int kBuildFailed = 1;
+// 3: the build was good and a test failed.
+constexpr int kTestsFailed = 3;
+// 4: the build was good and there was no test to run.
+constexpr int kNoTests = 4;
+// 34: BuildBuddy did not answer ("Remote Environmental Error").
+constexpr int kRemoteError = 34;
+// 39: BuildBuddy's cache no longer has a file that the build needs ("Blobs
+// required by Bazel are evicted from Remote Cache").
+constexpr int kLostInputs = 39;
+
 // A line of the driver's log that the job logs read as evidence keeps the
 // name of the script this replaced.
 constexpr std::string_view kLogPrefix = "test.sh: ";
@@ -516,29 +529,32 @@ std::string LogLabel(std::span<const std::string> args) {
   return std::string(label);
 }
 
+// One `bazel test` of a run: `extra` are its own options, and `part` the name
+// of its profile among the run's, if it has several.
+struct TestCommand {
+  std::vector<std::string> extra = {};
+  std::string_view part = {};
+};
+
 // `bazel test` of `targets`, and when it fails the logs of the run kept.
-int RunTest(std::span<const std::string> args, const Options &options,
-            const CiEnvironment &environment,
-            const std::vector<std::string> &targets, bool whole_suite,
-            CiHost &host) {
+int RunBazelTest(std::span<const std::string> args, const Options &options,
+                 const CiEnvironment &environment,
+                 const std::vector<std::string> &targets,
+                 const TestCommand &command, CiHost &host) {
   std::vector<std::string> test = {"test", "--keep_going"};
   if (!environment.profile.empty()) {
     absl::StatusOr<std::vector<std::string>> profile =
-        CiProfileArgs(environment.profile, host);
+        CiProfileArgs(command.part.empty()
+                          ? environment.profile
+                          : CiProfileNamed(environment.profile, command.part),
+                      host);
     if (!profile.ok()) {
       host.Err(absl::StrCat(kLogPrefix, profile.status().ToString(), "\n"));
       return 1;
     }
     test.insert(test.end(), profile->begin(), profile->end());
   }
-  if (whole_suite) {
-    // The whole suite is a pattern, which names the analyzer's library as
-    // well as its test: the listings leave both out by query, this by tag.
-    for (std::string_view flag :
-         {"--build_tag_filters=-", "--test_tag_filters=-"}) {
-      test.emplace_back(absl::StrCat(flag, kStaticAnalyzerTag));
-    }
-  }
+  test.insert(test.end(), command.extra.begin(), command.extra.end());
   test.insert(test.end(), options.bazel_args.begin(), options.bazel_args.end());
   test.emplace_back("--");
   test.insert(test.end(), targets.begin(), targets.end());
@@ -556,8 +572,66 @@ int RunTest(std::span<const std::string> args, const Options &options,
     // job are still there.
     CiKeepLogs(LogLabel(args), host);
   }
-  host.Err(absl::StrCat(host.AcceleratorLine(), "\n"));
   return status;
+}
+
+// `bazel test` of `targets` in two commands: BuildBuddy builds them and runs
+// those that boot no guest, then this machine, which has KVM, runs the rest.
+// Each test runs in one of them, whatever its tags: the filters are each
+// other's opposite. The exit status, or none when BuildBuddy did not answer.
+std::optional<int> RunTestInTwo(std::span<const std::string> args,
+                                const Options &options,
+                                const CiEnvironment &environment,
+                                const std::vector<std::string> &targets,
+                                CiHost &host) {
+  int built =
+      RunBazelTest(args, options, environment, targets,
+                   {.extra = {"--config=executors", "--nobuild_tests_only",
+                              absl::StrCat("--test_tag_filters=-",
+                                           absl::StrJoin(kCiGuestTags, ",-"))},
+                    .part = "executors"},
+                   host);
+  if (built == kRemoteError || built == kLostInputs) {
+    host.Err(absl::StrCat(kLogPrefix, "BuildBuddy failed (exit ", built,
+                          "): this machine builds and tests everything\n"));
+    return std::nullopt;
+  }
+  bool judged = built == 0 || built == kNoTests || built == kBuildFailed ||
+                built == kTestsFailed;
+  if (!judged) return built;
+  int guests =
+      RunBazelTest(args, options, environment, targets,
+                   {.extra = {absl::StrCat("--test_tag_filters=",
+                                           absl::StrJoin(kCiGuestTags, ","))}},
+                   host);
+  if (built == kNoTests) return guests;
+  if (guests == kNoTests) return built;
+  return built != 0 ? built : guests;
+}
+
+// Tests `targets`, and says which accelerator the guests had.
+int RunTest(std::span<const std::string> args, const Options &options,
+            const CiEnvironment &environment,
+            const std::vector<std::string> &targets, bool whole_suite,
+            CiHost &host) {
+  std::optional<int> status;
+  if (environment.executors && !whole_suite) {
+    status = RunTestInTwo(args, options, environment, targets, host);
+  }
+  if (!status.has_value()) {
+    TestCommand command;
+    if (whole_suite) {
+      // The whole suite is a pattern, which names the analyzer's library as
+      // well as its test: the listings leave both out by query, this by tag.
+      for (std::string_view flag :
+           {"--build_tag_filters=-", "--test_tag_filters=-"}) {
+        command.extra.emplace_back(absl::StrCat(flag, kStaticAnalyzerTag));
+      }
+    }
+    status = RunBazelTest(args, options, environment, targets, command, host);
+  }
+  host.Err(absl::StrCat(host.AcceleratorLine(), "\n"));
+  return *status;
 }
 
 // Whether the xfstests shards (--tag=xfstests...) test nothing here. They need

@@ -34,6 +34,8 @@ struct CiCanned {
   std::vector<std::vector<std::string>> analyzer_rounds;
   int analyzer_query_status = 0;
   int test_status = 0;
+  // The exit statuses of the first `bazel test`s, before `test_status`.
+  std::vector<int> first_test_statuses;
 };
 
 struct CiCase {

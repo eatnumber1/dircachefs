@@ -5443,6 +5443,7 @@ cc_test(
     },
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
+        ":ci_driver",
         ":guest_test_graph",
         ":test_environment",
         ":test_needs_rows",

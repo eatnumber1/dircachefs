@@ -21,6 +21,8 @@ namespace {
 constexpr std::string_view kKeyAction = "./.github/actions/buildbuddy-key";
 constexpr std::string_view kCacheOnly = "          cache-only: true";
 
+constexpr std::string_view kExecutors = "          executors: true";
+
 bool TakesBuilds(const WorkflowStep &step) {
   return step.uses == kKeyAction && absl::StrContains(step.body, kCacheOnly);
 }
@@ -48,6 +50,16 @@ std::vector<std::string> JobsThatTakeBuilds(const Workflow &workflow) {
   std::vector<std::string> jobs;
   for (const WorkflowStep &step : workflow.steps) {
     if (TakesBuilds(step)) jobs.push_back(step.job);
+  }
+  return jobs;
+}
+
+std::vector<std::string> JobsWithExecutors(const Workflow &workflow) {
+  std::vector<std::string> jobs;
+  for (const WorkflowStep &step : workflow.steps) {
+    if (TakesBuilds(step) && absl::StrContains(step.body, kExecutors)) {
+      jobs.push_back(step.job);
+    }
   }
   return jobs;
 }

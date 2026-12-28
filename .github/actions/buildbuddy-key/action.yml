@@ -18,6 +18,11 @@ inputs:
       `true` for a job that builds and tests on the runner and takes from
       BuildBuddy only what a build made there.
     default: "false"
+  executors:
+    description: >-
+      `true` beside `cache-only` for a job whose test driver has BuildBuddy build
+      its tests and run those that boot no guest (--config=executors).
+    default: "false"
 runs:
   using: composite
   steps:
@@ -26,6 +31,8 @@ runs:
       env:
         KEY: ${{ inputs.api-key }}
         CACHE_ONLY: ${{ inputs.cache-only }}
+        EXECUTORS: ${{ inputs.executors }}
       run: |
         printf '%s\n' "common:remote --remote_header=x-buildbuddy-api-key=${KEY:?the repository has no secret BUILDBUDDY_API_KEY (docs/ci.md, The presubmit)}" "common:remote --bes_header=x-buildbuddy-api-key=$KEY" >"$HOME/.bazelrc"
         if [[ $CACHE_ONLY == true ]]; then echo "common --config=remote_cache" >>user.bazelrc; fi
+        if [[ $EXECUTORS == true ]]; then echo "DCFS_CI_EXECUTORS=1" >>"$GITHUB_ENV"; fi
