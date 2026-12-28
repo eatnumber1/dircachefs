@@ -273,6 +273,9 @@ class Citations {
       : rules_(ReadRules()), sent_(Sent()), granted_(FlagsDcfsGrants()) {
     proofs_.insert("reply_init");  // of this package
     for (const std::string &name : LinesOf("PROOFS")) proofs_.insert(name);
+    for (const std::string &name : LinesOf("LOOP_CASES")) {
+      loop_cases_.insert(name);
+    }
     for (const auto &[condition, whose] : rules_.conditions) {
       std::string_view function = condition;
       function = function.substr(function.find(':') + 1);
@@ -316,6 +319,8 @@ class Citations {
   void CheckName(const std::string &kind, const std::string &name) const {
     if (kind == "proof") {
       EXPECT_TRUE(proofs_.contains(name)) << name;
+    } else if (kind == "loop-case") {
+      EXPECT_TRUE(loop_cases_.contains(name)) << name;
     } else if (kind == "not-sent") {
       EXPECT_TRUE(absl::StartsWith(name, "FUSE_NOTIFY_")) << name;
       EXPECT_FALSE(sent_.contains(name)) << name << ": its rules need answers";
@@ -361,8 +366,9 @@ class Citations {
   Rules rules_;
   Names sent_;  // the notifications dcfs sends
   uint64_t granted_;
-  Names proofs_;     // the names of the proofs of a reply
-  Names functions_;  // those with a condition in the table
+  Names proofs_;      // the names of the proofs of a reply
+  Names loop_cases_;  // the cases of fusewire's request loop
+  Names functions_;   // those with a condition in the table
 };
 
 TEST(ReplyAnswersTest, WhatAnAnswerCitesIsThere) {
