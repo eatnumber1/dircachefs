@@ -6324,6 +6324,8 @@ ATTRIBUTE_CHANGE_REPLACED = [
     ("_ZNSt3__111__introsortB9nqn230108INS_17_ClassicAlgPolicyERNS_6__le" +
      "ssIvvEEPNS_12basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEE" +
      "Lb0EEEvT1_SC_T0_NS_15iterator_traitsISC_E15difference_typeEb"),
+    ("_ZN7bedrock18BackingRemovexattrENSt3__117basic_string_viewIcNS0_11ch" +
+     "ar_traitsIcEEEES4_"),
 ]
 
 ATTRIBUTE_CHANGE_DEPS = [
@@ -6492,6 +6494,39 @@ ATTRIBUTE_CHANGE_DEPS = [
                     "size",
                     "return BackingFtruncate(fd, size);",
                     "return BackingFtruncate(fd, size / 2);",
+                ),
+            ],
+        ),
+        (
+            "before_a_write",
+            "kWrite",
+            [
+                (
+                    "the_capability_kept",
+                    "capability",
+                    "if (!update.remove_capability) return absl::OkStatus();",
+                    "if (!update.kill_priv) return absl::OkStatus();",
+                ),
+                (
+                    "that_there_is_none_told",
+                    "answer",
+                    "OkIfErrno(OkIfErrno(removed, ENODATA), EOPNOTSUPP)",
+                    "OkIfErrno(removed, EOPNOTSUPP)",
+                ),
+                (
+                    "setuid_alone",
+                    "mode",
+                    "return FchmodOPath(fd, mode & ~cleared);\n}\n\n// A " +
+                    "SETATTR's size",
+                    "return FchmodOPath(fd, mode & ~(cleared & S_ISUID));\n" +
+                    "}\n\n// A SETATTR's size",
+                ),
+                (
+                    "as_a_chown_of_nothing",
+                    "mode",
+                    "set.unnamed_bits || update.kill_priv || " +
+                    "update.remove_capability",
+                    "set.unnamed_bits",
                 ),
             ],
         ),

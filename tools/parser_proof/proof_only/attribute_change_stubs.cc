@@ -8,10 +8,12 @@
 #include <fcntl.h>
 #include <linux/capability.h>
 #include <linux/stat.h>
+#include <linux/xattr.h>
 #include <sys/stat.h>
 #include <sys/types.h>
 
 #include <array>
+#include <cerrno>
 #include <cstddef>
 #include <cstdint>
 #include <ctime>
@@ -167,6 +169,18 @@ absl::Status BackingUtimensat(DirFd fd, std::string_view path,
        {.seconds = given[1].tv_sec, .nanoseconds = given[1].tv_nsec}}};
   return dcfs::StatusOf(dcfs::KernelUtimensat(
       world.object, world.as, &both, static_cast<uint32_t>(flags), world.fate));
+}
+
+// The file capability of the object, by its path: the one xattr that a change
+// of attributes takes away.
+absl::Status BackingRemovexattr(std::string_view path, std::string_view name) {
+  dcfs::AttributeWorld &world = dcfs::g_attributes;
+  dcfs::Check(path == dcfs::kPath && name == XATTR_NAME_CAPS,
+              "removed-another");
+  dcfs::Check(!world.as_caller, "removed-as-the-caller");
+  if (!world.object.has_capability) return ErrnoToStatus(ENODATA, "");
+  world.object.has_capability = false;
+  return absl::OkStatus();
 }
 
 absl::Status BackingFtruncate(const FileDescriptor &fd, off_t length) {

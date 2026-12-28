@@ -15,6 +15,12 @@
 // of the capabilities that count (CAP_CHOWN, CAP_FOWNER, CAP_FSETID); root may
 // lack CAP_FOWNER and CAP_FSETID in a chown, and CAP_FSETID in an ftruncate.
 //
+// Proved too, for the removal of privilege that the kernel asks for before a
+// write: the setuid and setgid bits and the file capability go exactly as they
+// go natively, by the same function of the kernel as before an ftruncate
+// (setattr_should_drop_suidgid), so that one of the size that the file has
+// stands for the write here.
+//
 // The kernel's FUSE side sends a request once it has done its own part, which
 // the harness takes to be:
 // - a utimensat has a time to set, and valid ones alone;
@@ -29,7 +35,8 @@
 //   only by then: SetAttrFd opens the file anew, which asks for both;
 // - a server of NFS, which checks the caller itself;
 // - a request that sets several things;
-// - the removal of privilege before a write;
+// - the removal of privilege before a write of a file that is append-only or
+//   immutable, or that a filesystem refuses;
 // - a caller in a user namespace of its own, but for its chmod; one whose
 //   groups are not known, or with more than one group beside its own;
 // - a limit of a file's size (RLIMIT_FSIZE), which the FUSE side looks at;
@@ -63,7 +70,7 @@ namespace dcfs {
 namespace {
 
 // The run takes one of these (CALL).
-enum class Call { kChmod, kChown, kTimes, kTruncate };
+enum class Call { kChmod, kChown, kTimes, kTruncate, kWrite };
 constexpr Call kCall = CALL;
 
 // chown(2): this id stays as it is.
@@ -174,7 +181,7 @@ AttributeCaller ToTheKernel(const Asker &asker) {
   native.cap_fsetid = root || holds.Has(CAP_FSETID);
   if (kCall == Call::kChown) native.cap_fsetid = caller.cap_fsetid_wrt_inode;
   // (dcfs hears of it by FATTR_KILL_SUIDGID alone.)
-  if (kCall == Call::kTruncate && root) {
+  if ((kCall == Call::kTruncate || kCall == Call::kWrite) && root) {
     native.cap_fsetid = Either("root-has-fsetid");
   }
   native.write_refusal = g_attributes.write_refusal;
@@ -227,6 +234,9 @@ int64_t Native(AttributeObject &object, AttributeCaller &caller,
     case Call::kTruncate:
       return KernelFtruncate(object, caller, /*writable=*/true, request.size,
                              fate);
+    case Call::kWrite:
+      return KernelFtruncate(object, caller, /*writable=*/true, object.size,
+                             fate);
   }
   __builtin_unreachable();
 }
@@ -264,10 +274,26 @@ AttrUpdate Sent(const Request &request, const AttributeCaller &caller) {
     sent.size = static_cast<uint64_t>(request.size);
     update.kill_priv = !caller.cap_fsetid;
   }
+  if (kCall == Call::kWrite) {
+    update.kill_priv = !caller.cap_fsetid;
+    update.remove_capability = true;
+  }
   return update;
 }
 
+// Before a write, which itself changes the size and the times.
+void CheckIsAsPrivileged(const AttributeObject &one,
+                         const AttributeObject &other) {
+  Check(one.mode == other.mode, "mode");
+  Check(one.owner == other.owner && one.group == other.group, "owner");
+  Check(one.has_capability == other.has_capability, "capability");
+}
+
 void CheckIsTheSame(const AttributeObject &one, const AttributeObject &other) {
+  if (kCall == Call::kWrite) {
+    CheckIsAsPrivileged(one, other);
+    return;
+  }
   Check(one.mode == other.mode, "mode");
   Check(one.owner == other.owner && one.group == other.group, "owner");
   Check(one.size == other.size, "size");
@@ -287,13 +313,19 @@ void Prove() {
                     .mount_first = false},
            .write_refusal = AnyRefusal("write-refusal"),
            .as = TheDaemon()};
-  if (kCall == Call::kTruncate) {
+  if (kCall == Call::kWrite) {
+    // What a truncate looks at and a write does not.
+    Assume(!world.object.append_only && !world.object.verity &&
+           !world.object.swap && world.fate.refusal == 0);
+  }
+  if (kCall == Call::kTruncate || kCall == Call::kWrite) {
     Assume(S_ISREG(world.object.mode) && !world.object.immutable &&
            world.object.mount_refusal == 0);
   }
   Request request = AnyRequest();
   AttributeCaller caller = ToTheKernel(asker);
   AttributeObject native = world.object;
+  [[maybe_unused]] uint32_t before = native.mode;
   int64_t answer = Native(native, caller, request);
 
   absl::Status status = SetAttrFd(
@@ -311,6 +343,8 @@ void Prove() {
   Check(answer != 0, "vacuity-accept");
 #endif
 #ifdef VACUITY_REFUSE
+  // The removal before a write is never refused here: that it takes a bit away.
+  Check(kCall != Call::kWrite || native.mode == before, "vacuity-refuse");
   Check(answer == 0, "vacuity-refuse");
 #endif
 }
