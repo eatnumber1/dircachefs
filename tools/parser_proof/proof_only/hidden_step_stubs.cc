@@ -1,0 +1,396 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// The edge of dcfs for the proofs of its steps with hidden names
+// (harness_hidden_step.cc): an NFS server with three names, what dcfs keeps of
+// a hidden one (HiddenFiles), OpenNode, the switch to the caller, the close of
+// a descriptor and bedrock's wrappers of the syscalls.
+//
+// The server may do a call and the client be told that it failed: a reply was
+// lost, and the client sent the call again. Until the client has asked for the
+// directory's attributes, it may answer with what the names held before.
+#include <fcntl.h>
+#include <linux/stat.h>
+#include <sys/types.h>
+
+#include <cerrno>
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <utility>
+
+#include "absl/base/nullability.h"
+#include "absl/functional/function_ref.h"
+#include "absl/status/status.h"
+#include "absl/status/statusor.h"
+#include "absl/time/time.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/capability_set.h"
+#include "bedrock/credentials.h"
+#include "bedrock/fd.h"
+#include "bedrock/span_of.h"
+#include "bedrock/status.h"
+#include "dcfs/as_caller.h"
+#include "dcfs/backing.h"
+#include "dcfs/context.h"
+#include "dcfs/file_handle.h"
+#include "dcfs/hidden_files.h"
+#include "dcfs/hidden_names.h"
+#include "dcfs/metadata_cache.h"
+#include "dcfs/sqlite.h"
+#include "tools/parser_proof/hidden_step_ghost.h"
+#include "tools/parser_proof/io_ghost.h"
+
+namespace dcfs {
+
+HiddenSteps g_hidden;
+
+namespace {
+
+// A descriptor's number says what it is of: a directory's nodeid, or for what a
+// name holds, this and Holds. Chosen: more than any nodeid of the proofs.
+constexpr int kObject = 8;
+
+int NumberOf(const FileDescriptor &fd) {
+  static_assert(sizeof(fd) == sizeof(int));
+  return *reinterpret_cast<const int *>(&fd);
+}
+FileDescriptor Numbered(int number) {
+  ++g_hidden.open;
+  FileDescriptor fd;
+  *reinterpret_cast<int *>(&fd) = number;
+  return fd;
+}
+
+// A handle's type says what it is of, as a descriptor's number does.
+FileHandle HandleOf(int number) { return {.handle_type = number, .bytes = {}}; }
+constexpr int kFilesNumber = kObject + static_cast<int>(Holds::kTheFile);
+
+bool IsOn(DirFd dir, InodeId id) {
+  return dir.descriptor() != nullptr && NumberOf(*dir.descriptor()) == id;
+}
+
+// Whether a step that changes nothing fails, and with what.
+absl::Status MayFail(const void *absl_nonnull step) {
+  if (!Either(step)) return absl::OkStatus();
+  if (g_hidden.calls > 0) g_hidden.could_not_ask = true;
+  return AnyErrno();
+}
+
+// What `name` in the directory `dir` holds on the server.
+Holds *absl_nullable At(DirFd dir, std::string_view name) {
+  if (IsOn(dir, kDirectory) && name == kName) return &g_hidden.at_name;
+  if (IsOn(dir, kDirectory) && name == kHiddenName) return &g_hidden.at_hidden;
+  if (IsOn(dir, g_hidden.source_directory) && name == kSourceName) {
+    return &g_hidden.at_source;
+  }
+  return nullptr;
+}
+
+// Before the file gets its hidden name.
+void CheckMayHide() {
+  Check(g_hidden.known, "hidden-though-unknown");
+  Check(g_hidden.noted || (g_hidden.note_failed && g_hidden.links <= 1),
+        "hidden-though-not-noted");
+  Check(g_hidden.links <= 1 || g_hidden.noted_durably, "noted-too-weakly");
+  Check(g_hidden.time_kept || g_hidden.times_are_none, "time-not-kept");
+}
+
+// Whether the server does a call, and what the client is told of it.
+bool IsDone() {
+  ++g_hidden.calls;
+  if (g_hidden.as_caller) g_hidden.told = 0;
+  return Either("done");
+}
+absl::Status Told(bool done) {
+  if (done && !Either("reply-lost")) return absl::OkStatus();
+  g_hidden.may_be_old = true;
+  g_hidden.source_may_be_old = true;
+  absl::Status failed = AnyErrno();
+  if (g_hidden.as_caller) g_hidden.told = CarriedErrno(failed);
+  return failed;
+}
+
+bool IsTheHiddenName(uint64_t ino, const NameInDirectory &name) {
+  return ino == kFileIno && name.directory == kDirectory &&
+         name.name == kHiddenName;
+}
+
+}  // namespace
+
+absl::StatusOr<FileDescriptor> OpenNode(Context &, InodeId id, int flags) {
+  Check(!g_hidden.as_caller, "opened-as-the-caller");
+  Check(flags == (O_RDONLY | O_DIRECTORY), "directory-flags");
+  Check(id == kDirectory || id == g_hidden.source_directory, "directory");
+  absl::Status may = MayFail("open");
+  if (!may.ok()) return may;
+  return Numbered(static_cast<int>(id));
+}
+
+absl::Status RunAsCaller(const Credentials &caller, CapabilitySet required,
+                         RootCapabilities, absl::FunctionRef<void()> body) {
+  Check(&caller == g_hidden.caller, "as-another");
+  Check(required.ToKernel() == 0, "capabilities");
+  if (Either("switch")) {
+    ++g_hidden.calls;
+    // The first call of the caller's is the one that hides the file.
+    if (g_hidden.at_hidden == Holds::kNothing) {
+      g_hidden.hiding_refused = true;
+      if (g_hidden.taken) Assume(g_hidden.taking != Taking::kDone);
+    }
+    absl::Status failed = AnyErrno();
+    g_hidden.told = CarriedErrno(failed);
+    return failed;
+  }
+  g_hidden.as_caller = true;
+  body();
+  g_hidden.as_caller = false;
+  return absl::OkStatus();
+}
+
+absl::StatusOr<AttrAndHandle> GetAttrAndHandle(Context &, InodeId id) {
+  Check(id == kFile, "row-of-another");
+  if (Either("row")) {
+    if (g_hidden.calls > 0) g_hidden.could_not_ask = true;
+    return AnyDatabaseError();
+  }
+  AttrAndHandle row = {.attr = {}, .handle = HandleOf(kFilesNumber)};
+  row.attr.backing_ino = kFileIno;
+  row.attr.st.st_nlink = g_hidden.links;
+  return row;
+}
+
+void NoteMutationRow(Context &) { g_hidden.change_noted = true; }
+
+absl::StatusOr<FileHandle> FileHandle::FromFd(const FileDescriptor &fd) {
+  absl::Status may = MayFail("handle");
+  if (!may.ok()) return may;
+  return HandleOf(NumberOf(fd));
+}
+
+// What HiddenFiles does with the one hidden name there is.
+// NOLINTBEGIN(readability-convert-member-functions-to-static): the class is
+// dcfs's own, which has them as members.
+std::string HiddenFiles::Make(const HiddenNameFile &file, int64_t id,
+                              int64_t directory, uint64_t) {
+  Check(file.ino == kFileIno && file.handle == HandleOf(kFilesNumber) &&
+            file.directory == HandleOf(kDirectory),
+        "name-of-another");
+  Check(id == kFile && directory == kDirectory, "name-of-another");
+  Check(!g_hidden.known, "a-second-hidden-name");
+  g_hidden.known = true;
+  return std::string(kHiddenName);
+}
+void HiddenFiles::Remove(uint64_t ino, const NameInDirectory &name) {
+  Check(IsTheHiddenName(ino, name), "another-hidden-name");
+  g_hidden.known = false;
+  g_hidden.doubted = false;
+  g_hidden.waits = false;
+}
+// NOLINTNEXTLINE(performance-unnecessary-value-param): dcfs's own keeps it.
+void HiddenFiles::Doubt(uint64_t ino, NameInDirectory name) {
+  Check(IsTheHiddenName(ino, name), "another-hidden-name");
+  g_hidden.doubted = true;
+}
+void HiddenFiles::EndDoubt(uint64_t ino, const NameInDirectory &name) {
+  Check(IsTheHiddenName(ino, name), "another-hidden-name");
+  g_hidden.doubted = false;
+}
+void HiddenFiles::Wait(uint64_t ino, const NameInDirectory &name) {
+  Check(IsTheHiddenName(ino, name), "another-hidden-name");
+  g_hidden.waits = true;
+}
+bool HiddenFiles::MayBeOpenBy(int64_t id, const NameInDirectory &name) const {
+  Check(id == kFile && name.directory == kDirectory && name.name == kName,
+        "opened-by-another-name");
+  return g_hidden.opened_by_name;
+}
+absl::Status HiddenFiles::Note(const FileHandle &directory,
+                               sqlite3::Durability durability) {
+  Check(directory == HandleOf(kDirectory), "note-of-another");
+  g_hidden.note_failed = Either("note");
+  if (g_hidden.note_failed) return AnyDatabaseError();
+  g_hidden.noted = true;
+  g_hidden.noted_durably = durability == sqlite3::Durability::kSync;
+  return absl::OkStatus();
+}
+absl::Status HiddenFiles::Take(Unreturned taken, const FileHandle &directory) {
+  Check(directory == HandleOf(kDirectory) &&
+            taken.name.directory == kDirectory && taken.name.name == kName &&
+            taken.hidden_name == kHiddenName && taken.ino == kFileIno,
+        "note-of-another");
+  Check(!unreturned_.has_value(), "a-second-taken-name");
+  g_hidden.taking_failed = g_hidden.taking == Taking::kNotNoted;
+  if (g_hidden.taking_failed) return AnyDatabaseError();
+  g_hidden.taken = true;
+  unreturned_ = std::move(taken);
+  return absl::OkStatus();
+}
+absl::Status HiddenFiles::GiveBack() {
+  Check(g_hidden.at_name != Holds::kNothing, "note-ended-too-soon");
+  if (Either("give-back")) return AnyDatabaseError();
+  g_hidden.taken = false;
+  unreturned_.reset();
+  return absl::OkStatus();
+}
+std::optional<absl::Time> HiddenFiles::KeptTime(uint64_t ino) const {
+  Check(ino == kDirectoryIno, "time-of-another");
+  if (!g_hidden.time_kept) return std::nullopt;
+  return absl::FromUnixSeconds(kTimeOfPrograms);
+}
+void HiddenFiles::KeepTime(uint64_t ino, int64_t directory,
+                           absl::Time modified) {
+  Check(ino == kDirectoryIno && directory == kDirectory, "time-of-another");
+  Check(modified == absl::FromUnixSeconds(kTimeOfPrograms), "another-time");
+  g_hidden.time_kept = true;
+}
+void HiddenFiles::DropTime(int64_t directory) {
+  Check(directory == kDirectory, "time-of-another");
+  g_hidden.time_kept = false;
+}
+// NOLINTEND(readability-convert-member-functions-to-static)
+
+// NOLINTBEGIN(misc-use-internal-linkage): the linker resolves the name that is
+// given by `__asm__`.
+using Byte = unsigned char;
+// 0 if the bytes are the same, else not.
+int SameBytes(const Byte *absl_nonnull one, const Byte *absl_nonnull other,
+              size_t n) __asm__("bcmp");
+int SameBytes(const Byte *absl_nonnull one, const Byte *absl_nonnull other,
+              size_t n) {
+  std::span<const Byte> left = SpanOf(one, n);
+  std::span<const Byte> right = SpanOf(other, n);
+  Byte differ = 0;
+#pragma clang loop vectorize(disable) interleave(disable) unroll(disable)
+  for (size_t i = 0; i < n; ++i) differ |= left[i] ^ right[i];
+  return differ;
+}
+
+// (The real one takes a FileDescriptor, which would close itself.)
+absl::Status CloseNumbered(int *absl_nonnull fd) __asm__(
+    "_ZN7bedrock8syscalls5closeENS_14FileDescriptorE");
+absl::Status CloseNumbered(int *absl_nonnull fd) {
+  --g_hidden.open;
+  *fd = -1;
+  return absl::OkStatus();
+}
+// NOLINTEND(misc-use-internal-linkage)
+
+}  // namespace dcfs
+
+namespace bedrock {
+
+using dcfs::Check;
+using dcfs::g_hidden;
+using dcfs::Holds;
+
+absl::Status BackingRenameat2(DirFd olddirfd, std::string_view oldpath,
+                              DirFd newdirfd, std::string_view newpath,
+                              unsigned int flags) {
+  Holds *from = dcfs::At(olddirfd, oldpath);
+  Holds *to = dcfs::At(newdirfd, newpath);
+  Check(from != nullptr && to != nullptr && from != to, "rename-of-another");
+  dcfs::Assume(from != nullptr && to != nullptr && from != to);
+  Check(flags == 0, "flags");
+  bool hides = to == &g_hidden.at_hidden;
+  bool gives_back = from == &g_hidden.at_hidden;
+  Check(g_hidden.as_caller != gives_back, "as-whom");
+  if (hides) {
+    Check(from == &g_hidden.at_name, "rename-of-another");
+    dcfs::CheckMayHide();
+    Check(!g_hidden.is_replaced || g_hidden.taken, "taken-unnoted");
+    // (A run that found one looks no further.)
+    dcfs::Assume(!g_hidden.is_replaced || g_hidden.taken);
+  } else {
+    Check(to == &g_hidden.at_name, "rename-of-another");
+    // Nobody else's file goes.
+    Check(!gives_back || *to == Holds::kNothing, "another-file-replaced");
+  }
+  bool done = dcfs::IsDone() && *from != Holds::kNothing;
+  if (hides) {
+    g_hidden.hiding_refused = !done;
+    if (done) g_hidden.was_hidden = true;
+    if (g_hidden.taken) {
+      dcfs::Assume(done == (g_hidden.taking == dcfs::Taking::kDone));
+    }
+  }
+  if (done) {
+    *to = *from;
+    *from = Holds::kNothing;
+  }
+  return dcfs::Told(done);
+}
+
+absl::Status BackingLinkat(DirFd olddirfd, std::string_view oldpath,
+                           DirFd newdirfd, std::string_view newpath,
+                           int flags) {
+  Check(dcfs::At(olddirfd, oldpath) == &g_hidden.at_name &&
+            dcfs::At(newdirfd, newpath) == &g_hidden.at_hidden,
+        "link-of-another");
+  Check(flags == 0, "flags");
+  Check(!g_hidden.as_caller, "as-whom");
+  dcfs::CheckMayHide();
+  bool done = dcfs::IsDone();
+  g_hidden.hiding_refused = g_hidden.link_refused = !done;
+  if (done) {
+    g_hidden.at_hidden = g_hidden.at_name;
+    g_hidden.was_hidden = true;
+  }
+  return dcfs::Told(done);
+}
+
+absl::Status BackingUnlinkat(DirFd dirfd, std::string_view path, int flags) {
+  Check(dcfs::At(dirfd, path) == &g_hidden.at_hidden, "unlink-of-another");
+  Check(flags == 0, "flags");
+  Check(!g_hidden.as_caller, "as-whom");
+  bool there = g_hidden.at_hidden != Holds::kNothing;
+  bool done = dcfs::IsDone() && there;
+  if (done) g_hidden.at_hidden = Holds::kNothing;
+  absl::Status told = dcfs::Told(done);
+  // The server says so only of a name that is not there.
+  g_hidden.said_gone = !told.ok() && dcfs::CarriedErrno(told) == ENOENT;
+  dcfs::Assume(!g_hidden.said_gone || g_hidden.at_hidden == Holds::kNothing);
+  return told;
+}
+
+absl::StatusOr<FileDescriptor> BackingOpenat(DirFd dirfd,
+                                             std::string_view pathname,
+                                             int flags, mode_t) {
+  Holds *held = dcfs::At(dirfd, pathname);
+  Check(held != nullptr, "look-at-another");
+  dcfs::Assume(held != nullptr);
+  Check(flags == (O_PATH | O_NOFOLLOW), "openat-flags");
+  Check(held == &g_hidden.at_source ? !g_hidden.source_may_be_old
+                                    : !g_hidden.may_be_old,
+        "believed-the-client");
+  if (dcfs::Either("openat")) {
+    absl::Status failed = dcfs::AnyErrno();
+    dcfs::Assume(dcfs::CarriedErrno(failed) != ENOENT);
+    if (g_hidden.calls > 0) g_hidden.could_not_ask = true;
+    return failed;
+  }
+  if (*held == Holds::kNothing) return ErrnoToStatus(ENOENT, "openat");
+  return dcfs::Numbered(dcfs::kObject + static_cast<int>(*held));
+}
+
+absl::StatusOr<struct statx> BackingStatx(DirFd dirfd, std::string_view path,
+                                          int flags, unsigned int) {
+  Check(path.empty() && (flags & AT_EMPTY_PATH) != 0, "statx-of-a-path");
+  Check(dcfs::IsOn(dirfd, dcfs::kDirectory) ||
+            dcfs::IsOn(dirfd, g_hidden.source_directory),
+        "statx-of-another");
+  absl::Status may = dcfs::MayFail("statx");
+  if (!may.ok()) return may;
+  if ((flags & AT_STATX_FORCE_SYNC) != 0) {
+    if (dcfs::IsOn(dirfd, dcfs::kDirectory)) g_hidden.may_be_old = false;
+    if (dcfs::IsOn(dirfd, g_hidden.source_directory)) {
+      g_hidden.source_may_be_old = false;
+    }
+  }
+  struct statx stx = {};
+  stx.stx_mtime.tv_sec = dcfs::kTimeOfPrograms;
+  return stx;
+}
+
+}  // namespace bedrock
