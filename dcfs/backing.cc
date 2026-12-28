@@ -1432,6 +1432,9 @@ absl::Status ForgetGone(Context &ctx, InodeId id, const CachedAttr &attr) {
 // The payload of MayBeGone's statuses.
 constexpr std::string_view kMayBeGoneTypeUrl =
     "rus.har.mn/dcfs/backing/may-be-gone";
+// The payload of OfAStaleHandle's.
+constexpr std::string_view kStaleHandleTypeUrl =
+    "rus.har.mn/dcfs/backing/stale-handle";
 
 // An object whose handle answers a bare ESTALE, and its row.
 struct StaleRow {
@@ -1502,7 +1505,9 @@ absl::Status ForgetIfGone(Context &ctx, StaleRow stale) {
       GoneWithItsName(ctx, std::move(stale));
   if (!gone.ok()) {
     RETURN_IF_ERROR(MarkAttrsUnknown(ctx, id));
-    return absl::StatusBuilder(gone.status())
+    absl::Status kept = gone.status();
+    kept.SetPayload(kStaleHandleTypeUrl, absl::Cord("yes"));
+    return absl::StatusBuilder(std::move(kept))
            << "the handle of inode " << id << " answers ESTALE";
   }
   for (const StaleRow &row : std::views::reverse(*gone)) {
@@ -1515,6 +1520,10 @@ absl::Status ForgetIfGone(Context &ctx, StaleRow stale) {
 
 bool MayBeGone(const absl::Status &status) {
   return status.GetPayload(kMayBeGoneTypeUrl).has_value();
+}
+
+bool OfAStaleHandle(const absl::Status &status) {
+  return status.GetPayload(kStaleHandleTypeUrl).has_value();
 }
 
 void NoteIfRootIsRefused(Context &ctx, const absl::Status &status) {
@@ -1547,10 +1556,73 @@ absl::StatusOr<FileDescriptor> OpenNode(Context &ctx, InodeId id, int flags) {
 
 absl::StatusOr<FileDescriptor> OpenNodeToServe(Context &ctx, InodeId id,
                                                int flags) {
-  return OpenNodeBy(ctx, id, flags,
-                    ctx.filesystem.removal_renames_held_files
-                        ? OpenBy::kName
-                        : OpenBy::kHandle);
+  if (!ctx.filesystem.removal_renames_held_files) {
+    return OpenNodeBy(ctx, id, flags, OpenBy::kHandle);
+  }
+  AskForLostNames(ctx, id);
+  return OpenNodeBy(ctx, id, flags, OpenBy::kName);
+}
+
+namespace {
+
+// Whether the cache has a name of `id`. (That it cannot be read is for the open
+// that follows to say.)
+bool HasName(Context &ctx, InodeId id) {
+  absl::StatusOr<std::optional<NamedIn>> named = PresentName(ctx, id);
+  return named.ok() && named->has_value();
+}
+
+// Looks up the unknown names of `dir` until one leads to `id`. The first lookup
+// in a directory without a listing lists it: that is tried once, for the next
+// name would only try it again, and there may be as many as the directory has.
+absl::Status AskForUnknownNamesOf(Context &ctx, InodeId dir, InodeId id) {
+  constexpr int64_t kNamesAtOnce = 64;
+  bool tried_to_list = false;
+  int64_t cursor = 0;
+  bool more = true;
+  while (more) {
+    ASSIGN_OR_RETURN(std::vector<UnknownRow> names,
+                     ListUnknownRows(ctx, dir, cursor, kNamesAtOnce));
+    more = !names.empty();
+    for (const UnknownRow &unknown : names) {
+      cursor = unknown.cursor;
+      ASSIGN_OR_RETURN(bool listed, ChildrenComplete(ctx, dir));
+      if (!listed && std::exchange(tried_to_list, true)) {
+        return absl::OkStatus();
+      }
+      absl::Status asked = LookupOrPopulate(ctx, dir, unknown.name).status();
+      if (HasName(ctx, id)) return absl::OkStatus();
+      if (!asked.ok()) {
+        LOG_EVERY_N_SEC(WARNING, 60)
+            << "could not ask for " << EscapeBytes(unknown.name)
+            << " in directory " << dir << ": " << asked;
+      }
+    }
+  }
+  return absl::OkStatus();
+}
+
+}  // namespace
+
+void AskForLostNames(Context &ctx, InodeId id) {
+  InodeId dir = 0;
+  while (!HasName(ctx, id)) {
+    absl::StatusOr<std::optional<InodeId>> next =
+        NextWithUnknownNames(ctx, dir);
+    absl::Status asked = next.status();
+    if (next.ok()) {
+      if (!next->has_value()) return;
+      dir = **next;
+      // Nothing below a name of mountpoints= is ever recorded.
+      if (ctx.mountpoints.Below(dir)) continue;
+      asked = AskForUnknownNamesOf(ctx, dir, id);
+    }
+    if (!asked.ok()) {
+      LOG_EVERY_N_SEC(WARNING, 60)
+          << "could not read which names are lost: " << asked;
+      return;
+    }
+  }
 }
 
 namespace {

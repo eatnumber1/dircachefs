@@ -154,6 +154,7 @@ BackingFilesystem BackingFilesystemFor(int64_t f_type,
       fs.nfs4_acls = true;
       fs.checks_the_requester = true;
       fs.refuses_direct_append = true;
+      fs.passes_on_a_stale_handle = true;
       fs.removal_renames_held_files = true;
       fs.syncfs_leaves_commits = true;
       fs.exclusive_create_keeps_times = false;

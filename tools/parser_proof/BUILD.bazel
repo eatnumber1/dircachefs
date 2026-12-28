@@ -17633,6 +17633,7 @@ OPEN_NODE_STUBS = [
     "_ZN4absl12lts_2026081719str_format_internal10FormatPackENS1_21Unty" +
     "pedFormatSpecImplENS0_4SpanIKNS1_13FormatArgImplEEE",
     "_ZN4absl12lts_202608176Status15PrepareToModifyEm",
+    "_ZN4dcfs15AskForLostNamesERNS_7ContextEl",
     "_ZN4dcfs10FileHandle12FromDirEntryERKN7bedrock14FileDescriptorENSt" +
     "3__117basic_string_viewIcNS5_11char_traitsIcEEEE",
     "_ZN4dcfs10FileHandle6FromFdERKN7bedrock14FileDescriptorE",
@@ -17755,10 +17756,10 @@ OPEN_NODE_PLANTS = {
             "attributes_left_known_after_eio",
             "known-after-a-stale-handle",
             "    RETURN_IF_ERROR(MarkAttrsUnknown(ctx, id));\n" +
-            "    return absl::StatusBuilder(gone.status())",
+            "    absl::Status kept = gone.status();\n",
             "    if (ErrnoOf(gone.status()) == ESTALE) {\n" +
             "      RETURN_IF_ERROR(MarkAttrsUnknown(ctx, id));\n    }\n" +
-            "    return absl::StatusBuilder(gone.status())",
+            "    absl::Status kept = gone.status();\n",
         ),
         (
             "a_doubt_not_told",
@@ -17770,8 +17771,22 @@ OPEN_NODE_PLANTS = {
             "attributes_left_known",
             "known-though-undecided",
             "    RETURN_IF_ERROR(MarkAttrsUnknown(ctx, id));\n" +
-            "    return absl::StatusBuilder(gone.status())",
-            "    return absl::StatusBuilder(gone.status())",
+            "    absl::Status kept = gone.status();\n",
+            "    absl::Status kept = gone.status();\n",
+        ),
+        (
+            "a_stale_handle_not_told",
+            "stale-handle-not-told",
+            "    kept.SetPayload(kStaleHandleTypeUrl, absl::Cord(\"yes\"));\n",
+            "",
+        ),
+        (
+            "a_stale_handle_told_of_a_gone_object",
+            "stale-handle-told-of-another",
+            "  for (const StaleRow &row : std::views::reverse(*gone)) {\n",
+            "  absl::Status told = ErrnoToStatus(ESTALE, \"\");\n" +
+            "  told.SetPayload(kStaleHandleTypeUrl, absl::Cord(\"yes\"));\n" +
+            "  for (const StaleRow &row : std::views::reverse(*gone)) {\n",
         ),
         (
             "a_gone_objects_row_left",
@@ -17810,6 +17825,12 @@ OPEN_NODE_PLANTS = {
             "reopen-another",
             "  if (there != handle) {\n",
             "  if (there != handle && there.bytes.empty()) {\n",
+        ),
+        (
+            "the_lost_names_not_asked_for",
+            "lost-names-not-asked-for",
+            "  AskForLostNames(ctx, id);\n",
+            "",
         ),
     ],
 }

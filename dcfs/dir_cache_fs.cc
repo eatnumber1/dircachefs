@@ -2505,6 +2505,8 @@ absl::Status DirCacheFS::AskedAgain(const FuseRequest &req, InodeId parent,
                                     absl::Status failed) {
   int error = StatusToErrno(failed);
   if (error == EEXIST || error == ENOENT) return failed;
+  // Made again, it may succeed.
+  if (StatusToErrno(AsTheSourceAnswers(failed)) == ESTALE) return failed;
   if (!req.CallerIsShownAProgram(opts_.proc_dir)) return failed;
   absl::Status again = ErrnoToStatus(
       ESTALE,
@@ -2515,6 +2517,13 @@ absl::Status DirCacheFS::AskedAgain(const FuseRequest &req, InodeId parent,
                   .name = std::string(name),
                   .error = std::move(failed)};
   return again;
+}
+
+absl::Status DirCacheFS::AsTheSourceAnswers(absl::Status failed) const {
+  if (!ctx_.filesystem.passes_on_a_stale_handle || !OfAStaleHandle(failed)) {
+    return failed;
+  }
+  return ErrnoToStatus(ESTALE, failed.ToString());
 }
 
 std::optional<absl::Status> DirCacheFS::TakeFailedMake(

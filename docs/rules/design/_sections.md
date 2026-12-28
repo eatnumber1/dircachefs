@@ -838,10 +838,22 @@ nameless dentry: the client removes the file at once, and the next read may be
 is no evidence that the file is gone, so its row stays (F1628 has what NFS needs
 for those rows).
 
-The open is on a nameless dentry still where the cache has no name, as for an
-NFS client of dcfs that opens by handle, or where the name leads elsewhere,
-which only a change behind dcfs brings about. An open by handle gets one
-natively too (`NfsFactsTest.AnUnlinkBesideANamelessDentryRemovesTheFile`).
+A change whose outcome dcfs could not record leaves the file without a name in
+the cache, and the name as unknown. dcfs asks for the unknown names then, one
+after the other, until one leads to the file (`AskForLostNames`), and records
+what each is, so none is asked for twice. After a crash every name of a changed
+directory is unknown: the first one asked for lists it, and if that fails, or a
+signal ends it early (row F3219), the open goes on to the next directory.
+Nothing below a name of `mountpoints=` is recorded, so nothing there is asked
+for. A run that is killed after such an open has thus left the file on a name,
+and a removal by the next run leaves its program the file.
+
+The open is on a nameless dentry still where no name leads to it, as for an NFS
+client of dcfs that opens by handle, or after a change behind dcfs. And the
+client itself takes the name from a dentry when the server has carried out a
+rename and answers it with `ENOENT` (`fs/nfs/dir.c:nfs_rename`): the program of
+a killed run loses that file if the next run removes it. An open by handle gets
+one natively too (`NfsFactsTest.AnUnlinkBesideANamelessDentryRemovesTheFile`).
 
 If the name goes between a program's `LOOKUP` and its `OPEN`, dcfs opens the
 file by a name that it still has. If it has none the `OPEN` is `ESTALE`, and the
@@ -915,7 +927,11 @@ directory again until the name is gone.
   `ESTALE` means that the row went, unless the object has no cached name to
   check (`MayBeGone`). A parent counts as "that directory is gone" only once
   its row went; any other error of it is a name that cannot be checked
-  (`EIO`). The model's `ServerDown` and
+  (`EIO`). A program is told `ESTALE` in place of that `EIO`, as by the NFS
+  mount itself (`BackingFilesystem::passes_on_a_stale_handle`): the kernel then
+  makes a call by path once more (`retry_estale`), and it succeeds if the
+  server has the file again. A call by descriptor is not made again, on either.
+  The model's `ServerDown` and
   `ServerUp` (with `TransientEstale`),
   `known_bugs/ident_net_forget_on_error` and
   `known_bugs/ident_net_unconfirmed_estale` show what forgetting on such an
@@ -1042,7 +1058,7 @@ an automount point (below).
   phase 1, or `ForgetNegativeDentries` before an out-of-band relisting)
   makes the dentry unknown and keeps the row; triggers delete the row when
   the dentry is recorded present or absent (relisted as something else,
-  or gone) or deleted (a relisting that does not find it, recovery), and
+  or gone) or deleted (a relisting that does not find it), and
   the foreign key with its parent, so a row exists while its dentry is
   `refused`, or `unknown` since it was. An unknown dentry is served as
   unknown (a lookup probes it again); its stub only answers requests on
