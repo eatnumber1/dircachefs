@@ -1763,14 +1763,14 @@ void WriteFile(const std::string &path, std::string_view contents = "") {
   }
 }
 
-// A write the kernel would make through a passthrough fd, which dcfs never
-// sees.
 std::string ReadWholeFile(const std::string &path) {
   absl::StatusOr<std::string> contents = ReadFileToString(path);
   EXPECT_THAT(contents, IsOk()) << path;
   return contents.value_or("");
 }
 
+// A write the kernel would make through a passthrough fd, which dcfs never
+// sees.
 void AppendToFile(const std::string &path, std::string_view data) {
   ASSERT_OK_AND_ASSIGN(FileDescriptor fd,
                        BackingOpenat(DirFd::Cwd(), path, O_WRONLY | O_APPEND));
@@ -40764,6 +40764,26 @@ TEST_F(DirCacheFSTest, ReadWithoutPassthroughReadsTheBackingFile) {
   Reply past_end = fuse_read(100, 10);
   EXPECT_EQ(past_end.error, 0);
   EXPECT_EQ(past_end.payload, "");
+  EXPECT_EQ(Release(f, fh).error, 0);
+}
+
+// The kernel sends a READ of a passthrough file only for a hint, whose pages no
+// program reads: it is answered with an error, and with no data that would be
+// kept beside the backing's.
+TEST_F(DirCacheFSTest, AReadOfAPassthroughFileIsAnsweredWithNoData) {
+  constexpr std::string_view kHello = "hello world";
+  WriteFile(Path("f"), kHello);
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  Passthrough().enabled = true;
+  auto [open, fh] = Open(f, O_RDONLY);
+  ASSERT_EQ(open.error, 0);
+  struct fuse_read_in in = {};
+  in.fh = fh;
+  in.size = kHello.size();
+  Reply read = Send(FUSE_READ, static_cast<uint64_t>(f), FuseBody(in));
+  EXPECT_EQ(read.error, -EIO);
+  EXPECT_EQ(read.payload, "");
   EXPECT_EQ(Release(f, fh).error, 0);
 }
 
