@@ -127,6 +127,7 @@ void HiddenFiles::Move(uint64_t ino, const NameInDirectory &from,
   if (prior_.contains({.ino = ino, .name = from})) {
     prior_.insert({.ino = ino, .name = to});
   }
+  if (IsWaiting({.ino = ino, .name = from})) Wait(ino, to);
   Remove(ino, from);
 }
 
