@@ -19,11 +19,15 @@ namespace dcfs {
 class AttachedStrace {
  public:
   // Returns once each thread of `pid` is traced, or with what strace said when
-  // it ended before that. strace gets `options`, and `stop_signal` when this
-  // is destroyed: at a SIGTERM it lets `pid` go on and writes its log out.
+  // it ended before that. strace gets `options`.
+  //
+  // It gets a SIGKILL when this is destroyed, and the kernel lets `pid` go on.
+  // Its log has every call that has returned, as it writes a line out before
+  // the process runs on (strace 6.13, src/strace.c:line_ended). A SIGTERM can
+  // be lost: strace looks whether one has come and then waits for the process
+  // (next_event), for ever if it comes between the two and `pid` is idle.
   static absl::StatusOr<AttachedStrace> Start(pid_t pid,
-                                              std::vector<std::string> options,
-                                              int stop_signal);
+                                              std::vector<std::string> options);
 
  private:
   AttachedStrace() = default;
