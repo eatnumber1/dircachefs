@@ -27,10 +27,6 @@
 # is higher than its row in the old list was. Migrate to
 # //bedrock/testonly:files (ReadFileToString, WriteStringToFile, ListDirectory,
 # ListTree, RemoveAll, FileSize, MakeTempDirectory) and dcfs::syscalls.
-# raw_syscall in third_party/debian: the text scan never read this package
-# (host tools of the Debian closure: std::filesystem, access, execve). The
-# matcher judges every C++ file of ours that a build compiles, so these are the
-# findings it first made there (F1572); the migration is open work.
 # failure_dropped (docs/rules/style/failure-handled.md, russ 2026-12-25): the
 # sites that dropped a failure when the check was switched on, counted by
 # function; and bugprone-unused-return-value, which no longer lets a cast to
@@ -778,32 +774,6 @@ test/qemu/guest_margin.cc|ParseMarginGuests|status_without_builder|4
 test/qemu/guest_margin.cc|absl::StatusOr<absl::btree_map<std::string, MarginArchiveSize>>|status_without_builder|1
 test/qemu/guest_margin.h|<file scope>|modernize-use-designated-initializers|14
 test/qemu/gzip_unpacked_size_main.cc|main|pointer_without_nullability|1
-third_party/debian/closure_check.cc|ElfPrograms|char_pointer_string|1
-third_party/debian/closure_check.cc|ElfPrograms|iterator_pair_algorithm|1
-third_party/debian/closure_check.cc|List|const_local_value|1
-third_party/debian/closure_check.cc|SharedObjects|iterator_pair_algorithm|1
-third_party/debian/debian_exec.cc|IsDropped|iterator_pair_algorithm|1
-third_party/debian/debian_exec.cc|Pointers|char_pointer_string|2
-third_party/debian/debian_exec.cc|main|char_pointer_string|2
-third_party/debian/debian_exec.cc|main|pointer_without_nullability|1
-third_party/debian/host_tools_test.cc|ModulePaths|iterator_pair_algorithm|1
-third_party/debian/host_tools_test.cc|TEST_F|char_pointer_string|2
-third_party/debian/tree_links.cc|FormatReport|iterator_pair_algorithm|2
-third_party/debian/tree_links.cc|Links|iterator_pair_algorithm|1
-third_party/debian/tree_links.cc|ReversedParts|iterator_pair_algorithm|1
-third_party/debian/tree_links_main.cc|main|pointer_without_nullability|1
-third_party/debian/tree_shape_test.cc|TEST|char_pointer_string|1
-third_party/linux/need_fragment_main.cc|main|pointer_without_nullability|1
-third_party/linux/need_fragment_main.cc|Run|status_without_builder|1
-third_party/linux/need_fragment_test.cc|ReadPath|status_dropped|1
-third_party/linux/qemu_boot_init.cc|main|status_dropped|1
-third_party/linux/qemu_boot_init.cc|<file scope>|function_pointer|2
-third_party/linux/qemu_boot_init.cc|CheckDmTarget|status_without_builder|1
-third_party/linux/qemu_boot_init.cc|CheckFilesystem|status_without_builder|1
-third_party/linux/qemu_boot_init.cc|CheckFusePassthrough|status_without_builder|3
-third_party/linux/qemu_boot_init.cc|CheckThp|status_without_builder|2
-third_party/linux/uml_smoke_test.cc|ReadToEnd|pointer_without_nullability|1
-third_party/linux/uml_smoke_test.cc|Spawn|pointer_without_nullability|1
 third_party/llvm/static_analyzer_test.cc|CreateASTConsumer|pointer_without_nullability|1
 tools/analyzer_dependents.cc|AddDependents|pointer_without_nullability|2
 tools/analyzer_dependents_test.cc|operator()|status_without_builder|1
@@ -1055,17 +1025,6 @@ test/qemu/pynfs_shards_test.cc|ListedCodes|raw_syscall|1
 test/qemu/pynfs_shards_test.cc|TEST|raw_syscall|1
 test/qemu/testdata/cov_fork_fixture.cc|ForkAndReturnTwice|raw_syscall|2
 test/qemu/testdata/cov_fork_fixture.cc|Split|raw_syscall|1
-third_party/linux/qemu_boot_test.cc|TEST|raw_syscall|2
-third_party/linux/uml_smoke_init.cc|Dump|raw_syscall|1
-third_party/linux/uml_smoke_init.cc|MountFileSystem|raw_syscall|1
-third_party/linux/uml_smoke_init.cc|ProbeNamespaces|raw_syscall|4
-third_party/linux/uml_smoke_init.cc|main|raw_syscall|2
-third_party/linux/uml_smoke_test.cc|NotStaticBecause|raw_syscall|2
-third_party/linux/uml_smoke_test.cc|ReadToEnd|raw_syscall|1
-third_party/linux/uml_smoke_test.cc|RunChild|raw_syscall|11
-third_party/linux/uml_smoke_test.cc|Spawn|raw_syscall|6
-third_party/linux/uml_smoke_test.cc|TEST|raw_syscall|12
-third_party/linux/uml_toolenv_test.cc|Lines|raw_syscall|1
 tools/cache_trust_test.cc|TEST|raw_syscall|1
 tools/ci_test_driver.cc|operator()|status_without_builder|1
 tools/commit_subjects_test.cc|TEST_F|raw_syscall|3
@@ -1146,43 +1105,6 @@ tools/tree_checks.cc|Push|pointer_without_nullability|1
 tools/tree_checks.cc|ReadTreeWideList|pointer_without_nullability|1
 tools/tree_checks.h|<file scope>|pointer_without_nullability|1
 tools/tree_files_test.cc|Tracked|function_pointer|1
-third_party/debian/closure_check.cc|ElfPrograms|raw_syscall|7
-third_party/debian/closure_check.cc|List|raw_syscall|2
-third_party/debian/closure_check.cc|NeedsLoader|raw_syscall|1
-third_party/debian/closure_check.cc|NeedsLoader|status_without_builder|2
-third_party/debian/closure_check.cc|SharedObjects|raw_syscall|10
-third_party/debian/closure_check.cc|SharedObjects|status_without_builder|1
-third_party/debian/closure_check_test.cc|<file scope>|raw_syscall|1
-third_party/debian/closure_check_test.cc|SetUp|raw_syscall|4
-third_party/debian/closure_check_test.cc|TEST_F|raw_syscall|2
-third_party/debian/debian_exec.cc|ReadConfig|raw_syscall|1
-third_party/debian/debian_exec.cc|WrapperPath|raw_syscall|5
-third_party/debian/debian_exec.cc|main|raw_syscall|10
-third_party/debian/host_tools_test.cc|ModulePaths|raw_syscall|1
-third_party/debian/host_tools_test.cc|SetUp|raw_syscall|1
-third_party/debian/host_tools_test.cc|Sparse|raw_syscall|1
-third_party/debian/host_tools_test.cc|TEST_F|raw_syscall|15
-third_party/debian/tree_links.cc|Directories|raw_syscall|4
-third_party/debian/tree_links.cc|Failed|raw_syscall|1
-third_party/debian/tree_links.cc|Failed|status_without_builder|1
-third_party/debian/tree_links.cc|LinkParts|raw_syscall|1
-third_party/debian/tree_links.cc|Links|raw_syscall|4
-third_party/debian/tree_links.cc|NormaliseLink|raw_syscall|6
-third_party/debian/tree_links.cc|NormalisePass|raw_syscall|3
-third_party/debian/tree_links.cc|NormaliseTree|raw_syscall|1
-third_party/debian/tree_links.cc|PruneEmptyDirectories|raw_syscall|5
-third_party/debian/tree_links.cc|Resolve|raw_syscall|7
-third_party/debian/tree_links.cc|Rewrite|raw_syscall|6
-third_party/debian/tree_links.cc|TypeOf|raw_syscall|6
-third_party/debian/tree_links.h|<file scope>|raw_syscall|1
-third_party/debian/tree_links_main.cc|main|raw_syscall|1
-third_party/debian/tree_links_test.cc|<file scope>|raw_syscall|1
-third_party/debian/tree_links_test.cc|Directory|raw_syscall|1
-third_party/debian/tree_links_test.cc|Exists|raw_syscall|2
-third_party/debian/tree_links_test.cc|Link|raw_syscall|2
-third_party/debian/tree_links_test.cc|TEST_F|raw_syscall|2
-third_party/debian/tree_links_test.cc|Target|raw_syscall|1
-third_party/debian/tree_shape_test.cc|TEST|raw_syscall|7
 tools/trim_disk_cache_main.cc|main|pointer_without_nullability|1
 tools/unchanged_lines.cc|ParseRange|pointer_without_nullability|2
 tools/unchanged_lines_main.cc|Option|pointer_without_nullability|1
@@ -1326,11 +1248,6 @@ test/qemu/testdata/cov_fork_fixture.cc|ForkAndReturnTwice|failure_dropped|1
 test/qemu/testdata/cov_fork_fixture.cc|Split|failure_dropped|1
 test/qemu/testdata/cov_fork_fixture.cc|__attribute__|bugprone-unused-return-value|1
 test/qemu/testdata/cov_fork_fixture.cc|__attribute__|failure_dropped|1
-third_party/linux/qemu_boot_init.cc|CheckFusePassthrough|bugprone-unused-return-value|1
-third_party/linux/qemu_boot_init.cc|CheckFusePassthrough|failure_dropped|1
-third_party/linux/uml_smoke_init.cc|main|failure_dropped|1
-third_party/linux/uml_smoke_test.cc|RunChild|failure_dropped|5
-third_party/linux/uml_smoke_test.cc|Spawn|failure_dropped|2
 tools/atime_results_main_test.cc|TEST|failure_dropped|1
 tools/banned_symbols_fixture.cc|main|failure_dropped|1
 tools/bench_tree_test.cc|~FileSizeLimit|failure_dropped|2
@@ -1423,21 +1340,6 @@ dcfs/stats.cc|<file scope>|bedrock-constant-comment|1
 dcfs/stats.cc|HoursAndMinutes|bedrock-constant-comment|1
 dcfs/time_convert.cc|<file scope>|bedrock-constant-comment|1
 formal/spec_check/model.h|<file scope>|bedrock-constant-comment|2
-third_party/debian/mkrootfs.cc|AddHostFiles|bedrock-constant-comment|1
-third_party/debian/mkrootfs.cc|AddUnshipped|bedrock-constant-comment|1
-third_party/debian/mkrootfs.cc|Change|bedrock-constant-comment|1
-third_party/debian/mkrootfs.cc|FirstPartition|bedrock-constant-comment|2
-third_party/debian/mkrootfs.cc|ParseSize|bedrock-constant-comment|1
-third_party/debian/rootfs_expectation.cc|ExpectedOf|bedrock-constant-comment|1
-third_party/debian/rootfs_expectation.cc|Resolved|bedrock-constant-comment|1
-third_party/debian/rootfs_tree.cc|<file scope>|bedrock-constant-comment|1
-third_party/debian/tar_entries.cc|<file scope>|bedrock-constant-comment|11
-third_party/debian/tar_entries.cc|Number|bedrock-constant-comment|1
-third_party/linux/qemu_boot_init.cc|<file scope>|bedrock-constant-comment|1
-third_party/linux/qemu_boot_init.cc|CheckDmTarget|bedrock-constant-comment|1
-third_party/linux/qemu_boot_init.cc|CheckKprobes|bedrock-constant-comment|1
-third_party/linux/qemu_boot_init.cc|CheckLoop|bedrock-constant-comment|1
-third_party/linux/qemu_boot_init.cc|ReleaseHas|bedrock-constant-comment|1
 tools/agents/guard_cases_testonly.h|<file scope>|bedrock-constant-comment|2
 tools/agents/installed_guard.cc|InstallGuard|bedrock-constant-comment|1
 tools/atime_survey.h|<file scope>|bedrock-constant-comment|1

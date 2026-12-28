@@ -28,7 +28,7 @@ libraries, the C library included. Checked by:
   and every library it loads is one of the release's `lib/`;
 - `//tools:toolchain_libs_declared_test`: each file set of the toolchain names
   those libraries, so that an executor has them;
-- `//third_party/linux:uml_toolenv_test`: the same of a kernel's build.
+- `@bedrock//third_party/linux:uml_toolenv_test`: the same of a kernel's build.
 
 Bazel's own actions, and our genrules, still run the machine's shell.
 

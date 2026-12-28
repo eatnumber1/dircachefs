@@ -274,6 +274,21 @@ TEST(Notices, DcfsTakesItsOwnVersionAndAGapIsNamed) {
   EXPECT_THAT(*notices, HasSubstr("| dcfs | 0.2.0-dev | PolyForm | none |"));
 }
 
+// The kernel's FUSE header comes with fusewire, so no SBOM of ours has it.
+TEST(Notices, TheFuseHeaderNamesItsOwnVersion) {
+  NoticesInput input{
+      .components = *ParseComponents("k | fuse.h | k+ | BSD | | a, k/fuse.h\n"),
+      .texts = {{"a", "x"},
+                {"k/fuse.h",
+                 "#define FUSE_KERNEL_VERSION 7\n\n"
+                 "/** Minor */\n#define FUSE_KERNEL_MINOR_VERSION 46\n"}},
+      .head = "{{TABLE}}",
+      .dcfs_version = "0.2.0-dev"};
+  absl::StatusOr<std::string> notices = MakeNotices(input);
+  ASSERT_TRUE(notices.ok()) << notices.status();
+  EXPECT_THAT(*notices, HasSubstr("| fuse.h | protocol 7.46 | BSD |"));
+}
+
 TEST(Notices, AFenceEndsWithANewline) {
   EXPECT_EQ(Fenced(""), "```text\n```\n");
   EXPECT_EQ(Fenced("a"), "```text\na\n```\n");

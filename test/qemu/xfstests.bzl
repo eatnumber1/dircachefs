@@ -43,7 +43,7 @@ def xfstests_shard_of(test_id, shards):
 # The kernel modules of every xfstests guest beyond its file systems: loop
 # (tests that mount a loop device, and generic/564's losetup) and overlay
 # (generic/631 and the idmapped-mount tests). The UML kernel has both built in
-# (third_party/linux/uml/needs.config), so both environments give xfstests the
+# (@bedrock//third_party/linux/uml/needs.config), so both environments give xfstests the
 # same features and one set of expected-outcome lists serves both.
 # The reason an xfstests shard has no variants on the other kernels (qemu_test's
 # kernel_series): they are the expensive tests, and the owner of CI sizes which
