@@ -6,7 +6,7 @@
 (* stale object.                                                          *)
 (*                                                                         *)
 (* DirCacheFS::Rename resolved the source (and destination) with          *)
-(* LookupOrPopulate before phase 1, and phase 3 linked newname to that    *)
+(* LookupOrResolve before phase 1, and phase 3 linked newname to that    *)
 (* resolved id if the mutation Owns(newparent). Owns only notices         *)
 (* mutations that overlap from phase 1 on. If the resolve was answered    *)
 (* from a probe or listing that was not recorded (a concurrent mutation   *)

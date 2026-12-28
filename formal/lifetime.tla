@@ -386,7 +386,7 @@ Init ==
 \* A request may start: the daemon is up and no removal is half done.
 Up == run = "up" /\ pend = NoPend
 
-\* Nodeid i is o's row, found or made by a resolve (LookupOrPopulate,
+\* Nodeid i is o's row, found or made by a resolve (LookupOrResolve,
 \* ResolveName: a new row takes the next id).
 RowFor(o, i) ==
     \/ /\ st[i].row /\ obj[i] = o

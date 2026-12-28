@@ -100,7 +100,7 @@ CRec(p) ==
     /\ UnchangedBacking /\ UNCHANGED <<servedWrong, stamp>>
 
 \* A failed phase 2: Mutation::End, then ReresolveAfterFailure (a
-\* LookupOrPopulate of the name); the syscall's error is replied.
+\* LookupOrResolve of the name); the syscall's error is replied.
 Fail(p, label, name, cont) ==
     /\ At(p, label)
     /\ EndMutationOf(ps[p], TRUE)

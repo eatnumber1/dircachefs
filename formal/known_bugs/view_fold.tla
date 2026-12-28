@@ -20,16 +20,17 @@ SecondRecoveryKeepsNames(d) ==
     ELSE d
 
 \* ESnapView: a population whose snapshot of the epoch is not 0 records
-\* that D is empty. Expected: after a recovery a create fails with EEXIST,
-\* its re-resolve populates D, and the name reads absent (CacheNeverWrong).
+\* that D is empty. Expected: after a recovery a readdir populates D and
+\* serves it as empty, while the backing has a name (CacheNeverWrong).
 PopulateReadsEpochNumber(p) ==
     /\ IF ps[p].pc = "PD_commit" /\ ps[p].esnap >= 1
        THEN /\ At(p, "PD_commit")
             /\ Commit([dbCur EXCEPT !.dent = [x \in Names |-> NoRow],
                                     !.complete = TRUE], FALSE)
-            /\ Reply(p, ps[p], FailedReply(ps[p]))
-            /\ UnchangedBacking /\ UnchangedGuards
-            /\ UNCHANGED <<servedWrong, stamp>>
+            /\ NoServe
+            /\ Then(p, [ps[p] EXCEPT !.pc = "RD", !.snap = 0, !.esnap = 0,
+                                     !.rdList = [x \in Names |-> NoObj]])
+            /\ UnchangedBacking /\ UnchangedGuards /\ UNCHANGED stamp
        ELSE PDCommit(p)
     /\ F
 

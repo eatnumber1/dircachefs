@@ -360,13 +360,12 @@ Ev(name) == l <= NumEvents /\ E.ev = name
 Req(e) == [k |-> e.req.k, n |-> NameOrNone(e.req.n), m |-> NameOrNone(e.req.m),
            fl |-> IF "fl" \in DOMAIN e.req THEN e.req.fl ELSE "none"]
 
-\* LookupOrPopulate's cache read: what the event says it decided.
+\* LookupOrResolve's cache read: what the event says it decided.
 LookupOutcome(e, p) ==
     LET v == dbCur.dent[e.n] IN
     CASE e.out = "found"    -> v \notin {NoRow, Unknown, Absent}
       [] e.out = "neg"      -> v = Absent \/ (v = NoRow /\ dbCur.complete)
       [] e.out = "resolve"  -> ps'[p].pc = "RN_probe"
-      [] e.out = "populate" -> ps'[p].pc = "PD_read"
 LookupPairs(e) ==
     IF e.out = "found" THEN {<<dbCur.dent[e.n], e.key>>} ELSE {}
 
@@ -690,7 +689,7 @@ ReplyErrnoOK(n, v) ==
     \/ v.e = ErrnoClass(n)
     \/ v.e = "EREFUSED" /\ n \notin {0, 2}
 \* ... and a lookup's reply the same answer: its line carries what
-\* LookupOrPopulate answered ("ans": "neg", or the key of the object it
+\* LookupOrResolve answered ("ans": "neg", or the key of the object it
 \* found), which must be the model's reply's entry (the object's key is
 \* checked against the object map, ReplyPairs).
 EntryAnswers(v) == {x \in v.a : x.k \in {"found", "neg"}}

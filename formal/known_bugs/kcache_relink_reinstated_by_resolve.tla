@@ -3,7 +3,7 @@
 (***************************************************************************)
 (* kcache_relink_reinstated_current's code on main, by another road: after *)
 (* a relink whose record failed, an unlink's or rename's own resolve of     *)
-(* the name (RemoveChild, Rename: LookupOrPopulate misses the name phase 1 *)
+(* the name (RemoveChild, Rename: LookupOrResolve misses the name phase 1 *)
 (* of the failed link left unknown, and ResolveName or PopulateDirectory   *)
 (* reaches UpsertInode's holder, ReinstateInode) gives the row back        *)
 (* current with no written_ entry, the kernel's dentry of the name still   *)

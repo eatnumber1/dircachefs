@@ -13,6 +13,7 @@
 #  - AttrChange*, Create*, Getattr*, Readdir*, Readdirplus*,
 #    SyncClearDirty, Unlink*: their requests are not in
 #    RenameLivenessRequests.
+#  - PopulateRead, PopulateCommit: only a listing takes them.
 #  - RenameWait: MaxMutations = 1, so no second rename can change D's
 #    entries while one resolves (MC_rename_nolock.txt has it).
 #  - CrashRecovering, CrashServing, CrashStopping: MaxCrashes = 0
@@ -106,8 +107,8 @@ Interrupt 0
 InterruptArrives 0
 KernelWriteback 0
 LookupStep 9128
-PopulateCommit 39480
-PopulateRead 16952
+PopulateCommit 0
+PopulateRead 0
 ProbesDone 84
 Prune 0
 ReaddirStep 0

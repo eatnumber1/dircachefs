@@ -820,7 +820,7 @@ Upsert(rs, i, x) ==
                   id |-> r, rec |-> rec]
 
 \* A resolve of a name that found x, seen as i: its row is found or made,
-\* and its nodeid handed out (LookupOrPopulate, ResolveName, EntryFor,
+\* and its nodeid handed out (LookupOrResolve, ResolveName, EntryFor,
 \* ReplyEntry).
 Record(i, x) ==
     LET u == Upsert(rows, i, x) IN
