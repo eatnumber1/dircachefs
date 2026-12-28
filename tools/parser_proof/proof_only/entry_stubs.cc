@@ -86,6 +86,9 @@ void DropRefused(const void *absl_nonnull deletes,
                  InodeId id) __asm__("_ZN4dcfs14PendingDeletes4DropEl");
 void DropRefused(const void *absl_nonnull deletes, InodeId id) {
   EraseFromSet(deletes, id);
+  if (id == kIds[kDestination]) {
+    g_names.objects[kDestination].to_be_deleted = false;
+  }
 }
 
 // A link of an object that has no row any more (DirCacheFS::removed_), which

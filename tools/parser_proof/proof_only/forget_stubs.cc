@@ -143,6 +143,7 @@ absl::Status MarkUnseenStore(Context &, InodeId id) {
   Check(g_forget.guard_advanced, "recorded-before-the-guard");
   if (OpenFails("mark-store")) return DatabaseError();
   g_open.recorded.store = true;
+  g_open.store_row = !g_open.mutation_row;
   return absl::OkStatus();
 }
 absl::Status FillAttrsFromStatx(Context &, InodeId id, FillSnapshot snapshot,
@@ -155,12 +156,13 @@ absl::Status FillAttrsFromStatx(Context &, InodeId id, FillSnapshot snapshot,
         "recorded-what-was-not-read");
   if (OpenFails("fill")) return DatabaseError();
   g_open.recorded.attrs = true;
+  MayRecordAttrs();
   return absl::OkStatus();
 }
 absl::Status EndWrittenHold(Context &, InodeId id) {
   CheckStatement(id);
   if (OpenFails("end-written-hold")) return DatabaseError();
-  g_open.held = false;
+  EndTheHold();
   return absl::OkStatus();
 }
 
@@ -175,8 +177,8 @@ absl::Status DeleteInode(Context &, InodeId id) {
     return failed;
   }
   g_forget.deleted = true;
-  g_open.exists = false;
-  g_open.held = false;
+  DropRows();
+  Committed(false);
   return absl::OkStatus();
 }
 
@@ -198,7 +200,7 @@ absl::Status NamedRecorded(Context &, InodeId id, uint32_t, const int &fd,
     g_forget.unnamed = Inlined(failed);
     return failed;
   }
-  g_open.exists = true;
+  RowComesBack(/*held=*/false);
   return absl::OkStatus();
 }
 // NOLINTEND(misc-use-internal-linkage)

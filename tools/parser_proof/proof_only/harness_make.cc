@@ -57,7 +57,9 @@
 // a CREATE that opens a file that was there, or that dcfs has open or holds
 // already, or one that is write-only; a statx of the new object's descriptor
 // that says ENOENT; a drop of the kernel's attributes that fails, which dcfs
-// only logs; a commit that fails but is durable; that the row has the hold of
+// only logs; a commit that fails but is durable; a directory whose row's delete
+// was refused (PendingDeletes), which has no link, so that nothing can be made
+// in it; that the row has the hold of
 // what the kernel may store to, as an open or ReinstateInode gave it (UpsertRow
 // in making_stubs.cc, HasARow in names_stubs.cc); and the statements of
 // BeginCreate and UpsertInode and the counting of a CREATE's open, for which

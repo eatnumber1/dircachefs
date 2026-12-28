@@ -59,6 +59,7 @@ ObjectState AnyObject() {
           .written = Either("written"),
           .unseen = Either("unseen"),
           .unrecorded = Either("unrecorded"),
+          .to_be_deleted = Either("to-be-deleted"),
           .row = Either("row"),
           .known = Either("known"),
           .current = Either("current"),
@@ -112,7 +113,11 @@ void Leave(const ObjectState &object, const NameState &name, const End &end,
       .held = object.held,
       .written = object.held_written,
       .copied = object.held && !object.held_written && Either("copied")};
-  g_start.objects[at] = {.stored_since = object.store_unsynced,
+  // (What a power cut left is synced; and a store to a file with no link is
+  // nobody's loss.)
+  bool stored_since =
+      object.store_unsynced && !end.power_cut && object.links != 0;
+  g_start.objects[at] = {.stored_since = stored_since,
                          .links = static_cast<uint32_t>(object.links),
                          .regular = !object.is_dir};
 }

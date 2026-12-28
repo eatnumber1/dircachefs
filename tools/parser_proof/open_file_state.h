@@ -12,6 +12,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <string_view>
 #include <type_traits>
 #include <utility>
 
@@ -34,6 +35,7 @@
 #include "fusewire/fuse_request.h"
 #include "fusewire/fuse_wire.h"
 #include "fusewire/kernel_cache.h"
+#include "tools/parser_proof/cache_invariant.h"
 #include "tools/parser_proof/io_ghost.h"
 #include "tools/parser_proof/open_ghost.h"
 
@@ -225,9 +227,14 @@ struct Before {
   bool removed = false;
   bool written = false;
   bool held_on = false;
+  // A delete of its row was refused, and has a descriptor.
+  bool refused = false;
+  bool refused_holds = false;
   bool exists = false;
   // Its hold has a row.
   bool held = false;
+  // Whether the rows had the invariant (AnyFile's `without`).
+  bool invariant = false;
   // No read moves an access time: noatime, where the mount decides.
   bool reads_move_nothing = false;
   KernelHeld kernel;
@@ -258,10 +265,140 @@ inline void OpenAlready(Context &ctx, DirCacheFS &fs,
   if (writes) OpenForWrite(fs).insert(kId);
 }
 
+// Whether dcfs has it as a written file. (A note of a row that was given back
+// says nothing once the removed object's record is gone.)
+inline bool IsAWrittenFile(DirCacheFS &fs) {
+  return Any(Written(fs).Contains(kId),
+             All(RemovedObjects(fs).Contains(kId),
+                 RemovedObjects(fs).identities().Reinstated(kId)));
+}
+
+// The file, `rows` of it, and what dcfs has of it in memory.
+inline ObjectState ObjectIn(DirCacheFS &fs, const FileRows &rows,
+                            bool reads_move_nothing) {
+  ObjectState file = StateOf(rows);
+  bool writing = OpenForWrite(fs).contains(kId);
+  // (One whose last release could not be recorded stays in OpenFilesHeld.)
+  file.open = SharedFdOf(fs, kId).held;
+  file.written = IsAWrittenFile(fs);
+  file.unseen = Any(OpenFilesHeld(fs).contains(kId), writing, file.written);
+  file.to_be_deleted = RefusedDeletes(fs).contains(kId);
+  // (Of one that is not open any more nothing is missing.)
+  file.unrecorded =
+      All(!writing, !file.written,
+          Any(!file.open, All(UnmarkedHolds(fs).contains(kId),
+                              Any(g_open.mark_gone, reads_move_nothing))));
+  return file;
+}
+
+// The kernel may have stored to a file that dcfs has as one written to. (Not
+// one that has no link, or is removed and has no row: a power cut leaves
+// nothing of it, or its removal undone, which the removal's dirty row tells the
+// next start: change-not-owed.)
+inline void MayBeStoredTo(DirCacheFS &fs) {
+  if (g_open.links_there == 0) return;
+  if (!g_open.exists && RemovedObjects(fs).Contains(kId)) return;
+  if (!OpenForWrite(fs).contains(kId) && !IsAWrittenFile(fs)) return;
+  g_open.store_unsynced = true;
+  g_open.current = false;
+  g_open.on_disk.current = false;
+}
+
+// What the invariant says of a removed object's record beside its rows
+// (cache_invariant.h knows of none).
+inline void EachClauseOfItsRecord(DirCacheFS &fs, ClauseSink says) {
+  bool removed = RemovedObjects(fs).Contains(kId);
+  const FileRows &on_disk = g_open.on_disk;
+  // Only ReinstateInode gives it a row, and notes that.
+  says(Any(!removed, !g_open.exists,
+           RemovedObjects(fs).identities().Reinstated(kId)),
+       "removed-one-with-a-row-unnoted");
+  // What the disk still has of its row before: that of an object with no link,
+  // or with its removal's dirty row (change-not-owed). (One with neither got a
+  // link again behind dcfs, which owes nothing for that: through dcfs only an
+  // O_TMPFILE's file can, whose row never knew its attributes.)
+  says(Any(!removed, !on_disk.exists, !on_disk.known, on_disk.mutation_row,
+           g_open.links_there == 0),
+       "removed-ones-old-row-not-owed");
+}
+
+// Any rows and any file, that are as the invariant (cache_invariant.h) says of
+// what dcfs has in memory.
+inline FileRows AnyRows() {
+  FileRows rows;
+  rows.exists = Either("exists");
+  rows.known = All(rows.exists, Either("known"));
+  rows.current = Either("current");
+  rows.links = Any64("row-links");
+  rows.held = All(rows.exists, Either("held"));
+  rows.held_written = All(rows.held, Either("held-written"));
+  rows.mutation_row = Either("mutation-row");
+  rows.store_row = Either("store-row");
+  return rows;
+}
+inline void AnyRowsWithTheInvariant(DirCacheFS &fs, Before &before,
+                                    std::string_view without) {
+  static_cast<FileRows &>(g_open) = AnyRows();
+  g_open.on_disk = AnyRows();
+  g_open.links_there = Any64("links");
+  g_open.change_unsynced = Either("change-unsynced");
+  g_open.store_unsynced = Either("store-unsynced");
+  MayBeStoredTo(fs);
+  ObjectState file = ObjectIn(fs, g_open, before.reads_move_nothing);
+  AllClauses clauses(without);
+  AllClauses all;
+  EachClause(file, clauses);
+  EachClause(file, all);
+  before.invariant = all.hold();
+  EachClauseOnDisk(StateOf(g_open.on_disk), clauses);
+  EachClauseOfItsRecord(fs, clauses);
+  // A sync point keeps the row of a file that is open for writing.
+  clauses(
+      Any(!g_open.exists, !OpenForWrite(fs).contains(kId), g_open.mutation_row),
+      "written-to-and-not-dirty");
+  Assume(clauses.hold());
+}
+
+// `released` is what the last release of the written file found of it. What was
+// stored before that is owed.
+inline void ReleasedBefore(DirCacheFS &fs,
+                           const WrittenFiles::StoreFields &released) {
+  Written(fs).NoteReleased(kId, released);
+  g_open.released = released;
+  g_open.unsynced_at_release = Either("unsynced-at-the-release");
+  Assume(Any(!g_open.exists, !g_open.unsynced_at_release, g_open.mutation_row,
+             g_open.store_row));
+}
+
+// What a start relies on, of the database as a stop or a power cut leaves it.
+inline void CheckWhatTheNextStartReliesOn() {
+  auto check = [](bool holds, std::string_view name) {
+    Check(holds, name.data());
+  };
+  EachClauseOnDisk(StateOf(g_open), check);
+  EachClauseOnDisk(StateOf(g_open.on_disk), check);
+}
+
+// The invariant, if it held before the request, whatever the kernel stored
+// meanwhile.
+inline void CheckTheInvariant(DirCacheFS &fs, const Before &before) {
+  MayBeStoredTo(fs);
+  auto check = [&](bool holds, std::string_view name) {
+    Check(Any(holds, !before.invariant), name.data());
+  };
+  EachClause(ObjectIn(fs, g_open, before.reads_move_nothing), check);
+  EachClauseOnDisk(StateOf(g_open.on_disk), check);
+  EachClauseOfItsRecord(fs, check);
+  check(
+      Any(!g_open.exists, !OpenForWrite(fs).contains(kId), g_open.mutation_row),
+      "written-to-and-not-dirty");
+}
+
 // Any state (with `others`, of a file that is open) of the file's rows and of
-// dcfs's tables.
+// dcfs's tables that has the invariant, but perhaps for the clause `without`.
 inline Before AnyFile(Context &ctx, DirCacheFS &fs,
-                      const FileDescriptor &device, bool others) {
+                      const FileDescriptor &device, bool others,
+                      std::string_view without = "") {
   Before before;
   if (others) OpenAlready(ctx, fs, device, before);
   bool writes = before.writable_refs > 0;
@@ -275,13 +412,21 @@ inline Before AnyFile(Context &ctx, DirCacheFS &fs,
   before.held_on = before.refs > 0 || Either("held-on");
   if (before.held_on) OpenFilesHeld(fs).insert(kId);
   if (before.held_on && Either("unmarked")) UnmarkedHolds(fs).insert(kId);
-  g_open.exists = Either("exists");
-  g_open.held = g_open.exists && Either("held");
-  if (g_open.exists && (writes || before.removed)) Assume(g_open.held);
-  g_open.mutation_row = g_open.exists && Either("mutation-row");
+  before.refused = Either("refused-delete");
+  if (before.refused) {
+    std::optional<FileDescriptor> object;
+    before.refused_holds = Either("refused-held");
+    if (before.refused_holds) object = NewDescriptor(ctx);
+    RefusedDeletes(fs).emplace(kId, std::move(object));
+  }
   g_open.mark_gone = Either("mark-gone");
   before.reads_move_nothing =
       ctx.atime == AtimePolicy::kNever && ctx.filesystem.mount_flags_rule_atime;
+  // (A removed object whose row came back: SettleReinstated could not read it.)
+  if (before.removed && Either("row-given-back")) {
+    RemovedObjects(fs).identities().NoteReinstated(kId);
+  }
+  AnyRowsWithTheInvariant(fs, before, without);
   before.exists = g_open.exists;
   before.held = g_open.held;
   before.kernel = g_open.kernel;
@@ -294,6 +439,7 @@ class World {
  public:
   explicit World(size_t max_held = 1) {
     g_open.id = kId;
+    g_open.ctx = &ctx_.value;
     new (&ctx_.value) Context{
         .db = db_.value, .mounts = mounts_.value, .rng = numbers_.value};
     ctx().kernel_cache = &kernel_;

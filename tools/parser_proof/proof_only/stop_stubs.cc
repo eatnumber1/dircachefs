@@ -102,14 +102,20 @@ absl::Status RecordReleased(Context &ctx, InodeId id, const int &fd,
   Check(!ctx.open_for_write->contains(id), "record-while-open-for-writing");
   ++g_stop.records;
   if (!OpenFails("statx-of-record") && fetched != nullptr) {
-    *fetched = AnyStatx();
+    *fetched = ReadTheFile();
   }
   if (!g_open.exists) return absl::OkStatus();
   if (OpenFails("record")) {
     g_stop.record_failed = true;
     return AnyErrno();
   }
-  if (!written) g_open.held = false;
+  g_open.known = false;
+  MayRecordAttrs();
+  if (written || Either("access-time-moved")) {
+    g_open.store_row = !g_open.mutation_row;
+  }
+  if (!written) EndTheHold();
+  Committed(false);
   return absl::OkStatus();
 }
 
@@ -143,7 +149,11 @@ void DirCacheFS::EndHoldsNothingCanStoreTo() {
   if (g_stop.found.open_files || !g_stop.found.written_holds) return;
   if (Either("ended")) {
     Written(*this).Take(kId);
-    g_open.held = false;
+    // What harness_written_stop.cc proves of it.
+    g_open.store_row = !g_open.mutation_row;
+    MayRecordAttrs();
+    EndTheHold();
+    Committed(false);
   }
 }
 // NOLINTNEXTLINE(readability-convert-member-functions-to-static): it is dcfs's.
@@ -162,7 +172,7 @@ void DirCacheFS::ForgetEveryRecord() {
   if (named && (g_open.exists || Either("row-unread"))) {
     Written(*this).Add(kId);
   } else if (named && !Either("not-given-back")) {
-    g_open.exists = g_open.held = true;
+    RowComesBack(/*held=*/true);
     g_open.held_as_open = false;
   }
   RemovedObjects(*this).Erase(kId);

@@ -45,9 +45,16 @@ Raw<T> Answer(const void *absl_nonnull name, const T &value) {
 
 // The new file has its row, and no hold's yet (but that of an open one that a
 // link behind dcfs gave the name).
-NewChild Made() {
+NewChild Made(uint64_t links) {
   g_make.made = true;
-  g_open.exists = true;
+  if (!g_open.exists) {
+    // A new row is a mutation's (RecordChild).
+    g_open.exists = true;
+    g_open.mutation_row = true;
+    g_open.links_there = g_open.links = links;
+    MayRecordAttrs();
+    Committed(false);
+  }
   return {.id = g_open.id, .stx = AnyStatx()};
 }
 
@@ -78,7 +85,7 @@ Raw<NewChild> MakeChild(void *absl_nonnull, InodeId, std::string_view,
   if (OpenFails("create")) {
     return {Inlined(AnyErrno()), {}};
   }
-  return {Inlined(0), Made()};
+  return {Inlined(0), Made(/*links=*/1)};
 }
 Raw<CachedAttr> RowOfParent(void *absl_nonnull, InodeId) __asm__(
     "_ZN4dcfs10DirCacheFS11RequireAttrEl");
@@ -136,7 +143,7 @@ Raw<NewChild> RecordUnnamed(Context &, const int &fd) {
   if (OpenFails("record-unnamed")) {
     return {Inlined(AnyErrno()), {}};
   }
-  return {Inlined(0), Made()};
+  return {Inlined(0), Made(/*links=*/0)};
 }
 // NOLINTEND(misc-use-internal-linkage)
 
@@ -152,8 +159,8 @@ absl::Status DeleteInode(Context &, InodeId id) {
     return AnyDatabaseError();
   }
   g_make.deleted = true;
-  g_open.exists = false;
-  g_open.held = false;
+  DropRows();
+  Committed(false);
   return absl::OkStatus();
 }
 

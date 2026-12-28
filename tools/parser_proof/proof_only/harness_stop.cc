@@ -43,21 +43,24 @@
 // - that the kernel could not be asked is said, once, and that a program has
 //   the file open is not;
 // - at the end dcfs has open the descriptors of the opens that stay, and
-//   nothing else; no written file and no lookup is left.
+//   nothing else; no written file and no lookup is left;
+// - what the next start relies on (cache_invariant.h, EachClauseOnDisk) holds
+//   at each commit and at the end.
 //
-// Assumed, by reading dcfs: a file open for writing, or a removed object whose
-// row is back, has its hold's row; fewer than 2^30 opens. That a program's open
+// Assumed: the invariant, before; fewer than 2^30 opens. That a program's open
 // is an open file of the backing file if it was registered is the kernel's
 // (test/qemu/guest/kernel_facts_lease_test.cc).
 //
-// Not covered: other files' opens in the same tables, whose end a file that
-// stays does not prevent (StopEndsHoldsTest.AnOpenWithNoRoomToAskStaysHeld);
-// the end of the holds of files that are written and not open
-// (EndHoldsNothingCanStoreTo), the refused deletes and the records of removed
-// objects (ForgetEveryRecord), which are stubs here; a written file that lost a
-// name (WrittenFiles::LostAName) or has a descriptor since an earlier close;
-// another id than this one, whose hash crux would have to follow; that each
-// stub is what its function does.
+// Not covered: a file whose row's delete was refused, and that is open again; a
+// commit that fails but is durable; what the invariant says of a removed
+// object's record, as no record is left at the end; other files' opens in the
+// same tables, whose end a file that stays does not prevent
+// (StopEndsHoldsTest.AnOpenWithNoRoomToAskStaysHeld); the end of the holds of
+// files that are written and not open (EndHoldsNothingCanStoreTo), the refused
+// deletes and the records of removed objects (ForgetEveryRecord), which are
+// stubs here; a written file that lost a name (WrittenFiles::LostAName) or has
+// a descriptor since an earlier close; another id than this one, whose hash
+// crux would have to follow; that each stub is what its function does.
 
 #include <array>
 #include <cstddef>
@@ -129,6 +132,7 @@ void AnyStop(World &world) {
   DirCacheFS &fs = world.fs();
   g_found.max_held = Written(fs).max_held();
   g_found.before = AnyFile(world.ctx(), fs, world.device(), /*others=*/true);
+  Assume(!g_found.before.refused);
   g_found.has_write_fd =
       SharedFdOf(fs, kId).write_fd != SharedFd::WriteFd::kNone;
 
@@ -144,9 +148,7 @@ void AnyStop(World &world) {
   if (g_found.before.removed) {
     bool by_dcfs = Either("named");
     RemovedObjects(fs).Find(kId)->second.named = by_dcfs;
-    bool row_given_back = Either("row-given-back");
-    if (row_given_back) RemovedObjects(fs).identities().NoteReinstated(kId);
-    g_found.named = by_dcfs || row_given_back;
+    g_found.named = by_dcfs || RemovedObjects(fs).identities().Reinstated(kId);
   }
 
   g_stop.mount_gone = Either("mount-gone");
@@ -267,6 +269,7 @@ void Prove() {
   Check(!writes || world.ctx().dirty.any, "no-sync-point-due");
   Check(LookupCounts(fs).empty(), "lookups-left");
   Check(!Written(fs).Contains(kId), "written-left");
+  CheckWhatTheNextStartReliesOn();
 #ifdef VACUITY_ACCEPT
   if (g_stop.none_left && writes && !now.held) Check(false, "vacuity-accept");
 #endif
