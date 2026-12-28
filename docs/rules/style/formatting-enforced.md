@@ -13,8 +13,9 @@ index_order: 40
 index_text: Format with the repository's `.clang-format`; clang-tidy and the matchers (its custom checks) run on our code and their findings are errors.
 ---
 
-`tools/bazel run //tools:format` must format each C file and each C++ file.
-`.clang-format` must match the Google style with `PointerAlignment: Right`.
+`tools/bazel run //tools:format` must format each C file, each C++ file and
+each Bazel file. `.clang-format` must match the Google style with
+`PointerAlignment: Right`.
 
 <!-- background -->
 
@@ -26,7 +27,9 @@ reformat, I want Google's format rules to apply", then "keep the
 PointerAlignment: Right"); so pointers stay `int *p`. The pinned LLVM's
 clang-format runs behind `tools/bazel run //tools:format` and a `small`
 `//tools:format_test` checks every tracked C/C++ file in `--dry-run
--Werror` mode; buildifier for Bazel files and shfmt/shellcheck for shell
-(Google shell style) follow in 7.6b with their pins. The one-time
-reformat is one commit, listed in `.git-blame-ignore-revs`, made when no
-lane holds an unmerged code branch, since it touches most lines.
+-Werror` mode. The same command runs the pinned buildifier
+(`third_party/buildifier`) on the Bazel files, which no test checks yet.
+shfmt/shellcheck for shell (Google shell style) follow in 7.6b with their
+pins. The one-time reformat is one commit, listed in
+`.git-blame-ignore-revs`, made when no lane holds an unmerged code branch,
+since it touches most lines.

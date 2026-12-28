@@ -865,6 +865,17 @@ http_file(
     urls = ["https://github.com/bazelbuild/buildtools/releases/download/v10.1.0/buildozer-linux-amd64"],
 )
 
+# buildifier, with which //tools:format formats the BUILD and .bzl files. The
+# static Linux release binary, pinned by sha256; see
+# third_party/buildifier/README.md for the update procedure.
+http_file(
+    name = "buildifier",
+    downloaded_file_path = "buildifier",
+    executable = True,
+    sha256 = "31b6a8aa1e5c746696788f428729701770ad91925873d8256cb885c60e12c77e",
+    urls = ["https://github.com/bazelbuild/buildtools/releases/download/v10.1.0/buildifier-linux-amd64"],
+)
+
 # Step 25.29: Google's style guides (C++, Python, Shell, Markdown), rendered to
 # Markdown by the pinned pandoc for reviewers (//third_party/google_styleguide:guides).
 # google/styleguide at the gh-pages tip of 2026-10-17; see
