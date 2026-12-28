@@ -358,7 +358,7 @@ GUEST_LIMITS = {
     "//test/qemu:memory_test_xfs": ("long", 161, 80.5, 246.2, "2026-12-19", "plain"),
     "//test/qemu:context_option_test": ("short", 7, 6.18, 8.88, "2026-12-21", "plain"),
     "//test/qemu:mount_dcfs_test_uml": ("moderate", 62, 5.85, 50.7, "2026-12-23", "asan"),
-    "//test/qemu:mount_libmount_options_test": ("short", 5, 17.0, 21.0, "2026-12-21", "plain"),
+    "//test/qemu:mount_libmount_options_test": ("moderate", 640, 15.4, 36.7, "2026-12-28", "plain"),
     "//test/qemu:mount_flags_mirror_test": ("moderate", 7, 7.07, 32.1, "2026-12-27", "tsan"),
     "//test/qemu:names_random_test_btrfs": ("long", 167, 22.6, 241.1, "2026-12-19", "plain"),
     "//test/qemu:names_random_test_ext4": ("long", 166, 21.55, 279.6, "2026-12-19", "plain"),
