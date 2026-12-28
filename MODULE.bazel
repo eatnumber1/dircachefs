@@ -24,11 +24,12 @@ git_override(
     remote = "https://github.com/eatnumber1/fusewire.git",
 )
 
-# ringwork, the coroutines of fusewire's io_uring server. Nothing here uses it,
-# but Bazel reads an override of the root module only.
+# ringwork (github.com/eatnumber1/ringwork): the coroutines of the request
+# handlers, and of fusewire's io_uring server. It is in no registry.
+bazel_dep(name = "ringwork", version = "0.1.0")
 git_override(
     module_name = "ringwork",
-    commit = "126b71a0fec850f5729c3452aaa39fd6dcdfafab",
+    commit = "f47f72128f48c8084184592ca122f0889f3ca938",
     remote = "https://github.com/eatnumber1/ringwork.git",
 )
 
@@ -414,6 +415,7 @@ release_licences(
         "libcxx/LICENSE.TXT": "@llvm-raw//:libcxx/LICENSE.TXT",
         "libcxxabi/LICENSE.TXT": "@llvm-raw//:libcxxabi/LICENSE.TXT",
         "libunwind/LICENSE.TXT": "@llvm-raw//:libunwind/LICENSE.TXT",
+        "liburing/LICENSE": "@@liburing+//:LICENSE",
         "linux/fuse.h": "@@fusewire++http_file+linux_uapi_fuse_h//file:fuse.h",
         "llvm-project/LICENSE.TXT": "@llvm-raw//:LICENSE.TXT",
     },

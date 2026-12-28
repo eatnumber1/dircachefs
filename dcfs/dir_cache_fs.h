@@ -54,6 +54,7 @@
 #include "fusewire/fuse_wire.h"
 #include "fusewire/init_choice.h"
 #include "fusewire/proc_dir.h"
+#include "ringwork/co.h"
 
 namespace dcfs {
 
@@ -188,6 +189,9 @@ class DirCacheFS : private Bookkeeping {
   void ForgetMulti(FuseRequest &req, std::span<const ForgetOne> forgets);
 
   absl::Status Readlink(FuseRequest &req, InodeId id);
+  // The target of symlink `id`, for Readlink, where the cache has none: read
+  // from the backing filesystem and recorded.
+  co::Co<absl::StatusOr<std::string>> ReadTarget(InodeId id);
   absl::Status Mknod(FuseRequest &req, InodeId parent, std::string_view name,
                      mode_t mode, dev_t rdev);
   absl::Status Mkdir(FuseRequest &req, InodeId parent, std::string_view name,
