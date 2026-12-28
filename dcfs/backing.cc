@@ -4987,13 +4987,15 @@ absl::StatusOr<bool> ReturnName(Context &ctx, HiddenFiles &hidden_files,
   BackingCall(ctx, "renameat2");
   absl::Status renamed =
       BackingRenameat2(dir_fd, taken.hidden_name, dir_fd, name, 0);
+  NameInDirectory hidden_name = {.directory = parent,
+                                 .name = taken.hidden_name};
   if (!renamed.ok()) {
+    hidden_files.Doubt(taken.ino, hidden_name);
     RETURN_IF_ERROR(AskForNamesAgain(ctx, dir_fd));
     ASSIGN_OR_RETURN(there, HeldBy(ctx, dir_fd, name));
     if (!there.has_value()) return renamed;
   }
-  hidden_files.Remove(taken.ino,
-                      {.directory = parent, .name = taken.hidden_name});
+  hidden_files.Remove(taken.ino, hidden_name);
   return true;
 }
 
@@ -5142,7 +5144,11 @@ absl::Status RemoveHiddenAt(Context &ctx, HiddenFiles &hidden_files,
   BackingCall(ctx, "unlinkat");
   absl::Status removed = BackingUnlinkat(dir, name.name, 0);
   // ENOENT: an earlier try did it, or this one, which the client sent twice.
-  if (!removed.ok() && ErrnoOf(removed) != ENOENT) return removed;
+  if (!removed.ok() && ErrnoOf(removed) != ENOENT) {
+    // The server may have done it all the same.
+    hidden_files.Doubt(ino, name);
+    return removed;
+  }
   hidden_files.Remove(ino, name);
   // Their rows may be cleared from now on.
   NoteMutationRow(ctx);
