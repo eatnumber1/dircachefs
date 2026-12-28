@@ -397,7 +397,12 @@ absl::StatusOr<InitChoice> DirCacheFS::Init(const InitOffer &offer) {
       ChooseInit(offer, declared, page_size,
                  ctx_.atime == AtimePolicy::kNever ? SymlinkRereads::kKernel
                                                    : SymlinkRereads::kDcfs,
-                 acls ? PosixAcls::kKernel : PosixAcls::kNobody));
+                 acls ? PosixAcls::kKernel : PosixAcls::kNobody,
+                 // On NFS a file that dcfs still has open is not gone with its
+                 // name, and a rename over it is two requests to the server.
+                 ctx_.filesystem.removal_renames_held_files
+                     ? CloseOrder::kKept
+                     : CloseOrder::kMayBePassed));
   // ChooseInit names a stack depth exactly when it grants passthrough.
   bool passthrough = choice.limits.max_stack_depth != 0;
 

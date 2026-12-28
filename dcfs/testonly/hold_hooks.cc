@@ -123,9 +123,9 @@ RealMoveMount(DirFd from_dirfd, std::string_view from_path, DirFd to_dirfd, std:
     "__real__ZN7bedrock8syscalls10move_mountENS_5DirFdENSt3__117basic_stri"
     "ng_viewIcNS2_11char_traitsIcEEEES1_S6_j");
 absl::StatusOr<InitChoice>
-RealChooseInit(const InitOffer &offer, uint32_t max_stack_depth, uint32_t page_size, SymlinkRereads symlink_rereads, PosixAcls posix_acls) asm(
+RealChooseInit(const InitOffer &offer, uint32_t max_stack_depth, uint32_t page_size, SymlinkRereads symlink_rereads, PosixAcls posix_acls, CloseOrder close_order) asm(
     "__real__ZN4dcfs10ChooseInitERKNS_9InitOfferEjjNS_14SymlinkRereadsENS_"
-    "9PosixAclsE");
+    "9PosixAclsENS_10CloseOrderE");
 
 // NOLINTBEGIN(misc-use-internal-linkage): the linker resolves these names, so
 // they must be external
@@ -134,9 +134,9 @@ WrapMoveMount(DirFd from_dirfd, std::string_view from_path, DirFd to_dirfd, std:
     "__wrap__ZN7bedrock8syscalls10move_mountENS_5DirFdENSt3__117basic_stri"
     "ng_viewIcNS2_11char_traitsIcEEEES1_S6_j");
 absl::StatusOr<InitChoice>
-WrapChooseInit(const InitOffer &offer, uint32_t max_stack_depth, uint32_t page_size, SymlinkRereads symlink_rereads, PosixAcls posix_acls) asm(
+WrapChooseInit(const InitOffer &offer, uint32_t max_stack_depth, uint32_t page_size, SymlinkRereads symlink_rereads, PosixAcls posix_acls, CloseOrder close_order) asm(
     "__wrap__ZN4dcfs10ChooseInitERKNS_9InitOfferEjjNS_14SymlinkRereadsENS_"
-    "9PosixAclsE");
+    "9PosixAclsENS_10CloseOrderE");
 absl::StatusOr<uint64_t> WrapSourceMountId(const HeldSourceMount &source) asm(
     "__wrap__ZN4dcfs13SourceMountIdERKNS_15HeldSourceMountE");
 absl::StatusOr<FileDescriptor>
@@ -285,12 +285,13 @@ absl::StatusOr<InitChoice> WrapChooseInit(const InitOffer &offer,
                                           uint32_t max_stack_depth,
                                           uint32_t page_size,
                                           SymlinkRereads symlink_rereads,
-                                          PosixAcls posix_acls) {
+                                          PosixAcls posix_acls,
+                                          CloseOrder close_order) {
   if (ArmedFailure("fail_init")) {
     return FailedPreconditionErrorBuilder() << "hold_hooks: fail_init";
   }
   return RealChooseInit(offer, max_stack_depth, page_size, symlink_rereads,
-                        posix_acls);
+                        posix_acls, close_order);
 }
 
 absl::Status WrapFchmodat2(DirFd dirfd, std::string_view path, mode_t mode,

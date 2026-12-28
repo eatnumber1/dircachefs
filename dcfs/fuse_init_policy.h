@@ -28,6 +28,22 @@ enum class PosixAcls {
   kNobody,  // the source's mount has none, and says so to who asks
 };
 
+// Whether a request may come before the RELEASE of a file that was closed
+// before it was made. It does where the kernel holds the RELEASE back, by its
+// limit on requests that nobody waits for (fs/fuse/dev.c:flush_bg_queue).
+// Pinned: FuseReplyFactsTest.ARequestPassesTheClosesBeyondMaxBackground
+enum class CloseOrder {
+  kMayBePassed,
+  // Not until 65535 requests that nobody waits for are unanswered at once, the
+  // most that the reply can name. A RELEASE costs no memory by it: the kernel
+  // has made it, held back or not. Reads and direct writes are such requests
+  // too, of a file without passthrough: a program's one read of a GiB would
+  // come to dcfs whole, before a stat that is made after it. So where the
+  // kernel offers no passthrough its own limit stays, and 13 closes that wait
+  // may be passed.
+  kKept,
+};
+
 // The reply to `offer`, for a backing whose stack depth dcfs declares as
 // `max_backing_stack_depth`, on pages of `page_size` bytes.
 // FailedPrecondition, naming it, when the offer lacks a flag dcfs requires
@@ -37,7 +53,8 @@ absl::StatusOr<InitChoice> ChooseInit(const InitOffer &offer,
                                       uint32_t max_backing_stack_depth,
                                       uint32_t page_size,
                                       SymlinkRereads symlink_rereads,
-                                      PosixAcls posix_acls);
+                                      PosixAcls posix_acls,
+                                      CloseOrder close_order);
 
 }  // namespace dcfs
 

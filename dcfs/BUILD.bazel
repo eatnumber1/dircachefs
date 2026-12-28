@@ -4741,7 +4741,7 @@ cc_binary(
         "-Wl,--wrap=_ZN7bedrock8syscalls10move_mountENS_5DirFdENSt3__117bas" +
         "ic_string_viewIcNS2_11char_traitsIcEEEES1_S6_j",
         "-Wl,--wrap=_ZN4dcfs10ChooseInitERKNS_9InitOfferEjjNS_14Symlink" +
-        "RereadsENS_9PosixAclsE",
+        "RereadsENS_9PosixAclsENS_10CloseOrderE",
     ],
     linkstatic = True,
     visibility = [

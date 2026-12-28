@@ -402,6 +402,18 @@ call_proof(
             ".max_pages = max_pages ? uint16_t{32} : uint16_t{0},",
         ),
         (
+            "closes_passed_on_nfs",
+            "'out.max_background == (kept ? UINT16_MAX : 0)'",
+            "close_order == CloseOrder::kKept",
+            "close_order != CloseOrder::kKept",
+        ),
+        (
+            "reads_all_at_once_without_passthrough",
+            "'out.max_background == (kept ? UINT16_MAX : 0)'",
+            "passthrough && close_order == CloseOrder::kKept",
+            "close_order == CloseOrder::kKept",
+        ),
+        (
             "a_required_flag_that_is_not",
             "'choice.ok() == serves'",
             "if (!choice.grants.Grant(flag)) {",
@@ -418,6 +430,7 @@ call_proof(
         "choice.ok()",
         "!choice.ok()",
         "depth > 0",
+        "kept",
         "!max_pages",
     ],
     source = "//dcfs:fuse_init_policy_test.cc",

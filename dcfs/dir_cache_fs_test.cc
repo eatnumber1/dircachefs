@@ -34183,19 +34183,21 @@ TEST_F(DirCacheFSTest, TheInitReplyIsTheEncodedChoiceForEachRecordedOffer) {
     uint32_t declared = 0;
   };
   // The kernel may keep a symlink's target only where no read of it moves an
-  // access time.
+  // access time, and keeps the order of closes on NFS alone.
   struct Rule {
     AtimePolicy atime = AtimePolicy::kRelative;
     SymlinkRereads rereads = SymlinkRereads::kDcfs;
     // A source without ACLs has the kernel check none.
     std::vector<std::string> unsupported_xattrs = {};
     PosixAcls acls = PosixAcls::kKernel;
+    CloseOrder close_order = CloseOrder::kMayBePassed;
   };
   std::array rules = {
       Rule{}, Rule{.atime = AtimePolicy::kStrict},
       Rule{.atime = AtimePolicy::kNever, .rereads = SymlinkRereads::kKernel},
       Rule{.unsupported_xattrs = {"system.posix_acl_access"},
-           .acls = PosixAcls::kNobody}};
+           .acls = PosixAcls::kNobody},
+      Rule{.close_order = CloseOrder::kKept}};
   auto check = [&](const InitCase &c, const Rule &rule) {
     for (const Depth &depth :
          {Depth{.backing = {.at_least =
@@ -34210,6 +34212,8 @@ TEST_F(DirCacheFSTest, TheInitReplyIsTheEncodedChoiceForEachRecordedOffer) {
       Context ctx{.db = db_, .mounts = mounts, .rng = bitgen_};
       ctx.atime = rule.atime;
       ctx.unsupported_xattrs = rule.unsupported_xattrs;
+      ctx.filesystem.removal_renames_held_files =
+          rule.close_order == CloseOrder::kKept;
       DirCacheFS::Options options = options_;
       options.backing_stack_depth = depth.backing;
       DirCacheFS other(ctx, options, absl::InfinitePast());
@@ -34223,7 +34227,7 @@ TEST_F(DirCacheFSTest, TheInitReplyIsTheEncodedChoiceForEachRecordedOffer) {
           InitChoice choice,
           ChooseInit(offer, depth.declared,
                      static_cast<uint32_t>(syscalls::page_size()), rule.rereads,
-                     rule.acls));
+                     rule.acls, rule.close_order));
       WireBytes<kFuseInitOutSize> expected =
           EncodeInit(choice.grants, choice.limits);
       struct fuse_init_in in = {};
