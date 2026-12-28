@@ -107,8 +107,9 @@ bool IsStub(const RuleFile &file) { return Has(file, "source"); }
 // The checks of `rule` that dcfs runs.
 std::vector<std::string_view> ChecksOf(const RuleEntry &rule) {
   std::vector<std::string_view> checks;
-  absl::c_remove_copy_if(List(rule.file, "mechanized"),
-                         std::back_inserter(checks), IsBuildCheckOfBedrock);
+  for (std::string_view label : List(rule.file, "mechanized")) {
+    if (!IsBuildCheckOfBedrock(label)) checks.push_back(OwnCheck(label));
+  }
   return checks;
 }
 
@@ -849,6 +850,16 @@ absl::btree_set<std::string_view> ReviewingAudiences(
 
 bool IsBuildCheckOfBedrock(std::string_view label) {
   return label.starts_with("//checks:") && label.ends_with(".bzl");
+}
+
+std::string_view OwnCheck(std::string_view label) {
+  if (label == "//tools/banned_symbols:banned_symbols_test.bzl") {
+    return "//tools:banned_symbols_test";
+  }
+  if (label == "//tools/coverage:diff_coverage_test") {
+    return "//tools/diff_coverage:diff_coverage_test";
+  }
+  return label;
 }
 
 std::string SharedRulePath(std::string_view path) {

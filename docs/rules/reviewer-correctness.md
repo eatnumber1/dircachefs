@@ -324,6 +324,8 @@ the guide. A rule a check enforces is in
 
 ## 2. Tests
 
+- [Proofs instead of
+  tests](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/proofs-instead-of-tests.md)
 - [Test
   first](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/test-first.md)
 - [Test against the minimum

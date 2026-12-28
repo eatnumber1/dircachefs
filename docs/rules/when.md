@@ -40,6 +40,9 @@ the rules that say when they apply are here.
   yourself](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/agents/no-pkill-self.md)
 - You are about to write a function, type or macro that others may use:
   [Search before you write a helper](/docs/rules/style/search-before-writing.md)
+- You are about to write a test, or read one that a proof could replace: [Proofs
+  instead of
+  tests](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/proofs-instead-of-tests.md)
 - You bring the main checkout up to date or work near it: [The main
   checkout](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/main-checkout-never-dirty.md)
 - You build or test, or you start a project: [Build on
