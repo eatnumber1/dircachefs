@@ -1677,7 +1677,6 @@ third_party/linux/uml_smoke_test.cc|RunChild|raw_syscall|11
 third_party/linux/uml_smoke_test.cc|Spawn|raw_syscall|6
 third_party/linux/uml_smoke_test.cc|TEST|raw_syscall|12
 third_party/linux/uml_toolenv_test.cc|Lines|raw_syscall|1
-tools/cache_trust_test.cc|ReadFile|raw_syscall|1
 tools/cache_trust_test.cc|TEST|raw_syscall|1
 tools/ci_test_driver.cc|operator()|status_without_builder|1
 tools/commit_subjects_test.cc|TEST_F|raw_syscall|3
