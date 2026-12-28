@@ -16,8 +16,15 @@
 (* What is claimed (the properties below): a name that is there from the   *)
 (* reader's start to its end is given exactly once; one that was there at  *)
 (* no time in between is never given; and the reader comes to its end      *)
-(* however many fills end early, if interrupts amid the reading of the     *)
-(* names stop coming (without that, limitations/listing_limits.tla).       *)
+(* however many fills end early, if the place of an interrupted reading is *)
+(* not lost for ever again.                                                *)
+(*                                                                         *)
+(* A fill reads D's names a part at a time too, and an interrupt between   *)
+(* two parts leaves the reading waiting where it is, in the memory of the  *)
+(* daemon (F3120); the next fill goes on with it. A name made meanwhile    *)
+(* may be met or not, as one open directory gives it. Names may be probed  *)
+(* and recorded before the last is read (as on NFS), but D is not complete *)
+(* until then.                                                             *)
 (*                                                                         *)
 (* What a fill that ended leaves for the next: the names it has not probed *)
 (* are unknown rows, the listing is complete, and each unknown row is      *)
@@ -60,6 +67,12 @@ CONSTANTS
                  \*    before)
                  \*  "prunes_unlisted": the completion prunes the row of
                  \*    every name it did not read, one made since too
+                 \*  "loses_place": an interrupted reading of the names begins
+                 \*    again (the code before)
+                 \*  "reads_none": a request may be interrupted before it has
+                 \*    brought the reading on
+                 \*  "part_is_whole": an interrupted fill completes the listing
+                 \*    with names not read
                  \*  "drops_all": an interrupted fill records nothing (the
                  \*    code before): what it recorded is taken back
                  \*  "ends_at_once": a fill may end before its first probe
@@ -80,9 +93,13 @@ VARIABLES
     st,        \* and its state ("known": present, with its object)
     complete,  \* children_complete: a name with no row is absent
     lost,      \* the names that a power loss took and whose rows are known
-    fill,      \* "none" or "on": a request is at it
-    listed,    \* the names it read
-    mine,      \* the names this request's fill recorded
+    fill,      \* "none", "on": a request is at it, or "waits": its reading of
+               \* the names was interrupted
+    listed,    \* the names it read, and those that changed since it began
+    ahead,     \* the names it has yet to read
+    mine,      \* the names this request's fill recorded, if it read none (for
+               \* fewer states: only then does a rule ask)
+    got,       \* whether this request's fill read a name, until the last is
     reader,    \* "none", "on", "end", or "error"
     off,       \* its offset: the number of the last row it was given
     alone,     \* "no", or since a read for it failed how the reading of D
@@ -95,7 +112,7 @@ VARIABLES
     changes, forgets
 
 rowv == <<num, st, complete, lost>>
-fillv == <<fill, listed, mine>>
+fillv == <<fill, listed, ahead, mine, got>>
 readv == <<reader, off, alone, seen, given, always, ever>>
 vars == <<there, rowv, fillv, readv, changes, forgets>>
 
@@ -115,8 +132,10 @@ TypeOK ==
     /\ \A n \in Names : num[n] = 0 <=> st[n] = "none"
     /\ \A n, m \in Names : num[n] = num[m] /\ num[n] # 0 => n = m
     /\ complete \in BOOLEAN /\ lost \subseteq In(<<num, st>>, "known")
-    /\ fill \in {"none", "on"}
-    /\ listed \subseteq Names /\ mine \subseteq Names
+    /\ fill \in {"none", "on", "waits"} /\ got \in BOOLEAN
+    /\ listed \subseteq Names /\ mine \subseteq Names /\ ahead \subseteq there
+    /\ fill = "none" => listed = {} /\ ahead = {}
+    /\ complete => ahead = {} /\ fill # "waits"
     /\ reader \in {"none", "on", "end", "error"} /\ off \in 0..MaxNum
     /\ alone \in {"no", "whole", "cut"} /\ seen \subseteq Names
     /\ given \in [Names -> 0..2]
@@ -154,7 +173,7 @@ Init ==
     /\ there \in SUBSET Names
     /\ num = [n \in Names |-> 0] /\ st = [n \in Names |-> "none"]
     /\ complete = FALSE /\ lost = {}
-    /\ fill = "none" /\ listed = {} /\ mine = {}
+    /\ fill = "none" /\ listed = {} /\ ahead = {} /\ mine = {} /\ got = FALSE
     /\ reader = "none" /\ off = 0 /\ alone = "no" /\ seen = {}
     /\ given = [n \in Names |-> 0]
     /\ always = {} /\ ever = {} /\ changes = 0 /\ forgets = 0
@@ -162,12 +181,42 @@ Init ==
 -----------------------------------------------------------------------------
 (* The fill. *)
 
-\* A request needs what is not recorded: the names are read. With the listing
-\* complete, only unknown rows are left to probe, and no name is read.
+NoFill == fill' = "none" /\ listed' = {} /\ ahead' = {} /\ mine' = {}
+          /\ got' = FALSE
+
+\* A request needs what is not recorded: the names are read, from the start or
+\* from where the last request was interrupted. With the listing complete, only
+\* unknown rows are left to probe, and no name is read.
 FillStart ==
-    /\ ~Listable /\ fill = "none"
-    /\ fill' = "on" /\ mine' = {}
-    /\ listed' = IF complete THEN {} ELSE there
+    /\ ~Listable /\ fill # "on"
+    /\ fill' = "on" /\ mine' = {} /\ got' = FALSE
+    /\ IF fill = "waits" THEN UNCHANGED <<listed, ahead>>
+       ELSE listed' = {} /\ ahead' = IF complete THEN {} ELSE there
+    /\ UNCHANGED <<there, rowv, readv, changes, forgets>>
+
+\* A name read. (A part has more: that is this, with nothing in between.) Which
+\* is next is fixed, for fewer states: with the names exchanged, one order is
+\* like another.
+FillReads ==
+    /\ fill = "on" /\ ahead # {}
+    /\ LET n == CHOOSE m \in ahead : TRUE
+       IN /\ listed' = listed \cup {n} /\ ahead' = ahead \ {n}
+          /\ got' = (ahead # {n})
+    /\ UNCHANGED <<there, rowv, fill, mine, readv, changes, forgets>>
+
+\* Interrupted between two parts, the reading waits. It has read one first, so
+\* that each request brings it on.
+ReadingInterrupted ==
+    /\ fill = "on" /\ ahead # {} /\ (got \/ "reads_none" \in Bugs)
+    /\ IF "loses_place" \in Bugs THEN NoFill
+       ELSE /\ fill' = "waits" /\ mine' = {} /\ got' = FALSE
+            /\ UNCHANGED <<listed, ahead>>
+    /\ UNCHANGED <<there, rowv, readv, changes, forgets>>
+
+\* A reading that waits is dropped: for the memory it takes, or because D is no
+\* longer open.
+ReadingLost ==
+    /\ fill = "waits" /\ NoFill
     /\ UNCHANGED <<there, rowv, readv, changes, forgets>>
 
 \* The names to be probed: the unknown rows, which a reader waits for, before
@@ -182,20 +231,22 @@ FillPart ==
     /\ fill = "on"
     /\ \E n \in ToProbe :
          /\ Rows(Put(Now, n, IF n \in there THEN "known" ELSE "absent"))
-         /\ mine' = mine \cup {n}
-    /\ UNCHANGED <<there, complete, fill, listed, readv, changes, forgets>>
+         /\ mine' = IF complete \/ "drops_all" \in Bugs THEN mine \cup {n}
+                    ELSE {}
+    /\ UNCHANGED <<there, complete, fill, listed, ahead, got, readv, changes,
+                   forgets>>
 
 \* The rows the completion deletes, of r: those of absent names, which "no
-\* row" says from here on, and of lost ones, which the fill did not read.
-Pruned(r) == In(r, "absent") \cup lost
-                 \cup IF "prunes_unlisted" \in Bugs THEN Names \ listed ELSE {}
+\* row" says from here on, and of names that were not read, unless they changed
+\* since the reading began (Changed): a lost one's, or one's that an earlier
+\* fill recorded.
+Pruned(r) == In(r, "absent") \cup (Names \ listed)
 
 \* Every read name is recorded: the commit that completes the listing.
 FillCompletes ==
-    /\ fill = "on" /\ ToProbe = {}
+    /\ fill = "on" /\ ahead = {} /\ ToProbe = {}
     /\ Rows(IF complete THEN Now ELSE Without(Now, Pruned(Now)))
-    /\ complete' = TRUE
-    /\ fill' = "none" /\ listed' = {} /\ mine' = {}
+    /\ complete' = TRUE /\ NoFill
     /\ UNCHANGED <<there, readv, changes, forgets>>
 
 \* A fill interrupted: the read names with no row become unknown ones, in any
@@ -215,19 +266,12 @@ CutRows ==
     IF "drops_all" \in Bugs THEN {TakenBack}
     ELSE {IF complete THEN r ELSE Without(r, Pruned(r)) :
             r \in PutAll(Now, listed \cap In(Now, "none"))}
-NoFill == fill' = "none" /\ listed' = {} /\ mine' = {}
 FillEnds ==
-    /\ fill = "on" /\ (mine # {} \/ ~complete \/ "ends_at_once" \in Bugs)
+    /\ fill = "on" /\ (ahead = {} \/ "part_is_whole" \in Bugs)
+    /\ mine # {} \/ ~complete \/ "ends_at_once" \in Bugs
     /\ \E r \in CutRows : Rows(r)
     /\ complete' = (complete \/ "drops_all" \notin Bugs) /\ NoFill
     /\ UNCHANGED <<there, readv, changes, forgets>>
-
-\* A fill interrupted amid the reading of the names (which is one step here, in
-\* FillStart): it does not know them all, and records nothing.
-ReadingInterrupted ==
-    /\ fill = "on" /\ mine = {} /\ ~complete
-    /\ fill' = "none" /\ listed' = {}
-    /\ UNCHANGED <<there, rowv, mine, readv, changes, forgets>>
 
 \* D read for the reader alone, with the rows r: a name that has none gets an
 \* unknown one, for its number. (That says nothing false of the others.) A
@@ -243,7 +287,7 @@ Needs == reader = "on" /\ alone = "no" /\ "probes_on" \notin Bugs
 \* A probe fails, maybe the fill's first one. The fill was for the reader if
 \* there is one that needs it.
 FillFails ==
-    /\ ReadsFail /\ fill = "on" /\ ToProbe # {}
+    /\ ReadsFail /\ fill = "on" /\ ahead = {} /\ ToProbe # {}
     /\ \E r \in CutRows :
          IF Needs THEN ReadAlone(r)
          ELSE Rows(r) /\ UNCHANGED <<alone, seen, ever>>
@@ -263,26 +307,33 @@ ReadFails ==
 \* The name n made (now) or removed; its row says so, or, if the change's
 \* phase 3 could not record it, is unknown, as phase 1 left it.
 Said(n, now) == {IF now THEN "known" ELSE "absent", "unknown"}
-Changed(s) ==
+\* D's names become s, by a change of names.
+Changed(s, names) ==
     /\ changes < MaxChanges /\ changes' = changes + 1
     /\ there' = s
     /\ always' = always \cap s
     /\ ever' = IF reader = "on" THEN ever \cup s ELSE ever
-    \* With a fill under way: the code's guard drops it (CanFill). It need
-    \* not, for these properties: the change wrote its name's row.
-    /\ \/ UNCHANGED fillv
-       \/ fill = "on" /\ fill' = "none" /\ listed' = {} /\ mine' = {}
+    \* With a fill at its probes: the code's guard drops it (CanFill). It need
+    \* not, for these properties: the change wrote its name's row. A reading of
+    \* the names goes on: it may meet a name made since, and no row that a
+    \* change wrote is pruned at its end.
+    /\ \/ /\ UNCHANGED <<fill, mine, got>>
+          /\ listed' = IF fill = "none" \/ complete \/ "prunes_unlisted" \in Bugs
+                       THEN listed ELSE listed \cup names
+          /\ \E new \in {{}, s \ there} :
+               ahead' = (ahead \cap s) \cup IF ahead = {} THEN {} ELSE new
+       \/ fill = "on" /\ ahead = {} /\ NoFill
     /\ UNCHANGED <<complete, reader, off, alone, seen, given, forgets>>
 
 Make(n) ==
-    /\ n \notin there /\ Changed(there \cup {n})
+    /\ n \notin there /\ Changed(there \cup {n}, {n})
     /\ \E s \in Said(n, TRUE) : RowsWith(Put(Now, n, s), {n})
 Remove(n) ==
-    /\ n \in there /\ Changed(there \ {n})
+    /\ n \in there /\ Changed(there \ {n}, {n})
     /\ \E s \in Said(n, FALSE) : Rows(Put(Now, n, s))
 \* n renamed to m, which it replaces if that is there.
 Rename(n, m) ==
-    /\ n \in there /\ m # n /\ Changed((there \ {n}) \cup {m})
+    /\ n \in there /\ m # n /\ Changed((there \ {n}) \cup {m}, {n, m})
     /\ \E s \in Said(n, FALSE), t \in Said(m, TRUE) :
          RowsWith(Put(Put(Now, n, s), m, t), {m})
 
@@ -297,7 +348,7 @@ ForgetAbsent ==
             /\ UNCHANGED <<num, lost>>
     /\ complete' = FALSE
     \* The epoch moved: a fill that read its names before is dropped.
-    /\ fill' = "none" /\ listed' = {} /\ mine' = {}
+    /\ NoFill
     /\ UNCHANGED <<there, readv, changes>>
 
 \* The power fails before the disk has n, and the start after it cannot read D,
@@ -345,12 +396,12 @@ ReadSome ==
     /\ reader = "on" /\ Ready # {}
     /\ \E k \in 1..MaxGiven :
          /\ k <= Cardinality(Ready)
-         /\ LET got == {n \in Ready :
+         /\ LET part == {n \in Ready :
                           Cardinality({m \in Ready : num[m] < num[n]}) < k}
             IN /\ given' = [n \in Names |->
-                              IF n \in got /\ given[n] < 2 THEN given[n] + 1
+                              IF n \in part /\ given[n] < 2 THEN given[n] + 1
                               ELSE given[n]]
-               /\ off' = Highest({num[n] : n \in got})
+               /\ off' = Highest({num[n] : n \in part})
     /\ UNCHANGED <<there, rowv, fillv, reader, alone, seen, always, ever,
                    changes, forgets>>
 
@@ -368,7 +419,8 @@ ReadEnd ==
 
 -----------------------------------------------------------------------------
 Next ==
-    \/ FillStart \/ FillPart \/ FillCompletes \/ FillEnds \/ ReadingInterrupted
+    \/ FillStart \/ FillReads \/ ReadingInterrupted \/ ReadingLost
+    \/ FillPart \/ FillCompletes \/ FillEnds
     \/ FillFails \/ ReadFails
     \/ \E n \in Names : Make(n) \/ Remove(n)
     \/ \E n, m \in Names : Rename(n, m)
@@ -378,7 +430,8 @@ Next ==
 
 \* What a request does comes about; an interrupt or a change need not.
 \* A probe is answered, maybe with an error, and maybe each one is.
-Fair == /\ WF_vars(FillStart) /\ WF_vars(FillPart \/ FillFails)
+Fair == /\ WF_vars(FillStart) /\ WF_vars(FillReads)
+        /\ WF_vars(FillPart \/ FillFails)
         /\ WF_vars(FillCompletes)
         /\ WF_vars(ReadSome) /\ WF_vars(ReadEnd)
 Spec == Init /\ [][Next]_vars /\ Fair
@@ -402,10 +455,10 @@ RowsTrue ==
 \* The reader comes to its end, or to the error of the backing filesystem's own
 \* listing.
 ReaderEnds == (reader = "on") ~> (reader \in {"end", "error"})
-\* Assumed: there is a last interrupt amid the reading of the names. (Not of
-\* the others: however many fills end early or fail.)
-ReadingsGetThrough == <>[][~ReadingInterrupted]_vars
-ReadingEnds == ReadingsGetThrough => ReaderEnds
+\* Assumed: there is a last reading that is dropped as it waits. (Not a last
+\* interrupt: however many fills end early or fail.)
+ReadingsAreKept == <>[][~ReadingLost]_vars
+ReadingEnds == ReadingsAreKept => ReaderEnds
 
 \* Reached (MC_listing_reach_*.cfg): a reader amid a directory whose fill
 \* ended early, one given a name that no probe has reached, and one that got a

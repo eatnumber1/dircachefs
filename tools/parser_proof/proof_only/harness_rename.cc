@@ -158,6 +158,11 @@ void AnyObjects() {
     AnyLinks(at);
   }
   AnyUse(replaced);
+  // Whether the source's filesystem is one that renames a held file it removes
+  // is for a run each, where crux may take over 15 minutes for both.
+#ifdef RENAMES_HELD
+  g_names.renames_held = RENAMES_HELD;
+#endif
   for (size_t at = 0; at < kObjects; ++at) {
     Object &object = g_names.objects[at];
     object.unreadable = ((kUnreadable >> at) & 1) != 0;

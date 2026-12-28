@@ -154,8 +154,6 @@ inline void CheckError(const ReadCase &c, const absl::Status &answer,
     Check(absl::IsInternal(answer), "error");
   } else if (c.failing == Step::kNoRow) {
     Check(error == ESTALE, "error");
-  } else if (c.failing == Step::kInterrupted) {
-    Check(error == EINTR, "error");
   } else {
     Check(error == g_request.error, "error");
   }
@@ -228,9 +226,8 @@ inline void ForEachFailure(ReadCase c,
                            absl::FunctionRef<void(const ReadCase &)> prove) {
   for (Object object : {Object::kClosed, Object::kRemoved}) {
     c.object = object;
-    for (Step step :
-         {Step::kGetAttr, Step::kNoRow, Step::kCaller, Step::kStatRemoved,
-          Step::kInterrupted, Step::kDrop, Step::kReply}) {
+    for (Step step : {Step::kGetAttr, Step::kNoRow, Step::kCaller,
+                      Step::kStatRemoved, Step::kDrop, Step::kReply}) {
       c.failing = step;
       prove(c);
     }

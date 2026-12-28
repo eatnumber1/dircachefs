@@ -100,7 +100,6 @@ struct DataGhost {
   int refused = 0;
   // The call the request is for: asked, and what it answered, an errno (as its
   // status's code) or a count.
-  bool interrupted = false;
   bool asked = false;
   int error = 0;
   size_t count = 0;

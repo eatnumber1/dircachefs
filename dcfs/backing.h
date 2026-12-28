@@ -763,14 +763,17 @@ inline constexpr size_t kProbesPerInterruptionPoint = 16;
 // child (its row is upserted regardless, attributes unknown). The result
 // says whether the listing was recorded, and what it found.
 //
-// Interruptible (dcfs/interruption_point.h): an interruption point before its
-// first backing read and before each getdents64, where it records nothing and
-// fails with EINTR; and before each batch of kProbesPerInterruptionPoint
-// probes. There it probes no more, and once it has read every name it records
-// what it has, each name not probed as unknown, and fails with EINTR.
+// Interruptible (dcfs/interruption_point.h), and OK all the same: between two
+// getdents64, never before the first, where it leaves its place to the next
+// population of `dir` (Context::interrupted_readings); and before each batch of
+// kProbesPerInterruptionPoint probes, where it probes no more. Either way it
+// records what it has, each name that it read and did not probe as unknown.
 struct Populated {
-  // Whether `dir`'s listing was recorded (and `dir` is now complete).
+  // Whether `dir`'s listing was recorded (and `dir` is now complete, unless it
+  // `waits`).
   bool cached = false;
+  // Whether an interrupt left names unread: `entries` is empty then.
+  bool waits = false;
   // Every name listed: kFound with the child's row, kRefused with its stub
   // (id 0 if the listing was not recorded: no stub was), or kUnknown for a
   // subvolume that could not be identified and a name that was not probed.
@@ -791,8 +794,9 @@ absl::StatusOr<Populated> PopulateDirectory(Context &ctx, InodeId dir);
 // population and the check again. OK once each has one,
 // though some may be unknown; EAGAIN if another request kept the population
 // from being recorded (not populated again). The error of the population's
-// probe, if one failed, though each name then has its row.
-absl::Status ListUntilComplete(Context &ctx, InodeId dir);
+// probe, if one failed, though each name then has its row. False if an
+// interrupt left names unread: each one read has its row.
+absl::StatusOr<bool> ListUntilComplete(Context &ctx, InodeId dir);
 
 // Looks `name` up in `parent`, resolving it from the backing filesystem if
 // the cache cannot answer: by ResolveName if `parent`'s listing is
@@ -841,10 +845,10 @@ absl::Status LookAtSide(Context &ctx, InodeId id);
 // if it has none, added to -- the cached rows (not linked into its own
 // parent: nothing here knows its name). NotFound only if `dir` has no row.
 // `interruption_point`, if any, comes before the backing reads: there,
-// EINTR and nothing recorded.
+// EINTR and nothing recorded, for a listing that has entries to reply.
 absl::StatusOr<InodeId> ParentOf(
     Context &ctx, InodeId dir,
-    std::optional<InterruptionPoint> interruption_point);
+    std::optional<InterruptionPoint> interruption_point = std::nullopt);
 
 // Makes the row of the object that `id`, a derived nodeid with no row, names:
 // an NFS client's handle outlives the cache
@@ -855,8 +859,7 @@ absl::StatusOr<InodeId> ParentOf(
 // cannot be told: nothing is recorded of it until the cache has a name for it
 // (Context::unnamed_rows), unless SOURCE is the whole filesystem. `proc` is for
 // OpenUnmapped.
-absl::Status RecordByNumber(Context &ctx, const ProcDir &proc, InodeId id,
-                            InterruptionPoint interruption_point);
+absl::Status RecordByNumber(Context &ctx, const ProcDir &proc, InodeId id);
 
 // The decode of a subvolume stub's nodeid (an NFS handle's LOOKUP(nodeid,
 // "."); formal/ident.tla, DotLookup; the plan's slice S5b): the btrfs handle
@@ -867,7 +870,6 @@ absl::Status RecordByNumber(Context &ctx, const ProcDir &proc, InodeId id,
 // outside SOURCE, nested in another subvolume, or the one SOURCE is in. A
 // failure to read (EMFILE, ENOMEM, EIO) is returned as it is: it is no
 // evidence that the subvolume is gone.
-// `interruption_point` comes before the backing reads: there, EINTR.
 struct FoundSubvolume {
   SubvolumeIdentity identity;  // `id` and the generation of its uuid
   ReplyAttr attr;              // the stub's: its root's statx, as SetRefused's
@@ -875,13 +877,11 @@ struct FoundSubvolume {
                                // on SOURCE's own st_dev
 };
 // `id` is a subvolume stub's (IsSubvolumeStub).
-absl::StatusOr<FoundSubvolume> FindSubvolume(
-    Context &ctx, InodeId id, InterruptionPoint interruption_point);
+absl::StatusOr<FoundSubvolume> FindSubvolume(Context &ctx, InodeId id);
 
 // The directory holding subvolume stub `id` (its ".."), found by
 // FindSubvolume and identified and recorded as ParentOf records one.
-absl::StatusOr<InodeId> SubvolumeParent(Context &ctx, InodeId id,
-                                        InterruptionPoint interruption_point);
+absl::StatusOr<InodeId> SubvolumeParent(Context &ctx, InodeId id);
 
 // Probes just `name` in `parent` on the backing filesystem (as
 // PopulateDirectory probes each child) and records it as present, absent

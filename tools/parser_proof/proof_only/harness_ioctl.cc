@@ -10,11 +10,11 @@
 //   as the caller, with the capabilities /proc shows), and of a 32-bit program
 //   only those whose argument is the same there; any other is ENOTTY;
 // - a set is a change of the file: marked before the call, and nothing that the
-//   cache says after it is old, whether it succeeds, fails or is interrupted;
-//   the kernel has been told to drop its attributes before the reply, and
-//   after a failure too; the same of an xattr that a set of the flags may
-//   change (btrfs.compression); a FS_IOC_SETFLAGS never changes the casefold
-//   flag;
+//   cache says after it is old, whether it succeeds or fails; nothing looks
+//   for the request's interrupt; the kernel has been told to drop its
+//   attributes before the reply, and after a failure too; the same of an xattr
+//   that a set of the flags may change (btrfs.compression); a FS_IOC_SETFLAGS
+//   never changes the casefold flag;
 // - the bytes and the errno told are the filesystem's; those of a failure only
 //   if it wrote them;
 // - the flag of a stop is read only for a caller with CAP_SYS_ADMIN, and goes
@@ -126,10 +126,8 @@ Forwarded Expected() {
 // Of a request that was not forwarded.
 void CheckRefusal(int told) {
   Check(told != 0, "done-but-not-asked");
-  Check(!g_data.marked || g_data.interrupted, "marked-for-nothing");
-  if (g_data.interrupted) {
-    Check(told == CodeOf(EINTR), "interrupted-but-not");
-  } else if (g_data.refused != 0) {
+  Check(!g_data.marked, "marked-for-nothing");
+  if (g_data.refused != 0) {
     Check(told == g_data.refused, "another-errno-of-a-refusal");
   } else if (g_ioctl.read_error != 0) {
     int expected = g_ioctl.read_error == CodeOf(ENOSYS) ? CodeOf(ENOTTY)

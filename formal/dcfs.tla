@@ -945,35 +945,32 @@ RecoveryTerminates == (mode # "up") ~> (mode = "up")
 -----------------------------------------------------------------------------
 (* Timely interrupts (step 22.5; the Interrupt section above).            *)
 
-\* The longest run of backing syscall steps with no interruption point
-\* between them that a request of this kind can take after its interrupt
-\* arrives (the Interrupt section above lists each run).
+\* The most backing syscall steps that a request of this kind takes after its
+\* interrupt arrives: its own, and for each of its names a population's read,
+\* which the interrupt ends, and that name's own probe.
 Run(kind) ==
-    CASE kind = "create" -> 2
-      [] kind \in {"linkcreate", "unlink", "rename", "attrchange", "drename",
-                   "erename", "fset", "frelease", "readdirplus",
-                   "fgetcap"} -> 1
-      \* The create of F: its probe and D's statx in phase 3 (row F1513),
-      \* as a create of D's (its probe, then D's statx).
-      [] kind = "fcreate" -> 2
-      [] OTHER -> 0
+    CASE kind = "rename" -> 6
+      [] kind \in {"unlink", "readdirplus"} -> 4
+      [] kind \in {"create", "linkcreate", "fcreate", "readdir"} -> 3
+      [] kind \in {"lookup", "attrchange", "erename", "fset"} -> 2
+      [] OTHER -> 1
 
 \* The bound, counted in work: after its interrupt arrives, a request takes
-\* at most Run(kind) more backing syscalls before it replies. The known
-\* bugs: without the interruption point before a create's syscall the
-\* create takes 3 (known_bugs/interruption_point_removed_create), without
-\* an unlink's the unlink 2 (..._unlink). An interruption point with no
-\* syscall step after it before the reply or the next one, PD_commit's,
-\* is invisible to any count of the model's syscalls: in the code it is
-\* the one between probe batches, which bounds a population's probes
-\* (InterruptSweepTest in dcfs/dir_cache_fs_test.cc counts them).
-InterruptBound == \A p \in Procs : ps[p].nsys <= Run(ps[p].kind)
+\* at most Run(kind) more backing syscalls before it replies. The probes of a
+\* population are one step with its read here: in the code InterruptSweepTest
+\* (dcfs/dir_cache_fs_test.cc) counts them.
+\* (known_bugs/interrupted_listing_goes_on.) Without the kernel's lock another
+\* request's mutation may make a name unknown again that a listing has
+\* resolved: one more for each. (And RecountedAt.)
+InterruptBound ==
+    \A p \in Procs :
+        ps[p].nsys <= Run(ps[p].kind)
+                      + IF ~KernelDirLock /\ ps[p].kind \in {"readdir", "readdirplus"}
+                        THEN muts ELSE 0
 
-\* ... and none before an interruption point it reaches: there the
-\* interrupt is acted on at once, so a request that is at one with its
-\* interrupt arrived has taken no backing syscall since.
-InterruptPrompt ==
-    \A p \in Procs : ps[p].intr /\ ps[p].pc \in InterruptPcs => ps[p].nsys = 0
+\* No request replies EINTR: a wait on a local disk ends for no signal (F3068).
+\* (premise_never_eintr_test, on known_bugs/interrupt_undo.)
+NeverEintr == \A p \in Procs : ps[p].rep.e # "EINTR"
 
 \* No step from a pc of QuietPcs is counted, what CanArriveWhereItMatters
 \* relies on (checked where the arrival is anywhere,
@@ -986,13 +983,11 @@ QuietStepsUncounted ==
 \* it: a crash empties every slot). known_bugs/interrupt_not_replied.
 InterruptedReplies == \A p \in Procs : ps[p].intr ~> ps[p].pc = "idle"
 
-\* ... and one at an interruption point replies EINTR: the interruption
-\* point acts on the interrupt, rather than going on to the syscall
-\* (known_bugs/interrupt_ignored). Read from the reply ghost (`rep`),
-\* unless the daemon went down first. At PD_commit, the code's checks amid a
-\* population's reads and before each batch of its probes.
+\* ... and a population that is interrupted is not brought to its end
+\* (known_bugs/interrupt_ignored). (One that may not be recorded is given up
+\* either way.)
 InterruptActedOn ==
-    \A p \in Procs :
-        (ps[p].intr /\ ps[p].pc \in InterruptPcs)
-            ~> (ps[p].pc = "idle" /\ (ps[p].rep.e = "EINTR" \/ mode # "up"))
+    [][\A p \in Procs :
+         ps[p].intr /\ AtInterruptionPoint(ps[p]) /\ FillRecords(ps[p])
+           => ~PDCommit(p)]_vars
 =============================================================================

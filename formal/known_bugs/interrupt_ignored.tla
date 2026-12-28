@@ -3,15 +3,13 @@
 (***************************************************************************)
 (* Not a historical bug (step 22.5): interruption points that never see    *)
 (* the interrupt (CheckInterrupted not asking Interrupts::Interrupted, or  *)
-(* asking a source that never says yes): every request runs to its end.    *)
+(* asking a source that never says yes): a population runs to its end.     *)
 (* Phase 22's model allowed this, since its Interrupt was a step that may  *)
 (* happen, never one that must.                                            *)
 (*                                                                         *)
 (* Put in by overriding Sees with SeesNothing from the configuration, and  *)
-(* checked for InterruptActedOn alone, under FairSpec and with no VIEW.    *)
-(* Expected: the temporal property is violated: a lookup (or another       *)
-(* request) reaches an interruption point after its interrupt arrived,     *)
-(* goes on to its backing syscall, and replies its answer: never EINTR.    *)
+(* checked for InterruptActedOn alone. Expected: the property is violated: *)
+(* a request's population is recorded whole after its interrupt arrived.   *)
 (***************************************************************************)
 EXTENDS MC
 

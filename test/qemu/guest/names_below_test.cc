@@ -459,7 +459,8 @@ TEST_F(NamesBelowMountedTest, AnOpenedNameIsFoundByWhomItsDirectoryLetsIn) {
   ASSERT_THAT(BackingFchownat(DirFd::kCwd, Raw("mp"), 0, kGroup, 0), IsOk());
   ASSERT_THAT(ChangeMode("mp", 0750), IsOk());
   ASSERT_THAT(below_.Close(), IsOk());
-  ASSERT_THAT(DropCaches(src_), IsOk());
+  // The kernel may ask for the name before it says that it forgot it.
+  ASSERT_NO_FATAL_FAILURE(ForgetAll());
   auto look = [&](std::string_view path, const Identity &as) {
     return StatusToErrno(InChild(
                              [&]() -> absl::StatusOr<std::string> {

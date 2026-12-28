@@ -325,7 +325,6 @@ absl::Status TheServer(const Credentials &caller, int mode) {
   CheckTheCaller(caller);
   Check(g_read.may_ask, "asked-for-nothing");
   Check(mode == R_OK, "asked-for-another-right");
-  Check(g_request.failing != Step::kInterrupted, "not-interrupted");
   if (Fails(ReadStep::kServer)) return Told(TheError());
   g_read.let_in = true;
   return absl::OkStatus();

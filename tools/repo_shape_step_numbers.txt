@@ -6,7 +6,7 @@
 # shrink-only: count
 
 .github/ci/prepare.sh 2
-dcfs/BUILD.bazel 33
+dcfs/BUILD.bazel 32
 dcfs/asan_runtime_test.cc 1
 dcfs/backing.cc 8
 dcfs/backing.h 8
@@ -15,7 +15,7 @@ dcfs/context.h 1
 dcfs/device_id_test.cc 1
 dcfs/dir_cache_fs.cc 8
 dcfs/dir_cache_fs.h 7
-dcfs/dir_cache_fs_test.cc 45
+dcfs/dir_cache_fs_test.cc 44
 dcfs/fsck.h 1
 dcfs/fsck_test.cc 1
 dcfs/main.cc 1
@@ -35,9 +35,9 @@ dcfs/testonly/BUILD.bazel 2
 dcfs/testonly/invariant_checker.cc 1
 dcfs/testonly/invariant_checker.h 4
 dcfs/testonly/probe_fails_once.cc 1
-dcfs/testonly/trace_recorder.cc 5
+dcfs/testonly/trace_recorder.cc 4
 dcfs/testonly/trace_recorder.h 1
-dcfs/testonly/trace_recorder_test.cc 9
+dcfs/testonly/trace_recorder_test.cc 7
 dcfs/ubsan_runtime_test.cc 1
 dcfs/umount_helper.h 1
 formal/BUILD.bazel 49

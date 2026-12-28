@@ -1041,6 +1041,8 @@ void DirCacheFS::AskForNameOfClient(InodeId directory,
     return;
   }
   ctx_.hidden_files->Suspect(directory, files);
+  // The client's name may be where a waiting reading has been already.
+  ctx_.interrupted_readings.Drop(directory);
   LogIfFailed(MarkDirComplete(ctx_, directory, false),
               "having a directory listed again that may have a name of the NFS "
               "client's");
@@ -1571,9 +1573,7 @@ absl::StatusOr<ReplyAttr> DirCacheFS::PlaceholderAttr(
 }
 
 absl::StatusOr<EntryReply> DirCacheFS::SubvolumeEntry(InodeId id) {
-  ASSIGN_OR_RETURN(
-      FoundSubvolume found,
-      FindSubvolume(ctx_, id, InterruptionPoint("a lookup of \".\"'s decode")));
+  ASSIGN_OR_RETURN(FoundSubvolume found, FindSubvolume(ctx_, id));
   EntryReply entry{};
   entry.nodeid = found.identity.nodeid;
   entry.generation = found.identity.generation;
@@ -1784,9 +1784,7 @@ absl::StatusOr<EntryReply> DirCacheFS::MountpointEntry(InodeId id) {
     ASSIGN_OR_RETURN(entry, StubEntry(id));
   } else {
     ASSIGN_OR_RETURN(CachedAttr row, RequireAttr(id));
-    ASSIGN_OR_RETURN(
-        entry,
-        EntryForAttr(id, row, InterruptionPoint("a mountpoint's attributes")));
+    ASSIGN_OR_RETURN(entry, EntryForAttr(id, row));
   }
   entry.attr = AsAnEmptyDirectory(entry.attr);
   entry.attr_timeout = absl::ZeroDuration();
@@ -1949,8 +1947,6 @@ absl::Status DirCacheFS::AskAsCaller(FuseRequest &req, InodeId id, int mode) {
   if (!ctx_.filesystem.checks_the_requester || req.caller_uid() == 0) {
     return absl::OkStatus();
   }
-  RETURN_IF_ERROR(
-      CheckInterrupted(ctx_, InterruptionPoint("the server's check")));
   ASSIGN_OR_RETURN(Credentials caller, req.Caller(opts_.proc_dir));
   if (auto it = removed_.Find(id); it != removed_.end()) {
     BackingCall("AccessFdAs");
@@ -1976,7 +1972,7 @@ absl::StatusOr<bool> DirCacheFS::RefusesTheWalk(FuseRequest &req, InodeId dir,
   if (req.caller_uid() == 0 || KernelSearchesRightly(dir)) return false;
   absl::Status asked = AskAsCaller(req, dir, X_OK);
   if (asked.ok()) return false;
-  // Interrupted, or the directory is gone.
+  // The server's call was interrupted, or the directory is gone.
   int error = StatusToErrno(asked);
   if (error == EINTR || error == ESTALE) return asked;
   // The kernel detaches every mount on a name that it holds, or below, at any
@@ -2485,14 +2481,11 @@ absl::Status DirCacheFS::AnswerToFailedMake(
   // First, for it makes an NFS client forget that the name was absent.
   bool made = MadeAllTheSame(parent, name, failed);
   absl::StatusOr<LookupResult> now = ReresolveName(parent, name);
-  if (StatusToErrno(now.status()) == EINTR) {
-    failed = now.status();
-  } else {
-    RefreshAfterFailure(std::to_array({parent}));
-    // Best effort, as Setattr: the op's own error is what gets replied.
-    if (linked.has_value()) {
-      NoteBestEffort("refresh after a failed link", RefreshAttrsOf(*linked));
-    }
+  NoteBestEffort("resolving a name after a failure", now.status());
+  RefreshAfterFailure(std::to_array({parent}));
+  // Best effort, as Setattr: the op's own error is what gets replied.
+  if (linked.has_value()) {
+    NoteBestEffort("refresh after a failed link", RefreshAttrsOf(*linked));
   }
   // One that could not be looked at may be there.
   bool absent = now.ok() && now->kind == LookupResult::Kind::kNegative;
@@ -2564,15 +2557,6 @@ absl::StatusOr<NewChild> DirCacheFS::CreateChild(
   // `parent` keeps its state. Also marks `parent`'s attributes unknown
   // (refreshed below).
   ASSIGN_OR_RETURN(Mutation mutation, BeginCreate(ctx_, parent, name));
-  // An interruption point before the backing syscall
-  // (dcfs/interruption_point.h; formal/dcfs.tla's Interrupt): interrupted,
-  // phase 1's unknown records stay.
-  if (absl::Status interrupted =
-          CheckInterrupted(ctx_, InterruptionPoint("a create's syscall"));
-      !interrupted.ok()) {
-    mutation.End();
-    return interrupted;
-  }
 
   // Phase 2: the op-specific backing syscall, against a parent fd opened
   // once and shared with phase 3 below. On failure (EEXIST, ENOENT, ...)
@@ -2644,10 +2628,7 @@ absl::Status DirCacheFS::Getattr(FuseRequest &req, InodeId id) {
   // A placeholder made for a nodeid the kernel holds no counted lookup of
   // goes again (a pin stays).
   absl::Cleanup settle = [&] { SettlePlaceholder(id); };
-  // An interruption point before the refresh, if one is needed
-  // (formal/dcfs.tla's Interrupt at GA_stat).
-  ASSIGN_OR_RETURN(EntryReply entry,
-                   EntryFor(id, InterruptionPoint("a getattr's refresh")));
+  ASSIGN_OR_RETURN(EntryReply entry, EntryFor(id));
   return req.ReplyAttr(entry.attr, entry.attr_timeout);
 }
 
@@ -2848,16 +2829,6 @@ absl::Status DirCacheFS::Setattr(FuseRequest &req, InodeId id,
   ASSIGN_OR_RETURN(Mutation mutation,
                    SetsAtime(update) ? BeginAtimeSet(ctx_, id, side_effects)
                                      : BeginAttrChange(ctx_, id, side_effects));
-  // An interruption point before the backing syscall
-  // (dcfs/interruption_point.h; formal/dcfs.tla's Interrupt): interrupted,
-  // phase 1's unknown records stay.
-  if (absl::Status interrupted =
-          CheckInterrupted(ctx_, InterruptionPoint("a setattr's syscall"));
-      !interrupted.ok()) {
-    mutation.End();
-    RestoreStamp(id, update, current);
-    return interrupted;
-  }
 
   // Phase 2: the syscall(s) themselves.
   ctx_.events->MutationSyscallStarting(ctx_);
@@ -2973,24 +2944,18 @@ absl::Status DirCacheFS::RecordObjectOfHandle(InodeId id) {
       !absl::IsNotFound(GetAttr(ctx_, id).status())) {
     return absl::OkStatus();
   }
-  return RecordByNumber(ctx_, opts_.proc_dir, id,
-                        InterruptionPoint("a lookup of a handle's object"));
+  return RecordByNumber(ctx_, opts_.proc_dir, id);
 }
 
 absl::Status DirCacheFS::Lookup(FuseRequest &req, InodeId parent,
                                 std::string_view name) {
-  // "." and "..": an interruption point before a refresh, if one is
-  // needed (for ".", formal/dcfs.tla's Interrupt at GA_stat), and before
-  // ParentOf's backing reads.
   if (name == "." && IsSubvolumeStub(parent)) {
     ASSIGN_OR_RETURN(EntryReply entry, SubvolumeEntry(parent));
     return ReplyEntry(req, entry);
   }
   if (name == ".") {
     RETURN_IF_ERROR(RecordObjectOfHandle(parent));
-    ASSIGN_OR_RETURN(
-        EntryReply entry,
-        EntryFor(parent, InterruptionPoint("a lookup of \".\"'s refresh")));
+    ASSIGN_OR_RETURN(EntryReply entry, EntryFor(parent));
     return ReplyEntry(req, entry);
   }
   if (IsStub(parent)) {
@@ -3000,30 +2965,18 @@ absl::Status DirCacheFS::Lookup(FuseRequest &req, InodeId parent,
     // handle, fs/exportfs/expfs.c:reconnect_path).
     if (IsSubvolumeStub(parent) &&
         absl::IsNotFound(GetSubvolume(ctx_, parent).status())) {
-      ASSIGN_OR_RETURN(
-          InodeId up,
-          SubvolumeParent(ctx_, parent,
-                          InterruptionPoint("a subvolume's parent")));
-      ASSIGN_OR_RETURN(
-          EntryReply entry,
-          EntryFor(up, InterruptionPoint("a lookup of \"..\"'s refresh")));
+      ASSIGN_OR_RETURN(InodeId up, SubvolumeParent(ctx_, parent));
+      ASSIGN_OR_RETURN(EntryReply entry, EntryFor(up));
       return ReplyEntry(req, entry);
     }
     RETURN_IF_ERROR(RequireAttr(parent).status());  // ESTALE if gone
     ASSIGN_OR_RETURN(SubvolumeRow stub, GetSubvolume(ctx_, parent));
-    ASSIGN_OR_RETURN(
-        EntryReply entry,
-        EntryFor(stub.parent,
-                 InterruptionPoint("a lookup of \"..\"'s refresh")));
+    ASSIGN_OR_RETURN(EntryReply entry, EntryFor(stub.parent));
     return ReplyEntry(req, entry);
   }
   if (name == "..") {
-    ASSIGN_OR_RETURN(
-        InodeId up,
-        ParentOf(ctx_, parent, InterruptionPoint("a directory's parent")));
-    ASSIGN_OR_RETURN(
-        EntryReply entry,
-        EntryFor(up, InterruptionPoint("a lookup of \"..\"'s refresh")));
+    ASSIGN_OR_RETURN(InodeId up, ParentOf(ctx_, parent));
+    ASSIGN_OR_RETURN(EntryReply entry, EntryFor(up));
     return ReplyEntry(req, entry);
   }
 
@@ -3242,6 +3195,7 @@ void DirCacheFS::Forget(FuseRequest &req, InodeId id, uint64_t nlookup) {
     bad_time_warned_.erase(id);
     ctx_.held_generations.erase(id);
     ctx_.keeps_atime.erase(id);
+    ctx_.interrupted_readings.Drop(id);
     ctx_.owner_is_mapped.erase(id);
     spinups_.Forgot(static_cast<Ino>(id));
   }
@@ -3270,6 +3224,7 @@ void DirCacheFS::ForgetMulti(FuseRequest &req,
     bad_time_warned_.erase(id);
     ctx_.held_generations.erase(id);
     ctx_.keeps_atime.erase(id);
+    ctx_.interrupted_readings.Drop(id);
     ctx_.owner_is_mapped.erase(id);
     spinups_.Forgot(static_cast<Ino>(id));
   }
@@ -3412,15 +3367,6 @@ absl::Status DirCacheFS::RemoveChild(FuseRequest &req, InodeId parent,
   // nlink/ctime) unknown, in one transaction.
   ASSIGN_OR_RETURN(Mutation mutation,
                    BeginRemove(ctx_, parent, name, child.id));
-  // An interruption point before the backing syscall
-  // (dcfs/interruption_point.h; formal/dcfs.tla's Interrupt): interrupted,
-  // phase 1's unknown records stay.
-  if (absl::Status interrupted =
-          CheckInterrupted(ctx_, InterruptionPoint("an unlink's syscall"));
-      !interrupted.ok()) {
-    mutation.End();
-    return interrupted;
-  }
   // The kernel will keep asking about the child if something still refers
   // to it (a working directory, an O_PATH descriptor); once removed, it is
   // reachable only through a descriptor taken now.
@@ -3440,7 +3386,7 @@ absl::Status DirCacheFS::RemoveChild(FuseRequest &req, InodeId parent,
     absl::Status answer = AnswerToFailedChange(
         std::move(unlinked),
         {{.directory = parent, .name = name, .is = child}});
-    RETURN_IF_ERROR(ReresolveAfterFailure(parent, names));
+    ReresolveAfterFailure(parent, names);
     RefreshAfterFailure(std::to_array({parent}));
     return answer;
   }
@@ -3761,15 +3707,6 @@ absl::Status DirCacheFS::Rename(FuseRequest &req, InodeId parent,
   // known_bugs/names_below_move_kept).
   DropKernelAttrs(crossing, "Rename");
 
-  // An interruption point before the backing syscall
-  // (dcfs/interruption_point.h; formal/dcfs.tla's Interrupt): interrupted,
-  // phase 1's unknown records stay.
-  if (absl::Status interrupted =
-          CheckInterrupted(ctx_, InterruptionPoint("a rename's syscall"));
-      !interrupted.ok()) {
-    mutation.End();
-    return interrupted;
-  }
   // A replaced dst is removed as an unlink would remove it (see
   // RemoveChild).
   std::optional<FileDescriptor> held_dst;
@@ -3793,8 +3730,8 @@ absl::Status DirCacheFS::Rename(FuseRequest &req, InodeId parent,
         std::move(renamed),
         {{.directory = parent, .name = name, .is = src},
          {.directory = newparent, .name = newname, .is = dst}});
-    RETURN_IF_ERROR(ReresolveAfterFailure(parent, names));
-    RETURN_IF_ERROR(ReresolveAfterFailure(newparent, newnames));
+    ReresolveAfterFailure(parent, names);
+    ReresolveAfterFailure(newparent, newnames);
     RefreshAfterFailure(std::to_array({parent, newparent}));
     return answer;
   }
@@ -3824,8 +3761,8 @@ absl::Status DirCacheFS::Rename(FuseRequest &req, InodeId parent,
   return req.ReplyErrno(0);
 }
 
-absl::Status DirCacheFS::ReresolveAfterFailure(
-    InodeId parent, std::span<const std::string> names) {
+void DirCacheFS::ReresolveAfterFailure(InodeId parent,
+                                       std::span<const std::string> names) {
   // Phase 1 left `names` unknown, which is safe but not free: e.g. a
   // directory whose own dentry is unknown has no cached parent, so its ".."
   // costs a trip to the backing filesystem (ParentOf) until the
@@ -3833,16 +3770,10 @@ absl::Status DirCacheFS::ReresolveAfterFailure(
   // filesystem now (one probe each, ResolveName; not assuming the
   // failed syscall changed nothing) restores that. Best effort: the op's
   // own error is what gets replied, whatever happens here.
-  // An interrupt at a re-resolve's interruption point
-  // (dcfs/interruption_point.h) ends the request there: the EINTR is
-  // returned, to be replied, and the names not re-resolved yet stay unknown
-  // (formal/dcfs.tla's Interrupt at the re-resolve's RN_probe or PD_read:
-  // the request is done).
   for (const std::string &name : names) {
-    absl::Status resolved = ReresolveName(parent, name).status();
-    if (StatusToErrno(resolved) == EINTR) return resolved;
+    NoteBestEffort("resolving a name after a failure",
+                   ReresolveName(parent, name).status());
   }
-  return absl::OkStatus();
 }
 
 absl::StatusOr<LookupResult> DirCacheFS::ReresolveName(InodeId parent,
@@ -3850,9 +3781,6 @@ absl::StatusOr<LookupResult> DirCacheFS::ReresolveName(InodeId parent,
   // Model: RenameFailed2 before a rename's second re-resolve.
   ctx_.events->Reresolve(ctx_, parent, name);
   absl::StatusOr<LookupResult> resolved = LookupOrPopulate(ctx_, parent, name);
-  if (StatusToErrno(resolved.status()) != EINTR) {
-    NoteBestEffort("resolving a name after a failure", resolved.status());
-  }
   return resolved;
 }
 
@@ -4081,12 +4009,6 @@ absl::Status DirCacheFS::LinkRemoved(FuseRequest &req, InodeId src,
   // newparent's attributes unknown, newparent dirty): if the link happens,
   // the name holds an object the cache has no row for.
   ASSIGN_OR_RETURN(Mutation mutation, BeginCreate(ctx_, newparent, newname));
-  if (absl::Status interrupted =
-          CheckInterrupted(ctx_, InterruptionPoint("a link's syscall"));
-      !interrupted.ok()) {
-    mutation.End();
-    return interrupted;
-  }
   // Phase 2. The backing filesystem's answer is the reply: vfs_link refuses
   // an inode with no link left (ENOENT) unless O_TMPFILE made it linkable
   // (an O_TMPFILE file without O_EXCL that was closed unnamed while the
@@ -4195,15 +4117,6 @@ absl::Status DirCacheFS::Link(FuseRequest &req, InodeId src, InodeId newparent,
                    BeginLink(ctx_, src, newparent, newname, crossing));
   // Before the call, as in Rename.
   DropKernelAttrs(crossing, "Link");
-  // An interruption point before the backing syscall
-  // (dcfs/interruption_point.h; formal/dcfs.tla's Interrupt): interrupted,
-  // phase 1's unknown records stay.
-  if (absl::Status interrupted =
-          CheckInterrupted(ctx_, InterruptionPoint("a link's syscall"));
-      !interrupted.ok()) {
-    mutation.End();
-    return interrupted;
-  }
 
   // Phase 2: the backing linkat. On failure (EEXIST, EXDEV, ...)
   // (newparent, newname) is re-resolved from the backing filesystem, as
@@ -4526,8 +4439,6 @@ absl::Status DirCacheFS::OpenInode(FuseRequest &req, InodeId id,
   // Whether this open put `id` in open_files_held_ (its undo takes it out).
   bool held_here = false;
   if (!shared) {
-    // A cold open reopens the object by handle (dcfs/interruption_point.h).
-    RETURN_IF_ERROR(CheckInterrupted(ctx_, InterruptionPoint("an open")));
     // Unknown on read (russ, 2026-12-19): the kernel may read the file from
     // the reply on, so its attributes are unknown before, and its
     // held_inodes row records the hold (OpenMarkCode; design.md, "Access
@@ -4704,11 +4615,6 @@ absl::Status DirCacheFS::Write(FuseRequest &req, InodeId /*ino*/,
             SideEffectXattrs{.changed = kXattrsRemovedByWrite, .removed = {}}));
     mutation.emplace(std::move(begun));
   }
-  // An interruption point before the backing syscall
-  // (dcfs/interruption_point.h; formal/dcfs.tla's Interrupt): interrupted,
-  // phase 1's unknown records stay.
-  RETURN_IF_ERROR(
-      CheckInterrupted(ctx_, InterruptionPoint("a write's syscall")));
 
   // Phase 2: through the write descriptor, which is there while a file without
   // passthrough is open for writing (KeepsWriteFd), or the open's own (IoFd).
@@ -5127,11 +5033,6 @@ absl::Status DirCacheFS::Fsync(FuseRequest &req, InodeId /*ino*/,
   // A writable open's attributes are not recorded, as in Flush().
   // Backing durability is the backing filesystem's own job; passing the
   // sync through is still correct (and cheap) regardless of `writable`.
-  // An interruption point before the fsync (dcfs/interruption_point.h):
-  // an fsync replied EINTR did not run; after it only the cache's durable
-  // point and the reply follow.
-  RETURN_IF_ERROR(
-      CheckInterrupted(ctx_, InterruptionPoint("an fsync's syscall")));
   RETURN_IF_ERROR(SyncOpenFile(it->second, request.datasync));
   // The fsync makes durable what the backing filesystem's fsync does, no
   // more (a sync point that runs no syncfs, so the dirty set stays; step
@@ -5160,10 +5061,7 @@ absl::Status DirCacheFS::Opendir(FuseRequest &req, InodeId id,
   // directory it was); the kernel itself then answers its reads with
   // ENOENT, as for any removed directory.
   ASSIGN_OR_RETURN(ReplyAttr reply, RequireAttrOrRemoved(id));
-  // An interruption point before a refresh, if one is needed
-  // (formal/dcfs.tla's Interrupt at GA_stat).
-  ASSIGN_OR_RETURN(
-      reply, FreshAttr(id, reply, InterruptionPoint("an opendir's refresh")));
+  ASSIGN_OR_RETURN(reply, FreshAttr(id, reply));
   if (!S_ISDIR(reply.attr.st.st_mode)) return req.ReplyErrno(ENOTDIR);
   RETURN_IF_ERROR(AskToRead(req, id, reply.attr));
   uint64_t handle = next_handle_++;
@@ -5320,14 +5218,37 @@ absl::StatusOr<ListingState> DirCacheFS::StateAfterResolving(
   ASSIGN_OR_RETURN(ListingState state,
                    GetListingState(ctx_, dir, resolved.asked));
   if (state.complete) return state;
+  if (resolved.waiting_since.has_value()) {
+    ASSIGN_OR_RETURN(int64_t epoch, DirEpoch(ctx_, dir));
+    if (epoch == *resolved.waiting_since) return state;
+  }
   // `dir` was found changed, or gone: not every name has a row now, and any
   // that has may be unknown again.
   resolved.asked = cursor;
-  // Whatever stopped the listing is asked again, of what `dir` holds now. (An
-  // interrupt stops this too.)
-  resolved.stopped = ListUntilComplete(ctx_, dir);
+  // Whatever stopped the listing is asked again, of what `dir` holds now.
+  resolved.stopped = ReadOn(dir, resolved);
   if (IsReadFailure(resolved.stopped)) return resolved.stopped;
   return GetListingState(ctx_, dir, resolved.asked);
+}
+
+absl::Status DirCacheFS::ReadOn(InodeId dir, Resolved &resolved) {
+  ASSIGN_OR_RETURN(bool every_name, ListUntilComplete(ctx_, dir));
+  resolved.waiting_since = std::nullopt;
+  if (!every_name) {
+    ASSIGN_OR_RETURN(resolved.waiting_since, DirEpoch(ctx_, dir));
+  }
+  return absl::OkStatus();
+}
+
+absl::StatusOr<std::vector<UnknownRow>> DirCacheFS::UnknownToList(
+    InodeId dir, const ListingState &state, const KnownRows &known,
+    const Resolved &resolved,
+    absl::FunctionRef<size_t(std::string_view)> entry_size) {
+  if (!state.first_unknown.has_value() || known.full) {
+    return std::vector<UnknownRow>();
+  }
+  return ListUnknownRows(ctx_, dir, resolved.asked,
+                         RowsToRead(known.room, entry_size));
 }
 
 absl::StatusOr<std::vector<DirCacheFS::Listed>> DirCacheFS::ListCached(
@@ -5345,13 +5266,15 @@ absl::StatusOr<std::vector<DirCacheFS::Listed>> DirCacheFS::ListCached(
   // reported (EAGAIN), not populated again.
   // TODO(coroutines): wait for what kept it from being recorded instead.
   RETURN_IF_ERROR(AskAgainForNamesOfClient(ctx_, dir));
+  Resolved resolved = {.asked = cursor};
   ASSIGN_OR_RETURN(ListingState state, GetListingState(ctx_, dir, cursor));
   if (!state.complete) {
-    RETURN_IF_ERROR(ListUntilComplete(ctx_, dir));
+    RETURN_IF_ERROR(ReadOn(dir, resolved));
     ASSIGN_OR_RETURN(state, GetListingState(ctx_, dir, cursor));
   }
 
-  // Now every name there has a row, but some may be unknown (docs/design.md,
+  // Now every name there has a row, or every one that an interrupted reading
+  // has come to, but some may be unknown (docs/design.md,
   // "Readdir"). A round takes the known names before the first unknown one that
   // it has not `asked` for; if the reply has room for that too, the round
   // resolves it and those after it for the next. Each round resolves a name or
@@ -5361,18 +5284,21 @@ absl::StatusOr<std::vector<DirCacheFS::Listed>> DirCacheFS::ListCached(
   // was just found gone. No syscall comes between a round's look for unknown
   // names and its walk, nor from the last one to the return, so no name can
   // become unknown in between (formal/README.md, readdirplus_unlocked).
-  Resolved resolved = {.asked = cursor};
   while (true) {
     int64_t end =
         state.first_unknown.value_or(std::numeric_limits<int64_t>::max());
     ASSIGN_OR_RETURN(KnownRows known,
                      ListKnown(dir, cursor, end, budget, entry_size,
                                /*reading=*/std::nullopt));
-    std::vector<UnknownRow> unknown;
-    if (state.first_unknown.has_value() && !known.full) {
-      ASSIGN_OR_RETURN(unknown,
-                       ListUnknownRows(ctx_, dir, resolved.asked,
-                                       RowsToRead(known.room, entry_size)));
+    ASSIGN_OR_RETURN(std::vector<UnknownRow> unknown,
+                     UnknownToList(dir, state, known, resolved, entry_size));
+    if (resolved.stopped.ok() && !state.complete && unknown.empty() &&
+        known.listed.empty() && !known.full) {
+      // None that the interrupted reading has come to is there after `cursor`.
+      // An empty reply would be the end, so it reads another part.
+      RETURN_IF_ERROR(ReadOn(dir, resolved));
+      ASSIGN_OR_RETURN(state, GetListingState(ctx_, dir, resolved.asked));
+      continue;
     }
     bool whole =
         unknown.empty() || entry_size(unknown.front().name) > known.room;
@@ -5670,15 +5596,10 @@ absl::Status DirCacheFS::ReaddirplusBelow(FuseRequest &req, InodeId dir,
   for (const BackingDirent &dirent : listed) {
     used += DirEntryPlusSize(dirent.name);
     if (used > size) break;
-    absl::Status interrupted = CheckInterrupted(ctx_, kListingBelow);
-    if (interrupted.ok()) {
-      entries.push_back({.name = dirent.name,
-                         .entry = ListedBelow(dir, dirent),
-                         .off = dirent.next});
-      continue;
-    }
-    if (entries.empty()) return interrupted;
-    break;
+    if (!entries.empty() && !CheckInterrupted(ctx_, kListingBelow).ok()) break;
+    entries.push_back({.name = dirent.name,
+                       .entry = ListedBelow(dir, dirent),
+                       .off = dirent.next});
   }
   return ReplyListed(req, entries, size);
 }
@@ -5729,7 +5650,6 @@ absl::Status DirCacheFS::ReaddirOfWalk(FuseRequest &req, InodeId mountpoint,
   // kernel's children has are read past here. (One entry fits any reply: the
   // kernel offers a page or more.)
   while (entries.empty()) {
-    RETURN_IF_ERROR(CheckInterrupted(ctx_, kListingBelow));
     ASSIGN_OR_RETURN(std::vector<BackingDirent> listed,
                      ReadDirectoryFrom(ctx_, mountpoint, off, size));
     if (listed.empty()) break;
@@ -5913,11 +5833,14 @@ absl::Status DirCacheFS::Releasedir(FuseRequest &req, InodeId id,
   // (A mountpoint's open has no entry.)
   open_directories_.erase(request.fh);
   walks_.Released(request.fh);
-  if (ctx_.dirty.write_errors.contains(id) &&
+  // Few directories have either, and there may be many open ones to look at.
+  if ((ctx_.dirty.write_errors.contains(id) ||
+       ctx_.interrupted_readings.Holds(id)) &&
       absl::c_none_of(open_directories_, [id](const auto &open) {
         return open.second.ino == id;
       })) {
     EndWriteErrors(ctx_, id);
+    ctx_.interrupted_readings.Drop(id);
   }
   return req.ReplyErrno(0);
 }
@@ -5935,8 +5858,6 @@ absl::Status DirCacheFS::Fsyncdir(FuseRequest &req, InodeId id,
   // Missing row -> ESTALE; see RequireAttr(). There is no phase 1/3 here:
   // the syscall, then the cache's durable point, as in Fsync().
   RETURN_IF_ERROR(RequireAttr(id).status());
-  RETURN_IF_ERROR(
-      CheckInterrupted(ctx_, InterruptionPoint("an fsyncdir's syscall")));
   absl::Status synced = FsyncDir(ctx_, id, request.datasync);
   // As in Fsync(): a new descriptor each time is told of a write that failed
   // only if nobody was.
@@ -6011,15 +5932,6 @@ absl::Status DirCacheFS::Setxattr(FuseRequest &req, InodeId id,
   // ForgetXattr), and the attributes (setxattr(2) bumps ctime).
   std::vector<std::string_view> read_back;
   ASSIGN_OR_RETURN(Mutation mutation, BeginChangeOfXattr(id, name, read_back));
-  // An interruption point before the backing syscall
-  // (dcfs/interruption_point.h; formal/dcfs.tla's Interrupt): interrupted,
-  // phase 1's unknown records stay.
-  if (absl::Status interrupted = CheckInterrupted(
-          ctx_, InterruptionPoint("an xattr change's syscall"));
-      !interrupted.ok()) {
-    mutation.End();
-    return interrupted;
-  }
 
   // Phase 2: the backing syscall, reusing this inode's shared backing fd
   // (see the BackingFile map) if one is already open. XATTR_CREATE/
@@ -6347,15 +6259,6 @@ absl::Status DirCacheFS::Removexattr(FuseRequest &req, InodeId id,
   // Phase 1, as Setxattr.
   std::vector<std::string_view> read_back;
   ASSIGN_OR_RETURN(Mutation mutation, BeginChangeOfXattr(id, name, read_back));
-  // An interruption point before the backing syscall
-  // (dcfs/interruption_point.h; formal/dcfs.tla's Interrupt): interrupted,
-  // phase 1's unknown records stay.
-  if (absl::Status interrupted = CheckInterrupted(
-          ctx_, InterruptionPoint("an xattr change's syscall"));
-      !interrupted.ok()) {
-    mutation.End();
-    return interrupted;
-  }
 
   // Phase 2: ENODATA (already removed, or never existed) passes straight
   // through from the real syscall.
@@ -6552,10 +6455,6 @@ absl::Status DirCacheFS::Fallocate(FuseRequest &req, InodeId id,
                                          .forgotten = &read_back}));
     mutation.emplace(std::move(begun));
   }
-  // An interruption point before the backing syscall
-  // (dcfs/interruption_point.h; formal/dcfs.tla's Interrupt): interrupted,
-  // phase 1's unknown records stay.
-  RETURN_IF_ERROR(CheckInterrupted(ctx_, InterruptionPoint("a fallocate")));
 
   // Phase 2.
   BackingCall("FallocateFd");
@@ -6692,11 +6591,6 @@ absl::Status DirCacheFS::CopyFileRange(FuseRequest &req, InodeId /*ino_in*/,
                                          .forgotten = &read_back}));
     mutation.emplace(std::move(begun));
   }
-  // An interruption point before the backing syscall
-  // (dcfs/interruption_point.h; formal/dcfs.tla's Interrupt): interrupted,
-  // phase 1's unknown records stay.
-  RETURN_IF_ERROR(
-      CheckInterrupted(ctx_, InterruptionPoint("a copy_file_range")));
   // Phase 2. Whatever the backing filesystem says is replied (EINVAL for
   // overlapping ranges of one file, ...); the kernel falls back to copying the
   // data itself for EOPNOTSUPP and EXDEV.
@@ -6911,11 +6805,6 @@ absl::Status DirCacheFS::Ioctl(FuseRequest &req, InodeId id, unsigned int cmd,
     ASSIGN_OR_RETURN(Mutation begun, BeginAttrChange(ctx_, id, xattrs));
     mutation.emplace(std::move(begun));
   }
-  // An interruption point before the backing syscall
-  // (dcfs/interruption_point.h; formal/dcfs.tla's Interrupt): interrupted,
-  // phase 1's unknown records stay.
-  RETURN_IF_ERROR(
-      CheckInterrupted(ctx_, InterruptionPoint("an ioctl's syscall")));
   BackingCall("IoctlFd");
   if (mutation.has_value()) ctx_.events->MutationSyscallStarting(ctx_);
   absl::StatusOr<std::string> out =

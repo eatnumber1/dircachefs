@@ -20,7 +20,8 @@
 // - a granted open of a file with a row has its hold's row, and one that may
 //   write has marked the file before (BeginWrites), then dropped the kernel's
 //   attributes, and has made it a written file, but for a removed object, whose
-//   row, if it is back, ReinstateInode marked.
+//   row, if it is back, ReinstateInode marked;
+// - nothing looks for the request's interrupt.
 //
 // An open whose reply fails stays counted: the connection is gone then, and no
 // release comes for any open (EndOpensNoProgramHas ends them).

@@ -75,7 +75,6 @@
 #include "dcfs/context.h"
 #include "dcfs/exit_status.h"
 #include "dcfs/handle_identity.h"
-#include "dcfs/interruption_point.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/migrate.h"
 #include "dcfs/mount_fds.h"
@@ -1776,20 +1775,19 @@ TEST_F(StartFaultTest, AHandlesObjectIsRecordedWholeOrNotAtAll) {
   };
   ASSERT_OK_AND_ASSIGN(InodeId link, id_of("dir/link"));
   ASSERT_OK_AND_ASSIGN(InodeId directory, id_of("clean/read/new"));
-  InterruptionPoint point("a test's lookup of a handle's object");
   auto lookups = [&](Context &ctx) -> absl::Status {
     FaultState &st = GetFaultState();
     st.sqlite_counting = false;
     RETURN_IF_ERROR(StartOn(ctx, kBoot));
     st.sqlite_counting = true;
-    RETURN_IF_ERROR(RecordByNumber(ctx, ProcDir(), link, point));
+    RETURN_IF_ERROR(RecordByNumber(ctx, ProcDir(), link));
     // Again, after its row went and left its mark.
     st.sqlite_counting = false;
     RETURN_IF_ERROR(
         ctx.db.Exec(absl::StrCat("DELETE FROM inodes WHERE id = ", link)));
     st.sqlite_counting = true;
-    RETURN_IF_ERROR(RecordByNumber(ctx, ProcDir(), link, point));
-    RETURN_IF_ERROR(RecordByNumber(ctx, ProcDir(), directory, point));
+    RETURN_IF_ERROR(RecordByNumber(ctx, ProcDir(), link));
+    RETURN_IF_ERROR(RecordByNumber(ctx, ProcDir(), directory));
     RETURN_IF_ERROR(LookupOrPopulate(ctx, dir_, "link").status());
     return LookupOrPopulate(ctx, read_, "new").status();
   };

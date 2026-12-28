@@ -2013,6 +2013,16 @@ call_proof(
             "  // The lifetime model's",
         ),
         (
+            "an_interrupt_looked_for",
+            "looks-for-an-interrupt",
+            "  // Phase 2: the backing unlinkat (RemoveName). On failure " +
+            "(ENOTEMPTY, EBUSY,\n",
+            "  RETURN_IF_ERROR(CheckInterrupted(ctx_, " +
+            "InterruptionPoint(\"a\")));\n" +
+            "  // Phase 2: the backing unlinkat (RemoveName). On failure " +
+            "(ENOTEMPTY, EBUSY,\n",
+        ),
+        (
             "a_failure_told_done",
             "answer",
             "    RefreshAfterFailure(std::to_array({parent}));\n" +
@@ -6292,32 +6302,14 @@ call_proof(
             "  // drop_after_change).\n",
         ),
         (
-            "an_interruption_passed_over",
-            "changed-after-a-failure",
-            "      !interrupted.ok()) {\n" +
-            "    mutation.End();\n" +
-            "    return interrupted;\n" +
-            "  }\n" +
-            "\n" +
-            "  // Phase 2: the backing syscall, reusing this inode's shared " +
-            "backing fd\n",
-            "      !interrupted.ok()) {\n" +
-            "  }\n" +
-            "\n" +
-            "  // Phase 2: the backing syscall, reusing this inode's shared " +
-            "backing fd\n",
-        ),
-        (
-            "interrupted_late",
-            "interrupted-after-the-change",
-            "  // Model: AttrChangeSyscall.\n" +
-            "  MutationReturned(mutation, stored.status(), " +
-            "/*journaled=*/true);\n",
-            "  // Model: AttrChangeSyscall.\n" +
-            "  MutationReturned(mutation, stored.status(), " +
-            "/*journaled=*/true);\n" +
+            "an_interrupt_looked_for",
+            "looks-for-an-interrupt",
+            "  // Phase 2: the backing syscall, reusing this inode's " +
+            "shared backing fd\n",
             "  RETURN_IF_ERROR(CheckInterrupted(ctx_, " +
-            "InterruptionPoint(\"late\")));\n",
+            "InterruptionPoint(\"a\")));\n" +
+            "  // Phase 2: the backing syscall, reusing this inode's " +
+            "shared backing fd\n",
         ),
         (
             "changed_before_phase_1",
@@ -6594,23 +6586,12 @@ SETATTR_DEPS = [
                 "  }\n",
             ),
             (
-                "an_interruption_passed_over",
-                "changed-after-a-failure",
-                "      !interrupted.ok()) {\n" +
-                "    mutation.End();\n" +
-                "    RestoreStamp(id, update, current);\n" +
-                "    return interrupted;\n" +
-                "  }\n",
-                "      !interrupted.ok()) {\n" +
-                "  }\n",
-            ),
-            (
-                "interrupted_late",
-                "interrupted-after-the-change",
-                "  if (SetsMtime(update)) NamesChanged({id});\n",
-                "  if (SetsMtime(update)) NamesChanged({id});\n" +
+                "an_interrupt_looked_for",
+                "looks-for-an-interrupt",
+                "  // Phase 2: the syscall(s) themselves.\n",
                 "  RETURN_IF_ERROR(CheckInterrupted(ctx_, " +
-                "InterruptionPoint(\"late\")));\n",
+                "InterruptionPoint(\"a\")));\n" +
+                "  // Phase 2: the syscall(s) themselves.\n",
             ),
             (
                 "a_failure_told_done",
@@ -6775,6 +6756,16 @@ SETATTR_DEPS = [
         ]),
         ("owner", "kOwner", [], [
             (
+                "a_failed_cap_fsetid_passed_over",
+                "changed-after-a-failure",
+                "  RETURN_IF_ERROR(\n" +
+                "      SetCapabilitiesForChown(req, opts_.proc_dir, update, " +
+                "current.st, caller));\n",
+                "  SetCapabilitiesForChown(req, opts_.proc_dir, update, " +
+                "current.st, caller)\n" +
+                "      .IgnoreError();\n",
+            ),
+            (
                 "the_capability_kept",
                 "changed-though-known",
                 "  if (RunsAChown(update) || " +
@@ -6911,15 +6902,6 @@ SETATTR_DEPS = [
                 "BeginAttrChange(ctx_, id, side_effects));\n",
                 "                   BeginAttrChange(ctx_, id, " +
                 "side_effects));\n",
-            ),
-            (
-                "the_stamp_lost_at_an_interruption",
-                "stamp-lost",
-                "    mutation.End();\n" +
-                "    RestoreStamp(id, update, current);\n" +
-                "    return interrupted;\n",
-                "    mutation.End();\n" +
-                "    return interrupted;\n",
             ),
             (
                 "the_stamp_lost_at_a_failure",
@@ -7171,18 +7153,12 @@ call_proof(
             "std::string());\n",
         ),
         (
-            "not_interrupted",
-            "not-interrupted",
-            "  if (absl::Status interrupted = CheckInterrupted(\n" +
-            "          ctx_, InterruptionPoint(\"an xattr change's " +
-            "syscall\"));\n" +
-            "      !interrupted.ok()) {\n" +
-            "    mutation.End();\n" +
-            "    return interrupted;\n" +
-            "  }\n" +
-            "\n" +
+            "an_interrupt_looked_for",
+            "looks-for-an-interrupt",
             "  // Phase 2: ENODATA (already removed, or never existed) " +
             "passes straight\n",
+            "  RETURN_IF_ERROR(CheckInterrupted(ctx_, " +
+            "InterruptionPoint(\"a\")));\n" +
             "  // Phase 2: ENODATA (already removed, or never existed) " +
             "passes straight\n",
         ),
@@ -7540,12 +7516,12 @@ call_proof(
             "  return AskAsCaller(req, id, W_OK);\n",
         ),
         (
-            "not_interrupted",
-            "not-interrupted",
-            "  RETURN_IF_ERROR(\n" +
-            "      CheckInterrupted(ctx_, InterruptionPoint(\"the server's " +
-            "check\")));\n",
-            "",
+            "an_interrupt_looked_for",
+            "looks-for-an-interrupt",
+            "  return AccessAs(ctx_, caller, id, mode, OpenFdOf(id));\n",
+            "  RETURN_IF_ERROR(CheckInterrupted(ctx_, " +
+            "InterruptionPoint(\"a\")));\n" +
+            "  return AccessAs(ctx_, caller, id, mode, OpenFdOf(id));\n",
         ),
         (
             "another_owner",
@@ -9267,6 +9243,25 @@ call_proof(
             "    CountWriter(id, backing_it->second);\n",
             "    CountWriter(id, backing_it->second);\n" +
             "    open_files_.emplace(next_handle_, OpenFile{.ino = id});\n",
+        ),
+        (
+            "a_refresh_that_an_interrupt_ends",
+            "refresh-looks-for-an-interrupt",
+            "  ASSIGN_OR_RETURN(reply, FreshAttr(id, reply));\n" +
+            "  // The kernel calls opendir()",
+            "  ASSIGN_OR_RETURN(\n" +
+            "      reply, FreshAttr(id, reply, InterruptionPoint(\"a\")));\n" +
+            "  // The kernel calls opendir()",
+        ),
+        (
+            "an_interrupt_looked_for",
+            "looks-for-an-interrupt",
+            "  // Whether this open put `id` in open_files_held_ (its " +
+            "undo takes it out).\n",
+            "  RETURN_IF_ERROR(CheckInterrupted(ctx_, " +
+            "InterruptionPoint(\"a\")));\n" +
+            "  // Whether this open put `id` in open_files_held_ (its " +
+            "undo takes it out).\n",
         ),
     ],
 )
@@ -14241,17 +14236,14 @@ call_proof(
             ".changed = {}, .removed = {}}));",
         ),
         (
-            "interrupt_passed_over",
-            "asked-though-interrupted",
-            "  RETURN_IF_ERROR(\n" +
-            "      CheckInterrupted(ctx_, InterruptionPoint(\"a write's " +
-            "syscall\")));\n",
-            "  if (absl::Status interrupted =\n" +
-            "          CheckInterrupted(ctx_, InterruptionPoint(\"a write's " +
-            "syscall\"));\n" +
-            "      !interrupted.ok() && request.cache) {\n" +
-            "    return interrupted;\n" +
-            "  }\n",
+            "an_interrupt_looked_for",
+            "looks-for-an-interrupt",
+            "  // Phase 2: through the write descriptor, which is there " +
+            "while a file without\n",
+            "  RETURN_IF_ERROR(CheckInterrupted(ctx_, " +
+            "InterruptionPoint(\"a\")));\n" +
+            "  // Phase 2: through the write descriptor, which is there " +
+            "while a file without\n",
         ),
         (
             "all_of_it_told",
@@ -14579,17 +14571,12 @@ call_proof(
             "                           \"a copy to",
         ),
         (
-            "interrupt_told_as_another",
-            "interrupted-but-not",
-            "  RETURN_IF_ERROR(\n" +
-            "      CheckInterrupted(ctx_, InterruptionPoint(\"a " +
-            "copy_file_range\")));\n",
-            "  if (absl::Status interrupted =\n" +
-            "          CheckInterrupted(ctx_, InterruptionPoint(\"a " +
-            "copy_file_range\"));\n" +
-            "      !interrupted.ok()) {\n" +
-            "    return ErrnoToStatus(EIO, \"interrupted\");\n" +
-            "  }\n",
+            "an_interrupt_looked_for",
+            "looks-for-an-interrupt",
+            "  BackingCall(\"CopyFileRangeFd\");\n",
+            "  RETURN_IF_ERROR(CheckInterrupted(ctx_, " +
+            "InterruptionPoint(\"a\")));\n" +
+            "  BackingCall(\"CopyFileRangeFd\");\n",
         ),
         (
             "opens_errno_lost",
@@ -14821,14 +14808,14 @@ call_proof(
     deps = DATA_DEPS,
     plants = [
         (
-            "interrupt_passed_over",
-            "fsync-though-interrupted",
-            "  RETURN_IF_ERROR(\n" +
-            "      CheckInterrupted(ctx_, InterruptionPoint(\"an " +
-            "fsync's syscall\")));\n",
-            "  CheckInterrupted(ctx_, InterruptionPoint(\"an fsync's " +
-            "syscall\"))\n" +
-            "      .IgnoreError();\n",
+            "an_interrupt_looked_for",
+            "looks-for-an-interrupt",
+            "  RETURN_IF_ERROR(SyncOpenFile(it->second, " +
+            "request.datasync));\n",
+            "  RETURN_IF_ERROR(CheckInterrupted(ctx_, " +
+            "InterruptionPoint(\"a\")));\n" +
+            "  RETURN_IF_ERROR(SyncOpenFile(it->second, " +
+            "request.datasync));\n",
         ),
         (
             "data_alone",
@@ -14901,17 +14888,6 @@ call_proof(
             "  if (committed) return absl::OkStatus();\n" +
             "  RETURN_IF_ERROR(ctx.db.MakeDurable",
             "periodic_sync.cc",
-        ),
-        (
-            "interrupt_told_as_another",
-            "interrupted-but-not",
-            "  RETURN_IF_ERROR(\n" +
-            "      CheckInterrupted(ctx_, InterruptionPoint(\"an " +
-            "fsync's syscall\")));\n",
-            "  if (!CheckInterrupted(ctx_, InterruptionPoint(\"an " +
-            "fsync's syscall\")).ok()) {\n" +
-            "    return ErrnoToStatus(EIO, \"interrupted\");\n" +
-            "  }\n",
         ),
         (
             "failure_told_again_later",
@@ -15075,17 +15051,16 @@ call_proof(
             "    SideEffectXattrs xattrs = {.changed = side_effects",
         ),
         (
-            "interrupt_passed_over",
-            "asked-though-interrupted",
-            "  RETURN_IF_ERROR(\n" +
-            "      CheckInterrupted(ctx_, InterruptionPoint(\"an " +
-            "ioctl's syscall\")));\n",
-            "  if (absl::Status interrupted =\n" +
-            "          CheckInterrupted(ctx_, InterruptionPoint(\"an " +
-            "ioctl's syscall\"));\n" +
-            "      !interrupted.ok() && arg == 0) {\n" +
-            "    return interrupted;\n" +
-            "  }\n",
+            "an_interrupt_looked_for",
+            "looks-for-an-interrupt",
+            "  BackingCall(\"IoctlFd\");\n" +
+            "  if (mutation.has_value()) " +
+            "ctx_.events->MutationSyscallStarting(ctx_);\n",
+            "  RETURN_IF_ERROR(CheckInterrupted(ctx_, " +
+            "InterruptionPoint(\"a\")));\n" +
+            "  BackingCall(\"IoctlFd\");\n" +
+            "  if (mutation.has_value()) " +
+            "ctx_.events->MutationSyscallStarting(ctx_);\n",
         ),
         (
             "removed_files_failure_not_told",
@@ -15114,19 +15089,6 @@ call_proof(
             "                              : req.Caller(opts_.proc_dir));\n" +
             "  caller.capabilities.Add(CAP_SYS_ADMIN);\n" +
             "  // A set changes",
-        ),
-        (
-            "interrupt_told_as_another",
-            "interrupted-but-not",
-            "  RETURN_IF_ERROR(\n" +
-            "      CheckInterrupted(ctx_, InterruptionPoint(\"an " +
-            "ioctl's syscall\")));\n",
-            "  if (absl::Status interrupted =\n" +
-            "          CheckInterrupted(ctx_, InterruptionPoint(\"an " +
-            "ioctl's syscall\"));\n" +
-            "      !interrupted.ok()) {\n" +
-            "    return ErrnoToStatus(EIO, \"interrupted\");\n" +
-            "  }\n",
         ),
     ],
 )
@@ -15574,6 +15536,16 @@ RENAME_PLANTS = {
     ],
     "rename_onto_nothing": [
         (
+            "an_interrupt_looked_for",
+            "looks-for-an-interrupt",
+            "  // Phase 2: the backing renameat2. On failure " +
+            "(EXDEV, ENOTEMPTY, EEXIST\n",
+            "  RETURN_IF_ERROR(CheckInterrupted(ctx_, " +
+            "InterruptionPoint(\"a\")));\n" +
+            "  // Phase 2: the backing renameat2. On failure " +
+            "(EXDEV, ENOTEMPTY, EEXIST\n",
+        ),
+        (
             "attributes_not_owned",
             "attributes-not-owned",
             "  if (!mutation.Owns(id)) {\n" +
@@ -15940,7 +15912,19 @@ RENAME_RUNS = {
         "REPLACED_HAS_A_RUN",
     ]
     for unreadable in range(16)
-    if unreadable & 7
+    if unreadable & 7 and unreadable != 7
+} | {
+    # Of the set with the most to read apart, a run for each kind of filesystem,
+    # too: one of both took over 15 minutes.
+    "rename_onto_a_file_unreadable_7_held_files_%s" % what: [
+        "UNREADABLE=7",
+        "REPLACED_HAS_A_RUN",
+        "RENAMES_HELD=" + renames,
+    ]
+    for what, renames in {
+        "renamed": "true",
+        "removed": "false",
+    }.items()
 } | {
     "%s%s_%s" % (kind, directories, end): defines + more + end_defines
     for kind, (defines, _) in RENAME_KINDS.items()
@@ -16053,6 +16037,16 @@ ENTRY_REPLACED = NAMES_STUBS + ENTRY_STUBS
 # The mistakes that are planted in a link, by the proof that finds them.
 LINK_PLANTS = {
     "link_file": [
+        (
+            "an_interrupt_looked_for",
+            "looks-for-an-interrupt",
+            "  // Phase 2: the backing linkat. On failure " +
+            "(EEXIST, EXDEV, ...)\n",
+            "  RETURN_IF_ERROR(CheckInterrupted(ctx_, " +
+            "InterruptionPoint(\"a\")));\n" +
+            "  // Phase 2: the backing linkat. On failure " +
+            "(EEXIST, EXDEV, ...)\n",
+        ),
         (
             "entry_of_the_directory",
             "entry-of-another",
@@ -16212,10 +16206,11 @@ LINK_PLANTS = {
             "std::move(linked), src);",
         ),
         (
-            "an_interrupted_look_told",
+            "a_failed_look_told",
             "denied-though-made",
-            "    failed = now.status();\n",
-            "    return now.status();\n",
+            "  if (absent) return failed;\n",
+            "  if (!now.ok()) return now.status();\n" +
+            "  if (absent) return failed;\n",
         ),
     ],
 }
@@ -16329,6 +16324,16 @@ MAKE_PLANTS = {
         ),
     ],
     "make_node": [
+        (
+            "an_interrupt_looked_for",
+            "looks-for-an-interrupt",
+            "  // Phase 2: the op-specific backing syscall, " +
+            "against a parent fd opened\n",
+            "  RETURN_IF_ERROR(CheckInterrupted(ctx_, " +
+            "InterruptionPoint(\"a\")));\n" +
+            "  // Phase 2: the op-specific backing syscall, " +
+            "against a parent fd opened\n",
+        ),
         (
             "directory_not_dropped",
             "not-dropped",

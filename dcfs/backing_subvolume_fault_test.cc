@@ -269,10 +269,9 @@ class ParentLookups final : public ProtocolEvents {
   int started = 0;
 };
 
-// The decode's interruption point comes before its first read, and
-// SubvolumeParent's before its fill begins (ParentOf's order): EINTR, with
-// no statx made and no ParentLookupStarted.
-TEST_F(SubvolumeFaultTest, AnInterruptedDecodeReadsNothing) {
+// No interrupt ends a decode, nor the look for a subvolume's parent: each goes
+// on to its statx, and tells what that said.
+TEST_F(SubvolumeFaultTest, AnInterruptedDecodeIsMade) {
   InodeId id = StubId(Boundary());
   AlwaysInterrupted interrupted;
   ParentLookups lookups;
@@ -282,10 +281,11 @@ TEST_F(SubvolumeFaultTest, AnInterruptedDecodeReadsNothing) {
     SCOPED_TRACE(parent ? "SubvolumeParent" : "FindSubvolume");
     g_fault = Fault{.call = "statx"};
     absl::Status status = parent ? Parent(id).status() : Find(id).status();
-    EXPECT_EQ(StatusToErrno(status), EINTR) << status;
-    EXPECT_EQ(g_fault.call, "statx") << "a statx ran";
+    EXPECT_EQ(StatusToErrno(status), EIO) << status;
+    EXPECT_EQ(g_fault.call, "") << "no statx ran";
+    EXPECT_THAT(parent ? Parent(id).status() : Find(id).status(), IsOk());
   }
-  EXPECT_EQ(lookups.started, 0);
+  EXPECT_EQ(lookups.started, 2);
 }
 
 // The parent of a subvolume in a directory is recorded as a row, with its
