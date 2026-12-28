@@ -8816,7 +8816,9 @@ cc_test(
         image,
         "//test/env:busybox",
         "@dcfs_llvm//:bin/llvm-readelf",
+        "@dcfs_llvm//:llvm-readelf",
         "@dcfs_llvm//:bin/llvm-symbolizer",
+        "@dcfs_llvm//:llvm-symbolizer",
         "@dcfs_llvm//:runtime_libs",
     ],
     env = {
@@ -8875,6 +8877,7 @@ cc_test(
         "scripts/mkinitramfs.sh",
         "//test/env:busybox",
         "@dcfs_llvm//:bin/llvm-readelf",
+        "@dcfs_llvm//:llvm-readelf",
         "@dcfs_llvm//sysroot",
     ],
     env = {
@@ -10740,7 +10743,9 @@ cc_test(
         ":cov_fork_fixture",
         "//test/env:busybox",
         "@dcfs_llvm//:bin/llvm-cov",
+        "@dcfs_llvm//:llvm-cov",
         "@dcfs_llvm//:bin/llvm-profdata",
+        "@dcfs_llvm//:llvm-profdata",
         "@dcfs_llvm//:runtime_libs",
     ],
     env = {

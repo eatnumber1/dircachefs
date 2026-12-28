@@ -34,16 +34,6 @@ constexpr std::string_view kSources = "tools/sbom/debian_sources.tsv";
 constexpr std::string_view kModuleText = R"(
 bazel_dep(name = "zlib", version = "1.3.2")
 http_archive(name = "tcl", url = "https://x/tcl8.6.18-src.tar.gz")
-llvm_distribution(
-    name = "dcfs_llvm",
-    runtime_debs = {
-        "https://x/g/libstdc++6_12.2.0-14_amd64.deb": ["00", "lib"],
-    },
-    sysroot_debs = {
-        "https://x/g/libc6_2.41-12_amd64.deb": "00",
-        "https://x/g/libc6-dev_2.41-12_amd64.deb": "00",
-    },
-)
 )";
 
 // libc++ and libstdc++ are one library, of which one copy is linked.
@@ -90,6 +80,9 @@ absl::btree_map<std::string, std::string> CleanFiles() {
        "libc6-dev\tglibc\t2.41-12\t2.41-12\ttrixie\n"
        "bash\tbash\t5.2.15-2\t5.2.15-2\n"
        "bash\tbash\t5.2.37-2\t5.2.37-2\n"},
+      {"tools/sbom/toolchain_files.txt",
+       "# bedrock's\nlibstdc++6_12.2.0-14_amd64.deb 00\n"
+       "libc6_2.41-12_amd64.deb 00\nlibc6-dev_2.41-12_amd64.deb 00\n"},
       {std::string(kShippedDeps), "# linked\nsqlite3+\n"},
       {std::string(kLibraries), std::string(kLibraryRows)},
       {std::string(kExceptions), std::string(kException)},
@@ -199,12 +192,9 @@ TEST(OneCopyOfEachLibrary, RefusesAPinWithoutARow) {
                 ElementsAre(HasSubstr("has no row for repository:new;")))
         << call;
   }
-  EXPECT_THAT(
-      FoundWithMore(
-          "MODULE.bazel",
-          "llvm_distribution(runtime_debs = {'https://x/bash_5.2.15-2_a.deb':"
-          " '0'})\n"),
-      ElementsAre(HasSubstr("has no row for toolchain-deb:bash;")));
+  EXPECT_THAT(FoundWithMore("tools/sbom/toolchain_files.txt",
+                            "bash_5.2.15-2_a.deb 00\n"),
+              ElementsAre(HasSubstr("has no row for toolchain-deb:bash;")));
   EXPECT_THAT(Found({{"tools/sbom/pins.json",
                       R"({"shipped": {}, "shipped_debs": {}, "bazel_dep": {},
                           "repository": {}, "script": {}, "build_only": {},
@@ -259,10 +249,9 @@ TEST(OneCopyOfEachLibrary, RefusesPinsThatItCannotRead) {
                 ElementsAre(StartsWith(absl::StrCat(path, kUnread))))
         << path;
   }
-  EXPECT_THAT(FoundWithMore("MODULE.bazel",
-                            "llvm_distribution(sysroot_debs = "
-                            "{'https://x/gone_1_amd64.deb': '0'})\n"),
-              ElementsAre(StartsWith(absl::StrCat("MODULE.bazel", kUnread))));
+  constexpr std::string_view kToolchain = "tools/sbom/toolchain_files.txt";
+  EXPECT_THAT(FoundWithMore(kToolchain, "gone_1_amd64.deb 00\n"),
+              ElementsAre(StartsWith(absl::StrCat(kToolchain, kUnread))));
 }
 
 TEST(OneCopyOfEachLibrary, RefusesAnExceptionThatNothingNeeds) {

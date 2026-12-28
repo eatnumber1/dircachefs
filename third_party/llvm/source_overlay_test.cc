@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The pinned llvm-project source and the wiring of its Bazel overlay
 // (README.md, "The source overlay"). The source archive (`llvm-raw`) and the
-// toolchain (`dcfs_llvm`) are two assets of one upstream tag, and the
+// toolchain (`dcfs_llvm`, whose pins are in bedrock's
+// third_party/llvm/toolchain.bzl) are two assets of one upstream tag, and the
 // repositories the overlay's optional branches name are empty stubs: a second
 // zlib, zstd or libpfm in the link would be a second copy of a library
 // (docs/rules/style/one-copy-of-each-library.md).
@@ -91,7 +92,7 @@ std::string Pin(std::string_view pointer) {
 
 // The release of the toolchain, by its tag.
 std::string ToolchainRelease() {
-  return Matched(Call("llvm_distribution", "dcfs_llvm"),
+  return Matched(Text("TOOLCHAIN"),
                  R"re(url = "https://github\.com/llvm/llvm-project/releases/)re"
                  R"re(download/llvmorg-([0-9.]+)/LLVM-)re");
 }
@@ -104,11 +105,8 @@ TEST(SourcePinTest, EveryPlaceNamesTheToolchainsRelease) {
                        R"(download/llvmorg-([0-9.]+)/llvm-project-)"),
       Matched(archive, R"(/llvm-project-([0-9.]+)\.src\.tar\.xz")"),
       Matched(archive, R"(strip_prefix = "llvm-project-([0-9.]+)\.src")"),
-      Matched(Call("llvm_distribution", "dcfs_llvm"),
-              R"(/LLVM-([0-9.]+)-Linux-X64\.tar\.xz")"),
-      Matched(Text("TOOLCHAIN"),
-              R"re(\n    llvm_toolchain\([^)]*\n        llvm_version = )re"
-              R"re("([0-9.]+)")re"),
+      Matched(Text("TOOLCHAIN"), R"(/LLVM-([0-9.]+)-Linux-X64\.tar\.xz")"),
+      Matched(Text("TOOLCHAIN"), R"re(llvm_versions = {"": "([0-9.]+)"})re"),
       Pin("/toolchain_runtime/llvm-project/version"),
   };
   EXPECT_THAT(found, Each(release));

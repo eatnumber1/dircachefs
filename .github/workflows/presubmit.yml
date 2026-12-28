@@ -93,8 +93,8 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
-            ${{ env.DCFS_BAZEL_EXTERNAL }}/+llvm_distribution+dcfs_llvm
-            ${{ env.DCFS_BAZEL_EXTERNAL }}/@+llvm_distribution+dcfs_llvm.marker
+            ${{ env.DCFS_BAZEL_EXTERNAL }}/bedrock++toolchain+llvm_release
+            ${{ env.DCFS_BAZEL_EXTERNAL }}/@bedrock++toolchain+llvm_release.marker
           key: bazel-llvm-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', 'third_party/llvm/*') }}
           restore-keys: |
             bazel-llvm-
@@ -105,7 +105,7 @@ jobs:
         run: mkdir -p "${DCFS_BAZEL_EXTERNAL%/external}-coverage/external"
       - name: Give the coverage stages' Bazel the toolchain too
         if: ${{ steps.llvm.outputs.cache-matched-key != '' }}
-        run: cp -al "$DCFS_BAZEL_EXTERNAL/+llvm_distribution+dcfs_llvm" "$DCFS_BAZEL_EXTERNAL/@+llvm_distribution+dcfs_llvm.marker" "${DCFS_BAZEL_EXTERNAL%/external}-coverage/external/"
+        run: cp -al "$DCFS_BAZEL_EXTERNAL/bedrock++toolchain+llvm_release" "$DCFS_BAZEL_EXTERNAL/@bedrock++toolchain+llvm_release.marker" "${DCFS_BAZEL_EXTERNAL%/external}-coverage/external/"
       - name: Give Bazel the BuildBuddy key
         uses: ./.github/actions/buildbuddy-key
         with:
@@ -141,10 +141,9 @@ jobs:
       # test/non_root_module/README.md. No test can do this: Bazel runs none in
       # another module. Nothing is built: 72 s on 4 CPUs with the downloads
       # cached (2026-12-26). The override is the compiler the job already has:
-      # this module has another name for it, and would download and unpack the
-      # release again (4 minutes). bedrock has one of its own, which comes from
-      # the contents cache.
+      # this module has an output base of its own, and would download and unpack
+      # the release again (4 minutes).
       - name: Analyze the repository as another module's dependency
         if: ${{ !cancelled() }}
         working-directory: test/non_root_module
-        run: ../../tools/bazel build --nobuild --repository_cache=$HOME/.cache/bazel-repo-cache --repo_contents_cache=$HOME/.cache/bazel-repo-contents --override_repository=dircachefs++llvm_distribution+dcfs_llvm=$DCFS_BAZEL_EXTERNAL/+llvm_distribution+dcfs_llvm --target_pattern_file=targets.txt
+        run: ../../tools/bazel build --nobuild --repository_cache=$HOME/.cache/bazel-repo-cache --repo_contents_cache=$HOME/.cache/bazel-repo-contents --override_repository=bedrock++toolchain+llvm_release=$DCFS_BAZEL_EXTERNAL/bedrock++toolchain+llvm_release --target_pattern_file=targets.txt
