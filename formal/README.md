@@ -83,6 +83,10 @@ code holds it only without six client behaviours, each a red
 configuration, and the proposed fixes close all but 26.40b's: see
 [The kernel cache model](#the-kernel-cache-model).
 
+`kept_listing.tla` covers the directory listings that the kernel is to keep
+(row F3259, not built yet), and when dcfs has to make it drop one: see
+[The kept listing model](#the-kept-listing-model).
+
 This file assumes no TLA+ background.
 
 Contents:
@@ -119,7 +123,8 @@ Contents:
 30. [The names below model](#the-names-below-model)
 31. [The handle walks model](#the-handle-walks-model)
 32. [The kernel cache model](#the-kernel-cache-model)
-33. [The flight-recorder model](README-flight-recorder.md)
+33. [The kept listing model](#the-kept-listing-model)
+34. [The flight-recorder model](README-flight-recorder.md)
 
 ## Running it
 
@@ -7546,3 +7551,77 @@ second each). Lengths in states, the initial one included.
 | `known_bugs/kcache_relink_reinstated_by_resolve`, `_by_readdirplus` | the same on the other roads: an unlink's or rename's own resolve, and a READDIRPLUS's populate (which installs the entry's attributes), each main's `ReinstateInode`; expected `DcfsRecordsCurrent` | 9: as above, the reinstatement by `ResolveReinstates` |
 | `known_bugs/kcache_relink_mapping_untracked` | gap 5 tracking the relinked object only if a writer is open at the link (a half fix) | 8: lookup, tmpfile, mmap, its `O_PATH` descriptor, the release (retired; the mapping outlives it), the link (recorded current, full timeout), a store |
 
+## The kept listing model
+
+`kept_listing.tla` (row F3259) covers one directory D whose listing the kernel
+keeps: dcfs answers an `OPENDIR` with `FOPEN_CACHE_DIR` and `FOPEN_KEEP_CACHE`,
+and a later reading of D sends no `READDIR`. **dcfs does not do so yet.** The
+model says what it has to do besides.
+
+The kernel (Linux v6.18, `fs/fuse/readdir.c`) puts the entries of the replies
+into pages, one reading after another, and once a reply says that nothing
+follows, the listing is whole and is served. A reading at offset 0 throws a
+whole listing away if D's `i_version` or mtime is not what it was when the
+listing was begun. A reading that finds a page missing does so too, and asks
+dcfs. That leaves dcfs three rules. Each drops D's pages before the reply to the
+change (`FUSE_NOTIFY_INVAL_INODE` with offset 0; with a negative one, as dcfs
+sends it for attributes, the pages stay):
+
+1. **A change that happened and is answered with an error drops them.** The
+   kernel counts `i_version` up for a change that succeeds
+   (`fuse_dir_changed`). The mtime does not tell of one in the same tick of the
+   clock as the change before.
+2. **A move of D to another parent drops them**: the listing's `..` has the
+   parent's inode number, and neither D's mtime nor its `i_version` changes.
+3. **The first change after an answered `READDIR` drops them, though it
+   succeeds.** The kernel compares versions at offset 0 alone. A reading that
+   began while the listing was not whole is past that when another one ends it,
+   and goes on from it: it is given what was removed before it began.
+
+Rule 3 is safe but not good enough as it stands, which no property here says. If
+the pages of a listing that is not whole are dropped, the kernel adds no entry
+to the page that is missing and goes on counting from there, so that the listing
+is in most cases never whole, and D is not kept again until its inode goes. Row
+F3259 has to find a rule without that cost before dcfs is built so.
+
+D's `i_rwsem` lets no change or move that comes through dcfs run beside a
+`getdents64(2)`, so that no reply is then on its way.
+
+| Action | The code |
+|---|---|
+| `Begin` | `opendir(3)` or `rewinddir(3)` |
+| `Getdents` | `fuse_readdir_cached`: the attributes read at offset 0, the listing served or thrown away; dcfs's answer to a `READDIR` |
+| `TakeIn` | `fuse_add_dirent_to_cache`, `fuse_readdir_cache_end` |
+| `Change`, `FailedChange` | a create, a removal or a rename, and one that is answered with an error |
+| `Move` | a rename of D into another directory |
+| `ChangeBehind` | another program's change, with replies on their way |
+
+| Property | Says |
+|---|---|
+| `KeptListingCurrent` | what a reading that begins now would be given with no request is D's listing |
+| `ReadingWhole` | a reading gives each name that was there all the time, none that was there at no time since it began, and none twice |
+
+| Configuration | Test (tier) | Checks | States |
+|---|---|---|---|
+| `MC_kept_listing.cfg` | `kept_listing_test` (default) | two readers, two names and `..`, two changes; every invariant | 1,946,066 |
+| `MC_kept_listing_reach_kept.cfg` | `kept_listing_reach_kept_test` (default) | a reading is served with no request (`KeptUnserved` is violated) | |
+| `MC_kept_listing_reach_dropped.cfg` | `kept_listing_reach_dropped_test` (default) | a reading is amid a listing whose pages were dropped (`DroppedUnreached` is violated) | |
+
+| Variant | Bug | Expected | The counterexample |
+|---|---|---|---|
+| `known_bugs/kept_listing_error_keeps` | rule 1 left out | `KeptListingCurrent` | a listing is kept; a name is made in the same tick as the change before, and the request fails; the listing is served without it |
+| `known_bugs/kept_listing_move_keeps` | rule 2 left out | `KeptListingCurrent` | a listing is kept; D moves; the old `..` is served |
+| `known_bugs/kept_listing_change_keeps_part` | rule 3 left out | `ReadingWhole` | one reading has a name kept; the name is removed; a second reading begins and asks dcfs; the first one ends the listing; the second is given the name |
+
+**Limitation** (`limitations/kept_listing_behind_in_flight`): another program
+changes D behind dcfs, which notices and drops the pages while its reply to a
+`READDIR` is on its way. The kernel adds the reply to the listing that it begins
+next, and that one can lack a name until D changes again or the kernel gives the
+pages up. No lock of the kernel's holds such a change off. With no reply on its
+way it is a `FailedChange`, which the rules cover.
+
+Until dcfs notices such a change, the kernel serves the old listing: the model
+has it notice at once.
+
+Not modelled: the access time that a kept listing does not stamp. dcfs is not to
+let the kernel keep one while such a time is due.
