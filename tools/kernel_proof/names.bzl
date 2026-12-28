@@ -188,6 +188,7 @@ def name_kernel(name, series, tarball, patch, plant = None):
         edits = _EDITS + _MORE_EDITS[series],
         glue = "name_glue",
         glue_in = "fs",
+        glue_includes = ["error_pointers.h"],
         patch = patch,
         plant = plant,
         rewrite = " " + _REWRITE,

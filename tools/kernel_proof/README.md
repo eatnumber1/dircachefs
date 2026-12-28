@@ -13,12 +13,12 @@ So there are two proofs, which meet at the stand-in and share no module:
   its system call wrappers and the stand-in, so the module is under dcfs's own
   licence.
 
-The stand-ins (`credential_calls.*`, `name_calls.*`, `sync_calls.*` and
-`xattr_calls.*`) are under either licence (russ, 2026-12-26: "Let's prove the
-stand-ins like you suggest, dual-license those as GPL and polyform, and then
-prove dcfs against the stand-ins"). They include nothing else of the repository,
-and nothing of Abseil, so that the first proof has no code that the GPL does not
-go with.
+The stand-ins (`credential_calls.*`, `name_calls.*`, `sync_calls.*`,
+`xattr_calls.*` and `attribute_calls.*`) are under either licence (russ,
+2026-12-26: "Let's prove the stand-ins like you suggest, dual-license those as
+GPL and polyform, and then prove dcfs against the stand-ins"). They include
+nothing else of the repository, and nothing of Abseil, so that the first proof
+has no code that the GPL does not go with.
 
 `linked_licences_kernel_test` here and `linked_licences_of_proofs_dcfs_test` in
 `tools/parser_proof` read the source files linked into every module of their
@@ -70,6 +70,13 @@ is the glue's, after the manual pages, and not proved.
 `harness_xattr_calls.cc` says what is proved, and `xattrs.bzl` has the runs. No
 proof of dcfs uses these stand-ins yet either.
 
+The calls that change attributes: `fchmodat2`, `fchownat`, `utimensat`,
+`truncate` and `ftruncate`, on the same releases. The stand-ins say who may
+change what, which set-id bits, capability and times go or change with it, and
+which sizes are refused. The file system is one that changes attributes by the
+kernel's common code. `harness_attribute_calls.cc` says what is proved, and
+`attributes.bzl` has the runs. No proof of dcfs uses these stand-ins yet either.
+
 ## How the kernel's code is read
 
 `kernel_bitcode.bzl` unpacks the kernel.org release, lays LKL's architecture
@@ -90,11 +97,16 @@ The calls on extended attributes (`xattrs.bzl`, `xattr_glue.c`) end at the
 permission bits, at the mount and at the file system's handlers, each of which
 may refuse.
 
+The calls that change attributes (`attributes.bzl`, `attribute_glue.c`) end at
+the walk to a path, the permission bits, the mount, xattrs, the clock and the
+file system, which may refuse. LKL has no swap, so an edit gives the kernel its
+check for a file that is swapped to.
+
 The calls that write out (`syncs.bzl`, `sync_glue.c`) end at the writing of a
 file's pages, of an inode and of the disk: each such step may fail with any
 error.
 
-For these two crux-llvm joins the paths again after each branch
+For these three crux-llvm joins the paths again after each branch
 (`--path-strategy=always-merge`). For the calls that write out, a condition of
 the harness that is a branch costs more than the whole call, so it has none.
 
@@ -105,9 +117,9 @@ not. The memory that the allocator gives holds any bytes.
 ## Adding a call
 
 1. Add its source to `CREDENTIAL_SOURCES` in `kernel_bitcode.bzl` or to
-   `_SOURCES` in `names.bzl`, `syncs.bzl` or `xattrs.bzl`, and its entry to the
-   glue. A name that the link does not find is one that the proof reaches and
-   nobody defines: crux-llvm says which.
+   `_SOURCES` in `names.bzl`, `syncs.bzl`, `xattrs.bzl` or `attributes.bzl`, and
+   its entry to the glue. A name that the link does not find is one that the
+   proof reaches and nobody defines: crux-llvm says which.
 2. Write the stand-in, with the kernel's function named above it, add the call
    to the harness, and plant a break of each of its rules in `BUILD.bazel`.
 3. Use the stand-in in a proof of dcfs through a stub of the C library's
