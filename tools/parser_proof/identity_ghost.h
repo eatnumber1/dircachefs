@@ -85,6 +85,8 @@ struct Identities {
   bool asked_for_lost_names = false;
   // Whether that ended for a signal that ends the program.
   bool caller_killed = false;
+  // The number of the descriptor that a symlink's target was read through.
+  int read_through = 0;
 };
 extern Identities g_identities __asm__("proof_identities_ghost");
 

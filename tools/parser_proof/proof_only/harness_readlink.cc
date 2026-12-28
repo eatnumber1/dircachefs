@@ -5,6 +5,7 @@
 // request, as it is served while none waits.
 
 #include <cstddef>
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <type_traits>
@@ -65,10 +66,14 @@ union Storage {
 };
 
 // ReadTarget, whatever fails, whether it is cancelled as it waits, and whatever
-// other requests do to the link meanwhile, also one that began before. Not
-// covered:
+// other requests do to the link meanwhile, also one that began before. And
+// after the wait Context::request is this request's own again, by its `unique`
+// and its count of backing calls ("state-of-another"). Not covered:
+// - its other members, which OffThread keeps with these, as one value
+// - which errno is told (harness_read_request.cc), and an EndReadSymlink that
+//   fails otherwise than a statement does
 // - that others do no more than Others says
-// - a link that is removed during the wait: its row goes, ReadSymlink fails
+// - a link that is removed during the wait: its row goes, EndReadSymlink fails
 //   though dcfs has a descriptor of it, and StampAtime meets no row
 // - a table of removed objects that changes during the wait: a reference into
 //   it is kept, which holds while one request is served at a time
@@ -88,10 +93,13 @@ class OneWaits final : public co::Io {
   co::Inbox &inbox() override { __builtin_trap(); }
 
   bool waits() const { return waiting_ != nullptr; }
+  // The request's backing calls, when it began to wait. It makes none after.
+  uint64_t calls() const { return calls_; }
   // The operation is carried out while others run.
   void Finish(Context &ctx) {
     co::Operation *const operation = waiting_;
     waiting_ = nullptr;
+    calls_ = ctx.request.backing_calls;
     Others(ctx);
     int result = operation->Call();
     Others(ctx);
@@ -100,6 +108,7 @@ class OneWaits final : public co::Io {
 
  private:
   co::Operation *absl_nullable waiting_ = nullptr;
+  uint64_t calls_ = 0;
 };
 
 void Serve(Context &ctx, DirCacheFS &fs, bool removed) {
@@ -107,8 +116,12 @@ void Serve(Context &ctx, DirCacheFS &fs, bool removed) {
   co::Request<absl::StatusOr<std::string>> request(io, fs.ReadTarget(kLink));
   request.Start();
   if (Either("cancelled")) request.Cancel();
-  if (io.waits()) io.Finish(ctx);
+  if (io.waits()) {
+    io.Finish(ctx);
+    Check(ctx.request.backing_calls == io.calls(), "state-of-another");
+  }
   Check(!io.waits(), "waits-again");
+  Check(ctx.request.unique == kUnique, "state-of-another");
   const std::optional<absl::StatusOr<std::string>> &result = request.result();
   Check(result.has_value(), "no-end");
   if (!result.has_value()) return;
@@ -155,6 +168,7 @@ void Prove() {
       Context{.db = db.value, .mounts = mounts.value, .rng = numbers.value};
   ctx.value.events = &events;
   ctx.value.now = [] { return absl::UnixEpoch(); };
+  ctx.value.request.unique = kUnique;
   ctx.value.fills.seq = Any32("seq");
   g_link.touched = Any32("touched");
   Assume(g_link.touched <= ctx.value.fills.seq);

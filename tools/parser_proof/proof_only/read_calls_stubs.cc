@@ -35,8 +35,6 @@ ReadCallsGhost g_calls;
 
 namespace {
 
-constexpr int kHandleType = 1;
-
 // A descriptor is its number alone (bedrock/fd.h).
 FileDescriptor Descriptor(ReadFd which) {
   FileDescriptor fd;
@@ -46,6 +44,12 @@ FileDescriptor Descriptor(ReadFd which) {
 }
 bool Is(const FileDescriptor &fd, ReadFd which) {
   return *reinterpret_cast<const int *>(&fd) == static_cast<int>(which);
+}
+
+// A symlink is read through the descriptor that is given, or through one that
+// moves no access time.
+bool IsTheSymlink(const FileDescriptor &fd) {
+  return Is(fd, g_calls.by_nodeid ? ReadFd::kQuiet : ReadFd::kGiven);
 }
 
 // A call that is made now: whether it fails.
@@ -74,9 +78,7 @@ absl::Status Syncs(const FileDescriptor &fd, bool datasync) {
 
 absl::StatusOr<FileDescriptor> OpenNode(Context &, InodeId id, int flags) {
   Check(id == kReadInode, "another-object");
-  Check(flags ==
-            (g_calls.size == 0 ? O_RDONLY | O_DIRECTORY : O_PATH | O_NOFOLLOW),
-        "another-open");
+  Check(flags == (O_RDONLY | O_DIRECTORY), "another-open");
   absl::Status opened = Calls("open");
   if (!opened.ok()) return opened;
   return Descriptor(ReadFd::kOpened);
@@ -90,29 +92,14 @@ absl::StatusOr<FileDescriptor> ReopenFd(const FileDescriptor &fd, int flags) {
   return Descriptor(ReadFd::kOpened);
 }
 
-absl::StatusOr<FileHandle> FileHandle::FromFd(const FileDescriptor &fd) {
-  Check(Is(fd, ReadFd::kOpened), "another-descriptor");
-  absl::Status made = Calls("handle");
-  if (!made.ok()) return made;
-  FileHandle handle;
-  handle.handle_type = kHandleType;
-  return handle;
-}
 absl::StatusOr<FileDescriptor> FileHandle::OpenOn(const FileDescriptor &mount,
                                                   int flags) const {
   Check(Is(mount, ReadFd::kQuietMount), "moves-the-access-time");
-  Check(handle_type == kHandleType, "another-object");
+  Check(handle_type == kReadHandleType, "another-object");
   Check(flags == (O_PATH | O_NOFOLLOW), "another-open");
   absl::Status opened = Calls("open-by-handle");
   if (!opened.ok()) return opened;
   return Descriptor(ReadFd::kQuiet);
-}
-
-absl::StatusOr<struct statx> StatFd(Context &, const FileDescriptor &fd) {
-  Check(Is(fd, ReadFd::kOpened), "another-descriptor");
-  absl::Status read = Calls("statx");
-  if (!read.ok()) return read;
-  return Statx();
 }
 
 namespace {
@@ -152,8 +139,7 @@ absl::Status BackingFdatasync(const FileDescriptor &fd) {
 
 absl::StatusOr<struct statx> BackingStatx(DirFd fd, std::string_view path,
                                           int flags, unsigned int mask) {
-  dcfs::Check(dcfs::Is(*fd.descriptor(), dcfs::ReadFd::kGiven),
-              "another-descriptor");
+  dcfs::Check(dcfs::IsTheSymlink(*fd.descriptor()), "another-descriptor");
   dcfs::Check(path.empty() && flags == AT_EMPTY_PATH, "statx-of-a-path");
   dcfs::Check((mask & STATX_SIZE) != 0, "size-not-asked-for");
   absl::Status read = dcfs::Calls("statx");
@@ -173,10 +159,7 @@ ReadTarget(DirFd fd, std::string_view path, signed char *absl_nonnull buf, size_
     "1char_traitsIcEEEEPcm");
 absl::StatusOr<size_t> ReadTarget(DirFd fd, std::string_view path,
                                   signed char *absl_nonnull buf, size_t size) {
-  dcfs::Check(dcfs::Is(*fd.descriptor(), dcfs::g_calls.by_nodeid
-                                             ? dcfs::ReadFd::kQuiet
-                                             : dcfs::ReadFd::kGiven),
-              "another-descriptor");
+  dcfs::Check(dcfs::IsTheSymlink(*fd.descriptor()), "another-descriptor");
   dcfs::Check(path.empty(), "readlink-of-a-path");
   absl::Status read = dcfs::Calls("readlink");
   if (!read.ok()) return read;

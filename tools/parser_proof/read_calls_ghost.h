@@ -13,6 +13,8 @@ namespace dcfs {
 
 // Any object but the root (FUSE_ROOT_ID, 1).
 inline constexpr InodeId kReadInode = 7;
+// The type of its handle.
+inline constexpr int kReadHandleType = 1;
 
 // The descriptors: the one that is given, one that is opened by the object's
 // nodeid or again from the one that is given, one that moves no access time,
