@@ -1043,12 +1043,14 @@ absl::Status SymlinkAt(Context &ctx, const Credentials &caller,
                        const FileDescriptor &parent_fd, std::string_view name,
                        std::string_view target);
 
-// openat(2) of `name` inside the already-open `parent_fd`, with O_CREAT and
-// O_EXCL added to whatever the kernel sent in `flags`: EEXIST if anything is
-// there, which is not opened. On NFS with O_NOFOLLOW in the place of O_EXCL
-// (BackingFilesystem::exclusive_create_keeps_times): what is there is opened,
-// but a symlink, which is ELOOP. The returned fd is the new file, open exactly
-// as the caller requested. As `caller`, like MkdirAt.
+// openat(2) of `name` inside the already-open `parent_fd`, as `caller`, with
+// O_CREAT and O_EXCL added to `flags`: EEXIST if anything is there. On NFS
+// (BackingFilesystem::exclusive_create_keeps_times) O_EXCL is not added: a
+// regular file that is there is opened, and of anything else it is EEXIST,
+// without a wait at a FIFO. Where `flags` has O_EXCL, O_DIRECT is added: the
+// client then takes no delegation of the file with the create, which would have
+// its times moved later, and O_APPEND, which it refuses beside that, is left
+// out unless `flags` has both. So the fd is to be closed, not written through.
 absl::StatusOr<FileDescriptor> CreateAt(Context &ctx, const Credentials &caller,
                                         const FileDescriptor &parent_fd,
                                         std::string_view name, int flags,

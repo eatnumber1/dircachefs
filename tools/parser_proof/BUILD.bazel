@@ -16653,6 +16653,8 @@ NAME_CALLS_REPLACED = [
     "11char_traitsIcEEEES0_S5_i",
     "_ZN7bedrock13BackingOpenatENS_5DirFdENSt3__117basic_string_viewIcNS1_" +
     "11char_traitsIcEEEEij",
+    "_ZN7bedrock14BackingFstatatENS_5DirFdENSt3__117basic_string_viewIcNS1" +
+    "_11char_traitsIcEEEEi",
     "_ZN7bedrock14BackingMkdiratENS_5DirFdENSt3__117basic_string_viewIcNS1" +
     "_11char_traitsIcEEEEj",
     "_ZN7bedrock14BackingMknodatENS_5DirFdENSt3__117basic_string_viewIcNS1" +
@@ -16893,31 +16895,81 @@ NAME_CALLS = {
             (
                 "another_descriptor",
                 "another-descriptor",
-                "    return BackingOpenat(parent_fd, name, flags | " +
-                "O_CREAT | no_other, mode);\n",
-                "    absl::StatusOr<FileDescriptor> made =\n" +
-                "        BackingOpenat(parent_fd, name, flags | " +
-                "O_CREAT | no_other, mode);\n" +
-                "    if (made.ok()) made = FileDescriptor();\n" +
-                "    return made;\n",
+                "  if (!may_find_another) return made;\n",
+                "  if (made.ok()) made = FileDescriptor();\n" +
+                "  if (!may_find_another) return made;\n",
+            ),
+            (
+                "never_looked",
+                "no-look",
+                "  if (!may_find_another) return made;\n",
+                "  if (!may_find_another || made.ok()) return made;\n",
+            ),
+            (
+                "looked_by_name_though_open",
+                "stat-by-name-though-open",
+                "made.ok() ? BackingFstat(*made)",
+                "made.ok() && flags < 0 ? BackingFstat(*made)",
+            ),
+            (
+                "left_open_at_a_fifo",
+                "left-open",
+                "  if (there.ok() && !S_ISREG(there->st_mode)) {\n",
+                "  if (there.ok() && !S_ISREG(there->st_mode)) {\n" +
+                "    alignas(FileDescriptor) static char " +
+                "kept[sizeof(FileDescriptor)];\n" +
+                "    if (made.ok()) new (kept) FileDescriptor(" +
+                "*std::move(made));\n",
+            ),
+            (
+                "an_append_refused",
+                "flags",
+                "(flags & O_DIRECT) == 0) flags &= ~O_APPEND;",
+                "(flags & O_DIRECT) == 0) flags &= ~0;",
+            ),
+            (
+                "an_append_accepted",
+                "flags",
+                "!may_find_another && (flags & O_DIRECT) == 0",
+                "!may_find_another",
             ),
             (
                 "a_symlink_followed",
                 "flags",
-                "times ? O_EXCL : O_NOFOLLOW;",
-                "times ? O_EXCL : 0;",
+                "? O_NOFOLLOW | O_NONBLOCK : O_DIRECT;",
+                "? O_NONBLOCK : O_DIRECT;",
+            ),
+            (
+                "a_wait_at_a_fifo",
+                "flags",
+                "? O_NOFOLLOW | O_NONBLOCK : O_DIRECT;",
+                "? O_NOFOLLOW : O_DIRECT;",
+            ),
+            (
+                "a_delegation_taken",
+                "flags",
+                "? O_NOFOLLOW | O_NONBLOCK : O_DIRECT;",
+                "? O_NOFOLLOW | O_NONBLOCK : 0;",
             ),
             (
                 "what_is_there_opened",
                 "flags",
-                "times ? O_EXCL : O_NOFOLLOW;",
-                "times ? 0 : O_NOFOLLOW;",
+                "  int how = O_EXCL;\n",
+                "  int how = 0;\n",
             ),
             (
                 "exclusive",
                 "flags",
-                "times ? O_EXCL : O_NOFOLLOW;",
-                "times ? O_EXCL : O_NOFOLLOW | O_EXCL;",
+                "? O_NOFOLLOW | O_NONBLOCK : O_DIRECT;",
+                "? O_NOFOLLOW | O_NONBLOCK | O_EXCL : O_DIRECT;",
+            ),
+            (
+                "a_fifo_answered",
+                "answer",
+                "!S_ISREG(there->st_mode)) {\n" +
+                "    return ErrnoToStatus(EEXIST, \"What is at the name",
+                "S_ISDIR(there->st_mode)) {\n" +
+                "    return ErrnoToStatus(EEXIST, \"What is at the name",
             ),
         ],
     ),
@@ -16939,11 +16991,12 @@ NAME_CALLS = {
         name = "name_call_" + name,
         src = "backing.cc",
         defines = ["CALL=" + call],
+        # (Last: its BackingFstat is another than io_stubs'.)
+        last = [":name_call_stubs"],
         not_inlined = ["_ZN4dcfs8OpenNodeERNS_7ContextEli"],
         plants = plants,
         replaced = NAME_CALLS_REPLACED,
         source = "proof_only/harness_name_call.cc",
-        stubs = [":name_call_stubs"],
         deps = [
             ":name_call_ghost",
             ":xattr_context",

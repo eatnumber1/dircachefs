@@ -9167,6 +9167,28 @@ TEST_F(DirCacheFSTest, ACreateWithoutExclusionOpensTheFileButNoSymlink) {
   EXPECT_EQ(Release(made.id, made.fh).error, 0);
 }
 
+// Nor anything else: a FIFO, at which it does not wait, is the program's to
+// open, and an error of the open is not the program's where something is there.
+TEST_F(DirCacheFSTest, ACreateWithoutExclusionOpensNoSpecialFile) {
+  Start();
+  ctx_.filesystem.exclusive_create_keeps_times = false;
+  for (mode_t type : {mode_t{S_IFSOCK}, mode_t{S_IFDIR}, mode_t{S_IFIFO}}) {
+    for (int access : {O_RDWR, O_RDONLY, O_WRONLY}) {
+      std::string name = absl::StrCat(type, "_", access);
+      SCOPED_TRACE(name);
+      if (type == S_IFDIR) {
+        ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path(name), 0755), IsOk());
+      } else {
+        ASSERT_THAT(BackingMknodat(DirFd::Cwd(), Path(name), type | 0644, 0),
+                    IsOk());
+      }
+      EXPECT_EQ(Create(kRootInode, name, access | O_CREAT).reply.error,
+                -ESTALE);
+      EXPECT_EQ(Lookup(kRootInode, name).second.attr.mode & S_IFMT, type);
+    }
+  }
+}
+
 // Of a FIFO made at the name behind dcfs, a CREATE does not wait for the other
 // end: the program opens it, on the walk that ESTALE asks for.
 TEST_F(DirCacheFSTest, ACreateDoesNotWaitForAFifo) {
