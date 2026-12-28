@@ -36,6 +36,10 @@
 //
 // Not covered:
 // - Create, Tmpfile and their undo;
+// - whether the reply asks for no FLUSH, which is held by
+//   DirCacheFSTest.OnlyACloseThatCanTellAnErrorIsFlushed, and for a create's
+//   and an O_TMPFILE's by
+//   DirCacheFSTest.TmpfileAndCreateRepliesCarryTheirOpenPart;
 // - a dcfs without a mark (Context::mark is null), as a unit test has;
 // - the flags that a descriptor is opened with, and which writer's is kept
 //   (O_APPEND, access mode 3);

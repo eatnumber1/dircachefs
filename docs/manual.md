@@ -686,10 +686,12 @@ the kernel's periodic writeback off. An old handle can reach a different file
 only with a probability of 2^-32.
 
 **The dead mount of a crashed dcfs stays in place.** The kernel goes on
-answering from it what it had cached, and reads of files that were open. All
-else fails with `ENOTCONN`. Unmount it (`umount -l MOUNTPOINT`) and mount dcfs
-again; `mount.dcfs` does not do that for you. You must do so where dcfs is
-mounted over its own source, since the dead mount hides the source.
+answering from it what it had cached, and reads and writes of files that were
+open. Closing such a file succeeds too, except on NFS if it was open for
+writing. All else fails with `ENOTCONN`. Unmount it (`umount -l MOUNTPOINT`)
+and mount dcfs again; `mount.dcfs` does not do that for you. You must do so
+where dcfs is mounted over its own source, since the dead mount hides the
+source.
 
 **Only one dcfs may use a cache database at a time.** dcfs refuses to start on
 one that another process holds, and on one made for a different filesystem or

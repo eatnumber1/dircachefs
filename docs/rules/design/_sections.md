@@ -810,7 +810,16 @@ inode's backing descriptor and answers with its error. Each close of several
 opens is told, as natively (`kernel_facts_nfs_test`,
 `EachCloseOfTwoOpensTellsTheError`). No signal ends the wait of a program for
 that answer (`fs/fuse/file.c:fuse_flush`, `force`); natively a fatal one ends the
-wait for the server's `COMMIT`, though not for the writes before it.
+wait for the server's `COMMIT`, though not for the writes before it. Where
+`Flush` would do nothing, for a reader and on those four filesystems, the open
+is answered with `FOPEN_NOFLUSH`, and the kernel sends no `FLUSH` (russ,
+2026-12-28: "Yes to turning off requests from FUSE that dcfs does nothing
+with"). An open without passthrough keeps its `FLUSH`: the flag would also stop
+the kernel from writing the file's cached pages at the close, and from telling
+the program of one that failed. A close without a `FLUSH` succeeds on a dead
+mount too: it does not tell the program that dcfs is gone. What was written
+through the mount after dcfs died is in the source
+(`destroy_open_file_test`, `TheShutdownWithAWriterLeftIsNotClean`).
 
 **A removal.** The NFS client makes the removal of a name that a descriptor
 holds, `O_PATH` too, a rename to `.nfsXXXX`, and sends the `REMOVE` when the

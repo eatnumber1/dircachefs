@@ -9160,13 +9160,13 @@ call_proof(
         (
             "readers_close_asks",
             "server-asked",
-            "  if (it->second.writable && ctx_.filesystem.flushes_at_close) {\n",
+            "  if (CloseCanFail(it->second.writable)) {\n",
             "  if (ctx_.filesystem.flushes_at_close) {\n",
         ),
         (
             "asks_where_no_close_tells",
             "server-asked",
-            "  if (it->second.writable && ctx_.filesystem.flushes_at_close) {\n",
+            "  if (CloseCanFail(it->second.writable)) {\n",
             "  if (it->second.writable) {\n",
         ),
         (
@@ -9192,16 +9192,16 @@ call_proof(
         (
             "written_file_let_go",
             "holds",
-            "  if (it->second.writable && ctx_.filesystem.flushes_at_close) {\n",
+            "  if (CloseCanFail(it->second.writable)) {\n",
             "  written_.Take(it->second.ino);\n" +
-            "  if (it->second.writable && ctx_.filesystem.flushes_at_close) {\n",
+            "  if (CloseCanFail(it->second.writable)) {\n",
         ),
         (
             "counted_off",
             "counts",
-            "  if (it->second.writable && ctx_.filesystem.flushes_at_close) {\n",
+            "  if (CloseCanFail(it->second.writable)) {\n",
             "  --backing_files_.at(it->second.ino).refs;\n" +
-            "  if (it->second.writable && ctx_.filesystem.flushes_at_close) {\n",
+            "  if (CloseCanFail(it->second.writable)) {\n",
         ),
         (
             "untold_error_not_looked_for",
@@ -9233,9 +9233,9 @@ call_proof(
         (
             "readers_close_refused",
             "answer-of-an-error",
-            "  if (it->second.writable && ctx_.filesystem.flushes_at_close) {\n",
+            "  if (CloseCanFail(it->second.writable)) {\n",
             "  if (!it->second.writable) return ErrnoToStatus(EBADF, \"\");\n" +
-            "  if (it->second.writable && ctx_.filesystem.flushes_at_close) {\n",
+            "  if (CloseCanFail(it->second.writable)) {\n",
         ),
         (
             "handle_let_go",
@@ -9253,16 +9253,16 @@ call_proof(
         (
             "registration_ended",
             "descriptors",
-            "  if (it->second.writable && ctx_.filesystem.flushes_at_close) {\n",
+            "  if (CloseCanFail(it->second.writable)) {\n",
             "  backing_files_.at(it->second.ino).backing_id.reset();\n" +
-            "  if (it->second.writable && ctx_.filesystem.flushes_at_close) {\n",
+            "  if (CloseCanFail(it->second.writable)) {\n",
         ),
         (
             "hold_reconciled",
             "rows",
-            "  if (it->second.writable && ctx_.filesystem.flushes_at_close) {\n",
+            "  if (CloseCanFail(it->second.writable)) {\n",
             "  ReconcileHold(it->second.ino).IgnoreError();\n" +
-            "  if (it->second.writable && ctx_.filesystem.flushes_at_close) {\n",
+            "  if (CloseCanFail(it->second.writable)) {\n",
         ),
     ],
     replaced = OPEN_STUBS + [
@@ -10038,7 +10038,7 @@ call_proof(
         (
             "registration_not_replied",
             "reply-registration",
-            "  OpenReply opened{.backing_id = counted->backing_id};\n",
+            "  OpenReply opened = OpenReplyOf(counted->backing_id, writable);\n",
             "  OpenReply opened;\n",
         ),
         (
@@ -10314,7 +10314,7 @@ call_proof(
         (
             "registration_not_replied",
             "reply-registration",
-            "  OpenReply opened{.backing_id = IdOf(made)};\n",
+            "  OpenReply opened = OpenReplyOf(IdOf(made), /*writable=*/true);\n",
             "  OpenReply opened;\n",
         ),
         (
@@ -16184,7 +16184,7 @@ MAKE_PLANTS = {
         (
             "passthrough_not_replied",
             "reply-backing",
-            "  OpenReply opened{.backing_id = counted->backing_id};\n\n" +
+            "  OpenReply opened = OpenReplyOf(counted->backing_id, writable);\n\n" +
             "  uint64_t handle = next_handle_++;\n  open_files_.emplace(\n" +
             "      handle, OpenFile{.ino = child.id,",
             "  OpenReply opened;\n\n" +
@@ -17044,7 +17044,7 @@ call_proof(
         (
             "passthrough_not_replied",
             "reply-backing",
-            "  OpenReply opened{.backing_id = IdOf(made)};\n" +
+            "  OpenReply opened = OpenReplyOf(IdOf(made), /*writable=*/true);\n" +
             "  backing_files_.emplace(child.id, std::move(made));\n" +
             "  open_files_held_.insert(child.id);\n  tmpfiles_",
             "  OpenReply opened;\n" +
