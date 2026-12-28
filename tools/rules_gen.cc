@@ -104,9 +104,15 @@ std::span<const std::string> List(const RuleFile &file, std::string_view key) {
 
 bool IsStub(const RuleFile &file) { return Has(file, "source"); }
 
-bool IsChecked(const RuleEntry &rule) {
-  return !List(rule.file, "mechanized").empty();
+// The checks of `rule` that dcfs runs.
+std::vector<std::string_view> ChecksOf(const RuleEntry &rule) {
+  std::vector<std::string_view> checks;
+  absl::c_remove_copy_if(List(rule.file, "mechanized"),
+                         std::back_inserter(checks), IsBuildCheckOfBedrock);
+  return checks;
 }
+
+bool IsChecked(const RuleEntry &rule) { return !ChecksOf(rule).empty(); }
 
 std::string Id(const RuleEntry &rule) {
   return absl::StrCat("rule-", rule.name);
@@ -262,12 +268,14 @@ void CheckValues(const RuleEntry &rule, Problems &problems) {
   if (Value(file, "title").empty()) problems.Add("title is empty");
 }
 
-void CheckBody(const RuleFile &file, Problems &problems) {
+void CheckBody(const RuleEntry &rule, Problems &problems) {
+  const RuleFile &file = rule.file;
   std::string_view text = absl::StripAsciiWhitespace(
       std::string_view(file.body).substr(0, file.body.find(kBackground)));
   if (text.empty()) {
     problems.Add("has no text above its background");
-  } else if (!List(file, "mechanized").empty() && !IsStub(file) &&
+  } else if (IsChecked(rule) && !IsStub(file) &&
+             !rule.path.starts_with(kSharedPrefix) &&
              text.size() > kCheckedRuleChars) {
     problems.Add(
         "a check enforces this rule, so its text is one line of at most ",
@@ -287,7 +295,7 @@ void CheckRule(const RuleEntry &rule, Problems &problems) {
   CheckKnownKeys(rule.file, problems);
   CheckValues(rule, problems);
   CheckUse(rule.file, problems);
-  if (problems.empty()) CheckBody(rule.file, problems);
+  if (problems.empty()) CheckBody(rule, problems);
 }
 
 // ---- Templates ----------------------------------------------------------
@@ -731,9 +739,8 @@ std::string ReviewerIndex(const FileTexts &files, std::string_view audience,
 std::string CheckedTable(std::span<const RuleEntry> rules) {
   std::vector<std::string> rows;
   for (const RuleEntry *rule : RulesThat(rules, IsChecked)) {
-    rows.push_back(absl::StrCat(
-        "| ", TitleLink(*rule), " | `",
-        absl::StrJoin(List(rule->file, "mechanized"), "`, `"), "` |"));
+    rows.push_back(absl::StrCat("| ", TitleLink(*rule), " | `",
+                                absl::StrJoin(ChecksOf(*rule), "`, `"), "` |"));
   }
   return absl::StrCat(Header(kAllRules),
                       "# Rules a check enforces\n\n"
@@ -839,6 +846,10 @@ absl::btree_set<std::string_view> ReviewingAudiences(
 }
 
 }  // namespace
+
+bool IsBuildCheckOfBedrock(std::string_view label) {
+  return label.starts_with("//checks:") && label.ends_with(".bzl");
+}
 
 std::string SharedRulePath(std::string_view path) {
   return absl::StrCat(

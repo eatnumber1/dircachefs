@@ -27,10 +27,10 @@ reformat, I want Google's format rules to apply", then "keep the
 PointerAlignment: Right"); so pointers stay `int *p`. The pinned LLVM's
 clang-format runs behind `tools/bazel run //tools:format` and a `small`
 `//tools:format_test` checks every tracked C/C++ file in `--dry-run
--Werror` mode. The same command runs the pinned buildifier
-(`third_party/buildifier`) on the Bazel files, and the same test checks them
-with `-mode=check`, but for those of `test/non_root_module`, a module of its
-own. No test runs shfmt or shellcheck on shell: russ dropped that part of
+-Werror` mode. The same command runs the buildifier that bedrock pins
+(`@bedrock//format:buildifier`) on the Bazel files, and the same test checks
+them with `-mode=check`, but for those of `test/non_root_module`, a module of
+its own. No test runs shfmt or shellcheck on shell: russ dropped that part of
 7.6b (2026-12-28). The one-time reformat is one commit, listed in
-`.git-blame-ignore-revs`, made when no lane holds an unmerged code branch,
-since it touches most lines.
+`.git-blame-ignore-revs`, made when no lane holds an unmerged code branch, since
+it touches most lines.
