@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // PassthroughRegistrar by itself, against the kernel's own refusals. What an
-// open is answered after one is dir_cache_fs_test.cc's.
+// open is answered after one is dir_cache_fs_open_test.cc's.
 #include "dcfs/passthrough_registrar.h"
 
 #include <fcntl.h>
