@@ -26,7 +26,6 @@ test/qemu/guest/removed_test.cc 1
 test/qemu/testdata/cov_fork_fixture.cc 1
 third_party/debian/BUILD.bazel 1
 third_party/tlaplus/tlc.bzl 1
-third_party/xfstests/shim/xfs/xfs.h 1
 tools/kernel_bugs/btrfs_failed_inode_read/handle_helper.c 1
 tools/kernel_bugs/btrfs_failed_inode_read/reproduce.sh 1
 tools/kernel_bugs/ext4_casefold_tune/casefold_helper.c 1

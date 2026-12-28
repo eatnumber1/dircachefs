@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // What the image $SQLITE_ROOTFS holds, as $DEBUGFS says. The files that it has
-// to have are guest_rootfs_test's; here it is that SQLite's and Tcl's own come,
-// and that the image has what the tree says.
+// to have are for fsgauntlet's guest_rootfs_test; here it is that SQLite's and
+// Tcl's own come, and that the image has what the tree says.
 #include <sys/types.h>
 
 #include <algorithm>

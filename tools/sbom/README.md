@@ -40,7 +40,7 @@ the job if the scanner reports nothing.
 
 **Informational, never gating: the test-only dependencies** (the Debian
 test image, kernel, QEMU, busybox, e2fsprogs, xfsprogs, btrfs-progs,
-util-linux, urcu, inih, dtc, pjdfstest, googletest, google_benchmark,
+util-linux, urcu, inih, dtc, fsgauntlet, googletest, google_benchmark,
 TLA+ tools, act, Bazelisk, the Bazel rule sets). Their SBOM
 (`testonly.cdx.json`) is scanned and the findings are printed in the job log,
 but the step cannot fail the job.

@@ -25,20 +25,14 @@ absl::btree_map<std::string, std::string> CleanTree() {
     files[absl::StrCat("tools/repo_shape_", list, ".txt")] = kEmpty;
   }
   files["tools/carried_copies.txt"] =
-      absl::StrCat(kEmpty, "third_party/ltp/stub.cc | ours | - | - | -\n");
+      absl::StrCat(kEmpty, "third_party/stub/stub.cc | ours | - | - | -\n");
   files["tools/licenses_allowed.txt"] =
       absl::StrCat(kEmpty, "PolyForm-Noncommercial-1.0.0 | ours\n");
   files["tools/repo_shape_models.txt"] = absl::StrCat(
       kEmpty, "all | tools | - | -\ngap: all | nothing here has a state\n");
   constexpr std::string_view kLicence =
       "# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0\n";
-  files["third_party/ltp/BUILD.ltp"] = absl::StrCat(kLicence, R"(genrule(
-    name = "configure_run",
-    tools = ["@dircachefs//third_party/ltp:pkg_config"],
-    cmd = "cp $(location @dircachefs//third_party/ltp:pkg_config) bin",
-)
-)");
-  files["third_party/ltp/BUILD.bazel"] = absl::StrCat(kLicence, R"(cc_binary(
+  files["third_party/stub/BUILD.bazel"] = absl::StrCat(kLicence, R"(cc_binary(
     name = "pkg_config",
     testonly = True,
     srcs = ["stub.cc"],
@@ -51,7 +45,7 @@ style_findings_here()
     timeout = "short",
     findings = [
         ":style_findings",
-        "//third_party/ltp:style_findings",
+        "//third_party/stub:style_findings",
     ],
 )
 style_findings_here()
@@ -71,12 +65,9 @@ style_findings_here()
         "tools/sbom/debian_sources.tsv", "tools/sbom/toolchain_files.txt"}) {
     files[empty] = "";
   }
-  files["third_party/ltp/stub.cc"] = absl::StrCat("//", kLicence.substr(1));
+  files["third_party/stub/stub.cc"] = absl::StrCat("//", kLicence.substr(1));
   files["third_party/debian/README.md"] = "";
-  files["third_party/ltp/README.md"] =
-      "fcntl15 (the parent closes only `fd[0]`, and both regions are "
-      "re-lockable before `fd[1]` closes, but\nregion two stays locked in a "
-      "fork);\n";
+  files["third_party/stub/README.md"] = "";
   return files;
 }
 

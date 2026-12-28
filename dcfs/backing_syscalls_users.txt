@@ -92,9 +92,10 @@ fusewire+//fusewire/testonly:raw_fuse
 //dcfs/testonly:snapshot_after_syncfs
 //dcfs/testonly:trace_recorder
 //dcfs/testonly:trace_recorder_test_bin
-# the builders of the guests' disk images (testonly) and a test of one: they write the tree of an image into a scratch directory, with the packages' times, and read the files they add
-//test/qemu:guest_rootfs
-//test/qemu:guest_rootfs_test
+# the builders of the guests' disk images (testonly): they write the tree of an image into a scratch directory, with the packages' times, and read the files they add
+fsgauntlet+//test/qemu:guest_rootfs
+bedrock+//third_party/debian:mkrootfs_lib
+bedrock+//third_party/debian:rootfs_tree
 //third_party/debian:mkrootfs_lib
 //third_party/debian:rootfs_tree
 
@@ -108,7 +109,7 @@ fusewire+//fusewire/testonly:raw_fuse
 //test/qemu:caller_capabilities_test_bin
 //test/qemu:clock_fails_test_bin
 //test/qemu:counters_move_test_bin
-//test/qemu:daemon_mount
+fsgauntlet+//test/qemu:daemon_mount
 //test/qemu:dcfs_mount
 //test/qemu:dcfs_passthrough_write_requests_test_bin
 //test/qemu:dcfs_xfstests
@@ -143,7 +144,6 @@ fusewire+//fusewire/testonly:raw_fuse
 //test/qemu:chrooted_daemon_test_bin
 //test/qemu:crashed_daemon_test_bin
 //test/qemu:mount_dcfs_test_bin
-//test/qemu:guest_test_bin
 //test/qemu:handle_open_test_bin
 # F3039: the spin-up ratchet's scenario walks and writes a tree through dcfs and its backing filesystem (BackingFstatat, BackingListxattr, BackingSetxattr, BackingRenameat2, BackingMount)
 //test/qemu:spinup_ratchet_btrfs_lazytime_test_bin
@@ -186,7 +186,7 @@ fusewire+//fusewire/testonly:raw_fuse
 //test/qemu:kernel_facts_handle_bytes_test_xfs_bin
 //test/qemu:kernel_facts_unkept_names_test_bin
 //test/qemu:kernel_facts_xfs_bulkstat_test_bin
-//test/qemu:exported_handle
+fsgauntlet+//test/qemu:exported_handle
 //dcfs:subprocess_test_bin
 //test/qemu:kernel_facts_files
 //test/qemu:kernel_facts_lib
@@ -252,13 +252,12 @@ fusewire+//fusewire/testonly:raw_fuse
 //test/qemu:dio_alignment_test_bin
 
 # tests
-//test/qemu:cthon04_failure_test_bin
-//test/qemu:cthon04_fixture
+fsgauntlet+//test/qemu:cthon04_fixture
 //test/qemu:failing_commit
 //test/qemu:kernel_facts_nfs_cpus_lib
 //test/qemu:kernel_facts_nfs_lib
 //test/qemu:kernel_facts_nfs_parent_test_bin
-//test/qemu:kernel_facts_nfs_stack
+fsgauntlet+//test/qemu:kernel_facts_nfs_stack
 # F3120: directories read with getdents64 while names change, on a disk that an NFS server serves too
 //test/qemu:kernel_facts_listing_lib
 //test/qemu:kernel_facts_nfs_listing_test_bin
@@ -457,10 +456,7 @@ bedrock+//bedrock:proc_file_test_lib
 //dcfs:sqlite_durable_test_bin
 //dcfs:absolute_paths_test_bin
 //test/qemu:subvolume_test_bin
-//test/qemu:xfstests
-//test/qemu:xfstests_image_test_bin
-//test/qemu:fake_xfstests_check
-//test/qemu:xfstests_test
+fsgauntlet+//test/qemu:xfstests
 //dcfs:startup_channel_test_bin
 bedrock+//bedrock:syscalls_signals_test_lib
 //dcfs:syscalls_tcg_test_bin

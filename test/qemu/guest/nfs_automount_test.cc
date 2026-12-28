@@ -30,7 +30,7 @@
 #include "dcfs/testonly/seeded_bitgen.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
-#include "test/qemu/guest/cthon04_test.h"
+#include "test/qemu/guest/dcfs_cthon04.h"
 #include "test/qemu/guest/guest.h"
 #include "test/qemu/guest/nfs_server.h"
 
@@ -39,7 +39,7 @@ namespace {
 
 using ::absl_testing::IsOk;
 
-class NfsAutomountTest : public Cthon04Test {};
+class NfsAutomountTest : public DcfsCthon04Test {};
 
 TEST_F(NfsAutomountTest, AnotherExportBelowSourceIsAStub) {
   ASSERT_THAT(EnterDebian(), IsOk());

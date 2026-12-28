@@ -17,7 +17,7 @@ tree_files()
 
 # File-handle test client (name_to_handle_at / open_by_handle_at /
 # FS_IOC_GETVERSION), in the guest image for a session by hand; the tests have
-# ExportedHandle (test/qemu/guest/exported_handle.h).
+# ExportedHandle (@fsgauntlet//test/qemu:guest/exported_handle.h).
 cc_binary(
     name = "fhtest",
     srcs = ["fhtest.c"],

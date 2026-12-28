@@ -1,11 +1,10 @@
 # The repository as a dependency
 
 A module that depends on this repository and builds, as the root module, what
-the repository has to offer another one: its toolchain, its packages and its
-test harness. Bazel treats a dependency differently from the root module: it
-refuses some extensions, ignores overrides and patches of modules, and does
-not read `.bazelrc`. Each line of `targets.txt` is something that broke that
-way.
+the repository has to offer another one: its toolchain and its packages. Bazel
+treats a dependency differently from the root module: it refuses some
+extensions, ignores overrides and patches of modules, and does not read
+`.bazelrc`. Each line of `targets.txt` is something that broke that way.
 
 ```bash
 cd test/non_root_module
@@ -24,9 +23,8 @@ lines that register the toolchain are part of it: a dependency's toolchains
 come after those of the modules before it, so without them Bazel takes the
 machine's compiler. `:toolchain` compiles with the pinned one only.
 
-`bazel test //file_system/...` runs a guest test and pynfs in guests, on a file
-system of this module's own (`file_system/file_system.bzl`). It is run by hand
-too; the analysis alone refuses a part of the harness that is closed again.
+The guest harness and the file system suites have modules like this one in
+bedrock and in fsgauntlet.
 
 This repository's `--config=asan` and the like do not exist here either, as
 they are lines of its `.bazelrc`. A module copies the lines it needs, with

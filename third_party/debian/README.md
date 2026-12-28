@@ -124,11 +124,11 @@ in-guest runner are Python):
 - **`mawk`**: `awk`, for the chrooted scripts; `mkrootfs` symlinks `/usr/bin/awk` to it (see
   "Image assembly" -- the `update-alternatives` postinst that would
   normally set it up never runs).
-- **`python3`**: F1131 -- the pinned pynfs suite is Python, and the
-  differential runner (third_party/pynfs/README.md) runs it and the suite's
-  own xdr/xdrgen.py in this guest with it. Python 3.13 removed the stdlib
-  `xdrlib` module the generated code imports; `python3-standard-xdrlib`
-  (Debian's packaging of the removed module) restores it.
+- **`python3`**: F1131 -- the pinned pynfs suite is Python, and the differential
+  runner (@fsgauntlet//third_party/pynfs:README.md) runs it and the suite's own
+  xdr/xdrgen.py in this guest with it. Python 3.13 removed the stdlib `xdrlib`
+  module the generated code imports; `python3-standard-xdrlib` (Debian's
+  packaging of the removed module) restores it.
 - **`python3-standard-xdrlib`**: the `xdrlib` module, see `python3`.
 - **`python3-ply`**: the parser generator pynfs's own README installs
   (`apt-get install ... python3-ply`): `xdr/xdrgen.py` does
@@ -421,8 +421,9 @@ from the listed packages' `:data` alone.
 
 - `trixie_xfstests_build` (5): `libacl1-dev`, `libattr1-dev`, `uuid-dev`, `libgdbm-dev`
   and `libgdbm-compat-dev`: the static libraries and headers that link two
-  xfstests programs (`//third_party/xfstests:dev_files`). `:trixie_xfstests_build_tree`
-  is an input of those builds only; no image has it.
+  xfstests programs (`@fsgauntlet//third_party/xfstests:dev_files`).
+  `:trixie_xfstests_build_tree` is an input of those builds only; no image has
+  it.
 
 ### Locks and the SBOM
 

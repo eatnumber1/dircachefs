@@ -1486,7 +1486,7 @@ TEST_F(FixtureTest, ASecondCpuAccountsForTwoCpus) {
 // The xfstests shards that run generic/650, which hot-plugs CPU 1, derive
 // second_cpu from the lists and the hash of the name, as the guest selects.
 // Shard 18 of 20 is the one that holds generic/650 (the hash of its name, see
-// guest/xfstests_lists.h); with 7 shards it is another.
+// @fsgauntlet//test/qemu:guest/xfstests_lists.h); with 7 shards it is another.
 constexpr int kHotPlugShard = 18;
 constexpr int kHotPlugShards = 20;
 // Fewer guest tests than this in the graph means it was not read.

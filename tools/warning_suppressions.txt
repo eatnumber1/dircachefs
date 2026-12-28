@@ -31,7 +31,6 @@
 .bazelrc | -Wno-cast-function-type-strict | dcfs/sqlite_files_at.cc and its test | sqlite3_syscall_ptr is void(*)() and the SQLite API takes no other type
 .bazelrc | -Wno-reserved-identifier | test sources (*_test*, *_guest*) | the linker's __wrap_NAME and __real_NAME fakes
 .bazelrc | -Wno-reserved-identifier | dcfs/testonly/*.cc | the linker's __wrap_NAME and __real_NAME fakes
-.bazelrc | -Wno-reserved-identifier | third_party/xfstests/no_leak_check.c | __asan_default_options is the sanitizer's hook
 .bazelrc | -Wno-unsafe-buffer-usage | our .c files | a C++ check: std::span is the remedy, and C has none
 .bazelrc | -Wno-unsafe-buffer-usage-in-libc-call | our .c files | as -Wno-unsafe-buffer-usage
 .bazelrc | -Wno-implicit-void-ptr-cast | our .c files | C converts void * implicitly; the warning says this C is not C++

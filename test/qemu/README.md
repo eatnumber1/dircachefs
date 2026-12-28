@@ -1202,12 +1202,12 @@ fail when its gate is disabled.
 | run_qemu `--ram-disks` (26.17: no image, no mkfs, no drive, sizes in bytes on the command line; refused with `--power-cut`, `--boots`, `--rootfs`, `--systemd-image`, `--unit`, mkfs options and a size it cannot read; `DCFS_RAM_DISKS` is 0 or 1), and the time line counting QEMU's CPU, not the mkfs's | `@bedrock//test/qemu:run_qemu_ram_disks_test` (fake qemu and mkfs) |
 | the memory warning leaves out the RAM disks' tmpfs (26.17) | `@bedrock//test/qemu:run_qemu_verdict_test` (canned MEM lines with and without `peak_ramdisks`) |
 | a test's disks are RAM disks (26.17: loop device over the capped tmpfs, size, filesystem, rotational, ext4 inode tables marked zeroed and the checked-in profile used, `sectors_read` and `device_sectors` by device) | `@bedrock//test/qemu:ram_disks_test` in the guest; `//test/qemu:ram_disks_lib_test` runs the real verdicts (`guest/ram_disks_lib.sh`) over canned values, each check failing alone for the value it judges |
-| the outcome lists of xfstests (an unlisted failure, a listed test that passes or does not run, a "not run" test that is not listed or whose reason changed, a listed "not run" test that runs, a test with no result or with two, a run with no results; an entry without a reason, listed twice, in two lists, of no test or of a test in no shard) | `//test/qemu:xfstests_lists_test`; `//test/qemu:dcfs_xfstests_plan_test` has which tests a guest runs and when it judges them |
+| the outcome lists of xfstests (an unlisted failure, a listed test that passes or does not run, a "not run" test that is not listed or whose reason changed, a listed "not run" test that runs, a test with no result or with two, a run with no results; an entry without a reason, listed twice, in two lists, of no test or of a test in no shard) | `@fsgauntlet//test/qemu:xfstests_lists_test`; `//test/qemu:dcfs_xfstests_plan_test` has which tests a guest runs and when it judges them |
 | the xfstests tag (a target of the shards that lacks it would run in the full and sanitizer jobs too) and the test selection that leaves it out | `//test/qemu:xfstests_tags_test`, `//tools:ci_test_driver_test` |
 | the xfstests runtime has every library its programs need and every program `common/config` makes fatal | `//third_party/debian:trixie_xfstests_closure_test`; `//third_party/debian:closure_check_test` (a library deleted from a tree) |
-| pjdfstest tooling health (the tail -1 lesson) | `//test/qemu:pjdfstest_<shard>_native_test_<fstype>`: a run on the backing must give exactly the listed failures and the check counts of `guest/pjdfstest.checks` |
-| at least half of SibylFS's scripts are allowed and each has a verdict, a rejection that no list names, a listed script that is allowed (12.18b); the script selection (a misspelled, empty or out-of-range one is refused; the shards cover the suite); the account commands' effect on the two files | `//test/qemu:sibylfs_lib_test` (made-up verdicts and texts on the host) |
-| the verdicts of the real SibylFS checker (accepted, rejected, no verdict), a real script run to its end, and one with users and groups (12.18b) | `//test/qemu:sibylfs_selftest_test` (a guest: the real tools need root) |
+| pjdfstest tooling health (the tail -1 lesson) | `//test/qemu:pjdfstest_<shard>_native_test_<fstype>`: a run on the backing must give exactly the listed failures and the check counts of `@fsgauntlet//test/qemu:guest/pjdfstest.checks` |
+| at least half of SibylFS's scripts are allowed and each has a verdict, a rejection that no list names, a listed script that is allowed (12.18b); the script selection (a misspelled, empty or out-of-range one is refused; the shards cover the suite); the account commands' effect on the two files | `@fsgauntlet//test/qemu:sibylfs_lib_test` (made-up verdicts and texts on the host) |
+| the verdicts of the real SibylFS checker (accepted, rejected, no verdict), a real script run to its end, and one with users and groups (12.18b) | `@fsgauntlet//test/qemu:sibylfs_selftest_test` (a guest: the real tools need root) |
 | required kernel options | `//third_party/linux:qemu_6_18_config_test` |
 | man_page_test (man page sections/flags) | its own cases over canned pages |
 | flags_consistency_test (README/main.cc match) | its own cases over canned files |
@@ -1992,21 +1992,13 @@ as a uid, gid and groups, in a forked child), `Snapshot`, `CompareTrees`,
 One backing filesystem per target: a test that ran on ext4, xfs and btrfs is a
 list comprehension over the three (see `removed_test_<fstype>`).
 
-### A test in another repository
+### The tests of any file system
 
-A Bazel module that depends on this one can call `qemu_cc_test`, `qemu_test`
-and `pynfs_guest_tests` in its own BUILD files. It describes its file system
-once, with `guest_filesystem` (`guest_filesystem.bzl`), and passes that as
-`fs`. `examples/loopback` is a whole file system tested this way, and
-`test/non_root_module` does it from a module of its own.
-
-- `limits` of `guest_filesystem` holds the timeout class of each of its tests,
-  measured as the rows of `GUEST_LIMITS` are. The labels are its own
-  (`//:guest_test`), one for each kernel (`_6_12`, `_latest`).
-- A label in these macros names this repository only through `own()`
-  (`labels.bzl`): a plain string would name the caller's.
-- The UML runner refuses no test of another module for its needs, since
-  `test_needs.txt` has rows for this repository's tests only.
+The suites that say nothing of dcfs (pjdfstest, xfstests, the LTP lock cases,
+SibylFS, pynfs and Connectathon), their macros and their guests' programs are
+the module [fsgauntlet](https://github.com/eatnumber1/fsgauntlet)'s. A test here
+gives a suite dcfs to run on and the lists of what dcfs answers otherwise than
+its backing. A test of another file system uses fsgauntlet, not this repository.
 
 ### Giving a test a real disk
 
@@ -2174,7 +2166,7 @@ too), larger again, with the seeds its target gives. To resize or replay a run,
 give the target the `args` `--stress_ops=N`, `--stress_fsx_ops=N`,
 `--stress_seed=S` and `--stress_fsx_seed=S` (any subset). What is not
 built (AIO, io_uring, btrfs subvolume operations, XFS ioctls) is in
-`third_party/xfstests/README.md`.
+`@fsgauntlet//third_party/xfstests:README.md`.
 
 What the comparison covers: names (sorted), type, mode, link count, owner,
 size, symlink target, device numbers, every xattr, mtime and ctime, and the
@@ -2214,11 +2206,12 @@ afterwards, that nothing returned EIO, and that the daemon survived.
 guests, `pjdfstest_{rename,rename2,chown,rest,rest2}_test_<fstype>`
 (`pjdfstest.bzl`), each `guest/dcfs_pjdfstest_test.cc` with its shard in
 `--gtest_filter`. The assignment is by a test file's path and fixed in
-`guest/pjdfstest.shards` (`rename/` in two by file number, with `chmod/` in the
-second; `chown/`; every other directory in two), so it does not depend on file
-order, and `pjdfstest_shards_test` refuses a directory that is in no shard. A
-shard fails unless exactly the checks listed for its files fail, of exactly the
-number that `guest/pjdfstest.checks` says.
+`@fsgauntlet//test/qemu:guest/pjdfstest.shards` (`rename/` in two by file
+number, with `chmod/` in the second; `chown/`; every other directory in two), so
+it does not depend on file order, and `pjdfstest_shards_test` refuses a
+directory that is in no shard. A shard fails unless exactly the checks listed
+for its files fail, of exactly the number that
+`@fsgauntlet//test/qemu:guest/pjdfstest.checks` says.
 
 **Step 5.2: ext4, xfs and btrfs.** `passthrough_test`, `setattr_test`,
 `handles_test`, `create_test`, `rename_test`, `write_test`,
@@ -2399,20 +2392,17 @@ ext4, xfs and btrfs.
   the guest's clock, and each shard takes about 10 s of wall time; two boots
   must make the same requests and print the same `TIME` numbers, which the
   runner also prints as `TT-LOG` lines; the codes still reach the guest as the
-  `dcfs_pynfs_codes=` kernel word, the shard's selection of what to judge,
-  not a value a verdict is computed from; what is lost is the QEMU kernel's
-  nfsd with virtio disks) -- F1131 -- the pinned pynfs
-  conformance suite's locking groups run against dcfs exported over
-  loopback NFSv4 and against the same backing exported plain, in one
-  guest (four of them, each with a share of the test codes:
-  `PYNFS_SHARDS`), every outcome compared between the two exports (the
-  differential
-  `third_party/pynfs/README.md` specifies; the runner is
-  `//third_party/pynfs:runner`, the map of what each test asserts is in
-  that README; `//examples/loopback` runs the same guests on its file
-  system). The suite speaks the protocol itself, so there is no
-  kernel NFS client in the checked path at all; the one client mount is
-  the runner's grace wait. One backing (ext4).
+  `dcfs_pynfs_codes=` kernel word, the shard's selection of what to judge, not a
+  value a verdict is computed from; what is lost is the QEMU kernel's nfsd with
+  virtio disks) -- F1131 -- the pinned pynfs conformance suite's locking groups
+  run against dcfs exported over loopback NFSv4 and against the same backing
+  exported plain, in one guest (four of them, each with a share of the test
+  codes: `PYNFS_SHARDS`), every outcome compared between the two exports (the
+  differential `@fsgauntlet//third_party/pynfs:README.md` specifies; the runner
+  is `@fsgauntlet//third_party/pynfs:runner`, the map of what each test asserts
+  is in that README). The suite speaks the protocol itself, so there is no
+  kernel NFS client in the checked path at all; the one client mount is the
+  runner's grace wait. One backing (ext4).
 
 The serial console log lands at
 `bazel-testlogs/test/qemu/boot_test/test.outputs/serial.log` (Bazel's
@@ -2632,41 +2622,39 @@ Run it with `tools/bazel test //test/qemu:mount_dcfs_systemd_test`;
 ## xfstests (Phase 17)
 
 Step 17.1: xfstests' generic tests against dcfs on ext4, xfs and btrfs. The
-runtime (bash, GNU userland, `xfs_io`, perl, the helper programs) is a root
-file system image that `guest/init` chroots into, as the NFS test does with
-its Debian image; `third_party/xfstests/README.md` ("The runtime") says what is
-in it, what was left out and which tests that turns into "not run".
+runtime (bash, GNU userland, `xfs_io`, perl, the helper programs) is a root file
+system image that `guest/init` chroots into, as the NFS test does with its
+Debian image; `@fsgauntlet//third_party/xfstests:README.md` ("The runtime") says
+what is in it, what was left out and which tests that turns into "not run".
 
 - `guest/dcfs_xfstests_main.cc` mounts the devices `/dev/vda` and `/dev/vdb`
-  natively, on
-  `/backing/test` and `/backing/scratch` (dcfs serves a directory, not a
-  device: step 15.11), and makes the directory `fs` of each xfstests'
+  natively, on `/backing/test` and `/backing/scratch` (dcfs serves a directory,
+  not a device: step 15.11), and makes the directory `fs` of each xfstests'
   `TEST_DEV` and `SCRATCH_DEV`; xfstests mounts them through
   `mount -t fuse.dcfs` (`FSTYP=fuse`, `FUSE_SUBTYP=.dcfs`; the mount's source is
   the directory, which is what `df` and `umount` of xfstests go by). The
-  directory is not the native mount's root because `umount ROOT` would
-  unmount the native file system, which dcfs holds. A directory is not a block
-  device, so the tests that act on the raw devices are "not run" with
-  xfstests' own reason ("require ... to be valid block disk"). The program
-  runs the tests of group `auto` less
-  `guest/xfstests.excluded`, `guest/xfstests.<fstype>.excluded` and the slow
-  tests (below), ten per `check`, and compares the outcome of each with the
-  lists of the file system:
+  directory is not the native mount's root because `umount ROOT` would unmount
+  the native file system, which dcfs holds. A directory is not a block device,
+  so the tests that act on the raw devices are "not run" with xfstests' own
+  reason ("require ... to be valid block disk"). The program runs the tests of
+  group `auto` less `guest/xfstests.excluded`,
+  `guest/xfstests.<fstype>.excluded` and the slow tests (below), ten per
+  `check`, and compares the outcome of each with the lists of the file system:
   `xfstests.<fstype>.expected_failures` (each with its reason) and
-  `xfstests.<fstype>.notrun` (each with xfstests' reason, digits as N). The
-  run fails on a failure that is not listed; on a listed test that passes
-  or does not run (a listed failure is deterministic); on a "not
-  run" test that is not on the notrun list or whose reason changed (xfstests
-  turns a broken probe of O_DIRECT, fallocate, xattrs, ACLs, statx, ... into
-  "not run", so a test that used to pass must not slip into it unseen) and on
-  a listed "not run" test that ran; on a test with no result.
-  `guest/xfstests_lists.h` has the checks and `xfstests_lists_test` their
-  known-bad cases. The run names each "not run" test that is not listed, with
-  the reason to list; read it first, since a reason that says a probe broke
-  (`xfs_io ... failed`) is a finding. The QEMU and UML guests share
-  the lists; a test whose reason differs between them (generic/413 and 605:
-  QEMU's dax mount fails, UML has no huge page size) lists one for each,
-  `generic/413 qemu: R1 || uml: R2`, and each guest's run gives its own.
+  `xfstests.<fstype>.notrun` (each with xfstests' reason, digits as N). The run
+  fails on a failure that is not listed; on a listed test that passes or does
+  not run (a listed failure is deterministic); on a "not run" test that is not
+  on the notrun list or whose reason changed (xfstests turns a broken probe of
+  O_DIRECT, fallocate, xattrs, ACLs, statx, ... into "not run", so a test that
+  used to pass must not slip into it unseen) and on a listed "not run" test that
+  ran; on a test with no result. `@fsgauntlet//test/qemu:guest/xfstests_lists.h`
+  has the checks and `xfstests_lists_test` their known-bad cases. The run names
+  each "not run" test that is not listed, with the reason to list; read it
+  first, since a reason that says a probe broke (`xfs_io ... failed`) is a
+  finding. The QEMU and UML guests share the lists; a test whose reason differs
+  between them (generic/413 and 605: QEMU's dax mount fails, UML has no huge
+  page size) lists one for each, `generic/413 qemu: R1 || uml: R2`, and each
+  guest's run gives its own.
 - The single-case profile targets (`xfstests_slow_generic_*_test_*_uml`) boot
   the checking build of dcfs and pass `dcfs_counters=required`: the guest's
   `COST-DAEMON` line sums the daemons' counters (steps, transactions, backing
@@ -2699,7 +2687,7 @@ in it, what was left out and which tests that turns into "not run".
   suites over them. BUILD gives each guest
   `xfstests_shard=<n> xfstests_shards=23` (`XFSTESTS_SHARDS`), and the shard
   of a test is a hash of its name modulo 23 (`XfstestsShard` of
-  `guest/xfstests_lists.h`:
+  `@fsgauntlet//test/qemu:guest/xfstests_lists.h`:
   `h = 31 * h + byte` mod 2^32 over the id, Java's `String.hashCode`; an id
   that is not ASCII is refused), so adding, removing or excluding a test
   moves no other test and a shard's budgets and cache stay valid for the
@@ -2822,8 +2810,8 @@ tools/bazel test //test/qemu:cthon04_tlock1_ext4_local \
     //test/qemu:cthon04_tlock1_ext4_nfs3 //test/qemu:cthon04_tlock1_ext4_nfs4
 ```
 
-and see `third_party/cthon04/README.md` for the pin and for what each lock
-test asserts.
+and see `@fsgauntlet//third_party/cthon04:README.md` for the pin and for what
+each lock test asserts.
 
 ### Findings from getting `nfs_test` green
 
@@ -3355,16 +3343,16 @@ systems) run on UML with `time_travel = "ext"` and have no QEMU target (russ,
 2026-12-18). Their time was the suite's own one-second sleeps between
 timestamps, which the virtual clock skips: measured 2026-12-18, one QEMU run
 took 99 to 126 s and five UML runs averaged 27 to 32 s, with the same totals
-line (ext4: 1497 checks, 27 failed, all 27 listed, none dcfs's own) in both.
-The targets run in the ASan and UBSan builds as their UML targets
+line (ext4: 1497 checks, 27 failed, all 27 listed, none dcfs's own) in both. The
+targets run in the ASan and UBSan builds as their UML targets
 (`uml_sanitizers = True`). The `rest`, `rename` and `rename2` shards stay on
 QEMU: `rest` gained nothing beyond the noise (UML 65 to 82 s on average against
-88 to 103 s, its worst runs slower than QEMU's).
-The chown shards' `pjdfstest_chown_native_test_<fstype>_uml` targets run on
-UML too, so the backing failures listed for chown in the `backing_failures`
-files and guest/pjdfstest.checks are those of the one kernel the dcfs runs use.
-The other shards' lists are checked on QEMU's kernel. Without KVM the chown
-targets run on all three file systems: UML has no emulation cost.
+88 to 103 s, its worst runs slower than QEMU's). The chown shards'
+`pjdfstest_chown_native_test_<fstype>_uml` targets run on UML too, so the
+backing failures listed for chown in the `backing_failures` files and
+`@fsgauntlet//test/qemu:guest/pjdfstest.checks` are those of the one kernel the
+dcfs runs use. The other shards' lists are checked on QEMU's kernel. Without KVM
+the chown targets run on all three file systems: UML has no emulation cost.
 
 `time_travel = "ext"` (row F1540) boots the guest with `time-travel=ext:` and
 its disks, up to three (`kUmlExtMaxDisks`: a test, a scratch and a spare),

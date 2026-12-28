@@ -641,7 +641,6 @@ test/qemu/guest/crashed_daemon_test.cc|LockFileOf|status_without_builder|1
 test/qemu/guest/crashed_daemon_test.cc|Start|status_without_builder|1
 test/qemu/guest/daemon_costs.cc|CostsOf|status_without_builder|1
 test/qemu/guest/daemon_costs.cc|CountInto|status_without_builder|1
-test/qemu/guest/daemon_mount.cc|DaemonMount::Spawn|failure_dropped|2
 test/qemu/guest/deployment_systemd.cc|main|pointer_without_nullability|1
 test/qemu/guest/deployment_systemd.cc|BootNumber|status_without_builder|1
 test/qemu/guest/deployment_systemd.cc|ColdListingReadsTheDisk|status_without_builder|1
@@ -673,7 +672,6 @@ test/qemu/guest/dio_alignment_test.cc|LogicalBlockSize|status_without_builder|1
 test/qemu/guest/dio_alignment_test.cc|VerifyOps|status_without_builder|2
 test/qemu/guest/dio_alignment_test.cc|WriteOps|status_without_builder|1
 test/qemu/guest/fsync_facts.cc|VariantFilesystem|status_without_builder|1
-test/qemu/guest/guest_test.cc|Reply|pointer_without_nullability|1
 test/qemu/guest/handle_open_test.cc|<file scope>|pointer_without_nullability|1
 test/qemu/guest/handle_open_test.cc|PrintTo|pointer_without_nullability|1
 test/qemu/guest/handle_open_test.cc|OpenByHandleAfter|status_without_builder|1
@@ -794,7 +792,6 @@ third_party/linux/qemu_boot_init.cc|CheckThp|status_without_builder|2
 third_party/linux/uml_smoke_test.cc|ReadToEnd|pointer_without_nullability|1
 third_party/linux/uml_smoke_test.cc|Spawn|pointer_without_nullability|1
 third_party/llvm/static_analyzer_test.cc|CreateASTConsumer|pointer_without_nullability|1
-third_party/ltp/pkg_config_stub.cc|main|pointer_without_nullability|1
 tools/analyzer_dependents.cc|AddDependents|pointer_without_nullability|2
 tools/analyzer_dependents_test.cc|operator()|status_without_builder|1
 tools/atime_survey.cc|List|pointer_without_nullability|1
@@ -1260,16 +1257,11 @@ test/qemu/guest/crashed_daemon_test.cc|End|failure_dropped|1
 test/qemu/guest/crashed_daemon_test.cc|Start|failure_dropped|3
 test/qemu/guest/crashed_daemon_test.cc|StartHelper|failure_dropped|1
 test/qemu/guest/crashed_daemon_test.cc|TEST_F|failure_dropped|1
-test/qemu/guest/cthon04_failure_test.cc|ResetDebianImage|failure_dropped|4
-test/qemu/guest/cthon04_failure_test.cc|TEST|failure_dropped|8
-test/qemu/guest/cthon04_test.h|Fork|failure_dropped|2
-test/qemu/guest/cthon04_test.h|Start|failure_dropped|1
 test/qemu/guest/fault_disk.cc|FaultDisk::Switch|failure_dropped|1
 test/qemu/guest/fault_lookup_test.cc|MountBacking|failure_dropped|1
 test/qemu/guest/fault_lookup_test.cc|SetUp|failure_dropped|1
 test/qemu/guest/fds_never_paths_test.cc|TEST|failure_dropped|2
 test/qemu/guest/fds_never_paths_test.cc|Terminate|failure_dropped|1
-test/qemu/guest/guest_test.cc|StatTopmostRootAsksTheServer|failure_dropped|3
 test/qemu/guest/kernel_cache_test.cc|TEST|failure_dropped|5
 test/qemu/guest/kernel_facts_blocked_disk_test.cc|ListWithTheDiskHeld|failure_dropped|3
 test/qemu/guest/kernel_facts_blocked_disk_test.cc|ListingCallerMain|failure_dropped|4
@@ -1417,7 +1409,6 @@ dcfs/sql_statements.h|<file scope>|bedrock-constant-comment|1
 dcfs/stats.cc|<file scope>|bedrock-constant-comment|1
 dcfs/stats.cc|HoursAndMinutes|bedrock-constant-comment|1
 dcfs/time_convert.cc|<file scope>|bedrock-constant-comment|1
-examples/loopback/mount_request.cc|ParseCommandLine|bedrock-constant-comment|1
 formal/spec_check/model.h|<file scope>|bedrock-constant-comment|2
 third_party/debian/mkrootfs.cc|AddHostFiles|bedrock-constant-comment|1
 third_party/debian/mkrootfs.cc|AddUnshipped|bedrock-constant-comment|1
@@ -1593,7 +1584,6 @@ tools/repo_shape/guest_table_checks.cc|GuestSeconds|bedrock-constant-comment|2
 tools/repo_shape/licence_checks.cc|CarriedRowProblem|bedrock-constant-comment|1
 tools/repo_shape/licence_checks.cc|ReadThirdPartyFiles|bedrock-constant-comment|1
 tools/repo_shape/list_checks.cc|IsGenerated|bedrock-constant-comment|1
-tools/repo_shape/ltp_checks.cc|OverlayRefusals|bedrock-constant-comment|1
 tools/repo_shape/model_checks.cc|ReadComponent|bedrock-constant-comment|1
 tools/repo_shape/one_copy_checks.cc|LibraryRowDefect|bedrock-constant-comment|1
 tools/repo_shape/one_copy_checks.cc|ReadExceptions|bedrock-constant-comment|1
