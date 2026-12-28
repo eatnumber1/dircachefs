@@ -947,9 +947,9 @@ http_file(
     ],
 )
 
-# Phase 5.3: Python for tools/sbom/ (the SBOM generator and its test), a
-# hermetic interpreter from rules_python so that no host python is needed
-# by `bazel test`. See tools/sbom/README.md.
+# No target here is Python, but LLVM's own BUILD files (@llvm-project, below)
+# load rules_python's rules, and don't load without it. bedrock pins the same
+# Python, for the program that unpacks its LLVM release.
 bazel_dep(name = "rules_python", version = "1.9.0")
 
 python = use_extension("@rules_python//python/extensions:python.bzl", "python")
