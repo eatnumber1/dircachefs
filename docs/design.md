@@ -3722,7 +3722,9 @@ nothing: the kernel has decided on the FUSE side, with the caller's real
 capabilities (the SETATTR that sets nothing before a write, fallocate or
 copy_file_range, and a truncate's `FATTR_KILL_SUIDGID`; below). A
 passthrough write reaches the backing file with the daemon's credentials,
-`CAP_FSETID` included, and removes nothing either. A chown by a caller
+`CAP_FSETID` included, and removes nothing either. A truncate that is to
+clear the bits goes without `CAP_FSETID` instead (`TruncateAsCaller`; "Setuid
+and setgid on writes" says when). A chown by a caller
 that holds `CAP_FSETID` keeps it the same way (`AsCallerWithCapFsetidOf`
 calls `AsCallerKeepingCapFsetid`), so that the backing filesystem decides
 setgid as natively (below). A daemon without `CAP_FSETID` in its permitted
@@ -3860,11 +3862,16 @@ kernel sends with it:
   (`ANamespacedCapFsetidHolderKeepsSetgidOnAnOTruncOpen`), and so is a
   truncate of a removed object
   (`ANamespacedHolderKeepsSetgidOnATruncateOfARemovedObject`). dcfs
-  obeys the flag both ways, whatever the uid: the ftruncate, keeping
-  `CAP_FSETID`, clears nothing, and with the flag dcfs then clears, as
-  root, what that caller's write clears (`FUSE_SET_ATTR_KILL_PRIV`,
-  `SuidgidClearedByWrite`, below), making no chmod where neither bit is
-  set, as every truncate by such a caller carries the flag. A chown of a
+  obeys the flag both ways, whatever the uid: without it the truncate keeps
+  `CAP_FSETID` and clears nothing, and with it the truncate runs without, so
+  that the backing filesystem clears what it clears natively, in the one
+  change. A chmod after it would set the ctime where a `truncate(2)` to the
+  size that the file has does not, and would fail on a file that became
+  immutable since the open, once the file was cut
+  (`tools/parser_proof/proof_only/harness_attribute_change.cc` proves both).
+  For a caller with `CAP_FSETID` in its own namespace alone, which the backing
+  filesystem cannot see, the truncate runs with the file's group as its fsgid:
+  that keeps setgid and not setuid, by the same rule. A chown of a
   non-directory that changes its owner or group arrives with
   `FATTR_KILL_SUIDGID` always (fs/fuse/dir.c:fuse_do_setattr
   (Linux v7.3-rc7)), a `chown(path, -1, -1)` without it; neither says
