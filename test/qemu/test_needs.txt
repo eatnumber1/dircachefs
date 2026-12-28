@@ -377,6 +377,8 @@
 //test/qemu:drop_caches_reads_device_test | io_counters | guest/drop_caches_reads_device_test.cc compares the cost cgroup's io.stat read count (CostCgroupReadRequests) for its verdict
 //test/qemu:enospc_backing_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:enospc_backing_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:expected_skips_fixture_test | io_counters | guest/ram_disks.sh:114 compares the disk's sectors-read counter for a verdict
+//test/qemu:expected_skips_fixture_test | virtio_disk_names | guest/ram_disks.sh:80 names a disk by its kernel name in sysfs
 //test/qemu:fault_ace_mixed_long_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:fault_ace_mixed_long_test_btrfs | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:fault_ace_mixed_long_test_btrfs | module_sd_mod | the modules bundle has sd_mod
@@ -503,7 +505,6 @@
 //test/qemu:fault_recover_test_xfs | module_virtio_scsi | the modules bundle has virtio_scsi
 //test/qemu:fault_recover_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:fault_recover_test_xfs | scsi | the modules bundle has virtio_scsi
-//test/qemu:fault_selftest_test_uml | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:fault_shutdown_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:fault_shutdown_test_btrfs | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:fault_shutdown_test_btrfs | module_sd_mod | the modules bundle has sd_mod

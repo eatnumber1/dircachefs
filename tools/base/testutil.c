@@ -314,7 +314,7 @@
  *       request at a time, so it was never held in one of <client>'s, nor in a
  *       sync point that <client>, testutil sync-point, saw to its end. One of
  *       the three comes, so it has no timeout. Used by
- *       guest/fault_dcfs_lib.sh, fd_blocked.
+ *       guest/frozen_request.cc.
  *   testutil copyrange-into <src> <dst>
  *       copy_file_range(2) of all of <src> into an existing <dst> (opened
  *       O_WRONLY without truncating), looping until EOF; prints "copied=<n>".
