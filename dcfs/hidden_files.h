@@ -150,6 +150,30 @@ class HiddenFiles {
   };
   std::vector<HiddenName> WaitingIn(int64_t directory) const;
 
+  // What a killed run's last request may still change (LateObject): nothing is
+  // recorded of it on this boot, nor kept by the kernel. Those of the runs
+  // before this one, with BeginRun; and more, noted for the next ones.
+  struct ByHandle {
+    bool operator()(const FileHandle &a, const FileHandle &b) const {
+      return std::tie(a.handle_type, a.bytes) <
+             std::tie(b.handle_type, b.bytes);
+    }
+  };
+  const absl::btree_map<FileHandle, LateObject, ByHandle> &late() const {
+    return late_;
+  }
+  absl::Status AddLate(std::span<const LateObject> objects);
+  // The nodeid `id` is of the object with `handle`: if that is one of them,
+  // IsLate(id) from here on.
+  void NoteHandle(int64_t id, const FileHandle &handle);
+  bool IsLate(int64_t id) const { return late_ids_.contains(id); }
+  // Whether an object that is first found in the directory `id`, or gets a name
+  // there, is one too.
+  bool MayGetLateName(int64_t id) const {
+    auto late = late_ids_.find(id);
+    return late != late_ids_.end() && late->second;
+  }
+
   // The hidden names of runs before this one, whose programs may have the files
   // for as long as the FUSE connections of those live. None of them waits.
   void KeepPrior(const HiddenName &hidden);
@@ -170,7 +194,7 @@ class HiddenFiles {
   // directory's times and the file's, and takes one off its links. So nothing
   // is recorded of them (rule 10), until a listing has none.
   void Suspect(int64_t directory, std::span<const int64_t> files);
-  // Whether `id` is such a directory, or a file of one.
+  // Whether `id` is such a directory, or a file of one, or IsLate.
   bool IsSuspect(int64_t id) const;
   bool MayHaveClientsName(int64_t directory) const {
     return suspects_.contains(directory);
@@ -199,6 +223,10 @@ class HiddenFiles {
   // program has made a change, whose time is the right one. Whether none was.
   void KeepTime(uint64_t ino, int64_t directory, absl::Time modified);
   std::optional<absl::Time> KeptTime(uint64_t ino) const;
+  // The nodeid of the directory whose time that is. Requires one.
+  int64_t DirectoryOfTime(uint64_t ino) const {
+    return times_.at(ino).directory;
+  }
   void DropTime(int64_t directory);
   void DropTimeOf(uint64_t ino) { times_.erase(ino); }
   // None is given back from the one to the other, while dcfs makes a change
@@ -237,6 +265,9 @@ class HiddenFiles {
   uint32_t connection_ = 0;
   SillyRenames silly_renames_;
   HiddenNameNotes::Before before_;
+  absl::btree_map<FileHandle, LateObject, ByHandle> late_;
+  // The nodeids of those with one, and LateObject::changed.
+  absl::btree_map<int64_t, bool> late_ids_;
   struct Suspected {
     absl::btree_set<int64_t> files;
     absl::btree_set<std::string> names;

@@ -184,6 +184,7 @@
 #include "dcfs/mountpoints.h"
 #include "dcfs/mounts_below.h"
 #include "dcfs/protocol_events.h"
+#include "dcfs/rename_plan.h"
 #include "dcfs/silly_renames.h"
 #include "dcfs/spinup_estimate.h"
 #include "dcfs/sql_statements.h"
@@ -3255,6 +3256,40 @@ class DirCacheFSTest : public ::testing::Test {
       pos += FUSE_DIRENT_ALIGN(FUSE_NAME_OFFSET_DIRENTPLUS + d.dirent.namelen);
     }
     return entries;
+  }
+
+  // The whole listing of `dir` through replies of `reply_size` bytes (each
+  // resuming at the last entry's offset), as the kernel reads it; returns
+  // the names without "." and "..".
+  std::vector<std::string> ListAll(InodeId dir, bool plus,
+                                   uint32_t reply_size = 4096) {
+    std::vector<std::string> names;
+    uint64_t off = 0;
+    while (true) {
+      struct fuse_read_in in = {};
+      in.offset = off;
+      in.size = reply_size;
+      std::string body;
+      AppendBytes(body, in);
+      Reply reply = Send(plus ? FUSE_READDIRPLUS : FUSE_READDIR,
+                         static_cast<uint64_t>(dir), body);
+      EXPECT_EQ(reply.error, 0);
+      if (reply.error != 0 || reply.payload.empty()) break;
+      const std::string &p = reply.payload;
+      size_t pos = 0;
+      while (pos < p.size()) {
+        const size_t at =
+            plus ? pos + offsetof(struct fuse_direntplus, dirent) : pos;
+        struct fuse_dirent d{};
+        ReadBytes(p, d, at);
+        std::string name = p.substr(at + FUSE_NAME_OFFSET, d.namelen);
+        if (name != "." && name != "..") names.push_back(std::move(name));
+        off = d.off;
+        pos += plus ? FUSE_DIRENT_ALIGN(FUSE_NAME_OFFSET_DIRENTPLUS + d.namelen)
+                    : FUSE_DIRENT_ALIGN(FUSE_NAME_OFFSET + d.namelen);
+      }
+    }
+    return names;
   }
 
   // The cached answer for (dir, name), and the backing inode number of the
@@ -11808,40 +11843,6 @@ const bool kLogInitialized = (absl::InitializeLog(), true);
 
 class ReaddirWorkTest : public DirCacheFSTest {
  protected:
-  // The whole listing of `dir` through replies of `reply_size` bytes (each
-  // resuming at the last entry's offset), as the kernel reads it; returns
-  // the names without "." and "..".
-  std::vector<std::string> ListAll(InodeId dir, bool plus,
-                                   uint32_t reply_size = 4096) {
-    std::vector<std::string> names;
-    uint64_t off = 0;
-    while (true) {
-      struct fuse_read_in in = {};
-      in.offset = off;
-      in.size = reply_size;
-      std::string body;
-      AppendBytes(body, in);
-      Reply reply = Send(plus ? FUSE_READDIRPLUS : FUSE_READDIR,
-                         static_cast<uint64_t>(dir), body);
-      EXPECT_EQ(reply.error, 0);
-      if (reply.error != 0 || reply.payload.empty()) break;
-      const std::string &p = reply.payload;
-      size_t pos = 0;
-      while (pos < p.size()) {
-        const size_t at =
-            plus ? pos + offsetof(struct fuse_direntplus, dirent) : pos;
-        struct fuse_dirent d{};
-        ReadBytes(p, d, at);
-        std::string name = p.substr(at + FUSE_NAME_OFFSET, d.namelen);
-        if (name != "." && name != "..") names.push_back(std::move(name));
-        off = d.off;
-        pos += plus ? FUSE_DIRENT_ALIGN(FUSE_NAME_OFFSET_DIRENTPLUS + d.namelen)
-                    : FUSE_DIRENT_ALIGN(FUSE_NAME_OFFSET + d.namelen);
-      }
-    }
-    return names;
-  }
-
   // Steps of one warm full listing of a directory of `n` entries.
   void WarmListingSteps(int n, bool plus, int64_t *steps) {
     EXPECT_THAT(BackingMkdirat(DirFd::Cwd(), Path("many"), 0755), IsOk());
@@ -20830,6 +20831,27 @@ TEST_F(DirCacheFSTest, ANameThatDoesNotComeBackIsNotToldToBeGone) {
   EXPECT_THAT(HiddenIn(source_), IsOkAndHolds(IsEmpty()));
 }
 
+// A time that dcfs gives a directory back is a change as a program's is: marked
+// before it is made, so that a start after a kill knows of it.
+TEST_F(DirCacheFSTest, ATimeIsPutBackOnceItsDirectoryIsMarked) {
+  Start();
+  HideRemovedFiles();
+  constexpr int64_t kLongAgo = 1'000'000'000;
+  hidden_->KeepTime(BackingIno("."), kRootInode,
+                    absl::FromUnixSeconds(kLongAgo));
+  AtBackingCall put("utimensat, statx", [&](int /*n*/) {
+    EXPECT_THAT(HasMutationMark(ctx_, kRootInode), IsOkAndHolds(true));
+    EXPECT_THAT(GetAttr(ctx_, kRootInode),
+                IsOkAndHolds(testing::Field(&CachedAttr::valid, false)));
+  });
+  observers_->Add(&put);
+  // (Its attributes are read once they are not known.)
+  ASSERT_THAT(MarkAttrsUnknown(ctx_, kRootInode), IsOk());
+  Getattr(kRootInode);
+  observers_->Remove(&put);
+  EXPECT_EQ(put.count(), 1);
+}
+
 // A call that failed, and of which the server did not say either at first what
 // it did: where it was done, the answer is EINTR, on which the kernel asks for
 // the names again, and the time kept for the directory is not put back.
@@ -21504,6 +21526,337 @@ TEST_F(LeftHiddenNamesTest, ACacheThatMissedRemovalsListsBeforeItRecords) {
               IsOkAndHolds(UnorderedElementsAre(".", "..")));
   Getattr(e);
   EXPECT_TRUE(IsKept(kRootInode, "e"));
+}
+
+// A run that was killed in a change of the directory "d", in a system call that
+// the NFS server has yet to do: it does it once the next run is there.
+class LateRequestTest : public LeftHiddenNamesTest {
+ protected:
+  void SetUp() override {
+    LeftHiddenNamesTest::SetUp();
+    ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+    WriteFile(Path("d/old"), "text");
+    WriteFile(Path("d/other"));
+    for (std::string_view name : {"linked", "moved", "exchanged"}) {
+      WriteFile(Path(name));
+    }
+    Start();
+    ASSERT_THAT(SetBootId(db_, "boot"), IsOk());
+    HideRemovedFiles();
+    ASSERT_THAT(hidden_->BeginRun("boot"), IsOk());
+    ASSERT_OK_AND_ASSIGN(d_, Id("d"));
+    ASSERT_THAT(List(d_, /*plus=*/true), IsOk());
+  }
+
+  // Killed in a rename of "old", and started again on `boot_id`.
+  void KillInTheRename(std::string_view boot_id = "boot") {
+    InodeId old = static_cast<InodeId>(Lookup(d_, "old").second.nodeid);
+    EndSession(se_);
+    se_ = nullptr;
+    // As a start leaves it (Start() is without one the first time).
+    ASSERT_THAT(SetCleanShutdown(db_, false), IsOk());
+    RenamePlan plan;
+    plan.changed.Add(d_);
+    plan.changed.Add(old);
+    ASSERT_THAT(BeginRename(ctx_, d_, "old", d_, "new", plan).status(), IsOk());
+    StartAgain(boot_id);
+  }
+  void StartAgain(std::string_view boot_id) {
+    ASSERT_THAT(StopAndStart(boot_id), IsOk());
+    ASSERT_NO_FATAL_FAILURE(Start(/*after_startup=*/true));
+  }
+  // (Without this the session ends in a kill.)
+  void StopCleanly() {
+    EndSession(se_);
+    se_ = nullptr;
+    ASSERT_THAT(FinishRun(ctx_), IsOk());
+  }
+  void DoTheRename() {
+    ASSERT_THAT(BackingRenameat2(DirFd::Cwd(), Path("d/old"), DirFd::Cwd(),
+                                 Path("d/new"), 0),
+                IsOk());
+  }
+  InodeId TopLevel(std::string_view name) {
+    return static_cast<InodeId>(Lookup(kRootInode, name).second.nodeid);
+  }
+  static constexpr InodeId kNoRow = 1 << 30;
+  // Room for one of the hidden names and for no other name with it.
+  static constexpr uint32_t kReplyOfOneName = 100;
+  static constexpr uint32_t kPlusReplyOfOneName = 300;
+
+  // Whether the kernel may keep what a LOOKUP of `name` in "d" says: that it
+  // is there (or not), and its attributes.
+  bool KernelKeeps(std::string_view name) {
+    struct fuse_entry_out entry = Lookup(d_, name).second;
+    return entry.entry_valid != 0 || entry.attr_valid != 0;
+  }
+
+  InodeId d_ = 0;
+};
+
+// After a second kill these are all that the run between has made there, too.
+TEST_F(LateRequestTest, TheLogNamesAFewAndCountsThem) {
+  constexpr absl::LogSeverity kWarning = absl::LogSeverity::kWarning;
+  constexpr int kNamed = 3;
+  AllLogCapture log;
+  KillInTheRename();
+  EXPECT_EQ(log.Count(kWarning, "caches nothing of 2 objects"), 1);
+  EXPECT_EQ(log.Count(kWarning, "/d, inode number"), 1);
+  EXPECT_EQ(log.Count(kWarning, "/d/old, inode number"), 1);
+  for (std::string_view name : {"a", "b", "c"}) {
+    ASSERT_EQ(Mkdir(d_, name).first.error, 0);
+  }
+  log.lines.clear();
+  KillInTheRename();
+  EXPECT_EQ(log.Count(kWarning, "caches nothing of 5 objects"), 1);
+  EXPECT_EQ(log.Count(kWarning, ", inode number"), kNamed) << log.Dump();
+}
+
+TEST_F(LateRequestTest, WhatItMayChangeIsAskedOfTheServerEachTime) {
+  KillInTheRename();
+  EXPECT_THAT(List(d_, /*plus=*/false),
+              IsOkAndHolds(UnorderedElementsAre(".", "..", "old", "other")));
+  EXPECT_FALSE(KernelKeeps("old"));
+  EXPECT_FALSE(KernelKeeps("new"));
+
+  DoTheRename();
+  EXPECT_EQ(Lookup(d_, "old").second.nodeid, 0u);
+  EXPECT_NE(Lookup(d_, "new").second.nodeid, 0u);
+  for (bool plus : {false, true}) {
+    EXPECT_THAT(List(d_, plus),
+                IsOkAndHolds(UnorderedElementsAre(".", "..", "new", "other")));
+  }
+}
+
+// Neither another kill on that boot nor a clean stop ends it.
+TEST_F(LateRequestTest, LaterRunsOfTheBootAskTheServerToo) {
+  KillInTheRename();
+  ASSERT_THAT(List(d_, /*plus=*/true), IsOk());
+  ASSERT_NO_FATAL_FAILURE(StartAgain("boot"));
+  ASSERT_NO_FATAL_FAILURE(StopCleanly());
+  ASSERT_NO_FATAL_FAILURE(StartAgain("boot"));
+  EXPECT_FALSE(KernelKeeps("old"));
+
+  DoTheRename();
+  EXPECT_EQ(Lookup(d_, "old").second.nodeid, 0u);
+  EXPECT_THAT(List(d_, /*plus=*/false),
+              IsOkAndHolds(UnorderedElementsAre(".", "..", "new", "other")));
+}
+
+// The server has done, or dropped, every request of a client that has booted
+// since (NfsFactsTest.ABootedClientWaitsForTheOldOnesCalls).
+TEST_F(LateRequestTest, ABootEndsIt) {
+  KillInTheRename("later boot");
+  EXPECT_TRUE(KernelKeeps("old"));
+  EXPECT_TRUE(KernelKeeps("new"));
+}
+
+// What the change makes is not known when it is killed: a file that is first
+// seen in the directory may be it, and its attributes are asked for each time.
+TEST_F(LateRequestTest, SoAreTheAttributesOfAFileFoundThere) {
+  KillInTheRename();
+  WriteFile(Path("d/made"));
+  constexpr uint32_t kPermissions = 07777;
+  auto mode = [&] {
+    return Lookup(d_, "made").second.attr.mode & kPermissions;
+  };
+  ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), Path("d/made"), 0600, 0), IsOk());
+  EXPECT_EQ(mode(), 0600u);
+  ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), Path("d/made"), 0640, 0), IsOk());
+  EXPECT_EQ(mode(), 0640u);
+  // In the next run too, which finds a row of it.
+  ASSERT_NO_FATAL_FAILURE(StopCleanly());
+  ASSERT_NO_FATAL_FAILURE(StartAgain("boot"));
+  EXPECT_EQ(mode(), 0640u);
+  ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), Path("d/made"), 0600, 0), IsOk());
+  EXPECT_EQ(mode(), 0600u);
+}
+
+// The request goes by names: what this run has put at one of them, it changes
+// too. (Here a change of the mode stands for the change that it makes.)
+TEST_F(LateRequestTest, SoAreThoseOfWhatThisRunPutsThere) {
+  KillInTheRename();
+  ASSERT_EQ(Mkdir(d_, "made").first.error, 0);
+  ASSERT_EQ(Link(TopLevel("linked"), d_, "link").error, 0);
+  TopLevel("moved");
+  ASSERT_EQ(Rename2(kRootInode, "moved", d_, "new", 0).error, 0);
+  TopLevel("exchanged");
+  ASSERT_EQ(
+      Rename2(d_, "other", kRootInode, "exchanged", RENAME_EXCHANGE).error, 0);
+  for (std::string_view name : {"made", "link", "new", "other"}) {
+    SCOPED_TRACE(name);
+    InodeId id = static_cast<InodeId>(Lookup(d_, name).second.nodeid);
+    for (mode_t mode : {0700U, 0750U}) {
+      ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), Path(absl::StrCat("d/", name)),
+                                  mode, 0),
+                  IsOk());
+      EXPECT_EQ(Getattr(id).second.mode & 07777, mode);
+    }
+  }
+}
+
+// What this run changes there itself is no exception.
+TEST_F(LateRequestTest, NorIsWhatThisRunChangesThereRecorded) {
+  KillInTheRename();
+  ASSERT_EQ(Chmod(d_, 0700).error, 0);
+  ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), Path("d"), 0750, 0), IsOk());
+  EXPECT_EQ(Getattr(d_).second.mode & 07777, 0750U);
+  ASSERT_EQ(Unlink(d_, "other").error, 0);
+  WriteFile(Path("d/other"));
+  EXPECT_NE(Lookup(d_, "other").second.nodeid, 0U);
+}
+
+// A rename into the directory takes the name's timeout with it
+// (FuseHandlesTest.ARenamedNameKeepsItsTimeout), so no name has one.
+TEST_F(LateRequestTest, NoNameThatMayMoveThereIsKept) {
+  KillInTheRename();
+  EXPECT_EQ(Lookup(kRootInode, "moved").second.entry_valid, 0u);
+  ASSERT_NO_FATAL_FAILURE(StartAgain("later boot"));
+  EXPECT_NE(Lookup(kRootInode, "moved").second.entry_valid, 0u);
+}
+
+// A listing of it takes as many replies as another's, with each name once, and
+// has no name of dcfs's own.
+TEST_F(LateRequestTest, ItsListingTakesManyReplies) {
+  constexpr int kFiles = 200;
+  std::vector<std::string> names = {"old", "other"};
+  for (int i = 0; i < kFiles; ++i) {
+    names.push_back(absl::StrCat("file", i));
+    WriteFile(Path(absl::StrCat("d/", names.back())));
+  }
+  InodeId other = static_cast<InodeId>(Lookup(d_, "other").second.nodeid);
+  ASSERT_EQ(Open(other, O_RDONLY).first.error, 0);
+  ASSERT_EQ(Unlink(d_, "other").error, 0);
+  std::erase(names, "other");
+  ASSERT_OK_AND_ASSIGN(std::vector<std::string> hidden, HiddenIn(Path("d")));
+  ASSERT_THAT(hidden, SizeIs(1));
+  // Of the same form, but made by another program.
+  names.push_back(hidden.front());
+  names.back().back() = names.back().back() == '0' ? '1' : '0';
+  WriteFile(Path(absl::StrCat("d/", names.back())));
+  KillInTheRename();
+  for (bool plus : {false, true}) {
+    EXPECT_THAT(ListAll(d_, plus), testing::UnorderedElementsAreArray(names));
+    // One name or two in each reply, and none in one that has a hidden name
+    // alone.
+    EXPECT_THAT(ListAll(d_, plus, plus ? kPlusReplyOfOneName : kReplyOfOneName),
+                testing::UnorderedElementsAreArray(names));
+  }
+}
+
+// The root may be such a directory, and is its own parent.
+TEST_F(LateRequestTest, TheRootIsListedAsItsOwnParent) {
+  ASSERT_THAT(MarkAttrsUnknown(ctx_, kRootInode), IsOk());
+  InodeId changed[] = {kRootInode};
+  ASSERT_THAT(NoteLateObjects(ctx_, *hidden_, changed), IsOk());
+  ASSERT_THAT(FindLateRows(ctx_, *hidden_), IsOk());
+  for (bool plus : {false, true}) {
+    ASSERT_OK_AND_ASSIGN(ListingPart part, ListPart(kRootInode, plus, 0));
+    ASSERT_EQ(part.names.size(), part.inos.size());
+    for (size_t i = 0; i < part.names.size(); ++i) {
+      if (part.names[i] != ".." && part.names[i] != ".") continue;
+      EXPECT_EQ(part.inos[i], BackingIno(".")) << part.names[i];
+    }
+  }
+}
+
+// What the killed run had recorded is not of its last change.
+TEST_F(LateRequestTest, WhatWasDoneBeforeIsKept) {
+  InodeId other = static_cast<InodeId>(Lookup(d_, "other").second.nodeid);
+  ASSERT_EQ(Chmod(other, 0600).error, 0);
+  KillInTheRename();
+  EXPECT_FALSE(hidden_->IsLate(other));
+  EXPECT_TRUE(hidden_->IsLate(d_));
+}
+
+// The notes are not the cache's: one that has no row of what they are about, as
+// a new one, asks each time too.
+TEST_F(LateRequestTest, ACacheThatHasNoRowOfItAsksToo) {
+  KillInTheRename();
+  for (std::string_view rows :
+       {"dentries", "dirty", "directories", "inodes WHERE id <> 1"}) {
+    ASSERT_THAT(db_.Exec(absl::StrCat("DELETE FROM ", rows)), IsOk());
+  }
+  ASSERT_NO_FATAL_FAILURE(StartAgain("boot"));
+  ASSERT_OK_AND_ASSIGN(d_, Id("d"));
+  EXPECT_FALSE(KernelKeeps("old"));
+  DoTheRename();
+  EXPECT_EQ(Lookup(d_, "old").second.nodeid, 0u);
+}
+
+// The change may be done by the time of the next start, here a removal.
+TEST_F(LateRequestTest, ItsObjectMayBeGone) {
+  ASSERT_THAT(BackingRenameat2(DirFd::Cwd(), Path("d/other"), DirFd::Cwd(),
+                               Path("d/old"), 0),
+              IsOk());
+  KillInTheRename();
+  EXPECT_THAT(List(d_, /*plus=*/false),
+              IsOkAndHolds(UnorderedElementsAre(".", "..", "old")));
+}
+
+// What it may change is read from the rows, and a start that cannot does not
+// serve.
+TEST_F(LateRequestTest, AMarkWhoseRowIsGoneIsOfNoLateObject) {
+  InodeId changed[] = {kNoRow, d_};
+  ASSERT_THAT(MarkAttrsUnknown(ctx_, d_), IsOk());
+  ASSERT_THAT(NoteLateObjects(ctx_, *hidden_, changed), IsOk());
+  EXPECT_THAT(hidden_->late(), SizeIs(1));
+}
+// The number may be of another object by now.
+TEST_F(LateRequestTest, AnObjectWithTheNumberAloneIsNotIt) {
+  ASSERT_OK_AND_ASSIGN(AttrAndHandle row, GetAttrAndHandle(ctx_, d_));
+  LateObject other_type = {.object = row.handle, .ino = row.attr.backing_ino};
+  ++other_type.object.handle_type;
+  LateObject other_bytes = {.object = row.handle, .ino = row.attr.backing_ino};
+  ++other_bytes.object.bytes.back();
+  ASSERT_THAT(hidden_->AddLate({{other_type, other_bytes}}), IsOk());
+  ASSERT_THAT(FindLateRows(ctx_, *hidden_), IsOk());
+  EXPECT_FALSE(hidden_->IsLate(d_));
+}
+TEST_F(LateRequestTest, RowsThatCannotBeReadEndTheStart) {
+  constexpr char kBreak[] = "ALTER TABLE inodes RENAME COLUMN handle TO taken";
+  constexpr char kMend[] = "ALTER TABLE inodes RENAME COLUMN taken TO handle";
+  InodeId changed[] = {d_};
+  ASSERT_THAT(ctx_.db.Exec(kBreak), IsOk());
+  EXPECT_THAT(NoteLateObjects(ctx_, *hidden_, changed), Not(IsOk()));
+  EXPECT_THAT(FindLateRows(ctx_, *hidden_), IsOk());
+  ASSERT_THAT(ctx_.db.Exec(kMend), IsOk());
+  ASSERT_THAT(MarkAttrsUnknown(ctx_, d_), IsOk());
+  ASSERT_THAT(NoteLateObjects(ctx_, *hidden_, changed), IsOk());
+  EXPECT_THAT(FindLateRows(ctx_, *hidden_), IsOk());
+  ASSERT_THAT(ctx_.db.Exec(kBreak), IsOk());
+  EXPECT_THAT(FindLateRows(ctx_, *hidden_), Not(IsOk()));
+  ASSERT_THAT(ctx_.db.Exec(kMend), IsOk());
+
+  ASSERT_OK_AND_ASSIGN(sqlite3::Connection empty,
+                       sqlite3::ConnectionFactory{.path = ":memory:"}.Open());
+  Context no_tables{.db = empty, .mounts = mounts_, .rng = bitgen_};
+  EXPECT_THAT(FindLateRows(no_tables, *hidden_), Not(IsOk()));
+}
+
+// What cannot be noted gets no name there. (Of a create it is known only once
+// it has been made.)
+TEST_F(LateRequestTest, WhatCannotBeNotedIsNotPutThere) {
+  KillInTheRename();
+  InodeId linked = TopLevel("linked");
+  TopLevel("moved");
+  TopLevel("exchanged");
+  EXPECT_THAT(NoteNamedInLateDirectory(ctx_, d_, kNoRow), Not(IsOk()));
+  ASSERT_OK_AND_ASSIGN(
+      sqlite3::Connection notes,
+      sqlite3::ConnectionFactory{.path = NamesDbPath()}.Open());
+  auto change_names = [&] {
+    return std::array{
+        Link(linked, d_, "link").error,
+        Rename2(kRootInode, "moved", d_, "new", 0).error,
+        Rename2(d_, "other", kRootInode, "exchanged", RENAME_EXCHANGE).error,
+    };
+  };
+  ASSERT_THAT(notes.Exec("ALTER TABLE late RENAME TO away"), IsOk());
+  EXPECT_THAT(change_names(), testing::Each(testing::Ne(0)));
+  EXPECT_EQ(Mkdir(d_, "made").first.error, -EEXIST);
+  ASSERT_THAT(notes.Exec("ALTER TABLE away RENAME TO late"), IsOk());
+  EXPECT_THAT(change_names(), testing::Each(0));
 }
 
 // A directory that is gone takes its note with it.
@@ -35652,6 +36005,30 @@ class FailedStatementAfter final : public ProtocolEvents {
   int failing_;
   std::optional<FailsAStatement> failure_;
 };
+
+// A name of dcfs's form is not listed if its file cannot be read, nor are the
+// names if the root's row cannot be.
+TEST_F(LateRequestTest, AFailureLeavesOutTheNameOrFailsTheListing) {
+  InodeId other = static_cast<InodeId>(Lookup(d_, "other").second.nodeid);
+  ASSERT_EQ(Open(other, O_RDONLY).first.error, 0);
+  ASSERT_EQ(Unlink(d_, "other").error, 0);
+  KillInTheRename();
+  FailedReadAfter read("lseek, getdents64", 1);
+  observers_->Add(&read);
+  EXPECT_THAT(List(d_, /*plus=*/false),
+              IsOkAndHolds(UnorderedElementsAre(".", "..", "old")));
+  observers_->Remove(&read);
+  EXPECT_GT(read.reads(), 0);
+
+  ASSERT_THAT(MarkAttrsUnknown(ctx_, kRootInode), IsOk());
+  InodeId changed[] = {kRootInode};
+  ASSERT_THAT(NoteLateObjects(ctx_, *hidden_, changed), IsOk());
+  ASSERT_THAT(FindLateRows(ctx_, *hidden_), IsOk());
+  FailedStatementAfter statement(ctx_.db, "lseek, getdents64", 1);
+  observers_->Add(&statement);
+  EXPECT_THAT(List(kRootInode, /*plus=*/false), Not(IsOk()));
+  observers_->Remove(&statement);
+}
 
 class FailedReadTest : public RenameAcrossTest {
  protected:

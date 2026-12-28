@@ -157,8 +157,9 @@ void CheckOthers(Context &ctx, bool same, bool stay) {
 // whose nodeid is made of it; an object that a removed record holds
 // (Context::removed); xfs's and btrfs's handles; what StartClean drops of an
 // earlier object of the nodeid; a call in an open transaction, as it is made;
-// and the rules for mountpoint names, without which it is one whether the
-// object was born here (Born::kHere).
+// an NFS source (Context::hidden_files), whose handles are noted; and the rules
+// for mountpoint names, without which it is one whether the object was born
+// here (Born::kHere).
 void Prove() {
   struct statx stx = StatxOf(kNow);
   FileHandle handle = Handle();

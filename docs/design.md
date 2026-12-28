@@ -940,6 +940,27 @@ before the client's writes are done, and those hold the file
 (`fs/nfs/nfs4file.c:nfs4_file_flush`, Linux v6.18). dcfs then lists the
 directory again until the name is gone.
 
+**What a killed run was changing** the server may still change after the next
+start (row F3155): a signal ends the wait of a system call on an NFS mount, not
+its request, and no request of the next run's tells of the change. dcfs makes
+one change at a time. So a start after a kill in the same boot notes the dirty
+rows whose attributes are unknown (`NoteLateObjects`), beside the key of the
+hidden names, where they outlive the cache. Of a noted object nothing is
+recorded (`IsNeverRecorded`), this run's own changes of it included, and the
+kernel keeps nothing: each use asks the client, whose cache the server's change
+attribute checks. An object that is found in a noted directory without a row, or
+that a run makes, links or moves there, is noted too: a create has a second
+request that sets its attributes, and a request goes by names, whatever has them
+by then. As a rename takes a name's timeout with it, the kernel gets no name
+with one while anything is noted.
+
+The notes end with the boot. The server gives a client machine that has booted
+no session while it does a request of the boot before
+(`NfsFactsTest.ABootedClientWaitsForTheOldOnesCalls`). It knows the machine by
+its hostname; and a cache that is deleted between a kill and the next start
+takes with it what that start would note. Both are limitations ([NFS as a
+source](nfs-source.md)). The model is `formal/late_requests.tla`.
+
 **`ESTALE`, outages and what the cache does.**
 
 - *Server restart, persistent handles*: nothing changes in the cache. On

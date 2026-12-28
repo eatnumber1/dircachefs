@@ -2410,6 +2410,9 @@ _SAME_GENERATION = "stored_gen == backing_gen || stored_gen == 0 || " + \
 
 _RETURNS_THE_OBJECT = """    return JudgeNewRow(ctx, result.id, stx);
   }));
+  if (ctx.hidden_files.has_value()) {
+    ctx.hidden_files->NoteHandle(result.id, handle);
+  }
   return result;
 """
 
@@ -2492,6 +2495,9 @@ _RETURNS_THE_OBJECT = """    return JudgeNewRow(ctx, result.id, stx);
                     _RETURNS_THE_OBJECT,
                     """    return JudgeNewRow(ctx, result.id, stx);
   }));
+  if (ctx.hidden_files.has_value()) {
+    ctx.hidden_files->NoteHandle(result.id, handle);
+  }
   RETURN_IF_ERROR(UpdateAttr(ctx, result.id, stx));
   return result;
 """,

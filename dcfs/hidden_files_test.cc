@@ -88,6 +88,41 @@ TEST(HiddenFilesTest, OpensOnlyWithNotesAndCounts) {
   EXPECT_THAT(open(std::move(unreadable), absl::OkStatus()), Not(IsOk()));
 }
 
+// What a killed run's last request may still change: by its handle, and by its
+// nodeid once one is known. A name that is first found in what the request
+// itself changes may be of its making, but not one in what was found so.
+TEST(HiddenFilesTest, KnowsWhatALateRequestMayChange) {
+  constexpr int64_t kChanged = 2;
+  constexpr int64_t kFound = 3;
+  constexpr int64_t kOther = 4;
+  LateObject changed = {
+      .object = {.handle_type = 1, .bytes = {0}}, .ino = 1, .changed = true};
+  LateObject found = {.object = {.handle_type = 1, .bytes = {1}}, .ino = 2};
+  std::string notes = absl::StrCat(testing::TempDir(), "/late_notes");
+  ASSERT_OK_AND_ASSIGN(HiddenFiles files, NewFiles(notes));
+  ASSERT_THAT(files.AddLate({{changed, found}}), IsOk());
+  ASSERT_OK_AND_ASSIGN(HiddenFiles next, NewFiles(notes));
+  ASSERT_THAT(next.BeginRun(std::nullopt), IsOk());
+  for (HiddenFiles *run : {&files, &next}) {
+    EXPECT_FALSE(run->IsLate(kChanged));
+    run->NoteHandle(kChanged, changed.object);
+    run->NoteHandle(kFound, found.object);
+    run->NoteHandle(kOther, {.handle_type = 1, .bytes = {2}});
+    EXPECT_TRUE(run->IsLate(kChanged));
+    EXPECT_TRUE(run->IsSuspect(kFound));
+    EXPECT_FALSE(run->IsLate(kOther));
+    EXPECT_TRUE(run->MayGetLateName(kChanged));
+    EXPECT_FALSE(run->MayGetLateName(kFound));
+    EXPECT_FALSE(run->MayGetLateName(kOther));
+    EXPECT_THAT(run->Marked(), ElementsAre(kChanged, kFound));
+  }
+  // A start that cannot read them does not serve.
+  ASSERT_OK_AND_ASSIGN(sqlite3::Connection db,
+                       sqlite3::ConnectionFactory{.path = notes}.Open());
+  ASSERT_THAT(db.Exec("UPDATE late SET handle_type = 1 << 40"), IsOk());
+  EXPECT_THAT(next.BeginRun(std::nullopt), Not(IsOk()));
+}
+
 // Each name counts once, for its own file, until it goes.
 TEST(HiddenFilesTest, KnowsTheNamesOfEachFile) {
   ASSERT_OK_AND_ASSIGN(HiddenFiles files, NewFiles());

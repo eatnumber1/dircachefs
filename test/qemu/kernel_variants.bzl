@@ -180,6 +180,10 @@ PUSH = {
         "NFS client: the return of delegations that the server's " +
         "shrinker recalls",
     ),
+    "//test/qemu:nfs_late_request_test": _both(
+        "NFS client: a call whose program was killed, which the server " +
+        "does later",
+    ),
     "//test/qemu:nfs_removal_test": _both(
         "NFS client: what the client keeps of an object after its " +
         "removal",
