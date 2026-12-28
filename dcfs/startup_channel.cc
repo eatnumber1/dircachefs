@@ -50,9 +50,11 @@ struct Received {
   std::string bytes;
   FileDescriptor mount;
 };
+// What one receive takes. Any size works: a longer report takes more receives.
+constexpr size_t kReceiveSize = 4096;
 absl::StatusOr<Received> ReadReport(const FileDescriptor &fd) {
   Received received;
-  std::array<char, 4096> buf{};
+  std::array<char, kReceiveSize> buf{};
   while (true) {
     ASSIGN_OR_RETURN(
         syscalls::ReceivedMessage message,

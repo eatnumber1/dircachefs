@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include <cstddef>
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -141,8 +142,9 @@ class QueryPlanTest : public ::testing::Test {
   void SetUp() override {
     ASSERT_OK_AND_ASSIGN(db_,
                          sqlite3::ConnectionFactory{.path = ":memory:"}.Open());
+    constexpr uint8_t kAnyByte = 0xAB;
     SourceIdentity source;
-    source.uuid.fill(0xAB);
+    source.uuid.fill(kAnyByte);
     ASSERT_THAT(Migrate(db_, RootIdentity{.source = source,
                                           .backing_ino = 2,
                                           .backing_gen = 0,

@@ -30,8 +30,9 @@ using ::testing::HasSubstr;
 // A new descriptor of the cache database `name`, in the guest's /tmp (each
 // guest boots empty).
 FileDescriptor OpenCache(const std::string &name) {
+  constexpr mode_t kFileMode = 0600;
   absl::StatusOr<FileDescriptor> fd =
-      syscalls::open(absl::StrCat("/tmp/", name), O_RDWR | O_CREAT, 0600);
+      syscalls::open(absl::StrCat("/tmp/", name), O_RDWR | O_CREAT, kFileMode);
   EXPECT_THAT(fd, IsOk());
   return fd.ok() ? *std::move(fd) : FileDescriptor();
 }

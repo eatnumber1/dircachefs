@@ -126,7 +126,6 @@ dcfs/backing_fault_test.cc|<file scope>|pointer_without_nullability|12
 dcfs/backing_fault_test.cc|FailThisSqliteCall|pointer_without_nullability|1
 dcfs/backing_fault_test.cc|GetFaultState|static_new_state|1
 dcfs/backing_fault_test.cc|SetUp|concurrency-mt-unsafe|1
-dcfs/backing_fault_test.cc|TEST_F|cppcoreguidelines-avoid-magic-numbers|2
 dcfs/backing_fault_test.cc|TextOf|pointer_without_nullability|1
 dcfs/backing_fault_test.cc|__wrap_getgroups|pointer_without_nullability|1
 dcfs/backing_fault_test.cc|__wrap_readlinkat|pointer_without_nullability|2
@@ -138,14 +137,11 @@ dcfs/backing_subvolume_fault_test.cc|<file scope>|pointer_without_nullability|2
 dcfs/backing_subvolume_fault_test.cc|WrapGet|pointer_without_nullability|1
 dcfs/backing_test.cc|<file scope>|pointer_without_nullability|3
 dcfs/backing_test.cc|DbPath|concurrency-mt-unsafe|1
-dcfs/backing_test.cc|SetUp|cppcoreguidelines-avoid-magic-numbers|2
 dcfs/backing_test.cc|TEST|capturing_mutating_lambda|1
 dcfs/backing_test.cc|TEST|const_local_value|1
 dcfs/backing_test.cc|TEST_F|bugprone-unchecked-optional-access|2
 dcfs/backing_test.cc|TEST_F|const_local_value|15
-dcfs/backing_test.cc|TEST_F|cppcoreguidelines-avoid-magic-numbers|12
 dcfs/backing_test.cc|TEST_F|misc-include-cleaner|1
-dcfs/backing_test.cc|WaitForNextTimestamp|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/backing_test.cc|__wrap_fstatfs64|pointer_without_nullability|1
 dcfs/backing_test.cc|__wrap_pread64|pointer_without_nullability|1
 dcfs/backing_test.cc|__wrap_read|pointer_without_nullability|1
@@ -156,17 +152,14 @@ dcfs/clone_source_test.cc|<file scope>|pointer_without_nullability|14
 dcfs/clone_source_test.cc|WrapMount|pointer_without_nullability|3
 dcfs/clone_source_test.cc|WrapReadlinkat|pointer_without_nullability|1
 dcfs/clone_source_test.cc|WrapThinMount|pointer_without_nullability|3
-dcfs/context.h|<file scope>|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/device_id_fault_test.cc|<file scope>|google-runtime-int|2
 dcfs/device_id_fault_test.cc|<file scope>|pointer_without_nullability|1
 dcfs/device_id_fault_test.cc|GetFaults|static_new_state|1
 dcfs/device_id_fault_test.cc|IdOf|pointer_without_nullability|1
 dcfs/device_id_fault_test.cc|TEST_F|concurrency-mt-unsafe|1
-dcfs/device_id_fault_test.cc|TEST_F|cppcoreguidelines-avoid-magic-numbers|4
 dcfs/device_id_fault_test.cc|__wrap_fstatfs64|pointer_without_nullability|1
 dcfs/device_id_fault_test.cc|__wrap_ioctl|google-runtime-int|1
 dcfs/device_id_test.cc|TEST|concurrency-mt-unsafe|2
-dcfs/device_id_test.cc|TEST|cppcoreguidelines-avoid-magic-numbers|34
 dcfs/dir_cache_fs.cc|<file scope>|modernize-deprecated-headers|1
 dcfs/dir_cache_fs.cc|DirCacheFS::Access|readability-convert-member-functions-to-static|1
 dcfs/dir_cache_fs.cc|DirCacheFS::CopyFileRange|const_local_value|2
@@ -308,11 +301,7 @@ dcfs/dir_cache_fs_test.cc|__wrap_process_vm_readv|pointer_without_nullability|2
 dcfs/dir_cache_fs_test.cc|__wrap_statx|pointer_without_nullability|2
 dcfs/dir_cache_fs_test.cc|class FakeInterrupts final : public Interrupts {|misc-include-cleaner|1
 dcfs/dir_cache_fs_test.cc|void|static_new_state|6
-dcfs/file_handle_test.cc|MakeArbitraryHandle|cppcoreguidelines-avoid-magic-numbers|18
 dcfs/file_handle_test.cc|SetUp|concurrency-mt-unsafe|1
-dcfs/file_handle_test.cc|TEST|cppcoreguidelines-avoid-magic-numbers|1
-dcfs/file_handle_test.cc|TEST_F|cppcoreguidelines-avoid-magic-numbers|1
-dcfs/fixed_string_test.cc|<file scope>|cppcoreguidelines-avoid-magic-numbers|2
 dcfs/fsck.cc|FsckMain|const_local_value|2
 dcfs/fsck.cc|FstabOptions|const_local_value|1
 dcfs/fsck.cc|FstabOptions|performance-no-automatic-move|1
@@ -324,22 +313,16 @@ dcfs/fsck_test.cc|<file scope>|pointer_without_nullability|2
 dcfs/fsck_test.cc|__wrap_unlinkat|pointer_without_nullability|1
 dcfs/fsck_test.cc|__wrap_waitpid|pointer_without_nullability|1
 dcfs/fuse_dispatch.cc|LogRequest|const_local_value|2
-dcfs/fsck_test.cc|Create|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/fsck_test.cc|Install|const_local_value|1
-dcfs/fsck_test.cc|Install|cppcoreguidelines-avoid-magic-numbers|2
 dcfs/fsck_test.cc|TEST|const_local_value|15
 dcfs/fsck_test.cc|TEST_F|const_local_value|7
-dcfs/fsck_test.cc|TEST_F|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/fsck_test.cc|TestFile|concurrency-mt-unsafe|1
-dcfs/fsck_test.cc|TestRoot|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/fuse_dispatch.cc|LogRequest|pointer_without_nullability|2
-dcfs/instance_lock_test.cc|OpenCache|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/instance_lock_test.cc|Acquire|status_without_builder|1
 dcfs/log_open_flags_test.cc|TEST|const_local_value|1
 dcfs/main.cc|<file scope>|pointer_without_nullability|1
 dcfs/main.cc|Main|const_local_value|3
 dcfs/main.cc|RaiseFileLimit|const_local_value|1
-dcfs/main.cc|ReadProcValue|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/main.cc|ReadProcValue|pointer_without_nullability|1
 dcfs/main.cc|RunDaemon|const_local_value|1
 dcfs/main.cc|RunDaemon|readability-function-cognitive-complexity|20
@@ -382,23 +365,17 @@ dcfs/metadata_cache.cc|UpsertInode|capturing_mutating_lambda|1
 dcfs/metadata_cache.cc|UpsertInode|const_local_value|1
 dcfs/metadata_cache.cc|XattrsComplete|capturing_mutating_lambda|1
 dcfs/metadata_cache.cc|SameAttrs|optional_ref_argument|2
-dcfs/metadata_cache.h|<file scope>|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/metadata_cache.h|<file scope>|pointer_without_nullability|4
 dcfs/metadata_cache.h|Mutation|pointer_without_nullability|1
 dcfs/metadata_cache_test.cc|CountVmInstructions|pointer_without_nullability|1
-dcfs/metadata_cache_test.cc|Make|cppcoreguidelines-avoid-magic-numbers|1
-dcfs/metadata_cache_test.cc|Stx|cppcoreguidelines-avoid-magic-numbers|10
 dcfs/metadata_cache_test.cc|TEST_F|capturing_mutating_lambda|10
 dcfs/metadata_cache_test.cc|TEST_F|const_local_value|29
-dcfs/metadata_cache_test.cc|TEST_F|cppcoreguidelines-avoid-magic-numbers|18
 dcfs/metadata_cache_test.cc|TEST_F|modernize-use-emplace|1
 dcfs/metadata_cache_test.cc|TEST_F|pointer_without_nullability|3
 dcfs/metadata_cache_test.cc|TEST_F|readability-isolate-declaration|1
 dcfs/metadata_cache_test.cc|TEST_F|status_uninitialized|1
 dcfs/metadata_cache_test.cc|TEST_F|status_without_builder|4
-dcfs/migrate_test.cc|TEST_F|cppcoreguidelines-avoid-magic-numbers|5
 dcfs/migrate_test.cc|TEST_F|pointer_without_nullability|1
-dcfs/migrate_test.cc|TestRoot|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/mount_context.cc|CheckContextCanApply|status_without_builder|1
 dcfs/mount_context.cc|ChooseContext|optional_ref_argument|1
 dcfs/mount_context.cc|ContextMountOption|status_without_builder|2
@@ -409,18 +386,15 @@ dcfs/mount_dcfs.cc|GenericFlagRequest|pointer_without_nullability|1
 dcfs/mount_dcfs.cc|RemountFlags|google-runtime-int|2
 dcfs/mount_dcfs.h|<file scope>|google-runtime-int|1
 dcfs/mount_dcfs_test.cc|TEST|bugprone-unchecked-optional-access|2
-dcfs/mount_dcfs_test.cc|TEST|cppcoreguidelines-avoid-magic-numbers|2
 dcfs/mount_dcfs_test.cc|TEST|google-runtime-int|2
 dcfs/mount_flags.cc|ApplyOne|status_without_builder|1
 dcfs/mounts_below.cc|HasRo|readability-use-anyofallof|1
 dcfs/mounts_below.cc|UnescapeMountinfoPath|cppcoreguidelines-avoid-magic-numbers|7
 dcfs/mounts_below.cc|UnescapeMountinfoPath|readability-math-missing-parentheses|2
 dcfs/mounts_below_test.cc|SetUp|concurrency-mt-unsafe|1
-dcfs/proc_status_test.cc|TEST|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/protocol_events.h|<file scope>|pointer_without_nullability|1
 dcfs/protocol_events.h|<file scope>|function_pointer|1
 dcfs/protocol_events.h|Scope|function_pointer|2
-dcfs/query_plan_test.cc|SetUp|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/remount.cc|RemountDcfs|google-runtime-int|1
 dcfs/smoke_test.cc|TEST|misc-use-internal-linkage|1
 dcfs/sqlite.cc|ApplyOpenPragmas|const_local_value|1
@@ -464,21 +438,15 @@ dcfs/sqlite_test.cc|TEST|capturing_mutating_lambda|4
 dcfs/sqlite_test.cc|TEST|const_local_value|1
 dcfs/sqlite_test.cc|TEST_F|bugprone-unchecked-optional-access|1
 dcfs/sqlite_test.cc|TEST_F|const_local_value|1
-dcfs/sqlite_test.cc|TEST_F|cppcoreguidelines-avoid-magic-numbers|2
 dcfs/sqlite_test.cc|TEST|status_uninitialized|4
 dcfs/sqlite_test.cc|TEST|status_without_builder|1
 dcfs/sqlite_test.cc|TEST_F|status_without_builder|4
 dcfs/sqlite_test.cc|TestTmpFile|concurrency-mt-unsafe|1
 dcfs/startup_channel.cc|DescribeWaitStatus|misc-include-cleaner|3
-dcfs/startup_channel.cc|ReadReport|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/startup_channel_fault_test.cc|<file scope>|pointer_without_nullability|1
-dcfs/startup_channel_fault_test.cc|RunWrapper|cppcoreguidelines-avoid-magic-numbers|2
 dcfs/startup_channel_fault_test.cc|RunWrapper|status_dropped|1
 dcfs/startup_channel_fault_test.cc|TEST|const_local_value|4
-dcfs/startup_channel_fault_test.cc|TEST|cppcoreguidelines-avoid-magic-numbers|2
 dcfs/startup_channel_fault_test.cc|__wrap_waitpid|pointer_without_nullability|1
-dcfs/startup_channel_test.cc|ReadAll|cppcoreguidelines-avoid-magic-numbers|1
-dcfs/startup_channel_test.cc|TEST|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/subprocess_test.cc|<file scope>|char_pointer_string|1
 dcfs/subprocess_test.cc|<file scope>|pointer_without_nullability|3
 dcfs/subprocess_test.cc|RunSh|const_local_value|1
@@ -650,10 +618,8 @@ dcfs/ubsan_runtime_test.cc|CallThroughDerived|pointer_without_nullability|1
 dcfs/ubsan_runtime_test.cc|Escape|pointer_without_nullability|1
 dcfs/ubsan_runtime_test.cc|LoadInt|pointer_without_nullability|1
 dcfs/umount_helper.cc|RunUmount|cppcoreguidelines-avoid-magic-numbers|1
-dcfs/umount_helper_test.cc|ForkHolder|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/umount_helper_test.cc|ForkHolder|status_dropped|1
 dcfs/umount_helper_test.cc|LockDir|concurrency-mt-unsafe|1
-dcfs/umount_helper_test.cc|TEST|cppcoreguidelines-avoid-magic-numbers|4
 test/qemu/combined_link.cc|CombinedLink::CombinedLink|pointer_without_nullability|1
 test/qemu/combined_link.cc|CombinedLink::Create|pointer_without_nullability|1
 test/qemu/combined_link.cc|CombinedLink::Create|status_without_builder|1
@@ -672,7 +638,6 @@ test/qemu/cost_cpu_stat.cc|Take|status_without_builder|1
 test/qemu/cost_cpu_stat.cc|ParseCpuStat|status_without_builder|1
 test/qemu/cost_line.cc|CostShardWordFromEnvironment|status_dropped|1
 test/qemu/cost_line.cc|DaemonCountsReport|status_dropped|1
-test/qemu/cost_line.h|<file scope>|cppcoreguidelines-avoid-magic-numbers|1
 test/qemu/cost_report.cc|<file scope>|cppcoreguidelines-use-enum-class|2
 test/qemu/cost_report.cc|main|pointer_without_nullability|1
 test/qemu/cov_collect.cc|ExtractProfiles|status_without_builder|2

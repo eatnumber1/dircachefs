@@ -16,6 +16,7 @@
 #include "bedrock/fd.h"
 #include "bedrock/syscalls.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
+#include "dcfs/exit_status.h"
 #include "dcfs/mount_dcfs.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -28,8 +29,10 @@ using ::testing::HasSubstr;
 
 // The wrapper's end of a channel: everything the reporter sent.
 std::string ReadAll(const FileDescriptor &fd) {
+  // What one read takes; a longer report takes more reads.
+  constexpr size_t kReadSize = 256;
   std::string bytes;
-  char buf[256];
+  char buf[kReadSize];
   while (true) {
     absl::StatusOr<size_t> n = BackingRead(fd, buf, sizeof(buf));
     if (!n.ok() || *n == 0) return bytes;
@@ -87,12 +90,12 @@ TEST(StartupReporterTest, FailureCarriesTheMessageAndExitStatus) {
   ASSERT_OK_AND_ASSIGN(auto pair,
                        syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0));
   StartupReporter reporter(std::move(pair.first));
-  reporter.Fail(NativeMountError(32, "mount: wrong fs type"));
+  reporter.Fail(NativeMountError(kMountExitFailure, "mount: wrong fs type"));
   EXPECT_FALSE(reporter.pending());
   EXPECT_THAT(reporter.Ready(AnyDescriptor()), IsOk());  // no-op
   StartupReport report = DecodeStartupReport(ReadAll(pair.second));
   EXPECT_FALSE(report.ready);
-  EXPECT_EQ(report.exit_status, 32);
+  EXPECT_EQ(report.exit_status, kMountExitFailure);
   EXPECT_THAT(report.message, HasSubstr("wrong fs type"));
 }
 

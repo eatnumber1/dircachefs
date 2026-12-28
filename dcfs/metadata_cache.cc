@@ -54,11 +54,6 @@ namespace {
 
 using sqlite3::Statement;
 
-// How many dentries ListDir reads per query. ListDir materializes each
-// batch before running callbacks so that no cursor is open while a callback
-// runs; this bounds the memory that costs.
-constexpr int64_t kListDirBatch = 64;
-
 // Every BLOB column in schema.sql is in a STRICT table, which rejects a
 // bound TEXT value outright, so byte strings must go through the
 // span<uint8_t> Bind() overload rather than the string_view one.

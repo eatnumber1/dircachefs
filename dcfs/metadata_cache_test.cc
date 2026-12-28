@@ -229,6 +229,19 @@ StatxTimeSet TimesOf(const struct statx &stx) {
           .ctime = TimeAt(stx.stx_ctime.tv_sec, stx.stx_ctime.tv_nsec)};
 }
 
+// What Stx's other fields hold at seed 0; that they differ is all that counts.
+constexpr uint32_t kStxLinks = 3;
+constexpr uint32_t kStxUid = 1000;
+constexpr uint32_t kStxGid = 2000;
+constexpr uint32_t kStxRdevMajor = 8;
+constexpr uint32_t kStxRdevMinor = 17;
+constexpr uint64_t kStxSize = uint64_t{1} << 40;
+constexpr uint64_t kStxBlocks = 4096;
+constexpr uint32_t kStxBlockSize = 512;
+// The birth time is before the epoch, by this and the inode number.
+constexpr int64_t kStxBtimeSeconds = -5;
+constexpr uint32_t kStxBtimeNanoseconds = 999'999'999;
+
 // A fabricated statx with a distinct value in every field Upsert/UpdateAttr
 // store, derived from `ino` and `seed` so tests can tell versions apart.
 struct statx Stx(uint64_t ino, mode_t mode, int64_t seed = 0) {
@@ -240,14 +253,14 @@ struct statx Stx(uint64_t ino, mode_t mode, int64_t seed = 0) {
   stx.stx_mask = STATX_BASIC_STATS | STATX_BTIME;
   stx.stx_ino = ino;
   stx.stx_mode = static_cast<uint16_t>(mode);  // type and permission bits fit.
-  stx.stx_nlink = 3 + seed32;
-  stx.stx_uid = 1000 + seed32;
-  stx.stx_gid = 2000 + seed32;
-  stx.stx_rdev_major = 8;
-  stx.stx_rdev_minor = 17 + seed32;
-  stx.stx_size = (uint64_t{1} << 40) + seed64;
-  stx.stx_blocks = 4096 + seed64;
-  stx.stx_blksize = 512;
+  stx.stx_nlink = kStxLinks + seed32;
+  stx.stx_uid = kStxUid + seed32;
+  stx.stx_gid = kStxGid + seed32;
+  stx.stx_rdev_major = kStxRdevMajor;
+  stx.stx_rdev_minor = kStxRdevMinor + seed32;
+  stx.stx_size = kStxSize + seed64;
+  stx.stx_blocks = kStxBlocks + seed64;
+  stx.stx_blksize = kStxBlockSize;
   stx.stx_atime = {.tv_sec = kStxAtimeSeconds + seed,
                    .tv_nsec = kStxAtimeNanoseconds,
                    .__reserved = 0};
@@ -259,8 +272,8 @@ struct statx Stx(uint64_t ino, mode_t mode, int64_t seed = 0) {
                    .__reserved = 0};
   // Not derived from `seed`: an object's birth time never changes, and
   // UpsertInode treats a different one as a different object.
-  stx.stx_btime = {.tv_sec = -5 - static_cast<int64_t>(ino),
-                   .tv_nsec = 999'999'999,
+  stx.stx_btime = {.tv_sec = kStxBtimeSeconds - static_cast<int64_t>(ino),
+                   .tv_nsec = kStxBtimeNanoseconds,
                    .__reserved = 0};
   return stx;
 }
@@ -355,8 +368,10 @@ class MetadataCacheTest : public ::testing::Test {
                 IsOk());
   }
 
+  static constexpr mode_t kFileMode = S_IFREG | 0644;
+
   // Creates a row for (ino, gen) with a handle derived from `ino`.
-  absl::StatusOr<UpsertResult> Make(uint64_t ino, mode_t mode = S_IFREG | 0644,
+  absl::StatusOr<UpsertResult> Make(uint64_t ino, mode_t mode = kFileMode,
                                     uint64_t gen = 0) {
     return UpsertInode(ctx_, Handle(absl::StrCat("h", ino)), Stx(ino, mode),
                        gen);
@@ -682,8 +697,10 @@ TEST_F(MetadataCacheTest, DifferentHandleOrBirthTimeIsANewObject) {
 
   // Same (device, ino, gen) and identical handle bytes, different birth
   // time.
-  struct statx reborn = Stx(30, S_IFLNK | 0777);
-  reborn.stx_btime.tv_sec += 1000;
+  constexpr uint64_t kIno = 30;
+  constexpr mode_t kForAll = 0777;
+  struct statx reborn = Stx(kIno, S_IFLNK | kForAll);
+  ++reborn.stx_btime.tv_sec;
   ASSERT_OK_AND_ASSIGN(UpsertResult by_btime,
                        UpsertInode(ctx_, Handle("h30-reborn"), reborn, 0));
   EXPECT_TRUE(by_btime.created);
@@ -743,7 +760,7 @@ TEST_F(MetadataCacheTest, NegativeEntries) {
               IsOkAndHolds(IsLookup(LookupResult::Kind::kUnknown)));
 
   // Names are byte strings, including embedded NULs.
-  std::string odd("a\0b\xff", 4);
+  std::string odd = {'a', '\0', 'b', '\xff'};
   ASSERT_THAT(LinkDentry(ctx_, kRootInode, odd, file.id), IsOk());
   EXPECT_THAT(CachedLookup(ctx_, kRootInode, odd),
               IsOkAndHolds(IsFoundAs(file.id)));
@@ -900,7 +917,9 @@ TEST_F(MetadataCacheTest, ListDirPagesWithCursor) {
 
   std::vector<std::string> seen;
   int64_t cursor = 0;
-  for (int page = 0; page < 5; ++page) {
+  // More than the three entries: a listing that does not end fails.
+  constexpr int kEnoughPages = 5;
+  for (int page = 0; page < kEnoughPages; ++page) {
     int calls = 0;
     ASSERT_THAT(ListDir(ctx_, kRootInode, cursor,
                         [&](std::string_view name, InodeId child,
@@ -2342,8 +2361,9 @@ TEST_F(MetadataCacheTest, RecoveryForgetsARefusalAndKeepsItsStub) {
 
 // Step 23.3: the access time a read open records (TouchAtime).
 TEST_F(MetadataCacheTest, TouchAtimeFollowsTheMountsRule) {
+  constexpr uint64_t kIno = 50;
   // Stx's times: atime ...001.111, mtime ...002.222, ctime ...003.333.
-  struct statx stx = Stx(50, S_IFREG | 0644);
+  struct statx stx = Stx(kIno, kFileMode);
   ASSERT_OK_AND_ASSIGN(UpsertResult r,
                        UpsertInode(ctx_, Handle("h50"), stx, 0));
   auto atime = [&]() -> int64_t {
@@ -2648,9 +2668,9 @@ TEST_F(MetadataCacheTest, ASubvolumeRowKeepsItsRootsDeviceSizeAndBlocks) {
       SetRefused(ctx_, dir, "mp", Stx(kSubvolumeRootIno, kMode, kSeed),
                  Sub(kTreeId)));
   ASSERT_OK_AND_ASSIGN(SubvolumeRow row, GetSubvolume(ctx_, mp));
-  EXPECT_EQ(row.attr.st.st_rdev, makedev(8, 17 + kSeed));
-  EXPECT_EQ(row.attr.st.st_size, (int64_t{1} << 40) + kSeed);
-  EXPECT_EQ(row.attr.st.st_blocks, 4096 + kSeed);
+  EXPECT_EQ(row.attr.st.st_rdev, makedev(kStxRdevMajor, kStxRdevMinor + kSeed));
+  EXPECT_EQ(row.attr.st.st_size, int64_t{kStxSize} + kSeed);
+  EXPECT_EQ(row.attr.st.st_blocks, int64_t{kStxBlocks} + kSeed);
 }
 
 // Review L5: the startup sweep after a crash deletes non-directory rows
@@ -2658,7 +2678,7 @@ TEST_F(MetadataCacheTest, ASubvolumeRowKeepsItsRootsDeviceSizeAndBlocks) {
 TEST_F(MetadataCacheTest, ForgetUnnamedRowsKeepsNamedLinkedAndDirectories) {
   auto make = [&](uint64_t ino, mode_t mode, int64_t nlink) {
     return UpsertInode(ctx_, Handle(absl::StrCat("u", ino)),
-                       Stx(ino, mode, nlink - 3), 0);
+                       Stx(ino, mode, nlink - int64_t{kStxLinks}), 0);
   };
   ASSERT_OK_AND_ASSIGN(UpsertResult unnamed, make(60, S_IFREG | 0644, 0));
   ASSERT_OK_AND_ASSIGN(UpsertResult named0, make(61, S_IFREG | 0644, 0));
@@ -2777,9 +2797,11 @@ TEST_F(MetadataCacheTest, APhase1WhoseForgetIsRefusedFails) {
 
 TEST_F(MetadataCacheTest, FuseGenerations) {
   EXPECT_THAT(GetGeneration(ctx_, kRootInode), IsOkAndHolds(0u));
+  constexpr uint64_t kFirst = 100;
+  constexpr uint64_t kDraws = 100;
   // Random, so 100 draws of 32 bits collide with probability ~1e-6.
   absl::flat_hash_set<uint32_t> gens;
-  for (uint64_t ino = 100; ino < 200; ++ino) {
+  for (uint64_t ino = kFirst; ino < kFirst + kDraws; ++ino) {
     ASSERT_OK_AND_ASSIGN(UpsertResult r, Make(ino));
     EXPECT_NE(r.fuse_gen, 0u);
     EXPECT_THAT(GetGeneration(ctx_, r.id), IsOkAndHolds(r.fuse_gen));
@@ -2826,35 +2848,39 @@ TEST_F(MetadataCacheTest, GetAttrRoundTripsEveryField) {
   EXPECT_EQ(root.fuse_gen, 0u);
   EXPECT_EQ(root.st.st_ino, kRootIno);
 
-  struct statx stx = Stx(77, S_IFCHR | 0600, 9);
+  constexpr uint64_t kIno = 77;
+  constexpr mode_t kMode = S_IFCHR | 0600;
+  constexpr int64_t kSeed = 9;
+  struct statx stx = Stx(kIno, kMode, kSeed);
   ASSERT_OK_AND_ASSIGN(UpsertResult r, UpsertInode(ctx_, Handle("h"), stx, 12));
   ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, r.id));
   EXPECT_TRUE(attr.valid);
   EXPECT_EQ(attr.fuse_gen, r.fuse_gen);
-  EXPECT_EQ(attr.backing_ino, 77u);
+  EXPECT_EQ(attr.backing_ino, kIno);
   EXPECT_EQ(attr.backing_gen, 12u);
   ASSERT_OK_AND_ASSIGN(struct stat replied, StatOf(attr));
   EXPECT_EQ(replied.st_dev, 0u);
-  EXPECT_EQ(attr.st.st_ino, 77u);
-  EXPECT_EQ(attr.st.st_mode, S_IFCHR | 0600);
+  EXPECT_EQ(attr.st.st_ino, kIno);
+  EXPECT_EQ(attr.st.st_mode, kMode);
   EXPECT_EQ(attr.st.st_nlink, stx.stx_nlink);
   EXPECT_EQ(attr.st.st_uid, stx.stx_uid);
   EXPECT_EQ(attr.st.st_gid, stx.stx_gid);
-  EXPECT_EQ(attr.st.st_rdev, makedev(8, 26));
+  EXPECT_EQ(attr.st.st_rdev, makedev(kStxRdevMajor, kStxRdevMinor + kSeed));
   EXPECT_EQ(static_cast<uint64_t>(attr.st.st_size), stx.stx_size);
   EXPECT_EQ(static_cast<uint64_t>(attr.st.st_blocks), stx.stx_blocks);
-  EXPECT_EQ(attr.st.st_blksize, 512);
+  EXPECT_EQ(attr.st.st_blksize, kStxBlockSize);
   EXPECT_THAT(attr.times, Optional(TimesOf(stx)));
-  EXPECT_THAT(attr.btime, Optional(Eq(TimeAt(-5 - 77, 999'999'999))));
+  EXPECT_THAT(attr.btime, Optional(Eq(TimeAt(kStxBtimeSeconds - int64_t{kIno},
+                                             kStxBtimeNanoseconds))));
 
   ASSERT_THAT(MarkAttrsUnknown(ctx_, r.id), IsOk());
   EXPECT_THAT(GetAttr(ctx_, r.id),
               IsOkAndHolds(::testing::Field(&CachedAttr::valid, false)));
-  ASSERT_THAT(UpdateAttr(ctx_, r.id, Stx(77, S_IFCHR | 0644, 1)), IsOk());
+  ASSERT_THAT(UpdateAttr(ctx_, r.id, Stx(kIno, S_IFCHR | 0644, 1)), IsOk());
   ASSERT_OK_AND_ASSIGN(attr, GetAttr(ctx_, r.id));
   EXPECT_TRUE(attr.valid);
   EXPECT_EQ(attr.st.st_mode, S_IFCHR | 0644);
-  EXPECT_EQ(attr.st.st_uid, 1001u);
+  EXPECT_EQ(attr.st.st_uid, kStxUid + 1);
 
   EXPECT_THAT(MarkAttrsUnknown(ctx_, 999),
               StatusIs(absl::StatusCode::kNotFound));
@@ -2868,9 +2894,10 @@ TEST_F(MetadataCacheTest, GetAttrRoundTripsEveryField) {
 // right order (a device node, whose two halves differ), and what the statx
 // does not carry kept.
 TEST_F(MetadataCacheTest, WithStatxTakesEachAttributeFromItsOwnField) {
+  constexpr uint64_t kIno = 41;
   CachedAttr old;
-  old.st.st_ino = 41;
-  old.backing_ino = 41;
+  old.st.st_ino = kIno;
+  old.backing_ino = kIno;
   const struct statx stx = Stx(77, S_IFBLK | 0640, 4);
   ReplyAttr reply = WithStatx(old, stx);
   EXPECT_THAT(reply.raw_times, Eq(std::nullopt));
@@ -2884,9 +2911,11 @@ TEST_F(MetadataCacheTest, WithStatxTakesEachAttributeFromItsOwnField) {
   EXPECT_EQ(attr.st.st_gid, 2004u);
   EXPECT_EQ(static_cast<uint64_t>(attr.st.st_size), stx.stx_size);
   EXPECT_EQ(static_cast<uint64_t>(attr.st.st_blocks), stx.stx_blocks);
-  EXPECT_EQ(attr.st.st_blksize, 512);
+  EXPECT_EQ(attr.st.st_blksize, kStxBlockSize);
   EXPECT_THAT(attr.times, Optional(TimesOf(stx)));
-  EXPECT_THAT(attr.btime, Optional(Eq(TimeAt(-5 - 77, 999'999'999))));
+  EXPECT_THAT(
+      attr.btime,
+      Optional(Eq(TimeAt(kStxBtimeSeconds - 77, kStxBtimeNanoseconds))));
   EXPECT_EQ(attr.st.st_ino, 41u) << "the statx does not carry the nodeid";
   EXPECT_EQ(attr.backing_ino, 41u);
 }
@@ -2961,7 +2990,7 @@ TEST_F(MetadataCacheTest, Handles) {
   EXPECT_THAT(GetHandle(ctx_, kRootInode),
               StatusIs(absl::StatusCode::kNotFound));
   EXPECT_THAT(GetHandle(ctx_, 999), StatusIs(absl::StatusCode::kNotFound));
-  std::string bytes("\x00\x01\xfe", 3);
+  std::string bytes = {'\x00', '\x01', '\xfe'};
   ASSERT_OK_AND_ASSIGN(UpsertResult r, UpsertInode(ctx_, Handle(bytes, 0x81),
                                                    Stx(60, S_IFREG), 0));
   EXPECT_THAT(GetHandle(ctx_, r.id), IsOkAndHolds(Handle(bytes, 0x81)));
@@ -3958,8 +3987,10 @@ TEST_F(MetadataCacheTest, ClearDirtyPutsBackTheKeptRowsInInodeOrder) {
 // at any moment between BeginSync (just before the syncfs) and ClearDirty,
 // or if it was added after BeginSync.
 TEST_F(MetadataCacheTest, ClearDirtyKeepsWhatChangedDuringTheSync) {
+  constexpr uint64_t kFirst = 30;
+  constexpr uint64_t kInodes = 7;  // The names below.
   std::vector<InodeId> ids;
-  for (uint64_t ino = 30; ino < 37; ++ino) {
+  for (uint64_t ino = kFirst; ino < kFirst + kInodes; ++ino) {
     ASSERT_OK_AND_ASSIGN(UpsertResult r, Make(ino));
     ids.push_back(r.id);
   }
