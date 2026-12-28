@@ -284,6 +284,9 @@ class SnapraidLayoutTest : public testing::Test {
     disk->never_held.insert(ignored);
     RETURN_IF_ERROR(StartDaemon(*disk, /*mountpoints=*/false));
     RETURN_IF_ERROR(Mkdir(disk->CachedIn(kSnapshotDirectory)));
+    // Lists the root, as anything does sooner or later: the first look at the
+    // ignored subvolume, and its line in the log, are of this run.
+    RETURN_IF_ERROR(ListDirectory(disk->cached).status());
     RETURN_IF_ERROR(StopDaemon(*disk));
     RETURN_IF_ERROR(StartDaemon(*disk, /*mountpoints=*/true));
     RETURN_IF_ERROR(Bind(*disk));

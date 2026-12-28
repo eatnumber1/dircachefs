@@ -348,8 +348,8 @@ Restart ==
 
 \* RecoverDirty, one transaction at normal durability: for a dirty
 \* D, make every dentry of it unknown, the row kept for its number (listing.tla,
-\* Recover), and mark its listing incomplete (epoch
-\* bump), mark its attributes unknown. As an image of what a recovery
+\* Recover), and mark its listing incomplete (epoch bump, if it was complete),
+\* mark its attributes unknown. As an image of what a recovery
 \* makes of a crash state it is also not dirty (the code keeps the dirty
 \* set until a sync point: Recover). (Recover
 \* below adds what it does to dentries pointing at dirty children.) (StartRun
@@ -362,7 +362,8 @@ RecoverD(d) ==
     THEN [d EXCEPT !.dent = [x \in Names |-> IF x \in ENames THEN d.dent[x]
                                             ELSE UnknownIfRow(d.dent[x])],
                    !.complete = FALSE,
-                   !.epoch = d.epoch + 1, !.attrValid = FALSE, !.attr = 0,
+                   !.epoch = d.epoch + (IF d.complete THEN 1 ELSE 0),
+                   !.attrValid = FALSE, !.attr = 0,
                    !.dirty = FALSE, !.fDent = "unknown"]
     ELSE d
 \* (Step 23.11: and every dentry pointing at a dirty F, its name in D,

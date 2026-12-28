@@ -20,6 +20,10 @@
 (*    program has F open when the stop asks, once, and closes it before    *)
 (*    the next start, which trusts the clean stop and reads F's inode for  *)
 (*    its late close. The stop waits for no program.                       *)
+(*  - spinup_lookup_apart, DirSpinOnce: a lookup in a directory that no    *)
+(*    program has listed reads its own name alone (russ, 2026-12-28: "No,  *)
+(*    read only what was asked"); the disk idles, and the listing after it *)
+(*    spins it up again.                                                   *)
 (***************************************************************************)
 EXTENDS spinup
 =============================================================================

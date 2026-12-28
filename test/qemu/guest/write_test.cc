@@ -343,10 +343,12 @@ class WriteTest : public ::testing::Test {
     }
   }
 
-  // The failed mkdir leaves the name known: its ".." is found with no read.
+  // The failed mkdir leaves the name known: its ".." is found with no read,
+  // and listed with none, as it was listed before.
   void MkdirTwice() const {
     ASSERT_THAT(Mkdir(Mnt("d1")), IsOk());
     ASSERT_THAT(Mkdir(Mnt("d1")), StatusIs(absl::StatusCode::kAlreadyExists));
+    ASSERT_THAT(ListDirectory(kMnt), IsOk());
     ASSERT_THAT(DropAll(), IsOk());
     ASSERT_OK_AND_ASSIGN(uint64_t before, CostCgroupReadRequests("vdb"));
     EXPECT_THAT(ListDirectory(Mnt("d1/..")), IsOk());

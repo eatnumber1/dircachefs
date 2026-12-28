@@ -388,9 +388,11 @@ class FaultRecoverTest : public FaultyDisksTest,
 
   // What dcfs answers from the backing filesystem, `outcome`, is the `truth` or
   // an error. The truth counts only if the disk was asked, or no failure was
-  // met. Returns whether it was an error.
+  // met, or `in_memory`: what is asked for may be in btrfs's memory
+  // (PinInodes). Returns whether it was an error.
   bool ExpectTruthOrError(std::string_view truth,
-                          absl::FunctionRef<std::string()> fill) const {
+                          absl::FunctionRef<std::string()> fill,
+                          bool in_memory = false) const {
     absl::StatusOr<uint64_t> before = SectorsRead();
     std::string outcome = fill();
     absl::StatusOr<uint64_t> after = SectorsRead();
@@ -401,14 +403,19 @@ class FaultRecoverTest : public FaultyDisksTest,
       EXPECT_THAT(outcome, IsAnError());
       return true;
     }
-    EXPECT_NE(before, after)
-        << truth << " came from memory: no failure was met";
+    if (!in_memory) {
+      EXPECT_NE(before, after)
+          << truth << " came from memory: no failure was met";
+    }
     return false;
   }
 
   void ExpectFillsFail() {
-    bool lookup =
-        ExpectTruthOrError("6", [] { return SizeOf(Served("/lookup/known")); });
+    // dcfs reads the one name alone. fault_recover_btrfs_unpinned_test has it
+    // fail.
+    bool lookup = ExpectTruthOrError(
+        "6", [] { return SizeOf(Served("/lookup/known")); },
+        /*in_memory=*/fstype_ == "btrfs" && pins_inodes_);
     readdir_failed_ =
         ExpectTruthOrError("a b", [] { return Names(Served("/readdir")); });
     if (GetParam() != Failure::kWrites) {

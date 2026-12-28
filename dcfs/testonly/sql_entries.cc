@@ -954,8 +954,8 @@ void ForgetMutated(SqlDb &db, const absl::btree_set<int64_t> &mutated) {
   }
   for (const SqlRow &row : SqlRowsOf(db, "directories")) {
     if (mutated.contains(row.Int("inode"))) {
+      row["epoch"] = row.Int("epoch") + row.Int("children_complete");
       row["children_complete"] = int64_t{0};
-      row["epoch"] = row.Int("epoch") + 1;
     }
   }
   ForgetNames(db, mutated);
