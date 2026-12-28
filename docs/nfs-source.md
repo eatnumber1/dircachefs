@@ -78,7 +78,12 @@ root squashed), and
 `/sys/module/nfs/parameters/nfs4_disable_idmapping` must be `Y`, which is the
 default. A mount keeps what that file said when it was made: after a change,
 unmount every mount of that export, those in containers too, and mount SOURCE
-again.
+again. The server must take numbers as well, as Linux's does unless
+`/sys/module/nfsd/parameters/nfs4_disable_idmapping` there says `N`: once it has
+refused one, the client sends names. dcfs looks at the mount when it starts, and
+refuses one that sends names. But it sees a server that refuses numbers only if
+it has refused one on this mount already. Else the first change of an owner
+finds it, and only the kernel's log says so ("does not accept raw uid/gids").
 
 ## Who gets in
 
@@ -187,6 +192,19 @@ request to the server. If the cache has no name for the file, as for one that an
 NFS client of dcfs opens by its handle after its directory was forgotten, dcfs
 opens it by handle too: then its removal ends it, and the program's next read
 may fail with `ESTALE`, as on the NFS mount after an open by handle.
+
+**An open that looks for the file's name can hold off Ctrl+C.** After dcfs was
+killed, or could not write its cache, names are missing in the cache. The first
+open of a file whose name is missing asks the server for the missing names until
+it finds the file's: a listing of each directory that has some, and a request
+for each name that the listing did not settle. Every other request to dcfs waits
+meanwhile. A signal that ends the program ends this before the next name, or
+after 16 names within a listing, and the open fails. One that the program
+handles, as Python and editors do with Ctrl+C, does not: the open first finds
+the name, as the program could lose the file without it. The request that dcfs
+is waiting for ends for no signal. If the server does not answer, a killed
+program too waits until it does, without limit, as with any request through
+dcfs; on the NFS mount itself a killed program ends at once.
 
 **A removed file that a program has by `O_PATH` alone** stays too, as on the NFS
 mount. A `linkat(2)` of such a descriptor back to a name, which the NFS mount

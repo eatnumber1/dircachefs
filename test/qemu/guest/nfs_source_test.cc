@@ -251,7 +251,7 @@ class NfsSourceTest : public Cthon04Test {
   // unit test has), of a client that sends the ids of users as numbers and
   // takes no delegations of directories: Linux 7.3's does until it is told not
   // to. Without /sys, here under an empty file system, it cannot know.
-  void ExpectTheDaemonToRefuse() const {
+  void ExpectTheDaemonToRefuse() {
     auto start = [this] { return StartTheDaemon(); };
     if (version_ == NfsClientVersion::kV3) {
       EXPECT_THAT(start(), StatusIs(testing::_, HasSubstr("with vers=3:")));
@@ -273,7 +273,13 @@ class NfsSourceTest : public Cthon04Test {
     ASSERT_THAT(ReadProcFile(kNumericIdsFile), IsOkAndHolds("Y\n"));
     ASSERT_THAT(WriteStringToFile(kNumericIdsFile, "N"), IsOk());
     EXPECT_THAT(start(), StatusIs(testing::_, HasSubstr("write Y")));
+    // A mount that was made then keeps it.
+    ASSERT_THAT(Unserve(kThisDisk), IsOk());
+    ASSERT_THAT(Serve(kThisDisk, "hard"), IsOk());
     ASSERT_THAT(WriteStringToFile(kNumericIdsFile, "Y"), IsOk());
+    EXPECT_THAT(start(), StatusIs(testing::_, HasSubstr("its mount sends")));
+    ASSERT_THAT(Unserve(kThisDisk), IsOk());
+    ASSERT_THAT(Serve(kThisDisk, "hard"), IsOk());
     EXPECT_THAT(start(),
                 StatusIs(testing::_, HasSubstr("SOURCE is on NFS, which dcfs "
                                                "does not support yet")));

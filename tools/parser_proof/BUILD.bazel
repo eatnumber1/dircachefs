@@ -402,6 +402,18 @@ call_proof(
             ".max_pages = max_pages ? uint16_t{32} : uint16_t{0},",
         ),
         (
+            "closes_passed_on_nfs",
+            "'out.max_background == (kept ? UINT16_MAX : 0)'",
+            "close_order == CloseOrder::kKept",
+            "close_order != CloseOrder::kKept",
+        ),
+        (
+            "reads_all_at_once_without_passthrough",
+            "'out.max_background == (kept ? UINT16_MAX : 0)'",
+            "passthrough && close_order == CloseOrder::kKept",
+            "close_order == CloseOrder::kKept",
+        ),
+        (
             "a_required_flag_that_is_not",
             "'choice.ok() == serves'",
             "if (!choice.grants.Grant(flag)) {",
@@ -418,6 +430,7 @@ call_proof(
         "choice.ok()",
         "!choice.ok()",
         "depth > 0",
+        "kept",
         "!max_pages",
     ],
     source = "//dcfs:fuse_init_policy_test.cc",
@@ -5396,6 +5409,7 @@ cc_library(
         "@bedrock//bedrock:credentials",
         "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock/proof:crucible",
+        "@fusewire//fusewire:caller",
         "@fusewire//fusewire:fuse_request",
     ],
     alwayslink = True,
@@ -5461,16 +5475,14 @@ XATTR_REQUEST_REPLACED = (LOG_STUBS + SMALL_TABLE_STUB +
      "sic_string_viewIcNS6_11char_traitsIcEEEESA_iN4absl12lts_2026081712op" +
      "tional_refIKNS2_14FileDescriptorEEE"),
     "_ZNK4dcfs11FuseRequest18CallerHasCapFsetidERKNS_7ProcDirE",
-    ("_ZNK4dcfs11FuseRequest28CallerIsShownWithoutAnywhereERKNS_7ProcDirE" +
-     "i"),
     ("_ZNK4dcfs11FuseRequest32CallerHasNamespacedCapFsetidOverERKNS_7ProcD" +
      "irEjj"),
-    ("_ZNK4dcfs11FuseRequest32CallerIsShownInAChownOfNobodyNewERKNS_7Proc" +
-     "DirE"),
     "_ZNK4dcfs11FuseRequest6CallerERKNS_7ProcDirE",
     "_ZNK4dcfs7sqlite310Connection13InTransactionEv",
     "_ZNK4dcfs8Mutation3IdsEv",
     "_ZNK4dcfs8Mutation4OwnsEl",
+    "_ZNK8fusewire6Caller22IsShownWithoutAnywhereERKN4dcfs7ProcDirEi",
+    "_ZNK8fusewire6Caller26IsShownInAChownOfNobodyNewERKN4dcfs7ProcDirE",
 ])
 
 XATTR_REQUEST_STUBS = [
@@ -5870,6 +5882,7 @@ cc_library(
         "@bedrock//bedrock:credentials",
         "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock/proof:crucible",
+        "@fusewire//fusewire:caller",
         "@fusewire//fusewire:fuse_request",
         "@fusewire//fusewire:fuse_wire",
         "@fusewire//fusewire:proc_dir",
@@ -5900,8 +5913,8 @@ SETATTR_REPLACED = XATTR_REQUEST_REPLACED + SETATTR_OWN_NOT_INLINED + [
     ("_ZN4dcfs9SetAttrFdERKN7bedrock11CredentialsERKNS0_14FileDescriptorER" +
      "KNS_10AttrUpdateEN4absl12lts_2026081711FunctionRefIFNS0_13Capability" +
      "SetEjjEEE"),
-    "_ZNK4dcfs11FuseRequest20CallerIsShownWithoutERKNS_7ProcDirEijj",
-    "_ZNK4dcfs11FuseRequest26CallerModeCapabilitiesOverERKNS_7ProcDirEjj",
+    "_ZNK8fusewire6Caller14IsShownWithoutERKN4dcfs7ProcDirEijj",
+    "_ZNK8fusewire6Caller20ModeCapabilitiesOverERKN4dcfs7ProcDirEjj",
 ]
 
 SETATTR_DEPS = [
@@ -14977,6 +14990,7 @@ cc_library(
         "@absl//absl/types:optional_ref",
         "@bedrock//bedrock:credentials",
         "@bedrock//bedrock:syscalls",
+        "@fusewire//fusewire:caller",
         "@fusewire//fusewire:fuse_request",
         "@fusewire//fusewire:fuse_wire",
         "@fusewire//fusewire:proc_dir",
@@ -15650,7 +15664,7 @@ ENTRY_STUBS = [
     "_ZN4dcfs8StatNodeERNS_7ContextEl",
     "_ZNK4dcfs10DirCacheFS14KernelMayWriteEl",
     OWNER_MAY_SHOW_OTHERWISE,
-    "_ZNK4dcfs11FuseRequest21CallerIsShownAProgramERKNS_7ProcDirE",
+    "_ZNK8fusewire6Caller15IsShownAProgramERKN4dcfs7ProcDirE",
 ]
 
 # What a proof of a request that answers with an entry has beside.
@@ -16639,6 +16653,8 @@ NAME_CALLS_REPLACED = [
     "11char_traitsIcEEEES0_S5_i",
     "_ZN7bedrock13BackingOpenatENS_5DirFdENSt3__117basic_string_viewIcNS1_" +
     "11char_traitsIcEEEEij",
+    "_ZN7bedrock14BackingFstatatENS_5DirFdENSt3__117basic_string_viewIcNS1" +
+    "_11char_traitsIcEEEEi",
     "_ZN7bedrock14BackingMkdiratENS_5DirFdENSt3__117basic_string_viewIcNS1" +
     "_11char_traitsIcEEEEj",
     "_ZN7bedrock14BackingMknodatENS_5DirFdENSt3__117basic_string_viewIcNS1" +
@@ -16879,31 +16895,81 @@ NAME_CALLS = {
             (
                 "another_descriptor",
                 "another-descriptor",
-                "    return BackingOpenat(parent_fd, name, flags | " +
-                "O_CREAT | no_other, mode);\n",
-                "    absl::StatusOr<FileDescriptor> made =\n" +
-                "        BackingOpenat(parent_fd, name, flags | " +
-                "O_CREAT | no_other, mode);\n" +
-                "    if (made.ok()) made = FileDescriptor();\n" +
-                "    return made;\n",
+                "  if (!may_find_another) return made;\n",
+                "  if (made.ok()) made = FileDescriptor();\n" +
+                "  if (!may_find_another) return made;\n",
+            ),
+            (
+                "never_looked",
+                "no-look",
+                "  if (!may_find_another) return made;\n",
+                "  if (!may_find_another || made.ok()) return made;\n",
+            ),
+            (
+                "looked_by_name_though_open",
+                "stat-by-name-though-open",
+                "made.ok() ? BackingFstat(*made)",
+                "made.ok() && flags < 0 ? BackingFstat(*made)",
+            ),
+            (
+                "left_open_at_a_fifo",
+                "left-open",
+                "  if (there.ok() && !S_ISREG(there->st_mode)) {\n",
+                "  if (there.ok() && !S_ISREG(there->st_mode)) {\n" +
+                "    alignas(FileDescriptor) static char " +
+                "kept[sizeof(FileDescriptor)];\n" +
+                "    if (made.ok()) new (kept) FileDescriptor(" +
+                "*std::move(made));\n",
+            ),
+            (
+                "an_append_refused",
+                "flags",
+                "(flags & O_DIRECT) == 0) flags &= ~O_APPEND;",
+                "(flags & O_DIRECT) == 0) flags &= ~0;",
+            ),
+            (
+                "an_append_accepted",
+                "flags",
+                "!may_find_another && (flags & O_DIRECT) == 0",
+                "!may_find_another",
             ),
             (
                 "a_symlink_followed",
                 "flags",
-                "times ? O_EXCL : O_NOFOLLOW;",
-                "times ? O_EXCL : 0;",
+                "? O_NOFOLLOW | O_NONBLOCK : O_DIRECT;",
+                "? O_NONBLOCK : O_DIRECT;",
+            ),
+            (
+                "a_wait_at_a_fifo",
+                "flags",
+                "? O_NOFOLLOW | O_NONBLOCK : O_DIRECT;",
+                "? O_NOFOLLOW : O_DIRECT;",
+            ),
+            (
+                "a_delegation_taken",
+                "flags",
+                "? O_NOFOLLOW | O_NONBLOCK : O_DIRECT;",
+                "? O_NOFOLLOW | O_NONBLOCK : 0;",
             ),
             (
                 "what_is_there_opened",
                 "flags",
-                "times ? O_EXCL : O_NOFOLLOW;",
-                "times ? 0 : O_NOFOLLOW;",
+                "  int how = O_EXCL;\n",
+                "  int how = 0;\n",
             ),
             (
                 "exclusive",
                 "flags",
-                "times ? O_EXCL : O_NOFOLLOW;",
-                "times ? O_EXCL : O_NOFOLLOW | O_EXCL;",
+                "? O_NOFOLLOW | O_NONBLOCK : O_DIRECT;",
+                "? O_NOFOLLOW | O_NONBLOCK | O_EXCL : O_DIRECT;",
+            ),
+            (
+                "a_fifo_answered",
+                "answer",
+                "!S_ISREG(there->st_mode)) {\n" +
+                "    return ErrnoToStatus(EEXIST, \"What is at the name",
+                "S_ISDIR(there->st_mode)) {\n" +
+                "    return ErrnoToStatus(EEXIST, \"What is at the name",
             ),
         ],
     ),
@@ -16925,11 +16991,12 @@ NAME_CALLS = {
         name = "name_call_" + name,
         src = "backing.cc",
         defines = ["CALL=" + call],
+        # (Last: its BackingFstat is another than io_stubs'.)
+        last = [":name_call_stubs"],
         not_inlined = ["_ZN4dcfs8OpenNodeERNS_7ContextEli"],
         plants = plants,
         replaced = NAME_CALLS_REPLACED,
         source = "proof_only/harness_name_call.cc",
-        stubs = [":name_call_stubs"],
         deps = [
             ":name_call_ghost",
             ":xattr_context",
@@ -17453,8 +17520,14 @@ OPEN_NODE_PLANTS = {
         (
             "the_lost_names_not_asked_for",
             "lost-names-not-asked-for",
-            "  AskForLostNames(ctx, id);\n",
+            "  RETURN_IF_ERROR(AskForLostNames(ctx, id));\n",
             "",
+        ),
+        (
+            "opened_though_the_caller_is_killed",
+            "opened-for-a-killed-caller",
+            "  RETURN_IF_ERROR(AskForLostNames(ctx, id));\n",
+            "  AskForLostNames(ctx, id).IgnoreError();\n",
         ),
     ],
 }

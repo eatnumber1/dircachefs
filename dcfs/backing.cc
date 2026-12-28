@@ -110,6 +110,7 @@
 #include "dcfs/written_files.h"
 #include "dcfs/xfs_generation.h"
 #include "fusewire/fuse_wire.h"
+#include "fusewire/interrupts.h"
 #include "fusewire/proc_dir.h"
 
 namespace dcfs {
@@ -1632,7 +1633,7 @@ absl::StatusOr<FileDescriptor> OpenNodeToServe(Context &ctx, InodeId id,
   if (!ctx.filesystem.removal_renames_held_files) {
     return OpenNodeBy(ctx, id, flags, OpenBy::kHandle);
   }
-  AskForLostNames(ctx, id);
+  RETURN_IF_ERROR(AskForLostNames(ctx, id));
   return OpenNodeBy(ctx, id, flags, OpenBy::kName);
 }
 
@@ -1658,6 +1659,8 @@ absl::Status AskForUnknownNamesOf(Context &ctx, InodeId dir, InodeId id) {
                      ListUnknownRows(ctx, dir, cursor, kNamesAtOnce));
     more = !names.empty();
     for (const UnknownRow &unknown : names) {
+      RETURN_IF_ERROR(
+          CheckInterrupted(ctx, InterruptionPoint("the next lost name")));
       cursor = unknown.cursor;
       ASSIGN_OR_RETURN(bool listed, ChildrenComplete(ctx, dir));
       if (!listed && std::exchange(tried_to_list, true)) {
@@ -1675,26 +1678,50 @@ absl::Status AskForUnknownNamesOf(Context &ctx, InodeId dir, InodeId id) {
   return absl::OkStatus();
 }
 
+// The interrupts of `all` by a signal that ends the program. Once there was
+// one, it stays: a listing that ended for it left names out.
+class DeadlyInterrupts final : public Interrupts {
+ public:
+  explicit DeadlyInterrupts(Interrupts &all) : all_(all) {}
+  bool Interrupted() override {
+    killed_ = killed_ || all_.Killed();
+    return killed_;
+  }
+
+ private:
+  Interrupts &all_;
+  bool killed_ = false;
+};
+
 }  // namespace
 
-void AskForLostNames(Context &ctx, InodeId id) {
+absl::Status AskForLostNames(Context &ctx, InodeId id) {
+  // A signal that the program outlives does not end a listing here: the name
+  // might be missed.
+  DeadlyInterrupts deadly(*ctx.interrupts);
+  Interrupts *interrupts = std::exchange(ctx.interrupts, &deadly);
+  absl::Cleanup restore = [&] { ctx.interrupts = interrupts; };
   InodeId dir = 0;
   while (!HasName(ctx, id)) {
+    RETURN_IF_ERROR(
+        CheckInterrupted(ctx, InterruptionPoint("the next lost name")));
     absl::StatusOr<std::optional<InodeId>> next =
         NextWithUnknownNames(ctx, dir);
     absl::Status asked = next.status();
     if (next.ok()) {
-      if (!next->has_value()) return;
+      if (!next->has_value()) break;
       dir = **next;
       if (IsNeverRecorded(ctx, dir)) continue;
       asked = AskForUnknownNamesOf(ctx, dir, id);
     }
+    if (CarriedErrno(asked) == EINTR) return asked;
     if (!asked.ok()) {
       LOG_EVERY_N_SEC(WARNING, 60)
           << "could not read which names are lost: " << asked;
-      return;
+      break;
     }
   }
+  return absl::OkStatus();
 }
 
 namespace {
@@ -4456,12 +4483,30 @@ absl::StatusOr<FileDescriptor> CreateAt(Context &ctx, const Credentials &caller,
                                         const FileDescriptor &parent_fd,
                                         std::string_view name, int flags,
                                         mode_t mode) {
+  int how = O_EXCL;
+  bool may_find_another = false;
+  if (!ctx.filesystem.exclusive_create_keeps_times) {
+    may_find_another = (flags & O_EXCL) == 0;
+    how = may_find_another ? O_NOFOLLOW | O_NONBLOCK : O_DIRECT;
+    // The client refuses O_DIRECT beside O_APPEND, which it may do only where
+    // the program has asked for both.
+    if (!may_find_another && (flags & O_DIRECT) == 0) flags &= ~O_APPEND;
+  }
   BackingCall(ctx, "openat O_CREAT");
-  int no_other =
-      ctx.filesystem.exclusive_create_keeps_times ? O_EXCL : O_NOFOLLOW;
-  return AsCaller(caller, [&] {
-    return BackingOpenat(parent_fd, name, flags | O_CREAT | no_other, mode);
+  absl::StatusOr<FileDescriptor> made = AsCaller(caller, [&] {
+    return BackingOpenat(parent_fd, name, flags | O_CREAT | how, mode);
   });
+  if (!may_find_another) return made;
+  // The open of what is no regular file succeeds (a FIFO), or fails in many
+  // ways: EISDIR, ELOOP, ENXIO, and EIO where the server says that it is none.
+  BackingCall(ctx, "fstatat");
+  absl::StatusOr<struct stat> there =
+      made.ok() ? BackingFstat(*made)
+                : BackingFstatat(parent_fd, name, AT_SYMLINK_NOFOLLOW);
+  if (there.ok() && !S_ISREG(there->st_mode)) {
+    return ErrnoToStatus(EEXIST, "What is at the name to create is no file");
+  }
+  return made;
 }
 
 absl::StatusOr<FileDescriptor> OpenFileAt(Context &ctx,

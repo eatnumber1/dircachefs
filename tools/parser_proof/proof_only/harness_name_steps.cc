@@ -178,6 +178,14 @@ void SetUp(const NameTree &tree, NamedKind made) {
 // (As in io_stubs.cc, AnyErrno.)
 constexpr int32_t kMaxErrno = 4095;
 
+// The flags that dcfs's CreateAt adds. (It leaves out O_APPEND beside O_DIRECT,
+// which KernelCreateAt does not read.)
+uint32_t AddedTo(bool exclusive) {
+  if (exclusive) return O_EXCL;
+  if ((g_names.flags & O_EXCL) != 0) return O_DIRECT;
+  return O_NOFOLLOW | O_NONBLOCK;
+}
+
 int64_t OfTheStandIn(NameTree &tree, NamedKind made, bool exclusive) {
   auto refusal = static_cast<int32_t>(Any32("refusal"));
   Assume(refusal <= 0 && refusal >= -kMaxErrno);
@@ -189,9 +197,8 @@ int64_t OfTheStandIn(NameTree &tree, NamedKind made, bool exclusive) {
     case Call::kMake:
       return KernelMakeAt(tree, 0, made, refusal);
     case Call::kCreate:
-      // (With the flag that dcfs's CreateAt adds.)
-      return KernelCreateAt(
-          tree, 0, g_names.flags | (exclusive ? O_EXCL : O_NOFOLLOW), refusal);
+      return KernelCreateAt(tree, 0, g_names.flags | AddedTo(exclusive),
+                            refusal);
   }
   __builtin_unreachable();
 }

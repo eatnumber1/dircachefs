@@ -124,7 +124,8 @@ absl::StatusOr<uint64_t> SourceMountId(const HeldSourceMount &source);
 // which the clone dcfs reads through would not make it
 // (kernel_facts_clone_test.cc, C5). Its mount is in this process's
 // mountinfo and the clone's is not (C3), so only it may be read there: by
-// ForcedReadOnly and BackingStackDepth; and SourceMountId reads its mount.
+// ForcedReadOnly and BackingStackDepth; SourceMountId reads its mount, and
+// ReadMountStats (clone_source.h) finds it again by its path.
 class HeldSourceMount {
  public:
   explicit HeldSourceMount(FileDescriptor fd) : fd_(std::move(fd)) {}
@@ -132,6 +133,8 @@ class HeldSourceMount {
  private:
   friend absl::StatusOr<bool> ForcedReadOnly(const HeldSourceMount &source);
   friend absl::StatusOr<std::string> SuperblockOptions(
+      const HeldSourceMount &source);
+  friend absl::StatusOr<std::string> ReadMountStats(
       const HeldSourceMount &source);
   friend absl::StatusOr<StackDepth> BackingStackDepth(
       const HeldSourceMount &source);

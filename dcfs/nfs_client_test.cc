@@ -7,7 +7,9 @@
 
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
+#include "absl/strings/str_cat.h"
 #include "bedrock/status.h"
+#include "dcfs/testonly/mount_stats_text.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -88,6 +90,41 @@ TEST(RefuseIdsByName, NumbersAreTakenAndNamesRefused) {
   EXPECT_THAT(RefuseIdsByName(ErrnoToStatus(ENOENT, "open(the file)")),
               StatusIs(absl::StatusCode::kFailedPrecondition,
                        HasSubstr("cannot be read (")));
+}
+
+std::string MountStatsWithCaps(std::string_view caps) {
+  return absl::StrCat(
+      "device tmpfs mounted on / with fstype tmpfs\n"
+      "device server:/ mounted on /nfs with fstype nfs4 statvers=1.1\n"
+      "\topts:\trw,vers=4.2,hard,proto=tcp\n\tcaps:\t",
+      caps, "\n\tsec:\tflavor=1,pseudoflavor=1\n");
+}
+
+// The one bit of the caps decides, whatever else the mount can do.
+TEST(RefuseMountWithIdsByName, NumbersAreTakenAndNamesRefused) {
+  for (std::string_view caps : {"caps=0x3ffbffff,wtmult=512", "caps=0x8000"}) {
+    EXPECT_THAT(RefuseMountWithIdsByName(MountStatsWithCaps(caps)), IsOk());
+  }
+  for (std::string_view caps : {"caps=0x3ffb7fff,wtmult=512", "caps=0x0"}) {
+    EXPECT_THAT(RefuseMountWithIdsByName(MountStatsWithCaps(caps)),
+                StatusIs(absl::StatusCode::kFailedPrecondition,
+                         AllOf(HasSubstr("its mount sends users' names"),
+                               HasSubstr("unmount every mount"))))
+        << caps;
+  }
+}
+
+TEST(RefuseMountWithIdsByName, WhatDoesNotSayIsRefused) {
+  for (std::string_view caps : {"", "caps=", "caps=all", "0x8000"}) {
+    EXPECT_THAT(RefuseMountWithIdsByName(MountStatsWithCaps(caps)),
+                StatusIs(absl::StatusCode::kFailedPrecondition,
+                         HasSubstr("shows what the mount can do as: ")))
+        << caps;
+  }
+  EXPECT_THAT(RefuseMountWithIdsByName(MountStatsText(0)),
+              StatusIs(absl::StatusCode::kNotFound));
+  EXPECT_THAT(RefuseMountWithIdsByName(absl::UnavailableError("no text")),
+              StatusIs(absl::StatusCode::kUnavailable));
 }
 
 TEST(RefuseSquashedRoot, OnlyEaccesTellsOne) {

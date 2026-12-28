@@ -3416,9 +3416,9 @@ class DirCacheFSTest : public ::testing::Test {
     auto session = std::make_unique<TestSession>();
     session->device = *std::move(device);
     session->source = std::make_unique<QueueSource>(session->device);
-    session->loop =
-        std::make_unique<SessionLoop>(*session->source, ctx_.request_unique,
-                                      capture_sink_, handler, termination_);
+    session->loop = std::make_unique<SessionLoop>(
+        *session->source, ctx_.request_unique, capture_sink_, handler,
+        termination_, ProcDir());
     sessions_.push_back(std::move(session));
     return sessions_.back().get();
   }
@@ -9165,6 +9165,28 @@ TEST_F(DirCacheFSTest, ACreateWithoutExclusionOpensTheFileButNoSymlink) {
   EXPECT_EQ(Lookup(kRootInode, "file").second.nodeid,
             static_cast<uint64_t>(made.id));
   EXPECT_EQ(Release(made.id, made.fh).error, 0);
+}
+
+// Nor anything else: a FIFO, at which it does not wait, is the program's to
+// open, and an error of the open is not the program's where something is there.
+TEST_F(DirCacheFSTest, ACreateWithoutExclusionOpensNoSpecialFile) {
+  Start();
+  ctx_.filesystem.exclusive_create_keeps_times = false;
+  for (mode_t type : {mode_t{S_IFSOCK}, mode_t{S_IFDIR}, mode_t{S_IFIFO}}) {
+    for (int access : {O_RDWR, O_RDONLY, O_WRONLY}) {
+      std::string name = absl::StrCat(type, "_", access);
+      SCOPED_TRACE(name);
+      if (type == S_IFDIR) {
+        ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path(name), 0755), IsOk());
+      } else {
+        ASSERT_THAT(BackingMknodat(DirFd::Cwd(), Path(name), type | 0644, 0),
+                    IsOk());
+      }
+      EXPECT_EQ(Create(kRootInode, name, access | O_CREAT).reply.error,
+                -ESTALE);
+      EXPECT_EQ(Lookup(kRootInode, name).second.attr.mode & S_IFMT, type);
+    }
+  }
 }
 
 // Of a FIFO made at the name behind dcfs, a CREATE does not wait for the other
@@ -20152,11 +20174,11 @@ TEST_F(DirCacheFSTest, LostNamesThatCannotBeReadAreNotAskedFor) {
              "ALTER TABLE taken RENAME TO directories"}})) {
     SCOPED_TRACE(damage);
     ASSERT_THAT(ctx_.db.Exec(damage), IsOk());
-    AskForLostNames(ctx_, file);
+    EXPECT_THAT(AskForLostNames(ctx_, file), IsOk());
     ASSERT_THAT(ctx_.db.Exec(repair), IsOk());
     EXPECT_EQ(Cached(kRootInode, "f").first, LookupResult::Kind::kUnknown);
   }
-  AskForLostNames(ctx_, file);
+  EXPECT_THAT(AskForLostNames(ctx_, file), IsOk());
   EXPECT_EQ(Cached(kRootInode, "f").first, LookupResult::Kind::kFound);
 }
 
@@ -31569,8 +31591,10 @@ class FakeInterrupts final : public Interrupts {
     ++checkpoints;
     return at != 0 && checkpoints >= at;
   }
+  bool Killed() override { return deadly && Interrupted(); }
   int at = 0;
   int checkpoints = 0;
+  bool deadly = false;
 };
 
 // Nor does one whose directory of the client's name is a boundary.
@@ -31676,6 +31700,69 @@ TEST_F(DirCacheFSTest, AnInterruptedChangeOfARemovedFileIsMade) {
   EXPECT_EQ(Ioctl(f, FS_IOC_SETFLAGS, set, 0).error, 0);
   EXPECT_EQ(Release(f, out_fh).error, 0);
   EXPECT_EQ(Release(src, in_fh).error, 0);
+  ctx_.interrupts = &NoInterrupts();
+}
+
+// An open on NFS that asks for the names that the cache lost finds the file's,
+// wherever a signal comes: a file that is opened by none is lost to the program
+// if it is removed.
+TEST_F(DirCacheFSTest, AnInterruptedOpenFindsTheLostNameAllTheSame) {
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  std::vector<std::string> names;
+  for (size_t i = 0; i < 2 * kProbesPerInterruptionPoint; ++i) {
+    names.push_back(absl::StrCat("f", i));
+    WriteFile(Path(absl::StrCat("d/", names.back())));
+  }
+  Start();
+  HideRemovedFiles();
+  ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
+  InodeId file = static_cast<InodeId>(Lookup(d, names.back()).second.nodeid);
+  FakeInterrupts interrupts;
+  ctx_.interrupts = &interrupts;
+  do {
+    SCOPED_TRACE(++interrupts.at);
+    interrupts.checkpoints = 0;
+    ASSERT_THAT(MarkUnknown(ctx_, d, names), IsOk());
+    ASSERT_THAT(MarkDirComplete(ctx_, d, false), IsOk());
+    auto [opened, fh] = Open(file, O_RDONLY);
+    EXPECT_EQ(opened.error, 0);
+    EXPECT_THAT(PresentName(ctx_, file), IsOkAndHolds(Ne(std::nullopt)));
+    EXPECT_EQ(Release(file, fh).error, 0);
+  } while (interrupts.checkpoints >= interrupts.at);
+
+  // But for a program that the signal ends the open fails, wherever that comes,
+  // and records nothing that it did not read. The program may live on after all
+  // (its tracer drops the signal): asked again, the open finds the name.
+  interrupts.deadly = true;
+  interrupts.at = 1;
+  while (true) {
+    SCOPED_TRACE(interrupts.at);
+    interrupts.checkpoints = 0;
+    ASSERT_THAT(MarkUnknown(ctx_, d, names), IsOk());
+    ASSERT_THAT(MarkDirComplete(ctx_, d, false), IsOk());
+    auto [opened, fh] = Open(file, O_RDONLY);
+    if (interrupts.checkpoints < interrupts.at) {
+      EXPECT_EQ(opened.error, 0);
+      EXPECT_EQ(Release(file, fh).error, 0);
+      break;
+    }
+    ++interrupts.at;
+    EXPECT_EQ(opened.error, -EINTR);
+    EXPECT_THAT(PresentName(ctx_, file),
+                IsOkAndHolds(::testing::Eq(std::nullopt)));
+    // Nor in a listing that says it is complete: a name that it left out would
+    // count as absent.
+    for (const std::string &name : names) {
+      EXPECT_NE(Cached(d, name).first, LookupResult::Kind::kNegative) << name;
+    }
+    ctx_.interrupts = &NoInterrupts();
+    auto [again, again_fh] = Open(file, O_RDONLY);
+    EXPECT_EQ(again.error, 0);
+    EXPECT_THAT(PresentName(ctx_, file), IsOkAndHolds(Ne(std::nullopt)));
+    EXPECT_EQ(Release(file, again_fh).error, 0);
+    ctx_.interrupts = &interrupts;
+  }
+  EXPECT_GT(interrupts.at, 3);
   ctx_.interrupts = &NoInterrupts();
 }
 
@@ -34215,19 +34302,21 @@ TEST_F(DirCacheFSTest, TheInitReplyIsTheEncodedChoiceForEachRecordedOffer) {
     uint32_t declared = 0;
   };
   // The kernel may keep a symlink's target only where no read of it moves an
-  // access time.
+  // access time, and keeps the order of closes on NFS alone.
   struct Rule {
     AtimePolicy atime = AtimePolicy::kRelative;
     SymlinkRereads rereads = SymlinkRereads::kDcfs;
     // A source without ACLs has the kernel check none.
     std::vector<std::string> unsupported_xattrs = {};
     PosixAcls acls = PosixAcls::kKernel;
+    CloseOrder close_order = CloseOrder::kMayBePassed;
   };
   std::array rules = {
       Rule{}, Rule{.atime = AtimePolicy::kStrict},
       Rule{.atime = AtimePolicy::kNever, .rereads = SymlinkRereads::kKernel},
       Rule{.unsupported_xattrs = {"system.posix_acl_access"},
-           .acls = PosixAcls::kNobody}};
+           .acls = PosixAcls::kNobody},
+      Rule{.close_order = CloseOrder::kKept}};
   auto check = [&](const InitCase &c, const Rule &rule) {
     for (const Depth &depth :
          {Depth{.backing = {.at_least =
@@ -34242,6 +34331,8 @@ TEST_F(DirCacheFSTest, TheInitReplyIsTheEncodedChoiceForEachRecordedOffer) {
       Context ctx{.db = db_, .mounts = mounts, .rng = bitgen_};
       ctx.atime = rule.atime;
       ctx.unsupported_xattrs = rule.unsupported_xattrs;
+      ctx.filesystem.removal_renames_held_files =
+          rule.close_order == CloseOrder::kKept;
       DirCacheFS::Options options = options_;
       options.backing_stack_depth = depth.backing;
       DirCacheFS other(ctx, options, absl::InfinitePast());
@@ -34255,7 +34346,7 @@ TEST_F(DirCacheFSTest, TheInitReplyIsTheEncodedChoiceForEachRecordedOffer) {
           InitChoice choice,
           ChooseInit(offer, depth.declared,
                      static_cast<uint32_t>(syscalls::page_size()), rule.rereads,
-                     rule.acls));
+                     rule.acls, rule.close_order));
       WireBytes<kFuseInitOutSize> expected =
           EncodeInit(choice.grants, choice.limits);
       struct fuse_init_in in = {};

@@ -92,7 +92,8 @@ uint32_t PassthroughDepth(const fuse_init_out &out) {
   return takes ? out.max_stack_depth : 0;
 }
 
-void ExpectLimits(const fuse_init_out &out, uint32_t page_size) {
+void ExpectLimits(const fuse_init_out &out, uint32_t page_size,
+                  CloseOrder close_order) {
   bool max_pages = (FlagsRead(out) & FUSE_MAX_PAGES) != 0;
   SOMETIMES(!max_pages);
   EXPECT_EQ(out.max_pages, (max_pages ? kMaxPages : 0));
@@ -107,7 +108,10 @@ void ExpectLimits(const fuse_init_out &out, uint32_t page_size) {
   EXPECT_TRUE(room >=
               sizeof(fuse_in_header) + sizeof(fuse_write_in) + out.max_write);
   // 0 leaves the kernel's own; a request timeout would end the connection.
-  EXPECT_EQ(out.max_background, 0);
+  bool kept = close_order == CloseOrder::kKept &&
+              (FlagsRead(out) & FUSE_PASSTHROUGH) != 0;
+  SOMETIMES(kept);
+  EXPECT_EQ(out.max_background, (kept ? UINT16_MAX : 0));
   EXPECT_EQ(out.congestion_threshold, 0);
   EXPECT_EQ(out.request_timeout, 0);
   EXPECT_EQ(out.map_alignment, 0);
@@ -117,8 +121,8 @@ void ExpectLimits(const fuse_init_out &out, uint32_t page_size) {
 // `granted` is what dcfs grants of the offer, and `backing_depth` the
 // backing's.
 void ExpectAnswer(const InitChoice &choice, const InitOffer &offer,
-                  uint64_t granted, uint32_t backing_depth,
-                  uint32_t page_size) {
+                  uint64_t granted, uint32_t backing_depth, uint32_t page_size,
+                  CloseOrder close_order) {
   auto body = EncodeInit(choice.grants, choice.limits);
   static_assert(sizeof(body) == sizeof(fuse_init_out));
   auto out = Load<fuse_init_out>(body);
@@ -136,11 +140,12 @@ void ExpectAnswer(const InitChoice &choice, const InitOffer &offer,
   EXPECT_EQ(PassthroughDepth(out), depth);
   EXPECT_EQ(out.max_stack_depth, (offered ? backing_depth + 1 : 0));
   EXPECT_EQ(out.max_readahead, offer.max_readahead);
-  ExpectLimits(out, page_size);
+  ExpectLimits(out, page_size, close_order);
 }
 
 // Trusted, not proved: that DirCacheFS::Init asks with the machine's page size,
-// the backing's depth and its rule for access times, and that SessionLoop sends
+// the backing's depth and its rule for access times, and says that the order of
+// closes is kept exactly where the backing is NFS; and that SessionLoop sends
 // these bytes.
 PROVED_TEST(FuseInitPolicyTest, EveryKernelReadsTheAnswerAsDcfsMeantIt) {
   InitOffer offer = Offer(AnyFlags(), Any32("readahead"));
@@ -151,10 +156,12 @@ PROVED_TEST(FuseInitPolicyTest, EveryKernelReadsTheAnswerAsDcfsMeantIt) {
   uint32_t backing_depth = Any32UpTo("depth", kMaxStackDepth);
   bool keeps = Either("the kernel keeps targets");
   bool acls = Either("the source has ACLs");
+  CloseOrder close_order =
+      Either("closes in order") ? CloseOrder::kKept : CloseOrder::kMayBePassed;
   absl::StatusOr<InitChoice> choice =
       ChooseInit(offer, backing_depth, page_size,
                  keeps ? SymlinkRereads::kKernel : SymlinkRereads::kDcfs,
-                 acls ? PosixAcls::kKernel : PosixAcls::kNobody);
+                 acls ? PosixAcls::kKernel : PosixAcls::kNobody, close_order);
   uint64_t required = kRequired;
   if (!acls) required &= ~uint64_t{FUSE_POSIX_ACL};
   bool serves = (offer.flags & required) == required;
@@ -166,7 +173,8 @@ PROVED_TEST(FuseInitPolicyTest, EveryKernelReadsTheAnswerAsDcfsMeantIt) {
   if (!keeps) granted &= ~uint64_t{FUSE_CACHE_SYMLINKS};
   if (!acls) granted &= ~uint64_t{FUSE_POSIX_ACL};
   if (choice.ok()) {
-    ExpectAnswer(*choice, offer, granted, backing_depth, page_size);
+    ExpectAnswer(*choice, offer, granted, backing_depth, page_size,
+                 close_order);
   }
 }
 
@@ -179,7 +187,8 @@ TEST(FuseInitPolicyTest, ARefusalNamesTheFlagThatIsMissing) {
     SCOPED_TRACE(name);
     EXPECT_THAT(
         ChooseInit(Offer(kWrittenFor & ~flag, 0), 1, kSmallestPage,
-                   SymlinkRereads::kKernel, PosixAcls::kKernel),
+                   SymlinkRereads::kKernel, PosixAcls::kKernel,
+                   CloseOrder::kMayBePassed),
         StatusIs(absl::StatusCode::kFailedPrecondition, HasSubstr(name)));
   }
 }

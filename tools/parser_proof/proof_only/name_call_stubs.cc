@@ -5,6 +5,7 @@
 // asked for against what dcfs was given, and fails or not.
 #include <fcntl.h>
 #include <linux/capability.h>
+#include <sys/stat.h>
 #include <sys/types.h>
 
 #include <cstddef>
@@ -73,6 +74,30 @@ bool IsOn(DirFd dir, InodeId id, int flags) {
 constexpr int kDirectoryFlags = O_RDONLY | O_DIRECTORY;
 bool IsTheGiven(DirFd dir) {
   return dir.descriptor() != nullptr && NumberOf(*dir.descriptor()) == kGiven;
+}
+
+// The flags of a create's open, of those that dcfs was given.
+int CreateFlags(int given, bool exclusive) {
+  if (exclusive) return given | O_CREAT | O_EXCL;
+  if ((given & O_EXCL) == 0) {
+    return given | O_CREAT | O_NOFOLLOW | O_NONBLOCK;
+  }
+  int kept = (given & O_DIRECT) != 0 ? given : given & ~O_APPEND;
+  return kept | O_CREAT | O_DIRECT;
+}
+
+// What a create that may find another object is told of it, if anything.
+absl::StatusOr<struct stat> WhatIsThere() {
+  Check(!g_calls.exclusive && (g_calls.flags & O_EXCL) == 0, "stat-in-vain");
+  Check(!g_calls.as_caller, "stat-as-the-caller");
+  Check((g_calls.asked || g_calls.error != 0) && !g_calls.looked,
+        "stat-too-soon-or-twice");
+  g_calls.looked = true;
+  if (Either("no-stat")) return AnyErrno();
+  struct stat there = {};
+  there.st_mode = Any32("mode-there");
+  g_calls.no_file_is_there = !S_ISREG(there.st_mode);
+  return there;
 }
 
 }  // namespace
@@ -195,13 +220,30 @@ absl::StatusOr<FileDescriptor> BackingOpenat(DirFd dirfd,
   Check(pathname == (unnamed ? "." : dcfs::kName), "name");
   auto given = static_cast<int>(g_calls.flags);
   Check(flags == (unnamed ? O_TMPFILE | O_RDWR | (given & O_EXCL)
-                          : given | O_CREAT |
-                                (g_calls.exclusive ? O_EXCL : O_NOFOLLOW)),
+                          : dcfs::CreateFlags(given, g_calls.exclusive)),
         "flags");
   Check(mode == g_calls.mode, "mode");
   absl::Status answer = dcfs::Syscall();
   if (!answer.ok()) return answer;
   return dcfs::Numbered(dcfs::kMade);
+}
+
+// What is at the name after a create that may find another object there.
+absl::StatusOr<struct stat> BackingFstat(const FileDescriptor &fd) {
+  Check(dcfs::NumberOf(fd) == dcfs::kMade &&
+            g_calls.descriptors[dcfs::kMade].open,
+        "stat-of-another");
+  return dcfs::WhatIsThere();
+}
+
+absl::StatusOr<struct stat> BackingFstatat(DirFd dirfd,
+                                           std::string_view pathname,
+                                           int flags) {
+  Check(dcfs::IsTheGiven(dirfd) && pathname == dcfs::kName &&
+            flags == AT_SYMLINK_NOFOLLOW,
+        "stat-of-another");
+  Check(g_calls.error != 0, "stat-by-name-though-open");
+  return dcfs::WhatIsThere();
 }
 
 }  // namespace bedrock

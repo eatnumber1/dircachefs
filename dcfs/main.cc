@@ -660,6 +660,7 @@ absl::Status RefuseNfs(const HeldSourceMount &source,
       ReadProcFile(kDirectoryDelegationsFile),
       BackingFstatat(DirFd::Cwd(), kModulesDirectory).status()));
   RETURN_IF_ERROR(RefuseIdsByName(ReadProcFile(kNumericIdsFile)));
+  RETURN_IF_ERROR(RefuseMountWithIdsByName(ReadMountStats(source)));
   RETURN_IF_ERROR(RefuseSquashedRoot(RemoveNobodysXattr(root)));
   return UnimplementedErrorBuilder()
          << "SOURCE is on NFS, which dcfs does not support yet (dcfs(8), "

@@ -213,9 +213,11 @@ absl::StatusOr<FileDescriptor> OpenNodeToServe(Context &ctx, InodeId id,
 // Where the cache has no name of `id`: looks up the names that it holds as
 // unknown, as after a change whose outcome it could not record, until one leads
 // to `id`. Each is recorded, so none is asked for twice, and a directory that
-// cannot be listed is tried once. What cannot be read is no matter: the open
-// that follows tells what is wrong with the object.
-void AskForLostNames(Context &ctx, InodeId id);
+// cannot be listed is tried once. EINTR, and nothing recorded that was not
+// read, after an interrupt by a signal that ends the program
+// (Interrupts::Killed); any other signal is no matter. Nor is what cannot be
+// read: the open that follows tells what is wrong with the object.
+absl::Status AskForLostNames(Context &ctx, InodeId id);
 // Whether OpenNode's error `status` is of an object that may be gone: its
 // handle is stale, and no name in the cache can tell. (Not one whose name still
 // holds it, or could not be read: that is there, or the backing filesystem has
@@ -1041,12 +1043,14 @@ absl::Status SymlinkAt(Context &ctx, const Credentials &caller,
                        const FileDescriptor &parent_fd, std::string_view name,
                        std::string_view target);
 
-// openat(2) of `name` inside the already-open `parent_fd`, with O_CREAT and
-// O_EXCL added to whatever the kernel sent in `flags`: EEXIST if anything is
-// there, which is not opened. On NFS with O_NOFOLLOW in the place of O_EXCL
-// (BackingFilesystem::exclusive_create_keeps_times): what is there is opened,
-// but a symlink, which is ELOOP. The returned fd is the new file, open exactly
-// as the caller requested. As `caller`, like MkdirAt.
+// openat(2) of `name` inside the already-open `parent_fd`, as `caller`, with
+// O_CREAT and O_EXCL added to `flags`: EEXIST if anything is there. On NFS
+// (BackingFilesystem::exclusive_create_keeps_times) O_EXCL is not added: a
+// regular file that is there is opened, and of anything else it is EEXIST,
+// without a wait at a FIFO. Where `flags` has O_EXCL, O_DIRECT is added: the
+// client then takes no delegation of the file with the create, which would have
+// its times moved later, and O_APPEND, which it refuses beside that, is left
+// out unless `flags` has both. So the fd is to be closed, not written through.
 absl::StatusOr<FileDescriptor> CreateAt(Context &ctx, const Credentials &caller,
                                         const FileDescriptor &parent_fd,
                                         std::string_view name, int flags,

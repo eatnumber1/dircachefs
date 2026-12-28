@@ -8,8 +8,11 @@
 // Proved, for any flags, mode, device and caller, and whatever fails:
 // - One syscall is made, the right one, with the directories, names, flags,
 //   mode, device and target that dcfs was given, each in its place. A CREATE
-//   opens nothing that has its name already (O_EXCL), or, on NFS, no symlink
-//   (O_NOFOLLOW).
+//   opens nothing that has its name already (O_EXCL). On NFS it says so only
+//   if dcfs was asked to, and then takes no delegation (O_DIRECT, without the
+//   O_APPEND that the client refuses beside it, unless dcfs was asked for
+//   both). Else it follows no symlink there and waits for nobody (O_NOFOLLOW,
+//   O_NONBLOCK).
 // - It is made as the caller, with no capability but those that LinkFd names,
 //   and what comes before it is not.
 // - The directories are opened to be read, and the object that a link names by
@@ -17,6 +20,11 @@
 // - The answer is OK exactly if nothing failed, and else has the errno of what
 //   did, after which nothing more is tried. A CREATE's and a TMPFILE's
 //   descriptor is the one that the syscall gave.
+// - But a CREATE on NFS that dcfs was not asked to make exclusive always looks,
+//   once, at what it has opened, or if the syscall failed or was not made, at
+//   what is at the name, a symlink itself. If that is no regular file the
+//   answer is EEXIST, whatever the syscall said, and the descriptor is closed.
+//   If the look fails the answer is the syscall's.
 //
 // Not covered: OpenNode, RunAsCaller and the wrappers, of which the first two
 // have proofs of their own (harness_open_node.cc, dcfs/as_caller_test.cc);
@@ -25,6 +33,9 @@
 //
 // A run is of one CALL.
 
+#include <fcntl.h>
+
+#include <cerrno>
 #include <optional>
 
 #include "absl/status/status.h"
@@ -105,11 +116,16 @@ void Prove() {
 
   absl::Status answer = Ask(ctx.get(), caller, *given);
 
-  Check(answer.ok() == (g_calls.error == 0), "answer");
-  Check(answer.ok() || CarriedErrno(answer) == g_calls.error, "errno");
+  int error = g_calls.no_file_is_there ? EEXIST : g_calls.error;
+  Check(answer.ok() == (error == 0), "answer");
+  Check(answer.ok() || CarriedErrno(answer) == error, "errno");
   Check(!answer.ok() || g_calls.asked, "no-syscall");
+  bool may_find_another = kCall == Call::kCreate && !g_calls.exclusive &&
+                          (g_calls.flags & O_EXCL) == 0;
+  Check(g_calls.looked == may_find_another, "no-look");
   Check(!g_calls.descriptors[kFirst].open && !g_calls.descriptors[kSecond].open,
         "left-open");
+  Check(answer.ok() || !g_calls.descriptors[kMade].open, "left-open");
 #ifdef VACUITY_ACCEPT
   Check(!answer.ok(), "vacuity-accept");
 #endif
