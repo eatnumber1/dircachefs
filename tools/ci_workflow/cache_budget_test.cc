@@ -256,8 +256,8 @@ TEST(RepositoryCacheTest, TheActionBuildsTheProgramAndKeepsIt) {
   std::string action = FileOf("DROP_ACTION");
   EXPECT_THAT(DropActionProblems(action), IsEmpty());
   for (const Edit &edit : std::to_array<Edit>({
-           {.old_text = "bazel build //tools:drop_llvm_archive",
-            .new_text = "true"},
+           {.old_text = "//tools:drop_llvm_archive", .new_text = "//tools"},
+           {.old_text = "--remote_download_outputs=all ", .new_text = ""},
            {.old_text = "cp bazel-bin/tools/drop_llvm_archive",
             .new_text = "true"},
        })) {
