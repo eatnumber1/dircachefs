@@ -31,10 +31,13 @@ any moment.
   indefinitely").
 - Due when that change's age is the kernel's expiry (30 s by default), plus the
   flusher's period (5 s), plus 10 s: 45 s by default, on every filesystem.
-  With the defaults any wait from 35 s to 57.5 s finds the disk awake, whatever
-  the filesystem's commit interval (`formal/writeback_clock.tla`), so dcfs need
-  not read that interval. A row whose only change is an access time on a
-  `lazytime` mount waits for the kernel's 12-hour expiry instead, as today.
+  With the defaults any wait from 35 s to 57.5 s finds the disk awake, if the
+  filesystem's commit interval is shorter than the wait
+  (`formal/writeback_clock.tla`). The filesystems' own defaults are, so dcfs
+  does not read that interval. With a longer one, as with `commit=60`, a point
+  can wake the disk (row F3260; corrected 2026-12-28). A row whose only change
+  is an access time on a `lazytime` mount waits for the kernel's 12-hour expiry
+  instead, as today.
 - If the kernel is late, the sync does the rest of the writing itself. That
   is safe, and the disk is busy anyway.
 - Step 1's `syncfs` covers younger rows too, as today's does. Step 2 leaves

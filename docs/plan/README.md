@@ -310,8 +310,9 @@ H, unmerged quality work is Q, and 24.4-24.11 are M1.
     note in `docs/plan/notes/`. Part 2 widened 2026-10-24 (clerk batch 64):
     bounded model checking or bounded exhaustive tests per function; fuzzing
     skipped for now. After 12.13b. Owner dcfs-investigator.
-    Part 2 is answered (`docs/plan/notes/parser-proof-study-2026-12-23.md`;
-    crux-llvm was adopted 2026-12-24). Part 1, Apalache, is queued.
+    Done: part 2 is answered (`docs/plan/notes/parser-proof-study-2026-12-23.md`;
+    crux-llvm was adopted 2026-12-24), and so is part 1, Apalache
+    (`docs/plan/notes/apalache-trial-2026-12-28.md`).
 11c. 12.28 TLC output streams to `test.log` (orchestrator's proposal,
     2026-10-20, clerk batch 55; a CI runner hang, see the phase file): tee
     the output while it streams, keeping TLC's exit status. Small tooling.
