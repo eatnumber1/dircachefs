@@ -19,6 +19,7 @@
 #include "dcfs/context.h"
 #include "dcfs/dir_cache_fs.h"
 #include "dcfs/metadata_cache.h"
+#include "dcfs/open_files.h"
 #include "dcfs/protocol_events.h"
 #include "dcfs/sqlite.h"
 #include "tools/parser_proof/data_ghost.h"
@@ -33,19 +34,20 @@ struct Expose {
   friend constexpr auto MemberOf(Tag) { return kMember; }
 };
 
+// The slots of the tables of OpenFiles.
 struct BackingFilesTag {};
 constexpr auto MemberOf(BackingFilesTag);
-template struct Expose<BackingFilesTag, &DirCacheFS::backing_files_>;
-using BackingFiles =
-    std::remove_reference_t<decltype(std::declval<DirCacheFS &>().*
-                                     MemberOf(BackingFilesTag()))>;
+template struct Expose<BackingFilesTag, &OpenFiles::files_>;
+using FileSlot =
+    std::remove_reference_t<decltype(std::declval<OpenFiles &>().*
+                                     MemberOf(BackingFilesTag()))>::value_type;
 
-struct OpenFilesTag {};
-constexpr auto MemberOf(OpenFilesTag);
-template struct Expose<OpenFilesTag, &DirCacheFS::open_files_>;
-using OpenFiles =
-    std::remove_reference_t<decltype(std::declval<DirCacheFS &>().*
-                                     MemberOf(OpenFilesTag()))>;
+struct OpensTag {};
+constexpr auto MemberOf(OpensTag);
+template struct Expose<OpensTag, &OpenFiles::opens_>;
+using OpenSlot =
+    std::remove_reference_t<decltype(std::declval<OpenFiles &>().*
+                                     MemberOf(OpensTag()))>::value_type;
 
 struct OpenForWriteTag {};
 constexpr auto MemberOf(OpenForWriteTag);
@@ -140,13 +142,11 @@ class World {
   }
 
   void MakeFile(DirCacheFS &fs) {
-    using File = BackingFiles::mapped_type;
-    using Open = OpenFiles::mapped_type;
     bool writes = Either("writes");
-    File file{.fd = NewDescriptor(kSharedFd, O_RDONLY),
-              .backing_id = std::nullopt,
-              .writable_refs = writes ? 1 : 0,
-              .refs = 1};
+    BackingFile file{.fd = NewDescriptor(kSharedFd, O_RDONLY),
+                     .backing_id = std::nullopt,
+                     .writable_refs = writes ? 1 : 0,
+                     .refs = 1};
     if (Either("passed-through")) {
       file.backing_id.emplace(*BackingId::Register(device_, file.fd));
     }
@@ -159,36 +159,32 @@ class World {
       file.write_fd_appends = Either("appends");
       if (file.write_fd_appends) g_fd_flags[kWriterFd] |= O_APPEND;
     }
-    new (&file_.value) BackingFiles::value_type(kDataFile, std::move(file));
+    new (&file_.value) FileSlot(kDataFile, std::move(file));
     g_data.file = &file_.value;
     if (writes) (fs.*MemberOf(OpenForWriteTag())).insert(kDataFile);
 
-    Open open{.ino = kDataFile,
-              .writable = writes,
-              .sync_flags = AnySyncFlags("sync-flags")};
+    OpenFile open{.ino = kDataFile,
+                  .writable = writes,
+                  .sync_flags = AnySyncFlags("sync-flags")};
     if (reads_or_writes_ && Either("has-its-own")) {
       open.own_fd_flags = static_cast<int>(Any32("own-flags")) &
                           (O_ACCMODE | O_APPEND | O_DIRECT | O_NOATIME);
       open.own_fd = NewDescriptor(kOldOwnFd, open.own_fd_flags);
     }
-    new (&open_.value) OpenFiles::value_type(kDataHandle, std::move(open));
+    new (&open_.value) OpenSlot(kDataHandle, std::move(open));
     g_data.open = &open_.value;
     g_data.seen = &open_.value.second.write_errors_seen;
   }
 
   void MakeOther() {
-    using File = BackingFiles::mapped_type;
-    using Open = OpenFiles::mapped_type;
-    File file{.fd = NewDescriptor(kOtherFd, O_RDONLY),
-              .backing_id = std::nullopt,
-              .refs = 1};
-    new (&other_file_.value)
-        BackingFiles::value_type(kOtherFile, std::move(file));
+    BackingFile file{.fd = NewDescriptor(kOtherFd, O_RDONLY),
+                     .backing_id = std::nullopt,
+                     .refs = 1};
+    new (&other_file_.value) FileSlot(kOtherFile, std::move(file));
     g_data.other_file = &other_file_.value;
-    Open open{.ino = kOtherFile,
-              .sync_flags = AnySyncFlags("other-sync-flags")};
-    new (&other_open_.value)
-        OpenFiles::value_type(kOtherHandle, std::move(open));
+    OpenFile open{.ino = kOtherFile,
+                  .sync_flags = AnySyncFlags("other-sync-flags")};
+    new (&other_open_.value) OpenSlot(kOtherHandle, std::move(open));
     g_data.other_open = &other_open_.value;
   }
 
@@ -218,10 +214,10 @@ class World {
   Storage<Context> ctx_;
   Storage<DirCacheFS::Options> options_;
   Storage<DirCacheFS> fs_;
-  Storage<BackingFiles::value_type> file_;
-  Storage<BackingFiles::value_type> other_file_;
-  Storage<OpenFiles::value_type> open_;
-  Storage<OpenFiles::value_type> other_open_;
+  Storage<FileSlot> file_;
+  Storage<FileSlot> other_file_;
+  Storage<OpenSlot> open_;
+  Storage<OpenSlot> other_open_;
   bool reads_or_writes_ = false;
   bool may_be_closed_ = false;
   bool flags_change_the_xattr_ = false;

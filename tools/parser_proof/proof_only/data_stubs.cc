@@ -271,7 +271,7 @@ struct Found {
 constexpr signed char kFull = 1;
 Found FindFile(const void *absl_nonnull, const InodeId &id) __asm__(
     "_ZN4absl12lts_2026081718container_internal12raw_hash_setINS1_17"
-    "FlatHashMapPolicyIlN4dcfs10DirCacheFS11BackingFileEEEJEE4findIlEENS8_8"
+    "FlatHashMapPolicyIlN4dcfs11BackingFileEEEJEE4findIlEENS7_8"
     "iteratorERKl");
 Found FindFile(const void *absl_nonnull, const InodeId &id) {
   if (id == kDataFile) {
@@ -283,7 +283,7 @@ Found FindFile(const void *absl_nonnull, const InodeId &id) {
 }
 Found FindOpen(const void *absl_nonnull, const uint64_t &handle) __asm__(
     "_ZN4absl12lts_2026081718container_internal12raw_hash_setINS1_17"
-    "FlatHashMapPolicyImN4dcfs10DirCacheFS8OpenFileEEEJEE4findImEENS8_8"
+    "FlatHashMapPolicyImN4dcfs8OpenFileEEEJEE4findImEENS7_8"
     "iteratorERKm");
 Found FindOpen(const void *absl_nonnull, const uint64_t &handle) {
   if (handle == kDataHandle) return {.control = &kFull, .slot = g_data.open};

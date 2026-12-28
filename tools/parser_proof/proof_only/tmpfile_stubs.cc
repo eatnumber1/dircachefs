@@ -91,8 +91,8 @@ alignas(std::max_align_t) char g_backing_file[kBackingFileBytes];
 }  // namespace
 PreparedFile PrepareFile(const void *absl_nonnull, const InodeId &id) __asm__(
     "_ZN4absl12lts_2026081718container_internal12raw_hash_setINS1_17FlatHashMa"
-    "pPolicyIlN4dcfs10DirCacheFS11BackingFileEEEJEE22find_or_prepare_insertIlE"
-    "ENSt3__14pairIPNS1_13map_slot_typeIlS6_EEbEERKT_");
+    "pPolicyIlN4dcfs11BackingFileEEEJEE22find_or_prepare_insertIlE"
+    "ENSt3__14pairIPNS1_13map_slot_typeIlS5_EEbEERKT_");
 PreparedFile PrepareFile(const void *absl_nonnull, const InodeId &id) {
   Check(id == kIds[kDestination] && !Made().open, "open-inode");
   Made().open = true;
@@ -104,7 +104,7 @@ struct FileIterator {
 };
 void EraseFile(const void *absl_nonnull, FileIterator found) __asm__(
     "_ZN4absl12lts_2026081718container_internal12raw_hash_setINS1_17FlatHashMa"
-    "pPolicyIlN4dcfs10DirCacheFS11BackingFileEEEJEE5eraseENS8_8iteratorE");
+    "pPolicyIlN4dcfs11BackingFileEEEJEE5eraseENS7_8iteratorE");
 void EraseFile(const void *absl_nonnull, FileIterator found) {
   Check(found.control != nullptr && Made().open, "close-inode");
   Made().open = false;
