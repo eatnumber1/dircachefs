@@ -40,20 +40,20 @@ phase's file; `log.md` says where things stand.
 | 10 | [Benchmarks](phases/10-benchmarks.md) | done 2026-10-06 (baseline recorded; readdir was 27x slower than the backing, 8x after the v3 indexes: 916 ms vs 114 ms for 10k entries, 2026-10-07; reduction plan in log) |
 | 11 | [Crash, stress and failure testing](phases/11-crash-stress-failure-testing.md) | in progress (11.1 harness + first fault/power-cut tests merged 2026-10-08 ba7687d, no violations; 11.1b merged 461edcf (a cache-disk I/O error is EIO, not EAGAIN); 11.2 merged f3a2d2b (fault tests over ext4/xfs/btrfs, real power cuts with a verdict on both boots and a kill-mode self-check, ACE sequences a/b/fs on the checking build with negative fixtures, `testutil fsync`/`syncfs`; CI: asan limit 240 min); 11.6 fsfreeze running, lane-5; 11.2b merged 0beb46e (fsstress + fsx from a pinned xfstests, short/long/random modes, three comparisons against the backing, per-op success floors, self-check of the comparison; CI's shard lister now excludes `manual`); 11.6 fsfreeze merged 5840bf0 (what blocks and what does not; finding: a mutation held in a backing syscall blocks the whole single-threaded daemon, cached reads included; `testutil sql` read-only queries of the live cache); 11.3 merged 18c077a (fault_recover_test: 60 cells, outcomes marked asserted/truth-only/skip; bounded flakey window with a self-check; unpinned btrfs reproducer with an expected kernel WARNING); 11.5 + 11.4 merged 9374050 (shutdown ioctl tests over three filesystems; read-only-superblock guard at sync points and start; out-of-space tests; a create that reached the backing but could not be recorded replies EEXIST when the probe found it); 11.5b merged ff5e35b; 11.3b merged 2301c18 (ESTALE from a handle open is checked by name, present and unknown names, EIO when the object is still there or the check cannot run); 11.4c asan_mem for the enospc/shutdown tests merged; 11.5 + 11.4 merged; 11.7 identity oracle after every crash + row-durability checker rule approved 2026-10-09, first free lane) |
 | — | **Trial point:** [21.1 trial on a spare disk](phases/21-real-hardware-checks.md) (russ, manual) | after 11 |
-| 12 | [Formal model (TLA+) and trace validation](phases/12-formal-model-and-trace-validation.md) | 12.1-12.2 done 2026-10-07 (two review rounds; russ to read formal/README.md); 12.3 revalidation model done 2026-10-07 (2c3d79c); 12.4 inode lifetime done 2026-10-07 (def2352); 12.4b fixes merged 2026-10-08 (7136ac2: schema v5, stub ids monotonic, recovery probe, sweep at every start); 12.5 identity model merged 2026-10-08 (e3fe0aa; Phase 14 finding recorded); 12.6 + 12.7 merged 2026-10-08 5776861 (RecoveryIdempotent/CrashSafe through recovery, crash during recovery, effect points; 12.6b: recovery keeps rows dirty until a sync point, daemon crash vs power loss in the model, two known_bugs variants; large_test eternal: 9.16M states); 12.7b reply observability merged 2026-10-08 5094b31 (ReplyObservable over the backing's states, errno classes, traces carry the answer and the errno sent, two known_bugs, MC_large 10.24M states ~2000 s on the runner); 12.7c + 12.11 merged e05b345 (attribute-change End as a model step and trace event for directories; file-level changes still rely on the harness tests: 12.11b per-file trace); 12.8 merged 2026-10-09 638590d (bSeq: an ordered sequence of backing states since the last sync, `Reorder` seq/metaprefix/ext4, directory-fsync switch, Ferrite litmus configs under limitations/ and MC_litmus_*, `CrashRefines` for D; after the 23.8 merge F stamps from bSeq and `CrashRefines` covers D only; MC_crash_ext4 357k / metaprefix 292k states; three Opus rounds); 12.9/12.10 planned; formal expansion approved 2026-10-09: 12.12 audit done 2026-10-09 (notes/formal-coverage-audit-2026-10-09.md: G1-G24, a latent crash gap G5 in create vs a concurrent parent fill, order for the whole formal queue); 12.12a oracle hygiene merged 2026-10-10 20da809 (20 of 22 unbitten properties now have a premise test, two hold by construction; Trace.cfg checks TriState/CacheNeverWrong/CrashSafe/DurableSetSound on traces; MC_nolock_small in the medium tier; negative logs for the guard-decision checks; TLC coverage reports gated; a two-name CrashRefines variant); 12.13 tool merged 2026-10-09 9f5d17f (TLA+ mode of the mutation tool; first run 11 killed / 9 survived of 20 on the small tier; weekly mutation-tla job; the sweep follows 23.11); 12.14 merged 2026-10-10 73ed7e5 (the durability abstraction holds on ext4/xfs/btrfs under dm-log-writes replay incl. the torn WAL writeback: 48 reordered states per run judged, 0 violations; gaps listed), then 12.13 model mutation, 12.11b/c per-file and cross-directory trace, 12.10 generated tests (never checked in); 12.14-12.17 approved 2026-10-09 ("Yes to all"): SQLite durability abstraction tested, runtime checks derived from the model, a refinement target, the wrapper handoff modelled; 12.18 spike done 2026-10-11 849f372 (SibylFS trace checker discarded as oracle due to format impedance, synthetic metadata, and lack of crash semantics; retained as 12.16 reading reference); 12.24 name-length hybrid merged 2026-10-18 (32ea4ab, 2552c4a: names over the backing's f_namelen go to the backing; LongNames in the model); 12.25 TLC tests declare their resources done (`58db2da6`), numbers filled in from the time analysis (notes/time-analysis-2026-10-18.md); 12.26 faster model checking without weaker checks queued 2026-10-18 (SYMMETRY on large safety configs, hot operators, measured classes, pre-review runs, later split of dcfs.tla, item 6 moved to 12.27; not started); 12.27 unit tests of the spec queued 2026-10-18 (mechanical checks on the TLA+ model: config and frame completeness, orphaned properties, vacuity, spec mutation, branch coverage, model-code names, symmetry soundness, generated state counts, and the CacheDurable soundness check, which fails closed with no CI backstop; not started); 12.28 TLC output streams to test.log done 2026-10-20 (aeac8fa1, after a CI runner hang with an empty log); 12.13c (SANY-based TLA+ mutator) and 12.13b (survivor sweep) queued 2026-10-20 in M0 (clerk batch 55) |
+| 12 | [Formal model (TLA+) and trace validation](phases/12-formal-model-and-trace-validation.md) | 12.1-12.2 done 2026-10-07 (two review rounds; russ to read formal/README.md); 12.3 revalidation model done 2026-10-07 (2c3d79c); 12.4 inode lifetime done 2026-10-07 (def2352); 12.4b fixes merged 2026-10-08 (7136ac2: schema v5, stub ids monotonic, recovery probe, sweep at every start); 12.5 identity model merged 2026-10-08 (e3fe0aa; Phase 14 finding recorded); 12.6 + 12.7 merged 2026-10-08 5776861 (RecoveryIdempotent/CrashSafe through recovery, crash during recovery, effect points; 12.6b: recovery keeps rows dirty until a sync point, daemon crash vs power loss in the model, two known_bugs variants; large_test eternal: 9.16M states); 12.7b reply observability merged 2026-10-08 5094b31 (ReplyObservable over the backing's states, errno classes, traces carry the answer and the errno sent, two known_bugs, MC_large 10.24M states ~2000 s on the runner); 12.7c + 12.11 merged e05b345 (attribute-change End as a model step and trace event for directories; file-level changes still rely on the harness tests: 12.11b per-file trace); 12.8 merged 2026-10-09 638590d (bSeq: an ordered sequence of backing states since the last sync, `Reorder` seq/metaprefix/ext4, directory-fsync switch, Ferrite litmus configs under limitations/ and MC_litmus_*, `CrashRefines` for D; after the 23.8 merge F stamps from bSeq and `CrashRefines` covers D only; MC_crash_ext4 357k / metaprefix 292k states; three Opus rounds); 12.9/12.10 planned; formal expansion approved 2026-10-09: 12.12 audit done 2026-10-09 (notes/formal-coverage-audit-2026-10-09.md: G1-G24, a latent crash gap G5 in create vs a concurrent parent fill, order for the whole formal queue); 12.12a oracle hygiene merged 2026-10-10 20da809 (20 of 22 unbitten properties now have a premise test, two hold by construction; Trace.cfg checks TriState/CacheNeverWrong/CrashSafe/DurableSetSound on traces; MC_nolock_small in the medium tier; negative logs for the guard-decision checks; TLC coverage reports gated; a two-name CrashRefines variant); 12.13 tool merged 2026-10-09 9f5d17f (TLA+ mode of the mutation tool; first run 11 killed / 9 survived of 20 on the small tier; weekly mutation-tla job; the sweep follows 23.11); 12.14 merged 2026-10-10 73ed7e5 (the durability abstraction holds on ext4/xfs/btrfs under dm-log-writes replay incl. the torn WAL writeback: 48 reordered states per run judged, 0 violations; gaps listed), then 12.13 model mutation, 12.11b/c per-file and cross-directory trace, 12.10 generated tests (never checked in); 12.14-12.17 approved 2026-10-09 ("Yes to all"): SQLite durability abstraction tested, runtime checks derived from the model, a refinement target, the wrapper handoff modelled; 12.18 spike done 2026-10-11 849f372 (SibylFS trace checker discarded as oracle due to format impedance, synthetic metadata, and lack of crash semantics; retained as 12.16 reading reference); 12.24 name-length hybrid merged 2026-10-18 (32ea4ab, 2552c4a: names over the backing's f_namelen go to the backing; LongNames in the model); 12.25 TLC tests declare their resources done (`58db2da6`), numbers filled in from the time analysis (notes/time-analysis-2026-10-18.md); 12.26 faster model checking without weaker checks done in part, checked 2026-12-28 (SYMMETRY on large safety configs, hot operators, measured classes, pre-review runs, later split of dcfs.tla, item 6 moved to 12.27); 12.27 unit tests of the spec: items 1 to 3 and 7 done, the rest queued (mechanical checks on the TLA+ model: config and frame completeness, orphaned properties, vacuity, spec mutation, branch coverage, model-code names, symmetry soundness, generated state counts, and the CacheDurable soundness check, which fails closed with no CI backstop); 12.28 TLC output streams to test.log done 2026-10-20 (aeac8fa1, after a CI runner hang with an empty log); 12.13c (SANY-based TLA+ mutator) and 12.13b (survivor sweep) queued 2026-10-20 in M0 (clerk batch 55) |
 | 23 | [Semantics gaps: mmap/FORGET reconcile, removed objects, relatime, O_TMPFILE/copy_file_range/reflinks/ioctls, boundary stubs](phases/23-semantics-gaps.md) | done 2026-10-07 (23.1-23.5 e5c27cc; 23.6 held fd + 23.7 review fixes a64e666, two review rounds; one open investigation, see phase file); 23.8 atime from the held fd + cache-only directory/symlink atimes and 23.9 LINK of a removed object answering as the backing merged 2026-10-09 8ea5743 (schema v6, model file F with three known_bugs and two limitations, checker rule open-file); 23.10 directory-level dirty set: model half reported 2026-10-09 (d49aa87, lane-1), closed 2026-10-09 as investigated (directory-only marks unsound; branch kept unmerged, 12.12 says what to salvage); 23.8b merged 2026-10-09 162fd19 (FSnapView was not a congruence; fixed; no-VIEW ground truth passes, 23.8 results stand); 23.11 born-dirty create merged 2026-10-10 421b2aa (model and code; the ghost-row fix proven by the ten mixed-fault sequences that failed on main now holding on ext4/xfs/btrfs; create fsyncs 1n+1 -> 0n+1; Fable-reviewed); 23.13 stubs for submounts and btrfs subvolumes present at start queued 2026-10-17 (M2, required for M3; russ's `mount -t dcfs` + `mount -o bind` deployment is its acceptance test); 23.15 widened 2026-10-18 (per-open flags on the declined path, audit table first); 23.16 passthrough required at mount CANCELLED 2026-10-18 (russ's ruling: the fallback stays in full; branch step-23.16 in lane-2 kept unmerged, do not merge); 23.17 deleting the declined write path deferred until kernel-patches row 10 ships (not moot); 23.18 (comment cleanup for the cancelled 23.16) done 2026-10-19; 23.19 (readahead hints reach the backing, ELOOP INFO line) queued 2026-10-19 (not started) |
 | 24 | [Alpine series pins for the kernel and host tools](phases/24-alpine-series-pins.md) | done 2026-10-07 (d0b2cc2: kernel linux-virt 6.18 + QEMU, e2fsprogs, xfsprogs, btrfs-progs, busybox from Alpine v3.24; ~30 min of cold compiles -> 22 s fetch; two review rounds); 24.1 SELinux under Fedora's default policy queued 2026-10-18 (backlog, low priority, not started); 24.2 minimum kernel 6.12 from Alpine v3.22 queued 2026-10-18 for Thursday 2026-10-22 (not before; not started) |
 | 25 | [Style convergence](phases/25-style-convergence.md) | in progress (25.1 done 2026-10-07 2f5515e; 25.1c done 752c573: every syscall through syscalls.h, enforced; 25.2 at a quiet point after 26.2/26.10/22; format items in 7.6/7.7); 25.3 logging levels + Status message rules merged 2026-10-08 (docs 7d8fab7, code 76ab735: 12 sites WARNING->ERROR, log-or-return pairs removed, ProducedByDcfs marks dcfs's own errors so the reply handler logs ERROR only for those, INFO lifecycle lines, --v=1/2/3; post-merge review: no safety issue; 25.3b follow-ups merged b3355fc: failed replies and process errnos are dcfs's own, idle line at the first backing call with a 60 s constant, fsync sync points at --v=1, NotFound exclusions, cancel.sh asserts through --v=2, coverage baseline 95.97/79.22); 25.4 merged d5eb185; 25.5 one-abstraction-over-variants and branching-discouraged rules merged 2771f62; existing tests convert in 7.5/7.5b (ASSERT_THAT 854 vs EXPECT_THAT 860 today); 25.7 + 25.8 merged 2026-10-09 704f11e (the rule, the inventory, repo_shape `no_test_only_comments`; the tips' precedence in style.md and the agent definitions; 7.1d's shims with it); 25.7b merged 2026-10-09 a10f58c (the peer gone: a read-only `events::Bookkeeping` view the check hooks receive, tests tamper a copy, repo_shape refuses testonly friends); 25.9 no intentional crashes done 2026-10-12 cee5005 (converted remaining crashes to Status/RET_CHECK, ForkSplit exit status, BecomeDaemon StatusOr, PoisonBacking on credential restore failure, removed all 23 check_in_production entries); 25.12 merged 2026-10-10 7c23d43 (absl::FixedArray for the 11 sized-once buffers, a repo_shape check with a one-entry allowlist); 25.10, 25.11, 25.13, 25.14 queued; 25.14 merged 2026-10-10 cf12b7d (no dcfs:: inside namespace dcfs at 40 sites, DcfsErrnoToStatus → ProducedErrnoToStatus, DcfsMountDevice → MountDeviceOfFuseDcfs, two repo_shape rules with no allowlist); 25.15 merged 2026-10-10 (the short status macros enabled; SwitchTo in russ's shape with setfsuid/setfsgid wrappers returning Status; three carried-status ladders rewritten; first dcfs-style-reviewer pass, six rulings into style 1.6a); 25.19 merged 2026-10-10 7c92256 (docs/abseil-utilities.md); 25.21 merged 2026-10-10 66e0848 (clang-tidy aspect with the full check set and nine clang-query matchers under //tools, 1354 allowlisted findings as the backlog; placement fast-vs-presubmit open for russ); 25.22 census merged 2026-10-10 e1d0b95 (pattern counts, no reading pass); 25.17 merged 2026-10-10 4b804dc (835 macros to the short names, 38 nodiscards gone, banned_std and iterator_pair allowlists emptied, deps declared); 25.23 part 1 merged 2026-10-10 4608f4f (the style_fix run target; include-cleaner 570→393, designated-initializers 60→0); 25.23 part 2 merged 2026-10-11 b49c64f (include-cleaner 390→88 by hand, seventeen auto-fix checks to zero or near; the judgement checks remain for 25.25); 25.16, 25.20 parked per the Queue; 25.34 merged 2026-10-18 by fast-forward to 45b64446 (guest tests in C++: status_wire, testonly::RunCommand, DcfsMount with optional pid, kernel_facts_test a manual weekly qemu_cc_test with its own image; two style-review rounds closed; InChild reap test queued as a 25.34 follow-up); 25.28b merged 2026-10-18 by cherry-pick onto main as 9d6468d3 (28 commits after 76ee744a; the sync interval bounds the cache's durability lag; evidence in log.md, clerk batch 19); 25.28f queued after 25.28b merges (the periodic sync point fsyncs its dirty directories, not the backing's syncfs; not started); 25.41 dependency injection drafted 2026-10-18 (Gemini 4 Argon, reviewed by the orchestrator) and approved by russ 2026-10-19 (unblocks 25.35, 25.36, 25.38; notes/dependency-injection-2026-10-18.md); 25.42 pidfds over pids (queued, after the 2026-10-23 quota reset); 25.45 items 2 and 3 merged 2026-10-19 (b1349d6e: repo_shape 80-column and split-span rules; e716d5dc: commit_subjects.sh width and trailer checks; acff136c wraps the lines the new rule caught), the rest queued after the 2026-10-23 reset; 25.47 procedures as skills and scripts queued 2026-10-18 (after the 2026-10-23 reset), its Stop hook merged 5632b3ae 2026-10-18 (silent for dashboard news, blocks only for the clerk queue); 25.48 foreman single mode done 2026-10-19 (fa037f4a..1565b72d; rewritten from research mode); 25.49 done 2026-10-19 (1887e3ea..fe4f9953; 25.49a merged 8779ff6d: the delegate-down rule, agent definitions, dcfs-foreman skill); 25.50 clerk-queue rejects flags done 2026-10-19 (cef83075..626595ad); 25.52 mechanical test-first evidence done 2026-10-19 (81299351..d82f8168: `tools/test_first_tool` at merge, process.md rule-reviewed-slices 4a); 25.51 repo_shape CLI checks done (`64eadc13` and predecessors); 25.56 refusal tests for `qemu_test.bzl` done 2026-10-19 (afe0b169..5420d7c4); 25.54 dashboard upload survives a denied asset done 2026-10-19 (05008e7f); 25.58 CamelCase function names enforced done 2026-10-19, 57bb615e..99fdde5c (clerk batch 49, M0 before 25.57) |
 | 26 | [Bumpers: narrow checks around generated code](phases/26-bumpers.md) | in progress (26.1, 26.8, 26.9, 26.13 done 2026-10-07; 26.3 and 26.4 done 2026-10-07; 26.2 done 4511503 (checking build in the small/medium tiers; +5-15% fast, +25-35% presubmit); 26.6 started (lane-3); 26.7 and 26.10 done a6b86df; 26.5 done 6788fc6 + 26.5b 4af0981 + 26.5c 1be6511 (mutation-changed and subjects as their own jobs, cold input, cold timeouts, trace test split); 26.6 done (fault sweep by call site: 49 sites, 111 iterations, +4 s to fast, no violation) and 26.4b done (one observer, request budgets, slope tests) pending rebase/merge; 26.6 approved as a try, must report its runtime; 26.11 after 25.2; 26.12 done 96c53e1); 26.4b + 26.6 merged 2026-10-08 b866c15 (ProtocolEvents observer, request budgets, slope tests, fault sweep; 26.6 cost: +4 s fast tier, 26 s in the guest); 26.5d merged 0f73230 (eight operators, arid rules, seeded sampling, equivalent.txt, per-operator reports, baseline run, flaky detection, time budget; the per-push job reports survivors in its summary instead of failing); 26.14 quiet kernel merged 2026-10-09 b0d57de (writeback sysctls off in guest/init, vfs_cache_pressure kept at 100 because a low value starves drop_caches, one vCPU by default with CONCURRENT_CPUS for stress/cancel/pjdfstest/bench, coverage_diff check and determinism note; follow-ups 26.14b/c/d in the phase file); 26.14c merged 2026-10-09 8f0d3c2 (lost profile-counter updates between the daemon's threads: atomic counters under coverage, the gate rejects 2^31+ branch counts, docs/coverage.md created); 26.15 kernel bug reports merged 2026-10-09 badacf3 (reproducers, manual guest proofs, the btrfs cause proven spurious, drafts; russ sends); 12.13 model mutation tool running, lane-5; 26.14d merged 2026-10-09 dae95e1 (a fixture bug: forged requests carried pid 0 and hit the rate-limited groups WARNING; two credentials tests added); 26.16 merged 2026-10-09 86a3775 (profiles per job in the summary and as artifacts; CI re-extracted @dcfs_llvm on every job: about an hour of runner time per push); 26.16b merged 2026-10-09 4e21a50 (the output base's extracted toolchain cached by pin hash, 0.58 GB; verify on the second push); 26.14e merged 2026-10-10 628af12 (the DCFS_NOISY knob with self-checks both ways, the weekly six-runner noisy job, the mixed-fault generator whose 22 pinned sequences show the 23.11 ghost in ten on today's main, a handle-based identity oracle); 26.17a RAM-backed guest disks merged 2026-10-10 3e0c778 (loop over tmpfs, 13 fault targets, mem from measurements, a fault_recover silent pass found); 26.17b deterministic budgets merged 2026-10-11 7b713f6 (CPU budgets with 100% tolerance, I/O counts to io_budgets.txt, wall time hang guard, load-starvation flag, non-SMT core pinning, xfstests cost lines and shard budgets); 26.18 end-to-end assertions and oracles in C++ with googletest's structured output merged into test.xml, approved 2026-10-09, after 26.17 and the quota reset (Friday 2026-10-16); 26.14f merged 2026-10-09 6d74ef5 (ForkDaemon returned in both processes under shared continuous-mode counters; ForkSplit primitive, per-test artifact check, fork fixture in coverage_pipeline_test); 26.20 CI triage merged 2026-10-10 9fd3ff2 (the three shard failures of run 38018425705 were test bugs: an octal uptime_ms, exportfs -f before the asan daemon served, xfs committing its log between the persistence point and the cut); 26.21 CI triage merged 2026-10-10 ca65a1c (the snapshot helper read files with O_NOATIME after a power cut's clock regress moved atimes; stress_short 320 MiB under coverage); 26.22 CI triage merged 2026-10-10 010ba9a (fsck.cc was the coverage drop: tests for every uncovered path; the xfstests guest now mounts fusectl so umount waits; collect-logs cp fixed; the btrfs hour-long hang not reproduced, open); 26.24 CI triage merged 2026-10-11 67652b7 (an xfs-only harness race in the ACE dropahead window, quiesced before the operation; the lasting fix parked as 26.25; coverage baseline 96.26/80.85); 26.44 (a TCG boot test) merged 2026-10-18 (78627a6f, cf6a28ff, b79135fd: the boot test under forced TCG, the CPUID check, and TCG smoke variants of a unit test and an e2e test); 26.45 (delete the `requires-kvm` tag) merged 2026-10-18 0119ca40 (Gemini 3.8 Flash via foreman) |
 | 22 | [Request cancellation (Ctrl+C, EINTR)](phases/22-cancellation.md) | done 2026-10-08 (87b35a0: option (b) checkpoints + session loop; `timeout -s INT 1 ls` on 20k entries 0.8 s instead of 14-20 s; kernel-blocked syscalls uninterruptible until coroutines/io_uring, documented); 22.5 merged 2026-10-18 fef4eb77 (interruption points on the request paths, InterruptBound in the model) |
 | 13 | [Connected backing fds](phases/13-connected-backing-fds.md) | 13.1-13.3 built 2026-10-09 (lane-2, four commits, ident.tla extended); freeze conflict resolved by 13.4's experiment: connectable handles (AT_HANDLE_CONNECTABLE, 6.13+, EINVAL fallback to the plain handle on 6.9-6.12) give connected fds without freeze protection; built 2026-10-09 (four commits, fault_freeze_test unchanged and green on ext4/xfs/btrfs, a kernel-behaviour guard test); Opus review: another round (identity weakened for objects without a generation or birth time, TLC-verified; the guard test uses a timer; the diagnostics benefit holds only for fstype=none); SHELVED 2026-10-09 (russ): branches kept in lane-2, the identity TLC configuration that found the hole merged on its own via 12.12a; revisit as 13.5 (O_PATH-then-handle open) when a kernel with the `__d_obtain_alias` connected-alias preference ships, russ's design note in the phase file |
-| 14 | [Identity from the backing filesystem](phases/14-identity-from-backing-fs.md) | planned |
+| 14 | [Identity from the backing filesystem](phases/14-identity-from-backing-fs.md) | in progress (14.1 to 14.5 done 2026-12-27, aa4560958) |
 | 15 | [The `mount.dcfs` wrapper](phases/15-mount-dcfs-wrapper.md) | 15.0 man page done 2026-10-07; 15.1 + 15.2 merged 2026-10-09 106e16e (mount.dcfs with argv dispatch, dcfs. option split, private-namespace capture via open_tree, own daemonisation with readiness after INIT, syslog sink behind absl, exit 1/32/native, --source gone; three review rounds; util-linux paths untested until 15.6's guest); 15.6 systemd guest merged 2026-10-09 4fd3136 (Debian 13 cloud image pinned, systemd PID 1, fstab/mount -a/units/remount/journald asserted; found the restart race 15.6b and that mount(8) resolves UUID= before the helper); 15.6b merged 2026-10-10 461fc6a (umount.fuse.dcfs default and umount.fuse opt-in, the daemon's per-mount lock with a blocking wait and re-check, fusectl decides whether to wait, busy_timeout gone, the sleep/timer family banned, the sleep allowlist, style.md's no-timers rule; two Opus rounds); 15.5 fsck.dcfs, 15.8 allow_other always on, 15.9 the directory form is `dcfs.fstype=bind` (none refused, the clone capture gone) merged 2026-10-10 31e795c (fsck(8) statuses, the systemd guest checks passno 2 at boot, both deployment shapes asserted); 15.6d kernel: synchronous FUSE_DESTROY for plain mounts (the helper becomes the fallback) added 2026-10-10 to notes/kernel-patches.md, the list of kernel patches we want; 15.6c merged 2026-10-10 ddadd31 (Bazel's downloader prefers IPv4; mirrors for the Debian image; the fetch that broke CI run 38009667624 proven through Bazel); 15.7 docs merged 2026-10-09 50fee50 (README fstab/remount/logging/operations/log-message table, design.md wrapper and daemonization, packaging/ removed, dcfs.8 extended; nine systemd/util-linux statements for 15.6 to assert, listed in the phase file); 15.5 refined 2026-10-09 (fsck.dcfs for fstab's sixth field: delegates the backing's fsck, checks and rebuilds the cache, fsck(8) statuses) and 15.8 allow_other always on and refused in fstab (russ, 2026-10-09), both after 15.6b; 15.12 done 2026-10-11 e73edcb (NFS bind-export restart order, held-descriptor reading past client readahead hitting disk, runbook order updated); 15.11 done 2026-10-11 95dafad (native-type namespace capture and dcfs.fstype deleted, backing_capture removed, pre-mounted directory/bind model retained, docs/tests updated); 15.11c repair merged 2026-10-16 c0d1442 (the systemd guest fixture fixed for the bind form, the options test and the capture's leftovers deleted, fsck on bind lines documented as verified with a positive control, an NFS refusal test); 15.3 identity/cache path next (Opus); 15.4 stubs after Phase 14 |
 | 16 | [Reject case-insensitive and encrypted directories](phases/16-reject-casefold-and-encrypted-dirs.md) | planned |
 | 17 | [xfstests subset](phases/17-xfstests-subset.md) | 17.2e merged 2026-10-18 26bf55c1 (killpriv V2: the kernel's FUSE verdict obeyed for truncate both ways, one removal for fallocate and copy_file_range, /proc only after file capabilities go, startup refusal without CAP_FSETID or outside the init user namespace, CapabilitySet, caller_capabilities_test, kernel_facts cases for every relied-on kernel behaviour); 17.6 (tests pinning O_DIRECT and inotify behaviour) merged 2026-10-18 db922fd8 (kernel_facts_test on ext4, xfs and btrfs; btrfs falls back to buffered I/O for misaligned O_DIRECT where ext4 and xfs return EINVAL, and dcfs matches each); 17.1 merged 2026-10-10 5ea0719; 17.3 done 2026-10-11 313bff6 (the slowness investigated; side-by-side cost accounting via xfstests_costs.py showed daemon CPU accounts for 80-98% of extra latency, architectural design bottleneck from single-threaded loop and per-op SQLite transactions, notes/slowness-17.3.md, xfstests.slow updated); 17.2 done 2026-10-11 bc010b9 (setgid dropped on unprivileged writes via AsCaller, generic/683-685 passed); 17.2b merged 2026-10-17 1ed1280 (setgid through passthrough and a non-owner's write; 17.2c, 17.2d leads queued); 17.4 spike scheduled (in-daemon CPU breakdown under serial metadata storms) |
 | 18 | [Disk quota (EDQUOT)](phases/18-disk-quota-edquot.md) | planned (just before 19) |
 | 19 | [Soak test (manual)](phases/19-soak-test.md) | planned (last automated phase) |
-| 20 | [Statistics](phases/20-statistics.md) | design to be discussed first |
+| 20 | [Statistics](phases/20-statistics.md) | done as built 2026-12-27 (`dcfs stats`, for spin-ups; the phase file says what was not built) |
 | 21 | [Real-hardware checks](phases/21-real-hardware-checks.md) (russ, manual) | 21.1 after 11; 21.2 last; runbook written 2026-10-11 (notes/trial-runbook-2026-10-11.md), russ to run it after an HWE kernel boot; first run 2026-10-11 on the production server (russ's agent): standby held under metadata work, a read woke the disk; NFS client leg in progress (notes/trial-2026-10-11.md); client leg done 2026-10-11: 175k files listed over NFS with the disk asleep, one read woke it; the restart-under-NFS finding is 15.12; 21.1 verdict 2026-10-11: success (russ) |
 
 Execution started 2026-10-05 (wave 1).
@@ -137,8 +137,9 @@ Reviews follow `process.md` `rule-reviewed-slices`.
 
 These numbered details retain the old scope and dependency explanations.
 Their old M0 labels and reset-time dispatch instructions are historical,
-not current priority. The milestone table and priority order above govern:
-agent work is H, unmerged quality work is Q, and 24.4-24.11 are M1.
+not current priority. Their statuses were checked against `main` on
+2026-12-28. The milestone table and priority order above govern: agent work is
+H, unmerged quality work is Q, and 24.4-24.11 are M1.
 
 0. 5.18 virtio-scsi for the systemd guest's disks (russ, 2026-10-19: "I
    agree. Add virtio-scsi."): done 2026-10-19 (37c2990a..9957121c; CI
@@ -147,16 +148,18 @@ agent work is H, unmerged quality work is Q, and 24.4-24.11 are M1.
 0a. 25.111 quota percent per merged step, scored weekly (cloud session
     "dircachefs credit spend optimization", clerk batch 64, 2026-10-24):
     extends 25.70's `harness_report.py`; after 25.70. Owner not yet
-    assigned. Queued.
+    assigned. Done 2026-10-24 (20c9a64c3).
 0b. 25.112 foreman has a worker commit and hand the rest to a fresh slice
     past a ledger-cited threshold (same cloud session, clerk batch 64,
-    2026-10-24). Queued.
+    2026-10-24). Not built: the foreman tooling was deleted 2026-12-10
+    (2a6339689).
 0c. 25.113 standard-library hardening in test builds, not production
     (russ, 2026-10-24: "Also agreed to add standard-library hardening in test
     builds"). Done 2026-12-27 in the asan, ubsan and msan builds; the plain
     test build has none.
 0d. 25.114 lifetime annotations and dangling checks (russ, 2026-10-24: "also
-    adding lifetime annotations"). Queued.
+    adding lifetime annotations"). Row F4102 has it now (clang 23's lifetime
+    analysis).
 0e. 25.116 parse, don't validate: inventory the input boundaries, then convert
     them in slices of about 800 lines (russ, 2026-10-24: "I like your fourth
     measure of parse, don't validate. Let's get that one in too."). Queued.
@@ -165,18 +168,22 @@ agent work is H, unmerged quality work is Q, and 24.4-24.11 are M1.
     slice d merged (454a2d56, the dashboard's cost-model section russ asked
     for); slice c (routing by expected cost in `model_chain.py pick`) next —
     its dependency 25.124 (F8) merged 2026-10-24 — then slice e, the fix
-    slice for the post-merge shadow findings. Queued.
+    slice for the post-merge shadow findings. Done 2026-10-24 (slice c
+    29fc5d12f, slice e 103446160); the foreman tooling was deleted 2026-12-10
+    (2a6339689).
 0g. 25.120 the foreman review path (the routing survey's recommendations
     2, 4 and 7; F52 decided, F56): dispatched as foreman 25.120 in
     lanes/lane-1 on Go; the Go week ran out mid-run 2026-10-24, so it
-    reruns at the Go reset Sun 2026-10-25 17:00 PDT (F73). Queued.
+    reruns at the Go reset Sun 2026-10-25 17:00 PDT (F73). Not built: the
+    foreman tooling was deleted 2026-12-10 (2a6339689).
 0h. 25.121 and 25.122 from the perf spike (russ asked for the spike):
     25.121, at the head of the tooling work (before 11g's 25.72-25.74),
     caps concurrent Bazel builds host-wide and shares the repository cache
     and extracted toolchain; 25.122 (corrected 2026-10-24: test_first.cc
     already selects targets, so Bazel's cache already skips the rest in a
     warm lane) runs only the changed test targets at --first. Tests first.
-    Queued.
+    Not built: 25.122's test-first proof was deleted 2026-12-14 (52fd8222b), and
+    builds run at BuildBuddy, not on one host as in 25.121.
 1. 25.48 foreman single mode: cheaper labour from the first day; no
    prerequisite. Done 2026-10-19 (fa037f4a..1565b72d).
 2. 25.49 items 2-4: done 2026-10-19 (1887e3ea..fe4f9953): subagents
@@ -198,7 +205,8 @@ agent work is H, unmerged quality work is Q, and 24.4-24.11 are M1.
     by Gemini via foreman; orchestrator review, no findings).
 2c1. 25.59 `plan.json` in `dashboard_lanes.py`'s `DATASETS` (orchestrator's
     proposal, 2026-10-19, not russ's words): the step-order dataset never
-    reached the dashboard. After 25.54's position; none. Queued.
+    reached the dashboard. After 25.54's position; none. Done 2026-10-23
+    (743dd51d8).
 2d. 25.55 non-backing fds read door-free (orchestrator's proposal, 2026-10-19,
     not russ's words): the 25.53 review's question. Folded into 25.57
     (2f); do not start it on its own.
@@ -209,7 +217,8 @@ agent work is H, unmerged quality work is Q, and 24.4-24.11 are M1.
     the door-guarded wrappers become CamelCase `backing::` functions in
     `dcfs/backing.h`, the thin `syscalls::` wrappers own the man-page names
     (`read_own` becomes `read`), and the enforcement is retargeted with a
-    shrink-only allowlist for dcfs's own fds. Before 25.41. Not started.
+    shrink-only allowlist for dcfs's own fds. Before 25.41. Done 2026-10-23
+    (8a4a5c940); the door itself went 2026-12-17 (4be1e8205).
 2e1. 25.58 (done 2026-10-19, 57bb615e..99fdde5c) CamelCase function names
     enforced (orchestrator's proposal, 2026-10-19, not russ's words):
     `readability-identifier-naming` gets the
@@ -219,27 +228,29 @@ agent work is H, unmerged quality work is Q, and 24.4-24.11 are M1.
     enforcement. Merged.
 2e2. 25.60 `test_first_tool` counts matcher fixtures as tests (orchestrator's
     proposal, 2026-10-19, not russ's words): before 25.57, whose slices touch
-    matcher fixtures; 25.52. Queued.
+    matcher fixtures; 25.52. Done 2026-10-23 (bdf2467a4).
 2e3. 25.62 files that change only by russ's ruling (russ approved 2026-10-19:
     "ok", to the orchestrator's proposal): a `process.md` rule listing the
     russ-gated files, starting with `tools/approved_macros.txt`, and a merge
     gate that fails a branch touching one unless the merge record cites his
     approval with date and quote. After 25.58 (which creates the file).
-    Queued.
+    Done 2026-10-23 (83ed6d874).
 2e4. 25.61 the style guide as a directory of rule files (russ, 2026-10-19:
     "Approved, with your suggestion to split it into three slices."): one file
     per rule with front matter, every index generated from it (authors', one
     per reviewer kind, the mechanized table); three slices. Next to 25.47,
-    which it serves; after 25.58. Queued.
+    which it serves; after 25.58. Done 2026-10-23 (846d22b59, 3ec60112b,
+    1c1524b00, 04f1c69d1).
 2g. 26.46 CI triage of the umount-helper tests under host load (russ,
     2026-10-21; clerk batch 60): a timing wait or a real race in releasing a
     crashed instance's cache lock; test first. First in M0 after the Fri
     2026-10-23 reset. Owner dcfs-investigator, escalating to dcfs-protocol.
-    Queued.
+    Done 2026-10-23 (c5ad3185f).
 2g1. 12.30 a crash releases its locks in any order (26.46's idea 1; russ,
     2026-10-21: agreed to ideas 1, 2 and 3; clerk batch 61): the crash model
     releases each lock in its own step; the 26.46 gap must fail TLC on today's
-    design first. Before or with the 26.46 fix. Owner dcfs-protocol. Queued.
+    design first. Before or with the 26.46 fix. Owner dcfs-protocol. Done
+    2026-10-22 (24a60268d, 52a3a84be).
 2g2. 26.47 the other load-dependent `mount_dcfs_test` failures
     (`daemon-late-failure-reported`, `refuses-sync-interval-inf`,
     `daemon-logs-to-syslog`; clerk batch 61): find the event each waits for;
@@ -251,7 +262,8 @@ agent work is H, unmerged quality work is Q, and 24.4-24.11 are M1.
    predecessors), repo_shape CLI parity. No remaining queue job.
 4. 25.45 items 4-6: step numbers in comments, const locals, bazel pipes leave
    the reviewers' lists; none.
-5. 12.27 items 1-3: three SANY checks gate every later model edit; none.
+5. 12.27 items 1-3: three SANY checks gate every later model edit; none. Done
+    2026-10-23 (72a405b1c).
 6. 25.39a diff coverage, then 25.39b mutation gate: "is it tested" leaves
    review; none.
 7. 24.2 minimum kernel 6.12 (Alpine v3.22, Debian 6.12 headers kept, no
@@ -270,7 +282,7 @@ agent work is H, unmerged quality work is Q, and 24.4-24.11 are M1.
     `--config=fast`, `git reset --hard` on a dirty tree; each refusal cites
     its anchor. Polling loops and `sg docker` are not refused. Test first.
     First after the Claude reset of Fri 2026-10-23, after 25.63 and 25.64.
-    Owner not yet assigned. Queued.
+    Owner not yet assigned. Done 2026-10-23 (405570a87).
 11. (Now right after 25.58, 25.63 and 25.64, russ 2026-10-19.) 25.27-0
     prior art, then 25.27a AST engine, 25.27a-IR LLVM IR similarity (clerk
     batch 64, russ 2026-10-24: "Agreed to LLVM IR similarity"), 25.27b
@@ -292,7 +304,8 @@ agent work is H, unmerged quality work is Q, and 24.4-24.11 are M1.
     note in `docs/plan/notes/`. Part 2 widened 2026-10-24 (clerk batch 64):
     bounded model checking or bounded exhaustive tests per function; fuzzing
     skipped for now. After 12.13b. Owner dcfs-investigator.
-    Queued.
+    Part 2 is answered (`docs/plan/notes/parser-proof-study-2026-12-23.md`;
+    crux-llvm was adopted 2026-12-24). Part 1, Apalache, is queued.
 11c. 12.28 TLC output streams to `test.log` (orchestrator's proposal,
     2026-10-20, clerk batch 55; a CI runner hang, see the phase file): tee
     the output while it streams, keeping TLC's exit status. Small tooling.
@@ -301,14 +314,18 @@ agent work is H, unmerged quality work is Q, and 24.4-24.11 are M1.
     disable exceptions in C++. There's a compiler flag for it."; clerk batch
     55): one flag for the whole build with a check, third-party builds with
     it, throwing std calls replaced by non-throwing forms, a style rule
-    written by the step. After the Claude reset of Fri 2026-10-23. Queued.
+    written by the step. After the Claude reset of Fri 2026-10-23. Done
+    2026-11-04 (55cac9421).
 11e. 25.68 check error messages are remediation prompts (mechanical, Haiku),
     25.69 scheduled cleanup agents after each quota reset (doc gardening,
     unenforced-rule finder, stale plan entries; mechanism by survey), 25.70
     harness measurements generated from the findings and ledger TSVs (clerk
-    batch 56; all russ-approved 2026-10-20): after 25.27. Queued.
+    batch 56; all russ-approved 2026-10-20): after 25.27. Done: 25.68a
+    2026-10-20 (1764c63f), 25.69 2026-10-24 (403df1013), 25.70 2026-10-23
+    (7ca6555ad).
 11e-1. 25.68b rule anchors for the checks that enforce none (clerk batch
-    57): after 25.68a (merged 2026-10-20, 1764c63f), before 25.69. Queued.
+    57): after 25.68a (merged 2026-10-20, 1764c63f), before 25.69. Done
+    2026-10-23 (1ff95faa2).
 11f. 25.71 literature survey of harness engineering: Gemini Flash via
     foreman, Thu 2026-10-22 after 20:07 PDT (in-session cron at 20:23),
     output `docs/plan/notes/harness-survey-2026-10-22.md` (clerk batch 56;
@@ -317,7 +334,10 @@ agent work is H, unmerged quality work is Q, and 24.4-24.11 are M1.
     constants with a source comment, 25.73 the clang-tidy check inventory,
     25.74 `ReadLinkAt` without the `PATH_MAX*4` cap. 25.73 also gets a
     clang-query matcher for googletest tests with no assertion (clerk
-    batch 64, 2026-10-24). Queued.
+    batch 64, 2026-10-24). 25.72 is in progress: the check is on since
+    2026-10-23 (eec199ba6), and 59 rows of its list are left. 25.73's inventory
+    done 2026-10-24 (9d0768417, a9991222a), 25.74 done 2026-10-23 (bb0f6a103);
+    the matcher is queued.
 11h. 25.77 first, then 25.75, 25.76 and 25.78, after 25.72 to 25.74 (clerk
     batch 58, M0 tooling, russ 2026-10-20: "OK to doing 1-3"). Queued.
 11i. 25.79 kernel analysis tools spike, after 25.75 to 25.78 (russ
@@ -332,7 +352,8 @@ agent work is H, unmerged quality work is Q, and 24.4-24.11 are M1.
 12. 12.25 moved to item 2h (clerk batch 60, 2026-10-21).
 12a. 25.82 `repo_shape` checks untracked files as well as the index (clerk
     batch 61, 2026-10-21): a new file that breaks a rule fails before commit,
-    or the gap is documented. After 25.81. Owner dcfs-implementer. Queued.
+    or the gap is documented. After 25.81. Owner dcfs-implementer. Done
+    2026-10-23 (2669c40f4).
 
 M1 block 1, prove the gaps (lane P unless marked):
 
@@ -363,15 +384,17 @@ M1 block 1, prove the gaps (lane P unless marked):
 M1 block 2, close the gaps (green):
 
 25. 25.28d code, 25.28f code, 25.28c code, in that order: their model halves
-    (22).
+    (22). Done: 25.28d 2026-12-18 (8515bd5ff), 25.28f and 25.28c
+    2026-12-24 (9b5f41e2b).
 26. 25.10c signalfd, before 25.28c code (they share `SessionLoop`): 24.11
-    (25.10a merged into it).
-27. 12.20b `FUSE_EXPIRE_ONLY`, then 26.40a, 26.40b, 26.40c: 12.20a.
+    (25.10a merged into it). Done 2026-12-19 (58a3278a3).
+27. 12.20b `FUSE_EXPIRE_ONLY`, then 26.40a, 26.40b, 26.40c: 12.20a. 26.40a to
+    26.40c done 2026-12-19 (d4c94ccf5): names no longer expire.
 28. 23.13b reconcile and refusal removal: 23.13a; M3's prerequisites land here.
 28a. 23.13c docs: 23.13a.
 28b. 26.38 (filler): 23.13a.
 29. 22.7b to 22.7e: 22.7a, 24.11 (formerly 25.10a), 25.10c.
-30. 26.39: 25.10c, 25.28c.
+30. 26.39: 25.10c, 25.28c. Done 2026-12-19 (f6524193f).
 31. 25.28e durable cache for O_SYNC and O_DSYNC opens: 25.28d.
 32. 23.19-test (red) then 23.19 fix: 25.46 inventory and fixture.
 33. 17.2g design and fix (protocol): 17.2f, 17.2g-test.

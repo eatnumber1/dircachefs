@@ -1139,7 +1139,9 @@ proposal 2 as a whole."; `process.md` `rule-reviewed-slices`).**
 - **23.13c** README and docs. Prerequisite: 23.13b. Items 7 and 9 may move to
   23.14 (already allowed).
 
-## 23.15 Per-open flags on the declined (non-passthrough) path (2026-10-18, from the Explore research on O_DIRECT and inotify; widened 2026-10-18; queued)
+## 23.15 Per-open flags on the declined (non-passthrough) path (2026-10-18, from the Explore research on O_DIRECT and inotify; widened 2026-10-18; done)
+
+Status, checked 2026-12-28: done 2026-12-01 (08b224628).
 
 - **Audit first (widened 2026-10-18):** the step starts with an audit
   table: every open(2) flag and every RWF_* write flag, crossed with

@@ -365,7 +365,10 @@ on a regular file, a directory, a symlink and a FIFO through dcfs, each
 read back through the backing, before and after. No behaviour change
 intended; the trace model is untouched.
 
-## 25.10 Retry loops out of the daemon (russ's rulings, 2026-10-10; queued after the quota reset)
+## 25.10 Retry loops out of the daemon (russ's rulings, 2026-10-10; done)
+
+Status, checked 2026-12-28: 25.10a done with 24.11 (90811fa1d, 122318b84),
+25.10b 2026-10-24 (93a8d9a9a, ce12c57bf), 25.10c 2026-12-19 (58a3278a3).
 
 Per `docs/style.md` 1.12 and `docs/plan/notes/retry-loops-2026-10-10.md`:
 (1) unlink, rename and readdir lose `kAttempts` and the EAGAIN fallback
@@ -945,7 +948,10 @@ WARNING path: the administrator fixes it), and the README's section on
 cache permissions says that one rule. Tests: the permission-comparison
 tests become the two refusals. No back-compat. Mechanical.
 
-## 25.27 Mechanical duplicate-code detection (russ, 2026-10-11; queued for after the Gemini pool resets (2026-10-23 20:07 PDT); russ 2026-10-18: "Yes. Enqueue 25.27")
+## 25.27 Mechanical duplicate-code detection (russ, 2026-10-11; done in part; russ 2026-10-18: "Yes. Enqueue 25.27")
+
+Status, checked 2026-12-28: the report of duplicate functions is `//tools/dedup`
+(4a7522247, 2026-11-02). No trace was found of 25.27b, 25.27c and 25.27d.
 
 Queued 2026-10-19. Runs on Gemini via agy/foreman, as already reassigned.
 The threshold and the allowlist come back to russ before commit. It pairs
@@ -1304,7 +1310,10 @@ while dcfs's cache has not yet reached its durable point.
 
 Owner: dcfs-protocol.
 
-## 25.28f The periodic sync point fsyncs its dirty directories, not the backing's syncfs (russ, 2026-10-18; queued after 25.28b merges, not started; owner dcfs-protocol)
+## 25.28f The periodic sync point fsyncs its dirty directories, not the backing's syncfs (russ, 2026-10-18; done; owner dcfs-protocol)
+
+Status, checked 2026-12-28: done 2026-12-24 with row F3061 (9b5f41e2b); how a
+sync point makes the backing durable differs by filesystem (`docs/design.md`).
 
 Milestone M1 (russ, 2026-10-19: "Yes, and yes."). Its model and tests
 come before its code; 25.28f.1's measurement is its own investigation.
@@ -2017,7 +2026,10 @@ options).
 Every rule in this step gets a mechanical check: a clang-tidy or
 clang-query matcher, or a type that makes the wrong code not compile.
 
-## 25.39 Mechanize every style rule (russ, 2026-10-17; queued, M2; raised in priority 2026-10-18)
+## 25.39 Mechanize every style rule (russ, 2026-10-17; done in part, M2; raised in priority 2026-10-18)
+
+Status, checked 2026-12-28: 25.39a, diff coverage, done 2026-10-23 (2f939c38d)
+to 2026-10-28 (6d0188651). 25.39b, 25.39c and 25.39d are queued.
 
 Dependencies: after 25.38.
 
@@ -2553,7 +2565,14 @@ survivors are findings and only exit 2 fails; and `AGENTS.md` and `docs/rules`
 still mention `formal/findings/`, which was removed with 12.6b (5dcbdca). Each
 becomes true or is reworded as planned, as above.
 
-## 25.45 Mechanize what reviewers keep finding (russ, 2026-10-18; in progress: items 2 and 3 merged 2026-10-19; the rest queued after the 2026-10-23 reset unless russ says otherwise)
+## 25.45 Mechanize what reviewers keep finding (russ, 2026-10-18; in progress: items 2 and 3 merged 2026-10-19; most of the rest done later)
+
+Status, checked 2026-12-28: items 4 and 5 done 2026-10-23 (1e6fade41), and item
+6 the same day (405570a87). Item 1 was built another way: a kernel citation
+names a file and a symbol, never a line (5d97f1c79, 2026-11-06), and says which
+test pins it (7a9c686d1, 2026-12-25). The check for pasted UAPI constants is not
+built; row F1095 has a part of it. 7.6b is not done: buildifier, shfmt and
+shellcheck are not pinned.
 
 Status (2026-10-19): item 2 merged b1349d6e (the 80-column rule and the
 split-span rule in `repo_shape`), item 3 merged e716d5dc
@@ -2689,7 +2708,9 @@ proposal 2 as a whole."; `process.md` `rule-reviewed-slices`).**
   items 11-12 and 23.19.
 - **25.46c** the entry-point table. Prerequisite: 25.46a.
 
-## 25.47 Procedures as skills and scripts (russ, 2026-10-18; queued, not started; scheduled after the Friday 2026-10-23 01:00 PT quota reset)
+## 25.47 Procedures as skills and scripts (russ, 2026-10-18; done)
+
+Status, checked 2026-12-28: done 2026-10-23 (34545cafb).
 
 russ, 2026-10-18: "Do the dashboard-upload skill, and schedule the rest for
 after the Friday reset." The dashboard-upload skill is done separately and is
@@ -3271,7 +3292,9 @@ plugin also checks that every named constant has a comment above it, read
 from the AST's comment attachment. Enforces `docs/style.md`
 `rule-numbers-cite-their-source` for the constants 25.72 introduces.
 
-## 25.59 Dashboard plan.json (orchestrator proposal, 2026-10-19; queued)
+## 25.59 Dashboard plan.json (orchestrator proposal, 2026-10-19; done)
+
+Status, checked 2026-12-28: done 2026-10-23 (743dd51d8).
 
 Orchestrator's proposal, not russ's words (clerk batch 51). Source: the
 2026-10-19 dashboard upload. `~/.cache/dcfs-dashboard/plan.json` (the "Plan
@@ -3306,7 +3329,9 @@ Owner: not yet assigned. Dependencies: 25.52 merged.
 (fails first, on the current table); a tests-first commit that also adds a
 test-data-only filegroup is accepted (fails first).
 
-## 25.61 The style guide as a directory of rule files (russ, 2026-10-19; queued)
+## 25.61 The style guide as a directory of rule files (russ, 2026-10-19; done)
+
+Status, checked 2026-12-28: done 2026-10-23 (04f1c69d1).
 
 russ approved 2026-10-19: "Approved, with your suggestion to split it into
 three slices." Origin: "Is it worth keeping style guide rulings on things
@@ -3456,7 +3481,9 @@ comment.
   and the reading table in `AGENTS.md` changed (a marker is not how a rule is
   added now); that is the one place the moved text is not word for word.
 
-## 25.62 Files that change only by russ's ruling (russ, 2026-10-19; queued)
+## 25.62 Files that change only by russ's ruling (russ, 2026-10-19; done)
+
+Status, checked 2026-12-28: done 2026-10-23 (83ed6d874).
 
 russ approved 2026-10-19: "ok", to the orchestrator's proposal, after he
 asked "should we also have a separate check for the introduction of new
@@ -3478,7 +3505,10 @@ Owner: not yet assigned. Dependencies: 25.58.
 *Test:* a diff touching a gated file without a cited approval fails; with
 one, it passes (fails first, with no gate).
 
-## 25.57 The door moves to `backing::`; one `Syscalls` interface (russ, 2026-10-19; queued)
+## 25.57 The door moves to `backing::`; one `Syscalls` interface (russ, 2026-10-19; done)
+
+Status, checked 2026-12-28: done 2026-10-23 (8a4a5c940); the door itself went
+2026-12-17 (4be1e8205).
 
 Supersedes 25.55 (folded into it). Source: the 25.53 review's question about
 `read_own`, which russ answered with a redesign. His words (2026-10-19):
@@ -3580,7 +3610,9 @@ passes with the allowlist; the existing suites pass unchanged.
 - `rule-function-names`: already updated on 2026-10-19, ahead of this step;
   nothing to do.
 
-## 25.66 Build all C++ with -fno-exceptions (russ, 2026-10-20; queued)
+## 25.66 Build all C++ with -fno-exceptions (russ, 2026-10-20; done)
+
+Status, checked 2026-12-28: done 2026-11-04 (55cac9421).
 
 russ, 2026-10-20: "I want to disable exceptions in C++. There's a compiler
 flag for it." Queued after the Claude reset of Fri 2026-10-23 (clerk batch
@@ -3610,7 +3642,9 @@ Scope:
 
 Owner: not yet assigned. Dependencies: none.
 
-## 25.67 Hooks enforce process rules (russ approved 2026-10-20; queued)
+## 25.67 Hooks enforce process rules (russ approved 2026-10-20; done)
+
+Status, checked 2026-12-28: done 2026-10-23 (405570a87).
 
 russ approved 2026-10-20: "Yes I agree. Also adopt the other ideas ... and as
 you said, schedule the literature review." A rule that only lives in prose
@@ -3639,7 +3673,10 @@ per case; the refused cases fail on the current tree (no hook yet).
 
 Owner: not yet assigned. Dependencies: 25.63, 25.64.
 
-## 25.68 Errors are remediation prompts (russ approved 2026-10-20; queued)
+## 25.68 Errors are remediation prompts (russ approved 2026-10-20; done)
+
+Status, checked 2026-12-28: done: 25.68a 2026-10-20 (1764c63f), 25.68b
+2026-10-23 (1ff95faa2).
 
 russ approved 2026-10-20: "Yes I agree. Also adopt the other ideas ...".
 Every error from `repo_shape`, `style_matchers`, `approved_macros`,
@@ -3725,7 +3762,9 @@ stale plan entry each produce a report line naming them.
 
 Owner: dcfs-implementer. Dependencies: 25.27.
 
-## 25.70 Harness measurements, generated (russ approved 2026-10-20; queued)
+## 25.70 Harness measurements, generated (russ approved 2026-10-20; done)
+
+Status, checked 2026-12-28: done 2026-10-23 (7ca6555ad).
 
 russ approved 2026-10-20: "Yes I agree. Also adopt the other ideas ...".
 A generated report (a tool under `tools/`, not hand-written) from
@@ -3765,7 +3804,10 @@ decided as 25.107 and 25.108, the orchestrator deciding on
 
 ## 25.72 Magic numbers: named constants with their source (russ, 2026-10-20)
 
-Queued. russ, 2026-10-20: "turn on
+Status, checked 2026-12-28: in progress. The check is on since 2026-10-23
+(eec199ba6), and `tools/style_checks_allow.txt` still has 59 rows of it.
+
+russ, 2026-10-20: "turn on
 cppcoreguidelines-avoid-magic-numbers with the smaller list (0, 1, and 2)".
 Turn on `cppcoreguidelines-avoid-magic-numbers` (or its alias
 `readability-magic-numbers`; one of the two) with `IgnoredIntegerValues`
@@ -3784,7 +3826,10 @@ none stated at queue time.
 *Test:* a fixture with a bare literal is reported by the check, and the same
 code with a named constant is not (fails first, before the check is on).
 
-## 25.73 clang-tidy check inventory (russ, 2026-10-20; queued)
+## 25.73 clang-tidy check inventory (russ, 2026-10-20; done in part)
+
+Status, checked 2026-12-28: the inventory done 2026-10-24 (9d0768417,
+a9991222a); the matcher for tests with no assertion is queued.
 
 russ, 2026-10-20: "do an inventory of all clang-tidy checks and turn them on
 if appropriate for our project".
@@ -3805,7 +3850,9 @@ that flags any googletest `TEST`, `TEST_F` or `TEST_P` with no `EXPECT_*` or
 with no assertion is flagged; a test with an `EXPECT_EQ`, and one with a
 project assertion macro, is not (each fails first).
 
-## 25.74 `ReadLinkAt` without the `PATH_MAX*4` cap (russ, 2026-10-20; queued)
+## 25.74 `ReadLinkAt` without the `PATH_MAX*4` cap (russ, 2026-10-20; done)
+
+Status, checked 2026-12-28: done 2026-10-23 (bb0f6a103).
 
 Fix `dcfs/backing.cc` `ReadLinkAt` (about lines 106 to 126). Drop the doubling
 loop and its unexplained `PATH_MAX*4` cap, added in 1.2 (308dcb7a) and
@@ -3984,7 +4031,10 @@ concurrent units such as the dirty set.
 Owner: dcfs-investigator. Dependencies: 25.41 for the seam baseline; the
 rest of the spike is independent.
 
-## 25.80 Typed FDs in `dcfs/backing.cc` (russ, 2026-10-20; queued, M0)
+## 25.80 Typed FDs in `dcfs/backing.cc` (russ, 2026-10-20; done, M0)
+
+Status, checked 2026-12-28: done 2026-10-23 (f7f67a546) and 2026-10-24
+(825b66964, no raw descriptor outside the files that hold it).
 
 russ, 2026-10-20: "dcfs/backing.cc uses ints for FDs. Use FileDescriptor. We
 need to mechanically prevent this."
@@ -4116,7 +4166,9 @@ Test first: the check fails on the current tree before the move. Haiku can do
 
 Owner: dcfs-implementer for (a) and (b); Haiku for (c).
 
-## 25.82 `repo_shape` checks untracked files (clerk batch 61; queued, M0)
+## 25.82 `repo_shape` checks untracked files (clerk batch 61; done, M0)
+
+Status, checked 2026-12-28: done 2026-10-23 (2669c40f4).
 
 Clerk batch 61, 2026-10-21.
 
@@ -4135,7 +4187,10 @@ that breaks a rule fails, and an ignored file is still skipped.
 
 Owner: dcfs-implementer. Queued after 25.81 in M0 (`README.md`, item 12a).
 
-## 25.83 test_first judges Starlark tests (S1 done 2026-10-22; S2 and S3 queued)
+## 25.83 test_first judges Starlark tests (done)
+
+Status, checked 2026-12-28: S1 done 2026-10-22 (04da34e0a), S2 and S3 2026-10-23
+(402e6acb8, 205e1581f). The tool was deleted 2026-12-14 (52fd8222b).
 
 Source: 12.25's style review round 2, Q1, ruled by the orchestrator as
 option (a) under russ's "brittle tools are not acceptable":
@@ -4261,7 +4316,9 @@ now refused by name (it was neither credited nor refused), and
 
 Owner: foreman's worker, 2026-10-23.
 
-## 25.90 model_chain from-error reads the reset time (25.85 follow-up; queued)
+## 25.90 model_chain from-error reads the reset time (25.85 follow-up; done)
+
+Status, checked 2026-12-28: done 2026-10-23 (a2b9cd31a).
 
 russ, 2026-10-22: "although if there's a way to query the credit reset
 time, do that instead." After the grant resets: where an error carries a
@@ -4420,7 +4477,11 @@ orchestrator to approve its own work, 2026-10-23).
 
 Owner: dcfs-implementer.
 
-## 25.103 No `char *` outside the libc calls (russ, 2026-10-23; queued)
+## 25.103 No `char *` outside the libc calls (russ, 2026-10-23; done in part)
+
+Status, checked 2026-12-28: the matcher is on since 2026-10-24 (6a06fd74e). The
+sweep is not finished: `tools/style_checks_allow.txt` has 65 rows of
+`char_pointer_string`.
 
 russ, 2026-10-23, on `backing_syscalls.h`: "Can we safely ban `char *` for
 strings everywhere besides the entry/exit points of dircachefs? ... Mount
@@ -4520,7 +4581,9 @@ Open, from the review (2026-10-23):
 Owner: dcfs-implementer (Claude through foreman); finished by the
 orchestrator after the worker's turn ended.
 
-## 25.104 A setfsuid restore failure: tested (russ, 2026-10-23; queued)
+## 25.104 A setfsuid restore failure: tested (russ, 2026-10-23; done)
+
+Status, checked 2026-12-28: done 2026-10-24 (6905708e0).
 
 russ, 2026-10-23, asked whether a failed restore of root's credentials
 should poison the cache's database too. No: the poisoned shutdown relies
@@ -4837,7 +4900,10 @@ questions' wording is checked by review, their shape by `checklists`.
 
 Owner: dcfs-implementer (Claude Sonnet 5.5).
 
-## 25.97c site_edit: the deciding model edits (russ, 2026-10-24; queued)
+## 25.97c site_edit: the deciding model edits (russ, 2026-10-24; done)
+
+Status, checked 2026-12-28: done 2026-10-24 (64dee5617). The tool was deleted
+2026-12-10 (2a6339689).
 
 russ, 2026-10-24, on 25.97b's split (a stronger model decides each site,
 totoro applies): the decision fully specifies the edit, so totoro saves
