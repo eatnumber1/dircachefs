@@ -449,8 +449,6 @@ the guide. A rule a check enforces is in
   source](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/comments-name-source.md)
 - [Comment
   length](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/comments-length.md)
-- [A comment stands
-  alone](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/no-step-numbers-in-comments.md)
 - [/* */ only for argument
   names](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/block-comments-argument-names.md)
 - [Sync-point terms](/docs/rules/style/sync-point-terms.md)
@@ -545,10 +543,6 @@ the guide. A rule a check enforces is in
   names](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/bazel-target-names.md)
 - [Bazel
   comments](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/bazel-comments.md)
-- [Bazel dependency
-  lists](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/bazel-dependency-lists.md)
-- [Third-party code is fetched by
-  Bazel](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/third-party-by-bazel.md)
 - [MODULE.bazel
   pins](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/module-bazel-pins.md)
 - [One copy of each
@@ -558,8 +552,6 @@ the guide. A rule a check enforces is in
 
 ## 4. Shell
 
-- [Minimize shell; new tools are
-  C++](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/cpp-over-shell.md)
 - [Google's shell guide
   applies](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/google-shell-applies.md)
 - [Host-side scripts are
@@ -589,8 +581,6 @@ the guide. A rule a check enforces is in
   style](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/host-tooling-has-style.md)
 - [Python reviewer
   decisions](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/python-reviewer-decisions.md)
-- [Python is
-  frozen](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/freeze-python.md)
 
 ## 6. TLA+
 
@@ -608,8 +598,3 @@ the guide. A rule a check enforces is in
   subject](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/commit-subject.md)
 - [Commit
   body](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/commit-body.md)
-
-## 8. No test-only things in production code
-
-- [No test-only things in production
-  code](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/no-test-only-things.md)

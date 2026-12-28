@@ -111,12 +111,6 @@ the whole guide on one page.
   1.9](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/comments-name-source.md)
 - Comment length (orchestrator ruling, 2026-10-18). [style
   1.9](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/comments-length.md)
-- A comment makes sense without opening another file (russ, 2026-12-22): no
-  plan-step number in a code comment, nor a follow-up row's sub-step form such
-  as F207.2; a module docstring names its plan step as python-modules says (plan
-  step 25.45 item 4, 2026-10-18, the entry's words, not russ's; sub-step forms
-  and the docstring boundary by Church, the rules foreman, 2026-11-06). [style
-  1.9](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/no-step-numbers-in-comments.md)
 - Sync-point terms (russ, 2026-10-18: "fsync _is_ a sync point, just not a
   syncfs point."). [style 1.9](/docs/rules/style/sync-point-terms.md)
 - Bazel files follow buildifier's BUILD style; everything goes through Bazel;
@@ -124,9 +118,7 @@ the whole guide on one page.
   in, still pinned: [test-only
   code](https://github.com/eatnumber1/dircachefs/blob/6504d4e9cdd01929405743aef15e549bf70097d6/docs/rules/licenses/test-only-code.md)).
   [style
-  3](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/everything-through-bazel.md),
-  [style
-  3](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/third-party-by-bazel.md)
+  3](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/everything-through-bazel.md)
 - One copy of each library, at most (russ, 2026-10-24: "Our repository should
   have at most one copy of any library, to avoid diamond dependency problems
   like this"); it covers what the repository links or loads. [style
@@ -149,8 +141,6 @@ the whole guide on one page.
   [licenses](/docs/rules/licenses/test-only-code.md)
 - Minimize shell: new tools are C++ (russ, 2026-10-11/17); host scripts are bash
   and guest scripts busybox sh. [style
-  4](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/cpp-over-shell.md),
-  [style
   4](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/host-scripts-bash.md),
   [style 4](/docs/rules/style/guest-scripts-busybox-sh.md)
 - Host tooling has a style and is reviewed (russ, 2026-10-17: "I want *some*
@@ -158,10 +148,6 @@ the whole guide on one page.
   5](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/host-tooling-has-style.md),
   [style
   5](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/python-style.md)
-- Python is frozen: no new Python tool, existing tools may grow (russ,
-  2026-10-25); by Main's reading, a list of the Python files only shrinks as
-  ports land. [style
-  5](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/freeze-python.md)
 - Docs: decisions go in design.md, behavior in manual.md and limitations.md,
   plan files belong to the orchestrator.
   [style 7](/docs/rules/style/where-things-go.md)
@@ -177,9 +163,6 @@ the whole guide on one page.
   7](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/commit-subject.md),
   [style
   7](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/commit-body.md)
-- No test-only things in production code (russ, 2026-10-09), and no test peers.
-  [style
-  8](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/no-test-only-things.md)
 - Function shape, split out of larger rules: [Write the failure message where it
   is
   found](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/failure-message-where-found.md)
@@ -219,8 +202,6 @@ the whole guide on one page.
   names](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/bazel-target-names.md),
   [Bazel
   comments](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/bazel-comments.md),
-  [Bazel dependency
-  lists](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/bazel-dependency-lists.md),
   [MODULE.bazel
   pins](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/module-bazel-pins.md),
   [Guest scripts do not use set -e](/docs/rules/style/guest-scripts-no-set-e.md),
