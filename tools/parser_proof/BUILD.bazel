@@ -17656,7 +17656,6 @@ INVARIANT_START_DEPS = [
     ":cache_invariant",
     ":start_ghost",
     "//dcfs:metadata_cache",
-    "@absl//absl/functional:bind_front",
 ]
 
 call_run(
@@ -19417,6 +19416,7 @@ cc_library(
     name = "names_harness",
     hdrs = ["proof_only/names_harness.h"],
     deps = [
+        ":cache_invariant",
         ":cleared",
         ":io_ghost",
         ":names_ghost",
@@ -19433,10 +19433,19 @@ cc_library(
     ],
 )
 
+# The clauses of the invariant are of many bools at once, of which clang would
+# make vectors with parts that are not set, which stop crux.
+NAMES_COPTS = [
+    "-fno-slp-vectorize",
+    "-fno-vectorize",
+]
+
 cc_library(
     name = "names_stubs",
     srcs = ["proof_only/names_stubs.cc"],
+    copts = NAMES_COPTS,
     deps = [
+        ":cache_invariant",
         ":io_ghost",
         ":names_ghost",
         ":raw_answer",
@@ -19747,7 +19756,7 @@ RENAME_PLANTS = {
     "rename_onto_a_directory_in_one_directory": [
         (
             "the_new_name_holds_the_replaced",
-            "cached-name-is-another",
+            "cached-name-is-gone",
             "return LinkDentry(ctx_, rename.newparent, rename.newname, " +
             "rename.src);",
             "return LinkDentry(ctx_, rename.newparent, rename.newname, " +
@@ -19921,7 +19930,7 @@ RENAME_PLANTS = {
         ),
         (
             "a_file_that_may_be_written_unseen",
-            "known-though-written-unseen",
+            "known-though-stored-to-unseen",
             "if (may_change || stx.stx_nlink == 0) {",
             "if ((may_change && false) || stx.stx_nlink == 0) {",
             "backing.cc",
@@ -20017,36 +20026,7 @@ RENAME_RUNS = {
     }.items()
     for unreadable in sets
     if not (more and unreadable & 2) and
-       not (unreadable == 0 and kind + directories in RENAME_PROOFS) and
-       kind + directories != "rename_onto_a_file"
-} | {
-    # With a run for each that the replaced file is in, too: 8. One run of both
-    # took over 15 minutes.
-    "rename_onto_a_file_unreadable_%d" % unreadable: [
-        "UNREADABLE=%d" % unreadable,
-        "REPLACED_HAS_A_RUN",
-    ]
-    for unreadable in range(16)
-    if unreadable & 7 and unreadable not in [
-        3,
-        7,
-    ]
-} | {
-    # Of two sets a run for each kind of filesystem, too: one of both took over
-    # 15 minutes.
-    "rename_onto_a_file_unreadable_%d_held_files_%s" % (unreadable, what): [
-        "UNREADABLE=%d" % unreadable,
-        "REPLACED_HAS_A_RUN",
-        "RENAMES_HELD=" + renames,
-    ]
-    for unreadable in [
-        3,
-        7,
-    ]
-    for what, renames in {
-        "renamed": "true",
-        "removed": "false",
-    }.items()
+       not (unreadable == 0 and kind + directories in RENAME_PROOFS)
 } | {
     "%s%s_%s" % (kind, directories, end): defines + more + end_defines
     for kind, (defines, _) in RENAME_KINDS.items()
@@ -20082,11 +20062,57 @@ NAMES_OVER = [
     ":small_table_stub",
 ]
 
+# The runs that replace an object and that crux takes over 15 minutes for unless
+# it knows whether dcfs holds that. In the run of the name it does, and
+# RENAME_MORE has the other answers.
+RENAME_SPLIT = [
+    name
+    for name, defines in (RENAME_PROOFS | RENAME_RUNS).items()
+    if not [
+        define
+        for define in [
+            "ENDS_AT_A_LOOKUP",
+            "EXCHANGE",
+            "NO_OBJECT",
+            "NOT_OPENED",
+            "SAME_OBJECT",
+        ]
+        if define in defines
+    ] and ("BUT_CHANGES" in defines or
+           not ("FAILS" in defines or "ONE_DIRECTORY" in defines))
+]
+
+RENAME_HOLDS = {
+    "not_held": "NOT_HELD",
+    "hold_refused": "HOLD_REFUSED=kStay",
+    "hold_refused_and_a_parent_gone": "HOLD_REFUSED=kAParentIsGone",
+    "hold_refused_and_the_moved_gone": "HOLD_REFUSED=kOnlyTheMovedIsGone",
+}
+
+# The sets of UNREADABLE with the object that is moved.
+RENAME_MOVED_UNREADABLE = [
+    "UNREADABLE=%d" % unreadable
+    for unreadable in range(4, 8)
+]
+
+# (One that is gone cannot be read by its handle, so that it is for the runs in
+# which it cannot. Those of a failure have both.)
+RENAME_MORE = {
+    "%s_%s" % (name, case): defines + [define]
+    for name, defines in (RENAME_PROOFS | RENAME_RUNS).items()
+    if name in RENAME_SPLIT
+    for case, define in RENAME_HOLDS.items()
+    if case != "hold_refused_and_the_moved_gone" or "FAILS" in defines or
+       [define for define in RENAME_MOVED_UNREADABLE if define in defines]
+}
+
 [
     call_proof(
         name = name,
         src = "dir_cache_fs.cc",
-        defines = defines,
+        defines = defines + (
+            ["HELD"] if name in RENAME_SPLIT else []
+        ),
         plants = RENAME_PLANTS.get(name, []),
         replaced = NAMES_STUBS,
         source = "proof_only/harness_rename.cc",
@@ -20099,12 +20125,14 @@ NAMES_OVER = [
 [
     call_run(
         name = name,
-        defines = defines,
+        defines = defines + (
+            ["HELD"] if name in RENAME_SPLIT else []
+        ),
         source = "proof_only/harness_rename.cc",
         stubs = NAMES_OVER,
         deps = NAMES_DEPS,
     )
-    for name, defines in RENAME_RUNS.items()
+    for name, defines in (RENAME_RUNS | RENAME_MORE).items()
 ]
 
 [
@@ -20113,7 +20141,112 @@ NAMES_OVER = [
         args = ["merged"],
         run = name,
     )
-    for name in RENAME_RUNS
+    for name in RENAME_RUNS | RENAME_MORE
+]
+
+# The end can be reached in the cases of RENAME_MORE, too, of which some are
+# made by an assumption: that a file is replaced for good; with a parent gone,
+# that the request ends for want of it; and with the moved directory gone, which
+# cannot be read then, that the rename is done.
+[
+    call_run(
+        name = "rename_onto_a_file_%s_vacuity_accept" % case,
+        defines = [
+            define,
+            "VACUITY_ACCEPT",
+        ] + (["UNREADABLE=4"] if "Moved" in define else []),
+        source = "proof_only/harness_rename.cc",
+        stubs = NAMES_OVER,
+        deps = NAMES_DEPS,
+    )
+    for case, define in RENAME_HOLDS.items()
+]
+
+[
+    verdict_test(
+        name = "rename_onto_a_file_%s_vacuity_accept_test" % case,
+        args = [
+            "found",
+            "vacuity-accept",
+        ],
+        run = "rename_onto_a_file_%s_vacuity_accept" % case,
+    )
+    for case in RENAME_HOLDS
+]
+
+# Mistakes in the stub of phase 1, which has the place of dcfs's: one that no
+# commit makes durable, for what a power cut leaves; and one that leaves the
+# names known, for what the syscall finds.
+RENAME_PHASE_1_PLANTS = {
+    "not_durable": (
+        "  Committed(!all_on_disk);\n",
+        "  Committed(false);\n",
+        [
+            "change-not-owed",
+            "old-name-not-owed",
+        ],
+    ),
+    "forgets_no_name": (
+        "        g_names.db.dentries = {};\n",
+        "",
+        ["name-known-while-it-changes"],
+    ),
+}
+
+[
+    plant_source(
+        name = "rename_phase_1_%s_plant" % plant,
+        src = "proof_only/names_stubs.cc",
+        substitutions = {old: new},
+    )
+    for plant, (old, new, _) in RENAME_PHASE_1_PLANTS.items()
+]
+
+[
+    cc_library(
+        name = "rename_phase_1_%s_stub" % plant,
+        srcs = [":rename_phase_1_%s_plant" % plant],
+        copts = NAMES_COPTS,
+        # The file that it is a copy of is checked in its own library, whose
+        # deps are not known here.
+        features = ["-layering_check"],
+        tags = NOT_BUILT_NATIVELY,
+        target_compatible_with = HOST_ONLY_COMPATIBLE,
+        deps = [":names_stubs"],
+    )
+    for plant in RENAME_PHASE_1_PLANTS
+]
+
+[
+    call_run(
+        name = "rename_phase_1_%s" % plant,
+        defines = [
+            "NO_OBJECT",
+            "ONE_DIRECTORY",
+        ],
+        source = "proof_only/harness_rename.cc",
+        stubs = [
+            ":no_sqlite_stubs",
+            "@bedrock//bedrock/proof:log_stubs",
+            ":rename_phase_1_%s_stub" % plant,
+            ":small_table_stub",
+        ],
+        deps = NAMES_DEPS,
+    )
+    for plant in RENAME_PHASE_1_PLANTS
+]
+
+[
+    verdict_test(
+        name = "rename_phase_1_%s_%s_canary_test" % (plant, what),
+        args = [
+            "found",
+            what,
+        ],
+        run = "rename_phase_1_" + plant,
+    )
+    for plant, (_, _, found) in RENAME_PHASE_1_PLANTS.items()
+    for what in found
 ]
 
 # A function of dir_cache_fs.cc that clang would inline there.
@@ -20532,7 +20665,7 @@ MAKE_PLANTS = {
         ),
         (
             "row_not_dirty",
-            "born-clean",
+            "change-not-owed",
             "    const InodeId new_id[] = {row.id};\n" +
             "    RETURN_IF_ERROR(MarkDirty(ctx, new_id, needs));\n",
             "",
@@ -20588,7 +20721,7 @@ MAKE_PLANTS = {
         ),
         (
             "known_though_written",
-            "known-though-written-unseen",
+            "known-though-stored-to-unseen",
             "    if (open_for_write || !child_ok ||\n" +
             "        MayStoreUnseen(ctx, row.id, record.stx.stx_mode)) {",
             "    if (open_for_write || !child_ok) {",
@@ -20738,6 +20871,10 @@ MAKE_RUNS = {
         src = "dir_cache_fs.cc",
         defines = defines + end_defines,
         not_inlined = [OWNER_MAY_SHOW_OTHERWISE],
+        # The canary of a symlink's target takes over 15 minutes in all states.
+        plant_defines = [
+            "ALL_GOES_WELL",
+        ] if name + end == "make_symlink" else [],
         plants = MAKE_PLANTS.get(
             name + end,
             [],
@@ -22082,6 +22219,7 @@ cc_library(
     name = "names_ghost",
     hdrs = ["names_ghost.h"],
     deps = [
+        ":cache_invariant",
         "//dcfs:context",
         "//dcfs:metadata_cache",
         "@absl//absl/base:nullability",

@@ -109,7 +109,13 @@ absl::Status Hold(InodeId id, bool writable) {
   g_names.ever_held = true;
   // An open for reading may go on without its record, which leaves the row.
   Made().unrecorded = !writable && Either("unrecorded");
-  if (!Made().unrecorded) g_names.db.rows[kDestination].known = false;
+  Row &row = g_names.db.rows[kDestination];
+  if (!Made().unrecorded) {
+    row.known = false;
+    row.held = true;
+    row.held_written = row.held_written || writable;
+    Committed(false);
+  }
   CheckTheNamesAreTrue();
   return absl::OkStatus();
 }

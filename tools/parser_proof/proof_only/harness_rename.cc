@@ -3,9 +3,10 @@
 // with PlanRename and what it calls there), for crux-llvm, over the stubs of
 // the database, the backing filesystem and the reply (names_stubs.cc).
 
-// Proved, for any flags and whatever fails:
-// - The database never says other than the backing filesystem has, at each
-//   commit and when the syscall is made.
+// Proved, from any state that has the cache's invariant (cache_invariant.h),
+// for any flags and whatever fails:
+// - The request leaves the invariant, and has it at each commit and when the
+//   syscall is made, also in what a power cut leaves of the database then.
 // - The caller is told of a rename exactly if the syscall said that there was
 //   one.
 // - dcfs asks the kernel to drop its attributes of all that changed, behind an
@@ -40,10 +41,11 @@
 // dcfs's list of the files that were written (written_), which is empty here; a
 // drop of the kernel's attributes that fails, which dcfs only logs; a commit
 // that fails but is durable; a held file that an NFS client only renames
-// (names_stubs.cc); and the statements of BeginRename, for which there is a
-// stub: that both names and the attributes of all that the plan changes are
-// unknown, and dirty, before the syscall is assumed, and only that the plan
-// names all that changes is proved.
+// (names_stubs.cc); that a row that is made again has the hold of what the
+// kernel may store to, as its open or ReinstateInode gave it (HasARow); and the
+// statements of BeginRename, for which there is a stub: that both names and the
+// attributes of all that the plan changes are unknown, and dirty, before the
+// syscall is assumed, and only that the plan names all that changes is proved.
 
 // RENAME_*: include-cleaner attributes them to this C header.
 // NOLINTNEXTLINE(modernize-deprecated-headers): the macros are defined here.
@@ -105,11 +107,16 @@ constexpr bool kNotOpened = false;
 #endif
 // The objects that phase 3 cannot read, a bit for each: a run for each set, so
 // that crux knows where each read lies in their vector. For the last one a run
-// has both, unless it is one of two (REPLACED_HAS_A_RUN).
+// has both.
 #ifdef UNREADABLE
 constexpr uint32_t kUnreadable = UNREADABLE;
 #else
 constexpr uint32_t kUnreadable = 0;
+#endif
+#ifdef HOLD_REFUSED
+constexpr DirectoriesThen kDirectoriesThen = DirectoriesThen::HOLD_REFUSED;
+#else
+constexpr DirectoriesThen kDirectoriesThen = DirectoriesThen::kAny;
 #endif
 #ifdef NO_OBJECT
 constexpr bool kReplaces = false;
@@ -127,14 +134,6 @@ constexpr bool kSourceHasARun =
     kExchange ? !kSameObject
               : kReplaces && !kSameObject && !kFails && !kNotOpened;
 
-// And that a replaced file in another directory cannot, as crux may take over
-// 15 minutes for both.
-#ifdef REPLACED_HAS_A_RUN
-constexpr bool kReplacedHasARun = true;
-#else
-constexpr bool kReplacedHasARun = false;
-#endif
-
 // What the two names hold.
 constexpr InodeId kReplaced = kReplaces ? kIds[kDestination] : 0;
 void AnyNames() {
@@ -151,7 +150,8 @@ void AnyNames() {
 void AnyObjects() {
   Object &source = g_names.objects[kSource];
   Object &replaced = g_names.objects[kDestination];
-  source.is_dir = Either("directory");
+  source.is_dir = kDirectoriesThen == DirectoriesThen::kOnlyTheMovedIsGone ||
+                  Either("directory");
   replaced.is_dir = kExchange ? Either("directory") : kReplacesADirectory;
   for (size_t at : {kSource, kDestination}) {
     Object &object = g_names.objects[at];
@@ -159,10 +159,29 @@ void AnyObjects() {
     AnyLinks(at);
   }
   AnyUse(replaced);
-  // Whether the source's filesystem is one that renames a held file it removes
-  // is for a run each, where crux may take over 15 minutes for both.
-#ifdef RENAMES_HELD
-  g_names.renames_held = RENAMES_HELD;
+  source.open = !source.is_dir && Either("source-open-in-dcfs");
+  source.unseen = source.unseen || source.open;
+  for (size_t at : {kSource, kDestination}) {
+    Object &object = g_names.objects[at];
+    object.written = object.unseen && Either("may-be-written");
+  }
+  // Whether dcfs holds the replaced object, for which it asks if the kernel has
+  // it and the filesystem renames no held file, and if it may not, whether a
+  // directory is found gone then: a run for each answer, as crux takes over 15
+  // minutes for all.
+#if defined(HELD) || defined(HOLD_REFUSED)
+  replaced.counted = true;
+  g_names.renames_held = false;
+#endif
+#ifdef HELD
+  replaced.hold_fails = false;
+#endif
+#ifdef HOLD_REFUSED
+  replaced.hold_fails = true;
+  replaced.directories_then = kDirectoriesThen;
+#endif
+#ifdef NOT_HELD
+  Assume(!replaced.counted || g_names.renames_held);
 #endif
   for (size_t at = 0; at < kObjects; ++at) {
     Object &object = g_names.objects[at];
@@ -170,7 +189,7 @@ void AnyObjects() {
     AnyKnowledge(at);
   }
   // The last that is read into the vector, and one that is read apart.
-  if (!kReplacedHasARun) replaced.unreadable = Either("unreadable");
+  replaced.unreadable = Either("unreadable");
   if (!kSourceHasARun) source.unreadable = Either("unreadable");
 }
 
@@ -179,6 +198,12 @@ void AnyObjects() {
 [[maybe_unused]] bool Rarest(bool success) {
   const Object &source = g_names.objects[kSource];
   if (kNoSyscall) return g_names.replied;
+  // (Without a parent, that the request ends there.)
+  if (kDirectoriesThen == DirectoriesThen::kAParentIsGone) {
+    return g_names.open_refused;
+  }
+  // (Without the row of the moved object, nothing is recorded.)
+  if (kDirectoriesThen == DirectoriesThen::kOnlyTheMovedIsGone) return success;
   if (kFails) return source.changed;
   if (kNotOpened) return g_names.asked && source.dirty;
   if (kSameObject || !kReplaces || kExchange) return success;
@@ -194,9 +219,14 @@ void Prove() {
   g_names.fails = kFails;
   g_names.changes_though_it_fails = kButChanges;
   g_names.not_opened = kNotOpened;
+  g_names.one_object = kSameObject || !kReplaces;
+#if defined(VACUITY_ACCEPT) || defined(VACUITY_REFUSE)
+  g_names.checks_the_invariant = false;
+#endif
   AnyNames();
   AnyObjects();
   for (size_t name = 0; name < kNames; ++name) MayKnowTheName(name);
+  AnyRest();
 
   absl::Status answer = Serve([](DirCacheFS &fs, FuseRequest &request) {
     return fs.Rename(request, kIds[kOldDirectory], "a", kIds[kSecondDirectory],
