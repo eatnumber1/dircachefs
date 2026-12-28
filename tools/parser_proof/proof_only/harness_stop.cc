@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The opens that are left at a stop (dcfs/dir_cache_fs.cc: Destroy, as it is,
 // with EndPassthrough, EndOpensNoProgramHas, NoProgramHasOpen, HearWriteError,
-// EndLastOpen, HoldUntilForget, KeepHolds and ReconcileHold), for crux-llvm,
-// over the stubs of the descriptors, of the registration, of the metadata
-// cache, of the question whether a file is open, and of the steps of DESTROY
-// that are not about opens (open_stubs.cc, stop_stubs.cc).
+// EndLastOpen, HoldUntilForget, KeepHolds, ReconcileHold and
+// dcfs/open_files.cc), for crux-llvm, over the stubs of the descriptors, of the
+// registration, of the metadata cache, of the question whether a file is open,
+// and of the steps of DESTROY that are not about opens (open_stubs.cc,
+// stop_stubs.cc).
 //
 // Proved, whatever fails, for a file with any number of opens, of which any
 // number may write:
@@ -50,11 +51,11 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <type_traits>
 #include <utility>
 
 #include "dcfs/dir_cache_fs.h"
 #include "dcfs/mounts_below.h"
+#include "dcfs/open_files.h"
 #include "dcfs/protocol_events.h"
 #include "tools/parser_proof/io_ghost.h"
 #include "tools/parser_proof/open_file_state.h"
@@ -91,14 +92,13 @@ void AnyStop(World &world) {
   g_found.has_write_fd =
       SharedFdOf(fs, kId).write_fd != SharedFd::WriteFd::kNone;
 
-  using Open = std::remove_reference_t<decltype(OpenFiles(fs))>::mapped_type;
-  Open open{.ino = kId, .writable = g_found.before.writable_refs > 0};
+  OpenFile open{.ino = kId, .writable = g_found.before.writable_refs > 0};
   g_found.own_fd = Either("own-descriptor");
   if (g_found.own_fd) {
     g_stop.own_fd = uint32_t{1} << static_cast<unsigned>(g_open.kernel.next_fd);
     open.own_fd = NewDescriptor(world.ctx());
   }
-  OpenFiles(fs).emplace(kHandle, std::move(open));
+  Opens(fs).emplace(kHandle, std::move(open));
   if (Either("known-to-the-kernel")) LookupCounts(fs).emplace(kId, 1);
 
   if (g_found.before.removed) {
@@ -128,7 +128,7 @@ void AnyStop(World &world) {
 }
 
 void CheckEnded(DirCacheFS &fs) {
-  Check(!OpenFiles(fs).contains(kHandle), "handle-left");
+  Check(!Opens(fs).contains(kHandle), "handle-left");
   Check(!OpenFilesHeld(fs).contains(kId) && !g_stop.found.open_files,
         "open-files-left");
   bool writes = g_found.before.writable_refs > 0;
@@ -145,7 +145,7 @@ void CheckKept(DirCacheFS &fs) {
   Check(now.refs == g_found.before.refs &&
             now.writable_refs == g_found.before.writable_refs,
         "counts");
-  Check(OpenFiles(fs).contains(kHandle), "handle");
+  Check(Opens(fs).contains(kHandle), "handle");
   Check(OpenFilesHeld(fs).contains(kId) && g_stop.found.open_files,
         "open-files");
 }

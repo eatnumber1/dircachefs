@@ -351,7 +351,7 @@ struct Context {
   // (RecordPhase3Attrs).
   WrittenFiles *absl_nullable written = nullptr;
   // The inode ids that currently have an open backing file (a passthrough
-  // open, read-only or not: DirCacheFS::backing_files_), owned by DirCacheFS
+  // open, read-only or not: OpenFiles::FileOf), owned by DirCacheFS
   // likewise; null means none. The kernel may read such a file at any
   // moment, and the backing filesystem then changes its access time in
   // memory and writes it back lazily, so its attributes are unknown on

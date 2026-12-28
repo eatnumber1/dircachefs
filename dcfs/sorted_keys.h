@@ -31,6 +31,15 @@ std::vector<typename Table::key_type> SortedKeys(const Table &table) {
   return keys;
 }
 
+// Empties `table` one entry at a time in key order, so that the descriptors
+// its values hold are closed in that order: the last close of an unlinked
+// file evicts it, and that is the backing filesystem's metadata I/O (the
+// order of a hash table's own clear follows the address, as SortedKeys says).
+template <typename Table>
+void EraseInOrder(Table &table) {
+  for (const auto &key : SortedKeys(table)) table.erase(key);
+}
+
 }  // namespace dcfs
 
 #endif  // DCFS_SORTED_KEYS_H_

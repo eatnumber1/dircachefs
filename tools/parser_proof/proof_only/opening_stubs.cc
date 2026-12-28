@@ -159,8 +159,8 @@ alignas(std::max_align_t) char g_open_file[kOpenFileBytes];
 PreparedOpen
 PrepareOpen(const void *absl_nonnull, const uint64_t &handle) __asm__(
     "_ZN4absl12lts_2026081718container_internal12raw_hash_setINS1_17FlatHa"
-    "shMapPolicyImN4dcfs10DirCacheFS8OpenFileEEEJEE22find_or_prepare_inser"
-    "tImEENSt3__14pairIPNS1_13map_slot_typeImS6_EEbEERKT_");
+    "shMapPolicyImN4dcfs8OpenFileEEEJEE22find_or_prepare_inser"
+    "tImEENSt3__14pairIPNS1_13map_slot_typeImS5_EEbEERKT_");
 PreparedOpen PrepareOpen(const void *absl_nonnull, const uint64_t &handle) {
   Check(Made().held && handle != 0, "handle-early");
   g_names.handle = handle;
