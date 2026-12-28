@@ -211,6 +211,7 @@ exports_files(
     [
         "name_calls.cc",
         "sync_calls.cc",
+        "xattr_calls.cc",
     ],
     visibility = ["//tools/parser_proof:__pkg__"],
 )
