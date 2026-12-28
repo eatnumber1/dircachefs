@@ -806,6 +806,40 @@ cc_test(
     ],
 )
 
+# //dcfs:whole_file_users (the direct dependents of @bedrock//bedrock:whole_file)
+# against dcfs/whole_file_users.txt: nothing that ships reads or writes a file
+# through it.
+cc_test(
+    name = "whole_file_users_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["dependents_golden_test.cc"],
+    data = [
+        "//dcfs:whole_file_users",
+        "//dcfs:whole_file_users.txt",
+    ],
+    env = {
+        "GOLDEN": "$(rootpath //dcfs:whole_file_users.txt)",
+        "GRAPH": "$(rootpath //dcfs:whole_file_users)",
+        "MESSAGE": "a target that depends on @bedrock//bedrock:whole_file is " +
+            "a deliberate edit of dcfs/whole_file_users.txt: it makes " +
+            "backing syscalls by itself, for tests and programs of the " +
+            "build (docs/style.md 1.8); fix: what ships goes through " +
+            "//dcfs:backing",
+        "NEVER_ALLOWED": "//dcfs:main //dcfs:backing //dcfs:dir_cache_fs",
+    },
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":test_environment",
+        "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@bedrock//bedrock/testonly:files",
+        "@absl//absl/container:btree",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # ---- Step 26.13: repository-shape tests ---------------------------------
 
 py_library(
@@ -6531,6 +6565,7 @@ TREE_CHECKS = [
     "//tools:cache_trust_test",
     "//tools:cited_files_test",
     "//tools:fd_raw_users_test",
+    "//tools:whole_file_users_test",
     "//tools:flock_users_test",
     "//tools:duplicate_tests_test",
     "//tools:format_test",
