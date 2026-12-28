@@ -2722,8 +2722,8 @@ absl::Status DirCacheFS::Setattr(FuseRequest &req, InodeId id,
   // exactly when the caller lacks CAP_FSETID, the kernel's own
   // capable(CAP_FSETID) (fuse_do_setattr, fs/fuse/dir.c:2241-2243 (Linux
   // v7.3-rc7)): then setuid and setgid go as that caller's write would take
-  // them, whatever its uid. The truncate itself keeps them
-  // (SetAttr runs it with CAP_FSETID).
+  // them, whatever its uid, by the truncate itself (backing.cc:
+  // TruncateClearsSuidgid).
   if (TruncateKillsSuidgid(ctx_.filesystem, update)) update.kill_priv = true;
   if (auto it = removed_.Find(id); it != removed_.end()) {
     return SetattrRemoved(req, id, it->second, update, caller);

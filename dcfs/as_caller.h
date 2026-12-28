@@ -131,13 +131,14 @@ std::invoke_result_t<Op> AsCaller(const Credentials &caller, Op &&op) {
                          std::forward<Op>(op));
 }
 
-// AsCaller, keeping CAP_FSETID, for a write, fallocate, copy_file_range or
-// truncate: their own removal of setuid and setgid would decide by the
-// fsuid's capabilities, where the kernel has decided by the caller's on the
-// FUSE side (docs/design.md, "Caller credentials", "Run as the caller").
-// AsCallerWithCapFsetidOf runs a chown by a caller that holds CAP_FSETID
-// through it too: there the backing chown decides, with the caller's
-// capability. CAP_FSETID goes into AsCallerRaising's one capset(2).
+// AsCaller, keeping CAP_FSETID, for a write, fallocate or copy_file_range (and
+// a truncate that clears nothing: backing.cc:TruncateAsCaller): their own
+// removal of setuid and setgid would decide by the fsuid's capabilities, where
+// the kernel has decided by the caller's on the FUSE side (docs/design.md,
+// "Caller credentials", "Run as the caller"). AsCallerWithCapFsetidOf runs a
+// chown by a caller that holds CAP_FSETID through it too: there the backing
+// chown decides, with the caller's capability. CAP_FSETID goes into
+// AsCallerRaising's one capset(2).
 template <typename Op>
 std::invoke_result_t<Op> AsCallerKeepingCapFsetid(const Credentials &caller,
                                                   Op &&op) {

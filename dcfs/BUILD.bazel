@@ -5105,11 +5105,12 @@ cc_binary(
         # BackingRenameat2, by its mangled name (see hold_hooks.cc).
         "-Wl,--wrap=_ZN7bedrock16BackingRenameat2ENS_5DirFdENSt3__117basic_stri" +
         "ng_viewIcNS1_11char_traitsIcEEEES0_S5_j",
-        # BackingOpenat and BackingFchmodat2, likewise (kernel_cache_test's
+        # BackingOpenat and BackingTruncate, likewise (kernel_cache_test's
         # failures).
         "-Wl,--wrap=_ZN7bedrock13BackingOpenatENS_5DirFdENSt3__117basic_stri" +
         "ng_viewIcNS1_11char_traitsIcEEEEij",
-        "-Wl,--wrap=" + FCHMODAT2,
+        "-Wl,--wrap=_ZN7bedrock15BackingTruncateENSt3__117basic_string_" +
+        "viewIcNS0_11char_traitsIcEEEEl",
         # SourceMountId and syscalls::fsopen, likewise (startup_window_test's
         # refused starts).
         "-Wl,--wrap=_ZN4dcfs13SourceMountIdERKNS_15HeldSourceMountE",

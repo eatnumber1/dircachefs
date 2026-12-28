@@ -8817,7 +8817,7 @@ qemu_cc_test(
 # What a stat through dcfs shows after the changes formal/kcache.tla finds
 # the kernel's caches go stale across (guest/kernel_cache_test.cc): a store
 # through a mapping, a create whose probe failed, a SETATTR that failed after
-# its size step. The hold build fails the backing calls on request
+# it cut the file. The hold build fails the backing calls on request
 # (dcfs/testonly/hold_hooks.cc).
 qemu_cc_test(
     name = "kernel_cache_test",

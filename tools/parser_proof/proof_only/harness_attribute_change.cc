@@ -6,14 +6,23 @@
 // tools/kernel_proof/attribute_calls.h).
 //
 // Proved, for a chmod, a chown of an owner, a group, both or neither, a set of
-// the times and an ftruncate, on any object with any attributes, by a caller of
-// any ids, and for anything that the filesystem refuses: what dcfs answers and
-// leaves of the object is what the kernel answers and leaves where that caller
-// makes the same call on the backing filesystem itself. So who may change what,
-// the setuid and setgid bits and the file capability that go with a change, and
-// the times that it sets, are the native ones. A caller other than root has any
-// of the capabilities that count (CAP_CHOWN, CAP_FOWNER, CAP_FSETID); root may
-// lack CAP_FOWNER and CAP_FSETID in a chown, and CAP_FSETID in an ftruncate.
+// the times, a truncate and an ftruncate, on any object with any attributes, by
+// a caller of any ids, and for anything that the filesystem refuses: what dcfs
+// answers and leaves of the object is what the kernel answers and leaves where
+// that caller makes the same call on the backing filesystem itself. So who may
+// change what, the setuid and setgid bits and the file capability that go with
+// a change, and the times that it sets, are the native ones. A caller other
+// than root has any of the capabilities that count (CAP_CHOWN, CAP_FOWNER,
+// CAP_FSETID); root may lack CAP_FOWNER and CAP_FSETID in a chown, and
+// CAP_FSETID in a truncate or an ftruncate, where /proc may show anyone with it
+// or without.
+// There anyone may hold it in a user namespace of its own over the object too.
+// (That the native call then does as for one of the object's group is read, not
+// proved: fs/inode.c:in_group_or_capable.)
+//
+// An ftruncate goes through the write descriptor that dcfs holds, or else a new
+// open: with the first, the file may have become immutable since, and its mount
+// read-only.
 //
 // Proved too, for the removal of privilege that the kernel asks for before a
 // write: the setuid and setgid bits and the file capability go exactly as they
@@ -24,21 +33,28 @@
 // The kernel's FUSE side sends a request once it has done its own part, which
 // the harness takes to be:
 // - a utimensat has a time to set, and valid ones alone;
-// - an ftruncate is of a regular file that was opened to write, and has
-//   FATTR_KILL_SUIDGID exactly if the caller lacks CAP_FSETID;
+// - an ftruncate is of a regular file that was opened to write, and a truncate
+//   of one that the permission bits let the caller write to, if by a capability
+//   that dcfs does not see; either has FATTR_KILL_SUIDGID exactly if the caller
+//   lacks CAP_FSETID;
 // - a root that lacks another capability was judged there (setattr_prepare),
 //   which also took setgid from the mode of its chmod.
 //
 // Not covered:
-// - a truncate(2), which comes as the same SETATTR without a handle; an
-//   ftruncate of a file that is immutable by then, or on a mount that is read
-//   only by then: SetAttrFd opens the file anew, which asks for both;
+// - an ftruncate with no descriptor held (passthrough) of a file that is
+//   immutable by then, or on a mount that is read-only by then: the new open
+//   asks for both, and it fails where the native one does not
+//   (docs/limitations.md);
+// - which of the three a request is, and which descriptor is held
+//   (harness_setattr.cc); a truncate(2) to 0 of an empty file that is open,
+//   which goes as an ftruncate and sets the times (docs/limitations.md);
 // - a server of NFS, which checks the caller itself;
 // - a request that sets several things;
 // - the removal of privilege before a write of a file that is append-only or
-//   immutable, or that a filesystem refuses;
-// - a caller in a user namespace of its own, but for its chmod; one whose
-//   groups are not known, or with more than one group beside its own;
+//   immutable (refused, where the native write is not: docs/limitations.md), or
+//   that a filesystem refuses;
+// - a chown or a set of the times by a caller in a user namespace of its own;
+//   one whose groups are not known, or with more than one group beside its own;
 // - a limit of a file's size (RLIMIT_FSIZE), which the FUSE side looks at;
 // - that the statx, the reopen or the switch fails, or a call after the first
 //   of an ftruncate; that the clock moves between two calls;
@@ -53,9 +69,11 @@
 #include <array>
 #include <cstdint>
 #include <limits>
+#include <optional>
 
 #include "absl/base/nullability.h"
 #include "absl/status/status.h"
+#include "absl/types/optional_ref.h"
 #include "bedrock/capability_set.h"
 #include "bedrock/credentials.h"
 #include "bedrock/fd.h"
@@ -70,8 +88,20 @@ namespace dcfs {
 namespace {
 
 // The run takes one of these (CALL).
-enum class Call { kChmod, kChown, kTimes, kTruncate, kWrite };
+enum class Call {
+  kChmod,
+  kChown,
+  kTimes,
+  // By a new open of the file, and through the descriptor that dcfs holds.
+  kFtruncate,
+  kFtruncateHeld,
+  kTruncate,
+  kWrite
+};
 constexpr Call kCall = CALL;
+constexpr bool kByDescriptor =
+    kCall == Call::kFtruncate || kCall == Call::kFtruncateHeld;
+constexpr bool kResizes = kByDescriptor || kCall == Call::kTruncate;
 
 // chown(2): this id stays as it is.
 constexpr uint32_t kNoId = ~uint32_t{0};
@@ -155,6 +185,9 @@ Asker AnyAsker() {
   AddAny(caller.capabilities, CAP_CHOWN, "chown");
   AddAny(caller.capabilities, CAP_FOWNER, "fowner");
   AddAny(caller.capabilities, CAP_FSETID, "fsetid");
+  if (kResizes || kCall == Call::kWrite) {
+    caller.cap_fsetid_over_inode = Either("namespaced-fsetid");
+  }
   // bedrock/credentials.h: empty for root.
   Assume(caller.uid != 0 || caller.capabilities.ToKernel() == 0);
   if (kCall == Call::kChown) {
@@ -180,11 +213,19 @@ AttributeCaller ToTheKernel(const Asker &asker) {
   native.cap_fowner = root ? !caller.lacks_cap_fowner : holds.Has(CAP_FOWNER);
   native.cap_fsetid = root || holds.Has(CAP_FSETID);
   if (kCall == Call::kChown) native.cap_fsetid = caller.cap_fsetid_wrt_inode;
-  // (dcfs hears of it by FATTR_KILL_SUIDGID alone.)
-  if ((kCall == Call::kTruncate || kCall == Call::kWrite) && root) {
-    native.cap_fsetid = Either("root-has-fsetid");
+  // (dcfs hears of it by FATTR_KILL_SUIDGID alone, whatever /proc shows.)
+  if (kResizes || kCall == Call::kWrite) {
+    native.cap_fsetid = Either("the-kernel-saw-fsetid");
+    // In its own user namespace, over the object: that counts as the object's
+    // group does (fs/inode.c:in_group_or_capable), and for setgid alone.
+    if (caller.cap_fsetid_over_inode) {
+      native.other_group = g_attributes.object.group;
+    }
   }
-  native.write_refusal = g_attributes.write_refusal;
+  // (A truncate(2) that the bits refuse is not sent.)
+  native.write_refusal =
+      WriteRefusal(g_attributes.object,
+                   kCall == Call::kTruncate ? 0 : g_attributes.write_refusal);
   return native;
 }
 
@@ -232,6 +273,9 @@ int64_t Native(AttributeObject &object, AttributeCaller &caller,
     case Call::kTimes:
       return KernelUtimensat(object, caller, &request.times, 0, fate);
     case Call::kTruncate:
+      return KernelTruncate(object, caller, request.size, fate);
+    case Call::kFtruncate:
+    case Call::kFtruncateHeld:
       return KernelFtruncate(object, caller, /*writable=*/true, request.size,
                              fate);
     case Call::kWrite:
@@ -255,8 +299,13 @@ void SetTimes(SetattrRequest &sent, const Request &request) {
   sent.mtimensec = static_cast<uint32_t>(mtime.nanoseconds);
 }
 
-AttrUpdate Sent(const Request &request, const AttributeCaller &caller) {
-  AttrUpdate update;
+AttrUpdate Sent(const Request &request, const AttributeCaller &caller,
+                const FileDescriptor &writer) {
+  AttrUpdate update{.request = {},
+                    .truncates_by_path = kCall == Call::kTruncate,
+                    .writer = kCall == Call::kFtruncateHeld
+                                  ? absl::optional_ref(writer)
+                                  : std::nullopt};
   SetattrRequest &sent = update.request;
   if (kCall == Call::kChmod) {
     sent.changes.mode = true;
@@ -269,7 +318,7 @@ AttrUpdate Sent(const Request &request, const AttributeCaller &caller) {
     sent.gid = request.group;
   }
   if (kCall == Call::kTimes) SetTimes(sent, request);
-  if (kCall == Call::kTruncate) {
+  if (kResizes) {
     sent.changes.size = true;
     sent.size = static_cast<uint64_t>(request.size);
     update.kill_priv = !caller.cap_fsetid;
@@ -305,12 +354,13 @@ void CheckIsTheSame(const AttributeObject &one, const AttributeObject &other) {
 void Prove() {
   AttributeWorld &world = g_attributes;
   FileDescriptor fd;
+  FileDescriptor writer;
   Asker asker = AnyAsker();
   world = {.given = &fd,
            .object = AnyObject(),
            .fate = {.now = AnyTime("now"),
                     .refusal = AnyRefusal("refusal"),
-                    .mount_first = false},
+                    .mount_first = Either("mount-first")},
            .write_refusal = AnyRefusal("write-refusal"),
            .as = TheDaemon()};
   if (kCall == Call::kWrite) {
@@ -318,9 +368,9 @@ void Prove() {
     Assume(!world.object.append_only && !world.object.verity &&
            !world.object.swap && world.fate.refusal == 0);
   }
-  if (kCall == Call::kTruncate || kCall == Call::kWrite) {
-    Assume(S_ISREG(world.object.mode) && !world.object.immutable &&
-           world.object.mount_refusal == 0);
+  if (kResizes || kCall == Call::kWrite) Assume(S_ISREG(world.object.mode));
+  if (kCall == Call::kFtruncate || kCall == Call::kWrite) {
+    Assume(!world.object.immutable && world.object.mount_refusal == 0);
   }
   Request request = AnyRequest();
   AttributeCaller caller = ToTheKernel(asker);
@@ -329,7 +379,7 @@ void Prove() {
   int64_t answer = Native(native, caller, request);
 
   absl::Status status = SetAttrFd(
-      asker.credentials, fd, Sent(request, caller),
+      asker.credentials, fd, Sent(request, caller, writer),
       [&asker](uid_t owner, gid_t group) {
         Check(owner == world.object.owner && group == world.object.group,
               "asked-over-another");
