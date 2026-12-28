@@ -124,104 +124,6 @@ absl::StatusOr<std::string> ReadProcValue(const char *path) {
       absl::StripAsciiWhitespace(std::string_view(buf.data(), n)));
 }
 
-// The cache files must grant no access beyond what the backing root
-// directory (SOURCE's root) grants: the owner must be root or the backing
-// root's owner; group read/write only if the group is the directory's group
-// and the directory grants its group read/write respectively; other
-// read/write only if the directory grants others the same. A violation is
-// an error naming both permission sets. (Creation is 0600, which always
-// passes.)
-absl::Status CheckNoMoreAccessThanRoot(const std::string &path,
-                                       const struct stat &st,
-                                       const struct stat &root) {
-  std::string reason;
-  const mode_t m = st.st_mode;
-  const mode_t rm = root.st_mode;
-  if (st.st_uid != 0 && st.st_uid != root.st_uid) {
-    reason = absl::StrCat("owned by uid ", st.st_uid,
-                          ", which is neither root nor the backing root's "
-                          "owner");
-  } else if ((m & (S_IRGRP | S_IWGRP)) != 0 && st.st_gid != root.st_gid) {
-    reason = absl::StrCat("grants group access to gid ", st.st_gid,
-                          ", not the backing root's group");
-  } else if ((m & S_IRGRP) != 0 && (rm & S_IRGRP) == 0) {
-    reason = "grants group read the backing root does not";
-  } else if ((m & S_IWGRP) != 0 && (rm & S_IWGRP) == 0) {
-    reason = "grants group write the backing root does not";
-  } else if ((m & S_IROTH) != 0 && (rm & S_IROTH) == 0) {
-    reason = "grants others read the backing root does not";
-  } else if ((m & S_IWOTH) != 0 && (rm & S_IWOTH) == 0) {
-    reason = "grants others write the backing root does not";
-  }
-  if (reason.empty()) return absl::OkStatus();
-  return FailedPreconditionErrorBuilder()
-         << path << " grants more access than the backing root directory ("
-         << reason << "): " << path << " is mode "
-         << absl::StrFormat("0%o", m & 07777) << " uid " << st.st_uid << " gid "
-         << st.st_gid << "; the backing root is mode "
-         << absl::StrFormat("0%o", rm & 07777) << " uid " << root.st_uid
-         << " gid " << root.st_gid;
-}
-
-// Opens `path` -- the cache database itself, or one of its -wal/-shm
-// companions -- hardened against a hostile cache directory (one writable
-// by, or already containing files from, another local user): O_NOFOLLOW so
-// a symlink left in `path`'s place is never followed (ELOOP, turned into a
-// clear refusal below; the link's target is never touched, since it's
-// never opened), plus a check that whatever is actually there is a plain
-// file owned by root -- not one another user pre-created to read or tamper
-// with the cache, or to have dcfs write through as root.
-//
-// If `create`, a missing file is created mode 0600 (O_CREAT); otherwise a
-// missing file is not an error at all -- an invalid (unopened)
-// FileDescriptor is returned -- since this is also used to check an
-// existing -wal/-shm before SQLite gets a chance to open them, and most of
-// the time there won't be one yet (SQLite creates them itself, inheriting
-// the main file's mode, already fixed up by the time SQLite opens it).
-//
-// Existing files must also pass CheckNoMoreAccessThanRoot against
-// `backing_root` (the SOURCE root directory's stat), else startup is
-// refused.
-//
-// An existing file passing that but not mode 0600 -- a cache
-// database (or -wal/-shm) made before this check existed -- is fchmod'd to
-// 0600, with a WARNING; this is the only case that changes something
-// instead of refusing to start.
-absl::StatusOr<FileDescriptor> OpenHardenedCacheFile(
-    const std::string &path, bool create, const struct stat &backing_root) {
-  int flags = O_RDWR | O_CLOEXEC | O_NOFOLLOW;
-  if (create) flags |= O_CREAT;
-  absl::StatusOr<FileDescriptor> opened =
-      BackingOpenat(DirFd::Cwd(), path, flags, 0600);
-  if (!opened.ok()) {
-    const int err = StatusToErrno(opened.status());
-    if (!create && err == ENOENT) {
-      return FileDescriptor();
-    }
-    if (err == ELOOP) {
-      return FailedPreconditionErrorBuilder()
-             << path
-             << " is a symlink; refusing to open a cache file through a "
-                "symlink (another local user could have pointed it anywhere)";
-    }
-    return opened.status();
-  }
-  FileDescriptor result = *std::move(opened);
-  ASSIGN_OR_RETURN(struct stat st, BackingFstat(result));
-  if (!S_ISREG(st.st_mode)) {
-    return FailedPreconditionErrorBuilder() << path << " is not a regular file";
-  }
-  RETURN_IF_ERROR(CheckNoMoreAccessThanRoot(path, st, backing_root));
-  if ((st.st_mode & 07777) != 0600) {
-    RETURN_IF_ERROR(BackingFchmod(result, 0600));
-    LOG(WARNING) << path << " was mode "
-                 << absl::StrFormat("0%o", st.st_mode & 07777)
-                 << "; tightened to 0600 (it holds cache data as sensitive "
-                    "as --source)";
-  }
-  return result;
-}
-
 void InstallFlagsUsageConfig() {
   absl::FlagsUsageConfig config;
   config.version_string = [] { return absl::StrCat("dcfs ", kVersion, "\n"); };
@@ -528,6 +430,8 @@ struct PreparedDaemon {
   MountFlags mount_flags;
   // context= as the mount's data has it, and whether SELinux is active.
   std::optional<ContextChoice> context;
+  // The canonical path of the cache database.
+  std::string cache_db;
   InstanceLock instance_lock;
   std::unique_ptr<SqliteFilesAt> sqlite_files;
   CacheMark mark;
@@ -559,17 +463,16 @@ absl::StatusOr<PreparedDaemon> PrepareDaemon(const HelperArgs &args,
   // depth is every backing file's.
   ASSIGN_OR_RETURN(StackDepth backing_stack_depth,
                    BackingStackDepth(held_source));
-  ASSIGN_OR_RETURN(struct stat backing_root, BackingFstat(source_fd));
   ASSIGN_OR_RETURN(MountChoice choice, ChooseMount(source_fd, options));
 
   // The cache database holds metadata as sensitive as the backing tree's --
   // every cached name, attribute, xattr and symlink target, including those
-  // of directories a reader cannot list -- so its directory must not be
-  // readable by anyone but root. Create a missing one 0700; warn (but still
-  // start) about an existing one that is group- or world-accessible. Done
-  // with plain path-based calls, like the cache database's open just below:
-  // this is the one place dcfs still deals in a path for something other
-  // than SOURCE.
+  // of directories a reader cannot list -- so what dcfs makes here is root's
+  // alone: a missing directory 0700, the database 0600. What is there already
+  // is the administrator's, whatever its mode and owner (russ, 2026-10-17:
+  // "if the administrator opens it up, don't step on their choice"). Done
+  // with plain path-based calls: this is the one place dcfs still deals in a
+  // path for something other than SOURCE.
   {
     size_t slash = cache_db.find_last_of('/');
     if (slash != std::string::npos) {
@@ -584,12 +487,6 @@ absl::StatusOr<PreparedDaemon> PrepareDaemon(const HelperArgs &args,
         constexpr mode_t kCacheDirMode = 0700;
         RETURN_IF_ERROR(BackingMkdirat(DirFd::Cwd(), parent, kCacheDirMode))
             << "creating cache database directory " << parent;
-      } else if ((st->st_mode & (S_IRWXG | S_IRWXO)) != 0) {
-        LOG(WARNING) << "cache database directory " << parent
-                     << " is group- or world-accessible (mode "
-                     << absl::StrFormat("0%o", st->st_mode & ALLPERMS)
-                     << "); it holds a cache as sensitive as the source and "
-                        "should be readable only by root (mode 0700)";
       }
     }
   }
@@ -597,13 +494,11 @@ absl::StatusOr<PreparedDaemon> PrepareDaemon(const HelperArgs &args,
   // One daemon per cache database: the instance lock (dcfs/instance_lock.h).
   // The umount helper waits for the daemon's lock file instead
   // (dcfs/umount_helper.h).
-  //
-  // OpenHardenedCacheFile (see its own comment) both creates it 0600 (not
-  // 0644: see the directory comment above) and refuses a hostile existing
-  // one (a symlink, or a file some other user owns).
-  ASSIGN_OR_RETURN(
-      FileDescriptor cache_file,
-      OpenHardenedCacheFile(cache_db, /*create=*/true, backing_root));
+  constexpr mode_t kCacheFileMode = 0600;
+  ASSIGN_OR_RETURN(FileDescriptor cache_file,
+                   BackingOpenat(DirFd::Cwd(), cache_db,
+                                 O_RDWR | O_CREAT | O_CLOEXEC, kCacheFileMode),
+                   _ << "cache_db=" << cache_db);
   ASSIGN_OR_RETURN(std::optional<InstanceLock> instance_lock,
                    InstanceLock::TryAcquire(std::move(cache_file)),
                    _ << "cache_db=" << cache_db);
@@ -620,52 +515,39 @@ absl::StatusOr<PreparedDaemon> PrepareDaemon(const HelperArgs &args,
   // from the locked descriptor itself.
   WarnIfOutsideCrashContract(instance_lock->file(), cache_db);
 
-  // SQLite gives a -wal/-shm file it creates itself the main database
-  // file's mode, but only when it creates them: one left over from a cache
-  // database made before this check existed (or, as above, pre-created by
-  // another user as a symlink or a file they own) needs the same hardening
-  // as the main file, checked here -- before ConnectionFactory::Open()
-  // below gives SQLite a chance to open it instead.
-  for (std::string_view suffix : {"-wal", "-shm"}) {
-    ASSIGN_OR_RETURN(FileDescriptor companion,
-                     OpenHardenedCacheFile(absl::StrCat(cache_db, suffix),
-                                           /*create=*/false, backing_root));
-    // Nothing more to do with it than the check (and the possible fchmod)
-    // OpenHardenedCacheFile just did: SQLite opens the real thing itself.
-  }
-
   // SQLite reaches the database, its -wal and its -shm by their directory's
   // descriptor from here on, under the name it gives the directory, its
   // canonical path (dcfs/sqlite_files_at.h): after the mount it resolves no
-  // path. cache_db is absolute (MakePathsAbsolute); the kernel's name for
-  // the descriptor is the directory's canonical path, the one SQLite's
-  // unixFullPathname makes (no realpath(3) in the daemon:
-  // tools/banned_symbols.txt).
+  // path. The kernel's name for the locked descriptor is the database's
+  // canonical path, the one SQLite's unixFullPathname makes (no realpath(3)
+  // in the daemon: tools/banned_symbols.txt), so a cache_db that is a symlink
+  // means the file it leads to, with the -wal and the mark beside that.
+  ASSIGN_OR_RETURN(std::string canonical_db,
+                   syscalls::readlink(ProcFdPath(instance_lock->file())));
+  std::string cache_dir =
+      canonical_db.substr(0, std::max<size_t>(canonical_db.rfind('/'), 1));
   ASSIGN_OR_RETURN(
       FileDescriptor cache_dir_fd,
-      BackingOpenat(
-          DirFd::Cwd(),
-          cache_db.substr(0, std::max<size_t>(cache_db.find_last_of('/'), 1)),
-          O_RDONLY | O_DIRECTORY),
-      _ << "cache_db=" << cache_db);
-  ASSIGN_OR_RETURN(std::string cache_dir,
-                   syscalls::readlink(ProcFdPath(cache_dir_fd)));
+      BackingOpenat(DirFd::Cwd(), cache_dir, O_RDONLY | O_DIRECTORY),
+      _ << "cache_db=" << canonical_db);
   ASSIGN_OR_RETURN(FileDescriptor mark_dir, syscalls::dup(cache_dir_fd));
+  // Beside the database itself, not beside a symlink to it.
+  CacheMark mark(std::move(mark_dir),
+                 canonical_db.substr(canonical_db.rfind('/') + 1));
   ASSIGN_OR_RETURN(std::unique_ptr<SqliteFilesAt> sqlite_files,
                    SqliteFilesAt::Install(std::move(cache_dir_fd), cache_dir));
 
-  return PreparedDaemon{
-      .held_source = std::move(held_source),
-      .source_fd = std::move(source_fd),
-      .no_atime_fd = std::move(clones.no_atime),
-      .id_map = std::move(clones.id_map),
-      .backing_stack_depth = backing_stack_depth,
-      .mount_flags = choice.flags,
-      .context = std::move(choice.context),
-      .instance_lock = *std::move(instance_lock),
-      .sqlite_files = std::move(sqlite_files),
-      .mark = CacheMark(std::move(mark_dir),
-                        cache_db.substr(cache_db.find_last_of('/') + 1))};
+  return PreparedDaemon{.held_source = std::move(held_source),
+                        .source_fd = std::move(source_fd),
+                        .no_atime_fd = std::move(clones.no_atime),
+                        .id_map = std::move(clones.id_map),
+                        .backing_stack_depth = backing_stack_depth,
+                        .mount_flags = choice.flags,
+                        .context = std::move(choice.context),
+                        .cache_db = std::move(canonical_db),
+                        .instance_lock = *std::move(instance_lock),
+                        .sqlite_files = std::move(sqlite_files),
+                        .mark = std::move(mark)};
 }
 
 // Row F1630: this run's FUSE connection, which may outlive the run (a
@@ -692,7 +574,7 @@ void DiscardIfPoisoned(sqlite3::Connection &db, std::string_view cache_db) {
   if (absl::Status closed = db.Close(); !closed.ok()) {
     LOG(ERROR) << "closing the poisoned cache database: " << closed;
   }
-  // cache_db is absolute (MakePathsAbsolute), so it has a '/'.
+  // cache_db is a canonical path, so it has a '/'.
   std::string_view name = cache_db.substr(cache_db.rfind('/') + 1);
   if (absl::Status renamed = SqliteFilesAt::RenameAside(name); !renamed.ok()) {
     LOG(ERROR) << "the cache database's storage failed (" << failure
@@ -808,7 +690,6 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
                           << "cache_db is required (the cache "
                              "database's path)");
   }
-  const std::string cache_db = *options.cache_db;
   const char *mountpoint = args.mountpoint.c_str();
   // The mount options dcfs asks the kernel for: the kernel checks the
   // permissions from the attributes dcfs reports, and every user may reach
@@ -816,7 +697,7 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
   std::vector<std::string> mount_options = {std::string(kDefaultPermissions),
                                             std::string(kAllowOther)};
   LOG(INFO) << "dcfs " << kVersion << " starting: source=" << args.spec
-            << " cache_db=" << cache_db << " mountpoint=" << mountpoint
+            << " cache_db=" << *options.cache_db << " mountpoint=" << mountpoint
             << " mount_options=" << absl::StrJoin(mount_options, ",")
             << " foreground=" << options.foreground;
 
@@ -828,7 +709,8 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
   // After that mount, which loads the fuse module: the settings are its.
   WarnOfRequestTimeouts();
   ASSIGN_OR_RETURN(PreparedDaemon prepared,
-                   PrepareDaemon(args, cache_db, options));
+                   PrepareDaemon(args, *options.cache_db, options));
+  const std::string cache_db = std::move(prepared.cache_db);
   // Held while the daemon runs: an umount of SOURCE's own mount then fails
   // with EBUSY, which the clone alone would not make it
   // (kernel_facts_clone_test.cc, C5).

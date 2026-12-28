@@ -3691,7 +3691,7 @@ qemu_cc_test(
     ],
 )
 
-# Who can read the cache's files, and which files dcfs refuses.
+# Who can read the cache's files, and that dcfs leaves the modes it finds.
 qemu_cc_test(
     name = "cache_permissions_test",
     size = "small",
@@ -3705,7 +3705,6 @@ qemu_cc_test(
         "@bedrock//bedrock:subprocess",
         "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
-        "@bedrock//bedrock/testonly:files",
         "@absl//absl/base:nullability",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
@@ -14066,26 +14065,6 @@ qemu_cc_test(
         "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "@absl//absl/cleanup",
-        "@absl//absl/status",
-        "@absl//absl/status:status_matchers",
-        "@absl//absl/status:statusor",
-        "@absl//absl/strings",
-        "@googletest//:gtest",
-        "@googletest//:gtest_main",
-    ],
-)
-
-# The modes of the cache's files against SOURCE's: what others may do.
-qemu_cc_test(
-    name = "cache_file_access_test",
-    size = "small",
-    srcs = ["guest/cache_file_access_test.cc"],
-    dcfs = True,
-    disks = [("vdb", "ext4", "64M")],
-    deps = [
-        ":dcfs_mount",
-        ":guest",
-        "@bedrock//bedrock:syscalls",
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
