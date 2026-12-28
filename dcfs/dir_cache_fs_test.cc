@@ -4270,7 +4270,8 @@ TEST_F(DirCacheFSTest, ReaddirGivesUpWhenItsListingCannotBeRecorded) {
 
 // A listing with a record that does not fit what getdents64 answered fails
 // (EIO) and records nothing: a listing taken for the whole directory without
-// the names after that record would make them absent. A lookup reads no listing.
+// the names after that record would make them absent. A lookup reads no
+// listing.
 TEST_F(DirCacheFSTest, AListingWhoseWalkFailsIsEioAndNotRecorded) {
   ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
   WriteFile(Path("d/a"));
@@ -25213,7 +25214,8 @@ TEST_F(RereadTest, AnObjectReadByItsNameIsNotReadByItsHandleToo) {
 }
 
 // A mutated directory is listed again only if its listing was complete. Of one
-// that was never listed the names that the cache had are read again, each alone.
+// that was never listed the names that the cache had are read again, each
+// alone.
 TEST_F(RereadTest, OnlyADirectoryThatWasListedIsListedAgain) {
   MarkMutated(listed_);
   StartAgainOverAnotherInstance();
@@ -36571,8 +36573,8 @@ struct InterruptCase {
 // form of the model's Run(kind). A lookup resolves its one name (an OpenNode
 // and a statx). A population's are its OpenNode and statx, and the volume's
 // mark; then the listing resolves one name if it has none to answer with, and
-// asks for its maximum name length. A readdirplus refreshes its first entry. Every other
-// request makes each call that it makes uninterrupted.
+// asks for its maximum name length. A readdirplus refreshes its first entry.
+// Every other request makes each call that it makes uninterrupted.
 const InterruptCase kInterruptCases[] = {
     {.scenario = "lookup", .run = 4},
     {.scenario = "lookup_refresh", .run = 4},

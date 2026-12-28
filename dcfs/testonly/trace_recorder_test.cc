@@ -759,8 +759,7 @@ TEST_F(TraceRecorderTest, AnInterruptedPopulationIsOneLine) {
   ASSERT_OK_AND_ASSIGN(InodeId d, MakeDir(kRootInode, "d", 10));
   StartTrace();
   for (int error : {0, EINTR}) {
-    RequestScope request(*ctx_.events, ctx_,
-                         {.op = Op::kReaddir, .ino = d});
+    RequestScope request(*ctx_.events, ctx_, {.op = Op::kReaddir, .ino = d});
     ctx_.events->ListChecked(ctx_, d, /*complete=*/false);
     FillSnapshot snapshot = BeginFill(ctx_);
     ctx_.events->PopulateStarted(ctx_, d);

@@ -1573,8 +1573,8 @@ bool HasName(Context &ctx, InodeId id) {
 }
 
 // Looks up the unknown names of `dir` until one leads to `id`. If one fails and
-// `dir` itself cannot be opened, none is tried after it: each would fail so, and
-// there may be as many as the directory has.
+// `dir` itself cannot be opened, none is tried after it: each would fail so,
+// and there may be as many as the directory has.
 absl::Status AskForUnknownNamesOf(Context &ctx, InodeId dir, InodeId id) {
   constexpr int64_t kNamesAtOnce = 64;
   int64_t cursor = 0;

@@ -10,8 +10,8 @@
 // - one whose object is found to be gone goes, unless its deletion fails;
 // - once the start succeeds, whatever StartRun forgot of a row was asked for
 //   again, or is known since a read after the start began; and so was a name
-//   that it made unknown: with others if its directory's listing is complete, or
-//   that could not be told, and else alone;
+//   that it made unknown: with others if its directory's listing is complete,
+//   or that could not be told, and else alone;
 // - what a connection of an earlier run may have open is not read again by its
 //   handle;
 // - a directory is listed, or a name that the cache had in one that is not

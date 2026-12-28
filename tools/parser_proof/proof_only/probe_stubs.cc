@@ -464,8 +464,8 @@ struct RawLookup {
   uintptr_t status = Inlined(0);
   LookupResult value = {};
 };
-RawLookup LookedUpAlone(Context &, InodeId parent,
-                        std::string_view name) __asm__(
+RawLookup
+LookedUpAlone(Context &, InodeId parent, std::string_view name) __asm__(
     "_ZN4dcfs16LookupOrPopulateERNS_7ContextElNSt3__117basic_string_viewIcNS2_"
     "11char_traitsIcEEEE");
 RawLookup LookedUpAlone(Context &ctx, InodeId parent, std::string_view name) {
