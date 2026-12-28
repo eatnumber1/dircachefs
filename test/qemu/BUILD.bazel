@@ -2,8 +2,6 @@
 
 load("@bedrock//tools:style_checks.bzl", "style_findings_here")
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
-load("@rules_python//python:py_binary.bzl", "py_binary")
-load("@rules_python//python:py_library.bzl", "py_library")
 load("//formal:trace.bzl", "tla_trace_test")
 load("//test/env:kernel.bzl", "KERNEL_RELEASE")
 load(
