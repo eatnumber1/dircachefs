@@ -116,11 +116,9 @@ absl::StatusOr<HeldRemoval> HeldRemoval::Start(const DaemonMount &dcfs,
   constexpr std::string_view kHold =
       "inject=unlinkat,renameat2:delay_exit=2000000000";
   ASSIGN_OR_RETURN(held.strace_,
-                   AttachedStrace::Start(
-                       daemon,
-                       {"-f", "-o", "/dev/null", "-e",
-                        "trace=unlinkat,renameat2", "-e", std::string(kHold)},
-                       SIGKILL));
+                   AttachedStrace::Start(daemon, {"-f", "-o", "/dev/null", "-e",
+                                                  "trace=unlinkat,renameat2",
+                                                  "-e", std::string(kHold)}));
   ASSIGN_OR_RETURN(held.program_,
                    Background::Fork(
                        [&] {
