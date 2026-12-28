@@ -189,6 +189,7 @@ cd /
 sync
 
 mkdir -p /cache /mnt
+mount -t tmpfs -o size=16m tmpfs /cache
 if start_daemon "$LOG1"; then
 	pass mount
 else
@@ -467,29 +468,28 @@ fi
 # --- phase3-failure-still-succeeds (audit-races F7) --------------------------
 #
 # Once the backing rename has happened, a failure of dcfs's own bookkeeping
-# afterwards (here: its cache database is locked by someone else, and dcfs
-# waits for no lock: the write fails at once) must not be reported as the
-# rename failing: the caller would believe nothing happened, and the kernel would keep the old
-# names. /src is frozen so that the rename sits inside its backing syscall
-# (phase 1 already committed) while the database lock is taken.
+# afterwards (here: its cache database's disk is full) must not be reported
+# as the rename failing: the caller would believe nothing happened, and the
+# kernel would keep the old names. /src is frozen so that the rename sits
+# inside its backing syscall (phase 1 already committed) while the disk is
+# filled.
 echo p3 >"$MNT/p3_a"
 if "$TESTUTIL" fsfreeze "$SRC" freeze; then
 	mv "$MNT/p3_a" "$MNT/p3_b" 2>/tmp/p3_mv.err &
 	MV_PID=$!
 	sleep 1
-	"$TESTUTIL" sqlite-lock "$DB" 8 >/tmp/p3_lock.out 2>&1 &
-	LOCK_PID=$!
-	"$TESTUTIL" waitline /tmp/p3_lock.out READY "$LOCK_PID" || true
+	cat /dev/zero >/cache/filler 2>/dev/null
 	"$TESTUTIL" fsfreeze "$SRC" thaw
 	wait "$MV_PID"
 	mv_rc=$?
-	wait "$LOCK_PID" 2>/dev/null || true
+	rm /cache/filler
 	if [ -e "$SRC/p3_b" ] && [ ! -e "$SRC/p3_a" ]; then
 		pass phase3-failure-renamed-src
 	else
 		fail phase3-failure-renamed-src "the backing rename did not happen"
 	fi
-	if [ "$mv_rc" -eq 0 ] && [ -e "$MNT/p3_b" ] && [ ! -e "$MNT/p3_a" ]; then
+	if [ "$mv_rc" -eq 0 ] && [ -e "$MNT/p3_b" ] && [ ! -e "$MNT/p3_a" ] &&
+		grep -q "the backing change happened, but recording it" "$LOG2"; then
 		pass phase3-failure-still-succeeds
 	else
 		fail phase3-failure-still-succeeds "mv rc=$mv_rc ($(cat /tmp/p3_mv.err)); mnt: $(ls "$MNT" | grep p3_)"

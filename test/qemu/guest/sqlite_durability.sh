@@ -993,7 +993,7 @@ mount -t "$CACHE_FSTYPE" "$REPLAY_DEV" "$CACHE_DIR" || fail restart-mount "mount
 # reads them again at once (Startup's re-read), so after it every dirty
 # inode that still has a row has its attributes from the backing.
 dvalid() {
-	"$TESTUTIL" sql "$DB" "SELECT count(*) FROM inodes WHERE attrs_valid >= $1 AND id IN (SELECT inode FROM dirty)"
+	"$TESTUTIL" sql "$DB" "SELECT count(*) FROM inodes WHERE attrs_valid >= $1 AND id IN (SELECT inode FROM dirty)" || kill -KILL $$
 }
 DIRTY_ROWS=$("$TESTUTIL" sql "$DB" "SELECT count(*) FROM dirty")
 VALID_BEFORE=$(dvalid 1)

@@ -59,6 +59,9 @@ struct Object {
   bool written = false;
   bool counted = false;
   bool held = false;
+  // Whether it is open for reading with no record of that, which the cache's
+  // mark, durably gone, says of every file (dcfs/cache_mark.h).
+  bool unrecorded = false;
   bool hold_refused = false;
   bool kept = false;
   // Whether one of its times is no time. Whether phase 3 could not read it, or

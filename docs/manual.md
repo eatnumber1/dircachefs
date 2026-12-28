@@ -125,7 +125,7 @@ the dcfs mount is never looser than the backing.
 
 | Option | Default | Meaning |
 |---|---|---|
-| `cache_db` | (required) | The SQLite cache database, created with mode 0600 if missing. Put it on an SSD, not on the backing disks, and on a local filesystem: dcfs does not start if SQLite cannot use WAL mode there. It holds every cached name, attribute, xattr and symlink target, so it must not be readable by others. If its directory is missing it is created with mode 0700; if it is group- or world-accessible dcfs warns. dcfs refuses a database that is a symlink or not a regular file, and one that (or whose `-wal` or `-shm`) grants more access than SOURCE's root directory does or belongs to neither root nor that directory's owner. It sets a looser mode than 0600 to 0600, with a warning. |
+| `cache_db` | (required) | The SQLite cache database, created with mode 0600 if missing. Put it on an SSD, not on the backing disks, and on a local filesystem: dcfs does not start if SQLite cannot use WAL mode there. While dcfs has it open no other program can read it (`sqlite3` says `database is locked`), and dcfs does not start while another program, an idle `sqlite3` shell too, has it open. It holds every cached name, attribute, xattr and symlink target, so it must not be readable by others. If its directory is missing it is created with mode 0700; if it is group- or world-accessible dcfs warns. dcfs refuses a database that is a symlink or not a regular file, and one that (or whose `-wal` or `-shm`) grants more access than SOURCE's root directory does or belongs to neither root nor that directory's owner. It sets a looser mode than 0600 to 0600, with a warning. |
 | `ro` | off | Mount dcfs read-only. The backing directory is not made read-only: remount its mount for that. Of `ro` and `rw` the last one named wins. See "Remounting" to change it later. |
 | `foreground` | off | Stay in the foreground, and log to standard error only (debugging, tests). |
 | `mountpoints` | (none) | A name of SOURCE's root (no `/`) where a mount, such as a bind of the raw directory, is expected; give the option once per name. dcfs serves it as an empty directory, refuses changes at or in it with `EROFS`, and never caches what may be below it. Each must be a directory on the backing at the start. See "Binding a raw directory over its name". |
@@ -742,7 +742,8 @@ gives them for a source with no line.
   earlier mount of it still lives, which a program's open file keeps, a repair
   deletes nothing and says so (status 4).
 - **A cache that could not be checked is never deleted** (status 8): its disk
-  did not read, memory was short, or somebody else has it locked. Mend that and
+  did not read, memory was short, or somebody else has
+  it open (an idle `sqlite3` shell too). Mend that and
   check again. If the disk has a bad sector there, delete the cache by hand
   ([Wiping the cache of one instance](#wiping-the-cache-of-one-instance)); that
   loses no file of the source.
@@ -847,11 +848,12 @@ may refuse it.
 ### Wiping the cache of one instance
 
 Unmount every dcfs mount of the source, without `-l`, and what is mounted inside
-it. Delete the database with its `-wal` and `-shm` files, and mount again:
+it. Delete the database with its `-wal`, `-shm` and `-recorded` files, and mount
+again:
 
 ```bash
 sudo umount -R /data/sub
-sudo rm -f /var/lib/dcfs/sub.db{,-wal,-shm}
+sudo rm -f /var/lib/dcfs/sub.db{,-wal,-shm,-recorded}
 sudo mount /data/sub
 ```
 

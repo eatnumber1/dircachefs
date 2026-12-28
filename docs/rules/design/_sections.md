@@ -2242,6 +2242,21 @@ file", `formal/dcfs.tla`):
   the next start. A hold whose `held_inodes` row cannot be written keeps
   its dirty row through every sync point until a later reconcile writes
   it (`Context::unmarked_holds`): a failed step never ends the hold.
+- **An open for reading that cannot be recorded** (the cache's disk is full; row
+  F3122; `formal/full_cache.tla`) is answered all the same
+  (`DirCacheFS::HoldForReading`). The file joins `Context::unmarked_holds`, and
+  while it is there no answer comes from its row (`GetAttr`, `ListDir`). The
+  next start has to learn of it without a row, so first the mark goes
+  (`CacheMark`, a file `-recorded` beside the database, made while there was
+  space), durably: a removal needs no free block. If it cannot go, the open
+  fails. Where no read moves an access time (`ReadsMoveNoAtime`: the source's
+  mount has `noatime`) the row stays right, and so the mark stays. Once every
+  such file has its row durably, the mark is made again
+  (`DirCacheFS::RemakeMark`). A start that finds none (`ForgetUnrecordedReads`)
+  takes no file's attributes for known and syncs the backing before it records
+  any; while a dead connection lives, whose programs may read files that nobody
+  recorded, it records none (`Context::files_unseen`), and it syncs again when
+  the last has gone.
 - **The dead connection** (row F1630, option 1; `dcfs_steps.tla`'s
   `DeadOpenRow`, `DeadGone`, `StopKeepsF`; russ, 2026-12-19). A program
   that held a file open when a run stopped or crashed goes on reading and
@@ -4444,8 +4459,9 @@ worse than none; deleting it costs a cold start, once, which the helper says on
 stderr. So with `-a`, `-p` or `-y` a database that fails SQLite's
 `integrity_check`, is no database, has no readable schema version or one below
 1, holds a flag dcfs never writes, or marks a clean shutdown with a writer's row
-(a `held_inodes` row with a mutation's row) is deleted (with its `-wal` and
-`-shm`), status 1; with `-n`, or no mode flag (nobody to ask), it is reported,
+(a `held_inodes` row with a mutation's row) is deleted (with its `-wal`,
+`-shm` and mark), status 1; with `-n`, or no mode flag (nobody to ask), it is
+reported,
 status 4. Three things are never deleted: a database a running daemon holds (the
 daemon's `flock`; status 8, never waited for: no timer), one that could not be
 checked, and one a *newer* dcfs wrote (schema version above this build's: not
@@ -4455,7 +4471,9 @@ it. Only what says damage is damage (`SaysDamage`): a lock, too little memory or
 a disk that does not read says nothing of the database (status 8). SQLite calls
 a read that got `EIO` malformed too, or has it among `integrity_check`'s
 findings, so before a cache counts as corrupt the helper reads its file and its
-`-wal` whole. The database is opened read-only, so a check changes nothing, and
+`-wal` whole. The database is opened for a look
+(`ConnectionFactory::only_look`: its log's index in memory, nothing written, no
+space needed), so a check changes nothing, and
 a missing file is nothing to check (a check never creates one).
 
 *Against the source* (row F3220, `dcfs/fsck_source.h`). `--with-source` compares
@@ -4658,7 +4676,8 @@ fork):
    reader cannot list -- so it must not be readable by anyone but root.
 4. Open `cache_db` (and check any existing `-wal`/`-shm`) with
    `O_NOFOLLOW`, creating the database mode 0600 (SQLite gives the
-   `-wal`/`-shm` files it creates the same mode). Refuse to start if the
+   `-wal` file it creates the same mode; a `-shm` is an older dcfs's or
+   another program's). Refuse to start if the
    path is a symlink or not a regular file. Refuse if the file grants
    more access than SOURCE's root directory does: its owner must be
    root or that directory's owner; group read/write only if its group is
@@ -4670,16 +4689,21 @@ fork):
    hostile cache directory: the directory is not treated as a trust
    boundary (decision 2026-10-06). Then take an exclusive, non-blocking
    `flock`; refuse to start if another process holds it.
-5. Open the SQLite connection: WAL, `synchronous=NORMAL`, foreign keys on,
+5. Open the SQLite connection: `locking_mode=EXCLUSIVE`, WAL,
+   `synchronous=NORMAL`, foreign keys on,
    `temp_store=MEMORY`, and no busy timeout or busy handler: one daemon owns
    a cache database (step 4's `flock`), so a lock that is not free is an
    immediate, clear error, never a retry that waits for a timer (docs/style.md,
    "No timers"; step 15.6b removed `busy_timeout=5000`, which only a reader
    overlapping FinishRun's checkpoint, such as an administrator's `sqlite3`,
-   could have used). dcfs refuses to start if
-   SQLite cannot put the database in WAL mode (a filesystem without the
-   shared memory WAL needs): in rollback-journal mode a `NORMAL` commit
-   is not durable.
+   could have used). `EXCLUSIVE` keeps the WAL's index in the daemon's memory
+   instead of a `-shm` file, which SQLite writes through a mapping: on btrfs a
+   store to a page that was written back needs a new block, and with the disk
+   full it is a `SIGBUS` that kills the daemon (`btrfs_page_mkwrite`,
+   `fs/btrfs/file.c`, Linux v6.18). It also shuts every other program out of
+   the database while dcfs has it open. dcfs refuses to start if
+   SQLite cannot put the database in WAL mode: in rollback-journal mode a
+   `NORMAL` commit is not durable.
 6. Probe the root: its identity (`FS_IOC_GETFSUUID`, or `BTRFS_IOC_FS_INFO`
    on btrfs; "What identifies the backing" above), filesystem type, inode
    number, generation, birth and change times and handle. Read the boot id and

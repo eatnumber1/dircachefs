@@ -246,6 +246,8 @@ are prose: when a change touches one of those lines, add its row here.
 | `dcfs/disk_counters.cc` | `RETURN_IF_ERROR(length.status());` | getdents64(2) of a directory just opened: sysfs, which answers it from memory, gives no error, and the test's directories of files neither |
 | `dcfs/disk_counters.cc` | `ASSIGN_OR_RETURN(FileDescriptor whole,` | every directory has a `..` |
 | `dcfs/main.cc` | `ASSIGN_OR_RETURN(struct stat source_root, BackingFstat(source_fd));` | ProbeRoot read the same descriptor's attributes just before |
+| `dcfs/main.cc` | `ASSIGN_OR_RETURN(FileDescriptor mark_dir, syscalls::dup(cache_dir_fd));` | dup(2) of an open descriptor fails only for a full descriptor table, at the start, where the daemon holds a few |
+| `tools/base/testutil.c` | `err(1, "testutil sql: ` | the guest helper ends the test there: a database or a `-wal` that is not there, or a full or broken `/tmp` of the guest, which is a fault of the test itself |
 | `tools/history_gate_main.cc` | `while (true) {` | NamesIn's loop, whose false side `true` has not; it is left only by its return at the end of the directory |
 | `tools/history_gate_main.cc` | `ASSIGN_OR_RETURN(pid_t pid, syscalls::fork());` | fork(2) fails only for RLIMIT_NPROC or kernel memory; no test lowers either |
 | `tools/history_gate_main.cc` | `ASSIGN_OR_RETURN(dcfs::FileDescriptor ended, syscalls::pidfd_open(pid));` | pidfd_open(2) of a child that has not been waited for fails only for a full descriptor table or kernel memory |
@@ -432,7 +434,8 @@ are prose: when a change touches one of those lines, add its row here.
 | `dcfs/periodic_sync.cc` | `ASSIGN_OR_RETURN(bool committed, ctx.db.CommittedSinceDurable());` | it reads the data version with sqlite3_file_control(3), which fails for this request only without a database "main", which every connection has |
 | `dcfs/sqlite.cc` | `RET_CHECK_EQ(sqlite3_file_control(db_, "main", SQLITE_FCNTL_JOURNAL_POINTER,` | sqlite3_file_control(3) fails for this request only without a database "main", which every connection has |
 | `dcfs/sqlite.cc` | `RET_CHECK_EQ(wal->pMethods->xFileSize(wal, &size), SQLITE_OK);` | xFileSize is fstat(2) of the open log, which fails on no file system the guests have |
-| `dcfs/sqlite.cc` | `RET_CHECK_EQ(sqlite3_db_config(db_, SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, 1,` | sqlite3_db_config(3) fails only for an option that the library does not know, and ours is of the version that is linked |
+| `dcfs/sqlite.cc` | `RET_CHECK_EQ(sqlite3_db_config(db_, SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, keep,` | sqlite3_db_config(3) fails only for an option that the library does not know, and ours is of the version that is linked |
+| `dcfs/sqlite.cc` | `RET_CHECK_EQ(sqlite3_db_config(db, SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, 1,` | sqlite3_db_config(3) fails only for an option that the library does not know, and ours is of the version that is linked |
 | `dcfs/main.cc` | `RETURN_IF_ERROR(db.LeaveWalAsFound());` | it fails only if SQLite has no file for the log of the database it has just opened in WAL mode, if fstat(2) of that file fails, or if it does not know SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE; crashed_daemon_test's ACrashedCacheOfAnotherSourceIsLeftAsItWas fails without the call |
 | `dcfs/migrate.cc` | `ASSIGN_OR_RETURN(sqlite3::Statement * stmt, db.Prepared(kSqlRowsToTry));` | the statement names only tables and columns that kSqlRootRow, prepared just before, has found (query_plan_test prepares both), so its preparation fails only out of memory |
 | `dcfs/migrate.cc` | `RETURN_IF_ERROR(stmt->Bind(1, kMaxRowsToTry));` | binding to a parameter of a statement that was just prepared fails only on SQLITE_RANGE or SQLITE_NOMEM, neither of which a test can cause without fault injection |

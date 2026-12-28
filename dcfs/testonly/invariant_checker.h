@@ -88,6 +88,9 @@
 //       (row F3013). Checked at every request's end, over every inode.
 //   held-unknown  an inode dcfs holds open (Context::open_files) has its
 //       attributes unknown (formal/dcfs.tla, HeldUnknown: unknown on read).
+//       This and held-row except a file whose open for reading could not be
+//       recorded, while the cache's mark is durably gone
+//       (DirCacheFS::HoldForReading).
 //   held-row  a held_inodes row exists only for an inode this run's opens
 //       hold, or in written_, or a removed record a reinstatement gave its
 //       row back before its settle (after DESTROY, rows are the next
@@ -112,7 +115,8 @@
 //       for an entry older than the run (a harness's StartRun under a live
 //       DirCacheFS, as for stale opens) until it leaves written_.
 //   dead-conn-unknown  an inode kept for a dead connection has its
-//       attributes unknown (formal/dcfs.tla, DeadConnUnknown).
+//       attributes unknown (formal/dcfs.tla, DeadConnUnknown), and so has
+//       every regular file while Context::files_unseen.
 //   known-copy-only-when-held  a copy of an inode's attributes exists only
 //       in a row with its held mark (its held_inodes row, the schema's only
 //       place for one: formal/dcfs.tla, KnownCopyOnlyWhenHeld), that row
@@ -315,9 +319,14 @@ class InvariantChecker final : public ProtocolEvents {
   absl::Status CheckInode(Context &ctx, const Bookkeeping *fs, InodeId id,
                           bool row_changed);
   // The checks of an inodes row's own columns: `row` is (id, attrs_valid,
-  // fuse_gen, nlink, whether an attribute column is NULL).
+  // fuse_gen, nlink, whether an attribute column is NULL, whether only a part
+  // of the birth time is there, whether it is a regular file).
   absl::Status CheckInodeRow(const Context &ctx, const Bookkeeping *fs,
                              sqlite3::Statement &row);
+  // Of a row whose attributes are known: no dead connection may read or write
+  // its object.
+  static absl::Status CheckDeadMounts(const Context &ctx, InodeId id,
+                                      bool is_file);
   // The dentry with rowid `rowid`, if it still exists: refused only with
   // a stub, present or absent only without one. Adds its parent and child
   // to `interest`.

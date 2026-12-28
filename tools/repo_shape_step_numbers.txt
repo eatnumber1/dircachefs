@@ -70,7 +70,7 @@ third_party/debian_cloud/BUILD.bazel 1
 third_party/tlaplus/tlc.bzl 2
 tools/BUILD.bazel 11
 tools/banned_symbols_fixture.cc 1
-tools/base/testutil.c 8
+tools/base/testutil.c 7
 tools/gated_files.h 1
 tools/kernel_bugs/BUILD.bazel 1
 tools/kernel_bugs/btrfs_failed_inode_read/BUILD.bazel 1

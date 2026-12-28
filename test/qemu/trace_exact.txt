@@ -49,7 +49,7 @@ power kind IdentTrace valid 11 events 135
 rename kind Trace valid 9 events 431
 rename kind RevalTrace valid 4 events 8
 rename kind LifetimeTrace valid 25 events 553
-rename kind IdentTrace valid 25 events 589
+rename kind IdentTrace valid 25 events 590
 rename cut dir cross-directory-rename: a rename across directories at /dA #1 after 34
 rename cut dir dir-itself: a mutation of the directory itself at /d1 #1 after 49
 rename cut dir dir-itself: a mutation of the directory itself at /dempty #1 after 38

@@ -354,7 +354,7 @@ the stalled process were waiting on, which no test has caught yet.
 
 If an fsync of the cache database fails (the cache disk's I/O error),
 dcfs fails the request with `EIO`, renames the cache database
-(`/var/lib/dcfs/btrfs.db`) and its `-wal` and `-shm` to `*.poisoned`
+(`/var/lib/dcfs/btrfs.db`) and its `-wal` to `*.poisoned`
 beside it for later inspection, and exits with status 32, logging where
 the files went. Its mount is then dead: follow "A dead daemon" above. The
 next start makes a fresh cache, which re-reads the pool (a cold cache,
@@ -383,7 +383,7 @@ Wipe one cache (manual "Wiping the cache of one instance"):
 exportfs -ua
 umount /mnt/btrfs.cached/subvol /mnt/btrfs.cached/media
 umount /mnt/btrfs.cached
-rm -f /var/lib/dcfs/btrfs.db{,-wal,-shm}
+rm -f /var/lib/dcfs/btrfs.db{,-wal,-shm,-recorded}
 mount /mnt/btrfs.cached
 mount /mnt/btrfs.cached/subvol
 mount /mnt/btrfs.cached/media

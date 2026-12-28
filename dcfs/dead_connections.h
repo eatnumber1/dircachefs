@@ -18,7 +18,8 @@ namespace dcfs {
 
 // Row F1630: the FUSE connections of earlier runs of this cache that live on,
 // for which the start kept the files open when those runs ended
-// (Context::dead_held), until each has gone.
+// (Context::dead_held), or every file (Context::files_unseen), until each has
+// gone.
 class DeadConnections {
  public:
   // `ctx` must outlive it.
@@ -40,6 +41,8 @@ class DeadConnections {
   // Linux sends from 6.17 on and 6.12 does not: kernel_facts_fusectl_test).
   // Invalid when no connection is tracked or the watch could not be made.
   const FileDescriptor &Events() const { return events_; }
+  // Whether one is still tracked, or a file kept for them.
+  bool Tracked() const { return connections_dir_ != nullptr; }
   // Takes the queued events: they only wake the loop.
   void OnEvents();
   // Drops each tracked connection that is gone (ConnectionLives: one fstatat
