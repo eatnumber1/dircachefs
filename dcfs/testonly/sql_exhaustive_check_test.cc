@@ -1065,7 +1065,8 @@ TEST(SqlPlants, RowOfBackingObjectThatFindsNone) {
 TEST(SqlPlants, ANameWriteThatWritesNothing) {
   for (std::string_view name :
        {"LinkDentry", "SetNegative", "MarkUnknown", "MarkDirComplete",
-        "MarkDirIncomplete", "ForgetNegativeDentries"}) {
+        "MarkDirIncomplete", "ForgetNegativeDentries",
+        "ForgetPositiveDentries"}) {
     SCOPED_TRACE(name);
     SqlEntry entry = EntryOf(name);
     entry.function =

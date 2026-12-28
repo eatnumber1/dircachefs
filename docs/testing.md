@@ -449,7 +449,7 @@ Apalache (`formal/README.md`, "The proofs by induction").
 | `formal/cachefs_wal.tla` | SQLite's WAL on the cache filesystem (ext4, xfs, btrfs) and its recovery: the crash contract that `dcfs.tla` takes as an axiom (`dbOpts`) | 528 |
 | `formal/instance.tla` | A crash's release of the daemon's locks one by one, and what the umount helper's wait for the daemon's lock file means | 571 |
 | `formal/subvol_pins.tla` | The attributes of btrfs subvolumes served as stubs, from descriptors pinned on the subvolumes' roots | 422 |
-| `formal/listing.tla` | A directory listed in parts: what a reader that goes from offset to offset gets while populations are interrupted and names change | 311 |
+| `formal/listing.tla` | A directory listed in parts: what a reader that goes from offset to offset gets while fills end early and names change | 311 |
 | `formal/handle_walks.tla` | The kernel's own walk to what a handle below a `mountpoints` name leads to, while native programs change what is there: every handle opens, and a program finds only what is held and at that name | 166 |
 | `formal/kcache.tla` | The kernel's dentry, negative dentry and attribute caches between a client and dcfs: what the kernel serves with no request is what the backing holds, with dcfs's drops for six client behaviours, each red without its fix (step 12.20a) | 629 |
 | `formal/spinup.tla` | The backing disk's spindle under dcfs's protocol, counting spin-ups (step 25.28g) | 417 |
@@ -884,8 +884,8 @@ and the model's `InterruptBound`, step 22.5, 2026-10-18). Evidence:
 
 - **Unit harness** (`dcfs/dir_cache_fs_test.cc`, forged requests): the tests
   named `*Interrupt*` (an interrupted lookup is answered; an interrupted
-  population keeps its place, or what it probed; a listing that is interrupted
-  at each request comes to its end; a forged `FUSE_INTERRUPT` read by the real
+  listing keeps what it probed; one that is interrupted at each request comes to
+  its end; a forged `FUSE_INTERRUPT` read by the real
   `SessionLoop`), and `InterruptedChangeTest.IsCarriedOutThoughInterrupted`,
   parameterised over the changes, each of which must happen and reply success.
 - **Interrupt sweep** (`//dcfs:dir_cache_fs_interrupt_sweep_test`): each
@@ -917,9 +917,7 @@ and the model's `InterruptBound`, step 22.5, 2026-10-18). Evidence:
 
 Limits: kernel-blocked syscalls are uninterruptible until coroutines or
 io_uring (documented, `docs/plan/README.md` row 22). `cancel_test`'s verdict is
-a count of backing reads, under the virtual clock. The first listing of a
-directory still reads all of it in one request, unless it is interrupted (the
-rest of step 22.7 is decided in `docs/design.md`).
+a count of backing reads, under the virtual clock.
 
 ## Sanitizers
 
@@ -1327,16 +1325,15 @@ or unmodelled and the planned step that would address it, if there is one.
   root-reserved blocks are open to every caller: `fs/fuse/backing.c:122`,
   `fs/ext4/balloc.c:654-657` (Linux v7.3-rc7)). All three were handled since;
   `docs/limitations.md` has what is left.
-- Behaviour that differs from the backing today: the first listing of a
-  directory reads all of it at once (decided against, step 22.7);
-  kernel-blocked syscalls are uninterruptible; atime of directories and
-  symlinks is the cache's; mtime and ctime after a store through a shared
-  mapping following the last close are late; a frozen backing holds the whole
-  daemon, cached reads included; no submounts or btrfs subvolumes (boundary
-  stubs instead); the kernel's caches are not invalidated on out-of-band
-  changes; and the setuid/setgid gaps (`docs/limitations.md`). These are
-  documented and pinned by expected-failure lists or limitation configurations,
-  but they are departures from the stated specification.
+- Behaviour that differs from the backing today: kernel-blocked syscalls are
+  uninterruptible; atime of directories and symlinks is the cache's; mtime and
+  ctime after a store through a shared mapping following the last close are
+  late; a frozen backing holds the whole daemon, cached reads included; no
+  submounts or btrfs subvolumes (boundary stubs instead); the kernel's caches
+  are not invalidated on out-of-band changes; and the setuid/setgid gaps
+  (`docs/limitations.md`). These are documented and pinned by expected-failure
+  lists or limitation configurations, but they are departures from the stated
+  specification.
 
 **Process.**
 

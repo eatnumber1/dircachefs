@@ -681,15 +681,17 @@ and `limitations/ident_target_net_wipe`.
 attributes with the names, if it asks for them (`READDIR` with attributes),
 which it does at a directory's start, and further on only while the entries of
 the last batch are looked up (`fs/nfs/dir.c:nfs_use_readdirplus`, Linux v6.12
-and v6.18). So on NFS (`BackingFilesystem::attributes_come_with_names`)
-`PopulateDirectory` probes each batch of names before it reads the next: of
-5,000 files, 1 `LOOKUP` is left where reading all names first makes 4,687
-(`kernel_facts_nfs_test`, `TheCallsOfAColdListingOfManyNames`). On a disk each
-turn between the directory and the inodes is a seek or two: with 100,000 files
-some 95 more on btrfs and up to 52 on xfs than with all names read first, which
-stays the way there. What is left on NFS is one `LISTXATTRS` for each file,
-which is asked for while the server's disk is up (`nfs_listing_test`). Three
-more answers of `BackingFilesystem` keep the rest away:
+and v6.18). So it serves NFS that a listing probes the names of each part
+before it reads the next: of 5,000 files, 1 `LOOKUP` is left where reading all
+names first makes 4,687 (`kernel_facts_nfs_test`,
+`TheCallsOfAColdListingOfManyNames`). There
+(`BackingFilesystem::attributes_come_with_names`) a request reads one
+`getdents64` alone, though that left room for more. On a disk each turn between
+the directory and the inodes is a seek or two: with 100,000 files some 95 more
+on btrfs and up to 52 on xfs than with all names read first. What is left on NFS
+is one `LISTXATTRS` for each file, which is asked for while the server's disk is
+up (`nfs_listing_test`). Three more answers of `BackingFilesystem` keep the rest
+away:
 
 - `has_generations`, false: no open for a generation.
 - `derived_xattrs`, `system.nfs4_`: the ACLs that the server makes from
@@ -1663,11 +1665,39 @@ sleep since (`formal/limitations/spinup_lookup_apart.cfg`). A failed mutation
 (an `rmdir` that gets `ENOTEMPTY`, a `mkdir` that gets `EEXIST`) re-resolves its
 names the same way.
 
-**A listing reads the directory.** *Plan step 22.7's next slices replace this
-part: each request of a listing will read one part.* The first time a program
-lists a directory whose listing is not complete, `PopulateDirectory` reads
-all of it: `getdents64` (on NFS in turn with the rest: "What a listing asks the
-server for"), then for each child `openat(dir_fd, name,
+**A listing reads one part of the directory.** While a directory's listing is
+not complete, a request that has no name to give reads the next part of its
+names (`PopulateDirectory`): one `getdents64` of 64 KiB, and one more if that
+left room, which nearly always finds the end and reads no disk (not on NFS:
+"What a listing asks the server for"). So a directory
+of up to a thousand names or so is complete after its first request, and a
+request for a larger one leaves the open directory and the names that it read
+in memory for the next (`Context::interrupted_readings`). They stay when the
+directory is closed, as nfsd opens it for each request, and go with the kernel's
+last lookup of it. Nothing is read between two requests.
+
+The names of a part get their rows in one transaction, with nothing probed: a
+name that a lookup has read already keeps its row, if `getdents64` gives it the
+inode number that the cache has (`RecordListedName`): the first `ls` after a
+bind mount was made over a directory would else take what changed below the
+mount for a change behind dcfs. If the directory's completeness was ever
+cleared, all its names become unknown as the reading begins
+(`ForgetPositiveDentries`): one of a part not yet read may be gone.
+Each other name is unknown. The part that finds the end prunes the names that no
+longer exist and marks the directory complete. From then on a lookup of a name
+that does not exist is answered from the cache (a complete listing makes a
+missing name absent: `CachedLookup` answers it negative, with no row).
+
+The rows of a part are in the order of the inode numbers, which `readdir` keeps
+and in which the names are probed. `getdents64` gives a large directory's names
+by a hash, and an aged ext4 has their inodes all over the disk: of 100,000
+files, cold, the head then goes 35 GiB where it went 2.8 TiB, with 2,762 moves
+of over 1 MiB in place of 3,532; an aged xfs makes 216 in place of 331.
+(Measured with the names of the whole directory sorted, not of each part.) A new
+xfs and btrfs, whose inode numbers are the order of a tree and not of the disk,
+gain nothing and lose nothing.
+
+**A probe** of a name (`ProbeChild`) is `openat(dir_fd, name,
 O_PATH | O_NOFOLLOW)`, `statx` (all basic attributes and the birth time),
 `name_to_handle_at`, the generation, the symlink target and every
 xattr, all through that one descriptor. It pins the inode, so its number
@@ -1675,62 +1705,44 @@ cannot be freed and recycled between the reads, and the statx, the handle
 and the generation describe one object whatever their order; read by name
 instead, a recycling after the statx would go unnoticed in either order
 without a birth time (`formal/README.md`, "The order of the handle and the
-generation"). A child that a lookup has read already is not read again, if
-`getdents64` names it with the inode number that the cache has, unless the
-directory's completeness was ever cleared (`TakeKnown`): the first `ls` after a
-bind mount was made over a directory would else take what changed below the
-mount for a change behind dcfs. The children are probed in the order of
-their inode numbers and recorded in the listing's, which `readdir` keeps
-(`AListingKeepsTheBackingsOrder`). `getdents64` gives a large directory's names
-by a hash, and an aged ext4 has their inodes all over the disk: of 100,000
-files, cold, the head then goes 35 GiB where it went 2.8 TiB, with 2,762 moves
-of over 1 MiB in place of 3,532; an aged xfs makes 216 in place of 331. A new
-xfs and btrfs, whose inode numbers are the order of a tree and not of the
-disk, gain nothing and lose nothing. All of this I/O happens first. Then one
-transaction upserts every
-child's row, links its dentry, records refused boundaries, prunes cached
-names that no longer exist, and marks the directory complete. After that
-every lookup and listing in the directory is answered from the cache,
-including lookups of names that do not exist (a complete listing makes a
-missing name absent: `CachedLookup` answers it negative, with no row).
+generation").
 
-**Readdir** needs the listing recorded, not merely read, because its
-offsets are dentry rowids: `DirCacheFS::ListCached` populates an incomplete
-directory. The unknown names of a complete one that its reply has room for
-it resolves (`ResolveNames`): the probes first, then one transaction for all
-of them, since each writes some ten pages to the log. What can end a reply
-early (an interrupt, a name that cannot be recorded) ends it before that name,
-never with an empty reply, which would end the listing
-(`formal/listing.tla`). A name that it just found gone it leaves out,
-recorded or not (the cache's disk may be full).
-It takes the reply's entries from the cache right after the look for unknown
-names that vouches for them, before any backing syscall ("." and "..",
-which may need `ParentOf` or an attribute refresh, come after): a name made
-unknown in between would otherwise be left out, since a listing skips
-every entry that is not present (the model's finding
-`readdirplus_unlocked`). The listing statement is one join of the
+**Readdir** needs the listing recorded, not merely read, because its offsets
+are dentry rowids: `DirCacheFS::ListCached` has a part of an incomplete
+directory read if the parts before have no name left for it. The unknown names
+that its reply has room for it resolves (`ResolveNames`), at most 16
+(`kProbesOfOneRequest`) unless none of those is there any more: the probes
+first, then one transaction for all of them, since each writes some ten pages
+to the log. What can end a reply early (an interrupt, a name that cannot be
+recorded) ends it before that name, never with an empty reply, which would end
+the listing (`formal/listing.tla`). A name that it just found gone it leaves
+out, recorded or not (the cache's disk may be full). It takes the reply's
+entries from the cache right after the look for unknown names that vouches for
+them, before any backing syscall ("." and "..", which may need `ParentOf` or an
+attribute refresh, come after): a name made unknown in between would otherwise
+be left out, since a listing skips every entry that is not present (the model's
+finding `readdirplus_unlocked`). The listing statement is one join of the
 dentries with the children's inode rows (`ListDir`), so a child whose
 attributes are valid arrives with them (plain READDIR needs only the inode
-number and type; READDIRPLUS the whole entry, through the same
-`FreshAttr` as any other entry), and only a child with unknown attributes
-(or a stub) is read, and refreshed, per entry afterwards. If that read fails,
-the entry has the row's inode number and type and nodeid 0, as the backing's
-own `getdents64` lists a name whose inode cannot be read
-(`fault_lookup_test`). If the read finds the object gone, its row goes and the
-name is unknown: the reply ends before it, or, if it would then be empty, is
-made again, with what the name leads to now (`ListPlus`). The query reads
-only as many rows as the reply can hold at its smallest entry (about 26 for
-a 4 KiB READDIRPLUS reply), not the cache's usual 64, and goes on a batch at
-a time if more fit. Attributes are therefore read at listing time: under
-cancellation or coroutines (Phase 22), a mutation that interleaves during
-an earlier entry's refresh does not make a later entry's attributes unknown
-before they are served. That is safe: the kernel's `attr_version` discards
-stale READDIRPLUS attributes, and today dcfs is single-threaded. The cost
-is counted, not timed: `ReaddirWorkTest` (`dir_cache_fs_test.cc`) bounds the
-SQLite steps of a warm listing of 100 and of 1000 entries per entry
-(about 1.1 to 1.3 steps each, plain or plus), so a listing's work is linear
-in its size; `readdir_boundary_test` checks that a 6000-entry listing
-returns every entry exactly once, and times nothing.
+number and type; READDIRPLUS the whole entry, through the same `FreshAttr` as
+any other entry), and only a child with unknown attributes (or a stub) is read,
+and refreshed, per entry afterwards. If that read fails, the entry has the
+row's inode number and type and nodeid 0, as the backing's own `getdents64`
+lists a name whose inode cannot be read (`fault_lookup_test`). If the read
+finds the object gone, its row goes and the name is unknown: the reply ends
+before it, or, if it would then be empty, is made again, with what the name
+leads to now (`ListPlus`). The query reads only as many rows as the reply can
+hold at its smallest entry (about 26 for a 4 KiB READDIRPLUS reply), not the
+cache's usual 64, and goes on a batch at a time if more fit. Attributes are
+therefore read at listing time: under cancellation or coroutines (Phase 22), a
+mutation that interleaves during an earlier entry's refresh does not make a
+later entry's attributes unknown before they are served. That is safe: the
+kernel's `attr_version` discards stale READDIRPLUS attributes, and today dcfs
+is single-threaded. The cost is counted, not timed: `ReaddirWorkTest`
+(`dir_cache_fs_test.cc`) bounds the SQLite steps of a warm listing of 100 and
+of 1000 entries per entry (about 1.1 to 1.3 steps each, plain or plus), so a
+listing's work is linear in its size; `readdir_boundary_test` checks that a
+6000-entry listing returns every entry exactly once, and times nothing.
 
 **A listing on a backing that fails** gives what the backing's own `getdents64`
 gives: every name, or those before the error and then the error
@@ -1746,8 +1758,8 @@ the kernel looks it up when it is used, and that alone fails. A listing from
 offset 0 reads the names again, as `rewinddir` does. The access time of its
 replies asks for the directory's attributes no more either
 (`OpenDirectory::stamp_failed`): if the cache does not know them, no time is
-recorded, where natively the inode in memory takes it. A population whose
-probe fails records what it has probed and the other names as unknown: a
+recorded, where natively the inode in memory takes it. What was probed before
+the failure is recorded, and the other names stay unknown: a
 lookup fails for its own name only (`formal/listing.tla`, rule 5).
 
 **What still touches the backing filesystem** when the cache is warm:

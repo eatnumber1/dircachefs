@@ -91,6 +91,10 @@ absl::AnyInvocable<void()> &SyncfsHook();
 // answers, so that its last record runs past the end, which no kernel's does.
 size_t &ShortGetdents();
 
+// How many bytes at most every getdents64 of the backing is asked for (0: as
+// many as dcfs asks for), so that a few names take several.
+size_t &MostGetdents();
+
 // A part of a word, or a whole one: the records are whole numbers of words.
 inline constexpr std::array<size_t, 2> kShortBy = {1, sizeof(uint64_t)};
 

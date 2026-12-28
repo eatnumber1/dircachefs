@@ -484,7 +484,7 @@ CommitStep ==
          \/ GetattrFill(p) \/ CreatePhase3(p) \/ UnlinkPhase3(p)
          \/ RenamePhase3(p) \/ AttrChangePhase3(p) \/ EAttrChangePhase3(p)
          \/ FileCreatePhase3(p)
-         \/ ps[p].pc = "PD_commit" /\ InterruptFrom(p, ps[p])
+         \/ ps[p].pc = "RN_probe" /\ InterruptFrom(p, ps[p])
     \/ OutOfSlotFill
 
 Serving == mode = "up" /\ mode' = "up"
@@ -947,25 +947,25 @@ RecoveryTerminates == (mode # "up") ~> (mode = "up")
 
 \* The most backing syscall steps that a request of this kind takes after its
 \* interrupt arrives: its own, each of its names' probe, and for a listing the
-\* population's read, which the interrupt ends.
+\* population's read and the probe of one name, which is its entry.
 Run(kind) ==
-    CASE kind \in {"rename", "readdirplus"} -> 4
-      [] kind \in {"create", "linkcreate", "fcreate", "readdir", "unlink"} -> 3
-      [] kind \in {"attrchange", "erename", "fset"} -> 2
+    CASE kind = "rename" -> 4
+      [] kind \in {"create", "linkcreate", "fcreate", "readdirplus", "unlink"} -> 3
+      [] kind \in {"attrchange", "erename", "fset", "readdir"} -> 2
       [] OTHER -> 1
 
 \* The bound, counted in work: after its interrupt arrives, a request takes
-\* at most Run(kind) more backing syscalls before it replies. The probes of a
-\* population are one step with its read here: in the code InterruptSweepTest
-\* (dcfs/dir_cache_fs_test.cc) counts them.
+\* at most Run(kind) more backing syscalls before it replies. (In the code
+\* InterruptSweepTest counts them, dcfs/dir_cache_fs_test.cc.)
 \* (known_bugs/interrupted_listing_goes_on.) Without the kernel's lock another
 \* request's mutation may make a name unknown again that a listing has
-\* resolved: one more for each. (And RecountedAt.)
+\* resolved, and take it away: two more for each, that name's probe and the
+\* probe of another, which is then the entry. (And RecountedAt.)
 InterruptBound ==
     \A p \in Procs :
         ps[p].nsys <= Run(ps[p].kind)
                       + IF ~KernelDirLock /\ ps[p].kind \in {"readdir", "readdirplus"}
-                        THEN muts ELSE 0
+                        THEN 2 * muts ELSE 0
 
 \* No request replies EINTR: a wait on a local disk ends for no signal (F3068).
 \* (premise_never_eintr_test, on known_bugs/interrupt_undo.)
@@ -982,11 +982,9 @@ QuietStepsUncounted ==
 \* it: a crash empties every slot). known_bugs/interrupt_not_replied.
 InterruptedReplies == \A p \in Procs : ps[p].intr ~> ps[p].pc = "idle"
 
-\* ... and a population that is interrupted is not brought to its end
-\* (known_bugs/interrupt_ignored). (One that may not be recorded is given up
-\* either way.)
+\* ... and a listing that is interrupted at an interruption point probes no
+\* further name (known_bugs/interrupt_ignored).
 InterruptActedOn ==
     [][\A p \in Procs :
-         ps[p].intr /\ AtInterruptionPoint(ps[p]) /\ FillRecords(ps[p])
-           => ~PDCommit(p)]_vars
+         ps[p].intr /\ AtInterruptionPoint(ps[p]) => ~RNProbe(p)]_vars
 =============================================================================

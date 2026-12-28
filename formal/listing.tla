@@ -16,12 +16,12 @@
 (* What is claimed (the properties below): a name that is there from the   *)
 (* reader's start to its end is given exactly once; one that was there at  *)
 (* no time in between is never given; and the reader comes to its end      *)
-(* however many fills end early, if the place of an interrupted reading is *)
+(* however many fills end early, if the place of a reading that waits is   *)
 (* not lost for ever again.                                                *)
 (*                                                                         *)
-(* A fill reads D's names a part at a time too, and an interrupt between   *)
-(* two parts leaves the reading waiting where it is, in the memory of the  *)
-(* daemon (F3120); the next fill goes on with it. A name made meanwhile    *)
+(* A fill reads D's names a part at a time too, and a request that ends    *)
+(* between two parts leaves the reading waiting where it is, in the memory *)
+(* of the daemon (F3120); the next fill goes on with it. A name made meanwhile    *)
 (* may be met or not, as one open directory gives it. Names may be probed  *)
 (* and recorded before the last is read (as on NFS), but D is not complete *)
 (* until then.                                                             *)
@@ -72,13 +72,13 @@ CONSTANTS
                  \*  "recover_deletes": so does Recover (the code before)
                  \*  "prunes_unlisted": the completion prunes the row of
                  \*    every name it did not read, one made since too
-                 \*  "loses_place": an interrupted reading of the names begins
+                 \*  "loses_place": a reading of the names that waits begins
                  \*    again (the code before)
-                 \*  "reads_none": a request may be interrupted before it has
-                 \*    brought the reading on
-                 \*  "part_is_whole": an interrupted fill completes the listing
+                 \*  "reads_none": a request may end before it has brought the
+                 \*    reading on
+                 \*  "part_is_whole": a fill that ends early completes the listing
                  \*    with names not read
-                 \*  "drops_all": an interrupted fill records nothing (the
+                 \*  "drops_all": a fill that ends early records nothing (the
                  \*    code before): what it recorded is taken back
                  \*  "ends_at_once": a fill may end before its first probe
                  \*  "renumbers": a row written again gets a new number
@@ -101,7 +101,7 @@ VARIABLES
     complete,  \* children_complete: a name with no row is absent
     lost,      \* the names that a power loss took and whose rows are known
     fill,      \* "none", "on": a request is at it, or "waits": its reading of
-               \* the names was interrupted
+               \* the names has not come to their end
     listed,    \* the names it read, and those that changed since it began
     ahead,     \* the names it has yet to read
     mine,      \* the names this request's fill recorded, if it read none (for
@@ -192,7 +192,7 @@ NoFill == fill' = "none" /\ listed' = {} /\ ahead' = {} /\ mine' = {}
           /\ got' = FALSE
 
 \* A request needs what is not recorded: the names are read, from the start or
-\* from where the last request was interrupted. With the listing complete, only
+\* from where the last request left off. With the listing complete, only
 \* unknown rows are left to probe, and no name is read.
 FillStart ==
     /\ ~Listable /\ fill # "on"
@@ -211,17 +211,17 @@ FillReads ==
           /\ got' = (ahead # {n})
     /\ UNCHANGED <<there, rowv, fill, mine, readv, changes, forgets>>
 
-\* Interrupted between two parts, the reading waits. It has read one first, so
-\* that each request brings it on.
-ReadingInterrupted ==
+\* The request ends between two parts, and the reading waits. It has read one
+\* first, so that each request brings it on.
+ReadingWaits ==
     /\ fill = "on" /\ ahead # {} /\ (got \/ "reads_none" \in Bugs)
     /\ IF "loses_place" \in Bugs THEN NoFill
        ELSE /\ fill' = "waits" /\ mine' = {} /\ got' = FALSE
             /\ UNCHANGED <<listed, ahead>>
     /\ UNCHANGED <<there, rowv, readv, changes, forgets>>
 
-\* A reading that waits is dropped: for the memory it takes, or because D is no
-\* longer open.
+\* A reading that waits is dropped: for the memory it takes, or because the
+\* kernel forgot D.
 ReadingLost ==
     /\ fill = "waits" /\ NoFill
     /\ UNCHANGED <<there, rowv, readv, changes, forgets>>
@@ -256,7 +256,7 @@ FillCompletes ==
     /\ complete' = TRUE /\ NoFill
     /\ UNCHANGED <<there, readv, changes, forgets>>
 
-\* A fill interrupted: the read names with no row become unknown ones, in any
+\* A fill that ends early: the read names with no row become unknown ones, in any
 \* order, and the listing is complete. With nothing read it has recorded a name
 \* first, so that each request brings the listing on.
 RECURSIVE PutAll(_, _)
@@ -458,7 +458,7 @@ ReadEnd ==
 
 -----------------------------------------------------------------------------
 Next ==
-    \/ FillStart \/ FillReads \/ ReadingInterrupted \/ ReadingLost
+    \/ FillStart \/ FillReads \/ ReadingWaits \/ ReadingLost
     \/ FillPart \/ FillCompletes \/ FillEnds
     \/ FillFails \/ ReadFails
     \/ \E n \in Names : Make(n) \/ Remove(n)
@@ -467,7 +467,7 @@ Next ==
     \/ \E n \in Names : Lose(n) \/ LossFound(n)
     \/ ReadStart \/ ReadSome \/ ReadEnd
 
-\* What a request does comes about; an interrupt or a change need not.
+\* What a request does comes about; an early end or a change need not.
 \* A probe is answered, maybe with an error, and maybe each one is.
 Fair == /\ WF_vars(FillStart) /\ WF_vars(FillReads)
         /\ WF_vars(FillPart \/ FillFails)
@@ -495,7 +495,7 @@ RowsTrue ==
 \* listing.
 ReaderEnds == (reader = "on") ~> (reader \in {"end", "error"})
 \* Assumed: there is a last reading that is dropped as it waits. (Not a last
-\* interrupt: however many fills end early or fail.)
+\* early end: however many fills end early or fail.)
 ReadingsAreKept == <>[][~ReadingLost]_vars
 ReadingEnds == ReadingsAreKept => ReaderEnds
 

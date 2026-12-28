@@ -60,11 +60,13 @@
 #include "dcfs/hidden_files.h"
 #include "dcfs/hidden_name_notes.h"
 #include "dcfs/hidden_names.h"
+#include "dcfs/listing_part.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/protocol_events.h"
 #include "dcfs/testonly/dir_cache_fs_test_fixture.h"
 #include "dcfs/testonly/fs_faults.h"
 #include "dcfs/testonly/invariant_checker.h"
+#include "dcfs/testonly/list_and_probe.h"
 #include "dcfs/testonly/observers.h"
 #include "fusewire/interrupts.h"
 #include "fusewire/session_loop.h"
@@ -363,9 +365,9 @@ TEST_F(DirCacheFSTest, AListingDuringAChangeEndsNoSuspicion) {
     if (count == 1) EXPECT_THAT(MarkDirComplete(ctx_, d, false), IsOk());
   });
   observers_->Add(&change);
-  EXPECT_THAT(PopulateDirectory(ctx_, d), IsOk());
+  EXPECT_THAT(ListAndProbe(ctx_, d), IsOk());
   EXPECT_TRUE(hidden_->IsSuspect(d));
-  EXPECT_THAT(PopulateDirectory(ctx_, d), IsOk());
+  EXPECT_THAT(ListAndProbe(ctx_, d), IsOk());
   observers_->Remove(&change);
   EXPECT_FALSE(hidden_->IsSuspect(d));
 }
@@ -404,7 +406,7 @@ TEST_F(DirCacheFSTest, AFileWithoutTheClientsNameIsReadAgain) {
        {"d/.nfs01", "e/shown", "d/.nfs02", "e/not_shown", "d/.nfs03"}) {
     ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path(name), 0), IsOk());
   }
-  EXPECT_THAT(PopulateDirectory(ctx_, d), IsOk());
+  EXPECT_THAT(ListAndProbe(ctx_, d), IsOk());
   EXPECT_FALSE(hidden_->IsSuspect(d));
   EXPECT_THAT(GetAttr(ctx_, shown), StatusIs(absl::StatusCode::kNotFound));
   EXPECT_THAT(GetAttr(ctx_, not_shown), IsOk());
@@ -417,7 +419,7 @@ TEST_F(DirCacheFSTest, AFileWithoutTheClientsNameIsReadAgain) {
     OpenByHandleFailures() = {ESTALE};
   });
   observers_->Add(&opens);
-  EXPECT_THAT(PopulateDirectory(ctx_, d), IsOk());
+  EXPECT_THAT(ListAndProbe(ctx_, d), IsOk());
   observers_->Remove(&opens);
   OpenByHandleFailures().clear();
   EXPECT_FALSE(hidden_->IsSuspect(d));
@@ -1468,7 +1470,7 @@ TEST_F(DirCacheFSTest, TheTimesOfADirectoryAreGivenBackOnce) {
   Start();
   HideRemovedFiles();
   ASSERT_OK_AND_ASSIGN(InodeId dir, Id("d"));
-  ASSERT_THAT(PopulateDirectory(ctx_, dir), IsOk());
+  ASSERT_THAT(ListAndProbe(ctx_, dir), IsOk());
   BackingCalls calls;
   observers_->Add(&calls);
   for (std::string_view name : {"a", "b", "c"}) {
@@ -1877,7 +1879,7 @@ TEST_F(DirCacheFSTest, AListingThatRefusesTheClientsNameEndsNoSuspicion) {
   HideRemovedFiles();
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
   hidden_->Suspect(d, {});
-  ASSERT_THAT(PopulateDirectory(ctx_, d).status(), IsOk());
+  ASSERT_THAT(ListAndProbe(ctx_, d), IsOk());
   EXPECT_EQ(Cached(d, ".nfs01").first, LookupResult::Kind::kRefused);
   EXPECT_TRUE(hidden_->IsSuspect(d));
 }
@@ -1893,7 +1895,7 @@ TEST_F(DirCacheFSTest, AListingThatCannotAskTheServerFails) {
   auto statxs_before_the_names = [&] {
     BackingCalls calls;
     observers_->Add(&calls);
-    EXPECT_THAT(PopulateDirectory(ctx_, d).status(), IsOk());
+    EXPECT_THAT(ListAndProbe(ctx_, d), IsOk());
     observers_->Remove(&calls);
     EXPECT_THAT(MarkDirComplete(ctx_, d, false), IsOk());
     return std::count(calls.calls.begin(),
@@ -1915,24 +1917,17 @@ TEST_F(DirCacheFSTest, AListingThatCannotAskTheServerFails) {
   EXPECT_TRUE(hidden_->IsSuspect(d));
 }
 
-// Nor does one that was interrupted before it probed the client's name: it has
-// met that all the same.
-TEST_F(DirCacheFSTest, AnInterruptedListingWithTheClientsNameEndsNoSuspicion) {
+// Nor does one that met the client's name, though it probes none. No proof, and
+// none tried: it takes the kernel's listing of the name.
+TEST_F(DirCacheFSTest, AListingThatMeetsTheClientsNameEndsNoSuspicion) {
   ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
   WriteFile(Path("d/.nfs01"));
   Start();
   HideRemovedFiles();
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
   hidden_->Suspect(d, {});
-  FakeInterrupts interrupts;
-  ctx_.request.interrupts = &interrupts;
-  AtBackingCall end("getdents64", [&](int count) {
-    if (count == 2) interrupts.at = 1;
-  });
-  observers_->Add(&end);
-  EXPECT_THAT(PopulateDirectory(ctx_, d), IsOk());
-  observers_->Remove(&end);
-  ctx_.request.interrupts = &NoInterrupts();
+  EXPECT_THAT(PopulateDirectory(ctx_, d),
+              IsOkAndHolds(testing::Field(&Populated::waits, false)));
   EXPECT_EQ(Cached(d, ".nfs01").first, LookupResult::Kind::kUnknown);
   EXPECT_TRUE(hidden_->IsSuspect(d));
 }
@@ -1943,7 +1938,7 @@ TEST_F(DirCacheFSTest, AnInterruptedListingWithTheClientsNameEndsNoSuspicion) {
 TEST_F(DirCacheFSTest, AnInterruptedOpenFindsTheLostNameAllTheSame) {
   ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
   std::vector<std::string> names;
-  for (size_t i = 0; i < 2 * kProbesPerInterruptionPoint; ++i) {
+  for (size_t i = 0; i < 2 * kProbesOfOneRequest; ++i) {
     names.push_back(absl::StrCat("f", i));
     WriteFile(Path(absl::StrCat("d/", names.back())));
   }

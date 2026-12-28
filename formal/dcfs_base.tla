@@ -915,18 +915,17 @@ Phase1VerifiesGuards(r) == inflight = 0 /\ seq <= r.rsnap
 Free(p) == running \in {None, p}
 
 \* The interruption points: the pcs whose step comes right after a
-\* CheckInterrupted in the code. Only a population has any, between two parts
-\* of the names and between two batches of probes (PD_commit stands for both):
-\* what an interrupt ends is work that the request can do without. Nothing
-\* else is: a wait on a local disk ends for no signal (F3068). A listing that
-\* has an entry already may stop too, after the model's request has replied.
+\* CheckInterrupted in the code. Only a listing has any, before each name that it
+\* probes: once it has an entry it can do without the rest. Nothing else is: a
+\* wait on a local disk ends for no signal (F3068).
 \* (Not the code: the pcs of BugInterruptAfterSyscall and the other two, where
 \* a mutation ends with EINTR.)
-InterruptPcs == {"PD_commit"}
-\* Whether the request with slot state r is at one. A directory with no names
-\* has none: its reading is at its end.
+InterruptPcs == {"RN_probe"}
+\* Whether the request with slot state r is at one: a listing that has no entry
+\* yet has none, as an empty reply is its end.
 AtInterruptionPoint(r) ==
-    r.pc \in InterruptPcs /\ \E x \in Names : r.rdList[x] # NoObj
+    /\ r.pc \in InterruptPcs /\ r.kind \in {"readdir", "readdirplus"}
+    /\ Listing(dbCur) # {}
 \* Whether the interruption points see request r's interrupt: once it has
 \* arrived (Interrupts::Interrupted). known_bugs/interrupt_ignored
 \* overrides it.
@@ -974,9 +973,9 @@ Then(p, r) ==
     ELSE ps' = [ps EXCEPT ![p] = r] /\ running' = p
 \* A syscall follows.
 Syscall(p, r) == ps' = [ps EXCEPT ![p] = r] /\ running' = None
-\* More than InterruptBound allows (dcfs.tla: 6, a rename's Run or a
-\* readdirplus's with two mutations beside it). More need not be told apart.
-MostCounted == 7
+\* More than InterruptBound allows (dcfs.tla: 7, a readdirplus's Run with two
+\* mutations beside it). More need not be told apart.
+MostCounted == 8
 \* The slot after a backing syscall step: one more since its interrupt
 \* arrived, if it has (InterruptBound counts them). Every step that is a
 \* backing syscall of the slot's goes through AfterSyscall or MutSyscall;
@@ -1153,7 +1152,8 @@ RNCommit(p) ==
     /\ UnchangedBacking /\ UnchangedGuards /\ UNCHANGED <<servedWrong, stamp>>
 
 \* PopulateDirectory: the fill snapshot and D's epoch (after OpenNode),
-\* and phase A: getdents64 and a probe of every child (D's: no name of E).
+\* and phase A: getdents64 (D's names: no name of E). It probes none: rdList has
+\* which object each name is, of which the code sees the inode number.
 PDRead(p) ==
     /\ At(p, "PD_read")
     /\ AfterSyscall(p, [ps[p] EXCEPT !.pc = "PD_commit", !.snap = seq,
@@ -1164,70 +1164,78 @@ PDRead(p) ==
     /\ UnchangedBacking /\ UnchangedDB /\ UnchangedGuards
     /\ UNCHANGED <<servedWrong, stamp>>
 
-\* PopulateDirectory phase B: if CanFill(D) and the epoch did not move,
-\* link every listed child, prune every other row (PruneDentriesNotIn) and
-\* mark D complete, in one transaction. Only a listing populates (ListCached),
-\* which then checks again. Its interruption point
-\* stands for the code's checks between the population's probe batches
-\* only: the code's other ones, before its first read and each getdents64,
-\* are PD_read's.
-PDCommit(p) ==
-    /\ At(p, "PD_commit")
-    /\ LET r == ps[p]
-           l == r.rdList
-           ok == CanFill(r.snap) /\ dbCur.epoch = r.esnap
-           new == [dbCur EXCEPT !.dent = [x \in Names |->
-                                            IF x \in ENames THEN dbCur.dent[x]
-                                            ELSE IF l[x] # NoObj THEN l[x]
-                                            ELSE NoRow],
-                                !.complete = TRUE]
-       IN /\ IF ok THEN Commit(new, FALSE) ELSE UnchangedDB
-          /\ NoServe
-          /\ Then(p, [r EXCEPT !.pc = "RD", !.snap = 0, !.esnap = 0,
-                               !.nsys = RecountedAt(r, ok),
-                               !.rdList = [x \in Names |-> NoObj]])
-    /\ UnchangedBacking /\ UnchangedGuards /\ UNCHANGED stamp
-
-\* The row of a listed name that was not probed. (known_bugs/
-\* fill_ends_unprobed_absent overrides it with NoRowOfTheUnprobed.)
-UnprobedRow == Unknown
-\* Not the code: none, so the complete listing says that it is absent.
-NoRowOfTheUnprobed == NoRow
 \* The names a population read (request r's rdList).
 NamesRead(r) == {x \in DNames : r.rdList[x] # NoObj}
 \* Whether request r's population may be recorded.
 FillRecords(r) == CanFill(r.snap) /\ dbCur.epoch = r.esnap
-\* The cache after a population that ended early (F3068: an interrupt of its
-\* request), the names s probed. In one commit, under the same guards: those
-\* are recorded, each other listed name that has no row is unknown, and D is
-\* complete, so that a name with no row is absent and each unknown one is
-\* resolved alone.
-EndedFill(r, s) ==
-    [dbCur EXCEPT !.dent = [x \in Names |->
-                      IF x \in ENames THEN dbCur.dent[x]
-                      ELSE IF x \in s THEN r.rdList[x]
-                      ELSE IF x \notin NamesRead(r) THEN NoRow
-                      ELSE IF dbCur.dent[x] # NoRow THEN dbCur.dent[x]
-                      ELSE UnprobedRow],
-                  !.complete = TRUE]
-\* The names it may have probed by then: any, but not all.
-ProbedParts(r) == (SUBSET NamesRead(r)) \ {NamesRead(r)}
-\* The listing goes on with what there is: it gives the known names.
-PDEndsFrom(p, r) ==
-    /\ LET ok == FillRecords(r)
-       IN \E s \in ProbedParts(r) :
-            /\ IF ok THEN Commit(EndedFill(r, s), FALSE) ELSE UnchangedDB
-            /\ NoServe
-            /\ Then(p, [r EXCEPT !.pc = "RD", !.snap = 0, !.esnap = 0,
-                                 !.nsys = RecountedAt(r, ok),
-                                 !.rdList = [x \in Names |-> NoObj]])
-    /\ UnchangedBacking /\ UnchangedGuards /\ UNCHANGED stamp
-\* Whether an interrupt came or not (with one: dcfs_interrupt.tla). Off unless a
-\* configuration overrides FillMayEnd (MC_fill_ends.cfg).
+\* The row of a listed name that nobody has probed. (known_bugs/
+\* fill_ends_unprobed_absent overrides it with NoRowOfTheUnprobed.)
+UnprobedRow == Unknown
+\* Not the code: none, so the complete listing says that it is absent.
+NoRowOfTheUnprobed == NoRow
+\* Whether a population may read only a part of the names (PDWaitsFrom). Off, but
+\* where a configuration overrides FillMayEnd (MC_fill_ends.cfg):
+\* elsewhere D's names fit in one part, for fewer states.
 FillMayEnd == FALSE
 \* For the configurations: the override of FillMayEnd.
 FillCanEnd == TRUE
-PDEnds(p) == FillMayEnd /\ At(p, "PD_commit") /\ PDEndsFrom(p, ps[p])
+\* The listed names whose row a population leaves as it is (RecordListedName):
+\* those that lead to the object read. Once D's completeness was cleared a
+\* number may be another object's, so each is unknown again, but for one that
+\* changed through dcfs since the reading began (a reading of several parts).
+KeptRows(r) ==
+    LET same == {x \in NamesRead(r) : dbCur.dent[x] = r.rdList[x]}
+    IN IF r.esnap = 0 THEN {same}
+       ELSE IF FillMayEnd THEN SUBSET same ELSE {{}}
+\* D's rows after a population that recorded the names s, of which it kept k.
+RowsOfRead(s, k) ==
+    [x \in Names |-> IF x \in s \ k THEN UnprobedRow ELSE dbCur.dent[x]]
+\* Whether a population of a part makes the rows of the other names that are
+\* there unknown too: with the first part, once D's completeness was cleared
+\* (ForgetPositiveDentries).
+MayForgetNames(r) == IF r.esnap = 0 THEN {FALSE} ELSE BOOLEAN
+Forgotten(rows) ==
+    [x \in Names |-> IF rows[x] \in {NoRow, Absent} THEN rows[x] ELSE Unknown]
+
+\* PopulateDirectory phase B: if CanFill(D) and the epoch did not move, give
+\* every listed name a row, prune every other row (PruneDentriesNotIn) and
+\* mark D complete, in one transaction. Only a listing populates (ListCached),
+\* which then checks again, and resolves each unknown name that it needs.
+PDCommit(p) ==
+    /\ At(p, "PD_commit")
+    /\ LET r == ps[p]
+           ok == FillRecords(r)
+       IN \E k \in IF ok THEN KeptRows(r) ELSE {{}} :
+            LET rows == RowsOfRead(NamesRead(r), k)
+                new == [dbCur EXCEPT !.dent = [x \in Names |->
+                                       IF x \in ENames \cup NamesRead(r)
+                                       THEN rows[x] ELSE NoRow],
+                                     !.complete = TRUE]
+            IN /\ IF ok THEN Commit(new, FALSE) ELSE UnchangedDB
+               /\ NoServe
+               /\ Then(p, [r EXCEPT !.pc = "RD", !.snap = 0, !.esnap = 0,
+                                    !.nsys = RecountedAt(r, ok),
+                                    !.rdList = [x \in Names |-> NoObj]])
+    /\ UnchangedBacking /\ UnchangedGuards /\ UNCHANGED stamp
+
+\* A population that read a part of the names (a getdents64 gives no more), one
+\* or more: they get their rows, the reading waits where it is (listing.tla),
+\* and D stays incomplete. The listing goes on with what there is.
+WaitingListing == 2
+PDWaitsFrom(p, r) ==
+    /\ FillRecords(r)
+    /\ \E s \in SUBSET NamesRead(r) \ {{}} : \E k \in KeptRows(r) :
+       \E forgets \in MayForgetNames(r) :
+         LET rows == RowsOfRead(s, k)
+             new == [dbCur EXCEPT !.dent = IF forgets THEN Forgotten(rows)
+                                           ELSE rows]
+         IN /\ IF new # dbCur THEN Commit(new, FALSE) ELSE UnchangedDB
+            /\ NoServe
+            /\ Then(p, [r EXCEPT !.pc = "RD", !.attempts = WaitingListing,
+                                 !.snap = 0, !.esnap = 0,
+                                 !.rdList = [x \in Names |-> NoObj]])
+    /\ UnchangedBacking /\ UnchangedGuards /\ UNCHANGED stamp
+PDWaits(p) == FillMayEnd /\ At(p, "PD_commit") /\ PDWaitsFrom(p, ps[p])
 
 LK(p) == At(p, "LK") /\ LKFrom(p, ps[p])
 

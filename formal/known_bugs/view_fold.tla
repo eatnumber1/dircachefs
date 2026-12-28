@@ -11,19 +11,9 @@
 (***************************************************************************)
 EXTENDS MCview
 
-\* EpochView: a recovery forgets D's names only while D's epoch is 0.
-\* Expected: a second recovery, after a power loss that drops a create,
-\* serves the created name (CacheNeverWrong).
-SecondRecoveryKeepsNames(d) ==
-    IF dbCur.epoch >= 1
-    THEN [d EXCEPT !.dent = dbCur.dent, !.complete = dbCur.complete]
-    ELSE d
-
-\* ESnapView: a population whose snapshot of the epoch is not 0 records
-\* that D is empty. Expected: after a recovery a readdir populates D and
-\* serves it as empty, while the backing has a name (CacheNeverWrong).
-PopulateReadsEpochNumber(p) ==
-    /\ IF ps[p].pc = "PD_commit" /\ ps[p].esnap >= 1
+\* Not the code: a population that, once `read`, records that D is empty.
+PopulateIsEmptyOnce(p, read) ==
+    /\ IF ps[p].pc = "PD_commit" /\ read
        THEN /\ At(p, "PD_commit")
             /\ Commit([dbCur EXCEPT !.dent = [x \in Names |-> NoRow],
                                     !.complete = TRUE], FALSE)
@@ -33,6 +23,15 @@ PopulateReadsEpochNumber(p) ==
             /\ UnchangedBacking /\ UnchangedGuards /\ UNCHANGED stamp
        ELSE PDCommit(p)
     /\ F
+
+\* EpochView keeps whether D's epoch is 0, and no more of its number: this
+\* one reads whether it is 2. Expected: after a second recovery a readdir
+\* populates D and serves it as empty, while the backing has a name
+\* (CacheNeverWrong).
+PopulateReadsEpochNumber(p) == PopulateIsEmptyOnce(p, dbCur.epoch >= 2)
+
+\* ESnapView: the same of a slot's snapshot of the epoch, after one recovery.
+PopulateReadsSnapshot(p) == PopulateIsEmptyOnce(p, ps[p].esnap >= 1)
 
 \* The second way EpochSnapshotCurrent may fail (premise_epoch_snapshot_entry;
 \* the first, a step that moves the epoch under a population, is

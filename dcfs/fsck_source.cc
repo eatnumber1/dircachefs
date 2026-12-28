@@ -112,7 +112,7 @@ struct DirectoryToRead {
 };
 
 // All names of `dir`, in the order of their inode numbers, in which most
-// filesystems have the inodes on the disk (ProbeNames in backing.cc).
+// filesystems have the inodes on the disk (RecordParts in backing.cc).
 absl::StatusOr<Listing> ReadNames(const FileDescriptor &dir) {
   Listing listing;
   absl::FixedArray<uint64_t> buffer(kDirentBufferBytes / sizeof(uint64_t));

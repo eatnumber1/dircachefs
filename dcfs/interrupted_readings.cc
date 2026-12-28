@@ -44,9 +44,11 @@ std::optional<DirectoryNames> InterruptedReadings::Take(int64_t dir) {
   return names;
 }
 
-bool InterruptedReadings::Holds(int64_t dir) const {
-  return absl::c_any_of(
+std::optional<int64_t> InterruptedReadings::EpochOf(int64_t dir) const {
+  auto it = absl::c_find_if(
       waiting_, [dir](const Waiting &waiting) { return waiting.dir == dir; });
+  if (it == waiting_.end()) return std::nullopt;
+  return it->names.epoch();
 }
 
 void InterruptedReadings::Changed(int64_t dir, std::string_view name) {

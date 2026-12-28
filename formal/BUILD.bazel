@@ -89,13 +89,13 @@ MODEL = [
 # and paste the count only if they agree; if not, that is the finding.
 PHASE1_DISTINCT_STATES = 1395469
 
-LONG_NAMES_DISTINCT_STATES = 432385
+LONG_NAMES_DISTINCT_STATES = 809306
 
-INTERRUPT_DISTINCT_STATES = 2128304
+INTERRUPT_DISTINCT_STATES = 1993945
 
-SMALL_DISTINCT_STATES = 2653250
+SMALL_DISTINCT_STATES = 5176623
 
-NOLOCK_SMALL_DISTINCT_STATES = 292631
+NOLOCK_SMALL_DISTINCT_STATES = 465709
 
 RENAME2_SMALL_DISTINCT_STATES = 23826
 
@@ -137,13 +137,24 @@ tlc_test(
     spec = "MC.tla",
 )
 
-# A population may end early, and a listing goes out in parts (F3068).
+# A population may read a part of the names, and a listing goes out in parts
+# (F3068, F3120).
 tlc_test(
     name = "fill_ends_test",
     size = "medium",
     timeout = "long",
     srcs = DCFS_MODULES,
     config = "MC_fill_ends.cfg",
+    resources = "default",
+    spec = "MC.tla",
+)
+
+tlc_test(
+    name = "fill_ends_change_test",
+    size = "medium",
+    timeout = "long",
+    srcs = DCFS_MODULES,
+    config = "MC_fill_ends_change.cfg",
     resources = "default",
     spec = "MC.tla",
 )
@@ -616,7 +627,7 @@ tlc_test(
 # must find. The configuration is the base's constants (its INVARIANTS,
 # PROPERTIES and VIEW cut).
 INTERRUPT_REACH = {
-    "PD_commit": "MC_interrupt_liveness.cfg",
+    "RN_probe": "MC_interrupt_liveness.cfg",
 }
 
 [
@@ -4307,15 +4318,14 @@ TRACE_TESTS = {
     # record, against the valid one ...
     "populate": None,
     "populate_commit_not_recorded": "\"ev\":\"populate_commit\"",
-    # ... that leaves a name unknown which it probed, with no interrupt in the
-    # reading (ReadBeforeUnprobed) ...
-    "populate_probed_left_unknown": "\"ev\":\"populate_commit\"",
-    # ... against a valid one of a reading that an interrupt ended: its listing
+    # ... that records which object a name is, though nobody probed it ...
+    "populate_records_unprobed": "\"ev\":\"populate_commit\"",
+    # ... against a valid one that reads a part of the names: its listing
     # replies with the name that it resolved, and the next request brings the
     # reading to its end, the other name unknown ...
-    "interrupted_population": None,
+    "population_in_parts": None,
     # ... and a listing that says it is complete, of an incomplete directory
-    # and with no interrupt (ListOutcome) ...
+    # with no reading that waits (ListOutcome) ...
     "list_complete_of_incomplete": "\"ev\":\"list_check\"",
     # ... and a lookup that says the cache answered negative for an unknown
     # name (LookupOutcome; reply_lookup_answer is the valid one).
@@ -4870,7 +4880,7 @@ VIEW_FOLDED_DISTINCT_STATES = {
 # MCview.tla, EpochBoundedSmall), which must find it. One worker where the
 # plant breaks several properties at about the same depth, so that TLC names
 # the same first in every run; the clock's and the epoch's break one alone,
-# at 17 and 25 steps, and named it with 16 workers too (2026-12-23).
+# at 17 and 29 steps.
 VIEW_FOLD_BUGS = {
     "epoch": "Invariant CacheNeverWrong is violated",
     "snapshot": "Invariant CacheNeverWrong is violated",

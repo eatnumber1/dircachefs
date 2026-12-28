@@ -32,8 +32,8 @@ constexpr size_t kEach = kPart + InterruptedReadings::kBytesEach;
 TEST(InterruptedReadingsTest, AReadingIsTakenOnce) {
   InterruptedReadings readings;
   readings.Leave(1, Names(kPart));
-  EXPECT_TRUE(readings.Holds(1));
-  EXPECT_FALSE(readings.Holds(2));
+  EXPECT_THAT(readings.EpochOf(1), Optional(0));
+  EXPECT_EQ(readings.EpochOf(2), std::nullopt);
   EXPECT_FALSE(readings.Take(2).has_value());
   std::optional<DirectoryNames> taken = readings.Take(1);
   EXPECT_THAT(taken, Optional(Property(&DirectoryNames::bytes, kPart)));

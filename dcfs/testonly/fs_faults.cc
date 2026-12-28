@@ -17,6 +17,7 @@
 #include <sys/types.h>
 #include <sys/xattr.h>  // IWYU pragma: keep (XATTR_* macros)
 
+#include <algorithm>
 #include <array>
 #include <cerrno>
 #include <climits>
@@ -842,6 +843,7 @@ absl::StatusOr<ssize_t> WrapGetdents64(const FileDescriptor &fd, void *dirp,
     absl::c_copy(*first, static_cast<char *>(dirp));
     return static_cast<ssize_t>(first->size());
   }
+  if (MostGetdents() != 0) count = std::min(count, MostGetdents());
   absl::StatusOr<ssize_t> read = RealGetdents64(fd, dirp, count);
   if (repeats && read.ok()) {
     first->assign(static_cast<const char *>(dirp), static_cast<size_t>(*read));
@@ -897,6 +899,11 @@ absl::AnyInvocable<void()> &SyncfsHook() {
 }
 
 size_t &ShortGetdents() {
+  static size_t bytes = 0;
+  return bytes;
+}
+
+size_t &MostGetdents() {
   static size_t bytes = 0;
   return bytes;
 }

@@ -271,13 +271,9 @@ not do. The [manual](manual.md) says how to run it.
   ones the cache could answer. The coroutine and io_uring design that
   lifts this is future work.
 - **Interrupting a request is prompt only between backing syscalls.** A signal
-  to a process waiting on dcfs (Ctrl+C, `timeout`, even `kill -9`) ends what
-  dcfs does beyond the request itself, the reading of a directory into the
-  cache, just before the next backing syscall: within about a second on a slow
-  disk. dcfs may finish its current batch of up to 16 names and then records
-  every name it has read, once for a directory: 80 ms for 20,000 names, 7 s for
-  a million, and other requests wait as long. An interrupted listing gets the
-  entries that dcfs has, at least one, as a short listing (the next `getdents`
+  to a process waiting on dcfs (Ctrl+C, `timeout`, even `kill -9`) ends only a
+  listing's reading of further files' attributes: the listing gets the entries
+  that dcfs has, at least one, as a short listing (the next `getdents`
   continues), as the kernel's own `getdents` does. No call fails with `EINTR`,
   as none does on a local disk: a change, an open, a `stat` or an `fsync` is
   finished and gives its own result, also for a killed program, which waits for
@@ -285,15 +281,14 @@ not do. The [manual](manual.md) says how to run it.
   spinning up, a hung network mount, a long `fsync`), or a `copy_file_range`,
   which dcfs hands to the kernel in one piece of up to 2 GB, where ext4 would
   end it short. See docs/design.md, "Cancellation".
-- **An interrupted listing may begin again if many are.** The first listing of
-  a directory reads all its names, then looks each up. One that a signal ends
-  amid the reading goes on from there at the next request. dcfs keeps such
-  places in memory, 128 MB of them together: past that it drops the one that
-  was left the longest ago, and that directory is read from its start. So only
-  programs that are interrupted at every request, each in another large
-  directory, may keep each other from the end. A place is also dropped when the
-  directory is closed or is found changed behind dcfs. An interrupt after the
-  reading loses nothing.
+- **A first listing may begin again if many go on at once.** Each request of a
+  directory's first listing reads a part of the names, and the next goes on from
+  there. dcfs keeps such places in memory, 128 MB of them together: past that it
+  drops the one that was left the longest ago, and that directory is read from
+  its start. So only programs that list many large directories in turns may keep
+  each other from the end. A place is also dropped when the directory is found
+  changed behind dcfs. The place of a listing that nobody goes on with stays in
+  memory until then, or until the kernel forgets the directory.
 - **A backing filesystem that stops taking writes holds the whole daemon.**
   With the backing filesystem frozen (`fsfreeze -f`, an LVM or storage
   snapshot, a hung network mount), a change through dcfs blocks in its
@@ -896,13 +891,13 @@ not do. The [manual](manual.md) says how to run it.
   one. Each is a time that the kernel could have given natively too, and the
   times never go backwards.
 - **A listing's order is not the backing's.** A directory that dcfs lists for
-  the first time comes in the order of its files' inode numbers, and in the same
-  from the cache, which has their attributes in that order (over NFS, each batch
-  of names that the server gives is in that order by itself). Names that dcfs
-  met before that listing come first, and names created after it last, as POSIX
-  allows; boundary stubs come after the rest. A directory in a cache that an
-  older dcfs made keeps the order it had until dcfs reads it again, and its
-  first listing after a start may be slow.
+  the first time comes in parts, each of about 64 KB of names, in the order of
+  its files' inode numbers, and in the same from the cache, which has their
+  attributes in that order. Names that dcfs met before that listing come first,
+  and names created after it last, as POSIX allows; boundary stubs come after
+  the rest. A directory in a cache that an older dcfs made keeps the order it
+  had until dcfs reads it again, and its first listing after a start may be
+  slow.
 - **Reflinks fail with `EOPNOTSUPP`; most ioctls with `ENOTTY`.** The kernel
   answers `FICLONE`, `FICLONERANGE` and `FIDEDUPERANGE` itself and FUSE has no
   way to forward them (`fs/ioctl.c:do_vfs_ioctl`;
