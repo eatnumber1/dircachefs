@@ -1,6 +1,6 @@
 # Third-party code we carry copies of, and the C sources of ours
 # (docs/style.md, rule-carried-third-party; plan step 25.63; the check is
-# tools/repo_shape.py carried_copies). Format:
+# //tools/repo_shape carried_copies). Format:
 #
 #     path | status | upstream | pin | sha256
 #

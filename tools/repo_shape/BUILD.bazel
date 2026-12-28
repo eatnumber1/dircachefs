@@ -58,6 +58,7 @@ cc_library(
     testonly = True,
     srcs = ["carried_copies.cc"],
     hdrs = ["carried_copies.h"],
+    visibility = ["//tools:__pkg__"],
     deps = [
         ":source_tree",
         "@absl//absl/container:btree",
@@ -70,6 +71,7 @@ cc_library(
     testonly = True,
     srcs = ["checks.cc"],
     hdrs = ["checks.h"],
+    visibility = ["//tools:__pkg__"],
     deps = [
         ":build_text_checks",
         ":citation_checks",
@@ -338,6 +340,7 @@ cc_library(
     testonly = True,
     srcs = ["list_checks.cc"],
     hdrs = ["list_checks.h"],
+    visibility = ["//tools:__pkg__"],
     deps = [
         ":carried_copies",
         ":source_tree",
@@ -391,6 +394,7 @@ cc_library(
     testonly = True,
     srcs = ["model_checks.cc"],
     hdrs = ["model_checks.h"],
+    visibility = ["//tools:__pkg__"],
     deps = [
         ":source_tree",
         "//dcfs/testonly:glob_match",
@@ -617,6 +621,7 @@ cc_library(
     testonly = True,
     srcs = ["source_tree.cc"],
     hdrs = ["source_tree.h"],
+    visibility = ["//tools:__pkg__"],
     deps = [
         "//tools:rule_tree",
         "@absl//absl/algorithm:container",
@@ -905,38 +910,6 @@ cc_test(
         ":cxx_checks",
         ":source_tree",
         "@groundrules//groundrules:refusal_testonly",
-        "@absl//absl/strings",
-        "@googletest//:gtest",
-        "@googletest//:gtest_main",
-    ],
-)
-
-# The checks over the files of the tree, which are its data.
-cc_test(
-    name = "declared_files_test",
-    size = "small",
-    timeout = "moderate",
-    srcs = ["declared_files_test.cc"],
-    data = [
-        "//tools:all_files_manifest",
-        "//tools:groundrules_tree",
-    ],
-    env = {
-        "ALL_FILES": "$(rootpath //tools:all_files_manifest)",
-        "SHARED_RULES": "$(rootpath //tools:groundrules_tree)",
-    },
-    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
-    deps = [
-        ":carried_copies",
-        ":checks",
-        ":list_checks",
-        ":model_checks",
-        ":source_tree",
-        "@bedrock//bedrock/testonly:assert_ok_and_assign",
-        "@groundrules//groundrules:refusal",
-        "//tools:rule_tree",
-        "//tools:test_environment",
-        "@absl//absl/container:btree",
         "@absl//absl/strings",
         "@googletest//:gtest",
         "@googletest//:gtest_main",

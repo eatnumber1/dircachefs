@@ -13,7 +13,7 @@ of the stub, from the pinned copy and without a network.
 section of the pinned guides, and the indexes that list them. The audience and
 strength of each stub come from `audience.tsv`, the one table, assigned by hand.
 A re-pin that adds a section writes a stub with no audience, and
-`tools/repo_shape.py` fails until the table lists it.
+`//tools/repo_shape` fails until the table lists it.
 
 ## Google C++ Style Guide
 

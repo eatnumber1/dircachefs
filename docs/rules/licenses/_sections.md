@@ -649,7 +649,7 @@ Pending russ's decision.
    test inputs. Reading them needs archives the build does not fetch; a later
    pass can close them.
 3. **The gate misses the `BUILD.<name>` overlays** and `.patch` files; making
-   it read both is a small change to `tools/repo_shape.py`, not made yet.
+   it read both is a small change to `//tools/repo_shape`, not made yet.
 
 Questions the release bundle raises (no legal judgement made):
 

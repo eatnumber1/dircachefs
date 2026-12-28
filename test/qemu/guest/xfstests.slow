@@ -2,7 +2,7 @@
 # Cost source: worst wall times across backings, 2026-10-23/25 slow serial logs.
 # Positions 1-20 descend by worst cost; 21-40 ascend. With K = ceil(count/2),
 # shard k pairs positions k and k+K; the xfs additions extend the light end.
-# Appending without re-deriving this order breaks cost pairing; repo_shape.py
+# Appending without re-deriving this order breaks cost pairing; //tools/repo_shape
 # catches count/table disagreement, not the measured ordering itself.
 # Keep the original 17.3 reasons: docs/plan/notes/slowness-17.3.md attributes
 # quiet-host overhead to daemon CPU (SQLite and tri-state bookkeeping).
