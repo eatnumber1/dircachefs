@@ -50,7 +50,11 @@ void CommitAJournal(std::string_view directory);
 // //tools/base:testutil in its data.
 class FaultyDisksTest : public ::testing::Test {
  protected:
-  explicit FaultyDisksTest(std::string_view fstype) : fstype_(fstype) {}
+  // `ext4_on_error` is what an ext4 of the source does on an error: "continue"
+  // is what mke2fs makes one do.
+  explicit FaultyDisksTest(std::string_view fstype,
+                           std::string_view ext4_on_error = "remount-ro")
+      : fstype_(fstype), ext4_on_error_(ext4_on_error) {}
 
   // Mounts both, with an empty source.
   void SetUp() override;
@@ -67,8 +71,8 @@ class FaultyDisksTest : public ::testing::Test {
   // dcfs serves what the backing filesystem has, by names and contents.
   void ExpectServedAsBacking() const;
   // Also by the access times of files. (dcfs stamps those of directories and
-  // symlinks in its cache alone.)
-  void ExpectServedWithTimes() const;
+  // symlinks in its cache alone.) Says nothing of the file `except`.
+  void ExpectServedWithTimes(std::string_view except = "") const;
 
   // A request that runs a sync point.
   static absl::Status SyncPoint();
@@ -81,6 +85,7 @@ class FaultyDisksTest : public ::testing::Test {
   std::string Backing(std::string_view path) const;
 
   std::string_view fstype_;
+  std::string_view ext4_on_error_;
   // The test's, one word.
   std::string name_ = absl::StrReplaceAll(
       ::testing::UnitTest::GetInstance()->current_test_info()->name(),

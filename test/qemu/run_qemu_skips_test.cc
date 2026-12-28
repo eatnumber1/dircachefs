@@ -83,8 +83,7 @@ TEST_F(RunQemuSkipsTest, AListedCheckThatDidNotSkipFailsAndNamesIt) {
       << out;
 }
 
-// A check whose branch the kernel's caches choose (fault_recover.sh's
-// may_succeed: it skips when no device I/O was met) is listed with a "?":
+// A check whose branch the guest's kernel chooses is listed with a "?":
 // skipping and passing are both its outcomes, and a pass is reported.
 TEST_F(RunQemuSkipsTest, AMayPassCheckThatPassedPassesAndIsReported) {
   int status = -1;

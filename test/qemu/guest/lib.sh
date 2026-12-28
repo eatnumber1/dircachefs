@@ -78,7 +78,7 @@ dmesg_oom_lines() {
 # snapshot DIR [atime]: one line per entry under DIR (lost+found left out),
 # sorted: "<path> <type> <size> <mode> <links>" and, for a regular file, the
 # md5sum of its contents. What two trees must agree on to be the same tree:
-# dcfs's served one and the backing filesystem's (guest/fault_recover.sh).
+# dcfs's served one and the backing filesystem's (guest/sqlite_durability.sh).
 #
 # With "atime" (step 23.8), also every entry's access time to the nanosecond,
 # except a directory's or a symlink's: dcfs serves files' from the backing
@@ -124,22 +124,6 @@ if [ -x /bin/busybox ]; then
 	# shellcheck disable=SC2086 # one word per command
 	require_commands $GUEST_COMMANDS
 fi
-
-# disabled NAME REASON CHECK [ARGS...]: a check that fails for a reason
-# outside dcfs (a kernel limitation) and is kept, googletest-style, so the
-# day it starts passing shows in the log. Runs CHECK ARGS (exit status 0:
-# pass; its output is the detail) and reports "TEST DISABLED_NAME DISABLED
-# (REASON)" either way, never failing the run, then its would-be verdict on
-# the next line: "would PASS" or "would FAIL (detail)".
-disabled() {
-	d_name=$1
-	d_reason=$2
-	shift 2
-	d_verdict="would FAIL"
-	d_detail=$("$@" 2>&1) && d_verdict="would PASS"
-	echo "TEST DISABLED_$d_name DISABLED ($d_reason)"
-	echo "  $d_verdict${d_detail:+ ($d_detail)}"
-}
 
 is_mounted() { grep -q " $1 " /proc/mounts; }
 
@@ -337,19 +321,6 @@ daemon_wakeups() {
 # (`|| exit 1`) instead of comparing 0 with 0.
 daemon_fd_count() { ls -l "/proc/${1:-$DAEMON_PID}/fd" |
 	grep -v -e "> ${DCFS_COUNTERS_FILE:-/-}\(.tmp\)\?$" | grep -c ' -> '; }
-
-# cell NAME CMD: runs CMD (sh -c) with a limit of $CELL_LIMIT seconds (30) as
-# a hang guard, not a verdict on time: sets CELL_OUT (its output) and CELL_RC
-# (its status), and FAILs NAME, returning 1, when CMD did not return in time.
-# The limit is timeout's: busybox's exits 143 (TERM) on expiry, coreutils'
-# 124, and no command of a cell ends by TERM or 124 of its own accord.
-cell() {
-	CELL_OUT=$(timeout "${CELL_LIMIT:-30}" sh -c "$2" 2>&1)
-	CELL_RC=$?
-	case $CELL_RC in
-	124 | 143) fail "$1" "did not return (rc $CELL_RC)"; return 1 ;;
-	esac
-}
 
 # quiesce_daemon PID: waits (up to 10s) until the daemon has had no wakeup
 # for 0.3s. drop_caches makes the kernel send a FORGET for every cached inode

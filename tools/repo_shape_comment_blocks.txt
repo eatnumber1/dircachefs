@@ -23,7 +23,6 @@ dcfs/sqlite.h 1
 test/qemu/BUILD.bazel 2
 test/qemu/crash_states.c 1
 test/qemu/guest/crashed_daemon_test.cc 1
-test/qemu/guest/fault_recover.sh 2
 test/qemu/guest/lib.sh 2
 test/qemu/guest/removed_test.cc 1
 test/qemu/guest/sqlite_durability.sh 3

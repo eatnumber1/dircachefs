@@ -1362,7 +1362,7 @@ KERNEL_FAIL=$KERNEL_FAIL_RE
 # check of a script) and the oops is what it demonstrates. Tolerated only if
 # the guest reported it itself ("would FAIL (kernel: ..."), and only an oops
 # or the one WARNING of btrfs's failed inode read (step 11.3,
-# guest/fault_recover.sh with dcfs_pin=0: btrfs_destroy_inode at fs/btrfs/inode.c,
+# guest/fault_recover_test.cc, unpinned: btrfs_destroy_inode at fs/btrfs/inode.c,
 # with its "cut here" line), not another WARNING, a BUG at, or a panic; the
 # verdict then follows the other checks. A fixed kernel logs nothing and
 # passes too.

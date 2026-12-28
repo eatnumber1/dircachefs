@@ -198,7 +198,6 @@ GUEST_BIN = {
     "quiet_kernel": ":quiet_kernel",
     "mem_sampler": ":mem_sampler",
     "drop_caches": ":drop_caches",
-    "dcfs_bench": "//bench:dcfs_bench",
     "replay-log": "@xfstests//:replay-log",
 }
 
@@ -2164,15 +2163,13 @@ cc_library(
 )
 
 # run-qemu.sh's KERNEL_FAIL_RE and KERNEL_OOPS_ONLY, the copy of the first in
-# pressure_probe_test, the dmesg patterns of fault_recover.sh and the btrfs
-# reproducer, and kernel_warning, against the lines of both warning forms.
+# pressure_probe_test, the dmesg pattern of the btrfs reproducer, and kernel_warning, against the lines of both warning forms.
 cc_test(
     name = "kernel_failure_patterns_test",
     size = "small",
     timeout = "short",
     srcs = ["kernel_failure_patterns_test.cc"],
     data = [
-        "guest/fault_recover.sh",
         "pressure_probe_test.cc",
         "scripts/run-qemu.sh",
         "//tools/kernel_bugs/btrfs_failed_inode_read:reproduce.sh",
@@ -3544,74 +3541,64 @@ cc_test(
     for fstype in SUPPORTED_FILESYSTEMS
 ]
 
-# Step 11.3: a failed backing operation (each failure mode of
-# guest/fault_lib.sh, each over every operation class)
-# leaves the record unknown, returns the error, and after the device recovers the
-# same operations work and the served tree is the backing filesystem's.
-qemu_test_matrix(
-    name = "fault_recover_test",
-    size = "medium",
-    asan_mem = 832,  # ASan with RAM disks: peak 423 (ext4) to 507 (xfs) MiB; btrfs not run
-    disks = [
-        ("vdb", "ext4", "320M"),
-        ("vdc", "ext4", "64M"),
-    ],
-    expected_skips_by_fstype = {
-        "btrfs": {
-            "error-reads-setattr": (
-                "may pass: succeeded without device I/O, so no failure was met"
-            ),
-        },
-        "ext4": {
-            "error-reads-setattr": (
-                "may pass: succeeded without device I/O, so no failure was met"
-            ),
-            "error-reads-setxattr": (
-                "may pass: succeeded without device I/O, so no failure was met"
-            ),
-            "fsynced-then-error-reads-data-fsync-fails": (
-                "the fsync needs no write-back read: the write after the " +
-                "failure works in place, which this target checks"
-            ),
-            "fsynced-then-error-reads-setattr": (
-                "may pass: succeeded without device I/O, so no failure was met"
-            ),
-            "fsynced-then-error-reads-setxattr": (
-                "may pass: succeeded without device I/O, so no failure was met"
-            ),
-        },
-    },
-    guest_script = "guest/fault_recover.sh",
-    mem = 576,  # RAM disks (step 26.17): peak 225-333 MiB (xfs the most)
-    modules = ["dm_flakey"],
-    other_size = "medium",  # 42 to 46 s on each, so ext4 is not the odd one out
-    time_travel = "ext",
-    time_travel_request_log = True,
-    uml = True,
-    uml_boots = 2,
-    uml_sanitizers = True,
-)
-
-# Step 11.3: guest/fault_recover.sh on btrfs WITHOUT pinning the inodes of its
-# trees (dcfs_pin=0): a cold inode the device cannot read. The kernel's
-# btrfs_destroy_inode warning is on record in a DISABLED_ check the script runs
-# then, and run-qemu.sh expects it (only that warning, only if the guest
-# reports it); dcfs's ESTALE and ENOENT replies are the SKIP lines of the log.
-qemu_test(
-    name = "fault_recover_btrfs_unpinned_test",
-    size = "small",  # 45 s four at a time (f304-sizing-2026-10-31.md)
-    asan_mem = 640,  # ASan with RAM disks: peak 381 MiB
-    cmdline = "dcfs_pin=0",
-    disks = [
-        ("vdb", "btrfs", "320M"),
-        ("vdc", "ext4", "64M"),
-    ],
-    guest_script = "guest/fault_recover.sh",
-    kernel_failure = "expected",
-    mem = 384,  # RAM disks (step 26.17): peak 225 MiB
-    modules = ["dm_flakey"],
-    ram_disks = True,
-)
+# guest/fault_recover_test.cc: each operation while the backing disk fails, and
+# after it works again.
+[
+    qemu_cc_test(
+        name = name,
+        size = "small",
+        srcs = ["guest/fault_recover_test.cc"],
+        data = ["//tools/base:testutil"],
+        dcfs = True,
+        disks = [
+            ("sdb", "ext4", "64M"),
+            ("sdc", fstype, "320M"),
+            ("sdd", "ext4", "64M"),
+        ],
+        dmsetup = True,
+        # btrfs warns when the read of an inode fails, which the test avoids by
+        # keeping the inodes in memory, but not here.
+        kernel_failure = None if pins else "expected",
+        # The value is a C string literal (fault_lookup_test's).
+        local_defines = [
+            "'DCFS_BACKING_FSTYPE=\"%s\"'" % fstype,
+            "DCFS_PIN_INODES=" + ("true" if pins else "false"),
+        ],
+        modules = ["dm_flakey"],
+        deps = [
+            ":daemon_costs",
+            ":dcfs_mount",
+            ":fault_disk",
+            ":faulty_disks_test",
+            ":frozen_request",
+            ":guest",
+            ":kernel_log",
+            "@absl//absl/base:nullability",
+            "@absl//absl/container:flat_hash_map",
+            "@absl//absl/functional:function_ref",
+            "@absl//absl/log",
+            "@absl//absl/status",
+            "@absl//absl/status:status_macros",
+            "@absl//absl/status:status_matchers",
+            "@absl//absl/status:statusor",
+            "@absl//absl/strings",
+            "@absl//absl/strings:str_format",
+            "@bedrock//bedrock:backing_syscalls",
+            "@bedrock//bedrock:status",
+            "@bedrock//bedrock:syscalls",
+            "@bedrock//bedrock/testonly:assert_ok_and_assign",
+            "@bedrock//bedrock/testonly:files",
+            "@bedrock//bedrock/testonly:process",
+            "@googletest//:gtest_main",
+        ],
+    )
+    for name, fstype, pins in [
+        ("fault_recover_test_btrfs", "btrfs", True),
+        ("fault_recover_test_ext4", "ext4", True),
+        ("fault_recover_test_xfs", "xfs", True),
+        ("fault_recover_btrfs_unpinned_test", "btrfs", False),
+    ]
+]
 
 cc_library(
     name = "frozen_request",
@@ -9712,7 +9699,6 @@ cc_test(
     timeout = "short",
     srcs = ["expected_skips_args_test.cc"],
     env = {
-        "ARGS_EXT4": str(existing_rules()["fault_recover_test_ext4_uml"]["args"]).replace("$", "$$"),
         "ARGS_MEMORY": str(existing_rules()["memory_test_ext4"]["args"]).replace("$", "$$"),
         "ARGS_UML": str(existing_rules()["time_travel_disk_clock_test_uml"]["args"]).replace("$", "$$"),
         "ARGS_FIXTURE_CC": str(existing_rules()["expected_skips_fixture_cc_test"]["args"]).replace("$", "$$"),
@@ -9723,7 +9709,6 @@ cc_test(
         "CC_INITRAMFS_SRCS": str(existing_rules()["expected_skips_fixture_cc_test_initramfs"]["srcs"]),
         "SH_COMPAT": str(existing_rules()["expected_skips_fixture_test"]["target_compatible_with"]),
         "SH_UML_COMPAT": str(existing_rules()["expected_skips_fixture_test_uml"]["target_compatible_with"]),
-        "ARGS_XFS": str(existing_rules()["fault_recover_test_xfs_uml"]["args"]).replace("$", "$$"),
     },
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
@@ -11020,8 +11005,7 @@ cc_test(
 
 # What a guest test gives `bazel coverage`: the daemon it boots (the checked
 # one in a small test, the shipped one in a large one, none in a guest with
-# none), and the programs it runs: the bench only where the guest holds it, or
-# a change to it would ask for the coverage of every script guest.
+# none), and the programs it runs.
 [coverage_objects_test(
     name = "coverage_objects_%s_test" % case,
     size = "small",
@@ -11052,16 +11036,6 @@ cc_test(
         "no_dcfs",
         ":xfstests_dev_native_test_ext4",
         [
-            "//tools/base:fhtest",
-            "//tools/base:testutil",
-        ],
-    ),
-    (
-        "rare_helper",
-        ":fault_recover_btrfs_unpinned_test",
-        [
-            "//bench:dcfs_bench",
-            "//dcfs:main_static_checked",
             "//tools/base:fhtest",
             "//tools/base:testutil",
         ],
@@ -12228,32 +12202,6 @@ cc_test(
         ":test_environment_value",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
-        "@googletest//:gtest_main",
-    ],
-)
-
-# The cells of guest/fault_recover.sh fail by name when a command does not
-# return (guest/lib.sh `cell`), run by the guest's own busybox.
-cc_test(
-    name = "fault_cell_test",
-    size = "small",
-    timeout = "short",
-    srcs = ["fault_cell_test.cc"],
-    data = [
-        "guest/fault_recover.sh",
-        "guest/lib.sh",
-        _BUSYBOX,
-    ],
-    env = {
-        "FAULT_CELL_BUSYBOX": "$(location %s)" % _BUSYBOX,
-        "FAULT_CELL_LIB": "$(location guest/lib.sh)",
-        "FAULT_CELL_SCRIPT": "$(location guest/fault_recover.sh)",
-    },
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
-    deps = [
-        ":spawn",
-        ":test_environment_value",
-        "@absl//absl/status:statusor",
         "@googletest//:gtest_main",
     ],
 )

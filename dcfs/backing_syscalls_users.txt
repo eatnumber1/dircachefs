@@ -391,6 +391,10 @@ fusewire+//fusewire/testonly:raw_fuse
 //test/qemu:fault_freeze_test_btrfs_bin
 //test/qemu:fault_freeze_test_ext4_bin
 //test/qemu:fault_freeze_test_xfs_bin
+//test/qemu:fault_recover_btrfs_unpinned_test_bin
+//test/qemu:fault_recover_test_btrfs_bin
+//test/qemu:fault_recover_test_ext4_bin
+//test/qemu:fault_recover_test_xfs_bin
 //test/qemu:fault_shutdown_test_btrfs_bin
 //test/qemu:fault_shutdown_test_ext4_bin
 //test/qemu:fault_shutdown_test_xfs_bin
