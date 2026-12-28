@@ -367,7 +367,9 @@ not do. The [manual](manual.md) says how to run it.
   `fc->sync_fs` set for a `/dev/fuse` mount of a privileged server (the
   kernel withholds it because an untrusted server could stall `sync(2)`:
   2d82ab251ef0, v5.14), which would carry both. The contract and these
-  exceptions are `formal/app_sync.tla`'s.
+  exceptions are `formal/app_sync.tla`'s. Linux 7.4 has what it needs: the flag
+  `FUSE_HAS_SYNCFS`, for a server that had `CAP_SYS_ADMIN` in the initial user
+  namespace when it opened `/dev/fuse`. dcfs does not ask for it yet.
 - **Without passthrough, `DCFS_IOC_SYNC`, and on most kernels `sync(2)`,
   may miss what a program wrote through a shared `mmap` it still holds.**
   They can return before those pages reach the backing filesystem, so a
@@ -901,8 +903,28 @@ not do. The [manual](manual.md) says how to run it.
   `FS_IOC_FSSETXATTR`, so dcfs drops them before it replies: a `stat` right
   after `chattr` shows the new ctime, and after an xfs `FS_IOC_FSSETXATTR` the
   setuid and setgid bits it cleared, as natively. `O_TMPFILE`, and linking such
-  a file into a name, work. File locks are handled by the kernel, locally within
-  the mount.
+  a file into a name, work.
+- **`filefrag` finds no extents in a regular file.** FUSE has no request for
+  `FS_IOC_FIEMAP`, which fails with `EOPNOTSUPP` (`fs/ioctl.c:ioctl_fiemap`),
+  and the kernel answers `FIBMAP` with block 0 where the mount is not on a block
+  device (`fs/fuse/file.c:fuse_bmap`, Linux v6.18 and v7.4). So root is told
+  that a file with data has 0 extents. Ask for the file on SOURCE instead, which
+  is only read.
+- **A file lock holds within the mount only.** The kernel keeps the locks of
+  `fcntl(2)` and `flock(2)` itself, between all programs that use the mount and
+  the NFS clients of its export. dcfs hears of none and takes none on the
+  backing file, so a program that locks the file on SOURCE directly, or on
+  another machine if SOURCE is on NFS, is not kept out. Nothing but dcfs may
+  change SOURCE anyway. If dcfs asked for the locks, the kernel would refuse
+  each one of an NFSv3 client with `ENOLCK` (`fs/fuse/file.c:fuse_setlk`, Linux
+  v6.18 and v7.4).
+- **`epoll_ctl(2)` accepts a regular file of the mount.** ext4, xfs, btrfs and
+  NFS refuse one with `EPERM`, as their files have no `poll` operation. Every
+  regular file on FUSE has one (`fs/fuse/file.c:fuse_file_operations`, Linux
+  v6.18 and v7.4), and `epoll_ctl` asks only for that
+  (`fs/eventpoll.c:do_epoll_ctl`), so no answer of dcfs changes it. Such a file
+  is always ready, as it is to `poll(2)` and `select(2)` on any filesystem. A
+  directory is refused as natively.
 - **`statx(2)` does not report the `chattr` attributes.** `chattr +a +i +d`
   reaches the backing file, but the
   attributes (`STATX_ATTR_APPEND`, `_IMMUTABLE`, `_NODUMP`, `_COMPRESSED`) are
