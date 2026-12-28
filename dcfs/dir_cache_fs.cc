@@ -4658,14 +4658,28 @@ absl::StatusOr<std::reference_wrapper<const FileDescriptor>> DirCacheFS::IoFd(
 
 absl::Status DirCacheFS::Read(FuseRequest &req, InodeId /*ino*/,
                               const ReadRequest &request) {
-  // The declined path: only reached when Open() did not get passthrough
-  // for this inode (or, per fuse_passthrough_open()'s contract, in the
-  // unlikely case the kernel sends READ anyway despite passthrough).
   auto it = open_files_.find(request.fh);
   RET_CHECK(it != open_files_.end()) << "Read on unknown handle " << request.fh;
   auto backing_it = backing_files_.find(it->second.ino);
   RET_CHECK(backing_it != backing_files_.end())
       << "Read on inode " << it->second.ino << " with no BackingFile";
+  if (backing_it->second.backing_id.has_value()) {
+    // A read, a splice and a mapping of a passthrough file go to the backing
+    // file (fs/fuse/file.c:fuse_file_read_iter, fuse_splice_read,
+    // fuse_file_mmap, Linux v7.3), so no program waits for this READ: it is a
+    // hint, a posix_fadvise(POSIX_FADV_WILLNEED) or a readahead(2)
+    // (mm/fadvise.c:generic_fadvise), for pages of the mount's own page cache
+    // that nothing will read. The backing gets the hint instead. The answer is
+    // an error, which leaves those pages not up to date and which no program is
+    // told (fuse_readpages_end); a short one would tell the kernel that the
+    // file ends there (fuse_short_read).
+    // Pinned: PassthroughRightsFactsTest.OnlyAHintReadsAPassthroughFile
+    BackingCall("ReadAhead");
+    RETURN_IF_ERROR(ReadAhead(backing_it->second.fd, request.size,
+                              static_cast<off_t>(request.offset)));
+    return req.ReplyErrno(EIO);
+  }
+  // The declined path: Open() did not get passthrough for this inode.
   int open_flags = static_cast<int>(request.flags);
   ASSIGN_OR_RETURN(std::reference_wrapper<const FileDescriptor> fd,
                    IoFd(it->second, backing_it->second, open_flags,

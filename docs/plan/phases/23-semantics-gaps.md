@@ -1248,9 +1248,17 @@ edit: a comment-only change with no behaviour change.
 
 Owner: dcfs-mechanical.
 
-## 23.19 Readahead hints reach the backing (russ, 2026-10-18; queued)
+## 23.19 Readahead hints reach the backing (russ, 2026-10-18; done 2026-12-28)
 
-Not started. Thursday ramp or after the 2026-10-23 reset.
+As built (2026-12-28): `DirCacheFS::Read` gives the hint to the backing file
+and answers the READ with an error (`docs/design.md`, "Hints to read ahead",
+which also says what still differs). Two findings below were wrong for the code
+of that day: the backing's cache did not stay cold, because dcfs read the data
+itself. It cached 64 pages for a hint of 16, moved the file's access time, and
+held dcfs's one thread until the disk had answered. The recording FUSE server of
+25.46b was not needed: the test is `per_open_flags_test`, native against dcfs.
+It has no assertion of dcfs's own call, because the pages counted show it. The
+INFO line for ELOOP was there already (`PassthroughRegistrar::Register`).
 
 russ, 2026-10-18: "we need to do what the backing does, so if
 posix_fadvise(WILLNEED) causes readahead, we need to pass that through to the
@@ -1309,8 +1317,6 @@ message stands: the line is kept.
 
 Also: fix the stray comment above `ReadWholeFile` in
 `dcfs/dir_cache_fs_test.cc` (about line 581).
-
-Owner: not yet assigned (the orchestrator chooses).
 
 ## 23.20 Corrupt cache rows are repaired (russ, 2026-11-17; queued; F1036)
 

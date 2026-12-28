@@ -2070,6 +2070,41 @@ the flags of the descriptor it goes through
 That fallback is the supported path for those files, not a stopgap, and it
 needs its own tests and model coverage.
 
+#### Hints to read ahead
+
+A program's `posix_fadvise(POSIX_FADV_WILLNEED)` or `readahead(2)` on a
+passthrough file does not reach the backing by itself. The kernel reads ahead
+into the mount's own page cache, which no read of a passthrough file uses, and
+sends dcfs a READ for it (mm/fadvise.c:generic_fadvise,
+fs/fuse/file.c:fuse_readahead, Linux v7.3; entry 11 of
+`docs/plan/notes/kernel-patches.md`). `DirCacheFS::Read` gives the backing file
+the same hint for the same bytes (`ReadAhead` in `dcfs/backing.h`) and answers
+with an error. The program is not told of the error: its call has returned. The
+pages of the mount's cache are left not up to date, so nothing reads them as
+data. A short answer would be wrong: the kernel takes it for the end of the file
+(`fuse_short_read`).
+
+A READ does not say whether a program waits for it. On a file with passthrough
+none does: reads, splices and mappings go to the backing file
+(`fuse_file_read_iter`, `fuse_splice_read`, `fuse_file_mmap`), and the kernel
+lets no open without passthrough join one with it (both pinned by
+`test/qemu/guest/kernel_facts_passthrough_rights_test.cc:PassthroughRightsFactsTest`).
+A READ of any other file is answered with its data.
+
+The backing then has the same pages cached as after a hint of its own, and the
+file's access time stays (`test/qemu/guest/per_open_flags_test.cc:PerOpenFlagsTest`).
+What is not as on the backing:
+
+- dcfs does not wait for the data, but its one thread may wait for the file
+  system's metadata that says where the data is, or for room in the disk's
+  queue, as the program itself would natively.
+- The kernel cuts a hint to the mount's readahead window, 128 KiB by default,
+  before dcfs sees it, where the backing's own limit may be larger (row F3267).
+- A second hint for the same bytes does nothing while the mount's cache still
+  has their pages, though the backing may have dropped its own.
+- The other advices (`POSIX_FADV_SEQUENTIAL`, `RANDOM`, `DONTNEED`, `NOREUSE`)
+  send no request, so dcfs cannot pass them on.
+
 #### A count short of what was asked
 
 What the kernel makes of a count depends on who asked (`FileIo` in

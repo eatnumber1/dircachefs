@@ -8,8 +8,12 @@
 // Proved, whatever fails, for a file with a row or a removed one, passed
 // through or not, open for writing or not:
 // - the cache has the row that it had;
-// - a read is made once, for what the request says, on a descriptor with the
-//   request's O_DIRECT and O_NOATIME; the bytes told are those read;
+// - a read of a file that is not passed through is made once, for what the
+//   request says, on a descriptor with the request's O_DIRECT and O_NOATIME;
+//   the bytes told are those read;
+// - a read of one that is passed through reads nothing: the file is given one
+//   hint to read ahead, for what the request says, and the answer is an error,
+//   the hint's own or EIO;
 // - a seek is answered with what the backing answers to the same one, but on a
 //   file open for writing that is not passed through: there all up to the size
 //   is data, and a negative offset is the start, if the backing does not refuse
@@ -28,7 +32,7 @@
 // larger than an off_t says.
 //
 // Not covered: that each stub is what its function does (harness_calls.cc
-// is the proof of ReadFile).
+// is the proof of ReadFile and ReadAhead).
 
 #include <fcntl.h>
 #include <stdio.h>  // NOLINT(modernize-deprecated-headers): SEEK_DATA is its own
@@ -78,7 +82,14 @@ absl::Status Ask(DirCacheFS &fs, FuseRequest &request, bool datasync) {
   }
 }
 
-void CheckRead(int told) {
+void CheckRead(int told, bool passed_through) {
+  Check(g_data.hinted == passed_through, "hint-or-read");
+  if (passed_through) {
+    Check(!g_data.asked, "read-for-a-hint");
+    Check(told == (g_data.error != 0 ? g_data.error : CodeOf(EIO)),
+          "another-answer-to-a-hint");
+    return;
+  }
   Check(told == (g_data.asked ? g_data.error : g_data.refused),
         "another-errno");
   if (told == 0) Check(g_data.asked, "done-but-not-asked");
@@ -152,7 +163,7 @@ void Prove() {
         "another-row");
   int told =
       g_data.replies == 0 ? answer.raw_code() : CodeOf(g_data.reply_errno);
-  if (kAsk == Asked::kRead) CheckRead(told);
+  if (kAsk == Asked::kRead) CheckRead(told, world.passed_through());
   if (kAsk == Asked::kLseek) {
     bool by_range = g_data.flags == SEEK_DATA || g_data.flags == SEEK_HOLE;
     CheckSeek(told, by_range && world.written_past_the_backing());
