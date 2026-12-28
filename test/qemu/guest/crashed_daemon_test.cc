@@ -50,6 +50,7 @@
 #include "absl/strings/ascii.h"
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
+#include "absl/strings/str_replace.h"
 #include "absl/strings/str_split.h"
 #include "bedrock/backing_syscalls.h"
 #include "bedrock/fd.h"
@@ -59,6 +60,7 @@
 #include "bedrock/syscalls.h"
 #include "bedrock/syscalls_process.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/case_name.h"
 #include "bedrock/testonly/files.h"
 #include "bedrock/testonly/process.h"
 #include "dcfs/dcfs_ioctl.h"
@@ -196,7 +198,9 @@ class CrashedDaemonTest : public ::testing::Test {
   // A source of its own for each test.
   std::string src_ = absl::StrCat(
       TestTmp(), "/",
-      ::testing::UnitTest::GetInstance()->current_test_info()->name());
+      absl::StrReplaceAll(
+          ::testing::UnitTest::GetInstance()->current_test_info()->name(),
+          {{"/", "_"}}));
 };
 
 // A killed daemon: the helper waits while the flock of its lock file is
@@ -1187,13 +1191,22 @@ void ARecoveringStartMovesNoAccessTime(const std::string &src,
   EXPECT_THAT(BackingUmount2(src, 0), IsOk());
 }
 
-TEST_F(CrashedDaemonTest, ARecoveringStartMovesNoAccessTimeUnderRelatime) {
-  ARecoveringStartMovesNoAccessTime(src_, MS_RELATIME);
+class RecoveringStartTest
+    : public CrashedDaemonTest,
+      public testing::WithParamInterface<bedrock::NamedInput<uint64_t>> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(RecoveringStartTest, MovesNoAccessTime) {
+  ARecoveringStartMovesNoAccessTime(src_, GetParam().input);
 }
 
-TEST_F(CrashedDaemonTest, ARecoveringStartMovesNoAccessTimeUnderStrictatime) {
-  ARecoveringStartMovesNoAccessTime(src_, MS_STRICTATIME);
-}
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, RecoveringStartTest,
+    testing::Values(bedrock::NamedInput<uint64_t>{"UnderRelatime", MS_RELATIME},
+                    bedrock::NamedInput<uint64_t>{"UnderStrictatime",
+                                                  MS_STRICTATIME}),
+    bedrock::CaseName());
 
 }  // namespace
 }  // namespace dcfs

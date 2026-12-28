@@ -30,6 +30,7 @@
 #include "bedrock/status.h"
 #include "bedrock/syscalls.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/case_name.h"
 #include "dcfs/cache_mark.h"
 #include "dcfs/device_id.h"
 #include "dcfs/file_handle.h"
@@ -252,23 +253,30 @@ TEST_F(MigrateTest, SubvolumeRowsGoWithTheirRefusals) {
                    .ok());
 }
 
-TEST_F(MigrateTest, WrongSchemaVersionFailsPrecondition) {
+class MigrateUnusableCacheTest
+    : public MigrateTest,
+      public testing::WithParamInterface<bedrock::NamedInput<std::string>> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(MigrateUnusableCacheTest, FailsPrecondition) {
   RootIdentity root = TestRoot();
   ASSERT_THAT(Migrate(db_, root), IsOk());
-  ASSERT_THAT(db_.Exec("UPDATE cache_state SET schema_version = 99"), IsOk());
+  ASSERT_THAT(db_.Exec(GetParam().input), IsOk());
 
   EXPECT_THAT(Migrate(db_, root),
               StatusIs(absl::StatusCode::kFailedPrecondition));
 }
 
-TEST_F(MigrateTest, MissingRootInodeFailsPreconditionAsCorrupt) {
-  RootIdentity root = TestRoot();
-  ASSERT_THAT(Migrate(db_, root), IsOk());
-  ASSERT_THAT(db_.Exec("DELETE FROM inodes WHERE id = 1"), IsOk());
-
-  EXPECT_THAT(Migrate(db_, root),
-              StatusIs(absl::StatusCode::kFailedPrecondition));
-}
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(Cases, MigrateUnusableCacheTest,
+                         testing::Values(
+                             bedrock::NamedInput<std::string>{
+                                 "WrongSchemaVersionFailsPrecondition",
+                                 "UPDATE cache_state SET schema_version = 99"},
+                             bedrock::NamedInput<std::string>{
+                                 "MissingRootInodeFailsPreconditionAsCorrupt",
+                                 "DELETE FROM inodes WHERE id = 1"}),
+                         bedrock::CaseName());
 
 TEST_F(MigrateTest, FreshDatabaseHasTypedCacheState) {
   RootIdentity root = TestRoot();

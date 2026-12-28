@@ -38,6 +38,7 @@
 #include "bedrock/fd.h"
 #include "bedrock/status.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/case_name.h"
 #include "bedrock/testonly/files.h"
 #include "bedrock/testonly/wrapper_calls.h"
 #include "dcfs/cache_failure.h"
@@ -544,16 +545,73 @@ TEST(CheckCacheDatabaseTest, ADirtyRowMayOutliveItsInode) {
   }
 }
 
-// Every damaged row is as corrupt: three are named.
-TEST(CheckCacheDatabaseTest, ThreeDamagedRowsAreNamed) {
-  ExpectCorruptThenRebuilt(
-      MakeCache("fsck_dirty_many.db",
-                "PRAGMA ignore_check_constraints = ON;"
-                "INSERT INTO dirty (inode, seq, carried) "
-                "VALUES (91, 1, 2), (92, 1, 2), (93, 1, 2), (94, 1, 2);"),
-      "never writes: dirty.carried of row 91 is 2, dirty.carried of row 92 is "
-      "2, dirty.carried of row 93 is 2)");
+struct CorruptCache {
+  std::string_view name;
+  std::string file;
+  std::string statements;
+  std::string message;
+};
+
+class CorruptCacheTest : public testing::TestWithParam<CorruptCache> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(CorruptCacheTest, IsNamedThenRebuilt) {
+  ExpectCorruptThenRebuilt(MakeCache(GetParam().file, GetParam().statements),
+                           GetParam().message);
 }
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, CorruptCacheTest,
+    testing::Values(
+        // Every damaged row is as corrupt: three are named.
+        CorruptCache{"ThreeDamagedRowsAreNamed", "fsck_dirty_many.db",
+                     "PRAGMA ignore_check_constraints = ON;"
+                     "INSERT INTO dirty (inode, seq, carried) "
+                     "VALUES (91, 1, 2), (92, 1, 2), (93, 1, 2), (94, 1, 2);",
+                     "never writes: dirty.carried of row 91 is 2, "
+                     "dirty.carried of row 92 is "
+                     "2, dirty.carried of row 93 is 2)"},
+        // A flag's column that is lost: found although no other check reads it.
+        CorruptCache{"ALostFlagColumnMeansUnreadableFlags",
+                     "fsck_no_xattrs_flag.db",
+                     "ALTER TABLE inodes DROP COLUMN xattrs_complete;",
+                     "flags unreadable"},
+        // An index dropped from the schema without its pages (what a
+        // half-applied migration or a tool that edits sqlite_master leaves):
+        // integrity_check lists the pages nothing uses, and does not fail
+        // (AFailedIntegrityCheckIsReportedThenRebuilt has garbage in the
+        // pages).
+        CorruptCache{"PagesNothingUsesAreCorrupt", "fsck_orphans.db",
+                     "PRAGMA writable_schema=ON;"
+                     "DELETE FROM sqlite_master WHERE name = 'dentries_inode';",
+                     "integrity_check found: "},
+        CorruptCache{"NoCacheStateRowMeansNoReadableSchemaVersion",
+                     "fsck_no_state.db", "DELETE FROM cache_state;",
+                     "no readable schema version"},
+        CorruptCache{"ALostDirtyTableMeansAnUnreadableDirtySet",
+                     "fsck_no_dirty.db", "DROP TABLE dirty;",
+                     "dirty set unreadable"},
+        CorruptCache{"ALostHeldTableMeansUnreadableHeldFiles",
+                     "fsck_no_held.db", "DROP TABLE held_inodes;",
+                     "held files unreadable"},
+        CorruptCache{"ALostCleanFlagIsUnreadable", "fsck_no_flag.db",
+                     "ALTER TABLE cache_state DROP COLUMN clean_shutdown;",
+                     "clean-shutdown flag is unreadable"},
+        // What a start refuses as damaged (migrate.cc, CheckStoredValues), fsck
+        // does not call clean: the one record of which filesystem the rows are
+        // of.
+        CorruptCache{"AMalformedSourceIdentityIsCorrupt", "fsck_no_identity.db",
+                     "UPDATE cache_state SET source_identity = x'00';",
+                     "the source's identity is unreadable"},
+        // A record of the earlier mounts that is damaged itself says nothing.
+        CorruptCache{"ADamagedRecordOfEarlierMountsKeepsNoCache",
+                     "fsck_damaged_mounts.db",
+                     "UPDATE inodes SET xattrs_complete = 2;"
+                     "PRAGMA ignore_check_constraints = ON;"
+                     "INSERT INTO held_mounts (connection) VALUES (-1);",
+                     "inodes.xattrs_complete of row 1 is 2"}),
+    bedrock::CaseName());
 
 // FinishRun marks a clean shutdown only with no file held open for writing
 // (a held_inodes row with a mutation's row).
@@ -640,14 +698,6 @@ TEST(CheckCacheDatabaseTest, AFlagThatIsNeither0Nor1IsCorrupt) {
             absl::StrCat("PRAGMA ignore_check_constraints = ON; ", c.sql)),
         absl::StrCat("holds a flag dcfs never writes: ", c.finding));
   }
-}
-
-// A flag's column that is lost: found although no other check reads it.
-TEST(CheckCacheDatabaseTest, ALostFlagColumnMeansUnreadableFlags) {
-  ExpectCorruptThenRebuilt(
-      MakeCache("fsck_no_xattrs_flag.db",
-                "ALTER TABLE inodes DROP COLUMN xattrs_complete;"),
-      "flags unreadable");
 }
 
 TEST(CheckCacheDatabaseTest, ANewerSchemaIsNeverDeleted) {
@@ -802,51 +852,6 @@ TEST(CheckCacheDatabaseTest, ARebuildRemovesTheFilesBesideTheDatabaseToo) {
   }
 }
 
-// An index dropped from the schema without its pages (what a half-applied
-// migration or a tool that edits sqlite_master leaves): integrity_check lists
-// the pages nothing uses, and does not fail (garbage in the pages is the case
-// above).
-TEST(CheckCacheDatabaseTest, PagesNothingUsesAreCorrupt) {
-  ExpectCorruptThenRebuilt(
-      MakeCache("fsck_orphans.db",
-                "PRAGMA writable_schema=ON;"
-                "DELETE FROM sqlite_master WHERE name = 'dentries_inode';"),
-      "integrity_check found: ");
-}
-
-TEST(CheckCacheDatabaseTest, NoCacheStateRowMeansNoReadableSchemaVersion) {
-  ExpectCorruptThenRebuilt(
-      MakeCache("fsck_no_state.db", "DELETE FROM cache_state;"),
-      "no readable schema version");
-}
-
-TEST(CheckCacheDatabaseTest, ALostDirtyTableMeansAnUnreadableDirtySet) {
-  ExpectCorruptThenRebuilt(MakeCache("fsck_no_dirty.db", "DROP TABLE dirty;"),
-                           "dirty set unreadable");
-}
-
-TEST(CheckCacheDatabaseTest, ALostHeldTableMeansUnreadableHeldFiles) {
-  ExpectCorruptThenRebuilt(
-      MakeCache("fsck_no_held.db", "DROP TABLE held_inodes;"),
-      "held files unreadable");
-}
-
-TEST(CheckCacheDatabaseTest, ALostCleanFlagIsUnreadable) {
-  ExpectCorruptThenRebuilt(
-      MakeCache("fsck_no_flag.db",
-                "ALTER TABLE cache_state DROP COLUMN clean_shutdown;"),
-      "clean-shutdown flag is unreadable");
-}
-
-// What a start refuses as damaged (migrate.cc, CheckStoredValues), fsck does
-// not call clean: the one record of which filesystem the rows are of.
-TEST(CheckCacheDatabaseTest, AMalformedSourceIdentityIsCorrupt) {
-  ExpectCorruptThenRebuilt(
-      MakeCache("fsck_no_identity.db",
-                "UPDATE cache_state SET source_identity = x'00';"),
-      "the source's identity is unreadable");
-}
-
 // Someone holds the database in a way flock does not show (a process that
 // is not a dcfs daemon, with the exclusive lock of WAL mode): reported, not
 // waited for and not touched.
@@ -994,16 +999,6 @@ TEST(CheckCacheDatabaseTest, AnUnreadRecordOfEarlierMountsKeepsTheCache) {
   EXPECT_GT(kept, steps_of_an_open);
   EXPECT_EQ(deleted, 1);
   EXPECT_FALSE(Exists(path));
-}
-
-// A record of the earlier mounts that is damaged itself says nothing.
-TEST(CheckCacheDatabaseTest, ADamagedRecordOfEarlierMountsKeepsNoCache) {
-  ExpectCorruptThenRebuilt(
-      MakeCache("fsck_damaged_mounts.db",
-                "UPDATE inodes SET xattrs_complete = 2;"
-                "PRAGMA ignore_check_constraints = ON;"
-                "INSERT INTO held_mounts (connection) VALUES (-1);"),
-      "inodes.xattrs_complete of row 1 is 2");
 }
 
 // A cache that its open refuses though it is whole: SQLite cannot put it in

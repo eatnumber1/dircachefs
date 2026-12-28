@@ -47,6 +47,7 @@
 #include "bedrock/status.h"
 #include "bedrock/syscalls.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/case_name.h"
 #include "bedrock/testonly/files.h"
 #include "bedrock/testonly/ioctl_named_requests.h"  // IWYU pragma: keep
 #include "dcfs/dcfs_ioctl.h"
@@ -928,18 +929,31 @@ void HeldDescriptor(std::string_view name, SnapshotDirectoryMade made_by) {
   EXPECT_THAT(DeleteDirectoryLayout(l), IsOk());
 }
 
-TEST(DeploymentSnapshotTest, HeldDescriptorMadeThroughDcfs) {
+struct HeldDirectory {
+  std::string_view name;
+  std::string_view layout;
+  SnapshotDirectoryMade made;
+};
+
+class DeploymentHeldDescriptorTest
+    : public testing::TestWithParam<HeldDirectory> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(DeploymentHeldDescriptorTest, KeepsReachingDcfs) {
   ASSERT_OK_AND_ASSIGN(bool btrfs, VdbIsBtrfs());
   if (!btrfs) GTEST_SKIP() << "needs btrfs subvolumes";
-  HeldDescriptor("held-made", SnapshotDirectoryMade::kThroughDcfs);
+  HeldDescriptor(GetParam().layout, GetParam().made);
 }
 
-TEST(DeploymentSnapshotTest, HeldDescriptorMadeBeforeTheFirstStart) {
-  ASSERT_OK_AND_ASSIGN(bool btrfs, VdbIsBtrfs());
-  if (!btrfs) GTEST_SKIP() << "needs btrfs subvolumes";
-  HeldDescriptor("held-before",
-                 SnapshotDirectoryMade::kNativelyBeforeTheFirstStart);
-}
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, DeploymentHeldDescriptorTest,
+    testing::Values(HeldDirectory{"HeldDescriptorMadeThroughDcfs", "held-made",
+                                  SnapshotDirectoryMade::kThroughDcfs},
+                    HeldDirectory{
+                        "HeldDescriptorMadeBeforeTheFirstStart", "held-before",
+                        SnapshotDirectoryMade::kNativelyBeforeTheFirstStart}),
+    bedrock::CaseName());
 
 // kSnapshotDirectory made natively while dcfs serves SOURCE's root from a
 // complete listing, as SnapRAID's first sync would make it with no bind:

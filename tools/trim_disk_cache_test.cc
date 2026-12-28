@@ -24,6 +24,7 @@
 #include "bedrock/fd.h"
 #include "bedrock/syscalls.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/case_name.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "tools/script_test.h"
@@ -400,12 +401,27 @@ TEST_F(TrimDiskCacheTest, TheNanosecondsOrderActionsOfOneSecond) {
   EXPECT_TRUE(Has("ac", 'B'));
 }
 
+class TrimUnreadableCacheTest : public TrimDiskCacheTest,
+                                public testing::WithParamInterface<
+                                    bedrock::NamedInput<std::string_view>> {};
+
 // A cache that cannot be read is an error, not a trim that found nothing: the
 // caller must not save it. ac is a file here, not a directory.
-TEST_F(TrimDiskCacheTest, AnUnreadableCacheIsAnError) {
-  Write(absl::StrCat(cache_, "/ac"), "x", kJan1);
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(TrimUnreadableCacheTest, IsAnError) {
+  Write(absl::StrCat(cache_, GetParam().input), "x", kJan1);
   EXPECT_FALSE(Trim(kLarge).ok());
 }
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(Cases, TrimUnreadableCacheTest,
+                         testing::Values(
+                             bedrock::NamedInput<std::string_view>{
+                                 "AnUnreadableCacheIsAnError", "/ac"},
+                             bedrock::NamedInput<std::string_view>{
+                                 "ABlobDirectoryThatIsNoDirectoryIsAnError",
+                                 "/cas"}),
+                         bedrock::CaseName());
 
 // Only ac/ and cas/ are the cache's entries.
 TEST_F(TrimDiskCacheTest, OtherDirectoriesAreLeftAlone) {
@@ -506,11 +522,6 @@ TEST_F(TrimDiskCacheTest, ATreeItCannotReadIsAnError) {
   SetMode(Path("cas", HashOf('t')), kNoAccess);
   EXPECT_FALSE(Trim(kLarge).ok());
   SetMode(Path("cas", HashOf('t')), kUsualFile);
-}
-
-TEST_F(TrimDiskCacheTest, ABlobDirectoryThatIsNoDirectoryIsAnError) {
-  Write(absl::StrCat(cache_, "/cas"), "x", kJan1);
-  EXPECT_FALSE(Trim(kLarge).ok());
 }
 
 // A file it cannot delete fails the trim: an action's entry, and a blob.

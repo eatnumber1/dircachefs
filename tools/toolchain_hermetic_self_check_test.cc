@@ -14,6 +14,7 @@
 
 #include "absl/base/no_destructor.h"
 #include "absl/strings/str_cat.h"
+#include "bedrock/testonly/case_name.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "tools/toolchain_hermetic.h"
@@ -56,25 +57,33 @@ TEST(ToolchainHermeticSelfCheckTest, TheRealPathFollowsEachFileLine) {
             "  5:\tsomething else\n");
 }
 
-TEST(ToolchainHermeticSelfCheckTest, TheGoodProbeIsAccepted) {
-  std::string probe = Fixture("probe_good.txt");
+class GoodProbeTest
+    : public testing::TestWithParam<bedrock::NamedInput<std::string>> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(GoodProbeTest, IsAccepted) {
+  std::string probe = Fixture(GetParam().input);
   EXPECT_THAT(CheckToolchainProbe(probe, Tools()), IsEmpty());
 }
 
-// On a GitHub runner the toolchain runs from the output base's external/,
-// and its libraries resolve there too.
-TEST(ToolchainHermeticSelfCheckTest, AToolchainLoadedFromTheOutputBaseIsOwn) {
-  std::string probe = Fixture("probe_good_output_base.txt");
-  EXPECT_THAT(CheckToolchainProbe(probe, Tools()), IsEmpty());
-}
-
-// A local run (a GitHub runner's) probes from a sandbox: its exec root is
-// OUTPUT_BASE/sandbox/linux-sandbox/N/execroot/_main, and the toolchain's
-// libraries resolve into OUTPUT_BASE/external.
-TEST(ToolchainHermeticSelfCheckTest, AToolchainLoadedFromASandboxsBaseIsOwn) {
-  std::string probe = Fixture("probe_good_sandbox.txt");
-  EXPECT_THAT(CheckToolchainProbe(probe, Tools()), IsEmpty());
-}
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, GoodProbeTest,
+    testing::Values(
+        bedrock::NamedInput<std::string>{"TheGoodProbeIsAccepted",
+                                         "probe_good.txt"},
+        // On a GitHub runner the toolchain runs from the output base's
+        // external/, and its libraries resolve there too.
+        bedrock::NamedInput<std::string>{
+            "AToolchainLoadedFromTheOutputBaseIsOwn",
+            "probe_good_output_base.txt"},
+        // A local run (a GitHub runner's) probes from a sandbox: its exec root
+        // is OUTPUT_BASE/sandbox/linux-sandbox/N/execroot/_main, and the
+        // toolchain's libraries resolve into OUTPUT_BASE/external.
+        bedrock::NamedInput<std::string>{
+            "AToolchainLoadedFromASandboxsBaseIsOwn",
+            "probe_good_sandbox.txt"}),
+    bedrock::CaseName());
 
 class BadProbeTest : public ::testing::TestWithParam<std::string> {};
 

@@ -34,6 +34,7 @@ cc_test(
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@bedrock//bedrock/testonly:case_name",
         "@bedrock//test/qemu:elf_interpreter",
         "@googletest//:gtest",
         "@googletest//:gtest_main",

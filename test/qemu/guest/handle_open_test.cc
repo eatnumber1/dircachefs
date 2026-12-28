@@ -29,6 +29,7 @@
 #include "bedrock/backing_syscalls.h"
 #include "bedrock/fd.h"
 #include "bedrock/status.h"
+#include "bedrock/testonly/case_name.h"
 #include "bedrock/testonly/files.h"
 #include "bedrock/testonly/process.h"
 #include "gmock/gmock.h"
@@ -227,26 +228,32 @@ void Check(const Case &c) {
   EXPECT_EQ(*natively, expected);
 }
 
-TEST(HandleOpenTest, AfterARemoval) {
-  Check({.change = Change::kRemoval, .caches = KernelCaches::kKept});
+struct ChangedObject {
+  std::string_view name;
+  Change change;
+  KernelCaches caches;
+};
+
+class HandleOpenChangeTest : public testing::TestWithParam<ChangedObject> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(HandleOpenChangeTest, OpensAsNatively) {
+  Check({.change = GetParam().change, .caches = GetParam().caches});
 }
 
-TEST(HandleOpenTest, AfterARename) {
-  Check({.change = Change::kRename, .caches = KernelCaches::kKept});
-}
-
-TEST(HandleOpenTest, AfterARenameAndDroppedCaches) {
-  Check({.change = Change::kRename, .caches = KernelCaches::kDropped});
-}
-
-TEST(HandleOpenTest, AfterAnInodeNumberReuse) {
-  Check({.change = Change::kInodeNumberReuse, .caches = KernelCaches::kKept});
-}
-
-TEST(HandleOpenTest, AfterAnInodeNumberReuseAndDroppedCaches) {
-  Check(
-      {.change = Change::kInodeNumberReuse, .caches = KernelCaches::kDropped});
-}
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, HandleOpenChangeTest,
+    testing::Values(
+        ChangedObject{"AfterARemoval", Change::kRemoval, KernelCaches::kKept},
+        ChangedObject{"AfterARename", Change::kRename, KernelCaches::kKept},
+        ChangedObject{"AfterARenameAndDroppedCaches", Change::kRename,
+                      KernelCaches::kDropped},
+        ChangedObject{"AfterAnInodeNumberReuse", Change::kInodeNumberReuse,
+                      KernelCaches::kKept},
+        ChangedObject{"AfterAnInodeNumberReuseAndDroppedCaches",
+                      Change::kInodeNumberReuse, KernelCaches::kDropped}),
+    bedrock::CaseName());
 
 }  // namespace
 }  // namespace dcfs

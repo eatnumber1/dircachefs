@@ -4,6 +4,7 @@
 #include <optional>
 #include <string_view>
 
+#include "bedrock/testonly/case_name.h"
 #include "gtest/gtest.h"
 #include "tools/mutation/mutant_record.h"
 
@@ -26,16 +27,26 @@ std::optional<TestKind> KindOf(std::string_view test) {
   return KindOfTest(ParseLabelGraph(kGraph), test, "//d:lib", {"//d:main"});
 }
 
-TEST(KindOfTestTest, ABinaryThatLinksTheLibraryIsInside) {
-  EXPECT_EQ(KindOf("//t:unit"), TestKind::kInside);
+class KindOfInsideTestTest
+    : public testing::TestWithParam<bedrock::NamedInput<std::string_view>> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(KindOfInsideTestTest, IsInside) {
+  EXPECT_EQ(KindOf(GetParam().input), TestKind::kInside);
 }
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(Cases, KindOfInsideTestTest,
+                         testing::Values(
+                             bedrock::NamedInput<std::string_view>{
+                                 "ABinaryThatLinksTheLibraryIsInside",
+                                 "//t:unit"},
+                             bedrock::NamedInput<std::string_view>{
+                                 "ATestThatDoesBothIsInside", "//t:both"}),
+                         bedrock::CaseName());
 
 TEST(KindOfTestTest, ATestThatOnlyRunsTheDaemonIsOutside) {
   EXPECT_EQ(KindOf("//t:guest"), TestKind::kOutside);
-}
-
-TEST(KindOfTestTest, ATestThatDoesBothIsInside) {
-  EXPECT_EQ(KindOf("//t:both"), TestKind::kInside);
 }
 
 TEST(KindOfTestTest, ALabelOnTwoPathsIsReadOnce) {

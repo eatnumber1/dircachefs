@@ -14,6 +14,7 @@
 #include "absl/base/no_destructor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
+#include "bedrock/testonly/case_name.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -94,21 +95,27 @@ TEST(ToolchainHermeticTest, ALibraryWithNoDirectoryIsJudgedByItsName) {
               ElementsAre(HasSubstr("loads libz.so (libz.so)")));
 }
 
-TEST(ToolchainHermeticTest, ALibraryAtTheEndWithNoRealPathIsUnresolved) {
+class ToolchainUnresolvedLibraryTest
+    : public testing::TestWithParam<bedrock::NamedInput<std::string_view>> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(ToolchainUnresolvedLibraryTest, IsRefused) {
   EXPECT_THAT(
-      CheckToolchainProbe(
-          Probe(kRoots, kRecords, "  60:\tcalling init: /w/lib/libq.so\n"),
-          Tools()),
+      CheckToolchainProbe(Probe(kRoots, kRecords, GetParam().input), Tools()),
       ElementsAre(HasSubstr("loads /w/lib/libq.so (unresolved)")));
 }
 
-TEST(ToolchainHermeticTest, ALibraryNotFollowedByARealLineIsUnresolved) {
-  EXPECT_THAT(CheckToolchainProbe(Probe(kRoots, kRecords,
-                                        "  60:\tcalling init: /w/lib/libq.so\n"
-                                        "  61:\tsomething else\n"),
-                                  Tools()),
-              ElementsAre(HasSubstr("loads /w/lib/libq.so (unresolved)")));
-}
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(Cases, ToolchainUnresolvedLibraryTest,
+                         testing::Values(
+                             bedrock::NamedInput<std::string_view>{
+                                 "ALibraryAtTheEndWithNoRealPathIsUnresolved",
+                                 "  60:\tcalling init: /w/lib/libq.so\n"},
+                             bedrock::NamedInput<std::string_view>{
+                                 "ALibraryNotFollowedByARealLineIsUnresolved",
+                                 "  60:\tcalling init: /w/lib/libq.so\n"
+                                 "  61:\tsomething else\n"}),
+                         bedrock::CaseName());
 
 TEST(ToolchainHermeticTest, ALibraryOutsideTheRepositoryIsFound) {
   EXPECT_THAT(

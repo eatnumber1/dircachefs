@@ -69,12 +69,14 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
+#include "absl/strings/str_replace.h"
 #include "bedrock/backing_syscalls.h"
 #include "bedrock/fd.h"
 #include "bedrock/span_of.h"
 #include "bedrock/subprocess.h"
 #include "bedrock/syscalls.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/case_name.h"
 #include "bedrock/testonly/process.h"
 #include "bedrock/testonly/syscalls_extra.h"
 #include "dcfs/dcfs_ioctl.h"
@@ -306,8 +308,9 @@ class SyncCallsFactsTest : public ::testing::Test {
   void Serve(Through through) {
     // The disk outlives a case (one guest runs them all): each has a
     // directory of its own.
-    std::string name =
-        ::testing::UnitTest::GetInstance()->current_test_info()->name();
+    std::string name = absl::StrReplaceAll(
+        ::testing::UnitTest::GetInstance()->current_test_info()->name(),
+        {{"/", "_"}});
     source_ = absl::StrCat(kSrc, "/", name);
     ASSERT_THAT(Mkdir(source_), IsOk());
     on_disk_ = source_;
@@ -467,72 +470,119 @@ class SyncCallsFactsTest : public ::testing::Test {
   std::span<char> map_;
 };
 
-TEST_F(SyncCallsFactsTest, NativelyNoCallKeepsNothing) {
-  Check(Through::kNative, Call::kNone, Daemon::kServes,
-        {.stores_kept = false, .write_kept = false});
-}
-TEST_F(SyncCallsFactsTest, NativelySyncfsKeepsBoth) {
-  Check(Through::kNative, Call::kSyncfs, Daemon::kServes, {});
-}
-TEST_F(SyncCallsFactsTest, NativelySyncKeepsBoth) {
-  Check(Through::kNative, Call::kSync, Daemon::kServes, {});
-}
-TEST_F(SyncCallsFactsTest, NativelyFsyncKeepsTheStores) {
-  Check(Through::kNative, Call::kFsync, Daemon::kServes,
-        {.write_kept = std::nullopt});
-}
-TEST_F(SyncCallsFactsTest, NativelyMsyncKeepsTheStores) {
-  Check(Through::kNative, Call::kMsync, Daemon::kServes,
-        {.write_kept = std::nullopt});
+struct SyncCall {
+  std::string_view name;
+  Through through;
+  Call call;
+  Daemon daemon;
+  Outcome kept;
+};
+
+class SyncCallTest : public SyncCallsFactsTest,
+                     public testing::WithParamInterface<SyncCall> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(SyncCallTest, KeepsWhatItShould) {
+  Check(GetParam().through, GetParam().call, GetParam().daemon,
+        GetParam().kept);
 }
 
-TEST_F(SyncCallsFactsTest, WithPassthroughSyncfsKeepsNothing) {
-  Check(Through::kPassthrough, Call::kSyncfs, Daemon::kStopped,
-        {.stores_kept = false, .write_kept = false});
-}
-TEST_F(SyncCallsFactsTest, WithPassthroughSyncKeepsBoth) {
-  Check(Through::kPassthrough, Call::kSync, Daemon::kStopped, {});
-}
-TEST_F(SyncCallsFactsTest, WithPassthroughFsyncKeepsTheStores) {
-  Check(Through::kPassthrough, Call::kFsync, Daemon::kServes,
-        {.write_kept = std::nullopt});
-}
-TEST_F(SyncCallsFactsTest, WithPassthroughMsyncKeepsTheStores) {
-  Check(Through::kPassthrough, Call::kMsync, Daemon::kStopped,
-        {.write_kept = std::nullopt});
-}
-TEST_F(SyncCallsFactsTest, WithPassthroughTheIoctlKeepsBoth) {
-  Check(Through::kPassthrough, Call::kIoctlSync, Daemon::kServes, {});
-}
-TEST_F(SyncCallsFactsTest, WithPassthroughAReadOnlyRemountKeepsBoth) {
-  Check(Through::kPassthrough, Call::kUnmapAndRemountReadOnly, Daemon::kServes,
-        {});
-}
-TEST_F(SyncCallsFactsTest, WithPassthroughAnUnmountKeepsNothing) {
-  Check(Through::kPassthrough, Call::kUnmapAndUnmount, Daemon::kServes,
-        {.stores_kept = false, .write_kept = false});
-}
-
-TEST_F(SyncCallsFactsTest, DeclinedSyncfsReturnsBeforeTheStoresArrive) {
-  Check(Through::kDeclined, Call::kSyncfs, Daemon::kStopped,
-        {.stores_reached = false, .stores_kept = false, .write_kept = false});
-}
-TEST_F(SyncCallsFactsTest, DeclinedSyncReturnsBeforeTheStoresArrive) {
-  Check(Through::kDeclined, Call::kSync, Daemon::kStopped,
-        {.stores_reached = false, .stores_kept = false});
-}
-TEST_F(SyncCallsFactsTest, DeclinedFsyncKeepsTheStores) {
-  Check(Through::kDeclined, Call::kFsync, Daemon::kServes,
-        {.write_kept = std::nullopt});
-}
-TEST_F(SyncCallsFactsTest, DeclinedMsyncKeepsTheStores) {
-  Check(Through::kDeclined, Call::kMsync, Daemon::kServes,
-        {.write_kept = std::nullopt});
-}
-TEST_F(SyncCallsFactsTest, DeclinedTheIoctlMissesTheStoresStillMapped) {
-  Check(Through::kDeclined, Call::kIoctlSync, Daemon::kServes,
-        {.stores_reached = false, .stores_kept = false});
-}
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, SyncCallTest,
+    testing::Values(SyncCall{"NativelyNoCallKeepsNothing",
+                             Through::kNative,
+                             Call::kNone,
+                             Daemon::kServes,
+                             {.stores_kept = false, .write_kept = false}},
+                    SyncCall{"NativelySyncfsKeepsBoth",
+                             Through::kNative,
+                             Call::kSyncfs,
+                             Daemon::kServes,
+                             {}},
+                    SyncCall{"NativelySyncKeepsBoth",
+                             Through::kNative,
+                             Call::kSync,
+                             Daemon::kServes,
+                             {}},
+                    SyncCall{"NativelyFsyncKeepsTheStores",
+                             Through::kNative,
+                             Call::kFsync,
+                             Daemon::kServes,
+                             {.write_kept = std::nullopt}},
+                    SyncCall{"NativelyMsyncKeepsTheStores",
+                             Through::kNative,
+                             Call::kMsync,
+                             Daemon::kServes,
+                             {.write_kept = std::nullopt}},
+                    SyncCall{"WithPassthroughSyncfsKeepsNothing",
+                             Through::kPassthrough,
+                             Call::kSyncfs,
+                             Daemon::kStopped,
+                             {.stores_kept = false, .write_kept = false}},
+                    SyncCall{"WithPassthroughSyncKeepsBoth",
+                             Through::kPassthrough,
+                             Call::kSync,
+                             Daemon::kStopped,
+                             {}},
+                    SyncCall{"WithPassthroughFsyncKeepsTheStores",
+                             Through::kPassthrough,
+                             Call::kFsync,
+                             Daemon::kServes,
+                             {.write_kept = std::nullopt}},
+                    SyncCall{"WithPassthroughMsyncKeepsTheStores",
+                             Through::kPassthrough,
+                             Call::kMsync,
+                             Daemon::kStopped,
+                             {.write_kept = std::nullopt}},
+                    SyncCall{"WithPassthroughTheIoctlKeepsBoth",
+                             Through::kPassthrough,
+                             Call::kIoctlSync,
+                             Daemon::kServes,
+                             {}},
+                    SyncCall{"WithPassthroughAReadOnlyRemountKeepsBoth",
+                             Through::kPassthrough,
+                             Call::kUnmapAndRemountReadOnly,
+                             Daemon::kServes,
+                             {}},
+                    SyncCall{"WithPassthroughAnUnmountKeepsNothing",
+                             Through::kPassthrough,
+                             Call::kUnmapAndUnmount,
+                             Daemon::kServes,
+                             {.stores_kept = false, .write_kept = false}},
+                    SyncCall{"DeclinedSyncfsReturnsBeforeTheStoresArrive",
+                             Through::kDeclined,
+                             Call::kSyncfs,
+                             Daemon::kStopped,
+                             {.stores_reached = false,
+                              .stores_kept = false,
+                              .write_kept = false}},
+                    SyncCall{"DeclinedSyncReturnsBeforeTheStoresArrive",
+                             Through::kDeclined,
+                             Call::kSync,
+                             Daemon::kStopped,
+                             {.stores_reached = false, .stores_kept = false}},
+                    SyncCall{"DeclinedFsyncKeepsTheStores",
+                             Through::kDeclined,
+                             Call::kFsync,
+                             Daemon::kServes,
+                             {.write_kept = std::nullopt}},
+                    SyncCall{"DeclinedMsyncKeepsTheStores",
+                             Through::kDeclined,
+                             Call::kMsync,
+                             Daemon::kServes,
+                             {.write_kept = std::nullopt}},
+                    SyncCall{"DeclinedTheIoctlMissesTheStoresStillMapped",
+                             Through::kDeclined,
+                             Call::kIoctlSync,
+                             Daemon::kServes,
+                             {.stores_reached = false, .stores_kept = false}},
+                    SyncCall{"WithPassthroughAnUnmapAloneKeepsNothing",
+                             Through::kPassthrough,
+                             Call::kUnmap,
+                             Daemon::kServes,
+                             {.stores_kept = false, .write_kept = false}}),
+    bedrock::CaseName());
 
 // With the files closed before the stores, the unmap alone is what waits for
 // the WRITEs, where it does: on 6.12 it does not, and the daemon serving them
@@ -542,33 +592,42 @@ constexpr std::string_view kUnmapDoesNotWait =
     "6.12: the unmap leaves the WRITEs queued (fuse_writepage_locked), and "
     "nothing orders them before what follows it";
 
-TEST_F(SyncCallsFactsTest, WithPassthroughAnUnmapAloneKeepsNothing) {
-  Check(Through::kPassthrough, Call::kUnmap, Daemon::kServes,
-        {.stores_kept = false, .write_kept = false});
-}
-TEST_F(SyncCallsFactsTest, DeclinedAnUnmapAloneReachesButKeepsNothing) {
+class SyncCallAfterAnUnmapTest : public SyncCallsFactsTest,
+                                 public testing::WithParamInterface<SyncCall> {
+};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(SyncCallAfterAnUnmapTest, KeepsWhatItShould) {
   ASSERT_OK_AND_ASSIGN(bool queued, UnmapLeavesWritesQueued());
   if (queued) GTEST_SKIP() << kUnmapDoesNotWait;
-  Check(Through::kDeclined, Call::kUnmap, Daemon::kServes,
-        {.stores_kept = false, .write_kept = false});
+  Check(GetParam().through, GetParam().call, GetParam().daemon,
+        GetParam().kept);
 }
-TEST_F(SyncCallsFactsTest, DeclinedTheIoctlKeepsBothOnceUnmapped) {
-  ASSERT_OK_AND_ASSIGN(bool queued, UnmapLeavesWritesQueued());
-  if (queued) GTEST_SKIP() << kUnmapDoesNotWait;
-  Check(Through::kDeclined, Call::kUnmapAndIoctlSync, Daemon::kServes, {});
-}
-TEST_F(SyncCallsFactsTest, DeclinedAReadOnlyRemountKeepsBoth) {
-  ASSERT_OK_AND_ASSIGN(bool queued, UnmapLeavesWritesQueued());
-  if (queued) GTEST_SKIP() << kUnmapDoesNotWait;
-  Check(Through::kDeclined, Call::kUnmapAndRemountReadOnly, Daemon::kServes,
-        {});
-}
-TEST_F(SyncCallsFactsTest, DeclinedAnUnmountReachesButKeepsNothing) {
-  ASSERT_OK_AND_ASSIGN(bool queued, UnmapLeavesWritesQueued());
-  if (queued) GTEST_SKIP() << kUnmapDoesNotWait;
-  Check(Through::kDeclined, Call::kUnmapAndUnmount, Daemon::kServes,
-        {.stores_kept = false, .write_kept = false});
-}
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, SyncCallAfterAnUnmapTest,
+    testing::Values(SyncCall{"DeclinedAnUnmapAloneReachesButKeepsNothing",
+                             Through::kDeclined,
+                             Call::kUnmap,
+                             Daemon::kServes,
+                             {.stores_kept = false, .write_kept = false}},
+                    SyncCall{"DeclinedTheIoctlKeepsBothOnceUnmapped",
+                             Through::kDeclined,
+                             Call::kUnmapAndIoctlSync,
+                             Daemon::kServes,
+                             {}},
+                    SyncCall{"DeclinedAReadOnlyRemountKeepsBoth",
+                             Through::kDeclined,
+                             Call::kUnmapAndRemountReadOnly,
+                             Daemon::kServes,
+                             {}},
+                    SyncCall{"DeclinedAnUnmountReachesButKeepsNothing",
+                             Through::kDeclined,
+                             Call::kUnmapAndUnmount,
+                             Daemon::kServes,
+                             {.stores_kept = false, .write_kept = false}}),
+    bedrock::CaseName());
 
 }  // namespace
 }  // namespace dcfs

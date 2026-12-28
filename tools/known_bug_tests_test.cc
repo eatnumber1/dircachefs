@@ -22,6 +22,7 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_replace.h"
 #include "absl/strings/str_split.h"
+#include "bedrock/testonly/case_name.h"
 #include "bedrock/testonly/files.h"
 #include "gmock/gmock.h"
 #include "groundrules/refusal.h"
@@ -468,17 +469,27 @@ TEST(KnownBugTestsTest, ATestThatYieldsNoCasesIsRefusedUnlessItIsAShellGuest) {
               ElementsAre(refused("//t:unit_lost_test")));
 }
 
-TEST(KnownBugTestsTest, TheBinaryOfAGeneratedTestIsOfItsGenerator) {
-  EXPECT_THAT(
-      Judge("a | //t:made_test DirCacheFSTest.ARelinkKeepsTheRow\n", {"a"}),
-      IsEmpty());
+class KnownBugTestsRowTest
+    : public testing::TestWithParam<bedrock::NamedInput<std::string_view>> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(KnownBugTestsRowTest, IsAccepted) {
+  EXPECT_THAT(Judge(GetParam().input, {"a"}), IsEmpty());
 }
 
-TEST(KnownBugTestsTest, TheBinaryOfAUmlTargetIsTheBases) {
-  EXPECT_THAT(
-      Judge("a | //t:uml_case_uml DirCacheFSTest.ARelinkKeepsTheRow\n", {"a"}),
-      IsEmpty());
-}
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, KnownBugTestsRowTest,
+    testing::Values(
+        bedrock::NamedInput<std::string_view>{
+            "TheBinaryOfAGeneratedTestIsOfItsGenerator",
+            "a | //t:made_test DirCacheFSTest.ARelinkKeepsTheRow\n"},
+        bedrock::NamedInput<std::string_view>{
+            "TheBinaryOfAUmlTargetIsTheBases",
+            "a | //t:uml_case_uml DirCacheFSTest.ARelinkKeepsTheRow\n"},
+        bedrock::NamedInput<std::string_view>{"AGuestShellTestIsNamedAlone",
+                                              "a | //t:guest_test\n"}),
+    bedrock::CaseName());
 
 TEST(KnownBugTestsTest, AFilteredOutCaseIsRefused) {
   std::string excluded =
@@ -694,10 +705,6 @@ TEST(KnownBugTestsTest, ADisabledCaseNeverRunsUnlessTheTargetRunsThem) {
           absl::StrCat("formal/known_bug_tests.txt line 2 names the case "
                        "DISABLED_Suite.Case of //t:disabled_test,",
                        disabled, kSee)));
-}
-
-TEST(KnownBugTestsTest, AGuestShellTestIsNamedAlone) {
-  EXPECT_THAT(Judge("a | //t:guest_test\n", {"a"}), IsEmpty());
 }
 
 // A proof fails if the code makes the mistake; the runs beside it, which show

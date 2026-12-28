@@ -58,6 +58,7 @@
 #include "bedrock/backing_syscalls.h"
 #include "bedrock/fd.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/case_name.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/fsync_facts.h"
@@ -220,22 +221,28 @@ TEST_F(AppendFactsTest, AWriteAfterTheWriteOutIsNotInTheCommit) {
   }
 }
 
-TEST_F(AppendFactsTest, TheRootsFsyncKeepsTheAppendWithDioreadNolock) {
+class AppendAcrossTheRootsFsyncTest
+    : public AppendFactsTest,
+      public testing::WithParamInterface<bedrock::NamedInput<Journal>> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(AppendAcrossTheRootsFsyncTest, IsKept) {
+  ASSERT_NO_FATAL_FAILURE(Check(GetParam().input, kEmpty, kAcrossBlocks, true));
   ASSERT_NO_FATAL_FAILURE(
-      Check(Journal::kDioreadNolock, kEmpty, kAcrossBlocks, true));
+      Check(GetParam().input, kPartOfABlock, kAcrossBlocks, true));
   ASSERT_NO_FATAL_FAILURE(
-      Check(Journal::kDioreadNolock, kPartOfABlock, kAcrossBlocks, true));
-  ASSERT_NO_FATAL_FAILURE(
-      Check(Journal::kDioreadNolock, kPartOfABlock, kInsideTheBlock, true));
+      Check(GetParam().input, kPartOfABlock, kInsideTheBlock, true));
 }
-TEST_F(AppendFactsTest, TheRootsFsyncKeepsTheAppendWithDioreadLock) {
-  ASSERT_NO_FATAL_FAILURE(
-      Check(Journal::kDioreadLock, kEmpty, kAcrossBlocks, true));
-  ASSERT_NO_FATAL_FAILURE(
-      Check(Journal::kDioreadLock, kPartOfABlock, kAcrossBlocks, true));
-  ASSERT_NO_FATAL_FAILURE(
-      Check(Journal::kDioreadLock, kPartOfABlock, kInsideTheBlock, true));
-}
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, AppendAcrossTheRootsFsyncTest,
+    testing::Values(bedrock::NamedInput<Journal>{"WithDioreadNolock",
+                                                 Journal::kDioreadNolock},
+                    bedrock::NamedInput<Journal>{"WithDioreadLock",
+                                                 Journal::kDioreadLock}),
+    bedrock::CaseName());
+
 // The control: the cut takes the append when nothing committed it, so the
 // tests above would see a commit that is missing.
 TEST_F(AppendFactsTest, WithoutTheRootsFsyncTheAppendIsLost) {

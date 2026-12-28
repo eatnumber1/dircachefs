@@ -25,6 +25,7 @@
 #include "bedrock/syscalls.h"
 #include "bedrock/syscalls_process.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/case_name.h"
 #include "bedrock/testonly/files.h"
 #include "bedrock/testonly/wrapper_calls.h"
 #include "gmock/gmock.h"
@@ -246,9 +247,25 @@ TEST(SummarizeStockNfsTraceTest, HeaderWithOneCountIsAnError) {
   }
 }
 
-TEST_F(NfsStockTraceTest, UnknownCommandFails) {
-  EXPECT_EQ(RunNfsStockTrace("bogus"), 1);
+class NfsStockTraceCommandTest : public NfsStockTraceTest,
+                                 public testing::WithParamInterface<
+                                     bedrock::NamedInput<std::string_view>> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(NfsStockTraceCommandTest, Fails) {
+  EXPECT_EQ(RunNfsStockTrace(GetParam().input), 1);
 }
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, NfsStockTraceCommandTest,
+    testing::Values(bedrock::NamedInput<std::string_view>{"UnknownCommandFails",
+                                                          "bogus"},
+                    bedrock::NamedInput<std::string_view>{
+                        "DumpFailsWithoutAnInstance", "dump"},
+                    bedrock::NamedInput<std::string_view>{
+                        "VerifyFailsWithoutAnInstance", "verify"}),
+    bedrock::CaseName());
 
 TEST_F(NfsStockTraceTest, ArmReportsTracefsStatFailure) {
   GetTraceFaults().stat_errno = EACCES;
@@ -303,19 +320,11 @@ TEST_F(NfsStockTraceTest, DumpSucceedsOnAFrozenInstance) {
   EXPECT_EQ(RunNfsStockTrace("dump"), 0);
 }
 
-TEST_F(NfsStockTraceTest, DumpFailsWithoutAnInstance) {
-  EXPECT_EQ(RunNfsStockTrace("dump"), 1);
-}
-
 TEST_F(NfsStockTraceTest, VerifyFailsWhenNothingWasTraced) {
   ASSERT_EQ(RunNfsStockTrace("arm"), 0);
   ASSERT_EQ(RunNfsStockTrace("freeze"), 0);
   // No NFS mount in this guest, so the armed buffer holds no event: that is
   // not a capture.
-  EXPECT_EQ(RunNfsStockTrace("verify"), 1);
-}
-
-TEST_F(NfsStockTraceTest, VerifyFailsWithoutAnInstance) {
   EXPECT_EQ(RunNfsStockTrace("verify"), 1);
 }
 

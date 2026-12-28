@@ -297,8 +297,8 @@ unmapped: reval_casefold_passed_through
 unmapped: reval_no_recheck
 unmapped: reval_no_write_fd
 unmapped: reval_recheck_if_changed
-reval_shared_fd_writes | //test/qemu:per_open_flags_test_ext4 PerOpenFlagsTest.AProgramRunsFromTheBackingUnlessWrittenPassthrough
-reval_write_fd_beside_passthrough | //test/qemu:per_open_flags_test_ext4 PerOpenFlagsTest.AProgramRunsFromTheBackingOnceWrittenPassthrough
+reval_shared_fd_writes | //test/qemu:per_open_flags_test_ext4 PerOpenFlagsPathTest.AProgramRunsFromTheBackingUnlessWritten
+reval_write_fd_beside_passthrough | //test/qemu:per_open_flags_test_ext4 PerOpenFlagsPathTest.AProgramRunsFromTheBackingOnceWritten
 unmapped: reval_write_fd_last_writer
 unmapped: reval_write_fd_never_dropped
 unmapped: spinup_getattr_reads_backing
@@ -438,7 +438,7 @@ carry_touched_row | //dcfs:dir_cache_fs_restart_test StopStartTest.ACrashRecover
 crash_rows_carried | //dcfs:dir_cache_fs_restart_test StopStartTest.ACrashedRunsRowsAreRecoveredByEveryStart
 start_trusts_after_reboot | //dcfs:dir_cache_fs_restart_test StopStartTest.ANewBootRecoversTheCarriedRows
 start_trusts_new_instance | //dcfs:dir_cache_fs_restart_test StopStartTest.AnotherInstanceRecoversTheCarriedRows | //test/qemu:shutdown_through_dcfs_test_ext4 ShutdownThroughDcfsTest.AStopThroughDcfsActsAsOnTheBacking
-mapping_only_unmarked | //dcfs:dir_cache_fs_restart_test DeadConnectionTest.AWrittenFileStaysHeldUntilItsLastForget | //test/qemu:destroy_open_file_test DeadWriterTest.AMappingSyncedBeforeACrashIsKept
+mapping_only_unmarked | //dcfs:dir_cache_fs_restart_test DeadConnectionTest.AWrittenFileStaysHeldUntilItsLastForget | //test/qemu:destroy_open_file_test DeadMappingTest.IsKept
 written_close_unmarked | //dcfs:dir_cache_fs_restart_test DeadConnectionTest.AWrittenHoldsLateCloseMarksAnUnseenStore
 forget_not_a_guard_event | //dcfs:dir_cache_fs_restart_test DeadConnectionTest.TheLastForgetOfAWrittenFileIsAGuardEvent
 forget_trusts_store_fields | //dcfs:dir_cache_fs_restart_test DeadConnectionTest.TheLastForgetOfAClearedRowMarksAnUnseenStore
