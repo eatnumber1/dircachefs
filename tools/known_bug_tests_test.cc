@@ -168,6 +168,9 @@ absl::btree_map<std::string, dcfs::GuestRule> Graph() {
                "<string value=\"--unit\"/>\n</list>\n"),
       TestRule("_host_sh_test", "//t:script_test", "//t:runner.sh"),
       TestRule("sh_test", "//t:plain_sh_test", "//t:plain.sh"),
+      TestRule("_verdict_test", "//t:rename_proof_test", "//t:rename.txt"),
+      TestRule("_verdict_test", "//t:rename_vacuity_accept_test",
+               "//t:accept.txt"),
       TestRule("_host_sh_test", "//t:param_neg_test", "//t:runner.sh"),
       TestRule("cc_binary", "//t:param_neg_test_bin", "//t:param.cc"),
       FilteredInitramfs("//t:param_neg_test",
@@ -424,9 +427,12 @@ TEST(KnownBugTestsTest, ATargetWithCasesIsNamedWithACase) {
 TEST(KnownBugTestsTest, ATestThatYieldsNoCasesIsRefusedUnlessItIsAShellGuest) {
   std::string refusal = absl::StrCat(
       "formal/known_bug_tests.txt line 1 names //t:nocases_test, whose "
-      "sources yield no gtest cases and which is not a shell guest test; "
+      "sources yield no gtest cases and which is neither a shell guest test "
+      "nor "
+      "a proof; "
       "fix: name a test target that defines TEST, TEST_F or TEST_P cases, or "
-      "a guest shell test alone; a test whose binary the graph cannot find "
+      "a guest shell test or a proof (NAME_proof_test) alone; a test whose "
+      "binary the graph cannot find "
       "is refused",
       kSee);
   auto refused = [&refusal](std::string_view target) {
@@ -694,6 +700,16 @@ TEST(KnownBugTestsTest, AGuestShellTestIsNamedAlone) {
   EXPECT_THAT(Judge("a | //t:guest_test\n", {"a"}), IsEmpty());
 }
 
+// A proof fails if the code makes the mistake; the runs beside it, which show
+// that it can fail, say nothing of the code.
+TEST(KnownBugTestsTest, AProofIsNamedAlone) {
+  EXPECT_THAT(Judge("a | //t:rename_proof_test\n", {"a"}), IsEmpty());
+  EXPECT_THAT(
+      Judge("a | //t:rename_vacuity_accept_test\n", {"a"}),
+      ElementsAre(HasSubstr("names //t:rename_vacuity_accept_test, whose "
+                            "sources yield no gtest cases")));
+}
+
 TEST(KnownBugTestsTest, AManualTestIsRefused) {
   EXPECT_THAT(
       Judge("a | //t:manual_test DirCacheFSTest.ARelinkKeepsTheRow\n", {"a"}),
@@ -893,7 +909,7 @@ TEST(KnownBugTestsTest, ACaseThatTheTargetDoesNotHaveIsRefused) {
                        "Suite.Case of //t:guest_test, which is not a TEST, "
                        "TEST_F or TEST_P of its sources; fix: spell the case "
                        "as Suite.Case, as the source defines it, or name the "
-                       "target alone if it is a guest test",
+                       "target alone if it is a guest test or a proof",
                        kSee),
           absl::StrCat("formal/known_bug_tests.txt line 3 names the case "
                        "NoDot of //t:unit_test, which is not a TEST, "

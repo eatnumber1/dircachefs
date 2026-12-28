@@ -13,6 +13,7 @@
 
 #include "absl/base/nullability.h"
 #include "absl/status/status.h"
+#include "bedrock/credentials.h"
 #include "tools/kernel_proof/credential_calls.h"
 
 namespace dcfs {
@@ -27,8 +28,10 @@ struct IoGhost {
   // The errno of the first call that it refused.
   int first_refusal = 0;
 
-  // The request: who asks, what is to be written, and where.
-  uid_t caller = 0;
+  // The request: who asks, what is to be written, and where; and, where it is
+  // written past the page cache, the copy that is aligned for that.
+  const Credentials *absl_nullable caller = nullptr;
+  std::span<const char> aligned;
   std::span<const char> data;
   off_t offset = 0;
   // The file: its size, how many of the bytes it has taken, and in how many
@@ -43,6 +46,13 @@ struct IoGhost {
   // switch (run_as_caller_stub.cc).
   bool asked = false;
   bool as_caller = false;
+  // The errno that the request ends with, if it stopped here: 0 for none. And
+  // whether an append is owed first: the file took no write at an offset, which
+  // was its end.
+  int error = 0;
+  bool append_owed = false;
+  // Whether that is the sync's, of bytes that the file has taken.
+  bool sync_failed = false;
 };
 // The stubs' own state is named proof_, which the module keeps (crux.bzl).
 extern IoGhost g_io __asm__("proof_io_ghost");

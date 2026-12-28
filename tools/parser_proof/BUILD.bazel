@@ -97,6 +97,7 @@ cc_library(
         "//tools/kernel_proof:credential_calls",
         "@absl//absl/base:nullability",
         "@absl//absl/status",
+        "@bedrock//bedrock:credentials",
     ],
 )
 
@@ -220,6 +221,16 @@ cc_library(
         "@bedrock//bedrock:capability_set",
         "@bedrock//bedrock:credentials",
         "@bedrock//bedrock:status",
+    ],
+)
+
+cc_library(
+    name = "align_stub",
+    srcs = ["proof_only/align_stub.cc"],
+    deps = [
+        ":io_ghost",
+        "@absl//absl/base:nullability",
+        "@bedrock//bedrock:span_of",
     ],
 )
 
@@ -623,6 +634,20 @@ RUN_AS_CALLER = (
     "SetENS_16RootCapabilitiesEN4absl12lts_2026081711FunctionRefIFvvEEE"
 )
 
+# Where a write at an offset is the answer, in WriteAt.
+WRITE_ANSWERED = (
+    "  if (written.ok() || ErrnoOf(written.status()) != EPERM) return " +
+    "written;\n"
+)
+
+# std::align, which the header defines.
+STD_ALIGN = "_ZNSt3__114__align_inline5alignB9nqn230108EmmRPvRm"
+
+# What WriteFile does for direct I/O.
+DIRECT_ANSWER = (
+    "        caller, [&] { return WriteAt(fd, bounce.bytes(), offset); });\n"
+)
+
 # What WriteFile ends with, for a buffered write.
 BUFFERED_ANSWER = " : WriteAt(fd, buf, offset);\n  });"
 
@@ -654,6 +679,36 @@ call_proof(
             BUFFERED_ANSWER,
             BUFFERED_ANSWER.replace("});", "}).value_or(0);"),
         ),
+        (
+            "another_errno_than_the_writes",
+            "another-errno",
+            WRITE_ANSWERED,
+            "  if (written.ok()) return written;\n" +
+            "  if (ErrnoOf(written.status()) != EPERM) {\n" +
+            "    return ErrnoToStatus(EIO, \"\");\n" +
+            "  }\n",
+        ),
+        (
+            "the_writes_errno_for_the_stats",
+            "another-errno",
+            "  ASSIGN_OR_RETURN(struct stat st, BackingFstat(fd));\n" +
+            "  if (st.st_size != at)",
+            "  ASSIGN_OR_RETURN(struct stat st, BackingFstat(fd),\n" +
+            "                   written.status());\n" +
+            "  if (st.st_size != at)",
+        ),
+        (
+            "an_append_after_any_error",
+            "write-after-an-error",
+            WRITE_ANSWERED,
+            "  if (written.ok()) return written;\n",
+        ),
+        (
+            "no_append",
+            "no-append",
+            "if (st.st_size != at) return written;",
+            "if (st.st_size >= 0) return written;",
+        ),
     ],
     replaced = [RUN_AS_CALLER],
     source = "proof_only/harness_write_file.cc",
@@ -677,6 +732,13 @@ call_proof(
             "    rest = rest.subspan(n);\n    at +=",
             "    rest = rest.first(rest.size() - n);\n    at +=",
         ),
+        # Right for the second write, wrong from the third.
+        (
+            "the_rest_of_the_whole",
+            "write-of-the-rest",
+            "    rest = rest.subspan(n);\n    at +=",
+            "    rest = buf.subspan(n);\n    at +=",
+        ),
         (
             "the_rest_told",
             "answer-count",
@@ -690,10 +752,72 @@ call_proof(
             "\"a write of no bytes\");",
             "    if (n == 0) break;",
         ),
+        (
+            "another_errno_of_a_write_of_none",
+            "another-errno",
+            "    if (n == 0) return ErrnoToStatus(EIO, " +
+            "\"a write of no bytes\");",
+            "    if (n == 0) return ErrnoToStatus(ENXIO, \"\");",
+        ),
+        (
+            "asked_again_after_a_write_of_none",
+            "write-after-an-error",
+            "    if (n == 0) return ErrnoToStatus(EIO, " +
+            "\"a write of no bytes\");",
+            "    if (n == 0) continue;",
+        ),
     ],
     replaced = [RUN_AS_CALLER],
     source = "proof_only/harness_write_file.cc",
     stubs = [":run_as_caller_stub"],
+)
+
+call_proof(
+    name = "write_direct",
+    src = "backing.cc",
+    defines = ["DIRECT"],
+    not_inlined = [STD_ALIGN],
+    plants = [
+        (
+            "not_from_the_copy",
+            "write-of-the-rest",
+            DIRECT_ANSWER,
+            DIRECT_ANSWER.replace("bounce.bytes()", "buf"),
+        ),
+        (
+            "another_copy",
+            "write-of-the-rest",
+            "    absl::c_copy(buf, bounce.bytes().begin());\n",
+            "    absl::c_fill(bounce.bytes(), '\\0');\n",
+        ),
+        (
+            "not_aligned",
+            "another-alignment",
+            "std::align(kDirectIoAlignment, size, start, space)",
+            "std::align(1, size, start, space)",
+        ),
+        (
+            "no_room_to_align",
+            "no-room-to-align",
+            "storage_(size + kDirectIoAlignment - 1)",
+            "storage_(size + kDirectIoAlignment - 2)",
+        ),
+        (
+            "as_another_caller",
+            "switch-caller",
+            DIRECT_ANSWER,
+            DIRECT_ANSWER.replace("caller, ", "Credentials(caller), "),
+        ),
+    ],
+    replaced = [
+        RUN_AS_CALLER,
+        STD_ALIGN,
+    ],
+    source = "proof_only/harness_write_file.cc",
+    stubs = [
+        ":align_stub",
+        ":run_as_caller_stub",
+    ],
 )
 
 # One call on an open file (calls_stubs.cc).
@@ -8146,6 +8270,736 @@ call_proof(
     source = "proof_only/harness_xattr_list_request.cc",
     stubs = XATTR_READ_STUBS,
     deps = XATTR_READ_DEPS,
+)
+
+cc_library(
+    name = "read_request_ghost",
+    hdrs = ["read_request_ghost.h"],
+    deps = [":xattr_ghost"],
+)
+
+cc_library(
+    name = "read_request_stubs",
+    srcs = ["proof_only/read_request_stubs.cc"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":io_ghost",
+        ":raw_answer",
+        ":read_request_ghost",
+        ":xattr_ghost",
+        ":xattr_read_ghost",
+        ":xattr_request_ghost",
+        "//dcfs:backing",
+        "//dcfs:context",
+        "//dcfs:interruption_point",
+        "//dcfs:metadata_cache",
+        "//dcfs:periodic_sync",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@bedrock//bedrock:syscalls",
+        "@fusewire//fusewire:fuse_request",
+        "@fusewire//fusewire:fuse_wire",
+    ],
+    alwayslink = True,
+)
+
+READ_REQUEST_NOT_INLINED = XATTR_REQUEST_NOT_INLINED + [
+    "_ZN4dcfs10DirCacheFS10StampAtimeElNS0_11SourceReadsE",
+    ("_ZN4dcfs10DirCacheFS9FreshAttrElNS_9ReplyAttrENSt3__18optionalINS_17" +
+     "InterruptionPointEEE"),
+]
+
+# The symbols that read_request_stubs.cc defines beside.
+READ_REQUEST_REPLACED = XATTR_READ_REPLACED + READ_REQUEST_NOT_INLINED[1:] + [
+    "_ZN4absl12lts_2026081712log_internal10LogMessagelsIiEERS2_RKT_",
+    "_ZN4absl12lts_2026081712log_internal17LogEveryNSecState9ShouldLogEd",
+    "_ZN4dcfs10FsyncDirFdERKN7bedrock14FileDescriptorEb",
+    ("_ZN4dcfs11FillSymlinkERNS_7ContextENS_12FillSnapshotElNSt3__117basic_s" +
+     "tring_viewIcNS3_11char_traitsIcEEEE"),
+    "_ZN4dcfs11FuseRequest11ReplyStatfsERK7statvfs",
+    ("_ZN4dcfs11FuseRequest13ReplyReadlinkENSt3__117basic_string_viewIcNS1_1" +
+     "1char_traitsIcEEEE"),
+    "_ZN4dcfs11FuseRequest9ReplyOpenERKNS_9OpenReplyE",
+    "_ZN4dcfs11ReadSymlinkERNS_7ContextEl",
+    "_ZN4dcfs13ReadSymlinkFdERKN7bedrock14FileDescriptorE",
+    "_ZN4dcfs14CachedReadlinkERNS_7ContextEl",
+    "_ZN4dcfs14FsyncTellsOnceERKNS_7ContextEj",
+    "_ZN4dcfs14MarkSyncFailedERNS_7ContextEli",
+    "_ZN4dcfs14StatFilesystemERNS_7ContextE",
+    "_ZN4dcfs14TellWriteErrorERNS_7ContextElRm",
+    "_ZN4dcfs16MakeCacheDurableERNS_7ContextE",
+    "_ZN4dcfs16SampleWriteErrorERKNS_7ContextEl",
+    "_ZN4dcfs8FsyncDirERNS_7ContextElb",
+]
+
+READ_REQUEST_STUBS = XATTR_READ_STUBS + [":read_request_stubs"]
+
+READ_REQUEST_DEPS = XATTR_READ_DEPS + [
+    ":read_request_ghost",
+    "@bedrock//bedrock:status",
+    "@fusewire//fusewire:fuse_wire",
+]
+
+call_proof(
+    name = "request_readlink",
+    src = "dir_cache_fs.cc",
+    # (The names of the mountpoints are a B-tree.)
+    asserts = False,
+    defines = ["REQUEST=Request::kReadlink"],
+    last = [":exact_memory_stubs"],
+    not_inlined = READ_REQUEST_NOT_INLINED,
+    plants = [
+        (
+            "another_target_told",
+            "another-target",
+            "    StampAtime(id);\n" +
+            "    return req.ReplyReadlink(*target);\n",
+            "    StampAtime(id);\n" +
+            "    return req.ReplyReadlink(std::string_view(*target).substr(1));\n",
+        ),
+        (
+            "a_known_target_read_again",
+            "read-though-known",
+            "    StampAtime(id);\n" +
+            "    return req.ReplyReadlink(*target);\n",
+            "    ASSIGN_OR_RETURN(target, ReadSymlink(ctx_, id));\n" +
+            "    StampAtime(id);\n" +
+            "    return req.ReplyReadlink(*target);\n",
+        ),
+        (
+            "the_type_that_the_row_had",
+            "answer",
+            "  RET_CHECK(S_ISLNK(reply.attr.st.st_mode))\n",
+            "  static_cast<void>(reply);\n" +
+            "  RET_CHECK(S_ISLNK(row.st.st_mode))\n",
+        ),
+        (
+            "another_errno_than_the_reads",
+            "another-errno",
+            "  ASSIGN_OR_RETURN(std::string real_target, ReadSymlink(ctx_, " +
+            "id));\n",
+            "  ASSIGN_OR_RETURN(std::string real_target, ReadSymlink(ctx_, " +
+            "id),\n" +
+            "                   ErrnoToStatus(ENXIO, \"\"));\n",
+        ),
+        (
+            "a_failed_look_at_the_cache_passed_over",
+            "answer",
+            "  if (!absl::IsNotFound(target.status())) return " +
+            "target.status();\n",
+            "",
+        ),
+        (
+            "a_failed_record_told",
+            "answer",
+            "  AnswerUnrecorded(ctx_, id, \"symlink target\",\n" +
+            "                   FillSymlink(ctx_, snapshot, id, " +
+            "real_target).status());\n",
+            "  RETURN_IF_ERROR(\n" +
+            "      FillSymlink(ctx_, snapshot, id, " +
+            "real_target).status());\n",
+        ),
+        (
+            "not_recorded",
+            "not-handed-to-be-recorded",
+            "  AnswerUnrecorded(ctx_, id, \"symlink target\",\n" +
+            "                   FillSymlink(ctx_, snapshot, id, " +
+            "real_target).status());\n",
+            "  static_cast<void>(snapshot);\n",
+        ),
+        (
+            "a_late_snapshot",
+            "snapshot-after-the-read",
+            "  const FillSnapshot snapshot = BeginFill(ctx_);\n" +
+            "  ASSIGN_OR_RETURN(std::string real_target, ReadSymlink(ctx_, " +
+            "id));\n",
+            "  ASSIGN_OR_RETURN(std::string real_target, ReadSymlink(ctx_, " +
+            "id));\n" +
+            "  const FillSnapshot snapshot = BeginFill(ctx_);\n",
+        ),
+        (
+            "a_known_one_not_stamped",
+            "stamps",
+            "    // Served from the cache: the access time is stamped " +
+            "there.\n" +
+            "    StampAtime(id);\n",
+            "",
+        ),
+        (
+            "a_removed_one_in_the_cache",
+            "asked-of-another",
+            "    BackingCall(\"ReadSymlinkFd\");\n" +
+            "    ASSIGN_OR_RETURN(std::string target, " +
+            "ReadSymlinkFd(it->second.fd));\n",
+            "    ASSIGN_OR_RETURN(std::string target, CachedReadlink(ctx_, " +
+            "id));\n",
+        ),
+        (
+            "any_type_read",
+            "answer",
+            "  RET_CHECK(S_ISLNK(reply.attr.st.st_mode))\n" +
+            "      << \"Readlink on non-symlink inode \" << id;\n",
+            "  static_cast<void>(reply);\n",
+        ),
+        (
+            "a_stub_as_any_other",
+            "asked-of-another",
+            "  if (IsStub(id)) return RefuseStub(req, id, \"readlink\");\n",
+            "",
+        ),
+    ],
+    replaced = READ_REQUEST_REPLACED,
+    source = "proof_only/harness_read_request.cc",
+    stubs = READ_REQUEST_STUBS,
+    deps = READ_REQUEST_DEPS,
+)
+
+call_proof(
+    name = "request_statfs",
+    src = "dir_cache_fs.cc",
+    # (The names of the mountpoints are a B-tree.)
+    asserts = False,
+    defines = ["REQUEST=Request::kStatfs"],
+    last = [":exact_memory_stubs"],
+    not_inlined = READ_REQUEST_NOT_INLINED,
+    plants = [
+        (
+            "another_size_told",
+            "another-size",
+            "  return req.ReplyStatfs(st);\n",
+            "  st.f_blocks = st.f_bfree;\n" +
+            "  return req.ReplyStatfs(st);\n",
+        ),
+        (
+            "a_stale_nodeid_answered",
+            "answer",
+            "  RETURN_IF_ERROR(RequireAttrOrRemoved(id).status());\n" +
+            "  ASSIGN_OR_RETURN(struct statvfs st, StatFilesystem(ctx_));\n",
+            "  static_cast<void>(id);\n" +
+            "  ASSIGN_OR_RETURN(struct statvfs st, StatFilesystem(ctx_));\n",
+        ),
+        (
+            "another_errno_than_the_calls",
+            "another-errno",
+            "  ASSIGN_OR_RETURN(struct statvfs st, StatFilesystem(ctx_));\n",
+            "  ASSIGN_OR_RETURN(struct statvfs st, StatFilesystem(ctx_),\n" +
+            "                   ErrnoToStatus(ENXIO, \"\"));\n",
+        ),
+        (
+            "nothing_told_for_a_failure",
+            "answer",
+            "  ASSIGN_OR_RETURN(struct statvfs st, StatFilesystem(ctx_));\n",
+            "  struct statvfs none = {};\n" +
+            "  struct statvfs st = StatFilesystem(ctx_).value_or(none);\n",
+        ),
+        (
+            "a_missing_stub_told_as_another_error",
+            "another-errno",
+            "      return ErrnoToStatus(ESTALE, absl::StrCat(\"No boundary " +
+            "stub for nodeid \",",
+            "      return ErrnoToStatus(ENOENT, absl::StrCat(\"No boundary " +
+            "stub for nodeid \",",
+        ),
+    ],
+    replaced = READ_REQUEST_REPLACED,
+    source = "proof_only/harness_read_request.cc",
+    stubs = READ_REQUEST_STUBS,
+    deps = READ_REQUEST_DEPS,
+)
+
+call_proof(
+    name = "request_opendir",
+    src = "dir_cache_fs.cc",
+    # (The names of the mountpoints are a B-tree.)
+    asserts = False,
+    defines = ["REQUEST=Request::kOpendir"],
+    last = [":exact_memory_stubs"],
+    not_inlined = READ_REQUEST_NOT_INLINED,
+    plants = [
+        (
+            "the_type_that_the_row_had",
+            "errno",
+            "  ASSIGN_OR_RETURN(reply, FreshAttr(id, reply));\n" +
+            "  if (!S_ISDIR(reply.attr.st.st_mode)) return req.ReplyErrno(ENOTDIR);\n" +
+            "  RETURN_IF_ERROR(AskToRead(req, id, reply.attr));\n",
+            "  RETURN_IF_ERROR(FreshAttr(id, reply).status());\n" +
+            "  if (!S_ISDIR(reply.attr.st.st_mode)) return req.ReplyErrno(ENOTDIR);\n" +
+            "  RETURN_IF_ERROR(AskToRead(req, id, reply.attr));\n",
+        ),
+        (
+            "the_owner_that_the_row_had",
+            "decided-of-another",
+            "  ASSIGN_OR_RETURN(reply, FreshAttr(id, reply));\n" +
+            "  if (!S_ISDIR(reply.attr.st.st_mode)) return req.ReplyErrno(ENOTDIR);\n" +
+            "  RETURN_IF_ERROR(AskToRead(req, id, reply.attr));\n",
+            "  CachedAttr old = reply.attr;\n" +
+            "  ASSIGN_OR_RETURN(reply, FreshAttr(id, reply));\n" +
+            "  if (!S_ISDIR(reply.attr.st.st_mode)) return req.ReplyErrno(ENOTDIR);\n" +
+            "  old.valid = reply.attr.valid;\n" +
+            "  RETURN_IF_ERROR(AskToRead(req, id, old));\n",
+        ),
+        (
+            "another_errno_than_enotdir",
+            "errno",
+            "return req.ReplyErrno(ENOTDIR);\n" +
+            "  RETURN_IF_ERROR(AskToRead(",
+            "return req.ReplyErrno(EINVAL);\n" +
+            "  RETURN_IF_ERROR(AskToRead(",
+        ),
+        (
+            "nobody_asked",
+            "told-though-it-may-not-read",
+            "  RETURN_IF_ERROR(AskToRead(req, id, reply.attr));\n" +
+            "  uint64_t handle",
+            "  uint64_t handle",
+        ),
+        (
+            "attributes_not_read_again",
+            "answer",
+            "  ASSIGN_OR_RETURN(reply, FreshAttr(id, reply));\n" +
+            "  if (!S_ISDIR(reply.attr.st.st_mode)) return " +
+            "req.ReplyErrno(ENOTDIR);\n",
+            "  if (!S_ISDIR(reply.attr.st.st_mode)) return " +
+            "req.ReplyErrno(ENOTDIR);\n",
+        ),
+        (
+            "a_row_that_is_gone_told_as_absent",
+            "error",
+            "    attr = ErrnoToStatus(ESTALE, absl::StrCat(\"No cached row " +
+            "for nodeid \", id));\n",
+            "",
+        ),
+        (
+            "a_stub_opened",
+            "a-stub-as-any-other",
+            "  if (IsStub(id)) return RefuseStub(req, id, \"opendir\");\n",
+            "",
+        ),
+    ],
+    replaced = READ_REQUEST_REPLACED,
+    source = "proof_only/harness_read_request.cc",
+    stubs = READ_REQUEST_STUBS,
+    deps = READ_REQUEST_DEPS,
+)
+
+call_proof(
+    name = "request_fsyncdir",
+    src = "dir_cache_fs.cc",
+    # (The names of the mountpoints are a B-tree.)
+    asserts = False,
+    defines = ["REQUEST=Request::kFsyncdir"],
+    last = [":exact_memory_stubs"],
+    not_inlined = READ_REQUEST_NOT_INLINED,
+    plants = [
+        (
+            "an_open_that_saw_later_errors",
+            "told-from-elsewhere",
+            "      .ino = id, .write_errors_seen = SampleWriteError(ctx_, id)});\n",
+            "      .ino = id, .write_errors_seen = SampleWriteError(ctx_, id) + 1});\n",
+        ),
+        (
+            "another_errno_than_the_syncs",
+            "another-errno",
+            "      synced = ErrnoToStatus(told, \"an earlier write of the " +
+            "directory failed\");\n" +
+            "    }\n" +
+            "  }\n" +
+            "  RETURN_IF_ERROR(synced);\n",
+            "      synced = ErrnoToStatus(told, \"an earlier write of the " +
+            "directory failed\");\n" +
+            "    }\n" +
+            "  }\n" +
+            "  if (!synced.ok()) return ErrnoToStatus(ENXIO, \"\");\n",
+        ),
+        (
+            "an_earlier_failure_told_over_this_one",
+            "another-errno",
+            "    if (synced.ok() && told != 0) {\n" +
+            "      synced = ErrnoToStatus(told, \"an earlier write of the " +
+            "directory failed\");\n",
+            "    if (told != 0) {\n" +
+            "      synced = ErrnoToStatus(told, \"an earlier write of the " +
+            "directory failed\");\n",
+        ),
+        (
+            "an_earlier_failure_not_told",
+            "answer",
+            "      synced = ErrnoToStatus(told, \"an earlier write of the " +
+            "directory failed\");\n",
+            "      static_cast<void>(told);\n",
+        ),
+        (
+            "not_durable",
+            "answered-before-durable",
+            "  RETURN_IF_ERROR(synced);\n" +
+            "  RETURN_IF_ERROR(MakeCacheDurable(ctx_));\n" +
+            "  return req.ReplyErrno(0);\n" +
+            "}\n" +
+            "\n" +
+            "absl::Status DirCacheFS::Statfs(",
+            "  RETURN_IF_ERROR(synced);\n" +
+            "  return req.ReplyErrno(0);\n" +
+            "}\n" +
+            "\n" +
+            "absl::Status DirCacheFS::Statfs(",
+        ),
+        (
+            "a_removed_one_not_durable",
+            "answered-before-durable",
+            "    RETURN_IF_ERROR(FsyncDirFd(it->second.fd, " +
+            "request.datasync));\n" +
+            "    RETURN_IF_ERROR(MakeCacheDurable(ctx_));\n",
+            "    RETURN_IF_ERROR(FsyncDirFd(it->second.fd, " +
+            "request.datasync));\n",
+        ),
+        (
+            "a_removed_ones_failure_passed_over",
+            "durable-too-early",
+            "    RETURN_IF_ERROR(FsyncDirFd(it->second.fd, " +
+            "request.datasync));\n",
+            "    FsyncDirFd(it->second.fd, " +
+            "request.datasync).IgnoreError();\n",
+        ),
+        (
+            "always_fsync",
+            "datasync",
+            "FsyncDir(ctx_, id, request.datasync);",
+            "FsyncDir(ctx_, id, false);",
+        ),
+        (
+            "marked_by_another_errno",
+            "marked-with",
+            "    absl::Status marked = MarkSyncFailed(ctx_, id, " +
+            "StatusToErrno(synced));\n" +
+            "    LOG_IF(WARNING, !marked.ok())\n" +
+            "        << \"marking directory \"",
+            "    absl::Status marked = MarkSyncFailed(ctx_, id, 0);\n" +
+            "    LOG_IF(WARNING, !marked.ok())\n" +
+            "        << \"marking directory \"",
+        ),
+        (
+            "marked_though_the_next_one_says_it_too",
+            "marked",
+            "  if (!synced.ok() && FsyncTellsOnce(ctx_, S_IFDIR)) {\n",
+            "  if (!synced.ok()) {\n",
+        ),
+        (
+            "not_marked",
+            "marked",
+            "  if (!synced.ok() && FsyncTellsOnce(ctx_, S_IFDIR)) {\n",
+            "  if (id == 0) {\n",
+        ),
+        (
+            "a_stub_as_any_other",
+            "asked-of-another",
+            "  if (IsStub(id)) return RefuseStub(req, id, \"fsyncdir\");\n",
+            "",
+        ),
+    ],
+    replaced = READ_REQUEST_REPLACED,
+    source = "proof_only/harness_read_request.cc",
+    stubs = READ_REQUEST_STUBS,
+    deps = READ_REQUEST_DEPS,
+)
+
+call_proof(
+    name = "request_access",
+    src = "dir_cache_fs.cc",
+    # (The names of the mountpoints are a B-tree.)
+    asserts = False,
+    defines = ["REQUEST=Request::kAccess"],
+    last = [":exact_memory_stubs"],
+    not_inlined = READ_REQUEST_NOT_INLINED,
+    plants = [
+        (
+            "not_implemented",
+            "errno",
+            "return req.ReplyErrno(EACCES);",
+            "return req.ReplyErrno(ENOSYS);",
+        ),
+        (
+            "allowed",
+            "errno",
+            "return req.ReplyErrno(EACCES);",
+            "return req.ReplyErrno(0);",
+        ),
+    ],
+    replaced = READ_REQUEST_REPLACED,
+    source = "proof_only/harness_read_request.cc",
+    stubs = READ_REQUEST_STUBS,
+    deps = READ_REQUEST_DEPS,
+)
+
+# The functions below a READLINK, STATFS and FSYNCDIR.
+cc_library(
+    name = "read_calls_ghost",
+    hdrs = ["read_calls_ghost.h"],
+    deps = [
+        ":xattr_ghost",
+        "//dcfs:metadata_cache",
+    ],
+)
+
+cc_library(
+    name = "read_calls_stubs",
+    srcs = ["proof_only/read_calls_stubs.cc"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":io_ghost",
+        ":read_calls_ghost",
+        ":xattr_ghost",
+        "//dcfs:backing",
+        "//dcfs:context",
+        "//dcfs:file_handle",
+        "//dcfs:metadata_cache",
+        "//dcfs:mount_fds",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@bedrock//bedrock:backing_syscalls",
+        "@bedrock//bedrock:span_of",
+        "@bedrock//bedrock:status",
+        "@bedrock//bedrock:syscalls",
+    ],
+    alwayslink = True,
+)
+
+READ_CALLS_NOT_INLINED = [
+    "_ZN4dcfs8OpenNodeERNS_7ContextEli",
+    "_ZN4dcfs8ReopenFdERKN7bedrock14FileDescriptorEi",
+    "_ZNK4dcfs10FileHandle6OpenOnERKN7bedrock14FileDescriptorEi",
+    "_ZN4dcfs6StatFdERNS_7ContextERKN7bedrock14FileDescriptorE",
+]
+
+READ_CALLS_REPLACED = XATTR_STUBS + READ_CALLS_NOT_INLINED + [
+    "_ZN4dcfs10FileHandle6FromFdERKN7bedrock14FileDescriptorE",
+    "_ZN7bedrock12BackingFsyncERKNS_14FileDescriptorE",
+    ("_ZN7bedrock12BackingStatxENS_5DirFdENSt3__117basic_string_viewIcNS1_11" +
+     "char_traitsIcEEEEij"),
+    "_ZN7bedrock15BackingFstatvfsERKNS_14FileDescriptorE",
+    "_ZN7bedrock16BackingFdatasyncERKNS_14FileDescriptorE",
+    ("_ZN7bedrock17BackingReadlinkatENS_5DirFdENSt3__117basic_string_viewIcN" +
+     "S1_11char_traitsIcEEEEPcm"),
+    "_ZN7bedrock8syscalls5closeENS_14FileDescriptorE",
+    "_ZNK4dcfs8MountFds10GetNoAtimeEv",
+    "_ZNK4dcfs8MountFds3GetEv",
+]
+
+READ_CALLS_DEPS = [
+    ":read_calls_ghost",
+    ":xattr_context",
+    ":xattr_ghost",
+    "//dcfs:context",
+    "@bedrock//bedrock:status",
+]
+
+call_proof(
+    name = "call_fsync_dir",
+    src = "backing.cc",
+    defines = ["CALL=kSync"],
+    last = [":exact_memory_stubs"],
+    not_inlined = READ_CALLS_NOT_INLINED,
+    plants = [
+        (
+            "synced_again_after_a_failure",
+            "called-after-a-failure",
+            "  BackingCall(ctx, \"FsyncFd\");\n" +
+            "  return FsyncFd(fd, datasync);\n",
+            "  BackingCall(ctx, \"FsyncFd\");\n" +
+            "  absl::Status synced = FsyncFd(fd, datasync);\n" +
+            "  return synced.ok() ? synced : FsyncFd(fd, datasync);\n",
+        ),
+        (
+            "the_other_sync",
+            "another-sync",
+            "  return datasync ? BackingFdatasync(fd) : BackingFsync(fd);\n",
+            "  return datasync ? BackingFsync(fd) : BackingFdatasync(fd);\n",
+        ),
+        (
+            "a_failed_sync_passed_over",
+            "another-errno",
+            "  BackingCall(ctx, \"FsyncFd\");\n" +
+            "  return FsyncFd(fd, datasync);\n",
+            "  BackingCall(ctx, \"FsyncFd\");\n" +
+            "  FsyncFd(fd, datasync).IgnoreError();\n" +
+            "  return absl::OkStatus();\n",
+        ),
+    ],
+    replaced = READ_CALLS_REPLACED,
+    source = "proof_only/harness_read_calls.cc",
+    stubs = [
+        ":read_calls_stubs",
+        ":xattr_stubs",
+    ],
+    deps = READ_CALLS_DEPS,
+)
+
+call_proof(
+    name = "call_fsync_removed_dir",
+    src = "backing.cc",
+    defines = ["CALL=kSyncFd"],
+    last = [":exact_memory_stubs"],
+    not_inlined = READ_CALLS_NOT_INLINED,
+    plants = [
+        (
+            "by_the_descriptor_that_only_names_it",
+            "another-descriptor",
+            "  return FsyncFd(dir, datasync);\n",
+            "  return FsyncFd(fd, datasync);\n",
+        ),
+        (
+            "another_errno",
+            "another-errno",
+            "                   ReopenFd(fd, O_RDONLY | O_DIRECTORY | " +
+            "O_CLOEXEC));\n" +
+            "  return FsyncFd(dir, datasync);\n",
+            "                   ReopenFd(fd, O_RDONLY | O_DIRECTORY | " +
+            "O_CLOEXEC),\n" +
+            "                   ErrnoToStatus(ENXIO, \"\"));\n" +
+            "  return FsyncFd(dir, datasync);\n",
+        ),
+    ],
+    replaced = READ_CALLS_REPLACED,
+    source = "proof_only/harness_read_calls.cc",
+    stubs = [
+        ":read_calls_stubs",
+        ":xattr_stubs",
+    ],
+    deps = READ_CALLS_DEPS,
+)
+
+call_proof(
+    name = "call_read_symlink",
+    src = "backing.cc",
+    defines = ["CALL=kReadSymlink"],
+    last = [":exact_memory_stubs"],
+    not_inlined = READ_CALLS_NOT_INLINED,
+    plants = [
+        (
+            "moves_the_access_time",
+            "another-descriptor",
+            "  return ReadTarget(ctx, handle, stx.stx_size);\n" +
+            "}\n" +
+            "\n" +
+            "absl::StatusOr<std::vector<std::pair",
+            "  static_cast<void>(handle);\n" +
+            "  return ReadLinkAt(fd, stx.stx_size);\n" +
+            "}\n" +
+            "\n" +
+            "absl::StatusOr<std::vector<std::pair",
+        ),
+        (
+            "any_mount_where_there_is_no_quiet_one",
+            "moves-the-access-time",
+            "const FileDescriptor *mount_fd, mounts.GetNoAtime());",
+            "const FileDescriptor *mount_fd, mounts.Get());",
+            "file_handle.cc",
+        ),
+        (
+            "another_errno",
+            "another-errno",
+            "  BackingCall(ctx, \"statx, open_by_handle_at, " +
+            "readlinkat\");\n" +
+            "  ASSIGN_OR_RETURN(struct statx stx, StatFd(ctx, fd));\n" +
+            "  return ReadTarget(ctx, handle, stx.stx_size);\n" +
+            "}\n" +
+            "\n" +
+            "absl::StatusOr<std::vector",
+            "  BackingCall(ctx, \"statx, open_by_handle_at, " +
+            "readlinkat\");\n" +
+            "  ASSIGN_OR_RETURN(struct statx stx, StatFd(ctx, fd),\n" +
+            "                   ErrnoToStatus(ENXIO, \"\"));\n" +
+            "  return ReadTarget(ctx, handle, stx.stx_size);\n" +
+            "}\n" +
+            "\n" +
+            "absl::StatusOr<std::vector",
+        ),
+    ],
+    replaced = READ_CALLS_REPLACED,
+    source = "proof_only/harness_read_calls.cc",
+    stubs = [
+        ":read_calls_stubs",
+        ":xattr_stubs",
+    ],
+    deps = READ_CALLS_DEPS,
+)
+
+call_proof(
+    name = "call_read_removed_symlink",
+    src = "backing.cc",
+    defines = ["CALL=kReadSymlinkFd"],
+    last = [":exact_memory_stubs"],
+    not_inlined = READ_CALLS_NOT_INLINED,
+    plants = [
+        (
+            "the_last_byte_left_out",
+            "another-length",
+            "  return std::string(buf.data(), length);\n" +
+            "}\n" +
+            "\n" +
+            "// ReadLinkAt of",
+            "  return std::string(buf.data(), length - 1);\n" +
+            "}\n" +
+            "\n" +
+            "// ReadLinkAt of",
+        ),
+        (
+            "cut_short",
+            "another-errno",
+            "  if (length == buf.size()) {\n" +
+            "    return ProducedErrnoToStatus(\n" +
+            "        ERANGE, size == 0\n",
+            "  if (length > buf.size()) {\n" +
+            "    return ProducedErrnoToStatus(\n" +
+            "        ERANGE, size == 0\n",
+        ),
+        (
+            "no_room_to_see_that_it_grew",
+            "another-errno",
+            "buf(size == 0 ? PATH_MAX : size + 1);",
+            "buf(size == 0 ? PATH_MAX : size);",
+        ),
+    ],
+    replaced = READ_CALLS_REPLACED,
+    source = "proof_only/harness_read_calls.cc",
+    stubs = [
+        ":read_calls_stubs",
+        ":xattr_stubs",
+    ],
+    deps = READ_CALLS_DEPS,
+)
+
+call_proof(
+    name = "call_stat_filesystem",
+    src = "backing.cc",
+    defines = ["CALL=kStatFilesystem"],
+    last = [":exact_memory_stubs"],
+    not_inlined = READ_CALLS_NOT_INLINED,
+    plants = [
+        (
+            "another_size",
+            "another-size",
+            "  return BackingFstatvfs(*mount_fd);\n",
+            "  absl::StatusOr<struct statvfs> size = BackingFstatvfs(*mount_fd);\n" +
+            "  if (size.ok()) size->f_blocks = size->f_bfree;\n" +
+            "  return size;\n",
+        ),
+        (
+            "a_failure_told_as_nothing",
+            "another-errno",
+            "  return BackingFstatvfs(*mount_fd);\n",
+            "  struct statvfs none = {};\n" +
+            "  return BackingFstatvfs(*mount_fd).value_or(none);\n",
+        ),
+    ],
+    replaced = READ_CALLS_REPLACED,
+    source = "proof_only/harness_read_calls.cc",
+    stubs = [
+        ":read_calls_stubs",
+        ":xattr_stubs",
+    ],
+    deps = READ_CALLS_DEPS,
 )
 
 # The flags of every proof that has no `config`.

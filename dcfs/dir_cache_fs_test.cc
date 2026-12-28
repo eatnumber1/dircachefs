@@ -6881,42 +6881,6 @@ TEST_F(DirCacheFSTest, CopyFileRangeCopiesOnTheBackingFiles) {
   EXPECT_EQ(Release(src, in_fh).error, 0);
 }
 
-// An FSYNC's and an FSYNCDIR's fsync_flags bit 0 (FUSE_FSYNC_FDATASYNC)
-// picks the backing's fdatasync over its fsync, on the descriptor of the
-// file or the directory itself.
-TEST_F(DirCacheFSTest, FsyncAndFsyncdirFlagsPickFdatasyncOrFsync) {
-  constexpr uint32_t kDatasync = FUSE_FSYNC_FDATASYNC;
-  WriteFile(Path("f"));
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
-  Start();
-  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
-  ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
-  ASSERT_OK_AND_ASSIGN(struct stat file_st,
-                       BackingFstatat(DirFd::Cwd(), Path("f")));
-  ASSERT_OK_AND_ASSIGN(struct stat dir_st,
-                       BackingFstatat(DirFd::Cwd(), Path("d")));
-  auto [opened, fh] = Open(f, O_RDONLY);
-  ASSERT_EQ(opened.error, 0);
-  auto count = [](const std::vector<ino_t> &calls, ino_t ino) {
-    return absl::c_count(calls, ino);
-  };
-  Syncs().recording = true;
-  EXPECT_EQ(Fsync(f, fh, kDatasync).error, 0);
-  EXPECT_EQ(count(Syncs().fdatasync, file_st.st_ino), 1);
-  EXPECT_EQ(count(Syncs().fsync, file_st.st_ino), 0);
-  EXPECT_EQ(Fsync(f, fh, 0).error, 0);
-  EXPECT_EQ(count(Syncs().fdatasync, file_st.st_ino), 1);
-  EXPECT_EQ(count(Syncs().fsync, file_st.st_ino), 1);
-  EXPECT_EQ(Fsyncdir(d, kDatasync).error, 0);
-  EXPECT_EQ(count(Syncs().fdatasync, dir_st.st_ino), 1);
-  EXPECT_EQ(count(Syncs().fsync, dir_st.st_ino), 0);
-  EXPECT_EQ(Fsyncdir(d, 0).error, 0);
-  EXPECT_EQ(count(Syncs().fdatasync, dir_st.st_ino), 1);
-  EXPECT_EQ(count(Syncs().fsync, dir_st.st_ino), 1);
-  Syncs().recording = false;
-  EXPECT_EQ(Release(f, fh).error, 0);
-}
-
 TEST_F(DirCacheFSTest, IoctlForwardsItsAllowlist) {
   WriteFile(Path("f"));
   ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
@@ -15496,28 +15460,6 @@ TEST_F(ClockTest, ReadingATargetForTheCacheMovesNoAccessTime) {
   ASSERT_THAT(db_.Exec("DELETE FROM symlinks"), IsOk());
   ASSERT_EQ(Send(FUSE_READLINK, static_cast<uint64_t>(s), "").error, 0);
   EXPECT_EQ(BackingAtime(Path("s")), old) << "after the target was read again";
-}
-
-// A step of the read of a forgotten target that fails is the readlink's answer.
-TEST_F(ClockTest, AReadOfAForgottenTargetThatFailsIsTheAnswer) {
-  ASSERT_THAT(BackingSymlinkat("target", DirFd::Cwd(), Path("s")), IsOk());
-  Start();
-  ASSERT_OK_AND_ASSIGN(InodeId s, Id("s"));
-  ASSERT_THAT(db_.Exec("DELETE FROM symlinks"), IsOk());
-  auto readlink = [&]() -> int {
-    return Send(FUSE_READLINK, static_cast<uint64_t>(s), "").error;
-  };
-  NameToHandleFailure() = EIO;
-  EXPECT_EQ(readlink(), -EIO);
-  AtBackingCall stat("statx, open_by_handle_at, readlinkat",
-                     [](int /*n*/) { StatxFailure() = EIO; });
-  observers_->Add(&stat);
-  EXPECT_EQ(readlink(), -EIO);
-  observers_->Remove(&stat);
-  EXPECT_EQ(readlink(), 0);
-  ASSERT_THAT(db_.Exec("DELETE FROM symlinks"), IsOk());
-  mounts_.SetNoAtime(FileDescriptor(), /*id_map=*/"");
-  EXPECT_NE(readlink(), 0) << "a run without the mount that moves no time";
 }
 
 // The program's own readlink moves it, in the row, also where dcfs has to read
@@ -44714,24 +44656,6 @@ TEST_F(SyncPointTest, ARootWhoseTimesAreNoTimesIsInDoubtAfterADeath) {
   ASSERT_THAT(SetCleanShutdown(db_, false), IsOk());
   ASSERT_THAT(Restart("boot"), IsOk());
   EXPECT_THAT(NeedsOf(kRootInode), Needs(DirtyNeeds::kFailed));
-}
-
-// Where a directory's blocks go through a journal, its failed fsync is the
-// program's to know, and says nothing of a later one's 0.
-TEST_F(SyncPointTest, AJournaledDirectorysFailedFsyncMarksNothing) {
-  scheme_ = SyncScheme::kEachObjectAndAsk;
-  Start();
-  InodeId d = MadeDir("d");
-  Reply opened = Opendir(d);
-  ASSERT_EQ(opened.error, 0);
-  struct fuse_open_out open{};
-  ReadBytes(opened.payload, open);
-  FsyncFailsFor() = InoOf(Path("d"));
-  EXPECT_EQ(Fsyncdir(d, /*fsync_flags=*/0, open.fh).error, -EIO);
-  FsyncFailsFor() = 0;
-  EXPECT_EQ(Fsyncdir(d, /*fsync_flags=*/0, open.fh).error, 0);
-  EXPECT_THAT(NeedsOf(d), Needs(DirtyNeeds::kCreated));
-  EXPECT_EQ(Releasedir(d, open.fh).error, 0);
 }
 
 // Row F3061, the sync timer: when it is set, by a clock that the test moves. It

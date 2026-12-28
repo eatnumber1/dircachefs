@@ -81,26 +81,51 @@ absl::Status AnyDatabaseError() {
 
 namespace {
 
-// A write of `bytes` at `at`: an errno, or any count of them. An errno says
-// here that the file has taken none. Of a file that is written through (chattr
-// +S, a mount with `sync`) that is not so: the error is the sync's, and the
-// bytes are in the file (include/linux/fs.h:generic_write_sync, Linux v6.18;
-// dcfs/write_file_test.cc has the case).
-absl::StatusOr<size_t> AnyWrite(std::span<const char> bytes, off_t at) {
-  std::span<const char> rest = g_io.data.subspan(g_io.taken);
-  Check(g_io.as_caller, "write-as-the-caller");
-  Check(!g_io.no_more || g_io.writes < g_io.most_writes, "one-write");
-  Check(bytes.data() == rest.data() && bytes.size() == rest.size(),
-        "write-of-the-rest");
-  Check(at == g_io.offset + static_cast<off_t>(g_io.taken), "write-place");
-  g_io.asked = true;
-  if (Either("write")) return AnyErrno();
-  size_t taken = Any64("taken");
-  Assume(taken <= bytes.size());
+// Whether `bytes` are those of the request: `rest`, or the aligned copy of it.
+bool AreTheRest(std::span<const char> bytes, std::span<const char> rest) {
+  if (bytes.size() != rest.size()) return false;
+  if (g_io.aligned.empty()) return bytes.data() == rest.data();
+  int differ = 0;
+#pragma clang loop vectorize(disable) interleave(disable) unroll(disable)
+  for (size_t i = 0; i < rest.size(); ++i) differ |= bytes[i] ^ rest[i];
+  return bytes.data() == g_io.aligned.data() && differ == 0;
+}
+
+// The file takes `taken` of the bytes at `at`.
+void Take(size_t taken, off_t at) {
   g_io.taken += taken;
   if (taken != 0) {
     g_io.file_size = std::max(g_io.file_size, at + static_cast<off_t>(taken));
   }
+}
+
+// A write of `bytes` at `at`: any count of them, an errno, or an errno and any
+// count of them in the file. That is the sync's, of a file that is written
+// through (chattr +S, a mount with `sync`; include/linux/fs.h:
+// generic_write_sync, Linux v6.18). None is asked for after an error, but for
+// the append that is owed.
+absl::StatusOr<size_t> AnyWrite(std::span<const char> bytes, off_t at) {
+  std::span<const char> rest = g_io.data.subspan(g_io.taken);
+  Check(g_io.as_caller, "write-as-the-caller");
+  Check(!g_io.no_more || g_io.writes < g_io.most_writes, "one-write");
+  Check(AreTheRest(bytes, rest), "write-of-the-rest");
+  Check(at == g_io.offset + static_cast<off_t>(g_io.taken), "write-place");
+  Check(g_io.error == 0 || g_io.append_owed, "write-after-an-error");
+  g_io.asked = true;
+  g_io.append_owed = false;
+  size_t taken = Any64("taken");
+  Assume(taken <= bytes.size());
+  if (Either("write")) {
+    absl::Status failed = AnyErrno();
+    g_io.error = StatusToErrno(failed);
+    if (!Either("sync")) return failed;
+    g_io.sync_failed = true;
+    Take(taken, at);
+    return failed;
+  }
+  Take(taken, at);
+  // (Where all of them are asked for, a write of none can only be an error.)
+  g_io.error = taken == 0 && !g_io.no_more ? EIO : 0;
   ++g_io.writes;
   Assume(g_io.writes <= g_io.most_writes);
   return taken;
@@ -129,8 +154,11 @@ absl::StatusOr<size_t> BackingPwritev2(const FileDescriptor &,
                                        off_t offset, int flags) {
   dcfs::Check(iov.size() == 1 && flags == RWF_NOAPPEND, "write-flags");
   const struct iovec &all = iov.front();
-  return dcfs::AnyWrite(
+  absl::StatusOr<size_t> written = dcfs::AnyWrite(
       SpanOf(static_cast<const char *>(all.iov_base), all.iov_len), offset);
+  dcfs::g_io.append_owed =
+      dcfs::g_io.error == EPERM && offset == dcfs::g_io.file_size;
+  return written;
 }
 
 // The descriptor may be O_APPEND's, whose bytes go to the file's end.
@@ -159,7 +187,13 @@ RawStat AnyStat(const FileDescriptor &) __asm__(
 RawStat AnyStat(const FileDescriptor &) {
   RawStat raw = {.status = Inlined(0), .value = {}};
   raw.value.st_size = g_io.file_size;
-  if (Either("fstat")) raw.status = Inlined(AnyErrno());
+  if (Either("fstat")) {
+    // Nothing says now whether an append was owed.
+    absl::Status failed = AnyErrno();
+    g_io.append_owed = false;
+    g_io.error = StatusToErrno(failed);
+    raw.status = Inlined(failed);
+  }
   return raw;
 }
 

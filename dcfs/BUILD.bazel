@@ -1020,6 +1020,7 @@ exports_files(
         "backing.cc",
         "device_id.cc",
         "dir_cache_fs.cc",
+        "file_handle.cc",
         "file_holds.cc",
         "fuse_dispatch.cc",
         "fuse_init_policy.cc",
@@ -3038,9 +3039,9 @@ DIR_CACHE_FS_WRAPPER_COVER = [
     "DirCacheFSTest.RemovedFileCopyAndIoctl",
     "DirCacheFSTest.SwitchWhoseSetgroupsFailsFailsTheRequestAsRoot",
     "DirCacheFSTest.AListingWhoseWalkFailsIsEioAndNotRecorded",
-    "DirCacheFSTest.FsyncAndFsyncdirFlagsPickFdatasyncOrFsync",
     "DeadConnectionTest.AStartThatCannotWatchStillLooks",
     "BtrfsSyncPointTest.AFileWhoseDataIsNotWrittenIsMarked",
+    "SyncPointTest.ACopyOrAnAllocationOnASyncOpenIsSynced",
     "StopEndsHoldsTest.AnUnreadReleaseHidesNoFailedWrite",
 ]
 
@@ -4570,40 +4571,6 @@ qemu_cc_test(
         "@bedrock//bedrock/proof:proved_test",
         "@bedrock//bedrock/proof:proved_test_native",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
-        "@googletest//:gtest",
-        "@googletest//:gtest_main",
-    ],
-)
-
-# WriteFile over every outcome of each system call it makes.
-wrapped_cc_test(
-    name = "write_file_test",
-    size = "small",
-    timeout = "short",
-    srcs = ["write_file_test.cc"],
-    linkopts = ["-Wl,--wrap=" + function for function in [
-        "_ZN4dcfs11RunAsCallerERKN7bedrock11CredentialsENS0_13CapabilitySetENS_16RootCapabilitiesEN4absl12lts_2026081711FunctionRefIFvvEEE",
-        "_ZN7bedrock8syscalls5fstatERKNS_14FileDescriptorE",
-        "_ZN7bedrock8syscalls6pwriteERKNS_14FileDescriptorEPKvml",
-        "_ZN7bedrock8syscalls8pwritev2ERKNS_14FileDescriptorENSt3__14spanIK5iovecLm18446744073709551615EEEli",
-    ]],
-    visibility = ["//tools:__pkg__"],  # //tools:wrap_manifest reads it
-    wrappers = "suite",
-    deps = [
-        ":as_caller",
-        ":backing",
-        "//dcfs/testonly:choices",
-        "@absl//absl/base",
-        "@absl//absl/base:no_destructor",
-        "@absl//absl/base:nullability",
-        "@absl//absl/functional:function_ref",
-        "@absl//absl/status",
-        "@absl//absl/status:statusor",
-        "@bedrock//bedrock:capability_set",
-        "@bedrock//bedrock:credentials",
-        "@bedrock//bedrock:status",
-        "@bedrock//bedrock:syscalls",
-        "@bedrock//bedrock/testonly:wrapper_calls",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],

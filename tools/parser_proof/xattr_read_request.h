@@ -167,19 +167,26 @@ inline bool MayBeTold(const ReadCase &c) {
   return g_read.let_in || (known && sure);
 }
 
-// The caller is told the error of a step that failed, or else `right`, an
-// errno, or if that is 0, g_read.right.
-inline void CheckTold(const ReadCase &c, const absl::Status &answer,
-                      int right) {
+// Whether the caller is told no error of a step that failed, but `right`, an
+// errno or 0.
+inline bool IsAnswered(const ReadCase &c, const absl::Status &answer,
+                       int right) {
   bool reply_fails = c.failing == Step::kReply;
   bool failed =
       g_read.failed || g_read.refused || (g_request.failed && !reply_fails);
   Check(answer.ok() == (!failed && !reply_fails), "answer");
   Check(g_request.replies == (failed ? 0 : 1), "answer");
   if (!answer.ok()) CheckError(c, answer, right);
-  if (failed) return;
+  if (failed) return false;
   Check(MayBeTold(c), "told-though-it-may-not-read");
   Check(g_request.errnum == right, "errno");
+  return true;
+}
+
+// ... and where that is 0, g_read.right.
+inline void CheckTold(const ReadCase &c, const absl::Status &answer,
+                      int right) {
+  if (!IsAnswered(c, answer, right)) return;
   if (right != 0) {
     Check(g_read.said == Said::kNoBytes, "errno");
     return;

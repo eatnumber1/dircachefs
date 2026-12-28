@@ -13,7 +13,6 @@
 
 #include <cerrno>
 #include <cstddef>
-#include <cstdint>
 #include <optional>
 #include <span>
 #include <string>
@@ -246,8 +245,6 @@ absl::StatusOr<std::optional<std::vector<std::string>>> ListXattrs(Context &,
 
 namespace {
 
-constexpr uint64_t kSnapshot = 7;
-
 // The name that a listing has at `i`: they come in no order.
 std::string_view ListedAt(size_t i) {
   return g_read.listed[g_read.listed_count - 1 - i];
@@ -270,7 +267,7 @@ absl::StatusOr<XattrBytes> ListOnce(const Credentials &caller, size_t size) {
 
 FillSnapshot BeginFill(const Context &) {
   Check(!g_read.read, "snapshot-after-the-read");
-  return {.seq = kSnapshot};
+  return {.seq = kReadSnapshot};
 }
 absl::StatusOr<std::vector<std::pair<std::string, std::string>>> ReadXattrs(
     Context &, InodeId id) {
@@ -295,7 +292,7 @@ RawBoolOr Record(Context &, FillSnapshot snapshot, InodeId id,
                  std::span<const std::pair<std::string, std::string>> xattrs) {
   CheckMayAskTheCache(id);
   Check(g_read.read && !g_read.unread, "recorded-unread");
-  Check(snapshot.seq == kSnapshot, "recorded-without-the-snapshot");
+  Check(snapshot.seq == kReadSnapshot, "recorded-without-the-snapshot");
   Check(xattrs.size() == g_read.listed_count, "recorded-as-read");
   for (size_t i = 0; i < xattrs.size(); ++i) {
     Check(xattrs[i].first == ListedAt(i) && xattrs[i].second == ListedAt(i),

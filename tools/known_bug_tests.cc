@@ -435,6 +435,12 @@ bool IsShellGuest(const std::string &label,
   return !IsGuestTest(test) || !absl::c_linear_search(test.args, "--unit");
 }
 
+// Whether the test is a proof of the code (bedrock's _verdict_test, named
+// NAME_proof_test), not one of the runs beside it that show what it finds.
+bool IsProof(const std::string &label, const GuestRule &test) {
+  return test.kind == "_verdict_test" && absl::EndsWith(label, "_proof_test");
+}
+
 void JudgeTest(
     const Row &row, const Test &test,
     const absl::btree_map<std::string, GuestRule> &rules,
@@ -461,25 +467,30 @@ void JudgeTest(
   }
   GtestSource source = TestSource(test.label, rules, source_text);
   const absl::btree_set<std::string> &cases = source.cases;
-  // A bare target is accepted only when it is positively a shell guest.
-  bool shell = IsShellGuest(test.label, rules);
-  if (cases.empty() && !(shell && test.test_case.empty())) {
-    if (shell) {
+  // A bare target is accepted only when it is positively a shell guest or a
+  // proof.
+  bool alone =
+      IsShellGuest(test.label, rules) || IsProof(test.label, found->second);
+  if (cases.empty() && !(alone && test.test_case.empty())) {
+    if (alone) {
       Refuse(problems,
              At(row.line,
                 Phrase("names the case ", test.test_case, " of ", test.label,
                        ", which is not a TEST, TEST_F or TEST_P of "
                        "its sources")),
              Phrase("spell the case as Suite.Case, as the source defines it, "
-                    "or name the target alone if it is a guest test"));
+                    "or name the target alone if it is a guest test or a "
+                    "proof"));
       return;
     }
     Refuse(problems,
            At(row.line, Phrase("names ", test.label,
                                ", whose sources yield no gtest cases and "
-                               "which is not a shell guest test")),
+                               "which is neither a shell guest test nor a "
+                               "proof")),
            Phrase("name a test target that defines TEST, TEST_F or TEST_P "
-                  "cases, or a guest shell test alone; a test whose binary "
+                  "cases, or a guest shell test or a proof (NAME_proof_test) "
+                  "alone; a test whose binary "
                   "the graph cannot find is refused"));
     return;
   }

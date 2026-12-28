@@ -33,6 +33,9 @@ inline constexpr ReadStep kLastReadStep = ReadStep::kRecordList;
 
 inline constexpr size_t kMostListed = 4;
 
+// What BeginFill gives.
+inline constexpr uint64_t kReadSnapshot = 7;
+
 // What the reply says: nothing yet or an errno, a length alone, or bytes.
 enum class Said : uint64_t { kNoBytes, kLength, kBytes };
 
