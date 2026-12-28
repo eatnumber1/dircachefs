@@ -64,6 +64,13 @@ CONSTANTS
 
 AllKinds == {"lookup", "readdir", "readdirplus", "getattr",
              "create", "linkcreate", "unlink", "rename", "attrchange", "sync"}
+\* "readdirmore": a readdirplus that goes on from an offset. It gives no ".", so
+\* it does without D's attributes: each of its steps is one that a readdirplus
+\* takes where they are recorded. Not in AllKinds: only a trace has it
+\* (Trace.tla).
+MoreKinds == {"readdirmore"}
+\* The requests that list D.
+Listings == {"readdir", "readdirplus"} \cup MoreKinds
 \* The requests of a regular file F (step 23.8; "Access times of a file"
 \* below). Not in AllKinds: the configurations that leave them out keep
 \* F's state constant, and their state counts.
@@ -129,7 +136,8 @@ Regimes == {"seq", "metaprefix", "ext4", "xfs", "btrfs"}
 ASSUME /\ LongNames \subseteq Names
        /\ Names # {} /\ IsFiniteSet(Names) /\ Names \cap {"F@D", "F#"} = {}
        /\ Procs # {} /\ IsFiniteSet(Procs)
-       /\ Requests \subseteq AllKinds \cup FileKinds \cup DataKinds
+       /\ Requests \subseteq AllKinds \cup MoreKinds \cup FileKinds
+                              \cup DataKinds
                               \cup UnlockedDKinds \cup ClientSyncKinds
                               \cup EKinds
        /\ Reorder \in Regimes /\ DirFsyncPersistsFiles \in BOOLEAN
@@ -152,6 +160,8 @@ NoObj   == "-"        \* backing: no object under this name
 NoRow   == "none"     \* cache: no dentry row (read through `complete`)
 Unknown == "unknown"  \* cache: dentry row in state 'unknown'
 Absent  == "absent"   \* cache: dentry row in state 'absent' (negative entry)
+Listed  == "listed"   \* cache: dentry row in state 'listed': the name is there,
+                      \* and nobody has asked which object it is
 None    == "_"        \* an unused name or label
 
 NumNames == Cardinality(Names)
@@ -164,8 +174,9 @@ Obj(i) == "o" \o ToString(i)
 InitObj(n) == Obj(CHOOSE i \in 1..NumNames : NameOrder[i] = n)
 MaxStamp == NumNames + MaxMutations
 Objs == {Obj(i) : i \in 1..MaxStamp}
-\* A dentry row: present (the object), absent, unknown, or no row at all.
-DentVals == Objs \cup {NoRow, Unknown, Absent}
+\* A dentry row: present (the object), listed, absent, unknown, or no row at
+\* all.
+DentVals == Objs \cup {NoRow, Unknown, Absent, Listed}
 
 (* A second directory E (P6-S7, the two-directory rename model; followups  *)
 (* row F331): the names of `Names` in ENames are E's, the others D's        *)
@@ -540,11 +551,19 @@ ReadState(d, n) ==
     THEN (IF d.complete /\ n \notin ENames THEN Absent ELSE Unknown)
     ELSE d.dent[n]
 
-\* IsDirComplete: complete, and no row is unknown.
-DirListable(d) == d.complete /\ \A x \in DNames : d.dent[x] # Unknown
+\* Whether a request of kind k has to probe the name of a row v first: an
+\* unknown one's, and all but a readdir a listed one's, for its object.
+\* (known_bugs/listed_for_known overrides it with UnprobedIfUnknown.)
+Unprobed(k, v) == v = Unknown \/ (v = Listed /\ k # "readdir")
+\* Not the code: a listed name is a known one to every request.
+UnprobedIfUnknown(k, v) == v = Unknown
+\* IsDirComplete: complete, and a listing of kind k has none to probe.
+DirListable(d, k) == d.complete /\ \A x \in DNames : ~Unprobed(k, d.dent[x])
 
-\* ListDir: the present rows.
-Listing(d) == {x \in DNames : d.dent[x] \in Objs}
+\* ListDir: the rows of the names that are there, as far as such a listing may
+\* give them.
+Listing(d, k) ==
+    {x \in DNames : d.dent[x] \in Objs \cup {Listed} /\ ~Unprobed(k, d.dent[x])}
 
 FoundOrNeg(n, o) ==
     IF o = NoObj THEN [NoRes EXCEPT !.k = "neg", !.name = n]
@@ -582,7 +601,7 @@ BAns(r, b) ==
              \cup (IF r.fl = "exchange" THEN {FoundOrNeg(r.m, b.names[r.m])}
                    ELSE {})
       [] r.kind = "getattr" -> {AttrRes(b.ver)}
-      [] r.kind = "readdir" -> {ListRes(BListing(b))}
+      [] r.kind \in Listings \ {"readdirplus"} -> {ListRes(BListing(b))}
       [] r.kind = "readdirplus" -> {ListRes(BListing(b)), AttrRes(b.ver)}
       [] OTHER -> {}
 
@@ -924,8 +943,8 @@ InterruptPcs == {"RN_probe"}
 \* Whether the request with slot state r is at one: a listing that has no entry
 \* yet has none, as an empty reply is its end.
 AtInterruptionPoint(r) ==
-    /\ r.pc \in InterruptPcs /\ r.kind \in {"readdir", "readdirplus"}
-    /\ Listing(dbCur) # {}
+    /\ r.pc \in InterruptPcs /\ r.kind \in Listings
+    /\ Listing(dbCur, r.kind) # {}
 \* Whether the interruption points see request r's interrupt: once it has
 \* arrived (Interrupts::Interrupted). known_bugs/interrupt_ignored
 \* overrides it.
@@ -987,7 +1006,7 @@ Counted(r) ==
 \* listing from recording what its syscall answered: that syscall is not
 \* counted, for the other request is why it is made again (InterruptBound).
 RecountedAt(r, recorded) ==
-    IF /\ ~KernelDirLock /\ r.kind \in {"readdir", "readdirplus"}
+    IF /\ ~KernelDirLock /\ r.kind \in Listings
        /\ ~recorded /\ r.nsys > 0
     THEN r.nsys - 1 ELSE r.nsys
 \* This step was a syscall.
@@ -1026,7 +1045,7 @@ LKFrom(p, r) ==
     /\ LET n == r.lk
            v == dbCur.dent[n]
            ans == FoundOrNeg(n, IF v \in Objs THEN v ELSE NoObj)
-       IN IF n \notin LongNames /\ ReadState(dbCur, n) # Unknown
+       IN IF n \notin LongNames /\ ~Unprobed(r.kind, ReadState(dbCur, n))
           THEN /\ Serve(ans)
                /\ Then(p, [r EXCEPT !.pc = r.cont, !.res = ans,
                                     !.lk = None, !.cont = None])
@@ -1168,9 +1187,9 @@ PDRead(p) ==
 NamesRead(r) == {x \in DNames : r.rdList[x] # NoObj}
 \* Whether request r's population may be recorded.
 FillRecords(r) == CanFill(r.snap) /\ dbCur.epoch = r.esnap
-\* The row of a listed name that nobody has probed. (known_bugs/
+\* The row of a name that a population read and nobody has probed. (known_bugs/
 \* fill_ends_unprobed_absent overrides it with NoRowOfTheUnprobed.)
-UnprobedRow == Unknown
+UnprobedRow == Listed
 \* Not the code: none, so the complete listing says that it is absent.
 NoRowOfTheUnprobed == NoRow
 \* Whether a population may read only a part of the names (PDWaitsFrom). Off, but
@@ -1181,8 +1200,9 @@ FillMayEnd == FALSE
 FillCanEnd == TRUE
 \* The listed names whose row a population leaves as it is (RecordListedName):
 \* those that lead to the object read. Once D's completeness was cleared a
-\* number may be another object's, so each is unknown again, but for one that
-\* changed through dcfs since the reading began (a reading of several parts).
+\* number may be another object's, so each is only listed again, but for one
+\* that changed through dcfs since the reading began (a reading of several
+\* parts).
 KeptRows(r) ==
     LET same == {x \in NamesRead(r) : dbCur.dent[x] = r.rdList[x]}
     IN IF r.esnap = 0 THEN {same}
@@ -1200,7 +1220,7 @@ Forgotten(rows) ==
 \* PopulateDirectory phase B: if CanFill(D) and the epoch did not move, give
 \* every listed name a row, prune every other row (PruneDentriesNotIn) and
 \* mark D complete, in one transaction. Only a listing populates (ListCached),
-\* which then checks again, and resolves each unknown name that it needs.
+\* which then checks again, and resolves each name that it needs the object of.
 PDCommit(p) ==
     /\ At(p, "PD_commit")
     /\ LET r == ps[p]

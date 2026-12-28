@@ -25,9 +25,9 @@
 EXTENDS MC
 
 RDFromStampingAtime(p, r) ==
-    IF DirListable(dbCur) /\ dbCur.attrValid /\ stamp <= MaxStamp
-    THEN /\ Serve(ListRes(Listing(dbCur)))
-         /\ Reply(p, r, Rep("ok", {ListRes(Listing(dbCur))}))
+    IF DirListable(dbCur, r.kind) /\ dbCur.attrValid /\ stamp <= MaxStamp
+    THEN /\ Serve(ListRes(Listing(dbCur, r.kind)))
+         /\ Reply(p, r, Rep("ok", {ListRes(Listing(dbCur, r.kind))}))
          /\ Commit([dbCur EXCEPT !.attr = stamp], FALSE)
          /\ stamp' = stamp + 1
          /\ UnchangedBacking /\ UnchangedGuards

@@ -120,8 +120,8 @@ WHERE inode IN (SELECT inode FROM dirty WHERE reason = 'mutation' AND
 carried = 0)
 | Subquery scans table dirty to reset completeness for dirty directories.
 
-UPDATE dentries SET state = 'unknown', inode = NULL WHERE parent IN (SELECT
-inode FROM dirty WHERE reason = 'mutation' AND carried = 0)
+UPDATE dentries SET state = 'unknown', inode = NULL, d_ino = NULL, d_type =
+NULL WHERE parent IN (SELECT inode FROM dirty WHERE reason = 'mutation' AND carried = 0)
 | Subquery scans table dirty to mark dentries of dirty directories.
 
 UPDATE dentries SET inode = NULL, state = 'unknown' WHERE inode IN (SELECT

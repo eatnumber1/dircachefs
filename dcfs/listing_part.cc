@@ -40,4 +40,14 @@ size_t NamesToProbe(size_t unknown, size_t room,
   return names;
 }
 
+RowOfNameMet RowOf(const NameMet &name) {
+  if (name.is_boundary || name.leads_to == name.ino) {
+    return RowOfNameMet::kStays;
+  }
+  if (name.may_be_hidden || name.may_be_the_clients) {
+    return RowOfNameMet::kUnknown;
+  }
+  return RowOfNameMet::kListed;
+}
+
 }  // namespace dcfs

@@ -17,6 +17,7 @@ namespace {
 
 using ::bedrock::Any32;
 using ::bedrock::Any32UpTo;
+using ::bedrock::Any64;
 using ::bedrock::Either;
 
 // The records of "." and "..", and the longest that one of a name takes.
@@ -115,6 +116,34 @@ PROVED_TEST(ListingPartTest, ARequestProbesFewNames) {
   EXPECT_TRUE(reply.full() || names == unknown || names == kProbesOfOneRequest);
   SOMETIMES(reply.full());
   SOMETIMES(names < unknown && !reply.full());
+}
+
+// Whatever a name's row was and the directory says of it: a name that a program
+// must not see is not given unprobed, a row that another object may have taken
+// does not stay, and nothing is probed that need not be.
+PROVED_TEST(ListingPartTest, ANameMetHasTheRowThatTheReadingShows) {
+  NameMet name = {.ino = Any64("inode number"),
+                  .is_boundary = Either("a boundary's stub"),
+                  .may_be_hidden = Either("may be dcfs's own"),
+                  .may_be_the_clients = Either("may be the NFS client's")};
+  if (Either("leads to an object")) {
+    name.leads_to = Either("this one") ? name.ino : Any64("its number");
+  }
+  bool is_right = name.is_boundary ||
+                  (name.leads_to.has_value() && *name.leads_to == name.ino);
+
+  RowOfNameMet row = RowOf(name);
+
+  bool stays = row == RowOfNameMet::kStays;
+  bool listed = row == RowOfNameMet::kListed;
+  bool unknown = row == RowOfNameMet::kUnknown;
+  EXPECT_TRUE(stays == is_right);
+  EXPECT_TRUE(!listed || !name.may_be_hidden);
+  EXPECT_TRUE(!listed || !name.may_be_the_clients);
+  EXPECT_TRUE(!unknown || name.may_be_hidden || name.may_be_the_clients);
+  SOMETIMES(stays && !name.is_boundary);
+  SOMETIMES(listed && name.leads_to.has_value());
+  SOMETIMES(unknown);
 }
 
 }  // namespace

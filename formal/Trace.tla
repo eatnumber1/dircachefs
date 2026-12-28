@@ -41,7 +41,9 @@ Has(e, f) == f \in DOMAIN e
 ObsVal(db, x) ==
     LET is == {i \in DOMAIN db.dent : db.dent[i][1] = x}
     IN IF is = {} THEN "none" ELSE db.dent[CHOOSE i \in is : TRUE][2]
-IsKey(v) == v \notin {"none", "unknown", "absent", "refused"}
+IsKey(v) == v \notin {"none", "unknown", "absent", "listed", "refused"}
+
+TraceRequests == AllKinds \cup MoreKinds
 
 \* Every name the trace mentions (the model's Names).
 EvNames(e) ==
@@ -127,7 +129,8 @@ DbMatches(db) ==
          CASE v = "none"    -> dbCur'.dent[x] = NoRow
            [] v = "unknown" -> dbCur'.dent[x] = Unknown
            [] v = "absent"  -> dbCur'.dent[x] = Absent
-           [] OTHER         -> dbCur'.dent[x] \notin {NoRow, Unknown, Absent}
+           [] v = "listed"  -> dbCur'.dent[x] = Listed
+           [] OTHER         -> dbCur'.dent[x] \in Objs
 
 \* A step for event e: the model's step (`step`, already conjoined by the
 \* caller) and these: the cached state, and the objects observed.
@@ -222,7 +225,7 @@ TraceInit ==
          /\ Origin = "mkdir" => present = {}
          /\ \A x \in Names :
               LET v == ObsVal(HDB, x) IN
-              /\ IsKey(v) => x \in present
+              /\ IsKey(v) \/ v = "listed" => x \in present
               /\ v = "absent" => x \notin present
               /\ (v = "none" /\ HDB.complete) => x \notin present
          /\ bCur = [names |-> [x \in Names |-> IF x \in present
@@ -240,6 +243,7 @@ TraceInit ==
                             CASE v = "none" -> NoRow
                               [] v = "unknown" -> Unknown
                               [] v = "absent" -> Absent
+                              [] v = "listed" -> Listed
                               [] OTHER -> InitObj(x)],
                 complete |-> HDB.complete, epoch |-> HDB.epoch,
                 attrValid |-> HDB.valid, attr |-> 0, attrBad |-> FALSE,
@@ -298,14 +302,9 @@ ArriveAs(p, k, n, m, fl) ==
               /\ LKFrom(p, NewReq("lookup", n, None, "LK", n, "Reply",
                                   KernelDirLock))
               /\ UNCHANGED muts
-         [] k = "readdir" ->
+         [] k \in Listings ->
               /\ LockFree(KernelDirLock)
-              /\ RDFrom(p, NewReq("readdir", None, None, "RD", None, None,
-                                  KernelDirLock))
-              /\ UNCHANGED muts
-         [] k = "readdirplus" ->
-              /\ LockFree(KernelDirLock)
-              /\ RDFrom(p, NewReq("readdirplus", None, None, "RD", None, None,
+              /\ RDFrom(p, NewReq(k, None, None, "RD", None, None,
                                   KernelDirLock))
               /\ UNCHANGED muts
          [] k = "getattr" ->
@@ -374,7 +373,7 @@ Req(e) == [k |-> e.req.k, n |-> NameOrNone(e.req.n), m |-> NameOrNone(e.req.m),
 \* LookupOrPopulate's cache read: what the event says it decided.
 LookupOutcome(e, p) ==
     LET v == dbCur.dent[e.n] IN
-    CASE e.out = "found"    -> v \notin {NoRow, Unknown, Absent}
+    CASE e.out = "found"    -> v \in Objs
       [] e.out = "neg"      -> v = Absent \/ (v = NoRow /\ dbCur.complete)
       [] e.out = "resolve"  -> ps'[p].pc = "RN_probe"
 LookupPairs(e) ==
@@ -425,12 +424,13 @@ T_PopulateCommit ==
     /\ PopulateCommit(P)
     /\ Matches(E, {})
 
-\* A readdir's arrival. A recovering start's re-read of a listing
+\* A listing's arrival. A recovering start's re-read of a listing
 \* (dcfs/backing.cc, RereadRecovered; ProtocolEvents::RereadBegin) is one
-\* too: it comes after ProbesDone (mode "up") and before any request, and
-\* takes a readdir's steps (list check, population, list check, a reply
-\* with its status), so the recorder writes a readdir's lines for it and
-\* no model action is added; its attribute refreshes are getattrs.
+\* too, a "readdirmore", as it probes each name: it comes after ProbesDone
+\* (mode "up") and before any request, and takes a listing's steps (list check,
+\* population, list check, a reply with its status), so the recorder writes a
+\* listing's lines for it and no model action is added; its attribute refreshes
+\* are getattrs.
 \* A list_check line says whether the listing was taken from the cache then
 \* (up to its first unknown name); a list_resolve line, that the unknown name
 \* E.n is resolved next.
@@ -446,7 +446,7 @@ ListOutcome(e, p) ==
 T_ArriveReaddir ==
     /\ Ev("list_check") \/ Ev("list_resolve")
     /\ ps[P].pc = "idle"
-    /\ E.req.k \in {"readdir", "readdirplus"}
+    /\ E.req.k \in Listings
     /\ ArriveAs(P, E.req.k, None, None, "none")
     /\ ListOutcome(E, P)
     /\ Matches(E, {})
