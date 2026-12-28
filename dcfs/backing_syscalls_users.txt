@@ -57,6 +57,9 @@ bedrock+//bedrock:fusectl
 //dcfs:umount_helper
 # SQLite's unix VFS's open, stat, access, unlink and directory open of the cache database's files, made with *at calls on its directory held from startup (docs/rules/design/fds-never-paths.md); a failed credential restore's exit leaves them, and SQLite keeps the -wal for the next start
 //dcfs:sqlite_files_at
+# the record that the cache's disk failed, in the daemon's lock directory, held from startup: made, read and removed with *at calls on it
+//dcfs:cache_failure
+//dcfs:cache_failure_test
 # the mark beside the cache database (row F3122): made, removed and looked for with *at calls on the same directory, held from startup
 //dcfs:cache_mark
 //dcfs:cache_mark_test_bin

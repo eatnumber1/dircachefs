@@ -18,8 +18,9 @@ durability proof must not depend on a time. When a write fails, the sync point
 must keep the dirty row. The sync of a durability proof must start after the
 last change of the object. The stop of dcfs must not start a sync. Before the
 reply of an `FSYNC`, dcfs must make the cache durable. When a sync of the cache
-database fails, dcfs must rename the cache database. When a sync of the cache
-database fails, dcfs must stop.
+database fails, dcfs must stop. After a cache failure, dcfs must not replace
+the cache database. After a cache failure, dcfs must refuse the cache database
+until a new boot.
 
 <!-- background -->
 
@@ -327,30 +328,49 @@ stop's order runs (the FUSE connection aborted, then
 `SessionLoop::Finish` runs `Destroy`, which records nothing:
 `FuseDispatch::Destroy` returns at once on a storage
 failure), with no clean shutdown, and the connection closes without
-SQLite's checkpoint on close. Then, with the
-instance lock still held, dcfs renames `dcfs.db`, `dcfs.db-wal` and
-a `dcfs.db-shm` that an older dcfs left to `*.poisoned`, the database first, over an older set
-(russ: "Maybe rename it to a .poisoned file for forensics at a later
-time"), logs where they went, and ends with exit status 32: a failed
+SQLite's checkpoint on close. dcfs ends with exit status 32: a failed
 `Status` returned up to and out of `main()` (russ, 2026-12-17: "because
 the runtime state of the program isn't corrupt (e.g. we're still the
 right user) we can do this by returning all the way up to and from
-main(). So no _Exit or exit() call. Only a chain of failed Status."). A
-failed rename is logged, and nothing
-more is tried. There is no reinitialisation in the process: the kernel
-holds inode numbers that live in the database. The next start finds no
-database and makes a fresh one (the first mount's path), which syncs the
-backing before it caches anything, as every fresh database does: the
-dirty marks of the backing's changes went aside with the old one
-(`cache_state.sync_owed`; `formal/durability.tla`'s `UnsyncedIsDirty`).
-Files the dead mount still holds open are not kept unknown by that start,
-whose database has no `held_mounts` row (row F1607; docs/limitations.md). A
-power loss
-before the rename is an ordinary one: recovery stops at the gap, which
-lies after the last durable point that succeeded, and nothing after the
-failure was promised durable. `formal/durability.tla` models it
-(`poisoned`, `DiscardAndRestart`): `BoundAtRequestEnd`,
+main(). So no _Exit or exit() call. Only a chain of failed Status."). The
+mount stays, dead, so no program writes to the directory below it.
+
+The cache stays as it is, and dcfs starts no other in its place (russ,
+2026-12-28: "Don't do this. Just do an orderly emergency shutdown (leave a
+dangling mount so no writes go to the backing) and leave it for the
+administrator to fix."). Until then dcfs renamed it aside, and the next start
+made a fresh one. What the administrator can do follows from what is left:
+
+- *On the same boot* the cache cannot be used. The kernel may go on showing
+  commits that the disk never got, and no later fsync tells. If they do go, a
+  program that reads or writes a file through the dead mount is one that no row
+  of the cache knows. So the stop records the failure in a file in `/run/dcfs`
+  (`dcfs/cache_failure.h`), named by a hash of the database's canonical path,
+  as soon as the loop has ended and again if the stop's own fsync fails. A
+  start that finds the record refuses, before SQLite opens the database, and
+  so does `fsck.dcfs`, which does not delete it either. The record is in `/run`
+  since the disk that failed may refuse it, and since it is to go with the
+  boot.
+- *After a reboot* the record is gone, and so are the programs. The cache is
+  what a power loss at the failure leaves: recovery stops at the gap, which
+  lies after the last durable point that succeeded, and nothing after the
+  failure was promised durable. The start recovers it like any other. If the
+  disk still fails, dcfs stops again.
+- *Without the cache*: the administrator unmounts and deletes the database. The
+  next start finds an empty one with a record, and takes it, and removes the
+  record, once no mount of the old one lives. The record names their
+  connections (`held_mounts`), as the rows went with the old database. The
+  fresh one syncs the backing before it caches anything, as every fresh
+  database does: the dirty marks of the backing's changes went with the old one
+  (`cache_state.sync_owed`; `formal/durability.tla`'s `UnsyncedIsDirty`).
+
+A dcfs that is killed between the failure and the record, or that cannot write
+to `/run`, leaves none (the second is logged at ERROR, with what to do).
+`formal/durability.tla` models all this (`poisoned`, `DeleteAndRestart`,
+`PowerLossAndRestart`): `BoundAtRequestEnd`,
 `LostOnlySinceSync` and `FsyncedDurable` hold with no exception for
-failures, and `known_bugs/durability_poisoned_run_goes_on` shows the run
-that served on violating the bound. `test/qemu/guest/poison_cache_test.cc`
+failures, `known_bugs/durability_poisoned_run_goes_on` shows the run
+that served on violating the bound, and
+`known_bugs/durability_failure_not_recorded` the start on the same boot.
+`test/qemu/guest/poison_cache_test.cc`
 fails the WAL's fsync under the daemon.

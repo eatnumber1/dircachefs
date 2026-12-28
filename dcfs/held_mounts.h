@@ -56,6 +56,9 @@ absl::StatusOr<std::vector<uint32_t>> HeldMountsOfThisBoot(
 // not empty: a clause that names the first connection.
 std::string LiveMountsClause(std::span<const DeadConnection> live);
 
+// The programs that keep `live`, for the end of a refusal (NameMountHolders).
+std::string LiveMountHolders(std::span<const DeadConnection> live);
+
 // Refuses (FailedPrecondition, saying what to do) to replace `cache_db`,
 // opened as `db`, with a cold cache while an earlier mount of it lives, or
 // while its held_mounts cannot be read, so that none is known to be gone.
