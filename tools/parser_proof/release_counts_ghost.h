@@ -7,6 +7,8 @@
 
 #include <linux/stat.h>
 
+#include <cstdint>
+
 namespace dcfs {
 
 struct ReleaseCounts {
@@ -24,6 +26,11 @@ struct ReleaseCounts {
   bool row_unread = false;
   // Whether the row was deleted.
   bool deleted = false;
+  // Whether the snapshot of a fill of the extended attributes was taken, its
+  // number, and whether a read of them since gave a set.
+  bool fill_begun = false;
+  uint64_t snapshot = 0;
+  bool xattrs_read = false;
 };
 // The stubs' own state is named proof_, which the module keeps (crux.bzl).
 extern ReleaseCounts g_counts __asm__("proof_release_counts");

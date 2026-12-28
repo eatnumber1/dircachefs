@@ -108,17 +108,27 @@ absl::Status FillReleasedAttrs(Context &ctx, InodeId id, const FileDescriptor &,
   return absl::OkStatus();
 }
 
-FillSnapshot BeginFill(const Context &) { return {}; }
+FillSnapshot BeginFill(const Context &) {
+  FillSnapshot snapshot{.seq = Any64("snapshot")};
+  if (!g_counts.xattrs_read) g_counts.snapshot = snapshot.seq;
+  g_counts.fill_begun = true;
+  return snapshot;
+}
 std::optional<XattrSet> ReadReleasedXattrs(Context &, InodeId id,
                                            const FileDescriptor &) {
   Check(id == g_open.id, "xattrs-inode");
+  // Else the fill passes over a change that came after the read.
+  Check(g_counts.fill_begun, "xattrs-before-the-snapshot");
   if (Either("no-xattrs")) return std::nullopt;
+  g_counts.xattrs_read = true;
   return XattrSet();
 }
 absl::StatusOr<bool> FillXattrs(
-    Context &ctx, FillSnapshot, InodeId id,
+    Context &ctx, FillSnapshot snapshot, InodeId id,
     std::span<const std::pair<std::string, std::string>>) {
   Check(id == g_open.id, "xattrs-inode");
+  Check(g_counts.xattrs_read, "xattrs-though-unread");
+  Check(snapshot.seq == g_counts.snapshot, "xattrs-by-another-snapshot");
   // (MayRecordCapability.)
   Check(MayBeWritten(ctx), "xattrs-after-the-writes-ended");
   if (OpenFails("fill-xattrs")) return AnyErrno();

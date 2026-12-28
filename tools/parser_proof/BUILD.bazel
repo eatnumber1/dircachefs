@@ -9049,6 +9049,35 @@ call_proof(
             "    EndWriting(id, true);\n",
         ),
         (
+            "unread_xattrs_taken_for_none",
+            "xattrs-though-unread",
+            "  if (!xattrs.has_value()) return;\n" +
+            "  absl::Status recorded = FillXattrs(",
+            "  if (!xattrs.has_value()) xattrs.emplace();\n" +
+            "  absl::Status recorded = FillXattrs(",
+        ),
+        (
+            "snapshot_after_the_xattrs",
+            "xattrs-before-the-snapshot",
+            "  FillSnapshot snapshot = BeginFill(ctx_);\n" +
+            "  std::optional<std::vector<std::pair<std::string, " +
+            "std::string>>> xattrs =\n" +
+            "      ReadReleasedXattrs(ctx_, id, fd);\n",
+            "  std::optional<std::vector<std::pair<std::string, " +
+            "std::string>>> xattrs =\n" +
+            "      ReadReleasedXattrs(ctx_, id, fd);\n" +
+            "  FillSnapshot snapshot = BeginFill(ctx_);\n",
+        ),
+        (
+            "xattrs_filled_by_a_new_snapshot",
+            "xattrs-by-another-snapshot",
+            "  absl::Status recorded = FillXattrs(ctx_, snapshot, id, " +
+            "*xattrs).status();\n",
+            "  snapshot = BeginFill(ctx_);\n" +
+            "  absl::Status recorded = FillXattrs(ctx_, snapshot, id, " +
+            "*xattrs).status();\n",
+        ),
+        (
             "writes_end_with_the_last_open",
             "open-for-write",
             "  bool writes_end = writable && backing_file.writable_refs == " +
