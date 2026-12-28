@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 # The checks of the shape of the repository: rules of its text, its files and
 # its build that no compiler holds.
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")

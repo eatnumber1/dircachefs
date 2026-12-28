@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 # The style checks over our C++: what reads the outputs of the style lint
 # (//tools:style_checks.bzl) and holds them against the lists of the findings
 # we know of. //tools:style_checks_test judges the whole tree with it.

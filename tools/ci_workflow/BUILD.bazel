@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 # The rules of the CI workflows (.github/workflows), and the test that holds
 # the workflows to them.
 load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test")
