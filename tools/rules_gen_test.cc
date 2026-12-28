@@ -193,6 +193,23 @@ TEST(RulesGenTest, TheTableHasTheRulesWithChecks) {
                "`//tools:gamma_test` |\n"));
 }
 
+TEST(RulesGenTest, ARuleWhoseOnlyCheckIsABuildCheckOfBedrockHasNoCheck) {
+  std::string path = SharedRulePath("../bedrock+/docs/rules/style/epsilon.md");
+  constexpr std::string_view kText = "**Epsilon** is shared.\n";
+  FileTexts files = StyleRules();
+  files[path] = RuleText("epsilon", "mechanized: //checks:a.bzl", kText);
+  FileTexts pages = RulePages(files);
+  EXPECT_THAT(pages["docs/rules/authors-guide.md"], HasSubstr(path));
+  EXPECT_THAT(pages["docs/rules/mechanized.md"], Not(HasSubstr(path)));
+
+  files[path] =
+      RuleText("epsilon", "mechanized: [//checks:a.bzl, //t:a]", kText);
+  pages = RulePages(files);
+  EXPECT_THAT(pages["docs/rules/authors-guide.md"], Not(HasSubstr(path)));
+  EXPECT_THAT(pages["docs/rules/mechanized.md"],
+              HasSubstr(absl::StrCat("](", path, ") | `//t:a` |")));
+}
+
 TEST(RulesGenTest, BackgroundIsOnNoPageButALinkToItIs) {
   FileTexts files = StyleRules();
   files[StylePath("alpha")] =
@@ -331,6 +348,15 @@ TEST(RulesGenTest, TheTextOfARuleWithACheckIsShort) {
   EXPECT_THAT(
       ProblemsWith("bare", RuleText("bare", "", "<!-- background -->\n\nx\n")),
       ElementsAre(HasSubstr("has no text above its background")));
+}
+
+TEST(RulesGenTest, TheTextOfASharedRuleWithACheckMayBeLong) {
+  FileTexts files = StyleRules();
+  constexpr size_t kLong = 300;
+  files[SharedRulePath("../bedrock+/docs/rules/style/long.md")] =
+      RuleText("long", "mechanized: groundrules:a",
+               absl::StrCat("**Long** ", std::string(kLong, 'x'), "\n"));
+  EXPECT_THAT(ReadRules(files).problems, IsEmpty());
 }
 
 TEST(RulesGenTest, ATopicNeedsATemplateWithEachSlotOnce) {

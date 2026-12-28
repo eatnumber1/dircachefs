@@ -40,7 +40,8 @@
 // The body is the rule as its guide page has it. What stands below a line
 // `<!-- background -->` is on no page, for a reader who opens the file. The
 // text of a rule that a check enforces is one line, since the check speaks when
-// the rule is broken (russ, 2026-12-22).
+// the rule is broken (russ, 2026-12-22). A shared rule may be longer: bedrock
+// decides its text, and its check may cover only a part of it.
 
 #ifndef DCFS_TOOLS_RULES_GEN_H_
 #define DCFS_TOOLS_RULES_GEN_H_
@@ -81,6 +82,11 @@ struct RulesRead {
 // The URL that a page links for the shared rule file at `path`, which ends in
 // docs/rules/<topic>/<name>.md.
 std::string SharedRulePath(std::string_view path);
+
+// Whether a shared rule names with `label` a check that bedrock runs as a part
+// of a build, `//checks:NAME.bzl`. dcfs does not run these, so a rule with no
+// other check stays on the pages of the rules with no check.
+bool IsBuildCheckOfBedrock(std::string_view label);
 
 // The paths of the guide pages. The rest of the pages are in docs/rules.
 std::vector<std::string> GuidePagePaths();
