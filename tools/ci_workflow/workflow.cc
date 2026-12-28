@@ -145,6 +145,19 @@ void DecideComparisons(std::string &expression) {
   }
 }
 
+// The steps after the line `key`, each a `- ` after `indent` spaces.
+std::vector<WorkflowStep> StepsAfter(std::string_view text,
+                                     std::string_view key, size_t indent) {
+  std::vector<WorkflowStep> steps;
+  std::pair<std::string_view, std::string_view> parts =
+      absl::StrSplit(text, absl::MaxSplits(key, 1));
+  for (std::string_view line : Lines(parts.second)) {
+    AddStepLine(line, indent, "", steps);
+  }
+  for (WorkflowStep &step : steps) ReadKeys(indent + kDashWidth, step);
+  return steps;
+}
+
 }  // namespace
 
 Workflow ParseWorkflow(std::string_view text) {
@@ -176,16 +189,11 @@ Workflow ParseWorkflow(std::string_view text) {
 }
 
 std::vector<WorkflowStep> ParseActionSteps(std::string_view text) {
-  std::vector<WorkflowStep> steps;
-  std::pair<std::string_view, std::string_view> parts =
-      absl::StrSplit(text, absl::MaxSplits("\n  steps:\n", 1));
-  for (std::string_view line : Lines(parts.second)) {
-    AddStepLine(line, kActionStepIndent, "", steps);
-  }
-  for (WorkflowStep &step : steps) {
-    ReadKeys(kActionStepIndent + kDashWidth, step);
-  }
-  return steps;
+  return StepsAfter(text, "\n  steps:\n", kActionStepIndent);
+}
+
+std::vector<WorkflowStep> ParseBuildBuddySteps(std::string_view text) {
+  return StepsAfter(text, "\n    steps:\n", kWorkflowStepIndent);
 }
 
 const WorkflowJob *absl_nullable FindJob(const Workflow &workflow,

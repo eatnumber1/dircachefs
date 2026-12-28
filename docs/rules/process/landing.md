@@ -33,7 +33,7 @@ A range is submitted as one pull request, each change a commit of its own. (To
 submit is what the project called to land, and the presubmit is what it called
 the history gate, until russ, 2026-12-26: "gate -> presubmit", "land ->
 submit".) The presubmit check is `//:presubmit` on GitHub, from
-`.github/workflows/presubmit.yml`: the whole presubmit over the range, with its
+`buildbuddy.yaml`: the whole presubmit over the range, with its
 builds and tests on BuildBuddy (`docs/ci.md`, "The presubmit"). When it is green
 and the change is reviewed, anyone puts the pull request into the queue (russ,
 2026-12-26: "anyone may") with the label `submit`. The label is for the cloud
@@ -43,7 +43,7 @@ whose check passes). No agent writes a comment to Mergify now that the label
 works (russ, 2026-12-26: "Integration can post @mergifyio commands as me until
 the tag is ready, and then not afterwards"; the tag is the label). `docs/ci.md`
 says how a pull request that left the queue comes back. A push takes the pull
-request out of the queue, and the presubmit check that it starts takes the label
+request out of the queue, and the job `take-off` that it starts takes the label
 off, so after a push a reviewer's yes is needed again before anyone puts the
 label back.
 
