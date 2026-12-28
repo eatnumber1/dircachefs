@@ -2946,9 +2946,9 @@ wrapped_qemu_cc_test(
         "--gtest_filter=CrashSitesTest." +
         "SweepReportsARecoveryThatForgetsNothing",
     ],
-    # Under ASan it peaks at 437 MiB in use (at -m 640, 2026-12-19): 437 +
-    # 50% rounds up to 704 (test/qemu/README.md, "Guest memory").
-    asan_mem = 704,
+    # Under ASan it peaks at 731 MiB in use (at -m 1600, 2026-12-28): 731 +
+    # 50% rounds up to 1152 (test/qemu/README.md, "Guest memory").
+    asan_mem = 1152,
     disks = [("vdb", "ext4", "32M")],
     linkopts = DIR_CACHE_FS_TEST_WRAPS + ["-Wl,--wrap=sqlite3_step"],
     wrappers = "scenario",
@@ -2966,9 +2966,9 @@ wrapped_qemu_cc_test(
         "--gtest_filter=CrashSitesTest." +
         "SweepReportsARecoveryThatForgetsNothingOfAnAttribute",
     ],
-    # Under ASan it peaks at 437 MiB in use (at -m 640, 2026-12-19): 437 +
-    # 50% rounds up to 704 (test/qemu/README.md, "Guest memory").
-    asan_mem = 704,
+    # Under ASan it peaks at 694 MiB in use (at -m 1600, 2026-12-28): 694 +
+    # 50% rounds up to 1088 (test/qemu/README.md, "Guest memory").
+    asan_mem = 1088,
     disks = [("vdb", "ext4", "32M")],
     linkopts = DIR_CACHE_FS_TEST_WRAPS + ["-Wl,--wrap=sqlite3_step"],
     wrappers = "scenario",
