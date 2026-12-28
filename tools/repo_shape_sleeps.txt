@@ -10,4 +10,3 @@ test/qemu/guest/fault_freeze.sh 3 | probe polls for the process to end within PR
 test/qemu/guest/fault_recover.sh 1 | a `sleep 100000` that holds a directory busy
 test/qemu/guest/init 1 | waits for the memory sampler's first line (up to two seconds)
 test/qemu/guest/lib.sh 1 | quiesce_daemon polls the daemon's wakeup counter until it is quiet (no event: the kernel's FORGET queue is not observable); a polling wait loop
-test/qemu/guest/rename.sh 1 | settles after backgrounding a rename (the event is the rename blocking in its backing syscall)

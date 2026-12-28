@@ -20,10 +20,9 @@ namespace dcfs {
 
 constexpr std::string_view kGuestRunner = "//test/qemu:scripts/run-qemu.sh";
 constexpr std::string_view kGuestForceTcg = "DCFS_FORCE_TCG";
-// The initramfs every script-driven trace test shares: what it packs is not
-// a test's own.
-constexpr std::string_view kTracedBaseInitramfs =
-    "//test/qemu:initramfs_traced";
+// The initramfs that the script-driven tests share: what it packs is not a
+// test's own.
+constexpr std::string_view kSharedInitramfs = "//test/qemu:initramfs_checked";
 
 // Every way a guest script or program learns which accelerator it runs under
 // (what run-qemu.sh decides in its "using tcg" branch and hands on): the
