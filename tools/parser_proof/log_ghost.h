@@ -18,7 +18,8 @@ enum class LogLevel : uint8_t { kInfo, kWarning, kError };
 // A line that the harness asks about: its level, how its first literal begins,
 // and, if other lines begin so too, how one of the texts after that begins, a
 // literal or a std::string_view, or how a std::string_view does that comes
-// before the first literal.
+// before the first literal. If nothing is said to begin it, the line has no
+// literal.
 struct NamedLine {
   LogLevel level;
   std::string_view begins;
