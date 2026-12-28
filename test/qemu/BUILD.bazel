@@ -22,6 +22,7 @@ load("@fsgauntlet//test/qemu:xfstests_rootfs.bzl", "xfstests_rootfs")
 load("@fsgauntlet//third_party/pynfs:pynfs_test.bzl", "PYNFS_SHARDS", "pynfs_guest_tests")
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
 load("//formal:trace.bzl", "tla_trace_test")
+load("//formal:trace_test.bzl", "trace_halves_test_suite")
 load(
     "//test/qemu:host_only.bzl",
     "HANDLER_AT_ONCE_COMPATIBLE",
@@ -7205,6 +7206,12 @@ TRACED_GUEST_TESTS = {
         True,
     ]
 ]
+
+trace_halves_test_suite(
+    name = "trace_halves",
+    qemu = ":trace_create_test",
+    uml = ":trace_create_test_uml",
+)
 
 # The per-test cost lines of an xfstests shard (XfstestsCostLine: wall time,
 # the daemon's CPU, the disks' I/O) of a dcfs run and of a native run side by

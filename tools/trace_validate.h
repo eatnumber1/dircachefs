@@ -15,12 +15,11 @@
 #include "bedrock/subprocess.h"
 #include "re2/re2.h"
 
-// Trace validation of a QEMU guest run (formal/README.md, "Trace
-// validation"): the guest's dcfs records its protocol events, the serial log
-// carries them, and TLC checks each trace against formal/Trace.tla (a file's
-// against RevalTrace.tla, a nodeid's against LifetimeTrace.tla and
-// IdentTrace.tla). This code reads the log and TLC's answers;
-// trace_validate_main.cc runs the guest and TLC.
+// Trace validation of a guest run (formal/README.md, "Trace validation"): the
+// serial log carries what the guest's dcfs recorded, and TLC checks each trace
+// against formal/Trace.tla (a file's against RevalTrace.tla, a nodeid's against
+// LifetimeTrace.tla and IdentTrace.tla). This code reads the log and TLC's
+// answers; trace_validate_main.cc runs TLC.
 //
 // A recorder line is `DCFS-TRACE <trace> <dir> <json>`; the lines of one
 // (trace, dir) pair, from its "begin" line to a "cut" or "gone" line, are one
@@ -36,6 +35,9 @@ struct TraceValidateOptions {
   std::string launcher;
   std::string run_qemu;
   std::vector<std::string> guest_args;
+  // What that run recorded (RecordedLines, tools/trace_lines.h), if an action
+  // has made it already: the guest is not run again. "" runs it.
+  std::string recorded;
   // A serial log, or any file of trace lines, checked instead of a guest's.
   std::string log;
   std::string java;
@@ -101,20 +103,6 @@ std::string Absolute(std::string_view directory, std::string_view path);
 // launcher and not by its own shebang (//tools:host_sh_structure_test).
 std::vector<std::string> GuestArgv(const TraceValidateOptions &options,
                                    std::string_view cwd);
-
-// The status `wait_status` (as wait(2) gives it) stands for as a shell
-// reports it: the exit status, or 128 plus the signal that killed the child.
-int ShellExitStatus(int wait_status);
-
-// What a failed guest run shows: the last lines of its output, then the
-// failure line with its exit status.
-std::string GuestFailure(std::string_view output, int wait_status);
-
-// The serial log of the run: the file the options name, or the one the guest
-// left in `undeclared_dir`. An error if there is none.
-absl::StatusOr<std::string> ReadSerialLog(const TraceValidateOptions &options,
-                                          std::string_view cwd,
-                                          std::string_view undeclared_dir);
 
 // `pattern` as RE2 reads it in POSIX syntax with the longest match, which is
 // what grep -E reads; an error for one RE2 cannot compile.
@@ -311,9 +299,6 @@ CutCheck CheckRun(const TraceSplit &split, const TraceTally &tally,
                   const TraceValidateOptions &options,
                   std::string_view cut_list, std::string_view root_contents,
                   std::string_view exact = "");
-
-// The text every line of the tool's output starts with.
-inline constexpr std::string_view kTraceValidateName = "trace_validate: ";
 
 // The answer of one TLC run, as the tally takes it (TraceTally::Add).
 struct TlcAnswer {

@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// Trace validation of a QEMU guest run (formal/README.md, "Trace validation"):
-// runs a guest whose dcfs records its protocol events, collects the traces from
-// the serial log and has TLC check each against formal/Trace.tla (or, with a
-// log in the options, checks the traces of that file instead of a guest's).
+// The checking half of a trace test (formal/README.md, "Trace validation"):
+// collects the traces that a guest's dcfs recorded from the log in the options
+// and has TLC check each against formal/Trace.tla. With a launcher in the
+// options instead of a log it runs the guest itself, first
+// (//formal:trace_guest_in_test).
 // //formal:trace.bzl's tla_trace_test and tla_trace_log_test run it, with the
 // options file they write named by $DCFS_TRACE_VALIDATE_OPTIONS
 // (tools/trace_validate.h, TraceValidateOptions). The exit code is 0 for a
@@ -29,6 +30,7 @@
 #include "bedrock/syscalls.h"
 #include "bedrock/testonly/files.h"
 #include "re2/re2.h"
+#include "tools/trace_record.h"
 #include "tools/trace_validate.h"
 
 namespace {
@@ -70,27 +72,24 @@ std::string Basename(std::string_view path) {
 // (`*failed`) when the guest run does.
 absl::StatusOr<std::string> SerialLog(const TraceValidateOptions &options,
                                       std::string_view cwd,
+                                      std::string_view tmpdir,
                                       std::string_view undeclared,
                                       Transcript *say, bool *failed) {
-  if (options.log.empty()) {
-    std::vector<std::string> argv = dcfs::GuestArgv(options, cwd);
-    ASSIGN_OR_RETURN(dcfs::ProgramRun run,
-                     dcfs::RunProgram(argv[0], argv, dcfs::Capture::kOutput));
-    if (run.wait_status != 0) {
-      say->Say(dcfs::GuestFailure(run.output, run.wait_status));
-      *failed = true;
-      return std::string();
-    }
-    say->Say(absl::StrCat(dcfs::kTraceValidateName, "the guest run passed\n"));
-    // A UML guest's console is the runner's output, which no file holds: keep
-    // it where run_qemu keeps a QEMU guest's serial log.
-    if (options.uml) {
-      RETURN_IF_ERROR(dcfs::WriteStringToFile(
-          dcfs::Absolute(undeclared, "serial.log"), run.output));
-      return std::move(run.output);
-    }
+  if (!options.log.empty()) {
+    return dcfs::ReadFileToString(dcfs::Absolute(cwd, options.log));
   }
-  return dcfs::ReadSerialLog(options, cwd, undeclared);
+  if (!options.recorded.empty()) {
+    return dcfs::ReadFileToString(dcfs::Absolute(cwd, options.recorded));
+  }
+  ASSIGN_OR_RETURN(
+      dcfs::GuestRun run,
+      dcfs::RunGuest(dcfs::GuestArgv(options, cwd), options.uml,
+                     std::string(tmpdir), std::string(undeclared)));
+  *failed = !run.failure.empty();
+  say->Say(*failed ? run.failure
+                   : absl::StrCat(dcfs::kTraceValidateName,
+                                  "the guest run passed\n"));
+  return std::move(run.serial);
 }
 
 // Copies the model's files into TLC's directory, which TLC writes its own
@@ -198,8 +197,8 @@ absl::StatusOr<bool> Validate(const TraceValidateOptions &options,
   bool failed = false;
   ASSIGN_OR_RETURN(
       std::string serial,
-      SerialLog(options, cwd, undeclared.empty() ? tmpdir : undeclared, say,
-                &failed));
+      SerialLog(options, cwd, tmpdir, undeclared.empty() ? tmpdir : undeclared,
+                say, &failed));
   if (failed) return false;
 
   dcfs::TraceSplit split = dcfs::SplitTraces(serial);
