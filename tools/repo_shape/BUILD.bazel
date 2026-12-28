@@ -407,7 +407,6 @@ cc_library(
         "//tools/sbom:sboms",
         "@absl//absl/algorithm:container",
         "@absl//absl/base:no_destructor",
-        "@absl//absl/base:nullability",
         "@absl//absl/container:btree",
         "@absl//absl/status",
         "@absl//absl/status:statusor",

@@ -404,6 +404,24 @@ absl::StatusOr<std::vector<SbomComponent>> TestComponents(
   return components;
 }
 
+// Refuses two versions of one source package: the guests share one snapshot,
+// and OSV judges a source by its version.
+absl::Status CheckOneVersion(const std::vector<DebianPackage> &packages) {
+  absl::btree_map<std::string_view, std::string_view> versions;
+  for (const DebianPackage &package : packages) {
+    auto [version, is_new] =
+        versions.try_emplace(package.source, package.source_version);
+    if (is_new || version->second == package.source_version) continue;
+    return InvalidArgumentErrorBuilder()
+           << "the guests' packages have " << package.source
+           << " at 2 versions, " << version->second << " and "
+           << package.source_version
+           << "; fix: resolve @bedrock//third_party/debian from one snapshot; "
+           << kSeeReadme;
+  }
+  return absl::OkStatus();
+}
+
 // Adds the Debian packages of `files` to the document each belongs in.
 absl::Status AddDebianPackages(const PinFiles &files, const Pins &pins,
                                SbomPair &sboms) {
@@ -412,6 +430,7 @@ absl::Status AddDebianPackages(const PinFiles &files, const Pins &pins,
       ReadDebianPackages(ToolchainDebs(files.toolchain), files.sources));
   ASSIGN_OR_RETURN(std::vector<DebianPackage> testonly,
                    ReadDebianPackages(files.debs, files.sources));
+  RETURN_IF_ERROR(CheckOneVersion(testonly));
   for (const auto &[binary, note] : pins.shipped_debs) {
     if (absl::c_any_of(toolchain, [&](const DebianPackage &package) {
           return package.binary == binary;

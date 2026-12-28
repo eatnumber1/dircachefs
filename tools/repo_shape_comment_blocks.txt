@@ -24,7 +24,6 @@ test/qemu/crash_states.c 1
 test/qemu/guest/crashed_daemon_test.cc 1
 test/qemu/guest/removed_test.cc 1
 test/qemu/testdata/cov_fork_fixture.cc 1
-third_party/debian/BUILD.bazel 1
 third_party/tlaplus/tlc.bzl 1
 tools/kernel_bugs/btrfs_failed_inode_read/handle_helper.c 1
 tools/kernel_bugs/btrfs_failed_inode_read/reproduce.sh 1

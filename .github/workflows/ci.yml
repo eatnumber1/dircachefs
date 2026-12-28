@@ -23,7 +23,7 @@
 # (@bedrock//test/env:kernel, series 6.18, built from kernel.org's release); testing
 # the minimum supported kernel (6.12, README.md) as well needs a second
 # kernel, and a Bazel flag selecting it in the qemu_test macros. See
-# "Kernel matrix" in third_party/linux/README.md.
+# "Kernel matrix" in @bedrock//third_party/linux/README.md.
 #
 # Caches: the repository cache, the extracted LLVM, the kernels, the static
 # analyzer's and the Clang libraries' are actions/cache entries (10 GB per
@@ -685,7 +685,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bazel-clang-cache
-          key: bazel-clang-cov-v2-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', '.bazelrc', 'third_party/llvm/*.bazel', 'third_party/llvm/*.bzl', 'third_party/llvm/*.py', 'third_party/linux/linux.bzl', 'third_party/libcxx_msan/llvm_raw.BUILD') }}
+          key: bazel-clang-cov-v2-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', '.bazelrc', 'third_party/llvm/*.bazel', 'third_party/llvm/*.bzl', 'third_party/llvm/*.py', 'third_party/libcxx_msan/llvm_raw.BUILD') }}
           restore-keys: |
             bazel-clang-cov-v2-
       - name: Restore the Bazel disk cache (presubmit's, read-only)
@@ -874,7 +874,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bazel-analyzer-cache
-          key: bazel-analyzer-v2-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', 'third_party/llvm/*.bazel', 'third_party/llvm/*.bzl', 'third_party/llvm/*.py', 'third_party/linux/linux.bzl', 'third_party/libcxx_msan/llvm_raw.BUILD') }}
+          key: bazel-analyzer-v2-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', 'third_party/llvm/*.bazel', 'third_party/llvm/*.bzl', 'third_party/llvm/*.py', 'third_party/libcxx_msan/llvm_raw.BUILD') }}
           restore-keys: |
             bazel-analyzer-v2-
       - name: Record when the analyzer build starts

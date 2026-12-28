@@ -139,7 +139,7 @@ licence file was read there.
 |---|---|---|---|
 | aspect_bazel_lib | 2.19.3 | Apache-2.0 (`LICENSE`) | build rules (via rules_distroless, toolchains_llvm) |
 | bazel_features | 1.50.0 | Apache-2.0 | build rules |
-| bazel_lib | 3.1.0 | Apache-2.0 | build rules; its toolchains fetch tool binaries (section 3) |
+| bazel_lib | 3.1.0 | Apache-2.0 | build rules (via bedrock); its toolchains fetch tool binaries (section 3) |
 | bazel_skylib | 1.9.2 | Apache-2.0 | build rules |
 | gawk | 5.3.2.bcr.3 | GPL-3.0-or-later (`COPYING` is GPL v3) | build tool: `rules_distroless` builds and runs it from source; nothing of it is in an output |
 | google_benchmark | 1.9.5 | Apache-2.0 | bench binaries only |
@@ -150,7 +150,7 @@ licence file was read there.
 | pugixml | 1.15 | MIT (`LICENSE.md`) | linked into the checks of the TLA+ model (`formal/spec_check`), which are tests |
 | re2 | 2025-11-05.bcr.1 | BSD-3-Clause (`LICENSE`) | dependency of gloop; fetched, not linked |
 | rules_cc | 0.2.25 | Apache-2.0 | build rules |
-| rules_distroless | 0.9.4 | Apache-2.0 | build rules: the `apt` extension and the rootfs |
+| rules_distroless | 0.9.4 | Apache-2.0 | build rules of bedrock's: the `apt` extension and the rootfs |
 | rules_java | 9.3.0 | Apache-2.0 | build rules and the JDK toolchain |
 | rules_license | 1.0.0 | Apache-2.0 | build rules (dependency of gloop) |
 | rules_python | 1.9.0 | Apache-2.0 | build rules and the Python toolchain |
@@ -206,9 +206,10 @@ licence file was read there.
 
 None is linked into dcfs. They run only inside QEMU test guests (or as
 host-side helpers run through the glibc loader). The kernel is built from
-kernel.org's release (`third_party/linux/`), `GPL-2.0-only`.
+kernel.org's release (`@bedrock//third_party/linux/`), `GPL-2.0-only`.
 
-Debian (the NFS rootfs, `third_party/debian/debs.lock`: 137 `.deb`s of
+Debian (the NFS rootfs, the set `debian` of
+`@bedrock//third_party/debian/pinned.json`: 137 `.deb`s of
 trixie, Debian 13, resolved from the snapshots of 2026-10-06 and, for the
 `trixie-security` packages, 2026-12-10; the bookworm rootfs this replaced
 had 150, see "What changed since bookworm" below). All 137 were fetched by
@@ -344,7 +345,7 @@ What changed since bookworm (the 150 `.deb`s the bookworm audit counted,
   libnumber-compare-perl, libp11-kit0, libtext-glob-perl, libunistring2,
   sysvinit-utils, usrmerge, util-linux-extra, and the bookworm-only
   libgcrypt20, libgnutls30, libtasn1-6, libperl5.36, perl, perl-modules-5.36
-  and libfile-find-rule-perl: none is in the trixie `debs.lock`. With them
+  and libfile-find-rule-perl: none is in the trixie rootfs. With them
   go the LGPL-3+ or GPL-2+ and GPL-3+ libraries nettle, hogweed, idn2,
   unistring and gnutls.
 - **Renamed (the 64-bit time_t transition, same upstream, same licence):**
@@ -395,9 +396,9 @@ section 3 describes them and they stay unread. So does its
 Debian trixie sets for the test environments (F1338 S1: `trixie_host`,
 `trixie_guest`, `trixie_xfstests`; nothing uses them until S5 and S7). Their
 `.deb`s are the closure Bazel fetches for each set, listed in
-`third_party/debian/trixie_{host,guest,xfstests}.lock` (172, 64 and 172, 237
-distinct, and `trixie_xfstests_build.lock`, 19; 120 are also in the NFS rootfs's
-`debs.lock`, so 117 are new to this file, from 81 source packages). All 236
+`@bedrock//third_party/debian/pinned.json` (172, 64 and 172, 237 distinct,
+and `trixie_xfstests_build`, 19; 120 are also in the NFS rootfs, so 117 are new
+to this file, from 81 source packages). All 236
 are in the SBOM
 (`tools/sbom`). Read on 2026-12-15, not from the output base: from each
 source package's `debian/copyright` at the pinned version (81 files, 77 from
@@ -465,8 +466,8 @@ one its binary packages ship, so no binary of the 117 is read apart.
 - **`trixie_xfstests_build` (2026-12-19: the libraries that link two xfstests
   programs):** libacl1-dev, libattr1-dev, libgdbm-dev, libgdbm-compat-dev and
   uuid-dev, with the 19 `.deb`s of their closure
-  (`third_party/debian/trixie_xfstests_build.lock`; the five -dev packages are
-  the only ones in no other lock; the rest are the C library's headers and the
+  (`@bedrock//third_party/debian`; the five -dev packages are
+  the only ones in no other set; the rest are the C library's headers and the
   shared libraries the -dev packages name). Their source packages (acl GPL-2+
   with LGPL-2.1+ libraries, attr GPL-2+ with LGPL-2+ libraries, gdbm GPL-3+,
   util-linux, glibc, libxcrypt, linux, rpcsvc-proto: BSD-3-clause with
@@ -479,8 +480,8 @@ one its binary packages ship, so no binary of the 117 is read apart.
   program that is distributed would oblige its recipient; these programs are
   not.
 - **`trixie_python` (F1541: the kernel build's python3):** its 25 `.deb`s
-  (`third_party/debian/trixie_python.lock`) are all in the NFS rootfs's
-  `debs.lock` at the same versions, so every source package of it (python3.13,
+  (`@bedrock//third_party/debian`) are all in the NFS rootfs at the same
+  versions, so every source package of it (python3.13,
   PSF-2.0 with the GPL-free packaging noted above, expat, openssl, sqlite3,
   readline, ncurses, libffi, db5.3, bzip2, xz-utils, zstd, zlib, util-linux,
   gcc-14, glibc, tzdata, netbase, media-types, debconf) was read in that
@@ -592,8 +593,7 @@ shipped as files are not in the bundle (question 4 below).
 Outside the gate, by design, so that no header is required or checked
 there, though some carry one: Markdown, `*.txt` lists,
 `*.cfg` model configurations, `*.query` matchers, fixture and testdata
-directories (sample inputs), `.claude/agents/` and `CLAUDE.md`, and
-`third_party/e2fsprogs/mke2fs.conf` (below).
+directories (sample inputs), `.claude/agents/` and `CLAUDE.md`.
 
 ### Third-party-derived content in the tree
 
@@ -604,7 +604,6 @@ directories (sample inputs), `.claude/agents/` and `CLAUDE.md`, and
 | `bedrock/syscalls.h`: `struct linux_dirent64` | the kernel's `include/linux/dirent.h`: `SPDX-License-Identifier: GPL-2.0`, no syscall note, not a UAPI header (the sysroot defines no such struct) | GPL-2.0 for the header; the five-field layout is the getdents64 ABI | headed `PolyForm-Noncommercial-1.0.0`; the comments are our own words and name the kernel header |
 | `third_party/tlaplus/overrides/tlc2/overrides/TLCOverrides.java` | CommunityModules' class of the same name | MIT | headed `MIT`, listed with provenance |
 | `third_party/tlaplus/patches/tlc2/util/StatePoolWriter.java` | the class of the same name of TLC 1.7.4 | MIT | headed `MIT`, listed with provenance |
-| `third_party/e2fsprogs/mke2fs.conf` | e2fsprogs 1.47.4's `misc/mke2fs.conf.in`, apart from a header comment of ours and one change | `GPL-2` for `Files: *` in Debian's e2fsprogs `copyright`; no header of its own | unheaded data file; listed test-only `GPL-2.0-only` in `tools/third_party_files.txt` and in `third_party/e2fsprogs/README.md` (settled below) |
 
 ### Patches in `third_party/`
 
@@ -616,9 +615,9 @@ A patch file carries no SPDX line (it is a diff that `patch` applies, and the
 gate does not read `.patch`): a new one is marked by a row in
 `tools/third_party_files.txt` and one here.
 
-There are no kernel patches in the tree. `third_party/linux/` holds
-`required_options.txt`, the kernel build rules and a README: the test kernels
-are kernel.org's releases, unpatched. The kernel patches russ sends upstream
+There are no kernel patches in the tree. The rules that build the test kernels
+are bedrock's (`@bedrock//third_party/linux`), and the kernels are kernel.org's
+releases, unpatched. The kernel patches russ sends upstream
 (`docs/plan/notes/kernel-patches.md`) and their test suite
 (`~/Sources/fuse-generation-qemu`) live in other trees; a patch to the kernel
 is GPL-2.0 and would be marked so if it ever landed here.
@@ -676,6 +675,3 @@ linked into a shipped binary, and
 - **`ltp/fsx.c`** has no licence grant. It is built from the fetched archive
   for tests and never distributed, but a file with only a 1991 NeXT
   copyright line is not covered by xfstests's GPL-2.0 tree. Kept.
-- **`third_party/e2fsprogs/mke2fs.conf`** is e2fsprogs's file apart from a
-  header comment of ours and one change; it is test-only data. Kept with its
-  `GPL-2.0-only` marking.

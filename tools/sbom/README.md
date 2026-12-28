@@ -131,13 +131,13 @@ What goes in (a pin missing from this list fails `//tools/sbom:sbom_test`):
 |---|---|---|
 | `bazel_dep` in `MODULE.bazel` that is not shipped | the version named there | `pkg:github/...` or `pkg:generic/...` per `pins.json` |
 | `http_archive`, `http_file` in `MODULE.bazel` | version from `strip_prefix` or the URL | per `pins.json` |
-| `third_party/debian/debs.lock` and `trixie_host.lock`, `trixie_guest.lock`, `trixie_python.lock`, `trixie_xfstests.lock`, `trixie_xfstests_build.lock` (the `.deb`s Bazel fetches for each trixie dependency set of F1338, kernel build tools included; `//third_party/debian:version_check_trixie_*_test` check them against `MODULE.bazel.lock`; the SBOM reads their union, `//third_party/debian:sbom_debs`) | every `.deb`, under its **source package** name | `pkg:deb/debian/<source>@<version>?distro=trixie` |
+| `@bedrock//third_party/debian:locked_debs`: the `.deb`s of each Debian package set that bedrock pins, kernel build tools included. One source package at two versions is refused | every `.deb`, under its **source package** name | `pkg:deb/debian/<source>@<version>?distro=trixie` |
 | `toolchain_files.txt`, the downloads of bedrock's toolchain (`third_party/llvm`) | every `.deb` of the toolchain's sysroot and runtime libraries, by the same table (`debian_sources.tsv`'s optional fifth column names a release other than bookworm: the rootfs's packages and the toolchain's trixie ones, `linux-libc-dev`, `libc6` and `libc6-dev`). The sysroot's glibc (`libc6-dev`, listed under `shipped_debs` in `pins.json`) is in the shipped SBOM too, scoped (property `dcfs:scope-note`) to the startfiles `Scrt1.o`, `crti.o` and `crtn.o` that every dynamic link takes (F1627; `tools/sysroot_objects.txt`, checked by `//tools:sysroot_objects_test`): glibc's libraries are linked dynamically and are the installing host's (and alone in `shipped-debs.cdx.json`, which the `osv` job scans by package: it gets no git root); the rest are test-only | `pkg:deb/debian/<source>@<version>?distro=<release>` |
 | `tools/bazel` | Bazelisk | `pkg:github/bazelbuild/bazelisk` |
 
 Build-only .debs (the kernel build tools of `trixie_host`: bc, binutils,
 bison, flex, m4, make, patch, perl and the dev libraries) are listed as
-test-only until the SBOM has a build-only class. A package that is in a lock
+test-only until the SBOM has a build-only class. A package that is in a set
 and is also one of the sysroot's shipped `.deb`s (`shipped_debs` in
 `pins.json`, libc6-dev) is reported once, as shipped.
 
@@ -148,15 +148,15 @@ is complete.
 Debian binary package to its source package and source version, because
 OSV's Debian advisories are per source package (`libc6` is `glibc`,
 `mount` is `util-linux`); it comes from the `Packages` index of the pinned
-snapshots (see third_party/debian/README.md), and the
-test fails when a lock has a package with no row. When a Debian pin moves,
+snapshots (see @bedrock//third_party/debian/README.md), and the
+test fails when a set has a package with no row. When a Debian pin moves,
 regenerate it (the rows of the trixie sets were made this way, and the same
-rule reproduces all 137 existing rows of `debs.lock`):
+rule reproduces the 137 rows of the NFS image's packages):
 
 ```
 # the Packages indexes of trixie and trixie-updates (archive/debian) and trixie-security (archive/debian-security), concatenated:
 curl -fsSL https://snapshot.debian.org/archive/debian/<timestamp>/dists/trixie/main/binary-amd64/Packages.xz | xz -dc > Packages
-# for each name_version in debs.lock: take Package, Source (name and optional
+# for each name_version in locked_debs: take Package, Source (name and optional
 # "(version)") and Version; the source version is the "(version)" when given,
 # else the binary Version without a "+bN" binNMU suffix
 ```
@@ -174,8 +174,8 @@ The SBOM merges entries with the same purl, so it cannot say which pins are
 two copies of one library. `//tools/repo_shape` (`one_copy_of_each_library`,
 `docs/rules/style/one-copy-of-each-library.md`) reads the same inputs before
 they merge, with this directory's parsers: the modules `MODULE.bazel.lock`
-selects, `MODULE.bazel`'s archives and toolchain Debian packages,
-`debs.lock` and `pins.json`. `tools/repo_shape_libraries.txt` says which
+selects, `MODULE.bazel`'s archives, the toolchain's Debian packages and
+`pins.json`. `tools/repo_shape_libraries.txt` says which
 library each pin supplies and whether it is linked or outside, and
 `tools/repo_shape_one_copy.txt` lists the libraries that have a second linked
 copy today, each with the row or plan step that removes it.

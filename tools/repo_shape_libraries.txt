@@ -16,9 +16,6 @@
 #                  it: those supply no library, their row says `-`;
 #   toolchain      a runtime pin of tools/sbom/pins.json (toolchain_runtime);
 #   toolchain-deb  a Debian source package of tools/sbom/toolchain_files.txt;
-#   rootfs-deb     a Debian package (by source package) of
-#                  third_party/debian/debs.lock or of a trixie set's lock
-#                  (trixie_*.lock); one source is one version across them.
 # A provider that supplies several libraries (a tarball, or a source tree that
 # bundles another) has a row for each. `kind:*` covers every provider of that
 # kind that has no row of its own, with `-` for the library.
@@ -88,7 +85,7 @@ module:protobuf | protobuf | outside | a dependency of gloop and rules_python th
 module:pybind11_bazel | - | outside | build rules that no C++ product links
 module:rules_android | - | outside | build rules that no C++ product links
 module:rules_cc | - | outside | C++ build rules; its linked targets are empty
-module:rules_distroless | - | outside | build rules that fetch the Debian rootfs
+module:rules_distroless | - | outside | build rules with which bedrock fetches the Debian packages
 module:rules_go | - | outside | build rules that no C++ product links
 module:rules_java | - | outside | build rules that no C++ product links
 module:rules_jvm_external | - | outside | build rules that no C++ product links
@@ -119,9 +116,6 @@ repository:llvm-project | - | outside | the LLVM overlay (llvm_configure) laid o
 repository:llvm-raw | llvm-clang | linked | LLVM's source, built from the overlay with our libc++; Support links into a guest test; also its libc++ (built with -fsanitize=memory, with the tree's -fno-exceptions) and libc++abi (built with -fsanitize=memory and exceptions on, which it needs) for --config=msan only, never shipped, so no binary links two (third_party/libcxx_msan/README.md; russ, 2026-12-20, asked "May it keep libc++'s own settings (exceptions on) in the msan build?", chose "Yes, msan build only")
 repository:llvm_zlib | - | outside | an empty stub for the zlib-ng the LLVM overlay names; the llvm_library transition switches it off
 repository:llvm_zstd | - | outside | an empty stub for the zstd the LLVM overlay names; the llvm_library transition switches it off
-repository:linux_6_12_tarball | - | outside | the kernel of the 6.12 QEMU guest, built by Bazel, not linked
-repository:linux_6_18_tarball | - | outside | the kernel the UML guest boots, built by Bazel, not linked
-repository:linux_latest_tarball | - | outside | the kernel of the newest QEMU guest, built by Bazel, not linked
 repository:lkl_archive | - | outside | one directory of a kernel, whose C sources the proofs of tools/kernel_proof read as bitcode; no program links it
 repository:pandoc | - | outside | a host tool
 repository:pfm | - | outside | an empty stub for the libpfm the LLVM overlay names; the llvm_library transition switches it off
@@ -158,4 +152,3 @@ toolchain-deb:gmp | gmp | outside | libgmp10, loaded by the prebuilt crux-llvm
 # Guest userlands and host tools stay outside until linked or loaded (the
 # scope note of F115 in docs/plan/phases/25-style-convergence.md, which
 # paraphrases russ's "Linked/loaded only", 2026-10-24).
-rootfs-deb:* | - | outside | the Debian NFS rootfs is a guest userland

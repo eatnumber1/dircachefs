@@ -45,8 +45,7 @@ constexpr std::string_view kLibraryRows =
     "repository:tcl | zlib | linked | its own compat/zlib, bundled\n"
     "toolchain:llvm-project | c++-stdlib | linked | libc++ is static\n"
     "toolchain-deb:gcc-12 | c++-stdlib | outside | it runs clang\n"
-    "toolchain-deb:glibc | glibc | linked | the sysroot's libc.a\n"
-    "rootfs-deb:* | - | outside | a guest's userland\n";
+    "toolchain-deb:glibc | glibc | linked | the sysroot's libc.a\n";
 
 constexpr std::string_view kException =
     "zlib | module:zlib repository:tcl | F1 | Tcl compiles its own\n";
@@ -78,8 +77,7 @@ absl::btree_map<std::string, std::string> CleanFiles() {
        "libstdc++6\tgcc-12\t12.2.0-14\t12.2.0-14\n"
        "libc6\tglibc\t2.41-12\t2.41-12\ttrixie\n"
        "libc6-dev\tglibc\t2.41-12\t2.41-12\ttrixie\n"
-       "bash\tbash\t5.2.15-2\t5.2.15-2\n"
-       "bash\tbash\t5.2.37-2\t5.2.37-2\n"},
+       "bash\tbash\t5.2.15-2\t5.2.15-2\n"},
       {"tools/sbom/toolchain_files.txt",
        "# bedrock's\nlibstdc++6_12.2.0-14_amd64.deb 00\n"
        "libc6_2.41-12_amd64.deb 00\nlibc6-dev_2.41-12_amd64.deb 00\n"},
@@ -93,12 +91,6 @@ absl::btree_map<std::string, std::string> CleanFiles() {
       {"docs/plan/phases/25-x.md", "# 25.1a No\n\n## 25.160b A step (open)\n"},
       {"docs/plan/phases/old.txt", "## 25.9z A step of no page\n"},
   };
-  for (std::string_view lock :
-       {"debs", "trixie_guest", "trixie_host", "trixie_python",
-        "trixie_xfstests", "trixie_xfstests_build"}) {
-    files[absl::StrCat("third_party/debian/", lock, ".lock")] =
-        "bash_5.2.15-2_amd64.deb 00\n";
-  }
   return files;
 }
 
@@ -230,21 +222,10 @@ TEST(OneCopyOfEachLibrary, TakesAnOverlayAndAStubThatSupplyNothing) {
                             "a stub")));
 }
 
-TEST(OneCopyOfEachLibrary, RefusesTwoVersionsOfAGuestPackage) {
-  EXPECT_THAT(Found({{"third_party/debian/trixie_guest.lock",
-                      "bash_5.2.37-2_amd64.deb 00\n"}}),
-              ElementsAre(AllOf(StartsWith(
-                  "third_party/debian: has bash at 2 versions (5.2.15-2 in "
-                  "debs.lock, trixie_host.lock, trixie_python.lock, "
-                  "trixie_xfstests.lock, trixie_xfstests_build.lock; "
-                  "5.2.37-2 in trixie_guest.lock)"))));
-}
-
 TEST(OneCopyOfEachLibrary, RefusesPinsThatItCannotRead) {
   constexpr std::string_view kUnread = ": cannot be read: ";
   for (std::string_view path :
-       {"MODULE.bazel", "MODULE.bazel.lock", "tools/sbom/pins.json",
-        "third_party/debian/debs.lock"}) {
+       {"MODULE.bazel", "MODULE.bazel.lock", "tools/sbom/pins.json"}) {
     EXPECT_THAT(Found({{std::string(path), "f(name = \n"}}),
                 ElementsAre(StartsWith(absl::StrCat(path, kUnread))))
         << path;
@@ -308,8 +289,9 @@ TEST(OneCopyOfEachLibrary, RefusesAMalformedRowOfALibrary) {
             "has the row module:zlib | zlib twice"},
            {"module:zlib | zlib | outside | a good reason",
             "has the row module:zlib | zlib twice"},
-           {"rootfs-deb:* | - | outside | a good reason",
-            "has the row rootfs-deb:* | - twice"},
+           {"module:* | - | outside | a good reason\n"
+            "module:* | - | outside | a good reason",
+            "has the row module:* | - twice"},
            {"module:* | x | outside | a good reason",
             "has the row module:*, for many providers, with the library x"},
            {"frob:x | x | linked | a good reason",
@@ -348,8 +330,7 @@ TEST(OneCopyOfEachLibrary, WantsWhatIsShippedToBeLinked) {
               "module:sqlite3 | sqlite | linked | dcfs links it\n"
               "repository:tcl | tcl | linked | the Tcl fixture\n"
               "toolchain:llvm-project | c++-stdlib | linked | it is static\n"
-              "toolchain-deb:* | - | outside | they run clang\n"
-              "rootfs-deb:* | - | outside | a guest's userland\n"}}),
+              "toolchain-deb:* | - | outside | they run clang\n"}}),
       ElementsAre(HasSubstr("does not say that module:zlib is linked, but the "
                             "shipped binaries link it")));
 }

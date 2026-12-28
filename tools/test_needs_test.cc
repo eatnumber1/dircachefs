@@ -538,7 +538,7 @@ DeclaredRows(const absl::btree_map<std::string, GuestRule> &rules,
           "line ", row.line, ": ", row.label, ": unknown need ", row.need,
           "; fix: use a need of NeedVocabulary in "
           "tools/test_needs_vocabulary.cc, or add it there and a row in "
-          "test/qemu/need_kernel_config.txt"));
+          "@bedrock//test/qemu/need_kernel_config.txt"));
       continue;
     }
     if (!declared[row.label].emplace(row.need, &row).second) {
@@ -654,10 +654,11 @@ absl::btree_set<std::string> ProvidedNeeds(const std::string &text) {
 }
 
 // The problems of the rows of the UML guests (those with no QEMU target)
-// against what UML provides (`provides_text`, test/qemu/uml_provides.txt; an
-// ext guest, one booted with --time-travel=ext, also what
-// `ext_provides_text`, uml_ext_provides.txt, lists): a need it lacks is one
-// uml_runner refuses, and real_time one a time-travel guest lacks.
+// against what UML provides (`provides_text`,
+// @bedrock//test/qemu/uml_provides.txt; an ext guest, one booted with
+// --time-travel=ext, also what `ext_provides_text`, uml_ext_provides.txt,
+// lists): a need it lacks is one uml_runner refuses, and real_time one a
+// time-travel guest lacks.
 std::vector<std::string> UmlProblems(
     const absl::btree_map<std::string, GuestRule> &rules,
     const std::vector<NeedRow> &rows, const std::string &provides_text,
@@ -677,7 +678,7 @@ std::vector<std::string> UmlProblems(
     std::string why;
     std::string fix = "give the test a QEMU target (no time_travel)";
     if (!provided.contains(row.need)) {
-      why = "which UML does not provide (test/qemu/uml_provides.txt)";
+      why = "which UML does not provide (@bedrock//test/qemu/uml_provides.txt)";
       if (ext_provided.contains(row.need)) {
         fix =
             "give the target time_travel = \"ext\", which provides it "
@@ -1832,9 +1833,10 @@ TEST_F(FixtureTest, ATestWithOneCpuDoesNotDeclareSmp) {
 TEST_F(FixtureTest, AnUnknownNeedFails) {
   EXPECT_THAT(
       Check({Guest{}}, Quiet(), "//t:a_test | fast | x\n"),
-      ElementsAre("line 1: //t:a_test: unknown need fast; fix: use a need of "
-                  "NeedVocabulary in tools/test_needs_vocabulary.cc, or add it "
-                  "there and a row in test/qemu/need_kernel_config.txt"));
+      ElementsAre(
+          "line 1: //t:a_test: unknown need fast; fix: use a need of "
+          "NeedVocabulary in tools/test_needs_vocabulary.cc, or add it "
+          "there and a row in @bedrock//test/qemu/need_kernel_config.txt"));
 }
 
 TEST_F(FixtureTest, RowsOutOfOrderFail) {
@@ -1893,19 +1895,20 @@ std::vector<std::string> KernelConfigProblems(
   std::vector<std::string> problems;
   for (const auto &[need, settings] : *parsed) {
     if (!known.contains(need)) {
-      problems.push_back(
-          absl::StrCat(need,
-                       " is not a need; fix: delete its row from "
-                       "test/qemu/need_kernel_config.txt, or add it to "
-                       "NeedVocabulary in tools/test_needs_vocabulary.cc"));
+      problems.push_back(absl::StrCat(
+          need,
+          " is not a need; fix: delete its row from "
+          "@bedrock//test/qemu/need_kernel_config.txt, or add it to "
+          "NeedVocabulary in tools/test_needs_vocabulary.cc"));
     }
   }
   for (const std::string &need : known) {
     if (!parsed->contains(need)) {
-      problems.push_back(absl::StrCat(
-          need, " has no row; fix: add `", need,
-          " | options | source` to test/qemu/need_kernel_config.txt (its "
-          "header gives the form)"));
+      problems.push_back(
+          absl::StrCat(need, " has no row; fix: add `", need,
+                       " | options | source` to "
+                       "@bedrock//test/qemu/need_kernel_config.txt (its "
+                       "header gives the form)"));
     }
   }
   return problems;
@@ -2055,7 +2058,8 @@ TEST(UmlProvidesTest, ARowOfANeedUmlLacksIsAProblem) {
                     "# comment\nmodule_dm_delay | CONFIG_DM_DELAY=y\n"),
       ElementsAre(
           "line 2: //t:a_test_uml needs scsi, which UML does not provide "
-          "(test/qemu/uml_provides.txt), so uml_runner refuses to run it; "
+          "(@bedrock//test/qemu/uml_provides.txt), so uml_runner refuses to "
+          "run it; "
           "fix: give the test a QEMU target (no time_travel), or drop the "
           "row if the test does not need scsi"));
 }
@@ -2068,7 +2072,8 @@ TEST(UmlProvidesTest, AnExtOnlyNeedIsAProblemOffExtAndNoneOnExt) {
   std::string ext = "virtio_disk_names | vdX\n";
   std::string problem =
       "line 1: //t:a_test_uml needs virtio_disk_names, which UML does not "
-      "provide (test/qemu/uml_provides.txt), so uml_runner refuses to run "
+      "provide (@bedrock//test/qemu/uml_provides.txt), so uml_runner refuses "
+      "to run "
       "it; fix: give the target time_travel = \"ext\", which provides it "
       "(test/qemu/uml_ext_provides.txt), or drop the row if the test does "
       "not need virtio_disk_names";
@@ -2395,10 +2400,11 @@ TEST(KernelConfigTest, ACompleteTablePasses) {
 }
 
 TEST(KernelConfigTest, ANeedWithNoRowFails) {
-  EXPECT_THAT(KernelConfigProblems(kSmallTable, {"kvm", "module_xfs", "smp"}),
-              ElementsAre("smp has no row; fix: add `smp | options | source` "
-                          "to test/qemu/need_kernel_config.txt (its header "
-                          "gives the form)"));
+  EXPECT_THAT(
+      KernelConfigProblems(kSmallTable, {"kvm", "module_xfs", "smp"}),
+      ElementsAre("smp has no row; fix: add `smp | options | source` "
+                  "to @bedrock//test/qemu/need_kernel_config.txt (its header "
+                  "gives the form)"));
 }
 
 TEST(KernelConfigTest, ARowForAnUnknownNeedFails) {
@@ -2406,7 +2412,7 @@ TEST(KernelConfigTest, ARowForAnUnknownNeedFails) {
       KernelConfigProblems(absl::StrCat(kSmallTable, "zzz | CONFIG_A=y | s\n"),
                            SmallNeeds()),
       ElementsAre("zzz is not a need; fix: delete its row from "
-                  "test/qemu/need_kernel_config.txt, or add it to "
+                  "@bedrock//test/qemu/need_kernel_config.txt, or add it to "
                   "NeedVocabulary in tools/test_needs_vocabulary.cc"));
 }
 
@@ -2627,10 +2633,10 @@ TEST_F(RealTreeTest, TheNeedsFileMatchesTheTree) {
 }
 
 // The needs a kernel provides: those of the file of `need | why` rows that
-// qemu_kernel (third_party/linux/qemu_kernel.bzl) builds its configuration
-// from, which @bedrock//test/env:kernel_provides and the :kernel_NAME_provides
-// of the other kernels name next to them, so that a kernel and its needs change
-// together.
+// qemu_kernel (@bedrock//third_party/linux/qemu_kernel.bzl) builds its
+// configuration from, which @bedrock//test/env:kernel_provides and the
+// :kernel_NAME_provides of the other kernels name next to them, so that a
+// kernel and its needs change together.
 absl::btree_set<std::string> ProvidedBy(std::string_view file) {
   absl::btree_set<std::string> provided;
   absl::StatusOr<std::string> text = dcfs::ReadFileToString(file);

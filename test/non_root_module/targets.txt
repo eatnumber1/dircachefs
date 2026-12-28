@@ -13,6 +13,3 @@
 @dircachefs//third_party/debian:rootfs_pynfs
 # The memory sanitizer's libc++, whose BUILD file names a build setting.
 @dircachefs//third_party/libcxx_msan/...
-# The Debian packages of the guest and of the build's own tools.
-@dircachefs//third_party/debian:trixie_guest_tree
-@dircachefs//third_party/debian:trixie_test_tree

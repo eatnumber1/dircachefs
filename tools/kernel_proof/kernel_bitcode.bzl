@@ -9,7 +9,7 @@ the glue's definitions over the kernel's.
 """
 
 load("@bedrock//bedrock/proof:crux.bzl", "TARGETS")
-load("//third_party/linux:linux.bzl", "linux_kernel", "llvm_tools")
+load("@bedrock//third_party/linux:linux.bzl", "linux_kernel", "llvm_programs")
 load("//tools/parser_proof:linked_licences.bzl", "KERNEL_CODE")
 
 # Of the credential calls: the calls (kernel/), the capability rules
@@ -130,7 +130,7 @@ _TOOLCHAIN = [
     "KCFLAGS=" + _FLAGS,
 ]
 
-_LLVM_BINUTILS = llvm_tools([
+_LLVM_BINUTILS = llvm_programs([
     "llvm-ar",
     "llvm-nm",
     "llvm-objcopy",
@@ -205,7 +205,7 @@ def kernel_bitcode(
             "%s/dcfs_%s" % (glue_in, source): source
             for source in [glue + ".c", glue + ".h"] + glue_includes
         },
-        edits = edits + ([plant] if plant else []),
+        edits = ["%s=%s" % edit for edit in edits + ([plant] if plant else [])],
         # kbuild enters the directories of arch/lkl twice for these targets: two
         # jobs then compile one file at once, and the later one finds its files
         # gone ("fixdep: error opening file"). It is 10 s of work.
