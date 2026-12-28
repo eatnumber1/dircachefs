@@ -9769,6 +9769,7 @@ qemu_cc_test(
         "@absl//absl/strings",
         "@bedrock//bedrock:backing_syscalls",
         "@bedrock//bedrock:syscalls",
+        "@bedrock//bedrock:syscalls_process",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "@bedrock//test/qemu:guest",
         "@googletest//:gtest_main",
