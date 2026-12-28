@@ -36,7 +36,7 @@ stateful or concurrent component with the model and trace spec that cover it,
 or a `gap:` line with the reason it has none. A component missing from it is
 a gap nobody can see, a gap line for a component that now has both is
 reported (the list only shrinks), and a registry of no component is no answer
-([fail-no-answer](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/fail-no-answer.md)). A model written for
+([fail-no-answer](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/fail-no-answer.md)). A model written for
 a component with a `gap:` line goes into its row in the same change, and the
 `gap:` line comes off. A row says the model and trace files exist and fit (the
 trace spec's `EXTENDS` line names the model), not that the code emits the

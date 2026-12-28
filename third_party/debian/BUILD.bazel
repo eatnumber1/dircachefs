@@ -630,7 +630,7 @@ cc_library(
         "@absl//absl/strings",
         "@bedrock//bedrock:status",
         "@bedrock//bedrock:subprocess",
-        "@groundrules//weakens:process_runner",
+        "@bedrock//weakens:process_runner",
     ],
 )
 

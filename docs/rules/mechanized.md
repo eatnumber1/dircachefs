@@ -5,9 +5,9 @@
 
 | Rule | Check |
 |---|---|
-| [No pkill of yourself](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/agents/no-pkill-self.md) | `//tools/agents:bash_guard_test` |
-| [No polling loops](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/agents/no-polling-loops.md) | `repo_shape:waiting_loops`, `//tools:banned_symbols_test`, `//tools/agents:bash_guard_test` |
-| [No sed in place](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/agents/no-sed-in-place.md) | `//tools/agents:bash_guard_test` |
+| [No pkill of yourself](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/agents/no-pkill-self.md) | `//tools/agents:bash_guard_test` |
+| [No polling loops](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/agents/no-polling-loops.md) | `groundrules:waiting_loops`, `//tools:banned_symbols_test`, `//tools/agents:bash_guard_test` |
+| [No sed in place](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/agents/no-sed-in-place.md) | `//tools/agents:bash_guard_test` |
 | [A guest has four virtio devices](/docs/rules/design/design-virtio-device-limit.md) | `//test/qemu:refusals_test_device_limit`, `//test/qemu:refusals_test_devices` |
 | [What depends on the file system stands in one place](/docs/rules/design/filesystem-choices-in-one-place.md) | `repo_shape:filesystem_choices` |
 | [Braced Initializer List Format](/docs/rules/google/cpp-braced-initializer-list-format.md) | `//tools:format_test` |
@@ -22,66 +22,70 @@
 | [Spaces vs. Tabs](/docs/rules/google/cpp-spaces-vs-tabs.md) | `//tools:format_test` |
 | [Template Parameter Names](/docs/rules/google/cpp-template-parameter-names.md) | `//tools:style_checks_test` |
 | [Type Names](/docs/rules/google/cpp-type-names.md) | `//tools:style_checks_test` |
-| [From a header under the LGPL, only what its licence leaves unrestricted](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/licenses/lgpl-header-layouts.md) | `//tools/licence_use:tree_test` |
-| [SPDX licenses](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/licenses/spdx-licenses.md) | `repo_shape:spdx_licenses` |
+| [From a header under the LGPL, only what its licence leaves unrestricted](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/licenses/lgpl-header-layouts.md) | `//tools/licence_use:tree_test` |
+| [SPDX licenses](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/licenses/spdx-licenses.md) | `groundrules:spdx_licenses` |
 | [A broken main](/docs/rules/process/broken-main-blocks-merges.md) | `//tools:history_gate_test` |
-| [Coverage baseline](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/coverage-baseline.md) | `//tools:coverage_gate_test`, `//tools:gated_files_test`, `//tools:history_gate_test` |
-| [Kill only your own processes](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/kill-only-your-own.md) | `//tools/agents:bash_guard_test` |
-| [The main checkout](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/main-checkout-never-dirty.md) | `//tools:githooks_test` |
-| [Name the stash you drop](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/name-the-stash.md) | `//tools/agents:bash_guard_test` |
+| [Coverage baseline](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/coverage-baseline.md) | `//tools:coverage_gate_test`, `//tools:gated_files_test`, `//tools:history_gate_test` |
+| [Kill only your own processes](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/kill-only-your-own.md) | `//tools/agents:bash_guard_test` |
+| [The main checkout](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/main-checkout-never-dirty.md) | `//tools:githooks_test` |
+| [Name the stash you drop](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/name-the-stash.md) | `//tools/agents:bash_guard_test` |
 | [No bazel run fast](/docs/rules/process/no-bazel-run-fast.md) | `//tools/agents:bash_guard_test` |
-| [No commit without its hook](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/no-commit-no-verify.md) | `//tools/agents:bash_guard_test` |
-| [No direct test run](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/no-direct-test-run.md) | `//tools/agents:bash_guard_test` |
-| [No pipe bazel](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/no-pipe-bazel.md) | `//tools/agents:bash_guard_test` |
-| [No reset hard dirty](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/no-reset-hard-dirty.md) | `//tools/agents:bash_guard_test` |
-| [Abseil logging, nothing on top](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/abseil-logging.md) | `repo_shape:debug_logging` |
-| [Abseil container algorithms](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/absl-container-algorithms.md) | `style_matcher:iterator_pair_algorithm` |
-| [ADL hooks are hidden friends](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/adl-hooks-hidden-friends.md) | `style_matcher:adl_hook_not_hidden` |
-| [ASCII only](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/ascii-only.md) | `repo_shape:ascii_only` |
-| [Banned libc string functions](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/banned-libc-strings.md) | `style_matcher:banned_libc` |
-| [Banned std names](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/banned-std-names.md) | `style_matcher:banned_std` |
+| [No commit without its hook](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/no-commit-no-verify.md) | `//tools/agents:bash_guard_test` |
+| [No direct test run](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/no-direct-test-run.md) | `//tools/agents:bash_guard_test` |
+| [No pipe bazel](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/no-pipe-bazel.md) | `//tools/agents:bash_guard_test` |
+| [No reset hard dirty](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/no-reset-hard-dirty.md) | `//tools/agents:bash_guard_test` |
+| [Abseil logging, nothing on top](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/abseil-logging.md) | `groundrules:debug_logging` |
+| [Abseil container algorithms](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/absl-container-algorithms.md) | `style_matcher:iterator_pair_algorithm` |
+| [ADL hooks are hidden friends](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/adl-hooks-hidden-friends.md) | `style_matcher:adl_hook_not_hidden` |
+| [ASCII only](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/ascii-only.md) | `groundrules:ascii_only` |
+| [Banned libc string functions](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/banned-libc-strings.md) | `style_matcher:banned_libc` |
+| [Banned std names](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/banned-std-names.md) | `style_matcher:banned_std` |
+| [Bazel style](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/bazel-style.md) | `groundrules:long_lines`, `groundrules:repository_rules_reproducible` |
 | [Carried third-party code](/docs/rules/style/carried-third-party.md) | `repo_shape:carried_copies` |
+| [Cite this repository by symbol, not by line](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/cite-by-symbol.md) | `groundrules:repo_line_citations` |
 | [Context first](/docs/rules/style/context-first.md) | `style_matcher:context_not_first` |
 | [A disabled check is a documented limitation](/docs/rules/style/disabled-checks-listed.md) | `repo_shape:disabled_checks_listed` |
-| [Do the thing, handle the failure, go on](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/do-thing-handle-return.md) | `style_matcher:happy_path_nested`, `style_matcher:status_uninitialized`, `//tools:style_checks_test` |
-| [Enums are enum class](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/enum-class.md) | `//tools:style_checks_test` |
+| [Do the thing, handle the failure, go on](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/do-thing-handle-return.md) | `style_matcher:happy_path_nested`, `style_matcher:status_uninitialized`, `//tools:style_checks_test` |
+| [Enums are enum class](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/enum-class.md) | `//tools:style_checks_test` |
 | [Switches over our enums are exhaustive; the rest have a default](/docs/rules/style/exhaustive-switches.md) | `style_matcher:switch_exhaustive` |
 | [Existing retry loops](/docs/rules/style/existing-retry-loops.md) | `repo_shape:waiting_loops` |
-| [A failure that can happen is handled](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/failure-handled.md) | `//tools:style_checks_test`, `style_matcher:failure_dropped` |
-| [absl::FixedArray for a buffer sized once](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/fixed-arrays.md) | `repo_shape:fixed_arrays` |
-| [Flags are defined only in main](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/flags-in-main-only.md) | `//tools:style_checks_test`, `style_matcher:flags_outside_main`, `repo_shape:library_defines_main`, `//tools:repo_shape_test` |
+| [A failure that can happen is handled](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/failure-handled.md) | `//tools:style_checks_test`, `style_matcher:failure_dropped` |
+| [absl::FixedArray for a buffer sized once](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/fixed-arrays.md) | `groundrules:fixed_arrays` |
+| [Flags are defined only in main](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/flags-in-main-only.md) | `//tools:style_checks_test`, `style_matcher:flags_outside_main`, `repo_shape:library_defines_main`, `//tools:repo_shape_test` |
 | [A cache database is locked through InstanceLock](/docs/rules/style/flock-gate.md) | `//tools:flock_users_test` |
 | [Formatting is enforced and is Google's](/docs/rules/style/formatting-enforced.md) | `//tools:format_test` |
-| [Function shape, the checks](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/function-shape-mechanized.md) | `style_matcher:happy_path_nested`, `style_matcher:status_uninitialized`, `//dcfs/testonly:sql_simple_test` |
+| [Function shape, the checks](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/function-shape-mechanized.md) | `style_matcher:happy_path_nested`, `style_matcher:status_uninitialized`, `//dcfs/testonly:sql_simple_test` |
 | [Every guest script is used](/docs/rules/style/guest-scripts-used.md) | `repo_shape:guest_scripts_used` |
-| [Which hash table, and no kept address of a moving element](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/hash-table-choice.md) | `style_matcher:kept_element_address`, `repo_shape:node_hash_without_reason` |
-| [Include blocks](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/include-blocks.md) | `//tools:format_test` |
+| [Which hash table, and no kept address of a moving element](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/hash-table-choice.md) | `style_matcher:kept_element_address`, `groundrules:node_hash_without_reason` |
+| [Include blocks](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/include-blocks.md) | `//tools:format_test` |
 | [How to cite the kernel](/docs/rules/style/kernel-citation-form.md) | `repo_shape:kernel_citation_form`, `repo_shape:kernel_fact_pins`, `//tools:kernel_pins_test` |
-| [Locals are non-const by default](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/locals-non-const.md) | `style_matcher:const_local_value` |
-| [Never lower the coverage baseline](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/never-lower-coverage.md) | `//tools/diff_coverage:diff_coverage_test`, `//tools:coverage_gate_test`, `//tools:gated_files_test`, `//tools:history_gate_test` |
+| [Locals are non-const by default](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/locals-non-const.md) | `style_matcher:const_local_value` |
+| [Macros are discouraged](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/macros-discouraged.md) | `//tools:style_checks_test` |
+| [Never lower the coverage baseline](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/never-lower-coverage.md) | `//tools/diff_coverage:diff_coverage_test`, `//tools:coverage_gate_test`, `//tools:gated_files_test`, `//tools:history_gate_test` |
 | [A new guest script is thin glue](/docs/rules/style/new-guest-script-thin-glue.md) | `repo_shape:guest_shell_lines`, `repo_shape:new_guest_script_thin_glue` |
 | [No binary blobs](/docs/rules/style/no-binary-blobs.md) | `repo_shape:approved_binaries` |
 | [No blocking call in a coroutine](/docs/rules/style/no-blocking-in-coroutines.md) | `style_matcher:blocking_in_coroutine` |
-| [No char * for strings](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/no-char-pointer-strings.md) | `style_matcher:char_pointer_string` |
-| [No intentional crashes, the checks](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/no-crashes-mechanized.md) | `//tools:banned_symbols_test`, `style_matcher:check_in_production` |
-| [No first person in reference docs](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/no-first-person-in-reference-docs.md) | `repo_shape:first_person_in_docs` |
-| [No function pointers for callables](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/no-function-pointers.md) | `style_matcher:function_pointer` |
-| [No intentional crashes](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/no-intentional-crashes.md) | `//tools:banned_symbols_test`, `style_matcher:check_in_production`, `style_matcher:exit_after_failed_restore` |
-| [No raw syscalls](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/no-raw-syscalls.md) | `//tools:style_checks_test` |
-| [No test peers](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/no-test-peers.md) | `style_matcher:friend_of_testonly`, `repo_shape:no_testonly_friends` |
-| [Where \[\[nodiscard\]\] goes](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/nodiscard.md) | `repo_shape:nodiscard_on_status` |
+| [No char * for strings](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/no-char-pointer-strings.md) | `style_matcher:char_pointer_string` |
+| [No intentional crashes, the checks](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/no-crashes-mechanized.md) | `//tools:banned_symbols_test`, `style_matcher:check_in_production` |
+| [No first person in reference docs](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/no-first-person-in-reference-docs.md) | `groundrules:first_person_in_docs` |
+| [No function pointers for callables](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/no-function-pointers.md) | `style_matcher:function_pointer` |
+| [No intentional crashes](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/no-intentional-crashes.md) | `//tools:banned_symbols_test`, `style_matcher:check_in_production`, `style_matcher:exit_after_failed_restore` |
+| [No raw syscalls](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/no-raw-syscalls.md) | `//tools:style_checks_test` |
+| [No retry loops](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/no-retry-loops.md) | `groundrules:waiting_loops` |
+| [No test peers](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/no-test-peers.md) | `style_matcher:friend_of_testonly`, `repo_shape:no_testonly_friends` |
+| [Where \[\[nodiscard\]\] goes](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/nodiscard.md) | `groundrules:nodiscard_on_status` |
 | [One coroutine library](/docs/rules/style/one-coroutine-library.md) | `style_matcher:coroutine_promise` |
-| [Optional read-only arguments](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/optional-ref-arguments.md) | `style_matcher:optional_ref_argument` |
-| [Every pointer says whether it may be null](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/pointer-nullability.md) | `style_matcher:pointer_without_nullability` |
-| [A POSIX macro comes from its C header](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/posix-macro-includes.md) | `//tools:style_checks_test` |
-| [Program output is absl::PrintF](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/program-output.md) | `style_matcher:program_output` |
+| [Optional read-only arguments](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/optional-ref-arguments.md) | `style_matcher:optional_ref_argument` |
+| [Every pointer says whether it may be null](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/pointer-nullability.md) | `style_matcher:pointer_without_nullability` |
+| [A POSIX macro comes from its C header](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/posix-macro-includes.md) | `//tools:style_checks_test` |
+| [Program output is absl::PrintF](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/program-output.md) | `style_matcher:program_output` |
 | [References in coroutines](/docs/rules/style/references-in-coroutines.md) | `style_matcher:coroutine_reference` |
-| [A span of a pointer and a count comes from SpanOf](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/span-of-factory.md) | `repo_shape:unsafe_buffer_pragma` |
+| [A span of a pointer and a count comes from SpanOf](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/span-of-factory.md) | `groundrules:unsafe_buffer_pragma` |
 | [Status is the only error channel](/docs/rules/style/status-only-error-channel.md) | `repo_shape:errno_outside_wrappers` |
-| [Build a status with StatusBuilder](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/statusbuilder.md) | `style_matcher:status_without_builder` |
-| [std::string_view and std::optional](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/std-optional-string-view.md) | `repo_shape:absl_std_aliases` |
+| [Build a status with StatusBuilder](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/statusbuilder.md) | `style_matcher:status_without_builder` |
+| [std::string_view and std::optional](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/std-optional-string-view.md) | `groundrules:absl_std_aliases` |
 | [Structural style rules are checked by LLVM](/docs/rules/style/structural-style-checks.md) | `//tools:style_checks_test`, `repo_shape:style_findings_last` |
-| [Suite-wide test state](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/suite-wide-test-state.md) | `style_matcher:static_new_state` |
-| [A warning is suppressed at the narrowest scope that works](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/suppress-narrowly.md) | `repo_shape:warning_suppressions` |
+| [Suite-wide test state](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/suite-wide-test-state.md) | `style_matcher:static_new_state` |
+| [A warning is suppressed at the narrowest scope that works](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/suppress-narrowly.md) | `groundrules:warning_suppressions` |
 | [Helpers do not live in syscalls](/docs/rules/style/syscall-helpers-not-in-syscalls.md) | `style_matcher:syscalls_helper` |
 | [dcfs names are not qualified inside dcfs](/docs/rules/style/unqualified-dcfs-names.md) | `style_matcher:dcfs_qualified_inside_dcfs` |

@@ -121,7 +121,7 @@ detection in its foundational paper.
   - *Bazel Hermeticity*: Standalone repo provides CMake only; no `BUILD.bazel`
     files. Building it in Bazel would require custom rules and exposing LLVM
     headers/libraries.
-  - *One Copy Rule ([F115](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/one-copy-of-each-library.md))*: If
+  - *One Copy Rule ([F115](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/one-copy-of-each-library.md))*: If
     built using an external LLVM source or bundled Eigen, it violates F115.
 - **In-Tree LLVM (`llvm-ir2vec`)**:
   - *Dependencies*: Standard LLVM runtime dependencies (glibc sysroot, zlib,
@@ -356,7 +356,7 @@ finding duplicate or near-duplicate C++ functions in dcfs. `llvm-sim` is already
 included in dcfs's pinned LLVM 22 toolchain, operates natively on LLVM IR
 instruction sequences via suffix trees, is deterministic by construction without
 floating-point math or neural network weights, and complies with rule
-[F115](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/one-copy-of-each-library.md) (zero new libraries). By
+[F115](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/one-copy-of-each-library.md) (zero new libraries). By
 contrast, Inst2Vec and ProGraML are dead artifacts whose frontend parsers break
 under LLVM 22's opaque pointers and whose runtimes (TensorFlow 1.7, PyTorch/DGL)
 violate F115. While IR2Vec is present in-tree in LLVM 22 (`llvm-ir2vec`,

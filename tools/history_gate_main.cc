@@ -36,7 +36,7 @@
 //     expected value carries a `Weakens: REASON` trailer, and no `Weakens:`
 //     entry gives a reason that waives a lost test to a label that does not
 //     come first, or gives it in a wrong form (weakens_waiver.h of
-//     groundrules): it waives nothing;
+//     bedrock): it waives nothing;
 //   - //tools:grows_tool: a commit that adds a row to a list that only shrinks
 //     (a `# shrink-only:` line in its header), or raises a count in one,
 //     carries a `Grows: PATH REASON` trailer naming it (tools/grows.h).

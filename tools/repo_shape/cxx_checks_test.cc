@@ -444,6 +444,33 @@ TEST(NoTestOnlyComments, PassesOverTestsAndTools) {
   }
 }
 
+// step_numbers_in_comments, long_comment_blocks and unseeded_random refuse
+// these, but for the exceptions in their lists, which the shared checks do not
+// read.
+TEST(SharedSourceChecks, LeavesOutWhatOurChecksWithListsRefuse) {
+  std::string long_block = R"cc(int a;
+                                // One line,
+                                // two lines,
+                                // three lines,
+                                // four lines,
+                                // five lines,
+                                // six lines,
+                                // seven lines,
+                                // eight lines,
+                                // nine lines,
+                                // ten lines
+                                // and eleven.
+                                int b;
+  )cc";
+  for (const std::string &text :
+       {std::string("// What step 25.3 adds.\n"),
+        std::string("int a = getrandom(b, 1, 0);\n"), long_block}) {
+    EXPECT_THAT(TextsOfRealRules(SharedSourceChecks(With("dcfs/a.cc", text))),
+                IsEmpty())
+        << text;
+  }
+}
+
 TEST(SharedSourceChecks, ReadsTheProductAndTheTools) {
   for (std::string_view path :
        {"dcfs/a.cc", "dcfs/a.h", "tools/a.cc", "tools/b/a.h", "tools/a.c"}) {

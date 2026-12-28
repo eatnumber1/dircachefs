@@ -163,6 +163,7 @@ Standing preferences russ gave in conversation, collected here from notes (2026-
 ## Repository-changing tools (russ, 2026-10-24)
 
 <!-- rules: repository-tools -->
+<!-- rules: move-the-pin -->
 
 ## Questions for russ, and rulings (russ, 2026-10-17)
 

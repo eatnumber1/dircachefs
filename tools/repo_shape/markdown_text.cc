@@ -237,7 +237,7 @@ std::vector<MarkdownLink> MarkdownLinks(std::string_view text) {
 std::optional<std::string> LinkedPath(std::string_view from,
                                       std::string_view target) {
   static const absl::NoDestructor<RE2> kSharedRule(
-      "https://github[.]com/eatnumber1/groundrules/blob/[^/]+(/docs/rules/.*)");
+      "https://github[.]com/eatnumber1/bedrock/blob/[^/]+(/docs/rules/.*)");
   RE2::FullMatch(target, *kSharedRule, &target);
   static const absl::NoDestructor<RE2> kElsewhere("^(?:#|[a-z][a-z0-9+.-]*:)");
   if (RE2::PartialMatch(target, *kElsewhere)) return std::nullopt;

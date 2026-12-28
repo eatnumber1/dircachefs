@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-load("@groundrules//groundrules:defs.bzl", "agents_page")
+load("@bedrock//groundrules:defs.bzl", "agents_page")
 load("//tools:tree_files.bzl", "tree_files")
 
 tree_files()
@@ -103,8 +103,6 @@ filegroup(
 #   tools/bazel build //:agents && install -m 644 bazel-bin/agents.md AGENTS.md
 agents_page(
     name = "agents",
-    # groundrules's in MODULE.bazel.
-    commit = "23e2a3f15684bb3bcbd9c54142f843dda9f441ae",
     page = "AGENTS.md",
     rules = glob(
         ["docs/rules/*/*.md"],

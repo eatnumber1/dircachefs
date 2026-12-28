@@ -81,7 +81,7 @@ cc_binary(
         "@bedrock//bedrock:subprocess",
         "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock/testonly:files",
-        "@groundrules//weakens:process_runner",
+        "@bedrock//weakens:process_runner",
     ],
 )
 
@@ -210,10 +210,10 @@ cc_test(
         "@absl//absl/strings",
         "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock/testonly:files",
+        "@bedrock//weakens:command_runner",
+        "@bedrock//weakens:process_runner",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
-        "@groundrules//weakens:command_runner",
-        "@groundrules//weakens:process_runner",
     ],
 )
 
