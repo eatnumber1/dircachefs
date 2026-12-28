@@ -104,7 +104,9 @@ them, and proves that they do what the program's own calls would.
 `fallocate` and `copy_file_range`, on the same releases. The stand-ins say which
 calls are refused, what the file system is asked for, how many bytes are copied
 from where to where, and whether they are shared. `harness_space_calls.cc` says
-what is proved, and `spaces.bzl` has the runs.
+what is proved, and `spaces.bzl` has the runs. `harness_space_change.cc` in
+`tools/parser_proof/proof_only` runs dcfs's own `FallocateFd` and
+`CopyFileRangeFd` on them, and proves the same of these.
 
 ## How the kernel's code is read
 
