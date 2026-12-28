@@ -50,6 +50,8 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "ident_test": "small",  # 14,361
     "ident_relink_test": "small",  # 9,922
     "interrupt_reach_PD_commit_test": "small",  # 215
+    "kept_listing_reach_dropped_test": "small",
+    "kept_listing_reach_kept_test": "small",
     "known_bug_atime_fill_while_held_test": "small",  # not yet measured
     "known_bug_atime_held_fill_no_touch_test": "small",  # 5,400
     "known_bug_atime_open_keeps_attrs_test": "small",  # 906
@@ -132,6 +134,9 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "known_bug_gone_rows_link_not_counted_test": "small",
     "known_bug_gone_rows_no_count_off_test": "small",
     "known_bug_gone_rows_no_retry_test": "small",
+    "known_bug_kept_listing_change_keeps_part_test": "default",
+    "known_bug_kept_listing_error_keeps_test": "small",
+    "known_bug_kept_listing_move_keeps_test": "small",
     "known_bug_names_below_count_ignored_test": "small",
     "known_bug_names_below_file_unmarked_test": "small",
     "known_bug_names_below_files_alone_test": "small",
