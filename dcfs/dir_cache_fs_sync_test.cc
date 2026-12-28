@@ -408,6 +408,22 @@ TEST_F(FullCacheTest, WithNoatimeTheMarkStays) {
   EXPECT_EQ(Release(f_, fh).error, 0);
 }
 
+// On NFS dcfs moves no access time either, but the server does: a read makes
+// what the cache has wrong, so the next start is told.
+// No proof, and none was tried: what is looked at is a database that refuses
+// writes and the mark, a file beside it.
+TEST_F(FullCacheTest, WhereTheServerMovesTheAtimeTheMarkGoes) {
+  ASSERT_NO_FATAL_FAILURE(StartWithMark());
+  ctx_.atime = AtimePolicy::kNever;
+  ctx_.filesystem.mount_flags_rule_atime = false;
+  ASSERT_NO_FATAL_FAILURE(RefuseWrites(true));
+  auto [open, fh] = Open(f_, O_RDONLY);
+  ASSERT_EQ(open.error, 0);
+  EXPECT_FALSE(MarkIsThere());
+  EXPECT_TRUE(OnlyUnmarked(f_));
+  EXPECT_EQ(Release(f_, fh).error, 0);
+}
+
 // The mark cannot be removed durably: the open fails as it did, and the next
 // one, when it can be, does not.
 TEST_F(FullCacheTest, WithTheMarkNotDurablyGoneTheOpenFails) {
