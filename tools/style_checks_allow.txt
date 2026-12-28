@@ -181,7 +181,6 @@ dcfs/dir_cache_fs.cc|NoteBestEffort|pointer_without_nullability|1
 dcfs/dir_cache_fs.cc|NoteXattrRace|pointer_without_nullability|1
 dcfs/dir_cache_fs.h|<file scope>|optional_ref_argument|1
 dcfs/dir_cache_fs_boundary_test.cc|TEST_F|const_local_value|5
-dcfs/dir_cache_fs_boundary_test.cc|TEST_F|cppcoreguidelines-avoid-magic-numbers|2
 dcfs/dir_cache_fs_failed_restore_test.cc|RecoveryDone|failure_dropped|1
 dcfs/dir_cache_fs_failed_restore_test.cc|Serve|failure_dropped|1
 dcfs/dir_cache_fs_invariants_test.cc|TEST_F|const_local_value|25
@@ -200,13 +199,10 @@ dcfs/dir_cache_fs_listing_test.cc|WarmListingSteps|pointer_without_nullability|1
 dcfs/dir_cache_fs_open_test.cc|LimitThatLeaves|raw_fd_access|1
 dcfs/dir_cache_fs_open_test.cc|TEST_F|char_pointer_string|2
 dcfs/dir_cache_fs_open_test.cc|TEST_F|const_local_value|17
-dcfs/dir_cache_fs_open_test.cc|TEST_F|cppcoreguidelines-avoid-magic-numbers|13
 dcfs/dir_cache_fs_open_test.cc|TEST_F|failure_dropped|3
 dcfs/dir_cache_fs_open_test.cc|TEST_F|raw_fd_access|2
 dcfs/dir_cache_fs_open_test.cc|TEST_F|readability-isolate-declaration|1
 dcfs/dir_cache_fs_privileges_test.cc|TEST_F|const_local_value|11
-dcfs/dir_cache_fs_privileges_test.cc|TEST_F|cppcoreguidelines-avoid-magic-numbers|113
-dcfs/dir_cache_fs_privileges_test.cc|ThreadGroups|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/dir_cache_fs_relink_test.cc|TEST_F|pointer_without_nullability|1
 dcfs/dir_cache_fs_restart_test.cc|Reread|failure_dropped|4
 dcfs/dir_cache_fs_slope_test.cc|<file scope>|char_pointer_string|1
@@ -244,7 +240,6 @@ dcfs/dir_cache_fs_sweep_test.cc|TEST|cppcoreguidelines-avoid-magic-numbers|3
 dcfs/dir_cache_fs_sweep_test.cc|TestBody|misc-override-with-different-visibility|1
 dcfs/dir_cache_fs_sync_test.cc|TEST_F|capturing_mutating_lambda|1
 dcfs/dir_cache_fs_test.cc|<file scope>|const_local_value|1
-dcfs/dir_cache_fs_test.cc|<file scope>|cppcoreguidelines-avoid-magic-numbers|3
 dcfs/dir_cache_fs_test.cc|<file scope>|pointer_without_nullability|1
 dcfs/dir_cache_fs_test.cc|INSTANTIATE_TEST_SUITE_P|modernize-type-traits|1
 dcfs/dir_cache_fs_test.cc|LiveSession|pointer_without_nullability|1
@@ -252,13 +247,11 @@ dcfs/dir_cache_fs_test.cc|TEST_F|bugprone-unchecked-optional-access|4
 dcfs/dir_cache_fs_test.cc|TEST_F|capturing_mutating_lambda|6
 dcfs/dir_cache_fs_test.cc|TEST_F|concurrency-mt-unsafe|1
 dcfs/dir_cache_fs_test.cc|TEST_F|const_local_value|26
-dcfs/dir_cache_fs_test.cc|TEST_F|cppcoreguidelines-avoid-magic-numbers|5
 dcfs/dir_cache_fs_test.cc|TEST_F|readability-isolate-declaration|2
 dcfs/dir_cache_fs_test.cc|TEST_P|const_local_value|1
 dcfs/dir_cache_fs_test.cc|TEST_P|misc-override-with-different-visibility|1
 dcfs/dir_cache_fs_test.cc|TEST_P|readability-isolate-declaration|1
 dcfs/dir_cache_fs_times_test.cc|TEST_F|const_local_value|23
-dcfs/dir_cache_fs_times_test.cc|TEST_F|cppcoreguidelines-avoid-magic-numbers|26
 dcfs/dir_cache_fs_times_test.cc|TEST_F|failure_dropped|1
 dcfs/dir_cache_fs_times_test.cc|TEST_F|status_without_builder|1
 dcfs/dir_cache_fs_xattr_test.cc|TEST_F|status_dropped|1
@@ -391,7 +384,6 @@ dcfs/testonly/dir_cache_fs_test_fixture.cc|ErrnoOf|failure_dropped|1
 dcfs/testonly/dir_cache_fs_test_fixture.cc|FailCommitsFromTheNextStatx|pointer_without_nullability|1
 dcfs/testonly/dir_cache_fs_test_fixture.cc|InodeRows|const_local_value|1
 dcfs/testonly/dir_cache_fs_test_fixture.cc|InodeRows|status_without_builder|1
-dcfs/testonly/dir_cache_fs_test_fixture.cc|LongName|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/testonly/dir_cache_fs_test_fixture.cc|ReadWholeFile|failure_dropped|1
 dcfs/testonly/dir_cache_fs_test_fixture.cc|SetTimes|const_local_value|1
 dcfs/testonly/dir_cache_fs_test_fixture.h|<file scope>|pointer_without_nullability|7

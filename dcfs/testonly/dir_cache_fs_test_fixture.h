@@ -155,6 +155,9 @@ inline constexpr mode_t kDirMode = 0755;
 inline constexpr mode_t kFileMode = 0644;
 inline constexpr mode_t kTmpfileMode = 0640;
 
+// Read and write for all, no execute.
+inline constexpr mode_t kRw = 0666;
+
 // The last schema whose caches this build does not keep.
 inline constexpr int kTooOld = OldestKept(kSchemaVersion, kSchemaSteps) - 1;
 
