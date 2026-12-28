@@ -314,10 +314,14 @@ absl::StatusOr<std::optional<NamedIn>> PresentName(Context &, InodeId id) {
                  .name = std::string(1, kTexts[level])};
 }
 
-// What the cache knows of names after it is any (AnyWayUp).
-void AskForLostNames(Context &, InodeId id) {
+// What the cache knows of names after it is any (AnyWayUp). It fails if a
+// signal ends the program that waits.
+absl::Status AskForLostNames(Context &, InodeId id) {
   Check(LevelOrRoot(id) == g_identities.lowest, "lost-names-of-another");
   g_identities.asked_for_lost_names = true;
+  if (!Either("caller-killed")) return absl::OkStatus();
+  g_identities.caller_killed = true;
+  return ErrnoToStatus(EINTR, "");
 }
 
 // The row goes, and what the database knows by it.

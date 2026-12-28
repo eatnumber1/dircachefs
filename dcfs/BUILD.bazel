@@ -4309,6 +4309,7 @@ cc_library(
       ":unmapped_mount",
       ":xfs_generation",
       "@fusewire//fusewire:fuse_wire",
+      "@fusewire//fusewire:interrupts",
       "@fusewire//fusewire:proc_dir",
       ":hidden_files",
       ":hidden_names",

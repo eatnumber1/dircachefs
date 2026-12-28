@@ -2976,6 +2976,11 @@ the act: `known_bugs/interrupt_ignored` (interruption points that never see the
 arrival, `Sees <- SeesNothing`) violates it. Each override is defined in its
 known bug's module.
 
+`InterruptActedOn` does not hold of an open on NFS that asks for the names that
+the cache lost (`AskForLostNames`, row F3219): it acts on a signal that ends the
+program, and on no other, as it must find the name. The model has one kind of
+signal.
+
 **Trace validation.** The code sees an interrupt only at an interruption
 point, and acts there. The recorder writes the act as the `interrupt` line
 (`T_Interrupt`: the arrival and the act, two model steps with nothing

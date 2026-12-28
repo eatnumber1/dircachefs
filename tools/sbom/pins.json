@@ -9,10 +9,10 @@
       "osv": "no-records"
     },
     "fusewire": {
-      "version": "4d64dd520fb1f05083c7ab03d552d03d165cb011",
+      "version": "2f06fab1d39a764ba66af8ca875ebb872dd82f1f",
       "repo": "https://github.com/eatnumber1/fusewire",
       "tag": "",
-      "commit": "4d64dd520fb1f05083c7ab03d552d03d165cb011",
+      "commit": "2f06fab1d39a764ba66af8ca875ebb872dd82f1f",
       "osv": "no-records"
     },
     "abseil-cpp": {"version": "20260817.0", "repo": "https://github.com/abseil/abseil-cpp", "tag": "20260817.0", "commit": "2065f4ded0558c6f89fee67c8e5228feb4eb960e", "osv": "records"},

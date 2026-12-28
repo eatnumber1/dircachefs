@@ -40,13 +40,18 @@ its reply ends the wait).
 dcfs serves one request at a time, so an interrupt cannot stop a backing
 syscall already issued; dcfs looks for one at interruption points
 (`CheckInterrupted`, `dcfs/interruption_point.h`), each just before a backing
-syscall that the request can do without. There are three:
+syscall that the request can do without. There are four:
 
 - in `PopulateDirectory` (a lookup's, a mutation's or a readdir's), between
   two getdents64 calls (64 KiB of entries each), once it has read a name;
 - there too, before every 16 probes (the slow case: one request of 14-20 s
   for 20,000 entries at 10 ms per I/O, `cancel_inventory_test`);
-- in a listing that has an entry to reply, before the next one's backing reads.
+- in a listing that has an entry to reply, before the next one's backing reads;
+- in an open on NFS that asks for the names that the cache lost
+  (`AskForLostNames`), before each name. This open must find the name, so all of
+  its points, those of a population too, act on a deadly signal only (row
+  F3219): `Interrupts::Killed` reads the caller's `/proc/<tid>/status`. Any other
+  signal ends none of it.
 
 What a request itself asks for has none: the probe of its one name, the refresh
 of its attributes, an open, an fsync, a mutation's syscall and what follows it.

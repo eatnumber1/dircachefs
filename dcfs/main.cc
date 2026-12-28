@@ -1004,8 +1004,8 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
   DeviceMessageSource messages(device);
   DeviceReplySink replies(device);
   FuseDispatch dispatch(fs);
-  SessionLoop loop(messages, ctx.request_unique, replies, dispatch,
-                   termination);
+  SessionLoop loop(messages, ctx.request_unique, replies, dispatch, termination,
+                   request.dirs.proc);
   // The mount is attached once dcfs serves it; if it cannot be, or the wrapper
   // cannot be told, the loop ends right after the INIT's message (SetOnInit).
   std::optional<absl::Status> handed_over;

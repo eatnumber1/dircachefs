@@ -83,6 +83,8 @@ struct Identities {
   bool said_of_a_stale_handle = false;
   // Whether the names that the cache lost were asked for.
   bool asked_for_lost_names = false;
+  // Whether that ended for a signal that ends the program.
+  bool caller_killed = false;
 };
 extern Identities g_identities __asm__("proof_identities_ghost");
 

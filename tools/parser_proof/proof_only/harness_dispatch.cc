@@ -166,14 +166,16 @@ class Events final : public ProtocolEvents {
 
 class Points final : public Interrupts {
  public:
-  void Begin(uint64_t its_unique) override {
+  void Begin(uint64_t its_unique, uint32_t its_caller) override {
     ++begun;
     unique = its_unique;
+    caller = its_caller;
   }
   void End() override { ++ended; }
   int begun = 0;
   int ended = 0;
   uint64_t unique = 0;
+  uint32_t caller = 0;
 };
 
 // The texts of a request, each at its own place and of its own size.
@@ -414,6 +416,7 @@ class Dispatched {
     new (&fs_.value) DirCacheFS(ctx, options_.value, absl::UnixEpoch());
     request.header.opcode = Any32("opcode");
     request.header.unique = Any64("unique");
+    request.header.pid = Any32("pid");
     request.header.nodeid = Any64("node");
   }
 
@@ -544,6 +547,7 @@ void CheckAnswered(const Dispatched &run, Op op, const Call &expected) {
   Check(run.points.begun == 1 && run.points.ended == 1, "not-one-frame");
   Check(run.points.unique == run.request.header.unique,
         "interrupts-of-another");
+  Check(run.points.caller == run.request.header.pid, "caller-of-another");
   Check(run.events.replied == 1 && run.events.sent == -run.kernel.header.error,
         "told-another-errno");
   Check(g_dispatch.spinups_answered == 1, "not-one-answer-counted");
