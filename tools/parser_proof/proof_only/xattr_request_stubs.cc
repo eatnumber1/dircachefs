@@ -227,7 +227,7 @@ void CheckTheSet(const Credentials &caller, std::string_view value, int flags) {
             value.size() == g_request.value.size(),
         "value");
   Check(flags == g_request.flags, "flags");
-  // Only for the access ACL is it asked (SetCapFsetidForAcl).
+  // Only for the access ACL is it asked.
   bool asked = g_request.name == kAccessAcl;
   bool holds = g_request.cap_fsetid || g_request.namespaced_cap_fsetid;
   Check(caller.cap_fsetid_wrt_inode == (asked && holds), "cap-fsetid");
@@ -333,7 +333,7 @@ RawAttr TheRow(Context &, InodeId id) {
   std::construct_at(&raw.value.btime, absl::UnixEpoch());
   std::construct_at(&raw.value.times, StatxTimeSet{});
   raw.value.valid = g_request.db.attributes != Known::kNo;
-  bool old = g_request.row_is_old;
+  bool old = g_request.row_is_old && !raw.value.valid;
   raw.value.st.st_mode = old ? g_request.old_mode : g_request.mode;
   raw.value.st.st_uid = old ? g_request.old_owner : g_request.owner;
   raw.value.st.st_gid = old ? g_request.old_group : g_request.group;
