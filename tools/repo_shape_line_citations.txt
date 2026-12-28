@@ -88,7 +88,7 @@ docs/rules/style/fakes-not-mocks.md 1
 docs/rules/style/integer-types.md 1
 docs/rules/style/no-globals.md 1
 docs/rules/style/status-messages.md 1
-docs/rules/style/statusbuilder.md 9
+docs/rules/style/statusbuilder.md 8
 docs/rules/style/tla-conventions.md 1
 docs/testing.md 1
 tools/mutation/README.md 17

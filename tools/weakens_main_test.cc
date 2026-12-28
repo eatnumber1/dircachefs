@@ -39,6 +39,9 @@ constexpr char kWorkspace[] = "/tmp/weakens-workspace";
 constexpr char kOtherWorkspace[] = "/tmp/weakens-other";
 constexpr char kCalls[] = "/tmp/weakens-calls";
 constexpr char kDiff[] = "/tmp/weakens-diff";
+// The letters and the paths of the files that the fake git says changed.
+constexpr char kChanged[] = "/tmp/weakens-changed";
+constexpr char kNewTest[] = ":new_test.cc";
 constexpr char kMessage[] = "/tmp/weakens-message";
 // chosen: the usual executable/directory mode, rwxr-xr-x.
 constexpr mode_t kExecutableMode = 0755;
@@ -68,6 +71,12 @@ absl::StatusOr<std::string> ReadFile(const std::string &path) {
   ASSIGN_OR_RETURN(FileDescriptor fd,
                    BackingOpenat(DirFd::kCwd, path, O_RDONLY));
   return ReadAll(fd);
+}
+
+// The file that holds the fake git's answer to `command`.
+std::string AnswerFile(std::string_view command) {
+  if (command == "diff") return kChanged;
+  return command == "diff-tree" ? kDiff : kMessage;
 }
 
 // Invoked through the git symlink, this executable answers a one-commit slice.
@@ -102,8 +111,11 @@ absl::Status FakeGit(std::string_view command, std::string_view argument) {
                      : "    expected_skips = {\"a\": \"why\"},\n");
     return absl::OkStatus();
   }
-  ASSIGN_OR_RETURN(std::string text,
-                   ReadFile(command == "diff-tree" ? kDiff : kMessage));
+  if (command == "show" && argument.ends_with(kNewTest)) {
+    absl::PrintF("TEST(S, A) { a(); }\n");
+    return absl::OkStatus();
+  }
+  ASSIGN_OR_RETURN(std::string text, ReadFile(AnswerFile(command)));
   absl::PrintF("%s", text);
   return absl::OkStatus();
 }
@@ -123,6 +135,7 @@ class MainTest : public ::testing::Test {
                          syscalls::readlink("/proc/self/exe"));
     ASSERT_THAT(syscalls::symlink(executable, git), IsOk());
     ASSERT_THAT(WriteExecutable(kDiff, ""), IsOk());
+    ASSERT_THAT(WriteExecutable(kChanged, ""), IsOk());
     ASSERT_THAT(WriteExecutable(kMessage, "process: remove test\n"), IsOk());
   }
 
@@ -214,6 +227,25 @@ TEST_F(MainTest, AWeakensTrailerWithAReasonExitsZero) {
   EXPECT_EQ(result.exit_code, 0) << result.output;
   EXPECT_THAT(result.output, HasSubstr("weakens: ACCEPTED"));
   EXPECT_THAT(result.output, HasSubstr("Weakens: duplicate case"));
+}
+
+// No proof, and none tried: it starts the tool, which starts git.
+TEST_F(MainTest, ANewTestThatIsNoProofAndSaysNoReasonExitsThree) {
+  using std::string_view_literals::operator""sv;
+  ASSERT_THAT(WriteExecutable(kChanged, "A\0new_test.cc\0"sv), IsOk());
+  ASSERT_OK_AND_ASSIGN(CommandResult result, Tool({"--first=A", "--last=B"}));
+  EXPECT_EQ(result.exit_code, 3) << result.output;
+  EXPECT_THAT(result.output, HasSubstr("weakens: ACCEPTED"));
+  EXPECT_THAT(result.output, HasSubstr("new_test.cc:1: the new test S.A"));
+}
+
+// No proof, and none tried: as above.
+TEST_F(MainTest, AGitThatCannotNameTheChangedFilesIsNoVerdict) {
+  ASSERT_THAT(syscalls::unlink(kChanged), IsOk());
+  ASSERT_OK_AND_ASSIGN(CommandResult result, Tool({"--first=A", "--last=B"}));
+  EXPECT_EQ(result.exit_code, 2) << result.output;
+  EXPECT_THAT(result.output, HasSubstr("git diff --name-status"));
+  EXPECT_THAT(result.output, Not(HasSubstr("ACCEPTED")));
 }
 
 TEST_F(MainTest, NoWorkspaceAnywhereChecksTheCurrentDirectory) {
