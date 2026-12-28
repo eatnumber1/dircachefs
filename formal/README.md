@@ -6766,6 +6766,10 @@ reader passes the names that the reading lacks, and if it then opens the
 directory again (rule 7) it never gets them. It takes two changes of one name
 and a listing amid one request of nfsd, on a disk that failed and works again.
 
+Not covered either: a killed run's late request (row F3155), which changes D's
+names itself. dcfs writes no row for that, where the model's changes of names
+always write one.
+
 Not covered either: a power loss that takes the last commits, and with them the
 numbers given in them, which an NFS client's reader may have got.
 

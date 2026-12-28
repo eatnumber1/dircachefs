@@ -21744,6 +21744,68 @@ TEST_F(LateRequestTest, ItsListingTakesManyReplies) {
   }
 }
 
+// An NFS client of dcfs goes on with a listing over a kill and over a boot.
+TEST_F(LateRequestTest, AReaderKeepsItsPlaceWhenItBeginsAndWhenItEnds) {
+  constexpr int kFiles = 40;
+  constexpr uint32_t kSomeNames = 1000;
+  std::vector<std::string> names = {".", "..", "old", "other"};
+  for (int i = 0; i < kFiles; ++i) {
+    names.push_back(absl::StrCat("file", i));
+    WriteFile(Path(absl::StrCat("d/", names.back())));
+  }
+  ASSERT_THAT(MarkDirComplete(ctx_, d_, false), IsOk());
+  auto rest = [&](bool plus, ListingPart part) {
+    std::vector<std::string> given = part.names;
+    while (!part.names.empty()) {
+      absl::StatusOr<ListingPart> next = ListPart(d_, plus, part.next);
+      if (!next.ok()) {
+        given.push_back(absl::StrCat("ended with ", next.status()));
+        break;
+      }
+      part = *std::move(next);
+      absl::c_copy(part.names, std::back_inserter(given));
+    }
+    return given;
+  };
+  std::string_view boot = "boot";
+  for (auto [plus, next_boot] :
+       {std::pair<bool, std::string_view>(false, "second"),
+        std::pair<bool, std::string_view>(true, "third")}) {
+    ASSERT_OK_AND_ASSIGN(ListingPart part, ListPart(d_, plus, 0, kSomeNames));
+    ASSERT_THAT(part.names, SizeIs(testing::Lt(names.size())));
+    ASSERT_NO_FATAL_FAILURE(KillInTheRename(boot));
+    EXPECT_THAT(rest(plus, part), testing::UnorderedElementsAreArray(names));
+
+    ASSERT_OK_AND_ASSIGN(part, ListPart(d_, plus, 0, kSomeNames));
+    ASSERT_THAT(part.names, SizeIs(testing::Lt(names.size())));
+    ASSERT_NO_FATAL_FAILURE(StartAgain(next_boot));
+    EXPECT_THAT(hidden_->late(), IsEmpty());
+    EXPECT_THAT(rest(plus, part), testing::UnorderedElementsAreArray(names));
+    boot = next_boot;
+  }
+}
+
+// An open directory has the names of its start until it is rewound.
+TEST_F(LateRequestTest, AnOpenDirectoryReadsTheNamesAgainFromTheStart) {
+  KillInTheRename();
+  for (bool plus : {false, true}) {
+    uint64_t fh = OpenDirectoryOf(d_);
+    ASSERT_OK_AND_ASSIGN(
+        ListingPart first,
+        ListPart(d_, plus, 0, plus ? kPlusReplyOfOneName : kReplyOfOneName,
+                 fh));
+    std::string made = plus ? "made_plus" : "made";
+    WriteFile(Path(absl::StrCat("d/", made)));
+    ASSERT_OK_AND_ASSIGN(ListingPart rest, ListPart(d_, plus, first.next,
+                                                    kRoomyListingBuffer, fh));
+    EXPECT_THAT(rest.names, testing::Not(testing::Contains(made)));
+    EXPECT_THAT(rest.names, testing::Contains("other"));
+    ASSERT_OK_AND_ASSIGN(ListingPart again,
+                         ListPart(d_, plus, 0, kRoomyListingBuffer, fh));
+    EXPECT_THAT(again.names, testing::Contains(made));
+  }
+}
+
 // The root may be such a directory, and is its own parent.
 TEST_F(LateRequestTest, TheRootIsListedAsItsOwnParent) {
   ASSERT_THAT(MarkAttrsUnknown(ctx_, kRootInode), IsOk());
@@ -35952,6 +36014,40 @@ TEST_F(RenameAcrossTest, ARenameThatDidNothingKeepsTheFileOutside) {
   EXPECT_EQ(Getattr(f).second.nlink, 2U);
 }
 
+// Names read when the cache's own listing failed may hold a hidden one, which
+// that listing leaves out at each reply. It is in no reply of the other kind.
+TEST_F(LateRequestTest, NamesOfAFailedListingAreReadAgainOnceItMovesThere) {
+  std::string kept[] = {"kept"};
+  KillInTheRename();
+  for (std::string_view name : {"e", "f"}) {
+    bool plus = name == "f";
+    ASSERT_EQ(Mkdir(kRootInode, name).first.error, 0);
+    InodeId dir = TopLevel(name);
+    // Not known to be empty: the files are made behind the cache.
+    ASSERT_THAT(MarkDirComplete(ctx_, dir, false), IsOk());
+    WriteFile(Path(absl::StrCat(name, "/kept")));
+    WriteFile(Path(absl::StrCat(name, "/removed")));
+    InodeId removed =
+        static_cast<InodeId>(Lookup(dir, "removed").second.nodeid);
+    ASSERT_EQ(Open(removed, O_RDONLY).first.error, 0);
+    ASSERT_EQ(Unlink(dir, "removed").error, 0);
+    ASSERT_THAT(HiddenIn(Path(name)), IsOkAndHolds(SizeIs(1)));
+
+    ASSERT_THAT(List(dir, plus), IsOk());
+    uint64_t fh = OpenDirectoryOf(dir);
+    ASSERT_THAT(MarkUnknown(ctx_, dir, kept), IsOk());
+    NameToHandleFailure() = EIO;
+    ASSERT_OK_AND_ASSIGN(ListingPart part,
+                         ListPart(dir, plus, 0, kRoomyListingBuffer, fh));
+    EXPECT_EQ(NameToHandleFailure(), 0) << "not probed";
+    EXPECT_THAT(part.names, UnorderedElementsAre(".", "..", "kept"));
+    ASSERT_EQ(Rename(kRootInode, name, d_, name).error, 0);
+    // From behind the dots, as a reader that had only them.
+    ASSERT_OK_AND_ASSIGN(part, ListPart(dir, plus, 2, kRoomyListingBuffer, fh));
+    EXPECT_THAT(part.names, UnorderedElementsAre("kept"));
+  }
+}
+
 // Fails the `failing`th read of attributes after the backing call `call`.
 class FailedReadAfter final : public ProtocolEvents {
  public:
@@ -36006,28 +36102,41 @@ class FailedStatementAfter final : public ProtocolEvents {
   std::optional<FailsAStatement> failure_;
 };
 
-// A name of dcfs's form is not listed if its file cannot be read, nor are the
-// names if the root's row cannot be.
+// A name of dcfs's form is not listed if its file cannot be read. No failure of
+// the cache or of the directory's own reading is taken for the listing's end.
 TEST_F(LateRequestTest, AFailureLeavesOutTheNameOrFailsTheListing) {
+  constexpr std::string_view kReadsNames = "getdents64";
   InodeId other = static_cast<InodeId>(Lookup(d_, "other").second.nodeid);
   ASSERT_EQ(Open(other, O_RDONLY).first.error, 0);
   ASSERT_EQ(Unlink(d_, "other").error, 0);
   KillInTheRename();
-  FailedReadAfter read("lseek, getdents64", 1);
+  FailedReadAfter read(kReadsNames, 1);
   observers_->Add(&read);
   EXPECT_THAT(List(d_, /*plus=*/false),
               IsOkAndHolds(UnorderedElementsAre(".", "..", "old")));
   observers_->Remove(&read);
   EXPECT_GT(read.reads(), 0);
+  OpenByHandleFailures() = {EIO};
+  EXPECT_EQ(StatusToErrno(ListPart(d_, /*plus=*/false, 0).status()), EIO);
 
   ASSERT_THAT(MarkAttrsUnknown(ctx_, kRootInode), IsOk());
   InodeId changed[] = {kRootInode};
   ASSERT_THAT(NoteLateObjects(ctx_, *hidden_, changed), IsOk());
   ASSERT_THAT(FindLateRows(ctx_, *hidden_), IsOk());
-  FailedStatementAfter statement(ctx_.db, "lseek, getdents64", 1);
-  observers_->Add(&statement);
-  EXPECT_THAT(List(kRootInode, /*plus=*/false), Not(IsOk()));
-  observers_->Remove(&statement);
+  ASSERT_OK_AND_ASSIGN(ListingPart whole, ListPart(kRootInode, false, 0));
+  int failing = 0;
+  bool failed = true;
+  while (failed) {
+    FailedStatementAfter statement(ctx_.db, kReadsNames, ++failing);
+    observers_->Add(&statement);
+    absl::StatusOr<ListingPart> part = ListPart(kRootInode, false, 0);
+    observers_->Remove(&statement);
+    failed = statement.End();
+    if (part.ok()) {
+      EXPECT_EQ(part->names, whole.names) << failing;
+    }
+  }
+  EXPECT_GT(failing, 2);
 }
 
 class FailedReadTest : public RenameAcrossTest {
