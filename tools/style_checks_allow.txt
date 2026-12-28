@@ -186,12 +186,28 @@ dcfs/dir_cache_fs.cc|NoteBestEffort|const_local_value|1
 dcfs/dir_cache_fs.cc|NoteBestEffort|pointer_without_nullability|1
 dcfs/dir_cache_fs.cc|NoteXattrRace|pointer_without_nullability|1
 dcfs/dir_cache_fs.h|<file scope>|optional_ref_argument|1
+dcfs/dir_cache_fs_boundary_test.cc|TEST_F|const_local_value|5
+dcfs/dir_cache_fs_boundary_test.cc|TEST_F|cppcoreguidelines-avoid-magic-numbers|2
+dcfs/dir_cache_fs_invariants_test.cc|TEST_F|const_local_value|25
+dcfs/dir_cache_fs_invariants_test.cc|TEST_F|pointer_without_nullability|1
+dcfs/dir_cache_fs_invariants_test.cc|TEST_F|readability-inconsistent-ifelse-braces|35
+dcfs/dir_cache_fs_ioctl_test.cc|TEST_F|const_local_value|3
+dcfs/dir_cache_fs_ioctl_test.cc|TEST_F|google-runtime-int|1
+dcfs/dir_cache_fs_open_test.cc|LimitThatLeaves|raw_fd_access|1
+dcfs/dir_cache_fs_open_test.cc|TEST_F|char_pointer_string|2
+dcfs/dir_cache_fs_open_test.cc|TEST_F|const_local_value|18
+dcfs/dir_cache_fs_open_test.cc|TEST_F|cppcoreguidelines-avoid-magic-numbers|13
+dcfs/dir_cache_fs_open_test.cc|TEST_F|failure_dropped|3
+dcfs/dir_cache_fs_open_test.cc|TEST_F|raw_fd_access|2
+dcfs/dir_cache_fs_open_test.cc|TEST_F|readability-isolate-declaration|1
+dcfs/dir_cache_fs_privileges_test.cc|TEST_F|const_local_value|11
+dcfs/dir_cache_fs_privileges_test.cc|TEST_F|cppcoreguidelines-avoid-magic-numbers|113
+dcfs/dir_cache_fs_privileges_test.cc|ThreadGroups|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/dir_cache_fs_restart_test.cc|Reread|failure_dropped|4
 dcfs/dir_cache_fs_sync_test.cc|TEST_F|capturing_mutating_lambda|1
 dcfs/dir_cache_fs_test.cc|<file scope>|const_local_value|1
 dcfs/dir_cache_fs_test.cc|<file scope>|cppcoreguidelines-avoid-magic-numbers|3
 dcfs/dir_cache_fs_test.cc|<file scope>|pointer_without_nullability|4
-dcfs/dir_cache_fs_test.cc|AsRootWithout|pointer_without_nullability|1
 dcfs/dir_cache_fs_test.cc|ClockNow|const_local_value|1
 dcfs/dir_cache_fs_test.cc|CountProbes|pointer_without_nullability|1
 dcfs/dir_cache_fs_test.cc|Crashes|static_new_state|1
@@ -202,7 +218,6 @@ dcfs/dir_cache_fs_test.cc|MakeTree|const_local_value|1
 dcfs/dir_cache_fs_test.cc|Measure|const_local_value|3
 dcfs/dir_cache_fs_test.cc|Measure|readability-function-cognitive-complexity|35
 dcfs/dir_cache_fs_test.cc|Measured|pointer_without_nullability|1
-dcfs/dir_cache_fs_test.cc|MkdirBody|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/dir_cache_fs_test.cc|Request|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/dir_cache_fs_test.cc|Run|cppcoreguidelines-avoid-magic-numbers|3
 dcfs/dir_cache_fs_test.cc|Run|readability-function-cognitive-complexity|61
@@ -211,24 +226,20 @@ dcfs/dir_cache_fs_test.cc|RunCrashWorkload|function_pointer|1
 dcfs/dir_cache_fs_test.cc|Setattr|cppcoreguidelines-avoid-magic-numbers|2
 dcfs/dir_cache_fs_test.cc|SweepWorkload|const_local_value|4
 dcfs/dir_cache_fs_test.cc|SweepWorkload|readability-function-cognitive-complexity|24
-dcfs/dir_cache_fs_test.cc|TEST_F|pointer_without_nullability|2
-dcfs/dir_cache_fs_test.cc|TEST_F|status_dropped|1
+dcfs/dir_cache_fs_test.cc|TEST_F|pointer_without_nullability|1
 dcfs/dir_cache_fs_test.cc|TEST|const_local_value|1
 dcfs/dir_cache_fs_test.cc|TEST|cppcoreguidelines-avoid-magic-numbers|3
 dcfs/dir_cache_fs_test.cc|TEST_F|bugprone-unchecked-optional-access|4
 dcfs/dir_cache_fs_test.cc|TEST_F|capturing_mutating_lambda|7
 dcfs/dir_cache_fs_test.cc|TEST_F|concurrency-mt-unsafe|1
-dcfs/dir_cache_fs_test.cc|TEST_F|const_local_value|92
-dcfs/dir_cache_fs_test.cc|TEST_F|cppcoreguidelines-avoid-magic-numbers|138
-dcfs/dir_cache_fs_test.cc|TEST_F|google-runtime-int|1
-dcfs/dir_cache_fs_test.cc|TEST_F|readability-inconsistent-ifelse-braces|35
-dcfs/dir_cache_fs_test.cc|TEST_F|readability-isolate-declaration|3
+dcfs/dir_cache_fs_test.cc|TEST_F|const_local_value|30
+dcfs/dir_cache_fs_test.cc|TEST_F|cppcoreguidelines-avoid-magic-numbers|10
+dcfs/dir_cache_fs_test.cc|TEST_F|readability-isolate-declaration|2
 dcfs/dir_cache_fs_test.cc|TEST_F|readability-math-missing-parentheses|4
 dcfs/dir_cache_fs_test.cc|TEST_P|const_local_value|1
 dcfs/dir_cache_fs_test.cc|TEST_P|misc-override-with-different-visibility|1
 dcfs/dir_cache_fs_test.cc|TEST_P|readability-isolate-declaration|1
 dcfs/dir_cache_fs_test.cc|TestBody|misc-override-with-different-visibility|2
-dcfs/dir_cache_fs_test.cc|ThreadGroups|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/dir_cache_fs_test.cc|WarmListingSteps|pointer_without_nullability|1
 dcfs/dir_cache_fs_test.cc|WithinBounds|capturing_mutating_lambda|1
 dcfs/dir_cache_fs_test.cc|WithinBounds|pointer_without_nullability|1
@@ -237,6 +248,8 @@ dcfs/dir_cache_fs_times_test.cc|TEST_F|const_local_value|23
 dcfs/dir_cache_fs_times_test.cc|TEST_F|cppcoreguidelines-avoid-magic-numbers|26
 dcfs/dir_cache_fs_times_test.cc|TEST_F|failure_dropped|2
 dcfs/dir_cache_fs_times_test.cc|TEST_F|status_without_builder|1
+dcfs/dir_cache_fs_xattr_test.cc|TEST_F|char_pointer_string|2
+dcfs/dir_cache_fs_xattr_test.cc|TEST_F|status_dropped|1
 dcfs/file_handle_test.cc|SetUp|concurrency-mt-unsafe|1
 dcfs/fsck.cc|FsckMain|const_local_value|2
 dcfs/fsck.cc|FstabOptions|const_local_value|1
@@ -964,7 +977,7 @@ dcfs/dir_cache_fs_test.cc|<file scope>|char_pointer_string|1
 dcfs/dir_cache_fs_test.cc|<file scope>|function_pointer|2
 dcfs/dir_cache_fs_test.cc|MakeTree|char_pointer_string|2
 dcfs/dir_cache_fs_test.cc|Run|char_pointer_string|2
-dcfs/dir_cache_fs_test.cc|TEST_F|char_pointer_string|6
+dcfs/dir_cache_fs_test.cc|TEST_F|char_pointer_string|2
 dcfs/dir_cache_fs_test.cc|WithinBounds|char_pointer_string|1
 dcfs/file_handle_test.cc|SetUp|char_pointer_string|1
 dcfs/fsck_test.cc|<file scope>|char_pointer_string|1
@@ -1216,7 +1229,7 @@ dcfs/dir_cache_fs_test.cc|RecoveryDone|failure_dropped|1
 dcfs/dir_cache_fs_test.cc|Run|bugprone-unused-return-value|3
 dcfs/dir_cache_fs_test.cc|Run|failure_dropped|3
 dcfs/dir_cache_fs_test.cc|Serve|failure_dropped|2
-dcfs/dir_cache_fs_test.cc|TEST_F|failure_dropped|8
+dcfs/dir_cache_fs_test.cc|TEST_F|failure_dropped|5
 dcfs/fsck_test.cc|TestFile|bugprone-unused-return-value|1
 dcfs/fsck_test.cc|TestFile|failure_dropped|1
 dcfs/fsck_test.cc|~StandInPrograms|failure_dropped|1

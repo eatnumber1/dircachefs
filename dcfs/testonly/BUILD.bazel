@@ -5,7 +5,7 @@
 load("@bedrock//test/qemu:wrapper_calls.bzl", "wrapped_cc_test")
 load("@bedrock//tools:style_checks.bzl", "style_findings_here")
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
-load("//dcfs:traced_suites.bzl", "DIR_CACHE_FS_TRACED_SUITES")
+load("//dcfs:traced_suites.bzl", "DIR_CACHE_FS_TRACED_SUBJECTS", "DIR_CACHE_FS_TRACED_SUITES")
 load("//test/qemu:host_only.bzl", "SHORT_OF_TSAN_COMPATIBLE")
 load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
 load("//test/qemu:qemu_cc_test.bzl", "qemu_cc_test")
@@ -871,11 +871,16 @@ cc_library(
     srcs = ["dir_cache_fs_test_fixture.cc"],
     hdrs = ["dir_cache_fs_test_fixture.h"],
     local_defines = [
+        'DCFS_TRACED_FILES=\\"%s\\"' % ",".join(
+            ["dir_cache_fs_test.cc"] +
+            ["dir_cache_fs_%s_test.cc" % name for name in DIR_CACHE_FS_TRACED_SUBJECTS],
+        ),
         'DCFS_TRACED_SUITES=\\"%s\\"' % ",".join(DIR_CACHE_FS_TRACED_SUITES),
     ],
     visibility = ["//dcfs:__pkg__"],
     deps = [
         ":cache_rows",
+        ":capabilities",
         ":cost_counter",
         ":fs_faults",
         ":invariant_checker",
@@ -922,10 +927,12 @@ cc_library(
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@absl//absl/synchronization",
         "@absl//absl/time",
         "@absl//absl/types:source_location",
         "@bedrock//bedrock:backing_syscalls",
         "@bedrock//bedrock:clock_reading",
+        "@bedrock//bedrock:credentials",
         "@bedrock//bedrock:dirents",
         "@bedrock//bedrock:proc_status",
         "@bedrock//bedrock:span_of",

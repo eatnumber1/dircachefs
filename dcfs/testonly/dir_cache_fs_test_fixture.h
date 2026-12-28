@@ -66,6 +66,8 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <thread>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -92,10 +94,12 @@
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/string_view.h"
+#include "absl/synchronization/notification.h"
 #include "absl/time/time.h"
 #include "absl/types/source_location.h"
 #include "bedrock/backing_syscalls.h"
 #include "bedrock/clock_reading.h"
+#include "bedrock/credentials.h"
 #include "bedrock/fd.h"
 #include "bedrock/ioctl_requests.h"  // IWYU pragma: keep
 #include "bedrock/proc_status.h"
@@ -124,6 +128,7 @@
 #include "dcfs/subvolume.h"
 #include "dcfs/sync_point.h"
 #include "dcfs/testonly/cache_rows.h"
+#include "dcfs/testonly/capabilities.h"
 #include "dcfs/testonly/cost_counter.h"
 #include "dcfs/testonly/fs_faults.h"
 #include "dcfs/testonly/invariant_checker.h"
@@ -296,9 +301,10 @@ class ReplaceByLink : public ProtocolEvents {
   absl::FunctionRef<void()> then_;
 };
 
-// Expects that a trace of test suite `suite` is validated: the targets that do
-// it run DirCacheFSTest and DIR_CACHE_FS_TRACED_SUITES, no others.
-void ExpectTraceIsRead(std::string_view suite);
+// Expects that a trace of a test of `suite` in the file `path` is validated:
+// the targets that do it run DirCacheFSTest and DIR_CACHE_FS_TRACED_SUITES, in
+// dir_cache_fs_test.cc and the files of DIR_CACHE_FS_TRACED_SUBJECTS alone.
+void ExpectTraceIsRead(std::string_view suite, std::string_view path);
 
 // DirCacheFS over a directory of its own and a new cache, served by requests
 // that the test makes: no kernel and no mount.
@@ -476,7 +482,7 @@ class DirCacheFSTest : public ::testing::Test {
   void StartTrace(bool identities_only = false) {
     const ::testing::TestInfo *info =
         ::testing::UnitTest::GetInstance()->current_test_info();
-    ExpectTraceIsRead(info->test_suite_name());
+    ExpectTraceIsRead(info->test_suite_name(), info->file());
     std::fflush(stdout);
     recorder_ = std::make_unique<TraceRecorder>(
         stdout_fd_.get(),
@@ -2083,6 +2089,81 @@ class FakeInterrupts final : public Interrupts {
 
 // The mode a traced crash's chmod gives a directory.
 inline constexpr mode_t kOwnerOnly = 0700;
+
+// Counts one kind of ProtocolEvents::BackingCall.
+class CountBackingCalls final : public ProtocolEvents {
+ public:
+  explicit CountBackingCalls(std::string_view what) : what_(what) {}
+  void BackingCall(Context & /*ctx*/, std::string_view what,
+                   absl::SourceLocation /*site*/) override;
+  int count = 0;
+
+ private:
+  std::string what_;
+};
+
+// Records the lifetime steps with their argument.
+class LifetimeSteps : public ProtocolEvents {
+ public:
+  void LifetimeChanged(Context &, Ino, LifetimeStep step, uint64_t arg,
+                       LifetimeFn) override;
+  std::vector<std::pair<LifetimeStep, uint64_t>> steps;
+};
+
+inline constexpr uint32_t kNotATimeNanoseconds = kNanosPerSecond;
+
+std::string FuseBody(const auto &in, std::string_view tail = "") {
+  std::string body(reinterpret_cast<const char *>(&in), sizeof(in));
+  body.append(tail);
+  return body;
+}
+
+// A FUSE_MKDIR body for a 0755 directory `name`.
+std::string MkdirBody(std::string_view name);
+
+// An NFSv4 ACL as system.nfs4_acl has it: the owner reads and writes, each of
+// `refused`, users by number, may not read, the group and all others may.
+std::string Nfs4AclRefusing(const std::vector<int> &refused);
+
+// What an ioctl answered the caller: the reply's error if the request
+// failed, else its fuse_ioctl_out's result (0, or a backing's -errno that
+// came with its buffer: fs/fuse/ioctl.c:fuse_do_ioctl returns it).
+int IoctlResult(const Reply &reply);
+
+// Arms FsIoctl() for `cmd` until the returned cleanup runs.
+[[nodiscard]] inline auto ProbeIoctl(uint32_t cmd, int err = 0) {
+  FsIoctl() = {.enabled = true, .cmd = cmd, .err = err};
+  return absl::Cleanup([] { FsIoctl() = {}; });
+}
+
+// `request`, by a root that dropped `cap`, served by a daemon that holds it.
+// A forged request carries the harness's pid, whose /proc status is this (the
+// main) thread's (FuseRequest::CallerWithItsCapabilities), so this thread
+// takes `cap` out of its effective set around the request, which a thread
+// made before that drop serves with the set it was made with (clone(2)
+// copies the creator's credentials): what the backing call carries is then
+// the caller's, not the daemon's.
+// What `request` returns, the Reply or more, run on that thread.
+template <typename Request>
+std::invoke_result_t<Request &> AsRootWithout(int cap, Request request) {
+  std::invoke_result_t<Request &> reply;
+  absl::Notification dropped;
+  std::thread daemon(
+      [&dropped, &request](std::invoke_result_t<Request &> *absl_nonnull out) {
+        dropped.WaitForNotification();
+        *out = request();
+      },
+      &reply);
+  absl::StatusOr<syscalls::CapabilitySets> sets = syscalls::capget();
+  CHECK_OK(sets);
+  syscalls::CapabilitySets without = *sets;
+  without.effective = Without(without.effective, cap);
+  CHECK_OK(syscalls::capset(without));
+  dropped.Notify();
+  daemon.join();
+  EXPECT_THAT(syscalls::capset(*sets), ::absl_testing::IsOk());
+  return reply;
+}
 
 }  // namespace dcfs
 
