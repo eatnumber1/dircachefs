@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// The cross-directory T3 crash cases of
-// docs/plan/notes/p6-rename-tests-design-2026-10-31.md
+// The T3 crash cases of docs/plan/notes/p6-rename-tests-design-2026-10-31.md
 // (model cell RenameCrashAtomic): a power cut while dcfs is held at a point of
-// a cross-directory rename, then a restart. After the recovery the served tree
-// must be the backing filesystem's.
+// a cross-directory rename or exchange, then a restart. After the recovery the
+// served tree must be the backing filesystem's.
 //
 // The daemon is //dcfs:main_static_hold (dcfs/testonly/hold_hooks.cc): armed,
 // it reports each cache-database write and each backing rename on a FIFO and
@@ -11,15 +10,20 @@
 // exactly where the daemon is, without polling, and cuts the power there.
 
 #include <fcntl.h>
+// include-cleaner looks for RENAME_EXCHANGE in <stdio.h>, not <cstdio>.
+// NOLINTNEXTLINE(modernize-deprecated-headers): the macro's header
+#include <stdio.h>
 // include-cleaner looks for setenv in <stdlib.h>, not <cstdlib>.
 // NOLINTNEXTLINE(modernize-deprecated-headers): the function's header
 #include <stdlib.h>
 #include <sys/stat.h>
+#include <sys/types.h>
 
 #include <memory>
 #include <string>
 #include <string_view>
 #include <thread>
+#include <vector>
 
 #include "absl/base/nullability.h"
 #include "absl/cleanup/cleanup.h"
@@ -44,6 +48,7 @@ namespace dcfs {
 namespace {
 
 using ::absl_testing::IsOk;
+using ::testing::Not;
 
 // Two disks, not one filesystem for both: the sync before the cut of the
 // "after" case would then make the cache durable too, and the test would no
@@ -67,6 +72,9 @@ enum class HoldPoint {
   kAfterBackingRename,
 };
 
+// What the first name of an exchange, a file, changes places with.
+enum class Partner { kFile, kDirectory };
+
 absl::Status MountExt4(const FaultDisk &disk, std::string_view dir) {
   Mkdir(dir).IgnoreError();  // exists after a first run
   return BackingMount(disk.Path().c_str(), dir, "ext4", 0, nullptr);
@@ -80,6 +88,20 @@ absl::Status SyncFilesystem(std::string_view dir) {
 
 bool Exists(std::string_view path) {
   return BackingFstatat(DirFd::kCwd, path, 0).ok();
+}
+
+absl::StatusOr<ino_t> InodeOf(std::string_view path) {
+  ASSIGN_OR_RETURN(struct stat st, BackingFstatat(DirFd::kCwd, path, 0));
+  return st.st_ino;
+}
+
+// What CompareTrees leaves out and an exchange changes: which object has the
+// name, and the times of that object.
+absl::StatusOr<std::string> InodeAndTimes(std::string_view path) {
+  ASSIGN_OR_RETURN(struct stat st, BackingFstatat(DirFd::kCwd, path, 0));
+  return absl::StrCat("inode ", st.st_ino, ", mtime ", st.st_mtim.tv_sec, " s ",
+                      st.st_mtim.tv_nsec, " ns, ctime ", st.st_ctim.tv_sec,
+                      " s ", st.st_ctim.tv_nsec, " ns");
 }
 
 std::string HoldFile(std::string_view leaf) {
@@ -150,7 +172,8 @@ class RenameCrashTest : public ::testing::Test {
   // Runs `operation` against the mount in a thread, with the daemon armed,
   // until the daemon is held at `where`; then cuts the power of both disks and
   // kills the daemon. The thread's operation fails once the mount is gone.
-  void CutDuring(HoldPoint where, std::string_view moved_to,
+  // `has_renamed` says whether the backing filesystem has done the rename.
+  void CutDuring(HoldPoint where, absl::FunctionRef<bool()> has_renamed,
                  absl::FunctionRef<void()> operation) {
     ASSERT_THAT(WriteFile(HoldFile("armed")), IsOk());
     // 'E' on the event FIFO says that the operation ended: a daemon that
@@ -180,7 +203,7 @@ class RenameCrashTest : public ::testing::Test {
                   "point; its log: "
                << mount_->Log().value_or("(unreadable)");
       }
-      bool renamed = Exists(moved_to);
+      bool renamed = has_renamed();
       if (where == HoldPoint::kBeforeBackingRename && reported == 'R') break;
       if (where == HoldPoint::kAfterBackingRename && reported == 'W' &&
           renamed) {
@@ -204,8 +227,8 @@ class RenameCrashTest : public ::testing::Test {
   }
 
   // The restart: the disks keep only what reached them, the daemon starts
-  // again unarmed, and the tree it serves is the backing filesystem's.
-  void RecoverAndCompare() {
+  // again unarmed.
+  void Recover() {
     ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, HoldFile("armed"), 0), IsOk());
     // Plain unmounts: a lazy one would leave the old in-memory filesystem
     // alive if anything still held it, and the remount would find the state
@@ -217,6 +240,11 @@ class RenameCrashTest : public ::testing::Test {
     ASSERT_THAT(MountExt4(*backing_, kSrc), IsOk());
     ASSERT_THAT(MountExt4(*cache_, kCacheDir), IsOk());
     ASSERT_THAT(RestartDaemon(), IsOk());
+  }
+
+  // The tree the restarted daemon serves is the backing filesystem's.
+  void RecoverAndCompare() {
+    ASSERT_NO_FATAL_FAILURE(Recover());
     EXPECT_THAT(CompareTrees(kSrc, kMnt), IsOk());
   }
 
@@ -244,13 +272,77 @@ class RenameCrashTest : public ::testing::Test {
     // durable leaves the restart a cache that still has the old names.
     ASSERT_THAT(SyncFilesystem(kCacheDir), IsOk());
 
-    CutDuring(where, absl::StrCat(base, "/d2/dir"), [&served] {
-      BackingRenameat2(DirFd::kCwd, absl::StrCat(served, "/d1/dir"),
-                       DirFd::kCwd, absl::StrCat(served, "/d2/dir"), 0)
-          .IgnoreError();
-    });
+    CutDuring(
+        where, [&base] { return Exists(absl::StrCat(base, "/d2/dir")); },
+        [&served] {
+          BackingRenameat2(DirFd::kCwd, absl::StrCat(served, "/d1/dir"),
+                           DirFd::kCwd, absl::StrCat(served, "/d2/dir"), 0)
+              .IgnoreError();
+        });
     if (HasFatalFailure()) return;
     RecoverAndCompare();
+  }
+
+  // The file d1/a exchanged with d2/b, cut at `where`, in a directory `tag` as
+  // above.
+  void ExchangeWith(Partner partner, HoldPoint where, std::string_view tag) {
+    std::string base = absl::StrCat(kSrc, "/", tag);
+    std::string served = absl::StrCat(kMnt, "/", tag);
+    std::string a = absl::StrCat(base, "/d1/a");
+    std::string b = absl::StrCat(base, "/d2/b");
+    std::vector<std::string_view> names = {"/d1", "/d2", "/d1/a", "/d2/b"};
+
+    ASSERT_THAT(Mkdir(base), IsOk());
+    ASSERT_THAT(Mkdir(absl::StrCat(base, "/d1")), IsOk());
+    ASSERT_THAT(Mkdir(absl::StrCat(base, "/d2")), IsOk());
+    ASSERT_THAT(WriteFile(a, "a"), IsOk());
+    if (partner == Partner::kDirectory) {
+      ASSERT_THAT(Mkdir(b), IsOk());
+      ASSERT_THAT(WriteFile(absl::StrCat(b, "/child"), "child"), IsOk());
+    } else {
+      ASSERT_THAT(WriteFile(b, "bbbb"), IsOk());
+    }
+    syscalls::sync();
+    absl::StatusOr<ino_t> inode_a = InodeOf(a);
+    ASSERT_THAT(inode_a, IsOk());
+
+    ASSERT_THAT(StartDaemon(tag), IsOk());
+    // Reads each name and its attributes into the cache, and SyncFilesystem
+    // puts them on its disk: a restart that trusts them serves the tree from
+    // before the exchange. No file is read: a new access time is a reason of
+    // its own for the recovery to forget the attributes.
+    for (std::string_view name : names) {
+      ASSERT_THAT(InodeAndTimes(absl::StrCat(served, name)), IsOk());
+    }
+    if (partner == Partner::kDirectory) {
+      ASSERT_THAT(InodeOf(absl::StrCat(served, "/d2/b/child")), IsOk());
+    }
+    ASSERT_THAT(SyncFilesystem(kCacheDir), IsOk());
+
+    CutDuring(
+        where, [&] { return InodeOf(b) == inode_a; },
+        [&] {
+          // Never answered, so no caller was told that it happened.
+          EXPECT_THAT(
+              BackingRenameat2(DirFd::kCwd, absl::StrCat(served, "/d1/a"),
+                               DirFd::kCwd, absl::StrCat(served, "/d2/b"),
+                               RENAME_EXCHANGE),
+              Not(IsOk()));
+        });
+    if (HasFatalFailure()) return;
+    ASSERT_NO_FATAL_FAILURE(Recover());
+
+    // The disk has the side of the exchange that the case is about.
+    EXPECT_EQ(InodeOf(b) == inode_a, where == HoldPoint::kAfterBackingRename);
+    // Before CompareTrees, whose listings read the directories again.
+    for (std::string_view name : names) {
+      ASSERT_OK_AND_ASSIGN(std::string through_dcfs,
+                           InodeAndTimes(absl::StrCat(served, name)));
+      ASSERT_OK_AND_ASSIGN(std::string backing,
+                           InodeAndTimes(absl::StrCat(base, name)));
+      EXPECT_EQ(through_dcfs, backing) << tag << name;
+    }
+    EXPECT_THAT(CompareTrees(kSrc, kMnt), IsOk());
   }
 
   std::string tag_;
@@ -272,6 +364,23 @@ TEST_F(RenameCrashTest, DirectoryMovedCutAfterTheBackingRename) {
   MoveDirectoryWithChildren(HoldPoint::kAfterBackingRename, "after");
 }
 
+TEST_F(RenameCrashTest, FilesExchangedCutBeforeTheBackingRename) {
+  ExchangeWith(Partner::kFile, HoldPoint::kBeforeBackingRename, "ff_before");
+}
+
+TEST_F(RenameCrashTest, FilesExchangedCutAfterTheBackingRename) {
+  ExchangeWith(Partner::kFile, HoldPoint::kAfterBackingRename, "ff_after");
+}
+
+TEST_F(RenameCrashTest, FileAndDirectoryExchangedCutBeforeTheBackingRename) {
+  ExchangeWith(Partner::kDirectory, HoldPoint::kBeforeBackingRename,
+               "fd_before");
+}
+
+TEST_F(RenameCrashTest, FileAndDirectoryExchangedCutAfterTheBackingRename) {
+  ExchangeWith(Partner::kDirectory, HoldPoint::kAfterBackingRename, "fd_after");
+}
+
 // A daemon that is gone before it reaches the hold would leave the test
 // waiting on the FIFO until the timeout, with nothing of its log.
 TEST_F(RenameCrashTest, ADaemonGoneBeforeItsHoldFailsTheTestWithItsLog) {
@@ -282,8 +391,9 @@ TEST_F(RenameCrashTest, ADaemonGoneBeforeItsHoldFailsTheTestWithItsLog) {
         ::testing::ScopedFakeTestPartResultReporter::
             INTERCEPT_ONLY_CURRENT_THREAD,
         &failures);
-    CutDuring(HoldPoint::kBeforeBackingRename, "/nowhere",
-              [this] { mount_->Kill().IgnoreError(); });
+    CutDuring(
+        HoldPoint::kBeforeBackingRename, [] { return false; },
+        [this] { mount_->Kill().IgnoreError(); });
   }
   ASSERT_EQ(failures.size(), 1);
   EXPECT_THAT(
