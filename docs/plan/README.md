@@ -471,8 +471,8 @@ real use teaches):
    for the traces of a file, a nodeid and an identity (the rest is row F184),
    and 11.7's oracle of handles (`fault_ace_mixed_test`). Done in part: 25.16
    and 25.24 (the checks are on, with 623 and 65 old findings listed; row
-   F4134), 7.7 (`misc-include-cleaner` is on; `layering_check` for `dcfs/` was
-   started on 2026-12-28), 26.18 (15
+   F4134), 7.7 (`misc-include-cleaner` is on; `layering_check` is off only in
+   `test/qemu/` and a few packages of `tools/`), 26.18 (15
    guest scripts are left), 14.9 (handles are tested over an upgrade; the
    epoch was replaced), 25.13 (its comment check is on; russ dropped the rest).
    Overtaken:
