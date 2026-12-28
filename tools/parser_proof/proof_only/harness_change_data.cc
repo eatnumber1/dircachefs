@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The requests that change an open file's data (dcfs/dir_cache_fs.cc: Write,
 // Fallocate and CopyFileRange, as they are, with IoFd, OpenToWrite,
-// AttrChangePhase3, SyncIfAsked and SyncOpenFile), for crux-llvm, over the
-// stubs of the metadata cache, of the calls on the file and of the reply
-// (data_stubs.cc). One proof for each, by CHANGE; a copy has two, by TWO_FILES.
+// AttrChangePhase3, SyncIfAsked, SyncOpenFile and dcfs/open_files.cc), for
+// crux-llvm, over the stubs of the metadata cache, of the calls on the file and
+// of the reply (data_stubs.cc). One proof for each, by CHANGE; a copy has two,
+// by TWO_FILES.
 //
 // Proved, whatever fails, for a file with a row or a removed one, passed
 // through or not:

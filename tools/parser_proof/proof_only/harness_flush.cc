@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// A close of one of a file's opens (dcfs/dir_cache_fs.cc: Flush, as it is), for
-// crux-llvm, over the stubs of the server's answer, of the untold write errors
-// and of the reply (flush_stubs.cc, open_stubs.cc).
+// A close of one of a file's opens (dcfs/dir_cache_fs.cc: Flush, as it is, with
+// dcfs/open_files.cc), for crux-llvm, over the stubs of the server's answer, of
+// the untold write errors and of the reply (flush_stubs.cc, open_stubs.cc).
 //
 // Proved, for a close of any one of any number of opens, of which any number
 // may write:
@@ -19,12 +19,12 @@
 // would have to follow; that each stub is what its function does.
 
 #include <cstdint>
-#include <type_traits>
 
 #include "absl/status/status.h"
 #include "bedrock/fd.h"
 #include "bedrock/status.h"
 #include "dcfs/dir_cache_fs.h"
+#include "dcfs/open_files.h"
 #include "dcfs/protocol_events.h"
 #include "fusewire/fuse_request.h"
 #include "tools/parser_proof/flush_ghost.h"
@@ -44,7 +44,7 @@ void CheckNothingChanged(DirCacheFS &fs, const Before &before,
             now.writable_refs == before.writable_refs &&
             now.write_fd == was.write_fd,
         "counts");
-  Check(OpenFiles(fs).contains(kHandle), "handle");
+  Check(Opens(fs).contains(kHandle), "handle");
   Check(g_open.kernel.open == before.kernel.open &&
             g_open.kernel.registered == before.kernel.registered,
         "descriptors");
@@ -64,8 +64,7 @@ void Prove() {
   bool writable = Either("writable");
   Assume(writable ? before.writable_refs > 0
                   : before.refs > before.writable_refs);
-  using Open = std::remove_reference_t<decltype(OpenFiles(fs))>::mapped_type;
-  OpenFiles(fs).emplace(kHandle, Open{.ino = kId, .writable = writable});
+  Opens(fs).emplace(kHandle, OpenFile{.ino = kId, .writable = writable});
   auto &file = BackingFiles(fs).find(kId)->second;
   const FileDescriptor *written_through =
       file.write_fd.has_value() ? &*file.write_fd : &file.fd;
