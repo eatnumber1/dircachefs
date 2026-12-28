@@ -2012,6 +2012,7 @@ cc_binary(
         "@bedrock//bedrock:subprocess",
         "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock:syscalls_process",
+        "@bedrock//tools/coverage:reached_by_proofs_lib",
         "@bedrock//weakens",
         "@bedrock//weakens:command_runner",
         "@bedrock//weakens:process_runner",
@@ -2481,6 +2482,7 @@ cc_library(
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@bedrock//bedrock:status",
+        "@bedrock//tools/coverage:reached_by_proofs_lib",
     ],
 )
 

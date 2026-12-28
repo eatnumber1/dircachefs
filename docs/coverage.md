@@ -220,6 +220,34 @@ changes a token, a qualifier of a namespace the head still declares, and a
 qualifier that is a member of another namespace (`absl::testonly::F`) stay
 judged.
 
+## The lines that proofs run
+
+A proof takes the place of the tests it covers, and the lines that only those
+tests ran would then count as uncovered. So a line counts as covered if a proof
+runs it (russ, 2026-12-28: "Yes, count what proofs run"). It counts only if
+crux finds an input of the proof's harness, inside the proof's assumptions, with
+which the line runs and the harness ends: a line that the proof only compiles,
+or that no input reaches, does not count.
+
+A proof reports its lines if it asks for it, with `lines = True` in
+`tools/parser_proof/BUILD.bazel`: the report runs crux once more, and most
+proofs run no line that the tests leave out. Set it when you delete tests that
+alone ran a line. `//tools/parser_proof:reached_lines` joins the reports into
+one file, a row (`reached dcfs/a.cc:12`) for each line.
+
+- **CI's coverage job** (`tools/ci_coverage.cc`) builds that file and joins it
+  to the tests' report before it compares the total with the baseline. The job
+  fails if the file cannot be built.
+- **The history gate** does the same for diff coverage, but last, and only if a
+  line of `dcfs/` is still open after the second round. If the file cannot be
+  built, no line counts by a proof and the refusal stays.
+
+What a proof says of a branch is not known: crux says that a line runs, not
+which ways it leaves. So the branches of a line that only a proof runs are left
+out of the report, neither taken nor untaken, and the job prints how many. They
+count as untaken when the job asks whether the baseline can rise: a baseline
+must not rise because branches left the count.
+
 ## Exempt changed lines
 
 One row per exemption: the file, a substring of the line's text (the line as
@@ -535,6 +563,7 @@ are prose: when a change touches one of those lines, add its row here.
 | `tools/base/nfs_stock_trace_test.cc` | `EXPECT_THAT(BackingWrite(fd, text.data(), text.size()),` | the line is in a test after a successful arm of nfs_stock_trace, which needs the guest with a kprobes kernel and the nfsv4 modules (test/qemu/test_needs.txt) that the gate's coverage run does not hit; the change only renames the door it calls (Write to BackingWrite and the like), and the test passes in its guest |
 | `tools/commit_subjects.cc` | `file.ok() ? BackingWrite(*file, text.data(), text.size())` | the false branch needs mkstemp(3) in /tmp to fail, which no test of ReadTrailers injects; the change only renames the door (Write to BackingWrite) |
 | `tools/history_gate_main.cc` | `ASSIGN_OR_RETURN(size_t n,` | WriteFile writes a gate's own scratch file, and a failed write(2) there is not injected by any history_gate test; the change only renames the door (Write to BackingWrite) |
+| `tools/history_gate_main.cc` | `ASSIGN_OR_RETURN(std::string lcov, ReadFile(report));` | the check has just read this file of the gate's own scratch directory to give its verdict; a second read that fails would be an I/O error of that disk, and is no verdict (Die, as for lines of the proofs that cannot be read, which is tested) |
 | `tools/buildbuddy_log_main.cc` | `(no coverage record)` | the main of buildbuddy_log, which no test runs (it reads ~/.bazelrc and calls BuildBuddy); its logic is in buildbuddy_log_lib, which buildbuddy_log_test covers |
 | `tools/buildbuddy_log.cc` | `while (true) {` | the false branch of an infinite loop does not exist (the loop ends by break when the lexer has no more tokens) |
 | `tools/fake_curl.cc` | `;` | tools/fake_curl.cc runs only as the child that stands for curl in buildbuddy_log_test (RunProgram gives the child an environment of its own, which carries no profile file), so no profile of it reaches the report; the test judges what it records and prints |

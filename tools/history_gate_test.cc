@@ -53,6 +53,7 @@ constexpr int kGitFailed = 128;
 constexpr int kSigkillExit = 137;
 
 using ::absl_testing::IsOk;
+using ::testing::EndsWith;
 using ::testing::Eq;
 using ::testing::HasSubstr;
 using ::testing::Not;
@@ -3166,11 +3167,74 @@ TEST_F(ProductCoverageTest, WhatNeitherRoundCoversRefusesTheRangeOnce) {
   EXPECT_THAT(run.out, HasSubstr("diff_coverage/check refused"));
 }
 
+// A line that only a proof runs counts, once every test that can cover it ran:
+// the check judges the report with that line in it.
+// No proof, and none tried: the gate runs Bazel and git, here the fakes of the
+// cases beside this one, for which crux has no stand-ins.
+TEST_F(ProductCoverageTest, ALineThatOnlyAProofRunsIsCovered) {
+  Result run = Passes(
+      Tests({{"DIFF_COVERAGE_EXIT", "1,1,0"},
+             {"FAKE_COVERAGE_REPORT", "SF:dcfs/a.cc\nDA:1,0\nend_of_record\n"},
+             {"FAKE_REACHED", "reached dcfs/a.cc:1\n"}}));
+  EXPECT_EQ(Count(Log(".coverage"), "\n"), 2u) << Log(".coverage");
+  EXPECT_THAT(run.out, HasSubstr("diff coverage: the lines that proofs run are "
+                                 "counted"));
+  EXPECT_THAT(Log(".diffcov"), HasSubstr("/coverage_with_proofs.dat"));
+  EXPECT_THAT(Log(".lcov"), EndsWith("SF:dcfs/a.cc\nDA:1,1\nend_of_record\n"
+                                     "SF:dcfs/a.cc\nDA:1,1\nend_of_record\n"
+                                     "--\n"));
+}
+
+// Proofs that say nothing take nothing back from what the tests said.
+// No proof, and none tried: the gate runs Bazel and git, here the fakes of the
+// cases beside this one, for which crux has no stand-ins.
+TEST_F(ProductCoverageTest, WithoutTheLinesOfTheProofsTheRefusalStays) {
+  Result run = Refuses(
+      "branch 0.1 was never taken",
+      Tests({{"DIFF_COVERAGE_EXIT", "1"},
+             {"FAKE_PROOFS_OUT", "Loading: a package\nERROR: a proof is slow"},
+             {"FAKE_PROOFS_STATUS", "1"}}));
+  EXPECT_THAT(run.out, HasSubstr("ERROR: a proof is slow"));
+  EXPECT_THAT(run.out, Not(HasSubstr("Loading: a package")));
+  EXPECT_THAT(run.out, HasSubstr("no line counts by a proof"));
+}
+
+// No proof, and none tried: the gate runs Bazel and git, here the fakes of the
+// cases beside this one, for which crux has no stand-ins.
+TEST_F(ProductCoverageTest, LinesOfProofsThatCannotBeReadAreNoVerdict) {
+  Expect(2, "the coverage run gave no verdict (the lines of the proofs: ",
+         {base_, "HEAD"},
+         Tests({{"DIFF_COVERAGE_EXIT", "1"}, {"FAKE_REACHED", "dcfs/a.cc"}}));
+  // Before the tests no other stage asks Bazel for a directory.
+  Expect(2, "the lines of the proofs: INTERNAL: bazel exit 1",
+         {"--before-tests", base_, "HEAD"},
+         Tests({{"DIFF_COVERAGE_EXIT", "1"}, {"FAKE_INFO_STATUS", "1"}}));
+}
+
+// No proof, and none tried: the gate runs Bazel and git, here the fakes of the
+// cases beside this one, for which crux has no stand-ins.
+TEST_F(ProductCoverageTest, NoAnswerWhetherAProofCanCoverTheRestIsNoVerdict) {
+  ChangeWidget();
+  // The first round, whose its lines are, and that again once no test is left.
+  Vars tests = Tests({{"DIFF_COVERAGE_EXIT", "1,0,2"}});
+  tests[0].second += " //tools:widget.cc=//tools:widget_test";
+  Expect(2, "gave no verdict (exit 2)", {base_, "HEAD"}, tests);
+}
+
+// No proof, and none tried: the gate runs Bazel and git, here the fakes of the
+// cases beside this one, for which crux has no stand-ins.
+TEST_F(ProductCoverageTest, ASigtermWhileTheProofsAreLookedForEndsTheGate) {
+  ExpectSignalEnds(
+      "TERM", kSigtermExit, {"--before-tests", base_, "HEAD"},
+      Tests({{"DIFF_COVERAGE_EXIT", "1"}, {"FAKE_INFO_HANG", "1"}}));
+}
+
 // The others cover lines of dcfs/ alone (a tool's own tests are all in the
 // first round), so an uncovered line of a tool does not start them.
 TEST_F(ProductCoverageTest, AnUncoveredLineOfAToolAloneRunsNoOther) {
   ChangeWidget();
-  Vars tests = Tests({{"DIFF_COVERAGE_EXIT", "1,0"}});
+  Vars tests =
+      Tests({{"DIFF_COVERAGE_EXIT", "1,0"}, {"FAKE_PROOFS_STATUS", "1"}});
   tests[0].second += " //tools:widget.cc=//tools:widget_test";
   Result run = Refuses("branch 0.1 was never taken", tests);
   EXPECT_THAT(run.out, HasSubstr("judged tools/widget.cc, dcfs/a.cc"));
@@ -3179,6 +3243,8 @@ TEST_F(ProductCoverageTest, AnUncoveredLineOfAToolAloneRunsNoOther) {
   EXPECT_THAT(Log(".diffcov"), HasSubstr("_coverage_report.dat "
                                          "--prefix=dcfs/a.cc "
                                          "--prefix=dcfs/b.h\n"));
+  // Nor does it have the proofs built: they run none of a tool.
+  EXPECT_THAT(run.out, Not(HasSubstr("no line counts by a proof")));
 }
 
 TEST_F(ProductCoverageTest, AnUncoveredLineOfBothRunsTheOthers) {
@@ -3319,6 +3385,31 @@ TEST_F(OpenFilesTest, AFileNoTargetNamesBringsNone) {
   EXPECT_EQ(Count(Log(".coverage"), "\n"), 1u) << Log(".coverage");
 }
 
+// Then the first round's report is what the lines of the proofs are added to:
+// they close the line, or the refusal stays.
+// No proof, and none tried: the gate runs Bazel and git, here the fakes of the
+// cases beside this one, for which crux has no stand-ins.
+TEST_F(OpenFilesTest, WithNoGuestLeftTheLinesOfTheProofsAreStillCounted) {
+  Vars vars = Open("dcfs/b.h", "1,0");
+  vars.emplace_back("FAKE_UNDECLARED", "//dcfs:b.h");
+  vars[1].second = "SF:dcfs/b.h\nDA:3,0\nend_of_record\n";
+  vars.emplace_back("FAKE_REACHED", "reached dcfs/b.h:3\n");
+  Result run = Passes(vars);
+  EXPECT_EQ(Count(Log(".coverage"), "\n"), 1u) << Log(".coverage");
+  EXPECT_THAT(Log(".lcov"),
+              EndsWith("SF:dcfs/b.h\nDA:3,1\nend_of_record\n--\n"));
+}
+
+// No proof, and none tried: the gate runs Bazel and git, here the fakes of the
+// cases beside this one, for which crux has no stand-ins.
+TEST_F(OpenFilesTest, WithNoGuestLeftALineThatNoProofRunsIsRefused) {
+  Vars vars = Open("dcfs/b.h", "1");
+  vars.emplace_back("FAKE_UNDECLARED", "//dcfs:b.h");
+  vars[1].second = "SF:dcfs/b.h\nDA:3,0\nend_of_record\n";
+  vars.emplace_back("FAKE_REACHED", "reached dcfs/b.h:4\n");
+  Refuses("dcfs/b.h:3: branch 0.1 was never taken", vars);
+}
+
 TEST_F(OpenFilesTest, GuestsThatCannotBeAskedForAreNoVerdict) {
   Vars vars = Open("dcfs/a.cc", "1,0");
   vars.emplace_back("FAKE_QUERY_STATUS_2", "7");
@@ -3373,20 +3464,22 @@ class ProductCoverageSigtermTest
 
 // NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
 TEST_P(ProductCoverageSigtermTest, EndsTheGate) {
-  ExpectSignalEnds("TERM", kSigtermExit, {base_, "HEAD"},
-                   Tests({{GetParam().input, "1"}}));
+  ExpectSignalEnds(
+      "TERM", kSigtermExit, {base_, "HEAD"},
+      Tests({{"DIFF_COVERAGE_EXIT", "1"}, {GetParam().input, "1"}}));
 }
 
 // NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
-INSTANTIATE_TEST_SUITE_P(Cases, ProductCoverageSigtermTest,
-                         testing::Values(
-                             bedrock::NamedInput<std::string>{
-                                 "ASigtermWhileTheTestsAreAskedForEndsTheGate",
-                                 "FAKE_QUERY_HANG"},
-                             bedrock::NamedInput<std::string>{
-                                 "ASigtermWhileTheTargetsAreListedEndsTheGate",
-                                 "FAKE_TARGETS_HANG"}),
-                         bedrock::CaseName());
+INSTANTIATE_TEST_SUITE_P(
+    Cases, ProductCoverageSigtermTest,
+    testing::Values(
+        bedrock::NamedInput<std::string>{
+            "ASigtermWhileTheTestsAreAskedForEndsTheGate", "FAKE_QUERY_HANG"},
+        bedrock::NamedInput<std::string>{
+            "ASigtermWhileTheTargetsAreListedEndsTheGate", "FAKE_TARGETS_HANG"},
+        bedrock::NamedInput<std::string>{
+            "ASigtermWhileTheProofsAreAskedEndsTheGate", "FAKE_PROOFS_HANG"}),
+    bedrock::CaseName());
 
 TEST_F(ProductCoverageTest, AFileNoTargetNamesIsJudgedWithNoTests) {
   Result run = Passes(Tests({{"FAKE_UNDECLARED", "//dcfs:b.h"}}));
