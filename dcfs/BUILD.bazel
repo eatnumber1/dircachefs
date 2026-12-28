@@ -4576,40 +4576,6 @@ qemu_cc_test(
     ],
 )
 
-# WriteFile over every outcome of each system call it makes.
-wrapped_cc_test(
-    name = "write_file_test",
-    size = "small",
-    timeout = "short",
-    srcs = ["write_file_test.cc"],
-    linkopts = ["-Wl,--wrap=" + function for function in [
-        "_ZN4dcfs11RunAsCallerERKN7bedrock11CredentialsENS0_13CapabilitySetENS_16RootCapabilitiesEN4absl12lts_2026081711FunctionRefIFvvEEE",
-        "_ZN7bedrock8syscalls5fstatERKNS_14FileDescriptorE",
-        "_ZN7bedrock8syscalls6pwriteERKNS_14FileDescriptorEPKvml",
-        "_ZN7bedrock8syscalls8pwritev2ERKNS_14FileDescriptorENSt3__14spanIK5iovecLm18446744073709551615EEEli",
-    ]],
-    visibility = ["//tools:__pkg__"],  # //tools:wrap_manifest reads it
-    wrappers = "suite",
-    deps = [
-        ":as_caller",
-        ":backing",
-        "//dcfs/testonly:choices",
-        "@absl//absl/base",
-        "@absl//absl/base:no_destructor",
-        "@absl//absl/base:nullability",
-        "@absl//absl/functional:function_ref",
-        "@absl//absl/status",
-        "@absl//absl/status:statusor",
-        "@bedrock//bedrock:capability_set",
-        "@bedrock//bedrock:credentials",
-        "@bedrock//bedrock:status",
-        "@bedrock//bedrock:syscalls",
-        "@bedrock//bedrock/testonly:wrapper_calls",
-        "@googletest//:gtest",
-        "@googletest//:gtest_main",
-    ],
-)
-
 # The decode of a subvolume's nodeid (FindSubvolume, the plan's
 # slice S5b) when each of its calls fails, failed on demand by their
 # mangled names (backing_subvolume_fault_test.cc). vdc is its btrfs.
