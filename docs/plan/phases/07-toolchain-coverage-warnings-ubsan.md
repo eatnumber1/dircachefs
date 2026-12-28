@@ -116,9 +116,9 @@ are then the same on every machine and in CI.
   `external` and reads the workspace through the MODULE symlink (as
   repo_shape_test does) because git's file list spans ten packages; a
   per-package filegroup aggregate would make it hermetic and cacheable.
-- 7.6b (after the reset): buildifier, shfmt (`-i 2 -ci -bn`) and
-  shellcheck pinned and added to `//tools:format` and `format_test`, the
-  shell and BUILD reformat in one commit each, the pre-commit hook.
+- 7.6b (after the reset): shfmt (`-i 2 -ci -bn`) and shellcheck pinned and
+  added to `//tools:format` and `format_test`, the shell reformat in one
+  commit, the pre-commit hook. buildifier is done (2026-12-28).
 - 7.6 Formatting enforced (russ, 2026-10-07; `docs/style.md`): the pinned
   LLVM's clang-format and a pinned buildifier (BCR or `http_file`) behind
   `bazel run //tools:format` (replaces `tools/format.sh`'s "if installed"),

@@ -43,6 +43,7 @@ load(
     "CONTENT_FILES",
     "LEFT_OUT_FILES",
     "TREE_ALL_FILES",
+    "TREE_BAZEL_FILES",
     "TREE_BUILD_FILES",
     "TREE_CPP_FILES",
     "TREE_NAMES",
@@ -131,15 +132,17 @@ cc_binary(
     ],
 )
 
-# Every tracked C and C++ file is formatted. The files are the test's declared
-# data (:all_cpp_files, the tracked ones: //tools:tree_files_test says so), and
-# so is the list of carried copies, the one other file the check reads.
+# Every tracked C, C++ and Bazel file is formatted. The files are the test's
+# declared data (:all_cpp_files and :all_bazel_files, the tracked ones:
+# //tools:tree_files_test says so), and so is the list of carried copies, the one
+# other file the check reads.
 cc_test(
     name = "format_test",
     size = "small",
     timeout = "moderate",
     srcs = ["format_test.cc"],
     data = [
+        ":all_bazel_files",
         ":all_cpp_files",
         ":carried_copies.txt",
         ":format",
@@ -150,6 +153,7 @@ cc_test(
         "@dcfs_llvm//:runtime_libs",
     ],
     env = {
+        "BAZEL_FILES": "$(rootpaths :all_bazel_files)",
         "BUILDIFIER": "$(rootpath //third_party/buildifier)",
         "CLANG_FORMAT": "$(rootpath @dcfs_llvm//:bin/clang-format)",
         "CPP_FILES": "$(rootpaths :all_cpp_files)",
@@ -4279,6 +4283,12 @@ filegroup(
 )
 
 filegroup(
+    name = "all_bazel_files",
+    testonly = True,
+    srcs = TREE_BAZEL_FILES,
+)
+
+filegroup(
     name = "all_cpp_files",
     testonly = True,
     srcs = TREE_CPP_FILES,
@@ -4312,6 +4322,7 @@ cc_test(
     timeout = "short",
     srcs = ["tree_files_test.cc"],
     data = [
+        ":all_bazel_files",
         ":all_build_files",
         ":all_cpp_files",
         ":all_files_manifest",
@@ -4323,6 +4334,7 @@ cc_test(
         "//test/qemu:tree_guest",
     ],
     env = {
+        "BAZEL_FILES": "$(rootpaths :all_bazel_files)",
         "ALL_FILES_MANIFEST": "$(rootpath :all_files_manifest)",
         "CONTENT_FILES_MANIFEST": "$(rootpath :all_files_manifest_content.txt)",
         "CONTENT_PATTERNS": " ".join(CONTENT_FILES),
@@ -4342,6 +4354,7 @@ cc_test(
     ],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
+        ":format_lib",
         ":test_environment",
         "@absl//absl/algorithm:container",
         "@absl//absl/base:no_destructor",

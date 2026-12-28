@@ -30,13 +30,6 @@ namespace {
 
 constexpr std::string_view kCarriedCopies = "tools/carried_copies.txt";
 
-bool IsBazelFile(std::string_view path) {
-  std::string_view name = path.substr(path.rfind('/') + 1);
-  return name.ends_with(".bazel") || name.ends_with(".bzl") ||
-         name.ends_with(".BUILD") || name.starts_with("BUILD.") ||
-         name == "BUILD";
-}
-
 bool IsOurs(std::string_view path) {
   if (IsBazelFile(path)) return true;
   if (!path.ends_with(".c") && !path.ends_with(".cc") &&
@@ -114,6 +107,13 @@ std::vector<Run> RunsOf(const Formatters &formatters, std::string_view root,
 }
 
 }  // namespace
+
+bool IsBazelFile(std::string_view path) {
+  std::string_view name = path.substr(path.rfind('/') + 1);
+  return name.ends_with(".bazel") || name.ends_with(".bzl") ||
+         name.ends_with(".BUILD") || name.starts_with("BUILD.") ||
+         name == "BUILD";
+}
 
 std::vector<std::string> FilesToFormat(const std::vector<std::string> &paths,
                                        std::string_view carried_copies) {
