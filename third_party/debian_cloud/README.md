@@ -33,7 +33,7 @@ alias that names the download and this note; the download is the `http_file`
   hardware this guest does not have, and the kernel is not the image's
   anyway (below).
 - **The kernel is not the image's.** The guest boots the project's test kernel
-  (our own build, `third_party/linux`) and switches root into the
+  (our own build, `@bedrock//third_party/linux`) and switches root into the
   image's userland (`test/qemu/guest/init`, the `dcfs_systemd=` branch). The
   image's own kernel is 6.12; dcfs asks for `FS_IOC_GETFSUUID` (6.13), which
   every other test already runs on, and the microvm has no bootloader to

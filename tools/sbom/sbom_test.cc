@@ -422,6 +422,17 @@ TEST_F(PinsTest, AShippedPackageThatTheGuestsHaveTooIsListedOnce) {
   EXPECT_THAT(CoveredPins(sboms.testonly), Not(Contains("deb:libc6-dev")));
 }
 
+// The guests run one version of each source package, whichever of bedrock's
+// sets has it. The list itself is what Make() reads.
+TEST_F(PinsTest, TwoVersionsOfAPackageOfTheGuestsAreRefused) {
+  absl::StrAppend(&files_.debs,
+                  "liba_1-1_amd64.deb 00\nliba-dev_1-2_all.deb 0\n");
+  absl::StrAppend(&files_.sources, "liba\ta\t1-1\t1-1\ttrixie\n",
+                  "liba-dev\ta\t1-2\t1-2\ttrixie\n");
+  EXPECT_THAT(Make(), RefusesWith("the guests' packages have a at 2 versions, "
+                                  "1-1 and 1-2"));
+}
+
 TEST_F(PinsTest, AShippedPackageTheToolchainDoesNotHaveIsRefused) {
   pins_.shipped_debs = {{"libnotthere-dev", "x"}};
   EXPECT_THAT(

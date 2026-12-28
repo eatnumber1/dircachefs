@@ -6,7 +6,7 @@ load("//tools:tree_files.bzl", "tree_files")
 
 tree_files()
 
-# {series: the release that MODULE.bazel pins}.
+# {series: the release that bedrock pins}.
 _KERNELS = {
     "6_12": "6.12.122",
     "6_18": "6.18.68",
@@ -14,22 +14,14 @@ _KERNELS = {
 }
 
 # include/uapi/linux/fuse.h of each kernel the repository builds, read out of
-# its pinned tarball (MODULE.bazel, linux_*_tarball). The tools are
-# the kernel build's (third_party/linux/linux.bzl): Debian's tar, which finds
-# its xz beside it.
+# its pinned tarball (@bedrock//third_party/linux:linux_*_tarball).
 [genrule(
     name = "fuse_h_" + series,
-    srcs = ["@linux_%s_tarball//file" % series],
+    srcs = ["@bedrock//third_party/linux:linux_%s_tarball" % series],
     outs = ["kernel_%s/include/linux/fuse.h" % series],
-    cmd = ("PATH=$$PWD/$$(dirname $(execpath //third_party/debian:xz)) " +
-           "$$PWD/$(execpath //third_party/debian:tar) " +
-           "-xJOf $< --occurrence=1 " +
+    cmd = ("$(location @bedrock//test/env:busybox) tar -xJOf $< " +
            "linux-%s/include/uapi/linux/fuse.h > $@") % release,
-    tools = [
-        "//third_party/debian:tar",
-        "//third_party/debian:trixie_host_tree",
-        "//third_party/debian:xz",
-    ],
+    tools = ["@bedrock//test/env:busybox"],
 ) for series, release in _KERNELS.items()]
 
 # Each is byte for byte the one that @fusewire//fusewire:fuse_layout_test

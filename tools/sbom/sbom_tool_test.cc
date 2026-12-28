@@ -31,6 +31,7 @@ using ::testing::HasSubstr;
 using ::testing::IsEmpty;
 using ::testing::Not;
 using ::testing::SizeIs;
+using ::testing::StartsWith;
 
 // A checkout that holds the files `sbom osv` reads, and where it writes.
 class SbomToolTest : public testing::Test {
@@ -50,16 +51,14 @@ class SbomToolTest : public testing::Test {
          {"MODULE.bazel", "MODULE.bazel.lock", "osv-scanner.toml",
           "tools/bazel", "tools/sbom/debian_sources.tsv",
           "tools/sbom/pins.json", "tools/sbom/toolchain_files.txt",
-          "tools/sbom/testdata/seeded_vulnerable.cdx.json",
-          "third_party/debian/debs.lock", "third_party/debian/trixie_host.lock",
-          "third_party/debian/trixie_guest.lock",
-          "third_party/debian/trixie_python.lock",
-          "third_party/debian/trixie_xfstests.lock",
-          "third_party/debian/trixie_xfstests_build.lock"}) {
+          "tools/sbom/testdata/seeded_vulnerable.cdx.json"}) {
       ASSERT_OK_AND_ASSIGN(std::string text, ScriptReadFile(path));
       ASSERT_THAT(ScriptWriteFile(absl::StrCat(root_, "/", path), text),
                   IsOk());
     }
+    ASSERT_OK_AND_ASSIGN(std::string debs,
+                         ScriptReadFile(ScriptPathFromEnv("DEBS")));
+    ASSERT_THAT(ScriptWriteFile(absl::StrCat(root_, "/debs"), debs), IsOk());
   }
 
   // Runs the program; `moved` is the repository whose tags are elsewhere.
@@ -68,7 +67,8 @@ class SbomToolTest : public testing::Test {
     std::vector<std::pair<std::string, std::string>> environment = {
         {"PATH", bin_},
         {"PINS", ScriptPathFromEnv("PINS")},
-        {"MOVED", std::string(moved)}};
+        {"MOVED", std::string(moved)},
+        {"DEBS", absl::StrCat(root_, "/debs")}};
     return RunScript(ScriptPathFromEnv("SBOM"), args,
                      {.environment = environment});
   }
@@ -114,17 +114,19 @@ TEST_F(SbomToolTest, OsvCoversTheDebianPackagesOfEverySet) {
     ASSERT_OK_AND_ASSIGN(Sbom sbom, ParseSbom(json));
     covered.merge(CoveredPins(sbom));
   }
-  for (std::string_view set :
-       {"debs", "trixie_host", "trixie_guest", "trixie_python",
-        "trixie_xfstests", "trixie_xfstests_build"}) {
-    std::string path = absl::StrCat("third_party/debian/", set, ".lock");
-    ASSERT_OK_AND_ASSIGN(std::string lock, ScriptReadFile(path));
-    for (std::string_view line :
-         absl::StrSplit(lock, '\n', absl::SkipWhitespace())) {
-      EXPECT_THAT(covered, Contains(absl::StrCat(
-                               "deb:", line.substr(0, line.find('_')))))
-          << path;
-    }
+  ASSERT_OK_AND_ASSIGN(std::string lock,
+                       ScriptReadFile(ScriptPathFromEnv("DEBS")));
+  std::vector<std::string_view> lines =
+      absl::StrSplit(lock, '\n', absl::SkipWhitespace());
+  // A package that only one set has, of each: the list is of all sets.
+  for (std::string_view name :
+       {"nfs-kernel-server_", "qemu-system-x86_", "busybox-static_",
+        "libpython3.13-stdlib_", "fio_", "libgdbm-dev_"}) {
+    EXPECT_THAT(lines, Contains(StartsWith(name)));
+  }
+  for (std::string_view line : lines) {
+    EXPECT_THAT(covered,
+                Contains(absl::StrCat("deb:", line.substr(0, line.find('_')))));
   }
 }
 
@@ -157,8 +159,7 @@ TEST_F(SbomToolTest, OsvStopsAtAFileItCannotRead) {
   for (std::string_view name :
        {"osv-scanner.toml", "tools/sbom/pins.json", "MODULE.bazel",
         "MODULE.bazel.lock", "tools/sbom/debian_sources.tsv", "tools/bazel",
-        "tools/sbom/toolchain_files.txt",
-        "third_party/debian/trixie_guest.lock",
+        "tools/sbom/toolchain_files.txt", "debs",
         "tools/sbom/testdata/seeded_vulnerable.cdx.json"}) {
     std::string path = absl::StrCat(root_, "/", name);
     ASSERT_OK_AND_ASSIGN(std::string text, ScriptReadFile(path));
@@ -201,7 +202,7 @@ constexpr std::pair<std::string_view, std::string_view> kInputs[] = {
     {"module", "MODULE.bazel"},
     {"lock", "MODULE.bazel.lock"},
     {"graph", "graph"},
-    {"debs-lock", "third_party/debian/debs.lock"},
+    {"debs-lock", "debs"},
     {"debian-sources", "tools/sbom/debian_sources.tsv"},
     {"bazel-launcher", "tools/bazel"},
     {"toolchain-files", "tools/sbom/toolchain_files.txt"},

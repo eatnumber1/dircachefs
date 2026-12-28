@@ -102,8 +102,8 @@ tests dcfs under them, not against them.
 - Linux 6.9 or later (`FS_IOC_GETFSUUID`, FUSE passthrough); the minimum
   supported kernel is 6.12 LTS (`docs/design.md`, "Test against the minimum
   supported kernel"). Development and the local gate run on the 6.18 build of
-  `third_party/linux`; every QEMU guest test also has a variant on the 6.12
-  and one on the newest stable release, which only CI runs
+  `@bedrock//third_party/linux`; every QEMU guest test also has a variant on
+  the 6.12 and one on the newest stable release, which only CI runs
   ([Other kernels](#other-kernels)).
 - The backing filesystem keeps its promises: `fsync` makes the file or the
   directory's names durable, `syncfs` all earlier changes, file handles reject
@@ -238,20 +238,19 @@ formatting, the gates' Python self-checks) run on the host.
 QEMU's `microvm` machine with qboot and direct PVH kernel boot, virtio-mmio
 disks, a trimmed kernel, KVM and a small amount of memory; it reaches
 userspace in about a second (`test/qemu/README.md`, "Fast boot"). The kernel
-is a build of kernel.org's 6.18 release (`third_party/linux`), and QEMU,
-busybox, the mkfs tools and the firmware are Debian trixie packages of one
-snapshot
-(`third_party/debian/README.md`). The other guest kernels are built by Bazel
-from kernel.org's sources too (`@bedrock//test/env:kernel.bzl`, `KERNELS`): a
-User-Mode Linux 6.18 (`third_party/linux/README.md`, "User-Mode Linux"; the
-`_uml` targets, with time travel, below), the 6.12 LTS (the minimum supported
-series) and the newest stable release, which the variants of the guest tests
-run on in CI ([Other kernels](#other-kernels)), and two 6.18 variants for the
-tests that need what only they provide (no NFS client, `failslab`). Bazel
-fetches and verifies them (each `.deb` by its
+is a build of kernel.org's 6.18 release (`@bedrock//third_party/linux`), and
+QEMU, busybox, the mkfs tools and the firmware are Debian trixie packages of one
+snapshot (`@bedrock//third_party/debian/README.md`). The other guest kernels are
+built by Bazel from kernel.org's sources too (`@bedrock//test/env:kernel.bzl`,
+`KERNELS`): a User-Mode Linux 6.18 (`@bedrock//third_party/linux/README.md`,
+"User-Mode Linux"; the `_uml` targets, with time travel, below), the 6.12 LTS
+(the minimum supported series) and the newest stable release, which the variants
+of the guest tests run on in CI ([Other kernels](#other-kernels)), and two 6.18
+variants for the tests that need what only they provide (no NFS client,
+`failslab`). Bazel fetches and verifies them (each `.deb` by its
 sha256); each kernel's required options are checked against its built config
-(`//third_party/linux:qemu_6_18_config_test` and its siblings). Nothing is a
-host tool. No guest is built on Alpine or musl.
+(`@bedrock//third_party/linux:qemu_6_18_config_test` and its siblings). Nothing
+is a host tool. No guest is built on Alpine or musl.
 
 ### Other kernels
 
@@ -801,8 +800,8 @@ The tests run in the default gate (russ, 2026-12-21), on pinned kernels, so a
 result is cached until a test, a helper, dcfs code or a kernel changes; the
 weekly `noisy` job runs them again with `DCFS_NOISY=1`, where a test failure
 exits 0 as a finding (`//tools:ci_noisy`). The `latest` series is a pinned
-release too (`MODULE.bazel`, `linux_latest_tarball`): a newer kernel arrives
-by a bump of that pin, which reruns every one of them.
+release too (bedrock's `MODULE.bazel`, `linux_latest_tarball`): a newer kernel
+arrives by a bump of that pin, which reruns every one of them.
 `tools/kernel_bugs/` holds two standalone reproducers of Linux
 bugs the suite found (btrfs failed inode read, ext4 casefold tune), each with no
 dcfs in it.
@@ -1185,7 +1184,7 @@ follow-up A would count user instructions instead of CPU time; it is not built.
   date, and an expired ignore fails (`tools/sbom/`, `//tools/sbom:osv_inputs_test`).
   Test-only pins are scanned informationally.
 - **Debian packages** (QEMU, busybox, mkfs tools) are pinned to one
-  snapshot by hashed lock files (`third_party/debian/README.md`), and the
+  snapshot by their hashes (`@bedrock//third_party/debian/README.md`), and the
   kernels to a release by their tarball's sha256, so nothing in the test
   environment changes without a commit; the kernel-facts tests and the
   per-kernel budgets notice a deliberate bump.
