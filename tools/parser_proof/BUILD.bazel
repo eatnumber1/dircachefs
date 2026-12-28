@@ -23856,6 +23856,270 @@ HIDDEN_STEPS = {
     for name, (step, plants) in HIDDEN_STEPS.items()
 ]
 
+cc_library(
+    name = "hidden_change_ghost",
+    hdrs = ["hidden_change_ghost.h"],
+    deps = ["//dcfs:metadata_cache"],
+)
+
+cc_library(
+    name = "hidden_change_stubs",
+    srcs = ["proof_only/hidden_change_stubs.cc"],
+    deps = [
+        ":hidden_change_ghost",
+        ":io_ghost",
+        "//dcfs:backing",
+        "//dcfs:context",
+        "//dcfs:hidden_files",
+        "//dcfs:hidden_names",
+        "//dcfs:interrupted_readings",
+        "//dcfs:metadata_cache",
+        "//dcfs:silly_renames",
+        "@absl//absl/base:nullability",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+    ],
+)
+
+# What hidden_change_stubs.cc defines.
+HIDDEN_CHANGE_STUBS = LOG_STUBS + [
+    "_ZN4dcfs10KeepTimeOfERNS_7ContextERNS_11HiddenFilesElRKNS_10CachedAttr" +
+    "E",
+    "_ZN4dcfs11HiddenFiles4WaitEmRKNS_15NameInDirectoryE",
+    "_ZN4dcfs11HiddenFiles7SuspectElNSt3__14spanIKlLm18446744073709551615EE" +
+    "E",
+    "_ZN4dcfs12MoveHiddenToERNS_7ContextERNS_11HiddenFilesERKNS2_10HiddenNa" +
+    "meEl",
+    "_ZN4dcfs12SillyRenames14MayHaveMadeOneEv",
+    "_ZN4dcfs13BeginMutationERNS_7ContextENSt3__14spanIKlLm1844674407370955" +
+    "1615EEEN4absl12lts_2026081711FunctionRefIFNS7_6StatusEvEEENS_10DirtyNe" +
+    "edsES5_",
+    "_ZN4dcfs14RemoveHiddenAtERNS_7ContextERNS_11HiddenFilesEmRKNS_15NameIn" +
+    "DirectoryE",
+    "_ZN4dcfs15MarkDirCompleteERNS_7ContextElb",
+    "_ZN4dcfs15MayBeHiddenNameENSt3__117basic_string_viewIcNS0_11char_trait" +
+    "sIcEEEE",
+    "_ZN4dcfs15SettleTakenNameERNS_7ContextERNS_11HiddenFilesE",
+    "_ZN4dcfs17OnlyHiddenNamesInERNS_7ContextEl",
+    "_ZN4dcfs19InterruptedReadings4DropEl",
+    "_ZN4dcfs21BeginHiddenNameChangeERNS_7ContextENSt3__14spanIKlLm18446744" +
+    "073709551615EEEm",
+    "_ZN4dcfs7GetAttrERNS_7ContextEl",
+    "_ZN4dcfs8Mutation3EndEv",
+    "_ZN4dcfs8MutationC1EOS0_",
+    "_ZN4dcfs8MutationC2EOS0_",
+    "_ZN4dcfs8MutationD1Ev",
+    "_ZN4dcfs8MutationD2Ev",
+    "_ZNK4dcfs11HiddenFiles5NamesEv",
+    "_ZNK4dcfs11HiddenFiles9WaitingInEl",
+    "_ZN4absl12lts_2026081712log_internal10LogMessagelsIyEERS2_RKT_",
+    "_ZN4absl12lts_2026081719str_format_internal10FormatPackENS1_21UntypedF" +
+    "ormatSpecImplENS0_4SpanIKNS1_13FormatArgImplEEE",
+    "_ZN4absl12lts_202608176Status15PrepareToModifyEm",
+    "_ZN7bedrock8syscalls5closeENS_14FileDescriptorE",
+]
+
+# The length of a string is reckoned both ways, for a short one and a long one,
+# before it is known which it is. The one that is not taken may be no exact
+# half, which makes it a value that nobody may use, and nobody does: a select on
+# the bit that would be lost takes the other one. crux refuses it when it is
+# made. (Only the byte of a short one: such a shift of 64 bits is the distance
+# of two pointers, whose refusal would tell of a mistake.)
+UNUSED_LENGTH_REWRITE = [("lshr exact i8", "lshr i8")]
+
+# dcfs's changes of hidden names, and the mistakes that are planted in each.
+HIDDEN_CHANGES = {
+    "remove": (
+        "kRemove",
+        "kThere",
+        "kNone",
+        [
+            (
+                "a_taken_name_lost",
+                "taken-name-lost",
+                "  RETURN_IF_ERROR(SettleTakenName(ctx_, hidden_files));\n",
+                "",
+            ),
+            (
+                "the_kernel_not_told",
+                "not-dropped",
+                "  DropKernelAttrs(mutation.Ids(), \"the change of a " +
+                "hidden name\");\n",
+                "",
+            ),
+            (
+                "the_time_not_kept",
+                "time-not-kept",
+                "  RETURN_IF_ERROR(KeepTimeOf(ctx_, hidden_files, " +
+                "directory, before));\n",
+                "  static_cast<void>(before);\n",
+            ),
+            (
+                "a_change_that_never_ends",
+                "change-not-ended",
+                "    hidden_files.EndChange();\n" +
+                "    mutation.End();\n",
+                "    mutation.End();\n",
+            ),
+            (
+                "not_tried_again",
+                "answer",
+                "  hidden_files.Wait(hidden.ino, hidden.name);\n" +
+                "  LOG(WARNING) << \"could not remove \"",
+                "  LOG(WARNING) << \"could not remove \"",
+            ),
+            (
+                "the_directory_not_noted",
+                "directory-not-noted",
+                "BeginHiddenNameChange(ctx_, directories, hidden.ino));\n",
+                "BeginHiddenNameChange(ctx_, std::span(directories).first(0)," +
+                " hidden.ino));\n",
+            ),
+            (
+                "the_file_not_dropped_again",
+                "clients-name-not-looked-for",
+                "  DropKernelAttrs(files, \"a removal\");\n",
+                "",
+            ),
+            (
+                "the_client_not_asked",
+                "client-not-asked",
+                "  AskForNameOfClient(directory, mutation.Ids());\n",
+                "",
+            ),
+            (
+                "an_old_reading_goes_on",
+                "clients-name-not-looked-for",
+                "  ctx_.interrupted_readings.Drop(directory);\n",
+                "",
+            ),
+        ],
+    ),
+    "remove_waiting": ("kRemove", "kWaits", "kNone", []),
+    "give_way_both": (
+        "kGiveWay",
+        "kThere",
+        "kThere",
+        [
+            (
+                "another_name_moved",
+                "another-touched",
+                "    if (hidden.name == made) {\n",
+                "    if (hidden.name.directory == made.directory) {\n",
+            ),
+        ],
+    ),
+    "give_way_first": ("kGiveWay", "kThere", "kNone", []),
+    "give_way_waiting": ("kGiveWay", "kWaits", "kNone", []),
+    "empty_one": (
+        "kEmpty",
+        "kThere",
+        "kNone",
+        [
+            (
+                "a_programs_name_forgotten",
+                "answer",
+                "  if (!names.has_value()) return false;\n",
+                "  if (!names.has_value()) return true;\n",
+            ),
+            (
+                "moved_within_the_directory",
+                "moved-elsewhere",
+                "            : MoveHiddenTo(ctx_, hidden_files, hidden, " +
+                "parent);\n",
+                "            : MoveHiddenTo(ctx_, hidden_files, hidden, " +
+                "directory.id);\n",
+            ),
+            (
+                "the_other_time_not_kept",
+                "time-not-kept",
+                "  RETURN_IF_ERROR(KeepTimeOf(ctx_, hidden_files, " +
+                "parent, directory.directory));\n",
+                "",
+            ),
+            (
+                "the_client_not_asked_after_an_error",
+                "client-not-asked",
+                "    AskForNameOfClient(directory.id, mutation.Ids());\n" +
+                "    RETURN_IF_ERROR(changed);\n",
+                "    RETURN_IF_ERROR(changed);\n" +
+                "    AskForNameOfClient(directory.id, mutation.Ids());\n",
+            ),
+        ],
+    ),
+    "empty_waiting": ("kEmpty", "kWaits", "kNone", []),
+    "empty_both": ("kEmpty", "kThere", "kThere", []),
+    "empty_both_waiting": ("kEmpty", "kWaits", "kWaits", []),
+    "empty_first_waiting": (
+        "kEmpty",
+        "kWaits",
+        "kThere",
+        [
+            (
+                "a_needed_file_removed",
+                "needed-file-lost",
+                "        absl::c_linear_search(waiting, hidden)\n" +
+                "            ?",
+                "        !waiting.empty()\n" +
+                "            ?",
+            ),
+        ],
+    ),
+    "empty_second_waiting": (
+        "kEmpty",
+        "kThere",
+        "kWaits",
+        [
+            (
+                "the_waiting_last",
+                "moved-first",
+                "    return absl::c_linear_search(waiting, name);\n",
+                "    return !absl::c_linear_search(waiting, name);\n",
+            ),
+        ],
+    ),
+}
+
+[
+    call_proof(
+        name = "hidden_change_" + name,
+        src = "dir_cache_fs.cc",
+        asserts = False,
+        defines = [
+            "STEP=" + step,
+            "FIRST=" + first,
+            "SECOND=" + second,
+        ],
+        flags = MOVED_STRINGS_FLAGS,
+        plants = plants,
+        replaced = HIDDEN_CHANGE_STUBS + NO_SQLITE_STUBS,
+        rewrite = UNUSED_LENGTH_REWRITE,
+        source = "proof_only/harness_hidden_change.cc",
+        stubs = [
+            ":hidden_change_stubs",
+            ":no_sqlite_stubs",
+            ":plain_stubs",
+            "@bedrock//bedrock/proof:log_stubs",
+        ],
+        deps = [
+            ":cleared",
+            ":hidden_change_ghost",
+            "//dcfs:context",
+            "//dcfs:dir_cache_fs",
+            "//dcfs:hidden_files",
+            "//dcfs:hidden_name_notes",
+            "//dcfs:metadata_cache",
+            "//dcfs:silly_renames",
+            "@absl//absl/random",
+            "@absl//absl/time",
+            "@bedrock//bedrock:sqlite",
+            "@fusewire//fusewire:kernel_cache",
+        ],
+    )
+    for name, (step, first, second, plants) in HIDDEN_CHANGES.items()
+]
+
 # The symbols that tmpfile_stubs.cc defines.
 TMPFILE_STUBS = [
     "_ZN4absl12lts_2026081718container_internal12raw_hash_setINS1_17FlatHas" +
