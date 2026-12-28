@@ -16,7 +16,6 @@
 
 #include "absl/container/btree_map.h"
 #include "absl/container/btree_set.h"
-#include "absl/container/flat_hash_map.h"
 #include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
@@ -281,13 +280,13 @@ class HiddenFiles {
   absl::btree_map<uint64_t, File> files_;
   // How many hidden names each directory has, by nodeid: no count is 0.
   absl::btree_map<int64_t, int64_t> directories_;
-  absl::flat_hash_map<int64_t, Opens> opens_;
+  absl::btree_map<int64_t, Opens> opens_;
   // The files of files_ with a nodeid, by that.
-  absl::flat_hash_map<int64_t, uint64_t> inos_;
+  absl::btree_map<int64_t, uint64_t> inos_;
   // By inode number.
-  absl::flat_hash_map<uint64_t, absl::btree_set<NameInDirectory>> doubted_;
+  absl::btree_map<uint64_t, absl::btree_set<NameInDirectory>> doubted_;
   // By the directory's nodeid.
-  absl::flat_hash_map<int64_t, absl::btree_set<HiddenName>> waiting_;
+  absl::btree_map<int64_t, absl::btree_set<HiddenName>> waiting_;
   absl::btree_set<HiddenName> prior_;
   struct Time {
     int64_t directory = 0;
