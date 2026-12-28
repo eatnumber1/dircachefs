@@ -70,6 +70,7 @@
 #include "dcfs/fuse_init_policy.h"
 #include "dcfs/hidden_files.h"
 #include "dcfs/hidden_names.h"
+#include "dcfs/inline_io.h"
 #include "dcfs/interruption_point.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/mount_fds.h"
@@ -89,8 +90,6 @@
 #include "fusewire/kernel_cache.h"
 #include "fusewire/proc_dir.h"
 #include "ringwork/co.h"
-#include "ringwork/inbox.h"
-#include "ringwork/io.h"
 #include "ringwork/status_macros.h"
 
 namespace dcfs {
@@ -3167,25 +3166,6 @@ void DirCacheFS::ForgetMulti(FuseRequest &req,
 
 namespace {
 
-// Carries each operation out at once, on this thread: dcfs serves one request
-// at a time, and none of them waits.
-//
-// An Io that waits needs more of ReadTarget first: the descriptor of a removed
-// object has to stay open and in its place meanwhile, and only system calls may
-// be in OffThread, where ReadSymlink also uses `ctx_` and its database.
-class InlineIo final : public co::Io {
- public:
-  std::optional<int> Submit(co::Operation &operation) override {
-    return operation.Call();
-  }
-  void Cancel(co::Operation & /*operation*/) override {}
-  // Nothing answers to it, so it needs no wake: no operation is ever in flight.
-  co::Inbox &inbox() override { return inbox_.emplace(nullptr); }
-
- private:
-  std::optional<co::Inbox> inbox_;
-};
-
 // `call`, which returns a StatusOr, where it may block.
 template <typename Call, typename Answer = std::invoke_result_t<Call &>>
 co::Co<Answer> OffThread(Call call) {
@@ -3239,6 +3219,10 @@ absl::Status DirCacheFS::Readlink(FuseRequest &req, InodeId id) {
     }
     if (!absl::IsNotFound(cached.status())) return cached.status();
   }
+  // An Io that waits needs more of ReadTarget first: the descriptor of a
+  // removed object has to stay open and in its place meanwhile, and only system
+  // calls may be in OffThread, where ReadSymlink also uses `ctx_` and its
+  // database.
   InlineIo io;
   co::Request<absl::StatusOr<std::string>> request(io, ReadTarget(id));
   request.Start();
