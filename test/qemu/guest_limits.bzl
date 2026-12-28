@@ -698,6 +698,7 @@ GUEST_LIMITS = {
     "//test/qemu:kernel_facts_xfs_acl_test": ("short", 5, 4.0, 5.9, "2026-12-26", "plain"),
     "//test/qemu:kernel_facts_xfs_acl_test_6_12": ("short", 5, 4.0, 6.5, "2026-12-26", "plain"),
     "//test/qemu:kernel_facts_xfs_acl_test_latest": ("short", 5, 3.0, 4.0, "2026-12-26", "plain"),
+    "//test/qemu:xattr_errors_test": ("moderate", 6, 7.0, 30.0, "2026-12-28", "asan"),
     "//test/qemu:xfs_acl_names_test": ("moderate", 5, 8.0, 41.4, "2026-12-27", "tsan"),
     "//test/qemu:btrfs_compression_test": ("short", 5, 5.0, 10.9, "2026-12-26", "plain"),
     "//test/qemu:kernel_facts_btrfs_property_test": ("short", 5, 3.0, 4.0, "2026-12-26", "plain"),

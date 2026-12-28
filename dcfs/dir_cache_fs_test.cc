@@ -19592,23 +19592,58 @@ TEST_F(DirCacheFSTest, AnXattrThatTheMountDoesNotSupportIsAnotherAnswer) {
   EXPECT_EQ(Getxattr(f, "security.selinux").error, -ENODATA);
   EXPECT_EQ(Getxattr(f, "trusted.none").error, -ENODATA);
   EXPECT_EQ(Getxattr(f, "system.posix_acl_access").error, -ENODATA);
+  ctx_.unsupported_xattrs = {"system.posix_acl_access",
+                             "system.posix_acl_default"};
+  EXPECT_EQ(Getxattr(f, "system.posix_acl_access").error, -EOPNOTSUPP);
+  EXPECT_EQ(Getxattr(f, "system.posix_acl_default").error, -EOPNOTSUPP);
+  EXPECT_EQ(Getxattr(f, "user.none").error, -ENODATA);
+}
+
+// A name that the filesystem has no handler for is known at the root, so the
+// object is not opened for it and the cache gets no row.
+TEST_F(DirCacheFSTest, AnXattrWithoutAHandlerIsNotAskedOfTheObject) {
+  WriteFile(Path("f"));
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  ASSERT_THAT(MarkXattrsUnknown(ctx_, f), IsOk());
+  uint64_t before = ctx_.backing_calls;
+  for (std::string_view name : {"foo.bar", "foo.", "foo", "system.none"}) {
+    EXPECT_EQ(Getxattr(f, name).error, -EOPNOTSUPP) << name;
+    EXPECT_THAT(GetXattr(ctx_, f, name),
+                IsOkAndHolds(testing::Eq(std::nullopt)))
+        << name << " is not recorded as absent";
+  }
+  EXPECT_EQ(Getxattr(f, "user.").error, -EINVAL);
+  EXPECT_EQ(ctx_.backing_calls, before);
+  // ext4 has a handler for this prefix.
+  EXPECT_EQ(Getxattr(f, "gnu.none").error, -ENODATA);
+  EXPECT_GT(ctx_.backing_calls, before);
 }
 
 // Which those are, the start asks: none on ext4, and of procfs, which has no
 // xattrs, all.
 TEST_F(DirCacheFSTest, TheStartAsksWhichXattrsTheMountDoesNotSupport) {
   ASSERT_OK_AND_ASSIGN(FileDescriptor source, OpenSource());
-  EXPECT_THAT(UnsupportedXattrs(source), IsOkAndHolds(IsEmpty()));
+  // A filesystem that asks a server is asked for a name of each kind.
+  BackingFilesystem client = {.derived_xattrs = "system.nfs4_",
+                              .nfs4_acls = true};
+  EXPECT_THAT(UnsupportedXattrs({}, source), IsOkAndHolds(IsEmpty()));
+  EXPECT_THAT(UnsupportedXattrs(client, source), IsOkAndHolds(IsEmpty()));
   // Nor one that is there.
   ASSERT_THAT(BackingSetxattr(Path("."), "user.dcfs", BlobOf("v"), 0), IsOk());
-  EXPECT_THAT(UnsupportedXattrs(source), IsOkAndHolds(IsEmpty()));
+  EXPECT_THAT(UnsupportedXattrs(client, source), IsOkAndHolds(IsEmpty()));
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor proc,
       BackingOpenat(DirFd::Cwd(), "/proc", O_RDONLY | O_DIRECTORY));
   EXPECT_THAT(
-      UnsupportedXattrs(proc),
+      UnsupportedXattrs(client, proc),
       IsOkAndHolds(ElementsAre("user.", "trusted.", "security.capability")));
-  EXPECT_THAT(UnsupportedXattrs(FileDescriptor()).status(), Not(IsOk()));
+  EXPECT_THAT(UnsupportedXattrs({}, proc),
+              IsOkAndHolds(ElementsAre("user.", "trusted.", "security.",
+                                       "system.posix_acl_access",
+                                       "system.posix_acl_default")));
+  EXPECT_THAT(UnsupportedXattrs(client, FileDescriptor()).status(),
+              Not(IsOk()));
 }
 
 // An xattr change whose phase 1 cannot be recorded does not reach the backing.
@@ -33612,10 +33647,15 @@ TEST_F(DirCacheFSTest, TheInitReplyIsTheEncodedChoiceForEachRecordedOffer) {
   struct Rule {
     AtimePolicy atime = AtimePolicy::kRelative;
     SymlinkRereads rereads = SymlinkRereads::kDcfs;
+    // A source without ACLs has the kernel check none.
+    std::vector<std::string> unsupported_xattrs = {};
+    PosixAcls acls = PosixAcls::kKernel;
   };
-  constexpr std::array kRules = {
+  std::array rules = {
       Rule{}, Rule{.atime = AtimePolicy::kStrict},
-      Rule{.atime = AtimePolicy::kNever, .rereads = SymlinkRereads::kKernel}};
+      Rule{.atime = AtimePolicy::kNever, .rereads = SymlinkRereads::kKernel},
+      Rule{.unsupported_xattrs = {"system.posix_acl_access"},
+           .acls = PosixAcls::kNobody}};
   auto check = [&](const InitCase &c, const Rule &rule) {
     for (const Depth &depth :
          {Depth{.backing = {.at_least =
@@ -33629,6 +33669,7 @@ TEST_F(DirCacheFSTest, TheInitReplyIsTheEncodedChoiceForEachRecordedOffer) {
       MountFds mounts;
       Context ctx{.db = db_, .mounts = mounts, .rng = bitgen_};
       ctx.atime = rule.atime;
+      ctx.unsupported_xattrs = rule.unsupported_xattrs;
       DirCacheFS::Options options = options_;
       options.backing_stack_depth = depth.backing;
       DirCacheFS other(ctx, options, absl::InfinitePast());
@@ -33641,8 +33682,8 @@ TEST_F(DirCacheFSTest, TheInitReplyIsTheEncodedChoiceForEachRecordedOffer) {
       ASSERT_OK_AND_ASSIGN(
           InitChoice choice,
           ChooseInit(offer, depth.declared,
-                     static_cast<uint32_t>(syscalls::page_size()),
-                     rule.rereads));
+                     static_cast<uint32_t>(syscalls::page_size()), rule.rereads,
+                     rule.acls));
       WireBytes<kFuseInitOutSize> expected =
           EncodeInit(choice.grants, choice.limits);
       struct fuse_init_in in = {};
@@ -33664,7 +33705,7 @@ TEST_F(DirCacheFSTest, TheInitReplyIsTheEncodedChoiceForEachRecordedOffer) {
     }
   };
   for (const InitCase &c : InitCases()) {
-    for (const Rule &rule : kRules) {
+    for (const Rule &rule : rules) {
       ASSERT_NO_FATAL_FAILURE(check(c, rule));
     }
   }

@@ -13945,6 +13945,40 @@ qemu_cc_test(
     ],
 )
 
+# The error of an xattr call that fails is the backing filesystem's own (F70),
+# on each supported filesystem, on mounts without ACLs or user xattrs, and on a
+# filesystem dcfs has no choices of its own for (tmpfs).
+qemu_cc_test(
+    name = "xattr_errors_test",
+    size = "small",
+    srcs = ["guest/xattr_errors_test.cc"],
+    dcfs = True,
+    # sdb is the test's directory; the tests mount the others.
+    disks = [
+        ("sdb", "ext4", "64M"),
+        ("sdc", "ext4", "64M"),
+        ("sdd", "xfs", "320M"),
+        ("sde", "btrfs", "320M"),
+    ],
+    deps = [
+        ":dcfs_mount",
+        ":guest",
+        ":posix_acl",
+        ":shown_xattrs",
+        "@absl//absl/base:nullability",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@bedrock//bedrock:backing_syscalls",
+        "@bedrock//bedrock:status",
+        "@bedrock//bedrock:syscalls",
+        "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # A name the host mounts on after dcfs started is neither removed nor moved by
 # a request through dcfs (formal/ident.tla, HostMountsKept): its requests run
 # in the host's mount namespace, not the clone's.

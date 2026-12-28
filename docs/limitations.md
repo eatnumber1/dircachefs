@@ -637,6 +637,15 @@ not do. The [manual](manual.md) says how to run it.
   on the backing filesystem itself; ext4 cannot, unless it was made with
   `ea_inode` (`test/qemu/guest/caller_capabilities_test.cc`:
   `AnAclLongerThanAPageIsE2bigOnlyThroughDcfs`).
+- **On a source mounted without ACLs, setting an ACL fails with another
+  error.** Of ext4, xfs and btrfs only btrfs has such a mount (`noacl`).
+  Natively each change of an ACL is `EOPNOTSUPP` there. The kernel takes every
+  FUSE mount for one with ACLs, so it first checks the object and the caller,
+  and answers by itself: `EPERM` to one who is not the owner, `EACCES` for a
+  default ACL on a file, and success for the removal of one, which changes
+  nothing. Any other change of an ACL gets the `EOPNOTSUPP`
+  (`test/qemu/guest/xattr_errors_test.cc`). The fix is entry 17 of the
+  [kernel patches list](plan/notes/kernel-patches.md).
 - **A program refused by fanotify or by a security module on the backing
   sees `EIO`.** The kernel opens the backing file itself for each open of a
   file through dcfs, and answers any failure of that with `EIO`, not with

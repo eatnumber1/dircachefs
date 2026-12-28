@@ -3902,7 +3902,11 @@ named-user and named-group entries would be ignored. The kernel leaves the
 rest to the filesystem, and dcfs leaves it to the backing filesystem:
 setting an ACL updates the mode, a chmod rewrites the ACL (read back as a
 side effect), and a create inherits the parent's default ACL. dcfs refuses
-to mount if the kernel does not offer `FUSE_POSIX_ACL`.
+to mount if the kernel does not offer `FUSE_POSIX_ACL`. Where the source's
+mount has no ACLs (btrfs with `noacl`) dcfs does not turn the flag on: the
+kernel then asks for no ACL to check permissions, and passes on dcfs's
+`EOPNOTSUPP` to a program that asks for one, where with the flag it would say
+`ENODATA` itself. On NFS, where dcfs makes the ACLs, the flag is on.
 
 Setting the access ACL also clears setgid for a caller outside the file's
 group that lacks `CAP_FSETID` over it, root included
@@ -3963,7 +3967,14 @@ contents bypass the cache.
   and the read of a refresh, the read is `ERANGE`: nothing is recorded, the
   name or the set stays unknown, and the client's own request is passed
   through to the backing once with its size, as the caller, whose answer
-  (`ERANGE` included) the client gets; there is no retry. A lookup, create
+  (`ERANGE` included) the client gets; there is no retry. A name that no
+  object can have fails before the cache is asked, as natively: `foo.bar`,
+  for which the backing filesystem has no handler, with `EOPNOTSUPP`, and
+  the prefix `user.` alone with `EINVAL`. The VFS decides both from memory
+  (`fs/xattr.c:xattr_resolve_name`), so dcfs asks it on the source's root,
+  by the prefix first, and opens nothing (`ErrnoWithoutXattrHandler`). For
+  `user.*`, `trusted.*`, `security.*` and the ACLs it asks once, at the start
+  (`UnsupportedXattrs`). A lookup, create
   or link whose read of the new object's xattrs gets `ERANGE` succeeds and
   leaves that object's xattrs unknown, for a client's own request to
   resolve.
@@ -4752,7 +4763,8 @@ fork):
     session loop. `Init` requests
     export support, readdirplus, symlink caching, directory ioctls and
     passthrough; requires
-    POSIX ACLs, `FUSE_DONT_MASK` and `FUSE_HANDLE_KILLPRIV_V2`
+    POSIX ACLs (unless the source's mount has none), `FUSE_DONT_MASK` and
+    `FUSE_HANDLE_KILLPRIV_V2`
     (refusing the mount without them);
     turns off atomic `O_TRUNC`, splice reads and FUSE-over-io_uring; and
     logs whether the kernel offered passthrough (whether it took dcfs's
@@ -5040,6 +5052,7 @@ database. "Zero sectors" below means the backing device's read counter in
 | `atime_test` | A `stat` through dcfs reports exactly the access time the backing filesystem has: after an open that reads nothing (unchanged), a read, a read while the file stays open (a stat while held), `chattr +A` and `O_NOATIME` (unchanged), an mmap read, lsattr's private open (unchanged), and from the cache with no backing read once closed; a directory listing and a readlink stamp the relatime "now" in the cache only (the backing filesystem's stays), a second within the day changes nothing, and all of it survives a restart of dcfs. (The power cut after a read: `fault_power_test`'s `atime` scenario.) |
 | `copy_test` | `copy_file_range` through dcfs shares extents on btrfs and xfs as natively and leaves the copy's attributes cached; `FICLONE` fails `EOPNOTSUPP` (the VFS's answer); `lsattr`/`chattr` (`FS_IOC_GETFLAGS`/`SETFLAGS`, `FSGETXATTR`) and `FS_IOC_GETVERSION` match the backing file, `chattr +i` is enforced (also for a file already open for writing), other ioctls get `ENOTTY`; `O_TMPFILE` linked by `AT_EMPTY_PATH` and through `/proc/self/fd`, `O_EXCL` and never linked, each as on the backing filesystem; a warm metadata pass reads nothing. |
 | `write_test` | Writes, appends, `O_TRUNC`, a 64 MiB passthrough write, concurrent opens of one file (the one-backing-file rule), fsync, fallocate, xattrs on files, directories and symlinks, ACL read-back after setxattr and chmod, `security.capability` removal on chown, truncate and write; a store through a shared mapping after the last close is reconciled at the inode's last `FORGET` (no out-of-band warning); served from the cache after a restart. |
+| `xattr_errors_test` | `getxattr`, `setxattr` and `removexattr` of names that no filesystem, or only another one, has a handler for, of bare prefixes, and of names that nothing has set fail as on the backing filesystem: ext4, xfs, btrfs with and without ACLs, and tmpfs. |
 | `credentials_test` | As two unprivileged users: ownership of every create, setgid inheritance, supplementary groups, chown and chgrp rules, sticky directories, truncate, utimes, chmod and user xattrs, allowed and denied, agree with the backing filesystem; POSIX ACLs (named entries denying and granting access, default ACL inheritance and the umask) are enforced as on the backing filesystem; the daemon is back to root afterwards. |
 | `setid_diff_test_<fs>_<op>` | The setuid and setgid bits an operation leaves (writes, fallocate, copy_file_range, truncate, chown and the rest of the cross product), from owners, non-owners and group members, root with and without `CAP_FSETID` and a non-root holder of it, with native behaviour as the oracle. |
 | `caller_capabilities_test` | Where the answer turns on capabilities (a daemon without `CAP_SYS_PTRACE`, a namespaced caller), natively and through dcfs, with the known divergences pinned; `mount.dcfs` refuses a child user namespace. |

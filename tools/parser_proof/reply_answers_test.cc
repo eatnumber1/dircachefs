@@ -49,11 +49,12 @@ using Names = absl::btree_set<std::string>;
 // The INIT flags dcfs grants a kernel that offers every one.
 uint64_t FlagsDcfsGrants() {
   constexpr uint32_t kPageSize = 4096;
-  absl::StatusOr<InitChoice> choice = ChooseInit(
-      {.major = kFuseProtocolMajor,
-       .minor = kFuseProtocolMinor,
-       .flags = ~uint64_t{0}},
-      /*max_backing_stack_depth=*/0, kPageSize, SymlinkRereads::kKernel);
+  absl::StatusOr<InitChoice> choice =
+      ChooseInit({.major = kFuseProtocolMajor,
+                  .minor = kFuseProtocolMinor,
+                  .flags = ~uint64_t{0}},
+                 /*max_backing_stack_depth=*/0, kPageSize,
+                 SymlinkRereads::kKernel, PosixAcls::kKernel);
   EXPECT_THAT(choice, absl_testing::IsOk());
   return choice.ok() ? choice->grants.flags() : 0;
 }

@@ -688,11 +688,26 @@ absl::StatusOr<std::optional<XattrBytes>> ReadXattrSized(
 absl::StatusOr<std::vector<std::string>> DerivedXattrNames(
     const BackingFilesystem &filesystem, const FileDescriptor &fd);
 
-// Context::unsupported_xattrs by what a getxattr of `fd`'s object says of one
-// of each kind. Of security.* only the capability: the others are each their
-// own.
+// Context::unsupported_xattrs by what a getxattr of `fd`'s object, the root,
+// says of each kind. A kind without a handler is known by its bare prefix, from
+// memory (fs/xattr.c:xattr_resolve_name). An NFS client has a handler for what
+// its server may lack, so there a name of each kind is asked for; of security.*
+// only the capability, as the others are each their own.
+// Pinned: BackingCallsFactsTest.ABarePrefixTellsWhetherXattrsHaveAHandler
 absl::StatusOr<std::vector<std::string>> UnsupportedXattrs(
-    const FileDescriptor &fd);
+    const BackingFilesystem &filesystem, const FileDescriptor &fd);
+
+// Whether objects of the source have POSIX ACLs, by
+// Context::unsupported_xattrs.
+bool HasPosixAcls(const Context &ctx);
+
+// The errno of a getxattr of `name` that no object of the source has, whatever
+// the object: EOPNOTSUPP where the filesystem has no handler for it, EINVAL for
+// a bare prefix that it has one for, and 0 for a name that an object may have.
+// Asks the source's root, but for the names in common use, of which
+// Context::unsupported_xattrs says it.
+absl::StatusOr<int> ErrnoWithoutXattrHandler(const Context &ctx,
+                                             std::string_view name);
 
 // As ReadXattrSized, of a derived one (BackingFilesystem::derived_xattrs), with
 // the backing's own error where there is none, ENODATA or EOPNOTSUPP, or where
