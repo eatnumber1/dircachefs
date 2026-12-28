@@ -47,6 +47,7 @@ namespace {
 void Keep(const Call &call) {
   ++g_dispatch.calls;
   g_dispatch.call = call;
+  g_dispatch.settled_before = g_dispatch.settled;
 }
 
 absl::Status Answer(FuseRequest &req) {
@@ -322,7 +323,11 @@ void AppendNothing(std::string *absl_nonnull, const absl::AlphaNum &) __asm__(
 void AppendNothing(std::string *absl_nonnull, const absl::AlphaNum &) {}
 
 void DirCacheFS::LookAtSides(const ProtocolRequest &) { ++g_dispatch.looks; }
-void DirCacheFS::SettleReinstated() { ++g_dispatch.settled; }
+bool DirCacheFS::HasReinstated() { return g_dispatch.reinstated; }
+bool DirCacheFS::SettleReinstated() {
+  ++g_dispatch.settled;
+  return !g_dispatch.unsettled;
+}
 void DirCacheFS::ReconcileUnmarked() { ++g_dispatch.reconciled; }
 
 void SpinupMonitor::Begins(ClockReading) { ++g_dispatch.spinups_begun; }
