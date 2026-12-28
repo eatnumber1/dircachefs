@@ -348,7 +348,7 @@ Open exceptions, where a verdict still depends on time:
 "a verdict on time"); about 26 guest scripts whose `sleep` stands in for an
 event; and the further verdicts on time the step 26.36 audit found outside
 that list (`docs/plan/phases/26-bumpers.md`, 26.36 A-H, and step 26.43,
-"Load-agnostic to zero", queued).
+"Load-agnostic to zero", of which row F830 took over a part).
 
 **Gates have self-checks.** The rule is that every gate (a test or check whose
 job is to reject something) ships a committed self-check that feeds it known-bad
@@ -689,18 +689,18 @@ From `formal/README.md`, "What is modelled, and what is not":
 - **No refinement mapping.** There is no proof that the whole system refines
   an ideal filesystem; `CrashRefines` is a per-crash check, and step 12.16
   (an ideal-filesystem specification, to be verified against SibylFS) is
-  planned.
+  row F4111.
 - **Bounds.** Everything is within small bounds (2 names, 1 to 3 mutations,
   1 to 2 crashes).
-- **Model-code name agreement** is not mechanically checked. The model's
-  action and program-counter names are tied to the code by trace validation
-  (a renamed action fails a trace test) and by `interrupt_reach_*`, but a
-  mapped set such as `InterruptPcs` is not compared with the code's
-  `InterruptionPoint` names. Step 12.27 item 7 plans it.
+- **Model-code name agreement** is checked in part (step 12.27 item 7). The
+  model's action and program-counter names are tied to the code by trace
+  validation (a renamed action fails a trace test) and by `interrupt_reach_*`,
+  and a code name that a model cites must exist.
 
 ### Planned: unit tests of the specification (step 12.27)
 
-Queued, not started
+Items 1 to 3 (constants, frames, orphaned properties) and 7 (names agree with
+the code) are done; the others are row F4114
 (`docs/plan/phases/12-formal-model-and-trace-validation.md`, 12.27):
 every `.cfg` assigns every `CONSTANT` (this would have caught 22.5's
 configurations lacking `LongNames`); frame completeness (every action primes
@@ -708,10 +708,10 @@ or lists `UNCHANGED` for every variable); no orphaned properties; vacuity
 checks for `P => Q` properties; spec mutation testing as a test; every
 disjunct reachable; model-code name agreement; symmetry soundness (after step
 12.26); state counts generated from the last run; the `CacheDurable`
-soundness check above. Other queued formal steps: 12.16 (ideal filesystem),
-12.19 (no-stronger-than pinned non-guarantees for every operation), 12.20
-(kernel caches), 12.21 (a register of environment assumptions and an
-abstraction map), 12.26 (faster checking with symmetry).
+soundness check above. Other formal steps that are not done: 12.16 (ideal
+filesystem, row F4111), 12.19 (no-stronger-than pinned non-guarantees for every
+operation, row F4112), 12.21 (a register of environment assumptions and an
+abstraction map, row F4030), 12.26 item 1 (symmetry).
 
 ## Differential testing and conformance
 
@@ -917,8 +917,8 @@ Limits: kernel-blocked syscalls are uninterruptible until coroutines or
 io_uring (documented, `docs/plan/README.md` row 22). `cancel_test`'s verdict is
 a count of backing reads, under the virtual clock. Step 22.7
 (a lookup resolves one name instead of populating the directory, as the backing
-does) is decided in `docs/design.md` but queued; until it lands the first
-lookup in a directory populates it.
+does) is decided in `docs/design.md` and was started on 2026-12-28; until it
+lands the first lookup in a directory populates it.
 
 ## Sanitizers
 
@@ -1074,7 +1074,7 @@ each with a reason that the tool enforces; the list only grows with a
 `Grows:` trailer). A survivor does not fail CI: only a tooling error (exit 2)
 fails the job, as `mutation.yml` says.
 Making C++ survivors fail the per-push job was approved by russ on 2026-10-10
-(step 25.13, `docs/plan/phases/25-style-convergence.md`) and is queued, not
+(step 25.13, `docs/plan/phases/25-style-convergence.md`) and is not
 built; until then a survivor blocks a merge only if a reviewer holds the step to
 it.
 
@@ -1142,13 +1142,13 @@ Reading the table honestly:
 - Step 26.43 now owns `write_test_ext4`'s load-sensitive write count and the
   26.36 follow-ups.
 
-**Planned.** Step 26.41 (queued) makes the primary bumpers exact counts by
-backing-operation kind with zero tolerance, replaces the two-point slope check
-with several geometrically spaced sizes that must be exactly collinear, adds
-`EXPLAIN QUERY PLAN` checks that no SQL statement does an unallowed full-table
-scan, and measures allocations at two sizes with the slope held at zero (the
-bounded-memory check). Step 26.36 follow-up A would count user instructions
-instead of CPU time. Neither is built.
+**Step 26.41, mostly done** (its phase text says what is left), makes the
+primary bumpers exact counts by backing-operation kind with zero tolerance,
+replaces the two-point slope check with several geometrically spaced sizes that
+must be exactly collinear, adds `EXPLAIN QUERY PLAN` checks that no SQL
+statement does an unallowed full-table scan, and measures allocations at two
+sizes with the slope held at zero (the bounded-memory check). Step 26.36
+follow-up A would count user instructions instead of CPU time; it is not built.
 
 ## Stress, soak and benchmarks
 
@@ -1238,7 +1238,7 @@ or unmodelled and the planned step that would address it, if there is one.
   and the runtime checks cover some of these, not by exhaustive search.
   Closes: no step plans a multi-object protocol model; 12.21 (an abstraction
   map) would at least register what is abstracted.
-- There is no refinement proof against an ideal filesystem (12.16, planned).
+- There is no refinement proof against an ideal filesystem (12.16, row F4111).
 - The kernel's FUSE caching is modelled apart from the directory model
   (`kcache.tla`, step 12.20a), not in it. The identity and durability claims
   that depend on kernel behaviour rest on `handles_test`, `nfs_test`,
@@ -1248,14 +1248,12 @@ or unmodelled and the planned step that would address it, if there is one.
 - The backing filesystem's crash behaviour is one of three modelled regimes.
   Whether real ext4, xfs and btrfs stay inside them is tested by ACE sequences
   and litmus programs, not proved.
-- Model-code name agreement and the specification's own consistency (frame
-  completeness, orphaned properties, vacuity, reachability of every disjunct,
-  the argument for omitting `CacheDurable`) are not mechanically checked (12.27,
-  queued). Known-bug variants and the TLA+ mutation tool partly stand in; the
-  first TLA+ mutation run had nine survivors of twenty, unresolved in the
-  record (that run was small tier only, by design, and the README expects the
-  medium tier to kill some, for example `Next`'s disjuncts, which `MC_small`
-  reaches).
+- Vacuity, reachability of every disjunct and the argument for omitting
+  `CacheDurable` are not mechanically checked (12.27, row F4114). Known-bug
+  variants and the TLA+ mutation tool partly stand in; the first TLA+ mutation
+  run had nine survivors of twenty, unresolved in the record (that run was small
+  tier only, by design, and the README expects the medium tier to kill some, for
+  example `Next`'s disjuncts, which `MC_small` reaches).
 - Trace validation covers the traces the tests produce; whole classes of
   step end a trace instead of being validated (listed above). The file part
   of `dcfs.tla` has none (12.11b); the `reval`, `lifetime` and `ident`
@@ -1294,7 +1292,8 @@ or unmodelled and the planned step that would address it, if there is one.
   names a coverage target.
 - Mutation testing is a sample, not a sweep: the recorded C++ sweeps ran 30
   and 60 mutants; there is no recorded current score or survivor baseline;
-  survivors do not fail CI (step 25.13, approved and queued, makes them).
+  survivors do not fail CI (step 25.13, approved and not built, makes them;
+  row F4138).
 
 **Flaky and load-sensitive tests, as documented.**
 
@@ -1308,7 +1307,7 @@ or unmodelled and the planned step that would address it, if there is one.
   runs of one test print different verdicts). The repository records no
   result of it.
 - Tests whose verdicts still depend on time are listed under "Verdicts should
-  be made of events" above; step 26.43 ("Load-agnostic to zero", queued, M2)
+  be made of events" above; step 26.43 ("Load-agnostic to zero", M2)
   owns the rest.
 - ASan and non-KVM runs differ from the default: some tests are
   incompatible with sanitizers, and without KVM, in CI, the xfstests and the xfs and
@@ -1326,9 +1325,10 @@ or unmodelled and the planned step that would address it, if there is one.
   (`credentials_test` is a hand-picked set; completeness is not shown); step
   17.2g (passthrough writes carry the daemon's `CAP_SYS_RESOURCE`, so ext4's
   root-reserved blocks are open to every caller: `fs/fuse/backing.c:122`,
-  `fs/ext4/balloc.c:654-657` (Linux v7.3-rc7)). All three are queued.
+  `fs/ext4/balloc.c:654-657` (Linux v7.3-rc7)). All three were handled since;
+  `docs/limitations.md` has what is left.
 - Behaviour that differs from the backing today: a lookup populates its
-  directory (decided against, step 22.7 queued); kernel-blocked syscalls are
+  directory (decided against, step 22.7); kernel-blocked syscalls are
   uninterruptible; atime of directories and
   symlinks is the cache's; mtime and ctime after a store through a shared
   mapping following the last close are late; a frozen backing holds the whole

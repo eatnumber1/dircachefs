@@ -15,6 +15,21 @@ Risk order used throughout: crash safety (a power loss or crash leaves the
 cache ahead of or behind the backing filesystem), then consistency (a wrong
 answer while running), then diagnostics (logs, reply details, cost).
 
+## What became of the gaps (checked 2026-12-28)
+
+| Gaps | State |
+|---|---|
+| G2, G3, G4, G5, G11, G17, G18 | closed: `sqlite_durability_test` with `crash_states`, step 23.8b, `MC_nolock_small.cfg`, step 23.11, `Trace.cfg`, `GuardsBalanced`, `listing.tla` |
+| G15, G16, G20 | closed: the fast path is gone, `ident.tla` has the probe by name, and the guests trace files, nodeids and identities too |
+| G1 | the model has the writable opens (`held_inodes`, row F1630); no trace shows a file's writes (row F184) |
+| G6 | a rename that the backing refuses is modelled (`EREFUSED`); any other failed syscall still cuts a trace, and `UnlinkFailed` is taken by none (row F4131) |
+| G7 | links and cross-directory renames still cut a trace (row F184) |
+| G8, G9 | the nightly mutation of the model stands in; its survivors have no reasons yet (row F4113) |
+| G10 | in part: `formal/trace_tests` has negative logs for replies, populations, recoveries and identities |
+| G12 | open: no traced `fault_power_test` and no traced fsstress (row F4131) |
+| G23 | open: a reply's directory entries are not in the trace (row F4131) |
+| G13, G14, G19, G21, G22, G24 | accepted, as the table below proposes |
+
 ## Summary
 
 1. The protocol of **writable opens** (BeginWriting's phase 1 that ends at

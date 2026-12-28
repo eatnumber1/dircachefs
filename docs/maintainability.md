@@ -23,6 +23,15 @@ and drift. The plan, [`docs/plan/README.md`](plan/README.md), is
 where a step number such as 25.39 is defined; steps are cited as "25.39" and
 live in [`docs/plan/phases/`](plan/phases/).
 
+**What changed since (checked 2026-12-28).** The text below still describes
+October. `-Weverything -Werror` is on for all of dcfs's own code (52fb4a70c).
+The nullability, `char *` and magic-number checks are on, with their old
+findings in `tools/style_checks_allow.txt`. `misc-include-cleaner` is on;
+`layering_check` is on outside `dcfs/`. Diff coverage and a report of duplicate
+functions exist. The mutation run is nightly. 15 guest shell scripts are left.
+Still true: nothing formats Bazel files, shell, Python or Markdown (7.6b), and
+the fakes are link-time (25.41, row F3258).
+
 ## Contents
 
 - [Summary](#summary)

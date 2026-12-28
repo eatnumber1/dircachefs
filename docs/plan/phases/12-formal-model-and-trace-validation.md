@@ -598,7 +598,8 @@ Order after 12.12's audit, which may reorder them with the approved
   of the epoch landed except the first 4 KiB block of the WAL writeback,
   the WAL held 10 frames after the hole, SQLite recovered commit 19, the
   last synced one. Not built: the per-transaction WAL copy (12.10).
-- 12.15 Runtime invariant checks derived from the model. The checking
+- 12.15 Dropped (russ, 2026-12-28: "drop these"). It was:
+  Runtime invariant checks derived from the model. The checking
   build's rules (docs/design.md "Runtime invariant checks": tri-state,
   dirty set vs unknown rows, held fds) are hand-written restatements of
   model invariants. Either generate them from `dcfs.tla` (a small

@@ -5,6 +5,30 @@ Coverage caveat: grep produced ~200 comment hits in dcfs/*.cc/h plus the docs; I
 
 Counts: FALSE 1 (with 2 derived lines), STRONGER 2, UNSOURCED 7, behaviour flags 8, VERIFIED 22.
 
+## What became of the findings (checked 2026-12-28)
+
+- F1, S1: the style guide and the design no longer say that a listing is one
+  snapshot. S2: `formal/README.md` no longer promises more than the backing's
+  fsync.
+- U2, U5: pinned by `kernel_facts_handle_bytes_test` and
+  `kernel_facts_backing_calls_test`. U3, U4: `caller_capabilities_test`
+  compares with the native file system. U1: `docs/limitations.md` tells it,
+  and it is no. 2 of `kernel-patches.md`.
+- U6, U7 (row F3263): no kernel-facts test was found that says which file
+  systems store the ACL as an xattr, or what a frozen file system still
+  answers.
+- B1 and B2: the retry loops went with 24.11. B3, B4, M1 and M2 are step 22.7,
+  started on 2026-12-28. B5 is single-threaded serving (row F1552).
+- B6: still so. russ agreed on 2026-10-17 to turn `FUSE_ATOMIC_O_TRUNC` on;
+  `docs/design.md` says why it is off. The two were never reconciled
+  (row F3261).
+- B7 and B8 were not checked again. Of the memory findings, M1 to M4 are above
+  and the others were not checked again.
+- The claims that the audit did not reach: row F4066 counts every comment that
+  cites the kernel and names no test, in a list that only shrinks.
+- The 64 KiB SETXATTR ("Open risk" below): no test was found that sends one
+  (row F3265).
+
 ## FALSE
 
 F1. docs/style.md:1307-1309 "`rename`, `unlink`, `readdir` promise atomicity (a listing is a consistent snapshot, a rename either happened or did not)"; derived: style.md:1317-1319 "getdents returns listings in batches, and the listing across calls stays one snapshot".

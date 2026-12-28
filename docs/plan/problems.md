@@ -1,5 +1,10 @@
 # Open work, grouped by problem
 
+**History (2026-12-28).** The grouping of 2026-10-30. About 47 of the 149
+rows it names are still open; P2, P3, P4 and P9 are about the foremen, whose
+tooling was deleted on 2026-12-10. The rows themselves (`followups/`) are what
+is kept up.
+
 Status: Approved by russ 2026-10-30: active P1 (with P4's escape
 recording carried inside it), P2, P3; next when capacity frees: P5,
 P7; the rest waiting.

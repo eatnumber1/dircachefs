@@ -1,5 +1,8 @@
 # Dircachefs Concierge
 
+**History (2026-12-28).** This describes a role among the foremen, whose
+tooling was deleted on 2026-12-10.
+
 russ, 2026-11-16: "I've created a new foreman in Claude called
 \"Dircachefs Concierge\". They are not orchestrator. They are more like
 an assistant for me. I'll be using them for questions. They can message
