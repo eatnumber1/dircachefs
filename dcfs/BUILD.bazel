@@ -1,14 +1,15 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
+load("@bedrock//test/qemu:unit_initramfs.bzl", "unit_initramfs")
+load("@bedrock//test/qemu:wrapper_calls.bzl", "wrapped_cc_test")
 load("@bedrock//tools:style_checks.bzl", "style_findings_here")
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
 load("@rules_cc//cc/toolchains:fdo_profile.bzl", "fdo_profile")
 load("//formal:trace.bzl", "tla_trace_test")
-load("//test/qemu:guest_libs.bzl", "GUEST_LIBS_ENV", "GUEST_LIBS_TOOLS")
 load("//test/qemu:host_only.bzl", "SHORT_OF_TSAN_COMPATIBLE")
 load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
 load("//test/qemu:qemu_cc_test.bzl", "qemu_cc_test")
-load("//test/qemu:wrapper_calls.bzl", "wrapped_cc_test", "wrapped_qemu_cc_test")
+load("//test/qemu:wrapper_calls.bzl", "wrapped_qemu_cc_test")
 load("//tools:release_build.bzl", "release_binary")
 load("//tools:shipped_sources.bzl", "shipped_sources")
 load("//tools:tree_files.bzl", "tree_files")
@@ -819,7 +820,7 @@ wrapped_qemu_cc_test(
 )
 
 # uname, pthread_sigmask, signalfd and pidfd_send_signal, the wrappers the
-# flight recorder (//test/qemu:guest_bin/flight_recorder) needs, and sigaction, the
+# flight recorder (@bedrock//test/qemu:guest_bin/flight_recorder) needs, and sigaction, the
 # termination handlers' (termination_signals.h).
 qemu_cc_test(
     name = "syscalls_signals_test",
@@ -2593,7 +2594,7 @@ DIR_CACHE_FS_TEST_DEPS = [
     ":stats",
     ":spinup_monitor",
     "@bedrock//bedrock:span_of",
-    "//test/qemu:coarse_clock",
+    "@bedrock//test/qemu:coarse_clock",
     "//dcfs/testonly:cache_rows",
     "@bedrock//bedrock/testonly:wrapper_calls",
     ":backing",
@@ -3142,41 +3143,12 @@ TRACE_GROUP_FILTERS = {
 }
 
 [
-    genrule(
+    unit_initramfs(
         name = "dir_cache_fs_trace_%s_initramfs" % group,
-        testonly = 1,
-        srcs = [
-            "//test/env:busybox",
-            "//test/qemu:guest/init",
-            "//test/qemu:guest/cost_lib.sh",
-            "//test/qemu:guest_bin/cost_report",
-            "//test/qemu:guest_bin/flight_recorder",
-            "//test/qemu:guest_bin/kernel_oops",
-            "//test/qemu:guest_bin/quiet_kernel",
-            "//test/qemu:guest_bin/mem_sampler",
-            "//tools/base:testutil",
-            ":dir_cache_fs_test_bin",
-        ],
-        outs = ["dir_cache_fs_trace_%s.cpio.gz" % group],
-        cmd = " ".join([
-            GUEST_LIBS_ENV,
-            "$(location //test/qemu:scripts/mkinitramfs.sh)",
-            "--unit",
-            "$@",
-            "$(location //test/env:busybox)",
-            "$(location //test/qemu:guest/init)",
-            "$(location //test/qemu:guest/cost_lib.sh)",
-            "$(location :dir_cache_fs_test_bin)",
-            "vdb:ext4",
-            "'--gtest_filter=%s'" % filt,
-            "../../bin/cost_report:$(location //test/qemu:guest_bin/cost_report)",
-            "../../bin/flight_recorder:$(location //test/qemu:guest_bin/flight_recorder)",
-            "../../bin/kernel_oops:$(location //test/qemu:guest_bin/kernel_oops)",
-            "../../bin/quiet_kernel:$(location //test/qemu:guest_bin/quiet_kernel)",
-            "../../bin/mem_sampler:$(location //test/qemu:guest_bin/mem_sampler)",
-            "../../bin/testutil:$(location //tools/base:testutil)",
-        ]),
-        tools = ["//test/qemu:scripts/mkinitramfs.sh"] + GUEST_LIBS_TOOLS,
+        out = "dir_cache_fs_trace_%s.cpio.gz" % group,
+        args = ["--gtest_filter=" + filt],
+        disks = [("vdb", "ext4")],
+        test = ":dir_cache_fs_test_bin",
     )
     for group, filt in TRACE_GROUP_FILTERS.items()
 ]
@@ -3198,7 +3170,6 @@ TRACE_GROUP_FILTERS = {
         disks = ["vdb:ext4:32M"],
         initramfs = ":dir_cache_fs_trace_%s.cpio.gz" % group,
         lock = False,
-        unit = True,
     )
     for group in TRACE_GROUP_FILTERS
 ]
@@ -3338,7 +3309,6 @@ DIR_CACHE_FS_FAULTS = {
         expect_reject_event = spec["event"],
         initramfs = ":dir_cache_fs_fault_%s_test.cpio.gz" % fault,
         lock = False,
-        unit = True,
     )
     for fault, spec in DIR_CACHE_FS_FAULTS.items()
 ]
@@ -3380,7 +3350,6 @@ tla_trace_test(
     disks = ["vdb:ext4:32M"],
     initramfs = ":dir_cache_fs_crash_during_recovery_test.cpio.gz",
     lock = False,
-    unit = True,
 )
 
 # Whether the superblock of the daemon's own mount is gone, for its stop
@@ -4609,10 +4578,9 @@ wrapped_qemu_cc_test(
 # --config=asan/--config=ubsan this is linked dynamically instead (see
 # qemu_cc_test.bzl's identical select(), whose own comment explains why:
 # glibc cannot be fully statically linked with ASan, and in practice
-# UBSan's runtime has the same problem); test/qemu/scripts/mkinitramfs.sh's
-# copy_deps() then copies its libraries and loader from the toolchain's glibc
-# sysroot into the e2e initramfs, same as it already does for any
-# dynamically linked qemu_cc_test binary.
+# UBSan's runtime has the same problem); the images of the
+# guests then hold its libraries and loader, from the toolchain's glibc
+# sysroot, as they do for any dynamically linked qemu_cc_test binary.
 cc_binary(
     name = "main_static",
     testonly = True,
@@ -4985,7 +4953,7 @@ qemu_cc_test(
 )
 
 # A sanitizer build's guest says so on its command line, which is how
-# run-qemu.sh leaves the run out of the I/O budgets (step 26.37). Only under a
+# run_qemu leaves the run out of the I/O budgets (step 26.37). Only under a
 # sanitizer's configuration.
 qemu_cc_test(
     name = "sanitizer_cmdline_test",
@@ -5110,8 +5078,12 @@ USERS_UNIVERSE = [
     "//test/qemu:every_test",
 ]
 
+# bedrock's guest harness and tools are its own to judge; its library is judged
+# here too.
 USERS_QUERY = (
-    "rdeps(set(" + " ".join(USERS_UNIVERSE) + "), {target}, 1) - {target}"
+    "let users = rdeps(set(" + " ".join(USERS_UNIVERSE) +
+    "), {target}, 1) in $users - {target} - " +
+    "filter('bedrock[+]//(test|tools)/', $users)"
 )
 
 genquery(

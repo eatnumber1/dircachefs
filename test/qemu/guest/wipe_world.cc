@@ -30,7 +30,6 @@
 #include "test/qemu/guest/dcfs_mount.h"
 #include "test/qemu/guest/deployment_checks.h"
 #include "test/qemu/guest/forget_harness.h"
-#include "test/qemu/guest/guest.h"
 
 namespace dcfs {
 namespace {

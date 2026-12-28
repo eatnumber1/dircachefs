@@ -15,7 +15,7 @@
 #     XFS-only ioctls fsstress issues fail on dcfs (it has no ioctl).
 #   - libattr: not needed (fsstress's xattr operations use <sys/xattr.h>).
 
-load("@dircachefs//test/qemu:guest_helper.bzl", "guest_helper_binary")
+load("@bedrock//test/qemu:guest_helper.bzl", "guest_helper_binary")
 load("@dircachefs//third_party/xfstests:helpers.bzl", "XFSTESTS_AIO_DIO_REGRESS", "XFSTESTS_HELPERS")
 load("@rules_cc//cc:defs.bzl", "cc_library")
 

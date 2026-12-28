@@ -11,6 +11,9 @@ load(
 )
 load("//test/qemu:refusals.bzl", "fs_build_refusal", "guest_filesystem_refusal")
 
+# The image with no daemon in it is the harness's own.
+_NO_DAEMON = str(Label("@bedrock//test/qemu:initramfs"))
+
 _PLAIN_ONLY = guest_filesystem(
     name = "other",
     daemons = {"plain": "//other:daemon"},
@@ -33,10 +36,10 @@ def _image_impl(ctx):
     env = unittest.begin(ctx)
     asserts.equals(env, "//test/qemu:initramfs", fs_image(DCFS, "plain"))
     asserts.equals(env, "//test/qemu:initramfs_checked", fs_image(DCFS, "checked"))
-    asserts.equals(env, "//test/qemu:initramfs_no_dcfs", fs_image(DCFS, "none"))
+    asserts.equals(env, _NO_DAEMON, fs_image(DCFS, "none"))
     asserts.equals(env, "//test/qemu:initramfs_sanitized", fs_image(DCFS, "sanitized"))
     asserts.equals(env, "//other:initramfs", fs_image(_PLAIN_ONLY, "plain"))
-    asserts.equals(env, "//test/qemu:initramfs_no_dcfs", fs_image(_PLAIN_ONLY, "none"))
+    asserts.equals(env, _NO_DAEMON, fs_image(_PLAIN_ONLY, "none"))
     return unittest.end(env)
 
 def _build_refusal_impl(ctx):

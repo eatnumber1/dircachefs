@@ -73,7 +73,7 @@ constexpr Case kCases[] = {
      .want = "rw,cache_db=/c.db"},
 };
 
-// What a check says: one line, read by run-qemu.sh.
+// What a check says: one line, read by run_qemu.
 class Report {
  public:
   void Check(std::string_view name, const absl::Status &status) {

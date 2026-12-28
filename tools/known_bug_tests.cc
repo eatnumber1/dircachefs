@@ -240,23 +240,15 @@ std::optional<std::string> LastFilterOf(std::string_view args) {
   return filter;
 }
 
-// The arguments the guest of a unit test passes its binary: the first quoted
-// word after `--unit $@` in the command of its initramfs genrule
-// (test/qemu/qemu_cc_test.bzl, mkinitramfs.sh), or an error if the command
-// has no such word.
+// The arguments the guest of a unit test passes its binary: the text of the
+// file /test/args that the rule of its initramfs puts in the image (bedrock's
+// @bedrock//test/qemu:unit_initramfs.bzl), or an error if it puts none there.
 absl::StatusOr<std::string> InitramfsArgsOf(const GuestRule &initramfs) {
-  std::string_view command = initramfs.cmd;
-  size_t unit = command.find("--unit $@");
-  size_t open =
-      unit == std::string_view::npos ? unit : command.find('\'', unit);
-  size_t close =
-      open == std::string_view::npos ? open : command.find('\'', open + 1);
-  if (close == std::string_view::npos) {
-    return absl::InvalidArgumentError(
-        absl::StrCat("the command of ", initramfs.name,
-                     " has no quoted arguments after `--unit $@`"));
+  for (std::string_view word : initramfs.args) {
+    if (absl::ConsumePrefix(&word, "test/args=")) return std::string(word);
   }
-  return std::string(command.substr(open + 1, close - open - 1));
+  return absl::InvalidArgumentError(absl::StrCat(
+      "the arguments of ", initramfs.name, " have no `test/args=` text"));
 }
 
 }  // namespace
@@ -278,7 +270,7 @@ absl::StatusOr<std::string> GtestArgsOf(
   }
   if (initramfs == nullptr) {
     return absl::NotFoundError(
-        absl::StrCat("no initramfs genrule of ", label, " in the graph"));
+        absl::StrCat("no initramfs rule of ", label, " in the graph"));
   }
   return InitramfsArgsOf(*initramfs);
 }

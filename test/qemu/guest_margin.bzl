@@ -8,18 +8,24 @@ the distinct archives, from small actions, never the guests.
 """
 
 load("@bazel_skylib//rules:write_file.bzl", "write_file")
-load("@rules_cc//cc:defs.bzl", "cc_test")
-load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
-load("//test/qemu:kernel_variants.bzl", "KERNEL_TAGS")
-load("//test/qemu:labels.bzl", "as_written")
+load("@bedrock//test/qemu:kernel_variants.bzl", "KERNEL_TAGS")
 load(
-    "//test/qemu:refusals.bzl",
+    "@bedrock//test/qemu:refusals.bzl",
     "guest_margin_kind_refusal",
     "guest_margin_label_refusal",
     "guest_margin_row_refusal",
 )
+load("@rules_cc//cc:defs.bzl", "cc_test")
+load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
+load("//test/qemu:labels.bzl", "as_written")
 
 _PACKAGE = "//test/qemu:"
+
+# bedrock's labels, as its macros write them in the arguments of a test, and
+# what the names of its archives begin with here.
+_KERNEL = str(Label("@bedrock//test/env:kernel"))
+_BEDROCK = str(Label("@bedrock//test/qemu:initramfs")).removesuffix("initramfs")
+_OF_BEDROCK = "bedrock_"
 
 def _between(text, start, end):
     """The text after `start` up to the next `end`; None without `start`."""
@@ -29,13 +35,21 @@ def _between(text, start, end):
     return text[at + len(start):].split(end)[0]
 
 def _name(label):
-    """The name of a target of this package, from its label."""
+    """The name of an archive of this package or of bedrock, from its label."""
+    if label.startswith(_BEDROCK):
+        return _OF_BEDROCK + label.removeprefix(_BEDROCK)
     if label.startswith(_PACKAGE):
         label = label[len(_PACKAGE) - 1:]
     refusal = guest_margin_label_refusal(label)
     if refusal:
         fail(refusal)
     return label[1:]
+
+def _label(archive):
+    """The label of the archive that _name gave this name."""
+    if archive.startswith(_OF_BEDROCK):
+        return _BEDROCK + archive.removeprefix(_OF_BEDROCK)
+    return ":" + archive
 
 def _archive(text, start):
     """The name of the archive that `start` (an arg and `$(location `) names."""
@@ -62,7 +76,7 @@ def _qemu_test_row(name, args):
 
     # The image is the first location after the kernel's.
     image = _archive(
-        args.partition('"$(location //test/env:kernel)"')[2],
+        args.partition('"$(location %s)"' % _KERNEL)[2],
         '"$(location ',
     )
     return _row(
@@ -73,22 +87,6 @@ def _qemu_test_row(name, args):
         _archive(args, '"--modules", "$(location '),
         _archive(args, '"--scripts", "$(location '),
         _archive(args, '"--ram-disks", "$(location '),
-    )
-
-def _tla_trace_test_row(name, rule):
-    """The row of a tla_trace_test guest (//formal:trace.bzl), from its rule."""
-    return _row(
-        name,
-        _between(
-            str(rule["mem_args"]),
-            'Label("//conditions:default"): ("--mem", "',
-            '"',
-        ),
-        str(rule["cpus"]),
-        _name(rule["initramfs"]),
-        _name(rule["modules"]),
-        None,
-        None,
     )
 
 def guest_margin_test(name, floor_mb, pins):
@@ -115,9 +113,8 @@ def guest_margin_test(name, floor_mb, pins):
                 continue
             row = _qemu_test_row(rule_name, args)
         elif rule["kind"] == "_tla_trace_test":
-            if rule.get("unit"):
-                continue
-            row = _tla_trace_test_row(rule_name, rule)
+            # Its initramfs is its own, with the test binary.
+            continue
         else:
             fail(guest_margin_kind_refusal(rule_name, rule["kind"]))
         rows.append(row)
@@ -134,7 +131,7 @@ def guest_margin_test(name, floor_mb, pins):
         native.genrule(
             name = size,
             testonly = 1,
-            srcs = [":" + archive],
+            srcs = [_label(archive)],
             outs = [archive + ".unpacked"],
             cmd = "$(location :gzip_unpacked_size) $< $@",
             tools = [":gzip_unpacked_size"],
@@ -153,10 +150,10 @@ def guest_margin_test(name, floor_mb, pins):
         size = "small",
         timeout = "short",
         srcs = ["guest_margin_test.cc"],
-        data = [":" + name + "_table", "//test/env:kernel_config"] + sizes,
+        data = [":" + name + "_table", "@bedrock//test/env:kernel_config"] + sizes,
         env = {
             "GUEST_MARGIN_TABLE": "$(location :%s_table)" % name,
-            "GUEST_MARGIN_KERNEL_CONFIG": "$(location //test/env:kernel_config)",
+            "GUEST_MARGIN_KERNEL_CONFIG": "$(location @bedrock//test/env:kernel_config)",
             "GUEST_MARGIN_SIZES": " ".join(
                 ["$(location %s)" % s for s in sizes],
             ),
@@ -165,8 +162,8 @@ def guest_margin_test(name, floor_mb, pins):
         },
         target_compatible_with = HOST_ONLY_COMPATIBLE,
         deps = [
-            ":guest_margin",
-            ":test_environment_value",
+            "@bedrock//test/qemu:guest_margin",
+            "@bedrock//test/qemu:test_environment_value",
             "@absl//absl/algorithm:container",
             "@absl//absl/container:btree",
             "@absl//absl/status:statusor",

@@ -11,7 +11,7 @@ namespace dcfs {
 namespace {
 
 // What counts as a verdict (the TEST/xfstests/gtest/TAP lines of the guest
-// tests, trace_validate's summary, run-qemu.sh's result and kill lines,
+// tests, trace_validate's summary, run_qemu's result and kill lines,
 // ALL-TESTS-PASSED and the expected-oops line).
 const std::regex &Verdict() {
   static const absl::NoDestructor<std::regex> kVerdict(
@@ -23,7 +23,7 @@ const std::regex &Verdict() {
   return *kVerdict;
 }
 
-// The verdict lines of a failure, and run-qemu.sh's errors.
+// The verdict lines of a failure, and run_qemu's errors.
 const std::regex &Failure() {
   static const absl::NoDestructor<std::regex> kFailure(
       R"(^(TEST \S+ FAIL|xfstests: \S+ fail|\[ +FAILED +\] |not ok \d+|FAIL:|)"

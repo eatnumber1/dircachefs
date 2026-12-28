@@ -36,4 +36,3 @@
 //tools:stage_probe_static	//tools:stage_main_test
 
 # A fixture that memory_selection_test_unit runs.
-//test/qemu:memory_selection_test_unit_fixture_test	//test/qemu:memory_selection_test_unit

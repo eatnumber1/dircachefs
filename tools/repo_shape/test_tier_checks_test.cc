@@ -142,10 +142,14 @@ TEST(ExplicitTestTier, PassesOverTheCallOfAMacroThatSetsTheTier) {
   }
 }
 
-TEST(ExplicitTestTier, PassesOverTheVerdictOfAProofWhichBedrockDefines) {
-  EXPECT_THAT(
-      Tiers({{"tools/BUILD.bazel", "verdict_test(name = 'a', of = ':b')\n"}}),
-      IsEmpty());
+TEST(ExplicitTestTier, PassesOverTheMacrosThatBedrockDefines) {
+  for (std::string_view macro : {"exec_properties_test", "guest_margin_test",
+                                 "memory_test", "verdict_test"}) {
+    EXPECT_THAT(Tiers({{"tools/BUILD.bazel",
+                        absl::StrCat(macro, "(name = 'a', of = ':b')\n")}}),
+                IsEmpty())
+        << macro;
+  }
 }
 
 TEST(ExplicitTestTier, HoldsTheListToTheNumberOfTests) {

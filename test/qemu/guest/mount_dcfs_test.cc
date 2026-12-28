@@ -127,7 +127,7 @@ absl::Status UnmountAndAwait(const Daemon &daemon,
 
 class MountDcfsTest : public ::testing::Test {
  protected:
-  // The names dcfs is installed by (test/qemu/scripts/mkinitramfs.sh).
+  // The names dcfs is installed by (@bedrock//test/qemu:make_guest_image).
   static void SetUpTestSuite() {
     ASSERT_THAT(Mkdir("/sbin"), IsOk());
     for (std::string_view name :

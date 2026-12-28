@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Boots a QEMU guest kernel (qemu_kernel.bzl) the way test/qemu/scripts/
-// run-qemu.sh boots a guest (microvm, virtio-mmio, qboot, TCG) with an
+// run_qemu boots a guest (microvm, virtio-mmio, qboot, TCG) with an
 // initramfs of one static init, and checks what the guest reports: the
 // kernel's exact release, that it has its BTF (the need kprobes), that each
 // need it provides and a guest can check works, and that it reached userspace.
@@ -89,7 +89,7 @@ TEST(QemuBootTest, TheKernelBootsToUserspaceWithTheReleaseOfItsPin) {
   ASSERT_THAT(dcfs::ScriptWriteFile(initramfs, archive),
               ::absl_testing::IsOk());
 
-  // run-qemu.sh's machine under TCG (the executors have no KVM): the legacy
+  // run_qemu's machine under TCG (the executors have no KVM): the legacy
   // timers are on because TCG has no clock to calibrate against, and one
   // CPU of two possible (row F1578).
   std::vector<std::string> args = {

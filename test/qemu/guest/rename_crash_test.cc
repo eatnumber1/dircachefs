@@ -10,6 +10,9 @@
 // exactly where the daemon is, without polling, and cuts the power there.
 
 #include <fcntl.h>
+// include-cleaner looks for SIGKILL in <signal.h>, not <csignal>.
+// NOLINTNEXTLINE(modernize-deprecated-headers): the macro's header
+#include <signal.h>
 // include-cleaner looks for RENAME_EXCHANGE in <stdio.h>, not <cstdio>.
 // NOLINTNEXTLINE(modernize-deprecated-headers): the macro's header
 #include <stdio.h>
@@ -36,6 +39,7 @@
 #include "bedrock/backing_syscalls.h"
 #include "bedrock/fd.h"
 #include "bedrock/syscalls.h"
+#include "bedrock/syscalls_process.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest-spi.h"
@@ -385,6 +389,8 @@ TEST_F(RenameCrashTest, FileAndDirectoryExchangedCutAfterTheBackingRename) {
 // waiting on the FIFO until the timeout, with nothing of its log.
 TEST_F(RenameCrashTest, ADaemonGoneBeforeItsHoldFailsTheTestWithItsLog) {
   ASSERT_THAT(StartDaemon("gone"), IsOk());
+  // Not mount_->Kill() in the thread: CutDuring writes mount_ meanwhile.
+  ASSERT_OK_AND_ASSIGN(pid_t pid, mount_->Running());
   ::testing::TestPartResultArray failures;
   {
     ::testing::ScopedFakeTestPartResultReporter reporter(
@@ -393,7 +399,7 @@ TEST_F(RenameCrashTest, ADaemonGoneBeforeItsHoldFailsTheTestWithItsLog) {
         &failures);
     CutDuring(
         HoldPoint::kBeforeBackingRename, [] { return false; },
-        [this] { mount_->Kill().IgnoreError(); });
+        [pid] { syscalls::kill(pid, SIGKILL).IgnoreError(); });
   }
   ASSERT_EQ(failures.size(), 1);
   EXPECT_THAT(

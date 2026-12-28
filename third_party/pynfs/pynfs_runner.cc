@@ -578,7 +578,7 @@ enum class DcfsStop { kLenient, kJudged };
 absl::Status StopDcfs(const Tools &tools, Daemon &dcfs, DcfsStop how) {
   absl::Status stopped =
       how == DcfsStop::kJudged ? dcfs.StopExpectingCleanExit() : dcfs.Stop();
-  // lib.sh's stop_daemon: SIGTERM may leave a mount needing forced unmount.
+  // SIGTERM may leave a mount needing forced unmount.
   absl::StatusOr<bool> mounted = Mounted(kMnt, std::nullopt);
   absl::Status unmounted;
   if (!mounted.ok() || *mounted) {
@@ -617,8 +617,8 @@ absl::StatusOr<std::vector<std::string>> DaemonCommand() {
 }
 
 // Starts the file system under test and waits for its mount. testutil waitmount
-// blocks until the mount appears or the daemon exits: the event wait lib.sh's
-// start_daemon uses, not a poll of our own.
+// blocks until the mount appears or the daemon exits: an event, not a
+// poll of our own.
 absl::StatusOr<Daemon> StartDcfs(const Tools &tools) {
   RETURN_IF_ERROR(syscalls::mkdir(kCacheDir, 0755));
   RETURN_IF_ERROR(syscalls::mkdir(kMnt, 0755));
@@ -845,7 +845,7 @@ struct Tally {
 };
 
 // One code's verdict, counted in `tally` and printed as the guest TEST and
-// TIME lines lib.sh's pass/fail print (uml_runner's verdict comes from
+// TIME lines (uml_runner's verdict comes from
 // guest/init's final line; these are the per-check lines every other guest
 // script leaves in the serial log). The outcome classes are testmod's: PASS,
 // WARNING, UNSUPPORTED, FAILURE and OMIT.

@@ -159,16 +159,15 @@ class FaultFreezeChangeTest : public FaultFreezeTest {
   // after the thaw. `unknown` counts the one row that `make` makes unknown.
   void ExpectHeldUntilTheThaw(const std::string &unknown,
                               absl::AnyInvocable<absl::Status()> make) {
-    ASSERT_THAT(CountInCache(unknown), IsOkAndHolds(0));
+    ASSERT_THAT(Count(unknown), IsOkAndHolds(0));
     std::unique_ptr<HeldChange> change;
     std::unique_ptr<HeldChange> read;
     ASSERT_OK_AND_ASSIGN(FrozenFilesystem frozen, FreezeWithNothingCached());
     ASSERT_OK_AND_ASSIGN(change, HeldChange::Start(std::move(make)));
     ASSERT_THAT(change->AwaitHeld(daemon_.pid, std::string(kFaultySource)),
                 IsOk());
-    EXPECT_THAT(CountInCache(unknown), IsOkAndHolds(1));
-    EXPECT_THAT(CountInCache("SELECT count(*) FROM dirty"),
-                IsOkAndHolds(Ge(1)));
+    EXPECT_THAT(Count(unknown), IsOkAndHolds(1));
+    EXPECT_THAT(Count("SELECT count(*) FROM dirty"), IsOkAndHolds(Ge(1)));
 
     // It asks for what the cache has, in a directory that the change does not
     // lock.
@@ -186,8 +185,8 @@ class FaultFreezeChangeTest : public FaultFreezeTest {
     EXPECT_THAT(change->Outcome(), IsOkAndHolds("ok"));
     EXPECT_THAT(read->Outcome(), IsOkAndHolds("ok"));
     ExpectServedWithTimes();
-    EXPECT_THAT(CountInCache(unknown), IsOkAndHolds(0));
-    EXPECT_THAT(CountInCache(kUnknownNames), IsOkAndHolds(0));
+    EXPECT_THAT(Count(unknown), IsOkAndHolds(0));
+    EXPECT_THAT(Count(kUnknownNames), IsOkAndHolds(0));
   }
 };
 

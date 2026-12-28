@@ -252,13 +252,13 @@ Rules that keep the layering honest:
   database file, mount tables) may call the `syscalls::` wrappers from any
   file. The point is that the io_uring rewrite replaces one module.
   Two checks enforce the split: the backing functions are
-  `@bedrock//bedrock:backing_syscalls` (`Backing*`, CamelCase), and the targets that
-  depend on it are a golden (`dcfs/backing_syscalls_users.txt`, checked by
-  `//tools:backing_syscalls_users_test`); the thin layer `@bedrock//bedrock:syscalls`
-  is open to every target, so the `thin_syscall_twin` check
-  (`docs/style.md` 1.6b) refuses a call of a thin function that has a
-  `Backing*` twin outside the two layers, bar a short, shrinking list of
-  sites on dcfs's own descriptors.
+  `@bedrock//bedrock:backing_syscalls` (`Backing*`, CamelCase), and the targets
+  that depend on it are a golden (`dcfs/backing_syscalls_users.txt`, checked by
+  `//tools:backing_syscalls_users_test`); the thin layer
+  `@bedrock//bedrock:syscalls` is open to every target, so the
+  `thin_syscall_twin` check (`docs/style.md` 1.6b) refuses a call of a thin
+  function that has a `Backing*` twin outside the two layers, bar a short,
+  shrinking list of sites on dcfs's own descriptors.
 - **The cache is pure SQLite.** It never sees a file descriptor. Each write
   function is one transaction, which nests as a savepoint inside a
   caller's transaction.
@@ -5156,8 +5156,8 @@ of the threshold). So on a kernel older than 6.18 (read from `osrelease`; it
 goes when 6.12 is dropped) every quiet guest gives each disk that has a size
 an equal share of 40 percent of the threshold at boot, as its
 `min_ratio_fine` (`quiet_kernel`, `ReserveDiskWriteback` in
-`test/qemu/guest/guest.cc`; `quiet_disks_test` tries the choice on canned
-trees and reads the files back). `__wb_calc_thresh` adds it to the disk's
+`@bedrock//test/qemu:guest/guest.cc`; `quiet_disks_test` tries the choice on
+canned trees and reads the files back). `__wb_calc_thresh` adds it to the disk's
 share, and `__bdi_set_min_ratio` keeps the sum of all bdis under 100 percent,
 so the 40 leaves room for the 50 that `kernel_facts_sync_calls_test` gives the
 FUSE mount, and two disks have 20 percent each, 383 of a QEMU guest's 1916

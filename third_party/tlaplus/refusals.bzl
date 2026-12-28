@@ -11,7 +11,7 @@ of a file.
 third_party/tlaplus/testonly/refusals_test.bzl pins every message.
 """
 
-load("//test/qemu:refusals.bzl", "refusal")
+load("@bedrock//test/qemu:refusals.bzl", "refusal")
 
 def tlc_outcomes_refusal(name, expect_deadlock, expect_violation):
     """Why tlc_test(name) refuses to expect a deadlock and a violation."""

@@ -19,4 +19,3 @@ third_party/qemu/0001-add-dcfs-device-config.patch | deleted; the licence rules 
 tools/a/b/c.cc | an example's name (tools/history_gate.h)
 tools/cc_toolchain_probe.txt | an output of the build, not a source
 tools/history_gate.sh | in trees older than the C++ gate, which the gate still reads
-tools/testing/selftests/ftrace/test.d/kprobe/kprobe_args_vfs.tc | a file of Linux's source tree

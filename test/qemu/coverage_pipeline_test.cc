@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The coverage pipeline of the guest tests, on the host: an instrumented
-// program runs, its profiles go through ExportLcov as cov_collect sends a
+// program runs, its profiles go through ExportProfiles as cov_collect sends a
 // guest's, and the lcov shows the function that ran with hits and the
 // one that did not with none. A report that is
 // empty, or that leaves out what was not run or could not be read, is refused.
@@ -19,16 +19,14 @@
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
-#include "test/qemu/cov_lcov.h"
+#include "test/qemu/profile_export.h"
 #include "tools/script_test.h"
 
 namespace dcfs {
 namespace {
 
 using ::absl_testing::IsOk;
-using ::absl_testing::IsOkAndHolds;
 using ::absl_testing::StatusIs;
-using ::testing::_;
 using ::testing::AllOf;
 using ::testing::ContainsRegex;
 using ::testing::HasSubstr;
@@ -56,11 +54,9 @@ class CoveragePipelineTest : public testing::Test {
 
   // Makes the lcov of the directory's profiles of `object`, in out.lcov.
   absl::Status Export(std::string_view object) const {
-    return ExportLcov({.llvm_profdata = ScriptPathFromEnv("LLVM_PROFDATA"),
-                       .llvm_cov = llvm_cov_,
-                       .profiles = directory_,
-                       .lcov = Lcov(),
-                       .objects = {ScriptPathFromEnv(object)}});
+    return ExportProfiles({.llvm_profdata = ScriptPathFromEnv("LLVM_PROFDATA"),
+                           .llvm_cov = llvm_cov_},
+                          directory_, {ScriptPathFromEnv(object)}, Lcov());
   }
   std::string Lcov() const { return directory_ + "/out.lcov"; }
   std::string LcovText() const {
@@ -108,12 +104,14 @@ TEST_F(CovFixtureTest, EachUnreadableProfileIsNamed) {
               IsOk());
   ASSERT_THAT(syscalls::symlink("/nonexistent", directory_ + "/gone.profraw"),
               IsOk());
-  EXPECT_THAT(
-      Export("COV_FIXTURE"),
-      StatusIs(_,
-               AllOf(HasSubstr("unreadable profile " + directory_ + "/cut."),
-                     HasSubstr("unreadable profile " + directory_ + "/gone."),
-                     Not(HasSubstr("good.profraw")))));
+  testing::internal::CaptureStderr();
+  absl::Status exported = Export("COV_FIXTURE");
+  std::string said = testing::internal::GetCapturedStderr();
+  EXPECT_THAT(exported, StatusIs(absl::StatusCode::kDataLoss));
+  EXPECT_THAT(said,
+              AllOf(HasSubstr("unreadable profile " + directory_ + "/cut."),
+                    HasSubstr("unreadable profile " + directory_ + "/gone."),
+                    Not(HasSubstr("good.profraw"))));
 }
 
 // Forks under continuous mode, the guests' (`%c`): the processes share the
@@ -133,29 +131,15 @@ using CovForkArtifactTest = CovForkTest;
 
 // NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
 TEST_P(CovForkArtifactTest, IsRefusedNamingTheLine) {
-  EXPECT_THAT(Report(),
-              StatusIs(_, ContainsRegex("cov_fork_fixture\\.cc:[0-9]+ ")));
+  testing::internal::CaptureStderr();
+  absl::Status reported = Report();
+  std::string said = testing::internal::GetCapturedStderr();
+  EXPECT_THAT(reported, StatusIs(absl::StatusCode::kDataLoss));
+  EXPECT_THAT(said, ContainsRegex("cov_fork_fixture\\.cc:[0-9]+ "));
 }
 // NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
 INSTANTIATE_TEST_SUITE_P(Modes, CovForkArtifactTest,
                          testing::Values("twice", "exec"));
-
-TEST(CountArtifactsTest, ACountIsOneFromTwoToTheThirtyFirstOn) {
-  EXPECT_THAT(CountArtifacts("SF:a.cc\nDA:1,2147483647\nBRDA:1,0,0,-\n"
-                             "BRDA:1,0,1,2147483647\nLF:4294967295\n"),
-              IsOkAndHolds(""));
-  EXPECT_THAT(
-      CountArtifacts("SF:a.cc\nDA:1,1\nend_of_record\nSF:b.cc\n"
-                     "DA:7,18446744073709551615\nBRDA:8,2,1,2147483648\n"),
-      IsOkAndHolds("b.cc:7 line count 18446744073709551615\n"
-                   "b.cc:8 branch 2.1 count 2147483648\n"));
-}
-
-TEST(CountArtifactsTest, ALineWithoutACountIsAnError) {
-  for (std::string_view line : {"DA:1", "DA:1,x", "BRDA:1,0,0"}) {
-    EXPECT_THAT(CountArtifacts(line), StatusIs(_, HasSubstr(line)));
-  }
-}
 
 using CovForkApartTest = CovForkTest;
 

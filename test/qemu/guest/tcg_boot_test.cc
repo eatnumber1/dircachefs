@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The guest boots under TCG when the host asks for it: with DCFS_FORCE_TCG=1
-// in the test's environment, run-qemu.sh logs "using tcg" and tells the guest
+// in the test's environment, run_qemu logs "using tcg" and tells the guest
 // so on the kernel command line (dcfs_accel=tcg, set in the same branch), so
 // the fallback that hosts without a usable /dev/kvm depend on stays real. The
-// command line is only what run-qemu.sh says, so the test also asks QEMU: the
+// command line is only what run_qemu says, so the test also asks QEMU: the
 // hypervisor signature in CPUID leaf 0x40000000 is "TCGTCGTCGTCG" under TCG
 // and "KVMKVMKVM" under KVM.
 

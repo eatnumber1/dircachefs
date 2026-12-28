@@ -152,7 +152,7 @@ TEST(DeviceIdTest, GetDeviceIdTestTmpDir) {
 // workaround), since BTRFS_IOC_FS_INFO's fsid is the same stable
 // filesystem UUID `btrfs filesystem show`/blkid report, just reached via a
 // btrfs-specific ioctl instead of the generic one. Mounts vdc (this
-// target's second disk, pre-formatted btrfs by run-qemu.sh) itself, since
+// target's second disk, pre-formatted btrfs by run_qemu) itself, since
 // guest/init's disk0 handling only ever turns the *first* disks= entry
 // into TEST_TMPDIR.
 TEST(DeviceIdTest, GetDeviceIdBtrfsUsesFsInfoFallback) {

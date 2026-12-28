@@ -16,19 +16,21 @@ that does not or that declares a target after the call.
 """
 
 load(
-    "//test/qemu:kernel_variants.bzl",
+    "@bedrock//test/qemu:kernel_variants.bzl",
     "DEFAULT_KERNEL_TAG",
     "KERNEL_TAGS",
-    "NOT_ON",
     "OFF_TAG",
-    "PUSH",
     "PUSH_TAG",
     "VARIANT_KERNELS",
 )
 load(
-    "//test/qemu:refusals.bzl",
+    "@bedrock//test/qemu:refusals.bzl",
     "kernel_missing_refusal",
     "kernel_tables_refusal",
+)
+load("//test/qemu:kernel_variants.bzl", "NOT_ON", "PUSH")
+load(
+    "//test/qemu:refusals.bzl",
     "not_daily_names_refusal",
     "not_daily_reason_refusal",
 )

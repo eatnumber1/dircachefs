@@ -5,7 +5,7 @@
 # QEMU guest. The upstream build is not run as an action; the README's
 # "Build" section carries lock/Makefile's own lines, the tests.init CFLAGS
 # they come from, and why the libtirpc flags are dropped.
-load("@dircachefs//test/qemu:guest_helper.bzl", "guest_helper_binary")
+load("@bedrock//test/qemu:guest_helper.bzl", "guest_helper_binary")
 
 _CTHON04_COPTS = [
     "-DLINUX",

@@ -170,7 +170,7 @@ std::vector<Refusal> NeedKernelProblems(
     problems.emplace_back(
         Phrase("no kernel to check the guest tests against"),
         Phrase("give //tools:test_needs_test the kernels of "
-               "//test/env:kernel.bzl in the KERNELS of its env "
+               "@bedrock//test/env:kernel.bzl in the KERNELS of its env "
                "(tools/BUILD.bazel)"),
         Rule("tools/BUILD.bazel"));
     return problems;
@@ -207,7 +207,7 @@ bool RunsOnSeries(const absl::btree_set<std::string> &mine,
 // what follows `kernel` in the kernel's (`_6_12`).
 std::string VariantLabel(const std::string &label, const NeedKernel &kernel) {
   std::string_view suffix = kernel.label;
-  absl::ConsumePrefix(&suffix, "//test/env:kernel");
+  absl::ConsumePrefix(&suffix, "@bedrock//test/env:kernel");
   return absl::StrCat(label, suffix);
 }
 
@@ -230,7 +230,7 @@ std::optional<Refusal> VariantProblem(
                    Phrase("add the target ", variant,
                           ": the test itself, with ", kernel.label,
                           " among its inputs (the suffix is what follows "
-                          "//test/env:kernel in the kernel's label)"),
+                          "@bedrock//test/env:kernel in the kernel's label)"),
                    Rule("test/qemu/test_needs.txt"));
   }
   std::vector<Refusal> ignored;
@@ -284,7 +284,7 @@ std::vector<Refusal> NeedVariantProblems(
     problems.emplace_back(
         Phrase("no kernel to check the variants against"),
         Phrase("give //tools:test_needs_test the kernels of "
-               "//test/env:kernel.bzl in the KERNELS of its env "
+               "@bedrock//test/env:kernel.bzl in the KERNELS of its env "
                "(tools/BUILD.bazel)"),
         Rule("tools/BUILD.bazel"));
     return problems;
@@ -352,7 +352,7 @@ std::vector<Refusal> KernelTagProblems(
     if (!IsGuestTest(rule) || IsUmlGuestTest(rule)) continue;
     for (const auto &[tag, suffix] : kVariants) {
       if (!absl::c_linear_search(rule.tags, tag)) continue;
-      std::string want = absl::StrCat("//test/env:kernel", suffix);
+      std::string want = absl::StrCat("@bedrock//test/env:kernel", suffix);
       // Or its flavour for a test of a kernel flavour (kernel_variants.bzl,
       // FLAVOURS).
       std::string flavoured = absl::StrCat(want, "_shrinker");

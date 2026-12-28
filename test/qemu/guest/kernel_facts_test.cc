@@ -1348,7 +1348,7 @@ TEST_F(StoppedExt4FactsTest, SyncfsFailsFromLinux6Point13On) {
 // syncfs on a shut-down xfs fails on every kernel from 5.17, the floor's 6.12
 // included. The xfs is the test's own (test/qemu/BUILD.bazel,
 // kernel_facts_test_xfs: vdc), shut down by `testutil shutdown nologflush`
-// (tools/base/testutil.c:cmd_shutdown, FS_IOC_SHUTDOWN, the ioctl xfs has as
+// (bedrock's testutil.c, cmd_shutdown, FS_IOC_SHUTDOWN, the ioctl xfs has as
 // XFS_IOC_GOINGDOWN).
 // ---------------------------------------------------------------------------
 
@@ -1429,8 +1429,7 @@ TEST_F(ShutDownXfsFactsTest, SyncfsFails) {
 class AbortedJournalFactsTest : public ::testing::Test {
  protected:
   // The device's table: every I/O reaches the disk; then every write fails and
-  // reads work (dm-flakey, always in its down interval, as fault_lib.sh's
-  // error-writes).
+  // reads work (dm-flakey, always in its down interval).
   static constexpr std::string_view kWorks = "/dev/vdc 0";
   static constexpr std::string_view kFailsWrites =
       "/dev/vdc 0 0 1 1 error_writes";

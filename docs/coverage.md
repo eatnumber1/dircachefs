@@ -91,10 +91,10 @@ or is listed below with its reason. It fails naming each line
 links.
 
 It checks `.cc`, `.h` and `.c` files under `dcfs/`, `bench/` and `tools/`.
-The `.c` files are the guest helpers (`tools/base/testutil.c`, `tools/base/waitexit.c`,
-`tools/base/fhtest.c`): built by the same clang with the coverage flags, they write
-profiles in the guest as dcfs does, and a changed one with no record is named
-like a `.cc`. Not judged: `tools/kernel_bugs/*/*.c` (`casefold_helper.c`,
+The `.c` file is the guest helper `tools/base/fhtest.c`: built by the same clang
+with the coverage flags, it writes profiles in the guest as dcfs does, and a
+changed one with no record is named like a `.cc`. Not judged:
+`tools/kernel_bugs/*/*.c` (`casefold_helper.c`,
 `handle_helper.c`), the reproducers of kernel bugs, which run by hand against
 a kernel or in manual guest tests that expect the kernel to fail, and are in
 no coverage object, so the report has no record of them (F4022). A line
@@ -247,7 +247,6 @@ are prose: when a change touches one of those lines, add its row here.
 | `dcfs/disk_counters.cc` | `ASSIGN_OR_RETURN(FileDescriptor whole,` | every directory has a `..` |
 | `dcfs/main.cc` | `ASSIGN_OR_RETURN(struct stat source_root, BackingFstat(source_fd));` | ProbeRoot read the same descriptor's attributes just before |
 | `dcfs/main.cc` | `ASSIGN_OR_RETURN(FileDescriptor mark_dir, syscalls::dup(cache_dir_fd));` | dup(2) of an open descriptor fails only for a full descriptor table, at the start, where the daemon holds a few |
-| `tools/base/testutil.c` | `err(1, "testutil sql: ` | the guest helper ends the test there: a database or a `-wal` that is not there, or a full or broken `/tmp` of the guest, which is a fault of the test itself |
 | `tools/history_gate_main.cc` | `while (true) {` | NamesIn's loop, whose false side `true` has not; it is left only by its return at the end of the directory |
 | `tools/history_gate_main.cc` | `ASSIGN_OR_RETURN(pid_t pid, syscalls::fork());` | fork(2) fails only for RLIMIT_NPROC or kernel memory; no test lowers either |
 | `tools/history_gate_main.cc` | `ASSIGN_OR_RETURN(dcfs::FileDescriptor ended, syscalls::pidfd_open(pid));` | pidfd_open(2) of a child that has not been waited for fails only for a full descriptor table or kernel memory |
@@ -512,7 +511,6 @@ are prose: when a change touches one of those lines, add its row here.
 | `tools/trim_disk_cache.cc` | `ASSIGN_OR_RETURN(size_t count, BackingRead(fd, chunk.data(), chunk.size()));` | read(2) of a regular file just opened for reading fails only for an I/O error, which a fake tree on a local file system does not produce |
 | `tools/banned_symbols_fixture.cc` | `(no coverage record)` | the fixture is linked, never run: banned_symbols_self_check_test reads its symbols, and no instrumented binary contains it |
 | `tools/repro_date_fixture.cc` | `(no coverage record)` | the fixture is built twice by repro_compare_self_check_test and the two outputs compared; the coverage report has no record of it |
-| `tools/base/testutil.c` | `(no coverage record)` | the guest helper of the QEMU tests (waitexit, fhtest and the rest link it), run in guests; this host coverage run does not include them |
 | `bench/dm_delay.cc` | `if (fd.ok()) return *std::move(fd);` | the false side is the control node missing, where devtmpfs made none and OpenControl makes it from /proc/misc: the bench guests run on a kernel whose devtmpfs makes it, and no test removes it |
 | `bench/dm_delay.cc` | `if (!Check(BackingIoctl<DM_DEV_CREATE>(control, &buffer.io),` | the false side is the ioctl of the device-mapper control failing, which a guest with the control node does not do; the failure prints its step and returns an empty name |
 | `bench/dm_delay.cc` | `if (!Check(BackingIoctl<DM_TABLE_LOAD>(control, &buffer.io),` | as DM_DEV_CREATE: a failing ioctl of the control is not made by the bench guests |
@@ -537,7 +535,6 @@ are prose: when a change touches one of those lines, add its row here.
 | `bench/process.cc` | `ASSIGN_OR_RETURN(` | the error sides of fork(2), of the open of /proc/self/mountinfo and of pidfd_open(2) of a child not yet waited for: each fails only for a full process or descriptor table or kernel memory, and no test lowers either |
 | `bench/process.cc` | `absl::FPrintF(stderr, "drop_caches: wrote %zu of 1 byte: %s\n",` | a write of one digit from 1 to 3 to a drop_caches that root has opened is taken whole (fs/drop_caches.c) |
 | `bench/process.cc` | `n.ok() ? *n : size_t{0}, n.status().ToString());` | the arguments of that message |
-| `tools/base/progress.cc` | `return printed >= 0 && std::fflush(stdout) == 0 ? 0 : 1;` | the never-taken branch is a standard output that refuses the line; the C programs of the guests that call this have the console, and none is given a full one |
 | `tools/toolchain_probe_main.cc` | `(no coverage record)` | the program the `cc_toolchain_probe` genrule runs on the executor; no instrumented binary links it. What it does is in `tools/toolchain_hermetic.cc`, which toolchain_hermetic_test covers |
 | `tools/act_launcher_main.cc` | `ASSIGN_OR_RETURN(std::string here, dcfs::syscalls::getcwd());` | getcwd(2) fails only in a directory that has been removed; the launcher starts in the repository or in its runfiles |
 | `tools/act_launcher_main.cc` | `ASSIGN_OR_RETURN(dcfs::ProgramRun` | the error side of starting /usr/bin/env, which fails only for a full process or descriptor table or a host without env(1); a program that env does not find is an exit status, which act_launcher_test covers |
@@ -657,9 +654,9 @@ Numbers in the report that are not counts of what ran.
   value there, and runs the parent's side, which exits, in the parent;
   `ForkDaemon` returns the daemon's reporter in the child only and the wrapper
   exits inside it. `ForkSplit` is not instrumented (it is the one function that
-  returns twice). Guards: `cov_collect` (`test/qemu/cov_lcov.h`) fails a test whose
-  lcov has a count of 2^31 or more and names the lines (so `bazel coverage` of
-  the one test shows it, not only the combined report), and
+  returns twice). Guards: `cov_collect` (`@bedrock//test/qemu:cov_collect`)
+  fails a test whose lcov has a count of 2^31 or more and names the lines (so
+  `bazel coverage` of the one test shows it, not only the combined report), and
   `//test/qemu:coverage_pipeline_test` runs a fixture that forks both ways (it
   must be refused when a function returns twice, and accepted, with every count
   1, through `ForkSplit`). A new fork that returns in both processes needs the
@@ -669,13 +666,13 @@ Numbers in the report that are not counts of what ran.
   ran (an undercount of two branches).
 - **A fork whose child execs, inline** (found in the Mechanization pass of
   2026-12-19: `bazel coverage` of the script that `fault_freeze_test` was and
-  its UML targets, `tools/base/testutil.c` `sync-point`, line count 2^64-1 and
+  its UML targets, bedrock's `testutil sync-point`, line count 2^64-1 and
   two branch counts 4294967295, 3 of 3 runs). The same artifact as the one
   above, with a child that never returns: the child bumps the caller's counters
   in the shared profile and execs, so the caller's continuation, derived as
   entry minus the child's branch, goes negative. Fix: the function boundary: the
   child's whole life is in a function that is not the one whose parent side
-  continues (`fork_exec` in `tools/base/testutil.c`; its
+  continues (`fork_exec` in bedrock's `testutil.c`; its
   `no_profile_instrument_function` only keeps the child's zero lines out of the
   report). `//test/qemu:coverage_pipeline_test` guards the shapes of its fixture
   (the inline one refused, the separate function accepted), not testutil.c; a
@@ -694,7 +691,7 @@ Numbers in the report that are not counts of what ran.
   shutdown path): not artifacts of the tooling but of the tests, listed in
   `notes/coverage-determinism-2026-10-08.md` (steps 26.14b and later).
 
-Debugging knobs of the harness (`test/qemu/scripts/run-qemu.sh`, for use
+Debugging knobs of the harness (`@bedrock//test/qemu:run_qemu`, for use
 with `tools/bazel coverage --test_env=...`): `DCFS_KEEP_PROFRAW=1` keeps each
 test's raw and merged profiles as undeclared outputs (`test.outputs/profraw/`,
 for `llvm-profdata show --counts` and `llvm-cov export`); `DCFS_FORCE_CPUS=<n>`

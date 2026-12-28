@@ -7,7 +7,7 @@ asserts the guests check).
 """
 
 load("@bazel_skylib//lib:unittest.bzl", "analysistest", "asserts")
-load(":guest_daemon.bzl", "GuestDaemonInfo", "OPTIMIZE_FLAG")
+load("@bedrock//test/qemu:guest_daemon.bzl", "GuestDaemonInfo", "OPTIMIZE_FLAG")
 
 def _optimized_impl(ctx):
     env = analysistest.begin(ctx)

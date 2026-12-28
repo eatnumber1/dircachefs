@@ -44,8 +44,8 @@ constexpr std::array<TimeoutClass, 4> kClasses = {{
     {.name = "eternal", .seconds = 3600},
 }};
 
-// How long a guest may run in a test of `timeout` seconds, as GuestLimitSeconds
-// of test/qemu/sysrq_dump.h has it.
+// How long a guest may run in a test of `timeout` seconds, as bedrock's runner
+// has it (@bedrock//test/qemu:sysrq_dump.h).
 int GuestSeconds(int timeout) {
   constexpr int kMostReserved = 60;
   constexpr int kReservedShare = 4;

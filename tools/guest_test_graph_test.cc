@@ -74,20 +74,20 @@ TEST(ReadGraphTest, KeepsWhatAnAliasStandsForAndEachKindOfDep) {
   EXPECT_THAT(rules.at("//t:l").deps, ElementsAre("//t:d"));
 }
 
-// The cc_binaries a _tla_trace_test's own initramfs packs, less the ones the
-// shared traced initramfs packs and what is no binary of the graph.
-std::string TracedGraph(bool with_base) {
+// The cc_binaries a _tla_trace_test's own initramfs packs, less
+// bedrock's, which every guest carries, and what is no binary of the graph.
+std::string TracedGraph() {
   std::string xml =
       RuleXml("_tla_trace_test", "//t:trace",
               "<string name=\"generator_name\" value=\"x\"/>\n"
               "<label name=\"initramfs\" value=\"//t:own.cpio\"/>\n");
   absl::StrAppend(
       &xml,
-      RuleXml("genrule", "//t:img",
+      RuleXml("run_program", "//t:img",
               absl::StrCat(ListXml("outs", "output", {"//t:own.cpio"}),
                            ListXml("srcs", "label",
                                    {"//t:bin", "//t:lib", "//t:absent",
-                                    "//t:base_bin"}))),
+                                    "@@bedrock+//test/qemu:cost_report"}))),
       RuleXml(
           "cc_binary", "//t:bin",
           ListXml("srcs", "label",
@@ -97,29 +97,37 @@ std::string TracedGraph(bool with_base) {
       RuleXml("cc_library", "//t:lib",
               ListXml("srcs", "label", {"//t:lib.cc"}) +
                   ListXml("deps", "label", {"//t:bin"})),
-      RuleXml("cc_binary", "//t:base_bin",
+      RuleXml("cc_binary", "@@bedrock+//test/qemu:cost_report",
+              ListXml("deps", "label", {"//t:base"})),
+      RuleXml("cc_library", "//t:base",
               ListXml("srcs", "label", {"//t:base.cc"})));
-  if (with_base) {
-    absl::StrAppend(&xml, RuleXml("genrule", "//test/qemu:initramfs_checked",
-                                  ListXml("srcs", "label", {"//t:base_bin"})));
-  }
   return xml;
 }
 
 TEST(OwnFilesTest, ATracedTestOwnsItsBinariesAndTheirLibrariesNotTheBase) {
-  absl::btree_map<std::string, GuestRule> rules =
-      ReadGuestGraph(TracedGraph(true));
+  absl::btree_map<std::string, GuestRule> rules = ReadGuestGraph(TracedGraph());
   // The shared hypervisor.h defines a switch and gen.cc is no file of the
   // repository: neither is a file of the test; a dep is read once.
   EXPECT_THAT(GuestOwnFiles("//t:trace", rules, "/nowhere"),
               UnorderedElementsAre("//t:bin.cc", "//t:lib.cc"));
 }
 
-TEST(OwnFilesTest, WithNoSharedInitramfsEveryPackedBinaryIsOwn) {
-  absl::btree_map<std::string, GuestRule> rules =
-      ReadGuestGraph(TracedGraph(false));
-  EXPECT_THAT(GuestOwnFiles("//t:trace", rules, "/nowhere"),
-              UnorderedElementsAre("//t:bin.cc", "//t:lib.cc", "//t:base.cc"));
+// A query writes a label of bedrock by its repository's canonical name, and
+// this tree by the name in its MODULE.bazel.
+TEST(ReadGraphTest, ALabelOfBedrockIsReadAsABuildFileWritesIt) {
+  absl::btree_map<std::string, GuestRule> rules = ReadGuestGraph(RuleXml(
+      "_host_sh_test", "//t:a_test",
+      absl::StrCat(
+          ListXml("srcs", "label",
+                  {"@@bedrock+//test/qemu:run_qemu_of_a_test"}),
+          ListXml("args", "string",
+                  {"--modules", "$(location @@bedrock+//test/env:kernel)"}),
+          "<rule-input name=\"@@bedrock+//test/env:kernel\"/>\n")));
+  const GuestRule &rule = rules.at("//t:a_test");
+  EXPECT_TRUE(dcfs::IsGuestTest(rule));
+  EXPECT_THAT(rule.args, ElementsAre("--modules",
+                                     "$(location @bedrock//test/env:kernel)"));
+  EXPECT_THAT(rule.inputs, ElementsAre("@bedrock//test/env:kernel"));
 }
 
 class ScriptTest : public ::testing::Test {
@@ -138,10 +146,9 @@ class ScriptTest : public ::testing::Test {
       ASSERT_THAT(dcfs::BackingMkdirat(DirFd::kCwd, dir, kDirectoryMode),
                   absl_testing::IsOk());
     }
-    ASSERT_THAT(
-        dcfs::WriteStringToFile(
-            guest_ + "/a.sh", ". ./missing.sh\n. lib.sh\n. init\necho done\n"),
-        absl_testing::IsOk());
+    ASSERT_THAT(dcfs::WriteStringToFile(
+                    guest_ + "/a.sh", ". ./missing.sh\n. lib.sh\necho done\n"),
+                absl_testing::IsOk());
     ASSERT_THAT(dcfs::WriteStringToFile(guest_ + "/lib.sh", "echo lib\n"),
                 absl_testing::IsOk());
     rules_ = ReadGuestGraph(

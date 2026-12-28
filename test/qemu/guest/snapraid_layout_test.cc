@@ -64,7 +64,7 @@ using ::testing::ElementsAreArray;
 using ::testing::Not;
 
 // Where qemu_cc_test's `snapraid` puts it.
-constexpr std::string_view kSnapraid = "/usr/bin/snapraid";
+constexpr std::string_view kSnapraid = "/test/data/snapraid";
 
 // The two names of a disk's root that the administrator binds, as on russ's
 // disks.
