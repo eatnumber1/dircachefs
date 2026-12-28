@@ -748,12 +748,13 @@ owner's home directory of mode 0700 with a file of mode 0644 in it is closed to
 the root of a container whose ids the kernel maps over the owner's
 (`CAP_DAC_OVERRIDE` in its user namespace), and to a member of a 17th group
 where the directory is open to that group alone. The kernel lets both walk, the
-server says yes to the file, and they read it through dcfs, not natively. Row
-F3093 decides what to do about it. A walk through such a directory can be asked
-about if the kernel does not remember the names in it, which costs everybody
-with a closed directory a request for each step of each path. Or the server can
-be asked at each `OPEN` and `OPENDIR` whether the caller may search the parent:
-that costs others nothing, but covers one level and no names or attributes,
+server says yes to the file, and they read it through dcfs, not natively. That
+stays so (russ, 2026-12-28, given the times of both ways: "Keep the names"). A
+walk through such a directory could be asked about if the kernel did not
+remember the names in it, which would cost everybody with a closed directory a
+request for each step of each path. Or the server could be asked at each `OPEN`
+and `OPENDIR` whether the caller may search the parent: that would cost others
+nothing, but covers one level and no names or attributes,
 refuses a descriptor that was handed to the caller and is opened again through
 `/proc/self/fd`, and has no one parent to ask about for a file with several
 names.
