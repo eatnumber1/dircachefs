@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+load("//tools:tree_files.bzl", "tree_files")
+
+tree_files()
+
+# buildifier (README.md). The binary itself is @buildifier//file (MODULE.bazel);
+# this is its one name in the repository.
+
+alias(
+    name = "buildifier",
+    actual = "@buildifier//file",
+    visibility = ["//tools:__pkg__"],
+)

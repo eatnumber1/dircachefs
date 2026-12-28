@@ -71,7 +71,7 @@ exports_files(
     visibility = ["//formal/spec_check:__pkg__"],
 )
 
-# ---- The C and C++ format, with the pinned clang-format ------------------
+# ---- The format, with the pinned clang-format and buildifier -------------
 
 cc_library(
     name = "format_lib",
@@ -84,7 +84,6 @@ cc_library(
         "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock/testonly:files",
         "@absl//absl/algorithm:container",
-        "@absl//absl/base:no_destructor",
         "@absl//absl/container:btree",
         "@absl//absl/container:flat_hash_set",
         "@absl//absl/status",
@@ -104,9 +103,11 @@ cc_binary(
     args = [
         "--clang-format=$(rootpath @dcfs_llvm//:bin/clang-format)",
         "--style=$(rootpath //:.clang-format)",
+        "--buildifier=$(rootpath //third_party/buildifier)",
     ],
     data = [
         "//:.clang-format",
+        "//third_party/buildifier",
         "@dcfs_llvm//:bin/clang-format",
         "@dcfs_llvm//:clang-format",
         "@dcfs_llvm//:runtime_libs",
@@ -140,11 +141,13 @@ cc_test(
         ":carried_copies.txt",
         ":format",
         "//:.clang-format",
+        "//third_party/buildifier",
         "@dcfs_llvm//:bin/clang-format",
         "@dcfs_llvm//:clang-format",
         "@dcfs_llvm//:runtime_libs",
     ],
     env = {
+        "BUILDIFIER": "$(rootpath //third_party/buildifier)",
         "CLANG_FORMAT": "$(rootpath @dcfs_llvm//:bin/clang-format)",
         "CPP_FILES": "$(rootpaths :all_cpp_files)",
         "FORMAT": "$(rootpath :format)",

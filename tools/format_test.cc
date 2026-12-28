@@ -43,9 +43,14 @@ using ::testing::Not;
 constexpr std::string_view kUnformatted = "int main( void ){return 0;}\n";
 constexpr std::string_view kFormatted = "int main(void) { return 0; }\n";
 
-ClangFormat PinnedClangFormat() {
-  return {.program = ScriptPathFromEnv("CLANG_FORMAT"),
-          .style = ScriptPathFromEnv("STYLE")};
+constexpr std::string_view kUnformattedBazel = "x = [ 'b',\n'a']\n";
+constexpr std::string_view kFormattedBazel =
+    "x = [\n    \"b\",\n    \"a\",\n]\n";
+
+Formatters PinnedFormatters() {
+  return {.clang_format = ScriptPathFromEnv("CLANG_FORMAT"),
+          .style = ScriptPathFromEnv("STYLE"),
+          .buildifier = ScriptPathFromEnv("BUILDIFIER")};
 }
 
 TEST(FormatTest, EveryCAndCxxFileOfTheTreeIsFormatted) {
@@ -56,7 +61,7 @@ TEST(FormatTest, EveryCAndCxxFileOfTheTreeIsFormatted) {
   ASSERT_THAT(files, Not(IsEmpty()));
   ProcessRunner runner("");
   ASSERT_OK_AND_ASSIGN(FormatVerdict verdict,
-                       CheckFormat(runner, PinnedClangFormat(), ".", files));
+                       CheckFormat(runner, PinnedFormatters(), ".", files));
   EXPECT_THAT(verdict.unformatted, IsEmpty())
       << verdict.unformatted.size() << " of " << files.size()
       << " files need formatting; run bazel run //tools:format; see "
@@ -66,21 +71,23 @@ TEST(FormatTest, EveryCAndCxxFileOfTheTreeIsFormatted) {
 TEST(FormatTest, TheKnownBadFixtureIsNotFormatted) {
   ProcessRunner runner("");
   ASSERT_OK_AND_ASSIGN(FormatVerdict verdict,
-                       CheckFormat(runner, PinnedClangFormat(), ".",
+                       CheckFormat(runner, PinnedFormatters(), ".",
                                    {std::string(kFormatFixture)}));
   EXPECT_THAT(verdict.unformatted, ElementsAre(kFormatFixture));
 }
 
-TEST(FormatTest, NoFileIsFormattedAndAClangFormatThatFailsIsAnError) {
+TEST(FormatTest, NoFileIsFormattedAndAFormatterThatFailsIsAnError) {
   ProcessRunner runner("");
-  EXPECT_THAT(CheckFormat(runner, PinnedClangFormat(), ".", {}),
+  EXPECT_THAT(CheckFormat(runner, PinnedFormatters(), ".", {}),
               IsOkAndHolds(FieldsAre(IsEmpty(), "")));
-  EXPECT_THAT(Format(runner, PinnedClangFormat(), ".", {}), IsOk());
-  EXPECT_THAT(
-      CheckFormat(runner, PinnedClangFormat(), ".", {"no/such/file.cc"}),
-      StatusIs(absl::StatusCode::kInternal, HasSubstr("file.cc")));
-  EXPECT_THAT(Format(runner, PinnedClangFormat(), ".", {"no/such/file.cc"}),
-              StatusIs(absl::StatusCode::kInternal, HasSubstr("file.cc")));
+  EXPECT_THAT(Format(runner, PinnedFormatters(), ".", {}), IsOk());
+  for (std::string_view file : {"file.cc", "file.bzl"}) {
+    std::vector<std::string> none = {absl::StrCat("no/such/", file)};
+    EXPECT_THAT(CheckFormat(runner, PinnedFormatters(), ".", none),
+                StatusIs(absl::StatusCode::kInternal, HasSubstr(file)));
+    EXPECT_THAT(Format(runner, PinnedFormatters(), ".", none),
+                StatusIs(absl::StatusCode::kInternal, HasSubstr(file)));
+  }
 }
 
 TEST(FilesToFormatTest, OursAndModifiedCopiesButNoFixture) {
@@ -98,6 +105,17 @@ TEST(FilesToFormatTest, OursAndModifiedCopiesButNoFixture) {
       ElementsAre("a.cc", "a.h", "a.c", "tools/style_matchers/x_good.cc",
                   "dcfs/x_bad.cc", "third_party/x/copy.c",
                   "third_party/x/shim.c"));
+}
+
+TEST(FilesToFormatTest, EveryKindOfBazelFileButNoUnmodifiedCopy) {
+  EXPECT_THAT(
+      FilesToFormat({".bazelrc", ".bazelversion", "BUILD.bazel", "MODULE.bazel",
+                     "MODULE.bazel.lock", "a/BUILD", "a/b.bzl", "a/copy.bzl",
+                     "third_party/x/BUILD.x", "third_party/x/y.BUILD",
+                     "tools/BUILDING.md", "tools/bazel"},
+                    "a/copy.bzl | unmodified | x | y | 0\n"),
+      ElementsAre("BUILD.bazel", "MODULE.bazel", "a/BUILD", "a/b.bzl",
+                  "third_party/x/BUILD.x", "third_party/x/y.BUILD"));
 }
 
 // A checkout of its own for each test. The build rule gives git an environment
@@ -150,13 +168,40 @@ TEST_F(CheckoutTest, TheTrackedFilesAreFormattedInPlace) {
   std::vector<std::string> files = {"dcfs/a.cc", "dcfs/b.cc"};
   EXPECT_THAT(TrackedFilesToFormat(runner_, root_), IsOkAndHolds(files));
   ASSERT_OK_AND_ASSIGN(FormatVerdict before,
-                       CheckFormat(runner_, PinnedClangFormat(), root_, files));
+                       CheckFormat(runner_, PinnedFormatters(), root_, files));
   EXPECT_EQ(before.unformatted, files);
-  ASSERT_THAT(Format(runner_, PinnedClangFormat(), root_, files), IsOk());
+  ASSERT_THAT(Format(runner_, PinnedFormatters(), root_, files), IsOk());
   EXPECT_THAT(ScriptReadFile(absl::StrCat(root_, "/dcfs/a.cc")),
               IsOkAndHolds(kFormatted));
-  EXPECT_THAT(CheckFormat(runner_, PinnedClangFormat(), root_, files),
+  EXPECT_THAT(CheckFormat(runner_, PinnedFormatters(), root_, files),
               IsOkAndHolds(FieldsAre(IsEmpty(), "")));
+}
+
+TEST_F(CheckoutTest, ABazelFileIsFormattedWithBuildifier) {
+  Put("dcfs/BUILD.bazel", kUnformattedBazel);
+  Put("dcfs/x.bzl", kFormattedBazel);
+  // One that the formatter may not follow.
+  Put(".buildifier.json", R"({"mode": "diff"})");
+  std::vector<std::string> files = {"dcfs/BUILD.bazel", "dcfs/a.cc",
+                                    "dcfs/x.bzl"};
+  EXPECT_THAT(CheckFormat(runner_, PinnedFormatters(), root_, files),
+              IsOkAndHolds(testing::Field(
+                  &FormatVerdict::unformatted,
+                  ElementsAre("dcfs/BUILD.bazel", "dcfs/a.cc"))));
+  ASSERT_THAT(Format(runner_, PinnedFormatters(), root_, files), IsOk());
+  EXPECT_THAT(ScriptReadFile(absl::StrCat(root_, "/dcfs/BUILD.bazel")),
+              IsOkAndHolds(kFormattedBazel));
+  EXPECT_THAT(CheckFormat(runner_, PinnedFormatters(), root_, files),
+              IsOkAndHolds(FieldsAre(IsEmpty(), "")));
+}
+
+TEST_F(CheckoutTest, ABazelFileThatDoesNotParseIsNotFormatted) {
+  Put("dcfs/x.bzl", "x = (\n");
+  EXPECT_THAT(CheckFormat(runner_, PinnedFormatters(), root_, {"dcfs/x.bzl"}),
+              IsOkAndHolds(FieldsAre(ElementsAre("dcfs/x.bzl"),
+                                     HasSubstr("x.bzl:3:1: syntax error"))));
+  EXPECT_THAT(Format(runner_, PinnedFormatters(), root_, {"dcfs/x.bzl"}),
+              StatusIs(absl::StatusCode::kInternal, HasSubstr("syntax error")));
 }
 
 TEST_F(CheckoutTest, ARunTakesTheFilesOfTheBranchAndTheTreeAlone) {
@@ -235,14 +280,17 @@ TEST_F(CheckoutTest, AWarningOfGitsIsNotItsAnswer) {
 
 TEST_F(CheckoutTest, AnotherStyleClangFormatOrListOfCopiesTakesEveryFile) {
   HeadIsMain();
+  std::vector<std::string> main = {"dcfs/a.cc", "dcfs/b.cc", "dcfs/c.cc"};
   for (std::string_view path :
        {".clang-format", "MODULE.bazel", "MODULE.bazel.lock",
         "third_party/llvm/x.BUILD", "tools/carried_copies.txt"}) {
     Put(path, "# changed\n");
     Git({"add", path});
-    EXPECT_THAT(
-        ChangedFilesToFormat(runner_, root_),
-        IsOkAndHolds(ElementsAre("dcfs/a.cc", "dcfs/b.cc", "dcfs/c.cc")))
+    // The changed file too, if it is one to format.
+    std::vector<std::string> expected = FilesToFormat({std::string(path)}, "");
+    expected.insert(expected.end(), main.begin(), main.end());
+    EXPECT_THAT(ChangedFilesToFormat(runner_, root_),
+                IsOkAndHolds(testing::UnorderedElementsAreArray(expected)))
         << path;
     Git({"reset", "-q", "--hard"});
   }
@@ -289,9 +337,9 @@ TEST_F(CheckoutTest, AProgramThatDoesNotStartIsAnError) {
   FailingRunner none(0, /*starts=*/false);
   EXPECT_THAT(TrackedFilesToFormat(none, root_),
               StatusIs(absl::StatusCode::kNotFound));
-  EXPECT_THAT(CheckFormat(none, PinnedClangFormat(), root_, {"dcfs/a.cc"}),
+  EXPECT_THAT(CheckFormat(none, PinnedFormatters(), root_, {"dcfs/a.cc"}),
               StatusIs(absl::StatusCode::kNotFound));
-  EXPECT_THAT(Format(none, PinnedClangFormat(), root_, {"dcfs/a.cc"}),
+  EXPECT_THAT(Format(none, PinnedFormatters(), root_, {"dcfs/a.cc"}),
               StatusIs(absl::StatusCode::kNotFound));
 
   FailingRunner last(kPrograms - 1, /*starts=*/true);
@@ -330,10 +378,11 @@ TEST_F(CheckoutTest, WhatGitCannotListIsAnError) {
 class FormatProgramTest : public CheckoutTest {
  protected:
   absl::StatusOr<ScriptOutcome> Run(std::vector<std::string> arguments) const {
-    ClangFormat pinned = PinnedClangFormat();
+    Formatters pinned = PinnedFormatters();
     arguments.insert(arguments.begin(),
-                     {absl::StrCat("--clang-format=", pinned.program),
-                      absl::StrCat("--style=", pinned.style)});
+                     {absl::StrCat("--clang-format=", pinned.clang_format),
+                      absl::StrCat("--style=", pinned.style),
+                      absl::StrCat("--buildifier=", pinned.buildifier)});
     std::vector<std::pair<std::string, std::string>> environment = {
         {"BUILD_WORKSPACE_DIRECTORY", root_}};
     return RunScript(ScriptPathFromEnv("FORMAT"), arguments,
@@ -362,7 +411,8 @@ TEST_F(FormatProgramTest, AWrongArgumentAndAFailureExitWith2) {
               IsOkAndHolds(FieldsAre(2, HasSubstr("usage: "))));
   EXPECT_THAT(Run({"--root=/no/such/directory"}),
               IsOkAndHolds(FieldsAre(2, HasSubstr("git ls-files"))));
-  for (std::string_view empty : {"--clang-format=", "--style="}) {
+  for (std::string_view empty :
+       {"--clang-format=", "--style=", "--buildifier="}) {
     EXPECT_THAT(Run({std::string(empty)}),
                 IsOkAndHolds(FieldsAre(2, HasSubstr("usage: "))));
   }
