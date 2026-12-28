@@ -2060,6 +2060,11 @@ class RecordingFuseServer {
   // Unmounts, which aborts the connection (fs/fuse/inode.c:fuse_conn_destroy),
   // so the server's next read of the device fails and its thread ends.
   ~RecordingFuseServer() {
+    // The RELEASE of the test's last close is sent without a wait for it. If
+    // the server took it while the connection is aborted, its read would fail
+    // with ECONNABORTED (fs/fuse/dev.c:fuse_dev_do_read, Linux v6.18.68). It
+    // takes its requests in turn, so once this one is answered it has that one.
+    EXPECT_THAT(syscalls::statfs(mountpoint_), IsOk());
     EXPECT_THAT(BackingUmount2(mountpoint_, 0), IsOk());
     serving_.join();
     // What the server recorded after the test's last Take(): a failure.
@@ -2462,6 +2467,11 @@ class RecordingFuseServer {
       case FUSE_RELEASE:
         Reply(header, nullptr, 0);
         return;
+      case FUSE_STATFS: {
+        fuse_statfs_out out = {};
+        Reply(header, &out, sizeof(out));
+        return;
+      }
       // No reply is read for these (fs/fuse/dev.c:fuse_dev_do_write).
       case FUSE_FORGET:
       case FUSE_BATCH_FORGET:
