@@ -270,7 +270,7 @@ dcfs/dir_cache_fs_test.cc|TEST|cppcoreguidelines-avoid-magic-numbers|3
 dcfs/dir_cache_fs_test.cc|TEST_F|bugprone-unchecked-optional-access|4
 dcfs/dir_cache_fs_test.cc|TEST_F|capturing_mutating_lambda|8
 dcfs/dir_cache_fs_test.cc|TEST_F|concurrency-mt-unsafe|1
-dcfs/dir_cache_fs_test.cc|TEST_F|const_local_value|118
+dcfs/dir_cache_fs_test.cc|TEST_F|const_local_value|115
 dcfs/dir_cache_fs_test.cc|TEST_F|cppcoreguidelines-avoid-magic-numbers|164
 dcfs/dir_cache_fs_test.cc|TEST_F|google-runtime-int|1
 dcfs/dir_cache_fs_test.cc|TEST_F|misc-include-cleaner|2
