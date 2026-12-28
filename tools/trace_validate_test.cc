@@ -19,6 +19,7 @@
 #include "absl/strings/str_split.h"
 #include "absl/synchronization/notification.h"
 #include "bedrock/subprocess.h"
+#include "bedrock/testonly/case_name.h"
 #include "bedrock/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -900,17 +901,32 @@ TEST(GuestFailureTest, AShortOutputIsShownWhole) {
             "3)\n");
 }
 
+class SplitTracesSpacesTest
+    : public testing::TestWithParam<bedrock::NamedInput<std::string_view>> {};
+
 // The recorder's fields are separated by one space; awk takes runs of spaces
 // and tabs as one separator but the JSON only after two single spaces, and
 // otherwise it is the whole line.
-TEST(SplitTracesTest, ADoubleSpaceStillNamesTheTraceButTheJsonIsTheWholeLine) {
-  constexpr std::string_view kLine =
-      R"(DCFS-TRACE t  2 {"ev":"begin","db":{}})";
-  TraceSplit split = SplitTraces(absl::StrCat(kLine, "\n"));
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(SplitTracesSpacesTest, TheTraceIsNamedAndTheJsonIsTheWholeLine) {
+  std::string_view line = GetParam().input;
+  TraceSplit split = SplitTraces(absl::StrCat(line, "\n"));
   ASSERT_EQ(split.files.size(), 1);
   EXPECT_EQ(split.files[0].name, "t@2");
-  EXPECT_EQ(split.files[0].contents, absl::StrCat(kLine, "\n"));
+  EXPECT_EQ(split.files[0].contents, absl::StrCat(line, "\n"));
 }
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, SplitTracesSpacesTest,
+    testing::Values(
+        bedrock::NamedInput<std::string_view>{
+            "ADoubleSpaceStillNamesTheTraceButTheJsonIsTheWholeLine",
+            R"(DCFS-TRACE t  2 {"ev":"begin","db":{}})"},
+        bedrock::NamedInput<std::string_view>{
+            "ASpaceRightAfterTheTagLeavesTheJsonTheWholeLine",
+            R"(DCFS-TRACE  t 2 {"ev":"begin","db":{}})"}),
+    bedrock::CaseName());
 
 TEST(SplitTracesTest,
      ATabBetweenTheFieldsSeparatesThemButTheJsonIsTheWholeLine) {
@@ -927,15 +943,6 @@ TEST(SplitTracesTest, ALineOfTwoFieldsTakesTheJsonForTheDirectory) {
   TraceSplit split = SplitTraces(absl::StrCat(kLine, "\n"));
   ASSERT_EQ(split.files.size(), 1);
   EXPECT_EQ(split.files[0].name, R"(t@{"ev":"begin","db":{}})");
-  EXPECT_EQ(split.files[0].contents, absl::StrCat(kLine, "\n"));
-}
-
-TEST(SplitTracesTest, ASpaceRightAfterTheTagLeavesTheJsonTheWholeLine) {
-  constexpr std::string_view kLine =
-      R"(DCFS-TRACE  t 2 {"ev":"begin","db":{}})";
-  TraceSplit split = SplitTraces(absl::StrCat(kLine, "\n"));
-  ASSERT_EQ(split.files.size(), 1);
-  EXPECT_EQ(split.files[0].name, "t@2");
   EXPECT_EQ(split.files[0].contents, absl::StrCat(kLine, "\n"));
 }
 

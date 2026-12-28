@@ -15,6 +15,7 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/case_name.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "tools/mutation/mutant.h"
@@ -271,11 +272,25 @@ TEST(TlaOperatorsTest, AStepIsSkippedForItsOnlySuccessor) {
   EXPECT_THAT(Changes(mutants, "A", "drop-step"), IsEmpty());
 }
 
-TEST(TlaOperatorsTest, AnExceptPathWithAnIndexIsNoComparison) {
-  EXPECT_THAT(Changes(MutantsOf("A == [f EXCEPT ![a].b[c = d] = e = g]\n"), "A",
-                      "relational"),
+class TlaEqualSignTest
+    : public testing::TestWithParam<bedrock::NamedInput<std::string>> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(TlaEqualSignTest, OnlyTheComparisonsChange) {
+  EXPECT_THAT(Changes(MutantsOf(GetParam().input), "A", "relational"),
               ElementsAre("= => #", "= => #"));
 }
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(Cases, TlaEqualSignTest,
+                         testing::Values(
+                             bedrock::NamedInput<std::string>{
+                                 "AnExceptPathWithAnIndexIsNoComparison",
+                                 "A == [f EXCEPT ![a].b[c = d] = e = g]\n"},
+                             bedrock::NamedInput<std::string>{
+                                 "AnEqualSignAfterAnotherIsAComparison",
+                                 "A == = b = c\n"}),
+                         bedrock::CaseName());
 
 TEST(TlaOperatorsTest, EqualMutantsOfADefinitionAreCounted) {
   std::vector<Mutant> mutants = MutantsOf("A == f(a < b, c < d)\n");
@@ -424,11 +439,6 @@ TEST(TlaMutantsTest, NoMutantIsMadeOfWhatIsNotThere) {
         << each.body;
   }
   EXPECT_THAT(MutantsOf("A ==\nCommit(x) == Commit(x, y)\n"), IsEmpty());
-}
-
-TEST(TlaMutantsTest, AnEqualSignAfterAnotherIsAComparison) {
-  EXPECT_THAT(Changes(MutantsOf("A == = b = c\n"), "A", "relational"),
-              ElementsAre("= => #", "= => #"));
 }
 
 TEST(TlaMutantsTest, ANumberInASumInAnIndexIsChanged) {

@@ -5234,8 +5234,8 @@ property violated:
 | `limitations/app_sync_direct_remount.cfg` | `RemountKept` | a read-only remount by `mount(2)` with no helper (a program's own call, `mount -i`): `fuse_reconfigure` syncs nothing below dcfs |
 | `limitations/app_sync_unmount.cfg` | `UnmountKept` | a write, an unmount, a power loss |
 | `limitations/app_sync_queued_writes.cfg` | `RemountKept` | Linux before 6.16 without passthrough (`QueuedWrites`): a shared mapping's WRITE waits in FUSE's background queue after its page writeback ended (`fuse_writepage_locked`'s temporary folio, `fs/fuse/file.c`, v6.12; removed by 0c58a97f919c, v6.16), the remount's flip and sync, a power loss |
-| `limitations/app_sync_held_stores_sync.cfg` | `SyncKept` | without passthrough (`HeldStores`), before Linux 6.16, in 6.18.68 and from 6.19 on: a store through a shared mapping still held, `sync(2)`, which starts its WRITE and does not wait for the reply, a power loss (`SyncCallsFactsTest.DeclinedSyncReturnsBeforeTheStoresArrive`) |
-| `limitations/app_sync_held_stores_ioctl.cfg` | `IoctlKept` | the same store on any kernel, `DCFS_IOC_SYNC`, which does not start its WRITE, a power loss (`SyncCallsFactsTest.DeclinedTheIoctlMissesTheStoresStillMapped`) |
+| `limitations/app_sync_held_stores_sync.cfg` | `SyncKept` | without passthrough (`HeldStores`), before Linux 6.16, in 6.18.68 and from 6.19 on: a store through a shared mapping still held, `sync(2)`, which starts its WRITE and does not wait for the reply, a power loss (`SyncCallTest.KeepsWhatItShould`, `DeclinedSyncReturnsBeforeTheStoresArrive`) |
+| `limitations/app_sync_held_stores_ioctl.cfg` | `IoctlKept` | the same store on any kernel, `DCFS_IOC_SYNC`, which does not start its WRITE, a power loss (`SyncCallTest.KeepsWhatItShould`, `DeclinedTheIoctlMissesTheStoresStillMapped`) |
 
 Known bugs:
 

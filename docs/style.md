@@ -404,6 +404,9 @@ the approval and the reason. [details](https://github.com/eatnumber1/bedrock/blo
 - When an unprovable behaviour is new, an author must write a new test. When a
   setup is new, an author must write a new test. When an existing scenario lacks
   a check, an author must extend the existing test. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/extend-or-new-test.md)
+- An author must merge neighbour tests. When the setup of neighbour tests is
+  cheap, an author may keep the neighbour tests. A test suite should run an
+  expensive setup once. A test must not observe an earlier test. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/share-expensive-setup.md)
 - A test must use `EXPECT_*` instead of `ASSERT_*`. When a later check depends
   on a value, a test may check the value with `ASSERT_*`. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/expect-not-assert.md)
 - A test must check a value with a matcher instead of a boolean. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/matchers-over-booleans.md)
@@ -432,9 +435,11 @@ the approval and the reason. [details](https://github.com/eatnumber1/bedrock/blo
   each new line. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/never-lower-coverage.md)
 - The name of a ported test must state a behaviour. A comment may name the
   script check of a ported test. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/ported-test-names.md)
-- An author must not write a duplicate test. When an upstream test duplicates a
-  dcfs test, the author must delete the dcfs test. When a dcfs test subsumes an
-  upstream test, an author must not run the upstream test. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/test-each-behaviour-one-way.md)
+- A test that lacks an own claim is a duplicate test. An author must not write a
+  duplicate test. Only the cheapest check may make a claim. A single
+  parameterized test must cover the variants of a test. When an upstream test
+  duplicates a dcfs test, the author must delete the dcfs test. When a dcfs test
+  subsumes an upstream test, an author must not run the upstream test. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/test-each-behaviour-one-way.md)
 - A power-failure test must kill the machine. Before a disk discards a write in
   a running guest, the test must stop dcfs. [details](/docs/rules/style/power-failure-is-machine-kill.md)
 - `test/qemu/test_needs.txt` must list the needs of each guest test. An

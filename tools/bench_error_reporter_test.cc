@@ -8,6 +8,7 @@
 #include <string_view>
 #include <vector>
 
+#include "bedrock/testonly/case_name.h"
 #include "bench/error_reporter.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -64,13 +65,25 @@ std::vector<std::string> ErrorsOf(std::string_view filter) {
   return reporter.errors();
 }
 
-TEST(ErrorNotingReporterTest, ABenchmarkThatPassesNotesNothing) {
-  EXPECT_THAT(ErrorsOf("^Passes/"), IsEmpty());
+class ErrorNotingReporterQuietRunTest
+    : public testing::TestWithParam<bedrock::NamedInput<std::string_view>> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(ErrorNotingReporterQuietRunTest, NotesNothing) {
+  EXPECT_THAT(ErrorsOf(GetParam().input), IsEmpty());
 }
 
-TEST(ErrorNotingReporterTest, ASkipWithAMessageIsNoError) {
-  EXPECT_THAT(ErrorsOf("^Skips/"), IsEmpty());
-}
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, ErrorNotingReporterQuietRunTest,
+    testing::Values(
+        bedrock::NamedInput<std::string_view>{
+            "ABenchmarkThatPassesNotesNothing", "^Passes/"},
+        bedrock::NamedInput<std::string_view>{"ASkipWithAMessageIsNoError",
+                                              "^Skips/"},
+        bedrock::NamedInput<std::string_view>{
+            "ARunThatMatchesNothingNotesNothing", "^NoSuchBenchmark/"}),
+    bedrock::CaseName());
 
 TEST(ErrorNotingReporterTest, ASkipWithAnErrorNamesTheBenchmarkAndMessage) {
   EXPECT_THAT(ErrorsOf("^(Passes|Fails)/"),
@@ -116,10 +129,6 @@ TEST(SetBenchIterationsTest, ASmokeRunIsOneAFullRunIsAsSaidOrTheLibrarys) {
               ElementsAre("SmokeOf3/iterations:1", "SmokeOf0/iterations:1",
                           "FullOf3/iterations:3",
                           testing::Not(testing::HasSubstr("iterations"))));
-}
-
-TEST(ErrorNotingReporterTest, ARunThatMatchesNothingNotesNothing) {
-  EXPECT_THAT(ErrorsOf("^NoSuchBenchmark/"), IsEmpty());
 }
 
 }  // namespace

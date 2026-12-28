@@ -1445,6 +1445,7 @@ SQL_GROUP_TARGETS = [
             "@absl//absl/status:status_macros",
             "@absl//absl/status:statusor",
             "@absl//absl/strings",
+            "@bedrock//bedrock/testonly:case_name",
             "@googletest//:gtest",
             "@googletest//:gtest_main",
         ],

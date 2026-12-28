@@ -27,6 +27,7 @@
 #include "bedrock/fd.h"
 #include "bedrock/status.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/case_name.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/cut_removal.h"
@@ -170,19 +171,25 @@ class RemovalPowerLossTest : public ::testing::Test {
   int boots_ = 0;
 };
 
-TEST_F(RemovalPowerLossTest, ARemovalOnTheDiskIsDone) {
+class RemovalPowerLossDiskTest
+    : public RemovalPowerLossTest,
+      public testing::WithParamInterface<bedrock::NamedInput<bool>> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(RemovalPowerLossDiskTest, ARemovalEndsAsOnTheDisk) {
   for (const Removal &removal : kRemovals) {
     SCOPED_TRACE(removal.what);
-    ASSERT_NO_FATAL_FAILURE(Compare(removal, /*on_disk=*/true));
+    ASSERT_NO_FATAL_FAILURE(Compare(removal, /*on_disk=*/GetParam().input));
   }
 }
 
-TEST_F(RemovalPowerLossTest, ARemovalThatTheDiskLostIsUndone) {
-  for (const Removal &removal : kRemovals) {
-    SCOPED_TRACE(removal.what);
-    ASSERT_NO_FATAL_FAILURE(Compare(removal, /*on_disk=*/false));
-  }
-}
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, RemovalPowerLossDiskTest,
+    testing::Values(bedrock::NamedInput<bool>{"ARemovalOnTheDiskIsDone", true},
+                    bedrock::NamedInput<bool>{"ARemovalThatTheDiskLostIsUndone",
+                                              false}),
+    bedrock::CaseName());
 
 }  // namespace
 }  // namespace dcfs

@@ -9,6 +9,7 @@
 
 #include "absl/strings/str_cat.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/case_name.h"
 #include "gtest/gtest.h"
 #include "tools/script_test.h"
 
@@ -44,13 +45,22 @@ void ExpectTheSysrootsGlibc(std::string_view tree_variable) {
   }
 }
 
-TEST(GlibcSourcesTest, TheGuestTreeHasTheSysrootsGlibc) {
-  ExpectTheSysrootsGlibc("GUEST_TREE");
+class GuestTreeGlibcTest
+    : public testing::TestWithParam<bedrock::NamedInput<std::string_view>> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(GuestTreeGlibcTest, IsTheSysroots) {
+  ExpectTheSysrootsGlibc(GetParam().input);
 }
 
-TEST(GlibcSourcesTest, TheXfstestsTreeHasTheSysrootsGlibc) {
-  ExpectTheSysrootsGlibc("XFSTESTS_TREE");
-}
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, GuestTreeGlibcTest,
+    testing::Values(bedrock::NamedInput<std::string_view>{"OfTheGuestTree",
+                                                          "GUEST_TREE"},
+                    bedrock::NamedInput<std::string_view>{"OfTheXfstestsTree",
+                                                          "XFSTESTS_TREE"}),
+    bedrock::CaseName());
 
 }  // namespace
 }  // namespace dcfs

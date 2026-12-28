@@ -289,6 +289,7 @@ qemu_cc_test(
         "@absl//absl/strings",
         "@bedrock//bedrock:backing_syscalls",
         "@bedrock//bedrock:syscalls",
+        "@bedrock//bedrock/testonly:case_name",
         "@bedrock//bedrock/testonly:files",
         "@bedrock//test/qemu:guest",
         "@googletest//:gtest",
@@ -335,6 +336,7 @@ qemu_cc_test(
         "@bedrock//bedrock:status",
         "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@bedrock//bedrock/testonly:case_name",
         "@bedrock//bedrock/testonly:files",
         "@bedrock//bedrock/testonly:process",
         "@bedrock//test/qemu:flight_reader",
@@ -903,6 +905,7 @@ qemu_cc_test(
 )
 
 POWER_CUT_DEPS = [
+    "@bedrock//bedrock/testonly:case_name",
     "@bedrock//test/qemu:cut_arm",
     ":exported_handle",
     ":fault_disk",
@@ -1138,6 +1141,7 @@ cc_library(
         "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock:syscalls_process",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@bedrock//bedrock/testonly:case_name",
         "@bedrock//bedrock/testonly:files",
         "@bedrock//bedrock/testonly:process",
         "@bedrock//test/qemu:disk_history",
@@ -1181,6 +1185,7 @@ cc_library(
             "@bedrock//bedrock:status",
             "@bedrock//bedrock:syscalls",
             "@bedrock//bedrock/testonly:assert_ok_and_assign",
+            "@bedrock//bedrock/testonly:case_name",
             "@bedrock//test/qemu:guest",
             "@googletest//:gtest",
             "@googletest//:gtest_main",
@@ -1656,6 +1661,7 @@ cc_library(
         "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock:syscalls_process",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@bedrock//bedrock/testonly:case_name",
         "@bedrock//bedrock/testonly:files",
         "@bedrock//bedrock/testonly:process",
         "@bedrock//test/qemu:guest",
@@ -3106,8 +3112,8 @@ cc_library(
     ],
     expected_skips = {} if fstype == "btrfs" else {
         "DeploymentSnapshotTest.ANameAsksTheDiskNoMoreThanItsBind": "needs btrfs subvolumes",
-        "DeploymentSnapshotTest.HeldDescriptorMadeBeforeTheFirstStart": "needs btrfs subvolumes",
-        "DeploymentSnapshotTest.HeldDescriptorMadeThroughDcfs": "needs btrfs subvolumes",
+        "Cases/DeploymentHeldDescriptorTest.KeepsReachingDcfs/HeldDescriptorMadeBeforeTheFirstStart": "needs btrfs subvolumes",
+        "Cases/DeploymentHeldDescriptorTest.KeepsReachingDcfs/HeldDescriptorMadeThroughDcfs": "needs btrfs subvolumes",
         "DeploymentSnapshotTest.MadeBeforeTheFirstStartThenMissing": "needs btrfs subvolumes",
         "DeploymentSnapshotTest.MadeThroughDcfsThenMissing": "needs btrfs subvolumes",
         "DeploymentSnapshotTest.MountpointsForgetWhatIsCachedBelow": "needs btrfs subvolumes",
@@ -3134,6 +3140,7 @@ cc_library(
         "@bedrock//bedrock:status",
         "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@bedrock//bedrock/testonly:case_name",
         "@bedrock//bedrock/testonly:files",
         "@bedrock//test/qemu:guest",
         "@bedrock//test/qemu:kernel_release",
@@ -3554,6 +3561,7 @@ kernel_facts_test(
         "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock:syscalls_process",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@bedrock//bedrock/testonly:case_name",
         "@bedrock//bedrock/testonly:files",
         "@bedrock//bedrock/testonly:process",
         "@bedrock//test/qemu:guest",
@@ -3587,6 +3595,7 @@ qemu_cc_test(
         "@bedrock//bedrock:backing_syscalls",
         "@bedrock//bedrock:status",
         "@bedrock//bedrock:syscalls",
+        "@bedrock//bedrock/testonly:case_name",
         "@bedrock//bedrock/testonly:files",
         "@bedrock//bedrock/testonly:process",
         "@bedrock//test/qemu:guest",
@@ -4433,6 +4442,7 @@ pynfs_guest_tests(
     deps = [
         ":pynfs_rpc_timeout_probes",
         "@absl//absl/status:status_matchers",
+        "@bedrock//bedrock/testonly:case_name",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
@@ -4923,6 +4933,7 @@ cc_library(
         "@bedrock//bedrock:status",
         "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@bedrock//bedrock/testonly:case_name",
         "@bedrock//test/qemu:guest",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
@@ -5236,6 +5247,7 @@ kernel_facts_test(
         ":cthon04_fixture",
         ":kernel_facts_served_disk",
         ":listing_under_change",
+        "@bedrock//bedrock/testonly:case_name",
     ],
 )
 
@@ -6753,6 +6765,7 @@ cc_test(
         "//tools:script_test",
         "@absl//absl/strings",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@bedrock//bedrock/testonly:case_name",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
@@ -9693,6 +9706,7 @@ cc_test(
         "@absl//absl/base:no_destructor",
         "@absl//absl/container:flat_hash_set",
         "@absl//absl/strings",
+        "@bedrock//bedrock/testonly:case_name",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
@@ -9923,6 +9937,7 @@ qemu_cc_test(
         "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock:syscalls_process",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@bedrock//bedrock/testonly:case_name",
         "@bedrock//test/qemu:guest",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
@@ -10427,19 +10442,19 @@ kernel_facts_test(
     dmsetup = True,
     expected_skips_by_kernel = {
         "6_12": {
-            "SyncCallsFactsTest.DeclinedAnUnmapAloneReachesButKeepsNothing": (
+            "Cases/SyncCallAfterAnUnmapTest.KeepsWhatItShould/DeclinedAnUnmapAloneReachesButKeepsNothing": (
                 "6.12: the unmap leaves the WRITEs queued, and nothing " +
                 "orders them before what follows it"
             ),
-            "SyncCallsFactsTest.DeclinedTheIoctlKeepsBothOnceUnmapped": (
+            "Cases/SyncCallAfterAnUnmapTest.KeepsWhatItShould/DeclinedTheIoctlKeepsBothOnceUnmapped": (
                 "6.12: the unmap leaves the WRITEs queued, and nothing " +
                 "orders them before what follows it"
             ),
-            "SyncCallsFactsTest.DeclinedAReadOnlyRemountKeepsBoth": (
+            "Cases/SyncCallAfterAnUnmapTest.KeepsWhatItShould/DeclinedAReadOnlyRemountKeepsBoth": (
                 "6.12: the unmap leaves the WRITEs queued, and nothing " +
                 "orders them before what follows it"
             ),
-            "SyncCallsFactsTest.DeclinedAnUnmountReachesButKeepsNothing": (
+            "Cases/SyncCallAfterAnUnmapTest.KeepsWhatItShould/DeclinedAnUnmountReachesButKeepsNothing": (
                 "6.12: the unmap leaves the WRITEs queued, and nothing " +
                 "orders them before what follows it"
             ),
@@ -10466,6 +10481,7 @@ kernel_facts_test(
         "@bedrock//bedrock:subprocess",
         "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@bedrock//bedrock/testonly:case_name",
         "@bedrock//bedrock/testonly:process",
         "@bedrock//bedrock/testonly:syscalls_extra",
         "@bedrock//test/qemu:guest",
@@ -10496,6 +10512,7 @@ kernel_facts_test(
         "@bedrock//bedrock:backing_syscalls",
         "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@bedrock//bedrock/testonly:case_name",
         "@bedrock//test/qemu:guest",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
@@ -10687,6 +10704,7 @@ qemu_cc_test(
         "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock:syscalls_process",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@bedrock//bedrock/testonly:case_name",
         "@bedrock//bedrock/testonly:files",
         "@bedrock//bedrock/testonly:process",
         "@bedrock//test/qemu:guest",
@@ -10827,6 +10845,7 @@ qemu_cc_test(
         "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock:syscalls_process",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@bedrock//bedrock/testonly:case_name",
         "@bedrock//bedrock/testonly:files",
         "@bedrock//bedrock/testonly:process",
         "@bedrock//test/qemu:guest",
@@ -11244,6 +11263,7 @@ qemu_cc_test(
         "@bedrock//bedrock:status",
         "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@bedrock//bedrock/testonly:case_name",
         "@bedrock//bedrock/testonly:files",
         "@bedrock//bedrock/testonly:process",
         "@bedrock//test/qemu:guest",
@@ -11311,6 +11331,7 @@ qemu_cc_test(
         "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock:syscalls_process",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@bedrock//bedrock/testonly:case_name",
         "@bedrock//bedrock/testonly:files",
         "@bedrock//bedrock/testonly:process",
         "@bedrock//bedrock/testonly:syscalls_extra",
@@ -11529,6 +11550,7 @@ qemu_cc_test(
         "@bedrock//bedrock:subprocess",
         "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@bedrock//bedrock/testonly:case_name",
         "@bedrock//bedrock/testonly:files",
         "@bedrock//test/qemu:guest",
         "@googletest//:gtest",

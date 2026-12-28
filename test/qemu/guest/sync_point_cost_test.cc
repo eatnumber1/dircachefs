@@ -44,6 +44,7 @@
 #include "bedrock/status.h"
 #include "bedrock/syscalls.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/case_name.h"
 #include "bedrock/testonly/files.h"
 #include "bedrock/testonly/process.h"
 #include "dcfs/backing_filesystem.h"
@@ -1538,96 +1539,64 @@ TEST(SyncPointCostTest, TheFirstFileOfAMountWakesNoFlusher) {
   }
 }
 
-TEST(SyncPointCostTest, Ext4NewFilesRightAfter) {
-  EXPECT_THAT(RunShapeMatrix(SyncFilesystem::kExt4, SyncShape::kNewFiles,
-                             {SyncState::kRightAfter}),
+struct ShapeCell {
+  std::string_view name;
+  SyncFilesystem filesystem;
+  SyncShape shape;
+  SyncState state;
+  bool drop_inodes;
+};
+
+class SyncPointShapeCostTest : public testing::TestWithParam<ShapeCell> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(SyncPointShapeCostTest, FailsNoCell) {
+  EXPECT_THAT(RunShapeMatrix(GetParam().filesystem, GetParam().shape,
+                             {GetParam().state}, GetParam().drop_inodes),
               testing::IsEmpty());
 }
-TEST(SyncPointCostTest, Ext4NewFilesWrittenBack) {
-  EXPECT_THAT(RunShapeMatrix(SyncFilesystem::kExt4, SyncShape::kNewFiles,
-                             {SyncState::kWrittenBack}),
-              testing::IsEmpty());
-}
-TEST(SyncPointCostTest, Ext4ChmodFilesRightAfter) {
-  EXPECT_THAT(RunShapeMatrix(SyncFilesystem::kExt4, SyncShape::kChmodFiles,
-                             {SyncState::kRightAfter}),
-              testing::IsEmpty());
-}
-TEST(SyncPointCostTest, Ext4ChmodFilesWrittenBack) {
-  EXPECT_THAT(RunShapeMatrix(SyncFilesystem::kExt4, SyncShape::kChmodFiles,
-                             {SyncState::kWrittenBack}),
-              testing::IsEmpty());
-}
-TEST(SyncPointCostTest, XfsNewFilesRightAfter) {
-  EXPECT_THAT(RunShapeMatrix(SyncFilesystem::kXfs, SyncShape::kNewFiles,
-                             {SyncState::kRightAfter}),
-              testing::IsEmpty());
-}
-TEST(SyncPointCostTest, XfsNewFilesWrittenBack) {
-  EXPECT_THAT(RunShapeMatrix(SyncFilesystem::kXfs, SyncShape::kNewFiles,
-                             {SyncState::kWrittenBack}),
-              testing::IsEmpty());
-}
-TEST(SyncPointCostTest, XfsChmodFilesRightAfter) {
-  EXPECT_THAT(RunShapeMatrix(SyncFilesystem::kXfs, SyncShape::kChmodFiles,
-                             {SyncState::kRightAfter}),
-              testing::IsEmpty());
-}
-TEST(SyncPointCostTest, XfsChmodFilesWrittenBack) {
-  EXPECT_THAT(RunShapeMatrix(SyncFilesystem::kXfs, SyncShape::kChmodFiles,
-                             {SyncState::kWrittenBack}),
-              testing::IsEmpty());
-}
-TEST(SyncPointCostTest, BtrfsNewFilesRightAfter) {
-  EXPECT_THAT(RunShapeMatrix(SyncFilesystem::kBtrfs, SyncShape::kNewFiles,
-                             {SyncState::kRightAfter}),
-              testing::IsEmpty());
-}
-TEST(SyncPointCostTest, BtrfsNewFilesWrittenBack) {
-  EXPECT_THAT(RunShapeMatrix(SyncFilesystem::kBtrfs, SyncShape::kNewFiles,
-                             {SyncState::kWrittenBack}),
-              testing::IsEmpty());
-}
-TEST(SyncPointCostTest, BtrfsChmodFilesRightAfter) {
-  EXPECT_THAT(RunShapeMatrix(SyncFilesystem::kBtrfs, SyncShape::kChmodFiles,
-                             {SyncState::kRightAfter}),
-              testing::IsEmpty());
-}
-TEST(SyncPointCostTest, BtrfsChmodFilesWrittenBack) {
-  EXPECT_THAT(RunShapeMatrix(SyncFilesystem::kBtrfs, SyncShape::kChmodFiles,
-                             {SyncState::kWrittenBack}),
-              testing::IsEmpty());
-}
-TEST(SyncPointCostTest, Ext4DirectoriesWrittenBack) {
-  EXPECT_THAT(RunShapeMatrix(SyncFilesystem::kExt4, SyncShape::kDirectories,
-                             {SyncState::kWrittenBack}),
-              testing::IsEmpty());
-}
-TEST(SyncPointCostTest, XfsDirectoriesWrittenBack) {
-  EXPECT_THAT(RunShapeMatrix(SyncFilesystem::kXfs, SyncShape::kDirectories,
-                             {SyncState::kWrittenBack}),
-              testing::IsEmpty());
-}
-TEST(SyncPointCostTest, BtrfsDirectoriesWrittenBack) {
-  EXPECT_THAT(RunShapeMatrix(SyncFilesystem::kBtrfs, SyncShape::kDirectories,
-                             {SyncState::kWrittenBack}),
-              testing::IsEmpty());
-}
-TEST(SyncPointCostTest, Ext4NewFilesDroppedInodes) {
-  EXPECT_THAT(RunShapeMatrix(SyncFilesystem::kExt4, SyncShape::kNewFiles,
-                             {SyncState::kWrittenBack}, true),
-              testing::IsEmpty());
-}
-TEST(SyncPointCostTest, XfsNewFilesDroppedInodes) {
-  EXPECT_THAT(RunShapeMatrix(SyncFilesystem::kXfs, SyncShape::kNewFiles,
-                             {SyncState::kWrittenBack}, true),
-              testing::IsEmpty());
-}
-TEST(SyncPointCostTest, BtrfsNewFilesDroppedInodes) {
-  EXPECT_THAT(RunShapeMatrix(SyncFilesystem::kBtrfs, SyncShape::kNewFiles,
-                             {SyncState::kWrittenBack}, true),
-              testing::IsEmpty());
-}
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, SyncPointShapeCostTest,
+    testing::Values(
+        ShapeCell{"Ext4NewFilesRightAfter", SyncFilesystem::kExt4,
+                  SyncShape::kNewFiles, SyncState::kRightAfter, false},
+        ShapeCell{"Ext4NewFilesWrittenBack", SyncFilesystem::kExt4,
+                  SyncShape::kNewFiles, SyncState::kWrittenBack, false},
+        ShapeCell{"Ext4ChmodFilesRightAfter", SyncFilesystem::kExt4,
+                  SyncShape::kChmodFiles, SyncState::kRightAfter, false},
+        ShapeCell{"Ext4ChmodFilesWrittenBack", SyncFilesystem::kExt4,
+                  SyncShape::kChmodFiles, SyncState::kWrittenBack, false},
+        ShapeCell{"XfsNewFilesRightAfter", SyncFilesystem::kXfs,
+                  SyncShape::kNewFiles, SyncState::kRightAfter, false},
+        ShapeCell{"XfsNewFilesWrittenBack", SyncFilesystem::kXfs,
+                  SyncShape::kNewFiles, SyncState::kWrittenBack, false},
+        ShapeCell{"XfsChmodFilesRightAfter", SyncFilesystem::kXfs,
+                  SyncShape::kChmodFiles, SyncState::kRightAfter, false},
+        ShapeCell{"XfsChmodFilesWrittenBack", SyncFilesystem::kXfs,
+                  SyncShape::kChmodFiles, SyncState::kWrittenBack, false},
+        ShapeCell{"BtrfsNewFilesRightAfter", SyncFilesystem::kBtrfs,
+                  SyncShape::kNewFiles, SyncState::kRightAfter, false},
+        ShapeCell{"BtrfsNewFilesWrittenBack", SyncFilesystem::kBtrfs,
+                  SyncShape::kNewFiles, SyncState::kWrittenBack, false},
+        ShapeCell{"BtrfsChmodFilesRightAfter", SyncFilesystem::kBtrfs,
+                  SyncShape::kChmodFiles, SyncState::kRightAfter, false},
+        ShapeCell{"BtrfsChmodFilesWrittenBack", SyncFilesystem::kBtrfs,
+                  SyncShape::kChmodFiles, SyncState::kWrittenBack, false},
+        ShapeCell{"Ext4DirectoriesWrittenBack", SyncFilesystem::kExt4,
+                  SyncShape::kDirectories, SyncState::kWrittenBack, false},
+        ShapeCell{"XfsDirectoriesWrittenBack", SyncFilesystem::kXfs,
+                  SyncShape::kDirectories, SyncState::kWrittenBack, false},
+        ShapeCell{"BtrfsDirectoriesWrittenBack", SyncFilesystem::kBtrfs,
+                  SyncShape::kDirectories, SyncState::kWrittenBack, false},
+        ShapeCell{"Ext4NewFilesDroppedInodes", SyncFilesystem::kExt4,
+                  SyncShape::kNewFiles, SyncState::kWrittenBack, true},
+        ShapeCell{"XfsNewFilesDroppedInodes", SyncFilesystem::kXfs,
+                  SyncShape::kNewFiles, SyncState::kWrittenBack, true},
+        ShapeCell{"BtrfsNewFilesDroppedInodes", SyncFilesystem::kBtrfs,
+                  SyncShape::kNewFiles, SyncState::kWrittenBack, true}),
+    bedrock::CaseName());
 
 TEST(SyncPointCostTest, MatrixHasIdenticalExactCountsInTwoFreshRuns) {
   EXPECT_THAT(RunMatrix(), absl_testing::IsOkAndHolds(testing::IsEmpty()));

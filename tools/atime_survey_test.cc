@@ -12,6 +12,7 @@
 #include "absl/status/status_matchers.h"
 #include "absl/strings/str_cat.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/case_name.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -95,20 +96,28 @@ TEST(ParseRunsTest, ReadsEveryRunOfEveryLog) {
                                    Pair("atime_c", testing::_)));
 }
 
-TEST(ParseRunsTest, ARunTlcDidNotFinishIsAnError) {
+class ParseRunsUnfinishedTest
+    : public testing::TestWithParam<bedrock::NamedInput<std::string_view>> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(ParseRunsUnfinishedTest, IsAnError) {
   std::vector<std::string> logs = {
-      Section("//formal:atime_x_test",
-              "10 states generated, 5 distinct states found, 0 states left on "
-              "queue.\n")};
+      Section("//formal:atime_x_test", GetParam().input)};
   EXPECT_THAT(ParseAtimeRuns(logs), StatusIs(absl::StatusCode::kInvalidArgument,
                                              HasSubstr("atime_x_test")));
 }
 
-TEST(ParseRunsTest, ARunWithoutItsStatesLineIsAnError) {
-  std::vector<std::string> logs = {Section("//formal:atime_x_test", kDone)};
-  EXPECT_THAT(ParseAtimeRuns(logs), StatusIs(absl::StatusCode::kInvalidArgument,
-                                             HasSubstr("atime_x_test")));
-}
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, ParseRunsUnfinishedTest,
+    testing::Values(
+        bedrock::NamedInput<std::string_view>{
+            "ARunTlcDidNotFinishIsAnError",
+            "10 states generated, 5 distinct states found, 0 states left on "
+            "queue.\n"},
+        bedrock::NamedInput<std::string_view>{
+            "ARunWithoutItsStatesLineIsAnError", kDone}),
+    bedrock::CaseName());
 
 TEST(ParseRunsTest, MalformedFinalStatesLinesDoNotCount) {
   for (std::string_view counts :
@@ -134,10 +143,14 @@ TEST(ParseRunsTest, AHeaderWithoutItsClosingColonIsNotARun) {
                        HasSubstr("the logs hold no test's output")));
 }
 
-TEST(ParseRunsTest, AnUnclosedViolationIsNotAnObservation) {
+class ParseRunsUnclosedTest
+    : public testing::TestWithParam<bedrock::NamedInput<std::string_view>> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(ParseRunsUnclosedTest, IsNotAnObservation) {
   std::vector<std::string> logs = {Section(
       "//formal:atime_x_test",
-      absl::StrCat("<<\"violated\", \"CrashSafe\"\n", kDone,
+      absl::StrCat(GetParam().input, kDone,
                    "1 states generated, 1 distinct states found, 0 states left "
                    "on queue.\n"))};
   AtimeRunResult want = {.generated = 1, .distinct = 1};
@@ -145,16 +158,16 @@ TEST(ParseRunsTest, AnUnclosedViolationIsNotAnObservation) {
               IsOkAndHolds(ElementsAre(Pair("atime_x", RunResultIs(want)))));
 }
 
-TEST(ParseRunsTest, AnUnclosedMaximumIsNotAnObservation) {
-  std::vector<std::string> logs = {Section(
-      "//formal:atime_x_test",
-      absl::StrCat("<<\"max\", \"spins\", 2\n", kDone,
-                   "1 states generated, 1 distinct states found, 0 states left "
-                   "on queue.\n"))};
-  AtimeRunResult want = {.generated = 1, .distinct = 1};
-  EXPECT_THAT(ParseAtimeRuns(logs),
-              IsOkAndHolds(ElementsAre(Pair("atime_x", RunResultIs(want)))));
-}
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(Cases, ParseRunsUnclosedTest,
+                         testing::Values(
+                             bedrock::NamedInput<std::string_view>{
+                                 "AnUnclosedViolationIsNotAnObservation",
+                                 "<<\"violated\", \"CrashSafe\"\n"},
+                             bedrock::NamedInput<std::string_view>{
+                                 "AnUnclosedMaximumIsNotAnObservation",
+                                 "<<\"max\", \"spins\", 2\n"}),
+                         bedrock::CaseName());
 
 TEST(ParseRunsTest, ALabelWithoutAPackageKeepsItsName) {
   std::vector<std::string> logs = {Section(

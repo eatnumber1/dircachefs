@@ -21,6 +21,9 @@ the rules that say when they apply are here.
   bases](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/bazel-output-bases.md)
 - You add a rule or a check to groundrules, or change one: [Move the
   pin](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/move-the-pin.md)
+- You add a test whose setup another test has, or tests that boot a guest or
+  fill a cache: [Share an expensive
+  setup](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/share-expensive-setup.md)
 - You add a test, or find two that cover the same behaviour: [Test each
   behaviour one
   way](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/test-each-behaviour-one-way.md)

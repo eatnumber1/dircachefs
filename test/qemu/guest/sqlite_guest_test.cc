@@ -35,6 +35,7 @@
 #include "bedrock/subprocess.h"
 #include "bedrock/syscalls.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/case_name.h"
 #include "bedrock/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -228,11 +229,22 @@ void ExpectDcfsMatchesNative(const std::string &file) {
       << log;
 }
 
-TEST(SqliteFileTest, Select1) { ExpectDcfsMatchesNative("select1.test"); }
+class SqliteFileTest
+    : public testing::TestWithParam<bedrock::NamedInput<std::string>> {};
 
-TEST(SqliteFileTest, Lock) { ExpectDcfsMatchesNative("lock.test"); }
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(SqliteFileTest, DcfsMatchesNative) {
+  ExpectDcfsMatchesNative(GetParam().input);
+}
 
-TEST(SqliteFileTest, Journal2) { ExpectDcfsMatchesNative("journal2.test"); }
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, SqliteFileTest,
+    testing::Values(bedrock::NamedInput<std::string>{"Select1", "select1.test"},
+                    bedrock::NamedInput<std::string>{"Lock", "lock.test"},
+                    bedrock::NamedInput<std::string>{"Journal2",
+                                                     "journal2.test"}),
+    bedrock::CaseName());
 
 }  // namespace
 }  // namespace dcfs

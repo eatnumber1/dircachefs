@@ -20,6 +20,7 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/case_name.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "tools/script_test.h"
@@ -238,14 +239,33 @@ TEST_F(CommitSubjectsHookTest, ARefusalWithNoParentToTryAgainStands) {
   EXPECT_FALSE(runner_.Ran("-p HEAD~1"));
 }
 
-TEST_F(CommitSubjectsHookTest, AMergeCommitIsNotJudged) {
-  runner_.answers.insert(
-      runner_.answers.begin(),
-      {"git rev-parse --verify --quiet MERGE_HEAD", Exit(0, "m\n")});
+struct MergeHeadAnswer {
+  std::string_view name;
+  int exit;
+  std::string output;
+};
+
+class CommitSubjectsHookMergeHeadTest
+    : public CommitSubjectsHookTest,
+      public testing::WithParamInterface<MergeHeadAnswer> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(CommitSubjectsHookMergeHeadTest, TheCommitIsNotJudged) {
+  runner_.answers.insert(runner_.answers.begin(),
+                         {"git rev-parse --verify --quiet MERGE_HEAD",
+                          Exit(GetParam().exit, GetParam().output)});
   CommitToolsVerdict verdict = CheckCommitTools(runner_, input_);
   EXPECT_THAT(verdict.refusals, IsEmpty());
   EXPECT_FALSE(runner_.Ran("write-tree"));
 }
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, CommitSubjectsHookMergeHeadTest,
+    testing::Values(MergeHeadAnswer{"AMergeCommitIsNotJudged", 0, "m\n"},
+                    MergeHeadAnswer{"AGitThatCannotAnswerLetsTheCommitThrough",
+                                    kGitFatal, "fatal\n"}),
+    bedrock::CaseName());
 
 TEST_F(CommitSubjectsHookTest, AFirstCommitIsNotJudged) {
   runner_.answers.insert(
@@ -254,15 +274,6 @@ TEST_F(CommitSubjectsHookTest, AFirstCommitIsNotJudged) {
   CommitToolsVerdict verdict = CheckCommitTools(runner_, input_);
   EXPECT_THAT(verdict.refusals, IsEmpty());
   EXPECT_THAT(verdict.warnings, IsEmpty());
-  EXPECT_FALSE(runner_.Ran("write-tree"));
-}
-
-TEST_F(CommitSubjectsHookTest, AGitThatCannotAnswerLetsTheCommitThrough) {
-  runner_.answers.insert(runner_.answers.begin(),
-                         {"git rev-parse --verify --quiet MERGE_HEAD",
-                          Exit(kGitFatal, "fatal\n")});
-  CommitToolsVerdict verdict = CheckCommitTools(runner_, input_);
-  EXPECT_THAT(verdict.refusals, IsEmpty());
   EXPECT_FALSE(runner_.Ran("write-tree"));
 }
 

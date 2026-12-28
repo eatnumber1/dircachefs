@@ -41,6 +41,7 @@
 #include "bedrock/syscalls.h"
 #include "bedrock/syscalls_process.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/case_name.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest-spi.h"
 #include "gtest/gtest.h"
@@ -357,33 +358,64 @@ class RenameCrashTest : public ::testing::Test {
   FileDescriptor gate_;
 };
 
-// Not evidence against a lost phase 1: the cache and the backing agree on the
-// old names even if phase 1 were lost. It checks that a cut before the backing
-// rename leaves the old tree served, and the harness's before-point.
-TEST_F(RenameCrashTest, DirectoryMovedCutBeforeTheBackingRename) {
-  MoveDirectoryWithChildren(HoldPoint::kBeforeBackingRename, "before");
+struct MoveCut {
+  std::string_view name;
+  HoldPoint where;
+  std::string_view tag;
+};
+
+class DirectoryMoveCrashTest : public RenameCrashTest,
+                               public testing::WithParamInterface<MoveCut> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(DirectoryMoveCrashTest, TheBackingsTreeIsServed) {
+  MoveDirectoryWithChildren(GetParam().where, GetParam().tag);
 }
 
-TEST_F(RenameCrashTest, DirectoryMovedCutAfterTheBackingRename) {
-  MoveDirectoryWithChildren(HoldPoint::kAfterBackingRename, "after");
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, DirectoryMoveCrashTest,
+    testing::Values(
+        // Not evidence against a lost phase 1: the cache and the backing agree
+        // on the old names even if phase 1 were lost. It checks that a cut
+        // before the backing rename leaves the old tree served, and the
+        // harness's before-point.
+        MoveCut{"DirectoryMovedCutBeforeTheBackingRename",
+                HoldPoint::kBeforeBackingRename, "before"},
+        MoveCut{"DirectoryMovedCutAfterTheBackingRename",
+                HoldPoint::kAfterBackingRename, "after"}),
+    bedrock::CaseName());
+
+struct ExchangeCut {
+  std::string_view name;
+  Partner partner;
+  HoldPoint where;
+  std::string_view tag;
+};
+
+class ExchangeCrashTest : public RenameCrashTest,
+                          public testing::WithParamInterface<ExchangeCut> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(ExchangeCrashTest, TheBackingsTreeIsServed) {
+  ExchangeWith(GetParam().partner, GetParam().where, GetParam().tag);
 }
 
-TEST_F(RenameCrashTest, FilesExchangedCutBeforeTheBackingRename) {
-  ExchangeWith(Partner::kFile, HoldPoint::kBeforeBackingRename, "ff_before");
-}
-
-TEST_F(RenameCrashTest, FilesExchangedCutAfterTheBackingRename) {
-  ExchangeWith(Partner::kFile, HoldPoint::kAfterBackingRename, "ff_after");
-}
-
-TEST_F(RenameCrashTest, FileAndDirectoryExchangedCutBeforeTheBackingRename) {
-  ExchangeWith(Partner::kDirectory, HoldPoint::kBeforeBackingRename,
-               "fd_before");
-}
-
-TEST_F(RenameCrashTest, FileAndDirectoryExchangedCutAfterTheBackingRename) {
-  ExchangeWith(Partner::kDirectory, HoldPoint::kAfterBackingRename, "fd_after");
-}
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, ExchangeCrashTest,
+    testing::Values(
+        ExchangeCut{"FilesExchangedCutBeforeTheBackingRename", Partner::kFile,
+                    HoldPoint::kBeforeBackingRename, "ff_before"},
+        ExchangeCut{"FilesExchangedCutAfterTheBackingRename", Partner::kFile,
+                    HoldPoint::kAfterBackingRename, "ff_after"},
+        ExchangeCut{"FileAndDirectoryExchangedCutBeforeTheBackingRename",
+                    Partner::kDirectory, HoldPoint::kBeforeBackingRename,
+                    "fd_before"},
+        ExchangeCut{"FileAndDirectoryExchangedCutAfterTheBackingRename",
+                    Partner::kDirectory, HoldPoint::kAfterBackingRename,
+                    "fd_after"}),
+    bedrock::CaseName());
 
 // A daemon that is gone before it reaches the hold would leave the test
 // waiting on the FIFO until the timeout, with nothing of its log.
