@@ -22,14 +22,22 @@ enum class SymlinkRereads {
   kDcfs,    // dcfs: a read may move the symlink's access time
 };
 
+// Who has a program's rights by POSIX ACLs checked.
+enum class PosixAcls {
+  kKernel,  // the kernel, by those that dcfs gives it (FUSE_POSIX_ACL)
+  kNobody,  // the source's mount has none, and says so to who asks
+};
+
 // The reply to `offer`, for a backing whose stack depth dcfs declares as
 // `max_backing_stack_depth`, on pages of `page_size` bytes.
 // FailedPrecondition, naming it, when the offer lacks a flag dcfs requires
-// (POSIX_ACL, DONT_MASK, HANDLE_KILLPRIV_V2: DirCacheFS::Init says why).
+// (DONT_MASK, HANDLE_KILLPRIV_V2, and POSIX_ACL for PosixAcls::kKernel:
+// DirCacheFS::Init says why).
 absl::StatusOr<InitChoice> ChooseInit(const InitOffer &offer,
                                       uint32_t max_backing_stack_depth,
                                       uint32_t page_size,
-                                      SymlinkRereads symlink_rereads);
+                                      SymlinkRereads symlink_rereads,
+                                      PosixAcls posix_acls);
 
 }  // namespace dcfs
 

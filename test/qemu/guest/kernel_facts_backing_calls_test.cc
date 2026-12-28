@@ -401,6 +401,24 @@ TEST_F(BackingCallsFactsTest, AnEmptyPathIsTheObjectWhateverItsNamesAre) {
   EXPECT_EQ(object.st_mtim.tv_sec, kAccessTime);
 }
 
+// fs/xattr.c:xattr_resolve_name looks for a handler of the name's prefix before
+// any filesystem code runs: with none the call is EOPNOTSUPP, whatever the rest
+// of the name, and with one a name that is the prefix alone is EINVAL.
+TEST_F(BackingCallsFactsTest, ABarePrefixTellsWhetherXattrsHaveAHandler) {
+  std::string link = ProcFdPath(file_);
+  auto error_of = [&](std::string_view name) {
+    return StatusToErrno(BackingGetxattr(link, name, nullptr, 0).status());
+  };
+  for (std::string_view prefix : {"user.", "trusted.", "security."}) {
+    EXPECT_EQ(error_of(prefix), EINVAL) << prefix;
+    EXPECT_EQ(error_of(absl::StrCat(prefix, "none")), ENODATA) << prefix;
+  }
+  for (std::string_view name :
+       {"foo.", "foo.bar", "foo", "system.", "system.nonsense"}) {
+    EXPECT_EQ(error_of(name), EOPNOTSUPP) << name;
+  }
+}
+
 // The errnos of a chmod and a set of the times of `opath`'s object, by an empty
 // path or by its magic link, from a thread at `uid`'s filesystem ids with no
 // capability in effect.

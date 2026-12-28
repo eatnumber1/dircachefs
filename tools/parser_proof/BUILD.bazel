@@ -6851,14 +6851,9 @@ call_proof(
         (
             "nobody_asked",
             "told-though-it-may-not-read",
-            "    RETURN_IF_ERROR(AskToRead(req, id, row.attr));\n" +
-            "  }\n" +
-            "  if (IsDerivedXattr(ctx_.filesystem, name)) {\n" +
-            "    return ReplyDerivedXattr(",
-            "    static_cast<void>(row);\n" +
-            "  }\n" +
-            "  if (IsDerivedXattr(ctx_.filesystem, name)) {\n" +
-            "    return ReplyDerivedXattr(",
+            "  if (IsUserXattr(name)) RETURN_IF_ERROR(AskToRead(req, id, " +
+            "row.attr));\n",
+            "",
         ),
         (
             "old_attributes_trusted",
@@ -6925,17 +6920,14 @@ call_proof(
         (
             "the_server_asked",
             "asked-for-nothing",
-            "  if (IsUserXattr(name) && !IsUnsupportedXattr(ctx_, name)) {\n",
-            "  if (IsUserXattr(name)) {\n",
+            "    if (error != 0) return req.ReplyErrno(error);\n",
+            "    static_cast<void>(error);\n",
         ),
         (
             "told_as_none",
             "errno",
-            "    return req.ReplyErrno(IsUnsupportedXattr(ctx_, name) ? " +
-            "EOPNOTSUPP\n" +
-            "                                                         : " +
-            "ENODATA);\n",
-            "    return req.ReplyErrno(ENODATA);\n",
+            "    if (error != 0) return req.ReplyErrno(error);\n",
+            "    if (error != 0) return req.ReplyErrno(ENODATA);\n",
         ),
     ],
 )
@@ -6954,16 +6946,15 @@ call_proof(
         (
             "the_server_asked",
             "asked-for-nothing",
-            "  if (IsUserXattr(name) && !IsUnsupportedXattr(ctx_, name)) {\n",
-            "  if (!IsUnsupportedXattr(ctx_, name)) {\n",
+            "  if (IsUserXattr(name)) RETURN_IF_ERROR(AskToRead(req, id, " +
+            "row.attr));\n",
+            "  RETURN_IF_ERROR(AskToRead(req, id, row.attr));\n",
         ),
         (
             "as_any_other",
             "cache-asked-of-a-derived-xattr",
-            "  if (IsDerivedXattr(ctx_.filesystem, name)) {\n" +
-            "    return ReplyDerivedXattr(",
-            "  if (id == 0 && IsDerivedXattr(ctx_.filesystem, name)) {\n" +
-            "    return ReplyDerivedXattr(",
+            "  if (derived) return ReplyDerivedXattr(",
+            "  if (id == 0 && derived) return ReplyDerivedXattr(",
         ),
         (
             "as_root",
@@ -6999,8 +6990,9 @@ call_proof(
         (
             "the_server_asked",
             "asked-for-nothing",
-            "  if (IsUserXattr(name) && !IsUnsupportedXattr(ctx_, name)) {\n",
-            "  if (!IsUnsupportedXattr(ctx_, name)) {\n",
+            "  if (IsUserXattr(name)) RETURN_IF_ERROR(AskToRead(req, id, " +
+            "row.attr));\n",
+            "  RETURN_IF_ERROR(AskToRead(req, id, row.attr));\n",
         ),
         (
             "a_missing_stub_told_as_another_error",
@@ -8220,6 +8212,7 @@ cc_library(
         ":io_ghost",
         "@bedrock//bedrock:backing_syscalls",
         "@bedrock//bedrock:syscalls",
+        "//dcfs:backing",
         "//dcfs:backing_filesystem",
         "//dcfs:context",
         "//dcfs:device_id",
@@ -8234,8 +8227,14 @@ cc_library(
     ],
 )
 
+# The function of backing.cc itself that first_start_stubs.cc replaces.
+FIRST_START_NOT_INLINED = [
+    "_ZN4dcfs17UnsupportedXattrsERKNS_17BackingFilesystemERKN7bedrock14FileDes" +
+    "criptorE",
+]
+
 # The symbols that first_start_stubs.cc defines.
-FIRST_START_STUBS = [
+FIRST_START_STUBS = FIRST_START_NOT_INLINED + [
     "_ZN4dcfs10FileHandle6FromFdERKN7bedrock14FileDescriptorE",
     "_ZN4dcfs10UpsertRootERNS_7ContextERKNS_10FileHandleERK5statxm",
     "_ZN4dcfs11GetSyncOwedERNS_7sqlite310ConnectionE",
@@ -8265,6 +8264,7 @@ call_proof(
         "@bedrock//bedrock/proof:log_stubs",
         ":first_start_stubs",
     ],
+    not_inlined = FIRST_START_NOT_INLINED,
     replaced = DURABLE_STUBS + FIRST_START_STUBS,
     deps = DURABLE_DEPS,
     plants = [

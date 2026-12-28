@@ -150,16 +150,21 @@ PROVED_TEST(FuseInitPolicyTest, EveryKernelReadsTheAnswerAsDcfsMeantIt) {
   // A backing is stacked no deeper than a kernel allows a file system to be.
   uint32_t backing_depth = Any32UpTo("depth", kMaxStackDepth);
   bool keeps = Either("the kernel keeps targets");
+  bool acls = Either("the source has ACLs");
   absl::StatusOr<InitChoice> choice =
       ChooseInit(offer, backing_depth, page_size,
-                 keeps ? SymlinkRereads::kKernel : SymlinkRereads::kDcfs);
-  bool serves = (offer.flags & kRequired) == kRequired;
+                 keeps ? SymlinkRereads::kKernel : SymlinkRereads::kDcfs,
+                 acls ? PosixAcls::kKernel : PosixAcls::kNobody);
+  uint64_t required = kRequired;
+  if (!acls) required &= ~uint64_t{FUSE_POSIX_ACL};
+  bool serves = (offer.flags & required) == required;
   EXPECT_EQ(choice.ok(), serves);
   SOMETIMES(choice.ok());
   SOMETIMES(!choice.ok());
   // BIG_WRITES too only when offered, which libfuse sets always.
   uint64_t granted = offer.flags & kWrittenFor;
   if (!keeps) granted &= ~uint64_t{FUSE_CACHE_SYMLINKS};
+  if (!acls) granted &= ~uint64_t{FUSE_POSIX_ACL};
   if (choice.ok()) {
     ExpectAnswer(*choice, offer, granted, backing_depth, page_size);
   }
@@ -174,7 +179,7 @@ TEST(FuseInitPolicyTest, ARefusalNamesTheFlagThatIsMissing) {
     SCOPED_TRACE(name);
     EXPECT_THAT(
         ChooseInit(Offer(kWrittenFor & ~flag, 0), 1, kSmallestPage,
-                   SymlinkRereads::kKernel),
+                   SymlinkRereads::kKernel, PosixAcls::kKernel),
         StatusIs(absl::StatusCode::kFailedPrecondition, HasSubstr(name)));
   }
 }
