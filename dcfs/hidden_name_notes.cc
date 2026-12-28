@@ -28,7 +28,7 @@ namespace {
 // "dcfn" in ASCII: SQLite's application_id, by which this file is dcfs's.
 constexpr int64_t kApplicationId = 0x6463'666e;
 // One up at each change of kSchema.
-constexpr int64_t kVersion = 1;
+constexpr int64_t kVersion = 2;
 
 // `one` keeps a table at one row.
 // `missed_boot_id` is the boot on which a run began with a cache that had
@@ -54,6 +54,14 @@ CREATE TABLE taken (
   handle BLOB NOT NULL,
   name BLOB NOT NULL,
   hidden_name BLOB NOT NULL
+) STRICT;
+CREATE TABLE late (
+  handle_type INTEGER NOT NULL,
+  handle BLOB NOT NULL,
+  ino INTEGER NOT NULL,
+  changed INTEGER NOT NULL CHECK (changed IN (0, 1)),
+  boot_id TEXT NOT NULL,
+  PRIMARY KEY (handle_type, handle)
 ) STRICT;
 )sql";
 
@@ -190,7 +198,11 @@ absl::StatusOr<HiddenNameNotes::Before> HiddenNameNotes::BeginRun(
                      "CASE WHEN ?2 THEN ?1 END"));
     RETURN_IF_ERROR(write->Bind(1, boot_id));
     RETURN_IF_ERROR(write->Bind(2, before->cache_missed_removals));
-    return write->ExecuteOnce();
+    RETURN_IF_ERROR(write->ExecuteOnce());
+    ASSIGN_OR_RETURN(sqlite3::Statement * settled,
+                     db_.Prepared("DELETE FROM late WHERE boot_id <> ?"));
+    RETURN_IF_ERROR(settled->Bind(1, boot_id));
+    return settled->ExecuteOnce();
   }));
   // Not a kSync transaction, which syncs nothing if the boot is the same: the
   // run before may have been killed between a commit and its sync, and this one
@@ -268,6 +280,42 @@ absl::Status HiddenNameNotes::Take(const TakenName &taken) {
 absl::Status HiddenNameNotes::GiveBack() {
   return db_.Transaction([&] { return db_.Exec("DELETE FROM taken"); },
                          sqlite3::Durability::kSync);
+}
+
+absl::Status HiddenNameNotes::NoteLate(std::span<const LateObject> objects,
+                                       std::string_view boot_id) {
+  return db_.Transaction([&]() -> absl::Status {
+    ASSIGN_OR_RETURN(
+        sqlite3::Statement * stmt,
+        db_.Prepared("INSERT INTO late (handle_type, handle, ino, changed, "
+                     "boot_id) VALUES (?, ?, ?, ?, ?) ON CONFLICT DO UPDATE "
+                     "SET changed = max(changed, excluded.changed)"));
+    for (const LateObject &late : objects) {
+      RETURN_IF_ERROR(BindHandle(*stmt, 1, late.object));
+      RETURN_IF_ERROR(stmt->Bind(3, late.ino));
+      RETURN_IF_ERROR(stmt->Bind(4, late.changed));
+      RETURN_IF_ERROR(stmt->Bind(5, boot_id));
+      RETURN_IF_ERROR(stmt->ExecuteOnce());
+    }
+    return absl::OkStatus();
+  });
+}
+
+absl::StatusOr<std::vector<LateObject>> HiddenNameNotes::Late() {
+  ASSIGN_OR_RETURN(sqlite3::Statement * stmt,
+                   db_.Prepared("SELECT handle_type, handle, ino, changed "
+                                "FROM late ORDER BY ino"));
+  std::vector<LateObject> all;
+  RETURN_IF_ERROR(
+      stmt->ForEachRow([&](sqlite3::Statement &row) -> absl::Status {
+        LateObject late;
+        ASSIGN_OR_RETURN(late.object, HandleAt(row, 0));
+        late.ino = row.Column<uint64_t>(2);
+        ASSIGN_OR_RETURN(late.changed, row.ColumnInRange<bool>(3));
+        all.push_back(std::move(late));
+        return absl::OkStatus();
+      }));
+  return all;
 }
 
 absl::StatusOr<std::optional<TakenName>> HiddenNameNotes::Taken() {

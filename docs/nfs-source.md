@@ -194,6 +194,28 @@ allows, fails with `ENOENT`: the kernel refuses it before dcfs hears of it, as
 the file has no link left. Of a removed directory it is `EPERM`, where the NFS
 mount says `ESTALE`. (A removed working directory is `ESTALE` there too.)
 
+**After dcfs was killed** in the middle of a change, the server may carry the
+change out later, when dcfs runs again. dcfs can't know when, so it caches
+nothing of what that change was about until this machine has booted: the file
+and its directory (for a rename both directories), and files that were open for
+writing. What is made in such a directory, or linked or moved into it, isn't
+cached either. Each look at them asks the server, a listing of the directory
+too. The kernel then also asks dcfs, though not the server, for each name of a
+path, in the whole mount. The log says at the start how many objects these are,
+and names up to three. A clean stop of dcfs leaves none, and starting dcfs again
+doesn't end it.
+
+An NFS client of dcfs that is in the middle of a listing of such a directory
+when dcfs is killed, or when this machine boots after that, can get names twice,
+or be told too early that the listing has ended, without an error (row F3218).
+
+**After a kill, start dcfs once before you delete its cache.** The cache is what
+tells the next start of the change. Without it dcfs may go on showing a name
+that the server has taken away, until you delete the cache once more. For the
+same reason, don't give this machine another hostname when it boots after a
+kill: the server then takes it for another machine, and may still carry out the
+old change.
+
 ## What the names of removed files cannot hide
 
 dcfs removes a `.dcfs-removed-...` name once no program has the file. A few

@@ -1613,8 +1613,7 @@ void AskForLostNames(Context &ctx, InodeId id) {
     if (next.ok()) {
       if (!next->has_value()) return;
       dir = **next;
-      // Nothing below a name of mountpoints= is ever recorded.
-      if (ctx.mountpoints.Below(dir)) continue;
+      if (IsNeverRecorded(ctx, dir)) continue;
       asked = AskForUnknownNamesOf(ctx, dir, id);
     }
     if (!asked.ok()) {
@@ -2788,6 +2787,12 @@ absl::StatusOr<InodeId> RecordChild(Context &ctx, FillSnapshot snapshot,
   }
   ASSIGN_OR_RETURN(UpsertResult row, UpsertInode(ctx, child.handle, child.stx,
                                                  child.backing_gen));
+  if (row.created) {
+    // A killed create may have made it, whose client sets its attributes with a
+    // request of its own (fs/nfs/nfs4proc.c:_nfs4_do_open, Linux v6.18).
+    // Read, not pinned: if it is one request, this notes the file for nothing.
+    RETURN_IF_ERROR(NoteNamedInLateDirectory(ctx, dir, row.id));
+  }
   const bool child_ok = CanFill(ctx, snapshot, row.id);
   RETURN_IF_ERROR(MarkFoundChild(ctx, dir, child.name, row, dir_marked));
   // UpsertInode marks the attributes current; a child the kernel may store
@@ -3345,9 +3350,9 @@ absl::StatusOr<LookupResult> CachedAnswer(Context &ctx, InodeId parent,
 // would answer ENOENT (pjdfstest chmod/02.t); the error is recorded nowhere
 // (docs/design.md, "Name limits are the backing's").
 //
-// Nor is anything recorded of a directory at or below a mountpoint name.
+// Nor is anything recorded of one that IsNeverRecorded.
 bool IsUncached(const Context &ctx, InodeId parent, std::string_view name) {
-  return name.size() > ctx.name_max || ctx.mountpoints.Below(parent);
+  return name.size() > ctx.name_max || IsNeverRecorded(ctx, parent);
 }
 
 // What the population of `parent` says of `name`: kUnknown if it left it so.
@@ -3880,8 +3885,8 @@ absl::StatusOr<LookupResult> RecordResolved(Context &ctx, FillSnapshot snapshot,
   }
   if (probed.refused.has_value()) {
     InodeId stub = 0;  // None unless recorded (see LookupOrPopulate).
-    // (Below a mountpoint name too: the stub is served from its row.)
-    if (dir_ok || ctx.mountpoints.Below(parent)) {
+    // (Where nothing is recorded too: the stub is served from its row.)
+    if (dir_ok || IsNeverRecorded(ctx, parent)) {
       ASSIGN_OR_RETURN(
           stub, SetRefused(ctx, parent, probed.name, probed.refused->root,
                            *probed.refused->identity));
@@ -4209,6 +4214,7 @@ absl::StatusOr<NewChild> RecordNewChild(Context &ctx, const Mutation &mutation,
         UpsertInode(ctx, record.handle, record.stx, record.backing_gen,
                     below ? Born::kAnywhere : Born::kHere));
     created = row.created;
+    RETURN_IF_ERROR(NoteNamedInLateDirectory(ctx, parent, row.id));
     // The new object is a fill (another request may already have reached
     // it, e.g. by listing `parent`); its dentry in `parent` is this
     // mutation's own phase-3 write.
@@ -5213,6 +5219,11 @@ absl::StatusOr<struct statx> StatFd(Context &ctx, const FileDescriptor &fd) {
   RETURN_IF_ERROR(SettleDoubts(ctx, hidden_files, stx.stx_ino));
   if (std::optional<absl::Time> kept = hidden_files.KeptTime(stx.stx_ino);
       kept.has_value() && !hidden_files.Changing()) {
+    // If this run is killed meanwhile, the server may do it later: the next
+    // one knows by the mark, as for any change (NoteLateObjects).
+    InodeId directory[] = {hidden_files.DirectoryOfTime(stx.stx_ino)};
+    RETURN_IF_ERROR(MarkDirty(ctx, directory));
+    RETURN_IF_ERROR(MarkAttrsUnknown(ctx, directory[0]));
     ASSIGN_OR_RETURN(stx, PutTimeBack(ctx, fd, stx, *kept));
     hidden_files.DropTimeOf(stx.stx_ino);
   }
@@ -6263,9 +6274,47 @@ absl::Status ForgetOwnersMappedOtherwise(Context &ctx, bool first_start,
   });
 }
 
+// How many of the objects a killed run was changing the log names at a start.
+constexpr int kLateObjectsNamed = 3;
+
+// Says what a killed run's last request may still change, once SOURCE can be
+// read. After a second kill that is also all that was made there in between.
+void LogLateObjects(Context &ctx, const HiddenFiles &hidden_files) {
+  int64_t changed = absl::c_count_if(hidden_files.late(), [](const auto &late) {
+    return late.second.changed;
+  });
+  if (changed == 0) return;
+  LOG(WARNING) << "a run was killed during a change that the NFS server may "
+                  "still do: dcfs caches nothing of "
+               << changed << " objects until this machine has booted";
+  int named = 0;
+  for (const auto &[handle, late] : hidden_files.late()) {
+    if (!late.changed) continue;
+    if (++named > kLateObjectsNamed) return;
+    BackingCall(ctx, "open_by_handle_at");
+    absl::StatusOr<FileDescriptor> fd = handle.OpenQuietly(ctx.mounts, O_PATH);
+    absl::StatusOr<std::string> path =
+        fd.ok() ? syscalls::readlink(ProcFdPath(*fd)) : fd.status();
+    LOG(WARNING) << "one of them is "
+                 << (path.ok() ? EscapeBytes(*path) : path.status().ToString())
+                 << ", inode number " << late.ino;
+  }
+}
+
 LastRun HowItEnded(bool unclean, bool rebooted) {
   if (rebooted) return LastRun::kAnotherBoot;
   return unclean ? LastRun::kDied : LastRun::kStopped;
+}
+
+// What the server may still change of the last run's, whose rows `mutated` have
+// a mark, and of those before it.
+absl::Status FindLateObjects(Context &ctx, LastRun last,
+                             std::span<const InodeId> mutated) {
+  if (!ctx.hidden_files.has_value()) return absl::OkStatus();
+  if (last == LastRun::kDied) {
+    RETURN_IF_ERROR(NoteLateObjects(ctx, *ctx.hidden_files, mutated));
+  }
+  return FindLateRows(ctx, *ctx.hidden_files);
 }
 
 // Another instance of the backing filesystem than the last run's, if there was
@@ -6338,6 +6387,9 @@ absl::StatusOr<RowsToRecover> StartRun(Context &ctx, std::string_view boot_id,
     ASSIGN_OR_RETURN(rows, ListRowsToRecover(ctx));
     ASSIGN_OR_RETURN(rows.names, ListNamesToForget(ctx, dead_open));
   }
+  // Before the recovery makes the attributes of every such row unknown.
+  LastRun last = HowItEnded(unclean, rebooted);
+  RETURN_IF_ERROR(FindLateObjects(ctx, last, rows.mutated));
   int64_t recovered = 0;
   if (trusted) {
     ASSIGN_OR_RETURN(recovered, CarryDirty(ctx));
@@ -6366,7 +6418,6 @@ absl::StatusOr<RowsToRecover> StartRun(Context &ctx, std::string_view boot_id,
   // Within one boot, whatever mount SOURCE is now, the superblock may be the
   // last run's: another mount of the device may have kept it, with its page
   // cache and the errors it has told (formal/writeback.tla, Remounts).
-  LastRun last = HowItEnded(unclean, rebooted);
   rows.last_run_died = last == LastRun::kDied;
   RETURN_IF_ERROR(ReviseNeeds(ctx, last, same_instance));
   // Model: Recover (with its LateClose).
@@ -6578,7 +6629,7 @@ void RereadRecovered(Context &ctx, const RowsToRecover &rows,
   for (InodeId id : alive) {
     if (!absl::c_binary_search(rows.listed, id)) continue;
     failed += RereadFailed(id, "side", LookAtSide(ctx, id));
-    if (ctx.mountpoints.Below(id)) continue;
+    if (IsNeverRecorded(ctx, id)) continue;
     failed += RereadFailed(id, "listing", RereadEveryName(ctx, id));
   }
   for (InodeId id : alive) {
@@ -6690,6 +6741,7 @@ absl::Status Startup(Context &ctx, FileDescriptor source_fd,
   // Before anything is read again: a link count is less the hidden names, and
   // not recorded of a file that the NFS client may have a name for.
   if (ctx.hidden_files.has_value()) {
+    LogLateObjects(ctx, *ctx.hidden_files);
     RETURN_IF_ERROR(FindNamesOfEarlierRuns(ctx, *ctx.hidden_files, boot_id));
   }
   OrderByPlace(ctx, rows.mutated);

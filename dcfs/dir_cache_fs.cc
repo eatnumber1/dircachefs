@@ -2100,7 +2100,7 @@ bool DirCacheFS::IsKnownOutside(InodeId id) const {
 }
 
 absl::Duration DirCacheFS::NegativeTimeoutIn(InodeId dir) {
-  return ctx_.mountpoints.Below(dir) || !KernelSearchesRightly(dir)
+  return IsNeverRecorded(ctx_, dir) || !KernelSearchesRightly(dir)
              ? absl::ZeroDuration()
              : kKernelCacheTimeout;
 }
@@ -2111,11 +2111,17 @@ absl::Duration DirCacheFS::NameTimeoutIn(InodeId dir, const EntryReply &entry) {
 
 absl::Duration DirCacheFS::NameTimeoutIn(InodeId dir, const EntryReply &entry,
                                          bool searched_rightly) const {
-  if (!searched_rightly) return absl::ZeroDuration();
+  if (!searched_rightly || IsNeverRecorded(ctx_, dir)) {
+    return absl::ZeroDuration();
+  }
   // A directory's name outside goes nowhere else; any other's a RENAME may
   // take below, with its timeout (fs/dcache.c:d_move), and its reply has none
   // to change that (formal/names_below.tla, KeptNamesTrue).
   // Pinned: FuseHandlesTest.ARenamedNameKeepsItsTimeout
+  // The same of one that goes where a killed run's request may take it away.
+  if (ctx_.hidden_files.has_value() && !ctx_.hidden_files->late().empty()) {
+    return absl::ZeroDuration();
+  }
   bool may_move = !S_ISDIR(entry.attr.st_mode) || ctx_.mountpoints.Below(dir);
   return ctx_.mountpoints.Guarded() && may_move ? absl::ZeroDuration()
                                                 : entry.entry_timeout;
@@ -3488,6 +3494,19 @@ void NoteRenamed(Context &ctx, InodeId src, InodeId dst,
 
 }  // namespace
 
+namespace {
+
+// NoteNamedInLateDirectory of each object that a rename moves.
+absl::Status NoteMovedToLateDirectory(Context &ctx, InodeId parent,
+                                      InodeId newparent, InodeId src,
+                                      const RenamePlan &plan) {
+  RETURN_IF_ERROR(NoteNamedInLateDirectory(ctx, newparent, src));
+  if (!plan.displaced.has_value() || plan.replaced) return absl::OkStatus();
+  return NoteNamedInLateDirectory(ctx, parent, *plan.displaced);
+}
+
+}  // namespace
+
 std::vector<InodeId> DirCacheFS::MovedAcross(InodeId parent, InodeId newparent,
                                              InodeId src,
                                              const RenamePlan &plan) const {
@@ -3709,6 +3728,8 @@ absl::Status DirCacheFS::Rename(FuseRequest &req, InodeId parent,
   // Phase 1, one transaction: mark both names unknown, and every attribute
   // set the plan says the rename changes.
   std::vector<InodeId> crossing = MovedAcross(parent, newparent, src.id, *plan);
+  RETURN_IF_ERROR(
+      NoteMovedToLateDirectory(ctx_, parent, newparent, src.id, *plan));
   ASSIGN_OR_RETURN(Mutation mutation, BeginRename(ctx_, parent, name, newparent,
                                                   newname, *plan, crossing));
   // Before the call: a native program sees the new name before the kernel has
@@ -4122,6 +4143,7 @@ absl::Status DirCacheFS::Link(FuseRequest &req, InodeId src, InodeId newparent,
   // link changes (src's nlink/ctime, newparent's mtime/ctime/size).
   std::vector<InodeId> crossing;
   if (ctx_.mountpoints.Below(newparent)) crossing.push_back(src);
+  RETURN_IF_ERROR(NoteNamedInLateDirectory(ctx_, newparent, src));
   ASSIGN_OR_RETURN(Mutation mutation,
                    BeginLink(ctx_, src, newparent, newname, crossing));
   // Before the call, as in Rename.
@@ -5516,12 +5538,41 @@ bool IsDotOrDotDot(std::string_view name) {
   return name == "." || name == "..";
 }
 
+// Whether `name` in `dir` is a hidden name of dcfs's own, or is of a file that
+// cannot be read to tell.
+bool IsNotShown(Context &ctx, InodeId dir, std::string_view name) {
+  if (!MayBeHiddenName(name)) return false;
+  absl::StatusOr<LookupResult> found = LookupOrPopulate(ctx, dir, name);
+  return !found.ok() || found->kind == LookupResult::Kind::kNegative;
+}
+
 }  // namespace
+
+absl::StatusOr<std::vector<BackingDirent>> DirCacheFS::NamesBelow(InodeId dir,
+                                                                  off_t off,
+                                                                  size_t size) {
+  for (;;) {
+    ASSIGN_OR_RETURN(std::vector<BackingDirent> listed,
+                     ReadDirectoryFrom(ctx_, dir, off, size));
+    if (!ctx_.hidden_files.has_value() || listed.empty()) return listed;
+    for (BackingDirent &dirent : listed) {
+      // The root is its own parent, as in any listing (AppendDirEntries).
+      if (dir != kRootInode || dirent.name != "..") continue;
+      ASSIGN_OR_RETURN(dirent.ino, MountpointIno(dir));
+    }
+    off = listed.back().next;
+    std::erase_if(listed, [&](const BackingDirent &dirent) {
+      return IsNotShown(ctx_, dir, dirent.name);
+    });
+    // A reply with no name is the listing's end.
+    if (!listed.empty()) return listed;
+  }
+}
 
 absl::Status DirCacheFS::ReaddirBelow(FuseRequest &req, InodeId dir,
                                       size_t size, off_t off) {
   ASSIGN_OR_RETURN(std::vector<BackingDirent> listed,
-                   ReadDirectoryFrom(ctx_, dir, off, size));
+                   NamesBelow(dir, off, size));
   std::vector<FuseDirEntry> entries;
   size_t used = 0;
   for (const BackingDirent &dirent : listed) {
@@ -5568,7 +5619,7 @@ absl::Status DirCacheFS::ReaddirplusBelow(FuseRequest &req, InodeId dir,
     }
   };
   ASSIGN_OR_RETURN(std::vector<BackingDirent> listed,
-                   ReadDirectoryFrom(ctx_, dir, off, size));
+                   NamesBelow(dir, off, size));
   size_t used = 0;
   for (const BackingDirent &dirent : listed) {
     used += DirEntryPlusSize(dirent.name);
@@ -5671,7 +5722,7 @@ absl::Status DirCacheFS::Readdir(FuseRequest &req, InodeId dir, uint64_t fh,
     return req.ReplyDirs(entries, size);
   }
   if (IsStub(dir)) return RefuseStub(req, dir, "readdir");
-  if (ctx_.mountpoints.Below(dir)) return ReaddirBelow(req, dir, size, off);
+  if (IsNeverRecorded(ctx_, dir)) return ReaddirBelow(req, dir, size, off);
   std::vector<FuseDirEntry> entries;
   RETURN_IF_ERROR(ListForOpen(dir, fh, [&](OpenDirectory &open) {
     entries.clear();
@@ -5766,7 +5817,9 @@ absl::Status DirCacheFS::Readdirplus(FuseRequest &req, InodeId dir, uint64_t fh,
     return req.ReplyDirsPlus(entries, size);
   }
   if (IsStub(dir)) return RefuseStub(req, dir, "readdirplus");
-  if (ctx_.mountpoints.Below(dir)) return ReaddirplusBelow(req, dir, size, off);
+  if (IsNeverRecorded(ctx_, dir)) {
+    return ReaddirplusBelow(req, dir, size, off);
+  }
   std::vector<FuseDirEntryPlus> entries;
   // The placeholders listed in a reply that did not reach the kernel go.
   auto drop = [&] {
