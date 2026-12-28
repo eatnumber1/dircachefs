@@ -7,7 +7,10 @@ harness_name_calls.cc says what is proved.
 load(
     ":kernel_bitcode.bzl",
     "DESCRIPTOR_EDITS",
+    "ERROR_POINTER_EDITS",
+    "GUARD_EDIT",
     "OPERAND_REWRITE",
+    "POISON_REWRITE",
     "kernel_bitcode",
 )
 load(":proofs.bzl", "stand_in_canary", "stand_in_proof")
@@ -114,28 +117,7 @@ _EDITS = [
         "kernel/ucount.c",
         "s/\\(ucounts_hashtable \\+ .*/ucounts_hashtable/",
     ),
-    # A pointer that is an errno: name_glue.c has these three.
-    (
-        "include/linux/err.h",
-        "s/return \\(void \\*\\) error;/return kernel_proof_error(error);/",
-    ),
-    (
-        "include/linux/err.h",
-        "s/IS_ERR_VALUE\\(\\(unsigned long\\)ptr\\)/" +
-        "kernel_proof_is_error(ptr)/",
-    ),
-    (
-        "include/linux/err.h",
-        "s/return \\(long\\) ptr;/return kernel_proof_error_of(ptr);/",
-    ),
-    (
-        "include/linux/err.h",
-        "s/^#define MAX_ERRNO.*/&\\n" +
-        "void *kernel_proof_error(long error);\\n" +
-        "bool kernel_proof_is_error(const void *pointer);\\n" +
-        "long kernel_proof_error_of(const void *pointer);/",
-    ),
-] + DESCRIPTOR_EDITS + [
+] + ERROR_POINTER_EDITS + DESCRIPTOR_EDITS + [
     # openat's flags. Each that the kernel branches on doubles the paths, and
     # these decide nothing of names. Four get the same value without a branch:
     # the access mode, whose table crux-llvm would search all of memory for;
@@ -178,13 +160,7 @@ _MORE_EDITS = {
     "6_12": [],
     "6_18": [],
     "latest": [
-        # A guard that is given no lock notes with the number 1, in place of a
-        # lock's address, that it holds, and asks whether that is an errno. Any
-        # address does.
-        (
-            "include/linux/cleanup.h",
-            "s/\\.lock = \\(void\\*\\)1/.lock = (void *)\"held\"/",
-        ),
+        GUARD_EDIT,
         # As the flags in _EDITS: O_EMPTYPATH, which is about an empty name.
         (
             "fs/open.c",
@@ -196,13 +172,12 @@ _MORE_EDITS = {
 }
 
 # Two of LLVM's functions that crux-llvm 0.12 lacks are name_glue.c's, and so
-# is the return address, which only the allocator is told. A value that LLVM
-# calls poison is any value.
+# is the return address, which only the allocator is told.
 _REWRITE = " ".join(["-e '%s'" % expression for expression in [
     "/^declare .*@llvm\\.(u(add|sub)\\.sat\\.i64|returnaddress\\.p0)/d",
     "s/@llvm\\.u(add|sub)\\.sat\\.i64/@kernel_proof_u\\1_sat/g",
     "s/@llvm\\.returnaddress\\.p0\\(/@kernel_proof_returnaddress(/",
-    "s/([ ,(])poison([,) ]|$$)/\\1undef\\2/g",
+    POISON_REWRITE,
     OPERAND_REWRITE,
 ]])
 
