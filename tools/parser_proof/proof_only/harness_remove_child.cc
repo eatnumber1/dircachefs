@@ -4,8 +4,10 @@
 // stubs of the database, the backing filesystem and the reply
 // (removal_stubs.cc).
 
-// Proved, whatever fails: the database never says other than the backing
-// filesystem has, at each commit and when the syscall is made; the caller is
+// Proved, from any state that has the cache's invariant (cache_invariant.h) and
+// whatever fails: the request leaves the invariant, and has it at each commit
+// and when the syscall is made, also in what a power cut leaves of the database
+// then, so that it holds after any number of such requests; the caller is
 // told of a removal exactly if there was one; the kernel's attributes of both
 // objects are dropped after any change; the row of an open file stays; a
 // removed object that the kernel holds is kept for it; nothing looks for the
@@ -13,9 +15,13 @@
 // no other change overlaps, all that is known is recorded: the absent name,
 // both objects' attributes, and that the row of an object that is gone goes.
 
-// Not covered: a parent that is a stub, other ids than these two, deletes
-// refused earlier (RetryRefusedDeletes), and a commit that fails but is
-// durable.
+// Assumed, as the contract of a lookup: that it leaves the invariant too, also
+// where it makes the child's row.
+
+// Not covered: a source on NFS, where the parent's attributes too may go
+// stale unseen (Context::hidden_files); a parent that is a stub, other ids than
+// these two, deletes refused earlier (RetryRefusedDeletes), and a commit that
+// fails but is durable.
 #include <cstdint>
 #include <optional>
 #include <type_traits>
@@ -77,7 +83,31 @@ void CheckAllIsRecorded() {
   Check(db.parent.known && db.parent.fresh, "parent-not-recorded");
   bool gone = g_removal.is_dir || g_removal.backing.links == 0;
   if (gone && !g_removal.open) Check(!db.child_row, "row-left");
-  if (!gone) Check(db.child.known && db.child.fresh, "child-not-recorded");
+  if (!gone && !g_removal.open && !g_removal.written &&
+      !g_removal.unseen_besides) {
+    Check(db.child.known && db.child.fresh, "child-not-recorded");
+  }
+}
+
+// A database with the invariant, whichever it is.
+Database AnyDatabase() {
+  Database db;
+  if (Either("name-found")) {
+    db.name = LookupResult::Kind::kFound;
+  } else if (Either("name-absent")) {
+    db.name = LookupResult::Kind::kNegative;
+  }
+  db.parent_row = Either("parent-row");
+  db.child_row = Either("child-row");
+  db.parent.known = Either("parent-known");
+  db.child.known = Either("child-known");
+  db.child_links = Any32("cached-links");
+  db.parent_dirty = Either("parent-dirty");
+  db.child_dirty = Either("child-dirty");
+  db.child_store_row = !db.child_dirty && Either("child-store-row");
+  db.child_held = Either("child-held");
+  db.child_held_written = Either("child-held-written");
+  return db;
 }
 
 void Prove() {
@@ -89,19 +119,26 @@ void Prove() {
   g_removal.backing.name = Either("name");
   g_removal.backing.links = Any32("links");
   Assume(g_removal.backing.links > 0);
-  g_removal.db.child_links = Any32("cached-links");
-  Assume(g_removal.db.child_links >= g_removal.backing.links);
   g_removal.unlink = {
       .not_opened = Either("directory-not-opened"),
       .fails = Either("unlink"),
       .changes_though_it_fails = Either("changed-though-an-error")};
-  g_removal.db.parent.known = Either("parent-known");
-  g_removal.db.child.known = Either("child-known");
-  // An open file's attributes may be known; a directory's open is not kept.
+  // (A directory's open is not kept.)
   g_removal.open = !kIsDir && Either("open-in-dcfs");
+  g_removal.written = !kIsDir && Either("written");
+  g_removal.unseen_besides = !kIsDir && Either("stored-to-unseen");
+  g_removal.unrecorded =
+      g_removal.open && !g_removal.written && Either("open-unrecorded");
+  g_removal.parent_unsynced = Either("parent-unsynced");
+  g_removal.child_unsynced = Either("child-unsynced");
+  g_removal.child_store_unsynced = !kIsDir && Either("store-unsynced");
   g_removal.counted = Either("held-by-the-kernel");
   g_removal.renames_held = Either("renames-held-files");
-
+  g_removal.db = AnyDatabase();
+  g_removal.on_disk = AnyDatabase();
+  AssumeTheInvariant();
+  // (One with no row before is none that this request deletes.)
+  g_removal.forgotten = !g_removal.db.child_row;
   Storage<sqlite3::Connection> db;
   Storage<std::remove_reference_t<decltype(Context::mounts)>> mounts;
   Storage<absl::BitGen> numbers;
@@ -131,8 +168,8 @@ void Prove() {
   if (g_removal.backing.changed) {
     Check(g_removal.dropped_parent && g_removal.dropped_child, "not-dropped");
   }
-  if (!g_removal.db.child_row && g_removal.counted && !g_removal.renames_held &&
-      !g_removal.hold_refused) {
+  if (g_removal.backing.removed && !g_removal.db.child_row &&
+      g_removal.counted && !g_removal.renames_held && !g_removal.hold_refused) {
     Check(g_removal.kept, "not-kept-for-the-kernel");
   }
   Check(!g_removal.kept || !g_removal.db.child_row, "kept-with-a-row");
