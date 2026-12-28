@@ -17,6 +17,7 @@
 #include "absl/algorithm/container.h"
 #include "absl/base/nullability.h"
 #include "absl/status/status.h"
+#include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
 #include "absl/time/time.h"
 #include "bedrock/proof/crucible.h"
@@ -291,6 +292,8 @@ void ProofPrefix() {
             behind.db.Prepared(kSqlParentOf).ok(),
         "setup: a row");
   Check(ReadsLastStart(behind) && ReadsAStart(behind), "setup: a last start");
+  Check(behind.db.ReadTransaction([&] { return ReadFirstOfRows(behind); }).ok(),
+        "setup: a read transaction");
   Check(MarksAndUndoes(g_world->ctx) && MarksAndUndoes(behind),
         "setup: a mark and an undo");
   Check(g_world->ctx.db.Prepared(kSqlUpdateAttr).ok(), "setup: an update");
@@ -339,6 +342,15 @@ void ProofPrefix() {
 Context &World() { return g_world->ctx; }
 Context &BehindWorld() { return g_behind->ctx; }
 Context &Reader() { return g_reader->ctx; }
+
+absl::Status ReadFirstOfRows(Context &ctx) {
+  ASSIGN_OR_RETURN(sqlite3::Statement * rows,
+                   ctx.db.Prepared("SELECT id FROM inodes ORDER BY id"));
+  ASSIGN_OR_RETURN(bool found, rows->Step());
+  Check(found && rows->Column<int64_t>(0) == kWorldRows.front().id,
+        "the-first-row");
+  return absl::OkStatus();
+}
 
 bool Says(Context &ctx, const WorldRow &row, bool marked) {
   absl::StatusOr<CachedAttr> attr = GetAttr(ctx, row.id);
