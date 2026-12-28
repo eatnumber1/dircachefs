@@ -741,6 +741,12 @@ not do. The [manual](manual.md) says how to run it.
   `spinup_relatime_writeback.cfg` and `spinup_noatime_open_sync.cfg`;
   [`formal/README.md`](../formal/README.md),
   "Spin-ups").
+- **What nobody has read yet can wake the disk later.** dcfs reads what a
+  request asks for and nothing more. A lookup (a `stat`, an open) in a
+  directory that no program has listed reads that one name. Another new name
+  there, or the first `ls`, reads the disk again, and wakes it if it went to
+  sleep in between. List a tree once (`ls -lR`) to have all its names in the
+  cache (`formal/limitations/spinup_lookup_apart.cfg`).
 - **The spin-ups of `dcfs stats` are an estimate.** Without dcfs some of the
   requests that it counts would have needed no disk, or needed one that it does
   not count:

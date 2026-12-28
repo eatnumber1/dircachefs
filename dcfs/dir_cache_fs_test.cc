@@ -4270,7 +4270,7 @@ TEST_F(DirCacheFSTest, ReaddirGivesUpWhenItsListingCannotBeRecorded) {
 
 // A listing with a record that does not fit what getdents64 answered fails
 // (EIO) and records nothing: a listing taken for the whole directory without
-// the names after that record would make them absent.
+// the names after that record would make them absent. A lookup reads no listing.
 TEST_F(DirCacheFSTest, AListingWhoseWalkFailsIsEioAndNotRecorded) {
   ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
   WriteFile(Path("d/a"));
@@ -4283,9 +4283,10 @@ TEST_F(DirCacheFSTest, AListingWhoseWalkFailsIsEioAndNotRecorded) {
     for (bool plus : {false, true}) {
       EXPECT_EQ(ErrnoOf(List(d, plus).status()), EIO);
     }
-    EXPECT_EQ(Lookup(d, "a").first.error, -EIO);
     EXPECT_THAT(IsDirComplete(ctx_, d), IsOkAndHolds(false));
   }
+
+  EXPECT_EQ(Lookup(d, "a").first.error, 0);
 
   ShortGetdents() = 0;
   EXPECT_THAT(List(d, false),
@@ -36556,10 +36557,9 @@ struct InterruptCase {
   // getdents64 calls and probes: the longest stretch of them with no
   // interruption point before one, less the one the interrupt arrives at.
   int run = 0;
-  // Its getdents64 calls of a directory at the most, if it is interrupted
-  // before the first, and how many directories it begins to list.
+  // A listing's getdents64 calls at the most, if it is interrupted before the
+  // first. Every other request makes none.
   int reads = 1;
-  int directories = 1;
   // Sweep only the first this many backing calls (-1: all).
   int max_at = -1;
   // What it replies, interrupted or not.
@@ -36568,13 +36568,13 @@ struct InterruptCase {
 
 // The runs, in hooks (an OpenNode is three: open_by_handle_at, its identity
 // statx and ReadGeneration; a refresh is an OpenNode and a statx): the code's
-// form of the model's Run(kind). A population's are its OpenNode and statx, and
-// the volume's mark; then a lookup or a listing resolves one name (an OpenNode
-// and a statx) if it has none to answer with, and a listing asks for its
-// maximum name length. A readdirplus refreshes its first entry. Every other
+// form of the model's Run(kind). A lookup resolves its one name (an OpenNode
+// and a statx). A population's are its OpenNode and statx, and the volume's
+// mark; then the listing resolves one name if it has none to answer with, and
+// asks for its maximum name length. A readdirplus refreshes its first entry. Every other
 // request makes each call that it makes uninterrupted.
 const InterruptCase kInterruptCases[] = {
-    {.scenario = "lookup", .run = 9},
+    {.scenario = "lookup", .run = 4},
     {.scenario = "lookup_refresh", .run = 4},
     // Of an object that an NFS client's handle names and the cache has lost.
     {.scenario = "lookup_handle", .run = 5},
@@ -36598,16 +36598,15 @@ const InterruptCase kInterruptCases[] = {
     {.scenario = "release", .run = 1},
     {.scenario = "fsyncdir", .run = 2},
     // Of names in a directory that is not listed yet. A request that needs a
-    // name first begins to list that, and resolves the name alone; a rename
-    // does so for each of its two, here of two directories. A create needs none
-    // unless it fails, and then after its syscall.
+    // name resolves it alone; a rename does so for each of its two. A create
+    // needs none unless it fails, and then after its syscall.
     {.scenario = "readdirplus_unlisted", .run = 10},
     {.scenario = "create_unlisted", .run = 7},
-    {.scenario = "create_unlisted_exists", .run = 17, .error = EEXIST},
+    {.scenario = "create_unlisted_exists", .run = 12, .error = EEXIST},
     {.scenario = "create_file_unlisted", .run = 12},
-    {.scenario = "unlink_unlisted", .run = 18},
-    {.scenario = "rename_unlisted", .run = 37, .directories = 2},
-    {.scenario = "rename_unlisted_over", .run = 38, .directories = 2},
+    {.scenario = "unlink_unlisted", .run = 13},
+    {.scenario = "rename_unlisted", .run = 27},
+    {.scenario = "rename_unlisted_over", .run = 28},
 };
 
 // What `c`'s request did after an interrupt that arrived at its `at`-th
@@ -36627,24 +36626,12 @@ SweepRun RunInterrupted(const InterruptCase &c, int at, int total) {
   int64_t getdents = absl::c_count(after, "getdents64");
   int64_t probes = absl::c_count(after, "ProbeChild");
   int64_t other = static_cast<int64_t>(after.size()) - getdents - probes;
-  // Those before the interrupt: of the last directory begun, and how many were.
-  int64_t begun = 0;
-  int64_t read = 0;
-  std::string_view previous;
-  for (std::string_view call :
-       absl::MakeConstSpan(outcome.every)
-           .first(outcome.every.size() - after.size())) {
-    if (call == "getdents64") {
-      if (previous != call) {
-        ++begun;
-        read = 0;
-      }
-      ++read;
-    }
-    previous = call;
+  // Those that the interrupt left it.
+  int64_t may_read = 0;
+  if (InterruptRun::IsListing(c.scenario)) {
+    int64_t read = absl::c_count(outcome.every, "getdents64") - getdents;
+    may_read = std::max<int64_t>(0, c.reads - read);
   }
-  int64_t may_read = c.reads * (c.directories - begun);
-  if (begun > 0) may_read += std::max<int64_t>(0, c.reads - read);
   return {
       .what = absl::StrCat(
           c.scenario, " interrupted ",

@@ -1515,14 +1515,22 @@ invalidation. A mutation never clears them; it marks only its own names
 
 ## Population policy
 
-*Plan step 22.7 replaces this policy (russ, 2026-10-17, the fetch-minimum
-rule above): a lookup in an incomplete
-directory resolves only that name and caches the answer, and a directory
-completes only when a client reads its listing to the last page. The text
-below is as built and stays until 22.7 lands.*
+**A request reads what it asks for, and no more** (russ, 2026-10-17, the
+fetch-minimum rule above; 2026-12-28: "No, read only what was asked").
 
-**One spin-up per directory.** The first time a directory's contents are
-needed and its listing is not complete, `PopulateDirectory` reads
+**Single-name resolve.** A lookup, or a change, of a name that the cache does not
+know reads that name alone (`ResolveName`), whether or not a program has listed
+the directory, and the cache keeps the answer, also that the name is absent. So
+a lookup never waits for the rest of a big directory, and leaves the directory's
+listing as incomplete as it was. The cost, which russ accepted: another name of
+the directory, or its listing, may wake a disk that went to sleep since
+(`formal/limitations/spinup_lookup_apart.cfg`). A failed mutation (an `rmdir`
+that gets `ENOTEMPTY`, a `mkdir` that gets `EEXIST`) re-resolves its names the
+same way.
+
+**A listing reads the directory.** *Plan step 22.7's next slices replace this
+part: each request of a listing will read one part.* The first time a program
+lists a directory whose listing is not complete, `PopulateDirectory` reads
 all of it: `getdents64` (on NFS in turn with the rest: "What a listing asks the
 server for"), then for each child `openat(dir_fd, name,
 O_PATH | O_NOFOLLOW)`, `statx` (all basic attributes and the birth time),
@@ -1546,13 +1554,6 @@ names that no longer exist, and marks the directory complete. After that
 every lookup and listing in the directory is answered from the cache,
 including lookups of names that do not exist (a complete listing makes a
 missing name absent: `CachedLookup` answers it negative, with no row).
-
-**Single-name resolve.** If the listing is complete but one name is
-`unknown` (left by a mutation, a failed mutation, or an invalidation),
-`ResolveName` probes just that name instead of relisting the
-directory. A failed mutation (an `rmdir` that gets `ENOTEMPTY`, a `mkdir`
-that gets `EEXIST`) re-resolves its names the same way, so the common
-failures cost one probe rather than a relist.
 
 **Readdir** needs the listing recorded, not merely read, because its
 offsets are dentry rowids: `DirCacheFS::ListCached` populates an incomplete

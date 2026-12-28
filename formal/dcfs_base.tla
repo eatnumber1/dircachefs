@@ -451,7 +451,7 @@ NoF == [opens |-> 0, held |-> 0, seq |-> 0, inflight |-> 0,
 
 \* A request slot's local state. `pc` is where its code is; `locked` whether
 \* it holds the kernel's lock on D; `lk`/`cont` are the name and the
-\* continuation of a LookupOrResolve in progress, `res` its answer; `snap`/
+\* continuation of a LookupOrPopulate in progress, `res` its answer; `snap`/
 \* `esnap` a fill's FillSnapshot and D's epoch at that time (`snap`: also a
 \* sync point's BeginSync snapshot); `rd*` what a
 \* syscall read; `mseq` the seq of the mutation's phase 1 (Mutation::Owns);
@@ -964,7 +964,7 @@ FailedReply(r) == Rep(r.eff, {})
 \* Not the code: a failed mutation that replies success.
 FailedReplyOK(r) == Rep("ok", {})
 
-\* The reply at the end of a LookupOrResolve whose continuation is the
+\* The reply at the end of a LookupOrPopulate whose continuation is the
 \* reply: a lookup's answer, or a failed mutation's error.
 ReplyAt(r) == IF r.kind = "lookup" THEN Rep("ok", {r.res}) ELSE FailedReply(r)
 
@@ -1010,7 +1010,7 @@ UnchangedDB == UNCHANGED <<dbCur, dbOpts>>
 UnchangedGuards == UNCHANGED <<seq, inflight, eseq, durableD, ge, fm>>
 
 (***************************************************************************)
-(* LookupOrResolve(D, r.lk), then continue at r.cont with the    *)
+(* LookupOrPopulate(D, r.lk), then continue at r.cont with the    *)
 (* answer in `res`.                                                       *)
 (***************************************************************************)
 

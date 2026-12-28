@@ -6513,6 +6513,22 @@ int64_t RereadNamesOf(Context &ctx, InodeId dir,
   return failed;
 }
 
+// As RereadNamesOf, of a directory that is not listed: each as a lookup of it,
+// which the trace has them as (a listing would read the directory). If the
+// directory itself cannot be opened, none is tried after the first.
+int64_t RereadNamesAlone(Context &ctx, InodeId dir,
+                         std::span<const std::string> names) {
+  int64_t failed = 0;
+  for (const std::string &name : names) {
+    absl::Status read = LookupOrPopulate(ctx, dir, name).status();
+    if (read.ok()) continue;
+    absl::Status opened = OpenNode(ctx, dir, O_PATH | O_DIRECTORY).status();
+    if (!opened.ok()) return failed + RereadFailed(dir, "names", opened);
+    failed += RereadFailed(dir, absl::StrCat("name ", EscapeBytes(name)), read);
+  }
+  return failed;
+}
+
 // The re-read of the names of recovered objects, which the recovery made
 // unknown: one probe each, which records the object's attributes, xattrs and
 // target too. Not those in a directory of `rows.listed`, which is listed again.
@@ -6522,10 +6538,12 @@ int64_t RereadNames(Context &ctx, const RowsToRecover &rows) {
     if (absl::c_binary_search(rows.listed, dir)) continue;
     // Nothing below a name of mountpoints= is ever recorded.
     if (ctx.mountpoints.Below(dir)) continue;
-    // The probe may have found the directory gone. (Another error is one that
-    // the names meet as well, and that is logged for them.)
+    // The probe may have found the directory gone.
     if (absl::IsNotFound(GetAttr(ctx, dir).status())) continue;
-    failed += RereadNamesOf(ctx, dir, unknown);
+    // (An error here is one that the names meet as well.)
+    bool listed = ChildrenComplete(ctx, dir).value_or(true);
+    failed += listed ? RereadNamesOf(ctx, dir, unknown)
+                     : RereadNamesAlone(ctx, dir, unknown);
   }
   return failed;
 }
@@ -6545,7 +6563,7 @@ int64_t RereadNamesIn(Context &ctx, InodeId dir) {
     names.reserve(rows->size());
     for (UnknownRow &row : *rows) names.push_back(std::move(row.name));
     cursor = rows->back().cursor;
-    failed += RereadNamesOf(ctx, dir, names);
+    failed += RereadNamesAlone(ctx, dir, names);
   }
 }
 

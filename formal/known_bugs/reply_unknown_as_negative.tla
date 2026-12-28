@@ -4,7 +4,7 @@
 (* A stale negative (step 12.7b): a lookup whose probe the fill guard      *)
 (* refuses to record answers from the cache instead of from what it read,  *)
 (* and takes the name's unknown row for a negative entry (the              *)
-(* LookupResult::kUnknown that LookupOrResolve must never return). Put in  *)
+(* LookupResult::kUnknown that LookupOrPopulate must never return). Put in  *)
 (* by overriding ResolveCommit from the configuration. Without the         *)
 (* kernel's lock (the coroutine future): with it, no mutation overlaps a   *)
 (* lookup and the guard never refuses. The answer is not served from a     *)

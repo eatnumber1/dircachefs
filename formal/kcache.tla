@@ -848,7 +848,7 @@ ReinstateKeepsUnknown(o, wr) == ReinstateKeepsUnknownCode(o, wr)
 \* SettleReinstated); the model gives it ReinstatedZero, which may be a
 \* full timeout: more than the code allows, so a superset of its
 \* behaviours.
-\* The roads by which a resolve reaches that holder (LookupOrResolve:
+\* The roads by which a resolve reaches that holder (LookupOrPopulate:
 \* the name is unknown after the failed record, so CachedLookup misses and
 \* ResolveName or PopulateDirectory reads it, UpsertInode's holder giving
 \* the row back): a LOOKUP of the name, an unlink's or rename's own
