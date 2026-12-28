@@ -9,10 +9,10 @@
 # //third_party/debian:rootfs_pynfs and run by guest/init.
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
 load("//test/qemu:host_only.bzl", "HOST_ONLY_CC_COMPATIBLE", "HOST_ONLY_COMPATIBLE")
-load("//test/qemu:qemu_cc_test.bzl", "qemu_cc_test")
 load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
-load("//tools:tree_files.bzl", "tree_files")
+load("//test/qemu:qemu_cc_test.bzl", "qemu_cc_test")
 load("//test/qemu:wrapper_calls.bzl", "wrapped_qemu_cc_test")
+load("//tools:tree_files.bzl", "tree_files")
 
 tree_files()
 
@@ -23,13 +23,13 @@ cc_library(
     srcs = ["pynfs_tests.cc"],
     hdrs = ["pynfs_tests.h"],
     deps = [
-        "@bedrock//bedrock:status",
         "@absl//absl/base:nullability",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@absl//absl/time",
+        "@bedrock//bedrock:status",
     ],
 )
 
@@ -41,10 +41,10 @@ cc_library(
     hdrs = ["pynfs_files.h"],
     deps = [
         ":pynfs_tests",
-        "@bedrock//bedrock:subprocess",
-        "@bedrock//bedrock:syscalls",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
+        "@bedrock//bedrock:subprocess",
+        "@bedrock//bedrock:syscalls",
     ],
 )
 
@@ -56,6 +56,7 @@ cc_library(
 # with those builds, so the dynamic variant is never shipped.
 cc_binary(
     name = "runner",
+    testonly = 1,
     srcs = ["pynfs_runner.cc"],
     features = ["-coverage"] + select({
         "@bedrock//tools/build_settings:asan_build": [],
@@ -64,20 +65,12 @@ cc_binary(
         "@bedrock//tools/build_settings:tsan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
-    testonly = 1,
     # pynfs_rootfs packs it for a file system of any repository.
     visibility = ["//visibility:public"],
     deps = [
         ":pynfs_files",
         ":pynfs_tests",
-        "@bedrock//bedrock:span_of",
-        "@bedrock//bedrock:status",
-        "@bedrock//bedrock:subprocess",
-        "@bedrock//bedrock:syscalls",
-        "@bedrock//bedrock:syscalls_process",
         "//test/qemu:error_lines",
-        "@bedrock//bedrock/testonly:files",
-        "@bedrock//bedrock/testonly:process",
         "@absl//absl/base:nullability",
         "@absl//absl/cleanup",
         "@absl//absl/container:btree",
@@ -88,6 +81,13 @@ cc_binary(
         "@absl//absl/strings:str_format",
         "@absl//absl/time",
         "@absl//absl/types:span",
+        "@bedrock//bedrock:span_of",
+        "@bedrock//bedrock:status",
+        "@bedrock//bedrock:subprocess",
+        "@bedrock//bedrock:syscalls",
+        "@bedrock//bedrock:syscalls_process",
+        "@bedrock//bedrock/testonly:files",
+        "@bedrock//bedrock/testonly:process",
     ],
 )
 
@@ -100,11 +100,11 @@ cc_test(
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":pynfs_tests",
-        "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
         "@absl//absl/strings",
         "@absl//absl/time",
+        "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "@googletest//:gtest_main",
     ],
 )
@@ -117,13 +117,13 @@ qemu_cc_test(
     deps = [
         ":pynfs_files",
         ":pynfs_tests",
-        "@bedrock//bedrock:status",
-        "@bedrock//bedrock:syscalls",
-        "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
         "@absl//absl/strings",
         "@absl//absl/time",
+        "@bedrock//bedrock:status",
+        "@bedrock//bedrock:syscalls",
+        "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "@googletest//:gtest_main",
     ],
 )
@@ -131,9 +131,11 @@ qemu_cc_test(
 # Faults affect only this guest binary, never the differential executable.
 wrapped_qemu_cc_test(
     name = "pynfs_runner_cleanup_test",
-    wrappers = "suite",
     size = "small",
-    srcs = ["pynfs_runner.cc", "pynfs_runner_cleanup_test.cc"],
+    srcs = [
+        "pynfs_runner.cc",
+        "pynfs_runner_cleanup_test.cc",
+    ],
     linkopts = [
         "-Wl,--wrap=main",
         "-Wl,--wrap=open64",
@@ -149,18 +151,11 @@ wrapped_qemu_cc_test(
         "-Wl,--wrap=_ZN7bedrock10RunProgramENSt3__117basic_string_viewIcNS0_11char_traitsIcEEEENS0_4spanIKNS0_12basic_stringIcS3_NS0_9allocatorIcEEEELm18446744073709551615EEENS_7CaptureERKNS_14ProgramSettingE",
         "-Wl,--wrap=_ZN7bedrock10RunCommandERKNSt3__16vectorINS0_12basic_stringIcNS0_11char_traitsIcEENS0_9allocatorIcEEEENS5_IS7_EEEE",
     ],
+    wrappers = "suite",
     deps = [
-        "@bedrock//bedrock/testonly:wrapper_calls",
         ":pynfs_files",
         ":pynfs_tests",
-        "@bedrock//bedrock:span_of",
-        "@bedrock//bedrock:status",
-        "@bedrock//bedrock:subprocess",
-        "@bedrock//bedrock:syscalls",
-        "@bedrock//bedrock:syscalls_process",
         "//test/qemu:error_lines",
-        "@bedrock//bedrock/testonly:files",
-        "@bedrock//bedrock/testonly:process",
         "@absl//absl/algorithm:container",
         "@absl//absl/base:nullability",
         "@absl//absl/cleanup",
@@ -174,6 +169,14 @@ wrapped_qemu_cc_test(
         "@absl//absl/strings:str_format",
         "@absl//absl/time",
         "@absl//absl/types:span",
+        "@bedrock//bedrock:span_of",
+        "@bedrock//bedrock:status",
+        "@bedrock//bedrock:subprocess",
+        "@bedrock//bedrock:syscalls",
+        "@bedrock//bedrock:syscalls_process",
+        "@bedrock//bedrock/testonly:files",
+        "@bedrock//bedrock/testonly:process",
+        "@bedrock//bedrock/testonly:wrapper_calls",
         "@googletest//:gtest",
     ],
 )
@@ -183,13 +186,19 @@ wrapped_qemu_cc_test(
 # rootfs_pynfs and any other pynfs_rootfs lay both; pynfs_shards_test reads the
 # list).
 exports_files(
-    ["baseline.txt", "locking_tests.txt"],
+    [
+        "baseline.txt",
+        "locking_tests.txt",
+    ],
     visibility = ["//visibility:public"],
 )
 
 # Every test of the package: a root of //tools:test_graph
 # (tools/test_roots.bzl).
-test_suite(name = "every_test", tags = ["manual"])
+test_suite(
+    name = "every_test",
+    tags = ["manual"],
+)
 
 # The manual guest tests, for //tools:test_graph. Last: it reads only
 # the targets declared above it (tools/test_needs_test checks the order).

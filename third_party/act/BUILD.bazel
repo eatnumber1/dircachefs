@@ -14,4 +14,3 @@ act_launcher(
     image_file = "runner_image.txt",
     visibility = ["//tools:__pkg__"],
 )
-

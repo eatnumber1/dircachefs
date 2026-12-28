@@ -86,24 +86,16 @@ _STATIC = select({
 cc_library(
     name = "tcl",
     testonly = 1,
-    srcs = TCL_SRCS + ZLIB_SRCS + [":tcl_uuid_h", ":nss_shim_c"] + glob([
+    srcs = TCL_SRCS + ZLIB_SRCS + [
+        ":nss_shim_c",
+        ":tcl_uuid_h",
+    ] + glob([
         "generic/*.h",
         "libtommath/*.h",
         "unix/*.h",
         "compat/zlib/*.h",
     ]),
     hdrs = ["generic/tcl.h"],
-    # .c files that other .c files include (regcomp.c, regexec.c, tclUtf.c):
-    # textual, compiled only as part of their includer.
-    textual_hdrs = [
-        "generic/rege_dfa.c",
-        "generic/regc_color.c",
-        "generic/regc_cvec.c",
-        "generic/regc_lex.c",
-        "generic/regc_locale.c",
-        "generic/regc_nfa.c",
-        "generic/tclUniData.c",
-    ] + glob(["generic/*.decls"]),  # included by the *StubInit.c files
     copts = TCL_DEFS + [
         "-DBUILD_tcl",
         # unix/Makefile.in's TCL_LOCATIONS: the default script library and
@@ -139,10 +131,10 @@ cc_library(
     # Directories of the repository, not of the execution root, so an
     # includes attribute and not -I copts.
     includes = [
-        "generic",
-        "unix",
-        "libtommath",
         "compat/zlib",
+        "generic",
+        "libtommath",
+        "unix",
     ],
     linkopts = [
         "-lpthread",
@@ -157,13 +149,24 @@ cc_library(
         "-Wl,--wrap=getgrnam_r",
     ],
     linkstatic = True,
+    # .c files that other .c files include (regcomp.c, regexec.c, tclUtf.c):
+    # textual, compiled only as part of their includer.
+    textual_hdrs = [
+        "generic/rege_dfa.c",
+        "generic/regc_color.c",
+        "generic/regc_cvec.c",
+        "generic/regc_lex.c",
+        "generic/regc_locale.c",
+        "generic/regc_nfa.c",
+        "generic/tclUniData.c",
+    ] + glob(["generic/*.decls"]),  # included by the *StubInit.c files
+    visibility = ["//visibility:public"],
     # The --wrap'd getpwuid_r and the rest are defined by nss_shim.c in this
     # library. In a sanitizer build (dynamic glibc) the archive member that
     # defines them was not pulled in, they stayed undefined weak symbols, and
     # TclpGetPwUid called address 0 at startup (SEGV pc 0 in
     # sqlite_guest_test under ASan); every member is linked.
     alwayslink = True,
-    visibility = ["//visibility:public"],
 )
 
 cc_binary(

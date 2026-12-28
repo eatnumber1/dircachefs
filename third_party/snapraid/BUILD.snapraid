@@ -84,7 +84,6 @@ cc_library(
         "tommyds/tommy.c",
     ],
     hdrs = [
-        "config.h",
         "cmdline/app.h",
         "cmdline/bw.h",
         "cmdline/elem.h",
@@ -102,6 +101,7 @@ cc_library(
         "cmdline/support.h",
         "cmdline/thermal.h",
         "cmdline/util.h",
+        "config.h",
         "os/os.h",
         "os/portable.h",
         "os/unix.h",
@@ -122,6 +122,16 @@ cc_library(
         "tommyds/tommytree.h",
         "tommyds/tommytypes.h",
     ],
+    copts = [
+        "-DHAVE_CONFIG_H",
+        "-fno-common",
+        # Third-party upstream code: not held to this project's -Werror.
+        "-w",
+    ] + _NO_SAN,
+    linkopts = [
+        "-lm",
+        "-pthread",
+    ],
     textual_hdrs = [
         "cmdline/murmur3.c",
         "cmdline/murmur3test.c",
@@ -135,16 +145,6 @@ cc_library(
         "tommyds/tommyhashdyn.c",
         "tommyds/tommylist.c",
         "tommyds/tommytree.c",
-    ],
-    copts = [
-        "-DHAVE_CONFIG_H",
-        "-fno-common",
-        # Third-party upstream code: not held to this project's -Werror.
-        "-w",
-    ] + _NO_SAN,
-    linkopts = [
-        "-lm",
-        "-pthread",
     ],
 )
 

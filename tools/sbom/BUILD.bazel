@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
+load("@bedrock//tools:style_checks.bzl", "style_findings_here")
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
 load("//test/qemu:host_only.bzl", "HOST_ONLY_CC_COMPATIBLE")
 load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
-load("@bedrock//tools:style_checks.bzl", "style_findings_here")
 load("//tools:tree_files.bzl", "tree_files")
 
 tree_files()
@@ -23,11 +23,11 @@ cc_library(
     hdrs = ["pins.h"],
     visibility = ["//tools/repo_shape:__pkg__"],
     deps = [
-        "@bedrock//bedrock:status",
         "@absl//absl/container:btree",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
+        "@bedrock//bedrock:status",
         "@simdjson",
     ],
 )
@@ -44,7 +44,6 @@ cc_library(
     ],
     deps = [
         ":pins",
-        "@bedrock//bedrock:status",
         "//tools:module_file",
         "@absl//absl/algorithm:container",
         "@absl//absl/base:no_destructor",
@@ -54,6 +53,7 @@ cc_library(
         "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@bedrock//bedrock:status",
         "@re2",
         "@simdjson",
     ],
@@ -68,9 +68,6 @@ cc_library(
     deps = [
         ":pins",
         ":sboms",
-        "@bedrock//bedrock:status",
-        "@bedrock//bedrock/testonly:files",
-        "@groundrules//weakens:command_runner",
         "//tools:osv_ignores",
         "@absl//absl/base:no_destructor",
         "@absl//absl/container:btree",
@@ -78,6 +75,9 @@ cc_library(
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@absl//absl/time",
+        "@bedrock//bedrock:status",
+        "@bedrock//bedrock/testonly:files",
+        "@groundrules//weakens:command_runner",
         "@re2",
     ],
 )
@@ -92,12 +92,6 @@ cc_binary(
         ":osv_inputs",
         ":pins",
         ":sboms",
-        "@bedrock//bedrock:environment",
-        "@bedrock//bedrock:span_of",
-        "@bedrock//bedrock:status",
-        "@bedrock//bedrock:syscalls",
-        "@bedrock//bedrock/testonly:files",
-        "@groundrules//weakens:process_runner",
         "@absl//absl/base:nullability",
         "@absl//absl/container:flat_hash_map",
         "@absl//absl/status",
@@ -106,6 +100,12 @@ cc_binary(
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
         "@absl//absl/time",
+        "@bedrock//bedrock:environment",
+        "@bedrock//bedrock:span_of",
+        "@bedrock//bedrock:status",
+        "@bedrock//bedrock:syscalls",
+        "@bedrock//bedrock/testonly:files",
+        "@groundrules//weakens:process_runner",
     ],
 )
 
@@ -145,8 +145,6 @@ cc_test(
     deps = [
         ":pins",
         ":sboms",
-        "@bedrock//bedrock/testonly:assert_ok_and_assign",
-        "@bedrock//bedrock/testonly:files",
         "//tools:module_file",
         "//tools:test_environment",
         "@absl//absl/algorithm:container",
@@ -155,6 +153,8 @@ cc_test(
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@bedrock//bedrock/testonly:files",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
         "@re2",
@@ -180,10 +180,6 @@ cc_test(
         ":osv_inputs",
         ":pins",
         ":sboms",
-        "@bedrock//bedrock:syscalls",
-        "@bedrock//bedrock/testonly:assert_ok_and_assign",
-        "@bedrock//bedrock/testonly:files",
-        "@groundrules//weakens:command_runner",
         "//tools:script_test",
         "//tools:test_environment",
         "@absl//absl/status",
@@ -191,8 +187,12 @@ cc_test(
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@absl//absl/time",
+        "@bedrock//bedrock:syscalls",
+        "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@bedrock//bedrock/testonly:files",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
+        "@groundrules//weakens:command_runner",
     ],
 )
 
@@ -203,16 +203,16 @@ cc_binary(
     srcs = ["fake_git.cc"],
     deps = [
         ":pins",
-        "@bedrock//bedrock:environment",
-        "@bedrock//bedrock:span_of",
-        "@bedrock//bedrock:status",
-        "@bedrock//bedrock/testonly:files",
         "@absl//absl/base:nullability",
         "@absl//absl/container:flat_hash_map",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
+        "@bedrock//bedrock:environment",
+        "@bedrock//bedrock:span_of",
+        "@bedrock//bedrock:status",
+        "@bedrock//bedrock/testonly:files",
     ],
 )
 
@@ -223,9 +223,9 @@ cc_test(
     srcs = ["sbom_tool_test.cc"],
     data = [
         "debian_sources.tsv",
-        "toolchain_files.txt",
         "pins.json",
         "testdata/seeded_vulnerable.cdx.json",
+        "toolchain_files.txt",
         ":fake_git",
         ":sbom",
         "//:MODULE.bazel",
@@ -249,14 +249,14 @@ cc_test(
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":sboms",
-        "@bedrock//bedrock:syscalls",
-        "@bedrock//bedrock/testonly:assert_ok_and_assign",
-        "@bedrock//bedrock/testonly:files",
         "//tools:script_test",
         "@absl//absl/container:btree",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@bedrock//bedrock:syscalls",
+        "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@bedrock//bedrock/testonly:files",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],

@@ -101,9 +101,12 @@ _exec_probe = rule(
     },
 )
 
-def no_exceptions_test(name, target_under_test, exec_configuration = False,
-                       text = "cannot use 'throw' with exceptions disabled",
-                       **kwargs):
+def no_exceptions_test(
+        name,
+        target_under_test,
+        exec_configuration = False,
+        text = "cannot use 'throw' with exceptions disabled",
+        **kwargs):
     """Use skylib's diff_test runner rather than adding a shell test runner.
 
     Its file1/file2 contract is documented in rules/diff_test.bzl.

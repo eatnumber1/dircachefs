@@ -12,6 +12,7 @@ cc_binary(
 # commands of the kernel's build.
 linux_prepared_tree_run(
     name = "readdir_command",
+    out = "readdir_command.txt",
     command = [
         "grep",
         "-F",
@@ -20,7 +21,6 @@ linux_prepared_tree_run(
     ],
     compile_files = ["fs/fuse/readdir.o"],
     config = "@dircachefs//third_party/linux:qemu_6_18_config",
-    out = "readdir_command.txt",
     tarball = "@dircachefs//third_party/linux:linux_6_18_tarball",
 )
 

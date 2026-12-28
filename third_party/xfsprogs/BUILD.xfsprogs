@@ -28,10 +28,13 @@ genrule(
     name = "staged_headers",
     testonly = 1,
     srcs = ["include/" + h for h in _INCLUDE] +
-           ["libxfs/" + h for h in _LIBXFS] +
-           ["include/platform_defs.h"],
-    outs = ["staged/xfs/" + h for h in _INCLUDE + _LIBXFS] +
-           ["private/platform_defs.h", "private/urcu.h"],
+           ["libxfs/" + h for h in _LIBXFS] + [
+        "include/platform_defs.h",
+    ],
+    outs = ["staged/xfs/" + h for h in _INCLUDE + _LIBXFS] + [
+        "private/platform_defs.h",
+        "private/urcu.h",
+    ],
     cmd = "mkdir -p $(@D)/staged/xfs $(@D)/private; " +
           "".join(["cp $(location include/%s) $(@D)/staged/xfs/%s; " % (h, h) for h in _INCLUDE]) +
           "".join(["cp $(location libxfs/%s) $(@D)/staged/xfs/%s; " % (h, h) for h in _LIBXFS]) +

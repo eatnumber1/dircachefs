@@ -1,12 +1,13 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
+load("@bedrock//tools:style_checks.bzl", "style_findings_here")
+
 # The rules of the CI workflows (.github/workflows), and the test that holds
 # the workflows to them.
 load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test")
 load("//test/env:kernel.bzl", "CACHED_KERNELS")
 load("//test/qemu:host_only.bzl", "HOST_ONLY_CC_COMPATIBLE")
 load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
-load("@bedrock//tools:style_checks.bzl", "style_findings_here")
 load("//tools:tree_files.bzl", "tree_files")
 
 tree_files()
@@ -46,7 +47,6 @@ cc_library(
     ],
     visibility = ["//tools:__pkg__"],
     deps = [
-        "@bedrock//bedrock:status",
         "//tools:shell_statement",
         "@absl//absl/algorithm:container",
         "@absl//absl/base:no_destructor",
@@ -58,6 +58,7 @@ cc_library(
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
         "@absl//absl/types:span",
+        "@bedrock//bedrock:status",
         "@re2",
     ],
 )
@@ -67,14 +68,14 @@ cc_library(
     testonly = True,
     srcs = ["workflow_edits.cc"],
     hdrs = ["workflow_edits.h"],
-    visibility = ["//tools:__pkg__"],
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    visibility = ["//tools:__pkg__"],
     deps = [
         ":rules",
-        "@bedrock//bedrock/testonly:files",
         "//tools:test_environment",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@bedrock//bedrock/testonly:files",
         "@googletest//:gtest",
     ],
 )
@@ -110,10 +111,10 @@ cc_test(
         "//:.github/actions/llvm-archive-drop/action.yml",
         "//:.github/ci/prepare.sh",
         "//:.github/workflows/ci.yml",
-        "//:.github/workflows/mutation-drop-branch-backfill.yml",
         "//:.github/workflows/mutation.yml",
-        "//:.github/workflows/presubmit-closed.yml",
+        "//:.github/workflows/mutation-drop-branch-backfill.yml",
         "//:.github/workflows/presubmit.yml",
+        "//:.github/workflows/presubmit-closed.yml",
         "//:.mergify.yml",
     ],
     env = {
@@ -136,8 +137,6 @@ cc_test(
     deps = [
         ":rules",
         ":workflow_edits",
-        "@bedrock//bedrock/testonly:assert_ok_and_assign",
-        "@bedrock//bedrock/testonly:files",
         "//tools:script_test",
         "//tools:test_environment",
         "@absl//absl/algorithm:container",
@@ -148,9 +147,11 @@ cc_test(
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@bedrock//bedrock/testonly:files",
         "@googletest//:gtest",
-        "@re2",
         "@googletest//:gtest_main",
+        "@re2",
     ],
 )
 

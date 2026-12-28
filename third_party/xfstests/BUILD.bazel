@@ -40,10 +40,9 @@ cc_library(
     name = "no_leak_check",
     testonly = 1,
     srcs = ["no_leak_check.c"],
-    alwayslink = True,
     visibility = ["//visibility:public"],
+    alwayslink = True,
 )
-
 
 # The static libraries and headers of t_immutable (libacl, libattr) and of
 # dbtest (gdbm's ndbm), taken from the Debian -dev packages of
@@ -111,8 +110,38 @@ cc_library(
     visibility = ["//visibility:public"],
     deps = deps,
 ) for name, lib, hdrs, deps in [
-    ("attr_static", "attr", ["attr/attributes.h", "attr/error_context.h", "attr/libattr.h"], []),
-    ("acl_static", "acl", ["acl/libacl.h", "sys/acl.h"], [":attr_static"]),
-    ("gdbm_static", "gdbm", ["gdbm.h"], []),
-    ("gdbm_compat_static", "gdbm_compat", ["gdbm-ndbm.h", "ndbm.h"], [":gdbm_static"]),
+    (
+        "attr_static",
+        "attr",
+        [
+            "attr/attributes.h",
+            "attr/error_context.h",
+            "attr/libattr.h",
+        ],
+        [],
+    ),
+    (
+        "acl_static",
+        "acl",
+        [
+            "acl/libacl.h",
+            "sys/acl.h",
+        ],
+        [":attr_static"],
+    ),
+    (
+        "gdbm_static",
+        "gdbm",
+        ["gdbm.h"],
+        [],
+    ),
+    (
+        "gdbm_compat_static",
+        "gdbm_compat",
+        [
+            "gdbm-ndbm.h",
+            "ndbm.h",
+        ],
+        [":gdbm_static"],
+    ),
 ]]

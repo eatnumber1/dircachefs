@@ -7,10 +7,10 @@ the stubs of the calls: for a library of any package, `lib`, of which `src` is
 the source that the planted mistakes change.
 """
 
-load("@rules_cc//cc:defs.bzl", "cc_library")
 load("@bedrock//bedrock/proof:bitcode.bzl", "NOT_BUILT_NATIVELY", "bitcode")
 load("@bedrock//bedrock/proof:crux.bzl", "crux_module", "crux_run")
 load("@bedrock//bedrock/proof:verdict_test.bzl", "plant_source", "verdict_test")
+load("@rules_cc//cc:defs.bzl", "cc_library")
 load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
 
 def _text_run(

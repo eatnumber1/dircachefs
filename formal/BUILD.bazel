@@ -10,8 +10,8 @@ load("//third_party/tlaplus:apalache.bzl", "apalache_test")
 load("//third_party/tlaplus:tlc.bzl", "tlc_test")
 load(":atime_matrix.bzl", "atime_known_bugs", "atime_matrix")
 load(":atime_results.bzl", "ATIME_RESULTS")
-load(":refusals_test.bzl", "formal_refusals_test_suite")
 load(":life_walk.bzl", "life_walk_log")
+load(":refusals_test.bzl", "formal_refusals_test_suite")
 load(":tlc_classes.bzl", "tlc_class", "tlc_pin")
 
 # Timeouts on GitHub runners (measured 2026-12-21, CI run 50779057879 at
@@ -29,6 +29,18 @@ load(":tlc_classes.bzl", "tlc_class", "tlc_pin")
 # at most half the timeout; those over it moved up (the same configuration,
 # invariants and properties: only the bound on the run changes, and the
 # verdict stays TLC's). atime_relink_crash's margin on a runner is row F2005.
+
+load(
+    "//test/qemu:manual_tests.bzl",
+    "daily_manual_tests_suite",
+    "manual_guest_tests_suite",
+)
+load("//tools:tree_files.bzl", "tree_files")
+
+# Trace.tla's own tests: hand-written traces (trace_tests/*.log, lines as
+# the recorder writes them) checked without a guest. Each states what it
+# shows.
+load(":trace.bzl", "tla_trace_log_test")
 
 # The workers of the longest checks. A machine with fewer CPUs runs such a
 # check alone (its action claims 16 CPUs), with as many workers as it has CPUs
@@ -75,10 +87,15 @@ MODEL = [
 # 1; the rest 2), the twins at 1 (rename2_small: 3). To update one, run both
 # and paste the count only if they agree; if not, that is the finding.
 PHASE1_DISTINCT_STATES = 1304559
+
 LONG_NAMES_DISTINCT_STATES = 226516
+
 INTERRUPT_DISTINCT_STATES = 2377661
+
 SMALL_DISTINCT_STATES = 810837
+
 NOLOCK_SMALL_DISTINCT_STATES = 149945
+
 RENAME2_SMALL_DISTINCT_STATES = 24176
 
 # The real model. MC_small: every request kind and invariant, today's
@@ -93,14 +110,14 @@ RENAME2_SMALL_DISTINCT_STATES = 24176
 # times are from the run of 2026-10-18 at load 19.
 tlc_test(
     name = "small_test",
-    resources = "largest",
     size = "large",
     timeout = "eternal",
-    config = "MC_small.cfg",
-    expect_distinct_states = SMALL_DISTINCT_STATES,
-    coverage = "coverage/MC_small.txt",
-    spec = "MC.tla",
     srcs = DCFS_MODULES,
+    config = "MC_small.cfg",
+    coverage = "coverage/MC_small.txt",
+    expect_distinct_states = SMALL_DISTINCT_STATES,
+    resources = "largest",
+    spec = "MC.tla",
     tlc_args = [
         "-coverage",
         "1",
@@ -111,23 +128,23 @@ tlc_test(
 # nothing and replies EIO.
 tlc_test(
     name = "probe_fail_test",
-    resources = "small",
     size = "small",
     timeout = "short",
-    config = "MC_probe_fail.cfg",
-    spec = "MC.tla",
     srcs = DCFS_MODULES,
+    config = "MC_probe_fail.cfg",
+    resources = "small",
+    spec = "MC.tla",
 )
 
 # A population may end early, and a listing goes out in parts (F3068).
 tlc_test(
     name = "fill_ends_test",
-    resources = "default",
     size = "medium",
     timeout = "long",
-    config = "MC_fill_ends.cfg",
-    spec = "MC.tla",
     srcs = DCFS_MODULES,
+    config = "MC_fill_ends.cfg",
+    resources = "default",
+    spec = "MC.tla",
 )
 
 # A statx of the directory may report a time that is no time: dcfs records
@@ -136,34 +153,34 @@ tlc_test(
 # known_bugs/bad_time_recorded_file.cfg; off in every other configuration.
 tlc_test(
     name = "bad_time_test",
-    resources = "small",
     size = "small",
     timeout = "short",
-    config = "MC_bad_time.cfg",
-    spec = "MC.tla",
     srcs = DCFS_MODULES,
+    config = "MC_bad_time.cfg",
+    resources = "small",
+    spec = "MC.tla",
 )
 
 # The same for the file F (held fill, refresh, lookup fill).
 tlc_test(
     name = "bad_time_file_test",
-    resources = "small",
     size = "small",
     timeout = "short",
-    config = "MC_bad_time_file.cfg",
-    spec = "MC.tla",
     srcs = DCFS_MODULES,
+    config = "MC_bad_time_file.cfg",
+    resources = "small",
+    spec = "MC.tla",
 )
 
 # The same for F's create and lookup fills (dcfs_borndirty.tla).
 tlc_test(
     name = "bad_time_borndirty_test",
-    resources = "small",
     size = "small",
     timeout = "short",
-    config = "MC_bad_time_borndirty.cfg",
-    spec = "MC.tla",
     srcs = DCFS_MODULES,
+    config = "MC_bad_time_borndirty.cfg",
+    resources = "small",
+    spec = "MC.tla",
 )
 
 # Step 12.24: a name longer than the backing's f_namelen is never answered
@@ -171,13 +188,13 @@ tlc_test(
 # 429,426 distinct states (about 65 s).
 tlc_test(
     name = "long_names_test",
-    resources = "default",
     size = "medium",
     timeout = "moderate",
+    srcs = DCFS_MODULES,
     config = "MC_long_names.cfg",
     expect_distinct_states = LONG_NAMES_DISTINCT_STATES,
+    resources = "default",
     spec = "MC.tla",
-    srcs = DCFS_MODULES,
 )
 
 # Step 12.12a (the audit's G4): without the kernel's lock, small enough for
@@ -187,14 +204,14 @@ tlc_test(
 # 58 s at load 7-14 (2026-10-25; 350,330 while phase 1 retried).
 tlc_test(
     name = "nolock_small_test",
-    resources = "default",
     size = "medium",
     timeout = "long",
-    config = "MC_nolock_small.cfg",
-    expect_distinct_states = NOLOCK_SMALL_DISTINCT_STATES,
-    coverage = "coverage/MC_nolock_small.txt",
-    spec = "MC.tla",
     srcs = DCFS_MODULES,
+    config = "MC_nolock_small.cfg",
+    coverage = "coverage/MC_nolock_small.txt",
+    expect_distinct_states = NOLOCK_SMALL_DISTINCT_STATES,
+    resources = "default",
+    spec = "MC.tla",
     tlc_args = [
         "-coverage",
         "1",
@@ -206,13 +223,13 @@ tlc_test(
 # distinct states, about 3 min at load 7 (2026-10-25).
 tlc_test(
     name = "phase1_test",
-    resources = "default",
     size = "medium",
     timeout = "long",
+    srcs = DCFS_MODULES,
     config = "MC_phase1.cfg",
     expect_distinct_states = PHASE1_DISTINCT_STATES,
+    resources = "default",
     spec = "MC.tla",
-    srcs = DCFS_MODULES,
 )
 
 # P6 S1: rename's atomicity (docs/plan/notes/
@@ -222,14 +239,14 @@ tlc_test(
 # distinct states, 88 s alone (2026-10-31).
 tlc_test(
     name = "rename_nolock_test",
-    expect_distinct_states = tlc_pin("rename_nolock_test"),
-    resources = "default",
     size = "medium",
     timeout = "long",
+    srcs = DCFS_MODULES,
     config = "MC_rename_nolock.cfg",
     coverage = "coverage/MC_rename_nolock.txt",
+    expect_distinct_states = tlc_pin("rename_nolock_test"),
+    resources = "default",
     spec = "MC.tla",
-    srcs = DCFS_MODULES,
     tlc_args = [
         "-coverage",
         "1",
@@ -239,35 +256,35 @@ tlc_test(
 # rename_test: 208,736 distinct states, 44 s alone (2026-10-31).
 tlc_test(
     name = "rename_test",
+    size = "medium",
+    srcs = DCFS_MODULES,
+    config = "MC_rename.cfg",
     expect_distinct_states = tlc_pin("rename_test"),
     resources = "default",
-    size = "medium",
-    config = "MC_rename.cfg",
     spec = "MC.tla",
-    srcs = DCFS_MODULES,
 )
 
 # rename_whiteout_test: RENAME_WHITEOUT in rename_test's bounds (F321):
 # 278,238 distinct states, 1 min 35 s alone (2026-11-08).
 tlc_test(
     name = "rename_whiteout_test",
-    expect_distinct_states = tlc_pin("rename_whiteout_test"),
-    resources = "default",
     size = "medium",
     timeout = "moderate",
-    config = "MC_rename_whiteout.cfg",
-    spec = "MC.tla",
     srcs = DCFS_MODULES,
+    config = "MC_rename_whiteout.cfg",
+    expect_distinct_states = tlc_pin("rename_whiteout_test"),
+    resources = "default",
+    spec = "MC.tla",
 )
 
 # rename_liveness_test: 15,556 distinct states, 15 s alone (2026-10-31).
 tlc_test(
     name = "rename_liveness_test",
-    resources = "small",
     size = "small",
-    config = "MC_rename_liveness.cfg",
-    spec = "MC.tla",
     srcs = DCFS_MODULES,
+    config = "MC_rename_liveness.cfg",
+    resources = "small",
+    spec = "MC.tla",
 )
 
 # rename_fail_liveness_test: RenameReplies with creates, so that a rename's
@@ -275,11 +292,11 @@ tlc_test(
 # distinct states, 44 s alone (2026-11-01).
 tlc_test(
     name = "rename_fail_liveness_test",
-    resources = "default",
     size = "medium",
-    config = "MC_rename_fail_liveness.cfg",
-    spec = "MC.tla",
     srcs = DCFS_MODULES,
+    config = "MC_rename_fail_liveness.cfg",
+    resources = "default",
+    spec = "MC.tla",
 )
 
 # P6-S7: a rename between two directories (followups row F331; the design
@@ -290,24 +307,24 @@ tlc_test(
 # rename2_test: 5,488,887, 30 min 14 s alone (2026-11-02), likewise.
 tlc_test(
     name = "rename2_nolock_test",
-    expect_distinct_states = tlc_pin("rename2_nolock_test"),
-    resources = "largest",
-    workers = LONG_WORKERS,
     size = "large",
     timeout = "eternal",
-    config = "MC_rename2_nolock.cfg",
-    spec = "MC.tla",
     srcs = DCFS_MODULES,
+    config = "MC_rename2_nolock.cfg",
+    expect_distinct_states = tlc_pin("rename2_nolock_test"),
+    resources = "largest",
+    spec = "MC.tla",
+    workers = LONG_WORKERS,
 )
 
 tlc_test(
     name = "rename2_test",
-    resources = "largest",
     size = "large",
     timeout = "eternal",
-    config = "MC_rename2.cfg",
-    spec = "MC.tla",
     srcs = DCFS_MODULES,
+    config = "MC_rename2.cfg",
+    resources = "largest",
+    spec = "MC.tla",
 )
 
 # The two above in smaller bounds, as nolock_small_test is to nolock_test:
@@ -315,14 +332,14 @@ tlc_test(
 # 291,738 distinct states, 2 min 00 s, and 48,981, 27 s (2026-11-02).
 tlc_test(
     name = "rename2_small_nolock_test",
-    expect_distinct_states = tlc_pin("rename2_small_nolock_test"),
-    resources = "default",
     size = "medium",
     timeout = "long",
+    srcs = DCFS_MODULES,
     config = "MC_rename2_small_nolock.cfg",
     coverage = "coverage/MC_rename2_small_nolock.txt",
+    expect_distinct_states = tlc_pin("rename2_small_nolock_test"),
+    resources = "default",
     spec = "MC.tla",
-    srcs = DCFS_MODULES,
     tlc_args = [
         "-coverage",
         "1",
@@ -336,35 +353,35 @@ tlc_test(
 # 587,254, 3 min 28 s (2026-11-03).
 tlc_test(
     name = "rename2_twice_test",
+    size = "medium",
+    srcs = DCFS_MODULES,
+    config = "MC_rename2_twice.cfg",
     expect_distinct_states = tlc_pin("rename2_twice_test"),
     resources = "default",
-    size = "medium",
-    config = "MC_rename2_twice.cfg",
     spec = "MC.tla",
-    srcs = DCFS_MODULES,
 )
 
 tlc_test(
     name = "rename2_twice_nolock_test",
-    expect_distinct_states = tlc_pin("rename2_twice_nolock_test"),
-    resources = "default",
     size = "medium",
     timeout = "long",
-    config = "MC_rename2_twice_nolock.cfg",
-    spec = "MC.tla",
     srcs = DCFS_MODULES,
+    config = "MC_rename2_twice_nolock.cfg",
+    expect_distinct_states = tlc_pin("rename2_twice_nolock_test"),
+    resources = "default",
+    spec = "MC.tla",
 )
 
 tlc_test(
     name = "rename2_small_test",
-    resources = "small",
     size = "medium",
     timeout = "long",
-    config = "MC_rename2_small.cfg",
-    expect_distinct_states = RENAME2_SMALL_DISTINCT_STATES,
-    coverage = "coverage/MC_rename2_small.txt",
-    spec = "MC.tla",
     srcs = DCFS_MODULES,
+    config = "MC_rename2_small.cfg",
+    coverage = "coverage/MC_rename2_small.txt",
+    expect_distinct_states = RENAME2_SMALL_DISTINCT_STATES,
+    resources = "small",
+    spec = "MC.tla",
     tlc_args = [
         "-coverage",
         "1",
@@ -375,12 +392,12 @@ tlc_test(
 # interrupt_liveness).
 tlc_test(
     name = "interrupt_erename_test",
-    resources = "small",
     size = "small",
     timeout = "short",
-    config = "MC_interrupt_erename.cfg",
-    spec = "MC.tla",
     srcs = DCFS_MODULES,
+    config = "MC_interrupt_erename.cfg",
+    resources = "small",
+    spec = "MC.tla",
 )
 
 # Row F1513: a phase 3 that fails whole for a create, a linkcreate, an
@@ -388,14 +405,14 @@ tlc_test(
 # bugs phase3_attrs_unowned and phase3_attrs_seq_only (their configuration).
 tlc_test(
     name = "phase3_fail_test",
-    expect_distinct_states = tlc_pin("phase3_fail_test"),
-    resources = "default",
     size = "medium",
     timeout = "long",
+    srcs = DCFS_MODULES,
     config = "MC_phase3_fail.cfg",
     coverage = "coverage/MC_phase3_fail.txt",
+    expect_distinct_states = tlc_pin("phase3_fail_test"),
+    resources = "default",
     spec = "MC.tla",
-    srcs = DCFS_MODULES,
     tlc_args = [
         "-coverage",
         "1",
@@ -404,47 +421,47 @@ tlc_test(
 
 tlc_test(
     name = "phase3_control_test",
-    resources = "small",
     size = "small",
     timeout = "short",
-    config = "MC_phase3_control.cfg",
-    spec = "MC.tla",
     srcs = DCFS_MODULES,
+    config = "MC_phase3_control.cfg",
+    resources = "small",
+    spec = "MC.tla",
 )
 
 # Row F1513: a rename across D and E overlapping a rename of E within its
 # parent.
 tlc_test(
     name = "rename2_erename_test",
-    expect_distinct_states = tlc_pin("rename2_erename_test"),
-    resources = "default",
     size = "medium",
     timeout = "long",  # 151.1 s on a runner, 35 s remotely (2026-12-21)
-    config = "MC_rename2_erename.cfg",
-    spec = "MC.tla",
     srcs = DCFS_MODULES,
+    config = "MC_rename2_erename.cfg",
+    expect_distinct_states = tlc_pin("rename2_erename_test"),
+    resources = "default",
+    spec = "MC.tla",
 )
 
 tlc_test(
     name = "recovery_test",
-    resources = "small",
     size = "medium",
     timeout = "moderate",
-    config = "MC_recovery.cfg",
-    spec = "MC.tla",
     srcs = DCFS_MODULES,
+    config = "MC_recovery.cfg",
+    resources = "small",
+    spec = "MC.tla",
 )
 
 # F1442: the backing filesystem stopped by FS_IOC_SHUTDOWN through dcfs,
 # served over, shut down, remounted and started again (MC_stop.cfg).
 tlc_test(
     name = "stop_test",
-    resources = "small",
     size = "medium",
     timeout = "moderate",
-    config = "MC_stop.cfg",
-    spec = "MC.tla",
     srcs = DCFS_MODULES,
+    config = "MC_stop.cfg",
+    resources = "small",
+    spec = "MC.tla",
 )
 
 # F1442 with F1630: the stop while F is open (MC_stop_atime.cfg), and
@@ -452,25 +469,25 @@ tlc_test(
 # a remount with F's row marked held.
 tlc_test(
     name = "stop_atime_test",
-    expect_distinct_states = tlc_pin("stop_atime_test"),
-    resources = "default",
     size = "medium",
     timeout = "long",
-    config = "MC_stop_atime.cfg",
-    spec = "MC.tla",
     srcs = DCFS_MODULES,
+    config = "MC_stop_atime.cfg",
+    expect_distinct_states = tlc_pin("stop_atime_test"),
+    resources = "default",
+    spec = "MC.tla",
 )
 
 [
     tlc_test(
         name = "stop_%s_test" % witness,
-        resources = "small",
         size = "medium",
         timeout = "moderate",
+        srcs = DCFS_MODULES,
         config = "MC_stop_%s.cfg" % witness,
         expect_violation = violation,
+        resources = "small",
         spec = "MC.tla",
-        srcs = DCFS_MODULES,
     )
     for witness, violation in [
         ("dead_conn", "Invariant StopDeadConnUnreached is violated"),
@@ -481,21 +498,21 @@ tlc_test(
 # F1442: MC_stop.cfg under ext4's reordering (MC_stop_ext4.cfg).
 tlc_test(
     name = "stop_ext4_test",
-    resources = "small",
     size = "medium",
     timeout = "moderate",
-    config = "MC_stop_ext4.cfg",
-    spec = "MC.tla",
     srcs = DCFS_MODULES,
+    config = "MC_stop_ext4.cfg",
+    resources = "small",
+    spec = "MC.tla",
 )
 
 tlc_test(
     name = "liveness_test",
-    resources = "default",
     size = "medium",
-    config = "MC_liveness.cfg",
-    spec = "MC.tla",
     srcs = DCFS_MODULES,
+    config = "MC_liveness.cfg",
+    resources = "default",
+    spec = "MC.tla",
 )
 
 # FUSE_INTERRUPT (Phase 22): the Interrupt action, with the kernel's lock,
@@ -508,13 +525,13 @@ tlc_test(
 # "moderate" at load 30.
 tlc_test(
     name = "interrupt_test",
-    resources = "default",
     size = "medium",
     timeout = "long",
+    srcs = DCFS_MODULES,
     config = "MC_interrupt.cfg",
     expect_distinct_states = INTERRUPT_DISTINCT_STATES,
+    resources = "default",
     spec = "MC.tla",
-    srcs = DCFS_MODULES,
 )
 
 # Step 22.5: an interrupted request eventually replies, EINTR at an
@@ -524,22 +541,22 @@ tlc_test(
 # 2026-10-18: "eternal", for "long" timed out twice at that load).
 tlc_test(
     name = "interrupt_liveness_test",
-    resources = "small",
     size = "medium",
     timeout = "long",
-    config = "MC_interrupt_liveness.cfg",
-    spec = "MC.tla",
     srcs = DCFS_MODULES,
+    config = "MC_interrupt_liveness.cfg",
+    resources = "small",
+    spec = "MC.tla",
 )
 
 tlc_test(
     name = "interrupt_liveness_slots_test",
-    resources = "default",
     size = "large",
     timeout = "eternal",
-    config = "MC_interrupt_liveness_slots.cfg",
-    spec = "MC.tla",
     srcs = DCFS_MODULES,
+    config = "MC_interrupt_liveness_slots.cfg",
+    resources = "default",
+    spec = "MC.tla",
 )
 
 # Since step 22.5: interrupt_muts2 1,755,235 distinct states (892,708
@@ -549,24 +566,24 @@ tlc_test(
 # (2026-10-17): "eternal".
 tlc_test(
     name = "interrupt_muts2_test",
-    expect_distinct_states = tlc_pin("interrupt_muts2_test"),
-    resources = "default",
     size = "large",
     timeout = "eternal",
-    config = "MC_interrupt_muts2.cfg",
-    spec = "MC.tla",
     srcs = DCFS_MODULES,
+    config = "MC_interrupt_muts2.cfg",
+    expect_distinct_states = tlc_pin("interrupt_muts2_test"),
+    resources = "default",
+    spec = "MC.tla",
 )
 
 tlc_test(
     name = "interrupt_nolock_test",
-    expect_distinct_states = tlc_pin("interrupt_nolock_test"),
-    resources = "default",
     size = "large",
     timeout = "eternal",
-    config = "MC_interrupt_nolock.cfg",
-    spec = "MC.tla",
     srcs = DCFS_MODULES,
+    config = "MC_interrupt_nolock.cfg",
+    expect_distinct_states = tlc_pin("interrupt_nolock_test"),
+    resources = "default",
+    spec = "MC.tla",
 )
 
 # Step 22.5: FUSE_INTERRUPT for F's requests and a file's data (F's
@@ -574,22 +591,22 @@ tlc_test(
 # bound and every invariant of MC_atime.cfg and MC_borndirty.cfg.
 tlc_test(
     name = "interrupt_files_test",
-    resources = "small",
     size = "medium",
     timeout = "long",
-    config = "MC_interrupt_files.cfg",
-    spec = "MC.tla",
     srcs = DCFS_MODULES,
+    config = "MC_interrupt_files.cfg",
+    resources = "small",
+    spec = "MC.tla",
 )
 
 tlc_test(
     name = "interrupt_borndirty_test",
-    resources = "small",
     size = "medium",
     timeout = "long",
-    config = "MC_interrupt_borndirty.cfg",
-    spec = "MC.tla",
     srcs = DCFS_MODULES,
+    config = "MC_interrupt_borndirty.cfg",
+    resources = "small",
+    spec = "MC.tla",
 )
 
 # Step 22.5: every interruption point is reached by an interrupted request
@@ -614,13 +631,13 @@ INTERRUPT_REACH = {
 [
     tlc_test(
         name = "interrupt_reach_%s_test" % pc,
-        resources = tlc_class("interrupt_reach_%s_test" % pc),
         size = "small",
         timeout = "short",
+        srcs = MODEL,
         config = ":interrupt_reach_%s_cfg" % pc,
         expect_violation = "Invariant NeverInterruptedAt_%s is violated" % pc,
+        resources = tlc_class("interrupt_reach_%s_test" % pc),
         spec = "InterruptReach.tla",
-        srcs = MODEL,
     )
     for pc in INTERRUPT_REACH
 ]
@@ -630,14 +647,14 @@ INTERRUPT_REACH = {
 # and not run for atime-only rows).
 tlc_test(
     name = "atime_test",
-    expect_distinct_states = tlc_pin("atime_test"),
-    resources = "default",
     # 490.9 s on a runner, 166 s remotely (2026-12-21).
     size = "large",
     timeout = "eternal",
-    config = "MC_atime.cfg",
-    spec = "MC.tla",
     srcs = DCFS_MODULES,
+    config = "MC_atime.cfg",
+    expect_distinct_states = tlc_pin("atime_test"),
+    resources = "default",
+    spec = "MC.tla",
 )
 
 # Writable opens of F (dcfs_atime.tla, "Writable opens"): a getattr while
@@ -650,17 +667,20 @@ tlc_test(
 [
     tlc_test(
         name = "atime_writable_%s_test" % start,
+        size = "large",
+        timeout = "eternal",
+        srcs = DCFS_MODULES,
+        config = "MC_atime_writable_%s.cfg" % start,
         expect_distinct_states = tlc_pin("atime_writable_%s_test" % start),
         # some: 3165.5 s of 3600 on a runner, 794 s remotely (2026-12-21).
         resources = "default",
-        workers = LONG_WORKERS,
-        size = "large",
-        timeout = "eternal",
-        config = "MC_atime_writable_%s.cfg" % start,
         spec = "MC.tla",
-        srcs = DCFS_MODULES,
+        workers = LONG_WORKERS,
     )
-    for start in ["none", "some"]
+    for start in [
+        "none",
+        "some",
+    ]
 ]
 
 # Row F3014: writable mappings of F (dcfs_atime.tla, "Writable mappings"):
@@ -669,13 +689,13 @@ tlc_test(
 # or a stop, so the next start keeps it while the dead connection lives.
 tlc_test(
     name = "atime_mapping_test",
-    expect_distinct_states = tlc_pin("atime_mapping_test"),
-    resources = "default",
     size = "large",
     timeout = "eternal",
-    config = "MC_atime_mapping.cfg",
-    spec = "MC.tla",
     srcs = DCFS_MODULES,
+    config = "MC_atime_mapping.cfg",
+    expect_distinct_states = tlc_pin("atime_mapping_test"),
+    resources = "default",
+    spec = "MC.tla",
 )
 
 # ... with F's capability and its name read: a mapping's MADV_REMOVE
@@ -683,38 +703,38 @@ tlc_test(
 # while F may be mapped.
 tlc_test(
     name = "atime_mapping_cap_test",
-    expect_distinct_states = tlc_pin("atime_mapping_cap_test"),
-    resources = "default",
     size = "large",
     timeout = "eternal",
-    config = "MC_atime_mapping_cap.cfg",
-    spec = "MC.tla",
     srcs = DCFS_MODULES,
+    config = "MC_atime_mapping_cap.cfg",
+    expect_distinct_states = tlc_pin("atime_mapping_cap_test"),
+    resources = "default",
+    spec = "MC.tla",
 )
 
 # ... with read-only opens of F: a reader's last release after a punch.
 tlc_test(
     name = "atime_mapping_cap_reader_test",
-    expect_distinct_states = tlc_pin("atime_mapping_cap_reader_test"),
-    resources = "default",
     size = "large",
     timeout = "eternal",
-    config = "MC_atime_mapping_cap_reader.cfg",
-    spec = "MC.tla",
     srcs = DCFS_MODULES,
+    config = "MC_atime_mapping_cap_reader.cfg",
+    expect_distinct_states = tlc_pin("atime_mapping_cap_reader_test"),
+    resources = "default",
+    spec = "MC.tla",
 )
 
 # ... with a sync point in flight while the last writer closes and a request
 # fills.
 tlc_test(
     name = "atime_mapping_cap_sync_test",
-    expect_distinct_states = tlc_pin("atime_mapping_cap_sync_test"),
-    resources = "default",
     size = "large",
     timeout = "eternal",
-    config = "MC_atime_mapping_cap_sync.cfg",
-    spec = "MC.tla",
     srcs = DCFS_MODULES,
+    config = "MC_atime_mapping_cap_sync.cfg",
+    expect_distinct_states = tlc_pin("atime_mapping_cap_sync_test"),
+    resources = "default",
+    spec = "MC.tla",
     workers = LONG_WORKERS,
 )
 
@@ -722,13 +742,13 @@ tlc_test(
 # stays.
 tlc_test(
     name = "atime_mapping_cap_two_opens_test",
-    expect_distinct_states = tlc_pin("atime_mapping_cap_two_opens_test"),
-    resources = "default",
     size = "large",
     timeout = "eternal",
-    config = "MC_atime_mapping_cap_two_opens.cfg",
-    spec = "MC.tla",
     srcs = DCFS_MODULES,
+    config = "MC_atime_mapping_cap_two_opens.cfg",
+    expect_distinct_states = tlc_pin("atime_mapping_cap_two_opens_test"),
+    resources = "default",
+    spec = "MC.tla",
     workers = LONG_WORKERS,
 )
 
@@ -737,13 +757,13 @@ tlc_test(
 # formal gate stage runs it when a model file changes, and the daily run.
 tlc_test(
     name = "atime_mapping_cap_sync_two_opens_test",
-    expect_distinct_states = tlc_pin("atime_mapping_cap_sync_two_opens_test"),
-    resources = "default",
     size = "large",
     timeout = "eternal",
-    config = "MC_atime_mapping_cap_sync_two_opens.cfg",
-    spec = "MC.tla",
     srcs = DCFS_MODULES,
+    config = "MC_atime_mapping_cap_sync_two_opens.cfg",
+    expect_distinct_states = tlc_pin("atime_mapping_cap_sync_two_opens_test"),
+    resources = "default",
+    spec = "MC.tla",
     tags = ["manual"],
     workers = LONG_WORKERS,
 )
@@ -751,37 +771,37 @@ tlc_test(
 # ... with two crashes in a behaviour.
 tlc_test(
     name = "atime_mapping_crashes2_test",
-    expect_distinct_states = tlc_pin("atime_mapping_crashes2_test"),
-    resources = "default",
     size = "large",
     timeout = "eternal",
-    config = "MC_atime_mapping_crashes2.cfg",
-    spec = "MC.tla",
     srcs = DCFS_MODULES,
+    config = "MC_atime_mapping_crashes2.cfg",
+    expect_distinct_states = tlc_pin("atime_mapping_crashes2_test"),
+    resources = "default",
+    spec = "MC.tla",
 )
 
 # Reach witness: a dead writer maps F after the crash (DeadMap).
 tlc_test(
     name = "atime_mapping_reach_deadmap_test",
-    resources = "small",
     size = "small",
     timeout = "moderate",
+    srcs = DCFS_MODULES,
     config = "MC_atime_mapping_reach_deadmap.cfg",
     expect_violation = "Action property DeadMapUnreached is violated",
+    resources = "small",
     spec = "MC.tla",
-    srcs = DCFS_MODULES,
 )
 
 # Reach witness: a stop ends a written hold (StopEndsHold, row F3038).
 tlc_test(
     name = "atime_mapping_reach_stopends_test",
-    resources = "small",
     size = "small",
     timeout = "moderate",
+    srcs = DCFS_MODULES,
     config = "MC_atime_mapping_reach_stopends.cfg",
     expect_violation = "Action property StopEndsUnreached is violated",
+    resources = "small",
     spec = "MC.tla",
-    srcs = DCFS_MODULES,
 )
 
 # Reach witness: a start after a clean stop whose late close takes the clean
@@ -789,41 +809,41 @@ tlc_test(
 # takes a recover line's "late_close" for.
 tlc_test(
     name = "late_close_reach_test",
-    resources = "small",
     size = "small",
     timeout = "moderate",
+    srcs = MODEL,
     config = "MC_late_close_reach.cfg",
     expect_violation = (
         "Action property MovedLateCloseUnreached is violated"
     ),
+    resources = "small",
     spec = "LateCloseReach.tla",
-    srcs = MODEL,
 )
 
 # Reach witness: a stop at the superblock's end with a RELEASE never read is
 # clean (BeginShutdown, row F3038).
 tlc_test(
     name = "atime_mapping_reach_lostrelease_test",
-    resources = "small",
     size = "small",
     timeout = "moderate",
+    srcs = DCFS_MODULES,
     config = "MC_atime_mapping_reach_lostrelease.cfg",
     expect_violation = (
         "Action property WriterStopCleanUnreached is violated"
     ),
+    resources = "small",
     spec = "MC.tla",
-    srcs = DCFS_MODULES,
 )
 
 # Its other side: a stop with only a reader is no such witness (row F3084).
 tlc_test(
     name = "atime_reach_lostrelease_reader_test",
-    resources = "small",
     size = "small",
     timeout = "short",
-    config = "MC_atime_reach_lostrelease_reader.cfg",
-    spec = "MC.tla",
     srcs = DCFS_MODULES,
+    config = "MC_atime_reach_lostrelease_reader.cfg",
+    resources = "small",
+    spec = "MC.tla",
 )
 
 # F's security.capability (dcfs_atime.tla, "The capability xattr"): the
@@ -831,13 +851,13 @@ tlc_test(
 # a setattr of F open for writing with it absent records nothing.
 tlc_test(
     name = "cap_test",
-    expect_distinct_states = tlc_pin("cap_test"),
-    resources = "default",
     size = "medium",
     timeout = "long",
-    config = "MC_cap.cfg",
-    spec = "MC.tla",
     srcs = DCFS_MODULES,
+    config = "MC_cap.cfg",
+    expect_distinct_states = tlc_pin("cap_test"),
+    resources = "default",
+    spec = "MC.tla",
 )
 
 # F1555: a stop with F still open for writing, and the kernel's writes
@@ -845,23 +865,23 @@ tlc_test(
 # what the cache serves stays the backing's.
 tlc_test(
     name = "cap_dead_test",
-    expect_distinct_states = tlc_pin("cap_dead_test"),
-    resources = "default",
     size = "medium",
     timeout = "long",
-    config = "MC_cap_dead.cfg",
-    spec = "MC.tla",
     srcs = DCFS_MODULES,
+    config = "MC_cap_dead.cfg",
+    expect_distinct_states = tlc_pin("cap_dead_test"),
+    resources = "default",
+    spec = "MC.tla",
 )
 
 tlc_test(
     name = "atime_crash_test",
-    resources = "small",
     size = "medium",
     timeout = "long",
-    config = "MC_atime_crash.cfg",
-    spec = "MC.tla",
     srcs = DCFS_MODULES,
+    config = "MC_atime_crash.cfg",
+    resources = "small",
+    spec = "MC.tla",
 )
 
 # A removed F and its relink (dcfs_atime.tla, "Removed F and the relink"):
@@ -871,26 +891,26 @@ tlc_test(
 # 14,005,930, 21 min 18 s (2026-12-20); hence the eternal timeout.
 tlc_test(
     name = "atime_relink_test",
-    expect_distinct_states = tlc_pin("atime_relink_test"),
-    resources = "default",
     size = "large",
     timeout = "eternal",
-    config = "MC_atime_relink.cfg",
-    spec = "MC.tla",
     srcs = DCFS_MODULES,
+    config = "MC_atime_relink.cfg",
+    expect_distinct_states = tlc_pin("atime_relink_test"),
+    resources = "default",
+    spec = "MC.tla",
 )
 
 tlc_test(
     name = "atime_relink_crash_test",
+    size = "large",
+    timeout = "eternal",
+    srcs = DCFS_MODULES,
+    config = "MC_atime_relink_crash.cfg",
     expect_distinct_states = tlc_pin("atime_relink_crash_test"),
     # Timed out at 3600 s on a runner, 1389 s remotely (2026-12-21): row F2005.
     resources = "default",
-    workers = LONG_WORKERS,
-    size = "large",
-    timeout = "eternal",
-    config = "MC_atime_relink_crash.cfg",
     spec = "MC.tla",
-    srcs = DCFS_MODULES,
+    workers = LONG_WORKERS,
 )
 
 # The relink's reach witnesses (each expected violated): a relink with a
@@ -899,13 +919,13 @@ tlc_test(
 [
     tlc_test(
         name = "atime_relink_reach_%s_test" % witness,
-        resources = "small",
         size = "small",
         timeout = "moderate",
+        srcs = DCFS_MODULES,
         config = "MC_atime_relink_reach_%s.cfg" % witness,
         expect_violation = "Invariant %s is violated" % invariant,
+        resources = "small",
         spec = "MC.tla",
-        srcs = DCFS_MODULES,
     )
     for witness, invariant in {
         "writer": "RelinkWriterUnreached",
@@ -920,19 +940,19 @@ tlc_test(
 # 312 s is 936 s, past "long"'s 900 s.
 tlc_test(
     name = "atime_concurrent_test",
-    expect_distinct_states = tlc_pin("atime_concurrent_test"),
-    resources = "default",
-    workers = LONG_WORKERS,
     size = "large",
     timeout = "eternal",
+    srcs = DCFS_MODULES,
     config = "MC_atime_concurrent.cfg",
     coverage = "coverage/MC_atime_concurrent.txt",
+    expect_distinct_states = tlc_pin("atime_concurrent_test"),
+    resources = "default",
     spec = "MC.tla",
-    srcs = DCFS_MODULES,
     tlc_args = [
         "-coverage",
         "1",
     ],
+    workers = LONG_WORKERS,
 )
 
 # Larger bounds. Timeout: 10,239,570 distinct states since step 12.7b's
@@ -943,14 +963,14 @@ tlc_test(
 # 27 min without it at load 11): about 2,000 s, past "long"'s 900 s.
 tlc_test(
     name = "large_test",
-    expect_distinct_states = tlc_pin("large_test"),
-    resources = "largest",
-    workers = LONG_WORKERS,
     size = "large",
     timeout = "eternal",
-    config = "MC_large.cfg",
-    spec = "MC.tla",
     srcs = DCFS_MODULES,
+    config = "MC_large.cfg",
+    expect_distinct_states = tlc_pin("large_test"),
+    resources = "largest",
+    spec = "MC.tla",
+    workers = LONG_WORKERS,
 )
 
 # Without the kernel's directory lock (the coroutine future). Timeout:
@@ -960,14 +980,14 @@ tlc_test(
 # step, too close to "long"'s 900 s.
 tlc_test(
     name = "nolock_test",
-    expect_distinct_states = tlc_pin("nolock_test"),
-    resources = "largest",
-    workers = LONG_WORKERS,
     size = "large",
     timeout = "eternal",
-    config = "MC_nolock.cfg",
-    spec = "MC.tla",
     srcs = DCFS_MODULES,
+    config = "MC_nolock.cfg",
+    expect_distinct_states = tlc_pin("nolock_test"),
+    resources = "largest",
+    spec = "MC.tla",
+    workers = LONG_WORKERS,
 )
 
 # The backing filesystem's crash consistency (step 12.8; README.md, "The
@@ -979,13 +999,13 @@ tlc_test(
 [
     tlc_test(
         name = "crash_%s_test" % regime,
-        expect_distinct_states = tlc_pin("crash_%s_test" % regime),
-        resources = tlc_class("crash_%s_test" % regime),
         size = "medium",
         timeout = "moderate",
-        config = "MC_crash_%s.cfg" % regime,
-        spec = "MC.tla",
         srcs = DCFS_MODULES,
+        config = "MC_crash_%s.cfg" % regime,
+        expect_distinct_states = tlc_pin("crash_%s_test" % regime),
+        resources = tlc_class("crash_%s_test" % regime),
+        spec = "MC.tla",
     )
     for regime in [
         "ext4",
@@ -1006,15 +1026,15 @@ tlc_test(
 [
     tlc_test(
         name = "sync_%s_test" % config,
-        expect_distinct_states = tlc_pin("sync_%s_test" % config),
-        resources = tlc_class("sync_%s_test" % config),
         size = "medium",
         # btrfs_c_keep_born: 239 to 807 s on CI's runners, 154 s remotely
         # (2026-12-23); ext4_a_keep_born 140 s, 32 s remotely (2026-12-21).
         timeout = "eternal" if config == "btrfs_c_keep_born" else "long",
-        config = "MC_sync_%s.cfg" % config,
-        spec = "MC.tla",
         srcs = DCFS_MODULES,
+        config = "MC_sync_%s.cfg" % config,
+        expect_distinct_states = tlc_pin("sync_%s_test" % config),
+        resources = tlc_class("sync_%s_test" % config),
+        spec = "MC.tla",
     )
     for config in [
         "ext4_a_keep",
@@ -1048,13 +1068,13 @@ tlc_test(
 [
     tlc_test(
         name = "sync_%s_mapping_test" % config,
-        expect_distinct_states = tlc_pin("sync_%s_mapping_test" % config),
-        resources = "default",
         size = "large",
         timeout = "eternal",
-        config = "MC_sync_%s_mapping.cfg" % config,
-        spec = "MC.tla",
         srcs = DCFS_MODULES,
+        config = "MC_sync_%s_mapping.cfg" % config,
+        expect_distinct_states = tlc_pin("sync_%s_mapping_test" % config),
+        resources = "default",
+        spec = "MC.tla",
         workers = LONG_WORKERS,
     )
     for config in [
@@ -1071,13 +1091,13 @@ tlc_test(
 [
     tlc_test(
         name = "sync_%s_bound_test" % config,
-        resources = tlc_class("sync_%s_bound_test" % config),
         size = "small",
         timeout = "short",
+        srcs = DCFS_MODULES,
         config = "MC_sync_%s_bound.cfg" % config,
         expect_violation = "Action property SyncPointEmpties is violated",
+        resources = tlc_class("sync_%s_bound_test" % config),
         spec = "MC.tla",
-        srcs = DCFS_MODULES,
     )
     for config in [
         "ext4_a_keep",
@@ -1094,13 +1114,13 @@ tlc_test(
 [
     tlc_test(
         name = "sync_%s_aged_%s_test" % (config, window),
-        resources = tlc_class("sync_%s_aged_%s_test" % (config, window)),
         size = "small",
         timeout = "short",
+        srcs = DCFS_MODULES,
         config = "MC_sync_%s_aged_%s.cfg" % (config, window),
         expect_violation = "Invariant %s is violated" % unreached,
+        resources = tlc_class("sync_%s_aged_%s_test" % (config, window)),
         spec = "MC.tla",
-        srcs = DCFS_MODULES,
     )
     for config in [
         "ext4_a",
@@ -1120,13 +1140,13 @@ tlc_test(
 [
     tlc_test(
         name = "sync_%s_clock_%s_test" % (config, witness),
-        resources = tlc_class("sync_%s_clock_%s_test" % (config, witness)),
         size = "small",
         timeout = "short",
+        srcs = DCFS_MODULES,
         config = "MC_sync_%s_clock_%s.cfg" % (config, witness),
         expect_violation = "Action property %s is violated" % unreached,
+        resources = tlc_class("sync_%s_clock_%s_test" % (config, witness)),
         spec = "MC.tla",
-        srcs = DCFS_MODULES,
     )
     for config in [
         "ext4_a",
@@ -1151,16 +1171,16 @@ tlc_test(
 [
     tlc_test(
         name = "borndirty_%s_test" % config,
-        expect_distinct_states = tlc_pin("borndirty_%s_test" % config),
-        resources = tlc_class("borndirty_%s_test" % config),
-        # ext4: 490 s with the class's 3 (2026-12-23).
-        workers = LONG_WORKERS if config == "ext4" else None,
         size = "large" if config == "ext4" else "medium",
         # seq: 298 to 690 s on CI's runners (2026-12-23).
         timeout = "eternal" if config in ("ext4", "seq") else "long",
-        config = "MC_borndirty%s.cfg" % suffix,
-        spec = "MC.tla",
         srcs = DCFS_MODULES,
+        config = "MC_borndirty%s.cfg" % suffix,
+        expect_distinct_states = tlc_pin("borndirty_%s_test" % config),
+        resources = tlc_class("borndirty_%s_test" % config),
+        spec = "MC.tla",
+        # ext4: 490 s with the class's 3 (2026-12-23).
+        workers = LONG_WORKERS if config == "ext4" else None,
     )
     for config, suffix in [
         ("seq", ""),
@@ -1177,12 +1197,12 @@ tlc_test(
 [
     tlc_test(
         name = "litmus_%s_test" % litmus,
-        resources = tlc_class("litmus_%s_test" % litmus),
         size = "small",
         timeout = "short",
-        config = "MC_litmus_%s.cfg" % litmus,
-        spec = "MClitmus.tla",
         srcs = ["MC.tla"] + DCFS_MODULES,
+        config = "MC_litmus_%s.cfg" % litmus,
+        resources = tlc_class("litmus_%s_test" % litmus),
+        spec = "MClitmus.tla",
     )
     for litmus in [
         "replace_seq",
@@ -1203,13 +1223,13 @@ tlc_test(
 [
     tlc_test(
         name = "no_stronger_than_%s_test" % config,
-        resources = tlc_class("no_stronger_than_%s_test" % config),
         size = "small",
         timeout = "short",
+        srcs = ["MC.tla"] + DCFS_MODULES,
         config = "no_stronger/%s.cfg" % config,
         expect_violation = "Invariant LitmusOK is violated",
+        resources = tlc_class("no_stronger_than_%s_test" % config),
         spec = "MClitmus.tla",
-        srcs = ["MC.tla"] + DCFS_MODULES,
     )
     for config in [
         "ext4_fsync_file_loses_entry",  # with fsync_file_ext4
@@ -1455,26 +1475,26 @@ KNOWN_BUGS = {
 # Step 12.12a: R4's finding in MC_nolock_small's bounds (medium).
 tlc_test(
     name = "known_bug_rename_stale_source_nolock_small_test",
-    resources = "default",
     size = "medium",
     timeout = "long",
+    srcs = MODEL,
     config = "known_bugs/rename_stale_source_nolock_small.cfg",
     expect_violation = "Invariant CacheNeverWrong is violated",
+    resources = "default",
     spec = "known_bugs/rename_stale_source.tla",
-    srcs = MODEL,
 )
 
 # P6-S1: and in MC_rename_nolock's bounds: 99,496 distinct states before
 # the counterexample, 16 s alone (2026-10-31).
 tlc_test(
     name = "known_bug_rename_stale_source_rename_nolock_test",
-    resources = "small",
     size = "small",
     timeout = "moderate",  # 33.9 s on a runner (2026-12-21)
+    srcs = MODEL,
     config = "known_bugs/rename_stale_source_rename_nolock.cfg",
     expect_violation = "Invariant CacheNeverWrong is violated",
+    resources = "small",
     spec = "known_bugs/rename_stale_source.tla",
-    srcs = MODEL,
 )
 
 # P6-S1's mutation run (docs/plan/notes/p6-s1-evidence-2026-11-01.md): two
@@ -1489,33 +1509,33 @@ tlc_test(
 # rename_reply_ok_after_failure 71,208 (9 s).
 tlc_test(
     name = "known_bug_rename_stale_source_observed_test",
-    resources = "small",
     size = "small",
     timeout = "moderate",  # 30.9 s on a runner (2026-12-21)
+    srcs = MODEL,
     config = "known_bugs/rename_stale_source_observed.cfg",
     expect_violation = "Action property RenameObservedAtomic is violated",
+    resources = "small",
     spec = "known_bugs/rename_stale_source.tla",
-    srcs = MODEL,
 )
 
 tlc_test(
     name = "known_bug_phase1_reads_every_guard_event_eagain_test",
-    resources = "small",
     size = "small",
+    srcs = MODEL,
     config = "known_bugs/phase1_reads_every_guard_event_eagain.cfg",
     expect_violation = "Action property NotRefusedUnderTheLock is violated",
+    resources = "small",
     spec = "known_bugs/phase1_reads_every_guard_event.tla",
-    srcs = MODEL,
 )
 
 tlc_test(
     name = "known_bug_rename_reply_ok_after_failure_test",
-    resources = "small",
     size = "small",
+    srcs = MODEL,
     config = "known_bugs/rename_reply_ok_after_failure.cfg",
     expect_violation = "Action property RenameErrorAtomic is violated",
+    resources = "small",
     spec = "known_bugs/reply_after_failed_syscall.tla",
-    srcs = MODEL,
 )
 
 # rename_stale_source explores 993,559 distinct states before its
@@ -1526,13 +1546,13 @@ KNOWN_BUG_TIMEOUTS = {"rename_stale_source": "long"}
 [
     tlc_test(
         name = "known_bug_%s_test" % bug,
-        resources = tlc_class("known_bug_%s_test" % bug),
         size = "medium",
         timeout = KNOWN_BUG_TIMEOUTS.get(bug, "moderate"),
+        srcs = MODEL,
         config = "known_bugs/%s.cfg" % bug,
         expect_violation = violation,
+        resources = tlc_class("known_bug_%s_test" % bug),
         spec = "known_bugs/%s.tla" % bug,
-        srcs = MODEL,
     )
     for bug, violation in KNOWN_BUGS.items()
 ]
@@ -1541,13 +1561,13 @@ KNOWN_BUG_TIMEOUTS = {"rename_stale_source": "long"}
 # stuck. One would hide the deadlock from TLC.
 tlc_test(
     name = "stuck_request_is_a_deadlock_test",
-    resources = "small",
     size = "small",
     timeout = "short",
+    srcs = MODEL,
     config = "known_bugs/stuck_request_is_a_deadlock.cfg",
     expect_deadlock = True,
+    resources = "small",
     spec = "known_bugs/interrupt_not_replied.tla",
-    srcs = MODEL,
 )
 
 # Step 22.5: the reduction of the safety configurations' arrival
@@ -1556,13 +1576,13 @@ tlc_test(
 [
     tlc_test(
         name = "known_bug_%s_reduced_test" % bug,
-        resources = tlc_class("known_bug_%s_reduced_test" % bug),
         size = "medium",
         timeout = "moderate",
+        srcs = MODEL,
         config = "known_bugs/%s_reduced.cfg" % bug,
         expect_violation = KNOWN_BUGS[bug],
+        resources = tlc_class("known_bug_%s_reduced_test" % bug),
         spec = "known_bugs/%s.tla" % bug,
-        srcs = MODEL,
     )
     for bug in [
         "interrupt_after_syscall",
@@ -1575,13 +1595,13 @@ tlc_test(
 [
     tlc_test(
         name = "known_bug_%s_failed_phase3_test" % bug,
-        resources = tlc_class("known_bug_%s_failed_phase3_test" % bug),
         size = "medium",
         timeout = "moderate",
+        srcs = MODEL,
         config = "known_bugs/%s_failed_phase3.cfg" % bug,
         expect_violation = "Invariant CrashSafe is violated",
+        resources = tlc_class("known_bug_%s_failed_phase3_test" % bug),
         spec = "known_bugs/%s.tla" % bug,
-        srcs = MODEL,
     )
     for bug in [
         "borndirty_fill_rule_a",
@@ -1593,14 +1613,15 @@ tlc_test(
 # WrittenFileSync "fsync", D's fsync failing): a second configuration.
 tlc_test(
     name = "known_bug_sync_born_row_on_file_fsync_dir_failed_test",
-    resources = tlc_class(
-        "known_bug_sync_born_row_on_file_fsync_dir_failed_test"),
     size = "medium",
     timeout = "moderate",
+    srcs = MODEL,
     config = "known_bugs/sync_born_row_on_file_fsync_dir_failed.cfg",
     expect_violation = "Invariant CrashSafe is violated",
+    resources = tlc_class(
+        "known_bug_sync_born_row_on_file_fsync_dir_failed_test",
+    ),
     spec = "known_bugs/sync_born_row_on_file_fsync.tla",
-    srcs = MODEL,
 )
 
 # Step 23.11: BornDirty and LostRowProbed, and the dirty set's three
@@ -1725,13 +1746,13 @@ PREMISES = {
 [
     tlc_test(
         name = "premise_%s_test" % premise,
-        resources = tlc_class("premise_%s_test" % premise),
         size = "small",
         timeout = "short",
+        srcs = MODEL,
         config = "known_bugs/premise_%s.cfg" % premise,
         expect_violation = violation,
+        resources = tlc_class("premise_%s_test" % premise),
         spec = "known_bugs/%s.tla" % bug,
-        srcs = MODEL,
     )
     for premise, (bug, violation) in PREMISES.items()
 ]
@@ -1745,13 +1766,13 @@ ATIME_LIMITATIONS = {
 [
     tlc_test(
         name = "limitation_%s_test" % limitation,
-        resources = tlc_class("limitation_%s_test" % limitation),
         size = "small",
         timeout = "short",
+        srcs = MODEL,
         config = "limitations/%s.cfg" % limitation,
         expect_violation = violation,
+        resources = tlc_class("limitation_%s_test" % limitation),
         spec = "limitations/atime_limits.tla",
-        srcs = MODEL,
     )
     for limitation, violation in ATIME_LIMITATIONS.items()
 ]
@@ -1761,37 +1782,37 @@ ATIME_LIMITATIONS = {
 # what it recorded (formerly a limitation).
 tlc_test(
     name = "dead_write_power_loss_test",
-    resources = "small",
     size = "small",
     timeout = "short",
-    config = "MC_dead_write_power_loss.cfg",
-    spec = "MC.tla",
     srcs = DCFS_MODULES,
+    config = "MC_dead_write_power_loss.cfg",
+    resources = "small",
+    spec = "MC.tla",
 )
 
 # Row F1607 (open): a start with a fresh or poisoned database while a dead
 # connection of the cache lives (limitations/dead_conn_fresh_db.tla).
 tlc_test(
     name = "limitation_dead_conn_fresh_db_test",
-    resources = "small",
     size = "small",
     timeout = "short",
+    srcs = MODEL,
     config = "limitations/dead_conn_fresh_db.cfg",
     expect_violation = "Invariant DeadConnUnknown is violated",
+    resources = "small",
     spec = "limitations/dead_conn_fresh_db.tla",
-    srcs = MODEL,
 )
 
 # The review of F1630: a power loss, then a daemon crash during recovery
 # (the boot mark survives it, as the code's boot id does).
 tlc_test(
     name = "atime_reboot_crash_test",
-    resources = "small",
     size = "small",
     timeout = "moderate",
-    config = "MC_atime_reboot_crash.cfg",
-    spec = "MC.tla",
     srcs = DCFS_MODULES,
+    config = "MC_atime_reboot_crash.cfg",
+    resources = "small",
+    spec = "MC.tla",
 )
 
 # Option 1 (russ, 2026-12-19): a case the adoption scan left open, now
@@ -1803,12 +1824,12 @@ tlc_test(
 [
     tlc_test(
         name = "dead_%s_test" % config,
-        resources = "small",
         size = "small",
         timeout = "short",
-        config = "MC_dead_%s.cfg" % config,
-        spec = "MC.tla",
         srcs = DCFS_MODULES,
+        config = "MC_dead_%s.cfg" % config,
+        resources = "small",
+        spec = "MC.tla",
     )
     for config in ["close_before_start"]
 ]
@@ -1822,12 +1843,12 @@ SPINUP = SPINUP_MODULES + ["spinup.tla"]
 [
     tlc_test(
         name = "spinup_%s_test" % config,
-        resources = tlc_class("spinup_%s_test" % config),
         size = "small",
         timeout = "moderate",
-        config = "MC_spinup_%s.cfg" % config,
-        spec = "spinup.tla",
         srcs = SPINUP_MODULES,
+        config = "MC_spinup_%s.cfg" % config,
+        resources = tlc_class("spinup_%s_test" % config),
+        spec = "spinup.tla",
     )
     for config in [
         "meta",  # NoSpinup: cached metadata requests under noatime
@@ -1842,30 +1863,30 @@ SPINUP = SPINUP_MODULES + ["spinup.tla"]
 # is reached.
 tlc_test(
     name = "spinup_meta_reach_test",
-    resources = "small",
     size = "small",
     timeout = "short",
+    srcs = SPINUP_MODULES,
     config = "MC_spinup_meta_reach.cfg",
     expect_violation = "Invariant ColdMixUnreached is violated",
+    resources = "small",
     spec = "spinup.tla",
-    srcs = SPINUP_MODULES,
 )
 
 # The access-time designs in each cell of the backing mount's options
 # (atime_matrix.tla, atime_matrix.bzl; README.md, "The access-time matrix").
 atime_matrix(
-    spec = "atime_matrix.tla",
     results = ATIME_RESULTS,
+    spec = "atime_matrix.tla",
 )
 
 # The matrix's reach witness: a listing stamps a directory's cached atime.
 tlc_test(
     name = "atime_matrix_dir_touch_test",
-    resources = "small",
     size = "small",
     timeout = "short",
     config = "MC_atime_matrix_dir_touch.cfg",
     expect_violation = "Invariant DirAtimeUnstamped is violated",
+    resources = "small",
     spec = "atime_matrix.tla",
 )
 
@@ -1890,14 +1911,14 @@ SPINUP_CHOICES = {
 [
     tlc_test(
         name = "spinup_choice_%s_test" % choice,
-        resources = tlc_class("spinup_choice_%s_test" % choice),
         size = size,
         # 164.7 s on a runner for unknown_forget, 65 s remotely (2026-12-21).
         timeout = "long",
+        srcs = SPINUP_MODULES,
         config = "MC_spinup_choice_%s.cfg" % choice,
         expect_violation = violation,
+        resources = tlc_class("spinup_choice_%s_test" % choice),
         spec = "spinup.tla",
-        srcs = SPINUP_MODULES,
     )
     for choice, (violation, size) in SPINUP_CHOICES.items()
 ]
@@ -1913,13 +1934,13 @@ SPINUP_LIMITATIONS = {
 [
     tlc_test(
         name = "limitation_%s_test" % limitation,
-        resources = tlc_class("limitation_%s_test" % limitation),
         size = "small",
         timeout = "short",
+        srcs = SPINUP,
         config = "limitations/%s.cfg" % limitation,
         expect_violation = violation,
+        resources = tlc_class("limitation_%s_test" % limitation),
         spec = "limitations/spinup_limits.tla",
-        srcs = SPINUP,
     )
     for limitation, violation in SPINUP_LIMITATIONS.items()
 ]
@@ -1937,13 +1958,13 @@ SPINUP_KNOWN_BUGS = {
 [
     tlc_test(
         name = "known_bug_%s_test" % bug,
-        resources = tlc_class("known_bug_%s_test" % bug),
         size = "small",
         timeout = "short",
+        srcs = SPINUP,
         config = "known_bugs/%s.cfg" % bug,
         expect_violation = violation,
+        resources = tlc_class("known_bug_%s_test" % bug),
         spec = "known_bugs/%s.tla" % bug,
-        srcs = SPINUP,
     )
     for bug, violation in SPINUP_KNOWN_BUGS.items()
 ]
@@ -1961,13 +1982,13 @@ CRASH_LIMITATIONS = {
 [
     tlc_test(
         name = "limitation_%s_test" % limitation,
-        resources = tlc_class("limitation_%s_test" % limitation),
         size = "small",
         timeout = "short",
+        srcs = MODEL,
         config = "limitations/%s.cfg" % limitation,
         expect_violation = violation,
+        resources = tlc_class("limitation_%s_test" % limitation),
         spec = "limitations/crash_litmus.tla",
-        srcs = MODEL,
     )
     for limitation, violation in CRASH_LIMITATIONS.items()
 ]
@@ -1977,13 +1998,13 @@ CRASH_LIMITATIONS = {
 # idle, which the model's sync point does not observe.
 tlc_test(
     name = "limitation_idle_journal_abort_test",
-    resources = tlc_class("limitation_idle_journal_abort_test"),
     size = "small",
     timeout = "short",
+    srcs = MODEL,
     config = "limitations/idle_journal_abort.cfg",
     expect_violation = "Invariant CrashSafe is violated",
+    resources = tlc_class("limitation_idle_journal_abort_test"),
     spec = "limitations/idle_journal_abort.tla",
-    srcs = MODEL,
 )
 
 # The revalidation model (reval.tla; README.md, "The revalidation model"):
@@ -1997,32 +2018,32 @@ REVAL = [
 
 tlc_test(
     name = "reval_test",
-    resources = "small",
     size = "medium",
     timeout = "moderate",
-    config = "MC_reval.cfg",
-    spec = "MCreval.tla",
     srcs = ["reval.tla"],
+    config = "MC_reval.cfg",
+    resources = "small",
+    spec = "MCreval.tla",
 )
 
 tlc_test(
     name = "reval_oob_test",
-    resources = "default",
     size = "medium",
     timeout = "moderate",
-    config = "MC_reval_oob.cfg",
-    spec = "MCreval.tla",
     srcs = ["reval.tla"],
+    config = "MC_reval_oob.cfg",
+    resources = "default",
+    spec = "MCreval.tla",
 )
 
 tlc_test(
     name = "reval_liveness_test",
-    resources = "small",
     size = "medium",
     timeout = "moderate",
-    config = "MC_reval_liveness.cfg",
-    spec = "MCreval.tla",
     srcs = ["reval.tla"],
+    config = "MC_reval_liveness.cfg",
+    resources = "small",
+    spec = "MCreval.tla",
 )
 
 # Its known bugs (each a few seconds).
@@ -2048,13 +2069,13 @@ REVAL_KNOWN_BUGS = {
 [
     tlc_test(
         name = "known_bug_%s_test" % bug,
-        resources = tlc_class("known_bug_%s_test" % bug),
         size = "small",
         timeout = "short",
+        srcs = REVAL,
         config = "known_bugs/%s.cfg" % bug,
         expect_violation = violation,
+        resources = tlc_class("known_bug_%s_test" % bug),
         spec = "known_bugs/%s.tla" % bug,
-        srcs = REVAL,
     )
     for bug, violation in REVAL_KNOWN_BUGS.items()
 ]
@@ -2063,12 +2084,12 @@ REVAL_KNOWN_BUGS = {
 # trade the code declined, known_bugs/reval_recheck_if_changed.tla).
 tlc_test(
     name = "reval_recheck_if_changed_exclusive_test",
-    resources = "small",
     size = "medium",
     timeout = "moderate",
-    config = "known_bugs/reval_recheck_if_changed_exclusive.cfg",
-    spec = "known_bugs/reval_recheck_if_changed.tla",
     srcs = REVAL,
+    config = "known_bugs/reval_recheck_if_changed_exclusive.cfg",
+    resources = "small",
+    spec = "known_bugs/reval_recheck_if_changed.tla",
 )
 
 # What exclusive access buys: with changes behind dcfs's back, each of these
@@ -2082,13 +2103,13 @@ REVAL_LIMITATIONS = {
 [
     tlc_test(
         name = "limitation_%s_test" % limitation,
-        resources = tlc_class("limitation_%s_test" % limitation),
         size = "small",
         timeout = "short",
+        srcs = REVAL,
         config = "limitations/%s.cfg" % limitation,
         expect_violation = violation,
+        resources = tlc_class("limitation_%s_test" % limitation),
         spec = "limitations/reval_out_of_band.tla",
-        srcs = REVAL,
     )
     for limitation, violation in REVAL_LIMITATIONS.items()
 ]
@@ -2098,10 +2119,10 @@ REVAL_LIMITATIONS = {
 # hundred states; each test takes seconds.
 tlc_test(
     name = "durability_test",
-    resources = "small",
     size = "small",
     timeout = "short",
     config = "MC_durability.cfg",
+    resources = "small",
     spec = "durability.tla",
 )
 
@@ -2109,10 +2130,10 @@ tlc_test(
 # every invariant but the bound, which has no period at zero.
 tlc_test(
     name = "durability_zero_test",
-    resources = "small",
     size = "small",
     timeout = "short",
     config = "MC_durability_zero.cfg",
+    resources = "small",
     spec = "durability.tla",
 )
 
@@ -2122,13 +2143,13 @@ tlc_test(
 [
     tlc_test(
         name = "known_bug_%s_test" % bug,
-        resources = tlc_class("known_bug_%s_test" % bug),
         size = "small",
         timeout = "short",
+        srcs = ["durability.tla"],
         config = "known_bugs/%s.cfg" % bug,
         expect_violation = "Invariant BoundAtRequestEnd is violated",
+        resources = tlc_class("known_bug_%s_test" % bug),
         spec = "known_bugs/%s.tla" % bug,
-        srcs = ["durability.tla"],
     )
     for bug in [
         "durability_never_checkpoint",
@@ -2142,64 +2163,64 @@ tlc_test(
 # catches it.
 tlc_test(
     name = "known_bug_durability_discard_skips_sync_test",
-    resources = "small",
     size = "small",
     timeout = "short",
+    srcs = ["durability.tla"],
     config = "known_bugs/durability_discard_skips_sync.cfg",
     expect_violation = "Invariant UnsyncedIsDirty is violated",
+    resources = "small",
     spec = "known_bugs/durability_discard_skips_sync.tla",
-    srcs = ["durability.tla"],
 )
 
 # Not the code: a start after an orderly stop that drops the dirty set the
 # stop left, though neither syncs the backing. UnsyncedIsDirty catches it.
 tlc_test(
     name = "known_bug_durability_carry_drops_dirty_test",
-    resources = "small",
     size = "small",
     timeout = "short",
+    srcs = ["durability.tla"],
     config = "known_bugs/durability_carry_drops_dirty.cfg",
     expect_violation = "Invariant UnsyncedIsDirty is violated",
+    resources = "small",
     spec = "known_bugs/durability_carry_drops_dirty.tla",
-    srcs = ["durability.tla"],
 )
 
 # Not the code: a fill before a fresh database's owed sync (the poison's
 # review). NoFillOfUnsynced catches it.
 tlc_test(
     name = "known_bug_durability_fill_before_owed_sync_test",
-    resources = "small",
     size = "small",
     timeout = "short",
+    srcs = ["durability.tla"],
     config = "known_bugs/durability_fill_before_owed_sync.cfg",
     expect_violation = "Invariant NoFillOfUnsynced is violated",
+    resources = "small",
     spec = "known_bugs/durability_fill_before_owed_sync.tla",
-    srcs = ["durability.tla"],
 )
 
 # The reason, LostOnlySinceSync, bites on 25.28's.
 tlc_test(
     name = "premise_lost_only_since_sync_test",
-    resources = "small",
     size = "small",
     timeout = "short",
+    srcs = ["durability.tla"],
     config = "known_bugs/premise_lost_only_since_sync.cfg",
     expect_violation = "Invariant LostOnlySinceSync is violated",
+    resources = "small",
     spec = "known_bugs/durability_sync_point_skips_checkpoint.tla",
-    srcs = ["durability.tla"],
 )
 
 # Not the code: an FSYNC that replies without the cache's durable point
 # (the 25.28b Opus review's S3). FsyncedDurable catches it.
 tlc_test(
     name = "known_bug_durability_fsync_skips_durable_point_test",
-    resources = "small",
     size = "small",
     timeout = "short",
+    srcs = ["durability.tla"],
     config = "known_bugs/durability_fsync_skips_durable_point.cfg",
     expect_violation = "Invariant FsyncedDurable is violated",
+    resources = "small",
     spec = "known_bugs/durability_fsync_skips_durable_point.tla",
-    srcs = ["durability.tla"],
 )
 
 # The code before row F1581: a failed fsync of the WAL that the connection
@@ -2208,13 +2229,13 @@ tlc_test(
 [
     tlc_test(
         name = "known_bug_%s_test" % bug,
-        resources = "small",
         size = "small",
         timeout = "short",
+        srcs = ["durability.tla"],
         config = "known_bugs/%s.cfg" % bug,
         expect_violation = "Invariant FsyncedDurable is violated",
+        resources = "small",
         spec = "known_bugs/%s.tla" % bug,
-        srcs = ["durability.tla"],
     )
     for bug in [
         "durability_checkpoint_error_ignored",
@@ -2226,11 +2247,11 @@ tlc_test(
 # What the bound leaves out: with no timer, the moments between requests.
 tlc_test(
     name = "limitation_durability_idle_test",
-    resources = "small",
     size = "small",
     timeout = "short",
     config = "limitations/durability_idle.cfg",
     expect_violation = "Invariant LostWithinInterval is violated",
+    resources = "small",
     spec = "durability.tla",
 )
 
@@ -2240,13 +2261,13 @@ tlc_test(
 [
     tlc_test(
         name = "known_bug_%s_test" % bug,
-        resources = "small",
         size = "small",
         timeout = "short",
+        srcs = ["durability.tla"],
         config = "known_bugs/%s.cfg" % bug,
         expect_violation = "Invariant %s is violated" % invariant,
+        resources = "small",
         spec = "known_bugs/%s.tla" % bug,
-        srcs = ["durability.tla"],
     )
     for bug, invariant in [
         ("durability_sync_before_expiry", "NoEarlySyncfs"),
@@ -2260,11 +2281,11 @@ tlc_test(
 [
     tlc_test(
         name = "limitation_%s_test" % limitation,
-        resources = "small",
         size = "small",
         timeout = "short",
         config = "limitations/%s.cfg" % limitation,
         expect_violation = "Invariant %s is violated" % invariant,
+        resources = "small",
         spec = "durability.tla",
     )
     for limitation, invariant in [
@@ -2282,12 +2303,12 @@ WRITEBACK = ["disk.tla"]
 [
     tlc_test(
         name = "writeback_%s_test" % config,
-        resources = "default",
         size = "medium",
         timeout = "long",
-        config = "MC_writeback_%s.cfg" % config,
-        spec = "writeback.tla",
         srcs = WRITEBACK,
+        config = "MC_writeback_%s.cfg" % config,
+        resources = "default",
+        spec = "writeback.tla",
         workers = LONG_WORKERS,
     )
     for config in [
@@ -2320,12 +2341,12 @@ WRITEBACK = ["disk.tla"]
 [
     tlc_test(
         name = "writeback_%s_test" % config,
-        resources = "small",
         size = "small",
         timeout = "moderate",
-        config = "MC_writeback_%s.cfg" % config,
-        spec = "writeback.tla",
         srcs = WRITEBACK,
+        config = "MC_writeback_%s.cfg" % config,
+        resources = "small",
+        spec = "writeback.tla",
     )
     for config in [
         "ext4_overlap",
@@ -2342,13 +2363,13 @@ WRITEBACK = ["disk.tla"]
 # What the count configurations compare with: the kernel alone.
 tlc_test(
     name = "writeback_count_baseline_test",
-    resources = "small",
     size = "small",
     timeout = "short",
+    srcs = WRITEBACK,
     config = "MC_writeback_count_baseline.cfg",
     expect_violation = "Invariant AtMostThree is violated",
+    resources = "small",
     spec = "writeback.tla",
-    srcs = WRITEBACK,
 )
 
 # That the phases are explored, not just allowed: one witness for each, for
@@ -2356,13 +2377,13 @@ tlc_test(
 [
     tlc_test(
         name = "writeback_reach_%s_%s_test" % (fs, phase),
-        resources = "small",
         size = "small",
         timeout = "moderate",
+        srcs = WRITEBACK,
         config = "MC_writeback_reach_%s_%s.cfg" % (fs, phase),
         expect_violation = "Action property %s is violated" % unreached,
+        resources = "small",
         spec = "writeback.tla",
-        srcs = WRITEBACK,
     )
     for fs in [
         "generic",
@@ -2386,13 +2407,13 @@ tlc_test(
 [
     tlc_test(
         name = "limitation_writeback_%s_test" % limitation,
-        resources = "small",
         size = "small",
         timeout = "moderate",
+        srcs = WRITEBACK,
         config = "limitations/writeback_%s.cfg" % limitation,
         expect_violation = "Invariant %s is violated" % invariant,
+        resources = "small",
         spec = "writeback.tla",
-        srcs = WRITEBACK,
     )
     for limitation, invariant in [
         ("spin_xfs_file", "NoFlushSpinup"),
@@ -2417,13 +2438,13 @@ tlc_test(
 [
     tlc_test(
         name = "known_bug_writeback_%s_test" % config,
-        resources = "small",
         size = "medium",
         timeout = "long",
+        srcs = ["writeback.tla"] + WRITEBACK,
         config = "known_bugs/writeback_%s.cfg" % config,
         expect_violation = "Invariant ClearedMeansSynced is violated",
+        resources = "small",
         spec = "known_bugs/writeback_%s.tla" % module,
-        srcs = ["writeback.tla"] + WRITEBACK,
     )
     for module, config in [
         ("clears_at_fsync", "clears_at_fsync"),
@@ -2476,10 +2497,10 @@ tlc_test(
 [
     tlc_test(
         name = "writeback_clock_%s_test" % config,
-        resources = "default",
         size = "medium",
         timeout = "long",
         config = "MC_writeback_clock_%s.cfg" % config,
+        resources = "default",
         spec = "writeback_clock.tla",
         workers = LONG_WORKERS,
     )
@@ -2496,11 +2517,11 @@ tlc_test(
 [
     tlc_test(
         name = "limitation_writeback_clock_%s_test" % limitation,
-        resources = "small",
         size = "medium",
         timeout = "moderate",
         config = "limitations/writeback_clock_%s.cfg" % limitation,
         expect_violation = "Invariant %s is violated" % invariant,
+        resources = "small",
         spec = "writeback_clock.tla",
     )
     for limitation, invariant in [
@@ -2514,13 +2535,13 @@ tlc_test(
 [
     tlc_test(
         name = "known_bug_%s_test" % bug,
-        resources = "small",
         size = "medium",
         timeout = "moderate",
+        srcs = ["writeback_clock.tla"],
         config = "known_bugs/%s.cfg" % bug,
         expect_violation = "Invariant %s is violated" % invariant,
+        resources = "small",
         spec = "known_bugs/%s.tla" % bug,
-        srcs = ["writeback_clock.tla"],
     )
     for bug, invariant in [
         ("writeback_clock_sum", "NeverWakes"),
@@ -2533,10 +2554,10 @@ tlc_test(
 # a power loss loses nothing it covered. Each test takes seconds.
 tlc_test(
     name = "app_sync_test",
-    resources = "small",
     size = "small",
     timeout = "short",
     config = "MC_app_sync.cfg",
+    resources = "small",
     spec = "app_sync.tla",
 )
 
@@ -2544,10 +2565,10 @@ tlc_test(
 # still held (F3048): fsync and the read-only remount keep theirs.
 tlc_test(
     name = "app_sync_held_stores_test",
-    resources = "small",
     size = "small",
     timeout = "short",
     config = "MC_app_sync_held_stores.cfg",
+    resources = "small",
     spec = "app_sync.tla",
 )
 
@@ -2557,13 +2578,13 @@ tlc_test(
 [
     tlc_test(
         name = "known_bug_%s_test" % bug,
-        resources = "small",
         size = "small",
         timeout = "short",
+        srcs = ["app_sync.tla"],
         config = "known_bugs/%s.cfg" % bug,
         expect_violation = "Invariant %s is violated" % invariant,
+        resources = "small",
         spec = "known_bugs/%s.tla" % bug,
-        srcs = ["app_sync.tla"],
     )
     for bug, invariant in [
         ("app_sync_fsync_answers_early", "FsyncKept"),
@@ -2579,11 +2600,11 @@ tlc_test(
 [
     tlc_test(
         name = "limitation_%s_test" % limitation,
-        resources = "small",
         size = "small",
         timeout = "short",
         config = "limitations/%s.cfg" % limitation,
         expect_violation = "Invariant %s is violated" % invariant,
+        resources = "small",
         spec = "app_sync.tla",
     )
     for limitation, invariant in [
@@ -2601,10 +2622,10 @@ tlc_test(
 [
     tlc_test(
         name = "nfs_sync_%s_test" % calls,
-        resources = "small",
         size = "small",
         timeout = "short",
         config = "MC_nfs_sync_%s.cfg" % calls,
+        resources = "small",
         spec = "nfs_sync.tla",
     )
     for calls in [
@@ -2616,13 +2637,13 @@ tlc_test(
 [
     tlc_test(
         name = "known_bug_%s_test" % bug,
-        resources = "small",
         size = "small",
         timeout = "short",
+        srcs = ["nfs_sync.tla"],
         config = "known_bugs/%s.cfg" % bug,
         expect_violation = "Invariant DurableIfConcluded is violated",
+        resources = "small",
         spec = "known_bugs/%s.tla" % bug,
-        srcs = ["nfs_sync.tla"],
     )
     for bug in [
         "nfs_sync_fsync_alone",
@@ -2632,11 +2653,11 @@ tlc_test(
 
 tlc_test(
     name = "limitation_nfs_sync_restart_test",
-    resources = "small",
     size = "small",
     timeout = "short",
     config = "limitations/nfs_sync_restart.cfg",
     expect_violation = "Invariant DurableIfConcluded is violated",
+    resources = "small",
     spec = "nfs_sync.tla",
 )
 
@@ -2645,10 +2666,10 @@ tlc_test(
 # to do a request of a killed run.
 tlc_test(
     name = "late_requests_test",
-    resources = "default",
     size = "medium",
     timeout = "moderate",
     config = "MC_late_requests.cfg",
+    resources = "default",
     spec = "late_requests.tla",
 )
 
@@ -2668,13 +2689,13 @@ LATE_REQUESTS_KNOWN_BUGS = {
 [
     tlc_test(
         name = "known_bug_%s_test" % bug,
-        resources = "small",
         size = "small",
         timeout = "short",
+        srcs = ["late_requests.tla"],
         config = "known_bugs/%s.cfg" % bug,
         expect_violation = "Invariant %s is violated" % invariant,
+        resources = "small",
         spec = "known_bugs/%s.tla" % bug,
-        srcs = ["late_requests.tla"],
     )
     for bug, invariant in LATE_REQUESTS_KNOWN_BUGS.items()
 ]
@@ -2682,11 +2703,11 @@ LATE_REQUESTS_KNOWN_BUGS = {
 [
     tlc_test(
         name = "limitation_late_requests_%s_test" % limit,
-        resources = "small",
         size = "small",
         timeout = "short",
         config = "limitations/late_requests_%s.cfg" % limit,
         expect_violation = "Invariant RowsTrue is violated",
+        resources = "small",
         spec = "late_requests.tla",
     )
     for limit in [
@@ -2701,10 +2722,10 @@ LATE_REQUESTS_KNOWN_BUGS = {
 [
     tlc_test(
         name = "cachefs_wal_%s_test" % regime,
-        resources = tlc_class("cachefs_wal_%s_test" % regime),
         size = "small",
         timeout = "short",
         config = "MC_cachefs_wal_%s.cfg" % regime,
+        resources = tlc_class("cachefs_wal_%s_test" % regime),
         spec = "cachefs_wal.tla",
     )
     for regime in [
@@ -2720,10 +2741,10 @@ LATE_REQUESTS_KNOWN_BUGS = {
 # 1,140,000 states.
 tlc_test(
     name = "cachefs_wal_ext4_larger_test",
-    resources = "default",
     size = "medium",
     timeout = "long",
     config = "MC_cachefs_wal_ext4_larger.cfg",
+    resources = "default",
     spec = "cachefs_wal.tla",
 )
 
@@ -2731,13 +2752,13 @@ tlc_test(
 [
     tlc_test(
         name = "known_bug_cachefs_wal_%s_test" % bug,
-        resources = tlc_class("known_bug_cachefs_wal_%s_test" % bug),
         size = "small",
         timeout = "short",
+        srcs = ["cachefs_wal.tla"],
         config = "known_bugs/cachefs_wal_%s.cfg" % bug,
         expect_violation = "Invariant CrashSound is violated",
+        resources = tlc_class("known_bug_cachefs_wal_%s_test" % bug),
         spec = "known_bugs/cachefs_wal_%s.tla" % bug,
-        srcs = ["cachefs_wal.tla"],
     )
     for bug in [
         "no_wal_sync",
@@ -2757,11 +2778,11 @@ tlc_test(
 [
     tlc_test(
         name = "limitation_cachefs_wal_%s_test" % regime,
-        resources = "small",
         size = "small",
         timeout = "short",
         config = "limitations/cachefs_wal_%s.cfg" % regime,
         expect_violation = "Invariant CrashSound is violated",
+        resources = "small",
         spec = "cachefs_wal.tla",
     )
     for regime in [
@@ -2774,11 +2795,11 @@ tlc_test(
 # again after a truncation, not only to one that read as zeros.
 tlc_test(
     name = "cachefs_wal_stale_regrown_test",
-    resources = "small",
     size = "small",
     timeout = "short",
     config = "MC_cachefs_wal_stale_regrown.cfg",
     expect_violation = "Invariant StaleOverOldContentUnreached is violated",
+    resources = "small",
     spec = "cachefs_wal.tla",
 )
 
@@ -2786,11 +2807,11 @@ tlc_test(
 # leave freed blocks in the old WAL (FreedFrom).
 tlc_test(
     name = "cachefs_wal_freed_test",
-    resources = "small",
     size = "small",
     timeout = "short",
     config = "MC_cachefs_wal_freed.cfg",
     expect_violation = "Invariant FreedUnreached is violated",
+    resources = "small",
     spec = "cachefs_wal.tla",
 )
 
@@ -2803,11 +2824,11 @@ tlc_test(
 [
     tlc_test(
         name = "limitation_cachefs_wal_restart_%s_test" % regime,
-        resources = "small",
         size = "small",
         timeout = "short",
         config = "limitations/cachefs_wal_restart_%s.cfg" % regime,
         expect_violation = "Invariant CrashSound is violated",
+        resources = "small",
         spec = "cachefs_wal.tla",
     )
     for regime in [
@@ -2825,118 +2846,118 @@ tlc_test(
 # kill.
 tlc_test(
     name = "known_bug_instance_kill_limit_test",
-    resources = "small",
     size = "small",
     timeout = "short",
+    srcs = ["instance.tla"],
     config = "known_bugs/instance_kill_limit.cfg",
     expect_violation = "Invariant HelperReturnedMeansFree is violated",
+    resources = "small",
     spec = "known_bugs/instance_kill_limit.tla",
-    srcs = ["instance.tla"],
 )
 
 tlc_test(
     name = "known_bug_instance_helper_opens_after_unmount_test",
-    resources = "small",
     size = "small",
     timeout = "short",
+    srcs = ["instance.tla"],
     config = "known_bugs/instance_helper_opens_after_unmount.cfg",
     expect_violation = "Invariant HelperReturnedMeansFree is violated",
+    resources = "small",
     spec = "known_bugs/instance_helper_opens_after_unmount.tla",
-    srcs = ["instance.tla"],
 )
 
 tlc_test(
     name = "known_bug_instance_no_lock_file_guard_test",
-    resources = "small",
     size = "small",
     timeout = "short",
+    srcs = ["instance.tla"],
     config = "known_bugs/instance_no_lock_file_guard.cfg",
     expect_violation = "Invariant NamedToOwn is violated",
+    resources = "small",
     spec = "known_bugs/instance_no_lock_file_guard.tla",
-    srcs = ["instance.tla"],
 )
 
 # The code before row F1453: the mount attached as it is made.
 tlc_test(
     name = "known_bug_instance_attach_first_test",
-    resources = "small",
     size = "small",
     timeout = "short",
+    srcs = ["instance.tla"],
     config = "known_bugs/instance_attach_first.cfg",
     expect_violation = "Invariant FailedLeavesNothing is violated",
+    resources = "small",
     spec = "known_bugs/instance_attach_first.tla",
-    srcs = ["instance.tla"],
 )
 
 # Not the code: a start lets go of its mount before its lock file is in place.
 tlc_test(
     name = "known_bug_instance_sends_early_test",
-    resources = "small",
     size = "small",
     timeout = "short",
+    srcs = ["instance.tla"],
     config = "known_bugs/instance_sends_early.cfg",
     expect_violation = "Invariant NamedToOwn is violated",
+    resources = "small",
     spec = "known_bugs/instance_sends_early.tla",
-    srcs = ["instance.tla"],
 )
 
 # An earlier version of the code: a daemon whose session ended with its
 # mount there removed its files before it let go of its instance lock.
 tlc_test(
     name = "known_bug_instance_dead_mount_removes_files_test",
-    resources = "small",
     size = "small",
     timeout = "short",
+    srcs = ["instance.tla"],
     config = "known_bugs/instance_dead_mount_removes_files.cfg",
     expect_violation = "Invariant OwnerReleased is violated",
+    resources = "small",
     spec = "known_bugs/instance_dead_mount_removes_files.tla",
-    srcs = ["instance.tla"],
 )
 
 # Not the code: a daemon closes its lock file in its own code while it still
 # runs; the helper's flock is granted then (MakerStopped rests on this).
 tlc_test(
     name = "known_bug_instance_release_lock_file_in_user_code_test",
-    resources = "small",
     size = "small",
     timeout = "short",
+    srcs = ["instance.tla"],
     config = "known_bugs/instance_release_lock_file_in_user_code.cfg",
     expect_violation = "Invariant MakerStopped is violated",
+    resources = "small",
     spec = "known_bugs/instance_release_lock_file_in_user_code.tla",
-    srcs = ["instance.tla"],
 )
 
 # Not the code: an orderly exit that leaves the instance lock to the kernel
 # (HelperReturnedMeansFree on an orderly exit rests on this).
 tlc_test(
     name = "known_bug_instance_exit_holding_instance_lock_test",
-    resources = "small",
     size = "small",
     timeout = "short",
+    srcs = ["instance.tla"],
     config = "known_bugs/instance_exit_holding_instance_lock.cfg",
     expect_violation = "Invariant HelperReturnedMeansFree is violated",
+    resources = "small",
     spec = "known_bugs/instance_exit_holding_instance_lock.tla",
-    srcs = ["instance.tla"],
 )
 
 # A starting, with Z's lock file on d1, kills, and the helper running once
 # A's mount exists: the properties that hold whatever the kernel's order.
 tlc_test(
     name = "instance_start_test",
-    resources = "small",
     size = "small",
     timeout = "moderate",
     config = "MC_instance_start.cfg",
+    resources = "small",
     spec = "instance.tla",
 )
 
 # A starting, every exit orderly: an unmount waits from the attach on.
 tlc_test(
     name = "instance_start_orderly_test",
-    resources = "small",
     size = "small",
     timeout = "moderate",
     config = "MC_instance_start_orderly.cfg",
+    resources = "small",
     spec = "instance.tla",
 )
 
@@ -2945,28 +2966,28 @@ tlc_test(
 # daemon of the same database started by hand too, those it leaves.
 tlc_test(
     name = "instance_test",
-    resources = "small",
     size = "small",
     timeout = "short",
     config = "MC_instance.cfg",
+    resources = "small",
     spec = "instance.tla",
 )
 
 tlc_test(
     name = "instance_kill_test",
-    resources = "small",
     size = "small",
     timeout = "short",
     config = "MC_instance_kill.cfg",
+    resources = "small",
     spec = "instance.tla",
 )
 
 tlc_test(
     name = "instance_hand_test",
-    resources = "small",
     size = "small",
     timeout = "moderate",
     config = "MC_instance_hand.cfg",
+    resources = "small",
     spec = "instance.tla",
 )
 
@@ -2974,35 +2995,35 @@ tlc_test(
 # alone, bite on the stated limit of a kill.
 tlc_test(
     name = "premise_owner_released_test",
-    resources = "small",
     size = "small",
     timeout = "short",
+    srcs = ["instance.tla"],
     config = "known_bugs/premise_owner_released.cfg",
     expect_violation = "Invariant OwnerReleased is violated",
+    resources = "small",
     spec = "known_bugs/instance_kill_limit.tla",
-    srcs = ["instance.tla"],
 )
 
 tlc_test(
     name = "premise_restart_succeeds_test",
-    resources = "small",
     size = "small",
     timeout = "short",
+    srcs = ["instance.tla"],
     config = "known_bugs/premise_restart_succeeds.cfg",
     expect_violation = "Invariant RestartSucceeds is violated",
+    resources = "small",
     spec = "known_bugs/instance_kill_limit.tla",
-    srcs = ["instance.tla"],
 )
 
 tlc_test(
     name = "premise_restart_happens_test",
-    resources = "small",
     size = "small",
     timeout = "short",
+    srcs = ["instance.tla"],
     config = "known_bugs/premise_restart_happens.cfg",
     expect_violation = "Temporal properties were violated",
+    resources = "small",
     spec = "known_bugs/instance_kill_limit.tla",
-    srcs = ["instance.tla"],
 )
 
 # The lifetime model (lifetime.tla; README.md, "The lifetime model"): which
@@ -3017,42 +3038,42 @@ LIFETIME = [
 
 tlc_test(
     name = "lifetime_test",
-    resources = "default",
     size = "medium",
     timeout = "moderate",
-    config = "MC_lifetime.cfg",
-    spec = "MClifetime.tla",
     srcs = ["lifetime.tla"],
+    config = "MC_lifetime.cfg",
+    resources = "default",
+    spec = "MClifetime.tla",
 )
 
 tlc_test(
     name = "lifetime_destroy_opens_test",
-    resources = "default",
     size = "medium",
     timeout = "moderate",
-    config = "MC_lifetime_destroy_opens.cfg",
-    spec = "MClifetime.tla",
     srcs = ["lifetime.tla"],
+    config = "MC_lifetime_destroy_opens.cfg",
+    resources = "default",
+    spec = "MClifetime.tla",
 )
 
 tlc_test(
     name = "lifetime_recovery_test",
-    resources = "small",
     size = "medium",
     timeout = "moderate",
-    config = "MC_lifetime_recovery.cfg",
-    spec = "MClifetime.tla",
     srcs = ["lifetime.tla"],
+    config = "MC_lifetime_recovery.cfg",
+    resources = "small",
+    spec = "MClifetime.tla",
 )
 
 tlc_test(
     name = "lifetime_stubs_test",
-    resources = "default",
     size = "medium",
     timeout = "moderate",
-    config = "MC_lifetime_stubs.cfg",
-    spec = "MClifetime.tla",
     srcs = ["lifetime.tla"],
+    config = "MC_lifetime_stubs.cfg",
+    resources = "default",
+    spec = "MClifetime.tla",
 )
 
 # Its known bugs (each a few seconds).
@@ -3081,13 +3102,13 @@ LIFETIME_KNOWN_BUGS = {
 [
     tlc_test(
         name = "known_bug_%s_test" % bug,
-        resources = tlc_class("known_bug_%s_test" % bug),
         size = "small",
         timeout = "short",
+        srcs = LIFETIME,
         config = "known_bugs/%s.cfg" % bug,
         expect_violation = violation,
+        resources = tlc_class("known_bug_%s_test" % bug),
         spec = "known_bugs/%s.tla" % bug,
-        srcs = LIFETIME,
     )
     for bug, violation in LIFETIME_KNOWN_BUGS.items()
 ]
@@ -3097,30 +3118,30 @@ LIFETIME_KNOWN_BUGS = {
 # file's row goes though the file could not be read.
 tlc_test(
     name = "gone_rows_test",
-    resources = "default",
     size = "medium",
     timeout = "moderate",
     config = "MC_gone_rows.cfg",
+    resources = "default",
     spec = "gone_rows.tla",
 )
 
 tlc_test(
     name = "gone_rows_orderly_test",
-    resources = "default",
     size = "medium",
     timeout = "moderate",
     config = "MC_gone_rows_orderly.cfg",
+    resources = "default",
     spec = "gone_rows.tla",
 )
 
 # fsck.dcfs --with-source does delete a row (F3220).
 tlc_test(
     name = "gone_rows_reach_check_test",
-    resources = "small",
     size = "small",
     timeout = "short",
     config = "MC_gone_rows_reach_check.cfg",
     expect_violation = "Invariant CheckDeletesUnreached is violated",
+    resources = "small",
     spec = "gone_rows.tla",
 )
 
@@ -3139,13 +3160,13 @@ GONE_ROWS_KNOWN_BUGS = {
 [
     tlc_test(
         name = "known_bug_%s_test" % bug,
-        resources = tlc_class("known_bug_%s_test" % bug),
         size = "small",
         timeout = "moderate",
+        srcs = ["gone_rows.tla"],
         config = "known_bugs/%s.cfg" % bug,
         expect_violation = violation,
+        resources = tlc_class("known_bug_%s_test" % bug),
         spec = "known_bugs/%s.tla" % bug,
-        srcs = ["gone_rows.tla"],
     )
     for bug, violation in GONE_ROWS_KNOWN_BUGS.items()
 ]
@@ -3155,78 +3176,78 @@ GONE_ROWS_KNOWN_BUGS = {
 # mountpoints= name change natively.
 tlc_test(
     name = "names_below_test",
-    resources = "default",
     size = "medium",
     timeout = "eternal",  # 562 s on a runner of CI
     config = "MC_names_below.cfg",
+    resources = "default",
     spec = "names_below.tla",
 )
 
 tlc_test(
     name = "names_below_links_test",
-    resources = "default",
     size = "medium",
     timeout = "long",
     config = "MC_names_below_links.cfg",
+    resources = "default",
     spec = "names_below.tla",
 )
 
 tlc_test(
     name = "names_below_counts_test",
-    resources = "default",
     size = "medium",
     timeout = "eternal",  # 519 s on a runner of CI
     config = "MC_names_below_counts.cfg",
+    resources = "default",
     spec = "names_below.tla",
 )
 
 tlc_test(
     name = "names_below_starts_test",
-    resources = "default",
     size = "medium",
     timeout = "long",
     config = "MC_names_below_starts.cfg",
+    resources = "default",
     spec = "names_below.tla",
 )
 
 tlc_test(
     name = "names_below_update_test",
-    resources = "default",
     size = "medium",
     # Stopped at 900 s on a GitHub runner, near its end (2026-12-27).
     timeout = "eternal",
     config = "MC_names_below_update.cfg",
+    resources = "default",
     spec = "names_below.tla",
 )
 
 tlc_test(
     name = "names_below_untold_test",
-    resources = "default",
     size = "medium",
     timeout = "long",
     config = "MC_names_below_untold.cfg",
+    resources = "default",
     spec = "names_below.tla",
 )
 
 tlc_test(
     name = "names_below_hears_test",
-    resources = "default",
     size = "medium",
     timeout = "long",
     config = "MC_names_below_hears.cfg",
+    resources = "default",
     spec = "names_below.tla",
 )
 
 # What it leaves out (limitations/names_below_untold_data.tla).
 tlc_test(
     name = "limitation_names_below_untold_data_test",
-    resources = "default",
     size = "small",
     timeout = "moderate",
+    srcs = ["names_below.tla"],
     config = "limitations/names_below_untold_data.cfg",
     expect_violation = "Invariant ServedIsTrue is violated",
+    resources = "default",
     spec = "limitations/names_below_untold_data.tla",
-    srcs = ["names_below.tla"],
 )
 
 # Its known bugs: each rule left out.
@@ -3252,13 +3273,13 @@ NAMES_BELOW_KNOWN_BUGS = {
 [
     tlc_test(
         name = "known_bug_%s_test" % bug,
-        resources = tlc_class("known_bug_%s_test" % bug),
         size = "small",
         timeout = "moderate",
+        srcs = ["names_below.tla"],
         config = "known_bugs/%s.cfg" % bug,
         expect_violation = "Invariant %s is violated" % invariant,
+        resources = tlc_class("known_bug_%s_test" % bug),
         spec = "known_bugs/%s.tla" % bug,
-        srcs = ["names_below.tla"],
     )
     for bug, invariant in NAMES_BELOW_KNOWN_BUGS.items()
 ]
@@ -3268,10 +3289,10 @@ NAMES_BELOW_KNOWN_BUGS = {
 # leads to.
 tlc_test(
     name = "handle_walks_test",
-    resources = "small",
     size = "small",
     timeout = "moderate",
     config = "MC_handle_walks.cfg",
+    resources = "small",
     spec = "handle_walks.tla",
 )
 
@@ -3287,13 +3308,13 @@ HANDLE_WALKS_KNOWN_BUGS = {
 [
     tlc_test(
         name = "known_bug_%s_test" % bug,
-        resources = "small",
         size = "small",
         timeout = "moderate",
+        srcs = ["handle_walks.tla"],
         config = "known_bugs/%s.cfg" % bug,
         expect_violation = "Invariant %s is violated" % invariant,
+        resources = "small",
         spec = "known_bugs/%s.tla" % bug,
-        srcs = ["handle_walks.tla"],
     )
     for bug, invariant in HANDLE_WALKS_KNOWN_BUGS.items()
 ]
@@ -3304,10 +3325,10 @@ HANDLE_WALKS_KNOWN_BUGS = {
 # stops. Every invariant; a few seconds.
 tlc_test(
     name = "subvol_pins_test",
-    resources = "small",
     size = "small",
     timeout = "moderate",  # 32.4 s on a runner (2026-12-21)
     config = "MC_subvol_pins.cfg",
+    resources = "small",
     spec = "subvol_pins.tla",
 )
 
@@ -3316,10 +3337,10 @@ tlc_test(
 # MountpointsNeverPinned and NothingBelowPinned; under a minute.
 tlc_test(
     name = "subvol_pins_mountpoints_test",
-    resources = "default",
     size = "small",
     timeout = "moderate",
     config = "MC_subvol_pins_mountpoints.cfg",
+    resources = "default",
     spec = "subvol_pins.tla",
 )
 
@@ -3341,13 +3362,13 @@ SUBVOL_PINS_KNOWN_BUGS = {
 [
     tlc_test(
         name = "known_bug_%s_test" % bug,
-        resources = tlc_class("known_bug_%s_test" % bug),
         size = "small",
         timeout = "short",
+        srcs = ["subvol_pins.tla"],
         config = "known_bugs/%s.cfg" % bug,
         expect_violation = violation,
+        resources = tlc_class("known_bug_%s_test" % bug),
         spec = "known_bugs/%s.tla" % bug,
-        srcs = ["subvol_pins.tla"],
     )
     for bug, violation in SUBVOL_PINS_KNOWN_BUGS.items()
 ]
@@ -3358,7 +3379,6 @@ SUBVOL_PINS_KNOWN_BUGS = {
 [
     tlc_test(
         name = "nfs_removal%s_test" % variant,
-        resources = "default",
         size = "medium",
         # Those of 6 to 8 minutes could run out of "long" on a loaded
         # executor, as one of 10 did (2026-12-26).
@@ -3373,6 +3393,7 @@ SUBVOL_PINS_KNOWN_BUGS = {
             "_twice",
         ] else "long",
         config = "MC_nfs_removal%s.cfg" % variant,
+        resources = "default",
         spec = "nfs_removal.tla",
     )
     for variant in [
@@ -3521,26 +3542,25 @@ NFS_REMOVAL_WIDE = NFS_REMOVAL_DEEP + ["known_bugs/nfs_removal_times_unlisted"]
             "limitations/",
             "limitation_",
         ).removeprefix("MC_"),
-        resources = "default" if config in NFS_REMOVAL_WIDE else "small",
         size = "medium" if config in NFS_REMOVAL_DEEP else "small",
         timeout = "moderate" if config in NFS_REMOVAL_DEEP else "short",
         config = "%s.cfg" % config,
         expect_violation = "Invariant %s is violated" % invariant,
+        resources = "default" if config in NFS_REMOVAL_WIDE else "small",
         spec = "nfs_removal.tla",
     )
     for config, invariant in NFS_REMOVAL_VIOLATIONS.items()
 ]
-
 
 # The full cache model (full_cache.tla; README.md, "The full cache model"; row
 # F3122): an open for reading that the cache cannot record.
 [
     tlc_test(
         name = "full_cache%s_test" % variant,
-        resources = "default",
         size = "medium",
         timeout = "moderate",
         config = "MC_full_cache%s.cfg" % variant,
+        resources = "default",
         spec = "full_cache.tla",
     )
     for variant in [
@@ -3574,11 +3594,11 @@ FULL_CACHE_VIOLATIONS = {
             "known_bugs/",
             "known_bug_",
         ).removeprefix("MC_"),
-        resources = "small",
         size = "small",
         timeout = "short",
         config = "%s.cfg" % config,
         expect_violation = "Invariant %s is violated" % invariant,
+        resources = "small",
         spec = "full_cache.tla",
     )
     for config, invariant in FULL_CACHE_VIOLATIONS.items()
@@ -3614,20 +3634,20 @@ FULL_CACHE_VIOLATIONS = {
 # directory listed in parts, with changes of it and a reader between them.
 tlc_test(
     name = "listing_test",
-    resources = "default",
     size = "medium",
     timeout = "long",  # 175 s on a runner of CI
     config = "MC_listing.cfg",
+    resources = "default",
     spec = "listing.tla",
 )
 
 # The same from a disk whose reads may fail (F3126), with one change fewer.
 tlc_test(
     name = "listing_reads_fail_test",
-    resources = "default",
     size = "medium",
     timeout = "eternal",  # 513 s on BuildBuddy, where listing_test takes 106 s
     config = "MC_listing_reads_fail.cfg",
+    resources = "default",
     spec = "listing.tla",
 )
 
@@ -3636,12 +3656,12 @@ tlc_test(
 [
     tlc_test(
         name = "%s_test" % config,
-        resources = "small",
         size = "small",
         timeout = "moderate",
-        config = "MC_%s.cfg" % config,
-        spec = "listing_reopen.tla",
         srcs = ["listing.tla"],
+        config = "MC_%s.cfg" % config,
+        resources = "small",
+        spec = "listing_reopen.tla",
     )
     for config in [
         "listing_reopen",
@@ -3652,13 +3672,13 @@ tlc_test(
 # A failed reading's names left behind the reader (F3253): the code before.
 tlc_test(
     name = "known_bug_listing_passed_over_stay_test",
-    resources = "small",
     size = "small",
     timeout = "short",
+    srcs = ["listing.tla"],
     config = "known_bugs/listing_passed_over_stay.cfg",
     expect_violation = "Invariant GivenByTheEnd is violated",
+    resources = "small",
     spec = "listing_reopen.tla",
-    srcs = ["listing.tla"],
 )
 
 # Its known bugs (a rule left out each; today's code before F3068 is two of
@@ -3690,11 +3710,11 @@ LISTING_VIOLATIONS = {
             "known_bugs/",
             "known_bug_",
         ).removeprefix("MC_"),
-        resources = "small",
         size = "small",
         timeout = "short",
         config = "%s.cfg" % config,
         expect_violation = violation,
+        resources = "small",
         spec = "listing.tla",
     )
     for config, violation in LISTING_VIOLATIONS.items()
@@ -3703,13 +3723,13 @@ LISTING_VIOLATIONS = {
 # What it does not keep (limitations/listing_limits.tla; F3120).
 tlc_test(
     name = "limitation_listing_reading_dropped_test",
-    resources = "small",
     size = "small",
     timeout = "short",
+    srcs = ["listing.tla"],
     config = "limitations/listing_reading_dropped.cfg",
     expect_violation = "Temporal properties were violated.",
+    resources = "small",
     spec = "limitations/listing_limits.tla",
-    srcs = ["listing.tla"],
 )
 
 # The kernel cache model (kcache.tla; README.md, "The kernel cache model";
@@ -3723,12 +3743,12 @@ tlc_test(
 # rename2_test.
 tlc_test(
     name = "kcache_test",
-    resources = "largest",
     size = "large",
     timeout = "eternal",
-    config = "MC_kcache.cfg",
-    spec = "MCkcache.tla",
     srcs = ["kcache.tla"],
+    config = "MC_kcache.cfg",
+    resources = "largest",
+    spec = "MCkcache.tla",
     workers = LONG_WORKERS,
 )
 
@@ -3736,12 +3756,12 @@ tlc_test(
 # (2026-12-19, with 26.40b's gap and fix), hence the class.
 tlc_test(
     name = "kcache_expiring_test",
-    resources = "default",
     size = "small",
     timeout = "long",
-    config = "MC_kcache_expiring.cfg",
-    spec = "MCkcache.tla",
     srcs = ["kcache.tla"],
+    config = "MC_kcache_expiring.cfg",
+    resources = "default",
+    spec = "MCkcache.tla",
     workers = LONG_WORKERS,
 )
 
@@ -3749,12 +3769,12 @@ tlc_test(
 # (README.md, "The gaps, and the fixes", 6).
 tlc_test(
     name = "kcache_unread_test",
-    resources = "small",
     size = "small",
     timeout = "moderate",
-    config = "MC_kcache_unread.cfg",
-    spec = "MCkcache.tla",
     srcs = ["kcache.tla"],
+    config = "MC_kcache_unread.cfg",
+    resources = "small",
+    spec = "MCkcache.tla",
 )
 
 # kcache_relink_test: removed objects and the relink (README.md, "The gaps,
@@ -3763,12 +3783,12 @@ tlc_test(
 # CPUs, hence the eternal timeout.
 tlc_test(
     name = "kcache_relink_test",
-    resources = "default",
     size = "large",
     timeout = "eternal",
-    config = "MC_kcache_relink.cfg",
-    spec = "MCkcache.tla",
     srcs = ["kcache.tla"],
+    config = "MC_kcache_relink.cfg",
+    resources = "default",
+    spec = "MCkcache.tla",
     workers = LONG_WORKERS,
 )
 
@@ -3778,13 +3798,13 @@ tlc_test(
 [
     tlc_test(
         name = "kcache_relink_reach_%s_test" % witness,
-        resources = "small",
         size = "small",
         timeout = "moderate",
+        srcs = ["kcache.tla"],
         config = "MC_kcache_relink_reach_%s.cfg" % witness,
         expect_violation = "Invariant %s is violated" % invariant,
+        resources = "small",
         spec = "MCkcache.tla",
-        srcs = ["kcache.tla"],
     )
     for witness, invariant in {
         "mapped": "RelinkMappedUnreached",
@@ -3797,13 +3817,13 @@ tlc_test(
 # 2,676,225 distinct states, 2 min 45 s remotely (2026-12-20).
 tlc_test(
     name = "kcache_relink_retry_test",
-    resources = "default",
     # 458.8 s on a runner, 199 s remotely (2026-12-21).
     size = "large",
     timeout = "eternal",
-    config = "MC_kcache_relink_retry.cfg",
-    spec = "MCkcache.tla",
     srcs = ["kcache.tla"],
+    config = "MC_kcache_relink_retry.cfg",
+    resources = "default",
+    spec = "MCkcache.tla",
 )
 
 # Its known bugs: the code before a104c9078 (no drop after a chattr), before
@@ -3839,14 +3859,14 @@ KCACHE_KNOWN_BUGS = {
 [
     tlc_test(
         name = "known_bug_%s_test" % bug,
-        resources = "small",
         size = "small",
         # 50.5 s on a runner for kcache_relink_unlink_drops_written (2026-12-21).
         timeout = "moderate",
+        srcs = ["kcache.tla"],
         config = "known_bugs/%s.cfg" % bug,
         expect_violation = violation,
+        resources = "small",
         spec = "known_bugs/%s.tla" % bug,
-        srcs = ["kcache.tla"],
     )
     for bug, violation in KCACHE_KNOWN_BUGS.items()
 ]
@@ -3869,12 +3889,12 @@ IDENT = [
 [
     tlc_test(
         name = "ident%s_test" % suffix,
-        resources = tlc_class("ident%s_test" % suffix),
         size = "medium",
         timeout = timeout,
-        config = "MC_ident%s.cfg" % suffix,
-        spec = "MCident.tla",
         srcs = ["ident.tla"],
+        config = "MC_ident%s.cfg" % suffix,
+        resources = tlc_class("ident%s_test" % suffix),
+        spec = "MCident.tla",
     )
     for suffix, timeout in {
         "": "moderate",
@@ -3910,12 +3930,12 @@ IDENT = [
 # Relink, doubled it).
 tlc_test(
     name = "ident_power_oob_test",
-    resources = "largest",
     size = "medium",
     timeout = "long",
-    config = "MC_ident_power_oob.cfg",
-    spec = "MCident.tla",
     srcs = ["ident.tla"],
+    config = "MC_ident_power_oob.cfg",
+    resources = "largest",
+    spec = "MCident.tla",
 )
 
 # Its known bugs (each a few seconds).
@@ -4013,13 +4033,13 @@ IDENT_KNOWN_BUGS = {
 [
     tlc_test(
         name = "known_bug_%s_test" % bug,
-        resources = tlc_class("known_bug_%s_test" % bug),
         size = "small",
         timeout = "short",
+        srcs = IDENT,
         config = "known_bugs/%s.cfg" % bug,
         expect_violation = violation,
+        resources = tlc_class("known_bug_%s_test" % bug),
         spec = "known_bugs/%s.tla" % bug,
-        srcs = IDENT,
     )
     for bug, violation in IDENT_KNOWN_BUGS.items()
 ]
@@ -4053,13 +4073,13 @@ IDENT_LIMITATIONS = {
 [
     tlc_test(
         name = "limitation_%s_test" % limitation,
-        resources = tlc_class("limitation_%s_test" % limitation),
         size = "small",
         timeout = "short",
+        srcs = IDENT,
         config = "limitations/%s.cfg" % limitation,
         expect_violation = violation,
+        resources = tlc_class("limitation_%s_test" % limitation),
         spec = "limitations/ident_limits.tla",
-        srcs = IDENT,
     )
     for limitation, violation in IDENT_LIMITATIONS.items()
 ]
@@ -4094,11 +4114,6 @@ exports_files(
     ] + DCFS_MODULES,
     visibility = ["//visibility:public"],
 )
-
-# Trace.tla's own tests: hand-written traces (trace_tests/*.log, lines as
-# the recorder writes them) checked without a guest. Each states what it
-# shows.
-load(":trace.bzl", "tla_trace_log_test")
 
 TRACE_TESTS = {
     # A directory created by a mkdir starts empty (its backing directory
@@ -4673,17 +4688,17 @@ VIEW_DISTINCT_STATES = 1404893
 [
     tlc_test(
         name = "atime_view_%s_w%s_test" % (variant, workers),
+        size = "large",
+        timeout = "eternal",
+        srcs = ["MC.tla"] + DCFS_MODULES,
+        config = "view_bisect/MC_atime_%s.cfg" % variant,
+        expect_distinct_states = VIEW_DISTINCT_STATES if variant == "view" else 0,
         # The class sets the heap; `workers` overrides its workers and the
         # CPUs, since the number of workers is what this varies.
         resources = "largest" if workers > 4 else "default",
-        size = "large",
-        timeout = "eternal",
-        config = "view_bisect/MC_atime_%s.cfg" % variant,
         spec = "MCview.tla",
-        srcs = ["MC.tla"] + DCFS_MODULES,
         tags = ["manual"],
         workers = workers,
-        expect_distinct_states = VIEW_DISTINCT_STATES if variant == "view" else 0,
         # tlc_test asks the executor for the workers' CPUs (remote_cpus): with
         # them TLC reports 19 cores and the 16 workers take an eighth. Measured
         # so (2026-12-24): unfolded 3 min 16 s, epoch 3 min 45 s.
@@ -4695,7 +4710,6 @@ VIEW_DISTINCT_STATES = 1404893
         ("epoch", 16),
     ]
 ]
-
 
 # Row F3063: the folds the ground truths above do not reach, each under
 # constants that do (README.md, "What the pair does not reach"): with the
@@ -4714,15 +4728,15 @@ VIEW_FOLDED_DISTINCT_STATES = {
 [
     tlc_test(
         name = "view_%s_%s_test" % (reach, variant),
-        resources = "default" if variant == "folded" else "largest",
         size = "large",
         timeout = "eternal",
-        config = "view_bisect/MC_%s_%s.cfg" % (reach, variant),
-        spec = "MCview.tla",
         srcs = ["MC.tla"] + DCFS_MODULES,
+        config = "view_bisect/MC_%s_%s.cfg" % (reach, variant),
+        expect_distinct_states = distinct if variant == "folded" else 0,
+        resources = "default" if variant == "folded" else "largest",
+        spec = "MCview.tla",
         tags = ["manual"],
         workers = None if variant == "folded" else LONG_WORKERS,
-        expect_distinct_states = distinct if variant == "folded" else 0,
     )
     for reach, distinct in VIEW_FOLDED_DISTINCT_STATES.items()
     for variant in [
@@ -4736,12 +4750,12 @@ VIEW_FOLDED_DISTINCT_STATES = {
 [
     tlc_test(
         name = "view_%s_clock_test" % reach,
-        resources = "largest",
         size = "large",
         timeout = "eternal",
-        config = "view_bisect/MC_%s_clock.cfg" % reach,
-        spec = "MCview.tla",
         srcs = ["MC.tla"] + DCFS_MODULES,
+        config = "view_bisect/MC_%s_clock.cfg" % reach,
+        resources = "largest",
+        spec = "MCview.tla",
         tags = ["manual"],
         workers = LONG_WORKERS,
     )
@@ -4784,13 +4798,13 @@ VIEW_FOLD_BUGS = {
 [
     tlc_test(
         name = "known_bug_view_fold_%s_test" % fold,
-        resources = tlc_class("known_bug_view_fold_%s_test" % fold),
         size = "medium",
         timeout = "moderate",
+        srcs = ["MCview.tla"] + MODEL,
         config = "known_bugs/view_fold_%s.cfg" % fold,
         expect_violation = violation,
+        resources = tlc_class("known_bug_view_fold_%s_test" % fold),
         spec = "known_bugs/view_fold.tla",
-        srcs = ["MCview.tla"] + MODEL,
     )
     for fold, violation in VIEW_FOLD_BUGS.items()
 ]
@@ -4933,17 +4947,16 @@ ORACLE_PREMISES = {
 [
     tlc_test(
         name = "premise_%s_test" % premise,
-        resources = tlc_class("premise_%s_test" % premise),
         size = "small",
         timeout = "moderate",
+        srcs = srcs,
         config = "known_bugs/premise_%s.cfg" % premise,
         expect_violation = violation,
+        resources = tlc_class("premise_%s_test" % premise),
         spec = spec,
-        srcs = srcs,
     )
     for premise, (spec, srcs, violation) in ORACLE_PREMISES.items()
 ]
-
 
 # Step 12.12a: small_test, nolock_small_test, rename_nolock_test,
 # rename2_small_nolock_test, rename2_small_test, atime_concurrent_test and
@@ -4963,46 +4976,46 @@ ORACLE_PREMISES = {
 # is reachable.
 tlc_test(
     name = "flight_recorder_test",
-    resources = "small",
     size = "small",
     timeout = "short",
     config = "MC_flight_recorder.cfg",
+    resources = "small",
     spec = "flight_recorder.tla",
 )
 
 tlc_test(
     name = "flight_recorder_kill_anytime_test",
-    resources = "small",
     size = "small",
     timeout = "short",
     config = "MC_flight_recorder_kill_anytime.cfg",
+    resources = "small",
     spec = "flight_recorder.tla",
 )
 
 tlc_test(
     name = "flight_recorder_reader_stall_test",
-    resources = "small",
     size = "small",
     timeout = "short",
     config = "MC_flight_recorder_reader_stall.cfg",
+    resources = "small",
     spec = "flight_recorder.tla",
 )
 
 tlc_test(
     name = "flight_recorder_larger_test",
-    resources = "small",
     size = "small",
     timeout = "short",
     config = "MC_flight_recorder_larger.cfg",
+    resources = "small",
     spec = "flight_recorder.tla",
 )
 
 tlc_test(
     name = "flight_recorder_larger_kill_anytime_test",
-    resources = "small",
     size = "small",
     timeout = "short",
     config = "MC_flight_recorder_larger_kill_anytime.cfg",
+    resources = "small",
     spec = "flight_recorder.tla",
 )
 
@@ -5018,11 +5031,11 @@ FLIGHT_RECORDER_KNOWN_BUGS = {
 [
     tlc_test(
         name = "known_bug_flight_recorder_%s_test" % bug,
-        resources = "small",
         size = "small",
         timeout = "short",
         config = "known_bugs/flight_recorder_%s.cfg" % bug,
         expect_violation = violation,
+        resources = "small",
         spec = "flight_recorder.tla",
     )
     for bug, violation in FLIGHT_RECORDER_KNOWN_BUGS.items()
@@ -5031,11 +5044,11 @@ FLIGHT_RECORDER_KNOWN_BUGS = {
 [
     tlc_test(
         name = "flight_recorder_reach_%s_test" % witness,
-        resources = "small",
         size = "small",
         timeout = "short",
         config = "MC_flight_recorder_reach_%s.cfg" % witness,
         expect_violation = "Invariant %s is violated" % invariant,
+        resources = "small",
         spec = "flight_recorder.tla",
     )
     for witness, invariant in [
@@ -5054,15 +5067,15 @@ FLIGHT_RECORDER_KNOWN_BUGS = {
 [
     tlc_test(
         name = "%s_w%d_twin_test" % (name, workers),
-        resources = resources,
         size = "large",
         timeout = "eternal",
-        config = config,
-        spec = "MC.tla",
         srcs = DCFS_MODULES,
+        config = config,
+        expect_distinct_states = distinct,
+        resources = resources,
+        spec = "MC.tla",
         tags = ["manual"],
         workers = workers,
-        expect_distinct_states = distinct,
     )
     for name, config, resources, workers, distinct in [
         ("phase1", "MC_phase1.cfg", "default", 1, PHASE1_DISTINCT_STATES),
@@ -5115,13 +5128,6 @@ genquery(
     scope = [":tlc_runs"],
     visibility = ["//formal/spec_check:__pkg__"],
 )
-
-load(
-    "//test/qemu:manual_tests.bzl",
-    "daily_manual_tests_suite",
-    "manual_guest_tests_suite",
-)
-load("//tools:tree_files.bzl", "tree_files")
 
 tree_files()
 

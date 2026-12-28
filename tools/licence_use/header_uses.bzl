@@ -9,6 +9,7 @@ header is named here. Its outputs are the rows of header_uses.h and
 rows.
 """
 
+load("@bedrock//tools:style_checks.bzl", "compile_flags")
 load(
     "@rules_cc//cc:find_cc_toolchain.bzl",
     "find_cpp_toolchain",
@@ -16,7 +17,6 @@ load(
 )
 load("@rules_cc//cc/common:cc_common.bzl", "cc_common")
 load("@rules_cc//cc/common:cc_info.bzl", "CcInfo")
-load("@bedrock//tools:style_checks.bzl", "compile_flags")
 
 HeaderUsesInfo = provider(
     doc = "How a target and everything it is built from is compiled.",
