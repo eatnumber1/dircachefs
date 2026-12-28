@@ -1153,8 +1153,7 @@ instead of CPU time. Neither is built.
 ## Stress, soak and benchmarks
 
 - **Stress:** `fsstress` and `fsx` ([crash testing](#crash-and-fault-testing)).
-- **Soak** (phase 19): a plan only (`docs/plan/phases/19-soak-test.md`). No
-  soak target or workflow exists. It gates the "Ship" milestone M5.
+- **Soak:** none. It was planned (phase 19) and dropped (russ, 2026-12-27).
 - **Benchmarks:** `//bench:dcfs_bench` (google/benchmark) runs `Stat`,
   `OpenClose`, `SmallRead`, `Lookup`, `Readdir` on the backing, dcfs with
   default timeouts, and dcfs with zero timeouts, plus the same over a slow
@@ -1165,7 +1164,8 @@ instead of CPU time. Neither is built.
 - **Real hardware:** the spare-disk trial (step 21.1, russ, 2026-10-11) ran on
   the production server: standby held under metadata work, a read woke the
   disk, and 175k files were listed over NFS with the disk asleep; russ's
-  verdict was success. The final hardware check (21.2) is not done.
+  verdict was success. The final hardware check (21.2) was dropped (russ,
+  2026-12-27).
 
 ## Supply chain
 
@@ -1278,9 +1278,9 @@ or unmodelled and the planned step that would address it, if there is one.
   tested kernels are assumed to work"). The trace tests, and the UML and
   time-travel ones, have no variants.
 - Power loss is simulated (dm-flakey drops, QEMU kill), not real; the
-  hardware trial (21.1) was a manual run on one server, and the final
-  hardware check (21.2) and the soak test (19) are not done. No result here
-  comes from production use.
+  hardware trial (21.1) was a manual run on one server. There is no soak
+  test and no final hardware check: both were dropped (russ, 2026-12-27).
+  No result here comes from production use.
 - Network behaviour is tested only by a loopback NFSv4 re-export (`nfs_test`,
   large tier); the 21.1 trial exercised a real NFS client once, by hand.
 

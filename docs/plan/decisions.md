@@ -108,7 +108,7 @@ and amendments 1-20) are in `history.md`. "russ" is the maintainer.
 - Filename tests from hazard classes plus xfstests generic/453 and 454,
   not every byte value. Names are bytes; WTF-8 rejected (it round-trips
   ill-formed UTF-16, not arbitrary bytes).
-- Soak test: manual only, never in CI.
+- Soak test: none (russ, 2026-12-27; before, manual only, never in CI).
 - Fuzzing: not wanted.
 - Formal methods (Phase 12): TLA+ with the TLC model checker for the
   write-through protocol, plus trace validation so the model cannot
