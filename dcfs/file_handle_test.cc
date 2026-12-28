@@ -1,18 +1,19 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// Which handle the kernel gives for which object, and what it opens by one:
+// facts of a kernel and its file system, which no proof has. What dcfs does
+// with the two calls, whatever they answer, is proved
+// (tools/parser_proof/proof_only/harness_file_handle.cc).
 #include "dcfs/file_handle.h"
 
 #include <fcntl.h>
 #include <sys/stat.h>
 
 #include <cerrno>
-#include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 #include <string>
 #include <utility>
-#include <vector>
 
-#include "absl/algorithm/container.h"
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
@@ -30,7 +31,6 @@ namespace {
 
 using ::absl_testing::IsOk;
 using ::absl_testing::IsOkAndHolds;
-using ::absl_testing::StatusIs;
 
 // True if `status` reflects the backing filesystem lacking support this
 // test needs, rather than a real bug: name_to_handle_at(2) can fail
@@ -38,33 +38,6 @@ using ::absl_testing::StatusIs;
 bool IsUnsupported(const absl::Status &status) {
   absl::StatusOr<int> eno = GetErrnoFromStatus(status);
   return eno.ok() && (*eno == EOPNOTSUPP || *eno == ENOTSUP);
-}
-
-// Flips every bit of a byte.
-constexpr uint8_t kEveryBit = 0xFF;
-
-FileHandle MakeArbitraryHandle() {
-  constexpr int kType = 7;
-  constexpr size_t kSize = 20;
-  FileHandle fh;
-  fh.handle_type = kType;
-  fh.bytes.resize(kSize);
-  absl::c_iota(fh.bytes, uint8_t{0});
-  return fh;
-}
-
-TEST(FileHandleValueTest, EveryFieldCountsInEquality) {
-  FileHandle a = MakeArbitraryHandle();
-  const FileHandle &b = a;
-  EXPECT_EQ(a, b);
-
-  FileHandle different_byte = a;
-  different_byte.bytes[0] ^= kEveryBit;
-  EXPECT_NE(a, different_byte);
-
-  FileHandle different_type = a;
-  different_type.handle_type += 1;
-  EXPECT_NE(a, different_type);
 }
 
 // Creates a fresh subdirectory (one per test, named after the test, since
@@ -144,13 +117,6 @@ TEST_F(FileHandleTest, FromFdAndFromDirEntryAgreeOnSymlink) {
               IsOkAndHolds(testing::Ne(*from_entry)));
 }
 
-TEST_F(FileHandleTest, FromDirEntryMissingNameFails) {
-  absl::StatusOr<FileHandle> fh =
-      FileHandle::FromDirEntry(dir_, "does_not_exist");
-  ASSERT_FALSE(fh.ok());
-  EXPECT_THAT(GetErrnoFromStatus(fh.status()), IsOkAndHolds(ENOENT));
-}
-
 TEST_F(FileHandleTest, HardLinkYieldsEqualHandle) {
   absl::StatusOr<FileHandle> original = FileHandle::FromFd(file_);
   if (!original.ok()) {
@@ -205,18 +171,6 @@ TEST_F(FileHandleTest, OpenReopensFileViaMountFds) {
   EXPECT_EQ(original_st.st_ino, opened_st.st_ino);
 }
 
-TEST_F(FileHandleTest, OpenWithNoMountFdReturnsNotFound) {
-  absl::StatusOr<FileHandle> fh = FileHandle::FromFd(file_);
-  if (!fh.ok()) {
-    ASSERT_TRUE(IsUnsupported(fh.status())) << fh.status();
-    GTEST_SKIP() << fh.status();
-  }
-
-  MountFds empty_mounts;
-  EXPECT_THAT(fh->Open(empty_mounts, S_IFREG, O_RDONLY),
-              StatusIs(absl::StatusCode::kNotFound));
-}
-
 TEST_F(FileHandleTest, OpenWithCorruptedHandleFails) {
   absl::StatusOr<FileHandle> fh = FileHandle::FromFd(file_);
   if (!fh.ok()) {
@@ -224,6 +178,7 @@ TEST_F(FileHandleTest, OpenWithCorruptedHandleFails) {
     GTEST_SKIP() << fh.status();
   }
   ASSERT_FALSE(fh->bytes.empty());
+  constexpr uint8_t kEveryBit = 0xFF;
   fh->bytes[0] ^= kEveryBit;
 
   ASSERT_OK_AND_ASSIGN(
