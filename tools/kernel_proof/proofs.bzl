@@ -17,10 +17,14 @@ _GLUE_HEADERS = {
     "credential_calls": ":kernel_glue_header",
     "name_calls": ":name_glue_header",
     "sync_calls": ":sync_glue_header",
+    "xattr_calls": ":xattr_glue_header",
 }
 
 # crux does not read the vectors that clang makes of these.
-_COPTS = {"sync_calls": ["-fno-slp-vectorize"]}
+_COPTS = {
+    "sync_calls": ["-fno-slp-vectorize"],
+    "xattr_calls": ["-fno-slp-vectorize"],
+}
 
 # crux_run's own: it keeps paths apart.
 _STRATEGY = "split-dfs"
