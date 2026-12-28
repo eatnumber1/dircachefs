@@ -18,6 +18,7 @@ load(
 load(":kernel_bitcode.bzl", "kernel_bitcode")
 load(":names.bzl", "name_canary", "name_kernel", "name_proofs")
 load(":proofs.bzl", "stand_in_canary", "stand_in_proof")
+load(":stats.bzl", "stat_canary", "stat_kernel", "stat_proofs")
 load(":syncs.bzl", "sync_canary", "sync_kernel", "sync_proofs")
 load(":xattrs.bzl", "xattr_canary", "xattr_kernel", "xattr_proofs")
 
@@ -2080,6 +2081,334 @@ attribute_canary(
             "atime",
             "fs/utimes.c",
             "s/newattrs.ia_valid &= ~ATTR_ATIME;/;/",
+        ),
+    ]
+]
+
+cc_library(
+    name = "stat_calls_header",
+    hdrs = ["stat_calls.h"],
+)
+
+# The stand-in of statx, under either licence too.
+cc_library(
+    name = "stat_calls",
+    srcs = ["stat_calls.cc"],
+    hdrs = ["stat_calls.h"],
+    visibility = ["//tools/parser_proof:__pkg__"],
+)
+
+cc_library(
+    name = "stat_glue_header",
+    hdrs = ["stat_glue.h"],
+)
+
+[
+    stat_kernel(
+        name = "stat_kernel_" + series,
+        patch = "//third_party/lkl:0001-linux-%s.patch" % release,
+        series = series,
+        tarball = "@linux_%s_tarball//file" % series,
+    )
+    for series, release in KERNELS.items()
+]
+
+[
+    stat_proofs(
+        name = "stat_calls_" + series,
+        kernel = ":stat_kernel_" + series,
+        vacuity = series == "latest",
+    )
+    for series in KERNELS
+]
+
+# A rule of the stand-in for statx broken. Together they break each one.
+[
+    stat_canary(
+        name = "plant_statx_" + name,
+        kernel = ":stat_kernel_latest",
+        plant = (old, new),
+        what = what,
+    )
+    for name, what, old, new in [
+        (
+            "a_mask_that_is_reserved",
+            "answer",
+            "(mask & STATX__RESERVED) == 0 &&",
+            "(mask & STATX__RESERVED) != 1 &&",
+        ),
+        (
+            "two_ways_to_sync",
+            "answer",
+            "(flags & kSync) != kSync &&",
+            "",
+        ),
+        (
+            "a_flag_that_statx_has_not",
+            "answer",
+            "(flags & ~kKnown) == 0;",
+            "(flags & ~kKnown) != 1;",
+        ),
+        (
+            "statx_that_never_fails",
+            "answer",
+            "  if (refusal != 0) return refusal;\n",
+            "  if (refusal == 1) return refusal;\n",
+        ),
+        (
+            "seconds",
+            "told",
+            "  told.tv_sec = time.seconds;\n",
+            "",
+        ),
+        (
+            "nanoseconds",
+            "told",
+            "  told.tv_nsec = time.nanoseconds;\n",
+            "",
+        ),
+        (
+            "the_file_systems_attributes",
+            "told",
+            "uint64_t all = object.attributes;",
+            "uint64_t all = 0;",
+        ),
+        (
+            "an_automount",
+            "told",
+            "  if (object.automount) all |= STATX_ATTR_AUTOMOUNT;\n",
+            "",
+        ),
+        (
+            "a_verity_file",
+            "told",
+            "  if (object.verity) all |= STATX_ATTR_VERITY;\n",
+            "",
+        ),
+        (
+            "a_mount_root",
+            "told",
+            "  if (object.is_mount_root) all |= STATX_ATTR_MOUNT_ROOT;\n",
+            "",
+        ),
+        (
+            "the_kernels_own_attribute",
+            "told",
+            "return all & ~kChangeMonotonic;",
+            "return all;",
+        ),
+        (
+            "the_basic_stats",
+            "told",
+            "uint32_t all = STATX_BASIC_STATS;",
+            "uint32_t all = 0;",
+        ),
+        (
+            "no_atime",
+            "told",
+            "  if (object.without_atime) all &= ~uint32_t{STATX_ATIME};\n",
+            "",
+        ),
+        (
+            "what_the_file_system_told",
+            "told",
+            "  all |= object.told;\n",
+            "",
+        ),
+        (
+            "the_mounts_number",
+            "told",
+            "unique ? STATX_MNT_ID_UNIQUE : STATX_MNT_ID;",
+            "unique ? STATX_MNT_ID : STATX_MNT_ID;",
+        ),
+        (
+            "the_kernels_own_mask",
+            "told",
+            "return all & ~kChangeCookie;",
+            "return all | (all & kChangeCookie);",
+        ),
+        (
+            "what_was_in_memory",
+            "told",
+            "  to = {};\n",
+            "",
+        ),
+        (
+            "a_mask_that_is_not_told",
+            "told",
+            "  to.stx_mask = MaskOf(object, unique);\n",
+            "  static_cast<void>(MaskOf(object, unique));\n",
+        ),
+        (
+            "a_block_size_that_is_not_told",
+            "told",
+            "  to.stx_blksize = object.block_size;\n",
+            "",
+        ),
+        (
+            "attributes_that_is_not_told",
+            "told",
+            "  to.stx_attributes = AttributesOf(object);\n",
+            "  static_cast<void>(AttributesOf(object));\n",
+        ),
+        (
+            "links_that_is_not_told",
+            "told",
+            "  to.stx_nlink = object.links;\n",
+            "",
+        ),
+        (
+            "an_owner_that_is_not_told",
+            "told",
+            "  to.stx_uid = object.owner;\n",
+            "",
+        ),
+        (
+            "a_group_that_is_not_told",
+            "told",
+            "  to.stx_gid = object.group;\n",
+            "",
+        ),
+        (
+            "a_mode_that_is_not_told",
+            "told",
+            "  to.stx_mode = static_cast<uint16_t>(object.mode);\n",
+            "",
+        ),
+        (
+            "a_number_that_is_not_told",
+            "told",
+            "  to.stx_ino = object.number;\n",
+            "",
+        ),
+        (
+            "a_size_that_is_not_told",
+            "told",
+            "  to.stx_size = object.size;\n",
+            "",
+        ),
+        (
+            "blocks_that_is_not_told",
+            "told",
+            "  to.stx_blocks = object.blocks;\n",
+            "",
+        ),
+        (
+            "an_atime_that_is_not_told",
+            "told",
+            "  to.stx_atime = Told(object.atime);\n",
+            "",
+        ),
+        (
+            "a_btime_that_is_not_told",
+            "told",
+            "  to.stx_btime = Told(object.btime);\n",
+            "",
+        ),
+        (
+            "a_ctime_that_is_not_told",
+            "told",
+            "  to.stx_ctime = Told(object.ctime);\n",
+            "",
+        ),
+        (
+            "an_mtime_that_is_not_told",
+            "told",
+            "  to.stx_mtime = Told(object.mtime);\n",
+            "",
+        ),
+        (
+            "an_rdev_major_that_is_not_told",
+            "told",
+            "  to.stx_rdev_major = object.rdev_major;\n",
+            "",
+        ),
+        (
+            "an_rdev_minor_that_is_not_told",
+            "told",
+            "  to.stx_rdev_minor = object.rdev_minor;\n",
+            "",
+        ),
+        (
+            "a_device_major_that_is_not_told",
+            "told",
+            "  to.stx_dev_major = object.device_major;\n",
+            "",
+        ),
+        (
+            "a_device_minor_that_is_not_told",
+            "told",
+            "  to.stx_dev_minor = object.device_minor;\n",
+            "",
+        ),
+        (
+            "the_file_systems_known_attributes",
+            "told",
+            "object.known_attributes | STATX_ATTR_AUTOMOUNT |",
+            "STATX_ATTR_AUTOMOUNT |",
+        ),
+        (
+            "the_kernels_known_attributes",
+            "told",
+            "STATX_ATTR_DAX |",
+            "",
+        ),
+        (
+            "the_known_mount_root",
+            "told",
+            "STATX_ATTR_MOUNT_ROOT) &",
+            "0) &",
+        ),
+        (
+            "the_mounts_other_number",
+            "told",
+            "unique ? object.unique_mount_number : object.mount_number",
+            "object.mount_number",
+        ),
+        (
+            "the_mounts_number_that_is_used_again",
+            "told",
+            "unique ? object.unique_mount_number : object.mount_number",
+            "object.unique_mount_number",
+        ),
+    ]
+]
+
+# A break of the kernel, which the proof must find too.
+[
+    [
+        stat_kernel(
+            name = "stat_kernel_" + name,
+            patch = "//third_party/lkl:0001-linux-7.3.patch",
+            plant = ("fs/stat.c", plant),
+            series = "latest",
+            tarball = "@linux_latest_tarball//file",
+        ),
+        stat_canary(
+            name = "plant_stat_kernel_" + name,
+            kernel = ":stat_kernel_" + name,
+            run = run,
+            what = what,
+        ),
+    ]
+    for name, run, what, plant in [
+        (
+            "that_tells_mtime_for_ctime",
+            "by_descriptor",
+            "told",
+            "s/stx_ctime.tv_sec = stat->ctime/stx_ctime.tv_sec = stat->mtime/",
+        ),
+        (
+            "that_takes_any_mask",
+            "by_path",
+            "answer",
+            "s/if \\(mask & STATX__RESERVED\\)/if (0)/",
+        ),
+        (
+            "that_forgets_the_mount_root",
+            "by_descriptor",
+            "told",
+            "s/if \\(path_mounted\\(path\\)\\)/if (0)/",
         ),
     ]
 ]
