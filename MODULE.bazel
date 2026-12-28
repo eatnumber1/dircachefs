@@ -27,7 +27,7 @@ git_override(
 bazel_dep(name = "fusewire", version = "0.1.0")
 git_override(
     module_name = "fusewire",
-    commit = "b887ea0cc4009dc021a40be8749a051527fad7d4",
+    commit = "4d64dd520fb1f05083c7ab03d552d03d165cb011",
     remote = "https://github.com/eatnumber1/fusewire.git",
 )
 
