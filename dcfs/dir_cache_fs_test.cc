@@ -3416,9 +3416,9 @@ class DirCacheFSTest : public ::testing::Test {
     auto session = std::make_unique<TestSession>();
     session->device = *std::move(device);
     session->source = std::make_unique<QueueSource>(session->device);
-    session->loop =
-        std::make_unique<SessionLoop>(*session->source, ctx_.request_unique,
-                                      capture_sink_, handler, termination_);
+    session->loop = std::make_unique<SessionLoop>(
+        *session->source, ctx_.request_unique, capture_sink_, handler,
+        termination_, ProcDir());
     sessions_.push_back(std::move(session));
     return sessions_.back().get();
   }
@@ -20152,11 +20152,11 @@ TEST_F(DirCacheFSTest, LostNamesThatCannotBeReadAreNotAskedFor) {
              "ALTER TABLE taken RENAME TO directories"}})) {
     SCOPED_TRACE(damage);
     ASSERT_THAT(ctx_.db.Exec(damage), IsOk());
-    AskForLostNames(ctx_, file);
+    EXPECT_THAT(AskForLostNames(ctx_, file), IsOk());
     ASSERT_THAT(ctx_.db.Exec(repair), IsOk());
     EXPECT_EQ(Cached(kRootInode, "f").first, LookupResult::Kind::kUnknown);
   }
-  AskForLostNames(ctx_, file);
+  EXPECT_THAT(AskForLostNames(ctx_, file), IsOk());
   EXPECT_EQ(Cached(kRootInode, "f").first, LookupResult::Kind::kFound);
 }
 
@@ -31569,8 +31569,10 @@ class FakeInterrupts final : public Interrupts {
     ++checkpoints;
     return at != 0 && checkpoints >= at;
   }
+  bool Killed() override { return deadly && Interrupted(); }
   int at = 0;
   int checkpoints = 0;
+  bool deadly = false;
 };
 
 // Nor does one whose directory of the client's name is a boundary.
@@ -31676,6 +31678,69 @@ TEST_F(DirCacheFSTest, AnInterruptedChangeOfARemovedFileIsMade) {
   EXPECT_EQ(Ioctl(f, FS_IOC_SETFLAGS, set, 0).error, 0);
   EXPECT_EQ(Release(f, out_fh).error, 0);
   EXPECT_EQ(Release(src, in_fh).error, 0);
+  ctx_.interrupts = &NoInterrupts();
+}
+
+// An open on NFS that asks for the names that the cache lost finds the file's,
+// wherever a signal comes: a file that is opened by none is lost to the program
+// if it is removed.
+TEST_F(DirCacheFSTest, AnInterruptedOpenFindsTheLostNameAllTheSame) {
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  std::vector<std::string> names;
+  for (size_t i = 0; i < 2 * kProbesPerInterruptionPoint; ++i) {
+    names.push_back(absl::StrCat("f", i));
+    WriteFile(Path(absl::StrCat("d/", names.back())));
+  }
+  Start();
+  HideRemovedFiles();
+  ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
+  InodeId file = static_cast<InodeId>(Lookup(d, names.back()).second.nodeid);
+  FakeInterrupts interrupts;
+  ctx_.interrupts = &interrupts;
+  do {
+    SCOPED_TRACE(++interrupts.at);
+    interrupts.checkpoints = 0;
+    ASSERT_THAT(MarkUnknown(ctx_, d, names), IsOk());
+    ASSERT_THAT(MarkDirComplete(ctx_, d, false), IsOk());
+    auto [opened, fh] = Open(file, O_RDONLY);
+    EXPECT_EQ(opened.error, 0);
+    EXPECT_THAT(PresentName(ctx_, file), IsOkAndHolds(Ne(std::nullopt)));
+    EXPECT_EQ(Release(file, fh).error, 0);
+  } while (interrupts.checkpoints >= interrupts.at);
+
+  // But for a program that the signal ends the open fails, wherever that comes,
+  // and records nothing that it did not read. The program may live on after all
+  // (its tracer drops the signal): asked again, the open finds the name.
+  interrupts.deadly = true;
+  interrupts.at = 1;
+  while (true) {
+    SCOPED_TRACE(interrupts.at);
+    interrupts.checkpoints = 0;
+    ASSERT_THAT(MarkUnknown(ctx_, d, names), IsOk());
+    ASSERT_THAT(MarkDirComplete(ctx_, d, false), IsOk());
+    auto [opened, fh] = Open(file, O_RDONLY);
+    if (interrupts.checkpoints < interrupts.at) {
+      EXPECT_EQ(opened.error, 0);
+      EXPECT_EQ(Release(file, fh).error, 0);
+      break;
+    }
+    ++interrupts.at;
+    EXPECT_EQ(opened.error, -EINTR);
+    EXPECT_THAT(PresentName(ctx_, file),
+                IsOkAndHolds(::testing::Eq(std::nullopt)));
+    // Nor in a listing that says it is complete: a name that it left out would
+    // count as absent.
+    for (const std::string &name : names) {
+      EXPECT_NE(Cached(d, name).first, LookupResult::Kind::kNegative) << name;
+    }
+    ctx_.interrupts = &NoInterrupts();
+    auto [again, again_fh] = Open(file, O_RDONLY);
+    EXPECT_EQ(again.error, 0);
+    EXPECT_THAT(PresentName(ctx_, file), IsOkAndHolds(Ne(std::nullopt)));
+    EXPECT_EQ(Release(file, again_fh).error, 0);
+    ctx_.interrupts = &interrupts;
+  }
+  EXPECT_GT(interrupts.at, 3);
   ctx_.interrupts = &NoInterrupts();
 }
 

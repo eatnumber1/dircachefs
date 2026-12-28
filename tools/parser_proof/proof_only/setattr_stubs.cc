@@ -32,6 +32,7 @@
 #include "dcfs/backing.h"
 #include "dcfs/context.h"
 #include "dcfs/metadata_cache.h"
+#include "fusewire/caller.h"
 #include "fusewire/fuse_request.h"
 #include "fusewire/fuse_wire.h"
 #include "fusewire/proc_dir.h"
@@ -231,6 +232,38 @@ absl::StatusOr<absl::Time> TimeOf(const struct timespec &ts) {
   }
   return absl::FromUnixSeconds(ts.tv_sec) + absl::Nanoseconds(ts.tv_nsec);
 }
+
+// The members of fusewire's Caller, linked over by name: this file opens no
+// namespace of another project.
+bool IsShownInAChownOfNobodyNew(const fusewire::Caller &, const ProcDir &) __asm__(
+    "_ZNK8fusewire6Caller26IsShownInAChownOfNobodyNewERKN4dcfs7ProcDirE");
+bool IsShownInAChownOfNobodyNew(const fusewire::Caller &, const ProcDir &) {
+  Check(g_setattr.may_ask_for_a_chown, "caller-looked-at");
+  return g_request.in_a_chown;
+}
+bool IsShownWithout(
+    const fusewire::Caller &, const ProcDir &, int, uid_t,
+    gid_t) __asm__("_ZNK8fusewire6Caller14IsShownWithoutERKN4dcfs7ProcDirEijj");
+bool IsShownWithout(const fusewire::Caller &, const ProcDir &, int capability,
+                    uid_t file_uid, gid_t file_gid) {
+  Check(capability == CAP_FOWNER, "another-capability");
+  Check(
+      file_uid == g_setattr.before.owner && file_gid == g_setattr.before.group,
+      "cap-fowner-over-another");
+  return g_setattr.shown_without_cap_fowner;
+}
+bedrock::CapabilitySet
+ModeCapabilitiesOver(const fusewire::Caller &, const ProcDir &, uid_t, gid_t) __asm__(
+    "_ZNK8fusewire6Caller20ModeCapabilitiesOverERKN4dcfs7ProcDirEjj");
+bedrock::CapabilitySet ModeCapabilitiesOver(const fusewire::Caller &,
+                                            const ProcDir &, uid_t file_uid,
+                                            gid_t file_gid) {
+  Check(
+      file_uid == g_setattr.before.owner && file_gid == g_setattr.before.group,
+      "capabilities-over-another");
+  return g_setattr.over_the_inode;
+}
+
 // NOLINTEND(misc-use-internal-linkage)
 bool MayWarnUncached(Context &) { return false; }
 void AnswerUnrecorded(Context &, InodeId, std::string_view,
@@ -371,27 +404,6 @@ absl::Status RefreshAttrs(Context &, InodeId id,
 
 // NOLINTBEGIN(readability-convert-member-functions-to-static): members of a
 // class of dcfs's own.
-bool FuseRequest::CallerIsShownInAChownOfNobodyNew(const ProcDir &) const {
-  Check(g_setattr.may_ask_for_a_chown, "caller-looked-at");
-  return g_request.in_a_chown;
-}
-bool FuseRequest::CallerIsShownWithout(const ProcDir &, int capability,
-                                       uid_t file_uid, gid_t file_gid) const {
-  Check(capability == CAP_FOWNER, "another-capability");
-  Check(
-      file_uid == g_setattr.before.owner && file_gid == g_setattr.before.group,
-      "cap-fowner-over-another");
-  return g_setattr.shown_without_cap_fowner;
-}
-CapabilitySet FuseRequest::CallerModeCapabilitiesOver(const ProcDir &,
-                                                      uid_t file_uid,
-                                                      gid_t file_gid) const {
-  Check(
-      file_uid == g_setattr.before.owner && file_gid == g_setattr.before.group,
-      "capabilities-over-another");
-  return g_setattr.over_the_inode;
-}
-
 // What the reply says is so when it is sent, and for as long as the kernel may
 // keep it.
 absl::Status FuseRequest::ReplyAttr(const struct stat &attr,

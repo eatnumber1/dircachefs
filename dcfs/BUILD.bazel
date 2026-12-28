@@ -4230,6 +4230,7 @@ cc_library(
         "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock:termination_signals",
         "@fusewire//fusewire:fuse_wire",
+        "@fusewire//fusewire:interrupts",
         "@fusewire//fusewire:proc_dir",
     ],
 )
