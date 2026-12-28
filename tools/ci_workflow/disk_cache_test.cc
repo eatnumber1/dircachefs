@@ -332,6 +332,13 @@ TEST_F(DiskCacheActionsTest, AnUploadBeforeTheTrimIsRejected) {
               Contains(HasSubstr("uploads before it trims")));
 }
 
+TEST_F(DiskCacheActionsTest, AShutdownThatWaitsForARunIsRejected) {
+  std::string waits = absl::StrReplaceAll(
+      save_, {{"timeout 5m tools/bazel shutdown", "tools/bazel shutdown"}});
+  EXPECT_THAT(DiskCacheActionProblems(waits, restore_),
+              Contains(HasSubstr("waits for a run that goes on")));
+}
+
 TEST_F(DiskCacheActionsTest, AShutdownAfterTheTrimIsRejected) {
   size_t shutdown = save_.find("    - name: Shut Bazel down\n");
   size_t trim = save_.find("    - name: Trim the Bazel disk cache\n");

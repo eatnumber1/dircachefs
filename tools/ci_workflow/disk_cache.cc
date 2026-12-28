@@ -237,6 +237,9 @@ Problems ShutdownProblems(const WorkflowStep *absl_nullable shutdown,
     return {"the save does not shut Bazel down"};
   }
   Problems problems;
+  Require(
+      absl::StrContains(shutdown->script, "timeout 5m tools/bazel shutdown"),
+      "the shutdown waits for a run that goes on", problems);
   Require(shutdown->index < trim.index, "the save trims under a running Bazel",
           problems);
   Require(absl::StrContains(shutdown->body, "continue-on-error: true"),
