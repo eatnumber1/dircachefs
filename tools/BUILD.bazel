@@ -11,6 +11,7 @@ load(
     "kernel_provides_label",
 )
 load("@bedrock//test/qemu:host_sh.bzl", "host_sh_test")
+load("@bedrock//test/qemu:kernel_variants.bzl", "VARIANT_KERNELS")
 load("@bedrock//test/qemu:unsanitized.bzl", "unsanitized")
 load("@bedrock//tools:style_checks.bzl", "style_findings_here")
 load("@bedrock//tools:style_checks_test.bzl", "style_checks_test")
@@ -50,6 +51,10 @@ load(
 load("//tools:wrap_binaries.bzl", "wrap_manifest")
 
 tree_files()
+
+# The kernel series that the tests here run on. bedrock has guests of others
+# too, for fusewire's oldest kernel; no test here has a variant on them.
+TESTED_SERIES = [DEFAULT_KERNEL] + VARIANT_KERNELS
 
 # It holds the pin of Bazelisk.
 exports_files(
@@ -3808,9 +3813,10 @@ cc_test(
         "FUSEWIRE_CASES": "$(rootpath @fusewire//kernel:fact_cases.txt)",
         "KERNEL_SERIES": " ".join([
             ".".join(release.split(".")[:2])
-            for release in KERNEL_RELEASES.values()
+            for name, release in KERNEL_RELEASES.items()
+            if name in TESTED_SERIES
         ]),
-        "KERNEL_NAMES": " ".join(KERNEL_RELEASES.keys()),
+        "KERNEL_NAMES": " ".join(TESTED_SERIES),
         "PRODUCT_SOURCES": (
             "$(rootpaths //dcfs:all_cxx_sources) " +
             "$(rootpath //dcfs:schema.sql)"
@@ -5393,6 +5399,7 @@ cc_test(
                 kernel_provides_label(name),
             )
             for name in kernel_names()
+            if name not in KERNEL_RELEASES or name in TESTED_SERIES
         ]),
         "FIT_FILE": "$(rootpath :guest_tests_without_needs.txt)",
         "GUEST_MARGIN_TABLE": "$(rootpath //test/qemu:guest_margin_test_table)",
