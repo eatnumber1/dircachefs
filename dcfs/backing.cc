@@ -5340,6 +5340,8 @@ absl::Status MoveHiddenTo(Context &ctx, HiddenFiles &hidden_files,
                    OpenNode(ctx, from.directory, O_RDONLY | O_DIRECTORY));
   ASSIGN_OR_RETURN(FileDescriptor to_fd,
                    OpenNode(ctx, to, O_RDONLY | O_DIRECTORY));
+  // A name in doubt may be gone, and the client open it from its memory.
+  RETURN_IF_ERROR(AskForNamesAgain(ctx, from_fd));
   BackingCall(ctx, "openat, statx, FileHandle::FromFd");
   ASSIGN_OR_RETURN(FileDescriptor fd,
                    BackingOpenat(from_fd, from.name, O_PATH | O_NOFOLLOW));
