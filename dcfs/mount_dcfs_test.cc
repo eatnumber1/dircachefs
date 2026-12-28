@@ -24,6 +24,7 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
 #include "bedrock/status.h"
+#include "dcfs/exit_status.h"
 #include "dcfs/mount_flags.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -622,10 +623,12 @@ TEST(ExitStatusTest, AFailedStartExits32WhateverItsCode) {
 }
 
 TEST(ExitStatusTest, NativeMountFailureKeepsItsOwnStatus) {
-  absl::Status failed = NativeMountError(32, "mount: wrong fs type");
+  // Not kMountExitFailure: what mount(8) says is passed on.
+  constexpr int kMountsOwn = 33;
+  absl::Status failed = NativeMountError(kMountsOwn, "mount: wrong fs type");
   EXPECT_THAT(failed, StatusIs(absl::StatusCode::kFailedPrecondition,
                                HasSubstr("wrong fs type")));
-  EXPECT_EQ(ExitStatusFor(failed), 32);
+  EXPECT_EQ(ExitStatusFor(failed), kMountsOwn);
   EXPECT_EQ(ExitStatusFor(NativeMountError(1, "x")), 1);
   // 256 is no exit status: the parent would read it as 0, a success.
   EXPECT_EQ(ExitStatusFor(NativeMountError(256, "x")), 32);
@@ -641,7 +644,7 @@ TEST(StartupReportTest, ReadyRoundTrips) {
 TEST(StartupReportTest, FailureCarriesStatusAndMessage) {
   StartupReport report = DecodeStartupReport(EncodeStartupReport(
       StartupReport{.ready = false,
-                    .exit_status = 32,
+                    .exit_status = kMountExitFailure,
                     .message = "Cache database /c.db is in use\nsecond line"}));
   EXPECT_FALSE(report.ready);
   EXPECT_EQ(report.exit_status, 32);

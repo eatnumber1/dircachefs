@@ -5,11 +5,14 @@
 #include <sys/stat.h>
 
 #include <cerrno>
+#include <cstddef>
+#include <cstdint>
 #include <cstdlib>
 #include <string>
 #include <utility>
 #include <vector>
 
+#include "absl/algorithm/container.h"
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
@@ -37,11 +40,16 @@ bool IsUnsupported(const absl::Status &status) {
   return eno.ok() && (*eno == EOPNOTSUPP || *eno == ENOTSUP);
 }
 
+// Flips every bit of a byte.
+constexpr uint8_t kEveryBit = 0xFF;
+
 FileHandle MakeArbitraryHandle() {
+  constexpr int kType = 7;
+  constexpr size_t kSize = 20;
   FileHandle fh;
-  fh.handle_type = 7;
-  fh.bytes = {0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09,
-              0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f, 0x10, 0x11, 0x12, 0x13};
+  fh.handle_type = kType;
+  fh.bytes.resize(kSize);
+  absl::c_iota(fh.bytes, uint8_t{0});
   return fh;
 }
 
@@ -51,7 +59,7 @@ TEST(FileHandleValueTest, EveryFieldCountsInEquality) {
   EXPECT_EQ(a, b);
 
   FileHandle different_byte = a;
-  different_byte.bytes[0] ^= 0xFF;
+  different_byte.bytes[0] ^= kEveryBit;
   EXPECT_NE(a, different_byte);
 
   FileHandle different_type = a;
@@ -216,7 +224,7 @@ TEST_F(FileHandleTest, OpenWithCorruptedHandleFails) {
     GTEST_SKIP() << fh.status();
   }
   ASSERT_FALSE(fh->bytes.empty());
-  fh->bytes[0] ^= 0xFF;
+  fh->bytes[0] ^= kEveryBit;
 
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor mount_fd,

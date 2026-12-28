@@ -703,7 +703,9 @@ TEST_F(BackingTest, AttrsThatCannotBeReadChangeNothing) {
 // one leave mtime/ctime unchanged; waiting a few ticks makes the out-of-band
 // changes below observable through the timestamps too.
 void WaitForNextTimestamp() {
-  struct timespec ts = {.tv_sec = 0, .tv_nsec = 30'000'000};
+  // 30 ms, three ticks of the slowest clock: CONFIG_HZ is 100 at least.
+  constexpr int64_t kThreeTicksNanoseconds = 30'000'000;
+  struct timespec ts = {.tv_sec = 0, .tv_nsec = kThreeTicksNanoseconds};
   EXPECT_THAT(syscalls::nanosleep(ts), IsOk());
 }
 
@@ -759,9 +761,9 @@ TEST_F(BackingTest, OpenNodeDetectsOutOfBandAppend) {
 
 TEST_F(BackingTest, OpenNodeDetectsOutOfBandTouch) {
   ASSERT_OK_AND_ASSIGN(InodeId file, Id("file"));
-  // touch -d 2001-09-09T01:46:40Z
-  struct timespec times[2] = {{.tv_sec = 1'000'000'000, .tv_nsec = 0},
-                              {.tv_sec = 1'000'000'000, .tv_nsec = 0}};
+  constexpr time_t kLongAgo = 1'000'000'000;  // 2001-09-09T01:46:40Z
+  struct timespec times[2] = {{.tv_sec = kLongAgo, .tv_nsec = 0},
+                              {.tv_sec = kLongAgo, .tv_nsec = 0}};
   ASSERT_THAT(BackingUtimensat(DirFd::kCwd, Path("file"), times, 0), IsOk());
   {
     OutOfBandLog log(1);
@@ -1766,6 +1768,16 @@ TEST_F(BackingTest, ParentOfAnUnknownDentryIsResolvedFromTheBacking) {
 
 // --- Taking on the caller's identity (step 4.7) ------------------------------
 
+// Modes of parent directories: everyone may create in it, and with the setgid
+// or the sticky bit; its owner alone may; its group may too.
+constexpr mode_t kForAll = 0777;
+constexpr mode_t kSetgidForAll = 02777;
+constexpr mode_t kStickyForAll = 01777;
+constexpr mode_t kOwnerWrites = 0755;
+constexpr mode_t kGroupWrites = 0770;
+// A group that is not the callers' own.
+constexpr gid_t kSharedGroup = 2000;
+
 // A parent directory for the credential tests: `mode`, owned by root and
 // group `gid`, opened as the create-family functions expect.
 FileDescriptor MakeParent(const std::string &path, mode_t mode, gid_t gid) {
@@ -1788,7 +1800,7 @@ void ExpectRootAgain(const std::vector<gid_t> &groups) {
 
 TEST_F(BackingTest, CreateFamilyRunsAsTheCaller) {
   ASSERT_OK_AND_ASSIGN(std::vector<gid_t> groups, GetGroups());
-  FileDescriptor parent = MakeParent(Path("pub"), 0777, 0);
+  FileDescriptor parent = MakeParent(Path("pub"), kForAll, 0);
   const Credentials alice{
       .uid = 1000, .gid = 1000, .groups = {1000}, .capabilities = {}};
 
@@ -1808,7 +1820,7 @@ TEST_F(BackingTest, CallerGetsNoFilesystemCapabilities) {
   ASSERT_OK_AND_ASSIGN(std::vector<gid_t> groups, GetGroups());
   // Root's 0755 directory: root may create in it, the caller may not (no
   // CAP_DAC_OVERRIDE while fsuid is not 0).
-  FileDescriptor parent = MakeParent(Path("rootonly"), 0755, 0);
+  FileDescriptor parent = MakeParent(Path("rootonly"), kOwnerWrites, 0);
   const Credentials alice{
       .uid = 1000, .gid = 1000, .groups = {}, .capabilities = {}};
   EXPECT_EQ(ErrnoOf(MkdirAt(ctx_, alice, parent, "d", 0755)), EACCES);
@@ -1825,7 +1837,6 @@ TEST_F(BackingTest, CallerGetsNoFilesystemCapabilities) {
 // else nothing is opened.
 TEST_F(BackingTest, OpenFileAtOpensARegularFileAsTheCaller) {
   ASSERT_OK_AND_ASSIGN(std::vector<gid_t> groups, GetGroups());
-  constexpr mode_t kForAll = 0777;
   constexpr uid_t kAlice = 1000;
   constexpr uid_t kBob = 1001;
   FileDescriptor parent = MakeParent(Path("pub"), kForAll, 0);
@@ -1849,9 +1860,11 @@ TEST_F(BackingTest, OpenFileAtOpensARegularFileAsTheCaller) {
 
 TEST_F(BackingTest, CallerSupplementaryGroupsApply) {
   ASSERT_OK_AND_ASSIGN(std::vector<gid_t> groups, GetGroups());
-  FileDescriptor parent = MakeParent(Path("grp"), 0770, 2000);
-  const Credentials member{
-      .uid = 1000, .gid = 1000, .groups = {1000, 2000}, .capabilities = {}};
+  FileDescriptor parent = MakeParent(Path("grp"), kGroupWrites, kSharedGroup);
+  const Credentials member{.uid = 1000,
+                           .gid = 1000,
+                           .groups = {1000, kSharedGroup},
+                           .capabilities = {}};
   const Credentials outsider{
       .uid = 1000, .gid = 1000, .groups = {1000}, .capabilities = {}};
   EXPECT_THAT(MkdirAt(ctx_, member, parent, "in", 0755), IsOk());
@@ -1860,19 +1873,19 @@ TEST_F(BackingTest, CallerSupplementaryGroupsApply) {
 }
 
 TEST_F(BackingTest, SetgidParentGroupIsInherited) {
-  FileDescriptor parent = MakeParent(Path("sgid"), 02777, 2000);
+  FileDescriptor parent = MakeParent(Path("sgid"), kSetgidForAll, kSharedGroup);
   const Credentials alice{
       .uid = 1000, .gid = 1000, .groups = {1000}, .capabilities = {}};
   ASSERT_THAT(MkdirAt(ctx_, alice, parent, "d", 0755), IsOk());
   struct statx stx = StatPath(Path("sgid/d"));
   EXPECT_EQ(stx.stx_uid, 1000u);
-  EXPECT_EQ(stx.stx_gid, 2000u);
+  EXPECT_EQ(stx.stx_gid, kSharedGroup);
   EXPECT_EQ(stx.stx_mode & 07777, 02755);
 }
 
 TEST_F(BackingTest, CallerIdentityThatDoesNotTakeIsRefused) {
   ASSERT_OK_AND_ASSIGN(std::vector<gid_t> groups, GetGroups());
-  FileDescriptor parent = MakeParent(Path("pub"), 0777, 0);
+  FileDescriptor parent = MakeParent(Path("pub"), kForAll, 0);
   // -1 is what a request would carry for an id with no mapping; it is the
   // query form of setfsuid/setfsgid, not an id, so the wrapper refuses it
   // (EINVAL) before the kernel silently ignores it.
@@ -1893,7 +1906,7 @@ TEST_F(BackingTest, CallerIdentityThatDoesNotTakeIsRefused) {
 
 TEST_F(BackingTest, UnlinkAndRenameHonorTheStickyBit) {
   ASSERT_OK_AND_ASSIGN(std::vector<gid_t> groups, GetGroups());
-  FileDescriptor sticky = MakeParent(Path("sticky"), 01777, 0);
+  FileDescriptor sticky = MakeParent(Path("sticky"), kStickyForAll, 0);
   const Credentials alice{
       .uid = 1000, .gid = 1000, .groups = {}, .capabilities = {}};
   const Credentials bob{
@@ -1954,15 +1967,21 @@ TEST(BackingCredentialsTest, SetgroupsIsPerThread) {
   EXPECT_THAT(GetGroups(), absl_testing::IsOkAndHolds(*original));
 }
 
-// A mount whose backing reports f_namelen == 16 (step 12.24): a name up to
+// A name over the limit of every file system: NAME_MAX is 255.
+constexpr size_t kOverNameMax = 256;
+
+// A mount whose backing reports a short f_namelen (step 12.24): a name up to
 // that is answered from a complete listing; a longer one always goes to the
 // backing.
 class NameLimitTest : public BackingTest {
  protected:
+  static constexpr int64_t kNameLimit = 16;
+  static constexpr size_t kOverTheLimit = 17;
+
   void SetUp() override {
-    g_fake_namelen = 16;
+    g_fake_namelen = kNameLimit;
     ASSERT_NO_FATAL_FAILURE(BackingTest::SetUp());
-    WriteFixtureFile(Path(std::string(17, 'e')), "long");
+    WriteFixtureFile(Path(std::string(kOverTheLimit, 'e')), "long");
   }
   void TearDown() override {
     BackingTest::TearDown();
@@ -1973,7 +1992,7 @@ class NameLimitTest : public BackingTest {
 TEST_F(NameLimitTest, NamesWithinTheLimitAreAnsweredFromTheCache) {
   ASSERT_THAT(PopulateDirectory(ctx_, kRootInode), IsOk());
   uint64_t before = ctx_.backing_calls;
-  EXPECT_THAT(LookupOrPopulate(ctx_, kRootInode, std::string(16, 'm')),
+  EXPECT_THAT(LookupOrPopulate(ctx_, kRootInode, std::string(kNameLimit, 'm')),
               IsOkAndHolds(IsLookup(LookupResult::Kind::kNegative)));
   EXPECT_EQ(ctx_.backing_calls, before);
 }
@@ -1983,13 +2002,14 @@ TEST_F(NameLimitTest, LongerNamesGoToTheBackingEveryTime) {
   for (int i = 0; i < 2; ++i) {
     // Present in the listing, yet not answered from the cache.
     uint64_t before = ctx_.backing_calls;
-    EXPECT_THAT(LookupOrPopulate(ctx_, kRootInode, std::string(17, 'e')),
-                IsOkAndHolds(IsLookup(LookupResult::Kind::kFound)));
+    EXPECT_THAT(
+        LookupOrPopulate(ctx_, kRootInode, std::string(kOverTheLimit, 'e')),
+        IsOkAndHolds(IsLookup(LookupResult::Kind::kFound)));
     EXPECT_GT(ctx_.backing_calls, before) << "lookup " << i;
     // Over the real limit too: the backing's ENAMETOOLONG, never recorded.
     before = ctx_.backing_calls;
     absl::StatusOr<LookupResult> result =
-        LookupOrPopulate(ctx_, kRootInode, std::string(256, 'x'));
+        LookupOrPopulate(ctx_, kRootInode, std::string(kOverNameMax, 'x'));
     ASSERT_FALSE(result.ok());
     EXPECT_EQ(ErrnoOf(result.status()), ENAMETOOLONG) << result.status();
     EXPECT_GT(ctx_.backing_calls, before) << "lookup " << i;
@@ -1998,8 +2018,9 @@ TEST_F(NameLimitTest, LongerNamesGoToTheBackingEveryTime) {
 
 TEST_F(NameLimitTest, ALongNameInAnIncompleteDirectoryIsResolvedAlone) {
   ASSERT_THAT(IsDirComplete(ctx_, kRootInode), IsOkAndHolds(false));
-  EXPECT_THAT(LookupOrPopulate(ctx_, kRootInode, std::string(17, 'm')),
-              IsOkAndHolds(IsLookup(LookupResult::Kind::kNegative)));
+  EXPECT_THAT(
+      LookupOrPopulate(ctx_, kRootInode, std::string(kOverTheLimit, 'm')),
+      IsOkAndHolds(IsLookup(LookupResult::Kind::kNegative)));
   // Nothing listed the directory.
   EXPECT_THAT(IsDirComplete(ctx_, kRootInode), IsOkAndHolds(false));
 }
@@ -2009,7 +2030,7 @@ TEST_F(NameLimitTest, ALongNameInAnIncompleteDirectoryIsResolvedAlone) {
 TEST_F(BackingTest, NameBeyondTheBackingsLimitGetsItsEnametoolong) {
   ASSERT_THAT(PopulateDirectory(ctx_, kRootInode), IsOk());
   absl::StatusOr<LookupResult> result =
-      LookupOrPopulate(ctx_, kRootInode, std::string(256, 'x'));
+      LookupOrPopulate(ctx_, kRootInode, std::string(kOverNameMax, 'x'));
   ASSERT_FALSE(result.ok());
   EXPECT_EQ(ErrnoOf(result.status()), ENAMETOOLONG) << result.status();
 }

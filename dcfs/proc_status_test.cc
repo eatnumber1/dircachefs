@@ -104,7 +104,9 @@ TEST(ProcStatusTest, WhatIsNotAStatusFileIsRefused) {
 
 // The test runs as the guest's root, in the init user namespace.
 TEST(ProcStatusTest, ReadsThisProcess) {
-  std::vector<gid_t> groups(64);
+  // More groups than the guest's root has; getgroups(2) fails on fewer.
+  constexpr size_t kEnoughGroups = 64;
+  std::vector<gid_t> groups(kEnoughGroups);
   ASSERT_OK_AND_ASSIGN(
       int n,
       syscalls::getgroups(static_cast<int>(groups.size()), groups.data()));

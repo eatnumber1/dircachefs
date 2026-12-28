@@ -170,6 +170,10 @@ WrapperRun RunWrapper(absl::FunctionRef<void(StartupReporter &)> body,
                       int child_exit = 0,
                       WrapperFault fault = WrapperFault::kNone,
                       bool say_waits = false) {
+  // An exit status that ForkDaemonAt gives to nothing.
+  constexpr int kNotForked = 111;
+  // What one read takes; a longer text takes more reads.
+  constexpr size_t kReadSize = 512;
   auto channel = syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0);
   EXPECT_TRUE(channel.ok()) << channel.status();
   auto &[read_end, write_end] = *channel;
@@ -185,7 +189,7 @@ WrapperRun RunWrapper(absl::FunctionRef<void(StartupReporter &)> body,
     g_waits_are_said = say_waits;
     // Returns in the daemon only.
     absl::StatusOr<StartupReporter> forked = ForkDaemonAt(*at);
-    if (!forked.ok()) syscalls::_exit(111);
+    if (!forked.ok()) syscalls::_exit(kNotForked);
     g_read_fails = false;
     g_waitpid_fails = false;
     body(*forked);
@@ -195,7 +199,7 @@ WrapperRun RunWrapper(absl::FunctionRef<void(StartupReporter &)> body,
   EXPECT_TRUE(write_end.Close().ok());
   WrapperRun run;
   std::string text;
-  char buf[512];
+  char buf[kReadSize];
   while (true) {
     absl::StatusOr<size_t> n = BackingRead(read_end, buf, sizeof(buf));
     if (!n.ok() || *n == 0) break;
@@ -238,9 +242,9 @@ TEST(ForkDaemonTest, AnAttachThatFailsIsPrinted) {
 
 TEST(ForkDaemonTest, AFailureIsPrintedAndItsStatusReturned) {
   const WrapperRun run = RunWrapper([](StartupReporter &r) {
-    r.Fail(NativeMountError(32, "mount: nothing here"));
+    r.Fail(NativeMountError(kMountExitFailure, "mount: nothing here"));
   });
-  EXPECT_EQ(run.exit_status, 32);
+  EXPECT_EQ(run.exit_status, kMountExitFailure);
   EXPECT_THAT(run.errors, ElementsAre(HasSubstr("mount: nothing here")));
 }
 
@@ -330,8 +334,9 @@ TEST(ForkDaemonTest, ADaemonKilledBeforeItReportsIsReportedWithTheSignal) {
 
 TEST(ForkDaemonTest, ADaemonThatCannotDetachReportsWhy) {
   g_setsid_fails = true;
+  constexpr int kDaemonRan = 99;
   const WrapperRun run =
-      RunWrapper([](StartupReporter &) { syscalls::_exit(99); });
+      RunWrapper([](StartupReporter &) { syscalls::_exit(kDaemonRan); });
   g_setsid_fails = false;
   EXPECT_NE(run.exit_status, 0);
   EXPECT_THAT(run.errors, ElementsAre(HasSubstr("setsid")));
