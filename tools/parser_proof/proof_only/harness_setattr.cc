@@ -21,6 +21,9 @@
 //   write, but for a writer that is shown to keep it; a chown has CAP_FSETID
 //   exactly if the caller holds it over the object, and root's lacks CAP_FOWNER
 //   where it is shown to;
+// - a truncate(2) is told apart from an ftruncate(2), which goes through the
+//   write descriptor that dcfs holds, if any, and, but on a server, from what
+//   may be an open(2) with O_TRUNC;
 // - the caller is told of a change exactly if the syscall said that there was
 //   one, with the attributes read after it, and else the error of the step that
 //   failed. What phase 3 cannot read or record is no error; nothing looks for
@@ -38,19 +41,20 @@
 // xattr_remove_acl's.
 //
 // Not covered: how the backing filesystem is asked (SetAttr and SetAttrFd in
-// dcfs/backing.cc); a request that sets several things, a time to now, or none
-// of what dcfs knows; two failures, but for those of the read for the reply; a
-// step that fails for a server, or where a dead mount may write; an object with
-// an ACL of two names, or a row with no times; a file that is written and
-// closed (what NoteReleased notes); a subvolume; a filesystem that keeps names
-// of its client's (hidden_files); a directory that dcfs is mounted over; how a
-// stub is refused; what the database does with a phase 1 (metadata_cache.cc);
-// a commit that fails but is durable; other times than the ones here; the
-// access time in a reply for which nothing could be read; that of a removed
-// object where the set of it failed and the look after it too; that the reply
-// arrives (one that fails counts as told, and the kernel's attributes are not
-// dropped then); that a chown forgets whether the owner is mapped; what is
-// logged.
+// dcfs/backing.cc); that a request that sets no size says no write descriptor,
+// which nothing reads then; a request that sets several things, a time to now,
+// or none of what dcfs knows; two failures, but for those of the read for the
+// reply; a step that fails for a server, or where a dead mount may write; an
+// object with an ACL of two names, or a row with no times; a file that is
+// written and closed (what NoteReleased notes); a subvolume; a filesystem that
+// keeps names of its client's (hidden_files); a directory that dcfs is mounted
+// over; how a stub is refused; what the database does with a phase 1
+// (metadata_cache.cc); a commit that fails but is durable; other times than the
+// ones here; the access time in a reply for which nothing could be read; that
+// of a removed object where the set of it failed and the look after it too;
+// that the reply arrives (one that fails counts as told, and the kernel's
+// attributes are not dropped then); that a chown forgets whether the owner is
+// mapped; what is logged.
 
 #include <asm-generic/errno.h>
 #include <sys/stat.h>
@@ -58,12 +62,14 @@
 #include <cerrno>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <type_traits>
 #include <utility>
 
 #include "absl/status/status.h"
 #include "absl/time/time.h"
 #include "bedrock/capability_set.h"
+#include "bedrock/fd.h"
 #include "bedrock/status.h"
 #include "dcfs/dir_cache_fs.h"
 #include "dcfs/file_holds.h"
@@ -140,6 +146,10 @@ struct Case {
   // The kernel's removal of the capability came right before.
   bool capability_removed = false;
   bool capability_absent = false;
+  // The request says the handle of an open, as an ftruncate(2)'s does.
+  bool says_a_handle = true;
+  // dcfs holds a write descriptor of the open file.
+  bool write_fd = false;
   bool may_record_capability = true;
   bool no_times = false;
   bool owner_may_change = false;
@@ -178,7 +188,7 @@ class Kernel final : public KernelCache {
 
 SetattrRequest ARequest(const Case &c) {
   SetattrRequest request;
-  request.fh = 1;
+  if (c.says_a_handle) request.fh = 1;
   AttrChanges &set = request.changes;
   set.mode = kWhat == What::kMode;
   // (The kernel sends either id alone too.)
@@ -209,6 +219,19 @@ Attributes AnyAttributes(bool directory) {
           .links = kLinks,
           // (At most the largest off_t.)
           .size = Any64("size") >> 1};
+}
+
+// How the size of `request` must be set. One with no handle is a truncate(2)'s,
+// or an open(2)'s with O_TRUNC, which sets the times where a truncate(2) may
+// not: never by the path if it can be that, but on a server, which must know
+// the caller. The write descriptor is for an ftruncate(2) alone: a truncate(2)
+// of a file that takes no open for writing is refused.
+void HowItMustTruncate(const Case &c, const SetattrRequest &request) {
+  if (kWhat != What::kSize) return;
+  bool may_be_an_open = IsOpen(c) && request.size == 0;
+  g_setattr.truncates_by_path =
+      !c.says_a_handle && (c.server || !may_be_an_open);
+  g_setattr.through_the_writers = c.says_a_handle && c.write_fd;
 }
 
 void WhatMustBeTold(const Case &c) {
@@ -403,6 +426,7 @@ void ProveRequest(const Case &c) {
   Storage<SetattrRequest> request;
   std::construct_at(Cleared(request.value), ARequest(c));
   g_setattr.request = &request.value;
+  HowItMustTruncate(c, request.value);
   // The open file's record, which nothing destroys: its descriptor is a number.
   Storage<OpenRecord> record;
   std::construct_at(Cleared(record.value));
@@ -410,6 +434,10 @@ void ProveRequest(const Case &c) {
   record.value.second.refs = 1;
   record.value.second.writable_refs = IsWriter(c) ? 1 : 0;
   record.value.second.capability_removed = c.capability_removed;
+  if (c.write_fd) {
+    std::optional<FileDescriptor> &write_fd = record.value.second.write_fd;
+    *reinterpret_cast<int *>(&write_fd.emplace()) = kRequestWriteFd;
+  }
   g_open_record = &record.value;
 
   XattrContext ctx;
@@ -481,6 +509,24 @@ void ProveTheWrites(Object object) {
                 .capability_removed = true});
 }
 
+// How the size is set.
+void ProveTheWaysToTruncate() {
+  for (Object object : kObjects) {
+    ProveRequest({.object = object, .says_a_handle = false});
+    ProveRequest({.object = object, .server = true, .says_a_handle = false});
+  }
+  for (Object object : {Object::kWriter, Object::kRemovedWriter}) {
+    for (bool says_a_handle : {false, true}) {
+      ProveRequest(
+          {.object = object, .says_a_handle = says_a_handle, .write_fd = true});
+      ProveRequest({.object = object,
+                    .server = true,
+                    .says_a_handle = says_a_handle,
+                    .write_fd = true});
+    }
+  }
+}
+
 // What else can fail, or be, after the change.
 void ProveTheReply(Object object) {
   for (bool directory : {false, true}) {
@@ -539,6 +585,7 @@ void Prove() {
   for (Object object : {Object::kClosed, Object::kRemoved}) {
     ProveTheCallers(object);
   }
+  if (kWhat == What::kSize) ProveTheWaysToTruncate();
   if (kWhat == What::kNothing) {
     ProveTheWrites(Object::kWriter);
     ProveTheWrites(Object::kRemovedWriter);

@@ -858,6 +858,30 @@ not do. The [manual](manual.md) says how to run it.
   READ and WRITE then fails with EINVAL. On a file made immutable since a
   writable open, such a READ is EPERM where the native descriptor reads on
   (`dcfs/dir_cache_fs_open_test.cc:DirCacheFSTest.ADirectReadOrWriteWhoseReopenTheBackingRefusesFails`).
+- **A file made immutable while a program has it open for writing takes less
+  from that program, on xfs and btrfs.** There an open descriptor keeps its
+  rights after `chattr +i` (ext4 refuses all of this itself). Through dcfs two
+  things fail with `EPERM` that work natively. An `ftruncate` fails with
+  passthrough: dcfs has to open the file anew for it, which an immutable file
+  refuses. It could hold a write descriptor from the open on, but then a program
+  just written could not be started from the source's own path for a moment
+  ("Text file busy", above), which is worse. (Without passthrough dcfs holds one
+  anyway, and the `ftruncate` works.) And a write fails, with passthrough or
+  without, if it has to take away the file's setuid or setgid bit or its
+  capability: the kernel leaves that to dcfs, which has no call for it that an
+  immutable file allows. The write that Linux itself would take them away with
+  cannot stand in for it, as it would change data, and an `ftruncate` to the
+  file's own size could cut off what another program appends meanwhile. Nothing
+  is written then, and the bits and the capability stay. Every other write goes
+  through (`test/qemu/guest/per_open_flags_test.cc`:
+  `AnImmutableFilesOldWriterPassthrough`, `AnImmutableFilesOldWriterDeclined`).
+- **`truncate(2)` to 0 of a file that is empty already and that a program has
+  open sets its times, on xfs and btrfs.** Natively they leave the mtime and the
+  ctime where a `truncate(2)` changes no size, and an `open(2)` with `O_TRUNC`
+  sets them. The kernel sends dcfs the same request for both
+  (`fs/fuse/dir.c:fuse_do_setattr`, Linux v6.18), and dcfs takes it for the
+  open's. Any other `truncate(2)` leaves the times as natively
+  (`test/qemu/guest/per_open_flags_test.cc:ATruncateOfAnEmptyOpenFileMovesTheTimes`).
 - **`st_blksize` is a power of two.** The kernel's FUSE client rounds what
   dcfs says down to one (`fs/fuse/dir.c:fuse_fillattr`, Linux v6.12 to v7.3).
   Natively xfs says the stripe's width when it is mounted with `largeio`, and

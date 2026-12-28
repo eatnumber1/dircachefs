@@ -23,6 +23,7 @@
 // (//tools:style_checks_test) rejects a use of the struct without it.
 #include <bits/types/struct_iovec.h>
 #include <fcntl.h>
+#include <linux/capability.h>
 #include <linux/falloc.h>
 #include <linux/fs.h>
 #include <linux/magic.h>
@@ -49,6 +50,7 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "bedrock/backing_syscalls.h"
+#include "bedrock/capability_set.h"
 #include "bedrock/fd.h"
 #include "bedrock/ioctl_requests.h"  // IWYU pragma: keep
 #include "bedrock/span_of.h"
@@ -65,6 +67,7 @@
 #include "test/qemu/guest/backing_probes.h"
 #include "test/qemu/guest/dcfs_mount.h"
 #include "test/qemu/guest/guest.h"
+#include "test/qemu/guest/kernel_facts_files.h"
 
 namespace dcfs {
 namespace {
@@ -573,6 +576,144 @@ absl::StatusOr<std::vector<std::string>> FlagsSetSinceTheOpen(
   return steps;
 }
 
+// What `write` answers without CAP_FSETID, as which any write takes a file's
+// setuid bit away.
+absl::StatusOr<std::string> WithoutCapFsetid(
+    absl::FunctionRef<std::string()> write) {
+  ASSIGN_OR_RETURN(syscalls::CapabilitySets sets, syscalls::capget());
+  syscalls::CapabilitySets without = sets;
+  without.effective.Remove(CAP_FSETID);
+  RETURN_IF_ERROR(syscalls::capset(without));
+  std::string answer = write();
+  RETURN_IF_ERROR(syscalls::capset(sets));
+  return answer;
+}
+
+// A new file of two pages, setuid or with a file capability if asked.
+absl::StatusOr<std::string> PrivilegedFile(const Where &where, bool setuid,
+                                           bool capability) {
+  std::string path = Path(
+      where.dir,
+      absl::StrCat("privileged_", setuid ? "s" : "", capability ? "c" : ""));
+  RETURN_IF_ERROR(WriteFile(path, std::string(2 * kPage, 'a')));
+  if (setuid) {
+    constexpr mode_t kSetuid = 04666;
+    RETURN_IF_ERROR(syscalls::chmod(path, kSetuid));
+  }
+  if (capability) RETURN_IF_ERROR(SetFileCapability(path));
+  return path;
+}
+
+// An ftruncate of a file that became immutable after it was opened for writing,
+// and a write to one that has to lose its setuid bit, or its capability, with
+// it.
+absl::StatusOr<std::vector<std::string>> ImmutableSinceTheOpen(
+    const Where &where) {
+  struct Case {
+    std::string_view name;
+    bool setuid;
+    bool capability;
+  };
+  constexpr Case kCases[] = {
+      {.name = "ftruncate", .setuid = false, .capability = false},
+      {.name = "write to a setuid file", .setuid = true, .capability = false},
+      {.name = "write to a capable file", .setuid = false, .capability = true},
+  };
+  std::vector<std::string> steps;
+  for (const Case &c : kCases) {
+    ASSIGN_OR_RETURN(std::string path,
+                     PrivilegedFile(where, c.setuid, c.capability));
+    ASSIGN_OR_RETURN(FileDescriptor writer, syscalls::open(path, O_RDWR));
+    int flags = 0;
+    RETURN_IF_ERROR(BackingIoctl<FS_IOC_GETFLAGS>(writer, &flags).status());
+    int with = flags | FS_IMMUTABLE_FL;
+    RETURN_IF_ERROR(BackingIoctl<FS_IOC_SETFLAGS>(writer, &with).status());
+    absl::Cleanup clear = [&] {
+      EXPECT_THAT(BackingIoctl<FS_IOC_SETFLAGS>(writer, &flags), IsOk());
+    };
+    ASSIGN_OR_RETURN(std::string answer, WithoutCapFsetid([&] {
+                       return c.setuid || c.capability
+                                  ? Outcome(BackingPwrite(writer, "b", 1, 0))
+                                  : Outcome(BackingFtruncate(writer, kPage));
+                     }));
+    steps.push_back(absl::StrCat(c.name, ": ", answer));
+  }
+  return steps;
+}
+
+// Whether what sets a file's size moved its modification time, which is long
+// past before each.
+class SizeSteps {
+ public:
+  static absl::StatusOr<SizeSteps> Start(const Where &where) {
+    std::string path = Path(where.dir, "sized");
+    RETURN_IF_ERROR(WriteFile(path, std::string(kPage, 'a')));
+    return SizeSteps(std::move(path));
+  }
+
+  absl::Status Truncate(std::string_view name, off_t size) {
+    return Step(name, [&] { return BackingTruncate(path_, size); });
+  }
+  absl::Status Ftruncate(std::string_view name, off_t size) {
+    return Step(name, [&]() -> absl::Status {
+      ASSIGN_OR_RETURN(FileDescriptor fd, Open(O_WRONLY));
+      return BackingFtruncate(fd, size);
+    });
+  }
+  absl::Status OpenTruncating(std::string_view name) {
+    return Step(name, [&] { return Open(O_WRONLY | O_TRUNC).status(); });
+  }
+  absl::StatusOr<FileDescriptor> Open(int flags) const {
+    return syscalls::open(path_, flags);
+  }
+  const std::vector<std::string> &steps() const { return steps_; }
+
+ private:
+  explicit SizeSteps(std::string path) : path_(std::move(path)) {}
+
+  absl::Status Step(std::string_view name,
+                    absl::FunctionRef<absl::Status()> set) {
+    constexpr struct timespec kPast = {.tv_sec = 1'000'000'000, .tv_nsec = 0};
+    struct timespec times[2] = {kPast, kPast};
+    RETURN_IF_ERROR(BackingUtimensat(DirFd::kCwd, path_, times, 0));
+    RETURN_IF_ERROR(set());
+    ASSIGN_OR_RETURN(struct stat st, syscalls::stat(path_));
+    steps_.push_back(
+        absl::StrCat(name, ", to ", st.st_size, ": ",
+                     st.st_mtim.tv_sec == kPast.tv_sec ? "left" : "moved"));
+    return absl::OkStatus();
+  }
+
+  std::string path_;
+  std::vector<std::string> steps_;
+};
+
+// Each way to set a size, to another one and to the one there is.
+absl::StatusOr<std::vector<std::string>> SizesSetAgain(const Where &where) {
+  ASSIGN_OR_RETURN(SizeSteps sized, SizeSteps::Start(where));
+  RETURN_IF_ERROR(sized.Truncate("truncate again", kPage));
+  RETURN_IF_ERROR(sized.Ftruncate("ftruncate again", kPage));
+  RETURN_IF_ERROR(sized.Truncate("truncate", 1));
+  RETURN_IF_ERROR(sized.OpenTruncating("O_TRUNC"));
+  RETURN_IF_ERROR(sized.OpenTruncating("O_TRUNC again"));
+  RETURN_IF_ERROR(sized.Truncate("truncate again", 0));
+  RETURN_IF_ERROR(sized.Ftruncate("ftruncate again", 0));
+  ASSIGN_OR_RETURN(FileDescriptor open, sized.Open(O_RDWR));
+  RETURN_IF_ERROR(sized.OpenTruncating("open, O_TRUNC again"));
+  RETURN_IF_ERROR(sized.Truncate("open, truncate", kPage));
+  RETURN_IF_ERROR(sized.Truncate("open, truncate again", kPage));
+  return sized.steps();
+}
+
+// A truncate(2) to nothing of an empty file that is open.
+absl::StatusOr<std::vector<std::string>> EmptyAndOpen(const Where &where) {
+  ASSIGN_OR_RETURN(SizeSteps sized, SizeSteps::Start(where));
+  RETURN_IF_ERROR(sized.Truncate("truncate", 0));
+  ASSIGN_OR_RETURN(FileDescriptor open, sized.Open(O_RDONLY));
+  RETURN_IF_ERROR(sized.Truncate("open, truncate again", 0));
+  return sized.steps();
+}
+
 // One aligned page written to a new file, by an open or a write flag that asks
 // for a synchronous write or by neither, and whether the backing file then has
 // a dirty page: a synchronous write has written its data back before it
@@ -682,6 +823,31 @@ constexpr std::array<std::string_view, 10> kBtrfsDirectIoAnswers = {
     "pread 4096 at 1: 4096",
     "pread 4096 at the end: 0"};
 
+using Scenario =
+    absl::FunctionRef<absl::StatusOr<std::vector<std::string>>(const Where &)>;
+struct Answers {
+  std::vector<std::string> native;
+  std::vector<std::string> through_dcfs;
+};
+
+// Runs `scenario` natively and through dcfs on `path`.
+absl::StatusOr<Answers> Both(IoPath path, std::string_view name,
+                             Scenario scenario) {
+  bool declined = path == IoPath::kDeclined;
+  ASSIGN_OR_RETURN(
+      std::unique_ptr<Served> served,
+      Served::Start(absl::StrCat(TestTmp(), "/", name,
+                                 declined ? "_declined" : "_passthrough"),
+                    path));
+  Answers answers;
+  ASSIGN_OR_RETURN(answers.native, scenario(served->native()));
+  ASSIGN_OR_RETURN(answers.through_dcfs, scenario(served->served()));
+  ASSIGN_OR_RETURN(std::string log, served->Stop());
+  // The path is the one the test names.
+  EXPECT_EQ(log.find(kPassthroughOff) != std::string::npos, declined) << log;
+  return answers;
+}
+
 // The tests are TEST_F, one per path, rather than TEST_P over IoPath: gtest's
 // TEST_P makes TestBody public, which misc-override-with-different-visibility
 // reports.
@@ -690,29 +856,35 @@ class PerOpenFlagsTest : public ::testing::Test {
   // Runs `scenario` natively and through dcfs on a backing for `path`,
   // expects the same answers, and returns the native ones.
   static absl::StatusOr<std::vector<std::string>> Differential(
-      IoPath path, std::string_view name,
-      absl::FunctionRef<absl::StatusOr<std::vector<std::string>>(const Where &)>
-          scenario) {
-    bool declined = path == IoPath::kDeclined;
-    ASSIGN_OR_RETURN(
-        std::unique_ptr<Served> served,
-        Served::Start(absl::StrCat(TestTmp(), "/", name,
-                                   declined ? "_declined" : "_passthrough"),
-                      path));
-    ASSIGN_OR_RETURN(std::vector<std::string> native,
-                     scenario(served->native()));
-    ASSIGN_OR_RETURN(std::vector<std::string> through_dcfs,
-                     scenario(served->served()));
-    EXPECT_EQ(through_dcfs, native);
-    ASSIGN_OR_RETURN(std::string log, served->Stop());
-    // The path is the one the test names.
-    EXPECT_EQ(log.find(kPassthroughOff) != std::string::npos, declined) << log;
-    return native;
+      IoPath path, std::string_view name, Scenario scenario) {
+    ASSIGN_OR_RETURN(Answers answers, Both(path, name, scenario));
+    EXPECT_EQ(answers.through_dcfs, answers.native);
+    return answers.native;
   }
 
   static bool OnBtrfs() {
     absl::StatusOr<struct statfs> fs = syscalls::statfs(TestTmp());
     return fs.ok() && static_cast<uint32_t>(fs->f_type) == BTRFS_SUPER_MAGIC;
+  }
+  static bool OnExt4() {
+    absl::StatusOr<struct statfs> fs = syscalls::statfs(TestTmp());
+    return fs.ok() && fs->f_type == EXT4_SUPER_MAGIC;
+  }
+
+  static void ExpectSizesSetAgain(IoPath path) {
+    ASSERT_OK_AND_ASSIGN(std::vector<std::string> native,
+                         Differential(path, "sizes", SizesSetAgain));
+    std::string_view again = OnExt4() ? "moved" : "left";
+    EXPECT_THAT(
+        native,
+        ElementsAre(absl::StrCat("truncate again, to 4096: ", again),
+                    "ftruncate again, to 4096: moved", "truncate, to 1: moved",
+                    "O_TRUNC, to 0: moved", "O_TRUNC again, to 0: moved",
+                    absl::StrCat("truncate again, to 0: ", again),
+                    "ftruncate again, to 0: moved",
+                    "open, O_TRUNC again, to 0: moved",
+                    "open, truncate, to 4096: moved",
+                    absl::StrCat("open, truncate again, to 4096: ", again)));
   }
 
   static void ExpectOpenedAgain(IoPath path) {
@@ -860,6 +1032,18 @@ TEST_P(PerOpenFlagsPathTest, SyncWritesAreWrittenBackBeforeTheyReturn) {
   ExpectSyncWritesWrittenBack(GetParam().input);
 }
 
+// xfs and btrfs leave the times at a truncate(2) to the size that the file has,
+// but not at an ftruncate(2) or an O_TRUNC; ext4 sets them at each
+// (fs/ext4/inode.c:ext4_setattr, fs/xfs/xfs_iops.c:xfs_setattr_size,
+// fs/btrfs/inode.c:btrfs_setsize, Linux v6.18). A test, not a proof: which of
+// them dcfs takes a request for is proved (tools/parser_proof/proof_only/
+// harness_setattr.cc); what each filesystem does then, and which requests the
+// kernel sends, is code that no proof here runs.
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(PerOpenFlagsPathTest, ASizeSetAgainMovesTheTimesAsNatively) {
+  ExpectSizesSetAgain(GetParam().input);
+}
+
 // NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
 INSTANTIATE_TEST_SUITE_P(
     Cases, PerOpenFlagsPathTest,
@@ -929,6 +1113,53 @@ TEST_F(PerOpenFlagsTest, AnOpenKeepsItsRightsWhenTheFlagsChange) {
                   "allocate: -1 EPERM", "allocate, size kept: -1 EPERM",
                   "punch: -1 EPERM", "zero: -1 EPERM", "copy: -1 EPERM",
                   "holds: b"));
+}
+
+// A difference that docs/limitations.md names: to dcfs this truncate(2) looks
+// like an open(2) with O_TRUNC. (Of the kernel's requests, as above: no proof.)
+TEST_F(PerOpenFlagsTest, ATruncateOfAnEmptyOpenFileMovesTheTimes) {
+  ASSERT_OK_AND_ASSIGN(Answers answers,
+                       Both(IoPath::kPassthrough, "empty", EmptyAndOpen));
+  EXPECT_THAT(answers.native,
+              ElementsAre("truncate, to 0: moved",
+                          absl::StrCat("open, truncate again, to 0: ",
+                                       OnExt4() ? "moved" : "left")));
+  EXPECT_THAT(answers.through_dcfs,
+              ElementsAre("truncate, to 0: moved",
+                          "open, truncate again, to 0: moved"));
+}
+
+// ext4 refuses each itself. On xfs and btrfs a descriptor opened before still
+// serves; dcfs holds none with passthrough (DirCacheFS::KeepsWriteFd), and an
+// immutable file takes no new one: differences that docs/limitations.md names.
+// (No proof: of what the filesystems refuse, as above.)
+TEST_F(PerOpenFlagsTest, AnImmutableFilesOldWriterPassthrough) {
+  ASSERT_OK_AND_ASSIGN(Answers answers, Both(IoPath::kPassthrough, "immutable",
+                                             ImmutableSinceTheOpen));
+  std::string_view refused = "-1 EPERM";
+  EXPECT_THAT(
+      answers.native,
+      ElementsAre(
+          absl::StrCat("ftruncate: ", OnExt4() ? refused : "0"),
+          absl::StrCat("write to a setuid file: ", OnExt4() ? refused : "1"),
+          absl::StrCat("write to a capable file: ", OnExt4() ? refused : "1")));
+  EXPECT_THAT(
+      answers.through_dcfs,
+      ElementsAre("ftruncate: -1 EPERM", "write to a setuid file: -1 EPERM",
+                  "write to a capable file: -1 EPERM"));
+}
+
+// Without passthrough dcfs holds a write descriptor, and an ftruncate goes
+// through it. (That it does is proved, as above; the rest is the kernel's.)
+TEST_F(PerOpenFlagsTest, AnImmutableFilesOldWriterDeclined) {
+  ASSERT_OK_AND_ASSIGN(Answers answers, Both(IoPath::kDeclined, "immutable",
+                                             ImmutableSinceTheOpen));
+  EXPECT_THAT(answers.native,
+              ElementsAre("ftruncate: 0", "write to a setuid file: 1",
+                          "write to a capable file: 1"));
+  EXPECT_THAT(answers.through_dcfs,
+              ElementsAre("ftruncate: 0", "write to a setuid file: -1 EPERM",
+                          "write to a capable file: -1 EPERM"));
 }
 
 }  // namespace
