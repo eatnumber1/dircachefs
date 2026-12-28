@@ -4,7 +4,7 @@
 // notification, because QEMU emitted the guest's LOCK ADD (its memory fence)
 // as a plain add; since the guest has a possible second CPU (maxcpus, row
 // F1578) the fence is real, and 1600 runs of two tests showed no hang.
-// run-qemu.sh passes no word about it; this reads what the guest negotiated
+// run_qemu passes no word about it; this reads what the guest negotiated
 // with a disk and with the SCSI controller.
 
 #include <cstddef>

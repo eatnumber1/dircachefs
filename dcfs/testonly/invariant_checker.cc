@@ -673,7 +673,7 @@ void InvariantChecker::Fail(const absl::Status &violation) {
   }
   // ToString, not the stringification: that one adds the source location
   // trace on lines of its own, and this is one line, which the run's verdict
-  // reads (test/qemu/scripts/run-qemu.sh).
+  // reads (@bedrock//test/qemu:run_qemu).
   const std::string what =
       absl::StrCat(violation.code() == absl::StatusCode::kFailedPrecondition
                        ? ""

@@ -142,8 +142,8 @@ noise). That commit cites the run in its message, as `Coverage-run:` with the
 two values and where the run is, and `gated_files_tool` (the coverage-baseline
 check) refuses a change of the baseline at merge that lowers a value or raises
 one to anything but a cited run.
-`bench/` and `tools/` (`fhtest.c` and `testutil.c` are test helpers) are
-printed, not gated. Self-check:
+`bench/` and `tools/` (`fhtest.c` is a test helper) are printed, not
+gated. Self-check:
 `//tools:coverage_gate_test` runs the gate over canned lcovs below,
 equal to, within tolerance of and above a canned baseline (above passes with
 the note).

@@ -12,7 +12,7 @@ Every fail() of a .bzl file of this directory takes one of them.
 tools/refusals_test.bzl pins every message.
 """
 
-load("//test/qemu:refusals.bzl", "refusal")
+load("@bedrock//test/qemu:refusals.bzl", "refusal")
 
 def wrap_uncounted_refusal(label, labels):
     """Why wrap_manifest refuses `label` among its uncounted, or None."""

@@ -127,8 +127,9 @@ TEST(HostTestsKernelLayer, TakesWhatDoesNotLinkIt) {
   runs.data = {"//t:bin"};
   EXPECT_THAT(
       KernelUsersWithMount(
-          {{"//t:guest", RuleOf("sh_test", {"//test/qemu:scripts/run-qemu.sh"},
-                                {"//t:mount"})},
+          {{"//t:guest",
+            RuleOf("sh_test", {"@bedrock//test/qemu:run_qemu_of_a_test"},
+                   {"//t:mount"})},
            {"//t:runs", runs},
            {"//t:bin", RuleOf("cc_binary", {}, {"//t:mount"})},
            {"//t:calls", RuleOf("cc_test", {}, {"//bedrock:syscalls"})}}),

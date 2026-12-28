@@ -22,7 +22,7 @@
 #     --without-modules and --without-tirpc; the open-posix testsuite is off
 #     by default.
 
-load("@dircachefs//test/qemu:guest_helper.bzl", "guest_helper_binary")
+load("@bedrock//test/qemu:guest_helper.bzl", "guest_helper_binary")
 load("@rules_cc//cc:defs.bzl", "cc_library")
 
 # LTP's autoconf configure, run once in the sandbox. The release tarball

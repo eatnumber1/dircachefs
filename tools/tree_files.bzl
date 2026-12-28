@@ -31,7 +31,6 @@ TREE_PACKAGES = [
     "formal",
     "formal/spec_check",
     "man",
-    "test/env",
     "test/qemu",
     "third_party/abseil_tips",
     "third_party/act",

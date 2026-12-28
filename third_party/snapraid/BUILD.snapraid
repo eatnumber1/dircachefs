@@ -3,7 +3,7 @@
 # third_party/snapraid/README.md): SnapRAID v15.2 as a statically linked,
 # test-only binary for the QEMU guest. Makefile.am's snapraid_SOURCES, built
 # with the repository's toolchain; config.h replaces what ./configure writes.
-load("@dircachefs//test/qemu:guest_helper.bzl", "guest_helper_binary")
+load("@bedrock//test/qemu:guest_helper.bzl", "guest_helper_binary")
 load("@rules_cc//cc:defs.bzl", "cc_library")
 
 genrule(

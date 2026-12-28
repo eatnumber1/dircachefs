@@ -26,14 +26,14 @@
 namespace dcfs {
 namespace {
 
-// The initramfs's dmsetup (guest/fault_lib.sh DMSETUP).
+// The initramfs's dmsetup.
 constexpr std::string_view kDmsetup = "/usr/sbin/dmsetup";
 // dmsetup(8) tables count 512-byte sectors.
 constexpr uint64_t kSectorBytes = 512;
 
 std::string Table(std::string_view device, uint64_t sectors,
                   FaultDisk::Mode mode) {
-  // fault_lib.sh fault_table: a flakey table with a zero up interval is always
+  // A flakey table with a zero up interval is always
   // in its down interval, so its features apply to every I/O.
   switch (mode) {
     case FaultDisk::Mode::kDropWrites:
@@ -91,7 +91,7 @@ std::string FaultDisk::Path() const {
   return absl::StrCat("/dev/mapper/", name_);
 }
 
-// fault_lib.sh fault_mode: suspend without freezing the filesystem (it would
+// Suspend without freezing the filesystem (it would
 // flush, and the point is to leave the mounted filesystem's writes in flight),
 // load the table, resume.
 absl::Status FaultDisk::Switch(Mode mode) {

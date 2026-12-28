@@ -196,7 +196,7 @@ constexpr Sequence kListed[] = {
                 Event::kLoseBackingWrites}},
 };
 
-// Drawn from the seed that run-qemu.sh passes on from DCFS_SEED, or from 1.
+// Drawn from the seed that run_qemu passes on from DCFS_SEED, or from 1.
 absl::StatusOr<std::vector<Sequence>> DrawSequences(size_t count) {
   ASSIGN_OR_RETURN(std::string cmdline, ReadFileToString("/proc/cmdline"));
   uint32_t seed = 1;

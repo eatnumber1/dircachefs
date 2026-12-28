@@ -31,7 +31,7 @@ namespace {
 using ::absl_testing::IsOk;
 
 // Where qemu_cc_test's `snapraid` puts it.
-constexpr std::string_view kSnapraid = "/usr/bin/snapraid";
+constexpr std::string_view kSnapraid = "/test/data/snapraid";
 
 // The first inode number of a btrfs subvolume (BTRFS_FIRST_FREE_OBJECTID, 256):
 // the root of a subvolume, which a snapshot is, is the directory with it.

@@ -11,7 +11,7 @@
 #include "absl/base/nullability.h"
 #include "absl/status/statusor.h"
 #include "gtest/gtest.h"
-#include "test/qemu/guest/guest.h"
+#include "test/qemu/guest/daemon_mount.h"
 #include "test/qemu/guest/nfs_server.h"
 
 namespace loopback {

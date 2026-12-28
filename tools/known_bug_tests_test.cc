@@ -81,14 +81,16 @@ constexpr std::string_view kUnitSource =
     "TEST_F(DirCacheFSTest, ARelinkKeepsTheRow) {}\n"
     "TEST(DeadConnectionTest, NothingIsClosed) {}\n";
 
-// The genrule that makes a test's initramfs, with the guest args of the test
-// in its command, as mkinitramfs.sh --unit gets them (the quoted word after
-// the disk), whatever `args` says.
+// The rule that makes a test's initramfs, with the guest args of the test as
+// the text of /test/args.
 std::string Initramfs(std::string_view test, std::string_view args) {
-  return absl::StrCat(R"(<rule class="genrule" name=")", test,
+  return absl::StrCat(R"(<rule class="run_program" name=")", test,
                       R"(_initramfs">
-<string name="cmd" value="mk --unit $@ busybox init lib bin vdb:ext4 ')",
-                      args, R"(' ../../bin/y"/>
+<list name="arguments">
+<string value="test/disk0=vdb:ext4"/>
+<string value="test/args=)",
+                      args, R"("/>
+</list>
 </rule>
 )");
 }
@@ -115,10 +117,10 @@ std::string UmlArgs(std::string_view label, bool e2e) {
       "</list>\n");
 }
 
-// The genrule that makes the initramfs of a trace test: it packs the binary.
+// The rule that makes the initramfs of a trace test: it packs the binary.
 std::string TraceImage(std::string_view name, std::string_view out,
                        std::string_view binary, std::string_view args) {
-  return absl::StrCat(R"(<rule class="genrule" name=")", name,
+  return absl::StrCat(R"(<rule class="run_program" name=")", name,
                       R"(">
 <list name="outs">
 <output value=")",
@@ -128,9 +130,11 @@ std::string TraceImage(std::string_view name, std::string_view out,
 <label value=")",
                       binary, R"("/>
 </list>
-<string name="cmd" value="mk --unit $@ busybox init lib bin vdb:ext4 ')",
+<list name="arguments">
+<string value="test/args=)",
                       args,
-                      R"(' ../../bin/y"/>
+                      R"("/>
+</list>
 </rule>
 )");
 }
@@ -141,7 +145,7 @@ absl::btree_map<std::string, dcfs::GuestRule> Graph() {
   return dcfs::ReadGuestGraph(absl::StrCat(
       TestRule("cc_test", "//t:unit_test", "//t:unit_test.cc"),
       TestRule("_host_sh_test", "//t:guest_test",
-               "//test/qemu:scripts/run-qemu.sh", false, "",
+               "@bedrock//test/qemu:run_qemu_of_a_test", false, "",
                "<list name=\"args\">\n<string "
                "value=\"--modules\"/>\n</list>\n"),
       TestRule("cc_library", "//t:lib", "//t:lib.cc"),
@@ -159,7 +163,7 @@ absl::btree_map<std::string, dcfs::GuestRule> Graph() {
                UmlArgs("//t:uml_noimg_uml", false)),
       TestRule("cc_binary", "//t:uml_noimg_bin", "//t:macro.cc"),
       TestRule("_host_sh_test", "//t:unit_lost_test",
-               "//test/qemu:scripts/run-qemu.sh", false, "",
+               "@bedrock//test/qemu:run_qemu_of_a_test", false, "",
                "<list name=\"args\">\n<string value=\"--modules\"/>\n"
                "<string value=\"--unit\"/>\n</list>\n"),
       TestRule("_host_sh_test", "//t:script_test", "//t:runner.sh"),
@@ -209,8 +213,9 @@ absl::btree_map<std::string, dcfs::GuestRule> Graph() {
                "<label name=\"initramfs\" value=\"//t:script.cpio\"/>\n"),
       TestRule("_host_sh_test", "//t:badcmd_test", "//t:runner.sh"),
       TestRule("cc_binary", "//t:badcmd_test_bin", "//t:macro.cc"),
-      "<rule class=\"genrule\" name=\"//t:badcmd_test_initramfs\">\n"
-      "<string name=\"cmd\" value=\"mk nothing quoted\"/>\n</rule>\n",
+      "<rule class=\"run_program\" name=\"//t:badcmd_test_initramfs\">\n"
+      "<list name=\"arguments\">\n<string value=\"--out\"/>\n</list>\n"
+      "</rule>\n",
       TestRule("_host_sh_test", "//t:last_test", "//t:runner.sh"),
       TestRule("cc_binary", "//t:last_test_bin", "//t:macro.cc"),
       FilteredInitramfs("//t:last_test", "-Other.* --gtest_filter=Dead*"),
@@ -537,11 +542,10 @@ TEST(KnownBugTestsTest, ATargetsFilterIsTheLastOneOfItsGuestArgsOrArgs) {
               IsOkAndHolds(Some("DeadConnectionTest.NothingIsClosed")));
   EXPECT_THAT(dcfs::GtestFilterOf("//t:badcmd_test", rules),
               StatusIs(absl::StatusCode::kInvalidArgument,
-                       HasSubstr("has no quoted arguments after `--unit $@`")));
-  EXPECT_THAT(
-      dcfs::GtestFilterOf("//t:trace_lost_test", rules),
-      StatusIs(absl::StatusCode::kNotFound,
-               HasSubstr("no initramfs genrule of //t:trace_lost_test")));
+                       HasSubstr("have no `test/args=` text")));
+  EXPECT_THAT(dcfs::GtestFilterOf("//t:trace_lost_test", rules),
+              StatusIs(absl::StatusCode::kNotFound,
+                       HasSubstr("no initramfs rule of //t:trace_lost_test")));
 }
 
 TEST(KnownBugTestsTest, ACaseOfAGeneratedBinaryIsJudgedByItsFilter) {
@@ -580,9 +584,9 @@ TEST(KnownBugTestsTest, ACaseOfAGeneratedBinaryIsJudgedByItsFilter) {
           absl::StrCat(
               "formal/known_bug_tests.txt line 7 names the case "
               "DeadConnectionTest.NothingIsClosed of //t:badcmd_test, whose "
-              "--gtest_filter cannot be read: INVALID_ARGUMENT: the command of "
-              "//t:badcmd_test_initramfs has no quoted arguments after "
-              "`--unit $@`; fix: name a test whose filter the check reads "
+              "--gtest_filter cannot be read: INVALID_ARGUMENT: the arguments "
+              "of //t:badcmd_test_initramfs have no `test/args=` text; "
+              "fix: name a test whose filter the check reads "
               "(the args of a cc_test, or the guest args in its initramfs "
               "command), or teach tools/known_bug_tests.cc this shape",
               kSee),
@@ -590,7 +594,7 @@ TEST(KnownBugTestsTest, ACaseOfAGeneratedBinaryIsJudgedByItsFilter) {
               "formal/known_bug_tests.txt line 8 names the case "
               "DeadConnectionTest.NothingIsClosed of //t:uml_noimg_uml, whose "
               "--gtest_filter cannot be read: NOT_FOUND: no initramfs "
-              "genrule of //t:uml_noimg_uml in the graph; fix: name a test "
+              "rule of //t:uml_noimg_uml in the graph; fix: name a test "
               "whose filter the check reads (the args of a cc_test, or the "
               "guest args in its initramfs command), or teach "
               "tools/known_bug_tests.cc this shape",

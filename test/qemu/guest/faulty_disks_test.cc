@@ -26,7 +26,7 @@
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/files.h"
 #include "bedrock/testonly/process.h"
-#include "dcfs/sqlite.h"
+#include "dcfs/testonly/cache_rows.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/dcfs_mount.h"
@@ -170,21 +170,8 @@ absl::Status FaultyDisksTest::SyncPoint() {
                      std::string(kFaultyMount)});
 }
 
-absl::StatusOr<int64_t> FaultyDisksTest::CountInCache(
-    std::string_view sql) const {
-  std::string cache = absl::StrCat(kFaultyCache, "/", name_, ".db");
-  std::string copy = absl::StrCat(TestTmp(), "/copy.db");
-  for (std::string_view suffix : {"", "-wal"}) {
-    ASSIGN_OR_RETURN(std::string bytes,
-                     ReadFileToString(absl::StrCat(cache, suffix)));
-    RETURN_IF_ERROR(WriteFile(absl::StrCat(copy, suffix), bytes));
-  }
-  sqlite3::ConnectionFactory factory = {.path = copy};
-  ASSIGN_OR_RETURN(sqlite3::Connection db, factory.Open());
-  ASSIGN_OR_RETURN(sqlite3::Statement count,
-                   sqlite3::Statement::Prepare(db, sql));
-  RETURN_IF_ERROR(count.Step().status());
-  return count.Column<int64_t>(0);
+absl::StatusOr<int64_t> FaultyDisksTest::Count(std::string_view sql) const {
+  return CountInCache(absl::StrCat(kFaultyCache, "/", name_, ".db"), sql);
 }
 
 std::string FaultyDisksTest::Served(std::string_view path) {

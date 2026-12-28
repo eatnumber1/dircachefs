@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// File names are bytes. The corpus of difficult names (tools/base/testutil.c's
+// File names are bytes. The corpus of difficult names (bedrock's testutil.c's
 // names-* commands: about 60, one for each class of hazard) goes through every
 // operation, on each backing filesystem: made on the backing filesystem before
 // dcfs meets it, and made through dcfs. Each tree is checked against the corpus

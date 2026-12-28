@@ -64,6 +64,7 @@ bedrock+//bedrock:fusectl
 # testonly code and benchmark driver (trace file, invariant-violation console line, fault wraps, test fixtures)
 //dcfs/testonly:backing_fixture
 //dcfs/testonly:btrfs_source_fixture
+//dcfs/testonly:cache_rows
 //dcfs/testonly:cache_vs_backing
 //dcfs:backing_boundary_test_bin
 //dcfs:backing_subvolume_fault_test_bin
@@ -101,6 +102,7 @@ fusewire+//fusewire/testonly:raw_fuse
 //test/qemu:caller_capabilities_test_bin
 //test/qemu:clock_fails_test_bin
 //test/qemu:counters_move_test_bin
+//test/qemu:daemon_mount
 //test/qemu:dcfs_mount
 //test/qemu:dcfs_passthrough_write_requests_test_bin
 //test/qemu:dcfs_xfstests
@@ -119,7 +121,6 @@ fusewire+//fusewire/testonly:raw_fuse
 //test/qemu:shutdown_abort_test_bin
 //test/qemu:slow_backing
 //test/qemu:syscall_traces_test_bin
-//test/qemu:syslog_receiver
 # F3116: the forget harness compares the mount with the source and with a plain directory through the backing syscalls (statx, openat, getdents64, readlinkat, pread)
 //test/qemu:forget_cases_test_bin
 //test/qemu:forget_harness
@@ -129,12 +130,8 @@ fusewire+//fusewire/testonly:raw_fuse
 //test/qemu:trace_fault_driver_generation_moves_bin
 //test/qemu:trace_fault_driver_recheck_blind_bin
 //test/qemu:trace_fault_driver_unfaulted_bin
-//test/qemu:flight_channel_sender
-//test/qemu:flight_reader
-//test/qemu:flight_recorder
 //test/qemu:backing_probes
 //test/qemu:btrfs_root_item
-//test/qemu:guest
 //test/qemu:helper_mount_fuse_dcfs
 //test/qemu:cache_fs_regime_test_bin
 //test/qemu:chrooted_daemon_test_bin
@@ -217,7 +214,6 @@ fusewire+//fusewire/testonly:raw_fuse
 //test/qemu:passthrough_test_xfs_bin
 //test/qemu:readdir_boundary_test_bin
 //test/qemu:release_leak_test_bin
-//test/qemu:scsi_disks_test_bin
 //test/qemu:setid_diff_lib_chown
 //test/qemu:setid_diff_lib_copy_file_range
 //test/qemu:setid_diff_lib_fallocate
@@ -230,14 +226,10 @@ fusewire+//fusewire/testonly:raw_fuse
 //test/qemu:setid_diff_lib_zero
 //test/qemu:source_clone
 # F1540: the late-accept test sizes its guest image (BackingFtruncate)
-//test/qemu:combined_link_accept_test
 # F1540: the two-disk test sizes its guest memory and images (BackingFtruncate)
-//test/qemu:combined_link_disks_test
 //test/qemu:stacked_backing_test_bin
 # F1598: the host half of a guest's coverage reads the tar on its disk (BackingRead)
-//test/qemu:cov_collect_lib
 //test/qemu:sync_point_counts_test_bin
-//test/qemu:tracefs
 
 # the benchmark binary and the testonly checking daemon, found since step 26.46 through the guest tests that carry them
 //bench:dcfs_bench
@@ -249,14 +241,8 @@ fusewire+//fusewire/testonly:raw_fuse
 //test/qemu:deployment_test_ext4_bin
 //test/qemu:deployment_test_xfs_bin
 //test/qemu:destroy_open_file_test_bin
-# F1598: the fake kernel writes the canned profile tar to the coverage disk (BackingPwrite)
-//test/qemu:fake_qemu
-# F1598: the fake time-travel host writes the arguments it got (testonly files)
-//test/qemu:fake_uml_host
-
 # the trace of nfs_backing_test: it writes the control files of a tracefs instance (openat, write, mkdirat, unlinkat) and mounts tracefs
 //tools/base:nfs_stock_trace
-//test/qemu:disk_counters_test_bin
 //test/qemu:dio_alignment_test_bin
 
 # tests
@@ -305,7 +291,6 @@ fusewire+//fusewire/testonly:raw_fuse
 //test/qemu:cthon04_tlock1_ext4_nfs4_bin
 //test/qemu:cut_removal
 //test/qemu:cut_removal_test_ext4_bin
-//test/qemu:mem_sampler_lib
 //test/qemu:power_cut_pairs_test_btrfs_bin
 //test/qemu:power_cut_pairs_test_ext4_bin
 //test/qemu:power_cut_pairs_test_xfs_bin
@@ -313,7 +298,6 @@ fusewire+//fusewire/testonly:raw_fuse
 //test/qemu:remount_ro_durable_test_btrfs_bin
 //test/qemu:remount_ro_durable_test_ext4_bin
 //test/qemu:remount_ro_durable_test_xfs_bin
-//test/qemu:mem_sampler_test_bin
 //test/qemu:mount_flags_mirror_test_bin
 //test/qemu:poison_cache_test_bin
 //test/qemu:kernel_cache_test_bin
@@ -325,11 +309,9 @@ fusewire+//fusewire/testonly:raw_fuse
 //test/qemu:kernel_facts_capability_removal_test_bin
 //test/qemu:kernel_facts_dead_mount_test_bin
 //test/qemu:kernel_facts_detached_mount_test_bin
-//test/qemu:kernel_facts_failslab_test_bin
 //test/qemu:kernel_facts_fuse_test_bin
 //test/qemu:kernel_facts_held_fd_lib
 //test/qemu:kernel_facts_mount_id_test_bin
-//test/qemu:kernel_facts_reclaim_test_bin
 //test/qemu:kernel_facts_remount_test_btrfs_bin
 //test/qemu:kernel_facts_remount_test_ext4_bin
 //test/qemu:kernel_facts_remount_test_xfs_bin
@@ -405,11 +387,6 @@ fusewire+//fusewire/testonly:raw_fuse
 //test/qemu:fault_write_test_btrfs_bin
 //test/qemu:fault_write_test_ext4_bin
 //test/qemu:fault_write_test_xfs_bin
-//test/qemu:flight_pages_test_bin
-//test/qemu:flight_probe_test_bin
-//test/qemu:flight_reader_test_bin
-//test/qemu:flight_recorder_kill_test_bin
-//test/qemu:flight_recorder_test_bin
 //test/qemu:per_open_flags_test_btrfs_bin
 //test/qemu:per_open_flags_test_ext4_bin
 //test/qemu:per_open_flags_test_xfs_bin
@@ -433,20 +410,15 @@ fusewire+//fusewire/testonly:raw_fuse
 //test/qemu:sqlite_guest_test_bin
 //test/qemu:trim_label_test_ext4_bin
 //test/qemu:trim_label_test_xfs_bin
-//test/qemu:time_travel_iowait_test_bin
 //test/qemu:sparse_copy_test_ext4_bin
-//test/qemu:sysrq_dump
 # F1540: the guest disk-clock helpers write, read and fsync /dev/vda (BackingPwrite, BackingPread, BackingFsync)
-//test/qemu:time_travel_disk
 # F1540 b2: the power-cut guest test writes, reads and fsyncs /dev/vda (BackingPwrite, BackingPread, BackingFsync)
-//test/qemu:time_travel_cut_test_bin
 //test/qemu:sparse_copy_declined_test_btrfs_bin
 //test/qemu:sparse_copy_declined_test_ext4_bin
 //test/qemu:unbound_subvolume_idle_test_bin
 //dcfs:dir_cache_fs_fault_syscall_before_phase1_test_bin
 //test/qemu:xattr_errors_test_bin
 //test/qemu:xfs_acl_names_test_bin
-//test/qemu:xfs_features_test_bin
 //dcfs:dir_cache_fs_test_bin
 //dcfs:dir_cache_fs_wrappers_test_bin
 //test/qemu:wipe_fault_test_bin
@@ -458,18 +430,9 @@ fusewire+//fusewire/testonly:raw_fuse
 //test/qemu:wipe_test_xfs_bin
 //test/qemu:wipe_world
 # F1540: the UML runner sizes the time-travel disk image (BackingFtruncate); the host test sizes and writes its image (BackingFtruncate, BackingPwrite)
-//test/qemu:uml_runner_lib
 # F1540: the time-travel host writes its report of a stop to standard error (BackingWrite)
-//test/qemu:uml_time_travel_host_lib
 # F1540: the runner's disk images are made and copied by BackingOpenat, BackingFtruncate, BackingFstat, BackingLseek and BackingCopyFileRange; the guest test writes and fsyncs files on its disk (BackingOpenat, BackingWrite, BackingFsync, BackingSyncfs)
-//test/qemu:uml_images_lib
-//test/qemu:uml_images_test
-//test/qemu:time_travel_mounted_xfs_test_bin
-//test/qemu:time_travel_mounted_btrfs_test_bin
-//test/qemu:time_travel_image_test_bin
-//test/qemu:uml_time_travel_host_test
 # The waitcount tests write the counters file a waitcount reads (BackingWrite)
-//test/qemu:waitexit_test_bin
 //dcfs:file_handle_test_bin
 //dcfs:handle_identity_test_bin
 //dcfs:mount_fds_test_bin
@@ -481,7 +444,6 @@ bedrock+//bedrock:proc_file_test_lib
 //dcfs:sqlite_durable_test_bin
 //dcfs:absolute_paths_test_bin
 //test/qemu:subvolume_test_bin
-//test/qemu:rootfs_image
 //test/qemu:xfstests
 //test/qemu:xfstests_image_test_bin
 //test/qemu:fake_xfstests_check
@@ -497,7 +459,6 @@ bedrock+//bedrock:syscalls_signals_test_lib
 
 # the host-side test links of the UML time-travel controller and the vhost-user-blk device (row F1540): they read and write sockets, memfds and the image file with BackingRead, BackingPread, BackingPwrite and BackingFtruncate, because the thin_syscall_twin check refuses the thin calls of those names and tools/thin_syscall_twin_sites.txt only shrinks; the test of the testonly wrappers that pass descriptors does the same
 //test/qemu:bench_smoke_test_ext4_bin
-//test/qemu:combined_link_test
 //test/qemu:credentials_test_ext4_bin
 //test/qemu:enospc_backing_test_btrfs_bin
 //test/qemu:enospc_backing_test_ext4_bin
@@ -517,7 +478,6 @@ bedrock+//bedrock:syscalls_signals_test_lib
 //test/qemu:idle_short_test_btrfs_bin
 //test/qemu:idle_short_test_ext4_bin
 //test/qemu:idle_short_test_xfs_bin
-//test/qemu:link_test_wire
 //test/qemu:memory_test_btrfs_bin
 //test/qemu:memory_test_ext4_bin
 //test/qemu:memory_test_xfs_bin
@@ -529,13 +489,8 @@ bedrock+//bedrock:syscalls_signals_test_lib
 //test/qemu:names_below_test_xfs_bin
 //test/qemu:refused_directories_test_bin
 //test/qemu:unkept_names
-//test/qemu:socket_io
-//test/qemu:unix_links_test
-//test/qemu:unix_time_travel_link
-//test/qemu:vhost_user_blk_io
 
 # benchmark driver
 //bench:bench_lib
 # not backing I/O: the UML guest init reads /dev/urandom and umounts its own /proc; it calls BackingOpenat, BackingRead and BackingUmount2 only because thin_syscall_twin requires it until the BackingFd plan's slice 6 (docs/plan/notes/backing-descriptor-type-2026-12-17.md)
-//test/qemu:uml_guest
 //dcfs:instruction_counts_test_bin

@@ -23,7 +23,7 @@ programs run on the host through the tree's own glibc loader by small
 wrappers (`//test/env:qemu_system`, `//test/env:mke2fs`, ...). What's left:
 
 - `truncate` (for tests with a `disks =` attribute) creates the small
-  scratch-disk images `run-qemu.sh` makes on the host before boot. They are
+  scratch-disk images `run_qemu` makes on the host before boot. They are
   formatted by Debian's `//test/env:mke2fs` (with the checked-in
   `third_party/e2fsprogs/mke2fs.conf`, which gives even small images 4 KiB
   blocks), `:mkfs_xfs` and `:mkfs_btrfs` (R3), so the filesystems under test
@@ -57,8 +57,8 @@ kernel's `_config_test`).
 
 It is the kernel every test boots (`qemu_test`, `qemu_test_matrix` and
 `qemu_cc_test` alike) unless the test names another with `kernel =`: the
-list is `KERNELS` in `test/env/kernel.bzl`, the 6.18 default, `6_12` (the
-minimum supported series), `latest` (the newest stable release), `no_nfs`
+list is `KERNELS` in `@bedrock//test/env:kernel.bzl`, the 6.18 default, `6_12`
+(the minimum supported series), `latest` (the newest stable release), `no_nfs`
 (6.18 without the NFS client) and `failslab` (6.18 with fault injection). Only
 the kernel facts tests (`kernel_facts.bzl`) run on the series other than the
 default, and the tests that need what `no_nfs` or `failslab` provide.
@@ -78,7 +78,7 @@ script needs more says so, e.g.
 modules for `nfs_test`. A module the guest cannot load shows as
 `init: insmod <path> failed` in the serial log; a name the kernel does not
 have fails the build. The modules are decompressed when the archive is
-built, and `run-qemu.sh --modules <archive>` appends it to the shared
+built, and `run_qemu --modules <archive>` appends it to the shared
 initramfs (the kernel unpacks concatenated archives into one).
 
 ### What the guest looks like
@@ -99,7 +99,7 @@ of the guest hold:
 
 ## Fast boot
 
-The runner (`scripts/run-qemu.sh`) boots the pinned, Bazel-built
+The runner (`run_qemu`) boots the pinned, Bazel-built
 `//test/env:qemu_system` with the `microvm` machine type,
 direct kernel boot, and no legacy PC devices this guest doesn't need:
 
@@ -147,15 +147,15 @@ dependency, and has a second advantage: it detects the kernel's PVH entry
 point (`CONFIG_PVH=y`, which our kernel has) and uses
 it directly when present -- an even faster, effectively firmware-less boot
 -- falling back to the normal Linux/x86 real-mode boot protocol for a
-kernel that lacks it. So there's no PVH-vs-not branch in `run-qemu.sh`:
+kernel that lacks it. So there's no PVH-vs-not branch in `run_qemu`:
 one firmware choice (qboot) covers both, automatically.
 
-Step 4.4: `run-qemu.sh` takes the QEMU binary and the qboot ROM as
+Step 4.4: `run_qemu` takes the QEMU binary and the qboot ROM as
 mandatory `--qemu`/`--qboot` arguments -- `qemu_test`/`qemu_cc_test`
 (`qemu_test.bzl`/`qemu_cc_test.bzl`) pass
 `$(location //test/env:qemu_system)` and
 `$(location //test/env:qboot)`. There is no host lookup, no
-`PATH` search and no default path any more: `run-qemu.sh` refuses to run
+`PATH` search and no default path any more: `run_qemu` refuses to run
 (and refuses a path that merely *looks* like a host one, e.g. under
 `/usr` or `/bin`) if either is missing, and logs the resolved binary path
 and its `--version` output to the serial log for anyone auditing a test
@@ -168,7 +168,7 @@ from before this machine-type switch.
 
 ### Boot time
 
-`run-qemu.sh` prints its own clock (`pressure_probe --now`) around the
+`run_qemu` prints its own clock (`pressure_probe --now`) around the
 `qemu-system-x86_64` invocation to the serial log (`grep 'run-qemu.sh: qemu' <serial.log>`);
 the kernel's own `Run /init as init process` timestamp
 (pr_info, so it only shows at `loglevel=7+`, not the `loglevel=3` these
@@ -206,10 +206,10 @@ quiet host if you need a clean number.
 ### Non-SMT core pinning (step 26.17)
 
 To eliminate variance and noise from SMT (hyperthreading) sibling contention,
-`run-qemu.sh` detects physical cores (one logical CPU per physical core from
+`run_qemu` detects physical cores (one logical CPU per physical core from
 `/sys/devices/system/cpu/cpu*/topology/thread_siblings_list`, e.g. `0,2,4,6`) and
 pins QEMU with `taskset -c <cpulist>` when `taskset` and sysfs are present.
-`run-qemu.sh`'s `PATH` is the directory of the declared busybox's applets
+`run_qemu`'s `PATH` is the directory of the declared busybox's applets
 (`//test/qemu:host_tools`) alone, which has no `taskset`: name it by hand with
 `DCFS_TASKSET=$(command -v taskset)`, or the run is unpinned.
 Pinning is off by default. `DCFS_PIN_NON_SMT=1` turns it on, and nothing in the
@@ -278,7 +278,7 @@ aborts,
 DCFS-INVARIANT-VIOLATION FAILED_PRECONDITION: writable-open: inode 7 is open for writing but has no dirty row (in request GETATTR nodeid 1)
 ```
 
-and `run-qemu.sh` fails the run with `FAIL (dcfs invariant violated ...)`,
+and `run_qemu` fails the run with `FAIL (dcfs invariant violated ...)`,
 quoting the first such line, whatever the guest script's own checks said.
 The name after the marker is the invariant (the list is at the top of
 `dcfs/testonly/invariant_checker.h`); "in request" names the FUSE request
@@ -301,8 +301,8 @@ before any test runs (the comments there say the event each removes):
 | `vm.dirty_writeback_centisecs=0` | the flusher threads' wakeup every 5 s | `sync`, `fsync`, `testutil syncfs`, dcfs's sync points, `fsfreeze`, unmount |
 | `vm.dirty_expire_centisecs=8640000` (a day) | writeback of dirty data once it is 30 s old | the same |
 | `vm.laptop_mode=0` (already the default) | writeback after reads that spin a disk up | the same |
-| `vm.vfs_cache_pressure=100` (the default, set explicitly; **not lowered**) | nothing: reclaim of cached dentries and inodes happens only under memory pressure, which `require_no_reclaim` fails on | `drop_caches` (`guest/lib.sh` `drop_caches_quiesced`) |
-| one vCPU (`qemu_test` `cpus`, default 1; `run-qemu.sh --cpus`) | the daemon, the client and the kernel's threads running at once | the test's own concurrency (`&` in a script) is preempted on one CPU instead |
+| `vm.vfs_cache_pressure=100` (the default, set explicitly; **not lowered**) | nothing: reclaim of cached dentries and inodes happens only under memory pressure, which `NothingReclaimed` fails on | `drop_caches` |
+| one vCPU (`qemu_test` `cpus`, default 1; `run_qemu --cpus`) | the daemon, the client and the kernel's threads running at once | the test's own concurrency (`&` in a script) is preempted on one CPU instead |
 
 `vfs_cache_pressure` is not lowered because `drop_caches` reaches dentries and
 inodes through the same slab shrinkers, whose counts it scales: at 1 a
@@ -321,7 +321,7 @@ members (`DirCacheFS::Destroy` reconciles the written files in that order);
 no test asserts that order.
 
 No kernel timer judges a test either (F4064): the kernel command line
-`run-qemu.sh` builds carries `tsc=reliable` (no clocksource watchdog),
+`run_qemu` builds carries `tsc=reliable` (no clocksource watchdog),
 `rcupdate.rcu_cpu_stall_suppress=1` and `rcupdate.rcu_task_stall_timeout=0`
 (no RCU stall report, which `kernel_oops` would read as a failure on a slow
 emulated CPU). The real-time throttle stays: it limits real-time tasks and
@@ -339,7 +339,7 @@ speed runs at one; its duration at one CPU is in the commit that cut it
 (2026-12-11, "one CPU for the tests that kept two for speed"). A new test
 gets one unless its script needs a second CPU to mean anything.
 
-`//test/qemu:quiet_kernel_test` reads the settings back, checks that the
+`@bedrock//test/qemu:quiet_kernel_test` reads the settings back, checks that the
 guest has one vCPU, and that a dirty page stays dirty for 10 s without a
 `sync` (`nr_dirty` in `/proc/vmstat`) and is written by one. The determinism of
 the coverage this buys was measured once, over two `bazel coverage` runs of one
@@ -355,7 +355,7 @@ puts it back on purpose, with **one knob**:
 
     tools/bazel test --test_env=DCFS_NOISY=1 ...
 
-`run-qemu.sh` turns `DCFS_NOISY=1` into `dcfs_noisy=1` on the guest's kernel
+`run_qemu` turns `DCFS_NOISY=1` into `dcfs_noisy=1` on the guest's kernel
 command line, which `guest/init` reads to leave the quiet-kernel sysctls
 alone (writeback every 5 s of pages 30 s old, the kernel's defaults), and
 into at least two vCPUs for every guest (`DCFS_FORCE_CPUS` still wins; a guest
@@ -393,7 +393,7 @@ Self-check, in both directions (the gate style of the table below):
   `-smp` for `DCFS_NOISY` set, unset and `0`, `DCFS_FORCE_CPUS` winning, and a
   non-numeric `DCFS_SEED` being refused.
 - Both ways by hand:
-  `tools/bazel test //test/qemu:quiet_kernel_test //test/qemu:noisy_kernel_test`
+  `tools/bazel test @bedrock//test/qemu:quiet_kernel_test @bedrock//test/qemu:noisy_kernel_test`
   (quiet passes, noisy fails), then the same with `--test_env=DCFS_NOISY=1`
   (noisy passes, quiet fails).
 
@@ -421,7 +421,7 @@ reads `run_N_of_3/test.log` of each target (for a sharded test,
 `shard_K_of_S_run_N_of_3/test.log`, run against run within each shard) and
 keeps the verdict lines: the `TEST`, xfstests, gtest and TAP lines, the
 summary of `trace_validate`,
-`run-qemu.sh`'s `== RESULT:` and kill lines, `ALL-TESTS-PASSED` and the
+`run_qemu`'s `== RESULT:` and kill lines, `ALL-TESTS-PASSED` and the
 expected-oops line, without colour, durations, I/O counts, `(see ...)`,
 pressure figures and `[load-starved]`. Sorted, they must be the same in every
 run. If not, the check prints the target and, per run, the lines the others
@@ -493,7 +493,7 @@ asan, ubsan and coverage builds (coverage runs only
 small and medium tests; the others are sized from the rest), and the row
 names the build that gave it.
 
-`run-qemu.sh` stops the guest (`timeout`) after `TEST_TIMEOUT` less the
+`run_qemu` stops the guest (`timeout`) after `TEST_TIMEOUT` less the
 smaller of 60 s and a quarter of it, for the teardown and the log
 collection (`pressure_probe --guest-limit`, `GuestLimitSeconds`, the one
 rule, which `uml_runner` calls too): short (60 s) gives 45 s, moderate
@@ -585,7 +585,7 @@ every waker is visible inside the guest: a waker outside it, the host that
 kills QEMU or cuts its power, is not, so a guest test that waits for the
 host waits with a timeout (`flight_channel_kill_test`,
 `flight_recorder_kill_test`). `fault_power_kill_test` waits with none:
-run-qemu.sh's time limit ends it.
+run_qemu's time limit ends it.
 
 An armed timer that is not on the short list of housekeeping timers of
 `guest/deadlock.cc` (the tick, the deadline server, a sleeper's wake-up) is
@@ -626,7 +626,7 @@ never met there; no test that runs `systemd_image` is judged by it.
 When it holds the guest prints `DCFS-DEADLOCK: ...`, a `DCFS-DEADLOCK-TASK`
 line for each task, `TEST-FAILED`, then the kernel's dump of the tasks
 (sysrq-t; each task's `/proc/PID/stack` where there is no sysrq), and ends as
-`guest/init` does. `run-qemu.sh` and `uml_runner` fail the run with the reason
+`guest/init` does. `run_qemu` and `uml_runner` fail the run with the reason
 `deadlock: ...` (every task of the test waits with no timeout and nothing is
 in flight), naming the tasks (`deadlock_verdict.h` has the words), and cut
 the dump from the log as a hung guest's is cut at its limit. A test that has
@@ -654,7 +654,7 @@ about 46 MiB plain, 105 MiB under UBSan and 140 to 149 MiB under ASan, whose
 runtime libraries are copied in; 2026-10-17); `peak_ramdisks` is what the RAM disks' own tmpfs holds (0 without them)
 and `peak_shmem_other` is tmpfs without it, which is what the cap and the
 warning below are about. `dcfs_hwm` is the kernel's own `VmHWM` of dcfs's daemon: the process that holds `/dev/fuse` open and was started as `dcfs`, `dcfs.real`, `mount.dcfs` or `mount.fuse.dcfs` (under a sanitizer, through the loader), whatever its name; a test that serves FUSE itself is not counted, and a daemon is counted to its end, after it closes its descriptor. The same
-`run-qemu.sh` that reads the line prints a summary of it, warns when a guest
+`run_qemu` that reads the line prints a summary of it, warns when a guest
 came within 10% of running out (or 40% of `MemTotal` in tmpfs, which is
 capped at half of it), and refuses to pass a run that lacks the line.
 Search a test's `bazel-testlogs/test/qemu/<test>/test.log` for the line `^MEM `
@@ -669,9 +669,9 @@ small: `destroy_test` at 832 MiB showed `peak_used` 349 MiB of 781 and lost
 a third of its held descriptors. `reclaim_scans` is the pages kswapd and
 direct reclaim scanned since the sampler started (`slabs_scanned`, the slab
 shrinkers' objects, also counts `drop_caches`, so only the first is judged).
-`run-qemu.sh` warns when it is nonzero; a test whose meaning depends on
+`run_qemu` warns when it is nonzero; a test whose meaning depends on
 nothing being evicted (`destroy_test`, `idle_test.cc`, `release_leak_test`) calls
-`require_no_reclaim` (`guest/lib.sh`) or, in C++, `NothingReclaimed`
+`NothingReclaimed`
 (`guest/reclaim.h`), and fails, saying "fix: raise the
 target's mem; see test/qemu/README.md, "Guest memory"".
 `cancel_test` and `cancel_inventory_test` call it too: their request counts
@@ -829,12 +829,12 @@ in `BUILD.bazel`. An image with only the helpers a test uses is row F2007.
 The image's programs have no `.debug_*` sections (row F2007): the BUILD rules
 that stage them (`stripped.bzl`: dcfs, fhtest, testutil, pjdfstest, the
 `kernel_bugs` helpers and every `guest_bin/` program but the BPF objects) run
-the toolchain's `llvm-strip --strip-debug` over them, and `mkinitramfs.sh`
+the toolchain's `llvm-strip --strip-debug` over them, and `make_guest_image`
 installs what it is given. That takes 117 MB off the 233 MB ASan image
 (compressing the sections would have taken 76); the guest has no symbolizer,
 so nothing there reads them. `.symtab` stays, so the kernel's and gdb's view
 of a name does not change, and so do the build ID and the coverage sections
-(`__llvm_covmap`, `__llvm_prf_*`). The libraries `mkinitramfs.sh` copies from
+(`__llvm_covmap`, `__llvm_prf_*`). The libraries `make_guest_image` copies from
 the sysroot and the Debian trees carry no `.debug_*` section (measured on the
 ASan image). The binaries of the unit tests' images (`qemu_cc_test`) are not
 staged this way. A sanitizer report names module and offset; the host
@@ -909,12 +909,12 @@ By CI run 48782633172 the images had grown to 92-94 MiB of shmem at the unit
 guests' 256 MiB (cap 108) and 117 MiB at 320 MiB (`MemTotal` 278, cap 139), and
 29 tests lost profiles or hit `No space left on device`; `plain_cov_extra` is
 now 128, which keeps every one of them under 40% of `MemTotal` in tmpfs (the
-share run-qemu.sh warns at). In the sweep of 2026-12-22 the images had grown
+share run_qemu warns at). In the sweep of 2026-12-22 the images had grown
 again: readdir_boundary_test at 384 MiB had 154 MiB of shmem (cap 177) and
 lost a profile to `No space left on device`; `plain_cov_extra` is now 256, as
 the sanitizer coverage builds have (`cov_extra`), and the test peaks at the same
 154 MiB with 270 MiB available. A coverage run that loses a profile fails
-(`run-qemu.sh`, "lost a coverage profile").
+(`run_qemu`, "lost a coverage profile").
 Raise `plain_cov_extra`, not one test's `mem`, when the instrumented images
 grow: every guest shares them.
 
@@ -965,26 +965,26 @@ it were a plain one. Run ASan with fewer jobs (`--local_test_jobs=1` or 2).
 A test that outgrows its allowance fails visibly instead of hanging:
 
 - the OOM killer's lines are printed by `guest/init` as `MEM-OOM: ...` and
-  `run-qemu.sh` fails the run with `ERROR: the guest ran out of memory`
+  `run_qemu` fails the run with `ERROR: the guest ran out of memory`
   and those lines (the console's loglevel hides them otherwise);
 - a kernel oops, `BUG`, `WARNING` or panic fails the run whatever the test's
-  checks said (`run-qemu.sh`, step 23.7): the console shows only the worst of
+  checks said (`run_qemu`, step 23.7): the console shows only the worst of
   them at loglevel 3, so `guest/init` copies the matching lines of the
   kernel log to the end of the serial log as `KERNEL-OOPS: ...` lines
   (real warnings only: the hardware-vulnerability advisories some CPUs
   print at boot, such as AMD's SRSO, contain "WARNING:" and are not
   failures), then the kernel log around the first of them (20 lines before,
   40 after) as `KERNEL-LOG: ...` lines, for the reader (`guest/kernel_oops.h`);
-  the exception is a test with `kernel_failure = "expected"` (`run-qemu.sh
+  the exception is a test with `kernel_failure = "expected"` (`run_qemu
   --expect-kernel-failure <its script>`, or `unit` for a test program), such as
   `casefold_tune_oops_test`: it reproduces a Linux bug on purpose (below), and
   its oops is tolerated only when the guest itself reports it as `would
   FAIL (kernel: ...)`; a warning or panic still fails it;
 - a guest too small for its own initramfs says `Initramfs unpacking failed`
-  or panics before init, which `run-qemu.sh` reports as `the guest died
+  or panics before init, which `run_qemu` reports as `the guest died
   while booting`;
 - anything in between (tmpfs full, ENOMEM) fails the test's own checks with
-  a `WARNING` from `run-qemu.sh` if the guest was within 10% of running out.
+  a `WARNING` from `run_qemu` if the guest was within 10% of running out.
 
 `tools/bazel test --test_env=DCFS_MEM=<MiB> ...` overrides every guest's
 allowance (to measure a test with room to spare, or to see how one fails). To
@@ -996,7 +996,7 @@ Grep) and compare the `MEM` lines with the table.
 
 `tools/bazel test --config=remote` (`.bazelrc`, `common:remote`; the API key is
 in `~/.bazelrc`, never in the tree, and CI never uses BuildBuddy) runs guest
-tests on BuildBuddy's executors, which have no `/dev/kvm`: `run-qemu.sh` finds
+tests on BuildBuddy's executors, which have no `/dev/kvm`: `run_qemu` finds
 it unwritable and picks TCG by itself (it prints `using tcg`). The config sets
 `--jobs=64` and `--local_test_jobs=2` (the limit for the tests that stay on this
 machine, below), and every remote test runs under `//tools:stage`
@@ -1094,7 +1094,7 @@ which lists the tests of a size or tag and runs them with `--shard=I/N`:
 - `.github/ci/prepare.sh` makes `/dev/kvm` usable when the runner has it and
   installs the host tools (`docs/contributing.md`, "Host requirements"). Tests
   that run
-  under TCG are visible in the log: `run-qemu.sh` prints `using tcg` and
+  under TCG are visible in the log: `run_qemu` prints `using tcg` and
   CI's test driver counts them.
 - Without KVM `ci_test_driver` leaves out the xfs and btrfs shards of the
   QEMU pjdfstest (`rename`, `rename2`, `rest`: under TCG a file system's
@@ -1121,7 +1121,7 @@ source-based coverage and collects it from the guests:
   before the verdict. The serial console moves about 8 KB/s, too slow for
   profiles of a few MB, hence the disk (every guest therefore loads
   `virtio_blk`).
-- `run-qemu.sh`: with `COVERAGE_DIR` set and `--cov-*` flags (passed only
+- `run_qemu`: with `COVERAGE_DIR` set and `--cov-*` flags (passed only
   under `bazel coverage`, by `coverage.bzl`) it adds that disk (a raw 256 MiB
   sparse file, the next letter after the other disks), and after the run
   unpacks the tar and has LLVM's tools export it (`llvm-profdata merge`,
@@ -1186,29 +1186,27 @@ Step 26.1: every enforcement target (a gate: a test or check that rejects
 something) ships a committed self-check test that verifies the gate actually
 rejects known-bad input, so gates cannot rot into vacuous passes. Examples:
 pjdfstest passed while busybox's `tail -1` didn't exist; ASan `bench_smoke`
-passed while dcfs was OOM-killed; `quiesce_daemon` never waited because `usleep`
-was missing. Each gate below has a self-check target that must fail when its
-gate is disabled.
+passed while dcfs was OOM-killed; a wait for the daemon never waited
+because `usleep` was missing. Each gate below has a self-check target that must
+fail when its gate is disabled.
 
 | Gate | Self-Check Target |
 |------|-------------------|
-| run-qemu.sh MEM-OOM detection | `//test/qemu:run_qemu_verdict_test` |
-| run-qemu.sh MEM line presence | `//test/qemu:run_qemu_verdict_test` |
-| run-qemu.sh boot failure detection | `//test/qemu:run_qemu_verdict_test` |
-| run-qemu.sh kernel failure detection | `//test/qemu:run_qemu_verdict_test` |
-| run-qemu.sh mkfs tool path validation | `//test/qemu:run_qemu_mkfs_test` |
-| run-qemu.sh `--boots` (every boot a full run, the first failure stops) and `--systemd-image` (overlay, root partition, Bazel-built qemu-img) | `//test/qemu:run_qemu_verdict_test` |
-| run-qemu.sh disk-spec fourth field (ext4 only) | `//test/qemu:run_qemu_mkfs_test` |
-| run-qemu.sh `--ram-disks` (26.17: no image, no mkfs, no drive, sizes in bytes on the command line; refused with `--power-cut`, `--boots`, `--rootfs`, `--systemd-image`, `--unit`, mkfs options and a size it cannot read; `DCFS_RAM_DISKS` is 0 or 1), and the time line counting QEMU's CPU, not the mkfs's | `//test/qemu:run_qemu_ram_disks_test` (fake qemu and mkfs) |
-| the memory warning leaves out the RAM disks' tmpfs (26.17) | `//test/qemu:run_qemu_verdict_test` (canned MEM lines with and without `peak_ramdisks`) |
-| a test's disks are RAM disks (26.17: loop device over the capped tmpfs, size, filesystem, rotational, ext4 inode tables marked zeroed and the checked-in profile used, `sectors_read` and `device_sectors` by device) | `//test/qemu:ram_disks_test` in the guest; `//test/qemu:ram_disks_lib_test` runs the real verdicts (`guest/ram_disks_lib.sh`) over canned values, each check failing alone for the value it judges |
-| require_commands (missing applets in guest) | `//test/qemu:require_commands_test` (sources the real `guest/lib.sh`) |
+| run_qemu MEM-OOM detection | `@bedrock//test/qemu:run_qemu_verdict_test` |
+| run_qemu MEM line presence | `@bedrock//test/qemu:run_qemu_verdict_test` |
+| run_qemu boot failure detection | `@bedrock//test/qemu:run_qemu_verdict_test` |
+| run_qemu kernel failure detection | `@bedrock//test/qemu:run_qemu_verdict_test` |
+| run_qemu mkfs tool path validation | `@bedrock//test/qemu:run_qemu_mkfs_test` |
+| run_qemu `--boots` (every boot a full run, the first failure stops) and `--systemd-image` (overlay, root partition, Bazel-built qemu-img) | `@bedrock//test/qemu:run_qemu_verdict_test` |
+| run_qemu disk-spec fourth field (ext4 only) | `@bedrock//test/qemu:run_qemu_mkfs_test` |
+| run_qemu `--ram-disks` (26.17: no image, no mkfs, no drive, sizes in bytes on the command line; refused with `--power-cut`, `--boots`, `--rootfs`, `--systemd-image`, `--unit`, mkfs options and a size it cannot read; `DCFS_RAM_DISKS` is 0 or 1), and the time line counting QEMU's CPU, not the mkfs's | `@bedrock//test/qemu:run_qemu_ram_disks_test` (fake qemu and mkfs) |
+| the memory warning leaves out the RAM disks' tmpfs (26.17) | `@bedrock//test/qemu:run_qemu_verdict_test` (canned MEM lines with and without `peak_ramdisks`) |
+| a test's disks are RAM disks (26.17: loop device over the capped tmpfs, size, filesystem, rotational, ext4 inode tables marked zeroed and the checked-in profile used, `sectors_read` and `device_sectors` by device) | `@bedrock//test/qemu:ram_disks_test` in the guest; `//test/qemu:ram_disks_lib_test` runs the real verdicts (`guest/ram_disks_lib.sh`) over canned values, each check failing alone for the value it judges |
 | the outcome lists of xfstests (an unlisted failure, a listed test that passes or does not run, a "not run" test that is not listed or whose reason changed, a listed "not run" test that runs, a test with no result or with two, a run with no results; an entry without a reason, listed twice, in two lists, of no test or of a test in no shard) | `//test/qemu:xfstests_lists_test`; `//test/qemu:dcfs_xfstests_plan_test` has which tests a guest runs and when it judges them |
 | the xfstests tag (a target of the shards that lacks it would run in the full and sanitizer jobs too) and the test selection that leaves it out | `//test/qemu:xfstests_tags_test`, `//tools:ci_test_driver_test` |
 | the xfstests runtime has every library its programs need and every program `common/config` makes fatal | `//third_party/debian:trixie_xfstests_closure_test`; `//third_party/debian:closure_check_test` (a library deleted from a tree) |
 | pjdfstest tooling health (the tail -1 lesson) | `//test/qemu:pjdfstest_<shard>_native_test_<fstype>`: a run on the backing must give exactly the listed failures and the check counts of `guest/pjdfstest.checks` |
 | at least half of SibylFS's scripts are allowed and each has a verdict, a rejection that no list names, a listed script that is allowed (12.18b); the script selection (a misspelled, empty or out-of-range one is refused; the shards cover the suite); the account commands' effect on the two files | `//test/qemu:sibylfs_lib_test` (made-up verdicts and texts on the host) |
-| `no_out_of_band` (the shared out-of-band check of `guest/lib.sh`) | `//test/qemu:no_out_of_band_test` (the real `guest/lib.sh` under the guest's busybox) |
 | the verdicts of the real SibylFS checker (accepted, rejected, no verdict), a real script run to its end, and one with users and groups (12.18b) | `//test/qemu:sibylfs_selftest_test` (a guest: the real tools need root) |
 | required kernel options | `//third_party/linux:qemu_6_18_config_test` |
 | man_page_test (man page sections/flags) | its own cases over canned pages |
@@ -1230,13 +1228,13 @@ gate is disabled.
 | a sanitizer build checks the bounds of a `std::span` (25.113) | `//dcfs:sanitizer_hardening_test` (only under `--config=asan`, `--config=ubsan` and `--config=msan`: a read and a prefix past a span, inside its buffer, must each die with the sanitizer's report of the trap) |
 | a sanitizer build's guest says so on its command line, which leaves the run out of the budgets (26.37) | `//dcfs:sanitizer_cmdline_test` (only under `--config=asan` and `--config=ubsan`: `/proc/cmdline` has the `dcfs_sanitizer=` word of the sanitizer the binary was built with) |
 | `FaultDisk`, the tests' failing disk, fails (11.1) | `//test/qemu:fault_disk_test` (each mode, on a disk and on a filesystem: whether a write and a read fail, and what is there once the disk is healthy again) |
-| a power cut's first boot has a verdict (11.2) | `//test/qemu:run_qemu_verdict_test` (fake QEMUs: no marker, the marker only inside another line, a failed check, an oops on the console, a `KERNEL-OOPS:` or `MEM-OOM:` line (the guest prints the kernel log's failures and OOM-killer lines itself before the marker, from `guest/lib.sh`, whose OOM pattern the test checks is `guest/init`'s; the kernel-failure pattern is `kernel_oops`'s, checked by `//test/qemu:kernel_oops_test`), an invariant violation, a QEMU that ended on its own: each fails; QEMU must die of our SIGKILL, status 137) |
+| a power cut's first boot has a verdict (11.2) | `@bedrock//test/qemu:run_qemu_verdict_test` (fake QEMUs: no marker, the marker only inside another line, a failed check, an oops on the console, a `KERNEL-OOPS:` or `MEM-OOM:` line (the guest prints the kernel log's failures and OOM-killer lines itself before the marker; the kernel-failure pattern is `kernel_oops`'s, checked by `@bedrock//test/qemu:kernel_oops_test`), an invariant violation, a QEMU that ended on its own: each fails; QEMU must die of our SIGKILL, status 137) |
 | the kill-mode cut keeps what was synced and loses the rest (11.2) | `//test/qemu:fault_power_kill_test_ext4` and its xfs and btrfs variants (`ACutLosesWhatWasNotSynced`: a file synced before the cut must survive it and a file written after must not) |
 | the cache database's crash oracle can fail (12.14) | `sqlite_durability_test`'s in-run self-checks: `CheckOracle` (a forged WAL that opens and has lost a commit and kept the next, and a lost synced commit), `ReplayEpoch` (our `log-apply` and `replay-log` agree, every epoch), `CheckWhatWasReached` (the reordering reached SQLite); `crash_epochs_test` (every write of an epoch, the first included, reaches its crash states); `durability_oracle_test` |
 | the two disks of a power cut are of one instant (F422) | `power_cut_pairs_test`'s `TheCacheAheadOfTheSourceIsSeen` (the cache's disk at the end with the source's at the start must be reported); `disk_history_test` (a write of the trace without its log entry, an entry without its write, and an order that the log leaves open are refused) |
 | the ACE checker can fail (11.2) | `fault_ace_test`'s `ACutLosesAChangeThatWasNotPersisted` (with no persistence point, the backing filesystem is seen to differ) and `fault_power_test`'s `TheComparisonSeesAChangeBehindDcfs` (a name, a mode, a link count; for contents `guest_test`'s `CompareTreesTest`) |
 | the fsstress/fsx test's checks (tree digests, fsx's A-OK line and disabled set, fsstress's successes and EIO) | `//test/qemu:stress_checks_test` (`guest/stress_checks.h` over trees differing in one byte, a mode, a name, a symlink target, an mtime, a ctime, an xattr or a file type, empty trees, and fsx and fsstress logs that are bad, short, empty, all-failed or EIO) |
-| the noisy run's knob takes effect (26.14e: sysctls, vCPUs, command-line word) | `//test/qemu:kernel_mode_test` (`guest/kernel_mode.h` over canned `/proc` trees: each mode rejects a guest of the other and every single departure), `//test/qemu:run_qemu_verdict_test` (`DCFS_NOISY` to `-smp` and `dcfs_noisy=1`), and the pair `quiet_kernel_test` / `noisy_kernel_test`, each failing under the other mode (the noisy job runs the second first) |
+| the noisy run's knob takes effect (26.14e: sysctls, vCPUs, command-line word) | `@bedrock//test/qemu:kernel_mode_test` (`guest/kernel_mode.h` over canned `/proc` trees: each mode rejects a guest of the other and every single departure), `@bedrock//test/qemu:run_qemu_verdict_test` (`DCFS_NOISY` to `-smp` and `dcfs_noisy=1`), and the pair `quiet_kernel_test` / `noisy_kernel_test`, each failing under the other mode (the noisy job runs the second first) |
 | the oracle of handles (26.14e: same object or ESTALE, never something gone) | `//test/qemu:held_handles_test` (another object, another type, a ghost, a new object with the old inode number, ENOENT and EIO are each rejected; ESTALE passes) and `fault_ace_mixed_test`'s `AHandleOfAFileThatIsGoneIsSeen` (a file removed behind the running daemon) |
 | the noisy job's summary lists failed and flaky tests (26.14e) | `//tools:noisy_report_test` (canned build events: failures, flakes and timeouts listed, a clean run said clean, a damaged file an error, only findings' logs copied) |
 | shipped dependency golden (26.9) | `//tools:shipped_deps_test` (the real comparison over a golden with a line removed) |
@@ -1244,18 +1242,17 @@ gate is disabled.
 | commit subjects on the CI push range (26.13) | `//tools:commit_subjects_test` (canned subject lists through the real `//tools:commit_subjects`) |
 | syscall-trace goldens and budgets (26.3, 26.4: the reducer, the golden comparison, the budget comparison) | `//test/qemu:daemon_calls_test` (`guest/daemon_calls.h` over canned strace output, an interruption point's `poll` of `/dev/fuse` included, and counts above, at and without a budget) |
 | runtime invariant checks (26.2: each invariant the checker enforces) | `//dcfs:dir_cache_fs_test`'s `DirCacheFSDeathTest.*` (each breaks one invariant on purpose and expects the abort naming it) and `InvariantChecksReportAsAStatus` |
-| run-qemu.sh invariant-violation verdict (26.2) | `//test/qemu:run_qemu_verdict_test` (a canned `DCFS-INVARIANT-VIOLATION` line fails the run; the words mid-line do not) |
+| run_qemu invariant-violation verdict (26.2) | `@bedrock//test/qemu:run_qemu_verdict_test` (a canned `DCFS-INVARIANT-VIOLATION` line fails the run; the words mid-line do not) |
 | fast and presubmit tiers boot the checking build (26.2) | `//test/qemu:invariant_checks_on_test` (a small test whose daemon must say `invariant checks: on`) |
 | interruption points (Phase 22: an interrupted listing replies what it has at its next interruption point, and no request `EINTR`) | `//dcfs:dir_cache_fs_test`'s cancellation tests (a fake interruption source, and a forged `FUSE_INTERRUPT` read by the real `SessionLoop`) and `//test/qemu:cancel_test`; without the interruption points the harness tests fail, and `cancel_test`'s interrupted listing took 12.1 s after the signal (the population's 13.6-19.5 s in `cancel_inventory_test`) |
 | fault sweep: every backing call site a short workload reaches, failed once (26.6) | `//dcfs:dir_cache_fs_fault_sites_test`'s `FaultSitesTest.SweepReportsABrokenInvariant` (an iteration that breaks an invariant is reported, naming the site it failed) |
 | slopes: every operation class's steps, transactions, WAL fsyncs and backing syscalls at N = 100 and 1000 bounded by a * N + b (26.4b) | `//dcfs:dir_cache_fs_slope_test`'s `SlopeTest.AnExtraCostPerOperationIsCaught` (two more statement steps per create exceed the bound) |
-| the guest's cost accounting (26.17: the CPU of the cgroup the daemon is started in, read in microseconds, and `cost_exec.sh`, which joins it before the exec) | `//test/qemu:cost_report_test` (the real functions of `guest/init` over canned cgroup files: a missing cgroup is an error, not 0; the command runs with its arguments intact and its own pid in `cgroup.procs`; not at all if the cgroup cannot be joined; `lib.sh`'s reader is `init`'s) |
-| the load-starvation flag (26.17: the host's CPU pressure over the run's wall time, 20%) | `//test/qemu:run_qemu_cost_test` (a fake clock and a pressure file moved by the fake qemu: 30% and 20% flag a run in the time line and the verdict, 19% does not, a failing run and one without a MEM line carry it, a host without the file has none and says so) and `//test/qemu:run_qemu_verdict_test` (the first boot of a power cut carries it) |
+| the guest's cost accounting (26.17: the CPU of the cgroup the daemon is started in, read in microseconds, and `cost_exec`, which joins it before the exec) | `@bedrock//test/qemu:cost_cpu_stat_test` and `@bedrock//test/qemu:cost_exec_test` (a missing cgroup is an error, not 0; the command runs with its arguments intact and its own pid in `cgroup.procs`; not at all if the cgroup cannot be joined) |
+| the load-starvation flag (26.17: the host's CPU pressure over the run's wall time, 20%) | `@bedrock//test/qemu:run_qemu_cost_test` (a fake clock and a pressure file moved by the fake qemu: 30% and 20% flag a run in the time line and the verdict, 19% does not, a failing run and one without a MEM line carry it, a host without the file has none and says so) and `@bedrock//test/qemu:run_qemu_verdict_test` (the first boot of a power cut carries it) |
 | the xfstests cost lines (26.17: the daemon's CPU and the disks' I/O per test; the comparison with the native run) | `//test/qemu:xfstests_costs_test` (canned dcfs and native logs: the numbers of a line, the order, extra time and how much of it is CPU, a test native did not run, a log from before the lines refused; the command line); `//test/qemu:dcfs_xfstests_plan_test` has the line that the guest prints; the guest's program itself is run by the `xfstests` job, and by `xfstests_dev_test_<fstype>` (`manual`) |
-| the disks' I/O is counted (26.17: `cost_disk_counts` and `cost_cgroup_io`, which no budget could notice failing, since a count below its budget passes) | `//test/qemu:boot_test` and `//test/qemu:ram_disks_test` (`cost_selfcheck`: a direct write of 1 MiB must show in the counters of a virtio disk, a SCSI disk (`boot_test`'s) and a RAM disk and in the cgroup's `io.stat`; with the disks' glob pointing at nothing both fail, saying `disks reads=0 writes=0 ...`), `//test/qemu:cost_report_test` (the sums, the difference of two readings and the cgroup's counts over canned files, other devices left out) and `//test/qemu:run_qemu_cost_test` (a COST line whose disk counts are `reads=?` fails) |
-| CPU time and the disks' and the daemon's counts are reports, never a verdict | `//test/qemu:run_qemu_cost_test` (fake qemu and canned serial logs through the real `run-qemu.sh`: a large CPU count passes without a load-starved mark; the CPU line `dcfs CPU ... (reported, not held)` is printed on noisy, TCG, ASan, UBSan, coverage and load-starved runs; the disks' and the daemon's counts are printed as reports and fail nothing) |
+| the disks' I/O is counted (26.17: `cost_disk_counts` and `cost_cgroup_io`, which no budget could notice failing, since a count below its budget passes) | `//test/qemu:boot_test` and `@bedrock//test/qemu:ram_disks_test` (`cost_selfcheck`: a direct write of 1 MiB must show in the counters of a virtio disk, a SCSI disk (`boot_test`'s) and a RAM disk and in the cgroup's `io.stat`; with the disks' glob pointing at nothing both fail, saying `disks reads=0 writes=0 ...`), `@bedrock//test/qemu:cost_line_test` (the sums, the difference of two readings and the cgroup's counts over canned files, other devices left out) and `@bedrock//test/qemu:run_qemu_cost_test` (a COST line whose disk counts are `reads=?` fails) |
+| CPU time and the disks' and the daemon's counts are reports, never a verdict | `@bedrock//test/qemu:run_qemu_cost_test` (fake qemu and canned serial logs through the real `run_qemu`: a large CPU count passes without a load-starved mark; the CPU line `dcfs CPU ... (reported, not held)` is printed on noisy, TCG, ASan, UBSan, coverage and load-starved runs; the disks' and the daemon's counts are printed as reports and fail nothing) |
 | the TLA+ model passes its mechanical checks (12.27a: every constant a configuration needs assigned, every action's frame complete, no orphaned property, no undefined name; what the checks cannot read is a finding) | `//formal/spec_check:spec_check_test` (the real checks over committed known-bad modules, one per failure, with the exact file, line and name each must report, the 22.5 case (a constant of an extended module) included, and known-good ones; a module SANY rejects, a configuration TLC rejects and a recursive action fail closed) |
-| `quiesce_daemon` (guest helper, not a gate of its own) | a helper whose gate, `quiesce_daemon`'s wait, is exercised by `//test/qemu:release_leak_test` and the `written-forgotten` check of idle (`guest/idle.sh`): both fail if the daemon is not quiesced |
 
 A gate without a self-check is a review finding: the review checklist asks
 whether every gate in the tree has a self-check, and if not, why not.
@@ -1267,11 +1264,10 @@ switches its table live (`dmsetup suspend --nolockfs`, `load`, `resume`):
 healthy (a linear table), failed writes, dropped writes, failed reads and both
 (dm-flakey with its `error_writes`, `drop_writes` and `error_reads`
 features and an up interval of 0, so every I/O is in a down interval) and
-dead (dm-error). Mount its `Path()`, not the disk. `guest/fault_lib.sh` is the
-same for `guest/ram_disks.sh`. A test declares `modules = ["dm_flakey"]`
+dead (dm-error). Mount its `Path()`, not the disk. A test declares `modules = ["dm_flakey"]`
 (dm-error is in dm-mod). `dmsetup` is Debian's `dmsetup` package
 (`//test/env:dmsetup_root`: `usr/sbin/dmsetup` and `libdevmapper`, installed
-by `mkinitramfs.sh` at their Debian paths), in every e2e initramfs but the
+by `make_guest_image` at their Debian paths), in every e2e initramfs but the
 traced one.
 
 An error shows up later than the table switch, because a filesystem's writes
@@ -1377,7 +1373,7 @@ harness fails a boot on a WARNING. `fault_recover_test_btrfs` therefore keeps an
 `O_PATH` descriptor of every inode of its tree, and its failures meet metadata,
 never an inode read, so the ESTALE path is not exercised there.
 `fault_recover_btrfs_unpinned_test` is the same test without the descriptors,
-with `kernel_failure = "expected"` (`run-qemu.sh` tolerates exactly that
+with `kernel_failure = "expected"` (`run_qemu` tolerates exactly that
 warning, and only if the guest reports it as `would FAIL (kernel: ...`, which
 the test does when the log has it). It meets the ESTALE replies; whether the
 warning comes too depends on what btrfs has written back
@@ -1400,7 +1396,7 @@ Step 11.2 added three things:
   failed xfs answers every access with EIO and a failed btrfs lists nothing, so
   `fault_write_test` requires that dcfs's listing equal the backing
   filesystem's own and never show the failed create.
-- **Real power cuts** (`fault_power_kill_test`, `run-qemu.sh --power-cut`). The
+- **Real power cuts** (`fault_power_kill_test`, `run_qemu --power-cut`). The
   same tests as `fault_power_test`, with the cut a real one: for each test two
   boots over the same disk images, the first until
   the guest prints `DCFS-POWER-CUT-NOW`, at which the host kills QEMU (SIGKILL:
@@ -1490,13 +1486,13 @@ The tests above get their failure semantics from device-mapper and
 `fsfreeze`, not from the host's disk, which only adds its latency (and its
 load: another process's fsyncs). `qemu_test(..., ram_disks = True)` backs the
 test's `disks` with the guest's RAM instead of image files:
-`run-qemu.sh --ram-disks <fstools.cpio.gz>` makes no image, attaches no
+`run_qemu --ram-disks <fstools.cpio.gz>` makes no image, attaches no
 drive and passes `dcfs_ramdisks=vdb:ext4:335544320,vdc:ext4:67108864` on the
-kernel command line (sizes in bytes: `run-qemu.sh` is the one place a "320M"
+kernel command line (sizes in bytes: `run_qemu` is the one place a "320M"
 is read); the archive (`fstools_archive.h`: mke2fs, mkfs.xfs,
 mkfs.btrfs, their loader and libraries, the checked-in `mke2fs.conf`;
 2 MB) is appended to the initramfs. `guest/init` then makes each disk
-(`guest/ramdisk_lib.sh`) before the script starts: a sparse file in a tmpfs
+(`guest/init_ram_disks.h`) before the test starts: a sparse file in a tmpfs
 that can hold no more than the disks together, the filesystem made on that
 file (not on the device: as the host makes an image, by the same tools and
 options, so mke2fs sees a file whose discard reads as zeros, marks every
@@ -1504,10 +1500,8 @@ inode table zeroed, and the kernel starts no `ext4lazyinit` writer at each
 mount), a loop device over it (our kernel has no `brd`) that says
 it is rotational as a virtio disk does (btrfs and ext4 choose by it), and
 `/dev/vdb` as a second node for the loop device, so a script names its disks
-as before. Scripts read a disk's size with `device_sectors` and its counters
-with `sectors_read` (`guest/lib.sh`), which go by the node's major and minor
-number, not `/sys/class/block/vdb`, which is `loopN`; `sectors_read` stops the
-script if the device has no counters. The loop device exists when `losetup`
+as before. The size of a disk and its counters are found by the node's major and
+minor number, not at `/sys/class/block/vdb`, which is `loopN`. The loop device exists when `losetup`
 returns, so nothing waits. The log, replay and copy-on-write devices of
 `sqlite_durability_test` and `power_cut_pairs_test` are loop devices too, which
 the tests make themselves (`guest/loop_disk.h`); their data disks stay on the
@@ -1665,13 +1659,13 @@ run, never budgeted and never used for a verdict
 request budgets are counts and stay held; the guests' I/O counts are reports;
 wall time is left as the hang guard, and a run that lost a large share of its
 wall time to other guests says so. `run_qemu_cost_test` exercises these
-verdicts through `run-qemu.sh`.
+verdicts through `run_qemu`.
 
 **Re-measuring.** A target's budget lines (CPU and I/O alike) are re-measured
 together or not at all, with one run count stated in the header of the section
 that holds them (russ, 2026-10-17: "Agreed"): a file whose lines were measured
 on different days, or over different numbers of runs, has budgets that are not
-comparable with each other. The wall-clock allowance that `run-qemu.sh` derives
+comparable with each other. The wall-clock allowance that `run_qemu` derives
 from them is a hang guard and stays one until the tests that need it are
 replaced by tests that do not depend on load (russ, 2026-10-17: "Keep it until
 we replace with non-load-sensitive tests.").
@@ -1679,18 +1673,16 @@ we replace with non-load-sensitive tests.").
 ### CPU time of dcfs
 
 `guest/init` makes a cgroup (`/sys/fs/cgroup/dcfs`, cgroup v2) before the test
-starts, and `start_daemon` (`guest/lib.sh`) starts the daemon with
-`$COST_EXEC` (`/tests/cost_exec.sh`, which `init` writes: it puts its own pid in
-`cgroup.procs` and `exec`s the command, so `$!` is still the daemon's pid). A
-unit test's binary is started the same way. The kernel adds every thread of every
+starts, and starts the test's program with `cost_exec`, which puts its own pid
+in `cgroup.procs` and becomes the command, so the daemon that the test starts is
+in the cgroup too. The kernel adds every thread of every
 process in a cgroup to its `cpu.stat`, exited ones too, so the total survives a
 daemon that was killed, unmounted and started again, which `/proc/<pid>/stat`
 (gone with the process, in 10 ms ticks) could not give. `usage_usec` is exact:
 `init` prints it at the end as `COST cpu_us=N` beside the `MEM` line, and
-`run-qemu.sh` prints it (`run-qemu.sh: cost: dcfs CPU 0.136 s (reported, not
-held)`) without comparing it with a bound. A test whose daemon is not
-started by `start_daemon`, or that a guest
-under systemd runs, counts 0.
+`run_qemu` prints it (`run-qemu.sh: cost: dcfs CPU 0.136 s (reported, not
+held)`) without comparing it with a bound. A test that a guest
+under systemd runs counts 0.
 
 xfstests puts its daemons in the same cgroup (the guest makes
 `mount.fuse.dcfs` a program, `guest/xfstests_mount_wrapper.cc`, that joins it,
@@ -1778,7 +1770,7 @@ instructions instead; it is not built.
 
 The same `COST` line carries the I/O of the test's disks, summed over the virtio
 disks (the coverage disk apart) and the loop devices that are the RAM disks
-(`guest/cost_lib.sh`): `reads` and `writes` (the requests issued: completed plus
+(`cost_report`): `reads` and `writes` (the requests issued: completed plus
 merged into another request, see "Reads and writes count requests issued"
 below), `sectors_read`, `sectors_written` and `flushes` (the flush requests,
 FLUSH/FUA: what an `fsync` costs the device) from `/sys/block/<disk>/stat`,
@@ -1807,7 +1799,7 @@ The guests' cost lines are reports, and no verdict reads them (russ,
 report-only": "I agree with your recommendation. Gate on the daemon's own
 counts."; then, 2026-12-14, to "per-request costs stay the gate; guest totals
 report-only, with the counter and quiescence fixes": "Your recommendation").
-`run-qemu.sh` prints them: the disks' counts (`reads`, `writes`,
+`run_qemu` prints them: the disks' counts (`reads`, `writes`,
 `sectors_read`, `sectors_written`, `flushes`, and what the cgroup's bios
 caused, `dcfs_reads`, `dcfs_writes`, `dcfs_read_bytes`, `dcfs_write_bytes`)
 beside the CPU time, and the daemon's own counts: the checked daemon's cost
@@ -1815,8 +1807,8 @@ counters (`dcfs/testonly/cost_counter.h`: `daemon_steps`,
 `daemon_transactions`, `daemon_durable_transactions`,
 `daemon_cache_durable_points`, `daemon_backing_calls` and
 `daemon_requests_<OPCODE>`, summed over the daemons the guest started, one
-counters file each in `/tmp/cost-counters`, which `start_daemon` and
-`DaemonMount::Spawn` make), on the guest's `COST-DAEMON` lines. FORGET and
+counters file each in `/tmp/cost-counters`, which
+`DaemonMount::Spawn` makes), on the guest's `COST-DAEMON` lines. FORGET and
 BATCH_FORGET are not counted: the kernel chooses how it groups them (6 or 8
 in identical runs).
 
@@ -1881,13 +1873,14 @@ print (`stress_test.cc`, `bench_test.cc`) decide nothing.
 
 ### Load starvation
 
-`run-qemu.sh` asks `$DCFS_PRESSURE_PROBE` (`test/qemu/pressure_probe.cc`) for
-the host's pressure before QEMU starts and after it ends: the CPU pressure
-(`some` in `/proc/pressure/cpu`, the microseconds in which at least one task of
-the host was runnable and had no CPU; a container's cgroup has a `cpu.pressure`
-of its own, named by `$DCFS_PRESSURE_FILE`) and the IO pressure (`some` in
-`/proc/pressure/io`, or the file `$DCFS_IO_PRESSURE_FILE` names). It prints the
-CPU pressure beside the wall time:
+`run_qemu` asks `$DCFS_PRESSURE_PROBE`
+(`@bedrock//test/qemu:pressure_probe.cc`) for the host's pressure before QEMU
+starts and after it ends: the CPU pressure (`some` in `/proc/pressure/cpu`, the
+microseconds in which at least one task of the host was runnable and had no CPU;
+a container's cgroup has a `cpu.pressure` of its own, named by
+`$DCFS_PRESSURE_FILE`) and the IO pressure (`some` in `/proc/pressure/io`, or
+the file `$DCFS_IO_PRESSURE_FILE` names). It prints the CPU pressure beside the
+wall time:
 
     run-qemu.sh: time: guest wall 52.7 s, host CPU 35.8 s (user 35.1, system 0.6), host CPU pressure 20.8 s (39% of the wall)
     run-qemu.sh: load-starved: the host had a task waiting for a CPU for 20% or more of this run's wall time (...)
@@ -1963,14 +1956,14 @@ Every `dcfs/BUILD.bazel` test target is one of these. It builds:
   "Sanitizers" below), and the resulting initramfs carries its shared
   libraries and loader, copied from the pinned toolchain's glibc sysroot
   (`@dcfs_llvm//sysroot`, step 7.1b), not the host's.
-- `foo_test.cpio.gz`: a per-test initramfs (`scripts/mkinitramfs.sh
+- `foo_test.cpio.gz`: a per-test initramfs (`make_guest_image
   --unit`) with busybox, `guest/init`, the test binary at `/test/run`, any
   `data =` files under `/test/data/` (`TEST_SRCDIR`), and a `/test/args`
   file holding `args =` (space-joined; `guest/init` word-splits it running
   `/test/run $(cat /test/args)`).
 - `foo_test`: a `host_sh_test` (`host_sh.bzl`: the script runs under the
   declared dash, on the declared tools alone) running
-  `scripts/run-qemu.sh --unit` (**not**
+  `run_qemu --unit` (**not**
   `exclusive`: unit-test VMs are cheap enough to run in parallel with each
   other). It passes iff the
   serial log's last `DCFS-TEST-EXIT=` line is `=0`; the log is copied to
@@ -1989,7 +1982,7 @@ trees is a `qemu_cc_test` in `test/qemu/guest/` with `dcfs = True` (the
 dcfs binary, the checking build for the small and medium tiers, lands at
 `/test/data/dcfs`) and a `disks` entry for the backing filesystem. It links
 `//test/qemu:dcfs_mount`, whose `StartDcfsMount` starts dcfs, and
-`//test/qemu:guest`, whose `guest.h` has what the tests of any file system
+`@bedrock//test/qemu:guest`, whose `guest.h` has what the tests of any file system
 use: `DaemonMount` (`Start`, `Unmount`, `Crash`, `Log`), `InChild` (a function
 as a uid, gid and groups, in a forked child), `Snapshot`, `CompareTrees`,
 `ExpectSameAsBacking`; `dcfs/testonly` has `ListDirectory`, `ListTree` and
@@ -2056,7 +2049,7 @@ A microvm has only four usable virtio-mmio devices: the fifth takes
 interrupt 8, which the RTC holds (`rtc=on` is deliberate), and its probe
 fails with `genirq: Flags mismatch irq 8` (see "At most four virtio disks"
 above). A test that needs more disks names its backing disks `sd<letter>`
-instead of `vd<letter>` (`("sda", "ext4", "128M")`): `run-qemu.sh` attaches
+instead of `vd<letter>` (`("sda", "ext4", "128M")`): `run_qemu` attaches
 all of them behind one `virtio-scsi-device`, a LUN each (the letter: `a` is
 0), so the controller is the only slot they take. The guest finds a disk as
 `/dev/dcfs-scsi/sd<letter>` (`guest/init` links it after the modules are
@@ -2080,13 +2073,14 @@ tools/bazel test --config=asan //dcfs:sqlite_test //dcfs:metadata_cache_test //d
 ```
 
 works the same way: `tools/build_settings:asan_build`/`tools/build_settings:ubsan_build`
-(`config_setting`s matched on `--@bedrock//tools/build_settings:sanitizer=asan`/`ubsan`, set
-by `.bazelrc`'s `build:asan`/`build:ubsan`) tell `qemu_cc_test` to skip the
-`fully_static_link` feature, and `mkinitramfs.sh` to copy the dynamically
-linked test binary's shared-library closure (and ELF interpreter) into the
-initramfs instead, from the toolchain's glibc sysroot (`DCFS_SYSROOT` and
-`DCFS_READELF`, set by the genrules through `guest_libs.bzl`). ASan needs `ptrace` to symbolize leak reports, which the
-guest doesn't have configured; `guest/init` sets
+(`config_setting`s matched on
+`--@bedrock//tools/build_settings:sanitizer=asan`/`ubsan`, set by `.bazelrc`'s
+`build:asan`/`build:ubsan`) tell `qemu_cc_test` to skip the `fully_static_link`
+feature, and `make_guest_image` to copy the dynamically linked test binary's
+shared-library closure (and ELF interpreter) into the initramfs instead, from
+the toolchain's glibc sysroot (`DCFS_SYSROOT` and `DCFS_READELF`, set by the
+genrules through `guest_libs.bzl`). ASan needs `ptrace` to symbolize leak
+reports, which the guest doesn't have configured; `guest/init` sets
 `ASAN_OPTIONS=detect_leaks=0:handle_sigill=1` (only if unset) so that limitation
 doesn't fail every ASan build. `handle_sigill=1`, in each sanitizer's options:
 the three sanitizer builds define
@@ -2227,23 +2221,23 @@ shard fails unless exactly the checks listed for its files fail, of exactly the
 number that `guest/pjdfstest.checks` says.
 
 **Step 5.2: ext4, xfs and btrfs.** `passthrough_test`, `setattr_test`,
-`handles_test`, `create_test`, `rename_test`, `write_test`, `crash_test`,
-`power_test`, `credentials_test`, `removed_test` and `pjdfstest_test` are each
-generated three times -- `<name>_ext4`, `<name>_xfs`, `<name>_btrfs` -- by
-`qemu_test_matrix` (`qemu_test.bzl`), which varies only the first (`vdb`) disk's
-filesystem across the three calls to plain `qemu_test` it makes; every command
-above still works unchanged (`<name>` is a plain `alias` to `<name>_ext4`), and
-`tools/bazel test //...` runs all three variants of each. No guest script is
-duplicated: `guest/lib.sh`'s `backing_fstype` detects which filesystem `vdb`
-actually is (from the `statfs(2)` magic number -- `stat -f -c %T` is useless for
-this, since it prints "ext2/ext3" for ext4's magic regardless of actual ext2/3/4
-version), and the few scripts that have a genuine filesystem-specific branch use
-it. See README.md's "tested on" line and docs/conformance.md for what step 5.2
-found: one real dcfs bug (btrfs does not support `FS_IOC_GETFSUUID` at all;
-fixed with a `BTRFS_IOC_FS_INFO` fallback) and otherwise no behavioral
-differences across the three filesystems -- generation handling,
-ACL-equivalent-to-mode suppression, and `security.capability` stripping are all
-generic VFS behavior, identical on ext4, xfs and btrfs.
+`handles_test`, `create_test`, `rename_test`, `write_test`,
+`crash_test`, `power_test`, `credentials_test`, `removed_test` and
+`pjdfstest_test` are each generated three times -- `<name>_ext4`,
+`<name>_xfs`, `<name>_btrfs` -- by `qemu_test_matrix` (`qemu_test.bzl`),
+which varies only the first (`vdb`) disk's filesystem across the three
+calls to plain `qemu_test` it makes; every command above still works
+unchanged (`<name>` is a plain `alias` to `<name>_ext4`), and
+`tools/bazel test //...` runs all three variants of each. No test is
+duplicated: a test that has a genuine filesystem-specific branch reads the type
+of the filesystem from `statfs(2)`. See README.md's "tested on" line
+and docs/conformance.md
+for what step 5.2 found: one real dcfs bug (btrfs does not support
+`FS_IOC_GETFSUUID` at all; fixed with a `BTRFS_IOC_FS_INFO` fallback) and
+otherwise no behavioral differences across the three filesystems --
+generation handling, ACL-equivalent-to-mode suppression, and
+`security.capability` stripping are all generic VFS behavior, identical on
+ext4, xfs and btrfs.
 
 - `boot_test` (`guest/boot_test.cc`): the guest's busybox is the pinned one, a
   small test disk has a real one's 4 KiB blocks, `cost_report` counts a direct
@@ -2313,11 +2307,8 @@ generic VFS behavior, identical on ext4, xfs and btrfs.
   of a file whose inode number was given to another behind dcfs's back, or
   from before the cache was wiped is `ESTALE`.
 
-  A check that fails for a reason
-  outside dcfs (a kernel gap) is kept and disabled googletest-style:
-  `disabled` (`guest/lib.sh`) reports it as `TEST DISABLED_<name>
-  DISABLED (<reason>)` and its would-be verdict ("would PASS"/"would
-  FAIL") on the next line, never failing the run.
+  A check that fails for a reason outside dcfs (a kernel gap) is kept and
+  disabled, by googletest's `DISABLED_` name.
 - `casefold_tune_oops_test` (`guest/casefold_tune_oops_test.cc`): the
   reproducer of a Linux bug (6.18 to 7.3-rc), run from
   `tools/kernel_bugs/ext4_casefold_tune`: `EXT4_IOC_SET_TUNE_SB_PARAM`
@@ -2426,72 +2417,23 @@ generic VFS behavior, identical on ext4, xfs and btrfs.
 The serial console log lands at
 `bazel-testlogs/test/qemu/boot_test/test.outputs/serial.log` (Bazel's
 `TEST_UNDECLARED_OUTPUTS_DIR`), or in the test's `TEST_TMPDIR` if that
-variable isn't set (e.g. running `scripts/run-qemu.sh` by hand).
+variable isn't set (e.g. running `run_qemu` by hand).
 
-### Adding a new e2e test
+### Adding a new test
 
-Add a `guest/<name>.sh` script and wire it up in `test/qemu/BUILD.bazel`.
-The test's guest gets that script, and the scripts it names (`. lib.sh`, or
-any other mention of a script's file name that is not in a comment), as an
-archive of its own appended to the image (`scripts_cpio` in `qemu_test.bzl`).
-The action that builds it reads every guest script and works out the closure
-itself, so there is no list to keep; Bazel keys the test on the archive, so a
-change to a script reruns only the tests that use it (row F1479). The list of
-what the archive holds is `scripts_<name>.list` beside it. A script that
-needs a file the archive lacks (a name made up at run time) stops at the `.`
-with sh's "can't open"; `//test/qemu:missing_source_test` pins that, and
-`//tools:guest_script_closure_test` names the scripts a test's list lacks. A
-test is either a single-filesystem test:
-
-```
-qemu_test(
-    name = "<name>_test",
-    guest_script = "guest/<name>.sh",
-    disks = [("vdb", "ext4", "256M")],
-)
-```
-
-(plus `mem=`/`asan_mem=` if its `MEM` line, in the serial log, says it needs
-more than the default 256/384 MiB; see "Guest memory")
-
-or, if the test exercises backing-filesystem-dependent behavior worth
-checking on ext4, xfs and btrfs (step 5.2), as three:
-
-```
-qemu_test_matrix(
-    name = "<name>_test",
-    guest_script = "guest/<name>.sh",
-    disks = [("vdb", "ext4", "256M")],  # the fstype here is only a
-                                         # placeholder; qemu_test_matrix
-                                         # overrides it per generated
-                                         # variant. Use >=320M if any disk
-                                         # here might become xfs: mkfs.xfs
-                                         # refuses anything under 300MB.
-)
-```
+A new test is a C++ program: `qemu_cc_test` (above). `qemu_test` is for a test
+whose program is in an image with a userland of its own, the systemd image or a
+Debian root file system: `guest_binary` is its path there, which the image's
+rule lays in. `guest/init` starts it, through a systemd unit in the first case
+and in a `chroot` in the second, and reports `ALL-TESTS-PASSED` or
+`TEST-FAILED` from its exit status.
 
 An ext4 disk tuple may carry mke2fs options as a fourth element, e.g.
 `("vdb", "ext4", "320M", "-O casefold -E encoding=utf8")` (`copy_test`: a
-filesystem on which `chattr +F` works); `qemu_test_matrix` keeps them for the
-ext4 variant only. Make such features at mkfs time: switching casefold on
-under a mounted ext4 (`EXT4_IOC_SET_TUNE_SB_PARAM`) leaves the kernel without
-the encoding, and the next readdir of a casefolded directory oopses.
-
-which generates `<name>_test_ext4`/`_xfs`/`_btrfs` plus a plain
-`<name>_test` alias to the ext4 variant -- see `guest/lib.sh`'s
-`backing_fstype` for how a script detects which filesystem it is actually
-running against, needed only if the test has a genuine filesystem-specific
-branch (most don't: see the "Step 5.2" paragraph above).
-
-`guest/init` runs the script named by the `dcfs_test=` kernel command-line
-parameter (the macro fills this in from `guest_script`'s basename) via
-`sh`, then reports `ALL-TESTS-PASSED` or `TEST-FAILED` based on its exit
-status. A test with an image may give `guest_binary = "/abs/path"` in place
-of `guest_script`: a program its `systemd_image` or `rootfs` holds (a derived
-image lays it in); the path is the `dcfs_test=` word, `guest/init` does not
-look for it in `/tests`, and `guest/systemd_run.sh`, or `guest/init` in the
-`rootfs`, runs it in place of `sh /tests/<name>`.
-That test has no guest script, so no script closure.
+filesystem on which `chattr +F` works). Make such features at mkfs time:
+switching casefold on under a mounted ext4 (`EXT4_IOC_SET_TUNE_SB_PARAM`)
+leaves the kernel without the encoding, and the next readdir of a casefolded
+directory oopses.
 
 ## The systemd guest (step 15.6)
 
@@ -2507,7 +2449,7 @@ it).
 
 How it boots, in `qemu_test(systemd_image = ..., boots = 2)`:
 
-1. `run-qemu.sh --systemd-image IMAGE --qemu-img QEMU_IMG` makes a qcow2
+1. `run_qemu --systemd-image IMAGE --qemu-img QEMU_IMG` makes a qcow2
    overlay on the pinned image (the image itself is never written) and
    attaches it as the next virtio-blk disk after the test's `vd` disks
    (`vda` for the SCSI disks of `mount_dcfs_systemd_test`, which are not
@@ -2517,7 +2459,7 @@ How it boots, in `qemu_test(systemd_image = ..., boots = 2)`:
    partition) is on the command line.
 2. `guest/init` mounts that partition, installs dcfs, `testutil`, `fhtest`
    and `/tests` in it (`install_dcfs_into`, the same function the NFS test's
-   chroot uses), runs `guest/systemd_install.sh` (the oneshot unit, the
+   chroot uses), installs the test there (`guest/init_systemd.h`: the oneshot unit, the
    masked getty templates and network services, an empty `/etc/fstab`), moves
    `/proc`, `/sys` and `/dev` over and `exec switch_root`s into systemd.
    It raises systemd's limit on mount events
@@ -2533,9 +2475,8 @@ How it boots, in `qemu_test(systemd_image = ..., boots = 2)`:
    So that line of fstab also has `x-systemd.after=network-online.target`,
    which systemd keeps.
 3. `dcfs-test.service` (after `multi-user.target`) runs
-   `guest/systemd_run.sh`: it starts the memory sampler again (the one
-   `guest/init` started lives in the old root; the program is the file
-   `mem_sampler` they share), runs the test's program,
+   `guest/init` again, under the name `guest_init`: it starts another memory
+   sampler (the first one lives in the old root), runs the test's program,
    prints the `MEM` line, the kernel's failures and `ALL-TESTS-PASSED` or
    `TEST-FAILED` on the serial console like every other guest, and runs
    `systemctl reboot`. The reboot stops the mount units and ends QEMU (no
@@ -2591,7 +2532,7 @@ disabled console login and the `nofail` boot, do not depend on the wrapper):
   and nothing mounted;
 - fstab: an ext4 by `UUID=` (`noatime` passed to its own mount) with a dcfs
   line over it, an xfs and a btrfs by `UUID=` each with a dcfs line (the
-  kernel mounts them; the image has no xfsprogs or btrfs-progs, `run-qemu.sh`
+  kernel mounts them; the image has no xfsprogs or btrfs-progs, `run_qemu`
   made the filesystems), a dcfs line nested under the first (`ro`), a
   dcfs line over a local directory with `_netdev` (an ordering test: network
   backings are not supported yet) and a `nofail` mount of a device that is
@@ -2666,7 +2607,7 @@ What the real `mount(8)` path showed that the busybox guest could not:
   `/sbin/fs/umount.fuse`: with only `umount.fuse.dcfs` installed it runs no
   helper, and the unmount-then-mount-at-once checks fail with `Cache database
   ... is in use` (exit 32), (measured 2026-10-09); the boot-1 checks link `umount.fuse` for that reason. dcfs's binary is installed under both names
-  (`install_dcfs_into`, `mkinitramfs.sh`; `umount.fuse` only in
+  (`install_dcfs_into`, `make_guest_image`; `umount.fuse` only in
   `/usr/local/bin`, linked into `/sbin` by the test); for a FUSE mount that is
   not dcfs's it runs `umount -i`, whose `-i` busybox's umount ignores.
 - `crashed_daemon_test` checks the helper's wait itself: it holds the flock of
@@ -2850,7 +2791,7 @@ tools/bazel build //third_party/debian:rootfs
 produces `bazel-bin/third_party/debian/rootfs-debian.ext4` (768 MiB
 nominal, ~245 MiB actual content -- `nfs_test`'s `rootfs =
 "//third_party/debian:rootfs"` attribute depends on this target directly;
-`run-qemu.sh` still copies it into each test's own `$TEST_TMPDIR`, same as
+`run_qemu` still copies it into each test's own `$TEST_TMPDIR`, same as
 before, so the guest can write to it freely without disturbing the cached
 original).
 
@@ -2858,7 +2799,7 @@ original).
 
 The initramfs boot stays the fast path for every other test. `qemu_test`
 takes an optional `rootfs = "//third_party/debian:rootfs"` attribute
-(`test/qemu/qemu_test.bzl`): when given, `run-qemu.sh` copies the built
+(`test/qemu/qemu_test.bzl`): when given, `run_qemu` copies the built
 image into the test's own tmpdir, attaches it as an extra virtio-blk disk
 at the next free `/dev/vd<letter>`, and passes `dcfs_rootfs=/dev/vd<letter>`
 on the kernel command line. `guest/init` mounts it on `/newroot`,
@@ -3359,22 +3300,11 @@ phase plan mentions does not fit the 1 GiB guest (the kernel's inode cache
 for it alone would not), so `--entries` defaults to 100000; the idle test
 has no NFS client (that needs the nfs_test Debian rootfs).
 
-## `run-qemu.sh` internals
+## `run_qemu` internals
 
-One script serves both kinds of test (see the usage comment at the top of
-`scripts/run-qemu.sh`):
-`--qemu <...> --qboot <...> --modules <archive> --unit <vmlinuz> <initramfs> [disk-spec...]`
-for `qemu_cc_test`, or
-`--qemu <...> --qboot <...> --modules <archive> <vmlinuz> <initramfs> <dcfs_test-name> [disk-spec...]`
-for `qemu_test`. `--qemu`/`--qboot` are mandatory in both modes (step 4.4; see
-"Firmware: qboot" above), and so are the mkfs tools for the scratch disks
-(`--mke2fs`, `--mke2fs-conf`, `--mkfs-xfs`, `--mkfs-btrfs`). The macros pass the
-rest from the test's attributes: `--scripts` (the one test's guest scripts),
-`--mem`, `--cpus`, `--expected-skips`, `--ram-disks`, `--rootfs`,
-`--systemd-image` with `--qemu-img`, `--boots`, `--power-cut`,
-`--expect-kernel-failure`, `--flight-check` and the `--cov-*` flags of a
-coverage run; `--kill-on`, `--keep-disks`, `--log-name` and `--cmdline` are the
-ones `--boots` and `--power-cut` use for their child runs. Each `disk-spec` is
+One program serves both kinds of test: `@bedrock//test/qemu:run_qemu` of bedrock, whose
+`test/qemu/README.md` has its options. The macros pass them from the test's
+attributes. Each `disk-spec` is
 `<device>:<fstype>:<size>[:<mke2fs options>]`, e.g. `vdb:ext4:256M` (options for
 ext4 only); disks are attached in `<letter>` order, with a small unformatted
 filler drive for any skipped letter, so the guest kernel enumerates the
@@ -3413,9 +3343,8 @@ of the guest's clock in seconds of wall time, and no QEMU run at all (russ,
 2026-12-13, "Drop it"). What `guest/idle_test.cc` does to wait on
 events: it reads the disk's counters only when `/proc/diskstats` shows no
 request in flight on it, in a loop that does not sleep (a sleeping guest jumps
-to its next timer without waiting for the host). `quiesce_daemon` does not
-count a daemon blocked in the kernel as quiet. The disk's name is the
-kernel's (`disk_kernel_name` in `guest/lib.sh`: vdb under virtio-blk, ubdb
+to its next timer without waiting for the host). The disk's name is the
+kernel's (`DiskMountedAt` in `guest/disk_requests.h`: vdb under virtio-blk, ubdb
 under UML). The weekly ASan and UBSan runs are of its UML target
 (`uml_sanitizers = True`: its guest is told the sanitizer, as a QEMU guest
 is). What is lost is that kernel's idle behaviour with virtio disks over ten
@@ -3525,7 +3454,7 @@ FS tree's root uuid at random and writes the FS tree's creation time (`-U` and
 `--device-uuid` set only the other two uuids; 4 of 4 formats differed). So
 xfs and btrfs images differ from one test run to the next, though not from one
 boot to the next. If a verdict ever depends on those bytes, build the images
-once as a Bazel artifact, or patch mkfs. `run-qemu.sh` pins each file system's
+once as a Bazel artifact, or patch mkfs. `run_qemu` pins each file system's
 UUID, and ext4's directory hash seed (`-U`, `-E hash_seed=`; xfs `-m uuid=`;
 btrfs `-U`), from the same derivation (`pressure_probe --mkfs`, seed `dcf5`,
 the whole device name: vdb and sdb differ; `seeded_uuid.h`), so the order of
@@ -3741,7 +3670,7 @@ MiB gave the same counts and bytes for every disk):
   kernel's. `dirty_pin_test_uml` reads them back, and its canned trees refuse
   a pin that is lost or set where none belongs.
 - Reclaim. Memory pressure scans pages when it likes and evicts what dcfs and
-  the tests read next: `require_no_reclaim` (`guest/lib.sh`; "Guest memory")
+  the tests read next: `NothingReclaimed` ("Guest memory")
   fails a measured target whose guest scanned any page, and the fix is its
   `mem=`. `cancel_inventory_test_uml` scanned 1022 pages at the default 256
   MiB and none at 384 (`cancel_test_uml` has 384).

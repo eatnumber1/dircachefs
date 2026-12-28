@@ -14,7 +14,8 @@ the date where there is one and a link to the section that holds its reasoning.
   2](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/test-first.md),
   [design](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/design/design-test-first.md)
 - Every test of dcfs runs in a QEMU guest as root; only checks that need neither
-  run on the host. [style 2](/docs/rules/style/tests-in-qemu.md)
+  run on the host. [style 2](/docs/rules/style/tests-in-qemu.md),
+  [design](/docs/rules/design/design-virtio-device-limit.md)
 - Fakes, not mocks; test-only code lives in `*_test.cc` or `testonly/`, and
   syscall fault injection uses link-time `--wrap` fakes. [style
   2](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/fakes-not-mocks.md)

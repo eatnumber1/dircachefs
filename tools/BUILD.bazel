@@ -1,10 +1,7 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
-load("@bedrock//tools:style_checks.bzl", "style_findings_here")
-load("@bedrock//tools:style_checks_test.bzl", "style_checks_test")
-load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
 load(
-    "//test/env:kernel.bzl",
+    "@bedrock//test/env:kernel.bzl",
     "CACHED_KERNELS",
     "DEFAULT_KERNEL",
     "KERNELS",
@@ -13,11 +10,14 @@ load(
     "kernel_names",
     "kernel_provides_label",
 )
+load("@bedrock//test/qemu:host_sh.bzl", "host_sh_test")
+load("@bedrock//test/qemu:unsanitized.bzl", "unsanitized")
+load("@bedrock//tools:style_checks.bzl", "style_findings_here")
+load("@bedrock//tools:style_checks_test.bzl", "style_checks_test")
+load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
 load("//test/qemu:host_only.bzl", "HOST_ONLY_CC_COMPATIBLE", "HOST_ONLY_COMPATIBLE")
-load("//test/qemu:host_sh.bzl", "host_sh_test")
 load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
 load("//test/qemu:qemu_cc_test.bzl", "qemu_cc_test")
-load("//test/qemu:unsanitized.bzl", "unsanitized")
 load("//test/qemu:wrapper_calls.bzl", "wrapped_qemu_cc_test")
 load("//tools:banned_symbols.bzl", "BANNED_SYMBOLS_COMPATIBLE")
 load("//tools:first_party_objects.bzl", "linked_objects", "unoptimized_binary")
@@ -1440,12 +1440,12 @@ cc_library(
         "//tools/style:__pkg__",
     ],
     deps = [
-        "//test/qemu:spawn",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@bedrock//bedrock:status",
+        "@bedrock//test/qemu:spawn",
     ],
 )
 
@@ -1586,8 +1586,8 @@ cc_test(
     size = "small",
     timeout = "short",
     srcs = ["ci_kernel_key_test.cc"],
-    data = ["//test/env:busybox"],
-    env = {"BUSYBOX": "$(rootpath //test/env:busybox)"},
+    data = ["@bedrock//test/env:busybox"],
+    env = {"BUSYBOX": "$(rootpath @bedrock//test/env:busybox)"},
     deps = [
         ":ci_kernel_key_lib",
         ":script_test",
@@ -2751,14 +2751,14 @@ cc_test(
     timeout = "short",
     srcs = ["mke2fs_conf_test.cc"],
     data = [
-        "//test/env:debugfs",
-        "//test/env:mke2fs",
         "//third_party/e2fsprogs:mke2fs.conf",
+        "@bedrock//test/env:debugfs",
+        "@bedrock//test/env:mke2fs",
     ],
     env = {
         "CONF": "$(rootpath //third_party/e2fsprogs:mke2fs.conf)",
-        "DEBUGFS": "$(rootpath //test/env:debugfs)",
-        "MKE2FS": "$(rootpath //test/env:mke2fs)",
+        "DEBUGFS": "$(rootpath @bedrock//test/env:debugfs)",
+        "MKE2FS": "$(rootpath @bedrock//test/env:mke2fs)",
     },
     deps = [
         ":script_test",
@@ -3395,7 +3395,6 @@ cc_binary(
     srcs = ["ci_profile_main.cc"],
     deps = [
         ":ci_profile_lib",
-        "//test/qemu:gzip_unpacked_size_lib",
         "@absl//absl/base:nullability",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
@@ -3403,6 +3402,7 @@ cc_binary(
         "@absl//absl/strings:str_format",
         "@bedrock//bedrock:span_of",
         "@bedrock//bedrock/testonly:files",
+        "@bedrock//test/qemu:gzip_unpacked_size_lib",
     ],
 )
 
@@ -4463,43 +4463,20 @@ genquery(
     scope = TEST_ROOTS,
 )
 
-# The sh_tests of the tree (host_sh_test, test/qemu/host_sh.bzl, is a rule of
-# its own, not an sh_test; the qemu_test and qemu_cc_test macros make it too, so
-# that run-qemu.sh runs under the declared sh, never by its shebang), for
-# host_sh_structure_test.
+# What the tests have of shell, for shell_in_tests_test: the tests that are
+# scripts, and the shell files of this repository that a test reaches
+# (--noimplicit_deps keeps the toolchains out).
 genquery(
-    name = "untagged_sh_tests",
-    expression = "kind('^sh_test rule', tests(set(%s)))" % (
-        " ".join(TEST_ROOTS)
-    ),
+    name = "shell_rules",
+    expression = "kind('^sh_test rule', tests(set(%s)))" % " ".join(TEST_ROOTS),
     opts = ["--output=label"],
     scope = TEST_ROOTS,
 )
 
 genquery(
-    name = "host_sh_scripts",
-    expression = ("labels(srcs, " +
-                  "attr(tags, 'dcfs-host-sh', tests(set(%s))))") % (
-        " ".join(TEST_ROOTS)
-    ),
-    opts = [
-        "--noimplicit_deps",
-        "--output=label",
-    ],
-    scope = TEST_ROOTS,
-)
-
-# Every .sh file of the repository in the srcs or data closure of a
-# host_sh_test, its own or a dependency's (--noimplicit_deps keeps the
-# toolchains out), for host_sh_structure_test: each is read by
-# host_script_commands_test or runs only in a guest (row F1569). Files of other
-# repositories are not ours to read.
-genquery(
-    name = "host_sh_closure",
+    name = "shell_files",
     expression = ("filter('^//', filter('\\.sh$', kind('source file', " +
-                  "deps(attr(tags, 'dcfs-host-sh', tests(set(%s)))))))") % (
-        " ".join(TEST_ROOTS)
-    ),
+                  "deps(tests(set(%s))))))") % " ".join(TEST_ROOTS),
     opts = [
         "--noimplicit_deps",
         "--output=label",
@@ -4507,71 +4484,65 @@ genquery(
     scope = TEST_ROOTS,
 )
 
-# The same for the host_sh_tests that run no guest (not those whose script is
-# run-qemu.sh): a guest script in it is read on the host. Not seen: a test
-# that ships a guest script it does not read.
-genquery(
-    name = "host_only_closure",
-    expression = ("filter('^//', filter('\\.sh$', kind('source file', " +
-                  "deps((attr(tags, 'dcfs-host-sh', tests(set(%s))) except " +
-                  "attr(srcs, 'run-qemu\\.sh', " +
-                  "attr(tags, 'dcfs-host-sh', tests(set(%s))))))))) ") % (
-        " ".join(TEST_ROOTS),
-        " ".join(TEST_ROOTS),
-    ),
-    opts = [
-        "--noimplicit_deps",
-        "--output=label",
-    ],
-    scope = TEST_ROOTS,
-)
-
-# Every sh_test is a host_sh_test or a known-unconverted one, with its
-# reason, and there is no sh_binary (host_sh_structure_test.cc). Not in
-# test/qemu: its closure reaches the whole tree through the genqueries'
+# Not in test/qemu: its closure reaches the whole tree through the genqueries'
 # scope, and //dcfs's golden lists of users read that closure.
 cc_test(
-    name = "host_sh_structure_test",
+    name = "shell_in_tests_test",
     size = "small",
     timeout = "short",
-    srcs = ["host_sh_structure_test.cc"],
+    srcs = ["shell_in_tests_test.cc"],
     data = [
         ":all_build_files",
-        ":host_only_closure",
-        ":host_sh_closure",
-        ":host_sh_scripts",
-        ":untagged_sh_tests",
-        "//formal:trace.bzl",
-        "//test/qemu:guest_scripts",
-        "//test/qemu:host_entry_scripts",
-        "//test/qemu:host_library_scripts",
-        "//test/qemu:host_sourced_guest_scripts",
-        "//test/qemu:run_qemu_drivers",
+        ":shell_files",
+        ":shell_rules",
     ],
     env = {
         "BUILD_FILES": "$(rootpaths :all_build_files)",
-        "RUN_QEMU_DRIVERS": "$(rootpaths //test/qemu:run_qemu_drivers)",
-        "TRACE_BZL": "$(rootpath //formal:trace.bzl)",
-        "GUEST_SCRIPTS": "$(rootpaths //test/qemu:guest_scripts)",
-        "HOST_SH_CLOSURE": "$(rootpath :host_sh_closure)",
-        "HOST_SH_HOST_ONLY_CLOSURE": "$(rootpath :host_only_closure)",
-        "HOST_SH_ENTRIES": "$(rootpaths //test/qemu:host_entry_scripts)",
-        "HOST_SH_LIBRARIES": "$(rootpaths //test/qemu:host_library_scripts)",
-        "HOST_SH_SCRIPTS": "$(rootpath :host_sh_scripts)",
-        "HOST_SH_SOURCED_GUEST": "$(rootpaths //test/qemu:host_sourced_guest_scripts)",
-        "UNTAGGED_SH_TESTS": "$(rootpath :untagged_sh_tests)",
+        "SHELL_FILES": "$(rootpath :shell_files)",
+        "SHELL_RULES": "$(rootpath :shell_rules)",
     },
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":test_environment",
-        "@absl//absl/algorithm:container",
-        "@absl//absl/base:no_destructor",
-        "@absl//absl/container:btree",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@bedrock//bedrock/testonly:files",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
+
+# The scripts of tools/kernel_bugs, and how many lines of each look for the
+# btrfs_destroy_inode warning. The tests that run the scripts are manual.
+[cc_test(
+    name = bug + "_reproducer_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["reproducer_test.cc"],
+    data = [
+        "//tools/kernel_bugs/%s:reproduce.sh" % bug,
+        "@bedrock//test/env:busybox",
+    ],
+    env = {
+        "BUSYBOX": "$(rootpath @bedrock//test/env:busybox)",
+        "REPRODUCER": "$(rootpath //tools/kernel_bugs/%s:reproduce.sh)" % bug,
+        "SEARCHES": searches,
+    },
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":script_test",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+) for bug, searches in [
+    ("btrfs_failed_inode_read", "3"),
+    ("ext4_casefold_tune", "0"),
+]]
 
 # The linked test binaries that carry a -Wl,--wrap (F1546): the cc rules of
 # the closure of every test, manual ones included, whose linkopts mention
@@ -4625,7 +4596,6 @@ WRAP_BINARIES = [
     "//dcfs:umount_helper_test_bin",
     "//test/qemu:cthon04_failure_test_bin",
     "//test/qemu:fsck_source_fault_test_bin",
-    "//test/qemu:waitexit_test_bin",
     "//dcfs/testonly:sql_exhaustive_check_test",
     "//dcfs/testonly:sql_exhaustive_covered_new_test",
     "//dcfs/testonly:sql_exhaustive_dirty_test",
@@ -5045,32 +5015,6 @@ cc_test(
     ],
 )
 
-# A guest test boots the scripts it runs and no others (row F1479): the lists
-# of what each test's scripts archive holds, against guest_test_graph's own
-# files of the test.
-cc_test(
-    name = "guest_script_closure_test",
-    size = "small",
-    timeout = "moderate",
-    srcs = ["guest_script_closure_test.cc"],
-    data = [
-        ":test_graph",
-        "//test/qemu:guest_script_lists",
-        "//test/qemu:guest_scripts",
-    ],
-    env = {"TEST_GRAPH": "$(rootpath :test_graph)"},
-    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
-    deps = [
-        ":guest_test_graph",
-        ":test_environment",
-        "@absl//absl/algorithm:container",
-        "@absl//absl/container:btree",
-        "@absl//absl/strings",
-        "@googletest//:gtest",
-        "@googletest//:gtest_main",
-    ],
-)
-
 # Whether a piece of shell is one statement, and which commands of the Bazel
 # rules are more (genrule_shell.txt, which only shrinks).
 cc_library(
@@ -5413,19 +5357,19 @@ cc_test(
         "//test/qemu:guest_margin_test_table",
         "//test/qemu:kernel_series_off.txt",
         "//test/qemu:kernel_variants.bzl",
-        "//test/qemu:need_kernel_config.txt",
         "//test/qemu:test_needs.txt",
-        "//test/qemu:uml_ext_provides.txt",
-        "//test/qemu:uml_provides.txt",
+        "@bedrock//test/qemu:need_kernel_config.txt",
+        "@bedrock//test/qemu:uml_ext_provides.txt",
+        "@bedrock//test/qemu:uml_provides.txt",
         "@xfstests//:scripts",
-    ] + [kernel_provides_label(name) for name in KERNELS],
+    ] + ["@bedrock" + kernel_provides_label(name) for name in KERNELS],
     env = {
-        # Each kernel of //test/env:kernel.bzl's list as `label=file`, the
+        # Each kernel of @bedrock//test/env:kernel.bzl's list as `label=file`, the
         # default first: one list gives both halves of each pair. An empty list
         # leaves no kernel to check the guest tests and their variants against,
         # and fails the test.
         "KERNELS": " ".join([
-            "%s=$(rootpath %s)" % (
+            "@bedrock%s=$(rootpath @bedrock%s)" % (
                 kernel_label(name),
                 kernel_provides_label(name),
             )
@@ -5434,12 +5378,12 @@ cc_test(
         "FIT_FILE": "$(rootpath :guest_tests_without_needs.txt)",
         "GUEST_MARGIN_TABLE": "$(rootpath //test/qemu:guest_margin_test_table)",
         "KERNEL_SERIES_OFF": "$(rootpath //test/qemu:kernel_series_off.txt)",
-        "NEED_KERNEL_CONFIG": "$(rootpath //test/qemu:need_kernel_config.txt)",
+        "NEED_KERNEL_CONFIG": "$(rootpath @bedrock//test/qemu:need_kernel_config.txt)",
         "TEST_ROOTS_BZL": "$(rootpath :test_roots.bzl)",
         "TEST_GRAPH": "$(rootpath :test_graph)",
         "TEST_NEEDS": "$(rootpath //test/qemu:test_needs.txt)",
-        "UML_EXT_PROVIDES": "$(rootpath //test/qemu:uml_ext_provides.txt)",
-        "UML_PROVIDES": "$(rootpath //test/qemu:uml_provides.txt)",
+        "UML_EXT_PROVIDES": "$(rootpath @bedrock//test/qemu:uml_ext_provides.txt)",
+        "UML_PROVIDES": "$(rootpath @bedrock//test/qemu:uml_provides.txt)",
         "TEST_NEEDS_FIT": "$(rootpath :test_needs_fit)",
         "TREE_ANCHOR": "$(rootpath //:tree_build)",
         "XFSTESTS_SCRIPTS": "$(rootpaths @xfstests//:scripts)",
@@ -5451,7 +5395,6 @@ cc_test(
         ":test_environment",
         ":test_needs_rows",
         ":test_needs_vocabulary",
-        "//test/qemu:uml_verdict_lib",
         "//test/qemu:xfstests_lists_lib",
         "//third_party/linux:need_fragment_lib",
         "@absl//absl/algorithm:container",
@@ -5467,6 +5410,7 @@ cc_test(
         "@bedrock//bedrock/testonly:files",
         "@bedrock//groundrules:refusal",
         "@bedrock//groundrules:refusal_testonly",
+        "@bedrock//test/qemu:uml_verdict_lib",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
@@ -6044,7 +5988,7 @@ cc_binary(
 )
 
 # The same without ThreadSanitizer, as a traced guest's test runs it on the
-# host (//test/qemu:host_sh_launcher_of_a_test).
+# host (@bedrock//test/qemu:host_sh_launcher_of_a_test).
 unsanitized(
     name = "trace_validate_tool_of_a_test",
     testonly = True,
@@ -6443,7 +6387,7 @@ cc_binary(
 )
 
 # The command linked statically, for //tools:atime_results_main_test, which runs
-# it in a guest that has no dynamic loader (same select() as //tools/base:testutil).
+# it in a guest that has no dynamic loader (same select() as @bedrock//tools/base:testutil).
 cc_binary(
     name = "atime_results_static",
     testonly = 1,
@@ -6595,8 +6539,6 @@ TREE_CHECKS = [
     "//tools:kernel_pins_test",
     "//tools:lint_config_test",
     "//tools:guest_limits_test",
-    "//tools:guest_script_closure_test",
-    "//tools:host_sh_structure_test",
     "//tools:known_bug_tests_test",
     "//tools:lifetime_table_deps_test",
     "//tools:manual_tests_accounted_test",
@@ -6606,6 +6548,7 @@ TREE_CHECKS = [
     "//tools:remote_cpus_exec_properties_test",
     "//tools:repo_shape_test",
     "//tools:rules_gen_current_test",
+    "//tools:shell_in_tests_test",
     "//tools/repo_shape:build_text_checks_test",
     "//tools/repo_shape:checks_test",
     "//tools/repo_shape:citation_checks_test",

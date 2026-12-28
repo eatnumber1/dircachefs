@@ -47,6 +47,7 @@ const absl::btree_set<std::string> &NeedVocabulary() {
                                          "ext4_acl",
                                          "ext4_security",
                                          "fail_alloc",
+                                         "fs_verity",
                                          "fscrypt",
                                          "fuse_io_uring",
                                          "fuse_passthrough",

@@ -496,7 +496,7 @@ absl::StatusOr<std::vector<std::string>> SetUpTrace(const Tracefs &tracefs,
     // A grouped kprobe's event lives under its group, not kprobes: the group
     // is the event's class system (kernel/trace/trace_probe.c:2088,
     // trace_probe_init, Linux v6.18); events/kprobes/ holds only ungrouped
-    // probes (test/qemu/guest/flight_probe_test.cc:TraceOneRename).
+    // probes (@bedrock//test/qemu:guest/flight_probe_test.cc).
     RETURN_IF_ERROR(Write(tracefs.Path(absl::StrCat("events/", kProbeGroup, "/",
                                                     probe, "/enable")),
                           "1"));
@@ -1180,7 +1180,7 @@ absl::StatusOr<Result> Measure(const SyncCase &spec) {
   std::vector<std::string> probes;
   // The instance goes first: while an instance's enabled event holds a probe,
   // removing it fails
-  // (test/qemu/guest/flight_probe_test.cc:KprobeOnVfsRenameNamesBothEntries).
+  // (@bedrock//test/qemu:guest/flight_probe_test.cc).
   absl::Cleanup tracing = [&] {
     RemoveInstance(kInstance);
     for (const auto &probe : probes) {

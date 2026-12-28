@@ -81,14 +81,14 @@ cc_test(
     data = [
         "//:.bazelrc",
         "//test/qemu:sanitized.bzl",
-        "//test/qemu:unsanitized.bzl",
+        "@bedrock//test/qemu:unsanitized.bzl",
         "@bedrock//tools:style_checks.bzl",
     ],
     env = {
         "BAZELRC": "$(rootpath //:.bazelrc)",
         "SANITIZED_BZL": "$(rootpath //test/qemu:sanitized.bzl)",
         "STYLE_BZL": "$(rootpath @bedrock//tools:style_checks.bzl)",
-        "UNSANITIZED_BZL": "$(rootpath //test/qemu:unsanitized.bzl)",
+        "UNSANITIZED_BZL": "$(rootpath @bedrock//test/qemu:unsanitized.bzl)",
     },
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [

@@ -3,7 +3,7 @@
 // export of the server (IsAutomountPoint in dcfs/backing.cc): the listing that
 // holds it works and has it as a boundary stub. The kernel WARNs at an open of
 // one that is not O_PATH, and a WARN fails a guest
-// (test/qemu/kernel_warning.h).
+// (@bedrock//test/qemu:kernel_warning.h).
 //
 // The daemon refuses NFS as a source for now, so the start here is the
 // library's, on the clones of the mount that a daemon makes.

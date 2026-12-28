@@ -42,7 +42,7 @@ TEST(InvariantChecksOnTest, ADaemonOfASmallTestChecksItself) {
       << "the daemon of a small test is not the checking build: "
          "qemu_test.bzl's daemon_build?";
   // requests: each is checked at its end, and DESTROY's full check runs at the
-  // unmount; a violation fails the run (run-qemu.sh).
+  // unmount; a violation fails the run (run_qemu).
   EXPECT_THAT(ReadFileToString("/mnt/f"), IsOkAndHolds("x\n"));
   EXPECT_THAT(Snapshot("/mnt"), IsOk());
   EXPECT_THAT(Mkdir("/mnt/d"), IsOk());

@@ -39,8 +39,7 @@ using ::dcfs::ReadGuestGraph;
 
 constexpr std::string_view kTag = "no-remote-exec";
 // The test whose source reads the switches and which sets one itself.
-constexpr std::string_view kVerdictTest =
-    "//test/qemu:run_qemu_verdict_cc_test";
+constexpr std::string_view kTcgTest = "//test/qemu:tcg_boot_test";
 // The fix clause of an untagged reader; the check and its tests share it.
 constexpr std::string_view kUntaggedFix =
     "; fix: stop the test reading the accelerator, so that it runs on the "
@@ -92,7 +91,7 @@ std::string Generated(const std::string &name) {
                       "value=\"t:1:1\"/>\n");
 }
 
-// The rule qemu_test makes: run-qemu.sh in srcs, files in data, the guest
+// The rule qemu_test makes: run_qemu in srcs, files in data, the guest
 // script's basename among the args.
 std::string ShTest(const std::string &name,
                    const std::vector<std::string> &data,
@@ -186,11 +185,14 @@ TEST_F(FixtureTest, TaggedScriptReadingForceTcgPasses) {
 }
 
 TEST_F(FixtureTest, HelperThatDefinesTheSwitchIsNotARead) {
-  EXPECT_THAT(
-      Check({{"a.sh", ". \"$(dirname \"$0\")/init\"\n"},
-             {"test/qemu/guest/init", "accel() { echo \"$DCFS_ACCEL\"; }\n"}},
-            ShCase()),
-      IsEmpty());
+  std::string xml = absl::StrCat(
+      ShTest("a_test", {}, ""), Binary("a_test", "a.cc", {"//t:hypervisor"}),
+      Library("hypervisor", {}, {"//dcfs/testonly:hypervisor.h"}));
+  EXPECT_THAT(Check({{"a.cc", "int main() {}\n"},
+                     {"dcfs/testonly/hypervisor.h",
+                      "std::string HypervisorSignature();\n"}},
+                    xml),
+              IsEmpty());
 }
 
 TEST_F(FixtureTest, ATestSpecificFileNamedLikeADefiningOneIsRead) {
@@ -346,9 +348,9 @@ TEST_F(FixtureTest, ATestThatForcesTcgReadsNothingThatCanDiffer) {
               IsEmpty());
 }
 
-// formal/trace.bzl's _tla_trace_test boots QEMU through run-qemu.sh without
+// formal/trace.bzl's _tla_trace_test boots QEMU through run_qemu without
 // being an sh_test and without a binary under its own generator: its unit
-// binary is packed by the genrule that makes its initramfs, its guest script is
+// binary is packed by the rule that makes its initramfs, its guest script is
 // a file of test/qemu/guest.
 std::string TraceRule(const std::string &attributes) {
   return absl::StrCat(
@@ -397,18 +399,19 @@ TEST(ReadGraph, ATlaTraceTestIsAUnitGuestOnlyWhereUnitIsTrue) {
 
 TEST_F(FixtureTest, ATlaTraceTestDoesNotReadTheBinariesEveryTracedGuestHas) {
   std::string base =
-      "<rule class=\"genrule\" location=\"t:5:1\" "
-      "name=\"//test/qemu:initramfs_checked\">\n"
-      "<list name=\"srcs\">\n<label value=\"//t:base_bin\"/>\n</list>\n"
+      "<rule class=\"cc_binary\" location=\"t:5:1\" "
+      "name=\"@@bedrock+//t:base_bin\">\n"
+      "<list name=\"deps\">\n<label value=\"//t:base\"/>\n</list>\n"
       "</rule>\n";
   std::string unit =
       "<rule class=\"genrule\" location=\"t:6:1\" name=\"//t:unit_initramfs\">"
       "\n<list name=\"srcs\">\n<label value=\"//t:other_bin\"/>\n"
-      "<label value=\"//t:base_bin\"/>\n</list>\n<list name=\"outs\">\n"
+      "<label value=\"@@bedrock+//t:base_bin\"/>\n</list>\n<list "
+      "name=\"outs\">\n"
       "<output value=\"//t:unit.cpio.gz\"/>\n</list>\n</rule>\n";
   std::string xml = absl::StrCat(
       TraceRule("<label name=\"initramfs\" value=\"//t:unit.cpio.gz\"/>\n"),
-      base, unit, Binary("other", "a.cc"), Binary("base", "b.cc"));
+      base, unit, Binary("other", "a.cc"), Library("base", {"b.cc"}, {}));
   EXPECT_THAT(Check({{"a.cc", "int f() { return HypervisorSignature(); }\n"},
                      {"b.cc", "int g() { return HypervisorSignature(); }\n"}},
                     xml),
@@ -542,19 +545,19 @@ TEST_F(RealTreeTest, EveryTestThatReadsTheAcceleratorIsTagged) {
 
 // Positive control: the check sees what the hand-made tags are for, so a
 // clean run above is not a check that reads nothing. No test needs the tag
-// today: run_qemu_verdict_cc_test reads the switches and sets DCFS_FORCE_TCG
+// today: tcg_boot_test reads the switches and sets DCFS_FORCE_TCG
 // itself, so it is read here as if its target did not set it.
 TEST_F(RealTreeTest, WithNoTagsItFindsTheTestsThatReadTheAccelerator) {
-  ASSERT_TRUE(rules_.at(std::string(kVerdictTest))
+  ASSERT_TRUE(rules_.at(std::string(kTcgTest))
                   .env_names.contains(std::string(kGuestForceTcg)));
   absl::btree_map<std::string, GuestRule> without_env = rules_;
-  without_env.at(std::string(kVerdictTest))
+  without_env.at(std::string(kTcgTest))
       .env_names.erase(std::string(kGuestForceTcg));
   EXPECT_THAT(UntaggedReaders(without_env, {}, root_),
               ::testing::IsSupersetOf({::testing::HasSubstr(
-                  "//test/qemu:run_qemu_verdict_cc_test lacks the tag "
+                  "//test/qemu:tcg_boot_test lacks the tag "
                   "no-remote-exec: "
-                  "test/qemu/run_qemu_verdict_cc_test.cc:")}));
+                  "test/qemu/guest/tcg_boot_test.cc:")}));
 }
 
 }  // namespace

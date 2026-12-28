@@ -1,12 +1,12 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
+load("@bedrock//test/qemu:unsanitized.bzl", "unsanitized")
 load("@bedrock//tools:style_checks.bzl", "style_findings_here")
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
 load("@rules_distroless//distroless:defs.bzl", "flatten")
 load("//test/qemu:host_only.bzl", "HOST_ONLY_CC_COMPATIBLE")
 load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
 load("//test/qemu:qemu_cc_test.bzl", "qemu_cc_test")
-load("//test/qemu:unsanitized.bzl", "unsanitized")
 load("//third_party/pynfs:pynfs_test.bzl", "pynfs_rootfs")
 load("//tools:tree_files.bzl", "tree_files")
 load(":debian.bzl", "debian_file", "debian_tree")
@@ -146,8 +146,8 @@ genrule(
     outs = ["rootfs-debian.ext4"],
     cmd = "$(location :mkrootfs) --flat $(location @debian//:flat) " +
           "--out $@ --size 768M " +
-          "--mke2fs $(location //test/env:mke2fs) " +
-          "--debugfs $(location //test/env:debugfs) " +
+          "--mke2fs $(location @bedrock//test/env:mke2fs) " +
+          "--debugfs $(location @bedrock//test/env:debugfs) " +
           "--mke2fs-conf $(location //third_party/e2fsprogs:mke2fs.conf) " +
           # e2fsprogs's clock: the newest snapshot's timestamp (MODULE.bazel,
           # the trixie-security sources_list: 20261210T131311Z), later than
@@ -156,10 +156,10 @@ genrule(
           "--source-date-epoch 1796908391",
     tools = [
         ":mkrootfs",
-        "//test/env:debugfs",
-        "//test/env:host_tools_root",
-        "//test/env:mke2fs",
         "//third_party/e2fsprogs:mke2fs.conf",
+        "@bedrock//test/env:debugfs",
+        "@bedrock//test/env:host_tools_root",
+        "@bedrock//test/env:mke2fs",
     ],
     visibility = ["//test/qemu:__pkg__"],
 )
@@ -192,8 +192,8 @@ genrule(
     outs = ["rootfs-cthon04.ext4"],
     cmd = "$(location :mkrootfs) --flat $(location @debian//:flat) " +
           "--out $@ --size 768M " +
-          "--mke2fs $(location //test/env:mke2fs) " +
-          "--debugfs $(location //test/env:debugfs) " +
+          "--mke2fs $(location @bedrock//test/env:mke2fs) " +
+          "--debugfs $(location @bedrock//test/env:debugfs) " +
           "--mke2fs-conf $(location //third_party/e2fsprogs:mke2fs.conf) " +
           "--source-date-epoch 1796908391 " +
           # An empty prefix names each by its basename: the binaries are generated
@@ -203,10 +203,10 @@ genrule(
           "$(locations @cthon04//:tlocklfs)",
     tools = [
         ":mkrootfs",
-        "//test/env:debugfs",
-        "//test/env:host_tools_root",
-        "//test/env:mke2fs",
         "//third_party/e2fsprogs:mke2fs.conf",
+        "@bedrock//test/env:debugfs",
+        "@bedrock//test/env:host_tools_root",
+        "@bedrock//test/env:mke2fs",
     ],
     visibility = ["//visibility:public"],
 )
@@ -242,9 +242,9 @@ genrule(
     outs = ["cloud-nfs.qcow2"],
     cmd = "$(location :mkrootfs) " +
           "--base $(location //third_party/debian_cloud:image) " +
-          "--qemu-img $(location //test/env:qemu_img) " +
+          "--qemu-img $(location @bedrock//test/env:qemu_img) " +
           "--flat $(location :nfs_userland) --out $@ " +
-          "--debugfs $(location //test/env:debugfs) " +
+          "--debugfs $(location @bedrock//test/env:debugfs) " +
           "--source-date-epoch 1796908391 " +
           "--passwd-line '_rpc:x:989:65534::/run/rpcbind:/usr/sbin/nologin' " +
           "--passwd-line 'statd:x:988:65534::/var/lib/nfs:/usr/sbin/nologin' " +
@@ -253,9 +253,9 @@ genrule(
           "$(location //test/qemu:mount_libmount_options)",
     tools = [
         ":mkrootfs",
-        "//test/env:debugfs",
-        "//test/env:host_tools_root",
-        "//test/env:qemu_img",
+        "@bedrock//test/env:debugfs",
+        "@bedrock//test/env:host_tools_root",
+        "@bedrock//test/env:qemu_img",
     ],
     visibility = ["//test/qemu:__pkg__"],
 )
@@ -268,17 +268,17 @@ cc_test(
     srcs = ["mkrootfs_test.cc"],
     data = [
         ":mkrootfs",
-        "//test/env:debugfs",
-        "//test/env:mke2fs",
-        "//test/env:qemu_img",
         "//third_party/e2fsprogs:mke2fs.conf",
+        "@bedrock//test/env:debugfs",
+        "@bedrock//test/env:mke2fs",
+        "@bedrock//test/env:qemu_img",
     ],
     env = {
-        "DEBUGFS": "$(rootpath //test/env:debugfs)",
-        "MKE2FS": "$(rootpath //test/env:mke2fs)",
+        "DEBUGFS": "$(rootpath @bedrock//test/env:debugfs)",
+        "MKE2FS": "$(rootpath @bedrock//test/env:mke2fs)",
         "MKE2FS_CONF": "$(rootpath //third_party/e2fsprogs:mke2fs.conf)",
         "MKROOTFS": "$(rootpath :mkrootfs)",
-        "QEMU_IMG": "$(rootpath //test/env:qemu_img)",
+        "QEMU_IMG": "$(rootpath @bedrock//test/env:qemu_img)",
     },
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
@@ -305,8 +305,8 @@ cc_test(
     size = "small",
     timeout = "short",
     srcs = ["tar_entries_test.cc"],
-    data = ["//test/env:busybox"],
-    env = {"BUSYBOX": "$(rootpath //test/env:busybox)"},
+    data = ["@bedrock//test/env:busybox"],
+    env = {"BUSYBOX": "$(rootpath @bedrock//test/env:busybox)"},
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":tar_entries",
@@ -340,11 +340,11 @@ cc_test(
             debs,
             packages,
             "//:MODULE.bazel.lock",
-            "//test/env:busybox",
+            "@bedrock//test/env:busybox",
             "@%s//:dpkg_status" % dependency_set,
         ],
         env = {
-            "BUSYBOX": "$(rootpath //test/env:busybox)",
+            "BUSYBOX": "$(rootpath @bedrock//test/env:busybox)",
             "DEBS": "$(rootpath %s)" % debs,
             "MODULE_LOCK": "$(rootpath //:MODULE.bazel.lock)",
             "PACKAGES": "$(rootpath %s)" % packages,
@@ -479,10 +479,10 @@ cc_test(
     srcs = ["ownership_test.cc"],
     data = [
         ":rootfs",
-        "//test/env:debugfs",
+        "@bedrock//test/env:debugfs",
     ],
     env = {
-        "DEBUGFS": "$(rootpath //test/env:debugfs)",
+        "DEBUGFS": "$(rootpath @bedrock//test/env:debugfs)",
         "IMAGE": "$(rootpath :rootfs)",
     },
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
@@ -542,11 +542,11 @@ cc_test(
     srcs = ["rootfs_invariant_test.cc"],
     data = [
         ":rootfs",
-        "//test/env:debugfs",
+        "@bedrock//test/env:debugfs",
         "@debian//:flat",
     ],
     env = {
-        "DEBUGFS": "$(rootpath //test/env:debugfs)",
+        "DEBUGFS": "$(rootpath @bedrock//test/env:debugfs)",
         "IMAGE": "$(rootpath :rootfs)",
         "TAR": "$(rootpath @debian//:flat)",
     },
@@ -655,15 +655,15 @@ cc_binary(
     srcs = ["debian_exec.cc"],
     visibility = ["//visibility:public"],
     deps = [
-        "//test/qemu:null_terminated_span",
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
         "@bedrock//bedrock:span_of",
+        "@bedrock//test/qemu:null_terminated_span",
     ],
 )
 
 # The same without ThreadSanitizer, as a guest's test runs it on the host
-# (//test/qemu:pressure_probe_of_a_test).
+# (@bedrock//test/qemu:pressure_probe_of_a_test).
 unsanitized(
     name = "debian_exec_of_a_test",
     files = ":debian_exec",
@@ -716,7 +716,7 @@ debian_tree(
 
 # The static busybox of the guests and of the host-side tools, and the qboot
 # ROM the microvm machine boots: files of the trees, for the consumers that
-# take a file (//test/env:busybox, //test/env:qboot).
+# take a file (@bedrock//test/env:busybox, @bedrock//test/env:qboot).
 debian_file(
     name = "busybox_static",
     path = "usr/bin/busybox",
@@ -734,7 +734,7 @@ debian_file(
 # util-linux's flock for the busybox guests (busybox has no flock applet):
 # the package of the xfstests set (already resolved and pinned) with libc6,
 # the only library flock needs, so the guest set stays as it is. The e2e
-# initramfs installs usr/bin/flock from it (mkinitramfs.sh, install_debian).
+# initramfs installs usr/bin/flock from it (make_guest_image, install_debian).
 debian_tree(
     name = "trixie_flock_tree",
     debs = [
@@ -1065,10 +1065,10 @@ cc_test(
         ":trixie_host_tree",
         ":trixie_python_tree",
         ":trixie_test_tree",
-        "//test/qemu:host_tools",
+        "@bedrock//test/qemu:host_tools",
     ] + [":" + tool for tool in HOST_TOOLS + PYTHON_TOOLS],
     env = {
-        "DCFS_HOST_TOOLS": "$(rootpath //test/qemu:host_tools)",
+        "DCFS_HOST_TOOLS": "$(rootpath @bedrock//test/qemu:host_tools)",
         "HOST_TOOLS": " ".join([
             "%s=$(rootpath :%s)" % (tool, tool)
             for tool in HOST_TOOLS + PYTHON_TOOLS

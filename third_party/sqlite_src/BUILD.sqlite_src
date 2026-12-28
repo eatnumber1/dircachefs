@@ -5,7 +5,7 @@
 # This is not the SQLite dcfs links (that is @sqlite, the BCR amalgamation);
 # //third_party/sqlite_src:identity_test ties the two pins together.
 
-load("@dircachefs//test/qemu:guest_helper.bzl", "guest_helper_binary")
+load("@bedrock//test/qemu:guest_helper.bzl", "guest_helper_binary")
 load("@dircachefs//third_party/sqlite_src:lists.bzl", "GENERATED_SRC", "SQLITE_SRC", "TESTFIXTURE_FLAGS", "TESTSRC")
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library")
 

@@ -2,7 +2,7 @@
 // Every test that declares needs = ["smp"] (the macros tag it needs-smp)
 // carries the tag no-remote-exec: race tests require KVM, and a BuildBuddy
 // executor has no /dev/kvm. (A test with I/O budgets needed the tag too while
-// run-qemu.sh held budgets only under KVM; since 2026-12-12 it holds them
+// run_qemu held budgets only under KVM; since 2026-12-12 it holds them
 // under emulation as well.)
 #include <fstream>
 #include <string>

@@ -524,7 +524,7 @@ class FaultRecoverTest : public FaultyDisksTest,
   }
 
   void ExpectNone(const std::string &count) const {
-    EXPECT_THAT(CountInCache(count), IsOkAndHolds(0)) << count;
+    EXPECT_THAT(Count(count), IsOkAndHolds(0)) << count;
   }
 
   // The cache says of nothing that failed that it was done, and of nothing that
@@ -588,10 +588,9 @@ class FaultRecoverTest : public FaultyDisksTest,
     if (!fsync_failed_) return;
     // The write-back lost the file's pages. No sync point may clear its row,
     // so that a restart reads the file's attributes again.
-    EXPECT_THAT(
-        CountInCache(absl::StrCat("SELECT count(*) FROM dirty WHERE inode IN ",
-                                  IdOf(kWritten))),
-        IsOkAndHolds(Ge(1)));
+    EXPECT_THAT(Count(absl::StrCat("SELECT count(*) FROM dirty WHERE inode IN ",
+                                   IdOf(kWritten))),
+                IsOkAndHolds(Ge(1)));
   }
 
   // A change of the backing filesystem, and its commit.

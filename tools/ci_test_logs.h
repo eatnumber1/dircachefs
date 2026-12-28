@@ -18,7 +18,7 @@ namespace dcfs {
 absl::Status CopyTestLogs(const std::string &testlogs, const std::string &out);
 
 // One line that says which accelerator the tests of `testlogs` used:
-// run-qemu.sh logs "using tcg" when it falls back to emulation and nothing
+// run_qemu logs "using tcg" when it falls back to emulation and nothing
 // when it uses KVM.
 std::string AcceleratorOf(const std::string &testlogs);
 

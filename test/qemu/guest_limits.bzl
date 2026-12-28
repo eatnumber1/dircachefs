@@ -19,7 +19,7 @@ configurable, so one class serves every build and is sized from the slowest. A
 test that a build does not run (incompatible, or large or enormous for
 coverage) is sized from the builds that ran it. The class is the smallest
 whose limit, as the guest has it (pressure_probe --guest-limit, which
-run-qemu.sh and uml_runner both use: Bazel's limit less the smaller of 60 s and
+run_qemu and uml_runner both use: Bazel's limit less the smaller of 60 s and
 a quarter of it: short 45 s, moderate 240 s, long 840 s, eternal 3540 s), is at
 least twice the longest run. The rows of 2026-12-26 take the uncached runs of
 CI's jobs and of the developer's machine together. The latter were up to twelve
@@ -34,8 +34,6 @@ equal to it): a test leaves it by getting an entry of GUEST_LIMITS.
 A healthy test that times out is raised here with its new observation, never
 retried. A test in neither is refused at load (guest_limit_refusal).
 """
-
-load("//test/qemu:refusals.bzl", "guest_limit_refusal")
 
 GUEST_LIMITS = {
     "//dcfs/testonly:cost_counter_test": ("moderate", 97, 4.7, 24.4, "2026-12-19", "plain"),
@@ -157,8 +155,6 @@ GUEST_LIMITS = {
     "//test/qemu:copy_test_btrfs": ("moderate", 166, 8.55, 40.4, "2026-12-19", "plain"),
     "//test/qemu:copy_test_ext4": ("moderate", 166, 8.1, 32.7, "2026-12-19", "plain"),
     "//test/qemu:copy_test_xfs": ("moderate", 166, 8.3, 35.7, "2026-12-19", "plain"),
-    "//test/qemu:cost_line_test": ("short", 90, 4.0, 11.2, "2026-12-19", "plain"),
-    "//test/qemu:cpus_test": ("short", 99, 4.0, 10.7, "2026-12-19", "plain"),
     "//test/qemu:crash_test_btrfs": ("moderate", 165, 8.1, 47.1, "2026-12-19", "plain"),
     "//test/qemu:crash_test_ext4": ("moderate", 165, 6.9, 26.3, "2026-12-19", "plain"),
     "//test/qemu:crash_test_xfs": ("moderate", 165, 6.6, 26.3, "2026-12-19", "plain"),
@@ -183,10 +179,6 @@ GUEST_LIMITS = {
     "//test/qemu:cthon04_tlock1_ext4_nfs3": ("moderate", 175, 31.9, 48.1, "2026-12-19", "plain"),
     "//test/qemu:cthon04_tlock1_ext4_nfs4": ("moderate", 174, 35.0, 48.8, "2026-12-19", "plain"),
     "//test/qemu:daemon_costs_test": ("short", 51, 5.0, 11.9, "2026-12-19", "asan"),
-    "//test/qemu:deadlock_hang_test": ("short", 20, 11.8, 16.6, "2026-12-20", "asan"),
-    "//test/qemu:deadlock_hang_test_uml": ("short", 5, 11.4, 11.6, "2026-12-20", "plain"),
-    "//test/qemu:deadlock_state_test": ("short", 20, 6.1, 11.7, "2026-12-20", "asan"),
-    "//test/qemu:deadlock_state_test_uml": ("short", 5, 2.4, 4.4, "2026-12-20", "plain"),
     "//test/qemu:deployment_systemd_test": ("long", 64, 105.05, 251.7, "2026-12-19", "plain"),
     "//test/qemu:deployment_test_btrfs": ("long", 89, 10.6, 132.8, "2026-12-27", "tsan"),
     "//test/qemu:deployment_test_ext4": ("moderate", 89, 9.8, 35.1, "2026-12-19", "plain"),
@@ -194,17 +186,10 @@ GUEST_LIMITS = {
     "//test/qemu:destroy_open_file_test": ("moderate", 62, 11.55, 72.3, "2026-12-27", "tsan"),
     "//test/qemu:destroy_test": ("eternal", 163, 45.2, 1015.7, "2026-12-19", "plain"),
     "//test/qemu:dio_alignment_test": ("moderate", 111, 10.8, 45.5, "2026-12-19", "plain"),
-    "//test/qemu:dirty_pin_test_uml": ("short", 16, 1.6, 3.4, "2026-12-19", "coverage"),
-    "//test/qemu:drop_caches_reads_device_test": ("short", 3, 4.0, 4.6, "2026-12-22", "plain"),
-    "//test/qemu:drop_caches_reads_device_test_uml": ("short", 3, 1.9, 2.0, "2026-12-22", "plain"),
-    "//test/qemu:disk_counters_test": ("short", 102, 4.2, 12.3, "2026-12-19", "plain"),
-    "//test/qemu:disk_counters_test_uml": ("short", 117, 1.4, 6.7, "2026-12-19", "plain"),
     "//test/qemu:enospc_backing_test_btrfs": ("long", 164, 26.85, 241.3, "2026-12-19", "plain"),
     "//test/qemu:enospc_backing_test_ext4": ("moderate", 164, 12.1, 83.4, "2026-12-19", "plain"),
     "//test/qemu:enospc_backing_test_xfs": ("moderate", 164, 7.7, 43.6, "2026-12-19", "plain"),
     "//test/qemu:enospc_cache_test": ("long", 160, 13.8, 191.6, "2026-12-19", "plain"),
-    "//test/qemu:environment_probe_test": ("short", 75, 4.1, 11.5, "2026-12-19", "plain"),
-    "//test/qemu:environment_test": ("short", 78, 4.7, 13.9, "2026-12-19", "plain"),
     "//test/qemu:fault_ace_test_ext4": ("long", 164, 49.150000000000006, 203.8, "2026-12-19", "asan"),
     "//test/qemu:fault_ace_test_btrfs": ("long", 170, 61.849999999999994, 156.2, "2026-12-19", "plain"),
     "//test/qemu:fault_ace_test_xfs": ("long", 171, 67.7, 295.8, "2026-12-19", "plain"),
@@ -232,16 +217,6 @@ GUEST_LIMITS = {
     "//test/qemu:fault_shutdown_test_ext4": ("moderate", 158, 23.9, 85.9, "2026-12-19", "plain"),
     "//test/qemu:fault_shutdown_test_xfs": ("moderate", 162, 24.05, 71.6, "2026-12-19", "plain"),
     "//test/qemu:fds_never_paths_test": ("long", 141, 41.4, 187.5, "2026-12-19", "plain"),
-    "//test/qemu:flight_channel_check_test": ("short", 100, 7.2, 21.2, "2026-12-19", "plain"),
-    "//test/qemu:flight_channel_kill_test": ("short", 98, 3.55, 11.2, "2026-12-19", "plain"),
-    "//test/qemu:flight_channel_test": ("short", 99, 4.2, 9.6, "2026-12-19", "plain"),
-    "//test/qemu:flight_check_binaries_test": ("short", 100, 5.2, 14.2, "2026-12-19", "plain"),
-    "//test/qemu:flight_pages_test": ("short", 99, 3.4, 9.2, "2026-12-19", "plain"),
-    "//test/qemu:flight_probe_test": ("short", 99, 3.9, 10.4, "2026-12-19", "plain"),
-    "//test/qemu:flight_reader_test": ("short", 99, 3.7, 8.7, "2026-12-19", "plain"),
-    "//test/qemu:flight_recorder_failed_test": ("short", 99, 3.8, 19.3, "2026-12-19", "plain"),
-    "//test/qemu:flight_recorder_kill_test": ("short", 98, 4.3, 14.3, "2026-12-19", "plain"),
-    "//test/qemu:flight_recorder_test": ("short", 98, 3.2, 7.6, "2026-12-19", "plain"),
     "//test/qemu:forget_cases_test": ("short", 3, 6.0, 6.4, "2026-12-26", "plain"),
     "//test/qemu:forget_power_loss_test_btrfs": ("moderate", 30, 22.2, 33.7, "2026-12-26", "plain"),
     "//test/qemu:forget_power_loss_test_ext4": ("moderate", 30, 23.9, 36.0, "2026-12-26", "plain"),
@@ -325,7 +300,6 @@ GUEST_LIMITS = {
     "//test/qemu:cut_removal_test_ext4_journal": ("moderate", 2, 18.5, 18.6, "2026-12-25", "plain"),
     "//test/qemu:cut_removal_test_xfs": ("moderate", 2, 19.3, 20.0, "2026-12-25", "plain"),
     "//test/qemu:cut_removal_test_btrfs": ("moderate", 2, 24.6, 24.9, "2026-12-25", "plain"),
-    "//test/qemu:perf_switch_events_test_uml": ("short", 1, 1.0, 1.0, "2026-12-27", "plain"),
     "//test/qemu:power_cut_pairs_test_btrfs": ("eternal", 3, 110.7, 651.6, "2026-12-27", "msan"),
     "//test/qemu:power_cut_pairs_test_ext4": ("eternal", 3, 125.4, 755.9, "2026-12-27", "msan"),
     "//test/qemu:power_cut_pairs_test_xfs": ("eternal", 3, 93.2, 598.5, "2026-12-27", "msan"),
@@ -341,11 +315,8 @@ GUEST_LIMITS = {
     "//test/qemu:nfs_sync_test": ("moderate", 6, 21.0, 26.5, "2026-12-25", "plain"),
     "//test/qemu:nfs_source_test_btrfs": ("moderate", 6, 17.4, 23.3, "2026-12-24", "asan"),
     "//test/qemu:nfs_source_test_ext4": ("moderate", 50, 27.4, 33, "2026-12-26", "plain"),
-    "//test/qemu:quiet_disks_test": ("short", 10, 4.3, 6.9, "2026-12-22", "plain"),
-    "//test/qemu:kernel_oops_guest_test": ("short", 97, 4.7, 15.9, "2026-12-19", "plain"),
     "//test/qemu:lifecycle_test": ("moderate", 164, 18.6, 51.1, "2026-12-19", "plain"),
     "//test/qemu:ltp_locks_test_ext4": ("long", 3, 98.4, 241, "2026-12-26", "asan"),
-    "//test/qemu:mem_sampler_test": ("short", 96, 4.55, 12, "2026-12-19", "plain"),
     "//test/qemu:memory_test_btrfs": ("long", 160, 67.8, 303.7, "2026-12-19", "plain"),
     "//test/qemu:memory_test_ext4": ("long", 162, 56.55, 291.2, "2026-12-19", "plain"),
     "//test/qemu:memory_test_xfs": ("long", 161, 80.5, 246.2, "2026-12-19", "plain"),
@@ -406,7 +377,6 @@ GUEST_LIMITS = {
     "//test/qemu:power_test_btrfs": ("moderate", 166, 9.6, 26.2, "2026-12-19", "plain"),
     "//test/qemu:power_test_ext4": ("moderate", 166, 9.350000000000001, 51.7, "2026-12-19", "plain"),
     "//test/qemu:power_test_xfs": ("moderate", 166, 10.6, 38.4, "2026-12-19", "plain"),
-    "//test/qemu:pressure_probe_test": ("long", 108, 4.9, 282.1, "2026-12-25", "plain"),
     "//test/qemu:pynfs_0_test_uml": ("moderate", 35, 36.5, 44.6, "2026-12-19", "plain"),
     # Two boots under one limit, like pynfs_2_test_uml, which a slow host
     # killed at the short limit (boot 1 at 21.5 s against 7-10 s usually):
@@ -416,9 +386,7 @@ GUEST_LIMITS = {
     "//test/qemu:pynfs_3_test_uml": ("moderate", 34, 18.5, 23.1, "2026-12-19", "coverage"),
     "//test/qemu:pynfs_rpc_timeout_call_thread_test": ("moderate", 96, 8.35, 26.8, "2026-12-19", "plain"),
     "//test/qemu:pynfs_rpc_timeout_test": ("short", 96, 7.8, 16.7, "2026-12-19", "plain"),
-    "//test/qemu:quiet_kernel_test": ("moderate", 165, 16.6, 44.6, "2026-12-19", "plain"),
     "//test/qemu:profile_recording_test": ("moderate", 5, 41.7, 61.4, "2026-12-27", "plain"),
-    "//test/qemu:ram_disks_test": ("moderate", 165, 6.5, 29.9, "2026-12-19", "plain"),
     "//test/qemu:readdir_boundary_test": ("long", 165, 47.8, 209.5, "2026-12-19", "plain"),
     "//test/qemu:release_build_test": ("moderate", 5, 34.0, 36.9, "2026-12-27", "plain"),
     "//test/qemu:release_leak_test": ("moderate", 160, 7.65, 32.1, "2026-12-19", "plain"),
@@ -441,8 +409,6 @@ GUEST_LIMITS = {
     "//test/qemu:rename_test_ext4": ("moderate", 164, 22.05, 93.3, "2026-12-19", "plain"),
     "//test/qemu:rename_test_xfs": ("moderate", 164, 22.3, 73.8, "2026-12-19", "plain"),
     "//test/qemu:request_counts_test": ("moderate", 157, 9.8, 38.4, "2026-12-19", "plain"),
-    "//test/qemu:run_qemu_verdict_cc_test": ("long", 91, 31.8, 187.3, "2026-12-25", "plain"),
-    "//test/qemu:scsi_disks_test": ("short", 99, 4.3, 13.7, "2026-12-19", "plain"),
     "//test/qemu:setattr_test_btrfs": ("moderate", 165, 11.7, 99.9, "2026-12-19", "plain"),
     "//test/qemu:setattr_test_ext4": ("moderate", 165, 10.5, 67.7, "2026-12-19", "plain"),
     "//test/qemu:setattr_test_xfs": ("moderate", 165, 10.7, 48.2, "2026-12-19", "plain"),
@@ -482,7 +448,6 @@ GUEST_LIMITS = {
     "//test/qemu:setid_diff_test_xfs_truncate": ("long", 150, 43.5, 346.1, "2026-12-19", "plain"),
     "//test/qemu:setid_diff_test_xfs_write": ("long", 149, 41.0, 321.2, "2026-12-19", "plain"),
     "//test/qemu:setid_diff_test_xfs_zero": ("eternal", 150, 50.3, 634.2, "2026-12-19", "plain"),
-    "//test/qemu:shard_test": ("short", 86, 4.2, 18.5, "2026-12-19", "plain"),
     "//test/qemu:shutdown_abort_test": ("moderate", 145, 5.1, 23.3, "2026-12-19", "plain"),
     "//test/qemu:sibylfs_native_test_btrfs": ("moderate", 119, 25.6, 68.3, "2026-12-19", "plain"),
     "//test/qemu:sibylfs_native_test_ext4": ("moderate", 117, 25.3, 71, "2026-12-19", "plain"),
@@ -553,34 +518,14 @@ GUEST_LIMITS = {
     "//test/qemu:subvolume_test": ("moderate", 82, 13.1, 32.6, "2026-12-19", "plain"),
     "//test/qemu:sync_point_counts_test": ("moderate", 102, 4.55, 23.9, "2026-12-19", "plain"),
     "//test/qemu:sync_timer_test_uml": ("moderate", 15, 4.4, 27.3, "2026-12-26", "coverage"),
-    "//test/qemu:testutil_seedfile_test": ("short", 1, 6.0, 6.0, "2026-12-24", "plain"),
-    "//test/qemu:testutil_seedfile_test_latest": ("short", 1, 6.0, 6.0, "2026-12-24", "plain"),
     "//test/qemu:wipe_test_btrfs": ("long", 30, 83.4, 216.9, "2026-12-26", "plain"),
     "//test/qemu:wipe_test_ext4": ("long", 30, 69.6, 131.0, "2026-12-26", "plain"),
     "//test/qemu:wipe_test_xfs": ("long", 30, 65.1, 147.8, "2026-12-26", "plain"),
     "//test/qemu:write_error_test": ("short", 20, 6.6, 9.8, "2026-12-24", "plain"),
     "//test/qemu:write_error_test_latest": ("short", 20, 6.0, 8.8, "2026-12-24", "plain"),
     "//test/qemu:syscall_traces_test": ("moderate", 156, 14.95, 85.2, "2026-12-19", "plain"),
-    "//test/qemu:sysrq_hang_test": ("moderate", 22, 60.3, 61, "2026-12-19", "plain"),
     "//test/qemu:tcg_boot_test": ("short", 98, 4.0, 10.6, "2026-12-19", "plain"),
-    "//test/qemu:test_filter_test": ("short", 31, 4.2, 10.8, "2026-12-19", "plain"),
-    "//test/qemu:test_filter_test_uml": ("short", 39, 1.2, 1.9, "2026-12-19", "plain"),
-    "//test/qemu:time_travel_cross_disk_ruled_test_uml": ("short", 40, 1.6, 4.3, "2026-12-19", "plain"),
-    "//test/qemu:time_travel_cross_disk_unruled_test_uml": ("short", 40, 1.2, 3.1, "2026-12-19", "coverage"),
-    "//test/qemu:time_travel_cut_test_uml": ("short", 35, 2.3, 5.3, "2026-12-19", "coverage"),
-    "//test/qemu:time_travel_determinism_test_uml": ("short", 42, 2.6, 7.5, "2026-12-19", "plain"),
-    "//test/qemu:time_travel_disk_clock_test_uml": ("short", 43, 1.4, 3.1, "2026-12-19", "coverage"),
-    "//test/qemu:time_travel_disks_test_uml": ("short", 42, 0.8, 2.7, "2026-12-19", "plain"),
-    "//test/qemu:time_travel_image_test_uml": ("short", 42, 1.4, 3.2, "2026-12-19", "coverage"),
-    "//test/qemu:time_travel_iowait_test_uml": ("moderate", 120, 7.5, 31.7, "2026-12-23", "plain"),
-    "//test/qemu:time_travel_memory_test_uml": ("short", 25, 4.1, 8.9, "2026-12-19", "coverage"),
-    "//test/qemu:time_travel_mounted_btrfs_test_uml": ("moderate", 14, 2.4, 26.3, "2026-12-26", "plain"),
-    "//test/qemu:time_travel_mounted_xfs_test_uml": ("short", 42, 2.6, 12.2, "2026-12-19", "plain"),
-    "//test/qemu:time_travel_random_test_uml": ("short", 42, 2.7, 10.6, "2026-12-19", "plain"),
-    "//test/qemu:time_travel_schedule_read_first_test_uml": ("short", 41, 1.2, 3.1, "2026-12-19", "coverage"),
-    "//test/qemu:time_travel_schedule_write_first_test_uml": ("short", 41, 1.2, 5.5, "2026-12-19", "coverage"),
     "//test/qemu:time_travel_stress_determinism_test_uml": ("long", 57, 36.7, 377.5, "2026-12-23", "coverage"),
-    "//test/qemu:time_travel_unseeded_random_test_uml": ("short", 42, 2.7, 12.3, "2026-12-19", "plain"),
     "//test/qemu:trace_crash_test": ("long", 216, 33.0, 132.5, "2026-12-23", "asan"),
     "//test/qemu:trace_crash_test_uml": ("long", 13, 21, 130.2, "2026-12-26", "plain"),
     "//test/qemu:trace_create_test": ("moderate", 197, 18.8, 51.8, "2026-12-19", "plain"),
@@ -596,7 +541,6 @@ GUEST_LIMITS = {
     "//test/qemu:trim_label_test_ext4": ("moderate", 148, 5.9, 30.1, "2026-12-19", "plain"),
     "//test/qemu:trim_label_test_xfs": ("moderate", 148, 6.6, 93.2, "2026-12-19", "plain"),
     "//test/qemu:unbound_subvolume_idle_test": ("moderate", 61, 9.5, 39.4, "2026-12-27", "tsan"),
-    "//test/qemu:waitexit_test": ("short", 92, 4.5, 10.9, "2026-12-19", "plain"),
     "//test/qemu:wipe_fault_test": ("moderate", 48, 11, 27, "2026-12-26", "plain"),
     "//test/qemu:write_test_btrfs": ("moderate", 159, 14.4, 80.6, "2026-12-19", "plain"),
     "//test/qemu:write_test_ext4": ("moderate", 160, 15.0, 79.2, "2026-12-19", "plain"),
@@ -605,7 +549,6 @@ GUEST_LIMITS = {
     "//test/qemu:xattr_limits_test_ext4": ("moderate", 150, 4.8, 26, "2026-12-19", "plain"),
     "//test/qemu:xattr_limits_test_ext4_uml": ("short", 163, 1.5, 11.8, "2026-12-19", "plain"),
     "//test/qemu:xattr_limits_test_xfs": ("moderate", 149, 5.3, 23, "2026-12-19", "plain"),
-    "//test/qemu:xfs_features_test": ("short", 45, 5.7, 11.3, "2026-12-19", "plain"),
     "//test/qemu:xfstests_generic_705_test_ext4": ("eternal", 5, 305, 875, "2026-12-22", "coverage"),
     "//test/qemu:xfstests_generic_705_test_xfs": ("eternal", 5, 306, 1372, "2026-12-22", "coverage"),
     "//third_party/pynfs:pynfs_file_test": ("short", 101, 3.8, 9.5, "2026-12-19", "plain"),
@@ -678,8 +621,6 @@ GUEST_LIMITS = {
     "//test/qemu:frozen_sync_test_ext4": ("short", 1, 5, 10, "2026-12-24", "plain"),
     "//test/qemu:frozen_sync_test_xfs": ("short", 1, 5, 10, "2026-12-24", "plain"),
     "//test/qemu:frozen_sync_nojournal_test": ("short", 2, 6.3, 7.6, "2026-12-24", "plain"),
-    "//test/qemu:rootfs_program_test": ("short", 5, 4.0, 6.0, "2026-12-26", "plain"),
-    "//test/qemu:rootfs_program_test_uml": ("short", 5, 1.0, 2.0, "2026-12-26", "plain"),
     "//test/qemu:remount_ro_durable_nojournal_test": ("short", 2, 6.9, 8.4, "2026-12-24", "plain"),
     "//test/qemu:write_error_nojournal_test": ("short", 1, 5.2, 5.2, "2026-12-24", "plain"),
     "//test/qemu:clock_fails_test_uml": ("short", 1, 5, 10, "2026-12-25", "plain"),
@@ -724,13 +665,9 @@ GUEST_LIMITS = {
     "//test/qemu:kernel_facts_detached_mount_test": ("short", 5, 3.0, 6.4, "2026-12-26", "plain"),
     "//test/qemu:kernel_facts_detached_mount_test_6_12": ("short", 5, 6.0, 8.1, "2026-12-26", "plain"),
     "//test/qemu:kernel_facts_detached_mount_test_latest": ("short", 5, 5.0, 5.9, "2026-12-26", "plain"),
-    "//test/qemu:kernel_facts_failslab_test": ("short", 5, 5, 5.3, "2026-12-21", "plain"),
     "//test/qemu:kernel_facts_fuse_test": ("short", 5, 5, 5.6, "2026-12-21", "plain"),
     "//test/qemu:kernel_facts_fuse_test_6_12": ("short", 5, 5, 6.6, "2026-12-21", "plain"),
     "//test/qemu:kernel_facts_fuse_test_latest": ("short", 5, 5, 9.9, "2026-12-21", "plain"),
-    "//test/qemu:kernel_facts_guest_clocks_test": ("short", 1, 5, 5, "2026-12-24", "plain"),
-    "//test/qemu:kernel_facts_guest_clocks_test_6_12": ("short", 1, 5, 5, "2026-12-24", "plain"),
-    "//test/qemu:kernel_facts_guest_clocks_test_latest": ("short", 1, 5, 5, "2026-12-24", "plain"),
     "//test/qemu:kernel_facts_held_fd_test_btrfs": ("short", 5, 8, 8.4, "2026-12-21", "plain"),
     "//test/qemu:kernel_facts_held_fd_test_btrfs_latest": ("short", 5, 8, 9.3, "2026-12-21", "plain"),
     "//test/qemu:kernel_facts_held_fd_test_ext4": ("short", 5, 4, 8.3, "2026-12-21", "plain"),
@@ -855,11 +792,7 @@ GUEST_LIMITS = {
     "//test/qemu:forget_harness_row_by_row_test": ("moderate", 505, 40, 105, "2026-12-26", "plain"),
     "//test/qemu:forget_harness_test": ("long", 834, 23, 288, "2026-12-26", "plain"),
     "//test/qemu:kernel_bug_btrfs_failed_inode_read_test": ("moderate", 11, 2.5, 3.3, "2026-12-26", "asan"),
-    "//test/qemu:kernel_facts_reclaim_test": ("moderate", 24, 3.15, 24.5, "2026-12-27", "tsan"),
-    "//test/qemu:kernel_facts_reclaim_test_6_12": ("short", 8, 1.65, 5.2, "2026-12-26", "asan"),
-    "//test/qemu:kernel_facts_reclaim_test_latest": ("short", 8, 1.15, 4, "2026-12-26", "plain"),
     "//test/qemu:mount_dcfs_systemd_test": ("moderate", 38, 22.2, 60, "2026-12-26", "plain"),
-    "//test/qemu:noisy_kernel_test": ("moderate", 11, 1.6, 2.3, "2026-12-26", "asan"),
     "//test/qemu:pjdfstest_rest2_native_test_btrfs": ("moderate", 11, 17.5, 20.5, "2026-12-26", "asan"),
     "//test/qemu:pjdfstest_rest2_native_test_ext4": ("moderate", 28, 21.05, 45, "2026-12-26", "plain"),
     "//test/qemu:pjdfstest_rest2_native_test_ext4_journal": ("moderate", 11, 17.4, 18.9, "2026-12-26", "asan"),
@@ -910,11 +843,6 @@ GUEST_LIMITS = {
     "//test/qemu:stress_random_test_ext4": ("eternal", 17, 103.2, 292.5, "2026-12-26", "plain"),
     "//test/qemu:stress_random_test_xfs": ("eternal", 17, 78.7, 163.5, "2026-12-26", "msan"),
     "//test/qemu:sync_point_cost_test": ("long", 36, 108.3, 132, "2026-12-26", "plain"),
-    "//test/qemu:sysrq_count_test_uml": ("moderate", 14, 60.1, 62.3, "2026-12-26", "coverage"),
-    "//test/qemu:sysrq_hang_ext_test_uml": ("moderate", 14, 60.05, 61.7, "2026-12-26", "coverage"),
-    "//test/qemu:sysrq_hang_test_uml": ("moderate", 11, 60, 60.2, "2026-12-26", "plain"),
-    "//test/qemu:sysrq_spin_test": ("moderate", 35, 60.2, 61.1, "2026-12-26", "msan"),
-    "//test/qemu:sysrq_spin_test_uml": ("moderate", 9, 60, 60.6, "2026-12-26", "plain"),
     "//test/qemu:trace_daemon_fault_forget_one_more_test": ("moderate", 29, 12.2, 25.8, "2026-12-26", "coverage"),
     "//test/qemu:trace_daemon_fault_generation_moves_test": ("short", 28, 12.8, 21.6, "2026-12-26", "asan"),
     "//test/qemu:trace_daemon_fault_recheck_blind_test": ("moderate", 32, 11.05, 24, "2026-12-26", "plain"),
@@ -927,7 +855,6 @@ GUEST_LIMITS = {
     "//test/qemu:trace_removed_test": ("eternal", 31, 176.5, 511.3, "2026-12-26", "coverage"),
     "//test/qemu:trace_setattr_test": ("long", 30, 39.5, 143.9, "2026-12-26", "plain"),
     "//test/qemu:trace_write_test": ("eternal", 28, 161.2, 588.4, "2026-12-26", "asan"),
-    "//test/qemu:tt_bound_test_uml": ("eternal", 14, 154, 656.9, "2026-12-26", "plain"),
     "//test/qemu:update_from_release_test": ("moderate", 11, 6.4, 10.7, "2026-12-26", "asan"),
     "//test/qemu:xfstests_ext_generic_192_test_btrfs_uml": ("long", 8, 19.7, 35.3, "2026-12-26", "asan"),
     "//test/qemu:xfstests_ext_generic_192_test_ext4_journal_uml": ("long", 8, 23.95, 36, "2026-12-26", "asan"),
@@ -977,11 +904,6 @@ GUEST_LIMITS = {
 
 # shrink-only list: see test/qemu/guest_limits_unmeasured.txt
 UNMEASURED = [
-    "//test/qemu:expected_skips_fixture_cc_test",
-    "//test/qemu:expected_skips_fixture_cc_test_uml",
-    "//test/qemu:expected_skips_fixture_test",
-    "//test/qemu:expected_skips_fixture_test_uml",
-    "//test/qemu:memory_selection_test_unit_fixture_test",
     "//test/qemu:xfstests_10_native_test_btrfs",
     "//test/qemu:xfstests_10_native_test_ext4",
     "//test/qemu:xfstests_10_native_test_xfs",
@@ -1270,40 +1192,3 @@ UNMEASURED = [
     "//test/qemu:xfstests_slow_generic_750_test_xfs",
     "//test/qemu:xfstests_slow_generic_750_test_xfs_uml",
 ]
-
-def guest_class(label, limits = GUEST_LIMITS):
-    """The timeout class of a test that has one: its row's, or "eternal".
-
-    Args:
-        label: the test's label, "//package:name".
-        limits: the measured table (GUEST_LIMITS; a unit test passes its own).
-
-    Returns:
-        "short", "moderate", "long" or "eternal".
-    """
-    return limits[label][0] if label in limits else "eternal"
-
-def guest_timeout(name, base = None, limits = None):
-    """The timeout class of the test `name` of the package being loaded.
-
-    Args:
-        name: the test's name.
-        base: the test that `name` is a kernel variant of
-            (kernel_variants.bzl): a variant with no row of its own has its
-            base's class, as the same test on another kernel; a variant with
-            one (measured on its kernel) has its own.
-        limits: the measured table of another repository's file system
-            (guest_filesystem's `limits`), or None for this one's tables.
-
-    Returns:
-        The class; fails with the refusal for a test in neither table.
-    """
-    measured = GUEST_LIMITS if limits == None else limits
-    unmeasured = UNMEASURED if limits == None else []
-    label = "//%s:%s" % (native.package_name(), name)
-    if base and label not in measured and label not in unmeasured:
-        label = "//%s:%s" % (native.package_name(), base)
-    refusal = guest_limit_refusal(label, measured, unmeasured)
-    if refusal:
-        fail(refusal)
-    return guest_class(label, measured)

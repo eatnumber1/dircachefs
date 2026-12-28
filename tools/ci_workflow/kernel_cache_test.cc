@@ -173,10 +173,11 @@ TEST(KernelCacheTest, TheKernelTargetsAreListed) {
                                      "//third_party/linux:qemu_6_18"}));
 }
 
-// The workflow builds the one target of them all (test/env/BUILD.bazel).
+// The workflow builds the one target of them all (bedrock's
+// test/env/BUILD.bazel).
 TEST(KernelCacheTest, TheWorkflowCachesTheKernels) {
   EXPECT_THAT(KernelCacheProblems(WorkflowOf(kCi), FileOf(kBazelrc),
-                                  {"//test/env:cached_kernels"}),
+                                  {"@bedrock//test/env:cached_kernels"}),
               IsEmpty());
 }
 

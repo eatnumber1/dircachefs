@@ -28,12 +28,13 @@ first record says whether its setup worked (`ok`, `partial`: the recorder runs
 but its clock or an event is not set, or `failed`: it does not run). At a normal
 end the reader stops tracing, drains the ring and sends a last record with the
 count of dropped events, and init waits until that record has been written out
-before it powers the guest off. `test/qemu/guest/init`'s `finish` does wait:
+before it powers the guest off. The guest's init does wait:
 `flight_recorder stop` sends the last pages and the counters and drains the
-console port before `reboot -f` (`test/qemu/guest/flight_recorder.cc`). The
-host may also end the guest: a timeout ends a hung one, and with `KillAnytime`
-a timeout or a power cut ends it at any step (in setup, running, hung or after
-the test); what the ring and the console held is lost.
+console port before `reboot -f`
+(`@bedrock//test/qemu:guest/flight_recorder.cc`). The host may also end the
+guest: a timeout ends a hung one, and with `KillAnytime` a timeout or a power
+cut ends it at any step (in setup, running, hung or after the test); what the
+ring and the console held is lost.
 
 The host decides only after the guest is off or dead, and only from what it
 received: `complete` needs a clean setup record, a non-empty stream and a final
@@ -151,9 +152,9 @@ Each abstraction with what it costs in closure and the slice that closes it:
 
 ## Trace validation
 
-None yet. The guest reader (`test/qemu/guest/flight_recorder.cc`) streams the
-channel's records, and the host checks the kept file
-(`CheckRecorderStream` in `test/qemu/flight_recorder_check.cc`, over the
-decoder in `test/qemu/flight_stream.cc`), but nothing turns them into a trace
-this spec can read (S4 builds the decoder's JSON). The trace spec and the
-removal of the gap line of `tools/repo_shape_models.txt` are S4/S5's.
+None yet. The guest reader (`@bedrock//test/qemu:guest/flight_recorder.cc`)
+streams the channel's records, and the host checks the kept file
+(`CheckRecorderStream` in `@bedrock//test/qemu:flight_recorder_check.cc`, over
+the decoder in `@bedrock//test/qemu:flight_stream.cc`), but nothing turns them
+into a trace this spec can read (S4 builds the decoder's JSON). The trace spec
+and the removal of the gap line of `tools/repo_shape_models.txt` are S4/S5's.

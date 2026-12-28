@@ -3,11 +3,10 @@
 load("@bedrock//tools:style_checks.bzl", "style_findings_here")
 
 # What the tests and the host tools stand on, and nothing that changes often:
-# the guest helpers (testutil, fhtest, waitexit and what testutil links), and
-# the library that reads the process environment. A package of its own, and
-# nothing in it may depend on //tools: a change to a BUILD file makes Bazel
-# analyse anew every target of its package and every target above those, and
-# these are under 2,688 targets outside //tools (2026-12-24).
+# the guest helper fhtest, and the trace of a stock NFS server. A package of
+# its own, and nothing in it may depend on //tools: a change to a BUILD
+# file makes Bazel analyse anew every target of its package and every target
+# above those, and these are under 2,688 targets outside //tools (2026-12-24).
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library")
 load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
 load("//test/qemu:qemu_cc_test.bzl", "qemu_cc_test")
@@ -27,45 +26,6 @@ cc_binary(
     name = "fhtest",
     srcs = ["fhtest.c"],
     visibility = ["//visibility:public"],
-)
-
-# Small guest-only helpers for the scripts of the QEMU suite: syscalls busybox's
-# own applets can't drive precisely enough or don't expose at all (truncate(2)
-# without an intervening open(); nanosecond-precision utimensat(2);
-# fchmodat(2) with AT_SYMLINK_NOFOLLOW, which busybox's chmod has no
-# equivalent for; renameat2(2) with RENAME_NOREPLACE/RENAME_EXCHANGE; and
-# xattr syscalls/fallocate(2), which busybox has no applets for at all;
-# locking a cache database before dcfs starts, which no busybox applet can --
-# see testutil.c's "sqlite-lock" subcommand, used by
-# //test/qemu:mount_dcfs_test).
-# Statically linked like //dcfs:main_static, for the same reason: the QEMU
-# initramfs has no dynamic loader or shared libc. Same --config=asan/
-# --config=ubsan select() as //dcfs:main_static and qemu_cc_test.bzl, and
-# for the same reason (glibc cannot be fully statically linked with ASan).
-cc_binary(
-    name = "testutil",
-    testonly = True,
-    srcs = ["testutil.c"],
-    features = select({
-        "@bedrock//tools/build_settings:asan_build": [],
-        "@bedrock//tools/build_settings:ubsan_build": [],
-        "@bedrock//tools/build_settings:msan_build": [],
-        "@bedrock//tools/build_settings:tsan_build": [],
-        "//conditions:default": ["fully_static_link"],
-    }),
-    # Stripped, as :kernel_oops is: the image is in every guest's root tmpfs,
-    # and the margin of guest_margin_test is what it leaves (6,070,936 bytes
-    # unstripped, 4,480,632 stripped).
-    linkopts = ["-Wl,--strip-all"],
-    linkstatic = True,
-    # Public, as :kernel_oops and :mem_sampler: guest/init runs it in every
-    # guest, so every initramfs that qemu_cc_test builds (any package) has it.
-    visibility = ["//visibility:public"],
-    deps = [
-        ":progress",
-        ":waitexit",
-        "@sqlite//:sqlite3",
-    ],
 )
 
 cc_library(
@@ -126,7 +86,7 @@ qemu_cc_test(
     name = "nfs_stock_trace_no_client_test",
     size = "small",
     srcs = ["nfs_stock_trace_no_client_test.cc"],
-    kernel = "//test/env:kernel_no_nfs",
+    kernel = "@bedrock//test/env:kernel_no_nfs",
     deps = [
         ":nfs_stock_trace",
         "@absl//absl/status",
@@ -136,25 +96,6 @@ qemu_cc_test(
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
-)
-
-cc_library(
-    name = "progress",
-    srcs = ["progress.cc"],
-    hdrs = ["progress.h"],
-    visibility = ["//test/qemu:__pkg__"],
-    deps = [
-        "@absl//absl/base:nullability",
-        "@absl//absl/strings",
-        "@absl//absl/strings:str_format",
-    ],
-)
-
-cc_library(
-    name = "waitexit",
-    srcs = ["waitexit.c"],
-    hdrs = ["testutil.h"],
-    visibility = ["//test/qemu:__pkg__"],
 )
 
 # Every test of the package: a root of //tools:test_graph (tools/test_roots.bzl).
