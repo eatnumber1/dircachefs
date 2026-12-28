@@ -52,6 +52,7 @@ def xattr_kernel(name, series, tarball, patch, plant = None):
                 ([GUARD_EDIT] if series == "latest" else []),
         glue = "xattr_glue",
         glue_in = "fs",
+        glue_includes = ["error_pointers.h"],
         patch = patch,
         plant = plant,
         rewrite = " -e '%s' -e '%s'" % (OPERAND_REWRITE, POISON_REWRITE),

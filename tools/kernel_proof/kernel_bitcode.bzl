@@ -48,7 +48,7 @@ DESCRIPTOR_EDITS = [
 ]
 
 # A pointer that is an errno (ERR_PTR) is a number, which crux-llvm compares
-# with no pointer. The glue has these three.
+# with no pointer. The glue has these three, of error_pointers.h.
 ERROR_POINTER_EDITS = [
     (
         "include/linux/err.h",
@@ -135,6 +135,7 @@ def kernel_bitcode(
         sources = CREDENTIAL_SOURCES,
         glue = "kernel_glue",
         glue_in = "kernel",
+        glue_includes = [],
         edits = [],
         rewrite = "",
         plant = None):
@@ -148,6 +149,7 @@ def kernel_bitcode(
       glue: the glue's C file and header here, without their endings. The kernel
         has them as "dcfs_GLUE".
       glue_in: the kernel's directory that the glue is compiled in.
+      glue_includes: headers here that the glue includes, as "dcfs_HEADER".
       edits: what the sources need before crux-llvm can read them, each a file
         and a sed expression, which must change it.
       rewrite: more of _REWRITE, for these sources.
@@ -170,8 +172,8 @@ def kernel_bitcode(
         overlay = "//third_party/lkl:arch_lkl",
         patches = [patch],
         added = {
-            glue_target + ending: glue + ending
-            for ending in [".c", ".h"]
+            "%s/dcfs_%s" % (glue_in, source): source
+            for source in [glue + ".c", glue + ".h"] + glue_includes
         },
         edits = edits + ([plant] if plant else []),
         # kbuild enters the directories of arch/lkl twice for these targets: two

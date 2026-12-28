@@ -33,6 +33,12 @@ tools/kernel_proof/xattr_calls.h | GPL-2.0-only OR PolyForm-Noncommercial-1.0.0 
 tools/kernel_proof/harness_xattr_calls.cc | GPL-2.0-only OR PolyForm-Noncommercial-1.0.0 | test-only | ours: linked with the kernel's code in the proof of the stand-ins, as credential_calls.cc
 tools/kernel_proof/xattr_glue.h | GPL-2.0-only OR PolyForm-Noncommercial-1.0.0 | test-only | ours: read by xattr_glue.c and by the harness
 tools/kernel_proof/xattr_glue.c | GPL-2.0-only | test-only | ours: compiled as a file of the kernel, as kernel_glue.c
+tools/kernel_proof/attribute_calls.cc | GPL-2.0-only OR PolyForm-Noncommercial-1.0.0 | test-only | ours: the stand-ins of the calls that change attributes, as credential_calls.cc
+tools/kernel_proof/attribute_calls.h | GPL-2.0-only OR PolyForm-Noncommercial-1.0.0 | test-only | ours, as credential_calls.cc
+tools/kernel_proof/harness_attribute_calls.cc | GPL-2.0-only OR PolyForm-Noncommercial-1.0.0 | test-only | ours: linked with the kernel's code in the proof of the stand-ins, as credential_calls.cc
+tools/kernel_proof/attribute_glue.h | GPL-2.0-only OR PolyForm-Noncommercial-1.0.0 | test-only | ours: read by attribute_glue.c and by the harness
+tools/kernel_proof/attribute_glue.c | GPL-2.0-only | test-only | ours: compiled as a file of the kernel, as kernel_glue.c
+tools/kernel_proof/error_pointers.h | GPL-2.0-only | test-only | ours: included by the glues, as kernel_glue.c
 third_party/lkl/0001-linux-6.12.patch | GPL-2.0-only | test-only | patches arch/lkl (Linux Kernel Library) and headers of Linux 6.12, both GPL-2.0; the hunks for the headers are LKL's own or follow them
 third_party/lkl/0001-linux-6.18.patch | GPL-2.0-only | test-only | patches arch/lkl (Linux Kernel Library) and headers of Linux 6.18, both GPL-2.0; the hunks for the headers are LKL's own or follow them
 third_party/lkl/0001-linux-7.3.patch | GPL-2.0-only | test-only | patches arch/lkl (Linux Kernel Library) and headers of Linux 7.3, both GPL-2.0; the hunks for the headers are LKL's own or follow them

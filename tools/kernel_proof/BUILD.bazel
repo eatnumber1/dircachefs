@@ -9,6 +9,12 @@ load("@rules_cc//cc:defs.bzl", "cc_library")
 load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
 load("//tools:tree_files.bzl", "tree_files")
 load("//tools/parser_proof:linked_licences.bzl", "linked_licences_tests")
+load(
+    ":attributes.bzl",
+    "attribute_canary",
+    "attribute_kernel",
+    "attribute_proofs",
+)
 load(":kernel_bitcode.bzl", "kernel_bitcode")
 load(":names.bzl", "name_canary", "name_kernel", "name_proofs")
 load(":proofs.bzl", "stand_in_canary", "stand_in_proof")
@@ -1373,6 +1379,710 @@ test_suite(
     tags = ["manual"],
     visibility = ["//tools:__pkg__"],
 )
+
+cc_library(
+    name = "attribute_calls_header",
+    hdrs = ["attribute_calls.h"],
+)
+
+# The stand-ins of the calls that change attributes, under either licence too.
+cc_library(
+    name = "attribute_calls",
+    srcs = ["attribute_calls.cc"],
+    hdrs = ["attribute_calls.h"],
+    visibility = ["//tools/parser_proof:__pkg__"],
+)
+
+cc_library(
+    name = "attribute_glue_header",
+    hdrs = ["attribute_glue.h"],
+)
+
+[
+    attribute_kernel(
+        name = "attribute_kernel_" + series,
+        patch = "//third_party/lkl:0001-linux-%s.patch" % release,
+        series = series,
+        tarball = "@linux_%s_tarball//file" % series,
+    )
+    for series, release in KERNELS.items()
+]
+
+[
+    attribute_proofs(
+        name = "attribute_calls_" + series,
+        kernel = ":attribute_kernel_" + series,
+        vacuity = series == "latest",
+    )
+    for series in KERNELS
+]
+
+# A rule of the stand-ins for attributes broken. Together they break each one.
+[
+    attribute_canary(
+        name = "plant_attribute_" + name,
+        kernel = ":attribute_kernel_latest",
+        plant = (old, new),
+        run = run,
+        what = what,
+    )
+    for name, run, what, old, new in [
+        (
+            "a_group_that_is_not_the_other",
+            "chown",
+            "answer",
+            "return group == caller.fsgid || group == caller.other_group;",
+            "return group == caller.fsgid;",
+        ),
+        (
+            "a_group_that_is_not_fsgid",
+            "chown",
+            "answer",
+            "return group == caller.fsgid || group == caller.other_group;",
+            "return group == caller.other_group;",
+        ),
+        (
+            "setgid_without_its_capability",
+            "chmod",
+            "mode",
+            "return IsIn(caller, group) || caller.cap_fsetid;",
+            "return IsIn(caller, group);",
+        ),
+        (
+            "setgid_kept_for_all",
+            "chmod",
+            "mode",
+            "    if (!KeepsSetgid(caller, object.group)) object.mode " +
+            "&= ~uint32_t{S_ISGID};\n",
+            "",
+        ),
+        (
+            "an_owner_without_cap_fowner",
+            "chmod",
+            "answer",
+            "return object.owner == caller.fsuid || caller.cap_fowner;",
+            "return object.owner == caller.fsuid;",
+        ),
+        (
+            "an_owner_by_cap_fowner_alone",
+            "chmod",
+            "answer",
+            "object.owner == caller.fsuid || caller.cap_fowner",
+            "object.owner == kNoId || caller.cap_fowner",
+        ),
+        (
+            "a_chown_without_cap_chown",
+            "chown",
+            "answer",
+            "  if (caller.cap_chown) return true;\n",
+            "",
+        ),
+        (
+            "a_file_given_away",
+            "chown",
+            "answer",
+            "(owns && change.owner == object.owner)",
+            "owns",
+        ),
+        (
+            "a_group_change_by_another",
+            "chown",
+            "answer",
+            "(owns && (change.group == object.group",
+            "(true && (change.group == object.group",
+        ),
+        (
+            "a_group_kept_by_who_is_not_in_it",
+            "chown",
+            "answer",
+            "change.group == object.group ||",
+            "false ||",
+        ),
+        (
+            "a_group_that_the_owner_is_in",
+            "chown",
+            "answer",
+            "|| IsIn(caller, change.group)",
+            "",
+        ),
+        (
+            "setgid_that_is_not_for_programs",
+            "chown",
+            "mode",
+            "return (object.mode & S_IXGRP) != 0 ||",
+            "return",
+        ),
+        (
+            "setgid_lost_only_by_programs",
+            "ftruncate",
+            "mode",
+            "!KeepsSetgid(caller, object.group);\n" +
+            "}",
+            "(KeepsSetgid(caller, object.group) && false);\n" +
+            "}",
+        ),
+        (
+            "a_time_past_the_file_system",
+            "utimens",
+            "mtime",
+            "std::clamp(time.seconds, object.earliest, object.latest)",
+            "std::max(time.seconds, object.earliest)",
+        ),
+        (
+            "a_time_before_the_file_system",
+            "utimens",
+            "atime",
+            "std::clamp(time.seconds, object.earliest, object.latest)",
+            "std::min(time.seconds, object.latest)",
+        ),
+        (
+            "nanoseconds_of_whole_seconds",
+            "chmod",
+            "ctime",
+            "object.whole_seconds || seconds != time.seconds",
+            "seconds != time.seconds",
+        ),
+        (
+            "nanoseconds_past_the_file_system",
+            "chmod",
+            "ctime",
+            "object.whole_seconds || seconds != time.seconds",
+            "object.whole_seconds",
+        ),
+        (
+            "an_immutable_mode",
+            "chmod",
+            "answer",
+            "object.immutable || object.append_only;",
+            "object.append_only;",
+        ),
+        (
+            "an_append_only_mode",
+            "chmod",
+            "answer",
+            "object.immutable || object.append_only;",
+            "object.immutable;",
+        ),
+        (
+            "an_immutable_object_given_a_mode",
+            "chmod",
+            "answer",
+            "change.sets_mode || change.sets_owner || " +
+            "change.sets_group ||\n" +
+            "                 change.of_times;",
+            "change.sets_owner || change.sets_group || change.of_times;",
+        ),
+        (
+            "an_immutable_object_given_an_owner",
+            "chown",
+            "answer",
+            "change.sets_mode || change.sets_owner || " +
+            "change.sets_group ||\n" +
+            "                 change.of_times;",
+            "change.sets_mode || change.sets_group || change.of_times;",
+        ),
+        (
+            "an_immutable_object_given_a_group",
+            "chown",
+            "answer",
+            "change.sets_mode || change.sets_owner || " +
+            "change.sets_group ||\n" +
+            "                 change.of_times;",
+            "change.sets_mode || change.sets_owner || change.of_times;",
+        ),
+        (
+            "an_immutable_object_given_times",
+            "utimens",
+            "answer",
+            "change.sets_group ||\n" +
+            "                 change.of_times;",
+            "change.sets_group;",
+        ),
+        (
+            "an_immutable_object_touched",
+            "utimens",
+            "answer",
+            "  if (object.immutable) return -EPERM;\n",
+            "",
+        ),
+        (
+            "a_touch_by_all",
+            "utimens",
+            "answer",
+            "MayActAsOwner(object, caller) ? 0 : caller.write_refusal",
+            "MayActAsOwner(object, caller) ? 0 : 0 * caller.write_refusal",
+        ),
+        (
+            "a_touch_that_asks_the_owner",
+            "utimens",
+            "answer",
+            "return MayActAsOwner(object, caller) ? 0 : " +
+            "caller.write_refusal;",
+            "return caller.write_refusal;",
+        ),
+        (
+            "a_verity_file_truncated",
+            "truncate",
+            "answer",
+            "  if (object.verity) return -EPERM;\n",
+            "",
+        ),
+        (
+            "a_swap_file_truncated",
+            "truncate",
+            "answer",
+            "return object.swap ? -ETXTBSY : 0;",
+            "return 0;",
+        ),
+        (
+            "a_swap_file_grown",
+            "truncate",
+            "answer",
+            "if (size <= object.size) return object.swap ? -ETXTBSY : 0;",
+            "if (object.swap) return -ETXTBSY;\n" +
+            "  if (size <= object.size) return 0;",
+        ),
+        (
+            "a_shrink_over_the_limit",
+            "truncate",
+            "answer",
+            "if (size <= object.size) return",
+            "if (size == object.size) return",
+        ),
+        (
+            "a_size_over_the_limit",
+            "ftruncate",
+            "answer",
+            "std::cmp_greater(size, caller.size_limit)",
+            "std::cmp_equal(size, caller.size_limit)",
+        ),
+        (
+            "a_size_limit_without_a_signal",
+            "truncate",
+            "signal",
+            "    caller.size_signal = true;\n",
+            "",
+        ),
+        (
+            "a_size_over_the_file_system",
+            "truncate",
+            "answer",
+            "return size > object.largest ? -EFBIG : 0;",
+            "return 0;",
+        ),
+        (
+            "a_refused_truncate_that_was_done",
+            "truncate",
+            "answer",
+            "    if (refused != 0) return refused;\n" +
+            "  }\n" +
+            "  if (!change.forced)",
+            "    if (refused == -EPERM) return refused;\n" +
+            "  }\n" +
+            "  if (!change.forced)",
+        ),
+        (
+            "a_truncate_that_asks_the_owner",
+            "truncate",
+            "answer",
+            "  if (!change.forced) {",
+            "  if (true) {",
+        ),
+        (
+            "a_chown_by_all",
+            "chown",
+            "answer",
+            "if (!MayGive(object, caller, change)) return -EPERM;",
+            "if (!MayGive(object, caller, change)) {\n" +
+            "    }",
+        ),
+        (
+            "a_mode_by_all",
+            "chmod",
+            "answer",
+            "bool as_owner = change.sets_mode || change.of_times;",
+            "bool as_owner = change.of_times;",
+        ),
+        (
+            "times_by_all",
+            "utimens",
+            "answer",
+            "bool as_owner = change.sets_mode || change.of_times;",
+            "bool as_owner = change.sets_mode;",
+        ),
+        (
+            "a_capability_that_stays",
+            "chown",
+            "capability",
+            "  if (change.kills_capability) object.has_capability = " +
+            "false;\n",
+            "",
+        ),
+        (
+            "a_file_system_that_never_refuses",
+            "chmod",
+            "answer",
+            "  if (fate.refusal != 0) return fate.refusal;\n",
+            "",
+        ),
+        (
+            "a_size_that_stays",
+            "truncate",
+            "size",
+            "  if (change.sets_size) object.size = change.size;\n",
+            "",
+        ),
+        (
+            "an_owner_that_stays",
+            "chown",
+            "owner",
+            "  if (change.sets_owner) object.owner = change.owner;\n",
+            "",
+        ),
+        (
+            "a_group_that_stays",
+            "chown",
+            "group",
+            "  if (change.sets_group) object.group = change.group;\n",
+            "",
+        ),
+        (
+            "a_mode_that_stays",
+            "chmod",
+            "mode",
+            "    object.mode = change.mode;\n",
+            "",
+        ),
+        (
+            "an_atime_that_stays",
+            "utimens",
+            "atime",
+            "  if (change.sets_atime) object.atime = Kept(object, " +
+            "change.atime);\n",
+            "",
+        ),
+        (
+            "an_mtime_that_stays",
+            "utimens",
+            "mtime",
+            "  if (change.sets_mtime) object.mtime = Kept(object, " +
+            "change.mtime);\n",
+            "",
+        ),
+        (
+            "an_mtime_after_a_new_size",
+            "truncate",
+            "mtime",
+            "  if (resized) object.mtime = Kept(object, fate.now);\n",
+            "",
+        ),
+        (
+            "a_ctime_after_a_new_size",
+            "truncate",
+            "ctime",
+            "if (change.sets_ctime || resized)",
+            "if (change.sets_ctime || !resized)",
+        ),
+        (
+            "a_ctime_that_stays",
+            "chmod",
+            "ctime",
+            "if (change.sets_ctime || resized)",
+            "if (resized)",
+        ),
+        (
+            "a_change_that_may_not_be",
+            "chmod",
+            "answer",
+            "int64_t refused = MayChange(object, caller, change);",
+            "int64_t refused = 0 * MayChange(object, caller, change);",
+        ),
+        (
+            "a_symlinks_mode",
+            "chmod",
+            "answer",
+            "  if (change.sets_mode && S_ISLNK(object.mode)) return " +
+            "-EOPNOTSUPP;\n",
+            "",
+        ),
+        (
+            "setuid_kept",
+            "chown",
+            "mode",
+            "(change.kills_setuid ? uint32_t{S_ISUID} : 0) |",
+            "uint32_t{0} |",
+        ),
+        (
+            "setgid_kept",
+            "chown",
+            "mode",
+            "(change.kills_setgid ? uint32_t{S_ISGID} : 0)",
+            "uint32_t{0}",
+        ),
+        (
+            "a_truncate_that_loses_what_cap_fsetid_keeps",
+            "truncate",
+            "mode",
+            "bool loses = !caller.cap_fsetid;",
+            "bool loses = true;",
+        ),
+        (
+            "a_truncate_that_never_sets_times",
+            "ftruncate",
+            "mtime",
+            ".sets_mtime = by_descriptor,",
+            ".sets_mtime = false,",
+        ),
+        (
+            "a_truncate_that_never_sets_the_ctime",
+            "ftruncate",
+            "ctime",
+            ".sets_ctime = by_descriptor,",
+            ".sets_ctime = false,",
+        ),
+        (
+            "a_truncate_that_keeps_setuid",
+            "truncate",
+            "mode",
+            ".kills_setuid = loses && (object.mode & S_ISUID) != 0,",
+            ".kills_setuid = false,",
+        ),
+        (
+            "a_truncate_that_keeps_setgid",
+            "truncate",
+            "mode",
+            ".kills_setgid = loses && LosesSetgid(object, caller),\n" +
+            "      .kills_capability = object",
+            ".kills_setgid = false,\n" +
+            "      .kills_capability = object",
+        ),
+        (
+            "a_truncate_that_keeps_the_capability",
+            "ftruncate",
+            "capability",
+            ".kills_capability = object.has_capability,",
+            ".kills_capability = false,",
+        ),
+        (
+            "a_flag_that_nobody_knows",
+            "chmod",
+            "answer",
+            "  return (flags & ~kKnown) == 0;",
+            "  return (flags & ~kKnown) != 1;",
+        ),
+        (
+            "a_time_without_nanoseconds",
+            "utimens",
+            "answer",
+            "time.nanoseconds < kNanosecondsPerSecond",
+            "time.nanoseconds <= kNanosecondsPerSecond",
+        ),
+        (
+            "a_time_of_negative_nanoseconds",
+            "utimens",
+            "answer",
+            "time.nanoseconds >= 0 && time.nanoseconds < " +
+            "kNanosecondsPerSecond",
+            "time.nanoseconds < kNanosecondsPerSecond",
+        ),
+        (
+            "an_omitted_atime",
+            "utimens",
+            "atime",
+            ".sets_atime = atime.nanoseconds != UTIME_OMIT,",
+            ".sets_atime = true,",
+        ),
+        (
+            "an_omitted_mtime",
+            "utimens",
+            "mtime",
+            ".sets_mtime = mtime.nanoseconds != UTIME_OMIT,",
+            ".sets_mtime = true,",
+        ),
+        (
+            "an_atime_of_now",
+            "utimens",
+            "atime",
+            ".atime = atime_now ? now : atime,",
+            ".atime = atime,",
+        ),
+        (
+            "an_mtime_of_now",
+            "utimens",
+            "mtime",
+            ".mtime = mtime_now ? now : mtime,",
+            ".mtime = mtime,",
+        ),
+        (
+            "one_time_of_now_that_touches",
+            "utimens",
+            "answer",
+            "bool touches = atime_now && mtime_now;",
+            "bool touches = atime_now || mtime_now;",
+        ),
+        (
+            "a_mode_of_a_type",
+            "chmod",
+            "mode",
+            "(mode & ALLPERMS) | (object.mode & S_IFMT)",
+            "mode & (ALLPERMS | S_IFMT)",
+        ),
+        (
+            "a_directory_that_loses_setgid",
+            "chown",
+            "mode",
+            "bool loses = !S_ISDIR(object.mode);",
+            "bool loses = true;",
+        ),
+        (
+            "an_owner_of_minus_one",
+            "chown",
+            "owner",
+            ".sets_owner = owner != kNoId,",
+            ".sets_owner = true,",
+        ),
+        (
+            "a_group_of_minus_one",
+            "chown",
+            "group",
+            ".sets_group = group != kNoId,",
+            ".sets_group = true,",
+        ),
+        (
+            "omitted_times_that_ask",
+            "utimens",
+            "answer",
+            "  if (atime.nanoseconds == UTIME_OMIT && " +
+            "mtime.nanoseconds == UTIME_OMIT) {\n" +
+            "    return 0;\n" +
+            "  }\n",
+            "",
+        ),
+        (
+            "times_that_are_none",
+            "utimens",
+            "answer",
+            "if (!IsTime(atime) || !IsTime(mtime)) return -EINVAL;",
+            "if (!IsTime(atime) || !IsTime(mtime)) return 0;",
+        ),
+        (
+            "a_directory_truncated",
+            "truncate",
+            "answer",
+            "  if (S_ISDIR(object.mode)) return -EISDIR;\n",
+            "",
+        ),
+        (
+            "a_truncate_that_does_not_ask",
+            "truncate",
+            "answer",
+            "  if (caller.write_refusal != 0) return " +
+            "caller.write_refusal;\n",
+            "",
+        ),
+        (
+            "a_truncate_of_a_program_that_runs",
+            "truncate",
+            "answer",
+            "  if (object.executed) return -ETXTBSY;\n",
+            "",
+        ),
+        (
+            "an_append_only_file_truncated",
+            "truncate",
+            "answer",
+            "  if (object.append_only) return -EPERM;\n" +
+            "  if (object.executed)",
+            "  if (object.executed)",
+        ),
+        (
+            "an_append_only_file_truncated_when_open",
+            "ftruncate",
+            "answer",
+            "  if (object.append_only) return -EPERM;\n" +
+            "  return Resize",
+            "  return Resize",
+        ),
+        (
+            "a_truncate_that_may_only_read",
+            "ftruncate",
+            "answer",
+            "!S_ISREG(object.mode) || !writable",
+            "!S_ISREG(object.mode) || writable",
+        ),
+        (
+            "a_truncate_of_a_pipe",
+            "ftruncate",
+            "answer",
+            "!S_ISREG(object.mode) || !writable",
+            "!writable",
+        ),
+    ]
+]
+
+# Of the releases before 6.18 alone.
+attribute_canary(
+    name = "plant_attribute_a_mount_asked_in_turn",
+    kernel = ":attribute_kernel_6_12",
+    plant = (
+        "  if (fate.mount_first && object.mount_refusal != 0) {\n" +
+        "    return object.mount_refusal;\n" +
+        "  }\n",
+        "",
+    ),
+    run = "truncate",
+    what = "answer",
+)
+
+# A break of the kernel, which the proof must find too.
+[
+    [
+        attribute_kernel(
+            name = "attribute_kernel_" + name,
+            patch = "//third_party/lkl:0001-linux-7.3.patch",
+            plant = (file, plant),
+            series = "latest",
+            tarball = "@linux_latest_tarball//file",
+        ),
+        attribute_canary(
+            name = "plant_attribute_kernel_" + name,
+            kernel = ":attribute_kernel_" + name,
+            run = run,
+            what = what,
+        ),
+    ]
+    for name, run, what, file, plant in [
+        (
+            "that_lets_all_chown",
+            "chown",
+            "answer",
+            "fs/attr.c",
+            "s/^\tif \\(vfsuid_eq_kuid\\(vfsuid, current_fsuid\\(" +
+            "\\)\\)\\) \\{/\tif (1) {/",
+        ),
+        (
+            "that_keeps_the_setgid_of_a_program",
+            "chown",
+            "mode",
+            "fs/attr.c",
+            "s/^\tif \\(mode & S_IXGRP\\)/\tif (0)/",
+        ),
+        (
+            "that_forgets_the_size_limit",
+            "truncate",
+            "answer",
+            "fs/attr.c",
+            "s/limit = rlimit\\(RLIMIT_FSIZE\\);/limit = RLIM_INFINITY;/",
+        ),
+        (
+            "that_omits_no_time",
+            "utimens",
+            "atime",
+            "fs/utimes.c",
+            "s/newattrs.ia_valid &= ~ATTR_ATIME;/;/",
+        ),
+    ]
+]
 
 # The manual guest tests, for //tools:test_graph. Last: it reads only the
 # targets declared above it (tools/test_needs_test checks the order).
