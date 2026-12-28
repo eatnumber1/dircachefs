@@ -16,6 +16,7 @@ load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
 _GLUE_HEADERS = {
     "attribute_calls": ":attribute_glue_header",
     "credential_calls": ":kernel_glue_header",
+    "io_calls": ":io_glue_header",
     "name_calls": ":name_glue_header",
     "open_calls": ":open_glue_header",
     "stat_calls": ":stat_glue_header",
@@ -26,6 +27,7 @@ _GLUE_HEADERS = {
 # crux does not read the vectors that clang makes of these.
 _COPTS = {
     "attribute_calls": ["-fno-slp-vectorize"],
+    "io_calls": ["-fno-slp-vectorize"],
     "open_calls": ["-fno-slp-vectorize"],
     "stat_calls": ["-fno-slp-vectorize"],
     "sync_calls": ["-fno-slp-vectorize"],

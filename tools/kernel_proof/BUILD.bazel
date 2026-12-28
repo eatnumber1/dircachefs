@@ -16,6 +16,7 @@ load(
     "attribute_kernel",
     "attribute_proofs",
 )
+load(":ios.bzl", "io_canary", "io_kernel", "io_proofs")
 load(":kernel_bitcode.bzl", "kernel_bitcode")
 load(":names.bzl", "name_canary", "name_kernel", "name_proofs")
 load(":opens.bzl", "open_canary", "open_kernel", "open_proofs")
@@ -2911,6 +2912,436 @@ open_canary(
             "writers",
             "fs/open.c",
             "s/^\tput_file_access\\(f\\);/\t;/",
+        ),
+    ]
+]
+
+cc_library(
+    name = "io_calls_header",
+    hdrs = ["io_calls.h"],
+)
+
+# The stand-ins of the reads and writes, under either licence too.
+cc_library(
+    name = "io_calls",
+    srcs = ["io_calls.cc"],
+    hdrs = ["io_calls.h"],
+    visibility = ["//tools/parser_proof:__pkg__"],
+)
+
+cc_library(
+    name = "io_glue_header",
+    hdrs = ["io_glue.h"],
+)
+
+[
+    io_kernel(
+        name = "io_kernel_" + series,
+        patch = "//third_party/lkl:0001-linux-%s.patch" % release,
+        tarball = "@linux_%s_tarball//file" % series,
+    )
+    for series, release in KERNELS.items()
+]
+
+[
+    io_proofs(
+        name = "io_calls_" + series,
+        kernel = ":io_kernel_" + series,
+        vacuity = series == "latest",
+    )
+    for series in KERNELS
+]
+
+# A rule of the stand-ins for reads and writes broken. Together they break each
+# one.
+[
+    io_canary(
+        name = "plant_%s_%s" % (run, name),
+        kernel = ":io_kernel_latest",
+        plant = (old, new),
+        run = run,
+        what = what,
+    )
+    for run, name, what, old, new in [
+        (
+            "pread",
+            "that_looks_at_its_file_first",
+            "answer",
+            "  done = {};\n  if (offset < 0) return -EINVAL;\n" +
+            "  if (!file.reads)",
+            "  done = {};\n  if (!file.reads) return -EBADF;\n" +
+            "  if (offset < 0) return -EINVAL;\n  if (!file.reads)",
+        ),
+        (
+            "pread",
+            "of_a_file_to_write",
+            "answer",
+            "if (!file.reads) return -EBADF;",
+            "",
+        ),
+        (
+            "pread",
+            "past_the_last_offset",
+            "answer",
+            "  if (!IsRange(count, offset)) return -EINVAL;\n" +
+            "  count = std::min(count, kMostAtOnce);\n  if (count == 0 ||",
+            "  count = std::min(count, kMostAtOnce);\n  if (count == 0 ||",
+        ),
+        (
+            "pread",
+            "of_the_last_offset",
+            "answer",
+            "return count <= kMostOffset",
+            "return count < kMostOffset",
+        ),
+        (
+            "pread",
+            "of_more_than_2_gib",
+            "answer",
+            "uint64_t kPage = 4096;",
+            "uint64_t kPage = 8192;",
+        ),
+        (
+            "pread",
+            "at_the_end",
+            "answer",
+            "offset >= file.size) return 0",
+            "offset > file.size) return 0",
+        ),
+        (
+            "pread",
+            "of_nothing",
+            "answer",
+            "if (count == 0 || offset",
+            "if (offset",
+        ),
+        (
+            "pread",
+            "refused",
+            "answer",
+            "  if (fate.refusal != 0) return fate.refusal;\n  uint64_t there",
+            "  uint64_t there",
+        ),
+        (
+            "pread",
+            "past_the_end",
+            "answer",
+            "std::min({fate.taken, count, there})",
+            "std::min({fate.taken, count, there + 1})",
+        ),
+        (
+            "pread",
+            "of_another_place",
+            "place",
+            "  done.place = offset;\n",
+            "  done.place = 0;\n",
+        ),
+        (
+            "pwrite",
+            "that_looks_at_its_file_first",
+            "answer",
+            "  if (offset < 0) return -EINVAL;\n" +
+            "  if (!file.writes) return -EBADF;\n  if (!IsRange",
+            "  if (!file.writes) return -EBADF;\n" +
+            "  if (offset < 0) return -EINVAL;\n  if (!IsRange",
+        ),
+        (
+            "pwrite",
+            "of_a_file_to_read",
+            "answer",
+            "  if (!file.writes) return -EBADF;\n  if (!IsRange",
+            "  if (!IsRange",
+        ),
+        (
+            "pwrite",
+            "past_the_last_offset",
+            "answer",
+            "  if (!IsRange(count, offset)) return -EINVAL;\n" +
+            "  return WriteIter",
+            "  return WriteIter",
+        ),
+        (
+            "pwrite",
+            "of_more_than_2_gib",
+            "answer",
+            "std::min(count, kMostAtOnce), offset,",
+            "count, offset,",
+        ),
+        (
+            "pwrite",
+            "to_swap",
+            "answer",
+            "  if (file.swap) return -ETXTBSY;\n",
+            "",
+        ),
+        (
+            "pwrite",
+            "of_nothing_to_swap",
+            "answer",
+            "  if (file.swap) return -ETXTBSY;\n  if (count == 0) return 0;\n",
+            "  if (count == 0) return 0;\n  if (file.swap) return -ETXTBSY;\n",
+        ),
+        (
+            "pwrite",
+            "of_nothing",
+            "answer",
+            "  if (count == 0) return 0;\n  done.place",
+            "  done.place",
+        ),
+        (
+            "pwrite",
+            "that_appends_nowhere",
+            "place",
+            "kind.appends ? file.size : offset",
+            "offset",
+        ),
+        (
+            "pwrite",
+            "without_a_limit",
+            "answer",
+            "if (limit != kNoLimit)",
+            "if (false && limit != kNoLimit)",
+        ),
+        (
+            "pwrite",
+            "with_no_limit_as_one",
+            "answer",
+            "if (limit != kNoLimit)",
+            "if (limit != kNoLimit - 1)",
+        ),
+        (
+            "pwrite",
+            "at_the_limit",
+            "answer",
+            "if (place >= most)",
+            "if (place > most)",
+        ),
+        (
+            "pwrite",
+            "without_the_signal",
+            "signalled",
+            "done.signalled = true;",
+            "done.signalled = false;",
+        ),
+        (
+            "pwrite",
+            "past_the_limit",
+            "answer",
+            "    allowed = std::min(allowed, most - place);\n",
+            "",
+        ),
+        (
+            "pwrite",
+            "at_the_largest_size",
+            "answer",
+            "if (place >= file.most)",
+            "if (place > file.most)",
+        ),
+        (
+            "pwrite",
+            "far_below_the_largest_size",
+            "answer",
+            "return std::min(allowed, file.most - place);",
+            "return std::min(allowed, (file.most - place) / 2);",
+        ),
+        (
+            "pwrite",
+            "refused",
+            "answer",
+            "  if (fate.refusal != 0) return fate.refusal;\n  done.bytes",
+            "  done.bytes",
+        ),
+        (
+            "pwrite",
+            "of_less_than_it_may",
+            "answer",
+            "std::min(fate.taken, static_cast<uint64_t>(allowed))",
+            "std::min(fate.taken, static_cast<uint64_t>(allowed / 2))",
+        ),
+        (
+            "pwrite",
+            "told_as_whole",
+            "answer",
+            "if (!kind.syncs) return taken;",
+            "if (!kind.syncs) return allowed;",
+        ),
+        (
+            "pwrite",
+            "that_shortens_the_file",
+            "size",
+            "std::max(file.size, done.place + taken)",
+            "done.place + taken",
+        ),
+        (
+            "pwrite",
+            "that_leaves_the_size",
+            "size",
+            "  file.size = std::max(file.size, done.place + taken);\n",
+            "",
+        ),
+        (
+            "pwrite",
+            "whose_sync_is_not_told",
+            "answer",
+            "  if (fate.sync_refusal != 0) return fate.sync_refusal;\n",
+            "",
+        ),
+        (
+            "pwrite",
+            "whose_sync_is_forgotten",
+            "synced",
+            "  done.synced = true;\n",
+            "",
+        ),
+        (
+            "pwrite",
+            "that_forgets_o_append",
+            "place",
+            ".appends = (file.status & O_APPEND) != 0",
+            ".appends = false",
+        ),
+        (
+            "pwrite",
+            "that_forgets_o_dsync",
+            "synced",
+            ".syncs = (file.status & O_DSYNC) != 0 ||",
+            ".syncs =",
+        ),
+        (
+            "pwrite",
+            "that_is_not_written_through",
+            "synced",
+            "(file.status & O_DSYNC) != 0 || file.written_through",
+            "(file.status & O_DSYNC) != 0",
+        ),
+        (
+            "pwritev2",
+            "that_looks_at_its_file_first",
+            "answer",
+            "  if (offset < 0) return -EINVAL;\n" +
+            "  if (!file.writes) return -EBADF;\n  count",
+            "  if (!file.writes) return -EBADF;\n" +
+            "  if (offset < 0) return -EINVAL;\n  count",
+        ),
+        (
+            "pwritev2",
+            "of_a_file_to_read",
+            "answer",
+            "  if (!file.writes) return -EBADF;\n  count",
+            "  count",
+        ),
+        (
+            "pwritev2",
+            "past_the_last_offset",
+            "answer",
+            "  if (!IsRange(count, offset)) return -EINVAL;\n  // include",
+            "  // include",
+        ),
+        (
+            "pwritev2",
+            "of_more_than_2_gib",
+            "answer",
+            "  count = std::min(count, kMostAtOnce);\n" +
+            "  if (count == 0) return 0;\n",
+            "  if (count == 0) return 0;\n",
+        ),
+        (
+            "pwritev2",
+            "of_nothing_to_swap",
+            "answer",
+            "  if (count == 0) return 0;\n  if (!IsRange",
+            "  if (!IsRange",
+        ),
+        (
+            "pwritev2",
+            "that_forgets_its_sync",
+            "synced",
+            "(flags & (RWF_DSYNC | RWF_SYNC)) != 0",
+            "(flags & RWF_SYNC) != 0",
+        ),
+        (
+            "pwritev2",
+            "that_forgets_its_whole_sync",
+            "synced",
+            "(flags & (RWF_DSYNC | RWF_SYNC)) != 0",
+            "(flags & RWF_DSYNC) != 0",
+        ),
+        (
+            "pwritev2_append",
+            "to_its_offset",
+            "place",
+            "  kind.appends |= to_the_end;\n",
+            "",
+        ),
+        (
+            "pwritev2_noappend",
+            "to_the_end",
+            "place",
+            "    kind.appends = false;\n",
+            "",
+        ),
+        (
+            "pwritev2_noappend",
+            "of_a_file_that_only_grows",
+            "answer",
+            "    if (file.append_only) return -EPERM;\n",
+            "",
+        ),
+        (
+            "pwritev2_noappend",
+            "without_o_append",
+            "answer",
+            "if (not_to_the_end && kind.appends) {",
+            "if (not_to_the_end) {",
+        ),
+        (
+            "pwritev2_both",
+            "taken",
+            "answer",
+            "  if (to_the_end && not_to_the_end) return -EINVAL;\n",
+            "",
+        ),
+    ]
+]
+
+# A break of the kernel, which the proof must find too.
+[
+    [
+        io_kernel(
+            name = "io_kernel_" + name,
+            patch = "//third_party/lkl:0001-linux-7.3.patch",
+            plant = (file, plant),
+            tarball = "@linux_latest_tarball//file",
+        ),
+        io_canary(
+            name = "plant_io_kernel_" + name,
+            kernel = ":io_kernel_" + name,
+            run = run,
+            what = what,
+        ),
+    ]
+    for name, run, what, file, plant in [
+        (
+            "that_writes_past_the_limit",
+            "pwrite",
+            "answer",
+            "fs/read_write.c",
+            "s/\\*count = min\\(\\*count, limit - pos\\);/;/",
+        ),
+        (
+            "that_syncs_the_data_alone",
+            "pwrite",
+            "synced-in-part",
+            "include/linux/fs.h",
+            "s/\\(iocb->ki_flags & IOCB_SYNC\\) \\? 0 : 1/1/",
+        ),
+        (
+            "that_skips_a_byte",
+            "pread",
+            "of-the-caller",
+            "fs/read_write.c",
+            "s/iov_iter_ubuf\\(&iter, ITER_DEST, buf, len\\);/" +
+            "iov_iter_ubuf(\\&iter, ITER_DEST, buf + 1, len);/",
         ),
     ]
 ]
