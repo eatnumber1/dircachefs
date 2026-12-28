@@ -400,14 +400,18 @@ TEST(RealScopeTest, HasTheModelsAndNotTheirHarness) {
 }
 
 TEST(DefaultPhasesTest, AreTheTiersOfTheLanguage) {
-  EXPECT_THAT(DefaultPhases(MutantLanguage::kTla, /*small_only=*/false),
-              ElementsAre(ElementsAre("--config=fast", "//formal/..."),
-                          ElementsAre("--test_size_filters=small,medium",
-                                      "//formal/...")));
+  EXPECT_THAT(
+      DefaultPhases(MutantLanguage::kTla, /*small_only=*/false),
+      ElementsAre(
+          ElementsAre("--build_tests_only", "--config=fast", "//formal/..."),
+          ElementsAre("--build_tests_only", "--test_size_filters=small,medium",
+                      "//formal/...")));
   EXPECT_THAT(DefaultPhases(MutantLanguage::kTla, /*small_only=*/true),
-              ElementsAre(ElementsAre("--config=fast", "//formal/...")));
+              ElementsAre(ElementsAre("--build_tests_only", "--config=fast",
+                                      "//formal/...")));
   EXPECT_THAT(DefaultPhases(MutantLanguage::kCpp, /*small_only=*/true),
-              Contains(ElementsAre("--config=fast", "//dcfs/...")));
+              Contains(ElementsAre("--build_tests_only", "--config=fast",
+                                   "//dcfs/...")));
   EXPECT_THAT(ParsePhases("--config=fast //a/... ; //b:c"),
               ElementsAre(ElementsAre("--config=fast", "//a/..."),
                           ElementsAre("//b:c")));
