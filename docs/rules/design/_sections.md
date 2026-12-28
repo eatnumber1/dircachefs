@@ -927,7 +927,11 @@ directory again until the name is gone.
   `ESTALE` means that the row went, unless the object has no cached name to
   check (`MayBeGone`). A parent counts as "that directory is gone" only once
   its row went; any other error of it is a name that cannot be checked
-  (`EIO`). The model's `ServerDown` and
+  (`EIO`). A program is told `ESTALE` in place of that `EIO`, as by the NFS
+  mount itself (`BackingFilesystem::passes_on_a_stale_handle`): the kernel then
+  makes a call by path once more (`retry_estale`), and it succeeds if the
+  server has the file again. A call by descriptor is not made again, on either.
+  The model's `ServerDown` and
   `ServerUp` (with `TransientEstale`),
   `known_bugs/ident_net_forget_on_error` and
   `known_bugs/ident_net_unconfirmed_estale` show what forgetting on such an

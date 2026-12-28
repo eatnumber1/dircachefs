@@ -15,6 +15,9 @@
 // - ESTALE is said of no object that is there and that the cache has a name of;
 // - after an ESTALE that is no doubt (MayBeGone) the row is gone, and after any
 //   other error that a bare ESTALE ends in, the attributes are unknown;
+// - an error says that it is of a stale handle (OfAStaleHandle) exactly if the
+//   handle of what is opened answered a bare ESTALE and its row is still there,
+//   where no statement of the database fails;
 // - the names on the way up are asked for after a bare ESTALE alone;
 // - where dcfs opens by the name first, the names that the cache lost are asked
 //   for before any name is;
@@ -32,10 +35,11 @@
 // the reads of a generation, a birth time and a handle (ReadGeneration,
 // KnownBtime, FileHandle); ReconcileAttrs; names that lead elsewhere than the
 // cache has them, by a change that dcfs did not make; that a name's directory
-// has a row, which the schema's foreign key gives; that the payload of a doubt
-// is still on the status that the caller gets, and MayBeGone, which reads it;
-// AskForLostNames itself, and a row that goes while it asks, as that of a
-// directory that is gone may, with what is below it; descriptors left open.
+// has a row, which the schema's foreign key gives; that the payloads are still
+// on the status that the caller gets, and MayBeGone and OfAStaleHandle, which
+// read them; AskForLostNames itself, and a row that goes while it asks, as that
+// of a directory that is gone may, with what is below it; descriptors left
+// open.
 
 #include <asm-generic/errno.h>
 
@@ -167,6 +171,13 @@ void CheckRefused(const absl::Status &refused, bool named) {
   }
   if (g_identities.said_stale && !g_identities.failed) {
     Check(!row.present || !row.known, "known-after-a-stale-handle");
+  }
+  if (!g_identities.failed) {
+    bool kept = g_identities.said_stale && row.present;
+    Check(!kept || g_identities.said_of_a_stale_handle,
+          "stale-handle-not-told");
+    Check(kept || !g_identities.said_of_a_stale_handle,
+          "stale-handle-told-of-another");
   }
 }
 

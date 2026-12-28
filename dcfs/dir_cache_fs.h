@@ -375,6 +375,12 @@ class DirCacheFS : private Bookkeeping {
   // Pinned: FuseUnderOverlayFactsTest.AFailedCreateIsMadeAgainWithNoLookup
   std::optional<absl::Status> TakeFailedMake(const FuseRequest &req,
                                              const ProtocolRequest &request);
+  // What a request that failed for `failed` is answered: ESTALE where an object
+  // could not be opened by its handle and the source's own answer would be that
+  // (BackingFilesystem::passes_on_a_stale_handle), so that the kernel makes a
+  // call by path again. That repeats no change: what fails after one was made
+  // is logged, or is EEXIST (CreatedButNotCompleted).
+  absl::Status AsTheSourceAnswers(absl::Status failed) const;
   // LookAtSide of the directories of `request`, before it is served; only
   // where MountpointNames::MarksFirstRecords.
   void LookAtSides(const ProtocolRequest &request);
