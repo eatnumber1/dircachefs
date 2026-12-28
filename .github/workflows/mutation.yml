@@ -244,7 +244,7 @@ jobs:
         # run, so a survivor here is a candidate, not a gap.
         run: >
           tools/bazel run //tools/mutation:mutate --
-          run --tier=small --mutants=mutants.json
+          run --tier=small --jobs=4 --mutants=mutants.json
           --trim_disk_cache="$HOME/.cache/bazel-disk-cache"
           --shard ${{ matrix.shard }}/${{ matrix.shards }}
           --result=rotation-tla-${{ matrix.shard }}of${{ matrix.shards }}.json
