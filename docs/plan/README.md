@@ -5,8 +5,8 @@ The plan for dircachefs (dcfs) after the original plan was completed on
 under `phases/`. Every phase writes its tests first and shows them failing
 before the fix (see `process.md` and `/AGENTS.md`).
 
-- `execution.md`: the schedule: waves of parallel lanes,
-  the model for each lane, and the sync points between waves.
+- `execution.md`: the schedule of October 2026 in waves of parallel lanes.
+  History: nothing is scheduled from it now.
 - `process.md`: how phases are executed (conventions, subagent waves,
   models, review, budget).
 - `history.md`: the original plan (its Phases 0-7, all done) and
@@ -17,7 +17,7 @@ before the fix (see `process.md` and `/AGENTS.md`).
 - `notes/`: background verified while planning (kernel facts, the LKML
   discussion and libfuse_passthrough).
 - `review-fixes.md`: fix steps R1-R3 from the 2026-10-06 review of waves
-  1-2 (in progress).
+  1-2 (merged 2026-10-06).
 - `audits/`: the race, crash, tri-state, style and test-coverage audits
   from the original plan.
 
@@ -51,7 +51,7 @@ phase's file; `log.md` says where things stand.
 | 15 | [The `mount.dcfs` wrapper](phases/15-mount-dcfs-wrapper.md) | 15.0 man page done 2026-10-07; 15.1 + 15.2 merged 2026-10-09 106e16e (mount.dcfs with argv dispatch, dcfs. option split, private-namespace capture via open_tree, own daemonisation with readiness after INIT, syslog sink behind absl, exit 1/32/native, --source gone; three review rounds; util-linux paths untested until 15.6's guest); 15.6 systemd guest merged 2026-10-09 4fd3136 (Debian 13 cloud image pinned, systemd PID 1, fstab/mount -a/units/remount/journald asserted; found the restart race 15.6b and that mount(8) resolves UUID= before the helper); 15.6b merged 2026-10-10 461fc6a (umount.fuse.dcfs default and umount.fuse opt-in, the daemon's per-mount lock with a blocking wait and re-check, fusectl decides whether to wait, busy_timeout gone, the sleep/timer family banned, the sleep allowlist, style.md's no-timers rule; two Opus rounds); 15.5 fsck.dcfs, 15.8 allow_other always on, 15.9 the directory form is `dcfs.fstype=bind` (none refused, the clone capture gone) merged 2026-10-10 31e795c (fsck(8) statuses, the systemd guest checks passno 2 at boot, both deployment shapes asserted); 15.6d kernel: synchronous FUSE_DESTROY for plain mounts (the helper becomes the fallback) added 2026-10-10 to notes/kernel-patches.md, the list of kernel patches we want; 15.6c merged 2026-10-10 ddadd31 (Bazel's downloader prefers IPv4; mirrors for the Debian image; the fetch that broke CI run 38009667624 proven through Bazel); 15.7 docs merged 2026-10-09 50fee50 (README fstab/remount/logging/operations/log-message table, design.md wrapper and daemonization, packaging/ removed, dcfs.8 extended; nine systemd/util-linux statements for 15.6 to assert, listed in the phase file); 15.5 refined 2026-10-09 (fsck.dcfs for fstab's sixth field: delegates the backing's fsck, checks and rebuilds the cache, fsck(8) statuses) and 15.8 allow_other always on and refused in fstab (russ, 2026-10-09), both after 15.6b; 15.12 done 2026-10-11 e73edcb (NFS bind-export restart order, held-descriptor reading past client readahead hitting disk, runbook order updated); 15.11 done 2026-10-11 95dafad (native-type namespace capture and dcfs.fstype deleted, backing_capture removed, pre-mounted directory/bind model retained, docs/tests updated); 15.11c repair merged 2026-10-16 c0d1442 (the systemd guest fixture fixed for the bind form, the options test and the capture's leftovers deleted, fsck on bind lines documented as verified with a positive control, an NFS refusal test); 15.3 identity/cache path next (Opus); 15.4 stubs after Phase 14 |
 | 16 | [Reject case-insensitive and encrypted directories](phases/16-reject-casefold-and-encrypted-dirs.md) | planned |
 | 17 | [xfstests subset](phases/17-xfstests-subset.md) | 17.2e merged 2026-10-18 26bf55c1 (killpriv V2: the kernel's FUSE verdict obeyed for truncate both ways, one removal for fallocate and copy_file_range, /proc only after file capabilities go, startup refusal without CAP_FSETID or outside the init user namespace, CapabilitySet, caller_capabilities_test, kernel_facts cases for every relied-on kernel behaviour); 17.6 (tests pinning O_DIRECT and inotify behaviour) merged 2026-10-18 db922fd8 (kernel_facts_test on ext4, xfs and btrfs; btrfs falls back to buffered I/O for misaligned O_DIRECT where ext4 and xfs return EINVAL, and dcfs matches each); 17.1 merged 2026-10-10 5ea0719; 17.3 done 2026-10-11 313bff6 (the slowness investigated; side-by-side cost accounting via xfstests_costs.py showed daemon CPU accounts for 80-98% of extra latency, architectural design bottleneck from single-threaded loop and per-op SQLite transactions, notes/slowness-17.3.md, xfstests.slow updated); 17.2 done 2026-10-11 bc010b9 (setgid dropped on unprivileged writes via AsCaller, generic/683-685 passed); 17.2b merged 2026-10-17 1ed1280 (setgid through passthrough and a non-owner's write; 17.2c, 17.2d leads queued); 17.4 spike scheduled (in-daemon CPU breakdown under serial metadata storms) |
-| 18 | [Disk quota (EDQUOT)](phases/18-disk-quota-edquot.md) | planned (just before 19) |
+| 18 | [Disk quota (EDQUOT)](phases/18-disk-quota-edquot.md) | covered: `caller_capabilities_test` compares EDQUOT with the backing (checked 2026-12-28) |
 | 19 | [Soak test (manual)](phases/19-soak-test.md) | dropped (russ, 2026-12-27: "drop this") |
 | 20 | [Statistics](phases/20-statistics.md) | done as built 2026-12-27 (`dcfs stats`, for spin-ups; the phase file says what was not built) |
 | 21 | [Real-hardware checks](phases/21-real-hardware-checks.md) (russ, manual) | 21.2 dropped (russ, 2026-12-27: "drop this"); 21.1 after 11; runbook written 2026-10-11 (notes/trial-runbook-2026-10-11.md), russ to run it after an HWE kernel boot; first run 2026-10-11 on the production server (russ's agent): standby held under metadata work, a read woke the disk; NFS client leg in progress (notes/trial-2026-10-11.md); client leg done 2026-10-11: 175k files listed over NFS with the disk asleep, one read woke it; the restart-under-NFS finding is 15.12; 21.1 verdict 2026-10-11: success (russ) |
@@ -86,14 +86,19 @@ buys, alongside product work. This is an order, not a calendar schedule:
 4. M1's model and durability work: 12.16a, 25.28d/f/c, 22.7 and the
    rest; then M2, M2.5, M3, M4, M5.
 
+Checked 2026-12-28: 1 is done but for the rest of 24.10 (row F3238). 2 is
+done, or went with the foreman tooling (deleted 2026-12-10). Of 3, 25.147
+was not found and its row, F85, is closed. 4 is done but for 12.16a (row
+F4111) and 22.7, which was started that day.
+
 H's 25.164 waits for Q's 25.160, 25.147, 25.144, 25.145 and 25.146.
 Build no new Python-specific check machinery meanwhile (F108).
 
 | | Milestone | Steps | Done when |
 |---|---|---|---|
 | M0 | Gates | Gate steps already merged (inventory section 1), plus 24.2: minimum kernel 6.12, after its bug chain | the merged gates remain in place and 24.2 is merged with its fast tier green |
-| H | Harness | Done since 2026-10-17: 25.69, 25.70, 25.99c, 25.106, 25.109, 25.110, 25.111, 25.117a-e, 25.118, 25.119, 25.119b, 25.123-25.128, 25.130, 25.140, 25.142, 25.148; also merged 25.108, 25.129, 25.134, 25.162. Open: 25.161, 25.161a, 25.163, 25.164, 25.165, 25.166 (F104), 25.167 (F105), 25.168 (F87/F111/F118), 25.169 (F101), 25.120 (F56), F66, F68, 25.133, 25.112, 25.115, 25.121, 25.122; remaining harness follow-ups stay ranked by benefit | every open step listed is merged |
-| Q | Quality bumpers | 25.160a-h (25.160 survey merged), then 25.147 first; then 25.141, 25.143, 25.144, 25.145, 25.146, 25.103 sweep slices; moved from M0: 25.27a-d including 25.27a-IR, 25.72 (including 25.72f), 25.77, 25.78, 25.79 (survey merged; remaining investigation open), 25.39b, 25.44, 25.81, 25.57b; also 25.107, 25.131, 25.105, 25.149 (low priority). Other former M0 quality work still requiring closure: 25.68 remainder, 25.73 remainder, 25.75, 25.76, 25.45 item 1, 12.13c/b, 12.29, 25.66, 25.113, 25.114, 25.116, 26.46/47 remainder | every step listed is merged; 25.39b and 25.107 share one mutation gate, not two |
+| H | Harness | Done since 2026-10-17: 25.69, 25.70, 25.99c, 25.106, 25.109, 25.110, 25.111, 25.117a-e, 25.118, 25.119, 25.119b, 25.123-25.128, 25.130, 25.140, 25.142, 25.148; also merged 25.108, 25.129, 25.134, 25.162. Open: 25.161, 25.161a, 25.164, 25.165, 25.166 (F104), 25.167 (F105), 25.168 (F87/F111/F118), 25.169 (F101), 25.120 (F56), F66, F68, 25.133, 25.112, 25.115, 25.121, 25.122; remaining harness follow-ups stay ranked by benefit; 25.163 was dropped (russ, 2026-12-28) | every open step listed is merged |
+| Q | Quality bumpers | 25.160a-h (25.160 survey merged), then 25.147 first; then 25.143, 25.144, 25.145, 25.146, 25.103 sweep slices; moved from M0: 25.27a-d including 25.27a-IR, 25.72 (including 25.72f), 25.77, 25.78, 25.79 (survey merged; remaining investigation open), 25.39b, 25.44, 25.81, 25.57b; also 25.107, 25.131, 25.105, 25.149 (low priority). Other former M0 quality work still requiring closure: 25.68 remainder, 25.73 remainder, 25.75, 25.76, 25.45 item 1, 12.13c/b, 12.29, 25.66, 25.113, 25.114, 25.116, 26.46/47 remainder; 25.141 was dropped (russ, 2026-12-28) | every step listed is merged; 25.39b and 25.107 share one mutation gate, not two |
 | M1 | Gaps proved, then closed | 24.4 (done), 24.5 (merged 3b082c60), 24.6 (done), 24.7-24.11 (24.11 absorbs 25.10a); 25.132; 25.28b, 22.5, 17.2e (done), 12.24, then in this order: 12.16a, 25.10b/c (25.10a merged into 24.11), 12.19, 12.21, 12.20a/b, 17.2f and 17.2g, 25.28d, 25.28f, 25.28c, 26.40a/b/c, 22.7a to e, 25.28e (after 25.28d), 26.39, 23.19, 25.65 (not soon, russ 2026-10-19) | every user-visible promise in the README has a test and, where it is the protocol, a model property; the expected-red configs are all retired into the model (none left on main) |
 | M2 | CI you can trust | 26.41 and 26.43 (load-agnostic to zero, russ 2026-10-18; holds 26.36's follow-ups and the write_test_ext4 budget; split by item), 25.41 (approved 2026-10-19) and the type chain: 25.42, 25.35, 25.36, 25.37, 25.38 (module by module, about 800 lines per round), 25.39c/d, 25.46a/b/c, 12.26, 12.27 rest, 12.16b, 7.6b, the shell ports (boot.sh first), the 5.x hygiene steps, 17.5, 25.40 (support FUSE_STATX, russ 2026-10-17), 26.42 (warn about FUSE request timeouts at start, russ 2026-10-18) | main stays green through normal merges with no budget re-measure |
 | M2.5 | In-memory cache (the database on tmpfs) | 27.1, 27.2 | the guest suites pass with the cache on tmpfs, restart and reboot behave as documented, and the kernel-cache interplay is measured and decided |
@@ -107,10 +112,9 @@ what follows. Phase entries retain the scope and prerequisites.
 
 ## Queue (russ, 2026-10-19: "Yes I approve proposal 2 as a whole.")
 
-**Follow-up rows** are ordered in [ranking.tsv](ranking.tsv), one row id
-per line, highest priority first (row F1282). The scheduling principles
-file that once said who writes it and what reads it
-(`docs/rules/process/scheduling-principles.md`) was deleted.
+**Follow-up rows** (`followups/`) are the list of open work that is kept
+up. They have no order of their own: `ranking.tsv`, which gave one, was
+deleted on 2026-12-28, when one of its 14 rows (F1247) was still open.
 
 **Current dispatch order:** use the numbered priority list above the
 milestone table, not the former M0 detail index below. Completed records
@@ -119,8 +123,8 @@ are closed: 25.33b including waitexit (`486772f`, `88b30933`), 25.51
 (`58886186`). 25.39b supplies the Bazel mutation target; 25.107 supplies
 pre-merge survivor disposition and evidence, sharing that one gate.
 
-The open rows grouped under problems, with their intent and their rows, are in
-[problems.md](problems.md), approved by russ on 2026-10-30.
+[problems.md](problems.md) groups the rows that were open on 2026-10-30
+under ten problems. It is history: about 47 of its 149 rows are still open.
 
 This supersedes the 2026-10-11 queue (russ: "I agree with you. Change the
 schedule."; its trial, budget, slowness and atomicity items are done or moved
@@ -357,7 +361,10 @@ H, unmerged quality work is Q, and 24.4-24.11 are M1.
     or the gap is documented. After 25.81. Owner dcfs-implementer. Done
     2026-10-23 (2669c40f4).
 
-M1 block 1, prove the gaps (lane P unless marked):
+M1 block 1, prove the gaps (lane P unless marked). Checked 2026-12-28: open
+are 13 (row F4111), 15 (12.21, row F4030), 16 (row F4112), item 1 of 12.26 in
+17, and 23 (started that day). 14, 18, 19 and 22 are done, 21 is mostly done,
+24 was superseded by F1346, and 20 is covered in part (row F4066):
 
 13. 12.16a rename slice a1 with the red `atomicity_eagain` config in
     `formal/limitations/`, then a2, a3: the atomicity proof comes before the
@@ -383,7 +390,9 @@ M1 block 1, prove the gaps (lane P unless marked):
 24. 23.13a acceptance test, reconcile model, known-bug (red): 25.34 done; runs
     beside 23 (separate model files).
 
-M1 block 2, close the gaps (green):
+M1 block 2, close the gaps (green). Checked 2026-12-28: open are 28b, 29
+and 32, all started that day. 28 and 28a were superseded by F1346, and 31 and
+33 are done or documented limits:
 
 25. 25.28d code, 25.28f code, 25.28c code, in that order: their model halves
     (22). Done: 25.28d 2026-12-18 (8515bd5ff), 25.28f and 25.28c
@@ -402,7 +411,12 @@ M1 block 2, close the gaps (green):
 33. 17.2g design and fix (protocol): 17.2f, 17.2g-test.
 
 M2 (lane T may start item 34 as soon as 25.41 is scheduled, in small commits,
-one library at a time; pause it during 22.7 if conflicts bite):
+one library at a time; pause it during 22.7 if conflicts bite). Checked
+2026-12-28: 34 and 35 are row F3258 (25.42 is done in substance), 38 is row
+F4114, 39 is row F4111, 41 is done, and 42 is mostly done. 36 is not done,
+and row F830 took over a part of 37. Of 40, the CI steps
+5.6 to 5.12 were overtaken by the new CI, 17.5 is row F4115, 25.40 is row
+F3134, 26.42 was started that day, and 5.17 and 7.6b are not done:
 
 34. 25.41 dependency injection (approved 2026-10-19; one `Syscalls`
     interface, `RealSyscalls` and delegating test fakes), by module: 25.42 and
@@ -450,11 +464,33 @@ real use teaches):
    keep every new line to the rules meanwhile; the backlog shrinks as
    code is touched for other reasons, not as a campaign.
 
+   Checked 2026-12-28. Done: 15.11 (12.17 went with it), 25.9b, 17.1b, 17.1c,
+   17.2f, 17.2g, 7.3 (52fb4a70c), 26.23 (as a sysrq dump), 12.11b and 12.11c
+   for the traces of a file, a nodeid and an identity (the rest is row F184),
+   and 11.7's oracle of handles (`fault_ace_mixed_test`). Done in part: 25.16
+   and 25.24 (the checks are on, with 623 and 65 old findings listed; row
+   F4134), 7.7 (`misc-include-cleaner` is on; `layering_check` for `dcfs/` was
+   started on 2026-12-28), 26.18 (15
+   guest scripts are left), 14.9 (handles are tested over an upgrade; the
+   epoch was replaced), 25.13 (row F4138). Overtaken:
+   15.10 (dcfs never unmounts), 11.3c (the fault scripts switch the disk's
+   table themselves). Not done: 25.11 (row F176), 25.20 and
+   25.25 (row F4135), 7.6b (buildifier was started on 2026-12-28; shfmt and
+   shellcheck are dropped), and the row-durability rule of 11.7 (row F4132).
+   Dropped by russ on 2026-12-28: 12.15, 26.25, 26.27. Not settled: 26.14b
+   (row F4137).
+
 ## Open decisions
 
-- **Statistics design** (Phase 20).
+None. The statistics design (Phase 20) was settled by what was built on
+2026-12-27, `dcfs stats`.
 
 ## Future work (not scheduled)
+
+Checked 2026-12-28. No longer only future: NFS as SOURCE (rows F1628 and
+F3184), any filesystem that keeps the contract of
+`notes/backing-contract-2026-12-23.md` (row F3062), a FUSE backing's stacking
+depth (row F1445) and the guest shell's port are all in work or have a row.
 
 - **dcfs in front of a network filesystem (NFS, SMB, ...): a supported
   use case for an administrator who can guarantee exclusive access, not

@@ -19,6 +19,24 @@ The order is by what a batch saves an agent from reading, for the work it
 takes. When a check lands, its rule becomes one line, or keeps what the check
 does not cover.
 
+## What became of the batches (checked 2026-12-28)
+
+By the `mechanized` line of each rule file, here and in groundrules, where the
+shared rules went on 2026-12-27; the line can lag behind a check (row F199):
+
+| Batch | Rules with a check |
+|---|---|
+| 1, settings | 5 of 10 |
+| 2, matchers | 12 of 48 |
+| 3, scans | 1 of 33 |
+| 4, tests of dcfs, and guards | 0 of 18 |
+| 5, buildifier | 0 of 3 |
+| 6, Python linters | 0 of 50 |
+| 7, shellcheck and shfmt | 0 of 36 |
+
+Batches 6 and 7 are dropped (russ, 2026-12-28: "drop this"), since both
+languages are being ported to C++. buildifier was started that day.
+
 ## First: which hash table (F4032)
 
 russ, 2026-12-22, on a check for tables whose elements need stable addresses:

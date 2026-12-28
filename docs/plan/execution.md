@@ -1,5 +1,9 @@
 # Execution plan
 
+**History (2026-12-28).** This is the schedule of October 2026. Its waves are
+over, the tooling that ran the lanes was deleted on 2026-12-10, and nothing
+is scheduled from this file.
+
 How phases 2-21 are scheduled: which steps run in parallel, on which
 model, and where everything must stop and synchronize. `process.md`
 describes a single step's life cycle (worktree, test first, review,
