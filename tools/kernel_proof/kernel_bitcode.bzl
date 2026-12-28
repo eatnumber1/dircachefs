@@ -48,7 +48,7 @@ DESCRIPTOR_EDITS = [
 ]
 
 # A pointer that is an errno (ERR_PTR) is a number, which crux-llvm compares
-# with no pointer. The glue has these three.
+# with no pointer. The glue has these three, of error_pointers.h.
 ERROR_POINTER_EDITS = [
     (
         "include/linux/err.h",
@@ -71,6 +71,30 @@ ERROR_POINTER_EDITS = [
         "long kernel_proof_error_of(const void *pointer);/",
     ),
 ]
+
+# The caller's memory is the glue's: a copy to it is inlined here from 7.0 on.
+COPY_TO_USER_EDITS = [
+    (
+        "include/linux/uaccess.h",
+        "s/return _(inline_)?copy_to_user\\(to, from, n\\);/" +
+        "return kernel_proof_copy_to_user(to, from, n);/",
+    ),
+    (
+        "include/linux/uaccess.h",
+        "s/^#include <linux\\/instrumented.h>/&\\n" +
+        "unsigned long kernel_proof_copy_to_user(void __user *to, " +
+        "const void *from, unsigned long length);/",
+    ),
+]
+
+# The table of access modes, which crux-llvm would search all of memory for.
+ACCESS_MODE_EDIT = (
+    "include/linux/fs.h",
+    "s/^#define ACC_MODE\\(x\\) .*/#define ACC_MODE(x) " +
+    "(((x) \\& O_ACCMODE) == O_RDONLY ? MAY_READ : " +
+    "((x) \\& O_ACCMODE) == O_WRONLY ? MAY_WRITE : " +
+    "MAY_READ | MAY_WRITE)/",
+)
 
 # From 7.0 on: a guard that is given no lock notes with the number 1, in place
 # of a lock's address, that it holds, and asks whether that is an errno. Any
@@ -135,6 +159,7 @@ def kernel_bitcode(
         sources = CREDENTIAL_SOURCES,
         glue = "kernel_glue",
         glue_in = "kernel",
+        glue_includes = [],
         edits = [],
         rewrite = "",
         plant = None):
@@ -148,6 +173,7 @@ def kernel_bitcode(
       glue: the glue's C file and header here, without their endings. The kernel
         has them as "dcfs_GLUE".
       glue_in: the kernel's directory that the glue is compiled in.
+      glue_includes: headers here that the glue includes, as "dcfs_HEADER".
       edits: what the sources need before crux-llvm can read them, each a file
         and a sed expression, which must change it.
       rewrite: more of _REWRITE, for these sources.
@@ -170,8 +196,8 @@ def kernel_bitcode(
         overlay = "//third_party/lkl:arch_lkl",
         patches = [patch],
         added = {
-            glue_target + ending: glue + ending
-            for ending in [".c", ".h"]
+            "%s/dcfs_%s" % (glue_in, source): source
+            for source in [glue + ".c", glue + ".h"] + glue_includes
         },
         edits = edits + ([plant] if plant else []),
         # kbuild enters the directories of arch/lkl twice for these targets: two

@@ -31,6 +31,19 @@ void *absl_nullable FirstByte(const Byte *absl_nonnull bytes, int c, size_t n) {
   return nullptr;
 }
 
+// libc++'s search of a range of 32-bit numbers, such as a caller's groups.
+int32_t *absl_nullable FirstWord(const int32_t *absl_nonnull words,
+                                 int32_t word, size_t n) __asm__("wmemchr");
+int32_t *absl_nullable FirstWord(const int32_t *absl_nonnull words,
+                                 int32_t word, size_t n) {
+  std::span<const int32_t> all = SpanOf(words, n);
+#pragma clang loop vectorize(disable) interleave(disable) unroll(disable)
+  for (size_t i = 0; i < n; ++i) {
+    if (all[i] == word) return const_cast<int32_t *>(&all[i]);
+  }
+  return nullptr;
+}
+
 int CompareBytes(const Byte *absl_nonnull one, const Byte *absl_nonnull other,
                  size_t n) __asm__("memcmp");
 int CompareBytes(const Byte *absl_nonnull one, const Byte *absl_nonnull other,

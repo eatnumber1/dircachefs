@@ -27,29 +27,8 @@
 #include <asm/thread_info.h>
 // clang-format on
 
+#include "dcfs_error_pointers.h"
 #include "dcfs_xattr_glue.h"
-
-extern s64 crucible_int64_t(const char *name);
-
-/* A pointer that is an errno: as in name_glue.c. */
-extern const char errors[MAX_ERRNO + 1];
-
-void *kernel_proof_error(long error) {
-  if (error < 0 && error >= -MAX_ERRNO) return (void *)&errors[-error];
-  return (void *)error;
-}
-bool kernel_proof_is_error(const void *pointer) {
-  static const char no_error;
-  /* Only another address can be compared with one. */
-  const char *at = pointer ? pointer : &no_error;
-
-  return at >= errors && at <= errors + MAX_ERRNO;
-}
-long kernel_proof_error_of(const void *pointer) {
-  if (!pointer) return 0;
-  if (kernel_proof_is_error(pointer)) return errors - (const char *)pointer;
-  return crucible_int64_t("errno-of-an-address");
-}
 
 static struct KernelProofXattrs state;
 static struct super_block filesystem;

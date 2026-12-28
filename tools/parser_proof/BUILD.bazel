@@ -34,7 +34,10 @@ package(default_testonly = True)
 # heap_canaries, for the proofs there.
 exports_files(
     ["proof_only/harness_heap.cc"],
-    visibility = ["//tools/sqlite_proof:__pkg__"],
+    visibility = [
+        "//tools/kernel_proof:__pkg__",
+        "//tools/sqlite_proof:__pkg__",
+    ],
 )
 
 # Why no reply of dcfs's breaks a rule of the table's (reply_answers.txt): each
@@ -86,7 +89,10 @@ cc_test(
 cc_library(
     name = "io_ghost",
     hdrs = ["io_ghost.h"],
-    visibility = ["//tools/sqlite_proof:__pkg__"],
+    visibility = [
+        "//tools/kernel_proof:__pkg__",
+        "//tools/sqlite_proof:__pkg__",
+    ],
     deps = [
         "//tools/kernel_proof:credential_calls",
         "@absl//absl/base:nullability",
@@ -98,7 +104,10 @@ cc_library(
 cc_library(
     name = "io_stubs",
     srcs = ["proof_only/io_stubs.cc"],
-    visibility = ["//tools/sqlite_proof:__pkg__"],
+    visibility = [
+        "//tools/kernel_proof:__pkg__",
+        "//tools/sqlite_proof:__pkg__",
+    ],
     deps = [
         ":io_ghost",
         ":raw_answer",
@@ -116,7 +125,10 @@ cc_library(
 cc_library(
     name = "status_text_stub",
     srcs = ["proof_only/status_text_stub.cc"],
-    visibility = ["//tools/sqlite_proof:__pkg__"],
+    visibility = [
+        "//tools/kernel_proof:__pkg__",
+        "//tools/sqlite_proof:__pkg__",
+    ],
     deps = [
         ":io_ghost",
         "@absl//absl/status",
@@ -151,7 +163,10 @@ cc_library(
         "-fno-vectorize",
         "-fno-slp-vectorize",
     ],
-    visibility = ["//tools/sqlite_proof:__pkg__"],
+    visibility = [
+        "//tools/kernel_proof:__pkg__",
+        "//tools/sqlite_proof:__pkg__",
+    ],
     deps = [
         ":errno_code",
         "@absl//absl/status",
@@ -5074,6 +5089,230 @@ call_proof(
     deps = XATTR_CHANGE_DEPS,
 )
 
+# What the proofs above assume of the calls, against the stand-ins that are
+# proved against the kernel (harness_xattr_steps.cc).
+XATTR_STEP_DEPS = XATTR_CHANGE_DEPS + [
+    "//tools/kernel_proof:xattr_calls",
+    "@bedrock//bedrock:backing_syscalls",
+]
+
+XATTR_STEPS = {
+    "xattr_step_get": ["CALL=Call::kGet"],
+    "xattr_step_list": ["CALL=Call::kList"],
+    "xattr_step_set": ["CALL=Call::kSet"],
+    "xattr_step_remove": ["CALL=Call::kRemove"],
+}
+
+[
+    call_proof(
+        name = name,
+        src = "backing.cc",
+        defines = defines,
+        last = [":exact_memory_stubs"],
+        plants = [],
+        replaced = XATTR_CHANGE_REPLACED,
+        source = "proof_only/harness_xattr_steps.cc",
+        stubs = XATTR_CHANGE_STUBS,
+        deps = XATTR_STEP_DEPS,
+    )
+    for name, defines in XATTR_STEPS.items()
+]
+
+# As NAME_STEPS_PLANTS.
+XATTR_STEP_PLANTS = {
+    "one_that_is_gone_read": (
+        ":xattr_stubs",
+        "xattr_step_get",
+        "answer",
+        "if (xattr.gone != 0) return ErrnoToStatus(ENODATA, \"\");",
+        "",
+    ),
+    "one_that_is_gone_of_another_errno": (
+        ":xattr_stubs",
+        "xattr_step_get",
+        "answer",
+        "if (xattr.gone != 0) return ErrnoToStatus(ENODATA, \"\");",
+        "if (xattr.gone != 0) return ErrnoToStatus(ENOENT, \"\");",
+    ),
+    "a_value_that_does_not_fit": (
+        ":xattr_stubs",
+        "xattr_step_get",
+        "answer",
+        "if (length > size) return dcfs::DoesNotFit();",
+        "if (length > size + 1) return dcfs::DoesNotFit();",
+    ),
+    "too_little_room_of_another_errno": (
+        ":xattr_stubs",
+        "xattr_step_get",
+        "answer",
+        "ErrnoToStatus(ERANGE, \"\")",
+        "ErrnoToStatus(E2BIG, \"\")",
+    ),
+    "the_first_byte_twice": (
+        ":xattr_stubs",
+        "xattr_step_get",
+        "bytes",
+        "(from[i]);",
+        "(from[0]);",
+    ),
+    "a_length_of_one_more": (
+        ":xattr_stubs",
+        "xattr_step_get",
+        "answer",
+        ": length;",
+        ": length + 1;",
+    ),
+    "a_read_that_fails_and_is_told_as_another": (
+        ":xattr_stubs",
+        "xattr_step_get",
+        "answer",
+        ("dcfs::g_xattr.failed_xattr = i;\n      return " +
+         "ErrnoToStatus(dcfs::g_xattr.error, \"\");"),
+        ("dcfs::g_xattr.failed_xattr = i;\n      return " +
+         "ErrnoToStatus(EIO, \"\");"),
+    ),
+    "a_list_that_fails_and_is_told_as_another": (
+        ":xattr_stubs",
+        "xattr_step_list",
+        "answer",
+        "kList;\n    return ErrnoToStatus(g_xattr.error, \"\");",
+        "kList;\n    return ErrnoToStatus(EIO, \"\");",
+    ),
+    "one_that_is_gone_listed": (
+        ":xattr_stubs",
+        "xattr_step_list",
+        "bytes",
+        "if (xattr.gone != 0) continue;",
+        "if (at + xattr.name.length >= size) continue;",
+    ),
+    "a_name_without_its_nul": (
+        ":xattr_stubs",
+        "xattr_step_list",
+        "answer",
+        "length += xattr.name.length + 1;",
+        "length += xattr.name.length;",
+    ),
+    "names_that_do_not_fit": (
+        ":xattr_stubs",
+        "xattr_step_list",
+        "answer",
+        "if (length > size) return DoesNotFit();\n  std::span",
+        "if (length > size) return 0;\n  std::span",
+    ),
+    "a_set_that_changes_nothing": (
+        ":xattr_change_stubs",
+        "xattr_step_set",
+        "bytes",
+        "  g_xattr.xattrs[0] = change.after;\n",
+        "",
+    ),
+    "a_set_that_fails_and_changes": (
+        ":xattr_change_stubs",
+        "xattr_step_set",
+        "bytes",
+        "kChange;\n",
+        "kChange;\n    g_xattr.xattrs[0] = change.after;\n",
+    ),
+    "a_remove_that_changes_nothing": (
+        ":xattr_change_stubs",
+        "xattr_step_remove",
+        "there",
+        "  g_xattr.xattrs[0] = change.after;\n",
+        "",
+    ),
+    "a_remove_that_fails_and_changes": (
+        ":xattr_change_stubs",
+        "xattr_step_remove",
+        "there",
+        "kChange;\n",
+        "kChange;\n    g_xattr.xattrs[0] = change.after;\n",
+    ),
+    "a_change_that_fails_and_is_told_as_another": (
+        ":xattr_change_stubs",
+        "xattr_step_remove",
+        "answer",
+        "kChange;\n    return TheError();",
+        "kChange;\n    return ErrnoToStatus(EIO, \"\");",
+    ),
+    "a_kernel_that_reads_one_that_is_gone": (
+        "//tools/kernel_proof:xattr_calls",
+        "xattr_step_get",
+        "answer",
+        "if (!object.there && fate.refusal == 0) return -ENODATA;",
+        "",
+    ),
+    "a_kernel_that_gives_more_than_fits": (
+        "//tools/kernel_proof:xattr_calls",
+        "xattr_step_list",
+        "answer",
+        "from.length > room",
+        "from.length > room + 1",
+    ),
+    "a_kernel_that_keeps_a_removed_one": (
+        "//tools/kernel_proof:xattr_calls",
+        "xattr_step_remove",
+        "there",
+        "object.there = value != nullptr;",
+        "object.there = true;",
+    ),
+    "a_kernel_that_keeps_the_old_value": (
+        "//tools/kernel_proof:xattr_calls",
+        "xattr_step_set",
+        "bytes",
+        "  if (value != nullptr) object.value = *value;\n",
+        "",
+    ),
+}
+
+[
+    plant_source(
+        name = "xattr_step_plant_%s_plant" % plant,
+        src = {
+            ":xattr_stubs": "proof_only/xattr_stubs.cc",
+            ":xattr_change_stubs": "proof_only/xattr_change_stubs.cc",
+            "//tools/kernel_proof:xattr_calls": "//tools/kernel_proof:xattr_calls.cc",
+        }[library],
+        substitutions = {old: new},
+    )
+    for plant, (library, _, _, old, new) in XATTR_STEP_PLANTS.items()
+]
+
+[
+    cc_library(
+        name = "xattr_step_plant_%s_stub" % plant,
+        srcs = [":xattr_step_plant_%s_plant" % plant],
+        target_compatible_with = HOST_ONLY_COMPATIBLE,
+        deps = [library],
+    )
+    for plant, (library, _, _, _, _) in XATTR_STEP_PLANTS.items()
+]
+
+[
+    call_run(
+        name = "xattr_step_plant_" + plant,
+        defines = XATTR_STEPS[proof],
+        last = [":exact_memory_stubs"],
+        source = "proof_only/harness_xattr_steps.cc",
+        stubs = [stub for stub in XATTR_CHANGE_STUBS if stub != library] + [
+            ":xattr_step_plant_%s_stub" % plant,
+        ],
+        deps = XATTR_STEP_DEPS,
+    )
+    for plant, (library, proof, _, _, _) in XATTR_STEP_PLANTS.items()
+]
+
+[
+    verdict_test(
+        name = "xattr_step_plant_%s_canary_test" % plant,
+        args = [
+            "found",
+            what,
+        ],
+        run = "xattr_step_plant_" + plant,
+    )
+    for plant, (_, _, what, _, _) in XATTR_STEP_PLANTS.items()
+]
+
 cc_library(
     name = "xattr_record_ghost",
     hdrs = ["xattr_record_ghost.h"],
@@ -6030,6 +6269,266 @@ call_proof(
     stubs = XATTR_REQUEST_STUBS,
     deps = XATTR_REQUEST_DEPS,
 )
+
+# SetAttrFd over the stand-ins that are proved against the kernel
+# (harness_attribute_change.cc).
+cc_library(
+    name = "attribute_change_ghost",
+    hdrs = ["attribute_change_ghost.h"],
+    deps = [
+        "//tools/kernel_proof:attribute_calls",
+        "@absl//absl/base:nullability",
+        "@bedrock//bedrock:syscalls",
+    ],
+)
+
+cc_library(
+    name = "attribute_change_stubs",
+    srcs = ["proof_only/attribute_change_stubs.cc"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":attribute_change_ghost",
+        ":io_ghost",
+        "//dcfs:as_caller",
+        "//tools/kernel_proof:attribute_calls",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@bedrock//bedrock:backing_syscalls",
+        "@bedrock//bedrock:capability_set",
+        "@bedrock//bedrock:credentials",
+        "@bedrock//bedrock:span_of",
+        "@bedrock//bedrock:status",
+        "@bedrock//bedrock:syscalls",
+    ],
+)
+
+ATTRIBUTE_CHANGE_REPLACED = [
+    ("_ZN4dcfs11RunAsCallerERKN7bedrock11CredentialsENS0_13CapabilitySetEN" +
+     "S_16RootCapabilitiesEN4absl12lts_2026081711FunctionRefIFvvEEE"),
+    "_ZN7bedrock10ProcFdPathERKNS_14FileDescriptorE",
+    ("_ZN7bedrock12BackingStatxENS_5DirFdENSt3__117basic_string_viewIcNS1_" +
+     "11char_traitsIcEEEEij"),
+    ("_ZN7bedrock13BackingOpenatENS_5DirFdENSt3__117basic_string_viewIcNS1" +
+     "_11char_traitsIcEEEEij"),
+    ("_ZN7bedrock15BackingFchownatENS_5DirFdENSt3__117basic_string_viewIcN" +
+     "S1_11char_traitsIcEEEEjji"),
+    ("_ZN7bedrock16BackingFchmodat2ENS_5DirFdENSt3__117basic_string_viewIc" +
+     "NS1_11char_traitsIcEEEEji"),
+    "_ZN7bedrock16BackingFtruncateERKNS_14FileDescriptorEl",
+    ("_ZN7bedrock16BackingUtimensatENS_5DirFdENSt3__117basic_string_viewIc" +
+     "NS1_11char_traitsIcEEEEPK8timespeci"),
+    ("_ZNSt3__111__introsortB9nqn230108INS_17_ClassicAlgPolicyERNS_6__le" +
+     "ssIvvEEPNS_12basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEE" +
+     "Lb0EEEvT1_SC_T0_NS_15iterator_traitsISC_E15difference_typeEb"),
+    ("_ZN7bedrock18BackingRemovexattrENSt3__117basic_string_viewIcNS0_11ch" +
+     "ar_traitsIcEEEES4_"),
+]
+
+ATTRIBUTE_CHANGE_DEPS = [
+    ":attribute_change_ghost",
+    "//tools/kernel_proof:attribute_calls",
+    "@fusewire//fusewire:fuse_wire",
+]
+
+[
+    call_proof(
+        name = "attribute_change_" + name,
+        src = "backing.cc",
+        defines = ["CALL=Call::" + call],
+        last = [":exact_memory_stubs"],
+        plants = plants,
+        replaced = ATTRIBUTE_CHANGE_REPLACED,
+        source = "proof_only/harness_attribute_change.cc",
+        stubs = [":attribute_change_stubs"],
+        deps = ATTRIBUTE_CHANGE_DEPS,
+    )
+    for name, call, plants in [
+        (
+            "chmod",
+            "kChmod",
+            [
+                (
+                    "as_the_daemon",
+                    "answer",
+                    "return AsCaller(as, [&] { return FchmodOPath(fd, " +
+                    "mode); });",
+                    "return FchmodOPath(fd, mode);",
+                ),
+                (
+                    "what_its_own_namespace_gives_dropped",
+                    "answer",
+                    "as.capabilities.ToKernel() | more.ToKernel()",
+                    "as.capabilities.ToKernel() | (more.ToKernel() & 0)",
+                ),
+                (
+                    "over_another_object",
+                    "asked-over-another",
+                    "in_own_namespace(stx.stx_uid, stx.stx_gid)",
+                    "in_own_namespace(stx.stx_gid, stx.stx_uid)",
+                ),
+                (
+                    "a_bit_dropped",
+                    "mode",
+                    "static_cast<mode_t>(update.request.mode)",
+                    "static_cast<mode_t>(update.request.mode) & 0777",
+                ),
+            ],
+        ),
+        (
+            "chown",
+            "kChown",
+            [
+                (
+                    "as_the_daemon",
+                    "answer",
+                    "    RETURN_IF_ERROR(AsCallerWithCapFsetidOf(caller, " +
+                    "[&] {\n" +
+                    "      return BackingFchownat(fd, \"\", uid, gid, " +
+                    "AT_EMPTY_PATH);\n    }));",
+                    "    RETURN_IF_ERROR(BackingFchownat(fd, \"\", uid, " +
+                    "gid, AT_EMPTY_PATH));",
+                ),
+                (
+                    "by_the_daemons_cap_fsetid",
+                    "mode",
+                    "    RETURN_IF_ERROR(AsCallerWithCapFsetidOf(caller, " +
+                    "[&] {\n",
+                    "    RETURN_IF_ERROR(AsCaller(caller, [&] {\n",
+                ),
+                (
+                    "always_with_cap_fsetid",
+                    "mode",
+                    "    RETURN_IF_ERROR(AsCallerWithCapFsetidOf(caller, " +
+                    "[&] {\n",
+                    "    RETURN_IF_ERROR(AsCallerKeepingCapFsetid(caller," +
+                    " [&] {\n",
+                ),
+                (
+                    "as_a_root_of_its_own",
+                    "another-kind-of-root",
+                    "    RETURN_IF_ERROR(AsCallerWithCapFsetidOf(caller, " +
+                    "[&] {\n",
+                    "    RETURN_IF_ERROR(AsCallerRaising(caller, " +
+                    "CapabilitySet(),\n" +
+                    "        RootCapabilities::kItsOwn, [&] {\n",
+                ),
+                (
+                    "the_group_dropped",
+                    "owner",
+                    "set.gid ? static_cast<gid_t>(attr.gid)",
+                    "set.gid && set.uid ? static_cast<gid_t>(attr.gid)",
+                ),
+                (
+                    "one_of_nothing_not_made",
+                    "ctime",
+                    "if (RunsAChown(update)) {",
+                    "if (set.uid || set.gid) {",
+                ),
+            ],
+        ),
+        (
+            "times",
+            "kTimes",
+            [
+                (
+                    "as_the_daemon",
+                    "answer",
+                    "RETURN_IF_ERROR(AsCaller(caller, [&] { return " +
+                    "FutimensOPath(fd, times); }));",
+                    "RETURN_IF_ERROR(FutimensOPath(fd, times));",
+                ),
+                (
+                    "now_dropped",
+                    "times",
+                    "times[0].tv_nsec = UTIME_NOW;",
+                    "times[0].tv_nsec = UTIME_OMIT;",
+                ),
+                (
+                    "the_nanoseconds_dropped",
+                    "times",
+                    "TimespecOf(attr.mtime, attr.mtimensec)",
+                    "TimespecOf(attr.mtime, attr.mtimensec & 0)",
+                ),
+                (
+                    "one_for_the_other",
+                    "times",
+                    "TimespecOf(attr.atime, attr.atimensec)",
+                    "TimespecOf(attr.mtime, attr.mtimensec)",
+                ),
+            ],
+        ),
+        (
+            "truncate",
+            "kTruncate",
+            [
+                (
+                    "the_setuid_bit_kept",
+                    "mode",
+                    "return S_ISUID | (clears_setgid",
+                    "return (clears_setgid",
+                ),
+                (
+                    "setgid_kept_outside_the_group",
+                    "mode",
+                    "(mode & S_IXGRP) != 0 || !in_group;",
+                    "(mode & S_IXGRP) != 0 && !in_group;",
+                ),
+                (
+                    "in_a_group_that_is_not_the_files",
+                    "mode",
+                    "absl::c_linear_search(caller.groups, gid)",
+                    "!caller.groups.empty()",
+                ),
+                (
+                    "bits_that_the_kernel_keeps",
+                    "mode",
+                    "if (!update.kill_priv || cleared == 0)",
+                    "if (cleared == 0)",
+                ),
+                (
+                    "another_size",
+                    "size",
+                    "return BackingFtruncate(fd, size);",
+                    "return BackingFtruncate(fd, size / 2);",
+                ),
+            ],
+        ),
+        (
+            "before_a_write",
+            "kWrite",
+            [
+                (
+                    "the_capability_kept",
+                    "capability",
+                    "if (!update.remove_capability) return absl::OkStatus();",
+                    "if (!update.kill_priv) return absl::OkStatus();",
+                ),
+                (
+                    "that_there_is_none_told",
+                    "answer",
+                    "OkIfErrno(OkIfErrno(removed, ENODATA), EOPNOTSUPP)",
+                    "OkIfErrno(removed, EOPNOTSUPP)",
+                ),
+                (
+                    "setuid_alone",
+                    "mode",
+                    "return FchmodOPath(fd, mode & ~cleared);\n}\n\n// A " +
+                    "SETATTR's size",
+                    "return FchmodOPath(fd, mode & ~(cleared & S_ISUID));\n" +
+                    "}\n\n// A SETATTR's size",
+                ),
+                (
+                    "as_a_chown_of_nothing",
+                    "mode",
+                    "set.unnamed_bits || update.kill_priv || " +
+                    "update.remove_capability",
+                    "set.unnamed_bits",
+                ),
+            ],
+        ),
+    ]
+]
 
 cc_library(
     name = "setattr_ghost",
@@ -8459,6 +8958,158 @@ call_proof(
     ],
     deps = DURABLE_DEPS,
 )
+
+# What the proofs above assume of syncfs and of the look at late errors, against
+# the stand-ins that are proved against the kernel (harness_sync_steps.cc).
+SYNC_STEP_STUBS = [
+    ":durable_stubs",
+    "@bedrock//bedrock/proof:log_stubs",
+]
+
+SYNC_STEP_DEPS = DURABLE_DEPS + [
+    "//tools/kernel_proof:sync_calls",
+    "@bedrock//bedrock:backing_syscalls",
+]
+
+SYNC_STEPS = {
+    "sync_step_syncfs": ["SYNCFS"],
+    "sync_step_unheard": [],
+}
+
+[
+    call_proof(
+        name = name,
+        src = "backing.cc",
+        defines = defines,
+        plants = [],
+        replaced = DURABLE_STUBS,
+        source = "proof_only/harness_sync_steps.cc",
+        stubs = SYNC_STEP_STUBS,
+        deps = SYNC_STEP_DEPS,
+    )
+    for name, defines in SYNC_STEPS.items()
+]
+
+# As NAME_STEPS_PLANTS.
+SYNC_STEP_PLANTS = {
+    "a_late_error_not_told": (
+        ":durable_stubs",
+        "sync_step_syncfs",
+        "answer",
+        "says || unheard || dcfs",
+        "says || (unheard && says) || dcfs",
+    ),
+    "a_late_error_told_twice": (
+        ":durable_stubs",
+        "sync_step_syncfs",
+        "owed",
+        "  g.data_error = false;\n",
+        "",
+    ),
+    "a_write_that_fails_unseen": (
+        ":durable_stubs",
+        "sync_step_syncfs",
+        "answer",
+        "  if (g_durable.choice.write_fails) g_durable.data_error = true;\n",
+        "",
+    ),
+    "a_syncfs_that_never_fails": (
+        ":durable_stubs",
+        "sync_step_syncfs",
+        "answer",
+        "says || unheard || dcfs::Fails(\"syncfs\")",
+        "says || unheard",
+    ),
+    "a_read_only_syncfs_that_writes": (
+        ":durable_stubs",
+        "sync_step_syncfs",
+        "durable",
+        "  if (!dcfs::Writes()) return absl::OkStatus();\n",
+        "",
+    ),
+    "an_unheard_error_kept_quiet": (
+        ":durable_stubs",
+        "sync_step_unheard",
+        "answer",
+        "!dcfs::g_durable.unheard && !dcfs::Fails",
+        "!dcfs::Fails",
+    ),
+    "an_error_under_way_kept_quiet": (
+        ":durable_stubs",
+        "sync_step_unheard",
+        "answer",
+        " && !dcfs::Fails(\"sync-file-range\")",
+        "",
+    ),
+    "an_unheard_error_told_twice": (
+        ":durable_stubs",
+        "sync_step_unheard",
+        "owed",
+        "  dcfs::g_durable.unheard = false;\n",
+        "",
+    ),
+    "a_step_that_fails_and_is_not_told": (
+        "//tools/kernel_proof:sync_calls",
+        "sync_step_syncfs",
+        "answer",
+        "return fate.refusal != 0 ? fate.refusal : told;",
+        "return told;",
+    ),
+    "a_late_error_that_is_no_errno": (
+        "//tools/kernel_proof:sync_calls",
+        "sync_step_unheard",
+        "no-errno",
+        "  return errors.last;\n",
+        "  return -errors.last;\n",
+    ),
+}
+
+[
+    plant_source(
+        name = "sync_step_plant_%s_plant" % plant,
+        src = {
+            ":durable_stubs": "proof_only/durable_stubs.cc",
+            "//tools/kernel_proof:sync_calls": "//tools/kernel_proof:sync_calls.cc",
+        }[library],
+        substitutions = {old: new},
+    )
+    for plant, (library, _, _, old, new) in SYNC_STEP_PLANTS.items()
+]
+
+[
+    cc_library(
+        name = "sync_step_plant_%s_stub" % plant,
+        srcs = [":sync_step_plant_%s_plant" % plant],
+        target_compatible_with = HOST_ONLY_COMPATIBLE,
+        deps = [library],
+    )
+    for plant, (library, _, _, _, _) in SYNC_STEP_PLANTS.items()
+]
+
+[
+    call_run(
+        name = "sync_step_plant_" + plant,
+        defines = SYNC_STEPS[proof],
+        source = "proof_only/harness_sync_steps.cc",
+        stubs = [stub for stub in SYNC_STEP_STUBS if stub != library] + [
+            ":sync_step_plant_%s_stub" % plant,
+        ],
+        deps = SYNC_STEP_DEPS,
+    )
+    for plant, (library, proof, _, _, _) in SYNC_STEP_PLANTS.items()
+]
+
+[
+    verdict_test(
+        name = "sync_step_plant_%s_canary_test" % plant,
+        args = [
+            "found",
+            what,
+        ],
+        run = "sync_step_plant_" + plant,
+    )
+    for plant, (_, _, what, _, _) in SYNC_STEP_PLANTS.items()
+]
 
 # What a start reads and records, for the sync that a fresh database owes.
 cc_library(

@@ -118,3 +118,6 @@ tools/kernel_proof/kernel_glue.c | ours | - | - | -
 tools/kernel_proof/name_glue.c | ours | - | - | -
 tools/kernel_proof/sync_glue.c | ours | - | - | -
 tools/kernel_proof/xattr_glue.c | ours | - | - | -
+tools/kernel_proof/attribute_glue.c | ours | - | - | -
+tools/kernel_proof/stat_glue.c | ours | - | - | -
+tools/kernel_proof/open_glue.c | ours | - | - | -

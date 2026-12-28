@@ -9,9 +9,18 @@ load("@rules_cc//cc:defs.bzl", "cc_library")
 load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
 load("//tools:tree_files.bzl", "tree_files")
 load("//tools/parser_proof:linked_licences.bzl", "linked_licences_tests")
+load("//tools/parser_proof:proofs.bzl", "heap_canaries")
+load(
+    ":attributes.bzl",
+    "attribute_canary",
+    "attribute_kernel",
+    "attribute_proofs",
+)
 load(":kernel_bitcode.bzl", "kernel_bitcode")
 load(":names.bzl", "name_canary", "name_kernel", "name_proofs")
+load(":opens.bzl", "open_canary", "open_kernel", "open_proofs")
 load(":proofs.bzl", "stand_in_canary", "stand_in_proof")
+load(":stats.bzl", "stat_canary", "stat_kernel", "stat_proofs")
 load(":syncs.bzl", "sync_canary", "sync_kernel", "sync_proofs")
 load(":xattrs.bzl", "xattr_canary", "xattr_kernel", "xattr_proofs")
 
@@ -199,7 +208,11 @@ cc_library(
 
 # Mistakes are planted in them there.
 exports_files(
-    ["name_calls.cc"],
+    [
+        "name_calls.cc",
+        "sync_calls.cc",
+        "xattr_calls.cc",
+    ],
     visibility = ["//tools/parser_proof:__pkg__"],
 )
 
@@ -1373,6 +1386,1534 @@ test_suite(
     tags = ["manual"],
     visibility = ["//tools:__pkg__"],
 )
+
+cc_library(
+    name = "attribute_calls_header",
+    hdrs = ["attribute_calls.h"],
+)
+
+# The stand-ins of the calls that change attributes, under either licence too.
+cc_library(
+    name = "attribute_calls",
+    srcs = ["attribute_calls.cc"],
+    hdrs = ["attribute_calls.h"],
+    visibility = ["//tools/parser_proof:__pkg__"],
+)
+
+cc_library(
+    name = "attribute_glue_header",
+    hdrs = ["attribute_glue.h"],
+)
+
+[
+    attribute_kernel(
+        name = "attribute_kernel_" + series,
+        patch = "//third_party/lkl:0001-linux-%s.patch" % release,
+        series = series,
+        tarball = "@linux_%s_tarball//file" % series,
+    )
+    for series, release in KERNELS.items()
+]
+
+[
+    attribute_proofs(
+        name = "attribute_calls_" + series,
+        kernel = ":attribute_kernel_" + series,
+        vacuity = series == "latest",
+    )
+    for series in KERNELS
+]
+
+# A rule of the stand-ins for attributes broken. Together they break each one.
+[
+    attribute_canary(
+        name = "plant_attribute_" + name,
+        kernel = ":attribute_kernel_latest",
+        plant = (old, new),
+        run = run,
+        what = what,
+    )
+    for name, run, what, old, new in [
+        (
+            "a_group_that_is_not_the_other",
+            "chown",
+            "answer",
+            "return group == caller.fsgid || group == caller.other_group;",
+            "return group == caller.fsgid;",
+        ),
+        (
+            "a_group_that_is_not_fsgid",
+            "chown",
+            "answer",
+            "return group == caller.fsgid || group == caller.other_group;",
+            "return group == caller.other_group;",
+        ),
+        (
+            "setgid_without_its_capability",
+            "chmod",
+            "mode",
+            "return IsIn(caller, group) || caller.cap_fsetid;",
+            "return IsIn(caller, group);",
+        ),
+        (
+            "setgid_kept_for_all",
+            "chmod",
+            "mode",
+            "    if (!KeepsSetgid(caller, object.group)) object.mode " +
+            "&= ~uint32_t{S_ISGID};\n",
+            "",
+        ),
+        (
+            "an_owner_without_cap_fowner",
+            "chmod",
+            "answer",
+            "return object.owner == caller.fsuid || caller.cap_fowner;",
+            "return object.owner == caller.fsuid;",
+        ),
+        (
+            "an_owner_by_cap_fowner_alone",
+            "chmod",
+            "answer",
+            "object.owner == caller.fsuid || caller.cap_fowner",
+            "object.owner == kNoId || caller.cap_fowner",
+        ),
+        (
+            "a_chown_without_cap_chown",
+            "chown",
+            "answer",
+            "  if (caller.cap_chown) return true;\n",
+            "",
+        ),
+        (
+            "a_file_given_away",
+            "chown",
+            "answer",
+            "(owns && change.owner == object.owner)",
+            "owns",
+        ),
+        (
+            "a_group_change_by_another",
+            "chown",
+            "answer",
+            "(owns && (change.group == object.group",
+            "(true && (change.group == object.group",
+        ),
+        (
+            "a_group_kept_by_who_is_not_in_it",
+            "chown",
+            "answer",
+            "change.group == object.group ||",
+            "false ||",
+        ),
+        (
+            "a_group_that_the_owner_is_in",
+            "chown",
+            "answer",
+            "|| IsIn(caller, change.group)",
+            "",
+        ),
+        (
+            "setgid_that_is_not_for_programs",
+            "chown",
+            "mode",
+            "return (object.mode & S_IXGRP) != 0 ||",
+            "return",
+        ),
+        (
+            "setgid_lost_only_by_programs",
+            "ftruncate",
+            "mode",
+            "!KeepsSetgid(caller, object.group);\n" +
+            "}",
+            "(KeepsSetgid(caller, object.group) && false);\n" +
+            "}",
+        ),
+        (
+            "a_time_past_the_file_system",
+            "utimens",
+            "mtime",
+            "std::clamp(time.seconds, object.earliest, object.latest)",
+            "std::max(time.seconds, object.earliest)",
+        ),
+        (
+            "a_time_before_the_file_system",
+            "utimens",
+            "atime",
+            "std::clamp(time.seconds, object.earliest, object.latest)",
+            "std::min(time.seconds, object.latest)",
+        ),
+        (
+            "nanoseconds_of_whole_seconds",
+            "chmod",
+            "ctime",
+            "object.whole_seconds || seconds != time.seconds",
+            "seconds != time.seconds",
+        ),
+        (
+            "nanoseconds_past_the_file_system",
+            "chmod",
+            "ctime",
+            "object.whole_seconds || seconds != time.seconds",
+            "object.whole_seconds",
+        ),
+        (
+            "an_immutable_mode",
+            "chmod",
+            "answer",
+            "object.immutable || object.append_only;",
+            "object.append_only;",
+        ),
+        (
+            "an_append_only_mode",
+            "chmod",
+            "answer",
+            "object.immutable || object.append_only;",
+            "object.immutable;",
+        ),
+        (
+            "an_immutable_object_given_a_mode",
+            "chmod",
+            "answer",
+            "change.sets_mode || change.sets_owner || " +
+            "change.sets_group ||\n" +
+            "                 change.of_times;",
+            "change.sets_owner || change.sets_group || change.of_times;",
+        ),
+        (
+            "an_immutable_object_given_an_owner",
+            "chown",
+            "answer",
+            "change.sets_mode || change.sets_owner || " +
+            "change.sets_group ||\n" +
+            "                 change.of_times;",
+            "change.sets_mode || change.sets_group || change.of_times;",
+        ),
+        (
+            "an_immutable_object_given_a_group",
+            "chown",
+            "answer",
+            "change.sets_mode || change.sets_owner || " +
+            "change.sets_group ||\n" +
+            "                 change.of_times;",
+            "change.sets_mode || change.sets_owner || change.of_times;",
+        ),
+        (
+            "an_immutable_object_given_times",
+            "utimens",
+            "answer",
+            "change.sets_group ||\n" +
+            "                 change.of_times;",
+            "change.sets_group;",
+        ),
+        (
+            "an_immutable_object_touched",
+            "utimens",
+            "answer",
+            "  if (object.immutable) return -EPERM;\n",
+            "",
+        ),
+        (
+            "a_touch_by_all",
+            "utimens",
+            "answer",
+            "MayActAsOwner(object, caller) ? 0 : caller.write_refusal",
+            "MayActAsOwner(object, caller) ? 0 : 0 * caller.write_refusal",
+        ),
+        (
+            "a_touch_that_asks_the_owner",
+            "utimens",
+            "answer",
+            "return MayActAsOwner(object, caller) ? 0 : " +
+            "caller.write_refusal;",
+            "return caller.write_refusal;",
+        ),
+        (
+            "a_verity_file_truncated",
+            "truncate",
+            "answer",
+            "  if (object.verity) return -EPERM;\n",
+            "",
+        ),
+        (
+            "a_swap_file_truncated",
+            "truncate",
+            "answer",
+            "return object.swap ? -ETXTBSY : 0;",
+            "return 0;",
+        ),
+        (
+            "a_swap_file_grown",
+            "truncate",
+            "answer",
+            "if (size <= object.size) return object.swap ? -ETXTBSY : 0;",
+            "if (object.swap) return -ETXTBSY;\n" +
+            "  if (size <= object.size) return 0;",
+        ),
+        (
+            "a_shrink_over_the_limit",
+            "truncate",
+            "answer",
+            "if (size <= object.size) return",
+            "if (size == object.size) return",
+        ),
+        (
+            "a_size_over_the_limit",
+            "ftruncate",
+            "answer",
+            "std::cmp_greater(size, caller.size_limit)",
+            "std::cmp_equal(size, caller.size_limit)",
+        ),
+        (
+            "a_size_limit_without_a_signal",
+            "truncate",
+            "signal",
+            "    caller.size_signal = true;\n",
+            "",
+        ),
+        (
+            "a_size_over_the_file_system",
+            "truncate",
+            "answer",
+            "return size > object.largest ? -EFBIG : 0;",
+            "return 0;",
+        ),
+        (
+            "a_refused_truncate_that_was_done",
+            "truncate",
+            "answer",
+            "    if (refused != 0) return refused;\n" +
+            "  }\n" +
+            "  if (!change.forced)",
+            "    if (refused == -EPERM) return refused;\n" +
+            "  }\n" +
+            "  if (!change.forced)",
+        ),
+        (
+            "a_truncate_that_asks_the_owner",
+            "truncate",
+            "answer",
+            "  if (!change.forced) {",
+            "  if (true) {",
+        ),
+        (
+            "a_chown_by_all",
+            "chown",
+            "answer",
+            "if (!MayGive(object, caller, change)) return -EPERM;",
+            "if (!MayGive(object, caller, change)) {\n" +
+            "    }",
+        ),
+        (
+            "a_mode_by_all",
+            "chmod",
+            "answer",
+            "bool as_owner = change.sets_mode || change.of_times;",
+            "bool as_owner = change.of_times;",
+        ),
+        (
+            "times_by_all",
+            "utimens",
+            "answer",
+            "bool as_owner = change.sets_mode || change.of_times;",
+            "bool as_owner = change.sets_mode;",
+        ),
+        (
+            "a_capability_that_stays",
+            "chown",
+            "capability",
+            "  if (change.kills_capability) object.has_capability = " +
+            "false;\n",
+            "",
+        ),
+        (
+            "a_file_system_that_never_refuses",
+            "chmod",
+            "answer",
+            "  if (fate.refusal != 0) return fate.refusal;\n",
+            "",
+        ),
+        (
+            "a_size_that_stays",
+            "truncate",
+            "size",
+            "  if (change.sets_size) object.size = change.size;\n",
+            "",
+        ),
+        (
+            "an_owner_that_stays",
+            "chown",
+            "owner",
+            "  if (change.sets_owner) object.owner = change.owner;\n",
+            "",
+        ),
+        (
+            "a_group_that_stays",
+            "chown",
+            "group",
+            "  if (change.sets_group) object.group = change.group;\n",
+            "",
+        ),
+        (
+            "a_mode_that_stays",
+            "chmod",
+            "mode",
+            "    object.mode = change.mode;\n",
+            "",
+        ),
+        (
+            "an_atime_that_stays",
+            "utimens",
+            "atime",
+            "  if (change.sets_atime) object.atime = Kept(object, " +
+            "change.atime);\n",
+            "",
+        ),
+        (
+            "an_mtime_that_stays",
+            "utimens",
+            "mtime",
+            "  if (change.sets_mtime) object.mtime = Kept(object, " +
+            "change.mtime);\n",
+            "",
+        ),
+        (
+            "an_mtime_after_a_new_size",
+            "truncate",
+            "mtime",
+            "  if (resized) object.mtime = Kept(object, fate.now);\n",
+            "",
+        ),
+        (
+            "a_ctime_after_a_new_size",
+            "truncate",
+            "ctime",
+            "if (change.sets_ctime || resized)",
+            "if (change.sets_ctime || !resized)",
+        ),
+        (
+            "a_ctime_that_stays",
+            "chmod",
+            "ctime",
+            "if (change.sets_ctime || resized)",
+            "if (resized)",
+        ),
+        (
+            "a_change_that_may_not_be",
+            "chmod",
+            "answer",
+            "int64_t refused = MayChange(object, caller, change);",
+            "int64_t refused = 0 * MayChange(object, caller, change);",
+        ),
+        (
+            "a_symlinks_mode",
+            "chmod",
+            "answer",
+            "  if (change.sets_mode && S_ISLNK(object.mode)) return " +
+            "-EOPNOTSUPP;\n",
+            "",
+        ),
+        (
+            "setuid_kept",
+            "chown",
+            "mode",
+            "(change.kills_setuid ? uint32_t{S_ISUID} : 0) |",
+            "uint32_t{0} |",
+        ),
+        (
+            "setgid_kept",
+            "chown",
+            "mode",
+            "(change.kills_setgid ? uint32_t{S_ISGID} : 0)",
+            "uint32_t{0}",
+        ),
+        (
+            "a_truncate_that_loses_what_cap_fsetid_keeps",
+            "truncate",
+            "mode",
+            "bool loses = !caller.cap_fsetid;",
+            "bool loses = true;",
+        ),
+        (
+            "a_truncate_that_never_sets_times",
+            "ftruncate",
+            "mtime",
+            ".sets_mtime = by_descriptor,",
+            ".sets_mtime = false,",
+        ),
+        (
+            "a_truncate_that_never_sets_the_ctime",
+            "ftruncate",
+            "ctime",
+            ".sets_ctime = by_descriptor,",
+            ".sets_ctime = false,",
+        ),
+        (
+            "a_truncate_that_keeps_setuid",
+            "truncate",
+            "mode",
+            ".kills_setuid = loses && (object.mode & S_ISUID) != 0,",
+            ".kills_setuid = false,",
+        ),
+        (
+            "a_truncate_that_keeps_setgid",
+            "truncate",
+            "mode",
+            ".kills_setgid = loses && LosesSetgid(object, caller),\n" +
+            "      .kills_capability = object",
+            ".kills_setgid = false,\n" +
+            "      .kills_capability = object",
+        ),
+        (
+            "a_truncate_that_keeps_the_capability",
+            "ftruncate",
+            "capability",
+            ".kills_capability = object.has_capability,",
+            ".kills_capability = false,",
+        ),
+        (
+            "a_flag_that_nobody_knows",
+            "chmod",
+            "answer",
+            "  return (flags & ~kKnown) == 0;",
+            "  return (flags & ~kKnown) != 1;",
+        ),
+        (
+            "a_time_without_nanoseconds",
+            "utimens",
+            "answer",
+            "time.nanoseconds < kNanosecondsPerSecond",
+            "time.nanoseconds <= kNanosecondsPerSecond",
+        ),
+        (
+            "a_time_of_negative_nanoseconds",
+            "utimens",
+            "answer",
+            "time.nanoseconds >= 0 && time.nanoseconds < " +
+            "kNanosecondsPerSecond",
+            "time.nanoseconds < kNanosecondsPerSecond",
+        ),
+        (
+            "an_omitted_atime",
+            "utimens",
+            "atime",
+            ".sets_atime = atime.nanoseconds != UTIME_OMIT,",
+            ".sets_atime = true,",
+        ),
+        (
+            "an_omitted_mtime",
+            "utimens",
+            "mtime",
+            ".sets_mtime = mtime.nanoseconds != UTIME_OMIT,",
+            ".sets_mtime = true,",
+        ),
+        (
+            "an_atime_of_now",
+            "utimens",
+            "atime",
+            ".atime = atime_now ? now : atime,",
+            ".atime = atime,",
+        ),
+        (
+            "an_mtime_of_now",
+            "utimens",
+            "mtime",
+            ".mtime = mtime_now ? now : mtime,",
+            ".mtime = mtime,",
+        ),
+        (
+            "one_time_of_now_that_touches",
+            "utimens",
+            "answer",
+            "bool touches = atime_now && mtime_now;",
+            "bool touches = atime_now || mtime_now;",
+        ),
+        (
+            "a_mode_of_a_type",
+            "chmod",
+            "mode",
+            "(mode & ALLPERMS) | (object.mode & S_IFMT)",
+            "mode & (ALLPERMS | S_IFMT)",
+        ),
+        (
+            "a_directory_that_loses_setgid",
+            "chown",
+            "mode",
+            "bool loses = !S_ISDIR(object.mode);",
+            "bool loses = true;",
+        ),
+        (
+            "an_owner_of_minus_one",
+            "chown",
+            "owner",
+            ".sets_owner = owner != kNoId,",
+            ".sets_owner = true,",
+        ),
+        (
+            "a_group_of_minus_one",
+            "chown",
+            "group",
+            ".sets_group = group != kNoId,",
+            ".sets_group = true,",
+        ),
+        (
+            "omitted_times_that_ask",
+            "utimens",
+            "answer",
+            "  if (atime.nanoseconds == UTIME_OMIT && " +
+            "mtime.nanoseconds == UTIME_OMIT) {\n" +
+            "    return 0;\n" +
+            "  }\n",
+            "",
+        ),
+        (
+            "times_that_are_none",
+            "utimens",
+            "answer",
+            "if (!IsTime(atime) || !IsTime(mtime)) return -EINVAL;",
+            "if (!IsTime(atime) || !IsTime(mtime)) return 0;",
+        ),
+        (
+            "a_directory_truncated",
+            "truncate",
+            "answer",
+            "  if (S_ISDIR(object.mode)) return -EISDIR;\n",
+            "",
+        ),
+        (
+            "a_truncate_that_does_not_ask",
+            "truncate",
+            "answer",
+            "  if (caller.write_refusal != 0) return " +
+            "caller.write_refusal;\n",
+            "",
+        ),
+        (
+            "a_truncate_of_a_program_that_runs",
+            "truncate",
+            "answer",
+            "  if (object.executed) return -ETXTBSY;\n",
+            "",
+        ),
+        (
+            "an_append_only_file_truncated",
+            "truncate",
+            "answer",
+            "  if (object.append_only) return -EPERM;\n" +
+            "  if (object.executed)",
+            "  if (object.executed)",
+        ),
+        (
+            "an_append_only_file_truncated_when_open",
+            "ftruncate",
+            "answer",
+            "  if (object.append_only) return -EPERM;\n" +
+            "  return Resize",
+            "  return Resize",
+        ),
+        (
+            "a_truncate_that_may_only_read",
+            "ftruncate",
+            "answer",
+            "!S_ISREG(object.mode) || !writable",
+            "!S_ISREG(object.mode) || writable",
+        ),
+        (
+            "a_truncate_of_a_pipe",
+            "ftruncate",
+            "answer",
+            "!S_ISREG(object.mode) || !writable",
+            "!writable",
+        ),
+    ]
+]
+
+# Of the releases before 6.18 alone.
+attribute_canary(
+    name = "plant_attribute_a_mount_asked_in_turn",
+    kernel = ":attribute_kernel_6_12",
+    plant = (
+        "  if (fate.mount_first && object.mount_refusal != 0) {\n" +
+        "    return object.mount_refusal;\n" +
+        "  }\n",
+        "",
+    ),
+    run = "truncate",
+    what = "answer",
+)
+
+# A break of the kernel, which the proof must find too.
+[
+    [
+        attribute_kernel(
+            name = "attribute_kernel_" + name,
+            patch = "//third_party/lkl:0001-linux-7.3.patch",
+            plant = (file, plant),
+            series = "latest",
+            tarball = "@linux_latest_tarball//file",
+        ),
+        attribute_canary(
+            name = "plant_attribute_kernel_" + name,
+            kernel = ":attribute_kernel_" + name,
+            run = run,
+            what = what,
+        ),
+    ]
+    for name, run, what, file, plant in [
+        (
+            "that_lets_all_chown",
+            "chown",
+            "answer",
+            "fs/attr.c",
+            "s/^\tif \\(vfsuid_eq_kuid\\(vfsuid, current_fsuid\\(" +
+            "\\)\\)\\) \\{/\tif (1) {/",
+        ),
+        (
+            "that_keeps_the_setgid_of_a_program",
+            "chown",
+            "mode",
+            "fs/attr.c",
+            "s/^\tif \\(mode & S_IXGRP\\)/\tif (0)/",
+        ),
+        (
+            "that_forgets_the_size_limit",
+            "truncate",
+            "answer",
+            "fs/attr.c",
+            "s/limit = rlimit\\(RLIMIT_FSIZE\\);/limit = RLIM_INFINITY;/",
+        ),
+        (
+            "that_omits_no_time",
+            "utimens",
+            "atime",
+            "fs/utimes.c",
+            "s/newattrs.ia_valid &= ~ATTR_ATIME;/;/",
+        ),
+    ]
+]
+
+cc_library(
+    name = "stat_calls_header",
+    hdrs = ["stat_calls.h"],
+)
+
+# The stand-in of statx, under either licence too.
+cc_library(
+    name = "stat_calls",
+    srcs = ["stat_calls.cc"],
+    hdrs = ["stat_calls.h"],
+    visibility = ["//tools/parser_proof:__pkg__"],
+)
+
+cc_library(
+    name = "stat_glue_header",
+    hdrs = ["stat_glue.h"],
+)
+
+[
+    stat_kernel(
+        name = "stat_kernel_" + series,
+        patch = "//third_party/lkl:0001-linux-%s.patch" % release,
+        series = series,
+        tarball = "@linux_%s_tarball//file" % series,
+    )
+    for series, release in KERNELS.items()
+]
+
+[
+    stat_proofs(
+        name = "stat_calls_" + series,
+        kernel = ":stat_kernel_" + series,
+        vacuity = series == "latest",
+    )
+    for series in KERNELS
+]
+
+# A rule of the stand-in for statx broken. Together they break each one.
+[
+    stat_canary(
+        name = "plant_statx_" + name,
+        kernel = ":stat_kernel_latest",
+        plant = (old, new),
+        what = what,
+    )
+    for name, what, old, new in [
+        (
+            "a_mask_that_is_reserved",
+            "answer",
+            "(mask & STATX__RESERVED) == 0 &&",
+            "(mask & STATX__RESERVED) != 1 &&",
+        ),
+        (
+            "two_ways_to_sync",
+            "answer",
+            "(flags & kSync) != kSync &&",
+            "",
+        ),
+        (
+            "a_flag_that_statx_has_not",
+            "answer",
+            "(flags & ~kKnown) == 0;",
+            "(flags & ~kKnown) != 1;",
+        ),
+        (
+            "statx_that_never_fails",
+            "answer",
+            "  if (refusal != 0) return refusal;\n",
+            "  if (refusal == 1) return refusal;\n",
+        ),
+        (
+            "seconds",
+            "told",
+            "  told.tv_sec = time.seconds;\n",
+            "",
+        ),
+        (
+            "nanoseconds",
+            "told",
+            "  told.tv_nsec = time.nanoseconds;\n",
+            "",
+        ),
+        (
+            "the_file_systems_attributes",
+            "told",
+            "uint64_t all = object.attributes;",
+            "uint64_t all = 0;",
+        ),
+        (
+            "an_automount",
+            "told",
+            "  if (object.automount) all |= STATX_ATTR_AUTOMOUNT;\n",
+            "",
+        ),
+        (
+            "a_verity_file",
+            "told",
+            "  if (object.verity) all |= STATX_ATTR_VERITY;\n",
+            "",
+        ),
+        (
+            "a_mount_root",
+            "told",
+            "  if (object.is_mount_root) all |= STATX_ATTR_MOUNT_ROOT;\n",
+            "",
+        ),
+        (
+            "the_kernels_own_attribute",
+            "told",
+            "return all & ~kChangeMonotonic;",
+            "return all;",
+        ),
+        (
+            "the_basic_stats",
+            "told",
+            "uint32_t all = STATX_BASIC_STATS;",
+            "uint32_t all = 0;",
+        ),
+        (
+            "no_atime",
+            "told",
+            "  if (object.without_atime) all &= ~uint32_t{STATX_ATIME};\n",
+            "",
+        ),
+        (
+            "what_the_file_system_told",
+            "told",
+            "  all |= object.told;\n",
+            "",
+        ),
+        (
+            "the_mounts_number",
+            "told",
+            "unique ? STATX_MNT_ID_UNIQUE : STATX_MNT_ID;",
+            "unique ? STATX_MNT_ID : STATX_MNT_ID;",
+        ),
+        (
+            "the_kernels_own_mask",
+            "told",
+            "return all & ~kChangeCookie;",
+            "return all | (all & kChangeCookie);",
+        ),
+        (
+            "what_was_in_memory",
+            "told",
+            "  to = {};\n",
+            "",
+        ),
+        (
+            "a_mask_that_is_not_told",
+            "told",
+            "  to.stx_mask = MaskOf(object, unique);\n",
+            "  static_cast<void>(MaskOf(object, unique));\n",
+        ),
+        (
+            "a_block_size_that_is_not_told",
+            "told",
+            "  to.stx_blksize = object.block_size;\n",
+            "",
+        ),
+        (
+            "attributes_that_is_not_told",
+            "told",
+            "  to.stx_attributes = AttributesOf(object);\n",
+            "  static_cast<void>(AttributesOf(object));\n",
+        ),
+        (
+            "links_that_is_not_told",
+            "told",
+            "  to.stx_nlink = object.links;\n",
+            "",
+        ),
+        (
+            "an_owner_that_is_not_told",
+            "told",
+            "  to.stx_uid = object.owner;\n",
+            "",
+        ),
+        (
+            "a_group_that_is_not_told",
+            "told",
+            "  to.stx_gid = object.group;\n",
+            "",
+        ),
+        (
+            "a_mode_that_is_not_told",
+            "told",
+            "  to.stx_mode = static_cast<uint16_t>(object.mode);\n",
+            "",
+        ),
+        (
+            "a_number_that_is_not_told",
+            "told",
+            "  to.stx_ino = object.number;\n",
+            "",
+        ),
+        (
+            "a_size_that_is_not_told",
+            "told",
+            "  to.stx_size = object.size;\n",
+            "",
+        ),
+        (
+            "blocks_that_is_not_told",
+            "told",
+            "  to.stx_blocks = object.blocks;\n",
+            "",
+        ),
+        (
+            "an_atime_that_is_not_told",
+            "told",
+            "  to.stx_atime = Told(object.atime);\n",
+            "",
+        ),
+        (
+            "a_btime_that_is_not_told",
+            "told",
+            "  to.stx_btime = Told(object.btime);\n",
+            "",
+        ),
+        (
+            "a_ctime_that_is_not_told",
+            "told",
+            "  to.stx_ctime = Told(object.ctime);\n",
+            "",
+        ),
+        (
+            "an_mtime_that_is_not_told",
+            "told",
+            "  to.stx_mtime = Told(object.mtime);\n",
+            "",
+        ),
+        (
+            "an_rdev_major_that_is_not_told",
+            "told",
+            "  to.stx_rdev_major = object.rdev_major;\n",
+            "",
+        ),
+        (
+            "an_rdev_minor_that_is_not_told",
+            "told",
+            "  to.stx_rdev_minor = object.rdev_minor;\n",
+            "",
+        ),
+        (
+            "a_device_major_that_is_not_told",
+            "told",
+            "  to.stx_dev_major = object.device_major;\n",
+            "",
+        ),
+        (
+            "a_device_minor_that_is_not_told",
+            "told",
+            "  to.stx_dev_minor = object.device_minor;\n",
+            "",
+        ),
+        (
+            "the_file_systems_known_attributes",
+            "told",
+            "object.known_attributes | STATX_ATTR_AUTOMOUNT |",
+            "STATX_ATTR_AUTOMOUNT |",
+        ),
+        (
+            "the_kernels_known_attributes",
+            "told",
+            "STATX_ATTR_DAX |",
+            "",
+        ),
+        (
+            "the_known_mount_root",
+            "told",
+            "STATX_ATTR_MOUNT_ROOT) &",
+            "0) &",
+        ),
+        (
+            "the_mounts_other_number",
+            "told",
+            "unique ? object.unique_mount_number : object.mount_number",
+            "object.mount_number",
+        ),
+        (
+            "the_mounts_number_that_is_used_again",
+            "told",
+            "unique ? object.unique_mount_number : object.mount_number",
+            "object.unique_mount_number",
+        ),
+    ]
+]
+
+# A break of the kernel, which the proof must find too.
+[
+    [
+        stat_kernel(
+            name = "stat_kernel_" + name,
+            patch = "//third_party/lkl:0001-linux-7.3.patch",
+            plant = ("fs/stat.c", plant),
+            series = "latest",
+            tarball = "@linux_latest_tarball//file",
+        ),
+        stat_canary(
+            name = "plant_stat_kernel_" + name,
+            kernel = ":stat_kernel_" + name,
+            run = run,
+            what = what,
+        ),
+    ]
+    for name, run, what, plant in [
+        (
+            "that_tells_mtime_for_ctime",
+            "by_descriptor",
+            "told",
+            "s/stx_ctime.tv_sec = stat->ctime/stx_ctime.tv_sec = stat->mtime/",
+        ),
+        (
+            "that_takes_any_mask",
+            "by_path",
+            "answer",
+            "s/if \\(mask & STATX__RESERVED\\)/if (0)/",
+        ),
+        (
+            "that_forgets_the_mount_root",
+            "by_descriptor",
+            "told",
+            "s/if \\(path_mounted\\(path\\)\\)/if (0)/",
+        ),
+    ]
+]
+
+cc_library(
+    name = "open_calls_header",
+    hdrs = ["open_calls.h"],
+)
+
+# The stand-in of openat, under either licence too.
+cc_library(
+    name = "open_calls",
+    srcs = ["open_calls.cc"],
+    hdrs = ["open_calls.h"],
+    visibility = ["//tools/parser_proof:__pkg__"],
+)
+
+cc_library(
+    name = "open_glue_header",
+    hdrs = ["open_glue.h"],
+)
+
+[
+    open_kernel(
+        name = "open_kernel_" + series,
+        patch = "//third_party/lkl:0001-linux-%s.patch" % release,
+        series = series,
+        tarball = "@linux_%s_tarball//file" % series,
+    )
+    for series, release in KERNELS.items()
+]
+
+# That crux with these options finds an access outside an allocation.
+heap_canaries(config = "hash_consing.conf")
+
+[
+    open_proofs(
+        name = "open_calls_" + series,
+        kernel = ":open_kernel_" + series,
+        vacuity = series == "latest",
+    )
+    for series in KERNELS
+]
+
+# A rule of the stand-in for openat broken. Together they break each one.
+[
+    open_canary(
+        name = "plant_openat_" + name,
+        kernel = ":open_kernel_latest",
+        plant = (old, new),
+        what = what,
+    )
+    for name, what, old, new in [
+        (
+            "a_large_file",
+            "status",
+            "(flags | kLargeFile) & kKnown",
+            "flags & kKnown",
+        ),
+        (
+            "flags_that_are_not_known",
+            "status",
+            "(flags | kLargeFile) & kKnown",
+            "flags | (kLargeFile & kKnown)",
+        ),
+        (
+            "flags_besides_a_path",
+            "status",
+            "flags &= kOfPath;",
+            "flags |= kOfPath & O_PATH;",
+        ),
+        (
+            "data_with_sync",
+            "status",
+            "  if ((flags & uint32_t{O_SYNC & ~O_DSYNC}) != 0) flags |= " +
+            "O_DSYNC;\n",
+            "",
+        ),
+        (
+            "a_write_only_open_that_reads",
+            "answer",
+            ".read = mode != O_WRONLY,",
+            ".read = true,",
+        ),
+        (
+            "a_truncation_that_needs_no_right",
+            "answer",
+            "mode != O_RDONLY || (flags & O_TRUNC) != 0}",
+            "mode != O_RDONLY}",
+        ),
+        (
+            "a_write_that_needs_no_right",
+            "answer",
+            ".write = mode != O_RDONLY || ",
+            ".write = ",
+        ),
+        (
+            "the_owners_bits",
+            "answer",
+            "if (caller.fsuid == object.owner) {",
+            "if (caller.fsuid == object.group) {",
+        ),
+        (
+            "the_owners_bit_to_read",
+            "answer",
+            "to_read = S_IRUSR;",
+            "to_read = S_IRGRP;",
+        ),
+        (
+            "the_owners_bit_to_write",
+            "answer",
+            "to_write = S_IWUSR;",
+            "to_write = S_IWGRP;",
+        ),
+        (
+            "the_groups_bits",
+            "answer",
+            "caller.fsgid == object.group ||",
+            "",
+        ),
+        (
+            "one_more_group",
+            "answer",
+            " ||\n             caller.other_group == object.group) {",
+            ") {",
+        ),
+        (
+            "the_groups_bit_to_read",
+            "answer",
+            "to_read = S_IRGRP;",
+            "to_read = S_IROTH;",
+        ),
+        (
+            "the_groups_bit_to_write",
+            "answer",
+            "to_write = S_IWGRP;",
+            "to_write = S_IWOTH;",
+        ),
+        (
+            "the_bit_to_read",
+            "answer",
+            "(!asked.read || (object.mode & to_read) != 0) &&",
+            "to_read != 0 &&",
+        ),
+        (
+            "the_bit_to_write",
+            "answer",
+            "(!asked.write || (object.mode & to_write) != 0);",
+            "to_write != 0;",
+        ),
+        (
+            "a_caller_over_the_bits",
+            "answer",
+            "return by_bits || caller.cap_dac_override ||",
+            "return by_bits ||",
+        ),
+        (
+            "a_caller_who_reads_all",
+            "answer",
+            " ||\n         (!asked.write && caller.cap_dac_read_search);",
+            ";",
+        ),
+        (
+            "a_reader_who_writes_all",
+            "answer",
+            "(!asked.write && caller.cap_dac_read_search)",
+            "caller.cap_dac_read_search",
+        ),
+        (
+            "a_read_only_file_system",
+            "answer",
+            "  if (asked.write && object.read_only && IsFile(object)) " +
+            "return -EROFS;\n",
+            "",
+        ),
+        (
+            "a_read_only_pipe",
+            "answer",
+            "object.read_only && IsFile(object)",
+            "object.read_only",
+        ),
+        (
+            "a_read_of_a_read_only_file",
+            "answer",
+            "if (asked.write && object.read_only",
+            "if (object.read_only",
+        ),
+        (
+            "an_immutable_file",
+            "answer",
+            "  if (asked.write && object.immutable) return -EPERM;\n",
+            "",
+        ),
+        (
+            "a_read_of_an_immutable_file",
+            "answer",
+            "if (asked.write && object.immutable)",
+            "if (object.immutable)",
+        ),
+        (
+            "a_symlink",
+            "answer",
+            "  if (type == S_IFLNK) return -ELOOP;\n",
+            "",
+        ),
+        (
+            "a_directory_to_write",
+            "answer",
+            "  if (type == S_IFDIR && asked.write) return -EISDIR;\n",
+            "",
+        ),
+        (
+            "a_block_device_where_none_is",
+            "answer",
+            "(type == S_IFBLK || type == S_IFCHR)",
+            "type == S_IFCHR",
+        ),
+        (
+            "a_character_device_where_none_is",
+            "answer",
+            "(type == S_IFBLK || type == S_IFCHR)",
+            "type == S_IFBLK",
+        ),
+        (
+            "a_mount_with_devices",
+            "answer",
+            " && object.no_devices)",
+            ")",
+        ),
+        (
+            "an_append_only_file",
+            "answer",
+            "writes && (flags & O_APPEND) == 0",
+            "writes && (flags & O_APPEND) == 1",
+        ),
+        (
+            "an_append_that_is_refused",
+            "answer",
+            "if (writes && (flags & O_APPEND) == 0)",
+            "if (writes)",
+        ),
+        (
+            "an_append_only_read",
+            "answer",
+            "bool writes = (flags & O_ACCMODE) != O_RDONLY;",
+            "bool writes = true;",
+        ),
+        (
+            "a_truncation_of_an_append_only_file",
+            "answer",
+            "(flags & O_TRUNC) != 0 && IsFile(object) ? -EPERM",
+            "(flags & O_TRUNC) == 1 && IsFile(object) ? -EPERM",
+        ),
+        (
+            "a_truncation_of_an_append_only_pipe",
+            "answer",
+            "(flags & O_TRUNC) != 0 && IsFile(object) ? -EPERM",
+            "(flags & O_TRUNC) != 0 && object.append_only ? -EPERM",
+        ),
+        (
+            "an_atime_that_stays",
+            "answer",
+            "(flags & O_NOATIME) != 0 &&",
+            "(flags & O_NOATIME) == 1 &&",
+        ),
+        (
+            "an_atime_of_the_owners",
+            "answer",
+            " && caller.fsuid != object.owner &&",
+            " &&",
+        ),
+        (
+            "an_atime_by_capability",
+            "answer",
+            " &&\n      !caller.cap_fowner) {",
+            ") {",
+        ),
+        (
+            "a_file_that_runs",
+            "answer",
+            "  if (counted && object.writers < 0) return -ETXTBSY;\n",
+            "",
+        ),
+        (
+            "a_mount_that_refuses",
+            "answer",
+            "  if (counted && object.mount_refusal != 0) return " +
+            "object.mount_refusal;\n",
+            "",
+        ),
+        (
+            "a_pipe_that_is_counted",
+            "writers",
+            "file.writes && IsFile(object);",
+            "file.writes;",
+        ),
+        (
+            "a_reader_that_is_counted",
+            "writers",
+            "bool counted = file.writes && ",
+            "bool counted = (file.reads || file.writes) && ",
+        ),
+        (
+            "a_file_system_that_refuses",
+            "answer",
+            "  if (fate.refusal != 0) return fate.refusal;\n",
+            "",
+        ),
+        (
+            "a_direct_open",
+            "answer",
+            "  if ((flags & O_DIRECT) != 0 && !fate.direct) return -EINVAL;\n",
+            "",
+        ),
+        (
+            "a_file_that_can_be_direct",
+            "answer",
+            "(flags & O_DIRECT) != 0 && !fate.direct",
+            "(flags & O_DIRECT) != 0",
+        ),
+        (
+            "a_truncated_pipe",
+            "truncated",
+            "if (IsFile(object) && (flags & O_TRUNC) != 0) {\n    if",
+            "if ((flags & O_TRUNC) != 0) {\n    if",
+        ),
+        (
+            "a_truncation_of_what_runs",
+            "answer",
+            "    if (object.writers < 0) return -ETXTBSY;\n",
+            "",
+        ),
+        (
+            "a_truncation_that_is_refused",
+            "answer",
+            "    if (fate.truncate_refusal != 0) return " +
+            "fate.truncate_refusal;\n",
+            "",
+        ),
+        (
+            "a_truncation",
+            "truncated",
+            "    truncated = true;\n",
+            "    truncated = false;\n",
+        ),
+        (
+            "the_count_of_writers",
+            "writers",
+            "  if (counted) object.writers++;\n",
+            "",
+        ),
+        (
+            "a_directory_that_is_asked_for",
+            "answer",
+            "  if ((flags & O_DIRECTORY) != 0 && (object.mode & S_IFMT) != " +
+            "S_IFDIR) {\n    return -ENOTDIR;\n  }\n",
+            "",
+        ),
+        (
+            "a_path_alone",
+            "answer",
+            "  if ((flags & O_PATH) != 0) return 0;\n",
+            "",
+        ),
+        (
+            "a_mount_that_refuses_a_truncation",
+            "answer",
+            "(flags & O_TRUNC) != 0 && object.mount_refusal != 0",
+            "(flags & O_TRUNC) != 0 && object.mount_refusal == 1",
+        ),
+        (
+            "a_mount_that_refuses_a_truncated_pipe",
+            "answer",
+            "if (IsFile(object) && (flags & O_TRUNC) != 0 && object.mount",
+            "if ((flags & O_TRUNC) != 0 && object.mount",
+        ),
+        (
+            "a_status_that_closes",
+            "status",
+            "uint32_t{O_CLOEXEC | O_EXCL",
+            "uint32_t{O_EXCL",
+        ),
+        (
+            "a_status_that_creates",
+            "status",
+            "O_CLOEXEC | O_EXCL | ",
+            "O_CLOEXEC | ",
+        ),
+        (
+            "a_status_of_a_terminal",
+            "status",
+            "O_EXCL | O_NOCTTY | O_TRUNC}",
+            "O_EXCL | O_TRUNC}",
+        ),
+        (
+            "a_status_that_truncates",
+            "status",
+            "O_EXCL | O_NOCTTY | O_TRUNC}",
+            "O_EXCL | O_NOCTTY}",
+        ),
+        (
+            "a_descriptor_that_exec_closes",
+            "close-on-exec",
+            ".close_on_exec = (flags & O_CLOEXEC) != 0,",
+            ".close_on_exec = false,",
+        ),
+        (
+            "a_path_that_reads",
+            "reads",
+            ".reads = !of_path && (mode == O_RDONLY || mode == O_RDWR)",
+            ".reads = of_path || mode == O_RDONLY || mode == O_RDWR",
+        ),
+        (
+            "a_read_only_file",
+            "reads",
+            "(mode == O_RDONLY || mode == O_RDWR)",
+            "(mode == O_RDWR)",
+        ),
+        (
+            "a_file_to_read_and_write",
+            "reads",
+            "(mode == O_RDONLY || mode == O_RDWR)",
+            "(mode == O_RDONLY)",
+        ),
+        (
+            "a_write_only_file",
+            "writes",
+            ".writes = mode == O_WRONLY || mode == O_RDWR}",
+            ".writes = mode == O_RDWR}",
+        ),
+        (
+            "a_file_to_write_and_read",
+            "writes",
+            ".writes = mode == O_WRONLY || mode == O_RDWR}",
+            ".writes = mode == O_WRONLY}",
+        ),
+        (
+            "a_stale_open",
+            "answer",
+            "if (refusal == -kOpenStale) return -ESTALE;",
+            "if (refusal == -kOpenStale) return refusal;",
+        ),
+        (
+            "a_file_without_a_descriptor",
+            "status",
+            "  if (refusal != 0) return refusal;\n  file = opened;\n",
+            "  file = opened;\n  if (refusal != 0) return refusal;\n",
+        ),
+    ]
+]
+
+open_canary(
+    name = "plant_openat_no_descriptor",
+    kernel = ":open_kernel_latest",
+    plant = (
+        "  if (caller.descriptor < 0) return caller.descriptor;\n",
+        "",
+    ),
+    run = "without_descriptor",
+    what = "answer",
+)
+
+# A break of the kernel, which the proof must find too.
+[
+    [
+        open_kernel(
+            name = "open_kernel_" + name,
+            patch = "//third_party/lkl:0001-linux-7.3.patch",
+            plant = (file, plant),
+            series = "latest",
+            tarball = "@linux_latest_tarball//file",
+        ),
+        open_canary(
+            name = "plant_open_kernel_" + name,
+            kernel = ":open_kernel_" + name,
+            what = what,
+        ),
+    ]
+    for name, what, file, plant in [
+        (
+            "that_appends_nowhere",
+            "answer",
+            "fs/namei.c",
+            "s/!\\(flag & O_APPEND\\)/0/",
+        ),
+        (
+            "that_forgets_a_direct_open",
+            "answer",
+            "fs/open.c",
+            "s/\\(f->f_flags & O_DIRECT\\) &&/0 \\&\\&/",
+        ),
+        (
+            "that_keeps_a_writer",
+            "writers",
+            "fs/open.c",
+            "s/^\tput_file_access\\(f\\);/\t;/",
+        ),
+    ]
+]
 
 # The manual guest tests, for //tools:test_graph. Last: it reads only the
 # targets declared above it (tools/test_needs_test checks the order).

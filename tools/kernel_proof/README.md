@@ -13,12 +13,12 @@ So there are two proofs, which meet at the stand-in and share no module:
   its system call wrappers and the stand-in, so the module is under dcfs's own
   licence.
 
-The stand-ins (`credential_calls.*`, `name_calls.*`, `sync_calls.*` and
-`xattr_calls.*`) are under either licence (russ, 2026-12-26: "Let's prove the
-stand-ins like you suggest, dual-license those as GPL and polyform, and then
-prove dcfs against the stand-ins"). They include nothing else of the repository,
-and nothing of Abseil, so that the first proof has no code that the GPL does not
-go with.
+The stand-ins (`credential_calls.*`, `name_calls.*`, `sync_calls.*`,
+`xattr_calls.*`, `attribute_calls.*`, `stat_calls.*` and `open_calls.*`) are
+under either licence (russ, 2026-12-26: "Let's prove the stand-ins like you
+suggest, dual-license those as GPL and polyform, and then prove dcfs against the
+stand-ins"). They include nothing else of the repository, and nothing of Abseil,
+so that the first proof has no code that the GPL does not go with.
 
 `linked_licences_kernel_test` here and `linked_licences_of_proofs_dcfs_test` in
 `tools/parser_proof` read the source files linked into every module of their
@@ -58,17 +58,40 @@ on the same releases, by one of two descriptors of a file. A write that nobody
 waits for may fail before any step of a call and between them. The stand-ins
 say which descriptor hears of it, from which call and how often, what is still
 owed after the call, and that an answer of 0 means that every step was done.
-`harness_sync_calls.cc` says what is proved, and `syncs.bzl` has the runs. No
-proof of dcfs uses these stand-ins yet: `durable_stubs.cc` in
-`tools/parser_proof/proof_only` still has rules of its own.
+`harness_sync_calls.cc` says what is proved, and `syncs.bzl` has the runs. The
+proofs of dcfs's sync points have stubs of their own (`durable_stubs.cc`), and
+`harness_sync_steps.cc` in `tools/parser_proof/proof_only` proves that those may
+do all that the stand-ins of `syncfs` and `sync_file_range` do.
 
 The calls on extended attributes: `getxattr`, `setxattr`, `removexattr` and
 `listxattr`, on the same releases. The stand-ins say who may read and change a
 name of each namespace, on which objects, which sizes and names are refused, and
 the order in which the kernel looks. What a file system then does with an xattr
 is the glue's, after the manual pages, and not proved.
-`harness_xattr_calls.cc` says what is proved, and `xattrs.bzl` has the runs. No
-proof of dcfs uses these stand-ins yet either.
+`harness_xattr_calls.cc` says what is proved, and `xattrs.bzl` has the runs.
+`harness_xattr_steps.cc` in `tools/parser_proof/proof_only` proves that the
+stubs of dcfs's reads and changes of xattrs (`xattr_stubs.cc`,
+`xattr_change_stubs.cc`) answer and leave what these do.
+
+The calls that change attributes: `fchmodat2`, `fchownat`, `utimensat`,
+`truncate` and `ftruncate`, on the same releases. The stand-ins say who may
+change what, which set-id bits, capability and times go or change with it, and
+which sizes are refused. The file system is one that changes attributes by the
+kernel's common code. `harness_attribute_calls.cc` says what is proved, and
+`attributes.bzl` has the runs. `harness_attribute_change.cc` in
+`tools/parser_proof/proof_only` runs dcfs's own `SetAttrFd` on them, and proves
+that a change through dcfs does what the caller's own call would.
+
+`statx`, by a path and by a descriptor, on the same releases. The stand-in says
+which flags and masks are refused, and what each part of the caller's
+`struct statx` is. `harness_stat_calls.cc` says what is proved, and `stats.bzl`
+has the runs. No proof of dcfs uses this stand-in yet either.
+
+`openat` of what is there, without `O_CREAT` and `O_TMPFILE`, on the same
+releases. The stand-in says who may open which object with which flags, what
+`fcntl(2)` tells of the descriptor, and what the object's count of writers is
+after. `harness_open_calls.cc` says what is proved, and `opens.bzl` has the
+runs. No proof of dcfs uses this stand-in yet either.
 
 ## How the kernel's code is read
 
@@ -90,11 +113,24 @@ The calls on extended attributes (`xattrs.bzl`, `xattr_glue.c`) end at the
 permission bits, at the mount and at the file system's handlers, each of which
 may refuse.
 
+The calls that change attributes (`attributes.bzl`, `attribute_glue.c`) end at
+the walk to a path, the permission bits, the mount, xattrs, the clock and the
+file system, which may refuse. LKL has no swap, so an edit gives the kernel its
+check for a file that is swapped to.
+
+`statx` (`stats.bzl`, `stat_glue.c`) ends at the walk to a path, a block
+device's own part and the file system, which may refuse.
+
+`openat` (`opens.bzl`, `open_glue.c`) walks through the kernel's own code to an
+object that is always found, and through its check of the permission bits. It
+ends at the mount, the truncation and the file system, which may refuse. Its
+options for crux-llvm are in `hash_consing.conf`.
+
 The calls that write out (`syncs.bzl`, `sync_glue.c`) end at the writing of a
 file's pages, of an inode and of the disk: each such step may fail with any
 error.
 
-For these two crux-llvm joins the paths again after each branch
+For these five crux-llvm joins the paths again after each branch
 (`--path-strategy=always-merge`). For the calls that write out, a condition of
 the harness that is a branch costs more than the whole call, so it has none.
 
@@ -105,9 +141,10 @@ not. The memory that the allocator gives holds any bytes.
 ## Adding a call
 
 1. Add its source to `CREDENTIAL_SOURCES` in `kernel_bitcode.bzl` or to
-   `_SOURCES` in `names.bzl`, `syncs.bzl` or `xattrs.bzl`, and its entry to the
-   glue. A name that the link does not find is one that the proof reaches and
-   nobody defines: crux-llvm says which.
+   `_SOURCES` in `names.bzl`, `syncs.bzl`, `xattrs.bzl`, `attributes.bzl`,
+   `stats.bzl` or `opens.bzl`, and its entry to the glue. A name that the link
+   does not find is one that the proof reaches and nobody defines: crux-llvm
+   says which.
 2. Write the stand-in, with the kernel's function named above it, add the call
    to the harness, and plant a break of each of its rules in `BUILD.bazel`.
 3. Use the stand-in in a proof of dcfs through a stub of the C library's
