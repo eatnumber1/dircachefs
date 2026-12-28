@@ -110,6 +110,7 @@ cc_binary(
     data = [
         "//:.clang-format",
         "@dcfs_llvm//:bin/clang-format",
+        "@dcfs_llvm//:clang-format",
         "@dcfs_llvm//:runtime_libs",
     ],
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
@@ -142,6 +143,7 @@ cc_test(
         ":format",
         "//:.clang-format",
         "@dcfs_llvm//:bin/clang-format",
+        "@dcfs_llvm//:clang-format",
         "@dcfs_llvm//:runtime_libs",
     ],
     env = {
@@ -259,8 +261,11 @@ cc_test(
         ":main_objects",
         ":main_unoptimized",
         "@dcfs_llvm//:bin/llvm-nm",
+        "@dcfs_llvm//:llvm-nm",
         "@dcfs_llvm//:bin/llvm-objdump",
+        "@dcfs_llvm//:llvm-objdump",
         "@dcfs_llvm//:bin/llvm-readobj",
+        "@dcfs_llvm//:llvm-readobj",
         "@dcfs_llvm//:runtime_libs",
     ] + _TOOLCHAIN_ARCHIVES,
     env = {
@@ -303,8 +308,11 @@ cc_test(
         ":banned_symbols_fixture",
         ":banned_symbols_fixture_objects",
         "@dcfs_llvm//:bin/llvm-nm",
+        "@dcfs_llvm//:llvm-nm",
         "@dcfs_llvm//:bin/llvm-objdump",
+        "@dcfs_llvm//:llvm-objdump",
         "@dcfs_llvm//:bin/llvm-readobj",
+        "@dcfs_llvm//:llvm-readobj",
         "@dcfs_llvm//:runtime_libs",
     ] + _TOOLCHAIN_ARCHIVES,
     env = {
@@ -567,6 +575,7 @@ cc_test(
     srcs = ["shipped_glibc_test.cc"],
     data = [
         "@dcfs_llvm//:bin/llvm-readelf",
+        "@dcfs_llvm//:llvm-readelf",
         "@dcfs_llvm//:runtime_libs",
     ] + SHIPPED_BINARIES,
     env = {
@@ -610,6 +619,7 @@ cc_test(
     data = [
         "sysroot_objects.txt",
         "@dcfs_llvm//:bin/llvm-nm",
+        "@dcfs_llvm//:llvm-nm",
         "@dcfs_llvm//:runtime_libs",
         "@dcfs_llvm//sysroot",
     ] + SHIPPED_BINARIES,
@@ -2780,14 +2790,17 @@ cc_test(
 # files, the include search list, the configuration file the compiler reads,
 # and, under LD_DEBUG=libs, the libraries of every process of a link and of a
 # `--version` run of each tool of tools/toolchain_probe.bzl by the path an
-# action uses, with its exit code. The records of the wrapper's shell are
-# dropped. toolchain_hermetic_test requires a record of every tool and only
-# glibc's from the image and the repository's own lib/ (third_party/llvm/
-# README.md). Each file the
-# filter keeps is followed by its real path: where a file is is judged by it.
+# action uses, with its exit code. toolchain_hermetic_test requires a record of
+# every tool, and that each library, the C library's too, is in the release's
+# own lib/ (third_party/llvm/README.md). Each file of the record is followed by
+# its real path: where a file is is judged by it.
 genrule(
     name = "cc_toolchain_probe",
-    srcs = ["@dcfs_llvm//:bin/%s" % tool for tool in DCFS_LLVM_BIN_TOOLS],
+    srcs = [
+        "@dcfs_llvm//:%s%s" % (directory, tool)
+        for tool in DCFS_LLVM_BIN_TOOLS
+        for directory in ["bin/", ""]
+    ],
     outs = [
         "cc_toolchain_probe.txt",
         "cc_toolchain_probe_link.c",
@@ -2799,8 +2812,8 @@ genrule(
         "$(location :toolchain_probe)",
         "$(CC)",
         "$(AR)",
-        "external/+llvm_distribution+dcfs_llvm/lib/libz.so.1",
-        "external/+llvm_distribution+dcfs_llvm/bin/clang",
+        "external/bedrock++toolchain+llvm_release/lib/libz.so.1",
+        "external/bedrock++toolchain+llvm_release/bin/clang",
         "$(location cc_toolchain_probe_link.c)",
         "$(location cc_toolchain_probe_link)",
     ] + TOOLCHAIN_BIN_TOOLS + [
@@ -2875,10 +2888,7 @@ cc_test(
     size = "small",
     timeout = "short",
     srcs = ["toolchain_hermetic_self_check_test.cc"],
-    data = [
-        "toolchain_fixtures/ld_debug_expected.txt",
-        "toolchain_fixtures/ld_debug_sample.txt",
-    ] + glob([
+    data = glob([
         "toolchain_fixtures/probe_*.txt",
     ]),
     env = {"FIXTURES": "tools/toolchain_fixtures"},
@@ -4096,6 +4106,7 @@ cc_test(
         "//:.clang-tidy",
         "//:docs/plan/notes/clang-tidy-inventory-2026-10-23.md",
         "@dcfs_llvm//:bin/clang-tidy",
+        "@dcfs_llvm//:clang-tidy",
         "@dcfs_llvm//:runtime_libs",
     ] + glob(["testdata/clang_tidy_inventory/*"]),
     env = {
@@ -4783,6 +4794,7 @@ cc_test(
         ":wrap_linkopt_rules",
         ":wrap_manifest",
         "@dcfs_llvm//:bin/llvm-nm",
+        "@dcfs_llvm//:llvm-nm",
         "@dcfs_llvm//:runtime_libs",
     ],
     env = {

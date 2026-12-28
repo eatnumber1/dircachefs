@@ -5,21 +5,18 @@
 // the build runs resolves to; `path DIR`: the entries of that PATH;
 // `loaded EXE OBJECT`: what ld.so loaded for clang and ld.lld. All must be
 // declared inputs (the LLVM's under external/, the Debian wrappers of
-// third_party/debian), except glibc's (below). `absent TOOL
-// found|absent`: a tool the build must not reach. `shebang #!LINE FILE`: the
-// interpreter of each script the kernel could exec. A library missing from
-// clang's inputs would load from the image's directories without a word.
-#include <array>
+// third_party/debian). `absent TOOL found|absent`: a tool the build must not
+// reach. `shebang #!LINE FILE`: the interpreter of each script the kernel
+// could exec. A library missing from clang's inputs would load from the
+// image's directories without a word.
 #include <cstring>
 #include <fstream>
 #include <string>
 #include <string_view>
 #include <vector>
 
-#include "absl/algorithm/container.h"
 #include "absl/strings/ascii.h"
 #include "absl/strings/match.h"
-#include "absl/strings/str_cat.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "tools/script_test.h"
@@ -40,7 +37,7 @@ bool HostShell() { return ScriptEnv("TOOLENV_HOST_SH") == "1"; }
 // in the exec configuration's bin directory.
 bool IsToolDeclared(const std::string &line) {
   return (absl::StrContains(line, "/external/") &&
-          absl::StrContains(line, "dcfs_llvm")) ||
+          absl::StrContains(line, "llvm_release")) ||
          absl::StrContains(line, "/bin/third_party/debian");
 }
 
@@ -83,18 +80,6 @@ TEST(UmlToolenv, ThePathHoldsOnlyDeclaredDirectories) {
   EXPECT_THAT(outside, IsEmpty());
 }
 
-// glibc's own objects: the host's, because the dynamic loader that starts
-// clang and lld is the host's and glibc is one version (the loader, libc,
-// libm and the libraries it merged or still ships: libdl, libpthread, librt).
-bool IsGlibc(const std::string &object) {
-  constexpr std::array<std::string_view, 6> kBases = {
-      "ld-linux-x86-64.so.2", "libc.so.6",       "libm.so.6",
-      "libdl.so.2",           "libpthread.so.0", "librt.so.1"};
-  return absl::c_any_of(kBases, [&object](std::string_view base) {
-    return absl::EndsWith(object, absl::StrCat("/", base));
-  });
-}
-
 TEST(UmlToolenv, EveryObjectClangAndLldLoadIsDeclared) {
   std::vector<std::string> outside;
   int loaded = 0;
@@ -102,7 +87,7 @@ TEST(UmlToolenv, EveryObjectClangAndLldLoadIsDeclared) {
     if (!absl::StartsWith(line, "loaded ")) continue;
     ++loaded;
     std::string object = line.substr(line.rfind(' ') + 1);
-    if (!IsGlibc(object) && !absl::StrContains(object, "/external/")) {
+    if (!absl::StrContains(object, "/external/")) {
       outside.push_back(line);
     }
   }

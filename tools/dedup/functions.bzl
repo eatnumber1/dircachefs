@@ -116,7 +116,7 @@ defined_functions = rule(
             cfg = "exec",
         ),
         "_runtime": attr.label_list(
-            default = ["@dcfs_llvm//:runtime_libs"],
+            default = ["@dcfs_llvm//:clang"],
             allow_files = True,
             cfg = "exec",
         ),

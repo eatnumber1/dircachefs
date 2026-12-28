@@ -41,23 +41,6 @@ std::string Fixture(const std::string &name) {
   return text;
 }
 
-// The filter drops the wrapper's shell and coreutils of a recorded LD_DEBUG
-// sample and keeps every other process, the image's /usr/bin/ld.lld too.
-TEST(ToolchainHermeticSelfCheckTest, TheFilterKeepsEveryProcessButTheWrappers) {
-  std::string sample = Fixture("ld_debug_sample.txt");
-  std::string expected = Fixture("ld_debug_expected.txt");
-  EXPECT_EQ(FilterToolchainProcesses(sample), expected);
-}
-
-// A line with no pid in front of it belongs to no process, so none of the
-// wrappers' pids names it and it stays.
-TEST(ToolchainHermeticSelfCheckTest, ALineWithNoPidIsKept) {
-  EXPECT_EQ(FilterToolchainProcesses(
-                "noise without a pid\n  5:\tinitialize program: /usr/bin/sh\n"
-                "  5:\tthe shell's own line\n  6:\tanother process\n"),
-            "noise without a pid\n  6:\tanother process\n");
-}
-
 // Each library and program line is followed by what the resolver says of its
 // path, and a path that does not resolve by an empty `real:`.
 TEST(ToolchainHermeticSelfCheckTest, TheRealPathFollowsEachFileLine) {

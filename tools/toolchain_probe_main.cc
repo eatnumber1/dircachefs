@@ -51,10 +51,9 @@ absl::StatusOr<CommandResult> RunLogged(std::vector<std::string> argv) {
   return Run(argv);
 }
 
-// The loader's log without the probe's own shells, each file followed by its
-// real path.
+// The loader's log, each file followed by its real path.
 std::string Records(std::string_view log) {
-  return AddRealPaths(FilterToolchainProcesses(log), [](std::string_view path) {
+  return AddRealPaths(log, [](std::string_view path) {
     absl::StatusOr<std::string> real = syscalls::realpath(path);
     return real.ok() ? *real : std::string();
   });
