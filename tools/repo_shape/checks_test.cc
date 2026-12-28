@@ -215,7 +215,7 @@ TEST(Checks, OfTheGraphRefuseTheirFaults) {
             {"docs/rules/style/b.md",
              "---\nmechanized: [repo_shape:gone, repo_shape:mechanized_labels, "
              "repo_shape:ascii_only, repo_shape:absl_std_aliases, "
-             "repo_shape:python_parses, repo_shape:fds_never_paths]\n---\n"}});
+             "repo_shape:fds_never_paths]\n---\n"}});
   absl::btree_map<std::string_view, std::vector<std::string>> texts;
   for (const CheckResult &result : TestGraphChecks(tree, graph)) {
     texts[result.name] = TextsOfRealRules(result.refusals);
