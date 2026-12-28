@@ -104,7 +104,7 @@ filegroup(
 agents_page(
     name = "agents",
     # groundrules's in MODULE.bazel.
-    commit = "308f12590ec796019cc2ebfe136ba8b084b8791c",
+    commit = "eb3effd0b5c08d043dab8d2b1cde0505cf1cc33e",
     page = "AGENTS.md",
     rules = glob(
         ["docs/rules/*/*.md"],
