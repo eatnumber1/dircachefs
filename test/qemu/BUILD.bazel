@@ -3108,30 +3108,6 @@ qemu_cc_test(
     ],
 )
 
-# Step 11.1: the fault-injection helper (guest/fault_lib.sh) over a disk: each
-# of its modes does what it says to a filesystem on the wrapped device (the
-# self-check of every Phase 11 failure test). dm-flakey is a module; dm-error is
-# part of dm-mod.
-qemu_test(
-    name = "fault_selftest_test",
-    size = "small",
-    # ASan with RAM disks: peak 249 MiB on 2026-12-10; 512 could not unpack
-    # the initramfs (boot floor about 469 MiB).
-    asan_mem = 576,
-    disks = [
-        ("vda", "raw", "16M"),
-        ("vdb", "ext4", "64M"),
-    ],
-    guest_script = "guest/fault_selftest.sh",
-    mem = 384,  # RAM disks (step 26.17): peak 176 MiB
-    modules = ["dm_flakey"],
-    time_travel = "ext",
-    time_travel_request_log = True,
-    uml = True,
-    uml_boots = 2,
-    uml_sanitizers = True,
-)
-
 POWER_CUT_DEPS = [
     ":cut_arm",
     ":exported_handle",
@@ -9704,7 +9680,7 @@ qemu_test(
         "beta": "may pass: the fixture's other reason",
     },
     expected_skips_asan = {"gamma": "the fixture's ASan reason"},
-    guest_script = "guest/fault_selftest.sh",
+    guest_script = "guest/ram_disks.sh",
     kernel_series = "a fixture that no platform runs: it holds made-up skips",
     target_compatible_with = ["@platforms//:incompatible"],
     uml = True,
@@ -13270,29 +13246,36 @@ cc_library(
     ],
 )
 
-# guest/fault_disk_test.cc: each mode of FaultDisk does what it says. sdb is
-# TEST_TMPDIR, sdc the wrapped disk, which the test writes over.
+# guest/fault_disk_test.cc: each mode of FaultDisk does what it says, to a disk
+# and to a filesystem on one. sdb is TEST_TMPDIR, sdc the wrapped disk that the
+# test writes over, sdd the one with the filesystem.
 qemu_cc_test(
     name = "fault_disk_test",
     size = "small",
     srcs = ["guest/fault_disk_test.cc"],
+    data = ["//tools/base:testutil"],
     disks = [
         ("sdb", "ext4", "64M"),
         ("sdc", "ext4", "64M"),
+        ("sdd", "ext4", "64M"),
     ],
     dmsetup = True,
     modules = ["dm_flakey"],
     deps = [
         ":fault_disk",
+        ":guest",
+        ":reclaim",
         "@absl//absl/base:nullability",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
+        "@absl//absl/strings",
         "@bedrock//bedrock:backing_syscalls",
         "@bedrock//bedrock:status",
         "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@bedrock//bedrock/testonly:files",
         "@googletest//:gtest_main",
     ],
 )
@@ -16717,7 +16700,7 @@ guest_margin_test(
     pins = [
         "//test/qemu:expected_skips_fixture_test\t256\t1\t" +
         "initramfs_checked\tmodules_ext4_fuse_virtio_blk.cpio.gz\t" +
-        "scripts_fault_selftest.cpio.gz\t-",
+        "scripts_ram_disks.cpio.gz\t-",
         "//test/qemu:ram_disks_test\t384\t1\t" +
         "initramfs_checked\t" +
         "modules_dm_flakey_ext4_fuse_loop_virtio_blk_xfs.cpio.gz\t" +

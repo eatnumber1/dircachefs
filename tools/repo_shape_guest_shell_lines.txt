@@ -16,7 +16,6 @@ test/qemu/cost_report_test.sh 70
 test/qemu/guest/cost_lib.sh 44
 test/qemu/guest/fault_dcfs_lib.sh 68
 test/qemu/guest/fault_lib.sh 48
-test/qemu/guest/fault_selftest.sh 130
 test/qemu/guest/init 253
 test/qemu/guest/lib.sh 170
 test/qemu/guest/ram_disks.sh 97

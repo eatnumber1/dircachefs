@@ -1229,8 +1229,7 @@ gate is disabled.
 | the UBSan build reports and dies (7.4) | `//dcfs:ubsan_runtime_test` (only under `--config=ubsan`: a signed overflow, a misaligned load, a null passed as `absl_nonnull` and a vptr misuse must each kill the process; the vptr one failed to die until `-fsanitize=vptr` was named) |
 | a sanitizer build checks the bounds of a `std::span` (25.113) | `//dcfs:sanitizer_hardening_test` (only under `--config=asan`, `--config=ubsan` and `--config=msan`: a read and a prefix past a span, inside its buffer, must each die with the sanitizer's report of the trap) |
 | a sanitizer build's guest says so on its command line, which leaves the run out of the budgets (26.37) | `//dcfs:sanitizer_cmdline_test` (only under `--config=asan` and `--config=ubsan`: `/proc/cmdline` has the `dcfs_sanitizer=` word of the sanitizer the binary was built with) |
-| the fault-injection harness injects (11.1) | `//test/qemu:fault_selftest_test` (each mode of `guest/fault_lib.sh` on a filesystem over the wrapped disk; with `fault_table` answering `healthy` for every mode, 6 of its checks and the checks of all three failure tests below fail) |
-| `FaultDisk`, the C++ tests' failing disk, fails (11.1) | `//test/qemu:fault_disk_test` (each mode: whether a write and a read fail, and what the disk has once it is healthy again) |
+| `FaultDisk`, the tests' failing disk, fails (11.1) | `//test/qemu:fault_disk_test` (each mode, on a disk and on a filesystem: whether a write and a read fail, and what is there once the disk is healthy again) |
 | a power cut's first boot has a verdict (11.2) | `//test/qemu:run_qemu_verdict_test` (fake QEMUs: no marker, the marker only inside another line, a failed check, an oops on the console, a `KERNEL-OOPS:` or `MEM-OOM:` line (the guest prints the kernel log's failures and OOM-killer lines itself before the marker, from `guest/lib.sh`, whose OOM pattern the test checks is `guest/init`'s; the kernel-failure pattern is `kernel_oops`'s, checked by `//test/qemu:kernel_oops_test`), an invariant violation, a QEMU that ended on its own: each fails; QEMU must die of our SIGKILL, status 137) |
 | the kill-mode cut keeps what was synced and loses the rest (11.2) | `//test/qemu:fault_power_kill_test_ext4` and its xfs and btrfs variants (`ACutLosesWhatWasNotSynced`: a file synced before the cut must survive it and a file written after must not) |
 | the cache database's crash oracle can fail (12.14) | `sqlite_durability_test`'s in-run self-checks: `CheckOracle` (a forged WAL that opens and has lost a commit and kept the next, and a lost synced commit), `ReplayEpoch` (our `log-apply` and `replay-log` agree, every epoch), `CheckWhatWasReached` (the reordering reached SQLite); `crash_epochs_test` (every write of an epoch, the first included, reaches its crash states); `durability_oracle_test` |
@@ -1263,14 +1262,13 @@ whether every gate in the tree has a self-check, and if not, why not.
 
 ## Fault injection (Phase 11)
 
-`guest/fault_lib.sh` wraps a disk in a device-mapper device and switches its
-table live (`dmsetup suspend --nolockfs`, `load`, `resume`): `healthy` (a
-linear table), `error-writes`, `drop-writes`, `error-reads` and `error-io`
+`FaultDisk` (`guest/fault_disk.h`) wraps a disk in a device-mapper device and
+switches its table live (`dmsetup suspend --nolockfs`, `load`, `resume`):
+healthy (a linear table), failed writes, dropped writes, failed reads and both
 (dm-flakey with its `error_writes`, `drop_writes` and `error_reads`
 features and an up interval of 0, so every I/O is in a down interval) and
-`dead` (dm-error). `fault_wrap NAME /dev/vdb` makes `/dev/mapper/NAME`
-(mount that, not the disk); `fault_mode NAME MODE` switches it;
-`fault_unwrap NAME` removes it. A test declares `modules = ["dm_flakey"]`
+dead (dm-error). Mount its `Path()`, not the disk. `guest/fault_lib.sh` is the
+same for `guest/ram_disks.sh`. A test declares `modules = ["dm_flakey"]`
 (dm-error is in dm-mod). `dmsetup` is Debian's `dmsetup` package
 (`//test/env:dmsetup_root`: `usr/sbin/dmsetup` and `libdevmapper`, installed
 by `mkinitramfs.sh` at their Debian paths), in every e2e initramfs but the
@@ -1279,25 +1277,24 @@ traced one.
 An error shows up later than the table switch, because a filesystem's writes
 go to its page cache and journal: an fsync, a `sync` or the journal's own
 commit meets it, and ext4 then aborts its journal and remounts read-only
-(`touch` fails with EROFS). `drop-writes` is the power cut: writes complete
+(`touch` fails with EROFS). Dropped writes are the power cut: writes complete
 and are lost, so after the filesystem is unmounted (its own writes dropped)
 and mounted again on a healthy table it holds exactly what had reached the
-disk. `guest/fault_dcfs_lib.sh` builds dcfs on two such disks (backing at
-`$SRC`, cache database at `/cache`), as `guest/faulty_disks_test.h` does for the
-C++ tests. A power cut drops writes on both at one instant, since it is one
-instant. `fd_restore` brings both back, and
-`fd_freeze`/`fd_thaw` (FIFREEZE) hold the daemon inside a phase, since a
+disk. `guest/faulty_disks_test.h` runs dcfs on two such disks, the backing
+filesystem's and the cache's. A power cut drops writes on both at one instant,
+since it is one instant. `FrozenFilesystem` (`guest/frozen_request.h`,
+FIFREEZE) holds the daemon inside a phase, since a
 mutation blocks in its first write to a frozen filesystem: a frozen backing
 filesystem holds a create in phase 2 with phase 1 durable in the cache, a
 frozen cache filesystem holds it in phase 3 or in the sync point's clearing
-of the dirty set. `fd_blocked` waits until the daemon is held (state D, in a
-syscall on a descriptor under the path given, three looks in a row: a
+of the dirty set. `HeldChange::AwaitHeld` waits until the daemon is held (state
+D, in a syscall on a descriptor under the path given, three looks in a row: a
 `syncfs` waiting for its I/O is in state D for a moment too), and fails when
 the request's client has ended without that.
 
 | Test | What it injects | What must hold |
 |---|---|---|
-| `fault_selftest_test` | each mode on a plain filesystem | the mode does what it says |
+| `fault_disk_test` (C++, `guest/fault_disk_test.cc`) | each mode on a disk and on a plain filesystem | the mode does what it says |
 | `fault_write_test` (C++, `guest/fault_write_test.cc`) | backing write errors until the journal aborts, then a create; cache-disk write errors during a create's phase 1; the cache filesystem aborted, then a sync point | the error goes back; the name is not served; a create that the cache cannot record never reaches the backing filesystem; the daemon lives, but ends at the failed sync point; after a restart the dirty rows are recovered and dcfs serves what the backing filesystem holds and takes changes |
 | `fault_lookup_test` (C++, `guest/fault_lookup_test.cc`) | backing read errors during a cold lookup | the backing filesystem's own lookup fails (the lookup is cold); dcfs's replies EIO; nothing is recorded as present or absent (the lookup after healing answers the truth); the daemon lives |
 | `fault_recover_test` (C++, `guest/fault_recover_test.cc`) | each failure mode (backing reads, writes, both, no device) over every operation class (11.3) | the error goes back, the cache never says the operation was done, after the recovery the same operations work and the served tree is the backing filesystem's |
@@ -1474,9 +1471,9 @@ its target skips the create held in phase 2 by a freeze.
 |---|---|---|
 | `fault_shutdown_test` | per flavour: unsynced completed mutations (create and data, mkdir, rename, setxattr) and a create held in phase 1 when the backing filesystem crashes; a create held in phase 2; a crash while idle, then a start without a remount; a daemon crash and a restart (which re-reads the directory) before the crash; a crash with dirty rows, then a start without a remount; the backing disk's writes failing until the filesystem goes read-only by itself (btrfs's transaction abort, ext4's `emergency_ro`, which ext4 on 6.12 to 6.14 does not mark: it stops as after a shutdown; xfs shuts down), with two sync points then | the held create, new mutations and reads of contents fail; nothing is served that was not served before; the clean shutdown keeps the dirty set (each restart recovers rows); a start without a remount (refused on xfs, whose open of `--source` fails, and over a filesystem that went read-only by itself) serves nothing new, and a create through it fails; no sync point over a filesystem that went read-only clears the dirty set (the bug step 11.5's review found: btrfs's second sync point did, and the lost directory was served after the remount), nor any over a shut-down or stopped ext4 (step 24.4: on 6.12, whose ext4 answers `syncfs` with success once stopped, the sync points cleared it, and files and names the backing filesystem had lost were served after the remount); after the remount everything served matches the backing filesystem, `nologflush` lost the unsynced create and `default`/`logflush` kept it, and the change the restart after a daemon crash re-read is not served once the crash lost it (12.6's dirty rows kept until a sync point; the pre-12.6 code failed this) |
 
-Out of space (step 11.4): `fd_fill DIR` (`guest/fault_dcfs_lib.sh`) takes
-every free block of the filesystem DIR is on (fallocate, then blocks
-appended until `ENOSPC`, as root, so ext4's reserved blocks go too).
+Out of space (step 11.4): `FillFilesystem` (`guest/fill_filesystem.h`) takes
+every free block of the filesystem that its directory is on (fallocate, then
+blocks appended until `ENOSPC`, as root, so ext4's reserved blocks go too).
 
 | Test | What it injects | What must hold |
 |---|---|---|

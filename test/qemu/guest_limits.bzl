@@ -228,7 +228,6 @@ GUEST_LIMITS = {
     "//test/qemu:fault_recover_test_btrfs": ("moderate", 5, 11, 12.6, "2026-12-28", "plain"),
     "//test/qemu:fault_recover_test_ext4": ("moderate", 5, 13, 13.1, "2026-12-28", "plain"),
     "//test/qemu:fault_recover_test_xfs": ("moderate", 5, 12, 21.6, "2026-12-28", "plain"),
-    "//test/qemu:fault_selftest_test_uml": ("short", 17, 6.5, 17.4, "2026-12-19", "coverage"),
     "//test/qemu:fault_shutdown_test_btrfs": ("moderate", 160, 20.4, 111.1, "2026-12-19", "plain"),
     "//test/qemu:fault_shutdown_test_ext4": ("moderate", 158, 23.9, 85.9, "2026-12-19", "plain"),
     "//test/qemu:fault_shutdown_test_xfs": ("moderate", 162, 24.05, 71.6, "2026-12-19", "plain"),
