@@ -129,6 +129,21 @@ const absl::btree_map<std::string_view, SqlCells> &Lines() {
           {"dirty.untold", Numbers({0, kEio})},
           {"held_inodes.copied", Numbers({0, 1})},
           {"held_inodes.written", Numbers({0, 1})},
+          // A key, and what is too short for one.
+          {"hidden_name_key.key", Texts({"0123456789abcdef", "0"})},
+          {"noted_directories.handle_type", Numbers({1, 2})},
+          {"noted_directories.handle", Texts({"a", "b"})},
+          {"noted_directories.connection", Numbers({kSqlOwnKey})},
+          {"taken_name.handle_type", Numbers({1})},
+          {"taken_name.handle", Texts({"a"})},
+          {"taken_name.name", Texts({"b"})},
+          {"taken_name.hidden_name", Texts({"h"})},
+          {"late_objects.handle_type", Numbers({1, 2})},
+          {"late_objects.handle", Texts({"a", "b"})},
+          {"late_objects.ino", Numbers({1, 2})},
+          {"late_objects.changed", Numbers({0, 1})},
+          // Of the tables above and of late_objects.
+          {"*.boot_id", Texts({"1", "2"})},
       });
   return *kLines;
 }

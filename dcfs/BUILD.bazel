@@ -416,6 +416,7 @@ cc_test(
         ":hidden_files",
         ":hidden_name_notes",
         ":hidden_names",
+        ":migrate",
         ":silly_renames",
         ":sqlite",
         "//dcfs/testonly:mount_stats_text",
@@ -428,12 +429,13 @@ cc_test(
         "@bedrock//bedrock:backing_syscalls",
         "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@bedrock//bedrock/testonly:files",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
 
-# The database beside the cache's with the key of those names.
+# What the cache database has of those names.
 cc_library(
     name = "hidden_name_notes",
     srcs = ["hidden_name_notes.cc"],
@@ -442,12 +444,13 @@ cc_library(
     deps = [
         ":file_handle",
         ":hidden_names",
+        ":sql_statements",
         ":sqlite",
+        "@absl//absl/base:nullability",
         "@absl//absl/functional:function_ref",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
-        "@absl//absl/strings",
         "@bedrock//bedrock:span_of",
         "@bedrock//bedrock:status",
     ],
@@ -462,6 +465,7 @@ cc_test(
         ":file_handle",
         ":hidden_name_notes",
         ":hidden_names",
+        ":migrate",
         ":sqlite",
         "@absl//absl/base:nullability",
         "@absl//absl/functional:any_invocable",
@@ -5037,6 +5041,7 @@ cc_test(
     deps = [
         ":hidden_name_notes",
         ":hidden_names",
+        ":migrate",
         ":sqlite",
         "//dcfs/testonly:io_counts",
         "//dcfs/testonly:io_counts_wraps",

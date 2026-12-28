@@ -3,11 +3,11 @@
 
 #include <array>
 #include <cstdint>
+#include <deque>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
-#include <vector>
 
 #include "absl/base/nullability.h"
 #include "absl/functional/any_invocable.h"
@@ -24,6 +24,7 @@
 #include "bedrock/testonly/files.h"
 #include "dcfs/file_handle.h"
 #include "dcfs/hidden_names.h"
+#include "dcfs/migrate.h"
 #include "dcfs/sqlite.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -62,8 +63,6 @@ NotedDirectory Noted() {
           .boot_id = std::string(kBoot),
           .connection = kConnection};
 }
-constexpr int kOlderVersion = 1;
-constexpr int kNewerVersion = 3;
 LateObject Late() { return {.object = Handle(), .ino = 1, .changed = true}; }
 TakenName Name() {
   return {.directory = Handle(), .name = "\xff\nb", .hidden_name = ".hidden"};
@@ -74,30 +73,34 @@ class HiddenNameNotesTest : public ::testing::Test {
   void SetUp() override {
     ASSERT_OK_AND_ASSIGN(std::string dir,
                          MakeTempDirectory(testing::TempDir(), "notes_"));
-    path_ = absl::StrCat(dir, "/", HiddenNameNotesFor("x.db"));
+    path_ = absl::StrCat(dir, "/x.db");
   }
 
-  absl::StatusOr<sqlite3::Connection> Connect() const {
-    return sqlite3::ConnectionFactory{.path = path_}.Open();
+  // Of the cache at `path_`, which is made if it is not there.
+  absl::StatusOr<sqlite3::Connection *> Connect() {
+    ASSIGN_OR_RETURN(sqlite3::Connection db,
+                     sqlite3::ConnectionFactory{.path = path_}.Open());
+    RETURN_IF_ERROR(Migrate(db, RootIdentity()));
+    return &connections_.emplace_back(std::move(db));
   }
 
+  absl::StatusOr<HiddenNameNotes> OpenIn(sqlite3::Connection &db) {
+    return HiddenNameNotes::Open(db, [this]() -> absl::StatusOr<HiddenNameKey> {
+      ++keys_made_;
+      return kKey;
+    });
+  }
   // Called again while the last one is open, a later run after a kill.
   absl::StatusOr<HiddenNameNotes> Open() {
-    ASSIGN_OR_RETURN(sqlite3::Connection db, Connect());
-    return HiddenNameNotes::Open(std::move(db),
-                                 [this]() -> absl::StatusOr<HiddenNameKey> {
-                                   ++keys_made_;
-                                   return kKey;
-                                 });
+    ASSIGN_OR_RETURN(sqlite3::Connection * db, Connect());
+    return OpenIn(*db);
   }
 
   std::string path_;
   int keys_made_ = 0;
+  // Which stay where they are.
+  std::deque<sqlite3::Connection> connections_;
 };
-
-TEST_F(HiddenNameNotesTest, EachCacheHasItsOwn) {
-  EXPECT_EQ(HiddenNameNotesFor("x.db"), "hidden-name-key.x.db");
-}
 
 TEST_F(HiddenNameNotesTest, TheKeyIsMadeOnce) {
   ASSERT_OK_AND_ASSIGN(HiddenNameNotes first, Open());
@@ -108,30 +111,14 @@ TEST_F(HiddenNameNotesTest, TheKeyIsMadeOnce) {
 }
 
 TEST_F(HiddenNameNotesTest, WithNoKeyThereAreNoNotes) {
-  ASSERT_OK_AND_ASSIGN(sqlite3::Connection db, Connect());
-  EXPECT_THAT(HiddenNameNotes::Open(std::move(db),
-                                    []() -> absl::StatusOr<HiddenNameKey> {
-                                      return AbortedErrorBuilder()
-                                             << "no numbers";
-                                    }),
+  ASSERT_OK_AND_ASSIGN(sqlite3::Connection * db, Connect());
+  auto no_key = []() -> absl::StatusOr<HiddenNameKey> {
+    return AbortedErrorBuilder() << "no numbers";
+  };
+  EXPECT_THAT(HiddenNameNotes::Open(*db, no_key),
               StatusIs(absl::StatusCode::kAborted));
   EXPECT_THAT(Open(), IsOk());
   EXPECT_EQ(keys_made_, 1);
-}
-
-TEST_F(HiddenNameNotesTest, AnotherProgramsDatabaseIsRefused) {
-  ASSERT_OK_AND_ASSIGN(sqlite3::Connection db, Connect());
-  ASSERT_THAT(db.Exec("CREATE TABLE theirs (x INTEGER)"), IsOk());
-  EXPECT_THAT(Open(), StatusIs(absl::StatusCode::kFailedPrecondition,
-                               HasSubstr("not dcfs's")));
-  // Nor is one that has no table yet, but a mark, made dcfs's.
-  ASSERT_THAT(db.Exec("DROP TABLE theirs"), IsOk());
-  ASSERT_THAT(db.Exec("PRAGMA user_version = 1"), IsOk());
-  EXPECT_THAT(Open(), StatusIs(absl::StatusCode::kFailedPrecondition));
-  ASSERT_THAT(db.Exec("PRAGMA user_version = 0"), IsOk());
-  ASSERT_THAT(db.Exec("PRAGMA application_id = 1"), IsOk());
-  EXPECT_THAT(Open(), StatusIs(absl::StatusCode::kFailedPrecondition));
-  EXPECT_EQ(keys_made_, 0);
 }
 
 // Not even by who logs each statement with its values.
@@ -139,7 +126,8 @@ TEST_F(HiddenNameNotesTest, TheKeyIsNotLogged) {
   constexpr int kEachStatement = 3;
   int before = absl::SetVLogLevel("sqlite", kEachStatement);
   absl::ScopedMockLog log(absl::MockLogDefault::kIgnoreUnexpected);
-  EXPECT_CALL(log, Log(_, _, HasSubstr("INSERT INTO run"))).Times(AtLeast(1));
+  EXPECT_CALL(log, Log(_, _, HasSubstr("INSERT INTO hidden_name_key")))
+      .Times(AtLeast(1));
   EXPECT_CALL(log, Log(_, _, HasSubstr("0100030405"))).Times(0);
   log.StartCapturingLogs();
   EXPECT_THAT(Open(), IsOk());
@@ -148,80 +136,48 @@ TEST_F(HiddenNameNotesTest, TheKeyIsNotLogged) {
   absl::SetVLogLevel("sqlite", before);
 }
 
-TEST_F(HiddenNameNotesTest, ALostKeyIsNotMadeAgain) {
-  ASSERT_THAT(Open(), IsOk());
-  ASSERT_OK_AND_ASSIGN(sqlite3::Connection db, Connect());
-  ASSERT_THAT(db.Exec("DELETE FROM run"), IsOk());
-  EXPECT_THAT(Open(), StatusIs(absl::StatusCode::kFailedPrecondition,
-                               HasSubstr("0 bytes")));
-  EXPECT_EQ(keys_made_, 1);
-}
-
-TEST_F(HiddenNameNotesTest, AnotherVersionIsRefused) {
-  ASSERT_THAT(Open(), IsOk());
-  ASSERT_OK_AND_ASSIGN(sqlite3::Connection db, Connect());
-  for (int version : {kOlderVersion, kNewerVersion}) {
-    ASSERT_THAT(db.Exec(absl::StrCat("PRAGMA user_version = ", version)),
-                IsOk());
-    EXPECT_THAT(Open(),
-                StatusIs(absl::StatusCode::kFailedPrecondition,
-                         HasSubstr(absl::StrCat("version ", version, ","))));
-  }
-}
-
 TEST_F(HiddenNameNotesTest, AKeyOfAnotherSizeIsRefusedAndNotQuoted) {
-  ASSERT_THAT(Open(), IsOk());
-  ASSERT_OK_AND_ASSIGN(sqlite3::Connection db, Connect());
-  ASSERT_THAT(db.Exec("UPDATE run SET key = x'414243'"), IsOk());
-  absl::Status opened = Open().status();
-  EXPECT_THAT(opened, StatusIs(absl::StatusCode::kFailedPrecondition,
+  ASSERT_OK_AND_ASSIGN(sqlite3::Connection * db, Connect());
+  ASSERT_THAT(db->Exec("INSERT INTO hidden_name_key (id, key) "
+                       "VALUES (1, x'414243')"),
+              IsOk());
+  absl::Status opened = OpenIn(*db).status();
+  EXPECT_THAT(opened, StatusIs(absl::StatusCode::kInvalidArgument,
                                HasSubstr("3 bytes")));
   EXPECT_THAT(opened.ToString(), Not(HasSubstr("ABC")));
+  EXPECT_EQ(keys_made_, 0);
+}
+
+TEST_F(HiddenNameNotesTest, NoRunBeginsWithoutTheCachesRow) {
+  ASSERT_OK_AND_ASSIGN(sqlite3::Connection * db, Connect());
+  ASSERT_OK_AND_ASSIGN(HiddenNameNotes notes, OpenIn(*db));
+  ASSERT_THAT(db->Exec("DELETE FROM cache_state"), IsOk());
+  EXPECT_THAT(notes.BeginRun(kBoot),
+              StatusIs(absl::StatusCode::kFailedPrecondition));
 }
 
 // Whether this boot had a run, and whether the cache was there for it: one that
 // was not has to doubt what it reads until the next boot.
 TEST_F(HiddenNameNotesTest, SaysWhetherThisBootHadARunThatTheCacheMissed) {
   using Before = HiddenNameNotes::Before;
-  constexpr std::string_view kThirdBoot = "9a07";
-  struct Run {
-    std::string_view boot;
-    std::optional<std::string> cache_boot;
-    Before before;
-  };
   constexpr Before kNone = {};
   constexpr Before kKnown = {.on_this_boot = true};
   constexpr Before kMissed = {.on_this_boot = true,
                               .cache_missed_removals = true};
-  auto expect = [](HiddenNameNotes notes, const std::vector<Run> &runs) {
-    for (const Run &run : runs) {
-      EXPECT_THAT(notes.BeginRun(run.boot, run.cache_boot),
-                  IsOkAndHolds(run.before))
-          << run.boot << " after " << testing::PrintToString(run.cache_boot);
-    }
+  struct Run {
+    std::string_view boot;
+    Before before;
   };
-  std::string boot(kBoot);
-  std::string next(kNextBoot);
-  ASSERT_OK_AND_ASSIGN(HiddenNameNotes made, Open());
-  // The notes are new, or were lost: only the cache knows of a run.
-  expect(std::move(made),
-         {{.boot = kBoot, .cache_boot = boot, .before = kKnown},
-          {.boot = kBoot, .cache_boot = boot, .before = kKnown},
-          {.boot = kNextBoot, .cache_boot = boot, .before = kNone},
-          {.boot = kNextBoot, .cache_boot = next, .before = kKnown},
-          // Deleted, and the runs after that.
-          {.boot = kNextBoot, .cache_boot = std::nullopt, .before = kMissed},
-          {.boot = kNextBoot, .cache_boot = next, .before = kMissed},
-          // A new boot, with a new cache.
-          {.boot = kBoot, .cache_boot = std::nullopt, .before = kNone},
-          {.boot = kBoot, .cache_boot = boot, .before = kKnown},
-          // An older cache, put back.
-          {.boot = kBoot, .cache_boot = next, .before = kMissed},
-          {.boot = kThirdBoot, .cache_boot = boot, .before = kNone}});
-  path_ += ".lost";
-  ASSERT_OK_AND_ASSIGN(HiddenNameNotes lost, Open());
-  expect(std::move(lost),
-         {{.boot = kBoot, .cache_boot = std::nullopt, .before = kMissed}});
+  ASSERT_OK_AND_ASSIGN(sqlite3::Connection * db, Connect());
+  ASSERT_OK_AND_ASSIGN(HiddenNameNotes notes, OpenIn(*db));
+  // A new cache first: an earlier one may have been there on this boot.
+  for (const Run &run : {Run{.boot = kBoot, .before = kMissed},
+                         Run{.boot = kBoot, .before = kMissed},
+                         Run{.boot = kNextBoot, .before = kNone},
+                         Run{.boot = kNextBoot, .before = kKnown}}) {
+    EXPECT_THAT(notes.BeginRun(run.boot), IsOkAndHolds(run.before)) << run.boot;
+    ASSERT_THAT(SetBootId(*db, run.boot), IsOk());
+  }
 }
 
 TEST_F(HiddenNameNotesTest, ALaterRunFindsTheDirectories) {
@@ -258,7 +214,6 @@ TEST_F(HiddenNameNotesTest, ALaterRunFindsTheNameThatDidNotComeBack) {
   ASSERT_THAT(later.GiveBack(), IsOk());
   EXPECT_THAT(later.Taken(), IsOkAndHolds(Eq(std::nullopt)));
   EXPECT_THAT(later.Take(Name()), IsOk());
-  EXPECT_THAT(later.Close(), IsOk());
 }
 
 // A late request's objects are known to every run of the boot, and to none of
@@ -274,31 +229,28 @@ TEST_F(HiddenNameNotesTest, ABootSettlesWhatALateRequestChanges) {
   EXPECT_THAT(notes.Late(), IsOkAndHolds(ElementsAre(found, another)));
   ASSERT_THAT(notes.NoteLate({{Late()}}, kBoot), IsOk());
   ASSERT_THAT(notes.NoteLate({{found}}, kBoot), IsOk());
-  ASSERT_THAT(notes.BeginRun(kBoot, std::nullopt), IsOk());
+  ASSERT_THAT(notes.BeginRun(kBoot), IsOk());
   EXPECT_THAT(notes.Late(), IsOkAndHolds(ElementsAre(Late(), another)));
-  ASSERT_THAT(notes.BeginRun(kNextBoot, std::nullopt), IsOk());
+  ASSERT_THAT(notes.BeginRun(kNextBoot), IsOk());
   EXPECT_THAT(notes.Late(), IsOkAndHolds(IsEmpty()));
 }
 
 // What another program, or a disk, has made of the rows.
 TEST_F(HiddenNameNotesTest, RowsThatAreNotDcfssAreErrors) {
-  ASSERT_OK_AND_ASSIGN(HiddenNameNotes notes, Open());
+  ASSERT_OK_AND_ASSIGN(sqlite3::Connection * db, Connect());
+  ASSERT_OK_AND_ASSIGN(HiddenNameNotes notes, OpenIn(*db));
   ASSERT_THAT(notes.Note(Noted(), Durability::kNormal), IsOk());
   ASSERT_THAT(notes.Take(Name()), IsOk());
   ASSERT_THAT(notes.NoteLate({{Late()}}, kBoot), IsOk());
-  ASSERT_OK_AND_ASSIGN(sqlite3::Connection db, Connect());
-  for (std::string_view table : {"noted", "taken", "late"}) {
+  for (std::string_view table :
+       {"noted_directories", "taken_name", "late_objects"}) {
     ASSERT_THAT(
-        db.Exec(absl::StrCat("UPDATE ", table, " SET handle_type = 1 << 40")),
+        db->Exec(absl::StrCat("UPDATE ", table, " SET handle_type = 1 << 40")),
         IsOk());
   }
   EXPECT_THAT(notes.Directories(), Not(IsOk()));
   EXPECT_THAT(notes.Taken(), Not(IsOk()));
   EXPECT_THAT(notes.Late(), Not(IsOk()));
-  ASSERT_THAT(db.Exec("DELETE FROM run"), IsOk());
-  EXPECT_THAT(notes.BeginRun(kBoot, std::nullopt),
-              StatusIs(absl::StatusCode::kFailedPrecondition,
-                       HasSubstr("lost its row")));
 }
 
 TEST_F(HiddenNameNotesTest, WhatDiffersInOneThingIsAnother) {
@@ -362,8 +314,7 @@ TEST_F(HiddenNameNotesTest, EachStatementThatFailsIsSaid) {
   };
   Case cases[] = {
       {.name = "begin",
-       .call =
-           [](HiddenNameNotes &n) { return n.BeginRun(kBoot, "").status(); }},
+       .call = [](HiddenNameNotes &n) { return n.BeginRun(kBoot).status(); }},
       {.name = "note",
        .call =
            [](HiddenNameNotes &n) {
@@ -385,18 +336,15 @@ TEST_F(HiddenNameNotesTest, EachStatementThatFailsIsSaid) {
       {.name = "late",
        .call = [](HiddenNameNotes &n) { return n.Late().status(); }}};
   std::string directory = path_;
-  auto new_key = []() -> absl::StatusOr<HiddenNameKey> { return kKey; };
   for (const Case &c : cases) {
     Refusal refusal;
     for (int before = 0; before == 0 || refusal.refused; ++before) {
       SCOPED_TRACE(absl::StrCat(c.name, " after ", before));
       path_ = absl::StrCat(directory, ".", c.name, before);
-      ASSERT_OK_AND_ASSIGN(sqlite3::Connection db, Connect());
-      ::sqlite3 *raw = db.Get();
-      ASSERT_OK_AND_ASSIGN(HiddenNameNotes notes,
-                           HiddenNameNotes::Open(std::move(db), new_key));
+      ASSERT_OK_AND_ASSIGN(sqlite3::Connection * db, Connect());
+      ASSERT_OK_AND_ASSIGN(HiddenNameNotes notes, OpenIn(*db));
       refusal = {.left = before};
-      refusal.Set(raw);
+      refusal.Set(db->Get());
       EXPECT_EQ(c.call(notes).ok(), !refusal.refused);
     }
   }
@@ -406,11 +354,10 @@ TEST_F(HiddenNameNotesTest, EachStatementThatFailsIsSaid) {
       SCOPED_TRACE(absl::StrCat(kind, " after ", before));
       path_ = absl::StrCat(directory, ".", kind, before);
       if (kind == "made") ASSERT_THAT(Open(), IsOk());
-      ASSERT_OK_AND_ASSIGN(sqlite3::Connection db, Connect());
+      ASSERT_OK_AND_ASSIGN(sqlite3::Connection * db, Connect());
       refusal = {.left = before};
-      refusal.Set(db.Get());
-      EXPECT_EQ(HiddenNameNotes::Open(std::move(db), new_key).ok(),
-                !refusal.refused);
+      refusal.Set(db->Get());
+      EXPECT_EQ(OpenIn(*db).ok(), !refusal.refused);
     }
   }
 }

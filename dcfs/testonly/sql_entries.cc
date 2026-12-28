@@ -55,6 +55,8 @@
 #include "dcfs/file_handle.h"
 #include "dcfs/fsck.h"
 #include "dcfs/fsck_source.h"
+#include "dcfs/hidden_name_notes.h"
+#include "dcfs/hidden_names.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/migrate.h"
 #include "dcfs/sql_statements.h"
@@ -1180,6 +1182,128 @@ SqlOutcome WithHeldMount(const SqlDb &db, std::span<const SqlCell> args) {
   return out;
 }
 
+// The notes of hidden names (dcfs/hidden_name_notes.h). An entry opens them
+// first, which makes the key.
+constexpr char kKeyByte = 7;
+
+absl::StatusOr<HiddenNameNotes> OpenNotes(Context &ctx) {
+  return HiddenNameNotes::Open(ctx.db, []() -> absl::StatusOr<HiddenNameKey> {
+    HiddenNameKey key;
+    key.bytes.fill(kKeyByte);
+    return key;
+  });
+}
+
+// The key that is there stays; what is none is an error.
+SqlOutcome WithAKey(const SqlDb &db) {
+  constexpr size_t kLength = sizeof(HiddenNameKey::bytes);
+  SqlOutcome out{.after = db};
+  std::vector<SqlRow> keys = SqlRowsOf(out.after, "hidden_name_key");
+  if (keys.empty()) {
+    out.after.at("hidden_name_key").rows = {
+        {int64_t{1}, std::string(kLength, kKeyByte)}};
+  } else if (Text(keys.front()["key"]).size() != kLength) {
+    out.code = absl::StatusCode::kInvalidArgument;
+  }
+  return out;
+}
+
+FileHandle HandleOf(const SqlCell &type, const SqlCell &bytes) {
+  const std::string &text = Text(bytes);
+  return FileHandle{.handle_type = static_cast<int>(Number(type)),
+                    .bytes = {text.begin(), text.end()}};
+}
+
+SqlCell BytesOf(const FileHandle &handle) {
+  return std::string(handle.bytes.begin(), handle.bytes.end());
+}
+
+bool IsOfHandle(const SqlRow &row, std::span<const SqlCell> args) {
+  return row["handle_type"] == args[0] && row["handle"] == args[1];
+}
+
+// Note: there is a row of the directory, the boot and the connection, once,
+// after the others if it is new.
+SqlOutcome WithNote(const SqlDb &db, std::span<const SqlCell> args) {
+  constexpr size_t kConnection = 3;  // the argument with it
+  SqlOutcome out = WithAKey(db);
+  if (out.code != absl::StatusCode::kOk) return out;
+  SqlCell boot = absl::StrCat(Number(args[2]));
+  int64_t last = 0;
+  bool there = false;
+  for (const SqlRow &row : SqlRowsOf(out.after, "noted_directories")) {
+    last = std::max(last, row.Int("seq"));
+    there = there || (IsOfHandle(row, args) && row["boot_id"] == boot &&
+                      row["connection"] == args[kConnection]);
+  }
+  if (!there) {
+    out.after.at("noted_directories")
+        .rows.push_back({last + 1, args[0], args[1], boot, args[kConnection]});
+  }
+  return out;
+}
+
+// Forget: no row of the directory, of whichever run.
+SqlOutcome WithoutNotesOf(const SqlDb &db, std::span<const SqlCell> args) {
+  SqlOutcome out = WithAKey(db);
+  if (out.code != absl::StatusCode::kOk) return out;
+  SqlEraseIf(out.after, "noted_directories",
+             [&](const SqlRow &row) { return IsOfHandle(row, args); });
+  return out;
+}
+
+// Directories: every row, by its number.
+SqlOutcome EveryNote(const SqlDb &db, std::span<const SqlCell>) {
+  SqlOutcome out = WithAKey(db);
+  if (out.code != absl::StatusCode::kOk) return out;
+  absl::btree_map<int64_t, SqlCells> by_number;
+  for (const SqlRow &row : SqlRowsOf(out.after, "noted_directories")) {
+    by_number[row.Int("seq")] = {row["handle_type"], row["handle"],
+                                 row["boot_id"], row["connection"]};
+  }
+  for (const auto &[seq, cells] : by_number) out.rows.push_back(cells);
+  return out;
+}
+
+// The inode number of the object that is noted, which no row has.
+constexpr int64_t kLateIno = 3;
+
+// NoteLate: one row of the object, whose `changed` never goes back to 0.
+SqlOutcome WithLateObject(const SqlDb &db, std::span<const SqlCell> args) {
+  SqlOutcome out = WithAKey(db);
+  if (out.code != absl::StatusCode::kOk) return out;
+  for (const SqlRow &row : SqlRowsOf(out.after, "late_objects")) {
+    if (!IsOfHandle(row, args)) continue;
+    if (Number(args[2]) == 1) row["changed"] = int64_t{1};
+    return out;
+  }
+  out.after.at("late_objects")
+      .rows.push_back({args[0], args[1], kLateIno, args[2], "3"});
+  return out;
+}
+
+// Late: every row, by the inode number; two of one number in either order.
+SqlOutcome EveryLateObject(const SqlDb &db, std::span<const SqlCell>) {
+  SqlOutcome out = WithAKey(db);
+  if (out.code != absl::StatusCode::kOk) return out;
+  for (const SqlRow &row : SqlRowsOf(out.after, "late_objects")) {
+    out.rows.push_back(
+        {row["ino"], row["handle_type"], row["handle"], row["changed"]});
+  }
+  std::ranges::sort(out.rows);
+  return out;
+}
+
+// ForgetSettledObjects: only the rows of the boot stay.
+SqlOutcome WithLateObjectsOfBoot(const SqlDb &db,
+                                 std::span<const SqlCell> args) {
+  SqlOutcome out{.after = db};
+  SqlEraseIf(out.after, "late_objects", [&](const SqlRow &row) {
+    return row["boot_id"] != SqlCell(absl::StrCat(Number(args[0])));
+  });
+  return out;
+}
+
 // The value the writes of an xattr give it, the second of its values.
 constexpr std::string_view kNewValue = "y";
 
@@ -2211,6 +2335,145 @@ std::vector<SqlEntry> MakeHeldMountEntries() {
                .spec = WithHeldMount,
                // Both connections are numbers of a uint32.
                .ids = {kFirstConnection, kSecondConnection}});
+  return entries;
+}
+
+// The entries of the notes of hidden names, in the held mounts group.
+std::vector<SqlEntry> MakeHiddenNameEntries() {
+  constexpr std::string_view kOneKey =
+      "hidden_name_key has one row, whose id is 1 (its CHECK)";
+  std::vector<SqlEquivalent> one_key = {
+      {.mutant = "SELECT key FROM hidden_name_key WHERE id: drop conjunct "
+                 "after WHERE (id ...)",
+       .reason = kOneKey}};
+  std::vector<SqlEquivalent> ordered = one_key;
+  ordered.push_back(
+      {.mutant = "SELECT handle_type, handle, boot_id, con: drop ORDER BY "
+                 "term seq",
+       .reason = "seq is the table's rowid, which the plan walks in order"});
+  constexpr int kTwoRows = 2;
+  SqlScopeShape durable = {
+      .id_values = {1, 2}, .rows_max = kTwoRows, .durable = true};
+  std::vector<SqlEntry> entries;
+  entries.push_back(
+      SqlEntry{.name = "HiddenNameNotes::Note",
+               .group = SqlGroup::kHeldMounts,
+               .tables = {"noted_directories"},
+               .statements = {kSqlGetHiddenNameKey, kSqlSetHiddenNameKey,
+                              kSqlNoteDirectory},
+               .arguments = "inbb",
+               .function = [](Context &ctx, std::span<const SqlCell> args)
+                   -> absl::StatusOr<std::vector<SqlCells>> {
+                 ASSIGN_OR_RETURN(HiddenNameNotes notes, OpenNotes(ctx));
+                 RETURN_IF_ERROR(notes.Note(
+                     {.directory = HandleOf(args[0], args[1]),
+                      .boot_id = absl::StrCat(Number(args[2])),
+                      .connection = static_cast<uint32_t>(Number(args[3]))},
+                     sqlite3::Durability::kNormal));
+                 return std::vector<SqlCells>{};
+               },
+               .spec = WithNote,
+               .first = durable,
+               .equivalent = one_key,
+               .ids = {1, 2}});
+  entries.push_back(
+      SqlEntry{.name = "HiddenNameNotes::Forget",
+               .group = SqlGroup::kHeldMounts,
+               .tables = {"noted_directories"},
+               .statements = {kSqlGetHiddenNameKey, kSqlSetHiddenNameKey,
+                              kSqlForgetNotedDirectory},
+               .arguments = "in",
+               .function = [](Context &ctx, std::span<const SqlCell> args)
+                   -> absl::StatusOr<std::vector<SqlCells>> {
+                 ASSIGN_OR_RETURN(HiddenNameNotes notes, OpenNotes(ctx));
+                 RETURN_IF_ERROR(notes.Forget(HandleOf(args[0], args[1])));
+                 return std::vector<SqlCells>{};
+               },
+               .spec = WithoutNotesOf,
+               .first = durable,
+               .equivalent = one_key,
+               .ids = {1, 2}});
+  entries.push_back(SqlEntry{
+      .name = "HiddenNameNotes::Directories",
+      .group = SqlGroup::kHeldMounts,
+      .tables = {"noted_directories"},
+      .statements = {kSqlGetHiddenNameKey, kSqlSetHiddenNameKey,
+                     kSqlListNotedDirectories},
+      .arguments = "",
+      .function = [](Context &ctx, std::span<const SqlCell>)
+          -> absl::StatusOr<std::vector<SqlCells>> {
+        ASSIGN_OR_RETURN(HiddenNameNotes notes, OpenNotes(ctx));
+        ASSIGN_OR_RETURN(std::vector<NotedDirectory> all, notes.Directories());
+        std::vector<SqlCells> rows;
+        rows.reserve(all.size());
+        for (const NotedDirectory &noted : all) {
+          rows.push_back({int64_t{noted.directory.handle_type},
+                          BytesOf(noted.directory), noted.boot_id,
+                          int64_t{noted.connection}});
+        }
+        return rows;
+      },
+      .spec = EveryNote,
+      .first = durable,
+      .equivalent = ordered});
+  entries.push_back(
+      SqlEntry{.name = "HiddenNameNotes::NoteLate",
+               .group = SqlGroup::kHeldMounts,
+               .tables = {"late_objects"},
+               .statements = {kSqlGetHiddenNameKey, kSqlSetHiddenNameKey,
+                              kSqlNoteLateObject},
+               .arguments = "ind",
+               .function = [](Context &ctx, std::span<const SqlCell> args)
+                   -> absl::StatusOr<std::vector<SqlCells>> {
+                 ASSIGN_OR_RETURN(HiddenNameNotes notes, OpenNotes(ctx));
+                 LateObject late = {.object = HandleOf(args[0], args[1]),
+                                    .ino = kLateIno,
+                                    .changed = Number(args[2]) == 1};
+                 RETURN_IF_ERROR(notes.NoteLate({{late}}, "3"));
+                 return std::vector<SqlCells>{};
+               },
+               .spec = WithLateObject,
+               .first = durable,
+               .equivalent = one_key,
+               .ids = {1, 2}});
+  entries.push_back(SqlEntry{
+      .name = "HiddenNameNotes::Late",
+      .group = SqlGroup::kHeldMounts,
+      .tables = {"late_objects"},
+      .statements = {kSqlGetHiddenNameKey, kSqlSetHiddenNameKey,
+                     kSqlListLateObjects},
+      .arguments = "",
+      .function = [](Context &ctx, std::span<const SqlCell>)
+          -> absl::StatusOr<std::vector<SqlCells>> {
+        ASSIGN_OR_RETURN(HiddenNameNotes notes, OpenNotes(ctx));
+        ASSIGN_OR_RETURN(std::vector<LateObject> all, notes.Late());
+        std::vector<SqlCells> rows;
+        rows.reserve(all.size());
+        for (const LateObject &late : all) {
+          rows.push_back({static_cast<int64_t>(late.ino),
+                          int64_t{late.object.handle_type},
+                          BytesOf(late.object), int64_t{late.changed}});
+        }
+        return rows;
+      },
+      .spec = EveryLateObject,
+      .first = durable,
+      .equivalent = one_key});
+  entries.push_back(
+      SqlEntry{.name = "ForgetSettledObjects",
+               .group = SqlGroup::kHeldMounts,
+               .tables = {"late_objects"},
+               .statements = {kSqlForgetLateObjects},
+               .arguments = "b",
+               .function = [](Context &ctx, std::span<const SqlCell> args)
+                   -> absl::StatusOr<std::vector<SqlCells>> {
+                 RETURN_IF_ERROR(ForgetSettledObjects(
+                     ctx.db, absl::StrCat(Number(args[0]))));
+                 return std::vector<SqlCells>{};
+               },
+               .spec = WithLateObjectsOfBoot,
+               .rows_max = kTwoRows,
+               .ids = {1, 2}});
   return entries;
 }
 
@@ -6037,7 +6300,7 @@ Verdict Judged(SqlDb &db, int64_t variant, std::vector<SqlCells> &asked) {
 // identity, its directory record, and a cache_state that owes a sync.
 void MakeCold(SqlDb &db, const RootIdentity &root) {
   for (auto &[name, table] : db) {
-    table.rows.clear();
+    if (!absl::c_linear_search(kTablesOfNotes, name)) table.rows.clear();
   }
   SqlTable &states = db.at("cache_state");
   states.rows = {SqlCells(states.columns.size())};
@@ -6066,9 +6329,36 @@ void MakeCold(SqlDb &db, const RootIdentity &root) {
   db.at("directories").rows = {{kRootInode, int64_t{0}, int64_t{0}}};
 }
 
+// A run that did not stop leaves a late object for each one that it was
+// changing, whose attributes are not known.
+void NoteChanges(SqlDb &db) {
+  SqlRow state = SqlRowsOf(db, "cache_state").front();
+  if (state.Int("clean_shutdown") != 0 || state["boot_id"] == SqlCell()) return;
+  for (const SqlRow &mark : SqlRowsOf(db, "dirty")) {
+    std::optional<SqlRow> row = RowOf(db, "inodes", "id", mark.Int("inode"));
+    if (!row.has_value() || !Is(mark["reason"], "mutation") ||
+        row->Int("attrs_valid") != 0) {
+      continue;
+    }
+    SqlCell key[] = {(*row)["handle_type"], (*row)["handle"]};
+    bool there = false;
+    for (const SqlRow &late : SqlRowsOf(db, "late_objects")) {
+      if (!IsOfHandle(late, key)) continue;
+      late["changed"] = int64_t{1};
+      there = true;
+    }
+    if (there) continue;
+    db.at("late_objects")
+        .rows.push_back({key[0], key[1], (*row)["backing_ino"], int64_t{1},
+                         state["boot_id"]});
+  }
+}
+
 SqlOutcome Started(const SqlDb &db, std::span<const SqlCell> args) {
   SqlOutcome out{.after = db};
   int64_t variant = Number(args[0]);
+  int64_t version =
+      SqlRowsOf(out.after, "cache_state").front().Int("schema_version");
   std::vector<SqlCells> asked;
   Verdict verdict = Judged(out.after, variant, asked);
   absl::StatusCode code = verdict == Verdict::kRefused
@@ -6077,6 +6367,7 @@ SqlOutcome Started(const SqlDb &db, std::span<const SqlCell> args) {
   out.rows = {{static_cast<int64_t>(code)}};
   out.rows.insert(out.rows.end(), asked.begin(), asked.end());
   if (verdict == Verdict::kCold) {
+    if (version == kSchemaVersion) NoteChanges(out.after);
     MakeCold(out.after, RootOf(variant));
   }
   return out;
@@ -6229,13 +6520,18 @@ SqlEntry MakeMigrateEntry() {
   absl::btree_map<std::string_view, SqlCells> stored = plain;
   stored["*.fuse_gen"] = {int64_t{1}};
   stored["inodes.fuse_gen"] = {int64_t{1}, int64_t{-1}};
+  absl::btree_map<std::string_view, SqlCells> changing = plain;
+  changing["late_objects.ino"] = {int64_t{1}};
+  changing["late_objects.changed"] = {int64_t{0}, int64_t{1}};
+  changing["late_objects.boot_id"] = {std::string("1")};
   int64_t other_change = ValueOf(2, kRootChangePlace);
   return SqlEntry{
       .name = "Migrate",
       .group = SqlGroup::kStart,
       .tables = {"inodes", "directories", "dentries", "subvolumes", "dirty",
-                 "held_mounts", "cache_state"},
-      .statements = {kSqlTableExists, kSqlGetSchemaVersion, kSqlListHeldMounts,
+                 "held_mounts", "late_objects", "cache_state"},
+      .statements = {kSqlNoteLastRunsChanges, kSqlTableExists,
+                     kSqlGetSchemaVersion, kSqlListHeldMounts,
                      kSqlGetCleanShutdown, kSqlGetSyncOwed,
                      kSqlRootStoredValues, kSqlGetSourceIdentity, kSqlRootRow,
                      kSqlRowsToTry, kSqlListTables, kSqlCreateSchemaState,
@@ -6245,15 +6541,23 @@ SqlEntry MakeMigrateEntry() {
       .spec = Started,
       .vary = {"dentries.state", "inodes.xattrs_complete",
                "inodes.removing_only_link"},
-      // Whose cache it is by the root's row alone.
-      .first = SqlScopeShape{.id_values = {kRootInode},
-                             .row_tables = {"inodes"},
-                             .rows_max = 1,
-                             .attribute_tuples = 1,
-                             .limits = RootVariants(),
-                             .values = identity,
-                             .tuples = ChangeTuples(),
-                             .cache_states = {StateWith({})}},
+      // What the last run was changing, which is noted. First, as the changed
+      // statements that no other scope finds would go through those.
+      .first =
+          SqlScopeShape{
+              .id_values = {kRootInode, kFirstRowId},
+              .row_tables = {"inodes", "dirty", "late_objects"},
+              .rows_max = kRowsOfAnotherDirectory,
+              .attribute_tuples = 1,
+              .limits = {0},
+              .values = changing,
+              .tuples = {ChangeTuples().front()},
+              // The handle of the rows of inodes, as a key.
+              .name_values = {"AB"},
+              .cache_states = {StateWith({}),
+                               StateWith({{"clean_shutdown", int64_t{0}}}),
+                               StateWith({{"clean_shutdown", int64_t{0}},
+                                          {"boot_id", SqlCell{}}})}},
       // The values that a start refuses, of the root and of another row.
       .second =
           SqlScopeShape{.id_values = {kRootInode, kNoConnection},
@@ -6264,7 +6568,16 @@ SqlEntry MakeMigrateEntry() {
                         .values = stored,
                         .cache_states = {StateWith({})}},
       .more_scopes =
-          {// The row of cache_state.
+          {// Whose cache it is by the root's row alone.
+           SqlScopeShape{.id_values = {kRootInode},
+                         .row_tables = {"inodes"},
+                         .rows_max = 1,
+                         .attribute_tuples = 1,
+                         .limits = RootVariants(),
+                         .values = identity,
+                         .tuples = ChangeTuples(),
+                         .cache_states = {StateWith({})}},
+           // The row of cache_state.
            SqlScopeShape{.id_values = {kRootInode},
                          .row_tables = {"inodes"},
                          .rows_max = 1,
@@ -6283,6 +6596,7 @@ SqlEntry MakeMigrateEntry() {
                           other_change + ValueOf(2, kAnswerPlace)},
                .values = plain,
                .tuples = {ChangeTuples().at(0), ChangeTuples().at(1)},
+               .fixed = {"dirty.reason"},
                .cache_states = {StateWith({})}},
            // The rows of an older schema that go, stubs and names too.
            SqlScopeShape{
@@ -6659,6 +6973,9 @@ std::vector<SqlEntry> SqlMakeEntries() {
     entries.push_back(std::move(entry));
   }
   for (SqlEntry &entry : MakeHeldMountEntries()) {
+    entries.push_back(std::move(entry));
+  }
+  for (SqlEntry &entry : MakeHiddenNameEntries()) {
     entries.push_back(std::move(entry));
   }
   for (SqlEntry &entry : MakeXattrWriteEntries()) {

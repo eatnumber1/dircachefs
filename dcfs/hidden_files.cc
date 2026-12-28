@@ -27,19 +27,17 @@
 namespace dcfs {
 
 absl::StatusOr<HiddenFiles> HiddenFiles::Open(
-    sqlite3::Connection notes, std::string_view boot_id,
+    sqlite3::Connection &db, std::string_view boot_id,
     FileDescriptor mountstats,
     absl::FunctionRef<absl::StatusOr<HiddenNameKey>()> new_key) {
-  ASSIGN_OR_RETURN(HiddenNameNotes opened,
-                   HiddenNameNotes::Open(std::move(notes), new_key));
+  ASSIGN_OR_RETURN(HiddenNameNotes opened, HiddenNameNotes::Open(db, new_key));
   ASSIGN_OR_RETURN(SillyRenames renames,
                    SillyRenames::Make(std::move(mountstats)));
-  return HiddenFiles(std::move(opened), boot_id, std::move(renames));
+  return HiddenFiles(opened, boot_id, std::move(renames));
 }
 
-absl::Status HiddenFiles::BeginRun(std::optional<std::string> cache_boot_id) {
-  ASSIGN_OR_RETURN(before_,
-                   notes_.BeginRun(boot_id_, std::move(cache_boot_id)));
+absl::Status HiddenFiles::BeginRun() {
+  ASSIGN_OR_RETURN(before_, notes_.BeginRun(boot_id_));
   ASSIGN_OR_RETURN(std::vector<LateObject> late, notes_.Late());
   for (LateObject &object : late) {
     FileHandle handle = object.object;

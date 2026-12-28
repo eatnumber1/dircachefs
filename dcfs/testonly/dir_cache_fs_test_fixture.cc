@@ -327,11 +327,10 @@ void DirCacheFSTest::TearDown() {
   // guest's TEST_TMPDIR; best effort, as the source tree's.
   if (db_.Get() != nullptr) {
     EXPECT_THAT(db_.Close(), IsOk());
-    ctx_.hidden_files.reset();  // Which closes its database.
+    ctx_.hidden_files.reset();
     // A close after a failure that a test made leaves the WAL.
     for (std::string_view suffix : {"", "-wal", "-shm"}) {
       RemoveAll(absl::StrCat(DbPath(), suffix));
-      RemoveAll(absl::StrCat(NamesDbPath(), suffix));
     }
     RemoveAll(MountStatsPath());
   }
