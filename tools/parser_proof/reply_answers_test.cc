@@ -272,7 +272,9 @@ class Citations {
  public:
   Citations()
       : rules_(ReadRules()), sent_(Sent()), granted_(FlagsDcfsGrants()) {
-    proofs_.insert("reply_init");  // of this package
+    // Of this package.
+    proofs_.insert("reply_init");
+    proofs_.insert("request_lookup");
     for (const std::string &name : LinesOf("PROOFS")) proofs_.insert(name);
     for (const std::string &name : LinesOf("LOOP_CASES")) {
       loop_cases_.insert(name);
