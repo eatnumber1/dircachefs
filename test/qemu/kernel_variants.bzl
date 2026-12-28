@@ -232,6 +232,10 @@ NOT_ON = {
     "//test/qemu:fault_recover_btrfs_unpinned_test": {
         "6_12": _DROP_CACHES,
     },
+    "//test/qemu:fuse_request_timeout_test": {
+        "6_12": "the fs.fuse request timeouts do not exist before " +
+                "Linux 6.15 (need kernel_min_6_18, test_needs.txt)",
+    },
     "//test/qemu:idle_short_test_btrfs": {"6_12": _DROP_CACHES},
     "//test/qemu:lifecycle_test": {
         "6_12": "the fuse enable_uring parameter does not exist before " +
