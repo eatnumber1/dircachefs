@@ -102,7 +102,7 @@ void Serve(const Incoming &in, const ProtocolRequest &unnumbered,
   fs.spinups().Begins(arrived);
   ctx.events->CheckRequestBegin(ctx, fs.bookkeeping(), request);
   // The request interruption points ask about (fusewire/interrupts.h).
-  ctx.interrupts->Begin(in.request.header.unique);
+  ctx.interrupts->Begin(in.request.header.unique, fr.caller_thread());
   {
     RequestScope scope(*ctx.events, ctx, request);
     // A name mountpoints= names, whose mount is missing if this
