@@ -277,6 +277,7 @@ cc_library(
     deps = [
         ":source_tree",
         "//tools:guest_test_graph",
+        "//tools:rules_gen_lib",
         "@absl//absl/algorithm:container",
         "@absl//absl/base:no_destructor",
         "@absl//absl/container:btree",

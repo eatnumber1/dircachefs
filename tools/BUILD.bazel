@@ -884,6 +884,7 @@ cc_library(
     name = "rules_gen_lib",
     srcs = ["rules_gen.cc"],
     hdrs = ["rules_gen.h"],
+    visibility = ["//tools/repo_shape:__pkg__"],
     deps = [
         "@absl//absl/algorithm:container",
         "@absl//absl/base:no_destructor",
