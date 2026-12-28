@@ -38,7 +38,7 @@ constexpr size_t kColumns = 80;
 constexpr std::string_view kRulesDirectory = "docs/rules/";
 // What the path of a shared rule has before kRulesDirectory.
 constexpr std::string_view kSharedPrefix =
-    "https://github.com/eatnumber1/groundrules/blob/main/";
+    "https://github.com/eatnumber1/bedrock/blob/main/";
 constexpr std::string_view kTemplate = "/_sections.md";
 constexpr std::string_view kIndexSlot = "<!-- index list -->";
 constexpr std::string_view kBackground = "<!-- background -->";

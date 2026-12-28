@@ -221,10 +221,9 @@ TEST(RulesGenTest, ALongEntryWraps) {
 
 TEST(RulesGenTest, ASharedRuleIsAmongTheOthersAndLinkedWhereItIs) {
   FileTexts files = StyleRules();
-  std::string path =
-      SharedRulePath("../groundrules+/docs/rules/style/epsilon.md");
+  std::string path = SharedRulePath("../bedrock+/docs/rules/style/epsilon.md");
   EXPECT_EQ(path,
-            "https://github.com/eatnumber1/groundrules/blob/main/docs/rules/"
+            "https://github.com/eatnumber1/bedrock/blob/main/docs/rules/"
             "style/epsilon.md");
   files[path] = RuleText("epsilon", "order: 25", "**Epsilon** is shared.\n");
   ASSERT_THAT(ReadRules(files).problems, IsEmpty());

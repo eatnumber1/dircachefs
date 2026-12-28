@@ -22,7 +22,7 @@ Before an author adds a helper, the author must search the helper catalogue.
 
 A helper is a function, type or macro that a header gives to others. The
 catalogue has those of dcfs, of its tests and tools, and of the libraries in
-bedrock, fusewire and groundrules, each with its signature and the target to
+bedrock and fusewire, each with its signature and the target to
 depend on:
 
     tools/bazel build --remote_download_outputs=toplevel //tools/helpers

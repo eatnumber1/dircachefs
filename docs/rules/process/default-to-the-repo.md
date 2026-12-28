@@ -25,7 +25,7 @@ change foreign configuration.
 2026-11-07: "I've enumerated what I don't want in the repo, and everything
 else should be."). (Main's list, 2026-11-07:) out of the repository are keys
 and credentials ([keys stay on this
-machine](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/keys-stay-on-this-machine.md)). (Main's reading,
+machine](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/keys-stay-on-this-machine.md)). (Main's reading,
 2026-11-07:) the rule is about the project's durable state; it does not move
 caches, records a re-run re-derives (Bazel outputs, merge evidence, session
 ids), scratch that still serves its one task. The maintainer's
@@ -44,7 +44,7 @@ the edit nor the installer needs a separate approval from russ. The rules
 that keep a decision his still apply: user-level settings and every trust
 entry, [binary
 blobs](/docs/rules/style/no-binary-blobs.md) and [new host
-software](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/no-host-installs.md). An
+software](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/no-host-installs.md). An
 installer writes only what dcfs owns: `~/.config/dcfs/`, `dcfs-*` systemd
 units and dcfs's own cron lines (russ, 2026-11-07: "... also remember that
 ~/.config is more than just dcfs. It's config for my entire user and

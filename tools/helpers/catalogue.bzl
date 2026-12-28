@@ -3,7 +3,7 @@
 
 `helpers_catalogue` applies an aspect to the C++ targets that each package's
 style_findings_here() has listed, and to the libraries of ours that they depend
-on, which finds those of our other modules (bedrock, fusewire, groundrules) too.
+on, which finds those of our other modules (bedrock, fusewire) too.
 The rule parses each header of a cc_library with the flags of the build
 (declared_helpers_main.cc), so a header is read again only when it, what it
 includes or its flags change. The catalogue is a C++ library (catalogue.h), so
@@ -27,7 +27,6 @@ _OURS = {
     Label("//:MODULE.bazel").repo_name: "",
     Label("@bedrock//:MODULE.bazel").repo_name: "@bedrock",
     Label("@fusewire//:MODULE.bazel").repo_name: "@fusewire",
-    Label("@groundrules//:MODULE.bazel").repo_name: "@groundrules",
 }
 
 _ALONG = ["targets", "deps", "implementation_deps"]

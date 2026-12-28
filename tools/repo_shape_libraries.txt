@@ -57,7 +57,6 @@ module:liburing | liburing | outside | of ringwork's ring, which nothing here li
 module:ringwork | - | outside | coroutines for fusewire's io_uring server, which nothing here links
 module:google_benchmark | benchmark | linked | linked by the bench binaries
 module:googletest | googletest | linked | linked by every C++ test
-module:groundrules | - | outside | the shared rules and the programs that check them, which only tools and tests link
 module:libaio | libaio | linked | linked by the testonly xfstests programs
 module:libpfm | libpfm | linked | linked by google_benchmark
 module:re2 | re2 | linked | linked by the C++ tools

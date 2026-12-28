@@ -104,7 +104,7 @@ so when something is unchecked or unknown.
 
 ## Secrets
 
-- [Keys stay on this machine](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/keys-stay-on-this-machine.md)
+- [Keys stay on this machine](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/keys-stay-on-this-machine.md)
 - [Default to the repo](/docs/rules/process/default-to-the-repo.md)
 
 ## Machine rules

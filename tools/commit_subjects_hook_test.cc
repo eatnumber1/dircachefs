@@ -301,7 +301,7 @@ TEST_F(CommitSubjectsHookTest, AToolOlderThanItsSourcesIsStale) {
   EXPECT_FALSE(runner_.Ran("/weakens_tool --workspace"));
 }
 
-// MODULE.bazel pins groundrules, which most of weakens_tool is made from.
+// MODULE.bazel pins bedrock, which most of weakens_tool is made from.
 TEST_F(CommitSubjectsHookTest, AWeakensToolOlderThanItsPinIsStale) {
   std::string pin = absl::StrCat(work_, "/MODULE.bazel");
   ASSERT_THAT(ScriptWriteFile(pin, "."), IsOk());

@@ -11,19 +11,8 @@ bazel_dep(name = "abseil-cpp", version = "20260817.0", repo_name = "absl")
 bazel_dep(name = "bedrock", version = "0.1.0")
 git_override(
     module_name = "bedrock",
-    commit = "7e6347183f036c10b6700040f6bbab1f25888782",
+    commit = "8a43d45fc534322a3dd98c5480870d062111295f",
     remote = "https://github.com/eatnumber1/bedrock.git",
-)
-
-# groundrules (github.com/eatnumber1/groundrules): the rules for agents and code
-# that russ's projects share, and the programs that check them. No
-# dev_dependency: the programs that make the guests' files run commands by its
-# process_runner, and a module that depends on this one builds them too.
-bazel_dep(name = "groundrules", version = "0.1.0")
-git_override(
-    module_name = "groundrules",
-    commit = "23e2a3f15684bb3bcbd9c54142f843dda9f441ae",
-    remote = "https://github.com/eatnumber1/groundrules.git",
 )
 
 # fusewire (github.com/eatnumber1/fusewire): the FUSE protocol and the loop that

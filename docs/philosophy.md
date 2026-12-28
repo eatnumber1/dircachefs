@@ -80,7 +80,7 @@ second occurrence of a problem class is a design trigger, not a patch.
 
 "a reminder to apply chesterton's fence" (2026-11-18). Before proposing to
 remove, widen or change a restriction, find out why it is there:
-[Chesterton's fence](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/chesterton-fence.md).
+[Chesterton's fence](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/chesterton-fence.md).
 
 ## Anyone can pick up the work
 

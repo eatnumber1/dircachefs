@@ -1,4 +1,4 @@
-# The words that only dcfs's own rules need. The others are groundrules's, in
+# The words that only dcfs's own rules need. The others are bedrock's, in
 # its docs/rules/words.txt, whose rule_language.h says what a line is.
 # //:agents_rules_test reads the rules with both.
 #

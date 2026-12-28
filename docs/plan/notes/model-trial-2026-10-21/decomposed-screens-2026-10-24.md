@@ -293,7 +293,7 @@ miss: Sol scores 21/1/0 and `kimi-k3.1-pro` 21/1/0, and both pass.
 `glm-5.3` (Go) scores 20/1/1, the same as Haiku, and passes too: its one
 miss, on 04, is the miss Haiku also has. Luna's yes on `t1b-d` 09 stands:
 the code restarts `waitpid` on EINTR only, which is the exemption's own
-example in [what is not a retry loop](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/not-retry-loops.md).
+example in [what is not a retry loop](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/not-retry-loops.md).
 
 ### The mechanical screen
 

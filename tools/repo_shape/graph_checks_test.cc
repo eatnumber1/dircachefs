@@ -153,7 +153,8 @@ std::vector<std::string> Labels(std::string_view mechanized,
 TEST(MechanizedLabels, TakesTheChecksThatAreThere) {
   for (std::string_view value : {"none", "//t:cc", "repo_shape:real",
                                  "[//t:sh, repo_shape:real, "
-                                 "style_matcher:real]"}) {
+                                 "style_matcher:real, "
+                                 "groundrules:ascii_only]"}) {
     EXPECT_THAT(Labels(value), IsEmpty()) << value;
   }
 }
@@ -173,6 +174,11 @@ TEST(MechanizedLabels, RefusesACheckThatIsNot) {
                                "style_matcher:gone, which has no "
                                "tools/style_matchers/gone.query in bedrock; "
                                "fix: "))));
+  EXPECT_THAT(Labels("groundrules:gone"),
+              ElementsAre(StartsWith(
+                  absl::StrCat(kNames,
+                               "groundrules:gone, which is no check of "
+                               "@bedrock//checks; fix: "))));
   EXPECT_THAT(Labels("tools/a.cc"),
               ElementsAre(StartsWith(absl::StrCat(
                   kNames, "tools/a.cc, which is neither //pkg:target, "))));
