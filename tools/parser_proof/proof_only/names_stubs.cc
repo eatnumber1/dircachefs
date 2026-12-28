@@ -85,6 +85,7 @@ ObjectState ObjectIn(size_t at, const NamesDatabase &db) {
   // (Not a new object, of which phase 1 could know nothing.)
   bool in_flight = All(g_names.in_flight, object.dirty, !IsNew(at));
   return {
+      .on_nfs = g_names.on_nfs,
       .is_dir = object.is_dir,
       .links = object.links,
       .change_unsynced = Any(object.change_unsynced, object.changed, row.born),
@@ -203,6 +204,7 @@ void CheckTheNamesAreTrue() {
     const Row &row = g_names.db.rows[at];
     Check(Any(!row.present, !row.known, !row.overlapped),
           "known-though-overlapped");
+    Check(Any(!row.present, !row.known, !object.suspect), "known-but-suspect");
     bool there = Any(row.present, object.forgotten);
     Check(Any(there, !object.open), "row-deleted-of-an-open-file");
     Check(Any(there, object.links == 0), "row-deleted-of-a-live-one");
@@ -838,7 +840,9 @@ struct statx StatxOf(InodeId id) {
   stx.stx_mode = S_IFREG;
   if (object.is_dir) stx.stx_mode = S_IFDIR;
   if (object.is_symlink) stx.stx_mode = S_IFLNK;
-  stx.stx_nlink = static_cast<uint32_t>(object.links);
+  bool counts_clients = All(object.suspect, Either("clients-name"));
+  stx.stx_nlink = static_cast<uint32_t>(object.links) +
+                  static_cast<uint32_t>(counts_clients);
   if (object.no_times) stx.stx_mtime.tv_nsec = kNoTime;
   return stx;
 }

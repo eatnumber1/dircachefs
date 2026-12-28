@@ -44,13 +44,29 @@
 //   when the reply says so, with the handle and the number of its passthrough;
 //   and one that is not replied leaves no open.
 
+// With NFS, SOURCE is on a server that forgets a file with its last name and
+// that may do what it is told and have its answer lost
+// (Context::hidden_files). Then all this holds too, of the links and the names
+// that programs may know of, and:
+// - Before phase 1, a name that dcfs took in the directory is a file's again,
+//   the hidden names that wait there are tried, and none is in the way of the
+//   new one.
+// - No modification time from before the change is kept after it.
+// - An object that is made in a directory of which dcfs does not know all is
+//   noted with its row. One that is suspect is not recorded as known, and the
+//   kernel keeps none of its attributes.
+// - An object that the server has, though the syscall failed, is answered
+//   EEXIST if it is not asked for again.
+
 // A run is of one kind of object (MKDIR, SYMLINK, CREATE, or none for a MKNOD),
 // which is made, or not (FAILS), though it is there (BUT_CHANGES) or not, or
 // whose directory cannot be opened for it (NOT_OPENED) or is on the boundary
 // (ON_THE_BOUNDARY). The directory's attributes can be read after an object was
 // made there, or not (UNREADABLE); the other runs are of both. Of a new
 // symlink, another request recorded the target meanwhile (TARGET_CACHED), or
-// not.
+// not. On NFS, no hidden name waits or is in the way in the runs of a directory
+// that cannot be read (QUIET): what is done about one leaves no more than a
+// state that such a run may begin with.
 
 // Not covered: a CREATE in a directory on the boundary, or a name in
 // mountpoints=; an object with xattrs; a MKNOD of a FIFO, a socket or a device;
@@ -69,8 +85,7 @@
 // ENOENT, which is taken to be true; and what is answered to the requests that
 // follow (DirCacheFS::TakeFailedMake).
 
-// Nor an NFS source, where the errno may be another: EEXIST of a name that may
-// have been made (MadeAllTheSame), and what is asked again differs
+// Nor where a source answers another errno of a stale handle than dcfs has
 // (AsTheSourceAnswers).
 
 #include <fcntl.h>
@@ -85,6 +100,10 @@
 #include "tools/parser_proof/io_ghost.h"
 #include "tools/parser_proof/names_ghost.h"
 #include "tools/parser_proof/proof_only/names_harness.h"
+
+#ifdef QUIET
+#include "tools/parser_proof/nfs_names_ghost.h"
+#endif
 
 namespace dcfs {
 namespace {
@@ -167,6 +186,10 @@ absl::Status Request(DirCacheFS &fs, FuseRequest &request) {
 }
 
 void Prove() {
+  g_names.on_nfs = kIsNfs;
+#ifdef QUIET
+  g_nfs_names.quiet = true;
+#endif
   g_names.one_name = true;
   g_names.gives_a_name = true;
   g_names.makes_an_object = true;
@@ -195,7 +218,9 @@ void Prove() {
   g_names.objects[kOldDirectory].is_dir = true;
   g_names.objects[kOldDirectory].unreadable =
       kFails || kNotOpened ? Either("unreadable") : kUnreadable;
+  MayBeSuspect(kOldDirectory);
   AnyKnowledge(kOldDirectory);
+  MayBeLate(kOldDirectory);
   MayBeForgotten(kOldDirectory);
   // The object is not there yet, nor is its row, of which nothing follows.
   Object &made = g_names.objects[kDestination];

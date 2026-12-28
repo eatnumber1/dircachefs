@@ -70,6 +70,9 @@ struct Object {
   bool open = false;
   // Whether the kernel may store to it with no request (MayStoreUnseen).
   bool unseen = false;
+  // On NFS: whether the client may have made a name of its own of it, or in it
+  // (HiddenFiles::IsSuspect), which a read may then count. It is `unseen` then.
+  bool suspect = false;
   // Whether what it may store is more than a time of access
   // (DirCacheFS::KernelMayWrite).
   bool written = false;
@@ -152,6 +155,8 @@ struct Names {
   std::array<size_t, kNames> directory = {kOldDirectory, kNewDirectory};
   uint32_t flags = 0;
   bool renames_held = false;
+  // Whether SOURCE is on NFS (nfs_names_ghost.h).
+  bool on_nfs = false;
   // Whether the request is of the first name alone, a removal.
   bool one_name = false;
   // Whether a rename is of the object at kSource alone.

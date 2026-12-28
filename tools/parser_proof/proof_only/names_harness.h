@@ -27,7 +27,21 @@
 #include "tools/parser_proof/io_ghost.h"
 #include "tools/parser_proof/names_ghost.h"
 
+#ifdef NFS
+#include <utility>
+
+#include "dcfs/hidden_name_notes.h"
+#include "dcfs/silly_renames.h"
+#include "tools/parser_proof/nfs_names_ghost.h"
+#endif
+
 namespace dcfs {
+
+#ifdef NFS
+inline constexpr bool kIsNfs = true;
+#else
+inline constexpr bool kIsNfs = false;
+#endif
 
 template <typename T>
 union Storage {
@@ -61,6 +75,24 @@ inline void AnyUse(Object &object) {
   object.hold_fails = Either("hold-refused");
 }
 
+// Whether the NFS client may have made a name of its own of the object, or in
+// it. Before AnyKnowledge.
+inline void MayBeSuspect(size_t at) {
+  Object &object = g_names.objects[at];
+  object.suspect = kIsNfs && Either("suspect");
+  object.unseen = object.unseen || object.suspect;
+}
+// ... so that nothing of it is recorded, which no mutation owns then. After
+// AnyKnowledge.
+inline void MayBeLate([[maybe_unused]] size_t at) {
+#ifdef NFS
+  Object &object = g_names.objects[at];
+  bool late = object.suspect && Either("late");
+  g_nfs_names.late[at] = late;
+  object.owned = object.owned && !late;
+#endif
+}
+
 // Whether another change overlaps the object's, whether one of its times is no
 // time, and whether the database knows its attributes.
 inline void AnyKnowledge(size_t at) {
@@ -69,8 +101,8 @@ inline void AnyKnowledge(size_t at) {
   object.no_times = Either("no-times");
   object.unrecorded =
       object.unseen && !object.written && Either("unrecorded-open");
-  g_names.db.rows[at].known =
-      (!object.unseen || object.unrecorded) && Either("known");
+  g_names.db.rows[at].known = (!object.unseen || object.unrecorded) &&
+                              !object.suspect && Either("known");
 }
 
 // Whether the row of a directory is gone before the request.
@@ -93,6 +125,21 @@ inline void MayKnowTheName(size_t name) {
                                .id = holds};
 }
 
+#ifdef NFS
+// SOURCE's hidden files, whose own state is the stubs' (nfs_names_stubs.cc).
+inline void PutHiddenFiles(Context &ctx) {
+  Storage<HiddenNameNotes> notes;
+  Storage<SillyRenames> silly_renames;
+  ctx.hidden_files.emplace(*Cleared(notes.value), "",
+                           std::move(*Cleared(silly_renames.value)));
+  for (size_t at : {kOldDirectory, kNewDirectory}) {
+    NfsDirectory &directory = g_nfs_names.directories[at];
+    directory.waits = !g_nfs_names.quiet && Either("a-name-waits");
+    directory.time_kept = Either("time-kept");
+  }
+}
+#endif
+
 // `call` of a DirCacheFS over the stubs, with a request.
 template <typename Call>
 absl::Status Serve(Call call) {
@@ -106,6 +153,9 @@ absl::Status Serve(Call call) {
   ctx.value.kernel_cache = &kernel;
   ctx.value.filesystem.checks_the_requester = Either("checks-the-requester");
   ctx.value.filesystem.removal_renames_held_files = g_names.renames_held;
+#ifdef NFS
+  PutHiddenFiles(ctx.value);
+#endif
   Storage<DirCacheFS> fs;
   Storage<DirCacheFS::Options> options;
   new (&options.value) DirCacheFS::Options();
@@ -147,7 +197,8 @@ inline void CheckObjectIsRecorded(const Object &object, const Row &row) {
               object.unseen,
           "attributes-not-recorded");
     // Of one that may be written unseen, the links.
-    Check(row.links == object.links || !object.owned || object.unread,
+    Check(row.links == object.links || !object.owned || object.unread ||
+              object.suspect,
           "links-not-recorded");
     return;
   }
@@ -188,7 +239,14 @@ inline void CheckErrorOfMaking(const absl::Status &answer) {
   bool asks_again =
       All(g_names.asked, g_names.by_a_program, !not_opened,
           !g_names.found_absent, error != EEXIST, error != ENOENT);
-  Check(ToldErrno(answer) == (asks_again ? ESTALE : error), "another-errno");
+  if (asks_again) error = ESTALE;
+#ifdef NFS
+  // The server has it: nobody makes the call again.
+  if (g_nfs_names.is_there && !g_names.found_absent && error != ESTALE) {
+    error = EEXIST;
+  }
+#endif
+  Check(ToldErrno(answer) == error, "another-errno");
 }
 
 // After a request that gives one name and answers with an entry. Whether it was
@@ -208,6 +266,14 @@ inline bool CheckAfterMaking(const absl::Status &answer) {
   bool looks_again = CarriedErrno(answer) == EEXIST ||
                      CarriedErrno(answer) == ESTALE ||
                      CarriedErrno(answer) == ENOENT;
+#ifdef NFS
+  if (g_names.asked) CheckNameWasPrepared(0);
+  // (A new object without a row is noted when it gets one.)
+  Check(!g_names.asked || (g_names.makes_an_object && !success) ||
+            g_nfs_names.late_noted[kDestination],
+        "late-name-not-noted");
+  CheckTimeIsTheServers(0);
+#endif
   Check(g_names.done || !g_names.objects[kOldDirectory].changed ||
             !g_names.by_a_program || looks_again,
         "denied-though-made");

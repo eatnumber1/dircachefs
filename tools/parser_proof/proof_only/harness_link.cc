@@ -34,6 +34,20 @@
 //   was read, but for a file that may be written unseen or a time that is no
 //   time; and of a file that may be written unseen its links.
 
+// With NFS, SOURCE is on a server that forgets a file with its last name and
+// that may do what it is told and have its answer lost
+// (Context::hidden_files). Then all this holds too, of the links and the names
+// that programs may know of, and:
+// - Before phase 1, a name that dcfs took in the directory is a file's again,
+//   the hidden names that wait there are tried, none is in the way of the new
+//   one, and a file that is named in a directory of which dcfs does not know
+//   all is noted.
+// - No modification time from before the link is kept after it.
+// - An object that is suspect is not recorded as known, and the kernel keeps
+//   none of its attributes.
+// - A link that the server has, though the syscall failed, is answered EEXIST
+//   if it is not asked for again.
+
 // A run is of a link that is made, or that fails (FAILS), having made the link
 // (BUT_CHANGES) or not, or whose file or directory cannot be opened
 // (NOT_OPENED), or is on the boundary (ON_THE_BOUNDARY); all of them together
@@ -55,8 +69,7 @@
 // true; and what is answered to the requests that follow
 // (DirCacheFS::TakeFailedMake).
 
-// Nor an NFS source, where the errno may be another: EEXIST of a name that may
-// have been made (MadeAllTheSame), and what is asked again differs
+// Nor where a source answers another errno of a stale handle than dcfs has
 // (AsTheSourceAnswers).
 
 #include <cerrno>
@@ -126,6 +139,7 @@ absl::Status Request(DirCacheFS &fs, FuseRequest &request) {
 }
 
 void Prove() {
+  g_names.on_nfs = kIsNfs;
   g_names.one_name = true;
   g_names.gives_a_name = true;
   g_names.fails = kFails;
@@ -141,19 +155,23 @@ void Prove() {
   linked.unseen = Either("may-be-stored-to-unseen");
   linked.written = linked.unseen && Either("may-be-written");
   AnyUse(linked);
+  MayBeSuspect(kOldDirectory);
+  MayBeSuspect(kDestination);
   // One that is open may have no name yet (O_TMPFILE).
   linked.links = Any32("links");
   Assume(linked.links != 0 || linked.open);
-  // Then the delete of its row may have been refused. (Not where the syscall
-  // denies a link that it made: NFS alone does, which has no such files.)
-  linked.to_be_deleted = !kButChanges && Either("to-be-deleted");
-  // Fewer than a statx can say: one more is to come.
-  Assume(linked.links < std::numeric_limits<uint32_t>::max());
+  // Then the delete of its row may have been refused. (Not on NFS, which has no
+  // such files, nor where the syscall denies a link that it made: NFS alone
+  // does.)
+  linked.to_be_deleted = !kIsNfs && !kButChanges && Either("to-be-deleted");
+  // Fewer than a statx can say: one more is to come, and one of the client's.
+  Assume(linked.links < std::numeric_limits<uint32_t>::max() - 1);
   g_names.db.rows[kDestination].links = Any32("cached-links");
   Assume(g_names.db.rows[kDestination].links >= linked.links);
   for (size_t at : {kOldDirectory, kDestination}) {
     g_names.objects[at].unreadable = Either("unreadable");
     AnyKnowledge(at);
+    MayBeLate(at);
     MayBeForgotten(at);
     Row &row = g_names.db.rows[at];
     Assume(!row.known || row.links == g_names.objects[at].links);
