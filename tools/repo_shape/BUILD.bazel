@@ -1531,16 +1531,6 @@ cc_test(
     ],
 )
 
-# Every C++ source of the package, for //tools:approved_macros_test.
-filegroup(
-    name = "all_cxx_sources",
-    srcs = glob([
-        "**/*.cc",
-        "**/*.h",
-    ]),
-    visibility = ["//tools:__pkg__"],
-)
-
 # Every test of the package: a root of //tools:test_graph
 # (tools/test_roots.bzl).
 test_suite(

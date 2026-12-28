@@ -222,16 +222,6 @@ qemu_kernel(
     visibility = ["//visibility:public"],
 )
 
-# Our C++ here: //tools/repo_shape wants this group in every package with C++.
-filegroup(
-    name = "all_cxx_sources",
-    srcs = glob([
-        "**/*.cc",
-        "**/*.h",
-    ]),
-    visibility = ["//tools:__pkg__"],
-)
-
 # The boot tests' guest: one static init, the only file of its initramfs.
 cc_binary(
     name = "qemu_boot_init",

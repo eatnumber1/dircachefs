@@ -1,21 +1,18 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// tools/approved_macros.txt, .clang-tidy and the macros of the C++ sources
-// agree, and each disagreement is reported.
+// tools/approved_macros.txt and .clang-tidy agree, and each disagreement is
+// reported. That the C++ sources agree is for //tools:style_checks_test.
 #include "tools/approved_macros.h"
 
-#include <cstddef>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
 #include "absl/base/nullability.h"
-#include "absl/container/btree_map.h"
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_replace.h"
-#include "absl/strings/str_split.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/files.h"
 #include "gmock/gmock.h"
@@ -34,12 +31,10 @@ using ::testing::Contains;
 using ::testing::ElementsAre;
 using ::testing::Eq;
 using ::testing::Field;
-using ::testing::Gt;
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
 using ::testing::Not;
 using ::testing::Pair;
-using ::testing::SizeIs;
 using ::testing::StartsWith;
 
 constexpr std::string_view kAllowed =
@@ -81,19 +76,8 @@ TEST_F(ApprovedMacrosTest, TheConfigurationIsMadeFromTheList) {
                                  "false"));
 }
 
-TEST_F(ApprovedMacrosTest, EveryMacroOfTheTreeIsApprovedAndEveryNameIsDefined) {
-  constexpr size_t kFewestSources = 500;
-  absl::btree_map<std::string, std::string> sources;
-  for (std::string_view path : absl::StrSplit(RequiredVariable("SOURCES"), ' ',
-                                              absl::SkipWhitespace())) {
-    ASSERT_OK_AND_ASSIGN(sources[path], ReadFileToString(path));
-  }
-  EXPECT_THAT(sources, SizeIs(Gt(kFewestSources)));
-  EXPECT_THAT(SourceProblems(macros_, sources), IsEmpty());
-}
-
 TEST_F(ApprovedMacrosTest, ADriftedConfigurationIsReportedAndWrittenAnew) {
-  std::string drifted = absl::StrReplaceAll(config_, {{"|LOG|", "|"}});
+  std::string drifted = absl::StrReplaceAll(config_, {{"(F|", "("}});
   EXPECT_THAT(ConfigProblems(macros_, drifted),
               ElementsAre(AllOf(StartsWith(absl::StrCat(
                                     ".clang-tidy: ", kIgnored, " is not '^(")),
@@ -106,10 +90,6 @@ TEST_F(ApprovedMacrosTest, TheListNamesWhatItIsMeantTo) {
   for (const ApprovedMacro &macro : macros_) {
     EXPECT_FALSE(macro.name.ends_with("_H_"))
         << macro.name << ": a header guard needs no line";
-  }
-  for (std::string_view name : {"CHECK", "LOG", "RETURN_IF_ERROR"}) {
-    ASSERT_NE(Find(name), nullptr) << name;
-    EXPECT_EQ(Find(name)->kind, MacroKind::kThirdParty) << name;
   }
   // The private helper of a macro has our prefix.
   ASSERT_NE(Find("DCFS_BACKSTOP"), nullptr);
@@ -160,50 +140,6 @@ TEST(ParseApprovedMacrosTest, AMalformedLineIsAnError) {
   EXPECT_THAT(
       ParseApprovedMacros("A|exempt|2026-10-19||w\nA|exempt|2026-10-19||w"),
       StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr("listed twice")));
-}
-
-// The problems of one source, `text`, that defines the list's KNOWN itself.
-std::vector<std::string> Scan(std::string_view text) {
-  return SourceProblems(
-      {{{.name = "KNOWN", .kind = MacroKind::kExempt, .allowance = ""}}},
-      {{"a.h", std::string(text)}});
-}
-
-TEST(SourceProblemsTest, AMacroThatMacroUsageDoesNotSeeIsReported) {
-  for (std::string_view line :
-       {"#define DCFS_X (1 + 2)", "#define DCFS_X", "#define DCFS_X(x, y) x##y",
-        "#define DCFS_X(x) #x", "  #  define DCFS_X long"}) {
-    EXPECT_THAT(Scan(absl::StrCat(line, "\n#define KNOWN\n")),
-                ElementsAre(StartsWith("a.h: macro DCFS_X is not in")))
-        << line;
-  }
-}
-
-TEST(SourceProblemsTest, ANameThatNothingDefinesIsReported) {
-  EXPECT_THAT(Scan("// #define KNOWN\n"),
-              ElementsAre("tools/approved_macros.txt: KNOWN is listed but "
-                          "defined nowhere: take it out"));
-}
-
-TEST(SourceProblemsTest, AGuardIsWhatGuardsTheFile) {
-  EXPECT_THAT(Scan("// Comment.\n#ifndef A_H_\n#define A_H_  // guard\n"
-                   "#define KNOWN 1\n#endif\n"),
-              IsEmpty());
-  for (std::string_view text :
-       {// Not first.
-        "#define KNOWN 1\n#ifndef B_H_\n#define B_H_\n#endif\n",
-        // Of another name.
-        "#ifndef C_H_\n#define B_H_\n#define KNOWN 1\n#endif\n",
-        // Without its #define.
-        "#ifndef B_H_\n#include <x>\n#define B_H_\n#define KNOWN 1\n#endif\n",
-        // Without an #ifndef, or an #endif that ends the file.
-        "#define B_H_\n#define KNOWN 1\n#endif\n",
-        "#ifndef B_H_\n#define B_H_\n#define KNOWN 1\n#include <x>\n",
-        // With a body.
-        "#ifndef B_H_\n#define B_H_ 4096\n#define KNOWN 1\n#endif\n"}) {
-    EXPECT_THAT(Scan(text), ElementsAre(StartsWith("a.h: macro B_H_ is not")))
-        << text;
-  }
 }
 
 TEST(ApprovedMacrosToolTest, WritesTheConfigurationOfTheWorkspace) {

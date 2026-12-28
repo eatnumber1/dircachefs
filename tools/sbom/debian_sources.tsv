@@ -97,6 +97,7 @@ libsmartcols1	util-linux	2.41.5-0+deb13u1	2.41.5-0+deb13u1	trixie
 libsqlite3-0	sqlite3	3.46.1-7+deb13u2	3.46.1-7+deb13u2	trixie
 libss2	e2fsprogs	1.47.2-3+b12	1.47.2-3	trixie
 libssl3t64	openssl	3.5.10-1~deb13u1	3.5.10-1~deb13u1	trixie
+libstdc++-14-dev	gcc-14	14.2.0-19	14.2.0-19	trixie
 libstdc++6	gcc-14	14.2.0-19	14.2.0-19	trixie
 libsystemd0	systemd	257.13-1~deb13u1	257.13-1~deb13u1	trixie
 libsystemd-shared	systemd	257.13-1~deb13u1	257.13-1~deb13u1	trixie

@@ -66,12 +66,6 @@ no_exceptions_test(
     target_under_test = ":throw_fixture",
 )
 
-filegroup(
-    name = "all_cxx_sources",
-    srcs = glob(["**/*.cc"]),
-    visibility = ["//tools:__pkg__"],
-)
-
 [
     flags_test(
         name = "external_no_exceptions_%s_test" % name,

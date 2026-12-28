@@ -2781,15 +2781,6 @@ _FILLS_WHATEVER_IT_SAYS = _FILLS.replace(
     ]
 ]
 
-filegroup(
-    name = "all_cxx_sources",
-    srcs = glob([
-        "**/*.cc",
-        "**/*.h",
-    ]),
-    visibility = ["//tools:__pkg__"],
-)
-
 # Every test of the package: a root of //tools:test_graph
 # (tools/test_roots.bzl).
 test_suite(

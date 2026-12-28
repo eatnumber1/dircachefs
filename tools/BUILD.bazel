@@ -4118,13 +4118,6 @@ cc_test(
 
 # The approved macros (docs/style.md 1.2, rule-macros-discouraged): the list
 # and the two .clang-tidy regexes made from it.
-# The C++ sources of tools/ itself (the matchers' fixtures, which hold
-# deliberately bad macros, are not scanned), for :approved_macros_test.
-filegroup(
-    name = "all_cxx_sources",
-    srcs = glob(["**/*.cc", "**/*.h"]),
-)
-
 cc_binary(
     name = "approved_macros",
     testonly = True,
@@ -4180,34 +4173,6 @@ module_tree(
     srcs = ["@bedrock//bedrock/testonly:wrapper_calls.h"],
 )
 
-# The sources that :approved_macros_test scans.
-_CXX_SOURCES = [
-    "//bench:all_cxx_sources",
-    "//dcfs/testonly:all_cxx_sources",
-    "//dcfs:all_cxx_sources",
-    "//examples/loopback:all_cxx_sources",
-    "//formal/spec_check:all_cxx_sources",
-    "//test/qemu:all_cxx_sources",
-    "//tools/agents:all_cxx_sources",
-    "//tools/badges:all_cxx_sources",
-    "//tools/base:all_cxx_sources",
-    "//tools/ci_workflow:all_cxx_sources",
-    "//tools/dedup:all_cxx_sources",
-    "//tools/diff_coverage:all_cxx_sources",
-    "//tools/helpers:all_cxx_sources",
-    "//tools/kernel_proof:all_cxx_sources",
-    "//tools/licence_use:all_cxx_sources",
-    "//tools/mutation:all_cxx_sources",
-    "//tools/parser_proof:all_cxx_sources",
-    "//tools/release:all_cxx_sources",
-    "//tools/repo_shape:all_cxx_sources",
-    "//tools/sqlite_proof:all_cxx_sources",
-    "//tools/sbom:all_cxx_sources",
-    "//tools/style:all_cxx_sources",
-    "//tools/warnings:all_cxx_sources",
-    ":all_cxx_sources",
-]
-
 cc_test(
     name = "approved_macros_test",
     size = "small",
@@ -4218,14 +4183,10 @@ cc_test(
         "@bedrock//tools:style_checks.bzl",
         ":approved_macros",
         "//:.clang-tidy",
-    ] + _CXX_SOURCES,
+    ],
     env = {
         "CLANG_TIDY": "$(rootpath //:.clang-tidy)",
         "MACROS": "$(rootpath approved_macros.txt)",
-        "SOURCES": " ".join([
-            "$(rootpaths %s)" % sources
-            for sources in _CXX_SOURCES
-        ]),
         "STYLE_CHECKS_BZL": "$(rootpath @bedrock//tools:style_checks.bzl)",
         "TOOL": "$(rootpath :approved_macros)",
     },
@@ -4237,7 +4198,6 @@ cc_test(
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "@bedrock//bedrock/testonly:files",
         "@absl//absl/base:nullability",
-        "@absl//absl/container:btree",
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
         "@absl//absl/strings",
@@ -6587,7 +6547,6 @@ TREE_CHECKS = [
     "//tools/kernel_proof:linked_licences_kernel_test",
     "//tools/licence_use:tree_test",
     "//tools/parser_proof:linked_licences_of_proofs_dcfs_test",
-    "//tools:approved_macros_test",
     "//tools:backing_syscalls_users_test",
     "//tools:banned_symbols_self_check_test",
     "//tools:banned_symbols_test",

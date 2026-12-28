@@ -164,7 +164,6 @@ absl::btree_map<std::string, Fault> Faults() {
        {.path = "docs/rules/style/a.md", .text = "[gone](gone.md)\n"}},
       {"rule_waits",
        {.path = "docs/rules/style/a.md", .text = "---\nwaits_for: F1\n---\n"}},
-      {"scan_covers_cxx", {.path = "bench/a.cc", .text = ""}},
       {"shell_absent_defaults",
        {.path = "test/qemu/guest/a.sh", .text = "n=$(count) || echo 0\n"}},
       {"shell_in_the_tree", {.path = "tools/a.sh", .text = ""}},

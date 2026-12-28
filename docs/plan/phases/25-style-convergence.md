@@ -3270,7 +3270,18 @@ Owner: not yet assigned. Dependencies: 25.58.
 *Test:* an allowance that matches no macro fails the test (fails first, on
 the current tree with a seeded stale entry).
 
-## 25.65 Macro approval as a clang-tidy plugin (russ, 2026-10-19; queued)
+## 25.65 Macro approval as a clang-tidy plugin (russ, 2026-10-19; done)
+
+Status, checked 2026-12-28: done. The plugin is bedrock's
+`tools/tidy_plugin` (bedrock pull request 92). `bedrock-macro-definition`
+reports each macro, also in an `#if` branch that is not compiled, and
+`//tools:style_checks_test` compares the names with
+`tools/approved_macros.txt`. `bedrock-constant-comment` is the amendment's
+check: a constant of a number other than 0, 1 and 2 needs a comment. It does
+not read tests, and `tools/style_checks_allow.txt` has 256 rows of it, the
+constants from before. The text scan and `scan_covers_cxx` are deleted. The
+scan also read files that no target compiles. There were five, all fixtures
+(`tools/dedup/testdata/`, `tools/mutation/`, `tools/format_bad_fixture.cc`).
 
 russ, 2026-10-19: "I don't want brittle tools though, so let's schedule a
 follow-up (doesn't have to be soon) to reimplement it as a proper clang-tidy
