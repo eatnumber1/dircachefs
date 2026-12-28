@@ -77,6 +77,9 @@ struct HiddenSteps {
   bool opened_by_name = false;
   // Whether another file is to get the name.
   bool is_replaced = false;
+  // Whether the hidden name is to move to `kSourceName` in `source_directory`,
+  // which is then its other hidden name.
+  bool moves = false;
 
   // What dcfs knows: the directory's note for a later run, durable or not, the
   // hidden name, whether that is in doubt or waits, and the directory's time.
@@ -86,6 +89,9 @@ struct HiddenSteps {
   bool known = false;
   bool doubted = false;
   bool waits = false;
+  // The other hidden name of a move, as those two.
+  bool moved_known = false;
+  bool moved_doubted = false;
   // The name was taken from the file, and is noted to be given back.
   bool taken = false;
   bool taking_failed = false;

@@ -112,9 +112,39 @@ absl::Status Told(bool done) {
   return failed;
 }
 
+// The rename of a hidden name to the other one.
+absl::Status MoveHidden(const Holds *absl_nullable from,
+                        const Holds *absl_nullable to, unsigned int flags) {
+  Check(from == &g_hidden.at_hidden && to == &g_hidden.at_source,
+        "rename-of-another");
+  Check(flags == 0, "flags");
+  Check(!g_hidden.as_caller, "as-whom");
+  Check(g_hidden.moved_known, "hidden-though-unknown");
+  Check(g_hidden.noted || (g_hidden.note_failed && g_hidden.links <= 1),
+        "hidden-though-not-noted");
+  Check(g_hidden.links <= 1 || g_hidden.noted_durably, "noted-too-weakly");
+  bool done = IsDone() && g_hidden.at_hidden != Holds::kNothing;
+  if (done) {
+    g_hidden.at_source = g_hidden.at_hidden;
+    g_hidden.at_hidden = Holds::kNothing;
+  }
+  return Told(done);
+}
+
 bool IsTheHiddenName(uint64_t ino, const NameInDirectory &name) {
   return ino == kFileIno && name.directory == kDirectory &&
          name.name == kHiddenName;
+}
+bool IsMovedName(uint64_t ino, const NameInDirectory &name) {
+  return g_hidden.moves && ino == kFileIno &&
+         name.directory == g_hidden.source_directory &&
+         name.name == kSourceName;
+}
+// Whether `name` is the one that a move gives; else it is the hidden name.
+bool IsMovedNotHidden(uint64_t ino, const NameInDirectory &name) {
+  bool moved = IsMovedName(ino, name);
+  Check(moved || IsTheHiddenName(ino, name), "another-hidden-name");
+  return moved;
 }
 
 }  // namespace
@@ -182,20 +212,46 @@ std::string HiddenFiles::Make(const HiddenNameFile &file, int64_t id,
   g_hidden.known = true;
   return std::string(kHiddenName);
 }
+std::string MakeHiddenName(const HiddenNameKey &, const HiddenNameFile &file,
+                           uint64_t) {
+  Check(g_hidden.moves && file.ino == kFileIno &&
+            file.handle == HandleOf(kFilesNumber) &&
+            file.directory ==
+                HandleOf(static_cast<int>(g_hidden.source_directory)),
+        "name-of-another");
+  return std::string(kSourceName);
+}
+// NOLINTNEXTLINE(performance-unnecessary-value-param): dcfs's own keeps it.
+void HiddenFiles::Add(uint64_t ino, NameInDirectory name) {
+  Check(IsMovedName(ino, name), "another-hidden-name");
+  g_hidden.moved_known = true;
+}
+void HiddenFiles::Move(uint64_t ino, const NameInDirectory &from,
+                       const NameInDirectory &to) {
+  Check(IsTheHiddenName(ino, from) && IsMovedName(ino, to) &&
+            g_hidden.moved_known,
+        "another-hidden-name");
+  g_hidden.known = false;
+  g_hidden.doubted = false;
+}
 void HiddenFiles::Remove(uint64_t ino, const NameInDirectory &name) {
-  Check(IsTheHiddenName(ino, name), "another-hidden-name");
+  if (IsMovedNotHidden(ino, name)) {
+    g_hidden.moved_known = false;
+    g_hidden.moved_doubted = false;
+    return;
+  }
   g_hidden.known = false;
   g_hidden.doubted = false;
   g_hidden.waits = false;
 }
 // NOLINTNEXTLINE(performance-unnecessary-value-param): dcfs's own keeps it.
 void HiddenFiles::Doubt(uint64_t ino, NameInDirectory name) {
-  Check(IsTheHiddenName(ino, name), "another-hidden-name");
-  g_hidden.doubted = true;
+  bool moved = IsMovedNotHidden(ino, name);
+  (moved ? g_hidden.moved_doubted : g_hidden.doubted) = true;
 }
 void HiddenFiles::EndDoubt(uint64_t ino, const NameInDirectory &name) {
-  Check(IsTheHiddenName(ino, name), "another-hidden-name");
-  g_hidden.doubted = false;
+  bool moved = IsMovedNotHidden(ino, name);
+  (moved ? g_hidden.moved_doubted : g_hidden.doubted) = false;
 }
 void HiddenFiles::Wait(uint64_t ino, const NameInDirectory &name) {
   Check(IsTheHiddenName(ino, name), "another-hidden-name");
@@ -208,7 +264,8 @@ bool HiddenFiles::MayBeOpenBy(int64_t id, const NameInDirectory &name) const {
 }
 absl::Status HiddenFiles::Note(const FileHandle &directory,
                                sqlite3::Durability durability) {
-  Check(directory == HandleOf(kDirectory), "note-of-another");
+  InodeId noted = g_hidden.moves ? g_hidden.source_directory : kDirectory;
+  Check(directory == HandleOf(static_cast<int>(noted)), "note-of-another");
   g_hidden.note_failed = Either("note");
   if (g_hidden.note_failed) return AnyDatabaseError();
   g_hidden.noted = true;
@@ -290,6 +347,7 @@ absl::Status BackingRenameat2(DirFd olddirfd, std::string_view oldpath,
                               unsigned int flags) {
   Holds *from = dcfs::At(olddirfd, oldpath);
   Holds *to = dcfs::At(newdirfd, newpath);
+  if (g_hidden.moves) return dcfs::MoveHidden(from, to, flags);
   Check(from != nullptr && to != nullptr && from != to, "rename-of-another");
   dcfs::Assume(from != nullptr && to != nullptr && from != to);
   Check(flags == 0, "flags");
@@ -378,7 +436,8 @@ absl::StatusOr<struct statx> BackingStatx(DirFd dirfd, std::string_view path,
                                           int flags, unsigned int) {
   Check(path.empty() && (flags & AT_EMPTY_PATH) != 0, "statx-of-a-path");
   Check(dcfs::IsOn(dirfd, dcfs::kDirectory) ||
-            dcfs::IsOn(dirfd, g_hidden.source_directory),
+            dcfs::IsOn(dirfd, g_hidden.source_directory) ||
+            (g_hidden.moves && dcfs::IsOn(dirfd, dcfs::kFilesNumber)),
         "statx-of-another");
   absl::Status may = dcfs::MayFail("statx");
   if (!may.ok()) return may;
@@ -390,6 +449,7 @@ absl::StatusOr<struct statx> BackingStatx(DirFd dirfd, std::string_view path,
   }
   struct statx stx = {};
   stx.stx_mtime.tv_sec = dcfs::kTimeOfPrograms;
+  stx.stx_nlink = g_hidden.links;
   return stx;
 }
 
