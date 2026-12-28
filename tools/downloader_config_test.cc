@@ -126,10 +126,10 @@ TEST_F(DownloaderConfigTest, LibaioHasASecondAddress) {
       Addresses(rules_,
                 "https://codeberg.org/jmoyer/libaio/releases/download/"
                 "libaio-0.3.113/libaio-0.3.113.tar.gz"),
-      ElementsAre("codeberg.org/jmoyer/libaio/releases/download/libaio-0.3.113/"
-                  "libaio-0.3.113.tar.gz",
-                  "snapshot.debian.org/archive/debian/20261006T082722Z/pool/"
-                  "main/liba/libaio/libaio_0.3.113.orig.tar.gz"));
+      ElementsAre("snapshot.debian.org/archive/debian/20261006T082722Z/pool/"
+                  "main/liba/libaio/libaio_0.3.113.orig.tar.gz",
+                  "codeberg.org/jmoyer/libaio/releases/download/libaio-0.3.113/"
+                  "libaio-0.3.113.tar.gz"));
 }
 
 TEST_F(DownloaderConfigTest, OtherAddressesAreLeftAlone) {
@@ -166,6 +166,12 @@ TEST_F(BazelrcTest, TheDownloadersConfigurationIsEnabled) {
   EXPECT_THAT(lines_,
               Contains(absl::StrCat("common --downloader_config=",
                                     RequiredVariable("DOWNLOADER_CONFIG"))));
+}
+
+TEST_F(BazelrcTest, ManyRemoteActionsAreSentAtOnce) {
+  EXPECT_THAT(lines_, Contains("common:remote "
+                               "--noexperimental_throttle_remote_action_"
+                               "building"));
 }
 
 TEST_F(BazelrcTest, TheHeapHasOneMaximum) {
