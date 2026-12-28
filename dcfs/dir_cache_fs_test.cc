@@ -3154,25 +3154,6 @@ TEST_F(DirCacheFSTest, ALinkWhoseRelinkReadsANotATimeRepliesItUncached) {
   EXPECT_EQ(entry.attr_valid_nsec, 0u);
 }
 
-// The daemon boundary: a GETATTR's reply carries the cached times as
-// timespecs, exactly, and nothing but the fields decides them.
-TEST_F(DirCacheFSTest, TheAttrReplyCarriesTheCachedTimes) {
-  WriteFile(Path("f"));
-  Start();
-  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
-  ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, f));
-  auto [reply, st] = Getattr(f);
-  ASSERT_EQ(reply.error, 0);
-  auto reply_time = [](uint64_t sec, uint32_t nsec) {
-    return absl::FromUnixSeconds(static_cast<int64_t>(sec)) +
-           absl::Nanoseconds(nsec);
-  };
-  EXPECT_THAT(attr.times, Optional(StatxTimeSet{
-                              .atime = reply_time(st.atime, st.atimensec),
-                              .mtime = reply_time(st.mtime, st.mtimensec),
-                              .ctime = reply_time(st.ctime, st.ctimensec)}));
-}
-
 // A directory changed behind dcfs's back is detected at a handle open even
 // when its statx time is no time: the time cannot be compared, so it counts
 // as a difference, and the cached negative entry for the new name is
@@ -4330,72 +4311,6 @@ TEST_F(DirCacheFSTest, RecoveryDoesNotProbeARowTheSweepTook) {
       << capture.Dump();
   EXPECT_THAT(steps.steps,
               Not(Contains(::testing::Pair(LifetimeStep::kProbed, 1u))));
-}
-
-// A LOOKUP that failed because a directory's attributes cannot be read would
-// have the kernel detach what is mounted on the name (row F3103;
-// test/qemu/guest/fault_lookup_test.cc): it gets the entry, with attributes for
-// that reply alone. Whoever asks for the attributes gets the error.
-TEST_F(DirCacheFSTest, ALookupOfAKnownDirectoryAnswersWithoutItsAttributes) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0750), IsOk());
-  Start();
-  auto [first, known] = Lookup(kRootInode, "d");
-  ASSERT_EQ(first.error, 0);
-  auto d = static_cast<InodeId>(known.nodeid);
-  ASSERT_THAT(MarkAttrsUnknown(ctx_, d), IsOk());
-
-  for (int err : {EIO, ENOSPC, EACCES}) {
-    SCOPED_TRACE(err);
-    OpenByHandleFailures() = {err};
-    auto [again, entry] = Lookup(kRootInode, "d");
-    EXPECT_THAT(OpenByHandleFailures(), IsEmpty());
-    EXPECT_EQ(again.error, 0);
-    EXPECT_EQ(entry.nodeid, known.nodeid);
-    EXPECT_EQ(entry.generation, known.generation);
-    EXPECT_EQ(entry.attr.mode, known.attr.mode);
-    EXPECT_EQ(entry.attr_valid, 0u);
-    EXPECT_EQ(entry.attr_valid_nsec, 0u);
-    EXPECT_EQ(entry.entry_valid, known.entry_valid);
-    OpenByHandleFailures() = {err};
-    EXPECT_EQ(Getattr(d).first.error, -err);
-  }
-  // Read again, they are cached as ever.
-  auto [healed, entry] = Lookup(kRootInode, "d");
-  EXPECT_EQ(healed.error, 0);
-  EXPECT_EQ(entry.attr_valid, known.attr_valid);
-}
-
-// What the entry would be wrong or no use for fails as it did: an object that
-// is gone, a request interrupted or short of memory (the kernel keeps the name
-// for these two), and a file, whose old size the kernel would append at.
-TEST_F(DirCacheFSTest, ALookupWithoutAttributesFailsForWhatIsNoKnownDirectory) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0750), IsOk());
-  WriteFile(Path("f"), "data");
-  Start();
-  ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
-  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
-  ASSERT_THAT(MarkAttrsUnknown(ctx_, d), IsOk());
-  ASSERT_THAT(MarkAttrsUnknown(ctx_, f), IsOk());
-  for (int err : {EINTR, ENOMEM}) {
-    OpenByHandleFailures() = {err};
-    EXPECT_EQ(Lookup(kRootInode, "d").first.error, -err);
-  }
-  OpenByHandleFailures() = {EIO};
-  EXPECT_EQ(Lookup(kRootInode, "f").first.error, -EIO);
-  EXPECT_THAT(OpenByHandleFailures(), IsEmpty());
-  // A directory that never had times that are times has none to answer.
-  ASSERT_THAT(db_.Exec(absl::StrCat(
-                  "UPDATE inodes SET atime_s = NULL, atime_ns = NULL, "
-                  "mtime_s = NULL, mtime_ns = NULL, ctime_s = NULL, "
-                  "ctime_ns = NULL WHERE id = ",
-                  d)),
-              IsOk());
-  OpenByHandleFailures() = {EIO};
-  EXPECT_EQ(Lookup(kRootInode, "d").first.error, -EIO);
-  EXPECT_THAT(OpenByHandleFailures(), IsEmpty());
-  // Gone: the row goes too.
-  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("d"), AT_REMOVEDIR), IsOk());
-  EXPECT_EQ(Lookup(kRootInode, "d").first.error, -ESTALE);
 }
 
 // A row that cannot be probed (here its handle cannot be opened) is an ERROR

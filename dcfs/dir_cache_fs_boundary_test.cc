@@ -294,23 +294,6 @@ TEST_F(DirCacheFSTest, BoundaryIsAStubDirectory) {
   EXPECT_FALSE(BackingFstatat(DirFd::Cwd(), Path("d/mp2")).ok());
 }
 
-// For coverage only: the branches of Lookup's "." and ".." on a stub with
-// no row, off btrfs. All answer ESTALE, as they did before subvolume
-// handles decoded (RequireAttr's), so this shows no behaviour: a
-// subvolume's ".." asks the backing (SubvolumeParent), where no
-// btrfs tree opens on ext4, and a placeholder has no tree to ask (B9). The
-// decode itself is tested in backing_boundary_test and subvolume_test.
-TEST_F(DirCacheFSTest, StubsWithNoRowAreStaleOffBtrfs) {
-  Start();
-  // chosen: a tree id no subvolume has here (nothing is made).
-  constexpr uint64_t kTreeId = 5;
-  InodeId stub = static_cast<InodeId>(kSubvolumeNodeidBase + kTreeId);
-  EXPECT_EQ(Lookup(stub, "..").first.error, -ESTALE);
-  InodeId placeholder = static_cast<InodeId>(kPlaceholderNodeidBase);
-  EXPECT_EQ(Lookup(placeholder, ".").first.error, -ESTALE);
-  EXPECT_EQ(Lookup(placeholder, "..").first.error, -ESTALE);
-}
-
 // The attributes of a directory that is gone from the backing are asked for in
 // vain: a lookup of ".." and an opendir say so.
 TEST_F(DirCacheFSTest, ADirectoryThatIsGoneIsStaleToItsDotDot) {
@@ -336,21 +319,6 @@ TEST_F(DirCacheFSTest, ADirectoryThatIsGoneIsStaleToItsDotDot) {
   ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("g"), AT_REMOVEDIR), IsOk());
   ASSERT_THAT(MarkAttrsUnknown(ctx_, g), IsOk());
   EXPECT_EQ(Opendir(g).error, -ESTALE);
-}
-
-// The same of a stub's "..", where the directory cannot be opened.
-TEST_F(DirCacheFSTest, AStubsDotDotThatCannotBeReadIsTold) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d/mp"), 0755), IsOk());
-  Start();
-  FakeSubvolume("d/mp");
-  ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
-  auto [lookup, entry] = Lookup(d, "mp");
-  ASSERT_EQ(lookup.error, 0);
-  ASSERT_THAT(MarkAttrsUnknown(ctx_, d), IsOk());
-  OpenByHandleFailures() = {EIO, EIO};
-  EXPECT_EQ(Lookup(static_cast<InodeId>(entry.nodeid), "..").first.error, -EIO);
-  OpenByHandleFailures().clear();
 }
 
 // Writes inside a subvolume never pass through dcfs: a stub's replies carry
