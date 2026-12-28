@@ -167,7 +167,11 @@ void SetUp(const NameTree &tree, NamedKind made) {
     g_names.objects[at].is_symlink = from.kind == NamedKind::kSymlink;
     g_names.objects[at].links = from.links;
     g_names.objects[at].dirty = true;
+    // (A link's row counts it before it is made.)
+    g_names.db.rows[at] = {.links = uint64_t{from.links} + 1};
+    g_names.db.dirty_rows[at] = {.dirty = true};
   }
+  g_names.on_disk = g_names.db;
   if (!kMakes) return;
   Object &object = g_names.objects[kDestination];
   object.is_dir = made == NamedKind::kDirectory;

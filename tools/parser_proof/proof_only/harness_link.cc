@@ -4,9 +4,10 @@
 // over the stubs of the database, the backing filesystem and the reply
 // (names_stubs.cc, entry_stubs.cc).
 
-// Proved, whatever fails:
-// - The database never says other than the backing filesystem has, at each
-//   commit and when the syscall is made.
+// Proved, from any state that has the cache's invariant (cache_invariant.h) and
+// whatever fails:
+// - The request leaves the invariant, and has it at each commit and when the
+//   syscall is made, also in what a power cut leaves of the database then.
 // - An entry is replied only of a link that was made, of the object that has
 //   the name, and the kernel keeps its attributes only if they were read after
 //   the link and nothing changes them unseen, but for a time of access.
@@ -34,11 +35,14 @@
 // that dcfs reads through a descriptor that it keeps after the last close (its
 // list of written files, written_, is empty here); a drop of the kernel's
 // attributes that fails, which dcfs only logs; a commit that fails but is
-// durable; and the statements of BeginLink, for which there is a stub
-// (names_stubs.cc). Nor, of a link that the syscall denies though it was made:
-// a request that dcfs is not shown a program for, as nfsd's; an ENOENT, which
-// is taken to be true; and what is answered to the requests that follow
+// durable; the statements of BeginLink, for which there is a stub, and that a
+// row that is made again has its hold (names_stubs.cc, HasARow).
+
+// Nor, of a link that the syscall denies though it was made: a request that
+// dcfs is not shown a program for, as nfsd's; an ENOENT, which is taken to be
+// true; and what is answered to the requests that follow
 // (DirCacheFS::TakeFailedMake).
+
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
@@ -114,6 +118,7 @@ void Prove() {
     row.without_times = !row.known && Either("without-times");
   }
   MayKnowTheName(0);
+  AnyRest();
 
   absl::Status answer = Serve([](DirCacheFS &fs, FuseRequest &request) {
     return fs.Link(request, kIds[kDestination], kIds[kOldDirectory], "a");

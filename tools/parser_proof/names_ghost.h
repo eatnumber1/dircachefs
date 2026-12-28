@@ -23,6 +23,7 @@
 #include "fusewire/fuse_request.h"
 #include "fusewire/fuse_wire.h"
 #include "fusewire/kernel_cache.h"
+#include "tools/parser_proof/cache_invariant.h"
 
 namespace dcfs {
 
@@ -37,6 +38,16 @@ inline constexpr std::array<InodeId, kObjects> kIds = {3, 4, 7, 8};
 // The object of a whiteout, or of a name that nobody has looked at.
 inline constexpr InodeId kUnseen = 99;
 
+// Of an open that fails, by which dcfs may find that objects are gone: which
+// directories are. Any may be; none is; a parent is; or the one that is moved
+// is, and no parent.
+enum class DirectoriesThen : uint8_t {
+  kAny = 0,
+  kStay,
+  kAParentIsGone,
+  kOnlyTheMovedIsGone,
+};
+
 // An object: what the backing filesystem has, what dcfs has of it in memory,
 // and whether the kernel's attributes of it were dropped.
 struct Object {
@@ -44,7 +55,12 @@ struct Object {
   bool is_symlink = false;
   uint64_t links = 1;
   bool changed = false;
-  // Whether this mutation alone changes it (Mutation::Owns).
+  // Whether a power cut may undo a change that an earlier request made to it,
+  // or a store of the kernel's own.
+  bool change_unsynced = false;
+  bool store_unsynced = false;
+  // Whether this mutation alone changes it (Mutation::Owns); and whether the
+  // mutation names it.
   bool owned = false;
   bool dirty = false;
   bool dropped = false;
@@ -62,7 +78,10 @@ struct Object {
   // Whether it is open for reading with no record of that, which the cache's
   // mark, durably gone, says of every file (dcfs/cache_mark.h).
   bool unrecorded = false;
+  // Whether an open to hold it fails, and whether one did.
+  bool hold_fails = false;
   bool hold_refused = false;
+  DirectoriesThen directories_then = DirectoriesThen::kAny;
   bool kept = false;
   // Whether one of its times is no time. Whether phase 3 could not read it, or
   // read such a time; and the links that its row counted when the syscall was
@@ -83,11 +102,19 @@ struct Row {
   uint64_t links = 1;
   // Whether it holds no times, since no read gave any.
   bool without_times = false;
-  // Whether this request inserted it, and whether it is in the dirty set.
+  // Whether this request inserted it.
   bool born = false;
   // Whether what it says was read while another change may have overlapped.
   bool overlapped = false;
-  bool marked = false;
+  // Its hold's row (ObjectState).
+  bool held = false;
+  bool held_written = false;
+};
+// The dirty row of an object, a mutation's or a store's, which outlives the
+// object's own.
+struct DirtyMark {
+  bool dirty = false;
+  bool store_row = false;
 };
 struct Dentry {
   LookupResult::Kind kind = LookupResult::Kind::kUnknown;
@@ -95,6 +122,7 @@ struct Dentry {
 };
 struct NamesDatabase {
   std::array<Row, kObjects> rows;
+  std::array<DirtyMark, kObjects> dirty_rows;
   std::array<Dentry, kNames> dentries;
 };
 
@@ -123,6 +151,8 @@ struct Names {
   bool renames_held = false;
   // Whether the request is of the first name alone, a removal.
   bool one_name = false;
+  // Whether a rename is of the object at kSource alone.
+  bool one_object = false;
   // Whether it gives the object at kDestination the first name: a link, or the
   // making of the object.
   bool gives_a_name = false;
@@ -168,6 +198,12 @@ struct Names {
   bool open_refused = false;
 
   NamesDatabase db;
+  // The database as a power cut may leave it: any state that it had since the
+  // last commit that was durable, which one is chosen as it goes.
+  NamesDatabase on_disk;
+  // Whether the invariant is checked. The vacuity runs of a rename do without:
+  // they only have to come to an answer.
+  bool checks_the_invariant = true;
   int transactions = 0;
   bool ended = false;
   // Whether a statement or a transaction failed.
@@ -218,7 +254,7 @@ struct statx StatxOf(InodeId id);
 // (dcfs/backing.cc:ForgetIfGone): its attributes become unknown, or its row
 // goes, and so do those of directories that lead to it, which may be any that
 // there is, alone too.
-void MayForget(InodeId id);
+void MayForget(InodeId id, DirectoriesThen directories = DirectoriesThen::kAny);
 // The syscall changes this object: what the cache says of it was made unknown,
 // durably, before.
 void Changes(size_t at);
@@ -244,7 +280,20 @@ DirtyNeeds NotedNeeds();
 // `fd` is of `id`, which dcfs has open.
 void CheckIsOpen(InodeId id, const FileDescriptor &fd);
 
-// What a stop or a power cut may find at any moment.
+// The database after a commit: a power cut may leave that, and must leave no
+// older one if it was durable.
+void Committed(bool durable);
+
+// An object and a name as the cache's invariant sees them, by `db`.
+ObjectState ObjectIn(size_t at, const NamesDatabase &db);
+NameState NameIn(size_t name, const NamesDatabase &db);
+
+// What a request before this one left of the objects and names that a harness
+// has chosen, what it has not chosen of them, and all of `on_disk`: any that
+// have the cache's invariant (cache_invariant.h).
+void AnyRest();
+// What this one leaves, and a stop or a power cut may find at any moment: the
+// same, and that a row that goes, goes with its object.
 void CheckTheNamesAreTrue();
 
 // The place of `id` in `objects`; kObjects if it is none of them.

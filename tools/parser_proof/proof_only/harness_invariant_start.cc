@@ -16,7 +16,6 @@
 #include <cstdint>
 #include <string_view>
 
-#include "absl/functional/bind_front.h"
 #include "dcfs/metadata_cache.h"
 #include "tools/parser_proof/cache_invariant.h"
 #include "tools/parser_proof/io_ghost.h"
@@ -34,33 +33,19 @@ struct End {
 // A clause that is left out: a canary's, which shows that it is needed.
 constexpr std::string_view kWithout = WITHOUT;
 
-// The others in one, since one assumption for each stops crux, at an assertion
-// of its own.
-class OneAssumption {
- public:
-  void Add(bool holds, std::string_view name) {
-    holds_ = holds_ && (holds || name == kWithout);
-  }
-  void Make() const { Assume(holds_); }
-
- private:
-  bool holds_ = true;
-};
-
 // `object`, and `name` in it, have the invariant: a kill leaves the last
 // commit, and a power cut perhaps an older one.
 void AssumeTheInvariant(const ObjectState &object, const NameState &name,
                         const End &end) {
-  OneAssumption all;
-  auto add = absl::bind_front(&OneAssumption::Add, &all);
+  AllClauses all(kWithout);
   if (end.power_cut) {
-    EachClauseOnDisk(object, add);
-    EachClauseOnDisk(name, add);
+    EachClauseOnDisk(object, all);
+    EachClauseOnDisk(name, all);
   } else {
-    EachClause(object, add);
-    EachClause(name, add);
+    EachClause(object, all);
+    EachClause(name, all);
   }
-  all.Make();
+  Assume(all.hold());
 }
 
 ObjectState AnyObject() {
