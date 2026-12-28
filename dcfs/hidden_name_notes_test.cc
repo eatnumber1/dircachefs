@@ -19,13 +19,13 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/string_view.h"
+#include "bedrock/sqlite.h"
 #include "bedrock/status.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/files.h"
 #include "dcfs/file_handle.h"
 #include "dcfs/hidden_names.h"
 #include "dcfs/migrate.h"
-#include "dcfs/sqlite.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "sqlite3.h"
@@ -285,7 +285,7 @@ TEST_F(HiddenNameNotesTest, WhatDiffersInOneThingIsAnother) {
 
 // SQLite refuses what a statement does once it has let `left` others pass
 // (sqlite3_set_authorizer). What sets the safety level of a transaction is
-// Connection's own (sqlite_test).
+// Connection's own (bedrock's sqlite_test).
 struct Refusal {
   int left = 0;
   bool refused = false;

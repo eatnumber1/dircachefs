@@ -17,11 +17,11 @@
 #include "absl/strings/str_cat.h"
 #include "bedrock/backing_syscalls.h"
 #include "bedrock/fd.h"
+#include "bedrock/sqlite.h"
 #include "bedrock/testonly/files.h"
 #include "bedrock/testonly/syscalls_extra.h"
 #include "dcfs/context.h"
 #include "dcfs/metadata_cache.h"
-#include "dcfs/sqlite.h"
 
 namespace dcfs {
 namespace {

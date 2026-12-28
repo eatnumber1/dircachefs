@@ -13,12 +13,12 @@
 
 #include "absl/base/nullability.h"
 #include "absl/status/status.h"
+#include "bedrock/sqlite.h"
 #include "dcfs/context.h"
 #include "dcfs/device_id.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/migrate.h"
 #include "dcfs/mount_fds.h"
-#include "dcfs/sqlite.h"
 
 namespace dcfs {
 

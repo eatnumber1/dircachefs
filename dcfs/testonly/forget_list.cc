@@ -26,11 +26,11 @@
 #include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
 #include "bedrock/span_of.h"
+#include "bedrock/sqlite.h"
 #include "dcfs/context.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/migrate.h"
 #include "dcfs/protocol_events.h"
-#include "dcfs/sqlite.h"
 
 namespace dcfs {
 

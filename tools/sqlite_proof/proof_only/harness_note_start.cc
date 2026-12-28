@@ -8,8 +8,8 @@
 // give what they did.
 #include "absl/status/status.h"
 #include "bedrock/proof/crucible.h"
+#include "bedrock/sqlite.h"
 #include "dcfs/migrate.h"
-#include "dcfs/sqlite.h"
 #include "tools/sqlite_proof/proof_only/cache_world.h"
 #include "tools/sqlite_proof/proof_only/os_ghost.h"
 

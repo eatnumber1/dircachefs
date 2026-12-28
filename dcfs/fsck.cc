@@ -40,6 +40,7 @@
 #include "bedrock/escape.h"
 #include "bedrock/fd.h"
 #include "bedrock/fusectl.h"
+#include "bedrock/sqlite.h"
 #include "bedrock/status.h"
 #include "bedrock/subprocess.h"
 #include "bedrock/syscalls.h"
@@ -51,7 +52,6 @@
 #include "dcfs/migrate.h"
 #include "dcfs/mount_dcfs.h"
 #include "dcfs/sql_statements.h"
-#include "dcfs/sqlite.h"
 #include "dcfs/version.h"
 #include "sqlite3.h"
 

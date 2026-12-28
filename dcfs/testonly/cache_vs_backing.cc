@@ -29,12 +29,12 @@
 #include "bedrock/dirents.h"
 #include "bedrock/escape.h"
 #include "bedrock/fd.h"
+#include "bedrock/sqlite.h"
 #include "bedrock/status.h"
 #include "dcfs/backing.h"
 #include "dcfs/context.h"
 #include "dcfs/file_handle.h"
 #include "dcfs/metadata_cache.h"
-#include "dcfs/sqlite.h"
 #include "dcfs/time_convert.h"
 
 namespace dcfs {

@@ -25,12 +25,12 @@
 #include "absl/types/optional_ref.h"
 #include "bedrock/credentials.h"
 #include "bedrock/fd.h"
+#include "bedrock/sqlite.h"
 #include "bedrock/status.h"
 #include "dcfs/backing.h"
 #include "dcfs/context.h"
 #include "dcfs/interruption_point.h"
 #include "dcfs/metadata_cache.h"
-#include "dcfs/sqlite.h"
 #include "fusewire/fuse_request.h"
 #include "fusewire/kernel_cache.h"
 #include "fusewire/proc_dir.h"
@@ -295,7 +295,7 @@ Found FindOpen(const void *absl_nonnull, const uint64_t &handle) {
 // BEGIN or SAVEPOINT, `body`, and COMMIT or RELEASE.
 absl::Status
 DataTransaction(sqlite3::Connection &, Statements, sqlite3::Durability) __asm__(
-    "_ZN4dcfs7sqlite310Connection11TransactionEN4absl12lts_2026081711"
+    "_ZN7bedrock7sqlite310Connection11TransactionEN4absl12lts_2026081711"
     "FunctionRefIFNS3_6StatusEvEEENS0_10DurabilityE");
 absl::Status DataTransaction(sqlite3::Connection &, Statements body,
                              sqlite3::Durability) {
@@ -322,7 +322,7 @@ absl::Status DataTransaction(sqlite3::Connection &, Statements body,
   return absl::OkStatus();
 }
 bool InATransaction(const sqlite3::Connection &) __asm__(
-    "_ZNK4dcfs7sqlite310Connection13InTransactionEv");
+    "_ZNK7bedrock7sqlite310Connection13InTransactionEv");
 bool InATransaction(const sqlite3::Connection &) {
   return g_data.transactions > 0 && !g_data.ended;
 }
@@ -633,7 +633,6 @@ absl::StatusOr<struct statx> StatFd(Context &, const FileDescriptor &fd) {
 }
 
 // The cache's file.
-namespace sqlite3 {
 namespace {
 
 absl::Status AnyCacheAnswer(const void *absl_nonnull name) {
@@ -645,9 +644,15 @@ absl::Status AnyCacheAnswer(const void *absl_nonnull name) {
 }
 
 }  // namespace
+}  // namespace dcfs
+
+namespace bedrock::sqlite3 {
+
+using ::dcfs::AnyCacheAnswer;
+using ::dcfs::g_data;
 
 // NOLINTBEGIN(readability-convert-member-functions-to-static): the class is
-// dcfs's own, whose members these are.
+// bedrock's, whose members these are.
 absl::Status Connection::StorageFailure() const {
   return AnyCacheAnswer("storage-failure");
 }
@@ -661,7 +666,9 @@ absl::Status Connection::MakeDurable() {
   return absl::OkStatus();
 }
 // NOLINTEND(readability-convert-member-functions-to-static)
-}  // namespace sqlite3
+}  // namespace bedrock::sqlite3
+
+namespace dcfs {
 
 // An errno, or 0: of this failure, if it is kept, or of an earlier one.
 int TellWriteError(Context &, InodeId id, uint64_t &seen) {

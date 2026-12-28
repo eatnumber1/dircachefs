@@ -30,11 +30,11 @@
 #include "bedrock/file_clock.h"
 #include "bedrock/proof/crucible.h"
 #include "bedrock/span_of.h"
+#include "bedrock/sqlite.h"
 #include "bedrock/status.h"
 #include "dcfs/context.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/mount_fds.h"
-#include "dcfs/sqlite.h"
 #include "tools/parser_proof/io_ghost.h"
 #include "tools/parser_proof/proof_only/raw_answer.h"
 #include "tools/parser_proof/proof_only/start_ghost.h"
@@ -269,7 +269,7 @@ const StartObject &ObjectOf(InodeId id) {
 
 absl::Status
 AnyTransaction(sqlite3::Connection &, Statements, sqlite3::Durability) __asm__(
-    "_ZN4dcfs7sqlite310Connection11TransactionEN4absl12lts_2026081711"
+    "_ZN7bedrock7sqlite310Connection11TransactionEN4absl12lts_2026081711"
     "FunctionRefIFNS3_6StatusEvEEENS0_10DurabilityE");
 absl::Status AnyTransaction(sqlite3::Connection &, Statements body,
                             sqlite3::Durability durability) {
@@ -486,7 +486,7 @@ absl::Status EndHold(Context &, InodeId id) {
 // NOLINTBEGIN(misc-use-internal-linkage): the linker resolves these names too.
 // dcfs/migrate.h's: its library is not visible here.
 absl::Status SetClean(sqlite3::Connection &, bool clean) __asm__(
-    "_ZN4dcfs16SetCleanShutdownERNS_7sqlite310ConnectionEb");
+    "_ZN4dcfs16SetCleanShutdownERN7bedrock7sqlite310ConnectionEb");
 absl::Status SetClean(sqlite3::Connection &, bool clean) {
   CheckMayWrite();
   if (Fails("set-clean")) return FailedStatement();
@@ -536,17 +536,17 @@ int OrderBytes(const unsigned char *absl_nonnull a,
 }
 
 Raw<bool> AnyClean(sqlite3::Connection &) __asm__(
-    "_ZN4dcfs16GetCleanShutdownERNS_7sqlite310ConnectionE");
+    "_ZN4dcfs16GetCleanShutdownERN7bedrock7sqlite310ConnectionE");
 Raw<bool> AnyClean(sqlite3::Connection &) {
   return {ReadStatus("get-clean"), g_start.db.clean};
 }
 Raw<bool> LastUnnamedRows(sqlite3::Connection &) __asm__(
-    "_ZN4dcfs14GetUnnamedRowsERNS_7sqlite310ConnectionE");
+    "_ZN4dcfs14GetUnnamedRowsERN7bedrock7sqlite310ConnectionE");
 Raw<bool> LastUnnamedRows(sqlite3::Connection &) {
   return {ReadStatus("get-unnamed-rows"), g_start.db.unnamed_rows};
 }
 Raw<std::optional<std::string>> AnyBootId(sqlite3::Connection &) __asm__(
-    "_ZN4dcfs9GetBootIdERNS_7sqlite310ConnectionE");
+    "_ZN4dcfs9GetBootIdERN7bedrock7sqlite310ConnectionE");
 Raw<std::optional<std::string>> AnyBootId(sqlite3::Connection &) {
   std::optional<std::string> boot;
   if (g_start.db.boot != LastSeen::kNone) {
@@ -555,7 +555,7 @@ Raw<std::optional<std::string>> AnyBootId(sqlite3::Connection &) {
   return {ReadStatus("get-boot"), std::move(boot)};
 }
 Raw<std::optional<uint64_t>> AnyMountId(sqlite3::Connection &) __asm__(
-    "_ZN4dcfs10GetMountIdERNS_7sqlite310ConnectionE");
+    "_ZN4dcfs10GetMountIdERN7bedrock7sqlite310ConnectionE");
 Raw<std::optional<uint64_t>> AnyMountId(sqlite3::Connection &) {
   std::optional<uint64_t> mount;
   if (g_start.db.mount != LastSeen::kNone) {
@@ -564,13 +564,13 @@ Raw<std::optional<uint64_t>> AnyMountId(sqlite3::Connection &) {
   return {ReadStatus("get-mount"), mount};
 }
 Raw<std::string> ClosedNames(sqlite3::Connection &) __asm__(
-    "_ZN4dcfs20GetClosedMountpointsERNS_7sqlite310ConnectionE");
+    "_ZN4dcfs20GetClosedMountpointsERN7bedrock7sqlite310ConnectionE");
 Raw<std::string> ClosedNames(sqlite3::Connection &) {
   return {ReadStatus("get-closed"), std::string(RecordOfTheLast())};
 }
 absl::Status CloseNames(sqlite3::Connection &, std::string_view names) __asm__(
-    "_ZN4dcfs20SetClosedMountpointsERNS_7sqlite310ConnectionENSt3__"
-    "117basic_string_viewIcNS3_11char_traitsIcEEEE");
+    "_ZN4dcfs20SetClosedMountpointsERN7bedrock7sqlite310ConnectionENSt3__"
+    "117basic_string_viewIcNS4_11char_traitsIcEEEE");
 absl::Status CloseNames(sqlite3::Connection &, std::string_view names) {
   CheckMayWrite();
   Check(names == RecordOfThis(), "another-record-of-the-names");
@@ -582,7 +582,7 @@ absl::Status CloseNames(sqlite3::Connection &, std::string_view names) {
   return absl::OkStatus();
 }
 Raw<std::optional<std::string>> LastIds(sqlite3::Connection &) __asm__(
-    "_ZN4dcfs14GetSourceIdMapERNS_7sqlite310ConnectionE");
+    "_ZN4dcfs14GetSourceIdMapERN7bedrock7sqlite310ConnectionE");
 Raw<std::optional<std::string>> LastIds(sqlite3::Connection &) {
   std::optional<std::string> last;
   if (g_start.ids == Ids::kOther) {
@@ -596,8 +596,8 @@ Raw<std::optional<std::string>> LastIds(sqlite3::Connection &) {
   return {ReadStatus("get-ids"), std::move(last)};
 }
 absl::Status RecordIds(sqlite3::Connection &, std::string_view ids) __asm__(
-    "_ZN4dcfs14SetSourceIdMapERNS_7sqlite310ConnectionENSt3__"
-    "117basic_string_viewIcNS3_11char_traitsIcEEEE");
+    "_ZN4dcfs14SetSourceIdMapERN7bedrock7sqlite310ConnectionENSt3__"
+    "117basic_string_viewIcNS4_11char_traitsIcEEEE");
 absl::Status RecordIds(sqlite3::Connection &, std::string_view ids) {
   CheckMayWrite();
   Check(ids == IdsRecordOfThis(), "another-record-of-the-ids");
@@ -606,7 +606,7 @@ absl::Status RecordIds(sqlite3::Connection &, std::string_view ids) {
   return absl::OkStatus();
 }
 absl::Status ForgetIds(sqlite3::Connection &) __asm__(
-    "_ZN4dcfs17ForgetSourceIdMapERNS_7sqlite310ConnectionE");
+    "_ZN4dcfs17ForgetSourceIdMapERN7bedrock7sqlite310ConnectionE");
 absl::Status ForgetIds(sqlite3::Connection &) {
   CheckMayWrite();
   if (Fails("forget-ids")) return FailedStatement();
@@ -624,7 +624,7 @@ Raw<bool> LookForTheMark(void *absl_nonnull) {
   return {Inlined(failed), g_start.mark_there};
 }
 absl::Status OweASync(sqlite3::Connection &, bool owed) __asm__(
-    "_ZN4dcfs11SetSyncOwedERNS_7sqlite310ConnectionEb");
+    "_ZN4dcfs11SetSyncOwedERN7bedrock7sqlite310ConnectionEb");
 absl::Status OweASync(sqlite3::Connection &, bool owed) {
   CheckMayWrite();
   if (Fails("owe-a-sync")) return FailedStatement();
@@ -632,14 +632,14 @@ absl::Status OweASync(sqlite3::Connection &, bool owed) {
   return absl::OkStatus();
 }
 Raw<std::vector<uint32_t>> HeldMounts(sqlite3::Connection &) __asm__(
-    "_ZN4dcfs14ListHeldMountsERNS_7sqlite310ConnectionE");
+    "_ZN4dcfs14ListHeldMountsERN7bedrock7sqlite310ConnectionE");
 Raw<std::vector<uint32_t>> HeldMounts(sqlite3::Connection &) {
   return {ReadStatus("list-mounts"), {kHeldMount}};
 }
 
 absl::Status SetBoot(sqlite3::Connection &, std::string_view boot) __asm__(
-    "_ZN4dcfs9SetBootIdERNS_7sqlite310ConnectionENSt3__"
-    "117basic_string_viewIcNS3_11char_traitsIcEEEE");
+    "_ZN4dcfs9SetBootIdERN7bedrock7sqlite310ConnectionENSt3__"
+    "117basic_string_viewIcNS4_11char_traitsIcEEEE");
 absl::Status SetBoot(sqlite3::Connection &, std::string_view boot) {
   CheckMayWrite();
   Check(boot.size() == 1 && boot[0] == kThisBoot, "another-boot-named");
@@ -648,7 +648,7 @@ absl::Status SetBoot(sqlite3::Connection &, std::string_view boot) {
   return absl::OkStatus();
 }
 absl::Status SetMount(sqlite3::Connection &, uint64_t mount) __asm__(
-    "_ZN4dcfs10SetMountIdERNS_7sqlite310ConnectionEm");
+    "_ZN4dcfs10SetMountIdERN7bedrock7sqlite310ConnectionEm");
 absl::Status SetMount(sqlite3::Connection &, uint64_t mount) {
   CheckMayWrite();
   Check(mount == kThisMount, "another-mount-named");
@@ -657,7 +657,7 @@ absl::Status SetMount(sqlite3::Connection &, uint64_t mount) {
   return absl::OkStatus();
 }
 absl::Status DropHeldMount(sqlite3::Connection &, uint32_t mount) __asm__(
-    "_ZN4dcfs15RemoveHeldMountERNS_7sqlite310ConnectionEj");
+    "_ZN4dcfs15RemoveHeldMountERN7bedrock7sqlite310ConnectionEj");
 absl::Status DropHeldMount(sqlite3::Connection &, uint32_t mount) {
   CheckMayWrite();
   Check(mount == kHeldMount && Rebooted(), "live-mount-dropped");

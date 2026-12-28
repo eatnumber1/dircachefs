@@ -181,10 +181,10 @@
 #include "absl/types/optional_ref.h"
 #include "absl/types/source_location.h"
 #include "bedrock/fd.h"
+#include "bedrock/sqlite.h"
 #include "dcfs/context.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/protocol_events.h"
-#include "dcfs/sqlite.h"
 #include "dcfs/testonly/fake_bookkeeping.h"
 #include "sqlite3.h"
 

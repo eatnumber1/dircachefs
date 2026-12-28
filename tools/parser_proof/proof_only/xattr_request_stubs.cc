@@ -32,11 +32,11 @@
 #include "bedrock/credentials.h"
 #include "bedrock/fd.h"
 #include "bedrock/proof/crucible.h"
+#include "bedrock/sqlite.h"
 #include "dcfs/backing.h"
 #include "dcfs/context.h"
 #include "dcfs/interruption_point.h"
 #include "dcfs/metadata_cache.h"
-#include "dcfs/sqlite.h"
 #include "fusewire/caller.h"
 #include "fusewire/fuse_request.h"
 #include "fusewire/proc_dir.h"
@@ -166,7 +166,7 @@ constexpr signed char kFull = 1;
 using sqlite3::Durability;
 absl::Status
 AnyTransaction(sqlite3::Connection &, Statements, Durability) __asm__(
-    "_ZN4dcfs7sqlite310Connection11TransactionEN4absl12lts_2026081711"
+    "_ZN7bedrock7sqlite310Connection11TransactionEN4absl12lts_2026081711"
     "FunctionRefIFNS3_6StatusEvEEENS0_10DurabilityE");
 absl::Status AnyTransaction(sqlite3::Connection &, Statements body,
                             Durability) {
@@ -193,7 +193,7 @@ absl::Status AnyTransaction(sqlite3::Connection &, Statements body,
 }
 
 bool InATransaction(const sqlite3::Connection &) __asm__(
-    "_ZNK4dcfs7sqlite310Connection13InTransactionEv");
+    "_ZNK7bedrock7sqlite310Connection13InTransactionEv");
 bool InATransaction(const sqlite3::Connection &) {
   return g_request.transactions > 0 && !g_request.ended;
 }

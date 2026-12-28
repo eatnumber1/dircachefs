@@ -21,6 +21,7 @@
 #include "absl/time/time.h"
 #include "bedrock/proof/crucible.h"
 #include "bedrock/span_of.h"
+#include "bedrock/sqlite.h"
 #include "bedrock/status.h"
 #include "dcfs/context.h"
 #include "dcfs/device_id.h"
@@ -28,7 +29,6 @@
 #include "dcfs/migrate.h"
 #include "dcfs/mount_fds.h"
 #include "dcfs/sql_statements.h"
-#include "dcfs/sqlite.h"
 
 namespace dcfs {
 namespace {

@@ -61,13 +61,13 @@ absl::Status RowIsMissing() { return {absl::StatusCode::kNotFound, ""}; }
 
 // A statement's failure is not NotFound, which dcfs takes for a row that is not
 // there: the one code that would be
-// (dcfs/sqlite.cc:Sqlite3ErrorCodeToCanonical), SQLITE_NOTFOUND, no statement
-// returns. In sqlite3.c 3.53.4 it is the answer of file controls, test controls
-// and virtual tables, of which dcfs has none, and of the planner's estimates; a
-// statement takes it for OK (pager_end_transaction, databaseIsUnmoved,
-// sqlite3PagerSync, sqlite3BtreeCopyFile, whereLoopAddBtreeIndex). The errno
-// that a failure may carry, EIO or ENOMEM, is left out: nothing here asks for
-// either.
+// (bedrock/sqlite.cc:Sqlite3ErrorCodeToCanonical), SQLITE_NOTFOUND, no
+// statement returns. In sqlite3.c 3.53.4 it is the answer of file controls,
+// test controls and virtual tables, of which dcfs has none, and of the
+// planner's estimates; a statement takes it for OK (pager_end_transaction,
+// databaseIsUnmoved, sqlite3PagerSync, sqlite3BtreeCopyFile,
+// whereLoopAddBtreeIndex). The errno that a failure may carry, EIO or ENOMEM,
+// is left out: nothing here asks for either.
 absl::Status ReadFailed() {
   g_identities.failed = true;
   return {absl::StatusCode::kUnavailable, ""};

@@ -39,6 +39,7 @@
 #include "bedrock/fd.h"
 #include "bedrock/ioctl_requests.h"  // IWYU pragma: keep
 #include "bedrock/proof/crucible.h"
+#include "bedrock/sqlite.h"
 #include "dcfs/backing.h"
 #include "dcfs/context.h"
 #include "dcfs/file_handle.h"
@@ -46,7 +47,6 @@
 #include "dcfs/ioctl_allowing_o_path.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/mount_fds.h"
-#include "dcfs/sqlite.h"
 #include "tools/parser_proof/io_ghost.h"
 #include "tools/parser_proof/parent_ghost.h"
 #include "tools/parser_proof/proof_only/raw_answer.h"
@@ -199,7 +199,7 @@ void KeepPayload(void *absl_nonnull, std::string_view,
 // row as it was. A power cut may leave the database as it is at the commit.
 absl::Status
 AnyTransaction(sqlite3::Connection &, absl::FunctionRef<absl::Status()> body, sqlite3::Durability) __asm__(
-    "_ZN4dcfs7sqlite310Connection11TransactionEN4absl12lts_2026081711"
+    "_ZN7bedrock7sqlite310Connection11TransactionEN4absl12lts_2026081711"
     "FunctionRefIFNS3_6StatusEvEEENS0_10DurabilityE");
 absl::Status AnyTransaction(sqlite3::Connection &,
                             absl::FunctionRef<absl::Status()> body,
@@ -251,7 +251,7 @@ FillSnapshot BeginFill(const Context &) {
 
 absl::StatusOr<AttrAndHandle> GetAttrAndHandle(Context &, InodeId id) {
   Check(id == kAsked, "open-of-another");
-  // No errno of the kernel's (dcfs/sqlite.cc:Sqlite3ErrorCodeToCanonical).
+  // No errno of the kernel's (bedrock/sqlite.cc:Sqlite3ErrorCodeToCanonical).
   if (Either("get-row")) {
     return absl::Status(absl::StatusCode::kUnavailable, "");
   }

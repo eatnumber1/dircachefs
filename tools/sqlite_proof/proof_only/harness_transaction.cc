@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //
 // What the stand-ins of //tools/parser_proof say of Connection::Transaction
-// (dcfs/sqlite.cc), over the real SQLite: of one that marks a row, and has
+// (bedrock/sqlite.cc), over the real SQLite: of one that marks a row, and has
 // another in it that marks a second row and may fail. OK is of all that the
 // bodies did, but nothing of an inner one that failed; an error is of a body or
 // of a call that failed, and leaves both rows as they were. Three runs: a
