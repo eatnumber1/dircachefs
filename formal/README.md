@@ -1860,7 +1860,7 @@ A step that depends on an object no directory's trace follows:
   `//formal:late_close_reach_test` (`LateCloseReach.tla`) shows that the
   model has such a start after a clean stop, and
   `AtimeTest.ALateCloseThatMarksTheRowEndsTheCleanShutdown` makes the code
-  take it in every run of `//dcfs:dir_cache_fs_trace_c_test`. A late close
+  take it in every run of `//dcfs:dir_cache_fs_trace_times_test`. A late close
   whose statx fails also takes the flag; the model has no failing statx
   there, and such a trace is refused.
 - a file kept for a dead connection (`TraceDeadOpen`). A start that finds
@@ -2047,7 +2047,8 @@ but the trace does not follow one yet).
 
 ### The traces
 
-- `//dcfs:dir_cache_fs_trace_test` runs `dcfs/dir_cache_fs_test.cc` and
+- `//dcfs:dir_cache_fs_trace_test` runs the DirCacheFS tests
+  (`dcfs/dir_cache_fs_test.cc` and those of `TRACE_GROUP_BINARIES`) and
   validates every test that records (`StartTrace()`): a release and a
   MKDIR during a sync point's syncfs
   (`ReleaseDuringASyncPointKeepsTheDirtyRow`,

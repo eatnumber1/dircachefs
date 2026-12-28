@@ -78,6 +78,6 @@ that start.
 
 The rule is tested on a simulated clock that counts the syncs a
 dirty row drives (`ClockTest.AMutationsRowDrivesNoSyncfsBeforeTheKernelsExpiry`
-and `APeriodOfZeroRunsNoPeriodicSyncPoint` in `dcfs/dir_cache_fs_test.cc`;
-row F1063), and modelled (`formal/durability.tla`'s `NoEarlySyncfs`, which
+and `APeriodOfZeroRunsNoPeriodicSyncPoint` in
+`dcfs/dir_cache_fs_times_test.cc`; row F1063), and modelled (`formal/durability.tla`'s `NoEarlySyncfs`, which
 `known_bugs/durability_sync_before_expiry` violates).

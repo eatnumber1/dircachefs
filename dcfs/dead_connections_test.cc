@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // DeadConnections by itself: when the last has gone, and which files it closes.
-// What becomes of their rows is dir_cache_fs_test.cc's (DeadConnectionTest).
+// What becomes of their rows is dir_cache_fs_restart_test.cc's
+// (DeadConnectionTest).
 #include "dcfs/dead_connections.h"
 
 #include <fcntl.h>

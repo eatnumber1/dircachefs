@@ -186,11 +186,12 @@ dcfs/dir_cache_fs.cc|NoteBestEffort|const_local_value|1
 dcfs/dir_cache_fs.cc|NoteBestEffort|pointer_without_nullability|1
 dcfs/dir_cache_fs.cc|NoteXattrRace|pointer_without_nullability|1
 dcfs/dir_cache_fs.h|<file scope>|optional_ref_argument|1
+dcfs/dir_cache_fs_restart_test.cc|Reread|failure_dropped|4
+dcfs/dir_cache_fs_sync_test.cc|TEST_F|capturing_mutating_lambda|1
 dcfs/dir_cache_fs_test.cc|<file scope>|const_local_value|1
 dcfs/dir_cache_fs_test.cc|<file scope>|cppcoreguidelines-avoid-magic-numbers|3
 dcfs/dir_cache_fs_test.cc|<file scope>|pointer_without_nullability|4
 dcfs/dir_cache_fs_test.cc|AsRootWithout|pointer_without_nullability|1
-dcfs/dir_cache_fs_test.cc|CachedAtime|status_dropped|1
 dcfs/dir_cache_fs_test.cc|ClockNow|const_local_value|1
 dcfs/dir_cache_fs_test.cc|CountProbes|pointer_without_nullability|1
 dcfs/dir_cache_fs_test.cc|Crashes|static_new_state|1
@@ -202,8 +203,6 @@ dcfs/dir_cache_fs_test.cc|Measure|const_local_value|3
 dcfs/dir_cache_fs_test.cc|Measure|readability-function-cognitive-complexity|35
 dcfs/dir_cache_fs_test.cc|Measured|pointer_without_nullability|1
 dcfs/dir_cache_fs_test.cc|MkdirBody|cppcoreguidelines-avoid-magic-numbers|1
-dcfs/dir_cache_fs_test.cc|RemountSource|concurrency-mt-unsafe|1
-dcfs/dir_cache_fs_test.cc|RemountSource|google-runtime-int|1
 dcfs/dir_cache_fs_test.cc|Request|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/dir_cache_fs_test.cc|Run|cppcoreguidelines-avoid-magic-numbers|3
 dcfs/dir_cache_fs_test.cc|Run|readability-function-cognitive-complexity|61
@@ -217,25 +216,27 @@ dcfs/dir_cache_fs_test.cc|TEST_F|status_dropped|1
 dcfs/dir_cache_fs_test.cc|TEST|const_local_value|1
 dcfs/dir_cache_fs_test.cc|TEST|cppcoreguidelines-avoid-magic-numbers|3
 dcfs/dir_cache_fs_test.cc|TEST_F|bugprone-unchecked-optional-access|4
-dcfs/dir_cache_fs_test.cc|TEST_F|capturing_mutating_lambda|8
+dcfs/dir_cache_fs_test.cc|TEST_F|capturing_mutating_lambda|7
 dcfs/dir_cache_fs_test.cc|TEST_F|concurrency-mt-unsafe|1
-dcfs/dir_cache_fs_test.cc|TEST_F|const_local_value|115
-dcfs/dir_cache_fs_test.cc|TEST_F|cppcoreguidelines-avoid-magic-numbers|164
+dcfs/dir_cache_fs_test.cc|TEST_F|const_local_value|92
+dcfs/dir_cache_fs_test.cc|TEST_F|cppcoreguidelines-avoid-magic-numbers|138
 dcfs/dir_cache_fs_test.cc|TEST_F|google-runtime-int|1
-dcfs/dir_cache_fs_test.cc|TEST_F|misc-include-cleaner|1
 dcfs/dir_cache_fs_test.cc|TEST_F|readability-inconsistent-ifelse-braces|35
 dcfs/dir_cache_fs_test.cc|TEST_F|readability-isolate-declaration|3
 dcfs/dir_cache_fs_test.cc|TEST_F|readability-math-missing-parentheses|4
 dcfs/dir_cache_fs_test.cc|TEST_P|const_local_value|1
 dcfs/dir_cache_fs_test.cc|TEST_P|misc-override-with-different-visibility|1
 dcfs/dir_cache_fs_test.cc|TEST_P|readability-isolate-declaration|1
-dcfs/dir_cache_fs_test.cc|TearDown|concurrency-mt-unsafe|1
 dcfs/dir_cache_fs_test.cc|TestBody|misc-override-with-different-visibility|2
 dcfs/dir_cache_fs_test.cc|ThreadGroups|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/dir_cache_fs_test.cc|WarmListingSteps|pointer_without_nullability|1
 dcfs/dir_cache_fs_test.cc|WithinBounds|capturing_mutating_lambda|1
 dcfs/dir_cache_fs_test.cc|WithinBounds|pointer_without_nullability|1
 dcfs/dir_cache_fs_test.cc|WithinBounds|readability-math-missing-parentheses|1
+dcfs/dir_cache_fs_times_test.cc|TEST_F|const_local_value|23
+dcfs/dir_cache_fs_times_test.cc|TEST_F|cppcoreguidelines-avoid-magic-numbers|26
+dcfs/dir_cache_fs_times_test.cc|TEST_F|failure_dropped|2
+dcfs/dir_cache_fs_times_test.cc|TEST_F|status_without_builder|1
 dcfs/file_handle_test.cc|SetUp|concurrency-mt-unsafe|1
 dcfs/fsck.cc|FsckMain|const_local_value|2
 dcfs/fsck.cc|FstabOptions|const_local_value|1
@@ -391,6 +392,15 @@ dcfs/subprocess_test.cc|__wrap_read|pointer_without_nullability|1
 dcfs/subprocess_test.cc|__wrap_send|pointer_without_nullability|1
 dcfs/subprocess_test.cc|signals|pointer_without_nullability|1
 dcfs/syslog_sink.cc|ConnectTo|status_without_builder|1
+dcfs/testonly/atime_fixture.cc|AtimeTest::TearDown|concurrency-mt-unsafe|1
+dcfs/testonly/atime_fixture.cc|AtimeTest::TearDown|failure_dropped|1
+dcfs/testonly/atime_fixture.cc|NeedsIn|failure_dropped|1
+dcfs/testonly/atime_fixture.h|CachedAtime|status_dropped|1
+dcfs/testonly/atime_fixture.h|KeepAHeldFile|status_without_builder|1
+dcfs/testonly/atime_fixture.h|MakeConnection|status_without_builder|1
+dcfs/testonly/atime_fixture.h|RemountSource|concurrency-mt-unsafe|1
+dcfs/testonly/atime_fixture.h|RemountSource|google-runtime-int|1
+dcfs/testonly/atime_fixture.h|StopAndStart|failure_dropped|1
 dcfs/testonly/dir_cache_fs_test_fixture.cc|BackingAtime|status_dropped|1
 dcfs/testonly/dir_cache_fs_test_fixture.cc|DirCacheFSTest::SetUp|char_pointer_string|1
 dcfs/testonly/dir_cache_fs_test_fixture.cc|DirCacheFSTest::SetUp|concurrency-mt-unsafe|1
@@ -953,13 +963,9 @@ dcfs/dir_cache_fs.cc|DirCacheFS::RetiredInMemory|optional_ref_argument|1
 dcfs/dir_cache_fs_test.cc|<file scope>|char_pointer_string|1
 dcfs/dir_cache_fs_test.cc|<file scope>|function_pointer|2
 dcfs/dir_cache_fs_test.cc|MakeTree|char_pointer_string|2
-dcfs/dir_cache_fs_test.cc|RemountSource|char_pointer_string|1
 dcfs/dir_cache_fs_test.cc|Run|char_pointer_string|2
 dcfs/dir_cache_fs_test.cc|TEST_F|char_pointer_string|6
-dcfs/dir_cache_fs_test.cc|TEST_F|status_without_builder|1
 dcfs/dir_cache_fs_test.cc|WithinBounds|char_pointer_string|1
-dcfs/dir_cache_fs_test.cc|KeepAHeldFile|status_without_builder|1
-dcfs/dir_cache_fs_test.cc|MakeConnection|status_without_builder|1
 dcfs/file_handle_test.cc|SetUp|char_pointer_string|1
 dcfs/fsck_test.cc|<file scope>|char_pointer_string|1
 dcfs/fsck_test.cc|TEST|char_pointer_string|3
@@ -1206,15 +1212,11 @@ dcfs/backing_test.cc|TEST|failure_dropped|1
 dcfs/dir_cache_fs.cc|ShortListingOnInterrupt|failure_dropped|1
 dcfs/dir_cache_fs_test.cc|CrashPoint|failure_dropped|1
 dcfs/dir_cache_fs_test.cc|Measure|failure_dropped|1
-dcfs/dir_cache_fs_test.cc|NeedsIn|failure_dropped|1
 dcfs/dir_cache_fs_test.cc|RecoveryDone|failure_dropped|1
-dcfs/dir_cache_fs_test.cc|Reread|failure_dropped|4
 dcfs/dir_cache_fs_test.cc|Run|bugprone-unused-return-value|3
 dcfs/dir_cache_fs_test.cc|Run|failure_dropped|3
 dcfs/dir_cache_fs_test.cc|Serve|failure_dropped|2
-dcfs/dir_cache_fs_test.cc|StopAndStart|failure_dropped|1
-dcfs/dir_cache_fs_test.cc|TEST_F|failure_dropped|10
-dcfs/dir_cache_fs_test.cc|TearDown|failure_dropped|1
+dcfs/dir_cache_fs_test.cc|TEST_F|failure_dropped|8
 dcfs/fsck_test.cc|TestFile|bugprone-unused-return-value|1
 dcfs/fsck_test.cc|TestFile|failure_dropped|1
 dcfs/fsck_test.cc|~StandInPrograms|failure_dropped|1

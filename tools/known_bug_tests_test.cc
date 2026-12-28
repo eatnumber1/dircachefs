@@ -1088,17 +1088,24 @@ TEST(RealTreeTest, ADirCacheFsTestYieldsItsCases) {
       [](const std::string &label) { return Slurp(PathOf(label)); });
   EXPECT_THAT(cases.size(), testing::Gt(kFewestCases));
   EXPECT_THAT(
-      cases, testing::IsSupersetOf(
-                 {"DirCacheFSTest.ALookupAfterAnUnrecordedRelinkKeepsTheNodeid",
-                  "DirCacheFSTest.AReaddirplusAfterAnUnrecordedRelinkHandsOut"
-                  "TheRow",
-                  "DirCacheFSTest.DestroyAfterAnUnrecordedRelinkGivesItsRow"
-                  "Back",
-                  "DirCacheFSTest.ReaddirplusListsWhatWasCompleteWhenChecked",
-                  "AtimeTest.ReadThenStatServesTheBackingsAtimeExactly",
-                  "AtimeTest.OpenThatReadsNothingLeavesTheAtime",
-                  "AtimeTest.GetattrWhileHeldServesTheRead",
-                  "AtimeTest.NoatimeFlagIsRespected"}));
+      cases,
+      testing::IsSupersetOf(
+          {"DirCacheFSTest.ALookupAfterAnUnrecordedRelinkKeepsTheNodeid",
+           "DirCacheFSTest.AReaddirplusAfterAnUnrecordedRelinkHandsOut"
+           "TheRow",
+           "DirCacheFSTest.DestroyAfterAnUnrecordedRelinkGivesItsRow"
+           "Back",
+           "DirCacheFSTest.ReaddirplusListsWhatWasCompleteWhenChecked"}));
+  // Of a fixture that is declared in a header.
+  EXPECT_THAT(dcfs::TestCases("//dcfs:dir_cache_fs_times_test", rules,
+                              [](const std::string &label) {
+                                return Slurp(PathOf(label));
+                              }),
+              testing::IsSupersetOf(
+                  {"AtimeTest.ReadThenStatServesTheBackingsAtimeExactly",
+                   "AtimeTest.OpenThatReadsNothingLeavesTheAtime",
+                   "AtimeTest.GetattrWhileHeldServesTheRead",
+                   "AtimeTest.NoatimeFlagIsRespected"}));
 }
 
 TEST(RealTreeTest, ADirCacheFsTestsFilterLeavesOutTheSweeps) {

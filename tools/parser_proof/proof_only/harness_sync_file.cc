@@ -18,12 +18,13 @@
 // on past each, and ends only if the filesystem has stopped or a statement of
 // the database fails. A row with no inode goes with those found durable.
 
-// Not covered: the syncfs on NFS and what goes after it (dir_cache_fs_test,
-// SyncPointOnNfsTest); that the kernel keeps what fsync(2) promises; a failed
-// write that another request is told of meanwhile, whose mark keeps the row; a
-// change in flight all the while, which is ClearSynced's to see to; stores that
-// no request tells of, through a mapping of a closed file; and that the row of
-// an object that cannot be fsynced (a symlink) is left to its directory's.
+// Not covered: the syncfs on NFS and what goes after it (SyncPointOnNfsTest in
+// dcfs/dir_cache_fs_sync_test.cc); that the kernel keeps what fsync(2)
+// promises; a failed write that another request is told of meanwhile, whose
+// mark keeps the row; a change in flight all the while, which is ClearSynced's
+// to see to; stores that no request tells of, through a mapping of a closed
+// file; and that the row of an object that cannot be fsynced (a symlink) is
+// left to its directory's.
 #include <sys/stat.h>
 
 #include <cstdint>
