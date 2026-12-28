@@ -27,7 +27,7 @@ live in [`docs/plan/phases/`](plan/phases/).
 October. `-Weverything -Werror` is on for all of dcfs's own code (52fb4a70c).
 The nullability, `char *` and magic-number checks are on, with their old
 findings in `tools/style_checks_allow.txt`. `misc-include-cleaner` is on;
-`layering_check` is on for `dcfs/`, `bench/` and most of `tools/` (7.7). Diff
+`layering_check` is on for every package (7.7). Diff
 coverage and a report of duplicate functions exist. The mutation run is
 nightly. 15 guest shell scripts are left. Still true: nothing formats Bazel
 files, shell, Python or Markdown (7.6b), and the fakes are link-time (25.41,
@@ -198,7 +198,7 @@ clang-tidy set). **Step 7.3, `-Weverything`, has not landed.** So:
 | Warnings disabled with a stated reason | 1 (`-Wno-sign-compare`, "goes away with phase 7.3") |
 | `-Weverything` | not enabled; step 7.3 (parked, `docs/plan/README.md` Queue item 6) |
 | `-Wnullability-completeness`, `-Wnullable-to-nonnull-conversion` as errors | not enabled; step 25.16 |
-| `layering_check` (a target includes only headers of its direct deps) | enabled for each package whose `package()` has the feature: `dcfs/`, `dcfs/testonly/`, `bench/`, `examples/loopback/` and most of `tools/`. Not for `test/qemu/` and a few packages of `tools/`. It reads the `.cc` files, and not the headers of a library that has only headers |
+| `layering_check` (a target includes only headers of its direct deps) | on for every package, by `REPO.bazel`. A planted copy of a source, which only a proof reads, turns it off. It reads the `.cc` files, and not the headers of a library that has only headers |
 
 A reader should therefore not infer from the guide that an exhaustive
 warning set protects the code. What does the work in its place is the
@@ -834,7 +834,6 @@ spare-disk trial and the quota reset (`docs/plan/README.md`, Queue item 6).
 | `-Weverything` is not on | one extra warning beyond defaults | 7.3 | parked (Queue item 6) |
 | clang-tidy backlog | 558 findings / 330 keys (210 in dcfs production code) | 25.23, 25.25 (function-shape sweep), 25.20 (candidates sweep), ordinary edits ("the backlog shrinks as code is touched for other reasons, not as a campaign") | 25.23 done; 25.25, 25.20 parked |
 | Report-only findings | 455 nullability, 23 dropped statuses, 18 uninitialized | 25.16 (nullability on every pointer). The 23 dropped-status sites (matcher added by 25.33) have no step of their own that was found | 25.16 parked |
-| `layering_check` off in `test/qemu/` and a few packages of `tools/` | nothing stops a target there using a header of a transitive dep | 7.7 | `dcfs/` done 2026-12-28; no step for the rest |
 | Shell, Python, Markdown not formatted by a gate | 18,622 lines of shell under `test/`; 17,035 lines of Python (section 15) | 7.7 (parked); shfmt and shellcheck were dropped from 7.6b | not started |
 | Guest shell not yet converted to C++ | 124 scripts on the allowlist | 25.34 (rule and first port, merged), the shell ports (M2), 26.18 (e2e oracles in C++; parked) | ongoing |
 | Bare sleeps in guest scripts | 50 sleeps in 26 files | 6.5 scrub | allowlist shrinking |
@@ -1035,8 +1034,6 @@ Mechanisms described in the present tense for checks that do not exist
   member pointers, `char_pointer_string`, and the `repo_shape` refusal of
   `ABSL_FLAG` / `absl::GetFlag` outside main files (steps 25.20 and 25.24,
   parked).
-- `docs/style.md` 1.1: `layering_check` in `test/qemu/` and a few packages of
-  `tools/`; it is on in the others (7.7).
 - Sections 4, 5 and 7 of the guide: shfmt, shellcheck, Python and Markdown
   formatting are conventions only.
 
@@ -1085,7 +1082,7 @@ mechanism is planned (the step is named). A rule with a backlog is still E.
 | 16 | Happy path unindented | `happy_path_nested` matcher (heuristic) | E (1 backlog) |
 | 17 | Sized-once buffers are `absl::FixedArray` | repo_shape rule 8 | E (1 entry) |
 | 18 | Nullability on every pointer | `pointer_without_nullability` matcher | R, P (25.16) |
-| 19 | Include what you use | `misc-include-cleaner` | E (71 backlog); `layering_check` E in `dcfs/`, `bench/` and most of `tools/` (7.7) |
+| 19 | Include what you use | `misc-include-cleaner` | E (71 backlog); `layering_check` E (7.7) |
 | 20 | No intentional crashes in production | `check_in_production` matcher, banned symbols | E |
 | 21 | No timers in the daemon | banned symbols | E |
 | 22 | No sleeps in guest scripts | repo_shape rule 3 | E (50 allowlisted) |

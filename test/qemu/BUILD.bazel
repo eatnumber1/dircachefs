@@ -266,6 +266,8 @@ cc_library(
     hdrs = ["guest/sync_point_counts.h"],
     deps = [
         "@absl//absl/container:flat_hash_set",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@bedrock//bedrock:status",
@@ -281,12 +283,15 @@ qemu_cc_test(
     deps = [
         ":sync_point_counts",
         "@absl//absl/cleanup",
+        "@absl//absl/status",
         "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@bedrock//bedrock:backing_syscalls",
         "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock/testonly:files",
         "@bedrock//test/qemu:guest",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -322,16 +327,19 @@ qemu_cc_test(
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
         "@absl//absl/time",
         "@bedrock//bedrock:backing_syscalls",
         "@bedrock//bedrock:status",
+        "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "@bedrock//bedrock/testonly:files",
         "@bedrock//bedrock/testonly:process",
         "@bedrock//test/qemu:flight_reader",
         "@bedrock//test/qemu:tracefs",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -386,6 +394,7 @@ qemu_cc_test(
         "@bedrock//bedrock/testonly:files",
         "@bedrock//bedrock/testonly:process",
         "@bedrock//test/qemu:aligned_buffer",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -427,6 +436,7 @@ qemu_cc_test(
         "@absl//absl/strings",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "@bedrock//bedrock/testonly:files",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -467,6 +477,7 @@ cc_test(
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -484,6 +495,7 @@ cc_library(
         "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
         "@bedrock//bedrock:backing_syscalls",
         "@bedrock//bedrock:status",
         "@bedrock//bedrock:syscalls",
@@ -543,6 +555,7 @@ cc_library(
         "@absl//absl/strings",
         "@bedrock//bedrock:backing_syscalls",
         "@bedrock//bedrock:status",
+        "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock/testonly:files",
         "@bedrock//test/qemu:kernel_release",
         "@bedrock//test/qemu:tracefs",
@@ -560,6 +573,7 @@ cc_library(
         "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
         "@bedrock//bedrock:backing_syscalls",
         "@bedrock//bedrock:status",
         "@bedrock//bedrock:syscalls",
@@ -603,6 +617,8 @@ cc_library(
             ":spinup_actions",
             ":spinup_disk",
             ":spinup_ratchet_judge",
+            "@absl//absl/functional:function_ref",
+            "@absl//absl/log",
             "@absl//absl/status",
             "@absl//absl/status:status_macros",
             "@absl//absl/status:status_matchers",
@@ -704,6 +720,8 @@ cc_library(
             ":spinup_actions",
             ":spinup_disk",
             ":spinup_ratchet_judge",
+            "@absl//absl/functional:function_ref",
+            "@absl//absl/log",
             "@absl//absl/status",
             "@absl//absl/status:status_macros",
             "@absl//absl/status:status_matchers",
@@ -800,6 +818,7 @@ cc_test(
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -827,6 +846,7 @@ qemu_cc_test(
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "@bedrock//bedrock/testonly:process",
         "@bedrock//test/qemu:guest",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -844,6 +864,7 @@ cc_library(
         "@absl//absl/strings",
         "@bedrock//bedrock:backing_syscalls",
         "@bedrock//bedrock:status",
+        "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock/testonly:files",
     ],
 )
@@ -859,6 +880,7 @@ cc_test(
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@bedrock//bedrock:status",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -1032,10 +1054,12 @@ POWER_CUT_DEPS = [
             "@bedrock//bedrock:backing_syscalls",
             "@bedrock//bedrock:status",
             "@bedrock//bedrock:subprocess",
+            "@bedrock//bedrock:syscalls",
             "@bedrock//bedrock/testonly:assert_ok_and_assign",
             "@bedrock//bedrock/testonly:files",
             "@bedrock//bedrock/testonly:process",
             "@bedrock//test/qemu:guest",
+            "@googletest//:gtest",
             "@googletest//:gtest_main",
         ],
     )
@@ -1063,6 +1087,7 @@ cc_library(
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@bedrock//bedrock:backing_syscalls",
+        "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock/testonly:files",
     ],
 )
@@ -1118,6 +1143,7 @@ cc_library(
         "@bedrock//test/qemu:disk_history",
         "@bedrock//test/qemu:guest",
         "@bedrock//test/qemu:tracefs",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 ) for fstype in SUPPORTED_FILESYSTEMS]
@@ -1153,8 +1179,10 @@ cc_library(
             "@absl//absl/strings",
             "@bedrock//bedrock:backing_syscalls",
             "@bedrock//bedrock:status",
+            "@bedrock//bedrock:syscalls",
             "@bedrock//bedrock/testonly:assert_ok_and_assign",
             "@bedrock//test/qemu:guest",
+            "@googletest//:gtest",
             "@googletest//:gtest_main",
         ],
     )
@@ -1205,6 +1233,7 @@ cc_library(
             "@bedrock//bedrock/testonly:assert_ok_and_assign",
             "@bedrock//bedrock/testonly:files",
             "@bedrock//test/qemu:guest",
+            "@googletest//:gtest",
             "@googletest//:gtest_main",
         ],
     )
@@ -1258,6 +1287,7 @@ cc_library(
             "@bedrock//bedrock/testonly:assert_ok_and_assign",
             "@bedrock//bedrock/testonly:files",
             "@bedrock//test/qemu:guest",
+            "@googletest//:gtest",
             "@googletest//:gtest_main",
         ],
     )
@@ -1312,6 +1342,7 @@ cc_library(
             "@bedrock//bedrock/testonly:process",
             "@bedrock//test/qemu:guest",
             "@bedrock//test/qemu:kernel_log",
+            "@googletest//:gtest",
             "@googletest//:gtest_main",
         ],
     )
@@ -1492,6 +1523,7 @@ qemu_cc_test(
         "@absl//absl/strings",
         "@bedrock//bedrock:backing_syscalls",
         "@bedrock//bedrock:status",
+        "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "@bedrock//bedrock/testonly:files",
         "@bedrock//test/qemu:guest",
@@ -1683,6 +1715,7 @@ cc_library(
         "@absl//absl/algorithm:container",
         "@absl//absl/base:core_headers",
         "@absl//absl/base:no_destructor",
+        "@absl//absl/base:nullability",
         "@absl//absl/cleanup",
         "@absl//absl/container:fixed_array",
         "@absl//absl/status",
@@ -1806,6 +1839,7 @@ cc_library(
         "@bedrock//bedrock/testonly:process",
         "@bedrock//test/qemu:coarse_clock",
         "@bedrock//test/qemu:guest",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 ) for fstype in SUPPORTED_FILESYSTEMS]
@@ -1870,6 +1904,7 @@ cc_library(
         "@absl//absl/strings",
         "@bedrock//bedrock:backing_syscalls",
         "@bedrock//bedrock:status",
+        "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "@bedrock//test/qemu:guest",
         "@googletest//:gtest",
@@ -2100,6 +2135,7 @@ cc_library(
         "@absl//absl/status:status_macros",
         "@absl//absl/strings",
         "@bedrock//bedrock:backing_syscalls",
+        "@bedrock//bedrock:syscalls",
         "@bedrock//test/qemu:guest",
     ],
 )
@@ -2198,6 +2234,7 @@ kernel_facts_test(
         "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "@bedrock//test/qemu:guest",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -2248,6 +2285,7 @@ cc_library(
         "@absl//absl/strings",
         "@bedrock//bedrock:backing_syscalls",
         "@bedrock//bedrock:status",
+        "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "@bedrock//test/qemu:guest",
         "@googletest//:gtest",
@@ -2292,6 +2330,7 @@ cc_library(
         "@absl//absl/strings:str_format",
         "@bedrock//bedrock:backing_syscalls",
         "@bedrock//bedrock:dirents",
+        "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "@bedrock//test/qemu:guest",
         "@googletest//:gtest",
@@ -2440,6 +2479,7 @@ kernel_facts_test(
         "@bedrock//bedrock/testonly:files",
         "@bedrock//test/qemu:guest",
         "@bedrock//test/qemu:kernel_release",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -2467,6 +2507,7 @@ kernel_facts_test(
         "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "@bedrock//test/qemu:guest",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -2496,6 +2537,7 @@ kernel_facts_test(
         "@bedrock//bedrock/testonly:files",
         "@bedrock//test/qemu:guest",
         "@bedrock//test/qemu:kernel_release",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -2522,6 +2564,7 @@ qemu_cc_test(
         "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "@bedrock//test/qemu:guest",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -2541,6 +2584,7 @@ qemu_cc_test(
     deps = [
         ":fsync_facts",
         "@absl//absl/status",
+        "@absl//absl/status:status_macros",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
@@ -2548,6 +2592,7 @@ qemu_cc_test(
         "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "@bedrock//test/qemu:guest",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 ) for fstype in SUPPORTED_FILESYSTEMS]
@@ -2690,6 +2735,7 @@ qemu_cc_test(
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "@bedrock//bedrock/testonly:process",
         "@bedrock//test/qemu:guest",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 ) for name, disks in [
@@ -2731,6 +2777,7 @@ qemu_cc_test(
         "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "@bedrock//test/qemu:guest",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -2770,6 +2817,7 @@ qemu_cc_test(
         "@bedrock//bedrock:status",
         "@bedrock//bedrock:syscalls",
         "@bedrock//test/qemu:guest",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -2806,6 +2854,7 @@ qemu_cc_test(
         "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "@bedrock//test/qemu:guest",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 ) for fstype in SUPPORTED_FILESYSTEMS]
@@ -2837,6 +2886,7 @@ kernel_facts_test(
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "@bedrock//bedrock/testonly:files",
         "@bedrock//test/qemu:guest",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -2866,6 +2916,7 @@ kernel_facts_test(
         "@bedrock//bedrock/testonly:process",
         "@bedrock//test/qemu:guest",
         "@bedrock//test/qemu:kernel_release",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -2897,6 +2948,7 @@ kernel_facts_test(
         "@bedrock//bedrock/testonly:files",
         "@bedrock//test/qemu:guest",
         "@fusewire//fusewire:linux_uapi_fuse",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -3164,6 +3216,7 @@ qemu_cc_test(
         ":daemon_costs",
         ":dcfs_mount",
         ":deployment_checks",
+        "@absl//absl/algorithm:container",
         "@absl//absl/container:flat_hash_set",
         "@absl//absl/hash",
         "@absl//absl/status",
@@ -3172,7 +3225,9 @@ qemu_cc_test(
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@bedrock//bedrock:backing_syscalls",
+        "@bedrock//bedrock:status",
         "@bedrock//bedrock:subprocess",
+        "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "@bedrock//bedrock/testonly:files",
         "@bedrock//bedrock/testonly:process",
@@ -3291,6 +3346,7 @@ kernel_facts_test(
         "@absl//absl/strings",
         "@bedrock//bedrock:backing_syscalls",
         "@bedrock//bedrock:status",
+        "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "@bedrock//bedrock/testonly:files",
         "@bedrock//test/qemu:guest",
@@ -3314,6 +3370,7 @@ qemu_cc_test(
     deps = [
         ":daemon_costs",
         ":dcfs_mount",
+        "@absl//absl/base:no_destructor",
         "@absl//absl/functional:function_ref",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
@@ -3321,6 +3378,7 @@ qemu_cc_test(
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@bedrock//bedrock:backing_syscalls",
+        "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "@bedrock//bedrock/testonly:files",
         "@bedrock//bedrock/testonly:process",
@@ -3362,10 +3420,12 @@ kernel_facts_test(
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@bedrock//bedrock:backing_syscalls",
+        "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "@bedrock//bedrock/testonly:files",
         "@bedrock//bedrock/testonly:process",
         "@bedrock//test/qemu:guest",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -3391,6 +3451,7 @@ kernel_facts_test(
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "@bedrock//bedrock/testonly:files",
         "@bedrock//test/qemu:guest",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -3418,6 +3479,7 @@ kernel_facts_test(
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "@bedrock//bedrock/testonly:files",
         "@bedrock//test/qemu:guest",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -3455,6 +3517,7 @@ kernel_facts_test(
         "@bedrock//bedrock/testonly:files",
         "@bedrock//bedrock/testonly:syscalls_extra",
         "@bedrock//test/qemu:guest",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -3494,6 +3557,7 @@ kernel_facts_test(
         "@bedrock//bedrock/testonly:files",
         "@bedrock//bedrock/testonly:process",
         "@bedrock//test/qemu:guest",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -3522,9 +3586,11 @@ qemu_cc_test(
         "@absl//absl/strings",
         "@bedrock//bedrock:backing_syscalls",
         "@bedrock//bedrock:status",
+        "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock/testonly:files",
         "@bedrock//bedrock/testonly:process",
         "@bedrock//test/qemu:guest",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -3554,6 +3620,7 @@ kernel_facts_test(
         "@bedrock//bedrock/testonly:process",
         "@bedrock//test/qemu:guest",
         "@bedrock//test/qemu:kernel_release",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -3591,6 +3658,7 @@ kernel_facts_test(
         "@bedrock//bedrock/testonly:syscalls_extra",
         "@bedrock//test/qemu:guest",
         "@fusewire//fusewire/testonly:fuse_read_buffer",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -3611,6 +3679,7 @@ kernel_facts_test(
         "@bedrock//bedrock:status",
         "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -3632,6 +3701,7 @@ kernel_facts_test(
         "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock:syscalls_process",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -3671,6 +3741,7 @@ kernel_facts_test(
         "@fusewire//fusewire:fuse_wire",
         "@fusewire//fusewire:linux_uapi_fuse",
         "@fusewire//fusewire/testonly:raw_fuse",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -3703,6 +3774,7 @@ kernel_facts_test(
         "@fusewire//fusewire:fuse_wire",
         "@fusewire//fusewire:linux_uapi_fuse",
         "@fusewire//fusewire/testonly:raw_fuse",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -3727,6 +3799,7 @@ kernel_facts_test(
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
         "@bedrock//bedrock:backing_syscalls",
         "@bedrock//bedrock:span_of",
         "@bedrock//bedrock:status",
@@ -3735,6 +3808,7 @@ kernel_facts_test(
         "@bedrock//bedrock/testonly:files",
         "@bedrock//test/qemu:guest",
         "@fusewire//fusewire/testonly:raw_fuse",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -4009,6 +4083,7 @@ qemu_cc_test(
         "@bedrock//bedrock/testonly:process",
         "@bedrock//test/qemu:guest",
         "@bedrock//test/qemu:syslog_receiver",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -4057,6 +4132,7 @@ cc_binary(
         "//dcfs:sqlite",
         "@absl//absl/algorithm:container",
         "@absl//absl/base:no_destructor",
+        "@absl//absl/base:nullability",
         "@absl//absl/functional:function_ref",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
@@ -4357,6 +4433,7 @@ pynfs_guest_tests(
     deps = [
         ":pynfs_rpc_timeout_probes",
         "@absl//absl/status:status_matchers",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 ) for name in [
@@ -4417,6 +4494,7 @@ cc_test(
         "@absl//absl/container:btree",
         "@absl//absl/strings",
         "@bedrock//test/qemu:test_environment_value",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -4474,6 +4552,7 @@ qemu_cc_test(
         ":nfs_server",
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -4503,6 +4582,7 @@ CTHON04_MODULES = {
 }
 
 CTHON04_TEST_DEPS = [
+    "@googletest//:gtest",
     ":error_lines",
     ":dcfs_mount",
     "@bedrock//test/qemu:guest",
@@ -4844,6 +4924,7 @@ cc_library(
         "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "@bedrock//test/qemu:guest",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 ) for suffix, fstype, journal, fs_tags in fs_variants(
@@ -4967,6 +5048,7 @@ qemu_cc_test(
         "//dcfs:context",
         "//dcfs:dcfs_ioctl",
         "//dcfs:dcfs_ioctl_request",
+        "//dcfs:protocol_events",
         "//dcfs:sqlite",
         "//dcfs/testonly:in_process_mount",
     ],
@@ -5060,9 +5142,12 @@ cc_library(
         "//dcfs:clone_source",
         "//dcfs:nfs4_acl",
         "//dcfs:nfs_client",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:core_headers",
         "@absl//absl/base:no_destructor",
         "@absl//absl/container:btree",
         "@absl//absl/functional:any_invocable",
+        "@absl//absl/strings:str_format",
         "@absl//absl/synchronization",
         "@bedrock//bedrock:dirents",
         "@bedrock//bedrock:proc_file",
@@ -5464,6 +5549,7 @@ qemu_cc_test(
         "@bedrock//bedrock:subprocess",
         "@bedrock//bedrock/testonly:files",
         "@bedrock//test/qemu:guest",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -5487,6 +5573,7 @@ cc_library(
         "@bedrock//bedrock:escape",
         "@bedrock//bedrock:status",
         "@bedrock//bedrock:subprocess",
+        "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock/testonly:files",
         "@re2",
     ],
@@ -5730,6 +5817,7 @@ qemu_cc_test(
     deps = [
         ":kernel_bug",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -5761,6 +5849,7 @@ qemu_cc_test(
     deps = [
         ":kernel_bug",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -5790,6 +5879,7 @@ qemu_cc_test(
         "@bedrock//bedrock/testonly:files",
         "@bedrock//bedrock/testonly:syscalls_extra",
         "@bedrock//test/qemu:guest",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -5808,6 +5898,7 @@ qemu_cc_test(
     deps = [
         ":forget_harness",
         "//dcfs:context",
+        "//dcfs:protocol_events",
         "//dcfs:sqlite",
         "//dcfs/testonly:forget_list",
         "//dcfs/testonly:in_process_mount",
@@ -5820,10 +5911,12 @@ qemu_cc_test(
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@bedrock//bedrock:backing_syscalls",
+        "@bedrock//bedrock:status",
         "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "@bedrock//bedrock/testonly:files",
         "@bedrock//test/qemu:guest",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -5844,6 +5937,7 @@ qemu_cc_test(
     deps = [
         ":forget_harness",
         "//dcfs:context",
+        "//dcfs:protocol_events",
         "//dcfs:sqlite",
         "//dcfs/testonly:forget_list",
         "//dcfs/testonly:in_process_mount",
@@ -5856,10 +5950,12 @@ qemu_cc_test(
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@bedrock//bedrock:backing_syscalls",
+        "@bedrock//bedrock:status",
         "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "@bedrock//bedrock/testonly:files",
         "@bedrock//test/qemu:guest",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -5902,6 +5998,7 @@ qemu_cc_test(
         "@bedrock//bedrock/testonly:files",
         "@bedrock//test/qemu:coarse_clock",
         "@bedrock//test/qemu:guest",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 ) for fstype in SUPPORTED_FILESYSTEMS]
@@ -5944,6 +6041,7 @@ qemu_cc_test(
         "@bedrock//bedrock/testonly:files",
         "@bedrock//bedrock/testonly:process",
         "@bedrock//test/qemu:guest",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 ) for fstype in SUPPORTED_FILESYSTEMS]
@@ -5965,6 +6063,7 @@ qemu_cc_test(
         ":forget_harness",
         ":wipe_world",
         "//dcfs:context",
+        "//dcfs:protocol_events",
         "//dcfs:sqlite",
         "//dcfs/testonly:forget_list",
         "//dcfs/testonly:in_process_mount",
@@ -5982,6 +6081,7 @@ qemu_cc_test(
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "@bedrock//bedrock/testonly:files",
         "@bedrock//test/qemu:guest",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -6014,6 +6114,7 @@ qemu_cc_test(
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "@bedrock//bedrock/testonly:files",
         "@bedrock//test/qemu:guest",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 ) for fstype in SUPPORTED_FILESYSTEMS]
@@ -6048,10 +6149,12 @@ qemu_cc_test(
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
         "@bedrock//bedrock:backing_syscalls",
+        "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "@bedrock//bedrock/testonly:files",
         "@bedrock//bedrock/testonly:process",
         "@bedrock//test/qemu:guest",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -6085,6 +6188,7 @@ qemu_cc_test(
         "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "@bedrock//test/qemu:guest",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -6116,6 +6220,7 @@ qemu_cc_test(
         "@bedrock//bedrock/testonly:process",
         "@bedrock//test/qemu:coarse_clock",
         "@bedrock//test/qemu:guest",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -6208,9 +6313,11 @@ qemu_cc_test(
         "@bedrock//bedrock:backing_syscalls",
         "@bedrock//bedrock:span_of",
         "@bedrock//bedrock:status",
+        "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "@bedrock//bedrock/testonly:files",
         "@bedrock//test/qemu:guest",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -6248,6 +6355,7 @@ qemu_cc_test(
         "@bedrock//test/qemu:coarse_clock",
         "@bedrock//test/qemu:guest",
         "@bedrock//test/qemu:kernel_release",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -6523,6 +6631,7 @@ qemu_cc_test(
         "@absl//absl/strings",
         "@bedrock//bedrock:backing_syscalls",
         "@bedrock//bedrock:status",
+        "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "@bedrock//bedrock/testonly:files",
         "@bedrock//test/qemu:guest",
@@ -6644,6 +6753,7 @@ cc_test(
         "//tools:script_test",
         "@absl//absl/strings",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -6700,6 +6810,7 @@ cc_test(
         "@bedrock//bedrock/testonly:files",
         "@bedrock//weakens:command_runner",
         "@bedrock//weakens:process_runner",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 ) for name, image, host, default_debug in [
@@ -6766,6 +6877,7 @@ qemu_cc_test(
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "@bedrock//bedrock/testonly:process",
         "@bedrock//test/qemu:guest",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -6821,6 +6933,7 @@ qemu_cc_test(
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "@bedrock//bedrock/testonly:process",
         "@bedrock//test/qemu:guest",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -6978,6 +7091,7 @@ TRACE_DAEMON_FAULTS = {
             "@bedrock//bedrock/testonly:assert_ok_and_assign",
             "@bedrock//bedrock/testonly:process",
             "@bedrock//test/qemu:guest",
+            "@googletest//:gtest",
             "@googletest//:gtest_main",
         ],
     )
@@ -7325,6 +7439,7 @@ cc_library(
     hdrs = ["judge_summary.h"],
     visibility = ["//visibility:private"],
     deps = [
+        "@absl//absl/algorithm:container",
         "@absl//absl/container:btree",
         "@absl//absl/strings",
     ],
@@ -7339,6 +7454,7 @@ cc_test(
     deps = [
         ":judge_summary",
         "@absl//absl/strings",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -7373,6 +7489,7 @@ cc_test(
         "@absl//absl/status:status_matchers",
         "@absl//absl/strings",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -7408,6 +7525,7 @@ cc_test(
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -7437,6 +7555,7 @@ cc_test(
         "@bedrock//bedrock/testonly:files",
         "@bedrock//test/qemu:busybox_shell",
         "@bedrock//test/qemu:test_environment_value",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -7463,6 +7582,7 @@ cc_test(
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "@bedrock//bedrock/testonly:files",
         "@bedrock//test/qemu:test_environment_value",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
         "@re2",
     ],
@@ -7492,6 +7612,7 @@ cc_test(
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":daemon_calls",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -7636,6 +7757,7 @@ cc_test(
         "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "@bedrock//test/qemu:profile_export",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -7883,6 +8005,7 @@ cc_library(
         "//dcfs:mount_dcfs",
         "//dcfs:mounts_below",
         "@absl//absl/status",
+        "@absl//absl/status:status_builder",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@bedrock//bedrock:mountinfo",
@@ -7914,6 +8037,7 @@ cc_test(
     deps = [
         ":xfstests_mount_commands",
         "@absl//absl/strings",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -8003,6 +8127,7 @@ cc_library(
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
+        "@absl//absl/types:span",
         "@bedrock//bedrock:backing_syscalls",
         "@bedrock//bedrock:status",
         "@bedrock//bedrock:subprocess",
@@ -8020,6 +8145,7 @@ cc_test(
         ":xfstests_lists_lib",
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -8112,6 +8238,7 @@ cc_test(
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@bedrock//bedrock:status",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -8178,6 +8305,7 @@ qemu_cc_test(
         "@bedrock//bedrock/testonly:process",
         "@bedrock//test/qemu:guest",
         "@bedrock//test/qemu:rootfs_image",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -8193,6 +8321,7 @@ cc_test(
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
         "@bedrock//bedrock:status",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -8720,6 +8849,7 @@ cc_test(
         "@bedrock//bedrock/testonly:files",
         "@bedrock//test/qemu:environment",
         "@bedrock//test/qemu:test_environment_value",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -8806,6 +8936,7 @@ cc_test(
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "@bedrock//bedrock/testonly:files",
         "@bedrock//test/qemu:test_environment_value",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -8842,6 +8973,7 @@ cc_test(
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "@bedrock//bedrock/testonly:files",
         "@bedrock//test/qemu:test_environment_value",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -8892,6 +9024,7 @@ cc_test(
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "@bedrock//bedrock/testonly:files",
         "@bedrock//test/qemu:test_environment_value",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -9024,6 +9157,7 @@ cc_library(
         "@absl//absl/strings",
         "@bedrock//bedrock:backing_syscalls",
         "@bedrock//bedrock:status",
+        "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock:syscalls_process",
         "@bedrock//bedrock/testonly:files",
         "@bedrock//test/qemu:guest",
@@ -9173,6 +9307,7 @@ qemu_cc_test(
         "@bedrock//bedrock:ret_check",
         "@bedrock//bedrock:status",
         "@bedrock//bedrock:subprocess",
+        "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "@bedrock//bedrock/testonly:files",
         "@bedrock//test/qemu:guest",
@@ -9332,12 +9467,14 @@ qemu_cc_test(
     dcfs = True,
     disks = [("vdb", "ext4", "64M")],
     deps = [
+        ":daemon_mount",
         ":dcfs_mount",
         "@absl//absl/algorithm:container",
         "@absl//absl/base:log_severity",
         "@absl//absl/cleanup",
         "@absl//absl/log:scoped_mock_log",
         "@absl//absl/status",
+        "@absl//absl/status:status_macros",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
@@ -9353,6 +9490,7 @@ qemu_cc_test(
         "@bedrock//bedrock/testonly:process",
         "@bedrock//test/qemu:guest",
         "@fusewire//fusewire/testonly:fuse_read_buffer",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -9423,6 +9561,7 @@ cc_test(
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "@bedrock//bedrock/testonly:files",
         "@bedrock//test/qemu:test_environment_value",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -9446,6 +9585,7 @@ qemu_cc_test(
         "@absl//absl/strings:str_format",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "@bedrock//test/qemu:guest",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -9521,6 +9661,7 @@ cc_test(
         "@absl//absl/strings:str_format",
         "@bedrock//test/qemu:environment",
         "@bedrock//test/qemu:environment_of_this_process",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -9552,6 +9693,7 @@ cc_test(
         "@absl//absl/base:no_destructor",
         "@absl//absl/container:flat_hash_set",
         "@absl//absl/strings",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -9607,6 +9749,7 @@ qemu_cc_test(
         "@bedrock//bedrock/testonly:syscalls_extra",
         "@bedrock//test/qemu:coarse_clock",
         "@bedrock//test/qemu:guest",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -9652,6 +9795,7 @@ qemu_cc_test(
             "@bedrock//bedrock/testonly:files",
             "@bedrock//test/qemu:coarse_clock",
             "@bedrock//test/qemu:guest",
+            "@googletest//:gtest",
             "@googletest//:gtest_main",
         ],
     )
@@ -9682,6 +9826,7 @@ qemu_cc_test(
             "@bedrock//bedrock/testonly:assert_ok_and_assign",
             "@bedrock//bedrock/testonly:files",
             "@bedrock//test/qemu:guest",
+            "@googletest//:gtest",
             "@googletest//:gtest_main",
         ],
     )
@@ -9740,6 +9885,7 @@ qemu_cc_test(
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "@bedrock//bedrock/testonly:files",
         "@bedrock//test/qemu:guest",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -9778,6 +9924,7 @@ qemu_cc_test(
         "@bedrock//bedrock:syscalls_process",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "@bedrock//test/qemu:guest",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -9838,6 +9985,7 @@ qemu_cc_test(
             "@bedrock//bedrock/testonly:files",
             "@bedrock//test/qemu:guest",
             "@bedrock//test/qemu:kernel_release",
+            "@googletest//:gtest",
             "@googletest//:gtest_main",
         ],
     )
@@ -9926,6 +10074,7 @@ cc_library(
             "@bedrock//bedrock/testonly:files",
             "@bedrock//bedrock/testonly:process",
             "@bedrock//test/qemu:guest",
+            "@googletest//:gtest",
             "@googletest//:gtest_main",
         ],
     )
@@ -9973,11 +10122,13 @@ cc_library(
             "@bedrock//bedrock:proc_file",
             "@bedrock//bedrock:status",
             "@bedrock//bedrock:syscalls",
+            "@bedrock//bedrock:syscalls_process",
             "@bedrock//bedrock/testonly:assert_ok_and_assign",
             "@bedrock//bedrock/testonly:files",
             "@bedrock//bedrock/testonly:process",
             "@bedrock//test/qemu:guest",
             "@bedrock//test/qemu:kernel_release",
+            "@googletest//:gtest",
             "@googletest//:gtest_main",
         ],
     )
@@ -10024,6 +10175,7 @@ cc_library(
             "@bedrock//bedrock/testonly:files",
             "@bedrock//bedrock/testonly:process",
             "@bedrock//test/qemu:guest",
+            "@googletest//:gtest",
             "@googletest//:gtest_main",
         ],
     )
@@ -10077,6 +10229,7 @@ qemu_cc_test(
         "@bedrock//bedrock/testonly:files",
         "@bedrock//bedrock/testonly:process",
         "@bedrock//test/qemu:guest",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -10100,6 +10253,7 @@ qemu_cc_test(
         "//dcfs:file_handle",
         "@absl//absl/base:nullability",
         "@absl//absl/status",
+        "@absl//absl/status:status_macros",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
@@ -10109,6 +10263,7 @@ qemu_cc_test(
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "@bedrock//bedrock/testonly:files",
         "@bedrock//test/qemu:guest",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 ) for fstype in SUPPORTED_FILESYSTEMS]
@@ -10144,6 +10299,7 @@ cc_library(
         ":exported_handle",
         "@absl//absl/cleanup",
         "@absl//absl/status",
+        "@absl//absl/status:status_macros",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
@@ -10153,6 +10309,7 @@ cc_library(
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "@bedrock//bedrock/testonly:files",
         "@bedrock//test/qemu:guest",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 ) for fstype in SUPPORTED_FILESYSTEMS]
@@ -10181,6 +10338,7 @@ kernel_facts_test(
         "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "@bedrock//test/qemu:guest",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -10208,7 +10366,9 @@ kernel_facts_test(
         "@absl//absl/strings",
         "@bedrock//bedrock:backing_syscalls",
         "@bedrock//bedrock:status",
+        "@bedrock//bedrock:syscalls",
         "@bedrock//test/qemu:guest",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -10245,6 +10405,7 @@ kernel_facts_test(
         "@bedrock//bedrock/testonly:files",
         "@bedrock//bedrock/testonly:process",
         "@bedrock//test/qemu:guest",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
         "@xfsprogs//:xfs_fs_header",
     ],
@@ -10308,6 +10469,7 @@ kernel_facts_test(
         "@bedrock//bedrock/testonly:process",
         "@bedrock//bedrock/testonly:syscalls_extra",
         "@bedrock//test/qemu:guest",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -10332,8 +10494,10 @@ kernel_facts_test(
         "@absl//absl/status:status_matchers",
         "@absl//absl/strings",
         "@bedrock//bedrock:backing_syscalls",
+        "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "@bedrock//test/qemu:guest",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -10375,6 +10539,7 @@ kernel_facts_test(
     deps = [
         ":shown_xattrs",
         "@absl//absl/status",
+        "@absl//absl/status:status_macros",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
@@ -10384,6 +10549,7 @@ kernel_facts_test(
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "@bedrock//test/qemu:guest",
         "@bedrock//test/qemu:posix_acl",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -10409,6 +10575,7 @@ qemu_cc_test(
         "@bedrock//bedrock/testonly:files",
         "@bedrock//test/qemu:guest",
         "@bedrock//test/qemu:posix_acl",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -10429,6 +10596,7 @@ kernel_facts_test(
         "@bedrock//bedrock:backing_syscalls",
         "@bedrock//bedrock:syscalls",
         "@bedrock//test/qemu:guest",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -10449,10 +10617,12 @@ qemu_cc_test(
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@bedrock//bedrock:backing_syscalls",
+        "@bedrock//bedrock:span_of",
         "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "@bedrock//bedrock/testonly:files",
         "@bedrock//test/qemu:guest",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -10479,6 +10649,7 @@ kernel_facts_test(
         "@bedrock//bedrock:syscalls",
         "@bedrock//test/qemu:coarse_clock",
         "@bedrock//test/qemu:guest",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -10519,6 +10690,7 @@ qemu_cc_test(
         "@bedrock//bedrock/testonly:files",
         "@bedrock//bedrock/testonly:process",
         "@bedrock//test/qemu:guest",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -10562,6 +10734,7 @@ qemu_cc_test(
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "@bedrock//bedrock/testonly:files",
         "@bedrock//test/qemu:guest",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 ) for fstype in SUPPORTED_FILESYSTEMS]
@@ -10614,6 +10787,7 @@ wrapped_qemu_cc_test(
         "@bedrock//bedrock/testonly:files",
         "@bedrock//bedrock/testonly:wrapper_calls",
         "@bedrock//test/qemu:guest",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
         "@sqlite//:sqlite3",
     ],
@@ -10656,6 +10830,7 @@ qemu_cc_test(
         "@bedrock//bedrock/testonly:files",
         "@bedrock//bedrock/testonly:process",
         "@bedrock//test/qemu:guest",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -10709,6 +10884,7 @@ qemu_cc_test(
         "@bedrock//bedrock/testonly:files",
         "@bedrock//bedrock/testonly:process",
         "@bedrock//test/qemu:guest",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -10743,6 +10919,7 @@ qemu_cc_test(
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "@bedrock//test/qemu:guest",
         "@bedrock//test/qemu:posix_acl",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -10864,16 +11041,20 @@ cc_library(
         "//dcfs:context",
         "//dcfs:dcfs_ioctl",
         "//dcfs:dcfs_ioctl_request",
+        "//dcfs:metadata_cache",
         "//dcfs:mount_fds",
+        "//dcfs:protocol_events",
         "//dcfs:sqlite",
         "//dcfs/testonly:forget_list",
         "//dcfs/testonly:in_process_mount",
         "//dcfs/testonly:seeded_bitgen",
         "@absl//absl/algorithm:container",
         "@absl//absl/base:no_destructor",
+        "@absl//absl/base:nullability",
         "@absl//absl/container:btree",
         "@absl//absl/functional:any_invocable",
         "@absl//absl/log",
+        "@absl//absl/random",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
@@ -10939,6 +11120,7 @@ qemu_cc_test(
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@bedrock//bedrock:backing_syscalls",
+        "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "@bedrock//bedrock/testonly:files",
         "@bedrock//test/qemu:elf_interpreter",
@@ -11164,6 +11346,7 @@ test_suite(
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
         "@absl//absl/strings",
+        "@bedrock//bedrock:backing_syscalls",
         "@bedrock//bedrock:status",
         "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
@@ -11257,6 +11440,7 @@ cc_test(
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@bedrock//bedrock/testonly:files",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -11347,6 +11531,7 @@ qemu_cc_test(
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "@bedrock//bedrock/testonly:files",
         "@bedrock//test/qemu:guest",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -11404,9 +11589,11 @@ cc_test(
         ":guest_margin",
         "@absl//absl/container:btree",
         "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "@bedrock//bedrock/testonly:files",
         "@bedrock//test/qemu:test_environment_value",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )

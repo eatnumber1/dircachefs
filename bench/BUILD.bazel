@@ -7,11 +7,6 @@ load("//tools/dedup:functions.bzl", "defined_functions")
 
 tree_files()
 
-# A target of this package includes only headers of its direct deps
-# (layering_check): the feature is on for the package, so that it cannot slide
-# back while other packages wait.
-package(features = ["layering_check"])
-
 # Phase 10: the benchmark suite. One statically linked binary, which guest tests
 # run (test/qemu/guest/bench_test.cc): google/benchmark cases for dcfs and the
 # backing filesystem, plus the `mktree` and `dm-delay` helper subcommands.

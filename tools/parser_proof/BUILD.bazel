@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
+load("@bedrock//bedrock/proof:bitcode.bzl", "NOT_BUILT_NATIVELY")
 load("@bedrock//bedrock/proof:crux.bzl", "SETGROUPS_REWRITE")
 load("@bedrock//bedrock/proof:verdict_test.bzl", "plant_source", "verdict_test")
 load("@bedrock//tools:style_checks.bzl", "style_findings_here")
@@ -118,6 +119,7 @@ cc_library(
         "@bedrock//bedrock:backing_syscalls",
         "@bedrock//bedrock:span_of",
         "@bedrock//bedrock:status",
+        "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock/proof:crucible",
     ],
 )
@@ -713,6 +715,7 @@ call_proof(
     replaced = [RUN_AS_CALLER],
     source = "proof_only/harness_write_file.cc",
     stubs = [":run_as_caller_stub"],
+    deps = ["@bedrock//bedrock:status"],
 )
 
 call_proof(
@@ -770,6 +773,7 @@ call_proof(
     replaced = [RUN_AS_CALLER],
     source = "proof_only/harness_write_file.cc",
     stubs = [":run_as_caller_stub"],
+    deps = ["@bedrock//bedrock:status"],
 )
 
 call_proof(
@@ -818,6 +822,7 @@ call_proof(
         ":align_stub",
         ":run_as_caller_stub",
     ],
+    deps = ["@bedrock//bedrock:status"],
 )
 
 # One call on an open file (calls_stubs.cc).
@@ -854,6 +859,7 @@ cc_library(
 )
 
 CALLS_DEPS = [
+    "@bedrock//bedrock:status",
     ":calls_ghost",
     "@bedrock//bedrock/proof:crucible",
 ]
@@ -1409,6 +1415,8 @@ call_proof(
         ":cache_ghost",
         ":cleared",
         "//dcfs:context",
+        "//dcfs:lifetime",
+        "//dcfs:metadata_cache",
         "//dcfs:protocol_events",
         "//dcfs:sqlite",
         "@absl//absl/container:flat_hash_set",
@@ -1462,6 +1470,7 @@ cc_library(
         "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock/proof:crucible",
         "@fusewire//fusewire:fuse_request",
+        "@fusewire//fusewire:proc_dir",
     ],
 )
 
@@ -1808,6 +1817,10 @@ plant_source(
 cc_library(
     name = "remove_file_phase_1_not_durable_stub",
     srcs = [":remove_file_phase_1_not_durable_plant"],
+    # The file that it is a copy of is checked in its own library, whose
+    # deps are not known here.
+    features = ["-layering_check"],
+    tags = NOT_BUILT_NATIVELY,
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [":removal_stubs"],
 )
@@ -2158,7 +2171,10 @@ call_proof(
         "@bedrock//bedrock/proof:log_stubs",
         ":release_stubs",
     ],
-    deps = RELEASE_DEPS,
+    deps = RELEASE_DEPS + [
+        "//dcfs:lifetime",
+        "//dcfs:metadata_cache",
+    ],
 )
 
 # The end of a file's last open (hold_stubs.cc).
@@ -2338,6 +2354,8 @@ call_proof(
     deps = RELEASE_DEPS + [
         "//dcfs:dir_cache_fs",
         "//dcfs:metadata_cache",
+        "//dcfs:written_files",
+        "@absl//absl/base:nullability",
     ],
 )
 
@@ -4730,10 +4748,14 @@ call_proof(
     replaced = XATTR_STUBS,
     source = "proof_only/harness_xattr_sized.cc",
     stubs = [":xattr_stubs"],
-    deps = [":xattr_ghost"],
+    deps = [
+        ":xattr_ghost",
+        "@bedrock//bedrock:status",
+    ],
 )
 
 XATTR_DEPS = [
+    "@bedrock//bedrock:status",
     ":xattr_context",
     ":xattr_ghost",
 ]
@@ -4889,6 +4911,8 @@ call_proof(
 )
 
 XATTR_CHANGE_DEPS = [
+    "@bedrock//bedrock:status",
+    "@absl//absl/types:optional_ref",
     ":xattr_change_ghost",
     ":xattr_context",
     ":xattr_ghost",
@@ -5218,6 +5242,7 @@ call_proof(
 XATTR_STEP_DEPS = XATTR_CHANGE_DEPS + [
     "//tools/kernel_proof:xattr_calls",
     "@bedrock//bedrock:backing_syscalls",
+    "@absl//absl/base:nullability",
 ]
 
 XATTR_STEPS = {
@@ -5405,6 +5430,10 @@ XATTR_STEP_PLANTS = {
     cc_library(
         name = "xattr_step_plant_%s_stub" % plant,
         srcs = [":xattr_step_plant_%s_plant" % plant],
+        # The file that it is a copy of is checked in its own library, whose
+        # deps are not known here.
+        features = ["-layering_check"],
+        tags = NOT_BUILT_NATIVELY,
         target_compatible_with = HOST_ONLY_COMPATIBLE,
         deps = [library],
     )
@@ -5581,7 +5610,9 @@ call_proof(
     replaced = XATTR_RECORD_REPLACED,
     source = "proof_only/harness_xattr_refresh.cc",
     stubs = XATTR_RECORD_STUBS,
-    deps = XATTR_RECORD_DEPS,
+    deps = XATTR_RECORD_DEPS + [
+        "//dcfs:context",
+    ],
 )
 
 call_proof(
@@ -5610,7 +5641,9 @@ call_proof(
     replaced = XATTR_RECORD_REPLACED,
     source = "proof_only/harness_xattr_refresh.cc",
     stubs = XATTR_RECORD_STUBS,
-    deps = XATTR_RECORD_DEPS,
+    deps = XATTR_RECORD_DEPS + [
+        "//dcfs:context",
+    ],
 )
 
 call_proof(
@@ -5631,7 +5664,9 @@ call_proof(
     replaced = XATTR_RECORD_REPLACED,
     source = "proof_only/harness_xattr_refresh.cc",
     stubs = XATTR_RECORD_STUBS,
-    deps = XATTR_RECORD_DEPS,
+    deps = XATTR_RECORD_DEPS + [
+        "//dcfs:context",
+    ],
 )
 
 call_proof(
@@ -5661,7 +5696,9 @@ call_proof(
     replaced = XATTR_RECORD_REPLACED,
     source = "proof_only/harness_xattr_refresh.cc",
     stubs = XATTR_RECORD_STUBS,
-    deps = XATTR_RECORD_DEPS,
+    deps = XATTR_RECORD_DEPS + [
+        "//dcfs:context",
+    ],
 )
 
 call_proof(
@@ -5915,7 +5952,9 @@ call_proof(
     replaced = XATTR_RECORD_REPLACED,
     source = "proof_only/harness_xattr_record.cc",
     stubs = XATTR_RECORD_STUBS,
-    deps = XATTR_RECORD_DEPS,
+    deps = XATTR_RECORD_DEPS + [
+        "//dcfs:metadata_cache",
+    ],
 )
 
 cc_library(
@@ -5956,6 +5995,7 @@ cc_library(
         "@bedrock//bedrock/proof:crucible",
         "@fusewire//fusewire:caller",
         "@fusewire//fusewire:fuse_request",
+        "@fusewire//fusewire:proc_dir",
     ],
     alwayslink = True,
 )
@@ -6039,6 +6079,7 @@ XATTR_REQUEST_STUBS = [
 ]
 
 XATTR_REQUEST_DEPS = [
+    "@bedrock//bedrock:status",
     ":xattr_context",
     ":xattr_ghost",
     ":xattr_request_ghost",
@@ -6453,6 +6494,8 @@ ATTRIBUTE_CHANGE_DEPS = [
     ":attribute_change_ghost",
     "//tools/kernel_proof:attribute_calls",
     "@fusewire//fusewire:fuse_wire",
+    "@absl//absl/base:nullability",
+    "@bedrock//bedrock:status",
 ]
 
 [
@@ -6723,6 +6766,7 @@ SETATTR_REPLACED = XATTR_REQUEST_REPLACED + SETATTR_OWN_NOT_INLINED + [
 ]
 
 SETATTR_DEPS = [
+    "@bedrock//bedrock:status",
     ":cleared",
     ":setattr_ghost",
     ":xattr_context",
@@ -8337,7 +8381,6 @@ READ_REQUEST_STUBS = XATTR_READ_STUBS + [":read_request_stubs"]
 
 READ_REQUEST_DEPS = XATTR_READ_DEPS + [
     ":read_request_ghost",
-    "@bedrock//bedrock:status",
     "@fusewire//fusewire:fuse_wire",
 ]
 
@@ -9823,6 +9866,7 @@ SYNC_STEP_STUBS = [
 SYNC_STEP_DEPS = DURABLE_DEPS + [
     "//tools/kernel_proof:sync_calls",
     "@bedrock//bedrock:backing_syscalls",
+    "@absl//absl/base:nullability",
 ]
 
 SYNC_STEPS = {
@@ -9934,6 +9978,10 @@ SYNC_STEP_PLANTS = {
     cc_library(
         name = "sync_step_plant_%s_stub" % plant,
         srcs = [":sync_step_plant_%s_plant" % plant],
+        # The file that it is a copy of is checked in its own library, whose
+        # deps are not known here.
+        features = ["-layering_check"],
+        tags = NOT_BUILT_NATIVELY,
         target_compatible_with = HOST_ONLY_COMPATIBLE,
         deps = [library],
     )
@@ -11269,6 +11317,8 @@ call_proof(
         ":cache_ghost",
         ":cleared",
         "//dcfs:context",
+        "//dcfs:lifetime",
+        "//dcfs:metadata_cache",
         "//dcfs:protocol_events",
         "//dcfs:sqlite",
         "@absl//absl/container:flat_hash_set",
@@ -11644,6 +11694,7 @@ cc_library(
         "@bedrock//bedrock:syscalls",
         "@fusewire//fusewire:fuse_request",
         "@fusewire//fusewire:fuse_wire",
+        "@fusewire//fusewire:proc_dir",
     ],
 )
 
@@ -12198,6 +12249,7 @@ call_proof(
     ],
     deps = OPEN_DEPS + [
         ":forget_ghost",
+        "//dcfs:written_files",
         "@fusewire//fusewire:fuse_wire",
     ],
 )
@@ -12375,6 +12427,7 @@ call_proof(
     ],
     deps = OPEN_DEPS + [
         ":forget_ghost",
+        "//dcfs:written_files",
         "@fusewire//fusewire:fuse_wire",
     ],
 )
@@ -12405,6 +12458,7 @@ call_proof(
     ],
     deps = OPEN_DEPS + [
         ":forget_ghost",
+        "//dcfs:written_files",
         "@fusewire//fusewire:fuse_wire",
     ],
 )
@@ -12438,6 +12492,7 @@ call_proof(
     ],
     deps = OPEN_DEPS + [
         ":forget_ghost",
+        "//dcfs:written_files",
         "@fusewire//fusewire:fuse_wire",
     ],
 )
@@ -12472,6 +12527,7 @@ call_proof(
     ],
     deps = OPEN_DEPS + [
         ":forget_ghost",
+        "//dcfs:written_files",
         "@fusewire//fusewire:fuse_wire",
     ],
 )
@@ -14281,6 +14337,7 @@ cc_library(
         "@absl//absl/container:btree",
         "@absl//absl/functional:function_ref",
         "@absl//absl/status",
+        "@absl//absl/status:statusor",
         "@absl//absl/time",
         "@bedrock//bedrock:backing_syscalls",
         "@bedrock//bedrock:clock_reading",
@@ -15573,6 +15630,7 @@ cc_library(
 )
 
 DATA_DEPS = [
+    "@bedrock//bedrock:status",
     ":data_ghost",
     ":data_world",
     "//dcfs:context",
@@ -16503,7 +16561,10 @@ call_proof(
         ":data_stubs",
         ":ioctl_stubs",
     ],
-    deps = DATA_DEPS + [":ioctl_ghost"],
+    deps = DATA_DEPS + [
+        ":ioctl_ghost",
+        "@fusewire//fusewire:linux_uapi_fuse",
+    ],
 )
 
 call_proof(
@@ -16592,7 +16653,10 @@ call_proof(
         ":data_stubs",
         ":ioctl_stubs",
     ],
-    deps = DATA_DEPS + [":ioctl_ghost"],
+    deps = DATA_DEPS + [
+        ":ioctl_ghost",
+        "@fusewire//fusewire:linux_uapi_fuse",
+    ],
 )
 
 call_proof(
@@ -16659,7 +16723,10 @@ call_proof(
         ":data_stubs",
         ":ioctl_stubs",
     ],
-    deps = DATA_DEPS + [":ioctl_ghost"],
+    deps = DATA_DEPS + [
+        ":ioctl_ghost",
+        "@fusewire//fusewire:linux_uapi_fuse",
+    ],
 )
 
 call_proof(
@@ -16718,7 +16785,10 @@ call_proof(
         ":data_stubs",
         ":ioctl_stubs",
     ],
-    deps = DATA_DEPS + [":ioctl_ghost"],
+    deps = DATA_DEPS + [
+        ":ioctl_ghost",
+        "@fusewire//fusewire:linux_uapi_fuse",
+    ],
 )
 
 call_proof(
@@ -16782,7 +16852,10 @@ call_proof(
         ":data_stubs",
         ":ioctl_stubs",
     ],
-    deps = DATA_DEPS + [":ioctl_ghost"],
+    deps = DATA_DEPS + [
+        ":ioctl_ghost",
+        "@fusewire//fusewire:linux_uapi_fuse",
+    ],
 )
 
 call_proof(
@@ -16810,7 +16883,10 @@ call_proof(
         ":data_stubs",
         ":ioctl_stubs",
     ],
-    deps = DATA_DEPS + [":ioctl_ghost"],
+    deps = DATA_DEPS + [
+        ":ioctl_ghost",
+        "@fusewire//fusewire:linux_uapi_fuse",
+    ],
 )
 
 cc_library(
@@ -18318,6 +18394,10 @@ NAME_STEPS_SOURCES = {
     cc_library(
         name = "name_steps_plant_%s_stub" % plant,
         srcs = [":name_steps_plant_%s_plant" % plant],
+        # The file that it is a copy of is checked in its own library, whose
+        # deps are not known here.
+        features = ["-layering_check"],
+        tags = NOT_BUILT_NATIVELY,
         target_compatible_with = HOST_ONLY_COMPATIBLE,
         deps = [library],
     )
@@ -18454,6 +18534,10 @@ UNLINK_STEP_PLANTS = {
     cc_library(
         name = "unlink_step_plant_%s_stub" % plant,
         srcs = [":unlink_step_plant_%s_plant" % plant],
+        # The file that it is a copy of is checked in its own library, whose
+        # deps are not known here.
+        features = ["-layering_check"],
+        tags = NOT_BUILT_NATIVELY,
         target_compatible_with = HOST_ONLY_COMPATIBLE,
         deps = [library],
     )
@@ -19165,7 +19249,9 @@ cc_library(
         ":raw_answer",
         "//dcfs:backing",
         "//dcfs:context",
+        "//dcfs:file_handle",
         "//dcfs:metadata_cache",
+        "//dcfs:mount_fds",
         "@absl//absl/base:nullability",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
@@ -19480,7 +19566,10 @@ cc_library(
         "//dcfs:backing",
         "//dcfs:backing_filesystem",
         "//dcfs:context",
+        "//dcfs:file_handle",
+        "//dcfs:interruption_point",
         "//dcfs:metadata_cache",
+        "//dcfs:mount_fds",
         "//dcfs:sqlite",
         "@absl//absl/base:nullability",
         "@absl//absl/functional:function_ref",
@@ -19714,9 +19803,12 @@ call_proof(
         ":cleared",
         ":parent_ghost",
         "//dcfs:context",
+        "//dcfs:handle_identity",
+        "//dcfs:interruption_point",
         "//dcfs:metadata_cache",
         "//dcfs:protocol_events",
         "//dcfs:sqlite",
+        "//dcfs:subvolume",
         "@absl//absl/random",
     ],
 )
@@ -20252,6 +20344,7 @@ DISPATCH_PLANTS = {
             "@fusewire//fusewire:fuse_request",
             "@fusewire//fusewire:fuse_wire",
             "@fusewire//fusewire:interrupts",
+            "@fusewire//fusewire:linux_uapi_fuse",
         ],
     )
     for part in range(6)

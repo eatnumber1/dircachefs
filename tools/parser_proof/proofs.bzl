@@ -268,6 +268,9 @@ def call_proof(
             srcs = [] if header else [":" + run + "_plant"],
             textual_hdrs = [":" + run + "_plant"] if header else [],
             deps = ["//dcfs:" + planted.rsplit(".")[0]],
+            # The file that it is a copy of is checked in its own library, whose
+            # deps are not known here.
+            features = ["-layering_check"],
             tags = NOT_BUILT_NATIVELY,
             target_compatible_with = HOST_ONLY_COMPATIBLE,
         )
@@ -312,6 +315,9 @@ def outside_plants(name, src, dep, plants, **run):
             name = own + "_plant_lib",
             srcs = [":" + own + "_plant"],
             deps = [dep],
+            # The file that it is a copy of is checked in its own library, whose
+            # deps are not known here.
+            features = ["-layering_check"],
             tags = NOT_BUILT_NATIVELY,
             target_compatible_with = HOST_ONLY_COMPATIBLE,
         )

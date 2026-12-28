@@ -50,6 +50,7 @@ cc_test(
         "@absl//absl/container:btree",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
         "@re2",
         "@simdjson",
