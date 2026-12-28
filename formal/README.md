@@ -3080,12 +3080,13 @@ a file's pages through passthrough (the page cache's `filemap_read`).
 | `limitations/spinup_relatime_writeback` | `limitation_spinup_relatime_writeback_test` | `NoWritebackSpinup` | the same under relatime (the first read after a change, or a day) |
 | `limitations/spinup_noatime_open_sync` | `limitation_spinup_noatime_open_sync_test` | `NoBarrierSpinup` | under noatime, an open of F whose attributes were unknown (a cold cache: no copy to compare with) ends with a release that marks the row atime-only; past the dirtytime expiry a sync point's `syncfs` flushes the idle disk |
 
-The bound of `RecoverySpinBound`: D's row costs at most two read
-spin-ups after a power loss (its inode, then its blocks and children), each of
-its names one more (a lookup reads its own name alone), and F's one (its inode), for the rows the crash left dirty (the recovery
-re-checks them) or unknown. It assumes the kernel's caches stay (no
-eviction after the loss); the start's own reads (the root, `statvfs`)
-are not modelled, and the sync point's barrier is not a read.
+The bound of `RecoverySpinBound`: D's row costs at most two read spin-ups
+after a power loss (its inode, then its blocks and children), each of its
+names one more (a lookup reads its own name alone), and F's one (its inode),
+for the rows the crash left dirty (the recovery re-checks them) or unknown.
+It assumes the kernel's caches stay (no eviction after the loss); the
+start's own reads (the root, `statvfs`) are not modelled, and the sync
+point's barrier is not a read.
 
 **The access-time design question** (russ: "maybe we should set
 atime as unknown on a read instead?"; he chose it on 2026-12-19, "Yes",

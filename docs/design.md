@@ -1567,15 +1567,15 @@ invalidation. A mutation never clears them; it marks only its own names
 **A request reads what it asks for, and no more** (russ, 2026-10-17, the
 fetch-minimum rule above; 2026-12-28: "No, read only what was asked").
 
-**Single-name resolve.** A lookup, or a change, of a name that the cache does not
-know reads that name alone (`ResolveName`), whether or not a program has listed
-the directory, and the cache keeps the answer, also that the name is absent. So
-a lookup never waits for the rest of a big directory, and leaves the directory's
-listing as incomplete as it was. The cost, which russ accepted: another name of
-the directory, or its listing, may wake a disk that went to sleep since
-(`formal/limitations/spinup_lookup_apart.cfg`). A failed mutation (an `rmdir`
-that gets `ENOTEMPTY`, a `mkdir` that gets `EEXIST`) re-resolves its names the
-same way.
+**Single-name resolve.** A lookup, or a change, of a name that the cache does
+not know reads that name alone (`ResolveName`), whether or not a program has
+listed the directory, and the cache keeps the answer, also that the name is
+absent. So a lookup never waits for the rest of a big directory, and leaves the
+directory's listing as incomplete as it was. The cost, which russ accepted:
+another name of the directory, or its listing, may wake a disk that went to
+sleep since (`formal/limitations/spinup_lookup_apart.cfg`). A failed mutation
+(an `rmdir` that gets `ENOTEMPTY`, a `mkdir` that gets `EEXIST`) re-resolves its
+names the same way.
 
 **A listing reads the directory.** *Plan step 22.7's next slices replace this
 part: each request of a listing will read one part.* The first time a program

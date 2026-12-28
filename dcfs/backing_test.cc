@@ -283,7 +283,7 @@ TEST_F(BackingTest, PopulatedDirectoryIsServedFromTheCache) {
               ElementsAre("dir", "fifo", "file", "hl1", "hl2", "link"));
 }
 
-// Step 22.7 (russ, 2026-12-28: "No, read only what was asked"): a lookup in
+// russ, 2026-12-28: "No, read only what was asked". So a lookup in
 // a directory that no program has listed reads its own name alone.
 TEST_F(BackingTest, ALookupInAnUnlistedDirectoryResolvesItsNameAlone) {
   EXPECT_THAT(LookupOrPopulate(ctx_, kRootInode, "file"),
