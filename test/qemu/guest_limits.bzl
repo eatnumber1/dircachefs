@@ -104,7 +104,6 @@ GUEST_LIMITS = {
     "//dcfs:query_plan_test": ("short", 109, 4.5, 15.4, "2026-12-19", "plain"),
     "//dcfs:remount_test": ("short", 104, 3.8, 8.7, "2026-12-19", "asan"),
     "//dcfs:smoke_test": ("short", 99, 3.8, 21, "2026-12-19", "plain"),
-    "//dcfs:startup_channel_fault_test": ("short", 107, 4.3, 8.9, "2026-12-19", "plain"),
     "//dcfs:startup_channel_test": ("short", 105, 4.1, 11.8, "2026-12-19", "plain"),
     "//dcfs:subprocess_test": ("short", 99, 3.9, 10.4, "2026-12-19", "plain"),
     "//dcfs:subvolume_test": ("short", 50, 6.1, 12.5, "2026-12-19", "plain"),

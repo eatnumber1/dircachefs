@@ -10,7 +10,6 @@ dcfs/backing_test.cc 2 | a test sets errno in a --wrap fake of a libc call, or r
 dcfs/backing_version_gate_test.cc 1 | a test sets errno in a --wrap fake of a libc call, or reads it after one it makes
 dcfs/device_id_fault_test.cc 1 | a test sets errno in a --wrap fake of a libc call, or reads it after one it makes
 dcfs/fsck_test.cc 2 | a test sets errno in a --wrap fake of a libc call, or reads it after one it makes
-dcfs/startup_channel_fault_test.cc 1 | a test sets errno in a --wrap fake of a libc call, or reads it after one it makes
 dcfs/subprocess_test.cc 1 | a test sets errno in a --wrap fake of a libc call, or reads it after one it makes
 dcfs/syslog_sink_test.cc 1 | a test sets errno in a --wrap fake of a libc call, or reads it after one it makes
 dcfs/testonly/dir_cache_fs_test_fixture.cc 2 | a test sets errno in a --wrap fake of a libc call, or reads it after one it makes

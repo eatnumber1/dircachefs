@@ -49,12 +49,24 @@ bool Begins(std::string_view text, std::string_view begins) {
 void Start(std::string_view text) {
   std::span<const NamedLine> named = g_log.named;
   for (size_t at = 0; at < named.size(); ++at) {
-    if (named[at].level != g_log.level || !Begins(text, named[at].begins) ||
+    if (named[at].level != g_log.level || named[at].begins.empty() ||
+        !Begins(text, named[at].begins) ||
         !Begins(g_log.before, named[at].after)) {
       continue;
     }
     g_log.now = at;
     g_log.said = named[at].says.empty();
+    return;
+  }
+}
+
+// The end of a line without a literal.
+void StartOfNone() {
+  std::span<const NamedLine> named = g_log.named;
+  for (size_t at = 0; at < named.size(); ++at) {
+    if (named[at].level != g_log.level || !named[at].begins.empty()) continue;
+    g_log.now = at;
+    g_log.said = true;
     return;
   }
 }
@@ -146,6 +158,7 @@ void *absl_nonnull SaidStatus(void *absl_nonnull message,
 void Flush(void *absl_nonnull) __asm__(
     "_ZN4absl12lts_2026081712log_internal10LogMessage5FlushEv");
 void Flush(void *absl_nonnull) {
+  if (!g_log.begun) StartOfNone();
   if (g_log.now == LogGhost::kNone || !g_log.said) {
     if (g_log.level != LogLevel::kInfo) ++g_log.others;
     return;

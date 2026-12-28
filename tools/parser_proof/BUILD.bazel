@@ -19114,6 +19114,763 @@ call_proof(
     ],
 )
 
+# How a daemon starts and tells the mount command (dcfs/startup_channel.cc).
+cc_library(
+    name = "added_text",
+    hdrs = ["added_text.h"],
+)
+
+cc_library(
+    name = "added_text_stub",
+    srcs = ["proof_only/added_text_stub.cc"],
+    deps = [
+        ":added_text",
+        "@absl//absl/base:nullability",
+    ],
+)
+
+cc_library(
+    name = "startup_channel_ghost",
+    hdrs = ["startup_channel_ghost.h"],
+    deps = ["@bedrock//bedrock:syscalls"],
+)
+
+cc_library(
+    name = "startup_channel_stubs",
+    srcs = ["proof_only/syscalls_startup_channel.cc"],
+    deps = [
+        ":added_text",
+        ":io_ghost",
+        ":raw_answer",
+        ":startup_channel_ghost",
+        "//dcfs:exit_status",
+        "//dcfs:mount_dcfs",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@bedrock//bedrock:backing_syscalls",
+        "@bedrock//bedrock:status",
+        "@bedrock//bedrock:syscalls",
+        "@bedrock//bedrock:syscalls_process",
+    ],
+)
+
+STARTUP_CHANNEL_DEPS = [
+    ":log_ghost",
+    ":raw_answer",
+    ":startup_channel_ghost",
+    "//dcfs:exit_status",
+    "//dcfs:startup_channel",
+    "@absl//absl/base:nullability",
+    "@bedrock//bedrock:status",
+]
+
+# (Some of its symbols are io_stubs.cc's and stubs.cc's too.)
+STARTUP_CHANNEL_LAST = [
+    ":added_text_stub",
+    ":log_ghost_stubs",
+    ":startup_channel_stubs",
+]
+
+# The symbols that those define.
+STARTUP_CHANNEL_REPLACED = LOG_STUBS + [
+    "_ZN4absl12lts_2026081712log_internal10LogMessagelsIiEERS2_RKT_",
+    "_ZN4dcfs13ExitStatusForERKN4absl12lts_202608176StatusE",
+    ("_ZN4dcfs19DecodeStartupReportENSt3__117basic_string_viewIcNS0_11char_t" +
+     "raitsIcEEEE"),
+    "_ZN4dcfs19EncodeStartupReportERKNS_13StartupReportE",
+    ("_ZN4dcfs20EncodeStartupWarningENSt3__117basic_string_viewIcNS0_11char_" +
+     "traitsIcEEEE"),
+    "_ZN4dcfs6AtExitEi",
+    ("_ZN7bedrock13BackingOpenatENS_5DirFdENSt3__117basic_string_viewIcNS1_1" +
+     "1char_traitsIcEEEEij"),
+    ("_ZN7bedrock8syscalls10move_mountENS_5DirFdENSt3__117basic_string_viewI" +
+     "cNS2_11char_traitsIcEEEES1_S6_j"),
+    "_ZN7bedrock8syscalls10socketpairEiii",
+    "_ZN7bedrock8syscalls4dup2ERKNS_14FileDescriptorEi",
+    "_ZN7bedrock8syscalls4forkEv",
+    "_ZN7bedrock8syscalls5_exitEi",
+    ("_ZN7bedrock8syscalls5chdirENSt3__117basic_string_viewIcNS1_11char_trai" +
+     "tsIcEEEE"),
+    "_ZN7bedrock8syscalls5closeEONS_14FileDescriptorE",
+    "_ZN7bedrock8syscalls6setsidEv",
+    ("_ZN7bedrock8syscalls7recvmsgERKNS_14FileDescriptorENSt3__14spanISt4byt" +
+     "eLm18446744073709551615EEEm"),
+    ("_ZN7bedrock8syscalls7sendmsgERKNS_14FileDescriptorENSt3__14spanIKSt4by" +
+     "teLm18446744073709551615EEENS5_IKPS2_Lm18446744073709551615EEE"),
+    "_ZN7bedrock8syscalls7waitpidEiPii",
+    ("_ZNSt3__124__put_character_sequenceB9nqn230108IcNS_11char_traitsIcEEEE" +
+     "RNS_13basic_ostreamIT_T0_EES7_PKS4_m"),
+]
+
+call_proof(
+    name = "startup_warn",
+    src = "startup_channel.cc",
+    defines = ["PART=kWarn"],
+    last = STARTUP_CHANNEL_LAST,
+    lines = True,
+    plants = [
+        (
+            "a_lost_warning_told_twice",
+            "another-line",
+            "wrapper: \" << sent;\n" +
+            "  }\n" +
+            "}\n\nabsl::Status StartupReporter::Ready",
+            "wrapper: \" << sent;\n" +
+            "    LOG(ERROR) << sent;\n" +
+            "  }\n" +
+            "}\n\nabsl::Status StartupReporter::Ready",
+        ),
+        (
+            "told_to_nobody",
+            "sent-elsewhere",
+            "  if (!pending()) return;\n" +
+            "  if (absl::Status sent = SendAll(channel_, EncodeStartupW" +
+            "arning",
+            "  if (absl::Status sent = SendAll(channel_, EncodeStartupW" +
+            "arning",
+        ),
+        (
+            "one_send_only",
+            "not-all-sent",
+            "    bytes.remove_prefix(sent);\n",
+            "    static_cast<void>(sent);\n" +
+            "    bytes = {};\n",
+        ),
+        (
+            "the_first_bytes_again",
+            "not-the-rest",
+            "    bytes.remove_prefix(sent);\n",
+            "    static_cast<void>(sent);\n",
+        ),
+        (
+            "other_bytes",
+            "other-bytes",
+            "    bytes.remove_prefix(sent);\n",
+            "    bytes.remove_suffix(sent);\n",
+        ),
+        (
+            "sent_again_after_a_failure",
+            "sent-after-a-failure",
+            "    ASSIGN_OR_RETURN(\n" +
+            "        size_t sent,\n" +
+            "        syscalls::sendmsg(channel, std::as_bytes(std::span" +
+            "(bytes)), fds));\n",
+            "    absl::StatusOr<size_t> took =\n" +
+            "        syscalls::sendmsg(channel, std::as_bytes(std::span" +
+            "(bytes)), fds);\n" +
+            "    if (!took.ok()) {\n" +
+            "      took = syscalls::sendmsg(channel, std::as_bytes(std:" +
+            ":span(bytes)), fds);\n" +
+            "    }\n" +
+            "    ASSIGN_OR_RETURN(size_t sent, took);\n",
+        ),
+        (
+            "a_lost_warning_not_told",
+            "lost-warning-not-said",
+            "LOG(ERROR) << \"Could not send a warning",
+            "LOG(INFO) << \"Could not send a warning",
+        ),
+        (
+            "another_warning",
+            "another-warning-told",
+            "EncodeStartupWarning(warning)",
+            "EncodeStartupWarning(\n" +
+            "                                   warning.empty() ? warni" +
+            "ng : \"?\")",
+        ),
+        (
+            "the_channel_closed_after_it",
+            "report-not-pending",
+            "waiting wrapper: \" << sent;\n" +
+            "  }\n",
+            "waiting wrapper: \" << sent;\n" +
+            "  }\n" +
+            "  channel_.Close().IgnoreError();\n",
+        ),
+    ],
+    replaced = STARTUP_CHANNEL_REPLACED,
+    source = "proof_only/harness_startup_channel.cc",
+    stubs = ["@bedrock//bedrock/proof:log_stubs"],
+    deps = STARTUP_CHANNEL_DEPS,
+)
+
+call_proof(
+    name = "startup_ready",
+    src = "startup_channel.cc",
+    defines = ["PART=kReady"],
+    last = STARTUP_CHANNEL_LAST,
+    lines = True,
+    plants = [
+        (
+            "a_failed_send_told_too",
+            "another-line",
+            "  int error = StatusToErrno(sent);\n",
+            "  int error = StatusToErrno(sent);\n" +
+            "  if (error != 0) LOG(ERROR) << sent;\n",
+        ),
+        (
+            "told_to_nobody",
+            "sent-elsewhere",
+            "  if (!pending()) return absl::OkStatus();\n",
+            "",
+        ),
+        (
+            "no_mount_sent",
+            "mount-not-sent",
+            "  if (mount.valid()) fds = with;\n",
+            "  if (!mount.valid()) fds = with;\n",
+        ),
+        (
+            "the_mount_sent_again",
+            "another-descriptor-sent",
+            "    fds = {};\n",
+            "",
+        ),
+        (
+            "the_mount_kept_till_the_end",
+            "mount-kept-at-the-end",
+            "  if (mount.valid()) {\n" +
+            "    LogIfFailed(mount.Close(), \"the close of the daemon's " +
+            "copy of its mount\");\n" +
+            "  }\n",
+            "",
+        ),
+        (
+            "the_mount_kept",
+            "mount-kept",
+            "  if (!pending()) return absl::OkStatus();\n",
+            "  if (!pending()) {\n" +
+            "    std::move(mount).Leak();\n" +
+            "    return absl::OkStatus();\n" +
+            "  }\n",
+        ),
+        (
+            "a_wrapper_that_has_gone_is_a_failure",
+            "answer",
+            "error == EPIPE || error == ECONNRESET",
+            "error == EPIPE",
+        ),
+        (
+            "any_failure_is_a_wrapper_that_has_gone",
+            "answer",
+            "error == EPIPE || error == ECONNRESET",
+            "error != 0",
+        ),
+        (
+            "another_errno_answered",
+            "another-errno",
+            "absl::OkStatus() : sent;",
+            "absl::OkStatus() : ProducedErrnoToStatus(EIO, \"\");",
+        ),
+        (
+            "told_as_not_ready",
+            "not-told-as-ready",
+            "Report({.ready = true,",
+            "Report({.ready = false,",
+        ),
+        (
+            "the_channel_kept",
+            "channel-not-closed",
+            "  if (absl::Status closed = channel_.Close(); !closed.ok()" +
+            ") {\n" +
+            "    LOG(ERROR) << \"Could not close the startup channel: \" " +
+            "<< closed;\n" +
+            "  }\n",
+            "",
+        ),
+        (
+            "a_failed_close_not_told",
+            "failed-close-not-said",
+            "LOG(ERROR) << \"Could not close the",
+            "LOG(INFO) << \"Could not close the",
+        ),
+        (
+            "encoded_twice",
+            "encoded",
+            "  absl::Status sent = SendAll(channel_, EncodeStartupRepor" +
+            "t(report), mount);\n",
+            "  static_cast<void>(EncodeStartupReport(report));\n" +
+            "  absl::Status sent = SendAll(channel_, EncodeStartupRepor" +
+            "t(report), mount);\n",
+        ),
+        (
+            "another_line_told",
+            "another-line",
+            "  int error = StatusToErrno(sent);\n",
+            "  int error = StatusToErrno(sent);\n" +
+            "  LOG(WARNING) << \"told\";\n",
+        ),
+        (
+            "a_line_for_nobody",
+            "another-line",
+            "  if (!pending()) return absl::OkStatus();\n",
+            "  if (!pending()) {\n" +
+            "    LOG(ERROR) << \"Could not close the startup channel: \";" +
+            "\n" +
+            "    return absl::OkStatus();\n" +
+            "  }\n",
+        ),
+    ],
+    replaced = STARTUP_CHANNEL_REPLACED,
+    source = "proof_only/harness_startup_channel.cc",
+    stubs = ["@bedrock//bedrock/proof:log_stubs"],
+    deps = STARTUP_CHANNEL_DEPS,
+)
+
+call_proof(
+    name = "startup_fail",
+    src = "startup_channel.cc",
+    defines = ["PART=kFail"],
+    last = STARTUP_CHANNEL_LAST,
+    lines = True,
+    plants = [
+        (
+            "told_to_nobody",
+            "sent-elsewhere",
+            "  if (!pending()) return;\n" +
+            "  std::string message",
+            "  std::string message",
+        ),
+        (
+            "told_as_ready",
+            "told-as-ready",
+            "Report({.ready = false,",
+            "Report({.ready = true,",
+        ),
+        (
+            "another_exit_status",
+            "told-with-another-exit-status",
+            ".exit_status = ExitStatusFor(status)",
+            ".exit_status = 1",
+        ),
+        (
+            "other_words",
+            "told-in-other-words",
+            ".message = message}",
+            ".message = \"\"}",
+        ),
+        (
+            "a_lost_failure_not_told",
+            "lost-failure-not-said",
+            "LOG(ERROR) << \"Could not tell the",
+            "LOG(INFO) << \"Could not tell the",
+        ),
+        (
+            "its_words_not_told",
+            "lost-words-not-said",
+            "<< message << \"): \" << sent",
+            "<< \"): \" << sent",
+        ),
+        (
+            "no_descriptor_sent_as_one",
+            "another-descriptor-sent",
+            "  if (mount.valid()) fds = with;\n",
+            "  fds = with;\n",
+        ),
+    ],
+    replaced = STARTUP_CHANNEL_REPLACED,
+    source = "proof_only/harness_startup_channel.cc",
+    stubs = ["@bedrock//bedrock/proof:log_stubs"],
+    deps = STARTUP_CHANNEL_DEPS,
+)
+
+call_proof(
+    name = "startup_daemon",
+    src = "startup_channel.cc",
+    defines = ["PART=kDaemon"],
+    last = STARTUP_CHANNEL_LAST,
+    lines = True,
+    plants = [
+        (
+            "what_failed_told_too",
+            "another-line",
+            "    reporter.Fail(detached);\n",
+            "    reporter.Fail(detached);\n" +
+            "    LOG(ERROR) << detached;\n",
+        ),
+        (
+            "the_wrappers_end_kept",
+            "wrappers-end-kept",
+            "  LogIfFailed(parent_end.Close(), \"the close of the wrappe" +
+            "r's end\");\n",
+            "  std::move(parent_end).Leak();\n",
+        ),
+        (
+            "a_failed_close_not_told",
+            "failed-close-not-said",
+            "  LogIfFailed(parent_end.Close(), \"the close of the wrappe" +
+            "r's end\");\n",
+            "  parent_end.Close().IgnoreError();\n",
+        ),
+        (
+            "in_the_wrappers_session",
+            "not-detached",
+            "  RETURN_IF_ERROR(syscalls::setsid().status());\n",
+            "",
+        ),
+        (
+            "in_another_directory",
+            "holds-a-directory",
+            "syscalls::chdir(\"/\")",
+            "syscalls::chdir(\".\")",
+        ),
+        (
+            "standard_error_kept",
+            "not-detached",
+            "{STDIN_FILENO, STDOUT_FILENO, STDERR_FILENO}",
+            "{STDIN_FILENO, STDOUT_FILENO}",
+        ),
+        (
+            "nothing_to_write_to",
+            "opens-another",
+            "\"/dev/null\", O_RDWR",
+            "\"/dev/null\", O_RDONLY",
+        ),
+        (
+            "goes_on_after_a_failure",
+            "goes-on-though-attached",
+            "  RETURN_IF_ERROR(syscalls::chdir(\"/\"));\n",
+            "  syscalls::chdir(\"/\").IgnoreError();\n",
+        ),
+        (
+            "the_null_device_kept",
+            "null-device-kept",
+            "    RETURN_IF_ERROR(syscalls::dup2(null, fd));\n" +
+            "  }\n",
+            "    RETURN_IF_ERROR(syscalls::dup2(null, fd));\n" +
+            "  }\n" +
+            "  std::move(null).Leak();\n",
+        ),
+        (
+            "a_failure_not_told",
+            "encoded",
+            "    reporter.Fail(detached);\n",
+            "",
+        ),
+        (
+            "a_failure_answered_ok",
+            "answer",
+            "    return detached;\n",
+            "    return reporter;\n",
+        ),
+        (
+            "ends_without_an_answer",
+            "the-daemon-exits",
+            "    return detached;\n",
+            "    syscalls::_exit(1);\n",
+        ),
+        (
+            "told_too_soon",
+            "report-not-pending",
+            "    return detached;\n" +
+            "  }\n",
+            "    return detached;\n" +
+            "  }\n" +
+            "  reporter.Warn(\"?\");\n",
+        ),
+        (
+            "another_channel",
+            "another-channel",
+            "AF_UNIX, SOCK_STREAM, 0",
+            "AF_UNIX, SOCK_SEQPACKET, 0",
+        ),
+        (
+            "another_errno_answered",
+            "another-errno",
+            "  ASSIGN_OR_RETURN(auto channel, syscalls::socketpair(AF_U" +
+            "NIX, SOCK_STREAM, 0));\n",
+            "  auto made = syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0" +
+            ");\n" +
+            "  if (!made.ok()) return ProducedErrnoToStatus(EIO, \"\");\n" +
+            "  auto channel = *std::move(made);\n",
+        ),
+        (
+            "the_channel_kept_without_a_fork",
+            "channel-kept",
+            "  auto &[parent_end, child_end] = channel;\n",
+            "  auto &[parent_end, child_end] = *new auto(std::move(chan" +
+            "nel));\n",
+        ),
+        (
+            "the_mount_point_closed",
+            "mount-point-let-go",
+            "  auto &[parent_end, child_end] = channel;\n",
+            "  auto &[parent_end, child_end] = channel;\n" +
+            "  at.directory.Close().IgnoreError();\n",
+        ),
+    ],
+    replaced = STARTUP_CHANNEL_REPLACED,
+    source = "proof_only/harness_startup_channel.cc",
+    stubs = ["@bedrock//bedrock/proof:log_stubs"],
+    deps = STARTUP_CHANNEL_DEPS,
+)
+
+call_proof(
+    name = "startup_wrapper",
+    src = "startup_channel.cc",
+    defines = ["PART=kWrapper"],
+    last = STARTUP_CHANNEL_LAST,
+    line_ends = ["_ZN4dcfs6AtExitEi"],
+    lines = True,
+    plants = [
+        (
+            "the_wrapper_returns",
+            "wrapper-returns",
+            "  return ForkSplit(\n",
+            "  if (absl::StatusOr<pid_t> child = syscalls::fork();\n" +
+            "      child.ok() && *child != 0) {\n" +
+            "    return StartupReporter(FileDescriptor());\n" +
+            "  }\n" +
+            "  return ForkSplit(\n",
+        ),
+        (
+            "a_failed_wait_told_twice",
+            "another-line",
+            "  if (!waited.ok()) {\n",
+            "  if (!waited.ok()) {\n" +
+            "    LOG(ERROR) << waited.status();\n",
+        ),
+        (
+            "waits_for_its_own_end",
+            "waits-for-itself",
+            "        LogIfFailed(child_end.Close(), \"the close of the d" +
+            "aemon's end\");\n",
+            "",
+        ),
+        (
+            "the_last_message_alone",
+            "not-all-read",
+            "received.bytes.append(buf.data(), message.size);",
+            "received.bytes.assign(buf.data(), message.size);",
+        ),
+        (
+            "other_bytes_read",
+            "not-as-received",
+            "received.bytes.append(buf.data(), message.size);",
+            "received.bytes.append(message.size, buf[0]);",
+        ),
+        (
+            "the_mount_lost",
+            "another-mount-attached",
+            "    if (!message.fds.empty()) received.mount = std::move(m" +
+            "essage.fds.front());\n",
+            "",
+        ),
+        (
+            "no_room_for_the_mount",
+            "no-room",
+            "/*max_fds=*/1",
+            "/*max_fds=*/0",
+        ),
+        (
+            "read_again_after_a_failure",
+            "read-after-a-failure",
+            "    ASSIGN_OR_RETURN(\n" +
+            "        syscalls::ReceivedMessage message,\n" +
+            "        syscalls::recvmsg(fd, std::as_writable_bytes(std::" +
+            "span(buf)),\n" +
+            "                          /*max_fds=*/1));\n",
+            "    auto got = syscalls::recvmsg(fd, std::as_writable_byte" +
+            "s(std::span(buf)), 1);\n" +
+            "    if (!got.ok()) {\n" +
+            "      got = syscalls::recvmsg(fd, std::as_writable_bytes(s" +
+            "td::span(buf)), 1);\n" +
+            "    }\n" +
+            "    ASSIGN_OR_RETURN(syscalls::ReceivedMessage message, st" +
+            "d::move(got));\n",
+        ),
+        (
+            "ready_unread",
+            "not-decoded",
+            "  StartupReport report = DecodeStartupReport(received->byt" +
+            "es);\n",
+            "  StartupReport report = {.ready = true, .message = \"\"};\n",
+        ),
+        (
+            "a_warning_not_told",
+            "warning-not-said",
+            "LOG(WARNING) << warning;",
+            "LOG(INFO) << warning;",
+        ),
+        (
+            "attached_after_a_failure",
+            "attached-after-a-failure",
+            "  if (report.ready) {\n",
+            "  if (report.ready || received->mount.valid()) {\n",
+        ),
+        (
+            "attached_by_name",
+            "attached-otherwise",
+            "MOVE_MOUNT_F_EMPTY_PATH | MOVE_MOUNT_T_EMPTY_PATH",
+            "MOVE_MOUNT_F_EMPTY_PATH",
+        ),
+        (
+            "attached_here",
+            "attached-elsewhere",
+            "mount, \"\", at.directory, \"\",",
+            "mount, \"\", DirFd::kCwd, \"\",",
+        ),
+        (
+            "waits_though_attached",
+            "attached-but-not-ok",
+            "    if (attached.ok()) return 0;\n",
+            "    if (attached.ok()) {\n" +
+            "      WaitForExit(child);\n" +
+            "      return 0;\n" +
+            "    }\n",
+        ),
+        (
+            "a_failed_attach_not_told",
+            "failed-attach-not-said",
+            "LOG(ERROR) << attached;",
+            "LOG(INFO) << attached;",
+        ),
+        (
+            "the_mount_point_not_told",
+            "mount-point-not-said",
+            " << \"attaching the mount at \" << at.path;",
+            " << \"attaching the mount\";",
+        ),
+        (
+            "a_failed_attach_ends_as_any",
+            "another-exit-status",
+            "return ExitStatusFor(attached);",
+            "return kMountExitFailure;",
+        ),
+        (
+            "a_failed_attach_not_waited_for",
+            "not-waited-for",
+            "    WaitForExit(child);\n" +
+            "    return ExitStatusFor(attached);\n",
+            "    return ExitStatusFor(attached);\n",
+        ),
+        (
+            "the_mount_kept_from_the_daemon",
+            "mount-kept-from-the-daemon",
+            "  return absl::StatusBuilder(syscalls::move_mount(\n" +
+            "             mount, \"\",",
+            "  auto &kept = *new auto(std::move(mount));\n" +
+            "  return absl::StatusBuilder(syscalls::move_mount(\n" +
+            "             kept, \"\",",
+        ),
+        (
+            "the_channel_kept",
+            "channel-kept",
+            "  LogIfFailed(parent_end.Close(), \"the close of the startu" +
+            "p channel\");\n",
+            "",
+        ),
+        (
+            "a_failed_close_not_told",
+            "failed-close-not-said",
+            "  LogIfFailed(parent_end.Close(), \"the close of the startu" +
+            "p channel\");\n",
+            "  parent_end.Close().IgnoreError();\n",
+        ),
+        (
+            "a_failed_read_not_told",
+            "failed-read-not-said",
+            "LOG(ERROR) << \"Could not read the startup",
+            "LOG(INFO) << \"Could not read the startup",
+        ),
+        (
+            "another_process_told",
+            "another-process-said",
+            "(process \" << child\n",
+            "(process \" << 1\n",
+        ),
+        (
+            "a_failed_read_told_twice",
+            "told-though-unread",
+            "    LOG(ERROR) << \"Could not read the startup",
+            "    LOG(ERROR) << received.status();\n" +
+            "    LOG(ERROR) << \"Could not read the startup",
+        ),
+        (
+            "a_failed_read_not_waited_for",
+            "not-waited-for",
+            "    WaitForExit(child);\n" +
+            "    return kMountExitFailure;\n",
+            "    return kMountExitFailure;\n",
+        ),
+        (
+            "a_reaped_daemon_told",
+            "failed-wait-not-said",
+            "      OkIfErrno(syscalls::waitpid(child, &wait_status, 0)." +
+            "status(), ECHILD),\n",
+            "      syscalls::waitpid(child, &wait_status, 0).status(),\n",
+        ),
+        (
+            "waits_for_any",
+            "waits-for-another",
+            "      OkIfErrno(syscalls::waitpid(child, &wait_status, 0)",
+            "      OkIfErrno(syscalls::waitpid(child, &wait_status, WNO" +
+            "HANG)",
+        ),
+        (
+            "a_message_not_told",
+            "message-not-said",
+            "    LOG(ERROR) << report.message;\n" +
+            "    return",
+            "    return",
+        ),
+        (
+            "a_failure_ends_as_any",
+            "another-exit-status",
+            "    LOG(ERROR) << report.message;\n" +
+            "    return report.exit_status;",
+            "    LOG(ERROR) << report.message;\n" +
+            "    return kMountExitFailure;",
+        ),
+        (
+            "waits_after_a_failure",
+            "waits-for-nothing",
+            "    LOG(ERROR) << report.message;\n" +
+            "    return",
+            "    LOG(ERROR) << report.message;\n" +
+            "    WaitForExit(child);\n" +
+            "    return",
+        ),
+        (
+            "a_signal_told_as_a_status",
+            "another-end-said",
+            "if (WIFSIGNALED(wait_status)) {",
+            "if (WIFSIGNALED(wait_status) && wait_status != 9) {",
+        ),
+        (
+            "the_raw_status_told",
+            "another-status-said",
+            "absl::StrCat(\"exit status \", WEXITSTATUS(wait_status))",
+            "absl::StrCat(\"exit status \", wait_status)",
+        ),
+        (
+            "an_end_not_told",
+            "end-not-said",
+            "  LOG(ERROR) << report.message << \" (\" <<",
+            "  LOG(INFO) << report.message << \" (\" <<",
+        ),
+        (
+            "an_unknown_end_not_told",
+            "unknown-end-not-said",
+            "LOG(ERROR) << report.message << \" (how is unknown",
+            "LOG(INFO) << report.message << \" (how is unknown",
+        ),
+        (
+            "another_line_told",
+            "another-line",
+            "  if (report.ready) {\n",
+            "  LOG(WARNING) << \"told\";\n" +
+            "  if (report.ready) {\n",
+        ),
+    ],
+    replaced = STARTUP_CHANNEL_REPLACED,
+    source = "proof_only/harness_startup_channel.cc",
+    stubs = ["@bedrock//bedrock/proof:log_stubs"],
+    deps = STARTUP_CHANNEL_DEPS,
+)
+
 # When a sync point runs (dcfs/periodic_sync.cc).
 cc_library(
     name = "periodic_sync_ghost",

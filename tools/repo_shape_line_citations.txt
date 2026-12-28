@@ -11,7 +11,7 @@ docs/plan/notes/24.10-integration-2026-10-26.md 1
 docs/plan/notes/25.44-survey-2026-10-24.md 24
 docs/plan/notes/25.69-survey-2026-10-24.md 16
 docs/plan/notes/25.75-survey-2026-10-24.md 16
-docs/plan/notes/25.76-survey-2026-10-24.md 42
+docs/plan/notes/25.76-survey-2026-10-24.md 41
 docs/plan/notes/25.77-survey-2026-10-24.md 12
 docs/plan/notes/25.78-survey-2026-10-24.md 22
 docs/plan/notes/25.79-survey-2026-10-24.md 19

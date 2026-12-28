@@ -4576,7 +4576,6 @@ WRAP_BINARIES = [
     "//dcfs:main_static_traced_fault_generation_moves",
     "//dcfs:main_static_traced_fault_recheck_blind",
     "//dcfs:mount_holders_test_bin",
-    "//dcfs:startup_channel_fault_test_bin",
     "//dcfs:subprocess_test_bin",
     "//dcfs:syslog_sink_test_bin",
     "//dcfs:umount_helper_test_bin",
