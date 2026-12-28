@@ -1,15 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "tools/trace_validate.h"
 
-#include "absl/container/btree_map.h"
-#include "absl/container/btree_set.h"
-
-// WIFEXITED, WEXITSTATUS and WTERMSIG: misc-include-cleaner
-// attributes the POSIX macros to this C header (docs/style.md, "A POSIX
-// macro").
-// NOLINTNEXTLINE(modernize-deprecated-headers): the macros are defined here.
-#include <stdlib.h>
-
 #include <algorithm>
 #include <atomic>
 #include <cctype>
@@ -27,6 +18,8 @@
 #include <vector>
 
 #include "absl/algorithm/container.h"
+#include "absl/container/btree_map.h"
+#include "absl/container/btree_set.h"
 #include "absl/container/fixed_array.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
@@ -40,9 +33,10 @@
 #include "absl/strings/strip.h"
 #include "bedrock/status.h"
 #include "bedrock/subprocess.h"
-#include "bedrock/testonly/files.h"
 #include "dcfs/testonly/trace_names.h"
 #include "re2/re2.h"
+#include "tools/trace_lines.h"
+#include "tools/trace_record.h"
 
 namespace dcfs {
 namespace {
@@ -56,10 +50,6 @@ constexpr std::string_view kName = kTraceValidateName;
 constexpr size_t kErrorTailLines = 40;
 constexpr size_t kErrorLines = 20;
 constexpr size_t kErrorContext = 3;
-
-// How many lines of the guest's output a failed run shows.
-// chosen: the 200 the shell version showed (tail -n 200).
-constexpr size_t kGuestTailLines = 200;
 
 // The first event of a trace file is its begin line.
 constexpr int64_t kHeaderLines = 1;
@@ -155,15 +145,15 @@ struct KindSpec {
 
 constexpr KindSpec SpecOf(Kind kind) {
   if (kind == Kind::kDirectory) {
-    return {.tag = "DCFS-TRACE ", .prefix = "", .module = "Trace"};
+    return {.tag = kDirectoryTag, .prefix = "", .module = "Trace"};
   }
   if (kind == Kind::kFile) {
-    return {.tag = "DCFS-REVAL ", .prefix = "reval/", .module = "RevalTrace"};
+    return {.tag = kFileTag, .prefix = "reval/", .module = "RevalTrace"};
   }
   if (kind == Kind::kNodeId) {
-    return {.tag = "DCFS-LIFE ", .prefix = "life/", .module = "LifetimeTrace"};
+    return {.tag = kNodeIdTag, .prefix = "life/", .module = "LifetimeTrace"};
   }
-  return {.tag = "DCFS-IDENT ", .prefix = "ident/", .module = "IdentTrace"};
+  return {.tag = kIdentityTag, .prefix = "ident/", .module = "IdentTrace"};
 }
 
 // The recorder lines of `serial` with `tag`, without their CRs: each from
@@ -181,8 +171,8 @@ std::vector<std::string> TaggedLines(std::string_view serial,
   for (std::string_view line : absl::StrSplit(serial, '\n')) {
     std::string clean(line);
     std::erase(clean, '\r');
-    if (size_t at = clean.find(tag); at != std::string::npos) {
-      lines.push_back(clean.substr(at));
+    if (std::string_view part = FromTag(clean, tag); !part.empty()) {
+      lines.emplace_back(part);
     }
   }
   return lines;
@@ -570,6 +560,7 @@ absl::Status SetOption(std::string_view line, TraceValidateOptions *options,
   absl::btree_map<std::string, std::string *> strings = {
       {"launcher", &options->launcher},
       {"run_qemu", &options->run_qemu},
+      {"recorded", &options->recorded},
       {"log", &options->log},
       {"java", &options->java},
       {"classpath", &options->classpath},
@@ -656,33 +647,6 @@ std::vector<std::string> GuestArgv(const TraceValidateOptions &options,
   return argv;
 }
 
-int ShellExitStatus(int wait_status) {
-  // A shell reports a signal's death as 128 plus its number.
-  constexpr int kSignalBase = 128;
-  return WIFEXITED(wait_status) ? WEXITSTATUS(wait_status)
-                                : kSignalBase + WTERMSIG(wait_status);
-}
-
-std::string GuestFailure(std::string_view output, int wait_status) {
-  std::vector<std::string_view> lines = Lines(output);
-  size_t from =
-      lines.size() > kGuestTailLines ? lines.size() - kGuestTailLines : 0;
-  std::string out;
-  for (size_t i = from; i < lines.size(); ++i) {
-    absl::StrAppend(&out, lines[i], "\n");
-  }
-  absl::StrAppend(&out, kName, "FAIL: the guest run failed (exit status ",
-                  ShellExitStatus(wait_status), ")\n");
-  return out;
-}
-
-absl::StatusOr<std::string> ReadSerialLog(const TraceValidateOptions &options,
-                                          std::string_view cwd,
-                                          std::string_view undeclared_dir) {
-  if (!options.log.empty()) return ReadFileToString(Absolute(cwd, options.log));
-  return ReadFileToString(Absolute(undeclared_dir, "serial.log"));
-}
-
 absl::StatusOr<TraceValidateOptions> ParseTraceValidateOptions(
     std::string_view text) {
   TraceValidateOptions options;
@@ -702,6 +666,10 @@ absl::StatusOr<TraceValidateOptions> ParseTraceValidateOptions(
   if (options.log.empty() == options.launcher.empty()) {
     return InvalidArgumentErrorBuilder()
            << "exactly one of log and launcher is needed";
+  }
+  if (!options.recorded.empty() && options.launcher.empty()) {
+    return InvalidArgumentErrorBuilder()
+           << "recorded is what a guest's run left, and no launcher says which";
   }
   if (!options.launcher.empty() && options.run_qemu.empty() && !options.uml) {
     return InvalidArgumentErrorBuilder() << "a launcher needs run_qemu";
