@@ -59,3 +59,4 @@ workers and the cloud threads.
 <!-- rule: process/little-process -->
 <!-- rule: style/mechanize-rules -->
 <!-- rule: process/repository-tools -->
+<!-- rule: style/search-before-writing -->

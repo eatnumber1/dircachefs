@@ -153,3 +153,5 @@ workers and the cloud threads.
 - [Repository tools](https://github.com/eatnumber1/groundrules/blob/eb3effd0b5c08d043dab8d2b1cde0505cf1cc33e/docs/rules/process/repository-tools.md):
   A scratch script must not change the repository. When no reviewed tool fits,
   an agent must file a follow-up. An agent must not write a parallel tool.
+- [Search before you write a helper](docs/rules/style/search-before-writing.md):
+  Before an author adds a helper, the author must search the helper catalogue.

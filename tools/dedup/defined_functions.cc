@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "tools/dedup/defined_functions.h"
 
-#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -9,27 +8,20 @@
 #include <vector>
 
 #include "absl/base/nullability.h"
+#include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
-#include "absl/strings/str_join.h"
 #include "absl/strings/strip.h"
-#include "bedrock/status.h"
-#include "clang/AST/ASTConsumer.h"
 #include "clang/AST/ASTContext.h"
 #include "clang/AST/Decl.h"
 #include "clang/AST/DynamicRecursiveASTVisitor.h"
 #include "clang/AST/Stmt.h"
-#include "clang/Basic/FileManager.h"
-#include "clang/Basic/FileSystemOptions.h"
 #include "clang/Basic/SourceLocation.h"
 #include "clang/Basic/SourceManager.h"
 #include "clang/Basic/TokenKinds.h"
 #include "clang/Frontend/CompilerInstance.h"
-#include "clang/Frontend/FrontendAction.h"
 #include "clang/Lex/Lexer.h"
 #include "clang/Lex/Token.h"
-#include "clang/Tooling/Tooling.h"
-#include "llvm/ADT/IntrusiveRefCntPtr.h"
-#include "llvm/ADT/StringRef.h"
+#include "tools/dedup/parsed_source.h"
 #include "tools/dedup/similar_functions.h"
 
 namespace dcfs {
@@ -115,50 +107,17 @@ class FunctionCollector final : public clang::DynamicRecursiveASTVisitor {
   std::vector<FunctionTokens> &functions_;
 };
 
-class CollectingConsumer final : public clang::ASTConsumer {
- public:
-  explicit CollectingConsumer(std::vector<FunctionTokens> &functions)
-      : functions_(functions) {}
-
-  void HandleTranslationUnit(clang::ASTContext &context) override {
-    FunctionCollector(context, functions_)
-        .TraverseDecl(context.getTranslationUnitDecl());
-  }
-
- private:
-  std::vector<FunctionTokens> &functions_;
-};
-
-class CollectingAction final : public clang::ASTFrontendAction {
- public:
-  explicit CollectingAction(std::vector<FunctionTokens> &functions)
-      : functions_(functions) {}
-
- protected:
-  absl_nonnull std::unique_ptr<clang::ASTConsumer> CreateASTConsumer(
-      clang::CompilerInstance & /*compiler*/,
-      llvm::StringRef /*file*/) override {
-    return std::make_unique<CollectingConsumer>(functions_);
-  }
-
- private:
-  std::vector<FunctionTokens> &functions_;
-};
-
 }  // namespace
 
 absl::StatusOr<std::vector<FunctionTokens>> DefinedFunctions(
     const std::vector<std::string> &command) {
   std::vector<FunctionTokens> functions;
-  llvm::IntrusiveRefCntPtr<clang::FileManager> files =
-      llvm::makeIntrusiveRefCnt<clang::FileManager>(clang::FileSystemOptions());
-  clang::tooling::ToolInvocation invocation(
-      command, std::make_unique<CollectingAction>(functions), files.get());
-  // Clang has said why on standard error.
-  if (!invocation.run()) {
-    return InvalidArgumentErrorBuilder()
-           << "clang refuses " << absl::StrJoin(command, " ");
-  }
+  RETURN_IF_ERROR(ReadParsedSource(
+      command, [&functions](clang::CompilerInstance &compiler) {
+        clang::ASTContext &context = compiler.getASTContext();
+        FunctionCollector(context, functions)
+            .TraverseDecl(context.getTranslationUnitDecl());
+      }));
   return functions;
 }
 

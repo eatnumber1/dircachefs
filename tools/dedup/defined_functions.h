@@ -14,9 +14,8 @@ namespace dcfs {
 
 // The functions defined in the source `command` compiles and in the headers of
 // this repository it includes, in the order of their definitions; a lambda is
-// part of the function it is in. `command` is the compiler and its arguments: a
-// driver finds its configuration and its headers beside the compiler's path. A
-// source that does not compile is an error.
+// part of the function it is in. `command` is ReadParsedSource's
+// (parsed_source.h).
 absl::StatusOr<std::vector<FunctionTokens>> DefinedFunctions(
     const std::vector<std::string> &command);
 

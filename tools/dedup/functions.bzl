@@ -33,9 +33,18 @@ _SourcesInfo = provider(
 
 _KINDS = ("cc_library", "cc_binary")
 
-def _aspect_impl(target, ctx):
-    if ctx.rule.kind not in _KINDS:
-        return [_SourcesInfo(flags = [], inputs = depset(), sources = [])]
+def compilation(target, ctx):
+    """How the build compiles the sources and headers of `target`.
+
+    Args:
+      target: a C++ target.
+      ctx: the context of an aspect that has the fragment "cpp" and the
+        toolchain of use_cc_toolchain().
+
+    Returns:
+      A struct of `flags`, the compiler's, and `inputs`, a depset of what it
+      reads.
+    """
     cc_toolchain = find_cpp_toolchain(ctx)
     feature_configuration = cc_common.configure_features(
         ctx = ctx,
@@ -56,9 +65,15 @@ def _aspect_impl(target, ctx):
         ],
     )
     flags = compile_flags(ctx, target, cc_toolchain, feature_configuration)
+    return struct(flags = flags, inputs = inputs)
+
+def _aspect_impl(target, ctx):
+    if ctx.rule.kind not in _KINDS:
+        return [_SourcesInfo(flags = [], inputs = depset(), sources = [])]
+    compiled = compilation(target, ctx)
     return [_SourcesInfo(
-        flags = flags,
-        inputs = inputs,
+        flags = compiled.flags,
+        inputs = compiled.inputs,
         sources = [s for s in ctx.rule.files.srcs if s.extension == "cc"],
     )]
 
