@@ -4483,12 +4483,30 @@ absl::StatusOr<FileDescriptor> CreateAt(Context &ctx, const Credentials &caller,
                                         const FileDescriptor &parent_fd,
                                         std::string_view name, int flags,
                                         mode_t mode) {
+  int how = O_EXCL;
+  bool may_find_another = false;
+  if (!ctx.filesystem.exclusive_create_keeps_times) {
+    may_find_another = (flags & O_EXCL) == 0;
+    how = may_find_another ? O_NOFOLLOW | O_NONBLOCK : O_DIRECT;
+    // The client refuses O_DIRECT beside O_APPEND, which it may do only where
+    // the program has asked for both.
+    if (!may_find_another && (flags & O_DIRECT) == 0) flags &= ~O_APPEND;
+  }
   BackingCall(ctx, "openat O_CREAT");
-  int no_other =
-      ctx.filesystem.exclusive_create_keeps_times ? O_EXCL : O_NOFOLLOW;
-  return AsCaller(caller, [&] {
-    return BackingOpenat(parent_fd, name, flags | O_CREAT | no_other, mode);
+  absl::StatusOr<FileDescriptor> made = AsCaller(caller, [&] {
+    return BackingOpenat(parent_fd, name, flags | O_CREAT | how, mode);
   });
+  if (!may_find_another) return made;
+  // The open of what is no regular file succeeds (a FIFO), or fails in many
+  // ways: EISDIR, ELOOP, ENXIO, and EIO where the server says that it is none.
+  BackingCall(ctx, "fstatat");
+  absl::StatusOr<struct stat> there =
+      made.ok() ? BackingFstat(*made)
+                : BackingFstatat(parent_fd, name, AT_SYMLINK_NOFOLLOW);
+  if (there.ok() && !S_ISREG(there->st_mode)) {
+    return ErrnoToStatus(EEXIST, "What is at the name to create is no file");
+  }
+  return made;
 }
 
 absl::StatusOr<FileDescriptor> OpenFileAt(Context &ctx,

@@ -151,10 +151,10 @@ class NfsRecallTest : public Cthon04Test {
   }
 
   // A file written through dcfs and closed; `synced` ends it with an fsync.
-  static absl::Status Write(std::string_view name, bool synced) {
-    ASSIGN_OR_RETURN(
-        FileDescriptor fd,
-        BackingOpenat(DirFd::kCwd, Through(name), O_CREAT | O_RDWR, 0644));
+  static absl::Status Write(std::string_view name, bool synced, int flags = 0) {
+    ASSIGN_OR_RETURN(FileDescriptor fd,
+                     BackingOpenat(DirFd::kCwd, Through(name),
+                                   O_CREAT | O_RDWR | flags, 0644));
     ASSIGN_OR_RETURN(
         size_t wrote,
         BackingWrite(fd, "written", std::string_view("written").size()));
@@ -162,6 +162,12 @@ class NfsRecallTest : public Cthon04Test {
       return InternalErrorBuilder() << "short write";
     }
     return synced ? BackingFsync(fd) : absl::OkStatus();
+  }
+
+  static std::string ModifiedAt(const std::string &path) {
+    absl::StatusOr<struct stat> st = BackingFstatat(DirFd::kCwd, path);
+    if (!st.ok()) return st.status().ToString();
+    return absl::StrFormat("%d.%09d", st->st_mtim.tv_sec, st->st_mtim.tv_nsec);
   }
 
   // What the client's own mount and dcfs say of `name`.
@@ -217,6 +223,9 @@ TEST_F(NfsRecallTest, DcfsGivesAndTakesAsTheClientDoesAfterARecall) {
   }
   // Written and closed, never synced by us.
   ASSERT_THAT(Write("u", /*synced=*/false), IsOk());
+  // One that the program wanted new (row F3217).
+  ASSERT_THAT(Write("e", /*synced=*/false, O_EXCL), IsOk());
+  std::string made_at = ModifiedAt(Through("e"));
   // Opened through dcfs, written, and kept open, not synced: the open state
   // on the client that holds its delegation.
   ASSERT_OK_AND_ASSIGN(
@@ -239,6 +248,8 @@ TEST_F(NfsRecallTest, DcfsGivesAndTakesAsTheClientDoesAfterARecall) {
   }
   ASSERT_OK_AND_ASSIGN(uint64_t unsynced, InodeOf("u"));
   recalled.insert(unsynced);
+  ASSERT_OK_AND_ASSIGN(uint64_t exclusive, InodeOf("e"));
+  recalled.insert(exclusive);
   ASSERT_OK_AND_ASSIGN(uint64_t open_inode, InodeOf("o"));
   ASSERT_OK_AND_ASSIGN(uint64_t read_inode, InodeOf("r"));
   for (uint64_t inode : recalled) {
@@ -258,9 +269,13 @@ TEST_F(NfsRecallTest, DcfsGivesAndTakesAsTheClientDoesAfterARecall) {
                after.contains(read_inode) ? "yes" : "no");
   EXPECT_TRUE(after.contains(open_inode));
 
+  // The return of its delegation leaves the time of the write.
+  EXPECT_EQ(ModifiedAt(OnServer("e")), made_at);
+  EXPECT_EQ(ModifiedAt(Through("e")), made_at);
+
   // What dcfs says is what the client's own mount says, and what is written
   // through dcfs is what it reads.
-  for (std::string_view name : {"s0", "s1", "s2", "u", "o", "r"}) {
+  for (std::string_view name : {"s0", "s1", "s2", "u", "e", "o", "r"}) {
     EXPECT_EQ(Stat(Through(name)), Stat(OnClient(name))) << name;
   }
   ASSERT_OK_AND_ASSIGN(std::string unsynced_text,

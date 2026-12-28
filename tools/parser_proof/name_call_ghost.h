@@ -63,6 +63,10 @@ struct NameCalls {
   dev_t device = 0;
   // Whether the filesystem is one on which dcfs creates with O_EXCL.
   bool exclusive = true;
+  // Whether a CREATE looked at what is at the name, after its attempt.
+  bool looked = false;
+  // Whether what a CREATE found at the name was told to be no regular file.
+  bool no_file_is_there = false;
   // Whether the caller's syscalls are made now, and whether one was.
   bool as_caller = false;
   bool asked = false;

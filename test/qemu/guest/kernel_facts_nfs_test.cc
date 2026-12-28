@@ -24,6 +24,7 @@
 #include <sys/poll.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/sysmacros.h>
 #include <unistd.h>
 
 #include <array>
@@ -5389,6 +5390,116 @@ TEST_F(NfsFactsTest, AReusedNumberHasAnotherHandle) {
   ASSERT_OK_AND_ASSIGN(Handle reused, Handle::Of(path));
   Pin("reused.handle", reused.SameBytes(handle) ? "same" : "another",
       "another");
+}
+
+// An open with O_CREAT and O_NONBLOCK waits for nobody at a FIFO that somebody
+// else has put at the name. Where the client took the name for absent, the
+// server's answer for what is no regular file is an EIO.
+TEST_F(NfsFactsTest, ACreateFindsWhatIsThereWithoutWaiting) {
+  ASSERT_OK_AND_ASSIGN(std::string nfs, MountExport(NfsClientVersion::kV42));
+  struct Case {
+    std::string_view name;
+    mode_t type = 0;
+    // Where the client took the name for absent, and where it knows what is
+    // there: of an open to read and of one to write.
+    int absent = 0;
+    int to_read = 0;
+    int to_write = 0;
+  };
+  constexpr Case kCases[] = {
+      {.name = "fifo", .type = S_IFIFO, .absent = EIO, .to_write = ENXIO},
+      {.name = "socket",
+       .type = S_IFSOCK,
+       .absent = EIO,
+       .to_read = ENXIO,
+       .to_write = ENXIO},
+      {.name = "null", .type = S_IFCHR, .absent = EIO},
+      {.name = "directory",
+       .type = S_IFDIR,
+       .absent = EISDIR,
+       .to_read = EISDIR,
+       .to_write = EISDIR},
+  };
+  auto make = [](const std::string &path, mode_t type) {
+    constexpr mode_t kMode = 0755;
+    // Documentation/admin-guide/devices.txt: /dev/null.
+    constexpr unsigned kMemory = 1;
+    constexpr unsigned kNull = 3;
+    if (type == S_IFDIR) return Mkdir(path);
+    return BackingMknodat(DirFd::Cwd(), path, type | kMode,
+                          makedev(kMemory, kNull));
+  };
+  auto create = [](const std::string &path, int access) {
+    return StatusToErrno(
+        BackingOpenat(DirFd::Cwd(), path,
+                      access | O_CREAT | O_NOFOLLOW | O_NONBLOCK, kFileMode)
+            .status());
+  };
+  for (const Case &c : kCases) {
+    SCOPED_TRACE(c.name);
+    for (int access : {O_RDONLY, O_WRONLY}) {
+      std::string absent = absl::StrCat("/absent_", c.name, access);
+      EXPECT_EQ(StatusToErrno(Fresh(absl::StrCat(nfs, absent)).status()),
+                ENOENT);
+      ASSERT_THAT(make(absl::StrCat(ServerDir(), absent), c.type), IsOk());
+      EXPECT_EQ(create(absl::StrCat(nfs, absent), access), c.absent) << access;
+    }
+    std::string known = absl::StrCat(nfs, "/known_", c.name);
+    ASSERT_THAT(make(known, c.type), IsOk());
+    EXPECT_EQ(create(known, O_RDONLY), c.to_read);
+    EXPECT_EQ(create(known, O_WRONLY), c.to_write);
+  }
+}
+
+// The time of the last change of a file that is made, closed, opened again and
+// written, before and after its delegation is returned. An exclusive create
+// moves it on Linux 7.3's knfsd: it keeps the client's verifier, its jiffies,
+// as the original time of the write delegation that the same OPEN grants, which
+// lies in the future until the jiffies have wrapped, five minutes after the
+// boot, so it ignores the client's times at the return and stamps its own
+// (fs/nfsd/nfs4state.c:nfsd4_vet_deleg_time, nfsd4_finalize_deleg_timestamps).
+// With O_DIRECT the client asks for no delegation
+// (fs/nfs/nfs4proc.c:nfs4_map_atomic_open_share), and the next open gets it.
+TEST_F(NfsDelegationFactsTest, WhatCreateMovesTheTimesOfTheFile) {
+  struct Way {
+    std::string_view name;
+    int flags = 0;
+    bool moves = false;
+  };
+  for (Way way : {Way{.name = "plain"},
+                  Way{.name = "exclusive",
+                      .flags = O_EXCL,
+                      .moves = KernelAtLeast(kLinux73)},
+                  Way{.name = "direct", .flags = O_EXCL | O_DIRECT}}) {
+    ASSERT_OK_AND_ASSIGN(std::string nfs, Remount(NfsClientVersion::kV42));
+    constexpr int kFiles = 8;
+    std::vector<std::string> names;
+    std::vector<std::string> before;
+    for (int i = 0; i < kFiles; ++i) {
+      std::string name = absl::StrCat("/", way.name, i);
+      std::string path = absl::StrCat(nfs, name);
+      ASSERT_THAT(BackingOpenat(DirFd::Cwd(), path,
+                                O_WRONLY | O_CREAT | way.flags, kFileMode),
+                  IsOk());
+      ASSERT_OK_AND_ASSIGN(FileDescriptor fd,
+                           BackingOpenat(DirFd::Cwd(), path, O_RDWR));
+      ASSERT_THAT(BackingWrite(fd, path.data(), path.size()).status(), IsOk());
+      ASSERT_OK_AND_ASSIGN(struct statx stx, Fresh(path));
+      names.push_back(name);
+      before.push_back(
+          absl::StrCat(stx.stx_mtime.tv_sec, ".", stx.stx_mtime.tv_nsec));
+    }
+    ASSERT_THAT(UnmountAll(), IsOk());
+    std::vector<std::string> after;
+    for (const std::string &name : names) {
+      ASSERT_OK_AND_ASSIGN(struct statx stx,
+                           Fresh(absl::StrCat(ServerDir(), name)));
+      after.push_back(
+          absl::StrCat(stx.stx_mtime.tv_sec, ".", stx.stx_mtime.tv_nsec));
+    }
+    // (Each of them moves, and by its own write.)
+    EXPECT_EQ(after != before, way.moves) << way.name;
+  }
 }
 
 // What nfsd counts of one operation: the number of the operation in its
