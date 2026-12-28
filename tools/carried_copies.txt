@@ -121,3 +121,4 @@ tools/kernel_proof/xattr_glue.c | ours | - | - | -
 tools/kernel_proof/attribute_glue.c | ours | - | - | -
 tools/kernel_proof/stat_glue.c | ours | - | - | -
 tools/kernel_proof/open_glue.c | ours | - | - | -
+tools/kernel_proof/io_glue.c | ours | - | - | -

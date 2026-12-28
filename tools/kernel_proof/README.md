@@ -14,11 +14,12 @@ So there are two proofs, which meet at the stand-in and share no module:
   licence.
 
 The stand-ins (`credential_calls.*`, `name_calls.*`, `sync_calls.*`,
-`xattr_calls.*`, `attribute_calls.*`, `stat_calls.*` and `open_calls.*`) are
-under either licence (russ, 2026-12-26: "Let's prove the stand-ins like you
-suggest, dual-license those as GPL and polyform, and then prove dcfs against the
-stand-ins"). They include nothing else of the repository, and nothing of Abseil,
-so that the first proof has no code that the GPL does not go with.
+`xattr_calls.*`, `attribute_calls.*`, `stat_calls.*`, `open_calls.*` and
+`io_calls.*`) are under either licence (russ, 2026-12-26: "Let's prove the
+stand-ins like you suggest, dual-license those as GPL and polyform, and then
+prove dcfs against the stand-ins"). They include nothing else of the repository,
+and nothing of Abseil, so that the first proof has no code that the GPL does not
+go with.
 
 `linked_licences_kernel_test` here and `linked_licences_of_proofs_dcfs_test` in
 `tools/parser_proof` read the source files linked into every module of their
@@ -93,6 +94,13 @@ releases. The stand-in says who may open which object with which flags, what
 after. `harness_open_calls.cc` says what is proved, and `opens.bzl` has the
 runs. No proof of dcfs uses this stand-in yet either.
 
+`pread`, `pwrite` and `pwritev2` of a file, on the same releases. The stand-ins
+say how many bytes go where, which are refused, how long the file is after, and
+whether what was written is synced. `harness_io_calls.cc` says what is proved,
+and `ios.bzl` has the runs. `harness_io_change.cc` in
+`tools/parser_proof/proof_only` runs dcfs's own `ReadFile` and `WriteFile` on
+them, and proves that they do what the program's own calls would.
+
 ## How the kernel's code is read
 
 `kernel_bitcode.bzl` unpacks the kernel.org release, lays LKL's architecture
@@ -126,11 +134,16 @@ object that is always found, and through its check of the permission bits. It
 ends at the mount, the truncation and the file system, which may refuse. Its
 options for crux-llvm are in `hash_consing.conf`.
 
+The reads and writes (`ios.bzl`, `io_glue.c`) end at the pages: the file system
+there makes the kernel's common checks of a write, takes or gives any part of
+the bytes, and may refuse. `pwritev2` has a run for each choice of `RWF_APPEND`
+and `RWF_NOAPPEND`: crux-llvm had no end on all at once.
+
 The calls that write out (`syncs.bzl`, `sync_glue.c`) end at the writing of a
 file's pages, of an inode and of the disk: each such step may fail with any
 error.
 
-For these five crux-llvm joins the paths again after each branch
+For these six crux-llvm joins the paths again after each branch
 (`--path-strategy=always-merge`). For the calls that write out, a condition of
 the harness that is a branch costs more than the whole call, so it has none.
 
@@ -142,9 +155,9 @@ not. The memory that the allocator gives holds any bytes.
 
 1. Add its source to `CREDENTIAL_SOURCES` in `kernel_bitcode.bzl` or to
    `_SOURCES` in `names.bzl`, `syncs.bzl`, `xattrs.bzl`, `attributes.bzl`,
-   `stats.bzl` or `opens.bzl`, and its entry to the glue. A name that the link
-   does not find is one that the proof reaches and nobody defines: crux-llvm
-   says which.
+   `stats.bzl`, `opens.bzl` or `ios.bzl`, and its entry to the glue. A name that
+   the link does not find is one that the proof reaches and nobody defines:
+   crux-llvm says which.
 2. Write the stand-in, with the kernel's function named above it, add the call
    to the harness, and plant a break of each of its rules in `BUILD.bazel`.
 3. Use the stand-in in a proof of dcfs through a stub of the C library's
