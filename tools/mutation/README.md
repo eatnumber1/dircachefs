@@ -278,7 +278,7 @@ is a tooling error, and the cold build is paid there, not by the first mutant).
 For each mutant it edits the file, runs
 
 ```
-tools/bazel test --notest_keep_going --test_output=errors --config=fast //dcfs/...
+tools/bazel test --notest_keep_going --test_output=errors --build_tests_only --config=fast //dcfs/...
 tools/bazel test --notest_keep_going --test_output=errors //dcfs:dir_cache_fs_trace_test
 ```
 
@@ -292,6 +292,8 @@ mutant does not compile; not counted) only when the compiler's error is in the
 mutated file, otherwise `error`, a tooling failure (exit 2). An invocation that
 runs over `--timeout` is an `error` too: Bazel names a test that hangs, so what
 is left is slow tests, which say nothing of the mutant.
+`--build_tests_only` keeps a size filter to what it selects: Bazel builds every
+target of the pattern otherwise, and TLC checks a model in a build action.
 `--notest_keep_going` ends the mutant at its first failing test, so killed
 mutants are cheap and survivors cost the whole tier. The result file is
 rewritten after every mutant, so a long run can be read while it goes.
@@ -494,8 +496,8 @@ file. `run` copies the tree as before, writes the mutated module into the
 copy and runs, with one Bazel invocation per phase,
 
 ```
-tools/bazel test --notest_keep_going --test_output=errors --config=fast //formal/...
-tools/bazel test --notest_keep_going --test_output=errors --test_size_filters=small,medium //formal/...
+tools/bazel test --notest_keep_going --test_output=errors --build_tests_only --config=fast //formal/...
+tools/bazel test --notest_keep_going --test_output=errors --build_tests_only --test_size_filters=small,medium //formal/...
 ```
 
 (the small tier, then the small and medium tiers: the small results are
