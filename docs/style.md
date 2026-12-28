@@ -588,4 +588,4 @@ quoting) were not surveyed.
 | F3 | `tools/bazel run //tools:format` | the formatter is the pinned clang-format and `//tools:format_test` fails on an unformatted file (7.6a) | `tools/bazel test --config=fast //tools:format_test` |
 | F4 | `.githooks/pre-commit` (opt-in) | does not exist | `ls .githooks` |
 | F5 | `tools/*.c` reformatted | 2,537 tab-indented lines (`fhtest.c`, `testutil.c`) | `grep -lP '\t' tools/*.c` |
-| F6 | `layering_check` and `misc-include-cleaner` | no `.clang-tidy`, no `layering_check` in `.bazelrc` (phase 7) | `ls .clang-tidy; grep -n layering .bazelrc` |
+| F6 | `layering_check` and `misc-include-cleaner` | both on; `layering_check` is off in `test/qemu/` and a few packages of `tools/` (7.7) | `git grep -L layering_check -- '*BUILD.bazel'` |
