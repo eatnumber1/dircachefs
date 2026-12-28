@@ -1134,6 +1134,18 @@ TEST_F(HandleOfNoRowTest, ADirectoryIsCachedAtOnce) {
   Forget(d, 1);
 }
 
+// The kernel asks only of a symlink (vfs_readlink, get_link). No proof gives
+// this its coverage, tried: //tools/parser_proof:request_readlink_proof_test
+// proves it for any type, and the coverage build runs no proof. ELIBBAD is any
+// internal error (StatusToErrno).
+TEST_F(HandleOfNoRowTest, AReadlinkOfAFileIsRefused) {
+  WriteFile(Path("f"), "one");
+  Start();
+  auto [found, entry] = Lookup(kRootInode, "f");
+  ASSERT_EQ(found.error, 0);
+  EXPECT_EQ(Send(FUSE_READLINK, entry.nodeid, "").error, -ELIBBAD);
+}
+
 TEST_F(HandleOfNoRowTest, ASymlinkIsRead) {
   ASSERT_THAT(BackingSymlinkat("target", DirFd::Cwd(), Path("s")), IsOk());
   Start();
