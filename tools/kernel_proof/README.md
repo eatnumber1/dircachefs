@@ -58,9 +58,10 @@ on the same releases, by one of two descriptors of a file. A write that nobody
 waits for may fail before any step of a call and between them. The stand-ins
 say which descriptor hears of it, from which call and how often, what is still
 owed after the call, and that an answer of 0 means that every step was done.
-`harness_sync_calls.cc` says what is proved, and `syncs.bzl` has the runs. No
-proof of dcfs uses these stand-ins yet: `durable_stubs.cc` in
-`tools/parser_proof/proof_only` still has rules of its own.
+`harness_sync_calls.cc` says what is proved, and `syncs.bzl` has the runs. The
+proofs of dcfs's sync points have stubs of their own (`durable_stubs.cc`), and
+`harness_sync_steps.cc` in `tools/parser_proof/proof_only` proves that those may
+do all that the stand-ins of `syncfs` and `sync_file_range` do.
 
 The calls on extended attributes: `getxattr`, `setxattr`, `removexattr` and
 `listxattr`, on the same releases. The stand-ins say who may read and change a

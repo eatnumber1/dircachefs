@@ -42,10 +42,23 @@ namespace {
 // before: no later one writes it or says so (told_before).
 void MakeDurable() { g_durable.durable = !g_durable.told_before; }
 
+// Whether a harness says what happens to the filesystem, which then does.
+bool AsTold() {
+  if (!g_durable.choice.told) return false;
+  if (g_durable.choice.write_fails) g_durable.data_error = true;
+  return true;
+}
+
+bool Fails(const void *absl_nonnull name) {
+  const SyncChoice &choice = g_durable.choice;
+  return choice.told ? choice.fails : Either(name);
+}
+
 }  // namespace
 
 void World() {
   DurableGhost &g = g_durable;
+  if (AsTold()) return;
   if (!g.lost && Either("the-filesystem-fails")) {
     g.lost = true;
     if (g.MayBeSilent() && Either("silently")) {
@@ -161,7 +174,7 @@ absl::Status BackingSyncfs(const FileDescriptor &fd) {
   bool unheard = g.data_error;
   g.data_error = false;
   bool says = g.stopped && !g.read_only && g.syncfs_says_stopped;
-  if (says || unheard || dcfs::Either("syncfs")) {
+  if (says || unheard || dcfs::Fails("syncfs")) {
     g.syncfs_failed = true;
     return dcfs::Refuse();
   }
@@ -294,7 +307,7 @@ namespace bedrock {
 // The error of a write that this descriptor has not heard of, once.
 // Pinned: DataErrorFactsTest.ADescriptorHearsOnceOfAnErrorByWaitingForNoPage
 absl::Status BackingUnheardError(const FileDescriptor &) {
-  if (!dcfs::g_durable.unheard && !dcfs::Either("sync-file-range")) {
+  if (!dcfs::g_durable.unheard && !dcfs::Fails("sync-file-range")) {
     return absl::OkStatus();
   }
   dcfs::g_durable.unheard = false;

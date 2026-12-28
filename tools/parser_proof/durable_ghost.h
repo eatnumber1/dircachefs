@@ -17,7 +17,19 @@
 
 namespace dcfs {
 
+// What the next call does, where a harness says so (`told`,
+// harness_sync_steps.cc). Else the stubs do any of it.
+struct SyncChoice {
+  bool told = false;
+  // Whether a write of a file's data fails before the call looks, which is then
+  // all that happens to the filesystem; and whether the call fails of itself.
+  bool write_fails = false;
+  bool fails = false;
+};
+
 struct DurableGhost {
+  SyncChoice choice;
+
   // The backing filesystem: its choices, and its root's descriptor.
   SyncScheme scheme = SyncScheme::kEachObject;
   bool syncfs_says_stopped = false;
