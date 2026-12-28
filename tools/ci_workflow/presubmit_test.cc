@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "tools/ci_workflow/presubmit.h"
 
-#include <array>
 #include <string>
 #include <string_view>
 
@@ -19,207 +18,193 @@ using ::testing::Contains;
 using ::testing::ElementsAre;
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
+using ::testing::Not;
 
-constexpr std::string_view kPresubmit = "PRESUBMIT_WORKFLOW";
-constexpr std::string_view kClosed = "CLOSED_WORKFLOW";
+constexpr std::string_view kBuildBuddy = "BUILDBUDDY";
+constexpr std::string_view kLabelWorkflow = "LABEL_WORKFLOW";
 constexpr std::string_view kKeyAction = "KEY_ACTION";
 constexpr std::string_view kMergify = "MERGIFY";
 constexpr std::string_view kRunsThePresubmit =
-    R"(exec "$RUNNER_TEMP/history_gate")";
+    "      - run: '\"$HOME/history_gate\"'\n";
 constexpr std::string_view kGivesTheRange =
-    R"(//tools:history_gate -- "$BASE" "$TIP")";
+    "//tools:history_gate -- \"$(git rev-parse refs/presubmit/base)\" "
+    "\"$(git rev-parse refs/presubmit/tip)\"";
 
-Workflow PresubmitEdited(const Edit &edit) {
-  return ParseWorkflow(Edited(FileOf(kPresubmit), edit));
+std::string BuildBuddyEdited(const Edit &edit) {
+  return Edited(FileOf(kBuildBuddy), edit);
 }
 
 TEST(PresubmitTest, TheWholePresubmitJudgesEachPullRequestOfOurBranches) {
-  EXPECT_THAT(PresubmitProblems(WorkflowOf(kPresubmit)), IsEmpty());
+  EXPECT_THAT(PresubmitProblems(FileOf(kBuildBuddy)), IsEmpty());
 }
 
 TEST(PresubmitTest, AForkThatDoesNotFailIsRejected) {
   for (const Edit &edit :
-       {Edit{.old_text = "full_name != github.repository",
-             .new_text = "full_name == github.repository"},
-        Edit{.old_text = "run: exit 1", .new_text = "run: exit 0"},
+       {Edit{.old_text = "${BUILDBUDDY_API_KEY:?", .new_text = "${KEY:-"},
         Edit{.old_text = "    steps:\n",
-             .new_text =
-                 "    steps:\n      - name: First\n        run: ls\n"}}) {
-    EXPECT_THAT(PresubmitProblems(PresubmitEdited(edit)),
+             .new_text = "    steps:\n      - run: ls\n"}}) {
+    EXPECT_THAT(PresubmitProblems(BuildBuddyEdited(edit)),
                 ElementsAre(HasSubstr("fail for a pull request from a fork")))
         << edit.new_text;
   }
 }
 
-TEST(PresubmitTest, ACheckWithTheNameOfASkippedJobIsRejected) {
-  EXPECT_THAT(PresubmitProblems(PresubmitEdited(
-                  {.old_text = "    name: //:presubmit\n", .new_text = ""})),
-              ElementsAre(HasSubstr("is not named //:presubmit")));
+TEST(PresubmitTest, ACheckOfAnotherNameIsRejected) {
+  for (const Edit &edit : {Edit{.old_text = "  - name: //:presubmit\n",
+                                .new_text = "  - name: other\n"},
+                           Edit{.old_text = "actions:\n",
+                                .new_text = "actions:\n  - name: other\n"}}) {
+    EXPECT_THAT(PresubmitProblems(BuildBuddyEdited(edit)),
+                ElementsAre(HasSubstr("one action, named //:presubmit")))
+        << edit.new_text;
+  }
 }
 
-TEST(PresubmitTest, AJobThatMayNotRunIsRejected) {
-  EXPECT_THAT(
-      PresubmitProblems(PresubmitEdited(
-          {.old_text = "    runs-on:",
-           .new_text = "    if: ${{ github.event_name == 'merge_group' }}\n"
-                       "    runs-on:"})),
-      ElementsAre(HasSubstr("skipped job as passed")));
-  EXPECT_THAT(PresubmitProblems(PresubmitEdited(
-                  {.old_text = "\n  pull_request:\n",
-                   .new_text = "\n  pull_request:\n    paths: [dcfs]\n"})),
-              ElementsAre(HasSubstr("on every pull request")));
+TEST(PresubmitTest, ACheckThatMayNotRunIsRejected) {
+  for (const Edit &edit :
+       {Edit{.old_text = "      pull_request:\n", .new_text = "      push:\n"},
+        Edit{.old_text = "        merge_with_base: false\n",
+             .new_text = "        merge_with_base: false\n"
+                         "        skip_drafts: true\n"},
+        Edit{.old_text = "        merge_with_base: false\n", .new_text = ""}}) {
+    EXPECT_THAT(PresubmitProblems(BuildBuddyEdited(edit)),
+                ElementsAre(HasSubstr("on every pull request")))
+        << edit.new_text;
+  }
 }
 
 TEST(PresubmitTest, TheCoverageServerUnpacksNothingAgain) {
-  EXPECT_THAT(UnpacksTwice(WorkflowOf(kPresubmit)), IsEmpty());
+  EXPECT_THAT(UnpacksTwice(FileOf(kBuildBuddy)), IsEmpty());
 }
 
 TEST(PresubmitTest, ACoverageServerThatUnpacksAgainIsRejected) {
   for (const Edit &edit :
-       {Edit{.old_text = R"(-coverage/external/")",
-             .new_text = R"(-other/external/")"},
-        Edit{.old_text = "cp -al ", .new_text = "ls "},
-        Edit{.old_text = "- name: Give the coverage stages'",
-             .new_text = "- name: Early\n        run: tools/bazel info\n"
-                         "      - name: Give the coverage stages'"}}) {
-    EXPECT_THAT(UnpacksTwice(PresubmitEdited(edit)),
-                ElementsAre(HasSubstr("LLVM")))
+       {Edit{.old_text = " --repo_contents_cache=~/", .new_text = " --x=~/"},
+        Edit{.old_text = ">user.bazelrc", .new_text = ">other.bazelrc"},
+        Edit{.old_text = "    steps:\n",
+             .new_text = "    steps:\n      - run: tools/bazel info\n"},
+        Edit{.old_text = "    steps:\n", .new_text = "    no_steps:\n"}}) {
+    EXPECT_THAT(UnpacksTwice(BuildBuddyEdited(edit)),
+                ElementsAre(HasSubstr("repo contents cache")))
         << edit.new_text;
   }
-  EXPECT_THAT(UnpacksTwice(
-                  PresubmitEdited({.old_text = "build --repo_contents_cache=~/",
-                                   .new_text = "build --other=~/"})),
-              ElementsAre(HasSubstr("repo contents cache")));
-  EXPECT_THAT(UnpacksTwice(ParseWorkflow("jobs:\n")),
-              ElementsAre(HasSubstr("LLVM"), HasSubstr("contents cache")));
+}
+
+TEST(PresubmitTest, AnotherBranchsMachineIsRejected) {
+  EXPECT_THAT(MachineProblems(FileOf(kBuildBuddy)), IsEmpty());
+  EXPECT_THAT(MachineProblems(BuildBuddyEdited(
+                  {.old_text = "      allow-universal-snapshot: \"false\"\n",
+                   .new_text = ""})),
+              ElementsAre(HasSubstr("machine of another branch")));
 }
 
 TEST(PresubmitTest, APresubmitThatIsNotWholeIsRejected) {
   for (std::string_view flag :
        {"--local", "--pull-request", "--pushed", "--before-tests"}) {
-    std::string build =
-        absl::StrCat("//tools:history_gate -- ", flag, R"( "$BASE" "$TIP")");
-    EXPECT_THAT(PresubmitProblems(PresubmitEdited(
-                    {.old_text = kGivesTheRange, .new_text = build})),
-                ElementsAre(HasSubstr("the range"), HasSubstr(flag)));
+    EXPECT_THAT(
+        PresubmitProblems(BuildBuddyEdited(
+            {.old_text = "//tools:history_gate -- ",
+             .new_text = absl::StrCat("//tools:history_gate -- ", flag, " ")})),
+        ElementsAre(HasSubstr("the range"), HasSubstr("last step"),
+                    HasSubstr(flag)));
   }
 }
 
-TEST(PresubmitTest, APresubmitWithoutTheRangeIsRejected) {
-  EXPECT_THAT(
-      PresubmitProblems(PresubmitEdited(
-          {.old_text = kGivesTheRange, .new_text = "//tools:history_gate"})),
-      ElementsAre(HasSubstr("not built with the range")));
-  EXPECT_THAT(
-      PresubmitProblems(PresubmitEdited(
-          {.old_text = kRunsThePresubmit,
-           .new_text = absl::StrCat(kRunsThePresubmit, R"( "$BASE")")})),
-      ElementsAre(HasSubstr("which it drops")));
+TEST(PresubmitTest, APresubmitWithoutTheRangeOrOfTheTipIsRejected) {
+  for (const Edit &edit :
+       {Edit{.old_text = kGivesTheRange, .new_text = "//tools:history_gate"},
+        Edit{.old_text = "git checkout -q --detach refs/presubmit/base",
+             .new_text = "ls"}}) {
+    EXPECT_THAT(PresubmitProblems(BuildBuddyEdited(edit)),
+                Contains(HasSubstr("not built with the range")))
+        << edit.new_text;
+  }
 }
 
 TEST(PresubmitTest, APresubmitThatNeedNotRunOrPassIsRejected) {
-  EXPECT_THAT(PresubmitProblems(PresubmitEdited(
-                  {.old_text = kRunsThePresubmit, .new_text = "ls"})),
-              ElementsAre(HasSubstr("one step that runs the presubmit")));
-  EXPECT_THAT(
-      PresubmitProblems(PresubmitEdited(
-          {.old_text = "        run: exec",
-           .new_text = "        if: ${{ failure() }}\n        run: exec"})),
-      ElementsAre(HasSubstr("skipped")));
-  EXPECT_THAT(PresubmitProblems(
-                  PresubmitEdited({.old_text = "    timeout-minutes:",
-                                   .new_text = "    continue-on-error: true\n"
-                                               "    timeout-minutes:"})),
-              ElementsAre(HasSubstr("fail and pass")));
-  EXPECT_THAT(PresubmitProblems(ParseWorkflow("jobs:\n")),
-              ElementsAre("no job presubmit"));
-  EXPECT_THAT(PresubmitProblems(ParseWorkflow("jobs:\n  presubmit:\n")),
-              ElementsAre(HasSubstr("is not named //:presubmit"),
+  for (const Edit &edit :
+       {Edit{.old_text = kRunsThePresubmit, .new_text = "      - run: ls\n"},
+        Edit{.old_text = "history_gate\"'", .new_text = "history_gate\" x'"},
+        Edit{.old_text = "history_gate\"'",
+             .new_text = "history_gate\" || true'"},
+        Edit{.old_text = "git checkout -q --detach refs/presubmit/tip",
+             .new_text = "ls"}}) {
+    EXPECT_THAT(PresubmitProblems(BuildBuddyEdited(edit)),
+                ElementsAre(HasSubstr("the presubmit at the tip")))
+        << edit.new_text;
+  }
+  EXPECT_THAT(PresubmitProblems("actions:\n"),
+              ElementsAre(HasSubstr("named //:presubmit"),
                           HasSubstr("on every pull request"),
-                          HasSubstr("fail for a pull request from a fork"),
-                          HasSubstr("one step that runs the presubmit")));
+                          HasSubstr("not built with the range"),
+                          HasSubstr("the presubmit at the tip")));
 }
 
 TEST(PresubmitTest, AModuleThatDependsOnTheTipIsAnalyzed) {
-  EXPECT_THAT(DependentProblems(WorkflowOf(kPresubmit)), IsEmpty());
+  EXPECT_THAT(DependentProblems(FileOf(kBuildBuddy)), IsEmpty());
 }
 
 TEST(PresubmitTest, ADependentModuleThatIsNotAnalyzedAtTheTipIsRejected) {
   for (const Edit &edit :
-       {Edit{.old_text = "working-directory: test/non_root_module",
-             .new_text = "working-directory: test"},
+       {Edit{.old_text = "env -C test/non_root_module",
+             .new_text = "env -C test"},
         Edit{.old_text = " --target_pattern_file=targets.txt", .new_text = ""},
         Edit{.old_text = "bazel build --nobuild", .new_text = "bazel build"},
-        Edit{.old_text = "        if: ${{ !cancelled() }}\n",
-             .new_text = "        if: ${{ failure() }}\n"},
-        Edit{.old_text = R"(run: git checkout -q --detach "$TIP")",
-             .new_text = "run: ls"}}) {
-    EXPECT_THAT(DependentProblems(PresubmitEdited(edit)),
+        // Then a failing test would end the check before it.
+        Edit{.old_text = "      - run: env -C",
+             .new_text = "      - run: '\"$HOME/history_gate\"'\n"
+                         "      - run: env -C"},
+        Edit{.old_text = "git checkout -q --detach refs/presubmit/tip",
+             .new_text = "ls"}}) {
+    EXPECT_THAT(DependentProblems(BuildBuddyEdited(edit)),
                 ElementsAre(HasSubstr("test/non_root_module")))
         << edit.old_text;
   }
 }
 
-TEST(ClosedTest, AClosedPullRequestsPresubmitEnds) {
-  EXPECT_THAT(ClosedProblems(WorkflowOf(kClosed), WorkflowOf(kPresubmit)),
-              IsEmpty());
-}
-
-TEST(ClosedTest, ARunThatEndsNothingOrPassesForThePresubmitIsRejected) {
-  struct BadWorkflow {
-    Edit edit;
-    std::string_view problem;
-  };
-  for (const BadWorkflow &bad : std::to_array<BadWorkflow>({
-           {.edit = {.old_text = "[closed]", .new_text = "[closed, opened]"},
-            .problem = "closed pull requests alone"},
-           {.edit = {.old_text = "group: presubmit-", .new_text = "group: x-"},
-            .problem = "concurrency group"},
-           {.edit = {.old_text = "in-progress: true",
-                     .new_text = "in-progress: false"},
-            .problem = "concurrency group"},
-           {.edit = {.old_text = "${{ false }}", .new_text = "${{ true }}"},
-            .problem = "takes a runner"},
-           {.edit = {.old_text = "  nothing:\n", .new_text = "  presubmit:\n"},
-            .problem = "may pass for the presubmit"},
-           {.edit = {.old_text = "    runs-on:",
-                     .new_text = "    name: //:presubmit\n    runs-on:"},
-            .problem = "may pass for the presubmit"},
-       })) {
-    EXPECT_THAT(ClosedProblems(ParseWorkflow(Edited(FileOf(kClosed), bad.edit)),
-                               WorkflowOf(kPresubmit)),
-                ElementsAre(HasSubstr(bad.problem)))
-        << bad.edit.new_text;
-  }
-}
-
 TEST(KeyTest, NoWorkflowGivesTheKeyAway) {
   for (std::string_view workflow :
-       {kPresubmit, kClosed, kCi, std::string_view("ROTATION_WORKFLOW"),
+       {kLabelWorkflow, kCi, std::string_view("ROTATION_WORKFLOW"),
         std::string_view("BACKFILL_WORKFLOW")}) {
     EXPECT_THAT(KeyProblems(WorkflowOf(workflow)), IsEmpty()) << workflow;
   }
   EXPECT_THAT(KeyActionProblems(FileOf(kKeyAction)), IsEmpty());
+  EXPECT_THAT(BuildBuddyKeyProblems(FileOf(kBuildBuddy)), IsEmpty());
 }
 
 TEST(KeyTest, AWorkflowThatGivesTheKeyAwayIsRejected) {
-  EXPECT_THAT(
-      KeyProblems(PresubmitEdited({.old_text = "\n  pull_request:\n",
-                                   .new_text = "\n  pull_request_target:\n"})),
-      ElementsAre(HasSubstr("pull_request_target")));
-  EXPECT_THAT(KeyProblems(PresubmitEdited(
-                  {.old_text = "      HEAD_SHA:",
-                   .new_text = "      KEY: ${{ secrets.BUILDBUDDY_API_KEY }}\n"
-                               "      HEAD_SHA:"})),
+  std::string label = FileOf(kLabelWorkflow);
+  EXPECT_THAT(KeyProblems(ParseWorkflow(
+                  Edited(label, {.old_text = "\n  pull_request:\n",
+                                 .new_text = "\n  pull_request_target:\n"}))),
+              ElementsAre(HasSubstr("pull_request_target")));
+  EXPECT_THAT(KeyProblems(ParseWorkflow(
+                  Edited(label, {.old_text = "          NUMBER:",
+                                 .new_text = "          KEY: ${{ "
+                                             "secrets.BUILDBUDDY_API_KEY }}\n"
+                                             "          NUMBER:"}))),
               ElementsAre(HasSubstr("outside its action")));
-  EXPECT_THAT(KeyProblems(PresubmitEdited(
-                  {.old_text = "uses: ./.github/actions/buildbuddy-key",
-                   .new_text = "uses: somebody/else@v1"})),
+  EXPECT_THAT(KeyProblems(ParseWorkflow(
+                  "jobs:\n  a:\n    steps:\n      - name: b\n"
+                  "        uses: somebody/else@v1\n        with:\n"
+                  "          api-key: ${{ secrets.BUILDBUDDY_API_KEY }}\n")),
               ElementsAre(HasSubstr("gets the BuildBuddy key")));
-  EXPECT_THAT(KeyProblems(PresubmitEdited(
-                  {.old_text = "--config=remote",
-                   .new_text = "--config=remote --announce_rc"})),
+  EXPECT_THAT(KeyProblems(ParseWorkflow(
+                  Edited(label, {.old_text = "curl -sS",
+                                 .new_text = "tools/bazel --announce_rc"}))),
               ElementsAre(HasSubstr("--announce_rc")));
+}
+
+TEST(KeyTest, AStepOnBuildBuddyThatGivesTheKeyAwayIsRejected) {
+  EXPECT_THAT(BuildBuddyKeyProblems(BuildBuddyEdited(
+                  {.old_text = "git fetch origin main",
+                   .new_text = "echo \"$BUILDBUDDY_API_KEY\""})),
+              ElementsAre(HasSubstr("outside its step")));
+  EXPECT_THAT(
+      BuildBuddyKeyProblems(BuildBuddyEdited({.old_text = "--config=remote",
+                                              .new_text = "--config=remote "
+                                                          "--announce_rc"})),
+      ElementsAre(HasSubstr("--announce_rc")));
 }
 
 TEST(KeyTest, AnActionThatPrintsTheKeyIsRejected) {
@@ -291,7 +276,7 @@ TEST(QueueTest, AQueueThatTakesAPullRequestNobodyLabelledIsRejected) {
   std::string mergify = FileOf(kMergify);
   constexpr std::string_view kLabel =
       "  auto_merge_conditions:\n    - label = submit\n"
-      "    - -check-pending = take-off\n    - -check-failure = take-off\n"
+      "    - check-success = take-off\n"
       "    - -check-pending = //:presubmit\n";
   for (
       std::string_view other :
@@ -300,14 +285,17 @@ TEST(QueueTest, AQueueThatTakesAPullRequestNobodyLabelledIsRejected) {
        "  auto_merge_conditions:\n    - label = submit-later\n",
        "  auto_merge_conditions:\n    - or:\n      - label = submit\n",
        // While the label is still to be taken off after a push, or could not
-       // be.
+       // be, or when nothing started that would.
        "  auto_merge_conditions:\n    - label = submit\n"
        "    - -check-pending = take-off\n    - -check-pending = //:presubmit\n",
        "  auto_merge_conditions:\n    - label = submit\n"
        "    - -check-failure = take-off\n    - -check-pending = //:presubmit\n",
+       "  auto_merge_conditions:\n    - label = submit\n"
+       "    - -check-pending = take-off\n    - -check-failure = take-off\n"
+       "    - -check-pending = //:presubmit\n",
        // While a commit that passed before is tested again.
        "  auto_merge_conditions:\n    - label = submit\n"
-       "    - -check-pending = take-off\n    - -check-failure = take-off\n"}) {
+       "    - check-success = take-off\n"}) {
     EXPECT_THAT(
         QueueProblems(Edited(mergify, {.old_text = kLabel, .new_text = other})),
         ElementsAre(HasSubstr("label = submit")))
@@ -333,27 +321,31 @@ TEST(QueueTest, AnotherWayIntoTheQueueIsRejected) {
 }
 
 TEST(LabelTest, APushTakesTheLabelOff) {
-  EXPECT_THAT(LabelProblems(WorkflowOf(kPresubmit)), IsEmpty());
+  EXPECT_THAT(LabelProblems(WorkflowOf(kLabelWorkflow)), IsEmpty());
 }
 
-TEST(LabelTest, APresubmitThatMayLeaveTheLabelIsRejected) {
+TEST(LabelTest, AJobThatMayLeaveTheLabelIsRejected) {
   struct Case {
     Edit edit;
     std::string_view problem;
   };
-  constexpr std::string_view kStep =
-      "      - name: Take the label `submit` off after a push\n";
   for (const Case &broken : {
            // Nothing runs for a push while the pull request is closed.
-           Case{.edit = {.old_text = " || github.event.action == 'reopened'",
-                         .new_text = ""},
+           Case{.edit = {.old_text = ", reopened]", .new_text = "]"},
                 .problem = "at each push and reopening"},
-           Case{
-               .edit = {.old_text = kStep,
-                        .new_text = "      - name: Early\n        run: ls\n"
-                                    "      - name: Take the label `submit` off "
-                                    "after a push\n"},
-               .problem = "is not the second step"},
+           Case{.edit = {.old_text = "        run: |",
+                         .new_text = "        if: ${{ failure() }}\n"
+                                     "        run: |"},
+                .problem = "at each push and reopening"},
+           // The queue asks for the job's success on every pull request.
+           Case{.edit = {.old_text = "[opened, ", .new_text = "["},
+                .problem = "at each push and reopening"},
+           Case{.edit = {.old_text = "!startsWith(github.head_ref, "
+                                     "'mergify/merge-queue/')",
+                         .new_text = "!startsWith(github.head_ref, 'm')"},
+                .problem = "at each push and reopening"},
+           Case{.edit = {.old_text = "  take-off:", .new_text = "  other:"},
+                .problem = "one job, take-off"},
            Case{.edit = {.old_text = "labels/submit",
                          .new_text = "labels/other"},
                 .problem = "does not delete"},
@@ -366,33 +358,26 @@ TEST(LabelTest, APresubmitThatMayLeaveTheLabelIsRejected) {
                                      "github.event.pull_request.title }}\n"},
                 .problem = "is given something else"},
        }) {
-    EXPECT_THAT(LabelProblems(PresubmitEdited(broken.edit)),
+    EXPECT_THAT(LabelProblems(
+                    ParseWorkflow(Edited(FileOf(kLabelWorkflow), broken.edit))),
                 ElementsAre(HasSubstr(broken.problem)))
         << broken.edit.new_text;
   }
-  EXPECT_THAT(LabelProblems(ParseWorkflow("jobs:\n")),
-              Contains(HasSubstr("is not the second step")));
 }
 
-// The rest of the job runs the branch's code.
+// The token may write to pull requests.
 TEST(LabelTest, ATokenThatTheBranchsCodeCouldUseIsRejected) {
   for (const Edit &edit :
-       {Edit{.old_text = "      pull-requests: write\n",
-             .new_text = "      pull-requests: write\n      actions: write\n"},
-        Edit{.old_text = "\npermissions:\n  contents: read\n",
-             .new_text = "\npermissions: write-all\n"},
+       {Edit{.old_text = "  pull-requests: write\n",
+             .new_text = "  pull-requests: write\n  actions: write\n"},
+        Edit{.old_text = "    steps:\n",
+             .new_text = "    steps:\n      - uses: actions/checkout@v1\n"},
         Edit{.old_text = "\njobs:\n",
-             .new_text = "\njobs:\n  other:\n    permissions: write-all\n"},
-        Edit{.old_text = "          persist-credentials: false\n",
-             .new_text = ""},
-        Edit{.old_text = "      HEAD_SHA:",
-             .new_text = "      TOKEN: ${{ github.token }}\n      HEAD_SHA:"},
-        Edit{
-            .old_text = "      HEAD_SHA:",
-            .new_text =
-                "      TOKEN: ${{ secrets.GITHUB_TOKEN }}\n      HEAD_SHA:"}}) {
-    EXPECT_THAT(LabelProblems(PresubmitEdited(edit)),
-                ElementsAre(HasSubstr("token")))
+             .new_text = "\njobs:\n  other:\n    steps:\n"
+                         "      - run: tools/bazel info\n"}}) {
+    EXPECT_THAT(
+        LabelProblems(ParseWorkflow(Edited(FileOf(kLabelWorkflow), edit))),
+        Not(IsEmpty()))
         << edit.new_text;
   }
 }

@@ -8,6 +8,7 @@
 #include "absl/strings/str_cat.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "tools/ci_workflow/workflow.h"
 #include "tools/ci_workflow/workflow_edits.h"
 
 namespace dcfs {
@@ -39,9 +40,12 @@ TEST(TakeBuildsTest, TheSanitizerJobsHaveBuildBuddyRunActions) {
               ElementsAre("asan", "ubsan", "msan"));
 }
 
-// The presubmit has the key too, and builds on BuildBuddy.
+// A job that has the key and builds on BuildBuddy.
 TEST(TakeBuildsTest, AJobThatBuildsOnBuildBuddyIsNotOne) {
-  EXPECT_THAT(JobsThatTakeBuilds(WorkflowOf("PRESUBMIT_WORKFLOW")), IsEmpty());
+  EXPECT_THAT(JobsThatTakeBuilds(ParseWorkflow(
+                  "jobs:\n  a:\n    steps:\n      - name: Key\n"
+                  "        uses: ./.github/actions/buildbuddy-key\n")),
+              IsEmpty());
 }
 
 TEST(TakeBuildsTest, AJobThatCannotDoWithoutBuildBuddyIsRejected) {
