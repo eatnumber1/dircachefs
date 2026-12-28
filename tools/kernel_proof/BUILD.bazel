@@ -21,6 +21,7 @@ load(":kernel_bitcode.bzl", "kernel_bitcode")
 load(":names.bzl", "name_canary", "name_kernel", "name_proofs")
 load(":opens.bzl", "open_canary", "open_kernel", "open_proofs")
 load(":proofs.bzl", "stand_in_canary", "stand_in_proof")
+load(":spaces.bzl", "space_canary", "space_kernel", "space_proofs")
 load(":stats.bzl", "stat_canary", "stat_kernel", "stat_proofs")
 load(":syncs.bzl", "sync_canary", "sync_kernel", "sync_proofs")
 load(":xattrs.bzl", "xattr_canary", "xattr_kernel", "xattr_proofs")
@@ -3342,6 +3343,518 @@ cc_library(
             "fs/read_write.c",
             "s/iov_iter_ubuf\\(&iter, ITER_DEST, buf, len\\);/" +
             "iov_iter_ubuf(\\&iter, ITER_DEST, buf + 1, len);/",
+        ),
+    ]
+]
+
+cc_library(
+    name = "space_calls_header",
+    hdrs = ["space_calls.h"],
+)
+
+# The stand-ins of fallocate and copy_file_range, under either licence too.
+cc_library(
+    name = "space_calls",
+    srcs = ["space_calls.cc"],
+    hdrs = ["space_calls.h"],
+    visibility = ["//tools/parser_proof:__pkg__"],
+)
+
+cc_library(
+    name = "space_glue_header",
+    hdrs = ["space_glue.h"],
+)
+
+[
+    space_kernel(
+        name = "space_kernel_" + series,
+        patch = "//third_party/lkl:0001-linux-%s.patch" % release,
+        tarball = "@linux_%s_tarball//file" % series,
+    )
+    for series, release in KERNELS.items()
+]
+
+[
+    space_proofs(
+        name = "space_calls_" + series,
+        kernel = ":space_kernel_" + series,
+        series = series,
+        vacuity = series == "latest",
+    )
+    for series in KERNELS
+]
+
+# A rule of the stand-ins for fallocate and copy_file_range broken. Together
+# they break each one.
+[
+    space_canary(
+        name = "plant_%s_%s" % (run, name),
+        kernel = ":space_kernel_latest",
+        plant = (old, new),
+        run = run,
+        what = what,
+    )
+    for run, name, what, old, new in [
+        (
+            "fallocate",
+            "before_the_start",
+            "answer",
+            "offset < 0 || length",
+            "length",
+        ),
+        (
+            "fallocate",
+            "of_nothing",
+            "answer",
+            "length <= 0",
+            "length < 0",
+        ),
+        (
+            "fallocate",
+            "that_looks_at_its_file_first",
+            "answer",
+            "  if (!IsMode(mode, by.writes_zeroes)) return -EOPNOTSUPP;\n" +
+            "  if (!file.writes) return -EBADF;\n",
+            "  if (!file.writes) return -EBADF;\n" +
+            "  if (!IsMode(mode, by.writes_zeroes)) return -EOPNOTSUPP;\n",
+        ),
+        (
+            "fallocate",
+            "of_an_unknown_mode",
+            "answer",
+            "    default:\n      return false;",
+            "    default:\n      return true;",
+        ),
+        (
+            "fallocate",
+            "that_punches_the_end_off",
+            "answer",
+            "      return keeps_size;",
+            "      return true;",
+        ),
+        (
+            "fallocate",
+            "that_collapses_and_keeps_the_size",
+            "answer",
+            "    case FALLOC_FL_INSERT_RANGE:\n      return !keeps_size;",
+            "    case FALLOC_FL_INSERT_RANGE:\n      return true;",
+        ),
+        (
+            "fallocate",
+            "without_zero_range",
+            "answer",
+            "    case FALLOC_FL_ZERO_RANGE:\n",
+            "",
+        ),
+        (
+            "fallocate",
+            "without_unshare_range",
+            "answer",
+            "    case FALLOC_FL_UNSHARE_RANGE:\n",
+            "",
+        ),
+        (
+            "fallocate",
+            "without_collapse_range",
+            "answer",
+            "    case FALLOC_FL_COLLAPSE_RANGE:\n",
+            "",
+        ),
+        (
+            "fallocate",
+            "without_insert_range",
+            "answer",
+            "    case FALLOC_FL_INSERT_RANGE:\n",
+            "",
+        ),
+        (
+            "fallocate",
+            "without_write_zeroes",
+            "answer",
+            "return writes_zeroes && !keeps_size;",
+            "return !writes_zeroes && !keeps_size;",
+        ),
+        (
+            "fallocate",
+            "that_writes_zeroes_and_keeps_the_size",
+            "answer",
+            "writes_zeroes && !keeps_size",
+            "writes_zeroes",
+        ),
+        (
+            "fallocate",
+            "of_a_file_to_read",
+            "answer",
+            "  if (!file.writes) return -EBADF;\n",
+            "",
+        ),
+        (
+            "fallocate",
+            "of_a_file_that_only_grows",
+            "answer",
+            "  if (file.append_only && (mode & ~FALLOC_FL_KEEP_SIZE) != 0) " +
+            "return -EPERM;\n",
+            "",
+        ),
+        (
+            "fallocate",
+            "that_reserves_no_space_to_grow",
+            "answer",
+            "file.append_only && (mode & ~FALLOC_FL_KEEP_SIZE) != 0",
+            "file.append_only",
+        ),
+        (
+            "fallocate",
+            "of_an_immutable_file",
+            "answer",
+            "  if (file.immutable) return -EPERM;\n" +
+            "  if (file.swap) return -ETXTBSY;\n  if (length",
+            "  if (file.swap) return -ETXTBSY;\n  if (length",
+        ),
+        (
+            "fallocate",
+            "of_swap",
+            "answer",
+            "  if (file.swap) return -ETXTBSY;\n",
+            "",
+        ),
+        (
+            "fallocate",
+            "past_the_largest_size",
+            "answer",
+            "if (length > file.most || offset > file.most - length)",
+            "if (length > file.most)",
+        ),
+        (
+            "fallocate",
+            "to_the_largest_size",
+            "answer",
+            "offset > file.most - length",
+            "offset >= file.most - length",
+        ),
+        (
+            "fallocate",
+            "refused",
+            "answer",
+            "  return by.refusal;",
+            "  return 0;",
+        ),
+        (
+            "fallocate",
+            "that_asks_nobody",
+            "asked",
+            "  asked = true;\n",
+            "",
+        ),
+        (
+            "fallocate_without",
+            "that_asks",
+            "answer",
+            "  if (!by.allocates) return -EOPNOTSUPP;\n",
+            "",
+        ),
+        (
+            "copy_same_file_system_read_and_write",
+            "with_flags",
+            "answer",
+            "  if (range.flags != 0) return -EINVAL;\n",
+            "",
+        ),
+        (
+            "copy_same_file_system_read_and_write",
+            "of_a_file_to_write",
+            "answer",
+            "!in.reads || ",
+            "",
+        ),
+        (
+            "copy_same_file_system_read_and_write",
+            "to_a_file_to_read",
+            "answer",
+            "!out.writes || ",
+            "",
+        ),
+        (
+            "copy_same_file_system_read_and_write",
+            "to_the_end",
+            "answer",
+            " || out.appends",
+            "",
+        ),
+        (
+            "copy_same_file_system_read_and_write",
+            "to_an_immutable_file",
+            "answer",
+            "  if (out.immutable) return -EPERM;\n",
+            "",
+        ),
+        (
+            "copy_same_file_system_read_and_write",
+            "of_swap",
+            "answer",
+            "in.swap || out.swap",
+            "out.swap",
+        ),
+        (
+            "copy_same_file_system_read_and_write",
+            "to_swap",
+            "answer",
+            "in.swap || out.swap",
+            "in.swap",
+        ),
+        (
+            "copy_same_file_system_read_and_write",
+            "from_past_the_last_place",
+            "answer",
+            "!IsRange(range.count, range.from) || ",
+            "",
+        ),
+        (
+            "copy_same_file_system_read_and_write",
+            "to_past_the_last_place",
+            "answer",
+            " || !IsRange(range.count, range.to)",
+            "",
+        ),
+        (
+            "copy_same_file_system_read_and_write",
+            "to_the_last_place",
+            "answer",
+            "return count <= ~",
+            "return count < ~",
+        ),
+        (
+            "copy_same_file_system_read_and_write",
+            "past_the_end",
+            "answer",
+            "std::min(range.count, there)",
+            "std::min(range.count, there + 1)",
+        ),
+        (
+            "copy_same_file_system_read_and_write",
+            "of_nothing_past_the_limit",
+            "answer",
+            "range.from < in.size && range.count != 0",
+            "range.from < in.size",
+        ),
+        (
+            "copy_same_file_system_read_and_write",
+            "without_a_limit",
+            "answer",
+            "bool limited = limit != kNoLimit;",
+            "bool limited = limit != kNoLimit && limit == 0;",
+        ),
+        (
+            "copy_same_file_system_read_and_write",
+            "with_no_limit_as_one",
+            "answer",
+            "bool limited = limit != kNoLimit;",
+            "bool limited = limit != kNoLimit - 1;",
+        ),
+        (
+            "copy_same_file_system_read_and_write",
+            "at_the_limit",
+            "answer",
+            "limited && place >= most",
+            "limited && place > most",
+        ),
+        (
+            "copy_same_file_system_read_and_write",
+            "past_the_limit",
+            "answer",
+            "  if (limited) count = std::min(count, most - place);\n",
+            "",
+        ),
+        (
+            "copy_same_file_system_read_and_write",
+            "past_the_limit_unsignalled",
+            "signalled",
+            "signalled = true;",
+            "signalled = false;",
+        ),
+        (
+            "copy_same_file_system_read_and_write",
+            "past_the_largest_size",
+            "answer",
+            "  count = std::min(count, file.most - place);\n",
+            "  if (count > file.most - place) return -EFBIG;\n",
+        ),
+        (
+            "copy_same_file_system_read_and_write",
+            "at_the_largest_size",
+            "answer",
+            "  if (place >= file.most) return -EFBIG;\n",
+            "",
+        ),
+        (
+            "copy_same_file_system_read_and_write",
+            "from_before_the_start",
+            "answer",
+            "if (range.from < 0 || range.to < 0)",
+            "if (range.to < 0)",
+        ),
+        (
+            "copy_same_file_system_read_and_write",
+            "to_before_the_start",
+            "answer",
+            "  if (range.from < 0 || range.to < 0) return -EINVAL;",
+            "  if (range.from < 0) return -EINVAL;",
+        ),
+        (
+            "copy_same_file_system_read_and_write",
+            "of_more_than_2_gib",
+            "answer",
+            "std::min(count, kMostAtOnce)",
+            "std::min(count, 2 * kMostAtOnce)",
+        ),
+        (
+            "copy_same_file_system_read_and_write",
+            "refused",
+            "answer",
+            "    if (fate.refusal != 0) return fate.refusal;\n",
+            "",
+        ),
+        (
+            "copy_same_file_system_read_and_write",
+            "from_another_place",
+            "from",
+            "  done.from = range.from;\n",
+            "",
+        ),
+        (
+            "copy_same_file_system_read_and_write",
+            "to_another_place",
+            "to",
+            "  done.to = range.to;\n",
+            "",
+        ),
+        (
+            "copy_same_file_system_read_and_write",
+            "that_tells_of_all",
+            "bytes",
+            "  auto taken = static_cast<int64_t>(done.bytes);\n",
+            "  auto taken = static_cast<int64_t>(done.bytes);\n" +
+            "  done.bytes = count;\n",
+        ),
+        (
+            "copy_same_file_system_read_and_write",
+            "that_leaves_the_size",
+            "size",
+            "  out.size = std::max(out.size, range.to + taken);\n",
+            "",
+        ),
+        (
+            "copy_same_file_system_read_and_write",
+            "that_shrinks_its_file",
+            "size",
+            "std::max(out.size, range.to + taken)",
+            "range.to + taken",
+        ),
+        (
+            "copy_same_file_system_own",
+            "of_2_gib_at_most",
+            "answer",
+            "if (way != CopyWay::kOwn) count",
+            "count",
+        ),
+        (
+            "copy_same_file_system_clone",
+            "that_shares_nothing",
+            "answer",
+            "way == CopyWay::kClone && fate.shared > 0",
+            "false",
+        ),
+        (
+            "copy_same_file_system_clone",
+            "that_shares_untold",
+            "shared",
+            "  done.from = range.from;\n",
+            "  done.from = range.from;\n  done.shared = false;\n",
+        ),
+        (
+            "copy_same_file_system_clone",
+            "that_shares_more_than_asked",
+            "answer",
+            "std::min(static_cast<uint64_t>(fate.shared), count)",
+            "count",
+        ),
+        (
+            "copy_same_file_system_clone_refused",
+            "that_shares_nothing",
+            "answer",
+            " && fate.shared > 0",
+            "",
+        ),
+        (
+            "copy_same_file_own",
+            "onto_itself",
+            "answer",
+            "    return -EINVAL;\n  }\n  return count;",
+            "  }\n  return count;",
+        ),
+        (
+            "copy_same_type_read_and_write",
+            "from_another_file_system",
+            "answer",
+            "way == CopyWay::kOwn)",
+            "way != CopyWay::kOwn)",
+        ),
+        (
+            "copy_same_type_own",
+            "from_the_same_type",
+            "answer",
+            "way == CopyWay::kOwn)",
+            "way == CopyWay::kClone)",
+        ),
+        (
+            "copy_another_type_own",
+            "from_another_type",
+            "answer",
+            "if (!reachable)",
+            "if (!reachable && where != CopyFrom::kAnotherType)",
+        ),
+    ]
+]
+
+# A break of the kernel, which the proof must find too.
+[
+    [
+        space_kernel(
+            name = "space_kernel_" + name,
+            patch = "//third_party/lkl:0001-linux-7.3.patch",
+            plant = (file, plant),
+            tarball = "@linux_latest_tarball//file",
+        ),
+        space_canary(
+            name = "plant_space_kernel_" + name,
+            kernel = ":space_kernel_" + name,
+            run = run,
+            what = what,
+        ),
+    ]
+    for name, run, what, file, plant in [
+        (
+            "that_asks_for_another_range",
+            "fallocate",
+            "asked-for",
+            "fs/open.c",
+            "s/fallocate\\(file, mode, offset, len\\);/" +
+            "fallocate(file, mode, offset, len + 1);/",
+        ),
+        (
+            "that_copies_a_file_to_itself",
+            "copy_same_file_system_read_and_write",
+            "of-the-files",
+            "fs/read_write.c",
+            "s/do_splice_direct\\(file_in, &pos_in, file_out/" +
+            "do_splice_direct(file_out, \\&pos_in, file_out/",
+        ),
+        (
+            "that_copies_to_an_immutable_file",
+            "copy_same_file_system_read_and_write",
+            "answer",
+            "fs/read_write.c",
+            "s/if \\(IS_IMMUTABLE\\(inode_out\\)\\)/if (0)/",
         ),
     ]
 ]

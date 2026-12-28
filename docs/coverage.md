@@ -290,6 +290,9 @@ are prose: when a change touches one of those lines, add its row here.
 | `tools/kernel_proof/io_calls.cc` | `(no coverage record)` | the stand-ins of the reads and writes: crux-llvm alone runs them, on bitcode, and proves them against the kernel's code (tools/kernel_proof/README.md) |
 | `tools/kernel_proof/io_glue.c` | `(no coverage record)` | compiled as a file of the kernel, for the bitcode of that proof alone |
 | `tools/kernel_proof/harness_io_calls.cc` | `(no coverage record)` | the harness of that proof, which crux-llvm alone runs |
+| `tools/kernel_proof/space_calls.cc` | `(no coverage record)` | the stand-ins of fallocate and copy_file_range: crux-llvm alone runs them, on bitcode, and proves them against the kernel's code (tools/kernel_proof/README.md) |
+| `tools/kernel_proof/space_glue.c` | `(no coverage record)` | compiled as a file of the kernel, for the bitcode of that proof alone |
+| `tools/kernel_proof/harness_space_calls.cc` | `(no coverage record)` | the harness of that proof, which crux-llvm alone runs |
 | `tools/licence_use/fixtures/approved_use.cc` | `(no coverage record)` | a source that //tools/licence_use:tree_test has read by the check, as text: no test binary links it, and nothing runs it |
 | `tools/licence_use/fixtures/refused_use.cc` | `(no coverage record)` | as approved_use.cc: the use that the check refuses |
 | `tools/stage.cc` | `BackingOpenat(cwd, map, O_WRONLY));` | the helper opens the uid_map of a process it has just seen unshare, as root with the privilege over it; a refusal is the trial's, which says so and makes the launcher stage on the disk (the stage_main_test case for no /dev/shm covers that path of the trial) |
