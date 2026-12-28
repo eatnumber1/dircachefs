@@ -3,6 +3,7 @@
 // the sync that a fresh database owes (harness_owed_sync.cc), beside the calls
 // that make changes durable (durable_stubs.cc). Each answers with any failure,
 // or with a source that has nothing the proof looks at.
+#include <linux/fs.h>
 #include <linux/stat.h>
 #include <sys/statfs.h>
 #include <sys/utsname.h>
@@ -11,15 +12,18 @@
 #include <string>
 #include <string_view>
 
+#include "absl/base/nullability.h"
 #include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "bedrock/backing_syscalls.h"
 #include "bedrock/fd.h"
+#include "bedrock/ioctl_requests.h"  // IWYU pragma: keep
 #include "dcfs/backing_filesystem.h"
 #include "dcfs/context.h"
 #include "dcfs/device_id.h"
 #include "dcfs/file_handle.h"
+#include "dcfs/ioctl_allowing_o_path.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/migrate.h"
 #include "dcfs/sqlite.h"
@@ -51,6 +55,7 @@ namespace dcfs {
 // ask the source for the least.
 BackingFilesystem BackingFilesystemFor(int64_t, std::string_view) {
   return {.syncfs_fails_when_stopped = g_durable.syncfs_says_stopped,
+          .has_casefold_directories = g_durable.has_casefold_directories,
           .has_generations = false,
           .sync_scheme = g_durable.scheme,
           .syncfs_leaves_commits = g_durable.syncfs_leaves_commits,
@@ -64,6 +69,17 @@ std::string GenericWayWarning(int64_t) { return {}; }
 absl::StatusOr<FileHandle> FileHandle::FromFd(const FileDescriptor &) {
   if (Either("handle")) return AnyErrno();
   return FileHandle{};
+}
+
+template <>
+absl::Status IoctlAllowingOPath<FS_IOC_GETFLAGS>(const FileDescriptor &,
+                                                 int *absl_nonnull arg) {
+  if (Either("flags")) return AnyErrno();
+  *arg = g_durable.flags;
+  if ((g_durable.flags & FS_CASEFOLD_FL) != 0) {
+    g_durable.told_of_unkept_names = true;
+  }
+  return absl::OkStatus();
 }
 
 // NOLINTBEGIN(misc-use-internal-linkage): the linker resolves the names that

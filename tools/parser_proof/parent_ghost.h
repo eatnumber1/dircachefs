@@ -5,6 +5,9 @@
 #ifndef TOOLS_PARSER_PROOF_PARENT_GHOST_H_
 #define TOOLS_PARSER_PROOF_PARENT_GHOST_H_
 
+#include <linux/fs.h>
+#include <linux/stat.h>
+
 #include <cstdint>
 
 #include "dcfs/metadata_cache.h"
@@ -38,6 +41,19 @@ struct ParentGhost {
   bool has_generations = false;
   uint64_t gen = 0;
   bool is_the_root = false;
+
+  // The directory above as WhyNamesCannotBeKept asks after it: what its statx
+  // says beside its type, its flags, if dcfs was told them, and whether its
+  // file system may have case-insensitive directories.
+  uint64_t attributes = 0;
+  int flags = 0;
+  bool told_flags = false;
+  bool has_casefold_directories = false;
+  // Whether dcfs was told that it cannot keep the names in it.
+  bool ToldOfUnkeptNames() const {
+    return (attributes & STATX_ATTR_ENCRYPTED) != 0 ||
+           (told_flags && (flags & FS_CASEFOLD_FL) != 0);
+  }
 
   // Whether the directory that is asked about has a row, and whether that has
   // a name, in a directory of the cache.

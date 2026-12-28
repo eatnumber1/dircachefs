@@ -1,5 +1,6 @@
 openat(backing)
 statx(backing)
+ioctl(backing)
 getdents64(backing)
 getdents64(backing)
 openat(backing)

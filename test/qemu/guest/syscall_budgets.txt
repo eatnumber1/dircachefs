@@ -8,7 +8,7 @@
 # Budgets guarded by the weakens check (tools/weakens_lists.cc).
 # shrink-only: no
 
-cold-lookup backing 12
+cold-lookup backing 13
 cold-lookup procfd 2
 cold-lookup sync 0
 cold-lookup sql_stmts 34

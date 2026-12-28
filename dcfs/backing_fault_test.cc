@@ -8,7 +8,8 @@
 // under a clear bit, an omitted one, a reported epoch), which no real
 // filesystem reports wrongly (the btime design note's fault tests, on the
 // backing stack of BackingBtimeFaultTest below, as backing_test.cc's
-// BackingTest); for a statx(2) that gives no unique mount id; and for the start
+// BackingTest); for a statx(2) that gives no unique mount id; for an ioctl(2)
+// that cannot read a directory's flags; and for the start
 // and the stop with each of their SQLite calls failing in turn
 // (StartFaultTest), which no real database can be made to do one call at a
 // time. A separate binary (see BUILD.bazel) because its link-time symbol
@@ -144,6 +145,9 @@ struct FaultState {
   // getrandom: if nonzero, fails every call with this errno (EINTR, early in a
   // boot).
   int getrandom_errno = 0;
+
+  // ioctl: if nonzero, FS_IOC_GETFLAGS fails with this errno.
+  int getflags_errno = 0;
 
   // Every capget call so far.
   int capget_calls = 0;
@@ -431,6 +435,27 @@ ssize_t __wrap_getrandom(void *absl_nonnull buf, size_t size, unsigned flags) {
     return dcfs::FailsWith(err);
   }
   return __real_getrandom(buf, size, flags);
+}
+
+int __real_ioctl(int fd, uint64_t request, ...);
+decltype(__real_ioctl) __wrap_ioctl;
+
+int __wrap_ioctl(int fd, uint64_t request, ...) {
+  if (int err = dcfs::GetFaultState().getflags_errno;
+      err != 0 && request == FS_IOC_GETFLAGS) {
+    [[gnu::section("dcfs_wrappers"),
+      gnu::used]] static constinit dcfs::WrapperCalls
+        calls asm(
+            "__dcfs_wrapper_calls_"
+            "ioctl"){dcfs::WrapperScope::kScenario, ""};
+    calls.Fired();
+    return dcfs::FailsWith(err);
+  }
+  va_list args;
+  va_start(args, request);
+  void *absl_nullable arg = va_arg(args, void *);
+  va_end(args);
+  return __real_ioctl(fd, request, arg);
 }
 
 int __real_capget(cap_user_header_t header, cap_user_data_t data);
@@ -1218,6 +1243,25 @@ TEST_F(BackingBtimeFaultTest, ASymlinkWhoseTargetCannotBeReadFailsItsLookup) {
   GetFaultState().readlink_errno = 0;
   ASSERT_OK_AND_ASSIGN(InodeId link, Id("link"));
   EXPECT_THAT(CachedReadlink(ctx_, link), IsOkAndHolds("file"));
+}
+
+// A filesystem without inode flags has no case-insensitive directories, and one
+// that dcfs may not open cannot be listed. Any other error may hide one: no
+// start serves it as SOURCE and no listing records it.
+TEST_F(BackingBtimeFaultTest, ADirectoryWhoseFlagsCannotBeReadIsNotServed) {
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor fd,
+      BackingOpenat(DirFd::Cwd(), source_, O_RDONLY | O_DIRECTORY));
+  for (int err : {ENOTTY, EOPNOTSUPP, ENOSYS, EACCES, EPERM}) {
+    GetFaultState().getflags_errno = err;
+    EXPECT_THAT(ProbeRoot(ctx_, fd), IsOk()) << err;
+  }
+  GetFaultState().getflags_errno = EIO;
+  EXPECT_EQ(StatusToErrno(ProbeRoot(ctx_, fd).status()), EIO);
+  EXPECT_EQ(StatusToErrno(Id("d").status()), EIO);
+  GetFaultState().getflags_errno = 0;
+  EXPECT_THAT(Id("d"), IsOk());
 }
 
 // The seam that observes a resolve's probe: ProtocolEvents::ResolveProbed,

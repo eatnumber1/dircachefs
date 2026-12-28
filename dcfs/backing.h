@@ -134,6 +134,20 @@ absl::StatusOr<ObjectNow> LookAtObject(Context &ctx,
 // mounts below it and gets none (CloneSource; formal/ident.tla, NoMountServed).
 bool IsBoundary(const struct statx &parent, const struct statx &child);
 
+// Why the names in the directory `fd` (O_PATH or not; `stx` its statx) are none
+// that dcfs can keep, for a message, or nullopt if they are. A cache of names
+// is right only where a name is the same bytes to everyone and at all times:
+//  - in a case-insensitive directory (FS_CASEFOLD_FL) one entry answers to many
+//    names, of which a listing gives one;
+//  - in an encrypted one the names change when its key is added or removed,
+//    which changes nothing that dcfs could see.
+// Such a directory is served as a boundary's stub, and refused as SOURCE.
+// Pinned: UnkeptNamesFactsTest.ACaseInsensitiveDirectoryHasNamesItDoesNotList
+// Pinned: UnkeptNamesFactsTest.TheNamesInAnEncryptedDirectoryChangeWithItsKey
+absl::StatusOr<std::optional<std::string_view>> WhyNamesCannotBeKept(
+    const BackingFilesystem &filesystem, const FileDescriptor &fd,
+    const struct statx &stx);
+
 // Binds a cache that Migrate() found to be the source's to its root:
 // registers `source_fd` as the source filesystem's mount fd, pays the
 // sync a fresh database owes (cache_state.sync_owed), and only then

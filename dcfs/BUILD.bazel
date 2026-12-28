@@ -849,6 +849,7 @@ qemu_cc_test(
 BACKING_FAULT_LINKOPTS = [
       "-Wl,--wrap=getgroups",
       "-Wl,--wrap=getrandom",
+      "-Wl,--wrap=ioctl",
       "-Wl,--wrap=readlinkat",
       "-Wl,--wrap=statx",
       "-Wl,--wrap=capget",

@@ -491,6 +491,16 @@ plus its tree id, which differs from the native one, and stays the same across
 restarts and after the cache is wiped. [Limitations](limitations.md) has the
 details.
 
+**Case-insensitive and encrypted directories.** dcfs cannot cache the names in a
+directory with `chattr +F` or one encrypted with fscrypt, so it serves none. As
+SOURCE, one fails the mount. Below SOURCE it is an empty stub, and dcfs logs an
+ERROR that names it. To use it, bind the directory itself over its name and name
+it in `mountpoints` if it is in SOURCE's root:
+
+```sh
+mount --bind /srv/raw/data/private /data/private
+```
+
 ### Running under systemd
 
 dcfs mounts from `/etc/fstab` like any other filesystem, with or without
@@ -949,7 +959,8 @@ it noticed or survived. "The kernel log" is `dmesg`.
 |---|---|
 | WARNING `inode N: out-of-band change on the backing filesystem (unsupported): ...; adopting the new attributes` | Something changed the backing tree behind dcfs. Find the writer and stop it; then see "After an out-of-band change". |
 | WARNING `... its handle now reaches a different object ...; forgetting it (ESTALE)` | An object was replaced behind dcfs, and its inode number reused. Clients that hold it get `ESTALE`. Same remedy. |
-| ERROR `refusing OP on or inside the boundary stub ...` | A program listed or changed something inside a btrfs subvolume, which dcfs does not serve. Bind the subvolume over that name (see "Instances, trees and boundaries"). |
+| ERROR `refusing OP on or inside the boundary stub ...` | A program listed or changed something inside a btrfs subvolume, or a case-insensitive or encrypted directory, which dcfs does not serve. Bind the subvolume or the directory over that name (see "Instances, trees and boundaries"). |
+| ERROR `directory NAME under inode N is case-insensitive: ...`, or `is encrypted: ...` | dcfs met a directory whose names it cannot cache, and serves an empty stub for it. Bind the directory over that name (see "Instances, trees and boundaries"). |
 | WARNING `FS_IOC_SHUTDOWN answered ENOTTY: this kernel has no process_vm_readv(2) (CONFIG_CROSS_MEMORY_ATTACH) ...` | This ioctl is not forwarded on such a kernel. Nothing else needs the option. |
 | WARNING `the cache database X is on an ext4 mounted data=writeback, outside the cache's crash contract ...` | After a power loss the cache may be stale or torn. Mount that ext4 `data=ordered`, or move `cache_db`. |
 | WARNING `the cache database X is on an ext4 with no journal, outside the cache's crash contract ...` | The same. Run `tune2fs -O has_journal` on the unmounted filesystem, or move `cache_db`. |

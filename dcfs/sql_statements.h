@@ -737,12 +737,15 @@ inline constexpr std::string_view kSqlRecoverInvalidateInodesAtime =
 // All that a mount's id mapping changes (cache::ForgetEveryOwner).
 inline constexpr std::string_view kSqlForgetAllAttributes =
     "UPDATE inodes SET attrs_valid = 0";
-// cache::ForgetEveryFilesAttrs, of the regular files.
-inline constexpr std::string_view kSqlForgetFilesAttributes =
-    "UPDATE inodes SET attrs_valid = 0 WHERE (mode & ?) = ?";
+// A stub's row has its owner too: the name is looked up again.
+inline constexpr std::string_view kSqlForgetAllRefused =
+    "UPDATE dentries SET state = 'unknown' WHERE state = 'refused'";
 inline constexpr std::string_view kSqlForgetAllXattrValues =
     "UPDATE xattrs SET state = 'unknown', value = NULL, recorded = 0 "
     "WHERE state = 'present'";
+// cache::ForgetEveryFilesAttrs, of the regular files.
+inline constexpr std::string_view kSqlForgetFilesAttributes =
+    "UPDATE inodes SET attrs_valid = 0 WHERE (mode & ?) = ?";
 
 // An unseen store's rows: and the one xattr (?, security.capability) a
 // mapping's MADV_REMOVE removes, unknown (formal/dcfs_base.tla,
@@ -1091,8 +1094,9 @@ inline constexpr std::array kAllSqlStatements = {
     kSqlRecoverForgetStoredXattr,
     kSqlRecoverResetXattrs,
     kSqlForgetAllAttributes,
-    kSqlForgetFilesAttributes,
+    kSqlForgetAllRefused,
     kSqlForgetAllXattrValues,
+    kSqlForgetFilesAttributes,
     kSqlRecoverResetSymlinks,
     kSqlNextWithUnknownNames,
     kSqlUnknownRows,

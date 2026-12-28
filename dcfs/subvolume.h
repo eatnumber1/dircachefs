@@ -82,14 +82,13 @@ inline constexpr uint32_t kZeroUuidGeneration = 1;
 absl::StatusOr<SubvolumeIdentity> DeriveSubvolumeIdentity(
     const SubvolumeInfo &info);
 
-// A boundary with nothing of its own to derive an identity from: the empty
-// directory (inode 2) that a btrfs snapshot shows where its source held a
-// nested subvolume (fs/btrfs/inode.c:new_simple_dir, Linux v6.18), or an
-// automount point (IsAutomountPoint in backing.cc). Each gets a nodeid of its
-// own from kPlaceholderNodeidBase up, from a counter in the cache, and a random
-// generation (SetRefused): the same two for two would make the kernel move one
-// directory's dentry to the other (fs/dcache.c:__d_unalias, Linux v6.18).
-// Attributes: DirCacheFS::PlaceholderAttr; an automount point's, its probe's.
+// A boundary with nothing of its own to derive an identity from: a snapshot's
+// empty directory (inode 2) for a nested subvolume (fs/btrfs/inode.c:
+// new_simple_dir, Linux v6.18), an automount point, or a directory whose names
+// cannot be kept (backing.h). Each gets a nodeid of its own, from a counter,
+// and a random generation (SetRefused): two of one identity would make the
+// kernel move one's dentry to the other (fs/dcache.c:__d_unalias, Linux v6.18).
+// Attributes: DirCacheFS::PlaceholderAttr; the last two's, their probe's.
 // Pinned: SubvolFactsTest.ASnapshotShowsAnEmptyPlaceholderForANestedSubvolume
 // Pinned: KernelFactsFuseRequestsTest.ADirectoryOfTwoNamesMovesToTheLastOne
 struct Placeholder {
