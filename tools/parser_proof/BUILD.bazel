@@ -34,7 +34,10 @@ package(default_testonly = True)
 # heap_canaries, for the proofs there.
 exports_files(
     ["proof_only/harness_heap.cc"],
-    visibility = ["//tools/sqlite_proof:__pkg__"],
+    visibility = [
+        "//tools/kernel_proof:__pkg__",
+        "//tools/sqlite_proof:__pkg__",
+    ],
 )
 
 # Why no reply of dcfs's breaks a rule of the table's (reply_answers.txt): each
@@ -86,7 +89,10 @@ cc_test(
 cc_library(
     name = "io_ghost",
     hdrs = ["io_ghost.h"],
-    visibility = ["//tools/sqlite_proof:__pkg__"],
+    visibility = [
+        "//tools/kernel_proof:__pkg__",
+        "//tools/sqlite_proof:__pkg__",
+    ],
     deps = [
         "//tools/kernel_proof:credential_calls",
         "@absl//absl/base:nullability",
@@ -98,7 +104,10 @@ cc_library(
 cc_library(
     name = "io_stubs",
     srcs = ["proof_only/io_stubs.cc"],
-    visibility = ["//tools/sqlite_proof:__pkg__"],
+    visibility = [
+        "//tools/kernel_proof:__pkg__",
+        "//tools/sqlite_proof:__pkg__",
+    ],
     deps = [
         ":io_ghost",
         ":raw_answer",
@@ -116,7 +125,10 @@ cc_library(
 cc_library(
     name = "status_text_stub",
     srcs = ["proof_only/status_text_stub.cc"],
-    visibility = ["//tools/sqlite_proof:__pkg__"],
+    visibility = [
+        "//tools/kernel_proof:__pkg__",
+        "//tools/sqlite_proof:__pkg__",
+    ],
     deps = [
         ":io_ghost",
         "@absl//absl/status",
@@ -151,7 +163,10 @@ cc_library(
         "-fno-vectorize",
         "-fno-slp-vectorize",
     ],
-    visibility = ["//tools/sqlite_proof:__pkg__"],
+    visibility = [
+        "//tools/kernel_proof:__pkg__",
+        "//tools/sqlite_proof:__pkg__",
+    ],
     deps = [
         ":errno_code",
         "@absl//absl/status",

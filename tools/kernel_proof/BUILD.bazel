@@ -9,6 +9,7 @@ load("@rules_cc//cc:defs.bzl", "cc_library")
 load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
 load("//tools:tree_files.bzl", "tree_files")
 load("//tools/parser_proof:linked_licences.bzl", "linked_licences_tests")
+load("//tools/parser_proof:proofs.bzl", "heap_canaries")
 load(
     ":attributes.bzl",
     "attribute_canary",
@@ -17,6 +18,7 @@ load(
 )
 load(":kernel_bitcode.bzl", "kernel_bitcode")
 load(":names.bzl", "name_canary", "name_kernel", "name_proofs")
+load(":opens.bzl", "open_canary", "open_kernel", "open_proofs")
 load(":proofs.bzl", "stand_in_canary", "stand_in_proof")
 load(":stats.bzl", "stat_canary", "stat_kernel", "stat_proofs")
 load(":syncs.bzl", "sync_canary", "sync_kernel", "sync_proofs")
@@ -2409,6 +2411,502 @@ cc_library(
             "by_descriptor",
             "told",
             "s/if \\(path_mounted\\(path\\)\\)/if (0)/",
+        ),
+    ]
+]
+
+cc_library(
+    name = "open_calls_header",
+    hdrs = ["open_calls.h"],
+)
+
+# The stand-in of openat, under either licence too.
+cc_library(
+    name = "open_calls",
+    srcs = ["open_calls.cc"],
+    hdrs = ["open_calls.h"],
+    visibility = ["//tools/parser_proof:__pkg__"],
+)
+
+cc_library(
+    name = "open_glue_header",
+    hdrs = ["open_glue.h"],
+)
+
+[
+    open_kernel(
+        name = "open_kernel_" + series,
+        patch = "//third_party/lkl:0001-linux-%s.patch" % release,
+        series = series,
+        tarball = "@linux_%s_tarball//file" % series,
+    )
+    for series, release in KERNELS.items()
+]
+
+# That crux with these options finds an access outside an allocation.
+heap_canaries(config = "hash_consing.conf")
+
+[
+    open_proofs(
+        name = "open_calls_" + series,
+        kernel = ":open_kernel_" + series,
+        vacuity = series == "latest",
+    )
+    for series in KERNELS
+]
+
+# A rule of the stand-in for openat broken. Together they break each one.
+[
+    open_canary(
+        name = "plant_openat_" + name,
+        kernel = ":open_kernel_latest",
+        plant = (old, new),
+        what = what,
+    )
+    for name, what, old, new in [
+        (
+            "a_large_file",
+            "status",
+            "(flags | kLargeFile) & kKnown",
+            "flags & kKnown",
+        ),
+        (
+            "flags_that_are_not_known",
+            "status",
+            "(flags | kLargeFile) & kKnown",
+            "flags | (kLargeFile & kKnown)",
+        ),
+        (
+            "flags_besides_a_path",
+            "status",
+            "flags &= kOfPath;",
+            "flags |= kOfPath & O_PATH;",
+        ),
+        (
+            "data_with_sync",
+            "status",
+            "  if ((flags & uint32_t{O_SYNC & ~O_DSYNC}) != 0) flags |= " +
+            "O_DSYNC;\n",
+            "",
+        ),
+        (
+            "a_write_only_open_that_reads",
+            "answer",
+            ".read = mode != O_WRONLY,",
+            ".read = true,",
+        ),
+        (
+            "a_truncation_that_needs_no_right",
+            "answer",
+            "mode != O_RDONLY || (flags & O_TRUNC) != 0}",
+            "mode != O_RDONLY}",
+        ),
+        (
+            "a_write_that_needs_no_right",
+            "answer",
+            ".write = mode != O_RDONLY || ",
+            ".write = ",
+        ),
+        (
+            "the_owners_bits",
+            "answer",
+            "if (caller.fsuid == object.owner) {",
+            "if (caller.fsuid == object.group) {",
+        ),
+        (
+            "the_owners_bit_to_read",
+            "answer",
+            "to_read = S_IRUSR;",
+            "to_read = S_IRGRP;",
+        ),
+        (
+            "the_owners_bit_to_write",
+            "answer",
+            "to_write = S_IWUSR;",
+            "to_write = S_IWGRP;",
+        ),
+        (
+            "the_groups_bits",
+            "answer",
+            "caller.fsgid == object.group ||",
+            "",
+        ),
+        (
+            "one_more_group",
+            "answer",
+            " ||\n             caller.other_group == object.group) {",
+            ") {",
+        ),
+        (
+            "the_groups_bit_to_read",
+            "answer",
+            "to_read = S_IRGRP;",
+            "to_read = S_IROTH;",
+        ),
+        (
+            "the_groups_bit_to_write",
+            "answer",
+            "to_write = S_IWGRP;",
+            "to_write = S_IWOTH;",
+        ),
+        (
+            "the_bit_to_read",
+            "answer",
+            "(!asked.read || (object.mode & to_read) != 0) &&",
+            "to_read != 0 &&",
+        ),
+        (
+            "the_bit_to_write",
+            "answer",
+            "(!asked.write || (object.mode & to_write) != 0);",
+            "to_write != 0;",
+        ),
+        (
+            "a_caller_over_the_bits",
+            "answer",
+            "return by_bits || caller.cap_dac_override ||",
+            "return by_bits ||",
+        ),
+        (
+            "a_caller_who_reads_all",
+            "answer",
+            " ||\n         (!asked.write && caller.cap_dac_read_search);",
+            ";",
+        ),
+        (
+            "a_reader_who_writes_all",
+            "answer",
+            "(!asked.write && caller.cap_dac_read_search)",
+            "caller.cap_dac_read_search",
+        ),
+        (
+            "a_read_only_file_system",
+            "answer",
+            "  if (asked.write && object.read_only && IsFile(object)) " +
+            "return -EROFS;\n",
+            "",
+        ),
+        (
+            "a_read_only_pipe",
+            "answer",
+            "object.read_only && IsFile(object)",
+            "object.read_only",
+        ),
+        (
+            "a_read_of_a_read_only_file",
+            "answer",
+            "if (asked.write && object.read_only",
+            "if (object.read_only",
+        ),
+        (
+            "an_immutable_file",
+            "answer",
+            "  if (asked.write && object.immutable) return -EPERM;\n",
+            "",
+        ),
+        (
+            "a_read_of_an_immutable_file",
+            "answer",
+            "if (asked.write && object.immutable)",
+            "if (object.immutable)",
+        ),
+        (
+            "a_symlink",
+            "answer",
+            "  if (type == S_IFLNK) return -ELOOP;\n",
+            "",
+        ),
+        (
+            "a_directory_to_write",
+            "answer",
+            "  if (type == S_IFDIR && asked.write) return -EISDIR;\n",
+            "",
+        ),
+        (
+            "a_block_device_where_none_is",
+            "answer",
+            "(type == S_IFBLK || type == S_IFCHR)",
+            "type == S_IFCHR",
+        ),
+        (
+            "a_character_device_where_none_is",
+            "answer",
+            "(type == S_IFBLK || type == S_IFCHR)",
+            "type == S_IFBLK",
+        ),
+        (
+            "a_mount_with_devices",
+            "answer",
+            " && object.no_devices)",
+            ")",
+        ),
+        (
+            "an_append_only_file",
+            "answer",
+            "writes && (flags & O_APPEND) == 0",
+            "writes && (flags & O_APPEND) == 1",
+        ),
+        (
+            "an_append_that_is_refused",
+            "answer",
+            "if (writes && (flags & O_APPEND) == 0)",
+            "if (writes)",
+        ),
+        (
+            "an_append_only_read",
+            "answer",
+            "bool writes = (flags & O_ACCMODE) != O_RDONLY;",
+            "bool writes = true;",
+        ),
+        (
+            "a_truncation_of_an_append_only_file",
+            "answer",
+            "(flags & O_TRUNC) != 0 && IsFile(object) ? -EPERM",
+            "(flags & O_TRUNC) == 1 && IsFile(object) ? -EPERM",
+        ),
+        (
+            "a_truncation_of_an_append_only_pipe",
+            "answer",
+            "(flags & O_TRUNC) != 0 && IsFile(object) ? -EPERM",
+            "(flags & O_TRUNC) != 0 && object.append_only ? -EPERM",
+        ),
+        (
+            "an_atime_that_stays",
+            "answer",
+            "(flags & O_NOATIME) != 0 &&",
+            "(flags & O_NOATIME) == 1 &&",
+        ),
+        (
+            "an_atime_of_the_owners",
+            "answer",
+            " && caller.fsuid != object.owner &&",
+            " &&",
+        ),
+        (
+            "an_atime_by_capability",
+            "answer",
+            " &&\n      !caller.cap_fowner) {",
+            ") {",
+        ),
+        (
+            "a_file_that_runs",
+            "answer",
+            "  if (counted && object.writers < 0) return -ETXTBSY;\n",
+            "",
+        ),
+        (
+            "a_mount_that_refuses",
+            "answer",
+            "  if (counted && object.mount_refusal != 0) return " +
+            "object.mount_refusal;\n",
+            "",
+        ),
+        (
+            "a_pipe_that_is_counted",
+            "writers",
+            "file.writes && IsFile(object);",
+            "file.writes;",
+        ),
+        (
+            "a_reader_that_is_counted",
+            "writers",
+            "bool counted = file.writes && ",
+            "bool counted = (file.reads || file.writes) && ",
+        ),
+        (
+            "a_file_system_that_refuses",
+            "answer",
+            "  if (fate.refusal != 0) return fate.refusal;\n",
+            "",
+        ),
+        (
+            "a_direct_open",
+            "answer",
+            "  if ((flags & O_DIRECT) != 0 && !fate.direct) return -EINVAL;\n",
+            "",
+        ),
+        (
+            "a_file_that_can_be_direct",
+            "answer",
+            "(flags & O_DIRECT) != 0 && !fate.direct",
+            "(flags & O_DIRECT) != 0",
+        ),
+        (
+            "a_truncated_pipe",
+            "truncated",
+            "if (IsFile(object) && (flags & O_TRUNC) != 0) {\n    if",
+            "if ((flags & O_TRUNC) != 0) {\n    if",
+        ),
+        (
+            "a_truncation_of_what_runs",
+            "answer",
+            "    if (object.writers < 0) return -ETXTBSY;\n",
+            "",
+        ),
+        (
+            "a_truncation_that_is_refused",
+            "answer",
+            "    if (fate.truncate_refusal != 0) return " +
+            "fate.truncate_refusal;\n",
+            "",
+        ),
+        (
+            "a_truncation",
+            "truncated",
+            "    truncated = true;\n",
+            "    truncated = false;\n",
+        ),
+        (
+            "the_count_of_writers",
+            "writers",
+            "  if (counted) object.writers++;\n",
+            "",
+        ),
+        (
+            "a_directory_that_is_asked_for",
+            "answer",
+            "  if ((flags & O_DIRECTORY) != 0 && (object.mode & S_IFMT) != " +
+            "S_IFDIR) {\n    return -ENOTDIR;\n  }\n",
+            "",
+        ),
+        (
+            "a_path_alone",
+            "answer",
+            "  if ((flags & O_PATH) != 0) return 0;\n",
+            "",
+        ),
+        (
+            "a_mount_that_refuses_a_truncation",
+            "answer",
+            "(flags & O_TRUNC) != 0 && object.mount_refusal != 0",
+            "(flags & O_TRUNC) != 0 && object.mount_refusal == 1",
+        ),
+        (
+            "a_mount_that_refuses_a_truncated_pipe",
+            "answer",
+            "if (IsFile(object) && (flags & O_TRUNC) != 0 && object.mount",
+            "if ((flags & O_TRUNC) != 0 && object.mount",
+        ),
+        (
+            "a_status_that_closes",
+            "status",
+            "uint32_t{O_CLOEXEC | O_EXCL",
+            "uint32_t{O_EXCL",
+        ),
+        (
+            "a_status_that_creates",
+            "status",
+            "O_CLOEXEC | O_EXCL | ",
+            "O_CLOEXEC | ",
+        ),
+        (
+            "a_status_of_a_terminal",
+            "status",
+            "O_EXCL | O_NOCTTY | O_TRUNC}",
+            "O_EXCL | O_TRUNC}",
+        ),
+        (
+            "a_status_that_truncates",
+            "status",
+            "O_EXCL | O_NOCTTY | O_TRUNC}",
+            "O_EXCL | O_NOCTTY}",
+        ),
+        (
+            "a_descriptor_that_exec_closes",
+            "close-on-exec",
+            ".close_on_exec = (flags & O_CLOEXEC) != 0,",
+            ".close_on_exec = false,",
+        ),
+        (
+            "a_path_that_reads",
+            "reads",
+            ".reads = !of_path && (mode == O_RDONLY || mode == O_RDWR)",
+            ".reads = of_path || mode == O_RDONLY || mode == O_RDWR",
+        ),
+        (
+            "a_read_only_file",
+            "reads",
+            "(mode == O_RDONLY || mode == O_RDWR)",
+            "(mode == O_RDWR)",
+        ),
+        (
+            "a_file_to_read_and_write",
+            "reads",
+            "(mode == O_RDONLY || mode == O_RDWR)",
+            "(mode == O_RDONLY)",
+        ),
+        (
+            "a_write_only_file",
+            "writes",
+            ".writes = mode == O_WRONLY || mode == O_RDWR}",
+            ".writes = mode == O_RDWR}",
+        ),
+        (
+            "a_file_to_write_and_read",
+            "writes",
+            ".writes = mode == O_WRONLY || mode == O_RDWR}",
+            ".writes = mode == O_WRONLY}",
+        ),
+        (
+            "a_stale_open",
+            "answer",
+            "if (refusal == -kOpenStale) return -ESTALE;",
+            "if (refusal == -kOpenStale) return refusal;",
+        ),
+        (
+            "a_file_without_a_descriptor",
+            "status",
+            "  if (refusal != 0) return refusal;\n  file = opened;\n",
+            "  file = opened;\n  if (refusal != 0) return refusal;\n",
+        ),
+    ]
+]
+
+open_canary(
+    name = "plant_openat_no_descriptor",
+    kernel = ":open_kernel_latest",
+    plant = (
+        "  if (caller.descriptor < 0) return caller.descriptor;\n",
+        "",
+    ),
+    run = "without_descriptor",
+    what = "answer",
+)
+
+# A break of the kernel, which the proof must find too.
+[
+    [
+        open_kernel(
+            name = "open_kernel_" + name,
+            patch = "//third_party/lkl:0001-linux-7.3.patch",
+            plant = (file, plant),
+            series = "latest",
+            tarball = "@linux_latest_tarball//file",
+        ),
+        open_canary(
+            name = "plant_open_kernel_" + name,
+            kernel = ":open_kernel_" + name,
+            what = what,
+        ),
+    ]
+    for name, what, file, plant in [
+        (
+            "that_appends_nowhere",
+            "answer",
+            "fs/namei.c",
+            "s/!\\(flag & O_APPEND\\)/0/",
+        ),
+        (
+            "that_forgets_a_direct_open",
+            "answer",
+            "fs/open.c",
+            "s/\\(f->f_flags & O_DIRECT\\) &&/0 \\&\\&/",
+        ),
+        (
+            "that_keeps_a_writer",
+            "writers",
+            "fs/open.c",
+            "s/^\tput_file_access\\(f\\);/\t;/",
         ),
     ]
 ]
