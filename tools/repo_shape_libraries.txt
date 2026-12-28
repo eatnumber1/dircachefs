@@ -54,10 +54,11 @@ module:bedrock | bedrock | linked | linked by dcfs
 module:fusewire | fusewire | linked | linked by dcfs
 module:fusewire | linux-uapi-fuse | linked | the kernel's FUSE protocol header, which it pins: constants and structs
 module:liburing | liburing | outside | of ringwork's ring, which nothing here links
+module:fsgauntlet | fsgauntlet | linked | the file system test suites and the libraries of their guests, linked by tests
+module:libaio | libaio | outside | of the xfstests programs, which are fsgauntlet's
 module:ringwork | - | outside | coroutines for fusewire's io_uring server, which nothing here links
 module:google_benchmark | benchmark | linked | linked by the bench binaries
 module:googletest | googletest | linked | linked by every C++ test
-module:libaio | libaio | linked | linked by the testonly xfstests programs
 module:libpfm | libpfm | linked | linked by google_benchmark
 module:re2 | re2 | linked | linked by the C++ tools
 module:pugixml | pugixml | linked | linked by the checks of the TLA+ model (formal/spec_check reads the XML of SANY and of Bazel's query with it)
@@ -109,12 +110,10 @@ module:yq.bzl | - | outside | build rules that no C++ product links
 repository:abseil_tips | - | outside | documentation fetched for the style rules
 repository:act | - | outside | a host tool that runs CI jobs
 repository:buildozer | - | outside | a host tool (BUILD file editor)
-repository:cthon04 | cthon04 | linked | tlock, tlocklfs and tlock64 are built from it as test binaries
 repository:dcfs_v0_3_0 | - | outside | dcfs as it was released, a program that a guest runs to fill a cache for the test of an update
 repository:dcfs_v0_4_0 | - | outside | dcfs as it was released, a program that a guest runs to fill a cache for the test of an update
 repository:debian_cloud_image | - | outside | a guest image
 repository:glibc_copying_lib | - | outside | glibc's LGPL-2.1 text for the release notices: a text file, no library (tools/release)
-repository:liburing | liburing | linked | linked by the testonly xfstests programs
 repository:google_styleguide | - | outside | the pinned style guides, data
 repository:llvm-project | - | outside | the LLVM overlay (llvm_configure) laid over repository:llvm-raw: the same source, no other copy
 repository:llvm-raw | llvm-clang | linked | LLVM's source, built from the overlay with our libc++; Support links into a guest test; also its libc++ (built with -fsanitize=memory, with the tree's -fno-exceptions) and libc++abi (built with -fsanitize=memory and exceptions on, which it needs) for --config=msan only, never shipped, so no binary links two (third_party/libcxx_msan/README.md; russ, 2026-12-20, asked "May it keep libc++'s own settings (exceptions on) in the msan build?", chose "Yes, msan build only")
@@ -124,14 +123,9 @@ repository:linux_6_12_tarball | - | outside | the kernel of the 6.12 QEMU guest,
 repository:linux_6_18_tarball | - | outside | the kernel the UML guest boots, built by Bazel, not linked
 repository:linux_latest_tarball | - | outside | the kernel of the newest QEMU guest, built by Bazel, not linked
 repository:lkl_archive | - | outside | one directory of a kernel, whose C sources the proofs of tools/kernel_proof read as bitcode; no program links it
-repository:ltp | ltp | linked | lib/ is built as a cc_library and linked into the 29 lock-case test binaries
 repository:pandoc | - | outside | a host tool
 repository:pfm | - | outside | an empty stub for the libpfm the LLVM overlay names; the llvm_library transition switches it off
-repository:pjdfstest | - | outside | a test suite that runs in the guests
-repository:pynfs | - | outside | a test suite that runs in the guests
-repository:sibylfs_checker | - | outside | a host tool
 repository:sibylfs_src | - | outside | the model's Lem source, read by hand for the ideal file system model (step 12.16a)
-repository:sibylfs_test_suite | - | outside | test scripts for the guests
 repository:siphash | siphash | linked | the checksum of the names dcfs gives removed files on NFS
 repository:snapraid | snapraid | linked | built as a test binary and run in one guest
 repository:sqlite_src | sqlite | linked | SQLite's tree, built into the Tcl test fixture
@@ -141,8 +135,7 @@ repository:apalache | - | outside | a host tool (the prover of two TLA+ models)
 repository:tla2tools | - | outside | a host tool (the TLA+ model checker)
 repository:tla_community_modules | - | outside | TLA+ modules, data
 repository:valgrind | - | outside | a program the guest runs; only the client-request header callgrind.h is compiled into a test binary
-repository:xfsprogs | libhandle | linked | libhandle alone, built into the testonly src/t_immutable of xfstests
-repository:xfstests | xfstests | linked | fsstress and fsx are built from it as test binaries
+repository:xfsprogs | xfsprogs | linked | one header, xfs_fs.h, that dcfs is compiled against
 
 # The toolchain tarball (LLVM 23.1.8) and its Debian packages. libc++,
 # libc++abi, libunwind and compiler-rt are static in every binary; the

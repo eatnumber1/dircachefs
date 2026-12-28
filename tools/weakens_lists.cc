@@ -26,7 +26,6 @@ namespace {
 
 constexpr std::string_view kGuestDirectory = "test/qemu/guest";
 constexpr std::string_view kNeedsFile = "test/qemu/test_needs.txt";
-constexpr std::string_view kBaselineFile = "third_party/pynfs/baseline.txt";
 constexpr std::string_view kProvidedFile = "test/qemu/uml_provides.txt";
 constexpr std::string_view kExtProvidedFile = "test/qemu/uml_ext_provides.txt";
 constexpr std::string_view kOptionsFile = "test/qemu/need_kernel_config.txt";
@@ -36,10 +35,8 @@ constexpr std::string_view kTransactionsFile = "dcfs/transaction_counts.txt";
 enum class Kind {
   kNone,      // not an expectation file
   kBudget,    // `OP KIND MAX`: a raised MAX or a removed line
-  kCount,     // `SHARD N`: a lowered N or a removed line
   kWord,      // the first word is the entry: an added entry
   kRegex,     // the raw line is the entry (a regex): an added or changed line
-  kBaseline,  // the text before the bar is the entry: an added entry
   kNotRun,    // the first word is the entry: an added entry or a new reason
   kNeeds,     // `LABEL | NEED | EVIDENCE`: an added or removed row
   kProvided,  // `NEED | WHY`: an added need
@@ -63,7 +60,6 @@ bool EndsWithAny(std::string_view name, std::span<const std::string_view> s) {
 }
 
 Kind KindOfGuestFile(std::string_view name) {
-  if (name == "pjdfstest.checks") return Kind::kCount;
   if (name.ends_with("_budgets.txt")) return Kind::kBudget;
   if (name == "xfstests.skipped_reasons") return Kind::kRegex;
   if (name == "sync_point.golden") return Kind::kGolden;
@@ -74,7 +70,6 @@ Kind KindOfGuestFile(std::string_view name) {
 
 Kind KindOf(std::string_view path) {
   if (path == kNeedsFile) return Kind::kNeeds;
-  if (path == kBaselineFile) return Kind::kBaseline;
   if (path == kProvidedFile || path == kExtProvidedFile) {
     return Kind::kProvided;
   }
@@ -89,10 +84,8 @@ Kind KindOf(std::string_view path) {
 }
 
 // Budgets (test/qemu/guest/*_budgets.txt, `OP KIND MAX`: the most a measured
-// cost may be) and counts (test/qemu/guest/pjdfstest.checks, `SHARD N`: the
-// checks a shard must run) are read whole, before and after the commit. A
-// RAISED budget or a LOWERED count, or a removed line of either, is a finding;
-// the other direction and an added line are not.
+// cost may be) are read whole, before and after the commit. A RAISED budget or
+// a removed line is a finding; a lowered one and an added line are not.
 
 // A line of a file, read: what it is called, the number or the reason it
 // carries, and where it is.
@@ -206,12 +199,9 @@ std::optional<Entry> ExpectedEntry(std::string_view text) {
 
 std::optional<Entry> ParseLine(Kind kind, std::string_view text) {
   constexpr size_t kBudgetWords = 3;
-  constexpr size_t kCountWords = 2;
   switch (kind) {
     case Kind::kBudget:
       return NumberedEntry(text, kBudgetWords);
-    case Kind::kCount:
-      return NumberedEntry(text, kCountWords);
     case Kind::kTransactions:
       return TransactionEntry(text);
     case Kind::kExpected:
@@ -223,11 +213,6 @@ std::optional<Entry> ParseLine(Kind kind, std::string_view text) {
     case Kind::kRegex:
     case Kind::kGolden:
       return Entry{.key = std::string(text)};
-    case Kind::kBaseline: {
-      std::vector<std::string_view> words = absl::StrSplit(
-          text.substr(0, text.find(" | ")), ' ', absl::SkipEmpty());
-      return Entry{.key = absl::StrJoin(words, " ")};
-    }
     default: {
       std::vector<std::string_view> words = absl::StrSplit(
           text, absl::MaxSplits(absl::ByAnyChar(" \t"), 1), absl::SkipEmpty());
@@ -313,16 +298,16 @@ WeakensFinding Loosening(const FileDiff &file, const Entry &entry,
 
 // Lists of tests allowed to fail, not run, be excluded or be slow
 // (test/qemu/guest/*.expected_failures, *.excluded, *.slow, *.backing_failures,
-// *.backing_divergences, *.expected_divergences, *.notrun,
-// third_party/pynfs/baseline.txt) and test/qemu/uml_provides.txt and
-// uml_ext_provides.txt: an ADDED entry is a finding (one moved from another
-// list is added to this one); a removed one is not, since the test must now
-// pass. The raw lines of xfstests.skipped_reasons are regexes, so any ADDED
-// or changed line is a finding (a widened regex cannot be told from another). A
-// reason is free text, but a *.notrun reason is compared by the runner
-// (guest/xfstests_lists.h), so a CHANGED one is a finding. A golden
-// (guest/sync_point.golden) is judged like an assertion: any added or removed
-// line is a finding.
+// *.backing_divergences, *.expected_divergences, *.notrun)
+// and test/qemu/uml_provides.txt and uml_ext_provides.txt: an ADDED entry is a
+// finding (one moved from another list is added to this one); a removed one is
+// not, since the test must now pass. The raw lines of xfstests.skipped_reasons
+// are regexes, so any ADDED or changed line is a finding (a widened regex
+// cannot be told from another). A reason is free text, but a *.notrun reason is
+// compared by the runner
+// (@fsgauntlet//test/qemu:guest/xfstests_lists.h), so a CHANGED one is a
+// finding. A golden (guest/sync_point.golden) is judged like an assertion: any
+// added or removed line is a finding.
 
 // A budget raised or removed, a count lowered or removed, going through the
 // old entries.
@@ -424,9 +409,6 @@ std::string_view AddedRule(Kind kind) {
     default:
       break;
   }
-  if (kind == Kind::kBaseline) {
-    return "an entry added to a list of failures the runner accepts";
-  }
   return "an entry added to a list of tests allowed to fail, not run, be "
          "excluded or be slow";
 }
@@ -502,7 +484,7 @@ std::vector<WeakensFinding> ListFindings(
     CountFindings(file, was, Index(is), unread, findings);
   } else if (kind == Kind::kExpected) {
     ExpectedFindings(file, was, Index(is), findings);
-  } else if (kind == Kind::kBudget || kind == Kind::kCount) {
+  } else if (kind == Kind::kBudget) {
     HeldLessFindings(kind, file, was, Index(is), findings);
   } else if (kind == Kind::kOptions) {
     OptionFindings(file, was, Index(is), findings);

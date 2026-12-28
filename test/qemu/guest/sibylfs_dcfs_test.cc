@@ -1,14 +1,12 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// SibylFS (guest/sibylfs.h) on dcfs, against what it says of the file system
-// under dcfs, the guest's disk. The specification is from 2015 and rejects some
-// of what each file system does today: guest/sibylfs.<type>.backing_divergences
-// lists those scripts, and no difference in them is dcfs's fault. A script it
+// SibylFS (@fsgauntlet//test/qemu:guest/sibylfs.h) on dcfs, against what it
+// says of the guest's disk. guest/sibylfs.<type>.backing_divergences lists the
+// scripts whose answers there the specification, of 2015, rejects. A script it
 // allows there and rejects through dcfs fails the test, unless
 // guest/sibylfs.<type>.expected_divergences lists it with the reason.
 //
-// Arguments: the scripts (SibylfsScripts), and `native` for the run without
-// dcfs that keeps the first list true: it passes if exactly the listed scripts
-// are rejected.
+// Arguments: the scripts, and `native` for the run without dcfs that keeps the
+// first list true: it passes if exactly the listed scripts are rejected.
 #include <cstddef>
 #include <memory>
 #include <span>

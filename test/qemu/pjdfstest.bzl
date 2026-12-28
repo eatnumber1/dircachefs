@@ -21,7 +21,7 @@ def pjdfstest_guests(shard, uml, mem, asan_mem):
     changes, not when dcfs does.
 
     Args:
-        shard: a shard of guest/pjdfstest.shards.
+        shard: a shard of @fsgauntlet//test/qemu:guest/pjdfstest.shards.
         uml: run them on UML alone, with time_travel = "ext". The backing
             that dcfs is held to is then that kernel's too.
         mem: the memory of the guest with dcfs, in MiB.
@@ -45,11 +45,11 @@ def pjdfstest_guests(shard, uml, mem, asan_mem):
                 ],
                 asan_mem = asan_mem if dcfs else None,
                 data = [
-                    "guest/pjdfstest.checks",
-                    "guest/pjdfstest.shards",
-                    "guest/pjdfstest.%s.backing_failures" % fstype,
-                    ":pjdfstest_tests",
-                    ":stripped_pjdfstest/pjdfstest",
+                    "@fsgauntlet//test/qemu:guest/pjdfstest.checks",
+                    "@fsgauntlet//test/qemu:guest/pjdfstest.shards",
+                    "@fsgauntlet//test/qemu:guest/pjdfstest.%s.backing_failures" % fstype,
+                    "@fsgauntlet//test/qemu:pjdfstest_tests",
+                    "@fsgauntlet//test/qemu:stripped_pjdfstest/pjdfstest",
                 ],
                 dcfs = dcfs,
                 # The disks of time-travel=ext are vda, vdb, ... with no gap.

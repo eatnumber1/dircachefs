@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// The LTP lock cases (F1131) against dcfs: every case binary the BUILD
-// ships at /test/data (the 29 lock cases of the MAP table that
-// third_party/ltp/BUILD.ltp builds; what each asserts is the MAP in
-// third_party/ltp/README.md) runs once, in its own directory on the dcfs
-// mount, and reports one line: "ltp: NAME pass|fail|skip SECONDS", SECONDS
-// the guest's CLOCK_MONOTONIC time around the run.
+// The LTP lock cases (F1131) against dcfs: every case binary the BUILD ships at
+// /test/data (the 29 lock cases of the MAP table that
+// @fsgauntlet//third_party/ltp:BUILD.ltp builds; what each asserts is the MAP
+// in @fsgauntlet//third_party/ltp:README.md) runs once, in its own directory on
+// the dcfs mount, and reports one line: "ltp: NAME pass|fail|skip SECONDS",
+// SECONDS the guest's CLOCK_MONOTONIC time around the run.
 //
 // The verdicts are recorded, never judged (F1131's catalogue is the
 // foreman's to make): an LTP failure is a line in this log. The test itself
@@ -53,17 +53,9 @@ CaseCounts Count(const absl::btree_map<std::string, LtpResult> &results) {
   CaseCounts counts;
   for (const auto &[name, result] : results) {
     counts.seconds += result.seconds;
-    switch (result.verdict) {
-      case LtpVerdict::kPass:
-        ++counts.pass;
-        break;
-      case LtpVerdict::kFail:
-        ++counts.fail;
-        break;
-      case LtpVerdict::kSkip:
-        ++counts.skip;
-        break;
-    }
+    if (result.verdict == LtpVerdict::kPass) ++counts.pass;
+    if (result.verdict == LtpVerdict::kFail) ++counts.fail;
+    if (result.verdict == LtpVerdict::kSkip) ++counts.skip;
   }
   return counts;
 }

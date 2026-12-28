@@ -26,8 +26,8 @@ tools/bazel test //test/qemu:pjdfstest_test_btrfs
 see "Step 5.2" below.)
 
 See `test/qemu/guest/dcfs_pjdfstest_test.cc` for the mechanics and
-`third_party/pjdfstest/BUILD.pjdfstest` for how the (autoconf-less) binary
-is built. Each target is a test_suite over five shards
+`@fsgauntlet//third_party/pjdfstest:BUILD.pjdfstest` for how the (autoconf-less)
+binary is built. Each target is a test_suite over five shards
 (`PJDFSTEST_SHARDS` in `test/qemu/BUILD.bazel`: `rename`, `rename2`, `chown`,
 `rest` and `rest2`, one guest each: `pjdfstest_<shard>_test_<fstype>`); a
 shard's serial log is the `test.outputs/serial.log` of that target in its
@@ -52,7 +52,7 @@ test VM), each in guests of its own since 2026-12-12:
 see "Step 4.7" below.)
 
 `tests/conf` is patched (see
-`third_party/pjdfstest/0001-linux-portability.patch`) to hard-code
+`@fsgauntlet//third_party/pjdfstest:0001-linux-portability.patch`) to hard-code
 `fs="EXT4"` for both runs, rather than let pjdfstest's own `df`-based
 detection report the dcfs run as some `FUSE.*` filesystem type: dcfs over
 ext4 is supposed to *behave* like ext4, so both runs must make identical
@@ -66,14 +66,14 @@ present in this project's busybox-only guest image) to busybox's own
 A check that fails on **both** is what Linux, the file system or a quirk of
 pjdfstest makes of it, not dcfs's fault. The checks that fail on each file
 system with no dcfs are listed in
-`test/qemu/guest/pjdfstest.<fstype>.backing_failures`, and the targets
-`pjdfstest_<shard>_native_test_<fstype>`, guests with no dcfs, fail unless a run
-on the file system gives exactly that list and the number of checks in
-`pjdfstest.checks`: a drift of the kernel or the file system fails those tests,
-so a stale list cannot hide a dcfs regression. They run again only when the
-kernel or the suite changes. A run on dcfs must fail exactly the listed checks
-too. One that fails on dcfs alone is a bug, and so is one that passes on dcfs
-alone: that is a difference from the backing, not better conformance.
+`@fsgauntlet//test/qemu:guest/pjdfstest.<fstype>.backing_failures`, and the
+targets `pjdfstest_<shard>_native_test_<fstype>`, guests with no dcfs, fail
+unless a run on the file system gives exactly that list and the number of checks
+in `pjdfstest.checks`: a drift of the kernel or the file system fails those
+tests, so a stale list cannot hide a dcfs regression. They run again only when
+the kernel or the suite changes. A run on dcfs must fail exactly the listed
+checks too. One that fails on dcfs alone is a bug, and so is one that passes on
+dcfs alone: that is a difference from the backing, not better conformance.
 
 The guest also looks in dcfs's log for "out-of-band change" warnings:
 pjdfstest changes the backing only through the mount, so any such warning would
@@ -170,7 +170,8 @@ succeed" or "as a non-owner, should be denied" -- then sees the wrong
 owner and gets the wrong answer.
 
 This explains the failure groups pjdfstest turned up (see
-`test/qemu/guest/pjdfstest.ext4.backing_failures` for the exact list):
+`@fsgauntlet//test/qemu:guest/pjdfstest.ext4.backing_failures` for the exact
+list):
 
 | Group | Files | Symptom |
 |---|---|---|
@@ -227,7 +228,7 @@ too.
 
 ## The 28 ext4 failures
 
-Recorded in `test/qemu/guest/pjdfstest.ext4.backing_failures` (28
+Recorded in `@fsgauntlet//test/qemu:guest/pjdfstest.ext4.backing_failures` (28
 entries, which the `pjdfstest_<shard>_native_test_ext4` guests check against
 a run with no dcfs); not dcfs's concern (they reproduce identically with
 dcfs entirely out of the picture, and dcfs fails the identical set). All
@@ -263,23 +264,22 @@ Step 4.5 recorded 43 here: these 28 (measured on tmpfs, see above) plus
   is a normal `qemu_test_matrix(...)` instance (`size = "enormous"`,
   `timeout = "eternal"`, same as before) like every other step 5.2 target;
   see "Step 5.2" below.
-- **`config.h` is hand-written, not autoconf-generated.** pjdfstest is
-  normally built via `./configure && make`; this project has no autoconf
-  in its Bazel graph, so `third_party/pjdfstest/BUILD.pjdfstest` writes
-  the `HAVE_*`/`HAVE_STRUCT_STAT_ST_*` defines a Linux/glibc host would
-  get from `configure.ac`'s `AC_CHECK_FUNC`/`AC_CHECK_MEMBERS` probes by
-  hand (every `*at()` syscall, `posix_fallocate`, `utimensat`,
-  `<sys/sysmacros.h>`, POSIX `st_atim`/`st_ctim`/`st_mtim`). BSD-only
-  facilities pjdfstest also knows about (`lchmod`, `chflags` and friends,
-  `bindat`/`connectat`, `lpathconf`, NFSv4 ACLs) have no Linux equivalent
-  and are deliberately left undefined -- every `.t` file that needs one of
-  those calls `tests/misc.sh`'s `require()`, which quick-exits with a
-  trivial single-check pass on any OS/fs it isn't gated to, so this loses
-  no real coverage.
+- **`config.h` is hand-written, not autoconf-generated.** pjdfstest is normally
+  built via `./configure && make`; this project has no autoconf in its Bazel
+  graph, so `@fsgauntlet//third_party/pjdfstest:BUILD.pjdfstest` writes the
+  `HAVE_*`/`HAVE_STRUCT_STAT_ST_*` defines a Linux/glibc host would get from
+  `configure.ac`'s `AC_CHECK_FUNC`/`AC_CHECK_MEMBERS` probes by hand (every
+  `*at()` syscall, `posix_fallocate`, `utimensat`, `<sys/sysmacros.h>`, POSIX
+  `st_atim`/`st_ctim`/`st_mtim`). BSD-only facilities pjdfstest also knows about
+  (`lchmod`, `chflags` and friends, `bindat`/`connectat`, `lpathconf`, NFSv4
+  ACLs) have no Linux equivalent and are deliberately left undefined -- every
+  `.t` file that needs one of those calls `tests/misc.sh`'s `require()`, which
+  quick-exits with a trivial single-check pass on any OS/fs it isn't gated to,
+  so this loses no real coverage.
 - **The `tests/conf`/`tests/misc.sh` patch is a repo patch on the
   `http_archive`, not a fork.** Kept as a single small unified diff
-  (`third_party/pjdfstest/0001-linux-portability.patch`) rather than
-  maintaining a full local copy of pjdfstest's `tests/` tree.
+  (`@fsgauntlet//third_party/pjdfstest:0001-linux-portability.patch`) rather
+  than maintaining a full local copy of pjdfstest's `tests/` tree.
 - **The backing's failure list is checked, not trusted.** The native targets
   (guests with no dcfs) fail unless a run on the backing gives exactly that
   list, so a kernel or file system drift cannot be absorbed silently into a
@@ -339,7 +339,7 @@ link count semantics differ from POSIX." ...` branch for exactly this --
 real btrfs's CoW design gives directories different nlink semantics after
 a cross-directory rename than ext4/xfs/POSIX do, and pjdfstest's own
 authors already knew it. But this project's `tests/conf` patch
-(`third_party/pjdfstest/0001-linux-portability.patch`) hard-codes
+(`@fsgauntlet//third_party/pjdfstest:0001-linux-portability.patch`) hard-codes
 `fs="EXT4"` for both runs -- deliberately, so the dcfs run and the
 backing run make identical `supported()`/`todo()` decisions everywhere
 else and a difference between their failure sets stays meaningful (see
@@ -394,7 +394,7 @@ tools/bazel test //test/qemu:sibylfs_sample_test
 tools/bazel test //test/qemu:sibylfs_full_test
 # The library's own logic (host), and the real tools and the account commands
 # (guest, no dcfs):
-tools/bazel test //test/qemu:sibylfs_lib_test //test/qemu:sibylfs_selftest_test
+tools/bazel test @fsgauntlet//test/qemu:sibylfs_lib_test @fsgauntlet//test/qemu:sibylfs_selftest_test
 ```
 
 Measured on 2026-10-17 (KVM, a host with load far above its cores, so wall
@@ -415,12 +415,12 @@ same verdict as on the backing file system, bar the one listed below:
 | every generated script, ext4 (`sibylfs_full_test`, 16 guests of 11 to 28 minutes each) | 21,018 | 17,178 | 17,178 | 0 |
 
 The checker's tooling needs a few things the busybox guest lacks, which
-`guest/sibylfs_accounts.h` supplies: `useradd`, `userdel`, `groupadd` and
-`groupdel` (`fs_test_posix` runs them for the users and groups a script's
-`User_id` and `Group_id` name; the guest has busybox's `adduser` and relatives),
-and a directory that does not exist yet for every run (`-r`; it refuses one that
-does, with the message "does not exist"). A script that dies halfway leaves its
-users, which `ForgetSibylfsAccounts` removes.
+`@fsgauntlet//test/qemu:guest/sibylfs_accounts.h` supplies: `useradd`,
+`userdel`, `groupadd` and `groupdel` (`fs_test_posix` runs them for the users
+and groups a script's `User_id` and `Group_id` name; the guest has busybox's
+`adduser` and relatives), and a directory that does not exist yet for every run
+(`-r`; it refuses one that does, with the message "does not exist"). A script
+that dies halfway leaves its users, which `ForgetSibylfsAccounts` removes.
 
 ### What it found
 

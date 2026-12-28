@@ -36,7 +36,7 @@
 #include "dcfs/testonly/in_process_mount.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
-#include "test/qemu/guest/cthon04_test.h"
+#include "test/qemu/guest/dcfs_cthon04.h"
 #include "test/qemu/guest/guest.h"
 #include "test/qemu/guest/nfs_server.h"
 #include "test/qemu/guest/tracefs.h"
@@ -90,7 +90,7 @@ absl::StatusOr<std::unique_ptr<Background> absl_nonnull> StartRun() {
   return run;
 }
 
-class NfsLateRequestTest : public Cthon04Test {
+class NfsLateRequestTest : public DcfsCthon04Test {
  protected:
   void SetUp() override {
     ASSERT_THAT(EnterDebian(), IsOk());
@@ -122,7 +122,7 @@ class NfsLateRequestTest : public Cthon04Test {
     if (frozen_) EXPECT_THAT(Thaw(), IsOk());
     done_.Close();
     RemoveInstance(kOperations);
-    Cthon04Test::TearDown();
+    DcfsCthon04Test::TearDown();
   }
   absl::Status Freeze() {
     RETURN_IF_ERROR(BackingIoctl<FIFREEZE>(server_disk_, 0).status());

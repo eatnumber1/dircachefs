@@ -1,11 +1,10 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The pynfs differential runs in several guests (PYNFS_SHARDS of
-// third_party/pynfs/pynfs_test.bzl): every code of
-// third_party/pynfs/locking_tests.txt is in exactly one of them, and each
-// guest is given its shard's codes. A code in no shard would run nowhere, and
-// the runner judges only the codes a guest asks for.
-// Environment, from BUILD.bazel: PYNFS_LIST, PYNFS_BASELINE, PYNFS_SHARDS,
-// PYNFS_SHARD_ARGS.
+// @fsgauntlet//third_party/pynfs:pynfs_test.bzl): every code of
+// @fsgauntlet//third_party/pynfs:locking_tests.txt is in exactly one of them,
+// and each guest is given its shard's codes. A code in no shard would run
+// nowhere, and the runner judges only the codes a guest asks for. Environment,
+// from BUILD.bazel: PYNFS_LIST, PYNFS_BASELINE, PYNFS_SHARDS, PYNFS_SHARD_ARGS.
 #include <cstddef>
 #include <fstream>
 #include <string>
@@ -25,7 +24,7 @@ namespace {
 using ::dcfs::TestEnvironmentValue;
 
 // The codes of the checked-in list: its lines but the blank ones and the
-// comments (third_party/pynfs/pynfs_tests.cc:ParsePynfsTestList).
+// comments (@fsgauntlet//third_party/pynfs:pynfs_tests.h).
 absl::btree_set<std::string> ListedCodes() {
   absl::btree_set<std::string> codes;
   std::ifstream list(TestEnvironmentValue("PYNFS_LIST"));
