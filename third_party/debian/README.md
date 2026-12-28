@@ -275,7 +275,7 @@ Nothing here needs root, network access or a loop mount.
 The image is 768 MiB nominal (`mkrootfs`'s `--size`, matching the old
 script's headroom ratio -- about 245 MiB of actual package content,
 leaving room for `/cache/dcfs.db` and whatever `nfs_test` writes during a
-run, since `run-qemu.sh` copies this cached image into each test's own
+run, since `run_qemu` copies this cached image into each test's own
 `$TEST_TMPDIR` rather than attaching it directly).
 
 ## Test

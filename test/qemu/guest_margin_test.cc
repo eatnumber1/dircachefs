@@ -85,8 +85,8 @@ TEST(GuestMarginTest, EveryGuestHasRoomForWhatItUnpacks) {
 
 // The overheads were measured on one kernel series: a new series needs them
 // measured again, and the cached verdict of this test must not outlive it. A
-// new patch release inside the series (test/env/kernel.bzl) is measured equal
-// to within a page, as 6.18.67 and 6.18.68 were.
+// new patch release inside the series (@bedrock//test/env:kernel.bzl) is
+// measured equal to within a page, as 6.18.67 and 6.18.68 were.
 TEST(GuestMarginTest, TheKernelIsTheSeriesTheOverheadsWereMeasuredOn) {
   std::string config =
       ReadFile(TestEnvironmentValue("GUEST_MARGIN_KERNEL_CONFIG"));
@@ -104,8 +104,8 @@ TEST(GuestMarginTest, TheKernelIsTheSeriesTheOverheadsWereMeasuredOn) {
          "(guest_margin.h)";
 }
 
-// The rows of two qemu_test guests, one with scripts of its own and one with
-// RAM disks, as the parsing of their rule's arguments finds them.
+// The rows of two qemu_test guests, one that boots systemd and one that boots
+// bedrock's own image, as the parsing of their rule's arguments finds them.
 TEST(GuestMarginTest, TheTableHasTheRowsOfPinnedGuests) {
   std::string table = ReadFile(TestEnvironmentValue("GUEST_MARGIN_TABLE"));
   std::vector<std::string_view> lines = absl::StrSplit(table, '\n');

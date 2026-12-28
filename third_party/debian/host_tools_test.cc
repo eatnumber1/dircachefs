@@ -203,7 +203,7 @@ TEST_F(HostToolsTest, QemuLoadsItsFirmwareFromTheTree) {
 // machine is checked to need no module at all: none of the optional parts
 // (display, audio, USB, ...) are in its devices, and a module opened from any
 // directory, or looked for and not found, fails this and names the path. The
-// devices are those of test/qemu/scripts/run-qemu.sh: the microvm machine
+// devices are those of run_qemu: the microvm machine
 // with virtio-mmio disks (raw and qcow2) and a virtio-scsi disk.
 TEST_F(HostToolsTest, TheGuestsQemuOpensNoModule) {
   std::string raw = Sparse("raw.img", kExt4Image);

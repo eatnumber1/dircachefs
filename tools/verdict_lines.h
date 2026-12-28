@@ -16,14 +16,14 @@ std::string LineWithoutColour(std::string_view line);
 
 // Whether `line`, which has no colour, is a verdict line: a
 // TEST/xfstests/gtest/TAP line, the summary of trace_validate.sh,
-// run-qemu.sh's `== RESULT:` and kill lines, ALL-TESTS-PASSED and the
+// run_qemu's `== RESULT:` and kill lines, ALL-TESTS-PASSED and the
 // expected-oops line.
 bool IsVerdictLine(std::string_view line);
 
 // Whether `line`, which has no colour, is a verdict line of a failure:
 // `TEST X FAIL`, `xfstests: X fail`, `[  FAILED  ]`, `not ok N`, `FAIL:`,
 // `== RESULT: FAIL` or `HANG-SUSPECTED`, trace_validate.sh's `FAIL` and
-// `rejected:`, and run-qemu.sh's `ERROR:` lines.
+// `rejected:`, and run_qemu's `ERROR:` lines.
 bool IsFailureLine(std::string_view line);
 
 }  // namespace dcfs

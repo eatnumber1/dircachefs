@@ -201,7 +201,7 @@ Problems TestOnlyConfigProblems(std::string_view where, std::string_view what,
 Problems BuildProblems(const KernelSteps &steps, std::string_view targets_env,
                        const absl::btree_set<std::string> &test_only,
                        const absl::btree_set<std::string> &targets) {
-  static const absl::NoDestructor<RE2> kLabel(R"((//[\w/.-]+:\w+))");
+  static const absl::NoDestructor<RE2> kLabel(R"(((?:@\w+)?//[\w/.-]+:\w+))");
   std::string_view where = steps.where;
   const WorkflowStep *build = First(steps.before, IsKernelBuild);
   if (build == nullptr) {
@@ -560,7 +560,7 @@ Problems CoverageOptionProblems(std::string_view bazelrc) {
 Problems KernelCacheProblems(const Workflow &workflow, std::string_view bazelrc,
                              const std::vector<std::string> &targets) {
   static const absl::NoDestructor<RE2> kTargets(
-      R"((?m)^  DCFS_KERNEL_TARGETS: (.*)$)");
+      R"((?m)^  DCFS_KERNEL_TARGETS: \"?(.*?)\"?$)");
   absl::btree_set<std::string> test_only = TestOnlyConfigs(bazelrc);
   absl::btree_set<std::string> expected(targets.begin(), targets.end());
   std::string targets_env = FirstGroup(workflow.text, *kTargets).value_or("");

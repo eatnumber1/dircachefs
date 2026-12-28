@@ -1,11 +1,11 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
+load("@bedrock//test/env:kernel.bzl", "CACHED_KERNELS")
 load("@bedrock//tools:style_checks.bzl", "style_findings_here")
 
 # The rules of the CI workflows (.github/workflows), and the test that holds
 # the workflows to them.
 load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test")
-load("//test/env:kernel.bzl", "CACHED_KERNELS")
 load("//test/qemu:host_only.bzl", "HOST_ONLY_CC_COMPATIBLE")
 load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
 load("//tools:tree_files.bzl", "tree_files")

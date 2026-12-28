@@ -439,7 +439,7 @@ void ModuleNeeds(const std::string &label, const GuestRule &rule,
     problems->push_back(absl::StrCat(
         label,
         " has no modules bundle; fix: give it one: a --modules "
-        "argument naming modules_<bundle>.cpio.gz in its run-qemu.sh call, "
+        "argument naming modules_<bundle>.cpio.gz in its run_qemu call, "
         "or a modules attribute on a _tla_trace_test (the header of "
         "test/qemu/test_needs.txt)"));
   } else if (!BundleModules(*bundle, &modules)) {
@@ -460,6 +460,10 @@ void ModuleNeeds(const std::string &label, const GuestRule &rule,
   if (modules.contains("nfsd")) (*needs)["nfs_server"] = "nfsd";
 }
 
+// The library that mounts tracefs, which only a kernel with the options of
+// kprobes has.
+constexpr std::string_view kTracefsLibrary = "@bedrock//test/qemu:tracefs";
+
 // What the sources of a test show it needs: need -> evidence.
 absl::btree_map<std::string, std::string> Derived(
     const std::string &label,
@@ -474,6 +478,9 @@ absl::btree_map<std::string, std::string> Derived(
   std::vector<std::string> own =
       dcfs::ExistingGuestOwnFiles(label, rules, readers.all, problems);
   SourceNeeds(rule, own, readers, &needs);
+  if (dcfs::GuestLinks(label, rules, kTracefsLibrary)) {
+    needs.emplace("kprobes", absl::StrCat("it links ", kTracefsLibrary));
+  }
   if (std::string hot_plug =
           RunsCase(label, rule, root, xfstests_tests, kHotPlug, problems);
       !hot_plug.empty()) {
@@ -649,8 +656,7 @@ absl::btree_set<std::string> ProvidedNeeds(const std::string &text) {
 // against what UML provides (`provides_text`, test/qemu/uml_provides.txt; an
 // ext guest, one booted with --time-travel=ext, also what
 // `ext_provides_text`, uml_ext_provides.txt, lists): a need it lacks is one
-// uml_runner refuses (NeedsRefusal), and real_time one a time-travel guest
-// lacks (TimeTravelRefusal).
+// uml_runner refuses, and real_time one a time-travel guest lacks.
 std::vector<std::string> UmlProblems(
     const absl::btree_map<std::string, GuestRule> &rules,
     const std::vector<NeedRow> &rows, const std::string &provides_text,
@@ -818,6 +824,7 @@ struct Guest {
   std::string env = {};
   bool trace = false;  // a _tla_trace_test, which has no sh_test script
   std::string trace_source = {};  // the unit binary in a trace test's initramfs
+  std::string trace_dep = {};     // a library that the unit binary links
   std::string trace_script = {};  // its guest_script, with the shared initramfs
   bool no_bundle = false;         // no modules bundle
   // The UML guest of a test, as uml_test_target makes it: a cc_test of the
@@ -861,6 +868,13 @@ std::string UmlXml(const Guest &guest) {
       "</list>\n", inputs, "</rule>\n");
 }
 
+// The `deps` of a rule that links `library`, or nothing.
+std::string DepsXml(std::string_view library) {
+  if (library.empty()) return "";
+  return absl::StrCat("<list name=\"deps\">\n<label value=\"", library,
+                      "\"/>\n</list>\n");
+}
+
 // The rule formal/trace.bzl's _tla_trace_test makes: no srcs, no args, the
 // modules bundle in an attribute.
 std::string TraceXml(const Guest &guest) {
@@ -886,7 +900,7 @@ std::string TraceXml(const Guest &guest) {
         "<string name=\"generator_name\" value=\"unit\"/>\n",
         "<string name=\"generator_location\" value=\"t:6:1\"/>\n",
         "<list name=\"srcs\">\n<label value=\"//t:", guest.trace_source,
-        "\"/>\n</list>\n</rule>\n");
+        "\"/>\n</list>\n", DepsXml(guest.trace_dep), "</rule>\n");
   }
   std::string script;
   if (!guest.trace_script.empty()) {
@@ -1092,6 +1106,19 @@ TEST_F(FixtureTest, TracefsInOwnSourcesNeedsKprobes) {
       ElementsAre(::testing::HasSubstr("lacks need kprobes")));
   EXPECT_THAT(Check({guest}, {{"a.cc", "// /sys/kernel/tracing\n"}}, ""),
               IsEmpty());
+}
+
+// The library that mounts it is bedrock's, whose files are not in the tree.
+TEST_F(FixtureTest, TheLibraryOfTracefsNeedsKprobes) {
+  Guest guest;
+  guest.trace = true;
+  guest.trace_source = "a.cc";
+  guest.trace_dep = "@bedrock//test/qemu:tracefs";
+  EXPECT_THAT(Check({guest}, {{"a.cc", "int a;\n"}}, ""),
+              ElementsAre(::testing::HasSubstr(
+                  "lacks need kprobes: it links @bedrock//test/qemu:tracefs")));
+  guest.trace_dep = "@bedrock//test/qemu:guest";
+  EXPECT_THAT(Check({guest}, {{"a.cc", "int a;\n"}}, ""), IsEmpty());
 }
 
 // bpf(2) is the BPF_SYSCALL of the options of kprobes: a call of the wrapper
@@ -1342,7 +1369,7 @@ TEST_F(FixtureTest, AGuestTestWithoutAModulesBundleIsAProblem) {
       Check({guest}, Quiet(), ""),
       ElementsAre(
           "//t:a_test has no modules bundle; fix: give it one: a --modules "
-          "argument naming modules_<bundle>.cpio.gz in its run-qemu.sh "
+          "argument naming modules_<bundle>.cpio.gz in its run_qemu "
           "call, or a modules attribute on a _tla_trace_test (the header "
           "of test/qemu/test_needs.txt)"));
   guest.trace = true;
@@ -1350,7 +1377,7 @@ TEST_F(FixtureTest, AGuestTestWithoutAModulesBundleIsAProblem) {
       Check({guest}, Quiet(), ""),
       ElementsAre(
           "//t:a_test has no modules bundle; fix: give it one: a --modules "
-          "argument naming modules_<bundle>.cpio.gz in its run-qemu.sh "
+          "argument naming modules_<bundle>.cpio.gz in its run_qemu "
           "call, or a modules attribute on a _tla_trace_test (the header "
           "of test/qemu/test_needs.txt)"));
 }
@@ -1901,9 +1928,9 @@ TEST(FitTest, ACpusFasterTestWithAnotherRowHasNeeds) {
 // The kernels of the real tree, by the names the tests below use: the default
 // one provides NFS, the other does not and provides no_nfs_client.
 std::vector<dcfs::NeedKernel> TwoKernels() {
-  return {{.label = "//test/env:kernel",
+  return {{.label = "@bedrock//test/env:kernel",
            .provides = {"aio", "module_nfsv4", "nfs_server"}},
-          {.label = "//test/env:kernel_no_nfs",
+          {.label = "@bedrock//test/env:kernel_no_nfs",
            .provides = {"aio", "no_nfs_client"}}};
 }
 
@@ -1920,11 +1947,11 @@ std::vector<std::string> KernelProblemsOf(const std::vector<Guest> &guests,
 // alone provides has nothing to say; a test that names none is on the first.
 TEST(KernelTest, ATestOnAKernelThatProvidesItsNeedsIsFine) {
   EXPECT_THAT(
-      KernelProblemsOf(
-          {Guest{.name = "plain"},
-           Guest{.name = "no_nfs", .data = {"//test/env:kernel_no_nfs"}}},
-          "//t:plain | module_nfsv4 | the bundle has nfsv4\n"
-          "//t:no_nfs | no_nfs_client | the events are missing\n"),
+      KernelProblemsOf({Guest{.name = "plain"},
+                        Guest{.name = "no_nfs",
+                              .data = {"@bedrock//test/env:kernel_no_nfs"}}},
+                       "//t:plain | module_nfsv4 | the bundle has nfsv4\n"
+                       "//t:no_nfs | no_nfs_client | the events are missing\n"),
       IsEmpty());
 }
 
@@ -1933,10 +1960,12 @@ TEST(KernelTest, ATestOnAKernelThatProvidesItsNeedsIsFine) {
 TEST(KernelTest, ANeedTheKernelDoesNotProvideIsAProblem) {
   EXPECT_THAT(
       KernelProblemsOf(
-          {Guest{.name = "no_nfs", .data = {"//test/env:kernel_no_nfs"}}},
+          {Guest{.name = "no_nfs",
+                 .data = {"@bedrock//test/env:kernel_no_nfs"}}},
           "//t:no_nfs | no_nfs_client | e\n//t:no_nfs | module_nfsv4 | e\n"),
       ElementsAre(
-          "row //t:no_nfs | module_nfsv4: //test/env:kernel_no_nfs does not "
+          "row //t:no_nfs | module_nfsv4: @bedrock//test/env:kernel_no_nfs "
+          "does not "
           "provide it; fix: drop the row if the test does not need "
           "module_nfsv4, or name in its inputs a kernel that provides it; "
           "see test/qemu/test_needs.txt"));
@@ -1949,7 +1978,7 @@ TEST(KernelTest, ATestOnTheDefaultKernelCannotNeedWhatOnlyAnotherProvides) {
       KernelProblemsOf({Guest{.name = "plain"}},
                        "//t:plain | no_nfs_client | e\n"),
       ElementsAre(
-          "row //t:plain | no_nfs_client: //test/env:kernel does not "
+          "row //t:plain | no_nfs_client: @bedrock//test/env:kernel does not "
           "provide it; fix: drop the row if the test does not need "
           "no_nfs_client, or name in its inputs a kernel that provides it; "
           "see test/qemu/test_needs.txt"));
@@ -1959,23 +1988,26 @@ TEST(KernelTest, ATestOnTheDefaultKernelCannotNeedWhatOnlyAnotherProvides) {
 // as fitting any environment.
 TEST(KernelTest, ATestOnTheOtherKernelNeedsTheRowOfWhatItAloneProvides) {
   EXPECT_THAT(
-      KernelProblemsOf(
-          {Guest{.name = "no_nfs", .data = {"//test/env:kernel_no_nfs"}}}, ""),
-      ElementsAre("test //t:no_nfs runs on //test/env:kernel_no_nfs, which "
-                  "provides no_nfs_client that the default kernel does not; "
-                  "fix: add the row `//t:no_nfs | no_nfs_client | evidence` "
-                  "to test/qemu/test_needs.txt; see "
-                  "test/qemu/test_needs.txt"));
+      KernelProblemsOf({Guest{.name = "no_nfs",
+                              .data = {"@bedrock//test/env:kernel_no_nfs"}}},
+                       ""),
+      ElementsAre(
+          "test //t:no_nfs runs on @bedrock//test/env:kernel_no_nfs, which "
+          "provides no_nfs_client that the default kernel does not; "
+          "fix: add the row `//t:no_nfs | no_nfs_client | evidence` "
+          "to test/qemu/test_needs.txt; see "
+          "test/qemu/test_needs.txt"));
 }
 
 TEST(KernelTest, ATestThatNamesTwoKernelsIsAProblem) {
   EXPECT_THAT(
-      KernelProblemsOf(
-          {Guest{.name = "both",
-                 .data = {"//test/env:kernel", "//test/env:kernel_no_nfs"}}},
-          "//t:both | no_nfs_client | e\n"),
-      Contains("test //t:both names two kernels: //test/env:kernel and "
-               "//test/env:kernel_no_nfs; fix: name one kernel in the test's "
+      KernelProblemsOf({Guest{.name = "both",
+                              .data = {"@bedrock//test/env:kernel",
+                                       "@bedrock//test/env:kernel_no_nfs"}}},
+                       "//t:both | no_nfs_client | e\n"),
+      Contains("test //t:both names two kernels: @bedrock//test/env:kernel and "
+               "@bedrock//test/env:kernel_no_nfs; fix: name one kernel in the "
+               "test's "
                "inputs, the one it runs on; see test/qemu/test_needs.txt"));
 }
 
@@ -2052,8 +2084,9 @@ TEST(UmlProvidesTest, TheRowsOfOtherGuestsAreNotJudgedByUml) {
               IsEmpty());
 }
 
-// A UML guest runs on the UML kernel, not on one of //test/env:kernel's: the
-// needs of the QEMU kernels are not its to provide.
+// A UML guest runs on the UML kernel, not on one of
+// @bedrock//test/env:kernel's: the needs of the QEMU kernels are not its to
+// provide.
 TEST(KernelTest, AUmlGuestIsNotOnAQemuKernel) {
   Guest guest = UmlGuest();
   guest.bundle = "ext4_fuse_virtio_blk";
@@ -2064,20 +2097,23 @@ TEST(KernelTest, AUmlGuestIsNotOnAQemuKernel) {
 // With no kernel, nothing is checked: that is a problem, not a pass.
 TEST(KernelTest, NoKernelIsAProblem) {
   auto rules = dcfs::ReadGuestGraph(Guests({Guest{.name = "plain"}}));
-  EXPECT_THAT(Texts(dcfs::NeedKernelProblems(rules, {}, {})),
-              ElementsAre("no kernel to check the guest tests against; fix: "
-                          "give //tools:test_needs_test the kernels of "
-                          "//test/env:kernel.bzl in the KERNELS of its env "
-                          "(tools/BUILD.bazel); see tools/BUILD.bazel"));
+  EXPECT_THAT(
+      Texts(dcfs::NeedKernelProblems(rules, {}, {})),
+      ElementsAre("no kernel to check the guest tests against; fix: "
+                  "give //tools:test_needs_test the kernels of "
+                  "@bedrock//test/env:kernel.bzl in the KERNELS of its env "
+                  "(tools/BUILD.bazel); see tools/BUILD.bazel"));
 }
 
 // The kernels as the variants' tests see them: the default, an older series
 // that lacks one need of it, and the one with no NFS client.
 std::vector<dcfs::NeedKernel> ThreeKernels() {
-  return {{.label = "//test/env:kernel", .provides = {"aio", "newer", "nfs"}},
-          {.label = "//test/env:kernel_older", .provides = {"aio", "nfs"}},
-          {.label = "//test/env:kernel_no_nfs",
-           .provides = {"aio", "no_nfs_client"}}};
+  return {
+      {.label = "@bedrock//test/env:kernel",
+       .provides = {"aio", "newer", "nfs"}},
+      {.label = "@bedrock//test/env:kernel_older", .provides = {"aio", "nfs"}},
+      {.label = "@bedrock//test/env:kernel_no_nfs",
+       .provides = {"aio", "no_nfs_client"}}};
 }
 
 std::vector<std::string> VariantProblemsOf(const std::vector<Guest> &guests,
@@ -2090,16 +2126,17 @@ std::vector<std::string> VariantProblemsOf(const std::vector<Guest> &guests,
       dcfs::NeedVariantProblems(rules, rows, ThreeKernels(), "facts_"));
 }
 
-const char kOlder[] = "//test/env:kernel_older";
+const char kOlder[] = "@bedrock//test/env:kernel_older";
 
 // With no kernel, no variant is checked: that is a problem, not a pass.
 TEST(VariantTest, NoKernelIsAProblem) {
   auto rules = dcfs::ReadGuestGraph(Guests({Guest{.name = "facts_a"}}));
-  EXPECT_THAT(Texts(dcfs::NeedVariantProblems(rules, {}, {}, "facts_")),
-              ElementsAre("no kernel to check the variants against; fix: "
-                          "give //tools:test_needs_test the kernels of "
-                          "//test/env:kernel.bzl in the KERNELS of its env "
-                          "(tools/BUILD.bazel); see tools/BUILD.bazel"));
+  EXPECT_THAT(
+      Texts(dcfs::NeedVariantProblems(rules, {}, {}, "facts_")),
+      ElementsAre("no kernel to check the variants against; fix: "
+                  "give //tools:test_needs_test the kernels of "
+                  "@bedrock//test/env:kernel.bzl in the KERNELS of its env "
+                  "(tools/BUILD.bazel); see tools/BUILD.bazel"));
 }
 
 // A kernel facts test whose needs an older series provides has a variant on
@@ -2109,10 +2146,12 @@ TEST(VariantTest, ATestWhoseNeedsAnOlderKernelProvidesHasAVariantOnIt) {
       VariantProblemsOf({Guest{.name = "facts_a"}}, "//t:facts_a | aio | e\n"),
       ElementsAre(
           "test //t:facts_a has no variant //t:facts_a_older on "
-          "//test/env:kernel_older, which provides its needs; fix: add the "
+          "@bedrock//test/env:kernel_older, which provides its needs; fix: add "
+          "the "
           "target //t:facts_a_older: the test itself, with "
-          "//test/env:kernel_older among its inputs (the suffix is what "
-          "follows //test/env:kernel in the kernel's label); see "
+          "@bedrock//test/env:kernel_older among its inputs (the suffix is "
+          "what "
+          "follows @bedrock//test/env:kernel in the kernel's label); see "
           "test/qemu/test_needs.txt"));
 }
 
@@ -2132,10 +2171,12 @@ TEST(VariantTest, ANeedNoKernelProvidesDoesNotKeepTheTestOffAKernel) {
       VariantProblemsOf({Guest{.name = "facts_a"}}, "//t:facts_a | kvm | e\n"),
       ElementsAre(
           "test //t:facts_a has no variant //t:facts_a_older on "
-          "//test/env:kernel_older, which provides its needs; fix: add the "
+          "@bedrock//test/env:kernel_older, which provides its needs; fix: add "
+          "the "
           "target //t:facts_a_older: the test itself, with "
-          "//test/env:kernel_older among its inputs (the suffix is what "
-          "follows //test/env:kernel in the kernel's label); see "
+          "@bedrock//test/env:kernel_older among its inputs (the suffix is "
+          "what "
+          "follows @bedrock//test/env:kernel in the kernel's label); see "
           "test/qemu/test_needs.txt"));
   EXPECT_THAT(
       VariantProblemsOf({Guest{.name = "facts_a"},
@@ -2152,8 +2193,10 @@ TEST(VariantTest, AVariantOnTheDefaultKernelIsNotOne) {
           {Guest{.name = "facts_a"}, Guest{.name = "facts_a_older"}},
           "//t:facts_a | aio | e\n//t:facts_a_older | aio | e\n"),
       Contains("test //t:facts_a_older is the variant of //t:facts_a on "
-               "//test/env:kernel_older but runs on another kernel; fix: make "
-               "it name //test/env:kernel_older among its inputs and no other "
+               "@bedrock//test/env:kernel_older but runs on another kernel; "
+               "fix: make "
+               "it name @bedrock//test/env:kernel_older among its inputs and "
+               "no other "
                "kernel; see test/qemu/test_needs.txt"));
 }
 
@@ -2199,10 +2242,10 @@ TEST(VariantTest, OnlyTheFamilyAndOnlySeriesKernelsHaveVariants) {
 // The kernels as the series tags see them: the default and the two series
 // kernels, named as test/env/kernel.bzl labels them.
 std::vector<dcfs::NeedKernel> SeriesKernels() {
-  return {{.label = "//test/env:kernel", .provides = {}},
-          {.label = "//test/env:kernel_6_12", .provides = {}},
-          {.label = "//test/env:kernel_6_12_shrinker", .provides = {}},
-          {.label = "//test/env:kernel_latest", .provides = {}}};
+  return {{.label = "@bedrock//test/env:kernel", .provides = {}},
+          {.label = "@bedrock//test/env:kernel_6_12", .provides = {}},
+          {.label = "@bedrock//test/env:kernel_6_12_shrinker", .provides = {}},
+          {.label = "@bedrock//test/env:kernel_latest", .provides = {}}};
 }
 
 std::vector<std::string> TagProblemsOf(const std::vector<Guest> &guests) {
@@ -2213,47 +2256,52 @@ std::vector<std::string> TagProblemsOf(const std::vector<Guest> &guests) {
 // A rule tagged for a series runs on that series' kernel and no other, whatever
 // its name is.
 TEST(KernelTagTest, ARuleTaggedForASeriesHasThatKernelAlone) {
-  EXPECT_THAT(TagProblemsOf({Guest{.name = "a_6_12",
-                                   .tag = "dcfs-kernel-6-12",
-                                   .data = {"//test/env:kernel_6_12"}},
-                             Guest{.name = "b_latest",
-                                   .tag = "dcfs-kernel-7-3",
-                                   .data = {"//test/env:kernel_latest"}},
-                             Guest{.name = "plain"}}),
-              IsEmpty());
+  EXPECT_THAT(
+      TagProblemsOf({Guest{.name = "a_6_12",
+                           .tag = "dcfs-kernel-6-12",
+                           .data = {"@bedrock//test/env:kernel_6_12"}},
+                     Guest{.name = "b_latest",
+                           .tag = "dcfs-kernel-7-3",
+                           .data = {"@bedrock//test/env:kernel_latest"}},
+                     Guest{.name = "plain"}}),
+      IsEmpty());
   // The variant of a test on a flavour of the default kernel is on that
   // flavour of the series' kernel.
-  EXPECT_THAT(
-      TagProblemsOf({Guest{.name = "f_6_12",
-                           .tag = "dcfs-kernel-6-12",
-                           .data = {"//test/env:kernel_6_12_shrinker"}}}),
-      IsEmpty());
+  EXPECT_THAT(TagProblemsOf(
+                  {Guest{.name = "f_6_12",
+                         .tag = "dcfs-kernel-6-12",
+                         .data = {"@bedrock//test/env:kernel_6_12_shrinker"}}}),
+              IsEmpty());
   EXPECT_THAT(
       TagProblemsOf({Guest{.name = "a_6_12", .tag = "dcfs-kernel-6-12"}}),
-      ElementsAre("test //t:a_6_12 is tagged dcfs-kernel-6-12 but names the "
-                  "kernels [], not //test/env:kernel_6_12 alone; fix: give it "
-                  "//test/env:kernel_6_12 as its kernel and no other, or drop "
-                  "the tag; see test/qemu/kernel_variants.bzl"));
+      ElementsAre(
+          "test //t:a_6_12 is tagged dcfs-kernel-6-12 but names the "
+          "kernels [], not @bedrock//test/env:kernel_6_12 alone; fix: give it "
+          "@bedrock//test/env:kernel_6_12 as its kernel and no other, or drop "
+          "the tag; see test/qemu/kernel_variants.bzl"));
   EXPECT_THAT(
       TagProblemsOf({Guest{.name = "x_one",
                            .tag = "dcfs-kernel-7-3",
-                           .data = {"//test/env:kernel_6_12"}}}),
-      ElementsAre("test //t:x_one is tagged dcfs-kernel-7-3 but names the "
-                  "kernels [//test/env:kernel_6_12], not "
-                  "//test/env:kernel_latest alone; fix: give it "
-                  "//test/env:kernel_latest as its kernel and no other, or "
-                  "drop the tag; see test/qemu/kernel_variants.bzl"));
+                           .data = {"@bedrock//test/env:kernel_6_12"}}}),
+      ElementsAre(
+          "test //t:x_one is tagged dcfs-kernel-7-3 but names the "
+          "kernels [@bedrock//test/env:kernel_6_12], not "
+          "@bedrock//test/env:kernel_latest alone; fix: give it "
+          "@bedrock//test/env:kernel_latest as its kernel and no other, or "
+          "drop the tag; see test/qemu/kernel_variants.bzl"));
   EXPECT_THAT(
-      TagProblemsOf({Guest{
-          .name = "y_6_12",
-          .tag = "dcfs-kernel-6-12",
-          .data = {"//test/env:kernel_6_12", "//test/env:kernel_latest"}}}),
-      ElementsAre("test //t:y_6_12 is tagged dcfs-kernel-6-12 but names the "
-                  "kernels [//test/env:kernel_6_12, "
-                  "//test/env:kernel_latest], not //test/env:kernel_6_12 "
-                  "alone; fix: give it //test/env:kernel_6_12 as its kernel "
-                  "and no other, or drop the tag; see "
-                  "test/qemu/kernel_variants.bzl"));
+      TagProblemsOf({Guest{.name = "y_6_12",
+                           .tag = "dcfs-kernel-6-12",
+                           .data = {"@bedrock//test/env:kernel_6_12",
+                                    "@bedrock//test/env:kernel_latest"}}}),
+      ElementsAre(
+          "test //t:y_6_12 is tagged dcfs-kernel-6-12 but names the "
+          "kernels [@bedrock//test/env:kernel_6_12, "
+          "@bedrock//test/env:kernel_latest], not "
+          "@bedrock//test/env:kernel_6_12 "
+          "alone; fix: give it @bedrock//test/env:kernel_6_12 as its kernel "
+          "and no other, or drop the tag; see "
+          "test/qemu/kernel_variants.bzl"));
 }
 
 // A rule tagged for a series whose name does not end as its variants' do is no
@@ -2557,8 +2605,8 @@ TEST_F(RealTreeTest, TheNeedsFileMatchesTheTree) {
 
 // The needs a kernel provides: those of the file of `need | why` rows that
 // qemu_kernel (third_party/linux/qemu_kernel.bzl) builds its configuration
-// from, which //test/env:kernel_provides and the :kernel_NAME_provides of the
-// other kernels name next to them, so that a kernel and its needs change
+// from, which @bedrock//test/env:kernel_provides and the :kernel_NAME_provides
+// of the other kernels name next to them, so that a kernel and its needs change
 // together.
 absl::btree_set<std::string> ProvidedBy(std::string_view file) {
   absl::btree_set<std::string> provided;
@@ -2586,36 +2634,20 @@ std::vector<dcfs::NeedKernel> RealKernels() {
   return kernels;
 }
 
-// A kernel alias of //test/env written by hand has no file of needs beside it:
-// the aliases of every kernel and of its needs come from the list of
-// kernel.bzl (kernel_environments), so no BUILD line names one.
-TEST_F(RealTreeTest, TheKernelAliasesComeFromTheOneList) {
-  std::vector<std::string> named;
-  for (std::string_view line : absl::StrSplit(
-           dcfs::ReadFileToString((root_ / "test/env/BUILD.bazel").string())
-               .value_or(""),
-           '\n')) {
-    if (absl::StartsWith(line, "    name = \"kernel")) {
-      named.emplace_back(line);
-    }
-  }
-  // Only the configuration, which has one file for the default kernel.
-  EXPECT_THAT(named, ElementsAre("    name = \"kernel_config\","));
-}
-
 // Every kernel has its needs file, and the default is the first.
 TEST_F(RealTreeTest, EveryKernelOfTheListHasItsNeeds) {
   std::vector<dcfs::NeedKernel> kernels = RealKernels();
   ASSERT_GE(kernels.size(), 3u);
-  EXPECT_EQ(kernels.front().label, "//test/env:kernel");
+  EXPECT_EQ(kernels.front().label, "@bedrock//test/env:kernel");
   std::vector<std::string> labels;
   for (const dcfs::NeedKernel &kernel : kernels) {
     EXPECT_FALSE(kernel.provides.empty()) << kernel.label;
     labels.push_back(kernel.label);
   }
-  EXPECT_THAT(labels, ::testing::IsSupersetOf({"//test/env:kernel_6_12",
-                                               "//test/env:kernel_latest",
-                                               "//test/env:kernel_no_nfs"}));
+  EXPECT_THAT(labels,
+              ::testing::IsSupersetOf({"@bedrock//test/env:kernel_6_12",
+                                       "@bedrock//test/env:kernel_latest",
+                                       "@bedrock//test/env:kernel_no_nfs"}));
 }
 
 // The kernel facts are what differs between kernels: each has a variant on
@@ -2660,7 +2692,7 @@ TEST_F(RealTreeTest, EveryGuestTestRunsOnAKernelThatProvidesItsNeeds) {
               IsEmpty());
   // The test the kernel with no NFS is for is on it, and declares why.
   EXPECT_THAT(rules_.at("//tools/base:nfs_stock_trace_no_client_test").inputs,
-              Contains("//test/env:kernel_no_nfs"));
+              Contains("@bedrock//test/env:kernel_no_nfs"));
 }
 
 // A guest with no QEMU target is a guest test under the label of its UML
@@ -2668,14 +2700,12 @@ TEST_F(RealTreeTest, EveryGuestTestRunsOnAKernelThatProvidesItsNeeds) {
 TEST_F(RealTreeTest, TheTimeTravelGuestsAreGuestTestsUnderTheirOwnLabel) {
   for (std::string label :
        {"//test/qemu:cancel_test_uml", "//test/qemu:idle_long_test_uml",
-        "//test/qemu:pjdfstest_chown_test_ext4_uml",
-        "//test/qemu:time_travel_disks_test_uml"}) {
+        "//test/qemu:pjdfstest_chown_test_ext4_uml"}) {
     ASSERT_TRUE(rules_.contains(label)) << label;
     EXPECT_TRUE(dcfs::IsGuestTest(rules_.at(label))) << label;
   }
   for (std::string label :
-       {"//test/qemu:xfstests_slow_generic_089_test_ext4_uml",
-        "//test/qemu:disk_counters_test_uml"}) {
+       {"//test/qemu:xfstests_slow_generic_089_test_ext4_uml"}) {
     ASSERT_TRUE(rules_.contains(label)) << label;
     EXPECT_FALSE(dcfs::IsGuestTest(rules_.at(label))) << label;
   }
@@ -2737,8 +2767,8 @@ TEST_F(RealTreeTest, EveryTestPackageEndsWithTheManualSuite) {
 
 // guest_margin_test reads the guests declared above its call
 // (test/qemu/guest_margin.bzl): one declared after it would go unchecked, so
-// every e2e guest of the package must be a row of its table. A trace test with
-// `unit = True` is a unit guest, which the table leaves out, as the macro does.
+// every e2e guest of the package must be a row of its table. A trace test has
+// an image of its own, which the table leaves out, as the macro does.
 TEST_F(RealTreeTest, EveryE2eGuestOfTestQemuIsInTheGuestMarginTable) {
   absl::btree_set<std::string> table;
   for (std::string_view line :
@@ -2752,9 +2782,7 @@ TEST_F(RealTreeTest, EveryE2eGuestOfTestQemuIsInTheGuestMarginTable) {
         !absl::c_linear_search(rule.tags, "e2e")) {
       continue;
     }
-    if (rule.kind == "_tla_trace_test" && rule.unit) {
-      continue;
-    }
+    if (rule.kind == "_tla_trace_test") continue;
     // A kernel variant boots its base's image and archives: no row of its own.
     if (absl::c_linear_search(rule.tags, "dcfs-kernel-6-12") ||
         absl::c_linear_search(rule.tags, "dcfs-kernel-7-3")) {
@@ -2773,8 +2801,7 @@ TEST_F(RealTreeTest, EveryE2eGuestOfTestQemuIsInTheGuestMarginTable) {
 TEST_F(RealTreeTest, TheManualGuestTestsAreInTheGraph) {
   for (std::string label :
        {"//test/qemu:bench_write_test", "//test/qemu:stress_random_test_ext4",
-        "//test/qemu:xfstests_slow_1_test_ext4",
-        "//test/qemu:memory_selection_test_unit_fixture_test"}) {
+        "//test/qemu:xfstests_slow_1_test_ext4"}) {
     ASSERT_TRUE(rules_.contains(label)) << label;
     EXPECT_TRUE(dcfs::IsGuestTest(rules_.at(label))) << label;
   }
@@ -2796,9 +2823,8 @@ TEST_F(RealTreeTest, TheOwnFilesOfTheTlaTraceTestsAreRead) {
 // it.
 TEST_F(RealTreeTest, TheOwnFilesOfAComprehensionUmlTargetAreRead) {
   EXPECT_THAT(
-      dcfs::GuestOwnFiles("//test/qemu:time_travel_mounted_xfs_test_uml",
-                          rules_, root_),
-      ::testing::Contains("//test/qemu:guest/time_travel_mounted_test.cc"));
+      dcfs::GuestOwnFiles("//test/qemu:nfs_test_btrfs_uml", rules_, root_),
+      ::testing::Contains("//test/qemu:guest/nfs_test.cc"));
 }
 
 // Every need of the file has a row of the table, which `baseline` joins.
@@ -2977,30 +3003,26 @@ TEST_F(RealTreeTest, TheTestsOfTheOptionNeedsDeclareThem) {
 // Positive control: the derivation finds what the file is for, so a clean
 // run above is not a check that sees nothing.
 //
-// run_qemu_verdict_cc_test reads the accelerator switches and sets
+// tcg_boot_test reads the accelerator switches and sets
 // DCFS_FORCE_TCG, which shows no kvm need, so its rule is judged here as
 // if its target did not set it.
 TEST_F(RealTreeTest, WithNoRowsItFindsTheNeeds) {
   absl::btree_map<std::string, GuestRule> without_env = rules_;
-  without_env.at("//test/qemu:run_qemu_verdict_cc_test")
+  without_env.at("//test/qemu:tcg_boot_test")
       .env_names.erase(std::string(dcfs::kGuestForceTcg));
   EXPECT_THAT(
       Problems(without_env, "", root_, XfstestsTests()),
       ::testing::IsSupersetOf(
-          {::testing::HasSubstr(
-               "//test/qemu:run_qemu_verdict_cc_test lacks need kvm"),
-           ::testing::HasSubstr(
-               "//test/qemu:flight_probe_test lacks need kprobes"),
+          {::testing::HasSubstr("//test/qemu:tcg_boot_test lacks need kvm"),
+           ::testing::HasSubstr("//test/qemu:nfs_acl_test lacks need kprobes"),
            ::testing::HasSubstr(
                "//test/qemu:cancel_test_uml lacks need module_dm_delay"),
-           ::testing::HasSubstr("//test/qemu:cpus_test has 2 CPUs"),
+           ::testing::HasSubstr("//test/qemu:bench_full_test has 2 CPUs"),
            // A helper that is handed the disk's name apart from the sysfs
            // path hides that the test names a disk by its kernel name: the
            // path literal says it.
-           ::testing::HasSubstr("//test/qemu:time_travel_cross_disk_ruled_"
-                                "test_uml lacks need virtio_disk_names"),
-           ::testing::HasSubstr("//test/qemu:time_travel_cross_disk_unruled_"
-                                "test_uml lacks need virtio_disk_names")}));
+           ::testing::HasSubstr(
+               "//dcfs:backing_test lacks need virtio_disk_names")}));
 }
 
 }  // namespace

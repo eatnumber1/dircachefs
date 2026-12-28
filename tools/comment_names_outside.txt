@@ -11,6 +11,7 @@ AddressSanitizer	LLVM compiler-rt, asan
 ActionResult	Bazel remote execution API, build.bazel.remote.execution.v2
 GetActionRequest	BuildBuddy API, proto/api/v1/action.proto
 GetActionResponse	BuildBuddy API, proto/api/v1/action.proto
+MemorySanitizer	LLVM compiler-rt, msan
 OutputDirectory	Bazel remote execution API, build.bazel.remote.execution.v2
 OutputFile	Bazel remote execution API, build.bazel.remote.execution.v2
 FileNode	Bazel remote execution API, build.bazel.remote.execution.v2

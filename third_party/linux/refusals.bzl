@@ -11,7 +11,7 @@ of a file.
 third_party/linux/refusals_test.bzl pins every message.
 """
 
-load("//test/qemu:refusals.bzl", "refusal")
+load("@bedrock//test/qemu:refusals.bzl", "refusal")
 
 def kernel_release_refusal(name, release):
     """Why qemu_kernel(name) refuses `release`, or None."""

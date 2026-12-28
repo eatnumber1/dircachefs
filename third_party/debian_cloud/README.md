@@ -41,7 +41,7 @@ alias that names the download and this note; the download is the `http_file`
   util-linux and journald does not depend on the kernel; what it proves about
   dcfs is on the same kernel as the rest of the suite.
 
-The image is never written: `run-qemu.sh --systemd-image` puts a qcow2
+The image is never written: `run_qemu --systemd-image` puts a qcow2
 overlay (`qemu-img` from `//test/env:qemu_img`, Debian's package like QEMU
 itself) in the test's own directory, so a test run changes nothing in
 Bazel's output base.
@@ -53,8 +53,8 @@ network, and nothing in it is shipped.
 
 ## What the test changes in it
 
-`test/qemu/guest/systemd_install.sh`, run by `guest/init` on the mounted
-root partition before `switch_root`: a oneshot unit that runs the test
+`guest/init` of bedrock's harness (`test/qemu/guest/init_systemd.h`) installs on
+the mounted root partition before `switch_root`: a oneshot unit that runs the test
 and prints the verdict on the serial console; the getty templates masked
 (the nocloud image logs root in on the serial console without a password;
 root's password stays locked); networkd, resolved, timesyncd, the apt

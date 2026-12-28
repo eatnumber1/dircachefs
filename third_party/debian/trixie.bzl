@@ -169,7 +169,7 @@ KBUILD_USERS = [
 _KBUILD_PATHS = dict(_KBUILD_OTHERS, **{n: "usr/bin/" + n for n in _KBUILD})
 _TEST_PATHS = dict(_TEST, **{"mkfs.ext4": _TEST["mke2fs"]})
 
-# What //test/qemu:host_tools runs of trixie_test_tree, by its applet's name.
+# What @bedrock//test/qemu:host_tools runs of trixie_test_tree, by its applet's name.
 TEST_HOST_PROGRAMS = {
     "env": "usr/bin/env",
     "find": "usr/bin/find",

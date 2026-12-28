@@ -7,16 +7,3 @@
 # one path per line.
 # shrink-only: lines approval=russ
 
-test/qemu/cost_report_test.sh
-test/qemu/guest/cost_lib.sh
-test/qemu/guest/fault_dcfs_lib.sh
-test/qemu/guest/fault_lib.sh
-test/qemu/guest/lib.sh
-test/qemu/guest/ram_disks.sh
-test/qemu/guest/ram_disks_lib.sh
-test/qemu/guest/ramdisk_lib.sh
-test/qemu/guest/systemd_install.sh
-test/qemu/guest/systemd_run.sh
-test/qemu/ram_disks_lib_test.sh
-test/qemu/scripts/mkinitramfs.sh
-test/qemu/scripts/run-qemu.sh

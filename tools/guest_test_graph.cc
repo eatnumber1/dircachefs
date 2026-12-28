@@ -38,7 +38,7 @@ const std::vector<GuestSwitch> &GuestSwitches() {
           {.name = "dcfs_accel= on the kernel command line",
            .words = {"dcfs_accel"}},
           {.name = "/dev/kvm", .words = {"/dev/kvm"}},
-          {.name = "run-qemu.sh's \"using tcg\" line",
+          {.name = "run_qemu's \"using tcg\" line",
            .words = {"using tcg"},
            // It looks in the logs of CI's other tests, not in its own guest's.
            .except_in = "tools/ci_test_logs.cc"},
@@ -82,7 +82,7 @@ std::vector<std::string> *ListNamed(GuestRule *rule, std::string_view name) {
   if (name == "deps") return &rule->deps;
   if (name == "implementation_deps") return &rule->implementation_deps;
   if (name == "data") return &rule->data;
-  if (name == "args") return &rule->args;
+  if (name == "args" || name == "arguments") return &rule->args;
   if (name == "tags") return &rule->tags;
   return nullptr;
 }
@@ -211,9 +211,17 @@ class GraphReader {
 }  // namespace
 
 absl::btree_map<std::string, GuestRule> ReadGuestGraph(const std::string &xml) {
+  // How a query writes a label of bedrock, and how a BUILD file does.
+  constexpr std::string_view kCanonical = "@@bedrock+//";
+  constexpr std::string_view kWritten = "@bedrock//";
   GraphReader reader;
   for (std::string_view raw : absl::StrSplit(xml, '\n')) {
-    reader.Read(absl::StripAsciiWhitespace(raw));
+    std::string_view line = absl::StripAsciiWhitespace(raw);
+    if (absl::StrContains(line, kCanonical)) {
+      reader.Read(absl::StrReplaceAll(line, {{kCanonical, kWritten}}));
+    } else {
+      reader.Read(line);
+    }
   }
   return reader.Take();
 }
@@ -229,8 +237,7 @@ std::string Basename(const std::string &label) {
 bool DefinesSwitch(const std::string &label) {
   static const absl::NoDestructor<absl::btree_set<std::string>> kDefiners(
       absl::btree_set<std::string>{
-          "//test/qemu:guest/init", "//dcfs/testonly:hypervisor.h",
-          "//test/qemu:scripts/run-qemu.sh",
+          "//dcfs/testonly:hypervisor.h",
           // Not a definer: it reads the brand and feature leaves valgrind
           // synthesizes (the instruction-counts test), never the hypervisor's
           // leaf 0x40000000. Only this file: the same code under another name
@@ -292,7 +299,7 @@ std::vector<std::string> BinariesBeside(
 }
 
 // A _tla_trace_test has no binary of its own generator: the binaries its
-// initramfs genrule packs are its own when the genrule is its alone (it makes
+// initramfs packs are its own when the image is its alone (its rule makes
 // the initramfs file), not when it is the shared one.
 std::vector<std::string> TracedBinaries(
     const std::string &label, const GuestRule &test,
@@ -303,13 +310,12 @@ std::vector<std::string> TracedBinaries(
       !absl::c_linear_search(initramfs->outs, test.initramfs)) {
     return binaries;
   }
-  // Not the binaries every traced guest carries (cost_report, ...).
-  auto base = rules.find(std::string(kSharedInitramfs));
+  // Not the binaries every guest carries (cost_report, ...), which are
+  // bedrock's.
   for (const std::string &src : initramfs->srcs) {
     auto binary = rules.find(src);
     if (binary != rules.end() && binary->second.kind == "cc_binary" &&
-        (base == rules.end() ||
-         !absl::c_linear_search(base->second.srcs, src))) {
+        absl::StartsWith(src, "//")) {
       binaries.push_back(src);
     }
   }
@@ -362,9 +368,7 @@ bool FollowSourced(const std::string &file, const std::string &name,
   bool found = false;
   for (const std::string &candidate :
        {absl::StrCat("//test/qemu:guest/", name), beside}) {
-    if (DefinesSwitch(candidate)) {
-      found = true;
-    } else if (fs::exists(GuestPathOf(candidate, root))) {
+    if (fs::exists(GuestPathOf(candidate, root))) {
       found = true;
       pending->push_back(candidate);
     }
@@ -472,6 +476,22 @@ std::vector<std::string> GuestOwnFiles(
   return files;
 }
 
+bool GuestLinks(const std::string &label,
+                const absl::btree_map<std::string, GuestRule> &rules,
+                std::string_view library) {
+  std::vector<std::string> pending = GuestBinaries(label, rules);
+  absl::btree_set<std::string> seen;
+  while (!pending.empty()) {
+    std::string linked = std::move(pending.back());
+    pending.pop_back();
+    if (linked == library) return true;
+    auto rule = rules.find(linked);
+    if (rule == rules.end() || !seen.insert(linked).second) continue;
+    absl::c_copy(rule->second.deps, std::back_inserter(pending));
+  }
+  return false;
+}
+
 namespace {
 
 bool IsCxx(const fs::path &path) {
@@ -564,10 +584,7 @@ const GuestRule *GuestInitramfsOf(
     return beside == rules.end() ? nullptr : &beside->second;
   }
   for (const auto &[name, rule] : rules) {
-    if (rule.kind == "genrule" &&
-        absl::c_linear_search(rule.outs, test.initramfs)) {
-      return &rule;
-    }
+    if (absl::c_linear_search(rule.outs, test.initramfs)) return &rule;
   }
   auto named = rules.find(test.initramfs);
   return named == rules.end() ? nullptr : &named->second;

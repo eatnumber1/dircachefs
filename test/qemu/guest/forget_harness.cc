@@ -67,7 +67,6 @@
 #include "test/qemu/guest/coarse_clock.h"
 #include "test/qemu/guest/daemon_costs.h"
 #include "test/qemu/guest/dcfs_mount.h"
-#include "test/qemu/guest/guest.h"
 
 namespace dcfs {
 namespace {

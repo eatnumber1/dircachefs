@@ -31,7 +31,7 @@ namespace dcfs {
 // `key=value` per line; `stage` and `guest_arg` as often as there are files
 // and arguments.
 struct TraceValidateOptions {
-  // The guest run: the launcher that runs run-qemu.sh, run-qemu.sh and its
+  // The guest run: the launcher that runs run_qemu, run_qemu and its
   // arguments. Empty `launcher` when `log` is given instead.
   std::string launcher;
   std::string run_qemu;
@@ -69,8 +69,8 @@ struct TraceValidateOptions {
   // must carry run numbers and it must write every kind (CheckRun).
   bool daemon = false;
   // The guest is a UML one (tla_trace_test's uml): `launcher` is the UML
-  // runner (test/qemu/uml_runner.cc), which no run-qemu.sh starts, and the
-  // serial log is the console it copies to its own output, not a file.
+  // runner (@bedrock//test/qemu:uml_runner.cc), which no run_qemu starts, and
+  // the serial log is the console it copies to its own output, not a file.
   bool uml = false;
   // The exact expectations of a UML guest's run (test/qemu/trace_exact.txt,
   // CheckExact); with `cut_list_suite`, which names its lines. A UML guest
@@ -94,10 +94,10 @@ std::string EnvironmentValue(std::string_view entries, std::string_view name);
 // `path` if it is absolute, else `directory`/`path`.
 std::string Absolute(std::string_view directory, std::string_view path);
 
-// The command of the guest run: the launcher, which runs run-qemu.sh, then
-// run-qemu.sh and its arguments (a UML guest's: the runner, which is the
-// launcher, and its arguments). The launcher is argv[0] and run-qemu.sh
-// argv[1], both made absolute from `cwd`: run-qemu.sh is started by the
+// The command of the guest run: the launcher, which runs run_qemu, then
+// run_qemu and its arguments (a UML guest's: the runner, which is the
+// launcher, and its arguments). The launcher is argv[0] and run_qemu
+// argv[1], both made absolute from `cwd`: run_qemu is started by the
 // launcher and not by its own shebang (//tools:host_sh_structure_test).
 std::vector<std::string> GuestArgv(const TraceValidateOptions &options,
                                    std::string_view cwd);

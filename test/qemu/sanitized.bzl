@@ -16,8 +16,8 @@ command line); UBSan's findings are fatal at compile time
 (-fno-sanitize-recover=all), as under --config=ubsan.
 """
 
-load(":guest_daemon.bzl", "GuestDaemonInfo")
-load(":stripped.bzl", "STRIP_ATTRS", "stripped_files")
+load("@bedrock//test/qemu:guest_daemon.bzl", "GuestDaemonInfo")
+load("@bedrock//test/qemu:stripped.bzl", "STRIP_ATTRS", "stripped_files")
 
 # .bazelrc's build:asan and build:ubsan `--copt` and `--linkopt` lines, in
 # order. //tools/style:sanitizer_flags_test fails if these drift from it.

@@ -194,15 +194,15 @@ the same sha256 (37f9b274...c95c1, measured 2026-12-13).
 **Running a guest test on it.** `qemu_cc_test(..., uml = True)` also declares
 `<name>_uml`: the same test binary in the same initramfs, run by
 `test/qemu/uml_runner.cc` with the kernel above. The runner makes the disks
-as `ubdN` files with the same mkfs tools as `run-qemu.sh`, appends to the
+as `ubdN` files with the same mkfs tools as `run_qemu`, appends to the
 initramfs a small archive (`uml_guest.cc` as `/init`, which links
 `/dev/vd<letter>` to each `/dev/ubd<letter>` and runs the guest's own init as
 `/init.qemu`, and as `/bin/reboot`, which powers off where busybox's would
-restart the kernel) and decides the verdict by the console as `run-qemu.sh
+restart the kernel) and decides the verdict by the console as `run_qemu
 --unit` does. It refuses a test whose rows in `test/qemu/test_needs.txt` name
 a need that `test/qemu/uml_provides.txt` lacks. It has no time limit of its
 own: the target has its timeout class (test/qemu/guest_limits.bzl), and a run that reaches
-it shows as a Bazel timeout, not as `run-qemu.sh`'s HANG-SUSPECTED.
+it shows as a Bazel timeout, not as `run_qemu`'s HANG-SUSPECTED.
 The runner holds no cost budget: the disks' and the daemon's counts are
 reports, and so is the CPU time.
 

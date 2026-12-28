@@ -91,8 +91,7 @@ qemu_cc_test(
     fs = LOOPBACK,
     deps = [
         ":source_handles",
-        "//test/qemu:guest",
-        "//test/qemu:spawn",
+        "//test/qemu:daemon_mount",
         "@absl//absl/base:nullability",
         "@absl//absl/cleanup",
         "@absl//absl/status",
@@ -106,6 +105,7 @@ qemu_cc_test(
         "@bedrock//bedrock:syscalls_process",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "@bedrock//bedrock/testonly:files",
+        "@bedrock//test/qemu:spawn",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
@@ -128,7 +128,7 @@ qemu_cc_test(
     fs = LOOPBACK,
     shard_count = 5,
     deps = [
-        "//test/qemu:guest",
+        "//test/qemu:daemon_mount",
         "//test/qemu:pjdfstest",
         "@absl//absl/status:status_matchers",
         "@absl//absl/strings",
@@ -152,7 +152,7 @@ qemu_cc_test(
     fs = LOOPBACK,
     mem = 640,
     deps = [
-        "//test/qemu:guest",
+        "//test/qemu:daemon_mount",
         "//test/qemu:ltp",
         "@absl//absl/status:status_matchers",
         "@absl//absl/strings",
@@ -177,7 +177,7 @@ qemu_cc_test(
     fs = LOOPBACK,
     mem = 320,
     deps = [
-        "//test/qemu:guest",
+        "//test/qemu:daemon_mount",
         "//test/qemu:sibylfs",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:status_matchers",
@@ -209,7 +209,7 @@ qemu_cc_test(
     rootfs = "//third_party/debian:rootfs_cthon04",
     deps = [
         "//test/qemu:cthon04_fixture",
-        "//test/qemu:guest",
+        "//test/qemu:daemon_mount",
         "//test/qemu:nfs_server",
         "@absl//absl/base:nullability",
         "@absl//absl/status:statusor",
@@ -280,8 +280,7 @@ qemu_cc_test(
     # 17 minutes, and every landing already runs xfstests on dcfs: daily.
     tags = ["manual"],
     deps = [
-        "//test/qemu:guest",
-        "//test/qemu:rootfs_image",
+        "//test/qemu:daemon_mount",
         "//test/qemu:xfstests",
         "//test/qemu:xfstests_lists_lib",
         "@absl//absl/status",
@@ -292,6 +291,8 @@ qemu_cc_test(
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "@bedrock//bedrock/testonly:files",
         "@bedrock//bedrock/testonly:process",
+        "@bedrock//test/qemu:guest",
+        "@bedrock//test/qemu:rootfs_image",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],

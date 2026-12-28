@@ -40,7 +40,7 @@ host's tools. This is the complete list, kept honest by running the whole
 suite in a fresh GitHub-runner-like container (`act`, see
 [CI](ci.md)); `.github/ci/prepare.sh` installs these
 packages on a CI runner, and `cpio` besides, which nothing uses any more
-(`test/qemu/scripts/mkinitramfs.sh` packs with busybox's own).
+(`@bedrock//test/qemu:make_guest_image` writes the guests' archives itself).
 
 | Package (Debian/Ubuntu) | Used by | Why it is not hermetic yet |
 |---|---|---|

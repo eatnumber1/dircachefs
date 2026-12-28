@@ -208,6 +208,7 @@ std::optional<std::string_view> PackageOf(const SourceTree &tree,
 // Whether a .bzl file of one of kPackages loads a refusals.bzl by `label`.
 bool IsRefusalsLabel(std::string_view label) {
   return label == ":refusals.bzl" ||
+         label == "@bedrock//test/qemu:refusals.bzl" ||
          absl::c_any_of(kPackages, [label](std::string_view package) {
            return label == absl::StrCat("//", package, ":refusals.bzl");
          });

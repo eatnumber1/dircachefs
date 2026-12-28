@@ -286,7 +286,12 @@ absl::StatusOr<std::string> KernelKey(const KernelKeyRequest &request,
       sources.push_back(PathOf(label));
     }
   }
-  if (sources.empty()) {
+  // Another module's files are pinned by its definition, below.
+  bool from_here =
+      std::ranges::any_of(request.targets, [](std::string_view target) {
+        return absl::StartsWith(target, kMainRepository);
+      });
+  if (sources.empty() && from_here) {
     return absl::InternalError("bazel query lists no source file");
   }
   std::ranges::sort(sources);

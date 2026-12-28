@@ -4,8 +4,8 @@
 // it for every `mount -t fuse.dcfs` xfstests makes. Before it becomes the real
 // helper (the same arguments, argv[0] kept: dcfs dispatches on it), it
 //
-// 1. joins the cgroup the guest counts a test's CPU time in ($COST_CGROUP,
-//    guest/cost_lib.sh), so that the daemon it starts is counted there too;
+// 1. joins the cgroup the guest counts a test's CPU time in ($COST_CGROUP),
+//    so that the daemon it starts is counted there too;
 // 2. unmounts the native filesystem the dcfs source lives on and mounts its
 //    device there again, as the administrator does after a FS_IOC_SHUTDOWN
 //    (row F1442; docs/design.md, "A crashed backing filesystem"): xfstests'

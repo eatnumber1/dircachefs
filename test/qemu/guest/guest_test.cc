@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// The helpers of guest.h, in a guest, against a real dcfs mount.
-#include "test/qemu/guest/guest.h"
+// The helpers of daemon_mount.h and dcfs_mount.h, in a guest.
 
 #include <fcntl.h>
 #include <linux/fuse.h>
@@ -51,8 +50,8 @@
 #include "bedrock/testonly/files.h"
 #include "bedrock/testonly/process.h"
 #include "gmock/gmock.h"
-#include "gtest/gtest-spi.h"
 #include "gtest/gtest.h"
+#include "test/qemu/guest/daemon_mount.h"
 #include "test/qemu/guest/dcfs_mount.h"
 
 namespace dcfs {
@@ -65,16 +64,6 @@ using ::testing::AllOf;
 using ::testing::ElementsAre;
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
-using ::testing::StartsWith;
-
-// chosen: a supplementary group of the test identity.
-constexpr gid_t kSupplementary = 3000;
-// chosen: another user the caller cannot become. The expected message below
-// names it (setresgid(2000)), so it is 2000 in both uid and gid.
-constexpr uid_t kOtherUser = 2000;
-// chosen: room for the groups of the test identity, which has one
-// (getgroups(2) fails with EINVAL when the array is smaller).
-constexpr int kMaxGroups = 16;
 
 // A source directory on the guest's disk, a cache database and a mount point
 // (/mnt is guest/init's).
@@ -86,179 +75,6 @@ absl::StatusOr<MountSpec> NewSpec(std::string_view name) {
   RETURN_IF_ERROR(Mkdir(spec.mountpoint));
   RETURN_IF_ERROR(Mkdir(absl::StrCat("/tmp/", name, "-cache")));
   return spec;
-}
-
-TEST(InChildTest, ReturnsWhatTheFunctionReturned) {
-  absl::StatusOr<std::string> got =
-      InChild([]() -> absl::StatusOr<std::string> { return "hello"; });
-  ASSERT_THAT(got, IsOk());
-  EXPECT_EQ(*got, "hello");
-}
-
-TEST(InChildTest, WhatTheChildDoesStaysInTheChild) {
-  ASSERT_OK_AND_ASSIGN(std::string child_cwd,
-                       InChild([]() -> absl::StatusOr<std::string> {
-                         RETURN_IF_ERROR(syscalls::chdir("/proc"));
-                         return syscalls::getcwd();
-                       }));
-  EXPECT_EQ(child_cwd, "/proc");
-  ASSERT_OK_AND_ASSIGN(std::string parent_cwd, syscalls::getcwd());
-  EXPECT_NE(parent_cwd, "/proc");
-}
-
-TEST(InChildTest, RunsAsTheGivenUserAndGroups) {
-  absl::StatusOr<std::string> got = InChild(
-      []() -> absl::StatusOr<std::string> {
-        std::array<gid_t, kMaxGroups> groups = {};
-        ASSIGN_OR_RETURN(int n, syscalls::getgroups(kMaxGroups, groups.data()));
-        std::string grp_str;
-        for (int i = 0; i < n; ++i) {
-          absl::StrAppend(&grp_str, i == 0 ? "" : ",",
-                          groups[static_cast<size_t>(i)]);
-        }
-        return absl::StrCat(syscalls::getuid(), ":", syscalls::geteuid(), ":",
-                            syscalls::getgid(), ":", syscalls::getegid(), ":",
-                            grp_str);
-      },
-      Identity{
-          .uid = kAliceUid, .gid = kSharedGroup, .groups = {kSupplementary}});
-  ASSERT_THAT(got, IsOk());
-  EXPECT_EQ(*got, "1000:1000:2000:2000:3000");
-}
-
-TEST(InChildTest, PropagatesCallbackError) {
-  EXPECT_THAT(
-      InChild([]() -> absl::StatusOr<std::string> {
-        return absl::PermissionDeniedError("denied");
-      }),
-      StatusIs(absl::StatusCode::kPermissionDenied, HasSubstr("denied")));
-}
-
-TEST(InChildTest, AnErrnoStatusArrivesWithItsMessageAndItsErrno) {
-  absl::StatusOr<std::string> got =
-      InChild([]() -> absl::StatusOr<std::string> {
-        return ErrnoToStatus(ENOENT, "open x");
-      });
-  EXPECT_THAT(got, StatusIs(absl::StatusCode::kNotFound,
-                            "open x: No such file or directory"));
-  EXPECT_EQ(StatusToErrno(got.status()), ENOENT);
-}
-
-TEST(InChildTest, ACallerThatCannotTakeRootBackCannotChangeUser) {
-  absl::StatusOr<std::string> got = InChild(
-      []() -> absl::StatusOr<std::string> {
-        return InChild(
-            []() -> absl::StatusOr<std::string> { return "x"; },
-            Identity{.uid = kOtherUser, .gid = kOtherUser, .groups = {}});
-      },
-      Identity{.uid = kAliceUid, .gid = kAliceGid, .groups = {}});
-  EXPECT_THAT(got, StatusIs(absl::StatusCode::kPermissionDenied,
-                            AllOf(HasSubstr("could not become the user"),
-                                  HasSubstr("setresgid(2000"))));
-  EXPECT_EQ(StatusToErrno(got.status()), EPERM);
-}
-
-TEST(InChildTest, AChildThatExitsWithoutAnAnswerIsAnError) {
-  EXPECT_THAT(
-      InChild([]() -> absl::StatusOr<std::string> { syscalls::_exit(0); }),
-      StatusIs(absl::StatusCode::kInternal,
-               HasSubstr("without producing an answer")));
-}
-
-TEST(InChildTest, AChildThatDiesBeforeReturningIsAnError) {
-  EXPECT_THAT(
-      InChild([]() -> absl::StatusOr<std::string> { syscalls::_exit(7); }),
-      StatusIs(absl::StatusCode::kInternal,
-               HasSubstr("exited with status 7 before")));
-}
-
-TEST(WriteFileTest, CreatesAndTruncates) {
-  std::string path = absl::StrCat(TestTmp(), "/written");
-  ASSERT_THAT(WriteFile(path, "a longer text"), IsOk());
-  ASSERT_THAT(WriteFile(path, "short"), IsOk());
-  absl::StatusOr<struct stat> st = syscalls::stat(path);
-  ASSERT_THAT(st, IsOk());
-  EXPECT_EQ(st->st_size, 5);
-}
-
-TEST(SnapshotTest, OneLinePerEntryWithTheContentsOfFiles) {
-  std::string dir = absl::StrCat(TestTmp(), "/snap");
-  ASSERT_THAT(Mkdir(dir), IsOk());
-  ASSERT_THAT(syscalls::mkdir(absl::StrCat(dir, "/d"), 0700), IsOk());
-  ASSERT_THAT(WriteFile(absl::StrCat(dir, "/d/f"), "abc"), IsOk());
-  ASSERT_THAT(BackingSymlinkat("d/f", DirFd::kCwd, absl::StrCat(dir, "/l")),
-              IsOk());
-  EXPECT_THAT(Snapshot(dir),
-              IsOkAndHolds(ElementsAre("./d d 4096 700 2",
-                                       StartsWith("./d/f f 3 644 1 "),
-                                       StartsWith("./l l"))));
-}
-
-class CompareTreesTest : public ::testing::Test {
- protected:
-  void SetUp() override {
-    std::string test =
-        ::testing::UnitTest::GetInstance()->current_test_info()->name();
-    a_ = absl::StrCat(TestTmp(), "/", test, "-a");
-    b_ = absl::StrCat(TestTmp(), "/", test, "-b");
-    ASSERT_THAT(Mkdir(a_), IsOk());
-    ASSERT_THAT(Mkdir(b_), IsOk());
-    ASSERT_THAT(WriteFile(absl::StrCat(a_, "/f"), "one"), IsOk());
-  }
-  std::string a_, b_;
-};
-
-TEST_F(CompareTreesTest, EqualTreesAreOk) {
-  ASSERT_THAT(WriteFile(absl::StrCat(b_, "/f"), "one"), IsOk());
-  EXPECT_THAT(CompareTrees(a_, b_), IsOk());
-}
-
-TEST_F(CompareTreesTest, ADifferentByteFailsAndNamesTheSide) {
-  ASSERT_THAT(WriteFile(absl::StrCat(b_, "/f"), "two"), IsOk());
-  EXPECT_THAT(CompareTrees(a_, b_),
-              StatusIs(absl::StatusCode::kInternal,
-                       AllOf(HasSubstr("< ./f f 3"), HasSubstr("> ./f f 3"))));
-}
-
-TEST_F(CompareTreesTest, AMissingFileFails) {
-  EXPECT_THAT(CompareTrees(a_, b_),
-              StatusIs(absl::StatusCode::kInternal, HasSubstr("< ./f f 3")));
-}
-
-constexpr std::string_view kIoStat =
-    "8:0 rbytes=4096 wbytes=0 rios=1 wios=0 dbytes=0 dios=0\n"
-    "8:16 rbytes=20480 wbytes=8192 rios=5 wios=2 dbytes=0 dios=0\n"
-    "254:0 rbytes=1 wbytes=1 rios=9 wios=9 dbytes=0 dios=0\n";
-
-TEST(CgroupReadRequestsTest, ReadsTheRiosOfTheDevicesLine) {
-  EXPECT_THAT(CgroupReadRequests(kIoStat, 8, 16), IsOkAndHolds(5));
-  EXPECT_THAT(CgroupReadRequests(kIoStat, 8, 0), IsOkAndHolds(1));
-  EXPECT_THAT(CgroupReadRequests(kIoStat, 254, 0), IsOkAndHolds(9));
-}
-
-TEST(CgroupReadRequestsTest, ADeviceWithNoLineHasIssuedNone) {
-  EXPECT_THAT(CgroupReadRequests(kIoStat, 8, 32), IsOkAndHolds(0));
-  EXPECT_THAT(CgroupReadRequests("", 8, 16), IsOkAndHolds(0));
-}
-
-TEST(CgroupReadRequestsTest, TheMinorNumberIsNotAPrefixMatch) {
-  EXPECT_THAT(
-      CgroupReadRequests("8:160 rbytes=0 wbytes=0 rios=7 wios=0\n", 8, 16),
-      IsOkAndHolds(0));
-}
-
-TEST(CgroupReadRequestsTest, ALineWithoutRiosIsAnError) {
-  EXPECT_THAT(CgroupReadRequests("8:16 rbytes=0 wbytes=0\n", 8, 16),
-              StatusIs(absl::StatusCode::kInternal, HasSubstr("rios")));
-}
-
-TEST(ExpectSameAsBackingTest, EqualAnswersPass) {
-  ExpectSameAsBacking("nlink=0", "nlink=0");
-}
-
-TEST(ExpectSameAsBackingTest, DifferentAnswersFailAndShowBoth) {
-  EXPECT_NONFATAL_FAILURE(ExpectSameAsBacking("nlink=0", "ESTALE"),
-                          "backing filesystem: 'nlink=0'; dcfs: 'ESTALE'");
 }
 
 // The request of `opcode` on the node `nodeid` read from the FUSE device

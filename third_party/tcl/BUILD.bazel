@@ -29,12 +29,12 @@ cc_test(
     # A sanitized tclsh is linked dynamically, and the test says it is static.
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
-        "//test/qemu:elf_interpreter",
         "//tools:script_test",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@bedrock//test/qemu:elf_interpreter",
         "@googletest//:gtest_main",
     ],
 )

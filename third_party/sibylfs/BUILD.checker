@@ -3,7 +3,7 @@
 # the prebuilt x86_64 binaries of the 2015-10-05 release. The guest runs
 # fs_test_posix (executes a script on a real file system and prints the trace
 # it saw) and fs_test_check (decides whether a trace is allowed by the model).
-# Both are dynamically linked against glibc; test/qemu/scripts/mkinitramfs.sh
+# Both are dynamically linked against glibc; make_guest_image
 # installs the loader and libraries they need from the pinned toolchain's
 # sysroot, as for any dynamic guest binary. Visible only to
 # //third_party/sibylfs, whose targets are testonly (README.md, "Licences").

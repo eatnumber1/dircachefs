@@ -96,6 +96,11 @@ rules that have one are in
 
 - [dcfs never unmounts itself](/docs/rules/design/dcfs-never-unmounts.md)
 
+## A guest has four virtio devices
+
+- [A guest has four virtio
+  devices](/docs/rules/design/design-virtio-device-limit.md)
+
 ## Test-first
 
 -

@@ -234,7 +234,7 @@ boots a guest and runs there as root: `docs/design.md`,
 host. Checks that need neither root nor the kernel (the model checker,
 formatting, the gates' Python self-checks) run on the host.
 
-**What boots.** The runner is `test/qemu/scripts/run-qemu.sh`. The guest uses
+**What boots.** The runner is `@bedrock//test/qemu:run_qemu`. The guest uses
 QEMU's `microvm` machine with qboot and direct PVH kernel boot, virtio-mmio
 disks, a trimmed kernel, KVM and a small amount of memory; it reaches
 userspace in about a second (`test/qemu/README.md`, "Fast boot"). The kernel
@@ -242,9 +242,9 @@ is a build of kernel.org's 6.18 release (`third_party/linux`), and QEMU,
 busybox, the mkfs tools and the firmware are Debian trixie packages of one
 snapshot
 (`third_party/debian/README.md`). The other guest kernels are built by Bazel
-from kernel.org's sources too (`test/env/kernel.bzl`, `KERNELS`): a User-Mode
-Linux 6.18 (`third_party/linux/README.md`, "User-Mode Linux"; the `_uml`
-targets, with time travel, below), the 6.12 LTS (the minimum supported
+from kernel.org's sources too (`@bedrock//test/env:kernel.bzl`, `KERNELS`): a
+User-Mode Linux 6.18 (`third_party/linux/README.md`, "User-Mode Linux"; the
+`_uml` targets, with time travel, below), the 6.12 LTS (the minimum supported
 series) and the newest stable release, which the variants of the guest tests
 run on in CI ([Other kernels](#other-kernels)), and two 6.18 variants for the
 tests that need what only they provide (no NFS client, `failslab`). Bazel
@@ -288,9 +288,9 @@ below the filesystem use device-mapper targets in the guest (dm-flakey,
 dm-error, dm-delay, dm-log-writes).
 
 **Test shapes.** `qemu_cc_test` wraps a GoogleTest binary in a per-test
-initramfs (`test/qemu/qemu_cc_test.bzl`). `qemu_test` runs a guest shell
-script against the real daemon (`test/qemu/guest/*.sh`, libraries among them,
-in `lib.sh`). From step 25.34 new guest tests are C++: `test/qemu/guest/guest.h`
+initramfs (`test/qemu/qemu_cc_test.bzl`). `qemu_test` runs a
+program of its image against the real daemon. The guest tests are C++:
+`@bedrock//test/qemu:guest/guest.h`
 provides `DaemonMount::Start/Unmount/Crash/Log` (a mount awaited on the mount
 table and the daemon's exit, never on a time; `StartDcfsMount` of
 `dcfs_mount.h` starts dcfs's), `InChild` (run a function in a
@@ -1030,7 +1030,7 @@ parent leg of `RunUmount` may read 0 although it ran). Changed lines that need
 no hit are listed there too ("Exempt changed lines").
 The same file records the artifacts of the tooling
 (branch counts of 2^32-1 from lost updates and from forks; both found by
-measurement, fixed, and guarded by `test/qemu/cov_lcov.h`).
+measurement, fixed, and guarded by `@bedrock//test/qemu:cov_collect`).
 
 ## Mutation testing
 

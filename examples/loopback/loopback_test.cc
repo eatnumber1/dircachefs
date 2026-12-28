@@ -43,7 +43,7 @@
 #include "examples/loopback/source_handles.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
-#include "test/qemu/guest/guest.h"
+#include "test/qemu/guest/daemon_mount.h"
 #include "test/qemu/spawn.h"
 
 namespace loopback {

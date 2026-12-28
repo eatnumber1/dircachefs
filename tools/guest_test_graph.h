@@ -18,14 +18,14 @@
 
 namespace dcfs {
 
-constexpr std::string_view kGuestRunner = "//test/qemu:scripts/run-qemu.sh";
+// The runner of a QEMU guest. A label of bedrock's is written here, and in what
+// ReadGuestGraph returns, by the name that a BUILD file of dcfs gives it.
+constexpr std::string_view kGuestRunner =
+    "@bedrock//test/qemu:run_qemu_of_a_test";
 constexpr std::string_view kGuestForceTcg = "DCFS_FORCE_TCG";
-// The initramfs that the script-driven tests share: what it packs is not a
-// test's own.
-constexpr std::string_view kSharedInitramfs = "//test/qemu:initramfs_checked";
 
 // Every way a guest script or program learns which accelerator it runs under
-// (what run-qemu.sh decides in its "using tcg" branch and hands on): the
+// (what run_qemu decides in its "using tcg" branch and hands on): the
 // host's variable that forces TCG, the guest's copy of the choice (guest/init
 // exports DCFS_ACCEL from dcfs_accel= on the kernel command line), and what
 // the guest sees of
@@ -101,6 +101,13 @@ std::vector<std::string> GuestOwnFiles(
     const std::filesystem::path &root,
     std::vector<std::string> *problems = nullptr);
 
+// Whether the binary of a guest test links `library`, itself or through another
+// library. A library of bedrock has no file in this tree, so its label is all
+// that a check can see of it.
+bool GuestLinks(const std::string &label,
+                const absl::btree_map<std::string, GuestRule> &rules,
+                std::string_view library);
+
 // What the files of a tree read of some switches. A check makes one for its
 // run, which looks at each file once: a guest test links the same shared files
 // as a thousand others.
@@ -139,15 +146,15 @@ std::vector<std::string> ExistingGuestOwnFiles(
     const absl::btree_map<std::string, GuestRule> &rules, GuestReader &reader,
     std::vector<std::string> *problems);
 
-// Whether the rule boots QEMU through run-qemu.sh: a qemu_test's _host_sh_test
-// (test/qemu/host_sh.bzl), or formal/trace.bzl's _tla_trace_test, which builds
-// its arguments in its implementation. The host-only tests of the runner (a
-// fake qemu) are the first kind too.
+// Whether the rule boots QEMU through run_qemu: a qemu_test's _host_sh_test
+// (bedrock's @bedrock//test/qemu:host_sh.bzl), or formal/trace.bzl's
+// _tla_trace_test, which builds its arguments in its implementation. The
+// host-only tests of the runner (a fake qemu) are the first kind too.
 bool RunsQemu(const GuestRule &rule);
 
-// The genrule that makes the initramfs of a guest test, or null: for a
+// The rule that makes the initramfs of a guest test, or null: for a
 // qemu_cc_test the `<name>_initramfs` beside it, for a _tla_trace_test the
-// genrule whose output is its `initramfs` label, or the genrule it names.
+// rule whose output is its `initramfs` label, or the rule it names.
 const GuestRule *GuestInitramfsOf(
     const std::string &label,
     const absl::btree_map<std::string, GuestRule> &rules);

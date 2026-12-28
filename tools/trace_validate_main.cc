@@ -83,7 +83,7 @@ absl::StatusOr<std::string> SerialLog(const TraceValidateOptions &options,
     }
     say->Say(absl::StrCat(dcfs::kTraceValidateName, "the guest run passed\n"));
     // A UML guest's console is the runner's output, which no file holds: keep
-    // it where run-qemu.sh keeps a QEMU guest's serial log.
+    // it where run_qemu keeps a QEMU guest's serial log.
     if (options.uml) {
       RETURN_IF_ERROR(dcfs::WriteStringToFile(
           dcfs::Absolute(undeclared, "serial.log"), run.output));
