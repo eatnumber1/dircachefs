@@ -29,31 +29,18 @@
 #include "tools/parser_proof/io_ghost.h"
 #include "tools/parser_proof/make_ghost.h"
 #include "tools/parser_proof/open_ghost.h"
+#include "tools/parser_proof/proof_only/raw_answer.h"
 
 namespace dcfs {
 
 MakeGhost g_make;
 
-// An answer in a StatusOr as it lies in memory.
-template <typename T>
-// NOLINTNEXTLINE(misc-use-internal-linkage): the stubs' names are external.
-struct Raw {
-  uintptr_t status;
-  T value;
-};
-
 namespace {
-
-// A status's code as it lies in memory (absl/status/status.h).
-constexpr uintptr_t Inlined(int code) {
-  return (static_cast<uintptr_t>(code) << 2) + 1;
-}
 
 template <typename T>
 Raw<T> Answer(const void *absl_nonnull name, const T &value) {
-  Raw<T> raw = {.status = Inlined(0), .value = value};
-  if (OpenFails(name)) raw.status = Inlined(AnyErrno().raw_code());
-  return raw;
+  if (OpenFails(name)) return {Inlined(AnyErrno()), value};
+  return {Inlined(0), value};
 }
 
 // The new file has its row, and no hold's yet (but that of an open one that a
@@ -89,9 +76,9 @@ Raw<NewChild> MakeChild(void *absl_nonnull, InodeId, std::string_view,
                         const FuseRequest *absl_nullable, bool writable) {
   g_make.said_writable = writable;
   if (OpenFails("create")) {
-    return {.status = Inlined(AnyErrno().raw_code()), .value = {}};
+    return {Inlined(AnyErrno()), {}};
   }
-  return {.status = Inlined(0), .value = Made()};
+  return {Inlined(0), Made()};
 }
 Raw<CachedAttr> RowOfParent(void *absl_nonnull, InodeId) __asm__(
     "_ZN4dcfs10DirCacheFS11RequireAttrEl");
@@ -103,11 +90,14 @@ Raw<CachedAttr> OwnRow(Context &,
                        InodeId id) __asm__("_ZN4dcfs7GetAttrERNS_7ContextEl");
 Raw<CachedAttr> OwnRow(Context &, InodeId id) {
   Check(id == g_open.id, "row-inode");
-  Raw<CachedAttr> raw = Answer("own-row", CachedAttr{});
-  raw.value.fuse_gen = Any32("generation");
-  g_make.generation =
-      raw.status == Inlined(0) ? int64_t{raw.value.fuse_gen} : -1;
-  return raw;
+  CachedAttr row;
+  row.fuse_gen = Any32("generation");
+  if (OpenFails("own-row")) {
+    g_make.generation = -1;
+    return {Inlined(AnyDatabaseError()), row};
+  }
+  g_make.generation = int64_t{row.fuse_gen};
+  return {Inlined(0), row};
 }
 Raw<EntryReply>
 EntryOfCreate(void *absl_nonnull, InodeId id, const struct statx &, absl::optional_ref<const struct statx>) __asm__(
@@ -144,19 +134,22 @@ Raw<NewChild> RecordUnnamed(Context &, const int &fd) {
   CheckIsOpen(fd);
   g_make.said_writable = true;
   if (OpenFails("record-unnamed")) {
-    return {.status = Inlined(AnyErrno().raw_code()), .value = {}};
+    return {Inlined(AnyErrno()), {}};
   }
-  return {.status = Inlined(0), .value = Made()};
+  return {Inlined(0), Made()};
 }
 // NOLINTEND(misc-use-internal-linkage)
 
-// The row goes, and with it its hold's (ON DELETE CASCADE).
+// The row goes, and with it its hold's (ON DELETE CASCADE). It is there: only
+// the undoing of an unnamed file that has its row deletes one here. So a
+// refused delete is the database's failure, and never the NotFound of a row
+// that is gone already (RequireInode's).
 absl::Status DeleteInode(Context &, InodeId id) {
   Check(id == g_open.id, "delete-inode");
   Check(!g_open.kernel.registered, "deleted-while-open");
   if (OpenFails("delete")) {
     g_make.delete_refused = true;
-    return AnyErrno();
+    return AnyDatabaseError();
   }
   g_make.deleted = true;
   g_open.exists = false;

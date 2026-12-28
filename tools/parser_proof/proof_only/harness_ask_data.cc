@@ -56,10 +56,6 @@ namespace {
 enum class Asked : uint8_t { kRead, kLseek, kFsync };
 constexpr Asked kAsk = Asked::ASK;
 
-int CodeOf(int error) {
-  return error == 0 ? 0 : ErrnoToStatus(error, "").raw_code();
-}
-
 absl::Status Ask(DirCacheFS &fs, FuseRequest &request, bool datasync) {
   g_data.offset = static_cast<int64_t>(Any64("offset"));
   g_data.flags = Any32("flags");
@@ -86,7 +82,7 @@ void CheckRead(int told, bool passed_through) {
   Check(g_data.hinted == passed_through, "hint-or-read");
   if (passed_through) {
     Check(!g_data.asked, "read-for-a-hint");
-    Check(told == (g_data.error != 0 ? g_data.error : CodeOf(EIO)),
+    Check(told == (g_data.error != 0 ? g_data.error : EIO),
           "another-answer-to-a-hint");
     return;
   }
@@ -117,7 +113,7 @@ void CheckSeek(int told, bool all_data) {
   }
   int64_t from = negative ? 0 : g_data.offset;
   if (from >= g_data.file_size) {
-    Check(told == CodeOf(ENXIO), "past-the-end");
+    Check(told == ENXIO, "past-the-end");
     return;
   }
   int64_t place = whence == SEEK_DATA ? from : g_data.file_size;
@@ -134,7 +130,7 @@ void CheckFsync(int told, bool datasync) {
     return;
   }
   if (g_data.told != 0) {
-    Check(told == CodeOf(g_data.told), "an-earlier-failure-not-told");
+    Check(told == g_data.told, "an-earlier-failure-not-told");
     return;
   }
   Check(told == g_data.cache_error, "another-errno-of-the-cache");
@@ -161,8 +157,7 @@ void Prove() {
             g_data.row.read_at == before.read_at &&
             g_data.row.capability == before.capability,
         "another-row");
-  int told =
-      g_data.replies == 0 ? answer.raw_code() : CodeOf(g_data.reply_errno);
+  int told = g_data.replies == 0 ? StatusToErrno(answer) : g_data.reply_errno;
   if (kAsk == Asked::kRead) CheckRead(told, world.passed_through());
   if (kAsk == Asked::kLseek) {
     bool by_range = g_data.flags == SEEK_DATA || g_data.flags == SEEK_HOLE;

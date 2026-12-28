@@ -34,15 +34,16 @@
 // Not covered: a name in mountpoints=; a directory that is a stub; an
 // object that is one of the two directories (the kernel sends no such
 // rename); a new name that is the old one; deletes refused earlier
-// (RetryRefusedDeletes), and that the descriptor of one refused now is kept
-// for the retry, or that of a replaced object whose row cannot be read
-// (unread_removals_); dcfs's list of the files that were written (written_),
-// which is empty here; a drop of the kernel's attributes that fails, which
-// dcfs only logs; a commit that fails but is durable; a held file that an NFS
-// client only renames (names_stubs.cc); and the statements of BeginRename, for
-// which there is a stub: that both names and the attributes of all that the
-// plan changes are unknown, and dirty, before the syscall is assumed, and only
-// that the plan names all that changes is proved.
+// (RetryRefusedDeletes), and that one refused now is noted for the retry
+// (NoteRefusedDelete, for which there is a stub), or that the descriptor of a
+// replaced object whose row cannot be read is kept for it (unread_removals_);
+// dcfs's list of the files that were written (written_), which is empty here; a
+// drop of the kernel's attributes that fails, which dcfs only logs; a commit
+// that fails but is durable; a held file that an NFS client only renames
+// (names_stubs.cc); and the statements of BeginRename, for which there is a
+// stub: that both names and the attributes of all that the plan changes are
+// unknown, and dirty, before the syscall is assumed, and only that the plan
+// names all that changes is proved.
 
 // RENAME_*: include-cleaner attributes them to this C header.
 // NOLINTNEXTLINE(modernize-deprecated-headers): the macros are defined here.

@@ -15,9 +15,9 @@
 #include <sys/uio.h>  // RWF_NOAPPEND
 
 #include <algorithm>
+#include <cerrno>
 #include <cstddef>
 #include <cstdint>
-#include <source_location>
 #include <span>
 #include <string_view>
 
@@ -30,6 +30,7 @@
 #include "bedrock/span_of.h"
 #include "bedrock/status.h"
 #include "tools/parser_proof/io_ghost.h"
+#include "tools/parser_proof/proof_only/raw_answer.h"
 
 namespace dcfs {
 
@@ -58,21 +59,24 @@ uint64_t Any64(const void *absl_nonnull name) {
 
 namespace {
 
-// An errno lies in the status's code, above Abseil's own codes: no text and no
-// payload, which crux would have to follow and nothing decides by.
-constexpr int kErrnoBase = 1000;
 constexpr int kMaxErrno = 4095;  // include/linux/err.h:MAX_ERRNO (Linux v6.18)
-
-absl::Status OfErrno(int error) {
-  return {static_cast<absl::StatusCode>(kErrnoBase + error), ""};
-}
 
 }  // namespace
 
 absl::Status AnyErrno() {
   int error = static_cast<int>(Any32("errno"));
   Assume(error > 0 && error <= kMaxErrno);
-  return OfErrno(error);
+  return ErrnoToStatus(error, "");
+}
+absl::Status AnyDatabaseError() {
+  if (Either("database-errno")) {
+    return ProducedErrnoToStatus(Either("no-memory") ? ENOMEM : EIO, "");
+  }
+  constexpr int kNotFound = static_cast<int>(absl::StatusCode::kNotFound);
+  int code = static_cast<int>(Any32("database-code"));
+  Assume(code > 0 && code != kNotFound &&
+         code <= static_cast<int>(absl::StatusCode::kUnauthenticated));
+  return {static_cast<absl::StatusCode>(code), ""};
 }
 
 namespace {
@@ -103,28 +107,6 @@ absl::StatusOr<size_t> AnyWrite(std::span<const char> bytes, off_t at) {
 }
 
 }  // namespace
-
-}  // namespace dcfs
-
-namespace bedrock {
-
-absl::Status ErrnoToStatus(int error_number, std::string_view) {
-  return dcfs::OfErrno(error_number);
-}
-
-absl::StatusOr<int> GetErrnoFromStatus(const absl::Status &status) {
-  if (status.ok()) return 0;
-  return status.raw_code() - dcfs::kErrnoBase;
-}
-
-// As it is, but that the errno is where OfErrno puts it.
-int StatusToErrno(const absl::Status &status) {
-  return status.ok() ? 0 : status.raw_code() - dcfs::kErrnoBase;
-}
-
-}  // namespace bedrock
-
-namespace dcfs {
 
 // NOLINTBEGIN(misc-use-internal-linkage): the linker resolves these names, as
 // the symbols they override (the `__asm__` of each).
@@ -175,23 +157,10 @@ struct RawStat {
 RawStat AnyStat(const FileDescriptor &) __asm__(
     "_ZN7bedrock12BackingFstatERKNS_14FileDescriptorE");
 RawStat AnyStat(const FileDescriptor &) {
-  // As absl/status/status.h has it.
-  constexpr auto kInlined = [](int code) {
-    return (static_cast<uintptr_t>(code) << 2) + 1;
-  };
-  RawStat raw = {.status = kInlined(0), .value = {}};
+  RawStat raw = {.status = Inlined(0), .value = {}};
   raw.value.st_size = g_io.file_size;
-  if (Either("fstat")) raw.status = kInlined(AnyErrno().raw_code());
+  if (Either("fstat")) raw.status = Inlined(AnyErrno());
   return raw;
-}
-
-// A status keeps no message: it would be text for a reader alone.
-uintptr_t
-NoMessage(uintptr_t inlined, std::string_view, std::source_location) __asm__(
-    "_ZN4absl12lts_202608176Status21MakeRepFromStringViewEmNSt3__"
-    "117basic_string_viewIcNS2_11char_traitsIcEEEENS2_15source_locationE");
-uintptr_t NoMessage(uintptr_t inlined, std::string_view, std::source_location) {
-  return inlined;
 }
 
 // LOG, for the line before the process ends (dcfs/as_caller.cc:

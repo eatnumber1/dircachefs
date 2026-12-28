@@ -25,6 +25,7 @@
 #include "dcfs/metadata_cache.h"
 #include "dcfs/sqlite.h"
 #include "tools/parser_proof/io_ghost.h"
+#include "tools/parser_proof/proof_only/raw_answer.h"
 #include "tools/parser_proof/release_ghost.h"
 
 namespace dcfs {
@@ -80,10 +81,10 @@ void CheckMayRun(InodeId id) {
 absl::Status FailedStatement() {
   g_release.database_failed = true;
   if (Either("ends-the-transaction")) g_release.ended = true;
-  return AnyErrno();
+  return AnyDatabaseError();
 }
 
-// NotFound, with no text (io_stubs.cc, OfErrno).
+// NotFound, with no text.
 absl::Status NoRow() { return {absl::StatusCode::kNotFound, ""}; }
 
 // A read of the file may wait for a disk, and a mutation of the inode may come
@@ -95,11 +96,6 @@ void CheckMayRead(const FileDescriptor *absl_nullable fd) {
   if (g_release.has_snapshot && Either("mutation")) {
     g_release.fill_allowed = false;
   }
-}
-
-// A status's code as it lies in memory (absl/status/status.h).
-constexpr uintptr_t Inlined(int code) {
-  return (static_cast<uintptr_t>(code) << 2) + 1;
 }
 
 }  // namespace
@@ -119,7 +115,7 @@ absl::Status ReleaseTransaction(sqlite3::Connection &,
   Check(!g_release.ended, "statement-after-the-end");
   if (Either("begin")) {
     g_release.database_failed = true;
-    return AnyErrno();
+    return AnyDatabaseError();
   }
   ReleasedRows before = g_release.rows;
   ++g_release.transactions;
@@ -135,7 +131,7 @@ absl::Status ReleaseTransaction(sqlite3::Connection &,
   if (Either("commit")) {
     g_release.rows = before;
     g_release.database_failed = true;
-    return AnyErrno();
+    return AnyDatabaseError();
   }
   return absl::OkStatus();
 }
@@ -175,7 +171,7 @@ RawStatx ReleaseStatx(DirFd fd, std::string_view, int, unsigned int) {
   g_release.asked = true;
   RawStatx raw = {.status = Inlined(0), .value = g_release.stx};
   if (Either("statx")) {
-    raw.status = Inlined(AnyErrno().raw_code());
+    raw.status = Inlined(AnyErrno());
   } else {
     g_release.answered = true;
   }
@@ -192,14 +188,9 @@ RawAttr ReleasedRow(Context &, InodeId id) {
   Check(id == g_release.id, "row-inode");
   RawAttr raw = {.status = Inlined(0), .value = {}};
   raw.value.valid = g_release.rows.known;
-  if (!g_release.exists) raw.status = Inlined(NoRow().raw_code());
-  // A failed read is never NotFound, which would say that there is no row.
-  // Of SQLite's codes only SQLITE_NOTFOUND becomes that
-  // (Sqlite3ErrorCodeToCanonical), and no statement returns it: SQLite gives it
-  // to sqlite3_file_control, xSetSystemCall and sqlite3_vtab_rhs_value alone
-  // (sqlite.org/rescode.html#notfound).
+  if (!g_release.exists) raw.status = Inlined(NoRow());
   if (Either("get-attr")) {
-    raw.status = Inlined(AnyErrno().raw_code());
+    raw.status = Inlined(AnyDatabaseError());
     g_release.row_unread = true;
     g_release.database_failed = true;
   }
@@ -217,7 +208,7 @@ RawCopy ReleasedCopy(Context &, InodeId id) {
   RawCopy raw = {.status = Inlined(0), .value = CachedAttr{}};
   raw.value->valid = g_release.copied;
   if (!g_release.rows.held) raw.value.reset();
-  if (Either("held-copy")) raw.status = Inlined(AnyErrno().raw_code());
+  if (Either("held-copy")) raw.status = Inlined(AnyDatabaseError());
   return raw;
 }
 
@@ -281,7 +272,7 @@ absl::Status EndHold(Context &, InodeId id) {
 
 absl::StatusOr<bool> XattrsRecordedWhole(Context &, InodeId id) {
   Check(id == g_release.id, "xattrs-inode");
-  if (Either("whole-fails")) return AnyErrno();
+  if (Either("whole-fails")) return AnyDatabaseError();
   return Either("whole");
 }
 

@@ -95,11 +95,11 @@ struct DataGhost {
   uint32_t flags = 0;
   // Whether a write is the kernel's writeback.
   bool writeback = false;
-  // What the first step before the call that failed did so with (as its
-  // status's code), or 0.
+  // The errno that the first step before the call that failed did so with, or
+  // 0.
   int refused = 0;
-  // The call the request is for: asked, and what it answered, an errno (as its
-  // status's code) or a count.
+  // The call the request is for: asked, and what it answered, an errno or a
+  // count.
   bool asked = false;
   int error = 0;
   size_t count = 0;

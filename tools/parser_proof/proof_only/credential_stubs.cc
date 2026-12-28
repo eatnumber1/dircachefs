@@ -13,12 +13,9 @@
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
-#include <string_view>
 
 #include "absl/base/nullability.h"
-#include "absl/status/status.h"
 #include "bedrock/span_of.h"
-#include "bedrock/status.h"
 #include "tools/kernel_proof/credential_calls.h"
 #include "tools/parser_proof/io_ghost.h"
 #include "tools/parser_proof/real_thread.h"
@@ -32,20 +29,6 @@ void Require(bool condition, const void *absl_nonnull what) {
 
 void SetThread(const CredentialThread &thread) { g_io.thread = thread; }
 CredentialThread ThreadNow() { return g_io.thread; }
-
-}  // namespace dcfs
-
-namespace bedrock {
-
-// The errno of a refused setfsuid or setfsgid, which the wrapper makes. What it
-// is beside that, dcfs's own error, is not asked here.
-absl::Status ProducedErrnoToStatus(int error_number, std::string_view message) {
-  return ErrnoToStatus(error_number, message);
-}
-
-}  // namespace bedrock
-
-namespace dcfs {
 
 int FirstRefusal() { return g_io.first_refusal; }
 

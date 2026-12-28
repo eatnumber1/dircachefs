@@ -54,6 +54,7 @@ struct IoctlGhost {
   // The flag of a stop, in the caller's memory, and what the read of it said.
   uint32_t flag = 0;
   int read_error = 0;
+  bool no_such_page = false;
   bool read = false;
   bool flag_sent = false;
 

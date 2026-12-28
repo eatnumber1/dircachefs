@@ -47,6 +47,7 @@
 #include "fusewire/proc_dir.h"
 #include "tools/parser_proof/io_ghost.h"
 #include "tools/parser_proof/names_ghost.h"
+#include "tools/parser_proof/proof_only/raw_answer.h"
 
 namespace dcfs {
 
@@ -105,7 +106,7 @@ bool Fails(const void *absl_nonnull name) {
 
 absl::Status FailedStatement() {
   if (Either("ends-the-transaction")) g_names.ended = true;
-  return AnyErrno();
+  return AnyDatabaseError();
 }
 
 void CheckMayRun() { Check(!g_names.ended, "statement-after-the-end"); }
@@ -180,11 +181,6 @@ void CheckMayRead() {
   Check(g_names.transactions == 0, "statx-in-a-transaction");
 }
 
-// A status's code as it lies in memory (absl/status/status.h).
-constexpr uintptr_t Inlined(int code) {
-  return (static_cast<uintptr_t>(code) << 2) + 1;
-}
-
 // The replaced object's slots in dcfs's tables: its id, then the kernel's
 // lookups of it, or its BackingFile, which begins with its FileDescriptor, a
 // number (the rest zero: no registration, no writer). Enough: the find's caller
@@ -245,7 +241,7 @@ AnyTransaction(sqlite3::Connection &, Statements, Durability) __asm__(
 absl::Status AnyTransaction(sqlite3::Connection &, Statements body,
                             sqlite3::Durability) {
   CheckMayRun();
-  if (Fails("begin")) return AnyErrno();
+  if (Fails("begin")) return AnyDatabaseError();
   NamesDatabase before = g_names.db;
   ++g_names.transactions;
   absl::Status status = body();
@@ -260,7 +256,7 @@ absl::Status AnyTransaction(sqlite3::Connection &, Statements body,
   if (outermost) CheckTheNamesAreTrue();
   if (Fails("commit")) {
     g_names.db = before;
-    return AnyErrno();
+    return AnyDatabaseError();
   }
   // The new object has a row from now on, which only its end may take.
   Object &made = g_names.objects[kDestination];
@@ -316,14 +312,14 @@ RawAttr AnyAttr(Context &, InodeId id) {
   // sqlite3VdbeHalt, SQLite 3.53.4).
   if (Fails("getattr")) {
     absl::Status failed =
-        g_names.transactions > 0 ? FailedStatement() : AnyErrno();
-    raw.status = Inlined(failed.raw_code());
+        g_names.transactions > 0 ? FailedStatement() : AnyDatabaseError();
+    raw.status = Inlined(failed);
   }
   return raw;
 }
 
 absl::StatusOr<SubvolumeRow> GetSubvolume(Context &, InodeId) {
-  if (Either("subvolume")) return AnyErrno();
+  if (Either("subvolume")) return AnyDatabaseError();
   if (Either("no-subvolume")) return NoRow();
   return SubvolumeRow{};
 }
@@ -399,7 +395,7 @@ RawLookup AnyLookup(Context &, InodeId parent, std::string_view name) {
   raw.value.id = holds;
   if (Either("lookup")) {
     MayForget(parent);
-    raw.status = Inlined(AnyErrno().raw_code());
+    raw.status = Inlined(AnyErrno());
     return raw;
   }
   if (holds == 0) return raw;
@@ -423,7 +419,7 @@ absl::StatusOr<Mutation> BeginMutation(Context &ctx,
                                        std::span<const InodeId> crossing) {
   Check(crossing.empty(), "phase-1-crosses");
   Check(g_names.transactions == 0, "phase-1-in-a-transaction");
-  if (Fails("phase-1")) return AnyErrno();
+  if (Fails("phase-1")) return AnyDatabaseError();
   RETURN_IF_ERROR(body());
   Mutation mutation(&ctx);
   for (InodeId id : ids) {
@@ -661,7 +657,7 @@ RawStatx Phase3Statx(Context &, InodeId id, FdRef fd) {
   if (object.unreadable) {
     object.unread = true;
     if (!fd.has_value()) MayForget(id);
-    raw.status = Inlined(AnyErrno().raw_code());
+    raw.status = Inlined(AnyErrno());
   } else {
     // By its handle, one with no row fails: another run's, where it does.
     Assume(fd.has_value() || g_names.db.rows[at].present);
@@ -687,11 +683,11 @@ RawRemovedRead RemovedStatx(Context &, InodeId id) {
     object.unread = true;
   }
   if (Either("read-removed")) {
-    raw.status = Inlined(AnyErrno().raw_code());
+    raw.status = Inlined(AnyErrno());
     object.unread = true;
   }
   if (!g_names.db.rows[at].present) {
-    raw.status = Inlined(NoRow().raw_code());
+    raw.status = Inlined(NoRow());
     object.unread = true;
   }
   return raw;
@@ -787,6 +783,19 @@ void KeepRecord(void *absl_nonnull, InodeId id, void *absl_nonnull) {
         "kept-early");
   Check(!object.kept, "kept-twice");
   object.kept = true;
+}
+
+// A refused delete, kept for another try. It reads the row, and no result of it
+// is here: harness_tmpfile.cc and harness_release_file.cc prove what it notes,
+// with it as it is. (Here crux took from 3 to over 15 minutes for its entry in
+// refused_deletes_, a table that no request here reads again. `void *`: a
+// std::optional<FileDescriptor>, which the caller ends.)
+void NoteRefused(void *absl_nonnull, InodeId id, void *absl_nonnull) __asm__(
+    "_ZN4dcfs10DirCacheFS17NoteRefusedDeleteElNSt3__18optionalIN7bedrock14"
+    "FileDescriptorEEE");
+void NoteRefused(void *absl_nonnull, InodeId id, void *absl_nonnull) {
+  CheckMayRun();
+  Place(id);
 }
 
 // What dcfs has in memory of the child, in its two tables: the kernel's lookups

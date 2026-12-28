@@ -49,6 +49,7 @@
 #include "dcfs/sqlite.h"
 #include "tools/parser_proof/io_ghost.h"
 #include "tools/parser_proof/parent_ghost.h"
+#include "tools/parser_proof/proof_only/raw_answer.h"
 
 namespace dcfs {
 
@@ -88,10 +89,6 @@ void NotReached() { Check(false, "another-way-of-the-open"); }
 void Writes(InodeId id) {
   Check(id == kFoundRow && g_parent.row.written, "another-row");
   Check(g_parent.in_transaction, "write-outside-a-transaction");
-}
-
-constexpr uintptr_t Inlined(int code) {
-  return (static_cast<uintptr_t>(code) << 2) + 1;
 }
 
 }  // namespace
@@ -185,7 +182,7 @@ RawStatx AnyStatx(DirFd fd, std::string_view path, int flags, unsigned int) {
   raw.value.stx_ino = g_parent.ino;
   raw.value.stx_attributes = g_parent.attributes;
   raw.value.stx_mode = S_IFDIR;
-  if (Either("statx")) raw.status = Inlined(AnyErrno().raw_code());
+  if (Either("statx")) raw.status = Inlined(AnyErrno());
   return raw;
 }
 

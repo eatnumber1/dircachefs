@@ -72,18 +72,18 @@ absl::Status FailedStatement() {
   if (g_probe.transactions > 0 && Either("ends-the-transaction")) {
     g_probe.ended = true;
   }
-  return AnyErrno();
+  return AnyDatabaseError();
 }
 
 uintptr_t ReadStatus(const void *absl_nonnull name) {
   CheckMayRun();
-  return Inlined(Either(name) ? FailedStatement().raw_code() : 0);
+  return Inlined(Either(name) ? FailedStatement() : absl::OkStatus());
 }
 
 // The status of a read of which it is fixed whether it fails.
 uintptr_t AnswerUnless(bool fails) {
   CheckMayRun();
-  return Inlined(fails ? AnyErrno().raw_code() : 0);
+  return Inlined(fails ? AnyDatabaseError() : absl::OkStatus());
 }
 
 ProbeRow &RowOf(InodeId id) { return g_probe.db.rows[ProbeIndex(id)]; }
@@ -120,7 +120,7 @@ AnyTransaction(sqlite3::Connection &, Statements, sqlite3::Durability) __asm__(
 absl::Status AnyTransaction(sqlite3::Connection &, Statements body,
                             sqlite3::Durability) {
   CheckMayRun();
-  if (Either("begin")) return AnyErrno();
+  if (Either("begin")) return AnyDatabaseError();
   ProbeDatabase before = g_probe.db;
   ++g_probe.transactions;
   absl::Status status = body();
@@ -133,7 +133,7 @@ absl::Status AnyTransaction(sqlite3::Connection &, Statements body,
   }
   if (Either("commit")) {
     g_probe.db = before;
-    return AnyErrno();
+    return AnyDatabaseError();
   }
   return absl::OkStatus();
 }
@@ -145,12 +145,6 @@ int GuardAcquire(const uint8_t *absl_nonnull guard) {
 }
 void GuardRelease(uint8_t *absl_nonnull guard) __asm__("__cxa_guard_release");
 void GuardRelease(uint8_t *absl_nonnull guard) { *guard = 1; }
-
-// A status in words, for a line or a message: nothing decides by it.
-std::string StatusText(uintptr_t, absl::StatusToStringMode) __asm__(
-    "_ZN4absl12lts_202608176Status12ToStringSlowEmNS0_18StatusToStringModeE");
-// NOLINTNEXTLINE(modernize-use-string-view): the type that its symbol returns
-std::string StatusText(uintptr_t, absl::StatusToStringMode) { return {}; }
 
 Raw<FileDescriptor> Duplicate(const FileDescriptor &) __asm__(
     "_ZN7bedrock8syscalls3dupERKNS_14FileDescriptorE");
@@ -246,7 +240,7 @@ RawAttr AnyAttr(Context &, InodeId id) {
   raw.value.valid = RowOf(id).attrs_known;
   // The later row's object is first on the disk.
   raw.value.backing_ino = kProbeRows - ProbeIndex(id);
-  if (!RowOf(id).there) raw.status = Inlined(NoRow().raw_code());
+  if (!RowOf(id).there) raw.status = Inlined(NoRow());
   return raw;
 }
 
@@ -264,7 +258,7 @@ Raw<std::optional<uint64_t>> LinksByHandle(Context &, InodeId id) {
       // VerifyBackingIdentity: the row goes, or that fails.
       if (Either("other-not-forgotten")) {
         AskedOf(id).row_stuck = true;
-        return {Inlined(AnyErrno().raw_code()), std::nullopt};
+        return {Inlined(AnyDatabaseError()), std::nullopt};
       }
       DeleteRow(id);
       return {Inlined(0), std::nullopt};
@@ -275,7 +269,7 @@ Raw<std::optional<uint64_t>> LinksByHandle(Context &, InodeId id) {
     case Reached::kNoRow:
       break;
   }
-  return {Inlined(AnyErrno().raw_code()), std::nullopt};
+  return {Inlined(AnyErrno()), std::nullopt};
 }
 
 Raw<bool> AnyChildrenComplete(Context &, InodeId dir) __asm__(
@@ -286,7 +280,7 @@ Raw<bool> AnyChildrenComplete(Context &, InodeId dir) {
     if (status != Inlined(0)) g_probe.db.lost_name_doubted = true;
     return {status, g_probe.db.lost_name_listed};
   }
-  if (!RowOf(dir).there) status = Inlined(NoRow().raw_code());
+  if (!RowOf(dir).there) status = Inlined(NoRow());
   if (status != Inlined(0)) AskedOf(dir).listing = true;
   return {status, RowOf(dir).listing_whole};
 }
@@ -300,7 +294,7 @@ Raw<std::optional<std::vector<std::string>>> AnyXattrs(
     Context &, InodeId id) __asm__("_ZN4dcfs10ListXattrsERNS_7ContextEl");
 Raw<std::optional<std::vector<std::string>>> AnyXattrs(Context &, InodeId id) {
   uintptr_t status = ReadStatus("list-xattrs");
-  if (!RowOf(id).there) status = Inlined(NoRow().raw_code());
+  if (!RowOf(id).there) status = Inlined(NoRow());
   std::optional<std::vector<std::string>> names;
   if (RowOf(id).xattrs_known) names.emplace();
   return {status, std::move(names)};
@@ -460,7 +454,7 @@ absl::StatusOr<std::optional<InodeId>> RowOfBackingObject(
 }
 
 absl::Status MarkDirectoriesFailed(Context &) {
-  if (Either("mark-directories")) return AnyErrno();
+  if (Either("mark-directories")) return AnyDatabaseError();
   g_probe.directories_marked = true;
   return absl::OkStatus();
 }
