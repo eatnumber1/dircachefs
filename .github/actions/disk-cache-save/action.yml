@@ -34,13 +34,21 @@ inputs:
 runs:
   using: composite
   steps:
-    # Bazel may have been killed with the job: a failure here is not one.
+    - name: Report disk use before the trim
+      if: ${{ always() }}
+      continue-on-error: true
+      shell: bash
+      run: df -h /
+    # Bazel may have been killed with the job: a failure here is not one. Nor is
+    # a run that outlived its step, which this would wait for: msan (0) of run
+    # 52180620795 held its runner for an hour so. The limit is a guard against
+    # that, chosen: far more than an idle server takes to end.
     - name: Shut Bazel down
       id: shutdown
       if: ${{ always() }}
       continue-on-error: true
       shell: bash
-      run: tools/bazel shutdown
+      run: timeout 5m tools/bazel shutdown
     - name: Trim the Bazel disk cache
       id: trim
       if: ${{ always() }}

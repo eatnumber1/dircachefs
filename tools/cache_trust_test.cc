@@ -12,19 +12,21 @@
 #include "tools/cache_trust.h"
 
 #include <fstream>
-#include <iterator>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "absl/container/btree_set.h"
+#include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "gmock/gmock.h"
 #include "groundrules/refusal.h"
 #include "groundrules/refusal_testonly.h"
 #include "gtest/gtest.h"
 #include "tools/guest_test_graph.h"
+#include "tools/script_test.h"
 #include "tools/test_environment.h"
 
 namespace {
@@ -312,9 +314,11 @@ TEST(CacheTrustTest, AGuestLineOnAnotherTagIsStale) {
 // The tree itself.
 
 std::string ReadFile(std::string_view variable) {
-  std::ifstream in(dcfs::RequiredVariable(variable));
-  EXPECT_TRUE(in.is_open()) << variable;
-  return {std::istreambuf_iterator<char>(in), {}};
+  absl::StatusOr<std::string> contents =
+      dcfs::ScriptReadFile(dcfs::RequiredVariable(variable));
+  if (contents.ok()) return *std::move(contents);
+  ADD_FAILURE() << variable << ": " << contents.status();
+  return "";
 }
 
 TEST(CacheTrustTest, EveryTestOfTheTreeIsTrusted) {

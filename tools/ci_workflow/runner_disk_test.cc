@@ -36,8 +36,9 @@ constexpr auto kPreinstalled = std::to_array<std::string_view>(
      "/usr/local/.ghcup", "/opt/hostedtoolcache/CodeQL"});
 
 // Programs that stand in for those the section of prepare.sh runs, so that
-// it deletes nothing here. FREE and HOST are to be replaced.
+// it deletes nothing here. FREE, HOST and NEEDS are to be replaced.
 constexpr std::string_view kFakes = R"re(set -euo pipefail
+NEEDS
 SUDO=sudo
 RUNNER_ENVIRONMENT=HOST
 df() {
@@ -50,9 +51,10 @@ sudo() { "$@"; }
 )re";
 
 // What prepare.sh's first section deletes on a runner of the kind `host`
-// with `free_gib` GiB free.
+// with `free_gib` GiB free, in a job whose environment is `needs`.
 absl::StatusOr<std::vector<std::string>> Deleted(std::string_view host,
-                                                 int free_gib) {
+                                                 int free_gib,
+                                                 std::string_view needs = "") {
   std::string prepare = FileOf(kPrepare);
   size_t start = prepare.find("# --- Free the runner's disk");
   size_t end = prepare.find("# --- 0. Host tools");
@@ -61,8 +63,9 @@ absl::StatusOr<std::vector<std::string>> Deleted(std::string_view host,
     return std::vector<std::string>{};
   }
   std::string script = absl::StrCat(
-      absl::StrReplaceAll(kFakes,
-                          {{"FREE", absl::StrCat(free_gib)}, {"HOST", host}}),
+      absl::StrReplaceAll(
+          kFakes,
+          {{"FREE", absl::StrCat(free_gib)}, {"HOST", host}, {"NEEDS", needs}}),
       prepare.substr(start, end - start));
   ASSIGN_OR_RETURN(ScriptOutcome outcome,
                    RunScript("/bin/bash", {"-c", script}));
@@ -78,6 +81,14 @@ TEST(RunnerDiskTest, TheToolchainsGoOnlyFromAHostedRunnerShortOfSpace) {
   EXPECT_THAT(Deleted("github-hosted", 85), IsOkAndHolds(IsEmpty()));
   // `act` and a developer's machine are not the hosted runner.
   EXPECT_THAT(Deleted("self-hosted", 14), IsOkAndHolds(IsEmpty()));
+}
+
+// Run 52180620795: a cold build of msan (0) filled the 85 GB.
+TEST(RunnerDiskTest, AJobThatNeedsMoreDiskGetsTheToolchainsPlace) {
+  constexpr std::string_view kNeeds = "DCFS_DISK_NEEDED_GIB=100";
+  EXPECT_THAT(Deleted("github-hosted", 85, kNeeds),
+              IsOkAndHolds(ElementsAreArray(kPreinstalled)));
+  EXPECT_THAT(Deleted("github-hosted", 107, kNeeds), IsOkAndHolds(IsEmpty()));
 }
 
 // With a repo contents cache, external/<repo> is a symlink into it, and the
