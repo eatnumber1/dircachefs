@@ -1677,7 +1677,7 @@ The pieces:
   `dcfs/testonly/main_recorder.cc` instead of `protocol_events_main.cc`
   (link-time selection), and writes to the serial console
   (`/dev/console`), which outlives a killed daemon; the harness installs a
-  recorder itself (`StartTrace()` in `dcfs/dir_cache_fs_test.cc`) and
+  recorder itself (`StartTrace()` in `dcfs/testonly/dir_cache_fs_test_fixture.h`) and
   writes to stdout, which in a unit-test guest is the serial console too.
 - `formal/Trace.tla` and `Trace.cfg`: the trace-validation spec. It extends
   `dcfs.tla` and takes one step per event (`TraceNext`'s actions are named

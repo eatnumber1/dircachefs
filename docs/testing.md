@@ -394,7 +394,7 @@ and `bedrock/testonly/wrapper_calls.h` fails the run when a wrapper that should
 fire never did, so a fault branch cannot go unexercised unseen
 (`//tools:wrap_binds_tree_test`). Each wrapped call aborts the harness if a
 transaction or statement cursor is open (`NoTransactionAt`,
-`dcfs/dir_cache_fs_test.cc`), so a wrapped backing call made inside a
+`dcfs/testonly/fs_faults.cc`), so a wrapped backing call made inside a
 transaction fails there. The backstop does not detect a backing syscall added
 without its hook outside a transaction (`docs/design.md`, "Runtime invariant
 checks"). This is a decision, not a gap: `docs/design.md` "Syscall fault
