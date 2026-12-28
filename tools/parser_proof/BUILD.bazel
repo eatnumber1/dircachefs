@@ -1053,6 +1053,30 @@ call_proof(
     ]
 ]
 
+# The proof of dcfs/inline_io_test.cc.
+call_proof(
+    name = "inline_io",
+    src = "inline_io.cc",
+    plants = [
+        (
+            "called_on_a_cancellation",
+            "'call.calls == 1'",
+            "Cancel(co::Operation & /*operation*/) {}",
+            "Cancel(co::Operation &operation) { operation.Call(); }",
+        ),
+    ],
+    sometimes = ["call.answer < 0"],
+    source = "//dcfs:inline_io_test.cc",
+    test = "InlineIoTest.AnOperationIsCalledOnceAndAnsweredAtOnce",
+    deps = [
+        "//dcfs:inline_io",
+        "@bedrock//bedrock/proof:proved_test",
+        "@googletest//:gtest",
+        "@ringwork//ringwork:inbox",
+        "@ringwork//ringwork:io",
+    ],
+)
+
 # The proofs of dcfs/handle_layout_test.cc.
 [
     call_proof(

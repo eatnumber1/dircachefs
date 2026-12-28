@@ -894,6 +894,8 @@ exports_files(
         "handle_layout_test.cc",
         "hidden_files.cc",
         "hidden_names.cc",
+        "inline_io.cc",
+        "inline_io_test.cc",
         "lifetime_table.h",
         "mount_flags.cc",
         "mount_flags_test.cc",
@@ -1291,6 +1293,34 @@ cc_test(
         "@bedrock//bedrock/proof:proved_test_native",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
+    name = "inline_io",
+    srcs = ["inline_io.cc"],
+    hdrs = ["inline_io.h"],
+    visibility = ["//tools/parser_proof:__pkg__"],
+    deps = [
+        "@ringwork//ringwork:inbox",
+        "@ringwork//ringwork:io",
+    ],
+)
+
+cc_test(
+    name = "inline_io_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["inline_io_test.cc"],
+    deps = [
+        ":inline_io",
+        "//tools/parser_proof:inline_io_named",
+        "@bedrock//bedrock/proof:proved_test",
+        "@bedrock//bedrock/proof:proved_test_native",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+        "@ringwork//ringwork:inbox",
+        "@ringwork//ringwork:io",
     ],
 )
 
@@ -2651,6 +2681,7 @@ cc_library(
         ":handle_walks",
         ":hidden_files",
         ":hidden_names",
+        ":inline_io",
         ":interruption_point",
         ":lifetime_table",
         ":metadata_cache",
@@ -2707,8 +2738,6 @@ cc_library(
         "@fusewire//fusewire:linux_uapi_fuse",
         "@fusewire//fusewire:proc_dir",
         "@ringwork//ringwork:co",
-        "@ringwork//ringwork:inbox",
-        "@ringwork//ringwork:io",
         "@ringwork//ringwork:status_macros",
     ],
 )
