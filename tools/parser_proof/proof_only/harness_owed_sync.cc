@@ -11,7 +11,9 @@
 //   the three cases below, and by a commit that is synced itself;
 // - a start whose sync failed fails, and leaves the debt; one that succeeds has
 //   none left;
-// - a start that owes nothing makes no sync.
+// - a start that owes nothing makes no sync;
+// - a start fails whose source is a directory that dcfs was told it cannot keep
+//   the names of (WhyNamesCannotBeKept).
 //
 // The debt goes with less on the disk for a source that is read-only as the
 // run starts (row F3163); for one that failed with no call saying so, an ext4
@@ -19,8 +21,9 @@
 // scheme where an earlier sync was told of a block that could not be written
 // (row F3151).
 //
-// Not covered: what the start reads of the source before (Probe); and that the
-// sync goes to the source's own mount, because while a start runs the stubs
+// Not covered: what else the start reads of the source before (Probe); a source
+// directory whose flags cannot be read (dcfs/backing_fault_test.cc); and that
+// the sync goes to the source's own mount, because while a start runs the stubs
 // take any descriptor for the root's (CheckRoot, RootStatx).
 
 #include <type_traits>
@@ -56,6 +59,9 @@ void Prove() {
   AnySource(root);
   g.starting = true;
   g.owed = Either("owed");
+  g.attributes = Any64("attributes");
+  g.flags = static_cast<int>(Any32("inode-flags"));
+  g.has_casefold_directories = Either("has-casefold-directories");
   bool owed = g.owed;
   bool data_error = g.data_error;
 
@@ -84,6 +90,7 @@ void Prove() {
   }
   if (!owed) Check(!g.syncfs_asked, "a-sync-not-owed");
   if (answer.ok()) Check(!g.owed && g.recorded, "started-with-the-debt");
+  if (g.told_of_unkept_names) Check(!answer.ok(), "started-with-unkept-names");
 #ifdef VACUITY_ACCEPT
   if (answer.ok() && owed) Check(false, "vacuity-accept");
 #endif

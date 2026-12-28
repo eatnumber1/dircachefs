@@ -3182,6 +3182,7 @@ absl::Status ReviseNeeds(Context &ctx, LastRun last, bool same_instance) {
 
 absl::Status ForgetEveryOwner(Context &ctx) {
   RETURN_IF_ERROR(Execute(ctx, kSqlForgetAllAttributes).status());
+  RETURN_IF_ERROR(Execute(ctx, kSqlForgetAllRefused).status());
   return Execute(ctx, kSqlForgetAllXattrValues).status();
 }
 

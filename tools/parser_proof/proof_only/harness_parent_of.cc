@@ -9,7 +9,10 @@
 // - with none there, the answer is the row of the directory that ".." opens,
 //   by that directory's own handle, inode number and generation: the root's row
 //   if it is the root, and never another row for the root;
-// - an inode number that is reserved for a subvolume's stub is refused;
+// - an inode number that is reserved for a subvolume's stub is refused, and so
+//   is a directory above, other than the root, whose names cannot be kept
+//   (WhyNamesCannotBeKept), as far as the backing filesystem tells: one whose
+//   flags cannot be read may be;
 // - the row and what goes with it are written in one transaction, a new one
 //   marked dirty; a request that fails or is interrupted writes no row of the
 //   directory above;
@@ -76,6 +79,9 @@ void AnyWorld() {
   g_parent.has_generations = Either("has-generations");
   g_parent.gen = g_parent.has_generations ? Any64("gen") : 0;
   g_parent.is_the_root = g_parent.ino == g_parent.root_ino;
+  g_parent.attributes = Any64("attributes");
+  g_parent.flags = static_cast<int>(Any32("inode-flags"));
+  g_parent.has_casefold_directories = Either("has-casefold-directories");
   g_parent.has_row = Either("has-row");
   g_parent.named = Either("named");
   g_parent.overlapped = Either("overlapped");
@@ -98,6 +104,7 @@ void CheckFound(InodeId parent) {
     return;
   }
   Check(parent == kFoundRow && g_parent.row.written, "not-the-found-row");
+  Check(!g_parent.ToldOfUnkeptNames(), "a-row-of-unkept-names");
   Check(g_parent.told, "not-told");
 }
 
@@ -116,6 +123,8 @@ void Prove() {
     ctx.value.filesystem.handle_format = HandleFormat::kXfs;
   }
   ctx.value.filesystem.has_generations = g_parent.has_generations;
+  ctx.value.filesystem.has_casefold_directories =
+      g_parent.has_casefold_directories;
 
   std::optional<InterruptionPoint> point;
   if (Either("interruptible")) {

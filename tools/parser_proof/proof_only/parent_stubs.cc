@@ -19,6 +19,7 @@
 //   proved.
 
 #include <fcntl.h>
+#include <linux/fs.h>
 #include <linux/stat.h>
 #include <sys/stat.h>
 
@@ -36,11 +37,13 @@
 #include "absl/time/time.h"
 #include "bedrock/backing_syscalls.h"
 #include "bedrock/fd.h"
+#include "bedrock/ioctl_requests.h"  // IWYU pragma: keep
 #include "bedrock/proof/crucible.h"
 #include "dcfs/backing.h"
 #include "dcfs/context.h"
 #include "dcfs/file_handle.h"
 #include "dcfs/interruption_point.h"
+#include "dcfs/ioctl_allowing_o_path.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/mount_fds.h"
 #include "dcfs/sqlite.h"
@@ -147,6 +150,18 @@ absl::StatusOr<uint64_t> ReadGeneration(const FileDescriptor &fd, mode_t mode) {
   return g_parent.gen;
 }
 
+template <>
+absl::Status IoctlAllowingOPath<FS_IOC_GETFLAGS>(const FileDescriptor &fd,
+                                                 int *absl_nonnull arg) {
+  AsksTheBacking();
+  CheckIsAbove(fd);
+  Check(g_parent.has_casefold_directories, "flags-that-it-has-not");
+  if (Either("flags")) return AnyErrno();
+  g_parent.told_flags = true;
+  *arg = g_parent.flags;
+  return absl::OkStatus();
+}
+
 // NOLINTBEGIN(misc-use-internal-linkage): the linker resolves the names that
 // are given by `__asm__`.
 // absl::StatusOr<struct statx> as it lies in memory (io_stubs.cc, RawStat).
@@ -168,6 +183,7 @@ RawStatx AnyStatx(DirFd fd, std::string_view path, int flags, unsigned int) {
   }
   CheckIsAbove(*fd.descriptor());
   raw.value.stx_ino = g_parent.ino;
+  raw.value.stx_attributes = g_parent.attributes;
   raw.value.stx_mode = S_IFDIR;
   if (Either("statx")) raw.status = Inlined(AnyErrno().raw_code());
   return raw;

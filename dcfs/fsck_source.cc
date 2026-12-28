@@ -311,10 +311,11 @@ class Comparison {
                                   const std::string &path,
                                   const FileDescriptor &fd,
                                   const struct statx &stx);
+  // `names_kept`: false for a directory that WhyNamesCannotBeKept names.
   absl::Status CompareBoundary(const DirectoryToRead &dir,
                                const std::string &name, const std::string &path,
                                const FileDescriptor &fd,
-                               const struct statx &stx);
+                               const struct statx &stx, bool names_kept);
   // The cache has `name` of `dir`, at `path`, as absent, and it is there.
   void DiffersFromAbsent(InodeId dir, const std::string &name,
                          std::string_view path);
@@ -578,17 +579,25 @@ absl::Status Comparison::CompareName(const DirectoryToRead &dir,
     Unread(path, stx.status());
     return absl::OkStatus();
   }
-  return OrDiffers(path,
-                   IsBoundary(dir_stx, *stx)
-                       ? CompareBoundary(dir, name, path, *there, *stx)
-                       : CompareWhatIsThere(dir, name, path, *there, *stx));
+  absl::StatusOr<std::optional<std::string_view>> names_not_kept =
+      WhyNamesCannotBeKept(ctx_.filesystem, *there, *stx);
+  if (!names_not_kept.ok()) {
+    Unread(path, names_not_kept.status());
+    return absl::OkStatus();
+  }
+  bool names_kept = !names_not_kept->has_value();
+  return OrDiffers(
+      path, IsBoundary(dir_stx, *stx) || !names_kept
+                ? CompareBoundary(dir, name, path, *there, *stx, names_kept)
+                : CompareWhatIsThere(dir, name, path, *there, *stx));
 }
 
 absl::Status Comparison::CompareBoundary(const DirectoryToRead &dir,
                                          const std::string &name,
                                          const std::string &path,
                                          const FileDescriptor &fd,
-                                         const struct statx &stx) {
+                                         const struct statx &stx,
+                                         bool names_kept) {
   if (!dir.row.has_value()) return absl::OkStatus();
   ASSIGN_OR_RETURN(LookupResult cached, CachedLookup(ctx_, *dir.row, name));
   if (cached.kind == LookupResult::Kind::kUnknown) return absl::OkStatus();
@@ -612,8 +621,9 @@ absl::Status Comparison::CompareBoundary(const DirectoryToRead &dir,
     }
     return absl::OkStatus();
   }
-  absl::StatusOr<std::optional<InodeId>> stub =
-      StubAt(ctx_.filesystem, fd, stx);
+  // A directory whose names cannot be kept has no identity of its own either.
+  absl::StatusOr<std::optional<InodeId>> stub = std::nullopt;
+  if (names_kept) stub = StubAt(ctx_.filesystem, fd, stx);
   if (!stub.ok()) {
     Unread(path, stub.status());
     return absl::OkStatus();

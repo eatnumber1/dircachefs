@@ -132,6 +132,26 @@ not do. The [manual](manual.md) says how to run it.
     cache) it is an out-of-band change, unseen until the cache is wiped
     (`subvolume_test`: `ASubvolumeMadeWhileRunningIsSeen`). A deleted one is
     gone at the next `stat`, as above.
+- **A case-insensitive or encrypted directory is not served.** In a directory
+  with `chattr +F` one file answers to many names, and in one encrypted with
+  fscrypt the names change when its key is added or removed, with no sign of it.
+  A cache of names would answer wrong for both, so dcfs refuses them
+  (`refused_directories_test`; `WhyNamesCannotBeKept` in `dcfs/backing.h`).
+  - Such a directory below SOURCE is a stub, as a btrfs subvolume is:
+    everything inside it fails with `ENOTSUP`, a rename of it with `EXDEV` and
+    its `rmdir` with `EBUSY`. dcfs logs an ERROR that names it. Bind the
+    directory itself over its name to use it. The stub's inode number is dcfs's
+    own, its NFS handle is `ESTALE` after the cache is deleted, and its
+    attributes are those of the last listing.
+  - As SOURCE it fails the mount.
+  - A cache of dcfs 0.4.0 or older may hold such a directory as any other, and
+    answers from what it holds. `fsck.dcfs --with-source -y` mends that, as
+    does deleting the cache.
+  - An encrypted file or symlink that was moved out of its directory is served
+    as any other. dcfs may have the target of the symlink as it was with the
+    key, or without.
+  - A filesystem that is case-insensitive as a whole, such as vfat, is refused
+    only if its `FS_IOC_GETFLAGS` says so (`FS_CASEFOLD_FL`).
 - **Something mounted on a file in dcfs, or on anything once dcfs has died,
   can be detached by a create of that name.** The kernel asks dcfs again for a
   name in the dcfs mount at each exclusive create of it, `mkdir` (so at a

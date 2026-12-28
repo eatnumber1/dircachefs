@@ -227,9 +227,10 @@ absl::Status Fsync(const std::string &path) {
   return BackingFsync(file);
 }
 
-// The first lookup in a directory lists it: one spin-up for all of it. Of each
-// child it reads the attributes, the handle, the generation, by a descriptor
-// that is no O_PATH one, and the xattrs; and at the end the directory's flags.
+// The first lookup in a directory lists it: one spin-up for all of it. It asks
+// first for the directory's flags (WhyNamesCannotBeKept). Of each child it
+// reads the attributes, the handle, the generation, by a descriptor that is no
+// O_PATH one, and the xattrs; and at the end the directory's flags again.
 TEST_F(SyscallTracesTest, AColdLookupPopulatesTheDirectory) {
   ASSERT_NO_FATAL_FAILURE(Start({"known"}));
   ASSERT_OK_AND_ASSIGN(auto golden, Golden("syscall_traces_lookup"));
