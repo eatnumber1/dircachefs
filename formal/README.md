@@ -3574,7 +3574,7 @@ By hand, as above, with `MCreval` (or a variant module) instead of `MC`:
 | `bF` | F's permission state on the backing filesystem: `w` (its mode bits and ACL let the caller write), `imm`, `app` (`FS_IMMUTABLE_FL`, `FS_APPEND_FL`) | the backing file |
 | `cF` | dcfs's cached attributes of F: `valid`, and `w` | `inodes.attrs_valid`, the cached mode and owner |
 | `kAttr` | the kernel's cached attributes of F (model-only: no event observes them) | the FUSE inode's attributes, kept until dropped (`kKernelCacheTimeout` is infinite) |
-| `sfd` | F's shared backing fd: none or `"ro"`; `pt`: the kernel's own open files alone say who writes F (passthrough, on a filesystem that tells no write error at a close); `chg` is only for `BugRecheckOnlyIfChanged` | `DirCacheFS::BackingFile::fd`, `KeepsWriteFd` |
+| `sfd` | F's shared backing fd: none or `"ro"`; `pt`: the kernel's own open files alone say who writes F (passthrough, on a filesystem that tells no write error at a close); `chg` is only for `BugRecheckOnlyIfChanged` | `BackingFile::fd`, `KeepsWriteFd` |
 | `wfd` | the write fd beside the shared fd, without `pt`: none, `"plain"`, `"append"` | `BackingFile::write_fd`, `write_fd_appends` |
 | `hs` | dcfs's open handles of F: `"open"`, or `"closing"` (the program's close(2) has returned, its RELEASE has not come); mode (`"r"`, `"w"`, `"wa"`: with `O_APPEND`), and whether the backing filesystem's flags (`fl`) and mode (`ml`) allowed it when it was granted | `open_files_` |
 | `lastOpen`, `writeErr` | history: the last OPEN's outcome (who refused it, if anyone, and what the backing filesystem would have said at that moment), and whether a write through dcfs went wrong | (checking only) |

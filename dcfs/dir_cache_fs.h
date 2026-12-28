@@ -19,7 +19,6 @@
 #include <vector>
 
 #include "absl/base/nullability.h"
-#include "absl/container/btree_map.h"
 #include "absl/container/flat_hash_map.h"
 #include "absl/container/flat_hash_set.h"
 #include "absl/functional/any_invocable.h"
@@ -41,6 +40,7 @@
 #include "dcfs/metadata_cache.h"
 #include "dcfs/mount_options.h"
 #include "dcfs/mounts_below.h"
+#include "dcfs/open_files.h"
 #include "dcfs/passthrough_registrar.h"
 #include "dcfs/periodic_sync.h"
 #include "dcfs/protocol_events.h"
@@ -747,21 +747,6 @@ class DirCacheFS : private Bookkeeping {
   absl::StatusOr<EntryReply> EntryFor(
       InodeId id,
       std::optional<InterruptionPoint> interruption_point = std::nullopt);
-  // An open of a directory: how far it has been told of writes that failed
-  // (WriteError), and how it is listed.
-  struct OpenDirectory {
-    InodeId ino = 0;
-    uint64_t write_errors_seen = 0;
-    // A read that its listing needed failed. No inode is read for it any more:
-    // a disk that fails may take seconds each time, and the backing's
-    // getdents64 reads none. Its listings are of `reading` from then on.
-    bool read_failed = false;
-    // The read that its access time needed failed: that alone is asked no more.
-    // (Its names may all be known, and are listed from the cache as before.)
-    bool stamp_failed = false;
-    // Read again by each listing from the start (rewinddir(3)).
-    std::optional<DirectoryReading> reading = std::nullopt;
-  };
   // A READDIRPLUS's entry for `id`: EntryFor's or, if the attributes cannot be
   // read, the row's inode number and type, as READDIR gives them, with nodeid
   // 0, for which the kernel links nothing (fs/fuse/readdir.c:
@@ -1493,7 +1478,7 @@ class DirCacheFS : private Bookkeeping {
                            std::string_view newname);
 
   // The fd of some outstanding open of `id`, if any: a reference into
-  // backing_files_, valid until that map next changes.
+  // open_files_, valid until that next changes.
   absl::optional_ref<const FileDescriptor> OpenFdOf(InodeId id) const;
   // `id`'s shared backing descriptor, for the protocol events.
   SharedFd SharedFdOf(InodeId id) const;
@@ -1507,76 +1492,6 @@ class DirCacheFS : private Bookkeeping {
   absl::Status OpenInode(FuseRequest &req, InodeId id,
                          const OpenRequest &request);
 
-  // One shared backing descriptor per inode with at least one dcfs open on
-  // it. The kernel refuses a second, different backing file for one inode
-  // (fs/fuse/iomode.c fuse_inode_uncached_io_start: EBUSY if the fuse_backing
-  // registered for a FUSE OPEN's fi.backing_id differs from the one already
-  // associated with the inode), and fuse_passthrough_open() -- the ioctl
-  // that registers a backing fd and hands back a fresh backing_id --
-  // allocates a brand new kernel-side fuse_backing every time it is called,
-  // even for the very same fd number (fs/fuse/backing.c fuse_backing_open).
-  // So passthrough only works for two concurrent opens of one inode if both
-  // report the *same* backing_id, which means fuse_passthrough_open() may be
-  // called at most once per inode: this struct is that one registration,
-  // shared by every OpenFile of the inode regardless of each open's own
-  // access mode.
-  // Pinned: FusePassthroughFactsTest.AnInodeHasOneRegistrationWhileItIsOpen
-  struct BackingFile {
-    // O_RDONLY, whatever the opens ask: an open file that may write keeps a
-    // program from starting from the backing's own path (ETXTBSY:
-    // include/linux/fs.h:get_write_access, Linux v7.3-rc7), as natively only a
-    // program that has the file open for writing does.
-    // Pinned: WritableOpenFactsTest.NoProgramStartsFromAFileOpenForWriting
-    FileDescriptor fd;
-    // The registration made when this BackingFile was, whose id every open of
-    // the inode is answered with; none if the kernel did not grant
-    // FUSE_PASSTHROUGH or refused the file -- every open of this inode is
-    // then declined, and Read()/Write() serve the data themselves, through
-    // `fd` (`write_fd` for a write) or the open's own descriptor (IoFd).
-    std::optional<BackingId> backing_id;
-    // Whether EndPassthrough has ended the registration: the kernel opened
-    // the backing file itself for each open of this one.
-    bool passthrough_ended = false;
-    // Number of writable OpenFile handles currently referencing this
-    // BackingFile (a subset of `refs`). While it is nonzero the inode is in
-    // open_for_write_ and its cached attributes stay unknown (see
-    // BeginWriting); the Release() that takes it to 0 records them, still
-    // unknown until the last FORGET (MayStoreUnseen, ReconcileWritten).
-    int writable_refs = 0;
-    // Number of OpenFile handles currently referencing this inode's shared
-    // fd. Reaches 0 exactly when the Release() of the last of them runs,
-    // which is when this BackingFile itself is torn down.
-    int refs = 0;
-    // While there is a writable open and KeepsWriteFd: the descriptor of such
-    // an open, for what dcfs writes itself (review L1). The first one's,
-    // unless it was opened O_APPEND and a later one was not (review L-a);
-    // dropped when writable_refs reaches 0.
-    std::optional<FileDescriptor> write_fd = std::nullopt;
-    bool write_fd_appends = false;
-    // Whether the last REMOVEXATTR of this inode while writable_refs > 0
-    // was of security.capability and did not fail, and no SETATTR came since
-    // (Removexattr sets it, Setattr consumes it): the kernel's sign that the
-    // next SETATTR may be the write removal of a writer holding CAP_FSETID.
-    // docs/design.md, "Caller credentials", gives the kernel's order and what
-    // else sets it.
-    bool capability_removed = false;
-    // The file as the first of the writable opens there are now found it, for
-    // whether they have stored anything (Release).
-    std::optional<struct statx> before_writes = std::nullopt;
-    // The descriptor for what dcfs writes for an open that may write, where
-    // KeepsWriteFd: a reference into this entry, valid until its map next
-    // changes. (`fd`, which a write answers EBADF, for any other: the kernel
-    // sends no write of one.)
-    const FileDescriptor &WriteFd() const {
-      return write_fd.has_value() ? *write_fd : fd;
-    }
-    // writable_refs reached 0: what only writers use goes.
-    void DropWriterState() {
-      write_fd.reset();
-      write_fd_appends = false;
-      capability_removed = false;
-    }
-  };
   // Whether no program has `file`, `id`'s, open: none once the mount is gone;
   // else no open file of it is left in the kernel (NoOpenFileLeft) once dcfs
   // has let go of its own (EndPassthrough, and here the descriptors: `file.fd`
@@ -1603,38 +1518,15 @@ class DirCacheFS : private Bookkeeping {
   // this run's writer state goes.
   void EndFailedWriter(InodeId id, BackingFile &file);
 
-  // One fi.fh handle: which inode's BackingFile it uses, and whether this
-  // particular open asked for write access (Open() computes it from the
-  // kernel's requested flags; Create() likewise). Flush/Fsync consult this
-  // because they act at a specific open's close/sync time, and Release()
-  // uses it to maintain BackingFile::writable_refs.
-  struct OpenFile {
-    InodeId ino = 0;
-    bool writable = false;
-    // The open's own backing descriptor, made by IoFd for a declined READ
-    // or WRITE whose flags carry one of kOwnFdFlags, and the request flags
-    // it was opened with.
-    std::optional<FileDescriptor> own_fd = std::nullopt;
-    int own_fd_flags = 0;
-    // O_SYNC or O_DSYNC if the program asked for it: no F_SETFL changes that
-    // (fs/fcntl.c:setfl).
-    // Pinned: FuseSyncOpenFactsTest.FSetflChangesNeitherSyncFlag
-    int sync_flags = 0;
-    // How far this open has been told of writes that failed (WriteError).
-    uint64_t write_errors_seen = 0;
-  };
-  // The fsync(2), or fdatasync(2), of `open`: through the descriptor that all
-  // opens of the file share. A failure is of what any of them wrote: it marks
-  // the file's row, and each open is told of it once, this one now.
-  absl::Status SyncOpenFile(OpenFile &open, bool datasync);
+  // The fsync(2), or fdatasync(2), of the open `found`: through the descriptor
+  // that all opens of the file share. A failure is of what any of them wrote:
+  // it marks the file's row, and each open is told of it once, this one now.
+  absl::Status SyncOpenFile(const OpenFiles::Found &found, bool datasync);
   // The same if `sync_flags` ask for it, of a copy_file_range or an fallocate
-  // that `open` has just made. The kernel sends an FSYNC after a write on such
+  // that `found` has just made. The kernel sends an FSYNC after a write on such
   // an open (fs/fuse/file.c:fuse_cache_write_iter), and none after these.
   // Pinned: FuseSyncOpenFactsTest.NoFsyncFollowsACopyOrAnAllocation
-  absl::Status SyncIfAsked(OpenFile &open, int sync_flags);
-
-  // The opens of directories, by handle. In order, for a walk.
-  absl::btree_map<uint64_t, OpenDirectory> open_directories_;
+  absl::Status SyncIfAsked(const OpenFiles::Found &found, int sync_flags);
 
   // The descriptor a declined READ or WRITE of `open` goes through, given
   // the request's flags (fi.flags, the file's f_flags then). With none of
@@ -1651,7 +1543,7 @@ class DirCacheFS : private Bookkeeping {
       bool write);
 
   // Opens a fresh shared backing descriptor for `id` (not yet in
-  // backing_files_), O_RDONLY, and registers it for passthrough. The returned
+  // open_files_), O_RDONLY, and registers it for passthrough. The returned
   // BackingFile has refs == 0 and writable_refs == 0; the caller
   // (Open()/Create()) sets those.
   absl::StatusOr<BackingFile> MakeBackingFile(InodeId id);
@@ -1730,7 +1622,7 @@ class DirCacheFS : private Bookkeeping {
   enum class HoldRow { kNotWritten, kMaybeWritten };
 
   // An OPEN or CREATE of `id` (`writable` or not) failing after it counted
-  // its reference in backing_files_: no Release will ever come for it, so
+  // its reference in open_files_: no Release will ever come for it, so
   // the reference goes back, and only the last one takes the entry and its
   // passthrough registration, and the hold if this open put it there
   // (`held_here`; a hold a failed record kept goes on), with its
@@ -1742,18 +1634,11 @@ class DirCacheFS : private Bookkeeping {
   Options opts_;
   // The passthrough registrations of the backing files.
   PassthroughRegistrar registrar_;
-
-  // fi.fh handles: never a raw pointer (fi.fh crosses the kernel boundary
-  // and outlives nothing we control), just a small monotonically
-  // increasing counter indexing open_files_.
-  uint64_t next_handle_ = 1;
-  absl::flat_hash_map<uint64_t, OpenFile> open_files_;
-  // Keyed by inode, not by fi.fh: see BackingFile's comment.
-  absl::flat_hash_map<InodeId, BackingFile> backing_files_;
+  OpenFiles open_files_;
   // The inodes whose BackingFile has writable_refs > 0; ctx_.open_for_write
   // points here (see Context::open_for_write).
   absl::flat_hash_set<int64_t> open_for_write_;
-  // The keys of backing_files_, but for the read-only ones Destroy drops
+  // The files of open_files_, but for the read-only ones Destroy drops
   // (step 23.8); ctx_.open_files points here (see
   // Context::open_files).
   absl::flat_hash_set<int64_t> open_files_held_;
