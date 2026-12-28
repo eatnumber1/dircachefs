@@ -440,8 +440,7 @@ the approval and the reason. [details](https://github.com/eatnumber1/groundrules
 - A BUILD file must follow the style of buildifier. A line of a BUILD file must
   not exceed 80 columns. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/bazel-style.md)
 - Each build step, tool, image and test must be a Bazel target. A check must
-  not contain a fallback outside Bazel. The untracked-file check may contain a
-  fallback outside Bazel. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/everything-through-bazel.md)
+  not contain a fallback outside Bazel. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/everything-through-bazel.md)
 - The name of a Bazel target must use snake case. The name of a matrix test
   must name the filesystem. A BUILD file must load each build rule. A test-only
   library must carry `testonly`. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/bazel-target-names.md)
