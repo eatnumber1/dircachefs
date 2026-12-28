@@ -47,7 +47,7 @@ absl::Status ErrorAt(int line, std::string_view what) {
   return InvalidArgumentErrorBuilder() << "line " << line << ": " << what;
 }
 
-// What `piece`, a character of a string or a backslash and a character, stands
+// What `piece`, characters of a string or a backslash and a character, stands
 // for.
 std::string_view Unescaped(std::string_view piece) {
   struct Escape {
@@ -166,7 +166,8 @@ class Lexer {
 
   // Reads a string whose opening `quote` is read.
   void ReadString(std::string_view quote, bool raw) {
-    static const absl::NoDestructor<RE2> kPiece(R"((?s)(\\.|.))");
+    static const absl::NoDestructor<RE2> kPiece(
+        R"re((?s)([^\\'"\n]+|\\.|['"\n]))re");
     Token token = {.kind = TokenKind::kString, .line = line_};
     std::string_view piece;
     while (!absl::ConsumePrefix(&rest_, quote)) {
