@@ -9,16 +9,18 @@ see [the manual](manual.md#exporting-over-nfs).
 ## The lines in /etc/fstab
 
 ```text
-# SOURCE        MOUNTPOINT    TYPE  OPTIONS                                                                                       DUMP PASS
-nas:/export     /srv/raw/nas  nfs   vers=4.2,_netdev,nofail                                                                       0 0
-/srv/raw/nas    /srv/nas      dcfs  nofail,_netdev,x-systemd.requires-mounts-for=/srv/raw/nas,cache_db=/var/lib/dcfs/nas.db       0 0
+# SOURCE        MOUNTPOINT    TYPE  OPTIONS                                                                                                                          DUMP PASS
+nas:/export     /srv/raw/nas  nfs   vers=4.2,_netdev,nofail                                                                                                          0 0
+/srv/raw/nas    /srv/nas      dcfs  nofail,_netdev,x-systemd.after=network-online.target,x-systemd.requires-mounts-for=/srv/raw/nas,cache_db=/var/lib/dcfs/nas.db    0 0
 ```
 
 Network backings need `_netdev`: systemd does
 not know that a `dcfs` mount of an NFS export is a network mount: `_netdev`
-makes it wait for the network and keeps it out of local-fs.target. Add `nofail`
-to a mount the machine can boot without, and `noauto` to one that should not
-mount at boot.
+makes it wait for the network and keeps it out of local-fs.target.
+`x-systemd.after` says the order once more, because systemd (257.13, for one)
+can forget the one of `_netdev` during a shutdown, which then never ends. Add
+`nofail` to a mount the machine can boot without, and `noauto` to one that
+should not mount at boot.
 
 ## What the server and the client need
 
