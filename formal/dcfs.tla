@@ -946,13 +946,12 @@ RecoveryTerminates == (mode # "up") ~> (mode = "up")
 (* Timely interrupts (step 22.5; the Interrupt section above).            *)
 
 \* The most backing syscall steps that a request of this kind takes after its
-\* interrupt arrives: its own, and for each of its names a population's read,
-\* which the interrupt ends, and that name's own probe.
+\* interrupt arrives: its own, each of its names' probe, and for a listing the
+\* population's read, which the interrupt ends.
 Run(kind) ==
-    CASE kind = "rename" -> 6
-      [] kind \in {"unlink", "readdirplus"} -> 4
-      [] kind \in {"create", "linkcreate", "fcreate", "readdir"} -> 3
-      [] kind \in {"lookup", "attrchange", "erename", "fset"} -> 2
+    CASE kind \in {"rename", "readdirplus"} -> 4
+      [] kind \in {"create", "linkcreate", "fcreate", "readdir", "unlink"} -> 3
+      [] kind \in {"attrchange", "erename", "fset"} -> 2
       [] OTHER -> 1
 
 \* The bound, counted in work: after its interrupt arrives, a request takes

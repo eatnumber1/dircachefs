@@ -43,16 +43,16 @@ syscall already issued; dcfs looks for one at interruption points
 (`CheckInterrupted`, `dcfs/interruption_point.h`), each just before a backing
 syscall that the request can do without. There are four:
 
-- in `PopulateDirectory` (a lookup's, a mutation's or a readdir's), between
+- in `PopulateDirectory` (a readdir's), between
   two getdents64 calls (64 KiB of entries each), once it has read a name;
 - there too, before every 16 probes (the slow case: one request of 14-20 s
   for 20,000 entries at 10 ms per I/O, `cancel_inventory_test`);
 - in a listing that has an entry to reply, before the next one's backing reads;
 - in an open on NFS that asks for the names that the cache lost
-  (`AskForLostNames`), before each name. This open must find the name, so all of
-  its points, those of a population too, act on a deadly signal only (row
-  F3219): `Interrupts::Killed` reads the caller's `/proc/<tid>/status`. The open
-  then fails with `EINTR`. Any other signal ends none of it.
+  (`AskForLostNames`), before each name. This open must find the name, so it
+  acts on a deadly signal only (row F3219): `Interrupts::Killed` reads the
+  caller's `/proc/<tid>/status`. The open then fails with `EINTR`. Any other
+  signal ends none of it.
 
 What a request itself asks for has none: the probe of its one name, the refresh
 of its attributes, an open, an fsync, a mutation's syscall and what follows it.
@@ -111,8 +111,8 @@ program waits for it, and every other request with it, once for a directory:
 starts it is there already, so a split one would stop at its first part each
 time.
 
-A lookup or a mutation whose population was interrupted resolves its one name
-alone, if the name was not probed, and goes on. A mutation runs to its end
+A lookup or a mutation resolves its one name alone, and leaves an interrupted
+population as it is. A mutation runs to its end
 whatever comes, and so does the re-resolution of its names if it failed
 (`ReresolveAfterFailure`): it replies its own errno. The model's variants show
 what breaks where a mutation is stopped (an interrupt after the syscall that
@@ -125,8 +125,8 @@ interrupts"). The interrupt arrives at any moment of a request
 (`InterruptArrives`), and a population that is interrupted at an interruption
 point is not brought to its end (`InterruptActedOn`). The model then proves a
 bound per kind of request on the backing syscalls it takes after the arrival
-(`InterruptBound`): its own, and for each name that it resolves a population's
-read, which the interrupt ends, and that name's probe. And that an interrupted
+(`InterruptBound`): its own, that of each name that it resolves, and a
+listing's read of the names, which the interrupt ends. And that an interrupted
 request eventually replies, provided no request is postponed forever by the
 others (`InterruptedReplies`), never with `EINTR` (`NeverEintr`). The count is
 of the model's steps, each a few syscalls on one object; it leaves out work

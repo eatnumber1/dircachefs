@@ -272,7 +272,7 @@ between two syscalls runs without interruption (one thread, synchronous
 SQLite), but a crash can still happen between any two of its transactions.
 One switch says how much the environment serializes:
 
-- `KernelDirLock`: the kernel holds D's lock across a lookup that populates, a
+- `KernelDirLock`: the kernel holds D's lock across a lookup that asks dcfs, a
   readdir and a namespace mutation of D (the parent's `i_rwsem`, plus FUSE's
   per-directory lock because dcfs does not request `FUSE_CAP_PARALLEL_DIROPS`),
   but not across a getattr or an fsync. TRUE in `MC_rename.cfg` and the other
@@ -336,7 +336,12 @@ on the detail:
   Merging them only drops behaviors in which the guard rejects a fill
   whose read was already fresh.
 - `PopulateDirectory` reads the whole listing in one step (getdents64 and
-  every probe).
+  every probe). The code does not probe a name that a lookup read before the
+  first listing, while the directory's epoch is 0 (`TakeKnown`): the model
+  reads there what its row says, which is the same, as a known row is what the
+  backing has (`CacheNeverWrong`). A change behind dcfs is not modelled: one of
+  such a name that dcfs has not noticed is not found by the first listing,
+  where a probe would find it.
 - A crash leaves each disk in a state since its last sync: SQLite's WAL
   recovers a prefix of the commits; the backing filesystem keeps what its
   regime allows (`Reorder`): with `"seq"`, which every configuration but
@@ -713,11 +718,11 @@ prints. A request's first step runs inside `Arrive`.
 | Action | What it does | `docs/design.md` | dcfs |
 |---|---|---|---|
 | `Arrive` | A request arrives and runs its first step (taking D's lock if `KernelDirLock` and the request needs it) | Concurrency | `fuse_dispatch.cc` dispatch |
-| `LookupStep` | Cache lookup of a name: serve a known answer, else resolve it alone (listing complete) or list the directory | Population policy | `LookupOrPopulate`, `CachedLookup` |
+| `LookupStep` | Cache lookup of a name: serve a known answer, else resolve it alone | Population policy | `LookupOrPopulate`, `CachedLookup` |
 | `ResolveProbe` | Fill snapshot and probe of one name | Population policy, Concurrency (fill guards) | `ResolveName`, `ResolveNames`, `BeginFill`, `ProbeChild` |
 | `ResolveCommit` | Record the name if `CanFill(D)`; answer from the probe either way. A listing records the names of a reply in one transaction (`ResolveNames`); here each has its own, which allows more | same | `ResolveName`, `CanFill`, `SetNegative`/`LinkDentry` |
 | `PopulateRead` | Fill snapshot, D's epoch, getdents64 and every probe | Population policy | `PopulateDirectory` phase A, `DirEpoch` |
-| `PopulateCommit` | If `CanFill(D)` and the epoch is unchanged: link the listed names, prune the rest, mark complete. Answer from the cache if recorded, else from the listing | Population policy, Concurrency (compare-and-set completeness) | `PopulateDirectory` phase B, `PruneDentriesNotIn`, `MarkDirComplete` |
+| `PopulateCommit` | If `CanFill(D)` and the epoch is unchanged: link the listed names, prune the rest, mark complete; the listing then looks again | Population policy, Concurrency (compare-and-set completeness) | `PopulateDirectory` phase B, `PruneDentriesNotIn`, `MarkDirComplete` |
 | `ReaddirStep` | If every name is known, serve the listing (the present rows) at once, before any syscall. If the listing is complete but a name is unknown, serve what is known as a part, or resolve an unknown name alone and look again (`RDPartFrom`); a name just found gone counts as known, also if its record failed (`JustGone`), and one kept out by an overlap is `EAGAIN`. Else populate once and check again (still not, `EAGAIN`). Readdirplus then refreshes D's attributes if unknown | Population policy | `DirCacheFS::ListCached`, `Readdir`, `Readdirplus`, `ListUntilComplete`, `ListUnknownRows`, `ListDir` |
 | `ReaddirplusStat`, `ReaddirplusFill` | Readdirplus: statx of D, then fill D's attributes and reply | same | `DirCacheFS::Readdirplus`, `EntryFor` |
 | `GetattrStat`, `GetattrFill` | Getattr of D with unknown attributes: statx, fill if `CanFill(D)`; reply what was read (a getattr with valid attributes is served in `Arrive`) | Concurrency (fill guards) | `DirCacheFS::Getattr`, `EntryFor`, `RefreshAttrs`, `FillAttrs` |
@@ -788,7 +793,7 @@ prints. A request's first step runs inside `Arrive`.
 | `DotDotFollows` | invariant (P6-S7) | The `..` of a moved directory: for every directory object the backing names, the cache holds at most one present row of it, and that row is in the directory (D or E) the backing has it in; while serving, and after any recovery of any state a crash may leave. It follows from `CacheNeverWrong` and `CrashSafe`; stated for what it says (`known_bugs/rename_recover_keeps_e` breaks it) |
 | `RenameReplies` | temporal (P6-S1; `MC_rename_liveness.cfg`) | `\A p \in Procs : ps[p].kind = "rename" ~> ps[p].pc = "idle"`: every rename replies, under `RequestFairness` (`MaxMutations` bounds the renames that can make it wait) |
 | `RecoveryTerminates` | temporal | `(mode # "up") ~> (mode = "up")`: after any crash or shutdown, the daemon gets back to serving (recovery always terminates) |
-| `InterruptBound` | invariant (over the ghost `nsys`, step 22.5) | After its interrupt arrives, a request takes at most `Run(kind)` more backing syscalls before it replies (6 for a rename, 4 for an unlink and a readdirplus, 3 for a create and a readdir, 2 for a lookup, 1 for the rest); a listing without the kernel's lock one more for each mutation beside it. See [Timely interrupts](#timely-interrupts-step-225) |
+| `InterruptBound` | invariant (over the ghost `nsys`, step 22.5) | After its interrupt arrives, a request takes at most `Run(kind)` more backing syscalls before it replies (4 for a rename and a readdirplus, 3 for a create, an unlink and a readdir, 2 for an attribute change, 1 for the rest, a lookup among them); a listing without the kernel's lock one more for each mutation beside it. See [Timely interrupts](#timely-interrupts-step-225) |
 | `NeverEintr` | invariant (row F3068) | `\A p \in Procs : ps[p].rep.e # "EINTR"`: no request replies `EINTR`, as no wait on a local disk ends for a signal (but for an open on NFS, which is not in the model: "Timely interrupts") |
 | `QuietStepsUncounted` | action property (step 22.5, round 3; `MC_interrupt_liveness.cfg`) | no step from a pc of `QuietPcs` counts a backing syscall, which `CanArriveWhereItMatters` relies on (`<=`: a reply or a crash resets the slot) |
 | `InterruptedReplies` | temporal (step 22.5) | `\A p \in Procs : ps[p].intr ~> ps[p].pc = "idle"`: an interrupted request eventually replies (or goes with a crash), under `RequestFairness` |
@@ -1317,6 +1322,13 @@ times in the tables below are from the full run of `tools/bazel test
 earlier values some rows quote ("on the earlier base") date from before
 steps 22.5 and 25.28b and the rebase onto 25.34.
 
+Only a listing makes D complete (step 22.7), so in a configuration without
+`readdir` and `readdirplus` D is never complete: `MC_phase1.cfg`,
+`MC_rename2.cfg`, `MC_rename2_small.cfg`, `MC_rename2_small_nolock.cfg`,
+`MC_rename2_twice_nolock.cfg`, `MC_rename2_erename.cfg`,
+`MC_rename_liveness.cfg`, `MC_rename_fail_liveness.cfg` and
+`MC_probe_fail.cfg`.
+
 `LongNames` (step 12.24) is the set of names longer than the backing's
 `f_namelen` (`Context::name_max`). A lookup of one never reads the cache:
 it is resolved alone (`RN_probe`) whatever the listing, and nothing is
@@ -1343,7 +1355,7 @@ populated. Every configuration but `MC_long_names.cfg` sets it to `{}`.
 | `MC_rename2.cfg` | `rename2_test` (large, eternal) | P6-S7: the bounds of `MC_rename2_nolock.cfg` with the kernel lock, 1 crash, lookups and sync points but no listing (`RenameSyncRequests`: with `RenameRequests` it passed 2,976,038 at the 900 s timeout); `CrashSafe`, `RenameCrashAtomic`, `DotDotFollows`, the dirty-set invariants and properties (E's dirty row) and `NotRefusedUnderTheLock` | 5,488,887, depth 54 | 30 min 14 s alone (2026-11-02) |
 | `MC_rename2_small_nolock.cfg` | `rename2_small_nolock_test` (medium) | P6-S7: `MC_rename2_nolock.cfg` with 1 mutation, lookups and renames (`RenameLivenessRequests`), so that E's guards bite before the large tier; the mutation run's middle phase | 291,738, depth 39 (1.49 million at 9 min, growing, with 2 mutations) | 2 min 00 s (2026-11-02) |
 | `MC_rename2_small.cfg` | `rename2_small_test` (medium) | P6-S7: `MC_rename2.cfg` with 1 mutation, renames and sync points (`RenameSyncOnly`): E's dirty row, its sync point and its recovery (not the fast path, which needs a first mutation); the mutation run's middle phase | 48,981, depth 37 | 27 s (2026-11-02) |
-| `MC_rename2_twice.cfg` | `rename2_twice_test` (medium) | P6-S7: `MC_rename2.cfg` with one slot, renames and sync points (`RenameSyncOnly`) and 2 plain renames (`PlainRenameOnly`): phase 1's fast path across D and E, after a first rename makes D durably dirty; from the mutation run (`Phase1Known`) | 35,382, depth 50 | 7 s (2026-11-03) |
+| `MC_rename2_twice.cfg` | `rename2_twice_test` (medium) | P6-S7: `MC_rename2.cfg` with one slot, renames, readdirs and sync points and 2 plain renames (`PlainRenameOnly`): phase 1's fast path across D and E, after a first rename makes D durably dirty; from the mutation run (`Phase1Known`) | 167,664 (35,382, depth 50, without a readdir, when a lookup listed D) | 10 s (2026-12-28) |
 | `MC_rename2_twice_nolock.cfg` | `rename2_twice_nolock_test` (medium, long) | P6-S7: `MC_rename2_nolock.cfg` with lookups and renames (`RenameLivenessRequests`) and 2 plain renames (`PlainRenameOnly`): a lookup of E's name overlapping a rename across D and E after a first rename moved D's guard clock ahead of E's; from the mutation run (`RNProbe`'s snapshot) | 587,254, depth 51 | 3 min 28 s (2026-11-03) |
 | `MC_interrupt.cfg` | `interrupt_test` (medium) | as small with `Interrupts`, 1 mutation; plus `GuardsBalanced` and `InterruptBound` (step 22.5) | 1,553,627 (757,278 before F3068's never an `EINTR`; 547,645 before step 25.28b; 280,869 before step 22.5; 1,134,929 with arrival anywhere and round 1's interruption points) | ~2 min at load 2, 3.4 min at load 60 (2026-10-18) |
 | `MC_long_names.cfg` | `long_names_test` (medium) | as small with `LongNames = {"b"}`, 1 mutation | 535,805 (429,426 on the earlier base) | 1.8 min at load 19 (2026-10-18) |
@@ -1362,7 +1374,7 @@ populated. Every configuration but `MC_long_names.cfg` sets it to `{}`.
 | `MC_interrupt_files.cfg`, `MC_interrupt_borndirty.cfg` | `interrupt_files_test`, `interrupt_borndirty_test` (medium) | step 22.5: as `MC_atime.cfg` (with writes and FSYNCs) and `MC_borndirty.cfg` with `Interrupts`, 2 changes, no crash: F's interruption points (`FC_sys`, `FS_sys`) and a write's (`W_sys`), with `InterruptBound` and every invariant of the two | 69,840; 14,114 (55,625 and 9,678 on the earlier base; 78,402 and 13,642 with arrival anywhere) | 14 s; 6 s (load 19, 2026-10-18) |
 | `MC_atime.cfg`, `MC_atime_concurrent.cfg`, `MC_atime_crash.cfg` | `atime_test`, `atime_crash_test` (medium), `atime_concurrent_test` (large) | the file F (step 23.8; [Access times of a file](#access-times-of-a-file-step-238)) | 2,257,586; 2,232,692; 316,876 on 2026-12-19, unknown on read with the late close and the dead connection (334,826; 373,534; 29,322 at step 23.11: F's setattrs also move the ghost `fs`; 260,871, 292,824, 29,322 at step 23.8b's corrected `View`; before it 263,848, 297,308, 29,950, the first two depending on TLC's workers) | 2.3 min; 5.2 min; 1 min on remote, 2026-12-19 |
 | `MC_borndirty.cfg`, `_ext4`; `MC_borndirty_nolock.cfg`, `_nolock_ext4`; `MC_borndirty_recovery.cfg` | `borndirty_*_test` (medium; `borndirty_ext4_test` large) | step 23.11 ([Born-dirty create](#born-dirty-create-step-2311)) | 326,482; 444,106; 116,224; 138,762; 3,288 (275,962; 382,710; 89,998; 108,724; 3,054 on the earlier base) | 39 s; 1.4 min; 32 s; 44 s; 7 s (load 19, 2026-10-18) |
-| `MC_crash_ext4.cfg`, `MC_crash_metaprefix.cfg` | `crash_ext4_test`, `crash_metaprefix_test` (medium) | step 12.8: the two weaker backing regimes; 2 names, 1 slot, 3 mutations, 1 crash, lookups, getattrs, creates, unlinks, renames, attribute changes of D and syncs (the litmus configurations have the writes and FSYNCs); all invariants, `CrashRefines`, the effect-point properties and `ReplyObservable` | 402,796 (ext4), 335,050 (metaprefix) (356,954 and 292,044 on the earlier base) | 1.1 min, 41 s (load 19, 2026-10-18) |
+| `MC_crash_ext4.cfg`, `MC_crash_metaprefix.cfg` | `crash_ext4_test`, `crash_metaprefix_test` (medium) | step 12.8: the two weaker backing regimes; 2 names, 1 slot, 3 mutations, 1 crash, lookups, readdirs, getattrs, creates, unlinks, renames, attribute changes of D and syncs (the litmus configurations have the writes and FSYNCs); all invariants, `CrashRefines`, the effect-point properties and `ReplyObservable` | 1,768,005 (ext4), 1,472,227 (metaprefix) (402,796 and 335,050 without a readdir, when a lookup listed D; 356,954 and 292,044 on the earlier base) | 1.1 min, 41 s (load 19, 2026-10-18) |
 | `MC_sync_ext4_a_keep.cfg`, `MC_sync_ext4_a_fsync.cfg`, `MC_sync_xfs_a_keep.cfg`, `MC_sync_xfs_a_fsync.cfg` | `sync_ext4_a_keep_test` and the others by name (medium) | step 25.28f's arm A under ext4 and xfs, `WrittenFileSync` `"keep"` and `"fsync"`, every backing step able to fail; 1 name, 2 slots, 2 mutations, 1 crash, D's creates, F's setattrs, sync points, the client's FSYNC of F (and `FUSE_SYNCFS` in ext4's `"keep"`); every safety invariant and property, `ClientSyncCacheDurable`, `CleanNotBehind` and `ClearedMeansSynced` (step 25.28f's clock), `PeriodicPointHasWork`, and `SyncPointEmpties` under `"fsync"` | 164,227, 151,633, 74,244, 137,549 | 2.1 min, 1.6 min, 1.6 min, 2.6 min (ten at once, 2026-11-16) |
 | `MC_sync_btrfs_c_keep.cfg`, `MC_sync_btrfs_c_fsync.cfg`, `MC_sync_btrfs_c_flush.cfg`, `MC_sync_btrfs_c_setattr.cfg` | `sync_btrfs_c_keep_test` and the others by name (medium) | arm C under btrfs: every fset a write without flushoncommit (`"keep"`, `"fsync"`), with it, and a setattr; otherwise as arm A's; `WrittenBitSound` in `"keep"` and with flushoncommit; `SyncPointEmpties` but in `"keep"` | 83,631, 88,624, 46,864, 46,864 | 2.6 min, 1.8 min (ten at once), 43 s, 58 s (thirty at once, 2026-11-16) |
 | `MC_sync_btrfs_c_keep_mixed.cfg` | `sync_btrfs_c_keep_mixed_test` (medium) | arm C under btrfs, `"keep"`, each fset a write or a setattr (`FSetWrites <- WriteOrSetattr`: the row's written bit decides what the commit covers); 1 name, 2 slots, 2 mutations, 1 crash, F's fsets, sync points, the client's FSYNC of F, every backing step able to fail; every safety invariant and property, `WrittenBitSound` | 34,938 | 44 s (thirty at once, 2026-11-16) |
@@ -1456,20 +1468,20 @@ FALSE in the real configurations.
 | `crash_f3_create_keeps_parent_attrs` | the parent not marked unknown on create (crash F3) | `TriState` | getattr records D's attributes; a create's phase 1 leaves them valid while it is in flight |
 | `tristate_f1_unguarded_fills` | unguarded fills (tri-state F1) | `TriState` | a getattr reads D's attributes, a create's phase 1 runs, the getattr commits what it read anyway (with only `CacheNeverWrong` checked: one step later, once the create's syscall changed D, the stale attributes are served) |
 | `tristate_f4_restore_complete` | the restore-completeness lost update (tri-state F4); needs two mutations of D in flight, so without the kernel lock | `TriState` | an unlink's phase 1 deletes `a`'s row and clears completeness; its syscall; a create of `a` begins (phase 1); the unlink's phase 3 restores completeness, so `a` reads absent while its create is in flight |
-| `effect_before_syscall` | a phase 1 that records a removal's outcome (the names absent) instead of marking them unknown (step 12.7; `MarkUnknown <- MarkAbsentEarly`) | `EffectAtSyscall` | a lookup populates D (a present); an unlink of a runs phase 1: a reads absent while the backing filesystem still has it |
+| `effect_before_syscall` | a phase 1 that records a removal's outcome (the names absent) instead of marking them unknown (step 12.7; `MarkUnknown <- MarkAbsentEarly`) | `EffectAtSyscall` | a lookup finds a; an unlink of a runs phase 1: a reads absent while the backing filesystem still has it |
 | `effect_after_syscall` | crash F3 again (`BugCreateKeepsParentAttrs`), checked for its effect point (step 12.7) | `EffectAtSyscall` | a getattr records D's attributes; a create of a: phase 1 leaves them valid, so its syscall changes nothing others see; the refresh's fill does, after the syscall |
-| `reply_after_failed_syscall` | not historical (step 12.7b): a failed mutation that replies success after re-resolving its name (`FailedReply <- FailedReplyOK`) | `ReplyObservable` | a exists (o1); a create of a: phase 1, its syscall fails with `EEXIST`; it ends and re-resolves a (a listing); it replies success, while the backing filesystem answered `EEXIST` at its only effect point. Every record stays right, so no invariant sees it |
+| `reply_after_failed_syscall` | not historical (step 12.7b): a failed mutation that replies success after re-resolving its name (`FailedReply <- FailedReplyOK`) | `ReplyObservable` | a exists (o1); a create of a: phase 1, its syscall fails with `EEXIST`; it ends and re-resolves a; it replies success, while the backing filesystem answered `EEXIST` at its only effect point. Every record stays right, so no invariant sees it |
 | `bad_time_recorded` | not historical (F799): a fill records the attributes of a statx whose time is no time, as valid ones (`BadTimeRecorded <- BadTimeIsRecorded`, with `BadTimeMayBeChosen <- BadTimeCanBeChosen`) | `NoBadTimeRow` | a getattr's statx reports a bad time (`rdBad`) and its fill commits the row with those attributes and the ghost `attrBad`; `CacheNeverWrong` cannot say it, the value being the backing's own. Every fill commits a row's attributes through `DAttrs`, `EAttrs` or `FAttrs`, which set the ghost from what was committed and the read's `rdBad`, whatever chose to commit; `BadTimeRecorded` only selects the recording |
 | `bad_time_recorded_file` | not historical (F799): `bad_time_recorded` with only F's requests (opens, releases, getattrs) | `NoBadTimeRow` | an fgetattr's refresh (or a release's held fill) reads a bad time and commits F's row with those attributes and the ghost `fattrBad` |
-| `probe_error_as_absent` | not historical (step 24.10, D2): a lookup whose probe of the name fails with EIO records the name absent and answers ENOENT (`ProbeErrorSurfaces <- ErrorAsAbsent`, with `ProbeMayFail <- ProbeCanFail`); without the kernel lock | `CacheNeverWrong` | a lookup lists D (a absent); a create of a makes a; a second lookup of a probes it, the probe fails, and the lookup records a absent while a exists |
-| `fill_ends_unprobed_absent` | not historical (F3068): a population that ends early leaves the names it did not probe with no row (`UnprobedRow <- NoRowOfTheUnprobed`, with `FillMayEnd <- FillCanEnd`) | `CompleteNeverHides` | a and b exist; a lookup lists D and ends after a; D is complete and b has no row |
+| `probe_error_as_absent` | not historical (step 24.10, D2): a lookup whose probe of the name fails with EIO records the name absent and answers ENOENT (`ProbeErrorSurfaces <- ErrorAsAbsent`, with `ProbeMayFail <- ProbeCanFail`); without the kernel lock | `CacheNeverWrong` | a lookup finds a absent; a create of a makes a; a second lookup of a probes it, the probe fails, and the lookup records a absent while a exists |
+| `fill_ends_unprobed_absent` | not historical (F3068): a population that ends early leaves the names it did not probe with no row (`UnprobedRow <- NoRowOfTheUnprobed`, with `FillMayEnd <- FillCanEnd`) | `CompleteNeverHides` | a and b exist; a readdir lists D and ends after a; D is complete and b has no row |
 | `fill_ends_part_as_all` | not historical (F3068): the known names of a listing with unknown ones replied as the whole (`KnownPart <- ListRes`, with `FillMayEnd <- FillCanEnd`) | `ReplyObservable` | a and b exist; a readdir's population ends after a, and the reply says that a is all |
-| `reply_unknown_as_negative` | not historical (step 12.7b): a lookup whose population the guard refuses answers from the cache, its unknown row taken for a negative entry (the `kUnknown` that `LookupOrPopulate` must never return; `UnrecordedAnswer <- UnknownAsNegative`); without the kernel lock | `ReplyObservable` | a exists (o1); a lookup of a lists D (reads o1); a create of a runs phase 1 (a unknown); the listing cannot be recorded (a mutation in flight), and the lookup replies a negative entry: a existed at every instant between its call and its reply. The answer is not served from a known record and changes none, so no invariant sees it |
-| `recovery_clears_dirty` | the start takes the recovered rows out of the dirty set when its probe ends, with no syncfs since the crashed run's backing syscalls (step 12.6b's first version; `ProbesDone <- ProbesDoneClearing`) | `CrashSafe` | a lookup populates D; an unlink of a: phase 1, syscall; a daemon crash (the unlink not yet durable); the start, whose probe clears D's dirty row; a lookup records a absent: a power loss may now bring a back while D is not dirty |
+| `reply_unknown_as_negative` | not historical (step 12.7b): a lookup whose probe the guard refuses to record answers from the cache, its unknown row taken for a negative entry (the `kUnknown` that `LookupOrPopulate` must never return; `ResolveCommit <- ResolveUnknownAsNegative`); without the kernel lock | `ReplyObservable` | a exists (o1); a lookup of a probes it (reads o1); a create of a runs phase 1 (a unknown); the probe cannot be recorded (a mutation in flight), and the lookup replies a negative entry: a existed at every instant between its call and its reply. The answer is not served from a known record and changes none, so no invariant sees it |
+| `recovery_clears_dirty` | the start takes the recovered rows out of the dirty set when its probe ends, with no syncfs since the crashed run's backing syscalls (step 12.6b's first version; `ProbesDone <- ProbesDoneClearing`) | `CrashSafe` | a lookup finds a; an unlink of a: phase 1, syscall; a daemon crash (the unlink not yet durable); the start, whose probe clears D's dirty row; a lookup records a absent: a power loss may now bring a back while D is not dirty |
 | `stopped_sync_clears` | not historical as a stop (F1442), historical as 6.12's ext4 (step 24.4): a sync point over a stopped backing filesystem whose steps count as done (`StoppedSyncFails <- StopIgnored`) | `StopSafe` | a create of a (phase 1, syscall, phase 3); a stop with `logflush` or `nologflush` that keeps the state without a; a sync point's steps and its `ClearDirty` take D out of the dirty set: the remount brings back the state without a while the cache says a is present |
 | `recover_clears_dirty_first` | `RecoverDirty` in two transactions, the first emptying the dirty set (step 12.6; put in by overriding `Recover` with `RecoverClearsDirtyFirst` from the configuration, no `VIEW`) | `RecoveryIdempotent` | a create of a: syscall, probe, phase 3 (a recorded present); a crash keeps that database and the backing filesystem before the create; the start's first transaction empties the dirty set: a crash may now keep a database that says a is present, with nothing left to make recovery forget it |
 | `sync_during_mutation` | a sync point cleared the dirty rows of mutations in flight (a [finding](#findings) of this model, fixed in plan step R4) | `CrashSafe` | a create of `b`: phase 1 (D dirty, kSync); a sync point: syncfs; the create's syscall, probe and phase 3 (`b` recorded), and its end; the sync point clears D's row. A crash may now keep that database and lose the unsynced create, and recovery has nothing to forget. (Keeping only the inodes in flight at `ClearDirty` would not help: the create had ended.) |
-| `readdirplus_unlocked` | Readdirplus listed after a suspension point without checking completeness again (a finding, fixed in R4); without the kernel lock | `ServedFromCacheIsCurrent` | a lookup populates D (`a` present, complete); a readdirplus finds D complete with its attributes unknown and goes to statx D; a create of `a` begins (phase 1: `a` unknown); the readdirplus fills D's attributes and lists the present rows: none, while `a` exists |
+| `readdirplus_unlocked` | Readdirplus listed after a suspension point without checking completeness again (a finding, fixed in R4); without the kernel lock | `ServedFromCacheIsCurrent` | a readdir populates D (`a` present, complete); a readdirplus finds D complete with its attributes unknown and goes to statx D; a create of `a` begins (phase 1: `a` unknown); the readdirplus fills D's attributes and lists the present rows: none, while `a` exists |
 | `rename_stale_source` | Rename's phase 3 linked a source resolved before phase 1 without verifying it (a finding, fixed in R4); without the kernel lock | `CacheNeverWrong` | a rename of `b` over `a` resolves `o2` and runs phase 1; a rename of `a` over `b` probes `a` (`o1`); the first rename's renameat2 and phase 3 (`a` -> `o2`); the second's probe cannot be recorded but answers `o1`; it resolves `b` (absent), runs phase 1 and renameat2 (which moves `o2`), and phase 3 records `b` -> `o1`. Found in `MC_nolock_small.cfg`'s bounds and, since P6-S1, in `MC_rename_nolock.cfg`'s (`known_bug_rename_stale_source_rename_nolock_test`, 99,496 states, 16 s) |
 | `interrupt_after_syscall` | not historical (Phase 22): interruptible between the backing syscall and phase 3, cancelling by putting the resolved name back | `CacheNeverWrong` | a rename of `a` over `b` resolves `a`, runs phase 1 and renameat2; interrupted before phase 3, it puts `a` back, which the backing filesystem no longer has |
 | `interrupt_undo` | not historical: an interrupt before the syscall puts the resolved name back instead of leaving it unknown; without the kernel lock | `TriState` | a rename of `a` runs phase 1; a create of `a` runs phase 1 (in flight); the rename, interrupted before its syscall, puts `a` back while the create is in flight |
@@ -1726,7 +1738,7 @@ right after the code the model's step stands for, with no backing syscall
 | `RefreshBegin` / `RefreshEnd` | `RefreshAttrs`, `RefreshAttrsFromFd` (also the refresh that ends `DirCacheFS::ReconcileWritten`, step 23.1: a file's, never a directory's, so no directory's trace has a line for it) | `attr_check` (a refresh of unknown attributes that no request of the directory expects) | the statx and fill that end a getattr, readdirplus or mutation; otherwise a getattr of its own | The write-through protocol: Phase 3 |
 | `SyncBegin` / `SyncEnd` | `SyncBacking` | | a sync request | Sync points |
 | `RereadBegin` / `RereadEnd` | `Startup`'s `RereadRecovered`, around each re-read listing (`ListUntilComplete`) and the names it resolves together (`ResolveNames`), after `RecoveryDone` and only at a start that recovered | the readdir's own lines (`list_check`, `list_resolve`, `populate_read`, `populate_commit`, `reply`) | a readdir that arrives after `ProbesDone` and is answered (`T_ArriveReaddir` ... `T_Reply`): no action of its own | Startup |
-| `LookupDecided` | `LookupOrPopulate`, after the cache read | `lookup` | `LookupStep`, or the `Arrive` of a lookup, unlink or rename (`LKFrom`): served, `RN_probe` next, or `PD_read` next | Population policy |
+| `LookupDecided` | `LookupOrPopulate`, after the cache read | `lookup` | `LookupStep`, or the `Arrive` of a lookup, unlink or rename (`LKFrom`): served, or `RN_probe` next | Population policy |
 | `ResolveProbed` | `ProbeChild` (for `ResolveName`, `ResolveNames`), after its openat and statx | `probe` | `ResolveProbe` | Population policy; Concurrency |
 | `ResolveCommitted` | `ResolveName`, `ResolveNames`, after the transaction, for each name | `resolve_commit`; then the `child_fill` lines of its `ChildRowRecorded` | `ResolveCommit`; `T_GetattrWhole` (below) | Population policy |
 | `ChildRowRecorded` | `RecordChild` (in a listing's or resolve's transaction), with the code's decision `filled` | `child_fill` (written once the transaction committed), or `unexplained` if it filled against the guard's rule | `T_GetattrWhole` | Population policy |
@@ -2197,7 +2209,7 @@ the run of 2026-10-06). `Arrive` is split by request kind.
 | a recovering start's re-read (`T_ArriveReaddir` ... `T_Reply`, after `T_ProbesDone`) | crash, power |
 | composite `T_GetattrWhole` | harness, crash, power, rename, create |
 | `Arrive`: attrchange (`T_ArriveAttrChange`), `AttrChangeSyscall`, `AttrChangeDirStat`, `AttrChangePhase3` (step 12.11; phase 3 one transaction since row F1513) | harness (a chmod and an xattr set of a directory in `CommonRequestsMatchTheModel`), crash |
-| `Interrupt` (`T_Interrupt`) | harness (the cancellation tests: a lookup before its population, a population at its first probe batch, a readdir's population of an empty directory, a getattr before its refresh, a readdirplus before "."'s refresh, an unlink and a mkdir before their syscalls) |
+| `Interrupt` (`T_Interrupt`) | harness (the cancellation tests: a lookup before its probe, a population at its first probe batch, a readdir's population of an empty directory, a getattr before its refresh, a readdirplus before "."'s refresh, an unlink and a mkdir before their syscalls) |
 
 Never taken: **`UnlinkFailed`, `RenameFailed`, `RenameFailed2`**. They need
 the name to vanish between the resolve and the syscall, which nothing in
@@ -2438,10 +2450,10 @@ state and transition any of them checked. What stays:
   different explorations.
 - `atime_view_unfolded_w16_test`, the ground truth. It had no `VIEW` until
   the stop stopped syncing (2026-12-22). Since then the states without one
-  have no end: a start that recovers D's dirty row moves D's epoch, and
-  nothing bounds how often dcfs stops and starts over a row that no sync
-  point cleared. So `UnfoldedView` keeps every variable whole but the number
-  of that epoch and the slots' snapshots of it (`EpochView`'s comment in
+  have no end: a start that recovers D's dirty row moves D's epoch if D was
+  listed, and nothing bounds how often dcfs stops and starts over a row that no
+  sync point cleared. So `UnfoldedView` keeps every variable whole but the
+  number of that epoch and the slots' snapshots of it (`EpochView`'s comment in
   `MC.tla`).
 - `atime_view_epoch_w16_test`: that one fold, checked with no `VIEW` at all
   over every state whose path moved the epoch at most three times. One move
@@ -2904,17 +2916,16 @@ backing syscalls before it replies. The ghost `nsys` counts them
 (`Counted`, in `AfterSyscall` and `MutSyscall`, through which every backing
 syscall step of a slot goes; a request's first step is never after its
 arrival). `Run(kind)` is the most that a request of that kind takes: its own
-syscalls and, for each name that it resolves, a population's read, which the
-interrupt ends, and that name's probe:
+syscalls, the probe of each name that it resolves, and a listing's read of the
+names, which the interrupt ends:
 
 | Kind | `Run` | The run, from where the interrupt arrives |
 |---|---|---|
-| rename | 6 | each name's read and probe, the renameat2, D's statx (`R_dstat`) |
-| unlink | 4 | its name's read and probe, the unlinkat, D's statx (`U_dstat`) |
+| rename | 4 | each name's probe, the renameat2, D's statx (`R_dstat`) |
 | readdirplus | 4 | as a readdir, and `RDP_stat`, the refresh of "." |
 | readdir | 3 | the names' read, and the probe of each of the two names |
+| unlink | 3 | its name's probe, the unlinkat, D's statx (`U_dstat`) |
 | create, linkcreate, F's create | 3 | the syscall, the new name's probe, D's statx |
-| lookup | 2 | the names' read, and the probe of its own |
 | attribute change, a rename of E, F's setattr | 2 | the syscall, and the statx after it |
 | the rest | 1 | its one syscall |
 
@@ -3082,7 +3093,7 @@ a file's pages through passthrough (the page cache's `filemap_read`).
 |---|---|---|---|
 | `MC_spinup_meta.cfg` | `spinup_meta_test` | no error | `NoSpinup` under noatime, a full cache, two slots, the kernel's caches starting with any items and evicted between requests, the disk starting spun or idle; lookup, readdir, readdirplus, getattr of D and F, and the code's cache-only readlink, getxattr, listxattr and access (`CachedServe`), with sync points and the kernel's timers: `NoSpinup`, `NothingToWriteBack`. 12,800 distinct states: the view keeps each slot's last reply (`ViewReplies`). A cached request replies in one step, so two slots interleave only between requests; the periodic sync point never arrives, since nothing is dirty (`SyncRuns`; `known_bug_spinup_sync_without_due` shows what one would cost) |
 | `MC_spinup_meta_reach.cfg` | `spinup_meta_reach_test` | `ColdMixUnreached` | `spinup_meta_test`'s reach witness: a protocol request's reply on one slot and a cache-only one's on the other, the disk idle and the kernel's caches empty. 2,438 distinct states |
-| `MC_spinup_dir.cfg` | `spinup_dir_test` | no error | relatime, D's attributes only, a cold kernel that evicts, 2 slots: `DirSpinOnce`. 86 distinct states |
+| `MC_spinup_dir.cfg` | `spinup_dir_test` | no error | relatime, D's attributes only, a cold kernel that evicts, 2 slots, no lookup: `DirSpinOnce` |
 | `MC_spinup_recovery.cfg` | `spinup_recovery_test` | no error | noatime, a create and opens before a power loss, reads after it: `RecoverySpinBound`. 24,855 distinct states, 27 s |
 | `MC_spinup_clean_start.cfg` | `spinup_clean_start_test` | no error | relatime, F opened for reading and writing, read, and closed at any moment, one change, no crash. The stop asks once whether a program has F open, at some moment before its checkpoint (`LateCloses`). `CleanStartReadsNothing`: a start that trusts the clean stop reads nothing, unless a program closed F after the question; `StopWithNoOpenIsClean`: with no open left at the question the stop is clean, a writer's RELEASE read or not |
 | `limitations/spinup_closed_after_the_question` | `limitation_spinup_closed_after_the_question_test` | `CleanStartAlwaysReadsNothing` | the exception: a program that closes F after the stop's one question (one in close(2) lets go only once the connection's end has woken it) leaves the start a late close, one read of F's inode; a writer's makes the stop unclean. Safe, and row F3022 |
@@ -3092,15 +3103,17 @@ a file's pages through passthrough (the page cache's `filemap_read`).
 | `known_bugs/spinup_readdir_repopulates` | `known_bug_spinup_readdir_repopulates_test` | `DirSpinOnce` | every readdir populates (`RDFrom <- RDFromAlwaysPopulates`): after an idle timeout and an eviction, a second spin-up |
 | `known_bugs/spinup_recover_forgets_clean` | `known_bug_spinup_recover_forgets_clean_test` | `RecoverySpinBound` | the recovery forgets D's clean attributes |
 | `limitations/spinup_strictatime_writeback` | `limitation_spinup_strictatime_writeback_test` | `NoWritebackSpinup` | an open and a read from the page cache stamp F's access time; its writeback spins the idle disk up |
+| `limitations/spinup_lookup_apart` | `limitation_spinup_lookup_apart_test` | `DirSpinOnce` | a lookup in a directory that no program has listed reads its own name alone (russ, 2026-12-28); the disk idles, and the listing after it is a second spin-up |
 | `limitations/spinup_relatime_writeback` | `limitation_spinup_relatime_writeback_test` | `NoWritebackSpinup` | the same under relatime (the first read after a change, or a day) |
 | `limitations/spinup_noatime_open_sync` | `limitation_spinup_noatime_open_sync_test` | `NoBarrierSpinup` | under noatime, an open of F whose attributes were unknown (a cold cache: no copy to compare with) ends with a release that marks the row atime-only; past the dirtytime expiry a sync point's `syncfs` flushes the idle disk |
 
-The bound of `RecoverySpinBound`: D's row costs at most two read
-spin-ups after a power loss (its inode, then its blocks and children),
-F's one (its inode), for the rows the crash left dirty (the recovery
-re-checks them) or unknown. It assumes the kernel's caches stay (no
-eviction after the loss); the start's own reads (the root, `statvfs`)
-are not modelled, and the sync point's barrier is not a read.
+The bound of `RecoverySpinBound`: D's row costs at most two read spin-ups
+after a power loss (its inode, then its blocks and children), each of its
+names one more (a lookup reads its own name alone), and F's one (its inode),
+for the rows the crash left dirty (the recovery re-checks them) or unknown.
+It assumes the kernel's caches stay (no eviction after the loss); the
+start's own reads (the root, `statvfs`) are not modelled, and the sync
+point's barrier is not a read.
 
 **The access-time design question** (russ: "maybe we should set
 atime as unknown on a read instead?"; he chose it on 2026-12-19, "Yes",

@@ -406,10 +406,11 @@ StopWithNoOpenIsClean ==
     [][mode = "stop_flag" /\ mode' = "down" /\ NoOpenFileLeft /\ ~closedLate
        => dbCur'.clean]_varsS
 \* After a power loss, the read spin-ups of the recovery's probe and of the
-\* reads that refill what it forgot: at most two for D and one for F,
-\* counting only the rows the crash left dirty or unknown (`owed`).
+\* reads that refill what it forgot: at most two for D, one for each of its
+\* names (a lookup reads its own name alone) and one for F, counting only the
+\* rows the crash left dirty or unknown (`owed`).
 RecoverySpinBound ==
-    postReads <= (IF "D" \in owed THEN 2 ELSE 0)
+    postReads <= (IF "D" \in owed THEN 2 + Cardinality(DNames) ELSE 0)
                  + (IF "F" \in owed THEN 1 ELSE 0)
 
 \* MC_spinup_meta.cfg's reach witness (MC_spinup_meta_reach.cfg,

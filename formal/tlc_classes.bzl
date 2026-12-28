@@ -25,8 +25,8 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "cachefs_wal_btrfs_nocow_test": "small",  # 58,103
     "cachefs_wal_ext4_test": "small",  # 58,103
     "cachefs_wal_xfs_test": "small",  # 58,103
-    "crash_ext4_test": "default",  # 402,796
-    "crash_metaprefix_test": "default",  # 335,050
+    "crash_ext4_test": "default",  # 1,768,005 (2026-12-28)
+    "crash_metaprefix_test": "default",  # 1,472,227 (2026-12-28)
     "ident_btime_drop_test": "default",  # 183,493
     "ident_btime_test": "small",  # 69,511
     "ident_decode_test": "small",  # 64
@@ -65,7 +65,7 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "known_bug_late_close_always_clean_test": "small",  # not yet measured
     "known_bug_reboot_kept_past_start_test": "small",  # not yet measured
     "known_bug_start_trusts_new_instance_test": "small",  # not yet measured
-    "known_bug_view_fold_epoch_test": "default",  # 1,271,261 (2026-12-23)
+    "known_bug_view_fold_epoch_test": "default",  # 3,211,700 (2026-12-28)
     "known_bug_view_fold_snapshot_test": "small",  # 36,784 (2026-12-23)
     "known_bug_view_fold_clock_test": "default",  # 172,728 (2026-12-23)
     "known_bug_view_fold_idle_test": "small",  # 89 (2026-12-23)
@@ -337,6 +337,7 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "limitation_out_of_band_mode_test": "small",  # 7,373
     "limitation_out_of_band_stale_test": "small",  # 22,303
     "limitation_spinup_closed_after_the_question_test": "small",
+    "limitation_spinup_lookup_apart_test": "small",
     "limitation_spinup_noatime_open_sync_test": "small",  # 14
     "limitation_spinup_relatime_writeback_test": "small",  # 20
     "limitation_spinup_strictatime_writeback_test": "small",  # 20
@@ -478,7 +479,7 @@ TLC_PINNED_DISTINCT_STATES = {
     "atime_mapping_test": 473882,
     "atime_relink_crash_test": 3560054,
     "atime_relink_test": 482492,
-    "atime_test": 1404893,
+    "atime_test": 1302153,
     "atime_writable_none_test": 1742004,
     "atime_writable_some_test": 1742004,
     "borndirty_ext4_test": 1216616,
@@ -487,29 +488,29 @@ TLC_PINNED_DISTINCT_STATES = {
     "borndirty_seq_test": 946388,
     "cap_dead_test": 155920,
     "cap_test": 991288,
-    "crash_ext4_test": 541607,
-    "crash_metaprefix_test": 454505,
-    "interrupt_muts2_test": 5501124,
-    "interrupt_nolock_test": 21500728,
-    "large_test": 9545820,
-    "nolock_test": 13252425,
-    "phase3_fail_test": 117175,
-    "rename2_erename_test": 605287,
-    "rename2_nolock_test": 6963342,
-    "rename2_small_nolock_test": 98453,
-    "rename2_twice_nolock_test": 243167,
-    "rename2_twice_test": 47864,
-    "rename_nolock_test": 599219,
-    "rename_test": 202791,
-    "rename_whiteout_test": 314875,
+    "crash_ext4_test": 1768005,
+    "crash_metaprefix_test": 1472227,
+    "interrupt_muts2_test": 4783169,
+    "interrupt_nolock_test": 15148307,
+    "large_test": 28106447,
+    "nolock_test": 24598428,
+    "phase3_fail_test": 278267,
+    "rename2_erename_test": 651835,
+    "rename2_nolock_test": 17504412,
+    "rename2_small_nolock_test": 229789,
+    "rename2_twice_nolock_test": 441820,
+    "rename2_twice_test": 167664,
+    "rename_nolock_test": 987078,
+    "rename_test": 506712,
+    "rename_whiteout_test": 732408,
     "stop_atime_test": 45314,
-    "sync_btrfs_c_mapping_test": 1132107,
+    "sync_btrfs_c_mapping_test": 1084718,
     "sync_ext4_a_fsync_born_test": 504320,
-    "sync_ext4_a_fsync_test": 174275,
-    "sync_ext4_a_keep_test": 194991,
-    "sync_ext4_a_mapping_test": 1219496,
-    "sync_xfs_a_fsync_test": 157671,
-    "sync_xfs_a_mapping_test": 1096045,
+    "sync_ext4_a_fsync_test": 169089,
+    "sync_ext4_a_keep_test": 189352,
+    "sync_ext4_a_mapping_test": 1174530,
+    "sync_xfs_a_fsync_test": 152485,
+    "sync_xfs_a_mapping_test": 1052279,
 }
 
 def tlc_pin(name):

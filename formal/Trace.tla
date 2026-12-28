@@ -366,7 +366,6 @@ LookupOutcome(e, p) ==
     CASE e.out = "found"    -> v \notin {NoRow, Unknown, Absent}
       [] e.out = "neg"      -> v = Absent \/ (v = NoRow /\ dbCur.complete)
       [] e.out = "resolve"  -> ps'[p].pc = "RN_probe"
-      [] e.out = "populate" -> ps'[p].pc = "PD_read"
 LookupPairs(e) ==
     IF e.out = "found" THEN {<<dbCur.dent[e.n], e.key>>} ELSE {}
 

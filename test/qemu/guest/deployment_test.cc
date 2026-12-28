@@ -986,8 +986,9 @@ TEST(DeploymentDirectoryTest, UncleanStopRereadsTheDirectory) {
     // (russ, 2026-12-22), so the mkdir's rows (the root's and the
     // directory's own) stay dirty, and the next start, on the same boot over
     // the same mount, carries them as they are. The crash below touches the
-    // root again and makes g, so its start recovers those two rows and
-    // carries this directory's once more.
+    // root again and makes g, and the bind's look-up finds kIgnoredSubvolume,
+    // a new row: so its start recovers those three rows and carries this
+    // directory's once more.
     ASSERT_OK_AND_ASSIGN(std::unique_ptr<DaemonMount> mount, StartDaemon(l));
     ASSERT_THAT(Mkdir(l.BindTarget()), IsOk());
     ASSERT_THAT(mount->Unmount(), IsOk());
@@ -1011,7 +1012,7 @@ TEST(DeploymentDirectoryTest, UncleanStopRereadsTheDirectory) {
   ASSERT_THAT(mount->Unmount(), IsOk());
   ASSERT_OK_AND_ASSIGN(std::string log, mount->Log());
   EXPECT_THAT(log, HasSubstr("recovery: the last run ended uncleanly"));
-  EXPECT_THAT(log, HasSubstr("recovery: probed 2 recovered rows"));
+  EXPECT_THAT(log, HasSubstr("recovery: probed 3 recovered rows"));
   ExpectNoOutOfBandChange(log);
 }
 
@@ -1469,16 +1470,16 @@ TEST(DeploymentSnapshotTest, MountpointsForgetWhatIsCachedBelow) {
   // run's dirty rows (the start recovered them: `started`), kept through
   // the forgetting, that sync cleared the two directories': the next start,
   // on the same boot over the same mount, carries the two files that run had
-  // written, which stay in doubt until a reboot (DirtyNeeds::kFailed), and
-  // "d/x", which this run was the first to find with a name set: a file's mark
-  // of that kind waits for a timed sync point.
+  // written, which stay in doubt until a reboot (DirtyNeeds::kFailed), and "f"
+  // and "d/x", which this run was the first to find with a name set: a file's
+  // mark of that kind waits for a timed sync point.
   EXPECT_THAT(started, HasSubstr("4 dirty entries made unknown"));
   {
     ASSERT_OK_AND_ASSIGN(std::unique_ptr<DaemonMount> again, StartDaemon(l));
     ASSERT_THAT(again->Unmount(), IsOk());
     ASSERT_OK_AND_ASSIGN(std::string next, again->Log());
     EXPECT_THAT(next, Not(HasSubstr(kForgotten)));
-    EXPECT_THAT(next, HasSubstr("the last run ended cleanly; 3 dirty entries "
+    EXPECT_THAT(next, HasSubstr("the last run ended cleanly; 4 dirty entries "
                                 "carried as they are"));
   }
   EXPECT_THAT(DeleteDirectoryLayout(l), IsOk());

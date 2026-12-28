@@ -1069,9 +1069,6 @@ void TraceRecorder::LookupDecided(Context &ctx, Ino parent,
         case LookupOutcome::kResolve:
           absl::StrAppend(&fields, R"(,"out":"resolve")");
           break;
-        case LookupOutcome::kPopulate:
-          absl::StrAppend(&fields, R"(,"out":"populate")");
-          break;
         case LookupOutcome::kRefused:
           break;
       }

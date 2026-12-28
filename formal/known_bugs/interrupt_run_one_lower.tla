@@ -10,13 +10,13 @@
 (* InterruptBound is violated.                                             *)
 (* - A create, interrupted before its syscall, takes that, the probe of    *)
 (*   its new name and the refresh of D's attributes: 3.                    *)
-(* - An unlink, interrupted before its population's read, takes that, the  *)
-(*   probe of its name, its syscall and the refresh of D's attributes: 4.  *)
+(* - An unlink, interrupted before the probe of its name, takes that, its  *)
+(*   syscall and the refresh of D's attributes: 3.                         *)
 (***************************************************************************)
 EXTENDS MC
 
 \* (Written out: an override cannot refer to what it overrides. The
 \* configurations have requests of the one kind alone.)
 RunOneLowerForCreate(kind) == 2
-RunOneLowerForUnlink(kind) == 3
+RunOneLowerForUnlink(kind) == 2
 =============================================================================
