@@ -48,6 +48,15 @@ struct StoredXattr {
 // first says beside the length that the second meets.
 enum class Sizing { kExact, kOneLess, kOneMore };
 
+// The calls for a list, or for a value, in turn: the size that each gave, and
+// the length that one of size 0 was answered.
+struct AskedSizes {
+  static constexpr size_t kMost = 4;  // chosen: one more than dcfs makes
+  std::array<size_t, kMost> sizes = {};
+  std::array<size_t, kMost> told = {};
+  size_t count = 0;
+};
+
 // Which call failed.
 enum class FailedCall { kNone, kList, kValue, kSwitch, kChange };
 
@@ -78,6 +87,8 @@ struct XattrGhost {
   bool grew = false;
   // Whether the last read of a value was the caller's.
   bool read_as_caller = false;
+  AskedSizes lists = {};
+  AskedSizes values = {};
 
   // The switch to the caller (as_caller.h), who is XattrCaller() where there is
   // one to be: how often its body ran, and whether it runs.

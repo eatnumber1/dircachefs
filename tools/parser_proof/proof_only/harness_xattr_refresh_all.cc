@@ -11,6 +11,8 @@
 // calls or between the last and the record:
 // - what is recorded is the set that the object has then, never the one before
 //   the other request; without one it is recorded;
+// - the list is asked for its length once and read once, with that length, and
+//   so is the value; also where it grew between the two;
 // - an error is the failed call's own, or ERANGE of what grew, with nothing
 //   recorded;
 // - the read at a last release is not made while a dead mount may write the
@@ -114,12 +116,21 @@ void CheckClosed() {
         "left-open");
 }
 
+void CheckAsked(const AskedSizes &asked) {
+  Check(asked.count <= 2, "asked-twice");
+  Check(asked.count == 0 || asked.sizes[0] == 0, "read-unsized");
+  Check(asked.count <= 1 || asked.sizes[1] == asked.told[0],
+        "read-with-another-size");
+}
+
 void ProveRefresh(const Case &c) {
   AnObject(c);
   XattrContext ctx;
 
   absl::Status status = RefreshXattrs(ctx.get(), kXattrInode);
 
+  CheckAsked(g_xattr.lists);
+  CheckAsked(g_xattr.values);
   CheckClosed();
   const XattrRecord &record = g_xattr_record;
   if (record.made) {
@@ -166,6 +177,8 @@ void ProveReleased(const Case &c) {
 
   std::optional<Xattrs> set = ReadReleasedXattrs(ctx.get(), kXattrInode, fd);
 
+  CheckAsked(g_xattr.lists);
+  CheckAsked(g_xattr.values);
   Check(g_xattr_record.asked == 0, "recorded");
   if (c.dead || c.whole || c.whole_fails) {
     Check(!set.has_value() && g_xattr.calls == 0, "read-for-nothing");
@@ -207,6 +220,8 @@ void ProveList(const Case &c) {
   // The open, the switch and the one call.
   constexpr int kCalls = 3;
   Check(g_xattr.calls == kCalls, "one-call");
+  Check(g_xattr.lists.count == 1 && g_xattr.lists.sizes[0] == c.size,
+        "not-the-clients-room");
   const StoredXattr &now = g_xattr.xattrs[0];
   if (now.gone != 0 || SaidNone()) {
     Check(list->length == 0 && list->bytes.empty(), "list");

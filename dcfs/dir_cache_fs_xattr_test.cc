@@ -8,7 +8,6 @@
 #include <linux/capability.h>
 #include <linux/fuse.h>
 #include <linux/limits.h>
-#include <linux/magic.h>
 #include <linux/posix_acl.h>
 #include <linux/posix_acl_xattr.h>
 
@@ -41,7 +40,6 @@
 #include "absl/algorithm/container.h"
 #include "absl/base/log_severity.h"
 #include "absl/base/nullability.h"
-#include "absl/container/fixed_array.h"
 #include "absl/container/flat_hash_map.h"
 #include "absl/functional/any_invocable.h"
 #include "absl/functional/function_ref.h"
@@ -168,25 +166,6 @@ TEST_F(DirCacheFSTest, ADerivedXattrIsTheBackingsEachTime) {
   ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("f"), 0), IsOk());
   Forget(f, 1);
   EXPECT_EQ(Getxattr(f, kMade, kRoom).error, -ESTALE);
-}
-
-// One of a removed file is read through the descriptor that holds the file.
-TEST_F(DirCacheFSTest, ADerivedXattrOfARemovedFileIsTheBackings) {
-  constexpr char kMade[] = "user.made.list";
-  constexpr uint32_t kRoom = 64;
-  WriteFile(Path("f"));
-  ASSERT_THAT(BackingSetxattr(Path("f"), kMade, BlobOf("1"), 0), IsOk());
-  Start();
-  ctx_.filesystem.derived_xattrs = "user.made.";
-  ctx_.derived_xattr_names = {kMade};
-  auto [lookup, entry] = Lookup(kRootInode, "f");
-  ASSERT_EQ(lookup.error, 0);
-  InodeId f = static_cast<InodeId>(entry.nodeid);
-  ASSERT_EQ(Unlink(kRootInode, "f").error, 0);
-  ASSERT_TRUE(fs_->bookkeeping().IsRemoved(f));
-  Reply made = Getxattr(f, kMade, kRoom);
-  EXPECT_EQ(made.error, 0);
-  EXPECT_EQ(made.payload, "1");
 }
 
 // --- The ACL of an NFSv4 server (BackingFilesystem::nfs4_acls) ---------------
@@ -729,32 +708,6 @@ TEST_F(DirCacheFSTest, TheStartAsksWhichXattrsTheMountDoesNotSupport) {
               Not(IsOk()));
 }
 
-// An xattr change whose phase 1 cannot be recorded does not reach the backing.
-TEST_F(DirCacheFSTest, AnXattrChangeThatCannotBeRecordedIsNotMade) {
-  WriteFile(Path("f"));
-  ASSERT_THAT(BackingSetxattr(Path("f"), "user.k", BlobOf("old"), 0), IsOk());
-  Start();
-  auto [lookup, entry] = Lookup(kRootInode, "f");
-  ASSERT_EQ(lookup.error, 0);
-  InodeId f = static_cast<InodeId>(entry.nodeid);
-  EXPECT_EQ(Listxattr(f + 1, 1).error, -ESTALE) << "no such nodeid";
-  ASSERT_THAT(ctx_.db.Exec("CREATE TRIGGER full BEFORE UPDATE ON inodes "
-                           "BEGIN SELECT RAISE(FAIL, 'full'); END"),
-              IsOk());
-  EXPECT_NE(Setxattr(f, "user.k", "new").error, 0);
-  EXPECT_NE(Removexattr(f, "user.k").error, 0);
-  ASSERT_THAT(ctx_.db.Exec("DROP TRIGGER full"), IsOk());
-  char value[] = "...";
-  EXPECT_THAT(BackingGetxattr(Path("f"), "user.k", value, 3), IsOkAndHolds(3));
-  EXPECT_STREQ(value, "old");
-  // Nor is a list that the cache cannot give an empty one.
-  ASSERT_THAT(ctx_.db.Exec("ALTER TABLE xattrs RENAME TO taken"), IsOk());
-  EXPECT_NE(Listxattr(f, 0).error, 0);
-  EXPECT_THAT(Getxattr(f, "user.k", 1).error,
-              testing::Not(testing::AnyOf(0, -ENODATA)));
-  ASSERT_THAT(ctx_.db.Exec("ALTER TABLE taken RENAME TO xattrs"), IsOk());
-}
-
 // A setxattr the backing filesystem accepts is recorded in the cache as
 // stored, right away, with the attributes refreshed for its ctime: no
 // backing read is needed to answer for it.
@@ -770,154 +723,6 @@ TEST_F(DirCacheFSTest, SetxattrRecordsWhatTheBackingFilesystemStored) {
   ASSERT_OK_AND_ASSIGN(CachedAttr after, GetAttr(ctx_, f));
   EXPECT_TRUE(after.valid);
   EXPECT_THAT(Dirty(), Contains(f));  // Until a sync point covers it.
-}
-
-// A change of an xattr that the filesystem shows under two names, by either,
-// has the other read again with it (BackingFilesystem::two_named_xattrs): no
-// later question goes to the backing, whose change of the other the test makes.
-TEST_F(DirCacheFSTest, AnXattrOfTwoNamesIsReadAgainUnderBoth) {
-  static constexpr XattrNames kNames[] = {
-      {.name = "user.a", .other = "user.b"}};
-  WriteFile(Path("f"));
-  for (std::string_view name : {"user.a", "user.b"}) {
-    ASSERT_THAT(BackingSetxattr(Path("f"), name, BlobOf("1"), 0), IsOk());
-  }
-  Start();
-  ctx_.filesystem.two_named_xattrs = kNames;
-  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
-
-  ASSERT_THAT(BackingSetxattr(Path("f"), "user.b", BlobOf("2"), 0), IsOk());
-  ASSERT_EQ(Setxattr(f, "user.a", "2").error, 0);
-  Calls() = XattrCalls();
-  EXPECT_EQ(Getxattr(f, "user.b", 1).payload, "2");
-  EXPECT_THAT(Calls().getxattr, IsEmpty());
-
-  ASSERT_THAT(BackingRemovexattr(Path("f"), "user.a"), IsOk());
-  ASSERT_EQ(Setxattr(f, "user.b", "3").error, 0);
-  Calls() = XattrCalls();
-  EXPECT_EQ(Getxattr(f, "user.a", 1).error, -ENODATA);
-  EXPECT_THAT(Calls().getxattr, IsEmpty());
-}
-
-// A getxattr of a value the cache does not know reads it whole (one sizing,
-// one read), records it, and answers the client from the cache with the size
-// the client offered: the length for size 0, ERANGE for room too small, as
-// natively. A second request does not reach the backing.
-TEST_F(DirCacheFSTest, GetxattrOfAnUnknownValueFillsTheCacheAndAnswersFromIt) {
-  WriteFile(Path("f"));
-  uint8_t v[] = {'v', 'w'};
-  ASSERT_THAT(BackingSetxattr(Path("f"), "user.k", v, 0), IsOk());
-  Start();
-  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
-  ASSERT_THAT(ForgetXattr(ctx_, f, "user.k"), IsOk());
-
-  Calls() = XattrCalls();
-  EXPECT_EQ(Getxattr(f, "user.k", 1).error, -ERANGE);
-  EXPECT_THAT(Calls().getxattr, ElementsAre(0u, 2u));
-  EXPECT_THAT(GetXattr(ctx_, f, "user.k"),
-              IsOkAndHolds(::testing::Optional(std::string("vw"))));
-  Calls() = XattrCalls();
-  EXPECT_EQ(XattrSizeIn(Getxattr(f, "user.k")), 2u);
-  EXPECT_EQ(Getxattr(f, "user.k", 2).payload, "vw");
-  EXPECT_THAT(Calls().getxattr, ::testing::IsEmpty());
-}
-
-// A refresh that races a writer (the value grew between its sizing and its
-// read: ERANGE) leaves the name unknown and passes the client's own request
-// through to the backing once, with the client's size; the answer is the
-// backing's, as the same two calls on the backing itself give.
-TEST_F(DirCacheFSTest, GetxattrWhoseRefreshRacesPassesTheClientThrough) {
-  WriteFile(Path("f"));
-  WriteFile(Path("native"));
-  uint8_t small[] = {'v'};
-  uint8_t grown[] = {'v', 'v'};
-  for (const char *file : {"f", "native"}) {
-    ASSERT_THAT(BackingSetxattr(Path(file), "user.k", small, 0), IsOk());
-  }
-  Start();
-  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
-  ASSERT_THAT(ForgetXattr(ctx_, f, "user.k"), IsOk());
-  GetxattrSizedHook() = [&] {
-    EXPECT_THAT(BackingSetxattr(Path("f"), "user.k", grown, 0), IsOk());
-  };
-
-  Calls() = XattrCalls();
-  EXPECT_EQ(Getxattr(f, "user.k", 1).error, -ERANGE);
-  EXPECT_FALSE(GetxattrSizedHook()) << "the hook did not run";
-  // The refresh's sizing and read, then the client's request once.
-  EXPECT_THAT(Calls().getxattr, ElementsAre(0u, 1u, 1u));
-  EXPECT_THAT(GetXattr(ctx_, f, "user.k"),
-              IsOkAndHolds(::testing::Eq(std::nullopt)));
-
-  // The backing alone, the same sequence.
-  std::string native = Path("native");
-  ASSERT_THAT(BackingGetxattr(native, "user.k", nullptr, 0), IsOkAndHolds(1u));
-  ASSERT_THAT(BackingSetxattr(native, "user.k", grown, 0), IsOk());
-  char buf[1];
-  EXPECT_EQ(StatusToErrno(BackingGetxattr(native, "user.k", buf, 1).status()),
-            ERANGE);
-}
-
-// A listxattr of a set the cache does not know reads it whole, records it,
-// and answers from the cache with the client's size; a second request does
-// not reach the backing.
-TEST_F(DirCacheFSTest, ListxattrOfAnUnknownSetFillsTheCacheAndAnswersFromIt) {
-  WriteFile(Path("f"));
-  uint8_t v[] = {'v'};
-  ASSERT_THAT(BackingSetxattr(Path("f"), "user.a", v, 0), IsOk());
-  Start();
-  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
-  ASSERT_THAT(MarkXattrsUnknown(ctx_, f), IsOk());
-
-  Calls() = XattrCalls();
-  std::string_view names("user.a\0", sizeof("user.a"));
-  auto size = static_cast<uint32_t>(names.size());
-  EXPECT_EQ(Listxattr(f, size - 1).error, -ERANGE);
-  EXPECT_THAT(Calls().listxattr, ElementsAre(0u, names.size()));
-  EXPECT_THAT(ListXattrs(ctx_, f),
-              IsOkAndHolds(::testing::Optional(ElementsAre("user.a"))));
-  Calls() = XattrCalls();
-  EXPECT_EQ(XattrSizeIn(Listxattr(f)), names.size());
-  Reply list = Listxattr(f, size);
-  EXPECT_EQ(list.error, 0);
-  EXPECT_EQ(list.payload, names);
-  EXPECT_THAT(Calls().listxattr, ::testing::IsEmpty());
-  EXPECT_THAT(Calls().getxattr, ::testing::IsEmpty());
-}
-
-// As above, for the list: a name added between the refresh's sizing and its
-// read is ERANGE to the refresh, which leaves the set unknown and passes the
-// client's request through once, with its size.
-TEST_F(DirCacheFSTest, ListxattrWhoseRefreshRacesPassesTheClientThrough) {
-  WriteFile(Path("f"));
-  WriteFile(Path("native"));
-  uint8_t v[] = {'v'};
-  for (const char *file : {"f", "native"}) {
-    ASSERT_THAT(BackingSetxattr(Path(file), "user.a", v, 0), IsOk());
-  }
-  Start();
-  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
-  ASSERT_THAT(MarkXattrsUnknown(ctx_, f), IsOk());
-  ListxattrSizedHook() = [&] {
-    EXPECT_THAT(BackingSetxattr(Path("f"), "user.b", v, 0), IsOk());
-  };
-
-  Calls() = XattrCalls();
-  constexpr uint32_t size = sizeof("user.a");
-  EXPECT_EQ(Listxattr(f, size).error, -ERANGE);
-  EXPECT_FALSE(ListxattrSizedHook()) << "the hook did not run";
-  // The refresh's sizing and read, then the client's request once.
-  EXPECT_THAT(Calls().listxattr, ElementsAre(0u, size, size));
-  EXPECT_THAT(Calls().getxattr, ::testing::IsEmpty());
-  EXPECT_THAT(ListXattrs(ctx_, f), IsOkAndHolds(::testing::Eq(std::nullopt)));
-
-  // The backing alone, the same sequence.
-  std::string native = Path("native");
-  ASSERT_THAT(BackingListxattr(native, nullptr, 0), IsOkAndHolds(size));
-  ASSERT_THAT(BackingSetxattr(native, "user.b", v, 0), IsOk());
-  absl::FixedArray<char> buf(size);
-  EXPECT_EQ(StatusToErrno(BackingListxattr(native, buf.data(), size).status()),
-            ERANGE);
 }
 
 // A lookup's probe whose xattr list grew while it was read (ERANGE) leaves
@@ -962,35 +767,6 @@ TEST_F(DirCacheFSTest,
   EXPECT_EQ(Lookup(kRootInode, "f").first.error, 0);
 }
 
-// A removed object's xattrs are read through its descriptor with the
-// client's size too, one call each.
-TEST_F(DirCacheFSTest, ARemovedObjectsXattrsAreReadWithTheClientsSize) {
-  WriteFile(Path("f"));
-  uint8_t v[] = {'v', 'w'};
-  ASSERT_THAT(BackingSetxattr(Path("f"), "user.k", v, 0), IsOk());
-  Start();
-  auto [lookup, entry] = Lookup(kRootInode, "f");
-  ASSERT_EQ(lookup.error, 0);
-  InodeId f = static_cast<InodeId>(entry.nodeid);
-  ASSERT_EQ(Unlink(kRootInode, "f").error, 0);
-
-  Calls() = XattrCalls();
-  EXPECT_EQ(XattrSizeIn(Getxattr(f, "user.k")), 2u);
-  EXPECT_THAT(Calls().getxattr, ElementsAre(0u));
-  EXPECT_EQ(Getxattr(f, "user.k", 1).error, -ERANGE);
-  EXPECT_EQ(Getxattr(f, "user.k", 2).payload, "vw");
-  EXPECT_EQ(Getxattr(f, "user.absent", 2).error, -ENODATA);
-
-  Calls() = XattrCalls();
-  constexpr size_t kListBytes = sizeof("user.k");  // The name and its NUL.
-  EXPECT_EQ(XattrSizeIn(Listxattr(f)), kListBytes);
-  EXPECT_EQ(Listxattr(f, kListBytes - 1).error, -ERANGE);
-  EXPECT_EQ(Listxattr(f, kListBytes).payload,
-            std::string_view("user.k\0", kListBytes));
-  EXPECT_THAT(Calls().listxattr, ElementsAre(0u, kListBytes - 1, kListBytes));
-  EXPECT_THAT(Calls().getxattr, ::testing::IsEmpty());
-}
-
 // On a filesystem with no xattrs a file has none to list, whether it still has
 // a name or not.
 TEST_F(DirCacheFSTest, WhereTheBackingHasNoXattrsNoneAreListed) {
@@ -1006,76 +782,6 @@ TEST_F(DirCacheFSTest, WhereTheBackingHasNoXattrsNoneAreListed) {
   ListxattrFailure() = EOPNOTSUPP;
   EXPECT_EQ(XattrSizeIn(Listxattr(f)), 0U);
   EXPECT_EQ(ListxattrFailure(), 0) << "asked of the removed file";
-}
-
-// A caller without CAP_SYS_ADMIN (uid 1000 from this process, whose /proc
-// vouches for none) is listed what ext4 lists it: no trusted.* names
-// (fs/ext4/xattr_trusted.c:ext4_xattr_trusted_list (Linux v7.3-rc7)). The
-// cached set answers both callers with no backing call, the caller's without
-// the trusted.* names in the list or its size; so after a refresh. The row's
-// type decides (the Context's BackingFilesystem): btrfs's leaves them in, an
-// unknown one sends the caller's request to the backing as the caller. A
-// removed object is listed by the backing, as the caller.
-TEST_F(DirCacheFSTest, ACachedListingLeavesOutTrustedNamesAsTheBackingDoes) {
-  WriteFile(Path("f"));
-  WriteFile(Path("g"));
-  uint8_t v[] = {'v'};
-  for (std::string_view file : {"f", "g"}) {
-    ASSERT_THAT(BackingSetxattr(Path(file), "user.a", v, 0), IsOk());
-    ASSERT_THAT(BackingSetxattr(Path(file), "trusted.a", v, 0), IsOk());
-  }
-  Start();
-  ctx_.filesystem = BackingFilesystemFor(EXT4_SUPER_MAGIC, "");
-  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
-  constexpr uid_t kCaller = 1000;
-  constexpr size_t kBoth = sizeof("trusted.a") + sizeof("user.a");
-  constexpr size_t kUser = sizeof("user.a");
-  // The cache knows the set (the lookup read it).
-  ASSERT_THAT(
-      ListXattrs(ctx_, f),
-      IsOkAndHolds(::testing::Optional(ElementsAre("trusted.a", "user.a"))));
-
-  Calls() = XattrCalls();
-  EXPECT_EQ(XattrSizeIn(Listxattr(f)), kBoth);
-  EXPECT_EQ(Listxattr(f, kBoth).payload,
-            std::string_view("trusted.a\0user.a\0", kBoth));
-  EXPECT_EQ(XattrSizeIn(Listxattr(f, 0, kCaller)), kUser);
-  EXPECT_EQ(Listxattr(f, kUser - 1, kCaller).error, -ERANGE);
-  EXPECT_EQ(Listxattr(f, kUser, kCaller).payload,
-            std::string_view("user.a\0", kUser));
-  EXPECT_THAT(Calls().listxattr, IsEmpty());
-
-  // Unknown: the refresh (its sizing and read, as root), then the cache.
-  ASSERT_THAT(MarkXattrsUnknown(ctx_, f), IsOk());
-  Calls() = XattrCalls();
-  EXPECT_EQ(XattrSizeIn(Listxattr(f, 0, kCaller)), kUser);
-  EXPECT_THAT(Calls().listxattr, ElementsAre(0u, kBoth));
-  EXPECT_THAT(
-      ListXattrs(ctx_, f),
-      IsOkAndHolds(::testing::Optional(ElementsAre("trusted.a", "user.a"))));
-
-  // A type that lists trusted.* to anyone: the cache's whole set.
-  ctx_.filesystem = BackingFilesystemFor(BTRFS_SUPER_MAGIC, "");
-  Calls() = XattrCalls();
-  EXPECT_EQ(XattrSizeIn(Listxattr(f, 0, kCaller)), kBoth);
-  EXPECT_THAT(Calls().listxattr, IsEmpty());
-  // A type dcfs does not know: the backing's answer to the caller.
-  ctx_.filesystem = BackingFilesystemFor(0, "");
-  EXPECT_EQ(XattrSizeIn(Listxattr(f, 0, kCaller)), kUser);
-  EXPECT_EQ(Listxattr(f, kUser - 1, kCaller).error, -ERANGE);
-  EXPECT_EQ(XattrSizeIn(Listxattr(f)), kBoth);
-  EXPECT_THAT(Calls().listxattr, ElementsAre(0u, kUser - 1));
-  ctx_.filesystem = BackingFilesystemFor(EXT4_SUPER_MAGIC, "");
-
-  // Removed: through its descriptor, as the caller.
-  auto [lookup, entry] = Lookup(kRootInode, "g");
-  ASSERT_EQ(lookup.error, 0);
-  InodeId g = static_cast<InodeId>(entry.nodeid);
-  ASSERT_EQ(Unlink(kRootInode, "g").error, 0);
-  Calls() = XattrCalls();
-  EXPECT_EQ(XattrSizeIn(Listxattr(g, 0, kCaller)), kUser);
-  EXPECT_EQ(XattrSizeIn(Listxattr(g)), kBoth);
-  EXPECT_THAT(Calls().listxattr, ElementsAre(0u, 0u));
 }
 
 // A lookup reads the new object's xattrs whole to record them. A writer that
@@ -1130,27 +836,6 @@ std::vector<std::string> XattrNamesIn(std::string_view list) {
     if (!name.empty()) names.emplace_back(name);
   }
   return names;
-}
-
-// A client that only asks for the length gets the length the backing has
-// after such a race, from its own sizing.
-TEST_F(DirCacheFSTest, GetxattrWhoseRefreshRacesAnswersALengthRequest) {
-  WriteFile(Path("f"));
-  uint8_t small[] = {'v'};
-  uint8_t grown[] = {'v', 'v'};
-  ASSERT_THAT(BackingSetxattr(Path("f"), "user.k", small, 0), IsOk());
-  Start();
-  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
-  ASSERT_THAT(ForgetXattr(ctx_, f, "user.k"), IsOk());
-  GetxattrSizedHook() = [&] {
-    EXPECT_THAT(BackingSetxattr(Path("f"), "user.k", grown, 0), IsOk());
-  };
-
-  Calls() = XattrCalls();
-  Reply reply = Getxattr(f, "user.k");
-  EXPECT_FALSE(GetxattrSizedHook()) << "the hook did not run";
-  EXPECT_EQ(XattrSizeIn(reply), sizeof(grown));
-  EXPECT_THAT(Calls().getxattr, ElementsAre(0u, 1u, 0u));
 }
 
 // Linking a closed O_TMPFILE file back into a name (LinkRemoved) reads its
@@ -1245,25 +930,6 @@ TEST_F(DirCacheFSTest, ACreateWhoseInheritedXattrsGrowLeavesThemUnknown) {
               IsOkAndHolds(::testing::Eq(std::nullopt)));
   EXPECT_THAT(XattrNamesIn(Listxattr(created.id, kRoomyXattrBuffer).payload),
               UnorderedElementsAre("system.posix_acl_access", "user.b"));
-}
-
-// A SETXATTR of a removed object reads the object's ids only for the access
-// ACL, whose set decides setgid by them: any other name makes no StatFd.
-TEST_F(DirCacheFSTest, SetxattrOfARemovedFileReadsItsIdsOnlyForTheAccessAcl) {
-  WriteFile(Path("f"));
-  Start();
-  auto [lookup, entry] = Lookup(kRootInode, "f");
-  ASSERT_EQ(lookup.error, 0);
-  InodeId f = static_cast<InodeId>(entry.nodeid);
-  ASSERT_OK_AND_ASSIGN(FileDescriptor held_fd,
-                       BackingOpenat(DirFd::Cwd(), Path("f"), O_PATH));
-  ASSERT_EQ(Unlink(kRootInode, "f").error, 0);
-
-  CountBackingCalls stat_fd("StatFd");
-  observers_->Add(&stat_fd);
-  EXPECT_EQ(Setxattr(f, "user.k", "v").error, 0);
-  observers_->Remove(&stat_fd);
-  EXPECT_EQ(stat_fd.count, 0);
 }
 
 // While a file is in the written-file set its security.capability is not

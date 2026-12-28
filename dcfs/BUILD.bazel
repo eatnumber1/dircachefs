@@ -3055,7 +3055,7 @@ DIR_CACHE_FS_OWN_TARGETS = [
 # the wrapper: add a test that fires it to this list, which takes it out of
 # dir_cache_fs_test by itself. 746 tests (2026-12-23): 15 here, 731 there.
 DIR_CACHE_FS_WRAPPER_COVER = [
-    "DirCacheFSTest.GetxattrWhoseRefreshRacesAnswersALengthRequest",
+    "DirCacheFSTest.ALookupWhoseValueGrowsWhileItIsReadLeavesXattrsUnknown",
     "DirCacheFSTest.MknodSymlinkSetxattrAndStatfsCarryTheirArguments",
     "DirCacheFSTest.AShutdownWithoutProcessVmReadvIsEnotty",
     "DirCacheFSTest.ASetattrThatFailsAfterAChangeDropsTheFile",

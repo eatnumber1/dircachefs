@@ -434,6 +434,7 @@ absl::Status RemoveXattrFd(const Credentials &caller, const FileDescriptor &fd,
   return Changes();
 }
 absl::StatusOr<struct statx> StatFd(Context &, const FileDescriptor &fd) {
+  g_request.ids_read = true;
   Check(g_request.removed && NumberOf(fd) == kRequestRemovedFd, "descriptor");
   if (Fails(Step::kStatRemoved)) return TheError();
   struct statx stx = {};

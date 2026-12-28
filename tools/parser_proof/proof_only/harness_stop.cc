@@ -18,6 +18,8 @@
 //   ended and after dcfs has closed the descriptors that the opens shared, so
 //   that the answer is about programs alone; of such a file it is always asked,
 //   unless the reopen of the descriptor or the open that asks failed;
+// - a file that is kept for a dead connection, or where an answer may wait for
+//   a server, is let be: nothing is reopened, heard of it or closed;
 // - if no program can have the file open, its opens are ended, unless the last
 //   record or the hold's row was refused: it has no entry, no handle and no
 //   place in Context::open_files, and what the opens had is closed;
@@ -34,6 +36,10 @@
 //   also one that failed until the last program closed it;
 // - a written file whose opens are ended has a descriptor for the steps after,
 //   unless the reopen for it failed or there is no room;
+// - a file whose opens are ended has no open file of dcfs's left at the steps
+//   after, one of which reads it: that end may give back blocks (xfs);
+// - that the kernel could not be asked is said, once, and that a program has
+//   the file open is not;
 // - at the end dcfs has open the descriptors of the opens that stay, and
 //   nothing else; no written file and no lookup is left.
 //
@@ -42,12 +48,14 @@
 // is an open file of the backing file if it was registered is the kernel's
 // (test/qemu/guest/kernel_facts_lease_test.cc).
 //
-// Not covered: other files' opens in the same tables; the end of the holds of
-// files that are written and not open (EndHoldsNothingCanStoreTo), the refused
-// deletes and the records of removed objects (ForgetEveryRecord), which are
-// stubs here; a written file that lost a name (WrittenFiles::LostAName) or has
-// a descriptor since an earlier close; another id than this one, whose hash
-// crux would have to follow; that each stub is what its function does.
+// Not covered: other files' opens in the same tables, whose end a file that
+// stays does not prevent (StopEndsHoldsTest.AnOpenWithNoRoomToAskStaysHeld);
+// the end of the holds of files that are written and not open
+// (EndHoldsNothingCanStoreTo), the refused deletes and the records of removed
+// objects (ForgetEveryRecord), which are stubs here; a written file that lost a
+// name (WrittenFiles::LostAName) or has a descriptor since an earlier close;
+// another id than this one, whose hash crux would have to follow; that each
+// stub is what its function does.
 
 #include <cstddef>
 #include <cstdint>
@@ -82,6 +90,8 @@ struct Stop {
   // may be asked.
   bool may_end = false;
   bool may_ask = false;
+  // The descriptors that are no O_PATH ones, a bit for each.
+  uint32_t open_fds = 0;
 };
 Stop g_found;
 
@@ -125,6 +135,8 @@ void AnyStop(World &world) {
   // (It begins true: Context.)
   world.ctx().dirty.any = false;
   g_open.failed = g_open.reopen_failed = false;
+  g_open.reopens = 0;
+  g_found.open_fds = g_open.kernel.fds & ~g_open.kernel.path_only;
 }
 
 void CheckEnded(DirCacheFS &fs) {
@@ -133,6 +145,7 @@ void CheckEnded(DirCacheFS &fs) {
         "open-files-left");
   bool writes = g_found.before.writable_refs > 0;
   Check(g_stop.records == (writes ? 0 : 1), "records");
+  Check(g_stop.found.open_fds == 0, "open-at-its-last-read");
   if (!g_found.before.written) return;
   Check(g_stop.found.hold_row || !g_found.before.held, "written-hold-lost");
   Check(g_stop.found.written_holds || g_open.reopen_failed ||
@@ -173,6 +186,11 @@ void CheckTheOpens(DirCacheFS &fs) {
   Check(!g_stop.asked || g_found.may_ask, "asked-though-no-answer-counts");
   Check(g_stop.asked || !g_found.may_ask || g_stop.found.ask_failed,
         "not-asked");
+  Check(g_stop.warned == (g_stop.lease_failed || g_stop.reader_failed ? 1 : 0),
+        "said");
+  Check(g_found.may_end || (g_stop.found.reopens == 0 && g_stop.heard == 0 &&
+                            g_stop.found.open_fds == g_found.open_fds),
+        "touched-though-it-may-wait");
   bool writes = g_found.before.writable_refs > 0;
   Check(g_stop.found.writes_ended == (writes ? 1 : 0), "writes-end-late");
   Check(g_stop.found.written == g_found.before.written, "written");
