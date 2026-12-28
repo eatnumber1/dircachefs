@@ -10,7 +10,6 @@
 //dcfs:clone_source_test_bin
 //dcfs:device_id
 //dcfs:disk_counters
-//dcfs:disk_counters_test
 //dcfs:file_handle
 //dcfs:sync_point
 //dcfs:unmapped_mount
