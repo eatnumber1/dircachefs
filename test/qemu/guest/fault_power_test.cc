@@ -36,6 +36,7 @@
 #include "bedrock/syscalls.h"
 #include "bedrock/syscalls_process.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/case_name.h"
 #include "bedrock/testonly/files.h"
 #include "bedrock/testonly/process.h"
 #include "gmock/gmock.h"
@@ -435,19 +436,28 @@ class FaultPowerListingTest : public FaultPowerTest {
   }
 };
 
-TEST_F(FaultPowerListingTest, ASyncPointOfAChangeKeepsTheListingsBeforeIt) {
+class FaultPowerSyncPointTest
+    : public FaultPowerListingTest,
+      public testing::WithParamInterface<bedrock::NamedInput<bool>> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(FaultPowerSyncPointTest, KeepsTheListingsBeforeIt) {
   if (!after_the_cut_) {
-    ASSERT_NO_FATAL_FAILURE(CutAfterASyncPointBetweenListings(/*dirty=*/true));
+    ASSERT_NO_FATAL_FAILURE(
+        CutAfterASyncPointBetweenListings(/*dirty=*/GetParam().input));
   }
   ExpectTheOlderListingAlone();
 }
 
-TEST_F(FaultPowerListingTest, ASyncPointOfNoChangeKeepsTheListingsBeforeIt) {
-  if (!after_the_cut_) {
-    ASSERT_NO_FATAL_FAILURE(CutAfterASyncPointBetweenListings(/*dirty=*/false));
-  }
-  ExpectTheOlderListingAlone();
-}
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, FaultPowerSyncPointTest,
+    testing::Values(
+        bedrock::NamedInput<bool>{"ASyncPointOfAChangeKeepsTheListingsBeforeIt",
+                                  true},
+        bedrock::NamedInput<bool>{
+            "ASyncPointOfNoChangeKeepsTheListingsBeforeIt", false}),
+    bedrock::CaseName());
 
 // What the comparison does not see, every test above passes for the wrong
 // reason: here only the backing filesystem has each change.
@@ -480,7 +490,9 @@ TEST_F(FaultPowerTest, TheComparisonSeesAChangeBehindDcfs) {
 int main(int argc, char *absl_nonnull *absl_nonnull argv) {
   ::testing::InitGoogleTest(&argc, argv);
   if (dcfs::CutIsReal()) {
-    GTEST_FLAG_SET(filter, absl::StrCat("*.", dcfs::TheRealCut().test));
+    // The name of a test, or of a case of a TEST_P.
+    std::string_view test = dcfs::TheRealCut().test;
+    GTEST_FLAG_SET(filter, absl::StrCat("*.", test, ":*/", test));
   }
   return RUN_ALL_TESTS();
 }

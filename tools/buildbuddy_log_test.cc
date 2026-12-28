@@ -20,6 +20,7 @@
 #include "absl/strings/str_cat.h"
 #include "bedrock/syscalls.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/case_name.h"
 #include "bedrock/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -73,11 +74,30 @@ TEST(ParseApiKeyTest, ACommentIsNotAnOption) {
       StatusIs(absl::StatusCode::kNotFound));
 }
 
-TEST(ParseApiKeyTest, OtherHeadersAreNotTheKey) {
-  EXPECT_THAT(ParseApiKey("build --remote_header=x-other=1\n"
-                          "build --remote_cache=grpcs://x\n"),
+class ParseApiKeyMissingTest
+    : public testing::TestWithParam<bedrock::NamedInput<std::string_view>> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(ParseApiKeyMissingTest, IsNotFound) {
+  EXPECT_THAT(ParseApiKey(GetParam().input),
               StatusIs(absl::StatusCode::kNotFound));
 }
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, ParseApiKeyMissingTest,
+    testing::Values(
+        bedrock::NamedInput<std::string_view>{
+            "OtherHeadersAreNotTheKey",
+            "build --remote_header=x-other=1\n"
+            "build --remote_cache=grpcs://x\n"},
+        bedrock::NamedInput<std::string_view>{
+            "AHeaderOptionWithNoWordAfterItSetsNothing",
+            "build --remote_header\n"},
+        bedrock::NamedInput<std::string_view>{
+            "AnEmptyKeyIsNoKey",
+            "build --remote_header=x-buildbuddy-api-key=\n"}),
+    bedrock::CaseName());
 
 TEST(ParseApiKeyTest, TheLastKeyWins) {
   EXPECT_THAT(ParseApiKey("--remote_header=x-buildbuddy-api-key=old\n"
@@ -245,16 +265,6 @@ constexpr std::string_view kShards = R"({"action": [
    "file": [{"name": "test.log", "uri": "u2"}]},
   {"shard": "2", "run": "1", "attempt": "2",
    "file": [{"name": "test.log", "uri": "u2b"}]}]})";
-
-TEST(ParseApiKeyTest, AHeaderOptionWithNoWordAfterItSetsNothing) {
-  EXPECT_THAT(ParseApiKey("build --remote_header\n"),
-              StatusIs(absl::StatusCode::kNotFound));
-}
-
-TEST(ParseApiKeyTest, AnEmptyKeyIsNoKey) {
-  EXPECT_THAT(ParseApiKey("build --remote_header=x-buildbuddy-api-key=\n"),
-              StatusIs(absl::StatusCode::kNotFound));
-}
 
 TEST(CurlConfigTest, EscapesWhatCurlsConfigQuotes) {
   ASSERT_OK_AND_ASSIGN(std::string config,

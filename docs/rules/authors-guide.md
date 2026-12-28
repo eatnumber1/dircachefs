@@ -753,8 +753,6 @@ rules that have one are in
   load-agnostic](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/deciding-measures.md)
 - [A ported test takes a behavior
   sentence](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/ported-test-names.md)
-- [Test each behaviour one
-  way](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/test-each-behaviour-one-way.md)
 - [Power failure is a machine
   kill](/docs/rules/style/power-failure-is-machine-kill.md)
 - [A test says what it needs, not where it

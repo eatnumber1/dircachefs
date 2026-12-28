@@ -7,6 +7,7 @@
 
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_replace.h"
+#include "bedrock/testonly/case_name.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "tools/mutation/mutant_record.h"
@@ -70,14 +71,29 @@ TEST(JudgeTlaTest, AllPassingSurvives) {
   EXPECT_EQ(JudgeTla({.exit_code = 0}).status, MutantStatus::kSurvived);
 }
 
-TEST(JudgeTlaTest, AViolationWhereNoneIsExpectedKills) {
-  EXPECT_EQ(
-      JudgeTla(FailedModel("small_test",
-                           "Error: Invariant TriState is violated.\n"
-                           "tlc_test: TLC exited with status 12\n"
-                           "tlc_test: FAIL: expected TLC to find no error")),
-      Killed("//formal:small_test"));
+class JudgeTlaFailureTest
+    : public testing::TestWithParam<bedrock::NamedInput<std::string_view>> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(JudgeTlaFailureTest, Kills) {
+  EXPECT_EQ(JudgeTla(FailedModel("small_test", GetParam().input)),
+            Killed("//formal:small_test"));
 }
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, JudgeTlaFailureTest,
+    testing::Values(
+        bedrock::NamedInput<std::string_view>{
+            "AViolationWhereNoneIsExpectedKills",
+            "Error: Invariant TriState is violated.\n"
+            "tlc_test: TLC exited with status 12\n"
+            "tlc_test: FAIL: expected TLC to find no error"},
+        bedrock::NamedInput<std::string_view>{
+            "ADeadlockKills",
+            "Error: Deadlock reached.\n"
+            "tlc_test: TLC exited with status 11"}),
+    bedrock::CaseName());
 
 TEST(JudgeTlaTest, AKnownBugThatNoLongerFailsKills) {
   EXPECT_EQ(
@@ -95,13 +111,6 @@ TEST(TlcFailureTest, NamesTheStatusIfNoLineTellsWhy) {
   // The time was over in no action that is named.
   EXPECT_THAT(TlcFailure("tlc_run: TLC did not end by itself within 9 s"),
               IsEmpty());
-}
-
-TEST(JudgeTlaTest, ADeadlockKills) {
-  EXPECT_EQ(JudgeTla(FailedModel("small_test",
-                                 "Error: Deadlock reached.\n"
-                                 "tlc_test: TLC exited with status 11")),
-            Killed("//formal:small_test"));
 }
 
 TEST(JudgeTlaTest, AStatusOfAnErrorIsInvalid) {

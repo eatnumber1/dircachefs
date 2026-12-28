@@ -47,6 +47,7 @@
 #include "bedrock/syscalls.h"
 #include "bedrock/syscalls_process.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/case_name.h"
 #include "bedrock/testonly/dm_device.h"
 #include "bedrock/testonly/files.h"
 #include "bedrock/testonly/process.h"
@@ -898,11 +899,23 @@ class SecondCutTest : public PowerCutPairsTest {
   }
 };
 
-TEST_F(SecondCutTest, OfARecoveryWithTheSourceAhead) {
-  CutTwice(Ahead::kSource);
+class SecondCutAheadTest
+    : public SecondCutTest,
+      public testing::WithParamInterface<bedrock::NamedInput<Ahead>> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(SecondCutAheadTest, ARecoveryLosesNothing) {
+  CutTwice(GetParam().input);
 }
 
-TEST_F(SecondCutTest, OfARecoveryWithTheCacheAhead) { CutTwice(Ahead::kCache); }
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, SecondCutAheadTest,
+    testing::Values(bedrock::NamedInput<Ahead>{"OfARecoveryWithTheSourceAhead",
+                                               Ahead::kSource},
+                    bedrock::NamedInput<Ahead>{"OfARecoveryWithTheCacheAhead",
+                                               Ahead::kCache}),
+    bedrock::CaseName());
 
 absl::Status Fsync(std::string_view path) {
   ASSIGN_OR_RETURN(FileDescriptor fd,

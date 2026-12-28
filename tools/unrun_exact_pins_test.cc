@@ -21,6 +21,7 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
+#include "bedrock/testonly/case_name.h"
 #include "bedrock/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -356,20 +357,31 @@ std::string Workflow(std::string_view jobs) {
 
 Suites Daily() { return {{"//t:daily", {"//t:a_test"}}}; }
 
-TEST(UnrunExactPinsTest, ATestOfASuiteAScheduledJobRunsIsRun) {
-  absl::btree_map<std::string, GuestRule> rules = {{"//t:a_test", Pinned()}};
-  EXPECT_THAT(
-      Check(rules, {}, Workflow(Job("nightly", kNightly, "go -- //t:daily")),
-            NoSource, Daily()),
-      IsEmpty());
-}
+struct RunningJob {
+  std::string_view name;
+  std::string_view job;
+  std::string_view condition;
+};
 
-TEST(UnrunExactPinsTest, AJobOfEveryPushRunsASuiteToo) {
+class UnrunExactPinsSuiteTest : public testing::TestWithParam<RunningJob> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(UnrunExactPinsSuiteTest, ItsTestIsRun) {
   absl::btree_map<std::string, GuestRule> rules = {{"//t:a_test", Pinned()}};
-  EXPECT_THAT(Check(rules, {}, Workflow(Job("full", "", "go -- //t:daily")),
+  EXPECT_THAT(Check(rules, {},
+                    Workflow(Job(GetParam().job, GetParam().condition,
+                                 "go -- //t:daily")),
                     NoSource, Daily()),
               IsEmpty());
 }
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, UnrunExactPinsSuiteTest,
+    testing::Values(RunningJob{"ATestOfASuiteAScheduledJobRunsIsRun", "nightly",
+                               kNightly},
+                    RunningJob{"AJobOfEveryPushRunsASuiteToo", "full", ""}),
+    bedrock::CaseName());
 
 TEST(UnrunExactPinsTest, ATestTheSuiteLeavesOutIsNotRun) {
   // Another package's test, a postsubmit one the suite does not hold, or a

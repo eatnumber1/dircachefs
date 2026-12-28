@@ -109,6 +109,7 @@
 #include "bedrock/syscalls.h"
 #include "bedrock/syscalls_process.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/case_name.h"
 #include "bedrock/testonly/dm_device.h"
 #include "bedrock/testonly/files.h"
 #include "bedrock/testonly/process.h"
@@ -244,23 +245,27 @@ absl::StatusOr<WriteAndControlEvents> EventsOfAWriteAndOfAControl(
   return events;
 }
 
-TEST(SysctlInotifyTest, ASysctlWriteRaisesModifyOnDirtyExpireCentisecs) {
-  EXPECT_THAT(
-      EventsOfASysctlWrite("/proc/sys/vm/dirty_expire_centisecs", IN_MODIFY),
-      IsOkAndHolds(ElementsAre("modify")));
+class SysctlWriteInotifyTest
+    : public testing::TestWithParam<bedrock::NamedInput<std::string>> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(SysctlWriteInotifyTest, ASysctlWriteRaisesModify) {
+  EXPECT_THAT(EventsOfASysctlWrite(GetParam().input, IN_MODIFY),
+              IsOkAndHolds(ElementsAre("modify")));
 }
 
-TEST(SysctlInotifyTest, ASysctlWriteRaisesModifyOnDirtyWritebackCentisecs) {
-  EXPECT_THAT(
-      EventsOfASysctlWrite("/proc/sys/vm/dirty_writeback_centisecs", IN_MODIFY),
-      IsOkAndHolds(ElementsAre("modify")));
-}
-
-TEST(SysctlInotifyTest, ASysctlWriteRaisesModifyOnDirtytimeExpireSeconds) {
-  EXPECT_THAT(
-      EventsOfASysctlWrite("/proc/sys/vm/dirtytime_expire_seconds", IN_MODIFY),
-      IsOkAndHolds(ElementsAre("modify")));
-}
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, SysctlWriteInotifyTest,
+    testing::Values(
+        bedrock::NamedInput<std::string>{"DirtyExpireCentisecs",
+                                         "/proc/sys/vm/dirty_expire_centisecs"},
+        bedrock::NamedInput<std::string>{
+            "DirtyWritebackCentisecs",
+            "/proc/sys/vm/dirty_writeback_centisecs"},
+        bedrock::NamedInput<std::string>{
+            "DirtytimeExpireSeconds", "/proc/sys/vm/dirtytime_expire_seconds"}),
+    bedrock::CaseName());
 
 // The watch is on an inode; a dentry of /proc/sys the kernel drops and looks
 // up again gets a new one (fs/proc/proc_sysctl.c:proc_sys_lookup,

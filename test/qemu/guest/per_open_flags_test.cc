@@ -55,6 +55,7 @@
 #include "bedrock/syscalls.h"
 #include "bedrock/syscalls_process.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/case_name.h"
 #include "bedrock/testonly/files.h"
 #include "bedrock/testonly/process.h"
 #include "bedrock/testonly/syscalls_extra.h"
@@ -825,13 +826,47 @@ class PerOpenFlagsTest : public ::testing::Test {
   }
 };
 
-TEST_F(PerOpenFlagsTest, ODirectReadsAndWritesBehaveLikeTheBackingPassthrough) {
-  ExpectDirectIoLikeTheBacking(IoPath::kPassthrough);
+class PerOpenFlagsPathTest
+    : public PerOpenFlagsTest,
+      public testing::WithParamInterface<bedrock::NamedInput<IoPath>> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(PerOpenFlagsPathTest, ODirectReadsAndWritesBehaveLikeTheBacking) {
+  ExpectDirectIoLikeTheBacking(GetParam().input);
 }
 
-TEST_F(PerOpenFlagsTest, ODirectReadsAndWritesBehaveLikeTheBackingDeclined) {
-  ExpectDirectIoLikeTheBacking(IoPath::kDeclined);
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(PerOpenFlagsPathTest, ONoatimeReadsLeaveTheAccessTime) {
+  ExpectNoatimeLikeTheBacking(GetParam().input);
 }
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(PerOpenFlagsPathTest, AFileOpenedAgainWhileOpenIsOpened) {
+  ExpectOpenedAgain(GetParam().input);
+}
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(PerOpenFlagsPathTest, AProgramRunsFromTheBackingUnlessWritten) {
+  ExpectRunsUnlessWritten(GetParam().input);
+}
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(PerOpenFlagsPathTest, AProgramRunsFromTheBackingOnceWritten) {
+  ExpectRunsOnceWritten(GetParam().input);
+}
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(PerOpenFlagsPathTest, SyncWritesAreWrittenBackBeforeTheyReturn) {
+  ExpectSyncWritesWrittenBack(GetParam().input);
+}
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, PerOpenFlagsPathTest,
+    testing::Values(bedrock::NamedInput<IoPath>{"Passthrough",
+                                                IoPath::kPassthrough},
+                    bedrock::NamedInput<IoPath>{"Declined", IoPath::kDeclined}),
+    bedrock::CaseName());
 
 // Only on the declined path: passthrough keeps the flags its backing file was
 // opened with whatever F_SETFL does later
@@ -859,14 +894,6 @@ TEST_F(PerOpenFlagsTest, ODirectAppendBySetflBehavesLikeTheBackingDeclined) {
                                   "pwrite 4096 at 0: 4096, size 8192"));
 }
 
-TEST_F(PerOpenFlagsTest, ONoatimeReadsLeaveTheAccessTimePassthrough) {
-  ExpectNoatimeLikeTheBacking(IoPath::kPassthrough);
-}
-
-TEST_F(PerOpenFlagsTest, ONoatimeReadsLeaveTheAccessTimeDeclined) {
-  ExpectNoatimeLikeTheBacking(IoPath::kDeclined);
-}
-
 // Only with passthrough: without it a program reads the pages of the mount's
 // own page cache, so dcfs answers the READs of a hint with their data.
 TEST_F(PerOpenFlagsTest, AReadaheadHintReachesTheBackingPassthrough) {
@@ -878,14 +905,6 @@ TEST_F(PerOpenFlagsTest, AReadaheadHintReachesTheBackingPassthrough) {
                           "read: 524288, what was written: yes"));
 }
 
-TEST_F(PerOpenFlagsTest, AFileOpenedAgainWhileOpenIsOpenedPassthrough) {
-  ExpectOpenedAgain(IoPath::kPassthrough);
-}
-
-TEST_F(PerOpenFlagsTest, AFileOpenedAgainWhileOpenIsOpenedDeclined) {
-  ExpectOpenedAgain(IoPath::kDeclined);
-}
-
 // With passthrough the kernel reopens the file dcfs registered, for each open.
 // (The declined path's backing is an overlay, whose files no program runs from
 // without it.)
@@ -895,22 +914,6 @@ TEST_F(PerOpenFlagsTest, AFileWhoseProgramRunsFromTheBackingIsRead) {
       Differential(IoPath::kPassthrough, "running", RunningProgram));
   EXPECT_THAT(native, ElementsAre("read: 1, E", "open for writing: -1 ETXTBSY",
                                   "write: 1", "read: 1, x"));
-}
-
-TEST_F(PerOpenFlagsTest, AProgramRunsFromTheBackingUnlessWrittenPassthrough) {
-  ExpectRunsUnlessWritten(IoPath::kPassthrough);
-}
-
-TEST_F(PerOpenFlagsTest, AProgramRunsFromTheBackingUnlessWrittenDeclined) {
-  ExpectRunsUnlessWritten(IoPath::kDeclined);
-}
-
-TEST_F(PerOpenFlagsTest, AProgramRunsFromTheBackingOnceWrittenPassthrough) {
-  ExpectRunsOnceWritten(IoPath::kPassthrough);
-}
-
-TEST_F(PerOpenFlagsTest, AProgramRunsFromTheBackingOnceWrittenDeclined) {
-  ExpectRunsOnceWritten(IoPath::kDeclined);
 }
 
 // (Not on the declined path: the flags are then an overlayfs's to answer for.)
@@ -926,14 +929,6 @@ TEST_F(PerOpenFlagsTest, AnOpenKeepsItsRightsWhenTheFlagsChange) {
                   "allocate: -1 EPERM", "allocate, size kept: -1 EPERM",
                   "punch: -1 EPERM", "zero: -1 EPERM", "copy: -1 EPERM",
                   "holds: b"));
-}
-
-TEST_F(PerOpenFlagsTest, SyncWritesAreWrittenBackBeforeTheyReturnPassthrough) {
-  ExpectSyncWritesWrittenBack(IoPath::kPassthrough);
-}
-
-TEST_F(PerOpenFlagsTest, SyncWritesAreWrittenBackBeforeTheyReturnDeclined) {
-  ExpectSyncWritesWrittenBack(IoPath::kDeclined);
 }
 
 }  // namespace

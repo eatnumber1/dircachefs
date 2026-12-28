@@ -1661,15 +1661,9 @@ class StartFaultTest : public BackingFaultTest {
 // parts one took 1.7 times the others (measured 2026-12-25); five spread
 // them, and there is a shard of backing_fault_sweep_test for each part.
 constexpr int kSweepParts = 5;
-// The part i is the calls that are i past a multiple of kSweepParts (from 1).
-constexpr int kPart1 = 1;
-constexpr int kPart2 = 2;
-constexpr int kPart3 = 3;
-constexpr int kPart4 = 4;
-constexpr int kPart5 = 5;
-static_assert(kPart5 == kSweepParts);
 
-class StartFaultSweepTest : public StartFaultTest {
+class StartFaultSweepTest : public StartFaultTest,
+                            public testing::WithParamInterface<int> {
  protected:
   void ARecoveringStartSweep(Part part);
   void AStartThatForgetsSweep(Part part);
@@ -1730,45 +1724,22 @@ void StartFaultSweepTest::AStartThatForgetsSweep(Part part) {
 }
 
 // The parts of the two sweeps, each a test (part i of kSweepParts: the calls
-// that are i past a multiple of it). Written out, one to a part, in this order:
-// gtest deals the tests to the shards by index, so each shard gets one part of
-// each sweep.
-TEST_F(StartFaultSweepTest,
-       ARecoveringStartThatCannotReadItsCacheServesNoLiePart1) {
-  ARecoveringStartSweep({.first = kPart1, .stride = kSweepParts});
-}
-TEST_F(StartFaultSweepTest,
-       ARecoveringStartThatCannotReadItsCacheServesNoLiePart2) {
-  ARecoveringStartSweep({.first = kPart2, .stride = kSweepParts});
-}
-TEST_F(StartFaultSweepTest,
-       ARecoveringStartThatCannotReadItsCacheServesNoLiePart3) {
-  ARecoveringStartSweep({.first = kPart3, .stride = kSweepParts});
-}
-TEST_F(StartFaultSweepTest,
-       ARecoveringStartThatCannotReadItsCacheServesNoLiePart4) {
-  ARecoveringStartSweep({.first = kPart4, .stride = kSweepParts});
-}
-TEST_F(StartFaultSweepTest,
-       ARecoveringStartThatCannotReadItsCacheServesNoLiePart5) {
-  ARecoveringStartSweep({.first = kPart5, .stride = kSweepParts});
+// that are i past a multiple of it), in this order: gtest deals the tests to
+// the shards by index, so each shard gets one part of each sweep.
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(StartFaultSweepTest, ARecoveringStartThatCannotReadItsCacheServesNoLie) {
+  ARecoveringStartSweep({.first = GetParam(), .stride = kSweepParts});
 }
 
-TEST_F(StartFaultSweepTest, AStartThatCannotReadItsCacheForgetsNoLiveRowPart1) {
-  AStartThatForgetsSweep({.first = kPart1, .stride = kSweepParts});
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(StartFaultSweepTest, AStartThatCannotReadItsCacheForgetsNoLiveRow) {
+  AStartThatForgetsSweep({.first = GetParam(), .stride = kSweepParts});
 }
-TEST_F(StartFaultSweepTest, AStartThatCannotReadItsCacheForgetsNoLiveRowPart2) {
-  AStartThatForgetsSweep({.first = kPart2, .stride = kSweepParts});
-}
-TEST_F(StartFaultSweepTest, AStartThatCannotReadItsCacheForgetsNoLiveRowPart3) {
-  AStartThatForgetsSweep({.first = kPart3, .stride = kSweepParts});
-}
-TEST_F(StartFaultSweepTest, AStartThatCannotReadItsCacheForgetsNoLiveRowPart4) {
-  AStartThatForgetsSweep({.first = kPart4, .stride = kSweepParts});
-}
-TEST_F(StartFaultSweepTest, AStartThatCannotReadItsCacheForgetsNoLiveRowPart5) {
-  AStartThatForgetsSweep({.first = kPart5, .stride = kSweepParts});
-}
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(Part, StartFaultSweepTest,
+                         testing::Range(1, kSweepParts + 1),
+                         testing::PrintToStringParamName());
 
 // A start that trusts: it succeeds with every row it carries, or fails and
 // leaves them for the next (which recovers them if this one had begun its

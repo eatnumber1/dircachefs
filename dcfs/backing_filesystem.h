@@ -81,7 +81,7 @@ enum class SyncScheme {
   // aborted while idle, which only a later change that must start a journal
   // handle finds out (fs/ext4/ext4_jbd2.c:ext4_journal_check_start). The rows
   // wait for the next one of dcfs's own (Context::dirty.proved_at).
-  // Pinned: AppendFactsTest.TheRootsFsyncKeepsTheAppendWithDioreadNolock
+  // Pinned: AppendAcrossTheRootsFsyncTest.IsKept
   // Pinned: Ext4AbortFactsTest.OnlyThreeKindsOfChangeReturnZeroTheFirstTime
   kOneCommitProvedLater,
 };

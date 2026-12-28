@@ -758,7 +758,7 @@ class DirCacheFS : private Bookkeeping {
   // name, and still the caller's to answer. After the first such failure `open`
   // reads no inode.
   // Pinned: KernelFactsFuseRequestsTest.AnEntryWithNoNodeIdIsAskedForWhenUsed
-  // Pinned: BlockedCallTest.AListingWaitsForNoInodeOnExt4
+  // Pinned: BlockedCallFilesystemTest.AListingWaitsForNoInode
   absl::StatusOr<EntryReply> EntryToList(
       InodeId id, OpenDirectory &open,
       std::optional<InterruptionPoint> interruption_point);

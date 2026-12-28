@@ -21,6 +21,7 @@
 #include "bedrock/fd.h"
 #include "bedrock/status.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/case_name.h"
 #include "bedrock/testonly/wrapper_calls.h"
 #include "dcfs/backing.h"
 #include "dcfs/context.h"
@@ -216,45 +217,52 @@ class SubvolumeFaultTest : public BtrfsSourceTest {
   }
 };
 
-TEST_F(SubvolumeFaultTest, TheMountFdNotFoundIsReturned) {
-  EXPECT_EQ(FindErrnoFailing(StubId(Boundary()), "Get"), EIO);
+struct FailedCall {
+  std::string_view name;
+  std::string_view call;
+  // The calls of it that work first.
+  int skip;
+  int err;
+  // The errno the decode answers.
+  int returned;
+};
+
+class SubvolumeFailedCallTest : public SubvolumeFaultTest,
+                                public testing::WithParamInterface<FailedCall> {
+};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(SubvolumeFailedCallTest, IsReturned) {
+  EXPECT_EQ(FindErrnoFailing(StubId(Boundary()), GetParam().call,
+                             GetParam().skip, GetParam().err),
+            GetParam().returned);
 }
 
-// The decode's statx calls, in order: SOURCE's, the subvolume root's, its
-// "..".
-TEST_F(SubvolumeFaultTest, TheSourcesStatxFailureIsReturned) {
-  EXPECT_EQ(FindErrnoFailing(StubId(Boundary()), "statx", 0), EIO);
-}
-TEST_F(SubvolumeFaultTest, TheRootsStatxFailureIsReturned) {
-  EXPECT_EQ(FindErrnoFailing(StubId(Boundary()), "statx", 1), EIO);
-}
-TEST_F(SubvolumeFaultTest, TheHoldersStatxFailureIsReturned) {
-  EXPECT_EQ(FindErrnoFailing(StubId(Boundary()), "statx", 2), EIO);
-}
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, SubvolumeFailedCallTest,
+    testing::Values(
+        FailedCall{"TheMountFdNotFound", "Get", 0, EIO, EIO},
 
-TEST_F(SubvolumeFaultTest, GetSubvolumeInfoFailureIsReturned) {
-  InodeId id = StubId(Boundary());
-  EXPECT_EQ(FindErrnoFailing(id, "GetSubvolumeInfo"), EIO);
-}
+        // The decode's statx calls, in order: SOURCE's, the subvolume root's,
+        // its "..".
+        FailedCall{"TheSourcesStatx", "statx", 0, EIO, EIO},
+        FailedCall{"TheRootsStatx", "statx", 1, EIO, EIO},
+        FailedCall{"TheHoldersStatx", "statx", 2, EIO, EIO},
+        FailedCall{"GetSubvolumeInfo", "GetSubvolumeInfo", 0, EIO, EIO},
 
-// A tree id DeriveSubvolumeIdentity refuses (2^62 up, past the subvolume
-// nodeids) is its ENOTSUP. btrfs hands none out; the wrap reports one.
-TEST_F(SubvolumeFaultTest, ATreeIdPastTheBoundIsRefused) {
-  EXPECT_EQ(FindErrnoFailing(StubId(Boundary()), "tree id"), ENOTSUP);
-}
+        // A tree id DeriveSubvolumeIdentity refuses (2^62 up, past the
+        // subvolume nodeids) is its ENOTSUP. btrfs hands none out; the wrap
+        // reports one.
+        FailedCall{"ATreeIdPastTheBound", "tree id", 0, EIO, ENOTSUP},
 
-// Only ESTALE from open_by_handle_at and ENOENT from ".." mean the
-// subvolume is not below SOURCE: a descriptor table that is full (EMFILE)
-// says nothing of it, and comes back as it is, so an NFS client does not
-// drop a live subvolume's handle.
-TEST_F(SubvolumeFaultTest, OpenByHandleAtsOwnFailureIsReturned) {
-  EXPECT_EQ(
-      FindErrnoFailing(StubId(Boundary()), "open_by_handle_at", 0, EMFILE),
-      EMFILE);
-}
-TEST_F(SubvolumeFaultTest, TheHoldersOpenFailureIsReturned) {
-  EXPECT_EQ(FindErrnoFailing(StubId(Boundary()), "openat", 0, EMFILE), EMFILE);
-}
+        // Only ESTALE from open_by_handle_at and ENOENT from ".." mean the
+        // subvolume is not below SOURCE: a descriptor table that is full
+        // (EMFILE) says nothing of it, and comes back as it is, so an NFS
+        // client does not drop a live subvolume's handle.
+        FailedCall{"OpenByHandleAt", "open_by_handle_at", 0, EMFILE, EMFILE},
+        FailedCall{"TheHoldersOpen", "openat", 0, EMFILE, EMFILE}),
+    bedrock::CaseName());
 
 // Every request interrupted (fusewire/interrupts.h).
 class AlwaysInterrupted final : public Interrupts {

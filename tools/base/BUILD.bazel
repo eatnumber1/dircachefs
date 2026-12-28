@@ -70,6 +70,7 @@ wrapped_qemu_cc_test(
         "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock:syscalls_process",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@bedrock//bedrock/testonly:case_name",
         "@bedrock//bedrock/testonly:files",
         "@bedrock//bedrock/testonly:wrapper_calls",
         "@googletest//:gtest",
