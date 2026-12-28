@@ -27,6 +27,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -87,6 +88,10 @@
 #include "fusewire/init_choice.h"
 #include "fusewire/kernel_cache.h"
 #include "fusewire/proc_dir.h"
+#include "ringwork/co.h"
+#include "ringwork/inbox.h"
+#include "ringwork/io.h"
+#include "ringwork/status_macros.h"
 
 namespace dcfs {
 
@@ -3130,35 +3135,87 @@ void DirCacheFS::ForgetMulti(FuseRequest &req,
   req.ReplyNone();
 }
 
-absl::Status DirCacheFS::Readlink(FuseRequest &req, InodeId id) {
-  if (IsStub(id)) return RefuseStub(req, id, "readlink");
+namespace {
+
+// Carries each operation out at once, on this thread: dcfs serves one request
+// at a time, and none of them waits.
+//
+// An Io that waits needs more of ReadTarget first: the descriptor of a removed
+// object has to stay open and in its place meanwhile, and only system calls may
+// be in OffThread, where ReadSymlink also uses `ctx_` and its database.
+class InlineIo final : public co::Io {
+ public:
+  std::optional<int> Submit(co::Operation &operation) override {
+    return operation.Call();
+  }
+  void Cancel(co::Operation & /*operation*/) override {}
+  // Nothing answers to it, so it needs no wake: no operation is ever in flight.
+  co::Inbox &inbox() override { return inbox_.emplace(nullptr); }
+
+ private:
+  std::optional<co::Inbox> inbox_;
+};
+
+// `call`, which returns a StatusOr, where it may block.
+template <typename Call, typename Answer = std::invoke_result_t<Call &>>
+co::Co<Answer> OffThread(Call call) {
+  std::optional<Answer> answer;
+  CO_RETURN_IF_ERROR((co_await co::Blocking([&] {
+                       answer.emplace(call());
+                       return 0;
+                     })).status());
+  // NOLINTNEXTLINE(bugprone-unchecked-optional-access): the call has been made
+  co_return *std::move(answer);
+}
+
+}  // namespace
+
+co::Co<absl::StatusOr<std::string>> DirCacheFS::ReadTarget(InodeId id) {
   if (auto it = removed_.Find(id); it != removed_.end()) {
     BackingCall("ReadSymlinkFd");
-    ASSIGN_OR_RETURN(std::string target, ReadSymlinkFd(it->second.fd));
-    return req.ReplyReadlink(target);
+    co_return co_await OffThread(
+        [&fd = it->second.fd] { return ReadSymlinkFd(fd); });
   }
-  absl::StatusOr<std::string> target = CachedReadlink(ctx_, id);
-  if (target.ok()) {
-    // Served from the cache: the access time is stamped there.
-    StampAtime(id);
-    return req.ReplyReadlink(*target);
+  // Confirm this really is a symlink (rather than, say, a caller racing a
+  // stale nodeid) before reading the backing filesystem.
+  CO_ASSIGN_OR_RETURN(CachedAttr row, RequireAttr(id));
+  CO_ASSIGN_OR_RETURN(ReplyAttr reply, FreshAttr(id, ReplyAttr{.attr = row}));
+  if (!S_ISLNK(reply.attr.st.st_mode)) {
+    co_return absl::InternalError(
+        absl::StrCat("Readlink on non-symlink inode ", id));
   }
-  if (!absl::IsNotFound(target.status())) return target.status();
 
-  // Not cached yet. Confirm this really is a symlink (rather than, say, a
-  // caller racing a stale nodeid) before reading the backing filesystem.
-  ASSIGN_OR_RETURN(CachedAttr row, RequireAttr(id));
-  ASSIGN_OR_RETURN(ReplyAttr reply, FreshAttr(id, ReplyAttr{.attr = row}));
-  RET_CHECK(S_ISLNK(reply.attr.st.st_mode))
-      << "Readlink on non-symlink inode " << id;
-
-  const FillSnapshot snapshot = BeginFill(ctx_);
-  ASSIGN_OR_RETURN(std::string real_target, ReadSymlink(ctx_, id));
+  FillSnapshot snapshot = BeginFill(ctx_);
+  CO_ASSIGN_OR_RETURN(std::string target, co_await OffThread([this, id] {
+                        return ReadSymlink(ctx_, id);
+                      }));
   AnswerUnrecorded(ctx_, id, "symlink target",
-                   FillSymlink(ctx_, snapshot, id, real_target).status());
-  // That read of the source moved no access time (ReadTarget).
+                   FillSymlink(ctx_, snapshot, id, target).status());
+  // That read of the source moved no access time (ReadTarget of backing.cc).
   StampAtime(id);
-  return req.ReplyReadlink(real_target);
+  co_return target;
+}
+
+absl::Status DirCacheFS::Readlink(FuseRequest &req, InodeId id) {
+  if (IsStub(id)) return RefuseStub(req, id, "readlink");
+  // What the cache has is answered without a coroutine, whose frame costs an
+  // allocation.
+  if (!removed_.Contains(id)) {
+    absl::StatusOr<std::string> cached = CachedReadlink(ctx_, id);
+    if (cached.ok()) {
+      // Served from the cache: the access time is stamped there.
+      StampAtime(id);
+      return req.ReplyReadlink(*cached);
+    }
+    if (!absl::IsNotFound(cached.status())) return cached.status();
+  }
+  InlineIo io;
+  co::Request<absl::StatusOr<std::string>> request(io, ReadTarget(id));
+  request.Start();
+  RET_CHECK(request.result().has_value());
+  // NOLINTNEXTLINE(bugprone-unchecked-optional-access): checked right above
+  ASSIGN_OR_RETURN(std::string target, *std::move(request.result()));
+  return req.ReplyReadlink(target);
 }
 
 absl::Status DirCacheFS::Mknod(FuseRequest &req, InodeId parent,

@@ -2839,6 +2839,10 @@ cc_library(
         "@fusewire//fusewire:kernel_cache",
         "@fusewire//fusewire:linux_uapi_fuse",
         "@fusewire//fusewire:proc_dir",
+        "@ringwork//ringwork:co",
+        "@ringwork//ringwork:inbox",
+        "@ringwork//ringwork:io",
+        "@ringwork//ringwork:status_macros",
     ],
 )
 
