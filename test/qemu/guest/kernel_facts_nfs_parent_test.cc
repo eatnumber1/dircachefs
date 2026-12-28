@@ -7,7 +7,6 @@
 // directory goes (F1628).
 #include <fcntl.h>
 #include <linux/btrfs.h>
-#include <linux/fs.h>
 #include <linux/stat.h>
 
 #include <cerrno>
@@ -32,6 +31,7 @@
 #include "test/qemu/guest/guest.h"
 #include "test/qemu/guest/kernel_facts_nfs.h"
 #include "test/qemu/guest/kernel_facts_served_disk.h"
+#include "test/qemu/guest/projects.h"
 
 namespace dcfs {
 namespace {
@@ -45,27 +45,6 @@ constexpr uint32_t kOtherProject = 8;
 
 absl::StatusOr<FileDescriptor> OpenDirectory(const std::string &path) {
   return BackingOpenat(DirFd::kCwd, path, O_RDONLY | O_DIRECTORY);
-}
-
-// Whether what is made in a directory gets its project.
-enum class Inherited : bool { kNo, kYes };
-
-absl::Status SetProject(const std::string &directory, uint32_t project,
-                        Inherited inherited = Inherited::kYes) {
-  ASSIGN_OR_RETURN(FileDescriptor fd, OpenDirectory(directory));
-  struct fsxattr attr = {};
-  RETURN_IF_ERROR(BackingIoctl<FS_IOC_FSGETXATTR>(fd, &attr).status());
-  attr.fsx_projid = project;
-  if (inherited == Inherited::kYes) attr.fsx_xflags |= FS_XFLAG_PROJINHERIT;
-  return BackingIoctl<FS_IOC_FSSETXATTR>(fd, &attr).status();
-}
-
-absl::StatusOr<uint32_t> ProjectOf(const std::string &path) {
-  ASSIGN_OR_RETURN(FileDescriptor fd,
-                   BackingOpenat(DirFd::kCwd, path, O_RDONLY));
-  struct fsxattr attr = {};
-  RETURN_IF_ERROR(BackingIoctl<FS_IOC_FSGETXATTR>(fd, &attr).status());
-  return attr.fsx_projid;
 }
 
 absl::Status MakeSubvolume(const std::string &parent, std::string_view name) {
