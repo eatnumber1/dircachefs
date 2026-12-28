@@ -30,6 +30,7 @@
 #include "absl/base/no_destructor.h"
 #include "absl/base/nullability.h"
 #include "absl/container/btree_map.h"
+#include "absl/container/btree_set.h"
 #include "absl/functional/any_invocable.h"
 #include "absl/log/log.h"
 #include "absl/random/random.h"
@@ -56,6 +57,7 @@
 #include "dcfs/context.h"
 #include "dcfs/dcfs_ioctl.h"
 #include "dcfs/dcfs_ioctl_request.h"  // IWYU pragma: keep
+#include "dcfs/metadata_cache.h"
 #include "dcfs/mount_fds.h"
 #include "dcfs/protocol_events.h"
 #include "dcfs/sqlite.h"
@@ -867,6 +869,54 @@ absl::StatusOr<int64_t> ModeOf(Context &ctx, const RowKey &key) {
   return mode;
 }
 
+// What the nodeid of each of `rows` is, by a path that leads to it: the first,
+// by depth and then by name. One that no name leads to is told by its type and
+// size, and by its place among those that have both the same.
+absl::Status NameTheObjects(Context &ctx, std::vector<PlannedRow> &rows) {
+  std::vector<std::pair<InodeId, std::string>> reached = {{kRootInode, ""}};
+  absl::btree_map<InodeId, std::string> objects = {{kRootInode, "/"}};
+  ASSIGN_OR_RETURN(
+      sqlite3::Statement * names,
+      ctx.db.Prepared("SELECT inode, name FROM dentries WHERE parent = ?1 AND "
+                      "state = 'present' ORDER BY name"));
+  for (size_t next = 0; next < reached.size(); ++next) {
+    auto [parent, path] = reached[next];
+    RETURN_IF_ERROR(names->Bind(1, parent));
+    RETURN_IF_ERROR(
+        names->ForEachRow([&](sqlite3::Statement &row) -> absl::Status {
+          auto id = row.Column<int64_t>(0);
+          std::string child =
+              absl::StrCat(path, "/", row.Column<std::string>(1));
+          if (objects.emplace(id, child).second)
+            reached.emplace_back(id, child);
+          return absl::OkStatus();
+        }));
+  }
+  absl::btree_set<InodeId> nameless;
+  for (const PlannedRow &row : rows) {
+    if (!objects.contains(row.key.inode)) nameless.insert(row.key.inode);
+  }
+  ASSIGN_OR_RETURN(
+      sqlite3::Statement * looks,
+      ctx.db.Prepared("SELECT printf('mode %o size %d', mode, size) FROM "
+                      "inodes WHERE id = ?1"));
+  absl::btree_map<std::string, int> alike;
+  absl::btree_set<InodeId> removed;
+  for (InodeId id : nameless) {
+    RETURN_IF_ERROR(looks->Bind(1, id));
+    ASSIGN_OR_RETURN(bool has_row, looks->Step());
+    std::string look = has_row ? looks->Column<std::string>(0) : "no row";
+    RETURN_IF_ERROR(looks->Reset());
+    objects[id] = absl::StrCat("nameless, ", look, " #", ++alike[look]);
+    if (!has_row) removed.insert(id);
+  }
+  for (PlannedRow &row : rows) {
+    row.object = objects.at(row.key.inode);
+    row.removed = removed.contains(row.key.inode);
+  }
+  return absl::OkStatus();
+}
+
 // Every row of every entry's table, and what holds it back: on the serving
 // thread.
 absl::Status EnumerateRows(Context &ctx, const Bookkeeping &fs,
@@ -893,7 +943,28 @@ absl::Status EnumerateRows(Context &ctx, const Bookkeeping &fs,
                                      .mode = mode});
     }
   }
-  return absl::OkStatus();
+  return NameTheObjects(ctx, plan.rows);
+}
+
+// The row of `here`, this run's own rows, that is `planned`, another run's.
+// None for a row of a removed object that this run has not: ext4 gives a
+// removed file's number to a later file in some runs and not in others, and the
+// row is that file's then.
+absl::StatusOr<std::optional<RowKey>> KeyInThisRun(const Plan &here,
+                                                   const PlannedRow &planned) {
+  auto same = [&](const PlannedRow &row) {
+    return row.entry == planned.entry && row.object == planned.object &&
+           row.key.name == planned.key.name;
+  };
+  auto found = absl::c_find_if(here.rows, same);
+  if (found == here.rows.end() && planned.removed) return std::nullopt;
+  RET_CHECK(found != here.rows.end())
+      << planned.table << " has no row of " << planned.object << " '"
+      << planned.key.name << "' in this run";
+  RET_CHECK(found->kept == planned.kept && found->mode == planned.mode)
+      << planned.table << "'s row of " << planned.object
+      << " is not as it was in the plan";
+  return found->key;
 }
 
 // The function by what it forgets.
@@ -902,8 +973,8 @@ std::string FunctionText(const Forgettable &entry) {
 }
 
 std::string RowText(const PlannedRow &row, const Forgettable &entry) {
-  return absl::StrCat(row.table, "[", row.key.inode, ",'", row.key.name,
-                      "'] by ", FunctionText(entry));
+  return absl::StrCat(row.table, "[", row.object, ",'", row.key.name, "'] by ",
+                      FunctionText(entry));
 }
 
 }  // namespace
@@ -1163,14 +1234,16 @@ class Session {
           absl_nonnull std::unique_ptr<InProcessMount> mount)
       : world_(std::move(world)),
         aside_(std::move(aside)),
+        mount_(std::move(mount)),
         mounted_(mountpoint, /*is_mount=*/true),
-        source_(source),
-        mount_(std::move(mount)) {}
+        source_(source) {}
   std::string world_;
   std::string aside_;
+  // Before the sides, so that it ends after them: the mount's end waits for
+  // the files that they hold open on it. Else an error of a run is a hang.
+  absl_nonnull std::unique_ptr<InProcessMount> const mount_;
   Side mounted_;
   Side source_;
-  absl_nonnull std::unique_ptr<InProcessMount> const mount_;
   uint64_t held_ = 0;
   int clean_moments_ = 0;
 };
@@ -1354,14 +1427,29 @@ std::vector<size_t> ChosenRows(const Plan &plan, const Selection &selection) {
 }
 
 // On the serving thread: the forget of the chosen rows, and what it changed.
-absl::Status ForgetChosen(Context &ctx, std::span<const Forgettable> entries,
-                          const Plan &plan, const std::vector<size_t> &chosen,
-                          bool several, RunReport &report) {
-  ASSIGN_OR_RETURN(std::string before, DatabaseDigest(ctx));
+absl::Status ForgetChosen(Context &ctx, const Bookkeeping &fs,
+                          const HarnessOptions &options, const Plan &plan,
+                          const std::vector<size_t> &chosen, bool several,
+                          RunReport &report) {
+  std::span<const Forgettable> entries = options.forgettable;
+  Plan here;
+  RETURN_IF_ERROR(EnumerateRows(ctx, fs, entries, options.kept, here));
+  // All of them before the first is forgotten: that may take a name away.
+  std::vector<std::optional<RowKey>> keys;
   for (size_t i : chosen) {
-    const PlannedRow &row = plan.rows[i];
+    ASSIGN_OR_RETURN(keys.emplace_back(), KeyInThisRun(here, plan.rows[i]));
+  }
+  ASSIGN_OR_RETURN(std::string before, DatabaseDigest(ctx));
+  for (size_t n = 0; n < chosen.size(); ++n) {
+    const PlannedRow &row = plan.rows[chosen[n]];
     const Forgettable &entry = entries[row.entry];
-    absl::Status status = entry.forget(ctx, row.key);
+    const std::optional<RowKey> &key = keys[n];
+    if (!key.has_value()) {
+      absl::StrAppend(&report.forgot, "not in this run: ", RowText(row, entry),
+                      "; ");
+      continue;
+    }
+    absl::Status status = entry.forget(ctx, *key);
     ++report.functions_run;
     absl::StrAppend(&report.forgot, RowText(row, entry), "; ");
     // A row an earlier function took with it is gone: no finding in a set.
@@ -1727,9 +1815,8 @@ absl::StatusOr<RunReport> ForgetHarness::RunAt(int point, const Plan &plan,
   if (!chosen.empty()) {
     bool several = selection.kind != Selection::Kind::kRow;
     RETURN_IF_ERROR(
-        session->mount().Between([&](Context &ctx, const Bookkeeping &) {
-          return ForgetChosen(ctx, options_.forgettable, plan, chosen, several,
-                              report);
+        session->mount().Between([&](Context &ctx, const Bookkeeping &fs) {
+          return ForgetChosen(ctx, fs, options_, plan, chosen, several, report);
         }));
     RETURN_IF_ERROR(session->Settle(point, options_.drop_caches));
   }
@@ -1802,11 +1889,10 @@ absl::StatusOr<RunReport> ForgetHarness::RunPowerLossAt(
     std::vector<size_t> chosen = ChosenRows(plan, selection);
     if (!chosen.empty()) {
       bool several = selection.kind != Selection::Kind::kRow;
-      RETURN_IF_ERROR(
-          session->mount().Between([&](Context &ctx, const Bookkeeping &) {
-            return ForgetChosen(ctx, options_.forgettable, plan, chosen,
-                                several, report);
-          }));
+      RETURN_IF_ERROR(session->mount().Between([&](Context &ctx,
+                                                   const Bookkeeping &fs) {
+        return ForgetChosen(ctx, fs, options_, plan, chosen, several, report);
+      }));
       RETURN_IF_ERROR(session->Settle(point, options_.drop_caches));
     }
     session->Warm();

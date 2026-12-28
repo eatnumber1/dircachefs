@@ -10,7 +10,6 @@ dcfs/b.cc | an example's name (tools/agents/README.md)
 dcfs/fsuuid_compat.h | deleted; docs/rules/style/no-uapi-copies.md tells why
 docs/advanced.md | googletest's page, not ours
 docs/plan/followups/Fnnnn.tsv | the pattern of a row's file name
-docs/plan/handles-design.md | the design of the handle rows (F3128), not in the repository yet
 docs/rules/TOPIC/NAME.md | the pattern of a rule's file name (tools/BUILD.bazel)
 formal/Ideal.tla | planned (step 12.16a), not written yet
 test/tester.tcl | a file of SQLite's own source tree

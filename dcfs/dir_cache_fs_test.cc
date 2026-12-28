@@ -173,6 +173,7 @@
 #include "dcfs/file_handle.h"
 #include "dcfs/fuse_dispatch.h"
 #include "dcfs/fuse_init_policy.h"
+#include "dcfs/handle_identity.h"
 #include "dcfs/hidden_files.h"
 #include "dcfs/hidden_name_notes.h"
 #include "dcfs/hidden_names.h"
@@ -2066,6 +2067,9 @@ class DirCacheFSTest : public ::testing::Test {
   // How the source is to be synced, if not as its filesystem is
   // (BackingFilesystem::sync_scheme).
   std::optional<SyncScheme> scheme_ = std::nullopt;
+  // Whether the nodeids count up, as on a filesystem whose handles dcfs cannot
+  // read (BackingFilesystem::handle_format).
+  bool counted_nodeids_ = false;
 
   // With `after_startup`, the cache is open and started already (a start
   // after a stop: Startup ran), and only the DirCacheFS and its session are
@@ -2084,6 +2088,7 @@ class DirCacheFSTest : public ::testing::Test {
     }
     // As the disk is served, unless a test means another way.
     if (scheme_.has_value()) ctx_.filesystem.sync_scheme = *scheme_;
+    if (counted_nodeids_) ctx_.filesystem.handle_format = std::nullopt;
     // The path's mount, as StartRun is told of it: a clone's is in no
     // namespace, and its flags cannot be read.
     ASSERT_OK_AND_ASSIGN(
@@ -3706,7 +3711,7 @@ TEST_F(DirCacheFSTest, ARowParentOfInsertsIsBornDirty) {
 
   ASSERT_THAT(List(b, /*plus=*/false), IsOkAndHolds(Contains("..")));
   ASSERT_OK_AND_ASSIGN(InodeId new_a, Id("a"));
-  EXPECT_NE(new_a, a);
+  EXPECT_EQ(new_a, a);
   EXPECT_THAT(HasMutationMark(ctx_, new_a), IsOkAndHolds(true));
 }
 
@@ -4766,7 +4771,8 @@ TEST_F(DirCacheFSTest, TraceScenarioMkdirDuringListing) {
   WriteFile(Path("d/a"));
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
-  ASSERT_EQ(d, 2);  // The fault test names its trace by d's inode.
+  // The fault test names its trace by d's nodeid.
+  ASSERT_EQ(d, kDerivedNodeidBase + 14);
   ASSERT_THAT(Id("a", d), IsOk());  // Populates d.
   ASSERT_THAT(MarkDirComplete(ctx_, d, false), IsOk());
 
@@ -6009,6 +6015,43 @@ TEST_F(GoneRowsTest, ARefusedDeleteIsTriedAgainAtTheNextRemoval) {
   EXPECT_FALSE(HasRow(one));
 }
 
+// ... unless the row of its nodeid is by then another object's, which came to
+// the inode number.
+TEST_F(GoneRowsTest, ARefusedDeleteIsNotTriedOnTheRowOfAnotherGeneration) {
+  WriteFile(Path("one"));
+  WriteFile(Path("two"));
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId one, LookedUpAndForgotten("one"));
+  {
+    RefusedDeletes refused(db_);
+    EXPECT_EQ(Unlink(kRootInode, "one").error, 0);
+  }
+  ASSERT_THAT(
+      db_.Exec(absl::StrCat(
+          "UPDATE inodes SET fuse_gen = fuse_gen + 1 WHERE id = ", one)),
+      IsOk());
+  EXPECT_EQ(Unlink(kRootInode, "two").error, 0);
+  EXPECT_TRUE(HasRow(one));
+}
+
+// ... or is gone already.
+TEST_F(GoneRowsTest, ARefusedDeleteOfARowThatIsGoneIsNoFault) {
+  WriteFile(Path("one"));
+  WriteFile(Path("two"));
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId one, LookedUpAndForgotten("one"));
+  {
+    RefusedDeletes refused(db_);
+    EXPECT_EQ(Unlink(kRootInode, "one").error, 0);
+  }
+  ASSERT_THAT(DeleteInode(ctx_, one), IsOk());
+  AllLogCapture capture;
+  EXPECT_EQ(Unlink(kRootInode, "two").error, 0);
+  EXPECT_EQ(capture.Count(absl::LogSeverity::kWarning, ""), 0)
+      << capture.Dump();
+  EXPECT_FALSE(HasRow(one));
+}
+
 // ... and at the stop, however often it was refused before.
 TEST_F(GoneRowsTest, ARefusedDeleteIsTriedAgainAtTheStop) {
   WriteFile(Path("one"));
@@ -6237,16 +6280,17 @@ TEST_F(GoneRowsTest, AStartOpensEachRowOnceAndSyncsNothing) {
 // A new file with the gone one's inode number is another.
 TEST_F(GoneRowsTest, ANewObjectWithTheNumberIsAnother) {
   SetUpTree();
+  ASSERT_OK_AND_ASSIGN(CachedAttr gone, GetAttr(ctx_, f_));
   ASSERT_THAT(CrashInRemoval(d_, "f", f_), IsOk());
   ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("d/f"), 0), IsOk());
   WriteFile(Path("d/new"));
-  ASSERT_THAT(db_.Exec(absl::StrCat("UPDATE inodes SET backing_ino = ",
-                                    InoOf(Path("d/new")), " WHERE id = ", f_)),
-              IsOk());
+  ASSERT_EQ(InoOf(Path("d/new")), gone.backing_ino)
+      << "ext4 reuses the freed inode number";
   ASSERT_THAT(Restart("boot"), IsOk());
-  EXPECT_FALSE(HasRow(f_));
   EXPECT_THAT(CachedLookup(ctx_, d_, "new"),
               IsOkAndHolds(IsLookup(LookupResult::Kind::kFound)));
+  ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, f_));
+  EXPECT_NE(attr.fuse_gen, gone.fuse_gen);
 }
 
 // A name the start looked up and could not record stays unknown, though it was
@@ -6480,9 +6524,10 @@ TEST_F(GoneRowsTest, AStartThatCarriesDirtyRowsLooksForNoGoneRow) {
   // F3061's (one for the failures no program was told of; two looks at the
   // oldest rows, three steps each, for one at them all), and two for the names
   // of mountpoints= that the last start had, and this one, and two for how
-  // the mounts of SOURCE that the two starts found map ids. A step more may
+  // the mounts of SOURCE that the two starts found map ids, and one for whether
+  // the cache had rows with no name (cache_state.unnamed_rows). A step more may
   // read the cache's disk, which may sleep.
-  constexpr int64_t kSteps = 40;
+  constexpr int64_t kSteps = 41;
   EXPECT_EQ(counter.counts().steps, kSteps);
   EXPECT_EQ(capture.Count(absl::LogSeverity::kInfo,
                           "1 dirty entries carried as they are"),
@@ -14578,11 +14623,11 @@ TEST_F(DirCacheFSTest, ADcfsErrnoStatusIsLoggedOnceAtErrorByTheHandler) {
   Start();
   ASSERT_OK_AND_ASSIGN(struct statx stx,
                        BackingStatx(DirFd::Cwd(), Path("f"), 0, STATX_INO));
-  FakeInodeNumbers()[stx.stx_ino] = uint64_t{1} << 63;
+  FakeInodeNumbers()[stx.stx_ino] = uint64_t{1} << 62;
   AllLogCapture capture;
   EXPECT_EQ(Lookup(kRootInode, "f").first.error, -ENOTSUP) << capture.Dump();
   EXPECT_EQ(capture.Count(absl::LogSeverity::kWarning), 1) << capture.Dump();
-  EXPECT_EQ(capture.Count(absl::LogSeverity::kError, "2^63"), 1)
+  EXPECT_EQ(capture.Count(absl::LogSeverity::kError, "2^62"), 1)
       << capture.Dump();
 }
 
@@ -19603,9 +19648,10 @@ TEST_F(DirCacheFSTest, AListingProbesInTheOrderOfTheInodes) {
   EXPECT_TRUE(std::ranges::is_sorted(probed));
 }
 
-// A directory of more names than one getdents64 holds is listed in the order in
-// which the backing lists it, cold and from the cache.
-TEST_F(DirCacheFSTest, AListingKeepsTheBackingsOrder) {
+// A directory of more names than one getdents64 holds is listed in the order of
+// its inodes' numbers, in which their rows are too, cold and from the cache:
+// not in that of the directory's hash.
+TEST_F(DirCacheFSTest, AListingIsInTheOrderOfTheInodes) {
   ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
   // As AListingInTurnProbesEachBatchBeforeTheNext.
   constexpr int kNames = 1200;
@@ -19614,9 +19660,15 @@ TEST_F(DirCacheFSTest, AListingKeepsTheBackingsOrder) {
   for (int i = 0; i < kNames; ++i) {
     WriteFile(Path(absl::StrCat(prefix, i)));
   }
-  ASSERT_OK_AND_ASSIGN(std::vector<std::string> backing,
+  ASSERT_OK_AND_ASSIGN(std::vector<std::string> by_number,
                        InDirectoryOrder(Path("d")));
-  ASSERT_EQ(backing.size(), size_t{kNames});
+  ASSERT_EQ(by_number.size(), size_t{kNames});
+  auto number = [this](const std::string &name) {
+    return InoOf(Path(absl::StrCat("d/", name)));
+  };
+  ASSERT_FALSE(std::ranges::is_sorted(by_number, {}, number))
+      << "the directory's own order";
+  std::ranges::sort(by_number, {}, number);
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
   // Each READDIR reply is a page of this.
@@ -19632,9 +19684,9 @@ TEST_F(DirCacheFSTest, AListingKeepsTheBackingsOrder) {
   };
   ASSERT_OK_AND_ASSIGN(std::vector<std::string> cold, List(d, false));
   ASSERT_GT(cold.size(), 2u);
-  EXPECT_TRUE(std::equal(cold.begin() + 2, cold.end(), backing.begin()))
+  EXPECT_TRUE(std::equal(cold.begin() + 2, cold.end(), by_number.begin()))
       << "after . and ..";
-  EXPECT_THAT(listing(), IsOkAndHolds(testing::ContainerEq(backing)));
+  EXPECT_THAT(listing(), IsOkAndHolds(testing::ContainerEq(by_number)));
   EXPECT_THAT(List(d, false), IsOkAndHolds(testing::ContainerEq(cold)));
 }
 
@@ -19651,9 +19703,8 @@ class RefusedNames final : public ProtocolEvents {
   std::vector<std::string> names;
 };
 
-// The boundaries of a listing keep its order among themselves, though it probes
-// them in that of their inodes.
-TEST_F(DirCacheFSTest, AListingKeepsTheOrderOfItsBoundaries) {
+// The boundaries of a listing are in the order of their inodes too.
+TEST_F(DirCacheFSTest, AListingHasItsBoundariesInTheOrderOfTheInodes) {
   constexpr int kBoundaries = 30;
   ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
   for (int i = 0; i < kBoundaries; ++i) {
@@ -19662,14 +19713,17 @@ TEST_F(DirCacheFSTest, AListingKeepsTheOrderOfItsBoundaries) {
   }
   Start();
   for (int i = 0; i < kBoundaries; ++i) FakeSubvolume(absl::StrCat("d/v", i));
-  ASSERT_OK_AND_ASSIGN(std::vector<std::string> backing,
+  ASSERT_OK_AND_ASSIGN(std::vector<std::string> by_number,
                        InDirectoryOrder(Path("d")));
+  std::ranges::sort(by_number, {}, [this](const std::string &name) {
+    return InoOf(Path(absl::StrCat("d/", name)));
+  });
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
   RefusedNames refused;
   observers_->Add(&refused);
   ASSERT_THAT(PopulateDirectory(ctx_, d).status(), IsOk());
   observers_->Remove(&refused);
-  EXPECT_THAT(refused.names, testing::ContainerEq(backing));
+  EXPECT_THAT(refused.names, testing::ContainerEq(by_number));
 }
 
 // The names in `dir` on the backing that dcfs gave removed files.
@@ -22591,8 +22645,9 @@ TEST_F(DirCacheFSTest, NonFinalForgetKeepsTheHeldDescriptor) {
 // the object's: what an inode number recycled behind dcfs's back looks
 // like where the handle carries no generation (on ext4 the handle itself
 // would be refused: OutOfBandReplacementGetsEstaleFromItsHandle). An NFS
-// client's handle for the nodeid (its LOOKUP(nodeid, ".")) then gets
-// ESTALE too, and the name gets a new nodeid and generation. Its identity
+// client's handle for the nodeid (its LOOKUP(nodeid, ".")) then gets a new row,
+// of the object's own generation, which is what the first one had here, and so
+// does the name. Its identity
 // trace is formal/trace_tests/ident_mismatch.log.
 TEST_F(DirCacheFSTest, IdentityCheckRefusesAnotherObjectBehindTheHandle) {
   WriteFile(Path("f"));
@@ -22616,13 +22671,19 @@ TEST_F(DirCacheFSTest, IdentityCheckRefusesAnotherObjectBehindTheHandle) {
   EXPECT_EQ(Open(f, O_RDONLY).first.error, -ESTALE);
   EXPECT_THAT(GetAttr(ctx_, f).status(),
               ::absl_testing::StatusIs(absl::StatusCode::kNotFound));
-  EXPECT_EQ(Lookup(f, ".").first.error, -ESTALE);
+  EXPECT_EQ(Getattr(f).first.error, -ESTALE);
+  // (The kernel sends this only when it has no inode for the nodeid.)
+  Forget(f, 2);
+  auto [found, found_entry] = Lookup(f, ".");
+  ASSERT_EQ(found.error, 0);
+  EXPECT_EQ(found_entry.generation, entry.generation);
   auto [again, again_entry] = Lookup(kRootInode, "f");
   ASSERT_EQ(again.error, 0);
-  EXPECT_NE(again_entry.nodeid, entry.nodeid);
-  EXPECT_NE(again_entry.generation, entry.generation);
+  EXPECT_EQ(again_entry.nodeid, entry.nodeid);
+  EXPECT_EQ(again_entry.generation, entry.generation);
+  ASSERT_OK_AND_ASSIGN(CachedAttr new_row, GetAttr(ctx_, f));
+  EXPECT_EQ(new_row.backing_gen, attr.backing_gen);
   Forget(f, 2);
-  Forget(static_cast<InodeId>(again_entry.nodeid), 1);
 }
 
 // The birth time tells apart objects that share an inode number and a
@@ -22709,7 +22770,9 @@ TEST_F(DirCacheFSTest, ListingDoesNotReuseARowWithAnotherBirthTime) {
     ASSERT_OK_AND_ASSIGN(InodeId x_again, Id("x", d));
     EXPECT_THAT(names, IsOkAndHolds(UnorderedElementsAre(".", "..", "x")))
         << doctoring;
-    EXPECT_NE(x_again, x) << doctoring;
+    ASSERT_OK_AND_ASSIGN(CachedAttr again, GetAttr(ctx_, x_again));
+    EXPECT_EQ(BtimeOrZero(again).tv_sec, BtimeOrZero(attr).tv_sec);
+    EXPECT_EQ(BtimeOrZero(again).tv_nsec, BtimeOrZero(attr).tv_nsec);
     EXPECT_THAT(recorder.noticed, Not(Contains(x))) << doctoring;
   }
 }
@@ -22743,7 +22806,8 @@ TEST_F(DirCacheFSTest, IdentityCheckPassesARowWithoutABirthTime) {
 // which on ext4 usually recycles its inode number): its handle is stale
 // (open_by_handle_at: ESTALE, the handle's generation or a freed inode),
 // the row goes, and the nodeid the kernel holds answers ESTALE from then
-// on, never the new file.
+// on, never the new file. A handle's LOOKUP(nodeid, ".") says which object has
+// the number now: another generation, which the kernel compares.
 TEST_F(DirCacheFSTest, OutOfBandReplacementGetsEstaleFromItsHandle) {
   WriteFile(Path("f"));
   Start();
@@ -22751,6 +22815,7 @@ TEST_F(DirCacheFSTest, OutOfBandReplacementGetsEstaleFromItsHandle) {
   auto [lookup, entry] = Lookup(kRootInode, "f");
   ASSERT_EQ(lookup.error, 0);
   const InodeId f = static_cast<InodeId>(entry.nodeid);
+  ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, f));
   ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("f"), 0), IsOk());
   WriteFile(Path("f"));
 
@@ -22758,56 +22823,278 @@ TEST_F(DirCacheFSTest, OutOfBandReplacementGetsEstaleFromItsHandle) {
   EXPECT_THAT(GetAttr(ctx_, f).status(),
               ::absl_testing::StatusIs(absl::StatusCode::kNotFound));
   EXPECT_EQ(Getattr(f).first.error, -ESTALE);
-  EXPECT_EQ(Lookup(f, ".").first.error, -ESTALE);
+  ASSERT_EQ(InoOf(Path("f")), attr.backing_ino) << "ext4 gives it again";
+  Forget(f, 1);
+  auto [dot, dot_entry] = Lookup(f, ".");
+  ASSERT_EQ(dot.error, 0);
+  EXPECT_NE(dot_entry.generation, entry.generation);
   Forget(f, 1);
 }
 
 // Identity (formal/ident.tla, OneObjectOneNodeid): the backing reuses an
-// inode number for another object (here the row's recorded generation is
-// made not the object's, as in the test above, so the inode number stays
-// the same) while the kernel still holds the
-// nodeid. UpsertInode invalidates the old row; a LOOKUP of the name then
-// hands out a new nodeid and generation, never the held pair, and the held
-// nodeid answers ESTALE. The identity trace cannot tell this from a
-// removed file regaining its name (its "gone" line has no cause: row
-// F3008), so this test is what fails if the stale row were reused.
-TEST_F(DirCacheFSTest, AReusedInodeNumberNeverGetsTheHeldNodeidAgain) {
-  WriteFile(Path("f"), "old");
+// inode number for another object, out of band, while the kernel still holds
+// the nodeid that the number makes. Once a listing has recorded the new
+// object, whose row the kernel has been told nothing of, a request on the
+// nodeid means the old one: ESTALE, and nothing of the new one. An entry reply
+// tells the kernel the new generation, and from then on the nodeid is the new
+// object's. The identity trace cannot tell this from a removed file regaining
+// its name (its "gone" line has no cause: row F3008).
+TEST_F(DirCacheFSTest, AHeldNodeidIsNotTheObjectThatHasItsNumberNow) {
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  WriteFile(Path("d/f"), "old");
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
+  auto [lookup, entry] = Lookup(d, "f");
+  ASSERT_EQ(lookup.error, 0);
+  InodeId f = static_cast<InodeId>(entry.nodeid);
+  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("d/f"), 0), IsOk());
+  WriteFile(Path("d/f"), "newer");
+  ASSERT_EQ(kDerivedNodeidBase + InoOf(Path("d/f")), entry.nodeid)
+      << "ext4 reuses the freed inode number";
+  ASSERT_THAT(MarkDirComplete(ctx_, d, false), IsOk());
+  ASSERT_THAT(List(d, /*plus=*/false), IsOkAndHolds(Contains("f")));
+  ASSERT_THAT(GetAttr(ctx_, f), IsOk()) << "the new object's row";
+
+  EXPECT_EQ(Getattr(f).first.error, -ESTALE);
+  EXPECT_EQ(Open(f, O_RDONLY).first.error, -ESTALE);
+  EXPECT_EQ(Rename(d, "f", f, "g").error, -ESTALE);
+  auto [again, again_entry] = Lookup(d, "f");
+  ASSERT_EQ(again.error, 0);
+  EXPECT_EQ(again_entry.nodeid, entry.nodeid);
+  EXPECT_NE(again_entry.generation, entry.generation);
+  EXPECT_EQ(Getattr(f).second.size, 5U);
+  Forget(f, 2);
+}
+
+// The row of the object itself, gone and read again, has the generation that
+// the kernel knows.
+TEST_F(DirCacheFSTest, AHeldNodeidIsStillItsObjectsWhenItsRowIsReadAgain) {
+  WriteFile(Path("f"), "same");
   Start();
   auto [lookup, entry] = Lookup(kRootInode, "f");
   ASSERT_EQ(lookup.error, 0);
   InodeId f = static_cast<InodeId>(entry.nodeid);
-  ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, f));
-  ASSERT_NE(attr.backing_gen, 0u) << "ext4 reports generations";
-  ASSERT_THAT(db_.Exec(absl::StrCat("UPDATE inodes SET backing_gen = ",
-                                    attr.backing_gen + 1, " WHERE id = ", f)),
-              IsOk());
-  // Nothing cached answers the name: the next LOOKUP asks the backing.
-  ASSERT_THAT(db_.Exec(absl::StrCat(
-                  "UPDATE dentries SET state = 'unknown', inode = NULL "
-                  "WHERE parent = ",
-                  kRootInode, " AND name = CAST('f' AS BLOB)")),
-              IsOk());
-
-  auto [again, again_entry] = Lookup(kRootInode, "f");
-  ASSERT_EQ(again.error, 0);
-  EXPECT_NE(again_entry.nodeid, entry.nodeid);
-  EXPECT_NE(again_entry.generation, entry.generation);
-  EXPECT_EQ(Getattr(static_cast<InodeId>(again_entry.nodeid)).second.size, 3u)
-      << "the new object's attributes";
-  EXPECT_EQ(Getattr(f).first.error, -ESTALE);
-  EXPECT_EQ(Lookup(f, ".").first.error, -ESTALE);
+  ASSERT_THAT(InvalidateInode(ctx_, f), IsOk());
+  ASSERT_THAT(List(kRootInode, /*plus=*/false), IsOkAndHolds(Contains("f")));
+  ASSERT_THAT(GetAttr(ctx_, f), IsOk());
+  auto [reply, attr] = Getattr(f);
+  EXPECT_EQ(reply.error, 0);
+  EXPECT_EQ(attr.size, 4U);
   Forget(f, 1);
-  Forget(static_cast<InodeId>(again_entry.nodeid), 1);
+}
+
+// The kernel sends a LOOKUP of "." for a file handle of an inode it does not
+// know, and compares the generation itself.
+TEST_F(DirCacheFSTest, AHandlesLookupIsOfTheObjectThatIsThere) {
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  WriteFile(Path("d/f"), "old");
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
+  auto [lookup, entry] = Lookup(d, "f");
+  ASSERT_EQ(lookup.error, 0);
+  InodeId f = static_cast<InodeId>(entry.nodeid);
+  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("d/f"), 0), IsOk());
+  WriteFile(Path("d/f"), "newer");
+  ASSERT_THAT(MarkDirComplete(ctx_, d, false), IsOk());
+  ASSERT_THAT(List(d, /*plus=*/false), IsOkAndHolds(Contains("f")));
+  auto [dot, dot_entry] = Lookup(f, ".");
+  ASSERT_EQ(dot.error, 0);
+  EXPECT_NE(dot_entry.generation, entry.generation);
+  Forget(f, 2);
+}
+
+// An NFS client's handle that a cache made before this one gave out: the LOOKUP
+// of "." on a nodeid with no row. SOURCE is a directory inside its filesystem,
+// as TEST_TMPDIR holds it.
+class HandleOfNoRowTest : public DirCacheFSTest {
+ protected:
+  static InodeId IdOf(const std::string &path) {
+    return static_cast<InodeId>(kDerivedNodeidBase + InoOf(path));
+  }
+  // Beside SOURCE.
+  std::string Outside() const { return absl::StrCat(source_, "_outside"); }
+  bool IsKnown(InodeId id) {
+    absl::StatusOr<bool> known = KnownOutside(ctx_, id);
+    EXPECT_THAT(known, IsOk());
+    return known.ok() && *known;
+  }
+};
+
+// The file may be one outside SOURCE, which changes with no request: until the
+// cache has a name for it, what is shown is asked of the source each time.
+TEST_F(HandleOfNoRowTest, AFileIsNotCachedUntilANameLeadsToIt) {
+  WriteFile(Path("f"), "one");
+  Start();
+  InodeId f = IdOf(Path("f"));
+  auto [dot, entry] = Lookup(f, ".");
+  ASSERT_EQ(dot.error, 0);
+  EXPECT_EQ(static_cast<InodeId>(entry.nodeid), f);
+  EXPECT_EQ(entry.attr.size, 3U);
+  EXPECT_EQ(entry.attr_valid, 0U);
+  EXPECT_FALSE(IsKnown(f));
+  EXPECT_THAT(GetUnnamedRows(db_), IsOkAndHolds(true));
+
+  AppendToFile(Path("f"), " two");
+  EXPECT_EQ(Getattr(f).second.size, 7U);
+  EXPECT_EQ(Getxattr(f, "user.k").error, -ENODATA);
+  constexpr std::array<uint8_t, 1> kValue = {'v'};
+  ASSERT_THAT(BackingSetxattr(Path("f"), "user.k", kValue, 0), IsOk());
+  EXPECT_EQ(Getxattr(f, "user.k").error, 0);
+  EXPECT_FALSE(IsKnown(f));
+
+  auto [named, by_name] = Lookup(kRootInode, "f");
+  ASSERT_EQ(named.error, 0);
+  EXPECT_EQ(by_name.nodeid, entry.nodeid);
+  EXPECT_EQ(by_name.generation, entry.generation);
+  EXPECT_GT(by_name.attr_valid, 0U);
+  EXPECT_TRUE(IsKnown(f));
+  EXPECT_THAT(Dirty(), Contains(f)) << "the last change may not be durable";
+  Forget(f, 2);
+}
+
+// What the next start knows of such a row.
+TEST_F(HandleOfNoRowTest, TheNextStartKeepsAFileWithNoNameUnknown) {
+  WriteFile(Path("f"), "one");
+  Start();
+  InodeId f = IdOf(Path("f"));
+  ASSERT_EQ(Lookup(f, ".").first.error, 0);
+  Forget(f, 1);
+  auto still_unknown = [&](Context &ctx) {
+    EXPECT_TRUE(ctx.unnamed_rows);
+    ASSERT_THAT(RefreshAttrs(ctx, f), IsOk());
+    EXPECT_THAT(KnownOutside(ctx, f), IsOkAndHolds(false));
+  };
+  ASSERT_THAT(Restart("boot", still_unknown), IsOk());
+}
+
+// A directory's ".." tells that it is below SOURCE, so it is recorded at once.
+TEST_F(HandleOfNoRowTest, ADirectoryIsCachedAtOnce) {
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  WriteFile(Path("d/f"));
+  Start();
+  InodeId d = IdOf(Path("d"));
+  auto [dot, entry] = Lookup(d, ".");
+  ASSERT_EQ(dot.error, 0);
+  EXPECT_GT(entry.attr_valid, 0U);
+  EXPECT_TRUE(IsKnown(d));
+  EXPECT_THAT(Dirty(), Contains(d));
+  EXPECT_THAT(GetUnnamedRows(db_), IsOkAndHolds(false));
+  EXPECT_THAT(List(d, /*plus=*/false), IsOkAndHolds(Contains("f")));
+  auto [up, up_entry] = Lookup(d, "..");
+  ASSERT_EQ(up.error, 0);
+  EXPECT_EQ(up_entry.nodeid, static_cast<uint64_t>(kRootInode));
+  Forget(d, 1);
+}
+
+TEST_F(HandleOfNoRowTest, ASymlinkIsRead) {
+  ASSERT_THAT(BackingSymlinkat("target", DirFd::Cwd(), Path("s")), IsOk());
+  Start();
+  InodeId s = IdOf(Path("s"));
+  ASSERT_EQ(Lookup(s, ".").first.error, 0);
+  EXPECT_EQ(Send(FUSE_READLINK, static_cast<uint64_t>(s), "").payload,
+            "target");
+  Forget(s, 1);
+}
+
+// A file outside SOURCE is served, as an export of a directory of the disk
+// itself serves it, and nothing of it is kept until a LINK gives it a name.
+TEST_F(HandleOfNoRowTest, AFileOutsideSourceIsCachedOnceItIsLinkedIn) {
+  WriteFile(Outside(), "one");
+  Start();
+  InodeId f = IdOf(Outside());
+  ASSERT_EQ(Lookup(f, ".").first.error, 0);
+  AppendToFile(Outside(), " two");
+  EXPECT_EQ(Getattr(f).second.size, 7U);
+  EXPECT_FALSE(IsKnown(f));
+
+  auto [linked, entry] = LinkEntry(f, kRootInode, "in");
+  ASSERT_EQ(linked.error, 0);
+  EXPECT_EQ(static_cast<InodeId>(entry.nodeid), f);
+  EXPECT_EQ(Getattr(f).second.size, 7U);
+  EXPECT_TRUE(IsKnown(f));
+  EXPECT_THAT(Dirty(), Contains(f));
+  Forget(f, 2);
+}
+
+// Removed natively while the kernel has it: nothing says that it is there.
+TEST_F(HandleOfNoRowTest, AFileOutsideSourceThatIsRemovedIsStale) {
+  WriteFile(Outside(), "one");
+  Start();
+  InodeId f = IdOf(Outside());
+  ASSERT_EQ(Lookup(f, ".").first.error, 0);
+  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Outside(), 0), IsOk());
+  EXPECT_EQ(Getattr(f).first.error, -ESTALE);
+  Forget(f, 1);
+}
+
+TEST_F(HandleOfNoRowTest, WhatNoObjectBelowSourceHasIsStale) {
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Outside(), 0755), IsOk());
+  WriteFile(Path("gone"));
+  InodeId gone = IdOf(Path("gone"));
+  Start();
+  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("gone"), 0), IsOk());
+  constexpr InodeId kOlderNodeid = 77;
+  std::vector<std::pair<std::string_view, InodeId>> stale = {
+      {"the root by its number", IdOf(source_)},
+      {"a directory outside", IdOf(Outside())},
+      {"the directory SOURCE is in", IdOf(Path(".."))},
+      {"a removed file", gone},
+      {"a number past ext4's", static_cast<InodeId>(kSubvolumeNodeidBase - 1)},
+      {"a nodeid of an older dcfs", kOlderNodeid}};
+  for (const auto &[what, id] : stale) {
+    SCOPED_TRACE(what);
+    EXPECT_EQ(Lookup(id, ".").first.error, -ESTALE);
+    EXPECT_THAT(GetAttr(ctx_, id).status(),
+                StatusIs(absl::StatusCode::kNotFound));
+  }
+}
+
+// A program has it open on the backing, whose handle still opens it.
+TEST_F(HandleOfNoRowTest, AFileWithNoLinkLeftIsStale) {
+  WriteFile(Path("open"));
+  Start();
+  InodeId open = IdOf(Path("open"));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor held,
+                       BackingOpenat(DirFd::Cwd(), Path("open"), O_RDONLY));
+  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("open"), 0), IsOk());
+  EXPECT_EQ(Lookup(open, ".").first.error, -ESTALE);
+}
+
+// A handle of a cache on ext4 whose tree was copied to tmpfs, say.
+TEST_F(HandleOfNoRowTest, WhereNodeidsCountUpNoInodeIsAskedFor) {
+  WriteFile(Path("f"));
+  Start();
+  std::optional<HandleFormat> format =
+      std::exchange(ctx_.filesystem.handle_format, std::nullopt);
+  EXPECT_EQ(Lookup(IdOf(Path("f")), ".").first.error, -ESTALE);
+  ctx_.filesystem.handle_format = format;
+}
+
+// The root's handle says which btrfs subvolume to ask in.
+TEST_F(HandleOfNoRowTest, WithARootHandleThatIsNoneItIsAnError) {
+  WriteFile(Path("f"));
+  Start();
+  ASSERT_THAT(db_.Exec("UPDATE inodes SET handle = x'01' WHERE id = 1"),
+              IsOk());
+  EXPECT_EQ(Lookup(IdOf(Path("f")), ".").first.error, -EINVAL);
+}
+
+// Only that LOOKUP is compared with the handle's generation.
+TEST_F(HandleOfNoRowTest, EveryOtherRequestIsStale) {
+  WriteFile(Path("f"));
+  Start();
+  EXPECT_EQ(Getattr(IdOf(Path("f"))).first.error, -ESTALE);
+  EXPECT_EQ(Open(IdOf(Path("f")), O_RDONLY).first.error, -ESTALE);
+  EXPECT_EQ(Setxattr(IdOf(Path("f")), "user.k", "v").error, -ESTALE);
 }
 
 // ... and the same after a retirement that keeps no removed record: an
 // rmdir of a directory the kernel holds whose descriptor could not be
 // opened (HoldForRemoval) deletes the row and keeps nothing
-// (RetiredInMemory). The kernel's nodeid answers ESTALE, and a new
-// directory under the name (which on ext4 takes the removed one's inode
-// number) is handed a new nodeid and generation.
-TEST_F(DirCacheFSTest, ARetirementWithNoRecordNeverHandsTheNodeidOutAgain) {
+// (RetiredInMemory). The kernel's nodeid answers ESTALE, also while a new
+// directory has the inode number, until an entry reply has given the kernel
+// that one's generation.
+TEST_F(DirCacheFSTest, ARetirementWithNoRecordNeverHandsTheIdentityOutAgain) {
   ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
   Start();
   auto [lookup, entry] = Lookup(kRootInode, "d");
@@ -22823,16 +23110,20 @@ TEST_F(DirCacheFSTest, ARetirementWithNoRecordNeverHandsTheNodeidOutAgain) {
   EXPECT_FALSE(fs_->bookkeeping().IsRemoved(d)) << "no record was kept";
   EXPECT_THAT(GetAttr(ctx_, d).status(),
               ::absl_testing::StatusIs(absl::StatusCode::kNotFound));
-  auto [made, made_id] = Mkdir(kRootInode, "d");
-  ASSERT_EQ(made.error, 0);
-  ASSERT_OK_AND_ASSIGN(CachedAttr row, GetAttr(ctx_, made_id));
+  EXPECT_EQ(Getattr(d).first.error, -ESTALE);
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  ASSERT_THAT(MarkDirComplete(ctx_, kRootInode, false), IsOk());
+  ASSERT_THAT(List(kRootInode, /*plus=*/false), IsOkAndHolds(Contains("d")));
+  ASSERT_OK_AND_ASSIGN(CachedAttr row, GetAttr(ctx_, d));
   ASSERT_EQ(row.backing_ino, before.backing_ino)
       << "ext4 reuses the freed inode number";
-  EXPECT_NE(made_id, d);
   EXPECT_NE(row.fuse_gen, before.fuse_gen);
   EXPECT_EQ(Getattr(d).first.error, -ESTALE);
-  Forget(d, 1);
-  Forget(made_id, 1);
+  auto [again, again_entry] = Lookup(kRootInode, "d");
+  ASSERT_EQ(again.error, 0);
+  EXPECT_EQ(again_entry.generation, row.fuse_gen);
+  EXPECT_EQ(Getattr(d).first.error, 0);
+  Forget(d, 2);
 }
 
 // An unlinked file the kernel holds two lookups of is answered from its
@@ -24704,10 +24995,12 @@ class ReadsByHandle : public ProtocolEvents {
 
 // A start reads what it recovers in the order of the backing's inode numbers,
 // which on a disk is mostly that of the inodes: in the order of the cache's
-// ids, which were given as the names were found, it would seek for each. The
+// ids, which are given as the names are found where the numbers do not make
+// them, as here, it would seek for each. The
 // ids of these files go against their inode numbers. Each has a directory of
 // its own, as a look-up lists the directory.
 TEST_F(RereadTest, AStartReadsInTheOrderOfTheInodeNumbers) {
+  ctx_.filesystem.handle_format = std::nullopt;
   constexpr size_t kOfAKind = 3;
   std::vector<std::pair<uint64_t, std::string>> made;
   for (size_t i = 0; i < 2 * kOfAKind; ++i) {
@@ -25045,7 +25338,12 @@ TEST_F(DirCacheFSTest, TmpfileRowGoesAtTheStartAfterACrash) {
 
 class DirCacheFSDeathTest : public DirCacheFSTest {
  protected:
-  DirCacheFSDeathTest() { GTEST_FLAG_SET(death_test_style, "threadsafe"); }
+  DirCacheFSDeathTest() {
+    GTEST_FLAG_SET(death_test_style, "threadsafe");
+    // The child makes the files again, with other inode numbers, and the
+    // message that is expected of it names a nodeid.
+    counted_nodeids_ = true;
+  }
 
   // Runs `request`, which must die of `violation`.
   static void ExpectViolation(absl::FunctionRef<void()> request,
@@ -25304,8 +25602,9 @@ TEST_F(DirCacheFSTest, ADirtyRowInsertedBetweenRequestsIsSeen) {
   Start();
   checker_->RecordViolations(true);
   ASSERT_EQ(Getattr(kRootInode).first.error, 0);
-  ASSERT_THAT(db_.Exec("INSERT INTO dirty VALUES (1, 'mutation', 1, 0, 1, 0)"),
-              IsOk());
+  ASSERT_THAT(
+      db_.Exec("INSERT INTO dirty VALUES (1, 'mutation', 1, 0, 1, 0, NULL)"),
+      IsOk());
   ctx_.dirty.any = false;
   EXPECT_EQ(Getattr(kRootInode).first.error, 0);
   EXPECT_THAT(checker_->violations(),
@@ -25318,8 +25617,9 @@ TEST_F(DirCacheFSTest, AnAtimeRowInsertedBetweenRequestsIsSeen) {
   Start();
   checker_->RecordViolations(true);
   ASSERT_EQ(Getattr(kRootInode).first.error, 0);
-  ASSERT_THAT(db_.Exec("INSERT INTO dirty VALUES (1, 'atime', 1, 0, 1, 0)"),
-              IsOk());
+  ASSERT_THAT(
+      db_.Exec("INSERT INTO dirty VALUES (1, 'atime', 1, 0, 1, 0, NULL)"),
+      IsOk());
   ctx_.dirty.atime = false;
   EXPECT_EQ(Getattr(kRootInode).first.error, 0);
   EXPECT_THAT(checker_->violations(),
@@ -25641,6 +25941,19 @@ TEST_F(DirCacheFSDeathTest, RefusedDentryWithoutAStub) {
       "invariant violated: FAILED_PRECONDITION: tri-state: dentry \"f\" of "
       "inode 1 is "
       "refused but has no subvolume row");
+}
+
+// A generation that is the source's own may be 0: mkfs.ext4's lost+found's is.
+TEST_F(DirCacheFSTest, AnObjectOfGenerationZeroIsServed) {
+  WriteFile(Path("f"));
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  ASSERT_THAT(
+      db_.Exec(absl::StrCat("UPDATE inodes SET fuse_gen = 0 WHERE id = ", f)),
+      IsOk());
+  auto [lookup, entry] = Lookup(kRootInode, "f");
+  EXPECT_EQ(lookup.error, 0);
+  EXPECT_EQ(entry.generation, 0U);
 }
 
 TEST_F(DirCacheFSDeathTest, NonRootGenerationZero) {
@@ -26930,8 +27243,9 @@ TEST_F(DirCacheFSTest, AFailedReadOfADirtyRowIsRedoneAtTheNextRequest) {
   Start();
   checker_->RecordViolations(true);
   ASSERT_EQ(Getattr(kRootInode).first.error, 0);  // The table is read.
-  ASSERT_THAT(db_.Exec("INSERT INTO dirty VALUES (1, 'mutation', 1, 0, 1, 0)"),
-              IsOk());
+  ASSERT_THAT(
+      db_.Exec("INSERT INTO dirty VALUES (1, 'mutation', 1, 0, 1, 0, NULL)"),
+      IsOk());
   {
     // The update, as the pages of the table are refused.
     PreadFailsFor() = {DbInode(), WalInode()};
@@ -31946,12 +32260,13 @@ class ListingOfAGoneRowTest : public DirCacheFSTest {
   InodeId b_ = 0;
 };
 
-// Its handle leads to another object, as in
-// AReusedInodeNumberNeverGetsTheHeldNodeidAgain.
+// Its handle leads to another object than the row's, whose generation is made
+// another.
 TEST_F(ListingOfAGoneRowTest, TheNewObjectOfTheNameIsListed) {
   for (uint32_t size : {kRoomyListingBuffer, kOneName}) {
     SCOPED_TRACE(size);
     ASSERT_OK_AND_ASSIGN(InodeId b, Id("b", d_));
+    ASSERT_OK_AND_ASSIGN(CachedAttr before, GetAttr(ctx_, b));
     ASSERT_THAT(MarkAttrsUnknown(ctx_, b), IsOk());
     ASSERT_THAT(db_.Exec(absl::StrCat("UPDATE inodes SET backing_gen = "
                                       "backing_gen + 1 WHERE id = ",
@@ -31959,9 +32274,9 @@ TEST_F(ListingOfAGoneRowTest, TheNewObjectOfTheNameIsListed) {
                 IsOk());
     EXPECT_THAT(ListWhole(size),
                 IsOkAndHolds(UnorderedElementsAre(".", "..", "a", "b", "c")));
-    EXPECT_THAT(GetAttr(ctx_, b),
-                ::absl_testing::StatusIs(absl::StatusCode::kNotFound));
-    EXPECT_THAT(Id("b", d_), IsOkAndHolds(Ne(b)));
+    ASSERT_OK_AND_ASSIGN(CachedAttr after, GetAttr(ctx_, b));
+    EXPECT_EQ(after.backing_gen, before.backing_gen) << "a new row";
+    EXPECT_THAT(Id("b", d_), IsOkAndHolds(b));
   }
 }
 
@@ -33343,6 +33658,31 @@ TEST_F(NamesBelowTest, ANotedNameThatLeadsElsewhereIsNotFound) {
   EXPECT_EQ(Lookup(mp_, "only").first.error, -ENOENT);
 }
 
+// The child's own row may have gone and be made again meanwhile.
+TEST_F(NamesBelowTest, ANotedNameLeadsToItsChildWhoseRowWasMadeAgain) {
+  ASSERT_NO_FATAL_FAILURE(StartAgain({"mp"}));
+  EXPECT_EQ(Find(only_, "."), only_);
+  ASSERT_OK_AND_ASSIGN(uint64_t walk, OpenAs(mp_, 0));
+  ASSERT_THAT(ListPart(mp_, true, 0, kRoomyListingBuffer, walk), IsOk());
+  EXPECT_EQ(CloseDirectory(mp_, walk).error, 0);
+  ASSERT_THAT(InvalidateInode(ctx_, only_), IsOk());
+  EXPECT_EQ(Find(mp_, "only"), only_);
+}
+
+// ... also if the other object has the child's inode number.
+TEST_F(NamesBelowTest, ANotedNameOfAReusedInodeNumberIsNotFound) {
+  ASSERT_NO_FATAL_FAILURE(StartAgain({"mp"}));
+  EXPECT_EQ(Find(only_, "."), only_);
+  ASSERT_OK_AND_ASSIGN(uint64_t walk, OpenAs(mp_, 0));
+  ASSERT_THAT(ListPart(mp_, true, 0, kRoomyListingBuffer, walk), IsOk());
+  EXPECT_EQ(CloseDirectory(mp_, walk).error, 0);
+  uint64_t number = InoOf(Path("mp/only"));
+  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("mp/only"), 0), IsOk());
+  WriteFile(Path("mp/only"));
+  ASSERT_EQ(InoOf(Path("mp/only")), number) << "ext4 gives it again";
+  EXPECT_EQ(Lookup(mp_, "only").first.error, -ENOENT);
+}
+
 // Whom a set name's directory lets in is for the kernel to check, by what the
 // backing has each time it asks: the mount over it changes that with no
 // request.
@@ -33761,8 +34101,9 @@ TEST_F(NamesBelowTest, AStartWhoseCacheFailsLeavesNothingOldBelow) {
   };
   // What only the start of a run with names asks; backing_fault_test fails each
   // of a start's others.
-  start_fails_in_ = {kSqlLookup, kSqlPresentDentryByInode, kSqlHasRowBelowRoot,
-                     kSqlHasDoubtedRow, kSqlInsertNewRow};
+  start_fails_in_ = {
+      kSqlLookup,        kSqlPresentDentryByInode, kSqlHasRowBelowRoot,
+      kSqlHasDoubtedRow, kSqlDropDirtyOfAnother,   kSqlReinstateInode};
   ASSERT_NO_FATAL_FAILURE(StartAgain({"mp"}));
   mode_t mode = kOldMode;
   mode_t other = kNewMode;
@@ -35428,6 +35769,10 @@ class FaultIteration : public DirCacheFSTest {
     ASSERT_THAT(BackingSetxattr(Path("f1"), "user.k", BlobOf(value), 0),
                 IsOk());
     ASSERT_THAT(BackingSymlinkat("f1", DirFd::Cwd(), Path("s")), IsOk());
+    for (std::string_view name : {"d/g1", "d", "s"}) {
+      unread_.push_back(
+          static_cast<InodeId>(kDerivedNodeidBase + InoOf(Path(name))));
+    }
   }
 
   InodeId L(InodeId parent, std::string_view name) {
@@ -35476,6 +35821,18 @@ class FaultIteration : public DirCacheFSTest {
       Opendir(d);
       Releasedir(d);
     }
+  }
+
+  void Mkdirs() {
+    Mkdir(kRootInode, "m1");
+    Mkdir(kRootInode, "m2");
+    Mkdir(kRootInode, "d");  // EEXIST
+    if (InodeId d = L(kRootInode, "d"); d != 0) Mkdir(d, "m3");
+    if (InodeId m = L(kRootInode, "m1"); m != 0) Mkdir(m, "m4");
+  }
+
+  void LooksUpHandles() {
+    for (InodeId id : unread_) Lookup(id, ".");
   }
 
   // The workloads: about ten requests each, ignoring their replies (a
@@ -35534,11 +35891,7 @@ class FaultIteration : public DirCacheFSTest {
       }
       Rename(kRootInode, "missing", kRootInode, "r3");
     } else if (workload == "mkdir") {
-      Mkdir(kRootInode, "m1");
-      Mkdir(kRootInode, "m2");
-      Mkdir(kRootInode, "d");  // EEXIST
-      if (InodeId d = L(kRootInode, "d"); d != 0) Mkdir(d, "m3");
-      if (InodeId m = L(kRootInode, "m1"); m != 0) Mkdir(m, "m4");
+      Mkdirs();
     } else if (workload == "rmdir") {
       L(kRootInode, "e1");
       Simple(FUSE_RMDIR, kRootInode, "e1");
@@ -35583,6 +35936,9 @@ class FaultIteration : public DirCacheFSTest {
       }
     } else if (workload == "open-release") {
       OpensAndReleases();
+    } else if (workload == "handle") {
+      // Of objects whose names the cache has not read.
+      LooksUpHandles();
     } else if (workload == "forget") {
       InodeId f1 = L(kRootInode, "f1");
       L(kRootInode, "f1");
@@ -35872,6 +36228,7 @@ class FaultIteration : public DirCacheFSTest {
   bool started_ = true;
   // The recovery's, which the checker has a hook on.
   std::optional<sqlite3::Connection> recovered_;
+  std::vector<InodeId> unread_;  // What the "handle" workload looks up.
 };
 
 // `err`'s name, for a finding.
@@ -35895,8 +36252,8 @@ std::vector<int> ErrnosFor(std::string_view call) {
 }
 
 constexpr std::string_view kWorkloads[] = {
-    "lookup", "create",  "write", "unlink",  "rename",       "mkdir",
-    "rmdir",  "setattr", "xattr", "readdir", "open-release", "forget"};
+    "lookup",  "create", "write",   "unlink",       "rename", "mkdir", "rmdir",
+    "setattr", "xattr",  "readdir", "open-release", "forget", "handle"};
 
 // Which of the calls by one name after a hook `site` is.
 std::string PlaceOf(const FaultSweep::Site &site) {
@@ -41221,8 +41578,9 @@ TEST_F(DeadConnectionTest, ARowBesideAKeptFilesIsSeenWithTheFlagFalse) {
   ASSERT_FALSE(ctx_.dirty.any);
   ASSERT_EQ(Getattr(kRootInode).first.error, 0);
   EXPECT_THAT(checker_->violations(), IsEmpty());
-  ASSERT_THAT(db_.Exec("INSERT INTO dirty VALUES (1, 'mutation', 1, 0, 1, 0)"),
-              IsOk());
+  ASSERT_THAT(
+      db_.Exec("INSERT INTO dirty VALUES (1, 'mutation', 1, 0, 1, 0, NULL)"),
+      IsOk());
   EXPECT_EQ(Getattr(kRootInode).first.error, 0);
   EXPECT_THAT(checker_->violations(),
               Contains(HasSubstr("dirty-set: Context::dirty.any is false "
@@ -42074,6 +42432,34 @@ TEST_F(SyncPointTest, AProgramsFailedFsyncMarksTheFile) {
   ASSERT_EQ(Release(f, fh).error, 0);
   SyncAll();
   EXPECT_THAT(NeedsOf(f), Needs(DirtyNeeds::kFailed));
+}
+
+// The failure is the object's: a file that got the inode number, and with it
+// the nodeid, of one whose data failed has none, while the same file, whose row
+// was dropped and is read again, still has (cache::StartClean).
+TEST_F(SyncPointTest, AFileWithTheNumberOfAFailedOneHasNotFailed) {
+  MakeOldFile();
+  MakeOldFileAt(Path("g"));
+  Start();
+  InodeId f = Look("f");
+  InodeId g = Look("g");
+  for (InodeId id : {f, g}) {
+    ASSERT_THAT(MarkSyncFailed(ctx_, id, EIO), IsOk());
+    Forget(id, 1);
+    ASSERT_THAT(DeleteInode(ctx_, id), IsOk());
+  }
+  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("f"), 0), IsOk());
+  MakeOldFile();
+  ASSERT_EQ(Look("f"), f) << "ext4 reuses the freed inode number";
+  ASSERT_EQ(Look("g"), g);
+  EXPECT_THAT(NeedsOf(g), Needs(DirtyNeeds::kFailed));
+  for (auto [id, told] : {std::pair(f, 0), std::pair(g, -EIO)}) {
+    auto [open, fh] = Open(id, O_WRONLY);
+    ASSERT_EQ(open.error, 0);
+    EXPECT_EQ(Fsync(id, fh).error, told);
+    EXPECT_EQ(Release(id, fh).error, 0);
+  }
+  EXPECT_THAT(NeedsOf(f), Not(Needs(DirtyNeeds::kFailed)));
 }
 
 // The opens of a file share one backing descriptor, which the kernel tells once

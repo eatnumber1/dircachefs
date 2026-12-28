@@ -38,6 +38,7 @@
 #include "dcfs/backing_filesystem.h"
 #include "dcfs/context.h"
 #include "dcfs/file_handle.h"
+#include "dcfs/handle_identity.h"
 #include "dcfs/migrate.h"
 #include "dcfs/protocol_events.h"
 #include "dcfs/rename_plan.h"
@@ -933,7 +934,13 @@ DirtyNeeds FirstRecordNeeds(const Context &ctx, mode_t mode) {
 absl::StatusOr<bool> ShownOutside(Context &ctx, InodeId id,
                                   const struct statx &stx) {
   const MountpointNames &mountpoints = ctx.mountpoints;
-  if (!mountpoints.Guarded()) return true;
+  if (!mountpoints.Guarded()) {
+    // Of a file that a handle has reached, one name: SOURCE's own links are all
+    // that the cache can know of.
+    if (!ctx.unnamed_rows || S_ISDIR(stx.stx_mode)) return true;
+    ASSIGN_OR_RETURN(int64_t names, CountNamesOf(ctx, id));
+    return names > 0;
+  }
   if (mountpoints.Below(id)) return false;
   if (mountpoints.outside.contains(id)) return true;
   ASSIGN_OR_RETURN(int64_t names, CountNamesOf(ctx, id));
@@ -942,12 +949,23 @@ absl::StatusOr<bool> ShownOutside(Context &ctx, InodeId id,
 
 // After a record of `stx` for `id`, which was not known to be outside.
 absl::Status JudgeRecord(Context &ctx, InodeId id, const struct statx &stx) {
-  if (!ctx.mountpoints.MarksFirstRecords() || stx.stx_nlink == 0) {
-    return absl::OkStatus();
+  if (stx.stx_nlink == 0) {
+    return ctx.unnamed_rows ? Execute(ctx, kSqlForgetSide, id).status()
+                            : absl::OkStatus();
   }
   ASSIGN_OR_RETURN(bool outside, ShownOutside(ctx, id, stx));
   if (!outside) return Execute(ctx, kSqlForgetSide, id).status();
   return MarkDirty(ctx, {{id}}, FirstRecordNeeds(ctx, stx.stx_mode));
+}
+
+// The same of a row that was made of `stx` just now. (Where only
+// Context::unnamed_rows matters, whoever makes one by a name gives it that name
+// next, and RecordByNumber sees to its own.)
+absl::Status JudgeNewRow(Context &ctx, InodeId id, const struct statx &stx) {
+  if (!ctx.mountpoints.MarksFirstRecords() || stx.stx_nlink == 0) {
+    return absl::OkStatus();
+  }
+  return JudgeRecord(ctx, id, stx);
 }
 
 // Runs `write`, which records `stx` as the attributes of `id`, in the caller's
@@ -957,7 +975,7 @@ absl::Status JudgeRecord(Context &ctx, InodeId id, const struct statx &stx) {
 // dcfs, which keeps its attributes unknown.
 absl::Status RecordAttrs(Context &ctx, InodeId id, const struct statx &stx,
                          absl::FunctionRef<absl::Status()> write) {
-  if (!ctx.mountpoints.MarksFirstRecords()) return write();
+  if (!ctx.mountpoints.MarksFirstRecords() && !ctx.unnamed_rows) return write();
   ASSIGN_OR_RETURN(bool known, KnownOutside(ctx, id));
   RETURN_IF_ERROR(write());
   return known ? absl::OkStatus() : JudgeRecord(ctx, id, stx);
@@ -1063,11 +1081,28 @@ absl::Status UpdateMatchingRow(Context &ctx, InodeId id,
   return update->ExecuteOnce();
 }
 
-// No existing row matched: insert a fresh one with a new random fuse_gen.
+// No existing row matched: insert a fresh one. Its nodeid and generation are
+// the backing's inode number and generation where the handle holds them
+// (BackingFilesystem::handle_format), else the next one up and a random one.
 absl::StatusOr<UpsertResult> InsertNewRow(Context &ctx, uint64_t ino,
                                           uint64_t backing_gen,
                                           const FileHandle &handle,
                                           const struct statx &stx) {
+  if (ctx.filesystem.handle_format.has_value()) {
+    ASSIGN_OR_RETURN(HandleIdentity identity,
+                     ReadHandle(*ctx.filesystem.handle_format, handle));
+    InodeId id = static_cast<InodeId>(kDerivedNodeidBase + ino);
+    RETURN_IF_ERROR(StartClean(ctx, id, identity.generation));
+    ASSIGN_OR_RETURN(Statement * insert, ctx.db.Prepared(kSqlReinstateInode));
+    RETURN_IF_ERROR(
+        insert->BindAll(id, ino, backing_gen, int64_t{identity.generation}));
+    RETURN_IF_ERROR(BindHandle(*insert, 5, handle));
+    RETURN_IF_ERROR(BindAttrs(*insert, 7, stx));
+    RETURN_IF_ERROR(insert->ExecuteOnce());
+    RETURN_IF_ERROR(NoteUncachedTimes(ctx, id, stx));
+    return UpsertResult{
+        .id = id, .fuse_gen = identity.generation, .created = true};
+  }
   // Random, never 0 (the root's): see schema.sql's identity model.
   const uint32_t fuse_gen = absl::Uniform(absl::IntervalClosedClosed, ctx.rng,
                                           uint32_t{1}, UINT32_MAX);
@@ -1092,7 +1127,7 @@ absl::Status ReinstateInode(Context &ctx, InodeId id, uint32_t fuse_gen,
   RETURN_IF_ERROR(BindHandle(*insert, 5, handle));
   RETURN_IF_ERROR(BindAttrs(*insert, 7, stx));
   RETURN_IF_ERROR(insert->ExecuteOnce());
-  RETURN_IF_ERROR(JudgeRecord(ctx, id, stx));
+  RETURN_IF_ERROR(JudgeNewRow(ctx, id, stx));
   // A relinked object is a written file, always (only an O_TMPFILE file,
   // born with a writable open, can get a name back: fs/namei.c:vfs_link's
   // I_LINKABLE; formal/kcache.tla, RelinkWritten): a writer of it, or a
@@ -1172,7 +1207,7 @@ absl::StatusOr<UpsertResult> UpsertInode(Context &ctx, const FileHandle &handle,
     }
     ASSIGN_OR_RETURN(result, InsertNewRow(ctx, ino, backing_gen, handle, stx));
     if (born == Born::kHere) return absl::OkStatus();
-    return JudgeRecord(ctx, result.id, stx);
+    return JudgeNewRow(ctx, result.id, stx);
   }));
   return result;
 }
@@ -1240,7 +1275,7 @@ absl::Status LinkDentry(Context &ctx, InodeId parent, std::string_view name,
 }
 
 absl::Status RecordNamed(Context &ctx, InodeId id, const struct statx &stx) {
-  if (!ctx.mountpoints.Guarded()) return absl::OkStatus();
+  if (!ctx.MayLackSide()) return absl::OkStatus();
   ASSIGN_OR_RETURN(bool known, KnownOutside(ctx, id));
   return known ? absl::OkStatus() : UpdateAttr(ctx, id, stx);
 }
@@ -1582,9 +1617,10 @@ absl::Status SetXattrsComplete(Context &ctx, InodeId id, bool complete) {
 
 namespace {
 
-// Whether xattrs of `id` may be recorded: rule A for mountpoint names.
+// Whether xattrs of `id` may be recorded: rule A for mountpoint names, and the
+// same for Context::unnamed_rows.
 absl::StatusOr<bool> MayRecordXattrs(Context &ctx, InodeId id) {
-  if (!ctx.mountpoints.Guarded()) return true;
+  if (!ctx.MayLackSide()) return true;
   return KnownOutside(ctx, id);
 }
 
@@ -1699,7 +1735,18 @@ absl::Status InvalidateInodeThen(Context &ctx, InodeId id,
 
 }  // namespace
 
+void NoteHeldGeneration(Context &ctx, InodeId id, uint32_t fuse_gen) {
+  if (!ctx.filesystem.handle_format.has_value()) return;
+  if (ctx.lookup_counts == nullptr || !ctx.lookup_counts->contains(id)) return;
+  // The first one stays: the kernel has been told of none since.
+  ctx.held_generations.try_emplace(id, fuse_gen);
+}
+
 absl::Status InvalidateInode(Context &ctx, InodeId id) {
+  if (ctx.lookup_counts != nullptr && ctx.lookup_counts->contains(id)) {
+    absl::StatusOr<CachedAttr> row = GetAttr(ctx, id);
+    if (row.ok()) NoteHeldGeneration(ctx, id, row->fuse_gen);
+  }
   return InvalidateInodeThen(ctx, id, [] {});
 }
 
@@ -2752,6 +2799,44 @@ int TellWriteError(Context &ctx, InodeId id, uint64_t &seen) {
         << recorded;
   }
   return told;
+}
+
+absl::Status StartClean(Context &ctx, InodeId id, uint32_t fuse_gen) {
+  // (What a rollback of the caller's transaction leaves dropped here is learnt
+  // again, or belonged to an object that is gone.)
+  ctx.keeps_atime.erase(id);
+  ctx.owner_is_mapped.erase(id);
+  MountpointNames &mountpoints = ctx.mountpoints;
+  mountpoints.outside.erase(id);
+  mountpoints.below.erase(id);
+  if (auto at = mountpoints.ids.find(id);
+      at != mountpoints.ids.end() && at->second.fuse_gen != fuse_gen) {
+    mountpoints.ids.erase(at);
+  }
+  DirtyState &dirty = ctx.dirty;
+  if (!dirty.durable.contains(id) && !dirty.write_errors.contains(id) &&
+      !dirty.unrecorded_failures.contains(id)) {
+    return absl::OkStatus();  // the insert's trigger drops the row, if any
+  }
+  ASSIGN_OR_RETURN(int64_t dropped,
+                   Execute(ctx, kSqlDropDirtyOfAnother, id, int64_t{fuse_gen}));
+  if (dropped == 0) return absl::OkStatus();
+  dirty.durable.erase(id);
+  dirty.write_errors.erase(id);
+  dirty.unrecorded_failures.erase(id);
+  return absl::OkStatus();
+}
+
+absl::Status NoteInRoot(Context &ctx, std::string_view name, InodeId id) {
+  if (!ctx.mountpoints.names.contains(name)) return absl::OkStatus();
+  absl::StatusOr<CachedAttr> attr = GetAttr(ctx, id);
+  // (A stub has no row of an inode.)
+  if (!attr.ok() && !absl::IsNotFound(attr.status())) return attr.status();
+  ctx.mountpoints.ids.insert_or_assign(
+      id, MountpointNames::AtName{
+              .name = std::string(name),
+              .fuse_gen = attr.ok() ? attr->fuse_gen : uint32_t{0}});
+  return absl::OkStatus();
 }
 
 void EndWriteErrors(Context &ctx, InodeId id) {

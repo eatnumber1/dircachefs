@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // What a FUSE mount's file handles hold and what the kernel asks of the
 // server when a handle's inode is no longer in its cache
-// (docs/plan/handles-design.md, facts 5 to 8; Linux v6.12, v6.18 and
+// (docs/plan/notes/node-ids-from-backing-2026-12-25.md,
+// facts 5 to 8; Linux v6.12, v6.18 and
 // v7.3-rc7: fs/fuse/inode.c:fuse_encode_fh, fuse_get_dentry, fuse_get_parent,
 // fuse_iget, fs/fuse/dir.c:fuse_lookup_name). The server is
 // fusewire/testonly/raw_fuse.h with FUSE_EXPORT_SUPPORT.

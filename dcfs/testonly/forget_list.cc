@@ -127,6 +127,11 @@ absl::Status ForgetSynced(Context &ctx, const RowKey & /*key*/) {
   return SetSyncOwed(ctx.db, true);
 }
 
+absl::Status ForgetThatAllAreNamed(Context &ctx, const RowKey & /*key*/) {
+  ctx.unnamed_rows = true;
+  return SetUnnamedRows(ctx.db);
+}
+
 absl::Status ForgetClosedMountpoints(Context &ctx, const RowKey & /*key*/) {
   return Run(ctx, "UPDATE cache_state SET closed_mountpoints = ''");
 }
@@ -208,16 +213,20 @@ ForgetList MakeForgetList() {
   list.forgettable.push_back({.table = "held_inodes",
                               .columns = Joined({"copied"}, AttrColumns()),
                               .forget = ForgetHeldCopy});
-  list.forgettable.push_back(
-      {.table = "dirty",
-       .columns = {"inode", "reason", "seq", "carried", "needs", "untold"},
-       .forget = ForgetDirtyRow});
+  list.forgettable.push_back({.table = "dirty",
+                              .columns = {"inode", "reason", "seq", "carried",
+                                          "needs", "untold", "fuse_gen"},
+                              .forget = ForgetDirtyRow});
   list.forgettable.push_back({.table = "cache_state",
                               .columns = {"clean_shutdown"},
                               .forget = ForgetCleanShutdown});
   list.forgettable.push_back({.table = "cache_state",
                               .columns = {"sync_owed"},
                               .forget = ForgetSynced});
+  // A file's attributes are then recorded only once a name of it is known.
+  list.forgettable.push_back({.table = "cache_state",
+                              .columns = {"unnamed_rows"},
+                              .forget = ForgetThatAllAreNamed});
   // The next start syncs once, and forgets what no name leads to.
   list.forgettable.push_back({.table = "cache_state",
                               .columns = {"closed_mountpoints"},
@@ -269,7 +278,9 @@ ForgetList MakeForgetList() {
                  "that NFS clients' handles stay valid: \"Yes, that's a firm "
                  "requirement.\" That the row may therefore not be forgotten "
                  "is our conclusion, not his words",
-       .harm = "an NFS client gets a stale handle for a file that is there"});
+       .harm = "an NFS client gets a stale handle for a file that is there, "
+               "where the node id is not made from the inode number "
+               "(RecordByNumber makes such a row again)"});
   list.kept.push_back(
       {.table = "cache_state",
        .columns = {"id", "schema_version", "source_identity"},
@@ -347,7 +358,8 @@ ForgetList MakeForgetList() {
                "snapshot's placeholder, whose generation is drawn, for good"});
   list.kept.push_back(
       {.table = "dirty",
-       .columns = {"inode", "reason", "seq", "carried", "needs", "untold"},
+       .columns = {"inode", "reason", "seq", "carried", "needs", "untold",
+                   "fuse_gen"},
        .predicate = "needs = 3 OR EXISTS (SELECT 1 FROM inodes "
                     "WHERE inodes.id = dirty.inode)",
        .reason = "it alone says that the disk may not have what the cache "
@@ -438,6 +450,9 @@ CacheMarks MakeCacheMarks() {
               "whether these rows can be trusted; a fresh cache has none");
   bookkeeping("cache_state", {"sync_owed"},
               "a fresh cache owes one sync, so it is set again");
+  bookkeeping("cache_state", {"unnamed_rows"},
+              "whether files' rows have to be asked for their side; a fresh "
+              "cache has none that do");
   bookkeeping("cache_state", {"subvolume_rows_dropped"},
               "a counter for this run's sweep");
   bookkeeping("cache_state", {"last_placeholder_id"},
@@ -447,7 +462,8 @@ CacheMarks MakeCacheMarks() {
               "none");
   bookkeeping("cache_state", {"closed_mountpoints"},
               "what was already forgotten from these rows");
-  only_here("inodes", {"id", "fuse_gen"}, "H1");
+  read_again("inodes", {"id", "fuse_gen"}, "made from the inode number");
+  only_here("inodes", {"id", "fuse_gen"}, "H1", "of the other filesystems");
   read_again("inodes", {"backing_ino", "backing_gen", "handle_type", "handle"});
   bookkeeping("inodes", {"attrs_valid", "xattrs_complete"},
               "whether the columns beside it are current");
@@ -481,6 +497,7 @@ CacheMarks MakeCacheMarks() {
               "of the values other than 3 (failed)");
   only_here("dirty", {"needs"}, "H4", "of the value 3 (failed)");
   only_here("dirty", {"untold"}, "H5");
+  bookkeeping("dirty", {"fuse_gen"}, "whose failure the row still tells of");
   only_here("held_inodes", {"inode", "written"}, "H6");
   bookkeeping("held_inodes",
               {"copied", "mode", "nlink", "uid", "gid", "rdev", "size",
@@ -496,9 +513,21 @@ CacheMarks MakeCacheMarks() {
                           .difference = difference,
                           .standing = Defect{.row = row, .owner = kOwner}});
   };
-  defect("H1", {"inodes.id", "inodes.fuse_gen"}, "F3128",
-         "after the cache is deleted an NFS client's file handle, which "
-         "carries the node id and generation, is ESTALE");
+  list.facts.push_back(
+      {.id = "H1",
+       .columns = {"inodes.id", "inodes.fuse_gen"},
+       .difference =
+           "after the cache is deleted an NFS client's file handle, which "
+           "carries the node id and generation, is ESTALE where these are not "
+           "the filesystem's own",
+       .standing = Allowed{
+           .words = "For a tmpfs source the cache can be the source of truth "
+                    "for handles too. In general any backing that the handle "
+                    "cannot fit in the inode + generation is acceptable.",
+           .date = "2026-12-26",
+           .file = "docs/manual.md",
+           .heading = "Exporting over NFS",
+           .paragraph = "**If the cache database is deleted**"}});
   defect("H1b", {"subvolumes.id", "subvolumes.fuse_gen"}, "F3148",
          "the same for a snapshot's placeholder");
   list.facts.push_back(

@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // File handles, which an NFS server gives its clients: name_to_handle_at(2)
 // and open_by_handle_at(2) through dcfs (docs/design.md, "Identity"). A handle
-// outlives the daemon, as NFS servers restart under their clients, and is
-// ESTALE when its object is gone or the cache was wiped. The comments name the
-// checks of the shell script this replaced.
+// outlives the daemon, as NFS servers restart under their clients, and the
+// cache, and is ESTALE when its object is gone. The comments name the checks of
+// the shell script this replaced.
 #include <asm-generic/errno.h>
 #include <fcntl.h>
 
@@ -151,17 +151,17 @@ TEST_F(HandlesTest, AHandleOfARecycledInodeIsStale) {
   EXPECT_EQ(ErrorOf(old), ESTALE) << "reused: " << reused;
 }
 
-// db-wipe-*: the one restart that a handle does not survive. A new cache
-// starts its generations at random.
-TEST_F(HandlesTest, AHandleOfAWipedCacheIsStale) {
+// db-wipe-*: a new cache gives the file the same generation, the backing's.
+TEST_F(HandlesTest, AHandleOfAWipedCacheOpensItsFile) {
   ASSERT_OK_AND_ASSIGN(ExportedHandle old, ExportedHandle::Of(kFile));
   ASSERT_THAT(Stop(), IsOk());
   for (std::string_view suffix : {"", "-wal", "-shm", "-journal"}) {
     RemoveAll(absl::StrCat(cache_, suffix));
   }
   ASSERT_THAT(Start(), IsOk());
-  EXPECT_THAT(ReadFileToString(kFile), IsOkAndHolds(kContents));
-  EXPECT_EQ(ErrorOf(old), ESTALE);
+  EXPECT_THAT(ReadBy(old), IsOkAndHolds(kContents));
+  ASSERT_OK_AND_ASSIGN(ExportedHandle after, ExportedHandle::Of(kFile));
+  EXPECT_EQ(GenerationOf(after), GenerationOf(old));
 }
 
 }  // namespace

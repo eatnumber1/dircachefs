@@ -27,6 +27,7 @@
 #include <utility>
 #include <vector>
 
+#include "absl/functional/function_ref.h"
 #include "absl/random/random.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
@@ -1295,6 +1296,36 @@ TEST_F(TraceRecorderTest, IdentityTraceRecordsResolutionsAndRowsGoing) {
   EXPECT_THAT(lines[8], HasSubstr("\"ev\":\"crash\""));
   EXPECT_THAT(lines[9], AllOf(HasSubstr("\"ev\":\"start\""),
                               HasSubstr("\"st\":{\"row\":false}")));
+}
+
+// A nodeid that is an inode number comes back for another directory once the
+// first one's row has gone. That one has a trace of its own, also where the
+// first one's had ended in a cut.
+TEST_F(TraceRecorderTest, ADirectoryWithAnEarlierOnesNodeidHasItsOwnTrace) {
+  // chosen: no row's inode number.
+  constexpr uint64_t kIno = 77;
+  ASSERT_OK_AND_ASSIGN(InodeId d, MakeDir(kRootInode, "first", kIno));
+  StartTrace();
+  // A mutation of the directory itself, which the model does not have.
+  {
+    RequestScope scope(*ctx_.events, ctx_, {.op = Op::kSetattr, .ino = d});
+    ctx_.events->MutationBegun(
+        ctx_, [d](absl::FunctionRef<void(InodeId)> each) { each(d); },
+        /*synced=*/true);
+  }
+  Tick();
+  ASSERT_THAT(DeleteInode(ctx_, d), IsOk());
+  Tick();
+  ASSERT_THAT(
+      db_.Exec(absl::StrCat("INSERT INTO inodes (id, backing_ino, backing_gen, "
+                            "fuse_gen, mode) VALUES (",
+                            d, ", ", kIno, ", 1, 1, ", S_IFDIR | 0755, ")")),
+      IsOk());
+  ASSERT_THAT(LinkDentry(ctx_, kRootInode, "second", d), IsOk());
+  ASSERT_THAT(MarkDirComplete(ctx_, d, false), IsOk());
+  Tick();
+  EXPECT_THAT(LinesWithPrefix(absl::StrCat("DCFS-TRACE test ", d, ".2 ")),
+              Contains(HasSubstr("\"ev\":\"begin\"")));
 }
 
 // --- A daemon process of a guest boot (main_recorder.cc) -----------------

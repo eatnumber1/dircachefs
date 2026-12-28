@@ -74,6 +74,8 @@
 #include "dcfs/backing.h"
 #include "dcfs/context.h"
 #include "dcfs/exit_status.h"
+#include "dcfs/handle_identity.h"
+#include "dcfs/interruption_point.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/migrate.h"
 #include "dcfs/mount_fds.h"
@@ -84,6 +86,7 @@
 #include "dcfs/testonly/cache_vs_backing.h"
 #include "dcfs/testonly/capabilities.h"
 #include "dcfs/testonly/trace_recorder.h"
+#include "fusewire/proc_dir.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "sqlite3.h"
@@ -1408,6 +1411,9 @@ class StartFaultTest : public BackingFaultTest {
                 IsOk());
     ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("clean/read"), kBefore),
                 IsOk());
+    // Of this and of dir/link the cache reads nothing.
+    ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("clean/read/new"), kBefore),
+                IsOk());
     // The run before: a chmod of "dir" and a mkdir of "lost", recorded, and
     // dirty; and in "clean", which is listed and not dirty, a dirty row of
     // each kind.
@@ -1435,6 +1441,7 @@ class StartFaultTest : public BackingFaultTest {
                          LookupOrPopulate(ctx, clean.id, "changed"));
     ASSERT_OK_AND_ASSIGN(LookupResult read,
                          LookupOrPopulate(ctx, clean.id, "read"));
+    read_ = read.id;
     InodeId dirty[] = {kRootInode, dir.id, lost.id, changed.id};
     ASSERT_THAT(MarkDirty(ctx, dirty), IsOk());
     ASSERT_THAT(MarkAtimeDirty(ctx, read.id), IsOk());
@@ -1595,6 +1602,7 @@ class StartFaultTest : public BackingFaultTest {
   int sweeps_ = 0;
   InodeId dir_ = 0;
   InodeId lost_ = 0;
+  InodeId read_ = 0;
   absl::BitGen bitgen_{std::seed_seq{4, 10}};
 };
 
@@ -1754,6 +1762,92 @@ TEST_F(StartFaultTest, AStartWithANewNameForgetsWhateverFails) {
                                   IsOkAndHolds(testing::Gt(0)));
                       ExpectTheNextStartServesTheTruth(db, kBoot);
                     });
+}
+
+// A LOOKUP of "." on nodeids with no row, then of their names, whatever call
+// fails: an object is recorded or it is not, and one that no name leads to is
+// known to be one.
+TEST_F(StartFaultTest, AHandlesObjectIsRecordedWholeOrNotAtAll) {
+  auto id_of = [&](std::string_view name) -> absl::StatusOr<InodeId> {
+    ASSIGN_OR_RETURN(
+        struct statx stx,
+        BackingStatx(DirFd::Cwd(), Path(name), AT_SYMLINK_NOFOLLOW, STATX_INO));
+    return static_cast<InodeId>(kDerivedNodeidBase + stx.stx_ino);
+  };
+  ASSERT_OK_AND_ASSIGN(InodeId link, id_of("dir/link"));
+  ASSERT_OK_AND_ASSIGN(InodeId directory, id_of("clean/read/new"));
+  InterruptionPoint point("a test's lookup of a handle's object");
+  auto lookups = [&](Context &ctx) -> absl::Status {
+    FaultState &st = GetFaultState();
+    st.sqlite_counting = false;
+    RETURN_IF_ERROR(StartOn(ctx, kBoot));
+    st.sqlite_counting = true;
+    RETURN_IF_ERROR(RecordByNumber(ctx, ProcDir(), link, point));
+    // Again, after its row went and left its mark.
+    st.sqlite_counting = false;
+    RETURN_IF_ERROR(
+        ctx.db.Exec(absl::StrCat("DELETE FROM inodes WHERE id = ", link)));
+    st.sqlite_counting = true;
+    RETURN_IF_ERROR(RecordByNumber(ctx, ProcDir(), link, point));
+    RETURN_IF_ERROR(RecordByNumber(ctx, ProcDir(), directory, point));
+    RETURN_IF_ERROR(LookupOrPopulate(ctx, dir_, "link").status());
+    return LookupOrPopulate(ctx, read_, "new").status();
+  };
+  ForEachSqliteCall(
+      /*clean=*/true, lookups,
+      [&](sqlite3::Connection &db, const absl::Status &) {
+        ASSERT_OK_AND_ASSIGN(
+            int64_t unnamed,
+            ReadNumber(db, absl::StrCat("SELECT COUNT(*) FROM inodes AS i "
+                                        "WHERE id = ",
+                                        link,
+                                        " AND NOT EXISTS (SELECT 1 FROM "
+                                        "dentries WHERE inode = i.id)")));
+        ASSERT_OK_AND_ASSIGN(bool noted, GetUnnamedRows(db));
+        EXPECT_TRUE(noted || unnamed == 0);
+        ExpectTheNextStartServesTheTruth(db, kBoot);
+      });
+}
+
+// The step that gives each row the nodeid of its inode number.
+TEST_F(StartFaultTest, AConversionThatFailsLeavesTheCacheAsItWas) {
+  static constexpr std::array<SchemaStep, 1> kStep = {
+      {{.from = kSchemaVersion,
+        .sql = "UPDATE cache_state SET sync_owed = 1",
+        .gives_derived_nodeids = true}}};
+  RemoveDb();
+  {
+    ASSERT_OK_AND_ASSIGN(sqlite3::Connection db, Open());
+    ASSERT_THAT(Migrate(db, RootIdentity{.backing_ino = 2}), IsOk());
+    ASSERT_THAT(
+        db.ExecScript("INSERT INTO inodes (id, backing_ino, backing_gen, "
+                      "fuse_gen, handle_type, handle) VALUES "
+                      "(5, 50, 9, 111, 1, x'3200000001020304');"
+                      "INSERT INTO dentries VALUES (1, x'64', 'present', 5)"),
+        IsOk());
+    ASSERT_THAT(db.Checkpoint(), IsOk());
+    ASSERT_THAT(db.Close(), IsOk());
+  }
+  ASSERT_OK_AND_ASSIGN(cache_, ReadFileToString(kDb));
+  constexpr int64_t kOldId = 5;
+  constexpr int64_t kIno = 50;
+  constexpr int64_t kNewId = static_cast<int64_t>(kDerivedNodeidBase) + kIno;
+  ForEachSqliteCall(
+      /*clean=*/true,
+      [&](Context &ctx) {
+        return TakeSchemaSteps(ctx.db, kSchemaVersion, kStep,
+                               HandleFormat::kExt4);
+      },
+      [&](sqlite3::Connection &db, const absl::Status &) {
+        ASSERT_OK_AND_ASSIGN(int64_t version, GetSchemaVersion(db));
+        bool taken = version == kSchemaVersion + 1;
+        EXPECT_EQ(version, taken ? kSchemaVersion + 1 : kSchemaVersion);
+        int64_t id = taken ? kNewId : kOldId;
+        EXPECT_THAT(ReadNumber(db, "SELECT MAX(id) FROM inodes"),
+                    IsOkAndHolds(id));
+        EXPECT_THAT(ReadNumber(db, "SELECT MAX(inode) FROM dentries"),
+                    IsOkAndHolds(id));
+      });
 }
 
 // A stop with a file still held for a writer is never recorded clean,
