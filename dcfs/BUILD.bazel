@@ -3035,7 +3035,8 @@ DIR_CACHE_FS_TEST_WRAPS = [
 # The tests of dir_cache_fs_test.cc that have targets of their own.
 DIR_CACHE_FS_OWN_TARGETS = [
     "FaultSitesTest.*",
-    "NfsFaultSitesTest.*",
+    "Cases/NfsFaultSitesTest.*",
+    "Cases/CrashSweepTest.*",
     "CrashSitesTest.*",
     "InterruptSweepTest.*",
     "SlopeTest.*",
@@ -3278,7 +3279,10 @@ wrapped_qemu_cc_test(
     name = "dir_cache_fs_fault_sites_nfs_test",
     size = "small",
     srcs = ["dir_cache_fs_test.cc"],
-    args = ["--gtest_filter=NfsFaultSitesTest.*"],
+    args = [
+        "--gtest_fail_if_no_test_selected",
+        "--gtest_filter=Cases/NfsFaultSitesTest.*",
+    ],
     asan_mem = 896,  # as dir_cache_fs_fault_sites_test
     disks = [("vdb", "ext4", "32M")],
     linkopts = DIR_CACHE_FS_TEST_WRAPS + ["-Wl,--wrap=sqlite3_step"],
@@ -3288,7 +3292,7 @@ wrapped_qemu_cc_test(
     deps = DIR_CACHE_FS_TEST_DEPS + ["//dcfs/testonly:step_faults"],
 )
 
-# Row F185: the crash sweep (CrashSitesTest in dir_cache_fs_test.cc): each
+# Row F185: the crash sweep (CrashSweepTest in dir_cache_fs_test.cc): each
 # workload's daemon, in a forked child, dies before each transaction and
 # each backing call in turn, and once after the workload; after each, the
 # start that follows a crash, checked by the invariant checker and against
@@ -3300,7 +3304,10 @@ wrapped_qemu_cc_test(
     name = "dir_cache_fs_crash_sites_test",
     size = "medium",
     srcs = ["dir_cache_fs_test.cc"],
-    args = ["--gtest_filter=CrashSitesTest.*-CrashSitesTest.SweepReports*"],
+    args = [
+        "--gtest_filter=Cases/CrashSweepTest.*:CrashSitesTest.*-" +
+        "CrashSitesTest.SweepReports*",
+    ],
     # Under ASan a shard peaks at 635 MiB in use (at -m 1088, 2026-12-19:
     # the parent's fixtures through ASan's quarantine, as the fault
     # sweep's; the default 640 ran out): 635 + 50% rounds up to 960
