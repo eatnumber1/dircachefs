@@ -7,7 +7,10 @@
 // 2026-12-17: "such as recursive dcfs use"). A cache inside the contract logs
 // none; the model shows NOCOW btrfs inside it
 // (formal/MC_cachefs_wal_btrfs_nocow.cfg), so a btrfs cache logs none either.
+// Nor does a cache on a tmpfs, an in-memory cache, which a daemon's crash
+// leaves and a reboot empties.
 
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -23,6 +26,7 @@
 #include "bedrock/backing_syscalls.h"
 #include "bedrock/fd.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/dcfs_mount.h"
@@ -32,11 +36,17 @@ namespace dcfs {
 namespace {
 
 using ::absl_testing::IsOk;
+using ::absl_testing::IsOkAndHolds;
+using ::testing::Gt;
+using ::testing::HasSubstr;
+using ::testing::Not;
 
 // guest/init made /mnt.
 constexpr std::string_view kMnt = "/mnt";
 // What every violation's line contains.
 constexpr std::string_view kContract = "crash contract";
+// What the start on a new cache database logs, and no other.
+constexpr std::string_view kFirstStart = "before a fresh cache records";
 
 // True if a WARNING line of `log` names `path`: a check that could not run
 // (which names the cache database too) shows as one, so a cache inside the
@@ -118,6 +128,60 @@ TEST(CacheFsRegimeTest, ABtrfsCacheLogsNoWarning) {
   std::string db = absl::StrCat(dir, "/c.db");
   ASSERT_OK_AND_ASSIGN(std::string log, StartAndLog("btrfs_cow", db));
   EXPECT_FALSE(WarnsAbout(log, db)) << log;
+}
+
+// An in-memory cache (docs/manual.md, "An in-memory cache"): a tmpfs keeps the
+// database through the death of the daemon, so the next start is warm and
+// answers with no read of the disk. A reboot empties it (here a new tmpfs in
+// its place), so the next start is a first one, and serves what the source has
+// by then.
+TEST(CacheFsRegimeTest, ACacheOnATmpfsOutlivesTheDaemonAndNotAReboot) {
+  Ext4Disk disk("tmpfs_cache_source", "");
+  std::string src = absl::StrCat(disk.path(), "/src");
+  ASSERT_THAT(Mkdir(src), IsOk());
+  ASSERT_THAT(Mkdir(absl::StrCat(src, "/dir")), IsOk());
+  ASSERT_THAT(WriteFile(absl::StrCat(src, "/dir/a"), "alpha"), IsOk());
+  std::string dir = absl::StrCat(TestTmp(), "/in_memory");
+  ASSERT_THAT(Mkdir(dir), IsOk());
+  auto mount_tmpfs = [&dir] {
+    return BackingMount("tmpfs", dir, "tmpfs", 0, "size=16m,mode=0700");
+  };
+  ASSERT_THAT(mount_tmpfs(), IsOk());
+  std::string db = absl::StrCat(dir, "/c.db");
+  MountSpec spec = {.source = src,
+                    .mountpoint = std::string(kMnt),
+                    .cache_db = db,
+                    .flags = {"stderrthreshold=0"}};
+
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DaemonMount> mount,
+                       StartDcfsMount(spec));
+  ASSERT_OK_AND_ASSIGN(std::string log, mount->Log());
+  EXPECT_FALSE(WarnsAbout(log, db)) << log;
+  EXPECT_THAT(ListTree(kMnt), IsOk());
+  ASSERT_THAT(mount->Crash(), IsOk());
+
+  ASSERT_OK_AND_ASSIGN(mount, StartDcfsMount(spec));
+  ASSERT_OK_AND_ASSIGN(log, mount->Log());
+  EXPECT_THAT(log, HasSubstr("recovery: the last run ended uncleanly"));
+  EXPECT_THAT(log, Not(HasSubstr(kFirstStart)));
+  ASSERT_THAT(DropCachesQuiesced(src), IsOk());
+  ASSERT_OK_AND_ASSIGN(uint64_t before, CostCgroupReadRequests("vdc"));
+  EXPECT_THAT(ListTree(kMnt), IsOk());
+  EXPECT_THAT(CostCgroupReadRequests("vdc"), IsOkAndHolds(before));
+  // The counter sees a read.
+  EXPECT_THAT(CompareTrees(src, kMnt), IsOk());
+  EXPECT_THAT(CostCgroupReadRequests("vdc"), IsOkAndHolds(Gt(before)));
+  ASSERT_THAT(mount->Crash(), IsOk());
+
+  ASSERT_THAT(BackingUmount2(dir, 0), IsOk());
+  ASSERT_THAT(WriteFile(absl::StrCat(src, "/dir/b"), "beta"), IsOk());
+  ASSERT_THAT(mount_tmpfs(), IsOk());
+  ASSERT_OK_AND_ASSIGN(mount, StartDcfsMount(spec));
+  ASSERT_OK_AND_ASSIGN(log, mount->Log());
+  EXPECT_THAT(log, HasSubstr(kFirstStart));
+  EXPECT_THAT(CompareTrees(src, kMnt), IsOk());
+  EXPECT_THAT(mount->Unmount(), IsOk());
+  EXPECT_THAT(BackingUmount2(dir, 0), IsOk());
 }
 
 // A check that cannot run does not stop the start: it says so, and dcfs
