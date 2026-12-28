@@ -2187,6 +2187,13 @@ absl::StatusOr<ReplyAttr> DirCacheFS::FreshAttr(
   }());
 }
 
+absl::StatusOr<StatFields> DirCacheFS::OwnerNow(InodeId id,
+                                                const CachedAttr &row) {
+  if (row.valid) return row.st;
+  ASSIGN_OR_RETURN(ReplyAttr now, FreshAttr(id, ReplyAttr{.attr = row}));
+  return now.attr.st;
+}
+
 absl::Status DirCacheFS::BeginWriting(InodeId id) {
   holds_.BeginWriting(id);
   // A removed object has no row to mark (see Setattr); being in
@@ -2674,6 +2681,8 @@ absl::Status SetCapabilitiesForChown(const FuseRequest &req,
   return SetCapFsetidWrtInode(req, proc, st, caller);
 }
 
+}  // namespace
+
 // A setxattr of the access ACL runs with CAP_FSETID exactly where the caller
 // holds it over the inode, as a native one asks: the backing filesystem
 // clears setgid for a caller outside the file's group without it
@@ -2682,14 +2691,12 @@ absl::Status SetCapabilitiesForChown(const FuseRequest &req,
 // FUSE_SETXATTR_ACL_KILL_SGID, needs FUSE_SETXATTR_EXT, which libfuse 3.18.2
 // would not hand over (lib/fuse_lowlevel.c:_do_setxattr; kernel_facts_test's
 // FuseAclFactsTest). No other xattr's set changes the mode.
-absl::Status SetCapFsetidForAcl(const FuseRequest &req, const ProcDir &proc,
-                                std::string_view name, const StatFields &st,
-                                Credentials &caller) {
-  if (name != kAclAccessXattr) return absl::OkStatus();
-  return SetCapFsetidWrtInode(req, proc, st, caller);
+absl::Status DirCacheFS::SetCapFsetidForAcl(const FuseRequest &req, InodeId id,
+                                            const CachedAttr &row,
+                                            Credentials &caller) {
+  ASSIGN_OR_RETURN(StatFields now, OwnerNow(id, row));
+  return SetCapFsetidWrtInode(req, opts_.proc_dir, now, caller);
 }
-
-}  // namespace
 
 absl::Status DirCacheFS::Setattr(FuseRequest &req, InodeId id,
                                  const SetattrRequest &request) {
@@ -2748,10 +2755,13 @@ absl::Status DirCacheFS::Setattr(FuseRequest &req, InodeId id,
   // but for an ftruncate(2) where there is a write descriptor (WriterFor).
   ASSIGN_OR_RETURN(CachedAttr current, RequireAttr(id));
   ctx_.owner_is_mapped.erase(id);  // This may be a chown.
-  RETURN_IF_ERROR(
-      SetCapFsetidOverInode(req, opts_.proc_dir, update, current.st, caller));
-  RETURN_IF_ERROR(
-      SetCapabilitiesForChown(req, opts_.proc_dir, update, current.st, caller));
+  if (update.kill_priv || RunsAChown(update)) {
+    ASSIGN_OR_RETURN(StatFields now, OwnerNow(id, current));
+    RETURN_IF_ERROR(
+        SetCapFsetidOverInode(req, opts_.proc_dir, update, now, caller));
+    RETURN_IF_ERROR(
+        SetCapabilitiesForChown(req, opts_.proc_dir, update, now, caller));
+  }
 
   // Phase 1 of the write-through rule (see backing.cc's file comment):
   // mark the cached attributes, and the xattrs the backing filesystem
@@ -5932,8 +5942,7 @@ absl::Status DirCacheFS::Setxattr(FuseRequest &req, InodeId id,
     // Only the access ACL's set needs the object's ids (its CAP_FSETID).
     if (name == kAclAccessXattr) {
       ASSIGN_OR_RETURN(ReplyAttr before, RequireAttrOrRemoved(id));
-      RETURN_IF_ERROR(SetCapFsetidForAcl(req, opts_.proc_dir, name,
-                                         before.attr.st, caller));
+      RETURN_IF_ERROR(SetCapFsetidForAcl(req, id, before.attr, caller));
     }
     BackingCall("SetXattrFd");
     absl::Status set = SetXattrFd(caller, it->second.fd, name, value, flags);
@@ -5945,8 +5954,10 @@ absl::Status DirCacheFS::Setxattr(FuseRequest &req, InodeId id,
   // Missing row -> ESTALE; see RequireAttr().
   ASSIGN_OR_RETURN(CachedAttr current, RequireAttr(id));
   ASSIGN_OR_RETURN(Credentials caller, req.Caller(opts_.proc_dir));
-  RETURN_IF_ERROR(
-      SetCapFsetidForAcl(req, opts_.proc_dir, name, current.st, caller));
+  absl::Status asked = name == kAclAccessXattr
+                           ? SetCapFsetidForAcl(req, id, current, caller)
+                           : absl::OkStatus();
+  RETURN_IF_ERROR(asked);
 
   // Phase 1: mark this one xattr unknown, not the whole set (see
   // ForgetXattr), and the attributes (setxattr(2) bumps ctime).

@@ -47,6 +47,8 @@ enum class Step : uint64_t {
   kGetAttr,
   kNoRow,
   kCaller,
+  // The read of whose the object is, where its row does not say it.
+  kReadOwner,
   kCapFsetid,
   kNamespacedCapFsetid,
   kStatRemoved,

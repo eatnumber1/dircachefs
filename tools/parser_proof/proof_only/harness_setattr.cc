@@ -62,7 +62,9 @@
 // object with an ACL of two names, or a row with no times; that the
 // record of the capability may be one that a store unseen took away; a
 // subvolume; a filesystem that
-// keeps names of its client's (hidden_files); a directory that dcfs is mounted
+// keeps names of its client's (hidden_files); a read of the owner before the
+// change that succeeds but is not recorded (AnswerUnrecorded), or after which
+// the row is gone (ESTALE); a directory that dcfs is mounted
 // over; how a stub is refused; what the database does with a phase 1
 // (metadata_cache.cc); a commit that fails but is durable; other times than the
 // ones here; the access time in a reply for which nothing could be read; that
@@ -126,6 +128,9 @@ constexpr bool kAllElse = false;
 #else
 constexpr bool kAllElse = true;
 #endif
+// Whether one of its requests asks the caller's rights over the owner.
+constexpr bool kReadsTheOwner =
+    kWhat == What::kOwner || kWhat == What::kSize || kWhat == What::kNothing;
 enum class Object {
   kClosed,
   kOpen,
@@ -310,6 +315,7 @@ void AnObject(const Case &c) {
   g_request.in_a_chown = c.in_a_chown;
   if (c.root) g_request.caller = 0;
   g_setattr.before = AnyAttributes(c.directory);
+  g_setattr.last_recorded = AnyAttributes(c.directory);
   g_setattr.after = AnyAttributes(c.directory);
   g_request.owner = g_setattr.before.owner;
   g_request.group = g_setattr.before.group;
@@ -397,6 +403,7 @@ void CheckError(const Case &c, const absl::Status &answer) {
       Check(error == ESTALE, "error");
       return;
     case Step::kCaller:
+    case Step::kReadOwner:
     case Step::kStatRemoved:
     case Step::kSyscall:
     case Step::kSyscallThatChanged:
@@ -630,6 +637,27 @@ void ProveTheReply(Object object) {
   ProveRequest({.object = object, .stat_then_fails = true});
 }
 
+void ProveTheFailures() {
+  for (uint64_t step = 1; step <= static_cast<uint64_t>(kLastStep); ++step) {
+    // (Below, where the attributes are not known: no other one takes it.)
+    if (static_cast<Step>(step) == Step::kReadOwner) continue;
+    for (Object object : {Object::kClosed, Object::kWriter, Object::kRemoved}) {
+      ProveRequest({.object = object, .failing = static_cast<Step>(step)});
+    }
+  }
+}
+
+void ProveUnknownAttributes() {
+  for (Object object : {Object::kClosed, Object::kOpen}) {
+    ProveRequest({.object = object, .other_attributes = true});
+    if (kReadsTheOwner) {
+      ProveRequest({.object = object,
+                    .failing = Step::kReadOwner,
+                    .other_attributes = true});
+    }
+  }
+}
+
 void Prove() {
   if (kTheReply) {
     for (Object object : {Object::kClosed, Object::kOpen, Object::kDeadHeld,
@@ -645,14 +673,8 @@ void Prove() {
     ProveRequest({.object = object, .directory = true});
     ProveRequest({.object = object, .server = true});
   }
-  for (uint64_t step = 1; step <= static_cast<uint64_t>(kLastStep); ++step) {
-    for (Object object : {Object::kClosed, Object::kWriter, Object::kRemoved}) {
-      ProveRequest({.object = object, .failing = static_cast<Step>(step)});
-    }
-  }
-  for (Object object : {Object::kClosed, Object::kOpen}) {
-    ProveRequest({.object = object, .other_attributes = true});
-  }
+  ProveTheFailures();
+  ProveUnknownAttributes();
   ProveRequest({.unknown_xattrs = true});
   ProveRequest({.owns = false});
   ProveRequest({.capability_absent = true});
