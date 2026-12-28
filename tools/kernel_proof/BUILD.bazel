@@ -13,6 +13,7 @@ load(":kernel_bitcode.bzl", "kernel_bitcode")
 load(":names.bzl", "name_canary", "name_kernel", "name_proofs")
 load(":proofs.bzl", "stand_in_canary", "stand_in_proof")
 load(":syncs.bzl", "sync_canary", "sync_kernel", "sync_proofs")
+load(":xattrs.bzl", "xattr_canary", "xattr_kernel", "xattr_proofs")
 
 tree_files()
 
@@ -937,6 +938,430 @@ sync_canary(
     run = "fdatasync",
     what = "written",
 )
+
+cc_library(
+    name = "xattr_calls_header",
+    hdrs = ["xattr_calls.h"],
+)
+
+# The stand-ins of the calls on extended attributes, under either licence too.
+cc_library(
+    name = "xattr_calls",
+    srcs = ["xattr_calls.cc"],
+    hdrs = ["xattr_calls.h"],
+    visibility = ["//tools/parser_proof:__pkg__"],
+)
+
+cc_library(
+    name = "xattr_glue_header",
+    hdrs = ["xattr_glue.h"],
+)
+
+[
+    xattr_kernel(
+        name = "xattr_kernel_" + series,
+        patch = "//third_party/lkl:0001-linux-%s.patch" % release,
+        series = series,
+        tarball = "@linux_%s_tarball//file" % series,
+    )
+    for series, release in KERNELS.items()
+]
+
+[
+    xattr_proofs(
+        name = "xattr_calls_" + series,
+        kernel = ":xattr_kernel_" + series,
+        vacuity = series == "latest",
+    )
+    for series in KERNELS
+]
+
+# A rule of the stand-ins broken. Together they break each one.
+[
+    xattr_canary(
+        name = "plant_" + name,
+        kernel = ":xattr_kernel_latest",
+        plant = (old, new),
+        run = run,
+        what = what,
+    )
+    for name, run, what, old, new in [
+        (
+            "an_xattr_without_a_name",
+            "get",
+            "answer",
+            "return !name.empty() && name.size() <= XATTR_NAME_MAX;",
+            "return name.size() <= XATTR_NAME_MAX;",
+        ),
+        (
+            "an_xattr_with_too_long_a_name",
+            "get",
+            "answer",
+            " && name.size() <= XATTR_NAME_MAX;",
+            " && name.size() <= XATTR_NAME_MAX + 1;",
+        ),
+        (
+            "the_longest_name_refused",
+            "get",
+            "answer",
+            "name.size() <= XATTR_NAME_MAX",
+            "name.size() < XATTR_NAME_MAX",
+        ),
+        (
+            "an_xattr_read_whole",
+            "get",
+            "answer",
+            "size_t room = std::min(size, size_t{XATTR_SIZE_MAX});",
+            "size_t room = size;",
+        ),
+        (
+            "a_list_read_whole",
+            "list",
+            "answer",
+            "size_t room = std::min(size, size_t{XATTR_LIST_MAX});",
+            "size_t room = size;",
+        ),
+        (
+            "a_change_of_what_the_filesystem_has_not",
+            "set",
+            "answer",
+            "  return Resolve(object, name);\n",
+            "  return 0;\n",
+        ),
+        (
+            "a_removal_of_what_is_not_there",
+            "remove",
+            "answer",
+            "nullptr, XATTR_REPLACE, fate",
+            "nullptr, 0, fate",
+        ),
+        (
+            "an_unchangeable_object_changed",
+            "remove",
+            "answer",
+            "  if (write && object.unchangeable) return -EPERM;\n",
+            "",
+        ),
+        (
+            "an_unchangeable_object_not_read",
+            "get",
+            "answer",
+            "if (write && object.unchangeable)",
+            "if (object.unchangeable)",
+        ),
+        (
+            "a_security_xattr_kept_by_the_mode",
+            "get",
+            "answer",
+            "name.starts_with(kSecurity) || name.starts_with(kSystem)",
+            "name.starts_with(kSystem)",
+        ),
+        (
+            "a_system_xattr_kept_by_the_mode",
+            "set",
+            "answer",
+            "name.starts_with(kSecurity) || name.starts_with(kSystem)",
+            "name.starts_with(kSecurity)",
+        ),
+        (
+            "a_hidden_xattr_that_is_refused",
+            "get",
+            "answer",
+            "return write ? -EPERM : -ENODATA;",
+            "(void)write;\n  return -EPERM;",
+        ),
+        (
+            "a_trusted_xattr_for_all",
+            "get",
+            "answer",
+            "return caller.admin ? 0 : Hidden(write);",
+            "return 0;",
+        ),
+        (
+            "a_user_xattr_on_any_object",
+            "set",
+            "answer",
+            "  if (!S_ISREG(object.mode) && !directory && !socket) return " +
+            "Hidden(write);\n",
+            "",
+        ),
+        (
+            "a_user_xattr_on_no_socket",
+            "get",
+            "answer",
+            "S_ISSOCK(object.mode) && object.sockets_have_users",
+            "false",
+        ),
+        (
+            "a_sockets_xattr_changed_by_another",
+            "set",
+            "answer",
+            "bool owners = socket || (",
+            "bool owners = (",
+        ),
+        (
+            "a_sticky_directorys_xattr_changed_by_another",
+            "set",
+            "answer",
+            "socket || (directory && (object.mode & S_ISVTX) != 0)",
+            "socket",
+        ),
+        (
+            "a_sticky_directorys_xattr_read_by_the_owner",
+            "get",
+            "answer",
+            "return write && owners && !caller.owner",
+            "return owners && !caller.owner",
+        ),
+        (
+            "the_permission_to_read_for_a_change",
+            "set",
+            "answer",
+            "return write ? caller.write_refusal : caller.read_refusal;",
+            "return caller.read_refusal;",
+        ),
+        (
+            "a_filesystem_without_xattrs",
+            "get",
+            "answer",
+            "!object.has_xattrs || !object.has_prefix",
+            "!object.has_prefix",
+        ),
+        (
+            "a_filesystem_without_the_prefix",
+            "get",
+            "answer",
+            "!object.has_xattrs || !object.has_prefix",
+            "!object.has_xattrs",
+        ),
+        (
+            "an_xattr_that_is_only_a_prefix",
+            "get",
+            "answer",
+            "return name.size() == prefix.size() ? -EINVAL : 0;",
+            "return 0;",
+        ),
+        (
+            "an_xattr_without_a_prefix",
+            "get",
+            "answer",
+            "    return name.size() == prefix.size() ? -EINVAL : 0;\n" +
+            "  }\n" +
+            "  return -EOPNOTSUPP;",
+            "    return name.size() == prefix.size() ? -EINVAL : 0;\n" +
+            "  }\n" +
+            "  return 0;",
+        ),
+        (
+            "a_read_that_cannot_be_refused",
+            "list",
+            "answer",
+            "  if (fate.refusal != 0) return fate.refusal;\n" +
+            "  if (room",
+            "  (void)fate;\n" +
+            "  if (room",
+        ),
+        (
+            "a_read_of_more_than_there_is_room_for",
+            "list",
+            "answer",
+            "  if (room != 0 && from.length > room) return -ERANGE;\n",
+            "",
+        ),
+        (
+            "a_read_that_needs_room_for_the_length",
+            "list",
+            "answer",
+            "if (room != 0 && from.length > room)",
+            "if (from.length > room)",
+        ),
+        (
+            "a_read_that_writes_nothing",
+            "list",
+            "buffer",
+            "  if (from.length > 0 && room != 0) to = from;\n",
+            "  (void)to;\n",
+        ),
+        (
+            "more_than_the_most_told_as_too_little_room",
+            "list",
+            "answer",
+            "return answer == -ERANGE && room == most ? -E2BIG : answer;",
+            "return room > most ? -E2BIG : answer;",
+        ),
+        (
+            "an_xattr_that_is_not_there_read",
+            "get",
+            "answer",
+            "  if (!object.there && fate.refusal == 0) return -ENODATA;\n",
+            "",
+        ),
+        (
+            "a_change_that_cannot_be_refused",
+            "remove",
+            "answer",
+            "  if (fate.refusal != 0) return fate.refusal;\n" +
+            "  if (object.there",
+            "  (void)fate;\n" +
+            "  if (object.there",
+        ),
+        (
+            "a_create_of_what_is_there",
+            "set",
+            "answer",
+            "  if (object.there && (flags & XATTR_CREATE) != 0) return " +
+            "-EEXIST;\n",
+            "",
+        ),
+        (
+            "a_replace_of_nothing",
+            "set",
+            "answer",
+            "  if (!object.there && (flags & XATTR_REPLACE) != 0) return " +
+            "-ENODATA;\n",
+            "",
+        ),
+        (
+            "a_removed_xattr_that_stays",
+            "remove",
+            "there",
+            "  object.there = value != nullptr;\n",
+            "  object.there = true;\n",
+        ),
+        (
+            "a_set_that_keeps_the_value",
+            "set",
+            "value",
+            "  if (value != nullptr) object.value = *value;\n",
+            "",
+        ),
+        (
+            "a_change_on_a_readonly_mount",
+            "remove",
+            "answer",
+            "  if (object.mount_refusal != 0) return object.mount_refusal;\n",
+            "",
+        ),
+        (
+            "a_security_xattr_changed_by_all",
+            "remove",
+            "answer",
+            "  if (name.starts_with(kSecurity) && !caller.admin) return " +
+            "-EPERM;\n",
+            "",
+        ),
+        (
+            "a_get_that_needs_no_memory",
+            "get",
+            "answer",
+            "                       const XattrFate &fate) {\n" +
+            "  if (!IsName(name)) return -ERANGE;\n" +
+            "  if (size != 0 && fate.no_memory) return -ENOMEM;\n",
+            "                       const XattrFate &fate) {\n" +
+            "  if (!IsName(name)) return -ERANGE;\n",
+        ),
+        (
+            "a_set_with_an_unknown_flag",
+            "set",
+            "answer",
+            "XATTR_CREATE | XATTR_REPLACE;",
+            "XATTR_CREATE | XATTR_REPLACE | 4;",
+        ),
+        (
+            "a_set_of_a_nameless_xattr",
+            "set",
+            "answer",
+            "  if (!IsName(name)) return -ERANGE;\n" +
+            "  if (value.length > XATTR_SIZE_MAX)",
+            "  if (value.length > XATTR_SIZE_MAX)",
+        ),
+        (
+            "a_set_of_too_long_a_value",
+            "set",
+            "answer",
+            "  if (value.length > XATTR_SIZE_MAX) return -E2BIG;\n",
+            "",
+        ),
+        (
+            "a_set_that_needs_no_memory",
+            "set",
+            "answer",
+            "  if (value.length != 0 && fate.no_memory) return -ENOMEM;\n",
+            "",
+        ),
+        (
+            "a_set_told_to_try_again",
+            "set",
+            "answer",
+            "return answer == -EAGAIN ? -EOPNOTSUPP : answer;",
+            "return answer;",
+        ),
+        (
+            "a_remove_of_a_nameless_xattr",
+            "remove",
+            "answer",
+            "  if (!IsName(name)) return -ERANGE;\n" +
+            "  int64_t refused = MayChange",
+            "  int64_t refused = MayChange",
+        ),
+        (
+            "a_list_that_needs_no_memory",
+            "list",
+            "answer",
+            "                        XattrBytes &names, const XattrFate " +
+            "&fate) {\n" +
+            "  if (size != 0 && fate.no_memory) return -ENOMEM;\n",
+            "                        XattrBytes &names, const XattrFate " +
+            "&fate) {\n",
+        ),
+    ]
+]
+
+# A rule of the kernel broken.
+[
+    [
+        xattr_kernel(
+            name = "xattr_kernel_" + name,
+            patch = "//third_party/lkl:0001-linux-7.3.patch",
+            plant = ("fs/xattr.c", plant),
+            series = "latest",
+            tarball = "@linux_latest_tarball//file",
+        ),
+        xattr_canary(
+            name = "plant_xattr_kernel_" + name,
+            kernel = ":xattr_kernel_" + name,
+            run = run,
+            what = what,
+        ),
+    ]
+    for name, run, what, plant in [
+        (
+            "that_trusts_all",
+            "get",
+            "answer",
+            "s/if \\(!capable\\(CAP_SYS_ADMIN\\)\\)/if (0)/",
+        ),
+        (
+            "that_tells_no_value",
+            "get",
+            "buffer",
+            "s/copy_to_user\\(ctx->value, kvalue, error\\)/0/",
+        ),
+        (
+            "that_removes_only_the_value",
+            "remove",
+            "there",
+            "s/inode, name, NULL, 0,/inode, name, \"\", 0,/",
+        ),
+        (
+            "that_sets_half",
+            "set",
+            "value",
+            "s/__vfs_setxattr_locked\\(idmap, dentry, name, value, size,/" +
+            "__vfs_setxattr_locked(idmap, dentry, name, value, size \\/ 2,/",
+        ),
+    ]
+]
 
 # No code of dcfs is linked with the kernel's.
 linked_licences_tests(name = "linked_licences")
