@@ -168,10 +168,10 @@ class CancelInventoryTest : public ::testing::Test {
 
   // The steps that read.
   static void ReadPaths() {
-    // Each level down is populated: its names read, then every one probed.
+    // Each level down is one name probed: no directory is listed.
     TimedCold("cold-lookup-depth3", {"/bin/stat", Mounted("/t/000/00/f00")});
-    // A neighbour, which that has cached.
-    TimedCold("warm-lookup", {"/bin/stat", Mounted("/t/000/00/f01")});
+    // The same name again, which that has cached.
+    TimedCold("warm-lookup", {"/bin/stat", Mounted("/t/000/00/f00")});
     // One population: the names alone, no stat.
     TimedCold("cold-populate-big", {"/bin/find", Mounted("/big"), "-maxdepth",
                                     "1", "-name", "nomatch"});

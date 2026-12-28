@@ -12,51 +12,51 @@
 # number, 0 for vda; KIND: its requests' kind), whose metrics are the
 # requests and their bytes over the whole run.
 
-plain | ls-sigint-reads | count | 169
+plain | ls-sigint-reads | count | 136
 plain | find-sigkill-reads | count | 140
 plain | full-listing-reads | count | 1391
-plain | disk0-read | runs | 268
-plain | disk0-read | bytes | 9688064
-plain | disk1-read | runs | 457
-plain | disk1-read | bytes | 7428096
+plain | disk0-read | runs | 448
+plain | disk0-read | bytes | 9421824
+plain | disk1-read | runs | 456
+plain | disk1-read | bytes | 7292928
 plain | disk0-write | runs | 79
-plain | disk0-write | bytes | 15286272
+plain | disk0-write | bytes | 15228928
 plain | disk0-flush | runs | 43
 plain | disk0-flush | bytes | 0
 plain | disk1-write | runs | 1324
 plain | disk1-write | bytes | 198537216
 plain | disk1-flush | runs | 51
 plain | disk1-flush | bytes | 0
-plain | clock-at-end | ns | 1700000008675166827
-plain | rng-at-end | hash | 1498054369139898468
+plain | clock-at-end | ns | 1700000008835166827
+plain | rng-at-end | hash | 4896198409725199512
 
 # Upper bounds, in the plain build: the backing disk's runs (disk 1, vdb)
 # may only fall (plain's measurement).
-max | disk1-read | runs | 457
+max | disk1-read | runs | 456
 max | disk1-write | runs | 1324
 max | disk1-flush | runs | 51
 
 # The daemon's counts, every count of the COST-DAEMON line (summed over the
 # test's daemon starts), exact in the plain build.
-cost | daemon | backing_calls | 20204
+cost | daemon | backing_calls | 20088
 cost | daemon | cache_durable_points | 0
 cost | daemon | durable_transactions | 3
-cost | daemon | io_backing_read_bytes | 2483
-cost | daemon | io_backing_read_calls | 23
+cost | daemon | io_backing_read_bytes | 2789
+cost | daemon | io_backing_read_calls | 25
 cost | daemon | io_backing_resize_calls | 0
 cost | daemon | io_backing_sync_calls | 2
 cost | daemon | io_backing_write_bytes | 0
 cost | daemon | io_backing_write_calls | 0
-cost | daemon | io_cache_read_bytes | 25768044
-cost | daemon | io_cache_read_calls | 6293
+cost | daemon | io_cache_read_bytes | 26267756
+cost | daemon | io_cache_read_calls | 6415
 cost | daemon | io_cache_resize_calls | 2
 cost | daemon | io_cache_sync_calls | 9
-cost | daemon | io_cache_write_bytes | 14729172
-cost | daemon | io_cache_write_calls | 5610
+cost | daemon | io_cache_write_bytes | 14671660
+cost | daemon | io_cache_write_calls | 5589
 cost | daemon | requests_GETATTR | 1
 cost | daemon | requests_LOOKUP | 9
 cost | daemon | requests_OPENDIR | 4
 cost | daemon | requests_READDIRPLUS | 202
 cost | daemon | requests_RELEASEDIR | 4
-cost | daemon | steps | 410509
-cost | daemon | transactions | 21
+cost | daemon | steps | 497798
+cost | daemon | transactions | 23

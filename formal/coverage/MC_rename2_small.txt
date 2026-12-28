@@ -10,9 +10,9 @@
 #
 # Taken by no step here, and why:
 #  - AttrChange*, Create*, Getattr*, Readdir*, Readdirplus*, Unlink*:
-#    their requests are not in RenameSyncOnly (LookupStep, PopulateRead
-#    and PopulateCommit are taken by the renames, which resolve their
-#    names through them).
+#    their requests are not in RenameSyncOnly (LookupStep is taken by the
+#    renames, which resolve their names through it). Only a listing
+#    takes PopulateRead and PopulateCommit.
 #  - RenameWait: the kernel's lock serializes D's mutations, so a phase 1
 #    always verifies (NotRefusedUnderTheLock).
 #  - AtimeExpiry, FRead, File*, WriteSyscall, WriteReply: F's requests are
@@ -104,8 +104,8 @@ Interrupt 0
 InterruptArrives 0
 KernelWriteback 0
 LookupStep 1296
-PopulateCommit 1152
-PopulateRead 576
+PopulateCommit 0
+PopulateRead 0
 ProbesDone 411
 Prune 0
 ReaddirStep 0

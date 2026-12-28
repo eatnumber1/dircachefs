@@ -86,17 +86,17 @@ MODEL = [
 # changes). The tests run at their class's workers (small: 4; rename2_small:
 # 1; the rest 2), the twins at 1 (rename2_small: 3). To update one, run both
 # and paste the count only if they agree; if not, that is the finding.
-PHASE1_DISTINCT_STATES = 1304559
+PHASE1_DISTINCT_STATES = 1395469
 
-LONG_NAMES_DISTINCT_STATES = 226516
+LONG_NAMES_DISTINCT_STATES = 432385
 
-INTERRUPT_DISTINCT_STATES = 2377661
+INTERRUPT_DISTINCT_STATES = 2128304
 
-SMALL_DISTINCT_STATES = 810837
+SMALL_DISTINCT_STATES = 2653250
 
-NOLOCK_SMALL_DISTINCT_STATES = 149945
+NOLOCK_SMALL_DISTINCT_STATES = 292631
 
-RENAME2_SMALL_DISTINCT_STATES = 24176
+RENAME2_SMALL_DISTINCT_STATES = 23826
 
 # The real model. MC_small: every request kind and invariant, today's
 # kernel locking. MC_liveness: RecoveryTerminates. Timeout of small_test:
@@ -1929,6 +1929,7 @@ SPINUP_LIMITATIONS = {
     "spinup_relatime_writeback": "Invariant NoWritebackSpinup is violated",
     "spinup_noatime_open_sync": "Invariant NoBarrierSpinup is violated",
     "spinup_closed_after_the_question": "Action property CleanStartAlwaysReadsNothing is violated",
+    "spinup_lookup_apart": "Invariant DirSpinOnce is violated",
 }
 
 [
@@ -4738,7 +4739,7 @@ tla_trace_log_test(
 # run view_w1 and view_w4 by name and paste the count only if the two
 # agree; if they differ, that is the finding (the view merges states that
 # are not equivalent), not a number to paste.
-VIEW_DISTINCT_STATES = 1404893
+VIEW_DISTINCT_STATES = 1302153
 
 # Step 23.8b (formal/README.md, on `view_bisect/`): MC_atime.cfg with
 # MC.tla's View at 1 and 4 TLC workers; with only D's epoch folded (the
@@ -4779,11 +4780,11 @@ VIEW_DISTINCT_STATES = 1404893
 # Manual, as above; the unfolded mapping run takes 11 s.
 VIEW_FOLDED_DISTINCT_STATES = {
     "mapping": 298786,
-    "dirs": 57335,
-    "born": 16639,
+    "dirs": 112154,
+    "born": 16240,
     "cap": 47050,
-    "stop": 68069,
-    "slots": 30852,
+    "stop": 65003,
+    "slots": 29545,
 }
 
 [

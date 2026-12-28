@@ -268,13 +268,13 @@ struct ProtocolRequest {
   }
 };
 
-// What a probe of a name read: the object it holds (by its backing inode
-// number and birth time, which is what a recorder compares with the cached
-// rows), nothing, or a refused mount/subvolume boundary. The birth time
-// carries P2's decision (KnownBtime): btime_known says the statx
-// set STATX_BTIME, the epoch included; when it is false the fields spell
-// nothing (0,0), whatever the reply held there -- a value the backing did
-// not report is never traced as known.
+// What a probe of a name read, or what the cache has of a listed name that
+// needs none: the object it holds (by its backing inode number and birth time,
+// which is what a recorder compares with the cached rows), nothing, or a
+// refused mount/subvolume boundary. The birth time carries P2's decision
+// (KnownBtime): btime_known says the statx set STATX_BTIME, the epoch included;
+// when it is false the fields spell nothing (0,0), whatever the reply held
+// there -- a value the backing did not report is never traced as known.
 struct NameProbe {
   // kUnprobed: named by a listing whose request was interrupted before this
   // name's probe.
@@ -409,9 +409,8 @@ enum class LookupOutcome {
   kFound,     // served from the cache: present
   kNegative,  // served from the cache: absent
   kRefused,   // served from the cache: a refused boundary (EXDEV)
-  kResolve,   // ResolveName: unknown in a complete listing, or a name past
-              // the backing's limit (whatever the cache holds)
-  kPopulate,  // unknown, listing incomplete: PopulateDirectory
+  kResolve,   // ResolveName: unknown, or a name past the backing's limit
+              // (whatever the cache holds)
 };
 
 // What LookupOrPopulate answers a name with.
@@ -498,10 +497,9 @@ class ProtocolEvents {
 
   // --- Reading the cache and the backing filesystem ------------------
 
-  // LookupOrPopulate read the cache and decided (`listed`: whether the
-  // listing was complete, for an unknown name). Model: LookupStep (or the
-  // Arrive of a lookup, unlink or rename): serve, ResolveProbe next, or
-  // PopulateRead next. `child` is the cached row for kFound.
+  // LookupOrPopulate read the cache and decided. Model: LookupStep (or the
+  // Arrive of a lookup, unlink or rename): serve, or ResolveProbe next.
+  // `child` is the cached row for kFound.
   virtual void LookupDecided(Context & /*ctx*/, Ino /*parent*/,
                              std::string_view /*name*/,
                              LookupOutcome /*outcome*/, Ino /*child*/) {}

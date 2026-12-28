@@ -1646,12 +1646,11 @@ bool HasName(Context &ctx, InodeId id) {
   return named.ok() && named->has_value();
 }
 
-// Looks up the unknown names of `dir` until one leads to `id`. The first lookup
-// in a directory without a listing lists it: that is tried once, for the next
-// name would only try it again, and there may be as many as the directory has.
+// Looks up the unknown names of `dir` until one leads to `id`. If one fails and
+// `dir` itself cannot be opened, none is tried after it: each would fail so,
+// and there may be as many as the directory has.
 absl::Status AskForUnknownNamesOf(Context &ctx, InodeId dir, InodeId id) {
   constexpr int64_t kNamesAtOnce = 64;
-  bool tried_to_list = false;
   int64_t cursor = 0;
   bool more = true;
   while (more) {
@@ -1662,16 +1661,15 @@ absl::Status AskForUnknownNamesOf(Context &ctx, InodeId dir, InodeId id) {
       RETURN_IF_ERROR(
           CheckInterrupted(ctx, InterruptionPoint("the next lost name")));
       cursor = unknown.cursor;
-      ASSIGN_OR_RETURN(bool listed, ChildrenComplete(ctx, dir));
-      if (!listed && std::exchange(tried_to_list, true)) {
-        return absl::OkStatus();
-      }
       absl::Status asked = LookupOrPopulate(ctx, dir, unknown.name).status();
       if (HasName(ctx, id)) return absl::OkStatus();
       if (!asked.ok()) {
         LOG_EVERY_N_SEC(WARNING, 60)
             << "could not ask for " << EscapeBytes(unknown.name)
             << " in directory " << dir << ": " << asked;
+        if (!OpenNode(ctx, dir, O_PATH | O_DIRECTORY).ok()) {
+          return absl::OkStatus();
+        }
       }
     }
   }
@@ -3027,6 +3025,8 @@ struct ListedChildren {
   // could not be identified (kRefused), or one not probed (below), these in the
   // order of the probes that they need.
   std::vector<std::pair<std::string, NameProbe::Kind>> unknown = {};
+  // The names that the cache knew already (TakeKnown), with what it has.
+  std::vector<std::pair<std::string, NameProbe>> known = {};
   size_t probed = 0;
   // The first of the reading's parts (DirectoryNames::parts) whose names are
   // here. Those before it were let go of (RecordPart), or are of a request that
@@ -3060,6 +3060,48 @@ absl::Status ProbeName(Context &ctx, const FileDescriptor &dir_fd,
     listed.refused_names.push_back(
         {.name = std::move(name), .boundary = *std::move(refused)});
   }
+  return absl::OkStatus();
+}
+
+// What the cache has of the child of `dir` that a listing just named, if that
+// needs no probe: the name leads to the object of that inode number, whose
+// attributes are known.
+absl::StatusOr<std::optional<NameProbe>> KnownChild(Context &ctx, InodeId dir,
+                                                    const ListedName &name) {
+  ASSIGN_OR_RETURN(LookupResult found, CachedLookup(ctx, dir, name.name));
+  if (found.kind != LookupResult::Kind::kFound) return std::nullopt;
+  ASSIGN_OR_RETURN(CachedAttr attr, GetAttr(ctx, found.id));
+  if (!attr.valid || attr.backing_ino != name.ino) return std::nullopt;
+  struct timespec btime = BtimeOrZero(attr);
+  return NameProbe{.kind = NameProbe::Kind::kPresent,
+                   .ino = attr.backing_ino,
+                   .btime_known = attr.btime.has_value(),
+                   .btime_sec = btime.tv_sec,
+                   .btime_nsec = static_cast<uint32_t>(btime.tv_nsec)};
+}
+
+// Moves those of `names`, `dir`'s, that need no probe (KnownChild) to
+// `listed`; `epoch` is the reading's. A lookup has read them before the
+// directory was ever listed: to read them again would only cost the disk, and
+// would take a change below a bind mount made over one since for a change
+// behind dcfs.
+absl::Status TakeKnown(Context &ctx, InodeId dir, int64_t epoch,
+                       std::vector<ListedName> &names, ListedChildren &listed) {
+  // Its completeness was cleared once, perhaps for a change behind dcfs
+  // (ReconcileAttrs), after which a name may be another object's, with the
+  // number of the one before: all are read again.
+  if (epoch != 0) return absl::OkStatus();
+  std::vector<ListedName> others;
+  for (const ListedName &name : names) {
+    ASSIGN_OR_RETURN(std::optional<NameProbe> known,
+                     KnownChild(ctx, dir, name));
+    if (known.has_value()) {
+      listed.known.emplace_back(name.name, *known);
+    } else {
+      others.push_back(name);
+    }
+  }
+  names = std::move(others);
   return absl::OkStatus();
 }
 
@@ -3186,6 +3228,7 @@ absl::StatusOr<bool> RecordPart(Context &ctx, FillSnapshot snapshot,
   listed.children.clear();
   listed.refused_names.clear();
   listed.unknown.clear();
+  listed.known.clear();
   return recorded;
 }
 
@@ -3219,6 +3262,7 @@ absl::Status ReadParts(Context &ctx, FillSnapshot snapshot,
       // No probe changes the directory, so the reading goes on where it was.
       std::vector<ListedName> part;
       RETURN_IF_ERROR(ListParts(names, parts - 1, parts, part));
+      RETURN_IF_ERROR(TakeKnown(ctx, dir, names.epoch(), part, listed));
       RETURN_IF_ERROR(
           ProbeNames(ctx, names.fd(), dir_stx, dir, std::move(part), listed));
     }
@@ -3239,10 +3283,10 @@ absl::Status ReadParts(Context &ctx, FillSnapshot snapshot,
 }
 
 // Reads the names of `dir` on from where `names` is, and probes each that has
-// not been: what `dir` holds now, though names changed since the reading began.
-// Those that did are probed too, whether or not it met them. Of a reading that
-// waits, what it has come to, and none probed but where attributes come with
-// the names.
+// not been and that the cache does not know (TakeKnown): what `dir` holds now,
+// though names changed since the reading began. Those that did are probed too,
+// whether or not it met them. Of a reading that waits, what it has come to, and
+// none probed but where attributes come with the names.
 absl::StatusOr<ListedChildren> ReadChildren(Context &ctx, FillSnapshot snapshot,
                                             const struct statx &dir_stx,
                                             InodeId dir,
@@ -3263,6 +3307,7 @@ absl::StatusOr<ListedChildren> ReadChildren(Context &ctx, FillSnapshot snapshot,
       to_probe.push_back({.name = name});
     }
   }
+  RETURN_IF_ERROR(TakeKnown(ctx, dir, names.epoch(), to_probe, listed));
   RETURN_IF_ERROR(
       ProbeNames(ctx, names.fd(), dir_stx, dir, std::move(to_probe), listed));
   // At the end, each name of the parts before is of the listing too, and has
@@ -3328,6 +3373,7 @@ void TellOfRead(Context &ctx, InodeId dir, const DirectoryNames &names,
         for (const auto &[name, kind] : listed.unknown) {
           each(name, {.kind = kind});
         }
+        for (const auto &[name, known] : listed.known) each(name, known);
         if (!listed.waits) return;
         ListedChildren before;
         LogIfFailed(LeaveUnknown(names, 0, listed.first_part, before),
@@ -3347,7 +3393,9 @@ bool HasNameOfClient(const Context &ctx, const ListedChildren &listed) {
          std::ranges::any_of(listed.refused_names, is_one,
                              &RefusedName::name) ||
          std::ranges::any_of(listed.unknown, is_one,
-                             &std::pair<std::string, NameProbe::Kind>::first);
+                             &std::pair<std::string, NameProbe::Kind>::first) ||
+         std::ranges::any_of(listed.known, is_one,
+                             &std::pair<std::string, NameProbe>::first);
 }
 
 // A whole listing of `dir` showed no name of the NFS client's. No mutation of
@@ -3403,7 +3451,8 @@ absl::StatusOr<Populated> PopulateDirectory(Context &ctx, InodeId dir) {
   const absl::Status &stopped = listed.stopped;
   VLOG(1) << "populating directory " << dir << ": " << children.size()
           << " entries, " << refused_names.size() << " refused, "
-          << unknown.size() << " left unknown";
+          << unknown.size() << " left unknown, " << listed.known.size()
+          << " known before";
   // Model: PopulateRead (the snapshot, the epoch, getdents64 and every
   // probe, as one step: see formal/README.md).
   TellOfRead(ctx, dir, names, listed);
@@ -3430,7 +3479,8 @@ absl::StatusOr<Populated> PopulateDirectory(Context &ctx, InodeId dir) {
   RETURN_IF_ERROR(ctx.db.Transaction([&]() -> absl::Status {
     ASSIGN_OR_RETURN(const bool dir_ok, MayRecord(ctx, snapshot, dir, names));
     std::vector<std::string> seen;
-    seen.reserve(children.size() + refused_names.size() + unknown.size());
+    seen.reserve(children.size() + refused_names.size() + unknown.size() +
+                 listed.known.size());
     RETURN_IF_ERROR(
         RecordListed(ctx, snapshot, dir, listed, dir_ok,
                      [&](const std::string &name, LookupResult found) {
@@ -3442,6 +3492,11 @@ absl::StatusOr<Populated> PopulateDirectory(Context &ctx, InodeId dir) {
     for (const auto &[name, kind] : unknown) {
       result.entries[name] =
           LookupResult{.kind = LookupResult::Kind::kUnknown, .id = 0};
+      seen.push_back(name);
+    }
+    for (const auto &[name, known] : listed.known) {
+      // As the row has it now: its object may have gone since it was read.
+      ASSIGN_OR_RETURN(result.entries[name], CachedLookup(ctx, dir, name));
       seen.push_back(name);
     }
     if (!dir_ok) {
@@ -3458,6 +3513,7 @@ absl::StatusOr<Populated> PopulateDirectory(Context &ctx, InodeId dir) {
     for (const auto &[name, kind] : unknown) {
       RETURN_IF_ERROR(EnsureDentry(ctx, dir, name));
     }
+    // (A known name has its row: nothing changed `dir` since that was read.)
     RETURN_IF_ERROR(PruneDentriesNotIn(ctx, dir, seen));
     RETURN_IF_ERROR(MarkDirComplete(ctx, dir, true));
     result.cached = true;
@@ -3522,21 +3578,6 @@ bool IsUncached(const Context &ctx, InodeId parent, std::string_view name) {
   return name.size() > ctx.name_max || IsNeverRecorded(ctx, parent);
 }
 
-// What the population of `parent` says of `name`: kUnknown if it left it so.
-absl::StatusOr<LookupResult> AnswerOf(Context &ctx, const Populated &populated,
-                                      InodeId parent, std::string_view name) {
-  // A recorded listing names every child, and makes every other name absent.
-  // One that waits makes none absent, recorded or not.
-  if (populated.cached || populated.waits) {
-    return CachedLookup(ctx, parent, name);
-  }
-  // Not recorded (a concurrent mutation of `parent`): answer from the listing
-  // itself, caching nothing about `name`.
-  auto it = populated.entries.find(name);
-  if (it != populated.entries.end()) return it->second;
-  return LookupResult{.kind = LookupResult::Kind::kNegative, .id = 0};
-}
-
 }  // namespace
 
 absl::StatusOr<LookupResult> LookupOrPopulate(Context &ctx, InodeId parent,
@@ -3553,8 +3594,7 @@ absl::StatusOr<LookupResult> LookupOrPopulate(Context &ctx, InodeId parent,
     // `name` is a persisted refusal (see ProbeChild/SetRefused): it
     // exists on the backing filesystem but dcfs will not cache across it, so
     // this must never be reported as absent -- it is its stub, straight from
-    // the cache, every time. Checked before the kUnknown fast-out below since
-    // kRefused is never kUnknown, but also never worth re-populating for.
+    // the cache, every time.
     if (result.kind == LookupResult::Kind::kRefused) {
       ctx.events->LookupDecided(ctx, parent, name, LookupOutcome::kRefused, 0);
       return result;
@@ -3569,28 +3609,12 @@ absl::StatusOr<LookupResult> LookupOrPopulate(Context &ctx, InodeId parent,
       return result;
     }
 
-    // An unknown name in a complete listing (e.g. left by a mutation's phase
-    // 1, or an invalidation): everything else is known, so resolve just it
-    // (audit F7) rather than relisting the directory.
-    ASSIGN_OR_RETURN(bool complete, ChildrenComplete(ctx, parent));
-    bool resolve_alone = complete || uncached;
+    // Resolved alone, whether or not `parent` was listed: a request reads only
+    // what it was asked for (docs/design.md, "Population policy").
     // Model: LookupStep (or the request's Arrive) going to the backing
     // filesystem; no syscall since the cache read.
-    ctx.events->LookupDecided(
-        ctx, parent, name,
-        resolve_alone ? LookupOutcome::kResolve : LookupOutcome::kPopulate, 0);
-    if (resolve_alone) {
-      ASSIGN_OR_RETURN(result, ResolveName(ctx, parent, name));
-      return WithStub(result, parent, name);
-    }
-
-    ASSIGN_OR_RETURN(Populated populated, PopulateDirectory(ctx, parent));
-    ASSIGN_OR_RETURN(result, AnswerOf(ctx, populated, parent, name));
-    // But a name that it left unknown: resolved alone, which answers why, or
-    // what it is if another's probe failed.
-    if (result.kind == LookupResult::Kind::kUnknown) {
-      ASSIGN_OR_RETURN(result, ResolveName(ctx, parent, name));
-    }
+    ctx.events->LookupDecided(ctx, parent, name, LookupOutcome::kResolve, 0);
+    ASSIGN_OR_RETURN(result, ResolveName(ctx, parent, name));
     return WithStub(result, parent, name);
   }();
   // Model: the answer the request's reply carries.
@@ -4176,6 +4200,10 @@ absl::StatusOr<OpenedToResolve> OpenToResolve(Context &ctx, InodeId parent,
   BackingCall(ctx, "statx");
   ASSIGN_OR_RETURN(dir.stx,
                    BackingStatx(dir.fd, "", AT_EMPTY_PATH, kDeviceMask));
+  // As PopulateDirectory: its names may be asked for before it is listed.
+  RETURN_IF_ERROR(RefuseIfNamesCannotBeKept(
+      ctx.filesystem, dir.fd, dir.stx,
+      absl::StrCat("the directory of inode ", parent)));
   return dir;
 }
 
@@ -6822,20 +6850,60 @@ int64_t RereadNamesOf(Context &ctx, InodeId dir,
   return failed;
 }
 
-// The re-read of the names that the recovery made unknown, in the listings it
-// left complete: one probe each, which records the object's attributes, xattrs
-// and target too. Not those in a directory that was never listed, or is to be
-// listed again: a lookup there lists it, recovery or not.
-int64_t RereadNames(Context &ctx, const NamesByDirectory &names) {
-  int64_t failed = 0;
-  for (const auto &[dir, unknown] : names) {
-    // False too if the directory's row went. An error is one that the names
-    // meet as well, and that is logged for them.
-    absl::StatusOr<bool> listed = ChildrenComplete(ctx, dir);
-    if (listed.ok() && !*listed) continue;
-    failed += RereadNamesOf(ctx, dir, unknown);
+// As RereadNamesOf, of a directory that is not listed: each as a lookup of it,
+// which the trace has them as (a listing would read the directory). None if
+// `dir` IsNeverRecorded, or its side cannot be told. If the directory itself
+// cannot be opened, none is tried after the first.
+int64_t RereadNamesAlone(Context &ctx, InodeId dir,
+                         std::span<const std::string> names) {
+  int64_t failed = RereadFailed(dir, "side", LookAtSide(ctx, dir));
+  if (IsNeverRecorded(ctx, dir)) return failed;
+  for (const std::string &name : names) {
+    absl::Status read = LookupOrPopulate(ctx, dir, name).status();
+    if (read.ok()) continue;
+    absl::Status opened = OpenNode(ctx, dir, O_PATH | O_DIRECTORY).status();
+    if (!opened.ok()) return failed + RereadFailed(dir, "names", opened);
+    failed += RereadFailed(dir, absl::StrCat("name ", EscapeBytes(name)), read);
   }
   return failed;
+}
+
+// The re-read of the names of recovered objects, which the recovery made
+// unknown: one probe each, which records the object's attributes, xattrs and
+// target too. Not those in a directory of `rows.listed`, which is listed again.
+int64_t RereadNames(Context &ctx, const RowsToRecover &rows) {
+  int64_t failed = 0;
+  for (const auto &[dir, unknown] : rows.names) {
+    if (absl::c_binary_search(rows.listed, dir)) continue;
+    if (IsNeverRecorded(ctx, dir)) continue;
+    // The probe may have found the directory gone.
+    if (absl::IsNotFound(GetAttr(ctx, dir).status())) continue;
+    // An error is one that the names meet as well, and that is logged for them.
+    absl::StatusOr<bool> listed = ChildrenComplete(ctx, dir);
+    bool alone = listed.ok() && !*listed;
+    failed += alone ? RereadNamesAlone(ctx, dir, unknown)
+                    : RereadNamesOf(ctx, dir, unknown);
+  }
+  return failed;
+}
+
+// The re-read of the names that the cache had of the changed directory `dir`,
+// which no program had listed: each alone, as it was first read. None if `dir`
+// is no directory.
+int64_t RereadNamesIn(Context &ctx, InodeId dir) {
+  int64_t failed = 0;
+  int64_t cursor = 0;
+  while (true) {
+    absl::StatusOr<std::vector<UnknownRow>> rows =
+        ListUnknownRows(ctx, dir, cursor, kNamesOfOneCommit);
+    if (!rows.ok()) return failed + RereadFailed(dir, "names", rows.status());
+    if (rows->empty()) return failed;
+    std::vector<std::string> names;
+    names.reserve(rows->size());
+    for (UnknownRow &row : *rows) names.push_back(std::move(row.name));
+    cursor = rows->back().cursor;
+    failed += RereadNamesAlone(ctx, dir, names);
+  }
 }
 
 // What a recovering start forgot (`rows`, of whose mutated ones `alive` still
@@ -6849,12 +6917,13 @@ int64_t RereadNames(Context &ctx, const NamesByDirectory &names) {
 // failed part stays unknown, no retry.
 void RereadRecovered(Context &ctx, const RowsToRecover &rows,
                      std::span<const InodeId> alive) {
-  int64_t failed = RereadNames(ctx, rows.names);
+  int64_t failed = RereadNames(ctx, rows);
   for (InodeId id : alive) {
-    if (!absl::c_binary_search(rows.listed, id)) continue;
-    failed += RereadFailed(id, "side", LookAtSide(ctx, id));
+    bool listed = absl::c_binary_search(rows.listed, id);
+    if (listed) failed += RereadFailed(id, "side", LookAtSide(ctx, id));
     if (IsNeverRecorded(ctx, id)) continue;
-    failed += RereadFailed(id, "listing", RereadEveryName(ctx, id));
+    failed += listed ? RereadFailed(id, "listing", RereadEveryName(ctx, id))
+                     : RereadNamesIn(ctx, id);
   }
   for (InodeId id : alive) {
     if (ctx.dead_held.contains(id)) continue;

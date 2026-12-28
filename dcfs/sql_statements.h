@@ -691,7 +691,7 @@ inline constexpr std::string_view kSqlHasDoubtedRow =
 inline constexpr auto kSqlRecoverResetDirectoriesText =
     FixedString(
         "UPDATE directories SET children_complete = 0, "
-        "epoch = epoch + 1 WHERE inode IN ") +
+        "epoch = epoch + children_complete WHERE inode IN ") +
     kRecoveredMutationInodes;
 inline constexpr std::string_view kSqlRecoverResetDirectories =
     kSqlRecoverResetDirectoriesText;
