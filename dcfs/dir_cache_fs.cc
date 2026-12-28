@@ -319,9 +319,10 @@ DirCacheFS::DirCacheFS(Context &ctx, const Options &opts, absl::Time started)
       periodic_sync_(ctx, started),
       spinups_(started),
       lookups_(MaxHeldFds(opts).first),
+      removed_(ctx),
+      deletes_(ctx),
       written_(MaxHeldFds(opts).first) {
   ctx_.written = &written_;
-  ctx_.removed = &removed_.identities();
   ctx_.lookup_counts = &lookups_.Counts();
   size_t max_held_fds = written_.max_held();
   std::string source = MaxHeldFds(opts).second;
@@ -348,7 +349,6 @@ DirCacheFS::~DirCacheFS() {
   EraseInOrder(pins_);
   open_files_.Clear();
   if (ctx_.written == &written_) ctx_.written = nullptr;
-  if (ctx_.removed == &removed_.identities()) ctx_.removed = nullptr;
   if (ctx_.lookup_counts == &lookups_.Counts()) ctx_.lookup_counts = nullptr;
 }
 
@@ -1142,7 +1142,7 @@ void DirCacheFS::RetiredInMemory(InodeId id,
   tmpfiles_.erase(id);
   // The delete that was refused has worked: a retry would delete the row that
   // a link may give the file back.
-  refused_deletes_.erase(id);
+  deletes_.Drop(id);
   // Its held descriptor would keep the unlinked file's space allocated
   // (design.md "mmap after close"); the removed record, if any, holds one.
   written_.Take(id);
@@ -1150,7 +1150,7 @@ void DirCacheFS::RetiredInMemory(InodeId id,
   // answer from.
   if (!row.has_value()) return;
   if (held.has_value() && lookups_.Counted(id).has_value()) {
-    removed_.Keep(id, Removed{.row = *row, .fd = *std::move(held)});
+    removed_.Keep(id, RemovedFile{.row = *row, .fd = *std::move(held)});
     return;
   }
   NoteHeldGeneration(ctx_, id, row->fuse_gen);
@@ -1299,79 +1299,22 @@ absl::Status DirCacheFS::RecordRemoval(const Mutation &mutation,
 void DirCacheFS::SettleRemoval(Removal &removal, bool recorded) {
   RetryRefusedDeletes();
   if (removal.fate == Removal::Fate::kNothing && removal.held.has_value()) {
-    unread_removals_.insert_or_assign(removal.id, *std::move(removal.held));
+    deletes_.NoteUnread(removal.id, *std::move(removal.held));
     return;
   }
   if (removal.fate != Removal::Fate::kRetire) return;
   if (!recorded || !removal.retired) {
-    NoteRefusedDelete(removal.id, std::move(removal.held));
+    deletes_.NoteRefused(removal.id, std::move(removal.held));
     return;
   }
   RetiredInMemory(removal.id, removal.retired_row, std::move(removal.held));
 }
 
-void DirCacheFS::NoteRefusedDelete(InodeId id,
-                                   std::optional<FileDescriptor> held) {
-  RefusedDelete refused{.held = std::move(held)};
-  if (absl::StatusOr<CachedAttr> row = GetAttr(ctx_, id); row.ok()) {
-    refused.fuse_gen = row->fuse_gen;
-  }
-  refused_deletes_.insert_or_assign(id, std::move(refused));
-}
-
-bool DirCacheFS::IsRowOf(InodeId id, const RefusedDelete &refused) {
-  // (The object it holds has its inode number still.)
-  if (refused.held.has_value()) return true;
-  absl::StatusOr<CachedAttr> row = GetAttr(ctx_, id);
-  // One that cannot be read is tried, and refused again.
-  return !row.ok() || std::cmp_equal(row->fuse_gen, refused.fuse_gen);
-}
-
 void DirCacheFS::RetryRefusedDeletes() {
-  for (InodeId id : SortedKeys(unread_removals_)) {
-    auto unread = unread_removals_.find(id);
-    // (Of an open one the last release sees to the row.)
-    if (!HasOpenFiles(id)) {
-      BackingCall("StatFd");
-      absl::StatusOr<struct statx> stx = StatFd(ctx_, unread->second);
-      if (!stx.ok()) {
-        LogPhase3Failure("the retry of a removal", stx.status());
-        continue;
-      }
-      if (stx->stx_nlink == 0) {
-        NoteRefusedDelete(id, std::move(unread->second));
-      }
-    }
-    unread_removals_.erase(unread);
-  }
-  for (InodeId id : SortedKeys(refused_deletes_)) RetryRefusedDelete(id);
-}
-
-void DirCacheFS::RetryRefusedDelete(InodeId id) {
-  RefusedDelete &refused = refused_deletes_.at(id);
-  if (!IsRowOf(id, refused)) {
-    refused_deletes_.erase(id);
-    return;
-  }
-  if (refused.held.has_value()) {
-    BackingCall("StatFd");
-    absl::StatusOr<struct statx> stx = StatFd(ctx_, *refused.held);
-    if (!stx.ok()) {
-      LogPhase3Failure("the retry of a refused delete", stx.status());
-      return;
-    }
-    // Linked since, behind dcfs. (A directory cannot be, and its count may not
-    // be 0 on every filesystem.)
-    if (!S_ISDIR(stx->stx_mode) && stx->stx_nlink != 0) {
-      refused_deletes_.erase(id);
-      return;
-    }
-  }
-  if (absl::Status retired = RetireRemoved(id, refused.held); !retired.ok()) {
-    LOG(WARNING) << "could not delete the row of removed inode " << id
-                 << " (tried again at the next removal and at the stop): "
-                 << retired;
-  }
+  deletes_.Retry([this](InodeId id) { return HasOpenFiles(id); },
+                 [this](InodeId id, std::optional<FileDescriptor> &held) {
+                   return RetireRemoved(id, held);
+                 });
 }
 
 namespace {
@@ -2005,7 +1948,7 @@ bool DirCacheFS::KernelMayWrite(InodeId id) const {
 
 bool DirCacheFS::IsWrittenFile(InodeId id) const {
   // Context::written and Context::removed are written_ and removed_'s
-  // identities (the constructor points them here).
+  // identities (they point it there).
   return MayBePunched(ctx_, id);
 }
 
@@ -2861,7 +2804,7 @@ absl::Status DirCacheFS::AfterFailedIoctl(InodeId id, const FileDescriptor &fd,
 }
 
 absl::Status DirCacheFS::SetattrRemoved(FuseRequest &req, InodeId id,
-                                        Removed &removed,
+                                        RemovedFile &removed,
                                         const AttrUpdate &update,
                                         Credentials &caller) {
   // No phase 1 or 3: nothing about a removed object is cached, in the
@@ -3796,36 +3739,6 @@ void DirCacheFS::RefreshAfterFailure(std::span<const InodeId> parents) {
   }
 }
 
-void DirCacheFS::RemovedRecords::Keep(InodeId id, Removed removed) {
-  Erase(id);
-  identities_.Add(removed.row.backing_ino,
-                  {.id = id, .fuse_gen = removed.row.fuse_gen});
-  table_.emplace(id, std::move(removed));
-}
-
-void DirCacheFS::RemovedRecords::Erase(InodeId id) {
-  auto it = table_.find(id);
-  if (it == table_.end()) return;
-  const CachedAttr &row = it->second.row;
-  // Another record kept later may hold the same object (two nodeids for
-  // it, which only a change behind dcfs's back, unsupported, can make):
-  // its holder stays.
-  if (std::optional<RemovedIdentities::Holder> holder =
-          identities_.Holding(row.backing_ino);
-      holder.has_value() && holder->id == id) {
-    identities_.Remove(row.backing_ino);
-  }
-  table_.erase(it);
-}
-
-std::vector<InodeId> DirCacheFS::RemovedRecords::Ids() const {
-  return SortedKeys(table_);
-}
-
-void DirCacheFS::RemovedRecords::EraseInOrder() {
-  for (InodeId id : Ids()) Erase(id);
-}
-
 void DirCacheFS::SettleReinstated() {
   RemovedIdentities &identities = removed_.identities();
   if (!identities.AnyReinstated()) return;
@@ -3852,7 +3765,7 @@ void DirCacheFS::SettleReinstated() {
   }
 }
 
-void DirCacheFS::NoteRowBack(InodeId id, const Removed &removed) {
+void DirCacheFS::NoteRowBack(InodeId id, const RemovedFile &removed) {
   // Its row came back unknown (ReinstateInode: a relinked object is a
   // written file); its last FORGET reconciles it. A removed object has no
   // written_ entry until here (RetiredInMemory takes it, BeginWriting adds
@@ -3904,14 +3817,10 @@ void DirCacheFS::ForgetRemovedFile(InodeId id) {
 }
 
 void DirCacheFS::ForgetRecord(InodeId id, ReinstatedHold hold) {
-  if (auto refused = refused_deletes_.find(id);
-      refused != refused_deletes_.end()) {
-    refused->second.held.reset();
-  }
-  unread_removals_.erase(id);
+  deletes_.Forgotten(id);
   auto it = removed_.Find(id);
   if (it == removed_.end()) return;
-  const Removed &removed = it->second;
+  const RemovedFile &removed = it->second;
   // Named by a link of dcfs's, or by one behind it that a resolve found (the
   // row it gave back is not settled yet: SettleReinstated).
   if (removed.named || removed_.identities().Reinstated(id)) {
@@ -3920,7 +3829,7 @@ void DirCacheFS::ForgetRecord(InodeId id, ReinstatedHold hold) {
   removed_.Erase(id);
 }
 
-void DirCacheFS::RecordNamedRow(InodeId id, const Removed &removed,
+void DirCacheFS::RecordNamedRow(InodeId id, const RemovedFile &removed,
                                 ReinstatedHold hold) {
   // The row may be there already: a resolve gave it back, with a written
   // hold (ReinstateInode), and SettleReinstated could not read that it had
@@ -4000,7 +3909,7 @@ absl::Status DirCacheFS::LinkRemoved(FuseRequest &req, InodeId src,
   } else {
     // The object has a name the cache does not know, and no row: a resolve
     // of the name, or else the record's last FORGET, gives the nodeid its
-    // row back (row F1632; Removed::named).
+    // row back (row F1632; RemovedFile::named).
     removed->second.named = true;
   }
   // As Link's.
@@ -4099,7 +4008,7 @@ absl::Status DirCacheFS::Link(FuseRequest &req, InodeId src, InodeId newparent,
   // file (Tmpfile) has its first name now.
   tmpfiles_.erase(src);
   // Linked, so not removed (an O_TMPFILE file whose row's delete was refused).
-  refused_deletes_.erase(src);
+  deletes_.Drop(src);
   LogPhase3Failure(
       "Link", RecordNewLink(ctx_, mutation, src, newparent, newname).status());
   mutation.End();
@@ -4896,7 +4805,7 @@ absl::Status DirCacheFS::Release(FuseRequest &req, InodeId /*ino*/,
     if (absl::Status retired = RetireRemoved(id, held); !retired.ok()) {
       LOG(WARNING) << "Release: could not delete the row of unlinked inode "
                    << id << ": " << retired;
-      NoteRefusedDelete(id, std::move(held));
+      deletes_.NoteRefused(id, std::move(held));
     }
   }
   // The lifetime model's Release (formal/lifetime.tla), after the
@@ -6887,7 +6796,7 @@ absl::Status DirCacheFS::Tmpfile(FuseRequest &req, InodeId parent,
     // The file goes with its only descriptor; so does its row (review L5).
     if (absl::Status forgotten = ForgetRemoved(child.id); !forgotten.ok()) {
       LogPhase3Failure("Tmpfile undo", forgotten);
-      NoteRefusedDelete(child.id, std::nullopt);
+      deletes_.NoteRefused(child.id, std::nullopt);
     }
   };
   // Phase 1 for the writes the kernel will make through the passthrough

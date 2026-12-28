@@ -45,7 +45,7 @@ struct BackingFile {
   bool passthrough_ended = false;
   // Number of writable OpenFile handles currently referencing this
   // BackingFile (a subset of `refs`). While it is nonzero the inode is in
-  // DirCacheFS's open_for_write_ and its cached attributes stay unknown (see
+  // DirCacheFS's holds_ and its cached attributes stay unknown (see
   // BeginWriting); the Release() that takes it to 0 records them, still
   // unknown until the last FORGET (MayStoreUnseen, ReconcileWritten).
   int writable_refs = 0;

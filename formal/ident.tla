@@ -771,7 +771,7 @@ ReinstatedRow(x, i, g) ==
        !.bt = Written(0, i, "reinstate_raw" \in BtimeBugs, TRUE)]
 
 \* The nodeids whose removed record holds the object at inode number ino
-\* (DirCacheFS::RemovedRecords::Holding). Its descriptor pins the object,
+\* (RemovedFiles::Holding). Its descriptor pins the object,
 \* so no other live object has that number (Create, OobCreate): the
 \* number alone is the object.
 HeldAt(ino) == {k \in Ids : rec[k] # None /\ InoOf[rec[k]] = ino}
@@ -1107,7 +1107,7 @@ LetGo ==
 
 \* The kernel evicts its inode for r (the last FORGET): a removed record
 \* for it goes. One whose object a LINK named again without recording it
-\* (RelinkUnrecorded; DirCacheFS::RemovedRecords' `named`) first gives r
+\* (RelinkUnrecorded; RemovedFiles' `named`) first gives r
 \* its row back from a probe of the record's descriptor, dirty, as
 \* RecordRelinked would have (row F1632: RecordNamedRemoved), so that a
 \* handle of r still reaches the object; not while the server is out (the

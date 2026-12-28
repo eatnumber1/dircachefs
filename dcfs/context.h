@@ -266,7 +266,7 @@ struct MountpointNames {
 // The backing objects DirCacheFS's removed records hold, by inode
 // number, for UpsertInode (row F1632): a resolve that finds one
 // gives its nodeid its row back instead of a second row and nodeid. Only
-// DirCacheFS::RemovedRecords adds and removes holders, with its records.
+// RemovedFiles adds and removes holders, with its records.
 // The number alone names the object: a record's O_PATH descriptor pins
 // the inode, and a filesystem reuses a number only once its inode is
 // freed; FindMatchingRows's generation, handle and birth time tell apart

@@ -1030,6 +1030,7 @@ exports_files(
         "nfs4_acl.cc",
         "nfs4_acl.h",
         "open_files.cc",
+        "pending_deletes.cc",
         "periodic_sync.cc",
         "rename_plan.cc",
         "sync_point.cc",
@@ -2590,6 +2591,87 @@ qemu_cc_test(
     ],
 )
 
+# The removed objects that the kernel still knows (F3167).
+cc_library(
+    name = "removed_files",
+    srcs = ["removed_files.cc"],
+    hdrs = ["removed_files.h"],
+    visibility = ["//tools/parser_proof:__pkg__"],
+    deps = [
+        ":context",
+        ":metadata_cache",
+        ":sorted_keys",
+        "@absl//absl/container:flat_hash_map",
+        "@bedrock//bedrock:syscalls",
+    ],
+)
+
+qemu_cc_test(
+    name = "removed_files_test",
+    size = "small",
+    srcs = ["removed_files_test.cc"],
+    deps = [
+        ":context",
+        ":metadata_cache",
+        ":mount_fds",
+        ":removed_files",
+        ":sqlite",
+        "//dcfs/testonly:seeded_bitgen",
+        "@absl//absl/random",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# The deletes of removed objects' rows that are to be tried again (F3167).
+cc_library(
+    name = "pending_deletes",
+    srcs = ["pending_deletes.cc"],
+    hdrs = ["pending_deletes.h"],
+    visibility = ["//tools/parser_proof:__pkg__"],
+    deps = [
+        ":backing",
+        ":context",
+        ":metadata_cache",
+        ":protocol_events",
+        ":sorted_keys",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/log",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/types:source_location",
+        "@bedrock//bedrock:syscalls",
+    ],
+)
+
+qemu_cc_test(
+    name = "pending_deletes_test",
+    size = "small",
+    srcs = ["pending_deletes_test.cc"],
+    deps = [
+        ":context",
+        ":metadata_cache",
+        ":migrate",
+        ":mount_fds",
+        ":pending_deletes",
+        ":sqlite",
+        "//dcfs/testonly:seeded_bitgen",
+        "@absl//absl/log:check",
+        "@absl//absl/random",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@bedrock//bedrock:backing_syscalls",
+        "@bedrock//bedrock:status",
+        "@bedrock//bedrock:syscalls",
+        "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # The open files and directories, by handle (F3167).
 cc_library(
     name = "open_files",
@@ -2659,8 +2741,10 @@ cc_library(
         ":nfs4_acl",
         ":open_files",
         ":passthrough_registrar",
+        ":pending_deletes",
         ":periodic_sync",
         ":protocol_events",
+        ":removed_files",
         ":rename_plan",
         ":sorted_keys",
         ":spinup_monitor",

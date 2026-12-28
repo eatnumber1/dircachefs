@@ -339,7 +339,7 @@ class Bookkeeping {
   virtual size_t HeldFdCount() const = 0;
   virtual size_t HeldFdLimit() const = 0;
 
-  // The inodes with a writable open outstanding (open_for_write_).
+  // The inodes with a writable open outstanding (FileHolds::Writing).
   // `OpenForWriteSet` identifies the set Context::open_for_write must
   // point at.
   virtual bool IsOpenForWrite(Ino id) const = 0;

@@ -4602,7 +4602,7 @@ SqlOutcome Upserted(const SqlDb &db, std::span<const SqlCell> args) {
 }
 
 // No row has the removed record's nodeid: it has a record because its row
-// went (DirCacheFS::RemovedRecords).
+// went (RemovedFiles).
 bool NoRowOfTheRemoved(const SqlDb &db) {
   const SqlTable &inodes = db.at("inodes");
   size_t id = static_cast<size_t>(std::ranges::find(inodes.columns, "id") -

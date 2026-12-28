@@ -27,6 +27,7 @@
 #include "dcfs/file_holds.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/open_files.h"
+#include "dcfs/pending_deletes.h"
 #include "dcfs/protocol_events.h"
 #include "dcfs/sqlite.h"
 #include "dcfs/written_files.h"
@@ -109,18 +110,22 @@ inline auto &UnmarkedHolds(DirCacheFS &fs) {
   return (fs.*MemberOf(HoldsTag())).*MemberOf(UnmarkedHoldsTag());
 }
 
+struct DeletesTag {};
+constexpr auto MemberOf(DeletesTag);
+template struct Expose<DeletesTag, &DirCacheFS::deletes_>;
+
 struct RefusedDeletesTag {};
 constexpr auto MemberOf(RefusedDeletesTag);
-template struct Expose<RefusedDeletesTag, &DirCacheFS::refused_deletes_>;
+template struct Expose<RefusedDeletesTag, &PendingDeletes::refused_>;
 inline auto &RefusedDeletes(DirCacheFS &fs) {
-  return fs.*MemberOf(RefusedDeletesTag());
+  return (fs.*MemberOf(DeletesTag())).*MemberOf(RefusedDeletesTag());
 }
 
 struct UnreadRemovalsTag {};
 constexpr auto MemberOf(UnreadRemovalsTag);
-template struct Expose<UnreadRemovalsTag, &DirCacheFS::unread_removals_>;
+template struct Expose<UnreadRemovalsTag, &PendingDeletes::unread_>;
 inline auto &UnreadRemovals(DirCacheFS &fs) {
-  return fs.*MemberOf(UnreadRemovalsTag());
+  return (fs.*MemberOf(DeletesTag())).*MemberOf(UnreadRemovalsTag());
 }
 
 // The kernel's lookups of each inode.
