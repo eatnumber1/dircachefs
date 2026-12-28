@@ -11,25 +11,8 @@ load(
     "atime_property_refusal",
     "atime_result_refusal",
     "tla_trace_cut_list_refusal",
-    "tla_trace_guest_script_refusal",
     "tla_trace_timeout_refusal",
 )
-
-def _guest_script_impl(ctx):
-    env = unittest.begin(ctx)
-    asserts.equals(env, None, tla_trace_guest_script_refusal("t", True, ""))
-    asserts.equals(env, None, tla_trace_guest_script_refusal("t", False, "a.sh"))
-    asserts.equals(
-        env,
-        "tla_trace_test(t): guest_script is required unless unit = True; " +
-        "fix: set guest_script to the guest/*.sh script to run, or set " +
-        "unit = True; see formal/trace.bzl, " +
-        "\"tla_trace_test: guest_script\"",
-        tla_trace_guest_script_refusal("t", False, ""),
-    )
-    return unittest.end(env)
-
-_guest_script_test = unittest.make(_guest_script_impl)
 
 def _timeout_impl(ctx):
     env = unittest.begin(ctx)
@@ -112,7 +95,6 @@ def _atime_impl(ctx):
 _atime_test = unittest.make(_atime_impl)
 
 _TESTS = {
-    "guest_script": _guest_script_test,
     "timeout": _timeout_test,
     "cut_list": _cut_list_test,
     "atime": _atime_test,

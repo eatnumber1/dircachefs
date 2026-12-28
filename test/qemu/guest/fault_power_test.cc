@@ -55,7 +55,7 @@ using ::absl_testing::IsOkAndHolds;
 using ::testing::ContainsRegex;
 using ::testing::Not;
 
-// The words that run-qemu.sh --power-cut puts on the kernel's command line.
+// The words that run_qemu --power-cut puts on the kernel's command line.
 struct RealCut {
   std::string test;  // that the machine is booted for; empty for no real cut
   bool second_boot = false;
@@ -80,7 +80,7 @@ const RealCut &TheRealCut() {
 
 bool CutIsReal() { return !TheRealCut().test.empty(); }
 
-// The line at which run-qemu.sh kills the machine.
+// The line at which run_qemu kills the machine.
 constexpr std::string_view kCutMarker = "DCFS-POWER-CUT-NOW";
 
 // An access time that relatime moves at the next read, as it is over a day old.
@@ -157,7 +157,7 @@ class FaultPowerTest : public FaultyDisksTest {
                     std::string(kFaultySource), daemon, std::move(change),
                     [&]() -> absl::Status {
                       EXPECT_THAT(
-                          CountInCache(absl::StrCat(
+                          Count(absl::StrCat(
                               "SELECT count(*) FROM dentries WHERE name = "
                               "CAST('",
                               name, "' AS BLOB) AND state = 'unknown'")),
@@ -277,9 +277,9 @@ TEST_F(FaultPowerTest, ARowRecordedAfterACrashIsDirty) {
     ASSERT_THAT(mount_->Crash(), IsOk());
     EXPECT_THAT(held->Outcome(), IsOk());
     ASSERT_THAT(Start(), IsOk());
-    EXPECT_THAT(CountInCache("SELECT count(*) FROM dentries WHERE name = "
-                             "CAST('new' AS BLOB) AND state = 'present' AND "
-                             "inode IN (SELECT inode FROM dirty)"),
+    EXPECT_THAT(Count("SELECT count(*) FROM dentries WHERE name = "
+                      "CAST('new' AS BLOB) AND state = 'present' AND "
+                      "inode IN (SELECT inode FROM dirty)"),
                 IsOkAndHolds(1));
     ASSERT_OK_AND_ASSIGN(ExportedHandle handle,
                          ExportedHandle::Of(Served("/d/new")));
@@ -412,7 +412,7 @@ class FaultPowerListingTest : public FaultPowerTest {
     }
     // (On ext4 a row waits for a later change.)
     if (fstype_ != "ext4") {
-      EXPECT_THAT(CountInCache("SELECT count(*) FROM dirty"), IsOkAndHolds(0));
+      EXPECT_THAT(Count("SELECT count(*) FROM dirty"), IsOkAndHolds(0));
     }
     ASSERT_THAT(ListDirectory(Served("/younger")), IsOk());
     ASSERT_THAT(Cut(), IsOk());
@@ -421,7 +421,7 @@ class FaultPowerListingTest : public FaultPowerTest {
   // Whether the cache has the whole listing of `directory`: 1 or 0.
   absl::StatusOr<int64_t> Listed(std::string_view directory) const {
     ASSIGN_OR_RETURN(struct stat st, syscalls::stat(Backing(directory)));
-    return CountInCache(absl::StrCat(
+    return Count(absl::StrCat(
         "SELECT count(*) FROM directories WHERE children_complete = 1 AND "
         "inode = (SELECT id FROM inodes WHERE backing_ino = ",
         st.st_ino, ")"));

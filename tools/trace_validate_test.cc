@@ -629,7 +629,7 @@ TEST(ParseOptionsTest, AUmlGuestNeedsNoRunQemuAndNoLog) {
                        "uml=true\nlauncher=x\nguest_arg=--time-travel=ext\n"
                        "guest_arg=--unseeded\n")),
       StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr("--seed")));
-  // A QEMU guest still needs run-qemu.sh.
+  // A QEMU guest still needs run_qemu.
   EXPECT_THAT(ParseTraceValidateOptions(absl::StrCat(kBase, "launcher=x\n")),
               StatusIs(absl::StatusCode::kInvalidArgument));
 }

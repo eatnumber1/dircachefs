@@ -312,7 +312,8 @@ TEST(FailTakesRefusals, ReadsTheFilesOfItsPackages) {
     std::string path = absl::StrCat(directory, "/m.bzl");
     EXPECT_THAT(Fail("fail('x')\n", path), SizeIs(1)) << path;
     for (std::string_view label :
-         {":refusals.bzl", "//formal:refusals.bzl", "//tools:refusals.bzl"}) {
+         {":refusals.bzl", "//formal:refusals.bzl", "//tools:refusals.bzl",
+          "@bedrock//test/qemu:refusals.bzl"}) {
       EXPECT_THAT(Fail(absl::StrCat("load('", label,
                                     "', 'y_refusal')\nfail(y_refusal(1))\n"),
                        path),

@@ -45,7 +45,7 @@ class FrozenFilesystem {
 // A change through dcfs, made by a process of its own while a frozen filesystem
 // holds the daemon in it. The destructor waits for the change, so declare this
 // before the FrozenFilesystem, which must go first. The test has
-// //tools/base:testutil in its data.
+// @bedrock//tools/base:testutil in its data.
 class HeldChange {
  public:
   static absl::StatusOr<std::unique_ptr<HeldChange> absl_nonnull> Start(

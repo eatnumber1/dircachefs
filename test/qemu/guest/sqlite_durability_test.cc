@@ -44,6 +44,7 @@
 #include "bedrock/testonly/dm_device.h"
 #include "bedrock/testonly/files.h"
 #include "bedrock/testonly/process.h"
+#include "dcfs/testonly/cache_rows.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/crash_epochs.h"
@@ -972,15 +973,8 @@ class SqliteDurabilityTest : public ::testing::Test {
   }
 
   // The count that `sql` selects from the cache.
-  static absl::StatusOr<int64_t> CountInCache(std::string_view sql) {
-    ASSIGN_OR_RETURN(std::string count,
-                     OutputOf({std::string(kTestutil), "sql",
-                               std::string(kDatabase), std::string(sql)}));
-    int64_t number = 0;
-    if (!absl::SimpleAtoi(count, &number)) {
-      return InternalErrorBuilder() << sql << ": " << count;
-    }
-    return number;
+  static absl::StatusOr<int64_t> Count(std::string_view sql) {
+    return CountInCache(std::string(kDatabase), sql);
   }
 
   // dcfs starts over the replayed cache, and serves what the source has.
@@ -990,15 +984,14 @@ class SqliteDurabilityTest : public ::testing::Test {
     ASSERT_THAT(BackingMount(replay_.disk.c_str(), kCacheDir,
                              std::string(Fstype()).c_str(), 0, nullptr),
                 IsOk());
-    EXPECT_THAT(CountInCache("SELECT count(*) FROM dirty"),
+    EXPECT_THAT(Count("SELECT count(*) FROM dirty"),
                 absl_testing::IsOkAndHolds(Ge(1)));
     ASSERT_THAT(StartDcfs(), IsOk());
     // The start makes the attributes of a dirty inode unknown and reads them
     // again before it serves a request.
-    ASSERT_OK_AND_ASSIGN(int64_t dirty, CountInCache(kDirtyInodes));
-    EXPECT_THAT(
-        CountInCache(absl::StrCat(kDirtyInodes, " AND attrs_valid >= 1")),
-        absl_testing::IsOkAndHolds(dirty));
+    ASSERT_OK_AND_ASSIGN(int64_t dirty, Count(kDirtyInodes));
+    EXPECT_THAT(Count(absl::StrCat(kDirtyInodes, " AND attrs_valid >= 1")),
+                absl_testing::IsOkAndHolds(dirty));
     ASSERT_THAT(DropCaches(kSrc), IsOk());
     EXPECT_THAT(CompareTrees(kMnt, kSrc), IsOk());
     EXPECT_THAT(mount_->Unmount(), IsOk());

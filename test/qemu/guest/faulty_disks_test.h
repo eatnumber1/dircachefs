@@ -47,7 +47,7 @@ void CommitAJournal(std::string_view directory);
 // cache database of its own on them. The kernel's writeback is quiet and no
 // journal commits by the clock, so the disks hold what the test had synced. The
 // target needs `dmsetup = True`, `modules = ["dm_flakey"]` and
-// //tools/base:testutil in its data.
+// @bedrock//tools/base:testutil in its data.
 class FaultyDisksTest : public ::testing::Test {
  protected:
   // `ext4_on_error` is what an ext4 of the source does on an error: "continue"
@@ -79,7 +79,7 @@ class FaultyDisksTest : public ::testing::Test {
 
   // The number that `sql` counts in the test's cache, read from a copy of it:
   // the daemon may be held in the middle of a change.
-  absl::StatusOr<int64_t> CountInCache(std::string_view sql) const;
+  absl::StatusOr<int64_t> Count(std::string_view sql) const;
 
   static std::string Served(std::string_view path);
   std::string Backing(std::string_view path) const;

@@ -2,6 +2,3 @@
 # as nothing (//tools/repo_shape, shell_absent_defaults): `path count`. The
 # list only shrinks: let the script fail when the value is absent.
 # shrink-only: count
-test/qemu/guest/cost_lib.sh 1
-test/qemu/guest/init 1
-test/qemu/scripts/run-qemu.sh 4

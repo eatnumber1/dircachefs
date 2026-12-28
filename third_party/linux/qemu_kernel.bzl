@@ -192,7 +192,7 @@ def qemu_kernel(
         ],
     )
 
-    # The kernel under TCG, as run-qemu.sh boots a guest, with today's QEMU.
+    # The kernel under TCG, as run_qemu boots a guest, with today's QEMU.
     cc_test(
         name = boot_test,
         size = "medium",
@@ -202,21 +202,21 @@ def qemu_kernel(
             ":" + name,
             ":qemu_boot_init",
             ":" + all_provides,
-            "//test/env:qemu_system",
-            "//test/env:qboot",
+            "@bedrock//test/env:qemu_system",
+            "@bedrock//test/env:qboot",
         ],
         env = {
             "QEMU_BOOT_INIT": "$(rootpath :qemu_boot_init)",
             "QEMU_BOOT_KERNEL": "$(rootpath :%s)" % name,
             "QEMU_BOOT_PROVIDES": "$(rootpath :%s)" % all_provides,
-            "QEMU_BOOT_QBOOT": "$(rootpath //test/env:qboot)",
-            "QEMU_BOOT_QEMU": "$(rootpath //test/env:qemu_system)",
+            "QEMU_BOOT_QBOOT": "$(rootpath @bedrock//test/env:qboot)",
+            "QEMU_BOOT_QEMU": "$(rootpath @bedrock//test/env:qemu_system)",
             "QEMU_BOOT_RELEASE": release,
         },
         target_compatible_with = HOST_ONLY_COMPATIBLE,
         deps = [
             ":qemu_boot_needs",
-            "//test/qemu:cpio_newc",
+            "@bedrock//test/qemu:cpio_newc",
             "//tools:script_test",
             "@absl//absl/status:status_matchers",
             "@absl//absl/status:statusor",

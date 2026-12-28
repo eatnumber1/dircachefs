@@ -2,8 +2,8 @@
 #ifndef TEST_QEMU_GUEST_DCFS_MOUNT_H_
 #define TEST_QEMU_GUEST_DCFS_MOUNT_H_
 
-// A dcfs mount in a guest test: guest.h's DaemonMount, started as mount.dcfs.
-// `dcfs = True` of the `qemu_cc_test` puts the binary in the guest.
+// A dcfs mount in a guest test: daemon_mount.h's DaemonMount, started as
+// mount.dcfs. `dcfs = True` of the `qemu_cc_test` puts the binary in the guest.
 
 #include <memory>
 #include <string>
@@ -13,7 +13,7 @@
 #include "absl/base/nullability.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
-#include "test/qemu/guest/guest.h"  // IWYU pragma: export
+#include "test/qemu/guest/daemon_mount.h"  // IWYU pragma: export
 
 namespace dcfs {
 

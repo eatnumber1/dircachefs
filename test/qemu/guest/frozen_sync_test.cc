@@ -24,10 +24,10 @@
 #include "bedrock/ioctl_requests.h"  // IWYU pragma: keep (FIFREEZE's)
 #include "bedrock/syscalls.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
-#include "bedrock/testonly/files.h"
 #include "bedrock/testonly/process.h"
 #include "dcfs/dcfs_ioctl.h"
 #include "dcfs/dcfs_ioctl_request.h"  // IWYU pragma: keep
+#include "dcfs/testonly/cache_rows.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/dcfs_mount.h"
@@ -82,14 +82,8 @@ TEST(FrozenSyncTest, ASyncAnswersAndTheCacheServesAndTheRowsGo) {
     // the thaw.
     ASSERT_OK_AND_ASSIGN(struct statfs fs, syscalls::statfs(TestTmp()));
     bool proved_later = kJournal && fs.f_type == EXT4_SUPER_MAGIC;
-    std::string rows = absl::StrCat(TestTmp(), "-rows");
-    ASSERT_THAT(
-        RunCommand({"/bin/sh", "-c",
-                    absl::StrCat(kTestutil, " sql ", spec.cache_db,
-                                 " 'SELECT count(*) FROM dirty' >", rows)}),
-        IsOk());
-    EXPECT_THAT(ReadFileToString(rows),
-                IsOkAndHolds(proved_later ? "3\n" : "0\n"));
+    EXPECT_THAT(CountInCache(spec.cache_db, "SELECT count(*) FROM dirty"),
+                IsOkAndHolds(proved_later ? 3 : 0));
   }
   // The point did its work: its rows went with it, or on ext4 go with the next
   // change (a step after each request), whose own two are left for the start

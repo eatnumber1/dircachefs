@@ -4,9 +4,8 @@
 
 // A disk behind a device-mapper device that a guest test can make drop every
 // write from now on (a power cut for that disk), or fail every read, every
-// write or both (guest/fault_lib.sh `fault_wrap` and `fault_mode`, in C++,
-// with error_writes added). The test target
-// needs `dmsetup = True` and `modules = ["dm_flakey"]`.
+// write or both. The test target needs `dmsetup = True` and `modules =
+// ["dm_flakey"]`.
 
 #include <cstdint>
 #include <memory>

@@ -7,7 +7,7 @@
 // loopback client reads and writes. Boot 1 builds it and reboots cleanly;
 // boot 2 finds it as systemd brought it up and ends with a power cut; boot 3
 // finds it after the cut; SnapRAID's names too (kSnapshots). Run once per
-// boot by guest/systemd_run.sh (the oneshot unit the guest_binary names):
+// boot by guest/init (the oneshot unit the guest_binary names):
 // every boot prints one "TEST ... PASS/FAIL" line per check.
 #include <asm-generic/ioctls.h>
 #include <fcntl.h>
@@ -101,7 +101,7 @@ std::string Join(std::string_view dir, std::string_view name) {
   return absl::StrCat(dir, "/", name);
 }
 
-// What a check says: one line, read by run-qemu.sh.
+// What a check says: one line, read by run_qemu.
 class Report {
  public:
   bool Check(std::string_view name, const absl::Status &status) {
@@ -835,7 +835,7 @@ absl::Status EarlierWritesAreThere(int boot) {
   return absl::OkStatus();
 }
 
-// The power cut: the guest's reboot (the last line of guest/systemd_run.sh
+// The power cut: the guest's reboot (the last line of guest/init
 // runs `systemctl --no-block reboot`) becomes the machine's reset with no
 // unmount and no sync: `reboot -f -n`, which is reboot(2) at once, where
 // `--force --force` would sync first. `systemctl` of /usr/local/sbin, which

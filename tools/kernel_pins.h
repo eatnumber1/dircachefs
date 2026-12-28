@@ -4,9 +4,10 @@
 // that says `Pinned: Suite.Case` rests on a case that exists, that runs
 // without dcfs (no test target that holds it reaches a label of
 // tools/kernel_fact_dcfs.txt, by any edge of //tools:test_graph), and that
-// runs on every kernel of test/env/kernel.bzl, before a landing or every
-// night; bedrock's CI does that for a case of its own. The form half, which
-// asks that a comment have a form, is //tools/repo_shape (kernel_fact_pins).
+// runs on every kernel of @bedrock//test/env:kernel.bzl, before a landing or
+// every night; bedrock's CI does that for a case of its own. The form half,
+// which asks that a comment have a form, is //tools/repo_shape
+// (kernel_fact_pins).
 #ifndef DCFS_TOOLS_KERNEL_PINS_H_
 #define DCFS_TOOLS_KERNEL_PINS_H_
 
@@ -41,8 +42,9 @@ bool IsProductSource(std::string_view path);
 // The `Suite.Case` of each TEST, TEST_F and TEST_P the source defines.
 std::vector<std::string> DefinedCasesOf(std::string_view text);
 
-// The kernels of test/env/kernel.bzl: the keys of KERNEL_RELEASES and the
-// DEFAULT_KERNEL, which BUILD hands to the test, so that none is spelt anew.
+// The kernels of @bedrock//test/env:kernel.bzl: the keys of KERNEL_RELEASES and
+// the DEFAULT_KERNEL, which BUILD hands to the test, so that none is spelt
+// anew.
 struct Kernels {
   std::vector<std::string> names;
   std::string default_name;

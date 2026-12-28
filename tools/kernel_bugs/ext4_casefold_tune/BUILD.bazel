@@ -2,8 +2,8 @@
 # Step 26.15: the standalone reproducer of the ext4 casefold tune oops (see
 # README.md). No dcfs in it; run by //test/qemu:casefold_tune_oops_test.
 
+load("@bedrock//test/qemu:stripped.bzl", "stripped")
 load("@rules_cc//cc:defs.bzl", "cc_binary")
-load("//test/qemu:stripped.bzl", "stripped")
 load("//tools:tree_files.bzl", "tree_files")
 
 tree_files()
@@ -28,7 +28,7 @@ cc_binary(
     visibility = ["//visibility:private"],
 )
 
-# The guest's copy has no debug sections (test/qemu/stripped.bzl).
+# The guest's copy has no debug sections (@bedrock//test/qemu:stripped.bzl).
 stripped(
     name = "casefold_helper_stripped",
     src = ":casefold_helper_with_debug",
@@ -36,8 +36,12 @@ stripped(
     visibility = ["//test/qemu:__pkg__"],
 )
 
-# The reproducer itself, for its test and //test/qemu:guest_syntax_test.
+# The reproducer itself, for its test and
+# //tools:ext4_casefold_tune_reproducer_test.
 exports_files(
     ["reproduce.sh"],
-    visibility = ["//test/qemu:__pkg__"],
+    visibility = [
+        "//test/qemu:__pkg__",
+        "//tools:__pkg__",
+    ],
 )

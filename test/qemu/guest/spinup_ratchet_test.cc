@@ -85,10 +85,10 @@
 //   * The tree is walked in sorted order (ListDirectory sorts), breadth first.
 //     In a UML guest with time travel the file systems are made from images
 //     whose UUID, and for ext4 hash seed and creation time, the runner pins
-//     (test/qemu/seeded_uuid.cc, uml_images.cc); what mkfs itself chooses
-//     for xfs and btrfs (inode generations, timestamps) is not pinned, and
-//     five runs per target still gave the same counts. A QEMU guest pins none
-//     of that and compares kinds only.
+//     (@bedrock//test/qemu:seeded_uuid.cc, uml_images.cc); what mkfs itself
+//     chooses for xfs and btrfs (inode generations, timestamps) is not pinned,
+//     and five runs per target still gave the same counts. A QEMU guest pins
+//     none of that and compares kinds only.
 //   * Both platforms see cold reads (a check before the scenario requires it,
 //     and prints how many: an inode's stat 4 reads on ext4 in both, a directory
 //     walk 6 in both). Before the flush above, a UML guest's ext4 recovery

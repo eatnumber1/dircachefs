@@ -144,8 +144,8 @@ GuestRule MakeRule(std::string kind, std::vector<std::string> inputs,
 
 // The labels of the kernel of a guest target of `kernel`.
 std::string KernelLabelOf(std::string_view kernel) {
-  return kernel == "6_18" ? "//test/env:kernel"
-                          : absl::StrCat("//test/env:kernel_", kernel);
+  return kernel == "6_18" ? "@bedrock//test/env:kernel"
+                          : absl::StrCat("@bedrock//test/env:kernel_", kernel);
 }
 
 // The world of the planted graphs: the three kernels, and a night that runs

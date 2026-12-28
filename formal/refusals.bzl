@@ -11,19 +11,7 @@ of a file.
 formal/refusals_test.bzl pins every message.
 """
 
-load("//test/qemu:refusals.bzl", "refusal")
-
-def tla_trace_guest_script_refusal(name, unit, guest_script):
-    """Why tla_trace_test(name) refuses this guest_script, or None."""
-    if not unit and not guest_script:
-        return refusal(
-            "tla_trace_test(%s): guest_script is required unless unit = True" %
-            name,
-            "set guest_script to the guest/*.sh script to run, or set " +
-            "unit = True",
-            "formal/trace.bzl, \"tla_trace_test: guest_script\"",
-        )
-    return None
+load("@bedrock//test/qemu:refusals.bzl", "refusal")
 
 def tla_trace_timeout_refusal(name, has_timeout):
     """Why tla_trace_test(name) refuses a timeout (has_timeout), or None."""

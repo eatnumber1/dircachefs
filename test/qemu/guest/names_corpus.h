@@ -2,9 +2,9 @@
 #ifndef TEST_QEMU_GUEST_NAMES_CORPUS_H_
 #define TEST_QEMU_GUEST_NAMES_CORPUS_H_
 
-// The names-* commands of testutil (tools/base/testutil.c) for a guest test:
+// The names-* commands of testutil (bedrock's testutil.c) for a guest test:
 // they make, check, dump and remove a tree whose names are arbitrary bytes. A
-// test that calls these has //tools/base:testutil in its data.
+// test that calls these has @bedrock//tools/base:testutil in its data.
 
 #include <initializer_list>
 #include <string>

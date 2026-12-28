@@ -39,7 +39,7 @@ struct MarginOverhead {
 // The kernel series the table was measured on (major.minor of the release in
 // its configuration, third_party/linux:config): another series fails the
 // test. The kernel is our own build of one release (third_party/linux,
-// test/env/kernel.bzl: 6.18.68), every driver built in.
+// @bedrock//test/env:kernel.bzl: 6.18.68), every driver built in.
 inline constexpr std::string_view kMeasuredSeries = "6.18";
 
 // Measured on the remote executors (TCG) on our 6.18.68 kernel, 2026-12-16
@@ -82,7 +82,7 @@ struct MarginArchiveSize {
 // the name a size is known by (BUILD.bazel).
 struct MarginGuest {
   std::string target;
-  // run-qemu.sh --mem of the default configuration.
+  // run_qemu --mem of the default configuration.
   int mem_mib = 0;
   int cpus = 0;
   std::string image;

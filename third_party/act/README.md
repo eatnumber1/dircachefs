@@ -80,7 +80,7 @@ reconfigures anything else, and pulled runner images stay in place.
   instead), Bazel's `linux-sandbox` is unavailable (it falls back to
   `processwrapper-sandbox`) and the user is root, not `runner`.
 - `/dev/kvm` is the host's, so KVM works in the container exactly as on the
-  host (`run-qemu.sh` logs the accelerator it chose).
+  host (`run_qemu` logs the accelerator it chose).
 - The image has fewer pre-installed packages than GitHub's, which is the
   point of the detector.
 
