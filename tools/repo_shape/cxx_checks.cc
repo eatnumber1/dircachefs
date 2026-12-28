@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "tools/repo_shape/cxx_checks.h"
 
-#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <iterator>
@@ -15,6 +14,7 @@
 #include "absl/strings/ascii.h"
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
+#include "checks/source_checks.h"
 #include "groundrules/refusal.h"
 #include "re2/re2.h"
 #include "tools/repo_shape/carried_copies.h"
@@ -231,26 +231,6 @@ std::string_view TestReason(std::string_view comment) {
     if (suite.empty()) return found;
   }
   return "";
-}
-
-// What the comment of line `number` says, without what opens and closes it.
-std::string_view WordsOf(const CommentLines &comments, int number) {
-  auto comment = comments.find(number);
-  if (comment == comments.end()) return "";
-  constexpr std::string_view kMarks = " \t\r/*";
-  std::string_view text = comment->second.text;
-  text.remove_prefix(std::min(text.find_first_not_of(kMarks), text.size()));
-  return text.substr(0, text.find_last_not_of(kMarks) + 1);
-}
-
-// The words that say that code is for a case that never comes, or empty.
-std::string Confession(std::string_view comment) {
-  static const absl::NoDestructor<RE2> kConfession(
-      R"((?i)\b((?:cannot|can't|shouldn't)\s+happen|just\s+in\s+case|)"
-      R"(be\s+exact\s+anyway|defensive|paranoia|for\s+safety)\b)");
-  std::string found;
-  RE2::PartialMatch(comment, *kConfession, &found);
-  return found;
 }
 
 // The rows of tools/repo_shape_unseeded.txt: a path, or a directory with its
@@ -554,30 +534,14 @@ std::vector<Refusal> NoTestOnlyComments(const SourceTree &tree) {
   return refusals;
 }
 
-std::vector<Refusal> NoConfessionComments(const SourceTree &tree) {
+std::vector<Refusal> SharedSourceChecks(const SourceTree &tree) {
   std::vector<Refusal> refusals;
   for (const SourceFile &file : FilesOf(tree, [](std::string_view path) {
          return (IsCxxFile(path) || path.ends_with(".c")) && !IsOfTests(path) &&
                 (path.starts_with("dcfs/") || path.starts_with("tools/"));
        })) {
-    CommentLines comments = ReadComments(file.path, file.text);
-    for (const auto &[number, unused] : comments) {
-      std::string_view words = WordsOf(comments, number);
-      std::string found = Confession(words);
-      // A phrase may go on in the next line, which is asked for its own.
-      std::string_view next = WordsOf(comments, number + 1);
-      if (found.empty() && Confession(next).empty()) {
-        found = Confession(absl::StrCat(words, " ", next));
-      }
-      if (found.empty()) continue;
-      refusals.emplace_back(
-          Phrase::About(absl::StrCat(file.path, ":", number),
-                        "says that its code is for a case that never comes (",
-                        found, ")"),
-          Phrase("delete the code, make it a RET_CHECK that names the "
-                 "invariant, or say which input reaches it"),
-          Rule("docs/rules/style/reachable-cause.md"));
-    }
+    absl::c_move(groundrules::SourceChecks(file.path, file.text),
+                 std::back_inserter(refusals));
   }
   return refusals;
 }

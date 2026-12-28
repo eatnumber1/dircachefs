@@ -17,14 +17,14 @@ workers and the cloud threads.
 
 ## What protects the product
 
-- [Test first](https://github.com/eatnumber1/groundrules/blob/eb3effd0b5c08d043dab8d2b1cde0505cf1cc33e/docs/rules/style/test-first.md):
+- [Test first](https://github.com/eatnumber1/groundrules/blob/23e2a3f15684bb3bcbd9c54142f843dda9f441ae/docs/rules/style/test-first.md):
   When an author changes behaviour, the author must first write a failing test.
   A commit that changes behaviour must quote the failure of the test.
 - [A broken main](docs/rules/process/broken-main-blocks-merges.md): An agent
   must not land an ungated range. The history gate must run each test that does
   not carry the `manual` tag. When a test fails on main, an agent must first fix
   the test.
-- [Test weakening](https://github.com/eatnumber1/groundrules/blob/eb3effd0b5c08d043dab8d2b1cde0505cf1cc33e/docs/rules/process/test-weakening.md):
+- [Test weakening](https://github.com/eatnumber1/groundrules/blob/23e2a3f15684bb3bcbd9c54142f843dda9f441ae/docs/rules/process/test-weakening.md):
   An author must not weaken a test for speed or a pass. When a commit weakens a
   test, the commit must carry a `Weakens` line. A reviewer must judge each
   `Weakens` line. A reviewer must judge each `Grows` line. An author must not
@@ -38,27 +38,27 @@ workers and the cloud threads.
   history gate, the `Weakens` line must name the replacement, the deleted
   subject or the ruling of russ. When a commit grows a shrink-only list, the
   commit must carry a `Grows` line.
-- [Never lower the coverage baseline](https://github.com/eatnumber1/groundrules/blob/eb3effd0b5c08d043dab8d2b1cde0505cf1cc33e/docs/rules/style/never-lower-coverage.md):
+- [Never lower the coverage baseline](https://github.com/eatnumber1/groundrules/blob/23e2a3f15684bb3bcbd9c54142f843dda9f441ae/docs/rules/style/never-lower-coverage.md):
   A commit must not lower the coverage baseline. When a commit raises the
   coverage baseline, the commit must cite a coverage run. A test must cover each
   new line.
-- [Warnings are errors](https://github.com/eatnumber1/groundrules/blob/eb3effd0b5c08d043dab8d2b1cde0505cf1cc33e/docs/rules/style/warnings-are-errors.md):
+- [Warnings are errors](https://github.com/eatnumber1/groundrules/blob/23e2a3f15684bb3bcbd9c54142f843dda9f441ae/docs/rules/style/warnings-are-errors.md):
   A build must treat each warning as an error. A suppression must carry a
   comment.
 - [Every test runs in a QEMU guest](docs/rules/style/tests-in-qemu.md): A dcfs
   test must run in a guest. A dcfs test must run as root. A host test must not
   need root or a kernel.
-- [Everything goes through Bazel](https://github.com/eatnumber1/groundrules/blob/eb3effd0b5c08d043dab8d2b1cde0505cf1cc33e/docs/rules/style/everything-through-bazel.md):
+- [Everything goes through Bazel](https://github.com/eatnumber1/groundrules/blob/23e2a3f15684bb3bcbd9c54142f843dda9f441ae/docs/rules/style/everything-through-bazel.md):
   Each build step, tool, image and test must be a Bazel target. A check must not
   contain a fallback outside Bazel.
 - [Bazel is tools/bazel](docs/rules/process/tools-bazel.md): Each Bazel command
   must run through `tools/bazel`.
-- [No host programs](https://github.com/eatnumber1/groundrules/blob/eb3effd0b5c08d043dab8d2b1cde0505cf1cc33e/docs/rules/process/no-host-programs.md):
+- [No host programs](https://github.com/eatnumber1/groundrules/blob/23e2a3f15684bb3bcbd9c54142f843dda9f441ae/docs/rules/process/no-host-programs.md):
   A build step must not use a host tool. A test must not use a host tool.
-- [Bazel with KVM](https://github.com/eatnumber1/groundrules/blob/eb3effd0b5c08d043dab8d2b1cde0505cf1cc33e/docs/rules/process/bazel-kvm.md):
+- [Bazel with KVM](https://github.com/eatnumber1/groundrules/blob/23e2a3f15684bb3bcbd9c54142f843dda9f441ae/docs/rules/process/bazel-kvm.md):
   When a machine has KVM, an agent must run Bazel with KVM. When a Bazel server
   lacks KVM, the agent must stop the Bazel server.
-- [Build on BuildBuddy](https://github.com/eatnumber1/groundrules/blob/eb3effd0b5c08d043dab8d2b1cde0505cf1cc33e/docs/rules/process/build-on-buildbuddy.md):
+- [Build on BuildBuddy](https://github.com/eatnumber1/groundrules/blob/23e2a3f15684bb3bcbd9c54142f843dda9f441ae/docs/rules/process/build-on-buildbuddy.md):
   An agent must run Bazel with BuildBuddy. When a machine lacks the credential
   of BuildBuddy, an agent may run Bazel without BuildBuddy. The `.bazelrc` of a
   project must have a `remote` configuration. A cloud thread must limit the jobs
@@ -66,23 +66,23 @@ workers and the cloud threads.
 - [Root required](docs/rules/design/root-required.md): When dcfs lacks a
   privilege, dcfs must refuse to start. dcfs must not contain a fallback for a
   missing privilege.
-- [No timers](https://github.com/eatnumber1/groundrules/blob/eb3effd0b5c08d043dab8d2b1cde0505cf1cc33e/docs/rules/style/no-timers.md):
+- [No timers](https://github.com/eatnumber1/groundrules/blob/23e2a3f15684bb3bcbd9c54142f843dda9f441ae/docs/rules/style/no-timers.md):
   Code must wait for an event instead of a time. When an event does not send a
   signal, code may use a timeout. A timeout must carry a comment. Only russ may
   approve a timer of dcfs. The correctness of a design must not depend on a time
   bound. The efficiency of a design may depend on a time bound.
-- [Test each behaviour one way](https://github.com/eatnumber1/groundrules/blob/eb3effd0b5c08d043dab8d2b1cde0505cf1cc33e/docs/rules/style/test-each-behaviour-one-way.md):
+- [Test each behaviour one way](https://github.com/eatnumber1/groundrules/blob/23e2a3f15684bb3bcbd9c54142f843dda9f441ae/docs/rules/style/test-each-behaviour-one-way.md):
   An author must not write a duplicate test. When an upstream test duplicates a
   dcfs test, the author must delete the dcfs test. When a dcfs test subsumes an
   upstream test, an author must not run the upstream test.
 
 ## What protects the machine
 
-- [Docker is production](https://github.com/eatnumber1/groundrules/blob/eb3effd0b5c08d043dab8d2b1cde0505cf1cc33e/docs/rules/process/docker-is-production.md):
+- [Docker is production](https://github.com/eatnumber1/groundrules/blob/23e2a3f15684bb3bcbd9c54142f843dda9f441ae/docs/rules/process/docker-is-production.md):
   An agent must not use a foreign container. An agent must not change a foreign
   Docker image, Docker volume or Docker network. An agent must not run a Docker
   prune. An agent must not change the configuration of the Docker daemon.
-- [Keys stay on this machine](https://github.com/eatnumber1/groundrules/blob/eb3effd0b5c08d043dab8d2b1cde0505cf1cc33e/docs/rules/process/keys-stay-on-this-machine.md):
+- [Keys stay on this machine](https://github.com/eatnumber1/groundrules/blob/23e2a3f15684bb3bcbd9c54142f843dda9f441ae/docs/rules/process/keys-stay-on-this-machine.md):
   An agent must not print, log, copy or commit a credential. An agent must not
   send a credential. A tool may send a credential to the service of the
   credential. Only the tool of an installed credential may read the installed
@@ -92,33 +92,33 @@ workers and the cloud threads.
   branch. An agent must not push the branch of another session. An agent may
   open a pull request. Only Integration may publish a release. Integration must
   not push a tag without the approval of russ.
-- [Kill only your own processes](https://github.com/eatnumber1/groundrules/blob/eb3effd0b5c08d043dab8d2b1cde0505cf1cc33e/docs/rules/process/kill-only-your-own.md):
+- [Kill only your own processes](https://github.com/eatnumber1/groundrules/blob/23e2a3f15684bb3bcbd9c54142f843dda9f441ae/docs/rules/process/kill-only-your-own.md):
   An agent must not signal a foreign process. An agent may signal an orphan
   process. An agent must signal a process by the PID of the process.
-- [No pkill of yourself](https://github.com/eatnumber1/groundrules/blob/eb3effd0b5c08d043dab8d2b1cde0505cf1cc33e/docs/rules/agents/no-pkill-self.md):
+- [No pkill of yourself](https://github.com/eatnumber1/groundrules/blob/23e2a3f15684bb3bcbd9c54142f843dda9f441ae/docs/rules/agents/no-pkill-self.md):
   An agent must not select a process by a self-matching pattern.
-- [No polling loops](https://github.com/eatnumber1/groundrules/blob/eb3effd0b5c08d043dab8d2b1cde0505cf1cc33e/docs/rules/agents/no-polling-loops.md):
+- [No polling loops](https://github.com/eatnumber1/groundrules/blob/23e2a3f15684bb3bcbd9c54142f843dda9f441ae/docs/rules/agents/no-polling-loops.md):
   Checked-in code must not contain a polling loop. An agent may run a polling
   loop. The polling loop of an agent must check whether the awaited process
   exists.
-- [Numbered, trusted lanes](https://github.com/eatnumber1/groundrules/blob/eb3effd0b5c08d043dab8d2b1cde0505cf1cc33e/docs/rules/process/numbered-trusted-lanes.md):
+- [Numbered, trusted lanes](https://github.com/eatnumber1/groundrules/blob/23e2a3f15684bb3bcbd9c54142f843dda9f441ae/docs/rules/process/numbered-trusted-lanes.md):
   When a machine has a lane, an agent must work in a trusted lane. When a
   machine has a lane, an agent must not create a checkout. Only russ may trust a
   lane.
-- [Warm lanes only](https://github.com/eatnumber1/groundrules/blob/eb3effd0b5c08d043dab8d2b1cde0505cf1cc33e/docs/rules/process/warm-lanes-only.md):
+- [Warm lanes only](https://github.com/eatnumber1/groundrules/blob/23e2a3f15684bb3bcbd9c54142f843dda9f441ae/docs/rules/process/warm-lanes-only.md):
   When an agent starts a worker, the agent must name the lane of the worker.
-- [Output bases](https://github.com/eatnumber1/groundrules/blob/eb3effd0b5c08d043dab8d2b1cde0505cf1cc33e/docs/rules/process/bazel-output-bases.md):
+- [Output bases](https://github.com/eatnumber1/groundrules/blob/23e2a3f15684bb3bcbd9c54142f843dda9f441ae/docs/rules/process/bazel-output-bases.md):
   Only Integration may delete the output base of a lane. Integration must not
   delete the output base of a live lane. When a run uses an output base,
   Integration must not delete the output base.
 
 ## How a change lands
 
-- [Run in your lane](https://github.com/eatnumber1/groundrules/blob/eb3effd0b5c08d043dab8d2b1cde0505cf1cc33e/docs/rules/agents/cd-into-lane.md):
+- [Run in your lane](https://github.com/eatnumber1/groundrules/blob/23e2a3f15684bb3bcbd9c54142f843dda9f441ae/docs/rules/agents/cd-into-lane.md):
   An agent must run each command in the lane of the agent.
-- [Write in your lane](https://github.com/eatnumber1/groundrules/blob/eb3effd0b5c08d043dab8d2b1cde0505cf1cc33e/docs/rules/process/stay-in-lane.md):
+- [Write in your lane](https://github.com/eatnumber1/groundrules/blob/23e2a3f15684bb3bcbd9c54142f843dda9f441ae/docs/rules/process/stay-in-lane.md):
   An agent must not write a file outside the lane of the agent.
-- [One review](https://github.com/eatnumber1/groundrules/blob/eb3effd0b5c08d043dab8d2b1cde0505cf1cc33e/docs/rules/process/one-review.md):
+- [One review](https://github.com/eatnumber1/groundrules/blob/23e2a3f15684bb3bcbd9c54142f843dda9f441ae/docs/rules/process/one-review.md):
   A reviewer must read each code change once. A reviewer must report each defect
   of behaviour or a test. A reviewer must not report a defect of wording. A
   reviewer must check whether each behaviour change has a failing test. When an
@@ -132,25 +132,25 @@ workers and the cloud threads.
   presubmit check, a reviewer must accept the change of the presubmit check. An
   author must not accept the change of the presubmit check of the author. Only
   russ may approve a submission without the merge queue.
-- [Merge without approval](https://github.com/eatnumber1/groundrules/blob/eb3effd0b5c08d043dab8d2b1cde0505cf1cc33e/docs/rules/process/merge-without-approval.md):
+- [Merge without approval](https://github.com/eatnumber1/groundrules/blob/23e2a3f15684bb3bcbd9c54142f843dda9f441ae/docs/rules/process/merge-without-approval.md):
   An agent may merge a pull request without the approval of russ.
-- [Coauthor trailer](https://github.com/eatnumber1/groundrules/blob/eb3effd0b5c08d043dab8d2b1cde0505cf1cc33e/docs/rules/process/coauthor-trailer.md):
+- [Coauthor trailer](https://github.com/eatnumber1/groundrules/blob/23e2a3f15684bb3bcbd9c54142f843dda9f441ae/docs/rules/process/coauthor-trailer.md):
   A commit must carry a `Co-Authored-By` line. The `Co-Authored-By` line must
   name the model of the author.
-- [The main checkout](https://github.com/eatnumber1/groundrules/blob/eb3effd0b5c08d043dab8d2b1cde0505cf1cc33e/docs/rules/process/main-checkout-never-dirty.md):
+- [The main checkout](https://github.com/eatnumber1/groundrules/blob/23e2a3f15684bb3bcbd9c54142f843dda9f441ae/docs/rules/process/main-checkout-never-dirty.md):
   An agent must not edit a file in the main checkout. Only Integration may move
   the main checkout. Integration must move the main checkout by fast-forward.
 
 ## How we stay fast
 
-- [Little process](https://github.com/eatnumber1/groundrules/blob/eb3effd0b5c08d043dab8d2b1cde0505cf1cc33e/docs/rules/process/little-process.md):
+- [Little process](https://github.com/eatnumber1/groundrules/blob/23e2a3f15684bb3bcbd9c54142f843dda9f441ae/docs/rules/process/little-process.md):
   Before an author adds a procedure, the author must delete an old procedure.
   Work on dcfs, a test or a model should come before work on a tool. A worker
   must not coordinate another agent.
-- [Mechanize every rule you can](https://github.com/eatnumber1/groundrules/blob/eb3effd0b5c08d043dab8d2b1cde0505cf1cc33e/docs/rules/style/mechanize-rules.md):
+- [Mechanize every rule you can](https://github.com/eatnumber1/groundrules/blob/23e2a3f15684bb3bcbd9c54142f843dda9f441ae/docs/rules/style/mechanize-rules.md):
   An author must propose a rule with a check. When a check covers a rule, the
   rule must name the check.
-- [Repository tools](https://github.com/eatnumber1/groundrules/blob/eb3effd0b5c08d043dab8d2b1cde0505cf1cc33e/docs/rules/process/repository-tools.md):
+- [Repository tools](https://github.com/eatnumber1/groundrules/blob/23e2a3f15684bb3bcbd9c54142f843dda9f441ae/docs/rules/process/repository-tools.md):
   A scratch script must not change the repository. When no reviewed tool fits,
   an agent must file a follow-up. An agent must not write a parallel tool.
 - [Search before you write a helper](docs/rules/style/search-before-writing.md):

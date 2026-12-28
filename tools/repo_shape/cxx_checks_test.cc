@@ -444,67 +444,21 @@ TEST(NoTestOnlyComments, PassesOverTestsAndTools) {
   }
 }
 
-TEST(NoConfessionComments, RefusesEachPhrase) {
-  for (std::string_view phrase :
-       {"cannot happen", "can't happen", "shouldn't happen", "just in case",
-        "be exact anyway", "defensive", "paranoia", "for safety",
-        "Cannot Happen"}) {
-    EXPECT_THAT(TextsOfRealRules(NoConfessionComments(
-                    With("dcfs/a.cc", absl::StrCat("int a;\n// It is ", phrase,
-                                                   ", so return.\nint b;\n")))),
-                ElementsAre(AllOf(StartsWith("dcfs/a.cc:2: "),
-                                  HasSubstr(absl::StrCat("(", phrase, ")")))))
-        << phrase;
-  }
-}
-
-TEST(NoConfessionComments, RefusesAPhraseOverTwoLinesOnce) {
-  EXPECT_THAT(
-      TextsOfRealRules(NoConfessionComments(With("tools/a.h", R"src(
-// The count is below zero, which cannot
-// happen.
-/* Checked again, just
- * in case. */
-int a;  // be exact
-        // anyway
-)src"))),
-      ElementsAre(StartsWith("tools/a.h:2: "), StartsWith("tools/a.h:4: "),
-                  StartsWith("tools/a.h:6: ")));
-}
-
-TEST(NoConfessionComments, NamesTheLineThatHasTheWholePhrase) {
-  EXPECT_THAT(TextsOfRealRules(NoConfessionComments(
-                  With("dcfs/a.cc", "// The branch is\n// defensive.\n"))),
-              ElementsAre(StartsWith("dcfs/a.cc:2: ")));
-}
-
-TEST(NoConfessionComments, ReadsTheProductAndTheTools) {
+TEST(SharedSourceChecks, ReadsTheProductAndTheTools) {
   for (std::string_view path :
        {"dcfs/a.cc", "dcfs/a.h", "tools/a.cc", "tools/b/a.h", "tools/a.c"}) {
     EXPECT_THAT(
-        TextsOfRealRules(NoConfessionComments(With(path, "// paranoia\n"))),
+        TextsOfRealRules(SharedSourceChecks(With(path, "// paranoia\n"))),
         SizeIs(1))
         << path;
   }
   for (std::string_view path :
        {"dcfs/a_test.cc", "dcfs/testonly/a.h", "bench/a.cc", "tools/a.py"}) {
     EXPECT_THAT(
-        TextsOfRealRules(NoConfessionComments(With(path, "// paranoia\n"))),
+        TextsOfRealRules(SharedSourceChecks(With(path, "// paranoia\n"))),
         IsEmpty())
         << path;
   }
-}
-
-TEST(NoConfessionComments, PassesOverCodeOtherWordsAndCommentsApart) {
-  EXPECT_THAT(TextsOfRealRules(NoConfessionComments(With("dcfs/a.cc", R"src(
-const char *k = "cannot happen";
-int defensive = 1;
-// An interruption must not happen here. Defensively is another word.
-// The kernel cannot
-int b;
-// happen to ask.
-)src"))),
-              IsEmpty());
 }
 
 }  // namespace

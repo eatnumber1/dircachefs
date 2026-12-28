@@ -452,10 +452,12 @@ dcfs-mechanical.
 ## 25.13 No code for the impossible: survivors block, confessions refused (russ, 2026-10-10, "I agree")
 
 Closed 2026-12-28 (russ: "build the "cannot happen", drop the mutation testing
-requirement"). Item 1 is dropped, not built. Item 2 is built: the check
-`confession_comments` of `tools/repo_shape` reads the C and C++ of `dcfs/` and
+requirement"). Item 1 is dropped, not built. Item 2 is built, and is in
+groundrules for every project (russ, 2026-12-28: "I actually want it to be part
+of groundrules"). `shared_source_checks` of `tools/repo_shape` runs it, and each
+check that groundrules gets after it, over the C and C++ of `dcfs/` and
 `tools/`, but for the tests. One old comment had such a phrase and was reworded,
-so there is no list of old ones. It was:
+so there is no list of old ones. The step was:
 
 Style 1.10a. Two mechanical checks and one backlog:
 1. **Surviving mutants fail the per-push job.** `mutation-changed`

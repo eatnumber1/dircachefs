@@ -61,10 +61,9 @@ std::vector<Refusal> FixedArrays(const SourceTree &tree);
 // it.
 std::vector<Refusal> NoTestOnlyComments(const SourceTree &tree);
 
-// No comment of the code of dcfs/ and tools/, but for the tests, says that what
-// it describes is for a case that never comes: such code is deleted, or a
-// RET_CHECK names the invariant.
-std::vector<Refusal> NoConfessionComments(const SourceTree &tree);
+// What the checks of groundrules that read one file refuse of the code of dcfs/
+// and tools/, but for the tests. A new one of them arrives with its pin.
+std::vector<Refusal> SharedSourceChecks(const SourceTree &tree);
 
 }  // namespace dcfs
 

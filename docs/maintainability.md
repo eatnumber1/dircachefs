@@ -530,11 +530,12 @@ The conventions are `docs/style.md` 1.5 to 1.7. Their enforcement is mixed.
 | Three kinds of message (step 25.33b) | review |
 
 The reachable-cause rule (style 1.10a) has one mechanical check: `repo_shape`'s
-`confession_comments` refuses a comment that says its code is for a case that
-never comes ("cannot happen", "just in case", "defensive", "paranoia" and the
-like) in the C and C++ of `dcfs/` and `tools/`, but for the tests. It knows
-those phrases alone; the rest is review. That a surviving mutant fails a push
-was planned too, and russ dropped it on 2026-12-28 (step 25.13).
+`shared_source_checks`, which are groundrules's, refuse a comment that says its
+code is for a case that never comes ("cannot happen", "just in case",
+"defensive", "paranoia" and the like) in the C and C++ of `dcfs/` and `tools/`,
+but for the tests. It knows those phrases alone; the rest is review. That a
+surviving mutant fails a push was planned too, and russ dropped it on 2026-12-28
+(step 25.13).
 
 ## 8. The syscall layer
 
@@ -839,7 +840,7 @@ spare-disk trial and the quota reset (`docs/plan/README.md`, Queue item 6).
 | Retry loops in the daemon | The three bounded `kAttempts` loops `dcfs/dir_cache_fs.cc` had (unlink, rename, readdir) are gone: a readdir populates once, and an unlink's or a rename's phase 1 refuses nothing. Left: two ERANGE loops of 4 attempts in `dcfs/backing.cc` (`ListXattrOPath` at :163, `GetXattrOPath` at :181); and `GetGroups` (`backing.cc:2073`), an unbounded `while (true)` whose comment ("be exact anyway") is style 1.10a's own example. The plan's 25.10 text counts six loops | 25.10 (retry loops out; the model gains a liveness property) | queued (Queue item 5) |
 | Duplicate mechanism: xattr writes | `ApplyXattrOpOn` in `dcfs/backing.cc` reopens regular files and directories for `fsetxattr` while every other type uses the `/proc/self/fd` path form, which already serves reads; this is the case that produced the "one way to do each thing" rule | 25.11 | parked (Queue item 6) |
 | `docs/style.md` rules that say "mechanically" for checks that do not exist | `const_local_value` matcher, the function-pointer matcher, the `char *` matcher (25.24), the `ABSL_FLAG`-outside-main repo_shape rule (25.20), the nullability warnings as errors (25.16), `layering_check`, buildifier in `format_test` | 25.39 (inventory every rule with its mechanism today). 25.39 comes after 25.38, which comes after 25.37 and the dependency-injection step (25.41, awaiting russ), so it is late in M2 | queued, raised in priority 2026-10-18 |
-| Rules enforced by review only | comments (1.9), names, one-abstraction (1.10), reachable cause (1.10a, but for the phrases that `confession_comments` refuses), fakes not mocks, kernel-citation form, time as `absl::Time`, in-band sentinels, `std::optional<std::string_view>` | 25.39: kernel citation checker, time-type ban, sentinel comparisons, TLA+ comment length, host-path grep; strong types 25.35, 25.36, 25.38 | queued, M2 |
+| Rules enforced by review only | comments (1.9), names, one-abstraction (1.10), reachable cause (1.10a, but for the phrases that `shared_source_checks` refuses), fakes not mocks, kernel-citation form, time as `absl::Time`, in-band sentinels, `std::optional<std::string_view>` | 25.39: kernel citation checker, time-type ban, sentinel comparisons, TLA+ comment length, host-path grep; strong types 25.35, 25.36, 25.38 | queued, M2 |
 | No dead-code check | `syscalls::kill` and `syscalls::waitpid` had no production caller | 25.39 item: link shipped binaries with `-ffunction-sections --gc-sections --print-gc-sections` and fail on any discarded function of ours not in a reasoned allowlist | queued |
 | No diff-coverage gate | the floor is on the total | 25.39 item 5 | queued |
 | Mutation is advisory per push and covers four files | | 25.39 item 6; that a survivor fails a push was dropped (25.13) | queued |
@@ -1102,7 +1103,7 @@ mechanism is planned (the step is named). A rule with a backlog is still E.
 | 35 | Test verdicts do not depend on host load | review; `docs/testing.md` | V |
 | 36 | Pointer, time and sentinel typing (strong types, `absl::Time`) | review | V, P (25.35, 25.36, 25.38, 25.39) |
 | 37 | Comments: why not what, no echo docstrings, length | review | V, P (25.39 in part) |
-| 38 | Every branch names its reachable cause | repo_shape `confession_comments` (its phrases); review; mutation testing (advisory) | V |
+| 38 | Every branch names its reachable cause | repo_shape `shared_source_checks` (some phrases); review; mutation testing (advisory) | V |
 | 39 | One abstraction over variants; branching discouraged | review | V |
 | 40 | One way to do each thing | review (agent definitions) | V |
 | 41 | Names and namespaces | review | V |
