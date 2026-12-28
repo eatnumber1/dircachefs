@@ -97,6 +97,7 @@
 #include "bedrock/syscalls.h"
 #include "bedrock/syscalls_process.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/case_name.h"
 #include "bedrock/testonly/files.h"
 #include "bedrock/testonly/thread_at_fsuid.h"
 #include "dcfs/backing.h"
@@ -468,8 +469,10 @@ TEST_F(DirCacheFSTest, TheEndOfASessionWithNoAnsweredInitRunsNoDestroy) {
 // mutation elsewhere, a rename of the directory in its own parent. Each
 // comes before or during (MutateDuringFills) the resolve of "a" in d, which
 // probes (its dentry is gone; d's listing is complete), and the request (an
-// unlink, or a rename to "b") succeeds, resolving "a" once.
-class NoRefusalTest : public DirCacheFSTest {
+// unlink, or a rename to "b": the parameter) succeeds, resolving "a" once.
+class NoRefusalTest
+    : public DirCacheFSTest,
+      public testing::WithParamInterface<bedrock::NamedInput<bool>> {
  protected:
   void Build() {
     ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
@@ -484,7 +487,8 @@ class NoRefusalTest : public DirCacheFSTest {
 
   // The request, where d's path is `dir` by then; `nested`: how many
   // requests run inside its resolve.
-  void ExpectDone(bool rename, int nested, std::string_view dir = "d") {
+  void ExpectDone(int nested, std::string_view dir = "d") {
+    bool rename = GetParam().input;
     RetryCounter counter;
     observers_->Add(&counter);
     Reply reply = rename ? Rename(d_, "a", d_, "b") : Unlink(d_, "a");
@@ -499,66 +503,6 @@ class NoRefusalTest : public DirCacheFSTest {
     EXPECT_NE(Cached(d_, "a").first, LookupResult::Kind::kFound);
   }
 
-  // The resolve records the open file's row, which touches its fill guard:
-  // the code that verified refused its own resolve.
-  void OfAnOpenFile(bool rename) {
-    Build();
-    auto [opened, fh] = Open(a_, O_RDONLY);
-    ASSERT_EQ(opened.error, 0);
-    ExpectDone(rename, /*nested=*/0);
-    EXPECT_EQ(Release(a_, fh).error, 0);
-  }
-
-  // A writable open begins a mutation of the file, in flight until its
-  // release.
-  void DuringAWritableOpen(bool rename) {
-    Build();
-    MutateDuringFills(1, [this](int) { OpenForWriting(); });
-    ExpectDone(rename, /*nested=*/1);
-    EXPECT_EQ(Release(a_, fh_).error, 0);
-  }
-
-  void DuringAWritableRelease(bool rename) {
-    Build();
-    auto [opened, fh] = Open(a_, O_RDWR);
-    ASSERT_EQ(opened.error, 0);
-    MutateDuringFills(1,
-                      [this, fh](int) { EXPECT_EQ(Release(a_, fh).error, 0); });
-    ExpectDone(rename, /*nested=*/1);
-  }
-
-  void DuringAChmodOfTheFile(bool rename) {
-    Build();
-    MutateDuringFills(
-        1, [this](int) { EXPECT_EQ(Chmod(a_, S_IRUSR | S_IWUSR).error, 0); });
-    ExpectDone(rename, /*nested=*/1);
-  }
-
-  // The fill guards' table is full (FillGuards::max_touched), so the
-  // second mkdir's directory, a new one, clears it: that raises the floor
-  // past every fill snapshot taken before.
-  void DuringAMutationElsewhere(bool rename) {
-    Build();
-    ctx_.fills.max_touched = 1;
-    MutateDuringFills(1, [this](int) {
-      auto [made, e] = Mkdir(kRootInode, "e");
-      ASSERT_EQ(made.error, 0);
-      EXPECT_EQ(Mkdir(e, "f").first.error, 0);
-    });
-    ExpectDone(rename, /*nested=*/2);
-    EXPECT_THAT(BackingFstatat(DirFd::Cwd(), Path("e/f")), IsOk());
-  }
-
-  // vfs_rename locks a directory it moves only between two parents.
-  void DuringARenameOfTheDirectoryInItsParent(bool rename) {
-    Build();
-    MutateDuringFills(1, [this](int) {
-      EXPECT_EQ(Rename(kRootInode, "d", kRootInode, "d2").error, 0);
-    });
-    ExpectDone(rename, /*nested=*/1, "d2");
-    EXPECT_THAT(BackingFstatat(DirFd::Cwd(), Path("d2")), IsOk());
-  }
-
   void OpenForWriting() {
     auto [opened, fh] = Open(a_, O_RDWR);
     EXPECT_EQ(opened.error, 0);
@@ -571,34 +515,78 @@ class NoRefusalTest : public DirCacheFSTest {
   uint64_t fh_ = 0;
 };
 
-TEST_F(NoRefusalTest, UnlinkOfAnOpenFile) { OfAnOpenFile(false); }
-TEST_F(NoRefusalTest, RenameOfAnOpenFile) { OfAnOpenFile(true); }
-TEST_F(NoRefusalTest, UnlinkDuringAWritableOpen) { DuringAWritableOpen(false); }
-TEST_F(NoRefusalTest, RenameDuringAWritableOpen) { DuringAWritableOpen(true); }
-TEST_F(NoRefusalTest, UnlinkDuringAWritableRelease) {
-  DuringAWritableRelease(false);
+// The resolve records the open file's row, which touches its fill guard:
+// the code that verified refused its own resolve.
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(NoRefusalTest, OfAnOpenFile) {
+  Build();
+  auto [opened, fh] = Open(a_, O_RDONLY);
+  ASSERT_EQ(opened.error, 0);
+  ExpectDone(/*nested=*/0);
+  EXPECT_EQ(Release(a_, fh).error, 0);
 }
-TEST_F(NoRefusalTest, RenameDuringAWritableRelease) {
-  DuringAWritableRelease(true);
+
+// A writable open begins a mutation of the file, in flight until its
+// release.
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(NoRefusalTest, DuringAWritableOpen) {
+  Build();
+  MutateDuringFills(1, [this](int) { OpenForWriting(); });
+  ExpectDone(/*nested=*/1);
+  EXPECT_EQ(Release(a_, fh_).error, 0);
 }
-TEST_F(NoRefusalTest, UnlinkDuringAChmodOfTheFile) {
-  DuringAChmodOfTheFile(false);
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(NoRefusalTest, DuringAWritableRelease) {
+  Build();
+  auto [opened, fh] = Open(a_, O_RDWR);
+  ASSERT_EQ(opened.error, 0);
+  MutateDuringFills(1,
+                    [this, fh](int) { EXPECT_EQ(Release(a_, fh).error, 0); });
+  ExpectDone(/*nested=*/1);
 }
-TEST_F(NoRefusalTest, RenameDuringAChmodOfTheFile) {
-  DuringAChmodOfTheFile(true);
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(NoRefusalTest, DuringAChmodOfTheFile) {
+  Build();
+  MutateDuringFills(
+      1, [this](int) { EXPECT_EQ(Chmod(a_, S_IRUSR | S_IWUSR).error, 0); });
+  ExpectDone(/*nested=*/1);
 }
-TEST_F(NoRefusalTest, UnlinkDuringAMutationElsewhere) {
-  DuringAMutationElsewhere(false);
+
+// The fill guards' table is full (FillGuards::max_touched), so the
+// second mkdir's directory, a new one, clears it: that raises the floor
+// past every fill snapshot taken before.
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(NoRefusalTest, DuringAMutationElsewhere) {
+  Build();
+  ctx_.fills.max_touched = 1;
+  MutateDuringFills(1, [this](int) {
+    auto [made, e] = Mkdir(kRootInode, "e");
+    ASSERT_EQ(made.error, 0);
+    EXPECT_EQ(Mkdir(e, "f").first.error, 0);
+  });
+  ExpectDone(/*nested=*/2);
+  EXPECT_THAT(BackingFstatat(DirFd::Cwd(), Path("e/f")), IsOk());
 }
-TEST_F(NoRefusalTest, RenameDuringAMutationElsewhere) {
-  DuringAMutationElsewhere(true);
+
+// vfs_rename locks a directory it moves only between two parents.
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(NoRefusalTest, DuringARenameOfTheDirectoryInItsParent) {
+  Build();
+  MutateDuringFills(1, [this](int) {
+    EXPECT_EQ(Rename(kRootInode, "d", kRootInode, "d2").error, 0);
+  });
+  ExpectDone(/*nested=*/1, "d2");
+  EXPECT_THAT(BackingFstatat(DirFd::Cwd(), Path("d2")), IsOk());
 }
-TEST_F(NoRefusalTest, UnlinkDuringARenameOfTheDirectoryInItsParent) {
-  DuringARenameOfTheDirectoryInItsParent(false);
-}
-TEST_F(NoRefusalTest, RenameDuringARenameOfTheDirectoryInItsParent) {
-  DuringARenameOfTheDirectoryInItsParent(true);
-}
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, NoRefusalTest,
+    testing::Values(bedrock::NamedInput<bool>{"Unlink", false},
+                    bedrock::NamedInput<bool>{"Rename", true}),
+    bedrock::CaseName());
 
 // --- Writable opens vs. sync points (review of R4, finding 1) -----------
 //
@@ -11109,27 +11097,34 @@ TEST(FaultSitesTest, EveryBackingCallSiteFailedOnce) {
 // On NFS, where dcfs keeps a removed file by a hidden name: every backing call
 // and every step of a statement, of the cache's database and of the notes', by
 // the backing call before it.
-TEST(NfsFaultSitesTest, EveryCallOfARemovalOnNfsFailedOnce) {
-  SweepWorkloads({{"removals-on-nfs"}});
+class NfsFaultSitesTest
+    : public testing::TestWithParam<
+          bedrock::NamedInput<std::vector<std::string_view>>> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(NfsFaultSitesTest, EveryCallFailedOnce) {
+  SweepWorkloads(GetParam().input);
 }
-TEST(NfsFaultSitesTest, EveryCallOfARefusedReplacementOnNfsFailedOnce) {
-  SweepWorkloads({{"refused-replacements-on-nfs"}});
-}
-TEST(NfsFaultSitesTest, EveryCallOfAnUnansweredReplacementOnNfsFailedOnce) {
-  SweepWorkloads({{"unanswered-replacements-on-nfs"}});
-}
-TEST(NfsFaultSitesTest, EveryCallOfARefusedHiddenNameOnNfsFailedOnce) {
-  SweepWorkloads({{"refused-hidden-names-on-nfs"}});
-}
-TEST(NfsFaultSitesTest, EveryCallOfADirectorysRemovalOnNfsFailedOnce) {
-  SweepWorkloads({{"directories-on-nfs"}});
-}
-TEST(NfsFaultSitesTest, EveryCallOfAStartOnNfsFailedOnce) {
-  SweepWorkloads({{"start-on-nfs"}});
-}
-TEST(NfsFaultSitesTest, EveryCallAboutWhatIsNotSureOnNfsFailedOnce) {
-  SweepWorkloads({{"doubts-on-nfs", "missed-removals-on-nfs"}});
-}
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, NfsFaultSitesTest,
+    testing::Values(
+        bedrock::NamedInput<std::vector<std::string_view>>{"ARemoval",
+                                                           {"removals-on-nfs"}},
+        bedrock::NamedInput<std::vector<std::string_view>>{
+            "ARefusedReplacement", {"refused-replacements-on-nfs"}},
+        bedrock::NamedInput<std::vector<std::string_view>>{
+            "AnUnansweredReplacement", {"unanswered-replacements-on-nfs"}},
+        bedrock::NamedInput<std::vector<std::string_view>>{
+            "ARefusedHiddenName", {"refused-hidden-names-on-nfs"}},
+        bedrock::NamedInput<std::vector<std::string_view>>{
+            "ADirectorysRemoval", {"directories-on-nfs"}},
+        bedrock::NamedInput<std::vector<std::string_view>>{"AStart",
+                                                           {"start-on-nfs"}},
+        bedrock::NamedInput<std::vector<std::string_view>>{
+            "WhatIsNotSure", {"doubts-on-nfs", "missed-removals-on-nfs"}}),
+    bedrock::CaseName());
 
 // The sweep's self-check: an iteration that breaks an invariant is
 // reported, naming the site it failed.
@@ -11919,79 +11914,72 @@ CrashResult SweepCrashes(
   return result;
 }
 
-// The sweep of one workload: no finding. With no fault its requests succeed,
-// but for `failures` (opcode and errno, in order): one that failed unnoticed
-// would leave a mutation unswept.
-void ExpectCrashesRecover(
-    std::string_view workload,
-    const std::vector<std::pair<uint32_t, int>> &failures = {}) {
+struct CrashWorkload {
+  std::string_view name;
+  std::string_view workload;
+  // The requests of it that fail with no fault, in order: opcode and errno.
+  std::vector<std::pair<uint32_t, int>> failures = {};
+};
+
+// One case per workload: the target's shards divide them.
+class CrashSweepTest : public testing::TestWithParam<CrashWorkload> {};
+
+// No finding. With no fault the workload's requests succeed, but for its
+// `failures`: one that failed unnoticed would leave a mutation unswept.
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(CrashSweepTest, EachCrashIsRecoveredFrom) {
+  std::string_view workload = GetParam().workload;
   CrashResult r = SweepCrashes(workload);
   absl::PrintF("CRASH-SWEEP %s: %d points, %d crashes\n", workload, r.points,
                r.points + 1);
   EXPECT_GT(r.points, 0);
   EXPECT_THAT(r.findings, ::testing::IsEmpty());
-  EXPECT_EQ(r.failed_requests, failures);
+  EXPECT_EQ(r.failed_requests, GetParam().failures);
 }
 
-// One test per workload: the target's shards divide them.
-TEST(CrashSitesTest, Lookup) {
-  ExpectCrashesRecover("lookup",
-                       {{FUSE_LOOKUP, ENOENT}, {FUSE_LOOKUP, ENOENT}});
-}
-TEST(CrashSitesTest, Create) {
-  ExpectCrashesRecover("create", {{FUSE_CREATE, EEXIST}});
-}
-TEST(CrashSitesTest, Write) { ExpectCrashesRecover("write"); }
-TEST(CrashSitesTest, Unlink) {
-  ExpectCrashesRecover("unlink", {{FUSE_UNLINK, ENOENT}});
-}
-TEST(CrashSitesTest, Rename) {
-  ExpectCrashesRecover("rename", {{FUSE_RENAME, ENOENT}});
-}
-TEST(CrashSitesTest, Mkdir) {
-  ExpectCrashesRecover("mkdir", {{FUSE_MKDIR, EEXIST}});
-}
-TEST(CrashSitesTest, Rmdir) {
-  ExpectCrashesRecover(
-      "rmdir",
-      {{FUSE_RMDIR, ENOTEMPTY}, {FUSE_RMDIR, ENOENT}, {FUSE_RMDIR, ENOTDIR}});
-}
-TEST(CrashSitesTest, Setattr) { ExpectCrashesRecover("setattr"); }
-TEST(CrashSitesTest, Xattr) {
-  ExpectCrashesRecover("xattr",
-                       {{FUSE_GETXATTR, ENODATA}, {FUSE_REMOVEXATTR, ENODATA}});
-}
-TEST(CrashSitesTest, Readdir) { ExpectCrashesRecover("readdir"); }
-TEST(CrashSitesTest, OpenRelease) { ExpectCrashesRecover("open-release"); }
-TEST(CrashSitesTest, Forget) { ExpectCrashesRecover("forget"); }
-TEST(CrashSitesTest, MknodSymlink) { ExpectCrashesRecover("mknod-symlink"); }
-TEST(CrashSitesTest, Link) {
-  ExpectCrashesRecover("link", {{FUSE_LINK, EEXIST}});
-}
-TEST(CrashSitesTest, Exchange) {
-  ExpectCrashesRecover("exchange", {{FUSE_RENAME2, EEXIST}});
-}
-TEST(CrashSitesTest, IoctlFlags) { ExpectCrashesRecover("ioctl-flags"); }
-TEST(CrashSitesTest, Tmpfile) { ExpectCrashesRecover("tmpfile"); }
-TEST(CrashSitesTest, WrittenForget) { ExpectCrashesRecover("written-forget"); }
-TEST(CrashSitesTest, Relink) { ExpectCrashesRecover("relink"); }
-TEST(CrashSitesTest, LinkClosedTmpfile) {
-  ExpectCrashesRecover("link-closed-tmpfile");
-}
-TEST(CrashSitesTest, RemoveXattr) { ExpectCrashesRecover("removexattr"); }
-TEST(CrashSitesTest, Sync) { ExpectCrashesRecover("sync"); }
-TEST(CrashSitesTest, Shutdown) { ExpectCrashesRecover("shutdown"); }
-TEST(CrashSitesTest, CrashedStart) { ExpectCrashesRecover(kCrashedStart); }
-TEST(CrashSitesTest, Fallocate) { ExpectCrashesRecover("fallocate"); }
-TEST(CrashSitesTest, CopyFileRange) { ExpectCrashesRecover("copy-file-range"); }
-TEST(CrashSitesTest, Chown) { ExpectCrashesRecover("chown"); }
-TEST(CrashSitesTest, SetattrAll) { ExpectCrashesRecover("setattr-all"); }
-TEST(CrashSitesTest, RenameDirs) { ExpectCrashesRecover("rename-dirs"); }
-TEST(CrashSitesTest, Readlink) { ExpectCrashesRecover("readlink"); }
-TEST(CrashSitesTest, UnlinkedOpen) { ExpectCrashesRecover("unlinked-open"); }
-TEST(CrashSitesTest, WriteNoRelease) {
-  ExpectCrashesRecover("write-no-release");
-}
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, CrashSweepTest,
+    testing::Values(
+        CrashWorkload{
+            "Lookup", "lookup", {{FUSE_LOOKUP, ENOENT}, {FUSE_LOOKUP, ENOENT}}},
+        CrashWorkload{"Create", "create", {{FUSE_CREATE, EEXIST}}},
+        CrashWorkload{"Write", "write"},
+        CrashWorkload{"Unlink", "unlink", {{FUSE_UNLINK, ENOENT}}},
+        CrashWorkload{"Rename", "rename", {{FUSE_RENAME, ENOENT}}},
+        CrashWorkload{"Mkdir", "mkdir", {{FUSE_MKDIR, EEXIST}}},
+        CrashWorkload{"Rmdir",
+                      "rmdir",
+                      {{FUSE_RMDIR, ENOTEMPTY},
+                       {FUSE_RMDIR, ENOENT},
+                       {FUSE_RMDIR, ENOTDIR}}},
+        CrashWorkload{"Setattr", "setattr"},
+        CrashWorkload{"Xattr",
+                      "xattr",
+                      {{FUSE_GETXATTR, ENODATA}, {FUSE_REMOVEXATTR, ENODATA}}},
+        CrashWorkload{"Readdir", "readdir"},
+        CrashWorkload{"OpenRelease", "open-release"},
+        CrashWorkload{"Forget", "forget"},
+        CrashWorkload{"MknodSymlink", "mknod-symlink"},
+        CrashWorkload{"Link", "link", {{FUSE_LINK, EEXIST}}},
+        CrashWorkload{"Exchange", "exchange", {{FUSE_RENAME2, EEXIST}}},
+        CrashWorkload{"IoctlFlags", "ioctl-flags"},
+        CrashWorkload{"Tmpfile", "tmpfile"},
+        CrashWorkload{"WrittenForget", "written-forget"},
+        CrashWorkload{"Relink", "relink"},
+        CrashWorkload{"LinkClosedTmpfile", "link-closed-tmpfile"},
+        CrashWorkload{"RemoveXattr", "removexattr"},
+        CrashWorkload{"Sync", "sync"}, CrashWorkload{"Shutdown", "shutdown"},
+        CrashWorkload{"CrashedStart", kCrashedStart},
+        CrashWorkload{"Fallocate", "fallocate"},
+        CrashWorkload{"CopyFileRange", "copy-file-range"},
+        CrashWorkload{"Chown", "chown"},
+        CrashWorkload{"SetattrAll", "setattr-all"},
+        CrashWorkload{"RenameDirs", "rename-dirs"},
+        CrashWorkload{"Readlink", "readlink"},
+        CrashWorkload{"UnlinkedOpen", "unlinked-open"},
+        CrashWorkload{"WriteNoRelease", "write-no-release"}),
+    bedrock::CaseName());
 
 // The self-checks, each in a build whose phase 1 leaves out a mark
 // (skip_mark_unknown.cc: names; skip_mark_attrs_unknown.cc: attributes).
@@ -12073,14 +12061,23 @@ TEST(CrashSitesTest, AWriteOutsideATransactionIsReported) {
       Contains(HasSubstr("UPDATE inodes SET attrs_valid = attrs_valid")));
 }
 
+struct TracedCrash {
+  std::string_view name;
+  std::string_view workload;
+  std::string_view syscall;
+};
+
+class CrashTraceTest : public testing::TestWithParam<TracedCrash> {};
+
 // One crash per mutation kind formal/Trace.tla follows (a create, an
 // unlink, a rename in one directory, an attribute change), right after its
 // syscall and before its phase 3 commits (the first transaction point
 // after the syscall's), recorded as the daemon's recorder records:
 // //dcfs:dir_cache_fs_trace_c_test validates the trace through the crash
 // and the recovery against the model. The recovery is checked here too.
-void ExpectTracedCrashRecovers(std::string_view workload,
-                               std::string_view syscall) {
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(CrashTraceTest, ACrashBeforePhase3IsRecoveredFrom) {
+  const auto &[name, workload, syscall] = GetParam();
   std::vector<std::string> points = CrashIteration().Record(workload).points;
   std::string before = absl::StrCat("before ", syscall, " ");
   auto call = absl::c_find_if(points, [&](const std::string &p) {
@@ -12097,24 +12094,16 @@ void ExpectTracedCrashRecovers(std::string_view workload,
       ::testing::IsEmpty());
 }
 
-TEST(CrashTraceTest, CreateCrashedBeforeItsPhase3) {
-  ExpectTracedCrashRecovers("one-create", "openat");
-}
-TEST(CrashTraceTest, MkdirCrashedBeforeItsPhase3) {
-  ExpectTracedCrashRecovers("one-mkdir", "mkdirat");
-}
-TEST(CrashTraceTest, UnlinkCrashedBeforeItsPhase3) {
-  ExpectTracedCrashRecovers("one-unlink", "unlinkat");
-}
-TEST(CrashTraceTest, RenameCrashedBeforeItsPhase3) {
-  ExpectTracedCrashRecovers("one-rename", "renameat2");
-}
-TEST(CrashTraceTest, ChmodCrashedBeforeItsPhase3) {
-  ExpectTracedCrashRecovers("one-chmod", "SetAttrFd");
-}
-TEST(CrashTraceTest, SetxattrCrashedBeforeItsPhase3) {
-  ExpectTracedCrashRecovers("one-setxattr", "ApplyXattrOpOn");
-}
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, CrashTraceTest,
+    testing::Values(TracedCrash{"Create", "one-create", "openat"},
+                    TracedCrash{"Mkdir", "one-mkdir", "mkdirat"},
+                    TracedCrash{"Unlink", "one-unlink", "unlinkat"},
+                    TracedCrash{"Rename", "one-rename", "renameat2"},
+                    TracedCrash{"Chmod", "one-chmod", "SetAttrFd"},
+                    TracedCrash{"Setxattr", "one-setxattr", "ApplyXattrOpOn"}),
+    bedrock::CaseName());
 
 // --- Slopes (step 26.4b)
 // -------------------------------------------------------

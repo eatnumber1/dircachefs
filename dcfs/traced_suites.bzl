@@ -6,8 +6,8 @@
 # suite fails its test, as the fixture is built with this list and the next.
 DIR_CACHE_FS_TRACED_SUITES = [
     "AtimeTest",
+    "Cases/CrashTraceTest",
     "ClockTest",
-    "CrashTraceTest",
     "DeadConnectionTest",
     "ListingPartsTest",
 ]

@@ -418,10 +418,11 @@ and after `DESTROY`. A violation aborts the daemon and `run-qemu.sh` fails the
 run on the console line `DCFS-INVARIANT-VIOLATION` whatever the guest script
 said. The checks also run after every injected failure of the fault sweep.
 Each invariant has a death test that breaks it on purpose
-(`DirCacheFSDeathTest.*`). Not checked by the checker, and said so in
-`docs/design.md`: "the dirty set equals the unknown rows" is not an invariant
-of this design, and nothing in the checker sees the order of a mutation's
-phases (the trace validator does). The checks are not in the build that ships.
+(`DirCacheFSDeathTest.*` and `HalfABirthTimeDeathTest`). Not checked by the
+checker, and said so in `docs/design.md`: "the dirty set equals the unknown
+rows" is not an invariant of this design, and nothing in the checker sees the
+order of a mutation's phases (the trace validator does). The checks are not
+in the build that ships.
 
 ## The formal model
 
