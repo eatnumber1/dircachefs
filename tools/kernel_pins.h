@@ -57,15 +57,29 @@ struct KernelPinWorld {
   // The labels of the manual tests something runs every night: a target that
   // is manual and not among them runs neither before a landing nor nightly.
   absl::btree_set<std::string> run_every_night;
+  // The cases that fusewire's tests hold, each on every kernel, by its own CI
+  // (//kernel:fact_cases.txt there): a pin may name one.
+  absl::btree_set<std::string> fusewire;
 };
+
+// fusewire's list: the series of the kernels its cases run on, and the cases.
+struct ModuleCases {
+  std::vector<std::string> series;
+  absl::btree_set<std::string> cases;
+};
+
+// Reads the list: a line `kernels SERIES...`, one `Suite.Case` per line, and
+// `#` comments.
+ModuleCases ModuleCasesOf(std::string_view text);
 
 // The labels of tools/kernel_fact_dcfs.txt (one per line, `#` comments).
 absl::btree_set<std::string> DcfsLabelsOf(std::string_view text);
 
 // What is wrong with the pins, one line each, saying how to fix it. `defined`
 // holds, for each `Suite.Case` of the test sources, the paths of the files
-// that define it. A label of the set that the graph does not hold is a
-// problem too, so that the set cannot go stale into silence.
+// that define it; a case of `world.fusewire` needs none. A label of the set
+// that the graph does not hold is a problem too, so that the set cannot go
+// stale into silence.
 std::vector<std::string> KernelPinProblems(
     const std::vector<PinnedCase> &pins,
     const absl::btree_map<std::string, std::vector<std::string>> &defined,

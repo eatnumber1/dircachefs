@@ -8,28 +8,6 @@
 # ratchet.
 # shrink-only: no
 AddressSanitizer	LLVM compiler-rt, asan
-BuiltinLaunder	LLVM clang, lib/Sema/SemaChecking.cpp
-CheckSubElementType	LLVM clang, lib/Sema/SemaInit.cpp
-FillInEmptyInitializations	LLVM clang, lib/Sema/SemaInit.cpp
-IgnoredValueConversions	LLVM clang, lib/Sema/SemaExpr.cpp
-IgnoreAllWarnings	LLVM clang, lib/Basic/DiagnosticIDs.cpp
-PrintingPolicy	LLVM clang, AST/PrettyPrinter.h
-SemaChecking	LLVM clang, lib/Sema/SemaChecking.cpp
-SemaExprMember	LLVM clang, lib/Sema/SemaExprMember.cpp
-SemaInit	LLVM clang, lib/Sema/SemaInit.cpp
-ShouldOwnClient	LLVM clang, DiagnosticsEngine's constructor
-StmtClass	LLVM clang, AST/Stmt.h
-TraverseInitListExpr	LLVM clang, RecursiveASTVisitor
-TypeClass	LLVM clang, AST/Type.h
-TypeTrait	LLVM clang, Basic/TypeTraits.h
-UnaryExprOrTypeTrait	LLVM clang, Basic/TypeTraits.h
-UnaryOperatorKind	LLVM clang, AST/OperationKinds.h
-VisitCallExpr	LLVM clang, RecursiveASTVisitor
-VisitDeclStmt	LLVM clang, RecursiveASTVisitor
-VisitDeclSubExpr	LLVM clang, RecursiveASTVisitor
-VisitDoStmt	LLVM clang, RecursiveASTVisitor
-VisitForStmt	LLVM clang, RecursiveASTVisitor
-VisitWhileStmt	LLVM clang, RecursiveASTVisitor
 ActionResult	Bazel remote execution API, build.bazel.remote.execution.v2
 GetActionRequest	BuildBuddy API, proto/api/v1/action.proto
 GetActionResponse	BuildBuddy API, proto/api/v1/action.proto
@@ -52,3 +30,35 @@ SendSome	bedrock, bedrock/subprocess.cc
 AppendEscapedBytes	bedrock, bedrock/escape.h
 AppendUnescapedBytes	bedrock, bedrock/escape.h
 OpenCode	a coding agent, https://opencode.ai
+ReplyOutcomeToStatus	fusewire, fusewire/fuse_request.cc
+AnAbortedConnectionTakesNoReplyAndReadsEnodev	fusewire, kernel/facts/kernel_facts_fusectl_test.cc
+AnAclIsKeptUnlessInvalidatedWhileItIsRead	fusewire, kernel/facts/kernel_facts_fuse_handles_test.cc
+AnEntryWithNoNodeIdIsAskedForWhenUsed	fusewire, kernel/facts/kernel_facts_fuse_requests_test.cc
+AnInodeHasOneRegistrationWhileItIsOpen	fusewire, kernel/facts/kernel_facts_fuse_cache_test.cc
+AnOlderReplyIsNotKept	fusewire, kernel/facts/kernel_facts_fuse_cache_test.cc
+AnOpenGoesOnAfterItsRegistrationEnds	fusewire, kernel/facts/kernel_facts_fuse_cache_test.cc
+EintrAndEnoentMakeTheKernelAskAgain	fusewire, kernel/facts/kernel_facts_fuse_cache_test.cc
+EstaleMakesTheKernelAskOnceMoreAndGiveThatError	fusewire, kernel/facts/kernel_facts_fuse_cache_test.cc
+FuseAbsentNameFactsTest	fusewire, kernel/facts/kernel_facts_fuse_cache_test.cc
+FuseAclTest	fusewire, kernel/facts/kernel_facts_fuse_handles_test.cc
+FuseHandlesTest	fusewire, kernel/facts/kernel_facts_fuse_handles_test.cc
+FuseInvalInodeFactsTest	fusewire, kernel/facts/kernel_facts_fuse_cache_test.cc
+FusePassthroughFactsTest	fusewire, kernel/facts/kernel_facts_fuse_cache_test.cc
+FusePresentNameFactsTest	fusewire, kernel/facts/kernel_facts_fuse_cache_test.cc
+FuseReplyFactsTest	fusewire, kernel/facts/kernel_facts_fuse_replies_test.cc
+FuseRevalidateFactsTest	fusewire, kernel/facts/kernel_facts_fuse_checks_test.cc
+FuseSetattrFactsTest	fusewire, kernel/facts/kernel_facts_fuse_checks_test.cc
+FuseSyncOpenFactsTest	fusewire, kernel/facts/kernel_facts_fuse_cache_test.cc
+FuseUnderNfsdFactsTest	fusewire, kernel/facts/kernel_facts_fuse_stacked_test.cc
+FuseUnderOverlayFactsTest	fusewire, kernel/facts/kernel_facts_fuse_stacked_test.cc
+FusectlFactsTest	fusewire, kernel/facts/kernel_facts_fusectl_test.cc
+IfError	fusewire, fusewire/fuse_request.h
+KernelFactsFuseRequestsTest	fusewire, kernel/facts/kernel_facts_fuse_requests_test.cc
+OnlyTheOpenOfAnExecSaysThatItIsOne	fusewire, kernel/facts/kernel_facts_fuse_requests_test.cc
+PlainFuseHandlesTest	fusewire, kernel/facts/kernel_facts_fuse_handles_test.cc
+SearchedFuseHandlesTest	fusewire, kernel/facts/kernel_facts_fuse_handles_test.cc
+TheAnswersToLookupOfDotDecideTheErrorOfTheHandle	fusewire, kernel/facts/kernel_facts_fuse_handles_test.cc
+TheDeclaredStackDepthIsTheSuperblocks	fusewire, kernel/facts/kernel_facts_fuse_replies_test.cc
+TheGenerationInTheHandleIsTheLow32BitsOfTheReply	fusewire, kernel/facts/kernel_facts_fuse_handles_test.cc
+TheRepeatedWalkSendsFourKindsOfRequest	fusewire, kernel/facts/kernel_facts_fuse_cache_test.cc
+TheServersModeAndAclDecideWhoSearches	fusewire, kernel/facts/kernel_facts_fuse_handles_test.cc

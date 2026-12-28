@@ -45,7 +45,8 @@ absl::StatusOr<SourceTree> ReadLists() {
 
 // The sources that the file at `manifest` names. Those of another repository
 // are beside this one's, in `../REPOSITORY`, and lose the `../`; those of
-// bedrock lose `bedrock+/` too, so its code is judged as ours.
+// bedrock and fusewire lose `bedrock+/` and `fusewire+/` too, so their code is
+// judged as ours.
 absl::StatusOr<SourceTree> ReadShippedSources(std::string_view manifest) {
   ASSIGN_OR_RETURN(std::string lines, ReadTextFile(manifest));
   ASSIGN_OR_RETURN(
@@ -53,8 +54,10 @@ absl::StatusOr<SourceTree> ReadShippedSources(std::string_view manifest) {
       ReadSourceTree(".", absl::StrSplit(lines, '\n', absl::SkipEmpty())));
   SourceTree::Files files;
   for (const auto &[path, text] : sources.files()) {
+    std::string_view name = absl::StripPrefix(path, "../");
     files.emplace(
-        absl::StripPrefix(absl::StripPrefix(path, "../"), "bedrock+/"), text);
+        absl::StripPrefix(absl::StripPrefix(name, "bedrock+/"), "fusewire+/"),
+        text);
   }
   return SourceTree(std::move(files));
 }
@@ -66,6 +69,7 @@ TEST(ShippedSources, HoldEveryCheck) {
                        ReadShippedSources(RequiredVariable("SHIPPED_SOURCES")));
   EXPECT_THAT(shipped.files(), Contains(Key("dcfs/main.cc")));
   EXPECT_THAT(shipped.files(), Contains(Key("bedrock/syscalls.cc")));
+  EXPECT_THAT(shipped.files(), Contains(Key("fusewire/fuse_wire.cc")));
   EXPECT_THAT(shipped.files(), Each(Pair(_, Ne(std::nullopt))));
   for (const CheckResult &check : ShippedSourceChecks(tree, shipped)) {
     EXPECT_EQ(Report(check.refusals), "") << check.name;

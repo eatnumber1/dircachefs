@@ -707,43 +707,6 @@ cc_test(
     ],
 )
 
-# Every C++ target of this repository outside //fusewire and //bedrock that a
-# library of //fusewire depends on; :fusewire_deps_test wants none. A test of
-# //fusewire may use the helpers of other packages' tests.
-genquery(
-    name = "fusewire_deps",
-    expression = "filter('^//(?!(bedrock|fusewire)[:/])', " +
-                 "kind('cc_.* rule|system_header rule', " +
-                 "deps(filter('^//fusewire[:/]', kind('cc_library rule', " +
-                 "deps(//fusewire:style_findings + " +
-                 "//fusewire/testonly:style_findings))))))",
-    opts = [
-        "--output=label",
-        "--noimplicit_deps",
-    ],
-    scope = [
-        "//fusewire:style_findings",
-        "//fusewire/testonly:style_findings",
-    ],
-)
-
-cc_test(
-    name = "fusewire_deps_test",
-    size = "small",
-    timeout = "short",
-    srcs = ["fusewire_deps_test.cc"],
-    data = [":fusewire_deps"],
-    env = {"FUSEWIRE_DEPS": "$(rootpath :fusewire_deps)"},
-    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
-    deps = [
-        ":test_environment",
-        "@bedrock//bedrock/testonly:assert_ok_and_assign",
-        "@bedrock//bedrock/testonly:files",
-        "@googletest//:gtest",
-        "@googletest//:gtest_main",
-    ],
-)
-
 # //dcfs:lifetime_table_deps (the rules the lifetime table depends on,
 # Abseil's left out) against dcfs/lifetime_table_deps.txt: the table makes no
 # system call, opens no database and reads no clock.
@@ -3085,11 +3048,11 @@ cc_test(
     data = [
         "cited_files_allow.txt",
         ":all_files_manifest",
-        ":bedrock_tree",
+        ":modules_tree",
         ":groundrules_tree",
     ],
     env = {
-        "BEDROCK_FILES": "$(rootpath :bedrock_tree)",
+        "MODULE_FILES": "$(rootpath :modules_tree)",
         "ALL_FILES": "$(rootpath :all_files_manifest)",
         "ALLOW": "$(rootpath cited_files_allow.txt)",
         "SHARED_RULES": "$(rootpath :groundrules_tree)",
@@ -3760,10 +3723,10 @@ cc_test(
     data = [
         "kernel_fact_dcfs.txt",
         ":test_graph",
+        "@fusewire//kernel:fact_cases.txt",
         "//:.github/workflows/ci.yml",
         "//dcfs:all_cxx_sources",
-        ":bedrock_tree",
-        "//fusewire:all_cxx_sources",
+        ":modules_tree",
         "//dcfs:schema.sql",
         "//test/qemu:all_cxx_sources",
     ] + [
@@ -3771,14 +3734,18 @@ cc_test(
         for index in range(len(DAILY_TEST_ROOTS))
     ],
     env = {
-        "BEDROCK_FILES": "$(rootpath :bedrock_tree)",
+        "MODULE_FILES": "$(rootpath :modules_tree)",
         "CI_YML": "$(rootpath //:.github/workflows/ci.yml)",
         "DCFS_LABELS": "$(rootpath kernel_fact_dcfs.txt)",
         "DEFAULT_KERNEL": DEFAULT_KERNEL,
+        "FUSEWIRE_CASES": "$(rootpath @fusewire//kernel:fact_cases.txt)",
+        "KERNEL_SERIES": " ".join([
+            ".".join(release.split(".")[:2])
+            for release in KERNEL_RELEASES.values()
+        ]),
         "KERNEL_NAMES": " ".join(KERNEL_RELEASES.keys()),
         "PRODUCT_SOURCES": (
             "$(rootpaths //dcfs:all_cxx_sources) " +
-            "$(rootpaths //fusewire:all_cxx_sources) " +
             "$(rootpath //dcfs:schema.sql)"
         ),
         "SUITE_TESTS": " ".join([
@@ -3788,8 +3755,7 @@ cc_test(
         "TEST_GRAPH": "$(rootpath :test_graph)",
         "TEST_SOURCES": (
             "$(rootpaths //test/qemu:all_cxx_sources) " +
-            "$(rootpaths //dcfs:all_cxx_sources) " +
-            "$(rootpaths //fusewire:all_cxx_sources)"
+            "$(rootpaths //dcfs:all_cxx_sources) "
         ),
     },
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
@@ -3986,9 +3952,7 @@ style_checks_test(
     approved_macros = "approved_macros.txt",
     findings = [
         "//dcfs:style_findings",
-        "//fusewire:style_findings",
         "//dcfs/testonly:style_findings",
-        "//fusewire/testonly:style_findings",
         "//test/qemu:style_findings",
         "//bench:style_findings",
         "//examples/loopback:style_findings",
@@ -3999,7 +3963,6 @@ style_checks_test(
         "//tools/ci_workflow:style_findings",
         "//tools/dedup:style_findings",
         "//tools/diff_coverage:style_findings",
-        "//tools/fuse_extract:style_findings",
         "//tools/kernel_proof:style_findings",
         "//tools/licence_use:style_findings",
         "//tools/mutation:style_findings",
@@ -4130,16 +4093,18 @@ cc_binary(
     ],
 )
 
-# The C++ of bedrock as bedrock/..., for the checks that read what dcfs is
-# linked with, or that a comment here names.
+# The C++ of bedrock and fusewire as bedrock/... and fusewire/..., for the
+# checks that read what dcfs is linked with, or that a comment here names.
 module_tree(
-    name = "bedrock_tree",
+    name = "modules_tree",
     testonly = True,
     srcs = [
         "@bedrock//bedrock:all_cxx_sources",
         "@bedrock//bedrock/proof:all_cxx_sources",
         "@bedrock//bedrock/testonly:all_cxx_sources",
         "@bedrock//tools:lint_files",
+        "@fusewire//fusewire:all_cxx_sources",
+        "@fusewire//fusewire/testonly:all_cxx_sources",
     ],
     visibility = ["//visibility:public"],
 )
@@ -4170,8 +4135,6 @@ _CXX_SOURCES = [
     "//dcfs:all_cxx_sources",
     "//examples/loopback:all_cxx_sources",
     "//formal/spec_check:all_cxx_sources",
-    "//fusewire/testonly:all_cxx_sources",
-    "//fusewire:all_cxx_sources",
     "//test/qemu:all_cxx_sources",
     "//tools/agents:all_cxx_sources",
     "//tools/badges:all_cxx_sources",
@@ -4179,7 +4142,6 @@ _CXX_SOURCES = [
     "//tools/ci_workflow:all_cxx_sources",
     "//tools/dedup:all_cxx_sources",
     "//tools/diff_coverage:all_cxx_sources",
-    "//tools/fuse_extract:all_cxx_sources",
     "//tools/kernel_proof:all_cxx_sources",
     "//tools/licence_use:all_cxx_sources",
     "//tools/mutation:all_cxx_sources",
@@ -4621,7 +4583,7 @@ WRAP_BINARIES = [
     "//dcfs:main_static_traced_fault_generation_moves",
     "//dcfs:main_static_traced_fault_recheck_blind",
     "//dcfs:mount_holders_test_bin",
-    "//fusewire:session_loop_test_bin",
+    "//dcfs:session_loop_test_bin",
     "//dcfs:sqlite_durable_test_bin",
     "//dcfs:startup_channel_fault_test_bin",
     "//dcfs:subprocess_test_bin",
@@ -5273,7 +5235,6 @@ cc_library(
     visibility = [
         "//test/qemu:__pkg__",
         "//tools/ci_workflow:__pkg__",
-        "//tools/fuse_extract:__pkg__",
         "//tools/licence_use:__pkg__",
         "//tools/parser_proof:__pkg__",
         "//tools/release:__pkg__",
@@ -6520,7 +6481,7 @@ TREE_CHECKS = [
     "//dcfs/testonly:cache_marks_test",
     "//third_party/debian:pinned_test",
     "//tools/agents:installed_guard_test",
-    "//tools/fuse_extract:reply_answers_test",
+    "//tools/parser_proof:reply_answers_test",
     "//tools/kernel_proof:linked_licences_kernel_test",
     "//tools/licence_use:tree_test",
     "//tools/parser_proof:linked_licences_of_proofs_dcfs_test",
@@ -6528,7 +6489,6 @@ TREE_CHECKS = [
     "//tools:backing_syscalls_users_test",
     "//tools:banned_symbols_self_check_test",
     "//tools:banned_symbols_test",
-    "//tools:fusewire_deps_test",
     "//tools:cache_trust_test",
     "//tools:cited_files_test",
     "//tools:fd_raw_users_test",
