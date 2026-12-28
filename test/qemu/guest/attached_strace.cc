@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "test/qemu/guest/attached_strace.h"
 
+// include-cleaner looks for the SIG* macros in <signal.h>, not <csignal>.
+// NOLINTNEXTLINE(modernize-deprecated-headers): the macros' header
+#include <signal.h>
 #include <sys/socket.h>
 #include <sys/types.h>
 #include <unistd.h>
@@ -27,7 +30,7 @@
 namespace dcfs {
 
 absl::StatusOr<AttachedStrace> AttachedStrace::Start(
-    pid_t pid, std::vector<std::string> options, int stop_signal) {
+    pid_t pid, std::vector<std::string> options) {
   AttachedStrace attached;
   ASSIGN_OR_RETURN(auto ends, syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0));
   attached.said_ = std::move(ends.first);
@@ -42,7 +45,7 @@ absl::StatusOr<AttachedStrace> AttachedStrace::Start(
                          LogIfFailed(syscalls::execv(argv[0], argv), "strace");
                          syscalls::_exit(kExitExecFailed);
                        },
-                       "strace", stop_signal));
+                       "strace", SIGKILL));
   ends.second = FileDescriptor();
   // strace says that it is attached after it has stopped the process (strace
   // 6.1, src/strace.c:startup_attach), which runs on with its syscalls traced.

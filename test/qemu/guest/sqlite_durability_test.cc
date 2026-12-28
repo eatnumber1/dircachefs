@@ -10,7 +10,6 @@
 #include <algorithm>
 #include <array>
 #include <cerrno>
-#include <csignal>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -654,8 +653,7 @@ class SqliteDurabilityTest : public ::testing::Test {
           AttachedStrace strace,
           AttachedStrace::Start(daemon_.pid,
                                 {"-f", "-y", "-e", "signal=none", "-e",
-                                 "trace=pwrite64,fsync,fdatasync", "-o", log},
-                                SIGTERM));
+                                 "trace=pwrite64,fsync,fdatasync", "-o", log}));
       ASSERT_THAT(RestartWal(), IsOk());
       ASSERT_OK_AND_ASSIGN(std::string before, ReadFileToString(kDatabase));
       ASSERT_THAT(Record("start"), IsOk());

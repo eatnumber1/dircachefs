@@ -10,7 +10,6 @@
 #include <sys/stat.h>
 #include <sys/types.h>
 
-#include <csignal>
 #include <cstdint>
 #include <ctime>
 #include <memory>
@@ -134,11 +133,10 @@ class SyscallTracesTest : public ::testing::Test {
     RETURN_IF_ERROR(WaitForReleases(daemon_));
     ASSIGN_OR_RETURN(std::string before, ReadFileToString(daemon_.counters));
     {
-      ASSIGN_OR_RETURN(
-          AttachedStrace strace,
-          AttachedStrace::Start(
-              daemon_.pid, {"-f", "-y", "-e", std::string(kTraced), "-o", log},
-              SIGTERM));
+      ASSIGN_OR_RETURN(AttachedStrace strace,
+                       AttachedStrace::Start(
+                           daemon_.pid, {"-f", "-y", "-e", std::string(kTraced),
+                                         "-o", log}));
       RETURN_IF_ERROR(run());
       RETURN_IF_ERROR(WaitForReleases(daemon_));
     }
@@ -404,7 +402,7 @@ TEST(AttachedStraceTest, SaysWhyItCouldNotAttach) {
   // This process is its own parent's child, not strace's to trace: no process
   // has the pid 0x7fffffff (PID_MAX_LIMIT is 4194304).
   constexpr pid_t kNoProcess = 0x7fffffff;
-  EXPECT_THAT(AttachedStrace::Start(kNoProcess, {}, SIGTERM).status(),
+  EXPECT_THAT(AttachedStrace::Start(kNoProcess, {}).status(),
               StatusIs(absl::StatusCode::kInternal, HasSubstr("attach")));
 }
 
