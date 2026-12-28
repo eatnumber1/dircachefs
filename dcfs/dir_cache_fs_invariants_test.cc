@@ -53,6 +53,7 @@
 #include "bedrock/ioctl_requests.h"  // IWYU pragma: keep
 #include "bedrock/span_of.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/case_name.h"
 #include "bedrock/testonly/files.h"
 #include "dcfs/backing.h"
 #include "dcfs/context.h"
@@ -1279,11 +1280,30 @@ TEST_F(DirCacheFSDeathTest, AttributesCurrentWithAColumnNull) {
                    f, ": attributes recorded as current with a column NULL"));
 }
 
+struct HalfABirthTime {
+  std::string_view name;
+  // What the row has in btime_s and btime_ns.
+  std::string_view seconds;
+  std::string_view nanoseconds;
+};
+
+class HalfABirthTimeDeathTest
+    : public DirCacheFSDeathTest,
+      public testing::WithParamInterface<HalfABirthTime> {};
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(Cases, HalfABirthTimeDeathTest,
+                         testing::Values(HalfABirthTime{"Seconds", "NULL", "5"},
+                                         HalfABirthTime{"Nanoseconds", "5",
+                                                        "NULL"}),
+                         bedrock::CaseName());
+
 // Schema v7 (btime design note, T19): an unknown birth time is both columns
 // NULL, so exactly one of them NULL is a corrupt row. The check does not wait
 // for the attributes to be recorded as current, and it names the pair, not
 // "a column NULL".
-TEST_F(DirCacheFSDeathTest, HalfABirthTimeSeconds) {
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(HalfABirthTimeDeathTest, OfAnInode) {
   WriteFile(Path("f"));
   Start();
   auto [lookup, entry] = Lookup(kRootInode, "f");
@@ -1291,30 +1311,11 @@ TEST_F(DirCacheFSDeathTest, HalfABirthTimeSeconds) {
   InodeId f = static_cast<InodeId>(entry.nodeid);
   ExpectViolation(
       [&] {
-        EXPECT_THAT(db_.Exec(absl::StrCat(
-                        "UPDATE inodes SET btime_s = NULL, btime_ns = 5 "
-                        "WHERE id = ",
-                        f)),
-                    IsOk());
-        Getattr(kRootInode);
-      },
-      absl::StrCat("invariant violated: FAILED_PRECONDITION: tri-state: inode ",
-                   f, ": btime_s and btime_ns are not both NULL or both set"));
-}
-
-TEST_F(DirCacheFSDeathTest, HalfABirthTimeNanoseconds) {
-  WriteFile(Path("f"));
-  Start();
-  auto [lookup, entry] = Lookup(kRootInode, "f");
-  ASSERT_EQ(lookup.error, 0);
-  InodeId f = static_cast<InodeId>(entry.nodeid);
-  ExpectViolation(
-      [&] {
-        EXPECT_THAT(db_.Exec(absl::StrCat(
-                        "UPDATE inodes SET btime_s = 5, btime_ns = NULL "
-                        "WHERE id = ",
-                        f)),
-                    IsOk());
+        EXPECT_THAT(
+            db_.Exec(absl::StrCat(
+                "UPDATE inodes SET btime_s = ", GetParam().seconds,
+                ", btime_ns = ", GetParam().nanoseconds, " WHERE id = ", f)),
+            IsOk());
         Getattr(kRootInode);
       },
       absl::StrCat("invariant violated: FAILED_PRECONDITION: tri-state: inode ",
@@ -1522,7 +1523,8 @@ TEST_F(DirCacheFSTest, StubOfAnUnknownDentryIsLegal) {
 
 // Schema v7: the both-or-neither rule holds for a stub's birth time too, which
 // `GetSubvolume` reads as unknown whenever the seconds are NULL.
-TEST_F(DirCacheFSDeathTest, StubWithHalfABirthTimeSeconds) {
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(HalfABirthTimeDeathTest, OfAStub) {
   WriteFile(Path("f"));
   Start();
   ASSERT_EQ(Lookup(kRootInode, "f").first.error, 0);
@@ -1532,28 +1534,8 @@ TEST_F(DirCacheFSDeathTest, StubWithHalfABirthTimeSeconds) {
             db_.Exec(absl::StrCat(
                 kInsertStub, "u",
                 "' AS BLOB), 7, 16877, 2, 0, 0, 0, 0, 0, 4096, 0, 0, 0, 0, "
-                "0, 0, NULL, 5)")),
-            IsOk());
-        EXPECT_THAT(db_.Exec("INSERT INTO dentries (parent, name, state) "
-                             "VALUES (1, CAST('u' AS BLOB), 'unknown')"),
-                    IsOk());
-        Getattr(kRootInode);
-      },
-      "invariant violated: FAILED_PRECONDITION: tri-state: stub [0-9]+: "
-      "btime_s and btime_ns are not both NULL or both set");
-}
-
-TEST_F(DirCacheFSDeathTest, StubWithHalfABirthTimeNanoseconds) {
-  WriteFile(Path("f"));
-  Start();
-  ASSERT_EQ(Lookup(kRootInode, "f").first.error, 0);
-  ExpectViolation(
-      [&] {
-        EXPECT_THAT(
-            db_.Exec(absl::StrCat(
-                kInsertStub, "u",
-                "' AS BLOB), 7, 16877, 2, 0, 0, 0, 0, 0, 4096, 0, 0, 0, 0, "
-                "0, 0, 5, NULL)")),
+                "0, 0, ",
+                GetParam().seconds, ", ", GetParam().nanoseconds, ")")),
             IsOk());
         EXPECT_THAT(db_.Exec("INSERT INTO dentries (parent, name, state) "
                              "VALUES (1, CAST('u' AS BLOB), 'unknown')"),

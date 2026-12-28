@@ -60,6 +60,7 @@
 #include "bedrock/ioctl_requests.h"  // IWYU pragma: keep
 #include "bedrock/status.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/case_name.h"
 #include "bedrock/testonly/files.h"
 #include "dcfs/backing.h"
 #include "dcfs/backing_filesystem.h"
@@ -3292,26 +3293,31 @@ TEST_F(Ext4SyncPointTest, AProgramsSyncLeavesTheRowsToALaterProof) {
   EXPECT_EQ(Dirty(), before);
 }
 
+enum class Fails { kStatement, kCommit };
+
+struct PointFault {
+  std::string_view name;
+  SyncScheme scheme;
+  // What fails, each one of a point in turn.
+  Fails fails;
+};
+
 // Every statement of a sync point fails in turn, and every commit, as a cache
 // disk's error or a full one fails them (SQLite interrupts the statement and
 // rolls its transaction back). Each time: no row goes of what is not durable; a
 // file whose data was not written keeps its row and its program is told, though
 // the kernel told dcfs and tells once; and the next point, after a change, does
 // all the rest.
-class PointUnderFaultsTest : public Ext4SyncPointTest {
+class PointUnderFaultsTest : public Ext4SyncPointTest,
+                             public testing::WithParamInterface<PointFault> {
  protected:
-  enum class Fails { kStatement, kCommit };
   void SetUp() override {
     Ext4SyncPointTest::SetUp();
     ctx_.now = [&clock = clock_] { return clock.TimeNow(); };
     ctx_.writeback = {.period = WritebackSettings::kKernelPeriod,
                       .expiry = kExpiry};
   }
-  // The scheme's points with each `fails` failing, one a round, until none is
-  // left to fail.
-  void FailEachInTurn(SyncScheme scheme, Fails fails);
 
- private:
   // The failure of a round: the `at`th of those seen while it is armed.
   struct Fault {
     Fails fails = Fails::kStatement;
@@ -3487,7 +3493,11 @@ void PointUnderFaultsTest::ExpectTheNextPointDoesTheRest(
   TakeCalls();
 }
 
-void PointUnderFaultsTest::FailEachInTurn(SyncScheme scheme, Fails fails) {
+// The scheme's points with each `fails` failing, one a round, until none is
+// left to fail.
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(PointUnderFaultsTest, LosesNothing) {
+  const auto &[name, scheme, fails] = GetParam();
   ASSERT_NO_FATAL_FAILURE(MakeOldTree());
   StartOnBtrfs();
   ctx_.filesystem.sync_scheme = scheme;
@@ -3517,29 +3527,24 @@ void PointUnderFaultsTest::FailEachInTurn(SyncScheme scheme, Fails fails) {
   EXPECT_GT(round, fails == Fails::kStatement ? 20 : 2);
 }
 
-TEST_F(PointUnderFaultsTest, EachStatementOfAPointOfFsyncs) {
-  FailEachInTurn(SyncScheme::kEachObject, Fails::kStatement);
-}
-
-TEST_F(PointUnderFaultsTest, EachCommitOfAPointOfFsyncs) {
-  FailEachInTurn(SyncScheme::kEachObject, Fails::kCommit);
-}
-
-TEST_F(PointUnderFaultsTest, EachStatementOfAPointOfOneCommit) {
-  FailEachInTurn(SyncScheme::kOneCommit, Fails::kStatement);
-}
-
-TEST_F(PointUnderFaultsTest, EachCommitOfAPointOfOneCommit) {
-  FailEachInTurn(SyncScheme::kOneCommit, Fails::kCommit);
-}
-
-TEST_F(PointUnderFaultsTest, EachStatementOfAPointProvedLater) {
-  FailEachInTurn(SyncScheme::kOneCommitProvedLater, Fails::kStatement);
-}
-
-TEST_F(PointUnderFaultsTest, EachCommitOfAPointProvedLater) {
-  FailEachInTurn(SyncScheme::kOneCommitProvedLater, Fails::kCommit);
-}
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, PointUnderFaultsTest,
+    testing::Values(PointFault{"EachStatementOfAPointOfFsyncs",
+                               SyncScheme::kEachObject, Fails::kStatement},
+                    PointFault{"EachCommitOfAPointOfFsyncs",
+                               SyncScheme::kEachObject, Fails::kCommit},
+                    PointFault{"EachStatementOfAPointOfOneCommit",
+                               SyncScheme::kOneCommit, Fails::kStatement},
+                    PointFault{"EachCommitOfAPointOfOneCommit",
+                               SyncScheme::kOneCommit, Fails::kCommit},
+                    PointFault{"EachStatementOfAPointProvedLater",
+                               SyncScheme::kOneCommitProvedLater,
+                               Fails::kStatement},
+                    PointFault{"EachCommitOfAPointProvedLater",
+                               SyncScheme::kOneCommitProvedLater,
+                               Fails::kCommit}),
+    bedrock::CaseName());
 
 }  // namespace
 }  // namespace dcfs
