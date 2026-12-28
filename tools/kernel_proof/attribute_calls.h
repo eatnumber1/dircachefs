@@ -19,6 +19,8 @@
 //   it refuses every flag;
 // - the look for "security.capability" and its removal never fail, and nothing
 //   says beforehand that there is none (S_NOSEC);
+// - the object has no access ACL: a chmod(2) of one that has makes the file
+//   system rewrite its mask (posix_acl_chmod);
 // - no security module is asked, no lease on the file is to be broken, and no
 //   signal ends the caller meanwhile;
 // - the file system's timestamps are not multigrain ones, and it keeps times in

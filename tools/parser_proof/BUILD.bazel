@@ -1550,6 +1550,121 @@ call_proof(
     deps = ["@bedrock//bedrock:status"],
 )
 
+# A read and a write on the stand-ins that are proved against the kernel
+# (harness_io_change.cc).
+cc_library(
+    name = "io_change_ghost",
+    hdrs = ["io_change_ghost.h"],
+    deps = [
+        "//tools/kernel_proof:io_calls",
+        "@absl//absl/base:nullability",
+        "@bedrock//bedrock:syscalls",
+    ],
+)
+
+cc_library(
+    name = "io_change_stubs",
+    srcs = ["proof_only/io_change_stubs.cc"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":io_change_ghost",
+        ":io_ghost",
+        ":raw_answer",
+        "//dcfs:as_caller",
+        "//tools/kernel_proof:io_calls",
+        "@absl//absl/base:nullability",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@bedrock//bedrock:backing_syscalls",
+        "@bedrock//bedrock:capability_set",
+        "@bedrock//bedrock:credentials",
+        "@bedrock//bedrock:span_of",
+        "@bedrock//bedrock:status",
+        "@bedrock//bedrock:syscalls",
+    ],
+)
+
+[
+    call_proof(
+        name = "io_change_" + name,
+        src = "backing.cc",
+        defines = ["CALL=Call::" + call],
+        # (Last: its writes and its size are others than io_stubs'.)
+        last = [":io_change_stubs"],
+        plants = plants,
+        replaced = [
+            RUN_AS_CALLER,
+            "_ZN7bedrock12BackingPreadERKNS_14FileDescriptorEPvml",
+        ],
+        source = "proof_only/harness_io_change.cc",
+        deps = [
+            ":io_change_ghost",
+            "//tools/kernel_proof:io_calls",
+            "@absl//absl/base:nullability",
+            "@bedrock//bedrock:status",
+        ],
+    )
+    for name, call, plants in [
+        (
+            "read",
+            "kRead",
+            [
+                (
+                    "a_part_told",
+                    "answer",
+                    "while (!rest.empty()) {\n    ASSIGN_OR_RETURN(size_t n,\n",
+                    "while (rest.size() == size) {\n" +
+                    "    ASSIGN_OR_RETURN(size_t n,\n",
+                ),
+                (
+                    "the_same_place_again",
+                    "answer",
+                    "    offset += static_cast<off_t>(n);\n",
+                    "",
+                ),
+            ],
+        ),
+        (
+            "write",
+            "kWrite",
+            [
+                (
+                    "to_the_end_of_another_descriptors",
+                    "place",
+                    "at, RWF_NOAPPEND);",
+                    "at, 0);",
+                ),
+                (
+                    "a_file_that_only_grows_refused",
+                    "answer",
+                    "if (st.st_size != at) return written;",
+                    "if (st.st_size >= 0) return written;",
+                ),
+                (
+                    "as_the_daemon",
+                    "written-as-the-daemon",
+                    "  return AsCallerKeepingCapFsetid(caller, [&] {\n" +
+                    "    return io == FileIo::kWriteback",
+                    "  if (io != FileIo::kWriteback) {\n" +
+                    "    return WriteAt(fd, buf, offset);\n  }\n" +
+                    "  return AsCallerKeepingCapFsetid(caller, [&] {\n" +
+                    "    return io == FileIo::kWriteback",
+                ),
+                (
+                    "a_sync_not_told",
+                    "answer",
+                    "  if (written.ok() || ErrnoOf(written.status()) != " +
+                    "EPERM) return written;",
+                    "  if (written.ok()) return written;\n" +
+                    "  if (ErrnoOf(written.status()) != EPERM) {\n" +
+                    "    return buf.size();\n  }",
+                ),
+            ],
+        ),
+    ]
+]
+
 # One call on an open file (calls_stubs.cc).
 cc_library(
     name = "calls_ghost",

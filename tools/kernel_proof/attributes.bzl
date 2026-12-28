@@ -12,6 +12,7 @@ load(
     "GUARD_EDIT",
     "OPERAND_REWRITE",
     "POISON_REWRITE",
+    "SWAP_EDIT",
     "kernel_bitcode",
 )
 load(":proofs.bzl", "stand_in_canary", "stand_in_proof")
@@ -45,17 +46,11 @@ def _freeze_edits(series):
         (header, "s/^\\tpercpu_up_read\\(sb->s_writers.*/\\t;/"),
     ]
 
-# LKL has no swap, so that no file is one of it.
-_SWAP_EDIT = (
-    "include/linux/fs.h",
-    "s/^#ifdef CONFIG_SWAP/#if 1/",
-)
-
 def attribute_kernel(name, series, tarball, patch, plant = None):
     """kernel_bitcode of the calls on attributes, for the release `series`."""
     kernel_bitcode(
         name = name,
-        edits = [_SWAP_EDIT] + _freeze_edits(series) + ERROR_POINTER_EDITS +
+        edits = [SWAP_EDIT] + _freeze_edits(series) + ERROR_POINTER_EDITS +
                 DESCRIPTOR_EDITS +
                 ([GUARD_EDIT] if series == "latest" else []),
         glue = "attribute_glue",
