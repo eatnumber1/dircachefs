@@ -3161,9 +3161,7 @@ bool DropLookups(DaemonLifetimes &lookups, InodeId id, uint64_t n) {
 // known_bugs/forget_not_a_guard_event): its dirty row an unseen store's
 // unless it is `unchanged` (ReconcileWritten; known_bugs/
 // forget_marks_nothing); then `fill`, what was read of it, if anything; then
-// the end of its written hold. formal/dcfs_atime.tla, FForget. Every end of
-// one at a last FORGET goes this way: ReconcileWritten, and RecordNamedRow
-// for a relinked object that never reached written_.
+// the end of its written hold. formal/dcfs_atime.tla, FForget.
 absl::Status RecordWrittenForgotten(Context &ctx, InodeId id, bool unchanged,
                                     absl::FunctionRef<absl::Status()> fill) {
   if (!unchanged) RETURN_IF_ERROR(MarkUnseenStore(ctx, id));
@@ -4082,33 +4080,18 @@ void DirCacheFS::RecordNamedRow(InodeId id, const Removed &removed,
                                 ReinstatedHold hold) {
   // The row may be there already: a resolve gave it back, with a written
   // hold (ReinstateInode), and SettleReinstated could not read that it had
-  // (its read failed), so the object never reached written_. From a last
-  // FORGET (kNone) that hold ends here as any written file's last FORGET
-  // ends its own (RecordWrittenForgotten: a guard event, the row an unseen
-  // store's, the hold's end, which keeps an open's row for a file kept for
-  // a dead connection): the kernel forgot the object, so no mapping of it
-  // is left, and nothing else would end it. Nothing was read of it, so
-  // nothing is recorded. From DESTROY (kWritten) the hold stays, for the
-  // next start's late close.
+  // (its read failed), so the object never reached written_. It goes there
+  // now, also if the row cannot be read again, so that the hold has an owner
+  // until something ends it: at a last FORGET (kNone) the ReconcileWritten
+  // that follows, or, if that fails, a later one, as any written file's. From
+  // DESTROY (kWritten) the hold stays, for the next start's late close.
   absl::StatusOr<CachedAttr> row = GetAttr(ctx_, id);
-  if (row.ok()) {
-    if (hold == ReinstatedHold::kNone) {
-      AdvanceGuard(ctx_, id);
-      absl::Status ended = ctx_.db.Transaction([&] {
-        return RecordWrittenForgotten(ctx_, id, /*unchanged=*/false,
-                                      [] { return absl::OkStatus(); });
-      });
-      LOG_IF(ERROR, !ended.ok())
-          << "could not end the written hold of forgotten inode " << id
-          << ", which a resolve gave its row back (the next start's late "
-          << "close ends it): " << ended;
-    }
-    return;
-  }
   if (!absl::IsNotFound(row.status())) {
-    LOG(ERROR) << "could not read whether inode " << id << ", which a link "
-               << "named but could not record, has a row (if not, its NFS "
-               << "handles will get ESTALE): " << row.status();
+    written_.Add(id);
+    LOG_IF(ERROR, !row.ok())
+        << "could not read whether inode " << id << ", which a link "
+        << "named but could not record, has a row (if not, its NFS "
+        << "handles will get ESTALE): " << row.status();
     return;
   }
   absl::Status recorded =

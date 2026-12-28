@@ -119,10 +119,11 @@ inline void EachClause(const ObjectState &object, ClauseSink says) {
        "links-too-few");
   says(!row || !object.open || object.held || object.unrecorded || object.dirty,
        "open-without-a-hold");
+  // (Not shown in one case: a written file that a last FORGET left with no row,
+  // since the cache failed, and that is looked up again. It has no hold then,
+  // but no mapping is left either that could store to it.)
   says(!row || !object.written || object.held_written,
        "written-without-its-hold");
-  // (Not shown of dcfs in one case: a removed object that has its row back, and
-  // for which the record of its last FORGET fails: DirCacheFS::RecordNamedRow.)
   says(!object.held || object.unseen, "hold-of-nothing");
 }
 inline void EachClause(const NameState &name, ClauseSink says) {

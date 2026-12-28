@@ -11514,9 +11514,9 @@ TEST_F(AtimeTest, ALinkWhoseWrittenHoldIsRefusedKeepsItsRecord) {
 }
 
 // The same FORGET whose record cannot commit (here the end of the hold
-// refused): the written hold stays, with no record of the object left to
-// stand for it, and the failure is logged; the next start's late close
-// ends the hold and marks the row (WrittenClose).
+// refused): the written hold stays, the file a written one again to stand for
+// it, and the failure is logged; the next start's late close ends the hold and
+// marks the row (WrittenClose).
 TEST_F(AtimeTest, TheLastForgetOfAnUnsettledRelinkWhoseRecordFailsKeepsIt) {
   Start();
   checker_->RecordViolations(true);  // The corrupt row, the left hold.
@@ -11539,18 +11539,61 @@ TEST_F(AtimeTest, TheLastForgetOfAnUnsettledRelinkWhoseRecordFailsKeepsIt) {
     AllLogCapture log;
     Forget(tmp.id, lookups);
     EXPECT_EQ(log.Count(absl::LogSeverity::kError,
-                        absl::StrCat("could not end the written hold of "
-                                     "forgotten inode ",
+                        absl::StrCat("could not record the attributes of 1 "
+                                     "written inode(s) forgotten by the "
+                                     "kernel (the first ",
                                      tmp.id)),
               1)
         << log.Dump();
   }
   ASSERT_THAT(db_.Exec("DROP TRIGGER refuse_end"), IsOk());
   EXPECT_FALSE(fs_->bookkeeping().IsRemoved(tmp.id));
+  EXPECT_TRUE(fs_->bookkeeping().IsWritten(tmp.id));
   EXPECT_THAT(HeldWritten(tmp.id), IsOkAndHolds(Optional(true)));
   ASSERT_THAT(Restart("boot"), IsOk());
   EXPECT_THAT(HeldWritten(tmp.id), IsOkAndHolds(std::nullopt));
   EXPECT_THAT(DirtyReason(tmp.id), IsOkAndHolds(Ne(std::nullopt)));
+}
+
+// ... and until then no reply records the file's attributes. A store that a
+// mapping made after the last sync point has no dirty row, as the one that the
+// FORGET would have written failed: recorded, its size would outlive a power
+// loss that undoes the store.
+TEST_F(AtimeTest, AStoreWhoseLastForgetFailedIsNotTrustedAfterAPowerLoss) {
+  Start();
+  checker_->RecordViolations(true);  // The corrupt row, a finding.
+  Created tmp = Tmpfile(kRootInode, O_RDWR);
+  ASSERT_EQ(tmp.reply.error, 0);
+  ASSERT_OK_AND_ASSIGN(FileDescriptor outside,
+                       OpenNode(ctx_, tmp.id, O_PATH | O_NOFOLLOW));
+  ASSERT_EQ(Release(tmp.id, tmp.fh).error, 0);  // Now a removed object.
+  ASSERT_OK_AND_ASSIGN(FileDescriptor root,
+                       OpenNode(ctx_, kRootInode, O_RDONLY | O_DIRECTORY));
+  ASSERT_THAT(BackingLinkat(outside, "", root, "named", AT_EMPTY_PATH), IsOk());
+  std::unique_ptr<AtLookupEnd> corrupt = CorruptRowAtLookupEnd(tmp.id);
+  Lookup(kRootInode, "named");
+  observers_->Remove(corrupt.get());
+  ASSERT_TRUE(fs_->bookkeeping().IsRemoved(tmp.id)) << "the settle failed";
+  RepairRows();
+  ASSERT_THAT(SyncWhole(ctx_), IsOk());
+  ASSERT_THAT(DirtyReason(tmp.id), IsOkAndHolds(std::nullopt));
+  AppendToFile(Path("named"), "stored");
+  ASSERT_THAT(db_.Exec("CREATE TEMP TRIGGER refuse_end BEFORE DELETE ON "
+                       "held_inodes BEGIN SELECT RAISE(FAIL, 'refused'); END"),
+              IsOk());
+  ForgetHeld(tmp.id);
+  ASSERT_THAT(db_.Exec("DROP TRIGGER refuse_end"), IsOk());
+  // The first request after the FORGET still settles the row given back.
+  EXPECT_EQ(Lookup(kRootInode, "named").second.attr.size, 6u);
+  EXPECT_EQ(Getattr(tmp.id).second.size, 6u);
+  EXPECT_EQ(Getattr(tmp.id).second.size, 6u);
+  EXPECT_THAT(checker_->violations(), Not(Contains(HasSubstr("held-row"))));
+
+  ASSERT_THAT(BackingTruncate(Path("named"), 0), IsOk());
+  ASSERT_THAT(Restart("another boot"), IsOk());
+  ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, tmp.id));
+  EXPECT_TRUE(!attr.valid || attr.st.st_size == 0)
+      << "the size of the store that the power loss undid: " << attr.st.st_size;
 }
 
 // Finding 4: DESTROY with a removed object held for reading that a link
