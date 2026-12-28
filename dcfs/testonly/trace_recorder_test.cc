@@ -760,10 +760,8 @@ TEST_F(TraceRecorderTest, AnInterruptedPopulationIsOneLine) {
   StartTrace();
   for (int error : {0, EINTR}) {
     RequestScope request(*ctx_.events, ctx_,
-                         {.op = Op::kLookup, .ino = d, .name = "x"});
-    Scope lookup(*ctx_.events, ctx_, &ProtocolEvents::LookupBegin,
-                 &ProtocolEvents::LookupEnd, d, std::string_view("x"));
-    ctx_.events->LookupDecided(ctx_, d, "x", LookupOutcome::kPopulate, 0);
+                         {.op = Op::kReaddir, .ino = d});
+    ctx_.events->ListChecked(ctx_, d, /*complete=*/false);
     FillSnapshot snapshot = BeginFill(ctx_);
     ctx_.events->PopulateStarted(ctx_, d);
     ctx_.events->Interrupted(ctx_);
@@ -771,7 +769,6 @@ TEST_F(TraceRecorderTest, AnInterruptedPopulationIsOneLine) {
     ctx_.events->PopulateCommitted(ctx_, d, snapshot.seq, /*recorded=*/true);
     absl::Status end =
         error == 0 ? absl::OkStatus() : ErrnoToStatus(error, "interrupted");
-    lookup.Finish(end).IgnoreError();
     request.Finish(end).IgnoreError();
   }
   std::vector<std::string> lines = Lines(d);

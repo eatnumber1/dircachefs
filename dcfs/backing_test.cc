@@ -213,8 +213,7 @@ std::vector<std::string> ListNames(Context &ctx, InodeId dir) {
 }
 
 TEST_F(BackingTest, PopulatedDirectoryIsServedFromTheCache) {
-  ASSERT_THAT(LookupOrPopulate(ctx_, kRootInode, "file"),
-              IsOkAndHolds(IsLookup(LookupResult::Kind::kFound)));
+  ASSERT_THAT(PopulateDirectory(ctx_, kRootInode), IsOk());
   const std::vector<std::string> names = {"dir", "fifo", "file",
                                           "hl1", "hl2",  "link"};
   std::vector<struct statx> expected;
@@ -304,6 +303,7 @@ TEST_F(BackingTest, ALookupInAnUnlistedDirectoryResolvesItsNameAlone) {
 }
 
 TEST_F(BackingTest, MissingNameIsCachedAsNegative) {
+  ASSERT_THAT(PopulateDirectory(ctx_, kRootInode), IsOk());
   EXPECT_THAT(LookupOrPopulate(ctx_, kRootInode, "missing"),
               IsOkAndHolds(IsLookup(LookupResult::Kind::kNegative)));
   EXPECT_THAT(CachedLookup(ctx_, kRootInode, "missing"),
@@ -452,6 +452,7 @@ TEST_F(BackingTest, BackingReadsByInode) {
                                                      std::string("value")))));
   }
   // A subdirectory is populated through its handle.
+  EXPECT_THAT(PopulateDirectory(ctx_, dir), IsOk());
   EXPECT_THAT(LookupOrPopulate(ctx_, dir, "inner"),
               IsOkAndHolds(IsLookup(LookupResult::Kind::kFound)));
   EXPECT_THAT(IsDirComplete(ctx_, dir), IsOkAndHolds(true));
@@ -793,7 +794,8 @@ TEST_F(BackingTest, OpenNodeDetectsOutOfBandTouch) {
 
 TEST_F(BackingTest, OpenNodeDetectsANewFileInADirectory) {
   ASSERT_OK_AND_ASSIGN(InodeId dir, Id("dir"));
-  // Populates `dir` and caches "newfile" as known absent.
+  ASSERT_THAT(PopulateDirectory(ctx_, dir), IsOk());
+  // Caches "newfile" as known absent.
   ASSERT_THAT(LookupOrPopulate(ctx_, dir, "newfile"),
               IsOkAndHolds(IsLookup(LookupResult::Kind::kNegative)));
   ASSERT_THAT(IsDirComplete(ctx_, dir), IsOkAndHolds(true));
@@ -851,10 +853,11 @@ TEST_F(BackingTest, RepopulationDetectsAnOutOfBandChangeOnce) {
 }
 
 TEST_F(BackingTest, UnchangedNodesReportNothing) {
+  ASSERT_THAT(PopulateDirectory(ctx_, kRootInode), IsOk());
   ASSERT_OK_AND_ASSIGN(InodeId file, Id("file"));
   ASSERT_OK_AND_ASSIGN(InodeId dir, Id("dir"));
   ASSERT_OK_AND_ASSIGN(InodeId link, Id("link"));
-  ASSERT_THAT(Id("inner", dir), IsOk());
+  ASSERT_THAT(PopulateDirectory(ctx_, dir), IsOk());
   ASSERT_OK_AND_ASSIGN(CachedAttr before, GetAttr(ctx_, file));
   WaitForNextTimestamp();
   {
@@ -1244,6 +1247,7 @@ TEST_F(BackingTest, StartRunNeedsTheNamesThatItForgets) {
 }
 
 TEST_F(BackingTest, StartRunRecoversTheDirtySetAfterAnUncleanShutdown) {
+  ASSERT_THAT(PopulateDirectory(ctx_, kRootInode), IsOk());
   ASSERT_OK_AND_ASSIGN(InodeId file, Id("file"));
   ASSERT_OK_AND_ASSIGN(InodeId dir, Id("dir"));
   ASSERT_OK_AND_ASSIGN(InodeId inner, Id("inner", dir));

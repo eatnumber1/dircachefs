@@ -1572,12 +1572,11 @@ bool HasName(Context &ctx, InodeId id) {
   return named.ok() && named->has_value();
 }
 
-// Looks up the unknown names of `dir` until one leads to `id`. The first lookup
-// in a directory without a listing lists it: that is tried once, for the next
-// name would only try it again, and there may be as many as the directory has.
+// Looks up the unknown names of `dir` until one leads to `id`. If one fails and
+// `dir` itself cannot be opened, none is tried after it: each would fail so, and
+// there may be as many as the directory has.
 absl::Status AskForUnknownNamesOf(Context &ctx, InodeId dir, InodeId id) {
   constexpr int64_t kNamesAtOnce = 64;
-  bool tried_to_list = false;
   int64_t cursor = 0;
   bool more = true;
   while (more) {
@@ -1586,16 +1585,15 @@ absl::Status AskForUnknownNamesOf(Context &ctx, InodeId dir, InodeId id) {
     more = !names.empty();
     for (const UnknownRow &unknown : names) {
       cursor = unknown.cursor;
-      ASSIGN_OR_RETURN(bool listed, ChildrenComplete(ctx, dir));
-      if (!listed && std::exchange(tried_to_list, true)) {
-        return absl::OkStatus();
-      }
       absl::Status asked = LookupOrPopulate(ctx, dir, unknown.name).status();
       if (HasName(ctx, id)) return absl::OkStatus();
       if (!asked.ok()) {
         LOG_EVERY_N_SEC(WARNING, 60)
             << "could not ask for " << EscapeBytes(unknown.name)
             << " in directory " << dir << ": " << asked;
+        if (!OpenNode(ctx, dir, O_PATH | O_DIRECTORY).ok()) {
+          return absl::OkStatus();
+        }
       }
     }
   }

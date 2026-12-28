@@ -3653,6 +3653,7 @@ TEST_F(DirCacheFSTest, ReaddirplusListsWhatWasCompleteWhenChecked) {
   WriteFile(Path("d/y"));
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
+  ASSERT_THAT(PopulateDirectory(ctx_, d), IsOk());
   ASSERT_OK_AND_ASSIGN(InodeId x, Id("x", d));
   ASSERT_THAT(IsDirComplete(ctx_, d), IsOkAndHolds(true));
   ASSERT_THAT(MarkAttrsUnknown(ctx_, d), IsOk());
@@ -3678,6 +3679,7 @@ TEST_F(DirCacheFSTest, ReaddirListsWhatWasCompleteWhenChecked) {
   WriteFile(Path("d/y"));
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
+  ASSERT_THAT(PopulateDirectory(ctx_, d), IsOk());
   ASSERT_OK_AND_ASSIGN(InodeId x, Id("x", d));
   ASSERT_THAT(IsDirComplete(ctx_, d), IsOkAndHolds(true));
   ASSERT_THAT(MarkUnknown(ctx_, kRootInode, std::vector<std::string>{"d"}),
@@ -3937,7 +3939,8 @@ class NoRefusalTest : public DirCacheFSTest {
     ino_ = InoOf(Path("d/a"));
     Start();
     ASSERT_OK_AND_ASSIGN(d_, Id("d"));
-    ASSERT_OK_AND_ASSIGN(a_, Id("a", d_));  // Populates d.
+    ASSERT_THAT(PopulateDirectory(ctx_, d_), IsOk());
+    ASSERT_OK_AND_ASSIGN(a_, Id("a", d_));
     ASSERT_THAT(MarkUnknown(ctx_, d_, std::vector<std::string>{"a"}), IsOk());
   }
 
@@ -4245,7 +4248,7 @@ TEST_F(DirCacheFSTest, ReaddirGivesUpWhenItsListingCannotBeRecorded) {
   WriteFile(Path("d/a"));
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
-  ASSERT_THAT(Id("a", d), IsOk());  // Populates d.
+  ASSERT_THAT(PopulateDirectory(ctx_, d), IsOk());
   ASSERT_THAT(MarkDirComplete(ctx_, d, false), IsOk());
 
   StartTrace();
@@ -4363,7 +4366,7 @@ TEST_F(DirCacheFSTest, RenameFlagsAndRefusalsMatchTheModel) {
   WriteFile(Path("d/c"));
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
-  ASSERT_THAT(Id("a", d), IsOk());  // Populates d.
+  ASSERT_THAT(PopulateDirectory(ctx_, d), IsOk());
 
   StartTrace();
   EXPECT_EQ(Rename2(d, "a", d, "b", RENAME_NOREPLACE).error, -EEXIST);
@@ -4389,7 +4392,7 @@ TEST_F(DirCacheFSTest,
   WriteFile(Path("d/b"));
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
-  ASSERT_THAT(Id("a", d), IsOk());  // Populates d.
+  ASSERT_THAT(PopulateDirectory(ctx_, d), IsOk());
   ASSERT_THAT(Id("b", d), IsOk());
 
   StartTrace();
@@ -4473,7 +4476,7 @@ TEST_F(DirCacheFSTest, ARenameAcrossAStubIsRefused) {
   auto [lookup, entry] = Lookup(d, "mp");
   ASSERT_EQ(lookup.error, 0);
   InodeId stub = static_cast<InodeId>(entry.nodeid);
-  ASSERT_THAT(Id("a", d), IsOk());  // Populates d.
+  ASSERT_THAT(PopulateDirectory(ctx_, d), IsOk());
   ASSERT_THAT(Id("f", d), IsOk());
 
   EXPECT_EQ(Rename(stub, "inside", d, "f").error, -EXDEV);
@@ -4517,7 +4520,7 @@ TEST_F(DirCacheFSTest, ARenameOfAMissingSourceIsNoent) {
   WriteFile(Path("d/b"));
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
-  ASSERT_THAT(Id("b", d), IsOk());  // Populates d.
+  ASSERT_THAT(PopulateDirectory(ctx_, d), IsOk());
 
   StartTrace();
   EXPECT_EQ(Rename(d, "missing", d, "b").error, -ENOENT);
@@ -4540,7 +4543,7 @@ TEST_F(DirCacheFSTest, AnExchangeWithAMissingDestinationIsNoent) {
   WriteFile(Path("d/a"));
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
-  ASSERT_THAT(Id("a", d), IsOk());  // Populates d.
+  ASSERT_THAT(PopulateDirectory(ctx_, d), IsOk());
 
   StartTrace();
   EXPECT_EQ(Rename2(d, "a", d, "missing", RENAME_EXCHANGE).error, -ENOENT);
@@ -4565,7 +4568,7 @@ TEST_F(DirCacheFSTest, ARefusedRenameReresolvesBothNames) {
   WriteFile(Path("d/c"));
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
-  ASSERT_THAT(Id("b", d), IsOk());  // Populates d.
+  ASSERT_THAT(PopulateDirectory(ctx_, d), IsOk());
   ASSERT_THAT(Id("c", d), IsOk());
 
   StartTrace();
@@ -4714,7 +4717,7 @@ TEST_F(DirCacheFSTest, UnknownAttributesAreRefreshed) {
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId d1, Id("d1"));
   ASSERT_OK_AND_ASSIGN(InodeId d2, Id("d2"));
-  ASSERT_THAT(Id("a", d2), IsOk());  // Populates d2.
+  ASSERT_THAT(PopulateDirectory(ctx_, d2), IsOk());
   ASSERT_THAT(MarkAttrsUnknown(ctx_, d1), IsOk());
   ASSERT_THAT(MarkAttrsUnknown(ctx_, d2), IsOk());
 
@@ -4743,7 +4746,7 @@ TEST_F(DirCacheFSTest, TraceScenarioUnlink) {
   WriteFile(Path("a"));
   WriteFile(Path("b"));
   Start();
-  ASSERT_THAT(Id("a"), IsOk());  // Populates the root.
+  ASSERT_THAT(PopulateDirectory(ctx_, kRootInode), IsOk());
 
   StartTrace();
   Unlink(kRootInode, "a");
@@ -4754,7 +4757,7 @@ TEST_F(DirCacheFSTest, TraceScenarioRename) {
   WriteFile(Path("a"));
   WriteFile(Path("b"));
   Start();
-  ASSERT_THAT(Id("a"), IsOk());  // Populates the root.
+  ASSERT_THAT(PopulateDirectory(ctx_, kRootInode), IsOk());
 
   StartTrace();
   Rename(kRootInode, "a", kRootInode, "b");
@@ -4780,7 +4783,7 @@ TEST_F(DirCacheFSTest, TraceScenarioMkdirDuringListing) {
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
   // The fault test names its trace by d's nodeid.
   ASSERT_EQ(d, kDerivedNodeidBase + 14);
-  ASSERT_THAT(Id("a", d), IsOk());  // Populates d.
+  ASSERT_THAT(PopulateDirectory(ctx_, d), IsOk());
   ASSERT_THAT(MarkDirComplete(ctx_, d, false), IsOk());
 
   StartTrace();
@@ -4796,7 +4799,7 @@ TEST_F(DirCacheFSTest, TraceScenarioMkdirDuringListing) {
 TEST_F(DirCacheFSTest, CreateMarksItsNameUnknown) {
   WriteFile(Path("a"));
   Start();
-  ASSERT_THAT(Id("a"), IsOk());  // Populates the root.
+  ASSERT_THAT(PopulateDirectory(ctx_, kRootInode), IsOk());
   ASSERT_THAT(IsDirComplete(ctx_, kRootInode), IsOkAndHolds(true));
 
   StartTrace();
@@ -5029,7 +5032,7 @@ TEST_F(DirCacheFSTest, TmpfileLinkedIntoANameIsACreate) {
   WriteFile(Path("d/taken"));
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
-  ASSERT_THAT(Id("taken", d), IsOk());  // Populates d.
+  ASSERT_THAT(PopulateDirectory(ctx_, d), IsOk());
   StartTrace();
   Created tmp = Tmpfile(d, O_RDWR);
   ASSERT_EQ(tmp.reply.error, 0);
@@ -5667,7 +5670,9 @@ class EstaleParentTest : public DirCacheFSTest {
     ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d/e"), 0755), IsOk());
     WriteFile(Path("d/e/g"));
     Start();
+    ASSERT_THAT(PopulateDirectory(ctx_, kRootInode), IsOk());
     ASSERT_OK_AND_ASSIGN(d_, Id("d"));
+    ASSERT_THAT(PopulateDirectory(ctx_, d_), IsOk());
     ASSERT_OK_AND_ASSIGN(f_, Id("f", d_));
     ASSERT_OK_AND_ASSIGN(e_, Id("e", d_));
     ASSERT_OK_AND_ASSIGN(g_, Id("g", e_));
@@ -10580,6 +10585,7 @@ class DeadConnectionTest : public AtimeTest {
   // start that finds kConnection alive: f is kept for it.
   absl::StatusOr<InodeId> KeepAHeldFile() {
     Start();
+    RETURN_IF_ERROR(PopulateDirectory(ctx_, kRootInode).status());
     ASSIGN_OR_RETURN(InodeId f, Id("f"));
     if (Open(f, O_RDONLY).first.error != 0) {
       return absl::InternalError("the open failed");
@@ -11749,6 +11755,7 @@ TEST_F(AtimeTest, RecoveryOfAnAtimeOnlyRowForgetsOnlyItsAttributes) {
   const uint8_t v[] = {'v'};
   ASSERT_THAT(BackingSetxattr(Path("f"), "user.k", v, 0), IsOk());
   Start();
+  ASSERT_THAT(PopulateDirectory(ctx_, kRootInode), IsOk());
   ASSERT_THAT(SetCleanShutdown(db_, false), IsOk());  // A running daemon.
   ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
   ASSERT_EQ(Getxattr(f, "user.k").error, 0);
@@ -14924,6 +14931,7 @@ TEST_F(DirCacheFSTest, RecoveryCountsTheRowsItCouldNotProbe) {
 TEST_F(DirCacheFSTest, ARowGoneDuringPhase3IsNotLoggedAsAFailure) {
   WriteFile(Path("a"));
   Start();
+  ASSERT_THAT(PopulateDirectory(ctx_, kRootInode), IsOk());
   auto [lookup, entry] = Lookup(kRootInode, "a");
   ASSERT_EQ(lookup.error, 0);
   const InodeId a = static_cast<InodeId>(entry.nodeid);
@@ -15040,7 +15048,7 @@ class ListingAtimeTest : public ClockTest {
 TEST_F(ListingAtimeTest, ALookupInAColdDirectoryMovesNone) {
   StartOverOldDirectory();
   ASSERT_EQ(Lookup(d_, "f").first.error, 0);
-  ASSERT_THAT(IsDirComplete(ctx_, d_), IsOkAndHolds(true)) << "not listed";
+  ASSERT_THAT(IsDirComplete(ctx_, d_), IsOkAndHolds(false)) << "listed";
   EXPECT_EQ(BackingAtime(Path("d")), old_);
   EXPECT_EQ(Served(), old_);
   ASSERT_THAT(MarkAttrsUnknown(ctx_, d_), IsOk());
@@ -15618,7 +15626,7 @@ class UnrecordableStampTest : public ListingAtimeTest {
 // the later one, so it shows once the attributes are read again.
 TEST_F(UnrecordableStampTest, AReadFromTheCacheIsStampedOnTheSource) {
   StartOverOldBoth();
-  ASSERT_EQ(Lookup(d_, "f").first.error, 0);  // Lists d, and stamps nothing.
+  ASSERT_THAT(PopulateDirectory(ctx_, d_), IsOk());  // It stamps nothing.
   RefuseStamps(true);
   WarningCapture capture;
   EXPECT_THAT(List(d_, false), IsOkAndHolds(Contains("f")));
@@ -15637,7 +15645,7 @@ TEST_F(UnrecordableStampTest, AReadFromTheCacheIsStampedOnTheSource) {
 // asked for no more then.
 TEST_F(UnrecordableStampTest, AnOpenDirectorysListingIsStampedOnTheSource) {
   StartOverOldBoth();
-  ASSERT_EQ(Lookup(d_, "f").first.error, 0);
+  ASSERT_THAT(PopulateDirectory(ctx_, d_), IsOk());
   RefuseStamps(true);
   for (bool failed_before : {false, true}) {
     SCOPED_TRACE(failed_before);
@@ -15684,7 +15692,7 @@ TEST_F(UnrecordableStampTest, AReadlinkOfAnUnknownTargetIsStampedOnTheSource) {
 // record neither them nor the time.
 TEST_F(UnrecordableStampTest, AReadWithUnknownAttributesIsStampedOnTheSource) {
   StartOverOldBoth();
-  ASSERT_EQ(Lookup(d_, "f").first.error, 0);
+  ASSERT_THAT(PopulateDirectory(ctx_, d_), IsOk());
   for (InodeId id : {d_, s_}) ASSERT_THAT(MarkAttrsUnknown(ctx_, id), IsOk());
   ASSERT_THAT(db_.Exec("PRAGMA query_only = 1"), IsOk());
   WarningCapture capture;
@@ -15700,7 +15708,7 @@ TEST_F(UnrecordableStampTest, AReadWithUnknownAttributesIsStampedOnTheSource) {
 // The attributes can be recorded, and then the time cannot.
 TEST_F(UnrecordableStampTest, AReadWhoseTimeAloneIsRefusedIsStampedToo) {
   StartOverOldBoth();
-  ASSERT_EQ(Lookup(d_, "f").first.error, 0);
+  ASSERT_THAT(PopulateDirectory(ctx_, d_), IsOk());
   ASSERT_THAT(MarkAttrsUnknown(ctx_, d_), IsOk());
   RefuseStamps(true);
   EXPECT_THAT(List(d_, false), IsOkAndHolds(Contains("f")));
@@ -15712,7 +15720,7 @@ TEST_F(UnrecordableStampTest, AReadWhoseTimeAloneIsRefusedIsStampedToo) {
 // time): nothing says that the object is a directory either.
 TEST_F(UnrecordableStampTest, AListingWhoseRowCannotBeReadIsServed) {
   StartOverOldBoth();
-  ASSERT_EQ(Lookup(d_, "f").first.error, 0);
+  ASSERT_THAT(PopulateDirectory(ctx_, d_), IsOk());
   ASSERT_THAT(MarkAttrsUnknown(ctx_, d_), IsOk());
   checker_->RecordViolations(true);  // The corrupt row is its finding.
   // The listing reads the row before, and the stamp begins with the clock. (So
@@ -15736,7 +15744,7 @@ TEST_F(UnrecordableStampTest, AListingWhoseRowCannotBeReadIsServed) {
 // Whether a time is due is not known: the source is left to say it.
 TEST_F(UnrecordableStampTest, AReadWithoutTheFineClockIsStampedOnTheSource) {
   StartOverOldBoth();
-  ASSERT_EQ(Lookup(d_, "f").first.error, 0);
+  ASSERT_THAT(PopulateDirectory(ctx_, d_), IsOk());
   ASSERT_THAT(MarkAttrsUnknown(ctx_, d_), IsOk());
   ASSERT_THAT(db_.Exec("PRAGMA query_only = 1"), IsOk());
   constexpr absl::Duration kPastTheChange = absl::Hours(10'000);  // chosen
@@ -15774,7 +15782,7 @@ TEST_F(UnrecordableStampTest, AReadlinkThatNothingCanStampIsServed) {
 // The source cannot be read either: the listing is answered, both are said.
 TEST_F(UnrecordableStampTest, AListingThatNothingCanStampIsServed) {
   StartOverOldBoth();
-  ASSERT_EQ(Lookup(d_, "f").first.error, 0);
+  ASSERT_THAT(PopulateDirectory(ctx_, d_), IsOk());
   RefuseStamps(true);
   WarningCapture capture;
   StatxFailure() = EIO;
@@ -18945,6 +18953,7 @@ TEST_F(Nfs4AclsTest, AnUnreadableAclIsAnErrorOfTheQuestionForIt) {
   FakeNfs4Acl() = Nfs4AclRefusing({kRefused});
   StartOnNfs();
   Nfs4AclFailures() = {EIO};
+  ASSERT_THAT(PopulateDirectory(ctx_, kRootInode), IsOk());
   ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
   EXPECT_THAT(Nfs4AclFailures(), IsEmpty())
       << "the directory's, in the listing";
@@ -19955,9 +19964,9 @@ TEST_F(DirCacheFSTest, AnOpenAsksForTheNamesThatTheCacheLost) {
 }
 
 // After a crash every name of a changed directory is unknown. One that cannot
-// be listed is tried once by an open, not once for each, and what is below a
+// be opened is tried once by an open, not once for each, and what is below a
 // name of mountpoints= is not asked for, as nothing of it is recorded.
-TEST_F(DirCacheFSTest, AnOpenListsADirectoryWithLostNamesOnce) {
+TEST_F(DirCacheFSTest, AnOpenTriesADirectoryWithLostNamesOnce) {
   constexpr std::array<std::string_view, 4> kDirectories = {"1", "2", "3", "4"};
   for (std::string_view name : kDirectories) {
     ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path(name), 0755), IsOk());
@@ -19986,7 +19995,8 @@ TEST_F(DirCacheFSTest, AnOpenListsADirectoryWithLostNamesOnce) {
   }
   ASSERT_THAT(MarkUnknown(ctx_, good, std::vector<std::string>{"f"}), IsOk());
 
-  OpenByHandleFailures() = {EIO};
+  // The open of `bad` for its first name, and the one that shows why.
+  OpenByHandleFailures() = {EIO, EIO};
   ASSERT_EQ(Open(file, O_RDONLY).first.error, 0);
   EXPECT_THAT(OpenByHandleFailures(), IsEmpty());
   for (const std::string &name : lost) {
@@ -21210,6 +21220,7 @@ TEST_F(DirCacheFSTest, TheTimesOfADirectoryAreGivenBackOnce) {
   Start();
   HideRemovedFiles();
   ASSERT_OK_AND_ASSIGN(InodeId dir, Id("d"));
+  ASSERT_THAT(PopulateDirectory(ctx_, dir), IsOk());
   BackingCalls calls;
   observers_->Add(&calls);
   for (std::string_view name : {"a", "b", "c"}) {
@@ -22567,18 +22578,15 @@ TEST_F(DirCacheFSTest, AnUnidentifiedNameOfAListingNotRecordedIsNotAbsent) {
   EXPECT_EQ(Lookup(kRootInode, "mp").first.error, -EIO);
 }
 
-// So too with a name that is there and one that is not: each answer comes from
-// the listing itself, and is not recorded.
-TEST_F(DirCacheFSTest, AListingNotRecordedAnswersForEachName) {
+// So too with a probe beside a change of its directory: each answer is what the
+// probe read, and is not recorded.
+TEST_F(DirCacheFSTest, AProbeNotRecordedAnswersForItsName) {
   WriteFile(Path("f"));
   Start();
-  auto overlap = [this] {  // At the probe of f.
-    EXPECT_THAT(MarkDirComplete(ctx_, kRootInode, false), IsOk());
-  };
-  NameToHandleHook() = overlap;
+  absl::StatusOr<Mutation> other = BeginCreate(ctx_, kRootInode, "other");
+  ASSERT_THAT(other, IsOk());
   EXPECT_THAT(LookupOrPopulate(ctx_, kRootInode, "g"),
               IsOkAndHolds(IsLookup(LookupResult::Kind::kNegative)));
-  NameToHandleHook() = overlap;
   EXPECT_THAT(LookupOrPopulate(ctx_, kRootInode, "f"),
               IsOkAndHolds(IsLookup(LookupResult::Kind::kFound)));
   for (std::string_view name : {"f", "g"}) {
@@ -22778,7 +22786,7 @@ TEST_F(DirCacheFSTest, BoundaryStubIsRecordedWithItsDentry) {
   WriteFile(Path("a"));
   Start();
   FakeSubvolume("mp");
-  ASSERT_THAT(Id("a"), IsOk());  // Populates the root.
+  ASSERT_THAT(PopulateDirectory(ctx_, kRootInode), IsOk());
   auto [first, first_entry] = Lookup(kRootInode, "mp");
   ASSERT_EQ(first.error, 0);
   ASSERT_GE(first_entry.nodeid, kSubvolumeNodeidBase);
@@ -22859,8 +22867,6 @@ TEST_F(DirCacheFSTest, BackingInodeNumbersInTheStubRangeAreRefused) {
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
   FakeInodeNumbers()[InoOf(Path("d/big"))] = kSubvolumeNodeidBase + 5;
-  // Listing d probes every name, so the whole listing is refused (and
-  // recorded as nothing: neither name is cached absent).
   AllLogCapture capture;
   EXPECT_EQ(Lookup(d, "big").first.error, -ENOTSUP);
   EXPECT_GE(capture.Count(absl::LogSeverity::kError,
@@ -22869,10 +22875,13 @@ TEST_F(DirCacheFSTest, BackingInodeNumbersInTheStubRangeAreRefused) {
             1)
       << "the ERROR names the number after its label\n"
       << capture.Dump();
-  EXPECT_EQ(Lookup(d, "small").first.error, -ENOTSUP);
+  // Listing d probes every name, so the whole listing is refused (and
+  // recorded as nothing: neither name is cached absent).
   EXPECT_EQ(ErrnoOf(List(d, false).status()), ENOTSUP);
   EXPECT_EQ(Cached(d, "big").first, LookupResult::Kind::kUnknown);
   EXPECT_EQ(Cached(d, "small").first, LookupResult::Kind::kUnknown);
+  // A lookup probes its own name alone.
+  EXPECT_EQ(Lookup(d, "small").first.error, 0);
 
   // A number below the range is served again.
   FakeInodeNumbers().clear();
@@ -24406,6 +24415,7 @@ TEST_F(DirCacheFSTest, CrashDuringRecoveryRecoversAgain) {
   WriteFile(Path("f"));
   WriteFile(Path("g"));
   Start();
+  ASSERT_THAT(PopulateDirectory(ctx_, kRootInode), IsOk());
   ASSERT_THAT(SetCleanShutdown(db_, false), IsOk());  // A running daemon.
   ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
   ASSERT_THAT(IsDirComplete(ctx_, kRootInode), IsOkAndHolds(true));
@@ -24504,7 +24514,8 @@ class StopStartTest : public DirCacheFSTest {
     ASSERT_THAT(SetCleanShutdown(db_, false), IsOk());
     ASSERT_THAT(SetBootId(db_, "boot"), IsOk());
     ASSERT_THAT(SetMountId(db_, kMountId), IsOk());
-    // The kernel looks a name up before it makes it, which lists the root.
+    ASSERT_THAT(PopulateDirectory(ctx_, kRootInode), IsOk());
+    // The kernel looks a name up before it makes it.
     ASSERT_EQ(Lookup(kRootInode, "new").second.nodeid, 0u);
     ASSERT_EQ(Mkdir(kRootInode, "new").first.error, 0);
     ASSERT_OK_AND_ASSIGN(new_, Id("new"));
@@ -24744,7 +24755,9 @@ class RereadTest : public DirCacheFSTest {
     ASSERT_THAT(SetCleanShutdown(db_, false), IsOk());
     ASSERT_THAT(SetBootId(db_, "boot"), IsOk());
     ASSERT_THAT(SetMountId(db_, kMountId), IsOk());
+    ASSERT_THAT(PopulateDirectory(ctx_, kRootInode), IsOk());
     ASSERT_OK_AND_ASSIGN(listed_, Id("listed"));
+    ASSERT_THAT(PopulateDirectory(ctx_, listed_), IsOk());
     for (size_t i = 0; i < kFiles; ++i) {
       ASSERT_OK_AND_ASSIGN(files_[i], Id(absl::StrCat("f", i), listed_));
     }
@@ -24817,7 +24830,9 @@ class IdMapRestartTest : public DirCacheFSTest {
     std::array<uint8_t, 1> value = {'v'};
     ASSERT_THAT(BackingSetxattr(Path("d/f"), "user.k", value, 0), IsOk());
     Start();
+    ASSERT_THAT(PopulateDirectory(ctx_, kRootInode), IsOk());
     ASSERT_OK_AND_ASSIGN(d_, Id("d"));
+    ASSERT_THAT(PopulateDirectory(ctx_, d_), IsOk());
     ASSERT_OK_AND_ASSIGN(f_, Id("f", d_));
     ASSERT_THAT(IsDirComplete(ctx_, d_), IsOkAndHolds(true));
   }
@@ -25704,7 +25719,7 @@ class NoPhase1RefusalDeathTest : public DirCacheFSDeathTest {
     WriteFile(Path("d/c"));
     Start();
     ASSERT_OK_AND_ASSIGN(d_, Id("d"));
-    ASSERT_THAT(Id("a", d_), IsOk());  // Populates d.
+    ASSERT_THAT(PopulateDirectory(ctx_, d_), IsOk());
     ASSERT_THAT(MarkUnknown(ctx_, d_, std::vector<std::string>{"a"}), IsOk());
   }
 
@@ -30412,6 +30427,7 @@ class UnrecordableReadTest : public DirCacheFSTest {
     ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
     WriteFile(Path("d/a"));
     Start();
+    ASSERT_THAT(PopulateDirectory(ctx_, kRootInode), IsOk());
     ASSERT_OK_AND_ASSIGN(f_, Id("f"));
     ASSERT_OK_AND_ASSIGN(s_, Id("s"));
     ASSERT_OK_AND_ASSIGN(d_, Id("d"));
@@ -31684,19 +31700,22 @@ TEST_F(ListingPartsTest, AFirstListingHasTheNamesThatCannotBeRead) {
   }
 }
 
-// A lookup fails for its own name alone, not for another that the listing it
-// needs meets; and the next one needs no listing.
-TEST_F(ListingPartsTest, ALookupOutlivesAnotherNamesFailure) {
+// A lookup fails for its own name alone, and in a directory that no program has
+// listed it reads that name and no listing.
+TEST_F(ListingPartsTest, ALookupReadsItsOwnNameAlone) {
   Build();
   Unlist();
-  NameToHandleFailure() = EIO;
-  EXPECT_EQ(Lookup(d_, Name(1)).first.error, 0);
-  EXPECT_EQ(NameToHandleFailure(), 0) << "not probed";
   CountBackingCalls reads("getdents64");
+  CountBackingCalls probes("ProbeChild");
   observers_->Add(&reads);
+  observers_->Add(&probes);
+  NameToHandleFailure() = EIO;
+  EXPECT_EQ(Lookup(d_, Name(1)).first.error, -EIO);
   EXPECT_EQ(Lookup(d_, Name(kNames - 1)).first.error, 0);
+  observers_->Remove(&probes);
   observers_->Remove(&reads);
   EXPECT_EQ(reads.count, 0);
+  EXPECT_EQ(probes.count, 2);
 }
 
 // A disk that fails may take seconds for each failure: after the first one an
@@ -32619,18 +32638,24 @@ TEST_F(InterruptedReadingTest, EachRequestGoesOnWithIt) {
   EXPECT_EQ(probes_.count, kNames);
 }
 
-// A lookup's too, though each is interrupted: of a name that is not there,
-// which none can tell before the end.
-TEST_F(InterruptedReadingTest, ALookupGoesOnWithIt) {
+// A lookup leaves it as it is, and answers for its own name, there or not. The
+// next listing goes on with it, and has each name once.
+TEST_F(InterruptedReadingTest, ALookupLeavesIt) {
   Build();
-  for (int read = 1; read <= kReads; ++read) {
-    interrupts_.at = read;
-    auto [reply, entry] = Lookup(d_, absl::StrCat("none", read));
-    EXPECT_EQ(reply.error, 0);
-    EXPECT_EQ(entry.nodeid, 0U);
-    EXPECT_EQ(reads_.count, read);
-  }
-  EXPECT_THAT(ChildrenComplete(ctx_, d_), IsOkAndHolds(true));
+  Interrupt(d_);
+  ASSERT_EQ(reads_.count, 1);
+  auto [none, no_entry] = Lookup(d_, "none");
+  EXPECT_EQ(none.error, 0);
+  EXPECT_EQ(no_entry.nodeid, 0U);
+  const std::vector<std::string> held = Held();
+  auto [last, entry] = Lookup(d_, held.back());
+  EXPECT_EQ(last.error, 0);
+  EXPECT_NE(entry.nodeid, 0U);
+  EXPECT_EQ(reads_.count, 1);
+  EXPECT_THAT(ChildrenComplete(ctx_, d_), IsOkAndHolds(false));
+  EXPECT_THAT(ListWhole(),
+              IsOkAndHolds(::testing::UnorderedElementsAreArray(held)));
+  EXPECT_EQ(reads_.count, kReads);
 }
 
 // So a program that has a signal pending at each of its requests comes to the
@@ -34198,6 +34223,7 @@ TEST_F(NamesBelowTest, AStartOverAnotherMountOpensWhatWasFirstFound) {
   ASSERT_NO_FATAL_FAILURE(StartAgain({"mp"}));
   InodeId a = Find(mp2_, "a");
   EXPECT_EQ(ModeOf(a), kOldMode);
+  ASSERT_THAT(PopulateDirectory(ctx_, mp2_), IsOk());
   EXPECT_THAT(Dirty(), UnorderedElementsAre(mp2_, a));
   auto opens = [&] {
     return absl::c_count(
@@ -35186,6 +35212,7 @@ class RenameAcrossTest : public DirCacheFSTest {
       // (The handle of what is in "mp", from before it was a name.)
       ASSERT_OK_AND_ASSIGN(side->top, Id("a", name));
       side->deep = Find(side->top, "b");
+      ASSERT_THAT(PopulateDirectory(ctx_, side->top), IsOk());
       ASSERT_THAT(List(side->deep, true), IsOk());
     }
     ASSERT_THAT(SyncWhole(ctx_), IsOk());  // The marks of the first records.
@@ -41741,6 +41768,7 @@ TEST_F(DeadConnectionTest, ACrashsStartRereadsAClearedWrittenFile) {
 TEST_F(DeadConnectionTest, ATrustingStartDistrustsAWrittenFileAlone) {
   MakeOldFile();
   Start();
+  ASSERT_THAT(PopulateDirectory(ctx_, kRootInode), IsOk());
   ASSERT_EQ(Mkdir(kRootInode, "d").first.error, 0);
   ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
