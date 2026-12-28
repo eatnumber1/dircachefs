@@ -151,7 +151,7 @@ std::optional<Entry> NeedsEntry(std::string_view text) {
   return Entry{.key = absl::StrCat(label, " | ", need)};
 }
 
-// A row of test/qemu/need_kernel_config.txt, `NEED | OPTIONS | SOURCE`: the
+// A row of need_kernel_config.txt, `NEED | OPTIONS | SOURCE`: the
 // options of the need's kernel are checked in a built .config, so a removed
 // row or a CONFIG_ option dropped from one asks less of a kernel.
 std::optional<Entry> OptionsEntry(std::string_view text) {
@@ -299,7 +299,7 @@ WeakensFinding Loosening(const FileDiff &file, const Entry &entry,
 // Lists of tests allowed to fail, not run, be excluded or be slow
 // (test/qemu/guest/*.expected_failures, *.excluded, *.slow, *.backing_failures,
 // *.backing_divergences, *.expected_divergences, *.notrun)
-// and test/qemu/uml_provides.txt and uml_ext_provides.txt: an ADDED entry is a
+// and uml_provides.txt and uml_ext_provides.txt: an ADDED entry is a
 // finding (one moved from another list is added to this one); a removed one is
 // not, since the test must now pass. The raw lines of xfstests.skipped_reasons
 // are regexes, so any ADDED or changed line is a finding (a widened regex

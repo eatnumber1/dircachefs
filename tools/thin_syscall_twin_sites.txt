@@ -15,12 +15,3 @@ dcfs/syslog_sink.cc|SyslogSink::PlaceOf|thin_syscall_twin|2
 # kernel_written_test.cc reads the thin getdents64 of a procfs directory: the annotation it checks is in the thin function.
 dcfs/kernel_written_test.cc|TEST|thin_syscall_twin|1
 test/qemu/guest/crashed_daemon_test.cc|ReadUntil|thin_syscall_twin|1
-# The QEMU boot init runs these on the guest's own devices and pseudo-
-# filesystems, not on a backing filesystem; row F1543 decides each.
-third_party/linux/qemu_boot_init.cc|CheckDmTarget|thin_syscall_twin|1
-third_party/linux/qemu_boot_init.cc|CheckFusePassthrough|thin_syscall_twin|3
-third_party/linux/qemu_boot_init.cc|CheckLoop|thin_syscall_twin|2
-third_party/linux/qemu_boot_init.cc|CheckOverlay|thin_syscall_twin|1
-third_party/linux/qemu_boot_init.cc|MountPseudo|thin_syscall_twin|1
-third_party/linux/qemu_boot_init.cc|OpenConsole|thin_syscall_twin|1
-third_party/linux/qemu_boot_init.cc|WriteCommand|thin_syscall_twin|1

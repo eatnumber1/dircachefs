@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "absl/algorithm/container.h"
+#include "absl/base/no_destructor.h"
 #include "absl/container/flat_hash_map.h"
 #include "absl/container/flat_hash_set.h"
 #include "absl/status/status.h"
@@ -20,6 +21,7 @@
 #include "absl/strings/str_replace.h"
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
+#include "re2/re2.h"
 #include "simdjson.h"
 
 namespace dcfs {
@@ -249,13 +251,31 @@ std::string UpstreamVersion(std::string_view debian_version) {
 
 namespace {
 
+// The version that the kernel's FUSE header, if it is in `texts`, gives of
+// itself: the protocol's. Else empty.
+std::string FuseProtocol(std::string_view texts) {
+  static const absl::NoDestructor<RE2> kVersion(
+      R"((?ms)^#define FUSE_KERNEL_VERSION (\d+)$)"
+      R"(.*^#define FUSE_KERNEL_MINOR_VERSION (\d+)$)");
+  std::string major_version;
+  std::string minor_version;
+  if (!RE2::PartialMatch(texts, *kVersion, &major_version, &minor_version)) {
+    return "";
+  }
+  return absl::StrCat("protocol ", major_version, ".", minor_version);
+}
+
 // A component's version: the SBOMs', and for dcfs itself the one place dcfs
-// has it.
+// has it. The kernel's FUSE header is fusewire's pin, which is in no SBOM of
+// dcfs, and names its version in the component's `texts`.
 absl::StatusOr<std::string> VersionOf(const NoticesInput &input,
-                                      const Component &component) {
+                                      const Component &component,
+                                      std::string_view texts) {
   if (component.sbom_name == "dcfs") return input.dcfs_version;
   auto version = input.versions.find(component.sbom_name);
   if (version == input.versions.end()) {
+    std::string protocol = FuseProtocol(texts);
+    if (!protocol.empty()) return protocol;
     return absl::NotFoundError(
         absl::StrCat("no version of ", component.sbom_name, " in the SBOMs"));
   }
@@ -308,11 +328,12 @@ absl::StatusOr<std::string> MakeNotices(const NoticesInput &input) {
       "| Component | Version | Licence | Text below |\n|---|---|---|---|\n";
   std::string texts;
   for (const Component &component : input.components) {
-    absl::StatusOr<std::string> version = VersionOf(input, component);
-    absl::StatusOr<std::string> licence = LicenceOf(input, component);
     absl::StatusOr<std::string> sections = SectionsOf(input, component);
-    for (const absl::Status &failed :
-         {version.status(), licence.status(), sections.status()}) {
+    if (!sections.ok()) return sections.status();
+    absl::StatusOr<std::string> version =
+        VersionOf(input, component, *sections);
+    absl::StatusOr<std::string> licence = LicenceOf(input, component);
+    for (const absl::Status &failed : {version.status(), licence.status()}) {
       if (!failed.ok()) return failed;
     }
     absl::StrAppend(&table, "| ", component.display_name, " | ", *version,

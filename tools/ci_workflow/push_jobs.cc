@@ -748,7 +748,9 @@ Problems PartialTrees(std::string_view bazelrc) {
   for (std::string_view tree :
        {"host", "guest", "python", "xfstests", "flock"}) {
     std::string path = absl::StrCat(
-        "bazel-out/k8-fastbuild/bin/third_party/debian/trixie_", tree, "_tree");
+        "bazel-out/k8-fastbuild/bin/external/bedrock+/third_party/debian/"
+        "trixie_",
+        tree, "_tree");
     for (const std::string &file :
          {path, absl::StrCat(path, "/usr/share/perl/5.40/CPAN/LWP")}) {
       Require(

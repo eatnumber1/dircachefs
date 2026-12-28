@@ -44,7 +44,8 @@ std::vector<NeedRow> WithVariantRows(
 
 // A guest kernel, by the label a guest test names it with among its inputs
 // (//test/env:kernel), and the needs it provides (the needs of the files of
-// `need | why` rows that build it, third_party/linux/qemu/provides*.txt).
+// `need | why` rows that build it,
+// @bedrock//third_party/linux/qemu/provides*.txt).
 struct NeedKernel {
   std::string label;
   absl::btree_set<std::string> provides;

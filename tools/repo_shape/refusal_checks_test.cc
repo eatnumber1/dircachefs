@@ -179,8 +179,8 @@ TEST(RefusalClause, RefusesAnAnchorThatAFileDoesNotHave) {
 }
 
 TEST(RefusalClause, ReadsEachPackage) {
-  for (std::string_view package : {"formal", "test/qemu", "third_party/linux",
-                                   "third_party/tlaplus", "tools"}) {
+  for (std::string_view package :
+       {"formal", "test/qemu", "third_party/tlaplus", "tools"}) {
     EXPECT_THAT(Clause("def y_refusal():\n    return 'raw'\n", package),
                 ElementsAre(HasSubstr(
                     absl::StrCat(package, "/refusals.bzl:2: has y_refusal"))))
@@ -308,7 +308,7 @@ TEST(FailTakesRefusals, LetsOnlyRefusalFailInARefusalsFile) {
 TEST(FailTakesRefusals, ReadsTheFilesOfItsPackages) {
   for (std::string_view directory :
        {"formal", "formal/a/b", "test/qemu", "test/qemu/sub",
-        "third_party/linux", "third_party/tlaplus", "tools"}) {
+        "third_party/tlaplus", "tools"}) {
     std::string path = absl::StrCat(directory, "/m.bzl");
     EXPECT_THAT(Fail("fail('x')\n", path), SizeIs(1)) << path;
     for (std::string_view label :

@@ -619,7 +619,7 @@ Short, because it is largely infrastructure.
   only overlays, patches, config, and a README that records the pin and how
   to update it (repo_shape rule 1 enforces the README). The exception is
   Debian's packages (QEMU, mkfs tools, busybox), which are pinned to a
-  snapshot by hashed lock files (`third_party/debian/README.md`).
+  snapshot by their hashes (`@bedrock//third_party/debian/README.md`).
   `MODULE.bazel.lock` is read in `--lockfile_mode=error`, so it is never
   rewritten silently.
 - **Hermetic toolchain.** LLVM 23.1.8 and a Debian sysroot are fetched and
@@ -765,10 +765,10 @@ weight the review of risky code. The dead-code category (5) is why a
   [how to cite the kernel](/docs/rules/style/kernel-citation-form.md). A
   native differential test (the same operation with dcfs out of the loop) backs
   a claim wherever one can be measured. The kernel source is pinned
-  (`third_party/linux`), so a citation can be checked against that tag, but
-  **no check reads a cited symbol**: `//tools/repo_shape` reports a kernel
-  line, and nothing checks that the symbol exists in the cited file at the
-  cited version. Wrong line numbers were found by reviewers in steps 22.5,
+  (`@bedrock//third_party/linux`), so a citation can be checked against that
+  tag, but **no check reads a cited symbol**: `//tools/repo_shape` reports a
+  kernel line, and nothing checks that the symbol exists in the cited file at
+  the cited version. Wrong line numbers were found by reviewers in steps 22.5,
   17.6 and 25.28b, and a checker is an item of step 25.39.
 - **The style guides are pinned.** Google's C++, Python, Shell and Markdown
   guides are rendered locally by `tools/bazel build
