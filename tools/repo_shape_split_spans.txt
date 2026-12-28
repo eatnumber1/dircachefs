@@ -5,7 +5,7 @@
 
 docs/abseil-utilities.md 2
 docs/conformance.md 2
-docs/design.md 10
+docs/design.md 9
 docs/licenses.md 1
 docs/maintainability.md 3
 docs/plan/audits/crash.md 1

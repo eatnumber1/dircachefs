@@ -1,12 +1,10 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # shellcheck shell=sh
 # RAM disks for the guest (step 26.17): a block device whose blocks are a
-# sparse file in a tmpfs, made the one way both users make them. guest/init
-# sources it to make the disks of a test that declared `ram_disks` (the
-# dcfs_ramdisks= kernel command-line word, from run-qemu.sh --ram-disks), and
-# guest/sqlite_durability.sh for the log, replay and copy-on-write devices
-# it keeps beside its two virtio disks. brd, the kernel's RAM disk driver, is
-# not in the guest kernel (CONFIG_BLK_DEV_RAM is off), so it is the loop
+# sparse file in a tmpfs. guest/init sources it to make the disks of a test
+# that declared `ram_disks` (the dcfs_ramdisks= kernel command-line word, from
+# run-qemu.sh --ram-disks). brd, the kernel's RAM disk driver, is not in the
+# guest kernel (CONFIG_BLK_DEV_RAM is off), so it is the loop
 # driver (the `loop` module, which the test declares) over a tmpfs file; a loop
 # device exists as soon as losetup returns, so nothing waits for it.
 #

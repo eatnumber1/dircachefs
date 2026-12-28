@@ -2487,9 +2487,8 @@ which a real read never does (alternative 4 of the note). A stamp that the cache
 cannot record is given by one more read of the object on the serving mount
 (`StampOnSource`), which the backing filesystem stamps by its own rule; the row
 says the old time until its attributes are read again. The fault tests'
-"served equals backing" comparisons therefore leave directories' and
-symlinks' access times out, and only those (`guest/lib.sh`'s `snapshot
-DIR atime`).
+"served equals backing" comparisons (`CompareTrees` of `guest/guest.h`) leave
+access times out; `atime_test` and `power_cut_pairs_test` compare files'.
 
 ### mmap after close (held-fd workaround)
 

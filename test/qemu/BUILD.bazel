@@ -189,14 +189,12 @@ exports_files([
 # of a guest_bin directory in the image's /bin with its libraries, one arm
 # for all of them. A program of the guest is added here, not to the script.
 GUEST_BIN = {
-    "crash_states": ":crash_states",
     "cost_report": ":cost_report",
     "flight_recorder": ":flight_recorder",
     "kernel_oops": ":kernel_oops",
     "quiet_kernel": ":quiet_kernel",
     "mem_sampler": ":mem_sampler",
     "drop_caches": ":drop_caches",
-    "replay-log": "@xfstests//:replay-log",
 }
 
 # The programs of the image have no debug sections (stripped.bzl).
@@ -693,8 +691,8 @@ qemu_cc_test(
 
 # Step 12.14: reads dm-log-writes logs, writes a chosen subset of a log's
 # entries to a device, cuts and forges SQLite WAL files and fingerprints the
-# database a WAL recovers to (guest/sqlite_durability.sh). Statically linked
-# like //tools/base:testutil, and for the same reason.
+# database a WAL recovers to (guest/sqlite_durability_test.cc). Statically
+# linked like //tools/base:testutil, and for the same reason.
 cc_binary(
     name = "crash_states",
     testonly = 1,
@@ -3061,30 +3059,6 @@ cc_test(
     ],
 )
 
-# guest/snapshot_sh_test.cc: guest/lib.sh's `snapshot` sees what it must.
-qemu_cc_test(
-    name = "snapshot_sh_test",
-    size = "small",
-    srcs = ["guest/snapshot_sh_test.cc"],
-    data = [
-        "guest/lib.sh",
-        "//tools/base:testutil",
-    ],
-    deps = [
-        ":guest",
-        "@absl//absl/status:status_macros",
-        "@absl//absl/status:status_matchers",
-        "@absl//absl/status:statusor",
-        "@absl//absl/strings",
-        "@bedrock//bedrock:backing_syscalls",
-        "@bedrock//bedrock:syscalls",
-        "@bedrock//bedrock/testonly:assert_ok_and_assign",
-        "@bedrock//bedrock/testonly:files",
-        "@bedrock//bedrock/testonly:process",
-        "@googletest//:gtest_main",
-    ],
-)
-
 cc_library(
     name = "held_handles",
     testonly = 1,
@@ -3246,78 +3220,101 @@ POWER_CUT_DEPS = [
     for fstype in SUPPORTED_FILESYSTEMS
 ]
 
-# Step 12.14: the model's abstraction of the cache database's durability
-# (formal/dcfs.tla's Commit and dbOpts) against what SQLite leaves on a disk
-# that reorders writes: the cache filesystem on dm-log-writes, a scripted
-# run of dcfs, and every FLUSH prefix and FLUSH/FUA-respecting write subsets
-# of the log replayed, recovered and judged (guest/sqlite_durability.sh).
-# The matrix is over the CACHE filesystem (vdc), where the database lives;
-# the backing filesystem is xfs, whose dirty rows go with their sync point
-# (ext4's wait for a later change). The log, the replay disk and the
-# snapshots' store are loop devices over sparse tmpfs files (a fifth virtio
-# disk's interrupt is the RTC's). The checking build: the cost counter's
-# synced transactions ($DCFS_COUNTERS_FILE) are the test's record of dcfs's
-# intent. Measured 2026-10-09 (host load 8-10): ext4 83 s, xfs 103 s, btrfs
-# 193 s (1486 states); peak guest memory used 106-127 MiB of 384, the log
-# and the replay disk in tmpfs growing with the script. Measured 2026-10-31,
-# four tests at a time (docs/plan/notes/f304-sizing-2026-10-31.md), the largest
-# of two runs: ext4 62 s, xfs 49 s, btrfs 125 s, so xfs is small and the others
-# medium.
-# Three vCPUs on btrfs and xfs, one on ext4: the script judges the states of an
-# epoch in one worker per CPU (guest/sqlite_durability.sh, judge_share), each
-# mounting its own snapshot of the replay disk, and the judging is nearly all
-# of the run (btrfs: the replay, mount and judge of 1300 states, 860 of 980 s
-# on one CPU under TCG). Measured remotely under TCG with 3 vCPUs, two runs:
-# btrfs 163 and 268 s against 856 s with one, xfs 78 and 141 s against 341 s;
-# an executor gives a test three CPUs. ext4 on one was 197, 202 and 308 s on
-# the executors (2026-12-23, three runs), on three 126, 130 and 182 s; six
-# CPUs on xfs and btrfs gave nothing (135 to 142 s, 158 to 200 s).
-[qemu_test(
-    name = "sqlite_durability_test_" + fstype,
-    size = "small" if fstype == "xfs" else "medium",
-    checked_dcfs = True,
-    cpus = 3,
-    disks = [
-        ("vdb", "xfs", "320M"),
-        ("vdc", fstype, "320M"),
-    ],
-    expected_skips = {
-        "some-state-kept-a-later-frame": (
-            "btrfs writes the WAL copy-on-write: no frame reaches the " +
-            "file before its FLUSH"
-        ),
-    } if fstype == "btrfs" else {},
-    guest_script = "guest/sqlite_durability.sh",
-    mem = 384,
-    modules = [
-        "dm_log_writes",
-        "dm_snapshot",
-        "loop",
-    ],
-) for fstype in SUPPORTED_FILESYSTEMS]
+# The model's abstraction of the cache database's durability against what
+# SQLite leaves on a disk that reorders writes. sdb is TEST_TMPDIR, sdc the
+# source's disk and sdd the cache's, whose filesystem the matrix is over; the
+# source's is xfs, whose dirty rows go with their sync point (ext4's wait for a
+# later change). Three CPUs: the states are judged by a worker for each, which
+# is nearly all of the run.
+#
+# The short script is for the presubmit tier.
+[
+    qemu_cc_test(
+        name = name,
+        size = size,
+        srcs = ["guest/sqlite_durability_test.cc"],
+        cpus = 1 if short else 3,
+        data = [
+            ":crash_states",
+            "//tools/base:testutil",
+            "@xfstests//:replay-log",
+        ],
+        dcfs = True,
+        disks = [
+            ("sdb", "ext4", "64M"),
+            (
+                "sdc",
+                source,
+                "64M" if source == "ext4" else "320M",
+            ),
+            ("sdd", cache, "320M"),
+        ],
+        dmsetup = True,
+        local_defines = [
+            "'DCFS_CACHE_FSTYPE=\"%s\"'" % cache,
+            "'DCFS_SOURCE_FSTYPE=\"%s\"'" % source,
+            "DCFS_SHORT_SCRIPT=" + ("true" if short else "false"),
+        ],
+        mem = 384,  # The copies of the disk and its log are in a tmpfs.
+        modules = [
+            "dm_log_writes",
+            "dm_snapshot",
+            "loop",
+        ],
+        strace = True,
+        deps = [
+            ":attached_strace",
+            ":crash_epochs",
+            ":daemon_costs",
+            ":dcfs_mount",
+            ":durability_oracle",
+            ":frozen_request",
+            ":guest",
+            ":judge_summary",
+            ":loop_disk",
+            "@absl//absl/algorithm:container",
+            "@absl//absl/base:nullability",
+            "@absl//absl/functional:any_invocable",
+            "@absl//absl/log",
+            "@absl//absl/status",
+            "@absl//absl/status:status_macros",
+            "@absl//absl/status:status_matchers",
+            "@absl//absl/status:statusor",
+            "@absl//absl/strings",
+            "@bedrock//bedrock:backing_syscalls",
+            "@bedrock//bedrock:status",
+            "@bedrock//bedrock:subprocess",
+            "@bedrock//bedrock/testonly:assert_ok_and_assign",
+            "@bedrock//bedrock/testonly:files",
+            "@bedrock//bedrock/testonly:process",
+            "@googletest//:gtest_main",
+        ],
+    )
+    for name, source, cache, short, size in [
+        ("sqlite_durability_test_btrfs", "xfs", "btrfs", False, "medium"),
+        ("sqlite_durability_test_ext4", "xfs", "ext4", False, "medium"),
+        ("sqlite_durability_test_xfs", "xfs", "xfs", False, "small"),
+        ("sqlite_durability_short_test", "ext4", "ext4", True, "medium"),
+    ]
+]
 
 alias(
     name = "sqlite_durability_test",
     actual = ":sqlite_durability_test_ext4",
 )
 
-# The same on ext4 with a short script (eight operations) and a budget of 500
-# write subsets, for the presubmit tier: 52 s, 104 MiB used (2026-10-09).
-qemu_test(
-    name = "sqlite_durability_short_test",
-    size = "medium",
-    checked_dcfs = True,
-    cmdline = "dcfs_sd_script=short dcfs_sd_budget=500",
-    disks = [
-        ("vdb", "ext4", "64M"),
-        ("vdc", "ext4", "320M"),
-    ],
-    guest_script = "guest/sqlite_durability.sh",
-    mem = 384,
-    modules = [
-        "dm_log_writes",
-        "dm_snapshot",
-        "loop",
+cc_library(
+    name = "loop_disk",
+    testonly = 1,
+    srcs = ["guest/loop_disk.cc"],
+    hdrs = ["guest/loop_disk.h"],
+    visibility = ["//visibility:private"],
+    deps = [
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@bedrock//bedrock:backing_syscalls",
+        "@bedrock//bedrock/testonly:files",
     ],
 )
 
@@ -3388,6 +3385,7 @@ cc_test(
         ":dcfs_mount",
         ":disk_history",
         ":guest",
+        ":loop_disk",
         ":shown_xattrs",
         ":tracefs",
         "@absl//absl/base:nullability",
@@ -9706,7 +9704,7 @@ qemu_test(
         "beta": "may pass: the fixture's other reason",
     },
     expected_skips_asan = {"gamma": "the fixture's ASan reason"},
-    guest_script = "guest/sqlite_durability.sh",
+    guest_script = "guest/fault_selftest.sh",
     kernel_series = "a fixture that no platform runs: it holds made-up skips",
     target_compatible_with = ["@platforms//:incompatible"],
     uml = True,
@@ -10718,33 +10716,15 @@ cc_test(
     ],
 )
 
-# The totals of the crash states guest/sqlite_durability.sh judges in several
-# workers at once (judge_summary.h), merged from the workers' results files.
+# What sqlite_durability_test takes of a log, and how it judges it.
 cc_library(
-    name = "judge_summary_lib",
+    name = "judge_summary",
     testonly = 1,
     srcs = ["judge_summary.cc"],
     hdrs = ["judge_summary.h"],
+    visibility = ["//visibility:private"],
     deps = [
-        "@absl//absl/algorithm:container",
         "@absl//absl/container:btree",
-        "@absl//absl/status",
-        "@absl//absl/status:statusor",
-        "@absl//absl/strings",
-        "@bedrock//bedrock/testonly:files",
-    ],
-)
-
-# The command `testutil judge-summary` (tools/base/testutil.c), which the guests
-# run, so that no binary of its own is in the image.
-cc_library(
-    name = "judge_summary_main",
-    testonly = 1,
-    srcs = ["judge_summary_main.cc"],
-    hdrs = ["judge_summary_main.h"],
-    visibility = ["//tools/base:__pkg__"],
-    deps = [
-        ":judge_summary_lib",
         "@absl//absl/strings",
     ],
 )
@@ -10756,48 +10736,83 @@ cc_test(
     srcs = ["judge_summary_test.cc"],
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
-        ":judge_summary_lib",
-        "@absl//absl/algorithm:container",
-        "@absl//absl/status",
-        "@absl//absl/status:status_matchers",
+        ":judge_summary",
         "@absl//absl/strings",
-        "@bedrock//bedrock/testonly:files",
         "@googletest//:gtest_main",
     ],
 )
 
-# Step 12.14: self-check of the crash states sqlite_durability_test replays:
-# guest/sqlite_durability_lib.sh's epoch_states over a synthetic log (every
-# write of the epoch reached, the first ordinary write torn too, a sampled
-# epoch within its share).
+cc_library(
+    name = "crash_epochs",
+    testonly = 1,
+    srcs = ["crash_epochs.cc"],
+    hdrs = ["crash_epochs.h"],
+    visibility = ["//visibility:private"],
+    deps = [
+        "@absl//absl/algorithm:container",
+        "@absl//absl/container:flat_hash_set",
+        "@absl//absl/random",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@bedrock//bedrock:status",
+    ],
+)
+
 cc_test(
-    name = "sqlite_durability_lib_test",
+    name = "crash_epochs_test",
     size = "small",
     timeout = "short",
-    srcs = ["sqlite_durability_lib_test.cc"],
-    data = [
-        "guest/sqlite_durability_lib.sh",
-        "//test/env:busybox",
-    ],
-    env = {
-        "BUSYBOX": "$(rootpath //test/env:busybox)",
-        "DURABILITY_LIB": "$(rootpath guest/sqlite_durability_lib.sh)",
-    },
+    srcs = ["crash_epochs_test.cc"],
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
-        ":busybox_shell",
-        ":test_environment_value",
-        "@absl//absl/base:no_destructor",
+        ":crash_epochs",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/status",
         "@absl//absl/status:status_matchers",
-        "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "@googletest//:gtest_main",
     ],
 )
 
+cc_library(
+    name = "durability_oracle",
+    testonly = 1,
+    srcs = ["durability_oracle.cc"],
+    hdrs = ["durability_oracle.h"],
+    visibility = ["//visibility:private"],
+    deps = [
+        ":crash_epochs",
+        ":judge_summary",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/container:btree",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@bedrock//bedrock:status",
+    ],
+)
+
+cc_test(
+    name = "durability_oracle_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["durability_oracle_test.cc"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":crash_epochs",
+        ":durability_oracle",
+        ":judge_summary",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # Self-check of crash_states' log-range-image and log-range-diff,
-# the comparison guest/sqlite_durability.sh makes of what log-apply and
+# the comparison guest/sqlite_durability_test.cc makes of what log-apply and
 # replay-log leave on a disk: over a synthetic log and files for disks.
 cc_test(
     name = "crash_states_test",
@@ -16702,7 +16717,7 @@ guest_margin_test(
     pins = [
         "//test/qemu:expected_skips_fixture_test\t256\t1\t" +
         "initramfs_checked\tmodules_ext4_fuse_virtio_blk.cpio.gz\t" +
-        "scripts_sqlite_durability.cpio.gz\t-",
+        "scripts_fault_selftest.cpio.gz\t-",
         "//test/qemu:ram_disks_test\t384\t1\t" +
         "initramfs_checked\t" +
         "modules_dm_flakey_ext4_fuse_loop_virtio_blk_xfs.cpio.gz\t" +

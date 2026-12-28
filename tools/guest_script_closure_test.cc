@@ -2,10 +2,10 @@
 // A guest test boots the scripts it runs and no others (row F1479). Its
 // qemu_test has an archive of those scripts and a list file of what the
 // archive's closure holds, built beside it; a change to
-// guest/sqlite_durability.sh must reach the tests that run or source it and no
+// guest/fault_selftest.sh must reach the tests that run or source it and no
 // other. So: every script guest_test_graph reads as a test's own file (its
 // script and what it sources) is in the test's list, which may hold more (the
-// scripts it only names); and guest/sqlite_durability.sh is in the lists of the
+// scripts it only names); and guest/fault_selftest.sh is in the lists of the
 // tests that run it and of none else. Reads //tools:test_graph, and the lists
 // and the scripts as data.
 #include <cstddef>
@@ -134,7 +134,7 @@ TEST_F(GuestScriptClosure, EveryGuestTestsListHoldsItsOwnScripts) {
       << " script of their own";
 }
 
-// One script of few users: guest/sqlite_durability.sh is in the lists of the
+// One script of few users: guest/fault_selftest.sh is in the lists of the
 // tests that run it, whichever file system they boot, and of no other test.
 TEST_F(GuestScriptClosure, EveryUmlGuestWithScriptsIsChecked) {
   std::string label = "//test/qemu:fault_selftest_test_uml";
@@ -149,19 +149,19 @@ TEST_F(GuestScriptClosure, OnlyTheTestsThatRunAScriptHoldIt) {
   for (const std::string &label : tests_) {
     std::string archive = ArchiveOf(rules_.at(label));
     if (!archive.empty() &&
-        ListOf(archive, root_).contains("sqlite_durability.sh")) {
+        ListOf(archive, root_).contains("fault_selftest.sh")) {
       holders.insert(label);
     }
-    if (absl::c_linear_search(rules_.at(label).args, "sqlite_durability.sh")) {
+    if (absl::c_linear_search(rules_.at(label).args, "fault_selftest.sh")) {
       runners.insert(label);
     }
   }
   EXPECT_THAT(runners, ::testing::Not(::testing::IsEmpty()));
   EXPECT_EQ(holders, runners)
-      << "the tests whose archive lists guest/sqlite_durability.sh are not the "
-         "tests "
-         "that run it; fix: a test that holds it without running it has a "
-         "script that names sqlite_durability.sh: stop it naming it, or run it "
+      << "the tests whose archive lists guest/fault_selftest.sh are not the "
+         "tests that run it; fix: a test that holds it without running it has "
+         "a "
+         "script that names fault_selftest.sh: stop it naming it, or run it "
          "(test/qemu/qemu_test.bzl)";
 }
 

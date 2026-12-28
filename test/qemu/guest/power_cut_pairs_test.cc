@@ -9,12 +9,9 @@
 // started over them as after a boot, and all that it serves is compared with
 // the source as that recovered.
 #include <fcntl.h>
-#include <linux/fs.h>  // IWYU pragma: keep (BLKGETSIZE64)
-#include <linux/loop.h>
 #include <linux/stat.h>
 #include <sched.h>
 #include <sys/mman.h>
-#include <sys/mount.h>
 #include <sys/stat.h>
 #include <sys/sysmacros.h>
 
@@ -46,20 +43,19 @@
 #include "absl/time/time.h"
 #include "bedrock/backing_syscalls.h"
 #include "bedrock/fd.h"
-#include "bedrock/ioctl_requests.h"  // IWYU pragma: keep
 #include "bedrock/status.h"
 #include "bedrock/syscalls.h"
 #include "bedrock/syscalls_process.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/dm_device.h"
 #include "bedrock/testonly/files.h"
-#include "bedrock/testonly/ioctl_named_requests.h"
 #include "bedrock/testonly/process.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/disk_history.h"
 #include "test/qemu/guest/dcfs_mount.h"
 #include "test/qemu/guest/guest.h"
+#include "test/qemu/guest/loop_disk.h"
 #include "test/qemu/guest/shown_xattrs.h"
 #include "test/qemu/guest/tracefs.h"
 
@@ -97,32 +93,8 @@ constexpr size_t kChoices = 4;
 // chosen: enough of them to see what they share.
 constexpr int kMostFailures = 3;
 
-// A loop device over `file`, which is made `bytes` long.
-absl::StatusOr<std::string> LoopOver(const std::string &file, off_t bytes) {
-  ASSIGN_OR_RETURN(FileDescriptor image,
-                   BackingOpenat(DirFd::kCwd, file, O_CREAT | O_RDWR, 0600));
-  RETURN_IF_ERROR(BackingFtruncate(image, bytes));
-  ASSIGN_OR_RETURN(FileDescriptor control,
-                   BackingOpenat(DirFd::kCwd, "/dev/loop-control", O_RDWR));
-  ASSIGN_OR_RETURN(int number, BackingIoctl<LOOP_CTL_GET_FREE>(control));
-  std::string path = absl::StrCat("/dev/loop", number);
-  ASSIGN_OR_RETURN(FileDescriptor loop,
-                   BackingOpenat(DirFd::kCwd, path, O_RDWR));
-  loop_config config = {};
-  RETURN_IF_ERROR(ConfigureLoopDevice(loop, config, image));
-  return path;
-}
-
 // A device-mapper table counts sectors of 512 bytes.
 constexpr uint64_t kSectorBytes = 512;
-
-absl::StatusOr<uint64_t> BytesOf(std::string_view device) {
-  ASSIGN_OR_RETURN(FileDescriptor fd,
-                   BackingOpenat(DirFd::kCwd, device, O_RDONLY));
-  uint64_t bytes = 0;
-  RETURN_IF_ERROR(BackingIoctl<BLKGETSIZE64>(fd, &bytes).status());
-  return bytes;
-}
 
 // Both disks' filesystem.
 std::string_view Fstype() { return DCFS_BACKING_FSTYPE; }
