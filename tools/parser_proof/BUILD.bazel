@@ -4,6 +4,7 @@ load("@bedrock//bedrock/proof:crux.bzl", "SETGROUPS_REWRITE")
 load("@bedrock//bedrock/proof:verdict_test.bzl", "plant_source", "verdict_test")
 load("@bedrock//tools:style_checks.bzl", "style_findings_here")
 
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # Proofs of functions of dcfs by crux-llvm on their bitcode (F3074, docs/plan/
 # notes/parser-proof-third-party-2026-12-24.md): green only on "Valid" with
 # every goal proved; one canary for each planted break, green only if the tool
@@ -1230,16 +1231,30 @@ call_proof(
 )
 
 # A removal (removal_stubs.cc).
+# What every request may rely on finding in the cache, and has to leave.
+cc_library(
+    name = "cache_invariant",
+    hdrs = ["cache_invariant.h"],
+    deps = [
+        "//dcfs:metadata_cache",
+        "@absl//absl/functional:function_ref",
+    ],
+)
+
 cc_library(
     name = "removal_ghost",
     hdrs = ["removal_ghost.h"],
-    deps = ["//dcfs:metadata_cache"],
+    deps = [
+        ":cache_invariant",
+        "//dcfs:metadata_cache",
+    ],
 )
 
 cc_library(
     name = "removal_stubs",
     srcs = ["proof_only/removal_stubs.cc"],
     deps = [
+        ":cache_invariant",
         ":io_ghost",
         ":removal_ghost",
         "//dcfs:backing",
@@ -1247,6 +1262,7 @@ cc_library(
         "//dcfs:interruption_point",
         "//dcfs:metadata_cache",
         "//dcfs:sqlite",
+        "//dcfs:written_files",
         "@absl//absl/base:nullability",
         "@absl//absl/functional:function_ref",
         "@absl//absl/status",
@@ -1320,9 +1336,11 @@ REMOVAL_STUBS = LOG_STUBS + SMALL_TABLE_STUB + [
     "_ZN4dcfs12CountLinkOffERNS_7ContextEl",
     "_ZN4dcfs12GetSubvolumeERNS_7ContextEl",
     "_ZN4dcfs12RefreshAttrsERNS_7ContextElP5statx",
+    "_ZN4dcfs12WrittenFiles4TakeEl",
     "_ZN4dcfs13BeginMutationERNS_7ContextENSt3__14spanIKlLm1844674407370955" +
     "1615EEEN4absl12lts_2026081711FunctionRefIFNS7_6StatusEvEEENS_10DirtyNe" +
     "edsES5_",
+    "_ZN4dcfs14MayStoreUnseenERKNS_7ContextElj",
     "_ZN4dcfs15ReadPhase3AttrsERNS_7ContextElN4absl12lts_2026081712optional" +
     "_refIKN7bedrock14FileDescriptorEEE",
     "_ZN4dcfs16CheckInterruptedERNS_7ContextENS_17InterruptionPointE",
@@ -1484,6 +1502,13 @@ call_proof(
             "RecordPhase3Attrs(ctx_, mutation, removal.id + 0, " +
             "[] { struct statx s = {}; return s; }())",
         ),
+        (
+            "known_while_open",
+            "known-though-stored-to-unseen",
+            "    if (may_change || stx.stx_nlink == 0) {",
+            "    if ((may_change && false) || stx.stx_nlink == 0) {",
+            "backing.cc",
+        ),
     ],
     replaced = REMOVAL_STUBS + NO_SQLITE_STUBS,
     source = "proof_only/harness_remove_child.cc",
@@ -1518,6 +1543,50 @@ call_proof(
     ],
     deps = REMOVAL_DEPS,
 )
+
+# What a phase 1 that no commit makes durable leaves after a power cut.
+plant_source(
+    name = "remove_file_phase_1_not_durable_plant",
+    src = "proof_only/removal_stubs.cc",
+    substitutions = {
+        "  Committed(!(g_removal.on_disk.parent_dirty && " +
+        "g_removal.on_disk.child_dirty));\n": "  Committed(false);\n",
+    },
+)
+
+cc_library(
+    name = "remove_file_phase_1_not_durable_stub",
+    srcs = [":remove_file_phase_1_not_durable_plant"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [":removal_stubs"],
+)
+
+call_run(
+    name = "remove_file_phase_1_not_durable",
+    source = "proof_only/harness_remove_child.cc",
+    stubs = [
+        ":no_sqlite_stubs",
+        ":remove_file_phase_1_not_durable_stub",
+        ":small_table_stub",
+        "@bedrock//bedrock/proof:log_stubs",
+    ],
+    deps = REMOVAL_DEPS,
+)
+
+[
+    verdict_test(
+        name = "remove_file_phase_1_not_durable_%s_canary_test" % what,
+        args = [
+            "found",
+            what,
+        ],
+        run = "remove_file_phase_1_not_durable",
+    )
+    for what in [
+        "change-not-owed",
+        "old-name-not-owed",
+    ]
+]
 
 # A file's last release (release_stubs.cc).
 cc_library(
@@ -13304,6 +13373,88 @@ START_PLANTS = {
     )
     for start, (how, left) in STARTS.items()
     for rows, (first, second) in left.items()
+]
+
+# That what every request leaves is enough for the start after it.
+INVARIANT_START_STUBS = [
+    ":no_sqlite_stubs",
+    "@bedrock//bedrock/proof:log_stubs",
+    ":start_stubs",
+]
+
+INVARIANT_START_DEPS = [
+    ":cache_invariant",
+    ":start_ghost",
+    "//dcfs:metadata_cache",
+    "@absl//absl/functional:bind_front",
+]
+
+call_run(
+    name = "invariant_start",
+    defines = ["WITHOUT=\\\"none\\\""],
+    source = "proof_only/harness_invariant_start.cc",
+    stubs = INVARIANT_START_STUBS,
+    deps = INVARIANT_START_DEPS,
+)
+
+verdict_test(
+    name = "invariant_start_proof_test",
+    args = ["merged"],
+    run = "invariant_start",
+)
+
+call_run(
+    name = "invariant_start_vacuity_accept",
+    defines = [
+        "VACUITY_ACCEPT",
+        "WITHOUT=\\\"none\\\"",
+    ],
+    source = "proof_only/harness_invariant_start.cc",
+    stubs = INVARIANT_START_STUBS,
+    deps = INVARIANT_START_DEPS,
+)
+
+verdict_test(
+    name = "invariant_start_vacuity_accept_test",
+    args = [
+        "found",
+        "vacuity-accept",
+    ],
+    run = "invariant_start_vacuity_accept",
+)
+
+# Each clause that the start needs, left out, and what it then misses.
+INVARIANT_START_WITHOUT = {
+    "old-attributes-not-owed": "old-attributes-not-owed",
+    "held-but-known": "held-but-known",
+    "change-not-owed": "old-rest-not-owed",
+    "old-name-not-owed": "old-rest-not-owed",
+    "old-absence-not-owed": "old-rest-not-owed",
+    "store-not-owed": "store-not-owed",
+    "attributes-old": "old-attributes-not-owed",
+}
+
+[
+    call_run(
+        name = "invariant_start_without_" + clause,
+        defines = ["WITHOUT=\\\"%s\\\"" % clause],
+        source = "proof_only/harness_invariant_start.cc",
+        stubs = INVARIANT_START_STUBS,
+        deps = INVARIANT_START_DEPS,
+    )
+    for clause in INVARIANT_START_WITHOUT
+]
+
+[
+    verdict_test(
+        name = "invariant_start_without_%s_canary_test" % clause,
+        args = [
+            "found",
+            missed,
+        ],
+        run = "invariant_start_without_" + clause,
+    )
+    for clause, missed in INVARIANT_START_WITHOUT.items()
 ]
 
 # The rest of a start: the probe and the re-read of what StartRun forgot.

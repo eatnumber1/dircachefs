@@ -1,0 +1,140 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// The invariant of the cache: what every request may rely on finding, and has
+// to leave, whatever came before it. A proof of a request starts from any state
+// that has it and shows that the request leaves it, at each commit too; so it
+// holds after any number of requests, in any order.
+//
+// It is said of one object and of one name at a time. A request changes a few
+// of each, and leaves the others as they are, or knows less of them.
+#ifndef TOOLS_PARSER_PROOF_CACHE_INVARIANT_H_
+#define TOOLS_PARSER_PROOF_CACHE_INVARIANT_H_
+
+#include <cstdint>
+#include <string_view>
+
+#include "absl/functional/function_ref.h"
+#include "dcfs/metadata_cache.h"
+
+namespace dcfs {
+
+// An object: as the backing filesystem has it, what dcfs has of it in memory,
+// and its rows.
+struct ObjectState {
+  bool is_dir = false;
+  uint64_t links = 1;
+  // Whether a power cut may undo a change that a request made to it, or a store
+  // of the kernel's own (a mapping's, or a write past dcfs).
+  bool change_unsynced = false;
+  bool store_unsynced = false;
+
+  // Whether a mutation of it is in flight, and whether its syscall has yet to
+  // return, so that what is read now may be old soon; whether it is open,
+  // whether it is a written file (WrittenFiles, or a removed object whose row a
+  // link gave back: RemovedIdentities::Reinstated), and whether the kernel may
+  // store to it with no request (MayStoreUnseen).
+  bool in_flight = false;
+  bool about_to_change = false;
+  bool open = false;
+  bool written = false;
+  bool unseen = false;
+  // Whether it is open for reading with no record of that, which the cache's
+  // mark, durably gone, says of every file (dcfs/cache_mark.h), or which nobody
+  // needs to know (DirCacheFS::HoldForReading).
+  bool unrecorded = false;
+
+  // Its row: whether its attributes are marked current, whether they are, and
+  // the links that it counts. (`current` and `row_links` say nothing without
+  // one.)
+  bool row = false;
+  bool known = false;
+  bool current = false;
+  uint64_t row_links = 1;
+  // Its dirty row, a mutation's or, if it has none of those, that of a store
+  // unseen (MarkUnseenStore); and its hold's, an open's or a written one.
+  bool dirty = false;
+  bool store_row = false;
+  bool held = false;
+  bool held_written = false;
+};
+
+// A name in a directory: whether the backing filesystem has it, and what the
+// database says.
+struct NameState {
+  bool there = false;
+  // Whether what it holds is what the database says that it does.
+  bool same_object = true;
+  bool directory_row = true;
+  bool directory_dirty = false;
+  // Whether a mutation that changes the name has yet to return from its
+  // syscall.
+  bool about_to_change = false;
+  LookupResult::Kind says = LookupResult::Kind::kUnknown;
+};
+
+// Each clause is told to one of these, with its name: Check to prove it, or
+// Assume. (None is told in a branch: clang would make one call of two, with a
+// name that crux does not know.)
+using ClauseSink = absl::FunctionRef<void(bool holds, std::string_view name)>;
+
+// Of the database as a power cut or a kill may leave it: what a start relies on
+// (CheckNothingOwedIsLost). An older state than the last commit is one too, as
+// long as no durable commit came after it.
+inline void EachClauseOnDisk(const ObjectState &object, ClauseSink says) {
+  bool row = object.row;
+  bool written_hold = object.held && object.held_written;
+  bool recovered = object.dirty || object.store_row;
+  says(row || !object.known, "known-without-a-row");
+  says(row || !object.held, "held-without-a-row");
+  says(!object.held_written || object.held, "written-hold-without-a-hold");
+  says(!object.held || !object.known, "held-but-known");
+  says(!object.known || object.current || recovered, "old-attributes-not-owed");
+  says(
+      !row || object.is_dir || object.row_links >= object.links || object.dirty,
+      "links-too-few-not-owed");
+  says(!row || !object.change_unsynced || object.dirty, "change-not-owed");
+  says(!row || !object.store_unsynced || recovered || written_hold,
+       "store-not-owed");
+}
+inline void EachClauseOnDisk(const NameState &name, ClauseSink says) {
+  bool found = name.says == LookupResult::Kind::kFound;
+  bool absent = name.says == LookupResult::Kind::kNegative;
+  says(!found || (name.there && name.same_object) || name.directory_dirty,
+       "old-name-not-owed");
+  says(!absent || !name.there || name.directory_dirty, "old-absence-not-owed");
+  says(name.directory_row || (!found && !absent), "name-without-a-directory");
+}
+
+// And of the database as the next request reads it.
+inline void EachClause(const ObjectState &object, ClauseSink says) {
+  EachClauseOnDisk(object, says);
+  bool row = object.row;
+  bool known = object.known;
+  says(!object.in_flight || object.dirty, "changes-and-not-dirty");
+  says(!object.about_to_change || !known, "known-while-it-changes");
+  says(!known || object.current, "attributes-old");
+  says(!known || object.links != 0, "known-though-removed");
+  says(!known || !object.unseen || object.unrecorded,
+       "known-though-stored-to-unseen");
+  says(!row || object.is_dir || object.row_links >= object.links,
+       "links-too-few");
+  says(!row || !object.open || object.held || object.unrecorded || object.dirty,
+       "open-without-a-hold");
+  says(!row || !object.written || object.held_written,
+       "written-without-its-hold");
+  // (Not shown of dcfs in one case: a removed object that has its row back, and
+  // for which the record of its last FORGET fails: DirCacheFS::RecordNamedRow.)
+  says(!object.held || object.unseen, "hold-of-nothing");
+}
+inline void EachClause(const NameState &name, ClauseSink says) {
+  EachClauseOnDisk(name, says);
+  bool found = name.says == LookupResult::Kind::kFound;
+  bool absent = name.says == LookupResult::Kind::kNegative;
+  says(!found || (name.there && name.same_object), "cached-name-is-gone");
+  says(!absent || !name.there, "cached-absent-exists");
+  says(!name.about_to_change || (!found && !absent),
+       "name-known-while-it-changes");
+}
+
+}  // namespace dcfs
+
+#endif  // TOOLS_PARSER_PROOF_CACHE_INVARIANT_H_
