@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // A fault for the crash sweep's self-check (CrashSitesTest in
-// dcfs/dir_cache_fs_test.cc): phase 1 no longer marks a row's attributes
+// dcfs/dir_cache_fs_sweep_test.cc): phase 1 no longer marks a row's attributes
 // unknown. The statements that do (kSqlInvalidateAttr, kSqlInvalidateRemoved
 // and kSqlInvalidateLinked in dcfs/sql_statements.h) are replaced by an update
 // of the same row that leaves its mark, so that sqlite3_changes() still says

@@ -493,4 +493,37 @@ void LifetimeSteps::LifetimeChanged(Context &, Ino, LifetimeStep step,
   steps.emplace_back(step, arg);
 }
 
+void RetryCounter::NameResolved(Context & /*ctx*/, Ino /*parent*/,
+                                std::string_view name, bool /*present*/) {
+  resolved.emplace_back(name);
+}
+
+void MutateWhilePopulating::PopulateStarted(Context &ctx, Ino dir) {
+  if (!every_time_ && std::exchange(done_, true)) return;
+  absl::StatusOr<Mutation> mutation = BeginAttrChange(ctx, dir);
+  ASSERT_THAT(mutation, IsOk());
+  mutation->End();
+}
+
+void MutateAfterTheProbe::ResolveProbed(Context &ctx, Ino parent,
+                                        std::string_view /*name*/,
+                                        const NameProbe & /*probe*/) {
+  absl::StatusOr<Mutation> mutation = BeginAttrChange(ctx, parent);
+  ASSERT_THAT(mutation, IsOk());
+  mutation->End();
+}
+
+void DestroyCounter::CheckDestroying(Context & /*ctx*/,
+                                     const Bookkeeping & /*book*/) {
+  ++destroying;
+}
+
+bool SweepInterrupts::Interrupted() { return pending; }
+
+bool BackingHas(const std::string &path) {
+  return BackingFstatat(DirFd::Cwd(), path, AT_SYMLINK_NOFOLLOW).ok();
+}
+
+std::string LongName(int i) { return absl::StrCat(std::string(40, 'n'), i); }
+
 }  // namespace dcfs
