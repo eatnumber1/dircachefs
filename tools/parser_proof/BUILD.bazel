@@ -12650,6 +12650,13 @@ call_proof(
             "  if (row == HoldRow::kNotWritten) return;\n",
         ),
         (
+            "failed_ones_row_left",
+            "hold-row-of-nothing",
+            "    holds_.Hold(id);\n" +
+            "    LOG(WARNING) << \"could not end the hold of inode",
+            "    LOG(WARNING) << \"could not end the hold of inode",
+        ),
+        (
             "another_handle",
             "no-handle",
             "\n" +
