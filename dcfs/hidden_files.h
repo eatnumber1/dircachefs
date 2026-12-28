@@ -45,11 +45,11 @@ struct NameInDirectory {
 
 class HiddenFiles {
  public:
-  // Those of a start on `boot_id`: the notes are in `notes`, the database
-  // beside the cache's (HiddenNameNotesFor), with the key of `new_key` if they
-  // are new. `mountstats` is OpenMountStats's, of SOURCE.
+  // Those of a start on `boot_id`: the notes are in `db`, the cache's
+  // database, with the key of `new_key` if they have none (HiddenNameNotes::
+  // Open). `mountstats` is OpenMountStats's, of SOURCE.
   static absl::StatusOr<HiddenFiles> Open(
-      sqlite3::Connection notes, std::string_view boot_id,
+      sqlite3::Connection &db, std::string_view boot_id,
       FileDescriptor mountstats,
       absl::FunctionRef<absl::StatusOr<HiddenNameKey>()> new_key);
 
@@ -57,7 +57,7 @@ class HiddenFiles {
   // `silly_renames`.
   HiddenFiles(HiddenNameNotes notes, std::string_view boot_id,
               SillyRenames silly_renames)
-      : notes_(std::move(notes)),
+      : notes_(notes),
         boot_id_(boot_id),
         silly_renames_(std::move(silly_renames)) {}
 
@@ -66,7 +66,7 @@ class HiddenFiles {
 
   // A start's, before the cache takes this run for its last
   // (HiddenNameNotes::BeginRun).
-  absl::Status BeginRun(std::optional<std::string> cache_boot_id);
+  absl::Status BeginRun();
   const HiddenNameNotes::Before &before() const { return before_; }
 
   // The run's FUSE connection, once it is mounted: before that no program has a
@@ -77,8 +77,6 @@ class HiddenFiles {
   // name is made in it.
   absl::Status Note(const FileHandle &directory,
                     sqlite3::Durability durability);
-
-  absl::Status StorageFailure() const { return notes_.StorageFailure(); }
 
   // Those noted, by every run.
   absl::StatusOr<std::vector<NotedDirectory>> Directories() {

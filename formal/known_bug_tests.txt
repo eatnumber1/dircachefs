@@ -464,6 +464,7 @@ writeback_written_between_lazytime | //dcfs:dir_cache_fs_sync_test Ext4SyncPoint
 late_requests_change_recorded | //dcfs:dir_cache_fs_nfs_test LateRequestTest.NorIsWhatThisRunChangesThereRecorded
 late_requests_found_recorded | //dcfs:dir_cache_fs_nfs_test LateRequestTest.SoAreTheAttributesOfAFileFoundThere
 late_requests_kernel_keeps | //dcfs:dir_cache_fs_nfs_test LateRequestTest.WhatItMayChangeIsAskedOfTheServerEachTime
+late_requests_marks_dropped | //dcfs:migrate_test NfsProofTest.AColdCacheNotesWhatTheLastRunWasChanging
 late_requests_moved_recorded | //dcfs:dir_cache_fs_nfs_test LateRequestTest.SoAreThoseOfWhatThisRunPutsThere
 late_requests_not_noted | //dcfs:dir_cache_fs_nfs_test LateRequestTest.WhatItMayChangeIsAskedOfTheServerEachTime | //test/qemu:nfs_late_request_test NfsLateRequestTest.TheNextRunSeesARenameThatTheServerDoesLater
 late_requests_notes_in_cache | //dcfs:dir_cache_fs_nfs_test LateRequestTest.ACacheThatHasNoRowOfItAsksToo

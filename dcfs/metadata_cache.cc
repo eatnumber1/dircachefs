@@ -1945,9 +1945,9 @@ absl::Status NoteLateObjects(Context &ctx, HiddenFiles &hidden_files,
 absl::Status NoteNamedInLateDirectory(Context &ctx, InodeId dir, InodeId id) {
   if (!ctx.hidden_files.has_value()) return absl::OkStatus();
   HiddenFiles &hidden_files = *ctx.hidden_files;
-  if (!hidden_files.MayGetLateName(dir) || hidden_files.IsLate(id)) {
-    return absl::OkStatus();
-  }
+  if (!hidden_files.MayGetLateName(dir)) return absl::OkStatus();
+  // Also if it is late already: the note may have gone with a transaction that
+  // failed.
   ASSIGN_OR_RETURN(AttrAndHandle row, GetAttrAndHandle(ctx, id));
   LateObject late[] = {{.object = row.handle, .ino = row.attr.backing_ino}};
   RETURN_IF_ERROR(hidden_files.AddLate(late));

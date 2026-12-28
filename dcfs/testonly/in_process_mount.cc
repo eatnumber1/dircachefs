@@ -5,7 +5,6 @@
 #include <linux/stat.h>
 #include <sys/mount.h>  // IWYU pragma: keep (MNT_* macros)
 
-#include <cerrno>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -21,7 +20,6 @@
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
-#include "absl/strings/str_cat.h"
 #include "absl/time/time.h"
 #include "bedrock/backing_syscalls.h"
 #include "bedrock/fd.h"
@@ -39,7 +37,6 @@
 #include "dcfs/fuse_dispatch.h"
 #include "dcfs/held_mounts.h"
 #include "dcfs/hidden_files.h"
-#include "dcfs/hidden_name_notes.h"
 #include "dcfs/hidden_names.h"
 #include "dcfs/migrate.h"
 #include "dcfs/mount_fds.h"
@@ -89,28 +86,8 @@ class ProgressObserver final : public ProtocolEvents {
   BetweenJobs &jobs_;
 };
 
-absl::StatusOr<bool> IsMissing(const std::string &path) {
-  absl::Status found = BackingFstatat(DirFd::kCwd, path).status();
-  if (StatusToErrno(found) == ENOENT) return true;
-  RETURN_IF_ERROR(found);
-  return false;
-}
-
 // Every run of a test has the same hidden names.
 absl::StatusOr<HiddenNameKey> NewKey() { return HiddenNameKey(); }
-
-// Has the new notes `path` say that a run on an earlier boot was there. Else
-// dcfs cannot tell that no run on this boot left names that the cache knows
-// nothing of, and asks the server about each file with several names every time
-// (HiddenNameNotes::Before::cache_missed_removals).
-absl::Status NoteAnEarlierBoot(const std::string &path) {
-  ASSIGN_OR_RETURN(sqlite3::Connection db,
-                   sqlite3::ConnectionFactory{.path = path}.Open());
-  ASSIGN_OR_RETURN(HiddenNameNotes notes,
-                   HiddenNameNotes::Open(std::move(db), NewKey));
-  RETURN_IF_ERROR(notes.BeginRun("an earlier boot", std::nullopt).status());
-  return notes.Close();
-}
 
 // Serves the mount until its device is gone; calls `mounted` once it is there,
 // and tells `progress` what it serves.
@@ -142,15 +119,16 @@ absl::Status Serve(SourceClones clones, FileDescriptor mount_stats,
   constexpr std::string_view kBootId = "boot";
   // For NFS alone, whose server forgets a file with its last name.
   if (identity.source.kind == SourceIdentity::Kind::kNfs) {
-    // Beside the cache's, as the daemon's.
-    std::string path = absl::StrCat(directory, HiddenNameNotesFor(name));
-    ASSIGN_OR_RETURN(bool is_new, IsMissing(path));
-    if (is_new) RETURN_IF_ERROR(NoteAnEarlierBoot(path));
-    ASSIGN_OR_RETURN(sqlite3::Connection notes,
-                     sqlite3::ConnectionFactory{.path = path}.Open());
-    ASSIGN_OR_RETURN(ctx.hidden_files,
-                     HiddenFiles::Open(std::move(notes), kBootId,
-                                       std::move(mount_stats), NewKey));
+    // A new cache cannot tell that no run on this boot left names that it knows
+    // nothing of, and asks the server about each file with several names every
+    // time (HiddenNameNotes::Before::cache_missed_removals).
+    ASSIGN_OR_RETURN(std::optional<std::string> last_boot, GetBootId(db));
+    if (!last_boot.has_value()) {
+      RETURN_IF_ERROR(SetBootId(db, "an earlier boot"));
+    }
+    ASSIGN_OR_RETURN(
+        ctx.hidden_files,
+        HiddenFiles::Open(db, kBootId, std::move(mount_stats), NewKey));
   }
   ASSIGN_OR_RETURN(FileDescriptor fusectl, MountFusectl());
   ASSIGN_OR_RETURN(std::vector<DeadConnection> dead_connections,

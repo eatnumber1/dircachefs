@@ -460,8 +460,13 @@ TEST_F(MigrateMarkTest, TheMarkIsMadeBeforeTheVersionSaysThatThereIsOne) {
   constexpr int kLastWithout = kFirstWithMark - 1;
   constexpr mode_t kDirectoryMode = 0700;
   ASSERT_THAT(Migrate(db_, TestRoot()), IsOk());
-  ASSERT_THAT(db_.Exec(absl::StrCat("UPDATE cache_state SET schema_version = ",
-                                    kLastWithout)),
+  // Without what the later steps add.
+  ASSERT_THAT(db_.ExecScript(absl::StrCat(
+                  "DROP TABLE noted_directories; DROP TABLE taken_name; "
+                  "DROP TABLE late_objects; DROP TABLE hidden_name_key; "
+                  "ALTER TABLE cache_state DROP COLUMN missed_boot_id; "
+                  "UPDATE cache_state SET schema_version = ",
+                  kLastWithout)),
               IsOk());
   // A directory in the mark's place: it cannot be made.
   std::string in_its_place = absl::StrCat(dir_, "/db", CacheMark::kSuffix);
@@ -1107,6 +1112,44 @@ TEST_F(NfsProofTest, ACacheWithNothingToCompareStartsCold) {
     EXPECT_THAT(CountRows(db_, "inodes"), IsOkAndHolds(1)) << "cold";
     EXPECT_THAT(GetSyncOwed(db_), IsOkAndHolds(true));
   }
+}
+
+// What a start has to know of removed files is nowhere else, so a cold cache
+// keeps the tables of it, and no other row.
+TEST_F(NfsProofTest, AColdCacheKeepsTheNotesOfHiddenNames) {
+  Sql("UPDATE inodes SET attrs_valid = 0;"
+      "INSERT INTO held_mounts VALUES (1);"
+      "INSERT INTO hidden_name_key VALUES (1, x'07');"
+      "INSERT INTO noted_directories VALUES (1, 1, x'02', 'boot', 1);"
+      "INSERT INTO taken_name VALUES (1, 1, x'02', x'03', x'04');"
+      "INSERT INTO late_objects VALUES (1, x'02', 1, 1, 'boot')");
+  ASSERT_THAT(Migrate(db_, Elsewhere()), IsOk());
+  EXPECT_THAT(CountRows(db_, "held_mounts"), IsOkAndHolds(0)) << "cold";
+  for (std::string_view table : kTablesOfNotes) {
+    EXPECT_THAT(CountRows(db_, table), IsOkAndHolds(1)) << table;
+  }
+}
+
+// Nor does it lose what a killed run was changing, which the server may do yet:
+// a change of the root, which is unknown for it, and of no other.
+TEST_F(NfsProofTest, AColdCacheNotesWhatTheLastRunWasChanging) {
+  for (bool killed : {false, true}) {
+    AddRows(1);
+    Sql(
+        absl::StrCat("UPDATE inodes SET attrs_valid = 0 WHERE id = 1;"
+                     "INSERT INTO dirty (inode, reason, seq) "
+                     "SELECT id, 'mutation', 1 FROM inodes;"
+                     "UPDATE cache_state SET boot_id = 'boot', "
+                     "clean_shutdown = ",
+                     killed ? 0 : 1));
+    ASSERT_THAT(Migrate(db_, Elsewhere()), IsOk());
+    ASSERT_THAT(CountRows(db_, "inodes"), IsOkAndHolds(1)) << "cold";
+    EXPECT_THAT(CountRows(db_, "late_objects"), IsOkAndHolds(killed ? 1 : 0));
+  }
+  EXPECT_THAT(CountRows(db_,
+                        "late_objects WHERE changed = 1 "
+                        "AND boot_id = 'boot'"),
+              IsOkAndHolds(1));
 }
 
 // The start's look forgets the connections that are gone, and is an error if

@@ -93,6 +93,7 @@ using ::absl_testing::StatusIs;
 using ::testing::Contains;
 using ::testing::ElementsAre;
 using ::testing::ElementsAreArray;
+using ::testing::Field;
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
 using ::testing::Not;
@@ -160,9 +161,12 @@ class LeftHiddenNamesTest : public DirCacheFSTest {
   // The start of a run on `boot_id` that knows only what the notes say, with a
   // cache whose last run was on `cache_boot_id`.
   absl::Status Find(std::string_view boot_id,
-                    std::optional<std::string> cache_boot_id = "boot") {
+                    std::optional<std::string_view> cache_boot_id = "boot") {
+    ASSIGN_OR_RETURN(sqlite3::Statement * last, db_.Prepared(kSqlSetBootId));
+    RETURN_IF_ERROR(last->Bind(1, cache_boot_id));
+    RETURN_IF_ERROR(last->ExecuteOnce());
     HideRemovedFiles(boot_id);
-    RETURN_IF_ERROR(hidden_->BeginRun(std::move(cache_boot_id)));
+    RETURN_IF_ERROR(hidden_->BeginRun());
     return FindNamesOfEarlierRuns(ctx_, *hidden_, boot_id);
   }
 
@@ -315,13 +319,12 @@ TEST_F(LeftHiddenNamesTest, AStartFindsThem) {
 // is this one.
 TEST_F(LeftHiddenNamesTest, AStartSeesThatItsCacheMissedARun) {
   LeaveNames();
-  ASSERT_THAT(StopAndStart("boot"), IsOk());
-  HideRemovedFiles("later boot");
-  ASSERT_THAT(hidden_->BeginRun("boot"), IsOk());
-  ASSERT_NO_FATAL_FAILURE(Start(/*after_startup=*/true));
-  ASSERT_THAT(StopAndStart("later boot"), IsOk());
-  EXPECT_TRUE(hidden_->before().cache_missed_removals);
-  ASSERT_NO_FATAL_FAILURE(Start(/*after_startup=*/true));
+  ASSERT_THAT(db_.Exec("UPDATE cache_state SET boot_id = NULL"), IsOk());
+  for (bool missed : {true, true, false}) {
+    ASSERT_THAT(StopAndStart(missed ? "boot" : "later boot"), IsOk());
+    EXPECT_EQ(hidden_->before().cache_missed_removals, missed);
+    ASSERT_NO_FATAL_FAILURE(Start(/*after_startup=*/true));
+  }
 }
 
 // The NFS client's own name for a removed file, which it removes when it will:
@@ -347,8 +350,6 @@ TEST_F(LeftHiddenNamesTest, AStartListsForNamesOfTheClient) {
   ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("gone"), AT_REMOVEDIR),
               IsOk());
 
-  HideRemovedFiles();
-  ASSERT_THAT(hidden_->BeginRun("boot"), IsOk());
   ASSERT_THAT(Find("later boot"), IsOk());
   EXPECT_FALSE(hidden_->MayHaveClientsName(e));
 
@@ -382,7 +383,6 @@ TEST_F(LeftHiddenNamesTest, ACacheThatMissedRemovalsListsBeforeItRecords) {
   }
   WriteFile(Path("e/.nfs02"));
   Start();
-  ASSERT_THAT(Find("boot"), IsOk());
   ASSERT_THAT(Find("boot", std::nullopt), IsOk());
   ASSERT_TRUE(hidden_->before().cache_missed_removals);
 
@@ -427,7 +427,7 @@ class LateRequestTest : public LeftHiddenNamesTest {
     Start();
     ASSERT_THAT(SetBootId(db_, "boot"), IsOk());
     HideRemovedFiles();
-    ASSERT_THAT(hidden_->BeginRun("boot"), IsOk());
+    ASSERT_THAT(hidden_->BeginRun(), IsOk());
     ASSERT_OK_AND_ASSIGN(d_, Id("d"));
     ASSERT_THAT(List(d_, /*plus=*/true), IsOk());
   }
@@ -790,9 +790,6 @@ TEST_F(LateRequestTest, WhatCannotBeNotedIsNotPutThere) {
   TopLevel("moved");
   TopLevel("exchanged");
   EXPECT_THAT(NoteNamedInLateDirectory(ctx_, d_, kNoRow), Not(IsOk()));
-  ASSERT_OK_AND_ASSIGN(
-      sqlite3::Connection notes,
-      sqlite3::ConnectionFactory{.path = NamesDbPath()}.Open());
   auto change_names = [&] {
     return std::array{
         Link(linked, d_, "link").error,
@@ -800,11 +797,29 @@ TEST_F(LateRequestTest, WhatCannotBeNotedIsNotPutThere) {
         Rename2(d_, "other", kRootInode, "exchanged", RENAME_EXCHANGE).error,
     };
   };
-  ASSERT_THAT(notes.Exec("ALTER TABLE late RENAME TO away"), IsOk());
+  ASSERT_THAT(db_.Exec("ALTER TABLE late_objects RENAME TO away"), IsOk());
   EXPECT_THAT(change_names(), testing::Each(testing::Ne(0)));
   EXPECT_EQ(Mkdir(d_, "made").first.error, -EEXIST);
-  ASSERT_THAT(notes.Exec("ALTER TABLE away RENAME TO late"), IsOk());
+  ASSERT_THAT(db_.Exec("ALTER TABLE away RENAME TO late_objects"), IsOk());
   EXPECT_THAT(change_names(), testing::Each(0));
+}
+
+// The note goes with the transaction that records the object, if that fails (on
+// a full disk, say), and is made again with the next.
+TEST_F(LateRequestTest, WhatIsRecordedLaterIsNotedThen) {
+  KillInTheRename();
+  ASSERT_THAT(db_.Exec("CREATE TEMP TRIGGER refuse BEFORE INSERT ON "
+                       "directories BEGIN SELECT RAISE(FAIL, 'refused'); END"),
+              IsOk());
+  ASSERT_NE(Mkdir(d_, "made").first.error, 0);
+  ASSERT_THAT(db_.Exec("DROP TRIGGER refuse"), IsOk());
+  ASSERT_OK_AND_ASSIGN(InodeId made, Id("made", d_));
+  ASSERT_OK_AND_ASSIGN(AttrAndHandle row, GetAttrAndHandle(ctx_, made));
+  ASSERT_OK_AND_ASSIGN(HiddenNameNotes notes, HiddenNameNotes::Open(db_, [] {
+                         return HiddenNameKey();
+                       }));
+  EXPECT_THAT(notes.Late(),
+              IsOkAndHolds(Contains(Field(&LateObject::object, row.handle))));
 }
 
 // A directory that is gone takes its note with it.

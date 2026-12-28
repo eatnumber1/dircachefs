@@ -134,17 +134,21 @@ absl::Status CreateSchema(sqlite3::Connection &db, const RootIdentity &root) {
   return dir_stmt->ExecuteOnce();
 }
 
-// Drops every table of `db`, and with them their indexes and triggers: an
-// older schema's, so that CreateSchema can start afresh in the same
-// transaction. Their rows reference one another (foreign keys, some in a
-// cycle), so the checks wait for the commit (defer_foreign_keys), by which
-// no table, and so no row, is left to violate one.
+// Drops every table of `db` but kTablesOfNotes, which refer to no other, and
+// with them their indexes and triggers: an older schema's, so that CreateSchema
+// can start afresh in the same transaction. Their rows reference one another
+// (foreign keys, some in a cycle), so the checks wait for the commit
+// (defer_foreign_keys), by which no table, and so no row, is left to violate
+// one.
 absl::Status DropAllTables(sqlite3::Connection &db) {
   RETURN_IF_ERROR(db.ExecScript("PRAGMA defer_foreign_keys = ON"));
   std::vector<std::string> tables;
   ASSIGN_OR_RETURN(sqlite3::Statement * stmt, db.Prepared(kSqlListTables));
   RETURN_IF_ERROR(stmt->ForEachRow([&](sqlite3::Statement &row) {
-    tables.push_back(row.Column<std::string>(0));
+    std::string table = row.Column<std::string>(0);
+    if (!absl::c_linear_search(kTablesOfNotes, table)) {
+      tables.push_back(std::move(table));
+    }
     return absl::OkStatus();
   }));
   // cache_state last: dropping `subvolumes` (or `dentries`, whose triggers
@@ -660,6 +664,11 @@ absl::Status Migrate(sqlite3::Connection &db, const RootIdentity &root,
     if (exists) {
       LOG(WARNING) << "the cache database " << why_cold
                    << ": starting a cold cache in its place";
+      // The NFS server may still make the change that a killed run was waiting
+      // for (HiddenFiles::IsLate), and the rows that say which it was go now.
+      if (version >= kFirstWithNotes) {
+        RETURN_IF_ERROR(db.Exec(kSqlNoteLastRunsChanges));
+      }
       RETURN_IF_ERROR(DropAllTables(db));
     }
     return CreateSchema(db, root);

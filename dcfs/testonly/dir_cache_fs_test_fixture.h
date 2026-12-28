@@ -1385,19 +1385,16 @@ class DirCacheFSTest : public ::testing::Test {
   void HideRemovedFilesIn(Context &ctx, std::string_view boot_id) {
     ctx.filesystem.removal_renames_held_files = true;
     ASSERT_OK_AND_ASSIGN(
-        sqlite3::Connection db,
-        sqlite3::ConnectionFactory{.path = NamesDbPath()}.Open());
-    ASSERT_OK_AND_ASSIGN(
         HiddenNameNotes notes,
-        HiddenNameNotes::Open(
-            std::move(db),
-            []() -> absl::StatusOr<HiddenNameKey> { return HiddenNameKey(); }));
+        HiddenNameNotes::Open(ctx.db, []() -> absl::StatusOr<HiddenNameKey> {
+          return HiddenNameKey();
+        }));
     ClientMade(0);
     ASSERT_OK_AND_ASSIGN(FileDescriptor stats,
                          syscalls::open(MountStatsPath(), O_RDONLY));
     ASSERT_OK_AND_ASSIGN(SillyRenames renames,
                          SillyRenames::Make(std::move(stats)));
-    ctx.hidden_files.emplace(std::move(notes), boot_id, std::move(renames));
+    ctx.hidden_files.emplace(notes, boot_id, std::move(renames));
   }
   // A new daemon on `boot_id`, as main.cc starts it, after a stop that was not
   // clean, over a source whose removed files are hidden.
@@ -1428,7 +1425,6 @@ class DirCacheFSTest : public ::testing::Test {
     EXPECT_THAT(st, ::absl_testing::IsOk());
     return st.ok() ? st->st_ino : 0;
   }
-  std::string NamesDbPath() const { return absl::StrCat(DbPath(), ".names"); }
   std::string MountStatsPath() const {
     return absl::StrCat(DbPath(), ".mountstats");
   }

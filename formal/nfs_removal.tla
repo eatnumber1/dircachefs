@@ -57,7 +57,7 @@
 (*     that is replaced, or has opened it by that since the last FORGET    *)
 (*     and it has another name, the name is renamed to a hidden one        *)
 (*     first, or else the client could rename it to one of its own. The    *)
-(*     name is missing for a moment then, as on NFS. The key's file says   *)
+(*     name is missing for a moment then, as on NFS. The notes say so      *)
 (*     before, and synced, that it is to come back (`intent`), and is      *)
 (*     synced again once it says so no more, before the reply. After an    *)
 (*     error of the rename over it dcfs asks the server for the name. If   *)
@@ -77,7 +77,7 @@
 (*     holds no space by the hidden one, whose removal would only move     *)
 (*     D's times: that waits for D's next change, or for the other name    *)
 (*     to go. Before it makes a hidden name, dcfs writes the directory     *)
-(*     into the key's file (`noted`, rule 13), with the number of its      *)
+(*     into the notes (`noted`, rule 13), with the number of its           *)
 (*     FUSE connection. It syncs that (`synced`) if the file has another   *)
 (*     link, whose count a power loss would leave wrong. If the note       *)
 (*     cannot be written and the file has another link, the removal is     *)
@@ -153,18 +153,18 @@
 (*     this run's, marks D, and doubts what is recorded of the file. dcfs  *)
 (*     asks the server for D before it lists it, as the client may have    *)
 (*     names from before another mount changed them.                       *)
-(* 13. The key is a file beside the cache, whose bytes for the key are     *)
-(*     never rewritten. If it is lost, what was left over is a file like   *)
-(*     any other from then on ("left"). The file also has the boot of the  *)
-(*     last run (`ran`), written before a hidden name can be made, and the *)
-(*     directories of rule 5, those of earlier boots too (`before`), until *)
-(*     a listing has found no hidden name there. A cache made while the    *)
-(*     key's file has this boot, or without that file, doubts till the next*)
-(*     boot (`db.doubts`): a program of a dead mount may keep a file by a  *)
-(*     name of the client's. It records D's times only once D was listed   *)
-(*     (`db.listed`), and nothing of a file with other links than the one  *)
-(*     name it knows. An old cache has the boot of its last run in itself  *)
-(*     (`begun`).                                                          *)
+(* 13. The key is in the cache database, and never rewritten. So are       *)
+(*     the notes: the directories of rule 5, those of earlier boots too    *)
+(*     (`before`), until a listing has found no hidden name there, and     *)
+(*     the name of rule 4 (`intent`). A start that makes an empty cache    *)
+(*     by itself leaves them. If the cache is deleted they go with it:     *)
+(*     what was left over is a file like any other from then on            *)
+(*     ("left"). An empty cache doubts till the next boot                  *)
+(*     (`db.doubts`): a program of a dead mount may keep a file by a       *)
+(*     name of the client's. It records D's times only once D was          *)
+(*     listed (`db.listed`), and nothing of a file with other links        *)
+(*     than the one name it knows. An old cache has the boot of its        *)
+(*     last run in itself (`begun`).                                       *)
 (* 14. An rmdir that finds hidden names, and nothing else in D, removes    *)
 (*     those that rule 5 lets go, the ones that wait too. If the client    *)
 (*     has made none of its own of them, it renames the others to D's      *)
@@ -199,7 +199,7 @@
 (* a clock.                                                                *)
 (*                                                                         *)
 (* What dcfs rests on, and cannot check: one dcfs at a time has the        *)
-(* directory, with this key; it alone writes the key's file; a kill of     *)
+(* directory, with this key; it alone writes the cache database; a kill of *)
 (* dcfs leaves the page cache, so a note needs a sync for a power loss     *)
 (* only; no other client changes the export.                               *)
 (*                                                                         *)
@@ -230,7 +230,7 @@ CONSTANTS
     SetsTimes,     \* programs set D's times
     MaxDowns,      \* bound on crashes and power losses
     CacheDeleted,  \* a stop may be followed by a start with an empty cache
-    KeyLost,       \* or by one without the key
+    KeyLost,       \* and without the key and the notes
     Copies,        \* a name left behind may be replaced by a copy of the
                    \* file, through another mount, while dcfs is down
     PathUsers,     \* programs may hold file 1 by an O_PATH descriptor on
@@ -289,9 +289,9 @@ BugNotSynced == "not_synced" \in Bugs
 BugOldNotes == "old_notes" \in Bugs
 \* Rule 4: a file that dcfs has open is replaced like any other.
 BugNotHidden == "not_hidden" \in Bugs
-\* Rule 4: the key's file does not say what is being replaced.
+\* Rule 4: the notes do not say what is being replaced.
 BugNoIntent == "no_intent" \in Bugs
-\* Rule 4: that the key's file says so no more is not synced.
+\* Rule 4: that the notes say so no more is not synced.
 BugIntentNotSynced == "intent_not_synced" \in Bugs
 \* Rule 4: dcfs gives up a name that did not come back.
 BugRestoreDropped == "restore_dropped" \in Bugs
@@ -428,7 +428,7 @@ Served == {"a", "b", "c"}
 Names == Served \cup {"hidden", "client", "nfs", "left", "copy", "reused",
                        "none"}
 \* D, the directory of "c" if that is apart, D's parent, and a D that is gone
-\* and of which the key's file still has a note.
+\* and of which there is still a note.
 Dirs == {"D", "E", "P", "X"}
 DirOf(e) == IF SecondApart /\ e = Second THEN "E" ELSE "D"
 Unknown == {<<0, "unknown">>}   \* db.list: the listing is not known
@@ -485,11 +485,10 @@ VARIABLES
               \* cache has it
     earlier,  \* and one before this one had not, as the start saw (kept
               \* while there are `unsearched`; `db.doubts` implies it)
-    ran,      \* a run began on this boot, as the key's file has it
-    noted,    \* the directories that the key's file has of this boot: rule 5
+    noted,    \* the directories noted on this boot: rule 5
     synced,   \* those of them that a power loss leaves there
     before,   \* and those that it has of earlier boots
-    intent,   \* "yes": the key's file says that "b" was renamed away, for "a"
+    intent,   \* "yes": the notes say that "b" was renamed away, for "a"
               \* to come there: rule 4; "cleared": it says so no more, but
               \* would after a power loss (only by BugIntentNotSynced)
     db,       \* the cache database as of its last commit
@@ -528,7 +527,7 @@ VARIABLES
     blind     \* a crash inside a replacement left a hidden name whose
               \* directory dcfs could not note, and the cache was deleted
 
-marks == <<begun, earlier, ran, noted, synced, before, intent>>
+marks == <<begun, earlier, noted, synced, before, intent>>
 serverVars == <<name, late, reading, dir, moved, handle, asked, old>>
 holderVars == <<ust, uat, by, known, used, ending, serving, held,
                 connected>>
@@ -573,7 +572,7 @@ TypeOK ==
     /\ dir \in {"there", "parent", "gone"}
     /\ moved \subseteq Entries /\ raised \subseteq Entries
     /\ handle \in {"home", "moved", "stale"}
-    /\ {asked, old, known, ending, begun, earlier, ran} \subseteq BOOLEAN
+    /\ {asked, old, known, ending, begun, earlier} \subseteq BOOLEAN
     /\ {noted, synced, before} \subseteq SUBSET Dirs /\ synced \subseteq noted
     /\ intent \in {"no", "yes", "cleared"}
     /\ ust \in [Users -> {"none", "dead"} \cup Live]
@@ -628,7 +627,7 @@ Init ==
     /\ kdir = "none" /\ kfile = "none"
     /\ pc = "idle" /\ cur = Target
     /\ mine = {} /\ prior = {} /\ waits = {} /\ suspect = {} /\ unsearched = {}
-    /\ begun = TRUE /\ earlier = FALSE /\ ran = TRUE
+    /\ begun = TRUE /\ earlier = FALSE
     /\ noted = {} /\ synced = {} /\ before = {} /\ intent = "no"
     /\ db = [attr |-> "good", file |-> "good", count |-> Count1,
              list |-> Content(name), dirty |-> FALSE, listed |-> TRUE,
@@ -753,7 +752,7 @@ Free(e) ==
 (* name. (It holds no space then.)                                         *)
 Lingers(e) == e \in waits \/ (File(e) = 1 /\ Served1 /\ ~BugNoWait)
 Reapable == {e \in mine : Free(e) /\ ~Lingers(e)}
-(* What the key's file still has to have, with the hidden names `m` known  *)
+(* What the notes still have to have, with the hidden names `m` known  *)
 (* and the directories `dirs` not listed: rule 5.                          *)
 Notes(old1, m, dirs) ==
     {x \in old1 : \/ x \in dirs /\ ~BugNoteDropped
@@ -878,7 +877,7 @@ Link ==
     /\ Note(Where(Extra), TRUE)
     /\ pc' = "r_rename" /\ mtime' = Moves
     /\ UNCHANGED <<late, reading, dir, moved, handle, asked, old, holderVars,
-                   cur, waits, suspect, unsearched, begun, earlier, ran,
+                   cur, waits, suspect, unsearched, begun, earlier,
                    intent, downs, excused, off, set, lied, ghostVars>>
 Hide ==
     /\ pc = "u_rename"
@@ -887,7 +886,7 @@ Hide ==
     /\ Note(Where(cur), Linked(cur))
     /\ pc' = "record" /\ mtime' = IF InD(cur) THEN Moves ELSE mtime
     /\ UNCHANGED <<late, reading, dir, moved, handle, asked, old, holderVars,
-                   cur, waits, suspect, unsearched, begun, earlier, ran,
+                   cur, waits, suspect, unsearched, begun, earlier,
                    intent, downs, excused, off, set, lied, ghostVars>>
 (* Rule 4, for a file that is hidden first. If the note cannot be written  *)
 (* it is not.                                                              *)
@@ -900,12 +899,12 @@ HideTarget ==
     /\ UNCHANGED excused
     /\ pc' = "r_rename" /\ mtime' = Moves
     /\ UNCHANGED <<late, reading, dir, moved, handle, asked, old, holderVars,
-                   cur, waits, suspect, unsearched, begun, earlier, ran, downs,
+                   cur, waits, suspect, unsearched, begun, earlier, downs,
                    off, set, lied, ghostVars>>
 Cleared == IF BugIntentNotSynced /\ intent = "yes" THEN "cleared" ELSE "no"
 (* The rename of "a" was refused: "b" comes back, by a rename, looked at as *)
 (* in rule 3. If that is refused too, or dcfs cannot find out whether it   *)
-(* was done, the key's file goes on saying so; the count is doubted then.  *)
+(* was done, the notes go on saying so; the count is doubted then.  *)
 Restored == [name EXCEPT ![Target] = "b"]
 (* What dcfs has hidden, once "b" has told it whether its file is back.    *)
 Known == IF name[Target] = "hidden" THEN mine ELSE mine \ {Target}
@@ -920,7 +919,7 @@ PutBack ==
           /\ UNCHANGED <<mine, intent>>
     /\ prior' = prior \cap mine' /\ waits' = waits \cap mine'
     /\ UNCHANGED <<late, reading, dir, moved, handle, asked, old, holderVars,
-                   cur, suspect, unsearched, begun, earlier, ran, noted,
+                   cur, suspect, unsearched, begun, earlier, noted,
                    synced, before, runVars>>
 (* A call that the server did and said had failed is, by rule 3, the same  *)
 (* step as one that it said it did. Without the rule:                      *)
@@ -950,7 +949,7 @@ LookFails ==
              /\ mtime' = IF now = "hidden" /\ InD(e) THEN Moves ELSE mtime
     /\ pc' = "failed"
     /\ UNCHANGED <<late, reading, dir, moved, handle, asked, old, holderVars,
-                   cur, waits, suspect, unsearched, begun, earlier, ran,
+                   cur, waits, suspect, unsearched, begun, earlier,
                    intent, downs, excused, off, set, lied, ghostVars>>
 (* The plain calls' answer is the program's: "failed", though it is done.  *)
 Answers == {"record"} \cup IF Refusals # {} THEN {"failed"} ELSE {}
@@ -1110,7 +1109,7 @@ ReapWith(e, kept) ==
        /\ mtime' = IF InD(e) /\ pc # "record" THEN Moves ELSE mtime
        /\ UNCHANGED <<late, dir, moved, handle, asked, old, ust, uat, by,
                       known, used, ending, serving, connected, pc, cur,
-                      unsearched, begun, earlier, ran, intent, downs, excused,
+                      unsearched, begun, earlier, intent, downs, excused,
                       off, ghostVars>>
 
 (* Rule 7: what is left for dcfs to do before it tells of D's times. The   *)
@@ -1174,7 +1173,7 @@ Record ==
     /\ Renote(mine, unsearched) /\ intent' = Cleared /\ mtime' = Settled
     /\ UNCHANGED <<name, late, reading, dir, moved, handle, ust, uat, by,
                    known, used, serving, connected, mine, prior, waits,
-                   suspect, unsearched, begun, earlier, ran, downs, excused,
+                   suspect, unsearched, begun, earlier, downs, excused,
                    off, set, lied, ghostVars>>
 
 (* A call that failed: dcfs looks the name up (ReresolveAfterFailure). If  *)
@@ -1201,7 +1200,7 @@ RecordFailure ==
     /\ Renote(mine', unsearched)
     /\ off' = IF name[cur] \in Served THEN off \ {cur} ELSE off
     /\ UNCHANGED <<serverVars, ust, uat, by, known, used, serving, connected,
-                   suspect, unsearched, begun, earlier, ran, downs,
+                   suspect, unsearched, begun, earlier, downs,
                    excused, set, lied, ghostVars>>
 
 Return ==
@@ -1260,7 +1259,7 @@ RmdirMove(e) ==
     /\ disk' = AgedDb(disk, TRUE, File(e) = 1)
     /\ mtime' = Moves
     /\ UNCHANGED <<name, late, reading, dir, handle, asked, old, holderVars,
-                   cur, waits, suspect, unsearched, begun, earlier, ran,
+                   cur, waits, suspect, unsearched, begun, earlier,
                    before, intent, downs, excused, off, set, lied, misled,
                    plain, aged, blind>>
 (* D stands for its parent once D is gone. A cache with doubts that had     *)
@@ -1278,7 +1277,7 @@ RmdirRecord ==
     /\ before' = before \ {"X"}
     /\ Commit(db, TRUE)
     /\ UNCHANGED <<serverVars, holderVars, kernelVars, cur, mine, prior,
-                   waits, suspect, unsearched, begun, earlier, ran, intent,
+                   waits, suspect, unsearched, begun, earlier, intent,
                    runVars>>
 (* A start asks for the names in it: ESTALE, rule 5.                       *)
 ListGone ==
@@ -1287,7 +1286,7 @@ ListGone ==
     /\ earlier' = (earlier /\ unsearched' # {})
     /\ Renote(mine, unsearched')
     /\ UNCHANGED <<serverVars, holderVars, kernelVars, pc, cur, mine, prior,
-                   waits, suspect, begun, ran, intent, db, disk, runVars>>
+                   waits, suspect, begun, intent, db, disk, runVars>>
 OverFails ==
     /\ pc \in {"over", "over_moved"} /\ pc' = "idle"
     /\ UNCHANGED <<serverVars, holderVars, kernelVars, cur, mine, prior,
@@ -1330,7 +1329,7 @@ Rmdir ==
                               THEN "refused" ELSE "yes"
     /\ mtime' = IF HiddenInD \cup ClientsInD = {} THEN "own" ELSE mtime
     /\ UNCHANGED <<name, late, reading, handle, asked, old, holderVars, kfile,
-                   cur, mine, prior, waits, begun, earlier, ran, intent,
+                   cur, mine, prior, waits, begun, earlier, intent,
                    downs, excused, off, set, ghostVars>>
 
 (* A GETATTR of D: from the row; else read, and recorded.                  *)
@@ -1431,7 +1430,7 @@ List(x) ==
        /\ kdir' = "none" /\ kfile' = "none"
        /\ earlier' = (earlier /\ unsearched' # {})
        /\ Renote(mine', unsearched')
-       /\ UNCHANGED <<serverVars, holderVars, begun, ran, intent, pc, cur,
+       /\ UNCHANGED <<serverVars, holderVars, begun, intent, pc, cur,
                       runVars>>
 RemoveUnfit(e) ==
     /\ BugRemovesUnfit /\ Ready /\ Shows(name, e)
@@ -1579,11 +1578,11 @@ Crash ==
     /\ Stopped
     /\ DcfsEnds /\ connected' = (connected \/ MountStays)
     /\ mtime' = CutOff
-    /\ UNCHANGED <<begun, ran, noted, synced, before, intent, name, dir,
+    /\ UNCHANGED <<begun, noted, synced, before, intent, name, dir,
                    moved, handle, asked, old, db, disk, off, set, aged, raised,
                    blind>>
 (* A stop on purpose. The hidden names go, but for those that wait, or if a *)
-(* program of this mount lives on: a later run has them in the key's file. *)
+(* program of this mount lives on: a later run has them in the notes.     *)
 Stop ==
     /\ Ready /\ downs < MaxDowns
     /\ pc' = "stopping" /\ known' = FALSE /\ used' = {}
@@ -1603,7 +1602,7 @@ Stopping ==
     /\ Stopped
     /\ begun' = (suspect # {})
     /\ UNCHANGED <<name, late, reading, dir, moved, handle, asked, old, ust,
-                   uat, by, serving, held, ran, noted, synced, before, intent,
+                   uat, by, serving, held, noted, synced, before, intent,
                    db, disk, off, set, mtime, aged, raised, blind, connected>>
 
 (* What a start makes of a row that is dirty.                              *)
@@ -1643,13 +1642,17 @@ PowerLoss ==
     /\ late' = {} /\ reading' = {} /\ connected' = FALSE
     /\ asked' = FALSE /\ old' = FALSE
     /\ Become("client", "nfs")
-    /\ begun' = FALSE /\ ran' = FALSE
+    /\ begun' = FALSE
     /\ noted' = {} /\ synced' = {} 
     /\ intent' = IF intent = "no" THEN "no" ELSE "yes"
     /\ \E left \in {noted, synced} : before' = before \cup left
     /\ aged' = aged \cup {e \in Entries : name[e] = "hidden"}
     /\ raised' = raised
-    /\ blind' = (blind \/ Unnoted)
+    /\ blind' = \/ blind \/ Unnoted
+                \* A note that was not synced may go, of a name whose own
+                \* note was refused.
+                \/ /\ "note" \in Refusals
+                   /\ name[Extra] = "hidden" /\ Where(Extra) \notin before'
     /\ set' = IF set \in {"held", "dead"} THEN "set" ELSE set
     /\ mtime' = CutOff
     /\ db' = [disk EXCEPT !.doubts = FALSE] /\ disk' = db'
@@ -1664,33 +1667,33 @@ Start ==
     /\ pc = "down"
     /\ \E empty \in IF CacheDeleted THEN BOOLEAN ELSE {FALSE},
           lost \in IF KeyLost THEN BOOLEAN ELSE {FALSE} :
-         LET new(d) == Retired(Recovered(d), Nowhere)
-             seen == IF empty THEN (lost \/ ran) /\ ~BugNotDoubted
-                     ELSE begun
-             kept(notes) == IF lost THEN {} ELSE notes
-             made == [attr |-> "unknown", file |-> "unknown",
-                      count |-> Doubted, list |-> Unknown, dirty |-> FALSE,
-                      listed |-> FALSE, doubts |-> seen]
-         IN /\ IF lost THEN Become("hidden", "left")
-               ELSE UNCHANGED <<name, off>>
-            /\ IF empty THEN Commit(made, TRUE)
-               ELSE db' = new(db) /\ disk' = new(disk)
-            /\ noted' = kept(noted) /\ synced' = kept(synced)
-            /\ before' = kept(before)
-            /\ intent' = CASE lost -> "no"
-                           [] ~lost /\ intent = "yes" /\ (There
-                                 \/ name[Target] # "hidden") -> Cleared
-                           [] OTHER -> intent
-            /\ pc' = IF intent' = "yes" THEN "finish" ELSE "idle"
-            /\ unsearched' =
-                   (IF BugNotedOnce /\ ~empty THEN {}
-                    ELSE kept(noted) \cup IF BugOldNotes THEN {}
-                                          ELSE kept(before))
-                   \cup IF db.dirty /\ ~empty
-                        THEN {Where(e) : e \in Entries} \cup {"D"} ELSE {}
-            /\ earlier' = (seen /\ unsearched' # {})
-            /\ blind' = (blind \/ (empty /\ Unnoted))
-    /\ begun' = TRUE /\ ran' = TRUE
+         /\ lost => empty
+         /\ LET new(d) == Retired(Recovered(d), Nowhere)
+                seen == IF empty THEN ~BugNotDoubted ELSE begun
+                kept(notes) == IF lost THEN {} ELSE notes
+                made == [attr |-> "unknown", file |-> "unknown",
+                         count |-> Doubted, list |-> Unknown, dirty |-> FALSE,
+                         listed |-> FALSE, doubts |-> seen]
+            IN /\ IF lost THEN Become("hidden", "left")
+                  ELSE UNCHANGED <<name, off>>
+               /\ IF empty THEN Commit(made, TRUE)
+                  ELSE db' = new(db) /\ disk' = new(disk)
+               /\ noted' = kept(noted) /\ synced' = kept(synced)
+               /\ before' = kept(before)
+               /\ intent' = CASE lost -> "no"
+                              [] ~lost /\ intent = "yes" /\ (There
+                                    \/ name[Target] # "hidden") -> Cleared
+                              [] OTHER -> intent
+               /\ pc' = IF intent' = "yes" THEN "finish" ELSE "idle"
+               /\ unsearched' =
+                      (IF BugNotedOnce /\ ~empty THEN {}
+                       ELSE kept(noted) \cup IF BugOldNotes THEN {}
+                                             ELSE kept(before))
+                      \cup IF db.dirty /\ ~empty
+                           THEN {Where(e) : e \in Entries} \cup {"D"} ELSE {}
+               /\ earlier' = (seen /\ unsearched' # {})
+               /\ blind' = (blind \/ (empty /\ Unnoted))
+    /\ begun' = TRUE
     /\ UNCHANGED <<late, reading, dir, moved, handle, asked, old, holderVars,
                    kernelVars, cur, mine, prior, waits, suspect, downs,
                    excused, set, mtime, lied, misled, plain, aged, raised>>
@@ -1728,7 +1731,7 @@ Restore ==
     /\ prior' = prior \cap mine' /\ waits' = waits \cap mine'
     /\ Renote(mine', unsearched)
     /\ UNCHANGED <<late, reading, dir, moved, handle, asked, old, holderVars,
-                   cur, suspect, unsearched, begun, earlier, ran, downs,
+                   cur, suspect, unsearched, begun, earlier, downs,
                    excused, lied, ghostVars>>
 
 (* The database's write-back: any commit may reach the disk at any time,   *)
