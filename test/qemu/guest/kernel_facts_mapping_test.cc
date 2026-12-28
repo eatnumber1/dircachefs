@@ -64,7 +64,7 @@
 //    evm_inode_post_setattr), which MADV_REMOVE's removal is. The close of
 //    any passthrough open does the same: the gap dcfs/dir_cache_fs.cc
 //    names. The test kernels build neither (tinyconfig and
-//    test/qemu/need_kernel_config.txt), so nothing here exercises it.
+//    @bedrock//test/qemu:need_kernel_config.txt), so nothing here exercises it.
 
 // Each case maps a file through a passthrough mount of the test's own
 // (raw_fuse.h), ends the server and detaches the dead mount, does one thing

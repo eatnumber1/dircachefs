@@ -63,8 +63,8 @@ constexpr std::string_view kDaemon = "test/data/dcfs";
 // cases (F_SETLEASE/F_GETLEASE): leases are locks -- a conflicting open or a
 // truncation breaks one (Linux 6.18.65 fs/locks.c:fcntl_setlease,
 // fs/locks.c:__break_lease, fs/open.c:do_dentry_open, fs/open.c:vfs_truncate;
-// third_party/linux/BUILD.bazel:vmlinuz is the guest kernel, whose release the
-// retained guest capture records).
+// @bedrock//test/env:kernel is the guest kernel, whose release the retained
+// guest capture records).
 constexpr std::string_view kLockCases[] = {
     "fcntl05", "fcntl09", "fcntl10", "fcntl11", "fcntl13", "fcntl14",
     "fcntl15", "fcntl16", "fcntl17", "fcntl18", "fcntl19", "fcntl20",

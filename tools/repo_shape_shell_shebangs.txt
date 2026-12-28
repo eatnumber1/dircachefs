@@ -6,4 +6,3 @@
 # .tsv data are not scanned.
 # shrink-only: count
 dcfs/fsck_test.cc 1
-third_party/linux/required_options.txt 1

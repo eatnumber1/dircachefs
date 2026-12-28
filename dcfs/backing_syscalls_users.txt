@@ -96,8 +96,6 @@ fusewire+//fusewire/testonly:raw_fuse
 fsgauntlet+//test/qemu:guest_rootfs
 bedrock+//third_party/debian:mkrootfs_lib
 bedrock+//third_party/debian:rootfs_tree
-//third_party/debian:mkrootfs_lib
-//third_party/debian:rootfs_tree
 # bedrock's builder of the guests' kernels: it unpacks and edits the sources in a scratch directory
 bedrock+//third_party/linux:kernel_tree
 

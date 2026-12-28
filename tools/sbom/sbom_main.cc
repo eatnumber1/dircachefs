@@ -2,7 +2,8 @@
 // Writes the SBOMs of the tree's pins. `sbom generate` writes them for a
 // release; `sbom osv`, the first step of the CI job `osv`, also checks the
 // pinned tags over the network and writes what the scanner reads. Run without
-// flags, each names the ones it takes.
+// flags, each names the ones it takes. `osv` reads the .deb files from the file
+// that the variable DEBS names, which `bazel run` sets.
 #include <bits/time.h>
 
 #include <cstddef>
@@ -116,7 +117,10 @@ absl::Status NoProblems(std::string_view file,
          << absl::StrJoin(problems, "\n");
 }
 
-absl::StatusOr<dcfs::PinFiles> ReadCheckout(std::string_view root) {
+// The files of the checkout `root`, and the list `debs` of the .deb files of
+// bedrock's package sets.
+absl::StatusOr<dcfs::PinFiles> ReadCheckout(std::string_view root,
+                                            std::string_view debs) {
   dcfs::PinFiles files;
   auto read = [&](std::string_view path) {
     return dcfs::ReadFileToString(absl::StrCat(root, "/", path));
@@ -126,16 +130,7 @@ absl::StatusOr<dcfs::PinFiles> ReadCheckout(std::string_view root) {
   ASSIGN_OR_RETURN(files.sources, read("tools/sbom/debian_sources.tsv"));
   ASSIGN_OR_RETURN(files.bazel_launcher, read("tools/bazel"));
   ASSIGN_OR_RETURN(files.toolchain, read("tools/sbom/toolchain_files.txt"));
-  // The sets that //third_party/debian:sbom_debs joins for sbom_test.
-  std::vector<std::string> locks;
-  for (std::string_view name :
-       {"debs", "trixie_host", "trixie_guest", "trixie_python",
-        "trixie_xfstests", "trixie_xfstests_build"}) {
-    ASSIGN_OR_RETURN(std::string lock,
-                     read(absl::StrCat("third_party/debian/", name, ".lock")));
-    locks.push_back(std::move(lock));
-  }
-  files.debs = dcfs::JoinLocks(locks);
+  ASSIGN_OR_RETURN(files.debs, dcfs::ReadFileToString(debs));
   return files;
 }
 
@@ -166,7 +161,8 @@ absl::Status Osv(std::span<const std::string_view> args) {
     RETURN_IF_ERROR(NoProblems("tools/sbom/pins.json", moved));
   }
 
-  ASSIGN_OR_RETURN(dcfs::PinFiles files, ReadCheckout(root));
+  ASSIGN_OR_RETURN(dcfs::PinFiles files,
+                   ReadCheckout(root, environment["DEBS"]));
   ASSIGN_OR_RETURN(dcfs::SbomPair sboms,
                    dcfs::MakeSboms(files, pins, std::nullopt));
   ASSIGN_OR_RETURN(std::string seeded_json, dcfs::ReadFileToString(absl::StrCat(

@@ -61,7 +61,7 @@ KERNELS = {
     kernel_bitcode(
         name = "kernel_" + series,
         patch = "//third_party/lkl:0001-linux-%s.patch" % release,
-        tarball = "@linux_%s_tarball//file" % series,
+        tarball = "@bedrock//third_party/linux:linux_%s_tarball" % series,
     )
     for series, release in KERNELS.items()
 ]
@@ -182,7 +182,7 @@ kernel_bitcode(
         "security/commoncap.c",
         "s/cap_raise_fs_set\\(new/cap_intersect(new/",
     ),
-    tarball = "@linux_latest_tarball//file",
+    tarball = "@bedrock//third_party/linux:linux_latest_tarball",
 )
 
 stand_in_canary(
@@ -227,7 +227,7 @@ cc_library(
         name = "name_kernel_" + series,
         patch = "//third_party/lkl:0001-linux-%s.patch" % release,
         series = series,
-        tarball = "@linux_%s_tarball//file" % series,
+        tarball = "@bedrock//third_party/linux:linux_%s_tarball" % series,
     )
     for series, release in KERNELS.items()
 ]
@@ -533,7 +533,7 @@ name_kernel(
         "new_dentry\\);/;/",
     ),
     series = "latest",
-    tarball = "@linux_latest_tarball//file",
+    tarball = "@bedrock//third_party/linux:linux_latest_tarball",
 )
 
 name_canary(
@@ -564,7 +564,7 @@ cc_library(
     sync_kernel(
         name = "sync_kernel_" + series,
         patch = "//third_party/lkl:0001-linux-%s.patch" % release,
-        tarball = "@linux_%s_tarball//file" % series,
+        tarball = "@bedrock//third_party/linux:linux_%s_tarball" % series,
     )
     for series, release in KERNELS.items()
 ]
@@ -856,7 +856,7 @@ cc_library(
             name = "sync_kernel_" + name,
             patch = "//third_party/lkl:0001-linux-7.3.patch",
             plant = plant,
-            tarball = "@linux_latest_tarball//file",
+            tarball = "@bedrock//third_party/linux:linux_latest_tarball",
         ),
         sync_canary(
             name = "plant_sync_kernel_" + name,
@@ -943,7 +943,7 @@ sync_kernel(
         "/^int __generic_file_fsync\\(/,/^}/" +
         "s/ret = sync_mapping_buffers\\(.*;/ret = 0;/",
     ),
-    tarball = "@linux_6_18_tarball//file",
+    tarball = "@bedrock//third_party/linux:linux_6_18_tarball",
 )
 
 sync_canary(
@@ -976,7 +976,7 @@ cc_library(
         name = "xattr_kernel_" + series,
         patch = "//third_party/lkl:0001-linux-%s.patch" % release,
         series = series,
-        tarball = "@linux_%s_tarball//file" % series,
+        tarball = "@bedrock//third_party/linux:linux_%s_tarball" % series,
     )
     for series, release in KERNELS.items()
 ]
@@ -1339,7 +1339,7 @@ cc_library(
             patch = "//third_party/lkl:0001-linux-7.3.patch",
             plant = ("fs/xattr.c", plant),
             series = "latest",
-            tarball = "@linux_latest_tarball//file",
+            tarball = "@bedrock//third_party/linux:linux_latest_tarball",
         ),
         xattr_canary(
             name = "plant_xattr_kernel_" + name,
@@ -1411,7 +1411,7 @@ cc_library(
         name = "attribute_kernel_" + series,
         patch = "//third_party/lkl:0001-linux-%s.patch" % release,
         series = series,
-        tarball = "@linux_%s_tarball//file" % series,
+        tarball = "@bedrock//third_party/linux:linux_%s_tarball" % series,
     )
     for series, release in KERNELS.items()
 ]
@@ -2050,7 +2050,7 @@ attribute_canary(
             patch = "//third_party/lkl:0001-linux-7.3.patch",
             plant = (file, plant),
             series = "latest",
-            tarball = "@linux_latest_tarball//file",
+            tarball = "@bedrock//third_party/linux:linux_latest_tarball",
         ),
         attribute_canary(
             name = "plant_attribute_kernel_" + name,
@@ -2115,7 +2115,7 @@ cc_library(
         name = "stat_kernel_" + series,
         patch = "//third_party/lkl:0001-linux-%s.patch" % release,
         series = series,
-        tarball = "@linux_%s_tarball//file" % series,
+        tarball = "@bedrock//third_party/linux:linux_%s_tarball" % series,
     )
     for series, release in KERNELS.items()
 ]
@@ -2389,7 +2389,7 @@ cc_library(
             patch = "//third_party/lkl:0001-linux-7.3.patch",
             plant = ("fs/stat.c", plant),
             series = "latest",
-            tarball = "@linux_latest_tarball//file",
+            tarball = "@bedrock//third_party/linux:linux_latest_tarball",
         ),
         stat_canary(
             name = "plant_stat_kernel_" + name,
@@ -2443,7 +2443,7 @@ cc_library(
         name = "open_kernel_" + series,
         patch = "//third_party/lkl:0001-linux-%s.patch" % release,
         series = series,
-        tarball = "@linux_%s_tarball//file" % series,
+        tarball = "@bedrock//third_party/linux:linux_%s_tarball" % series,
     )
     for series, release in KERNELS.items()
 ]
@@ -2886,7 +2886,7 @@ open_canary(
             patch = "//third_party/lkl:0001-linux-7.3.patch",
             plant = (file, plant),
             series = "latest",
-            tarball = "@linux_latest_tarball//file",
+            tarball = "@bedrock//third_party/linux:linux_latest_tarball",
         ),
         open_canary(
             name = "plant_open_kernel_" + name,
@@ -2938,7 +2938,7 @@ cc_library(
     io_kernel(
         name = "io_kernel_" + series,
         patch = "//third_party/lkl:0001-linux-%s.patch" % release,
-        tarball = "@linux_%s_tarball//file" % series,
+        tarball = "@bedrock//third_party/linux:linux_%s_tarball" % series,
     )
     for series, release in KERNELS.items()
 ]
@@ -3311,7 +3311,7 @@ cc_library(
             name = "io_kernel_" + name,
             patch = "//third_party/lkl:0001-linux-7.3.patch",
             plant = (file, plant),
-            tarball = "@linux_latest_tarball//file",
+            tarball = "@bedrock//third_party/linux:linux_latest_tarball",
         ),
         io_canary(
             name = "plant_io_kernel_" + name,

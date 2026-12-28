@@ -5,8 +5,8 @@ load("//tools:tree_files.bzl", "tree_files")
 tree_files()
 
 # The root package exists only to export files other packages check:
-# the lock file (//third_party/debian:version_check_test) and the pins the
-# SBOM test reads (//tools/sbom:sbom_test).
+# the lock file and the pins the SBOM test
+# reads (//tools/sbom:sbom_test).
 exports_files([
     "LICENSE",  # the release bundle's notices (tools/release)
     "docs/plan/notes/F1338-guest-distro/plan-2026-12-15.md",  # same

@@ -461,11 +461,6 @@ cc_library(
 # unnoticed.
 SHIPPED_BINARIES = [
     "//dcfs:main",
-    "//third_party/debian:debian_exec",
-    "//third_party/debian:lock_debs",
-    "//third_party/debian:tree_links",
-    "//third_party/linux:kernel_action",
-    "//third_party/linux:need_fragment",
     "//tools:atime_results",
     "//tools:buildbuddy_log",
     "//tools:captured_run",
@@ -1419,9 +1414,7 @@ cc_library(
         "//formal/spec_check:__pkg__",
         "//test/qemu:__pkg__",
         "//third_party/abseil_tips:__pkg__",
-        "//third_party/debian:__pkg__",
         "//third_party/google_styleguide:__pkg__",
-        "//third_party/linux:__pkg__",
         "//third_party/llvm:__pkg__",
         "//third_party/sqlite_src:__pkg__",
         "//third_party/tcl:__pkg__",
@@ -2745,40 +2738,6 @@ cc_test(
     ],
 )
 
-# The checked-in mke2fs profile gives the ext4 features it names and 4 KiB
-# blocks at every size, and MKE2FS_CONFIG alone decides. The test is here and
-# not beside the profile: the style checks do not read third_party/e2fsprogs.
-cc_test(
-    name = "mke2fs_conf_test",
-    size = "small",
-    timeout = "short",
-    srcs = ["mke2fs_conf_test.cc"],
-    data = [
-        "//third_party/e2fsprogs:mke2fs.conf",
-        "@bedrock//test/env:debugfs",
-        "@bedrock//test/env:mke2fs",
-    ],
-    env = {
-        "CONF": "$(rootpath //third_party/e2fsprogs:mke2fs.conf)",
-        "DEBUGFS": "$(rootpath @bedrock//test/env:debugfs)",
-        "MKE2FS": "$(rootpath @bedrock//test/env:mke2fs)",
-    },
-    deps = [
-        ":script_test",
-        "@absl//absl/container:btree",
-        "@absl//absl/status",
-        "@absl//absl/status:status_macros",
-        "@absl//absl/status:status_matchers",
-        "@absl//absl/status:statusor",
-        "@absl//absl/strings",
-        "@bedrock//bedrock:backing_syscalls",
-        "@bedrock//bedrock:status",
-        "@bedrock//bedrock/testonly:assert_ok_and_assign",
-        "@googletest//:gtest",
-        "@googletest//:gtest_main",
-    ],
-)
-
 # Step 7.1b: what the toolchain finds outside the workspace: the C library
 # files, the include search list, the configuration file the compiler reads,
 # and, under LD_DEBUG=libs, the libraries of every process of a link and of a
@@ -4039,10 +3998,8 @@ style_checks_test(
         "//tools/sbom:style_findings",
         "//tools/style:style_findings",
         "//third_party/abseil_tips:style_findings",
-        "//third_party/debian:style_findings",
         "//third_party/google_styleguide:style_findings",
         "//third_party/libcxx_msan:style_findings",
-        "//third_party/linux:style_findings",
         "//third_party/llvm:style_findings",
         "//third_party/sqlite_src:style_findings",
         "//third_party/tcl:style_findings",
@@ -5414,7 +5371,6 @@ cc_test(
         ":test_environment",
         ":test_needs_rows",
         ":test_needs_vocabulary",
-        "//third_party/linux:need_fragment_lib",
         "@absl//absl/algorithm:container",
         "@absl//absl/base:no_destructor",
         "@absl//absl/container:btree",
@@ -5430,6 +5386,7 @@ cc_test(
         "@bedrock//groundrules:refusal",
         "@bedrock//groundrules:refusal_testonly",
         "@bedrock//test/qemu:uml_verdict_lib",
+        "@bedrock//third_party/linux:need_fragment_lib",
         "@fsgauntlet//test/qemu:xfstests_lists_lib",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
@@ -6537,7 +6494,6 @@ TREE_CHECKS = [
     "//formal/spec_check:code_operators_test",
     "//formal/spec_check:model_specs_test",
     "//dcfs/testonly:cache_marks_test",
-    "//third_party/debian:pinned_test",
     "//tools/agents:installed_guard_test",
     "//tools/helpers:tree_catalogue_test",
     "//tools/parser_proof:reply_answers_test",

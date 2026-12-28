@@ -33,8 +33,8 @@ constexpr Rule kBazelRule("docs/rules/style/bazel-style.md");
 constexpr std::string_view kRefusalFunction = "_refusal";
 
 // The packages, by their directories.
-constexpr std::array<std::string_view, 5> kPackages = {
-    "formal", "test/qemu", "third_party/linux", "third_party/tlaplus", "tools"};
+constexpr std::array<std::string_view, 4> kPackages = {
+    "formal", "test/qemu", "third_party/tlaplus", "tools"};
 
 std::string RefusalsFile(std::string_view package) {
   return absl::StrCat(package, "/refusals.bzl");

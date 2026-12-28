@@ -43,9 +43,7 @@
     "rules_cc": {"purl": "pkg:github/bazelbuild/rules_cc", "kind": "build-rules"},
     "rules_shell": {"purl": "pkg:github/bazelbuild/rules_shell", "kind": "build-rules"},
     "bazel_skylib": {"purl": "pkg:github/bazelbuild/bazel-skylib", "kind": "build-rules"},
-    "rules_distroless": {"purl": "pkg:github/bazel-contrib/rules_distroless", "kind": "build-rules"},
     "fsgauntlet": {"purl": "pkg:github/eatnumber1/fsgauntlet", "kind": "tool"},
-    "bazel_lib": {"purl": "pkg:github/bazel-contrib/bazel-lib", "kind": "build-rules"},
     "rules_java": {"purl": "pkg:github/bazelbuild/rules_java", "kind": "build-rules"},
     "rules_python": {"purl": "pkg:github/bazel-contrib/rules_python", "kind": "build-rules"},
     "platforms": {"purl": "pkg:github/bazelbuild/platforms", "kind": "build-rules"}
@@ -69,9 +67,6 @@
     "buildozer": {"purl": "pkg:github/bazelbuild/buildtools", "kind": "tool", "version": "url:/download/v([^/]+)/"},
     "google_styleguide": {"purl": "pkg:github/google/styleguide", "kind": "tool", "version": "url:/archive/([0-9a-f]+)\\.tar"},
     "abseil_tips": {"purl": "pkg:github/abseil/abseil.github.io", "kind": "tool", "version": "url:/archive/([0-9a-f]+)\\.tar"},
-    "linux_6_12_tarball": {"purl": "pkg:generic/linux-kernel", "kind": "tool", "version": "url:/linux-([0-9.]+)\\.tar\\.xz"},
-    "linux_6_18_tarball": {"purl": "pkg:generic/linux-kernel", "kind": "tool", "version": "url:/linux-([0-9.]+)\\.tar\\.xz"},
-    "linux_latest_tarball": {"purl": "pkg:generic/linux-kernel", "kind": "tool", "version": "url:/linux-([0-9.]+)\\.tar\\.xz"},
     "lkl_archive": {"purl": "pkg:github/lkl/linux", "kind": "tool", "version": "url:/archive/([0-9a-f]+)\\.tar"},
     "debian_cloud_image": {"purl": "pkg:generic/debian-cloud-image-nocloud-amd64", "kind": "tool", "version": "url:/trixie/([^/]+)/"}
   },

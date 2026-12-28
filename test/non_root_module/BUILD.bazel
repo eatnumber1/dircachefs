@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-load("@dircachefs//third_party/linux:linux.bzl", "linux_prepared_tree_run")
+load("@bedrock//third_party/linux:linux.bzl", "linux_prepared_tree_run")
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_test")
 
 # Compiles only with the pinned toolchain.
@@ -20,8 +20,8 @@ linux_prepared_tree_run(
         "{work}/compile.log",
     ],
     compile_files = ["fs/fuse/readdir.o"],
-    config = "@dircachefs//third_party/linux:qemu_6_18_config",
-    tarball = "@dircachefs//third_party/linux:linux_6_18_tarball",
+    config = "@bedrock//third_party/linux:qemu_6_18_config",
+    tarball = "@bedrock//third_party/linux:linux_6_18_tarball",
 )
 
 # A program over Clang's parser and its control-flow graphs.

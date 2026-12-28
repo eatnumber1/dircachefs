@@ -56,13 +56,8 @@ style_findings_here()
       R"({"shipped": {}, "toolchain_runtime": {}, "shipped_debs": {},
           "bazel_dep": {}, "repository": {}, "script": {}, "build_only": {}})";
   for (std::string_view empty :
-       {"dcfs/shipped_deps.txt", "third_party/debian/debs.lock",
-        "third_party/debian/trixie_guest.lock",
-        "third_party/debian/trixie_host.lock",
-        "third_party/debian/trixie_python.lock",
-        "third_party/debian/trixie_xfstests.lock",
-        "third_party/debian/trixie_xfstests_build.lock",
-        "tools/sbom/debian_sources.tsv", "tools/sbom/toolchain_files.txt"}) {
+       {"dcfs/shipped_deps.txt", "tools/sbom/debian_sources.tsv",
+        "tools/sbom/toolchain_files.txt"}) {
     files[empty] = "";
   }
   files["third_party/stub/stub.cc"] = absl::StrCat("//", kLicence.substr(1));

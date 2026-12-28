@@ -8,7 +8,6 @@
 # shrink-only: no
 third_party/tlaplus/overrides/tlc2/overrides/TLCOverrides.java | MIT | test-only | reduced copy of the class of the same name in TLA+ CommunityModules (MIT, its LICENSE inside the jar)
 third_party/tlaplus/patches/tlc2/util/StatePoolWriter.java | MIT | test-only | the class of the same name of TLC 1.7.4 (MIT, Copyright (c) 2017 Microsoft Corporation, LICENSE of tlaplus), one defect mended
-third_party/e2fsprogs/mke2fs.conf | GPL-2.0-only | test-only | e2fsprogs 1.47.4's misc/mke2fs.conf.in apart from a header comment of ours and one change (README.md); Debian's copyright file for e2fsprogs says GPL-2 for Files: * and the file has no header of its own
 tools/kernel_proof/credential_calls.cc | GPL-2.0-only OR PolyForm-Noncommercial-1.0.0 | test-only | ours: the stand-ins of the kernel's calls; russ, 2026-12-26: "Let's prove the stand-ins like you suggest, dual-license those as GPL and polyform, and then prove dcfs against the stand-ins"
 tools/kernel_proof/credential_calls.h | GPL-2.0-only OR PolyForm-Noncommercial-1.0.0 | test-only | ours, as credential_calls.cc
 tools/kernel_proof/harness_credential_calls.cc | GPL-2.0-only OR PolyForm-Noncommercial-1.0.0 | test-only | ours: linked with the kernel's code in the proof of the stand-ins, as credential_calls.cc

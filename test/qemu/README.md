@@ -17,16 +17,16 @@ booting.
 ## Prerequisites
 
 QEMU, qboot, busybox and the mkfs tools are Debian trixie's packages, pinned
-to a snapshot and fetched by Bazel (`third_party/debian/`), and the kernel is
-our own build (`third_party/linux/`): none is a host tool. The Debian
-programs run on the host through the tree's own glibc loader by small
+to a snapshot and fetched by Bazel (`@bedrock//third_party/debian/`), and the
+kernel is our own build (`@bedrock//third_party/linux/`): none is a host tool.
+The Debian programs run on the host through the tree's own glibc loader by small
 wrappers (`//test/env:qemu_system`, `//test/env:mke2fs`, ...). What's left:
 
 - `truncate` (for tests with a `disks =` attribute) creates the small
   scratch-disk images `run_qemu` makes on the host before boot. They are
-  formatted by Debian's `//test/env:mke2fs` (with the checked-in
-  `third_party/e2fsprogs/mke2fs.conf`, which gives even small images 4 KiB
-  blocks), `:mkfs_xfs` and `:mkfs_btrfs` (R3), so the filesystems under test
+  formatted by Debian's `//test/env:mke2fs` (with
+  `@bedrock//third_party/e2fsprogs/mke2fs.conf`, which gives even small images 4
+  KiB blocks), `:mkfs_xfs` and `:mkfs_btrfs` (R3), so the filesystems under test
   come from the same snapshot everywhere; no host `mkfs.*` or
   `/etc/mke2fs.conf`.
 - `/dev/kvm`, writable by you (optional: without it tests run
@@ -38,9 +38,9 @@ wrappers (`//test/env:qemu_system`, `//test/env:mke2fs`, ...). What's left:
   2-9x, with an 8.6 s boot) -- see `TIMEOUT` below.
 - For `nfs_test` only: network access (to `snapshot.debian.org`) is
   needed once per pin, to fetch the pinned packages that assemble
-  `//third_party/debian:rootfs` -- see "NFS test and the Debian rootfs"
-  below and `third_party/debian/README.md`. The test itself is fully offline
-  (loopback only).
+  `@bedrock//third_party/debian:rootfs` -- see "NFS test and the Debian rootfs"
+  below and `@bedrock//third_party/debian/README.md`. The test itself is fully
+  offline (loopback only).
 - For `mount_dcfs_systemd_test` only: network access (to
   `cloud.debian.org`) is needed once per pin, to fetch the 388 MiB Debian cloud
   image -- see "The systemd guest" below and `third_party/debian_cloud/README.md`.
@@ -49,11 +49,11 @@ wrappers (`//test/env:qemu_system`, `//test/env:mke2fs`, ...). What's left:
 ## The test kernel
 
 `//test/env:kernel` -- our own build of kernel.org's 6.18 release
-(`//third_party/linux:qemu_6_18`), pinned by its tarball's sha256 in
-`MODULE.bazel`; `//third_party/linux`'s `qemu_boot_test_*` check the release
-exactly. See `third_party/linux/README.md` for the module mechanism and the
-option list (`required_options.txt`, checked against the built `.config` by each
-kernel's `_config_test`).
+(`@bedrock//third_party/linux:qemu_6_18`), pinned by its tarball's sha256 in
+bedrock's `MODULE.bazel`; its `//third_party/linux:qemu_boot_test_*` check the
+release exactly. See `@bedrock//third_party/linux/README.md` for the module
+mechanism and the option list (`required_options.txt`, checked against the built
+`.config` by each kernel's `_config_test`).
 
 It is the kernel every test boots (`qemu_test`, `qemu_test_matrix` and
 `qemu_cc_test` alike) unless the test names another with `kernel =`: the
@@ -84,8 +84,8 @@ initramfs (the kernel unpacks concatenated archives into one).
 ### What the guest looks like
 
 Our kernel is `tinyconfig` plus the options of the needs the tests declare
-(`third_party/linux/README.md`), with every driver built in. Two properties
-of the guest hold:
+(`@bedrock//third_party/linux/README.md`), with every driver built in. Two
+properties of the guest hold:
 
 - **No ACPI power-off.** The guest cannot power off via ACPI (the
   microvm machine has `acpi=off`, see "Fast boot"). `guest/init` instead
@@ -1204,16 +1204,16 @@ fail when its gate is disabled.
 | a test's disks are RAM disks (26.17: loop device over the capped tmpfs, size, filesystem, rotational, ext4 inode tables marked zeroed and the checked-in profile used, `sectors_read` and `device_sectors` by device) | `@bedrock//test/qemu:ram_disks_test` in the guest; `//test/qemu:ram_disks_lib_test` runs the real verdicts (`guest/ram_disks_lib.sh`) over canned values, each check failing alone for the value it judges |
 | the outcome lists of xfstests (an unlisted failure, a listed test that passes or does not run, a "not run" test that is not listed or whose reason changed, a listed "not run" test that runs, a test with no result or with two, a run with no results; an entry without a reason, listed twice, in two lists, of no test or of a test in no shard) | `@fsgauntlet//test/qemu:xfstests_lists_test`; `//test/qemu:dcfs_xfstests_plan_test` has which tests a guest runs and when it judges them |
 | the xfstests tag (a target of the shards that lacks it would run in the full and sanitizer jobs too) and the test selection that leaves it out | `//test/qemu:xfstests_tags_test`, `//tools:ci_test_driver_test` |
-| the xfstests runtime has every library its programs need and every program `common/config` makes fatal | `//third_party/debian:trixie_xfstests_closure_test`; `//third_party/debian:closure_check_test` (a library deleted from a tree) |
+| the xfstests runtime has every library its programs need and every program `common/config` makes fatal | `@bedrock//third_party/debian:xfstests_tree_test` (its cases delete a library and a program) |
 | pjdfstest tooling health (the tail -1 lesson) | `//test/qemu:pjdfstest_<shard>_native_test_<fstype>`: a run on the backing must give exactly the listed failures and the check counts of `@fsgauntlet//test/qemu:guest/pjdfstest.checks` |
 | at least half of SibylFS's scripts are allowed and each has a verdict, a rejection that no list names, a listed script that is allowed (12.18b); the script selection (a misspelled, empty or out-of-range one is refused; the shards cover the suite); the account commands' effect on the two files | `@fsgauntlet//test/qemu:sibylfs_lib_test` (made-up verdicts and texts on the host) |
 | the verdicts of the real SibylFS checker (accepted, rejected, no verdict), a real script run to its end, and one with users and groups (12.18b) | `@fsgauntlet//test/qemu:sibylfs_selftest_test` (a guest: the real tools need root) |
-| required kernel options | `//third_party/linux:qemu_6_18_config_test` |
+| required kernel options | `@bedrock//third_party/linux:qemu_6_18_config_test` |
 | man_page_test (man page sections/flags) | its own cases over canned pages |
 | flags_consistency_test (README/main.cc match) | its own cases over canned files |
 | sbom_test (pins have SBOM entries) | `//tools/sbom:sbom_test` (EveryPinHasAnEntry, AnEntryThatWasRemovedIsRefused) |
-| ownership_test (Debian image root ownership) | `//third_party/debian:mkrootfs_test` (an image from a small tar has the owners, groups and modes of the tar, which no builder without privilege can give files) |
-| rootfs_invariant_test (Debian rootfs matches tar) | `//third_party/debian:rootfs_expectation_test` (the comparison names a path whose mode, owner or size differs, and one that is missing) |
+| ownership_test (Debian image root ownership) | `@bedrock//third_party/debian:mkrootfs_test` (an image from a small tar has the owners, groups and modes of the tar, which no builder without privilege can give files) |
+| rootfs_invariant_test (Debian rootfs matches tar) | `@bedrock//third_party/debian:rootfs_expectation_test` (the comparison names a path whose mode, owner or size differs, and one that is missing) |
 | the C++ toolchain is the pinned clang (7.1) | `//tools:toolchain_test` (its own cases: a gcc and a wrong-version clang info file must be rejected) |
 | the coverage report has coverage in it (7.2) | `//test/qemu:coverage_pipeline_test` (an instrumented fixture: the function that ran has hits, the one that did not shows 0 hits); `//tools:ci_coverage_test` and `//tools:lcov_report_test` (a report without hits in a file that must have them fails the job) |
 | the toolchain takes nothing from the host but glibc's runtime (7.1b: include list, C library files, configuration file, loaded libraries) | `//tools:toolchain_hermetic_self_check_test` (the real checker over a good probe and one probe per leak: a host include directory, a host `libc.a`, a host `libxml2` loaded, a second configuration file) |
@@ -2122,7 +2122,7 @@ the sanitizer flags cannot touch them and `--config=asan`/`--config=ubsan`
 use exactly the plain configuration's files. (Until Phase 24 they were built
 from source in the exec configuration, with `exec_file` forwarding rules and
 two tests, `tool_identity_test` and `tool_keys_test`, to prove it; all of
-that is gone.) `//third_party/debian:host_tools_test` runs each wrapped
+that is gone.) `@bedrock//third_party/debian:host_tools_test` runs each wrapped
 tool.
 
 ## e2e tests (`qemu_test`)
@@ -2765,20 +2765,20 @@ Phase 4, part c (`docs/plan/phases/04-pinned-host-tools.md`): the image is
 built by Bazel, from packages `rules_distroless` resolves and fetches from
 a pinned `snapshot.debian.org` timestamp -- not a live mirror, and no
 longer a step run once by hand into `~/.cache/dcfs`. See
-`third_party/debian/README.md` for the package list (with each package's
-reason), the pin and its update procedure, and exactly how the image is
-assembled (`mke2fs -d` against a flattened package tree, using the
+`@bedrock//third_party/debian/README.md` for the package list (with each
+package's reason), the pin and its update procedure, and exactly how the image
+is assembled (`mke2fs -d` against a flattened package tree, using the
 Debian's `//test/env:mke2fs`, not
 a host tool -- no root, no network, no loop mounts in the Bazel action
 itself).
 
 ```
-tools/bazel build //third_party/debian:rootfs
+tools/bazel build @bedrock//third_party/debian:rootfs
 ```
 
-produces `bazel-bin/third_party/debian/rootfs-debian.ext4` (768 MiB
-nominal, ~245 MiB actual content -- `nfs_test`'s `rootfs =
-"//third_party/debian:rootfs"` attribute depends on this target directly;
+produces `bazel-bin/external/bedrock+/third_party/debian/rootfs-debian.ext4`
+(768 MiB nominal, ~245 MiB actual content -- `nfs_test`'s `rootfs =
+"@bedrock//third_party/debian:rootfs"` attribute depends on this target;
 `run_qemu` still copies it into each test's own `$TEST_TMPDIR`, same as
 before, so the guest can write to it freely without disturbing the cached
 original).
@@ -2786,7 +2786,7 @@ original).
 ### Boot mode: chrooting instead of switching root
 
 The initramfs boot stays the fast path for every other test. `qemu_test`
-takes an optional `rootfs = "//third_party/debian:rootfs"` attribute
+takes an optional `rootfs = "@bedrock//third_party/debian:rootfs"` attribute
 (`test/qemu/qemu_test.bzl`): when given, `run_qemu` copies the built
 image into the test's own tmpdir, attaches it as an extra virtio-blk disk
 at the next free `/dev/vd<letter>`, and passes `dcfs_rootfs=/dev/vd<letter>`
@@ -2820,8 +2820,8 @@ step filled in, or real NFS-server administration this test now does the
 way any admin would:
 
 - **Kernel**: `NFSD_LEGACY_CLIENT_TRACKING` needed enabling in
-  the kernel build (`third_party/linux`). Without it, nfsd upcalls to a
-  userland client-tracking daemon on a client's first `SETCLIENTID`
+  the kernel build (`@bedrock//third_party/linux`). Without it, nfsd upcalls to
+  a userland client-tracking daemon on a client's first `SETCLIENTID`
   (`NFSD: Unable to initialize client recovery tracking! (-110)`); on this guest, whichever daemon
   serviced that upcall (`nfsdcld`, or `rpc.mountd`'s own legacy handler)
   crashed reproducibly. With it, nfsd manages `/var/lib/nfs/v4recovery`
@@ -3302,7 +3302,7 @@ disk found by its LUN; see "SCSI disks".
 ## A UML guest with time travel
 
 `uml_runner --time-travel` boots the guest with the kernel's plain
-`time-travel` (`third_party/linux/README.md`, "User-Mode Linux"), and
+`time-travel` (`@bedrock//third_party/linux/README.md`, "User-Mode Linux"), and
 `guest/init` then runs the memory sampler once a second (`mem_sampler --slow`,
 not ten times: a background process that wakes the guest a hundred times a
 second keeps its clock from jumping; one a second costs no wall time on
@@ -3395,7 +3395,8 @@ to account for exec-shield gap") and reserves memory up to the `brk` rounded to
 4 MiB, so the guest had 16 MiB to 1 GiB more memory on each boot (150 boots
 measured), and its page allocator, writeback and request splits followed.
 An executor refuses `personality(ADDR_NO_RANDOMIZE)` (ENOSYS), so the fix is
-in the kernel: `third_party/linux/0003-um-no-exec-shield-gap.patch` reserves
+in the kernel:
+`@bedrock//third_party/linux/0003-um-no-exec-shield-gap.patch` reserves
 the address space to the end of the largest `brk` the host gives a 64-bit
 `ET_EXEC` (1 GiB, `arch_randomize_brk` in `arch/x86/kernel/process.c`), a
 constant after the image, and adds that much to the memory it is asked for,
@@ -3413,14 +3414,14 @@ batch merged in one boot and split in the other), and so did
 ARCH=um defconfig's `UML_RANDOM`, whose kernel thread `hwrng` reads 64 bytes
 of the host's `/dev/random` about a second after boot into the entropy pool,
 so the CRNG's next reseed and everything randomized after it differ.
-`third_party/linux/uml/base.config` turns it off (and `HW_RANDOM`); the oracle
-now runs at
+`@bedrock//third_party/linux/uml/base.config` turns it off (and `HW_RANDOM`);
+the oracle now runs at
 250/2500 (it failed 5 of 5 before, and passes, as 500/5000 and the two
 cancel workloads do, 5 of 5 after). The guest's
 randomness is a function of the test, not the host: uml_runner puts
 `dcfs_seed=<hex>` (`uml_seed`, default `dcf5`) on the command line, and
-`third_party/linux/0002-um-seeded-random.patch` makes the two places where
-a UML kernel calls for host entropy (`setup_arch`'s seed and
+`@bedrock//third_party/linux/0002-um-seeded-random.patch` makes the two places
+where a UML kernel calls for host entropy (`setup_arch`'s seed and
 `arch_get_random_longs`, which the CRNG calls at each reseed; the third,
 the `UML_RANDOM` hardware generator, is off) draw from a
 SplitMix64 stream of the seed instead (`time_travel_random_test`). With
@@ -3509,7 +3510,8 @@ MiB gave the same counts and bytes for every disk):
   how many times the kernel had read the clock, which follows page faults,
   the scheduler and every program's own reads: a one-page array in dcfs
   moved the requests (F1638; requests 0 to 2971 identical, then a burst
-  53,208 ns earlier). `third_party/linux/0004-um-ext-time-by-events.patch`
+  53,208 ns earlier).
+  `@bedrock//third_party/linux/0004-um-ext-time-by-events.patch`
   stops the step in `TT_MODE_EXTERNAL` once `system_state` is
   `SYSTEM_RUNNING`; during boot it stays, because without it the guest
   stops at 1 ns of virtual time in the initcall `calibrate_xor_blocks`
@@ -3541,9 +3543,9 @@ MiB gave the same counts and bytes for every disk):
   `handle_syscall` (`time_travel_ndelay`): it is no jiffy of the scheduler's
   clock.
 - The hang dump's count of calls.
-  `third_party/linux/0007-um-ext-syscall-counts-in-the-dump.patch` keeps,
-  per task in `thread_struct`, the system calls made since the task last saw
-  virtual time advance and the number and return value of the last
+  `@bedrock//third_party/linux/0007-um-ext-syscall-counts-in-the-dump.patch`
+  keeps, per task in `thread_struct`, the system calls made since the task last
+  saw virtual time advance and the number and return value of the last
   (`tt_note_syscall`, `handle_syscall`), and `show_stack` prints them in the
   dump (sysrq-t and -w) as a line that begins `tt:` with N, the last nr and
   ret (x86-64 numbers; kill is 62). Only the dump reads them; no time is
@@ -3557,8 +3559,8 @@ MiB gave the same counts and bytes for every disk):
   out of memory in 6 s, and with 0008 it still does (measured: out of memory
   before the 4000000th call).
 - The bound on calls with no step.
-  `third_party/linux/0008-um-ext-bound-on-calls-without-a-step.patch`: when
-  a task's count of 0007 reaches 4000000 (20 times the 168960 the dcfs
+  `@bedrock//third_party/linux/0008-um-ext-bound-on-calls-without-a-step.patch`:
+  when a task's count of 0007 reaches 4000000 (20 times the 168960 the dcfs
   daemon reached in the cancel tests under asan, the largest of the four
   builds), the guest prints a `tt-bound:` line (comm, pid, count, last nr and
   ret) and charges a tick (10 ms), so that
@@ -3567,12 +3569,12 @@ MiB gave the same counts and bytes for every disk):
   (`expect_bound`, `tt_bound_test_uml`). A step of 1000 ns would move no
   jiffy.
 - The room for FPU state.
-  `third_party/linux/0009-um-fixed-fpu-room.patch`: `arch_task_struct_size`
-  was `sizeof(struct task_struct) + host_fp_size`, the FPU state of a signal
-  frame of the host (2440 bytes on the executors), so every task, the slabs
-  and the guest's free memory followed the host's CPU. The room is now a
-  constant (`UML_FP_RESERVE`, 4096 bytes) and a host that saves more
-  refuses to boot the guest; a CPU with AMX saves the default features
+  `@bedrock//third_party/linux/0009-um-fixed-fpu-room.patch`:
+  `arch_task_struct_size` was `sizeof(struct task_struct) + host_fp_size`, the
+  FPU state of a signal frame of the host (2440 bytes on the executors), so
+  every task, the slabs and the guest's free memory followed the host's CPU. The
+  room is now a constant (`UML_FP_RESERVE`, 4096 bytes) and a host that saves
+  more refuses to boot the guest; a CPU with AMX saves the default features
   only (its tile data is dynamic: `host_default_mask`,
   arch/x86/kernel/fpu/xstate.c), so every size a real CPU saves there fits.
   `time_travel_memory_test_uml` reads the size of a `task_struct` from
@@ -3589,7 +3591,8 @@ MiB gave the same counts and bytes for every disk):
   `CONFIG_UML_MAX_USERSPACE_ITERATIONS` (10000) kernel/user switches of a
   task: a count of faults, calls and signals, which follows the binary's
   layout and the sanitizer runtime (the same principle as the clock's read
-  step). `third_party/linux/0006-um-ext-no-switch-count-jiffies.patch` does
+  step).
+  `@bedrock//third_party/linux/0006-um-ext-no-switch-count-jiffies.patch` does
   not keep it in `TT_MODE_EXTERNAL` once `SYSTEM_RUNNING`; INFCPU, basic mode
   and the Kconfig default are upstream's. The count is a real input:
   with it off (as CONFIG=0, measured before the patch) every absolute row
@@ -3599,7 +3602,8 @@ MiB gave the same counts and bytes for every disk):
   per-step print); the last two are pinned as the rows `clock-at-end` and
   `rng-at-end` of the `.expected` files, which the guest prints when it
   powers off (`uml_start.h`, `UmlEndPinLines`).
-- The clock's grid. `third_party/linux/0005-um-ext-exact-clock.patch`: the
+- The clock's grid.
+  `@bedrock//third_party/linux/0005-um-ext-exact-clock.patch`: the
   clock source counted 256 ns units (3.90625 MHz), so the timekeeper's
   chunk, one tick (10 ms) of units, was 39,063 units, 10.000128 ms, and the
   grid of `CLOCK_REALTIME_COARSE` slid 12.8 us a second off the wall clock's.

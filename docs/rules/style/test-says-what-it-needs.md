@@ -29,8 +29,8 @@ Today (on main) a test that must stay on this machine carries Bazel's
 `//tools:no_remote_exec_accel_test` and
 `//tools:no_remote_exec_budgets_test` (`test/qemu/README.md`, "Under
 `--config=remote`"). The needs list, `test/qemu/test_needs.txt`, says what
-each guest test needs, and `test/qemu/need_kernel_config.txt` says which
-kernel options each need implies.
+each guest test needs, and `@bedrock//test/qemu/need_kernel_config.txt` says
+which kernel options each need implies.
 
 **Mechanically:** `//tools:test_needs_test` checks the needs list against
 the tree both ways (a derived need with no row fails, and a row with nothing

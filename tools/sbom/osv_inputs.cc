@@ -124,16 +124,4 @@ absl::StatusOr<std::vector<std::string>> WriteGitRoots(
   return roots;
 }
 
-std::string JoinLocks(const std::vector<std::string> &texts) {
-  absl::btree_set<std::string_view> lines;
-  for (std::string_view text : texts) {
-    for (std::string_view line :
-         absl::StrSplit(text, '\n', absl::SkipEmpty())) {
-      lines.insert(line);
-    }
-  }
-  if (lines.empty()) return "";
-  return absl::StrCat(absl::StrJoin(lines, "\n"), "\n");
-}
-
 }  // namespace dcfs
