@@ -1,13 +1,17 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """tla_trace_test: trace validation of a QEMU guest run (formal/README.md).
 
-Boots a guest whose dcfs records its protocol events (a qemu_cc_test's
+Two halves. A build action (TlaTraceRecord, tools/trace_record_main.cc) boots a
+guest whose dcfs records its protocol events (a qemu_cc_test's
 initramfs whose test installs dcfs/testonly's recorder or starts the traced
-daemon, or an e2e initramfs running a guest script), then runs
-tools/trace_validate_main.cc: it collects the traces from the serial log and
+daemon, or an e2e initramfs running a guest script) and writes its serial log
+and, alone, the recorder's lines of it. The test (tools/trace_validate_main.cc)
+collects the traces from those lines and
 checks each with TLC against formal/Trace.tla (a file's trace against
 formal/RevalTrace.tla, a nodeid's against formal/LifetimeTrace.tla and
-formal/IdentTrace.tla). TLC
+formal/IdentTrace.tla). So a change of the model runs no guest, and a change of
+dcfs after which a UML guest records the same lines runs no TLC on them. With
+--//formal:trace_guest_in_test the test boots the guest itself. TLC
 runs on the host on the pinned JDK; the guest under the pinned QEMU and
 kernel, exactly as qemu_test/qemu_cc_test run them
 (@bedrock//test/qemu:run_qemu). With `uml` the guest is the one of
@@ -17,6 +21,7 @@ log; the virtual clock, not the host's, drives writeback, so the traces
 repeat byte for byte.
 """
 
+load("@bazel_skylib//rules:common_settings.bzl", "BuildSettingInfo")
 load("@bedrock//test/qemu:guest_limits.bzl", "guest_timeout")
 load("@bedrock//test/qemu:modules.bzl", "modules_cpio", "test_modules")
 load("@bedrock//test/qemu:qemu_cc_test.bzl", "UNIT_ASAN_MEM", "UNIT_MEM")
@@ -94,12 +99,21 @@ def _unquote(word):
         return word[1:-1]
     return word
 
-def _qemu_args(ctx, wrapper):
-    """run_qemu's arguments, but for the guest script and the disks."""
+# Bazel's timeouts, in seconds: what TEST_TIMEOUT is in a test of each class
+# (https://bazel.build/reference/test-encyclopedia, "timeout").
+_TIMEOUT_SECONDS = {"short": 60, "moderate": 300, "long": 900, "eternal": 3600}
 
-    def sp(f):
-        return f.short_path
+def _recording_resources(_os, _inputs):
+    # What Bazel reserves for a guest that runs here. A function of a rule
+    # knows no attribute, so it is the most that a trace test asks for
+    # (asan_mem in dcfs/BUILD.bazel, with QEMU's own).
+    return {"cpu": 1, "memory": 1600 + QEMU_OVERHEAD_MB}
 
+def _qemu_args(ctx, wrapper, sp):
+    """run_qemu's arguments, but for the guest script and the disks.
+
+    `sp` gives the path of a file: short_path in a test, path in an action.
+    """
     qemu_args = []
     qemu_args.append("--unit")
     qemu_args += ctx.attr.mem_args
@@ -144,32 +158,104 @@ def _tla_trace_test_impl(ctx):
     def wrapper(files):
         return [f for f in files if not f.basename.endswith(".cfg")][0]
 
-    if ctx.attr.uml:
+    def guest_args(path):
+        if not ctx.attr.uml:
+            return _qemu_args(ctx, wrapper, path) + ctx.attr.disks
+
         # uml_runner_args' words, as a cc_test's `args` has them: $(rootpath)
-        # expanded here, quoted words unquoted.
-        qemu_args = [
-            _unquote(ctx.expand_location(a, ctx.attr.uml_data))
-            for a in ctx.attr.uml_args
+        # expanded here (an action's paths are $(execpath)), quoted words
+        # unquoted.
+        words = ctx.attr.uml_args
+        if path != sp:
+            words = [w.replace("$(rootpath ", "$(execpath ") for w in words]
+        return [
+            _unquote(ctx.expand_location(w, ctx.attr.uml_data))
+            for w in words
         ]
-    else:
-        qemu_args = _qemu_args(ctx, wrapper)
-    if not ctx.attr.uml:
-        qemu_args += ctx.attr.disks
+
+    launcher = ctx.executable.uml_runner if ctx.attr.uml else ctx.executable._launcher
+    guest_files = [
+        ctx.file._run_qemu,
+        ctx.file.initramfs,
+        ctx.file.modules,
+        ctx.file._kernel,
+        ctx.file._qboot,
+        ctx.file._host_tools,
+        ctx.file._pressure_probe,
+        ctx.file._mke2fs_conf,
+    ]
+    guest_deps = [
+        ctx.attr._qemu,
+        ctx.attr._host_tools,
+        ctx.attr._launcher,
+        ctx.attr._mke2fs,
+        ctx.attr._mkfs_xfs,
+        ctx.attr._mkfs_btrfs,
+    ]
+    if ctx.attr.uml:
+        # The runner and what it reads (uml_runner_data).
+        guest_files = ctx.files.uml_data + [ctx.file._host_tools, ctx.file._pressure_probe]
+        guest_deps = [ctx.attr._host_tools, ctx.attr.uml_runner] + ctx.attr.uml_data
+
+    # The guest that recorded, or that the test is to run.
+    guest_lines = (
+        ["launcher=" + sp(launcher), "uml=true"] if ctx.attr.uml else [
+            "launcher=" + sp(launcher),
+            "run_qemu=" + sp(ctx.file._run_qemu),
+        ]
+    ) + ["guest_arg=" + a for a in guest_args(sp)]
+    in_test = ctx.attr._guest_in_test[BuildSettingInfo].value
+    output_groups = []
+    if not in_test:
+        serial = ctx.actions.declare_file(ctx.label.name + ".serial.log")
+        traces = ctx.actions.declare_file(ctx.label.name + ".traces.log")
+        seconds = _TIMEOUT_SECONDS[ctx.attr.timeout]
+        full = lambda f: f.path
+        ctx.actions.run(
+            executable = ctx.executable._record,
+            arguments = [
+                            "uml" if ctx.attr.uml else "qemu",
+                            serial.path,
+                            traces.path,
+                            launcher.path,
+                        ] + ([] if ctx.attr.uml else [ctx.file._run_qemu.path]) +
+                        guest_args(full),
+            inputs = depset(
+                guest_files,
+                transitive = [
+                    d
+                    for dep in guest_deps
+                    for d in [
+                        dep[DefaultInfo].files,
+                        dep[DefaultInfo].default_runfiles.files,
+                    ]
+                ],
+            ),
+            outputs = [serial, traces],
+            env = {
+                "DCFS_HOST_TOOLS": ctx.file._host_tools.path,
+                "DCFS_PRESSURE_PROBE": ctx.file._pressure_probe.path,
+                "TEST_TARGET": str(ctx.label).lstrip("@"),
+                "TEST_TIMEOUT": str(seconds),
+            },
+            # Bazel's own limit for the action, else --remote_timeout's. The
+            # guest's is shorter (run_qemu and uml_runner read TEST_TIMEOUT).
+            execution_requirements = {"timeout": str(seconds)},
+            resource_set = _recording_resources,
+            mnemonic = "TlaTraceRecord",
+            progress_message = "Recording the traces of %{label}",
+        )
+        guest_lines.append("recorded=" + sp(traces))
+        guest_files = [traces]
+        guest_deps = []
+        output_groups = [OutputGroupInfo(serial_log = depset([serial]))]
 
     options_file, _ = _validate_options(
         ctx,
         runtime,
-        (
-            [
-                "launcher=" + sp(ctx.executable.uml_runner),
-                "uml=true",
-            ] if ctx.attr.uml else [
-                "launcher=" + sp(ctx.executable._launcher),
-                "run_qemu=" + sp(ctx.file._run_qemu),
-            ]
-        ) + [
+        guest_lines + [
             "daemon=" + ("true" if ctx.attr.daemon else "false"),
-        ] + ["guest_arg=" + a for a in qemu_args] + (
+        ] + (
             ["allow_cuts=" + ",".join(ctx.attr.allow_cuts)] if ctx.attr.allow_cuts else []
         ) + (
             [
@@ -189,16 +275,8 @@ def _tla_trace_test_impl(ctx):
     if refusal:
         fail(refusal)
 
-    files = [
+    files = guest_files + [
         options_file,
-        ctx.file._run_qemu,
-        ctx.file.initramfs,
-        ctx.file.modules,
-        ctx.file._kernel,
-        ctx.file._qboot,
-        ctx.file._host_tools,
-        ctx.file._pressure_probe,
-        ctx.file._mke2fs_conf,
         ctx.file._overrides,
         ctx.file._jar,
         ctx.file._community_modules,
@@ -219,34 +297,22 @@ def _tla_trace_test_impl(ctx):
         [ctx.file.exact_list] if ctx.file.exact_list else []
     )
     runfiles = ctx.runfiles(files = files, transitive_files = runtime.files)
-    deps = [
-        ctx.attr._validate,
-        ctx.attr._qemu,
-        ctx.attr._host_tools,
-        ctx.attr._launcher,
-        ctx.attr._mke2fs,
-        ctx.attr._mkfs_xfs,
-        ctx.attr._mkfs_btrfs,
-    ]
-    if ctx.attr.uml:
-        # The runner and what it reads (uml_runner_data).
-        runfiles = runfiles.merge(ctx.runfiles(files = ctx.files.uml_data))
-        deps += [ctx.attr.uml_runner] + ctx.attr.uml_data
-    for dep in deps:
+    for dep in [ctx.attr._validate] + guest_deps:
         runfiles = runfiles.merge(dep[DefaultInfo].default_runfiles)
+    environment = {"DCFS_TRACE_VALIDATE_OPTIONS": sp(options_file)}
+    if in_test:
+        environment["DCFS_HOST_TOOLS"] = sp(ctx.file._host_tools)
+        environment["DCFS_PRESSURE_PROBE"] = sp(ctx.file._pressure_probe)
     return [
         DefaultInfo(executable = executable, runfiles = runfiles),
-        RunEnvironmentInfo(environment = {
-            "DCFS_TRACE_VALIDATE_OPTIONS": sp(options_file),
-            "DCFS_HOST_TOOLS": sp(ctx.file._host_tools),
-            "DCFS_PRESSURE_PROBE": sp(ctx.file._pressure_probe),
-        }),
-    ]
+        RunEnvironmentInfo(environment = environment),
+    ] + output_groups
 
 _tla_trace_test = rule(
     implementation = _tla_trace_test_impl,
     test = True,
-    doc = "Runs a recording guest and validates every trace it produced " +
+    doc = "Runs a recording guest, in an action of its own, and validates " +
+          "every trace it produced " +
           "against formal/Trace.tla or formal/RevalTrace.tla (see " +
           "tools/trace_validate_main.cc).",
     attrs = {
@@ -345,6 +411,12 @@ _tla_trace_test = rule(
         "expect_reject_event": attr.string(
             doc = "An extended regular expression the first event the " +
                   "model cannot explain must match.",
+        ),
+        "_guest_in_test": attr.label(default = "//formal:trace_guest_in_test"),
+        "_record": attr.label(
+            default = "//tools:trace_record_tool_of_a_test",
+            executable = True,
+            cfg = "target",
         ),
         "_validate": attr.label(
             default = "//tools:trace_validate_tool_of_a_test",

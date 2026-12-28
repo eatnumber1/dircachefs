@@ -6,6 +6,7 @@
 # find no error; each known-bug variant must produce exactly its expected
 # counterexample.
 
+load("@bazel_skylib//rules:common_settings.bzl", "bool_flag")
 load("//third_party/tlaplus:apalache.bzl", "apalache_test")
 load("//third_party/tlaplus:tlc.bzl", "tlc_test")
 load(":atime_matrix.bzl", "atime_known_bugs", "atime_matrix")
@@ -4181,6 +4182,16 @@ exports_files(
     visibility = ["//tools:__pkg__"],
 )
 
+# Whether a tla_trace_test boots its guest itself, instead of an action that
+# records the traces for it (trace.bzl). For what is asked of a test's run and
+# an action does not hear: --test_env=DCFS_NOISY=1, --runs_per_test and
+# --nocache_test_results (test/qemu/README.md, "A noisy run").
+bool_flag(
+    name = "trace_guest_in_test",
+    build_setting_default = False,
+    visibility = ["//visibility:public"],
+)
+
 # Trace validation (README.md, "Trace validation"): the spec, its
 # configuration and the script the tla_trace_test targets run (in //dcfs and
 # //test/qemu, next to the guests that record the traces).
@@ -4198,6 +4209,7 @@ exports_files(
         "lifetime.tla",
         "reval.tla",
         "trace.bzl",
+        "trace_test.bzl",
     ] + DCFS_MODULES,
     visibility = ["//visibility:public"],
 )

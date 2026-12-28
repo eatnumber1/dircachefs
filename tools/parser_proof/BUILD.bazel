@@ -3784,6 +3784,34 @@ text_proof(
     source = "proof_only/harness_mount_path.cc",
 )
 
+# The recorder's lines in a guest's serial log, which a trace test reads.
+text_proof(
+    name = "trace_lines",
+    src = "//tools:trace_lines.cc",
+    lib = "//tools:trace_lines",
+    plants = [
+        (
+            "a_kind_forgotten",
+            "tag-place",
+            "return HasPrefix(text, tag);",
+            "return tag.size() != kNodeIdTag.size() && HasPrefix(text, tag);",
+        ),
+        (
+            "the_line_kept_whole",
+            "nothing-before-a-tag",
+            "!line.empty() && !HasAnyTagAsPrefix(line)",
+            "line.size() > 12 && !HasAnyTagAsPrefix(line)",
+        ),
+        (
+            "a_read_past_the_end",
+            "memory",
+            "if (text.size() < prefix.size()) return false;",
+            "if (text.size() + 1 < prefix.size()) return false;",
+        ),
+    ],
+    source = "proof_only/harness_trace_lines.cc",
+)
+
 # The reports between the daemon and the wrapper that starts it.
 cc_library(
     name = "report_text_stubs",

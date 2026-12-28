@@ -124,7 +124,8 @@ TEST_F(CiNoisyTest, TheDriverRunsWithTheKnobAndTheJobsOwnArguments) {
   EXPECT_THAT(host_.calls,
               ElementsAre(absl::StrCat(
                   "tools/bazel test --keep_going "
-                  "--test_env=DCFS_NOISY=1 --test_tag_filters=-quiet-only "
+                  "--test_env=DCFS_NOISY=1 --//formal:trace_guest_in_test "
+                  "--test_tag_filters=-quiet-only "
                   "--local_test_jobs=2 --runs_per_test_detects_flakes "
                   "--build_event_json_file=",
                   Path("noisy-report/n.bep.json"),
