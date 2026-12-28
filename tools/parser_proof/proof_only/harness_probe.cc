@@ -34,7 +34,8 @@
 // resolved (ResolveNames' `changed`), whose answer is not recorded though
 // RereadNamesOf counts the name as done: no request that changes one runs
 // during a start; what each statement does, and each request to the backing
-// filesystem; and Abseil's own asserts, which these runs are built without.
+// filesystem; an NFS source (Context::hidden_files), and so what is noted for a
+// killed run; and Abseil's own asserts, which these runs are built without.
 
 #include <algorithm>
 #include <array>

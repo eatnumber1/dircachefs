@@ -62,6 +62,9 @@ NotedDirectory Noted() {
           .boot_id = std::string(kBoot),
           .connection = kConnection};
 }
+constexpr int kOlderVersion = 1;
+constexpr int kNewerVersion = 3;
+LateObject Late() { return {.object = Handle(), .ino = 1, .changed = true}; }
 TakenName Name() {
   return {.directory = Handle(), .name = "\xff\nb", .hidden_name = ".hidden"};
 }
@@ -157,9 +160,13 @@ TEST_F(HiddenNameNotesTest, ALostKeyIsNotMadeAgain) {
 TEST_F(HiddenNameNotesTest, AnotherVersionIsRefused) {
   ASSERT_THAT(Open(), IsOk());
   ASSERT_OK_AND_ASSIGN(sqlite3::Connection db, Connect());
-  ASSERT_THAT(db.Exec("PRAGMA user_version = 2"), IsOk());
-  EXPECT_THAT(Open(), StatusIs(absl::StatusCode::kFailedPrecondition,
-                               HasSubstr("version 2")));
+  for (int version : {kOlderVersion, kNewerVersion}) {
+    ASSERT_THAT(db.Exec(absl::StrCat("PRAGMA user_version = ", version)),
+                IsOk());
+    EXPECT_THAT(Open(),
+                StatusIs(absl::StatusCode::kFailedPrecondition,
+                         HasSubstr(absl::StrCat("version ", version, ","))));
+  }
 }
 
 TEST_F(HiddenNameNotesTest, AKeyOfAnotherSizeIsRefusedAndNotQuoted) {
@@ -254,19 +261,40 @@ TEST_F(HiddenNameNotesTest, ALaterRunFindsTheNameThatDidNotComeBack) {
   EXPECT_THAT(later.Close(), IsOk());
 }
 
+// A late request's objects are known to every run of the boot, and to none of
+// the next. One that was found first and is then changed is a changed one.
+TEST_F(HiddenNameNotesTest, ABootSettlesWhatALateRequestChanges) {
+  ASSERT_OK_AND_ASSIGN(HiddenNameNotes notes, Open());
+  LateObject found = Late();
+  found.changed = false;
+  LateObject another = Late();
+  another.object.handle_type = 1;
+  another.ino = 2;
+  ASSERT_THAT(notes.NoteLate({{found, another}}, kBoot), IsOk());
+  EXPECT_THAT(notes.Late(), IsOkAndHolds(ElementsAre(found, another)));
+  ASSERT_THAT(notes.NoteLate({{Late()}}, kBoot), IsOk());
+  ASSERT_THAT(notes.NoteLate({{found}}, kBoot), IsOk());
+  ASSERT_THAT(notes.BeginRun(kBoot, std::nullopt), IsOk());
+  EXPECT_THAT(notes.Late(), IsOkAndHolds(ElementsAre(Late(), another)));
+  ASSERT_THAT(notes.BeginRun(kNextBoot, std::nullopt), IsOk());
+  EXPECT_THAT(notes.Late(), IsOkAndHolds(IsEmpty()));
+}
+
 // What another program, or a disk, has made of the rows.
 TEST_F(HiddenNameNotesTest, RowsThatAreNotDcfssAreErrors) {
   ASSERT_OK_AND_ASSIGN(HiddenNameNotes notes, Open());
   ASSERT_THAT(notes.Note(Noted(), Durability::kNormal), IsOk());
   ASSERT_THAT(notes.Take(Name()), IsOk());
+  ASSERT_THAT(notes.NoteLate({{Late()}}, kBoot), IsOk());
   ASSERT_OK_AND_ASSIGN(sqlite3::Connection db, Connect());
-  for (std::string_view table : {"noted", "taken"}) {
+  for (std::string_view table : {"noted", "taken", "late"}) {
     ASSERT_THAT(
         db.Exec(absl::StrCat("UPDATE ", table, " SET handle_type = 1 << 40")),
         IsOk());
   }
   EXPECT_THAT(notes.Directories(), Not(IsOk()));
   EXPECT_THAT(notes.Taken(), Not(IsOk()));
+  EXPECT_THAT(notes.Late(), Not(IsOk()));
   ASSERT_THAT(db.Exec("DELETE FROM run"), IsOk());
   EXPECT_THAT(notes.BeginRun(kBoot, std::nullopt),
               StatusIs(absl::StatusCode::kFailedPrecondition,
@@ -290,6 +318,14 @@ TEST_F(HiddenNameNotesTest, WhatDiffersInOneThingIsAnother) {
   elsewhere.directory.handle_type = 1;
   EXPECT_THAT((std::array{other_name, other_hidden_name, elsewhere}),
               testing::Each(testing::Ne(Name())));
+  LateObject other_object = Late();
+  other_object.object.handle_type = 1;
+  LateObject other_ino = Late();
+  other_ino.ino = 2;
+  LateObject found = Late();
+  found.changed = false;
+  EXPECT_THAT((std::array{other_object, other_ino, found}),
+              testing::Each(testing::Ne(Late())));
   using Before = HiddenNameNotes::Before;
   EXPECT_NE(Before{}, Before{.on_this_boot = true});
   EXPECT_NE(Before{}, Before{.cache_missed_removals = true});
@@ -342,7 +378,12 @@ TEST_F(HiddenNameNotesTest, EachStatementThatFailsIsSaid) {
       {.name = "taken",
        .call = [](HiddenNameNotes &n) { return n.Taken().status(); }},
       {.name = "give back",
-       .call = [](HiddenNameNotes &n) { return n.GiveBack(); }}};
+       .call = [](HiddenNameNotes &n) { return n.GiveBack(); }},
+      {.name = "note late",
+       .call =
+           [](HiddenNameNotes &n) { return n.NoteLate({{Late()}}, kBoot); }},
+      {.name = "late",
+       .call = [](HiddenNameNotes &n) { return n.Late().status(); }}};
   std::string directory = path_;
   auto new_key = []() -> absl::StatusOr<HiddenNameKey> { return kKey; };
   for (const Case &c : cases) {

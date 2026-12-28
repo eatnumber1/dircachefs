@@ -751,6 +751,20 @@ absl::StatusOr<std::optional<InodeId>> RowOfBackingObject(
     Context &ctx, const FileHandle &handle, uint64_t backing_gen,
     const struct statx &stx);
 
+// After a run that was killed on this boot over an NFS source: what it was
+// changing, of the rows `mutated`, the server may still change
+// (HiddenFiles::IsLate). dcfs makes one change at a time, whose objects have
+// unknown attributes until it has recorded it; so have files that were open
+// for writing, which are taken for such too.
+absl::Status NoteLateObjects(Context &ctx, HiddenFiles &hidden_files,
+                             std::span<const InodeId> mutated);
+// The same of `id`, which has or is to get a name in `dir`, if such a request
+// may change names there: it goes by the names, whatever object has them then.
+absl::Status NoteNamedInLateDirectory(Context &ctx, InodeId dir, InodeId id);
+// Has each of those that are noted known by its nodeid, if the cache has a row
+// of it.
+absl::Status FindLateRows(Context &ctx, HiddenFiles &hidden_files);
+
 // The rows of the backing inode number `ino`: that object's, and any left from
 // objects that had the number before it.
 absl::StatusOr<std::vector<InodeId>> RowsOfBackingNumber(Context &ctx,
@@ -813,8 +827,13 @@ struct FillSnapshot {
 // Snapshot for a fill, taken before its first backing syscall.
 FillSnapshot BeginFill(const Context &ctx);
 
+// Whether nothing is ever recorded of `id`, whose every use asks the backing: a
+// directory at or below a mountpoint name (MountpointNames::Below), or what a
+// killed run's last request may still change (HiddenFiles::IsLate).
+bool IsNeverRecorded(const Context &ctx, InodeId id);
+
 // Whether a fill that took `snapshot` may record something about `id` now: not
-// of a directory at or below a mountpoint name (MountpointNames::Below).
+// if IsNeverRecorded.
 bool CanFill(const Context &ctx, FillSnapshot snapshot, InodeId id);
 // Whether no mutation of `id` has begun or ended since `snapshot`.
 bool NoMutationSince(const Context &ctx, FillSnapshot snapshot, InodeId id);

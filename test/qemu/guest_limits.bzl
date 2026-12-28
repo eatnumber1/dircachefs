@@ -342,6 +342,7 @@ GUEST_LIMITS = {
     "//test/qemu:removal_power_loss_test_btrfs": ("moderate", 1, 11.4, 11.4, "2026-12-25", "plain"),
     "//test/qemu:nfs_automount_test": ("short", 6, 6.5, 7.3, "2026-12-24", "asan"),
     "//test/qemu:nfs_recall_test": ("moderate", 10, 21.6, 26.4, "2026-12-25", "plain"),
+    "//test/qemu:nfs_late_request_test": ("moderate", 6, 21.0, 23.2, "2026-12-27", "plain"),
     "//test/qemu:nfs_removal_test": ("moderate", 6, 21.0, 23.2, "2026-12-24", "plain"),
     "//test/qemu:nfs_listing_test": ("moderate", 6, 11.6, 22.6, "2026-12-27", "tsan"),
     "//test/qemu:nfs_sync_test": ("moderate", 6, 21.0, 26.5, "2026-12-25", "plain"),

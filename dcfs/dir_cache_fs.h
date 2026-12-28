@@ -597,8 +597,13 @@ class DirCacheFS : private Bookkeeping {
   // As ReplyEntry, for a READDIRPLUS's `entries`.
   absl::Status ReplyListed(FuseRequest &req,
                            std::vector<FuseDirEntryPlus> &entries, size_t size);
-  // READDIR and READDIRPLUS of a directory at or below a mountpoint name: from
-  // the backing each time, with its own offsets, as nothing of it is recorded.
+  // ReadDirectoryFrom, but for dcfs's own names of removed files, and with the
+  // root's ".." as dcfs shows it: as many as one getdents64 gives, and none at
+  // the end alone.
+  absl::StatusOr<std::vector<BackingDirent>> NamesBelow(InodeId dir, off_t off,
+                                                        size_t size);
+  // READDIR and READDIRPLUS of a directory that IsNeverRecorded: from the
+  // backing each time, with its own offsets.
   absl::Status ReaddirBelow(FuseRequest &req, InodeId dir, size_t size,
                             off_t off);
   // The entry of `name` in such a directory; without a nodeid if it is gone.
@@ -609,7 +614,7 @@ class DirCacheFS : private Bookkeeping {
   // it. The child's name can then be looked up.
   absl::Status ReaddirOfWalk(FuseRequest &req, InodeId mountpoint, size_t size,
                              off_t off, bool plus);
-  // What a listing of `dir`, below a mountpoint name, has of `dirent`: with
+  // What a listing of `dir`, which IsNeverRecorded, has of `dirent`: with
   // what it leads to, or the name alone.
   EntryReply ListedBelow(InodeId dir, const BackingDirent &dirent);
   // `dirent` as ReaddirOfWalk lists it, if it does.

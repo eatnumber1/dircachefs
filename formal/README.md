@@ -66,6 +66,9 @@ NFS backing, where the server forgets a file with its last name and the
 kernel's client changes the directory with no request of dcfs's: see
 [The NFS removal model](#the-nfs-removal-model).
 
+`late_requests.tla` covers what an NFS server does of a killed run after the
+next start: see [The late requests model](#the-late-requests-model).
+
 `listing.tla` covers a directory that is listed in parts, with changes of it
 and a reader in between: see [The listing model](#the-listing-model).
 
@@ -6364,7 +6367,8 @@ this one's hidden names as files), it alone writes the key's file, and nobody
 changes the export behind the client.
 
 Not in the model: a request of a client that lost its power or of a daemon
-that was killed, carried out after the next start has looked (row F3155); a
+that was killed, carried out after the next start has looked ([The late requests
+model](#the-late-requests-model)); a
 file whose every name the cache has lost while a program can still open it
 (row F3154); and the new row that a lookup makes for a file whose handle has
 changed.
@@ -6573,6 +6577,49 @@ list is closed: a sixth cause is a new question.
 | `mapped_replace` | `ReplaceAtomicOther` | the same, but the program has closed the file and only maps it, and the name it had opened is gone: the client hides the file by a name of its own. No start mends what a power loss leaves, and if the server refuses the rename that follows, the name is gone and the old file goes with its last user. So too where the server or the key's file refuses the hidden name (russ, 2026-12-26: "Yes, this limitation seems hard to avoid. I accept it. Document it") |
 | `overtaken_times` | `TimesStay` | with more than `max_background` requests queued, a program closes a removed file and sets the directory's times, and the `RELEASE` comes after (row F3139) |
 | `overtaken_replace` | `ReplaceAtomicAlways` | with more than `max_background` requests queued (`fs/fuse/dev.c:flush_bg_queue`) a rename is served before the `RELEASE` of an earlier close, and dcfs hides the file first, as if it were open: the same moment (row F3139) |
+
+## The late requests model
+
+`late_requests.tla` (row F3155) covers what dcfs records, and lets the kernel
+keep, over an NFS source whose server has yet to do a request of a killed run.
+The rules are at the head of the module. It has a directory, a file and one
+that a create makes, whose name the file may be moved onto; for each a number
+stands for all there is to know of it, and goes up with each change.
+
+| Property | Claim |
+|---|---|
+| `RowsTrue` | while dcfs runs, what its cache has of an object is what the server has |
+| `KernelTrue` | so is what the kernel keeps |
+
+`MC_late_requests.cfg` has three changes and four starts, each after a clean
+stop or a kill, with a boot between or none, and with the cache or a new one: a
+cache is deleted after a clean stop alone (see the limitations). It has 148,328
+states and takes a few seconds.
+
+Not in the model: how long the kernel keeps names. A rename takes a name's
+timeout with it (`FuseHandlesTest.ARenamedNameKeepsItsTimeout`), so while
+anything is noted no name has one
+(`LateRequestTest.NoNameThatMayMoveThereIsKept`). Nor the requests of the NFS
+client's own, the `REMOVE` of a `.nfs` name: [The NFS removal
+model](#the-nfs-removal-model) has it.
+
+| Variant | Bug | Expected | The counterexample |
+|---|---|---|---|
+| `known_bugs/late_requests_not_noted` | a start notes nothing, as until F3155 | `RowsTrue` | a rename is killed, the next run records the directory, and the server does the rename |
+| `known_bugs/late_requests_unmarked` | dcfs gives a directory its time back without the mark of a change (rule 1) | `RowsTrue` | it is killed in that |
+| `known_bugs/late_requests_read_recorded` | what is read of a noted object is recorded (rule 3) | `RowsTrue` | the request is done after the read |
+| `known_bugs/late_requests_change_recorded` | what this run's own change did to one is recorded (rule 3) | `RowsTrue` | the request is done after that change |
+| `known_bugs/late_requests_kernel_keeps` | the kernel keeps it (rule 3) | `KernelTrue` | the request is done after the answer |
+| `known_bugs/late_requests_found_recorded` | what is found in a noted directory is recorded (rule 4) | `RowsTrue` | a create is killed in its second request, which is done once the file was found |
+| `known_bugs/late_requests_put_recorded` | what a run itself makes there is recorded (rule 4) | `RowsTrue` | a create is killed; the next run makes a file of its own with that name, which the request then changes |
+| `known_bugs/late_requests_moved_recorded` | what a run moves there is recorded (rule 4) | `RowsTrue` | a create is killed; the next run moves a file onto that name, which the request then changes |
+| `known_bugs/late_requests_notes_in_cache` | the notes go with the cache (rule 5) | `RowsTrue` | a kill, a start, a clean stop, a new cache |
+| `known_bugs/late_requests_one_run` | a note lasts for one run (rule 6) | `RowsTrue` | the run after the next records the directory |
+
+| Limitation | Violates | What happens |
+|---|---|---|
+| `limitations/late_requests_cache_deleted` | `RowsTrue` | the cache is deleted after a kill, before a start has noted what the run was changing |
+| `limitations/late_requests_other_client` | `RowsTrue` | the machine has another hostname after the boot: the server takes it for another client and does not wait for the old one's requests |
 
 ## The listing model
 

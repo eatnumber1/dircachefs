@@ -2639,6 +2639,61 @@ tlc_test(
     spec = "nfs_sync.tla",
 )
 
+# The late requests model (late_requests.tla; README.md, "The late requests
+# model"; row F3155): what dcfs records over an NFS source whose server has yet
+# to do a request of a killed run.
+tlc_test(
+    name = "late_requests_test",
+    resources = "default",
+    size = "medium",
+    timeout = "moderate",
+    config = "MC_late_requests.cfg",
+    spec = "late_requests.tla",
+)
+
+LATE_REQUESTS_KNOWN_BUGS = {
+    "late_requests_change_recorded": "RowsTrue",
+    "late_requests_found_recorded": "RowsTrue",
+    "late_requests_kernel_keeps": "KernelTrue",
+    "late_requests_moved_recorded": "RowsTrue",
+    "late_requests_not_noted": "RowsTrue",
+    "late_requests_notes_in_cache": "RowsTrue",
+    "late_requests_one_run": "RowsTrue",
+    "late_requests_put_recorded": "RowsTrue",
+    "late_requests_read_recorded": "RowsTrue",
+    "late_requests_unmarked": "RowsTrue",
+}
+
+[
+    tlc_test(
+        name = "known_bug_%s_test" % bug,
+        resources = "small",
+        size = "small",
+        timeout = "short",
+        config = "known_bugs/%s.cfg" % bug,
+        expect_violation = "Invariant %s is violated" % invariant,
+        spec = "known_bugs/%s.tla" % bug,
+        srcs = ["late_requests.tla"],
+    )
+    for bug, invariant in LATE_REQUESTS_KNOWN_BUGS.items()
+]
+
+[
+    tlc_test(
+        name = "limitation_late_requests_%s_test" % limit,
+        resources = "small",
+        size = "small",
+        timeout = "short",
+        config = "limitations/late_requests_%s.cfg" % limit,
+        expect_violation = "Invariant RowsTrue is violated",
+        spec = "late_requests.tla",
+    )
+    for limit in [
+        "cache_deleted",
+        "other_client",
+    ]
+]
+
 # The cache filesystem's WAL (cachefs_wal.tla; README.md, "The cache
 # filesystem's WAL"): SQLite's WAL commit, checkpoint and recovery on the
 # cache filesystem, against dcfs.tla's axiom dbOpts, per filesystem.
