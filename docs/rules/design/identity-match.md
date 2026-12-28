@@ -43,11 +43,11 @@ syscall.
 
 When the backing filesystem recycles an inode number, the old row no
 longer matches. dcfs invalidates it (deletes it; see the trigger in
-[the schema](#the-schema)) and creates a new row with a new id and
-generation. A handle for the old row then gets `ESTALE` from dcfs itself:
-the old node id never resolves to the new row, so `OpenNode`'s
-`VerifyBackingIdentity` rejects the mismatch whenever the kernel reaches
-dcfs for it.
+[the schema](#the-schema)) and creates a new row with another generation,
+and with another id where ids are counted up. A handle for the old row then
+gets `ESTALE`: from the kernel, which compares the generation of the
+`LOOKUP(nodeid, ".")` reply, or from dcfs, where the id has no row or is held
+for the old object.
 
 **`ESTALE` from `open_by_handle_at` is not proof of absence** (step
 11.3b). xfs and btrfs also return it for an inode the device cannot read,

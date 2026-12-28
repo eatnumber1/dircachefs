@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "absl/container/flat_hash_map.h"
+#include "absl/container/flat_hash_set.h"
 #include "absl/status/statusor.h"
 #include "absl/types/span.h"
 
@@ -28,6 +29,10 @@ struct DeclaredLicences {
   // By the name before `//` in a label, the other repositories (`decl` of
   // tools/licenses.json).
   absl::flat_hash_map<std::string, std::string> repositories;
+  // The labels of the single files of other repositories whose use is
+  // unrestricted (`exempt` of tools/licenses.json): headers under the LGPL, of
+  // which dcfs uses what section 5 allows (//tools/licence_use:tree_test).
+  absl::flat_hash_set<std::string> unrestricted;
 };
 
 absl::StatusOr<DeclaredLicences> ParseDeclaredLicences(

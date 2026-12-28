@@ -19,11 +19,11 @@
 (* What it checks, in ident.tla's terms: a nodeid's replies carry one      *)
 (* generation per incarnation (NoBadInode, OneHandleOneObject for its own  *)
 (* references); a nodeid whose row went is never handed out again (today's *)
-(* identity, Target = FALSE: its AUTOINCREMENT row id); with Target = TRUE *)
-(* (trace_tests/ident_target.cfg: its nodeid is the backing inode number,  *)
-(* which comes back) it may come back once the kernel holds no inode for   *)
-(* it, with any generation. Target is ident.tla's constant for that        *)
-(* choice, set in the trace configuration; it is not a dcfs setting. A     *)
+(* identity, Target = FALSE: its AUTOINCREMENT row id); if its nodeid is   *)
+(* the backing inode number, which comes back (the begin line says         *)
+(* "derived", or Target = TRUE: trace_tests/ident_target.cfg), it may come *)
+(* back once the kernel holds no inode for it, with any generation. Target *)
+(* is ident.tla's constant for that choice; it is not a dcfs setting. A    *)
 (* reopen is served exactly when ident.tla's identity check (SameObject,   *)
 (* or anything with BugSkipVerify) says the object it reached is the       *)
 (* row's, and a stale or mismatched one makes the row go before anything   *)
@@ -62,6 +62,11 @@ E == Events[l]
 Ev(name) == l <= NumEvents /\ E.ev = name
 Has(e, f) == f \in DOMAIN e
 
+\* Whether the traced nodeid is the backing inode number, which comes back:
+\* the begin line says so ("derived"; a row id that counts up, of a backing
+\* whose handles dcfs does not read, has none), or the configuration does.
+ComesBack == Target \/ (Has(Log[1], "derived") /\ Log[1].derived)
+
 \* What the code has equals the model's: the row, and dcfs's lookup count
 \* where the line has it. Old logs omit st.bt, leaving rowBt free.
 StepAny ==
@@ -93,10 +98,9 @@ TraceInit ==
 
 \* An entry reply (LOOKUP, a READDIRPLUS entry, LOOKUP of "." or "..",
 \* LINK, CREATE, TMPFILE): the row exists and the generation is the one every
-\* earlier reply carried. With Target = FALSE (the default cfg) a nodeid whose
-\* row went is never handed out again. With Target = TRUE (ident_target.cfg) a
-\* nodeid is the backing inode number, which comes back: after its row went
-\* (gone) and the kernel holds no inode for it, a reply begins a new
+\* earlier reply carried. A row id whose row went is never handed out again. A
+\* nodeid that is the backing inode number comes back (ComesBack): after its
+\* row went (gone) and the kernel holds no inode for it, a reply begins a new
 \* incarnation with any generation; while the kernel still holds one, only its
 \* own generation is handed out.
 \* (A row that went while the kernel held the nodeid may come back under it
@@ -115,7 +119,7 @@ TraceInit ==
 Relinks(e) == retired /\ held /\ e.fgen = fgen /\ e.via \in {"link", "lookup"}
 T_IdReply ==
     /\ Ev("reply") /\ ~stale
-    /\ Target \/ ~gone \/ Relinks(E)
+    /\ ComesBack \/ ~gone \/ Relinks(E)
     /\ E.st.row /\ E.fgen # ""
     /\ fgen = "" \/ fgen = E.fgen \/ (gone /\ ~held)
     /\ fgen' = E.fgen /\ held' = TRUE /\ gone' = FALSE /\ retired' = FALSE
@@ -140,9 +144,12 @@ Served(e) ==
 
 \* A reopen of its handle (OpenNode): a stale handle (its object freed, or
 \* recycled with another generation in the handle), or an object it
-\* reached, served exactly when the identity check says it is the row's.
+\* reached, served exactly when the identity check says it is the row's. The
+\* row may be one that a LOOKUP of "." has just made for a handle whose nodeid
+\* the kernel does not hold (RecordByNumber), whose reply is still to come.
+MadeForHandle == ComesBack /\ gone /\ ~held
 T_IdResolve ==
-    /\ Ev("resolve") /\ ~stale /\ row
+    /\ Ev("resolve") /\ ~stale /\ (row \/ MadeForHandle)
     /\ IF E.outcome = "stale_handle" THEN TRUE
        ELSE (E.outcome = "served") = Served(E)
     /\ stale' = (E.outcome # "served")

@@ -171,6 +171,12 @@ class DirCacheFS : private Bookkeeping {
                        const SetattrRequest &request);
 
   absl::Status Lookup(FuseRequest &req, InodeId parent, std::string_view name);
+  // Before the reply to a LOOKUP of ".", which the kernel sends when it has a
+  // handle and no inode for it: the one request that may name an object the
+  // cache has nothing of, as the reply's generation is compared with the
+  // handle's (fs/fuse/inode.c:fuse_get_dentry). Gives it a row.
+  // Pinned: FuseHandlesTest.TheAnswersToLookupOfDotDecideTheErrorOfTheHandle
+  absl::Status RecordObjectOfHandle(InodeId id);
   // Drop `nlookup` of the kernel's lookups of `id` (see lookups_). Inode
   // rows persist across restarts (that is what keeps NFS handles valid) and
   // are not touched; only a removed object's in-memory record (removed_)
@@ -354,6 +360,11 @@ class DirCacheFS : private Bookkeeping {
   // itself in SOURCE's root (its LOOKUP is any name's, answered with its
   // empty directory by EntryFor).
   std::optional<std::string> MountpointOf(const ProtocolRequest &request) const;
+  // Whether `request` is on a nodeid that the kernel has from an object that is
+  // gone, while its row is another's, which has the inode number now
+  // (Context::held_generations): only a LOOKUP of "." means that one, which the
+  // kernel sends for a file handle that it knows no inode of.
+  bool MeansAnotherObject(const ProtocolRequest &request) const;
   // The error to answer `req` with in place of serving it, if it is what the
   // thread of failed_make_ sends for that make again: a LOOKUP of the name, or
   // the same make (overlayfs repeats it with no LOOKUP before it). Taken once.
@@ -1732,6 +1743,11 @@ class DirCacheFS : private Bookkeeping {
   // removed records until they move into it (row F2004, slice 1), so its
   // Of(id) shows only `lookups`.
   DaemonLifetimes lookups_;
+  // Counts an entry reply of `id`, which tells the kernel its generation too.
+  void CountLookup(InodeId id);
+  // Whether the kernel holds the object of `entry`, and not one that had its
+  // inode number before it.
+  bool KernelHolds(const EntryReply &entry) const;
 
   // Objects removed from the backing filesystem (no link left, no dcfs
   // open) whose nodeid the kernel still holds: a process's removed working
@@ -1816,8 +1832,19 @@ class DirCacheFS : private Bookkeeping {
   // be all that keeps the object, which the row's handle reaches until the
   // retry, and a removed record after it. The last FORGET drops the descriptor
   // (ForgetRecord). A crash loses them: the next start then probes the rows,
-  // which are dirty (dcfs/backing.cc, ProbeRecoveredRows).
-  absl::flat_hash_map<InodeId, std::optional<FileDescriptor>> refused_deletes_;
+  // which are dirty (dcfs/backing.cc, ProbeRecoveredRows). `fuse_gen` is the
+  // row's generation, -1 if it could not be read, which is no row's: with no
+  // descriptor the object's inode number, and with it the nodeid, may be
+  // another object's by the retry.
+  struct RefusedDelete {
+    std::optional<FileDescriptor> held;
+    int64_t fuse_gen = -1;
+  };
+  absl::flat_hash_map<InodeId, RefusedDelete> refused_deletes_;
+  // Notes one, of the row that is there.
+  void NoteRefusedDelete(InodeId id, std::optional<FileDescriptor> held);
+  // Whether the row of `id` is still the one whose delete was refused.
+  bool IsRowOf(InodeId id, const RefusedDelete &refused);
   // Objects one of whose names is gone, which nobody could read since
   // (Removal's kNothing), each by the descriptor held on it: whether it has a
   // name is read at the next retry (RetryRefusedDeletes). Until then the

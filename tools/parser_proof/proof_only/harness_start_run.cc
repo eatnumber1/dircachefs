@@ -153,6 +153,7 @@ void AnyLastRun(StartDatabase &db) {
   db.held_mount = true;
   db.boot = db.mount = LastSeen::kThis;
   db.clean = Either("clean");
+  db.unnamed_rows = Either("unnamed-rows");
   if (kStart == Start::kTrusted) db.clean = true;
   if (kStart == Start::kDied) db.clean = false;
   if (kStart == Start::kRebooted) {
@@ -261,6 +262,7 @@ void CheckTheStart(const Context &ctx, const RowsToRecover &rows,
             (before.boot != LastSeen::kNone && !g_start.ids_vouched_before),
         "ids-forgotten");
   Check(g_start.db.ids == IdsRecord::kThis, "ids-not-recorded");
+  Check(ctx.unnamed_rows == before.unnamed_rows, "unnamed-rows-forgotten");
   Check(rows.last_run_died == (!before.clean && kStart != Start::kRebooted),
         "last-run-died");
   for (size_t i = 0; i < kStartRows; ++i) {

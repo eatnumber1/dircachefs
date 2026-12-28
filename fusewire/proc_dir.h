@@ -85,6 +85,10 @@ class ProcDir final {
   // The two settings as they are now.
   absl::StatusOr<OverflowIds> ReadOverflowIds() const;
 
+  // The mount table of this process's mount namespace
+  // (proc_pid_mountinfo(5)).
+  absl::StatusOr<std::string> ReadMyMountinfo() const;
+
   // The descriptor itself, /proc's root (O_PATH), for what the daemon reads
   // of its own process beneath it: its mount table and its start time.
   // Invalid in a default ProcDir.

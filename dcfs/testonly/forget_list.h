@@ -165,6 +165,7 @@ absl::Status ForgetDirtyRow(Context &ctx, const RowKey &key);
 // next start, or the next sweep of the pins, do more.
 absl::Status ForgetCleanShutdown(Context &ctx, const RowKey &key);
 absl::Status ForgetSynced(Context &ctx, const RowKey &key);
+absl::Status ForgetThatAllAreNamed(Context &ctx, const RowKey &key);
 absl::Status ForgetClosedMountpoints(Context &ctx, const RowKey &key);
 absl::Status ForgetIdMap(Context &ctx, const RowKey &key);
 absl::Status ForgetPinSweep(Context &ctx, const RowKey &key);

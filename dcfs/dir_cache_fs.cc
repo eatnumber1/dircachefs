@@ -330,6 +330,7 @@ DirCacheFS::DirCacheFS(Context &ctx, const Options &opts, absl::Time started)
   ctx_.open_files = &open_files_held_;
   ctx_.unmarked_holds = &unmarked_holds_;
   ctx_.removed = &removed_.identities();
+  ctx_.lookup_counts = &lookups_.Counts();
   size_t max_held_fds = written_.max_held();
   std::string source = MaxHeldFds(opts).second;
   if (max_held_fds == 0) {
@@ -360,6 +361,7 @@ DirCacheFS::~DirCacheFS() {
   if (ctx_.open_files == &open_files_held_) ctx_.open_files = nullptr;
   if (ctx_.unmarked_holds == &unmarked_holds_) ctx_.unmarked_holds = nullptr;
   if (ctx_.removed == &removed_.identities()) ctx_.removed = nullptr;
+  if (ctx_.lookup_counts == &lookups_.Counts()) ctx_.lookup_counts = nullptr;
 }
 
 absl::StatusOr<InitChoice> DirCacheFS::Init(const InitOffer &offer) {
@@ -455,6 +457,7 @@ void DirCacheFS::Destroy() {
   // The kernel holds no nodeid now. No effects: the table holds no written
   // file or record yet (dir_cache_fs.h, lookups_).
   StepLifetime(lookups_, DaemonLifetimes::Destroyed{});
+  ctx_.held_generations.clear();
   EraseInOrder(pins_);
   written_.Clear();
   LeaveHiddenNames();
@@ -819,8 +822,7 @@ absl::Status DirCacheFS::ReplyEntry(FuseRequest &req, EntryReply entry) {
     SettlePlaceholder(static_cast<InodeId>(entry.nodeid));
   };
   RETURN_IF_ERROR(req.ReplyEntry(entry));
-  StepLifetime(lookups_, DaemonLifetimes::EntryReplied{
-                             .id = static_cast<InodeId>(entry.nodeid)});
+  CountLookup(static_cast<InodeId>(entry.nodeid));
   NoteLifetime(static_cast<InodeId>(entry.nodeid), LifetimeStep::kLookup);
   return absl::OkStatus();
 }
@@ -1199,11 +1201,13 @@ void DirCacheFS::RetiredInMemory(InodeId id,
   written_.Take(id);
   // A row that was already gone (invalidated meanwhile) leaves nothing to
   // answer from.
-  if (held.has_value() && row.has_value() && lookups_.Counted(id).has_value()) {
+  if (!row.has_value()) return;
+  if (held.has_value() && lookups_.Counted(id).has_value()) {
     removed_.Keep(id, Removed{.row = *row, .fd = *std::move(held)});
-  } else if (row.has_value()) {
-    RemoveHiddenNames(row->backing_ino);
+    return;
   }
+  NoteHeldGeneration(ctx_, id, row->fuse_gen);
+  RemoveHiddenNames(row->backing_ino);
 }
 
 void DirCacheFS::ReadAttrs(InodeId id,
@@ -1353,10 +1357,27 @@ void DirCacheFS::SettleRemoval(Removal &removal, bool recorded) {
   }
   if (removal.fate != Removal::Fate::kRetire) return;
   if (!recorded || !removal.retired) {
-    refused_deletes_.insert_or_assign(removal.id, std::move(removal.held));
+    NoteRefusedDelete(removal.id, std::move(removal.held));
     return;
   }
   RetiredInMemory(removal.id, removal.retired_row, std::move(removal.held));
+}
+
+void DirCacheFS::NoteRefusedDelete(InodeId id,
+                                   std::optional<FileDescriptor> held) {
+  RefusedDelete refused{.held = std::move(held)};
+  if (absl::StatusOr<CachedAttr> row = GetAttr(ctx_, id); row.ok()) {
+    refused.fuse_gen = row->fuse_gen;
+  }
+  refused_deletes_.insert_or_assign(id, std::move(refused));
+}
+
+bool DirCacheFS::IsRowOf(InodeId id, const RefusedDelete &refused) {
+  // (The object it holds has its inode number still.)
+  if (refused.held.has_value()) return true;
+  absl::StatusOr<CachedAttr> row = GetAttr(ctx_, id);
+  // One that cannot be read is tried, and refused again.
+  return !row.ok() || std::cmp_equal(row->fuse_gen, refused.fuse_gen);
 }
 
 void DirCacheFS::RetryRefusedDeletes() {
@@ -1371,7 +1392,7 @@ void DirCacheFS::RetryRefusedDeletes() {
         continue;
       }
       if (stx->stx_nlink == 0) {
-        refused_deletes_.insert_or_assign(id, std::move(unread->second));
+        NoteRefusedDelete(id, std::move(unread->second));
       }
     }
     unread_removals_.erase(unread);
@@ -1380,10 +1401,14 @@ void DirCacheFS::RetryRefusedDeletes() {
 }
 
 void DirCacheFS::RetryRefusedDelete(InodeId id) {
-  std::optional<FileDescriptor> &held = refused_deletes_.at(id);
-  if (held.has_value()) {
+  RefusedDelete &refused = refused_deletes_.at(id);
+  if (!IsRowOf(id, refused)) {
+    refused_deletes_.erase(id);
+    return;
+  }
+  if (refused.held.has_value()) {
     BackingCall("StatFd");
-    absl::StatusOr<struct statx> stx = StatFd(ctx_, *held);
+    absl::StatusOr<struct statx> stx = StatFd(ctx_, *refused.held);
     if (!stx.ok()) {
       LogPhase3Failure("the retry of a refused delete", stx.status());
       return;
@@ -1395,7 +1420,7 @@ void DirCacheFS::RetryRefusedDelete(InodeId id) {
       return;
     }
   }
-  if (absl::Status retired = RetireRemoved(id, held); !retired.ok()) {
+  if (absl::Status retired = RetireRemoved(id, refused.held); !retired.ok()) {
     LOG(WARNING) << "could not delete the row of removed inode " << id
                  << " (tried again at the next removal and at the stop): "
                  << retired;
@@ -1639,13 +1664,40 @@ void DirCacheFS::SettlePlaceholder(InodeId id) {
   placeholders_.erase(id);
 }
 
+bool DirCacheFS::MeansAnotherObject(const ProtocolRequest &request) const {
+  if (ctx_.held_generations.empty()) return false;
+  if (request.op == Op::kLookup && request.name == ".") return false;
+  return absl::c_any_of(std::array{request.ino, request.newparent},
+                        [&](Ino id) {
+                          auto held = ctx_.held_generations.find(id);
+                          if (held == ctx_.held_generations.end()) return false;
+                          // One with no row, or that cannot be read, gets its
+                          // error as ever.
+                          absl::StatusOr<CachedAttr> row = GetAttr(ctx_, id);
+                          return row.ok() && row->fuse_gen != held->second;
+                        });
+}
+
+bool DirCacheFS::KernelHolds(const EntryReply &entry) const {
+  auto id = static_cast<InodeId>(entry.nodeid);
+  if (!lookups_.Counted(id).has_value()) return false;
+  auto held = ctx_.held_generations.find(id);
+  return held == ctx_.held_generations.end() ||
+         held->second == entry.generation;
+}
+
+void DirCacheFS::CountLookup(InodeId id) {
+  StepLifetime(lookups_, DaemonLifetimes::EntryReplied{.id = id});
+  ctx_.held_generations.erase(id);
+}
+
 std::optional<std::string> DirCacheFS::MountpointOf(
     const ProtocolRequest &request) const {
   const MountpointNames &mountpoints = ctx_.mountpoints;
   if (mountpoints.names.empty()) return std::nullopt;
   for (Ino id : {request.ino, request.newparent}) {
     if (auto it = mountpoints.ids.find(id); it != mountpoints.ids.end()) {
-      return it->second;
+      return it->second.name;
     }
   }
   // The name itself, but its LOOKUP (served as any name's, EntryFor
@@ -1782,7 +1834,7 @@ absl::Status DirCacheFS::ServeMountpoint(
           held.has_value()) {
         ASSIGN_OR_RETURN(EntryReply entry, EntryBelow(id, request.name));
         // (An Ino, as a subvolume's nodeid is negative there.)
-        if (held == static_cast<Ino>(entry.nodeid)) {
+        if (held == static_cast<Ino>(entry.nodeid) && KernelHolds(entry)) {
           return ReplyEntry(req, entry);
         }
       }
@@ -2046,7 +2098,7 @@ absl::optional_ref<const FileDescriptor> DirCacheFS::UnseenFdOf(
 }
 
 bool DirCacheFS::IsKnownOutside(InodeId id) const {
-  if (!ctx_.mountpoints.Guarded()) return true;
+  if (!ctx_.MayLackSide()) return true;
   absl::StatusOr<bool> known = KnownOutside(ctx_, id);
   return known.ok() && *known;
 }
@@ -2915,6 +2967,16 @@ absl::Status DirCacheFS::SetattrRemoved(FuseRequest &req, InodeId id,
   return req.ReplyAttr(*st, ReplyTimeoutFor(id, *fresh));
 }
 
+absl::Status DirCacheFS::RecordObjectOfHandle(InodeId id) {
+  if (!IsDerivedNodeid(id) || removed_.Contains(id) ||
+      !ctx_.filesystem.handle_format.has_value() ||
+      !absl::IsNotFound(GetAttr(ctx_, id).status())) {
+    return absl::OkStatus();
+  }
+  return RecordByNumber(ctx_, opts_.proc_dir, id,
+                        InterruptionPoint("a lookup of a handle's object"));
+}
+
 absl::Status DirCacheFS::Lookup(FuseRequest &req, InodeId parent,
                                 std::string_view name) {
   // "." and "..": an interruption point before a refresh, if one is
@@ -2925,6 +2987,7 @@ absl::Status DirCacheFS::Lookup(FuseRequest &req, InodeId parent,
     return ReplyEntry(req, entry);
   }
   if (name == ".") {
+    RETURN_IF_ERROR(RecordObjectOfHandle(parent));
     ASSIGN_OR_RETURN(
         EntryReply entry,
         EntryFor(parent, InterruptionPoint("a lookup of \".\"'s refresh")));
@@ -2982,7 +3045,9 @@ absl::Status DirCacheFS::Lookup(FuseRequest &req, InodeId parent,
   if (IsMadePlaceholder(result.id)) remaking_placeholder_ = result.id;
   // A mountpoint's name (the mount's path walk looks it up): its empty
   // directory (EntryFor).
-  if (parent == kRootInode) ctx_.mountpoints.NoteInRoot(name, result.id);
+  if (parent == kRootInode) {
+    RETURN_IF_ERROR(NoteInRoot(ctx_, name, result.id));
+  }
   absl::Cleanup remade = [&] {
     remaking_placeholder_.reset();
     remade_placeholder_.reset();
@@ -3175,6 +3240,7 @@ void DirCacheFS::Forget(FuseRequest &req, InodeId id, uint64_t nlookup) {
     const InodeId ids[] = {id};
     ReconcileWritten(ids);
     bad_time_warned_.erase(id);
+    ctx_.held_generations.erase(id);
     ctx_.keeps_atime.erase(id);
     ctx_.owner_is_mapped.erase(id);
     spinups_.Forgot(static_cast<Ino>(id));
@@ -3202,6 +3268,7 @@ void DirCacheFS::ForgetMulti(FuseRequest &req,
   ReconcileWritten(dropped);
   for (InodeId id : dropped) {
     bad_time_warned_.erase(id);
+    ctx_.held_generations.erase(id);
     ctx_.keeps_atime.erase(id);
     ctx_.owner_is_mapped.erase(id);
     spinups_.Forgot(static_cast<Ino>(id));
@@ -3940,7 +4007,7 @@ void DirCacheFS::ForgetRemovedFile(InodeId id) {
 void DirCacheFS::ForgetRecord(InodeId id, ReinstatedHold hold) {
   if (auto refused = refused_deletes_.find(id);
       refused != refused_deletes_.end()) {
-    refused->second.reset();
+    refused->second.held.reset();
   }
   unread_removals_.erase(id);
   auto it = removed_.Find(id);
@@ -5009,7 +5076,7 @@ absl::Status DirCacheFS::Release(FuseRequest &req, InodeId /*ino*/,
     if (absl::Status retired = RetireRemoved(id, held); !retired.ok()) {
       LOG(WARNING) << "Release: could not delete the row of unlinked inode "
                    << id << ": " << retired;
-      refused_deletes_.insert_or_assign(id, std::move(held));
+      NoteRefusedDelete(id, std::move(held));
     }
   }
   // The lifetime model's Release (formal/lifetime.tla), after the
@@ -5514,7 +5581,7 @@ absl::Status DirCacheFS::AppendDirEntriesPlus(
     std::optional<InterruptionPoint> point =
         OnceListingHasEntries(entries, kRefresh);
     // Before its entry: a mountpoint's is its empty directory.
-    if (dir == kRootInode) ctx_.mountpoints.NoteInRoot(e.name, e.child);
+    if (dir == kRootInode) RETURN_IF_ERROR(NoteInRoot(ctx_, e.name, e.child));
     absl::StatusOr<EntryReply> entry = [&]() -> absl::StatusOr<EntryReply> {
       // By its name alone: its attributes are read from the backing when the
       // kernel asks for them, which it does of the mount over it instead.
@@ -5628,7 +5695,7 @@ absl::StatusOr<std::optional<std::pair<InodeId, ino_t>>> DirCacheFS::HeldChild(
   }
   ASSIGN_OR_RETURN(EntryReply entry, EntryBelow(mountpoint, dirent.name));
   auto child = static_cast<InodeId>(entry.nodeid);
-  if (!lookups_.Counted(child).has_value()) return std::nullopt;
+  if (!KernelHolds(entry)) return std::nullopt;
   return std::pair(child, entry.attr.st_ino);
 }
 
@@ -5834,8 +5901,7 @@ absl::Status DirCacheFS::ReplyListed(FuseRequest &req,
   SettleReinstated();
   for (const FuseDirEntryPlus &e : entries) {
     if (e.name != "." && e.name != ".." && e.entry.nodeid != 0) {
-      StepLifetime(lookups_, DaemonLifetimes::EntryReplied{
-                                 .id = static_cast<InodeId>(e.entry.nodeid)});
+      CountLookup(static_cast<InodeId>(e.entry.nodeid));
       NoteLifetime(static_cast<InodeId>(e.entry.nodeid), LifetimeStep::kLookup);
     }
   }
@@ -6439,7 +6505,7 @@ absl::Status DirCacheFS::Create(FuseRequest &req, InodeId parent,
 
   entry->entry_timeout = NameTimeoutIn(req.nodeid(), *entry);
   RETURN_IF_ERROR(req.ReplyCreate(*entry, opened));
-  StepLifetime(lookups_, DaemonLifetimes::EntryReplied{.id = child.id});
+  CountLookup(child.id);
   // The revalidation model's OpenF (formal/reval.tla), of a new file or of
   // one it joins.
   ctx_.events->FileOpened(ctx_, child.id, open_flags, /*shared=*/joins,
@@ -6974,7 +7040,7 @@ absl::Status DirCacheFS::Tmpfile(FuseRequest &req, InodeId parent,
     // The file goes with its only descriptor; so does its row (review L5).
     if (absl::Status forgotten = ForgetRemoved(child.id); !forgotten.ok()) {
       LogPhase3Failure("Tmpfile undo", forgotten);
-      refused_deletes_.insert_or_assign(child.id, std::nullopt);
+      NoteRefusedDelete(child.id, std::nullopt);
     }
   };
   // Phase 1 for the writes the kernel will make through the passthrough
@@ -6998,7 +7064,7 @@ absl::Status DirCacheFS::Tmpfile(FuseRequest &req, InodeId parent,
   opened.fh = handle;
   entry->entry_timeout = NameTimeoutIn(req.nodeid(), *entry);
   RETURN_IF_ERROR(req.ReplyCreate(*entry, opened));
-  StepLifetime(lookups_, DaemonLifetimes::EntryReplied{.id = child.id});
+  CountLookup(child.id);
   ctx_.events->FileOpened(ctx_, child.id, open_flags, /*shared=*/false,
                           absl::OkStatus(), SharedFdOf(child.id));
   // The lifetime model's Tmpfile (formal/lifetime.tla).

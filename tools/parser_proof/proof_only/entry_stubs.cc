@@ -84,8 +84,8 @@ size_t EraseFromSet(const void *absl_nonnull set, const InodeId &id) {
 size_t
 EraseFromTable(const void *absl_nonnull table, const InodeId &id) __asm__(
     "_ZN4absl12lts_2026081718container_internal12raw_hash_setINS1_17"
-    "FlatHashMapPolicyIlNSt3__18optionalIN7bedrock14FileDescriptorEEEEEJ"
-    "EE5eraseIlEEmRKl");
+    "FlatHashMapPolicyIlN4dcfs10DirCacheFS13RefusedDeleteEEEJEE5eraseIlEE"
+    "mRKl");
 size_t EraseFromTable(const void *absl_nonnull table, const InodeId &id) {
   return EraseFromSet(table, id);
 }

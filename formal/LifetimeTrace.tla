@@ -15,7 +15,8 @@
 (* carries what dcfs keeps for the nodeid after the step ("st"), which the *)
 (* model's state must equal: its lookup count, removed record, written_    *)
 (* entry and open files, and its row and the row's nlink (the run's lines: *)
-(* only the row).                                                          *)
+(* only the row). A line that hands the nodeid out has the generation too, *)
+(* which tells an object from another that got its inode number ("gen").    *)
 (*                                                                         *)
 (* The steps are lifetime.tla's per-nodeid operators (AfterLookup, ...),   *)
 (* the same ones its actions apply, so a Bug* constant changes both. What  *)
@@ -45,6 +46,8 @@ VARIABLES
     nd,     \* the traced nodeid's state (lifetime.tla's IdStates)
     named,  \* its object has a name on the backing filesystem
     cln,    \* the last shutdown was clean (for the start's sweep)
+    gen,    \* the generation of the object that the nodeid is ("" if no line
+            \* has said it)
     l       \* the next event
 
 E == Events[l]
@@ -60,9 +63,14 @@ Matches(k) ==
     /\ nd'.row = k.row
     /\ nd'.nl0 = k.nl0
 
-Step == /\ Matches(E.st)
-        /\ l' = l + 1
-        /\ UNCHANGED vars
+StepAny == /\ Matches(E.st)
+           /\ gen' = IF Has(E, "gen") THEN E.gen ELSE gen
+           /\ l' = l + 1
+           /\ UNCHANGED vars
+
+\* Every step but another object's first: a line that says a generation says
+\* the object's own.
+Step == StepAny /\ (gen = "" \/ gen' = gen)
 
 \* The begin line: no lookup counted, nothing kept, the row as it was.
 TraceInit ==
@@ -72,6 +80,7 @@ TraceInit ==
          /\ nd = [Fresh EXCEPT !.row = b.row, !.nl0 = b.nl0]
     /\ named \in BOOLEAN
     /\ cln \in BOOLEAN
+    /\ gen = ""
     /\ l = 1
 
 \* An entry reply: by a name of the object (Lookup: its row found or
@@ -86,6 +95,18 @@ T_LifeLookup ==
        ELSE nd' = AfterLookup(WithRow(nd, FALSE), "o")
     /\ UNCHANGED <<named, cln>>
     /\ Step
+\* A nodeid that is the backing's inode number, looked up by a name of the
+\* object that the backing has given the number since: nothing is kept of the
+\* one before, and the generation is another. (The same object found again after
+\* its row went is no behavior: a row goes only with the last name.)
+Another == gen # "" /\ Has(E, "gen") /\ E.gen # gen
+T_LifeLookupReused ==
+    /\ Ev("lookup") /\ E.via = "lookup" /\ Another
+    /\ ~nd.row /\ ~nd.rec /\ nd.lk = 0 /\ nd.op = 0 /\ nd.wr = "no"
+    /\ nd' = AfterLookup(WithRow(Fresh, FALSE), "o")
+    /\ named' = TRUE
+    /\ UNCHANGED cln
+    /\ StepAny
 T_LifeLookupDot ==
     /\ Ev("lookup") /\ E.via = "dot" /\ nd.row
     /\ nd' = AfterLookup(nd, "o")
@@ -108,19 +129,21 @@ T_LifeRelink ==
     /\ UNCHANGED cln
     /\ Step
 
-\* CREATE and TMPFILE: a new nodeid's first step.
+\* CREATE and TMPFILE: a new object's first step, whose nodeid may have been
+\* another's.
+New == gen = "" \/ ~Has(E, "gen") \/ Another
 T_LifeCreate ==
-    /\ Ev("create") /\ nd = Fresh
+    /\ Ev("create") /\ nd = Fresh /\ New
     /\ nd' = AfterOpen(AfterLookup(WithRow(nd, FALSE), "o"), E.w)
     /\ named' = TRUE
     /\ UNCHANGED cln
-    /\ Step
+    /\ StepAny
 T_LifeTmpfile ==
-    /\ Ev("tmpfile") /\ nd = Fresh
+    /\ Ev("tmpfile") /\ nd = Fresh /\ New
     /\ nd' = AfterOpen(AfterLookup(WithRow(nd, TRUE), "o"), TRUE)
     /\ named' = FALSE
     /\ UNCHANGED cln
-    /\ Step
+    /\ StepAny
 
 \* OPEN of a nodeid the kernel holds, of its row or its removed record.
 T_LifeOpen ==
@@ -200,7 +223,7 @@ T_LifeProbe ==
     /\ Step
 
 TraceNext ==
-    \/ T_LifeLookup \/ T_LifeLookupDot \/ T_LifeLink \/ T_LifeRelink
+    \/ T_LifeLookup \/ T_LifeLookupReused \/ T_LifeLookupDot \/ T_LifeLink \/ T_LifeRelink
     \/ T_LifeCreate
     \/ T_LifeTmpfile \/ T_LifeOpen \/ T_LifeRelease \/ T_LifeRemoved
     \/ T_LifeForget \/ T_LifeDestroy \/ T_LifeCrash \/ T_LifeRestart

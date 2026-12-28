@@ -596,10 +596,10 @@ absl::Status RunCounted(ForgetHarness &harness, int point, const Plan &plan,
   return absl::OkStatus();
 }
 
-using RowId = std::tuple<size_t, std::string, int64_t, std::string>;
+using RowId = std::tuple<size_t, std::string, std::string, std::string>;
 
 RowId IdOf(const PlannedRow &row) {
-  return {row.entry, row.table, row.key.inode, row.key.name};
+  return {row.entry, row.table, row.object, row.key.name};
 }
 
 using RowsByEntry = absl::btree_map<size_t, std::vector<size_t>>;

@@ -96,6 +96,17 @@ Raw<CachedAttr> RowOfParent(void *absl_nonnull, InodeId) __asm__(
 Raw<CachedAttr> RowOfParent(void *absl_nonnull, InodeId) {
   return Answer("no-parent", CachedAttr{});
 }
+// The file's own row, which is there: its delete was refused.
+Raw<CachedAttr> OwnRow(Context &,
+                       InodeId id) __asm__("_ZN4dcfs7GetAttrERNS_7ContextEl");
+Raw<CachedAttr> OwnRow(Context &, InodeId id) {
+  Check(id == g_open.id, "row-inode");
+  Raw<CachedAttr> raw = Answer("own-row", CachedAttr{});
+  raw.value.fuse_gen = Any32("generation");
+  g_make.generation =
+      raw.status == Inlined(0) ? int64_t{raw.value.fuse_gen} : -1;
+  return raw;
+}
 Raw<EntryReply>
 EntryOfCreate(void *absl_nonnull, InodeId id, const struct statx &, absl::optional_ref<const struct statx>) __asm__(
     "_ZN4dcfs10DirCacheFS16EntryAfterPhase2ElRK5statxN4absl12lts_20260817"

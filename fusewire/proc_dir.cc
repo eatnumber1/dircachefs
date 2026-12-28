@@ -130,6 +130,10 @@ absl::StatusOr<std::string> ProcDir::ReadFile(std::string_view name) const {
   return ReadFileBeneath(*fd_, name);
 }
 
+absl::StatusOr<std::string> ProcDir::ReadMyMountinfo() const {
+  return ReadFile("self/mountinfo");
+}
+
 absl::StatusOr<ProcCredentials> ProcDir::ReadCredentials(pid_t tid) const {
   ASSIGN_OR_RETURN(std::string status, ReadFile(TaskEntry(tid, "status")));
   return ParseProcStatus(status);

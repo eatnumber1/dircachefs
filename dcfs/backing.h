@@ -846,6 +846,18 @@ absl::StatusOr<InodeId> ParentOf(
     Context &ctx, InodeId dir,
     std::optional<InterruptionPoint> interruption_point);
 
+// Makes the row of the object that `id`, a derived nodeid with no row, names:
+// an NFS client's handle outlives the cache
+// (docs/plan/phases/14-identity-from-backing-fs.md). Whatever object has the
+// inode number now is found, so the caller replies its generation, for the
+// kernel to compare with the handle's. ESTALE if there is none, or if it is
+// SOURCE's root or a directory outside SOURCE. Whether a file is outside
+// cannot be told: nothing is recorded of it until the cache has a name for it
+// (Context::unnamed_rows), unless SOURCE is the whole filesystem. `proc` is for
+// OpenUnmapped.
+absl::Status RecordByNumber(Context &ctx, const ProcDir &proc, InodeId id,
+                            InterruptionPoint interruption_point);
+
 // The decode of a subvolume stub's nodeid (an NFS handle's LOOKUP(nodeid,
 // "."); formal/ident.tla, DotLookup; the plan's slice S5b): the btrfs handle
 // of tree `id` - 2^63's root directory (objectid 256, generation 0) is

@@ -34,6 +34,7 @@ struct ParentGhost {
   // directory above, 0 where none is told or the file system has none.
   uint64_t root_ino = 0;
   uint64_t ino = 0;
+  bool derived = false;  // the nodeid is made of the inode number
   bool has_generations = false;
   uint64_t gen = 0;
   bool is_the_root = false;

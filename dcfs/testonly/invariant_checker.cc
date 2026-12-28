@@ -1200,6 +1200,19 @@ absl::Status InvariantChecker::CheckInode(Context &ctx, const Bookkeeping *fs,
   return absl::OkStatus();
 }
 
+namespace {
+
+// docs/design.md, "Generations": a non-root node's generation is a 32-bit
+// value, and not 0 unless it is the source's own (as that of mkfs.ext4's
+// lost+found).
+bool MayHaveGeneration(InodeId id, int64_t fuse_gen) {
+  if (id == kRootInode) return true;
+  return std::in_range<uint32_t>(fuse_gen) &&
+         (fuse_gen != 0 || IsDerivedNodeid(id));
+}
+
+}  // namespace
+
 absl::Status InvariantChecker::CheckInodeRow(const Context &ctx,
                                              const Bookkeeping *fs,
                                              sqlite3::Statement &row) {
@@ -1223,10 +1236,7 @@ absl::Status InvariantChecker::CheckInodeRow(const Context &ctx,
                      ": attributes recorded as current with nlink ",
                      NlinkText(nlink));
   }
-  // docs/design.md, "Generations": a non-root node's generation is a nonzero
-  // 32-bit value.
-  constexpr int64_t kMaxFuseGeneration = 0xffffffff;
-  if (id != kRootInode && (fuse_gen <= 0 || fuse_gen > kMaxFuseGeneration)) {
+  if (!MayHaveGeneration(id, fuse_gen)) {
     return Violation(kIdentity, "inode ", id, " has FUSE generation ", fuse_gen,
                      " (only the root's is 0; others are 1 to "
                      "2^32-1)");

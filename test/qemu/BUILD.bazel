@@ -8339,6 +8339,48 @@ qemu_cc_test(
     ],
 ) for fstype in SUPPORTED_FILESYSTEMS]
 
+# A handle reaches its object after the cache is deleted
+# (guest/handles_after_wipe_test.cc), on each filesystem whose inode numbers and
+# generations dcfs makes its own handles of.
+[qemu_cc_test(
+    name = "handles_after_wipe_test_" + fstype,
+    size = "small",
+    srcs = ["guest/handles_after_wipe_test.cc"],
+    # The checking build, which writes the counters WipeWorld waits on.
+    dcfs = "//dcfs:main_static_checked",
+    disks = [
+        ("vdb", fstype, "320M"),
+        ("vdc", fstype, "320M"),
+    ],
+    mem = MEM_BIG_MODULES,
+    modules = ["dm_flakey"],
+    # testutil: barrier and waitcount wait on the daemon's counters file.
+    data = ["//tools/base:testutil"],
+    deps = [
+        ":exported_handle",
+        ":forget_harness",
+        ":fsync_facts",
+        ":guest",
+        ":wipe_world",
+        "@bedrock//bedrock:backing_syscalls",
+        "@bedrock//bedrock:status",
+        "@bedrock//bedrock:syscalls",
+        "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@bedrock//bedrock/testonly:files",
+        "@bedrock//bedrock/testonly:process",
+        "//dcfs:migrate",
+        "//dcfs:sqlite",
+        "@absl//absl/cleanup",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+) for fstype in SUPPORTED_FILESYSTEMS]
+
 # What the scenario of forget_harness_test does not have
 # (guest/forget_cases_test.cc), on btrfs, which alone has placeholders.
 qemu_cc_test(
@@ -8525,7 +8567,8 @@ genrule(
 
 # This build's start over a cache that the released v0.3.0 filled in the same
 # guest, after an orderly stop and after a crash: no row lost, nodeids and
-# generations as they were (row F3100; guest/update_from_release_test.cc).
+# generations as a new cache has them (row F3100;
+# guest/update_from_release_test.cc).
 qemu_cc_test(
     name = "update_from_release_test",
     size = "small",
@@ -8545,6 +8588,7 @@ qemu_cc_test(
         "@bedrock//bedrock:status",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "@bedrock//bedrock/testonly:files",
+        "//dcfs:handle_identity",
         "//dcfs:migrate",
         "//dcfs:sqlite",
         "@absl//absl/base:nullability",
@@ -10126,26 +10170,31 @@ TRACED_GUEST_SCRIPTS = {
 # trace_daemon_unfaulted_test, their twin, on the unfaulted daemon, whose
 # traces must all be valid. The driver runs only make initramfses (manual).
 # Trace files are named injectively (e2e:/cache/dcfs.db is
-# e2e_3a_2fcache_2fdcfs.db); d, f, g are nodeids 2, 3, 4, and f is handed
-# out once before the FORGETs.
+# e2e_3a_2fcache_2fdcfs.db); a nodeid is 2^62 and the inode number, and ext4
+# gives d, f and g the numbers 14, 15 and 16. f is handed out once before the
+# FORGETs.
+TRACED_F = "e2e_3a_2fcache_2fdcfs.db@4611686018427387919"
+
+TRACED_G = "e2e_3a_2fcache_2fdcfs.db@4611686018427387920"
+
 TRACE_DAEMON_FAULTS = {
     # A FORGET taking one lookup more: f's nodeid trace, at its FORGET of
     # 2 (the faulted count; the kernel held 1: lifetime.tla rejects it).
     "forget_one_more": dict(
-        trace = "life/e2e_3a_2fcache_2fdcfs.db@3",
+        trace = "life/" + TRACED_F,
         event = "\"ev\":\"forget\",\"n\":2,",
     ),
     # The backing's refusal of a writable open hidden: g's file trace, at the
     # writable open of the immutable file that went through (reval.tla: it
     # must be refused).
     "recheck_blind": dict(
-        trace = "reval/e2e_3a_2fcache_2fdcfs.db@4",
+        trace = "reval/" + TRACED_G,
         event = "\"ev\":\"open\",\"mode\":\"w\",\"shared\":true,\"errno\":0",
     ),
     # A generation moved by a lookup to 424242 (or 424243): f's identity
     # trace, at the entry reply carrying it (ident.tla's NoBadInode).
     "generation_moves": dict(
-        trace = "ident/e2e_3a_2fcache_2fdcfs.db@3",
+        trace = "ident/" + TRACED_F,
         event = "\"ev\":\"reply\",\"via\":\"lookup\",\"fgen\":\"42424[23]\"",
     ),
 }
@@ -13600,7 +13649,8 @@ cc_library(
     hdrs = ["guest/posix_acl.h"],
 )
 
-# guest/kernel_facts_handle_bytes_test.cc (docs/plan/handles-design.md, T1):
+# guest/kernel_facts_handle_bytes_test.cc (docs/plan/notes/node-ids-from-backing-2026-12-25.md,
+# T1):
 # what the handle of ext4, xfs and btrfs holds, and what open_by_handle_at
 # does with a generation of 0 and a wrong one.
 [kernel_facts_test(
@@ -13685,7 +13735,8 @@ kernel_facts_test(
     ],
 )
 
-# guest/kernel_facts_xfs_bulkstat_test.cc (docs/plan/handles-design.md, T2):
+# guest/kernel_facts_xfs_bulkstat_test.cc (docs/plan/notes/node-ids-from-backing-2026-12-25.md,
+# T2):
 # what xfs's bulkstat of one inode answers for a live, an unlinked but open and
 # a freed inode, to a caller without the capability and on an idmapped mount.
 kernel_facts_test(
@@ -13721,7 +13772,8 @@ kernel_facts_test(
     ],
 )
 
-# guest/kernel_facts_fuse_handles_test.cc (docs/plan/handles-design.md, T3 and
+# guest/kernel_facts_fuse_handles_test.cc (docs/plan/notes/node-ids-from-backing-2026-12-25.md,
+# T3 and
 # T4): the generation in a FUSE handle, the errors LOOKUP "." can cause, and the
 # requests of a handle whose inode the kernel forgot.
 kernel_facts_test(
