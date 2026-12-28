@@ -12,9 +12,10 @@ git_override(
 )
 
 # groundrules (github.com/eatnumber1/groundrules): the rules for agents and code
-# that russ's projects share, and the programs that check them. Nothing that a
-# module which depends on this one builds needs it.
-bazel_dep(name = "groundrules", version = "0.1.0", dev_dependency = True)
+# that russ's projects share, and the programs that check them. No
+# dev_dependency: the programs that make the guests' files run commands by its
+# process_runner, and a module that depends on this one builds them too.
+bazel_dep(name = "groundrules", version = "0.1.0")
 git_override(
     module_name = "groundrules",
     commit = "308f12590ec796019cc2ebfe136ba8b084b8791c",
