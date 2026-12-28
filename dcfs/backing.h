@@ -631,8 +631,40 @@ absl::Status FsyncFd(const FileDescriptor &fd, bool datasync);
 // tracks no separate directory state that would need flushing first.
 absl::Status FsyncDir(Context &ctx, InodeId id, bool datasync);
 
-// The target of symlink `id`, read from the backing filesystem.
-absl::StatusOr<std::string> ReadSymlink(Context &ctx, InodeId id);
+// What a handle reaches now: a descriptor on it, its attributes, every one the
+// cache stores, and its generation, 0 if that cannot be told or the inode
+// number says already that it is another object than its row's.
+struct ReachedObject {
+  FileDescriptor fd;
+  struct statx stx = {};
+  uint64_t generation = 0;
+};
+
+// The target of symlink `id`, read from the backing filesystem, in three parts:
+//
+//   ASSIGN_OR_RETURN(SymlinkQuestion question, BeginReadSymlink(ctx, id));
+//   SymlinkAnswer answer = AskSymlink(ctx.mounts, question);
+//   return EndReadSymlink(ctx, std::move(question), std::move(answer));
+//
+// The first and the last use the database. The second is system calls alone, so
+// a request may wait for it while others are served.
+struct SymlinkQuestion {
+  InodeId id = 0;
+  // From before `row` was read.
+  FillSnapshot snapshot;
+  AttrAndHandle row;
+};
+struct SymlinkAnswer {
+  absl::StatusOr<ReachedObject> reached;
+  // The error of `reached` if nothing was.
+  absl::StatusOr<std::string> target;
+};
+absl::StatusOr<SymlinkQuestion> BeginReadSymlink(Context &ctx, InodeId id);
+SymlinkAnswer AskSymlink(MountFds &mounts, const SymlinkQuestion &question);
+// `answer` is told only if it is of the object of the question's row.
+absl::StatusOr<std::string> EndReadSymlink(Context &ctx,
+                                           SymlinkQuestion question,
+                                           SymlinkAnswer answer);
 
 // What a getxattr(2) or listxattr(2) answered: the length of the value or of
 // the list, and its bytes unless the call only asked for the length (size 0).

@@ -27,13 +27,17 @@
 // for the lowest one from there up that answers no bare ESTALE (STALE_LEVELS; 4
 // if the root does too), and for whether that one is found to be replaced
 // (REPLACED); BY_NAME is for a source where dcfs opens by the name first. The
-// runs are all cases together.
+// runs are all cases together. SYMLINK is for the target of a symlink in the
+// root (BeginReadSymlink, AskSymlink and EndReadSymlink), which is told only if
+// it was read through such a descriptor; the way up is OpenNode's. Not covered
+// there: what others do between the three, and an ESTALE of the readlinkat
+// itself, which is told as it is.
 //
 // Not covered: an object in one directory of the root, and one further down
 // (each directory is a turn of the same loop); a way up that comes back to
-// where it was; OpenBy::kHandleQuietly; that the opens have the caller's flags;
-// the reads of a generation, a birth time and a handle (ReadGeneration,
-// KnownBtime, FileHandle); ReconcileAttrs; names that lead elsewhere than the
+// where it was; that the opens have the caller's flags; the reads of a
+// generation, a birth time and a handle (ReadGeneration, KnownBtime,
+// FileHandle); ReconcileAttrs; names that lead elsewhere than the
 // cache has them, by a change that dcfs did not make; that a name's directory
 // has a row, which the schema's foreign key gives; that the payloads are still
 // on the status that the caller gets, and MayBeGone and OfAStaleHandle, which
@@ -46,10 +50,13 @@
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
+#include <string>
 #include <type_traits>
+#include <utility>
 
 #include "absl/random/random.h"
 #include "absl/status/status.h"
+#include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
 #include "bedrock/fd.h"
 #include "bedrock/sqlite.h"
@@ -145,9 +152,9 @@ Row OpenedRow() {
   return g_names.db.rows[kWayUp[kLevel]];
 }
 
-void CheckOpened(const FileDescriptor &fd) {
+void CheckOpened(int number) {
   constexpr size_t kLevel = LOWEST;
-  Check(NumberOf(fd) == DescriptorOf(kLevel, Reaches::kByHandle),
+  Check(number == DescriptorOf(kLevel, Reaches::kByHandle),
         "descriptor-of-something-else");
   if (kLevel == kRoot) return;
   const Level &of = g_identities.levels[kLevel];
@@ -181,6 +188,14 @@ void CheckRefused(const absl::Status &refused, bool named) {
   }
 }
 
+// (For SYMLINK.)
+[[maybe_unused]] absl::StatusOr<std::string> ReadSymlink(Context &ctx,
+                                                         InodeId id) {
+  ASSIGN_OR_RETURN(SymlinkQuestion question, BeginReadSymlink(ctx, id));
+  SymlinkAnswer answer = AskSymlink(ctx.mounts, question);
+  return EndReadSymlink(ctx, std::move(question), std::move(answer));
+}
+
 void Prove() {
   AnyWayUp();
   // The root needs no name.
@@ -201,13 +216,19 @@ void Prove() {
   g_identities.by_name = true;
   ctx.value.filesystem.removal_renames_held_files = true;
   absl::StatusOr<FileDescriptor> opened = OpenNodeToServe(ctx.value, kId, 0);
+#elif defined(SYMLINK)
+  absl::StatusOr<std::string> opened = ReadSymlink(ctx.value, kId);
 #else
   absl::StatusOr<FileDescriptor> opened = OpenNode(ctx.value, kId, 0);
 #endif
 
   if (opened.ok()) {
     Check(!g_identities.caller_killed, "opened-for-a-killed-caller");
-    CheckOpened(*opened);
+#ifdef SYMLINK
+    CheckOpened(g_identities.read_through);
+#else
+    CheckOpened(NumberOf(*opened));
+#endif
   } else {
     CheckRefused(opened.status(), named);
   }
