@@ -204,6 +204,10 @@ TEST_F(HiddenFilesTest, TakesInANameThatItFinds) {
   EXPECT_TRUE(files.HasPrior());
   EXPECT_THAT(files.EndPrior(), ElementsAre(moved));
   EXPECT_FALSE(files.HasPrior());
+  files.Wait(1, moved.name);
+  files.Add(1, found.name);
+  files.Move(1, moved.name, found.name);
+  EXPECT_THAT(files.WaitingIn(2), ElementsAre(found));
 }
 
 // A file of an earlier run that this one hid too: the earlier name does not

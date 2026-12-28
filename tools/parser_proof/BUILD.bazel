@@ -24969,6 +24969,12 @@ HIDDEN_FILES = {
                 "    prior_.insert({.ino = ino, .name = to});\n",
                 "    static_cast<void>(to);\n",
             ),
+            (
+                "no_longer_to_be_removed",
+                "waits",
+                "  if (IsWaiting({.ino = ino, .name = from})) Wait(ino, to);\n",
+                "",
+            ),
         ],
     ),
     "doubt": (

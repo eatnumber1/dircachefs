@@ -220,6 +220,7 @@ void CallOnKnown(HiddenFiles &files, World &world) {
   } else {
     files.Move(ino, name, world.names[1].name);
     world.marks[1].prior = world.marks[1].prior || marks.prior;
+    world.marks[1].waits = world.marks[1].waits || marks.waits;
   }
   if (kStep == Step::kRemove || kStep == Step::kMove) marks = {};
   marks.known = kStep != Step::kRemove && kStep != Step::kMove;
