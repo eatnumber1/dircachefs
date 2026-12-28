@@ -2395,6 +2395,60 @@ qemu_cc_test(
 )
 
 cc_library(
+    name = "sorted_keys",
+    visibility = ["//dcfs/testonly:__pkg__"],
+    hdrs = ["sorted_keys.h"],
+    deps = ["@absl//absl/algorithm:container"],
+)
+
+# The FUSE connections of earlier runs that live on (F3167).
+cc_library(
+    name = "dead_connections",
+    srcs = ["dead_connections.cc"],
+    hdrs = ["dead_connections.h"],
+    deps = [
+      ":backing",
+      ":context",
+      ":metadata_cache",
+      ":migrate",
+      ":protocol_events",
+      ":sorted_keys",
+      ":sqlite",
+      "@bedrock//bedrock:fusectl",
+      "@bedrock//bedrock:status",
+      "@bedrock//bedrock:syscalls",
+      "@absl//absl/base:nullability",
+      "@absl//absl/container:flat_hash_set",
+      "@absl//absl/functional:function_ref",
+      "@absl//absl/log",
+      "@absl//absl/status",
+      "@absl//absl/status:statusor",
+    ],
+)
+
+qemu_cc_test(
+    name = "dead_connections_test",
+    size = "small",
+    srcs = ["dead_connections_test.cc"],
+    deps = [
+      ":context",
+      ":dead_connections",
+      ":metadata_cache",
+      ":mount_fds",
+      ":sqlite",
+      "@bedrock//bedrock:backing_syscalls",
+      "@bedrock//bedrock:fusectl",
+      "@bedrock//bedrock:status",
+      "@bedrock//bedrock/testonly:assert_ok_and_assign",
+      "//dcfs/testonly:seeded_bitgen",
+      "@absl//absl/random",
+      "@absl//absl/status:status_matchers",
+      "@absl//absl/strings",
+      "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
     name = "dir_cache_fs",
     visibility = [
         "//dcfs/testonly:__pkg__",
@@ -2416,10 +2470,12 @@ cc_library(
       ":interruption_point",
       ":protocol_events",
       ":rename_plan",
+      ":sorted_keys",
       ":spinup_monitor",
       "@bedrock//bedrock:escape",
       ":backing",
       ":context",
+      ":dead_connections",
       ":periodic_sync",
       "@bedrock//bedrock:credentials",
       "@bedrock//bedrock:fusectl",

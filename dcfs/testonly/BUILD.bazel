@@ -665,6 +665,7 @@ cc_library(
         ":fake_bookkeeping",
         ":invariant_rules",
         "@bedrock//bedrock:backing_syscalls",
+        "//dcfs:sorted_keys",
         "//dcfs:context",
         "@bedrock//bedrock:escape",
         "//dcfs:fixed_string",
