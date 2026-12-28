@@ -1,0 +1,62 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// What the stubs of a READLINK (readlink_stubs.cc) keep for its harness: the
+// target of the one symlink, as the backing filesystem has it and as the
+// cache's row says, and what other requests do to it meanwhile.
+#ifndef TOOLS_PARSER_PROOF_READLINK_GHOST_H_
+#define TOOLS_PARSER_PROOF_READLINK_GHOST_H_
+
+#include <cstdint>
+
+#include "absl/base/nullability.h"
+#include "dcfs/context.h"
+#include "tools/parser_proof/io_ghost.h"
+
+namespace dcfs {
+
+// The symlink's nodeid. Concrete: crux cannot follow a table's hash of any id.
+inline constexpr int64_t kLink = 7;
+
+// The descriptor that dcfs keeps of it once it is removed.
+inline constexpr int kLinkFd = 3;
+
+struct ReadlinkGhost {
+  // The target now, by its one letter, and what the row says it is, if it does.
+  char target = 'a';
+  bool recorded = false;
+  char row = 'a';
+  // Whether there is a row, and whether its object is a symlink.
+  bool exists = true;
+  bool is_link = true;
+  // Whether a change of another request is between its phase 1 and its end, and
+  // the guard's clock at the last of either (FillGuards::touched).
+  bool changing = false;
+  uint64_t touched = 0;
+  // Whether another request changed it since this one began, or was at it then.
+  bool overlapped = false;
+
+  // What this request was told last by the backing filesystem.
+  bool told = false;
+  char answer = 'a';
+  int reads = 0;
+  int stamps = 0;
+  // Whether a call or a statement failed, and whether the record did or was
+  // refused for what no other request did.
+  bool failed = false;
+  bool not_recorded = false;
+};
+// The stubs' own state is named proof_, which the module keeps (crux.bzl).
+extern ReadlinkGhost g_link __asm__("proof_readlink_ghost");
+
+// What other requests may do between two steps of this one: change the link, to
+// the end or not, and end a change.
+void Others(Context &ctx);
+[[clang::always_inline]] inline char AnyLetter(const void *absl_nonnull name) {
+  constexpr uint32_t kLast = 'z' - 'a';
+  return static_cast<char>('a' + Any32UpTo(name, kLast));
+}
+// What a stop may find at any moment.
+void CheckTheRowIsTrue();
+
+}  // namespace dcfs
+
+#endif  // TOOLS_PARSER_PROOF_READLINK_GHOST_H_

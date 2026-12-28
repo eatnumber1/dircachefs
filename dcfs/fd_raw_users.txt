@@ -10,6 +10,9 @@ bedrock+//bedrock:syscalls
 bedrock+//bedrock:syscalls_process
 //dcfs:syscalls_timerfd
 
+# ringwork's ring, which gives the kernel the numbers of the files it works on
+ringwork+//ringwork:io
+
 # SQLite's unix VFS's system calls (dcfs/sqlite_files_at.h): SQLite takes and closes the number of each file it opens; numbers go only to SQLite
 //dcfs:sqlite_files_at
 

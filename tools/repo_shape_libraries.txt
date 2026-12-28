@@ -53,10 +53,10 @@ module:gloop | gloop | linked | linked by dcfs
 module:bedrock | bedrock | linked | linked by dcfs
 module:fusewire | fusewire | linked | linked by dcfs
 module:fusewire | linux-uapi-fuse | linked | the kernel's FUSE protocol header, which it pins: constants and structs
-module:liburing | liburing | outside | of ringwork's ring, which nothing here links
+module:liburing | liburing | linked | linked by dcfs, through ringwork
 module:fsgauntlet | fsgauntlet | linked | the file system test suites and the libraries of their guests, linked by tests
 module:libaio | libaio | outside | of the xfstests programs, which are fsgauntlet's
-module:ringwork | - | outside | coroutines for fusewire's io_uring server, which nothing here links
+module:ringwork | ringwork | linked | linked by dcfs
 module:google_benchmark | benchmark | linked | linked by the bench binaries
 module:googletest | googletest | linked | linked by every C++ test
 module:libpfm | libpfm | linked | linked by google_benchmark

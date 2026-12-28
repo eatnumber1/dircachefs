@@ -36,7 +36,9 @@
 // is the proof of ReadFile and ReadAhead).
 
 #include <fcntl.h>
-#include <stdio.h>  // NOLINT(modernize-deprecated-headers): SEEK_DATA is its own
+// SEEK_*: include-cleaner takes the last definition for the one that is used,
+// and <stdio.h> repeats them after this.
+#include <linux/fs.h>  // NOLINT(misc-include-cleaner): see above
 
 #include <cerrno>
 #include <cstddef>

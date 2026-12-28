@@ -45,9 +45,9 @@
 // unknown, and dirty, before the syscall is assumed, and only that the plan
 // names all that changes is proved.
 
-// RENAME_*: include-cleaner attributes them to this C header.
-// NOLINTNEXTLINE(modernize-deprecated-headers): the macros are defined here.
-#include <stdio.h>
+// RENAME_*: include-cleaner takes the last definition for the one that is used,
+// and <stdio.h> repeats them after this.
+#include <linux/fs.h>  // NOLINT(misc-include-cleaner): see above
 
 #include <cstddef>
 #include <cstdint>

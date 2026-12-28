@@ -10173,94 +10173,116 @@ call_proof(
         (
             "another_target_told",
             "another-target",
-            "    StampAtime(id);\n" +
-            "    return req.ReplyReadlink(*target);\n",
-            "    StampAtime(id);\n" +
-            "    return req.ReplyReadlink(std::string_view(*target).substr(1));\n",
+            """      return req.ReplyReadlink(*cached);
+""",
+            """      return req.ReplyReadlink(std::string_view(*cached).substr(1));
+""",
         ),
         (
             "a_known_target_read_again",
             "read-though-known",
-            "    StampAtime(id);\n" +
-            "    return req.ReplyReadlink(*target);\n",
-            "    ASSIGN_OR_RETURN(target, ReadSymlink(ctx_, id));\n" +
-            "    StampAtime(id);\n" +
-            "    return req.ReplyReadlink(*target);\n",
+            """      StampAtime(id);
+      return req.ReplyReadlink(*cached);
+""",
+            """      ASSIGN_OR_RETURN(cached, ReadSymlink(ctx_, id));
+      StampAtime(id);
+      return req.ReplyReadlink(*cached);
+""",
         ),
         (
             "the_type_that_the_row_had",
             "answer",
-            "  RET_CHECK(S_ISLNK(reply.attr.st.st_mode))\n",
-            "  static_cast<void>(reply);\n" +
-            "  RET_CHECK(S_ISLNK(row.st.st_mode))\n",
+            """  if (!S_ISLNK(reply.attr.st.st_mode)) {
+""",
+            """  static_cast<void>(reply);
+  if (!S_ISLNK(row.st.st_mode)) {
+""",
         ),
         (
             "another_errno_than_the_reads",
             "another-errno",
-            "  ASSIGN_OR_RETURN(std::string real_target, ReadSymlink(ctx_, " +
-            "id));\n",
-            "  ASSIGN_OR_RETURN(std::string real_target, ReadSymlink(ctx_, " +
-            "id),\n" +
-            "                   ErrnoToStatus(ENXIO, \"\"));\n",
+            """co_await OffThread([this, id] {
+                        return ReadSymlink(ctx_, id);
+""",
+            """co_await OffThread([this, id]() -> absl::StatusOr<std::string> {
+                        ASSIGN_OR_RETURN(std::string read, ReadSymlink(ctx_, id),
+                                         ErrnoToStatus(ENXIO, ""));
+                        return read;
+""",
         ),
         (
             "a_failed_look_at_the_cache_passed_over",
             "answer",
-            "  if (!absl::IsNotFound(target.status())) return " +
-            "target.status();\n",
+            """    if (!absl::IsNotFound(cached.status())) return cached.status();
+""",
             "",
         ),
         (
             "a_failed_record_told",
             "answer",
-            "  AnswerUnrecorded(ctx_, id, \"symlink target\",\n" +
-            "                   FillSymlink(ctx_, snapshot, id, " +
-            "real_target).status());\n",
-            "  RETURN_IF_ERROR(\n" +
-            "      FillSymlink(ctx_, snapshot, id, " +
-            "real_target).status());\n",
+            """  AnswerUnrecorded(ctx_, id, "symlink target",
+                   FillSymlink(ctx_, snapshot, id, target).status());
+""",
+            """  CO_RETURN_IF_ERROR(FillSymlink(ctx_, snapshot, id, target).status());
+""",
         ),
         (
             "not_recorded",
             "not-handed-to-be-recorded",
-            "  AnswerUnrecorded(ctx_, id, \"symlink target\",\n" +
-            "                   FillSymlink(ctx_, snapshot, id, " +
-            "real_target).status());\n",
-            "  static_cast<void>(snapshot);\n",
+            """  AnswerUnrecorded(ctx_, id, "symlink target",
+                   FillSymlink(ctx_, snapshot, id, target).status());
+""",
+            """  static_cast<void>(snapshot);
+""",
         ),
         (
             "a_late_snapshot",
             "snapshot-after-the-read",
-            "  const FillSnapshot snapshot = BeginFill(ctx_);\n" +
-            "  ASSIGN_OR_RETURN(std::string real_target, ReadSymlink(ctx_, " +
-            "id));\n",
-            "  ASSIGN_OR_RETURN(std::string real_target, ReadSymlink(ctx_, " +
-            "id));\n" +
-            "  const FillSnapshot snapshot = BeginFill(ctx_);\n",
+            """  FillSnapshot snapshot = BeginFill(ctx_);
+  CO_ASSIGN_OR_RETURN(std::string target, co_await OffThread([this, id] {
+                        return ReadSymlink(ctx_, id);
+                      }));
+""",
+            """  CO_ASSIGN_OR_RETURN(std::string target, co_await OffThread([this, id] {
+                        return ReadSymlink(ctx_, id);
+                      }));
+  FillSnapshot snapshot = BeginFill(ctx_);
+""",
         ),
         (
             "a_known_one_not_stamped",
             "stamps",
-            "    // Served from the cache: the access time is stamped " +
-            "there.\n" +
-            "    StampAtime(id);\n",
+            """      // Served from the cache: the access time is stamped there.
+      StampAtime(id);
+""",
             "",
+        ),
+        (
+            "a_removed_one_looked_up",
+            "asked-of-another",
+            "  if (!removed_.Contains(id)) {\n    absl::StatusOr<std::string> cached",
+            "  {\n    absl::StatusOr<std::string> cached",
         ),
         (
             "a_removed_one_in_the_cache",
             "asked-of-another",
-            "    BackingCall(\"ReadSymlinkFd\");\n" +
-            "    ASSIGN_OR_RETURN(std::string target, " +
-            "ReadSymlinkFd(it->second.fd));\n",
-            "    ASSIGN_OR_RETURN(std::string target, CachedReadlink(ctx_, " +
-            "id));\n",
+            """    co_return co_await OffThread(
+        [&fd = it->second.fd] { return ReadSymlinkFd(fd); });
+""",
+            """    static_cast<void>(it);
+    co_return CachedReadlink(ctx_, id);
+""",
         ),
         (
             "any_type_read",
             "answer",
-            "  RET_CHECK(S_ISLNK(reply.attr.st.st_mode))\n" +
-            "      << \"Readlink on non-symlink inode \" << id;\n",
-            "  static_cast<void>(reply);\n",
+            """  if (!S_ISLNK(reply.attr.st.st_mode)) {
+    co_return absl::InternalError(
+        absl::StrCat("Readlink on non-symlink inode ", id));
+  }
+""",
+            """  static_cast<void>(reply);
+""",
         ),
         (
             "a_stub_as_any_other",
@@ -22143,6 +22165,148 @@ cc_test(
         "@bedrock//bedrock/proof:verdict_unit_test_lib",
         "@googletest//:gtest_main",
     ],
+)
+
+cc_library(
+    name = "readlink_ghost",
+    hdrs = ["readlink_ghost.h"],
+    deps = [
+        ":io_ghost",
+        "//dcfs:context",
+        "@absl//absl/base:nullability",
+    ],
+)
+
+cc_library(
+    name = "readlink_stubs",
+    srcs = ["proof_only/readlink_stubs.cc"],
+    deps = [
+        ":io_ghost",
+        ":raw_answer",
+        ":readlink_ghost",
+        "//dcfs:backing",
+        "//dcfs:context",
+        "//dcfs:interruption_point",
+        "//dcfs:metadata_cache",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@bedrock//bedrock:syscalls",
+    ],
+)
+
+READLINK_DEPS = [
+    ":cleared",
+    ":readlink_ghost",
+    "//dcfs:context",
+    "//dcfs:dir_cache_fs",
+    "//dcfs:metadata_cache",
+    "//dcfs:protocol_events",
+    "//dcfs:removed_files",
+    "//dcfs:sqlite",
+    "@absl//absl/base:nullability",
+    "@absl//absl/random",
+    "@absl//absl/time",
+    "@ringwork//ringwork:co",
+    "@ringwork//ringwork:io",
+]
+
+READLINK_NOT_INLINED = [
+    "_ZN4dcfs10DirCacheFS10StampAtimeElNS0_11SourceReadsE",
+    "_ZN4dcfs10DirCacheFS9FreshAttrElNS_9ReplyAttrENSt3__18optionalINS_17" +
+    "InterruptionPointEEE",
+]
+
+# The symbols that log_stubs.cc, small_table_stub.cc and readlink_stubs.cc
+# define.
+READLINK_REPLACED = LOG_STUBS + SMALL_TABLE_STUB + READLINK_NOT_INLINED + [
+    "_ZN4dcfs11FillSymlinkERNS_7ContextENS_12FillSnapshotElNSt3__117basic_" +
+    "string_viewIcNS3_11char_traitsIcEEEE",
+    "_ZN4dcfs11ReadSymlinkERNS_7ContextEl",
+    "_ZN4dcfs13ReadSymlinkFdERKN7bedrock14FileDescriptorE",
+    "_ZN4dcfs16AnswerUnrecordedERNS_7ContextElNSt3__117basic_string_viewIcNS2_" +
+    "11char_traitsIcEEEERKN4absl12lts_202608176StatusE",
+    "_ZN4dcfs7GetAttrERNS_7ContextEl",
+    "_ZN7bedrock8syscalls5closeENS_14FileDescriptorE",
+]
+
+READLINK_STUBS = [
+    "@bedrock//bedrock/proof:log_stubs",
+    ":readlink_stubs",
+    ":small_table_stub",
+]
+
+# The part of a READLINK that waits, a coroutine, while other requests change
+# the link (dcfs/dir_cache_fs.cc: ReadTarget). It is suspended and resumed,
+# which always-merge cannot follow.
+call_proof(
+    name = "readlink",
+    src = "dir_cache_fs.cc",
+    not_inlined = READLINK_NOT_INLINED,
+    plants = [
+        (
+            # Only an overlap shows it.
+            "snapshot_after_the_wait",
+            "row-of-another",
+            """  FillSnapshot snapshot = BeginFill(ctx_);
+  CO_ASSIGN_OR_RETURN(std::string target, co_await OffThread([this, id] {
+                        return ReadSymlink(ctx_, id);
+                      }));
+""",
+            """  CO_ASSIGN_OR_RETURN(std::string target, co_await OffThread([this, id] {
+                        return ReadSymlink(ctx_, id);
+                      }));
+  FillSnapshot snapshot = BeginFill(ctx_);
+""",
+        ),
+        (
+            "not_stamped",
+            "stamps",
+            """backing.cc).
+  StampAtime(id);
+""",
+            "backing.cc).\n",
+        ),
+        (
+            "not_recorded",
+            "not-recorded",
+            "FillSymlink(ctx_, snapshot, id, target).status()",
+            "absl::StatusOr<bool>(snapshot.seq == 0).status()",
+        ),
+        (
+            "another_text",
+            "answer",
+            """  StampAtime(id);
+  co_return target;
+""",
+            """  StampAtime(id);
+  co_return std::string();
+""",
+        ),
+        (
+            "a_removed_one_stamped",
+            "stamps",
+            """    co_return co_await OffThread(
+        [&fd = it->second.fd] { return ReadSymlinkFd(fd); });
+""",
+            """    CO_ASSIGN_OR_RETURN(std::string read, co_await OffThread(
+        [&fd = it->second.fd] { return ReadSymlinkFd(fd); }));
+    StampAtime(id);
+    co_return read;
+""",
+        ),
+        (
+            "no_answer_in_the_frame",
+            "refused",
+            "answer.emplace(call());",
+            "static_cast<void>(call()), answer.emplace(absl::UnknownError(\"\"));",
+        ),
+    ],
+    replaced = READLINK_REPLACED,
+    source = "proof_only/harness_readlink.cc",
+    strategy = "split-dfs",
+    stubs = READLINK_STUBS,
+    deps = READLINK_DEPS,
 )
 
 # The manual guest tests, for //tools:test_graph. Last: it reads only the

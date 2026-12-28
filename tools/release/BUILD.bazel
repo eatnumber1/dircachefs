@@ -124,12 +124,14 @@ TEXTS = {
     "fusewire/LICENSE": "@fusewire//:LICENSE",
     "glibc/COPYING.LIB": "@release_licences//:glibc/COPYING.LIB",
     "gloop/LICENSE": "@release_licences//:gloop/LICENSE",
+    "liburing/LICENSE": "@release_licences//:liburing/LICENSE",
     "linux/include/uapi/linux/fuse.h": "@release_licences//:linux/fuse.h",
     "llvm-project/LICENSE.TXT": "@release_licences//:llvm-project/LICENSE.TXT",
     "llvm-project/compiler-rt/LICENSE.TXT": "@release_licences//:compiler-rt/LICENSE.TXT",
     "llvm-project/libcxx/LICENSE.TXT": "@release_licences//:libcxx/LICENSE.TXT",
     "llvm-project/libcxxabi/LICENSE.TXT": "@release_licences//:libcxxabi/LICENSE.TXT",
     "llvm-project/libunwind/LICENSE.TXT": "@release_licences//:libunwind/LICENSE.TXT",
+    "ringwork/LICENSE": "@ringwork//:LICENSE",
 }
 
 release_bundle(

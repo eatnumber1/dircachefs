@@ -32,9 +32,6 @@ libraries, the C library included. Checked by:
 
 Bazel's own actions, and our genrules, still run the machine's shell.
 
-The liburing patch in `third_party/` exists because of this toolchain; see its
-README.
-
 ## From another module
 
 A module that depends on this one registers the toolchain in its own
