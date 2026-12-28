@@ -800,57 +800,36 @@ absl::Status RemoveXattr(Context &ctx, const Credentials &caller, InodeId id,
 // on, from its mount fd.
 absl::StatusOr<struct statvfs> StatFilesystem(Context &ctx);
 
-// A batch bounds the probes taken after an interrupt.
-inline constexpr size_t kProbesPerInterruptionPoint = 16;
-
-// Lists directory `dir` on the backing filesystem and caches all of it:
-// every child's inode row (attributes, handle, generation, symlink target,
-// xattrs), its dentry, and any filesystem mounted on a child; forgets
-// cached names that no longer exist; and marks `dir` complete. This is the
-// one point where a directory's disk is read, once, so later lookups and
-// listings are answered from the cache.
-//
-// A fill (see CanFill): the listing (dentries, completeness) is
-// recorded only if no mutation of `dir` began, ended or is in flight during
-// the I/O and nothing cleared `dir`'s completeness meanwhile; each child's
-// attributes, symlink target and xattrs only if the same holds for that
-// child (its row is upserted regardless, attributes unknown). The result
-// says whether the listing was recorded, and what it found.
-//
-// Interruptible (dcfs/interruption_point.h), and OK all the same: between two
-// getdents64, never before the first, where it leaves its place to the next
-// population of `dir` (Context::interrupted_readings); and before each batch of
-// kProbesPerInterruptionPoint probes, where it probes no more. Either way it
-// records what it has, each name that it read and did not probe as unknown.
+// What a population of a directory did.
 struct Populated {
-  // Whether `dir`'s listing was recorded (and `dir` is now complete, unless it
-  // `waits`).
+  // Whether what it read was recorded (and the directory is now complete,
+  // unless it `waits`): only if no mutation of the directory began, ended or is
+  // in flight during the I/O and nothing cleared its completeness meanwhile
+  // (CanFill).
   bool cached = false;
-  // Whether an interrupt left names unread: `entries` is empty then.
+  // Whether there may be names after those that it read.
   bool waits = false;
-  // Every name listed: kFound with the child's row, kRefused with its stub
-  // (id 0 if the listing was not recorded: no stub was), or kUnknown for a
-  // subvolume that could not be identified and a name that was not probed.
-  absl::flat_hash_map<std::string, LookupResult> entries = {};
-  // Why it probed no more: the backing failed to read a name's object. A disk
-  // that fails once may take seconds to fail each time.
-  absl::Status probe_failed = absl::OkStatus();
 };
-// Lists `dir` on the backing filesystem and records it. It moves no access time
-// there, neither the directory's nor that of a symlink whose target it reads
-// (ReadTarget): a program's READDIR is stamped in the cache
+// Reads the next part of `dir`'s names on the backing filesystem, one
+// getdents64 (ReadPart), and records them, those that the cache does not know
+// as unknown: it probes none. If names may be left, its place waits for the
+// next population of `dir` (Context::interrupted_readings). It moves no access
+// time there: a program's READDIR is stamped in the cache
 // (DirCacheFS::StampAtime), and nothing else that lists would natively move
 // one.
 absl::StatusOr<Populated> PopulateDirectory(Context &ctx, InodeId dir);
 
 // A readdir's first steps (formal/dcfs.tla, RDFrom and ReaddirStep): whether
 // every name of `dir` has a row (ChildrenComplete, the list check); if not, one
-// population and the check again. OK once each has one,
-// though some may be unknown; EAGAIN if another request kept the population
-// from being recorded (not populated again). The error of the population's
-// probe, if one failed, though each name then has its row. False if an
-// interrupt left names unread: each one read has its row.
+// population and the check again. OK once each has one, though some may be
+// unknown; EAGAIN if another request kept the population from being recorded
+// (not populated again). False if names are left to read: each one read has its
+// row.
 absl::StatusOr<bool> ListUntilComplete(Context &ctx, InodeId dir);
+
+// The epoch of `dir` if the reading of its names, begun at that, waits for the
+// next request: each name that it has come to has its row.
+absl::StatusOr<std::optional<int64_t>> ReadingWaits(Context &ctx, InodeId dir);
 
 // Looks `name` up in `parent`, resolving it from the backing filesystem if
 // the cache cannot answer: by ResolveName, which reads that name alone. It

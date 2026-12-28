@@ -61,6 +61,7 @@ using ::absl_testing::IsOk;
 using ::absl_testing::IsOkAndHolds;
 using ::testing::AllOf;
 using ::testing::Contains;
+using ::testing::ElementsAre;
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
 using ::testing::Not;
@@ -751,34 +752,44 @@ TEST_F(TraceRecorderTest, FileRequestsBecomeLinesOfItsTrace) {
 
 // --- Interrupts (formal/dcfs.tla's Interrupt) -----------------------------
 
-// The interrupt that an interruption point saw amid a population goes with the
-// line of the population's commit, and no line says that it arrived. The
+// What an interruption point of a listing saw is a line after those of the
+// names that it had probed by then, though these wait for their record. The
 // request may not reply EINTR for it: such an end is unexplained, not a cut,
-// which would pass.
-TEST_F(TraceRecorderTest, AnInterruptedPopulationIsOneLine) {
+// which would pass. No proof, and none tried: it compares the text of the
+// trace.
+TEST_F(TraceRecorderTest, AnInterruptedListingHasProbedTheNamesBefore) {
   ASSERT_OK_AND_ASSIGN(InodeId d, MakeDir(kRootInode, "d", 10));
   StartTrace();
   for (int error : {0, EINTR}) {
     RequestScope request(*ctx_.events, ctx_, {.op = Op::kReaddir, .ino = d});
-    ctx_.events->ListChecked(ctx_, d, /*complete=*/false);
-    FillSnapshot snapshot = BeginFill(ctx_);
-    ctx_.events->PopulateStarted(ctx_, d);
+    for (std::string_view name : {"a", "b"}) {
+      ctx_.events->ListResolves(ctx_, d, name);
+      ctx_.events->ResolveProbed(ctx_, d, name, {});
+    }
     ctx_.events->Interrupted(ctx_);
-    ctx_.events->PopulateRead(ctx_, d, [](auto) {});
-    ctx_.events->PopulateCommitted(ctx_, d, snapshot.seq, /*recorded=*/true);
+    for (std::string_view name : {"a", "b"}) {
+      ctx_.events->ResolveCommitted(ctx_, d, name, ctx_.fills.seq,
+                                    /*recorded=*/true);
+    }
+    if (error == 0) ctx_.events->ListChecked(ctx_, d, /*complete=*/true);
     absl::Status end =
         error == 0 ? absl::OkStatus() : ErrnoToStatus(error, "interrupted");
     request.Finish(end).IgnoreError();
   }
-  std::vector<std::string> lines = Lines(d);
-  EXPECT_THAT(lines, Not(Contains(HasSubstr("\"ev\":\"cut\""))));
-  EXPECT_THAT(lines, Not(Contains(HasSubstr("interrupt_arrives"))));
-  EXPECT_THAT(lines, Contains(AllOf(HasSubstr("\"ev\":\"interrupt\""),
-                                    HasSubstr("\"recorded\":true")))
-                         .Times(2));
-  EXPECT_THAT(lines, Not(Contains(HasSubstr("\"errno\":4"))));
-  EXPECT_THAT(lines.back(), AllOf(HasSubstr("\"ev\":\"unexplained\""),
-                                  HasSubstr("replied its interrupt")));
+  constexpr std::string_view kEvent = R"("ev":")";
+  std::vector<std::string> events;
+  for (const std::string &line : Lines(d)) {
+    std::string_view rest = line;
+    rest.remove_prefix(rest.find(kEvent) + kEvent.size());
+    events.emplace_back(rest.substr(0, rest.find('"')));
+  }
+  EXPECT_THAT(
+      events,
+      ElementsAre("begin", "list_resolve", "probe", "resolve_commit",
+                  "list_resolve", "probe", "resolve_commit",
+                  "interrupt_arrives", "list_check", "reply", "list_resolve",
+                  "probe", "resolve_commit", "list_resolve", "probe",
+                  "resolve_commit", "interrupt_arrives", "unexplained"));
 }
 
 // A mutation has no interruption point in the model, so an interrupt that is

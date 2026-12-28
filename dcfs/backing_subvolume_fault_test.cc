@@ -32,6 +32,7 @@
 #include "dcfs/subvolume.h"
 #include "dcfs/testonly/backing_fixture.h"
 #include "dcfs/testonly/btrfs_source_fixture.h"
+#include "dcfs/testonly/list_and_probe.h"
 #include "fusewire/interrupts.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -309,7 +310,7 @@ TEST_F(SubvolumeFaultTest, TheHoldersHandleFailureIsReturned) {
 
 // So does a pin's, of the stub's root.
 TEST_F(SubvolumeFaultTest, ThePinnedRootsHandleFailureIsReturned) {
-  ASSERT_THAT(PopulateDirectory(ctx_, kRootInode), IsOk());
+  ASSERT_THAT(ListAndProbe(ctx_, kRootInode), IsOk());
   ASSERT_OK_AND_ASSIGN(SubvolumeRow stub,
                        GetSubvolume(ctx_, StubId(Boundary())));
   g_fault = Fault{.call = "FromFd"};

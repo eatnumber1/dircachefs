@@ -10,11 +10,11 @@
 (***************************************************************************)
 EXTENDS MC
 
-NeverInterruptedAt(pc) == \A p \in Procs : ~(ps[p].intr /\ ps[p].pc = pc)
+NeverInterruptedAt(pc) == \A p \in Procs : ~(ps[p].intr /\ ps[p].pc = pc /\ AtInterruptionPoint(ps[p]))
 
-NeverInterruptedAt_PD_commit == NeverInterruptedAt("PD_commit")
+NeverInterruptedAt_RN_probe == NeverInterruptedAt("RN_probe")
 
 \* Every pc above is one of InterruptPcs, and the other way round: a new
 \* interruption point needs its reachability test too.
-ASSUME InterruptPcs = {"PD_commit"}
+ASSUME InterruptPcs = {"RN_probe"}
 =============================================================================

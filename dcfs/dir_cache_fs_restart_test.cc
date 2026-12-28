@@ -76,6 +76,7 @@
 #include "dcfs/testonly/dir_cache_fs_test_fixture.h"
 #include "dcfs/testonly/fs_faults.h"
 #include "dcfs/testonly/invariant_checker.h"
+#include "dcfs/testonly/list_and_probe.h"
 #include "dcfs/testonly/observers.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -556,7 +557,7 @@ class StopStartTest : public DirCacheFSTest {
     ASSERT_THAT(SetCleanShutdown(db_, false), IsOk());
     ASSERT_THAT(SetBootId(db_, "boot"), IsOk());
     ASSERT_THAT(SetMountId(db_, kMountId), IsOk());
-    ASSERT_THAT(PopulateDirectory(ctx_, kRootInode), IsOk());
+    ASSERT_THAT(ListAndProbe(ctx_, kRootInode), IsOk());
     // The kernel looks a name up before it makes it.
     ASSERT_EQ(Lookup(kRootInode, "new").second.nodeid, 0u);
     ASSERT_EQ(Mkdir(kRootInode, "new").first.error, 0);
@@ -797,9 +798,9 @@ class RereadTest : public DirCacheFSTest {
     ASSERT_THAT(SetCleanShutdown(db_, false), IsOk());
     ASSERT_THAT(SetBootId(db_, "boot"), IsOk());
     ASSERT_THAT(SetMountId(db_, kMountId), IsOk());
-    ASSERT_THAT(PopulateDirectory(ctx_, kRootInode), IsOk());
+    ASSERT_THAT(ListAndProbe(ctx_, kRootInode), IsOk());
     ASSERT_OK_AND_ASSIGN(listed_, Id("listed"));
-    ASSERT_THAT(PopulateDirectory(ctx_, listed_), IsOk());
+    ASSERT_THAT(ListAndProbe(ctx_, listed_), IsOk());
     for (size_t i = 0; i < kFiles; ++i) {
       ASSERT_OK_AND_ASSIGN(files_[i], Id(absl::StrCat("f", i), listed_));
     }
@@ -873,9 +874,9 @@ class IdMapRestartTest : public DirCacheFSTest {
     std::array<uint8_t, 1> value = {'v'};
     ASSERT_THAT(BackingSetxattr(Path("d/f"), "user.k", value, 0), IsOk());
     Start();
-    ASSERT_THAT(PopulateDirectory(ctx_, kRootInode), IsOk());
+    ASSERT_THAT(ListAndProbe(ctx_, kRootInode), IsOk());
     ASSERT_OK_AND_ASSIGN(d_, Id("d"));
-    ASSERT_THAT(PopulateDirectory(ctx_, d_), IsOk());
+    ASSERT_THAT(ListAndProbe(ctx_, d_), IsOk());
     ASSERT_OK_AND_ASSIGN(f_, Id("f", d_));
     ASSERT_THAT(IsDirComplete(ctx_, d_), IsOkAndHolds(true));
   }
@@ -1186,7 +1187,7 @@ TEST_F(RereadTest, ALostNameThatCannotBeReadKeepsNoOtherBack) {
 // start goes on.
 TEST_F(RereadTest, LostNamesOfAnUnreadableDirectoryStayUnknown) {
   WriteFile(Path("other"));
-  ASSERT_THAT(PopulateDirectory(ctx_, kRootInode), IsOk());
+  ASSERT_THAT(ListAndProbe(ctx_, kRootInode), IsOk());
   ASSERT_OK_AND_ASSIGN(InodeId other, Id("other"));
   MarkMutated(files_[0]);
   MarkMutated(files_[1]);
@@ -1276,6 +1277,29 @@ TEST_F(RereadTest, OnlyADirectoryThatWasListedIsListedAgain) {
   EXPECT_THAT(IsDirComplete(ctx_, listed_), IsOkAndHolds(false));
   EXPECT_THAT(GetAttr(ctx_, listed_),
               IsOkAndHolds(Field(&CachedAttr::valid, true)));
+}
+
+// One whose names take several parts is read to its end, each name once. No
+// proof, and none tried: the kernel divides the directory, and SQLite holds
+// what the crash left.
+TEST_F(RereadTest, AListedDirectoryOfSeveralPartsIsReadWhole) {
+  ASSERT_THAT(MakeDirectory(Path("large")), IsOk());
+  // chosen: names of over 60 bytes, so that they take more than two getdents64
+  // buffers of 64 KiB.
+  constexpr int kNames = 2900;
+  constexpr size_t kLength = 60;  // of each, before its number
+  std::string long_name(kLength, 'n');
+  for (int i = 0; i < kNames; ++i) {
+    WriteFile(Path(absl::StrCat("large/", long_name, i)));
+  }
+  ASSERT_THAT(ListAndProbe(ctx_, kRootInode), IsOk());
+  ASSERT_OK_AND_ASSIGN(InodeId large, Id("large"));
+  ASSERT_THAT(ListAndProbe(ctx_, large), IsOk());
+  MarkMutated(large);
+  StartAgainOverAnotherInstance();
+  EXPECT_THAT(IsDirComplete(ctx_, large), IsOkAndHolds(true));
+  EXPECT_EQ(StartMade("ProbeChild"), kNames + 1)
+      << "\"large\" in the root, and all it holds";
 }
 
 // A modified file whose directory was not listed: its name is read again, which
@@ -2172,7 +2196,7 @@ TEST_F(DeadConnectionTest, ACrashsStartRereadsAClearedWrittenFile) {
 TEST_F(DeadConnectionTest, ATrustingStartDistrustsAWrittenFileAlone) {
   MakeOldFile();
   Start();
-  ASSERT_THAT(PopulateDirectory(ctx_, kRootInode), IsOk());
+  ASSERT_THAT(ListAndProbe(ctx_, kRootInode), IsOk());
   ASSERT_EQ(Mkdir(kRootInode, "d").first.error, 0);
   ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));

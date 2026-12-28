@@ -67,6 +67,7 @@
 #include "dcfs/testonly/fake_bookkeeping.h"
 #include "dcfs/testonly/fs_faults.h"
 #include "dcfs/testonly/invariant_checker.h"
+#include "dcfs/testonly/list_and_probe.h"
 #include "dcfs/testonly/observers.h"
 #include "dcfs/testonly/phase1_order_log.h"
 #include "gmock/gmock.h"
@@ -196,7 +197,7 @@ class NoPhase1RefusalDeathTest : public DirCacheFSDeathTest {
     WriteFile(Path("d/c"));
     Start();
     ASSERT_OK_AND_ASSIGN(d_, Id("d"));
-    ASSERT_THAT(PopulateDirectory(ctx_, d_), IsOk());
+    ASSERT_THAT(ListAndProbe(ctx_, d_), IsOk());
     ASSERT_THAT(MarkUnknown(ctx_, d_, std::vector<std::string>{"a"}), IsOk());
   }
 

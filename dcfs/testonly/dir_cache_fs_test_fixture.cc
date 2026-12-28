@@ -281,6 +281,7 @@ void DirCacheFSTest::TearDown() {
   SyncfsFailure() = 0;
   FakeFilesystemType().reset();
   ShortGetdents() = 0;
+  MostGetdents() = 0;
   NamesUnreadable() = UnreadableNames::kNone;
   GetdentsRepeats() = 0;
   FsyncFailsFor() = 0;

@@ -62,6 +62,7 @@
 #include "dcfs/testonly/cost_counter.h"
 #include "dcfs/testonly/dir_cache_fs_test_fixture.h"
 #include "dcfs/testonly/fs_faults.h"
+#include "dcfs/testonly/list_and_probe.h"
 #include "dcfs/testonly/observers.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -97,9 +98,9 @@ class EstaleParentTest : public DirCacheFSTest {
     ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d/e"), 0755), IsOk());
     WriteFile(Path("d/e/g"));
     Start();
-    ASSERT_THAT(PopulateDirectory(ctx_, kRootInode), IsOk());
+    ASSERT_THAT(ListAndProbe(ctx_, kRootInode), IsOk());
     ASSERT_OK_AND_ASSIGN(d_, Id("d"));
-    ASSERT_THAT(PopulateDirectory(ctx_, d_), IsOk());
+    ASSERT_THAT(ListAndProbe(ctx_, d_), IsOk());
     ASSERT_OK_AND_ASSIGN(f_, Id("f", d_));
     ASSERT_OK_AND_ASSIGN(e_, Id("e", d_));
     ASSERT_OK_AND_ASSIGN(g_, Id("g", e_));

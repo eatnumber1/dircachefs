@@ -41,13 +41,11 @@ its reply ends the wait).
 dcfs serves one request at a time, so an interrupt cannot stop a backing
 syscall already issued; dcfs looks for one at interruption points
 (`CheckInterrupted`, `dcfs/interruption_point.h`), each just before a backing
-syscall that the request can do without. There are four:
+syscall that the request can do without. There are three:
 
-- in `PopulateDirectory` (a readdir's), between
-  two getdents64 calls (64 KiB of entries each), once it has read a name;
-- there too, before every 16 probes (the slow case: one request of 14-20 s
-  for 20,000 entries at 10 ms per I/O, `cancel_inventory_test`);
-- in a listing that has an entry to reply, before the next one's backing reads;
+- in a listing that has an entry to reply, before each unknown name that it
+  probes;
+- there too, before the backing reads of the next entry;
 - in an open on NFS that asks for the names that the cache lost
   (`AskForLostNames`), before each name. This open must find the name, so it
   acts on a deadly signal only (row F3219): `Interrupts::Killed` reads the
@@ -84,35 +82,22 @@ session: `SessionLoop::Run` returns an `EPROTO` status when the message it
 just processed was `INIT` and the session has ended, so the daemon exits
 non-zero instead of reporting a clean unmount.
 
-**What an interrupted population leaves** (`formal/dcfs_interrupt.tla`,
-`formal/listing.tla`). One that is interrupted between two parts of the names
-leaves the open directory and the names that it read in memory, and the next
-population goes on from there (`Context::interrupted_readings`), after it has
+**What a listing leaves for the next request** (`formal/listing.tla`). A request
+reads one part of a directory's names at most, whether a signal comes or not
+([Population policy](#population-policy)), and leaves
+the open directory and the names that it read in memory. The next one that
+needs a part goes on from there (`Context::interrupted_readings`), after it has
 compared the directory's times. The directory stays incomplete: only once
 every name is known does "no row" say that a name is absent. A change of names
-through dcfs leaves the place: each changed name is probed again at the end.
+through dcfs leaves the place: each changed name keeps the row that the change
+gave it.
 A listing replies with names of the part that was read, at least one: it
 records them as unknown and probes them itself, as it does any unknown name. A
 part whose every name is gone by then brings the next part, not the end of the
 listing.
 
-One interrupted once it knows every name keeps what it has: it probes no more
-names and commits once, under the guards of a whole one: the names it probed,
-each other one as unknown, and the directory as complete. So nothing is probed
-twice, and each unknown name is probed when a request needs it. On NFS, where
-each batch of names is probed before the next is read, the batch is recorded as
-the population leaves it, in a commit of its own that is not synced, and the
-directory stays incomplete until the last. A listing of such a directory gives
-the names that were not probed last, in the order of their inode numbers, so
-that their probes too go across the disk once; that of one not interrupted has
-the backing's order. The commit comes before the reply, so the interrupted
-program waits for it, and every other request with it, once for a directory:
-80 ms for 20,000 names, 7 s for a million. It is not split: the interrupt that
-starts it is there already, so a split one would stop at its first part each
-time.
-
-A lookup or a mutation resolves its one name alone, and leaves an interrupted
-population as it is. A mutation runs to its end
+A lookup or a mutation resolves its one name alone, and leaves such a reading
+as it is. A mutation runs to its end
 whatever comes, and so does the re-resolution of its names if it failed
 (`ReresolveAfterFailure`): it replies its own errno. The model's variants show
 what breaks where a mutation is stopped (an interrupt after the syscall that
@@ -122,23 +107,22 @@ the kernel's lock: `TriState`; an interrupted mutation that never Ends:
 
 **How soon, counted in work** (step 22.5; `formal/README.md`, "Timely
 interrupts"). The interrupt arrives at any moment of a request
-(`InterruptArrives`), and a population that is interrupted at an interruption
-point is not brought to its end (`InterruptActedOn`). The model then proves a
-bound per kind of request on the backing syscalls it takes after the arrival
-(`InterruptBound`): its own, that of each name that it resolves, and a
-listing's read of the names, which the interrupt ends. And that an interrupted
+(`InterruptArrives`), and a listing that has an entry probes no further name
+once it is interrupted (`InterruptActedOn`). The model then proves a bound per
+kind of request on the backing syscalls it takes after the arrival
+(`InterruptBound`): its own, that of each name that it resolves, and a listing's
+read of the names with the probe that gives it an entry. And that an interrupted
 request eventually replies, provided no request is postponed forever by the
 others (`InterruptedReplies`), never with `EINTR` (`NeverEintr`). The count is
-of the model's steps, each a few syscalls on one object; it leaves out work
-with no backing syscall (cache queries and commits), the syscall a request is
-blocked in when the interrupt comes (below), and the probes of one batch of a
-population. `InterruptSweepTest` holds the code to the bound in its own calls,
-for each scenario it lists (each kind of request, F's included), interrupted
-from each of its backing calls on: each replies its own answer, a listing with
-a name, after at most one getdents64 and 16 probes more. Trace validation holds
-the code to the obligation where it sees the interrupt: an interruption point
-that saw it and let its caller go on would be rejected
-(`trace_fault_interruption_point_ignored_test`).
+of the model's steps, each a few syscalls on one object; it leaves out work with
+no backing syscall (cache queries and commits), and the syscall a request is
+blocked in when the interrupt comes (below). `InterruptSweepTest` holds the code
+to the bound in its own calls, for each scenario it lists (each kind of request,
+F's included), interrupted from each of its backing calls on: each replies its
+own answer, a listing with a name, after at most one getdents64 and 16 probes
+more. Trace validation holds the code to the obligation where it sees the
+interrupt: an interruption point that saw it and let its caller go on would be
+rejected (`trace_fault_interruption_point_ignored_test`).
 
 **An interrupted listing replies what it has** (russ, 2026-10-17, the
 most useful result, `docs/style.md` 1.12; behave like the backing,

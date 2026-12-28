@@ -897,6 +897,8 @@ exports_files(
         "inline_io.cc",
         "inline_io_test.cc",
         "lifetime_table.h",
+        "listing_part.cc",
+        "listing_part_test.cc",
         "mount_flags.cc",
         "mount_flags_test.cc",
         "mount_holders.cc",
@@ -1000,6 +1002,36 @@ qemu_cc_test(
         "@bedrock//bedrock/testonly:syscalls_extra",
         "@bedrock//bedrock/testonly:thread_at_fsuid",
         "@fusewire//fusewire:proc_dir",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# How much one request of a listing asks of the backing (listing_part.h).
+cc_library(
+    name = "listing_part",
+    srcs = ["listing_part.cc"],
+    hdrs = ["listing_part.h"],
+    visibility = [
+        "//dcfs/testonly:__pkg__",
+        "//tools/parser_proof:__pkg__",
+    ],
+    deps = [
+        "@absl//absl/functional:function_ref",
+    ],
+)
+
+cc_test(
+    name = "listing_part_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["listing_part_test.cc"],
+    deps = [
+        ":listing_part",
+        "//tools/parser_proof:listing_probes_named",
+        "//tools/parser_proof:listing_read_named",
+        "@bedrock//bedrock/proof:proved_test",
+        "@bedrock//bedrock/proof:proved_test_native",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
@@ -2686,6 +2718,7 @@ cc_library(
         ":inline_io",
         ":interruption_point",
         ":lifetime_table",
+        ":listing_part",
         ":metadata_cache",
         ":migrate",
         ":mount_fds",
@@ -2790,6 +2823,7 @@ DIR_CACHE_FS_TEST_DEPS = [
     ":hidden_name_notes",
     ":hidden_names",
     "@fusewire//fusewire:linux_uapi_fuse",
+    ":listing_part",
     ":mounts_below",
     "@fusewire//fusewire:interrupts",
     "@fusewire//fusewire:kernel_cache",
@@ -2811,6 +2845,7 @@ DIR_CACHE_FS_TEST_DEPS = [
     "@bedrock//bedrock/testonly:assert_ok_and_assign",
     "@bedrock//bedrock/testonly:case_name",
     "//dcfs/testonly:cache_vs_backing",
+    "//dcfs/testonly:list_and_probe",
     "//dcfs/testonly:capabilities",
     "//dcfs/testonly:fake_bookkeeping",
     "@bedrock//bedrock/testonly:files",
@@ -3393,8 +3428,8 @@ test_suite(
 #   swallow_syscall_error: an unlink's syscall reports an error the model
 #       does not have, which the request ignores, replying OK.
 #   interruption_point_ignored: an interruption point sees the request's
-#       interrupt, and its caller (a readdir's population) carries on to its
-#       next read (step 22.5).
+#       interrupt, and its caller (a listing) carries on to its next probe
+#       (step 22.5).
 # Mangled with libc++ (std::__1::basic_string_view): the toolchain's standard
 # library. `llvm-nm` on the object shows the names to wrap.
 BEGIN_REMOVE = "_ZN4dcfs11BeginRemoveERNS_7ContextElNSt3__117basic_string_viewIcNS2_11char_traitsIcEEEEl"
@@ -3416,8 +3451,9 @@ CHECK_INTERRUPTED = "_ZN4dcfs16CheckInterruptedERNS_7ContextENS_17InterruptionPo
 DIR_CACHE_FS_FAULTS = {
     "skip_mark_unknown": dict(
         # The create's phase 1, whose state has no row for "new" (the
-        # model's has it unknown).
-        event = "\"ev\":\"phase1\".*\"req\":\\{\"k\":\"create\",\"n\":\"new\".*\"dent\":\\[\\[\"a\",\"k:[0-9.]*\"\\]\\],\"complete\":true",
+        # model's has it unknown), nor for "a", as the listing marks the names
+        # that it reads with the same statement.
+        event = "\"ev\":\"phase1\".*\"req\":\\{\"k\":\"create\",\"n\":\"new\".*\"dent\":\\[\\],\"complete\":true",
         test = "CreateMarksItsNameUnknown",
         wraps = ["sqlite3_step"],
     ),
@@ -3471,9 +3507,9 @@ DIR_CACHE_FS_FAULTS = {
     ),
     "interruption_point_ignored": dict(
         dir = "4611686018427387918",  # d: 2^62 and the inode number 14
-        # The commit of the whole listing, after its interruption point saw the
-        # interrupt: the model has such a population leave the rest.
-        event = "\"c\":\"PopulateCommitted\",\"ev\":\"interrupt\"",
+        # The probe of "b", after the interruption point before it saw the
+        # interrupt: the model has the listing reply "a" alone.
+        event = "\"c\":\"ResolveCommitted\",\"ev\":\"probe\".*\"n\":\"b\"",
         test = "TraceScenarioInterruptedListing",
         wraps = [CHECK_INTERRUPTED],
     ),
@@ -4478,6 +4514,7 @@ cc_library(
         ":hidden_names",
         ":interrupted_readings",
         ":interruption_point",
+        ":listing_part",
         ":metadata_cache",
         ":migrate",
         ":mount_fds",
@@ -4593,6 +4630,7 @@ wrapped_qemu_cc_test(
         ":subvolume",
         "//dcfs/testonly:backing_fixture",
         "//dcfs/testonly:btrfs_source_fixture",
+        "//dcfs/testonly:list_and_probe",
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
@@ -4628,6 +4666,7 @@ qemu_cc_test(
         ":subvolume",
         "//dcfs/testonly:backing_fixture",
         "//dcfs/testonly:btrfs_source_fixture",
+        "//dcfs/testonly:list_and_probe",
         "@absl//absl/algorithm:container",
         "@absl//absl/base:log_severity",
         "@absl//absl/log:globals",
@@ -4677,6 +4716,7 @@ wrapped_qemu_cc_test(
         ":protocol_events",
         "//dcfs/testonly:backing_fixture",
         "//dcfs/testonly:cache_rows",
+        "//dcfs/testonly:list_and_probe",
         "@absl//absl/algorithm:container",
         "@absl//absl/base:log_severity",
         "@absl//absl/cleanup",

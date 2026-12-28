@@ -429,6 +429,99 @@ outside_plants(
     deps = AS_CALLER_TEST_DEPS,
 )
 
+LISTING_PART_DEPS = [
+    "@bedrock//bedrock/proof:proved_test",
+    "//dcfs:listing_part",
+    "@googletest//:gtest",
+]
+
+# What one request of a listing reads.
+call_proof(
+    name = "listing_read",
+    src = "listing_part.cc",
+    plants = [
+        (
+            "a_whole_directory",
+            "'after_a_name == 0 || (after_a_name == 1 && !alone)'",
+            "std::exchange(read_on_, true)",
+            "std::exchange(read_on_, false)",
+        ),
+        (
+            "a_second_part_on_nfs",
+            "'after_a_name == 0 || (after_a_name == 1 && !alone)'",
+            "if (alone_ || ",
+            "if ((alone_ && read_on_) || ",
+        ),
+        (
+            "dots_alone",
+            "'!part.may_have_more() || bytes > kDots'",
+            "if (bytes_ <= kDotsBytes) return true;",
+            "if (bytes_ < kDotsBytes) return true;",
+        ),
+        (
+            "an_end_that_nobody_looked_for",
+            "'!end_not_looked_for || alone || got > kDirentBufferBytes - kLongestRecord'",
+            "kDirentBufferBytes - got >= kLongestRecord",
+            "kDirentBufferBytes - got >= 2 * kLongestRecord",
+        ),
+        (
+            "an_end_not_told",
+            "'part.may_have_more() == got != 0'",
+            "may_have_more_ = false;\n",
+            "\n",
+        ),
+        (
+            "reads_on_at_the_end",
+            "'!reads_on'",
+            "may_have_more_ = false;\n    return false;",
+            "may_have_more_ = false;\n    return true;",
+        ),
+    ],
+    sometimes = [
+        "end_not_looked_for",
+        "after_a_name == 1 && !part.may_have_more()",
+        "calls > 2",
+    ],
+    source = "//dcfs:listing_part_test.cc",
+    test = "ListingPartTest.ARequestReadsOnePart",
+    deps = LISTING_PART_DEPS,
+)
+
+# What it probes.
+call_proof(
+    name = "listing_probes",
+    src = "listing_part.cc",
+    plants = [
+        (
+            "one_probe_more",
+            "'names <= unknown && names <= kProbesOfOneRequest'",
+            "names < kProbesOfOneRequest",
+            "names <= kProbesOfOneRequest",
+        ),
+        (
+            "one_probe_fewer",
+            "'reply.full() || names == unknown || names == kProbesOfOneRequest'",
+            "names < kProbesOfOneRequest",
+            "names + 1 < kProbesOfOneRequest",
+        ),
+        (
+            "a_name_that_just_fits",
+            "'names == reply.fitting()'",
+            "if (size > room) break;",
+            "if (size >= room) break;",
+        ),
+    ],
+    sometimes = [
+        "reply.full()",
+        "names < unknown && !reply.full()",
+    ],
+    source = "//dcfs:listing_part_test.cc",
+    # One path for each number of names: merged, they do not end in 15 minutes.
+    strategy = "split-dfs",
+    test = "ListingPartTest.ARequestProbesFewNames",
+    deps = LISTING_PART_DEPS,
+)
+
 # The answer to INIT: the PROVED_TEST of dcfs/fuse_init_policy_test.cc, over no
 # stand-in.
 REPLY_INIT_TEST = "FuseInitPolicyTest.EveryKernelReadsTheAnswerAsDcfsMeantIt"
@@ -19419,8 +19512,8 @@ PROBE_PLANTS = {
         (
             "listing_not_read",
             "listing-not-read",
-            "    failed += listed ? RereadFailed(",
-            "    failed += listed && id == 0 ? RereadFailed(",
+            "    failed += listed ? RereadListing(",
+            "    failed += listed && id == 0 ? RereadListing(",
         ),
         (
             "attributes_not_read",
@@ -19514,8 +19607,8 @@ PROBE_PLANTS = {
         (
             "known_name_not_asked",
             "known-name-not-read-again",
-            "    failed += RereadNamesAlone(ctx, dir, names);\n",
-            "    if (dir == 0) failed += RereadNamesAlone(ctx, dir, names);\n",
+            "    failed += RereadNamesAlone(ctx, dir, *names);\n",
+            "    if (dir == 0) failed += RereadNamesAlone(ctx, dir, *names);\n",
         ),
         (
             "known_name_before_its_side",

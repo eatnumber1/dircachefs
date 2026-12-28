@@ -75,6 +75,7 @@
 #include "dcfs/protocol_events.h"
 #include "dcfs/testonly/backing_fixture.h"
 #include "dcfs/testonly/cache_rows.h"
+#include "dcfs/testonly/list_and_probe.h"
 #include "fusewire/proc_dir.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -214,7 +215,7 @@ std::vector<std::string> ListNames(Context &ctx, InodeId dir) {
 }
 
 TEST_F(BackingTest, PopulatedDirectoryIsServedFromTheCache) {
-  ASSERT_THAT(PopulateDirectory(ctx_, kRootInode), IsOk());
+  ASSERT_THAT(ListAndProbe(ctx_, kRootInode), IsOk());
   const std::vector<std::string> names = {"dir", "fifo", "file",
                                           "hl1", "hl2",  "link"};
   std::vector<struct statx> expected;
@@ -304,7 +305,7 @@ TEST_F(BackingTest, ALookupInAnUnlistedDirectoryResolvesItsNameAlone) {
 }
 
 TEST_F(BackingTest, MissingNameIsCachedAsNegative) {
-  ASSERT_THAT(PopulateDirectory(ctx_, kRootInode), IsOk());
+  ASSERT_THAT(ListAndProbe(ctx_, kRootInode), IsOk());
   EXPECT_THAT(LookupOrPopulate(ctx_, kRootInode, "missing"),
               IsOkAndHolds(IsLookup(LookupResult::Kind::kNegative)));
   EXPECT_THAT(CachedLookup(ctx_, kRootInode, "missing"),
@@ -319,13 +320,13 @@ TEST_F(BackingTest, MissingNameIsCachedAsNegative) {
 }
 
 TEST_F(BackingTest, RepopulationTracksChangesOnDisk) {
-  ASSERT_THAT(PopulateDirectory(ctx_, kRootInode), IsOk());
+  ASSERT_THAT(ListAndProbe(ctx_, kRootInode), IsOk());
   ASSERT_OK_AND_ASSIGN(InodeId file, Id("file"));
   ASSERT_THAT(SetNegative(ctx_, kRootInode, "ghost"), IsOk());
 
   ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, Path("fifo"), 0), IsOk());
   WriteFixtureFile(Path("new"), "new");
-  ASSERT_THAT(PopulateDirectory(ctx_, kRootInode), IsOk());
+  ASSERT_THAT(ListAndProbe(ctx_, kRootInode), IsOk());
 
   // Gone from the listing, which is complete: absent.
   EXPECT_THAT(CachedLookup(ctx_, kRootInode, "fifo"),
@@ -348,7 +349,7 @@ TEST_F(BackingTest, RecycledInodeNumberGetsANewRow) {
 
   // (A first listing probes no name that is known.)
   ASSERT_THAT(MarkDirComplete(ctx_, kRootInode, false), IsOk());
-  ASSERT_THAT(PopulateDirectory(ctx_, kRootInode), IsOk());
+  ASSERT_THAT(ListAndProbe(ctx_, kRootInode), IsOk());
   ASSERT_OK_AND_ASSIGN(InodeId new_id, Id("file"));
   EXPECT_EQ(new_id, old_id);
   ASSERT_OK_AND_ASSIGN(CachedAttr after, GetAttr(ctx_, new_id));
@@ -455,7 +456,7 @@ TEST_F(BackingTest, BackingReadsByInode) {
                                                      std::string("value")))));
   }
   // A subdirectory is populated through its handle.
-  EXPECT_THAT(PopulateDirectory(ctx_, dir), IsOk());
+  EXPECT_THAT(ListAndProbe(ctx_, dir), IsOk());
   EXPECT_THAT(LookupOrPopulate(ctx_, dir, "inner"),
               IsOkAndHolds(IsLookup(LookupResult::Kind::kFound)));
   EXPECT_THAT(IsDirComplete(ctx_, dir), IsOkAndHolds(true));
@@ -662,7 +663,7 @@ TEST_F(BackingTest, AttrsOfAFileOpenForWriteStayUnknown) {
   ASSERT_THAT(RefreshAttrs(ctx_, file), IsOk());
   EXPECT_THAT(GetAttr(ctx_, file),
               IsOkAndHolds(testing::Field(&CachedAttr::valid, false)));
-  ASSERT_THAT(PopulateDirectory(ctx_, kRootInode), IsOk());
+  ASSERT_THAT(ListAndProbe(ctx_, kRootInode), IsOk());
   EXPECT_THAT(GetAttr(ctx_, file),
               IsOkAndHolds(testing::Field(&CachedAttr::valid, false)));
 
@@ -764,7 +765,7 @@ TEST_F(BackingTest, OpenNodeDetectsOutOfBandTouch) {
 
 TEST_F(BackingTest, OpenNodeDetectsANewFileInADirectory) {
   ASSERT_OK_AND_ASSIGN(InodeId dir, Id("dir"));
-  ASSERT_THAT(PopulateDirectory(ctx_, dir), IsOk());
+  ASSERT_THAT(ListAndProbe(ctx_, dir), IsOk());
   // Caches "newfile" as known absent.
   ASSERT_THAT(LookupOrPopulate(ctx_, dir, "newfile"),
               IsOkAndHolds(IsLookup(LookupResult::Kind::kNegative)));
@@ -777,7 +778,7 @@ TEST_F(BackingTest, OpenNodeDetectsANewFileInADirectory) {
     EXPECT_THAT(IsDirComplete(ctx_, dir), IsOkAndHolds(false));
     // Relisting finds it, without reporting `dir` (already adopted) or
     // its unchanged children again.
-    ASSERT_THAT(PopulateDirectory(ctx_, dir), IsOk());
+    ASSERT_THAT(ListAndProbe(ctx_, dir), IsOk());
     ASSERT_OK_AND_ASSIGN(LookupResult found,
                          LookupOrPopulate(ctx_, dir, "newfile"));
     EXPECT_EQ(found.kind, LookupResult::Kind::kFound);
@@ -814,7 +815,7 @@ TEST_F(BackingTest, RepopulationDetectsAnOutOfBandChangeOnce) {
   ASSERT_THAT(MarkDirComplete(ctx_, kRootInode, false), IsOk());
   {
     OutOfBandLog log(1);
-    ASSERT_THAT(PopulateDirectory(ctx_, kRootInode), IsOk());
+    ASSERT_THAT(ListAndProbe(ctx_, kRootInode), IsOk());
     ASSERT_THAT(OpenNode(ctx_, file, O_RDONLY), IsOk());
   }
   EXPECT_THAT(GetAttr(ctx_, file),
@@ -824,11 +825,11 @@ TEST_F(BackingTest, RepopulationDetectsAnOutOfBandChangeOnce) {
 }
 
 TEST_F(BackingTest, UnchangedNodesReportNothing) {
-  ASSERT_THAT(PopulateDirectory(ctx_, kRootInode), IsOk());
+  ASSERT_THAT(ListAndProbe(ctx_, kRootInode), IsOk());
   ASSERT_OK_AND_ASSIGN(InodeId file, Id("file"));
   ASSERT_OK_AND_ASSIGN(InodeId dir, Id("dir"));
   ASSERT_OK_AND_ASSIGN(InodeId link, Id("link"));
-  ASSERT_THAT(PopulateDirectory(ctx_, dir), IsOk());
+  ASSERT_THAT(ListAndProbe(ctx_, dir), IsOk());
   ASSERT_OK_AND_ASSIGN(CachedAttr before, GetAttr(ctx_, file));
   WaitForNextTimestamp();
   {
@@ -837,7 +838,7 @@ TEST_F(BackingTest, UnchangedNodesReportNothing) {
     ASSERT_THAT(OpenNode(ctx_, dir, O_RDONLY | O_DIRECTORY), IsOk());
     ASSERT_THAT(OpenNode(ctx_, link, O_PATH | O_NOFOLLOW), IsOk());
     ASSERT_THAT(MarkDirComplete(ctx_, kRootInode, false), IsOk());
-    ASSERT_THAT(PopulateDirectory(ctx_, kRootInode), IsOk());
+    ASSERT_THAT(ListAndProbe(ctx_, kRootInode), IsOk());
   }
   ASSERT_OK_AND_ASSIGN(CachedAttr after, GetAttr(ctx_, file));
   EXPECT_TRUE(after.valid);
@@ -925,7 +926,7 @@ TEST_F(BackingTest, ListingReconcilesARowWithAnUnknownBirthTime) {
   WriteFixtureFile(Path("dir/appeared"), "x");
   // (A first listing probes no name that is known.)
   ASSERT_THAT(MarkDirComplete(ctx_, kRootInode, false), IsOk());
-  ASSERT_THAT(PopulateDirectory(ctx_, kRootInode), IsOk());
+  ASSERT_THAT(ListAndProbe(ctx_, kRootInode), IsOk());
   // The reconcile forgot the negative dentry and marked `dir` incomplete,
   // so the name reads unknown; today it is still cached absent.
   EXPECT_THAT(CachedLookup(ctx_, dir, "gone"),
@@ -1169,7 +1170,7 @@ TEST_F(BackingTest, StartRunNeedsTheNamesThatItForgets) {
 }
 
 TEST_F(BackingTest, StartRunRecoversTheDirtySetAfterAnUncleanShutdown) {
-  ASSERT_THAT(PopulateDirectory(ctx_, kRootInode), IsOk());
+  ASSERT_THAT(ListAndProbe(ctx_, kRootInode), IsOk());
   ASSERT_OK_AND_ASSIGN(InodeId file, Id("file"));
   ASSERT_OK_AND_ASSIGN(InodeId dir, Id("dir"));
   ASSERT_OK_AND_ASSIGN(InodeId inner, Id("inner", dir));
@@ -1658,7 +1659,7 @@ TEST_F(BackingTest, ACloneOfARemovedSourceFails) {
 // that name, not relist the whole directory. A sibling whose attributes
 // are unknown shows whether it was re-probed.
 TEST_F(BackingTest, ReresolvingOneUnknownNameProbesOnlyThatName) {
-  ASSERT_THAT(PopulateDirectory(ctx_, kRootInode), IsOk());
+  ASSERT_THAT(ListAndProbe(ctx_, kRootInode), IsOk());
   ASSERT_OK_AND_ASSIGN(InodeId file, Id("file"));
   ASSERT_OK_AND_ASSIGN(InodeId dir, Id("dir"));
   ASSERT_THAT(MarkAttrsUnknown(ctx_, file), IsOk());
@@ -1931,7 +1932,7 @@ class NameLimitTest : public BackingTest {
 };
 
 TEST_F(NameLimitTest, NamesWithinTheLimitAreAnsweredFromTheCache) {
-  ASSERT_THAT(PopulateDirectory(ctx_, kRootInode), IsOk());
+  ASSERT_THAT(ListAndProbe(ctx_, kRootInode), IsOk());
   uint64_t before = ctx_.backing_calls;
   EXPECT_THAT(LookupOrPopulate(ctx_, kRootInode, std::string(kNameLimit, 'm')),
               IsOkAndHolds(IsLookup(LookupResult::Kind::kNegative)));
@@ -1939,7 +1940,7 @@ TEST_F(NameLimitTest, NamesWithinTheLimitAreAnsweredFromTheCache) {
 }
 
 TEST_F(NameLimitTest, LongerNamesGoToTheBackingEveryTime) {
-  ASSERT_THAT(PopulateDirectory(ctx_, kRootInode), IsOk());
+  ASSERT_THAT(ListAndProbe(ctx_, kRootInode), IsOk());
   for (int i = 0; i < 2; ++i) {
     // Present in the listing, yet not answered from the cache.
     uint64_t before = ctx_.backing_calls;
@@ -1969,7 +1970,7 @@ TEST_F(NameLimitTest, ALongNameInAnIncompleteDirectoryIsResolvedAlone) {
 // pjdfstest chmod/02.t: the backing's own answer for a name past its limit,
 // from a complete listing.
 TEST_F(BackingTest, NameBeyondTheBackingsLimitGetsItsEnametoolong) {
-  ASSERT_THAT(PopulateDirectory(ctx_, kRootInode), IsOk());
+  ASSERT_THAT(ListAndProbe(ctx_, kRootInode), IsOk());
   absl::StatusOr<LookupResult> result =
       LookupOrPopulate(ctx_, kRootInode, std::string(kOverNameMax, 'x'));
   ASSERT_FALSE(result.ok());

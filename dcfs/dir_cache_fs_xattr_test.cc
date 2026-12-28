@@ -72,6 +72,7 @@
 #include "dcfs/testonly/cost_counter.h"
 #include "dcfs/testonly/dir_cache_fs_test_fixture.h"
 #include "dcfs/testonly/fs_faults.h"
+#include "dcfs/testonly/list_and_probe.h"
 #include "dcfs/testonly/observers.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -291,7 +292,7 @@ TEST_F(Nfs4AclsTest, AnUnreadableAclIsAnErrorOfTheQuestionForIt) {
   FakeNfs4Acl() = Nfs4AclRefusing({kRefused});
   StartOnNfs();
   Nfs4AclFailures() = {EIO};
-  ASSERT_THAT(PopulateDirectory(ctx_, kRootInode), IsOk());
+  ASSERT_THAT(ListAndProbe(ctx_, kRootInode), IsOk());
   ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
   EXPECT_THAT(Nfs4AclFailures(), IsEmpty())
       << "the directory's, in the listing";

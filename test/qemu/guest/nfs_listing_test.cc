@@ -23,6 +23,7 @@
 #include "dcfs/metadata_cache.h"
 #include "dcfs/migrate.h"
 #include "dcfs/mount_fds.h"
+#include "dcfs/testonly/list_and_probe.h"
 #include "dcfs/testonly/seeded_bitgen.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -85,7 +86,7 @@ TEST_F(NfsListingTest, AColdListingAsksForNothingInVain) {
   ASSERT_OK_AND_ASSIGN(int64_t opens_noattr, NfsClientCalls("OPEN_NOATTR"));
   ASSERT_OK_AND_ASSIGN(int64_t lists, NfsClientCalls("GETACL"));
   ASSERT_OK_AND_ASSIGN(int64_t xattrs, NfsClientCalls("LISTXATTRS"));
-  ASSERT_THAT(PopulateDirectory(ctx, dir.id).status(), IsOk());
+  ASSERT_THAT(ListAndProbe(ctx, dir.id), IsOk());
   // chosen: a tenth of the files, where one for each would be one in ten times
   // as many; the client makes 1.
   constexpr int64_t kFewLookups = kFiles / 10;

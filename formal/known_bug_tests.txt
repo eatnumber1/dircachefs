@@ -85,7 +85,7 @@ unmapped: effect_before_syscall
 unmapped: fgetattr_while_writing_records_current
 unmapped: file_setattr_end_skipped
 fill_ends_part_as_all | //dcfs:dir_cache_fs_test ListingPartsTest.AListingInterruptedAtEachRequestGivesEveryNameOnce
-fill_ends_unprobed_absent | //dcfs:dir_cache_fs_test InterruptedPopulationTest.KeepsWhatItProbed
+fill_ends_unprobed_absent | //dcfs:dir_cache_fs_test ProbesOfARequestTest.KeepsWhatItProbed
 unmapped: flight_recorder_complete_with_loss
 unmapped: flight_recorder_empty_is_complete
 unmapped: flight_recorder_ignore_setup
@@ -169,21 +169,21 @@ unmapped: lifetime_probe_list_in_memory
 unmapped: lifetime_stub_nodeid_reused
 unmapped: lifetime_tmpfile_row_survives_crash
 unmapped: linkcreate_failed_phase3_eexist
-interrupted_listing_goes_on | //dcfs:dir_cache_fs_test InterruptedReadingTest.EachRequestGoesOnWithIt
+interrupted_listing_goes_on | //dcfs:dir_cache_fs_test ReadingInPartsTest.EachRequestGoesOnWithIt
 listing_alone_gives_known | //dcfs:dir_cache_fs_test ListingPartsTest.AGoneNameIsNotListedAfterAFailure
 listing_cut_is_end | //dcfs:dir_cache_fs_test ListingPartsTest.TheNamesBeforeAnErrorAreGivenAndThenTheError
-listing_drops_all | //dcfs:dir_cache_fs_test InterruptedPopulationTest.KeepsWhatItProbed
+listing_drops_all | //dcfs:dir_cache_fs_test ProbesOfARequestTest.KeepsWhatItProbed
 listing_ends_at_once | //dcfs:dir_cache_fs_test ListingPartsTest.AListingInterruptedAtEachRequestGivesEveryNameOnce
 listing_ends_early | //dcfs:dir_cache_fs_test ListingPartsTest.AListingInterruptedAtEachRequestGivesEveryNameOnce
 listing_forget_deletes | //dcfs:metadata_cache_test MetadataCacheTest.AReaderMissesNoNameAfterNegativeOnesAreForgotten
 listing_gives_unknown | //dcfs:metadata_cache_test MetadataCacheTest.ListDirOrderSurvivesStateChanges
-listing_loses_place | //dcfs:dir_cache_fs_test InterruptedReadingTest.EachRequestGoesOnWithIt
-listing_part_is_whole | //dcfs:dir_cache_fs_test InterruptedInTurnTest.EachRequestRecordsWhatItProbed
+listing_loses_place | //dcfs:dir_cache_fs_test ReadingInPartsTest.EachRequestGoesOnWithIt
+listing_part_is_whole | //dcfs:dir_cache_fs_test ReadingInPartsTest.EachRequestRecordsWhatItProbed
 listing_passed_over_stay | //dcfs:dir_cache_fs_test ListingPartsTest.APartOnAFailingDiskHidesNoNameFromTheNextOpen
 listing_passes_unknown | //dcfs:dir_cache_fs_test ListingPartsTest.AnInterruptedListingStopsAtTheFirstUnknownName
 listing_probes_on | //dcfs:dir_cache_fs_test ListingPartsTest.AnOpenDirectoryMeetsOneFailure
-listing_prunes_unlisted | //dcfs:dir_cache_fs_test InterruptedReadingTest.AChangeOfNamesLeavesIt
-listing_reads_none | //dcfs:dir_cache_fs_test InterruptedReadingTest.AListingInterruptedAtEachRequestComesToItsEnd
+listing_prunes_unlisted | //dcfs:dir_cache_fs_test ReadingInPartsTest.AChangeOfNamesLeavesIt
+listing_reads_none | //dcfs:dir_cache_fs_test ReadingInPartsTest.AListingInterruptedAtEachRequestComesToItsEnd
 listing_recover_deletes | //dcfs:metadata_cache_test MetadataCacheTest.AReaderGetsEachNameOnceOverARecovery
 listing_renumbers | //dcfs:metadata_cache_test MetadataCacheTest.ListDirCursorSurvivesRenameOverAndFailedRemove
 full_cache_dead_reader_ignored | //dcfs:dir_cache_fs_sync_test FullCacheTest.NoFileIsKnownWhileADeadMountMayRead
