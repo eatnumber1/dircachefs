@@ -15,11 +15,11 @@
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
 #include "bedrock/span_of.h"
+#include "bedrock/sqlite.h"
 #include "bedrock/status.h"
 #include "dcfs/file_handle.h"
 #include "dcfs/hidden_names.h"
 #include "dcfs/sql_statements.h"
-#include "dcfs/sqlite.h"
 
 namespace dcfs {
 

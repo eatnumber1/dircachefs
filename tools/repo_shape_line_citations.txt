@@ -6,7 +6,7 @@
 # shrink-only: count
 docs/abseil-utilities.md 19
 docs/maintainability.md 15
-docs/plan/log.md 17
+docs/plan/log.md 15
 docs/plan/notes/24.10-integration-2026-10-26.md 1
 docs/plan/notes/25.44-survey-2026-10-24.md 24
 docs/plan/notes/25.69-survey-2026-10-24.md 16
@@ -88,7 +88,7 @@ docs/rules/style/fakes-not-mocks.md 1
 docs/rules/style/integer-types.md 1
 docs/rules/style/no-globals.md 1
 docs/rules/style/status-messages.md 1
-docs/rules/style/statusbuilder.md 9
+docs/rules/style/statusbuilder.md 8
 docs/rules/style/tla-conventions.md 1
 docs/testing.md 1
 tools/mutation/README.md 17

@@ -20,6 +20,7 @@
 #include "bedrock/backing_syscalls.h"
 #include "bedrock/fd.h"
 #include "bedrock/ioctl_requests.h"  // IWYU pragma: keep
+#include "bedrock/sqlite.h"
 #include "dcfs/backing.h"
 #include "dcfs/backing_filesystem.h"
 #include "dcfs/context.h"
@@ -28,7 +29,6 @@
 #include "dcfs/ioctl_allowing_o_path.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/migrate.h"
-#include "dcfs/sqlite.h"
 #include "tools/parser_proof/durable_ghost.h"
 #include "tools/parser_proof/io_ghost.h"
 
@@ -110,7 +110,7 @@ absl::StatusOr<uint32_t> AnyMountFlags(uint64_t) {
 // fails. The debt is cleared on the disk only by a commit that is synced.
 absl::Status
 AnyTransaction(sqlite3::Connection &, absl::FunctionRef<absl::Status()> body, sqlite3::Durability) __asm__(
-    "_ZN4dcfs7sqlite310Connection11TransactionEN4absl12lts_2026081711"
+    "_ZN7bedrock7sqlite310Connection11TransactionEN4absl12lts_2026081711"
     "FunctionRefIFNS3_6StatusEvEEENS0_10DurabilityE");
 absl::Status AnyTransaction(sqlite3::Connection &,
                             absl::FunctionRef<absl::Status()> body,

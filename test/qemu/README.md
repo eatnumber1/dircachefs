@@ -2063,7 +2063,7 @@ systemd test has no budget of its own to show it).
 ### Sanitizers
 
 ```
-tools/bazel test --config=asan //dcfs:sqlite_test //dcfs:metadata_cache_test //dcfs:backing_test
+tools/bazel test --config=asan //dcfs:metadata_cache_test //dcfs:backing_test
 ```
 
 works the same way: `tools/build_settings:asan_build`/`tools/build_settings:ubsan_build`

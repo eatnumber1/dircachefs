@@ -50,6 +50,7 @@
 #include "bedrock/fd.h"
 #include "bedrock/ioctl_requests.h"  // IWYU pragma: keep
 #include "bedrock/proc_status.h"
+#include "bedrock/sqlite.h"
 #include "bedrock/status.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/files.h"
@@ -60,7 +61,6 @@
 #include "dcfs/mount_fds.h"
 #include "dcfs/mountpoints.h"
 #include "dcfs/protocol_events.h"
-#include "dcfs/sqlite.h"
 #include "dcfs/subvolume.h"
 #include "dcfs/testonly/dir_cache_fs_test_fixture.h"
 #include "dcfs/testonly/fs_faults.h"

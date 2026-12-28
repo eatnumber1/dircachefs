@@ -35,6 +35,7 @@
 #include "bedrock/fd.h"
 #include "bedrock/ioctl_requests.h"  // IWYU pragma: keep (BTRFS_IOC_*)
 #include "bedrock/span_of.h"
+#include "bedrock/sqlite.h"
 #include "bedrock/status.h"
 #include "bedrock/subprocess.h"
 #include "bedrock/syscalls.h"
@@ -42,7 +43,6 @@
 #include "bedrock/testonly/files.h"
 #include "bedrock/testonly/ioctl_named_requests.h"  // IWYU pragma: keep
 #include "dcfs/file_handle.h"
-#include "dcfs/sqlite.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/dcfs_mount.h"

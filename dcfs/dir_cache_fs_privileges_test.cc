@@ -56,6 +56,7 @@
 #include "bedrock/fd.h"
 #include "bedrock/ioctl_requests.h"  // IWYU pragma: keep
 #include "bedrock/span_of.h"
+#include "bedrock/sqlite.h"
 #include "bedrock/status.h"
 #include "bedrock/syscalls.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
@@ -66,7 +67,6 @@
 #include "dcfs/context.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/protocol_events.h"
-#include "dcfs/sqlite.h"
 #include "dcfs/testonly/capabilities.h"
 #include "dcfs/testonly/cost_counter.h"
 #include "dcfs/testonly/dir_cache_fs_test_fixture.h"

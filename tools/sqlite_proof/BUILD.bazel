@@ -184,9 +184,9 @@ cc_library(
     tags = NOT_BUILT_NATIVELY,
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
-        "//dcfs:sqlite",
         "@absl//absl/base:nullability",
         "@absl//absl/status",
+        "@bedrock//bedrock:sqlite",
         "@bedrock//bedrock/proof:crucible",
     ],
 )
@@ -197,9 +197,9 @@ cc_library(
     tags = NOT_BUILT_NATIVELY,
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
-        "//dcfs:sqlite",
         "@absl//absl/base:nullability",
         "@absl//absl/status",
+        "@bedrock//bedrock:sqlite",
         "@bedrock//bedrock/proof:crucible",
     ],
 )
@@ -216,13 +216,13 @@ cc_library(
         "//dcfs:migrate",
         "//dcfs:mount_fds",
         "//dcfs:sql_statements",
-        "//dcfs:sqlite",
         "@absl//absl/algorithm:container",
         "@absl//absl/base:nullability",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@absl//absl/time",
         "@bedrock//bedrock:span_of",
+        "@bedrock//bedrock:sqlite",
         "@bedrock//bedrock:status",
         "@bedrock//bedrock/proof:crucible",
     ],
@@ -363,7 +363,7 @@ snapshot_proof(
         (
             "a_failed_step_is_done",
             "all-or-nothing",
-            "//dcfs:sqlite.cc",
+            "@bedrock//bedrock:sqlite.cc",
             "if (rc == SQLITE_DONE) return false;",
             "if (rc != SQLITE_ROW) return false;",
         ),
@@ -401,7 +401,7 @@ snapshot_proof(
 # says SQLITE_CORRUPT, not SQLITE_IOERR, of a read that fails with EIO.
 _A_FAILED_CALL_IS_NOT_FOUND = (
     "a_failed_call_is_not_found",
-    "//dcfs:sqlite.cc",
+    "@bedrock//bedrock:sqlite.cc",
     "default:\n      return absl::StatusCode::kInternal;",
     "default:\n      return absl::StatusCode::kNotFound;",
 )
@@ -734,14 +734,14 @@ snapshot_proof(
         (
             "a_failed_call_is_not_found",
             "not-found-though-there",
-            "//dcfs:sqlite.cc",
+            "@bedrock//bedrock:sqlite.cc",
             "SQLITE_READONLY:\n      return absl::StatusCode::kUnavailable;",
             "SQLITE_READONLY:\n      return absl::StatusCode::kNotFound;",
         ),
         (
             "a_failed_step_is_done",
             "its-row",
-            "//dcfs:sqlite.cc",
+            "@bedrock//bedrock:sqlite.cc",
             "if (rc == SQLITE_DONE) return false;",
             "if (rc != SQLITE_ROW) return false;",
         ),
@@ -780,35 +780,35 @@ snapshot_proof(
         (
             "an_inner_one_kept",
             "the-inner-row",
-            "//dcfs:sqlite.cc",
+            "@bedrock//bedrock:sqlite.cc",
             _ROLL_BACK,
             "",
         ),
         (
             "an_error_of_its_own",
             "another-error",
-            "//dcfs:sqlite.cc",
+            "@bedrock//bedrock:sqlite.cc",
             "UnwindFailedTransaction(depth, std::move(body_status));",
             "UnwindFailedTransaction(depth, absl::InternalError(\"\"));",
         ),
         (
             "an_error_after_both_bodies",
             "an-error-with-no-failure",
-            "//dcfs:sqlite.cc",
+            "@bedrock//bedrock:sqlite.cc",
             _SAID,
             _SAID_AND_FAILS % "==",
         ),
         (
             "an_error_of_the_inner_one",
             "the-inner-one",
-            "//dcfs:sqlite.cc",
+            "@bedrock//bedrock:sqlite.cc",
             _SAID,
             _SAID_AND_FAILS % ">",
         ),
         (
             "a_refusal_left_open",
             "left-open",
-            "//dcfs:sqlite.cc",
+            "@bedrock//bedrock:sqlite.cc",
             _UNWIND,
             _UNWIND.replace(
                 "{",
@@ -818,7 +818,7 @@ snapshot_proof(
         (
             "a_refusal_is_ok",
             "ok-of-no-body",
-            "//dcfs:sqlite.cc",
+            "@bedrock//bedrock:sqlite.cc",
             _UNWOUND,
             "  if (absl::IsAborted(status)) return absl::OkStatus();\n" +
             _UNWOUND,
@@ -826,7 +826,7 @@ snapshot_proof(
         (
             "a_refusal_committed",
             "nothing-after-an-error",
-            "//dcfs:sqlite.cc",
+            "@bedrock//bedrock:sqlite.cc",
             """if (depth == 0) return Run("ROLLBACK");""",
             """if (depth == 0) return Run("COMMIT");""",
         ),
@@ -846,14 +846,14 @@ snapshot_proof(
         (
             "a_failed_read_is_done",
             "a-change-after-a-failed-read",
-            "//dcfs:sqlite.cc",
+            "@bedrock//bedrock:sqlite.cc",
             "if (rc == SQLITE_DONE) return false;",
             "if (rc == SQLITE_DONE || rc == SQLITE_CORRUPT) return false;",
         ),
         (
             "a_failed_commit_is_done",
             "the-outer-row",
-            "//dcfs:sqlite.cc",
+            "@bedrock//bedrock:sqlite.cc",
             "if (commit_status.ok()) return absl::OkStatus();",
             "if (commit_status.ok() || depth == 0) return absl::OkStatus();",
         ),
@@ -877,7 +877,7 @@ snapshot_proof(
         (
             "the_end_not_seen",
             "a-statement-after-the-end",
-            "//dcfs:sqlite.cc",
+            "@bedrock//bedrock:sqlite.cc",
             "if (savepoint_depth_ > 0 && !InTransaction()) {",
             "if (savepoint_depth_ > 99 && !InTransaction()) {",
         ),
@@ -975,14 +975,14 @@ snapshot_proof(
         (
             "a_failed_call_is_not_found",
             "not-found-though-there",
-            "//dcfs:sqlite.cc",
+            "@bedrock//bedrock:sqlite.cc",
             "SQLITE_READONLY:\n      return absl::StatusCode::kUnavailable;",
             "SQLITE_READONLY:\n      return absl::StatusCode::kNotFound;",
         ),
         (
             "a_failed_commit_is_done",
             "its-row",
-            "//dcfs:sqlite.cc",
+            "@bedrock//bedrock:sqlite.cc",
             "if (commit_status.ok()) return absl::OkStatus();",
             "if (commit_status.ok() || depth == 0) return absl::OkStatus();",
         ),
@@ -1259,7 +1259,7 @@ snapshot_proof(
         (
             "a_failed_commit_is_done",
             "its-name",
-            "//dcfs:sqlite.cc",
+            "@bedrock//bedrock:sqlite.cc",
             "if (commit_status.ok()) return absl::OkStatus();",
             "if (commit_status.ok() || depth == 0) return absl::OkStatus();",
         ),
@@ -1275,7 +1275,7 @@ snapshot_proof(
 _A_FAILED_COMMIT_IS_DONE = (
     "a_failed_commit_is_done",
     "a-hold",
-    "//dcfs:sqlite.cc",
+    "@bedrock//bedrock:sqlite.cc",
     "if (commit_status.ok()) return absl::OkStatus();",
     "if (commit_status.ok() || depth == 0) return absl::OkStatus();",
 )
@@ -1284,7 +1284,7 @@ _A_FAILED_COMMIT_IS_DONE = (
 _A_FAILED_WRITE_IS_NOT_FOUND = (
     "a_failed_write_is_not_found",
     "an-error-with-no-failure",
-    "//dcfs:sqlite.cc",
+    "@bedrock//bedrock:sqlite.cc",
     "SQLITE_READONLY:\n      return absl::StatusCode::kUnavailable;",
     "SQLITE_READONLY:\n      return absl::StatusCode::kNotFound;",
 )
@@ -1974,8 +1974,7 @@ _COMMIT_IS_OK = "if (commit_status.ok()) return absl::OkStatus();"
                 plant,
                 what,
                 # Transaction's own code is there.
-                "//dcfs:" +
-                ("sqlite.cc" if old == _COMMIT_IS_OK else "migrate.cc"),
+                ("@bedrock//bedrock:sqlite.cc" if old == _COMMIT_IS_OK else "//dcfs:migrate.cc"),
                 old,
                 new,
             )
@@ -1986,7 +1985,7 @@ _COMMIT_IS_OK = "if (commit_status.ok()) return absl::OkStatus();"
             "accept",
             "refuse",
         ],
-        deps = ["//dcfs:sqlite"],
+        deps = ["@bedrock//bedrock:sqlite"],
     )
     for source, name, defines, plants in [
         (

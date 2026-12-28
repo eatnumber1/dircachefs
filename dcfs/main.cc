@@ -58,6 +58,8 @@
 #include "bedrock/proc_file.h"
 #include "bedrock/proc_status.h"
 #include "bedrock/span_of.h"
+#include "bedrock/sqlite.h"
+#include "bedrock/sqlite_files_at.h"
 #include "bedrock/status.h"
 #include "bedrock/syscalls.h"
 #include "bedrock/syscalls_process.h"
@@ -88,8 +90,6 @@
 #include "dcfs/nfs_client.h"
 #include "dcfs/protocol_events.h"
 #include "dcfs/remount.h"
-#include "dcfs/sqlite.h"
-#include "dcfs/sqlite_files_at.h"
 #include "dcfs/startup_channel.h"
 #include "dcfs/stats.h"
 #include "dcfs/superblock_probe.h"
@@ -522,7 +522,7 @@ absl::StatusOr<PreparedDaemon> PrepareDaemon(const HelperArgs &args,
 
   // SQLite reaches the database, its -wal and its -shm by their directory's
   // descriptor from here on, under the name it gives the directory, its
-  // canonical path (dcfs/sqlite_files_at.h): after the mount it resolves no
+  // canonical path (bedrock/sqlite_files_at.h): after the mount it resolves no
   // path. The kernel's name for the locked descriptor is the database's
   // canonical path, the one SQLite's unixFullPathname makes (no realpath(3)
   // in the daemon: tools/banned_symbols.txt), so a cache_db that is a symlink

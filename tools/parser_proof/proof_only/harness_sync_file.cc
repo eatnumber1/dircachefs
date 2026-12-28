@@ -32,9 +32,9 @@
 #include <vector>
 
 #include "absl/random/random.h"
+#include "bedrock/sqlite.h"
 #include "dcfs/context.h"
 #include "dcfs/metadata_cache.h"
-#include "dcfs/sqlite.h"
 #include "dcfs/sync_point.h"
 #include "tools/parser_proof/io_ghost.h"
 #include "tools/parser_proof/sync_object_ghost.h"

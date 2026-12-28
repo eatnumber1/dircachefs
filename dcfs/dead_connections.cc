@@ -16,6 +16,7 @@
 #include "absl/strings/str_cat.h"
 #include "bedrock/fd.h"
 #include "bedrock/fusectl.h"
+#include "bedrock/sqlite.h"
 #include "bedrock/status.h"
 #include "bedrock/syscalls.h"
 #include "dcfs/backing.h"
@@ -24,7 +25,6 @@
 #include "dcfs/migrate.h"
 #include "dcfs/protocol_events.h"
 #include "dcfs/sorted_keys.h"
-#include "dcfs/sqlite.h"
 
 namespace dcfs {
 

@@ -30,6 +30,7 @@
 #include "bedrock/credentials.h"
 #include "bedrock/fd.h"
 #include "bedrock/span_of.h"
+#include "bedrock/sqlite.h"
 #include "bedrock/status.h"
 #include "dcfs/as_caller.h"
 #include "dcfs/backing.h"
@@ -38,7 +39,6 @@
 #include "dcfs/hidden_files.h"
 #include "dcfs/hidden_names.h"
 #include "dcfs/metadata_cache.h"
-#include "dcfs/sqlite.h"
 #include "tools/parser_proof/hidden_step_ghost.h"
 #include "tools/parser_proof/io_ghost.h"
 

@@ -309,7 +309,7 @@ which fsyncs the WAL before it copies a frame (SQLite's hook for it drops
 the checkpoint's result, `sqlite3WalDefaultHook`, `main.c`, SQLite 3.53.4,
 so dcfs runs that checkpoint from a wal hook of its own that keeps a
 failure of the cache's storage: `CheckpointAfterCommit` in
-`dcfs/sqlite.cc`), or the clean shutdown's checkpoint
+bedrock's `sqlite.cc`), or the clean shutdown's checkpoint
 (`Connection::Checkpoint`).
 
 So the first failure poisons the cache (step 25.28d; russ, 2026-10-17:

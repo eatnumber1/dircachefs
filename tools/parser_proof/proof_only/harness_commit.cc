@@ -33,11 +33,11 @@
 #include "absl/random/random.h"
 #include "absl/status/status.h"
 #include "bedrock/fd.h"
+#include "bedrock/sqlite.h"
 #include "bedrock/status.h"
 #include "dcfs/backing.h"
 #include "dcfs/backing_filesystem.h"
 #include "dcfs/context.h"
-#include "dcfs/sqlite.h"
 #include "tools/parser_proof/durable_ghost.h"
 #include "tools/parser_proof/io_ghost.h"
 

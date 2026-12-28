@@ -11,7 +11,7 @@
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
-#include "dcfs/sqlite.h"
+#include "bedrock/sqlite.h"
 
 namespace dcfs {
 

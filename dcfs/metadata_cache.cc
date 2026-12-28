@@ -34,6 +34,7 @@
 #include "bedrock/escape.h"
 #include "bedrock/ret_check.h"
 #include "bedrock/span_of.h"
+#include "bedrock/sqlite.h"
 #include "bedrock/status.h"
 #include "dcfs/backing_filesystem.h"
 #include "dcfs/context.h"
@@ -44,7 +45,6 @@
 #include "dcfs/protocol_events.h"
 #include "dcfs/rename_plan.h"
 #include "dcfs/sql_statements.h"
-#include "dcfs/sqlite.h"
 #include "dcfs/subvolume.h"
 #include "dcfs/time_convert.h"
 #include "sqlite3.h"  // SQLITE_CORRUPT, for ReadTime's corrupt row

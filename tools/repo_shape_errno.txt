@@ -10,8 +10,6 @@ dcfs/backing_test.cc 2 | a test sets errno in a --wrap fake of a libc call, or r
 dcfs/backing_version_gate_test.cc 1 | a test sets errno in a --wrap fake of a libc call, or reads it after one it makes
 dcfs/device_id_fault_test.cc 1 | a test sets errno in a --wrap fake of a libc call, or reads it after one it makes
 dcfs/fsck_test.cc 2 | a test sets errno in a --wrap fake of a libc call, or reads it after one it makes
-dcfs/sqlite_durable_test.cc 1 | a test sets errno in a --wrap fake of a libc call, or reads it after one it makes
-dcfs/sqlite_files_at.cc 2 | the C hooks of the SQLite VFS return -1 with errno set, as the libc calls they stand for do (the C ABI of the hook, not a Status)
 dcfs/startup_channel_fault_test.cc 1 | a test sets errno in a --wrap fake of a libc call, or reads it after one it makes
 dcfs/subprocess_test.cc 1 | a test sets errno in a --wrap fake of a libc call, or reads it after one it makes
 dcfs/syslog_sink_test.cc 1 | a test sets errno in a --wrap fake of a libc call, or reads it after one it makes

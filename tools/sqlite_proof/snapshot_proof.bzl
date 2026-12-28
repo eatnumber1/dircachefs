@@ -38,11 +38,11 @@ STUB_COPTS = [
 # 16, which is what puts their blocks at other offsets (native_half.cc).
 _FILLS = ["0", "90", "165"]
 
-# What the linker does not replace: dcfs/sqlite.cc's own function
+# What the linker does not replace: bedrock's sqlite.cc's own function
 # (status_stubs.cc), and one of absl's whose variable, which the setup has,
 # would go with it (log_line_stubs.cc).
 _REPLACED = [
-    "_ZN4dcfs7sqlite312_GLOBAL__N_116MakeSqliteStatusEiNSt3__" +
+    "_ZN7bedrock7sqlite312_GLOBAL__N_116MakeSqliteStatusEiNSt3__" +
     "117basic_string_viewIcNS2_11char_traitsIcEEEE=" +
     "proof_sqlite_status",
     "_ZN4absl12lts_2026081712log_internal10LogMessage5FlushEv=proof_log_flush",

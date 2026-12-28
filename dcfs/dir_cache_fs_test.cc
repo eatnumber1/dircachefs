@@ -93,6 +93,7 @@
 #include "bedrock/fd.h"
 #include "bedrock/ioctl_requests.h"  // IWYU pragma: keep
 #include "bedrock/span_of.h"
+#include "bedrock/sqlite.h"
 #include "bedrock/status.h"
 #include "bedrock/syscalls.h"
 #include "bedrock/syscalls_process.h"
@@ -116,7 +117,6 @@
 #include "dcfs/mounts_below.h"
 #include "dcfs/protocol_events.h"
 #include "dcfs/sql_statements.h"
-#include "dcfs/sqlite.h"
 #include "dcfs/sync_point.h"
 #include "dcfs/testonly/cache_rows.h"
 #include "dcfs/testonly/cache_vs_backing.h"

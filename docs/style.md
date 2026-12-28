@@ -95,7 +95,8 @@ author may decline a review finding on an Abseil tip with a reason. [details](ht
   must take a callable as an `absl::FunctionRef`. Code must store a callable as
   an `absl::AnyInvocable`. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/no-function-pointers.md)
 - Code must not use `std::function`, `std::unordered_*`, `std::map`,
-  `std::set`, `std::bind`, `std::to_string`, `std::sto*` or `std::chrono`. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/banned-std-names.md)
+  `std::set`, `std::bind`, `std::to_string`, `std::sto*` or `std::chrono`. Code
+  must not use a `std::` mutex, a `std::` lock or a `std::` condition variable. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/banned-std-names.md)
 - Code must use Abseil instead of a libc string function. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/banned-libc-strings.md)
 - A time must be an `absl::Time`. A duration must be an `absl::Duration`. Code
   must convert the time of a C struct at the read of the C struct. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/absl-time.md)
@@ -124,6 +125,10 @@ author may decline a review finding on an Abseil tip with a reason. [details](ht
 - Code must hold an owned descriptor in a `FileDescriptor`. Code must pass a
   borrowed descriptor as a `const FileDescriptor &`. Only the syscall layer may
   use a raw descriptor. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/ownership.md)
+- An object should have a single owner. Code should pass a borrowed object as a
+  reference. Each use of shared ownership must carry a comment. The comment of
+  shared ownership must state the reason. An immutable object must not be the
+  reason of shared ownership. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/shared-ownership.md)
 - A switch over a dcfs enum must name each enumerator. A switch over a dcfs
   enum must not have a `default`. A switch over a foreign type must have a
   `default`. [details](/docs/rules/style/exhaustive-switches.md)

@@ -16,11 +16,11 @@
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/time/time.h"
+#include "bedrock/sqlite.h"
 #include "dcfs/cache_mark.h"
 #include "dcfs/device_id.h"
 #include "dcfs/file_handle.h"
 #include "dcfs/handle_identity.h"
-#include "dcfs/sqlite.h"
 
 namespace dcfs {
 
