@@ -409,6 +409,22 @@ TEST_F(CiKernelKeyTest, ASourceListOfExternalRepositoriesAloneIsRefused) {
                               HasSubstr("no source file")));
 }
 
+// Kernels of another module, whose definition pins the module's files.
+TEST_F(CiKernelKeyTest, KernelsOfAnotherModuleNeedNoSourceFileHere) {
+  request_.targets = {"@gloop//third_party/linux:a"};
+  host_.query = "";
+  std::string key = KeyNow();
+  host_.definitions["@@gloop+"] = "http_archive(gloop 2)";
+  EXPECT_THAT(KeyNow(), Ne(key));
+}
+
+TEST_F(CiKernelKeyTest, OneKernelOfThisRepositoryNeedsASourceFile) {
+  request_.targets = {"@gloop//third_party/linux:a", "//third_party/linux:b"};
+  host_.query = "";
+  EXPECT_THAT(Key(), StatusIs(absl::StatusCode::kInternal,
+                              HasSubstr("no source file")));
+}
+
 TEST_F(CiKernelKeyTest, NoActionIsRefused) {
   host_.aquery = R"({"actions":[]})";
   EXPECT_THAT(Key(),
