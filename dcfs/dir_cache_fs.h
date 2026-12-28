@@ -1854,8 +1854,9 @@ class DirCacheFS : private Bookkeeping {
   absl::Status SetattrRemoved(FuseRequest &req, InodeId id, Removed &removed,
                               const AttrUpdate &update, Credentials &caller);
   // ForgetRecord's for a `named` record: gives `id` its row back
-  // (RecordNamedRemoved, with `hold`) unless it has one; a failure is
-  // logged at ERROR.
+  // (RecordNamedRemoved, with `hold`) unless it has one: then it is a written
+  // file from here on (written_), whose hold the caller's ReconcileWritten
+  // ends at a last FORGET. A failure is logged at ERROR.
   void RecordNamedRow(InodeId id, const Removed &removed, ReinstatedHold hold);
   // Removed object `id` has its row back (a link, a resolve's settle),
   // before its record goes: a written file again (written_), holding an
