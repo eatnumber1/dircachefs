@@ -48,8 +48,6 @@
 // this one, whose hash crux would have to follow; that each stub is what its
 // function does.
 
-#include <linux/stat.h>
-
 #include <array>
 #include <cstdint>
 #include <optional>
@@ -64,11 +62,10 @@
 #include "tools/parser_proof/io_ghost.h"
 #include "tools/parser_proof/open_file_state.h"
 #include "tools/parser_proof/open_ghost.h"
+#include "tools/parser_proof/written_forgotten.h"
 
 namespace dcfs {
 namespace {
-
-using StoreFields = WrittenFiles::StoreFields;
 
 // What a FORGET gives back: less than the kernel has, the last, more than dcfs
 // counted, any of an inode that has no count, or the last by a second entry of
@@ -88,7 +85,7 @@ struct Kept {
   // The delete of its row was refused.
   bool refused = false;
   // What its last release found.
-  std::optional<StoreFields> released;
+  std::optional<WrittenFiles::StoreFields> released;
 };
 
 // What dcfs may keep of any inode, a removed object too: a delete that was
@@ -132,23 +129,12 @@ Kept AnyKept(World &world, Before &before) {
       Check(Written(fs).Hold(kId, NewDescriptor(world.ctx())).ok(), "no-room");
     }
     if (Either("released")) {
-      kept.released = StoreFields::Of(AnyStatx());
+      kept.released = WrittenFiles::StoreFields::Of(AnyStatx());
       Written(fs).NoteReleased(kId, *kept.released);
     }
   }
   before.kernel = g_open.kernel;
   return kept;
-}
-
-bool SameTime(const struct statx_timestamp &a,
-              const struct statx_timestamp &b) {
-  return a.tv_sec == b.tv_sec && a.tv_nsec == b.tv_nsec;
-}
-bool SameFields(const StoreFields &was, const struct statx &now) {
-  return was.mode == now.stx_mode && was.size == now.stx_size &&
-         was.blocks == now.stx_blocks && SameTime(was.atime, now.stx_atime) &&
-         SameTime(was.mtime, now.stx_mtime) &&
-         SameTime(was.ctime, now.stx_ctime);
 }
 
 void CheckStillKnown(DirCacheFS &fs, const Before &before, const Kept &kept,
@@ -168,29 +154,6 @@ void CheckStillKnown(DirCacheFS &fs, const Before &before, const Kept &kept,
         "rows-changed-too-early");
 }
 
-void CheckWrittenForgotten(DirCacheFS &fs, const Before &before,
-                           const Kept &kept) {
-  bool stays = Written(fs).Contains(kId);
-  Check(!stays || g_open.failed, "written-left");
-  Check(g_forget.guard_advanced, "guard-not-advanced");
-  if (!before.exists) return;
-  if (g_forget.deleted) {
-    Check(!stays, "deleted-yet-written");
-    return;
-  }
-  Check(g_open.exists, "row-lost");
-  Check(g_open.held == stays, "hold-as-the-entry");
-  if (stays) {
-    Check(!g_open.recorded.store && !g_open.recorded.attrs, "half-a-record");
-    return;
-  }
-  Check(!g_open.recorded.attrs || kept.held_open, "recorded-unread");
-  Check(g_open.recorded.store ||
-            (kept.released.has_value() && g_open.recorded.attrs &&
-             SameFields(*kept.released, g_open.stx) && g_forget.no_capability),
-        "store-not-marked");
-}
-
 void CheckForgotten(DirCacheFS &fs, const Before &before, const Kept &kept) {
   Check(LookupCounts(fs).empty(), "lookups-kept");
   Check(!RemovedObjects(fs).Contains(kId), "record-left");
@@ -199,7 +162,7 @@ void CheckForgotten(DirCacheFS &fs, const Before &before, const Kept &kept) {
         "refused-delete-forgotten");
   Check(!Written(fs).LostAName(kId), "lost-name-left");
   if (before.written) {
-    CheckWrittenForgotten(fs, before, kept);
+    CheckWrittenForgotten(fs, before, kept.held_open, kept.released);
     return;
   }
   bool written = Written(fs).Contains(kId);

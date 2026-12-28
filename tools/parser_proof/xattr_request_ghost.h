@@ -85,6 +85,8 @@ struct XattrRequestGhost {
   bool ends = false;
   bool open = false;
   bool removed = false;
+  // Whether the owner of a removed object was read from it.
+  bool ids_read = false;
   // A stub whose row is asked for.
   bool stub = false;
   bool owns = true;

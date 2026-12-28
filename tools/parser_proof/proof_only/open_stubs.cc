@@ -116,6 +116,7 @@ RawFd Reopen(const int &fd,
              int) __asm__("_ZN4dcfs8ReopenFdERKN7bedrock14FileDescriptorEi");
 RawFd Reopen(const int &fd, int flags) {
   CheckIsOpen(fd);
+  ++g_open.reopens;
   RawFd raw = NewFd("reopen");
   if (raw.fd < 0) g_open.reopen_failed = true;
   return OpenedWith(raw, flags);
@@ -257,6 +258,7 @@ RawStatx OpenStatx(Context &ctx, const int &fd) __asm__(
     "_ZN4dcfs6StatFdERNS_7ContextERKN7bedrock14FileDescriptorE");
 RawStatx OpenStatx(Context &, const int &fd) {
   CheckIsOpen(fd);
+  ++g_open.statxes;
   g_open.stx = AnyStatx();
   RawStatx raw = {.status = Inlined(0), .value = g_open.stx};
   if (Either("statx")) raw.status = Inlined(AnyErrno());

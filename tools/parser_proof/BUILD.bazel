@@ -7274,6 +7274,21 @@ call_proof(
     not_inlined = XATTR_RECORD_NOT_INLINED,
     plants = [
         (
+            "sized_twice",
+            "asked-twice",
+            "  if (sized.length == 0) return std::string();\n" +
+            "  ASSIGN_OR_RETURN(XattrBytes value",
+            "  ASSIGN_OR_RETURN(sized, GetXattrOPath(fd, name, 0));\n" +
+            "  if (sized.length == 0) return std::string();\n" +
+            "  ASSIGN_OR_RETURN(XattrBytes value",
+        ),
+        (
+            "more_room_than_needed",
+            "read-with-another-size",
+            "XattrBytes value, GetXattrOPath(fd, name, sized.length)",
+            "XattrBytes value, GetXattrOPath(fd, name, sized.length + 1)",
+        ),
+        (
             "no_snapshot",
             "unrecorded",
             "FillXattr(ctx, snapshot, id, name,",
@@ -7349,6 +7364,12 @@ call_proof(
     last = [":exact_memory_stubs"],
     not_inlined = XATTR_RECORD_NOT_INLINED,
     plants = [
+        (
+            "the_whole_value_again",
+            "not-the-clients-room",
+            "  return ReadXattrSized(ctx, id, name, size, open_fd);\n",
+            "  return ReadXattrSized(ctx, id, name, size * 0, open_fd);\n",
+        ),
         (
             "not_asked_again",
             "error-of-no-call",
@@ -7435,6 +7456,21 @@ call_proof(
     last = [":exact_memory_stubs"],
     not_inlined = XATTR_RECORD_NOT_INLINED,
     plants = [
+        (
+            "the_list_sized_twice",
+            "asked-twice",
+            "  if (sized.length == 0) return std::vector<std::string>();\n",
+            "  ASSIGN_OR_RETURN(sized, ListXattrOPath(fd, 0));\n" +
+            "  if (sized.length == 0) return std::vector<std::string>();\n",
+        ),
+        (
+            "a_list_that_grew_read_again",
+            "asked-twice",
+            "XattrBytes list, ListXattrOPath(fd, sized.length));",
+            "XattrBytes list, ErrnoOf(ListXattrOPath(fd, sized.length)" +
+            ".status()) == ERANGE ? ListXattrOPath(fd, 0) : " +
+            "ListXattrOPath(fd, sized.length));",
+        ),
         (
             "no_snapshot",
             "unrecorded",
@@ -8001,6 +8037,16 @@ call_proof(
     last = [":exact_memory_stubs"],
     not_inlined = XATTR_REQUEST_NOT_INLINED,
     plants = [
+        (
+            "a_removed_ones_owner_read_for_nothing",
+            "ids-read-for-nothing",
+            "    if (name == kAclAccessXattr) {\n" +
+            "      ASSIGN_OR_RETURN(ReplyAttr before, " +
+            "RequireAttrOrRemoved(id));\n",
+            "    {\n" +
+            "      ASSIGN_OR_RETURN(ReplyAttr before, " +
+            "RequireAttrOrRemoved(id));\n",
+        ),
         (
             "what_was_asked_recorded",
             "recorded-as-read",
@@ -12582,6 +12628,176 @@ FIRST_START_STUBS = FIRST_START_NOT_INLINED + [
     "_ZN7bedrock8syscalls5unameEv",
 ]
 
+# The end of a run (finish_stubs.cc).
+cc_library(
+    name = "finish_ghost",
+    hdrs = ["proof_only/finish_ghost.h"],
+)
+
+cc_library(
+    name = "finish_stubs",
+    srcs = [
+        "proof_only/finish_stubs.cc",
+        "proof_only/runtime_stubs.cc",
+    ],
+    deps = [
+        ":finish_ghost",
+        ":io_ghost",
+        "//dcfs:context",
+        "//dcfs:metadata_cache",
+        "//dcfs:migrate",
+        "//dcfs:sqlite",
+        "@absl//absl/base:nullability",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+    ],
+)
+
+call_proof(
+    name = "finish_run",
+    src = "backing.cc",
+    plants = [
+        (
+            "writers_not_looked_for",
+            "clean-with-a-writer",
+            "  if (ctx.open_for_write != nullptr && " +
+            "!ctx.open_for_write->empty()) {\n" +
+            "    return true;\n" +
+            "  }\n",
+            "",
+        ),
+        (
+            "unmarked_holds_not_looked_for",
+            "clean-with-a-writer",
+            "  if (ctx.unmarked_holds != nullptr && " +
+            "!ctx.unmarked_holds->empty()) {\n" +
+            "    return true;\n" +
+            "  }\n",
+            "",
+        ),
+        (
+            "dead_connections_not_looked_for",
+            "clean-with-a-writer",
+            "  if (!ctx.dead_held.empty()) return true;\n" +
+            "  ASSIGN_OR_RETURN(std::vector<InodeId> held, " +
+            "ListHeldMutationRows(ctx));\n",
+            "  ASSIGN_OR_RETURN(std::vector<InodeId> held, " +
+            "ListHeldMutationRows(ctx));\n",
+        ),
+        (
+            "held_rows_not_looked_for",
+            "clean-with-a-writer",
+            "  return !held.empty();\n" +
+            "}\n" +
+            "\n" +
+            "}  // namespace\n" +
+            "\n" +
+            "absl::Status FinishRun(",
+            "  return false;\n" +
+            "}\n" +
+            "\n" +
+            "}  // namespace\n" +
+            "\n" +
+            "absl::Status FinishRun(",
+        ),
+        (
+            "unread_held_rows_taken_for_none",
+            "clean-with-a-writer",
+            "  ASSIGN_OR_RETURN(std::vector<InodeId> held, " +
+            "ListHeldMutationRows(ctx));\n" +
+            "  return !held.empty();\n",
+            "  absl::StatusOr<std::vector<InodeId>> held = " +
+            "ListHeldMutationRows(ctx);\n" +
+            "  return held.ok() && !held->empty();\n",
+        ),
+        (
+            "durable_rows_taken_for_writers",
+            "not-clean-for-nothing",
+            "  if (writer_left) {\n",
+            "  if (writer_left || !ctx.dirty.durable.empty()) {\n",
+        ),
+        (
+            "a_writer_not_said",
+            "answer",
+            "  if (writer_left) {\n",
+            "  if (writer_left) return absl::OkStatus();\n" +
+            "  if (writer_left) {\n",
+        ),
+        (
+            "a_failed_checkpoint_passed_over",
+            "commit-before-the-checkpoint",
+            "  RETURN_IF_ERROR(ctx.db.Checkpoint());\n" +
+            "  // Model: StopCkpt.\n",
+            "  ctx.db.Checkpoint().IgnoreError();\n" +
+            "  // Model: StopCkpt.\n",
+        ),
+        (
+            "failures_not_recorded",
+            "checkpoint-before-the-failures",
+            "  RETURN_IF_ERROR(RecordFailures(ctx));\n" +
+            "  ASSIGN_OR_RETURN(bool writer_left",
+            "  ASSIGN_OR_RETURN(bool writer_left",
+        ),
+        (
+            "gone_connection_left",
+            "held-mounts-row",
+            "          RETURN_IF_ERROR(RemoveHeldMount(ctx.db, " +
+            "*gone_connection));\n",
+            "",
+        ),
+        (
+            "gone_connection_passed_over",
+            "held-mounts-row",
+            "          RETURN_IF_ERROR(RemoveHeldMount(ctx.db, " +
+            "*gone_connection));\n",
+            "          RemoveHeldMount(ctx.db, " +
+            "*gone_connection).IgnoreError();\n",
+        ),
+        (
+            "not_synced",
+            "commit-not-synced",
+            "        return SetCleanShutdown(ctx.db, true);\n" +
+            "      },\n" +
+            "      sqlite3::Durability::kSync));\n",
+            "        return SetCleanShutdown(ctx.db, true);\n" +
+            "      },\n" +
+            "      sqlite3::Durability::kNormal));\n",
+        ),
+        (
+            "durable_rows_kept",
+            "still-known-durable",
+            "  ctx.dirty.durable.clear();\n" +
+            "  // Model: StopFlag.\n",
+            "  // Model: StopFlag.\n",
+        ),
+    ],
+    replaced = LOG_STUBS + SMALL_TABLE_STUB + [
+        "_ZN4dcfs14RecordFailuresERNS_7ContextE",
+        "_ZN4dcfs15RemoveHeldMountERNS_7sqlite310ConnectionEj",
+        "_ZN4dcfs16SetCleanShutdownERNS_7sqlite310ConnectionEb",
+        "_ZN4dcfs20ListHeldMutationRowsERNS_7ContextE",
+        "_ZN4dcfs7sqlite310Connection10CheckpointEv",
+        "_ZN4dcfs7sqlite310Connection11TransactionEN4absl12lts_2026081711Functi" +
+        "onRefIFNS3_6StatusEvEEENS0_10DurabilityE",
+    ],
+    source = "proof_only/harness_finish_run.cc",
+    stubs = [
+        ":finish_stubs",
+        "@bedrock//bedrock/proof:log_stubs",
+        ":small_table_stub",
+    ],
+    deps = [
+        ":cleared",
+        ":finish_ghost",
+        "//dcfs:context",
+        "//dcfs:metadata_cache",
+        "//dcfs:sqlite",
+        "@absl//absl/container:flat_hash_set",
+        "@absl//absl/random",
+    ],
+)
+
 call_proof(
     name = "owed_sync",
     src = "backing.cc",
@@ -13844,6 +14060,23 @@ call_proof(
     ],
 )
 
+cc_library(
+    name = "sort_one_stub",
+    srcs = ["proof_only/sort_one_stub.cc"],
+    deps = [
+        ":io_ghost",
+        "@absl//absl/base:nullability",
+    ],
+)
+
+# The symbols that sort_one_stub.cc defines: of the ids, and of the handles.
+SORT_ONE_STUB = [
+    "_ZNSt3__111__introsortB9nqn230108INS_17_ClassicAlgPolicyENS_6ranges4les" +
+    "sEPlLb1EEEvT1_S5_T0_NS_15iterator_traitsIS5_E15difference_typeEb",
+    "_ZNSt3__111__introsortB9nqn230108INS_17_ClassicAlgPolicyENS_6ranges4les" +
+    "sEPmLb1EEEvT1_S5_T0_NS_15iterator_traitsIS5_E15difference_typeEb",
+]
+
 # The opens left at a stop (stop_stubs.cc).
 cc_library(
     name = "stop_ghost",
@@ -13891,6 +14124,31 @@ call_proof(
             "asked-though-no-answer-counts",
             "  if (!file.passthrough_ended || opts_.backing_stack_depth != StackDepth{}) {\n",
             "  if (!file.passthrough_ended) {\n",
+        ),
+        (
+            "a_server_asked_as_any",
+            "touched-though-it-may-wait",
+            "  if (counted.empty() || " +
+            "!ctx_.filesystem.inode_answers_from_memory) return;\n",
+            "  if (counted.empty()) return;\n",
+        ),
+        (
+            "a_server_seen_after_the_reopen",
+            "touched-though-it-may-wait",
+            "  if (counted.empty() || " +
+            "!ctx_.filesystem.inode_answers_from_memory) return;\n" +
+            "  size_t unowned = 0;\n" +
+            "  for (InodeId id : counted) {\n" +
+            "    if (ctx_.dead_held.contains(id)) continue;\n" +
+            "    BackingFile &file = *open_files_.FileOf(id);\n" +
+            "    if (!NoProgramHasOpen(id, file)) continue;\n",
+            "  if (counted.empty()) return;\n" +
+            "  size_t unowned = 0;\n" +
+            "  for (InodeId id : counted) {\n" +
+            "    if (ctx_.dead_held.contains(id)) continue;\n" +
+            "    BackingFile &file = *open_files_.FileOf(id);\n" +
+            "    if (!NoProgramHasOpen(id, file) ||\n" +
+            "        !ctx_.filesystem.inode_answers_from_memory) continue;\n",
         ),
         (
             "dead_connections_file_ended",
@@ -14134,6 +14392,22 @@ call_proof(
             "    HoldUntilForget(id, file.fd);\n",
         ),
         (
+            "failure_not_said",
+            "said",
+            "  WarnUncached(ctx_, id, none.status(),\n" +
+            "               \"could not ask at the stop",
+            "  WarnUncached(ctx_, id, absl::OkStatus(),\n" +
+            "               \"could not ask at the stop",
+        ),
+        (
+            "held_by_an_open_file",
+            "open-at-its-last-read",
+            "ReopenFd(fd, O_PATH | O_CLOEXEC);\n" +
+            "  absl::Status held =",
+            "ReopenFd(fd, O_RDONLY | O_CLOEXEC);\n" +
+            "  absl::Status held =",
+        ),
+        (
             "reader_heard_too_early",
             "heard-of-the-reader-too-early",
             "  BackingCall(\"NoOpenFileLeft\");\n" +
@@ -14164,17 +14438,14 @@ call_proof(
         "_ZN4dcfs17UnheardWriteErrorERNS_7ContextERKN7bedrock14FileDescripto" +
         "rE",
         "_ZN4dcfs9OpenToAskERKN7bedrock14FileDescriptorE",
-        "_ZNSt3__111__introsortB9nqn230108INS_17_ClassicAlgPolicyENS_6ranges4les" +
-        "sEPlLb1EEEvT1_S5_T0_NS_15iterator_traitsIS5_E15difference_typeEb",
-        "_ZNSt3__111__introsortB9nqn230108INS_17_ClassicAlgPolicyENS_6ranges4les" +
-        "sEPmLb1EEEvT1_S5_T0_NS_15iterator_traitsIS5_E15difference_typeEb",
-    ],
+    ] + SORT_ONE_STUB,
     source = "proof_only/harness_stop.cc",
     stubs = [
         "@bedrock//bedrock/proof:log_stubs",
         ":open_stubs",
         ":no_sqlite_stubs",
         ":small_table_stub",
+        ":sort_one_stub",
         ":stop_stubs",
     ],
     deps = OPEN_DEPS + [
@@ -14773,6 +15044,7 @@ call_proof(
     ],
     deps = OPEN_DEPS + [
         ":forget_ghost",
+        ":written_forgotten",
         "//dcfs:written_files",
         "@fusewire//fusewire:fuse_wire",
     ],
@@ -14951,8 +15223,163 @@ call_proof(
     ],
     deps = OPEN_DEPS + [
         ":forget_ghost",
+        ":written_forgotten",
         "//dcfs:written_files",
         "@fusewire//fusewire:fuse_wire",
+    ],
+)
+
+cc_library(
+    name = "written_forgotten",
+    testonly = True,
+    hdrs = ["written_forgotten.h"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":forget_ghost",
+        ":io_ghost",
+        ":open_file_state",
+        ":open_ghost",
+        "//dcfs:dir_cache_fs",
+        "//dcfs:written_files",
+        "@absl//absl/types:optional_ref",
+    ],
+)
+
+# The end of the written files' holds at a stop (written_stop_stubs.cc).
+cc_library(
+    name = "written_stop_ghost",
+    hdrs = ["written_stop_ghost.h"],
+)
+
+cc_library(
+    name = "written_stop_stubs",
+    srcs = ["proof_only/written_stop_stubs.cc"],
+    deps = [
+        ":io_ghost",
+        ":open_ghost",
+        ":written_stop_ghost",
+        "//dcfs:backing",
+        "//dcfs:context",
+        "//dcfs:metadata_cache",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+    ],
+)
+
+call_proof(
+    name = "stop_written",
+    src = "dir_cache_fs.cc",
+    # (WrittenFiles::ForEach walks the table's slots.)
+    asserts = False,
+    plants = [
+        (
+            "asks_over_a_stack",
+            "asked",
+            "  bool tells = opts_.backing_stack_depth == StackDepth{} &&\n" +
+            "               ctx_",
+            "  bool tells = ctx_",
+        ),
+        (
+            "asks_a_server",
+            "asked",
+            "  bool tells = opts_.backing_stack_depth == StackDepth{} &&\n" +
+            "               ctx_.filesystem.inode_answers_from_memory;\n",
+            "  bool tells = opts_.backing_stack_depth == StackDepth{};\n",
+        ),
+        (
+            "open_file_asked_about",
+            "asked",
+            "    if (holds_.Holds(id) || ctx_.dead_held.contains(id)) " +
+            "return;\n",
+            "    if (ctx_.dead_held.contains(id)) return;\n",
+        ),
+        (
+            "dead_connections_file_asked_about",
+            "asked",
+            "    if (holds_.Holds(id) || ctx_.dead_held.contains(id)) " +
+            "return;\n",
+            "    if (holds_.Holds(id)) return;\n",
+        ),
+        (
+            "asks_of_a_gone_mount",
+            "asked",
+            "    if (mount_gone_) {\n" +
+            "      ended.push_back(id);\n" +
+            "      return;\n" +
+            "    }\n",
+            "",
+        ),
+        (
+            "answer_not_believed",
+            "written-gone",
+            "  return none.ok() && *none;\n",
+            "  return none.ok();\n",
+        ),
+        (
+            "failure_taken_for_none",
+            "written-gone",
+            "  return none.ok() && *none;\n",
+            "  return !none.ok() || *none;\n",
+        ),
+        (
+            "failure_not_said",
+            "said",
+            "  WarnUncached(ctx_, id, none.status(),\n" +
+            "               \"could not ask at the stop",
+            "  WarnUncached(ctx_, id, absl::OkStatus(),\n" +
+            "               \"could not ask at the stop",
+        ),
+        (
+            "nothing_recorded",
+            "written-left",
+            "  absl::c_sort(ended);\n" +
+            "  ReconcileWritten(ended);\n",
+            "  absl::c_sort(ended);\n",
+        ),
+        (
+            "read_before_the_answer",
+            "read-though-held",
+            "    BackingCall(\"NoOpenFileLeft\");\n" +
+            "    if (SaysNoOpenFile(id, NoOpenFileLeft(*held)))",
+            "    StatFd(ctx_, *held).status().IgnoreError();\n" +
+            "    if (SaysNoOpenFile(id, NoOpenFileLeft(*held)))",
+        ),
+        (
+            "read_again",
+            "read-twice",
+            "      absl::StatusOr<struct statx> stx = StatFd(ctx_, *held);\n",
+            "      absl::StatusOr<struct statx> stx = StatFd(ctx_, *held);\n" +
+            "      stx = StatFd(ctx_, *held);\n",
+        ),
+        (
+            "unrecorded_file_let_go",
+            "hold-as-the-entry",
+            "    for (const Forgotten &f : forgotten) written_.Add(f.id);\n",
+            "",
+        ),
+    ],
+    replaced = OPEN_STUBS + FORGET_STUBS + NO_SQLITE_STUBS + [
+        "_ZN4dcfs12WarnUncachedERNS_7ContextElRKN4absl12lts_202608176StatusE" +
+        "NSt3__117basic_string_viewIcNS7_11char_traitsIcEEEE",
+        "_ZN4dcfs14NoOpenFileLeftERKN7bedrock14FileDescriptorE",
+    ] + SORT_ONE_STUB,
+    source = "proof_only/harness_written_stop.cc",
+    stubs = [
+        ":no_sqlite_stubs",
+        ":forget_stubs",
+        "@bedrock//bedrock/proof:log_stubs",
+        ":open_stubs",
+        ":small_table_stub",
+        ":sort_one_stub",
+        ":written_stop_stubs",
+    ],
+    deps = OPEN_DEPS + [
+        ":forget_ghost",
+        ":written_forgotten",
+        ":written_stop_ghost",
+        "//dcfs:mounts_below",
+        "//dcfs:written_files",
     ],
 )
 
@@ -14982,6 +15409,7 @@ call_proof(
     ],
     deps = OPEN_DEPS + [
         ":forget_ghost",
+        ":written_forgotten",
         "//dcfs:written_files",
         "@fusewire//fusewire:fuse_wire",
     ],
@@ -15016,6 +15444,7 @@ call_proof(
     ],
     deps = OPEN_DEPS + [
         ":forget_ghost",
+        ":written_forgotten",
         "//dcfs:written_files",
         "@fusewire//fusewire:fuse_wire",
     ],
@@ -15051,6 +15480,7 @@ call_proof(
     ],
     deps = OPEN_DEPS + [
         ":forget_ghost",
+        ":written_forgotten",
         "//dcfs:written_files",
         "@fusewire//fusewire:fuse_wire",
     ],
