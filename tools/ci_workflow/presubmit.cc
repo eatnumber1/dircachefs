@@ -31,6 +31,8 @@ constexpr auto kPrintingFlags =
 // The flags with which the presubmit does not run every test on BuildBuddy.
 constexpr auto kPartialGate = std::to_array<std::string_view>(
     {"--local", "--pull-request", "--pushed", "--before-tests"});
+constexpr std::string_view kChecksOutTheTip =
+    R"(git checkout -q --detach "$TIP")";
 // Where the output base of the coverage stages' server (BothHalves in
 // tools/history_gate_main.cc) has its repositories.
 constexpr std::string_view kCoverageExternal =
@@ -164,6 +166,24 @@ Problems UnpacksTwice(const Workflow &presubmit) {
           "contents cache is off",
           problems);
   return problems;
+}
+
+Problems DependentProblems(const Workflow &presubmit) {
+  bool at_tip = false;
+  for (const WorkflowStep *step : JobSteps(presubmit, kJob)) {
+    at_tip = at_tip || absl::StrContains(step->script, kChecksOutTheTip);
+    if (at_tip && step->condition == "${{ !cancelled() }}" &&
+        absl::StrContains(step->body,
+                          "\n        working-directory: "
+                          "test/non_root_module\n") &&
+        absl::StrContains(step->script, "bazel build --nobuild ") &&
+        absl::StrContains(step->script, " --target_pattern_file=targets.txt")) {
+      return {};
+    }
+  }
+  return {
+      "no step analyzes the targets of test/non_root_module at the tip, "
+      "whether or not the tests pass"};
 }
 
 Problems KeyProblems(const Workflow &workflow) {

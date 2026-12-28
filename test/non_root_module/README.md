@@ -12,11 +12,10 @@ cd test/non_root_module
 ../../tools/bazel build --target_pattern_file=targets.txt
 ```
 
-CI analyzes the targets on every push (the job `static-analyzer`), which takes
-about a minute and finds a refused extension, a wrong label
-and a package that does not resolve. It builds nothing, so a patch that is
-lost or a wrong path in a command shows only in the build above, which is run
-by hand.
+The presubmit analyzes the targets (`.github/workflows/presubmit.yml`), which
+takes about a minute and finds a refused extension, a wrong label and a package
+that does not resolve. It builds nothing, so a patch that is lost or a wrong
+path in a command shows only in the build above, which is run by hand.
 `//:clang_libraries_test` compiles Clang, about 3000 actions, and
 `//:readdir_command` prepares a kernel's source.
 
