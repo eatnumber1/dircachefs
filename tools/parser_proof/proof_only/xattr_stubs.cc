@@ -130,6 +130,16 @@ size_t Sized(size_t length, Sizing sizing) {
   return sizing == Sizing::kOneMore ? length + 1 : length;
 }
 
+void Asks(AskedSizes &asked, size_t size) {
+  Check(asked.count < AskedSizes::kMost, "asked-too-often");
+  asked.sizes[asked.count++] = size;
+}
+
+size_t Tells(AskedSizes &asked, size_t length) {
+  asked.told[asked.count - 1] = length;
+  return length;
+}
+
 absl::Status DoesNotFit() {
   g_xattr.grew = true;
   return ErrnoToStatus(ERANGE, "");
@@ -176,6 +186,7 @@ absl::StatusOr<size_t> ListOfNames(std::string_view path,
                                    size_t size) {
   // A client's list is read as the client.
   Check(g_xattr.as_caller == g_xattr.has_caller, "list-as-another");
+  Asks(g_xattr.lists, size);
   if (ThisCallFails(path)) {
     g_xattr.failed = FailedCall::kList;
     return ErrnoToStatus(g_xattr.error, "");
@@ -186,7 +197,9 @@ absl::StatusOr<size_t> ListOfNames(std::string_view path,
   for (const StoredXattr &xattr : all) {
     if (xattr.gone == 0) length += xattr.name.length + 1;
   }
-  if (size == 0) return Sized(length, g_xattr.list_sizing);
+  if (size == 0) {
+    return Tells(g_xattr.lists, Sized(length, g_xattr.list_sizing));
+  }
   if (length > size) return DoesNotFit();
   std::span<signed char> out = SpanOf(list, size);
   size_t at = 0;
@@ -206,6 +219,7 @@ namespace bedrock {
 absl::StatusOr<size_t> BackingGetxattr(std::string_view path,
                                        std::string_view name,
                                        void *absl_nullable value, size_t size) {
+  dcfs::Asks(dcfs::g_xattr.values, size);
   bool fails = dcfs::ThisCallFails(path);
   dcfs::g_xattr.read_as_caller = dcfs::g_xattr.as_caller;
   for (size_t i = 0; i < dcfs::g_xattr.count; ++i) {
@@ -219,9 +233,10 @@ absl::StatusOr<size_t> BackingGetxattr(std::string_view path,
     if (xattr.gone != 0) return ErrnoToStatus(ENODATA, "");
     size_t length = xattr.value.length;
     if (size == 0) {
-      return dcfs::Sized(length, i == dcfs::g_xattr.raced
-                                     ? dcfs::g_xattr.value_sizing
-                                     : dcfs::Sizing::kExact);
+      return dcfs::Tells(dcfs::g_xattr.values,
+                         dcfs::Sized(length, i == dcfs::g_xattr.raced
+                                                 ? dcfs::g_xattr.value_sizing
+                                                 : dcfs::Sizing::kExact));
     }
     if (length > size) return dcfs::DoesNotFit();
     dcfs::CopyBytes(xattr.value.view(),

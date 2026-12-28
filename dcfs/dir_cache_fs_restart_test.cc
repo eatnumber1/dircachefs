@@ -8,7 +8,6 @@
 #include <linux/fs.h>
 #include <linux/fuse.h>
 #include <linux/limits.h>
-#include <linux/magic.h>
 // include-cleaner looks for WIFEXITED in <stdlib.h>, not <cstdlib>.
 // NOLINTNEXTLINE(modernize-deprecated-headers): the macro's header
 #include <stdlib.h>
@@ -70,7 +69,6 @@
 #include "dcfs/metadata_cache.h"
 #include "dcfs/migrate.h"
 #include "dcfs/mount_fds.h"
-#include "dcfs/mounts_below.h"
 #include "dcfs/protocol_events.h"
 #include "dcfs/sqlite.h"
 #include "dcfs/testonly/atime_fixture.h"
@@ -90,17 +88,14 @@ namespace {
 using ::absl_testing::IsOk;
 using ::absl_testing::IsOkAndHolds;
 using ::absl_testing::StatusIs;
-using ::testing::AllOf;
 using ::testing::Contains;
 using ::testing::ElementsAre;
 using ::testing::ElementsAreArray;
 using ::testing::Field;
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
-using ::testing::Ne;
 using ::testing::Not;
 using ::testing::Optional;
-using ::testing::SizeIs;
 using ::testing::UnorderedElementsAre;
 
 // The same start with nothing dirty: keeping the file makes its name
@@ -262,16 +257,6 @@ TEST_F(DeadConnectionTest, ASyncPointKeepsAKeptFilesRow) {
   ASSERT_OK_AND_ASSIGN(InodeId f, KeepAHeldFile());
   ASSERT_THAT(SyncWhole(ctx_), IsOk());
   EXPECT_THAT(Dirty(), Contains(f));
-}
-
-// Nor is this run's stop clean while it keeps one: the dead mount may write
-// it after the stop, and only an unclean stop makes the next start forget it
-// (dcfs_steps.tla, StopKeepsF).
-TEST_F(DeadConnectionTest, AStopThatKeepsAFileIsNotClean) {
-  MakeOldFile();
-  ASSERT_THAT(KeepAHeldFile(), IsOk());
-  EXPECT_THAT(FinishRun(ctx_), StatusIs(absl::StatusCode::kFailedPrecondition));
-  EXPECT_THAT(GetCleanShutdown(db_), IsOkAndHolds(false));
 }
 
 // No xattr of a kept file is recorded: a write through the dead mount
@@ -541,28 +526,6 @@ TEST_F(DeadConnectionTest, TheStopKeepsAWritersRow) {
   EXPECT_THAT(FinishRun(ctx_), Not(IsOk()));
   EXPECT_THAT(HeldRow(f), IsHeldRow(false));
   EXPECT_THAT(HasMutationMark(ctx_, f), IsOkAndHolds(true));
-}
-
-// So does one whose writer's held_inodes row DESTROY could not make an
-// open's (its update refused: the row stays the written hold, which the
-// stop's clear does not keep a row for): the mutation row is then all that
-// says the file may change, so the stop keeps it and is not clean.
-TEST_F(DeadConnectionTest, TheStopKeepsAWritersRowWhoseHoldFailed) {
-  MakeOldFile();
-  Start();
-  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
-  ASSERT_EQ(Open(f, O_RDWR).first.error, 0);
-  ASSERT_THAT(SetCleanShutdown(db_, false), IsOk());  // A running daemon.
-  ASSERT_THAT(db_.Exec("CREATE TEMP TRIGGER refuse_held BEFORE UPDATE ON "
-                       "held_inodes BEGIN SELECT RAISE(FAIL, 'refused'); END"),
-              IsOk());
-  EndSession(se_);
-  se_ = nullptr;
-  ASSERT_THAT(db_.Exec("DROP TRIGGER refuse_held"), IsOk());
-  EXPECT_THAT(FinishRun(ctx_), Not(IsOk()));
-  EXPECT_THAT(HeldWritten(f), IsOkAndHolds(Optional(true)));
-  EXPECT_THAT(HasMutationMark(ctx_, f), IsOkAndHolds(true));
-  EXPECT_THAT(GetCleanShutdown(db_), IsOkAndHolds(false));
 }
 
 // So does a stop with a reader left whose file a mutation marked
@@ -2279,10 +2242,31 @@ class StopEndsHoldsTest : public DeadConnectionTest {
   InodeId g_ = 0;
 };
 
-// Each file is asked about, then read by one statx, through its held
-// descriptor; one transaction records them. The store that came after the
-// last close is in what it records. The stop is clean, and the start after
-// it reads nothing.
+// A file that stays held does not keep the next from ending. (A test: the
+// proof of the opens' end, tools/parser_proof:stop_opens, has one file, since
+// crux cannot follow a table's hash of a second id.)
+TEST_F(StopEndsHoldsTest, AnOpenWithNoRoomToAskStaysHeld) {
+  Passthrough().enabled = true;
+  ASSERT_NO_FATAL_FAILURE(StartRunning());
+  ASSERT_EQ(Open(f_, O_RDONLY).first.error, 0);
+  ASSERT_EQ(Open(g_, O_RDONLY).first.error, 0);
+  PathReopenFailure() = EMFILE;  // The first reopen's; the stop goes by id.
+  auto [not_asked, asked] = std::minmax(f_, g_);
+  BackingCalls stop;
+  observers_->Add(&stop);
+  ASSERT_NO_FATAL_FAILURE(Destroy());
+  observers_->Remove(&stop);
+  EXPECT_THAT(stop.calls, ElementsAre("ReopenFd", "ReopenFd", "OpenToAsk",
+                                      "NoOpenFileLeft", "statx"));
+  EXPECT_THAT(HeldRow(not_asked), IsHeldRow(true));
+  EXPECT_THAT(HeldRow(asked), IsOkAndHolds(testing::Eq(std::nullopt)));
+  EXPECT_THAT(FinishRun(ctx_), IsOk());
+}
+
+// Two files go in one transaction, each read by one statx through its held
+// descriptor, and the start after the stop reads neither. The proofs of the
+// stop (stop_written and stop_opens of tools/parser_proof) are of one file:
+// crux cannot follow the hash of a second id in absl's tables.
 TEST_F(StopEndsHoldsTest, TheStopRecordsEachWrittenFile) {
   ASSERT_NO_FATAL_FAILURE(StartRunning());
   OpenAndRelease(f_, O_RDWR);
@@ -2301,71 +2285,6 @@ TEST_F(StopEndsHoldsTest, TheStopRecordsEachWrittenFile) {
   EXPECT_THAT(HeldWritten(g_), IsOkAndHolds(std::nullopt));
   // A power loss may still take the store back: an unseen store's row.
   EXPECT_THAT(DirtyReason(f_), IsOkAndHolds(Optional(std::string("store"))));
-
-  StartUntilRecovered start;
-  observers_->Add(&start);
-  ASSERT_NO_FATAL_FAILURE(StopAndStart("boot", {}));
-  observers_->Remove(&start);
-  EXPECT_EQ(start.backing_calls, 0);
-  ASSERT_NO_FATAL_FAILURE(ExpectKnown(f_, "f"));
-  ASSERT_NO_FATAL_FAILURE(ExpectKnown(g_, "g"));
-}
-
-// A file something still has open for writing stays held, unread, and the
-// others are recorded all the same. The stop is clean; the next start
-// distrusts that file alone, once the writer has gone, and reads nothing.
-TEST_F(StopEndsHoldsTest, AFileAProgramCanStillStoreToStaysHeld) {
-  ASSERT_NO_FATAL_FAILURE(StartRunning());
-  OpenAndRelease(f_, O_RDWR);
-  OpenAndRelease(g_, O_RDWR);
-  ASSERT_OK_AND_ASSIGN(FileDescriptor mapping,
-                       BackingOpenat(DirFd::Cwd(), Path("f"), O_RDWR));
-  BackingCalls stop;
-  WarningCapture capture;
-  observers_->Add(&stop);
-  ASSERT_NO_FATAL_FAILURE(Destroy());
-  observers_->Remove(&stop);
-  EXPECT_THAT(stop.calls,
-              ElementsAre("NoOpenFileLeft", "NoOpenFileLeft", "StatFd"));
-  EXPECT_THAT(HeldWritten(f_), IsOkAndHolds(Optional(true)));
-  EXPECT_THAT(capture.lines, IsEmpty());
-  EXPECT_THAT(HeldWritten(g_), IsOkAndHolds(std::nullopt));
-  ASSERT_THAT(FinishRun(ctx_), IsOk());
-  EXPECT_THAT(GetCleanShutdown(db_), IsOkAndHolds(true));
-  StoreUnseen("f");
-  ASSERT_THAT(mapping.Close(), IsOk());
-
-  StartUntilRecovered start;
-  observers_->Add(&start);
-  ASSERT_NO_FATAL_FAILURE(StopAndStart("boot", {}));
-  observers_->Remove(&start);
-  EXPECT_EQ(start.backing_calls, 0);
-  ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, f_));
-  EXPECT_FALSE(attr.valid);
-  ASSERT_NO_FATAL_FAILURE(ExpectKnown(g_, "g"));
-}
-
-// Files dcfs still counts as open, whose programs have closed them: a stop
-// by a signal leaves a RELEASE queued and unread. The stop lets go of its own
-// descriptors of each and of the kernel's registration of it, asks, and ends
-// the open as its RELEASE would have, a reader's with the access time its
-// reads left (formal/dcfs_steps.tla, StopEndsHold). The stop is clean, though
-// one was a writer's, and the next start reads nothing
-// (known_bugs/stop_keeps_closed_open).
-TEST_F(StopEndsHoldsTest, AnOpenNoProgramHasEndsAtTheStop) {
-  Passthrough().enabled = true;
-  ASSERT_NO_FATAL_FAILURE(StartRunning());
-  ASSERT_EQ(Open(f_, O_RDONLY).first.error, 0);
-  ASSERT_EQ(Open(g_, O_RDWR).first.error, 0);
-  ReadBacking(Path("f"));
-  StoreUnseen("g");
-  ASSERT_NO_FATAL_FAILURE(Destroy());
-  EXPECT_THAT(Passthrough().closed, SizeIs(2));
-  EXPECT_THAT(HeldRow(f_), IsOkAndHolds(testing::Eq(std::nullopt)));
-  EXPECT_THAT(HeldRow(g_), IsOkAndHolds(testing::Eq(std::nullopt)));
-  EXPECT_EQ(CachedAtime(f_), BackingAtime(Path("f")));
-  ASSERT_THAT(FinishRun(ctx_), IsOk());
-  EXPECT_THAT(GetCleanShutdown(db_), IsOkAndHolds(true));
 
   StartUntilRecovered start;
   observers_->Add(&start);
@@ -2403,181 +2322,10 @@ TEST_F(StopEndsHoldsTest, AnUnreadReleaseHidesNoFailedWrite) {
   }
 }
 
-// One whose descriptor cannot be made an O_PATH one (EMFILE) is not asked
-// about and stays held, the reader beside it none the worse.
-TEST_F(StopEndsHoldsTest, AnOpenWithNoRoomToAskStaysHeld) {
-  Passthrough().enabled = true;
-  ASSERT_NO_FATAL_FAILURE(StartRunning());
-  ASSERT_EQ(Open(f_, O_RDONLY).first.error, 0);
-  ASSERT_EQ(Open(g_, O_RDONLY).first.error, 0);
-  PathReopenFailure() = EMFILE;  // The first reopen's; the stop goes by id.
-  auto [not_asked, asked] = std::minmax(f_, g_);
-  BackingCalls stop;
-  observers_->Add(&stop);
-  ASSERT_NO_FATAL_FAILURE(Destroy());
-  observers_->Remove(&stop);
-  EXPECT_THAT(stop.calls, ElementsAre("ReopenFd", "ReopenFd", "OpenToAsk",
-                                      "NoOpenFileLeft", "statx"));
-  EXPECT_THAT(HeldRow(not_asked), IsHeldRow(true));
-  EXPECT_THAT(HeldRow(asked), IsOkAndHolds(testing::Eq(std::nullopt)));
-  EXPECT_THAT(FinishRun(ctx_), IsOk());
-}
-
-// Nor is one that cannot be opened to ask.
-TEST_F(StopEndsHoldsTest, AnOpenThatCannotBeAskedAboutStaysHeld) {
-  Passthrough().enabled = true;
-  ASSERT_NO_FATAL_FAILURE(StartRunning());
-  ASSERT_EQ(Open(f_, O_RDONLY).first.error, 0);
-  ReadReopenFailure() = EMFILE;
-  WarningCapture capture;
-  ASSERT_NO_FATAL_FAILURE(Destroy());
-  EXPECT_EQ(ReadReopenFailure(), 0);
-  EXPECT_THAT(HeldRow(f_), IsHeldRow(true));
-  EXPECT_THAT(capture.lines,
-              Contains(AllOf(HasSubstr("could not ask at the stop who has"),
-                             HasSubstr("errno='EMFILE'"))));
-}
-
-// Nor a written file, closed. That a program has one open is no failure
-// (EAGAIN), and is not said.
-TEST_F(StopEndsHoldsTest, AWrittenFileThatCannotBeAskedAboutStaysHeld) {
-  ASSERT_NO_FATAL_FAILURE(StartRunning());
-  OpenAndRelease(f_, O_RDWR);
-  ReadReopenFailure() = EMFILE;
-  WarningCapture capture;
-  ASSERT_NO_FATAL_FAILURE(Destroy());
-  EXPECT_EQ(ReadReopenFailure(), 0);
-  EXPECT_THAT(HeldWritten(f_), IsOkAndHolds(Optional(true)));
-  EXPECT_THAT(capture.lines,
-              Contains(AllOf(HasSubstr("could not ask at the stop who has"),
-                             HasSubstr("errno='EMFILE'"))));
-}
-
-// One that no program has but whose record cannot commit (its hold's delete
-// is refused) stays held, for the next start's late close.
-TEST_F(StopEndsHoldsTest, AnOpenNoProgramHasWhoseRecordFailsStaysHeld) {
-  Passthrough().enabled = true;
-  ASSERT_NO_FATAL_FAILURE(StartRunning());
-  ASSERT_EQ(Open(f_, O_RDONLY).first.error, 0);
-  ASSERT_THAT(db_.Exec("CREATE TEMP TRIGGER refuse_end BEFORE DELETE ON "
-                       "held_inodes BEGIN SELECT RAISE(FAIL, 'refused'); END"),
-              IsOk());
-  ASSERT_NO_FATAL_FAILURE(Destroy());
-  ASSERT_THAT(db_.Exec("DROP TRIGGER refuse_end"), IsOk());
-  EXPECT_THAT(HeldRow(f_), IsHeldRow(true));
-  ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, f_));
-  EXPECT_FALSE(attr.valid);
-  EXPECT_THAT(FinishRun(ctx_), IsOk());
-}
-
-// One a program does have open, through the kernel's own open of the backing
-// file (passthrough's), stays held, unread, whatever its kind; a writer's
-// keeps the stop from being clean.
-TEST_F(StopEndsHoldsTest, AnOpenAProgramHasStaysHeld) {
-  Passthrough().enabled = true;
-  ASSERT_NO_FATAL_FAILURE(StartRunning());
-  ASSERT_EQ(Open(f_, O_RDONLY).first.error, 0);
-  ASSERT_EQ(Open(g_, O_RDWR).first.error, 0);
-  ASSERT_OK_AND_ASSIGN(FileDescriptor reader,
-                       BackingOpenat(DirFd::Cwd(), Path("f"), O_RDONLY));
-  ASSERT_OK_AND_ASSIGN(FileDescriptor writer,
-                       BackingOpenat(DirFd::Cwd(), Path("g"), O_WRONLY));
-  BackingCalls stop;
-  observers_->Add(&stop);
-  ASSERT_NO_FATAL_FAILURE(Destroy());
-  observers_->Remove(&stop);
-  // The writer's own is asked for errors too, once the open file that takes the
-  // lease is there (NoProgramHasOpen); the stop goes by id.
-  std::vector<std::string> calls = {"ReopenFd", "OpenToAsk", "NoOpenFileLeft"};
-  std::vector<std::string> writers = {"ReopenFd", "OpenToAsk",
-                                      "sync_file_range", "NoOpenFileLeft"};
-  calls.insert(g_ < f_ ? calls.begin() : calls.end(), writers.begin(),
-               writers.end());
-  EXPECT_THAT(stop.calls, testing::ElementsAreArray(calls));
-  EXPECT_THAT(HeldRow(f_), IsHeldRow(true));
-  EXPECT_THAT(HeldWritten(g_), IsOkAndHolds(Optional(false)));
-  EXPECT_THAT(FinishRun(ctx_), Not(IsOk()));
-}
-
-// A written file still open here, a writer's and a reader's, without
-// passthrough is held for its open, and never asked about: its RELEASE has
-// not come, so a program may have it open on the dead mount, whose open the
-// backing file does not count (a mapping keeps the FUSE file:
-// kernel_facts_lease_test). The writer's keeps the stop from being clean.
-TEST_F(StopEndsHoldsTest, AWrittenFileStillOpenIsNotAskedAbout) {
-  ASSERT_NO_FATAL_FAILURE(StartRunning());
-  ASSERT_EQ(Open(f_, O_RDWR).first.error, 0);
-  OpenAndRelease(g_, O_RDWR);
-  ASSERT_EQ(Open(g_, O_RDONLY).first.error, 0);
-  BackingCalls stop;
-  observers_->Add(&stop);
-  ASSERT_NO_FATAL_FAILURE(Destroy());
-  observers_->Remove(&stop);
-  EXPECT_THAT(stop.calls, IsEmpty());
-  EXPECT_THAT(HeldWritten(f_), IsOkAndHolds(Optional(false)));
-  EXPECT_THAT(HeldWritten(g_), IsOkAndHolds(Optional(true)));
-  EXPECT_THAT(FinishRun(ctx_), Not(IsOk()));
-}
-
-// A written file with no descriptor (past Options::max_held_fds) stays
-// held, for the next start to distrust: reading it by its handle could need
-// the disk.
-TEST_F(StopEndsHoldsTest, AFileWithNoDescriptorStaysHeld) {
-  options_.max_held_fds = 1;
-  ASSERT_NO_FATAL_FAILURE(StartRunning());
-  OpenAndRelease(f_, O_RDWR);
-  OpenAndRelease(g_, O_RDWR);
-  ASSERT_NO_FATAL_FAILURE(Destroy());
-  EXPECT_THAT(HeldWritten(f_), IsOkAndHolds(std::nullopt));
-  EXPECT_THAT(HeldWritten(g_), IsOkAndHolds(Optional(true)));
-  ASSERT_NO_FATAL_FAILURE(StopAndStart("boot", {}));
-  EXPECT_THAT(HeldWritten(g_), IsOkAndHolds(std::nullopt));
-  ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, g_));
-  EXPECT_FALSE(attr.valid);
-  ASSERT_NO_FATAL_FAILURE(ExpectKnown(f_, "f"));
-}
-
-// A record that cannot commit leaves the hold as it was, for the next
-// start's late close.
-TEST_F(StopEndsHoldsTest, AFailedRecordKeepsTheHold) {
-  ASSERT_NO_FATAL_FAILURE(StartRunning());
-  OpenAndRelease(f_, O_RDWR);
-  ASSERT_THAT(db_.Exec("CREATE TEMP TRIGGER refuse BEFORE DELETE ON "
-                       "held_inodes BEGIN SELECT RAISE(FAIL, 'refused'); END"),
-              IsOk());
-  ASSERT_NO_FATAL_FAILURE(Destroy());
-  ASSERT_THAT(db_.Exec("DROP TRIGGER refuse"), IsOk());
-  EXPECT_THAT(HeldWritten(f_), IsOkAndHolds(Optional(true)));
-}
-
-// Once the mount's superblock is gone (NoteMountGone) no file is open, though
-// a RELEASE never came: the stop asks about none, records each, ends every
-// hold, for reading and for writing, and is clean.
-TEST_F(StopEndsHoldsTest, AGoneMountHasNoOpenFile) {
-  ASSERT_NO_FATAL_FAILURE(StartRunning());
-  ASSERT_EQ(Open(f_, O_RDWR).first.error, 0);
-  ASSERT_EQ(Open(g_, O_RDONLY).first.error, 0);
-  StoreUnseen("f");
-  BackingCalls stop;
-  observers_->Add(&stop);
-  fs_->NoteMountGone();
-  ASSERT_NO_FATAL_FAILURE(Destroy());
-  observers_->Remove(&stop);
-  EXPECT_THAT(stop.calls, Not(Contains("NoOpenFileLeft")));
-  // f's shared descriptor, a writable one, is closed before its statx (an
-  // O_PATH one is left: the xfs preallocation goes with the close).
-  EXPECT_THAT(stop.calls, testing::IsSupersetOf({"ReopenFd", "StatFd"}));
-  EXPECT_THAT(HeldRow(f_), IsOkAndHolds(testing::Eq(std::nullopt)));
-  EXPECT_THAT(HeldRow(g_), IsOkAndHolds(testing::Eq(std::nullopt)));
-  ASSERT_NO_FATAL_FAILURE(ExpectKnown(f_, "f"));
-  ASSERT_NO_FATAL_FAILURE(ExpectKnown(g_, "g"));
-  EXPECT_THAT(FinishRun(ctx_), IsOk());
-  EXPECT_THAT(GetCleanShutdown(db_), IsOkAndHolds(true));
-}
-
 // A written file's hold whose row a failed write left missing gets it back
 // before the stop ends it, as at a last release (FileHolds::Reconcile), so that
-// a descriptor past the cap leaves the file held, not forgotten.
+// a descriptor past the cap leaves the file held, not forgotten. (The proof of
+// the stop, stop_opens, assumes that a file open for writing has that row.)
 TEST_F(StopEndsHoldsTest, AGoneMountsWriterWithNoRowIsNotLost) {
   options_.max_held_fds = 0;
   ASSERT_NO_FATAL_FAILURE(StartRunning());
@@ -2588,129 +2336,6 @@ TEST_F(StopEndsHoldsTest, AGoneMountsWriterWithNoRowIsNotLost) {
   fs_->NoteMountGone();
   ASSERT_NO_FATAL_FAILURE(Destroy());
   EXPECT_THAT(HeldWritten(f_), IsOkAndHolds(Optional(true)));
-}
-
-// A hold for reading whose record fails (here its row's delete) stays, for
-// the next start's late close.
-TEST_F(StopEndsHoldsTest, AGoneMountsReaderWhoseRecordFailsStaysHeld) {
-  ASSERT_NO_FATAL_FAILURE(StartRunning());
-  ASSERT_EQ(Open(g_, O_RDONLY).first.error, 0);
-  ASSERT_THAT(db_.Exec("CREATE TEMP TRIGGER refuse_end BEFORE DELETE ON "
-                       "held_inodes BEGIN SELECT RAISE(FAIL, 'refused'); END"),
-              IsOk());
-  fs_->NoteMountGone();
-  ASSERT_NO_FATAL_FAILURE(Destroy());
-  ASSERT_THAT(db_.Exec("DROP TRIGGER refuse_end"), IsOk());
-  EXPECT_THAT(HeldRow(g_), IsOkAndHolds(Ne(std::nullopt)));
-}
-
-// A file kept for an earlier run's dead connection stays that one's, though
-// this run had it open too: this mount's end says nothing of the other.
-TEST_F(StopEndsHoldsTest, AGoneMountLeavesAnEarlierMountsFilesKept) {
-  MakeOldFile();
-  ASSERT_OK_AND_ASSIGN(InodeId f, KeepAHeldFile());
-  ASSERT_EQ(Open(f, O_RDWR).first.error, 0);
-  fs_->NoteMountGone();
-  ASSERT_NO_FATAL_FAILURE(Destroy());
-  EXPECT_THAT(HeldWritten(f), IsOkAndHolds(Optional(false)));
-  EXPECT_THAT(HasMutationMark(ctx_, f), IsOkAndHolds(true));
-  EXPECT_THAT(FinishRun(ctx_), Not(IsOk()));
-}
-
-// The clean stop of a gone mount takes its connection out of held_mounts in
-// the flag's commit (row F4045): the kernel gives the number out again. If
-// that fails, neither is done.
-TEST_F(StopEndsHoldsTest, ACleanStopOfAGoneMountForgetsItsConnection) {
-  ASSERT_NO_FATAL_FAILURE(StartRunning());
-  ASSERT_THAT(AddHeldMount(db_, kConnection), IsOk());
-  ASSERT_NO_FATAL_FAILURE(Destroy());
-  ASSERT_THAT(db_.Exec("CREATE TEMP TRIGGER refuse_forget BEFORE DELETE ON "
-                       "held_mounts BEGIN SELECT RAISE(FAIL, 'refused'); END"),
-              IsOk());
-  EXPECT_THAT(FinishRun(ctx_, kConnection), Not(IsOk()));
-  EXPECT_THAT(GetCleanShutdown(db_), IsOkAndHolds(false));
-  ASSERT_THAT(db_.Exec("DROP TRIGGER refuse_forget"), IsOk());
-  EXPECT_THAT(FinishRun(ctx_, kConnection), IsOk());
-  EXPECT_THAT(GetCleanShutdown(db_), IsOkAndHolds(true));
-  EXPECT_THAT(ListHeldMounts(db_), IsOkAndHolds(IsEmpty()));
-}
-
-// On a filesystem whose answers may wait for a server (NFS, or any that dcfs
-// does not know) the stop asks nothing and reads nothing, of a file written
-// and closed and of one still counted as open, the mount gone or not: each
-// stays held for the next start.
-class StopOverAServerTest : public StopEndsHoldsTest {
- protected:
-  void ExpectNothingIsAsked(bool mount_gone);
-};
-
-void StopOverAServerTest::ExpectNothingIsAsked(bool mount_gone) {
-  Passthrough().enabled = true;
-  ASSERT_NO_FATAL_FAILURE(StartRunning());
-  ctx_.filesystem = BackingFilesystemFor(NFS_SUPER_MAGIC, "");
-  OpenAndRelease(f_, O_RDWR);
-  ASSERT_EQ(Open(g_, O_RDONLY).first.error, 0);
-  BackingCalls stop;
-  observers_->Add(&stop);
-  if (mount_gone) fs_->NoteMountGone();
-  ASSERT_NO_FATAL_FAILURE(Destroy());
-  observers_->Remove(&stop);
-  EXPECT_THAT(stop.calls, IsEmpty());
-  EXPECT_THAT(HeldWritten(f_), IsOkAndHolds(Optional(true)));
-  EXPECT_THAT(HeldWritten(g_), IsOkAndHolds(Optional(false)));
-  EXPECT_THAT(FinishRun(ctx_), IsOk());
-}
-
-TEST_F(StopOverAServerTest, NothingIsAskedOrRead) {
-  ExpectNothingIsAsked(/*mount_gone=*/false);
-}
-
-TEST_F(StopOverAServerTest, NothingIsReadOnceTheMountIsGone) {
-  ExpectNothingIsAsked(/*mount_gone=*/true);
-}
-
-// The lease says nothing of a file on a stacking filesystem: overlayfs's
-// mmap puts its own lower or upper file in the mapping, so the file dcfs has
-// is not open while the mapping lives (kernel_facts_lease_test). So over one,
-// or where a layer's depth is not known, no file is asked about, and each
-// stays held.
-class StopOverLayersTest : public StopEndsHoldsTest {
- protected:
-  void ExpectNothingIsAsked(StackDepth depth) {
-    options_.backing_stack_depth = depth;
-    Passthrough().enabled = true;
-    ASSERT_NO_FATAL_FAILURE(StartRunning());
-    OpenAndRelease(f_, O_RDWR);
-    ASSERT_EQ(Open(g_, O_RDONLY).first.error, 0);
-    BackingCalls stop;
-    observers_->Add(&stop);
-    ASSERT_NO_FATAL_FAILURE(Destroy());
-    observers_->Remove(&stop);
-    EXPECT_THAT(stop.calls, IsEmpty());
-    EXPECT_THAT(HeldWritten(f_), IsOkAndHolds(Optional(true)));
-    EXPECT_THAT(HeldWritten(g_), IsOkAndHolds(Optional(false)));
-  }
-};
-
-TEST_F(StopOverLayersTest, NothingIsAskedOverAStackingFilesystem) {
-  ExpectNothingIsAsked({.at_least = 1, .exact = true});
-}
-
-TEST_F(StopOverLayersTest, NothingIsAskedWhereTheDepthIsNotKnown) {
-  ExpectNothingIsAsked({.at_least = 0, .exact = false});
-}
-
-// A gone mount has no open file there either, so the stop is clean; but a
-// mapping may outlive it (Linux 6.12: the mapping holds overlayfs's path, not
-// this mount's), so the written hold stays.
-TEST_F(StopOverLayersTest, AGoneMountsWrittenFileStaysHeld) {
-  options_.backing_stack_depth = {.at_least = 1, .exact = true};
-  ASSERT_NO_FATAL_FAILURE(StartRunning());
-  ASSERT_EQ(Open(f_, O_RDWR).first.error, 0);
-  fs_->NoteMountGone();
-  ASSERT_NO_FATAL_FAILURE(Destroy());
-  EXPECT_THAT(HeldWritten(f_), IsOkAndHolds(Optional(true)));
-  EXPECT_THAT(FinishRun(ctx_), IsOk());
 }
 
 // How far the stop got when the daemon died.

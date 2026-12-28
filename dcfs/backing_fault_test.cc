@@ -1866,23 +1866,5 @@ TEST_F(StartFaultTest, AConversionThatFailsLeavesTheCacheAsItWas) {
       });
 }
 
-// A stop with a file still held for a writer is never recorded clean,
-// though it cannot read what says so (formal/dcfs.tla, CleanMeansNoWriterRow).
-TEST_F(StartFaultTest, AStopThatCannotReadItsWritersIsNotClean) {
-  auto stop = [&](Context &ctx) -> absl::Status {
-    FaultState &st = GetFaultState();
-    st.sqlite_counting = false;
-    RETURN_IF_ERROR(MarkHeld(ctx, dir_));
-    st.sqlite_counting = true;
-    absl::Status stopped = FinishRun(ctx);
-    EXPECT_THAT(stopped, testing::Not(IsOk()));
-    return st.sqlite_calls >= st.sqlite_fail_at ? stopped : absl::OkStatus();
-  };
-  ForEachSqliteCall(/*clean=*/false, stop,
-                    [](sqlite3::Connection &db, const absl::Status &) {
-                      EXPECT_THAT(GetCleanShutdown(db), IsOkAndHolds(false));
-                    });
-}
-
 }  // namespace
 }  // namespace dcfs

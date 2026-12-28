@@ -6,7 +6,6 @@
 // failures included.
 #include <linux/stat.h>
 
-#include <cstddef>
 #include <cstdint>
 #include <string_view>
 
@@ -37,24 +36,6 @@ bool IsPathOnly(int fd) { return (g_open.kernel.path_only & BitOf(fd)) != 0; }
 // NOLINTBEGIN(misc-use-internal-linkage): the linker resolves the names that
 // are given by `__asm__`.
 
-// std::sort of the ids and of the handles of the tables (SortedKeys), each of
-// which has one at most. (libc++'s own makes pointers before the first element
-// of so short a range, which it does not use and crux objects to.)
-void SortIds(const int64_t *absl_nonnull first, const int64_t *absl_nonnull last, std::ptrdiff_t, bool) __asm__(
-    "_ZNSt3__111__introsortB9nqn230108INS_17_ClassicAlgPolicyENS_6ranges"
-    "4lessEPlLb1EEEvT1_S5_T0_NS_15iterator_traitsIS5_E15difference_typeEb");
-void SortIds(const int64_t *absl_nonnull first,
-             const int64_t *absl_nonnull last, std::ptrdiff_t, bool) {
-  Check(last - first <= 1, "more-than-one-to-sort");
-}
-void SortHandles(const uint64_t *absl_nonnull first, const uint64_t *absl_nonnull last, std::ptrdiff_t, bool) __asm__(
-    "_ZNSt3__111__introsortB9nqn230108INS_17_ClassicAlgPolicyENS_6ranges"
-    "4lessEPmLb1EEEvT1_S5_T0_NS_15iterator_traitsIS5_E15difference_typeEb");
-void SortHandles(const uint64_t *absl_nonnull first,
-                 const uint64_t *absl_nonnull last, std::ptrdiff_t, bool) {
-  Check(last - first <= 1, "more-than-one-to-sort");
-}
-
 RawFd OpenTheReader(const int &path_fd) __asm__(
     "_ZN4dcfs9OpenToAskERKN7bedrock14FileDescriptorE");
 RawFd OpenTheReader(const int &path_fd) {
@@ -82,7 +63,10 @@ absl::StatusOr<bool> NoOther(const int &reader) {
   Check((open & ~g_stop.reader & ~g_stop.own_fd) == 0,
         "asked-beside-its-own-open-file");
   g_stop.asked = true;
-  if (OpenFails("lease")) return AnyErrno();
+  if (OpenFails("lease")) {
+    g_stop.lease_failed = true;
+    return AnyErrno();
+  }
   g_stop.none_left = open == g_stop.reader && Either("none-left");
   return g_stop.none_left;
 }
@@ -134,7 +118,11 @@ absl::Status RecordReleased(Context &ctx, InodeId id, const int &fd,
 void NoteWriteError(Context &, InodeId, int) {
   Check(false, "error-noted-after-the-last-open");
 }
-void WarnUncached(Context &, InodeId, const absl::Status &, std::string_view) {}
+void WarnUncached(Context &, InodeId, const absl::Status &status,
+                  std::string_view) {
+  if (status.ok()) return;
+  ++g_stop.warned;
+}
 
 // A written file that no open holds may end its hold: the row goes, and the
 // descriptor.
@@ -148,6 +136,8 @@ void DirCacheFS::EndHoldsNothingCanStoreTo() {
       .open_files = OpenFilesHeld(*this).contains(kId),
       .removed = RemovedObjects(*this).Contains(kId),
       .written = Written(*this).Contains(kId),
+      .open_fds = g_open.kernel.fds & ~g_open.kernel.path_only,
+      .reopens = g_open.reopens,
       .written_holds = Written(*this).Holds(kId),
       .hold_row = g_open.held};
   if (g_stop.found.open_files || !g_stop.found.written_holds) return;

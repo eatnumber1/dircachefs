@@ -18,6 +18,9 @@
 //   getxattr(2) with its room does;
 // - an error is the failed call's own, or ERANGE of a value that grew, with
 //   nothing recorded;
+// - a value is asked for its length once and read once, with that length; and
+//   for a client whose value grew between the two once more, with the client's
+//   own room (the count leaves out a call that itself fails with ERANGE);
 // - a derived xattr is read as the caller, in one call with the caller's room,
 //   and is recorded nowhere, and neither is phase 3's read.
 //
@@ -198,6 +201,29 @@ void CheckError(const Case &c, const absl::Status &status,
 #endif
 }
 
+// A value is sized once and read once, with that size; what grew meanwhile a
+// client's own request asks for once more, with the client's.
+void CheckCalls(const Case &c) {
+  const AskedSizes &asked = g_xattr.values;
+  if (kRead == Read::kDerived) {
+    Check(asked.count <= 1, "asked-twice");
+    Check(asked.count == 0 || asked.sizes[0] == c.size, "not-the-clients-room");
+    return;
+  }
+  bool again = kRead == Read::kForClient && g_xattr.grew;
+  // A call that fails so is taken for a value that grew.
+  bool failed = c.failing >= 0 && g_xattr.calls > c.failing;
+  if (failed && g_xattr.error == ERANGE) return;
+  // The sizing and the read, and the client's own.
+  constexpr size_t kSized = 2;
+  Check(asked.count <= (again ? kSized + 1 : kSized), "asked-twice");
+  Check(asked.count == 0 || asked.sizes[0] == 0, "read-unsized");
+  Check(asked.count <= 1 || asked.sizes[1] == asked.told[0],
+        "read-with-another-size");
+  Check(asked.count <= kSized || asked.sizes[2] == c.size,
+        "not-the-clients-room");
+}
+
 void ProveRead(const Case &c) {
   AnObject(c);
   StoredXattr first = g_xattr.xattrs[0];
@@ -205,6 +231,7 @@ void ProveRead(const Case &c) {
   Answer answer = Ask(c);
 
   CheckRecord(c);
+  CheckCalls(c);
   Check(!g_xattr_change.opened[kPathFd] || g_xattr_change.closed[kPathFd],
         "left-open");
   if (kRead == Read::kDerived && answer.ok()) {

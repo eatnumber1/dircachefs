@@ -2366,7 +2366,7 @@ file", `formal/dcfs.tla`):
   `destroy_open_file_test`'s `TheShutdownWithAWriterLeftIsNotClean`). A
   writer whose `held_inodes` row cannot be written keeps the stop from
   being clean all the same (`Context::unmarked_holds`;
-  `TheStopKeepsAWritersRowWhoseHoldFailed`). Passthrough reads and writes
+  `//tools/parser_proof:finish_run`). Passthrough reads and writes
   go on without the daemon: the FUSE write path checks no connection
   (`fs/fuse/file.c:fuse_file_write_iter`,
   `fs/fuse/passthrough.c:fuse_passthrough_write_iter`, Linux v6.18 and
