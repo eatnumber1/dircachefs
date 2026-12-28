@@ -1014,9 +1014,9 @@ std::string_view MoveWord(const Answers &before, const std::string &key,
 
 // Whether the atime of a directory or symlink moved since the answer before:
 // the clocks of two runs differ, so a run is compared on that. Each native
-// change is waited out (WaitOutEveryStamp) before the look after it, as
-// drop_caches and its waits do in a run through the daemon: relatime then moves
-// the atime at the first look and not again.
+// change is waited out (WaitOutEveryStamp) before the look after it, as each
+// change through the daemon is (Settle): relatime then moves the atime at the
+// first look and not again.
 void MarkMoves(const Answers &before, Answers &now) {
   Answers moves;
   for (const auto &[key, value] : now) {
@@ -1201,6 +1201,10 @@ class Session {
                << mount_->progress().Snapshot();
       }
     }
+    // The native run waits here too (RecordStep). Without it, a change and the
+    // look before it can share a tick of the clock, and relatime then moves an
+    // access time at another look than native's.
+    RETURN_IF_ERROR(WaitOutEveryStamp());
     LOG(INFO) << "FORGETLOG t=" << Seconds() << " settled " << n;
     return absl::OkStatus();
   }
@@ -1585,7 +1589,9 @@ class DaemonSession {
   absl::Status Settle(bool drop) {
     if (drop) RETURN_IF_ERROR(DropCaches());
     ASSIGN_OR_RETURN(DaemonCounters daemon, Counters());
-    return QueuedForgetsRead(daemon);
+    RETURN_IF_ERROR(QueuedForgetsRead(daemon));
+    // As in Session::Settle: a look is never in the tick of the change.
+    return WaitOutEveryStamp();
   }
 
   // Stops the daemon: SIGTERM and its exit, or SIGKILL, and the dead mount
