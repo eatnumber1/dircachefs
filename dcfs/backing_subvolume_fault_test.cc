@@ -283,7 +283,7 @@ TEST_F(SubvolumeFaultTest, AnInterruptedDecodeIsMade) {
   InodeId id = StubId(Boundary());
   AlwaysInterrupted interrupted;
   ParentLookups lookups;
-  ctx_.interrupts = &interrupted;
+  ctx_.request.interrupts = &interrupted;
   ctx_.events = &lookups;
   for (bool parent : {false, true}) {
     SCOPED_TRACE(parent ? "SubvolumeParent" : "FindSubvolume");

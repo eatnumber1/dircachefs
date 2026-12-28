@@ -1696,9 +1696,9 @@ class DeadlyInterrupts final : public Interrupts {
 absl::Status AskForLostNames(Context &ctx, InodeId id) {
   // A signal that the program outlives does not end a listing here: the name
   // might be missed.
-  DeadlyInterrupts deadly(*ctx.interrupts);
-  Interrupts *interrupts = std::exchange(ctx.interrupts, &deadly);
-  absl::Cleanup restore = [&] { ctx.interrupts = interrupts; };
+  DeadlyInterrupts deadly(*ctx.request.interrupts);
+  Interrupts *interrupts = std::exchange(ctx.request.interrupts, &deadly);
+  absl::Cleanup restore = [&] { ctx.request.interrupts = interrupts; };
   InodeId dir = 0;
   while (!HasName(ctx, id)) {
     RETURN_IF_ERROR(
@@ -4182,7 +4182,9 @@ struct OpenedToResolve {
 // EINTR if the request is interrupted and its listing has an entry: without
 // one, the reply would be the listing's end.
 absl::Status ListingInterrupted(const Context &ctx, bool has_entry) {
-  if (!has_entry || !ctx.interrupts->Interrupted()) return absl::OkStatus();
+  if (!has_entry || !ctx.request.interrupts->Interrupted()) {
+    return absl::OkStatus();
+  }
   return ErrnoToStatus(EINTR, "Interrupted before a listing's next name");
 }
 
