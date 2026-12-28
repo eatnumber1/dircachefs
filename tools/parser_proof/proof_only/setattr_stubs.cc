@@ -133,13 +133,6 @@ absl::Status Changes() {
 
 constexpr signed char kFull = 1;
 
-// crux-llvm makes no copy of an argument that is passed by value in memory
-// (LLVM's `byval`): what WithStatx does to its own CachedAttr it does to the
-// caller's. That of a removed object is the record itself, so it is kept here
-// from the statx before WithStatx to the LogBadTimes after it. The callers'
-// others are not read again.
-RemovedSlot g_row_before_a_copy;
-
 // Before each read of the backing filesystem in phase 3.
 void CheckReadsBack(InodeId id, FdRef fd) {
   Check(id == kRequestInode, "read-of-another");
@@ -224,14 +217,10 @@ bool OwnerMayChange(const void *absl_nonnull, const CachedAttr &) {
   return g_setattr.owner_may_change;
 }
 
-// Warnings, on which nothing depends. (And the end of a WithStatx, whose
-// changes of its own copy of a removed object's row are undone:
-// g_row_before_a_copy.)
+// Warnings, on which nothing depends.
 void LogBadTimes(const void *absl_nonnull, InodeId, const ReplyAttr &) __asm__(
     "_ZN4dcfs10DirCacheFS11LogBadTimesElRKNS_9ReplyAttrE");
-void LogBadTimes(const void *absl_nonnull, InodeId, const ReplyAttr &) {
-  if (g_request.removed) g_removed_record = g_row_before_a_copy;
-}
+void LogBadTimes(const void *absl_nonnull, InodeId, const ReplyAttr &) {}
 
 // The real one (dcfs/time_convert.cc), but for the text of its error.
 absl::StatusOr<absl::Time> TimeOf(const struct timespec &ts) __asm__(
@@ -308,7 +297,6 @@ absl::Status SetAttrFd(const Credentials &caller, const FileDescriptor &fd,
 
 absl::StatusOr<struct statx> StatFd(Context &, const FileDescriptor &fd) {
   Check(g_request.removed && NumberOf(fd) == kRequestRemovedFd, "descriptor");
-  g_row_before_a_copy = g_removed_record;
   if (Fails(Step::kStatRemoved)) return TheError();
   if (g_request.asked && g_setattr.stat_then_fails) return TheError();
   if (g_request.succeeded) return ReadsAfter();
