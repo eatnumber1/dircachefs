@@ -401,6 +401,8 @@ fsgauntlet+//test/qemu:kernel_facts_nfs_stack
 //test/qemu:shutdown_through_dcfs_test_xfs_bin
 //test/qemu:rename_observer_test_btrfs_bin
 //test/qemu:rename_observer_test_xfs_bin
+//dcfs:dir_cache_fs_listing_test_bin
+//dcfs:dir_cache_fs_relink_test_bin
 //dcfs:dir_cache_fs_slope_test_bin
 //dcfs:dir_cache_fs_fault_phase3_before_syscall_test_bin
 //dcfs:dir_cache_fs_fault_rename_phase3_before_syscall_test_bin
@@ -432,6 +434,7 @@ fsgauntlet+//test/qemu:kernel_facts_nfs_stack
 //dcfs:dir_cache_fs_nfs_test_bin
 //dcfs:dir_cache_fs_open_test_bin
 //dcfs:dir_cache_fs_privileges_test_bin
+//dcfs:dir_cache_fs_start_test_bin
 //dcfs:dir_cache_fs_xattr_test_bin
 //dcfs:dir_cache_fs_restart_test_bin
 //dcfs:dir_cache_fs_stale_test_bin
