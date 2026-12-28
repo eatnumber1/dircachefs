@@ -137,10 +137,6 @@ PUSH = {
         "NFS client: what the client keeps of an object after its " +
         "removal",
     ),
-    "//test/qemu:nfs_server_test": _both(
-        "NFS server: the start of nfsd and mountd, which every NFS " +
-        "test needs",
-    ),
     "//test/qemu:nfs_source_test_btrfs": _both(
         "NFS client: the handles and the file system id of an export " +
         "of btrfs",

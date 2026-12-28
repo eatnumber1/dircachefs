@@ -50,7 +50,7 @@
 #include "dcfs/testonly/seeded_bitgen.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
-#include "test/qemu/guest/cthon04_test.h"
+#include "test/qemu/guest/dcfs_cthon04.h"
 #include "test/qemu/guest/dcfs_mount.h"
 #include "test/qemu/guest/guest.h"
 #include "test/qemu/guest/nfs_server.h"
@@ -170,7 +170,7 @@ absl::Status ChangeApart(const std::string &earlier, const std::string &later) {
   }
 }
 
-class NfsSourceTest : public Cthon04Test {
+class NfsSourceTest : public DcfsCthon04Test {
  protected:
   // The client's, and the name of its file and of its cache.
   NfsClientVersion version_ = NfsClientVersion::kV3;

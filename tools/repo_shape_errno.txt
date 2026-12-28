@@ -20,7 +20,6 @@ dcfs/testonly/dir_cache_fs_test_fixture.h 4 | a test sets errno in a --wrap fake
 dcfs/testonly/fs_faults.cc 12 | a test sets errno in a --wrap fake of a libc call, or reads it after one it makes
 dcfs/testonly/hold_hooks.cc 1 | a --wrap fake sets errno as the libc call it stands for does
 dcfs/umount_helper_test.cc 1 | a test sets errno in a --wrap fake of a libc call, or reads it after one it makes
-test/qemu/guest/cthon04_failure_test.cc 4 | a guest test reads the errno of a libc call it makes to see the kernel's answer
 test/qemu/guest/fsck_source_fault_test.cc 1 | a test sets errno in a --wrap fake of a libc call, or reads it after one it makes
 test/qemu/guest/kernel_cache_test.cc 1 | a guest test reads the errno of a libc call it makes to see the kernel's answer
 tools/base/nfs_stock_trace_test.cc 4 | a test fakes or reads the errno of a libc call it makes

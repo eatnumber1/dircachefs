@@ -26,7 +26,7 @@
 #include "dcfs/testonly/seeded_bitgen.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
-#include "test/qemu/guest/cthon04_test.h"
+#include "test/qemu/guest/dcfs_cthon04.h"
 #include "test/qemu/guest/guest.h"
 #include "test/qemu/guest/nfs_server.h"
 
@@ -39,7 +39,7 @@ using ::testing::Contains;
 using ::testing::IsEmpty;
 using ::testing::Optional;
 
-class NfsListingTest : public Cthon04Test {};
+class NfsListingTest : public DcfsCthon04Test {};
 
 TEST_F(NfsListingTest, AColdListingAsksForNothingInVain) {
   constexpr int64_t kFiles = 2000;

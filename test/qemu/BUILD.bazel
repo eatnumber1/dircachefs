@@ -16,6 +16,10 @@ load("@bedrock//test/qemu:tree_zip.bzl", "tree_zip")
 load("@bedrock//test/qemu:unsanitized.bzl", "unsanitized")
 load("@bedrock//test/qemu:xfs_mkfs_options.bzl", "XFS_MKFS_OPTIONS")
 load("@bedrock//tools:style_checks.bzl", "style_findings_here")
+load("@fsgauntlet//test/qemu:ltp_lock_tests.bzl", "LTP_LOCK_PROGRAMS")
+load("@fsgauntlet//test/qemu:sibylfs_data.bzl", "SIBYLFS_DATA")
+load("@fsgauntlet//test/qemu:xfstests_rootfs.bzl", "xfstests_rootfs")
+load("@fsgauntlet//third_party/pynfs:pynfs_test.bzl", "PYNFS_SHARDS", "pynfs_guest_tests")
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
 load("//formal:trace.bzl", "tla_trace_test")
 load(
@@ -27,13 +31,6 @@ load(
 )
 load("//test/qemu:wrapper_calls.bzl", "wrapped_qemu_cc_test")
 load("//third_party/debian:trixie.bzl", "TEST_HOST_PROGRAMS")
-load("//third_party/pynfs:pynfs_test.bzl", "PYNFS_SHARDS", "pynfs_guest_tests")
-load(
-    "//third_party/xfstests:helpers.bzl",
-    "XFSTESTS_AIO_DIO_REGRESS",
-    "XFSTESTS_HELPERS",
-    "XFSTESTS_VFS_HELPERS",
-)
 load("//tools:banned_symbols.bzl", "BANNED_SYMBOLS_COMPATIBLE")
 load("//tools:tree_files.bzl", "tree_files")
 load(":block_size_env_test.bzl", "block_size_env_test")
@@ -54,11 +51,11 @@ load(
     "guest_daemon_untransitioned_test",
     "guest_image_daemon_test",
 )
+load(":guest_filesystem.bzl", "DCFS")
 load(":guest_filesystem_test.bzl", "guest_filesystem_test_suite")
 load(":guest_margin.bzl", "guest_margin_test")
 load(":kernel_facts.bzl", "kernel_facts_test")
 load(":kernel_variants.bzl", "NOT_ON")
-load(":ltp_lock_tests.bzl", "LTP_LOCK_PROGRAMS")
 load(
     ":manual_tests.bzl",
     "all_suites_suite",
@@ -72,7 +69,7 @@ load(":qemu_cc_test.bzl", "qemu_cc_test")
 load(":qemu_test.bzl", "qemu_test")
 load(":refusals_test.bzl", "refusals_test_suite")
 load(":sanitized.bzl", "sanitized")
-load(":sibylfs_data.bzl", "SIBYLFS_DATA")
+load(":tables.bzl", "TABLES")
 load(
     ":xfstests.bzl",
     "XFSTESTS_ASAN_MEM",
@@ -147,13 +144,6 @@ exports_files([
     "test_needs.txt",
     "uml_provides.txt",
 ])
-
-stripped(
-    name = "pjdfstest_stripped",
-    src = "@pjdfstest",
-    out = "stripped_pjdfstest/pjdfstest",
-    visibility = ["//visibility:public"],
-)
 
 # The images of the qemu_tests: bedrock's, with the daemon as /bin/dcfs and as
 # mount.dcfs. :initramfs has the plain build that ships (//dcfs:main_static);
@@ -344,15 +334,6 @@ qemu_cc_test(
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
-)
-
-exports_files(
-    [
-        "guest/pjdfstest.checks",
-        "guest/pjdfstest.shards",
-        "guest/sibylfs.ext4.backing_divergences",
-    ],
-    visibility = ["//visibility:public"],
 )
 
 # Step 12.14: reads dm-log-writes logs, writes a chosen subset of a log's
@@ -746,85 +727,6 @@ cc_library(
     for atime in ("relatime", "noatime", "lazytime")
 ]
 
-# SibylFS on any file system (guest/sibylfs.h), and the account commands that
-# its scripts need.
-cc_library(
-    name = "sibylfs_accounts_lib",
-    testonly = 1,
-    srcs = ["guest/sibylfs_accounts.cc"],
-    hdrs = ["guest/sibylfs_accounts.h"],
-    deps = [
-        "@absl//absl/status",
-        "@absl//absl/status:status_macros",
-        "@absl//absl/status:statusor",
-        "@absl//absl/strings",
-        "@bedrock//bedrock:status",
-        "@bedrock//bedrock/testonly:files",
-    ],
-)
-
-cc_library(
-    name = "sibylfs",
-    testonly = 1,
-    srcs = ["guest/sibylfs.cc"],
-    hdrs = ["guest/sibylfs.h"],
-    visibility = ["//visibility:public"],
-    deps = [
-        ":sibylfs_accounts_lib",
-        "@absl//absl/algorithm:container",
-        "@absl//absl/container:btree",
-        "@absl//absl/status",
-        "@absl//absl/status:status_macros",
-        "@absl//absl/status:statusor",
-        "@absl//absl/strings",
-        "@absl//absl/strings:str_format",
-        "@bedrock//bedrock:status",
-        "@bedrock//bedrock:subprocess",
-        "@bedrock//bedrock:syscalls",
-        "@bedrock//bedrock/testonly:files",
-    ],
-)
-
-# Statically linked, as :cost_report is.
-cc_binary(
-    name = "sibylfs_accounts",
-    testonly = 1,
-    srcs = ["guest/sibylfs_accounts_main.cc"],
-    features = select({
-        "@bedrock//tools/build_settings:asan_build": [],
-        "@bedrock//tools/build_settings:ubsan_build": [],
-        "@bedrock//tools/build_settings:msan_build": [],
-        "@bedrock//tools/build_settings:tsan_build": [],
-        "//conditions:default": ["fully_static_link"],
-    }),
-    visibility = ["//visibility:public"],
-    deps = [
-        ":sibylfs_accounts_lib",
-        "@absl//absl/status",
-        "@absl//absl/strings:str_format",
-        "@bedrock//bedrock:span_of",
-    ],
-)
-
-cc_test(
-    name = "sibylfs_lib_test",
-    size = "small",
-    timeout = "short",
-    srcs = ["guest/sibylfs_test.cc"],
-    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
-    deps = [
-        ":sibylfs",
-        ":sibylfs_accounts_lib",
-        "@absl//absl/base:no_destructor",
-        "@absl//absl/status",
-        "@absl//absl/status:status_matchers",
-        "@absl//absl/status:statusor",
-        "@absl//absl/strings",
-        "@googletest//:gtest",
-        "@googletest//:gtest_main",
-    ],
-)
-
 # SnapRAID v15.2 (//third_party/snapraid) runs in the guest (row F1613): its
 # version line, and a sync of a btrfs data disk to a parity file with the
 # `snapshot` option. The base of the test that runs it over a pool dcfs serves;
@@ -859,7 +761,6 @@ cc_library(
     srcs = ["guest/held_handles.cc"],
     hdrs = ["guest/held_handles.h"],
     deps = [
-        ":exported_handle",
         "@absl//absl/log",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
@@ -868,6 +769,7 @@ cc_library(
         "@bedrock//bedrock:status",
         "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock/testonly:files",
+        "@fsgauntlet//test/qemu:exported_handle",
     ],
 )
 
@@ -907,7 +809,7 @@ qemu_cc_test(
 POWER_CUT_DEPS = [
     "@bedrock//bedrock/testonly:case_name",
     "@bedrock//test/qemu:cut_arm",
-    ":exported_handle",
+    "@fsgauntlet//test/qemu:exported_handle",
     ":fault_disk",
     ":faulty_disks_test",
     ":frozen_request",
@@ -1010,7 +912,7 @@ POWER_CUT_DEPS = [
         data = [
             ":crash_states",
             "@bedrock//tools/base:testutil",
-            "@xfstests//:replay-log",
+            "@fsgauntlet//third_party/xfstests:replay-log",
         ],
         dcfs = True,
         disks = [
@@ -1519,7 +1421,6 @@ qemu_cc_test(
     tags = fs_tags,
     deps = [
         ":dcfs_mount",
-        ":exported_handle",
         "@absl//absl/base:nullability",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
@@ -1532,6 +1433,7 @@ qemu_cc_test(
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "@bedrock//bedrock/testonly:files",
         "@bedrock//test/qemu:guest",
+        "@fsgauntlet//test/qemu:exported_handle",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
@@ -3079,7 +2981,6 @@ cc_library(
     srcs = ["guest/deployment_checks.cc"],
     hdrs = ["guest/deployment_checks.h"],
     deps = [
-        ":error_lines",
         "@absl//absl/container:flat_hash_set",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
@@ -3089,6 +2990,7 @@ cc_library(
         "@bedrock//bedrock:status",
         "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock/testonly:files",
+        "@fsgauntlet//test/qemu:error_lines",
         "@googletest//:gtest",
     ],
 )
@@ -3125,7 +3027,6 @@ cc_library(
         ":daemon_costs",
         ":dcfs_mount",
         ":deployment_checks",
-        ":error_lines",
         "//dcfs:dcfs_ioctl",
         "//dcfs:dcfs_ioctl_request",
         "@absl//absl/algorithm:container",
@@ -3144,6 +3045,7 @@ cc_library(
         "@bedrock//bedrock/testonly:files",
         "@bedrock//test/qemu:guest",
         "@bedrock//test/qemu:kernel_release",
+        "@fsgauntlet//test/qemu:error_lines",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
@@ -4211,7 +4113,6 @@ cc_binary(
     visibility = ["//third_party/debian:__pkg__"],
     deps = [
         ":deployment_checks",
-        ":nfs_server",
         "@absl//absl/algorithm:container",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
@@ -4225,6 +4126,7 @@ cc_binary(
         "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock/testonly:files",
         "@bedrock//bedrock/testonly:process",
+        "@fsgauntlet//test/qemu:nfs_server",
     ],
 )
 
@@ -4423,17 +4325,21 @@ qemu_cc_test(
 )]
 
 # F1131: pynfs's locking groups against dcfs exported over NFSv4
-# (//third_party/pynfs:pynfs_test.bzl).
+# (@fsgauntlet//third_party/pynfs:pynfs_test.bzl).
 pynfs_guest_tests(
+    cov_objects = [DCFS.daemons["checked"]],
     guest_binary = "/opt/pynfs/runner",
+    initramfs = DCFS.images["checked"],
     rootfs = "//third_party/debian:rootfs_pynfs",
+    tables = TABLES,
 )
 
-# The patched pynfs clients (third_party/pynfs/0001-no-rpc-timeout.patch):
-# probes of their RPC timeouts, run with the python3 of the image that carries
-# the patched tree, chrooted in it; see guest/pynfs_rpc_timeout_probes.h. The
-# CALL-thread probe is a target of its own: where the close waits for a CALL
-# it does not end, and the Bazel limit would hide the other probes' results.
+# The patched pynfs clients
+# (@fsgauntlet//third_party/pynfs:0001-no-rpc-timeout.patch): probes of their
+# RPC timeouts, run with the python3 of the image that carries the patched tree,
+# chrooted in it; see guest/pynfs_rpc_timeout_probes.h. The CALL-thread probe is
+# a target of its own: where the close waits for a CALL it does not end, and the
+# Bazel limit would hide the other probes' results.
 [qemu_cc_test(
     name = name,
     size = "small",
@@ -4481,12 +4387,12 @@ cc_test(
     timeout = "short",
     srcs = ["pynfs_shards_test.cc"],
     data = [
-        "//third_party/pynfs:baseline.txt",
-        "//third_party/pynfs:locking_tests.txt",
+        "@fsgauntlet//third_party/pynfs:baseline.txt",
+        "@fsgauntlet//third_party/pynfs:locking_tests.txt",
     ],
     env = {
-        "PYNFS_BASELINE": "$(location //third_party/pynfs:baseline.txt)",
-        "PYNFS_LIST": "$(location //third_party/pynfs:locking_tests.txt)",
+        "PYNFS_BASELINE": "$(location @fsgauntlet//third_party/pynfs:baseline.txt)",
+        "PYNFS_LIST": "$(location @fsgauntlet//third_party/pynfs:locking_tests.txt)",
         "PYNFS_SHARDS": ";".join([",".join(codes) for codes in PYNFS_SHARDS]),
         # What each guest is given, from the rules themselves (args is a
         # select, which str shows whole; its $(location)s are not for this
@@ -4532,45 +4438,11 @@ cc_library(
     ],
 )
 
-# The commands the cthon04 cells start their NFS server and client with,
-# a library of their own so nfs_server_test can check their arguments.
-cc_library(
-    name = "nfs_server",
-    testonly = 1,
-    srcs = ["guest/nfs_server.cc"],
-    hdrs = ["guest/nfs_server.h"],
-    visibility = ["//visibility:public"],
-    deps = [
-        "@absl//absl/status:status_macros",
-        "@absl//absl/status:statusor",
-        "@absl//absl/strings",
-        "@bedrock//bedrock:ret_check",
-        "@bedrock//bedrock:status",
-        "@bedrock//bedrock:subprocess",
-        "@bedrock//bedrock/testonly:files",
-        "@bedrock//bedrock/testonly:process",
-    ],
-)
-
-# The commands the cells start nfsd and mountd and mount NFS with, checked
-# in a QEMU guest (guest/nfs_server.h), nfsd's with a stand-in for rpc.nfsd.
-qemu_cc_test(
-    name = "nfs_server_test",
-    size = "small",
-    srcs = ["nfs_server_test.cc"],
-    deps = [
-        ":nfs_server",
-        "@absl//absl/status",
-        "@absl//absl/status:status_matchers",
-        "@googletest//:gtest",
-        "@googletest//:gtest_main",
-    ],
-)
-
-# The cthon04 cells run on the plain backing and through dcfs in one guest
-# to distinguish server-stack failures from ours. The map of assertions
-# and the planned catalogue are in third_party/cthon04/README.md; the C++
-# port is recorded in docs/plan/followups/F1353.tsv. Their image is
+# The cthon04 cells run on the plain backing and through dcfs in one guest to
+# distinguish server-stack failures from ours. The map of assertions and the
+# planned catalogue are in fsgauntlet's
+# @fsgauntlet//third_party/cthon04:README.md; the C++ port is recorded in
+# docs/plan/followups/F1353.tsv. Their image is fsgauntlet's
 # //third_party/debian:rootfs_cthon04.
 
 # The kernel modules of each mount kind beyond the defaults (fuse, ext4,
@@ -4591,12 +4463,27 @@ CTHON04_MODULES = {
     ],
 }
 
+# The fixture of the Connectathon cells, with dcfs under test.
+cc_library(
+    name = "dcfs_cthon04",
+    testonly = 1,
+    srcs = ["guest/dcfs_cthon04.cc"],
+    hdrs = ["guest/dcfs_cthon04.h"],
+    deps = [
+        ":dcfs_mount",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status:statusor",
+        "@fsgauntlet//test/qemu:cthon04_fixture",
+    ],
+)
+
 CTHON04_TEST_DEPS = [
+    "@fsgauntlet//test/qemu:daemon_mount",
+    "@fsgauntlet//test/qemu:error_lines",
     "@googletest//:gtest",
-    ":error_lines",
     ":dcfs_mount",
     "@bedrock//test/qemu:guest",
-    ":nfs_server",
+    "@fsgauntlet//test/qemu:nfs_server",
     "@bedrock//test/qemu:rootfs_image",
     "@bedrock//bedrock:backing_syscalls",
     "@bedrock//bedrock:ret_check",
@@ -4618,16 +4505,6 @@ CTHON04_TEST_DEPS = [
     "@absl//absl/time",
     "@googletest//:gtest_main",
 ]
-
-# The destructors of guest/cthon04_test.h's classes, in one translation unit.
-cc_library(
-    name = "cthon04_fixture",
-    testonly = 1,
-    srcs = ["guest/cthon04_fixture.cc"],
-    hdrs = ["guest/cthon04_test.h"],
-    visibility = ["//visibility:public"],
-    deps = CTHON04_TEST_DEPS,
-)
 
 # dcfs exported over real NFSv4 (guest/nfs_test.cc) by the guest's nfsd and the
 # nfs-utils of the Debian image (//third_party/debian:rootfs). UML with
@@ -4658,43 +4535,20 @@ cc_library(
     uml_boots = 2,
     uml_sanitizers = True,
     deps = CTHON04_TEST_DEPS + [
-        ":cthon04_fixture",
         ":deployment_checks",
-        ":kernel_facts_nfs_stack",
         "@absl//absl/base:no_destructor",
         "@bedrock//bedrock:proc_file",
         "@bedrock//bedrock/testonly:syscalls_extra",
         "@bedrock//test/qemu:disk_requests",
         "@bedrock//test/qemu:kernel_log",
         "@bedrock//test/qemu:kernel_oops_report",
+        "@fsgauntlet//test/qemu:cthon04_fixture",
+        "@fsgauntlet//test/qemu:kernel_facts_nfs_stack",
     ],
 ) for fstype in [
     "ext4",
     "btrfs",
 ]]
-
-# A separate binary keeps link-time faults out of the lock cells. It uses
-# the same setup and serving helpers and checks resources before teardown.
-wrapped_qemu_cc_test(
-    name = "cthon04_failure_test",
-    size = "small",
-    srcs = ["guest/cthon04_failure_test.cc"],
-    disks = [("vdb", "ext4", "64M")],
-    linkopts = ["-Wl,--wrap=" + call for call in [
-        "fork",
-        "write",
-        "poll",
-        "read",
-    ]],
-    mem = 320,  # same Debian userland and server as the cells below
-    modules = CTHON04_MODULES["nfs4"],
-    rootfs = "//third_party/debian:rootfs_cthon04",
-    wrappers = "suite",  # the one unfiltered target runs every scenario
-    deps = CTHON04_TEST_DEPS + [
-        ":cthon04_fixture",
-        "@bedrock//bedrock/testonly:wrapper_calls",
-    ],
-)
 
 # tlock1 (the F_TEST on an unlocked file, including the (maxeof, maxeof)
 # region) per mount, ext4 only: the cells the planned catalogue is to be built
@@ -4708,33 +4562,20 @@ wrapped_qemu_cc_test(
     size = "small",
     srcs = ["guest/cthon04_test.cc"],
     args = [
-        "--gtest_filter=Cthon04Test.Tlock1PassesOnBothVariants" + cell,
+        "--gtest_filter=DcfsCthon04Test.Tlock1PassesOnBothVariants" + cell,
         "--gtest_fail_if_no_test_selected",
     ],
     dcfs = True,
     disks = [("vdb", "ext4", "64M")],
     mem = 320,
     modules = CTHON04_MODULES[mount],
-    rootfs = "//third_party/debian:rootfs_cthon04",
-    deps = CTHON04_TEST_DEPS + [":cthon04_fixture"],
+    rootfs = "@fsgauntlet//third_party/debian:rootfs_cthon04",
+    deps = CTHON04_TEST_DEPS + [":dcfs_cthon04"],
 ) for mount, cell in [
     ("local", "Locally"),
     ("nfs3", "OverNfs3"),
     ("nfs4", "OverNfs4"),
 ]]
-
-# The NFS server stack and the mountstats lines the two NFS kernel facts tests
-# share.
-cc_library(
-    name = "kernel_facts_nfs_stack",
-    testonly = 1,
-    hdrs = ["guest/kernel_facts_nfs.h"],
-    deps = CTHON04_TEST_DEPS + [
-        ":cthon04_fixture",
-        "@absl//absl/container:btree",
-        "@bedrock//bedrock:span_of",
-    ],
-)
 
 # What an NFS client's mount offers as a backing of dcfs
 # (guest/nfs_backing_test.cc), measured on the guest's kernel against its own
@@ -4751,12 +4592,12 @@ qemu_cc_test(
     modules = CTHON04_MODULES["nfs4"],
     rootfs = "//third_party/debian:rootfs",
     deps = CTHON04_TEST_DEPS + [
-        ":cthon04_fixture",
-        ":kernel_facts_nfs_stack",
         "//tools/base:nfs_stock_trace",
         "@absl//absl/base:no_destructor",
         "@bedrock//bedrock:mountinfo",
         "@bedrock//bedrock:proc_file",
+        "@fsgauntlet//test/qemu:cthon04_fixture",
+        "@fsgauntlet//test/qemu:kernel_facts_nfs_stack",
     ],
 )
 
@@ -4767,9 +4608,9 @@ cc_library(
     srcs = ["guest/kernel_facts_served_disk.cc"],
     hdrs = ["guest/kernel_facts_served_disk.h"],
     deps = CTHON04_TEST_DEPS + [
-        ":cthon04_fixture",
-        ":kernel_facts_nfs_stack",
         "@absl//absl/base:no_destructor",
+        "@fsgauntlet//test/qemu:cthon04_fixture",
+        "@fsgauntlet//test/qemu:kernel_facts_nfs_stack",
     ],
 )
 
@@ -4788,9 +4629,9 @@ cc_library(
     ],
     mem = 320,
     modules = CTHON04_MODULES["nfs3"] + CTHON04_MODULES["nfs4"][1:],
-    rootfs = "//third_party/debian:rootfs_cthon04",
+    rootfs = "@fsgauntlet//third_party/debian:rootfs_cthon04",
     deps = CTHON04_TEST_DEPS + [
-        ":cthon04_fixture",
+        ":dcfs_cthon04",
         "//dcfs:backing",
         "//dcfs:clone_source",
         "//dcfs:context",
@@ -4820,9 +4661,9 @@ qemu_cc_test(
     disks = [("sda", "ext4", "64M")],
     mem = 320,
     modules = CTHON04_MODULES["nfs4"],
-    rootfs = "//third_party/debian:rootfs_cthon04",
+    rootfs = "@fsgauntlet//third_party/debian:rootfs_cthon04",
     deps = CTHON04_TEST_DEPS + [
-        ":cthon04_fixture",
+        ":dcfs_cthon04",
         ":nfsd_delegations",
         "//dcfs/testonly:in_process_mount",
         "@absl//absl/algorithm:container",
@@ -4851,10 +4692,9 @@ qemu_cc_test(
     kernel = "@bedrock//test/env:kernel_shrinker",
     mem = 320,
     modules = CTHON04_MODULES["nfs4"],
-    rootfs = "//third_party/debian:rootfs_cthon04",
+    rootfs = "@fsgauntlet//third_party/debian:rootfs_cthon04",
     deps = CTHON04_TEST_DEPS + [
-        ":cthon04_fixture",
-        ":kernel_facts_nfs_stack",
+        ":dcfs_cthon04",
         ":nfsd_delegations",
         ":spinup_actions",
         ":spinup_disk",
@@ -4862,6 +4702,7 @@ qemu_cc_test(
         "//dcfs/testonly:in_process_mount",
         "@absl//absl/container:btree",
         "@absl//absl/strings:str_format",
+        "@fsgauntlet//test/qemu:kernel_facts_nfs_stack",
     ],
 )
 
@@ -4874,7 +4715,6 @@ cc_library(
     visibility = ["//visibility:private"],
     deps = [
         ":attached_strace",
-        ":cthon04_fixture",
         ":dcfs_mount",
         "//dcfs:file_handle",
         "@absl//absl/base:nullability",
@@ -4889,6 +4729,7 @@ cc_library(
         "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock:syscalls_process",
         "@bedrock//test/qemu:guest",
+        "@fsgauntlet//test/qemu:cthon04_fixture",
     ],
 )
 
@@ -4957,13 +4798,13 @@ cc_library(
     )],
     mem = 320,
     modules = CTHON04_MODULES["nfs3"],
-    rootfs = "//third_party/debian:rootfs_cthon04",
+    rootfs = "@fsgauntlet//third_party/debian:rootfs_cthon04",
     # Holds the daemon at the end of the backing's syscall.
     strace = True,
     tags = fs_tags,
     deps = CTHON04_TEST_DEPS + [
-        ":cthon04_fixture",
         ":cut_removal",
+        ":dcfs_cthon04",
         "@absl//absl/container:btree",
     ],
 ) for suffix, fstype, journal, fs_tags in fs_variants(
@@ -4982,9 +4823,9 @@ qemu_cc_test(
     disks = [("sda", "ext4", "320M")],
     mem = 320,
     modules = CTHON04_MODULES["nfs3"],
-    rootfs = "//third_party/debian:rootfs_cthon04",
+    rootfs = "@fsgauntlet//third_party/debian:rootfs_cthon04",
     deps = CTHON04_TEST_DEPS + [
-        ":cthon04_fixture",
+        ":dcfs_cthon04",
         "@absl//absl/container:btree",
         "@bedrock//test/qemu:coarse_clock",
     ],
@@ -5002,9 +4843,9 @@ qemu_cc_test(
     )],
     mem = 320,
     modules = CTHON04_MODULES["nfs4"],
-    rootfs = "//third_party/debian:rootfs_cthon04",
+    rootfs = "@fsgauntlet//third_party/debian:rootfs_cthon04",
     deps = CTHON04_TEST_DEPS + [
-        ":cthon04_fixture",
+        ":dcfs_cthon04",
         ":nfsd_delegations",
         ":projects",
         ":timestamps",
@@ -5026,9 +4867,9 @@ qemu_cc_test(
     kernel = "@bedrock//test/env:kernel_shrinker",
     mem = 320,
     modules = CTHON04_MODULES["nfs4"],
-    rootfs = "//third_party/debian:rootfs_cthon04",
+    rootfs = "@fsgauntlet//third_party/debian:rootfs_cthon04",
     deps = CTHON04_TEST_DEPS + [
-        ":cthon04_fixture",
+        ":dcfs_cthon04",
         ":nfsd_delegations",
         ":spinup_actions",
         "//dcfs/testonly:in_process_mount",
@@ -5052,9 +4893,9 @@ qemu_cc_test(
     ],
     mem = 320,
     modules = CTHON04_MODULES["nfs4"],
-    rootfs = "//third_party/debian:rootfs_cthon04",
+    rootfs = "@fsgauntlet//third_party/debian:rootfs_cthon04",
     deps = CTHON04_TEST_DEPS + [
-        ":cthon04_fixture",
+        ":dcfs_cthon04",
         ":failing_commit",
         "//dcfs:context",
         "//dcfs:dcfs_ioctl",
@@ -5074,9 +4915,9 @@ qemu_cc_test(
     disks = [("sda", "ext4", "64M")],
     mem = 320,
     modules = CTHON04_MODULES["nfs4"],
-    rootfs = "//third_party/debian:rootfs_cthon04",
+    rootfs = "@fsgauntlet//third_party/debian:rootfs_cthon04",
     deps = CTHON04_TEST_DEPS + [
-        ":cthon04_fixture",
+        ":dcfs_cthon04",
         "//dcfs/testonly:in_process_mount",
         "@bedrock//test/qemu:tracefs",
     ],
@@ -5090,9 +4931,9 @@ qemu_cc_test(
     disks = [("sda", "ext4", "64M")],
     mem = 320,
     modules = CTHON04_MODULES["nfs4"],
-    rootfs = "//third_party/debian:rootfs_cthon04",
+    rootfs = "@fsgauntlet//third_party/debian:rootfs_cthon04",
     deps = CTHON04_TEST_DEPS + [
-        ":cthon04_fixture",
+        ":dcfs_cthon04",
         "//dcfs:backing",
         "//dcfs:clone_source",
         "//dcfs:context",
@@ -5118,9 +4959,9 @@ qemu_cc_test(
     ],
     mem = 320,
     modules = CTHON04_MODULES["nfs4"],
-    rootfs = "//third_party/debian:rootfs_cthon04",
+    rootfs = "@fsgauntlet//third_party/debian:rootfs_cthon04",
     deps = CTHON04_TEST_DEPS + [
-        ":cthon04_fixture",
+        ":dcfs_cthon04",
         "//dcfs:backing",
         "//dcfs:clone_source",
         "//dcfs:context",
@@ -5143,9 +4984,7 @@ cc_library(
     testonly = 1,
     srcs = ["guest/kernel_facts_nfs_test.cc"],
     deps = CTHON04_TEST_DEPS + [
-        ":cthon04_fixture",
         ":failing_commit",
-        ":kernel_facts_nfs_stack",
         ":nfs_booted_client",
         ":nfsd_delegations",
         ":source_clone",
@@ -5167,6 +5006,8 @@ cc_library(
         "@bedrock//test/qemu:coarse_clock",
         "@bedrock//test/qemu:posix_acl",
         "@bedrock//test/qemu:tracefs",
+        "@fsgauntlet//test/qemu:cthon04_fixture",
+        "@fsgauntlet//test/qemu:kernel_facts_nfs_stack",
         "@fusewire//fusewire/testonly:fuse_read_buffer",
     ],
     alwayslink = True,
@@ -5192,7 +5033,7 @@ kernel_facts_test(
     ],
     mem = 320,
     modules = CTHON04_MODULES["nfs3"] + CTHON04_MODULES["nfs4"][1:],
-    rootfs = "//third_party/debian:rootfs_cthon04",
+    rootfs = "@fsgauntlet//third_party/debian:rootfs_cthon04",
     deps = [
         ":kernel_facts_nfs_lib",
         "@googletest//:gtest_main",
@@ -5216,12 +5057,11 @@ kernel_facts_test(
     ],
     mem = 320,
     modules = CTHON04_MODULES["nfs3"] + CTHON04_MODULES["nfs4"][1:],
-    rootfs = "//third_party/debian:rootfs_cthon04",
+    rootfs = "@fsgauntlet//third_party/debian:rootfs_cthon04",
     deps = CTHON04_TEST_DEPS + [
-        ":cthon04_fixture",
-        ":kernel_facts_nfs_stack",
         ":kernel_facts_served_disk",
         ":projects",
+        "@fsgauntlet//test/qemu:kernel_facts_nfs_stack",
     ],
 )
 
@@ -5242,9 +5082,8 @@ kernel_facts_test(
     ],
     mem = 320,
     modules = CTHON04_MODULES["nfs3"] + CTHON04_MODULES["nfs4"][1:],
-    rootfs = "//third_party/debian:rootfs_cthon04",
+    rootfs = "@fsgauntlet//third_party/debian:rootfs_cthon04",
     deps = CTHON04_TEST_DEPS + [
-        ":cthon04_fixture",
         ":kernel_facts_served_disk",
         ":listing_under_change",
         "@bedrock//bedrock/testonly:case_name",
@@ -5258,9 +5097,9 @@ cc_library(
     testonly = 1,
     srcs = ["guest/kernel_facts_nfs_cpus_test.cc"],
     deps = CTHON04_TEST_DEPS + [
-        ":cthon04_fixture",
-        ":kernel_facts_nfs_stack",
         "@absl//absl/base:no_destructor",
+        "@fsgauntlet//test/qemu:cthon04_fixture",
+        "@fsgauntlet//test/qemu:kernel_facts_nfs_stack",
     ],
     alwayslink = True,
 )
@@ -5273,7 +5112,7 @@ kernel_facts_test(
     disks = [("sda", "ext4", "64M")],
     mem = 320,
     modules = CTHON04_MODULES["nfs3"] + CTHON04_MODULES["nfs4"][1:],
-    rootfs = "//third_party/debian:rootfs_cthon04",
+    rootfs = "@fsgauntlet//third_party/debian:rootfs_cthon04",
     deps = [
         ":kernel_facts_nfs_cpus_lib",
         "@googletest//:gtest_main",
@@ -5283,12 +5122,13 @@ kernel_facts_test(
 # pjdfstest: POSIX conformance, about 8,800 checks (github.com/pjd/pjdfstest;
 # guest/dcfs_pjdfstest_test.cc, docs/conformance.md), on each file system.
 #
-# One guest per shard (guest/pjdfstest.shards): rename and rename2 (rename/ in
-# two by file number, chmod/ with the second), chown (chown/) and rest and rest2
-# (every other directory). In one guest the suite took 14 to 16 minutes on a
-# loaded host. The shards are medium, so that presubmit has them (russ,
-# 2026-10-30/31: "moving the ~50 short guest tests into presubmit"): 122 to
-# 213 s each, four at a time (docs/plan/notes/f304-sizing-2026-10-31.md).
+# One guest per shard (@fsgauntlet//test/qemu:guest/pjdfstest.shards): rename
+# and rename2 (rename/ in two by file number, chmod/ with the second), chown
+# (chown/) and rest and rest2 (every other directory). In one guest the suite
+# took 14 to 16 minutes on a loaded host. The shards are medium, so that
+# presubmit has them (russ, 2026-10-30/31: "moving the ~50 short guest tests
+# into presubmit"): 122 to 213 s each, four at a time
+# (docs/plan/notes/f304-sizing-2026-10-31.md).
 PJDFSTEST_SHARDS = [
     "rename",
     "rename2",
@@ -5311,7 +5151,6 @@ cc_library(
     srcs = ["guest/dcfs_pjdfstest_test.cc"],
     deps = [
         ":dcfs_mount",
-        ":pjdfstest",
         ":trim_label_probes",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:status_matchers",
@@ -5321,6 +5160,7 @@ cc_library(
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "@bedrock//bedrock/testonly:files",
         "@bedrock//test/qemu:guest",
+        "@fsgauntlet//test/qemu:pjdfstest",
         "@googletest//:gtest",
     ],
     alwayslink = True,
@@ -5363,7 +5203,6 @@ cc_library(
     srcs = ["guest/sibylfs_dcfs_test.cc"],
     deps = [
         ":dcfs_mount",
-        ":sibylfs",
         "@absl//absl/base:no_destructor",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:status_matchers",
@@ -5373,6 +5212,7 @@ cc_library(
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "@bedrock//bedrock/testonly:files",
         "@bedrock//test/qemu:guest",
+        "@fsgauntlet//test/qemu:sibylfs",
         "@googletest//:gtest",
     ],
     alwayslink = True,
@@ -5388,9 +5228,11 @@ _SIBYLFS_MEM = 320
 # reservation) x 1.5 is 1035. At the default 640 the nightly run lost them all.
 _SIBYLFS_ASAN_MEM = 1152
 
-# A test's data: the suite and what is known of the file system.
+# A test's data: the suite and what is known of the file system. fsgauntlet's
+# own test runs on ext4, so the list of ext4 is there.
 _SIBYLFS_DATA = {
     fstype: SIBYLFS_DATA + [
+        ("@fsgauntlet//test/qemu:" if fstype == "ext4" else "") +
         "guest/sibylfs.%s.backing_divergences" % fstype,
         "guest/sibylfs.%s.expected_divergences" % fstype,
     ]
@@ -5543,29 +5385,6 @@ test_suite(
             [":sibylfs_full_%d_native_test" % shard for shard in range(16)],
 )
 
-# The real tools and account commands (what needs root and a guest), with no
-# dcfs.
-qemu_cc_test(
-    name = "sibylfs_selftest_test",
-    size = "small",
-    srcs = ["guest/sibylfs_run_test.cc"],
-    data = SIBYLFS_DATA,
-    disks = [("vdb", "ext4", "64M")],
-    mem = _SIBYLFS_MEM,
-    deps = [
-        ":sibylfs",
-        "@absl//absl/status",
-        "@absl//absl/status:status_matchers",
-        "@absl//absl/status:statusor",
-        "@absl//absl/strings",
-        "@bedrock//bedrock:subprocess",
-        "@bedrock//bedrock/testonly:files",
-        "@bedrock//test/qemu:guest",
-        "@googletest//:gtest",
-        "@googletest//:gtest_main",
-    ],
-)
-
 cc_library(
     name = "stress_checks",
     testonly = 1,
@@ -5612,12 +5431,12 @@ _STRESS_TEST_DEPS = [
 
 _STRESS_TEST_DATA = [
     "@bedrock//tools/base:testutil",
-    "@xfstests//:fsstress",
-    "@xfstests//:fsx",
+    "@fsgauntlet//third_party/xfstests:fsstress",
+    "@fsgauntlet//third_party/xfstests:fsx",
 ]
 
-# fsstress and fsx (xfstests' ltp/, built by //third_party/xfstests) against
-# dcfs, and what it then serves against the backing filesystem
+# fsstress and fsx (xfstests' ltp/, built by @fsgauntlet//third_party/xfstests)
+# against dcfs, and what it then serves against the backing filesystem
 # (guest/stress_test.cc). Two CPUs: fsstress has several processes, but not
 # `needs = ["smp"]` (row F1510), as an executor gives a test three CPUs and the
 # run uses about 1.2 of them, emulated or not. Only the short run checks that
@@ -6033,7 +5852,6 @@ qemu_cc_test(
     mem = MEM_BIG_MODULES,
     modules = ["dm_flakey"],
     deps = [
-        ":exported_handle",
         ":forget_harness",
         ":fsync_facts",
         ":wipe_world",
@@ -6053,6 +5871,7 @@ qemu_cc_test(
         "@bedrock//bedrock/testonly:files",
         "@bedrock//bedrock/testonly:process",
         "@bedrock//test/qemu:guest",
+        "@fsgauntlet//test/qemu:exported_handle",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
@@ -6311,7 +6130,6 @@ qemu_cc_test(
     ],
     deps = [
         ":dcfs_mount",
-        ":exported_handle",
         "//dcfs:handle_identity",
         "//dcfs:migrate",
         "//dcfs:sqlite",
@@ -6329,6 +6147,7 @@ qemu_cc_test(
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "@bedrock//bedrock/testonly:files",
         "@bedrock//test/qemu:guest",
+        "@fsgauntlet//test/qemu:exported_handle",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
@@ -7218,9 +7037,9 @@ TRACED_GUEST_TESTS = {
         root = "e2e:/cache/dcfs.db@1",
         root_cuts = ["cross-directory-rename"],
         deps = [
-            ":exported_handle",
             "@absl//absl/algorithm:container",
             "@absl//absl/time",
+            "@fsgauntlet//test/qemu:exported_handle",
         ],
     ),
     "create": dict(
@@ -7255,10 +7074,10 @@ TRACED_GUEST_TESTS = {
         root = "e2e:/cache/dcfs.db@1",
         root_cuts = ["link"],
         deps = [
-            ":error_lines",
-            ":exported_handle",
             ":tree_listing",
             "@bedrock//bedrock:status",
+            "@fsgauntlet//test/qemu:error_lines",
+            "@fsgauntlet//test/qemu:exported_handle",
         ],
     ),
     "setattr": dict(
@@ -7637,7 +7456,6 @@ cc_library(
     hdrs = ["guest/attached_strace.h"],
     visibility = ["//visibility:private"],
     deps = [
-        ":cthon04_fixture",
         "@absl//absl/base:nullability",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
@@ -7648,6 +7466,7 @@ cc_library(
         "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock:syscalls_process",
         "@bedrock//test/qemu:guest",
+        "@fsgauntlet//test/qemu:cthon04_fixture",
     ],
 )
 
@@ -7879,87 +7698,6 @@ qemu_cc_test(
     ],
 )
 
-# Step 17.1: xfstests' generic tests against dcfs. The runtime (bash, GNU
-# coreutils, util-linux's mount, xfs_io and the rest of the tests' tools from
-# Debian, xfstests' scripts and its helper programs) is far too big for the
-# busybox initramfs, so it is a root file system image, mounted by guest/init
-# and chrooted into (qemu_test's `rootfs`), as the NFS test does with its
-# Debian image. third_party/xfstests/README.md, "The runtime", has the list of
-# what is in it and what was left out.
-cc_library(
-    name = "guest_rootfs",
-    testonly = 1,
-    srcs = ["guest_rootfs.cc"],
-    hdrs = ["guest_rootfs.h"],
-    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
-    deps = [
-        "//third_party/debian:rootfs_tree",
-        "//third_party/debian:tar_entries",
-        "@absl//absl/container:btree",
-        "@absl//absl/status",
-        "@absl//absl/status:status_macros",
-        "@absl//absl/status:statusor",
-        "@absl//absl/strings",
-        "@absl//absl/strings:str_format",
-        "@bedrock//bedrock:backing_syscalls",
-        "@bedrock//bedrock:status",
-        "@bedrock//bedrock:subprocess",
-        "@bedrock//bedrock:syscalls",
-        "@bedrock//bedrock/testonly:files",
-    ],
-)
-
-cc_binary(
-    name = "mkguest_rootfs",
-    testonly = 1,
-    srcs = ["mkguest_rootfs_main.cc"],
-    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
-    deps = [
-        ":guest_rootfs",
-        "//third_party/debian:mkrootfs_lib",
-        "//third_party/debian:rootfs_tree",
-        "@absl//absl/base:nullability",
-        "@absl//absl/container:btree",
-        "@absl//absl/status",
-        "@absl//absl/status:status_macros",
-        "@absl//absl/status:statusor",
-        "@absl//absl/strings:str_format",
-        "@bedrock//bedrock:span_of",
-        "@bedrock//bedrock:status",
-    ],
-)
-
-cc_test(
-    name = "guest_rootfs_test",
-    size = "small",
-    timeout = "short",
-    srcs = ["guest_rootfs_test.cc"],
-    data = [
-        ":mkguest_rootfs",
-        "@bedrock//test/env:busybox",
-    ],
-    env = {
-        "BUSYBOX": "$(rootpath @bedrock//test/env:busybox)",
-        "MKGUEST_ROOTFS": "$(rootpath :mkguest_rootfs)",
-    },
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
-    deps = [
-        ":guest_rootfs",
-        "//third_party/debian:rootfs_tree",
-        "//third_party/debian:tar_entries",
-        "//tools:script_test",
-        "@absl//absl/status",
-        "@absl//absl/status:status_matchers",
-        "@absl//absl/strings",
-        "@absl//absl/strings:str_format",
-        "@bedrock//bedrock:backing_syscalls",
-        "@bedrock//bedrock:syscalls",
-        "@bedrock//bedrock/testonly:assert_ok_and_assign",
-        "@googletest//:gtest",
-        "@googletest//:gtest_main",
-    ],
-)
-
 # The per-filesystem lists of tests that the xfstests guests read, installed in
 # the image beside the tests.
 filegroup(
@@ -8105,114 +7843,6 @@ cc_binary(
     ],
 )
 
-# xfstests on any file system (guest/xfstests.h).
-cc_library(
-    name = "xfstests_lists_lib",
-    testonly = True,
-    srcs = ["guest/xfstests_lists.cc"],
-    hdrs = ["guest/xfstests_lists.h"],
-    visibility = ["//visibility:public"],
-    deps = [
-        "@absl//absl/algorithm:container",
-        "@absl//absl/container:btree",
-        "@absl//absl/status:statusor",
-        "@absl//absl/strings",
-        "@absl//absl/strings:str_format",
-        "@absl//absl/types:span",
-        "@bedrock//bedrock:status",
-        "@re2",
-    ],
-)
-
-cc_library(
-    name = "xfstests",
-    testonly = True,
-    srcs = ["guest/xfstests.cc"],
-    hdrs = ["guest/xfstests.h"],
-    visibility = ["//visibility:public"],
-    deps = [
-        ":xfstests_lists_lib",
-        "@absl//absl/algorithm:container",
-        "@absl//absl/functional:any_invocable",
-        "@absl//absl/functional:function_ref",
-        "@absl//absl/status",
-        "@absl//absl/status:status_macros",
-        "@absl//absl/status:statusor",
-        "@absl//absl/strings",
-        "@absl//absl/strings:str_format",
-        "@absl//absl/types:span",
-        "@bedrock//bedrock:backing_syscalls",
-        "@bedrock//bedrock:status",
-        "@bedrock//bedrock:subprocess",
-        "@bedrock//bedrock/testonly:files",
-    ],
-)
-
-cc_test(
-    name = "xfstests_lists_test",
-    size = "small",
-    timeout = "short",
-    srcs = ["guest/xfstests_lists_test.cc"],
-    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
-    deps = [
-        ":xfstests_lists_lib",
-        "@absl//absl/status",
-        "@absl//absl/status:status_matchers",
-        "@googletest//:gtest",
-        "@googletest//:gtest_main",
-    ],
-)
-
-# Stands in for xfstests' check in the test below.
-cc_binary(
-    name = "fake_xfstests_check",
-    testonly = True,
-    srcs = ["guest/fake_xfstests_check_main.cc"],
-    deps = [
-        "@absl//absl/base:nullability",
-        "@absl//absl/container:btree",
-        "@absl//absl/status",
-        "@absl//absl/status:status_macros",
-        "@absl//absl/strings",
-        "@absl//absl/strings:str_format",
-        "@bedrock//bedrock:backing_syscalls",
-        "@bedrock//bedrock:span_of",
-        "@bedrock//bedrock:status",
-        "@bedrock//bedrock:syscalls",
-        "@bedrock//bedrock:syscalls_process",
-        "@bedrock//bedrock/testonly:files",
-        "@bedrock//test/qemu:environment_of_this_process",
-    ],
-)
-
-cc_test(
-    name = "xfstests_test",
-    size = "small",
-    timeout = "short",
-    srcs = ["guest/xfstests_test.cc"],
-    data = [":fake_xfstests_check"],
-    env = {"FAKE_CHECK": "$(rootpath :fake_xfstests_check)"},
-    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
-    deps = [
-        ":xfstests",
-        ":xfstests_lists_lib",
-        "@absl//absl/status",
-        "@absl//absl/status:status_matchers",
-        "@absl//absl/status:statusor",
-        "@absl//absl/strings",
-        "@bedrock//bedrock:backing_syscalls",
-        "@bedrock//bedrock:status",
-        "@bedrock//bedrock:syscalls",
-        "@bedrock//bedrock:syscalls_process",
-        "@bedrock//bedrock/testonly:assert_ok_and_assign",
-        "@bedrock//bedrock/testonly:files",
-        "@bedrock//test/qemu:environment",
-        "@bedrock//test/qemu:test_environment_value",
-        "@googletest//:gtest",
-        "@googletest//:gtest_main",
-    ],
-)
-
 # Which tests a guest of dcfs's own xfstests shards runs, from its kernel
 # command line and the lists (guest/dcfs_xfstests_plan.h).
 cc_library(
@@ -8221,8 +7851,6 @@ cc_library(
     srcs = ["guest/dcfs_xfstests_plan.cc"],
     hdrs = ["guest/dcfs_xfstests_plan.h"],
     deps = [
-        ":xfstests",
-        ":xfstests_lists_lib",
         "@absl//absl/algorithm:container",
         "@absl//absl/container:btree",
         "@absl//absl/functional:function_ref",
@@ -8232,6 +7860,8 @@ cc_library(
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
         "@bedrock//bedrock:status",
+        "@fsgauntlet//test/qemu:xfstests",
+        "@fsgauntlet//test/qemu:xfstests_lists_lib",
         "@re2",
     ],
 )
@@ -8244,13 +7874,13 @@ cc_test(
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":dcfs_xfstests_plan",
-        ":xfstests_lists_lib",
         "@absl//absl/container:btree",
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@bedrock//bedrock:status",
+        "@fsgauntlet//test/qemu:xfstests_lists_lib",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
@@ -8271,8 +7901,6 @@ cc_binary(
     linkstatic = True,
     deps = [
         ":dcfs_xfstests_plan",
-        ":xfstests",
-        ":xfstests_lists_lib",
         "@absl//absl/algorithm:container",
         "@absl//absl/container:btree",
         "@absl//absl/status",
@@ -8289,37 +7917,8 @@ cc_binary(
         "@bedrock//test/qemu:cost_cpu_stat",
         "@bedrock//test/qemu:environment_of_this_process",
         "@bedrock//test/qemu:syslog_receiver",
-    ],
-)
-
-# mem: README.md's "Guest memory" rule; the guest peaked at 67 MiB.
-qemu_cc_test(
-    name = "xfstests_image_test",
-    size = "small",
-    srcs = ["guest/xfstests_image_test.cc"],
-    disks = [
-        ("sda", "ext4", "64M"),
-        ("sdb", "ext4", "512M"),
-        ("sdc", "ext4", "512M"),
-    ],
-    mem = 256,
-    rootfs = ":xfstests_rootfs",
-    deps = [
-        ":xfstests",
-        ":xfstests_lists_lib",
-        "@absl//absl/status:status_macros",
-        "@absl//absl/status:status_matchers",
-        "@absl//absl/status:statusor",
-        "@absl//absl/strings",
-        "@bedrock//bedrock:backing_syscalls",
-        "@bedrock//bedrock:syscalls",
-        "@bedrock//bedrock/testonly:assert_ok_and_assign",
-        "@bedrock//bedrock/testonly:files",
-        "@bedrock//bedrock/testonly:process",
-        "@bedrock//test/qemu:guest",
-        "@bedrock//test/qemu:rootfs_image",
-        "@googletest//:gtest",
-        "@googletest//:gtest_main",
+        "@fsgauntlet//test/qemu:xfstests",
+        "@fsgauntlet//test/qemu:xfstests_lists_lib",
     ],
 )
 
@@ -8339,78 +7938,29 @@ cc_test(
     ],
 )
 
-# The image is its contents plus --margin (guest_rootfs.h, ImageBytes),
-# so a larger build of the helpers (the sanitizer builds') makes a larger image.
-# The margin is the room guest/init's install_dcfs_into writes into it: dcfs
-# and the other test binaries and, under a sanitizer, the libraries of the
-# initramfs (/usr/lib, copied to /opt/dcfs-libs); both are in the initramfs,
-# unpacked at most 170 MiB under ASan (README.md, "Sanitizer memory budget":
-# 168.5 MiB for the shared e2e image, 170.5 for the checking one), so 256 MiB
-# holds them with room for what a test writes besides. A constant 640M held
-# that for the plain build and overflowed under UBSan (cp: No space left on
-# device in the guest) and ASan (mke2fs, writing the staged helpers).
-genrule(
+# Step 17.1: the image of the xfstests guests, with dcfs's mount helper, lists
+# and wrappers in it. fsgauntlet's @fsgauntlet//third_party/xfstests:README.md,
+# "The runtime", has the list of what else is in it.
+xfstests_rootfs(
     name = "xfstests_rootfs",
-    testonly = 1,
-    srcs = [
-        ":xfstests_lists",
-        "@bedrock//test/env:busybox",
-        "@bedrock//test/env:xfstests_userland",
-        "@xfstests//:fsstress",
-        "@xfstests//:fsx",
-        "@xfstests//:helper_fssum",
-        "@xfstests//:scripts",
-        "@xfstests//:aio-stress",
-        ":helper_mount_fuse_dcfs",
-        ":dcfs_xfstests",
-        ":xfstests_mount",
-        ":xfstests_umount",
-    ] + [
-        "@xfstests//:helper_" + name
-        for name in XFSTESTS_HELPERS + XFSTESTS_VFS_HELPERS
-    ] + [
-        "@xfstests//:helper_aio-dio-regress_" + name
-        for name in XFSTESTS_AIO_DIO_REGRESS
-    ],
-    outs = ["xfstests-rootfs.ext4"],
-    cmd = "$(location :mkguest_rootfs) --image xfstests --out $@ " +
-          "--margin 256M --debugfs $(location @bedrock//test/env:debugfs) " +
-          "--mke2fs $(location @bedrock//test/env:mke2fs) " +
-          "--mke2fs-conf $(location //third_party/e2fsprogs:mke2fs.conf) " +
-          "--busybox $(location @bedrock//test/env:busybox) " +
-          "--debian $(location @bedrock//test/env:xfstests_userland) " +
-          "--xfstests $(locations @xfstests//:scripts) " +
-          "--helpers $(locations @xfstests//:fsstress) $(locations @xfstests//:fsx) " +
-          "$(locations @xfstests//:aio-stress) " +
-          " ".join([
-              "$(locations @xfstests//:helper_aio-dio-regress_%s)" % name
-              for name in XFSTESTS_AIO_DIO_REGRESS
-          ]) + " " +
-          "$(locations @xfstests//:helper_fssum) " +
-          "$(location :helper_mount_fuse_dcfs) " +
-          " ".join(["$(locations @xfstests//:helper_%s)" % name for name in XFSTESTS_HELPERS + XFSTESTS_VFS_HELPERS]) +
-          " --wrapper dcfs_xfstests=$(location :dcfs_xfstests)" +
-          " --wrapper mount=$(location :xfstests_mount)" +
-          " --wrapper umount=$(location :xfstests_umount)" +
-          " --list $(locations :xfstests_lists)",
-    tools = [
-        ":mkguest_rootfs",
-        "//third_party/e2fsprogs:mke2fs.conf",
-        "@bedrock//test/env:debugfs",
-        "@bedrock//test/env:host_tools_root",
-        "@bedrock//test/env:mke2fs",
-    ],
+    helpers = [":helper_mount_fuse_dcfs"],
+    lists = [":xfstests_lists"],
     visibility = ["//visibility:public"],
+    wrappers = {
+        "dcfs_xfstests": ":dcfs_xfstests",
+        "mount": ":xfstests_mount",
+        "umount": ":xfstests_umount",
+    },
 )
 
 # xfstests' generic tests against dcfs on each backing file system, in
-# XFSTESTS_SHARDS guests each (dcfs_xfstests, told its shard on the
-# command line; a test's shard is a hash of its name modulo the count,
-# guest/xfstests_lists.h, so a change to the lists moves no other test).
-# 23, a prime: h = 31 * h + byte puts ids that differ in a few digits apart by
-# a product of small numbers (generic/611 and 251 by 3720 = 60 * 62), so they
-# share a shard under any count that divides it (20, 24, 30, 40, 60); with 20
-# the three longest btrfs tests, 585, 611 and 251, shared shard 15.
+# XFSTESTS_SHARDS guests each (dcfs_xfstests, told its shard on the command
+# line; a test's shard is a hash of its name modulo the count,
+# @fsgauntlet//test/qemu:guest/xfstests_lists.h, so a change to the lists moves
+# no other test). 23, a prime: h = 31 * h + byte puts ids that differ in a few
+# digits apart by a product of small numbers (generic/611 and 251 by 3720 = 60 *
+# 62), so they share a shard under any count that divides it (20, 24, 30, 40,
+# 60); with 20 the three longest btrfs tests, 585, 611 and 251, shared shard 15.
 # Large: CI only. xfstests_dev_test_<fstype> is for working on the suite: edit
 # its cmdline to name the tests to run (no gate); see guest/dcfs_xfstests_plan.h.
 XFSTESTS_SHARDS = range(1, 24)
@@ -8940,7 +8490,6 @@ cc_test(
     },
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
-        ":xfstests_lists_lib",
         "@absl//absl/algorithm:container",
         "@absl//absl/container:btree",
         "@absl//absl/status:statusor",
@@ -8949,94 +8498,7 @@ cc_test(
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "@bedrock//bedrock/testonly:files",
         "@bedrock//test/qemu:test_environment_value",
-        "@googletest//:gtest",
-        "@googletest//:gtest_main",
-    ],
-)
-
-# guest/pjdfstest.shards against the pjdfstest tests' tree, PJDFSTEST_SHARDS
-# and guest/pjdfstest.checks: every .t file is in exactly one shard, and so is
-# every entry of the lists of failures.
-cc_test(
-    name = "pjdfstest_shards_test",
-    size = "small",
-    timeout = "short",
-    srcs = ["pjdfstest_shards_test.cc"],
-    data = [
-        "guest/pjdfstest.checks",
-        "guest/pjdfstest.shards",
-        "@pjdfstest//:tests",
-    ] + glob(["guest/pjdfstest.*_failures"]),
-    env = {
-        "PJDFSTEST_CHECKS": "$(location guest/pjdfstest.checks)",
-        "PJDFSTEST_LISTS": " ".join([
-            "$(location guest/pjdfstest.%s.backing_failures)" % fstype
-            for fstype in SUPPORTED_FILESYSTEMS
-        ]),
-        "PJDFSTEST_SHARDS": " ".join(PJDFSTEST_SHARDS),
-        "PJDFSTEST_TABLE": "$(location guest/pjdfstest.shards)",
-        "PJDFSTEST_TESTS": "$(locations @pjdfstest//:tests)",
-    },
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
-    deps = [
-        ":pjdfstest",
-        "@absl//absl/algorithm:container",
-        "@absl//absl/container:btree",
-        "@absl//absl/strings",
-        "@bedrock//bedrock/testonly:assert_ok_and_assign",
-        "@bedrock//bedrock/testonly:files",
-        "@bedrock//test/qemu:test_environment_value",
-        "@googletest//:gtest",
-        "@googletest//:gtest_main",
-    ],
-)
-
-# The suite's scripts as one file, for a guest that unpacks them.
-tree_zip(
-    name = "pjdfstest_tests",
-    srcs = ["@pjdfstest//:tests"],
-    visibility = ["//visibility:public"],
-)
-
-# Runs a shard of pjdfstest in a directory of any file system, for a guest test
-# in C++.
-cc_library(
-    name = "pjdfstest",
-    testonly = 1,
-    srcs = ["guest/pjdfstest.cc"],
-    hdrs = ["guest/pjdfstest.h"],
-    visibility = ["//visibility:public"],
-    deps = [
-        "@absl//absl/algorithm:container",
-        "@absl//absl/container:btree",
-        "@absl//absl/status",
-        "@absl//absl/status:status_macros",
-        "@absl//absl/status:statusor",
-        "@absl//absl/strings",
-        "@bedrock//bedrock:status",
-        "@bedrock//bedrock/testonly:files",
-        "@bedrock//test/qemu:spawn",
-        "@re2",
-    ],
-)
-
-cc_test(
-    name = "pjdfstest_runner_test",
-    size = "small",
-    timeout = "short",
-    srcs = ["guest/pjdfstest_test.cc"],
-    data = [_BUSYBOX],
-    env = {"PJDFSTEST_BUSYBOX": "$(location %s)" % _BUSYBOX},
-    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
-    deps = [
-        ":pjdfstest",
-        "@absl//absl/status",
-        "@absl//absl/status:status_matchers",
-        "@absl//absl/status:statusor",
-        "@absl//absl/strings",
-        "@bedrock//bedrock/testonly:assert_ok_and_assign",
-        "@bedrock//bedrock/testonly:files",
-        "@bedrock//test/qemu:test_environment_value",
+        "@fsgauntlet//test/qemu:xfstests_lists_lib",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
@@ -9059,7 +8521,7 @@ genrule(
         "@tcl//:library",
     ],
     outs = ["sqlite-rootfs.ext4"],
-    cmd = "$(location :mkguest_rootfs) --image sqlite --out $@ " +
+    cmd = "$(location @fsgauntlet//test/qemu:mkguest_rootfs) --image sqlite --out $@ " +
           "--margin 140M --debugfs $(location @bedrock//test/env:debugfs) " +
           "--mke2fs $(location @bedrock//test/env:mke2fs) " +
           "--mke2fs-conf $(location //third_party/e2fsprogs:mke2fs.conf) " +
@@ -9068,11 +8530,11 @@ genrule(
           "--tcl-library $(locations @tcl//:library) " +
           "--tests $(locations @sqlite_src//:test_files)",
     tools = [
-        ":mkguest_rootfs",
         "//third_party/e2fsprogs:mke2fs.conf",
         "@bedrock//test/env:debugfs",
         "@bedrock//test/env:host_tools_root",
         "@bedrock//test/env:mke2fs",
+        "@fsgauntlet//test/qemu:mkguest_rootfs",
     ],
 )
 
@@ -9115,44 +8577,6 @@ cc_test(
 # guest/ would take every guest/ file this package's labels name (guest/init,
 # the globs) into another package.
 
-# The error severity lines of a daemon's log, for the tests and the guest
-# runners that fail on any.
-cc_library(
-    name = "error_lines",
-    hdrs = ["guest/error_lines.h"],
-    visibility = ["//third_party/pynfs:__pkg__"],
-    deps = [
-        "@absl//absl/algorithm:container",
-        "@absl//absl/strings",
-    ],
-)
-
-# The daemon of a file system in a guest test, and its mount.
-cc_library(
-    name = "daemon_mount",
-    testonly = 1,
-    srcs = ["guest/daemon_mount.cc"],
-    hdrs = ["guest/daemon_mount.h"],
-    visibility = ["//visibility:public"],
-    deps = [
-        "@absl//absl/base:nullability",
-        "@absl//absl/cleanup",
-        "@absl//absl/log",
-        "@absl//absl/status",
-        "@absl//absl/status:status_macros",
-        "@absl//absl/status:statusor",
-        "@absl//absl/strings",
-        "@absl//absl/time",
-        "@bedrock//bedrock:backing_syscalls",
-        "@bedrock//bedrock:status",
-        "@bedrock//bedrock:syscalls",
-        "@bedrock//bedrock:syscalls_process",
-        "@bedrock//bedrock/testonly:files",
-        "@bedrock//bedrock/testonly:process",
-        "@bedrock//test/qemu:guest",
-    ],
-)
-
 # A dcfs mount of such a test: the mount.dcfs command line for its DaemonMount.
 cc_library(
     name = "dcfs_mount",
@@ -9161,7 +8585,6 @@ cc_library(
     hdrs = ["guest/dcfs_mount.h"],
     visibility = ["//visibility:public"],
     deps = [
-        ":daemon_mount",
         "//dcfs:mount_dcfs",
         "@absl//absl/base:nullability",
         "@absl//absl/status",
@@ -9174,6 +8597,7 @@ cc_library(
         "@bedrock//bedrock:syscalls_process",
         "@bedrock//bedrock/testonly:files",
         "@bedrock//test/qemu:guest",
+        "@fsgauntlet//test/qemu:daemon_mount",
     ],
 )
 
@@ -9480,29 +8904,17 @@ qemu_cc_test(
     dcfs = True,
     disks = [("vdb", "ext4", "64M")],
     deps = [
-        ":daemon_mount",
         ":dcfs_mount",
         "@absl//absl/algorithm:container",
-        "@absl//absl/base:log_severity",
-        "@absl//absl/cleanup",
-        "@absl//absl/log:scoped_mock_log",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
-        "@absl//absl/time",
-        "@bedrock//bedrock:backing_syscalls",
-        "@bedrock//bedrock:ret_check",
-        "@bedrock//bedrock:span_of",
-        "@bedrock//bedrock:status",
-        "@bedrock//bedrock:syscalls",
-        "@bedrock//bedrock:syscalls_process",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "@bedrock//bedrock/testonly:files",
-        "@bedrock//bedrock/testonly:process",
         "@bedrock//test/qemu:guest",
-        "@fusewire//fusewire/testonly:fuse_read_buffer",
+        "@fsgauntlet//test/qemu:daemon_mount",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
@@ -9528,57 +8940,6 @@ LTP_LOCKS_MEM = 640
 
 LTP_LOCKS_ASAN_MEM = 960
 
-cc_library(
-    name = "ltp_case_name",
-    testonly = 1,
-    hdrs = ["ltp_case_name.h"],
-    visibility = ["//visibility:private"],
-    deps = ["@absl//absl/strings"],
-)
-
-# Runs LTP cases in a directory of any file system.
-cc_library(
-    name = "ltp",
-    testonly = 1,
-    srcs = ["guest/ltp.cc"],
-    hdrs = ["guest/ltp.h"],
-    visibility = ["//visibility:public"],
-    deps = [
-        ":ltp_case_name",
-        "@absl//absl/container:btree",
-        "@absl//absl/status:status_macros",
-        "@absl//absl/status:statusor",
-        "@absl//absl/strings",
-        "@absl//absl/strings:str_format",
-        "@bedrock//bedrock:status",
-        "@bedrock//bedrock:subprocess",
-        "@bedrock//bedrock:syscalls",
-        "@bedrock//bedrock/testonly:files",
-    ],
-)
-
-cc_test(
-    name = "ltp_runner_test",
-    size = "small",
-    timeout = "short",
-    srcs = ["guest/ltp_test.cc"],
-    data = [_BUSYBOX],
-    env = {"LTP_BUSYBOX": "$(location %s)" % _BUSYBOX},
-    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
-    deps = [
-        ":ltp",
-        "@absl//absl/status",
-        "@absl//absl/status:status_matchers",
-        "@absl//absl/strings",
-        "@bedrock//bedrock:syscalls",
-        "@bedrock//bedrock/testonly:assert_ok_and_assign",
-        "@bedrock//bedrock/testonly:files",
-        "@bedrock//test/qemu:test_environment_value",
-        "@googletest//:gtest",
-        "@googletest//:gtest_main",
-    ],
-)
-
 qemu_cc_test(
     name = "ltp_locks_test_ext4",
     size = "large",
@@ -9590,7 +8951,6 @@ qemu_cc_test(
     mem = LTP_LOCKS_MEM,
     deps = [
         ":dcfs_mount",
-        ":ltp",
         "@absl//absl/container:btree",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
@@ -9598,6 +8958,7 @@ qemu_cc_test(
         "@absl//absl/strings:str_format",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "@bedrock//test/qemu:guest",
+        "@fsgauntlet//test/qemu:ltp",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
@@ -9667,13 +9028,13 @@ cc_test(
         "//conditions:default": [],
     }),
     deps = [
-        ":ltp_case_name",
         "@absl//absl/algorithm:container",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
         "@bedrock//test/qemu:environment",
         "@bedrock//test/qemu:environment_of_this_process",
+        "@fsgauntlet//test/qemu:ltp_case_name",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
@@ -10283,20 +9644,6 @@ qemu_cc_test(
     ],
 ) for fstype in SUPPORTED_FILESYSTEMS]
 
-# A file handle with its bytes readable and writable by offset (the tests of
-# what a handle holds and what a changed generation does).
-cc_library(
-    name = "exported_handle",
-    testonly = 1,
-    hdrs = ["guest/exported_handle.h"],
-    deps = [
-        "@absl//absl/status",
-        "@absl//absl/status:status_macros",
-        "@absl//absl/status:statusor",
-        "@bedrock//bedrock:backing_syscalls",
-    ],
-)
-
 # guest/kernel_facts_handle_bytes_test.cc (docs/plan/notes/node-ids-from-backing-2026-12-25.md,
 # T1):
 # what the handle of ext4, xfs and btrfs holds, and what open_by_handle_at
@@ -10311,7 +9658,6 @@ cc_library(
     ],
     local_defines = ["'DCFS_BACKING_FSTYPE=\"%s\"'" % fstype],
     deps = [
-        ":exported_handle",
         "@absl//absl/cleanup",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
@@ -10324,6 +9670,7 @@ cc_library(
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "@bedrock//bedrock/testonly:files",
         "@bedrock//test/qemu:guest",
+        "@fsgauntlet//test/qemu:exported_handle",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
@@ -10407,7 +9754,6 @@ kernel_facts_test(
         ("vdc", "xfs", "320M"),
     ],
     deps = [
-        ":exported_handle",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:status_matchers",
@@ -10420,6 +9766,7 @@ kernel_facts_test(
         "@bedrock//bedrock/testonly:files",
         "@bedrock//bedrock/testonly:process",
         "@bedrock//test/qemu:guest",
+        "@fsgauntlet//test/qemu:exported_handle",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
         "@xfsprogs//:xfs_fs_header",
@@ -11538,7 +10885,6 @@ qemu_cc_test(
     rootfs = ":sqlite_rootfs",
     deps = [
         ":dcfs_mount",
-        ":error_lines",
         ":sqlite_verdict",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
@@ -11553,6 +10899,7 @@ qemu_cc_test(
         "@bedrock//bedrock/testonly:case_name",
         "@bedrock//bedrock/testonly:files",
         "@bedrock//test/qemu:guest",
+        "@fsgauntlet//test/qemu:error_lines",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
@@ -11654,10 +11001,7 @@ daily_manual_tests_suite(
         for test_id in XFSTESTS_UML_OWN
         for fstype in XFSTESTS_SLOW_SHARDS
     },
-    suites = [
-        ":postsubmit_tests",
-        "//examples/loopback:daily_manual_tests",
-    ],
+    suites = [":postsubmit_tests"],
 )
 
 # The manual guest tests, for //tools:test_graph. Last: it reads only

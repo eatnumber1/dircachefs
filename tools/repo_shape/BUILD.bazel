@@ -81,7 +81,6 @@ cc_library(
         ":guest_table_checks",
         ":licence_checks",
         ":list_checks",
-        ":ltp_checks",
         ":model_checks",
         ":one_copy_checks",
         ":path_checks",
@@ -357,23 +356,6 @@ cc_library(
         "@absl//absl/types:span",
         "@bedrock//groundrules:refusal",
         "@re2",
-    ],
-)
-
-cc_library(
-    name = "ltp_checks",
-    testonly = True,
-    srcs = ["ltp_checks.cc"],
-    hdrs = ["ltp_checks.h"],
-    deps = [
-        ":source_tree",
-        ":starlark",
-        "@absl//absl/algorithm:container",
-        "@absl//absl/base:nullability",
-        "@absl//absl/status",
-        "@absl//absl/status:statusor",
-        "@absl//absl/strings",
-        "@bedrock//groundrules:refusal",
     ],
 )
 
@@ -1101,25 +1083,6 @@ cc_test(
     deps = [
         ":list_checks",
         ":source_tree",
-        "@absl//absl/strings",
-        "@bedrock//groundrules:refusal_testonly",
-        "@googletest//:gtest",
-        "@googletest//:gtest_main",
-    ],
-)
-
-cc_test(
-    name = "ltp_checks_test",
-    size = "small",
-    timeout = "short",
-    srcs = ["ltp_checks_test.cc"],
-    data = ["//:rule_files"],
-    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
-    deps = [
-        ":clean_tree_testonly",
-        ":ltp_checks",
-        ":source_tree",
-        "@absl//absl/container:btree",
         "@absl//absl/strings",
         "@bedrock//groundrules:refusal_testonly",
         "@googletest//:gtest",

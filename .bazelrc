@@ -191,14 +191,11 @@ build --per_file_copt=\
 build --per_file_copt=\
 dcfs/sqlite_files_at(_test)?\\.cc@-Wno-cast-function-type-strict
 # -Wreserved-identifier, where the names stand: the linker's __wrap_NAME and
-# __real_NAME fakes are in the test sources and dcfs/testonly/, and
-# __asan_default_options (a sanitizer's hook) in one C file. It stays on
+# __real_NAME fakes are in the test sources and dcfs/testonly/. It stays on
 # elsewhere.
 build --per_file_copt=\
 .*(_test|_guest)[^/]*\\.(cc|h),-external/.*,-\\x40.*@-Wno-reserved-identifier
 build --per_file_copt=(bedrock|dcfs|fusewire)/testonly/.*\\.cc@-Wno-reserved-identifier
-build --per_file_copt=\
-third_party/xfstests/no_leak_check\\.c@-Wno-reserved-identifier
 #
 # One carried file and one fixture, each by its path (.bazelrc is where the
 # suppression check finds them; a BUILD of tools/ is in its fixture trees):
@@ -325,7 +322,7 @@ build:ubsan --@bedrock//tools/build_settings:sanitizer=ubsan
 # kernels' action keys) takes them by name: `--config=coverage_build`.
 coverage --config=coverage_build
 build:coverage_build --collect_code_coverage
-build:coverage_build --instrumentation_filter=^//(dcfs|bench|examples|tools)[/:],-^//tools/warnings[/:]
+build:coverage_build --instrumentation_filter=^//(dcfs|bench|tools)[/:],-^//tools/warnings[/:]
 # (The report is the coverage command's alone; it changes no action.)
 coverage --combined_report=lcov
 # Host tests (plain cc_test) measure too: with these two Bazel's native LLVM
@@ -351,11 +348,11 @@ build:coverage_build --copt=-runtime-counter-relocation
 # llvm-cov shows as a branch count of 2^32-1 (a negative difference).
 build:coverage_build --copt=-fprofile-update=atomic
 # Third-party code has no counters: the filter above chooses what is reported,
-# not what is instrumented. The programs of bedrock's guests have them, though
-# nobody reports them: each is linked with the profile's runtime, and one with
-# no counters at all fails the test in continuous mode ("LLVM Profile Error:
-# Neither __llvm_profile_counter_bias nor ...").
-build:coverage_build --per_file_copt=external/.*,-external/bedrock./(test/qemu|tools/base)/.*@-fno-profile-instr-generate,-fno-coverage-mapping
+# not what is instrumented. The programs of bedrock's and fsgauntlet's guests
+# have them, though nobody reports them: each is linked with the profile's
+# runtime, and one with no counters at all fails the test in continuous mode
+# ("LLVM Profile Error: Neither __llvm_profile_counter_bias nor ...").
+build:coverage_build --per_file_copt=external/.*,-external/bedrock./(test/qemu|tools/base)/.*,-external/fsgauntlet./.*@-fno-profile-instr-generate,-fno-coverage-mapping
 
 # Records the profile of the release build (tools/release_build.bzl says how):
 # the coverage pipeline above, with what that build compiles: no asserts, which

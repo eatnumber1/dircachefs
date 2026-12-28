@@ -124,8 +124,9 @@ TEST_F(GplLinkTest, TheTreesTableNamesWhatItIsMeantTo) {
   EXPECT_THAT(LicenseOf("//dcfs:main", table_),
               Is(LicenseVerdict::kAllowed, "PolyForm-Noncommercial-1.0.0"));
   // The canonical name of what http_archive(name = "xfstests") fetches.
-  EXPECT_THAT(LicenseOf("@@+http_archive+xfstests//:fsstress", table_),
-              Is(LicenseVerdict::kForbidden, "GPL-2.0"));
+  EXPECT_THAT(
+      LicenseOf("@@fsgauntlet++http_archive+xfstests//:fsstress", table_),
+      Is(LicenseVerdict::kForbidden, "GPL-2.0"));
   EXPECT_THAT(LicenseOf("@@bazel_tools//tools/cpp:compiler", table_),
               Is(LicenseVerdict::kExempt, ""));
   EXPECT_THAT(LicenseOf("@@platforms//os:linux", table_),

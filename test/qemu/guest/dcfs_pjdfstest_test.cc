@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // pjdfstest, about 8,800 checks of what POSIX says of file system calls, on
 // dcfs. What the backing file system answers with no dcfs is listed for each
-// file system (guest/pjdfstest.<type>.backing_failures) with the number of
-// checks (guest/pjdfstest.checks): a guest with no dcfs shows that the list is
-// what the kernel answers, and a guest with dcfs that dcfs answers the same.
-// Each guest runs one shard, which its target names with --gtest_filter.
-// docs/conformance.md says what the listed failures are.
+// file system (@fsgauntlet//test/qemu:guest/pjdfstest.<type>.backing_failures)
+// with the number of checks (@fsgauntlet//test/qemu:guest/pjdfstest.checks): a
+// guest with no dcfs shows that the list is what the kernel answers, and a
+// guest with dcfs that dcfs answers the same. Each guest runs one shard, which
+// its target names with --gtest_filter. docs/conformance.md says what the
+// listed failures are.
 #include <sys/statfs.h>
 
 #include <cstdint>

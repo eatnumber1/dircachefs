@@ -188,7 +188,6 @@ helpers_catalogue(
         "//bench:style_findings",
         "//dcfs/testonly:style_findings",
         "//dcfs:style_findings",
-        "//examples/loopback:style_findings",
         "//formal/spec_check:style_findings",
         "//test/qemu:style_findings",
         "//tools/agents:style_findings",

@@ -5,3 +5,9 @@
 
 # the file helpers of tests
 bedrock+//bedrock/testonly:files
+
+# the builder of the tree of a guest's disk image (testonly)
+bedrock+//third_party/debian:rootfs_tree
+
+# fsgauntlet's fixture (testonly) that starts a daemon and waits for its mount: it reads the daemon's log and sets the fuse module's parameters
+fsgauntlet+//test/qemu:daemon_mount
