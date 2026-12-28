@@ -36,6 +36,7 @@ TEST_ROOT_PACKAGES = [
     "tools/ci_workflow",
     "tools/dedup",
     "tools/diff_coverage",
+    "tools/helpers",
     "tools/kernel_proof",
     "tools/licence_use",
     "tools/parser_proof",

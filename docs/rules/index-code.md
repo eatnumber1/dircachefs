@@ -113,6 +113,9 @@ indexes to read for which task.
   approve. I want dcfs to be as "knbless" as possible. In nearly all cases we
   can decide better than the user can.").
   [design](/docs/rules/design/knobless.md)
+- Before you write a function, type or macro for others to use, search
+  `//tools/helpers` for the one that is there.
+  [style 7](/docs/rules/style/search-before-writing.md)
 - Rely on library defaults and test the ones we rely on (russ, 2026-10-18).
   [style 1.13](/docs/rules/style/rely-on-defaults.md)
 - FUSE-only machinery is a fallback with an expiry (russ, 2026-10-11).
