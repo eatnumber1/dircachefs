@@ -2,6 +2,7 @@
 #ifndef DCFS_TOOLS_COVERAGE_GATE_H_
 #define DCFS_TOOLS_COVERAGE_GATE_H_
 
+#include <cstdint>
 #include <string>
 #include <string_view>
 
@@ -24,13 +25,15 @@ struct CoverageVerdict {
 
 // Compares the line and branch coverage of dcfs/*.cc in `lcov`, a combined
 // lcov report, with `baseline_text` (dcfs/coverage_baseline.txt). Below it on
-// either fails; above it by 0.1, the tolerance for noise, passes with a note.
-// bench/ and tools/ are reported, not gated; headers and tests' sources do not
-// count. A branch count of 3 * 2^30 or more fails, by name: it is a negative
-// difference (docs/coverage.md, "Known coverage artifacts"), not a count.
-// A total that is missing or is no number is an error, never 0.
+// either fails; above it by 0.1, the tolerance for noise, passes with a note,
+// for which `branches_left_out`, those of lines that only proofs run, count as
+// not taken (docs/coverage.md, "The lines that proofs run"). bench/ and tools/
+// are reported, not gated; headers and tests' sources do not count. A branch
+// count of 3 * 2^30 or more fails, by name: it is a negative difference ("Known
+// coverage artifacts" there), not a count. A missing or bad total is an error.
 absl::StatusOr<CoverageVerdict> JudgeCoverage(std::string_view lcov,
-                                              std::string_view baseline_text);
+                                              std::string_view baseline_text,
+                                              uint64_t branches_left_out = 0);
 
 }  // namespace dcfs
 

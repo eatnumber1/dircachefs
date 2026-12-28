@@ -32,6 +32,8 @@ using ::testing::SizeIs;
 
 constexpr std::string_view kReportPath =
     "/base/out/_coverage/_coverage_report.dat";
+constexpr std::string_view kProofsPath =
+    "/base/bin/tools/parser_proof/reached_lines.txt";
 constexpr std::string_view kLcov = "ci-coverage/coverage.lcov";
 constexpr std::string_view kGateText = "ci-coverage/gate.txt";
 
@@ -91,9 +93,11 @@ class FakeHost : public CiHost {
   // What a command that holds the text ends with; any other passes.
   absl::btree_map<std::string, absl::StatusOr<CiProcessResult>> answers = {
       {" info output_base", CiProcessResult{.output = "/base\n"}},
-      {" info output_path", CiProcessResult{.output = "/base/out\n"}}};
+      {" info output_path", CiProcessResult{.output = "/base/out\n"}},
+      {" info bazel-bin", CiProcessResult{.output = "/base/bin\n"}}};
   absl::btree_map<std::string, std::string, std::less<>> files = {
       {std::string(kReportPath), GoodReport()},
+      {std::string(kProofsPath), ""},
       {"dcfs/coverage_baseline.txt", "lines 90.00\nbranches 50.00\n"},
       {"summary.md", "before\n"}};
   absl::Status directory_error = absl::OkStatus();
@@ -128,7 +132,11 @@ TEST_F(CiCoverageTest, AReportThatPassesIsPublished) {
                           "--build_tests_only --test_size_filters=small,medium "
                           "-- //...",
                           "tools/bazel "
-                          "--output_base=/base info output_path"));
+                          "--output_base=/base info output_path",
+                          "tools/bazel --output_base=/base build "
+                          "--remote_download_outputs=toplevel "
+                          "//tools/parser_proof:reached_lines",
+                          "tools/bazel --output_base=/base info bazel-bin"));
   EXPECT_EQ(host_.files[kLcov], GoodReport());
   EXPECT_THAT(host_.files[kGateText],
               HasSubstr("coverage_gate.sh: dcfs: lines 27/30 = 90.00%"));
@@ -139,6 +147,43 @@ TEST_F(CiCoverageTest, AReportThatPassesIsPublished) {
   EXPECT_THAT(host_.directories, ElementsAre("ci-coverage"));
   EXPECT_THAT(host_.kept, IsEmpty());
   EXPECT_EQ(host_.files["summary.md"], "before\n");
+}
+
+// 90% of the lines passes 90.00, and 9 of 10 with one more is 10 of 10. The
+// branches of that line leave the report, and are no rise.
+// No proof, and none tried: the job runs programs and reads files, here the
+// fakes of the cases beside this one, for which crux has no stand-ins.
+TEST_F(CiCoverageTest, ALineThatOnlyAProofRunsCounts) {
+  host_.files[kReportPath] = GoodReport() +
+                             "SF:dcfs/fork.cc\n"
+                             "BRDA:7,0,0,-\nBRDA:7,0,1,-\nBRF:2\nBRH:0\n"
+                             "DA:7,0\nDA:8,0\nLH:0\nLF:2\nend_of_record\n";
+  host_.files["dcfs/fork.cc"] = "\n\n\n\n\n\n  if (a) b();\n}\n";
+  host_.files[kProofsPath] = "reached dcfs/fork.cc:7\n";
+  EXPECT_EQ(Drive(), 0) << host_.err;
+  EXPECT_THAT(host_.files[kLcov],
+              HasSubstr("SF:dcfs/fork.cc\nBRF:0\nBRH:0\nDA:7,1\nDA:8,1\n"
+                        "LH:2\nLF:2\nend_of_record\n"));
+  EXPECT_THAT(host_.files[kGateText], HasSubstr("lines 29/32 = 90.62%"));
+  EXPECT_THAT(host_.out,
+              HasSubstr("coverage: 2 lines that only proofs run are counted, "
+                        "2 of their branches are left out\n"));
+}
+
+// Without them the lines of deleted tests would look like a loss.
+// No proof, and none tried: the job runs programs and reads files, here the
+// fakes of the cases beside this one, for which crux has no stand-ins.
+TEST_F(CiCoverageTest, WithoutTheLinesOfTheProofsTheJobFails) {
+  constexpr int kBuildFailed = 1;
+  host_.answers[" build "] = CiProcessResult{.exit_code = kBuildFailed};
+  EXPECT_EQ(Drive(), 1);
+  EXPECT_THAT(host_.err, HasSubstr("reached_lines ended with 1"));
+  EXPECT_FALSE(host_.files.contains(kLcov));
+  // Nor does it pass with a text that is none.
+  host_.answers.erase(" build ");
+  host_.files[kProofsPath] = "dcfs/fork.cc\n";
+  EXPECT_EQ(Drive(), 1);
+  EXPECT_FALSE(host_.files.contains(kLcov));
 }
 
 TEST_F(CiCoverageTest, WithoutKvmTheLongTestsAreLeftOut) {
@@ -257,6 +302,15 @@ INSTANTIATE_TEST_SUITE_P(
         Fault{.name = "output_path",
               .failing_call = " info output_path",
               .why = "no such program"},
+        Fault{.name = "proofs",
+              .failing_call = " build ",
+              .why = "no such program"},
+        Fault{.name = "bazel_bin",
+              .failing_call = " info bazel-bin",
+              .why = "no such program"},
+        Fault{.name = "proofs_lines",
+              .missing_file = kProofsPath,
+              .why = kProofsPath},
         Fault{.name = "lcov", .unwritable = kLcov, .why = kLcov},
         Fault{.name = "gate_text", .unwritable = kGateText, .why = kGateText},
         Fault{

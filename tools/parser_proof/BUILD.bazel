@@ -25,6 +25,7 @@ load(
     "call_proof",
     "call_run",
     "heap_canaries",
+    "lines_of_proofs",
     "outside_plants",
 )
 load(":text_proofs.bzl", "text_proof")
@@ -2967,6 +2968,7 @@ REMOVAL_DEPS = [
 call_proof(
     name = "remove_file",
     src = "dir_cache_fs.cc",
+    lines = True,
     plants = [
         (
             "name_not_owned",
@@ -4816,6 +4818,7 @@ call_proof(
     src = "stats.cc",
     flags = MOVED_STRINGS_FLAGS,
     last = MOVED_STRINGS_STUBS,
+    lines = True,
     not_inlined = STATS_TEXTS,
     plants = [
         (
@@ -6373,6 +6376,7 @@ call_proof(
     defines = ["CHANGES"],
     flags = MOVED_STRINGS_FLAGS,
     last = [":report_text_stubs"] + MOVED_STRINGS_STUBS,
+    lines = True,
     plants = [
         (
             "a_failure_not_told",
@@ -6805,6 +6809,7 @@ call_proof(
     name = "xattr_sized",
     src = "backing.cc",
     last = [":exact_memory_stubs"],
+    lines = True,
     plants = [
         (
             "without_the_callers_groups",
@@ -11291,6 +11296,7 @@ call_proof(
     # (The names of the mountpoints are a B-tree.)
     asserts = False,
     last = [":exact_memory_stubs"],
+    lines = True,
     not_inlined = LOOKUP_NOT_INLINED,
     plants = [
         (
@@ -11645,6 +11651,7 @@ call_proof(
     asserts = False,
     defines = ["REQUEST=Request::kReadlink"],
     last = [":exact_memory_stubs"],
+    lines = True,
     not_inlined = READ_REQUEST_NOT_INLINED,
     plants = [
         (
@@ -11792,6 +11799,7 @@ call_proof(
     asserts = False,
     defines = ["REQUEST=Request::kStatfs"],
     last = [":exact_memory_stubs"],
+    lines = True,
     not_inlined = READ_REQUEST_NOT_INLINED,
     plants = [
         (
@@ -13850,6 +13858,7 @@ call_proof(
     src = "dir_cache_fs.cc",
     defines = ["OTHERS=false"],
     last = [":log_ghost_stubs"],
+    lines = True,
     plants = [
         (
             "flags_read_of_any_refused_one",
@@ -15405,6 +15414,7 @@ cc_library(
 call_proof(
     name = "reconcile_attrs",
     src = "backing.cc",
+    lines = True,
     plants = [
         (
             "row_not_valid",
@@ -16171,6 +16181,7 @@ call_proof(
     name = "create_first",
     src = "dir_cache_fs.cc",
     defines = ["OTHERS=false"],
+    lines = True,
     plants = [
         (
             "failed_ones_written_file_let_go",
@@ -16429,6 +16440,7 @@ call_proof(
 call_proof(
     name = "unnamed_file",
     src = "dir_cache_fs.cc",
+    lines = True,
     plants = [
         (
             "hold_as_an_opens",
@@ -16741,6 +16753,7 @@ call_proof(
     src = "dir_cache_fs.cc",
     defines = ["GIVES=kAll"],
     last = [":log_ghost_stubs"],
+    lines = True,
     plants = [
         (
             "another_inode_told",
@@ -17061,6 +17074,7 @@ call_proof(
     src = "dir_cache_fs.cc",
     # (WrittenFiles::ForEach walks the table's slots.)
     asserts = False,
+    lines = True,
     plants = [
         (
             "known_and_still_held",
@@ -18058,6 +18072,7 @@ SYNC_OBJECT_STUBS = [
 call_proof(
     name = "sync_file",
     src = "sync_point.cc",
+    lines = True,
     plants = [
         (
             "a_snapshot_from_after_the_fsync",
@@ -20358,6 +20373,7 @@ LATE_CLEAN = "      RETURN_IF_ERROR(SetCleanShutdown(ctx.db, false));\n"
 call_proof(
     name = "late_close",
     src = "backing.cc",
+    lines = True,
     plants = [
         (
             "read_not_marked",
@@ -22274,6 +22290,7 @@ call_proof(
     name = "ask_fsync",
     src = "dir_cache_fs.cc",
     defines = ["ASK=kFsync"],
+    lines = True,
     plants = [
         (
             "an_interrupt_looked_for",
@@ -22486,6 +22503,7 @@ call_proof(
     name = "ioctl_set_flags",
     src = "dir_cache_fs.cc",
     defines = ["KIND=kSetsFlags"],
+    lines = True,
     plants = [
         (
             "casefold_let_through",
@@ -23663,6 +23681,10 @@ RENAME_MORE = {
         defines = defines + (
             ["HELD"] if name in RENAME_SPLIT else []
         ),
+        lines = name in [
+            "rename_ends_at_a_lookup",
+            "rename_onto_nothing_in_one_directory",
+        ],
         plants = RENAME_PLANTS.get(name, []),
         replaced = NAMES_STUBS,
         source = "proof_only/harness_rename.cc",
@@ -28486,6 +28508,8 @@ call_proof(
     stubs = READLINK_STUBS,
     deps = READLINK_DEPS,
 )
+
+lines_of_proofs("reached_lines")
 
 # The manual guest tests, for //tools:test_graph. Last: it reads only the
 # targets declared above it (tools/test_needs_test checks the order).
