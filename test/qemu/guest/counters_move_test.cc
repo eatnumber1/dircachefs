@@ -63,6 +63,9 @@ const std::pair<std::string_view, std::string_view> kStill[] = {
     // By FUSE passthrough the kernel reads and writes the file itself.
     {"READ", "//test/qemu:stacked_backing_test, where dcfs serves the bytes"},
     {"WRITE", "//test/qemu:stacked_backing_test, where dcfs serves the bytes"},
+    {"FLUSH",
+     "//test/qemu:dcfs_passthrough_write_requests_test, where dcfs serves the "
+     "bytes: a passthrough open asks for none"},
     {"ACCESS",
      "never sent: the mount has default_permissions "
      "(fs/fuse/dir.c:fuse_permission, Linux v6.18)"},

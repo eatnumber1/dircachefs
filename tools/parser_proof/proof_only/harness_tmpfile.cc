@@ -21,9 +21,9 @@
 //
 // Assumed: the file's id is new, so dcfs has nothing of it before.
 //
-// Not covered: what else an open remembers (harness_open_file.cc says it);
-// another id than this one, whose hash crux would have to follow; that each
-// stub is what its function does.
+// Not covered: what else an open remembers and whether the reply asks for no
+// FLUSH (harness_open_file.cc says both); another id than this one, whose hash
+// crux would have to follow; that each stub is what its function does.
 
 #include "absl/status/status.h"
 #include "dcfs/dir_cache_fs.h"

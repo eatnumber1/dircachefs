@@ -39,11 +39,11 @@
 //
 // Not covered: CreateChild itself; a removed object that a link made behind
 // dcfs gave the name (its row comes back with a hold: ReinstateInode); which
-// error a failed create is answered with; what else an open remembers
-// (harness_open_file.cc says it); Context::unmarked_holds after another create;
-// a dcfs without a mark (Context::mark is null), as a unit test has;
-// another id than this one, whose hash crux would have to follow; that each
-// stub is what its function does.
+// error a failed create is answered with; what else an open remembers and
+// whether the reply asks for no FLUSH (harness_open_file.cc says both);
+// Context::unmarked_holds after another create; a dcfs without a mark
+// (Context::mark is null), as a unit test has; another id than this one, whose
+// hash crux would have to follow; that each stub is what its function does.
 
 #include <fcntl.h>
 

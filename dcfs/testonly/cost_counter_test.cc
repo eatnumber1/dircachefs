@@ -45,6 +45,7 @@ namespace {
 
 using ::absl_testing::IsOk;
 using ::testing::ElementsAre;
+using ::testing::ElementsAreArray;
 using ::testing::Not;
 
 class CostCounterTest : public ::testing::Test {
@@ -203,8 +204,19 @@ absl::StatusOr<std::vector<std::string>> DirectoryEvents(
   return events;
 }
 
+// The events of `times` writes of the counters file.
+std::vector<std::string> Writes(int times) {
+  std::vector<std::string> events;
+  for (int i = 0; i < times; ++i) {
+    events.push_back(absl::StrCat(IN_CREATE, " c.tmp"));
+    events.push_back(absl::StrCat(IN_MOVED_TO, " c"));
+  }
+  return events;
+}
+
 // The reply writes the request's counts; its end writes again, whatever else
-// changed, because the request is then ended (ended.<OP>).
+// changed, because the request is then ended (ended.<OP>). The begin of the
+// first writes that work is left, which the second finds said.
 TEST_F(CostCounterTest, ARequestIsWrittenAtItsReplyAndItsEnd) {
   ASSERT_OK_AND_ASSIGN(FileDescriptor inotify,
                        syscalls::inotify_init1(IN_NONBLOCK));
@@ -216,12 +228,9 @@ TEST_F(CostCounterTest, ARequestIsWrittenAtItsReplyAndItsEnd) {
   // the next's.
   for (int request = 0; request < 2; ++request) {
     Request(counter, Op::kLookup);
-    EXPECT_THAT(
-        DirectoryEvents(inotify),
-        ::absl_testing::IsOkAndHolds(ElementsAre(
-            absl::StrCat(IN_CREATE, " c.tmp"), absl::StrCat(IN_MOVED_TO, " c"),
-            absl::StrCat(IN_CREATE, " c.tmp"),
-            absl::StrCat(IN_MOVED_TO, " c"))))
+    EXPECT_THAT(DirectoryEvents(inotify),
+                ::absl_testing::IsOkAndHolds(
+                    ElementsAreArray(Writes(request == 0 ? 3 : 2))))
         << "request " << request;
   }
 }
@@ -234,11 +243,8 @@ TEST_F(CostCounterTest, AStepAfterTheReplyIsWrittenAtTheRequestsEnd) {
       IsOk());
   CostCounter counter(dir_, "c");
   Request(counter, Op::kLookup, [&counter] { counter.SqliteStep("SELECT 1"); });
-  EXPECT_THAT(
-      DirectoryEvents(inotify),
-      ::absl_testing::IsOkAndHolds(ElementsAre(
-          absl::StrCat(IN_CREATE, " c.tmp"), absl::StrCat(IN_MOVED_TO, " c"),
-          absl::StrCat(IN_CREATE, " c.tmp"), absl::StrCat(IN_MOVED_TO, " c"))));
+  EXPECT_THAT(DirectoryEvents(inotify),
+              ::absl_testing::IsOkAndHolds(ElementsAreArray(Writes(3))));
   EXPECT_THAT(ReadFileToString(CountersPath()),
               ::absl_testing::IsOkAndHolds(counter.Text()));
   EXPECT_THAT(counter.Text(), ::testing::HasSubstr("steps 1\n"));
@@ -255,11 +261,8 @@ TEST_F(CostCounterTest, ATransactionAfterTheReplyIsWrittenAtTheRequestsEnd) {
   CostCounter counter(dir_, "c");
   Request(counter, Op::kLookup,
           [&counter] { counter.SqliteTransaction(/*durable=*/false); });
-  EXPECT_THAT(
-      DirectoryEvents(inotify),
-      ::absl_testing::IsOkAndHolds(ElementsAre(
-          absl::StrCat(IN_CREATE, " c.tmp"), absl::StrCat(IN_MOVED_TO, " c"),
-          absl::StrCat(IN_CREATE, " c.tmp"), absl::StrCat(IN_MOVED_TO, " c"))));
+  EXPECT_THAT(DirectoryEvents(inotify),
+              ::absl_testing::IsOkAndHolds(ElementsAreArray(Writes(3))));
   EXPECT_THAT(ReadFileToString(CountersPath()),
               ::absl_testing::IsOkAndHolds(counter.Text()));
   EXPECT_THAT(counter.Text(), ::testing::HasSubstr("transactions 1\n"));
@@ -275,11 +278,8 @@ TEST_F(CostCounterTest, ABackingCallAfterTheReplyIsWrittenAtTheRequestsEnd) {
   Request(counter, Op::kLookup, [this, &counter] {
     counter.BackingCall(ctx_, "StatFd", absl::SourceLocation::current());
   });
-  EXPECT_THAT(
-      DirectoryEvents(inotify),
-      ::absl_testing::IsOkAndHolds(ElementsAre(
-          absl::StrCat(IN_CREATE, " c.tmp"), absl::StrCat(IN_MOVED_TO, " c"),
-          absl::StrCat(IN_CREATE, " c.tmp"), absl::StrCat(IN_MOVED_TO, " c"))));
+  EXPECT_THAT(DirectoryEvents(inotify),
+              ::absl_testing::IsOkAndHolds(ElementsAreArray(Writes(3))));
   EXPECT_THAT(ReadFileToString(CountersPath()),
               ::absl_testing::IsOkAndHolds(counter.Text()));
   EXPECT_THAT(counter.Text(), ::testing::HasSubstr("backing_calls 1\n"));
@@ -295,9 +295,9 @@ TEST_F(CostCounterTest, APinnedRootsCallIsNoBackingCall) {
 }
 
 // A request that never replies through the checked path (fuse_dispatch.cc's
-// Forget: FUSE has no reply for it) is begun and ended, and its end is the
-// one write it gets.
-TEST_F(CostCounterTest, ARequestWithNoReplyIsWrittenAtItsEnd) {
+// Forget: FUSE has no reply for it) is begun and ended, and its begin and its
+// end are the writes it gets.
+TEST_F(CostCounterTest, ARequestWithNoReplyIsWrittenAtItsBeginAndItsEnd) {
   ASSERT_OK_AND_ASSIGN(FileDescriptor inotify,
                        syscalls::inotify_init1(IN_NONBLOCK));
   ASSERT_THAT(
@@ -308,10 +308,8 @@ TEST_F(CostCounterTest, ARequestWithNoReplyIsWrittenAtItsEnd) {
   ProtocolRequest request{.op = Op::kForget};
   counter.CheckRequestBegin(ctx_, fs, request);
   counter.CheckRequestEnd(ctx_, fs, request);
-  EXPECT_THAT(
-      DirectoryEvents(inotify),
-      ::absl_testing::IsOkAndHolds(ElementsAre(
-          absl::StrCat(IN_CREATE, " c.tmp"), absl::StrCat(IN_MOVED_TO, " c"))));
+  EXPECT_THAT(DirectoryEvents(inotify),
+              ::absl_testing::IsOkAndHolds(ElementsAreArray(Writes(2))));
   EXPECT_THAT(ReadFileToString(CountersPath()),
               ::absl_testing::IsOkAndHolds(counter.Text()));
   EXPECT_THAT(counter.Text(), ::testing::HasSubstr("request.FORGET 1\n"));
@@ -374,6 +372,18 @@ TEST_F(CostCounterTest, ARequestIsEndedAtItsEndNotItsBegin) {
       ::absl_testing::IsOkAndHolds(::testing::HasSubstr("ended.RELEASE 1\n")));
   EXPECT_THAT(ReadFileToString(CountersPath()),
               ::absl_testing::IsOkAndHolds(counter.Text()));
+}
+
+// The file says that work is left before the program has its reply: one that
+// waits for a RELEASE of each OPEN must not find the counts of before the OPEN.
+TEST_F(CostCounterTest, WorkIsLeftBeforeTheReply) {
+  CostCounter counter(dir_, "c");
+  ASSERT_THAT(counter.Publish(), IsOk());
+  FakeBookkeeping fs;
+  counter.CheckRequestBegin(ctx_, fs, {.op = Op::kOpen});
+  EXPECT_THAT(
+      ReadFileToString(CountersPath()),
+      ::absl_testing::IsOkAndHolds(::testing::HasSubstr("\nwork_left 1\n")));
 }
 
 // testutil's barrier waits for its 0, which says something only if the file
@@ -509,10 +519,8 @@ TEST_F(CostCounterTest, ADurablePointsCounterWritesNothingForARequest) {
   // Nothing is queued: the non-blocking read fails with EAGAIN.
   EXPECT_THAT(DirectoryEvents(inotify), Not(IsOk()));
   counter.CacheMadeDurable(ctx_);
-  EXPECT_THAT(
-      DirectoryEvents(inotify),
-      ::absl_testing::IsOkAndHolds(ElementsAre(
-          absl::StrCat(IN_CREATE, " c.tmp"), absl::StrCat(IN_MOVED_TO, " c"))));
+  EXPECT_THAT(DirectoryEvents(inotify),
+              ::absl_testing::IsOkAndHolds(ElementsAreArray(Writes(1))));
   EXPECT_THAT(ReadFileToString(CountersPath()),
               ::absl_testing::IsOkAndHolds(counter.Text()));
   EXPECT_THAT(counter.Text(), ::testing::HasSubstr("request.LOOKUP 1\n"));

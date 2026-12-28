@@ -84,7 +84,9 @@ void CostCounter::CheckRequestBegin(Context & /*ctx*/, const Bookkeeping &fs,
   op_in_request_ = std::string(OpName(request.op));
   ++counts_.requests[op_in_request_];
   in_request_ = &fs;
+  if (work_left_) return;
   work_left_ = true;
+  if (publishing_ == Publishing::kEveryRequest) Write();
 }
 
 void CostCounter::Replied(Context & /*ctx*/, int errnum) {
