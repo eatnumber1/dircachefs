@@ -381,14 +381,12 @@ is not a trend of one quantity: checks were also added and fixed in between.
 - A mechanical reformat commit uses the `style:` subject prefix and is listed
   in `.git-blame-ignore-revs`, so `git blame` is not buried by it (step 7.6a
   reformatted 87 files).
-- **Not enforced:** formatting of Bazel files (buildifier), shell (shfmt,
-  shellcheck), Python (the 80-column rule and the rest of Google's Python
-  guide) and Markdown. `docs/style.md` section 3 says the BUILD list layout is
-  "enforced by `//tools:format_test`"; that is not true today because the
-  test's file filter is C and C++ only (`tools/format.h`, `FilesToFormat()`).
-  Pinning buildifier, shfmt and shellcheck is step 7.6b (in milestone M2,
-  not started). No pre-commit hook exists (`.githooks`, row F4 of the guide's
-  appendix).
+- The same command and test hold the BUILD and .bzl files to the pinned
+  buildifier's format.
+- **Not enforced:** formatting of shell (shfmt, shellcheck), Python (the
+  80-column rule and the rest of Google's Python guide) and Markdown.
+  Pinning shfmt and shellcheck was dropped from step 7.6b (2026-12-28).
+  No pre-commit hook exists (`.githooks`, row F4 of the guide's appendix).
 - Include order within a file is whatever clang-format's Google style
   produces; "include what you use" is checked by `misc-include-cleaner`
   (71 backlog findings), not by `layering_check` (section 2).
@@ -834,19 +832,19 @@ spare-disk trial and the quota reset (`docs/plan/README.md`, Queue item 6).
 | clang-tidy backlog | 558 findings / 330 keys (210 in dcfs production code) | 25.23, 25.25 (function-shape sweep), 25.20 (candidates sweep), ordinary edits ("the backlog shrinks as code is touched for other reasons, not as a campaign") | 25.23 done; 25.25, 25.20 parked |
 | Report-only findings | 455 nullability, 23 dropped statuses, 18 uninitialized | 25.16 (nullability on every pointer). The 23 dropped-status sites (matcher added by 25.33) have no step of their own that was found | 25.16 parked |
 | `layering_check` off | nothing stops a target using a header of a transitive dep | 7.7 | parked (Queue item 6) |
-| Bazel, shell, Python, Markdown not formatted by a gate | 18,622 lines of shell under `test/`; 17,035 lines of Python (section 15) | 7.6b (pin buildifier, shfmt, shellcheck; in M2), 7.7 (parked) | not started |
+| Shell, Python, Markdown not formatted by a gate | 18,622 lines of shell under `test/`; 17,035 lines of Python (section 15) | 7.7 (parked); shfmt and shellcheck were dropped from 7.6b | not started |
 | Guest shell not yet converted to C++ | 124 scripts on the allowlist | 25.34 (rule and first port, merged), the shell ports (M2), 26.18 (e2e oracles in C++; parked) | ongoing |
 | Bare sleeps in guest scripts | 50 sleeps in 26 files | 6.5 scrub | allowlist shrinking |
 | Retry loops in the daemon | The three bounded `kAttempts` loops `dcfs/dir_cache_fs.cc` had (unlink, rename, readdir) are gone: a readdir populates once, and an unlink's or a rename's phase 1 refuses nothing. Left: two ERANGE loops of 4 attempts in `dcfs/backing.cc` (`ListXattrOPath` at :163, `GetXattrOPath` at :181); and `GetGroups` (`backing.cc:2073`), an unbounded `while (true)` whose comment ("be exact anyway") is style 1.10a's own example. The plan's 25.10 text counts six loops | 25.10 (retry loops out; the model gains a liveness property) | queued (Queue item 5) |
 | Duplicate mechanism: xattr writes | `ApplyXattrOpOn` in `dcfs/backing.cc` reopens regular files and directories for `fsetxattr` while every other type uses the `/proc/self/fd` path form, which already serves reads; this is the case that produced the "one way to do each thing" rule | 25.11 | parked (Queue item 6) |
-| `docs/style.md` rules that say "mechanically" for checks that do not exist | `const_local_value` matcher, the function-pointer matcher, the `char *` matcher (25.24), the `ABSL_FLAG`-outside-main repo_shape rule (25.20), the nullability warnings as errors (25.16), `layering_check`, buildifier in `format_test` | 25.39 (inventory every rule with its mechanism today). 25.39 comes after 25.38, which comes after 25.37 and the dependency-injection step (25.41, awaiting russ), so it is late in M2 | queued, raised in priority 2026-10-18 |
+| `docs/style.md` rules that say "mechanically" for checks that do not exist | `const_local_value` matcher, the function-pointer matcher, the `char *` matcher (25.24), the `ABSL_FLAG`-outside-main repo_shape rule (25.20), the nullability warnings as errors (25.16), `layering_check` | 25.39 (inventory every rule with its mechanism today). 25.39 comes after 25.38, which comes after 25.37 and the dependency-injection step (25.41, awaiting russ), so it is late in M2 | queued, raised in priority 2026-10-18 |
 | Rules enforced by review only | comments (1.9), names, one-abstraction (1.10), reachable cause (1.10a, but for the phrases that `shared_source_checks` refuses), fakes not mocks, kernel-citation form, time as `absl::Time`, in-band sentinels, `std::optional<std::string_view>` | 25.39: kernel citation checker, time-type ban, sentinel comparisons, TLA+ comment length, host-path grep; strong types 25.35, 25.36, 25.38 | queued, M2 |
 | No dead-code check | `syscalls::kill` and `syscalls::waitpid` had no production caller | 25.39 item: link shipped binaries with `-ffunction-sections --gc-sections --print-gc-sections` and fail on any discarded function of ours not in a reasoned allowlist | queued |
 | No diff-coverage gate | the floor is on the total | 25.39 item 5 | queued |
 | Mutation is advisory per push and covers four files | | 25.39 item 6; that a survivor fails a push was dropped (25.13) | queued |
 | No duplicate-code detection | duplicates found by review (three fork/exec copies and others) | 25.27 | listed in M2; its phase text says parked; reassigned to an agent 2026-10-17 |
 | Link-time `--wrap` fakes | works (49-site fault sweep) but is the only way to fake syscalls; fixed in the linker's naming | 25.41 | drafted, awaiting russ |
-| Stale text in the style guide and elsewhere | Appendix A of `docs/style.md` is dated at `e680508` (2026-10-07); its rows F1, F2 and F6 are false now (the format test, pinned clang-format and `.clang-tidy` exist); C3 is 9 lines, not 92; C13 is 642, not 292; D2 is about 207, not 21; N1's `cache` namespace is gone. Other items are in "Where `docs/style.md` and other documents run ahead of the tree" | none specific; 25.39 item 1 would reconcile; another branch is restructuring `docs/style.md` and `AGENTS.md` | open |
+| Stale text in the style guide and elsewhere | Appendix A of `docs/style.md` is dated at `e680508` (2026-10-07); its rows F1 and F6 are false now (the format test, pinned clang-format and `.clang-tidy` exist); C3 is 9 lines, not 92; D2 is about 207, not 21; N1's `cache` namespace is gone. Other items are in "Where `docs/style.md` and other documents run ahead of the tree" | none specific; 25.39 item 1 would reconcile; another branch is restructuring `docs/style.md` and `AGENTS.md` | open |
 | Young review ledger | the 183 rows of `review-findings.tsv` at 44f56f660 had 18 still `open` | accumulates | ongoing |
 | Plan bookkeeping is large | `log.md` is 4,235 lines; phase 25's file is 1,905 lines and carries stale text (for example, 25.39 item 4 says the findings ledger does not exist, and it does) | none | ongoing |
 | Style reviews depend on agents | reviewer quality is a variable; the ledger shows reviewers disagree with each other about tests | 25.39 reduces the surface | structural |
@@ -1006,8 +1004,7 @@ Statements in the present tense that are false today:
 - `docs/style.md:1093`: `FATAL` (`CHECK`) as a log level, beside 1.6b's
   no-crash rule.
 - `docs/style.md:1677`: shfmt "run by `//tools:format_test`"; the test covers
-  C and C++ only. The same applies to the BUILD-layout claim of section 3
-  (buildifier "enforced by `//tools:format_test`").
+  C, C++ and Bazel files only.
 - `docs/style.md:1074-1076`: `happy_path_nested` is described as report-only
   (a count, not a failure); it is enforced, with one backlog finding.
 - `docs/style.md:77-78`: names two report-only matchers
@@ -1019,8 +1016,8 @@ Statements in the present tense that are false today:
   15 has current ones).
 - `docs/style.md:1708-1713`: the thin-glue ruling for a new guest script,
   superseded by the `no_new_guest_shell` rule (repo_shape rule 4).
-- `docs/style.md`, Appendix A: rows F1, F2 and F6 are false; C3 (9 lines, not
-  92), C13 (642, not 292) and D2 (about 207, not 21) are stale; N1's `cache`
+- `docs/style.md`, Appendix A: rows F1 and F6 are false; C3 (9 lines, not
+  92) and D2 (about 207, not 21) are stale; N1's `cache`
   namespace is gone.
 - `test/qemu/README.md:1747` and `docs/plan/phases/25-style-convergence.md:1671`
   speak of `-Weverything` as if it were on.

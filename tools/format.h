@@ -18,6 +18,10 @@ namespace dcfs {
 inline constexpr std::string_view kFormatFixture =
     "tools/format_bad_fixture.cc";
 
+// Whether the file at `path` is one that buildifier formats: a BUILD file,
+// under any of its names, a MODULE.bazel or a .bzl file.
+bool IsBazelFile(std::string_view path);
+
 // Those of `paths` the formatters own: every C, C++ and Bazel file but the
 // known-bad fixtures and the unmodified copies of third-party files.
 // `carried_copies` is tools/carried_copies.txt; a modified copy is ours and is

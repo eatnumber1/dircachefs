@@ -478,8 +478,9 @@ real use teaches):
    Overtaken:
    15.10 (dcfs never unmounts), 11.3c (the fault scripts switch the disk's
    table themselves). Not done: 25.11 (row F176), 25.20 and
-   25.25 (row F4135), 7.6b (buildifier was started on 2026-12-28; shfmt and
-   shellcheck are dropped), and the row-durability rule of 11.7 (row F4132).
+   25.25 (row F4135), the pre-commit hook of 7.6b (buildifier is done;
+   shfmt and shellcheck are dropped), and the row-durability rule of 11.7
+   (row F4132).
    Dropped by russ on 2026-12-28: 12.15, 26.25, 26.27. Not settled: 26.14b
    (row F4137).
 
