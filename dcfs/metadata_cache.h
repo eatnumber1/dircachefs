@@ -16,6 +16,7 @@
 #include <utility>
 #include <vector>
 
+#include "absl/base/nullability.h"
 #include "absl/container/btree_map.h"
 #include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
@@ -296,7 +297,26 @@ using ListDirCallback = absl::FunctionRef<absl::StatusOr<bool>(
 // Valid only during the call.
 using ListDirAttrsCallback = absl::FunctionRef<absl::StatusOr<bool>(
     std::string_view name, InodeId child, int64_t next_cursor,
-    const CachedAttr *attr)>;
+    const CachedAttr *absl_nullable attr)>;
+
+// What a directory says of a name in it (getdents64).
+struct ListedAs {
+  uint64_t ino = 0;
+  mode_t type = 0;  // S_IFMT's bits; 0 if it does not say
+};
+
+// What a listing gives of each name.
+enum class ListingOf {
+  kNames,    // what its directory says of it: a READDIR
+  kObjects,  // the attributes of what it leads to, too: a READDIRPLUS
+};
+
+// As ListDirAttrsCallback, with `listed`: what the directory says of a listed
+// name, whose object nobody has looked at (`child` is 0); null for any other.
+using ListNamesCallback = absl::FunctionRef<absl::StatusOr<bool>(
+    std::string_view name, InodeId child, int64_t next_cursor,
+    const CachedAttr *absl_nullable attr,
+    const ListedAs *absl_nullable listed)>;
 
 // Calls `cb` for each present dentry of `dir` after `cursor` (0 starts
 // from the beginning), and each refused one (with its stub as `child`), in
@@ -325,6 +345,11 @@ absl::Status ListDir(Context &ctx, InodeId dir, int64_t cursor,
                      ListDirAttrsCallback cb,
                      int64_t batch_rows = kListDirBatch);
 
+// ListDir, and, for a listing of kNames, the listed names in their places.
+absl::Status ListEntries(Context &ctx, InodeId dir, int64_t cursor,
+                         ListingOf of, ListNamesCallback cb,
+                         int64_t batch_rows = kListDirBatch);
+
 // Whether `dir`'s listing is complete: every name without a row is absent
 // (children_complete; a missing directories row counts as incomplete).
 absl::StatusOr<bool> ChildrenComplete(Context &ctx, InodeId dir);
@@ -332,16 +357,19 @@ absl::StatusOr<bool> ChildrenComplete(Context &ctx, InodeId dir);
 // What a listing of `dir` from `cursor` on must know before it reads the cache.
 struct ListingState {
   bool complete = false;  // ChildrenComplete
-  // The ListDir cursor of its first unknown name after `cursor`, if any.
+  // The ListDir cursor of the first name after `cursor` that must be probed
+  // before the listing gives it or one behind it, if any: an unknown one, but
+  // for a listed one in a listing of kNames.
   std::optional<int64_t> first_unknown;
 };
-absl::StatusOr<ListingState> GetListingState(Context &ctx, InodeId dir,
-                                             int64_t cursor);
+absl::StatusOr<ListingState> GetListingState(
+    Context &ctx, InodeId dir, int64_t cursor,
+    ListingOf of = ListingOf::kObjects);
 
-// Whether every entry of `dir` is known, so that a listing (ListDir) can be
-// served from the cache: its listing is complete (ChildrenComplete) and no
-// row is unknown -- a listing must neither list nor silently omit a name
-// whose state is unknown.
+// Whether every name of `dir` is known, so that a listing of kNames can be
+// served from the cache: its listing is complete (ChildrenComplete), and no
+// row is unknown that is not a listed one -- a listing must neither list nor
+// silently omit a name that may be there or not.
 absl::StatusOr<bool> IsDirComplete(Context &ctx, InodeId dir);
 
 // NotFound if no target is cached for `id`.
@@ -500,6 +528,12 @@ absl::Status PruneDentriesNotIn(Context &ctx, InodeId dir,
 absl::Status MarkUnknown(Context &ctx, InodeId parent,
                          std::span<const std::string> names);
 
+// Records what a reading of `parent` found of `name`: a listed name, whatever
+// its row said. In the caller's transaction; the caller has seen that nothing
+// changed the name since. FailedPrecondition as EnsureDentry.
+absl::Status SetListed(Context &ctx, InodeId parent, std::string_view name,
+                       const ListedAs &listed);
+
 // Gives `name` in `parent` a row that says it is unknown, unless it has a
 // row. FailedPrecondition if `parent` has no inode row (the foreign key).
 absl::Status EnsureDentry(Context &ctx, InodeId parent, std::string_view name);
@@ -527,8 +561,8 @@ absl::Status MoveDentryToTheEnd(Context &ctx, InodeId parent,
 // NotFound if no row for `dir`.
 absl::Status ForgetNegativeDentries(Context &ctx, InodeId dir);
 
-// Forgets where every name of `dir` that is there leads: each becomes unknown
-// and keeps its row. NotFound if no row for `dir`.
+// Forgets every name of `dir` that is there, listed ones too: each becomes
+// unknown and keeps its row. NotFound if no row for `dir`.
 absl::Status ForgetPositiveDentries(Context &ctx, InodeId dir);
 
 // Marks `id`'s cached attributes as not current. NotFound if no row.
@@ -879,9 +913,9 @@ class Mutation {
       Context &ctx, std::span<const InodeId> ids,
       absl::FunctionRef<absl::Status()> body, DirtyNeeds needs,
       std::span<const InodeId> crossing);
-  explicit Mutation(Context *ctx) : ctx_(ctx) {}
+  explicit Mutation(Context *absl_nonnull ctx) : ctx_(ctx) {}
 
-  Context *ctx_;
+  Context *absl_nonnull ctx_;
   // Each (distinct) id with FillGuards::seq at this mutation's phase 1.
   std::vector<std::pair<InodeId, uint64_t>> ids_;
 };
@@ -999,7 +1033,7 @@ absl::StatusOr<Mutation> BeginLink(Context &ctx, InodeId src, InodeId newparent,
 struct SideEffectXattrs {
   std::span<const std::string_view> changed;
   std::span<const std::string_view> removed;
-  std::vector<std::string_view> *forgotten = nullptr;
+  std::vector<std::string_view> *absl_nullable forgotten = nullptr;
 };
 // A SETATTR that sets the access time of `id`: BeginAttrChange, with the
 // stamp dropped (DropAtimeStamp) in the same phase 1, once the attributes
@@ -1340,7 +1374,7 @@ SyncSnapshot BeginSync(Context &ctx);
 // sync point's log line).
 absl::Status ClearDirty(Context &ctx, const SyncSnapshot &synced,
                         std::span<const InodeId> keep,
-                        int64_t *cleared = nullptr);
+                        int64_t *absl_nullable cleared = nullptr);
 
 // Startup recovery after an unclean shutdown, in one transaction: for every
 // inode in the dirty set whose row is not carried (CarryDirty,
@@ -1431,11 +1465,12 @@ struct UnknownRow {
   int64_t cursor = 0;
   std::string name;
 };
-// The first `limit` unknown names of `dir` after `cursor`, in ListDir's order.
-absl::StatusOr<std::vector<UnknownRow>> ListUnknownRows(Context &ctx,
-                                                        InodeId dir,
-                                                        int64_t cursor,
-                                                        int64_t limit);
+// The first `limit` unknown names of `dir` after `cursor`, in ListDir's order:
+// those that a listing of `of` must probe (ListingState), so without the listed
+// ones for kNames.
+absl::StatusOr<std::vector<UnknownRow>> ListUnknownRows(
+    Context &ctx, InodeId dir, int64_t cursor, int64_t limit,
+    ListingOf of = ListingOf::kObjects);
 
 // How many rows the dirty table holds, of either kind: a scan of the table,
 // for a log line or recovery's count.

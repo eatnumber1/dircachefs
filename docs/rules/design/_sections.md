@@ -638,9 +638,9 @@ attributes with the names, if it asks for them (`READDIR` with attributes),
 which it does at a directory's start, and further on only while the entries of
 the last batch are looked up (`fs/nfs/dir.c:nfs_use_readdirplus`, Linux v6.12
 and v6.18). So it serves NFS that a listing probes the names of each part
-before it reads the next: of 5,000 files, 1 `LOOKUP` is left where reading all
-names first makes 4,687 (`kernel_facts_nfs_test`,
-`TheCallsOfAColdListingOfManyNames`). There
+before it reads the next, if the listing asks for attributes: of 5,000 files, 1
+`LOOKUP` is left where reading all names first makes 4,687
+(`kernel_facts_nfs_test`, `TheCallsOfAColdListingOfManyNames`). There
 (`BackingFilesystem::attributes_come_with_names`) a request reads one
 `getdents64` alone, though that left room for more. On a disk each turn between
 the directory and the inodes is a seek or two: with 100,000 files some 95 more
@@ -1433,11 +1433,16 @@ Unique on `(backing_ino, backing_gen)`.
 | `name` | The entry name (a blob; any bytes but `/` and NUL). |
 | `state` | `present`, `absent`, `unknown` or `refused`. |
 | `inode` | The child, if and only if `state` is `present`. |
+| `d_ino`, `d_type` | Of a *listed* name, an `unknown` one whose directory was read: the inode number and the type (`S_IFMT`'s bits; NULL if it gave none) that `getdents64` gave. NULL of any other. |
 
 - `present`: the name exists and is `inode`.
 - `absent`: the name is known not to exist (a negative entry).
 - `unknown`: nothing is known (for example, phase 1 of a mutation that is
-  about to change it, or the object it named was invalidated).
+  about to change it, or the object it named was invalidated). One with a
+  `d_ino` is *listed*: the name exists, as its directory was read, and nobody
+  has looked at the object. A plain `READDIR` gives it as it is; to everything
+  else it is unknown, so it is probed. Whatever makes a name unknown takes the
+  two columns away.
 - `refused`: the name exists but is a btrfs subvolume (or a snapshot's
   placeholder of one) that dcfs will not cache behind. Never reported absent;
   served as its stub directory (its `subvolumes` row; see
@@ -1455,9 +1460,10 @@ Two partial indexes serve the directory-wide questions a readdir request
 asks: `dentries_present (parent) WHERE state = 'present'` makes "the
 present names of this directory after rowid `cursor`, in rowid order" a
 range scan with no sort (an index's entries are ordered by rowid after its
-key columns), and `dentries_unknown (parent) WHERE state = 'unknown'`
-answers "does this directory have an unknown name" without looking at the
-other entries. Without them SQLite used the primary key's index for
+key columns), and `dentries_unknown (parent)`, of the unknown names with no
+`d_ino`, answers "does this directory have an unknown name" without looking at
+the other entries (`dentries_listed (parent)` has those with one, the listed
+names). Without them SQLite used the primary key's index for
 `parent = ?` and scanned and sorted every entry of the directory for each
 page of 64 names, which made listing a directory of n names O(n^2): a
 cached 10000-name listing took 0.7 s (optimized build; 2.4 s in the
@@ -1639,7 +1645,10 @@ bind mount was made over a directory would else take what changed below the
 mount for a change behind dcfs. If the directory's completeness was ever
 cleared, all its names become unknown as the reading begins
 (`ForgetPositiveDentries`): one of a part not yet read may be gone.
-Each other name is unknown. The part that finds the end prunes the names that no
+Each other name is listed: it has a row with the inode number and type that
+`getdents64` gave. (One that may be dcfs's own or the NFS client's is unknown,
+as only a probe tells whether a program may see it: `RowOf`, proved.) The
+part that finds the end prunes the names that no
 longer exist and marks the directory complete. From then on a lookup of a name
 that does not exist is answered from the cache (a complete listing makes a
 missing name absent: `CachedLookup` answers it negative, with no row).
@@ -1665,13 +1674,15 @@ generation").
 
 **Readdir** needs the listing recorded, not merely read, because its offsets
 are dentry rowids: `DirCacheFS::ListCached` has a part of an incomplete
-directory read if the parts before have no name left for it. The unknown names
-that its reply has room for it resolves (`ResolveNames`), at most 16
-(`kProbesOfOneRequest`) unless none of those is there any more: the probes
-first, then one transaction for all of them, since each writes some ten pages
-to the log. What can end a reply early (an interrupt, a name that cannot be
-recorded) ends it before that name, never with an empty reply, which would end
-the listing (`formal/listing.tla`). A name that it just found gone it leaves
+directory read if the parts before have no name left for it. A plain `READDIR`
+gives the listed names as they are, with no system call for any of them. To a
+`READDIRPLUS` they are unknown names like the others, since it gives attributes.
+The unknown names that a reply has room for it resolves (`ResolveNames`), at
+most 16 (`kProbesOfOneRequest`) unless none of those is there any more: the
+probes first, then one transaction for all of them, since each writes some ten
+pages to the log. What can end a reply early (an interrupt, a name that cannot
+be recorded) ends it before that name, never with an empty reply, which would
+end the listing (`formal/listing.tla`). A name that it just found gone it leaves
 out, recorded or not (the cache's disk may be full). It takes the reply's
 entries from the cache right after the look for unknown names that vouches for
 them, before any backing syscall ("." and "..", which may need `ParentOf` or an

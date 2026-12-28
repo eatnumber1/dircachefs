@@ -1,0 +1,4 @@
+DCFS-TRACE t 2 {"i":2,"c":"BeginAll","ev":"begin","origin":"existing","db":{"dent":[["a","listed"]],"complete":true,"epoch":0,"valid":true,"dirty":false,"clean":true,"durable":false,"inflight":0}}
+DCFS-TRACE t 2 {"i":3,"c":"ListChecked","ev":"list_check","p":"p1","req":{"k":"readdirplus","n":"","m":""},"complete":true}
+DCFS-TRACE t 2 {"i":4,"c":"GetattrBegin","ev":"rdp_attr_check","p":"p1","valid":true}
+DCFS-TRACE t 2 {"i":5,"c":"RequestEnd","ev":"reply","p":"p1","errno":0}

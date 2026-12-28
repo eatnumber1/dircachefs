@@ -5,20 +5,21 @@ EXTENDS dcfs_base
 (* Readdir and Readdirplus (DirCacheFS::ListCached, then "." and "..").   *)
 (***************************************************************************)
 
-\* ListCached: if the whole listing can be served (every name known), it is
-\* taken from the cache (ListDir: the present rows) at once, before any syscall,
-\* and that is the answer. Readdir then needs no syscall (ParentOf of the
+\* ListCached: if the whole listing can be served (every name known, for a
+\* Readdir as far as that it is there), it is taken from the cache (ListDir: the
+\* present and the listed rows) at once, before any syscall, and that is the
+\* answer. Readdir then needs no syscall (ParentOf of the
 \* root needs none); Readdirplus replies "." with EntryFor(D), which
 \* refreshes D's attributes (BeginFill, then syscalls) if they are unknown.
 \* Otherwise populate once (`attempts` 1) and check again; still not
 \* listable, EAGAIN. BugReaddirplusUnlocked: Readdirplus lists only after
 \* "."'s refresh, without checking again (finding readdirplus_unlocked).
 RDFromCode(p, r) ==
-    /\ IF DirListable(dbCur)
-       THEN LET list == ListRes(Listing(dbCur)) IN
-            IF r.kind = "readdir" \/ dbCur.attrValid
+    /\ IF DirListable(dbCur, r.kind)
+       THEN LET list == ListRes(Listing(dbCur, r.kind)) IN
+            IF r.kind # "readdirplus" \/ dbCur.attrValid
             THEN /\ Serve(list)
-                 /\ Reply(p, r, Rep("ok", IF r.kind = "readdir" THEN {list}
+                 /\ Reply(p, r, Rep("ok", IF r.kind # "readdirplus" THEN {list}
                                        ELSE {list, AttrRes(dbCur.attr)}))
             ELSE /\ IF BugReaddirplusUnlocked THEN NoServe ELSE Serve(list)
                  /\ Syscall(p, [r EXCEPT !.pc = "RDP_stat", !.snap = seq,
@@ -56,13 +57,14 @@ KnownPart(s) == PartRes(s)
 \* The reply of what is known.
 KnownReplyFrom(p, r) ==
     LET all == dbCur.complete
-               /\ \A x \in DNames \ JustGone(r) : dbCur.dent[x] # Unknown
-        part == IF all THEN ListRes(Listing(dbCur))
-                ELSE KnownPart(Listing(dbCur)) IN
-    /\ all \/ Listing(dbCur) # {}
+               /\ \A x \in DNames \ JustGone(r) :
+                    ~Unprobed(r.kind, dbCur.dent[x])
+        part == IF all THEN ListRes(Listing(dbCur, r.kind))
+                ELSE KnownPart(Listing(dbCur, r.kind)) IN
+    /\ all \/ Listing(dbCur, r.kind) # {}
     /\ Serve(part)
-    /\ IF r.kind = "readdir" \/ dbCur.attrValid
-       THEN Reply(p, r, Rep("ok", IF r.kind = "readdir" THEN {part}
+    /\ IF r.kind # "readdirplus" \/ dbCur.attrValid
+       THEN Reply(p, r, Rep("ok", IF r.kind # "readdirplus" THEN {part}
                                   ELSE {part, AttrRes(dbCur.attr)}))
        ELSE Syscall(p, [r EXCEPT !.pc = "RDP_stat", !.snap = seq,
                                  !.res = part, !.lk = None, !.cont = None])
@@ -71,10 +73,12 @@ RDPartFrom(p, r) ==
        \* No name read so far is after the reader's place: the next part.
        \/ /\ ~dbCur.complete
           /\ NoServe /\ Syscall(p, [r EXCEPT !.pc = "PD_read", !.attempts = 1])
-       \/ /\ r.res.k \in {"found", "neg", "gone"} /\ dbCur.dent[r.res.name] = Unknown
+       \/ /\ r.res.k \in {"found", "neg", "gone"}
+          /\ Unprobed(r.kind, dbCur.dent[r.res.name])
           /\ JustGone(r) = {}
           /\ NoServe /\ Reply(p, r, Rep("EAGAIN", {}))
-       \/ \E n \in {x \in DNames : dbCur.dent[x] = Unknown /\ x # r.res.name} :
+       \/ \E n \in {x \in DNames \ {r.res.name} :
+                      Unprobed(r.kind, dbCur.dent[x])} :
             /\ NoServe
             /\ Syscall(p, [r EXCEPT !.pc = "RN_probe", !.lk = n,
                                     !.cont = "RD"])
@@ -83,7 +87,7 @@ RDPartFrom(p, r) ==
 \* (Split so that limitations/atime_limits.tla can put a stamp of D's access
 \* time around it: RDFrom <- RDFromStampingAtime.)
 RDFrom(p, r) ==
-    IF ~DirListable(dbCur) /\ (dbCur.complete \/ Waits(r))
+    IF ~DirListable(dbCur, r.kind) /\ (dbCur.complete \/ Waits(r))
     THEN RDPartFrom(p, r) ELSE RDFromCode(p, r)
 
 RD(p) == At(p, "RD") /\ RDFrom(p, ps[p])
@@ -96,10 +100,12 @@ RDPFill(p) ==
     /\ IF CanFill(ps[p].snap)
        THEN Commit(DFillRow(ps[p]), FALSE)
        ELSE UnchangedDB
-    /\ IF BugReaddirplusUnlocked THEN Serve(ListRes(Listing(dbCur)))
+    /\ IF BugReaddirplusUnlocked
+       THEN Serve(ListRes(Listing(dbCur, "readdirplus")))
        ELSE NoServe
     /\ Reply(p, ps[p], Rep("ok", {IF BugReaddirplusUnlocked
-                           THEN ListRes(Listing(dbCur)) ELSE ps[p].res,
+                           THEN ListRes(Listing(dbCur, "readdirplus"))
+                           ELSE ps[p].res,
                            AttrRes(ps[p].rdVer)}))
     /\ UnchangedBacking /\ UnchangedGuards /\ UNCHANGED stamp
 

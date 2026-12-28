@@ -267,6 +267,17 @@ cc_test(
     ],
 )
 
+# A cache of the last schema without a CacheMark, for tests of an update.
+cc_library(
+    name = "schema_before_mark",
+    testonly = 1,
+    hdrs = ["schema_before_mark.h"],
+    visibility = [
+        "//dcfs:__pkg__",
+        "//test/qemu:__pkg__",
+    ],
+)
+
 # A listing of a directory whose objects a test then finds in the cache.
 cc_library(
     name = "list_and_probe",
@@ -417,6 +428,7 @@ cc_library(
         "@absl//absl/strings",
         "@bedrock//bedrock:backing_syscalls",
         "@bedrock//bedrock:escape",
+        "@bedrock//bedrock:span_of",
         "@bedrock//bedrock:sqlite",
         "@bedrock//bedrock:status",
         "@bedrock//bedrock:syscalls",

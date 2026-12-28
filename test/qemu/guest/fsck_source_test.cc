@@ -57,6 +57,7 @@ using ::testing::AllOf;
 using ::testing::HasSubstr;
 using ::testing::Lt;
 using ::testing::Not;
+using ::testing::SizeIs;
 
 // chosen: a target too long for an inode to hold on ext4 (60 bytes).
 constexpr size_t kLongTarget = 200;
@@ -437,6 +438,46 @@ TEST_F(FsckSourceTest, NamesThatDiffer) {
   EXPECT_THAT(with_slash.output,
               AllOf(HasSubstr(src_ + "/fifo: "), HasSubstr(src_ + "/added: "),
                     Not(HasSubstr("//"))));
+}
+
+// The first request of a program that lists a directory has the attributes of
+// some names with them, and the next only what the directory says of each: of a
+// name that the cache knows no more of, it is that which the check compares.
+// Which names a listing leaves so is proved
+// (ListingPartTest.ANameMetHasTheRowThatTheReadingShows). No proof of the rest,
+// and none tried: the kernel chooses the requests, and another program changes
+// the source.
+TEST_F(FsckSourceTest, NamesKnownFromAListingThatDiffer) {
+  ASSERT_THAT(Mkdir(src_ + "/d"), IsOk());
+  constexpr int kNames = 100;
+  for (int i = 0; i < kNames; ++i) {
+    ASSERT_THAT(WriteFile(absl::StrCat(src_, "/d/f", i), "f"), IsOk());
+  }
+  ASSERT_THAT(Mkdir(src_ + "/other"), IsOk());
+  ASSERT_THAT(Mount(), IsOk());
+  ASSERT_THAT(ListDirectory(mnt_ + "/d"), IsOkAndHolds(SizeIs(kNames)));
+  ASSERT_THAT(Unmount(), IsOk());
+  ASSERT_THAT(NumberIn("SELECT count(*) FROM dentries WHERE d_ino NOT NULL AND "
+                       "name IN (CAST('f96' AS BLOB), CAST('f97' AS BLOB), "
+                       "CAST('f98' AS BLOB))"),
+              IsOkAndHolds(3));
+  ExpectNoDifference();
+  // (ext4 gives the new object the number of the one that is gone.)
+  ASSERT_THAT(syscalls::unlink(src_ + "/d/f96"), IsOk());
+  ASSERT_THAT(syscalls::symlink("f1", src_ + "/d/f96"), IsOk());
+  ASSERT_THAT(syscalls::unlink(src_ + "/d/f97"), IsOk());
+  ASSERT_THAT(syscalls::unlink(src_ + "/d/f98"), IsOk());
+  ASSERT_THAT(syscalls::rename(src_ + "/other", src_ + "/d/f98"), IsOk());
+  ASSERT_OK_AND_ASSIGN(Checked checked, Check(src_));
+  EXPECT_EQ(checked.status, kLeftUncorrected) << checked.output;
+  EXPECT_THAT(checked.output,
+              AllOf(HasSubstr(src_ + "/d/f97: the cache has this name, and the "
+                                     "source does not"),
+                    HasSubstr(src_ + "/d/f96: the cache lists another object "
+                                     "there"),
+                    HasSubstr(src_ + "/d/f98: the cache lists another object "
+                                     "there")));
+  ExpectRepaired();
 }
 
 TEST_F(FsckSourceTest, AttributesThatDiffer) {

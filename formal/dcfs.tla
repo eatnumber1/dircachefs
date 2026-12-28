@@ -10,6 +10,7 @@ NameOK(d, b, n) ==
     LET r == ReadState(d, n) IN
     \/ r = Unknown
     \/ r = Absent /\ b.names[n] = NoObj
+    \/ r = Listed /\ b.names[n] # NoObj
     \/ r \in Objs /\ b.names[n] = r
 AttrOK(d, b) == d.attrValid => d.attr = b.ver
 \* E's attributes likewise (P6-S7).
@@ -431,7 +432,7 @@ RecoveryForgetsDirty ==
 Observed(d, b) ==
     [names |-> [n \in Names |->
                   LET r == ReadState(d, n) IN
-                  IF r = Unknown THEN b.names[n]
+                  IF r \in {Unknown, Listed} THEN b.names[n]
                   ELSE IF r = Absent THEN NoObj ELSE r],
      ver |-> IF d.attrValid THEN d.attr ELSE b.ver,
      ever |-> IF d.eattrValid THEN d.eattr ELSE b.ever,
@@ -578,7 +579,7 @@ QK(x) == IF x.k \in {"found", "neg"} THEN "entry"
 QueryKinds(k) ==
     CASE k \in {"lookup", "unlink", "rename"} -> {"entry"}
       [] k = "getattr" -> {"attr"}
-      [] k = "readdir" -> {"list"}
+      [] k \in Listings \ {"readdirplus"} -> {"list"}
       [] k = "readdirplus" -> {"list", "attr"}
       [] OTHER -> {}
 
@@ -951,7 +952,7 @@ RecoveryTerminates == (mode # "up") ~> (mode = "up")
 Run(kind) ==
     CASE kind = "rename" -> 4
       [] kind \in {"create", "linkcreate", "fcreate", "readdirplus", "unlink"} -> 3
-      [] kind \in {"attrchange", "erename", "fset", "readdir"} -> 2
+      [] kind \in {"attrchange", "erename", "fset", "readdir", "readdirmore"} -> 2
       [] OTHER -> 1
 
 \* The bound, counted in work: after its interrupt arrives, a request takes
@@ -964,7 +965,7 @@ Run(kind) ==
 InterruptBound ==
     \A p \in Procs :
         ps[p].nsys <= Run(ps[p].kind)
-                      + IF ~KernelDirLock /\ ps[p].kind \in {"readdir", "readdirplus"}
+                      + IF ~KernelDirLock /\ ps[p].kind \in Listings
                         THEN 2 * muts ELSE 0
 
 \* No request replies EINTR: a wait on a local disk ends for no signal (F3068).

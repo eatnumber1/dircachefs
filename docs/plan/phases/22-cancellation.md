@@ -650,9 +650,10 @@ counterexample is the second spin-up.
    probes only the unknown names that its reply has room for, at most 16. A
    population has no interruption point any more, and a listing one, before each
    probe but its first. This ends the wait that row F3120 is about.
-3. *A plain page probes nothing* (22.7b, item 4a). The dentry state `listed`:
-   the name is there, with the inode number and type that `getdents64` gave. A
-   `READDIR` gives it as it is, a lookup or a `READDIRPLUS` probes it, and a
-   mutation or an out-of-band change makes it unknown. A schema step.
+3. Done. *A plain page probes nothing* (22.7b, item 4a). A `listed` name is no
+   fifth state but an `unknown` row that has the inode number and type which
+   `getdents64` gave (schema 26), so that whatever makes a name unknown needs
+   nothing new. A `READDIR` gives it as it is, a lookup or a `READDIRPLUS`
+   probes it, and a mutation or an out-of-band change takes the two away.
 4. *Budgets and documents* (22.7e), with the measured longest wait of a `stat`
    elsewhere during the first `ls` of 20,000 files.

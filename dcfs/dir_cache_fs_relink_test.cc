@@ -219,6 +219,7 @@ TEST_F(DirCacheFSTest, ARolledBackRowOfAnUnrecordedRelinkKeepsItsRecord) {
 // finds no record to give a row and logs nothing.
 TEST_F(DirCacheFSTest, AReaddirAfterAnUnrecordedRelinkLetsTheRecordGo) {
   Start();
+  ASSERT_THAT(List(kRootInode, /*plus=*/false), IsOk());
   Created tmp = Tmpfile(kRootInode, O_RDWR);
   ASSERT_EQ(tmp.reply.error, 0);
   EXPECT_EQ(Release(tmp.id, tmp.fh).error, 0);
@@ -226,6 +227,7 @@ TEST_F(DirCacheFSTest, AReaddirAfterAnUnrecordedRelinkLetsTheRecordGo) {
   auto [link, linked] = LinkEntry(tmp.id, kRootInode, "t");
   ASSERT_EQ(link.error, 0);
   ASSERT_TRUE(fs_->bookkeeping().IsRemoved(tmp.id));
+  // (It probes the name, whose row a mutation made unknown.)
   EXPECT_THAT(List(kRootInode, /*plus=*/false), IsOkAndHolds(Contains("t")));
   EXPECT_FALSE(fs_->bookkeeping().IsRemoved(tmp.id));
   ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, tmp.id));
@@ -285,6 +287,7 @@ TEST_F(DirCacheFSTest, AReaddirplusAfterAnUnrecordedRelinkHandsOutTheRow) {
 TEST_F(DirCacheFSTest,
        AFailedSettleReadLeavesTheRecordAndTheForgetFindsTheRow) {
   Start();
+  ASSERT_THAT(List(kRootInode, /*plus=*/false), IsOk());
   Created tmp = Tmpfile(kRootInode, O_RDWR);
   ASSERT_EQ(tmp.reply.error, 0);
   EXPECT_EQ(Release(tmp.id, tmp.fh).error, 0);

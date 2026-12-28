@@ -627,6 +627,7 @@ absl::StatusOr<std::vector<std::pair<std::string, std::string>>> XattrsOf(
 struct ListedName {
   uint64_t ino = 0;
   std::string_view name;
+  mode_t type = 0;  // S_IFMT's bits; 0 if the listing does not say
 };
 
 // A directory open to be listed. OpenToList alone makes one, and what lists
@@ -672,12 +673,16 @@ absl::Status ListPart(const DirectoryNames &names,
   // A record that does not fit fails the listing: the names before it are
   // not all of them, and a listing recorded without the rest would make
   // them absent.
-  return ForEachDirent(SpanOf(reinterpret_cast<const char *>(part.data()),
-                              part.size() * sizeof(uint64_t)),
-                       [&](uint64_t ino, std::string_view name) {
-                         if (names.changed().contains(name)) return;
-                         listed.push_back({.ino = ino, .name = name});
-                       });
+  return ForEveryDirent(
+      SpanOf(reinterpret_cast<const char *>(part.data()),
+             part.size() * sizeof(uint64_t)),
+      [&](const Dirent &dirent) {
+        if (dirent.name == "." || dirent.name == "..") return;
+        if (names.changed().contains(dirent.name)) return;
+        listed.push_back({.ino = dirent.ino,
+                          .name = dirent.name,
+                          .type = ModeOfDirentType(dirent.type)});
+      });
 }
 
 // How many names the file `ino` has that no program is told of.
@@ -3086,19 +3091,23 @@ absl::StatusOr<bool> ReadPart(Context &ctx, DirectoryNames &names) {
   return part.may_have_more();
 }
 
-// Gives `name`, which a reading of `dir` just met, an unknown row, unless the
-// row that it has is right as far as the reading says: it leads to the object
-// of that inode number, or to a boundary's stub.
+// Records `name`, which a reading of `dir` just met (RowOf).
 absl::Status RecordListedName(Context &ctx, InodeId dir,
                               const ListedName &name) {
   ASSIGN_OR_RETURN(LookupResult found, CachedLookup(ctx, dir, name.name));
-  if (found.kind == LookupResult::Kind::kUnknown) {
-    return EnsureDentry(ctx, dir, name.name);
-  }
-  if (found.kind == LookupResult::Kind::kRefused) return absl::OkStatus();
+  NameMet met = {.ino = name.ino,
+                 .is_boundary = found.kind == LookupResult::Kind::kRefused,
+                 .may_be_hidden =
+                     ctx.hidden_files.has_value() && MayBeHiddenName(name.name),
+                 .may_be_the_clients = MayHaveNameOfClient(ctx, name.name)};
   if (found.kind == LookupResult::Kind::kFound) {
     ASSIGN_OR_RETURN(CachedAttr attr, GetAttr(ctx, found.id));
-    if (attr.backing_ino == name.ino) return absl::OkStatus();
+    met.leads_to = attr.backing_ino;
+  }
+  RowOfNameMet row = RowOf(met);
+  if (row == RowOfNameMet::kStays) return absl::OkStatus();
+  if (row == RowOfNameMet::kListed) {
+    return SetListed(ctx, dir, name.name, {.ino = name.ino, .type = name.type});
   }
   return MarkUnknown(ctx, dir,
                      std::vector<std::string>{std::string(name.name)});
@@ -3106,11 +3115,11 @@ absl::Status RecordListedName(Context &ctx, InodeId dir,
 
 // Records the names of the parts that `names`, `dir`'s, read since it was last
 // recorded, in the population's transaction: one that the cache knows keeps its
-// row, and each other gets an unknown one, for whoever needs it to probe. That
-// makes no name absent, so what it leaves is true after a crash, though the
-// reading goes on. New rows go in by inode number, and a listing probes them in
-// the order of the rows: so ext4, and nearly so xfs, has its inodes on the disk
-// (docs/design.md, "Readdir").
+// row, and each other gets a listed one, for whoever needs its object to probe.
+// That makes no name absent, so what it leaves is true after a crash, though
+// the reading goes on. New rows go in by inode number, and a listing probes
+// them in the order of the rows: so ext4, and nearly so xfs, has its inodes on
+// the disk (docs/design.md, "Readdir").
 absl::Status RecordParts(Context &ctx, InodeId dir, DirectoryNames &names) {
   std::vector<ListedName> listed;
   RETURN_IF_ERROR(
@@ -6626,7 +6635,7 @@ int64_t RereadNamesOf(Context &ctx, InodeId dir,
                       std::span<const std::string> names) {
   int64_t failed = 0;
   Scope scope(*ctx.events, ctx, &ProtocolEvents::RereadBegin,
-              &ProtocolEvents::RereadEnd, dir);
+              &ProtocolEvents::RereadEnd, dir, Op::kReaddir);
   absl::Status resolved = RereadEach(ctx, dir, names, failed);
   if (resolved.ok()) ctx.events->ListChecked(ctx, dir, true);
   int64_t directory_failed =
@@ -6673,7 +6682,7 @@ int64_t RereadListing(Context &ctx, InodeId dir) {
   absl::StatusOr<bool> every_name = false;
   while (every_name.ok() && !*every_name) {
     Scope scope(*ctx.events, ctx, &ProtocolEvents::RereadBegin,
-                &ProtocolEvents::RereadEnd, dir);
+                &ProtocolEvents::RereadEnd, dir, Op::kReaddirplus);
     every_name = scope.Finish(RereadPart(ctx, dir, cursor, failed));
   }
   return failed + RereadFailed(dir, "listing", every_name.status());
@@ -6736,9 +6745,9 @@ int64_t RereadUnlisted(Context &ctx, InodeId dir) {
 // first: their probes fill most rows, and only what is still unknown is then
 // read by handle. Invariants: after RecoveryDone and before any request, so
 // to the model the names of a directory are a readdir that resolves them
-// (RereadNamesOf), each part of a listing one too (RereadListing) and a refresh
-// a getattr (GetattrWhole); rows kept for a dead connection stay unknown; best
-// effort: a failed part stays unknown, no retry.
+// (RereadNamesOf), each part of a listing one that probes the listed names too
+// (RereadListing) and a refresh a getattr (GetattrWhole); rows kept for a dead
+// connection stay unknown; best effort: a failed part stays unknown, no retry.
 void RereadRecovered(Context &ctx, const RowsToRecover &rows,
                      std::span<const InodeId> alive) {
   int64_t failed = RereadNames(ctx, rows);

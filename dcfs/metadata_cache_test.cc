@@ -842,13 +842,15 @@ TEST_F(MetadataCacheTest, AReaderMissesNoNameAfterNegativeOnesAreForgotten) {
 // An NFS client's reader goes on from its offset after a crash of dcfs, whose
 // next start believes nothing of a directory that was being changed. The
 // relisting finds the names in another order
-// (formal/known_bugs/listing_recover_deletes).
+// (formal/known_bugs/listing_recover_deletes). A listed name may be gone, too
+// (formal/known_bugs/recovery_keeps_listed).
 TEST_F(MetadataCacheTest, AReaderGetsEachNameOnceOverARecovery) {
   ASSERT_OK_AND_ASSIGN(InodeId dir, MakeDir(kRootInode, "dir", 20));
   ASSERT_OK_AND_ASSIGN(UpsertResult file, Make(30));
   for (std::string_view name : {"a", "b", "c"}) {
     ASSERT_THAT(LinkDentry(ctx_, dir, name, file.id), IsOk());
   }
+  ASSERT_THAT(SetListed(ctx_, dir, "listed", {.ino = 31}), IsOk());
   ASSERT_THAT(MarkDirComplete(ctx_, dir, true), IsOk());
   std::vector<int64_t> cursors = ListCursors(ctx_, dir);
   ASSERT_THAT(cursors, ::testing::SizeIs(3));
@@ -857,6 +859,8 @@ TEST_F(MetadataCacheTest, AReaderGetsEachNameOnceOverARecovery) {
 
   ASSERT_THAT(RecoverDirty(ctx_), IsOkAndHolds(1));
   EXPECT_THAT(IsDirComplete(ctx_, dir), IsOkAndHolds(false));
+  EXPECT_THAT(CountRows(db_, "dentries WHERE d_ino IS NOT NULL"),
+              IsOkAndHolds(0));
   for (std::string_view name : {"c", "a", "b"}) {
     EXPECT_THAT(CachedLookup(ctx_, dir, name),
                 IsOkAndHolds(IsLookup(LookupResult::Kind::kUnknown)));
@@ -983,6 +987,17 @@ TEST_F(MetadataCacheTest, ListDirSpansBatchesAndAllowsWritesInCallback) {
           }),
       IsOk());
   EXPECT_EQ(count, kEntries);
+}
+
+// A listing that the cache cannot read is an error, and not one of no names. No
+// proof, and none tried: it is SQLite that fails.
+TEST_F(MetadataCacheTest, AListingThatCannotBeReadIsAnError) {
+  ASSERT_THAT(db_.Exec("DROP TABLE subvolumes"), IsOk());
+  EXPECT_THAT(ListDir(ctx_, kRootInode, 0,
+                      [](std::string_view, InodeId,
+                         int64_t) -> absl::StatusOr<bool> { return true; })
+                  .ToString(),
+              HasSubstr("subvolumes"));
 }
 
 // Phase 6.2: a readdir reply is built from ListDir pages, so one page's cost

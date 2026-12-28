@@ -36,6 +36,7 @@
 #include "dcfs/device_id.h"
 #include "dcfs/file_handle.h"
 #include "dcfs/held_mounts.h"
+#include "dcfs/testonly/schema_before_mark.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "sqlite3.h"
@@ -455,18 +456,14 @@ TEST_F(MigrateMarkTest, AColdCacheInPlaceOfOneThatLostItsMarkGetsNone) {
 // A cache of the last version without the mark keeps that version until the
 // mark is there (formal/known_bugs/full_cache_version_first): the other way
 // round, a crash between the two would leave a cache that seems to have lost
-// it. (The schemas of the two are the same.)
+// it.
 TEST_F(MigrateMarkTest, TheMarkIsMadeBeforeTheVersionSaysThatThereIsOne) {
   constexpr int kLastWithout = kFirstWithMark - 1;
   constexpr mode_t kDirectoryMode = 0700;
   ASSERT_THAT(Migrate(db_, TestRoot()), IsOk());
-  // Without what the later steps add.
   ASSERT_THAT(db_.ExecScript(absl::StrCat(
-                  "DROP TABLE noted_directories; DROP TABLE taken_name; "
-                  "DROP TABLE late_objects; DROP TABLE hidden_name_key; "
-                  "ALTER TABLE cache_state DROP COLUMN missed_boot_id; "
-                  "UPDATE cache_state SET schema_version = ",
-                  kLastWithout)),
+                  kToTheSchemaBeforeTheMark,
+                  "UPDATE cache_state SET schema_version = ", kLastWithout)),
               IsOk());
   // A directory in the mark's place: it cannot be made.
   std::string in_its_place = absl::StrCat(dir_, "/db", CacheMark::kSuffix);
@@ -542,14 +539,14 @@ TEST_F(MigrateTest, AnOlderCacheStartsFresh) {
                        "(id, backing_ino, backing_gen, fuse_gen) "
                        "VALUES (7, 70, 0, 12345)"),
               IsOk());
-  ASSERT_THAT(
-      db_.ExecScript("INSERT INTO dentries VALUES (1, x'64', 'present', 7); "
-                     "INSERT INTO directories (inode) VALUES (7); "
-                     "INSERT INTO xattrs (inode, name, state, value) "
-                     "VALUES (7, x'6b', 'absent', NULL); "
-                     "INSERT INTO dirty (inode, seq) VALUES (7, 1); "
-                     "UPDATE cache_state SET clean_shutdown = 0;"),
-      IsOk());
+  ASSERT_THAT(db_.ExecScript("INSERT INTO dentries (parent, name, state, "
+                             "inode) VALUES (1, x'64', 'present', 7); "
+                             "INSERT INTO directories (inode) VALUES (7); "
+                             "INSERT INTO xattrs (inode, name, state, value) "
+                             "VALUES (7, x'6b', 'absent', NULL); "
+                             "INSERT INTO dirty (inode, seq) VALUES (7, 1); "
+                             "UPDATE cache_state SET clean_shutdown = 0;"),
+              IsOk());
   ASSERT_THAT(db_.Exec(absl::StrCat("UPDATE cache_state SET schema_version = ",
                                     kTooOld)),
               IsOk());
@@ -640,7 +637,8 @@ TEST_F(MigrateTest, DeletingAnInodeTakesWhatHangsFromItAndLeavesItsName) {
       db_.ExecScript(
           "INSERT INTO inodes (id, backing_ino, backing_gen, fuse_gen) "
           "VALUES (2, 99, 0, 1); "
-          "INSERT INTO dentries VALUES (1, x'63', 'present', 2), "
+          "INSERT INTO dentries (parent, name, state, inode) VALUES (1, x'63', "
+          "'present', 2), "
           "(2, x'6e', 'absent', NULL), (2, x'73', 'refused', NULL); "
           "INSERT INTO directories (inode) VALUES (2); "
           "INSERT INTO xattrs (inode, name, state, value) "

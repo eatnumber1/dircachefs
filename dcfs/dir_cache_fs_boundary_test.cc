@@ -443,7 +443,7 @@ TEST_F(DirCacheFSTest, AStubWhoseNameNoLongerHoldsItIsStale) {
   for (std::string_view name : {"gone", "other", "file"}) {
     FakeSubvolume(name);
   }
-  ASSERT_THAT(List(kRootInode, false), IsOk());
+  ASSERT_THAT(ListAndProbe(ctx_, kRootInode), IsOk());
   int base = OpenFdCount();
   AllLogCapture log;
 
@@ -455,7 +455,7 @@ TEST_F(DirCacheFSTest, AStubWhoseNameNoLongerHoldsItIsStale) {
   EXPECT_EQ(absent.error, 0);
   EXPECT_EQ(absent_entry.nodeid, 0u) << "a negative entry";
 
-  ASSERT_THAT(List(kRootInode, false), IsOk());
+  ASSERT_THAT(ListAndProbe(ctx_, kRootInode), IsOk());
   ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("other"), AT_REMOVEDIR),
               IsOk());
   ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("other"), 0755), IsOk());
@@ -467,7 +467,7 @@ TEST_F(DirCacheFSTest, AStubWhoseNameNoLongerHoldsItIsStale) {
   EXPECT_EQ(now_entry.generation, other.generation);
   Forget(static_cast<InodeId>(now_entry.nodeid), 1);
 
-  ASSERT_THAT(List(kRootInode, false), IsOk());
+  ASSERT_THAT(ListAndProbe(ctx_, kRootInode), IsOk());
   ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("file"), AT_REMOVEDIR),
               IsOk());
   WriteFile(Path("file"));
@@ -494,7 +494,7 @@ TEST_F(DirCacheFSTest, AReaddirplusMeetingAMovedStubListsItPlainly) {
   WriteFile(Path("z"));
   Start();
   SubvolumeIdentity mp = FakeSubvolume("mp");
-  ASSERT_THAT(List(kRootInode, false), IsOk());
+  ASSERT_THAT(ListAndProbe(ctx_, kRootInode), IsOk());
   ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("mp"), AT_REMOVEDIR), IsOk());
   WriteFile(Path("mp"));  // behind dcfs's back
 
@@ -1137,9 +1137,9 @@ TEST_F(DirCacheFSTest, BackingInodeNumbersInTheStubRangeAreRefused) {
       1)
       << "the ERROR names the number after its label\n"
       << capture.Dump();
-  // Listing d probes every name, so the whole listing is refused (and
+  // A READDIRPLUS of d probes every name, so the whole listing is refused (and
   // recorded as nothing: neither name is cached absent).
-  EXPECT_EQ(ErrnoOf(List(d, false).status()), ENOTSUP);
+  EXPECT_EQ(ErrnoOf(List(d, true).status()), ENOTSUP);
   EXPECT_EQ(Cached(d, "big").first, LookupResult::Kind::kUnknown);
   EXPECT_EQ(Cached(d, "small").first, LookupResult::Kind::kUnknown);
   // A lookup probes its own name alone.

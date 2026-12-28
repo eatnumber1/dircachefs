@@ -523,6 +523,46 @@ call_proof(
     deps = LISTING_PART_DEPS,
 )
 
+# What it makes of the row of a name that it read.
+call_proof(
+    name = "listing_row",
+    src = "listing_part.cc",
+    plants = [
+        (
+            "a_hidden_name_listed",
+            "'!listed || !name.may_be_hidden'",
+            "if (name.may_be_hidden || name.may_be_the_clients)",
+            "if (name.may_be_the_clients)",
+        ),
+        (
+            "a_name_of_the_clients_listed",
+            "'!listed || !name.may_be_the_clients'",
+            "if (name.may_be_hidden || name.may_be_the_clients)",
+            "if (name.may_be_hidden)",
+        ),
+        (
+            "another_objects_row_stays",
+            "'stays == is_right'",
+            "name.leads_to == name.ino",
+            "name.leads_to.has_value()",
+        ),
+        (
+            "each_name_probed",
+            "'!unknown || name.may_be_hidden || name.may_be_the_clients'",
+            "return RowOfNameMet::kListed;",
+            "return RowOfNameMet::kUnknown;",
+        ),
+    ],
+    sometimes = [
+        "stays && !name.is_boundary",
+        "listed && name.leads_to.has_value()",
+        "unknown",
+    ],
+    source = "//dcfs:listing_part_test.cc",
+    test = "ListingPartTest.ANameMetHasTheRowThatTheReadingShows",
+    deps = LISTING_PART_DEPS,
+)
+
 # The answer to INIT: the PROVED_TEST of dcfs/fuse_init_policy_test.cc, over no
 # stand-in.
 REPLY_INIT_TEST = "FuseInitPolicyTest.EveryKernelReadsTheAnswerAsDcfsMeantIt"
@@ -23369,7 +23409,7 @@ PROBE_STUBS = [
     "_ZN7bedrock15BackingFstatvfsERKNS_14FileDescriptorE",
     "_ZN4dcfs15EnsureDirectoryERNS_7ContextEl",
     "_ZN4dcfs15InvalidateInodeERNS_7ContextEl",
-    "_ZN4dcfs15ListUnknownRowsERNS_7ContextElll",
+    "_ZN4dcfs15ListUnknownRowsERNS_7ContextElllNS_9ListingOfE",
     "_ZN4dcfs16ChildrenCompleteERNS_7ContextEl",
     "_ZN4dcfs16LookupOrPopulateERNS_7ContextElNSt3__117basic_string_viewIcN" +
     "S2_11char_traitsIcEEEE",

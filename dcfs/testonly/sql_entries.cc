@@ -100,9 +100,16 @@ bool Is(const SqlCell &cell, std::string_view text) {
   return s != nullptr && *s == text;
 }
 
+// Whether a listing of `of` must probe the name first: an unknown one, but for
+// a listed one where only the names are given.
+bool MustBeProbed(const SqlRow &name, ListingOf of) {
+  return Is(name["state"], "unknown") &&
+         (of == ListingOf::kObjects || name["d_ino"] == SqlCell());
+}
+
 // IsDirComplete: no row, or a flag of 0, is "not complete"; a flag of 1 is
-// complete unless a name of the directory is unknown; any other flag is
-// damaged, which the function refuses.
+// complete unless a name of the directory is unknown and not listed; any other
+// flag is damaged, which the function refuses.
 SqlOutcome WhetherDirComplete(const SqlDb &db, std::span<const SqlCell> args) {
   SqlOutcome out{.after = db};
   int64_t flag = 0;
@@ -113,7 +120,7 @@ SqlOutcome WhetherDirComplete(const SqlDb &db, std::span<const SqlCell> args) {
   }
   bool unknown = SqlCount(out.after, "dentries", [&](const SqlRow &row) {
                    return row.Int("parent") == Number(args[0]) &&
-                          Is(row["state"], "unknown");
+                          MustBeProbed(row, ListingOf::kNames);
                  }) > 0;
   out.code = flag == 0 || flag == 1 ? absl::StatusCode::kOk
                                     : absl::StatusCode::kInvalidArgument;
@@ -121,20 +128,22 @@ SqlOutcome WhetherDirComplete(const SqlDb &db, std::span<const SqlCell> args) {
   return out;
 }
 
-// ListUnknownRows: the unknown names of a directory after a cursor, in the
-// order of their rows, as many as asked for.
-SqlOutcome UnknownRowsAfter(const SqlDb &db, std::span<const SqlCell> args) {
-  SqlOutcome out{.after = db};
-  int64_t rowid = 0;  // The rows are in the order they were made.
-  for (const SqlRow &row : SqlRowsOf(out.after, "dentries")) {
-    ++rowid;
-    if (std::ssize(out.rows) == Number(args[2])) break;
-    if (Is(row["state"], "unknown") && row.Int("parent") == Number(args[0]) &&
-        rowid > Number(args[1])) {
-      out.rows.push_back({rowid, row["name"]});
+// ListUnknownRows: the names of a directory after a cursor that a listing of
+// `of` must probe, in the order of their rows, as many as asked for.
+SqlSpec UnknownRowsAfter(ListingOf of) {
+  return [of](const SqlDb &db, std::span<const SqlCell> args) {
+    SqlOutcome out{.after = db};
+    int64_t rowid = 0;  // The rows are in the order they were made.
+    for (const SqlRow &row : SqlRowsOf(out.after, "dentries")) {
+      ++rowid;
+      if (std::ssize(out.rows) == Number(args[2])) break;
+      if (MustBeProbed(row, of) && row.Int("parent") == Number(args[0]) &&
+          rowid > Number(args[1])) {
+        out.rows.push_back({rowid, row["name"]});
+      }
     }
-  }
-  return out;
+    return out;
+  };
 }
 
 // NextWithUnknownNames: the first directory after an id that has an unknown
@@ -154,12 +163,14 @@ SqlOutcome NextWithUnknown(const SqlDb &db, std::span<const SqlCell> args) {
 }
 
 // GetListingState: the directory's flag (no row: 0; a damaged one is refused),
-// and, if it has a row, the first unknown name after the cursor.
-SqlOutcome TheListingState(const SqlDb &db, std::span<const SqlCell> args) {
+// and, if it has a row, the first name after the cursor that a listing of `of`
+// must probe.
+SqlOutcome TheListingState(const SqlDb &db, std::span<const SqlCell> args,
+                           ListingOf of) {
   SqlOutcome out{.after = db};
   SqlCells state = {int64_t{0}, SqlCell{}};
-  SqlOutcome unknown =
-      UnknownRowsAfter(db, std::vector<SqlCell>{args[0], args[1], int64_t{1}});
+  SqlOutcome unknown = UnknownRowsAfter(of)(
+      db, std::vector<SqlCell>{args[0], args[1], int64_t{1}});
   for (const SqlRow &row : SqlRowsOf(out.after, "directories")) {
     if (row.Int("inode") != Number(args[0])) continue;
     int64_t flag = row.Int("children_complete");
@@ -941,6 +952,8 @@ void ForgetNames(SqlDb &db, const absl::btree_set<int64_t> &mutated) {
         (inode.has_value() && mutated.contains(*inode))) {
       row["state"] = std::string("unknown");
       row["inode"] = std::monostate{};
+      row["d_ino"] = std::monostate{};
+      row["d_type"] = std::monostate{};
     }
   }
 }
@@ -1423,6 +1436,109 @@ SqlOutcome SomeRowOfTheNumber(const SqlDb &db, std::span<const SqlCell> args) {
   return out;
 }
 
+// The mutants listed in `mutants` are equivalent for the one reason.
+std::vector<SqlEquivalent> Listed(
+    std::initializer_list<std::string_view> mutants, std::string_view reason) {
+  std::vector<SqlEquivalent> listed;
+  listed.reserve(mutants.size());
+  for (std::string_view mutant : mutants) {
+    listed.push_back({.mutant = mutant, .reason = reason});
+  }
+  return listed;
+}
+
+std::vector<SqlEquivalent> Joined(
+    std::initializer_list<std::vector<SqlEquivalent>> parts) {
+  std::vector<SqlEquivalent> all;
+  for (const std::vector<SqlEquivalent> &part : parts) {
+    all.insert(all.end(), part.begin(), part.end());
+  }
+  return all;
+}
+
+constexpr std::string_view kInRowOrder =
+    "the partial index on these names lists a directory's in the order they "
+    "were made";
+
+// GetListingState, for a listing of `of`.
+SqlEntry ListingStateEntry(ListingOf of) {
+  bool names = of == ListingOf::kNames;
+  return SqlEntry{
+      .name = names ? "GetListingState (names)" : "GetListingState",
+      .tables = {"directories", "dentries"},
+      .statements = {names ? kSqlGetListingState : kSqlGetObjectListingState},
+      .arguments = "ib",
+      .function = [of](Context &ctx, std::span<const SqlCell> args)
+          -> absl::StatusOr<std::vector<SqlCells>> {
+        ASSIGN_OR_RETURN(
+            ListingState state,
+            GetListingState(ctx, Number(args[0]), Number(args[1]), of));
+        return std::vector<SqlCells>{
+            {int64_t{state.complete}, state.first_unknown.has_value()
+                                          ? SqlCell{*state.first_unknown}
+                                          : SqlCell{}}};
+      },
+      .spec =
+          [of](const SqlDb &db, std::span<const SqlCell> args) {
+            return TheListingState(db, args, of);
+          },
+      .vary = {"dentries.inode", "dentries.d_ino"},
+      .equivalent =
+          Joined({Listed({"SELECT children_complete, (SELECT rowid : "
+                          "drop ORDER BY term rowid"},
+                         kInRowOrder),
+                  names ? std::vector<SqlEquivalent>{}
+                        : Listed({"SELECT children_complete, (SELECT rowid : "
+                                  "drop ORDER BY term rowid #2"},
+                                 kInRowOrder),
+                  names ? std::vector<SqlEquivalent>{}
+                        : Listed({"SELECT children_complete, (SELECT rowid : "
+                                  "drop conjunct after AND (d_ino ...)"},
+                                 "the first listed name counts, too")})};
+}
+
+// ListUnknownRows, for a listing of `of`.
+SqlEntry UnknownRowsEntry(ListingOf of) {
+  bool names = of == ListingOf::kNames;
+  return SqlEntry{
+      .name = names ? "ListUnknownRows (names)" : "ListUnknownRows",
+      .tables = {"dentries"},
+      .statements = names ? std::vector<std::string_view>{kSqlUnknownRows}
+                          : std::vector<std::string_view>{kSqlUnknownRows,
+                                                          kSqlListedRows},
+      .arguments = "ibb",
+      .function = [of](Context &ctx, std::span<const SqlCell> args)
+          -> absl::StatusOr<std::vector<SqlCells>> {
+        ASSIGN_OR_RETURN(std::vector<UnknownRow> unknown,
+                         ListUnknownRows(ctx, Number(args[0]), Number(args[1]),
+                                         Number(args[2]), of));
+        std::vector<SqlCells> rows;
+        rows.reserve(unknown.size());
+        for (UnknownRow &row : unknown) {
+          rows.push_back({row.cursor, std::move(row.name)});
+        }
+        return rows;
+      },
+      .spec = UnknownRowsAfter(of),
+      // (Of a present name, which has one: dentries' CHECK.)
+      .vary = {"dentries.inode", "dentries.d_ino"},
+      .equivalent = Joined(
+          {Listed({"SELECT rowid, name FROM dentries WHERE p: "
+                   "drop ORDER BY term rowid"},
+                  kInRowOrder),
+           names ? std::vector<SqlEquivalent>{}
+                 : Joined({Listed({"SELECT rowid, name, d_ino, d_type FROM "
+                                   "d: drop ORDER BY term rowid"},
+                                  kInRowOrder),
+                           Listed({"SELECT rowid, name, d_ino, d_type FROM "
+                                   "d: selects inode for d_ino",
+                                   "SELECT rowid, name, d_ino, d_type FROM "
+                                   "d: selects d_type for d_ino",
+                                   "SELECT rowid, name, d_ino, d_type FROM "
+                                   "d: selects d_ino for d_type"},
+                                  "only ListEntries gives these two")})})};
+}
+
 std::vector<SqlEntry> MakeEntries() {
   std::vector<SqlEntry> entries;
   entries.push_back(SqlEntry{
@@ -1448,28 +1564,9 @@ std::vector<SqlEntry> MakeEntries() {
                      "reverse ORDER BY term rowid",
            .reason = "only whether there is an unknown name counts here, not "
                      "which"}}});
-  entries.push_back(SqlEntry{
-      .name = "GetListingState",
-      .tables = {"directories", "dentries"},
-      .statements = {kSqlGetListingState},
-      .arguments = "ib",
-      .function = [](Context &ctx, std::span<const SqlCell> args)
-          -> absl::StatusOr<std::vector<SqlCells>> {
-        ASSIGN_OR_RETURN(
-            ListingState state,
-            GetListingState(ctx, Number(args[0]), Number(args[1])));
-        return std::vector<SqlCells>{
-            {int64_t{state.complete}, state.first_unknown.has_value()
-                                          ? SqlCell{*state.first_unknown}
-                                          : SqlCell{}}};
-      },
-      .spec = TheListingState,
-      .vary = {"dentries.inode"},
-      .equivalent = {
-          {.mutant = "SELECT children_complete, (SELECT rowid : "
-                     "drop ORDER BY term rowid",
-           .reason = "the partial index on unknown names lists a directory's "
-                     "names in the order they were made"}}});
+  for (ListingOf of : {ListingOf::kNames, ListingOf::kObjects}) {
+    entries.push_back(ListingStateEntry(of));
+  }
   entries.push_back(SqlEntry{
       .name = "NextWithUnknownNames",
       .tables = {"dentries"},
@@ -1485,39 +1582,12 @@ std::vector<SqlEntry> MakeEntries() {
       .spec = NextWithUnknown,
       // (Of a present name, which has one: dentries' CHECK.)
       .vary = {"dentries.inode"},
-      .equivalent = {
-          {.mutant = "SELECT parent FROM dentries WHERE state : "
-                     "drop ORDER BY term parent",
-           .reason = "the partial index on unknown names is by directory"},
-          {.mutant = "SELECT parent FROM dentries WHERE state : "
-                     "parent -> inode #3",
-           .reason = "an unknown name has no inode, so the names stay as the "
-                     "partial index has them, by directory"}}});
-  entries.push_back(SqlEntry{
-      .name = "ListUnknownRows",
-      .tables = {"dentries"},
-      .statements = {kSqlUnknownRows},
-      .arguments = "ibb",
-      .function = [](Context &ctx, std::span<const SqlCell> args)
-          -> absl::StatusOr<std::vector<SqlCells>> {
-        ASSIGN_OR_RETURN(std::vector<UnknownRow> unknown,
-                         ListUnknownRows(ctx, Number(args[0]), Number(args[1]),
-                                         Number(args[2])));
-        std::vector<SqlCells> rows;
-        rows.reserve(unknown.size());
-        for (UnknownRow &row : unknown) {
-          rows.push_back({row.cursor, std::move(row.name)});
-        }
-        return rows;
-      },
-      .spec = UnknownRowsAfter,
-      // (Of a present name, which has one: dentries' CHECK.)
-      .vary = {"dentries.inode"},
-      .equivalent = {{.mutant = "SELECT rowid, name FROM dentries WHERE p: "
-                                "drop ORDER BY term rowid",
-                      .reason = "the partial index on unknown names lists a "
-                                "directory's names in the order they were "
-                                "made"}}});
+      .equivalent = {{.mutant = "SELECT parent FROM dentries WHERE state : "
+                                "drop conjunct after AND (d_ino ...)",
+                      .reason = "the other half has the listed names, too"}}});
+  for (ListingOf of : {ListingOf::kNames, ListingOf::kObjects}) {
+    entries.push_back(UnknownRowsEntry(of));
+  }
   entries.push_back(SqlEntry{
       .name = "DeleteInode",
       .tables = {"inodes", "dentries", "subvolumes", "directories", "symlinks",
@@ -2768,11 +2838,14 @@ SqlOutcome ParentOfDirectory(const SqlDb &db, std::span<const SqlCell> args) {
 }
 
 // What a write of a name's state does, as the schema has it: the name's row is
-// the state (and the inode, if present), made or replaced in place; a name that
+// the state (and the inode, if present; and what its directory says of it, if
+// that is given), made or replaced in place; a name that
 // was refused or unknown and is now present or absent loses its stub, which
 // the counter counts.
 void PutName(SqlDb &db, const SqlCell &parent, const SqlCell &name,
-             std::string_view state, const SqlCell &inode) {
+             std::string_view state, const SqlCell &inode,
+             const SqlCell &d_ino = SqlCell{},
+             const SqlCell &d_type = SqlCell{}) {
   bool found = false;
   for (const SqlRow &row : SqlRowsOf(db, "dentries")) {
     if (row["parent"] != parent || row["name"] != name) {
@@ -2788,9 +2861,13 @@ void PutName(SqlDb &db, const SqlCell &parent, const SqlCell &name,
     }
     row["state"] = std::string(state);
     row["inode"] = inode;
+    row["d_ino"] = d_ino;
+    row["d_type"] = d_type;
   }
   if (!found) {
-    db.at("dentries").rows.push_back({parent, name, std::string(state), inode});
+    db.at("dentries")
+        .rows.push_back(
+            {parent, name, std::string(state), inode, d_ino, d_type});
   }
 }
 
@@ -2822,6 +2899,18 @@ SqlSpec PutsNames(std::string_view state, bool a_set, bool with_inode) {
   };
 }
 
+// SetListed: the name is unknown, with what its directory says of it, whatever
+// it was. A directory with no row is refused by the foreign key.
+SqlOutcome ListsName(const SqlDb &db, std::span<const SqlCell> args) {
+  SqlOutcome out{.after = db};
+  if (!HasInode(out.after, Number(args[0]))) {
+    return {.code = absl::StatusCode::kFailedPrecondition, .after = db};
+  }
+  PutName(out.after, args[0], args[1], "unknown", SqlCell{}, args[2],
+          int64_t{S_IFDIR});
+  return out;
+}
+
 // EnsureDentry: the name is unknown if it had no row; else nothing changes. A
 // directory with no row is refused by the foreign key.
 SqlOutcome EnsuresName(const SqlDb &db, std::span<const SqlCell> args) {
@@ -2845,7 +2934,9 @@ SqlOutcome MovesNameToTheEnd(const SqlDb &db, std::span<const SqlCell> args) {
   int64_t rowid = 0;  // The rows are in the order they were made.
   for (const SqlRow &row : SqlRowsOf(out.after, "dentries")) {
     ++rowid;
-    if (row["parent"] != args[0] || !Is(row["state"], "unknown")) continue;
+    if (row["parent"] != args[0] || !MustBeProbed(row, ListingOf::kNames)) {
+      continue;
+    }
     if (row["name"] == args[1]) {
       moved = SqlCells{int64_t{0}, row["name"]};
     } else {
@@ -2907,7 +2998,8 @@ SqlOutcome WithoutNegativeNames(const SqlDb &db,
 }
 
 // ForgetPositiveDentries: NotFound if no row; else the names of the directory
-// that were there are unknown.
+// that were there are unknown, and so are the listed ones, with no word of what
+// the directory said of them.
 SqlOutcome WithoutPositiveNames(const SqlDb &db,
                                 std::span<const SqlCell> args) {
   SqlOutcome out{.after = db};
@@ -2915,31 +3007,14 @@ SqlOutcome WithoutPositiveNames(const SqlDb &db,
     return SqlOutcome{.code = absl::StatusCode::kNotFound, .after = db};
   }
   for (const SqlRow &row : SqlRowsOf(out.after, "dentries")) {
-    if (row["parent"] != args[0] || !Is(row["state"], "present")) continue;
+    if (row["parent"] != args[0]) continue;
+    row["d_ino"] = SqlCell{};
+    row["d_type"] = SqlCell{};
+    if (!Is(row["state"], "present")) continue;
     row["state"] = std::string("unknown");
     row["inode"] = SqlCell{};
   }
   return out;
-}
-
-// The mutants listed in `mutants` are equivalent for the one reason.
-std::vector<SqlEquivalent> Listed(
-    std::initializer_list<std::string_view> mutants, std::string_view reason) {
-  std::vector<SqlEquivalent> listed;
-  listed.reserve(mutants.size());
-  for (std::string_view mutant : mutants) {
-    listed.push_back({.mutant = mutant, .reason = reason});
-  }
-  return listed;
-}
-
-std::vector<SqlEquivalent> Joined(
-    std::initializer_list<std::vector<SqlEquivalent>> parts) {
-  std::vector<SqlEquivalent> all;
-  for (const std::vector<SqlEquivalent> &part : parts) {
-    all.insert(all.end(), part.begin(), part.end());
-  }
-  return all;
 }
 
 // The trigger that deletes the stub of a name that is given a present or
@@ -3061,6 +3136,25 @@ std::vector<SqlEntry> MakeNameEntries() {
            UnrefusingNeverFires(kWritesUnknown),
            StubCounterNeverFires(kNoStubGoes)})});
   entries.push_back(SqlEntry{
+      .name = "SetListed",
+      .group = SqlGroup::kNames,
+      .tables = {"inodes", "dentries", "subvolumes", "cache_state"},
+      .statements = {kSqlPutDentry},
+      .arguments = "inb",
+      .function = [](Context &ctx, std::span<const SqlCell> args)
+          -> absl::StatusOr<std::vector<SqlCells>> {
+        RETURN_IF_ERROR(SetListed(
+            ctx, Number(args[0]), Text(args[1]),
+            {.ino = static_cast<uint64_t>(Number(args[2])), .type = S_IFDIR}));
+        return std::vector<SqlCells>{};
+      },
+      .spec = ListsName,
+      .equivalent = Joined(
+          {Listed({"INSERT INTO dentries (parent, name, stat: inode -> parent"},
+                  kInodeIsNull),
+           UnrefusingNeverFires(kWritesUnknown),
+           StubCounterNeverFires(kNoStubGoes)})});
+  entries.push_back(SqlEntry{
       .name = "EnsureDentry",
       .group = SqlGroup::kNames,
       .tables = {"inodes", "dentries"},
@@ -3086,7 +3180,8 @@ std::vector<SqlEntry> MakeNameEntries() {
             MoveDentryToTheEnd(ctx, Number(args[0]), Text(args[1])));
         ASSIGN_OR_RETURN(std::vector<UnknownRow> unknown,
                          ListUnknownRows(ctx, Number(args[0]), 0,
-                                         std::numeric_limits<int64_t>::max()));
+                                         std::numeric_limits<int64_t>::max(),
+                                         ListingOf::kNames));
         std::vector<SqlCells> rows;
         rows.reserve(unknown.size());
         for (UnknownRow &row : unknown) {
@@ -3851,11 +3946,21 @@ SqlCells ListedAttributes(SqlDb &db, int64_t id) {
   return {int64_t{0}};
 }
 
+// A listed name's, in the place of the attributes: that it has none, and the
+// number and the type that its directory says (0 if it does not say one).
+SqlCells WhatItsDirectorySays(const SqlRow &name) {
+  SqlCell type = name["d_type"];
+  if (type == SqlCell()) type = int64_t{0};
+  return {int64_t{0}, name["d_ino"], type};
+}
+
 // ListDir: the present names of the directory after the cursor, and the
 // refused ones as their stubs, in the order the dentries were made (a rowid);
 // each with the cursor to resume after it, and the attributes of its inode
-// when they are valid. The size of a batch changes nothing.
-SqlOutcome TheListing(const SqlDb &db, std::span<const SqlCell> args) {
+// when they are valid. ListEntries of kNames gives the listed ones too, with
+// what the directory says of them. The size of a batch changes nothing.
+SqlOutcome TheListing(const SqlDb &db, std::span<const SqlCell> args,
+                      ListingOf of) {
   SqlOutcome out{.after = db};
   int64_t rowid = 0;
   for (const SqlRow &name : SqlRowsOf(out.after, "dentries")) {
@@ -3874,6 +3979,9 @@ SqlOutcome TheListing(const SqlDb &db, std::span<const SqlCell> args) {
     } else if (Is(name["state"], "present")) {
       entry[1] = name["inode"];
       attributes = ListedAttributes(out.after, name.Int("inode"));
+    } else if (of == ListingOf::kNames && name["d_ino"] != SqlCell()) {
+      entry[1] = int64_t{0};
+      attributes = WhatItsDirectorySays(name);
     } else {
       continue;
     }
@@ -4123,50 +4231,79 @@ std::vector<SqlEntry> MakeStubEntries() {
       // Two names may hold one nodeid (a subvolume moved behind dcfs's
       // back): the stub the answer is of is the one inserted last.
       .values = {{"subvolumes.id", {kSqlStubKey, kSqlSharedStub}}}});
-  entries.push_back(SqlEntry{
-      .name = "ListDir",
-      .group = SqlGroup::kNames,
-      .tables = {"inodes", "dentries", "subvolumes"},
-      .statements = {kSqlListDir},
-      // The directory, the cursor, and the rows of a batch (the answer is
-      // the same for each).
-      .arguments = "ibl",
-      .function = [](Context &ctx, std::span<const SqlCell> args)
-          -> absl::StatusOr<std::vector<SqlCells>> {
-        std::vector<SqlCells> listed;
-        RETURN_IF_ERROR(ListDir(
-            ctx, Number(args[0]), Number(args[1]),
-            [&](std::string_view name, InodeId child, int64_t next_cursor,
-                const CachedAttr *absl_nullable attr) -> absl::StatusOr<bool> {
-              SqlCells entry = {std::string(name), child, next_cursor,
-                                int64_t{attr != nullptr}};
-              if (attr != nullptr) {
-                entry.insert(entry.end(),
-                             {int64_t{attr->fuse_gen},
-                              static_cast<int64_t>(attr->backing_ino),
-                              static_cast<int64_t>(attr->backing_gen)});
-                AppendStat(entry, *attr);
-              }
-              listed.push_back(std::move(entry));
-              return listed.size() < kEntriesAtMost;
+  for (ListingOf of : {ListingOf::kNames, ListingOf::kObjects}) {
+    bool names = of == ListingOf::kNames;
+    entries.push_back(SqlEntry{
+        .name = names ? "ListEntries (names)" : "ListDir",
+        .group = SqlGroup::kNames,
+        .tables = {"inodes", "dentries", "subvolumes"},
+        .statements =
+            names ? std::vector<std::string_view>{kSqlListDir, kSqlListedRows}
+                  : std::vector<std::string_view>{kSqlListDir},
+        // The directory, the cursor, and the rows of a batch (the answer is
+        // the same for each).
+        .arguments = "ibl",
+        .function = [of](Context &ctx, std::span<const SqlCell> args)
+            -> absl::StatusOr<std::vector<SqlCells>> {
+          std::vector<SqlCells> listed;
+          RETURN_IF_ERROR(ListEntries(
+              ctx, Number(args[0]), Number(args[1]), of,
+              [&](std::string_view name, InodeId child, int64_t next_cursor,
+                  const CachedAttr *absl_nullable attr,
+                  const ListedAs *absl_nullable as) -> absl::StatusOr<bool> {
+                SqlCells entry = {std::string(name), child, next_cursor,
+                                  int64_t{attr != nullptr}};
+                if (attr != nullptr) {
+                  entry.insert(entry.end(),
+                               {int64_t{attr->fuse_gen},
+                                static_cast<int64_t>(attr->backing_ino),
+                                static_cast<int64_t>(attr->backing_gen)});
+                  AppendStat(entry, *attr);
+                }
+                if (as != nullptr) {
+                  entry.insert(entry.end(), {static_cast<int64_t>(as->ino),
+                                             int64_t{as->type}});
+                }
+                listed.push_back(std::move(entry));
+                return listed.size() < kEntriesAtMost;
+              },
+              Number(args[2])));
+          return listed;
+        },
+        .spec =
+            [of](const SqlDb &db, std::span<const SqlCell> args) {
+              return TheListing(db, args, of);
             },
-            Number(args[2])));
-        return listed;
-      },
-      .spec = TheListing,
-      .rows_max = kRowsForAListedName,
-      .attribute_tuples = kTuplesOfAListing,
-      .limits = {1},
-      .second = SqlScopeShape{.ids = 1,
-                              .rows_max = kRowsForTwoStubsOfADirectory,
-                              .attribute_tuples = kTuplesOfAJoin,
-                              .values = JoinValues()},
-      .more_scopes = {SqlScopeShape{.ids = 2,
-                                    .rows_max = kRowsForTwoDirectoriesWithAStub,
-                                    .attribute_tuples = kTuplesOfAJoin,
-                                    .names = 1,
-                                    .values = JoinValues()}},
-      .precondition = ValidAttributesAreThere});
+        .rows_max = kRowsForAListedName,
+        // (ListDir's own entry is for the attributes.)
+        .attribute_tuples = names ? kTuplesOfAJoin : kTuplesOfAListing,
+        .limits = {1},
+        .second = SqlScopeShape{.ids = 1,
+                                .rows_max = kRowsForTwoStubsOfADirectory,
+                                .attribute_tuples = kTuplesOfAJoin,
+                                .values = JoinValues()},
+        .more_scopes = {SqlScopeShape{
+            .ids = 2,
+            .rows_max = kRowsForTwoDirectoriesWithAStub,
+            .attribute_tuples = kTuplesOfAJoin,
+            .names = 1,
+            .values = JoinValues()}},
+        .equivalent =
+            names
+                ? std::vector<
+                      SqlEquivalent>{{.mutant = "SELECT rowid, name, d_ino, "
+                                                "d_type FROM d: "
+                                                "drop ORDER BY term rowid",
+                                      .reason = kInRowOrder},
+                                     {.mutant = "SELECT d.rowid, d.name, "
+                                                "d.inode, i.attrs: "
+                                                "selects btime_ns for btime_s",
+                                      .reason =
+                                          "ListDir's own entry, which has more "
+                                          "attributes, tells the two"}}
+                : std::vector<SqlEquivalent>{},
+        .precondition = ValidAttributesAreThere});
+  }
   entries.push_back(SqlEntry{
       .name = "SetRefused",
       .group = SqlGroup::kNames,
