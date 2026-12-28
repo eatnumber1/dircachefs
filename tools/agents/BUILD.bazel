@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
+load("@bedrock//tools:style_checks.bzl", "style_findings_here")
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
 load("//test/qemu:host_only.bzl", "HOST_ONLY_CC_COMPATIBLE")
-load("@bedrock//tools:style_checks.bzl", "style_findings_here")
 load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
 load("//tools:tree_files.bzl", "tree_files")
 
@@ -29,9 +29,6 @@ cc_library(
     hdrs = ["process_table.h"],
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
-        "@bedrock//bedrock:proc_file",
-        "@bedrock//bedrock:status",
-        "@bedrock//bedrock:syscalls",
         "//tools:directories",
         "@absl//absl/algorithm:container",
         "@absl//absl/base:no_destructor",
@@ -39,6 +36,9 @@ cc_library(
         "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@bedrock//bedrock:proc_file",
+        "@bedrock//bedrock:status",
+        "@bedrock//bedrock:syscalls",
         "@re2",
     ],
 )
@@ -63,14 +63,14 @@ cc_library(
         ":agent_checkout",
         ":process_table",
         ":shell_command",
-        "@bedrock//bedrock:status",
-        "@groundrules//groundrules:refusal",
         "@absl//absl/base:no_destructor",
         "@absl//absl/container:btree",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@bedrock//bedrock:status",
+        "@groundrules//groundrules:refusal",
         "@re2",
     ],
 )
@@ -83,10 +83,10 @@ cc_library(
     deps = [
         ":agent_checkout",
         ":shell_command",
-        "@groundrules//groundrules:refusal",
         "@absl//absl/algorithm:container",
         "@absl//absl/functional:function_ref",
         "@absl//absl/strings",
+        "@groundrules//groundrules:refusal",
     ],
 )
 
@@ -98,9 +98,9 @@ cc_library(
     deps = [
         ":agent_checkout",
         ":shell_command",
-        "@groundrules//groundrules:refusal",
         "@absl//absl/algorithm:container",
         "@absl//absl/strings",
+        "@groundrules//groundrules:refusal",
     ],
 )
 
@@ -111,10 +111,10 @@ cc_library(
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":shell_command",
-        "@groundrules//groundrules:refusal",
         "@absl//absl/algorithm:container",
         "@absl//absl/base:no_destructor",
         "@absl//absl/strings",
+        "@groundrules//groundrules:refusal",
         "@re2",
     ],
 )
@@ -134,10 +134,10 @@ cc_library(
         ":kill_rules",
         ":process_table",
         ":shell_command",
-        "@groundrules//groundrules:refusal",
         "@absl//absl/algorithm:container",
         "@absl//absl/functional:function_ref",
         "@absl//absl/strings",
+        "@groundrules//groundrules:refusal",
         "@simdjson",
     ],
 )
@@ -150,14 +150,14 @@ cc_library(
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":agent_checkout",
-        "@bedrock//bedrock:status",
-        "@bedrock//bedrock:syscalls",
-        "@bedrock//bedrock/testonly:files",
         "//tools/mutation:sha256",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@bedrock//bedrock:status",
+        "@bedrock//bedrock:syscalls",
+        "@bedrock//bedrock/testonly:files",
     ],
 )
 
@@ -170,18 +170,18 @@ cc_binary(
         ":bash_guard",
         ":installed_guard",
         ":process_table",
+        "//tools/mutation:json_text",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
         "@bedrock//bedrock:environment",
         "@bedrock//bedrock:status",
         "@bedrock//bedrock:subprocess",
         "@bedrock//bedrock:syscalls",
-        "@groundrules//weakens:process_runner",
         "@groundrules//groundrules:refusal",
-        "//tools/mutation:json_text",
-        "@absl//absl/status:status_macros",
-        "@absl//absl/status:statusor",
-        "@absl//absl/status",
-        "@absl//absl/strings:str_format",
-        "@absl//absl/strings",
+        "@groundrules//weakens:process_runner",
     ],
 )
 
@@ -214,16 +214,16 @@ cc_binary(
     deps = [
         ":agent_checkout",
         ":installed_guard",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
         "@bedrock//bedrock:environment",
         "@bedrock//bedrock:span_of",
         "@bedrock//bedrock:status",
         "@bedrock//bedrock/testonly:files",
-        "@absl//absl/base:nullability",
-        "@absl//absl/status:status_macros",
-        "@absl//absl/status:statusor",
-        "@absl//absl/status",
-        "@absl//absl/strings:str_format",
-        "@absl//absl/strings",
     ],
 )
 
@@ -236,15 +236,15 @@ cc_library(
     deps = [
         ":bash_guard",
         ":process_table",
-        "@bedrock//bedrock:syscalls",
-        "@bedrock//bedrock/testonly:files",
-        "@groundrules//groundrules:refusal",
         "//tools:script_test",
         "//tools/mutation:json_text",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@bedrock//bedrock:syscalls",
+        "@bedrock//bedrock/testonly:files",
         "@googletest//:gtest",
+        "@groundrules//groundrules:refusal",
     ],
 )
 
@@ -263,13 +263,13 @@ cc_test(
         ":guard_cases_testonly",
         ":kill_rules",
         ":process_table",
-        "@bedrock//bedrock:syscalls",
-        "@bedrock//bedrock/testonly:files",
-        "@groundrules//groundrules:refusal",
         "@absl//absl/base:no_destructor",
         "@absl//absl/strings",
+        "@bedrock//bedrock:syscalls",
+        "@bedrock//bedrock/testonly:files",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
+        "@groundrules//groundrules:refusal",
     ],
 )
 
@@ -282,12 +282,12 @@ cc_test(
     deps = [
         ":guard_cases_testonly",
         ":process_table",
-        "@bedrock//bedrock:syscalls",
-        "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@bedrock//bedrock:syscalls",
+        "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
@@ -314,14 +314,14 @@ cc_test(
     deps = [
         ":guard_cases_testonly",
         ":installed_guard",
-        "@bedrock//bedrock:syscalls",
-        "@bedrock//bedrock/testonly:assert_ok_and_assign",
-        "@bedrock//bedrock/testonly:files",
         "//tools:script_test",
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@bedrock//bedrock:syscalls",
+        "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@bedrock//bedrock/testonly:files",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
         "@simdjson",

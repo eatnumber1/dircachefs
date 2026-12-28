@@ -25,12 +25,12 @@ genrule(
     name = "unpack",
     srcs = ["data.tar.xz"],
     outs = list(_FILES.keys()),
-    target_compatible_with = ["@platforms//cpu:x86_64"],
     cmd = "d=$$(mktemp -d) && tar -C $$d -xJf $(location data.tar.xz) " +
           " && ".join([""] + [
               "cp $$d/%s $(location %s)" % (v, k)
               for k, v in _FILES.items()
           ]) + " && chmod 755 $(location valgrind.bin) $(location callgrind-amd64-linux)",
+    target_compatible_with = ["@platforms//cpu:x86_64"],
 )
 
 # callgrind.h: the client requests (CALLGRIND_ZERO_STATS and the dump). Its

@@ -34,6 +34,7 @@ def test_modules(disks, extra = [], rootfs = False):
     modules = {"fuse": True}
     for module in extra:
         modules[module] = True
+
     # Every guest gets virtio_blk: under `bazel coverage` run-qemu.sh adds a
     # disk the guest writes its profiles to (step 7.2); a plain run has none
     # for it to drive.

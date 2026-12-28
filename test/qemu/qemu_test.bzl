@@ -12,8 +12,9 @@ test/qemu/scripts/run-qemu.sh for the boot/verdict mechanics and
 test/qemu/guest/init for the guest side.
 """
 
-load("//test/qemu:labels.bzl", "own", "own_location", "own_rootpath")
 load("@rules_cc//cc:defs.bzl", "cc_test")
+load("//test/qemu:coverage.bzl", "COVERAGE_BUILD", "coverage_args", "coverage_data", "e2e_coverage_objects")
+load("//test/qemu:device_limit.bzl", "KNOWN_OVER_LIMIT")
 load(
     "//test/qemu:filesystems.bzl",
     "NO_JOURNAL_MKFS",
@@ -21,15 +22,9 @@ load(
     "fs_variants",
     "with_mkfs_options",
 )
-load("//test/qemu:host_sh.bzl", "host_sh_test")
-load("//test/qemu:guest_limits.bzl", "guest_timeout")
-load("//test/qemu:kernel_variants.bzl", plan_kernel_series = "kernel_series")
-load("//test/qemu:xfs_mkfs_options.bzl", "XFS_MKFS_OPTIONS", "XFS_MKFS_WORD")
-load("//test/qemu:coverage.bzl", "COVERAGE_BUILD", "coverage_args", "coverage_data", "e2e_coverage_objects")
 load("//test/qemu:guest_filesystem.bzl", "DCFS", "fs_build", "fs_image")
 load("//test/qemu:guest_helpers.bzl", "RARE_GUEST_HELPERS", "guest_helpers")
-load("//test/qemu:modules.bzl", "modules_cpio", "test_modules")
-load("//test/qemu:device_limit.bzl", "KNOWN_OVER_LIMIT")
+load("//test/qemu:guest_limits.bzl", "guest_timeout")
 load(
     "//test/qemu:host_only.bzl",
     "HOST_ONLY_COMPATIBLE",
@@ -37,8 +32,13 @@ load(
     "UML_COVERAGE_COMPATIBLE",
     "UML_SANITIZED_COVERAGE_COMPATIBLE",
 )
+load("//test/qemu:host_sh.bzl", "host_sh_test")
+load("//test/qemu:kernel_variants.bzl", plan_kernel_series = "kernel_series")
+load("//test/qemu:labels.bzl", "own", "own_location", "own_rootpath")
+load("//test/qemu:modules.bzl", "modules_cpio", "test_modules")
 load(
     "//test/qemu:refusals.bzl",
+    "UML_DEFAULT_SEED",
     "block_size_refusal",
     "cpus_refusal",
     "device_refusal",
@@ -51,14 +51,13 @@ load(
     "qemu_test_matrix_refusal",
     "qemu_test_refusal",
     "qemu_test_targets",
-    "scripts_cpio_name",
     "sanitized_refusal",
+    "scripts_cpio_name",
     "scripts_cpio_refusal",
     "tags_by_fstype_refusal",
     "time_travel_refusal",
     "time_travel_request_log_refusal",
     "time_travel_schedule_refusal",
-    "UML_DEFAULT_SEED",
     "uml_boots_refusal",
     "uml_only_refusal",
     "uml_qemu_test_refusal",
@@ -67,6 +66,7 @@ load(
     "uml_time_travel_args",
     "virtio_devices",
 )
+load("//test/qemu:xfs_mkfs_options.bzl", "XFS_MKFS_OPTIONS", "XFS_MKFS_WORD")
 
 # Grace period between SIGTERM and SIGKILL at a remote timeout (row F1540):
 # BuildBuddy's TerminationGracePeriodPropertyName (server/util/platform/
@@ -105,6 +105,7 @@ GUEST_TEST_EXEC_PROPERTIES = {"termination-grace-period": "20s"}
 # instrumented binaries and their /cov profiles fill the same tmpfs, so
 # mem_args_for adds `plain_cov_extra` (README.md, "Guest memory").
 E2E_MEM = 256
+
 # Current image growth plus a full process quarantine and its 1:8 resident
 # shadow: README.md "Sanitizer memory budget". Runtime detection is unchanged.
 E2E_ASAN_MEM = 704
@@ -986,6 +987,7 @@ def qemu_test(
         )
         if refusal:
             fail(refusal)
+
     # A disk-spec with mke2fs options has spaces: Bazel shell-tokenizes `args`.
     disk_args = ["'" + ":".join(d) + "'" if len(d) > 3 else ":".join(d) for d in disks]
     guest_script_basename = guest_script.split("/")[-1] if guest_script else ""
@@ -1132,6 +1134,7 @@ def qemu_test(
         )
     if not targets["qemu"]:
         return
+
     # The test, then its variants on the other kernels (kernel_variants.bzl):
     # the same image and script, another kernel.
     kernel_targets = [{

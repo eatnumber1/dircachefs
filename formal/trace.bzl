@@ -18,19 +18,19 @@ repeat byte for byte.
 """
 
 load("@rules_java//java/common:java_common.bzl", "java_common")
-load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
-load("//test/qemu:qemu_cc_test.bzl", "UNIT_ASAN_MEM", "UNIT_MEM")
 load("//test/qemu:guest_limits.bzl", "guest_timeout")
+load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
+load("//test/qemu:modules.bzl", "modules_cpio", "test_modules")
+load("//test/qemu:qemu_cc_test.bzl", "UNIT_ASAN_MEM", "UNIT_MEM")
+load("//test/qemu:qemu_test.bzl", "E2E_ASAN_MEM", "E2E_CPUS", "E2E_MEM", "QEMU_OVERHEAD_MB", "mem_args_for", "resolve_mem", "uml_runner_args", "uml_runner_data")
 load("//test/qemu:refusals.bzl", "expected_skips_args", "expected_skips_refusal")
+load("//test/qemu:xfs_mkfs_options.bzl", "XFS_MKFS_WORD")
 load(
     ":refusals.bzl",
     "tla_trace_cut_list_refusal",
     "tla_trace_guest_script_refusal",
     "tla_trace_timeout_refusal",
 )
-load("//test/qemu:qemu_test.bzl", "E2E_ASAN_MEM", "E2E_CPUS", "E2E_MEM", "QEMU_OVERHEAD_MB", "mem_args_for", "resolve_mem", "uml_runner_args", "uml_runner_data")
-load("//test/qemu:xfs_mkfs_options.bzl", "XFS_MKFS_WORD")
-load("//test/qemu:modules.bzl", "modules_cpio", "test_modules")
 
 def _validate_options(ctx, runtime, lines):
     """The options file of tools/trace_validate_main.cc (`key=value` lines).
@@ -96,6 +96,7 @@ def _unquote(word):
 
 def _qemu_args(ctx, wrapper):
     """run-qemu.sh's arguments, but for the guest script and the disks."""
+
     def sp(f):
         return f.short_path
 
@@ -509,7 +510,8 @@ def tla_trace_test(name, tags = [], disks = [], modules = [], mem = None, asan_m
     uml_kwargs = {}
     if uml:
         uml_disks = [tuple(["vda", "raw", "16M"])] + [
-            tuple(d.split(":")) for d in disks
+            tuple(d.split(":"))
+            for d in disks
         ]
         initramfs = kwargs["initramfs"]
         uml_kwargs = dict(

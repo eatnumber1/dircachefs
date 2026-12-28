@@ -1,5 +1,8 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
+load("@bedrock//bedrock/proof:bitcode.bzl", "NOT_BUILT_NATIVELY")
+load("@bedrock//tools:style_checks.bzl", "style_findings_here")
+
 # Proofs of dcfs's code over the real SQLite: from a function of dcfs through
 # its C++ and SQLite's C to the system calls, which alone are faked
 # (proof_only/os_stubs.cc). How it works, what it trusts and how far it goes:
@@ -10,9 +13,7 @@ load(
     "HOST_ONLY_CC_COMPATIBLE",
     "HOST_ONLY_COMPATIBLE",
 )
-load("@bedrock//bedrock/proof:bitcode.bzl", "NOT_BUILT_NATIVELY")
 load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
-load("@bedrock//tools:style_checks.bzl", "style_findings_here")
 load("//tools:tree_files.bzl", "tree_files")
 load("//tools/parser_proof:proofs.bzl", "heap_canaries")
 load(
@@ -32,7 +33,6 @@ cc_library(
     srcs = ["module_text.cc"],
     hdrs = ["module_text.h"],
     deps = [
-        "@bedrock//bedrock:status",
         "@absl//absl/algorithm:container",
         "@absl//absl/base:no_destructor",
         "@absl//absl/container:flat_hash_map",
@@ -42,6 +42,7 @@ cc_library(
         "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@bedrock//bedrock:status",
         "@re2",
     ],
 )
@@ -69,7 +70,6 @@ cc_library(
     hdrs = ["snapshot_text.h"],
     deps = [
         ":module_text",
-        "@bedrock//bedrock:status",
         "@absl//absl/algorithm:container",
         "@absl//absl/base:no_destructor",
         "@absl//absl/container:btree",
@@ -77,6 +77,7 @@ cc_library(
         "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@bedrock//bedrock:status",
         "@re2",
     ],
 )
@@ -89,10 +90,10 @@ cc_test(
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":snapshot_text",
-        "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
         "@absl//absl/strings",
+        "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
@@ -105,15 +106,15 @@ cc_binary(
     deps = [
         ":module_text",
         ":snapshot_text",
-        "@bedrock//bedrock:span_of",
-        "@bedrock//bedrock:status",
-        "@bedrock//bedrock/testonly:files",
         "@absl//absl/base:nullability",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
+        "@bedrock//bedrock:span_of",
+        "@bedrock//bedrock:status",
+        "@bedrock//bedrock/testonly:files",
     ],
 )
 
@@ -126,11 +127,11 @@ cc_test(
     env = {"PREPARE_MODULE": "$(rootpath :prepare_module)"},
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
-        "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "//tools:script_test",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
@@ -156,8 +157,8 @@ cc_library(
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
         ":heap_block",
-        "@bedrock//bedrock/proof:crucible",
         "@absl//absl/base:nullability",
+        "@bedrock//bedrock/proof:crucible",
     ],
 )
 
@@ -184,9 +185,9 @@ cc_library(
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
         "//dcfs:sqlite",
-        "@bedrock//bedrock/proof:crucible",
         "@absl//absl/base:nullability",
         "@absl//absl/status",
+        "@bedrock//bedrock/proof:crucible",
     ],
 )
 
@@ -197,9 +198,9 @@ cc_library(
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
         "//dcfs:sqlite",
-        "@bedrock//bedrock/proof:crucible",
         "@absl//absl/base:nullability",
         "@absl//absl/status",
+        "@bedrock//bedrock/proof:crucible",
     ],
 )
 
@@ -216,14 +217,14 @@ cc_library(
         "//dcfs:mount_fds",
         "//dcfs:sql_statements",
         "//dcfs:sqlite",
-        "@bedrock//bedrock:span_of",
-        "@bedrock//bedrock:status",
-        "@bedrock//bedrock/proof:crucible",
         "@absl//absl/algorithm:container",
         "@absl//absl/base:nullability",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@absl//absl/time",
+        "@bedrock//bedrock:span_of",
+        "@bedrock//bedrock:status",
+        "@bedrock//bedrock/proof:crucible",
     ],
 )
 
@@ -281,7 +282,10 @@ snapshot_proof(
         ),
     ],
     source = "proof_only/harness_lookup.cc",
-    vacuity = ["accept", "refuse"],
+    vacuity = [
+        "accept",
+        "refuse",
+    ],
 )
 
 # SetNegative's write, and what the breaks below put in its place; the setup
@@ -387,7 +391,10 @@ snapshot_proof(
         ),
     ],
     source = "proof_only/harness_set_negative_fails.cc",
-    vacuity = ["accept", "refuse"],
+    vacuity = [
+        "accept",
+        "refuse",
+    ],
 )
 
 # The reads of a row, which stand-ins of //tools/parser_proof replace. SQLite
@@ -402,212 +409,275 @@ _A_FAILED_CALL_IS_NOT_FOUND = (
 [
     snapshot_proof(
         name = name,
+        # What is told of a failed fsync is in a B-tree, whose asserts ask how
+        # addresses are aligned.
+        asserts = not name.endswith("_failed"),
         defines = [name.upper()],
         memory_mb = 4000,
         plants = [
             (plant, what, src, old, new)
             for what, (plant, src, old, new) in plants
         ],
-        # What is told of a failed fsync is in a B-tree, whose asserts ask how
-        # addresses are aligned.
-        asserts = not name.endswith("_failed"),
         source = "proof_only/harness_get_row.cc",
-        vacuity = ["accept", "refuse"],
+        vacuity = [
+            "accept",
+            "refuse",
+        ],
     )
     for name, plants in [
         (
             "is_held",
             [
                 ("not-found-though-there", _A_FAILED_CALL_IS_NOT_FOUND),
-                ("the-row", (
-                    "another_nodeid_asked",
-                    "//dcfs:metadata_cache.cc",
-                    "Query(ctx, kSqlIsHeld, id)",
-                    "Query(ctx, kSqlIsHeld, id & 0xff)",
-                )),
+                (
+                    "the-row",
+                    (
+                        "another_nodeid_asked",
+                        "//dcfs:metadata_cache.cc",
+                        "Query(ctx, kSqlIsHeld, id)",
+                        "Query(ctx, kSqlIsHeld, id & 0xff)",
+                    ),
+                ),
             ],
         ),
         (
             "cached_parent_of",
             [
                 ("not-found-though-there", _A_FAILED_CALL_IS_NOT_FOUND),
-                ("the-row", (
-                    "of_every_inode",
-                    "//dcfs:metadata_cache.cc",
-                    "if (!inode_exists) return NoInode(dir);",
-                    "",
-                )),
-                ("the-row", (
-                    "another_inode_asked",
-                    "//dcfs:metadata_cache.cc",
-                    "Query(ctx, kSqlParentOf, dir)",
-                    "Query(ctx, kSqlParentOf, dir == 4 ? 2 : dir)",
-                )),
-                ("the-row", (
-                    "the_root_has_none",
-                    "//dcfs:metadata_cache.cc",
-                    "if (dir == kRootInode) return kRootInode;",
-                    "",
-                )),
+                (
+                    "the-row",
+                    (
+                        "of_every_inode",
+                        "//dcfs:metadata_cache.cc",
+                        "if (!inode_exists) return NoInode(dir);",
+                        "",
+                    ),
+                ),
+                (
+                    "the-row",
+                    (
+                        "another_inode_asked",
+                        "//dcfs:metadata_cache.cc",
+                        "Query(ctx, kSqlParentOf, dir)",
+                        "Query(ctx, kSqlParentOf, dir == 4 ? 2 : dir)",
+                    ),
+                ),
+                (
+                    "the-row",
+                    (
+                        "the_root_has_none",
+                        "//dcfs:metadata_cache.cc",
+                        "if (dir == kRootInode) return kRootInode;",
+                        "",
+                    ),
+                ),
             ],
         ),
         (
             "holders_of",
             [
                 ("not-found-though-there", _A_FAILED_CALL_IS_NOT_FOUND),
-                ("the-row", (
-                    "its_own_row_asked",
-                    "//dcfs:metadata_cache.cc",
-                    "Query(ctx, kSqlHolders, id)",
-                    "Query(ctx, kSqlHolders, id == 1 ? 2 : id)",
-                )),
-                ("the-row", (
-                    "one_too_many",
-                    "//dcfs:metadata_cache.cc",
-                    "static_cast<uint64_t>(row.Column<int64_t>(1));",
-                    "static_cast<uint64_t>(row.Column<int64_t>(1)) + 1;",
-                )),
+                (
+                    "the-row",
+                    (
+                        "its_own_row_asked",
+                        "//dcfs:metadata_cache.cc",
+                        "Query(ctx, kSqlHolders, id)",
+                        "Query(ctx, kSqlHolders, id == 1 ? 2 : id)",
+                    ),
+                ),
+                (
+                    "the-row",
+                    (
+                        "one_too_many",
+                        "//dcfs:metadata_cache.cc",
+                        "static_cast<uint64_t>(row.Column<int64_t>(1));",
+                        "static_cast<uint64_t>(row.Column<int64_t>(1)) + 1;",
+                    ),
+                ),
             ],
         ),
         (
             "holders_of_failed",
             [
-                ("the-row", (
-                    "a_failure_is_no_row",
-                    "//dcfs:metadata_cache.cc",
-                    "static_cast<uint64_t>(row.Column<int64_t>(1));",
-                    "row.Column<int64_t>(1) < 0 ? 0 : " +
-                    "row.Column<uint64_t>(1);",
-                )),
+                (
+                    "the-row",
+                    (
+                        "a_failure_is_no_row",
+                        "//dcfs:metadata_cache.cc",
+                        "static_cast<uint64_t>(row.Column<int64_t>(1));",
+                        "row.Column<int64_t>(1) < 0 ? 0 : " +
+                        "row.Column<uint64_t>(1);",
+                    ),
+                ),
             ],
         ),
         (
             "dirty_since",
             [
                 ("not-found-though-there", _A_FAILED_CALL_IS_NOT_FOUND),
-                ("the-row", (
-                    "another_nodeid_asked",
-                    "//dcfs:metadata_cache.cc",
-                    "ReadNumber(ctx, kSqlDirtySince, id)",
-                    "ReadNumber(ctx, kSqlDirtySince, id & 0xff)",
-                )),
+                (
+                    "the-row",
+                    (
+                        "another_nodeid_asked",
+                        "//dcfs:metadata_cache.cc",
+                        "ReadNumber(ctx, kSqlDirtySince, id)",
+                        "ReadNumber(ctx, kSqlDirtySince, id & 0xff)",
+                    ),
+                ),
             ],
         ),
         (
             "dirty_since_failed",
             [
-                ("the-row", (
-                    "a_failure_is_no_row",
-                    "//dcfs:metadata_cache.cc",
-                    "kSqlDirtySince, id));\n",
-                    "kSqlDirtySince, id));\n  if (seq < 0) seq = 0;\n",
-                )),
+                (
+                    "the-row",
+                    (
+                        "a_failure_is_no_row",
+                        "//dcfs:metadata_cache.cc",
+                        "kSqlDirtySince, id));\n",
+                        "kSqlDirtySince, id));\n  if (seq < 0) seq = 0;\n",
+                    ),
+                ),
             ],
         ),
         (
             "xattrs_recorded_whole",
             [
                 ("not-found-though-there", _A_FAILED_CALL_IS_NOT_FOUND),
-                ("the-row", (
-                    "another_nodeid_asked",
-                    "//dcfs:metadata_cache.cc",
-                    "Query(ctx, kSqlXattrsRecordedWhole, id,",
-                    "Query(ctx, kSqlXattrsRecordedWhole, id & 0xff,",
-                )),
+                (
+                    "the-row",
+                    (
+                        "another_nodeid_asked",
+                        "//dcfs:metadata_cache.cc",
+                        "Query(ctx, kSqlXattrsRecordedWhole, id,",
+                        "Query(ctx, kSqlXattrsRecordedWhole, id & 0xff,",
+                    ),
+                ),
             ],
         ),
         (
             "get_subvolume",
             [
                 ("not-found-though-there", _A_FAILED_CALL_IS_NOT_FOUND),
-                ("the-row", (
-                    "a_parent_beside_the_right_one",
-                    "//dcfs:metadata_cache.cc",
-                    "row.Column<int64_t>(kSubvolumeParent);",
-                    "row.Column<int64_t>(kSubvolumeParent) + 1;",
-                )),
-                ("an-error-with-no-failure", (
-                    "no_row_is_an_error_of_its_own",
-                    "//dcfs:metadata_cache.cc",
-                    "NotFoundErrorBuilder() << \"No boundary stub \"",
-                    "InternalErrorBuilder() << \"No boundary stub \"",
-                )),
+                (
+                    "the-row",
+                    (
+                        "a_parent_beside_the_right_one",
+                        "//dcfs:metadata_cache.cc",
+                        "row.Column<int64_t>(kSubvolumeParent);",
+                        "row.Column<int64_t>(kSubvolumeParent) + 1;",
+                    ),
+                ),
+                (
+                    "an-error-with-no-failure",
+                    (
+                        "no_row_is_an_error_of_its_own",
+                        "//dcfs:metadata_cache.cc",
+                        "NotFoundErrorBuilder() << \"No boundary stub \"",
+                        "InternalErrorBuilder() << \"No boundary stub \"",
+                    ),
+                ),
             ],
         ),
         (
             "get_xattr",
             [
                 ("not-found-though-there", _A_FAILED_CALL_IS_NOT_FOUND),
-                ("the-row", (
-                    "absent_is_unknown",
-                    "//dcfs:metadata_cache.cc",
-                    "  if (*complete) return absent();\n" +
-                    "  return std::nullopt;",
-                    "  return std::nullopt;",
-                )),
-                ("not-found-though-there", (
-                    "unknown_is_absent",
-                    "//dcfs:metadata_cache.cc",
-                    "  if (*complete) return absent();\n" +
-                    "  return std::nullopt;",
-                    "  return absent();",
-                )),
+                (
+                    "the-row",
+                    (
+                        "absent_is_unknown",
+                        "//dcfs:metadata_cache.cc",
+                        "  if (*complete) return absent();\n" +
+                        "  return std::nullopt;",
+                        "  return std::nullopt;",
+                    ),
+                ),
+                (
+                    "not-found-though-there",
+                    (
+                        "unknown_is_absent",
+                        "//dcfs:metadata_cache.cc",
+                        "  if (*complete) return absent();\n" +
+                        "  return std::nullopt;",
+                        "  return absent();",
+                    ),
+                ),
             ],
         ),
         (
             "get_attr",
             [
                 ("not-found-though-there", _A_FAILED_CALL_IS_NOT_FOUND),
-                ("the-row", (
-                    "a_nodeid_cut_to_a_byte",
-                    "//dcfs:metadata_cache.cc",
-                    "Query(ctx, kSqlGetAttr, id)",
-                    "Query(ctx, kSqlGetAttr, id & 0xff)",
-                )),
-                ("the-row", (
-                    "blocks_for_the_size",
-                    "//dcfs:metadata_cache.cc",
-                    "st.st_size = row.Column<int64_t>(base + kRowSize);",
-                    "st.st_size = row.Column<int64_t>(base + kRowBlocks);",
-                )),
-                ("the-row", (
-                    "the_change_for_the_modification",
-                    "//dcfs:metadata_cache.cc",
-                    "ReadTime(row, first + kMtimeColumn - kAtimeColumn)",
-                    "ReadTime(row, first + kCtimeColumn - kAtimeColumn)",
-                )),
-                ("an-error-with-no-failure", (
-                    "no_row_is_an_error_of_its_own",
-                    "//dcfs:metadata_cache.cc",
-                    "  if (!found) return NoInode(id);\n" +
-                    "  if (IsHeldUnmarked(ctx, id)) attr.valid = false;",
-                    "  if (!found) return absl::InternalError(\"\");\n" +
-                    "  if (IsHeldUnmarked(ctx, id)) attr.valid = false;",
-                )),
+                (
+                    "the-row",
+                    (
+                        "a_nodeid_cut_to_a_byte",
+                        "//dcfs:metadata_cache.cc",
+                        "Query(ctx, kSqlGetAttr, id)",
+                        "Query(ctx, kSqlGetAttr, id & 0xff)",
+                    ),
+                ),
+                (
+                    "the-row",
+                    (
+                        "blocks_for_the_size",
+                        "//dcfs:metadata_cache.cc",
+                        "st.st_size = row.Column<int64_t>(base + kRowSize);",
+                        "st.st_size = row.Column<int64_t>(base + kRowBlocks);",
+                    ),
+                ),
+                (
+                    "the-row",
+                    (
+                        "the_change_for_the_modification",
+                        "//dcfs:metadata_cache.cc",
+                        "ReadTime(row, first + kMtimeColumn - kAtimeColumn)",
+                        "ReadTime(row, first + kCtimeColumn - kAtimeColumn)",
+                    ),
+                ),
+                (
+                    "an-error-with-no-failure",
+                    (
+                        "no_row_is_an_error_of_its_own",
+                        "//dcfs:metadata_cache.cc",
+                        "  if (!found) return NoInode(id);\n" +
+                        "  if (IsHeldUnmarked(ctx, id)) attr.valid = false;",
+                        "  if (!found) return absl::InternalError(\"\");\n" +
+                        "  if (IsHeldUnmarked(ctx, id)) attr.valid = false;",
+                    ),
+                ),
             ],
         ),
         (
             "get_attr_and_handle",
             [
                 ("not-found-though-there", _A_FAILED_CALL_IS_NOT_FOUND),
-                ("the-row", (
-                    "no_handle_is_an_empty_one",
-                    "//dcfs:metadata_cache.cc",
-                    "if (row.ColumnIsNull(handle_type + 1)) {",
-                    "if (row.ColumnIsNull(handle_type + 1) && id == 1) {",
-                )),
+                (
+                    "the-row",
+                    (
+                        "no_handle_is_an_empty_one",
+                        "//dcfs:metadata_cache.cc",
+                        "if (row.ColumnIsNull(handle_type + 1)) {",
+                        "if (row.ColumnIsNull(handle_type + 1) && id == 1) {",
+                    ),
+                ),
             ],
         ),
         (
             "present_name",
             [
                 ("not-found-though-there", _A_FAILED_CALL_IS_NOT_FOUND),
-                ("the-row", (
-                    "a_parent_beside_the_right_one",
-                    "//dcfs:metadata_cache.cc",
-                    "return NamedIn{.parent = row.Column<int64_t>(0),",
-                    "return NamedIn{.parent = row.Column<int64_t>(0) + 1,",
-                )),
+                (
+                    "the-row",
+                    (
+                        "a_parent_beside_the_right_one",
+                        "//dcfs:metadata_cache.cc",
+                        "return NamedIn{.parent = row.Column<int64_t>(0),",
+                        "return NamedIn{.parent = row.Column<int64_t>(0) + 1,",
+                    ),
+                ),
             ],
         ),
     ]
@@ -650,7 +720,10 @@ snapshot_proof(
         ),
     ],
     source = "proof_only/harness_mark_unknown.cc",
-    vacuity = ["accept", "refuse"],
+    vacuity = [
+        "accept",
+        "refuse",
+    ],
 )
 
 snapshot_proof(
@@ -674,7 +747,10 @@ snapshot_proof(
         ),
     ],
     source = "proof_only/harness_mark_unknown.cc",
-    vacuity = ["accept", "refuse"],
+    vacuity = [
+        "accept",
+        "refuse",
+    ],
 )
 
 # What a body said, once the connection of the proof, which inserts no row, has
@@ -756,7 +832,10 @@ snapshot_proof(
         ),
     ],
     source = "proof_only/harness_transaction.cc",
-    vacuity = ["accept", "refuse"],
+    vacuity = [
+        "accept",
+        "refuse",
+    ],
 )
 
 snapshot_proof(
@@ -780,7 +859,11 @@ snapshot_proof(
         ),
     ],
     source = "proof_only/harness_transaction.cc",
-    vacuity = ["accept", "refuse", "goes_on"],
+    vacuity = [
+        "accept",
+        "refuse",
+        "goes_on",
+    ],
 )
 
 snapshot_proof(
@@ -800,7 +883,11 @@ snapshot_proof(
         ),
     ],
     source = "proof_only/harness_transaction.cc",
-    vacuity = ["accept", "refuse", "ends"],
+    vacuity = [
+        "accept",
+        "refuse",
+        "ends",
+    ],
 )
 
 _REQUIRE = """RETURN_IF_ERROR(RequireInode(ctx, id));
@@ -874,7 +961,10 @@ snapshot_proof(
         ]
     ],
     source = "proof_only/harness_invalidate.cc",
-    vacuity = ["accept", "refuse"],
+    vacuity = [
+        "accept",
+        "refuse",
+    ],
 )
 
 snapshot_proof(
@@ -898,7 +988,10 @@ snapshot_proof(
         ),
     ],
     source = "proof_only/harness_invalidate.cc",
-    vacuity = ["accept", "refuse"],
+    vacuity = [
+        "accept",
+        "refuse",
+    ],
 )
 
 _DELETED = "\n  deleted();"
@@ -946,7 +1039,10 @@ snapshot_proof(
         ]
     ],
     source = "proof_only/harness_invalidate.cc",
-    vacuity = ["accept", "refuse"],
+    vacuity = [
+        "accept",
+        "refuse",
+    ],
 )
 
 _UPDATES_ATTR = """  return ctx.db.Transaction([&]() -> absl::Status {
@@ -1122,7 +1218,10 @@ snapshot_proof(
         ]
     ],
     source = "proof_only/harness_mutation.cc",
-    vacuity = ["accept", "refuse"],
+    vacuity = [
+        "accept",
+        "refuse",
+    ],
 )
 
 snapshot_proof(
@@ -1165,7 +1264,11 @@ snapshot_proof(
         ),
     ],
     source = "proof_only/harness_mutation.cc",
-    vacuity = ["accept", "refuse", "unsynced"],
+    vacuity = [
+        "accept",
+        "refuse",
+        "unsynced",
+    ],
 )
 
 _A_FAILED_COMMIT_IS_DONE = (
@@ -2424,16 +2527,16 @@ _RETURNS_THE_OBJECT = """    return JudgeNewRow(ctx, result.id, stx);
 [
     snapshot_proof(
         name = name,
+        # On ext4 the sets of MountpointNames, absl's B-trees, are asked too.
+        asserts = "ON_EXT4" not in defines,
         defines = defines,
+        # The generation of a row that is found is in a StatusOr that is moved.
+        fill_locals = True,
         memory_mb = 15000,
         plants = [
             (plant, what, "//dcfs:metadata_cache.cc", old, new)
             for plant, what, old, new in plants
         ],
-        # On ext4 the sets of MountpointNames, absl's B-trees, are asked too.
-        asserts = "ON_EXT4" not in defines,
-        # The generation of a row that is found is in a StatusOr that is moved.
-        fill_locals = True,
         source = "proof_only/harness_upsert_inode.cc",
         vacuity = ["refuse"] +
                   (["accept"] if "EARLY_CALLS" not in defines else []),

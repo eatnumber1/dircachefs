@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 load("@bazel_skylib//rules:build_test.bzl", "build_test")
+load("@bedrock//tools:style_checks.bzl", "style_findings_here")
 load("@rules_cc//cc:defs.bzl", "cc_binary")
 load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
-load("@bedrock//tools:style_checks.bzl", "style_findings_here")
 load("//tools:tree_files.bzl", "tree_files")
 
 tree_files()
@@ -17,8 +17,8 @@ cc_binary(
     testonly = True,
     srcs = ["pkg_config_stub.cc"],
     linkstatic = True,
-    deps = ["@bedrock//bedrock:span_of"],
     visibility = ["//visibility:public"],
+    deps = ["@bedrock//bedrock:span_of"],
 )
 
 # skylib rules/build_test.bzl: build dependencies without executing them.
@@ -30,7 +30,10 @@ build_test(
     targets = ["@ltp//:lock_cases"],
 )
 
-test_suite(name = "every_test", tags = ["manual"])
+test_suite(
+    name = "every_test",
+    tags = ["manual"],
+)
 
 # The manual guest tests, for //tools:test_graph. Last: it reads only
 # the targets declared above it (tools/test_needs_test checks the order).
