@@ -81,6 +81,14 @@ else
 fi
 ls -l /dev/kvm 2>&1 || true
 
+# --- 1b. User namespaces -----------------------------------------------------
+# @bedrock//third_party/debian:debian_root, which runs the kernels' builds, and
+# Bazel's own sandbox take a user namespace. Ubuntu's AppArmor makes it one
+# that can do nothing. A hosted runner only: it is thrown away after the job.
+if [ "${RUNNER_ENVIRONMENT:-}" = "github-hosted" ]; then
+	$SUDO sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+fi
+
 # --- 2. Bazelisk ------------------------------------------------------------
 # tools/bazel, started by itself, installs the release that it pins, checked
 # against its sha256. To update, change the version and the hash there together
