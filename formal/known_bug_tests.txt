@@ -8,7 +8,8 @@
 #   NAME | //pkg:test_target [Suite.Case] [| //pkg:other_test [Suite.Case]]
 #     the tests that fail if the code made the mistake: a test target, and
 #     for a gtest binary the case (TEST, TEST_F or TEST_P of its sources); a
-#     guest test is named without a case; a row may name several tests.
+#     guest test, or a proof (//tools/parser_proof:NAME_proof_test), is named
+#     without a case; a row may name several tests.
 #     A target with gtest cases is named with a case, not alone; a test
 #     tagged manual is refused (the gate never runs it).
 #   NAME | limitation: Fnnnn
