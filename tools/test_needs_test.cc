@@ -40,6 +40,7 @@
 #include "absl/strings/strip.h"
 #include "bedrock/subprocess.h"
 #include "bedrock/syscalls.h"
+#include "bedrock/testonly/case_name.h"
 #include "bedrock/testonly/files.h"
 #include "gmock/gmock.h"
 #include "groundrules/refusal.h"
@@ -1003,9 +1004,22 @@ const absl::btree_map<std::string, std::string> &Quiet() {
   return *kQuiet;
 }
 
-TEST_F(FixtureTest, ACleanTreePasses) {
-  EXPECT_THAT(Check({Guest{}}, Quiet(), "# header\n"), IsEmpty());
+class FixtureBaselineTest
+    : public FixtureTest,
+      public testing::WithParamInterface<bedrock::NamedInput<std::string>> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(FixtureBaselineTest, Passes) {
+  EXPECT_THAT(Check({Guest{}}, Quiet(), GetParam().input), IsEmpty());
 }
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, FixtureBaselineTest,
+    testing::Values(
+        bedrock::NamedInput<std::string>{"ACleanTreePasses", "# header\n"},
+        bedrock::NamedInput<std::string>{"TheBaselineModulesNeedNoRow", ""}),
+    bedrock::CaseName());
 
 // A kernel variant of a test (test/qemu/kernel_variants.bzl) is the same test
 // on another kernel: it has the rows of its base, written once.
@@ -1264,10 +1278,6 @@ TEST_F(FixtureTest, EachModuleBeyondTheBaselineNeedsItsOwnRow) {
             "//t:a_test | module_xfs | x\n"),
       ElementsAre("line 1: //t:a_test declares module_btrfs that nothing in it "
                   "shows; fix: delete the line from test/qemu/test_needs.txt"));
-}
-
-TEST_F(FixtureTest, TheBaselineModulesNeedNoRow) {
-  EXPECT_THAT(Check({Guest{}}, Quiet(), ""), IsEmpty());
 }
 
 TEST_F(FixtureTest, AModuleTheCheckDoesNotKnowIsAProblem) {
@@ -1652,20 +1662,33 @@ TEST_F(SecondCpuTest, TheNativeShardRunsTheSameTests) {
 // lists are files of the fixture's tree, so each case is a test of its own.)
 const char kShard18[] = "xfstests_shard=18 xfstests_shards=20";
 
-TEST_F(SecondCpuTest, AnExcludedTestIsNotSelected) {
-  EXPECT_FALSE(Needs(
-      Run(kShard18, "ext4", {{"xfstests.excluded", "generic/650 no cpu\n"}})));
+struct UnselectedTest {
+  std::string_view name;
+  std::string file;
+  std::string lines;
+};
+
+class SecondCpuUnselectedTest
+    : public SecondCpuTest,
+      public testing::WithParamInterface<UnselectedTest> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(SecondCpuUnselectedTest, NeedsNone) {
+  EXPECT_FALSE(
+      Needs(Run(kShard18, "ext4", {{GetParam().file, GetParam().lines}})));
 }
 
-TEST_F(SecondCpuTest, AnExcludedTestOfThisFileSystemIsNotSelected) {
-  EXPECT_FALSE(Needs(Run(
-      kShard18, "ext4", {{"xfstests.ext4.excluded", "# c\ngeneric/650 x\n"}})));
-}
-
-TEST_F(SecondCpuTest, ASlowTestIsNotInTheNormalSet) {
-  EXPECT_FALSE(Needs(
-      Run(kShard18, "ext4", {{"xfstests.ext4.slow", "generic/650 slow\n"}})));
-}
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, SecondCpuUnselectedTest,
+    testing::Values(UnselectedTest{"AnExcludedTestIsNotSelected",
+                                   "xfstests.excluded", "generic/650 no cpu\n"},
+                    UnselectedTest{
+                        "AnExcludedTestOfThisFileSystemIsNotSelected",
+                        "xfstests.ext4.excluded", "# c\ngeneric/650 x\n"},
+                    UnselectedTest{"ASlowTestIsNotInTheNormalSet",
+                                   "xfstests.ext4.slow", "generic/650 slow\n"}),
+    bedrock::CaseName());
 
 TEST_F(SecondCpuTest, AnotherFileSystemsListDoesNotApply) {
   EXPECT_TRUE(Needs(

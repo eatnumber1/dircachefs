@@ -27,6 +27,7 @@
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/case_name.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "tools/script_test.h"
@@ -1973,13 +1974,36 @@ TEST_F(FakeBazelBuildsTest, ABaseThatPredatesBeforeTestsIsSaidSo) {
       << "something was built for it";
 }
 
-// A history_gate that cannot be built at BASE is no verdict, not a gate that
-// judges for itself.
-TEST_F(FakeBazelBuildsTest, AGateThatCannotBeBuiltAtBaseIsNoVerdict) {
-  Run("rm", {absl::StrCat(fake_, "/history_gate")});
-  Expect(2, "cannot build //tools:history_gate at", {fakebase_, "HEAD"},
-         Built());
+struct UnbuildableTool {
+  std::string_view name;
+  std::string_view program;
+  std::string_view message;
+};
+
+class UnbuildableToolOfBaseTest
+    : public FakeBazelBuildsTest,
+      public testing::WithParamInterface<UnbuildableTool> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(UnbuildableToolOfBaseTest, IsNoVerdict) {
+  Run("rm", {absl::StrCat(fake_, GetParam().program)});
+  Expect(2, GetParam().message, {fakebase_, "HEAD"}, Built());
 }
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, UnbuildableToolOfBaseTest,
+    testing::Values(
+        // A history_gate that cannot be built at BASE is no verdict, not a gate
+        // that judges for itself.
+        UnbuildableTool{"AGateThatCannotBeBuiltAtBaseIsNoVerdict",
+                        "/history_gate",
+                        "cannot build //tools:history_gate at"},
+        // A BASE whose tool cannot be built gives the gate nothing to judge
+        // with: no verdict (2), not a pass.
+        UnbuildableTool{"AToolThatCannotBeBuiltIsNoVerdict", "/commit_subjects",
+                        "cannot build //tools:commit_subjects at"}),
+    bedrock::CaseName());
 
 // The program of CI's history step (tools/judge_submits.h): the gate is built
 // at the start commit, not at the tip, and the tip is checked out again before
@@ -2133,14 +2157,6 @@ TEST_F(FakeBazelBuildsTest, ARefusedRangeRecordsNothing) {
       << "a refused range was recorded in the repository's own directory";
 }
 
-// A BASE whose tool cannot be built gives the gate nothing to judge with: no
-// verdict (2), not a pass.
-TEST_F(FakeBazelBuildsTest, AToolThatCannotBeBuiltIsNoVerdict) {
-  Run("rm", {absl::StrCat(fake_, "/commit_subjects")});
-  Expect(2, "cannot build //tools:commit_subjects at", {fakebase_, "HEAD"},
-         Built());
-}
-
 // A range that changes a C++ file of tools/ also builds the diff-coverage
 // check, a tool with a directory (//tools/diff_coverage:check), at BASE.
 class BuiltCheckTest : public FakeBazelBuildsTest {
@@ -2210,17 +2226,27 @@ TEST_F(BuiltCheckTest, EveryTestRunIsAtTheTipOnceTheCheckIsBuilt) {
   EXPECT_THAT(heads, ::testing::Each(Eq(tip_)));
 }
 
-TEST_F(BuiltCheckTest, ACheckThatCannotBeBuiltIsNoVerdict) {
-  Run("rm", {absl::StrCat(fake_, "/diff_coverage/check")});
-  Expect(2, "cannot build //tools/diff_coverage:check at", {fakebase_, "HEAD"},
-         Judged());
+class UnbuildableCheckTest
+    : public BuiltCheckTest,
+      public testing::WithParamInterface<UnbuildableTool> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(UnbuildableCheckTest, IsNoVerdict) {
+  Run("rm", {absl::StrCat(fake_, GetParam().program)});
+  Expect(2, GetParam().message, {fakebase_, "HEAD"}, Judged());
 }
 
-TEST_F(BuiltCheckTest, AnUnchangedLinesToolThatCannotBeBuiltIsNoVerdict) {
-  Run("rm", {absl::StrCat(fake_, "/unchanged_lines")});
-  Expect(2, "cannot build //tools:unchanged_lines at", {fakebase_, "HEAD"},
-         Judged());
-}
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, UnbuildableCheckTest,
+    testing::Values(
+        UnbuildableTool{"ACheckThatCannotBeBuiltIsNoVerdict",
+                        "/diff_coverage/check",
+                        "cannot build //tools/diff_coverage:check at"},
+        UnbuildableTool{"AnUnchangedLinesToolThatCannotBeBuiltIsNoVerdict",
+                        "/unchanged_lines",
+                        "cannot build //tools:unchanged_lines at"}),
+    bedrock::CaseName());
 
 TEST_F(BuiltCheckTest, AScriptOfAnotherShapeIsNoVerdict) {
   Expect(2,
@@ -2271,29 +2297,51 @@ class FailingGitTest : public HistoryGateTest {
   }
 };
 
-TEST_F(FailingGitTest, OfTheStatusAtTheStart) {
-  ExpectNoVerdict({"when-word status"}, "status --porcelain");
+struct GitFailure {
+  std::string_view name;
+  std::string when;
+  std::string_view command;
+};
+
+class FailingGitAtTheStartTest
+    : public FailingGitTest,
+      public testing::WithParamInterface<GitFailure> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(FailingGitAtTheStartTest, IsNoVerdict) {
+  ExpectNoVerdict({GetParam().when}, GetParam().command);
 }
 
-TEST_F(FailingGitTest, OfTheStatusAfterTheTests) {
-  ExpectNoVerdict({"when-word status", absl::StrCat("when-file ", log_)},
-                  "status --porcelain");
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, FailingGitAtTheStartTest,
+    testing::Values(GitFailure{"OfTheStatusAtTheStart", "when-word status",
+                               "status --porcelain"},
+                    GitFailure{"OfTheSearchForMergeCommits",
+                               "when-word --min-parents=2",
+                               "rev-list --min-parents=2 BASE..TIP"},
+                    GitFailure{"OfTheListOfCommits", "when-word --reverse",
+                               "rev-list --reverse BASE..TIP"}),
+    bedrock::CaseName());
+
+class FailingGitAfterTheTestsTest
+    : public FailingGitTest,
+      public testing::WithParamInterface<GitFailure> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(FailingGitAfterTheTestsTest, IsNoVerdict) {
+  ExpectNoVerdict({GetParam().when, absl::StrCat("when-file ", log_)},
+                  GetParam().command);
 }
 
-TEST_F(FailingGitTest, OfTheHeadAfterTheTests) {
-  ExpectNoVerdict(
-      {"when-args rev-parse HEAD", absl::StrCat("when-file ", log_)},
-      "rev-parse HEAD");
-}
-
-TEST_F(FailingGitTest, OfTheSearchForMergeCommits) {
-  ExpectNoVerdict({"when-word --min-parents=2"},
-                  "rev-list --min-parents=2 BASE..TIP");
-}
-
-TEST_F(FailingGitTest, OfTheListOfCommits) {
-  ExpectNoVerdict({"when-word --reverse"}, "rev-list --reverse BASE..TIP");
-}
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, FailingGitAfterTheTestsTest,
+    testing::Values(GitFailure{"OfTheStatusAfterTheTests", "when-word status",
+                               "status --porcelain"},
+                    GitFailure{"OfTheHeadAfterTheTests",
+                               "when-args rev-parse HEAD", "rev-parse HEAD"}),
+    bedrock::CaseName());
 
 // The first look at TIP's checkout, before anything runs there.
 TEST_F(FailingGitTest, OfTheStatusOfTheCheckoutAtTip) {
@@ -3319,15 +3367,26 @@ TEST_F(ProductCoverageTest, ARunSetThatCannotBeListedIsNoVerdict) {
   EXPECT_EQ(Log(".coverage"), "");
 }
 
-TEST_F(ProductCoverageTest, ASigtermWhileTheTestsAreAskedForEndsTheGate) {
+class ProductCoverageSigtermTest
+    : public ProductCoverageTest,
+      public testing::WithParamInterface<bedrock::NamedInput<std::string>> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(ProductCoverageSigtermTest, EndsTheGate) {
   ExpectSignalEnds("TERM", kSigtermExit, {base_, "HEAD"},
-                   Tests({{"FAKE_QUERY_HANG", "1"}}));
+                   Tests({{GetParam().input, "1"}}));
 }
 
-TEST_F(ProductCoverageTest, ASigtermWhileTheTargetsAreListedEndsTheGate) {
-  ExpectSignalEnds("TERM", kSigtermExit, {base_, "HEAD"},
-                   Tests({{"FAKE_TARGETS_HANG", "1"}}));
-}
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(Cases, ProductCoverageSigtermTest,
+                         testing::Values(
+                             bedrock::NamedInput<std::string>{
+                                 "ASigtermWhileTheTestsAreAskedForEndsTheGate",
+                                 "FAKE_QUERY_HANG"},
+                             bedrock::NamedInput<std::string>{
+                                 "ASigtermWhileTheTargetsAreListedEndsTheGate",
+                                 "FAKE_TARGETS_HANG"}),
+                         bedrock::CaseName());
 
 TEST_F(ProductCoverageTest, AFileNoTargetNamesIsJudgedWithNoTests) {
   Result run = Passes(Tests({{"FAKE_UNDECLARED", "//dcfs:b.h"}}));
@@ -3547,10 +3606,30 @@ TEST_F(OwnGuestsTest, APackageThatCannotBeListedIsNoVerdict) {
   EXPECT_EQ(Log(".coverage"), "");
 }
 
-TEST_F(OwnGuestsTest, ASigtermWhileThePackageIsListedEndsTheGate) {
+struct HangingListing {
+  std::string_view name;
+  std::string variable;
+  std::string value;
+};
+
+class OwnGuestsSigtermTest
+    : public OwnGuestsTest,
+      public testing::WithParamInterface<HangingListing> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(OwnGuestsSigtermTest, EndsTheGate) {
   ExpectSignalEnds("TERM", kSigtermExit, {base_, "HEAD"},
-                   Guests({{"FAKE_TARGETS_HANG_PACKAGE", "test/qemu"}}));
+                   Guests({{GetParam().variable, GetParam().value}}));
 }
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, OwnGuestsSigtermTest,
+    testing::Values(HangingListing{"ASigtermWhileThePackageIsListedEndsTheGate",
+                                   "FAKE_TARGETS_HANG_PACKAGE", "test/qemu"},
+                    HangingListing{"ASigtermWhileTheyAreQueriedEndsTheGate",
+                                   "FAKE_QUERY_HANG_2", "1"}),
+    bedrock::CaseName());
 
 TEST_F(OwnGuestsTest, AChangedFileNoTargetNamesBringsNothing) {
   Result run =
@@ -3577,11 +3656,6 @@ TEST_F(OwnGuestsTest, AQueryThatFailsIsNoVerdict) {
   Expect(2, "the tests the range's own files bring cannot be queried",
          {base_, "HEAD"}, Guests({{"FAKE_QUERY_STATUS_2", "7"}}));
   EXPECT_EQ(Log(".coverage"), "");
-}
-
-TEST_F(OwnGuestsTest, ASigtermWhileTheyAreQueriedEndsTheGate) {
-  ExpectSignalEnds("TERM", kSigtermExit, {base_, "HEAD"},
-                   Guests({{"FAKE_QUERY_HANG_2", "1"}}));
 }
 
 TEST_F(DiffCoverageTest, ATestThatCoverageSkipsIsNotMeasured) {
@@ -3899,28 +3973,42 @@ class DroppedQualifierTest : public DiffCoverageTest {
   }
 };
 
-TEST_F(DroppedQualifierTest,
-       DroppingTheQualifiersOfARetiredNamespaceRunsNoTests) {
-  ExpectNothingMeasured(
-      Range("int W() { return testonly::Read(path); }\n"
-            "int V() { return dcfs::testonly::Read(path); }\n"
-            "int U() { return ::dcfs::testonly::Read(1); }\n",
-            "int W() { return Read(path); }\n"
-            "int V() { return dcfs::Read(path); }\n"
-            "int U() { return ::dcfs::Read(1); }\n"));
+struct QualifierChange {
+  std::string_view name;
+  std::string_view before;
+  std::string_view after;
+};
+
+class DroppedQualifierAloneTest
+    : public DroppedQualifierTest,
+      public testing::WithParamInterface<QualifierChange> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(DroppedQualifierAloneTest, RunsNoTests) {
+  ExpectNothingMeasured(Range(GetParam().before, GetParam().after));
 }
 
-TEST_F(DroppedQualifierTest, ADroppedDcfsQualifierToo) {
-  ExpectNothingMeasured(
-      Range("int W() { return dcfs::testonly::Read(\"a::b\", 'c', 1'0); }\n",
-            "int W() { return Read(\"a::b\", 'c', 1'0); }\n"));
-}
-
-TEST_F(DroppedQualifierTest, AReflowOfTheSameTokensRunsNoTests) {
-  ExpectNothingMeasured(Range(
-      "int W() {\n  return testonly::Read(path, 1);  // read it\n}\n",
-      "int W() {\n  return Read(\n      path, 1);  // read the file\n}\n"));
-}
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, DroppedQualifierAloneTest,
+    testing::Values(
+        QualifierChange{"DroppingTheQualifiersOfARetiredNamespaceRunsNoTests",
+                        "int W() { return testonly::Read(path); }\n"
+                        "int V() { return dcfs::testonly::Read(path); }\n"
+                        "int U() { return ::dcfs::testonly::Read(1); }\n",
+                        "int W() { return Read(path); }\n"
+                        "int V() { return dcfs::Read(path); }\n"
+                        "int U() { return ::dcfs::Read(1); }\n"},
+        QualifierChange{
+            "ADroppedDcfsQualifierToo",
+            "int W() { return dcfs::testonly::Read(\"a::b\", 'c', 1'0); }\n",
+            "int W() { return Read(\"a::b\", 'c', 1'0); }\n"},
+        QualifierChange{
+            "AReflowOfTheSameTokensRunsNoTests",
+            "int W() {\n  return testonly::Read(path, 1);  // read it\n}\n",
+            "int W() {\n  return Read(\n      path, 1);  // read the "
+            "file\n}\n"}),
+    bedrock::CaseName());
 
 TEST_F(DroppedQualifierTest, ALiteralChangedOnTheLineIsJudged) {
   Result run = Range("int W() { return testonly::Read(path, 1); }\n",
@@ -3931,11 +4019,27 @@ TEST_F(DroppedQualifierTest, ALiteralChangedOnTheLineIsJudged) {
   EXPECT_THAT(Log(".diffcov"), HasSubstr("--prefix=tools/widget.cc"));
 }
 
-TEST_F(DroppedQualifierTest, ACallChangedOnTheLineIsJudged) {
-  Result run = Range("int W() { return testonly::Read(path); }\n",
-                     "int W() { return Write(path); }\n");
+class DroppedQualifierWithAChangeTest
+    : public DroppedQualifierTest,
+      public testing::WithParamInterface<QualifierChange> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(DroppedQualifierWithAChangeTest, IsJudged) {
+  Result run = Range(GetParam().before, GetParam().after);
   EXPECT_THAT(run.out, HasSubstr("judged tools/widget.cc"));
 }
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, DroppedQualifierWithAChangeTest,
+    testing::Values(
+        QualifierChange{"ACallChangedOnTheLineIsJudged",
+                        "int W() { return testonly::Read(path); }\n",
+                        "int W() { return Write(path); }\n"},
+        QualifierChange{"OnlyTheLinesThatChangeBehaviourAreJudged",
+                        "int a = testonly::Read(x);\nint b = 1;\nint c = 3;\n",
+                        "int a = Read(x);\nint b = 2;\nint c = 3;\n"}),
+    bedrock::CaseName());
 
 TEST_F(DroppedQualifierTest, AQualifierOutsideTheSetIsJudged) {
   Result run = Range("int W() { return other::Read(path); }\n",
@@ -3967,12 +4071,6 @@ TEST_F(DroppedQualifierTest,
   run = Range("int U() { return testonly::Read(path); }\n",
               "int U() { return Read(path); }\n",
               "inline namespace testonly {\nint One();\n}\n");
-  EXPECT_THAT(run.out, HasSubstr("judged tools/widget.cc"));
-}
-
-TEST_F(DroppedQualifierTest, OnlyTheLinesThatChangeBehaviourAreJudged) {
-  Result run = Range("int a = testonly::Read(x);\nint b = 1;\nint c = 3;\n",
-                     "int a = Read(x);\nint b = 2;\nint c = 3;\n");
   EXPECT_THAT(run.out, HasSubstr("judged tools/widget.cc"));
 }
 
@@ -4322,28 +4420,39 @@ class VanishingBazelTest : public DiffCoverageTest {
   }
 };
 
-TEST_F(VanishingBazelTest, TestsThatCannotBeQueriedTwiceAreNoVerdict) {
+struct VanishingRun {
+  std::string_view name;
+  std::string_view message;
+  std::string_view query;
+};
+
+class VanishingBazelRunTest : public VanishingBazelTest,
+                              public testing::WithParamInterface<VanishingRun> {
+};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(VanishingBazelRunTest, IsNoVerdict) {
   ChangeWidget();
-  Expect(2,
-         "the tests that CI's coverage run holds cannot be listed at TIP "
-         "(INTERNAL: bazel exit 127)",
-         {"--before-tests", base_, "HEAD"}, VanishesAfter("label kind("));
+  Expect(2, GetParam().message, {"--before-tests", base_, "HEAD"},
+         VanishesAfter(GetParam().query));
   EXPECT_EQ(Log(".coverage"), "");
 }
 
-TEST_F(VanishingBazelTest, ACoverageListingThatCannotStartIsNoVerdict) {
-  ChangeWidget();
-  Expect(2, "cannot list the tests at ", {"--before-tests", base_, "HEAD"},
-         VanishesAfter("label let t"));
-  EXPECT_EQ(Log(".coverage"), "");
-}
-
-TEST_F(VanishingBazelTest, ACoverageRunThatCannotStartIsNoVerdict) {
-  ChangeWidget();
-  Expect(2, "the coverage run gave no verdict (bazel exit 127)",
-         {"--before-tests", base_, "HEAD"}, VanishesAfter(" intersect deps("));
-  EXPECT_EQ(Log(".coverage"), "");
-}
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, VanishingBazelRunTest,
+    testing::Values(
+        VanishingRun{
+            "TestsThatCannotBeQueriedTwiceAreNoVerdict",
+            "the tests that CI's coverage run holds cannot be listed at TIP "
+            "(INTERNAL: bazel exit 127)",
+            "label kind("},
+        VanishingRun{"ACoverageListingThatCannotStartIsNoVerdict",
+                     "cannot list the tests at ", "label let t"},
+        VanishingRun{"ACoverageRunThatCannotStartIsNoVerdict",
+                     "the coverage run gave no verdict (bazel exit 127)",
+                     " intersect deps("}),
+    bedrock::CaseName());
 
 // A SIGTERM during the coverage run ends the run with the gate, as one during
 // a tool does.
@@ -4943,39 +5052,63 @@ TEST_F(HistoryGateTest, ASigtermEndsTheToolAndPutsTheCheckoutBack) {
   EXPECT_EQ(Head(), branch) << "a SIGTERM left the checkout off its branch";
 }
 
+struct SignalDuringABuild {
+  std::string_view name;
+  std::string_view signal;
+  int exit;
+  std::string tool;
+};
+
+class BuiltCheckSignalTest
+    : public BuiltCheckTest,
+      public testing::WithParamInterface<SignalDuringABuild> {};
+
 // The checkout is off its branch at BASE while the gate builds a tool there
 // (the gate of BASE, the tools of the range checks, the diff-coverage check),
 // and at TIP while it queries and runs the tests. A signal at each of those
 // puts the branch back and ends the gate with 128 plus the signal, with each
 // of SIGTERM, SIGINT and SIGHUP at some site.
-TEST_F(BuiltCheckTest, ASigintWhileTheGateOfBaseIsBuiltPutsTheBranchBack) {
-  ExpectSignalEnds("INT", kSigintExit, {fakebase_, "HEAD"},
-                   Judged({{"FAKE_BUILD_HANG", "history_gate"}}));
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(BuiltCheckSignalTest, PutsTheBranchBack) {
+  ExpectSignalEnds(GetParam().signal, GetParam().exit, {fakebase_, "HEAD"},
+                   Judged({{"FAKE_BUILD_HANG", GetParam().tool}}));
 }
 
-TEST_F(BuiltCheckTest, ASighupWhileAToolIsBuiltAtBasePutsTheBranchBack) {
-  ExpectSignalEnds("HUP", kSighupExit, {fakebase_, "HEAD"},
-                   Judged({{"FAKE_BUILD_HANG", "weakens_tool"}}));
-}
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, BuiltCheckSignalTest,
+    testing::Values(
+        SignalDuringABuild{"ASigintWhileTheGateOfBaseIsBuiltPutsTheBranchBack",
+                           "INT", kSigintExit, "history_gate"},
+        SignalDuringABuild{"ASighupWhileAToolIsBuiltAtBasePutsTheBranchBack",
+                           "HUP", kSighupExit, "weakens_tool"},
+        SignalDuringABuild{"ASighupWhileTheCheckIsBuiltAtBasePutsTheBranchBack",
+                           "HUP", kSighupExit, "diff_coverage/check"}),
+    bedrock::CaseName());
 
-TEST_F(BuiltCheckTest, ASighupWhileTheCheckIsBuiltAtBasePutsTheBranchBack) {
-  ExpectSignalEnds("HUP", kSighupExit, {fakebase_, "HEAD"},
-                   Judged({{"FAKE_BUILD_HANG", "diff_coverage/check"}}));
-}
+class DiffCoverageSigintTest
+    : public DiffCoverageTest,
+      public testing::WithParamInterface<bedrock::NamedInput<std::string>> {};
 
-TEST_F(DiffCoverageTest, ASigintWhileTheTestsAreQueriedPutsTheBranchBack) {
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(DiffCoverageSigintTest, EndsTheGate) {
   ChangeWidget();
   ExpectSignalEnds(
       "INT", kSigintExit, {base_, "HEAD"},
-      Dependents("//tools:widget_test", {{"FAKE_QUERY_HANG", "1"}}));
+      Dependents("//tools:widget_test", {{GetParam().input, "1"}}));
 }
 
-TEST_F(DiffCoverageTest, ASigintWhileTheFilesOfTheTestsAreQueriedEndsTheGate) {
-  ChangeWidget();
-  ExpectSignalEnds(
-      "INT", kSigintExit, {base_, "HEAD"},
-      Dependents("//tools:widget_test", {{"FAKE_BACK_HANG", "1"}}));
-}
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, DiffCoverageSigintTest,
+    testing::Values(
+        bedrock::NamedInput<std::string>{
+            "ASigintWhileTheTestsAreQueriedPutsTheBranchBack",
+            "FAKE_QUERY_HANG"},
+        bedrock::NamedInput<std::string>{
+            "ASigintWhileTheFilesOfTheTestsAreQueriedEndsTheGate",
+            "FAKE_BACK_HANG"}),
+    bedrock::CaseName());
 
 TEST_F(HistoryGateTest, ASigtermWhileTheTestsRunPutsTheBranchBack) {
   Branch("signal_tests", base_);
@@ -5215,11 +5348,30 @@ TEST_F(RunSetTest, ATestThatStoppedRunningIsRefusedWithTheText) {
   }
 }
 
-TEST_F(RunSetTest, ARenameIsALossToo) {
-  Put("run_set.txt", "//a:t\n//a:u_uml\n");
-  Commit("rename u", kNoCoAuthor);
+struct RunSetThatLost {
+  std::string_view name;
+  std::string_view run_set;
+  std::string_view subject;
+};
+
+class LostTestTest : public RunSetTest,
+                     public testing::WithParamInterface<RunSetThatLost> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(LostTestTest, IsRefused) {
+  Put("run_set.txt", GetParam().run_set);
+  Commit(GetParam().subject, kNoCoAuthor);
   Refuses(Refusal(kLostU));
 }
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, LostTestTest,
+    testing::Values(RunSetThatLost{"ARenameIsALossToo", "//a:t\n//a:u_uml\n",
+                                   "rename u"},
+                    RunSetThatLost{"ATestMadeIncompatibleStopsRunning",
+                                   "//a:t\n!//a:u\n", "u incompatible"}),
+    bedrock::CaseName());
 
 TEST_F(RunSetTest, EveryLostTestIsNamedOnALineOfItsOwn) {
   Put("run_set.txt",
@@ -5282,15 +5434,85 @@ TEST_F(WaiverTest, AMovedTestWhoseTargetRunsIsWaivedAndTheGateSaysSo) {
                            ": Weakens: //a:u: moved to //a:v, runs as v now")));
 }
 
-TEST_F(WaiverTest, ASubsumedTestWhoseCoverRunsIsWaived) {
-  DropUForV("Weakens: //a:u: subsumed by //a:t\n");
+class AcceptedWaiverTest : public WaiverTest,
+                           public testing::WithParamInterface<
+                               bedrock::NamedInput<std::string_view>> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(AcceptedWaiverTest, TheLostTestIsWaived) {
+  DropUForV(GetParam().input);
   Passes();
 }
 
-TEST_F(WaiverTest, ANightOnlyReasonInProseIsRefused) {
-  DropUForV("Weakens: //a:u: no gate runs it any more, every night does\n");
-  RefusedBecause("none of the three");
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, AcceptedWaiverTest,
+    testing::Values(
+        bedrock::NamedInput<std::string_view>{
+            "ASubsumedTestWhoseCoverRunsIsWaived",
+            "Weakens: //a:u: subsumed by //a:t\n"},
+        bedrock::NamedInput<std::string_view>{
+            "RussWithARealDateAndWordsWaives",
+            "Weakens: //a:u: russ 2020-01-02: \"Yes please\"\n"},
+        bedrock::NamedInput<std::string_view>{
+            "EveryWeakensLineOfACommitIsRead",
+            "Weakens: none: docs\nWeakens: //a:u: moved to //a:v\n"},
+        bedrock::NamedInput<std::string_view>{
+            "AWrappedWeakensLineIsReadWhole",
+            "Weakens: //a:u:\n moved to //a:v\n"},
+        // The weakens tool reads the final paragraph, which here holds the line
+        // and the trailer; the stage reads it the same way.
+        bedrock::NamedInput<std::string_view>{
+            "AWeakensLineBeforeAProseParagraphWaivesAsTheToolReadsIt",
+            "Some prose about it.\n\nWeakens: //a:u: moved to //a:v\n"},
+        // For a label too long for the first line. The weakens tool reads it
+        // alike.
+        bedrock::NamedInput<std::string_view>{
+            "AWaiverMayStartOnTheLineBelow",
+            "Weakens:\n //a:u: moved to //a:v\n"}),
+    bedrock::CaseName());
+
+struct RefusedWaiver {
+  std::string_view name;
+  std::string_view lines;
+  std::string_view message;
+};
+
+class RefusedWaiverTest : public WaiverTest,
+                          public testing::WithParamInterface<RefusedWaiver> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(RefusedWaiverTest, SaysWhy) {
+  DropUForV(GetParam().lines);
+  RefusedBecause(GetParam().message);
 }
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, RefusedWaiverTest,
+    testing::Values(
+        RefusedWaiver{
+            "ANightOnlyReasonInProseIsRefused",
+            "Weakens: //a:u: no gate runs it any more, every night does\n",
+            "none of the three"},
+        // The fake lists the tests of run_set.txt as the run set: //a:manual is
+        // in the tree, tagged manual, and so is not in it.
+        RefusedWaiver{"ASubsumedByAManualTestIsRefused",
+                      "Weakens: //a:u: subsumed by //a:manual\n",
+                      "//a:manual is not in the run set at TIP"},
+        RefusedWaiver{"ASubsumedByATestThatDoesNotExistIsRefused",
+                      "Weakens: //a:u: subsumed by //a:nowhere\n",
+                      "//a:nowhere is not in the run set at TIP"},
+        RefusedWaiver{"ASubjectThatStillExistsIsRefused",
+                      "Weakens: //a:u: subject deleted: README.md\n",
+                      "README.md still exists at TIP"},
+        RefusedWaiver{"ASubjectThatNeverExistedIsRefused",
+                      "Weakens: //a:u: subject deleted: never/was.txt\n",
+                      "never/was.txt does not exist at BASE"},
+        RefusedWaiver{"TheOldFreeTextFormWaivesNothingAnyMore",
+                      "Weakens: //a:u runs as //a:v now\n",
+                      "not `LABEL[, LABEL...]: REASON`"}),
+    bedrock::CaseName());
 
 // A waiver whose label does not come first can never hold: it is refused with
 // the range checks, minutes before the run set would find the test lost.
@@ -5307,21 +5529,26 @@ TEST_F(WaiverTest, AWaiverWhoseLabelIsNotFirstIsRefusedWithTheRangeChecks) {
   EXPECT_EQ(Log(".runset"), "") << "the run set was listed after a refusal";
 }
 
-TEST_F(WaiverTest, AFullStopAfterTheLabelIsRefusedWithTheRangeChecks) {
-  RefusedByItsForm("//a:u: subsumed by //a:v.", "`subsumed by ` takes one");
+class WaiverFormTest : public WaiverTest,
+                       public testing::WithParamInterface<RefusedWaiver> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(WaiverFormTest, IsRefusedWithTheRangeChecks) {
+  RefusedByItsForm(GetParam().lines, GetParam().message);
 }
 
-TEST_F(WaiverTest, ASubsumedByAManualTestIsRefused) {
-  // The fake lists the tests of run_set.txt as the run set: //a:manual is in
-  // the tree, tagged manual, and so is not in it.
-  DropUForV("Weakens: //a:u: subsumed by //a:manual\n");
-  RefusedBecause("//a:manual is not in the run set at TIP");
-}
-
-TEST_F(WaiverTest, ASubsumedByATestThatDoesNotExistIsRefused) {
-  DropUForV("Weakens: //a:u: subsumed by //a:nowhere\n");
-  RefusedBecause("//a:nowhere is not in the run set at TIP");
-}
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, WaiverFormTest,
+    testing::Values(
+        RefusedWaiver{"AFullStopAfterTheLabelIsRefusedWithTheRangeChecks",
+                      "//a:u: subsumed by //a:v.", "`subsumed by ` takes one"},
+        RefusedWaiver{"ADateAfterTheCommitsIsRefused",
+                      "//a:u: russ 2999-01-01: \"Yes please\"",
+                      "the date 2999-01-01 is after the commit's"},
+        RefusedWaiver{"EmptyWordsAreRefused", "//a:u: russ 2020-01-02: \"\"",
+                      "russ's words are empty"}),
+    bedrock::CaseName());
 
 TEST_F(WaiverTest, ADeletedSubjectIsWaivedWhenItExistedAtBaseAndNotAtTip) {
   Put("doomed.txt", "the subject\n");
@@ -5377,13 +5604,25 @@ class DeletedFileTest : public WaiverTest {
   }
 };
 
-TEST_F(DeletedFileTest, ADeletedTestFileIsTheTestNotWhatItTests) {
-  RefusedAsATestByName(DeleteSubject("tools/foo_test.cc"));
+class DeletedTestFileTest
+    : public DeletedFileTest,
+      public testing::WithParamInterface<bedrock::NamedInput<std::string>> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(DeletedTestFileTest, IsTheTestNotWhatItTests) {
+  RefusedAsATestByName(DeleteSubject(GetParam().input));
 }
 
-TEST_F(DeletedFileTest, ADeletedGuestScriptIsTheTestNotWhatItTests) {
-  RefusedAsATestByName(DeleteSubject("test/qemu/guest/x.sh"));
-}
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(Cases, DeletedTestFileTest,
+                         testing::Values(
+                             bedrock::NamedInput<std::string>{
+                                 "ADeletedTestFileIsTheTestNotWhatItTests",
+                                 "tools/foo_test.cc"},
+                             bedrock::NamedInput<std::string>{
+                                 "ADeletedGuestScriptIsTheTestNotWhatItTests",
+                                 "test/qemu/guest/x.sh"}),
+                         bedrock::CaseName());
 
 TEST_F(DeletedFileTest, ASourceOfTheTestThatIsNoTestByNameIsRefusedToo) {
   std::string base = DeleteSubject("dcfs/widget.cc");
@@ -5488,30 +5727,6 @@ TEST_F(DeletedFileTest, SourcesThatCannotBeReadAtBaseAreNoWaiver) {
   EXPECT_THAT(run.out, HasSubstr("cannot read the files //a:u names at BASE"));
 }
 
-TEST_F(WaiverTest, ASubjectThatStillExistsIsRefused) {
-  DropUForV("Weakens: //a:u: subject deleted: README.md\n");
-  RefusedBecause("README.md still exists at TIP");
-}
-
-TEST_F(WaiverTest, ASubjectThatNeverExistedIsRefused) {
-  DropUForV("Weakens: //a:u: subject deleted: never/was.txt\n");
-  RefusedBecause("never/was.txt does not exist at BASE");
-}
-
-TEST_F(WaiverTest, RussWithARealDateAndWordsWaives) {
-  DropUForV("Weakens: //a:u: russ 2020-01-02: \"Yes please\"\n");
-  Passes();
-}
-
-TEST_F(WaiverTest, ADateAfterTheCommitsIsRefused) {
-  RefusedByItsForm("//a:u: russ 2999-01-01: \"Yes please\"",
-                   "the date 2999-01-01 is after the commit's");
-}
-
-TEST_F(WaiverTest, EmptyWordsAreRefused) {
-  RefusedByItsForm("//a:u: russ 2020-01-02: \"\"", "russ's words are empty");
-}
-
 TEST_F(WaiverTest, TheRefusalSaysTheThreeFormsAndThatTheThirdMeansAskingRuss) {
   Put("run_set.txt", "//a:t\n");
   Commit("drop u", kNoCoAuthor);
@@ -5558,25 +5773,30 @@ TEST_F(WaiverTest, OneLabelAmongSeveralWithoutACoverIsRefusedAlone) {
   EXPECT_THAT(run.out, HasSubstr("run set: //a:w waived by "));
 }
 
-TEST_F(WaiverTest, ABareTargetNameWaivesNothing) {
-  DropUForV("Weakens: u runs as v now\n");
+class IdleWaiverTest : public WaiverTest,
+                       public testing::WithParamInterface<
+                           bedrock::NamedInput<std::string_view>> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(IdleWaiverTest, WaivesNothing) {
+  DropUForV(GetParam().input);
   Refuses(Refusal(kLostU));
 }
 
-TEST_F(WaiverTest, AnEntryThatNamesNoLostTestWaivesNothing) {
-  DropUForV("Weakens: none: docs\n");
-  Refuses(Refusal(kLostU));
-}
-
-TEST_F(WaiverTest, TheOldFreeTextFormWaivesNothingAnyMore) {
-  DropUForV("Weakens: //a:u runs as //a:v now\n");
-  RefusedBecause("not `LABEL[, LABEL...]: REASON`");
-}
-
-TEST_F(WaiverTest, ALongerLabelDoesNotWaiveTheTestItBegins) {
-  DropUForV("Weakens: //a:u_uml: moved to //a:v\n");
-  Refuses(Refusal(kLostU));
-}
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, IdleWaiverTest,
+    testing::Values(
+        bedrock::NamedInput<std::string_view>{"ABareTargetNameWaivesNothing",
+                                              "Weakens: u runs as v now\n"},
+        bedrock::NamedInput<std::string_view>{
+            "AnEntryThatNamesNoLostTestWaivesNothing", "Weakens: none: docs\n"},
+        bedrock::NamedInput<std::string_view>{
+            "ALongerLabelDoesNotWaiveTheTestItBegins",
+            "Weakens: //a:u_uml: moved to //a:v\n"},
+        bedrock::NamedInput<std::string_view>{"AnEmptyWeakensLineWaivesNothing",
+                                              "Weakens:\n"}),
+    bedrock::CaseName());
 
 TEST_F(WaiverTest, TwoTestsOfOneNameAreWaivedOneByOne) {
   Put("run_set.txt", "//a:t\n//a:u\n//b:u\n");
@@ -5591,34 +5811,6 @@ TEST_F(WaiverTest, TwoTestsOfOneNameAreWaivedOneByOne) {
               HasSubstr("1 test the gate runs at BASE no longer runs at TIP:\n"
                         "  //b:u; fix:"));
   EXPECT_THAT(run.out, HasSubstr("run set: //a:u waived by "));
-}
-
-TEST_F(WaiverTest, EveryWeakensLineOfACommitIsRead) {
-  DropUForV("Weakens: none: docs\nWeakens: //a:u: moved to //a:v\n");
-  Passes();
-}
-
-TEST_F(WaiverTest, AWrappedWeakensLineIsReadWhole) {
-  DropUForV("Weakens: //a:u:\n moved to //a:v\n");
-  Passes();
-}
-
-TEST_F(WaiverTest, AWeakensLineBeforeAProseParagraphWaivesAsTheToolReadsIt) {
-  // The weakens tool reads the final paragraph, which here holds the line and
-  // the trailer; the stage reads it the same way.
-  DropUForV("Some prose about it.\n\nWeakens: //a:u: moved to //a:v\n");
-  Passes();
-}
-
-TEST_F(WaiverTest, AWaiverMayStartOnTheLineBelow) {
-  // For a label too long for the first line. The weakens tool reads it alike.
-  DropUForV("Weakens:\n //a:u: moved to //a:v\n");
-  Passes();
-}
-
-TEST_F(WaiverTest, AnEmptyWeakensLineWaivesNothing) {
-  DropUForV("Weakens:\n");
-  Refuses(Refusal(kLostU));
 }
 
 TEST_F(WaiverTest, AMessageGitCannotReadIsNoVerdictNotARefusal) {
@@ -5673,20 +5865,39 @@ TEST_F(RunSetTest, ChangesThatKeepEveryTestRunningPass) {
   EXPECT_THAT(run.out, Not(HasSubstr("run set: //")));
 }
 
-TEST_F(RunSetTest, ATestBaseSkippedAsIncompatibleIsNoLossWhenItIsGone) {
-  Put("run_set.txt", "//a:t\n!//a:u\n");
-  Commit("u never runs", kNoCoAuthor);
+struct RunSetChange {
+  std::string_view name;
+  std::string_view base_run_set;
+  std::string_view base_subject;
+  std::string_view run_set;
+  std::string_view subject;
+};
+
+class KeptTestTest : public RunSetTest,
+                     public testing::WithParamInterface<RunSetChange> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(KeptTestTest, IsNoLoss) {
+  Put("run_set.txt", GetParam().base_run_set);
+  Commit(GetParam().base_subject, kNoCoAuthor);
   std::string base = Rev("HEAD");
-  Put("run_set.txt", "//a:t\n");
-  Commit("delete u", kNoCoAuthor);
+  Put("run_set.txt", GetParam().run_set);
+  Commit(GetParam().subject, kNoCoAuthor);
   Expect(0, "PASSED", {base, "HEAD"});
 }
 
-TEST_F(RunSetTest, ATestMadeIncompatibleStopsRunning) {
-  Put("run_set.txt", "//a:t\n!//a:u\n");
-  Commit("u incompatible", kNoCoAuthor);
-  Refuses(Refusal(kLostU));
-}
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, KeptTestTest,
+    testing::Values(
+        RunSetChange{"ATestBaseSkippedAsIncompatibleIsNoLossWhenItIsGone",
+                     "//a:t\n!//a:u\n", "u never runs", "//a:t\n", "delete u"},
+        // The local part runs the no-remote-exec tests.
+        RunSetChange{"ATestMovedToTheLocalPartStillRuns",
+                     "//a:t small\n//a:u small\n", "tests",
+                     "//a:t small\n//a:u small no-remote-exec\n",
+                     "u runs locally"}),
+    bedrock::CaseName());
 
 TEST_F(RunSetTest, ASizeFilterTheTipAddsLosesTheTestsItLeavesOut) {
   Put("run_set.txt", "//a:t small\n//a:u medium\n");
@@ -5723,16 +5934,6 @@ TEST_F(RunSetTest, ATagFilterTheTipAddsLosesTheTestsItLeavesOut) {
   EXPECT_EQ(run.code, 1) << run.out;
   EXPECT_THAT(run.out, HasSubstr("TIP:\n  //a:u; fix:"));
   // Not under --local: the remote part's filter is the command's own.
-  Expect(0, "PASSED", {base, "HEAD"});
-}
-
-TEST_F(RunSetTest, ATestMovedToTheLocalPartStillRuns) {
-  // The local part runs the no-remote-exec tests.
-  Put("run_set.txt", "//a:t small\n//a:u small\n");
-  Commit("tests", kNoCoAuthor);
-  std::string base = Rev("HEAD");
-  Put("run_set.txt", "//a:t small\n//a:u small no-remote-exec\n");
-  Commit("u runs locally", kNoCoAuthor);
   Expect(0, "PASSED", {base, "HEAD"});
 }
 
@@ -5811,16 +6012,37 @@ TEST_F(RunSetTest, ATreeWhoseEveryTestIsSkippedIsNoVerdictAtEitherEnd) {
   EXPECT_THAT(base.out, HasSubstr("no test"));
 }
 
-TEST_F(RunSetTest, AMissingEventFileIsNoVerdict) {
+struct FailedListing {
+  std::string_view name;
+  std::string_view message;
+  std::string variable;
+  std::string value;
+};
+
+class FailedListingTest : public RunSetTest,
+                          public testing::WithParamInterface<FailedListing> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(FailedListingTest, IsNoVerdict) {
   Change("docs", [&] { Append("README.md", "more\n"); });
-  Expect(2, "cannot read the tests Bazel listed at", {base_, "HEAD"},
-         {{"FAKE_RUNSET_NOFILE", "1"}});
+  Expect(2, GetParam().message, {base_, "HEAD"},
+         {{GetParam().variable, GetParam().value}});
 }
 
-TEST_F(RunSetTest, EventsCutShortAreNoVerdict) {
-  Change("docs", [&] { Append("README.md", "more\n"); });
-  Expect(2, "lastMessage", {base_, "HEAD"}, {{"FAKE_RUNSET_CUT", "1"}});
-}
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, FailedListingTest,
+    testing::Values(FailedListing{"AMissingEventFileIsNoVerdict",
+                                  "cannot read the tests Bazel listed at",
+                                  "FAKE_RUNSET_NOFILE", "1"},
+                    FailedListing{"EventsCutShortAreNoVerdict", "lastMessage",
+                                  "FAKE_RUNSET_CUT", "1"},
+                    FailedListing{"AnyOtherBazelExitIsNoVerdictNamingIt",
+                                  "bazel exit 37", "FAKE_RUNSET_STATUS", "37"},
+                    FailedListing{"ARunWithoutAKeyNamesTheRemedy",
+                                  "no BuildBuddy key: run with --local",
+                                  "FAKE_NOKEY", "34"}),
+    bedrock::CaseName());
 
 TEST_F(RunSetTest, FiltersTheGateCannotJudgeAreNoVerdict) {
   Put("rc_options.txt", "--test_lang_filters=cc\n");
@@ -5828,17 +6050,6 @@ TEST_F(RunSetTest, FiltersTheGateCannotJudgeAreNoVerdict) {
   Result run = Gate({base_, "HEAD"});
   EXPECT_EQ(run.code, 2) << run.out;
   EXPECT_THAT(run.out, HasSubstr("test_lang_filters is set"));
-}
-
-TEST_F(RunSetTest, AnyOtherBazelExitIsNoVerdictNamingIt) {
-  Change("docs", [&] { Append("README.md", "more\n"); });
-  Expect(2, "bazel exit 37", {base_, "HEAD"}, {{"FAKE_RUNSET_STATUS", "37"}});
-}
-
-TEST_F(RunSetTest, ARunWithoutAKeyNamesTheRemedy) {
-  Change("docs", [&] { Append("README.md", "more\n"); });
-  Expect(2, "no BuildBuddy key: run with --local", {base_, "HEAD"},
-         {{"FAKE_NOKEY", "34"}});
 }
 
 TEST_F(RunSetTest, ABaseWithoutTestRootsNamesItselfNotTip) {

@@ -13,6 +13,7 @@
 #include "absl/strings/str_cat.h"
 #include "bedrock/backing_syscalls.h"
 #include "bedrock/fd.h"
+#include "bedrock/testonly/case_name.h"
 #include "bedrock/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -85,17 +86,34 @@ TEST(SyncTraceTest, RejectsMissingWindowAndPreSyncLeakage) {
       StatusIs(absl::StatusCode::kFailedPrecondition, HasSubstr("pre-sync")));
 }
 
-TEST(SyncTraceTest, RejectsBackgroundWorkAtItsLine) {
+class SyncTraceBackgroundWorkTest
+    : public testing::TestWithParam<bedrock::NamedInput<std::string_view>> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(SyncTraceBackgroundWorkTest, IsRejectedAtItsLine) {
   auto spec = Case(SyncFilesystem::kExt4);
   EXPECT_THAT(
-      ParseSyncTrace(
-          "run-100 [000] .... 1: tracing_mark_write: sync_begin\n"
-          "worker-20 [000] .... 2: workqueue_execute_start: work struct "
-          "0: function ext4_discard_work\n"
-          "run-100 [000] .... 3: tracing_mark_write: sync_end\n",
-          spec, "254:16"),
+      ParseSyncTrace(GetParam().input, spec, "254:16"),
       StatusIs(absl::StatusCode::kFailedPrecondition, HasSubstr("line 2")));
 }
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, SyncTraceBackgroundWorkTest,
+    testing::Values(
+        bedrock::NamedInput<std::string_view>{
+            "RejectsBackgroundWorkAtItsLine",
+            "run-100 [000] .... 1: tracing_mark_write: sync_begin\n"
+            "worker-20 [000] .... 2: workqueue_execute_start: work struct "
+            "0: function ext4_discard_work\n"
+            "run-100 [000] .... 3: tracing_mark_write: sync_end\n"},
+        bedrock::NamedInput<std::string_view>{
+            "TheDirectoryShapeStillForbidsTheEndIoWorker",
+            "run-100 [000] .... 1: tracing_mark_write: sync_begin\n"
+            "worker-20 [000] .... 2: workqueue_execute_start: work struct 0: "
+            "function ext4_end_io_rsv_work\n"
+            "run-100 [000] .... 3: tracing_mark_write: sync_end\n"}),
+    bedrock::CaseName());
 
 TEST(SyncCountsTest, Ext4BoundAndTailRelationshipFailClosed) {
   auto spec = Case(SyncFilesystem::kExt4, kDirectories, SyncArm::kSyncfs);
@@ -779,18 +797,6 @@ TEST(SyncTraceTest, FileShapesAllowIoAfterTheFirstFsyncAndItsWorkers) {
   EXPECT_EQ(result->bios.meta_sectors, 8);
   EXPECT_EQ(result->bios.read_bios, 2);
   EXPECT_EQ(result->bios.read_sectors, 24);
-}
-
-TEST(SyncTraceTest, TheDirectoryShapeStillForbidsTheEndIoWorker) {
-  auto spec = Case(SyncFilesystem::kExt4);
-  EXPECT_THAT(
-      ParseSyncTrace(
-          "run-100 [000] .... 1: tracing_mark_write: sync_begin\n"
-          "worker-20 [000] .... 2: workqueue_execute_start: work struct 0: "
-          "function ext4_end_io_rsv_work\n"
-          "run-100 [000] .... 3: tracing_mark_write: sync_end\n",
-          spec, "254:16"),
-      StatusIs(absl::StatusCode::kFailedPrecondition, HasSubstr("line 2")));
 }
 
 TEST(SyncCountsTest, NewFilesWriteTheirPagesRightAfterAndNothingAfterward) {

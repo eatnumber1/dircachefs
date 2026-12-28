@@ -16,6 +16,7 @@
 #include "absl/strings/strip.h"
 #include "bedrock/subprocess.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/case_name.h"
 #include "bedrock/testonly/files.h"
 #include "clang/Frontend/FrontendAction.h"
 #include "clang/Serialization/PCHContainerOperations.h"
@@ -105,9 +106,23 @@ std::vector<std::string> Uses(std::string_view code) {
   return uses;
 }
 
-TEST(HeaderUsesTest, IncludingTheHeaderUsesNothingOfIt) {
-  EXPECT_THAT(Uses("int f() { return 1; }"), IsEmpty());
+class HeaderUsesNoneTest
+    : public testing::TestWithParam<bedrock::NamedInput<std::string_view>> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(HeaderUsesNoneTest, UsesNothingOfTheHeader) {
+  EXPECT_THAT(Uses(GetParam().input), IsEmpty());
 }
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, HeaderUsesNoneTest,
+    testing::Values(
+        bedrock::NamedInput<std::string_view>{
+            "IncludingTheHeaderUsesNothingOfIt", "int f() { return 1; }"},
+        bedrock::NamedInput<std::string_view>{
+            "AMacroOfTheCompilerIsNotOfTheHeader", "int n = __LINE__;"}),
+    bedrock::CaseName());
 
 TEST(HeaderUsesTest, AStructureIsUsedByNameAndByMember) {
   EXPECT_THAT(Uses("lib_stat s;"), ElementsAre("struct | lib_stat | 1"));
@@ -140,10 +155,6 @@ TEST(HeaderUsesTest, ANumberIsAUseAndSoIsWhatItsMacroNames) {
   EXPECT_THAT(Uses("unsigned long n = LIB_CALL;"),
               ElementsAre("macro | LIB_CALL | 1", "macro | LIB_NUMBER | 1",
                           "struct | lib_request | 1"));
-}
-
-TEST(HeaderUsesTest, AMacroOfTheCompilerIsNotOfTheHeader) {
-  EXPECT_THAT(Uses("int n = __LINE__;"), IsEmpty());
 }
 
 TEST(HeaderUsesTest, AMacroHasTheLinesOfItsDefinition) {

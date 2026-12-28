@@ -20,6 +20,7 @@
 #include "bedrock/fd.h"
 #include "bedrock/status.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/case_name.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/crash_sequence_test.h"
@@ -108,17 +109,26 @@ class FaultAceTest : public CrashSequenceTest {
   }
 };
 
-TEST_F(FaultAceTest, ACutAfterChanges) {
-  ExpectSequencesHold(Persistence::kNone);
+class FaultAceCutTest
+    : public FaultAceTest,
+      public testing::WithParamInterface<bedrock::NamedInput<Persistence>> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(FaultAceCutTest, TheSequencesHold) {
+  ExpectSequencesHold(GetParam().input);
 }
 
-TEST_F(FaultAceTest, ACutAfterASyncPointKeepsWhatWasBeforeIt) {
-  ExpectSequencesHold(Persistence::kSyncPoint);
-}
-
-TEST_F(FaultAceTest, ACutAfterASyncfsKeepsWhatWasBeforeIt) {
-  ExpectSequencesHold(Persistence::kSyncfs);
-}
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, FaultAceCutTest,
+    testing::Values(
+        bedrock::NamedInput<Persistence>{"ACutAfterChanges",
+                                         Persistence::kNone},
+        bedrock::NamedInput<Persistence>{
+            "ACutAfterASyncPointKeepsWhatWasBeforeIt", Persistence::kSyncPoint},
+        bedrock::NamedInput<Persistence>{"ACutAfterASyncfsKeepsWhatWasBeforeIt",
+                                         Persistence::kSyncfs}),
+    bedrock::CaseName());
 
 // The witness: with no persistence point, the change is lost and that is seen.
 // (That a difference between dcfs and the backing filesystem is seen is

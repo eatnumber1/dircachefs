@@ -15,6 +15,7 @@
 #include "absl/base/no_destructor.h"
 #include "absl/container/flat_hash_set.h"
 #include "absl/strings/str_cat.h"
+#include "bedrock/testonly/case_name.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -164,11 +165,25 @@ TEST(JudgeTest, NativeTimeoutIsNoAnswerEvenWhenDcfsTimesOutToo) {
 
 // ---- Judge: dcfs failure ----------------------------------------------------
 
-TEST(JudgeTest, DcfsCrashWhereNativeCompletedIsDcfsFailure) {
-  EXPECT_EQ(
-      Judge(Parse(Output(0, 5)), Parse(Output(0, 5), kCrash), (*kNoKnown)),
-      Verdict::kDcfsFailure);
+class JudgeDcfsExitTest
+    : public testing::TestWithParam<bedrock::NamedInput<Exit>> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(JudgeDcfsExitTest, AnotherExitThanNativesIsDcfsFailure) {
+  EXPECT_EQ(Judge(Parse(Output(0, 5)), Parse(Output(0, 5), GetParam().input),
+                  (*kNoKnown)),
+            Verdict::kDcfsFailure);
 }
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, JudgeDcfsExitTest,
+    testing::Values(
+        bedrock::NamedInput<Exit>{"DcfsCrashWhereNativeCompletedIsDcfsFailure",
+                                  kCrash},
+        bedrock::NamedInput<Exit>{
+            "DcfsNonZeroExitWhereNativeExitedZeroIsDcfsFailure", kFailedExit}),
+    bedrock::CaseName());
 
 TEST(JudgeTest, DcfsTimeoutWhereNativeCompletedIsDcfsFailure) {
   EXPECT_EQ(Judge(Parse(Output(0, 5)), Parse("", kTimeout), (*kNoKnown)),
@@ -178,12 +193,6 @@ TEST(JudgeTest, DcfsTimeoutWhereNativeCompletedIsDcfsFailure) {
 TEST(JudgeTest, DcfsEmptyOutputWhereNativeCompletedIsDcfsFailure) {
   EXPECT_EQ(Judge(Parse(Output(0, 5)), Parse(""), (*kNoKnown)),
             Verdict::kDcfsFailure);
-}
-
-TEST(JudgeTest, DcfsNonZeroExitWhereNativeExitedZeroIsDcfsFailure) {
-  EXPECT_EQ(
-      Judge(Parse(Output(0, 5)), Parse(Output(0, 5), kFailedExit), (*kNoKnown)),
-      Verdict::kDcfsFailure);
 }
 
 TEST(JudgeTest, ExtraFailedNameOnlyUnderDcfsIsDcfsFailure) {
@@ -205,20 +214,25 @@ TEST(JudgeTest, BothFailAndDcfsFailsOneMoreNameIsDcfsFailure) {
             Verdict::kDcfsFailure);
 }
 
-TEST(JudgeTest, FewerTestsUnderDcfsIsDcfsFailure) {
-  EXPECT_EQ(Judge(Parse(Output(0, 5)), Parse(Output(0, 4)), (*kNoKnown)),
+class JudgeTestCountTest
+    : public testing::TestWithParam<bedrock::NamedInput<int>> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(JudgeTestCountTest, AnotherCountThanNativesIsDcfsFailure) {
+  EXPECT_EQ(Judge(Parse(Output(0, 5)), Parse(Output(0, GetParam().input)),
+                  (*kNoKnown)),
             Verdict::kDcfsFailure);
 }
 
-TEST(JudgeTest, MoreTestsUnderDcfsIsDcfsFailure) {
-  EXPECT_EQ(Judge(Parse(Output(0, 5)), Parse(Output(0, 6)), (*kNoKnown)),
-            Verdict::kDcfsFailure);
-}
-
-TEST(JudgeTest, DcfsZeroTestsWhereNativeRanSomeIsDcfsFailure) {
-  EXPECT_EQ(Judge(Parse(Output(0, 5)), Parse(Output(0, 0)), (*kNoKnown)),
-            Verdict::kDcfsFailure);
-}
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, JudgeTestCountTest,
+    testing::Values(
+        bedrock::NamedInput<int>{"FewerTestsUnderDcfsIsDcfsFailure", 4},
+        bedrock::NamedInput<int>{"MoreTestsUnderDcfsIsDcfsFailure", 6},
+        bedrock::NamedInput<int>{"DcfsZeroTestsWhereNativeRanSomeIsDcfsFailure",
+                                 0}),
+    bedrock::CaseName());
 
 // ---- Judge: same ------------------------------------------------------------
 

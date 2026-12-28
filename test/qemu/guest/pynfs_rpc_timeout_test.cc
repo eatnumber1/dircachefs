@@ -13,8 +13,10 @@
 // timeout.
 
 #include <string>
+#include <string_view>
 
 #include "absl/status/status_matchers.h"
+#include "bedrock/testonly/case_name.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/pynfs_rpc_timeout_probes.h"
@@ -216,12 +218,26 @@ TEST(PynfsRpcTimeout, The41ClientWaitsAndIsToldWhenTheConnectionCloses) {
       IsOk());
 }
 
-TEST(PynfsRpcTimeout, EveryCompoundOfThe41ClientWaitsWithoutATimeout) {
-  EXPECT_THAT(PynfsRunPython(kProbeClient, kClient41), IsOk());
+struct TimeoutProbe {
+  std::string_view name;
+  std::string_view probe;
+  std::string_view client;
+};
+
+class PynfsRpcTimeoutTest : public testing::TestWithParam<TimeoutProbe> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(PynfsRpcTimeoutTest, IsNotSet) {
+  EXPECT_THAT(PynfsRunPython(GetParam().probe, GetParam().client), IsOk());
 }
 
-TEST(PynfsRpcTimeout, TheSocketsAClientWaitsOnHaveNoTimeout) {
-  EXPECT_THAT(PynfsRunPython(kProbe, kRpc40), IsOk());
-}
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, PynfsRpcTimeoutTest,
+    testing::Values(
+        TimeoutProbe{"EveryCompoundOfThe41ClientWaitsWithoutATimeout",
+                     kProbeClient, kClient41},
+        TimeoutProbe{"TheSocketsAClientWaitsOnHaveNoTimeout", kProbe, kRpc40}),
+    bedrock::CaseName());
 
 }  // namespace

@@ -26,6 +26,7 @@
 #include "absl/strings/strip.h"
 #include "bedrock/subprocess.h"
 #include "bedrock/syscalls.h"
+#include "bedrock/testonly/case_name.h"
 #include "bedrock/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -461,23 +462,35 @@ TEST_F(TreeFilesTest, NoTrackedFileTellsClangFormatToIgnoreFiles) {
          "clang-format and //tools:format agree about the files";
 }
 
-TEST_F(TreeFilesTest, EveryGuestFileIsDeclared) {
-  EXPECT_THAT(
-      Differences(Declared("GUEST_FILES"), Tracked([](const std::string &path) {
-                    return absl::StartsWith(path, kGuestDirectory);
-                  }),
-                  kGuestFix),
-      IsEmpty());
+struct DeclaredDirectory {
+  std::string_view name;
+  std::string_view variable;
+  std::string_view directory;
+  Fix fix;
+};
+
+class TreeFilesDirectoryTest
+    : public TreeFilesTest,
+      public testing::WithParamInterface<DeclaredDirectory> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(TreeFilesDirectoryTest, EveryFileIsDeclared) {
+  EXPECT_THAT(Differences(Declared(GetParam().variable),
+                          Tracked([](const std::string &path) {
+                            return absl::StartsWith(path, GetParam().directory);
+                          }),
+                          GetParam().fix),
+              IsEmpty());
 }
 
-TEST_F(TreeFilesTest, EveryRuleFileIsDeclared) {
-  EXPECT_THAT(
-      Differences(Declared("RULE_FILES"), Tracked([](const std::string &path) {
-                    return absl::StartsWith(path, kRulesDirectory);
-                  }),
-                  kRuleFix),
-      IsEmpty());
-}
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, TreeFilesDirectoryTest,
+    testing::Values(DeclaredDirectory{"EveryGuestFileIsDeclared", "GUEST_FILES",
+                                      kGuestDirectory, kGuestFix},
+                    DeclaredDirectory{"EveryRuleFileIsDeclared", "RULE_FILES",
+                                      kRulesDirectory, kRuleFix}),
+    bedrock::CaseName());
 
 TEST_F(TreeFilesTest, TheDocumentsAndSettingsAreTracked) {
   absl::btree_set<std::string> documents = Declared("DOC_FILES");

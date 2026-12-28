@@ -7,6 +7,7 @@
 #include <string_view>
 
 #include "absl/strings/str_cat.h"
+#include "bedrock/testonly/case_name.h"
 #include "gmock/gmock.h"
 #include "groundrules/refusal_testonly.h"
 #include "gtest/gtest.h"
@@ -180,18 +181,25 @@ TEST(NoCopiesTest, ADefinitionIsACopy) {
                            HasSubstr("a.h defines lib_gen")));
 }
 
-TEST(NoCopiesTest, AUnionIsAStructure) {
-  EXPECT_THAT(CheckNoCopies(kDefines, Source("a.h",
-                                             "union lib_stat { int i; "
-                                             "};")),
+class NoCopiesDefinitionTest
+    : public testing::TestWithParam<bedrock::NamedInput<std::string_view>> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(NoCopiesDefinitionTest, IsReported) {
+  EXPECT_THAT(CheckNoCopies(kDefines, Source("a.h", GetParam().input)),
               SizeIs(1));
 }
 
-TEST(NoCopiesTest, AParameterListMayHoldAnother) {
-  EXPECT_THAT(
-      CheckNoCopies(kDefines, Source("a.h", "int lib_gen(int (*f)(int)) {}")),
-      SizeIs(1));
-}
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, NoCopiesDefinitionTest,
+    testing::Values(
+        bedrock::NamedInput<std::string_view>{"AUnionIsAStructure",
+                                              "union lib_stat { int i; "
+                                              "};"},
+        bedrock::NamedInput<std::string_view>{"AParameterListMayHoldAnother",
+                                              "int lib_gen(int (*f)(int)) {}"}),
+    bedrock::CaseName());
 
 TEST(NoCopiesTest, WhatOnlyLooksLikeADefinitionIsNone) {
   for (std::string_view text :

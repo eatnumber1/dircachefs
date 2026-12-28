@@ -16,6 +16,7 @@
 #include "absl/strings/str_replace.h"
 #include "absl/strings/str_split.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/case_name.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "re2/re2.h"
@@ -182,10 +183,30 @@ void RefusesOverDirt(std::string_view name,
             Not(HasSubstr("reset"))));
 }
 
-TEST(MainGuardTest, MainDoesNotMoveOverAnEditedFile) {
-  RefusesOverDirt(
-      "edited", [](GuardedRepo &repo) { repo.Write("base.txt", "edited\n"); });
+struct Dirt {
+  std::string_view name;
+  std::string_view kind;
+  std::string path;
+  std::string_view contents;
+};
+
+class MainGuardDirtTest : public testing::TestWithParam<Dirt> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(MainGuardDirtTest, MainDoesNotMoveOverIt) {
+  RefusesOverDirt(GetParam().kind, [](GuardedRepo &repo) {
+    repo.Write(GetParam().path, GetParam().contents);
+  });
 }
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, MainGuardDirtTest,
+    testing::Values(Dirt{"MainDoesNotMoveOverAnEditedFile", "edited",
+                         "base.txt", "edited\n"},
+                    Dirt{"MainDoesNotMoveOverAnUntrackedFile", "untracked",
+                         "stray.txt", "stray\n"}),
+    bedrock::CaseName());
 
 // Only the index differs from the new commit: the work tree has base.txt's
 // content again.
@@ -194,12 +215,6 @@ TEST(MainGuardTest, MainDoesNotMoveOverAStagedChange) {
     repo.Write("base.txt", "staged\n");
     repo.Git({"add", "base.txt"});
     repo.Write("base.txt", "base\n");
-  });
-}
-
-TEST(MainGuardTest, MainDoesNotMoveOverAnUntrackedFile) {
-  RefusesOverDirt("untracked", [](GuardedRepo &repo) {
-    repo.Write("stray.txt", "stray\n");
   });
 }
 

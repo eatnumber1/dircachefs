@@ -42,6 +42,7 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_join.h"
+#include "absl/strings/str_replace.h"
 #include "absl/strings/str_split.h"
 #include "bedrock/backing_syscalls.h"
 #include "bedrock/fd.h"
@@ -49,6 +50,7 @@
 #include "bedrock/status.h"
 #include "bedrock/syscalls.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/case_name.h"
 #include "bedrock/testonly/files.h"
 #include "bedrock/testonly/process.h"
 #include "gmock/gmock.h"
@@ -323,9 +325,11 @@ class OverlayOverDcfsTest : public ::testing::Test {
  protected:
   // Each test's own directories, under one named for it.
   void SetUp() override {
-    std::string dir =
-        Path(TestTmp(),
-             ::testing::UnitTest::GetInstance()->current_test_info()->name());
+    std::string dir = Path(
+        TestTmp(),
+        absl::StrReplaceAll(
+            ::testing::UnitTest::GetInstance()->current_test_info()->name(),
+            {{"/", "_"}}));
     ASSERT_THAT(Mkdir(dir), absl_testing::IsOk());
     source_ = Path(dir, "src");
     mnt_ = Path(dir, "mnt");
@@ -422,13 +426,39 @@ class OverlayOverDcfsTest : public ::testing::Test {
   std::unique_ptr<DaemonMount> mount_;
 };
 
-TEST_F(OverlayOverDcfsTest, AnUpperOnDcfsGoesAsOnTheDisk) {
-  ExpectSameAsNative("upper", false);
+struct OverlayLayer {
+  std::string_view name;
+  std::string_view on_dcfs;
+  bool lower_xattrs;
+};
+
+class OverlayLayerOnDcfsTest
+    : public OverlayOverDcfsTest,
+      public testing::WithParamInterface<OverlayLayer> {};
+
+// ALowerOnDcfsTrustedXattrIsCopiedUpAsOnTheDisk decides whether a LISTXATTR
+// with uid 0 and the pid of a caller that may lack CAP_SYS_ADMIN needs handling
+// of its own. A lower on dcfs gets one: a copy-up lists and copies the lower's
+// xattrs with the mounter's credentials in the calling task
+// (fs/overlayfs/copy_up.c:ovl_copy_up_flags, with_ovl_creds; ovl_copy_xattr,
+// Linux v7.3-rc7). ext4 lists trusted.* names to the mounter, who holds it
+// (fs/ext4/xattr_trusted.c:ext4_xattr_trusted_list), so the disk copies them
+// for all three users. Rule 2 of the F1471 design would filter the listing by
+// the calling thread's capabilities from /proc and leave trusted.k behind.
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(OverlayLayerOnDcfsTest, GoesAsOnTheDisk) {
+  ExpectSameAsNative(GetParam().on_dcfs, GetParam().lower_xattrs);
 }
 
-TEST_F(OverlayOverDcfsTest, ALowerOnDcfsGoesAsOnTheDisk) {
-  ExpectSameAsNative("lower", false);
-}
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, OverlayLayerOnDcfsTest,
+    testing::Values(
+        OverlayLayer{"AnUpperOnDcfsGoesAsOnTheDisk", "upper", false},
+        OverlayLayer{"ALowerOnDcfsGoesAsOnTheDisk", "lower", false},
+        OverlayLayer{"ALowerOnDcfsTrustedXattrIsCopiedUpAsOnTheDisk", "lower",
+                     true}),
+    bedrock::CaseName());
 
 // overlayfs sets an upper's flags with its mounter's credentials in the
 // calling task, a copy-up's FS_NOATIME_FL (copy_up.c:ovl_copy_fileattr) and a
@@ -619,19 +649,6 @@ TEST_F(OverlayOverDcfsTest, AnIdmappedOverlayTakesChownsAsOnTheDisk) {
               absl_testing::IsOkAndHolds(
                   idmaps ? absl::StrCat(kThroughIt, "ok 1000 755")
                          : std::string(kNoSuchOverlay)));
-}
-
-// A copy-up lists and copies the lower's xattrs with the mounter's
-// credentials in the calling task (fs/overlayfs/copy_up.c:ovl_copy_up_flags,
-// with_ovl_creds; ovl_copy_xattr, Linux v7.3-rc7): a lower on dcfs gets a
-// LISTXATTR with uid 0 and the pid of a caller that may lack CAP_SYS_ADMIN.
-// ext4 lists trusted.* names to the mounter, who holds it
-// (fs/ext4/xattr_trusted.c:ext4_xattr_trusted_list), so the disk copies them
-// for all three users. Rule 2 of the F1471 design would filter the listing
-// by the calling thread's capabilities from /proc and leave trusted.k behind;
-// this test decides whether that listing needs handling of its own.
-TEST_F(OverlayOverDcfsTest, ALowerOnDcfsTrustedXattrIsCopiedUpAsOnTheDisk) {
-  ExpectSameAsNative("lower", true);
 }
 
 }  // namespace

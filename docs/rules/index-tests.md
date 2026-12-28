@@ -68,10 +68,6 @@ the date where there is one and a link to the section that holds its reasoning.
   fields](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/test-strings-by-fields.md),
   [The forged-request harness](/docs/rules/style/forged-request-harness.md),
   [Guest script line protocol](/docs/rules/style/guest-script-line-protocol.md).
-- A behaviour is tested one way: two tests that cover the same behaviour are
-  deduplicated, and a suite that fully subsumes another is not run beside it
-  (russ, 2026-12-11). [style
-  2](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/test-each-behaviour-one-way.md)
 - Killing the machine (the QEMU or User-Mode Linux process) is the one
   definition of power failure for dcfs; a test whose disk discards writes while
   the guest runs stops dcfs cleanly first (russ, 2026-12-11).

@@ -848,6 +848,7 @@ cc_test(
     deps = [
         ":mutant_record",
         ":test_graph",
+        "@bedrock//bedrock/testonly:case_name",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
@@ -884,6 +885,7 @@ cc_test(
         ":program_host",
         ":verdict",
         "@absl//absl/strings",
+        "@bedrock//bedrock/testonly:case_name",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
@@ -1404,6 +1406,7 @@ cc_test(
         "@absl//absl/status:status_matchers",
         "@absl//absl/strings",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@bedrock//bedrock/testonly:case_name",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],

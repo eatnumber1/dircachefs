@@ -13,6 +13,7 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/strip.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/case_name.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/elf_interpreter.h"
@@ -47,62 +48,55 @@ class TclshTest : public testing::Test {
   std::string directory_;
 };
 
-TEST_F(TclshTest, Arithmetic) {
-  EXPECT_THAT(Tcl("puts [expr {1 + 2}]"), IsOkAndHolds(FieldsAre(0, "3\n")));
+struct Script {
+  std::string_view name;
+  std::string_view script;
+  std::string_view output;
+};
+
+class TclshScriptTest : public TclshTest,
+                        public testing::WithParamInterface<Script> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(TclshScriptTest, PrintsWhatItShould) {
+  EXPECT_THAT(Tcl(GetParam().script),
+              IsOkAndHolds(FieldsAre(0, GetParam().output)));
 }
 
-TEST_F(TclshTest, IsThePinnedVersion) {
-  EXPECT_THAT(Tcl("puts [info patchlevel]"),
-              IsOkAndHolds(FieldsAre(0, "8.6.18\n")));
-}
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, TclshScriptTest,
+    testing::Values(
+        Script{"Arithmetic", "puts [expr {1 + 2}]", "3\n"},
+        Script{"IsThePinnedVersion", "puts [info patchlevel]", "8.6.18\n"},
+        Script{"HasThreads", "puts $tcl_platform(threaded)", "1\n"},
+        Script{"HasTheBundledZlib", "puts [zlib crc32 hello]", "907060870\n"},
 
-TEST_F(TclshTest, HasThreads) {
-  EXPECT_THAT(Tcl("puts $tcl_platform(threaded)"),
-              IsOkAndHolds(FieldsAre(0, "1\n")));
-}
+        // parray comes from the tclIndex of the library: it is no command until
+        // auto_load defines it.
+        Script{"FindsItsScriptLibrary", "puts [auto_load parray]", "1\n"},
 
-TEST_F(TclshTest, HasTheBundledZlib) {
-  EXPECT_THAT(Tcl("puts [zlib crc32 hello]"),
-              IsOkAndHolds(FieldsAre(0, "907060870\n")));
-}
-
-TEST_F(TclshTest, FindsItsScriptLibrary) {
-  // parray comes from the tclIndex of the library: it is no command until
-  // auto_load defines it.
-  EXPECT_THAT(Tcl("puts [auto_load parray]"),
-              IsOkAndHolds(FieldsAre(0, "1\n")));
-}
-
-// What SQLite's generator scripts (tool/mksqlite3h.tcl and the others) do with
-// Tcl, one test each, so that a crash names the operation.
-
-TEST_F(TclshTest, RunsAProgramAndReadsItsOutput) {
-  EXPECT_THAT(Tcl("puts [exec /bin/echo hi]"),
-              IsOkAndHolds(FieldsAre(0, "hi\n")));
-}
-
-TEST_F(TclshTest, RunsAProgramWithItsOutputToAFile) {
-  EXPECT_THAT(Tcl("exec /bin/echo hi > out; set c [open out rb]; "
-                  "puts [string trim [read $c]]; close $c; "
-                  "file delete -force out"),
-              IsOkAndHolds(FieldsAre(0, "hi\n")));
-}
-
-TEST_F(TclshTest, ClockAndRandom) {
-  EXPECT_THAT(Tcl("puts [expr {[clock millisec] > 0}]; "
-                  "puts [expr {int(rand()*100000000000) >= 0}]"),
-              IsOkAndHolds(FieldsAre(0, "1\n1\n")));
-}
-
-TEST_F(TclshTest, NormalizesAPathAndEntersIt) {
-  EXPECT_THAT(Tcl("set d [file normalize /tmp/../tmp]; cd $d; puts [pwd]"),
-              IsOkAndHolds(FieldsAre(0, "/tmp\n")));
-}
-
-TEST_F(TclshTest, FormatsAVersion) {
-  EXPECT_THAT(Tcl(R"(puts [eval format "%d%03d%03d" [split 3.53.4 .]])"),
-              IsOkAndHolds(FieldsAre(0, "3053004\n")));
-}
+        // From here on, what SQLite's generator scripts (tool/mksqlite3h.tcl
+        // and the others) do with Tcl, one test each, so that a crash names the
+        // operation.
+        Script{"RunsAProgramAndReadsItsOutput", "puts [exec /bin/echo hi]",
+               "hi\n"},
+        Script{"RunsAProgramWithItsOutputToAFile",
+               "exec /bin/echo hi > out; set c [open out rb]; "
+               "puts [string trim [read $c]]; close $c; "
+               "file delete -force out",
+               "hi\n"},
+        Script{"ClockAndRandom",
+               "puts [expr {[clock millisec] > 0}]; "
+               "puts [expr {int(rand()*100000000000) >= 0}]",
+               "1\n1\n"},
+        Script{"NormalizesAPathAndEntersIt",
+               "set d [file normalize /tmp/../tmp]; cd $d; puts [pwd]",
+               "/tmp\n"},
+        Script{"FormatsAVersion",
+               R"(puts [eval format "%d%03d%03d" [split 3.53.4 .]])",
+               "3053004\n"}),
+    bedrock::CaseName());
 
 TEST_F(TclshTest, HasNoDynamicLoader) {
   ASSERT_OK_AND_ASSIGN(std::string program,

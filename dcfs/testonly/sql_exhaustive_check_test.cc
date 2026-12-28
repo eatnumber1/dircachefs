@@ -21,6 +21,7 @@
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
+#include "bedrock/testonly/case_name.h"
 #include "dcfs/context.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/sqlite.h"
@@ -498,10 +499,12 @@ TEST(SqlPlants, SetRefusedThatAnswersAnotherId) {
   EXPECT_THAT(ProblemsOf(entry), Contains(HasSubstr("differ")));
 }
 
-// A symlink target that is never stored: the function answers as it does and
-// writes nothing.
-TEST(SqlPlants, SetSymlinkThatWritesNothing) {
-  SqlEntry entry = EntryOf("SetSymlink");
+class SqlPlantThatWritesNothing
+    : public testing::TestWithParam<bedrock::NamedInput<std::string_view>> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(SqlPlantThatWritesNothing, IsReported) {
+  SqlEntry entry = EntryOf(GetParam().input);
   entry.function =
       [](Context &,
          std::span<const SqlCell>) -> absl::StatusOr<std::vector<SqlCells>> {
@@ -510,27 +513,25 @@ TEST(SqlPlants, SetSymlinkThatWritesNothing) {
   EXPECT_THAT(ProblemsOf(entry), Contains(HasSubstr("differ")));
 }
 
-// A stamp that is never dropped, and one never put back: only rows that hold
-// the marker (the entry's own tuples) tell the second from the right one.
-TEST(SqlPlants, DropAtimeStampThatDropsNothing) {
-  SqlEntry entry = EntryOf("DropAtimeStamp");
-  entry.function =
-      [](Context &,
-         std::span<const SqlCell>) -> absl::StatusOr<std::vector<SqlCells>> {
-    return std::vector<SqlCells>{};
-  };
-  EXPECT_THAT(ProblemsOf(entry), Contains(HasSubstr("differ")));
-}
-
-TEST(SqlPlants, RestoreAtimeStampThatRestoresNothing) {
-  SqlEntry entry = EntryOf("RestoreAtimeStamp");
-  entry.function =
-      [](Context &,
-         std::span<const SqlCell>) -> absl::StatusOr<std::vector<SqlCells>> {
-    return std::vector<SqlCells>{};
-  };
-  EXPECT_THAT(ProblemsOf(entry), Contains(HasSubstr("differ")));
-}
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, SqlPlantThatWritesNothing,
+    testing::Values(
+        // A symlink target that is never stored: the function answers as it
+        // does and writes nothing.
+        bedrock::NamedInput<std::string_view>{"SetSymlinkThatWritesNothing",
+                                              "SetSymlink"},
+        // A stamp that is never dropped, and one never put back: only rows that
+        // hold the marker (the entry's own tuples) tell the second from the
+        // right one.
+        bedrock::NamedInput<std::string_view>{"DropAtimeStampThatDropsNothing",
+                                              "DropAtimeStamp"},
+        bedrock::NamedInput<std::string_view>{
+            "RestoreAtimeStampThatRestoresNothing", "RestoreAtimeStamp"},
+        // An update that records nothing.
+        bedrock::NamedInput<std::string_view>{"UpdateAttrThatRecordsNothing",
+                                              "UpdateAttr"}),
+    bedrock::CaseName());
 
 // A touch that never writes the stamp.
 TEST(SqlPlants, TouchAtimeThatNeverTouches) {
@@ -539,17 +540,6 @@ TEST(SqlPlants, TouchAtimeThatNeverTouches) {
       [](Context &,
          std::span<const SqlCell>) -> absl::StatusOr<std::vector<SqlCells>> {
     return std::vector<SqlCells>{{int64_t{0}}};
-  };
-  EXPECT_THAT(ProblemsOf(entry), Contains(HasSubstr("differ")));
-}
-
-// An update that records nothing.
-TEST(SqlPlants, UpdateAttrThatRecordsNothing) {
-  SqlEntry entry = EntryOf("UpdateAttr");
-  entry.function =
-      [](Context &,
-         std::span<const SqlCell>) -> absl::StatusOr<std::vector<SqlCells>> {
-    return std::vector<SqlCells>{};
   };
   EXPECT_THAT(ProblemsOf(entry), Contains(HasSubstr("differ")));
 }

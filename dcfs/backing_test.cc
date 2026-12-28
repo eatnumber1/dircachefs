@@ -59,6 +59,7 @@
 #include "bedrock/syscalls.h"
 #include "bedrock/syscalls_process.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/case_name.h"
 #include "bedrock/testonly/files.h"
 #include "bedrock/testonly/process.h"
 #include "bedrock/testonly/wrapper_calls.h"
@@ -1567,10 +1568,12 @@ TEST_F(BackingTest, ACloneOfACoveredSourceIsRefused) {
                        HasSubstr("not the directory")));
 }
 
-// SOURCE bound read-only over itself after dcfs opened it: the path names
-// the same directory on another mount, whose flags the clone would take; it
-// is refused, naming the flags.
-TEST_F(BackingTest, ACloneOfAReadOnlyBindOverTheSourceIsRefused) {
+class BindOverTheSourceTest
+    : public BackingTest,
+      public testing::WithParamInterface<bedrock::NamedInput<uint64_t>> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(BindOverTheSourceTest, ACloneIsRefused) {
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor source,
       BackingOpenat(DirFd::kCwd, source_, O_RDONLY | O_DIRECTORY));
@@ -1580,32 +1583,28 @@ TEST_F(BackingTest, ACloneOfAReadOnlyBindOverTheSourceIsRefused) {
     EXPECT_THAT(BackingUmount2(source_, 0), IsOk());
   };
   ASSERT_THAT(BackingMount(nullptr, source_, nullptr,
-                           MS_REMOUNT | MS_BIND | MS_RDONLY, nullptr),
+                           MS_REMOUNT | MS_BIND | GetParam().input, nullptr),
               IsOk());
   EXPECT_THAT(CloneSource(source),
               StatusIs(absl::StatusCode::kFailedPrecondition,
                        HasSubstr("another mount of SOURCE")));
 }
 
-// The same with a nosymfollow bind (MS_NOSYMFOLLOW, which statvfs shows as
-// ST_NOSYMFOLLOW: fs/statfs.c:flags_by_mnt, Linux v6.18): every per-mount
-// flag tells the mounts apart, not only some.
-TEST_F(BackingTest, ACloneOfANosymfollowBindOverTheSourceIsRefused) {
-  ASSERT_OK_AND_ASSIGN(
-      FileDescriptor source,
-      BackingOpenat(DirFd::kCwd, source_, O_RDONLY | O_DIRECTORY));
-  ASSERT_THAT(BackingMount(source_.c_str(), source_, nullptr, MS_BIND, nullptr),
-              IsOk());
-  absl::Cleanup unmount = [this] {
-    EXPECT_THAT(BackingUmount2(source_, 0), IsOk());
-  };
-  ASSERT_THAT(BackingMount(nullptr, source_, nullptr,
-                           MS_REMOUNT | MS_BIND | MS_NOSYMFOLLOW, nullptr),
-              IsOk());
-  EXPECT_THAT(CloneSource(source),
-              StatusIs(absl::StatusCode::kFailedPrecondition,
-                       HasSubstr("another mount of SOURCE")));
-}
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, BindOverTheSourceTest,
+    testing::Values(
+        // SOURCE bound read-only over itself after dcfs opened it: the path
+        // names the same directory on another mount, whose flags the clone
+        // would take; it is refused, naming the flags.
+        bedrock::NamedInput<uint64_t>{
+            "ACloneOfAReadOnlyBindOverTheSourceIsRefused", MS_RDONLY},
+        // The same with a nosymfollow bind (MS_NOSYMFOLLOW, which statvfs shows
+        // as ST_NOSYMFOLLOW: fs/statfs.c:flags_by_mnt, Linux v6.18): every
+        // per-mount flag tells the mounts apart, not only some.
+        bedrock::NamedInput<uint64_t>{
+            "ACloneOfANosymfollowBindOverTheSourceIsRefused", MS_NOSYMFOLLOW}),
+    bedrock::CaseName());
 
 // A known race, pinned (russ, 2026-12-15: "Just let the race exist, but add a
 // test to show that the race is present"): an idmapped bind of SOURCE over
