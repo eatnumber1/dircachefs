@@ -606,3 +606,53 @@ proposal 2 as a whole."; `process.md` `rule-reviewed-slices`).**
   change. Prerequisite: 22.7b.
 - **22.7e** budgets, docs and the style 1.12 edit. Prerequisite: 22.7c and
   22.7d. Also needs 25.10a and 25.10c.
+
+### 22.7 as redesigned (2026-12-28; with row F3120)
+
+The text above is of 2026-10-17. Since then rows F3068 and F3120 have built much
+of it: a directory's names may be read and recorded in parts, a directory may
+be complete with names that are unknown, and a listing probes those itself
+(`formal/listing.tla`). So there are no stream handles and no backing cookies:
+an offset stays the number of a dentry's row, and a reading that a request
+leaves waits in memory for the next one (`dcfs/interrupted_readings.h`).
+
+**The rule.** A request reads what its own answer needs, and nothing is read
+after the answer. The other design, to read the rest in small steps between
+requests while the disk is still awake, was put to russ on 2026-12-28 ("Should
+dcfs finish reading a directory after it has answered the request?"); he chose
+"No, read only what was asked", shown to him with: "This is your Oct 17 rule as
+written and does the least disk work. Anything in the directory that nobody has
+read yet can wake the disk later."
+
+| Request | Reads of an incomplete directory |
+|---|---|
+| a lookup, or a mutation's look for its name | that one name's probe |
+| `READDIR` | one `getdents64` (64 KiB), if the names read before do not fill the reply; no inode |
+| `READDIRPLUS` | the same, and the probes of the names that it replies, at most 16 |
+
+So no request does more than one `getdents64` and 16 probes for a directory,
+except where every name that it read is gone: an empty reply would be the end,
+so it reads on.
+
+**What that costs.** "One spin-up per directory" (`docs/design.md`) goes. A
+lookup of a name that nobody has read may wake the disk, once for each name,
+there or not; and so may `ls -l` after an `ls`. `docs/design.md` and
+`docs/limitations.md` say so, and `formal/spinup.tla` gets a limitation whose
+counterexample is the second spin-up.
+
+**Slices**, each of them whole: model, failing tests, code, documents.
+
+1. *A lookup resolves one name* (22.7d without `listed`; item 8).
+   `LookupOrPopulate` never populates. A directory becomes complete only by a
+   listing.
+2. *A listing reads one part* (22.7c). What an interrupt did to a population,
+   each request does: it leaves the reading after one part, and probes only the
+   unknown names that its reply has room for, at most 16. The interruption
+   points of a population go, since a request has no work left to interrupt
+   there. This ends the wait that row F3120 is about.
+3. *A plain page probes nothing* (22.7b, item 4a). The dentry state `listed`:
+   the name is there, with the inode number and type that `getdents64` gave. A
+   `READDIR` gives it as it is, a lookup or a `READDIRPLUS` probes it, and a
+   mutation or an out-of-band change makes it unknown. A schema step.
+4. *Budgets and documents* (22.7e), with the measured longest wait of a `stat`
+   elsewhere during the first `ls` of 20,000 files.

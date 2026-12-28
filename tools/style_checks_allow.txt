@@ -88,7 +88,6 @@ dcfs/backing.cc|InitRoot|readability-implicit-bool-conversion|2
 dcfs/backing.cc|ListXattrOPath|const_local_value|1
 dcfs/backing.cc|LogRefusedBoundary|pointer_without_nullability|1
 dcfs/backing.cc|LookupOrPopulate|readability-avoid-nested-conditional-operator|1
-dcfs/backing.cc|LookupOrPopulate|readability-function-cognitive-complexity|22
 dcfs/backing.cc|OpenToResolve|pointer_without_nullability|1
 dcfs/backing.cc|ParentOf|const_local_value|2
 dcfs/backing.cc|ParentOf|pointer_without_nullability|1
@@ -1262,7 +1261,7 @@ dcfs/testonly/trace_recorder.cc|ErrnoOf|failure_dropped|1
 dcfs/testonly/trace_recorder_test.cc|FileRequest|failure_dropped|1
 dcfs/testonly/trace_recorder_test.cc|LinesWithPrefix|failure_dropped|1
 dcfs/testonly/trace_recorder_test.cc|RenameInRoot|failure_dropped|1
-dcfs/testonly/trace_recorder_test.cc|TEST_F|failure_dropped|7
+dcfs/testonly/trace_recorder_test.cc|TEST_F|failure_dropped|6
 test/qemu/guest/backing_probes.cc|ResidentPages|failure_dropped|1
 test/qemu/guest/caller_capabilities_test.cc|UsesOfAcl|failure_dropped|1
 test/qemu/guest/crashed_daemon_test.cc|End|failure_dropped|1

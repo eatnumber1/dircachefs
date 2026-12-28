@@ -58,14 +58,14 @@ rename cut dir dir-itself: a mutation of the directory itself at /e1 #1 after 47
 rename cut dir dir-itself: a mutation of the directory itself at /n1 #1 after 58
 rename cut dir link: a link into the directory at / #1 after 60
 
-setattr kind Trace valid 3 events 178
+setattr kind Trace valid 3 events 187
 setattr kind RevalTrace valid 1 events 2
 setattr kind LifetimeTrace valid 5 events 83
 setattr kind IdentTrace valid 5 events 136
 
-write kind Trace valid 4 events 420
+write kind Trace valid 4 events 460
 write kind RevalTrace valid 12 events 60
-write kind LifetimeTrace valid 15 events 238
+write kind LifetimeTrace valid 15 events 257
 # Row F3014: 339 before 31d18312d; xf's listxattr and cap_write's getxattr
 # of its capability are served from the set its last release recorded.
-write kind IdentTrace valid 15 events 289
+write kind IdentTrace valid 15 events 308

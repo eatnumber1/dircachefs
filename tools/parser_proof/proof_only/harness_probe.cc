@@ -10,13 +10,13 @@
 // - one whose object is found to be gone goes, unless its deletion fails;
 // - once the start succeeds, whatever StartRun forgot of a row was asked for
 //   again, or is known since a read after the start began; and so was a name
-//   that it made unknown in a listing that is complete, and in no other,
-//   unless that could not be told;
-
+//   that it made unknown: with others if its directory's listing is complete,
+//   or that could not be told, and else alone;
 // - what a connection of an earlier run may have open is not read again by its
 //   handle;
-// - a directory is listed only once it is known to be outside every name of
-//   dcfs.mountpoints, and not if that could not be told;
+// - a directory is listed, or a name that the cache had in one that is not
+//   listed is read, only once the directory is known to be outside every name
+//   of dcfs.mountpoints, and not if that could not be told;
 // - the errors that the directories may have had are recorded, if the last run
 //   died on this boot, or the start fails;
 // - StartRun knows whether the source is read-only;
@@ -28,6 +28,10 @@
 
 // Not covered: that a read records only what is current (RefreshAttrs and the
 // others); more than two rows, or one name; the root's, which is not probed;
+// a lost name in a directory that is listed again, that is below a name of
+// dcfs.mountpoints or that is gone (RereadNames passes over those); what a
+// lookup of a known name records of other rows; that no name is tried after one
+// in a directory that cannot be opened;
 // one that went before its probe; rows that a listing fills besides its own;
 // the rows of dcfs.mountpoints' own names (NoteMountpoints); more than one
 // order of the rows; a directory that changes while a lost name in it is
@@ -108,6 +112,8 @@ void CheckReread(const ProbeShape &shape, const ProbeAsked &asked,
   }
   if (!mutated) return;
   Check(row.xattrs_known || asked.xattrs, "xattrs-not-read-again");
+  Check(!shape.known_name || asked.name || asked.below,
+        "known-name-not-read-again");
   if (shape.owed != Owed::kListed) return;
   Check(asked.side, "side-not-asked");
   Check(asked.listing || asked.below, "listing-not-read");
@@ -126,9 +132,7 @@ void CheckStarted(const Context &ctx) {
     CheckRow(kShapes[i], g_probe.asked[i], g_probe.db.rows[i]);
     CheckReread(kShapes[i], g_probe.asked[i], g_probe.db.rows[i]);
   }
-  Check(!g_probe.db.lost_name || !g_probe.db.lost_name_listed ||
-            g_probe.names_unread,
-        "name-not-read-again");
+  Check(!g_probe.db.lost_name || g_probe.names_unread, "name-not-read-again");
 }
 
 void Prove() {

@@ -1010,20 +1010,19 @@ UnchangedDB == UNCHANGED <<dbCur, dbOpts>>
 UnchangedGuards == UNCHANGED <<seq, inflight, eseq, durableD, ge, fm>>
 
 (***************************************************************************)
-(* LookupOrPopulate(D, r.lk), then continue at r.cont with the   *)
+(* LookupOrPopulate(D, r.lk), then continue at r.cont with the    *)
 (* answer in `res`.                                                       *)
 (***************************************************************************)
 
-\* The cache lookup. A known answer is served from the cache; an unknown
-\* name is resolved alone (ResolveName) if the listing is
-\* complete, else the directory is listed (PopulateDirectory).
+\* The cache lookup. A known answer is served from the cache; an unknown name
+\* is resolved alone (ResolveName), whether or not the listing is complete:
+\* what a request does not ask for is not read (step 22.7). So a lookup makes
+\* no directory complete.
 \* A name in LongNames (longer than the backing's f_namelen) is not looked
-\* up in the cache at all: it is resolved alone whatever the listing, and
-\* nothing is populated (the backing may answer ENAMETOOLONG, which records
-\* nothing; RNCommit's record of Absent is an ENOENT answer).
-\* Both begin with OpenNode(D), a syscall.
-\* (P6-S7: a name of E, whose listing is never complete and never
-\* populated, is resolved alone.)
+\* up in the cache at all: it is resolved alone whatever the listing (the
+\* backing may answer ENAMETOOLONG, which records nothing; RNCommit's record
+\* of Absent is an ENOENT answer).
+\* ResolveName begins with OpenNode(D), a syscall.
 LKFrom(p, r) ==
     /\ LET n == r.lk
            v == dbCur.dent[n]
@@ -1032,12 +1031,7 @@ LKFrom(p, r) ==
           THEN /\ Serve(ans)
                /\ Then(p, [r EXCEPT !.pc = r.cont, !.res = ans,
                                     !.lk = None, !.cont = None])
-          ELSE /\ NoServe
-               /\ Syscall(p, [r EXCEPT !.pc = IF dbCur.complete
-                                                \/ n \in LongNames
-                                                \/ n \in ENames
-                                               THEN "RN_probe"
-                                               ELSE "PD_read"])
+          ELSE NoServe /\ Syscall(p, [r EXCEPT !.pc = "RN_probe"])
     /\ UnchangedBacking /\ UnchangedDB /\ UnchangedGuards
     /\ UNCHANGED stamp
 
@@ -1170,20 +1164,10 @@ PDRead(p) ==
     /\ UnchangedBacking /\ UnchangedDB /\ UnchangedGuards
     /\ UNCHANGED <<servedWrong, stamp>>
 
-\* What LookupOrPopulate answers for name n when its population could not
-\* be recorded: what the listing l read. (known_bugs/
-\* reply_unknown_as_negative overrides it with UnknownAsNegative.)
-UnrecordedAnswer(n, l) == FoundOrNeg(n, l[n])
-\* Not the code: the cache's answer instead, an unknown name taken for a
-\* negative one.
-UnknownAsNegative(n, l) ==
-    FoundOrNeg(n, IF dbCur.dent[n] \in Objs THEN dbCur.dent[n] ELSE NoObj)
-
 \* PopulateDirectory phase B: if CanFill(D) and the epoch did not move,
 \* link every listed child, prune every other row (PruneDentriesNotIn) and
-\* mark D complete, in one transaction. Then LookupOrPopulate answers from
-\* the cache if the listing was recorded, else from the listing itself;
-\* readdir (ListCached) checks again or retries. Its interruption point
+\* mark D complete, in one transaction. Only a listing populates (ListCached),
+\* which then checks again. Its interruption point
 \* stands for the code's checks between the population's probe batches
 \* only: the code's other ones, before its first read and each getdents64,
 \* are PD_read's.
@@ -1197,23 +1181,11 @@ PDCommit(p) ==
                                             ELSE IF l[x] # NoObj THEN l[x]
                                             ELSE NoRow],
                                 !.complete = TRUE]
-           n == r.lk
-           cached == FoundOrNeg(n, IF new.dent[n] \in Objs THEN new.dent[n]
-                                   ELSE NoObj)
-           r2 == [r EXCEPT !.snap = 0, !.esnap = 0,
-                           !.nsys = RecountedAt(r, ok),
-                           !.rdList = [x \in Names |-> NoObj]]
        IN /\ IF ok THEN Commit(new, FALSE) ELSE UnchangedDB
-          /\ IF r.kind \in {"readdir", "readdirplus"}
-             THEN NoServe /\ Then(p, [r2 EXCEPT !.pc = "RD"])
-             ELSE IF ok
-             THEN /\ Serve(cached)
-                  /\ Then(p, [r2 EXCEPT !.pc = r.cont, !.res = cached,
-                                        !.lk = None, !.cont = None])
-             ELSE /\ NoServe
-                  /\ Then(p, [r2 EXCEPT !.pc = r.cont,
-                                        !.res = UnrecordedAnswer(n, l),
-                                        !.lk = None, !.cont = None])
+          /\ NoServe
+          /\ Then(p, [r EXCEPT !.pc = "RD", !.snap = 0, !.esnap = 0,
+                               !.nsys = RecountedAt(r, ok),
+                               !.rdList = [x \in Names |-> NoObj]])
     /\ UnchangedBacking /\ UnchangedGuards /\ UNCHANGED stamp
 
 \* The row of a listed name that was not probed. (known_bugs/
@@ -1240,31 +1212,15 @@ EndedFill(r, s) ==
                   !.complete = TRUE]
 \* The names it may have probed by then: any, but not all.
 ProbedParts(r) == (SUBSET NamesRead(r)) \ {NamesRead(r)}
-\* The request goes on with what there is: a readdir gives the known names, and
-\* the name that a lookup or a mutation asked for is resolved alone if it was
-\* not probed.
+\* The listing goes on with what there is: it gives the known names.
 PDEndsFrom(p, r) ==
-    /\ LET l == r.rdList
-           ok == FillRecords(r)
-           n == r.lk
-           r2 == [r EXCEPT !.snap = 0, !.esnap = 0,
-                           !.nsys = RecountedAt(r, ok),
-                           !.rdList = [x \in Names |-> NoObj]]
-           answered(res) == [r2 EXCEPT !.pc = r.cont, !.res = res,
-                                       !.lk = None, !.cont = None]
+    /\ LET ok == FillRecords(r)
        IN \E s \in ProbedParts(r) :
-            LET new == EndedFill(r, s)
-                state == IF ok THEN ReadState(new, n)
-                         ELSE IF n \in NamesRead(r) \ s THEN Unknown
-                         ELSE l[n]
-                ans == FoundOrNeg(n, IF state \in Objs THEN state ELSE NoObj)
-            IN /\ IF ok THEN Commit(new, FALSE) ELSE UnchangedDB
-               /\ IF r.kind \in {"readdir", "readdirplus"}
-                  THEN NoServe /\ Then(p, [r2 EXCEPT !.pc = "RD"])
-                  ELSE IF state = Unknown
-                  THEN NoServe /\ Syscall(p, [r2 EXCEPT !.pc = "RN_probe"])
-                  ELSE /\ IF ok THEN Serve(ans) ELSE NoServe
-                       /\ Then(p, answered(ans))
+            /\ IF ok THEN Commit(EndedFill(r, s), FALSE) ELSE UnchangedDB
+            /\ NoServe
+            /\ Then(p, [r EXCEPT !.pc = "RD", !.snap = 0, !.esnap = 0,
+                                 !.nsys = RecountedAt(r, ok),
+                                 !.rdList = [x \in Names |-> NoObj]])
     /\ UnchangedBacking /\ UnchangedGuards /\ UNCHANGED stamp
 \* Whether an interrupt came or not (with one: dcfs_interrupt.tla). Off unless a
 \* configuration overrides FillMayEnd (MC_fill_ends.cfg).

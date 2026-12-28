@@ -66,39 +66,28 @@ InterruptReplies == TRUE
 \* where it is (listing.tla), and D stays incomplete. Of the names it read, one
 \* or more, each gets a row: some may be probed (on NFS) and are recorded, the
 \* others are unknown, and a listing resolves each alone as it comes to it. A
-\* readdir replies what is known, with no word that it is all (RDPartFrom); a
-\* lookup's or a mutation's name is resolved alone.
+\* readdir replies what is known, with no word that it is all (RDPartFrom).
 \* (known_bugs/interrupted_listing_goes_on overrides WaitingListing.)
 WaitingListing == 2
 PDWaitsFrom(p, r) ==
     /\ LET ok == FillRecords(r)
-           n == r.lk
-           r2 == [r EXCEPT !.snap = 0, !.esnap = 0,
-                           !.nsys = RecountedAt(r, ok),
-                           !.rdList = [x \in Names |-> NoObj]]
        IN \E s \in IF ok THEN SUBSET NamesRead(r) ELSE {{}} :
           \E u \in IF ok THEN SUBSET {x \in NamesRead(r) \ s : dbCur.dent[x] = NoRow}
                    ELSE {{}} :
             LET new == [dbCur EXCEPT !.dent = [x \in Names |->
                           IF x \in s THEN r.rdList[x]
                           ELSE IF x \in u THEN Unknown ELSE dbCur.dent[x]]]
-                state == ReadState(new, n)
-                ans == FoundOrNeg(n, IF state \in Objs THEN state ELSE NoObj)
             IN /\ ok => \E x \in NamesRead(r) : new.dent[x] # NoRow
                /\ IF s \cup u # {} THEN Commit(new, FALSE) ELSE UnchangedDB
-               /\ IF r.kind \in {"readdir", "readdirplus"}
-                  THEN /\ NoServe
-                       \* Not Then: finer than the code, so that the fairness
-                       \* of another request's steps needs no order of arrival.
-                       /\ Syscall(p, [r2 EXCEPT
-                                        !.pc = "RD",
-                                        !.attempts = IF ok THEN WaitingListing
-                                                     ELSE @])
-                  ELSE IF state = Unknown
-                  THEN NoServe /\ Syscall(p, [r2 EXCEPT !.pc = "RN_probe"])
-                  ELSE /\ Serve(ans)
-                       /\ Then(p, [r2 EXCEPT !.pc = r.cont, !.res = ans,
-                                             !.lk = None, !.cont = None])
+               /\ NoServe
+               \* Not Then: finer than the code, so that the fairness
+               \* of another request's steps needs no order of arrival.
+               /\ Syscall(p, [r EXCEPT
+                                !.pc = "RD",
+                                !.attempts = IF ok THEN WaitingListing ELSE @,
+                                !.snap = 0, !.esnap = 0,
+                                !.nsys = RecountedAt(r, ok),
+                                !.rdList = [x \in Names |-> NoObj]])
     /\ UnchangedBacking /\ UnchangedGuards /\ UNCHANGED stamp
 
 \* Not the code: a mutation that an interrupt ends with EINTR, before its
