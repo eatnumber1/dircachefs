@@ -24,6 +24,7 @@
 #include "bedrock/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "test/qemu/guest/dcfs_mount.h"
 #include "test/qemu/guest/guest.h"
 
 namespace dcfs {
@@ -37,7 +38,7 @@ constexpr std::string_view kExpiry = "/proc/sys/vm/dirty_expire_centisecs";
 constexpr std::string_view kMnt = "/mnt";
 
 // How many sync points have cleared rows, by the daemon's log.
-absl::StatusOr<int> SyncPoints(DcfsMount &mount) {
+absl::StatusOr<int> SyncPoints(DaemonMount &mount) {
   ASSIGN_OR_RETURN(std::string log, mount.Log());
   std::vector<std::string_view> parts =
       absl::StrSplit(log, "sync point: cleared");
@@ -59,11 +60,11 @@ TEST(SyncTimerTest, AChangeIsSyncedWithNoRequestAfterTheKernelsWriteback) {
   ASSERT_THAT(Mkdir(src), IsOk());
   ASSERT_THAT(Mkdir(absl::StrCat(TestTmp(), "/cache")), IsOk());
   ASSERT_OK_AND_ASSIGN(
-      std::unique_ptr<DcfsMount> mount,
-      DcfsMount::Start({.source = src,
-                        .mountpoint = std::string(kMnt),
-                        .cache_db = absl::StrCat(TestTmp(), "/cache/dcfs.db"),
-                        .flags = {"stderrthreshold=0"}}));
+      std::unique_ptr<DaemonMount> mount,
+      StartDcfsMount({.source = src,
+                      .mountpoint = std::string(kMnt),
+                      .cache_db = absl::StrCat(TestTmp(), "/cache/dcfs.db"),
+                      .flags = {"stderrthreshold=0"}}));
   ASSERT_THAT(Mkdir(absl::StrCat(kMnt, "/d")), IsOk());
   constexpr timespec kBefore = {.tv_sec = 40, .tv_nsec = 0};
   ASSERT_THAT(syscalls::nanosleep(kBefore), IsOk());

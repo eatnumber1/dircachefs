@@ -32,6 +32,7 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/daemon_costs.h"
+#include "test/qemu/guest/dcfs_mount.h"
 #include "test/qemu/guest/fill_filesystem.h"
 #include "test/qemu/guest/frozen_request.h"
 #include "test/qemu/guest/guest.h"
@@ -91,10 +92,9 @@ class EnospcCacheTest : public ::testing::Test {
 
   absl::Status Start() {
     ASSIGN_OR_RETURN(
-        mount_,
-        DcfsMount::Start({.source = source_,
-                          .mountpoint = std::string(kMnt),
-                          .cache_db = absl::StrCat(kCache, "/", name_)}));
+        mount_, StartDcfsMount({.source = source_,
+                                .mountpoint = std::string(kMnt),
+                                .cache_db = absl::StrCat(kCache, "/", name_)}));
     ASSIGN_OR_RETURN(daemon_.pid, mount_->Running());
     return absl::OkStatus();
   }
@@ -146,7 +146,7 @@ class EnospcCacheTest : public ::testing::Test {
   DaemonCounters daemon_ = {.counters = absl::StrCat("/tmp/", name_),
                             .mount = std::string(kMnt)};
   std::optional<QuietWriteback> writeback_;
-  std::unique_ptr<DcfsMount> absl_nullable mount_;
+  std::unique_ptr<DaemonMount> absl_nullable mount_;
 };
 
 // The durable commit of phase 1 fails, so the backing filesystem is not

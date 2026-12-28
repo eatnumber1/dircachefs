@@ -41,6 +41,7 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/coarse_clock.h"
+#include "test/qemu/guest/dcfs_mount.h"
 #include "test/qemu/guest/guest.h"
 
 namespace dcfs {
@@ -80,10 +81,10 @@ TEST(ListingAtimeTest, AListingIsNotBeforeTheChangesBeforeIt) {
   ASSERT_THAT(Mkdir(source), IsOk());
   ASSERT_THAT(Mkdir(mnt), IsOk());
   ASSERT_OK_AND_ASSIGN(
-      std::unique_ptr<DcfsMount> mount,
-      DcfsMount::Start({.source = source,
-                        .mountpoint = mnt,
-                        .cache_db = absl::StrCat(TestTmp(), "/cache.db")}));
+      std::unique_ptr<DaemonMount> mount,
+      StartDcfsMount({.source = source,
+                      .mountpoint = mnt,
+                      .cache_db = absl::StrCat(TestTmp(), "/cache.db")}));
   constexpr int kRounds = 200;  // chosen: some of them within one tick
   for (const std::string &where : {TestTmp(), mnt}) {
     std::string dir = absl::StrCat(where, "/d");
@@ -246,9 +247,9 @@ class MountRuleTest : public ::testing::Test {
   }
 
   absl::Status StartDcfs() {
-    ASSIGN_OR_RETURN(dcfs_, DcfsMount::Start({.source = source_,
-                                              .mountpoint = mnt_,
-                                              .cache_db = cache_db_}));
+    ASSIGN_OR_RETURN(dcfs_, StartDcfsMount({.source = source_,
+                                            .mountpoint = mnt_,
+                                            .cache_db = cache_db_}));
     return absl::OkStatus();
   }
 
@@ -375,7 +376,7 @@ class MountRuleTest : public ::testing::Test {
   std::string source_ = absl::StrCat(TestTmp(), "/source");
   std::string mnt_ = absl::StrCat(TestTmp(), "/served");
   std::string cache_db_ = absl::StrCat(TestTmp(), "/rule.db");
-  absl_nullable std::unique_ptr<DcfsMount> dcfs_;
+  absl_nullable std::unique_ptr<DaemonMount> dcfs_;
   bool mounted_ = false;
   bool on_btrfs_ = false;
   bool root_flagged_ = false;

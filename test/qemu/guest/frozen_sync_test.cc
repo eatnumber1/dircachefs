@@ -30,6 +30,7 @@
 #include "dcfs/dcfs_ioctl_request.h"  // IWYU pragma: keep
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "test/qemu/guest/dcfs_mount.h"
 #include "test/qemu/guest/guest.h"
 
 namespace dcfs {
@@ -57,8 +58,8 @@ TEST(FrozenSyncTest, ASyncAnswersAndTheCacheServesAndTheRowsGo) {
   MountSpec spec = {.source = source,
                     .mountpoint = std::string(kMnt),
                     .cache_db = cache + "/dcfs.db"};
-  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> mount,
-                       DcfsMount::Start(spec));
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DaemonMount> mount,
+                       StartDcfsMount(spec));
   std::string dir = absl::StrCat(kMnt, "/d");
   ASSERT_THAT(Mkdir(dir), IsOk());
   ASSERT_THAT(Mkdir(absl::StrCat(dir, "/in")), IsOk());
@@ -99,7 +100,7 @@ TEST(FrozenSyncTest, ASyncAnswersAndTheCacheServesAndTheRowsGo) {
     ASSERT_THAT(syscalls::statfs(kMnt), IsOk());
   }
   ASSERT_THAT(mount->Crash(), IsOk());
-  ASSERT_OK_AND_ASSIGN(mount, DcfsMount::Start(spec));
+  ASSERT_OK_AND_ASSIGN(mount, StartDcfsMount(spec));
   EXPECT_THAT(mount->Log(), IsOkAndHolds(HasSubstr("recovered 2 dirty")));
 
   // A program's own sync, which has those two: apart, since on xfs and btrfs it

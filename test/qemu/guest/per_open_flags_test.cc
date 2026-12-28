@@ -62,6 +62,7 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/backing_probes.h"
+#include "test/qemu/guest/dcfs_mount.h"
 #include "test/qemu/guest/guest.h"
 
 namespace dcfs {
@@ -560,12 +561,12 @@ class Served {
     RETURN_IF_ERROR(Mkdir(Path(source, "served")));
     std::string mnt = absl::StrCat(root, "_mnt");
     RETURN_IF_ERROR(Mkdir(mnt));
-    ASSIGN_OR_RETURN(std::unique_ptr<DcfsMount> mount,
-                     DcfsMount::Start({.source = source,
-                                       .mountpoint = mnt,
-                                       .cache_db = absl::StrCat(root, ".db"),
-                                       // INFO and up: the passthrough line.
-                                       .flags = {"stderrthreshold=0"}}));
+    ASSIGN_OR_RETURN(std::unique_ptr<DaemonMount> mount,
+                     StartDcfsMount({.source = source,
+                                     .mountpoint = mnt,
+                                     .cache_db = absl::StrCat(root, ".db"),
+                                     // INFO and up: the passthrough line.
+                                     .flags = {"stderrthreshold=0"}}));
     return std::unique_ptr<Served>(
         new Served({.dir = Path(source, "native"),
                     .real = Path(real, "native"),
@@ -587,14 +588,14 @@ class Served {
   }
 
  private:
-  Served(Where native, Where served, std::unique_ptr<DcfsMount> mount)
+  Served(Where native, Where served, std::unique_ptr<DaemonMount> mount)
       : native_(std::move(native)),
         served_(std::move(served)),
         mount_(std::move(mount)) {}
 
   Where native_;
   Where served_;
-  std::unique_ptr<DcfsMount> mount_;
+  std::unique_ptr<DaemonMount> mount_;
 };
 
 // The answers the backing's own O_DIRECT gives the O_DIRECT scenario on

@@ -53,6 +53,7 @@
 #include "bedrock/testonly/process.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "test/qemu/guest/dcfs_mount.h"
 #include "test/qemu/guest/guest.h"
 #include "test/qemu/guest/kernel_release.h"
 
@@ -333,9 +334,9 @@ class OverlayOverDcfsTest : public ::testing::Test {
     ASSERT_THAT(Mkdir(source_), absl_testing::IsOk());
     ASSERT_THAT(Mkdir(mnt_), absl_testing::IsOk());
     ASSERT_THAT(Mkdir(native_), absl_testing::IsOk());
-    ASSERT_OK_AND_ASSIGN(mount_, DcfsMount::Start({.source = source_,
-                                                   .mountpoint = mnt_,
-                                                   .cache_db = cache_db_}));
+    ASSERT_OK_AND_ASSIGN(mount_, StartDcfsMount({.source = source_,
+                                                 .mountpoint = mnt_,
+                                                 .cache_db = cache_db_}));
   }
 
   void TearDown() override {
@@ -418,7 +419,7 @@ class OverlayOverDcfsTest : public ::testing::Test {
   std::string mnt_;
   std::string native_;
   std::string cache_db_;
-  std::unique_ptr<DcfsMount> mount_;
+  std::unique_ptr<DaemonMount> mount_;
 };
 
 TEST_F(OverlayOverDcfsTest, AnUpperOnDcfsGoesAsOnTheDisk) {

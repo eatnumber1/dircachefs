@@ -37,6 +37,7 @@
 #include "gtest/gtest.h"
 #include "test/qemu/guest/backing_probes.h"
 #include "test/qemu/guest/daemon_costs.h"
+#include "test/qemu/guest/dcfs_mount.h"
 #include "test/qemu/guest/guest.h"
 
 namespace dcfs {
@@ -152,8 +153,8 @@ class StackedBackingTest : public ::testing::Test {
     const std::string mnt = absl::StrCat(TestTmp(), "/mnt_", name);
     RETURN_IF_ERROR(Mkdir(mnt));
     ASSIGN_OR_RETURN(
-        std::unique_ptr<DcfsMount> mount,
-        DcfsMount::Start(
+        std::unique_ptr<DaemonMount> mount,
+        StartDcfsMount(
             {.source = top,
              .mountpoint = mnt,
              .cache_db = absl::StrCat(TestTmp(), "/cache_", name, ".db"),
@@ -250,11 +251,11 @@ TEST_F(StackedBackingTest, EachReadAndWriteIsOneCallOnTheBacking) {
   std::string counters = absl::StrCat(TestTmp(), "/counters_calls");
   ASSERT_THAT(Mkdir(mnt), IsOk());
   ASSERT_THAT(CountInto(counters), IsOk());
-  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> mount,
-                       DcfsMount::Start({.source = top,
-                                         .mountpoint = mnt,
-                                         .cache_db = absl::StrCat(
-                                             TestTmp(), "/cache_calls.db")}));
+  ASSERT_OK_AND_ASSIGN(
+      std::unique_ptr<DaemonMount> mount,
+      StartDcfsMount({.source = top,
+                      .mountpoint = mnt,
+                      .cache_db = absl::StrCat(TestTmp(), "/cache_calls.db")}));
   ASSERT_OK_AND_ASSIGN(pid_t pid, mount->Running());
   DaemonCounters daemon = {.counters = counters, .mount = mnt, .pid = pid};
   AlignedBuffer buffer = MakeAlignedBuffer(kBytes);
@@ -330,9 +331,9 @@ class FullBackingTest : public StackedBackingTest {
     ASSERT_OK_AND_ASSIGN(top_, Overlay(root_, "two", top_));
     ASSERT_THAT(Mkdir(mnt_), IsOk());
     ASSERT_OK_AND_ASSIGN(
-        mount_, DcfsMount::Start({.source = top_,
-                                  .mountpoint = mnt_,
-                                  .cache_db = absl::StrCat(root_, ".db")}));
+        mount_, StartDcfsMount({.source = top_,
+                                .mountpoint = mnt_,
+                                .cache_db = absl::StrCat(root_, ".db")}));
     // Beside the tree that dcfs serves.
     ASSERT_OK_AND_ASSIGN(
         FileDescriptor filler,
@@ -351,7 +352,7 @@ class FullBackingTest : public StackedBackingTest {
            ::testing::UnitTest::GetInstance()->current_test_info()->name());
   std::string mnt_ = absl::StrCat(root_, "_mnt");
   std::string top_;
-  std::unique_ptr<DcfsMount> absl_nullable mount_;
+  std::unique_ptr<DaemonMount> absl_nullable mount_;
 };
 
 // A page, then more than there is room for, then the rest of that: what each

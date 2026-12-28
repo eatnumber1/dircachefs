@@ -58,6 +58,7 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/disk_history.h"
+#include "test/qemu/guest/dcfs_mount.h"
 #include "test/qemu/guest/guest.h"
 #include "test/qemu/guest/shown_xattrs.h"
 #include "test/qemu/guest/tracefs.h"
@@ -405,11 +406,11 @@ class PowerCutPairsTest : public ::testing::Test {
   }
 
   absl::Status StartDcfs() {
-    ASSIGN_OR_RETURN(
-        mount_, DcfsMount::Start({.source = std::string(kSrc),
-                                  .mountpoint = std::string(kMnt),
-                                  .cache_db = absl::StrCat(kCacheDir, "/db"),
-                                  .flags = {"stderrthreshold=0"}}));
+    ASSIGN_OR_RETURN(mount_,
+                     StartDcfsMount({.source = std::string(kSrc),
+                                     .mountpoint = std::string(kMnt),
+                                     .cache_db = absl::StrCat(kCacheDir, "/db"),
+                                     .flags = {"stderrthreshold=0"}}));
     return absl::OkStatus();
   }
 
@@ -640,7 +641,7 @@ class PowerCutPairsTest : public ::testing::Test {
   std::optional<QuietWriteback> quiet_;
   // The source's, and the cache's.
   std::vector<PairDisk> disks_;
-  absl_nullable std::unique_ptr<DcfsMount> mount_;
+  absl_nullable std::unique_ptr<DaemonMount> mount_;
   DiskTrace trace_;
   // Files of kSomeBytes that the source must have after a cut.
   std::vector<std::string_view> synced_;

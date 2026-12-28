@@ -50,6 +50,7 @@
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "test/qemu/guest/dcfs_mount.h"
 #include "test/qemu/guest/guest.h"
 
 // include-cleaner looks for setenv in <stdlib.h>, not <cstdlib>.
@@ -75,7 +76,7 @@ constexpr struct timespec kOldTime = {.tv_sec = 1000000, .tv_nsec = 0};
 struct Served {
   std::string source;
   std::string mnt;
-  std::unique_ptr<DcfsMount> mount = {};
+  std::unique_ptr<DaemonMount> mount = {};
 };
 
 // The source for `name`, made by `fill` (given the source's path), then
@@ -100,9 +101,9 @@ absl::StatusOr<Served> Serve(
   std::string cache = absl::StrCat("/tmp/", name, "-cache");
   RETURN_IF_ERROR(Mkdir(cache));
   ASSIGN_OR_RETURN(served.mount,
-                   DcfsMount::Start({.source = served.source,
-                                     .mountpoint = served.mnt,
-                                     .cache_db = absl::StrCat(cache, "/db")}));
+                   StartDcfsMount({.source = served.source,
+                                   .mountpoint = served.mnt,
+                                   .cache_db = absl::StrCat(cache, "/db")}));
   return served;
 }
 

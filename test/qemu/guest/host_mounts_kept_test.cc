@@ -31,6 +31,7 @@
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "test/qemu/guest/dcfs_mount.h"
 #include "test/qemu/guest/guest.h"
 
 namespace dcfs {
@@ -68,10 +69,10 @@ TEST(HostMountsKeptTest, ANameTheHostMountsOnIsNeitherRemovedNorMoved) {
   ASSERT_THAT(WriteFile(absl::StrCat(src, "/bound")), IsOk());
   ASSERT_THAT(WriteFile(absl::StrCat(src, "/other")), IsOk());
   ASSERT_OK_AND_ASSIGN(
-      std::unique_ptr<DcfsMount> mount,
-      DcfsMount::Start({.source = src,
-                        .mountpoint = std::string(kMnt),
-                        .cache_db = absl::StrCat(TestTmp(), "/dcfs.db")}));
+      std::unique_ptr<DaemonMount> mount,
+      StartDcfsMount({.source = src,
+                      .mountpoint = std::string(kMnt),
+                      .cache_db = absl::StrCat(TestTmp(), "/dcfs.db")}));
   ASSERT_THAT(BackingFstatat(DirFd::kCwd, absl::StrCat(kMnt, "/seen")), IsOk());
 
   std::vector<std::string> host_mounts;

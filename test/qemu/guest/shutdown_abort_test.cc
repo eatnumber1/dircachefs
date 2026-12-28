@@ -36,6 +36,7 @@
 #include "bedrock/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "test/qemu/guest/dcfs_mount.h"
 #include "test/qemu/guest/guest.h"
 
 // include-cleaner looks for the SIG* names in <signal.h>, and for setenv in
@@ -103,10 +104,10 @@ TEST(ShutdownAbortTest, ARequestWhileTheDaemonFinishesGetsEnotconn) {
   ASSERT_THAT(Mkdir(src), IsOk());
   ASSERT_THAT(WriteFile(absl::StrCat(src, "/f"), "x"), IsOk());
   ASSERT_OK_AND_ASSIGN(
-      std::unique_ptr<DcfsMount> mount,
-      DcfsMount::Start({.source = src,
-                        .mountpoint = std::string(kMnt),
-                        .cache_db = absl::StrCat(kCacheDir, "/abort.db")}));
+      std::unique_ptr<DaemonMount> mount,
+      StartDcfsMount({.source = src,
+                      .mountpoint = std::string(kMnt),
+                      .cache_db = absl::StrCat(kCacheDir, "/abort.db")}));
   ASSERT_OK_AND_ASSIGN(pid_t daemon, mount->Running());
   // Held open across the shutdown, for reading, so the daemon's Destroy keeps
   // its hold in the cache database (DirCacheFS::Destroy, KeepHolds): the write
@@ -191,11 +192,11 @@ TEST(ShutdownAbortTest, ASecondSigtermWhileTheDaemonFinishesChangesNothing) {
   ASSERT_THAT(Mkdir(src), IsOk());
   ASSERT_THAT(WriteFile(absl::StrCat(src, "/f"), "x"), IsOk());
   ASSERT_OK_AND_ASSIGN(
-      std::unique_ptr<DcfsMount> mount,
-      DcfsMount::Start({.source = src,
-                        .mountpoint = std::string(kMnt),
-                        .cache_db = absl::StrCat(kCacheDir, "/second.db"),
-                        .flags = {"stderrthreshold=0"}}));
+      std::unique_ptr<DaemonMount> mount,
+      StartDcfsMount({.source = src,
+                      .mountpoint = std::string(kMnt),
+                      .cache_db = absl::StrCat(kCacheDir, "/second.db"),
+                      .flags = {"stderrthreshold=0"}}));
   ASSERT_OK_AND_ASSIGN(pid_t daemon, mount->Running());
   ASSERT_THAT(WriteFile(holds.File("armed")), IsOk());
   ASSERT_THAT(syscalls::kill(daemon, SIGTERM), IsOk());
@@ -212,11 +213,11 @@ TEST(ShutdownAbortTest, ASigtermAfterAnUnmountChangesNothing) {
   std::string src = absl::StrCat(TestTmp(), "/unmounted");
   ASSERT_THAT(Mkdir(src), IsOk());
   ASSERT_OK_AND_ASSIGN(
-      std::unique_ptr<DcfsMount> mount,
-      DcfsMount::Start({.source = src,
-                        .mountpoint = std::string(kMnt),
-                        .cache_db = absl::StrCat(kCacheDir, "/unmounted.db"),
-                        .flags = {"stderrthreshold=0"}}));
+      std::unique_ptr<DaemonMount> mount,
+      StartDcfsMount({.source = src,
+                      .mountpoint = std::string(kMnt),
+                      .cache_db = absl::StrCat(kCacheDir, "/unmounted.db"),
+                      .flags = {"stderrthreshold=0"}}));
   ASSERT_OK_AND_ASSIGN(pid_t daemon, mount->Running());
   ASSERT_THAT(WriteFile(holds.File("armed")), IsOk());
   // A plain FUSE mount gets no DESTROY: the loop ends on ENODEV
@@ -240,12 +241,12 @@ TEST(ShutdownAbortTest, ALogWhoseReaderIsGoneDoesNotEndTheStop) {
   std::string src = absl::StrCat(TestTmp(), "/reader");
   ASSERT_THAT(Mkdir(src), IsOk());
   std::string cache_db = absl::StrCat(kCacheDir, "/reader.db");
-  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> mount,
-                       DcfsMount::Start({.source = src,
-                                         .mountpoint = std::string(kMnt),
-                                         .cache_db = cache_db,
-                                         .flags = {"stderrthreshold=0"},
-                                         .log_to_socket = true}));
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DaemonMount> mount,
+                       StartDcfsMount({.source = src,
+                                       .mountpoint = std::string(kMnt),
+                                       .cache_db = cache_db,
+                                       .flags = {"stderrthreshold=0"},
+                                       .log_to_socket = true}));
   ASSERT_OK_AND_ASSIGN(pid_t daemon, mount->Running());
   ASSERT_THAT(WriteFile(holds.File("armed")), IsOk());
   ASSERT_THAT(syscalls::kill(daemon, SIGTERM), IsOk());
@@ -261,11 +262,11 @@ TEST(ShutdownAbortTest, ALogWhoseReaderIsGoneDoesNotEndTheStop) {
   ASSERT_THAT(BackingUmount2(kMnt, MNT_DETACH), IsOk());
 
   // The mark: the next start says the last run ended cleanly.
-  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> next,
-                       DcfsMount::Start({.source = src,
-                                         .mountpoint = std::string(kMnt),
-                                         .cache_db = cache_db,
-                                         .flags = {"stderrthreshold=0"}}));
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DaemonMount> next,
+                       StartDcfsMount({.source = src,
+                                       .mountpoint = std::string(kMnt),
+                                       .cache_db = cache_db,
+                                       .flags = {"stderrthreshold=0"}}));
   ASSERT_OK_AND_ASSIGN(std::string log, next->Log());
   EXPECT_THAT(log, HasSubstr("the last run ended cleanly"));
 }

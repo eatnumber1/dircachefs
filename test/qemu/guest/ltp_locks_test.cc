@@ -28,6 +28,7 @@
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "test/qemu/guest/dcfs_mount.h"
 #include "test/qemu/guest/guest.h"
 #include "test/qemu/guest/ltp.h"
 
@@ -82,8 +83,8 @@ TEST(LtpLocks, EveryLockCaseRunsOnceOnTheDcfsMount) {
   ASSERT_THAT(Mkdir(spec.source), IsOk());
   ASSERT_THAT(Mkdir(spec.mountpoint), IsOk());
   ASSERT_THAT(Mkdir("/tmp/ltp-locks-cache"), IsOk());
-  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> mount,
-                       DcfsMount::Start(spec));
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DaemonMount> mount,
+                       StartDcfsMount(spec));
 
   ASSERT_OK_AND_ASSIGN(std::vector<std::string> cases, LtpLockCases(kDataDir));
   ASSERT_OK_AND_ASSIGN(auto results, RunLtp(kDataDir, cases, spec.mountpoint));

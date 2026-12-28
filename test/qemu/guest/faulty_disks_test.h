@@ -15,6 +15,7 @@
 #include "absl/status/status.h"
 #include "absl/strings/str_replace.h"
 #include "gtest/gtest.h"
+#include "test/qemu/guest/dcfs_mount.h"
 #include "test/qemu/guest/fault_disk.h"
 #include "test/qemu/guest/guest.h"
 
@@ -82,7 +83,7 @@ class FaultyDisksTest : public ::testing::Test {
   std::unique_ptr<FaultDisk> absl_nullable backing_disk_;
   std::unique_ptr<FaultDisk> absl_nullable cache_disk_;
   bool mounted_ = false;
-  std::unique_ptr<DcfsMount> absl_nullable mount_;
+  std::unique_ptr<DaemonMount> absl_nullable mount_;
 };
 
 }  // namespace dcfs

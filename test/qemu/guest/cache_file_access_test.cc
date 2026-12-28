@@ -16,6 +16,7 @@
 #include "bedrock/syscalls.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "test/qemu/guest/dcfs_mount.h"
 #include "test/qemu/guest/guest.h"
 
 namespace dcfs {
@@ -28,9 +29,8 @@ using ::testing::HasSubstr;
 // Starts dcfs on a new source, named `name`, whose root has the mode
 // `source_mode`, with a cache database that is there already, empty, with the
 // mode `cache_mode`.
-absl::StatusOr<std::unique_ptr<DcfsMount>> StartWithModes(std::string_view name,
-                                                          mode_t source_mode,
-                                                          mode_t cache_mode) {
+absl::StatusOr<std::unique_ptr<DaemonMount>> StartWithModes(
+    std::string_view name, mode_t source_mode, mode_t cache_mode) {
   std::string source = absl::StrCat(TestTmp(), "/", name);
   std::string cache_db = absl::StrCat(source, ".db");
   absl::Status made = Mkdir(source);
@@ -38,7 +38,7 @@ absl::StatusOr<std::unique_ptr<DcfsMount>> StartWithModes(std::string_view name,
   made.Update(WriteFile(cache_db));
   made.Update(syscalls::chmod(cache_db, cache_mode));
   if (!made.ok()) return made;
-  return DcfsMount::Start(
+  return StartDcfsMount(
       {.source = source, .mountpoint = "/mnt", .cache_db = cache_db});
 }
 

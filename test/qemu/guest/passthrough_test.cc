@@ -29,6 +29,7 @@
 #include "gtest/gtest.h"
 #include "test/qemu/guest/daemon_costs.h"
 #include "test/qemu/guest/daemon_descriptors.h"
+#include "test/qemu/guest/dcfs_mount.h"
 #include "test/qemu/guest/guest.h"
 
 namespace dcfs {
@@ -121,9 +122,9 @@ class PassthroughTest : public ::testing::Test {
   absl::Status Start() {
     RETURN_IF_ERROR(CountInto(daemon_.counters));
     ASSIGN_OR_RETURN(
-        mount_, DcfsMount::Start({.source = source_,
-                                  .mountpoint = std::string(kMnt),
-                                  .cache_db = absl::StrCat("/cache/", name_)}));
+        mount_, StartDcfsMount({.source = source_,
+                                .mountpoint = std::string(kMnt),
+                                .cache_db = absl::StrCat("/cache/", name_)}));
     ASSIGN_OR_RETURN(daemon_.pid, mount_->Running());
     return absl::OkStatus();
   }
@@ -133,7 +134,7 @@ class PassthroughTest : public ::testing::Test {
   std::string source_ = absl::StrCat(TestTmp(), "/", name_);
   DaemonCounters daemon_ = {.counters = absl::StrCat("/tmp/", name_),
                             .mount = std::string(kMnt)};
-  std::unique_ptr<DcfsMount> absl_nullable mount_;
+  std::unique_ptr<DaemonMount> absl_nullable mount_;
 };
 
 // cat-matches, md5-matches; restart, with the same cache.
