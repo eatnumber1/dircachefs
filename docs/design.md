@@ -3788,6 +3788,16 @@ tests: `caller_capabilities_test`'s `ALinkUsesRootsReserveAsNatively`,
 `dir_cache_fs_privileges_test`'s
 `ACallerOfUnknownGroupsLinksByTheRightOfAGroup`.
 
+A `truncate(2)` is made as one, by the object's path, and not as an
+`ftruncate(2)`: xfs and btrfs leave the times where the file has that size
+already, and set them at an `ftruncate(2)`. The kernel has checked that the
+caller may write, so `CAP_DAC_OVERRIDE` is kept too, but on NFS
+(`TruncateByPath`). A SETATTR with a handle is an `ftruncate(2)`'s. One of size
+0 without a handle, of a file that is open, may be an `open(2)`'s with
+`O_TRUNC`, which sets the times: it is made as an `ftruncate(2)`
+(`IsTruncateByPath`; `per_open_flags_test`'s
+`ASizeSetAgainMovesTheTimesAsNatively`).
+
 **Stay root:**
 
 - reaching objects: `open_by_handle_at` needs `CAP_DAC_READ_SEARCH`, which
@@ -3796,7 +3806,9 @@ tests: `caller_capabilities_test`'s `ALinkUsesRootsReserveAsNatively`,
   truncate's `ftruncate` goes through included (a truncate needs no
   permission beyond the one the kernel checked on the FUSE side, and an
   `ftruncate` of a descriptor the caller opened for writing must work
-  even where the file's mode no longer grants it);
+  even where the file's mode no longer grants it). There is no reopen where
+  dcfs holds a write descriptor (`BackingFile::write_fd`): the `ftruncate`
+  goes through that, which writes even to a file that became immutable since;
 - the setuid and setgid removal for a write (below): a mode change that a
   non-owner's own chmod would be refused;
 - opening an existing file, and every probe, read and refresh.

@@ -10665,6 +10665,7 @@ qemu_cc_test(
     deps = [
         ":backing_probes",
         ":dcfs_mount",
+        ":kernel_facts_files",
         "//dcfs/testonly:program_file",
         "@absl//absl/cleanup",
         "@absl//absl/functional:function_ref",
@@ -10674,6 +10675,7 @@ qemu_cc_test(
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@bedrock//bedrock:backing_syscalls",
+        "@bedrock//bedrock:capability_set",
         "@bedrock//bedrock:span_of",
         "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock:syscalls_process",

@@ -2566,6 +2566,33 @@ bool TruncateKillsSuidgid(const BackingFilesystem &filesystem,
   return update.request.changes.size && update.request.changes.kill_suidgid;
 }
 
+// Whether `request`, which sets a size, is a truncate(2) and not an
+// ftruncate(2) or an open(2) with O_TRUNC. An ftruncate says its handle. An
+// O_TRUNC does not (fs/fuse/dir.c:fuse_do_setattr, Linux v6.18), but its size
+// is 0 and its OPEN came before (`is_open`): a truncate(2) to 0 of a file that
+// is open looks the same, and is taken for one, so that no O_TRUNC leaves the
+// times. Not where the server decides (`filesystem_checks_caller`): it is asked
+// as the caller, which a descriptor of root's is not.
+// Read, not pinned: if an O_TRUNC came before its OPEN or said a size, it would
+// leave the times of a file that has that size (per_open_flags_test, through
+// dcfs, would then fail).
+bool IsTruncateByPath(const SetattrRequest &request,
+                      bool filesystem_checks_caller, bool is_open) {
+  if (!request.changes.size || request.fh.has_value()) return false;
+  return filesystem_checks_caller || request.size != 0 || !is_open;
+}
+
+// The write descriptor that `file`, if it is open, has for an ftruncate(2),
+// which `request` is if it sets a size and says a handle.
+absl::optional_ref<const FileDescriptor> WriterFor(
+    const SetattrRequest &request, const BackingFile *absl_nullable file) {
+  if (!request.changes.size || !request.fh.has_value() || file == nullptr ||
+      !file->write_fd.has_value()) {
+    return std::nullopt;
+  }
+  return *file->write_fd;
+}
+
 // A SETATTR that removes privilege (AttrUpdate::kill_priv) clears what
 // the caller's write would, which depends on CAP_FSETID in the caller's own
 // user namespace too: setgid stays for a holder over the inode's owner and
@@ -2649,15 +2676,19 @@ absl::Status SetCapFsetidForAcl(const FuseRequest &req, const ProcDir &proc,
 
 absl::Status DirCacheFS::Setattr(FuseRequest &req, InodeId id,
                                  const SetattrRequest &request) {
+  if (IsStub(id)) return RefuseStub(req, id, "setattr");
+  BackingFile *file = open_files_.FileOf(id);
   AttrUpdate update{
       .request = request,
-      .filesystem_checks_caller = ctx_.filesystem.checks_the_requester};
-  if (IsStub(id)) return RefuseStub(req, id, "setattr");
+      .filesystem_checks_caller = ctx_.filesystem.checks_the_requester,
+      .truncates_by_path =
+          IsTruncateByPath(request, ctx_.filesystem.checks_the_requester,
+                           /*is_open=*/file != nullptr),
+      .writer = WriterFor(request, file)};
   ASSIGN_OR_RETURN(Credentials caller, req.Caller(opts_.proc_dir));
   // Whether the REMOVEXATTR of security.capability came right before this
   // SETATTR (BackingFile::capability_removed): consumed by this SETATTR,
   // whatever it sets.
-  BackingFile *file = open_files_.FileOf(id);
   bool capability_removed =
       file != nullptr && std::exchange(file->capability_removed, false);
   // A SETATTR that sets nothing is a chown(path, -1, -1) or the kernel's
@@ -2694,11 +2725,10 @@ absl::Status DirCacheFS::Setattr(FuseRequest &req, InodeId id,
   }
 
   // Confirm this nodeid still has a row before changing anything (a
-  // missing row is a stale nodeid: ESTALE, see RequireAttr). The request's
-  // handle is not consulted: identity here is by inode, not by whichever
-  // handle the kernel happened to pass, and SetAttr reopens the inode by
-  // handle for whatever access each change needs (even when this inode has
-  // a shared backing fd open).
+  // missing row is a stale nodeid: ESTALE, see RequireAttr). Which handle the
+  // request says is not looked at: identity here is by inode, and SetAttr
+  // reopens the inode by its file handle for whatever access each change needs,
+  // but for an ftruncate(2) where there is a write descriptor (WriterFor).
   ASSIGN_OR_RETURN(CachedAttr current, RequireAttr(id));
   ctx_.owner_is_mapped.erase(id);  // This may be a chown.
   RETURN_IF_ERROR(
