@@ -244,15 +244,12 @@ stubs, exports, man page; full suite and CI green.
 
 ### Wave 13: the last automated phases
 
-Phase 18 (EDQUOT; Sonnet), then Phase 19 (soak test; Sonnet). One lane.
-The soak test is run by hand, for hours, and its result recorded in
-`log.md`.
+Phase 18 (EDQUOT; Sonnet). One lane. Phase 19, the soak test, was dropped
+(russ, 2026-12-27).
 
 **S13:** every correctness phase done (russ, 2026-12-16), every tier
-green, a soak run passed. russ runs the final hardware check (21.2) on a
-tested kernel or one between two tested kernels
-(docs/rules/design/test-minimum-kernel.md); only then is dcfs deployed
-on the server.
+green. The final hardware check (21.2) was dropped (russ, 2026-12-27), and
+dcfs is deployed on one disk of the server.
 
 ## Side track: review fixes (review-fixes.md)
 
@@ -288,4 +285,3 @@ wiring; changes to `test/qemu/*.bzl` wait until that merges.
 | S8 (optional, any time after) | Spare-disk trial (21.1) |
 | S9 | Read the model's README |
 | Before wave 12 | Statistics design (Phase 20) |
-| S13 | Final hardware check (21.2), then deployment |

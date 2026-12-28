@@ -1,0 +1,1 @@
+F3257	2026-12-27	Product	any time	25.116: parse, don't validate: an inventory of the input boundaries, then checked types at each. The parser proofs of 2026-12 cover the FUSE messages, so begin with a new inventory. The step is in docs/plan/phases/25-style-convergence.md. russ, 2026-12-27, on the list of skipped steps: "track this".	open
