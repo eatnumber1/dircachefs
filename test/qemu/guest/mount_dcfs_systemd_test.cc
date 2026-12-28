@@ -297,6 +297,9 @@ absl::StatusOr<std::string> FstabText() {
   auto after = [](std::string_view path) {
     return absl::StrCat("x-systemd.requires-mounts-for=", path);
   };
+  // Without it systemd can forget the order of _netdev as it unmounts, and the
+  // reboot never ends (README.md, "The systemd guest").
+  constexpr std::string_view kOrdered = "x-systemd.after=network-online.target";
   constexpr std::string_view kInfo = "stderrthreshold=0";
   return absl::StrCat(
       "UUID=", ext4,
@@ -305,7 +308,7 @@ absl::StatusOr<std::string> FstabText() {
       CacheOption("data"), ",", kInfo, " 0 2\n",  //
       kNestedSource, " /data/sub dcfs ro,", CacheOption("sub"), ",", kInfo,
       " 0 0\n",  //
-      kSource, " /mnt/live dcfs _netdev,", after(kCaches), ",",
+      kSource, " /mnt/live dcfs _netdev,", kOrdered, ",", after(kCaches), ",",
       CacheOption("live"), ",", kInfo, " 0 0\n",         //
       "UUID=", xfs, " /srv/raw/xfs xfs defaults 0 0\n",  //
       "/srv/raw/xfs /mnt/xfs dcfs ", after("/srv/raw/xfs"), ",",
