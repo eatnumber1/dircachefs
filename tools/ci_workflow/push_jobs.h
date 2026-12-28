@@ -63,9 +63,12 @@ Problems JudgedBaseProblems(const Workflow &ci);
 std::vector<std::string> EventsWithoutCoverage(const Workflow &ci);
 
 // The most runners that a run of a push holds at once. GitHub gives the account
-// 20 for all its repositories: two whole runs, main's and a release branch's,
-// leave 8. The short jobs take turns ahead of the long ones (`needs:`).
-inline constexpr int kRunnersOfAPush = 6;
+// 20 for all its repositories, and queues the jobs beyond them. No pull request
+// waits for one: its presubmit runs at BuildBuddy. GitHub runs one push of main
+// at a time and drops the older of those that wait, so a shorter run judges
+// more of the pushes. This leaves room for the nightly or the weekly run beside
+// it. The short jobs take turns ahead of the long ones (`needs:`).
+inline constexpr int kRunnersOfAPush = 13;
 
 // Why a run of a push could hold more than kRunnersOfAPush runners.
 Problems RunnerProblems(const Workflow &ci);
