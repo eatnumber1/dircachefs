@@ -365,8 +365,9 @@ Problems DropActionProblems(std::string_view action) {
   for (const WorkflowStep &step : ParseActionSteps(action)) {
     scripts.emplace_back(absl::StripAsciiWhitespace(step.script));
   }
+  // Without the flag .bazelrc's `minimal` leaves the program on BuildBuddy.
   std::vector<std::string> wanted = {
-      "tools/bazel build "
+      "tools/bazel build --remote_download_outputs=all "
       "//tools:drop_llvm_archive",
       "cp bazel-bin/tools/drop_llvm_archive "
       R"("$RUNNER_TEMP/drop_llvm_archive")"};

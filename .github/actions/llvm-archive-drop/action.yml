@@ -11,7 +11,7 @@ runs:
   steps:
     - name: Build the program
       shell: bash
-      run: tools/bazel build //tools:drop_llvm_archive
+      run: tools/bazel build --remote_download_outputs=all //tools:drop_llvm_archive
     - name: Keep the program
       shell: bash
       run: cp bazel-bin/tools/drop_llvm_archive "$RUNNER_TEMP/drop_llvm_archive"
