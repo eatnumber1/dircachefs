@@ -3549,6 +3549,36 @@ tlc_test(
     spec = "listing.tla",
 )
 
+# The same with a reader that opens the directory again for each part, as nfsd
+# does (listing_reopen.tla; F3253).
+[
+    tlc_test(
+        name = "%s_test" % config,
+        resources = "small",
+        size = "small",
+        timeout = "moderate",
+        config = "MC_%s.cfg" % config,
+        spec = "listing_reopen.tla",
+        srcs = ["listing.tla"],
+    )
+    for config in [
+        "listing_reopen",
+        "listing_reopen_change",
+    ]
+]
+
+# A failed reading's names left behind the reader (F3253): the code before.
+tlc_test(
+    name = "known_bug_listing_passed_over_stay_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "known_bugs/listing_passed_over_stay.cfg",
+    expect_violation = "Invariant GivenByTheEnd is violated",
+    spec = "listing_reopen.tla",
+    srcs = ["listing.tla"],
+)
+
 # Its known bugs (a rule left out each; today's code before F3068 is two of
 # them) and the witnesses of what the rules are about.
 LISTING_VIOLATIONS = {

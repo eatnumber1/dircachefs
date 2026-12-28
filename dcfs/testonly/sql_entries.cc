@@ -2530,6 +2530,25 @@ SqlOutcome EnsuresName(const SqlDb &db, std::span<const SqlCell> args) {
   return out;
 }
 
+// MoveDentryToTheEnd: the name's row, if there is one, has the number after the
+// last. What tells is ListUnknownRows, whose cursors are the rows' numbers.
+SqlOutcome MovesNameToTheEnd(const SqlDb &db, std::span<const SqlCell> args) {
+  SqlOutcome out{.after = db};
+  std::optional<SqlCells> moved;
+  int64_t rowid = 0;  // The rows are in the order they were made.
+  for (const SqlRow &row : SqlRowsOf(out.after, "dentries")) {
+    ++rowid;
+    if (row["parent"] != args[0] || !Is(row["state"], "unknown")) continue;
+    if (row["name"] == args[1]) {
+      moved = SqlCells{int64_t{0}, row["name"]};
+    } else {
+      out.rows.push_back({rowid, row["name"]});
+    }
+  }
+  if (moved.has_value()) out.rows.push_back({rowid + 1, (*moved)[1]});
+  return out;
+}
+
 // MarkDirComplete: NotFound if no row; else the directory's record says
 // `complete`, made if there was none, and a write of "incomplete" is a
 // generation on (the epoch of a record that was there).
@@ -2732,6 +2751,39 @@ std::vector<SqlEntry> MakeNameEntries() {
       .spec = EnsuresName,
       // A present name, which must stay so, has an inode (the CHECK).
       .vary = {"dentries.inode"}});
+  entries.push_back(SqlEntry{
+      .name = "MoveDentryToTheEnd",
+      .group = SqlGroup::kNames,
+      .tables = {"dentries"},
+      .statements = {kSqlMoveDentryToTheEnd, kSqlUnknownRows},
+      .arguments = "in",
+      .function = [](Context &ctx, std::span<const SqlCell> args)
+          -> absl::StatusOr<std::vector<SqlCells>> {
+        RETURN_IF_ERROR(
+            MoveDentryToTheEnd(ctx, Number(args[0]), Text(args[1])));
+        ASSIGN_OR_RETURN(std::vector<UnknownRow> unknown,
+                         ListUnknownRows(ctx, Number(args[0]), 0,
+                                         std::numeric_limits<int64_t>::max()));
+        std::vector<SqlCells> rows;
+        rows.reserve(unknown.size());
+        for (UnknownRow &row : unknown) {
+          rows.push_back({row.cursor, std::move(row.name)});
+        }
+        return rows;
+      },
+      .spec = MovesNameToTheEnd,
+      .vary = {"dentries.inode"},
+      // ListUnknownRows only shows the numbers: its own entry is for it.
+      .equivalent = {
+          {.mutant = "SELECT rowid, name FROM dentries WHERE p: > -> >= after "
+                     "rowid",
+           .reason = "the cursor is 0, and no row has that number"},
+          {.mutant = "SELECT rowid, name FROM dentries WHERE p: drop ORDER BY "
+                     "term rowid",
+           .reason = "the partial index on unknown names lists a directory's "
+                     "names in the order of their numbers"},
+          {.mutant = "SELECT rowid, name FROM dentries WHERE p: LIMIT one less",
+           .reason = "the limit is more than there are rows"}}});
   for (bool complete : {true, false}) {
     entries.push_back(SqlEntry{
         .name = complete ? "MarkDirComplete" : "MarkDirIncomplete",

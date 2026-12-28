@@ -293,6 +293,10 @@ inline constexpr std::string_view kSqlEnsureDentry =
     "INSERT INTO dentries (parent, name, state) VALUES (?, ?, 'unknown') "
     "ON CONFLICT (parent, name) DO NOTHING";
 
+inline constexpr std::string_view kSqlMoveDentryToTheEnd =
+    "UPDATE dentries SET rowid = (SELECT MAX(rowid) + 1 FROM dentries) "
+    "WHERE parent = ? AND name = ?";
+
 inline constexpr std::string_view kSqlDeleteDentry =
     "DELETE FROM dentries WHERE parent = ? AND name = ?";
 
@@ -987,6 +991,7 @@ inline constexpr std::array kAllSqlStatements = {
     kSqlUpdateRoot,
     kSqlPutDentry,
     kSqlEnsureDentry,
+    kSqlMoveDentryToTheEnd,
     kSqlPutSubvolume,
     kSqlMarkDirComplete,
     kSqlDirEpoch,

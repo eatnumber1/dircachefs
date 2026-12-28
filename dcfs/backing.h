@@ -930,8 +930,12 @@ struct DirectoryReading {
 // Reads `dir`'s names to the end or to an error, and gives each that has no row
 // one that says it is unknown: a listing's offsets are the rows' numbers. An
 // error of its own for an interrupt, for a directory that is gone, and if the
-// rows cannot be recorded.
-absl::StatusOr<DirectoryReading> ReadNamesAlone(Context &ctx, InodeId dir);
+// rows cannot be recorded. If an error cut the reading short, the rows after
+// `cursor` that it lacks go behind those it has: the listing that it is for
+// would pass over them, and is to come to them if it goes on in another open,
+// as nfsd's does.
+absl::StatusOr<DirectoryReading> ReadNamesAlone(Context &ctx, InodeId dir,
+                                                int64_t cursor);
 
 // --- Create-family ops (step 4.2) ------------------------------------------
 //
