@@ -527,6 +527,7 @@ std::string FormatTime(const struct timespec &ts) {
 // made of the server's list (AclOf).
 // Pinned: BackingCallsFactsTest.AnAccessAclSetsTheModeAsAChmodDoes
 constexpr std::string_view kAclAccessXattr = "system.posix_acl_access";
+constexpr std::string_view kAclDefaultXattr = "system.posix_acl_default";
 
 // Whether `status`, of something done as root, says that the server refuses
 // root (root_squash).
@@ -1067,8 +1068,9 @@ absl::Status InitRoot(Context &ctx, FileDescriptor source_fd) {
   if (!ctx.filesystem.derived_xattrs.empty()) {
     ASSIGN_OR_RETURN(ctx.derived_xattr_names,
                      DerivedXattrNames(ctx.filesystem, source_fd));
-    ASSIGN_OR_RETURN(ctx.unsupported_xattrs, UnsupportedXattrs(source_fd));
   }
+  ASSIGN_OR_RETURN(ctx.unsupported_xattrs,
+                   UnsupportedXattrs(ctx.filesystem, source_fd));
   AskHowToSync(probe.f_type, source_fd, ctx.filesystem);
   ctx.syncfs_fails_if_stopped = ctx.filesystem.syncfs_fails_when_stopped;
   bool each_file =
@@ -2476,21 +2478,75 @@ absl::StatusOr<std::optional<std::string>> XattrOf(
 }  // namespace
 
 absl::StatusOr<std::vector<std::string>> UnsupportedXattrs(
-    const FileDescriptor &fd) {
+    const BackingFilesystem &filesystem, const FileDescriptor &fd) {
   std::vector<std::string> unsupported;
+  bool asks_a_server = !filesystem.derived_xattrs.empty();
   for (std::string_view kind :
        {std::string_view("user."), std::string_view("trusted."),
-        kCapabilityXattr}) {
+        asks_a_server ? kCapabilityXattr : std::string_view("security.")}) {
     // No object has one of this name, dcfs's own.
-    std::string name = absl::StrCat(kind, kind.ends_with('.') ? "dcfs" : "");
+    std::string name =
+        absl::StrCat(kind, asks_a_server && kind.ends_with('.') ? "dcfs" : "");
     absl::Status asked = GetXattrOPath(fd, name, 0).status();
     if (IsXattrUnsupported(asked)) {
       unsupported.emplace_back(kind);
-    } else if (!asked.ok() && ErrnoOf(asked) != ENODATA) {
+    } else if (!asked.ok() && ErrnoOf(asked) != ENODATA &&
+               ErrnoOf(asked) != EINVAL) {
       return asked;
     }
   }
+  // Where dcfs makes the ACLs they are not the mount's to lack. Any other error
+  // is of an ACL that there is.
+  if (!filesystem.nfs4_acls &&
+      IsXattrUnsupported(GetXattrOPath(fd, kAclAccessXattr, 0).status())) {
+    unsupported.emplace_back(kAclAccessXattr);
+    unsupported.emplace_back(kAclDefaultXattr);
+  }
   return unsupported;
+}
+
+bool HasPosixAcls(const Context &ctx) {
+  return !absl::c_linear_search(ctx.unsupported_xattrs, kAclAccessXattr);
+}
+
+namespace {
+
+// Whether `name` is of a kind of which the start has asked (UnsupportedXattrs).
+bool IsOfAKindAskedAtTheStart(std::string_view name) {
+  if (name == kAclAccessXattr || name == kAclDefaultXattr) return true;
+  return absl::c_any_of(
+      std::to_array<std::string_view>({"user.", "trusted.", "security."}),
+      [name](std::string_view kind) {
+        return name.starts_with(kind) && name != kind;
+      });
+}
+
+// Whether `name` is of `kind`, one of Context::unsupported_xattrs.
+bool IsOfKind(std::string_view name, std::string_view kind) {
+  if (!kind.ends_with('.')) return name == kind;
+  return name.starts_with(kind) && name != kind;
+}
+
+}  // namespace
+
+absl::StatusOr<int> ErrnoWithoutXattrHandler(const Context &ctx,
+                                             std::string_view name) {
+  for (std::string_view kind : ctx.unsupported_xattrs) {
+    if (IsOfKind(name, kind)) return EOPNOTSUPP;
+  }
+  if (IsOfAKindAskedAtTheStart(name)) return 0;
+  ASSIGN_OR_RETURN(const FileDescriptor *absl_nonnull root, ctx.mounts.Get());
+  // The prefix alone first, which no handler reads the disk for.
+  if (size_t dot = name.find('.'); dot != std::string_view::npos) {
+    std::string_view prefix = name.substr(0, dot + 1);
+    int error = StatusToErrno(GetXattrOPath(*root, prefix, 0).status());
+    if (error != EOPNOTSUPP) {
+      return name == prefix && error == EINVAL ? EINVAL : 0;
+    }
+  }
+  // A handler may be for one name alone, as those of system.* are.
+  absl::Status asked = GetXattrOPath(*root, name, 0).status();
+  return IsXattrUnsupported(asked) ? EOPNOTSUPP : 0;
 }
 
 absl::StatusOr<std::vector<std::string>> DerivedXattrNames(

@@ -463,9 +463,8 @@ struct Context {
   // for each object, read of the root at the start (InitRoot).
   std::vector<std::string> derived_xattr_names = {};
   // The xattrs that the source's mount has no support for at all, as a name or
-  // as a prefix that ends in a dot (InitRoot, where BackingFilesystem::
-  // derived_xattrs has any; empty elsewhere: not asked): a getxattr of one is
-  // EOPNOTSUPP, not ENODATA.
+  // as a prefix that ends in a dot (InitRoot, UnsupportedXattrs): a getxattr of
+  // one is EOPNOTSUPP, not ENODATA. The names of the ACLs, where it has none.
   std::vector<std::string> unsupported_xattrs = {};
   bool said_root_is_refused = false;  // NoteIfRootIsRefused
   // The unique id of SOURCE's own mount (StartRun), which statmount(2) can ask

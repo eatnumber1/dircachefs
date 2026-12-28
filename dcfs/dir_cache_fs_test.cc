@@ -368,6 +368,13 @@ absl::flat_hash_set<ino_t> &PreadFailsFor() {
   return *inodes;
 }
 
+// The errno that getxattr fails with of each name here, a stand-in for a source
+// whose handler or disk answers so.
+absl::flat_hash_map<std::string, int> &GetxattrFailures() {
+  static absl::NoDestructor<absl::flat_hash_map<std::string, int>> failures;
+  return *failures;
+}
+
 // The errno the next name_to_handle_at fails with, once (0: none).
 int &NameToHandleFailure() {
   static int err = 0;
@@ -1353,6 +1360,10 @@ ssize_t __wrap_getxattr(const char *p, const char *n, void *v, size_t s) {
   dcfs::NoTransactionAt("getxattr");
   if (dcfs::FailInjected("getxattr")) return -1;
   dcfs::Calls().getxattr.push_back(s);
+  if (auto it = dcfs::GetxattrFailures().find(n);
+      it != dcfs::GetxattrFailures().end() && dcfs::FailWith(it->second)) {
+    return -1;
+  }
   if (const std::optional<std::string> &fake = dcfs::FakeNfs4Acl();
       fake.has_value() && std::string_view(n) == "system.nfs4_acl") {
     return dcfs::GetFakeNfs4Acl(*fake, dcfs::SpanOf(static_cast<char *>(v), s));
@@ -2164,6 +2175,7 @@ class DirCacheFSTest : public ::testing::Test {
     WriteReopenFailure() = 0;
     WriteReopenHook() = {};
     StatxHook() = {};
+    GetxattrFailures().clear();
     GetxattrSizedHook() = {};
     ListxattrSizedHook() = {};
     Calls() = XattrCalls();
@@ -6867,11 +6879,14 @@ TEST_F(DirCacheFSTest, AnObjectIsUnchangedByItsNumberAndChangeTime) {
 }
 
 // What the start or a STATFS cannot read of the source is its error: the
-// root's handle, and the mount fd nothing has set.
+// root's handle, which xattrs it has, and the mount fd nothing has set.
 TEST_F(DirCacheFSTest, ASourceThatCannotBeReadIsAnError) {
   Start();
   ASSERT_OK_AND_ASSIGN(FileDescriptor source, OpenSource());
   NameToHandleFailure() = EIO;
+  EXPECT_EQ(StatusToErrno(InitRoot(ctx_, std::move(source))), EIO);
+  ASSERT_OK_AND_ASSIGN(source, OpenSource());
+  GetxattrFailures() = {{"user.", EIO}};
   EXPECT_EQ(StatusToErrno(InitRoot(ctx_, std::move(source))), EIO);
   ctx_.mounts = MountFds();
   EXPECT_EQ(Send(FUSE_STATFS, kRootInode, "").error, -ENOENT);
@@ -19616,23 +19631,80 @@ TEST_F(DirCacheFSTest, AnXattrThatTheMountDoesNotSupportIsAnotherAnswer) {
   EXPECT_EQ(Getxattr(f, "security.selinux").error, -ENODATA);
   EXPECT_EQ(Getxattr(f, "trusted.none").error, -ENODATA);
   EXPECT_EQ(Getxattr(f, "system.posix_acl_access").error, -ENODATA);
+  ctx_.unsupported_xattrs = {"system.posix_acl_access",
+                             "system.posix_acl_default"};
+  EXPECT_EQ(Getxattr(f, "system.posix_acl_access").error, -EOPNOTSUPP);
+  EXPECT_EQ(Getxattr(f, "system.posix_acl_default").error, -EOPNOTSUPP);
+  EXPECT_EQ(Getxattr(f, "user.none").error, -ENODATA);
+}
+
+// A name that the filesystem has no handler for is known at the root, so the
+// object is not opened for it and the cache gets no row.
+TEST_F(DirCacheFSTest, AnXattrWithoutAHandlerIsNotAskedOfTheObject) {
+  WriteFile(Path("f"));
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  ASSERT_THAT(MarkXattrsUnknown(ctx_, f), IsOk());
+  uint64_t before = ctx_.backing_calls;
+  for (std::string_view name : {"foo.bar", "foo.", "foo", "system.none"}) {
+    EXPECT_EQ(Getxattr(f, name).error, -EOPNOTSUPP) << name;
+    EXPECT_THAT(GetXattr(ctx_, f, name),
+                IsOkAndHolds(testing::Eq(std::nullopt)))
+        << name << " is not recorded as absent";
+  }
+  EXPECT_EQ(Getxattr(f, "user.").error, -EINVAL);
+  EXPECT_EQ(ctx_.backing_calls, before);
+  // ext4 has a handler for this prefix.
+  EXPECT_EQ(Getxattr(f, "gnu.none").error, -ENODATA);
+  EXPECT_GT(ctx_.backing_calls, before);
+}
+
+// What the root says but EOPNOTSUPP, or EINVAL of a bare prefix, is no answer
+// for every object: the object is asked itself.
+TEST_F(DirCacheFSTest, AnotherErrorOfTheRootIsNotTheObjects) {
+  WriteFile(Path("f"));
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  ASSERT_THAT(MarkXattrsUnknown(ctx_, f), IsOk());
+  for (std::string_view name : {"foo.", "foo.bar", "foo"}) {
+    GetxattrFailures() = {{std::string(name), EIO}};
+    uint64_t before = ctx_.backing_calls;
+    EXPECT_EQ(Getxattr(f, name).error, -EIO) << name;
+    EXPECT_GT(ctx_.backing_calls, before) << name;
+  }
+  GetxattrFailures().clear();
+  // The kind has no support, by the start; its bare prefix is none of it.
+  ctx_.unsupported_xattrs = {"user."};
+  EXPECT_EQ(Getxattr(f, "user.").error, -EINVAL);
+  // There is no root to ask.
+  ctx_.mounts = MountFds();
+  EXPECT_EQ(Getxattr(f, "foo.bar").error, -ENOENT);
 }
 
 // Which those are, the start asks: none on ext4, and of procfs, which has no
 // xattrs, all.
 TEST_F(DirCacheFSTest, TheStartAsksWhichXattrsTheMountDoesNotSupport) {
   ASSERT_OK_AND_ASSIGN(FileDescriptor source, OpenSource());
-  EXPECT_THAT(UnsupportedXattrs(source), IsOkAndHolds(IsEmpty()));
+  // A filesystem that asks a server is asked for a name of each kind.
+  BackingFilesystem client = {.derived_xattrs = "system.nfs4_",
+                              .nfs4_acls = true};
+  EXPECT_THAT(UnsupportedXattrs({}, source), IsOkAndHolds(IsEmpty()));
+  EXPECT_THAT(UnsupportedXattrs(client, source), IsOkAndHolds(IsEmpty()));
   // Nor one that is there.
   ASSERT_THAT(BackingSetxattr(Path("."), "user.dcfs", BlobOf("v"), 0), IsOk());
-  EXPECT_THAT(UnsupportedXattrs(source), IsOkAndHolds(IsEmpty()));
+  EXPECT_THAT(UnsupportedXattrs(client, source), IsOkAndHolds(IsEmpty()));
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor proc,
       BackingOpenat(DirFd::Cwd(), "/proc", O_RDONLY | O_DIRECTORY));
   EXPECT_THAT(
-      UnsupportedXattrs(proc),
+      UnsupportedXattrs(client, proc),
       IsOkAndHolds(ElementsAre("user.", "trusted.", "security.capability")));
-  EXPECT_THAT(UnsupportedXattrs(FileDescriptor()).status(), Not(IsOk()));
+  EXPECT_THAT(UnsupportedXattrs({}, proc),
+              IsOkAndHolds(ElementsAre("user.", "trusted.", "security.",
+                                       "system.posix_acl_access",
+                                       "system.posix_acl_default")));
+  EXPECT_THAT(UnsupportedXattrs(client, FileDescriptor()).status(),
+              Not(IsOk()));
 }
 
 // An xattr change whose phase 1 cannot be recorded does not reach the backing.
@@ -34050,10 +34122,15 @@ TEST_F(DirCacheFSTest, TheInitReplyIsTheEncodedChoiceForEachRecordedOffer) {
   struct Rule {
     AtimePolicy atime = AtimePolicy::kRelative;
     SymlinkRereads rereads = SymlinkRereads::kDcfs;
+    // A source without ACLs has the kernel check none.
+    std::vector<std::string> unsupported_xattrs = {};
+    PosixAcls acls = PosixAcls::kKernel;
   };
-  constexpr std::array kRules = {
+  std::array rules = {
       Rule{}, Rule{.atime = AtimePolicy::kStrict},
-      Rule{.atime = AtimePolicy::kNever, .rereads = SymlinkRereads::kKernel}};
+      Rule{.atime = AtimePolicy::kNever, .rereads = SymlinkRereads::kKernel},
+      Rule{.unsupported_xattrs = {"system.posix_acl_access"},
+           .acls = PosixAcls::kNobody}};
   auto check = [&](const InitCase &c, const Rule &rule) {
     for (const Depth &depth :
          {Depth{.backing = {.at_least =
@@ -34067,6 +34144,7 @@ TEST_F(DirCacheFSTest, TheInitReplyIsTheEncodedChoiceForEachRecordedOffer) {
       MountFds mounts;
       Context ctx{.db = db_, .mounts = mounts, .rng = bitgen_};
       ctx.atime = rule.atime;
+      ctx.unsupported_xattrs = rule.unsupported_xattrs;
       DirCacheFS::Options options = options_;
       options.backing_stack_depth = depth.backing;
       DirCacheFS other(ctx, options, absl::InfinitePast());
@@ -34079,8 +34157,8 @@ TEST_F(DirCacheFSTest, TheInitReplyIsTheEncodedChoiceForEachRecordedOffer) {
       ASSERT_OK_AND_ASSIGN(
           InitChoice choice,
           ChooseInit(offer, depth.declared,
-                     static_cast<uint32_t>(syscalls::page_size()),
-                     rule.rereads));
+                     static_cast<uint32_t>(syscalls::page_size()), rule.rereads,
+                     rule.acls));
       WireBytes<kFuseInitOutSize> expected =
           EncodeInit(choice.grants, choice.limits);
       struct fuse_init_in in = {};
@@ -34102,7 +34180,7 @@ TEST_F(DirCacheFSTest, TheInitReplyIsTheEncodedChoiceForEachRecordedOffer) {
     }
   };
   for (const InitCase &c : InitCases()) {
-    for (const Rule &rule : kRules) {
+    for (const Rule &rule : rules) {
       ASSERT_NO_FATAL_FAILURE(check(c, rule));
     }
   }

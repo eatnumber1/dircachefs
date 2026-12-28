@@ -27,9 +27,12 @@
 // - of a removed object nothing is asked of the database but, for an ACL,
 //   whether it is outside every mountpoint's name, and of a stub its row alone.
 //
-// Not covered: whom a server lets read, and what a mode says of an ACL
-// (nfs4_acl_test.cc); what is recorded of a read (harness_xattr_refresh.cc);
-// two failures; values of other lengths (kLong); what is logged.
+// Not covered: a name of none of the usual kinds, of which the source's root is
+// asked (ErrnoWithoutXattrHandler), and an ACL that the mount has no support
+// for (both: dir_cache_fs_test.cc); whom a server lets read, and what a mode
+// says of an ACL (nfs4_acl_test.cc); what is recorded of a read
+// (harness_xattr_refresh.cc); two failures; values of other lengths (kLong);
+// what is logged.
 
 #include <sys/stat.h>
 
