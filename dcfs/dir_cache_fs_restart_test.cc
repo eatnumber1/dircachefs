@@ -61,6 +61,7 @@
 #include "bedrock/proc_status.h"
 #include "bedrock/status.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/case_name.h"
 #include "bedrock/testonly/files.h"
 #include "dcfs/backing.h"
 #include "dcfs/backing_filesystem.h"
@@ -2715,12 +2716,16 @@ TEST_F(StopOverLayersTest, AGoneMountsWrittenFileStaysHeld) {
 // How far the stop got when the daemon died.
 enum class StopReached { kNothing, kRecord, kCheckpoint, kCleanFlag };
 
+struct StopCrash {
+  std::string_view name;
+  StopReached reached;
+  std::string_view boot;
+};
+
 // A crash of the daemon after each commit of a stop, and a start on the same
 // boot, or on another (a power loss came with it).
-class StopCrashTest : public StopEndsHoldsTest {
- protected:
-  void ExpectTheTruthAfter(StopReached reached, std::string_view boot);
-};
+class StopCrashTest : public StopEndsHoldsTest,
+                      public testing::WithParamInterface<StopCrash> {};
 
 // f was stored to after a sync point cleared its row, g too but its row is
 // its mutation's still, and h is as the sync point left it. At the probe's
@@ -2728,8 +2733,9 @@ class StopCrashTest : public StopEndsHoldsTest {
 // once the stop recorded h, does trust h's: it was written, synced and not
 // changed since, so nothing needs to read it (DirCacheFS::ReconcileWritten).
 // After the start's own read each file is what the backing has.
-void StopCrashTest::ExpectTheTruthAfter(StopReached reached,
-                                        std::string_view boot) {
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(StopCrashTest, TheNextStartServesTheTruth) {
+  const auto &[name, reached, boot] = GetParam();
   MakeOldFileAt(Path("h"));
   ASSERT_NO_FATAL_FAILURE(StartRunning());
   ASSERT_OK_AND_ASSIGN(InodeId h, Id("h"));
@@ -2764,37 +2770,23 @@ void StopCrashTest::ExpectTheTruthAfter(StopReached reached,
   ASSERT_NO_FATAL_FAILURE(ExpectKnown(h, "h"));
 }
 
-TEST_F(StopCrashTest, BeforeTheStop) {
-  ExpectTheTruthAfter(StopReached::kNothing, "boot");
-}
-
-TEST_F(StopCrashTest, BeforeTheStopWithAPowerLoss) {
-  ExpectTheTruthAfter(StopReached::kNothing, "another boot");
-}
-
-TEST_F(StopCrashTest, AfterTheHoldsRecord) {
-  ExpectTheTruthAfter(StopReached::kRecord, "boot");
-}
-
-TEST_F(StopCrashTest, AfterTheHoldsRecordWithAPowerLoss) {
-  ExpectTheTruthAfter(StopReached::kRecord, "another boot");
-}
-
-TEST_F(StopCrashTest, AfterTheCheckpoint) {
-  ExpectTheTruthAfter(StopReached::kCheckpoint, "boot");
-}
-
-TEST_F(StopCrashTest, AfterTheCheckpointWithAPowerLoss) {
-  ExpectTheTruthAfter(StopReached::kCheckpoint, "another boot");
-}
-
-TEST_F(StopCrashTest, AfterTheCleanFlag) {
-  ExpectTheTruthAfter(StopReached::kCleanFlag, "boot");
-}
-
-TEST_F(StopCrashTest, AfterTheCleanFlagWithAPowerLoss) {
-  ExpectTheTruthAfter(StopReached::kCleanFlag, "another boot");
-}
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, StopCrashTest,
+    testing::Values(
+        StopCrash{"BeforeTheStop", StopReached::kNothing, "boot"},
+        StopCrash{"BeforeTheStopWithAPowerLoss", StopReached::kNothing,
+                  "another boot"},
+        StopCrash{"AfterTheHoldsRecord", StopReached::kRecord, "boot"},
+        StopCrash{"AfterTheHoldsRecordWithAPowerLoss", StopReached::kRecord,
+                  "another boot"},
+        StopCrash{"AfterTheCheckpoint", StopReached::kCheckpoint, "boot"},
+        StopCrash{"AfterTheCheckpointWithAPowerLoss", StopReached::kCheckpoint,
+                  "another boot"},
+        StopCrash{"AfterTheCleanFlag", StopReached::kCleanFlag, "boot"},
+        StopCrash{"AfterTheCleanFlagWithAPowerLoss", StopReached::kCleanFlag,
+                  "another boot"}),
+    bedrock::CaseName());
 
 // Row F3020: a file's row kept for a dead connection drives no sync point,
 // since none clears it (ASyncPointKeepsAKeptFilesRow): a syncfs each expiry
