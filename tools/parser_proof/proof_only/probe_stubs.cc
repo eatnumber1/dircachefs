@@ -27,12 +27,12 @@
 #include "bedrock/file_clock.h"
 #include "bedrock/proof/crucible.h"
 #include "bedrock/span_of.h"
+#include "bedrock/sqlite.h"
 #include "dcfs/backing.h"
 #include "dcfs/backing_filesystem.h"
 #include "dcfs/context.h"
 #include "dcfs/file_handle.h"
 #include "dcfs/metadata_cache.h"
-#include "dcfs/sqlite.h"
 #include "tools/parser_proof/io_ghost.h"
 #include "tools/parser_proof/proof_only/probe_ghost.h"
 #include "tools/parser_proof/proof_only/raw_answer.h"
@@ -115,7 +115,7 @@ void DeleteRow(InodeId id) {
 
 absl::Status
 AnyTransaction(sqlite3::Connection &, Statements, sqlite3::Durability) __asm__(
-    "_ZN4dcfs7sqlite310Connection11TransactionEN4absl12lts_2026081711"
+    "_ZN7bedrock7sqlite310Connection11TransactionEN4absl12lts_2026081711"
     "FunctionRefIFNS3_6StatusEvEEENS0_10DurabilityE");
 absl::Status AnyTransaction(sqlite3::Connection &, Statements body,
                             sqlite3::Durability) {

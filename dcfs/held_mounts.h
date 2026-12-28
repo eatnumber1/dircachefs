@@ -20,7 +20,7 @@
 #include "absl/status/statusor.h"
 #include "bedrock/fd.h"
 #include "bedrock/fusectl.h"
-#include "dcfs/sqlite.h"
+#include "bedrock/sqlite.h"
 
 namespace dcfs {
 

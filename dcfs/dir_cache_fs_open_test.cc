@@ -67,6 +67,7 @@
 #include "bedrock/backing_syscalls.h"
 #include "bedrock/fd.h"
 #include "bedrock/ioctl_requests.h"  // IWYU pragma: keep
+#include "bedrock/sqlite.h"
 #include "bedrock/status.h"
 #include "bedrock/syscalls.h"
 #include "bedrock/termination_signals.h"
@@ -79,7 +80,6 @@
 #include "dcfs/dir_cache_fs.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/protocol_events.h"
-#include "dcfs/sqlite.h"
 #include "dcfs/testonly/cost_counter.h"
 #include "dcfs/testonly/dir_cache_fs_test_fixture.h"
 #include "dcfs/testonly/fs_faults.h"

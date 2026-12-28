@@ -36,6 +36,7 @@
 #include "absl/strings/string_view.h"
 #include "bedrock/backing_syscalls.h"
 #include "bedrock/fd.h"
+#include "bedrock/sqlite.h"
 #include "bedrock/status.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/case_name.h"
@@ -46,7 +47,6 @@
 #include "dcfs/instance_lock.h"
 #include "dcfs/migrate.h"
 #include "dcfs/mount_dcfs.h"
-#include "dcfs/sqlite.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "sqlite3.h"
@@ -1003,7 +1003,7 @@ TEST(CheckCacheDatabaseTest, AnUnreadRecordOfEarlierMountsKeepsTheCache) {
 
 // A cache that its open refuses though it is whole: SQLite cannot put it in
 // WAL mode, and says so, or, where the filesystem has no shared memory, dcfs
-// does (sqlite_test, FileBackedWithoutWalFailsToOpen).
+// does (bedrock's sqlite_test, FileBackedWithoutWalFailsToOpen).
 TEST(CheckCacheDatabaseTest, ACacheThatCannotUseAWalIsNoDamage) {
   std::string path = MakeCache("fsck_no_wal.db", "PRAGMA journal_mode=DELETE;");
   for (const std::string &vfs : Strings{"unix", "unix-none"}) {

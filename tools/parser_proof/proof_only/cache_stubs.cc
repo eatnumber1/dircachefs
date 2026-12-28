@@ -17,9 +17,9 @@
 #include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
 #include "bedrock/fd.h"
+#include "bedrock/sqlite.h"
 #include "dcfs/context.h"
 #include "dcfs/metadata_cache.h"
-#include "dcfs/sqlite.h"
 #include "tools/parser_proof/cache_ghost.h"
 #include "tools/parser_proof/io_ghost.h"
 #include "tools/parser_proof/proof_only/raw_answer.h"
@@ -67,10 +67,10 @@ void CheckWhatIsCommitted() {
 // and a body's error or theirs leaves the row as it was. A ROLLBACK that fails
 // too leaves the changed row in the open transaction, which is not modelled:
 // no statement reads it, since none runs before a rollback has succeeded, and
-// the outer transaction then fails (dcfs/sqlite.h, undo_failed_).
+// the outer transaction then fails (bedrock/sqlite.h, undo_failed_).
 absl::Status
 AnyTransaction(sqlite3::Connection &, absl::FunctionRef<absl::Status()> body, sqlite3::Durability) __asm__(
-    "_ZN4dcfs7sqlite310Connection11TransactionEN4absl12lts_2026081711"
+    "_ZN7bedrock7sqlite310Connection11TransactionEN4absl12lts_2026081711"
     "FunctionRefIFNS3_6StatusEvEEENS0_10DurabilityE");
 absl::Status AnyTransaction(sqlite3::Connection &,
                             absl::FunctionRef<absl::Status()> body,

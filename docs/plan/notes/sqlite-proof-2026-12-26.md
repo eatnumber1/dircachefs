@@ -25,6 +25,8 @@ stand-ins for Linux and libc. `tools/sqlite_proof` proves (measured):
 | `mark_attrs_unknown_fails` | one system call that fails with EIO, or none, for one file | the same, but `GetAttr` is asked of that file and its directory alone; any other error only if a call failed | 28 s, 7.6 GB |
 | `transaction` | choice of a body that fails | `Connection::Transaction` with another one in it: OK is of all that the bodies did, but nothing of an inner one that failed; an error is of a body or of a failed call, and leaves the two rows as they were | 23 s, 3.8 GB |
 | `transaction_fails`, `transaction_ends` | one system call that fails with EIO, or with ENOMEM, or none | the same; and after a statement that failed so, no later one changes anything and the whole is an error | 37 s, 7.5 GB each |
+| `read_transaction_fails`, `read_transaction_fails_eio` | one system call that fails with EAGAIN, for which SQLite ends the transaction, or with EIO, for which it does not, or none; choice of a body that passes over the failure | `Connection::ReadTransaction` of a body that leaves a statement in the middle of its rows: OK is of a transaction that lasted to the end of the body; an error only if a call failed; no transaction and no statement is left open, each read that succeeded was right; and the body, passing over nothing, can be run again and is OK, unless the failed call left a mark of SQLite's locked | 38 s, 7.4 GB; 41 s, 7.4 GB |
+| `read_transaction_writes` | choice of a body that changes a row | the same: a change is an error, and undone | 26 s, 3.9 GB |
 | `invalidate_inode` | nodeid | `InvalidateInode` says OK only of a row that is there and not the root's, and NotFound only where there is none; that row is then gone, and the name that led to it and those in it are unknown; every other row and name is as it was | 72 s, 14.9 GB |
 | `invalidate_inode_fails` | one system call that fails with EIO, or none, for one file | the same, of that file and its name alone; any other error only if a call failed | 76 s, 14.7 GB |
 | `begin_mutation`, `begin_mutation_early_calls` | one system call that fails with EIO, or none, for a file and its directory | `BeginRemove`, and so `BeginMutation`, says OK only once all of it is in the files, and synced: the name unknown, the attributes of both not current, both dirty, the mutation in flight on both, and a sync point asked for; an error only if a call failed, and then no connection reads anything of it, and nothing of it is remembered | 65 s, 13.9 GB; 73 s, 14.0 GB |
@@ -93,7 +95,10 @@ written as another, another name forgotten, an error where no call failed, a
 failed call said to be no row, two columns read for others, a mark that counts a
 link too or is of another row or of none, an inner transaction kept though it
 failed, a refused one committed, another error than the body's, a failed commit
-or read taken for done, a statement after the end of its transaction, a deleted
+or read taken for done, a statement after the end of its transaction, a read
+transaction whose end is not seen, one left open or with a statement in the
+middle, one that writes and is OK or kept, one that only reads refused, one
+that no other can follow, a deleted
 row kept, another one deleted, a name called absent that is not known, an absent
 one forgotten, a mutation that is not synced, leaves out its body, a mark, a
 dirty row or one of its inodes, is remembered before its commit, or asks for no

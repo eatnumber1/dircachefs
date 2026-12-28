@@ -16,10 +16,10 @@
 #include "bedrock/fd.h"
 #include "bedrock/fusectl.h"
 #include "bedrock/proc_file.h"
+#include "bedrock/sqlite.h"
 #include "bedrock/status.h"
 #include "dcfs/migrate.h"
 #include "dcfs/mount_holders.h"
-#include "dcfs/sqlite.h"
 
 namespace dcfs {
 

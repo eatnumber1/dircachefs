@@ -104,6 +104,7 @@
 #include "bedrock/ioctl_requests.h"  // IWYU pragma: keep
 #include "bedrock/proc_status.h"
 #include "bedrock/span_of.h"
+#include "bedrock/sqlite.h"
 #include "bedrock/status.h"
 #include "bedrock/syscalls.h"
 #include "bedrock/termination_signals.h"
@@ -124,7 +125,6 @@
 #include "dcfs/mount_options.h"
 #include "dcfs/protocol_events.h"
 #include "dcfs/silly_renames.h"
-#include "dcfs/sqlite.h"
 #include "dcfs/subvolume.h"
 #include "dcfs/sync_point.h"
 #include "dcfs/testonly/cache_rows.h"

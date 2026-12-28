@@ -7,9 +7,9 @@
 #include <type_traits>
 
 #include "absl/random/random.h"
+#include "bedrock/sqlite.h"
 #include "dcfs/context.h"
 #include "dcfs/protocol_events.h"
-#include "dcfs/sqlite.h"
 #include "tools/parser_proof/cleared.h"
 
 namespace dcfs {

@@ -183,12 +183,6 @@ build --per_file_copt=\
 build --per_file_copt=.*\\.c$,-external/.*,-\\x40.*@-Wno-implicit-void-ptr-cast
 build --per_file_copt=\
 .*\\.c$,-external/.*,-\\x40.*@-Wno-declaration-after-statement
-#
-# -Wcast-function-type-strict, in the files that hand SQLite its function
-# pointers (and the test that does the same): sqlite3_syscall_ptr is void(*)()
-# and the SQLite API takes no other type.
-build --per_file_copt=\
-dcfs/sqlite_files_at(_test)?\\.cc@-Wno-cast-function-type-strict
 # -Wreserved-identifier, where the names stand: the linker's __wrap_NAME and
 # __real_NAME fakes are in the test sources and dcfs/testonly/. It stays on
 # elsewhere.
