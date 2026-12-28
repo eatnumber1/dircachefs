@@ -23501,7 +23501,9 @@ HIDDEN_STEPS_REPLACED = LOG_STUBS + [
     RUN_AS_CALLER,
     "_Znwm",
     "_ZN4dcfs10FileHandle6FromFdERKN7bedrock14FileDescriptorE",
+    "_ZN4dcfs11HiddenFiles3AddEmNS_15NameInDirectoryE",
     "_ZN4dcfs11HiddenFiles4MakeERKNS_14HiddenNameFileEllm",
+    "_ZN4dcfs11HiddenFiles4MoveEmRKNS_15NameInDirectoryES3_",
     "_ZN4dcfs11HiddenFiles4NoteERKNS_10FileHandleEN7bedrock7sqlite310Dura" +
     "bilityE",
     "_ZN4dcfs11HiddenFiles4TakeENS0_10UnreturnedERKNS_10FileHandleE",
@@ -23512,6 +23514,8 @@ HIDDEN_STEPS_REPLACED = LOG_STUBS + [
     "_ZN4dcfs11HiddenFiles8EndDoubtEmRKNS_15NameInDirectoryE",
     "_ZN4dcfs11HiddenFiles8GiveBackEv",
     "_ZN4dcfs11HiddenFiles8KeepTimeEmlN4absl12lts_202608174TimeE",
+    "_ZN4dcfs14MakeHiddenNameERKNS_13HiddenNameKeyERKNS_14HiddenNameFileE" +
+    "m",
     "_ZN4dcfs15NoteMutationRowERNS_7ContextE",
     "_ZN4dcfs16GetAttrAndHandleERNS_7ContextEl",
     "_ZN4dcfs8OpenNodeERNS_7ContextEli",
@@ -23607,6 +23611,56 @@ HIDDEN_STEPS = {
                 "doubted-in-vain",
                 "    hidden_files.EndDoubt(hidden.file.ino, hidden_name);\n",
                 "",
+            ),
+        ],
+    ),
+    "move": (
+        "kMove",
+        [
+            (
+                "unknown_before_it_is_there",
+                "hidden-though-unknown",
+                "  hidden_files.Add(ino, moved);\n",
+                "",
+            ),
+            (
+                "the_client_is_believed",
+                "believed-the-client",
+                "    RETURN_IF_ERROR(AskForNamesAgain(ctx, from_fd));\n",
+                "",
+            ),
+            (
+                "no_doubt_of_the_old_name",
+                "a-link-too-few",
+                "    hidden_files.Doubt(ino, from);\n",
+                "",
+            ),
+            (
+                "no_doubt_of_the_new_name",
+                "a-link-too-few",
+                "    hidden_files.Doubt(ino, moved);\n",
+                "",
+            ),
+            (
+                "forgotten_after_a_lost_answer",
+                "hidden-name-forgotten",
+                "    if (there.has_value()) {\n" +
+                "      hidden_files.EndDoubt(ino, from);\n",
+                "    if (there.has_value() || !renamed.ok()) {\n" +
+                "      hidden_files.EndDoubt(ino, from);\n",
+            ),
+            (
+                "a_note_that_a_power_loss_takes",
+                "noted-too-weakly",
+                "to, to_fd, stx.stx_nlink > 1)",
+                "to, to_fd, stx.stx_nlink > 2)",
+            ),
+            (
+                "no_change_noted",
+                "change-not-noted",
+                "  hidden_files.Move(ino, from, moved);\n" +
+                "  NoteMutationRow(ctx);\n",
+                "  hidden_files.Move(ino, from, moved);\n",
             ),
         ],
     ),
