@@ -105,8 +105,10 @@ constexpr std::string_view kNotCounted[] = {
     "BackingUmount2",
     "BackingUnlinkat",
     "BackingUtimensat",
-    // A caller's own request, forwarded (a clone, a trim, inode flags).
+    // A caller's own request, forwarded (a clone, a trim, inode flags; a hint
+    // to read ahead, whose data does not come to dcfs).
     "BackingIoctl",
+    "BackingPosixFadvise",
 };
 
 // The functions that bedrock/backing_syscalls.h declares.
