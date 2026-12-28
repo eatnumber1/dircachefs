@@ -8475,6 +8475,158 @@ call_proof(
     deps = DURABLE_DEPS,
 )
 
+# What the proofs above assume of syncfs and of the look at late errors, against
+# the stand-ins that are proved against the kernel (harness_sync_steps.cc).
+SYNC_STEP_STUBS = [
+    ":durable_stubs",
+    "@bedrock//bedrock/proof:log_stubs",
+]
+
+SYNC_STEP_DEPS = DURABLE_DEPS + [
+    "//tools/kernel_proof:sync_calls",
+    "@bedrock//bedrock:backing_syscalls",
+]
+
+SYNC_STEPS = {
+    "sync_step_syncfs": ["SYNCFS"],
+    "sync_step_unheard": [],
+}
+
+[
+    call_proof(
+        name = name,
+        src = "backing.cc",
+        defines = defines,
+        plants = [],
+        replaced = DURABLE_STUBS,
+        source = "proof_only/harness_sync_steps.cc",
+        stubs = SYNC_STEP_STUBS,
+        deps = SYNC_STEP_DEPS,
+    )
+    for name, defines in SYNC_STEPS.items()
+]
+
+# As NAME_STEPS_PLANTS.
+SYNC_STEP_PLANTS = {
+    "a_late_error_not_told": (
+        ":durable_stubs",
+        "sync_step_syncfs",
+        "answer",
+        "says || unheard || dcfs",
+        "says || (unheard && says) || dcfs",
+    ),
+    "a_late_error_told_twice": (
+        ":durable_stubs",
+        "sync_step_syncfs",
+        "owed",
+        "  g.data_error = false;\n",
+        "",
+    ),
+    "a_write_that_fails_unseen": (
+        ":durable_stubs",
+        "sync_step_syncfs",
+        "answer",
+        "  if (g_durable.choice.write_fails) g_durable.data_error = true;\n",
+        "",
+    ),
+    "a_syncfs_that_never_fails": (
+        ":durable_stubs",
+        "sync_step_syncfs",
+        "answer",
+        "says || unheard || dcfs::Fails(\"syncfs\")",
+        "says || unheard",
+    ),
+    "a_read_only_syncfs_that_writes": (
+        ":durable_stubs",
+        "sync_step_syncfs",
+        "durable",
+        "  if (!dcfs::Writes()) return absl::OkStatus();\n",
+        "",
+    ),
+    "an_unheard_error_kept_quiet": (
+        ":durable_stubs",
+        "sync_step_unheard",
+        "answer",
+        "!dcfs::g_durable.unheard && !dcfs::Fails",
+        "!dcfs::Fails",
+    ),
+    "an_error_under_way_kept_quiet": (
+        ":durable_stubs",
+        "sync_step_unheard",
+        "answer",
+        " && !dcfs::Fails(\"sync-file-range\")",
+        "",
+    ),
+    "an_unheard_error_told_twice": (
+        ":durable_stubs",
+        "sync_step_unheard",
+        "owed",
+        "  dcfs::g_durable.unheard = false;\n",
+        "",
+    ),
+    "a_step_that_fails_and_is_not_told": (
+        "//tools/kernel_proof:sync_calls",
+        "sync_step_syncfs",
+        "answer",
+        "return fate.refusal != 0 ? fate.refusal : told;",
+        "return told;",
+    ),
+    "a_late_error_that_is_no_errno": (
+        "//tools/kernel_proof:sync_calls",
+        "sync_step_unheard",
+        "no-errno",
+        "  return errors.last;\n",
+        "  return -errors.last;\n",
+    ),
+}
+
+[
+    plant_source(
+        name = "sync_step_plant_%s_plant" % plant,
+        src = {
+            ":durable_stubs": "proof_only/durable_stubs.cc",
+            "//tools/kernel_proof:sync_calls": "//tools/kernel_proof:sync_calls.cc",
+        }[library],
+        substitutions = {old: new},
+    )
+    for plant, (library, _, _, old, new) in SYNC_STEP_PLANTS.items()
+]
+
+[
+    cc_library(
+        name = "sync_step_plant_%s_stub" % plant,
+        srcs = [":sync_step_plant_%s_plant" % plant],
+        target_compatible_with = HOST_ONLY_COMPATIBLE,
+        deps = [library],
+    )
+    for plant, (library, _, _, _, _) in SYNC_STEP_PLANTS.items()
+]
+
+[
+    call_run(
+        name = "sync_step_plant_" + plant,
+        defines = SYNC_STEPS[proof],
+        source = "proof_only/harness_sync_steps.cc",
+        stubs = [stub for stub in SYNC_STEP_STUBS if stub != library] + [
+            ":sync_step_plant_%s_stub" % plant,
+        ],
+        deps = SYNC_STEP_DEPS,
+    )
+    for plant, (library, proof, _, _, _) in SYNC_STEP_PLANTS.items()
+]
+
+[
+    verdict_test(
+        name = "sync_step_plant_%s_canary_test" % plant,
+        args = [
+            "found",
+            what,
+        ],
+        run = "sync_step_plant_" + plant,
+    )
+    for plant, (_, _, what, _, _) in SYNC_STEP_PLANTS.items()
+]
+
 # What a start reads and records, for the sync that a fresh database owes.
 cc_library(
     name = "first_start_stubs",

@@ -208,7 +208,10 @@ cc_library(
 
 # Mistakes are planted in them there.
 exports_files(
-    ["name_calls.cc"],
+    [
+        "name_calls.cc",
+        "sync_calls.cc",
+    ],
     visibility = ["//tools/parser_proof:__pkg__"],
 )
 
