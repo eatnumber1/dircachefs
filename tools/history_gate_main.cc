@@ -398,9 +398,10 @@ constexpr size_t kMostRangeTests = 40;
 constexpr size_t kFirstBatchGuests = 40;
 // How many actions the remote part of AFTER, or the tree build without it, has
 // at BuildBuddy at once; .bazelrc's 64 is for every other command. It decides
-// cost only: AFTER is the gate's longest part. A test that a stalled executor
-// makes red at this number and not at 64 is the sign to go back to 64.
-constexpr char kAfterJobs[] = "--jobs=100";
+// cost only: AFTER is the gate's longest part. At 100, BuildBuddy started each
+// action within a second, and this number was the limit. A test that a stalled
+// executor makes red at this number and not at 64 is the sign to go back to 64.
+constexpr char kAfterJobs[] = "--jobs=200";
 // What ends a refusal in the file the coverage stages leave for the gate, and
 // what ends that file: no refusal holds a NUL.
 constexpr char kRefusalEnd = '\0';

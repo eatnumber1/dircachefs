@@ -71,7 +71,7 @@ constexpr std::string_view kNoCoAuthor = "Co-Authored-By: N/A";
 constexpr std::string_view kRemoteFilter = "--test_tag_filters=-no-remote-exec";
 constexpr std::string_view kLocalFilter = "--test_tag_filters=no-remote-exec";
 constexpr std::string_view kRemoteDownload =
-    "--remote_download_outputs=minimal --jobs=100";
+    "--remote_download_outputs=minimal --jobs=200";
 
 std::string Trim(std::string_view text) {
   return std::string(absl::StripAsciiWhitespace(text));
