@@ -22390,9 +22390,12 @@ cc_library(
         ":cleared",
         ":io_ghost",
         ":names_ghost",
+        ":nfs_names_ghost",
         "//dcfs:context",
         "//dcfs:dir_cache_fs",
+        "//dcfs:hidden_name_notes",
         "//dcfs:metadata_cache",
+        "//dcfs:silly_renames",
         "@absl//absl/random",
         "@absl//absl/status",
         "@absl//absl/time",
@@ -23674,6 +23677,139 @@ LINK_PLANTS = {
     }.items()
 ]
 
+cc_library(
+    name = "nfs_names_ghost",
+    hdrs = ["nfs_names_ghost.h"],
+    deps = [":names_ghost"],
+)
+
+cc_library(
+    name = "nfs_names_stubs",
+    srcs = ["proof_only/nfs_names_stubs.cc"],
+    deps = [
+        ":cache_invariant",
+        ":io_ghost",
+        ":names_ghost",
+        ":nfs_names_ghost",
+        ":raw_answer",
+        "//dcfs:backing",
+        "//dcfs:context",
+        "//dcfs:hidden_files",
+        "//dcfs:metadata_cache",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/time",
+    ],
+)
+
+# The symbols that nfs_names_stubs.cc defines.
+NFS_NAMES_MEMBERS = [
+    "_ZN4dcfs10DirCacheFS16RemoveHiddenNameERNS_11HiddenFilesERKNS1_10Hidde" +
+    "nNameE",
+    "_ZN4dcfs10DirCacheFS7GiveWayERNS_11HiddenFilesERKNS0_12NameToChangeE",
+]
+
+NFS_NAMES_STUBS = NFS_NAMES_MEMBERS + [
+    "_ZN4dcfs11HiddenFiles8DropTimeEl",
+    "_ZN4dcfs13ServerHasNameERNS_7ContextElNSt3__117basic_string_viewIcNS" +
+    "2_11char_traitsIcEEEE",
+    "_ZN4dcfs13SettleNamesInERNS_7ContextEl",
+    "_ZN4dcfs15IsNeverRecordedERKNS_7ContextEl",
+    "_ZN4dcfs24NoteNamedInLateDirectoryERNS_7ContextEll",
+    "_ZNK4dcfs11HiddenFiles7LinksOfEm",
+    "_ZNK4dcfs11HiddenFiles8KeptTimeEm",
+    "_ZNK4dcfs11HiddenFiles9IsSuspectEl",
+    "_ZNK4dcfs11HiddenFiles9DoubtedOfEm",
+    "_ZNK4dcfs11HiddenFiles9WaitingInEl",
+]
+
+# The same on NFS, and the mistakes that are planted there.
+NFS_LINK_PLANTS = {
+    "link_file": [
+        (
+            "a_taken_name_left",
+            "taken-name-lost",
+            "    RETURN_IF_ERROR(SettleNamesIn(ctx_, directory));\n",
+            "",
+        ),
+        (
+            "the_waiting_left",
+            "still-waits",
+            "      RemoveHiddenName(hidden_files, hidden);\n" +
+            "    }\n" +
+            "    RETURN_IF_ERROR(GiveWay",
+            "      VLOG(1) << hidden.ino;\n" +
+            "    }\n" +
+            "    RETURN_IF_ERROR(GiveWay",
+        ),
+        (
+            "no_way_given",
+            "hidden-name-in-the-way",
+            "    RETURN_IF_ERROR(GiveWay(hidden_files, name));\n",
+            "",
+        ),
+        (
+            "not_noted_in_a_late_directory",
+            "late-name-not-noted",
+            "  RETURN_IF_ERROR(NoteNamedInLateDirectory(ctx_, newparent, " +
+            "src));\n" +
+            "  ASSIGN_OR_RETURN(Mutation",
+            "  ASSIGN_OR_RETURN(Mutation",
+        ),
+        (
+            "an_old_time",
+            "old-time-kept",
+            "  NamesChanged({newparent});\n\n" +
+            "  // Phase 3, one transaction (row F1513): the new dentry,",
+            "  // Phase 3, one transaction (row F1513): the new dentry,",
+        ),
+        (
+            "kept_though_suspect",
+            "kept-though-suspect",
+            "      IsSuspect(ctx_, id) || (ctx_.files_unseen",
+            "      (ctx_.files_unseen",
+        ),
+    ],
+    "link_file_that_fails_but_changes": [
+        (
+            "an_old_time_after_a_lost_answer",
+            "old-time-kept",
+            "  NamesChanged({parent});\n" +
+            "  DropKernelAttrs(std::to_array({parent}), \"a name made",
+            "  DropKernelAttrs(std::to_array({parent}), \"a name made",
+        ),
+        (
+            "denied_though_the_server_has_it",
+            "another-errno",
+            "  if (made && StatusToErrno(answer) != ESTALE) {\n",
+            "  if (made && answer.ok()) {\n",
+        ),
+    ],
+}
+
+[
+    call_proof(
+        name = name + "_on_nfs",
+        src = "dir_cache_fs.cc",
+        defines = ["NFS"] + defines,
+        not_inlined = [OWNER_MAY_SHOW_OTHERWISE] + NFS_NAMES_MEMBERS,
+        plants = NFS_LINK_PLANTS.get(name, []),
+        replaced = ENTRY_REPLACED + NFS_NAMES_STUBS,
+        source = "proof_only/harness_link.cc",
+        stubs = [":nfs_names_stubs"] + ENTRY_OVER,
+        deps = NAMES_DEPS,
+    )
+    for name, defines in {
+        "link_file": [],
+        "link_file_that_fails": ["FAILS"],
+        "link_file_that_fails_but_changes": [
+            "FAILS",
+            "BUT_CHANGES",
+        ],
+        "link_file_not_opened": ["NOT_OPENED"],
+    }.items()
+]
+
 # The symbols that making_stubs.cc defines.
 MAKING_STUBS = [
     "_ZN4absl12lts_2026081718container_internal12raw_hash_setINS1_17FlatHas" +
@@ -24219,6 +24355,57 @@ MAKE_RUNS = {
         "",
         "_in_an_unreadable_directory",
     ]) and not ("CREATE" in defines and "ON_THE_BOUNDARY" in end_defines)
+]
+
+# The same on NFS, and the mistakes that are planted there.
+# (Those of PrepareNames and AnswerToFailedMake are of a link too.)
+NFS_MAKE_PLANTS = {
+    "make_dir_in_an_unreadable_directory": [
+        (
+            "an_old_time",
+            "old-time-kept",
+            "  NamesChanged({parent});\n\n" +
+            "  // Phase 3, one transaction (row F1513; RecordNewChild)",
+            "  // Phase 3, one transaction (row F1513; RecordNewChild)",
+        ),
+        (
+            "not_noted_in_a_late_directory",
+            "late-name-not-noted",
+            "    RETURN_IF_ERROR(NoteNamedInLateDirectory(ctx, parent, " +
+            "row.id));\n",
+            "",
+            "backing.cc",
+        ),
+    ],
+}
+
+[
+    call_proof(
+        name = name + end + "_on_nfs",
+        src = "dir_cache_fs.cc",
+        # QUIET: harness_make.cc.
+        defines = ["NFS"] + defines + end_defines + (
+            ["QUIET"] if "unreadable" in end else []
+        ),
+        not_inlined = [OWNER_MAY_SHOW_OTHERWISE] + NFS_NAMES_MEMBERS,
+        plant_defines = ["ALL_GOES_WELL"],
+        plants = NFS_MAKE_PLANTS.get(
+            name + end,
+            [],
+        ),
+        replaced = MAKING_REPLACED + NFS_NAMES_STUBS,
+        source = "proof_only/harness_make.cc",
+        stubs = [":nfs_names_stubs"] + MAKING_OVER,
+        deps = NAMES_DEPS + [":nfs_names_ghost"],
+    )
+    for name, defines in {
+        "make_dir": ["MKDIR"],
+        "make_node": [],
+        "make_symlink": ["SYMLINK"],
+        "make_open_file": ["CREATE"],
+    }.items()
+    for end, end_defines in MAKE_RUNS.items()
+    if "ON_THE_BOUNDARY" not in end_defines
 ]
 
 # The syscalls of names_stubs.cc and making_stubs.cc against the stand-ins that
