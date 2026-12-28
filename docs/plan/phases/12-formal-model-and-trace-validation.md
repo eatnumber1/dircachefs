@@ -416,11 +416,15 @@ Done 2026-10-20 (aeac8fa1, squashed from 72dbf108 and 66acb253; clerk batch
 55): `test_first_tool` ACCEPTED; tools tier 51/51. The hang is logged in
 `docs/plan/log.md` as a one-off runner hang, local rerun green.
 
-## 12.29 Bounded provers: a spike (russ, 2026-10-21; done in part, M0)
+## 12.29 Bounded provers: a spike (russ, 2026-10-21; done, M0)
 
 Status, checked 2026-12-28: part 2 is answered by
 `docs/plan/notes/parser-proof-study-2026-12-23.md` (crux-llvm was adopted
-2026-12-24); part 1, Apalache, is queued.
+2026-12-24), and part 1 by `docs/plan/notes/apalache-trial-2026-12-28.md`:
+(a) yes for both, with rewrites in the copy; (b) yes for two small models
+(`full_cache`, `writeback_clock`), at every bound, and not tried for `dcfs`
+or `ident`; (c) slower than TLC on every model tried, so it gives 12.26
+nothing.
 
 russ, 2026-10-21: "Yes, agreed". Time-boxed spike, owner dcfs-investigator,
 after 12.13b. Survey first (`rule-survey-and-name-mechanism`): say what each
