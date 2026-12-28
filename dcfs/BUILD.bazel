@@ -904,6 +904,7 @@ exports_files(
         "nfs4_acl.cc",
         "nfs4_acl.h",
         "open_files.cc",
+        "passthrough_registrar.cc",
         "pending_deletes.cc",
         "periodic_sync.cc",
         "rename_plan.cc",
@@ -2513,6 +2514,7 @@ cc_library(
     name = "passthrough_registrar",
     srcs = ["passthrough_registrar.cc"],
     hdrs = ["passthrough_registrar.h"],
+    visibility = ["//tools/parser_proof:__pkg__"],
     deps = [
         ":backing",
         "@absl//absl/base:nullability",

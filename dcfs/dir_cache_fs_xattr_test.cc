@@ -72,7 +72,6 @@
 #include "dcfs/testonly/cost_counter.h"
 #include "dcfs/testonly/dir_cache_fs_test_fixture.h"
 #include "dcfs/testonly/fs_faults.h"
-#include "dcfs/testonly/invariant_checker.h"
 #include "dcfs/testonly/observers.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -84,7 +83,6 @@ using ::absl_testing::IsOk;
 using ::absl_testing::IsOkAndHolds;
 using ::testing::Contains;
 using ::testing::ElementsAre;
-using ::testing::HasSubstr;
 using ::testing::IsEmpty;
 using ::testing::Not;
 using ::testing::Optional;
@@ -1279,27 +1277,6 @@ TEST_F(ReleaseRecordsXattrsTest, TheLastWritersReleaseRecordsForAReaderLeft) {
   ASSERT_EQ(Release(f, reader_fh).error, 0);
   EXPECT_THAT(Calls().listxattr, IsEmpty());
   ExpectXattrsFromTheCache(f);
-}
-
-// Where the cache cannot say whether the set is recorded, the release says so
-// and reads none: it could not record what it read.
-TEST_F(ReleaseRecordsXattrsTest, AReleaseThatCannotAskTheCacheReadsNone) {
-  WriteFile(Path("f"));
-  Start();
-  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
-  auto [writer, writer_fh] = Open(f, O_RDWR);
-  ASSERT_EQ(writer.error, 0);
-  ASSERT_THAT(MarkXattrsUnknown(ctx_, f), IsOk());
-  ASSERT_THAT(ctx_.db.Exec("ALTER TABLE xattrs RENAME TO taken"), IsOk());
-  checker_->RecordViolations(true);  // It cannot read the table either.
-  Calls() = XattrCalls();
-  WarningCapture capture;
-  EXPECT_EQ(Release(f, writer_fh).error, 0);
-  ASSERT_THAT(ctx_.db.Exec("ALTER TABLE taken RENAME TO xattrs"), IsOk());
-  EXPECT_THAT(Calls().listxattr, IsEmpty());
-  EXPECT_THAT(capture.lines,
-              Contains(HasSubstr("could not ask the cache whether")));
-  EXPECT_THAT(ListXattrs(ctx_, f), IsOkAndHolds(std::nullopt));
 }
 
 // A SETXATTR of the capability of a written file records nothing of it (a

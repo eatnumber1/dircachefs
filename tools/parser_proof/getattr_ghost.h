@@ -84,6 +84,8 @@ struct GetattrGhost {
   bool owner_may_differ = false;
   bool outside = false;
   bool unnamed_rows = false;
+  // Whether a line may come now (MayWarnUncached).
+  bool may_warn = false;
 
   // What happened: by what the attributes were read, how often, and whether a
   // failed record was noted; and what the reply said.

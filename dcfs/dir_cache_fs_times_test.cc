@@ -335,31 +335,6 @@ TEST_F(AtimeTest, ALastReleaseWhoseRecordFailsStillOwesTheHeldRow) {
   EXPECT_THAT(HeldRow(f), IsHeldRow(false));
 }
 
-// The last release of a writer whose hold has no row, and cannot get it back
-// (its insert is refused), leaves the file held, so that its row is written
-// by the next open.
-TEST_F(AtimeTest, ALastWriterWhoseRowCannotBeWrittenStaysHeld) {
-  MakeOldFile();
-  Start();
-  checker_->RecordViolations(true);
-  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
-  auto [rw, rw_fh] = Open(f, O_RDWR);
-  ASSERT_EQ(rw.error, 0);
-  ASSERT_NO_FATAL_FAILURE(LoseTheHeldRowOf(f));
-  {
-    WarningCapture capture;
-    ASSERT_EQ(Release(f, rw_fh).error, 0);
-    EXPECT_THAT(capture.lines,
-                Contains(HasSubstr("could not end the hold of inode")));
-  }
-  ASSERT_THAT(db_.Exec("DROP TRIGGER refuse_held"), IsOk());
-  EXPECT_TRUE(ctx_.open_files->contains(f));
-  auto [next, next_fh] = Open(f, O_RDONLY);
-  ASSERT_EQ(next.error, 0);
-  EXPECT_THAT(HeldRow(f), IsHeldRow(false));
-  EXPECT_EQ(Release(f, next_fh).error, 0);
-}
-
 // A read-only CREATE whose name becomes a hard link behind dcfs's back (an
 // out-of-band change, unsupported; row F3013) joins the hold of the file's
 // open as an OPEN joining it does: its held_inodes row written, or, while
@@ -551,38 +526,6 @@ TEST_F(AtimeTest, AHoldWithNoOpenLeftAsksForNoHeldRow) {
   EXPECT_EQ(Release(f, again_fh).error, 0);
   EXPECT_THAT(HeldRow(f), IsOkAndHolds(::testing::Eq(std::nullopt)));
   EXPECT_THAT(checker_->violations(), SizeIs(1));
-}
-
-// The kernel's last FORGET of a written file ends its written hold
-// (ReconcileWritten); one whose record fails (here the end of the row is
-// refused) keeps the hold, as a failed last release's record does (the test
-// above): the file stays in the written-file set, so that its held_inodes
-// row stands for a hold until a later last FORGET ends it, and is never a
-// row no hold has (formal/dcfs.tla's HeldMarkExact).
-TEST_F(AtimeTest, ALastForgetWhoseRecordFailsKeepsTheWrittenHold) {
-  MakeOldFile();
-  Start();
-  checker_->RecordViolations(true);
-  auto [lookup, entry] = Lookup(kRootInode, "f");
-  ASSERT_EQ(lookup.error, 0);
-  InodeId f = static_cast<InodeId>(entry.nodeid);
-  OpenAndRelease(f, O_RDWR);
-  ASSERT_THAT(db_.Exec("CREATE TEMP TRIGGER refuse_end BEFORE DELETE ON "
-                       "held_inodes BEGIN SELECT RAISE(FAIL, 'refused'); END"),
-              IsOk());
-  Forget(f, 1);
-  ASSERT_THAT(db_.Exec("DROP TRIGGER refuse_end"), IsOk());
-  EXPECT_THAT(HeldWritten(f), IsOkAndHolds(Optional(true)));
-  ASSERT_OK_AND_ASSIGN(CachedAttr kept, GetAttr(ctx_, f));
-  EXPECT_FALSE(kept.valid);
-  EXPECT_EQ(Getattr(kRootInode).first.error, 0);  // The checker's look.
-  EXPECT_THAT(checker_->violations(), IsEmpty());
-  // (Its descriptor went with the failed FORGET: this one has nothing to
-  // read through, so the attributes stay unknown, as past the cap.)
-  ASSERT_EQ(Lookup(kRootInode, "f").first.error, 0);
-  Forget(f, 1);
-  EXPECT_THAT(HeldWritten(f), IsOkAndHolds(std::nullopt));
-  EXPECT_THAT(checker_->violations(), IsEmpty());
 }
 
 // The last FORGET of a written file whose last link went behind dcfs's
@@ -1747,48 +1690,6 @@ TEST_F(AtimeTest, ALinkWhoseWrittenHoldIsRefusedKeepsItsRecord) {
   EXPECT_THAT(checker_->violations(), Not(Contains(HasSubstr("held-row"))));
 }
 
-// The same FORGET whose record cannot commit (here the end of the hold
-// refused): the written hold stays, the file a written one again to stand for
-// it, and the failure is logged; the next start's late close ends the hold and
-// marks the row (WrittenClose).
-TEST_F(AtimeTest, TheLastForgetOfAnUnsettledRelinkWhoseRecordFailsKeepsIt) {
-  Start();
-  checker_->RecordViolations(true);  // The corrupt row, the left hold.
-  Created tmp = Tmpfile(kRootInode, O_RDWR);
-  ASSERT_EQ(tmp.reply.error, 0);
-  ASSERT_EQ(Release(tmp.id, tmp.fh).error, 0);  // Now a removed object.
-  StatxFailure() = EIO;
-  ASSERT_EQ(LinkEntry(tmp.id, kRootInode, "named").first.error, 0);
-  std::unique_ptr<AtLookupEnd> corrupt = CorruptRowAtLookupEnd(tmp.id);
-  Lookup(kRootInode, "named");
-  observers_->Remove(corrupt.get());
-  ASSERT_TRUE(fs_->bookkeeping().IsRemoved(tmp.id)) << "the settle failed";
-  RepairRows();
-  uint64_t lookups = LookupsHeld(fs_->bookkeeping(), tmp.id);
-  ASSERT_NE(lookups, 0u);
-  ASSERT_THAT(db_.Exec("CREATE TEMP TRIGGER refuse_end BEFORE DELETE ON "
-                       "held_inodes BEGIN SELECT RAISE(FAIL, 'refused'); END"),
-              IsOk());
-  {
-    AllLogCapture log;
-    Forget(tmp.id, lookups);
-    EXPECT_EQ(log.Count(absl::LogSeverity::kError,
-                        absl::StrCat("could not record the attributes of 1 "
-                                     "written inode(s) forgotten by the "
-                                     "kernel (the first ",
-                                     tmp.id)),
-              1)
-        << log.Dump();
-  }
-  ASSERT_THAT(db_.Exec("DROP TRIGGER refuse_end"), IsOk());
-  EXPECT_FALSE(fs_->bookkeeping().IsRemoved(tmp.id));
-  EXPECT_TRUE(fs_->bookkeeping().IsWritten(tmp.id));
-  EXPECT_THAT(HeldWritten(tmp.id), IsOkAndHolds(Optional(true)));
-  ASSERT_THAT(Restart("boot"), IsOk());
-  EXPECT_THAT(HeldWritten(tmp.id), IsOkAndHolds(std::nullopt));
-  EXPECT_THAT(DirtyReason(tmp.id), IsOkAndHolds(Ne(std::nullopt)));
-}
-
 // ... and until then no reply records the file's attributes. A store that a
 // mapping made after the last sync point has no dirty row, as the one that the
 // FORGET would have written failed: recorded, its size would outlive a power
@@ -2398,30 +2299,6 @@ TEST_F(ClockTest, ThePeriodicSyncPointComesAfterTheReply) {
   observers_->Remove(&order);
 }
 
-// A copy that cannot be read (a corrupt held_inodes row: here a
-// nanosecond count out of range) is no copy: the last release marks the
-// row, ends the hold, and says so at WARNING.
-TEST_F(AtimeTest, ALastReleaseWhoseCopyCannotBeReadIsNotClean) {
-  MakeOldFile();
-  Start();
-  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
-  ASSERT_THAT(Dirty(), Not(Contains(f)));
-  auto [open, fh] = Open(f, O_RDONLY);
-  ASSERT_EQ(open.error, 0);
-  ASSERT_THAT(HeldRow(f), IsHeldRow(true));
-  ASSERT_THAT(db_.Exec(absl::StrCat("UPDATE held_inodes SET atime_ns = "
-                                    "2000000000 WHERE inode = ",
-                                    f)),
-              IsOk());
-  AllLogCapture log;
-  EXPECT_EQ(Release(f, fh).error, 0);
-  EXPECT_THAT(Dirty(), Contains(f));
-  EXPECT_THAT(HeldRow(f), IsOkAndHolds(::testing::Eq(std::nullopt)));
-  EXPECT_EQ(log.Count(absl::LogSeverity::kWarning, "could not read the copy"),
-            1)
-      << log.Dump();
-}
-
 // A periodic sync point that fails says how many dirty rows it keeps and
 // how long the backing has gone without a sync point that succeeded, at
 // most once a minute while sync points keep failing, each after another change
@@ -2492,31 +2369,9 @@ TEST_F(ClockTest, AFailingSyncPointIsWarnedOnceAMinuteWithItsDirtyRows) {
       << log.Dump();
 }
 
-// An inode the kernel holds no lookup of is not recorded as warned about: no
-// FORGET would erase the record (a reply that fails after the warning gives
-// the kernel no lookup), so each of its stats warns, a minute apart by the
-// injected clock so that the daemon's limit
-// (NotATimeWarningsAreLimitedToOneAMinuteForTheDaemon) allows each.
-TEST_F(ClockTest, ANotATimeOfAnInodeWithNoLookupIsNotRecorded) {
-  WriteFile(Path("f"));
-  Start();
-  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
-  NotATime().mtime = true;
-  AllLogCapture log;
-  constexpr int kStats = 2;
-  for (int i = 0; i < kStats; ++i) {
-    ASSERT_THAT(MarkAttrsUnknown(ctx_, f), IsOk());
-    EXPECT_EQ(Getattr(f).first.error, 0);
-    clock_.AdvanceTime(absl::Minutes(1));
-  }
-  EXPECT_EQ(log.Count(absl::LogSeverity::kWarning, "no time"), kStats)
-      << log.Dump();
-}
-
 // A reply dcfs makes from what it could not record is logged under the
-// daemon's one limit for what it serves uncached, the limit a time that is no
-// time shares (NotATimeWarningsAreLimitedToOneAMinuteForTheDaemon): one line
-// a minute, so a cache that cannot record logs no line per request. Each
+// daemon's one limit for what it serves uncached (log_limits_proof_test): one
+// line a minute, so a cache that cannot record logs no line per request. Each
 // SETATTR here truncates a file and then every statx of it fails, so its
 // reply comes from the row (EntryAfterPhase2's fallback).
 TEST_F(ClockTest, UncachedFallbackRepliesShareTheDaemonsOneMinuteLimit) {
@@ -2556,81 +2411,6 @@ TEST_F(ClockTest, UncachedFallbackRepliesShareTheDaemonsOneMinuteLimit) {
   EXPECT_EQ(Getattr(f).first.error, 0);
   NotATime().mtime = false;
   EXPECT_EQ(log.Count(absl::LogSeverity::kWarning, "no time"), 0) << log.Dump();
-}
-
-// The warning set does not outlive the inode's lookups: after the last
-// FORGET the kernel has dropped the inode, and a later lookup of it is a new
-// lifetime that warns again (the set stays bounded by the live inodes). A
-// minute apart, by the injected clock, so the daemon's limit
-// (NotATimeWarningsAreLimitedToOneAMinuteForTheDaemon) allows both.
-TEST_F(ClockTest, ANotATimeIsWarnedAboutAgainAfterTheLastForget) {
-  WriteFile(Path("f"));
-  Start();
-  AllLogCapture log;
-  for (int lifetime = 0; lifetime < 2; ++lifetime) {
-    auto [lookup, entry] = Lookup(kRootInode, "f");
-    ASSERT_EQ(lookup.error, 0);
-    InodeId f = static_cast<InodeId>(entry.nodeid);
-    NotATime().mtime = true;
-    ASSERT_THAT(MarkAttrsUnknown(ctx_, f), IsOk());
-    EXPECT_EQ(Getattr(f).first.error, 0);
-    EXPECT_EQ(Getattr(f).first.error, 0);
-    NotATime().mtime = false;
-    Forget(f, 1);
-    clock_.AdvanceTime(absl::Minutes(1));
-  }
-  EXPECT_EQ(log.Count(absl::LogSeverity::kWarning, "no time"), 2) << log.Dump();
-}
-
-// Beyond once per inode, the warnings of what dcfs serves uncached share one
-// limit for the whole daemon, one a minute (docs/rules/design/
-// error-worse-than-miss.md), so that a backing full of such times does not
-// flood the log: a second inode's warning within the minute is not logged,
-// and not recorded as given either, so its next stat after the minute names
-// it. The minute is the injected clock's; one set back (the real clock is the
-// wall clock) allows a warning at once.
-TEST_F(ClockTest, NotATimeWarningsAreLimitedToOneAMinuteForTheDaemon) {
-  WriteFile(Path("f"));
-  WriteFile(Path("g"));
-  WriteFile(Path("h"));
-  Start();
-  auto [lookup_f, entry_f] = Lookup(kRootInode, "f");
-  ASSERT_EQ(lookup_f.error, 0);
-  auto [lookup_g, entry_g] = Lookup(kRootInode, "g");
-  ASSERT_EQ(lookup_g.error, 0);
-  auto [lookup_h, entry_h] = Lookup(kRootInode, "h");
-  ASSERT_EQ(lookup_h.error, 0);
-  InodeId f = static_cast<InodeId>(entry_f.nodeid);
-  InodeId g = static_cast<InodeId>(entry_g.nodeid);
-  InodeId h = static_cast<InodeId>(entry_h.nodeid);
-  ASSERT_THAT(MarkAttrsUnknown(ctx_, f), IsOk());
-  ASSERT_THAT(MarkAttrsUnknown(ctx_, g), IsOk());
-  ASSERT_THAT(MarkAttrsUnknown(ctx_, h), IsOk());
-  NotATime().mtime = true;
-  AllLogCapture log;
-  std::string warned_f = absl::StrCat("inode ", f, ": the backing");
-  std::string warned_g = absl::StrCat("inode ", g, ": the backing");
-  EXPECT_EQ(Getattr(f).first.error, 0);
-  EXPECT_EQ(Getattr(g).first.error, 0);
-  EXPECT_EQ(log.Count(absl::LogSeverity::kWarning, warned_f), 1) << log.Dump();
-  EXPECT_EQ(log.Count(absl::LogSeverity::kWarning, warned_g), 0) << log.Dump();
-  // Still within the minute.
-  clock_.AdvanceTime(absl::Minutes(1) - absl::Seconds(1));
-  EXPECT_EQ(Getattr(g).first.error, 0);
-  EXPECT_EQ(log.Count(absl::LogSeverity::kWarning, warned_g), 0) << log.Dump();
-  clock_.AdvanceTime(absl::Seconds(1));
-  EXPECT_EQ(Getattr(g).first.error, 0);
-  EXPECT_EQ(Getattr(f).first.error, 0);
-  clock_.AdvanceTime(-absl::Hours(1));
-  EXPECT_EQ(Getattr(h).first.error, 0);
-  NotATime().mtime = false;
-  EXPECT_EQ(log.Count(absl::LogSeverity::kWarning,
-                      absl::StrCat("inode ", h, ": the backing")),
-            1)
-      << "a clock set back" << log.Dump();
-  EXPECT_EQ(log.Count(absl::LogSeverity::kWarning, warned_g), 1) << log.Dump();
-  EXPECT_EQ(log.Count(absl::LogSeverity::kWarning, warned_f), 1)
-      << "once per inode still" << log.Dump();
 }
 
 // A periodic durable point that fails (the WAL's fsync: an I/O error of the
@@ -2825,25 +2605,6 @@ TEST_F(ClockTest, WithoutAClockNoPlaceholderIsMade) {
   EXPECT_EQ(held.attr.ctime, entry.attr.ctime);
   Forget(p, 2);
   EXPECT_EQ(Getattr(p).first.error, -EPERM);
-}
-
-// The limit on the lines about what is not cached needs the time: without it
-// each is logged.
-TEST_F(ClockTest, WithoutAClockANotATimeIsWarnedAbout) {
-  WriteFile(Path("f"));
-  WriteFile(Path("g"));
-  Start();
-  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
-  ASSERT_OK_AND_ASSIGN(InodeId g, Id("g"));
-  clock_failure_ = EPERM;
-  AllLogCapture log;
-  NotATime().mtime = true;
-  for (InodeId id : {f, g}) {
-    ASSERT_THAT(MarkAttrsUnknown(ctx_, id), IsOk());
-    EXPECT_EQ(Getattr(id).first.error, 0);
-  }
-  NotATime().mtime = false;
-  EXPECT_EQ(log.Count(absl::LogSeverity::kWarning, "no time"), 2) << log.Dump();
 }
 
 // A LOOKUP or a listing answered though the backing failed a read says so once

@@ -41,7 +41,6 @@
 #include <utility>
 #include <vector>
 
-#include "absl/base/log_severity.h"
 #include "absl/cleanup/cleanup.h"
 #include "absl/container/btree_map.h"
 #include "absl/container/btree_set.h"
@@ -57,12 +56,10 @@
 #include "bedrock/ioctl_requests.h"  // IWYU pragma: keep
 #include "bedrock/span_of.h"
 #include "bedrock/sqlite.h"
-#include "bedrock/status.h"
 #include "bedrock/syscalls.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/process_in_call.h"
 #include "bedrock/testonly/thread_at_fsuid.h"
-#include "dcfs/backing.h"
 #include "dcfs/backing_filesystem.h"
 #include "dcfs/context.h"
 #include "dcfs/metadata_cache.h"
@@ -373,21 +370,6 @@ TEST_F(AskedAsTheCallerTest, UnknownAttributesSettleNothing) {
   EXPECT_EQ(GetxattrAs(kOldOwner, f, "user.k"), -EACCES);
   EXPECT_EQ(ListxattrAs(kOldOwner, f), -EACCES);
   mutation.End();
-}
-
-// The log says once that the server refuses root, in the administrator's words.
-TEST_F(AskedAsTheCallerTest, ARefusalOfRootIsSaidOnce) {
-  Start();
-  AllLogCapture log;
-  NoteIfRootIsRefused(ctx_, ErrnoToStatus(EACCES, "open"));
-  EXPECT_EQ(log.Count(absl::LogSeverity::kInfo, "no_root_squash"), 0)
-      << "a disk's refusal";
-  ctx_.filesystem.checks_the_requester = true;
-  for (int i = 0; i < 2; ++i) {
-    NoteIfRootIsRefused(ctx_, ErrnoToStatus(EACCES, "open"));
-    NoteIfRootIsRefused(ctx_, ErrnoToStatus(EIO, "open"));
-  }
-  EXPECT_EQ(log.Count(absl::LogSeverity::kError, "no_root_squash"), 1);
 }
 
 // The kernel may hold the owner and group from before a chown (docs/design.md,

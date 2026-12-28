@@ -31,6 +31,12 @@
 // - one that may write has marked the file before (BeginWrites), then dropped
 //   the kernel's attributes, and has made it a written file, but for a removed
 //   object, whose row, if it is back, ReinstateInode marked;
+// - each failure that no reply tells of, and that the kernel or the server
+//   refuses what dcfs does without, is a line of the log, once, at its level,
+//   with the inode and the error, but that the mark cannot be removed is said
+//   once a minute at most; nothing else is logged. (The lines of passthrough,
+//   of root and of the mark are of no inode, and of data that was not written
+//   the error is not compared);
 // - nothing looks for the request's interrupt.
 //
 // An open whose reply fails stays counted: the connection is gone then, and no
@@ -58,13 +64,20 @@
 
 #include <fcntl.h>
 
+#include <array>
+#include <cerrno>
 #include <cstdint>
 
+#include "absl/base/nullability.h"
 #include "absl/status/status.h"
+#include "absl/time/time.h"
+#include "bedrock/status.h"
+#include "dcfs/context.h"
 #include "dcfs/dir_cache_fs.h"
 #include "dcfs/protocol_events.h"
 #include "fusewire/fuse_request.h"
 #include "tools/parser_proof/io_ghost.h"
+#include "tools/parser_proof/log_ghost.h"
 #include "tools/parser_proof/open_file_state.h"
 #include "tools/parser_proof/open_ghost.h"
 
@@ -112,12 +125,121 @@ void CheckFailed(DirCacheFS &fs, const Before &before, const SharedFd &now) {
         "failed-opens-hold");
 }
 
+// What an open may log.
+enum class Line : uint8_t {
+  kOff,
+  kFileRefused,
+  kUncompared,
+  kRootRefused,
+  kNotOpened,
+  kUnrecorded,
+  kHoldUnwritten,
+  kUnheard,
+  kUndropped,
+};
+using enum Line;
+// The seconds between two of the lines that are limited.
+constexpr int kMinute = 60;
+constexpr auto kLines = std::to_array<NamedLine>({
+    {.level = LogLevel::kInfo,
+     .begins = "the kernel left FUSE passthrough off for this connection"},
+    {.level = LogLevel::kInfo,
+     .begins = "the kernel refused passthrough for a backing file"},
+    {.level = LogLevel::kWarning,
+     .begins = "inode ",
+     .says = "could not read the attributes before the first open for writing"},
+    {.level = LogLevel::kError,
+     .begins = "the NFS server refuses root what dcfs has to do as root: "
+               "export SOURCE with no_root_squash"},
+    {.level = LogLevel::kWarning,
+     .begins = "a file is not opened, as the cache can neither record"},
+    {.level = LogLevel::kWarning,
+     .begins = "the cache cannot record that a file is open for reading"},
+    {.level = LogLevel::kWarning, .begins = "the held_inodes row of inode "},
+    {.level = LogLevel::kWarning, .begins = "data of inode "},
+    {.level = LogLevel::kError, .begins = ": the drop of inode "},
+});
+
+// The line is there, once, and with what failed, exactly if something failed
+// (`status`) and `may` be said.
+void CheckLine(Line line, uintptr_t status, bool may,
+               const void *absl_nonnull check) {
+  const WrittenLine &written = LineOf(line);
+  bool said = status != 0 && may;
+  Check(written.times == (said ? 1 : 0), check);
+  Check(!said || written.status == status, "line-of-another-failure");
+}
+
+int ErrnoOf(uintptr_t status) {
+  return status == 0
+             ? 0
+             : StatusToErrno(*reinterpret_cast<const absl::Status *>(&status));
+}
+
+// Those that name the file name this one.
+void CheckNamed(Line line) {
+  Check(LineOf(line).times == 0 || LineOf(line).number == kId,
+        "line-of-another-inode");
+}
+
+// What the file was before the open, for what is logged of it.
+struct Quiet {
+  bool warned = false;
+  bool checks_the_requester = false;
+  bool unmarked = false;
+};
+
+void CheckLog(DirCacheFS &fs, const Before &before, const Quiet &quiet,
+              const decltype(DirtyState::write_errors) &write_errors) {
+  bool off = ErrnoOf(g_open.not_registered) == EPERM;
+  CheckLine(kOff, g_open.not_registered, off, "passthrough-off-not-said");
+  CheckLine(kFileRefused, g_open.not_registered, !off,
+            "refused-passthrough-not-said");
+  CheckLine(kUncompared, g_open.unread, !quiet.warned, "uncompared-not-said");
+  CheckLine(
+      kRootRefused, g_open.not_reopened,
+      quiet.checks_the_requester && ErrnoOf(g_open.not_reopened) == EACCES,
+      "refused-root-not-said");
+  Check(g_open.mark_left == 0 || g_open.log_every == kMinute,
+        "not-opened-not-once-a-minute");
+  CheckLine(kNotOpened, g_open.mark_left, g_open.logs_now,
+            "not-opened-not-said");
+  CheckLine(kUnrecorded, g_open.unheld, g_open.marks_removed != 0,
+            "unrecorded-open-not-said");
+  // (A first open that keeps the file unmarked says kUnrecorded.)
+  bool newly_unmarked = UnmarkedHolds(fs).contains(kId) && !quiet.unmarked;
+  CheckLine(kHoldUnwritten, g_open.unheld, OTHERS && newly_unmarked,
+            "unwritten-hold-not-said");
+  Check(LineOf(kUnheard).times == g_open.failed_writes_marked,
+        "unheard-not-said");
+  CheckLine(kUndropped, g_open.undropped, true, "undropped-not-said");
+  for (Line line : {kUncompared, kHoldUnwritten, kUnheard, kUndropped}) {
+    CheckNamed(line);
+  }
+  // bedrock says each other close that failed; that of the descriptor to write
+  // a removed object with is kept for its fsyncs instead (NoteWriteError).
+  bool noted = before.removed && write_errors.contains(kId);
+  int closes = g_log.others + g_open.failed_writes_marked + (noted ? 1 : 0);
+  Check(closes == g_open.failed_closes, "another-line");
+}
+
 void Prove() {
   World world;
   DirCacheFS &fs = world.fs();
   Before before = AnyFile(world.ctx(), fs, world.device(), OTHERS);
   bool had_write_fd = SharedFdOf(fs, kId).write_fd != SharedFd::WriteFd::kNone;
   g_open.begins = g_open.reopens = 0;
+  g_open.not_registered = 0;
+  g_open.unheld = 0;
+  Quiet quiet = {.warned = Either("warned-within-the-minute"),
+                 .checks_the_requester = Either("checks-the-requester"),
+                 .unmarked = UnmarkedHolds(fs).contains(kId)};
+  world.ctx().filesystem.checks_the_requester = quiet.checks_the_requester;
+  if (quiet.warned) {
+    world.ctx().last_uncached_warning = absl::UnixEpoch();
+  }
+  g_open.failed_closes = 0;
+  g_log = {.named = kLines};
 
   Storage<FuseRequest> request;
   uint32_t flags = Any32("open-flags");
@@ -139,6 +261,7 @@ void Prove() {
     // Phase 1 (BeginWrites) writes the hold's row.
     Check(g_open.begins == 0 || !granted, "written-twice");
   }
+  CheckLog(fs, before, quiet, world.ctx().dirty.write_errors);
   Check(now.held == (now.refs > 0), "entry");
   bool has_write_fd = now.write_fd != SharedFd::WriteFd::kNone;
   // (One of access mode 3 may not write.)
@@ -165,6 +288,7 @@ void Prove() {
 }
 
 }  // namespace
+
 }  // namespace dcfs
 
 int main() {
