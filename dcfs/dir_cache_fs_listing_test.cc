@@ -2248,12 +2248,12 @@ class ReadingInPartsTest : public DirCacheFSTest {
     observers_->Remove(&change);
     EXPECT_TRUE(ctx_.interrupted_readings.EpochOf(d_).has_value());
   }
-  // Lists d from its start to its end, and probes each name.
-  absl::StatusOr<std::vector<std::string>> ListWhole() {
+  // Lists d from its start to its end, and probes each name, if `plus`.
+  absl::StatusOr<std::vector<std::string>> ListWhole(bool plus = true) {
     std::vector<std::string> names;
     ListingPart part;
     do {
-      ASSIGN_OR_RETURN(part, ListPart(d_, true, part.next));
+      ASSIGN_OR_RETURN(part, ListPart(d_, plus, part.next));
       absl::c_copy(part.names, std::back_inserter(names));
     } while (!part.names.empty());
     return names;
@@ -2413,6 +2413,52 @@ TEST_F(ReadingInPartsTest, AListingInterruptedAtEachRequestComesToItsEnd) {
   EXPECT_THAT(names, ::testing::UnorderedElementsAreArray(Held()));
   EXPECT_EQ(reads_.count, kReads);
   EXPECT_EQ(probes_.count, kLongNames);
+}
+
+// Once another program changed the directory nobody knows its names. A listing
+// of the names alone reads them again, one part in a request, and still looks
+// at no object. What a request does next is proved:
+// ListingPartTest.ARequestDoesNoMoreThanItsReplyNeeds. No proof of the rest,
+// and none tried: another program changes the backing filesystem in it, and the
+// place is the kernel's.
+TEST_F(ReadingInPartsTest, ANamesListingAfterAChangeBehindLooksAtNone) {
+  Build();
+  EXPECT_THAT(ListWhole(false), IsOk());
+  ASSERT_EQ(reads_.count, kReads);
+  WriteFile(Path("d/made"));
+  // (Who asks for an object there finds that the directory changed.)
+  EXPECT_EQ(Lookup(d_, LongName(0)).first.error, 0);
+  int probed = probes_.count;
+  EXPECT_THAT(ListWhole(false),
+              IsOkAndHolds(::testing::UnorderedElementsAreArray(Held())));
+  EXPECT_EQ(probes_.count, probed);
+  EXPECT_EQ(reads_.count, 2 * kReads);
+}
+
+// Where the next part cannot be read, the request that needs it says so, as the
+// backing's own would, after every name of the part before; the one after goes
+// on from there. No proof, and none tried: it is the kernel that fails.
+TEST_F(ReadingInPartsTest, APartThatCannotBeReadIsAnError) {
+  Build();
+  ReadAPart(d_);
+  NamesUnreadable() = UnreadableNames::kAll;
+  std::vector<std::string> names;
+  off_t next = 0;
+  absl::StatusOr<ListingPart> part = ListPart(d_, false, next);
+  while (part.ok() && !part->names.empty()) {
+    absl::c_copy(part->names, std::back_inserter(names));
+    next = part->next;
+    part = ListPart(d_, false, next);
+  }
+  NamesUnreadable() = UnreadableNames::kNone;
+  EXPECT_EQ(ErrnoOf(part.status()), EIO);
+  EXPECT_THAT(names, Not(IsEmpty()));
+  do {
+    ASSERT_OK_AND_ASSIGN(part, ListPart(d_, false, next));
+    absl::c_copy(part->names, std::back_inserter(names));
+    next = part->next;
+  } while (!part->names.empty());
+  EXPECT_THAT(names, ::testing::UnorderedElementsAreArray(Held()));
 }
 
 // Where every name that was read is gone by the time it is looked at, an empty

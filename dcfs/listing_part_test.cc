@@ -146,5 +146,51 @@ PROVED_TEST(ListingPartTest, ANameMetHasTheRowThatTheReadingShows) {
   SOMETIMES(unknown);
 }
 
+// Wherever a request is with its listing: it never says that this is the end
+// (an empty reply) with a name to come, unless the reply has no room for even
+// one; reads another part only for want of a name to give; probes no name that
+// the next part may list, nor many; and goes on while it has room for more.
+PROVED_TEST(ListingPartTest, ARequestDoesNoMoreThanItsReplyNeeds) {
+  ListingSoFar listing = {.of_names = Either("of the names alone"),
+                          .complete = Either("every name has a row"),
+                          .has_read = Either("has read a part"),
+                          .probed = Any32("names probed"),
+                          .stopped = Either("stopped"),
+                          .has_name = Either("has a name"),
+                          .is_full = Either("is full"),
+                          .unknown_next = Either("an unknown name is next"),
+                          .unknown_fits = Either("it fits")};
+  bool at_the_end = listing.complete && !listing.unknown_next;
+  bool no_room =
+      listing.is_full || (listing.unknown_next && !listing.unknown_fits);
+  // (A full reply with no name has no next one that is unknown.)
+  bool still_reads = listing.of_names && !listing.complete;
+  bool waits_for_a_part = still_reads && !listing.is_full &&
+                          (listing.has_name || !listing.has_read);
+
+  bool few_probed = listing.probed < kProbesOfOneRequest;
+  bool goes_on = !listing.stopped && !still_reads && listing.unknown_next &&
+                 listing.unknown_fits && few_probed;
+
+  ListingStep step = NextStep(listing);
+
+  bool reads = step == ListingStep::kReadOn;
+  bool probes = step == ListingStep::kProbe;
+  bool replies = step == ListingStep::kReply;
+  EXPECT_TRUE(!replies || listing.has_name || at_the_end || no_room);
+  EXPECT_TRUE(!reads || (!listing.has_name && !listing.complete));
+  EXPECT_TRUE(!reads || !listing.unknown_next || !listing.has_read);
+  EXPECT_TRUE(!probes || (listing.unknown_next && listing.unknown_fits));
+  EXPECT_TRUE(!probes || !waits_for_a_part);
+  EXPECT_TRUE(!probes || !listing.has_name || few_probed);
+  EXPECT_TRUE(!goes_on || probes);
+  EXPECT_TRUE(!listing.stopped || (!reads && !probes));
+  EXPECT_TRUE((step == ListingStep::kFail) ==
+              (listing.stopped && !listing.has_name));
+  SOMETIMES(reads && listing.unknown_next);
+  SOMETIMES(probes && still_reads);
+  SOMETIMES(replies && !listing.has_name);
+}
+
 }  // namespace
 }  // namespace dcfs

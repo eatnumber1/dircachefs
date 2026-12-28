@@ -77,6 +77,32 @@ enum class RowOfNameMet {
 };
 RowOfNameMet RowOf(const NameMet &name);
 
+// How far a request has come with its listing.
+struct ListingSoFar {
+  // Of the names alone (READDIR), so that a listed one need not be probed.
+  bool of_names = false;
+  // The cache has every name of the directory, as a row.
+  bool complete = false;
+  // The request has read a part of the names.
+  bool has_read = false;
+  size_t probed = 0;      // how many names it has probed
+  bool stopped = false;   // it can resolve no more: an interrupt, or a failure
+  bool has_name = false;  // the reply has a name
+  bool is_full = false;   // and no room for the next known one
+  // The next name is unknown, and whether the reply has room for it.
+  bool unknown_next = false;
+  bool unknown_fits = false;
+};
+
+// What the request does next.
+enum class ListingStep {
+  kReadOn,  // reads another part of the names
+  kProbe,   // probes the unknown names that are next
+  kReply,   // replies what it has
+  kFail,    // replies why it stopped
+};
+ListingStep NextStep(const ListingSoFar &listing);
+
 }  // namespace dcfs
 
 #endif  // DCFS_LISTING_PART_H_

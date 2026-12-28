@@ -1719,7 +1719,10 @@ generation").
 **Readdir** needs the listing recorded, not merely read, because its offsets
 are dentry rowids: `DirCacheFS::ListCached` has a part of an incomplete
 directory read if the parts before have no name left for it. A plain `READDIR`
-gives the listed names as they are, with no system call for any of them. To a
+gives the listed names as they are, with no system call for any of them. While
+the directory is being read again, after another program changed it, the names
+of the parts to come are unknown: such a request stops before them, and the
+next reads its part first (`NextStep`, proved), which lists them. To a
 `READDIRPLUS` they are unknown names like the others, since it gives attributes.
 The unknown names that a reply has room for it resolves (`ResolveNames`), at
 most 16 (`kProbesOfOneRequest`) unless none of those is there any more: the
