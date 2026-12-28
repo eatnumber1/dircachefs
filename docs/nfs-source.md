@@ -85,6 +85,16 @@ refuses one that sends names. But it sees a server that refuses numbers only if
 it has refused one on this mount already. Else the first change of an owner
 finds it, and only the kernel's log says so ("does not accept raw uid/gids").
 
+Three more needs of the export dcfs cannot check:
+
+- `no_subtree_check`, the default of exports(5). With `subtree_check` a file's
+  handle changes when it moves to another directory. Programs that have the file
+  open may then get `ESTALE`, and dcfs may show wrong attributes of it.
+- `sync`, the default too. With `async` a server that crashes can lose what it
+  said was stored: delete the cache of dcfs then, which still knows it.
+- Nothing else may change it: no other client, no program on the server. dcfs
+  answers from its cache and does not hear of such a change.
+
 ## Who gets in
 
 An NFSv4 server decides by the mode and its ACLs, which the
@@ -164,6 +174,12 @@ default of exports(5), `root_squash`, refuses it the files and directories that
 not everybody may read; then dcfs's log says so.
 
 ## Other differences from the NFS mount
+
+**While the server is away, every request to dcfs waits**, also one that its
+cache could answer. dcfs serves one request at a time, and on a `hard` mount the
+one that asks the server waits without limit. `kill -9` does not end a program
+that waits so, in `close(2)` for one; on the NFS mount itself it does. (What the
+kernel knows without asking dcfs goes on.)
 
 **The access time of a file read through a mapping after its last close** is
 not seen until the file is opened again: the server moves it when it sends the
