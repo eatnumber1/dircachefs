@@ -65,7 +65,7 @@ from this pin, as Markdown, for a reviewer.
 The audience of each stub is in `docs/rules/google/audience.tsv`, assigned
 once by hand. After a re-pin, `tools/bazel run //tools:google_stubs -- --write`
 writes the stubs of new sections with no audience and deletes those of gone
-ones, and `tools/repo_shape.py` fails until the table lists the new ones
+ones, and `//tools/repo_shape` fails until the table lists the new ones
 (`stub_audience`); a stub whose section the pin no longer has fails
 `stub_source_anchor`.
 

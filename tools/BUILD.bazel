@@ -842,12 +842,6 @@ cc_test(
 
 # ---- Step 26.13: repository-shape tests ---------------------------------
 
-py_library(
-    name = "repo_shape_lib",
-    srcs = ["repo_shape.py"],
-    imports = ["."],
-)
-
 # Known-bad input of //tools/repo_shape:shipped_sources_test: an Abseil flag and an
 # environment variable tools/approved_settings.txt does not list, collected
 # the way //dcfs:shipped_sources collects the shipped binaries' sources.
@@ -875,17 +869,45 @@ exports_files(
     visibility = ["//tools/repo_shape:__pkg__"],
 )
 
-# The check of the Python files, which are its data.
-py_test(
+# The checks over the files of the tree, which are its data.
+cc_test(
     name = "repo_shape_test",
     size = "small",
-    timeout = "short",
-    srcs = ["repo_shape_test.py"],
-    data = [":all_files_manifest"],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
-    deps = [":repo_shape_lib"],
+    timeout = "moderate",
+    srcs = ["repo_shape_test.cc"],
+    data = [
+        ":all_files_manifest",
+        ":groundrules_tree",
+    ],
+    env = {
+        "ALL_FILES": "$(rootpath :all_files_manifest)",
+        "SHARED_RULES": "$(rootpath :groundrules_tree)",
+    },
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":rule_tree",
+        ":test_environment",
+        "//tools/repo_shape:carried_copies",
+        "//tools/repo_shape:checks",
+        "//tools/repo_shape:list_checks",
+        "//tools/repo_shape:model_checks",
+        "//tools/repo_shape:source_tree",
+        "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@groundrules//groundrules:refusal",
+        "@absl//absl/container:btree",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
 )
 
+py_library(
+    name = "repo_shape_lib",
+    srcs = ["repo_shape.py"],
+    imports = ["."],
+)
+
+# Unnamed by the history gate now, so the next change can delete it.
 py_test(
     name = "repo_shape_self_check_test",
     size = "small",
@@ -6592,7 +6614,6 @@ TREE_CHECKS = [
     "//tools/repo_shape:citation_checks_test",
     "//tools/repo_shape:comment_checks_test",
     "//tools/repo_shape:cxx_checks_test",
-    "//tools/repo_shape:declared_files_test",
     "//tools/repo_shape:graph_checks_test",
     "//tools/repo_shape:graph_test",
     "//tools/repo_shape:guest_table_checks_test",

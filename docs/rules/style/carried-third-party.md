@@ -27,7 +27,7 @@ changed to match our rules (including TDD testing!!!!)."). Each carried copy
 is a row of `tools/carried_copies.txt` with its upstream source, pin, sha256
 and whether it is modified, and so is every `.c` file of ours under
 `tools/` and `test/qemu/` and every `.c`, `.cc` and `.h` file under
-`third_party/`. `tools/repo_shape.py`
+`third_party/`. `//tools/repo_shape`
 fails on one with no row and on an `unmodified` copy whose sha256 is not
 the recorded one; `//tools:format` and the SPDX check skip the `unmodified`
 copies and read the rest. To change a copy, mark its row `modified` in the

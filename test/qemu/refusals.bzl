@@ -11,7 +11,7 @@ message.
 Every message is made by refusal(what, fix, rule), so it says what is wrong,
 what the author changes and where the requirement is stated (russ,
 2026-12-17: a refusal says how to fix it or cites its rule).
-//tools/repo_shape:declared_files_test reads this file and fails a *_refusal
+//tools:repo_shape_test reads this file and fails a *_refusal
 function that returns anything else, and a rule that names no file.
 """
 
@@ -24,7 +24,7 @@ def refusal_problem(what, fix, rule):
     Starlark can check that the three are non-empty strings and that `rule`
     starts with the path of a .md or .bzl file (then, optionally, a #anchor,
     or a comma and a quoted section). It cannot check that the file exists
-    or holds the anchor or section: //tools/repo_shape:declared_files_test
+    or holds the anchor or section: //tools:repo_shape_test
     checks that of every `rule` written as a string literal.
     """
     fix_it = _join(

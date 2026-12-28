@@ -8,6 +8,5 @@ third_party/llvm/extract_test.py
 tools/agents/bash_guard.py
 tools/repo_shape.py
 tools/repo_shape_self_check_test.py
-tools/repo_shape_test.py
 //third_party/llvm:extract_lib
 //tools:repo_shape_lib

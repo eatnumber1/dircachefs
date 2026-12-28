@@ -376,7 +376,7 @@ filters also split off `FailedRestoreTest`.
 injected and replaced by small fakes in `*_test.cc` or in `testonly/`
 directories whose targets set `testonly = 1`; test-only code never lives in
 production files, and no production comment may justify code by tests
-(`tools/repo_shape.py`, `docs/style.md` section 8). Test seams are real
+(`//tools/repo_shape`, `docs/style.md` section 8). Test seams are real
 features: the protocol observer `Context::events` (`dcfs/protocol_events.h`) is
 a no-op in production, and the daemon runs it. The harness drives libfuse with
 forged requests (no kernel, no mount), which is how interleavings the
@@ -1346,10 +1346,7 @@ or unmodelled and the planned step that would address it, if there is one.
   are shell scripts of the older style.
 - `tools/bazel test //tools:repo_shape_test` sees only what Bazel's sandbox
   sees; untracked files in the workspace are not part of the sandbox's inputs.
-  The check that sees untracked files is `python3 -I tools/repo_shape.py` run
-  from the checkout, a direct route that [everything goes through
-  Bazel](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/everything-through-bazel.md) allows only until F568
-  gives the check a Bazel route.
+  `tools/bazel run //tools/repo_shape` sees them: it reads the checkout.
 
 ## How to check these claims yourself
 
