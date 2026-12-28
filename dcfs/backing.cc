@@ -1682,7 +1682,7 @@ class DeadlyInterrupts final : public Interrupts {
  public:
   explicit DeadlyInterrupts(Interrupts &all) : all_(all) {}
   bool Interrupted() override {
-    killed_ = killed_ || all_.Killed();
+    if (all_.Killed()) killed_ = true;
     return killed_;
   }
 
