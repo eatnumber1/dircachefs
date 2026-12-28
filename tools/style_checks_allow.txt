@@ -240,7 +240,7 @@ dcfs/dir_cache_fs_test.cc|WithinBounds|pointer_without_nullability|1
 dcfs/dir_cache_fs_test.cc|WithinBounds|readability-math-missing-parentheses|1
 dcfs/dir_cache_fs_times_test.cc|TEST_F|const_local_value|23
 dcfs/dir_cache_fs_times_test.cc|TEST_F|cppcoreguidelines-avoid-magic-numbers|26
-dcfs/dir_cache_fs_times_test.cc|TEST_F|failure_dropped|2
+dcfs/dir_cache_fs_times_test.cc|TEST_F|failure_dropped|1
 dcfs/dir_cache_fs_times_test.cc|TEST_F|status_without_builder|1
 dcfs/dir_cache_fs_xattr_test.cc|TEST_F|status_dropped|1
 dcfs/file_handle_test.cc|SetUp|concurrency-mt-unsafe|1

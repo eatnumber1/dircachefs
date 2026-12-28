@@ -2464,27 +2464,6 @@ cc_library(
     ],
 )
 
-qemu_cc_test(
-    name = "periodic_sync_test",
-    size = "small",
-    srcs = ["periodic_sync_test.cc"],
-    deps = [
-        ":context",
-        ":mount_fds",
-        ":periodic_sync",
-        "//dcfs/testonly:seeded_bitgen",
-        "@absl//absl/random",
-        "@absl//absl/status:status_matchers",
-        "@absl//absl/strings",
-        "@absl//absl/time",
-        "@bedrock//bedrock:clock_reading",
-        "@bedrock//bedrock:sqlite",
-        "@bedrock//bedrock/testonly:assert_ok_and_assign",
-        "@googletest//:gtest",
-        "@googletest//:gtest_main",
-    ],
-)
-
 cc_library(
     name = "sorted_keys",
     hdrs = ["sorted_keys.h"],

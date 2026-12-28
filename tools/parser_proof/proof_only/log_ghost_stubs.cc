@@ -20,6 +20,7 @@ namespace {
 void Begin(LogLevel level) {
   g_log.level = level;
   g_log.now = LogGhost::kNone;
+  g_log.before = {};
   g_log.begun = false;
   g_log.said = false;
   g_log.numbered = false;
@@ -48,7 +49,8 @@ bool Begins(std::string_view text, std::string_view begins) {
 void Start(std::string_view text) {
   std::span<const NamedLine> named = g_log.named;
   for (size_t at = 0; at < named.size(); ++at) {
-    if (named[at].level != g_log.level || !Begins(text, named[at].begins)) {
+    if (named[at].level != g_log.level || !Begins(text, named[at].begins) ||
+        !Begins(g_log.before, named[at].after)) {
       continue;
     }
     g_log.now = at;
@@ -109,6 +111,7 @@ void *absl_nonnull Said(void *absl_nonnull message, std::string_view) __asm__(
     "_ZN4absl12lts_2026081712log_internal10LogMessagelsENSt3__"
     "117basic_string_viewIcNS3_11char_traitsIcEEEE");
 void *absl_nonnull Said(void *absl_nonnull message, std::string_view text) {
+  if (!g_log.begun) g_log.before = text;
   GoOn(text);
   return message;
 }

@@ -32,8 +32,7 @@ absl::Status MakeCacheDurable(Context &ctx);
 class PeriodicSync {
  public:
   // `ctx` must outlive it. The first period counts from `started`.
-  PeriodicSync(Context &ctx, absl::Time started)
-      : ctx_(ctx), started_(started), last_sync_(started) {}
+  PeriodicSync(Context &ctx, absl::Time started);
 
   ~PeriodicSync() = default;
   // Neither copied nor moved: a daemon has one.
