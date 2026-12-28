@@ -5,6 +5,7 @@ load("@bedrock//test/qemu:wrapper_calls.bzl", "wrapped_cc_test")
 load("@bedrock//tools:style_checks.bzl", "style_findings_here")
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
 load("@rules_cc//cc/toolchains:fdo_profile.bzl", "fdo_profile")
+load("//dcfs:traced_suites.bzl", "DIR_CACHE_FS_TRACED_SUITES")
 load("//formal:trace.bzl", "tla_trace_test")
 load("//test/qemu:host_only.bzl", "SHORT_OF_TSAN_COMPATIBLE")
 load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
@@ -687,6 +688,7 @@ cc_library(
         "ioctl_allowing_o_path.h",
     ],
     visibility = [
+        "//dcfs/testonly:__pkg__",
         "//test/qemu:__pkg__",
         "//tools/parser_proof:__pkg__",
     ],
@@ -2432,7 +2434,10 @@ cc_library(
     name = "sync_point",
     srcs = ["sync_point.cc"],
     hdrs = ["sync_point.h"],
-    visibility = ["//tools/parser_proof:__pkg__"],
+    visibility = [
+        "//dcfs/testonly:__pkg__",
+        "//tools/parser_proof:__pkg__",
+    ],
     deps = [
         ":backing",
         ":backing_filesystem",
@@ -2795,10 +2800,13 @@ cc_library(
 # open_by_handle_at and syncfs that let a test run another request, or
 # begin a mutation, at a backing syscall of the request (or sync point)
 # under test: the interleavings coroutines will produce (see
-# dir_cache_fs_test.cc); and of statx, to report inode numbers no tested
+# testonly/dir_cache_fs_test_fixture.h); and of statx, to report inode numbers no tested
 # filesystem hands out. A target of its own, so the wraps affect nothing
 # else.
 DIR_CACHE_FS_TEST_DEPS = [
+    "//dcfs/testonly:dir_cache_fs_test_fixture",
+    "//dcfs/testonly:fs_faults",
+    "//dcfs/testonly:restore_faults",
     ":sync_point",
     "@absl//absl/strings:str_format",
     "@bedrock//bedrock:clock_reading",
@@ -2810,17 +2818,14 @@ DIR_CACHE_FS_TEST_DEPS = [
     ":disk_counters",
     ":spinup_estimate",
     ":stats",
-    ":spinup_monitor",
     "@bedrock//bedrock:span_of",
     "@bedrock//test/qemu:coarse_clock",
     "//dcfs/testonly:cache_rows",
-    "@bedrock//bedrock/testonly:wrapper_calls",
     ":backing",
     ":backing_filesystem",
     ":cache_mark",
     ":dcfs_ioctl",
     ":exit_status",
-    ":clone_source",
     ":context",
     ":handle_identity",
     "@bedrock//bedrock:credentials",
@@ -2833,8 +2838,6 @@ DIR_CACHE_FS_TEST_DEPS = [
     ":file_handle",
     ":hidden_files",
     ":hidden_name_notes",
-    ":silly_renames",
-    "//dcfs/testonly:mount_stats_text",
     ":hidden_names",
     "@fusewire//fusewire:linux_uapi_fuse",
     ":mounts_below",
@@ -2846,7 +2849,6 @@ DIR_CACHE_FS_TEST_DEPS = [
     ":migrate",
     ":mountpoints",
     ":mount_fds",
-    ":mount_options",
     ":protocol_events",
     ":rename_plan",
     ":sql_statements",
@@ -2872,7 +2874,6 @@ DIR_CACHE_FS_TEST_DEPS = [
     "//dcfs/testonly:trace_recorder",
     "@absl//absl/algorithm:container",
     "@absl//absl/base:log_severity",
-    "@absl//absl/base:core_headers",
     "@absl//absl/base:no_destructor",
     "@absl//absl/base:nullability",
     "@absl//absl/cleanup",
@@ -2884,12 +2885,9 @@ DIR_CACHE_FS_TEST_DEPS = [
     "@absl//absl/functional:function_ref",
     "@absl//absl/log",
     "@absl//absl/log:check",
-    "@absl//absl/log:globals",
-    "@absl//absl/log:initialize",
     "@absl//absl/log:log_entry",
     "@absl//absl/log:log_sink",
     "@absl//absl/log:log_sink_registry",
-    "@absl//absl/random",
     "@absl//absl/status",
     "@absl//absl/status:status_macros",
     "@absl//absl/status:status_matchers",
@@ -2904,7 +2902,6 @@ DIR_CACHE_FS_TEST_DEPS = [
     "@googletest//:gtest_main",
     "@sqlite//:sqlite3",
     "@absl//absl/debugging:stacktrace",
-    "@absl//absl/hash",
 ]
 
 # bedrock::syscalls::setgroups(std::span<const gid_t>), mangled with libc++.
@@ -2961,7 +2958,7 @@ DIR_CACHE_FS_TEST_WRAPS = [
     "-Wl,--wrap=" + UNHEARD_ERROR,
 ] + [
     # Step 26.2: the backstop under the invariant checks' hooks (see
-    # NoTransactionAt in dir_cache_fs_test.cc).
+    # NoTransactionAt in testonly/fs_faults.cc).
     "-Wl,--wrap=" + call
     for call in [
         "copy_file_range",
@@ -2998,23 +2995,6 @@ DIR_CACHE_FS_OWN_TARGETS = [
     "Classes/SlopeClassTest.*",
     "TransactionCountTest.*",
     "FailedRestoreTest.*",
-]
-
-# The suites but DirCacheFSTest that have a test that records a trace
-# (StartTrace, dir_cache_fs_test.cc): dir_cache_fs_trace_d_test runs these and
-# no others. A test of another suite that calls StartTrace fails in
-# dir_cache_fs_test and dir_cache_fs_wrappers_test, which are built with this
-# list, so no trace is left out.
-DIR_CACHE_FS_TRACED_SUITES = [
-    "AtimeTest",
-    "ClockTest",
-    "CrashTraceTest",
-    "DeadConnectionTest",
-    "ListingPartsTest",
-]
-
-DIR_CACHE_FS_TRACED_DEFINE = [
-    'DCFS_TRACED_SUITES=\\"%s\\"' % ",".join(DIR_CACHE_FS_TRACED_SUITES),
 ]
 
 # The tests that between them fire every required --wrap of the binary
@@ -3063,7 +3043,6 @@ wrapped_qemu_cc_test(
     asan_mem = 1600,
     disks = [("vdb", "ext4", "32M")],  # InitRoot needs FS_IOC_GETFSUUID
     linkopts = DIR_CACHE_FS_TEST_WRAPS,
-    local_defines = DIR_CACHE_FS_TRACED_DEFINE,
     wrappers = "suite",
     deps = DIR_CACHE_FS_TEST_DEPS,
 )
@@ -3078,7 +3057,6 @@ wrapped_qemu_cc_test(
     asan_mem = 1600,  # as dir_cache_fs_wrappers_test
     disks = [("vdb", "ext4", "32M")],  # InitRoot needs FS_IOC_GETFSUUID
     linkopts = DIR_CACHE_FS_TEST_WRAPS,
-    local_defines = DIR_CACHE_FS_TRACED_DEFINE,
     # Six shards under coverage were 37 to 103 s (2026-12-23), the slowest
     # near the two minutes aimed at: eight.
     shard_count = 8,
@@ -3149,7 +3127,11 @@ wrapped_qemu_cc_test(
     linkopts = DIR_CACHE_FS_TEST_WRAPS,
     local_defines = ["DCFS_FAILED_RESTORE"],
     wrappers = "scenario",
-    deps = DIR_CACHE_FS_TEST_DEPS,
+    deps = [
+        dep
+        for dep in DIR_CACHE_FS_TEST_DEPS
+        if dep != "//dcfs/testonly:restore_faults"
+    ] + ["//dcfs/testonly:restore_faults_required"],
 )
 
 # Step 26.4b: the slope tests (SlopeTest in dir_cache_fs_test.cc): every
@@ -3212,11 +3194,10 @@ wrapped_qemu_cc_test(
     asan_mem = 896,  # as dir_cache_fs_fault_sites_test
     disks = [("vdb", "ext4", "32M")],
     linkopts = DIR_CACHE_FS_TEST_WRAPS + ["-Wl,--wrap=sqlite3_step"],
-    local_defines = ["DCFS_NFS_FAULT_SITES"],
     shard_count = 7,
     # Off: sharded. A sweep fails if a fault that it asks for does not happen.
     wrappers = "off",
-    deps = DIR_CACHE_FS_TEST_DEPS,
+    deps = DIR_CACHE_FS_TEST_DEPS + ["//dcfs/testonly:step_faults"],
 )
 
 # Row F185: the crash sweep (CrashSitesTest in dir_cache_fs_test.cc): each
@@ -3927,7 +3908,10 @@ cc_library(
     name = "silly_renames",
     srcs = ["silly_renames.cc"],
     hdrs = ["silly_renames.h"],
-    visibility = ["//test/qemu:__pkg__"],
+    visibility = [
+        "//dcfs/testonly:__pkg__",
+        "//test/qemu:__pkg__",
+    ],
     deps = [
         ":nfs_mount_stats",
         "@absl//absl/log",
