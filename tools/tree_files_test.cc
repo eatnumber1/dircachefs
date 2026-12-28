@@ -4,8 +4,8 @@
 // a package missing from them or an untracked file in a glob fails. modules/ is
 // left out: each module there is a Bazel module of its own. The one
 // check that asks git: `external` and local. The lists are the variables
-// BUILD_FILES, CPP_FILES, GUEST_FILES (test/qemu/guest), PROTO_FILES,
-// RULE_FILES and DOC_FILES; and
+// BUILD_FILES, BAZEL_FILES, CPP_FILES, GUEST_FILES (test/qemu/guest),
+// PROTO_FILES, RULE_FILES and DOC_FILES; and
 // ALL_FILES_MANIFEST (every name) and CONTENT_FILES_MANIFEST (the files of
 // the CONTENT_PATTERNS kinds, as opposed to LEFT_OUT_PATTERNS: basename
 // endings `*.md` and exact names).
@@ -29,6 +29,7 @@
 #include "bedrock/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "tools/format.h"
 #include "tools/test_environment.h"
 
 namespace dcfs {
@@ -119,8 +120,8 @@ struct Fix {
   std::string_view removed;
 };
 
-// BUILD_FILES and CPP_FILES: the packages' tree_files() calls, listed in
-// TREE_PACKAGES (tools/tree_files.bzl).
+// BUILD_FILES, BAZEL_FILES and CPP_FILES: the packages' tree_files() calls,
+// listed in TREE_PACKAGES (tools/tree_files.bzl).
 constexpr Fix kPackageFix = {
     .added =
         "add its package to TREE_PACKAGES and call tree_files() in its "
@@ -431,6 +432,12 @@ TEST_F(TreeFilesTest, NoFileOfAnotherKindIsStaged) {
     EXPECT_TRUE(MatchesKind(path, TheLists().content_patterns)) << path;
     EXPECT_FALSE(IsCapture(path)) << path;
   }
+}
+
+TEST_F(TreeFilesTest, EveryBazelFileIsDeclared) {
+  EXPECT_THAT(
+      Differences(Declared("BAZEL_FILES"), Tracked(IsBazelFile), kPackageFix),
+      IsEmpty());
 }
 
 TEST_F(TreeFilesTest, EveryCppFileIsDeclared) {

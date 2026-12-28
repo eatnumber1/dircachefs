@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// Every C and C++ file of the tree is formatted, and the unit tests of
-// tools/format.h. The files checked are the test's declared data ($CPP_FILES),
-// not the checkout, so the verdict is cached and a remote executor can give it;
-// //tools:tree_files_test says that they are the ones git tracks.
+// Every C, C++ and Bazel file of the tree is formatted, and the unit tests of
+// tools/format.h. The files checked are the test's declared data ($CPP_FILES
+// and $BAZEL_FILES), not the checkout, so the verdict is cached and a remote
+// executor can give it; //tools:tree_files_test says that they are the ones git
+// tracks.
 #include "tools/format.h"
 
 #include <initializer_list>
@@ -53,11 +54,12 @@ Formatters PinnedFormatters() {
           .buildifier = ScriptPathFromEnv("BUILDIFIER")};
 }
 
-TEST(FormatTest, EveryCAndCxxFileOfTheTreeIsFormatted) {
+// Checks the files that the environment variable `variable` names.
+void ExpectFormatted(std::string_view variable) {
   ASSERT_OK_AND_ASSIGN(std::string carried,
                        ScriptReadFile("tools/carried_copies.txt"));
   std::vector<std::string> files = FilesToFormat(
-      absl::StrSplit(ScriptEnv("CPP_FILES"), ' ', absl::SkipEmpty()), carried);
+      absl::StrSplit(ScriptEnv(variable), ' ', absl::SkipEmpty()), carried);
   ASSERT_THAT(files, Not(IsEmpty()));
   ProcessRunner runner("");
   ASSERT_OK_AND_ASSIGN(FormatVerdict verdict,
@@ -66,6 +68,14 @@ TEST(FormatTest, EveryCAndCxxFileOfTheTreeIsFormatted) {
       << verdict.unformatted.size() << " of " << files.size()
       << " files need formatting; run bazel run //tools:format; see "
          "docs/rules/style/formatting-enforced.md";
+}
+
+TEST(FormatTest, EveryCAndCxxFileOfTheTreeIsFormatted) {
+  ExpectFormatted("CPP_FILES");
+}
+
+TEST(FormatTest, EveryBazelFileOfTheTreeIsFormatted) {
+  ExpectFormatted("BAZEL_FILES");
 }
 
 TEST(FormatTest, TheKnownBadFixtureIsNotFormatted) {
