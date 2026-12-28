@@ -531,9 +531,12 @@ TEST_F(BackingFaultTest, AGroupListThatGrewAfterItsCountIsEinvalOnce) {
 // sized from the size the filesystem reports. Real filesystems hold such a
 // target only where FUSE's folios are large; statx and readlinkat are faked.
 TEST_F(BackingFaultTest, ASymlinkTargetLongerThanTheOldCapIsReadWhole) {
+  // Over PATH_MAX * 4, 16384.
+  constexpr size_t kLength = 20000;
+  constexpr size_t kLetters = 26;
   std::string target;
-  for (size_t i = 0; i < 20000; ++i) {
-    target += static_cast<char>('a' + (i % 26));
+  for (size_t i = 0; i < kLength; ++i) {
+    target += static_cast<char>('a' + (i % kLetters));
   }
   ASSERT_THAT(BackingSymlinkat("x", tmpdir_fd_, "long_link"), IsOk());
   ASSERT_OK_AND_ASSIGN(

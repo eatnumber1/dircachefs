@@ -64,11 +64,17 @@ using ::absl_testing::IsOk;
 using ::absl_testing::IsOkAndHolds;
 using ::absl_testing::StatusIs;
 
+// The modes of what the tests make.
+constexpr mode_t kFileMode = 0600;
+constexpr mode_t kDirMode = 0700;
+// The size of a buffer that no call here fills.
+constexpr size_t kSmallBuffer = 16;
+
 // The backing wrappers answer a failed syscall with its errno: a descriptor
 // that is not open, a path that does not exist.
 TEST(BackingSyscallsTest, FailedSyscallsCarryTheErrno) {
   FileDescriptor not_open;
-  char buf[16];
+  char buf[kSmallBuffer];
   const std::span<const uint8_t> value;
   EXPECT_EQ(StatusToErrno(BackingRead(not_open, buf, sizeof buf).status()),
             EBADF);
@@ -76,8 +82,9 @@ TEST(BackingSyscallsTest, FailedSyscallsCarryTheErrno) {
             ENOENT);
   EXPECT_EQ(StatusToErrno(BackingRemovexattr("/no/such/file", "user.x")),
             ENOENT);
-  EXPECT_EQ(StatusToErrno(BackingMknodat(not_open, "x", S_IFREG | 0600, 0)),
-            EBADF);
+  EXPECT_EQ(
+      StatusToErrno(BackingMknodat(not_open, "x", S_IFREG | kFileMode, 0)),
+      EBADF);
   EXPECT_EQ(StatusToErrno(BackingFchownat(not_open, "x", 0, 0, 0)), EBADF);
   EXPECT_EQ(StatusToErrno(BackingFtruncate(not_open, 0)), EBADF);
   EXPECT_EQ(StatusToErrno(BackingFallocate(not_open, 0, 0, 1)), EBADF);
@@ -95,7 +102,7 @@ TEST(BackingSyscallsTest, FailedSyscallsCarryTheErrno) {
 std::vector<std::pair<std::string, absl::Status>> CallEveryBackingWrapper() {
   constexpr std::string_view kNoPath = "/nonexistent/dcfs-no-such-file";
   FileDescriptor not_open;
-  char buf[16] = {};
+  char buf[kSmallBuffer] = {};
   uint8_t value[] = {1};
   struct timespec times[2] = {};
   struct iovec iov = {.iov_base = buf, .iov_len = sizeof(buf)};
@@ -133,16 +140,16 @@ std::vector<std::pair<std::string, absl::Status>> CallEveryBackingWrapper() {
       {"Listxattr", BackingListxattr(kNoPath, buf, sizeof(buf)).status()},
       {"Setxattr", BackingSetxattr(kNoPath, "user.x", value, 0)},
       {"Removexattr", BackingRemovexattr(kNoPath, "user.x")},
-      {"Fchmodat", BackingFchmodat(not_open, "x", 0600, 0)},
+      {"Fchmodat", BackingFchmodat(not_open, "x", kFileMode, 0)},
       {"Fchmodat2", BackingFchmodat2(not_open, "x", S_IRUSR | S_IWUSR, 0)},
       {"Utimensat", BackingUtimensat(not_open, "x", times, 0)},
       {"Linkat", BackingLinkat(not_open, "x", not_open, "y", 0)},
       {"Unlinkat", BackingUnlinkat(not_open, "x", 0)},
       {"Renameat2", BackingRenameat2(not_open, "x", not_open, "y", 0)},
-      {"Mkdirat", BackingMkdirat(not_open, "x", 0700)},
-      {"Mknodat", BackingMknodat(not_open, "x", S_IFIFO | 0600, 0)},
+      {"Mkdirat", BackingMkdirat(not_open, "x", kDirMode)},
+      {"Mknodat", BackingMknodat(not_open, "x", S_IFIFO | kFileMode, 0)},
       {"Symlinkat", BackingSymlinkat("x", not_open, "y")},
-      {"Fchmod", BackingFchmod(not_open, 0600)},
+      {"Fchmod", BackingFchmod(not_open, kFileMode)},
       {"Fchownat", BackingFchownat(not_open, "x", 0, 0, 0)},
       {"Futimens", BackingFutimens(not_open, times)},
       {"Ftruncate", BackingFtruncate(not_open, 0)},
@@ -171,9 +178,7 @@ std::vector<std::pair<std::string, absl::Status>> CallEveryBackingWrapper() {
 // bytes, the stat fields, the link, the xattr), so a wrong thin callee or
 // swapped arguments fails.
 constexpr mode_t kPermissionBits = 07777;
-constexpr mode_t kFileMode = 0600;
 constexpr mode_t kChangedMode = 0640;
-constexpr mode_t kDirMode = 0700;
 constexpr std::string_view kText = "hello world";
 constexpr off_t kOffset = 8;
 constexpr off_t kShortLength = 5;

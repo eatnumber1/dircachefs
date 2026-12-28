@@ -388,8 +388,9 @@ bool Exists(const std::string &path) {
 }
 
 RootIdentity TestRoot() {
+  constexpr uint8_t kAnyByte = 0xAB;
   SourceIdentity id;
-  id.uuid.fill(0xAB);
+  id.uuid.fill(kAnyByte);
   return RootIdentity{
       .source = id, .backing_ino = 2, .backing_gen = 0, .btime = std::nullopt};
 }
@@ -1074,11 +1075,14 @@ class StandInPrograms {
     }
   }
 
+  // Everyone may run a program and search its directory.
+  static constexpr mode_t kProgramMode = 0755;
+
   // A file at `path` (its directories made) with `text` in it, mode `mode`.
   void Install(const std::string &path, std::string_view text,
-               mode_t mode = 0755) {
+               mode_t mode = kProgramMode) {
     const std::string dir = path.substr(0, path.rfind('/'));
-    if (absl::Status made = BackingMkdirat(DirFd::kCwd, dir, 0755);
+    if (absl::Status made = BackingMkdirat(DirFd::kCwd, dir, kProgramMode);
         !made.ok()) {
       CHECK(StatusToErrno(made) == EEXIST) << made;
     }
@@ -1206,8 +1210,9 @@ class FsckFaultTest : public ::testing::Test {
   }
 
   static void Create(const std::string &path, const std::string &text) {
+    constexpr mode_t kFileMode = 0600;
     absl::StatusOr<FileDescriptor> fd =
-        BackingOpenat(DirFd::kCwd, path, O_WRONLY | O_CREAT, 0600);
+        BackingOpenat(DirFd::kCwd, path, O_WRONLY | O_CREAT, kFileMode);
     CHECK_OK(fd.status());
     CHECK_OK(BackingWrite(*fd, text.data(), text.size()).status());
   }
@@ -1260,7 +1265,8 @@ TEST_F(FsckFaultTest, ACorruptCacheStaysIfItsMountsCannotBeLookedAt) {
 // The corrupt cache that cannot be deleted stays, and the user is told.
 TEST_F(FsckFaultTest, ACorruptCacheThatCannotBeDeletedIsReported) {
   const std::string path = TestFile("fsck_fault_unlink.db");
-  Create(path, std::string(8192, 'x'));
+  constexpr size_t kTwoPages = 8192;
+  Create(path, std::string(kTwoPages, 'x'));
   g_unlinkat = {.error = EBUSY, .times = 1};
   const CacheReport report = CheckCacheDatabase(path, FsckMode::kRepair);
   EXPECT_EQ(report.status, kFsckOperational);

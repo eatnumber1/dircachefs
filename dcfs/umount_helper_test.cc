@@ -336,8 +336,9 @@ TEST(ReadMountinfoAtTest, AMountTableThatCannotBeReadIsAnError) {
 }
 
 TEST(DaemonFilesTest, TakesTheLockOfItsDeviceInTheDirectory) {
+  constexpr int kMinor = 91;
   std::string dir = LockDir("hold1");
-  absl::StatusOr<DaemonLock> lock = Hold(91, dir);
+  absl::StatusOr<DaemonLock> lock = Hold(kMinor, dir);
   ASSERT_THAT(lock, IsOk());
   EXPECT_EQ(lock->lock_name, "./0_91.lock");
   EXPECT_THAT(BackingFstatat(DirFd::kCwd, LockFileIn(dir, *lock)), IsOk());
@@ -576,8 +577,9 @@ TEST(DaemonFilesTest, ADirectoryThatCannotBeUsedIsAnError) {
 }
 
 TEST(RemoveDaemonFilesTest, RemovesTheLockFile) {
+  constexpr int kMinor = 89;
   std::string dir = LockDir("remove1");
-  absl::StatusOr<DaemonLock> lock = Hold(89, dir);
+  absl::StatusOr<DaemonLock> lock = Hold(kMinor, dir);
   ASSERT_THAT(lock, IsOk());
   RemoveDaemonFiles(*lock);
   EXPECT_THAT(ListDirectory(dir), IsOkAndHolds(IsEmpty()));
@@ -764,9 +766,10 @@ pid_t ForkHolder(const std::string &dir, int minor, bool unlink_it,
   absl::StatusOr<pid_t> child = syscalls::fork();
   if (!child.ok()) return -1;
   if (*child != 0) return *child;
+  constexpr mode_t kLockFileMode = 0600;
   std::string path = DaemonLockPath(absl::StrCat("0:", minor), dir);
   absl::StatusOr<FileDescriptor> fd =
-      BackingOpenat(DirFd::kCwd, path, O_RDWR | O_CREAT, 0600);
+      BackingOpenat(DirFd::kCwd, path, O_RDWR | O_CREAT, kLockFileMode);
   if (!fd.ok() || !syscalls::flock(*fd, LOCK_EX).ok()) {
     ChildSays(to_parent, 'x');
     syscalls::_exit(1);
@@ -797,6 +800,10 @@ class WaitingSink : public absl::LogSink {
  private:
   const FileDescriptor &fd_;
 };
+
+// The devices of the two tests that wait for a holder.
+constexpr int kWaitsMinor = 94;
+constexpr int kUnlinksMinor = 95;
 
 void ExpectWaitsForTheHolder(int minor, bool holder_unlinks) {
   std::string dir = LockDir(absl::StrCat("wait", minor));
@@ -844,13 +851,13 @@ void ExpectWaitsForTheHolder(int minor, bool holder_unlinks) {
 }
 
 TEST(DaemonFilesTest, WaitsForADaemonThatIsStillShuttingDown) {
-  ExpectWaitsForTheHolder(94, /*holder_unlinks=*/false);
+  ExpectWaitsForTheHolder(kWaitsMinor, /*holder_unlinks=*/false);
 }
 
 // The holder removes the file before it exits, by its name: the waiter puts its
 // own there only after that, so its own is the one at the path.
 TEST(DaemonFilesTest, WaitsAndThenLocksTheFileThatIsAtThePath) {
-  ExpectWaitsForTheHolder(95, /*holder_unlinks=*/true);
+  ExpectWaitsForTheHolder(kUnlinksMinor, /*holder_unlinks=*/true);
 }
 
 // The daemon never unmounts itself (russ, 2026-12-11: "Yes, on a signal

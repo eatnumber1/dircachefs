@@ -15,8 +15,8 @@ namespace {
 constexpr auto kJoined = FixedString("ab") + FixedString("c");
 
 static_assert(std::string_view(kJoined) == "abc");
-static_assert(kJoined.size() == 3);
-static_assert(kJoined.chars[3] == '\0');
+static_assert(kJoined.size() == std::string_view("abc").size());
+static_assert(kJoined.chars[kJoined.size()] == '\0');
 static_assert(FixedString("").size() == 0);
 static_assert(std::is_same_v<decltype(FixedString("ab")), FixedString<2>>);
 

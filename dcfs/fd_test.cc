@@ -38,7 +38,9 @@ TEST(FileDescriptorTest, DestructorLogsACloseThatFails) {
                        AllOf(HasSubstr("close(1000000)"),
                              HasSubstr("Bad file descriptor"))));
   log.StartCapturingLogs();
-  FileDescriptor not_open = FdAccess::Wrap(1'000'000);
+  // Past any limit on descriptors that the guest has.
+  constexpr int kNeverOpen = 1'000'000;
+  FileDescriptor not_open = FdAccess::Wrap(kNeverOpen);
 }
 
 TEST(FileDescriptorTest, DefaultConstructedInvalid) {

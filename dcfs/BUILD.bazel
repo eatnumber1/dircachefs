@@ -1947,6 +1947,7 @@ qemu_cc_test(
     size = "small",
     srcs = ["startup_channel_test.cc"],
     deps = [
+      ":exit_status",
       ":mount_dcfs",
       ":startup_channel",
       "@bedrock//bedrock:syscalls",
@@ -2164,6 +2165,7 @@ qemu_cc_test(
     size = "small",
     srcs = ["mount_dcfs_test.cc"],
     deps = [
+      ":exit_status",
       ":mount_dcfs",
       ":mount_flags",
       "@bedrock//bedrock:status",
@@ -2371,6 +2373,7 @@ qemu_cc_test(
       "@bedrock//bedrock:syscalls",
       "@bedrock//bedrock:backing_syscalls",
       "@bedrock//bedrock/testonly:assert_ok_and_assign",
+      "@absl//absl/algorithm:container",
       "@absl//absl/status",
       "@absl//absl/status:status_matchers",
       "@absl//absl/status:statusor",

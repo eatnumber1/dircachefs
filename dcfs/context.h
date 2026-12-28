@@ -191,11 +191,14 @@ struct FillGuards {
   // Pruned (cleared, raising `floor`) when it would grow past
   // `max_touched` entries.
   absl::flat_hash_map<int64_t, uint64_t> touched;
+  // Our choice, not a measurement: at most 2.2 MiB, for a table of 2^17 slots
+  // of 17 bytes (an entry and absl's control byte) holds this many.
+  static constexpr size_t kDefaultMaxTouched = size_t{1} << 16;
   // The prune bound: memory for `touched` against how often a prune makes
   // the fills running at that moment skip caching (and a sync point
   // running then keep every dirty row). A setting rather than a constant:
   // the bound trades memory against how often a prune happens.
-  size_t max_touched = size_t{1} << 16;
+  size_t max_touched = kDefaultMaxTouched;
 };
 
 // When the backing filesystem updates an access time on a read (its

@@ -309,15 +309,21 @@ using ListDirAttrsCallback = absl::FunctionRef<absl::StatusOr<bool>(
 absl::Status ListDir(Context &ctx, InodeId dir, int64_t cursor,
                      ListDirCallback cb);
 
+// How many dentries ListDir reads per query. ListDir materializes each
+// batch before running callbacks so that no cursor is open while a callback
+// runs; this bounds the memory that costs.
+inline constexpr int64_t kListDirBatch = 64;
+
 // ListDir, handing each entry's valid attributes to the callback too: one
 // join instead of a GetAttr per entry.
 //
-// `batch_rows` (at most 64, the default) is how many rows each query
+// `batch_rows` (at most kListDirBatch, the default) is how many rows each query
 // reads: a caller that can use only a few (a reply that holds 25 entries)
-// asks for about that many instead of paying for 64; more are read, a
+// asks for about that many instead of paying for them all; more are read, a
 // batch at a time, if the callback keeps going.
 absl::Status ListDir(Context &ctx, InodeId dir, int64_t cursor,
-                     ListDirAttrsCallback cb, int64_t batch_rows = 64);
+                     ListDirAttrsCallback cb,
+                     int64_t batch_rows = kListDirBatch);
 
 // Whether `dir`'s listing is complete: every name without a row is absent
 // (children_complete; a missing directories row counts as incomplete).

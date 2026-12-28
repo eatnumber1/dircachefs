@@ -111,13 +111,17 @@ absl::Status UsageError(std::string_view message) {
   return InvalidArgumentErrorBuilder() << message;
 }
 
-// A /proc/sys value (its first 64 bytes), without
+// How much of a /proc/sys value ReadProcValue reads: a number of 64 bits has
+// 20 digits at most.
+constexpr size_t kMaxProcValue = 64;
+
+// A /proc/sys value (its first kMaxProcValue bytes), without
 // surrounding whitespace. Read by path: startup is the one time dcfs uses
 // paths.
 absl::StatusOr<std::string> ReadProcValue(const char *path) {
   ASSIGN_OR_RETURN(FileDescriptor fd,
                    BackingOpenat(DirFd::Cwd(), path, O_RDONLY));
-  absl::FixedArray<char> buf(64);
+  absl::FixedArray<char> buf(kMaxProcValue);
   ASSIGN_OR_RETURN(size_t n, BackingPread(fd, buf.data(), buf.size(), 0));
   return std::string(
       absl::StripAsciiWhitespace(std::string_view(buf.data(), n)));

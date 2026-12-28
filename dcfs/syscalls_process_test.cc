@@ -51,14 +51,16 @@ using ::testing::Field;
 constexpr int kExecFailed = 127;
 
 TEST(SyscallsProcessTest, ForkWaitpidReportsTheChildsExitStatus) {
+  // Any exit status the child would not get by chance.
+  constexpr int kChildsExit = 7;
   absl::StatusOr<pid_t> pid = syscalls::fork();
   ASSERT_THAT(pid, IsOk());
-  if (*pid == 0) syscalls::_exit(7);
+  if (*pid == 0) syscalls::_exit(kChildsExit);
   int status = 0;
   ASSERT_THAT(syscalls::waitpid(*pid, &status, 0),
               ::absl_testing::IsOkAndHolds(*pid));
   EXPECT_TRUE(WIFEXITED(status));
-  EXPECT_EQ(WEXITSTATUS(status), 7);
+  EXPECT_EQ(WEXITSTATUS(status), kChildsExit);
 }
 
 // With no set_tid, clone3 is fork: a child that exits and is reaped.
@@ -139,7 +141,7 @@ TEST(SyscallsProcessTest, ExecvRunsTheProgramWithTheGivenArguments) {
   const std::vector<std::string> argv = {"sh", "-c", "exit 5"};
   if (*pid == 0) {
     LogIfFailed(syscalls::execv("/bin/sh", argv), "the program is not run");
-    syscalls::_exit(127);
+    syscalls::_exit(kExecFailed);
   }
   int status = 0;
   ASSERT_THAT(syscalls::waitpid(*pid, &status, 0), IsOk());

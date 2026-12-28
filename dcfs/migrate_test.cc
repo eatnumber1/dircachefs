@@ -5,6 +5,7 @@
 
 #include <cerrno>
 #include <cstdint>
+#include <limits>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -58,7 +59,8 @@ SourceIdentity TestSource(uint8_t fill) {
 }
 
 RootIdentity TestRoot() {
-  return RootIdentity{.source = TestSource(0xAB),
+  constexpr uint8_t kAnyByte = 0xAB;
+  return RootIdentity{.source = TestSource(kAnyByte),
                       .backing_ino = 2,
                       .backing_gen = 0,
                       .btime = std::nullopt};
@@ -203,8 +205,12 @@ TEST_F(MigrateTest, SubvolumeRowsGoWithTheirRefusals) {
                                       "0, 0, 0, 0, 0, 0, 0, 0)")),
                 IsOk());
   };
-  add("61", -9223372036854775807 - 1);
-  add("62", -9223372036854775807);
+  // Subvolumes' ids count up from the lowest.
+  constexpr int64_t kFirst = std::numeric_limits<int64_t>::min();
+  constexpr int64_t kThird = kFirst + 2;
+  constexpr int64_t kFourth = kThird + 1;
+  add("61", kFirst);
+  add("62", kFirst + 1);
   ASSERT_THAT(CountRows(db_, "subvolumes"), IsOkAndHolds(2));
   ASSERT_THAT(db_.Exec("UPDATE dentries SET state = 'unknown' "
                        "WHERE name = x'61'"),
@@ -217,14 +223,14 @@ TEST_F(MigrateTest, SubvolumeRowsGoWithTheirRefusals) {
   ASSERT_THAT(db_.Exec("DELETE FROM dentries WHERE name = x'62'"), IsOk());
   EXPECT_THAT(CountRows(db_, "subvolumes"), IsOkAndHolds(0));
   // ... and a forgotten one deleted (a relisting that does not find it).
-  add("65", -9223372036854775807 + 3);
+  add("65", kFourth);
   ASSERT_THAT(db_.Exec("UPDATE dentries SET state = 'unknown' "
                        "WHERE name = x'65'"),
               IsOk());
   ASSERT_THAT(db_.Exec("DELETE FROM dentries WHERE name = x'65'"), IsOk());
   EXPECT_THAT(CountRows(db_, "subvolumes"), IsOkAndHolds(0));
   // A refused dentry staying refused keeps its row.
-  add("63", -9223372036854775807 + 1);
+  add("63", kThird);
   ASSERT_THAT(db_.Exec("UPDATE dentries SET state = 'refused' "
                        "WHERE name = x'63'"),
               IsOk());
