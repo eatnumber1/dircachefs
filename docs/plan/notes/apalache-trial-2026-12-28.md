@@ -4,8 +4,7 @@ Written by: Claude Opus 5.6 (claude-opus-5-6), 2026-12-28, for step 12.29
 part 1. Everything below was run, unless it says otherwise, with Apalache
 0.63.0 (the release's `apalache.tgz`, whose SHA-256 matches the release's own
 list) and the pinned TLC 1.7.4, on a cloud VM with 4 cores and 15 GB. The
-models are those of main at 80e9c866b; the copies with annotations are not in
-the repository.
+models are those of main at 80e9c866b, with annotations added in a copy.
 
 ## Answers
 
@@ -28,10 +27,10 @@ model tried. It gives 12.26 nothing.
 - Do not use Apalache for bounded checks, nor on `dcfs.tla` or `ident.tla`.
 - Do use it for a small model whose bounds are numbers (clocks, counts,
   versions), where an inductive invariant removes the bounds.
-- Whether the two proofs become tests is russ's to decide: row F4010 left
-  Apalache out of the gate. As tests they need a pinned download of 192 MB and
-  type annotations in the two models themselves (comments, which TLC ignores).
-  They would take seconds.
+- The two proofs are tests since 2026-12-28 (russ chose it on a decision card):
+  `formal/README.md`, "The proofs by induction". They cost a pinned download
+  of 192 MB, type annotations in the two models (comments, which TLC ignores)
+  and about 5 s each.
 
 ## (a) The types
 
@@ -59,7 +58,7 @@ Two checks of length 0 and 1 then cover behaviours of every length. The
 invariants that the models have are not inductive alone; each proof adds the
 facts that make them so.
 
-**`full_cache`** ([FullCacheInd.tla](apalache-trial-2026-12-28/FullCacheInd.tla)).
+**`full_cache`** (`formal/FullCacheInd.tla`).
 `RowTrue`, `NoNeedlessForget` and `UnrecordedHasNoMark` hold with `MaxReads`,
 `MaxDowns` and `MaxFills` any natural numbers, and with either `InitVersion`.
 TLC checks 3 million states of one choice of them. It took about ten rounds to
@@ -72,7 +71,7 @@ not empty:
   `MC_full_cache_upgrade`.
 
 **`writeback_clock`**
-([WritebackClockInd.tla](apalache-trial-2026-12-28/WritebackClockInd.tla)).
+(`formal/WritebackClockInd.tla`).
 `NeverWakes` and `NotSooner` hold for any expiry, flusher period, commit
 interval, write time, spin-down and wait, if:
 
@@ -105,29 +104,6 @@ before the first commit at an interval of 120 s, and none at 60 s or 75 s (wait
 45 s, two changes). So with `commit=300` or `commit=600`, changes that are
 minutes apart can cost a spin-up each. I did not measure it on a disk, and
 changed no code: row F3260 has it.
-
-### To run a proof again
-
-Put the model and its proof module in one directory, and give the model its
-types. Each `CONSTANT` and `VARIABLE` takes `\* @type: T;` on the line above
-it, and so does each operator with an argument that is a record. The types are
-those of `TypeOK`; the two records that need a name are:
-
-```tla
-\* @typeAlias: dbs = {valid: Bool, at: Int, hold: Bool, dirty: Bool,
-\*                    owed: Bool, version: Int};
-\* @typeAlias: c = {age: Int, st: Str, for: Int};
-```
-
-Then:
-
-```sh
-apalache-mc check --cinit=CInit --init=Init --inv=Ind --length=0 M.tla
-apalache-mc check --cinit=CInit --init=IndInit --inv=Ind --length=1 M.tla
-```
-
-`--cinit=CNoCommit`, `CNoShort` and `CNoLong` leave out one condition of the
-timer's proof each, and must fail.
 
 ## (c) The speed
 

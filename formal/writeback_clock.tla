@@ -36,12 +36,26 @@
 (***************************************************************************)
 EXTENDS Integers, FiniteSets
 
+\* Apalache reads the types ("@type"), TLC does not (README.md, "The proofs by
+\* induction").
 CONSTANTS
+    \* @type: Set(Int);
     Expiries,     \* the values Expiry may take, in ticks
-    Period, CommitEvery, WriteTime, SpinDown,
+    \* @type: Int;
+    Period,
+    \* @type: Int;
+    CommitEvery,
+    \* @type: Int;
+    WriteTime,
+    \* @type: Int;
+    SpinDown,
+    \* @type: Bool;
     SendsAlways,  \* a point sends I/O though nothing is left to write
+    \* @type: Int;
     Margin,       \* what the wait adds to the kernel's sum
+    \* @type: Int;
     MostWait,     \* the wait's cap (0: none)
+    \* @type: Int;
     Changes       \* changes in a behaviour, each at any tick
 
 ASSUME /\ Expiries \subseteq Nat \ {0} /\ Expiries # {}
@@ -50,20 +64,30 @@ ASSUME /\ Expiries \subseteq Nat \ {0} /\ Expiries # {}
        /\ SendsAlways \in BOOLEAN
 
 VARIABLES
+    \* @type: Int;
     expiry,       \* the setting, which an administrator may change
+    \* @type: Set($c);
     ch,           \* the changes with a row: age, how far the kernel has got,
                   \* how long its write has run
+    \* @type: Int;
     left,         \* changes still to come
+    \* @type: Int;
     flusher,      \* ticks to its next wakeup
+    \* @type: Int;
     commit,       \* ticks to the next commit
+    \* @type: Set(Str);
     ran,          \* which of the two has run in this tick
+    \* @type: Int;
     quiet,        \* ticks since the disk's last I/O (SpinDown: asleep)
+    \* @type: Bool;
     woke,         \* a point's I/O found the disk asleep (history)
+    \* @type: Bool;
     early         \* a point covered a change before the kernel's own write
                   \* of it was due (history)
 
 vars == <<expiry, ch, left, flusher, commit, ran, quiet, woke, early>>
 
+\* @typeAlias: c = {age: Int, st: Str, for: Int};
 Max(S) == CHOOSE x \in S : \A y \in S : y <= x
 MaxExpiry == Max(Expiries)
 \* The wait: the kernel's expiry, a flusher's period and a commit's, and a
@@ -83,6 +107,7 @@ TypeOK ==
     /\ woke \in BOOLEAN /\ early \in BOOLEAN
 
 DoesIO == quiet' = 0
+\* @type: Bool;
 Kernel == UNCHANGED <<expiry, left, flusher, commit, woke, early>>
 
 \* (`ch` is a set: two changes of the same age and state are one.)
@@ -92,6 +117,7 @@ Change ==
          ch' = ch \cup {[age |-> 0, st |-> s, for |-> 0]}
     /\ UNCHANGED <<expiry, flusher, commit, ran, quiet, woke, early>>
 
+\* @type: ($c) => $c;
 Starts(c) == [c EXCEPT !.st = "writing"]
 Flusher ==
     /\ flusher = 0 /\ "flusher" \notin ran /\ ran' = ran \cup {"flusher"}
@@ -107,6 +133,7 @@ WriteEnds ==
          c.st = "writing"
          /\ ch' = (ch \ {c}) \cup {[c EXCEPT !.st = "trans", !.for = 0]}
     /\ DoesIO /\ Kernel /\ UNCHANGED ran
+\* @type: ($c) => $c;
 Committed(c) == IF c.st = "trans" THEN [c EXCEPT !.st = "durable"] ELSE c
 Commit ==
     /\ commit = 0 /\ "commit" \notin ran /\ ran' = ran \cup {"commit"}
@@ -124,6 +151,7 @@ Due == \E c \in ch : c.age >= Wait(expiry)
 \* is Expiry old, up to a period later. known_bugs/writeback_clock_young
 \* takes the expiry alone.
 OldEnough == expiry + Period
+\* @type: ($c) => Bool;
 Covers(c) == c.age >= OldEnough \/ c.age >= Wait(expiry)
 Point ==
     /\ Due
@@ -138,6 +166,7 @@ Point ==
 \* A tick ends once the kernel's timers of it have run, the point due in it
 \* has, and no write has lasted longer than WriteTime.
 Next1(n, every) == IF n = 0 THEN every - 1 ELSE n - 1
+\* @type: ($c) => $c;
 Older(c) == [c EXCEPT !.age = IF @ < Oldest THEN @ + 1 ELSE @,
                       !.for = IF c.st = "writing" THEN @ + 1 ELSE @]
 Tick ==

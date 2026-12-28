@@ -432,7 +432,8 @@ pinned JDK (`third_party/tlaplus/`); each Bazel test judges one TLC run, both
 made by the `tlc_test` macro (`third_party/tlaplus/tlc.bzl`), host-only, so it
 is excluded from sanitizer and coverage builds. The run is a build action, so a
 model runs again only when it, TLC or the JDK changes, and not when the judge
-or a library of ours does.
+or a library of ours does. Two small models are also proved at every bound, by
+Apalache (`formal/README.md`, "The proofs by induction").
 
 ### What exists
 

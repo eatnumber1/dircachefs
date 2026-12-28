@@ -130,6 +130,7 @@ tools/bazel test //formal:known_bug_crash_f1_phase1_not_durable_test
 tools/bazel test //formal:reval_test             # the revalidation model (~20 s)
 tools/bazel test //formal:lifetime_test          # the lifetime model (~40 s)
 tools/bazel test //formal:ident_test             # the identity model (~15 s)
+tools/bazel test //formal:full_cache_induction_step_test  # a proof (~5 s)
 tools/bazel test //formal/spec_check/...         # the mechanical checks (~2 min)
 ```
 
@@ -5124,7 +5125,10 @@ change before its expiry and one flusher period.
 every 5 s), whatever the point sends, if the commit interval is shorter
 than the wait. With a longer one (`commit=60`) a change of metadata alone
 may still be in memory when the point comes, and the point wakes the disk
-for it (`docs/plan/notes/apalache-trial-2026-12-28.md`). Within that:
+for it (row F3260). The same three conditions are enough at any setting of
+the clocks: the wait is longer than the commit interval, at least the
+expiry and a flusher's period, and shorter than the spin-down ("The proofs
+by induction"). With the defaults,
 `shortest` and `longest` hold, one tick less finds the kernel's write
 still to come (`limitations/writeback_clock_too_short`), and 60 s finds
 the disk asleep after a high-water write and its commit right after the
@@ -6772,6 +6776,49 @@ always write one.
 
 Not covered either: a power loss that takes the last commits, and with them the
 numbers given in them, which an NFS client's reader may have got.
+
+## The proofs by induction
+
+TLC checks a model at the bounds its configuration names. Two small models are
+also proved at every value of their constants, by Apalache, which gives the
+steps to a solver (Z3) as a formula and visits no state (russ, 2026-12-28,
+chose "Make them tests" on the decision card that asked "Keep the two Apalache
+proofs as tests that every change must pass?";
+`docs/plan/notes/apalache-trial-2026-12-28.md`).
+
+| Module | Proves | For |
+|---|---|---|
+| `FullCacheInd.tla` | `RowTrue`, `NoNeedlessForget`, `UnrecordedHasNoMark` of `full_cache.tla` | any number of reads, crashes and fills, and both start versions |
+| `WritebackClockInd.tla` | `NeverWakes`, `NotSooner` of `writeback_clock.tla` | any setting of the clocks with the wait at least the expiry and a flusher's period, longer than the commit interval and shorter than the spin-down; one expiry, which does not change; at most four changes with a row at once |
+
+`Ind` is the invariant with the facts that make it inductive. Each proof is
+two tests: `induction_start` (`Init` has `Ind`) and `induction_step` (from any
+state with `Ind`, reachable or not, each step leads to one with `Ind`).
+`induction_step_fails` shows that the step can fail: with a known bug
+(`CBug`), and without the condition on the commit interval (`CNoCommit`).
+
+When a change of the model breaks the step, either the model has a new bug,
+which TLC then finds too if its bounds reach it, or `Ind` needs another fact.
+Apalache's counterexample says which: a state with `Ind` and a step out of it.
+If that state cannot be reached, add to `Ind` what rules it out. To see one:
+
+```sh
+tools/bazel build //formal:full_cache_induction_step_test
+OB="$(tools/bazel info output_base)/external"
+JAVA="$OB/rules_java++toolchains+remotejdk21_linux/bin/java"
+JAR="$OB/+http_archive+apalache/lib/apalache.jar"
+mkdir -p /tmp/apalache && cp formal/*.tla /tmp/apalache && cd /tmp/apalache
+"$JAVA" -jar "$JAR" check --cinit=CInit --init=IndInit --inv=Ind --length=1 \
+  FullCacheInd.tla    # it names the file violation1.tla
+```
+
+The two models carry Apalache's types in comments. A new constant, variable or
+operator with a record for an argument needs its own (`\* @type: Int;`).
+
+`Ind` has to imply all that `IndInit` assumes. The step starts only from states
+that `IndInit` allows, so what `Ind` leaves out of it could hide a state that
+the model reaches: a new value of `pc` that is missing from `Pcs` would never be
+started from. The clock's limit of four changes with a row is the one exception.
 
 ## The full cache model
 
