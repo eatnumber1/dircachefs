@@ -26,6 +26,10 @@
 namespace dcfs {
 namespace {
 
+// A size filter chooses what runs, not what is built, and a model is checked by
+// a build action (third_party/tlaplus/tlc.bzl): without this each mutant of a
+// model checks the large ones too.
+constexpr std::string_view kSelectedAlone = "--build_tests_only";
 constexpr std::string_view kFast = "--config=fast";
 constexpr std::string_view kSmallAndMedium = "--test_size_filters=small,medium";
 
@@ -52,11 +56,14 @@ std::vector<KillerPhase> ParsePhases(std::string_view text) {
 std::vector<KillerPhase> DefaultPhases(MutantLanguage language,
                                        bool small_only) {
   if (language == MutantLanguage::kCpp) {
-    return {{std::string(kFast), "//dcfs/..."}, {std::string(kTraceTest)}};
+    return {{std::string(kSelectedAlone), std::string(kFast), "//dcfs/..."},
+            {std::string(kTraceTest)}};
   }
-  std::vector<KillerPhase> phases = {{std::string(kFast), "//formal/..."}};
+  std::vector<KillerPhase> phases = {
+      {std::string(kSelectedAlone), std::string(kFast), "//formal/..."}};
   if (!small_only) {
-    phases.push_back({std::string(kSmallAndMedium), "//formal/..."});
+    phases.push_back({std::string(kSelectedAlone), std::string(kSmallAndMedium),
+                      "//formal/..."});
   }
   return phases;
 }
