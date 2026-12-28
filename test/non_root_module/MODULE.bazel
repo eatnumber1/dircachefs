@@ -31,7 +31,7 @@ git_override(
 
 git_override(
     module_name = "fusewire",
-    commit = "0cb139a5cc1ce2abd28eda7ec38f2bea1b6b25f9",
+    commit = "3e1ac20836f95f7b190cfde51fb2314bb48a5cba",
     remote = "https://github.com/eatnumber1/fusewire.git",
 )
 

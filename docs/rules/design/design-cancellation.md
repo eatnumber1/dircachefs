@@ -29,7 +29,8 @@ btrfs look for a deadly one at most; Linux 6.12, 6.18 and 7.3;
 `kernel_facts_blocked_disk_test.cc`). russ, 2026-12-27: "Under "behave like the
 backing", if the backing guarantees one page of results, then we should do the
 same". It guarantees one name. So no request replies `EINTR`: a signal is not
-always a wish to stop (a timer, a resized window, Ctrl+Z and `fg`).
+always a wish to stop (a timer, a resized window, Ctrl+Z and `fg`). The one
+exception is an open on NFS whose program the signal ends (row F3219, below).
 
 The kernel sends `FUSE_INTERRUPT` for a request whose caller got a signal, but
 keeps waiting for the request's reply, even for a SIGKILLed caller
@@ -40,13 +41,18 @@ its reply ends the wait).
 dcfs serves one request at a time, so an interrupt cannot stop a backing
 syscall already issued; dcfs looks for one at interruption points
 (`CheckInterrupted`, `dcfs/interruption_point.h`), each just before a backing
-syscall that the request can do without. There are three:
+syscall that the request can do without. There are four:
 
 - in `PopulateDirectory` (a lookup's, a mutation's or a readdir's), between
   two getdents64 calls (64 KiB of entries each), once it has read a name;
 - there too, before every 16 probes (the slow case: one request of 14-20 s
   for 20,000 entries at 10 ms per I/O, `cancel_inventory_test`);
-- in a listing that has an entry to reply, before the next one's backing reads.
+- in a listing that has an entry to reply, before the next one's backing reads;
+- in an open on NFS that asks for the names that the cache lost
+  (`AskForLostNames`), before each name. This open must find the name, so all of
+  its points, those of a population too, act on a deadly signal only (row
+  F3219): `Interrupts::Killed` reads the caller's `/proc/<tid>/status`. The open
+  then fails with `EINTR`. Any other signal ends none of it.
 
 What a request itself asks for has none: the probe of its one name, the refresh
 of its attributes, an open, an fsync, a mutation's syscall and what follows it.

@@ -891,11 +891,17 @@ A change whose outcome dcfs could not record leaves the file without a name in
 the cache, and the name as unknown. dcfs asks for the unknown names then, one
 after the other, until one leads to the file (`AskForLostNames`), and records
 what each is, so none is asked for twice. After a crash every name of a changed
-directory is unknown: the first one asked for lists it, and if that fails, or a
-signal ends it early (row F3219), the open goes on to the next directory.
-Nothing below a name of `mountpoints=` is recorded, so nothing there is asked
-for. A run that is killed after such an open has thus left the file on a name,
-and a removal by the next run leaves its program the file.
+directory is unknown: the first one asked for lists it, and if that fails, the
+open goes on to the next directory. A signal that the program outlives ends none
+of this, though it ends any other listing early: such signals come at any time,
+and a file that is opened without its name is lost to the program if it is
+removed. After one that ends the program (`Interrupts::Killed`) the open fails
+with `EINTR`, before the next name, or in a listing after at most 16 probes:
+that is safe if the program lives on after all, as when a tracer that dcfs
+cannot see drops the signal. Nothing below a name of `mountpoints=` is recorded,
+so nothing there is asked for. A run that is killed after such an open has thus
+left the file on a name, and a removal by the next run leaves its program the
+file.
 
 The open is on a nameless dentry still where no name leads to it, as for an NFS
 client of dcfs that opens by handle, or after a change behind dcfs. And the

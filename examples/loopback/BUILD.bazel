@@ -60,6 +60,7 @@ cc_binary(
         "@fusewire//fusewire:fuse_request",
         "@fusewire//fusewire:fuse_wire",
         "@fusewire//fusewire:init_choice",
+        "@fusewire//fusewire:proc_dir",
         "@fusewire//fusewire:session_loop",
     ],
 )

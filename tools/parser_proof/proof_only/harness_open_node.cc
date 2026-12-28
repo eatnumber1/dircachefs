@@ -20,7 +20,7 @@
 //   where no statement of the database fails;
 // - the names on the way up are asked for after a bare ESTALE alone;
 // - where dcfs opens by the name first, the names that the cache lost are asked
-//   for before any name is;
+//   for before any name is, and no descriptor is returned if that ended early;
 // - what the row says is compared with what was read after the fill's snapshot.
 //
 // A run is for one level that is opened (LOWEST: 0 to 2, or 3 for the root),
@@ -206,6 +206,7 @@ void Prove() {
 #endif
 
   if (opened.ok()) {
+    Check(!g_identities.caller_killed, "opened-for-a-killed-caller");
     CheckOpened(*opened);
   } else {
     CheckRefused(opened.status(), named);
@@ -218,7 +219,8 @@ void Prove() {
   }
 #endif
 #ifdef VACUITY_REFUSE
-  if (!opened.ok() && OpenedRow().present && !g_identities.said_may_be_gone) {
+  if (!opened.ok() && OpenedRow().present && !g_identities.said_may_be_gone &&
+      !g_identities.caller_killed) {
     Check(false, "vacuity-refuse");
   }
 #endif
