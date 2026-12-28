@@ -29,7 +29,7 @@
 // Trace validation (formal/README.md): a test that calls StartTrace() has
 // its protocol events recorded (dcfs/testonly/trace_recorder.h) to stdout,
 // which is the guest's serial log; //dcfs:dir_cache_fs_trace_test runs
-// dir_cache_fs_test and checks every trace against the models
+// those tests and checks every trace against the models
 // (formal/Trace.tla, and RevalTrace.tla and LifetimeTrace.tla for files and
 // nodeids). The interleavings the hooks make are the reason to: they are the
 // ones the model checks and today's single thread never produces.

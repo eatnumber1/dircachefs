@@ -365,7 +365,10 @@ mechanical check.
 invocations in 288 files under `dcfs/`, `test/`, `bench/` and `tools/` on
 that day (`git grep -E '^\s*(TEST|TEST_F|TEST_P)\('`). They run in guests as
 `qemu_cc_test`, or as `wrapped_qemu_cc_test` where a link-time fake is in the
-binary (`test/qemu/wrapper_calls.bzl`). The large `dir_cache_fs_test.cc`
+binary (`test/qemu/wrapper_calls.bzl`). The tests of
+`DirCacheFS` are in a file and a target per subject
+(`dcfs/dir_cache_fs_*_test.cc`) over one fixture
+(`dcfs/testonly/dir_cache_fs_test_fixture.h`), and `dir_cache_fs_test.cc`
 is split by `--gtest_filter` into the trace, fault sweep, interrupt sweep,
 slope and crash-during-recovery targets in `dcfs/BUILD.bazel`; the same
 filters also split off `FailedRestoreTest`.

@@ -3,9 +3,9 @@
 // (SyncScheme::kEachObject): here an ext4 without a journal, whose changes no
 // later one proves (formal/limitations/writeback_no_journal.cfg), and whose
 // directories are written as a file's data is. What is done in which order is
-// dcfs/dir_cache_fs_test.cc's (SyncPointTest); this is that such a disk gets
-// it: a power cut after a sync point takes nothing that the point has cleared,
-// and a directory whose block could not be written is not forgotten.
+// dcfs/dir_cache_fs_sync_test.cc's (SyncPointTest); this is that such a disk
+// gets it: a power cut after a sync point takes nothing that the point has
+// cleared, and a directory whose block could not be written is not forgotten.
 
 #include <memory>
 #include <string>

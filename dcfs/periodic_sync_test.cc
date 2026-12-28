@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // PeriodicSync by itself, over a cache with no source: when its points begin.
-// What they sync, clear and log is dir_cache_fs_test.cc's (ClockTest,
-// SyncPointTest, SyncTimerTest).
+// What they sync, clear and log is dir_cache_fs_sync_test.cc's (SyncPointTest,
+// SyncTimerTest) and dir_cache_fs_times_test.cc's (ClockTest).
 #include "dcfs/periodic_sync.h"
 
 #include "absl/random/random.h"
