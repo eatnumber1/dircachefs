@@ -1,0 +1,7 @@
+# The direct dependents of @bedrock//bedrock:whole_file (//tools:whole_file_users_test).
+# A new line is a deliberate, reviewed edit: whole_file makes backing syscalls
+# by itself, so nothing that ships may use it.
+# shrink-only: lines
+
+# the file helpers of tests
+bedrock+//bedrock/testonly:files
