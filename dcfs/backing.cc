@@ -2106,6 +2106,11 @@ absl::StatusOr<std::string> ReadFile(const FileDescriptor &fd, size_t size,
   return std::string(buf.data(), size - rest.size());
 }
 
+absl::Status ReadAhead(const FileDescriptor &fd, size_t size, off_t offset) {
+  return BackingPosixFadvise(fd, offset, static_cast<off_t>(size),
+                             POSIX_FADV_WILLNEED);
+}
+
 namespace {
 
 // Writes `buf` at `at` and not at the end of an O_APPEND `fd`: the offset is
