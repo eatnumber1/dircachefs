@@ -4,9 +4,12 @@
 #ifndef DCFS_CLONE_SOURCE_H_
 #define DCFS_CLONE_SOURCE_H_
 
+#include <string>
+
 #include "absl/status/statusor.h"
 #include "bedrock/fd.h"
 #include "dcfs/mount_fds.h"
+#include "dcfs/mounts_below.h"
 
 namespace dcfs {
 
@@ -45,6 +48,9 @@ absl::StatusOr<SourceClones> CloneSourceToServe(const FileDescriptor &source);
 // namespace, and so in no such file.
 // Pinned: NfsFactsTest.TheSillyRenameCountInANamespaceThatHoldsTheCloneAlone
 absl::StatusOr<FileDescriptor> OpenMountStats(const FileDescriptor &source);
+// Its text now. For a daemon, which has the mount held apart, and before it
+// mounts over it: the clone that it serves has no path to be found by.
+absl::StatusOr<std::string> ReadMountStats(const HeldSourceMount &source);
 
 }  // namespace dcfs
 

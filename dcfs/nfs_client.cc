@@ -12,6 +12,7 @@
 
 #include "absl/algorithm/container.h"
 #include "absl/status/status.h"
+#include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/ascii.h"
 #include "absl/strings/numbers.h"
@@ -23,6 +24,7 @@
 #include "bedrock/fd.h"
 #include "bedrock/status.h"
 #include "dcfs/as_caller.h"
+#include "dcfs/nfs_mount_stats.h"
 
 namespace dcfs {
 
@@ -120,6 +122,39 @@ absl::Status RefuseIdsByName(const absl::StatusOr<std::string> &read) {
             "mount of that export or of a directory in it, those in containers "
             "too, and mount SOURCE again, as a mount keeps what the file said "
             "when it was made"
+         << kNoSupportYet;
+}
+
+absl::Status RefuseMountWithIdsByName(
+    const absl::StatusOr<std::string> &mountstats) {
+  RETURN_IF_ERROR(mountstats.status());
+  // NFS_CAP_UIDGID_NOMAP of the capabilities that nfs_show_stats prints
+  // ("caps=0x3ffbffff,wtmult=512,..."), the same bit in Linux v6.12, v6.18 and
+  // v7.3 (include/linux/nfs_fs_sb.h).
+  // Pinned: NfsFactsTest.AMountShowsWhetherItSendsIdsAsNumbers
+  constexpr uint32_t kIdsAsNumbers = uint32_t{1} << 15;
+  ASSIGN_OR_RETURN(std::string_view shown, NfsMountStat(*mountstats, "caps:"));
+  std::string_view number = shown.substr(0, shown.find(','));
+  uint32_t caps = 0;
+  if (!absl::ConsumePrefix(&number, "caps=") ||
+      !absl::SimpleHexAtoi(number, &caps)) {
+    return FailedPreconditionErrorBuilder()
+           << "SOURCE is on NFS, and the NFS client shows what the mount can "
+              "do as: "
+           << shown << kNoSupportYet;
+  }
+  if ((caps & kIdsAsNumbers) != 0) return absl::OkStatus();
+  return FailedPreconditionErrorBuilder()
+         << "SOURCE is on NFS, and its mount sends users' names in place of "
+            "their numbers, so a file could get another owner: it was made "
+            "while "
+         << kNumericIdsFile
+         << " said N, or its server has refused a number since (the kernel's "
+            "log then says \"does not accept raw uid/gids\"); refusing to "
+            "start: let the server take numbers (for Linux's, Y in "
+            "/sys/module/nfsd/parameters/nfs4_disable_idmapping), unmount "
+            "every mount of that export or of a directory in it, those in "
+            "containers too, and mount SOURCE again"
          << kNoSupportYet;
 }
 

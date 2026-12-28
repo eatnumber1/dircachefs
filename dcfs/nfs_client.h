@@ -42,11 +42,21 @@ absl::Status RefuseMountOptions(std::string_view options);
 // Refuses a client that maps ids by names. `read` is what
 // ReadProcFile(kNumericIdsFile) gave. A name that the server or the daemon does
 // not know becomes another user, or fails the call. A mount keeps what the file
-// said when it was made, and shares that with the export's other mounts, so one
-// made before the file said Y is not seen (row F3181).
+// said when it was made, and shares that with the export's other mounts: see
+// RefuseMountWithIdsByName. The file counts still: Linux v6.12's client reads
+// it again whenever it asks anew what the server can do
+// (fs/nfs/nfs4proc.c:nfs4_server_capabilities).
 // Read, not pinned: a chown could give a file to nobody
-// (fs/nfs/client.c:nfs_server_set_init_caps, NFS_CAP_UIDGID_NOMAP)
 absl::Status RefuseIdsByName(const absl::StatusOr<std::string> &read);
+
+// The same of SOURCE's mount itself, by what ReadMountStats gave: one that was
+// made while the file said N, or whose server has refused a number since, which
+// has the client send names from then on
+// (fs/nfs/nfs4proc.c:nfs4_handle_exception, NFS4ERR_BADOWNER). A server that
+// refuses them but has not been asked yet is not seen.
+// Pinned: NfsFactsTest.AMountShowsWhetherItSendsIdsAsNumbers
+absl::Status RefuseMountWithIdsByName(
+    const absl::StatusOr<std::string> &mountstats);
 
 // Asks the server to remove an xattr that no file has from `directory`, as
 // root: it changes nothing, and says ENODATA only once it has found that root
