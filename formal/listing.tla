@@ -51,8 +51,9 @@
 (* higher still, and the number of D's highest row is not given again.     *)
 (*                                                                         *)
 (* Left out, and in dcfs.tla: the phases of a change, the objects and the  *)
-(* attributes, a crash. A crash ends the readers with the daemon; an NFS   *)
-(* client's, which goes on over it, is not claimed for (row F3123).        *)
+(* attributes. Of a crash there is what a start forgets (Recover): it ends *)
+(* the readers of its own mount, but an NFS client's goes on over it. Not  *)
+(* that a power loss may take the last commits, and the numbers in them.   *)
 (***************************************************************************)
 EXTENDS Naturals, FiniteSets
 
@@ -60,7 +61,7 @@ CONSTANTS
     Names,       \* the names that may be in D
     MaxNum,      \* bound on a row's number
     MaxChanges,  \* bound on makes, removals and renames
-    MaxForgets,  \* bound on ForgetAbsent and Lose
+    MaxForgets,  \* bound on ForgetAbsent, Recover and Lose
     MaxGiven,    \* most names one reply gives
     ReadsFail,   \* whether the backing filesystem's reads may fail
     Bugs         \* the rules left out (known_bugs/listing_*), of:
@@ -68,6 +69,7 @@ CONSTANTS
                  \*  "ends_early": it says "end" though names are unrecorded
                  \*  "forget_deletes": ForgetAbsent deletes rows (the code
                  \*    before)
+                 \*  "recover_deletes": so does Recover (the code before)
                  \*  "prunes_unlisted": the completion prunes the row of
                  \*    every name it did not read, one made since too
                  \*  "loses_place": an interrupted reading of the names begins
@@ -370,6 +372,21 @@ ForgetAbsent ==
     /\ NoFill
     /\ UNCHANGED <<there, readv, changes>>
 
+\* A start after a crash that left D changed (cache::RecoverDirty): nothing
+\* that was recorded of it is believed. (A change that the crash cut off is
+\* Changed, with its names unknown.) What dcfs kept with an open directory, a
+\* reading for the reader alone, is gone.
+Recover ==
+    /\ forgets < MaxForgets /\ forgets' = forgets + 1
+    /\ IF "recover_deletes" \in Bugs THEN Rows(Without(Now, Names))
+       ELSE /\ st' = [n \in Names |-> IF st[n] = "none" THEN "none"
+                                      ELSE "unknown"]
+            /\ lost' = {} /\ UNCHANGED num
+    /\ complete' = FALSE
+    /\ NoFill
+    /\ alone' = "no" /\ seen' = {}
+    /\ UNCHANGED <<there, reader, off, given, always, ever, changes>>
+
 \* The power fails before the disk has n, and the start after it cannot read D,
 \* so n's row stays. (It ends the readers: there is none yet.) Bounded with
 \* ForgetAbsent, for fewer states.
@@ -443,7 +460,7 @@ Next ==
     \/ FillFails \/ ReadFails
     \/ \E n \in Names : Make(n) \/ Remove(n)
     \/ \E n, m \in Names : Rename(n, m)
-    \/ ForgetAbsent
+    \/ ForgetAbsent \/ Recover
     \/ \E n \in Names : Lose(n) \/ LossFound(n)
     \/ ReadStart \/ ReadSome \/ ReadEnd
 

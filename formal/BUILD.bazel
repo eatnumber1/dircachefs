@@ -73,12 +73,12 @@ MODEL = [
 # changes). The tests run at their class's workers (small: 4; rename2_small:
 # 1; the rest 2), the twins at 1 (rename2_small: 3). To update one, run both
 # and paste the count only if they agree; if not, that is the finding.
-PHASE1_DISTINCT_STATES = 1213185
-LONG_NAMES_DISTINCT_STATES = 151839
-INTERRUPT_DISTINCT_STATES = 1553627
-SMALL_DISTINCT_STATES = 582077
-NOLOCK_SMALL_DISTINCT_STATES = 113679
-RENAME2_SMALL_DISTINCT_STATES = 23741
+PHASE1_DISTINCT_STATES = 1304559
+LONG_NAMES_DISTINCT_STATES = 226516
+INTERRUPT_DISTINCT_STATES = 2377661
+SMALL_DISTINCT_STATES = 810837
+NOLOCK_SMALL_DISTINCT_STATES = 149945
+RENAME2_SMALL_DISTINCT_STATES = 24176
 
 # The real model. MC_small: every request kind and invariant, today's
 # kernel locking. MC_liveness: RecoveryTerminates. Timeout of small_test:
@@ -3544,7 +3544,7 @@ tlc_test(
     name = "listing_reads_fail_test",
     resources = "default",
     size = "medium",
-    timeout = "long",
+    timeout = "eternal",  # 513 s on BuildBuddy, where listing_test takes 106 s
     config = "MC_listing_reads_fail.cfg",
     spec = "listing.tla",
 )
@@ -3595,6 +3595,7 @@ LISTING_VIOLATIONS = {
     "known_bugs/listing_probes_on": "Temporal properties were violated.",
     "known_bugs/listing_prunes_unlisted": "Invariant RowsTrue is violated",
     "known_bugs/listing_reads_none": "Temporal properties were violated.",
+    "known_bugs/listing_recover_deletes": "Invariant GivenOnce is violated",
     "known_bugs/listing_renumbers": "Invariant GivenOnce is violated",
     "MC_listing_reach_fill_ended": "Invariant NoFillEndedReached is violated",
     "MC_listing_reach_renamed_twice": "Invariant NoRenamedTwiceReached is violated",
@@ -4579,7 +4580,7 @@ tla_trace_log_test(
 # run view_w1 and view_w4 by name and paste the count only if the two
 # agree; if they differ, that is the finding (the view merges states that
 # are not equivalent), not a number to paste.
-VIEW_DISTINCT_STATES = 1354595
+VIEW_DISTINCT_STATES = 1404893
 
 # Step 23.8b (formal/README.md, on `view_bisect/`): MC_atime.cfg with
 # MC.tla's View at 1 and 4 TLC workers; with only D's epoch folded (the
@@ -4621,11 +4622,11 @@ VIEW_DISTINCT_STATES = 1354595
 # Manual, as above; the unfolded mapping run takes 11 s.
 VIEW_FOLDED_DISTINCT_STATES = {
     "mapping": 298786,
-    "dirs": 55329,
-    "born": 15309,
+    "dirs": 57335,
+    "born": 16639,
     "cap": 47050,
-    "stop": 66378,
-    "slots": 30353,
+    "stop": 68069,
+    "slots": 30852,
 }
 
 [

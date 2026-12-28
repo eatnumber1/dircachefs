@@ -183,6 +183,7 @@ listing_passes_unknown | //dcfs:dir_cache_fs_test ListingPartsTest.AnInterrupted
 listing_probes_on | //dcfs:dir_cache_fs_test ListingPartsTest.AnOpenDirectoryMeetsOneFailure
 listing_prunes_unlisted | //dcfs:dir_cache_fs_test InterruptedReadingTest.AChangeOfNamesLeavesIt
 listing_reads_none | //dcfs:dir_cache_fs_test InterruptedReadingTest.AListingInterruptedAtEachRequestComesToItsEnd
+listing_recover_deletes | //dcfs:metadata_cache_test MetadataCacheTest.AReaderGetsEachNameOnceOverARecovery
 listing_renumbers | //dcfs:metadata_cache_test MetadataCacheTest.ListDirCursorSurvivesRenameOverAndFailedRemove
 full_cache_dead_reader_ignored | planned: F3122
 full_cache_mark_early | planned: F3122

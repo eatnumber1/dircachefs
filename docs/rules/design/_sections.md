@@ -1054,7 +1054,7 @@ an automount point (below).
   phase 1, or `ForgetNegativeDentries` before an out-of-band relisting)
   makes the dentry unknown and keeps the row; triggers delete the row when
   the dentry is recorded present or absent (relisted as something else,
-  or gone) or deleted (a relisting that does not find it, recovery), and
+  or gone) or deleted (a relisting that does not find it), and
   the foreign key with its parent, so a row exists while its dentry is
   `refused`, or `unknown` since it was. An unknown dentry is served as
   unknown (a lookup probes it again); its stub only answers requests on
