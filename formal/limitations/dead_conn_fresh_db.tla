@@ -2,8 +2,9 @@
 ------------------------- MODULE dead_conn_fresh_db -------------------------
 (***************************************************************************)
 (* What the start does not deliver yet (row F1607): a start with a fresh   *)
-(* or poisoned cache database (no held_inodes row, no dirty row: nothing   *)
-(* says what was open) while a dead connection of the cache lives. The     *)
+(* cache database (no held_inodes row, no dirty row: nothing says what     *)
+(* was open) while a dead connection of the cache lives. Where the cache's *)
+(* disk had failed, the start refuses (dcfs/cache_failure.h). The          *)
 (* code's rule is to serve every inode uncached until the connection       *)
 (* goes; the model does not have it. Put in by Recover <- RecoverFresh:    *)
 (* the start begins from an empty database. Expected: DeadConnUnknown is   *)

@@ -42,6 +42,8 @@
 #include "bedrock/fusectl.h"
 #include "bedrock/status.h"
 #include "bedrock/subprocess.h"
+#include "bedrock/syscalls.h"
+#include "dcfs/cache_failure.h"
 #include "dcfs/cache_mark.h"
 #include "dcfs/fsck_source.h"
 #include "dcfs/held_mounts.h"
@@ -598,6 +600,21 @@ absl::StatusOr<FsckArgs> ParseFsckArgs(std::span<const std::string> args) {
 
 namespace {
 
+// Whether the disk of the open cache database `cache` failed since the last
+// boot, as the run that it ended recorded.
+absl::StatusOr<bool> DiskFailedThisBoot(const FileDescriptor &cache) {
+  absl::StatusOr<FileDescriptor> lock_dir =
+      BackingOpenat(DirFd::kCwd, kDaemonLockDir, O_PATH | O_DIRECTORY);
+  // No dcfs has run on this boot.
+  if (StatusToErrno(lock_dir.status()) == ENOENT) return false;
+  RETURN_IF_ERROR(lock_dir.status());
+  ASSIGN_OR_RETURN(std::string canonical,
+                   syscalls::readlink(ProcFdPath(cache)));
+  ASSIGN_OR_RETURN(std::optional<CacheFailure> failure,
+                   CacheFailureRecord(*std::move(lock_dir), canonical).Read());
+  return failure.has_value();
+}
+
 // CheckCacheDatabase; `lock` gets the lock of a cache that is there and clean,
 // so that no dcfs starts over it meanwhile.
 CacheReport CheckAndHold(const std::string &path, FsckMode mode,
@@ -630,6 +647,35 @@ CacheReport CheckAndHold(const std::string &path, FsckMode mode,
                            "filesystem before checking it")
             : absl::StrCat("cannot lock the cache database ", shown, ": ",
                            instance_lock.status()));
+    return report;
+  }
+
+  // As a first start that is refused leaves it (RefuseFailedCache). SQLite
+  // makes a new database of it, also with a -wal beside it.
+  absl::StatusOr<struct stat> st = BackingFstat((*instance_lock)->file());
+  if (st.ok() && st->st_size == 0) {
+    report.lines.push_back(absl::StrCat("the cache database ", shown,
+                                        " is empty: the next mount starts "
+                                        "cold"));
+    return report;
+  }
+
+  // Not even a repair deletes it: a check may run by itself before a mount, and
+  // what becomes of the cache is for the administrator to say.
+  absl::StatusOr<bool> disk_failed =
+      DiskFailedThisBoot((*instance_lock)->file());
+  if (!disk_failed.ok()) {
+    report.status = kFsckOperational;
+    report.lines.push_back(
+        absl::StrCat("cannot tell whether the disk of the cache database ",
+                     shown, " failed: ", disk_failed.status()));
+    return report;
+  }
+  if (*disk_failed) {
+    report.status = kFsckUncorrected;
+    report.lines.push_back(
+        absl::StrCat("the cache database ", shown,
+                     " is left as it is: ", FailedCacheAdvice(shown)));
     return report;
   }
 

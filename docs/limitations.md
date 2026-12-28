@@ -254,14 +254,15 @@ not do. The [manual](manual.md) says how to run it.
   dcfs refuses to start over SOURCE then, and a running dcfs keeps
   every change dirty (its sync points fail); remount it read-write, or
   mount SOURCE read-only too.
-- **After a poisoned cache, a file left open on the dead mount is cached
-  again at once.** When dcfs discards its cache after a failed fsync of
-  the WAL (see "What the log messages mean"), the record of its own
-  mount's FUSE connection, and of the earlier ones it was still watching,
-  goes aside with the database, so the next start does not know the
-  files open through them: their writes (size, times,
-  `security.capability`) can leave the new cache stale.
-  Restart the programs that held files open through the dead mount.
+- **A dcfs that is killed right after its cache's disk failed says nothing of
+  it.** When a write of the cache fails, dcfs records that in `/run/dcfs` and
+  stops, and no mount takes the cache before a reboot (see "When the cache's
+  disk fails" in the manual). If it is killed before the record is made, or
+  `/run` cannot be written, the next mount takes the cache as after any crash.
+  A power loss may then take away what that mount recorded, and leave the cache
+  stale. The kernel log has the disk's error: reboot before you mount again.
+  The record names the cache by its path, so a cache that is moved to another
+  path before the reboot is not refused either.
 
 ## Serving requests
 

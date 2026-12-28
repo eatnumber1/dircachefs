@@ -58,9 +58,12 @@
 (* first failure poisons the run (`poisoned`, sqlite3::Connection's        *)
 (* wal_->failure). A poisoned run serves no other request, makes no kSync  *)
 (* commit and replies OK to no FSYNC: the request it failed in replies EIO *)
-(* and ends the run, whose cache is renamed aside (DiscardAndRestart), and *)
-(* the next start makes a fresh one. A durable point may fail only that    *)
-(* way, so every property holds with no exception for failures.            *)
+(* and ends the run. The cache is left as it is, for the administrator     *)
+(* (russ, 2026-12-28): no start takes it before a reboot, after which it   *)
+(* is one that a power loss left (PowerLossAndRestart), and a start before *)
+(* that is over a fresh one, once the administrator has deleted it         *)
+(* (DeleteAndRestart). A durable point may fail only that way, so every    *)
+(* property holds with no exception for failures.                          *)
 (*                                                                         *)
 (* The two settings are the kernel's, and they may change at any moment    *)
 (* (an administrator's sysctl write: Change). dcfs reads them at its       *)
@@ -136,6 +139,9 @@ CONSTANTS
     \* failure, but the run goes on serving requests, whose kSync commits
     \* fsync again and succeed.
     BugPoisonedRunGoesOn,
+    \* Not the code: a start on the same boot takes the cache that a poisoned
+    \* run left, as after a kill of the daemon (RestartOverFailed).
+    BugFailureNotRecorded,
     \* Not the code: the start after a poisoned run makes a fresh cache but
     \* does not sync the backing before it caches (the code before review
     \* finding 1 on step 25.28d owed the sync only over an older cache whose
@@ -158,6 +164,7 @@ ASSUME /\ MaxAge \in Nat \ {0}
        /\ BugDurablePointErrorForgotten \in BOOLEAN
        /\ BugCommitErrorForgotten \in BOOLEAN
        /\ BugPoisonedRunGoesOn \in BOOLEAN
+       /\ BugFailureNotRecorded \in BOOLEAN
        /\ BugDiscardSkipsSync \in BOOLEAN
        /\ BugFillBeforeOwedSync \in BOOLEAN
 
@@ -365,7 +372,7 @@ FsyncFails ==
 
 \* The request ends: its reply. If a sync point is due (PointDue) and none is
 \* under way, one begins. Not a poisoned run's: its request ends the run
-\* (DiscardAndRestart).
+\* (its next start: DeleteAndRestart, PowerLossAndRestart).
 Finish ==
     /\ busy /\ Serving /\ busy' = FALSE /\ ended' = TRUE
     /\ IF PointDue /\ ~due THEN PointBegins
@@ -413,22 +420,35 @@ Restarted ==
     /\ age' = 0 /\ seenPeriod' = period /\ seenExpiry' = expiry
     /\ changed' = FALSE /\ UNCHANGED <<period, expiry, early, zeroPoint>>
 
-\* Step 25.28d: a poisoned run ends with its cache renamed aside (main.cc,
-\* DiscardIfPoisoned), and the next start makes a fresh one (the first
-\* mount's path): nothing of the old cache is left to lose, and its dirty
-\* set went with it. The backing's changes not yet durable stay (a daemon's
+\* A poisoned run ends and leaves its cache (main.cc, RecordIfFailed). On the
+\* same boot the next start is over a fresh one, once the administrator has
+\* deleted it (cache_failure.h, RefuseFailedCache; the first mount's path):
+\* nothing of the old cache is left to lose, and its dirty set went with it.
+\* The backing's changes not yet durable stay (a daemon's
 \* end is no power loss), so the fresh database owes a sync before it
 \* caches anything (migrate.cc, CreateSchema; OwedSync), unless
 \* BugDiscardSkipsSync. Enabled from the failure on, though the run ends
 \* only once its request has: TLC also explores every step the request may
 \* take before.
-DiscardAndRestart ==
+DeleteAndRestart ==
     /\ poisoned /\ ~BugPoisonedRunGoesOn
     /\ since' = 0 /\ oldest' = None /\ dirty' = FALSE
     /\ busy' = FALSE /\ due' = FALSE /\ failed' = FALSE /\ poisoned' = FALSE
     /\ owed' = FALSE /\ ended' = FALSE /\ fsynced' = FALSE
     /\ owedSync' = ~BugDiscardSkipsSync /\ UNCHANGED unsynced
     /\ UNCHANGED filledUnsynced
+    /\ Restarted
+
+\* What the record of the failure keeps from happening: on the same boot a
+\* start takes the cache that a poisoned run left. The kernel shows it every
+\* commit, and its connection holds no failure, but the gap on the disk stays,
+\* and no durable point mends it.
+RestartOverFailed ==
+    /\ poisoned /\ BugFailureNotRecorded
+    /\ since' = 0 /\ poisoned' = FALSE
+    /\ busy' = FALSE /\ due' = FALSE
+    /\ owed' = FALSE /\ ended' = FALSE /\ fsynced' = FALSE
+    /\ UNCHANGED <<oldest, dirty, failed, unsynced, owedSync, filledUnsynced>>
     /\ Restarted
 
 \* The dirty set a start keeps after an orderly stop on the same boot over
@@ -505,8 +525,8 @@ SeeChange ==
 \* The commits since the last durable point are lost; the next process
 \* starts (StartRun's kSync commit; DirCacheFS's clock starts at its
 \* construction) with whatever dirty rows recovery kept, and a connection
-\* of its own, which holds no failure. A power loss of a poisoned run before
-\* its cache is renamed aside is one too: SQLite's recovery stops at the
+\* of its own, which holds no failure. A power loss or a reboot after a
+\* poisoned run is one too: SQLite's recovery stops at the
 \* gap, which the failure left after the last durable point that
 \* succeeded, so it loses only what `oldest` says may be lost. The
 \* backing's changes not yet durable are lost too.
@@ -536,7 +556,7 @@ Next ==
     \/ AutoCheckpointFails
     \/ Start \/ Fsync \/ FsyncFails \/ Finish
     \/ TimerFires \/ PointStep \/ PointEnds \/ DurablePointFails
-    \/ DiscardAndRestart \/ StopAndCarry \/ OwedSync
+    \/ DeleteAndRestart \/ RestartOverFailed \/ StopAndCarry \/ OwedSync
     \/ Tick \/ PowerLossAndRestart
     \/ Change \/ MissedChange \/ SeeChange
 

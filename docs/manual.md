@@ -289,7 +289,7 @@ pass it on (see "Limitations"). A program that wants its effect makes the
 - Any user may make it, as any user may call `sync(2)`.
 - It fails with the backing's own error, with `EROFS` if the backing went
   read-only during the run, with `EIO` if the cache's disk failed (dcfs then
-  discards its cache and stops), and with `ENOTTY` on a filesystem that is not
+  stops), and with `ENOTTY` on a filesystem that is not
   dcfs or from an older dcfs.
 - Every other request through the mount waits while it runs.
 
@@ -760,6 +760,8 @@ cannot open it (status 8): give the path of the real file with `-o`.
   check again. If the disk has a bad sector there, delete the cache by hand
   ([Wiping the cache of one instance](#wiping-the-cache-of-one-instance)); that
   loses no file of the source.
+- **A cache whose disk failed a write since the last boot is not touched**
+  (status 4): see [When the cache's disk fails](#when-the-caches-disk-fails).
 - **No error** is what an unclean stop left (the next mount recovers it), a
   cache of an older version (the next mount brings it up to date or, if it is
   from before 0.3.0, starts cold), and no cache at all. One of a newer version
@@ -900,6 +902,27 @@ a mount namespace that only a bind mount or an open file keeps, a descriptor in
 flight on a socket, or the working directory of a single thread. `fsck.dcfs`
 refuses a repair in this case too, but names no programs.
 
+### When the cache's disk fails
+
+If the disk of the cache database fails a write or an fsync, what the kernel
+shows of the cache may not be on the disk. dcfs then stops at once: the request
+gets an I/O error, dcfs exits with status 32, and its mount stays, dead, so that
+no program writes to the directory below it by mistake. dcfs leaves the cache
+database as it is.
+
+Until the next boot dcfs and `fsck.dcfs` refuse that database, also when systemd
+starts dcfs again. The record of it is a file `cache-*.failed` in `/run/dcfs`,
+which names the database. Mend or replace the disk first. Then do one of these:
+
+- **Reboot**, which keeps the cache. What the disk did not get is lost, as after
+  a power failure, and the next mount recovers the rest.
+- **Wipe the cache**, as above. The next mount starts cold. dcfs refuses it
+  while a program still uses an earlier mount, since it could write through that
+  mount what the new cache does not know: end that program, or reboot.
+
+A full disk is no failure of this kind: the request that needed the space fails,
+and dcfs goes on.
+
 ### After an out-of-band change
 
 dcfs assumes nothing else changes the backing tree. If something did (a restore,
@@ -984,7 +1007,8 @@ it noticed or survived. "The kernel log" is `dmesg`.
 | WARNING `sync point: the data of inode N could not be written; its row stays dirty until the machine starts again: ...`, or `data of inode N was not written: ...; its row: ...` | A file's data did not reach the disk, and its size there may be the old one. In the first case each program that has or opens the file hears of it at its next `fsync`; in the second a program was told already. Look at the kernel log. |
 | WARNING `the source's mount has lazytime, or its flags cannot be read: each file that changes gets an fsync of its own at a sync point` | At the start, on ext4. The disk gets more flushes. |
 | WARNING `no sync timer: ...` | The kernel gave dcfs no timer. Sync points then come only with requests, and one may wake a sleeping disk. |
-| ERROR `the cache database's storage failed (...) ... dcfs discarded the cache, renaming it to X.poisoned (and its -wal.poisoned and -shm.poisoned), and stops ...` (with `sync point: fsync of the cache's WAL failed; dcfs discards the cache and stops: ...` before it when a sync point's fsync failed) | The cache's disk failed a write or an fsync, so nothing in the cache could be trusted to survive a power loss. dcfs exits with status 32 and leaves its mount dead. Check the cache's disk, unmount the dead mount (`umount -l MOUNTPOINT` if it is busy) and mount again, which makes a fresh cache. The `*.poisoned` files are for a later look; delete them when you like. If the line says that the rename failed, wipe the cache as "Wiping the cache of one instance" says before you mount again. |
+| ERROR `the storage of the cache database X failed (...): dcfs stops, and leaves the cache as it is and its mount dead. ...` | The cache's disk failed a write or an fsync, so what the kernel shows of the cache may not be on the disk. dcfs exits with status 32. Until the next boot no mount takes that cache: see "When the cache's disk fails". |
+| ERROR `the failure could not be recorded, so the next start may not refuse the cache database X: ...` | The same, and `/run` could not be written. Do what "When the cache's disk fails" says before you mount again: dcfs may not stop you. |
 | ERROR `...: database disk image is malformed [...] [rus.har.mn/bedrock/status/errno='EIO'] ...` | The cache database cannot be read: its disk or filesystem refused a read, or the file is damaged. Every request that needs the cache gets `EIO`. Mend the disk and restart dcfs; if the database itself is damaged, wipe the cache. |
 | INFO `The daemon of an earlier mount (device M:N) is still shutting down (/run/dcfs/M_N.lock is locked); waiting for it to exit` | The new daemon waits, with no timeout, and nothing is mounted until then. Ctrl-C ends `mount`, not the daemon: `kill` it to cancel. See [Limitations](limitations.md). |
 | WARNING `clean shutdown incomplete, the next start will recover the dirty set: ...` | A file was still open for writing through the mount, or the cache database could not be written. The next start recovers by itself. |
@@ -1011,6 +1035,9 @@ exit status 32 (or 1 for a usage mistake). The common reasons:
   `SOURCE's NFS server says nothing of the N objects ...` and
   `SOURCE is on NFS, and ... directory_delegations says "Y", not N ...`: dcfs
   does not serve NFS yet ([NFS as a source](nfs-source.md)).
+- `Cache database X is not used: the disk of the cache failed a write ...`, and
+  `Cache database X is new, but ...` or `... is new, and ...`: see
+  [When the cache's disk fails](#when-the-caches-disk-fails).
 - `Cache database X is damaged, or not dcfs's: ...`: do as the message says
   ([Wiping the cache of one instance](#wiping-the-cache-of-one-instance) has the
   commands). Nothing in the database was changed.

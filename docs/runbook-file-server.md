@@ -44,7 +44,7 @@ All commands run as root (`sudo -i`).
    (limitations, "Access times of directories and symlinks are
    dcfs's own"), so read directories' times through `/mnt/btrfs.cached`,
    and expect them to fall back to btrfs's older ones if the cache is
-   wiped or poisoned.
+   wiped.
 3. You are root. dcfs refuses to run as anyone else (manual "Usage").
 4. The pool and every submount are mounted before dcfs starts: the fstab
    lines in step 3 order that.
@@ -350,15 +350,18 @@ the one serving `/mnt/btrfs.cached`) with `kill -TERM PID` and follow "A
 dead daemon" above. Keep the saved file: its stacks name what dcfs and
 the stalled process were waiting on, which no test has caught yet.
 
-### The cache was poisoned
+### The cache's disk failed
 
-If an fsync of the cache database fails (the cache disk's I/O error),
-dcfs fails the request with `EIO`, renames the cache database
-(`/var/lib/dcfs/btrfs.db`) and its `-wal` to `*.poisoned`
-beside it for later inspection, and exits with status 32, logging where
-the files went. Its mount is then dead: follow "A dead daemon" above. The
-next start makes a fresh cache, which re-reads the pool (a cold cache,
-step 5). Check the cache disk first.
+If an fsync of the cache database fails (the cache disk's I/O error), dcfs fails
+the request with `EIO`, logs it and exits with status 32. Its mount is dead, and
+the cache database (`/var/lib/dcfs/btrfs.db`) stays as it is. Until the next
+boot dcfs refuses to mount over it. Check the cache disk first, then do one of
+the two (manual "When the cache's disk fails"):
+
+- reboot, which keeps the cache;
+- unmount as in "A dead daemon" above (its first three commands), wipe the cache
+  as below, and then go on with the rest of its commands. The mount re-reads the
+  pool (a cold cache, step 5).
 
 ### A start that refuses
 
