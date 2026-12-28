@@ -259,7 +259,7 @@ HeldFill(r) ==
     \* F3014: F in the written-file set (`kh`): the last release records
     \* no attributes; F's written hold keeps its row and its attributes
     \* unknown until the kernel's last FORGET (FForget, below; in the code
-    \* the hold's row is wanted while written_ holds F: ReconcileHoldRow).
+    \* the hold's row is wanted while written_ holds F: FileHolds::Reconcile).
     \* It marks the row dirty, atime only, with F's guard advanced, as any
     \* release that is not clean does (there is no copy to be clean
     \* against): the reads it ended moved the access time, which the

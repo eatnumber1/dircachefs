@@ -14,7 +14,7 @@ dcfs/backing_test.cc 6
 dcfs/context.h 1
 dcfs/device_id_test.cc 1
 dcfs/dir_cache_fs.cc 8
-dcfs/dir_cache_fs.h 7
+dcfs/dir_cache_fs.h 6
 dcfs/dir_cache_fs_test.cc 43
 dcfs/fsck.h 1
 dcfs/fsck_test.cc 1

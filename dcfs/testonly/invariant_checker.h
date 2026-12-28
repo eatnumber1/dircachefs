@@ -90,7 +90,7 @@
 //       attributes unknown (formal/dcfs.tla, HeldUnknown: unknown on read).
 //       This and held-row except a file whose open for reading could not be
 //       recorded, while the cache's mark is durably gone
-//       (DirCacheFS::HoldForReading).
+//       (FileHolds::HoldForReading).
 //   held-row  a held_inodes row exists only for an inode this run's opens
 //       hold, or in written_, or a removed record a reinstatement gave its
 //       row back before its settle (after DESTROY, rows are the next

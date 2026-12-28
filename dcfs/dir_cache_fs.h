@@ -34,6 +34,7 @@
 #include "dcfs/context.h"
 #include "dcfs/dead_connections.h"
 #include "dcfs/file_handle.h"
+#include "dcfs/file_holds.h"
 #include "dcfs/handle_walks.h"
 #include "dcfs/interruption_point.h"
 #include "dcfs/lifetime_table.h"
@@ -322,10 +323,9 @@ class DirCacheFS : private Bookkeeping {
   // (as a recorded LINK's would: LinkRemoved); not there, it stays and
   // answers for the nodeid. Nothing to do, and no query, if none was.
   void SettleReinstated();
-  // At every request's end, after SettleReinstated: ReconcileHold of each
-  // hold whose held_inodes row could not be written (unmarked_holds_), up to
-  // the first that still cannot be and to a bound; once none is left,
-  // RemakeMark. Nothing to do, and no query, if none is.
+  // At every request's end, after SettleReinstated: writes the held_inodes
+  // rows that could not be written (FileHolds::WriteUnmarked); once none is
+  // left, RemakeMark. Nothing to do, and no query, if none is.
   void ReconcileUnmarked();
   // The syscall of `mutation` has returned `status`; `journaled` as NoteProof
   // wants it: one that succeeds did so over a working journal, if there is one.
@@ -421,13 +421,13 @@ class DirCacheFS : private Bookkeeping {
   void ForEachWritten(absl::FunctionRef<void(Ino, bool)> each) const override;
   size_t HeldFdCount() const override { return written_.held(); }
   size_t HeldFdLimit() const override { return written_.max_held(); }
-  bool IsOpenForWrite(Ino id) const override {
-    return open_for_write_.contains(id);
+  bool IsOpenForWrite(Ino id) const override { return holds_.IsWriting(id); }
+  size_t OpenForWriteEntries() const override {
+    return holds_.Writing().size();
   }
-  size_t OpenForWriteEntries() const override { return open_for_write_.size(); }
   void ForEachOpenForWrite(absl::FunctionRef<void(Ino)> each) const override;
   const void *absl_nonnull OpenForWriteSet() const override {
-    return &open_for_write_;
+    return &holds_.Writing();
   }
   bool IsRemoved(Ino id) const override { return removed_.Contains(id); }
   size_t RemovedEntries() const override { return removed_.size(); }
@@ -845,7 +845,7 @@ class DirCacheFS : private Bookkeeping {
   absl::StatusOr<EntryReply> LastKnownEntry(InodeId id, CachedAttr row) const;
 
   // Whether the kernel may write to `id` with no request: a writable open
-  // of it is outstanding (open_for_write_), or one was during this run and
+  // of it is outstanding (holds_), or one was during this run and
   // its last FORGET has not come (written_), so a MAP_SHARED mapping that
   // outlived the open may still store (formal/kcache.tla's
   // unknown_until_forget). dcfs cannot see
@@ -890,7 +890,7 @@ class DirCacheFS : private Bookkeeping {
   // through `fd` (FillReleasedAttrs; design.md, "Access times"), its xattrs
   // too if `xattrs`. `released` is what a writer's release read of the file,
   // and gets what is read here. What fails is logged, and leaves `id` in
-  // open_files_held_.
+  // holds_.
   void EndLastOpen(InodeId id, const FileDescriptor &fd, bool writes,
                    bool xattrs, struct statx &released);
   // Gives written file `id`, whose shared descriptor `fd` is about to be
@@ -1105,7 +1105,7 @@ class DirCacheFS : private Bookkeeping {
 
   // Registers a writable open of `id` (phase 1 of the write-through rule
   // for writes the kernel makes through the passthrough fd, which dcfs
-  // never sees): adds it to open_for_write_ and marks its cached attributes
+  // never sees): adds it to holds_ and marks its cached attributes
   // and the xattrs a write removes as a side effect (kXattrsRemovedByWrite)
   // unknown, before the open is replied to. Phase 3 is Release() of the
   // last writable open.
@@ -1198,7 +1198,7 @@ class DirCacheFS : private Bookkeeping {
   // The other end: the last writable open of `id` is going away (Release,
   // or an open or create that fails after BeginWriting). Tells the fill
   // guards the writes are over (EndWrites) and removes `id` from
-  // open_for_write_, with nothing in between, before anything about `id`
+  // holds_, with nothing in between, before anything about `id`
   // is recorded: a fill or sync point snapshot taken while the open was
   // outstanding then cannot record or clear anything about it.
   void EndWriting(InodeId id, bool stored);
@@ -1226,26 +1226,6 @@ class DirCacheFS : private Bookkeeping {
   // "The stop's proof"). A file with no descriptor, or whose record fails,
   // stays held.
   void EndHoldsNothingCanStoreTo();
-  // Makes `id`'s held_inodes row what its holds want (the rule is at the
-  // definition): writes it, with no copy, or deletes it, or nothing.
-  // Idempotent; called where the holds of `id` change. Keeps
-  // unmarked_holds_: in it while a hold for reading's row could not be
-  // written.
-  absl::Status ReconcileHold(InodeId id);
-  // ReconcileHold's rule, applied.
-  absl::Status ReconcileHoldRow(InodeId id);
-  // The hold of an open for reading, before its reply: a new one's row
-  // (HoldInode), or one it joins (ReconcileHold). If that cannot be written the
-  // open goes on all the same, unmarked (unmarked_holds_), once nothing on the
-  // disk says that every open has its row: the cache's mark is gone, durably
-  // (CacheMark::Remove; formal/full_cache.tla), or at once if no read moves an
-  // access time (ReadsMoveNoAtime). Fails, with what kept the row from being
-  // written, only if the mark cannot be removed.
-  absl::Status HoldForReading(InodeId id, bool joins);
-  // `id` has just left unmarked_holds_: if a mutation's row was kept for it, a
-  // sync point may clear that now, and is due for it. One that was only read
-  // has none, and wakes no disk. Returns whether it had one.
-  bool NoteNoLongerKept(InodeId id);
   // Makes the cache's mark again, if it is missing: every hold has its row,
   // durable first, and no dead mount may read what nothing recorded
   // (formal/full_cache.tla, SpellOver to MarkSynced). If it cannot be made, the
@@ -1601,7 +1581,7 @@ class DirCacheFS : private Bookkeeping {
   // opens hold (a name a hard link made behind dcfs's back; row F3013),
   // given a write descriptor if one is kept (ReopenToWrite); then its reference
   // counted: the passthrough backing id the reply carries, and whether
-  // this create put `id` in open_files_held_ (GiveBackFailedOpen's
+  // this create put `id` in holds_ (GiveBackFailedOpen's
   // `held_here`).
   struct CountedOpen {
     std::optional<int32_t> backing_id;
@@ -1635,22 +1615,7 @@ class DirCacheFS : private Bookkeeping {
   // The passthrough registrations of the backing files.
   PassthroughRegistrar registrar_;
   OpenFiles open_files_;
-  // The inodes whose BackingFile has writable_refs > 0; ctx_.open_for_write
-  // points here (see Context::open_for_write).
-  absl::flat_hash_set<int64_t> open_for_write_;
-  // The files of open_files_, but for the read-only ones Destroy drops
-  // (step 23.8); ctx_.open_files points here (see
-  // Context::open_files).
-  absl::flat_hash_set<int64_t> open_files_held_;
-  // The holds whose held_inodes row ReconcileHold wanted and could not
-  // write; ctx_.unmarked_holds points here (see Context::unmarked_holds).
-  // Each is reconciled again at every request's end (ReconcileUnmarked).
-  // A writer's whose row DESTROY could not write too (KeepHolds), which
-  // keeps the stop from being clean (FinishRun).
-  absl::flat_hash_set<int64_t> unmarked_holds_;
-  // Those of them that ReconcileUnmarked has still to look at, the next one
-  // last, so that a request's end does not sort them all.
-  std::vector<InodeId> to_reconcile_;
+  FileHolds holds_;
   bool mount_gone_ = false;  // NoteMountGone
   DeadConnections dead_connections_;
   PeriodicSync periodic_sync_;
