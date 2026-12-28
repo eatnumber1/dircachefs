@@ -86,6 +86,7 @@
 | [Program output is absl::PrintF](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/program-output.md) | `style_matcher:program_output` |
 | [References in coroutines](/docs/rules/style/references-in-coroutines.md) | `style_matcher:coroutine_reference` |
 | [Share an expensive setup](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/share-expensive-setup.md) | `groundrules:neighbour_tests` |
+| [One owner, not shared ownership](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/shared-ownership.md) | `groundrules:shared_ownership_without_reason` |
 | [A span of a pointer and a count comes from SpanOf](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/span-of-factory.md) | `groundrules:unsafe_buffer_pragma` |
 | [Status is the only error channel](/docs/rules/style/status-only-error-channel.md) | `repo_shape:errno_outside_wrappers` |
 | [Build a status with StatusBuilder](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/statusbuilder.md) | `style_matcher:status_without_builder` |
