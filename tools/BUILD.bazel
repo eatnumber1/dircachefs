@@ -4578,7 +4578,6 @@ WRAP_BINARIES = [
     "//dcfs:mount_holders_test_bin",
     "//dcfs:subprocess_test_bin",
     "//dcfs:syslog_sink_test_bin",
-    "//dcfs:umount_helper_test_bin",
     "//test/qemu:fsck_source_fault_test_bin",
     "//dcfs/testonly:sql_exhaustive_check_test",
     "//dcfs/testonly:sql_exhaustive_covered_new_test",
