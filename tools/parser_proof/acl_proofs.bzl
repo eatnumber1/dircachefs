@@ -13,10 +13,10 @@ The file is compiled without assert(), as Abseil's B-tree has some that take a
 pointer for a number, which crux cannot.
 """
 
-load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test")
 load("@bedrock//bedrock/proof:bitcode.bzl", "NOT_BUILT_NATIVELY", "bitcode", "replaced_names")
 load("@bedrock//bedrock/proof:crux.bzl", "crux_module", "crux_run")
 load("@bedrock//bedrock/proof:verdict_test.bzl", "plant_source", "verdict_test")
+load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test")
 load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
 
 _INCLUDE = "#include \"dcfs/nfs4_acl.h\"\n"

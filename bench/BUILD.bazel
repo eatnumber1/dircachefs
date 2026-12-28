@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library")
+
 load("@bedrock//tools:style_checks.bzl", "style_findings_here")
-load("//tools/dedup:functions.bzl", "defined_functions")
+load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library")
 load("//tools:tree_files.bzl", "tree_files")
+load("//tools/dedup:functions.bzl", "defined_functions")
 
 tree_files()
 
@@ -19,10 +20,6 @@ package(features = ["layering_check"])
 cc_library(
     name = "bench_lib",
     testonly = 1,
-    visibility = [
-        "//dcfs:__pkg__",
-        "//tools:__pkg__",
-    ],
     srcs = [
         "dm_delay.cc",
         "error_reporter.cc",
@@ -39,19 +36,23 @@ cc_library(
         "process.h",
         "tree.h",
     ],
+    visibility = [
+        "//dcfs:__pkg__",
+        "//tools:__pkg__",
+    ],
     deps = [
-        "@bedrock//bedrock:status",
-        "@bedrock//bedrock:syscalls",
-        "@bedrock//bedrock:backing_syscalls",
-        "@bedrock//bedrock:syscalls_process",
-        "@bedrock//bedrock/testonly:files",
-        "@bedrock//bedrock:span_of",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
         "@absl//absl/time",
+        "@bedrock//bedrock:backing_syscalls",
+        "@bedrock//bedrock:span_of",
+        "@bedrock//bedrock:status",
+        "@bedrock//bedrock:syscalls",
+        "@bedrock//bedrock:syscalls_process",
+        "@bedrock//bedrock/testonly:files",
         "@google_benchmark//:benchmark",
     ],
 )
@@ -75,19 +76,19 @@ cc_binary(
         "//tools:__pkg__",
     ],
     deps = [
+        ":bench_lib",
         "@absl//absl/base:no_destructor",
         "@absl//absl/container:btree",
-        ":bench_lib",
-        "@bedrock//bedrock:dirents",
-        "@bedrock//bedrock:span_of",
-        "@bedrock//bedrock:syscalls",
-        "@bedrock//bedrock:backing_syscalls",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
         "@absl//absl/time",
+        "@bedrock//bedrock:backing_syscalls",
+        "@bedrock//bedrock:dirents",
+        "@bedrock//bedrock:span_of",
+        "@bedrock//bedrock:syscalls",
         "@google_benchmark//:benchmark",
     ],
 )

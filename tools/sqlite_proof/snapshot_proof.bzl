@@ -9,10 +9,10 @@ the vacuity runs and one canary for each planted break.
 """
 
 load("@bazel_skylib//rules:copy_file.bzl", "copy_file")
-load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library")
 load("@bedrock//bedrock/proof:bitcode.bzl", "NOT_BUILT_NATIVELY", "bitcode")
 load("@bedrock//bedrock/proof:crux.bzl", "TARGETS", "crux_module", "crux_run")
 load("@bedrock//bedrock/proof:verdict_test.bzl", "plant_source", "verdict_test")
+load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library")
 load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
 
 # SQLite's code as it is written, not as -O2 leaves it: that joins fields into

@@ -5,11 +5,12 @@
 the names of the LEFT_OUT_FILES kinds (a manifest), nothing else.
 
 A glob stops at a package boundary, so each package declares its own BUILD
-file and its own C and C++ files (`tree_files()`, one line in its BUILD
-file), and one filegroup of //tools gathers them: //tools:all_build_files and
-//tools:all_cpp_files. A check that reads the tree reads the runfiles of
-those and not the real checkout, so Bazel can cache it and a remote
-executor can run it. TREE_PACKAGES is the list of packages; the local
+file, its own Bazel files and its own C and C++ files (`tree_files()`, one
+line in its BUILD file), and one filegroup of //tools gathers each kind:
+//tools:all_build_files, //tools:all_bazel_files and //tools:all_cpp_files. A
+check that reads the tree reads the runfiles of those and not the real
+checkout, so Bazel can cache it and a remote executor can run it.
+TREE_PACKAGES is the list of packages; the local
 //tools:tree_files_test fails when it differs from `git ls-files`, or when a
 glob holds a file git does not track.
 
@@ -34,6 +35,7 @@ TREE_PACKAGES = [
     "test/qemu",
     "third_party/abseil_tips",
     "third_party/act",
+    "third_party/buildifier",
     "third_party/buildozer",
     "third_party/cthon04",
     "third_party/debian",
@@ -212,7 +214,7 @@ def _globs(patterns):
     return ["**/" + p for p in patterns]
 
 def tree_files():
-    """Declares this package's BUILD file, its C and C++ files, and all it owns.
+    """Declares the BUILD, Bazel, C and C++ files of the package, and the rest.
 
     Only these patterns: a glob sees the file system and not git, and
     //tools:tree_files_test compares what they find with `git ls-files`.
@@ -221,6 +223,20 @@ def tree_files():
         name = "tree_build",
         srcs = ["BUILD.bazel"],
         testonly = True,  # a package of testonly rules makes them so
+        visibility = ["//tools:__subpackages__"],
+    )
+    native.filegroup(
+        name = "tree_bazel",
+        # What //tools:format gives to buildifier. In the root package too, for
+        # a pattern without ** follows no link.
+        srcs = native.glob(
+            [
+                ("" if native.package_name() == "" else "**/") + kind
+                for kind in ["*.bazel", "*.bzl", "*.BUILD", "BUILD.*"]
+            ],
+            allow_empty = True,
+        ),
+        testonly = True,
         visibility = ["//tools:__subpackages__"],
     )
     native.filegroup(
@@ -307,6 +323,7 @@ tree_manifest = rule(
 )
 
 TREE_BUILD_FILES = ["//%s:tree_build" % p for p in TREE_PACKAGES]
+TREE_BAZEL_FILES = ["//%s:tree_bazel" % p for p in TREE_PACKAGES]
 TREE_CPP_FILES = ["//%s:tree_cpp" % p for p in TREE_PACKAGES]
 TREE_ALL_FILES = ["//%s:tree_all" % p for p in TREE_PACKAGES]
 TREE_NAMES = ["//%s:tree_names" % p for p in TREE_PACKAGES]

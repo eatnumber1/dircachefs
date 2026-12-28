@@ -1,14 +1,15 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "tools/format.h"
 
+#include <cstddef>
 #include <initializer_list>
 #include <iterator>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "absl/algorithm/container.h"
-#include "absl/base/no_destructor.h"
 #include "absl/container/btree_set.h"
 #include "absl/container/flat_hash_set.h"
 #include "absl/status/status.h"
@@ -30,6 +31,7 @@ namespace {
 constexpr std::string_view kCarriedCopies = "tools/carried_copies.txt";
 
 bool IsOurs(std::string_view path) {
+  if (IsBazelFile(path)) return true;
   if (!path.ends_with(".c") && !path.ends_with(".cc") &&
       !path.ends_with(".h")) {
     return false;
@@ -68,21 +70,50 @@ absl::StatusOr<std::vector<std::string>> OursOf(
   return FilesToFormat(paths, carried);
 }
 
-// The command line of clang-format with `option` on `files`.
-std::vector<std::string> CommandLine(
-    const ClangFormat &clang_format, std::string_view root,
-    const std::vector<std::string> &files,
-    std::initializer_list<std::string> options) {
-  std::vector<std::string> argv = {
-      clang_format.program, absl::StrCat("--style=file:", clang_format.style)};
-  argv.insert(argv.end(), options.begin(), options.end());
+// One formatter and the files that are its own.
+struct Run {
+  std::string_view name;
+  std::vector<std::string> check;   // the command line that changes nothing
+  std::vector<std::string> format;  // the one that formats in place
+  // Finds the path of a file that would change in what `check` prints.
+  std::string_view unformatted;
+};
+
+// The runs that format `files`, below `root`. None for a formatter without a
+// file, which would read standard input.
+std::vector<Run> RunsOf(const Formatters &formatters, std::string_view root,
+                        const std::vector<std::string> &files) {
+  std::string style = absl::StrCat("--style=file:", formatters.style);
+  Run cpp = {.name = "clang-format",
+             .check = {formatters.clang_format, style, "--dry-run", "-Werror"},
+             .format = {formatters.clang_format, style, "-i"},
+             .unformatted = R"((?m)^(.+?):\d+:\d+: (?:warning|error): )"};
+  // Without -config=off it reads a .buildifier.json of the checkout.
+  Run bazel = {.name = "buildifier",
+               .check = {formatters.buildifier, "-config=off", "-mode=check"},
+               .format = {formatters.buildifier, "-config=off", "-mode=fix"},
+               .unformatted = R"((?m)^(.+) # reformat$)"};
+  size_t cpp_options = cpp.format.size();
+  size_t bazel_options = bazel.format.size();
   for (const std::string &file : files) {
-    argv.push_back(absl::StrCat(root, "/", file));
+    Run &run = IsBazelFile(file) ? bazel : cpp;
+    run.check.push_back(absl::StrCat(root, "/", file));
+    run.format.push_back(run.check.back());
   }
-  return argv;
+  std::vector<Run> runs;
+  if (cpp.format.size() > cpp_options) runs.push_back(std::move(cpp));
+  if (bazel.format.size() > bazel_options) runs.push_back(std::move(bazel));
+  return runs;
 }
 
 }  // namespace
+
+bool IsBazelFile(std::string_view path) {
+  std::string_view name = path.substr(path.rfind('/') + 1);
+  return name.ends_with(".bazel") || name.ends_with(".bzl") ||
+         name.ends_with(".BUILD") || name.starts_with("BUILD.") ||
+         name == "BUILD";
+}
 
 std::vector<std::string> FilesToFormat(const std::vector<std::string> &paths,
                                        std::string_view carried_copies) {
@@ -105,8 +136,7 @@ std::vector<std::string> FilesToFormat(const std::vector<std::string> &paths,
 
 absl::StatusOr<std::vector<std::string>> TrackedFilesToFormat(
     CommandRunner &runner, std::string_view root) {
-  ASSIGN_OR_RETURN(CommandResult tracked,
-                   Git(runner, root, {"ls-files", "--", "*.c", "*.cc", "*.h"}));
+  ASSIGN_OR_RETURN(CommandResult tracked, Git(runner, root, {"ls-files"}));
   if (tracked.exit_code != 0) {
     return InternalErrorBuilder() << "git ls-files: " << tracked.output;
   }
@@ -159,41 +189,42 @@ absl::StatusOr<std::vector<std::string>> ChangedFilesToFormat(
 }
 
 absl::StatusOr<FormatVerdict> CheckFormat(
-    CommandRunner &runner, const ClangFormat &clang_format,
-    std::string_view root, const std::vector<std::string> &files) {
-  // Without a file clang-format reads standard input.
-  if (files.empty()) return FormatVerdict{.unformatted = {}, .output = ""};
-  ASSIGN_OR_RETURN(CommandResult result,
-                   runner.Run(CommandLine(clang_format, root, files,
-                                          {"--dry-run", "-Werror"})));
-  // clang-format names a file that would change "path:line:column: error: ".
-  static const absl::NoDestructor<RE2> kDiagnostic(
-      R"((?m)^(.+?):\d+:\d+: (?:warning|error): )");
+    CommandRunner &runner, const Formatters &formatters, std::string_view root,
+    const std::vector<std::string> &files) {
+  FormatVerdict verdict;
   absl::btree_set<std::string> unformatted;
-  std::string_view rest = result.output;
-  std::string_view path;
-  while (RE2::FindAndConsume(&rest, *kDiagnostic, &path)) {
-    absl::ConsumePrefix(&path, absl::StrCat(root, "/"));
-    unformatted.emplace(path);
+  for (const Run &run : RunsOf(formatters, root, files)) {
+    ASSIGN_OR_RETURN(CommandResult result, runner.Run(run.check));
+    RE2 diagnostic(run.unformatted);
+    std::string_view rest = result.output;
+    std::string_view path;
+    bool found = false;
+    while (RE2::FindAndConsume(&rest, diagnostic, &path)) {
+      absl::ConsumePrefix(&path, absl::StrCat(root, "/"));
+      unformatted.emplace(path);
+      found = true;
+    }
+    if ((result.exit_code != 0) != found) {
+      return InternalErrorBuilder()
+             << run.name << " exited with " << result.exit_code << ": "
+             << result.output;
+    }
+    absl::StrAppend(&verdict.output, result.output);
   }
-  if ((result.exit_code != 0) != !unformatted.empty()) {
-    return InternalErrorBuilder() << "clang-format exited with "
-                                  << result.exit_code << ": " << result.output;
-  }
-  return FormatVerdict{.unformatted = {unformatted.begin(), unformatted.end()},
-                       .output = result.output};
+  verdict.unformatted = {unformatted.begin(), unformatted.end()};
+  return verdict;
 }
 
-absl::Status Format(CommandRunner &runner, const ClangFormat &clang_format,
+absl::Status Format(CommandRunner &runner, const Formatters &formatters,
                     std::string_view root,
                     const std::vector<std::string> &files) {
-  // Without a file clang-format reads standard input.
-  if (files.empty()) return absl::OkStatus();
-  ASSIGN_OR_RETURN(CommandResult result,
-                   runner.Run(CommandLine(clang_format, root, files, {"-i"})));
-  if (result.exit_code != 0) {
-    return InternalErrorBuilder() << "clang-format exited with "
-                                  << result.exit_code << ": " << result.output;
+  for (const Run &run : RunsOf(formatters, root, files)) {
+    ASSIGN_OR_RETURN(CommandResult result, runner.Run(run.format));
+    if (result.exit_code != 0) {
+      return InternalErrorBuilder()
+             << run.name << " exited with " << result.exit_code << ": "
+             << result.output;
+    }
   }
   return absl::OkStatus();
 }

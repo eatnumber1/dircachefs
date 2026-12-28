@@ -1,14 +1,15 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
+load("@bedrock//tools:style_checks.bzl", "style_findings_here")
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
 load(
     "//test/qemu:host_only.bzl",
     "HOST_ONLY_CC_COMPATIBLE",
     "NOT_SANITIZER_COMPATIBLE",
 )
-load(":functions.bzl", "defined_functions", "similar_functions_report")
 load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
-load("@bedrock//tools:style_checks.bzl", "style_findings_here")
 load("//tools:tree_files.bzl", "tree_files")
+load(":functions.bzl", "defined_functions", "similar_functions_report")
 
 tree_files()
 
@@ -23,7 +24,6 @@ cc_library(
     srcs = ["similar_functions.cc"],
     hdrs = ["similar_functions.h"],
     deps = [
-        "@bedrock//bedrock:status",
         "@absl//absl/algorithm:container",
         "@absl//absl/container:btree",
         "@absl//absl/container:fixed_array",
@@ -31,6 +31,7 @@ cc_library(
         "@absl//absl/crc:crc32c",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@bedrock//bedrock:status",
     ],
 )
 
@@ -41,14 +42,14 @@ cc_binary(
     visibility = ["//visibility:public"],
     deps = [
         ":similar_functions_lib",
-        "@bedrock//bedrock:span_of",
-        "@bedrock//bedrock:status",
-        "@bedrock//bedrock/testonly:files",
         "@absl//absl/base:nullability",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
+        "@bedrock//bedrock:span_of",
+        "@bedrock//bedrock:status",
+        "@bedrock//bedrock/testonly:files",
     ],
 )
 
@@ -62,11 +63,11 @@ cc_test(
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":similar_functions_lib",
-        "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "//tools:script_test",
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
         "@absl//absl/strings",
+        "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "@googletest//:gtest_main",
     ],
 )
@@ -121,13 +122,13 @@ cc_binary(
     deps = [
         ":defined_functions_lib",
         ":similar_functions_lib",
-        "@bedrock//bedrock:span_of",
-        "@bedrock//bedrock:status",
-        "@bedrock//bedrock/testonly:files",
         "@absl//absl/base:nullability",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/strings:str_format",
+        "@bedrock//bedrock:span_of",
+        "@bedrock//bedrock:status",
+        "@bedrock//bedrock/testonly:files",
     ],
 )
 
@@ -147,11 +148,11 @@ cc_test(
     deps = [
         ":defined_functions_lib",
         ":similar_functions_lib",
-        "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "//tools:script_test",
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
         "@absl//absl/strings",
+        "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "@googletest//:gtest_main",
     ],
 )
@@ -222,8 +223,8 @@ cc_test(
     tags = ["llvm_static_analyzer"],
     target_compatible_with = NOT_SANITIZER_COMPATIBLE,
     deps = [
-        "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "//tools:script_test",
+        "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "@googletest//:gtest_main",
     ],
 )

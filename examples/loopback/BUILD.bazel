@@ -1,4 +1,7 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
+load("@bedrock//tools:style_checks.bzl", "style_findings_here")
+
 # A complete file system tested by this repository's harness, to start another
 # one from (examples/loopback/loopback.h).
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library")
@@ -15,7 +18,6 @@ load(
     "pynfs_guest_tests",
     "pynfs_rootfs",
 )
-load("@bedrock//tools:style_checks.bzl", "style_findings_here")
 load("//tools:tree_files.bzl", "tree_files")
 load(":filesystem.bzl", "LOOPBACK")
 
@@ -37,17 +39,6 @@ cc_binary(
     visibility = ["//visibility:public"],
     deps = [
         ":source_handles",
-        "@bedrock//bedrock:fork_split",
-        "@fusewire//fusewire:init_choice",
-        "@fusewire//fusewire:fuse_mount",
-        "@fusewire//fusewire:fuse_request",
-        "@fusewire//fusewire:fuse_wire",
-        "@fusewire//fusewire:session_loop",
-        "@bedrock//bedrock:span_of",
-        "@bedrock//bedrock:status",
-        "@bedrock//bedrock:syscalls",
-        "@bedrock//bedrock:syscalls_process",
-        "@bedrock//bedrock:termination_signals",
         "@absl//absl/algorithm:container",
         "@absl//absl/cleanup",
         "@absl//absl/container:flat_hash_map",
@@ -59,6 +50,17 @@ cc_binary(
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
         "@absl//absl/time",
+        "@bedrock//bedrock:fork_split",
+        "@bedrock//bedrock:span_of",
+        "@bedrock//bedrock:status",
+        "@bedrock//bedrock:syscalls",
+        "@bedrock//bedrock:syscalls_process",
+        "@bedrock//bedrock:termination_signals",
+        "@fusewire//fusewire:fuse_mount",
+        "@fusewire//fusewire:fuse_request",
+        "@fusewire//fusewire:fuse_wire",
+        "@fusewire//fusewire:init_choice",
+        "@fusewire//fusewire:session_loop",
     ],
 )
 
@@ -68,14 +70,14 @@ cc_library(
     srcs = ["source_handles.cc"],
     hdrs = ["source_handles.h"],
     deps = [
-        "@bedrock//bedrock:ret_check",
-        "@bedrock//bedrock:span_of",
-        "@bedrock//bedrock:status",
-        "@bedrock//bedrock:syscalls",
         "@absl//absl/algorithm:container",
         "@absl//absl/container:fixed_array",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
+        "@bedrock//bedrock:ret_check",
+        "@bedrock//bedrock:span_of",
+        "@bedrock//bedrock:status",
+        "@bedrock//bedrock:syscalls",
     ],
 )
 
@@ -88,11 +90,6 @@ qemu_cc_test(
     fs = LOOPBACK,
     deps = [
         ":source_handles",
-        "@bedrock//bedrock:status",
-        "@bedrock//bedrock:syscalls",
-        "@bedrock//bedrock:syscalls_process",
-        "@bedrock//bedrock/testonly:assert_ok_and_assign",
-        "@bedrock//bedrock/testonly:files",
         "//test/qemu:guest",
         "//test/qemu:spawn",
         "@absl//absl/base:nullability",
@@ -103,6 +100,11 @@ qemu_cc_test(
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
+        "@bedrock//bedrock:status",
+        "@bedrock//bedrock:syscalls",
+        "@bedrock//bedrock:syscalls_process",
+        "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@bedrock//bedrock/testonly:files",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
@@ -125,12 +127,12 @@ qemu_cc_test(
     fs = LOOPBACK,
     shard_count = 5,
     deps = [
-        "@bedrock//bedrock/testonly:assert_ok_and_assign",
-        "@bedrock//bedrock/testonly:files",
         "//test/qemu:guest",
         "//test/qemu:pjdfstest",
         "@absl//absl/status:status_matchers",
         "@absl//absl/strings",
+        "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@bedrock//bedrock/testonly:files",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
@@ -149,11 +151,11 @@ qemu_cc_test(
     fs = LOOPBACK,
     mem = 640,
     deps = [
-        "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "//test/qemu:guest",
         "//test/qemu:ltp",
         "@absl//absl/status:status_matchers",
         "@absl//absl/strings",
+        "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
@@ -174,14 +176,14 @@ qemu_cc_test(
     fs = LOOPBACK,
     mem = 320,
     deps = [
-        "@bedrock//bedrock/testonly:assert_ok_and_assign",
-        "@bedrock//bedrock/testonly:files",
         "//test/qemu:guest",
         "//test/qemu:sibylfs",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@bedrock//bedrock/testonly:files",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
@@ -215,8 +217,23 @@ qemu_cc_test(
     ],
 ) for mount, cell, modules in [
     ("local", "Locally", []),
-    ("nfs3", "OverNfs3", ["nfsd", "nfsv3", "lockd"]),
-    ("nfs4", "OverNfs4", ["nfsd", "nfsv4"]),
+    (
+        "nfs3",
+        "OverNfs3",
+        [
+            "nfsd",
+            "nfsv3",
+            "lockd",
+        ],
+    ),
+    (
+        "nfs4",
+        "OverNfs4",
+        [
+            "nfsd",
+            "nfsv4",
+        ],
+    ),
 ]]
 
 # pynfs's locking groups, the loopback exported beside its backing.
@@ -262,9 +279,6 @@ qemu_cc_test(
     # 17 minutes, and every landing already runs xfstests on dcfs: daily.
     tags = ["manual"],
     deps = [
-        "@bedrock//bedrock/testonly:assert_ok_and_assign",
-        "@bedrock//bedrock/testonly:files",
-        "@bedrock//bedrock/testonly:process",
         "//test/qemu:guest",
         "//test/qemu:rootfs_image",
         "//test/qemu:xfstests",
@@ -274,6 +288,9 @@ qemu_cc_test(
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@bedrock//bedrock/testonly:files",
+        "@bedrock//bedrock/testonly:process",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],

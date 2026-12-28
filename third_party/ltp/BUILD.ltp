@@ -75,14 +75,14 @@ filegroup(
         "config.guess",
         "config.sub",
         "configure",
-        "install-sh",
-        "missing",
         "include/config.h.in",
-        "include/mk/config-openposix.mk.in",
         "include/mk/config.mk.in",
+        "include/mk/config-openposix.mk.in",
         "include/mk/features.mk.in",
+        "install-sh",
         "lib/ltp.pc.in",
         "m4/Makefile.in",
+        "missing",
         "testcases/kernel/kvm/linker/x86_64.lds",
     ] + glob(["include/lapi/syscalls/*"]),
 )
@@ -97,14 +97,6 @@ genrule(
         "@dcfs_llvm//:include",
         "@dcfs_llvm//:lib",
         "@dcfs_llvm//sysroot",
-    ],
-    tools = [
-        "@dcfs_llvm//:bin/clang",
-        "@dcfs_llvm//:clang",
-        # -fuse-ld=lld: clang finds ld.lld in its own directory.
-        "@dcfs_llvm//:ld",
-        # The pkg-config stub, copied to $$T/bin by the cmd.
-        "@dircachefs//third_party/ltp:pkg_config",
     ],
     outs = [
         "config.h",
@@ -149,6 +141,14 @@ genrule(
         echo "#define LTP_VERSION \\"$$(cat VERSION)\\"" > $$OUT/ltp-version.h
         rm -rf $$T
     """,
+    tools = [
+        "@dcfs_llvm//:bin/clang",
+        "@dcfs_llvm//:clang",
+        # -fuse-ld=lld: clang finds ld.lld in its own directory.
+        "@dcfs_llvm//:ld",
+        # The pkg-config stub, copied to $$T/bin by the cmd.
+        "@dircachefs//third_party/ltp:pkg_config",
+    ],
 )
 
 # The generated headers, resolvable by the names the sources include them by
@@ -202,16 +202,25 @@ cc_library(
     name = "lib",
     testonly = 1,
     srcs = glob(["lib/*.c"]),
-    hdrs = glob(["lib/*.h", "include/**/*.h"]),
+    hdrs = glob([
+        "lib/*.h",
+        "include/**/*.h",
+    ]),
     copts = _COMMON_COPTS + ["-DLTPLIB"] + _NO_SAN,
-    includes = ["include", "include/old"],
+    includes = [
+        "include",
+        "include/old",
+    ],
     visibility = ["//visibility:public"],
     deps = [":config"],
 )
 
 # The fcntl tests' Makefile (testcases/kernel/syscalls/fcntl/Makefile) adds
 # these to every fcntl test; the flock tests' does not.
-_FCNTL_COPTS = ["-D_GNU_SOURCE", "-D_LARGEFILE64_SOURCE"]
+_FCNTL_COPTS = [
+    "-D_GNU_SOURCE",
+    "-D_LARGEFILE64_SOURCE",
+]
 
 # The lock cases (the MAP table of README.md): the fcntl tests whose asserts
 # are about lock calls (fcntl05, 09-11, 13-27, 32, 33, 34, 36; fcntl06 and
@@ -220,11 +229,39 @@ _FCNTL_COPTS = ["-D_GNU_SOURCE", "-D_LARGEFILE64_SOURCE"]
 # guest test programs, named as LTP names it.
 # Two digits, as LTP names the tests (Starlark's % has no zero padding).
 _FCNTL_TESTS = [
-    "05", "09", "10", "11", "13", "14", "15", "16", "17", "18", "19", "20",
-    "21", "22", "23", "24", "25", "26", "27", "32", "33", "34", "36",
+    "05",
+    "09",
+    "10",
+    "11",
+    "13",
+    "14",
+    "15",
+    "16",
+    "17",
+    "18",
+    "19",
+    "20",
+    "21",
+    "22",
+    "23",
+    "24",
+    "25",
+    "26",
+    "27",
+    "32",
+    "33",
+    "34",
+    "36",
 ]
 
-_FLOCK_TESTS = ["01", "02", "03", "04", "06", "07"]
+_FLOCK_TESTS = [
+    "01",
+    "02",
+    "03",
+    "04",
+    "06",
+    "07",
+]
 
 # One list drives the binaries below and the in-tree build-only test.
 filegroup(
@@ -254,7 +291,7 @@ _FCNTL_SRCS = {
     name = "fcntl" + n,
     testonly = 1,
     srcs = ["testcases/kernel/syscalls/fcntl/fcntl" + n + ".c"] +
-        _FCNTL_SRCS.get(n, []),
+           _FCNTL_SRCS.get(n, []),
     copts = _COMMON_COPTS + _FCNTL_COPTS + _NO_SAN,
     features = _STATIC,
     linkopts = _FCNTL_LINKOPTS.get(n, []),

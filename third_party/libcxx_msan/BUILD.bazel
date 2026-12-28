@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-load("@rules_cc//cc:defs.bzl", "cc_library")
+
 load("@bedrock//tools:style_checks.bzl", "style_findings_here")
+load("@rules_cc//cc:defs.bzl", "cc_library")
 load("//tools:tree_files.bzl", "tree_files")
 
 tree_files()
@@ -10,9 +11,17 @@ tree_files()
 # directories relative to that repository.
 exports_files(["llvm_raw.BUILD"])
 
-alias(name = "c++_msan", actual = "@llvm-raw//:c++_msan", visibility = ["//visibility:public"])
+alias(
+    name = "c++_msan",
+    actual = "@llvm-raw//:c++_msan",
+    visibility = ["//visibility:public"],
+)
 
-alias(name = "c++abi_msan", actual = "@llvm-raw//:c++abi_msan", visibility = ["//visibility:public"])
+alias(
+    name = "c++abi_msan",
+    actual = "@llvm-raw//:c++abi_msan",
+    visibility = ["//visibility:public"],
+)
 
 # Reached through --custom_malloc (build:msan): Bazel adds it to every cc_binary
 # link, which is how the instrumented libc++ replaces the toolchain's. Empty in
@@ -31,11 +40,14 @@ cc_library(
         "@bedrock//tools/build_settings:msan_build": ["-nostdlib++"],
         "//conditions:default": [],
     }),
+    visibility = ["//visibility:public"],
     deps = select({
-        "@bedrock//tools/build_settings:msan_build": [":c++_msan", ":c++abi_msan"],
+        "@bedrock//tools/build_settings:msan_build": [
+            ":c++_msan",
+            ":c++abi_msan",
+        ],
         "//conditions:default": [],
     }),
-    visibility = ["//visibility:public"],
 )
 
 style_findings_here()

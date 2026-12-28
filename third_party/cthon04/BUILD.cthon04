@@ -48,8 +48,17 @@ _STATIC = select({
     visibility = ["//visibility:public"],
 ) for name, extra_copts in [
     ("tlock", []),
-    ("tlocklfs", ["-DLF_SUMMIT"]),
-    ("tlock64", ["-DLF_SUMMIT", "-DLARGE_LOCKS"]),
+    (
+        "tlocklfs",
+        ["-DLF_SUMMIT"],
+    ),
+    (
+        "tlock64",
+        [
+            "-DLF_SUMMIT",
+            "-DLARGE_LOCKS",
+        ],
+    ),
 ]]
 
 # lock/tlock.c and its build files, exported so a future catalogue check can

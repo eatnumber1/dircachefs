@@ -40,8 +40,9 @@ author may decline a review finding on an Abseil tip with a reason. [details](ht
 
 ### 1.1 Enforced mechanically
 
-- `tools/bazel run //tools:format` must format each C file and each C++ file.
-  `.clang-format` must match the Google style with `PointerAlignment: Right`. [details](/docs/rules/style/formatting-enforced.md)
+- `tools/bazel run //tools:format` must format each C file, each C++ file and
+  each Bazel file. `.clang-format` must match the Google style with
+  `PointerAlignment: Right`. [details](/docs/rules/style/formatting-enforced.md)
 - A reformat commit may use the `style:` prefix. `.git-blame-ignore-revs` must
   list each reformat commit. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/reformat-commit.md)
 - An author must fix a clang-tidy finding in the code. When no fix exists, the
@@ -572,7 +573,6 @@ quoting) were not surveyed.
 | SH5 | shfmt formatting and shellcheck clean (4) (7.6) | not pinned, not run; the number of findings is unknown (no backtick command substitution: 0 of 63 scripts) | after pinning: `tools/bazel test //tools:format_test` |
 | D1 | Markdown: fenced blocks declare a language (7) | 37 bare fences in 12 files (`README.md` 11, `test/qemu/README.md` 8, `tools/sbom/README.md` 3, `third_party/*` 12, `docs/design.md` 2, others) | `grep -rnE '^[`]{3}$' $(git ls-files '*.md' \| grep -v docs/plan/)` (opening and closing fences both match: halve) |
 | D2 | Markdown: 80-column wrap (7) | 21 prose lines over 80 in 9 files outside `docs/plan/` (`formal/README.md` 11, `test/qemu/README.md` 2, 7 `third_party` READMEs/`tools/sbom/README.md` 1 to 2 each); tables, headings, links exempt | `grep -nE '^.{81,}$' $(git ls-files '*.md' \| grep -v -e docs/plan/ -e .claude/) \| grep -v -e '\|' -e http -e '^[^:]*:[0-9]*:#'` |
-| C13 | BUILD list elements indented 4 (buildifier) | 292 lines at 6 spaces, all in `dcfs/BUILD.bazel` | `grep -cP '^      \S' dcfs/BUILD.bazel` |
 | C15 | Guest helpers shared in `lib.sh` | duplicated: `cleanup` 25, `normalize_stat` 5, `populate_tree`/`run_pass`/`expect_fail` 4 each, `start_daemon` 3, six more 2 each | `grep -hE '^[a-z_]+\(\) \{' test/qemu/guest/*.sh \| sort \| uniq -c \| sort -rn` |
 | P1 | Google Python: 80 columns (5) | 47 lines over 80: `sbom.py` 24, `sbom_test.py` 23 | `grep -nE '^.{81,}$' $(git ls-files '*.py')` |
 | P2 | Google Python 3.4: 4-space indent (`rule-google-is-law`) | about 21 Python files have lines indented 2 spaces, among them the agent tools `review_findings.py`, `foreman.py`, `gemini_watchdog.py` and their tests in `tools/agents/`; `model_chain.py` and its test (step 25.85) use 4. The grep locates files, it does not count exactly: it also matches a 2-space continuation line in a 4-space file | `git ls-files '*.py' \| xargs grep -lP '^  \S'` |
@@ -584,7 +584,7 @@ quoting) were not surveyed.
 | N6 | Remove `dcfs::internal` | 2 declarations (`ret_check.h`, `sqlite.h`); 9 uses; helpers would need distinct names (`RetCheck*`, `IsOptional`) | `grep -rn 'namespace internal\|internal::' dcfs` |
 | N7 | `syscalls::` never `dcfs::syscalls::` or `using` | 0 code sites (1 in a comment: `backing.h:33`); the 188 `syscalls::` uses (98 production) are fine | `grep -rn 'dcfs::syscalls::\|using .*syscalls' dcfs bench` |
 | F1 | `//tools:format_test` (small) in check mode (1.1) (new) | does not exist | `tools/bazel query //tools:format_test` |
-| F2 | Pinned clang-format, buildifier, shfmt, shellcheck | none in `MODULE.bazel`, none on the host (phase 7 LLVM toolchain; shfmt and shellcheck in 7.6) | `grep -n 'clang\|buildifier\|shfmt\|shellcheck' MODULE.bazel` |
+| F2 | Pinned clang-format, buildifier, shfmt, shellcheck | clang-format and buildifier are pinned; shfmt and shellcheck are not (7.6b) | `grep -n 'clang\|buildifier\|shfmt\|shellcheck' MODULE.bazel` |
 | F3 | `tools/bazel run //tools:format` | the formatter is the pinned clang-format and `//tools:format_test` fails on an unformatted file (7.6a) | `tools/bazel test --config=fast //tools:format_test` |
 | F4 | `.githooks/pre-commit` (opt-in) | does not exist | `ls .githooks` |
 | F5 | `tools/*.c` reformatted | 2,537 tab-indented lines (`fhtest.c`, `testutil.c`) | `grep -lP '\t' tools/*.c` |

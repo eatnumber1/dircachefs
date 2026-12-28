@@ -27,48 +27,70 @@ _COMMON = [
 
 cc_library(
     name = "c++_msan",
-    srcs = glob([
-        "libcxx/src/*.cpp",
-        "libcxx/src/filesystem/*.cpp",
-        "libcxx/src/ryu/*.cpp",
-        "libcxx/src/**/*.h",
-        "libcxx/src/**/*.ipp",
-        "libcxx/src/**/*.inc",
-    ], exclude = [
-        "libcxx/src/support/win32/**",
-        "libcxx/src/support/solaris/**",
-        "libcxx/src/support/ibm/**",
-        "libcxx/src/pstl/**",
-    ], allow_empty = True),
+    srcs = glob(
+        [
+            "libcxx/src/*.cpp",
+            "libcxx/src/filesystem/*.cpp",
+            "libcxx/src/ryu/*.cpp",
+            "libcxx/src/**/*.h",
+            "libcxx/src/**/*.ipp",
+            "libcxx/src/**/*.inc",
+        ],
+        allow_empty = True,
+        exclude = [
+            "libcxx/src/support/win32/**",
+            "libcxx/src/support/solaris/**",
+            "libcxx/src/support/ibm/**",
+            "libcxx/src/pstl/**",
+        ],
+    ),
     # C++26, as libcxx/CMakeLists.txt builds it (text_encoding.cpp needs it).
     copts = _COMMON + [
         "-std=c++26",
         "-D_LIBCPP_BUILDING_LIBRARY",
         "-DLIBCXX_BUILDING_LIBCXXABI",
     ],
-    includes = ["libcxx/src", "libcxxabi/include", "libunwind/include", "libc"],
-    textual_hdrs = glob(["libc/shared/**", "libc/src/__support/**", "libc/hdr/**", "libc/include/**", "libc/src/string/**"], allow_empty = True),
-    alwayslink = True,
+    includes = [
+        "libc",
+        "libcxx/src",
+        "libcxxabi/include",
+        "libunwind/include",
+    ],
     # Their own -fsanitize=memory would meet another build's sanitizer flags.
     target_compatible_with = select({
         "@bedrock//tools/build_settings:msan_build": [],
         "//conditions:default": ["@platforms//:incompatible"],
     }),
+    textual_hdrs = glob(
+        [
+            "libc/shared/**",
+            "libc/src/__support/**",
+            "libc/hdr/**",
+            "libc/include/**",
+            "libc/src/string/**",
+        ],
+        allow_empty = True,
+    ),
     visibility = ["//visibility:public"],
+    alwayslink = True,
 )
 
 cc_library(
     name = "c++abi_msan",
-    srcs = glob([
-        "libcxxabi/src/*.cpp",
-        "libcxxabi/src/*.h",
-        "libcxxabi/src/demangle/*.h",
-        "libcxxabi/include/*.h",
-        "libunwind/include/*.h",
-        "libunwind/include/mach-o/*",
-    ], exclude = [
-        "libcxxabi/src/cxa_noexception.cpp",
-    ], allow_empty = True),
+    srcs = glob(
+        [
+            "libcxxabi/src/*.cpp",
+            "libcxxabi/src/*.h",
+            "libcxxabi/src/demangle/*.h",
+            "libcxxabi/include/*.h",
+            "libunwind/include/*.h",
+            "libunwind/include/mach-o/*",
+        ],
+        allow_empty = True,
+        exclude = [
+            "libcxxabi/src/cxa_noexception.cpp",
+        ],
+    ),
     copts = _COMMON + [
         "-std=c++23",
         "-D_LIBCXXABI_BUILDING_LIBRARY",
@@ -76,40 +98,69 @@ cc_library(
         "-fexceptions",
         "-DLIBCXXABI_USE_LLVM_UNWINDER",
     ],
-    textual_hdrs = glob(["libcxxabi/src/demangle/*.def", "libcxx/src/include/**"]),
-    includes = ["libcxxabi/src", "libcxxabi/include", "libunwind/include", "libcxx/src"],
-    alwayslink = True,
+    includes = [
+        "libcxx/src",
+        "libcxxabi/include",
+        "libcxxabi/src",
+        "libunwind/include",
+    ],
     # Their own -fsanitize=memory would meet another build's sanitizer flags.
     target_compatible_with = select({
         "@bedrock//tools/build_settings:msan_build": [],
         "//conditions:default": ["@platforms//:incompatible"],
     }),
+    textual_hdrs = glob([
+        "libcxxabi/src/demangle/*.def",
+        "libcxx/src/include/**",
+    ]),
     visibility = ["//visibility:public"],
+    alwayslink = True,
 )
 
 # EXPERIMENT (parser-proof-third-party): libc++ as bitcode for crux-llvm.
 cc_library(
     name = "c++_proof",
-    srcs = glob([
-        "libcxx/src/*.cpp",
-        "libcxx/src/filesystem/*.cpp",
-        "libcxx/src/ryu/*.cpp",
-        "libcxx/src/**/*.h",
-        "libcxx/src/**/*.ipp",
-        "libcxx/src/**/*.inc",
-    ], exclude = [
-        "libcxx/src/support/win32/**",
-        "libcxx/src/support/solaris/**",
-        "libcxx/src/support/ibm/**",
-        "libcxx/src/pstl/**",
-    ], allow_empty = True),
-    copts = ["-w", "-fvisibility-inlines-hidden"] + [
+    srcs = glob(
+        [
+            "libcxx/src/*.cpp",
+            "libcxx/src/filesystem/*.cpp",
+            "libcxx/src/ryu/*.cpp",
+            "libcxx/src/**/*.h",
+            "libcxx/src/**/*.ipp",
+            "libcxx/src/**/*.inc",
+        ],
+        allow_empty = True,
+        exclude = [
+            "libcxx/src/support/win32/**",
+            "libcxx/src/support/solaris/**",
+            "libcxx/src/support/ibm/**",
+            "libcxx/src/pstl/**",
+        ],
+    ),
+    copts = [
+        "-w",
+        "-fvisibility-inlines-hidden",
+    ] + [
         "-std=c++26",
         "-D_LIBCPP_BUILDING_LIBRARY",
         "-DLIBCXX_BUILDING_LIBCXXABI",
     ],
-    includes = ["libcxx/src", "libcxxabi/include", "libunwind/include", "libc"],
-    textual_hdrs = glob(["libc/shared/**", "libc/src/__support/**", "libc/hdr/**", "libc/include/**", "libc/src/string/**"], allow_empty = True),
-    alwayslink = True,
+    includes = [
+        "libc",
+        "libcxx/src",
+        "libcxxabi/include",
+        "libunwind/include",
+    ],
+    textual_hdrs = glob(
+        [
+            "libc/shared/**",
+            "libc/src/__support/**",
+            "libc/hdr/**",
+            "libc/include/**",
+            "libc/src/string/**",
+        ],
+        allow_empty = True,
+    ),
     visibility = ["//visibility:public"],
+    alwayslink = True,
 )

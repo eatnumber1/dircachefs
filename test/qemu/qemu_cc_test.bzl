@@ -34,42 +34,18 @@ shared libraries and the ELF interpreter from the toolchain's glibc sysroot
 sysroot paths, so the dynamic loader finds them with no rpath surgery.
 """
 
-load("//test/qemu:labels.bzl", "own", "own_location", "own_rootpath")
 load("@rules_cc//cc:defs.bzl", "cc_binary")
-load("//test/qemu:host_sh.bzl", "host_sh_test")
-load("//test/qemu:guest_limits.bzl", "guest_timeout")
-load("//test/qemu:kernel_variants.bzl", plan_kernel_series = "kernel_series")
 load("//test/qemu:coverage.bzl", "coverage_args", "coverage_data")
-load("//test/qemu:xfs_mkfs_options.bzl", "XFS_MKFS_WORD")
-load("//test/qemu:guest_filesystem.bzl", "DCFS", "fs_build")
-load("//test/qemu:guest_daemon.bzl", "guest_daemon")
-load("//test/qemu:optimized.bzl", "optimized_binary")
-load("//test/qemu:guest_libs.bzl", "GUEST_LIBS_ENV", "GUEST_LIBS_TOOLS")
-load("//test/qemu:modules.bzl", "modules_cpio", "test_modules")
 load("//test/qemu:device_limit.bzl", "KNOWN_OVER_LIMIT")
-load(
-    "//test/qemu:refusals.bzl",
-    "block_size_refusal",
-    "cc_kernel_failure_refusal",
-    "cpus_refusal",
-    "device_refusal",
-    "expect_hang_refusal",
-    "needs_refusal",
-    "power_cut_refusal",
-    "expected_skips_refusal",
-    "kernel_refusal",
-    "qemu_cc_test_refusal",
-    "shard_refusal",
-    "time_travel_refusal",
-    "time_travel_request_log_refusal",
-    "time_travel_schedule_refusal",
-    "UML_DEFAULT_SEED",
-    "uml_boots_refusal",
-    "uml_refusal",
-    "uml_sanitizers_refusal",
-    "uml_seed_refusal",
-    "virtio_devices",
-)
+load("//test/qemu:guest_daemon.bzl", "guest_daemon")
+load("//test/qemu:guest_filesystem.bzl", "DCFS", "fs_build")
+load("//test/qemu:guest_libs.bzl", "GUEST_LIBS_ENV", "GUEST_LIBS_TOOLS")
+load("//test/qemu:guest_limits.bzl", "guest_timeout")
+load("//test/qemu:host_sh.bzl", "host_sh_test")
+load("//test/qemu:kernel_variants.bzl", plan_kernel_series = "kernel_series")
+load("//test/qemu:labels.bzl", "own", "own_location", "own_rootpath")
+load("//test/qemu:modules.bzl", "modules_cpio", "test_modules")
+load("//test/qemu:optimized.bzl", "optimized_binary")
 load(
     "//test/qemu:qemu_test.bzl",
     "GUEST_TEST_EXEC_PROPERTIES",
@@ -80,6 +56,30 @@ load(
     "sanitizer_args",
     "uml_test_target",
 )
+load(
+    "//test/qemu:refusals.bzl",
+    "UML_DEFAULT_SEED",
+    "block_size_refusal",
+    "cc_kernel_failure_refusal",
+    "cpus_refusal",
+    "device_refusal",
+    "expect_hang_refusal",
+    "expected_skips_refusal",
+    "kernel_refusal",
+    "needs_refusal",
+    "power_cut_refusal",
+    "qemu_cc_test_refusal",
+    "shard_refusal",
+    "time_travel_refusal",
+    "time_travel_request_log_refusal",
+    "time_travel_schedule_refusal",
+    "uml_boots_refusal",
+    "uml_refusal",
+    "uml_sanitizers_refusal",
+    "uml_seed_refusal",
+    "virtio_devices",
+)
+load("//test/qemu:xfs_mkfs_options.bzl", "XFS_MKFS_WORD")
 
 # Keep the full ASan quarantine and budget its resident shadow, not the huge
 # virtual mapping. README.md "Sanitizer memory budget" derives these from
@@ -452,6 +452,7 @@ def qemu_cc_test(
     testutil = own("//tools/base:testutil")
     extra_testutil = [] if Label(testutil) in data_labels else [testutil]
     data_pairs = ["%s:$(location %s)" % (_relpath(d), d) for d in data]
+
     # Data paths are relative to /test/data; these programs belong in /bin.
     data_pairs.append("../../bin/cost_report:" + own_location("//test/qemu:guest_bin/cost_report"))
 

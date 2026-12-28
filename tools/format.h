@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// Which C and C++ files the pinned clang-format formats, and the runs of it.
+// Which files the pinned clang-format (C and C++) and the pinned buildifier
+// (Bazel) format, and the runs of them.
 #ifndef DCFS_TOOLS_FORMAT_H_
 #define DCFS_TOOLS_FORMAT_H_
 
@@ -17,13 +18,18 @@ namespace dcfs {
 inline constexpr std::string_view kFormatFixture =
     "tools/format_bad_fixture.cc";
 
-// Those of `paths` the formatter owns: every C and C++ file but the known-bad
-// fixtures and the unmodified copies of third-party files. `carried_copies` is
-// tools/carried_copies.txt; a modified copy is ours and is formatted.
+// Whether the file at `path` is one that buildifier formats: a BUILD file,
+// under any of its names, a MODULE.bazel or a .bzl file.
+bool IsBazelFile(std::string_view path);
+
+// Those of `paths` the formatters own: every C, C++ and Bazel file but the
+// known-bad fixtures and the unmodified copies of third-party files.
+// `carried_copies` is tools/carried_copies.txt; a modified copy is ours and is
+// formatted.
 std::vector<std::string> FilesToFormat(const std::vector<std::string> &paths,
                                        std::string_view carried_copies);
 
-// The files below the checkout `root` that git tracks and the formatter owns.
+// The files below the checkout `root` that git tracks and the formatters own.
 absl::StatusOr<std::vector<std::string>> TrackedFilesToFormat(
     CommandRunner &runner, std::string_view root);
 
@@ -34,26 +40,27 @@ absl::StatusOr<std::vector<std::string>> TrackedFilesToFormat(
 absl::StatusOr<std::vector<std::string>> ChangedFilesToFormat(
     CommandRunner &runner, std::string_view root);
 
-struct ClangFormat {
-  std::string program;
-  std::string style;  // the .clang-format file
+struct Formatters {
+  std::string clang_format;  // the program
+  std::string style;         // its .clang-format file
+  std::string buildifier;    // the program
 };
 
 struct FormatVerdict {
   // The files that would change, sorted.
   std::vector<std::string> unformatted;
-  // What clang-format printed.
+  // What the formatters printed.
   std::string output;
 };
 
 // Whether each of `files`, below `root`, is formatted; changes nothing. An
-// error if clang-format fails for another reason.
+// error if a formatter fails for another reason.
 absl::StatusOr<FormatVerdict> CheckFormat(
-    CommandRunner &runner, const ClangFormat &clang_format,
-    std::string_view root, const std::vector<std::string> &files);
+    CommandRunner &runner, const Formatters &formatters, std::string_view root,
+    const std::vector<std::string> &files);
 
 // Formats `files`, below `root`, in place.
-absl::Status Format(CommandRunner &runner, const ClangFormat &clang_format,
+absl::Status Format(CommandRunner &runner, const Formatters &formatters,
                     std::string_view root,
                     const std::vector<std::string> &files);
 

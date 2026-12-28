@@ -12,10 +12,10 @@ parsed again only when its source, headers or flags change.
 (similar_functions_main.cc).
 """
 
+load("@bedrock//tools:style_checks.bzl", "compile_flags")
 load("@rules_cc//cc:find_cc_toolchain.bzl", "find_cpp_toolchain", "use_cc_toolchain")
 load("@rules_cc//cc/common:cc_common.bzl", "cc_common")
 load("@rules_cc//cc/common:cc_info.bzl", "CcInfo")
-load("@bedrock//tools:style_checks.bzl", "compile_flags")
 
 FunctionsInfo = provider(
     doc = "The functions of the sources of a target.",

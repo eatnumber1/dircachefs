@@ -6,10 +6,10 @@ with it here is under the GPL too, and nothing else of the repository is:
 the harnesses say what is proved.
 """
 
-load("@rules_cc//cc:defs.bzl", "cc_library")
 load("@bedrock//bedrock/proof:bitcode.bzl", "NOT_BUILT_NATIVELY", "bitcode")
 load("@bedrock//bedrock/proof:crux.bzl", "crux_module", "crux_run")
 load("@bedrock//bedrock/proof:verdict_test.bzl", "plant_source", "verdict_test")
+load("@rules_cc//cc:defs.bzl", "cc_library")
 load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
 
 # What each harness asks of the kernel's code.

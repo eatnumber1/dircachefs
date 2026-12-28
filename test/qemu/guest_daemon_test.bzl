@@ -111,6 +111,7 @@ def _sanitized_impl(ctx):
                 flag in flags,
                 "%s missing from the daemon %s: %s" % (flag, label, flags),
             )
+
         # The last one is what clang obeys: the plain build's -O2 comes before.
         asserts.equals(
             env,

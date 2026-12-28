@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
+load("@bedrock//tools:style_checks.bzl", "style_findings_here")
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
 load("//test/qemu:host_only.bzl", "NOT_SANITIZER_COMPATIBLE")
 load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
-load("@bedrock//tools:style_checks.bzl", "style_findings_here")
 load("//tools:tree_files.bzl", "tree_files")
 load("//tools/licence_use:header_uses.bzl", "header_uses")
 
@@ -43,8 +44,6 @@ cc_library(
     visibility = ["//visibility:private"],
     deps = [
         ":notice",
-        "@bedrock//bedrock/testonly:files",
-        "@bedrock//bedrock:status",
         "//third_party/llvm:clang_tooling",
         "@absl//absl/algorithm:container",
         "@absl//absl/base:nullability",
@@ -53,6 +52,8 @@ cc_library(
         "@absl//absl/container:flat_hash_set",
         "@absl//absl/status",
         "@absl//absl/strings",
+        "@bedrock//bedrock:status",
+        "@bedrock//bedrock/testonly:files",
     ],
 )
 
@@ -67,9 +68,6 @@ cc_test(
     target_compatible_with = NOT_SANITIZER_COMPATIBLE,
     deps = [
         ":header_uses_lib",
-        "@bedrock//bedrock:subprocess",
-        "@bedrock//bedrock/testonly:assert_ok_and_assign",
-        "@bedrock//bedrock/testonly:files",
         "//third_party/llvm:clang_tooling",
         "//tools:test_environment",
         "@absl//absl/functional:function_ref",
@@ -77,6 +75,9 @@ cc_test(
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@bedrock//bedrock:subprocess",
+        "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@bedrock//bedrock/testonly:files",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
@@ -92,10 +93,10 @@ cc_binary(
     visibility = ["//visibility:public"],
     deps = [
         ":header_uses_lib",
-        "@bedrock//bedrock:span_of",
         "//third_party/llvm:clang_tooling",
         "@absl//absl/base:nullability",
         "@absl//absl/status",
+        "@bedrock//bedrock:span_of",
     ],
 )
 
@@ -105,10 +106,10 @@ cc_library(
     hdrs = ["policy.h"],
     deps = [
         ":notice",
-        "@groundrules//groundrules:refusal",
         "@absl//absl/algorithm:container",
         "@absl//absl/container:btree",
         "@absl//absl/strings",
+        "@groundrules//groundrules:refusal",
     ],
 )
 
@@ -120,10 +121,10 @@ cc_test(
     data = ["//tools:groundrules_tree"],
     deps = [
         ":policy",
-        "@groundrules//groundrules:refusal_testonly",
         "@absl//absl/strings",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
+        "@groundrules//groundrules:refusal_testonly",
     ],
 )
 
@@ -146,8 +147,8 @@ cc_library(
     name = "refused_use",
     testonly = 1,
     srcs = [
-        "fixtures/xfs_fs_header.h",
         "fixtures/refused_use.cc",
+        "fixtures/xfs_fs_header.h",
     ],
     hdrs = ["fixtures/refused_use.h"],
     copts = _USER,
@@ -206,14 +207,14 @@ cc_test(
     target_compatible_with = NOT_SANITIZER_COMPATIBLE,
     deps = [
         ":policy",
-        "@bedrock//bedrock/testonly:files",
-        "@groundrules//groundrules:refusal",
         "//tools:test_environment",
         "@absl//absl/container:btree",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@bedrock//bedrock/testonly:files",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
+        "@groundrules//groundrules:refusal",
     ],
 )
 
