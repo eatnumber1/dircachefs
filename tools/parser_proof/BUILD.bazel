@@ -1417,6 +1417,7 @@ REMOVAL_STUBS = LOG_STUBS + SMALL_TABLE_STUB + [
 REMOVAL_DEPS = [
     ":cleared",
     ":removal_ghost",
+    "@bedrock//bedrock:status",
     "//dcfs:context",
     "//dcfs:dir_cache_fs",
     "@fusewire//fusewire:fuse_request",
@@ -1484,6 +1485,68 @@ call_proof(
             "    return answer;",
             "    RefreshAfterFailure(std::to_array({parent}));\n" +
             "    return req.ReplyErrno(0);",
+        ),
+        (
+            "another_errno_than_the_syscalls",
+            "another-errno",
+            "    RefreshAfterFailure(std::to_array({parent}));\n" +
+            "    return answer;",
+            "    RefreshAfterFailure(std::to_array({parent}));\n" +
+            "    return ErrnoToStatus(EIO, \"\");",
+        ),
+        (
+            "another_errno_than_the_callers",
+            "another-errno",
+            "  RETURN_IF_ERROR(PrepareNames({{parent, name}}));\n" +
+            "  ASSIGN_OR_RETURN(Credentials caller, " +
+            "req.Caller(opts_.proc_dir));\n\n" +
+            "  // The child's id is needed",
+            "  RETURN_IF_ERROR(PrepareNames({{parent, name}}));\n" +
+            "  ASSIGN_OR_RETURN(Credentials caller, " +
+            "req.Caller(opts_.proc_dir), ErrnoToStatus(EIO, \"\"));\n\n" +
+            "  // The child's id is needed",
+        ),
+        (
+            "a_directory_with_no_row_is_absent",
+            "another-errno",
+            "    attr = ErrnoToStatus(ESTALE, " +
+            "absl::StrCat(\"No cached row for nodeid \", id));\n",
+            "",
+        ),
+        (
+            "an_absent_name_told_as_stale",
+            "another-errno",
+            "LookupResult::Kind::kNegative) {\n    return " +
+            "req.ReplyErrno(ENOENT);",
+            "LookupResult::Kind::kNegative) {\n    return " +
+            "req.ReplyErrno(ESTALE);",
+        ),
+        (
+            "a_boundary_stub_as_of_any_request",
+            "another-errno",
+            "is_dir ? \"rmdir\" : \"unlink\", EBUSY);",
+            "is_dir ? \"rmdir\" : \"unlink\");",
+        ),
+        (
+            "removed_as_root",
+            "unlink-caller",
+            "UnlinkAt(ctx_, caller, parent, name, flags));",
+            "UnlinkAt(ctx_, Credentials{}, parent, name, flags));",
+        ),
+        (
+            "dropped_after_the_reply",
+            "drop-after-the-reply",
+            "  DropKernelAttrs(std::to_array({parent, child.id}), kOp);\n" +
+            "  return req.ReplyErrno(0);",
+            "  absl::Status replied = req.ReplyErrno(0);\n" +
+            "  DropKernelAttrs(std::to_array({parent, child.id}), kOp);\n" +
+            "  return replied;",
+        ),
+        (
+            "another_object_dropped_too",
+            "drop-of-another",
+            "std::to_array({parent, child.id}), kOp",
+            "std::to_array({parent, child.id, child.id + 1}), kOp",
         ),
         (
             "failure_drops_nothing",
@@ -16779,8 +16842,8 @@ UNLINK_STEP_PLANTS = {
         ":removal_stubs",
         "unlink_step_file",
         "answer",
-        "  if (!g_removal.backing.removed) return AnyErrno();\n",
-        "  if (g_removal.backing.removed) return AnyErrno();\n",
+        "  if (!g_removal.backing.removed) return FailedSyscall();\n",
+        "  if (g_removal.backing.removed) return FailedSyscall();\n",
     ),
     "an_error_that_removes": (
         "//tools/kernel_proof:name_calls",
