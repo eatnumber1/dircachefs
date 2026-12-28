@@ -18,13 +18,41 @@
 // request's interrupt. Where nothing fails and no other change overlaps, all
 // that is known is recorded: the absent name, both objects' attributes, and
 // that the row of an object that is gone goes.
+//
+// With NFS, SOURCE is on a server that forgets a file with its last name and
+// that may do what it is told and have its answer lost
+// (Context::hidden_files). Then all this holds too, of the links and the names
+// that programs may know of, and:
+// - A file that a program may have by the name, or that has no other, is
+//   hidden first: an unlinkat takes the name only if that was refused, or if
+//   its row or the parent's could not be read. (A program may have a closed
+//   file so too, mapped.)
+// - A hidden name stays while the file is open or is kept for the kernel, and
+//   goes with the file's row otherwise.
+// - An answer that says that nothing was removed is of a name that is as it
+//   was; if it is not, or that is not known, the answer is EINTR.
+// - The names that wait in the parent are tried before phase 1.
+// - No modification time from before the removal is kept after it.
+// - If the client may have made a name of its own, both objects are suspect,
+//   the directory is listed again, and neither is recorded as known.
+// - A directory that the server says is not empty is emptied of hidden names,
+//   and if that is done its removal is asked for again, of which all this
+//   holds as if it were the first.
+// - The note of a removed directory goes, and what was suspected of it.
 
 // Assumed, as the contract of a lookup: that it leaves the invariant too, also
-// where it makes the child's row.
+// where it makes the child's row. On NFS the clause links-old too, that a row
+// that is marked current counts the links that programs know of: a removal
+// leaves it, but no other request is shown to yet, nor a start (F3214).
 
-// Not covered: a source on NFS, where the parent's attributes too may go
-// stale unseen (Context::hidden_files) and the errors of dcfs/hidden_files.h
-// are answered too; a parent that is a stub, other ids than these two, deletes
+// Not covered: on NFS, names that an earlier run left (HiddenFiles::IsPrior,
+// Before::cache_missed_removals), two hidden names of the child, more than one
+// that waits, that the listing is not read again if that could not be recorded
+// (MarkDirComplete), the parent's attributes that may go stale unseen, that
+// a name of the program's own may look like a hidden one (GiveWay), and what
+// the change of a hidden name does (ChangeHiddenName, EmptyOfHiddenNames), of
+// which the stubs say that it leaves the parent's attributes unknown; a parent
+// that is a stub, other ids than these two, deletes
 // refused earlier (RetryRefusedDeletes), and a commit that fails but is
 // durable.
 #include <cstdint>
@@ -45,6 +73,16 @@
 #include "tools/parser_proof/io_ghost.h"
 #include "tools/parser_proof/removal_ghost.h"
 
+#ifdef NFS
+#include <cerrno>
+#include <utility>
+
+#include "dcfs/hidden_files.h"
+#include "dcfs/hidden_name_notes.h"
+#include "dcfs/silly_renames.h"
+#include "tools/parser_proof/nfs_removal_ghost.h"
+#endif
+
 namespace dcfs {
 namespace {
 
@@ -60,13 +98,23 @@ union Storage {
   T value;
 };
 
+#ifdef NFS
+constexpr bool kIsNfs = true;
+#else
+constexpr bool kIsNfs = false;
+#endif
+
 class Kernel final : public KernelCache {
  public:
   absl::Status DropAttributes(uint64_t ino) override {
     // Dropped before what follows is recorded, the kernel could be given the
     // old attributes again; after a failure nothing is.
     Check(g_removal.backing.asked && g_removal.transactions == 0, "drop-early");
-    Check(!g_removal.in_flight || !g_removal.backing.removed, "drop-early");
+    bool is_early = g_removal.in_flight && g_removal.backing.removed;
+    // On NFS they are dropped also when a name of the client's is suspected,
+    // which does not stand for the drop that is due later.
+    Check(kIsNfs || !is_early, "drop-early");
+    if (is_early) return absl::OkStatus();
     Check(!g_removal.replied, "drop-after-the-reply");
     InodeId id = static_cast<InodeId>(ino);
     Check(id == g_removal.parent || id == g_removal.child, "drop-of-another");
@@ -88,11 +136,21 @@ constexpr bool kIsDir = false;
 void CheckAllIsRecorded() {
   const Database &db = g_removal.db;
   Check(db.name == LookupResult::Kind::kNegative, "absence-not-recorded");
-  Check(db.parent.known && db.parent.fresh, "parent-not-recorded");
+#ifdef NFS
+  // A hidden name that went after it changed the parent again.
+  bool is_later = g_nfs.changed_later;
+#else
+  bool is_later = false;
+#endif
+  Check(is_later || g_removal.parent_suspect ||
+            (db.parent.known && db.parent.fresh),
+        "parent-not-recorded");
   bool gone = g_removal.is_dir || g_removal.backing.links == 0;
-  if (gone && !g_removal.open) Check(!db.child_row, "row-left");
+  if (gone && !g_removal.open && !g_removal.child_suspect) {
+    Check(!db.child_row, "row-left");
+  }
   if (!gone && !g_removal.open && !g_removal.written &&
-      !g_removal.unseen_besides) {
+      !g_removal.unseen_besides && !g_removal.child_suspect) {
     Check(db.child.known && db.child.fresh, "child-not-recorded");
   }
 }
@@ -121,15 +179,85 @@ Database AnyDatabase() {
   db.parent_dirty = Either("parent-dirty");
   db.child_dirty = Either("child-dirty");
   db.child_store_row = !db.child_dirty && Either("child-store-row");
-  db.child_held = Either("child-held");
+  // (A directory's open is not kept, and it is stored to by requests alone.)
+  db.child_held = !kIsDir && Either("child-held");
   db.child_held_written = Either("child-held-written");
   return db;
 }
 
-void Prove() {
+#ifdef NFS
+// SOURCE's hidden files, whose own state is the stubs'.
+void PutHiddenFiles(Context &ctx) {
+  Storage<HiddenNameNotes> notes;
+  Storage<SillyRenames> silly_renames;
+  ctx.hidden_files.emplace(*Cleared(notes.value), "",
+                           std::move(*Cleared(silly_renames.value)));
+  g_nfs.waits = Either("a-name-waits");
+  g_nfs.opened_by_name = !kIsDir && Either("opened-by-the-name");
+  g_nfs.hidden = !kIsDir && Either("hidden-before");
+  g_nfs.links_before = g_removal.backing.links;
+  g_nfs.parent_time_kept = g_nfs.child_time_kept = true;
+}
+
+void CheckHiddenFiles(const HiddenFiles &hidden_files) {
+  Check(!hidden_files.Changing(), "change-not-ended");
+  if (g_removal.backing.asked) {
+    Check(!g_nfs.waits || g_nfs.waiting_tried, "still-waits");
+  }
+  Check(g_nfs.client_asked || !g_removal.backing.asked, "client-not-asked");
+  Check(!g_nfs.emptied || g_removal.backing.asked, "not-asked-again");
+  bool is_not_empty = g_removal.error == ENOTEMPTY || g_removal.error == EEXIST;
+  if (kIsDir && g_removal.backing.asked && is_not_empty) {
+    Check(g_nfs.emptying_tried || g_removal.row_unread, "not-emptied");
+  }
+  if (g_nfs.client_made) {
+    Check(g_nfs.suspect && g_nfs.listed_again && g_nfs.reading_dropped,
+          "clients-name-not-looked-for");
+    Check(g_removal.dropped_parent && g_removal.dropped_child, "not-dropped");
+  }
+  if (!g_removal.backing.removed) return;
+  Check(!g_nfs.parent_time_kept && !g_nfs.child_time_kept, "old-time-kept");
+  if (kIsDir) {
+    Check(g_nfs.suspicion_ended || g_removal.row_unread, "still-suspect");
+    Check(g_nfs.note_forgotten || g_nfs.note_unread || g_removal.row_unread,
+          "note-left");
+    return;
+  }
+  bool is_needed = g_nfs.opened_by_name || g_nfs.links_before == 1;
+  Check(!is_needed || g_nfs.hidden_now || g_nfs.hiding_refused ||
+            g_removal.row_unread,
+        "file-lost");
+  if (!g_removal.db.child_row && !g_removal.kept && !g_removal.forgotten) {
+    Check(!g_nfs.hidden, "hidden-for-ever");
+  }
+  if (g_nfs.hidden_now && !g_removal.db.child_row && g_removal.counted &&
+      !g_removal.hold_refused) {
+    Check(g_removal.kept, "not-kept-for-the-kernel");
+  }
+}
+#endif
+
+// Red in the runs that show that there is such an answer.
+void CheckVacuity([[maybe_unused]] bool success,
+                  [[maybe_unused]] const absl::Status &answer) {
+#ifdef VACUITY_ACCEPT
+  // (The row of an open file stays.)
+  if (success && !g_removal.forgotten &&
+      g_removal.db.child_row == g_removal.open) {
+    Check(false, "vacuity-accept");
+  }
+#endif
+#ifdef VACUITY_REFUSE
+  if (!answer.ok() && g_removal.backing.asked) Check(false, "vacuity-refuse");
+#endif
+}
+
+// Any state that a request before this one may leave, and what this one meets.
+void AnyStart() {
   g_removal.parent = kRemovedParent;
   g_removal.child = kRemovedChild;
   g_removal.is_dir = kIsDir;
+  g_removal.on_nfs = kIsNfs;
   g_removal.caller = Any32("uid");
   g_removal.owns_parent = Either("owns-parent");
   g_removal.owns_child = Either("owns-child");
@@ -142,20 +270,29 @@ void Prove() {
       .changes_though_it_fails = Either("changed-though-an-error")};
   // (A directory's open is not kept.)
   g_removal.open = !kIsDir && Either("open-in-dcfs");
+#ifdef IS_OPEN
+  Assume(g_removal.open == IS_OPEN);
+#endif
   g_removal.written = !kIsDir && Either("written");
   g_removal.unseen_besides = !kIsDir && Either("stored-to-unseen");
+  g_removal.parent_suspect = kIsNfs && Either("parent-suspect");
+  g_removal.child_suspect = kIsNfs && Either("child-suspect");
   g_removal.unrecorded =
       g_removal.open && !g_removal.written && Either("open-unrecorded");
   g_removal.parent_unsynced = Either("parent-unsynced");
   g_removal.child_unsynced = Either("child-unsynced");
   g_removal.child_store_unsynced = !kIsDir && Either("store-unsynced");
   g_removal.counted = Either("held-by-the-kernel");
-  g_removal.renames_held = Either("renames-held-files");
+  g_removal.renames_held = kIsNfs || Either("renames-held-files");
   g_removal.db = AnyDatabase();
   g_removal.on_disk = AnyDatabase();
   AssumeTheInvariant();
   // (One with no row before is none that this request deletes.)
   g_removal.forgotten = !g_removal.db.child_row;
+}
+
+void Prove() {
+  AnyStart();
   Storage<sqlite3::Connection> db;
   Storage<std::remove_reference_t<decltype(Context::mounts)>> mounts;
   Storage<absl::BitGen> numbers;
@@ -165,6 +302,9 @@ void Prove() {
       Context{.db = db.value, .mounts = mounts.value, .rng = numbers.value};
   ctx.value.kernel_cache = &kernel;
   ctx.value.filesystem.removal_renames_held_files = g_removal.renames_held;
+#ifdef NFS
+  PutHiddenFiles(ctx.value);
+#endif
   Storage<DirCacheFS> fs;
   Storage<DirCacheFS::Options> options;
   new (&options.value) DirCacheFS::Options();
@@ -189,18 +329,14 @@ void Prove() {
     Check(g_removal.kept, "not-kept-for-the-kernel");
   }
   Check(!g_removal.kept || !g_removal.db.child_row, "kept-with-a-row");
+#ifdef NFS
+  CheckHiddenFiles(*ctx.value.hidden_files);
+#endif
   if (success && !g_removal.failed && g_removal.owns_parent &&
       g_removal.owns_child) {
     CheckAllIsRecorded();
   }
-#ifdef VACUITY_ACCEPT
-  if (success && !g_removal.db.child_row && !g_removal.forgotten) {
-    Check(false, "vacuity-accept");
-  }
-#endif
-#ifdef VACUITY_REFUSE
-  if (!answer.ok() && g_removal.backing.asked) Check(false, "vacuity-refuse");
-#endif
+  CheckVacuity(success, answer);
 }
 
 }  // namespace
