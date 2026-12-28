@@ -22,7 +22,8 @@
 // - the change is told once, if it was recorded and no mount covers it;
 // - an error leaves everything as it was, and tells nothing.
 //
-// Not covered: the warning; a held file that only WrittenFiles or
+// Not covered: a file on NFS whose last name became one of the client's own
+// (Context::hidden_files); the warning; a held file that only WrittenFiles or
 // RemovedIdentities knows (harness_refresh_attrs.cc says why); a time whose
 // seconds do not fit 32 bits; a caller's own transaction (RecordChild), whose
 // rollback may follow after the change was told; that each stub is what its
