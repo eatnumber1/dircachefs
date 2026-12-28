@@ -47,6 +47,39 @@ DESCRIPTOR_EDITS = [
     ("include/linux/file.h", "s/fd\\.word & FDPUT_FPUT/0/"),
 ]
 
+# A pointer that is an errno (ERR_PTR) is a number, which crux-llvm compares
+# with no pointer. The glue has these three.
+ERROR_POINTER_EDITS = [
+    (
+        "include/linux/err.h",
+        "s/return \\(void \\*\\) error;/return kernel_proof_error(error);/",
+    ),
+    (
+        "include/linux/err.h",
+        "s/IS_ERR_VALUE\\(\\(unsigned long\\)ptr\\)/" +
+        "kernel_proof_is_error(ptr)/",
+    ),
+    (
+        "include/linux/err.h",
+        "s/return \\(long\\) ptr;/return kernel_proof_error_of(ptr);/",
+    ),
+    (
+        "include/linux/err.h",
+        "s/^#define MAX_ERRNO.*/&\\n" +
+        "void *kernel_proof_error(long error);\\n" +
+        "bool kernel_proof_is_error(const void *pointer);\\n" +
+        "long kernel_proof_error_of(const void *pointer);/",
+    ),
+]
+
+# From 7.0 on: a guard that is given no lock notes with the number 1, in place
+# of a lock's address, that it holds, and asks whether that is an errno. Any
+# address does.
+GUARD_EDIT = (
+    "include/linux/cleanup.h",
+    "s/\\.lock = \\(void\\*\\)1/.lock = (void *)\"held\"/",
+)
+
 # As dcfs's bitcode (@bedrock//bedrock/proof:bitcode.bzl): no jump tables and no
 # speculation. The kernel's short wchar_t would be a module flag at odds with
 # the C library's, and no debug records are read.
@@ -91,6 +124,9 @@ OPERAND_REWRITE = (
     "s/= (tail )?call i64 asm \"\", \"=r,0,[^\"]*\"\\(i64 " +
     "(range\\([^)]*\\) )?(%[A-Za-z0-9_.]+)\\).*/= add i64 \\3, 0/"
 )
+
+# For a `rewrite`: a value that LLVM calls poison is any value.
+POISON_REWRITE = "s/([ ,(])poison([,) ]|$$)/\\1undef\\2/g"
 
 def kernel_bitcode(
         name,
