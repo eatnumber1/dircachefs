@@ -30,6 +30,9 @@ UPDATE dirty SET carried = 0 WHERE carried = 1
 UPDATE inodes SET attrs_valid = 0
 | A start that finds SOURCE's mount mapping ids otherwise trusts no owner.
 
+UPDATE dentries SET state = 'unknown' WHERE state = 'refused'
+| The same start, of a stub's owner. Partial index dentries_refused.
+
 UPDATE xattrs SET state = 'unknown', value = NULL, recorded = 0 WHERE state =
 'present'
 | The same start trusts no ACL and no file capability either.

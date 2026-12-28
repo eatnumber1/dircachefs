@@ -5473,6 +5473,87 @@ qemu_cc_test(
     ],
 )
 
+# Makes directories whose names dcfs cannot keep (guest/unkept_names.h).
+cc_library(
+    name = "unkept_names",
+    testonly = 1,
+    srcs = ["guest/unkept_names.cc"],
+    hdrs = ["guest/unkept_names.h"],
+    visibility = ["//visibility:private"],
+    deps = [
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@bedrock//bedrock:backing_syscalls",
+        "@bedrock//bedrock:syscalls",
+    ],
+)
+
+# The directories that dcfs refuses for how the filesystem treats their names,
+# case-insensitive and encrypted ones, below SOURCE and as SOURCE
+# (guest/refused_directories_test.cc; docs/plan/phases/16).
+qemu_cc_test(
+    name = "refused_directories_test",
+    size = "small",
+    srcs = ["guest/refused_directories_test.cc"],
+    dcfs = True,
+    disks = [(
+        "vdb",
+        "ext4",
+        "320M",
+        "-O casefold,encrypt -E encoding=utf8",
+    )],
+    mem = MEM_BIG_MODULES,
+    deps = [
+        ":dcfs_mount",
+        ":guest",
+        ":unkept_names",
+        "@bedrock//bedrock:backing_syscalls",
+        "@bedrock//bedrock:status",
+        "@bedrock//bedrock:subprocess",
+        "@bedrock//bedrock:syscalls",
+        "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@bedrock//bedrock/testonly:files",
+        "//dcfs:file_handle",
+        "//dcfs:subvolume",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# guest/kernel_facts_unkept_names_test.cc: why it refuses them.
+kernel_facts_test(
+    name = "kernel_facts_unkept_names_test",
+    size = "small",
+    srcs = ["guest/kernel_facts_unkept_names_test.cc"],
+    disks = [(
+        "vdb",
+        "ext4",
+        "320M",
+        "-O casefold,encrypt -E encoding=utf8",
+    )],
+    mem = MEM_BIG_MODULES,
+    deps = [
+        ":guest",
+        ":unkept_names",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@bedrock//bedrock:backing_syscalls",
+        "@bedrock//bedrock:status",
+        "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@bedrock//bedrock/testonly:files",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # Whether subvolumes nobody binds over wake an idle disk
 # (guest/unbound_subvolume_idle_test.cc; F1549): with the caches dropped, the
 # scan of a pool's stubs reads no more than the scan of ordinary directories.

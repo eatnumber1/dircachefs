@@ -1361,7 +1361,8 @@ absl::StatusOr<int64_t> CarryDirty(Context &ctx);
 
 // At a start whose SOURCE may map ids otherwise than the last one's: every
 // owner and group, and so all attributes, are unknown, and so is the value of
-// every xattr (an ACL and a file capability have ids in them). The names, the
+// every xattr (an ACL and a file capability have ids in them), and each refused
+// name, whose stub's row has an owner. The other names, the
 // marks, the link counts and the times stay: the times of a directory and a
 // symlink are the only record of what dcfs stamped. In the caller's
 // transaction.

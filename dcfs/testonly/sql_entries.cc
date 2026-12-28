@@ -610,8 +610,8 @@ SqlOutcome NoneCarried(const SqlDb &db, std::span<const SqlCell>) {
   return out;
 }
 
-// ForgetEveryOwner: no attributes are known, and no xattr's value; which names
-// there are, and which there are not, still is.
+// ForgetEveryOwner: no attributes are known, no xattr's value and no refused
+// name; which other names there are, and which there are not, still is.
 SqlOutcome NoOwnerKnown(const SqlDb &db, std::span<const SqlCell>) {
   SqlOutcome out{.after = db};
   for (const SqlRow &row : SqlRowsOf(out.after, "inodes")) {
@@ -621,6 +621,9 @@ SqlOutcome NoOwnerKnown(const SqlDb &db, std::span<const SqlCell>) {
     if (row["state"] != SqlCell("present")) continue;
     row["state"] = "unknown";
     row["value"] = SqlCell{};
+  }
+  for (const SqlRow &row : SqlRowsOf(out.after, "dentries")) {
+    if (row["state"] == SqlCell("refused")) row["state"] = "unknown";
   }
   return out;
 }
@@ -1871,8 +1874,9 @@ std::vector<SqlEntry> MakeDirtyEntries() {
   entries.push_back(SqlEntry{
       .name = "ForgetEveryOwner",
       .group = SqlGroup::kDirty,
-      .tables = {"inodes", "xattrs"},
-      .statements = {kSqlForgetAllAttributes, kSqlForgetAllXattrValues},
+      .tables = {"inodes", "xattrs", "dentries", "subvolumes", "cache_state"},
+      .statements = {kSqlForgetAllAttributes, kSqlForgetAllRefused,
+                     kSqlForgetAllXattrValues},
       .arguments = "",
       .function = [](Context &ctx, std::span<const SqlCell>)
           -> absl::StatusOr<std::vector<SqlCells>> {
@@ -1880,8 +1884,15 @@ std::vector<SqlEntry> MakeDirtyEntries() {
         return std::vector<SqlCells>{};
       },
       .spec = NoOwnerKnown,
-      // A present xattr has a value, by a CHECK.
-      .vary = {"xattrs.value"}});
+      // A present xattr has a value, and a present name an inode, by a CHECK.
+      .vary = {"xattrs.value", "dentries.inode"},
+      .equivalent = {
+          {.mutant = "drop trigger dentries_unrefused",
+           .reason = "its WHEN wants a name going to present or absent; this "
+                     "only sets unknown"},
+          {.mutant = "drop trigger subvolumes_dropped",
+           .reason = "no stub row is deleted here, so the counter is not "
+                     "touched"}}});
   entries.push_back(
       SqlEntry{.name = "DoubtUnlinkedRows",
                .group = SqlGroup::kDirty,

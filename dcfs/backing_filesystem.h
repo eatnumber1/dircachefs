@@ -146,6 +146,15 @@ struct BackingFilesystem {
   // S_APPEND nor S_IMMUTABLE (fs/nfs, Linux v6.12, v6.18, v7.3-rc7).
   bool has_inode_flags = true;
 
+  // Whether a directory may be case-insensitive (FS_CASEFOLD_FL, chattr +F):
+  // ext4 with the casefold feature, tmpfs and f2fs have such, and generically
+  // it is asked of each one. xfs and btrfs have no such flag
+  // (fs/xfs/xfs_ioctl.c:xfs_fileattr_get, fs/btrfs/ioctl.c:
+  // btrfs_inode_flags_to_fsflags, Linux v6.18), and an NFS client no flags.
+  // Read, not pinned: if one of them had it, a directory with it would be
+  // served with wrong answers, as before the flag was asked for
+  bool has_casefold_directories = true;
+
   // Whether FS_IOC_GETVERSION gives an inode's generation. Generically asked,
   // and unknown where it is no request of the filesystem's; an NFS client has
   // none, and the open that the question needs is a request to the server for

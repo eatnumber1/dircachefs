@@ -1463,13 +1463,12 @@ absl::StatusOr<EntryReply> DirCacheFS::StubEntry(InodeId id) {
   if (IsMadePlaceholder(id)) {
     ASSIGN_OR_RETURN(reply, PlaceholderAttr(*stub));
   } else if (IsPlaceholderStub(id)) {
-    // An automount point: as its directory's listing read it. To ask again is a
-    // request to the server, which may be away, for a directory that is there
-    // to be mounted over. A change of the other filesystem's root shows at the
-    // next listing. Its owner shows by no id mapping, which could change: only
-    // NFS has such points of the file systems that dcfs takes (cifs, afs,
-    // autofs, debugfs and fuse have no UUID), and it allows no idmapped mount.
-    // Pinned: NfsFactsTest.AnNfsMountCannotBeIdmapped
+    // An automount point, or a case-insensitive or encrypted directory: as its
+    // directory's listing read it. To ask again is a request to the server,
+    // which may be away, or a read of the disk, for a directory that is there
+    // to be mounted over. A change of it shows at the next listing. Its owner
+    // is of SOURCE's id mapping, and is read again if that changes
+    // (cache::ForgetEveryOwner).
     reply = ReplyAttr{.attr = stub->attr};
     reply.attr.valid = true;
   } else {
@@ -1911,9 +1910,10 @@ absl::Status DirCacheFS::RefuseStub(FuseRequest &req, InodeId id,
                << (stub.ok() ? EscapeBytes(stub->name) : "(unreadable)")
                << " (nodeid " << static_cast<uint64_t>(id) << ", in directory "
                << (stub.ok() ? stub->parent : 0) << ") with " << ErrnoName(err)
-               << ": a subvolume, or a share the NFS client would mount "
-                  "there, which one dcfs does not cross: mount it over the "
-                  "stub (see dcfs(8)); logged once per stub";
+               << ": a subvolume, a share the NFS client would mount there, or "
+                  "a case-insensitive or encrypted directory, none of which "
+                  "dcfs serves: mount it over the stub (see dcfs(8)); logged "
+                  "once per stub";
   }
   return req.ReplyErrno(err);
 }

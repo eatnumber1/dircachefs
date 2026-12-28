@@ -94,6 +94,7 @@
 #include "dcfs/hidden_names.h"
 #include "dcfs/interrupted_readings.h"
 #include "dcfs/interruption_point.h"
+#include "dcfs/ioctl_allowing_o_path.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/migrate.h"
 #include "dcfs/mount_fds.h"
@@ -115,8 +116,11 @@ namespace {
 
 // Everything the cache stores about an inode's attributes.
 constexpr unsigned int kAttrMask = STATX_BASIC_STATS | STATX_BTIME;
-// A directory's device, all that IsBoundary compares: statx has no mask bit
-// for it and fills stx_dev_major and stx_dev_minor always (statx(2)).
+// A directory's device, all that IsBoundary compares, and its attribute flags
+// and type (WhyNamesCannotBeKept): statx has no mask bit for the first two, and
+// fills stx_dev_major, stx_dev_minor and stx_attributes always (statx(2)), and
+// so the type of an inode (fs/stat.c:generic_fillattr, Linux v6.18).
+// Read, not pinned: without the type a refused directory would be served.
 constexpr unsigned int kDeviceMask = 0;
 
 // getdents64 buffer size: large enough that a typical directory is read in
@@ -328,7 +332,49 @@ bool IsBoundary(const struct statx &parent, const struct statx &child) {
           IsAutomountPoint(child));
 }
 
+absl::StatusOr<std::optional<std::string_view>> WhyNamesCannotBeKept(
+    const BackingFilesystem &filesystem, const FileDescriptor &fd,
+    const struct statx &stx) {
+  if (!S_ISDIR(stx.stx_mode)) return std::nullopt;
+  if ((stx.stx_attributes & STATX_ATTR_ENCRYPTED) != 0) return "encrypted";
+  if (!filesystem.has_casefold_directories) return std::nullopt;
+  int flags = 0;
+  absl::Status asked = IoctlAllowingOPath<FS_IOC_GETFLAGS>(fd, &flags);
+  switch (ErrnoOf(asked)) {
+    case 0:
+      break;
+    // A filesystem without these flags has no such directories.
+    case ENOTTY:
+    case EOPNOTSUPP:
+    case ENOSYS:
+    // Nor can one that dcfs may not open be listed.
+    case EACCES:
+    case EPERM:
+      return std::nullopt;
+    default:
+      return asked;
+  }
+  if ((flags & FS_CASEFOLD_FL) != 0) return "case-insensitive";
+  return std::nullopt;
+}
+
 namespace {
+
+// ENOTSUP if dcfs cannot keep the names in the directory `fd`, which the
+// status calls `what`.
+absl::Status RefuseIfNamesCannotBeKept(const BackingFilesystem &filesystem,
+                                       const FileDescriptor &fd,
+                                       const struct statx &stx,
+                                       std::string_view what) {
+  ASSIGN_OR_RETURN(std::optional<std::string_view> why,
+                   WhyNamesCannotBeKept(filesystem, fd, stx));
+  if (!why.has_value()) return absl::OkStatus();
+  return ProducedErrnoToStatus(
+      ENOTSUP,
+      absl::StrCat(what, " is ", *why,
+                   ": the names in such a directory are not always the same, "
+                   "so dcfs cannot cache them and does not serve it"));
+}
 
 // The root is reached through the source mount fd, which InitRoot made an
 // fd on the root itself: that needs no handle decoding, and since the fd
@@ -781,6 +827,17 @@ void LogRefusedBoundary(InodeId dir, std::string_view name) {
   // left for later.
 }
 
+// Logs that `name` under `dir` is refused for `why` (WhyNamesCannotBeKept): an
+// error, as nobody asked for it. As often as LogRefusedBoundary.
+void LogRefusedNames(InodeId dir, std::string_view name, std::string_view why) {
+  LOG(ERROR) << "directory " << EscapeBytes(name) << " under inode " << dir
+             << " is " << why
+             << ": the names in such a directory are not always the same, so "
+                "dcfs cannot cache them. It is served as an empty stub "
+                "directory: everything inside it is refused (ENOTSUP); mount "
+                "the directory itself over it (see dcfs(8))";
+}
+
 // A subvolume boundary a probe met: its root's statx (the stub's
 // attributes) and the stub's identity, or why it could not be had (a failed
 // BTRFS_IOC_GET_SUBVOL_INFO): the name is then left unknown.
@@ -879,6 +936,16 @@ absl::StatusOr<std::optional<ChildRecord>> ProbeChild(
     on_read({.kind = NameProbe::Kind::kRefused});
     return std::nullopt;
   }
+  ASSIGN_OR_RETURN(std::optional<std::string_view> why,
+                   WhyNamesCannotBeKept(ctx.filesystem, *child, stx));
+  if (why.has_value()) {
+    // It has an inode number of its own on SOURCE's filesystem, but the row of
+    // a stub has none (SubvolumeRow), as an automount point's.
+    refused = RefusedBoundary{.root = stx, .identity = Placeholder{}};
+    LogRefusedNames(dir, name, *why);
+    on_read({.kind = NameProbe::Kind::kRefused});
+    return std::nullopt;
+  }
   on_read(ProbeOf(stx));
 
   return ProbeObject(ctx, *child, name, stx);
@@ -923,6 +990,8 @@ absl::StatusOr<RootProbe> Probe(Context &ctx, const FileDescriptor &source_fd) {
   }
   RETURN_IF_ERROR(
       RefuseReservedIno(probe.filesystem, probe.stx, "the source directory"));
+  RETURN_IF_ERROR(RefuseIfNamesCannotBeKept(probe.filesystem, source_fd,
+                                            probe.stx, "the source directory"));
   probe.identity.backing_ino = probe.stx.stx_ino;
   ASSIGN_OR_RETURN(
       probe.identity.backing_gen,
@@ -3212,6 +3281,10 @@ absl::StatusOr<Populated> PopulateDirectory(Context &ctx, InodeId dir) {
   BackingCall(ctx, "statx");
   ASSIGN_OR_RETURN(struct statx dir_stx,
                    BackingStatx(names.fd(), "", AT_EMPTY_PATH, kDeviceMask));
+  // One that an older dcfs, or a change behind this one, left as any other.
+  RETURN_IF_ERROR(
+      RefuseIfNamesCannotBeKept(ctx.filesystem, names.fd(), dir_stx,
+                                absl::StrCat("the directory of inode ", dir)));
   ASSIGN_OR_RETURN(bool suspect, LooksForNamesOfClient(ctx, dir, names.fd()));
 
   ASSIGN_OR_RETURN(ListedChildren listed,
@@ -3507,6 +3580,7 @@ absl::StatusOr<FoundDirectory> RecordDirectory(Context &ctx,
   if (root_attr.backing_ino == stx.stx_ino) {
     return FoundDirectory{.id = kRootInode};
   }
+  RETURN_IF_ERROR(RefuseIfNamesCannotBeKept(ctx.filesystem, fd, stx, what));
   BackingCall(ctx, "FileHandle::FromFd, ReadGeneration");
   ASSIGN_OR_RETURN(FileHandle handle, FileHandle::FromFd(fd));
   ASSIGN_OR_RETURN(uint64_t gen,
@@ -3620,6 +3694,9 @@ absl::StatusOr<FoundByNumber> FindByNumber(Context &ctx, const ProcDir &proc,
     absl::Status up = BackingOpenat(fd, "..", O_PATH | O_DIRECTORY).status();
     if (ErrnoOf(up) == ENOENT) return NoSuchObject(id, "is outside SOURCE");
     RETURN_IF_ERROR(up);
+    ASSIGN_OR_RETURN(std::optional<std::string_view> why,
+                     WhyNamesCannotBeKept(ctx.filesystem, fd, found.stx));
+    if (why.has_value()) return NoSuchObject(id, absl::StrCat("is ", *why));
     return found;
   }
   ASSIGN_OR_RETURN(bool whole,

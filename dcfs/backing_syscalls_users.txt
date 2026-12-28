@@ -176,6 +176,7 @@ fusewire+//fusewire/testonly:raw_fuse
 //test/qemu:kernel_facts_handle_bytes_test_btrfs_bin
 //test/qemu:kernel_facts_handle_bytes_test_ext4_bin
 //test/qemu:kernel_facts_handle_bytes_test_xfs_bin
+//test/qemu:kernel_facts_unkept_names_test_bin
 //test/qemu:kernel_facts_xfs_bulkstat_test_bin
 //test/qemu:exported_handle
 //dcfs:subprocess_test_bin
@@ -517,6 +518,8 @@ bedrock+//bedrock:syscalls_signals_test_lib
 //test/qemu:names_below_test_btrfs_bin
 //test/qemu:names_below_test_ext4_bin
 //test/qemu:names_below_test_xfs_bin
+//test/qemu:refused_directories_test_bin
+//test/qemu:unkept_names
 //test/qemu:socket_io
 //test/qemu:unix_links_test
 //test/qemu:unix_time_travel_link

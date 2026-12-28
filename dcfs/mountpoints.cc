@@ -52,7 +52,9 @@ absl::StatusOr<MountpointsOnBacking> CheckMountpointsOnBacking(
                             << read.status());
     }
     struct statx stx = *read;
-    if (IsBoundary(source, stx)) {
+    ASSIGN_OR_RETURN(std::optional<std::string_view> names_not_kept,
+                     WhyNamesCannotBeKept(filesystem, *dir, stx));
+    if (IsBoundary(source, stx) || names_not_kept.has_value()) {
       found[name] = std::nullopt;
       continue;
     }

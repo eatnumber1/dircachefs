@@ -143,11 +143,15 @@ absl::StatusOr<std::string> TargetOf(const FileDescriptor &link,
 }
 
 // What stands at a boundary (IsBoundary), as the cache would name its stub:
-// nullopt for one that has no identity of its own, a snapshot's placeholder.
+// nullopt for one that has no identity of its own, a snapshot's placeholder or
+// a directory whose names cannot be kept.
 absl::StatusOr<std::optional<InodeId>> StubAt(
     const BackingFilesystem &filesystem, const FileDescriptor &fd,
     const struct statx &stx) {
   if (filesystem.empty_subvolume_dir_ino == stx.stx_ino) return std::nullopt;
+  ASSIGN_OR_RETURN(std::optional<std::string_view> names_not_kept,
+                   WhyNamesCannotBeKept(filesystem, fd, stx));
+  if (names_not_kept.has_value()) return std::nullopt;
   ASSIGN_OR_RETURN(SubvolumeInfo info, GetSubvolumeInfo(fd));
   ASSIGN_OR_RETURN(SubvolumeIdentity identity, DeriveSubvolumeIdentity(info));
   return std::optional<InodeId>(StubId(identity));
@@ -578,8 +582,14 @@ absl::Status Comparison::CompareName(const DirectoryToRead &dir,
     Unread(path, stx.status());
     return absl::OkStatus();
   }
+  absl::StatusOr<std::optional<std::string_view>> names_not_kept =
+      WhyNamesCannotBeKept(ctx_.filesystem, *there, *stx);
+  if (!names_not_kept.ok()) {
+    Unread(path, names_not_kept.status());
+    return absl::OkStatus();
+  }
   return OrDiffers(path,
-                   IsBoundary(dir_stx, *stx)
+                   IsBoundary(dir_stx, *stx) || names_not_kept->has_value()
                        ? CompareBoundary(dir, name, path, *there, *stx)
                        : CompareWhatIsThere(dir, name, path, *there, *stx));
 }

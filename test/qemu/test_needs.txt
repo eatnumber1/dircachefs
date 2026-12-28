@@ -70,8 +70,7 @@
 #                     client or server is provided there).
 #   unicode           the kernel has UTF-8 tables (CONFIG_UNICODE): the casefold
 #                     feature of ext4 and chattr +F.
-#   fscrypt           per-file encryption (CONFIG_FS_ENCRYPTION). No test
-#                     uses it yet.
+#   fscrypt           per-file encryption (CONFIG_FS_ENCRYPTION).
 #   ext4_acl          POSIX ACLs on ext4 (CONFIG_EXT4_FS_POSIX_ACL): the test
 #                     sets system.posix_acl_access on a file of an ext4 disk.
 #                     xfs and btrfs have theirs in their module_ needs.
@@ -1093,6 +1092,12 @@
 //test/qemu:kernel_facts_trim_label_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:kernel_facts_trim_label_test_xfs_6_12 | module_xfs | the modules bundle has xfs
 //test/qemu:kernel_facts_trim_label_test_xfs_latest | module_xfs | the modules bundle has xfs
+//test/qemu:kernel_facts_unkept_names_test | fscrypt | the disk is made with -O encrypt, and a directory of it gets an fscrypt policy (guest/unkept_names.cc Encrypt)
+//test/qemu:kernel_facts_unkept_names_test | unicode | the disk is made with -O casefold -E encoding=utf8, and a directory of it gets chattr +F (guest/unkept_names.cc FoldCase)
+//test/qemu:kernel_facts_unkept_names_test_6_12 | fscrypt | the disk is made with -O encrypt, and a directory of it gets an fscrypt policy (guest/unkept_names.cc Encrypt)
+//test/qemu:kernel_facts_unkept_names_test_6_12 | unicode | the disk is made with -O casefold -E encoding=utf8, and a directory of it gets chattr +F (guest/unkept_names.cc FoldCase)
+//test/qemu:kernel_facts_unkept_names_test_latest | fscrypt | the disk is made with -O encrypt, and a directory of it gets an fscrypt policy (guest/unkept_names.cc Encrypt)
+//test/qemu:kernel_facts_unkept_names_test_latest | unicode | the disk is made with -O casefold -E encoding=utf8, and a directory of it gets chattr +F (guest/unkept_names.cc FoldCase)
 //test/qemu:kernel_facts_xfs_acl_test | module_xfs | the modules bundle has xfs
 //test/qemu:kernel_facts_xfs_acl_test_6_12 | module_xfs | the modules bundle has xfs
 //test/qemu:kernel_facts_xfs_acl_test_latest | module_xfs | the modules bundle has xfs
@@ -1354,6 +1359,8 @@
 //test/qemu:readonly_test_ext4 | io_counters | guest/readonly_test.cc:ExpectListedFromTheCache compares the disk's read requests for a verdict
 //test/qemu:readonly_test_xfs | io_counters | guest/readonly_test.cc:ExpectListedFromTheCache compares the disk's read requests for a verdict
 //test/qemu:readonly_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:refused_directories_test | fscrypt | the disk is made with -O encrypt, and a directory of it gets an fscrypt policy (guest/unkept_names.cc Encrypt)
+//test/qemu:refused_directories_test | unicode | the disk is made with -O casefold -E encoding=utf8, and a directory of it gets chattr +F (guest/unkept_names.cc FoldCase)
 //test/qemu:remount_ro_durable_nojournal_test | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:remount_ro_durable_nojournal_test | module_sd_mod | the modules bundle has sd_mod
 //test/qemu:remount_ro_durable_nojournal_test | module_virtio_scsi | the modules bundle has virtio_scsi
