@@ -2506,6 +2506,37 @@ qemu_cc_test(
 )
 
 cc_library(
+    name = "passthrough_registrar",
+    srcs = ["passthrough_registrar.cc"],
+    hdrs = ["passthrough_registrar.h"],
+    deps = [
+      ":backing",
+      "@bedrock//bedrock:ret_check",
+      "@bedrock//bedrock:status",
+      "@bedrock//bedrock:syscalls",
+      "@absl//absl/base:nullability",
+      "@absl//absl/log",
+      "@absl//absl/status",
+      "@absl//absl/status:statusor",
+    ],
+)
+
+qemu_cc_test(
+    name = "passthrough_registrar_test",
+    size = "small",
+    srcs = ["passthrough_registrar_test.cc"],
+    deps = [
+      ":passthrough_registrar",
+      "@bedrock//bedrock:backing_syscalls",
+      "@bedrock//bedrock:syscalls",
+      "@bedrock//bedrock/testonly:assert_ok_and_assign",
+      "@absl//absl/base:log_severity",
+      "@absl//absl/log:scoped_mock_log",
+      "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
     name = "dir_cache_fs",
     visibility = [
         "//dcfs/testonly:__pkg__",
@@ -2533,6 +2564,7 @@ cc_library(
       ":backing",
       ":context",
       ":dead_connections",
+      ":passthrough_registrar",
       ":periodic_sync",
       "@bedrock//bedrock:credentials",
       "@bedrock//bedrock:fusectl",
