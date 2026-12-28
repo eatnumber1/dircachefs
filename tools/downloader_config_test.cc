@@ -168,6 +168,12 @@ TEST_F(BazelrcTest, TheDownloadersConfigurationIsEnabled) {
                                     RequiredVariable("DOWNLOADER_CONFIG"))));
 }
 
+TEST_F(BazelrcTest, ManyRemoteActionsAreSentAtOnce) {
+  EXPECT_THAT(lines_, Contains("common:remote "
+                               "--noexperimental_throttle_remote_action_"
+                               "building"));
+}
+
 TEST_F(BazelrcTest, TheHeapHasOneMaximum) {
   EXPECT_THAT(JavaOptions("-Xmx"),
               ElementsAre(MatchesRegex("-Xmx[0-9]+[gGmM]")));
