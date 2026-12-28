@@ -219,6 +219,13 @@ std::string InvocationLink(std::string_view output);
 std::vector<std::string> LogTail(std::string_view target,
                                  std::string_view output);
 
+// The first 3 failures of googletest in the log of `target` in `output`, as
+// LogTail finds it, without colour: each its `FILE:LINE: Failure` line and the
+// lines from there to an empty one, `...` for those after the tenth. Then `...
+// and N more`. Empty if the log has none.
+std::vector<std::string> FailureMessages(std::string_view target,
+                                         std::string_view output);
+
 // The failing verdict lines (tools/verdict_lines.h) of the log of `target` in
 // `output`, as LogTail finds it: each once, without colour, in order, the
 // first 30 and then `... and N more`. Empty if the log has none, so a log

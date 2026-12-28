@@ -46,6 +46,10 @@ constexpr size_t kLogTailLines = 20;
 // How many failing verdict lines of a log the gate shows: chosen, a page of
 // them, so that a test that fails many cases still names the first ones.
 constexpr size_t kVerdictLines = 30;
+// How many failures' messages of a log the gate shows, and how many lines of
+// each: chosen, a page of them.
+constexpr size_t kMessages = 3;
+constexpr size_t kMessageLines = 10;
 // Seconds over which a test is listed as slow: a report only, chosen.
 constexpr double kSlowSeconds = 300;
 
@@ -590,6 +594,34 @@ std::vector<std::string> LogTail(std::string_view target,
     lines.erase(lines.begin(), lines.end() - kLogTailLines);
   }
   return lines;
+}
+
+std::vector<std::string> FailureMessages(std::string_view target,
+                                         std::string_view output) {
+  std::vector<std::string> shown;
+  size_t messages = 0;
+  // Of the message that the loop is in; none after its empty line.
+  std::optional<size_t> length;
+  for (const std::string &raw : LogLines(target, output)) {
+    std::string line = LineWithoutColour(raw);
+    if (absl::EndsWith(line, ": Failure")) {
+      ++messages;
+      length = 0;
+    } else if (line.empty()) {
+      length.reset();
+    }
+    if (!length.has_value() || messages > kMessages) continue;
+    ++*length;
+    if (*length <= kMessageLines) {
+      shown.push_back(std::move(line));
+    } else if (*length == kMessageLines + 1) {
+      shown.emplace_back("...");
+    }
+  }
+  if (messages > kMessages) {
+    shown.push_back(absl::StrCat("... and ", messages - kMessages, " more"));
+  }
+  return shown;
 }
 
 std::vector<std::string> FailingVerdicts(std::string_view target,
