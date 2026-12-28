@@ -313,12 +313,14 @@ absl::AnyInvocable<void()> &SyncfsHook() {
   return *hook;
 }
 
-// Whether every getdents64 of the backing answers a byte less than the kernel
-// wrote, so that its last record runs past the end, which no kernel's does.
-bool &ShortGetdents() {
-  static bool on = false;
-  return on;
+// How many bytes less than the kernel wrote every getdents64 of the backing
+// answers, so that its last record runs past the end, which no kernel's does.
+size_t &ShortGetdents() {
+  static size_t bytes = 0;
+  return bytes;
 }
+// A part of a word, or a whole one: the records are whole numbers of words.
+constexpr std::array<size_t, 2> kShortBy = {1, sizeof(uint64_t)};
 
 // Fails each getdents64 of the backing with EIO: every one, or those after a
 // directory's first, whose block can be read; or with EINTR, as a network file
@@ -1693,15 +1695,14 @@ absl::StatusOr<ssize_t> WrapGetdents64(const FileDescriptor &fd, void *dirp,
   if (repeats && read.ok()) {
     first->assign(static_cast<const char *>(dirp), static_cast<size_t>(*read));
   }
-  if (!ShortGetdents() || !read.ok() || *read == 0) return read;
+  if (ShortGetdents() == 0 || !read.ok() || *read == 0) return read;
   [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
       calls asm(
           "__dcfs_wrapper_calls_"
           "_ZN7bedrock17BackingGetdents64ERKNS_14FileDescriptorEPvm"){
           WrapperScope::kSuite, ""};
   calls.Fired();
-  --*read;
-  return read;
+  return *read - static_cast<ssize_t>(ShortGetdents());
 }
 
 }  // namespace dcfs
@@ -2140,7 +2141,7 @@ class DirCacheFSTest : public ::testing::Test {
     SyncfsHook() = {};
     SyncfsFailure() = 0;
     FakeFilesystemType().reset();
-    ShortGetdents() = false;
+    ShortGetdents() = 0;
     NamesUnreadable() = UnreadableNames::kNone;
     GetdentsRepeats() = 0;
     FsyncFailsFor() = 0;
@@ -2952,6 +2953,10 @@ class DirCacheFSTest : public ::testing::Test {
     std::string body(name);
     body.push_back('\0');
     return Send(FUSE_UNLINK, static_cast<uint64_t>(parent), body);
+  }
+  Reply Rmdir(InodeId parent, std::string_view name) {
+    return Send(FUSE_RMDIR, static_cast<uint64_t>(parent),
+                absl::StrCat(name, std::string(1, '\0')));
   }
 
   // An fsync of directory `id`: the fsync itself, then the cache's durable
@@ -4270,14 +4275,16 @@ TEST_F(DirCacheFSTest, AListingWhoseWalkFailsIsEioAndNotRecorded) {
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
 
-  ShortGetdents() = true;
-  for (bool plus : {false, true}) {
-    EXPECT_EQ(ErrnoOf(List(d, plus).status()), EIO);
+  for (size_t bytes : kShortBy) {
+    ShortGetdents() = bytes;
+    for (bool plus : {false, true}) {
+      EXPECT_EQ(ErrnoOf(List(d, plus).status()), EIO);
+    }
+    EXPECT_EQ(Lookup(d, "a").first.error, -EIO);
+    EXPECT_THAT(IsDirComplete(ctx_, d), IsOkAndHolds(false));
   }
-  EXPECT_EQ(Lookup(d, "a").first.error, -EIO);
-  EXPECT_THAT(IsDirComplete(ctx_, d), IsOkAndHolds(false));
 
-  ShortGetdents() = false;
+  ShortGetdents() = 0;
   EXPECT_THAT(List(d, false),
               IsOkAndHolds(UnorderedElementsAre(".", "..", "a", "b")));
 }
@@ -17807,6 +17814,48 @@ TEST_F(DirCacheFSTest, StubsWithNoRowAreStaleOffBtrfs) {
   EXPECT_EQ(Lookup(placeholder, "..").first.error, -ESTALE);
 }
 
+// The attributes of a directory that is gone from the backing are asked for in
+// vain: a lookup of ".." and an opendir say so.
+TEST_F(DirCacheFSTest, ADirectoryThatIsGoneIsStaleToItsDotDot) {
+  for (std::string_view dir : {"d", "d/sub", "g", "g/sub"}) {
+    ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path(dir), 0755), IsOk());
+  }
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
+  ASSERT_OK_AND_ASSIGN(InodeId sub, Id("sub", d));
+  ASSERT_OK_AND_ASSIGN(InodeId g, Id("g"));
+  ASSERT_OK_AND_ASSIGN(InodeId orphan, Id("sub", g));
+  for (std::string_view dir : {"d/sub", "d", "g/sub"}) {
+    ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path(dir), AT_REMOVEDIR), IsOk());
+  }
+
+  // The parent that the cache has.
+  ASSERT_THAT(MarkAttrsUnknown(ctx_, d), IsOk());
+  EXPECT_EQ(Lookup(sub, "..").first.error, -ESTALE);
+  // One that it asks the backing for.
+  ASSERT_THAT(MarkUnknown(ctx_, g, {{"sub"}}), IsOk());
+  EXPECT_EQ(Lookup(orphan, "..").first.error, -ESTALE);
+
+  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("g"), AT_REMOVEDIR), IsOk());
+  ASSERT_THAT(MarkAttrsUnknown(ctx_, g), IsOk());
+  EXPECT_EQ(Opendir(g).error, -ESTALE);
+}
+
+// The same of a stub's "..", where the directory cannot be opened.
+TEST_F(DirCacheFSTest, AStubsDotDotThatCannotBeReadIsTold) {
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d/mp"), 0755), IsOk());
+  Start();
+  FakeSubvolume("d/mp");
+  ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
+  auto [lookup, entry] = Lookup(d, "mp");
+  ASSERT_EQ(lookup.error, 0);
+  ASSERT_THAT(MarkAttrsUnknown(ctx_, d), IsOk());
+  OpenByHandleFailures() = {EIO, EIO};
+  EXPECT_EQ(Lookup(static_cast<InodeId>(entry.nodeid), "..").first.error, -EIO);
+  OpenByHandleFailures().clear();
+}
+
 // Writes inside a subvolume never pass through dcfs: a stub's replies carry
 // its root's attributes as they are now, read through a descriptor pinned
 // on the root, with no attribute timeout, so that the kernel asks again at
@@ -19726,6 +19775,33 @@ TEST_F(DirCacheFSTest, AListingHasItsBoundariesInTheOrderOfTheInodes) {
   EXPECT_THAT(refused.names, testing::ContainerEq(by_number));
 }
 
+// A listing of a directory that changed meanwhile records no refusal, as it
+// records no name; the next one does. One whose refusal cannot be recorded
+// fails.
+TEST_F(DirCacheFSTest, ARefusalIsRecordedOnlyWithItsListing) {
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d/v"), 0755), IsOk());
+  WriteFile(Path("d/a"));
+  Start();
+  FakeSubvolume("d/v");
+  ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
+
+  ASSERT_THAT(
+      db_.Exec("CREATE TEMP TRIGGER no_refusal BEFORE INSERT ON dentries "
+               "WHEN NEW.state = 'refused' "
+               "BEGIN SELECT RAISE(ABORT, 'cache full'); END"),
+      IsOk());
+  EXPECT_THAT(PopulateDirectory(ctx_, d).status(), Not(IsOk()));
+  ASSERT_THAT(db_.Exec("DROP TRIGGER no_refusal"), IsOk());
+
+  MutateDuringFills(
+      1, [&](int) { EXPECT_THAT(MarkDirComplete(ctx_, d, false), IsOk()); });
+  ASSERT_THAT(PopulateDirectory(ctx_, d).status(), IsOk());
+  EXPECT_EQ(Cached(d, "v").first, LookupResult::Kind::kUnknown);
+  ASSERT_THAT(PopulateDirectory(ctx_, d).status(), IsOk());
+  EXPECT_EQ(Cached(d, "v").first, LookupResult::Kind::kRefused);
+}
+
 // The names in `dir` on the backing that dcfs gave removed files.
 absl::StatusOr<std::vector<std::string>> HiddenIn(const std::string &dir) {
   ASSIGN_OR_RETURN(std::vector<std::string> names, InDirectoryOrder(dir));
@@ -20946,6 +21022,38 @@ TEST_F(DirCacheFSTest, ADirectoryKeepsItsTimeWhereNoProgramChangedIt) {
               IsOkAndHolds(absl::TimeFromTimespec(kLongAgo)));
 }
 
+// Where its hidden names cannot be read, the directory is not known to have
+// those alone, and stays.
+TEST_F(DirCacheFSTest, ADirectoryWhoseHiddenNamesCannotBeReadStays) {
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  WriteFile(Path("d/open"));
+  Start();
+  HideRemovedFiles();
+  ASSERT_OK_AND_ASSIGN(InodeId dir, Id("d"));
+  ASSERT_OK_AND_ASSIGN(InodeId open, Id("open", dir));
+  auto [opened, fh] = Open(open, O_RDONLY);
+  ASSERT_EQ(opened.error, 0);
+  ASSERT_EQ(Unlink(dir, "open").error, 0);
+  ASSERT_OK_AND_ASSIGN(std::vector<std::string> hidden, HiddenIn(Path("d")));
+  ASSERT_THAT(hidden, SizeIs(1));
+
+  NamesUnreadable() = UnreadableNames::kAll;
+  EXPECT_EQ(Rmdir(kRootInode, "d").error, -ENOTEMPTY);
+  NamesUnreadable() = UnreadableNames::kNone;
+  for (size_t bytes : kShortBy) {
+    ShortGetdents() = bytes;
+    EXPECT_EQ(Rmdir(kRootInode, "d").error, -ENOTEMPTY);
+  }
+  ShortGetdents() = 0;
+  OpenatFailsOf() = hidden.front();
+  EXPECT_EQ(Rmdir(kRootInode, "d").error, -ENOTEMPTY);
+  OpenatFailsOf() = {};
+  EXPECT_THAT(HiddenIn(Path("d")), IsOkAndHolds(hidden));
+
+  EXPECT_EQ(Rmdir(kRootInode, "d").error, 0);
+  EXPECT_EQ(Release(open, fh).error, 0);
+}
+
 // Removing many files gives the time back once, when it is asked for: not after
 // each hidden name that goes, as the next change of a program's has the last
 // word.
@@ -21297,9 +21405,11 @@ TEST_F(LeftHiddenNamesTest, ANotedDirectoryThatGoesMeanwhileIsForgotten) {
       std::count(two_notes.calls.begin(),
                  absl::c_find(two_notes.calls, "getdents64"), "statx");
 
-  ShortGetdents() = true;
-  EXPECT_THAT(Find("boot"), Not(IsOk()));
-  ShortGetdents() = false;
+  for (size_t bytes : kShortBy) {
+    ShortGetdents() = bytes;
+    EXPECT_THAT(Find("boot"), Not(IsOk()));
+  }
+  ShortGetdents() = 0;
   ASSERT_GT(before_listing, 1);
   for (ptrdiff_t gone_at : {ptrdiff_t{1}, before_listing}) {
     SCOPED_TRACE(gone_at);
@@ -22310,6 +22420,26 @@ TEST_F(DirCacheFSTest, AnUnidentifiedNameOfAListingNotRecordedIsNotAbsent) {
     EXPECT_THAT(MarkDirComplete(ctx_, kRootInode, false), IsOk());
   };
   EXPECT_EQ(Lookup(kRootInode, "mp").first.error, -EIO);
+}
+
+// So too with a name that is there and one that is not: each answer comes from
+// the listing itself, and is not recorded.
+TEST_F(DirCacheFSTest, AListingNotRecordedAnswersForEachName) {
+  WriteFile(Path("f"));
+  Start();
+  auto overlap = [this] {  // At the probe of f.
+    EXPECT_THAT(MarkDirComplete(ctx_, kRootInode, false), IsOk());
+  };
+  NameToHandleHook() = overlap;
+  EXPECT_THAT(LookupOrPopulate(ctx_, kRootInode, "g"),
+              IsOkAndHolds(IsLookup(LookupResult::Kind::kNegative)));
+  NameToHandleHook() = overlap;
+  EXPECT_THAT(LookupOrPopulate(ctx_, kRootInode, "f"),
+              IsOkAndHolds(IsLookup(LookupResult::Kind::kFound)));
+  for (std::string_view name : {"f", "g"}) {
+    EXPECT_THAT(CachedLookup(ctx_, kRootInode, name),
+                IsOkAndHolds(IsLookup(LookupResult::Kind::kUnknown)));
+  }
 }
 
 // The sync a fresh start owes, failed: the backing went read-only during it
@@ -30671,11 +30801,11 @@ TEST_F(DirCacheFSDeathTest, UnhookedBackingSyscallInATransaction) {
 
 // --- Cancellation (Phase 22; docs/design.md, "Cancellation") -------------
 //
-// An interrupted request stops at an interruption point
-// (dcfs/interruption_point.h) just before a backing syscall and replies
-// EINTR, leaving the cache as the tri-state rule wants: nothing recorded it
-// did not finish, a mutation's phase-1 records unknown and dirty, every guard
-// released, no transaction open (formal/dcfs.tla's Interrupt,
+// An interrupted request leaves out, at an interruption point
+// (dcfs/interruption_point.h), the work that it can do without, and replies
+// what a local disk would, never EINTR: a listing at least one name. It leaves
+// the cache as the tri-state rule wants: nothing recorded it did not finish,
+// every guard released, no transaction open (formal/dcfs.tla's Interrupt,
 // GuardsBalanced).
 
 // The harness's interruption source: the request being served is
@@ -30690,6 +30820,53 @@ class FakeInterrupts final : public Interrupts {
   int at = 0;
   int checkpoints = 0;
 };
+
+// Nor does one whose directory of the client's name is a boundary.
+TEST_F(DirCacheFSTest, AListingThatRefusesTheClientsNameEndsNoSuspicion) {
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d/.nfs01"), 0755), IsOk());
+  Start();
+  FakeSubvolume("d/.nfs01");
+  HideRemovedFiles();
+  ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
+  hidden_->Suspect(d, {});
+  ASSERT_THAT(PopulateDirectory(ctx_, d).status(), IsOk());
+  EXPECT_EQ(Cached(d, ".nfs01").first, LookupResult::Kind::kRefused);
+  EXPECT_TRUE(hidden_->IsSuspect(d));
+}
+
+// A listing that may have the client's names asks the server first. Where that
+// fails, so does the listing: the names may be old ones.
+TEST_F(DirCacheFSTest, AListingThatCannotAskTheServerFails) {
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  WriteFile(Path("d/f"));
+  Start();
+  HideRemovedFiles();
+  ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
+  auto statxs_before_the_names = [&] {
+    BackingCalls calls;
+    observers_->Add(&calls);
+    EXPECT_THAT(PopulateDirectory(ctx_, d).status(), IsOk());
+    observers_->Remove(&calls);
+    EXPECT_THAT(MarkDirComplete(ctx_, d, false), IsOk());
+    return std::count(calls.calls.begin(),
+                      absl::c_find(calls.calls, "getdents64"), "statx");
+  };
+  ptrdiff_t unasked = statxs_before_the_names();
+  hidden_->Suspect(d, {});
+  ptrdiff_t asked = statxs_before_the_names();
+  ASSERT_EQ(asked, unasked + 1);
+
+  hidden_->Suspect(d, {});
+  AtBackingCall refused("statx", [&](int count) {
+    if (count == asked) StatxFailure() = EIO;
+  });
+  observers_->Add(&refused);
+  EXPECT_EQ(ErrnoOf(PopulateDirectory(ctx_, d).status()), EIO);
+  observers_->Remove(&refused);
+  EXPECT_THAT(IsDirComplete(ctx_, d), IsOkAndHolds(false));
+  EXPECT_TRUE(hidden_->IsSuspect(d));
+}
 
 // Nor does one that was interrupted before it probed the client's name: it has
 // met that all the same.
@@ -30706,16 +30883,16 @@ TEST_F(DirCacheFSTest, AnInterruptedListingWithTheClientsNameEndsNoSuspicion) {
     if (count == 2) interrupts.at = 1;
   });
   observers_->Add(&end);
-  EXPECT_THAT(PopulateDirectory(ctx_, d).status(), Not(IsOk()));
+  EXPECT_THAT(PopulateDirectory(ctx_, d), IsOk());
   observers_->Remove(&end);
   ctx_.interrupts = &NoInterrupts();
   EXPECT_EQ(Cached(d, ".nfs01").first, LookupResult::Kind::kUnknown);
   EXPECT_TRUE(hidden_->IsSuspect(d));
 }
 
-// A change of a removed file, which has no row and so no mutation to end, can
-// be interrupted too, and has then changed nothing.
-TEST_F(DirCacheFSTest, AChangeOfARemovedFileCanBeInterrupted) {
+// A change of a removed file, which has no row and so no mutation to end, is
+// carried out too though it is interrupted.
+TEST_F(DirCacheFSTest, AnInterruptedChangeOfARemovedFileIsMade) {
   WriteFile(Path("src"));
   AppendToFile(Path("src"), "abc");
   WriteFile(Path("f"));
@@ -30738,25 +30915,23 @@ TEST_F(DirCacheFSTest, AChangeOfARemovedFileCanBeInterrupted) {
   FakeInterrupts interrupts;
   interrupts.at = 1;
   ctx_.interrupts = &interrupts;
-  EXPECT_EQ(Write(f, out_fh, "hello", 0).error, -EINTR);
-  EXPECT_EQ(CopyFileRange(src, in_fh, f, out_fh, 100), -EINTR);
-  EXPECT_EQ(Ioctl(f, FS_IOC_SETFLAGS, set, 0).error, -EINTR);
+  EXPECT_EQ(CopyFileRange(src, in_fh, f, out_fh, 100), 3);
   EXPECT_THAT(BackingFstat(held),
-              IsOkAndHolds(Field("st_size", &stat::st_size, 0)));
-
-  interrupts.at = 0;
+              IsOkAndHolds(Field("st_size", &stat::st_size, 3)));
   EXPECT_EQ(Write(f, out_fh, "hello", 0).error, 0);
   EXPECT_THAT(BackingFstat(held),
               IsOkAndHolds(Field("st_size", &stat::st_size, 5)));
+  EXPECT_EQ(Ioctl(f, FS_IOC_SETFLAGS, set, 0).error, 0);
   EXPECT_EQ(Release(f, out_fh).error, 0);
   EXPECT_EQ(Release(src, in_fh).error, 0);
   ctx_.interrupts = &NoInterrupts();
 }
 
-// A program that waits for the server's answer whether it may open a file can
-// be interrupted.
-TEST_F(DirCacheFSTest, TheServersCheckCanBeInterrupted) {
+// The server's answer whether a program may open a file is needed, interrupted
+// or not.
+TEST_F(DirCacheFSTest, TheServersCheckIsMadeThoughInterrupted) {
   WriteFile(Path("f"));
+  ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), Path("f"), 0600, 0), IsOk());
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
   ctx_.filesystem.checks_the_requester = true;
@@ -30770,7 +30945,7 @@ TEST_F(DirCacheFSTest, TheServersCheckCanBeInterrupted) {
   EXPECT_EQ(
       Send(FUSE_OPEN, static_cast<uint64_t>(f), body, kStranger, kStranger)
           .error,
-      -EINTR);
+      -EACCES);
   ctx_.interrupts = &NoInterrupts();
 }
 
@@ -31567,30 +31742,25 @@ TEST_F(ListingPartsTest, ADirectoryThatCannotBeOpenedGivesNoNames) {
   }
 }
 
-// An interrupt ends the reading of the names before its next getdents64, and
-// the next request of the same open reads them: no probe is made again.
-TEST_F(ListingPartsTest, AnInterruptEndsTheReadingOfTheNames) {
+// Where the names are read alone, for one cannot be probed, a listing whose
+// every request is interrupted comes to its end, with each name once.
+TEST_F(ListingPartsTest, AnInterruptedReadingOfTheNamesGivesEachOnce) {
   Build();
-  // Of the interruption points, the first two are before the name's probe.
-  for (int at : {3, 4}) {
-    SCOPED_TRACE(at);
-    Lose({Name(1)});
-    uint64_t fh = OpenDirectoryOf(d_);
-    NameToHandleFailure() = EIO;
-    interrupts_.checkpoints = 0;
-    interrupts_.at = at;
-    EXPECT_EQ(ErrnoOf(ListPart(d_, false, 0, kRoom, fh).status()), EINTR);
-    EXPECT_EQ(NameToHandleFailure(), 0) << "not probed";
-    interrupts_.at = 0;
-    std::shared_ptr<int> probes = CountProbes();
-    ASSERT_OK_AND_ASSIGN(ListingPart part, ListPart(d_, false, 0, kRoom, fh));
-    EXPECT_THAT(part.names, ElementsAreArray(whole_));
-    EXPECT_EQ(*probes, 0);
-    NameToHandleHook() = {};
-  }
+  Lose({Name(1)});
+  uint64_t fh = OpenDirectoryOf(d_);
+  NameToHandleFailure() = EIO;
+  interrupts_.at = 1;
+  std::vector<std::string> names;
+  ListingPart part;
+  do {
+    ASSERT_OK_AND_ASSIGN(part, ListPart(d_, false, part.next, kRoom, fh));
+    absl::c_copy(part.names, std::back_inserter(names));
+  } while (!part.names.empty());
+  EXPECT_THAT(names, ElementsAreArray(whole_));
 }
 
-// So does one that the backing's own getdents64 reports.
+// An interrupt that the backing's own getdents64 reports ends the reading: the
+// request says so.
 TEST_F(ListingPartsTest, AnInterruptedGetdentsIsNoAnswer) {
   Build();
   Lose({Name(1)});
@@ -31611,9 +31781,9 @@ TEST_F(ListingPartsTest, AMalformedReadingEndsWithAnError) {
   Lose({Name(1)});
   uint64_t fh = OpenDirectoryOf(d_);
   NameToHandleFailure() = EIO;
-  ShortGetdents() = true;
+  ShortGetdents() = 1;
   ASSERT_OK_AND_ASSIGN(ListingPart part, ListPart(d_, false, 0, kRoom, fh));
-  ShortGetdents() = false;
+  ShortGetdents() = 0;
   EXPECT_THAT(part.names, ::testing::SizeIs(whole_.size() - 1));
   EXPECT_EQ(ErrnoOf(ListPart(d_, false, part.next, kRoom, fh).status()), EIO);
 }
@@ -31742,12 +31912,12 @@ TEST_F(ListingPartsTest, AChangeCountsForTheNamesBeforeABadOne) {
   observers_->Remove(&mutate);
 }
 
-// Interrupted on arrival (its first interruption point): a lookup that needs a
-// population replies EINTR without touching the backing filesystem, and
-// the next one, not interrupted, is served.
-TEST_F(DirCacheFSTest, InterruptedLookupRepliesEintrWithoutTheBacking) {
+// A lookup that needs a population is answered though it is interrupted from
+// its arrival, with one probe: the names that it read are left unknown.
+TEST_F(DirCacheFSTest, AnInterruptedLookupIsAnswered) {
   ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
   WriteFile(Path("d/f"));
+  WriteFile(Path("d/g"));
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
   FakeInterrupts interrupts;
@@ -31755,15 +31925,12 @@ TEST_F(DirCacheFSTest, InterruptedLookupRepliesEintrWithoutTheBacking) {
   StartTrace();
   interrupts.at = 1;
   std::shared_ptr<int> probes = CountProbes();
-  int opens = 0;
-  OpenByHandleHook() = [&] { ++opens; };
-  EXPECT_EQ(Lookup(d, "f").first.error, -EINTR);
-  EXPECT_EQ(*probes, 0);
-  EXPECT_EQ(opens, 0);
+  EXPECT_EQ(Lookup(d, "f").first.error, 0);
+  EXPECT_EQ(*probes, 1);
+  EXPECT_EQ(Cached(d, "g").first, LookupResult::Kind::kUnknown);
   EXPECT_THAT(ChildrenComplete(ctx_, d), IsOkAndHolds(false));
   EXPECT_FALSE(ctx_.db.InTransaction());
-  interrupts.at = 0;
-  EXPECT_EQ(Lookup(d, "f").first.error, 0);
+  EXPECT_EQ(Lookup(d, "none").second.nodeid, 0U);
   ctx_.interrupts = &NoInterrupts();
 }
 
@@ -31772,9 +31939,9 @@ TEST_F(DirCacheFSTest, InterruptedLookupRepliesEintrWithoutTheBacking) {
 class InterruptedPopulationTest : public DirCacheFSTest {
  protected:
   static constexpr size_t kNames = 40;
-  // Of its interruption points: one before it starts, one before each of its
-  // two getdents64 calls, one before each batch.
-  static constexpr int kBeforeSecondBatch = 5;
+  // Of its interruption points: one after its first getdents64, one before each
+  // batch.
+  static constexpr int kBeforeSecondBatch = 3;
 
   void Build() {
     ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
@@ -31796,7 +31963,7 @@ class InterruptedPopulationTest : public DirCacheFSTest {
   void ListInterrupted() {
     interrupts_.checkpoints = 0;
     interrupts_.at = kBeforeSecondBatch;
-    EXPECT_EQ(ErrnoOf(List(d_, false).status()), EINTR);
+    EXPECT_THAT(List(d_, false), IsOkAndHolds(Not(IsEmpty())));
     interrupts_.at = 0;
     EXPECT_TRUE(ctx_.fills.inflight.empty());
     EXPECT_FALSE(ctx_.db.InTransaction());
@@ -31865,7 +32032,9 @@ TEST_F(InterruptedPopulationTest, IsDroppedIfTheDirectoryChanged) {
   NameToHandleHook() = [&] {
     ASSERT_THAT(MarkDirComplete(ctx_, d_, false), IsOk());
   };
-  ListInterrupted();
+  interrupts_.at = kBeforeSecondBatch;
+  EXPECT_EQ(ErrnoOf(List(d_, false).status()), EAGAIN);
+  interrupts_.at = 0;
   EXPECT_THAT(ChildrenComplete(ctx_, d_), IsOkAndHolds(false));
   EXPECT_THAT(Unknown(), IsOkAndHolds(IsEmpty()));
   EXPECT_EQ(Cached(d_, "f0").first, LookupResult::Kind::kUnknown);
@@ -31883,10 +32052,10 @@ TEST_F(DirCacheFSTest, InterruptedPopulationIsTraced) {
   FakeInterrupts interrupts;
   ctx_.interrupts = &interrupts;
   StartTrace();
-  // After the population's own and those of its two getdents64 calls.
-  constexpr int kBeforeFirstBatch = 4;
+  // After the one between its two getdents64 calls.
+  constexpr int kBeforeFirstBatch = 2;
   interrupts.at = kBeforeFirstBatch;
-  EXPECT_EQ(ErrnoOf(List(d, false).status()), EINTR);
+  EXPECT_THAT(List(d, false), IsOkAndHolds(Not(IsEmpty())));
   EXPECT_THAT(ChildrenComplete(ctx_, d), IsOkAndHolds(true));
   EXPECT_THAT(IsDirComplete(ctx_, d), IsOkAndHolds(false));
   interrupts.at = 0;
@@ -31894,7 +32063,8 @@ TEST_F(DirCacheFSTest, InterruptedPopulationIsTraced) {
   ctx_.interrupts = &NoInterrupts();
 }
 
-// One interrupted amid the reading of its names records nothing, traced.
+// One interrupted amid the reading of its names records those, and the next
+// goes on with it though names changed, traced.
 TEST_F(DirCacheFSTest, APopulationInterruptedAmidTheNamesIsTraced) {
   ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
   WriteFile(Path("d/a"));
@@ -31903,13 +32073,13 @@ TEST_F(DirCacheFSTest, APopulationInterruptedAmidTheNamesIsTraced) {
   FakeInterrupts interrupts;
   ctx_.interrupts = &interrupts;
   StartTrace();
-  constexpr int kBeforeSecondRead = 3;  // the population's own is the first
-  interrupts.at = kBeforeSecondRead;
-  EXPECT_EQ(ErrnoOf(List(d, false).status()), EINTR);
+  interrupts.at = 1;  // before the second read
+  EXPECT_THAT(List(d, false), IsOkAndHolds(Not(IsEmpty())));
   EXPECT_THAT(ChildrenComplete(ctx_, d), IsOkAndHolds(false));
-  EXPECT_THAT(ListUnknownRows(ctx_, d, 0, 1), IsOkAndHolds(IsEmpty()));
   interrupts.at = 0;
-  EXPECT_THAT(List(d, false), IsOkAndHolds(ElementsAre(".", "..", "a")));
+  EXPECT_EQ(Mkdir(d, "b").first.error, 0);
+  EXPECT_EQ(Unlink(d, "a").error, 0);
+  EXPECT_THAT(List(d, false), IsOkAndHolds(ElementsAre(".", "..", "b")));
   ctx_.interrupts = &NoInterrupts();
 }
 
@@ -31966,10 +32136,9 @@ TEST_F(DirCacheFSTest, SetxattrOfARemovedFileReadsItsIdsOnlyForTheAccessAcl) {
   EXPECT_EQ(stat_fd.count, 0);
 }
 
-// A readdir's population has the lookup's interruption point before its
-// reads. Interrupted there, a readdir of an uncached empty directory (whose
-// population has no probe batch) replies EINTR without opening it.
-TEST_F(DirCacheFSTest, ReaddirOfAnUncachedEmptyDirectoryIsInterruptible) {
+// Interrupted from its arrival, a readdir of an uncached empty directory gives
+// what a whole one does: its reading has no second part to leave out.
+TEST_F(DirCacheFSTest, AnInterruptedReaddirOfAnEmptyDirectoryIsWhole) {
   ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
@@ -31977,113 +32146,682 @@ TEST_F(DirCacheFSTest, ReaddirOfAnUncachedEmptyDirectoryIsInterruptible) {
   ctx_.interrupts = &interrupts;
   StartTrace();
   interrupts.at = 1;
-  CountBackingCalls opens("open_by_handle_at");
-  observers_->Add(&opens);
-  EXPECT_EQ(ErrnoOf(List(d, false).status()), EINTR);
-  observers_->Remove(&opens);
-  EXPECT_EQ(opens.count, 0);
-  EXPECT_THAT(ChildrenComplete(ctx_, d), IsOkAndHolds(false));
-  interrupts.at = 0;
-  EXPECT_THAT(List(d, false), IsOkAndHolds(::testing::SizeIs(2)));
+  EXPECT_THAT(List(d, false), IsOkAndHolds(ElementsAre(".", "..")));
+  EXPECT_THAT(List(d, false, /*offset=*/2), IsOkAndHolds(IsEmpty()));
+  EXPECT_THAT(IsDirComplete(ctx_, d), IsOkAndHolds(true));
   ctx_.interrupts = &NoInterrupts();
 }
 
-// An interruption point before each getdents64 of a listing.
-// A directory whose names take more than one getdents64 buffer (64 KiB),
-// interrupted at its third interruption point (after the population's
-// first, and the first getdents64's): EINTR after one getdents64, before
-// any probe, nothing recorded.
-TEST_F(DirCacheFSTest, ListingIsInterruptedBetweenItsReads) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
-  // Of about 45 bytes each, about 77 KiB of dirents, which ext4 hands out
-  // in 64 KiB getdents64 buffers: two with names, then the end.
-  constexpr int kNames = 1200;
-  for (int i = 0; i < kNames; ++i) {
-    WriteFile(Path(absl::StrCat("d/", LongName(i))));
-  }
-  Start();
-  ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
-  FakeInterrupts interrupts;
-  ctx_.interrupts = &interrupts;
-  interrupts.at = 3;
-  std::shared_ptr<int> probes = CountProbes();
-  CountBackingCalls listing_reads("getdents64");
-  observers_->Add(&listing_reads);
-  EXPECT_EQ(ErrnoOf(List(d, false).status()), EINTR);
-  EXPECT_EQ(listing_reads.count, 1);
-  EXPECT_EQ(*probes, 0);
-  EXPECT_THAT(ChildrenComplete(ctx_, d), IsOkAndHolds(false));
-  EXPECT_FALSE(ctx_.db.InTransaction());
-  // Not interrupted, the same listing takes three (the last finds the
-  // end).
-  interrupts.at = 0;
-  listing_reads.count = 0;
-  EXPECT_THAT(List(d, false), IsOk());
-  EXPECT_EQ(listing_reads.count, 3);
-  observers_->Remove(&listing_reads);
-  ctx_.interrupts = &NoInterrupts();
-}
-
-// The request is interrupted once it has made one of `calls`.
-class InterruptedAfter final : public Interrupts {
+// The request is interrupted once `at` of `calls` are made (0: never).
+class InterruptedAtCall final : public Interrupts {
  public:
-  explicit InterruptedAfter(const CountBackingCalls &calls) : calls_(calls) {}
-  bool Interrupted() override { return calls_.count > 0; }
+  explicit InterruptedAtCall(const CountBackingCalls &calls) : calls_(calls) {}
+  bool Interrupted() override { return at != 0 && calls_.count >= at; }
+  int at = 0;
 
  private:
   const CountBackingCalls &calls_;
 };
 
-// Where each batch of names is probed before the next is read, an interrupt
-// amid the first batch keeps nothing: the names after it are not known.
-TEST_F(DirCacheFSTest, APopulationInTurnInterruptedAmidItsBatchesKeepsNothing) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
-  // More than one getdents64 buffer of names (LongName).
-  constexpr int kNames = 1200;
-  for (int i = 0; i < kNames; ++i) {
-    WriteFile(Path(absl::StrCat("d/", LongName(i))));
+// A directory of more names than two getdents64 buffers, whose reading is
+// interrupted at each request (row F3120; formal/listing.tla, rule 4).
+// Counts how often a name is given an unknown row, or found to have a row.
+class CountRowsAskedFor {
+ public:
+  explicit CountRowsAskedFor(sqlite3::Connection &db) : db_(db) {
+    EXPECT_EQ(
+        sqlite3_trace_v2(
+            db_.Get(), SQLITE_TRACE_STMT,
+            [](unsigned /*event*/, void *absl_nonnull self,
+               void *absl_nullable /*statement*/, void *absl_nullable sql) {
+              if (static_cast<const char *>(sql) == kSqlEnsureDentry) {
+                ++static_cast<CountRowsAskedFor *>(self)->count_;
+              }
+              return 0;
+            },
+            this),
+        SQLITE_OK);
   }
-  Start();
-  ctx_.filesystem.attributes_come_with_names = true;
-  ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
-  CountBackingCalls probes("ProbeChild");
-  observers_->Add(&probes);
-  InterruptedAfter interrupts(probes);
-  ctx_.interrupts = &interrupts;
-  EXPECT_EQ(ErrnoOf(List(d, false).status()), EINTR);
-  ctx_.interrupts = &NoInterrupts();
-  observers_->Remove(&probes);
-  EXPECT_EQ(probes.count, static_cast<int>(kProbesPerInterruptionPoint));
-  EXPECT_THAT(ChildrenComplete(ctx_, d), IsOkAndHolds(false));
-  EXPECT_THAT(ListUnknownRows(ctx_, d, 0, kNames), IsOkAndHolds(IsEmpty()));
+  CountRowsAskedFor(const CountRowsAskedFor &) = delete;
+  CountRowsAskedFor(CountRowsAskedFor &&) = delete;
+  CountRowsAskedFor &operator=(const CountRowsAskedFor &) = delete;
+  CountRowsAskedFor &operator=(CountRowsAskedFor &&) = delete;
+  ~CountRowsAskedFor() {
+    EXPECT_EQ(sqlite3_trace_v2(db_.Get(), 0, nullptr, nullptr), SQLITE_OK);
+  }
+  int64_t count() const { return count_; }
+
+ private:
+  sqlite3::Connection &db_;
+  int64_t count_ = 0;
+};
+
+class InterruptedReadingTest : public DirCacheFSTest {
+ protected:
+  static constexpr int kNames = 2900;
+  // The getdents64 calls of a whole reading: three with names, and the end.
+  static constexpr int kReads = 4;
+
+  void Build() {
+    MakeLargeDirectory("d");
+    StartCounting();
+  }
+  void StartCounting() {
+    Start();
+    ASSERT_OK_AND_ASSIGN(d_, Id("d"));
+    observers_->Add(&reads_);
+    observers_->Add(&probes_);
+    ctx_.interrupts = &interrupts_;
+  }
+  void MakeLargeDirectory(std::string_view dir) {
+    ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path(dir), 0755), IsOk());
+    for (int i = 0; i < kNames; ++i) {
+      WriteFile(Path(absl::StrCat(dir, "/", LongName(i))));
+    }
+  }
+  void TearDown() override {
+    observers_->Remove(&probes_);
+    observers_->Remove(&reads_);
+    ctx_.interrupts = &NoInterrupts();
+    DirCacheFSTest::TearDown();
+  }
+
+  // One request that lists `dir`, interrupted amid the names.
+  void Interrupt(InodeId dir) {
+    interrupts_.at = reads_.count + 1;
+    EXPECT_THAT(List(dir, false), IsOkAndHolds(Not(IsEmpty())));
+    EXPECT_THAT(ChildrenComplete(ctx_, dir), IsOkAndHolds(false));
+    interrupts_.at = 0;
+  }
+  // One that lists d while d changes, so that nothing read is recorded.
+  absl::StatusOr<std::vector<std::string>> ListAmidAChange() {
+    AtBackingCall change("getdents64", [&](int /*read*/) {
+      ASSERT_OK_AND_ASSIGN(Mutation mutation, BeginAttrChange(ctx_, d_, {}));
+      mutation.End();
+    });
+    observers_->Add(&change);
+    absl::StatusOr<std::vector<std::string>> listed = List(d_, false);
+    observers_->Remove(&change);
+    return listed;
+  }
+  void InterruptAmidAChange() {
+    interrupts_.at = reads_.count + 1;
+    EXPECT_EQ(ErrnoOf(ListAmidAChange().status()), EAGAIN);
+    EXPECT_TRUE(ctx_.interrupted_readings.Holds(d_));
+    interrupts_.at = 0;
+  }
+  // Lists d from its start to its end, with no more interrupts.
+  absl::StatusOr<std::vector<std::string>> ListWhole() {
+    std::vector<std::string> names;
+    ListingPart part;
+    do {
+      ASSIGN_OR_RETURN(part, ListPart(d_, false, part.next));
+      absl::c_copy(part.names, std::back_inserter(names));
+    } while (!part.names.empty());
+    return names;
+  }
+  // What d holds on the backing filesystem, as ListWhole gives it.
+  std::vector<std::string> Held() {
+    std::vector<std::string> names = {".", ".."};
+    absl::StatusOr<FileDescriptor> fd =
+        BackingOpenat(DirFd::Cwd(), Path("d"), O_RDONLY | O_DIRECTORY);
+    EXPECT_THAT(fd, IsOk());
+    std::vector<char> buf(kRoomyListingBuffer);
+    while (fd.ok()) {
+      absl::StatusOr<ssize_t> got =
+          BackingGetdents64(*fd, buf.data(), buf.size());
+      EXPECT_THAT(got, IsOk());
+      if (!got.ok() || *got == 0) break;
+      EXPECT_THAT(ForEachDirentName(
+                      std::span(buf).first(static_cast<size_t>(*got)),
+                      [&](std::string_view name) { names.emplace_back(name); }),
+                  IsOk());
+    }
+    return names;
+  }
+
+  // As a lookup of `name` alone, before, left it.
+  void KnowAbsent(std::string_view name) {
+    ASSERT_THAT(SetNegative(ctx_, d_, name), IsOk());
+  }
+
+  InodeId d_ = 0;
+  CountBackingCalls reads_ = CountBackingCalls("getdents64");
+  CountBackingCalls probes_ = CountBackingCalls("ProbeChild");
+  InterruptedAtCall interrupts_ = InterruptedAtCall(reads_);
+};
+
+// A reading that takes two requests shows as well as one that the NFS client
+// has no name of its own there.
+TEST_F(InterruptedReadingTest, AReadingOfTwoRequestsEndsTheSuspicion) {
+  ASSERT_NO_FATAL_FAILURE(Build());
+  HideRemovedFiles();
+  hidden_->Suspect(d_, {});
+  Interrupt(d_);
+  EXPECT_THAT(PopulateDirectory(ctx_, d_), IsOk());
+  EXPECT_THAT(ChildrenComplete(ctx_, d_), IsOkAndHolds(true));
+  EXPECT_EQ(reads_.count, kReads);
+  EXPECT_FALSE(hidden_->IsSuspect(d_));
 }
 
-// A GETATTR whose attributes must be refreshed has an
-// interruption point before the refresh (formal/dcfs.tla's Interrupt at
-// GA_stat): interrupted, it replies EINTR without opening the object, and
-// the attributes stay unknown.
-TEST_F(DirCacheFSTest, GetattrIsInterruptedBeforeItsRefresh) {
+// Each request reads on from where the last was interrupted, so the directory
+// is read once.
+TEST_F(InterruptedReadingTest, EachRequestGoesOnWithIt) {
+  Build();
+  for (int read = 1; read < kReads; ++read) {
+    Interrupt(d_);
+    EXPECT_EQ(reads_.count, read);
+  }
+  EXPECT_THAT(ListWhole(),
+              IsOkAndHolds(::testing::UnorderedElementsAreArray(Held())));
+  EXPECT_EQ(reads_.count, kReads);
+  EXPECT_EQ(probes_.count, kNames);
+}
+
+// A lookup's too, though each is interrupted: of a name that is not there,
+// which none can tell before the end.
+TEST_F(InterruptedReadingTest, ALookupGoesOnWithIt) {
+  Build();
+  for (int read = 1; read <= kReads; ++read) {
+    interrupts_.at = read;
+    auto [reply, entry] = Lookup(d_, absl::StrCat("none", read));
+    EXPECT_EQ(reply.error, 0);
+    EXPECT_EQ(entry.nodeid, 0U);
+    EXPECT_EQ(reads_.count, read);
+  }
+  EXPECT_THAT(ChildrenComplete(ctx_, d_), IsOkAndHolds(true));
+}
+
+// So a program that has a signal pending at each of its requests comes to the
+// end of the listing, with each name once, as on a local disk: a request gives
+// a name or more, and reads one part to do so.
+TEST_F(InterruptedReadingTest, AListingInterruptedAtEachRequestComesToItsEnd) {
+  // Longer names than Build's, so that as many parts take fewer requests.
+  constexpr int kLongNames = 600;
+  constexpr size_t kLength = 240;  // of each, before its number
   ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
-  Start();
-  ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
+  for (int i = 0; i < kLongNames; ++i) {
+    WriteFile(Path(absl::StrCat("d/", std::string(kLength, 'n'), i)));
+  }
+  StartCounting();
   FakeInterrupts interrupts;
-  ctx_.interrupts = &interrupts;
   interrupts.at = 1;
-  // An attribute change interrupted before its syscall: d's attributes
-  // unknown.
-  ASSERT_EQ(Chmod(d, S_IFDIR | 0700).error, -EINTR);
-  StartTrace();
-  interrupts.checkpoints = 0;
-  CountBackingCalls opens("open_by_handle_at");
-  observers_->Add(&opens);
-  EXPECT_EQ(Getattr(d).first.error, -EINTR);
-  observers_->Remove(&opens);
-  EXPECT_EQ(opens.count, 0);
-  ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, d));
-  EXPECT_FALSE(attr.valid);
-  interrupts.at = 0;
-  EXPECT_EQ(Getattr(d).first.error, 0);
+  ctx_.interrupts = &interrupts;
+  std::vector<std::string> names;
+  ListingPart part;
+  do {
+    int before = reads_.count;
+    ASSERT_OK_AND_ASSIGN(part, ListPart(d_, false, part.next));
+    EXPECT_LE(reads_.count, before + 1);
+    absl::c_copy(part.names, std::back_inserter(names));
+  } while (!part.names.empty());
+  EXPECT_THAT(names, ::testing::UnorderedElementsAreArray(Held()));
+  EXPECT_EQ(reads_.count, kReads);
+  EXPECT_EQ(probes_.count, kLongNames);
+}
+
+// Where every name that was read is gone by the time it is looked at, an empty
+// reply would be the end: the request reads the next part for a name.
+TEST_F(InterruptedReadingTest, APartWhoseNamesAreGoneIsNotTheEnd) {
+  Build();
+  Interrupt(d_);
+  ASSERT_OK_AND_ASSIGN(std::vector<UnknownRow> rows,
+                       ListUnknownRows(ctx_, d_, 0, kNames));
+  std::vector<std::string> gone;
+  gone.reserve(kNames);
+  for (const UnknownRow &row : rows) gone.push_back(row.name);
+  for (int i = 0; i < kNames; ++i) {
+    if (Cached(d_, LongName(i)).first == LookupResult::Kind::kFound) {
+      gone.push_back(LongName(i));
+    }
+  }
+  ASSERT_LT(gone.size(), static_cast<size_t>(kNames));
+  for (const std::string &name : gone) {
+    EXPECT_EQ(Unlink(d_, name).error, 0);
+  }
+  FakeInterrupts interrupts;
+  interrupts.at = 1;
+  ctx_.interrupts = &interrupts;
+  EXPECT_THAT(List(d_, false, /*offset=*/2), IsOkAndHolds(Not(IsEmpty())));
+  ctx_.interrupts = &interrupts_;
+  EXPECT_THAT(ListWhole(),
+              IsOkAndHolds(::testing::UnorderedElementsAreArray(Held())));
+}
+
+// Interrupts every request, and calls `at_first` at the first look for one.
+class InterruptedAsNamesGo final : public Interrupts {
+ public:
+  explicit InterruptedAsNamesGo(absl::AnyInvocable<void()> at_first)
+      : at_first_(std::move(at_first)) {}
+  bool Interrupted() override {
+    if (absl::AnyInvocable<void()> go = std::exchange(at_first_, nullptr)) go();
+    return true;
+  }
+
+ private:
+  absl::AnyInvocable<void()> at_first_;
+};
+
+// Nor where they go behind dcfs's back, between the read and the look.
+TEST_F(InterruptedReadingTest, APartWhoseNamesGoOutOfBandIsNotTheEnd) {
+  Build();
+  std::vector<std::string> names = Held();
+  std::string last = names.back();
+  names.pop_back();
+  InterruptedAsNamesGo interrupts([&] {
+    EXPECT_EQ(reads_.count, 1);
+    for (const std::string &name : names) {
+      if (name == "." || name == "..") continue;
+      EXPECT_THAT(
+          BackingUnlinkat(DirFd::Cwd(), Path(absl::StrCat("d/", name)), 0),
+          IsOk());
+    }
+  });
+  ctx_.interrupts = &interrupts;
+  EXPECT_THAT(List(d_, false, /*offset=*/2), IsOkAndHolds(ElementsAre(last)));
+}
+
+// Nor where each name that was read came before in the listing: the request
+// reads on, here to the one that is new.
+TEST_F(InterruptedReadingTest, APartOfNamesGivenBeforeIsNotTheEnd) {
+  Build();
+  std::string last = Held().back();
+  std::string path = Path(absl::StrCat("d/", last));
+  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), path, 0), IsOk());
+  ListingPart part;
+  off_t end = 0;
+  do {
+    end = part.next;
+    ASSERT_OK_AND_ASSIGN(part, ListPart(d_, false, part.next));
+  } while (!part.names.empty());
+  WriteFile(path);
+  ASSERT_EQ(Held().back(), last);
+  ASSERT_THAT(MarkDirComplete(ctx_, d_, false), IsOk());
+  FakeInterrupts interrupts;
+  interrupts.at = 1;
+  ctx_.interrupts = &interrupts;
+  EXPECT_THAT(List(d_, false, end), IsOkAndHolds(ElementsAre(last)));
+}
+
+// A reply with no room for its first name is empty, as after a whole reading:
+// it reads no further for one than any request does.
+TEST_F(InterruptedReadingTest, ATinyBufferReadsNoFurther) {
+  Build();
+  Interrupt(d_);
+  FakeInterrupts interrupts;
+  interrupts.at = 1;
+  ctx_.interrupts = &interrupts;
+  constexpr uint32_t kTiny = 16;
+  ASSERT_OK_AND_ASSIGN(ListingPart part,
+                       ListPart(d_, false, /*offset=*/2, kTiny));
+  EXPECT_THAT(part.names, IsEmpty());
+  EXPECT_EQ(reads_.count, 2);
+}
+
+// Another request's change in flight keeps what was read from being recorded;
+// a lookup is answered all the same.
+TEST_F(InterruptedReadingTest, ALookupThatCannotRecordItIsAnswered) {
+  Build();
+  std::string name = LongName(0);
+  ASSERT_OK_AND_ASSIGN(Mutation other, BeginCreate(ctx_, d_, "other"));
+  interrupts_.at = 1;
+  auto [reply, entry] = Lookup(d_, name);
+  EXPECT_EQ(reply.error, 0);
+  EXPECT_NE(entry.nodeid, 0U);
+  other.End();
+}
+
+// The cache's disk may be full when the names read so far are recorded: the
+// error is told, and the listing whole once there is room.
+TEST_F(InterruptedReadingTest, AFullCacheDiskIsTold) {
+  Build();
+  ASSERT_THAT(db_.Exec("CREATE TABLE filler (b BLOB)"), IsOk());
+  ASSERT_THAT(db_.Exec("PRAGMA max_page_count = 1"), IsOk());
+  absl::Status filled = absl::OkStatus();
+  while (filled.ok()) {
+    filled = db_.Exec("INSERT INTO filler VALUES (zeroblob(3000))");
+  }
+  ASSERT_EQ(StatusToErrno(filled), ENOSPC) << filled;
+  interrupts_.at = 1;
+  EXPECT_EQ(ErrnoOf(List(d_, false).status()), ENOSPC);
+  interrupts_.at = 0;
+  ASSERT_THAT(db_.Exec("PRAGMA max_page_count = 100000"), IsOk());
+  EXPECT_THAT(ListWhole(),
+              IsOkAndHolds(::testing::UnorderedElementsAreArray(Held())));
+}
+
+// Only a directory that is not whole is read.
+TEST_F(InterruptedReadingTest, AWholeListingIsNotReadAgain) {
+  Build();
+  EXPECT_THAT(ListUntilComplete(ctx_, d_), IsOkAndHolds(true));
+  EXPECT_EQ(reads_.count, kReads);
+  EXPECT_THAT(ListUntilComplete(ctx_, d_), IsOkAndHolds(true));
+  EXPECT_EQ(reads_.count, kReads);
+}
+
+// A request gives rows to the names that it read, not to those of every part
+// before: with a signal amid each request, a listing would take time that grows
+// with the square of the directory's size.
+TEST_F(InterruptedReadingTest, ARequestDoesNoWorkForTheNamesBefore) {
+  Build();
+  CountRowsAskedFor rows(db_);
+  for (int read = 1; read < kReads; ++read) {
+    Interrupt(d_);
+    EXPECT_EQ(reads_.count, read);
+  }
+  EXPECT_EQ(rows.count(), kNames);
+  EXPECT_THAT(ListWhole(),
+              IsOkAndHolds(::testing::UnorderedElementsAreArray(Held())));
+}
+
+// What the observers (the trace's recorder) are told that a request has read is
+// every name that the reading has come to.
+TEST_F(InterruptedReadingTest, EachReadTellsOfTheNamesBeforeToo) {
+  class NamesTold final : public ProtocolEvents {
+   public:
+    void PopulateRead(Context & /*ctx*/, Ino /*dir*/,
+                      ListingFn listing) override {
+      names.clear();
+      listing([&](std::string_view name, const NameProbe & /*probe*/) {
+        names.insert(std::string(name));
+      });
+    }
+    absl::btree_set<std::string> names;
+  };
+  Build();
+  NamesTold told;
+  observers_->Add(&told);
+  absl::btree_set<std::string> before;
+  for (int read = 1; read < kReads; ++read) {
+    Interrupt(d_);
+    EXPECT_GT(told.names.size(), before.size());
+    EXPECT_TRUE(absl::c_includes(told.names, before));
+    before = told.names;
+  }
+  EXPECT_THAT(told.names, ::testing::SizeIs(kNames));
+  observers_->Remove(&told);
+}
+
+// A part that could not be recorded (a change of the directory overlapped it)
+// has its rows with the next one that is.
+TEST_F(InterruptedReadingTest, APartNotRecordedIsRecordedLater) {
+  Build();
+  CountRowsAskedFor rows(db_);
+  InterruptAmidAChange();
+  EXPECT_EQ(rows.count(), 0);
+  Interrupt(d_);
+  EXPECT_EQ(reads_.count, 2);
+  int64_t of_two_parts = rows.count();
+  Interrupt(d_);
+  EXPECT_LT(of_two_parts, kNames);
+  EXPECT_EQ(rows.count(), kNames);
+  EXPECT_THAT(ListWhole(),
+              IsOkAndHolds(::testing::UnorderedElementsAreArray(Held())));
+  EXPECT_EQ(reads_.count, kReads);
+}
+
+// Names made, removed and renamed through dcfs between its requests leave it
+// where it is, and the listing gives what is there then.
+TEST_F(InterruptedReadingTest, AChangeOfNamesLeavesIt) {
+  Build();
+  // The names are known, or the lookup before a change would end the reading.
+  ASSERT_THAT(ListWhole(), IsOk());
+  ASSERT_THAT(MarkDirComplete(ctx_, d_, false), IsOk());
+  for (int read = 1; read < kReads; ++read) {
+    KnowAbsent(absl::StrCat("made", read));
+    KnowAbsent(absl::StrCat("renamed", read));
+  }
+  KnowAbsent("brief");
+  reads_.count = 0;
+  for (int read = 1; read < kReads; ++read) {
+    Interrupt(d_);
+    EXPECT_EQ(reads_.count, read);
+    EXPECT_EQ(Mkdir(d_, absl::StrCat("made", read)).first.error, 0);
+    EXPECT_EQ(Unlink(d_, LongName(read)).error, 0);
+    EXPECT_EQ(
+        Rename(d_, LongName(kNames - read), d_, absl::StrCat("renamed", read))
+            .error,
+        0);
+    // Made and removed again, and removed and made again.
+    EXPECT_EQ(Mkdir(d_, "brief").first.error, 0);
+    EXPECT_EQ(Rmdir(d_, "brief").error, 0);
+    EXPECT_EQ(Unlink(d_, LongName(kNames / 2)).error, 0);
+    EXPECT_EQ(Mkdir(d_, LongName(kNames / 2)).first.error, 0);
+    EXPECT_EQ(Rmdir(d_, LongName(kNames / 2)).error, 0);
+    EXPECT_EQ(
+        Create(d_, LongName(kNames / 2), O_RDWR | O_CREAT | O_EXCL).reply.error,
+        0);
+  }
+  EXPECT_THAT(ListWhole(),
+              IsOkAndHolds(::testing::UnorderedElementsAreArray(Held())));
+  EXPECT_EQ(reads_.count, kReads);
+  EXPECT_EQ(Cached(d_, "brief").first, LookupResult::Kind::kNegative);
+  EXPECT_EQ(Cached(d_, LongName(1)).first, LookupResult::Kind::kNegative);
+}
+
+// One changed behind dcfs is read again from its start.
+TEST_F(InterruptedReadingTest, AChangeBehindDcfsEndsIt) {
+  Build();
+  Interrupt(d_);
+  Interrupt(d_);
+  WriteFile(Path("d/new"));
+  ASSERT_THAT(
+      BackingUnlinkat(DirFd::Cwd(), Path(absl::StrCat("d/", LongName(0))), 0),
+      IsOk());
+  reads_.count = 0;
+  EXPECT_THAT(ListWhole(),
+              IsOkAndHolds(::testing::UnorderedElementsAreArray(Held())));
+  EXPECT_EQ(reads_.count, kReads);
+}
+
+// It goes with the directory's last close, with the kernel's last lookup, and
+// with the directory.
+TEST_F(InterruptedReadingTest, EndsWithItsDirectory) {
+  Build();
+  uint64_t first = OpenDirectoryOf(d_);
+  uint64_t last = OpenDirectoryOf(d_);
+  Interrupt(d_);
+  EXPECT_EQ(Releasedir(d_, first).error, 0);
+  EXPECT_FALSE(ctx_.interrupted_readings.empty());
+  EXPECT_EQ(Releasedir(d_, last).error, 0);
+  EXPECT_TRUE(ctx_.interrupted_readings.empty());
+
+  ASSERT_EQ(Lookup(kRootInode, "d").first.error, 0);
+  Interrupt(d_);
+  EXPECT_FALSE(ctx_.interrupted_readings.empty());
+  Forget(d_, 1);
+  EXPECT_TRUE(ctx_.interrupted_readings.empty());
+
+  auto [made, small] = Mkdir(kRootInode, "small");
+  ASSERT_EQ(made.error, 0);
+  EXPECT_EQ(Mkdir(small, "below").first.error, 0);
+  ASSERT_THAT(MarkDirComplete(ctx_, small, false), IsOk());
+  Interrupt(small);
+  EXPECT_FALSE(ctx_.interrupted_readings.empty());
+  EXPECT_EQ(Rmdir(small, "below").error, 0);
+  EXPECT_EQ(Rmdir(kRootInode, "small").error, 0);
+  EXPECT_TRUE(ctx_.interrupted_readings.empty());
+}
+
+// The same where the attributes come with the names: each part is probed in its
+// turn, by a request that is interrupted amid that.
+class InterruptedInTurnTest : public InterruptedReadingTest {
+ protected:
+  static constexpr int kProbes = 512;  // less than a part has names
+
+  void BuildInTurn() {
+    InterruptedReadingTest::Build();
+    ctx_.filesystem.attributes_come_with_names = true;
+    ctx_.interrupts = &at_probe_;
+  }
+  void InterruptAtProbe(int probe) {
+    at_probe_.at = probe;
+    Interrupt(d_);
+    EXPECT_EQ(probes_.count, probe);
+  }
+  // Lists d with no more interrupts.
+  absl::StatusOr<std::vector<std::string>> ListTheRest() {
+    ctx_.interrupts = &NoInterrupts();
+    return InterruptedReadingTest::ListWhole();
+  }
+  // The names of d that the cache knows to be there.
+  std::vector<std::string> Known() {
+    std::vector<std::string> known;
+    for (int i = 0; i < kNames; ++i) {
+      if (Cached(d_, LongName(i)).first == LookupResult::Kind::kFound) {
+        known.push_back(LongName(i));
+      }
+    }
+    return known;
+  }
+
+  InterruptedAtCall at_probe_ = InterruptedAtCall(probes_);
+};
+
+// What was probed is recorded as each request leaves, so nothing is probed
+// twice; but no name is absent before the last part is read.
+TEST_F(InterruptedInTurnTest, EachRequestRecordsWhatItProbed) {
+  BuildInTurn();
+  for (int read = 1; read < kReads; ++read) {
+    InterruptAtProbe(read * kProbes);
+    EXPECT_EQ(reads_.count, read);
+    EXPECT_THAT(Known(), ::testing::SizeIs(read * kProbes));
+    EXPECT_EQ(Cached(d_, "none").first, LookupResult::Kind::kUnknown);
+  }
+  EXPECT_THAT(ListTheRest(),
+              IsOkAndHolds(::testing::UnorderedElementsAreArray(Held())));
+  EXPECT_EQ(reads_.count, kReads);
+  EXPECT_EQ(probes_.count, kNames);
+  EXPECT_EQ(Cached(d_, "none").first, LookupResult::Kind::kNegative);
+}
+
+// Nor is an unknown row asked for twice.
+TEST_F(InterruptedInTurnTest, ARequestDoesNoWorkForTheNamesBefore) {
+  BuildInTurn();
+  CountRowsAskedFor rows(db_);
+  for (int read = 1; read < kReads; ++read) InterruptAtProbe(read * kProbes);
+  EXPECT_EQ(rows.count(), kNames - ((kReads - 1) * kProbes));
+}
+
+// A part that could not be recorded has its rows with the next one that is,
+// though what was probed of it is let go of.
+TEST_F(InterruptedInTurnTest, APartNotRecordedIsRecordedLater) {
+  BuildInTurn();
+  CountRowsAskedFor rows(db_);
+  at_probe_.at = kProbes;
+  InterruptAmidAChange();
+  EXPECT_EQ(rows.count(), 0);
+  EXPECT_THAT(Known(), IsEmpty());
+  InterruptAtProbe(2 * kProbes);
+  EXPECT_EQ(reads_.count, 2);
+  EXPECT_THAT(Known(), ::testing::SizeIs(kProbes));
+  EXPECT_GT(rows.count(), kProbes);
+  EXPECT_THAT(ListTheRest(),
+              IsOkAndHolds(::testing::UnorderedElementsAreArray(Held())));
+  EXPECT_EQ(reads_.count, kReads);
+}
+
+// So too where one request reads all the parts, none of which it may record.
+TEST_F(InterruptedInTurnTest, AWholeReadingNotRecordedIsReadAgain) {
+  BuildInTurn();
   ctx_.interrupts = &NoInterrupts();
+  EXPECT_EQ(ErrnoOf(ListAmidAChange().status()), EAGAIN);
+  EXPECT_EQ(reads_.count, kReads);
+  EXPECT_THAT(Known(), IsEmpty());
+  EXPECT_THAT(ListTheRest(),
+              IsOkAndHolds(::testing::UnorderedElementsAreArray(Held())));
+}
+
+// A name of an early part that cannot be probed does not end the reading.
+TEST_F(InterruptedInTurnTest, AFailedProbeLeavesTheRestRead) {
+  BuildInTurn();
+  ctx_.interrupts = &NoInterrupts();
+  NameToHandleFailure() = EIO;
+  EXPECT_THAT(List(d_, false), IsOk());
+  EXPECT_EQ(NameToHandleFailure(), 0);
+  EXPECT_THAT(ListTheRest(),
+              IsOkAndHolds(::testing::UnorderedElementsAreArray(Held())));
+}
+
+// A name that was recorded with an early part and is removed or renamed through
+// dcfs before the end does not come back with it.
+TEST_F(InterruptedInTurnTest, ARecordedNameThatGoesStaysGone) {
+  BuildInTurn();
+  InterruptAtProbe(kProbes);
+  std::vector<std::string> known = Known();
+  ASSERT_THAT(known, ::testing::SizeIs(kProbes));
+  ctx_.interrupts = &NoInterrupts();
+  KnowAbsent("renamed");
+  EXPECT_EQ(Unlink(d_, known[0]).error, 0);
+  EXPECT_EQ(Rename(d_, known[1], d_, "renamed").error, 0);
+  EXPECT_EQ(reads_.count, 1);
+  EXPECT_THAT(ListTheRest(),
+              IsOkAndHolds(::testing::UnorderedElementsAreArray(Held())));
+  EXPECT_EQ(reads_.count, kReads);
+  EXPECT_EQ(Cached(d_, known[0]).first, LookupResult::Kind::kNegative);
+  EXPECT_EQ(Cached(d_, known[1]).first, LookupResult::Kind::kNegative);
+}
+
+// A removal for which the NFS client keeps the file by a name of its own ends
+// the reading, as that name may be where it has been: the next request reads
+// from the start and finds it.
+TEST_F(InterruptedInTurnTest, ARemovalThatLeavesTheClientsNameEndsIt) {
+  BuildInTurn();
+  ASSERT_NO_FATAL_FAILURE(HideRemovedFiles());
+  InterruptAtProbe(kProbes);
+  std::vector<std::string> known = Known();
+  ASSERT_THAT(known, ::testing::SizeIs(kProbes));
+  ctx_.interrupts = &NoInterrupts();
+  // As the client's rename and its removal of the file.
+  ASSERT_THAT(BackingLinkat(DirFd::Cwd(), Path(absl::StrCat("d/", known[0])),
+                            DirFd::Cwd(), Path("d/.nfs01"), 0),
+              IsOk());
+  ClientMade(1);
+  ASSERT_EQ(Unlink(d_, known[0]).error, 0);
+  EXPECT_TRUE(ctx_.interrupted_readings.empty());
+  ASSERT_OK_AND_ASSIGN(Populated read, PopulateDirectory(ctx_, d_));
+  EXPECT_EQ(reads_.count, 1 + kReads);
+  EXPECT_TRUE(read.entries.contains(".nfs01"));
+  EXPECT_TRUE(hidden_->IsSuspect(d_));
+}
+
+// Nor does one that is removed behind dcfs, or whose reading was dropped: the
+// directory is read again, and what that does not find is absent.
+TEST_F(InterruptedInTurnTest, ARecordedNameThatGoesBehindDcfsIsFoundGone) {
+  BuildInTurn();
+  InterruptAtProbe(kProbes);
+  std::vector<std::string> known = Known();
+  ASSERT_THAT(known, ::testing::SizeIs(kProbes));
+  ASSERT_THAT(
+      BackingUnlinkat(DirFd::Cwd(), Path(absl::StrCat("d/", known[0])), 0),
+      IsOk());
+  EXPECT_THAT(ListTheRest(),
+              IsOkAndHolds(::testing::UnorderedElementsAreArray(Held())));
+  EXPECT_EQ(reads_.count, 1 + kReads);
+  EXPECT_EQ(Cached(d_, known[0]).first, LookupResult::Kind::kNegative);
+}
+
+// A stop loses the place and keeps the rows: the listing after it is whole.
+TEST_F(InterruptedInTurnTest, ALostPlaceLeavesNamesThatAreTrue) {
+  BuildInTurn();
+  InterruptAtProbe(kProbes);
+  ctx_.interrupted_readings.Drop(d_);
+  EXPECT_THAT(ListTheRest(),
+              IsOkAndHolds(::testing::UnorderedElementsAreArray(Held())));
+  EXPECT_EQ(reads_.count, 1 + kReads);
+}
+
+// Of a directory that is found changed amid the probes nothing is recorded.
+TEST_F(InterruptedInTurnTest, APartOfAChangedDirectoryIsNotRecorded) {
+  BuildInTurn();
+  NameToHandleHook() = [&] {
+    ASSERT_THAT(MarkDirComplete(ctx_, d_, false), IsOk());
+  };
+  at_probe_.at = kProbes;
+  EXPECT_EQ(ErrnoOf(List(d_, false).status()), EAGAIN);
+  EXPECT_THAT(Known(), IsEmpty());
+  EXPECT_THAT(ListTheRest(),
+              IsOkAndHolds(::testing::UnorderedElementsAreArray(Held())));
 }
 
 // A READDIR stopped by an interruption point after it built some entries
@@ -32098,11 +32836,9 @@ TEST_F(DirCacheFSTest, ReaddirInterruptedAtItsParentRepliesTheEntriesBefore) {
   FakeInterrupts interrupts;
   ctx_.interrupts = &interrupts;
   interrupts.at = 1;
-  // A rename of d interrupted before its syscall: d's own dentry unknown,
-  // so ParentOf must read the backing filesystem.
-  ASSERT_EQ(Rename(kRootInode, "d", kRootInode, "e").error, -EINTR);
+  // d's own dentry unknown, so ParentOf must read the backing filesystem.
+  ASSERT_THAT(MarkUnknown(ctx_, kRootInode, {{"d"}}), IsOk());
   StartTrace();
-  interrupts.checkpoints = 0;
   EXPECT_THAT(List(d, false), IsOkAndHolds(::testing::ElementsAre(".")));
   interrupts.at = 0;
   EXPECT_THAT(List(d, false),
@@ -32125,13 +32861,9 @@ TEST_F(DirCacheFSTest, ReaddirplusRefreshesItsFirstEntryAndStopsAtALaterOne) {
   FakeInterrupts interrupts;
   ctx_.interrupts = &interrupts;
   interrupts.at = 1;
-  // Attribute changes interrupted before their syscalls: d's and f's
-  // attributes unknown.
-  ASSERT_EQ(Chmod(d, S_IFDIR | 0700).error, -EINTR);
-  interrupts.checkpoints = 0;
-  ASSERT_EQ(Chmod(f, S_IFREG | 0600).error, -EINTR);
+  ASSERT_THAT(MarkAttrsUnknown(ctx_, d), IsOk());
+  ASSERT_THAT(MarkAttrsUnknown(ctx_, f), IsOk());
   StartTrace();
-  interrupts.checkpoints = 0;
   EXPECT_THAT(List(d, true), IsOkAndHolds(::testing::ElementsAre(".", "..")));
   ASSERT_OK_AND_ASSIGN(CachedAttr d_attr, GetAttr(ctx_, d));
   EXPECT_TRUE(d_attr.valid);
@@ -32156,12 +32888,9 @@ TEST_F(DirCacheFSTest, ListingFromDotDotBuildsItsFirstEntry) {
   FakeInterrupts interrupts;
   ctx_.interrupts = &interrupts;
   interrupts.at = 1;
-  // A rename of d and an attribute change of f interrupted before their
-  // syscalls: d's own dentry and f's attributes unknown.
-  ASSERT_EQ(Rename(kRootInode, "d", kRootInode, "e").error, -EINTR);
-  interrupts.checkpoints = 0;
-  ASSERT_EQ(Chmod(f, S_IFREG | 0600).error, -EINTR);
-  interrupts.checkpoints = 0;
+  // d's own dentry and f's attributes unknown.
+  ASSERT_THAT(MarkUnknown(ctx_, kRootInode, {{"d"}}), IsOk());
+  ASSERT_THAT(MarkAttrsUnknown(ctx_, f), IsOk());
   EXPECT_THAT(List(d, false, /*offset=*/1),
               IsOkAndHolds(::testing::ElementsAre("..", "f")));
   interrupts.checkpoints = 0;
@@ -32178,12 +32907,7 @@ TEST_F(DirCacheFSTest, ReaddirplusWhoseFirstRefreshFailsRepliesTheError) {
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
   ASSERT_THAT(List(d, false), IsOk());
-  FakeInterrupts interrupts;
-  ctx_.interrupts = &interrupts;
-  interrupts.at = 1;
-  // d's attributes unknown.
-  ASSERT_EQ(Chmod(d, S_IFDIR | 0700).error, -EINTR);
-  ctx_.interrupts = &NoInterrupts();
+  ASSERT_THAT(MarkAttrsUnknown(ctx_, d), IsOk());
   OpenByHandleFailures() = {EINTR};
   EXPECT_EQ(ErrnoOf(List(d, true).status()), EINTR);
 }
@@ -32319,35 +33043,10 @@ TEST_F(ListingOfAGoneRowTest, ANameThatCannotBeAskedAboutIsListed) {
   EXPECT_EQ(entries["b"].attr.ino, stat.st_ino);
 }
 
-// A GETATTR of a file dcfs holds open answers from a held fill, a statx
-// of the descriptor (formal/dcfs.tla's FG_stat), with an interruption
-// point before it: interrupted there, EINTR and no statx.
-TEST_F(DirCacheFSTest, GetattrOfAnOpenFileIsInterruptedBeforeItsHeldFill) {
-  WriteFile(Path("f"));
-  Start();
-  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
-  auto [open, fh] = Open(f, O_RDONLY);
-  ASSERT_EQ(open.error, 0);
-  FakeInterrupts interrupts;
-  ctx_.interrupts = &interrupts;
-  interrupts.at = 1;
-  CountBackingCalls held_fills("statx");
-  observers_->Add(&held_fills);
-  EXPECT_EQ(Getattr(f).first.error, -EINTR);
-  EXPECT_EQ(held_fills.count, 0);
-  interrupts.at = 0;
-  EXPECT_EQ(Getattr(f).first.error, 0);
-  EXPECT_EQ(held_fills.count, 1);
-  observers_->Remove(&held_fills);
-  ctx_.interrupts = &NoInterrupts();
-  EXPECT_EQ(Release(f, fh).error, 0);
-}
-
-// The other requests whose refresh of a directory's attributes
-// is their own work have an interruption point before it: an OPENDIR and a
-// LOOKUP of "." (the model's getattr, GA_stat), and a LOOKUP of ".." (from
-// a directory, and from a boundary stub).
-TEST_F(DirCacheFSTest, RefreshesOfDotAndDotDotAreInterruptible) {
+// A request that needs a directory's attributes refreshes them though it is
+// interrupted: a GETATTR, an OPENDIR, a LOOKUP of "." and one of ".." (from a
+// directory, and from a boundary stub).
+TEST_F(DirCacheFSTest, AnInterruptedRequestRefreshesWhatItNeeds) {
   ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
   ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d/e"), 0755), IsOk());
   ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d/mp"), 0755), IsOk());
@@ -32364,6 +33063,7 @@ TEST_F(DirCacheFSTest, RefreshesOfDotAndDotDotAreInterruptible) {
   CountBackingCalls opens("open_by_handle_at");
   observers_->Add(&opens);
   std::vector<std::pair<std::string, absl::AnyInvocable<int()>>> requests;
+  requests.emplace_back("getattr", [&] { return Getattr(d).first.error; });
   requests.emplace_back("opendir", [&] { return Opendir(d).error; });
   requests.emplace_back("lookup of .",
                         [&] { return Lookup(d, ".").first.error; });
@@ -32372,46 +33072,14 @@ TEST_F(DirCacheFSTest, RefreshesOfDotAndDotDotAreInterruptible) {
   requests.emplace_back("lookup of .. from a stub",
                         [&] { return Lookup(stub, "..").first.error; });
   for (auto &[what, request] : requests) {
-    // An attribute change interrupted before its syscall: d's attributes
-    // unknown, for the request to refresh.
-    interrupts.checkpoints = 0;
-    ASSERT_EQ(Chmod(d, S_IFDIR | 0700).error, -EINTR);
-    interrupts.checkpoints = 0;
+    ASSERT_THAT(MarkAttrsUnknown(ctx_, d), IsOk());
     opens.count = 0;
-    EXPECT_EQ(request(), -EINTR) << what;
-    EXPECT_EQ(opens.count, 0) << what;
+    EXPECT_EQ(request(), 0) << what;
+    EXPECT_GE(opens.count, 1) << what;
+    ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, d));
+    EXPECT_TRUE(attr.valid) << what;
   }
   observers_->Remove(&opens);
-  interrupts.at = 0;
-  EXPECT_EQ(Lookup(d, ".").first.error, 0);
-  ctx_.interrupts = &NoInterrupts();
-}
-
-// A mutation interrupted before its backing syscall replies EINTR: the
-// backing filesystem is untouched, the names phase 1 made unknown stay
-// unknown and dirty, and the mutation's guard is released.
-TEST_F(DirCacheFSTest, MutationInterruptedBeforeItsSyscallLeavesItUnknown) {
-  WriteFile(Path("f"));
-  Start();
-  ASSERT_THAT(List(kRootInode, false), IsOk());  // f cached, no lookup.
-  FakeInterrupts interrupts;
-  ctx_.interrupts = &interrupts;
-  StartTrace();
-  interrupts.at = 1;
-  EXPECT_EQ(Unlink(kRootInode, "f").error, -EINTR);
-  EXPECT_THAT(BackingFstatat(DirFd::Cwd(), Path("f")), IsOk());
-  EXPECT_EQ(Cached(kRootInode, "f").first, LookupResult::Kind::kUnknown);
-  EXPECT_THAT(Dirty(), Contains(kRootInode));
-  EXPECT_TRUE(ctx_.fills.inflight.empty());
-  interrupts.checkpoints = 0;
-  EXPECT_EQ(Mkdir(kRootInode, "d").first.error, -EINTR);
-  EXPECT_THAT(BackingFstatat(DirFd::Cwd(), Path("d")).status(),
-              ::absl_testing::StatusIs(absl::StatusCode::kNotFound));
-  EXPECT_EQ(Cached(kRootInode, "d").first, LookupResult::Kind::kUnknown);
-  EXPECT_TRUE(ctx_.fills.inflight.empty());
-  EXPECT_FALSE(ctx_.db.InTransaction());
-  interrupts.at = 0;
-  EXPECT_EQ(Unlink(kRootInode, "f").error, 0);
   ctx_.interrupts = &NoInterrupts();
 }
 
@@ -32432,47 +33100,6 @@ TEST_F(DirCacheFSTest, MutationInterruptedAfterItsSyscallCompletes) {
   EXPECT_THAT(BackingFstatat(DirFd::Cwd(), Path("f")).status(),
               ::absl_testing::StatusIs(absl::StatusCode::kNotFound));
   EXPECT_EQ(Cached(kRootInode, "f").first, LookupResult::Kind::kNegative);
-  ctx_.interrupts = &NoInterrupts();
-}
-
-// A link of a removed object interrupted at the interruption point before
-// its syscall replies EINTR, as any mutation does: the name was not made, is
-// left unknown with its directory dirty, and no guard is left; the same link,
-// not interrupted, then makes it.
-TEST_F(DirCacheFSTest, ALinkOfARemovedObjectInterruptedBeforeItsSyscall) {
-  Start();
-  Created tmp = Tmpfile(kRootInode, O_RDWR);
-  ASSERT_EQ(tmp.reply.error, 0);
-  ASSERT_EQ(Release(tmp.id, tmp.fh).error, 0);  // Closed, no name: retired.
-  FakeInterrupts interrupts;
-  ctx_.interrupts = &interrupts;
-  interrupts.at = 1;
-  EXPECT_EQ(Link(tmp.id, kRootInode, "t").error, -EINTR);
-  EXPECT_THAT(BackingFstatat(DirFd::Cwd(), Path("t")).status(),
-              ::absl_testing::StatusIs(absl::StatusCode::kNotFound));
-  EXPECT_EQ(Cached(kRootInode, "t").first, LookupResult::Kind::kUnknown);
-  EXPECT_THAT(Dirty(), Contains(kRootInode));
-  EXPECT_TRUE(ctx_.fills.inflight.empty());
-  EXPECT_FALSE(ctx_.db.InTransaction());
-  interrupts.at = 0;
-  EXPECT_EQ(Link(tmp.id, kRootInode, "t").error, 0);
-  EXPECT_THAT(BackingFstatat(DirFd::Cwd(), Path("t")), IsOk());
-  ctx_.interrupts = &NoInterrupts();
-}
-
-// An unlink interrupted at the interruption point before its syscall,
-// traced (as MutationInterruptedBeforeItsSyscallLeavesItUnknown, without its
-// expectations: //dcfs:trace_fault_interruption_point_ignored_test runs it
-// with a caller that ignores the interruption point's EINTR, step 22.5).
-TEST_F(DirCacheFSTest, TraceScenarioInterruptedUnlink) {
-  WriteFile(Path("f"));
-  Start();
-  ASSERT_THAT(List(kRootInode, false), IsOk());  // f cached, no lookup.
-  FakeInterrupts interrupts;
-  ctx_.interrupts = &interrupts;
-  StartTrace();
-  interrupts.at = 1;
-  Unlink(kRootInode, "f");
   ctx_.interrupts = &NoInterrupts();
 }
 
@@ -32510,7 +33137,7 @@ TEST_F(DirCacheFSTest, ForgedFuseInterruptStopsAPopulation) {
   // interrupted during the first probe.
   const uint64_t readdir = NextUnique();
   NameToHandleHook() = [&] { QueueInterrupt(readdir); };
-  EXPECT_EQ(ErrnoOf(List(d, false).status()), EINTR);
+  EXPECT_THAT(List(d, false), IsOkAndHolds(Not(IsEmpty())));
   EXPECT_THAT(ChildrenComplete(ctx_, d), IsOkAndHolds(true));
   EXPECT_THAT(IsDirComplete(ctx_, d), IsOkAndHolds(false));
   EXPECT_TRUE(KernelReadsEmpty());
@@ -34150,7 +34777,7 @@ TEST_F(NamesBelowTest, AListingBelowThatTheBackingRefusesIsItsError) {
 }
 
 // Interrupted, a listing below ends before the name it would look up next, and
-// goes on from there; one with no name yet is an error.
+// goes on from there; its first name it always gives.
 TEST_F(NamesBelowTest, AnInterruptedListingBelowGivesEachNameOnce) {
   for (std::string_view name : {"a", "b"}) {
     WriteFile(Path(absl::StrCat("mp/sub/", name)));
@@ -34162,18 +34789,15 @@ TEST_F(NamesBelowTest, AnInterruptedListingBelowGivesEachNameOnce) {
   size_t shortest = kRoomyListingBuffer;
   for (interrupts.at = 1;; ++interrupts.at) {
     interrupts.checkpoints = 0;
-    absl::StatusOr<ListingPart> part = ListPart(sub_, true, 0);
+    ASSERT_OK_AND_ASSIGN(ListingPart part, ListPart(sub_, true, 0));
     bool interrupted = interrupts.checkpoints >= interrupts.at;
-    if (!part.ok()) {
-      EXPECT_EQ(StatusToErrno(part.status()), EINTR);
-      continue;
-    }
-    shortest = std::min(shortest, part->names.size());
+    ASSERT_THAT(part.names, Not(IsEmpty()));
+    shortest = std::min(shortest, part.names.size());
     int at = std::exchange(interrupts.at, 0);
-    ASSERT_OK_AND_ASSIGN(ListingPart rest, ListPart(sub_, true, part->next));
+    ASSERT_OK_AND_ASSIGN(ListingPart rest, ListPart(sub_, true, part.next));
     interrupts.at = at;
-    absl::c_copy(rest.names, std::back_inserter(part->names));
-    EXPECT_THAT(part->names, UnorderedElementsAre(".", "..", "old", "a", "b"));
+    absl::c_copy(rest.names, std::back_inserter(part.names));
+    EXPECT_THAT(part.names, UnorderedElementsAre(".", "..", "old", "a", "b"));
     if (!interrupted) break;
   }
   EXPECT_LT(shortest, 5U);
@@ -34583,6 +35207,20 @@ TEST_F(RenameAcrossTest, ADirectoryWhoseSideIsUnknownIsAskedForAgain) {
   ASSERT_NO_FATAL_FAILURE(forget());
   OpenByHandleFailures() = {EIO};
   EXPECT_EQ(rename(), 0);
+  EXPECT_THAT(BackingFstatat(DirFd::Cwd(), Path("out/a/dir")), IsOk());
+}
+
+// Nor does an interrupt end that look: no request ends with it.
+TEST_F(RenameAcrossTest, AnInterruptedRenameFindsADirectorysSide) {
+  ASSERT_THAT(ForgetSides(ctx_, {{outside_.deep}}), IsOk());
+  ctx_.mountpoints.outside.clear();
+  std::string name = "b";
+  ASSERT_THAT(MarkUnknown(ctx_, outside_.top, {&name, 1}), IsOk());
+  FakeInterrupts interrupts;
+  interrupts.at = 1;
+  ctx_.interrupts = &interrupts;
+  EXPECT_EQ(Rename(outside_.deep, "dir", outside_.top, "dir").error, 0);
+  ctx_.interrupts = &NoInterrupts();
   EXPECT_THAT(BackingFstatat(DirFd::Cwd(), Path("out/a/dir")), IsOk());
 }
 
@@ -35010,45 +35648,25 @@ TEST_F(DirCacheFSTest, AccessFailsClosed) {
   EXPECT_EQ(Send(FUSE_ACCESS, entry.nodeid, body).error, -EACCES);
 }
 
-// Interrupted at a failed mutation's re-resolve (after its syscall, whose
-// error it would reply): the request stops there with EINTR. A rename does
-// not re-resolve its second name then.
-TEST_F(DirCacheFSTest, InterruptedReresolveStopsAFailedRename) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("a"), 0755), IsOk());
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("b"), 0755), IsOk());
-  WriteFile(Path("b/x"));
+// A mkdir whose syscall fails (EEXIST, a step the model has) replies its own
+// error though it is interrupted, and looks at the name again as it always
+// does, traced.
+TEST_F(DirCacheFSTest, AnInterruptedFailureIsReplied) {
+  WriteFile(Path("a"));
+  WriteFile(Path("b"));
   Start();
   ASSERT_THAT(List(kRootInode, false), IsOk());
   FakeInterrupts interrupts;
   ctx_.interrupts = &interrupts;
-  // The first interruption point (before renameat2) passes; renameat2 fails
-  // (ENOTEMPTY); the re-resolve of "a" is interrupted.
-  interrupts.at = 2;
-  EXPECT_EQ(Rename(kRootInode, "a", kRootInode, "b").error, -EINTR);
-  EXPECT_EQ(interrupts.checkpoints, 2);
-  EXPECT_EQ(Cached(kRootInode, "b").first, LookupResult::Kind::kUnknown);
-  EXPECT_TRUE(ctx_.fills.inflight.empty());
-  EXPECT_FALSE(ctx_.db.InTransaction());
-  ctx_.interrupts = &NoInterrupts();
-}
-
-// The same for a mkdir whose syscall fails (EEXIST, a step the model has),
-// traced: the re-resolve's interrupt is the model's Interrupt at its probe. The
-// kernel is told to ask for the name again, and that gets the EINTR.
-TEST_F(DirCacheFSTest, InterruptedReresolveIsTraced) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("a"), 0755), IsOk());
-  Start();
-  ASSERT_THAT(List(kRootInode, false), IsOk());
-  FakeInterrupts interrupts;
-  ctx_.interrupts = &interrupts;
+  interrupts.at = 1;
   StartTrace();
-  interrupts.at = 2;
-  EXPECT_EQ(Mkdir(kRootInode, "a").first.error, -ESTALE);
-  EXPECT_EQ(Cached(kRootInode, "a").first, LookupResult::Kind::kUnknown);
-  EXPECT_TRUE(ctx_.fills.inflight.empty());
+  EXPECT_EQ(Mkdir(kRootInode, "a").first.error, -EEXIST);
+  EXPECT_EQ(Cached(kRootInode, "a").first, LookupResult::Kind::kFound);
+  EXPECT_EQ(Rename2(kRootInode, "a", kRootInode, "b", RENAME_NOREPLACE).error,
+            -EEXIST);
+  EXPECT_EQ(Cached(kRootInode, "a").first, LookupResult::Kind::kFound);
+  EXPECT_EQ(Cached(kRootInode, "b").first, LookupResult::Kind::kFound);
   ctx_.interrupts = &NoInterrupts();
-  EXPECT_EQ(Lookup(kRootInode, "a").first.error, -EINTR);
-  EXPECT_EQ(Lookup(kRootInode, "a").first.error, 0);
 }
 
 // What an interruption point drains besides the interrupt: the first other
@@ -35075,7 +35693,7 @@ TEST_F(DirCacheFSTest, DrainedRequestIsServedAfterTheInterruptedOne) {
   };
   // The readdir is the outer request, served under its unique (SessionLoop
   // publishes it), which the serve's end takes back.
-  EXPECT_EQ(ErrnoOf(List(d, false).status()), EINTR);
+  EXPECT_THAT(List(d, false), IsOkAndHolds(Not(IsEmpty())));
   EXPECT_THAT(recorder.begun, ::testing::Contains(readdir));
   EXPECT_EQ(ctx_.request_unique, 0);
   // The interrupt and the first GETATTR were read; the second was not.
@@ -35094,21 +35712,21 @@ TEST_F(DirCacheFSTest, DrainedRequestIsServedAfterTheInterruptedOne) {
   ctx_.interrupts = &NoInterrupts();
 }
 
-// Every interruption point before a backing syscall (AGENTS.md: each has a
-// cancellation test): interrupted at its first interruption point, the
-// request replies EINTR, the backing file is unchanged, no mutation is in
-// flight, no transaction is open, and what phase 1 made unknown stays unknown
-// and dirty.
-struct CheckpointCase {
+// A request that changes something, or makes a change durable, is carried out
+// though it is interrupted from its arrival, as on a local disk: a signal ends
+// none of these syscalls there once it is made.
+class InterruptedChangeTest;
+
+struct InterruptedChange {
   std::string name;
   // Sends the request (handles opened before are in `fh`); its reply.
   Reply (*send)(DirCacheFSTest &, InodeId f, uint64_t fh, uint64_t fh2);
-  bool needs_open = false;    // f open O_RDWR (fh), g O_RDWR (fh2)
-  bool attrs_unknown = true;  // f's attributes unknown and f dirty after
+  bool needs_open = false;  // f open O_RDWR (fh), g O_RDWR (fh2)
 };
 
-class CheckpointTest : public DirCacheFSTest,
-                       public ::testing::WithParamInterface<CheckpointCase> {
+class InterruptedChangeTest
+    : public DirCacheFSTest,
+      public ::testing::WithParamInterface<InterruptedChange> {
  public:
   using DirCacheFSTest::Chmod;
   using DirCacheFSTest::CopyFileRange;
@@ -35116,9 +35734,42 @@ class CheckpointTest : public DirCacheFSTest,
   using DirCacheFSTest::Ioctl;
   using DirCacheFSTest::Link;
   using DirCacheFSTest::Open;
+  using DirCacheFSTest::Path;
   using DirCacheFSTest::Rename;
   using DirCacheFSTest::Send;
   using DirCacheFSTest::Setxattr;
+
+  // Expects the backing filesystem to have the change of that name, if it
+  // shows one.
+  void ExpectHappened(std::string_view change) {
+    std::string f = Path("f");
+    std::vector<uint8_t> value(1);
+    if (change == "rename") {
+      EXPECT_THAT(BackingFstatat(DirFd::Cwd(), Path("h")), IsOk());
+      EXPECT_EQ(ErrnoOf(BackingFstatat(DirFd::Cwd(), f).status()), ENOENT);
+    } else if (change == "link") {
+      EXPECT_THAT(BackingFstatat(DirFd::Cwd(), Path("l")), IsOk());
+    } else if (change == "setattr") {
+      ASSERT_OK_AND_ASSIGN(struct stat st, BackingFstatat(DirFd::Cwd(), f));
+      EXPECT_EQ(st.st_mode & ALLPERMS, kNewMode);
+    } else if (change == "setxattr") {
+      EXPECT_THAT(BackingGetxattr(f, "user.new", value.data(), value.size()),
+                  IsOkAndHolds(1));
+    } else if (change == "removexattr") {
+      EXPECT_EQ(
+          ErrnoOf(BackingGetxattr(f, "user.old", value.data(), value.size())
+                      .status()),
+          ENODATA);
+    } else if (change == "write") {
+      EXPECT_EQ(ReadWholeFile(f), "xello");
+    } else if (change == "fallocate") {
+      ASSERT_OK_AND_ASSIGN(struct stat st, BackingFstatat(DirFd::Cwd(), f));
+      EXPECT_EQ(st.st_size, 1 << 20);
+    } else if (change == "copy_file_range") {
+      EXPECT_EQ(ReadWholeFile(f), "helloworld");
+    }
+  }
+  static constexpr mode_t kNewMode = 0600;
 };
 
 std::string FuseBody(const auto &in, std::string_view tail = "") {
@@ -35127,44 +35778,56 @@ std::string FuseBody(const auto &in, std::string_view tail = "") {
   return body;
 }
 
-const CheckpointCase kCheckpointCases[] = {
-    {.name = "rename",
-     .send =
-         [](DirCacheFSTest &t, InodeId, uint64_t, uint64_t) {
-           return static_cast<CheckpointTest &>(t).Rename(kRootInode, "f",
-                                                          kRootInode, "h");
-         },
-     .attrs_unknown = false},
-    {.name = "link",
-     .send =
-         [](DirCacheFSTest &t, InodeId f, uint64_t, uint64_t) {
-           return static_cast<CheckpointTest &>(t).Link(f, kRootInode, "l");
-         }},
-    {.name = "setattr",
-     .send =
-         [](DirCacheFSTest &t, InodeId f, uint64_t, uint64_t) {
-           return static_cast<CheckpointTest &>(t).Chmod(f, S_IFREG | 0600);
-         }},
-    {.name = "setxattr",
-     .send =
-         [](DirCacheFSTest &t, InodeId f, uint64_t, uint64_t) {
-           return static_cast<CheckpointTest &>(t).Setxattr(f, "user.new", "v");
-         }},
-    {.name = "removexattr",
-     .send =
-         [](DirCacheFSTest &t, InodeId f, uint64_t, uint64_t) {
-           std::string name = "user.old";
-           name.push_back('\0');
-           return static_cast<CheckpointTest &>(t).Send(
-               FUSE_REMOVEXATTR, static_cast<uint64_t>(f), name);
-         }},
+const InterruptedChange kInterruptedChanges[] = {
+    {
+        .name = "rename",
+        .send =
+            [](DirCacheFSTest &t, InodeId, uint64_t, uint64_t) {
+              return static_cast<InterruptedChangeTest &>(t).Rename(
+                  kRootInode, "f", kRootInode, "h");
+            },
+    },
+    {
+        .name = "link",
+        .send =
+            [](DirCacheFSTest &t, InodeId f, uint64_t, uint64_t) {
+              return static_cast<InterruptedChangeTest &>(t).Link(f, kRootInode,
+                                                                  "l");
+            },
+    },
+    {
+        .name = "setattr",
+        .send =
+            [](DirCacheFSTest &t, InodeId f, uint64_t, uint64_t) {
+              return static_cast<InterruptedChangeTest &>(t).Chmod(
+                  f, S_IFREG | InterruptedChangeTest::kNewMode);
+            },
+    },
+    {
+        .name = "setxattr",
+        .send =
+            [](DirCacheFSTest &t, InodeId f, uint64_t, uint64_t) {
+              return static_cast<InterruptedChangeTest &>(t).Setxattr(
+                  f, "user.new", "v");
+            },
+    },
+    {
+        .name = "removexattr",
+        .send =
+            [](DirCacheFSTest &t, InodeId f, uint64_t, uint64_t) {
+              std::string name = "user.old";
+              name.push_back('\0');
+              return static_cast<InterruptedChangeTest &>(t).Send(
+                  FUSE_REMOVEXATTR, static_cast<uint64_t>(f), name);
+            },
+    },
     {.name = "write",
      .send =
          [](DirCacheFSTest &t, InodeId f, uint64_t fh, uint64_t) {
            struct fuse_write_in in = {};
            in.fh = fh;
            in.size = 1;
-           return static_cast<CheckpointTest &>(t).Send(
+           return static_cast<InterruptedChangeTest &>(t).Send(
                FUSE_WRITE, static_cast<uint64_t>(f), FuseBody(in, "x"));
          },
      .needs_open = true},
@@ -35174,7 +35837,7 @@ const CheckpointCase kCheckpointCases[] = {
            struct fuse_fallocate_in in = {};
            in.fh = fh;
            in.length = 1 << 20;
-           return static_cast<CheckpointTest &>(t).Send(
+           return static_cast<InterruptedChangeTest &>(t).Send(
                FUSE_FALLOCATE, static_cast<uint64_t>(f), FuseBody(in));
          },
      .needs_open = true},
@@ -35187,7 +35850,7 @@ const CheckpointCase kCheckpointCases[] = {
            in.fh_out = fh;
            in.len = 5;
            in.off_out = 5;
-           return static_cast<CheckpointTest &>(t).Send(
+           return static_cast<InterruptedChangeTest &>(t).Send(
                FUSE_COPY_FILE_RANGE, static_cast<uint64_t>(f), FuseBody(in));
          },
      .needs_open = true},
@@ -35195,7 +35858,7 @@ const CheckpointCase kCheckpointCases[] = {
      .send =
          [](DirCacheFSTest &t, InodeId f, uint64_t /*fh*/, uint64_t) {
            const int flags = FS_NODUMP_FL;
-           return static_cast<CheckpointTest &>(t).Ioctl(
+           return static_cast<InterruptedChangeTest &>(t).Ioctl(
                f, FS_IOC_SETFLAGS,
                std::string_view(reinterpret_cast<const char *>(&flags),
                                 sizeof(flags)),
@@ -35205,28 +35868,26 @@ const CheckpointCase kCheckpointCases[] = {
     {.name = "cold_open",
      .send =
          [](DirCacheFSTest &t, InodeId f, uint64_t, uint64_t) {
-           return static_cast<CheckpointTest &>(t).Open(f, O_RDWR).first;
-         },
-     .attrs_unknown = false},
+           return static_cast<InterruptedChangeTest &>(t).Open(f, O_RDWR).first;
+         }},
     {.name = "fsync",
      .send =
          [](DirCacheFSTest &t, InodeId f, uint64_t fh, uint64_t) {
            struct fuse_fsync_in in = {};
            in.fh = fh;
-           return static_cast<CheckpointTest &>(t).Send(
+           return static_cast<InterruptedChangeTest &>(t).Send(
                FUSE_FSYNC, static_cast<uint64_t>(f), FuseBody(in));
          },
      .needs_open = true},
     {.name = "fsyncdir",
      .send =
          [](DirCacheFSTest &t, InodeId, uint64_t, uint64_t) {
-           return static_cast<CheckpointTest &>(t).Fsyncdir(kRootInode);
-         },
-     .attrs_unknown = false},
+           return static_cast<InterruptedChangeTest &>(t).Fsyncdir(kRootInode);
+         }},
 };
 
-TEST_P(CheckpointTest, InterruptedAtItsFirstCheckpoint) {
-  const CheckpointCase &c = GetParam();
+TEST_P(InterruptedChangeTest, IsCarriedOutThoughInterrupted) {
+  const InterruptedChange &c = GetParam();
   WriteFile(Path("f"));
   AppendToFile(Path("f"), "hello");
   WriteFile(Path("g"));
@@ -35247,49 +35908,21 @@ TEST_P(CheckpointTest, InterruptedAtItsFirstCheckpoint) {
     fh2 = h2;
   }
   ASSERT_THAT(SyncWhole(ctx_), IsOk());  // A sync point: all clean.
-  ASSERT_OK_AND_ASSIGN(struct stat before,
-                       BackingFstatat(DirFd::Cwd(), Path("f")));
   FakeInterrupts interrupts;
   ctx_.interrupts = &interrupts;
   interrupts.at = 1;
-  EXPECT_EQ(c.send(*this, f, fh, fh2).error, -EINTR);
-  EXPECT_EQ(interrupts.checkpoints, 1);
-  ctx_.interrupts = &NoInterrupts();
-
-  // The backing file is as it was.
-  ASSERT_OK_AND_ASSIGN(struct stat after,
-                       BackingFstatat(DirFd::Cwd(), Path("f")));
-  EXPECT_EQ(after.st_size, before.st_size);
-  EXPECT_EQ(after.st_mode, before.st_mode);
-  EXPECT_EQ(after.st_nlink, before.st_nlink);
-  EXPECT_EQ(ReadWholeFile(Path("f")), "hello");
-  EXPECT_THAT(BackingFstatat(DirFd::Cwd(), Path("h")).status(),
-              ::absl_testing::StatusIs(absl::StatusCode::kNotFound));
-  EXPECT_THAT(BackingFstatat(DirFd::Cwd(), Path("l")).status(),
-              ::absl_testing::StatusIs(absl::StatusCode::kNotFound));
-  // Nothing in flight, no transaction open.
+  EXPECT_THAT(c.send(*this, f, fh, fh2).error, ::testing::Ge(0));
+  EXPECT_EQ(interrupts.checkpoints, 0);
   EXPECT_TRUE(ctx_.fills.inflight.empty());
   EXPECT_FALSE(ctx_.db.InTransaction());
-  // Phase 1's records stay unknown and dirty.
-  if (c.attrs_unknown) {
-    ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, f));
-    EXPECT_FALSE(attr.valid);
-    EXPECT_THAT(Dirty(), Contains(f));
-  }
-  if (c.name == "rename") {
-    EXPECT_EQ(Cached(kRootInode, "f").first, LookupResult::Kind::kUnknown);
-    EXPECT_EQ(Cached(kRootInode, "h").first, LookupResult::Kind::kUnknown);
-    EXPECT_THAT(Dirty(), Contains(kRootInode));
-  }
-  if (c.name == "link") {
-    EXPECT_EQ(Cached(kRootInode, "l").first, LookupResult::Kind::kUnknown);
-  }
-  if (c.name == "cold_open") EXPECT_FALSE(fs_->HasOpenFiles(f));
+  ctx_.interrupts = &NoInterrupts();
+  ExpectHappened(c.name);
 }
 
 INSTANTIATE_TEST_SUITE_P(
-    EveryCheckpoint, CheckpointTest, ::testing::ValuesIn(kCheckpointCases),
-    [](const ::testing::TestParamInfo<CheckpointCase> &checkpoint) {
+    EveryCheckpoint, InterruptedChangeTest,
+    ::testing::ValuesIn(kInterruptedChanges),
+    [](const ::testing::TestParamInfo<InterruptedChange> &checkpoint) {
       return checkpoint.param.name;
     });
 
@@ -35299,13 +35932,13 @@ INSTANTIATE_TEST_SUITE_P(
 // scenario's request, on a fresh tree and cache, is interrupted from each
 // of its backing calls on (the interrupt made pending at its k-th
 // ProtocolEvents::BackingCall hook, or before the first), and must reply
-// EINTR or its usual answer (a listing perhaps short: docs/style.md 1.12)
-// after at most its run of backing calls. The call the interrupt arrives at
-// is not counted (a model step is atomic: an arrival comes before or after
-// it). The rest are, by class: a listing's getdents64 calls (none may
-// follow: an interruption point is before each), its probes (at most 15:
-// an interruption point before each batch of 16, backing.cc's
-// PopulateDirectory), and every other call (at most the case's `run`).
+// its usual answer (a listing perhaps short, but never empty: docs/style.md
+// 1.12) after at most its run of backing calls. The call the interrupt arrives
+// at is not counted (a model step is atomic: an arrival comes before or after
+// it). The rest are, by class: getdents64 calls (one, of a request that has
+// made none yet: a listing gives at least one name, and each request brings
+// the reading on), probes (at most a batch of 16, backing.cc's ProbeNames),
+// and every other call (at most the case's `run`).
 
 // The sweep's interruption source: pending once the counter says so.
 class SweepInterrupts final : public Interrupts {
@@ -35348,75 +35981,59 @@ class InterruptAfterFailedMake final : public MakeAfterFailedSyscall {
   SweepInterrupts interrupts;
 };
 
-// A look at the name that is interrupted leaves it unknown, so it may be there:
-// the kernel is told to ask again, and the program gets the EINTR.
-TEST_F(FailedMakeTest, AnInterruptedLookAtTheNameIsAskedAgain) {
+// An interrupt after the call has failed changes nothing of that: the name is
+// looked at, and the kernel told of it.
+TEST_F(FailedMakeTest, AnInterruptedLookFindsTheName) {
   StartWithFilesThatCannotBeLinked();
-  auto interrupted = [&](const Make &make) {
-    InterruptAfterFailedMake maker(Path(make.name));
-    observers_->Add(&maker);
-    ctx_.interrupts = &maker.interrupts;
-    int error = Ask(make);
-    ctx_.interrupts = &NoInterrupts();
-    observers_->Remove(&maker);
-    EXPECT_EQ(maker.syscalls, 1);
-    return error;
-  };
   for (const Make &make : {Mknod("fifo", S_IFIFO), Mkdir("dir"),
                            Link("hard", named_), Link("named", removed_)}) {
     SCOPED_TRACE(make.name);
-    EXPECT_EQ(interrupted(make), -ESTALE);
-    EXPECT_EQ(LookupError(make.name), -EINTR);
+    InterruptAfterFailedMake maker(Path(make.name));
+    observers_->Add(&maker);
+    ctx_.interrupts = &maker.interrupts;
+    EXPECT_EQ(Ask(make), -ESTALE);
+    EXPECT_EQ(maker.syscalls, 1);
+    EXPECT_EQ(LookupError(make.name), -make.error);
     ExpectFound(make.name);
+    ctx_.interrupts = &NoInterrupts();
+    observers_->Remove(&maker);
   }
-  // Nobody makes a bind(2) again.
-  EXPECT_EQ(interrupted(Mknod("socket", S_IFSOCK)), -EINTR);
-  ExpectFound("socket");
 }
 
-// The same of a create that met a symlink.
-TEST_F(FailedMakeTest, AnInterruptedLookAtASymlinkIsAskedAgain) {
+// The same of a create that met a symlink, which the kernel then follows.
+TEST_F(FailedMakeTest, AnInterruptedLookFindsASymlink) {
   Start();
   ASSERT_THAT(BackingSymlinkat("target", DirFd::Cwd(), Path("link")), IsOk());
   InterruptAfterFailedMake maker(Path("target"));
   observers_->Add(&maker);
   ctx_.interrupts = &maker.interrupts;
   EXPECT_EQ(Ask(Creat("link"), /*uid=*/0), -ESTALE);
+  EXPECT_EQ(LookupError("link"), 0);
+  ExpectFound("link");
   ctx_.interrupts = &NoInterrupts();
   observers_->Remove(&maker);
-  EXPECT_EQ(LookupError("link"), -EINTR);
-  ExpectFound("link");
 }
 
 // A row without times has no stamp to put back after a set of the access time
-// that the backing refused, or that an interruption ended before its call: the
-// next stat shows the backing's time.
+// that the backing refused: the next stat shows the backing's time.
 TEST_F(DirCacheFSTest, ASetThatDidNotHappenPutsBackNoStampOfARowWithoutTimes) {
   constexpr absl::Time kSet = absl::FromUnixSeconds(1'000'000'000);
   ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
   ASSERT_THAT(SetImmutable(Path("d"), true), IsOk());
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
-  SweepInterrupts interrupts;
-  ctx_.interrupts = &interrupts;
-  for (int error : {EPERM, EINTR}) {
-    SCOPED_TRACE(error);
-    ASSERT_THAT(db_.Exec(absl::StrCat(
-                    "UPDATE inodes SET atime_s = NULL, atime_ns = NULL, "
-                    "mtime_s = NULL, mtime_ns = NULL, ctime_s = NULL, "
-                    "ctime_ns = NULL WHERE id = ",
-                    d)),
-                IsOk());
-    interrupts.pending = error == EINTR;
-    EXPECT_EQ(SetAtime(d, kSet).error, -error);
-    interrupts.pending = false;
-    auto [reply, attr] = Getattr(d);
-    ASSERT_EQ(reply.error, 0);
-    EXPECT_EQ(absl::FromUnixSeconds(static_cast<int64_t>(attr.atime)) +
-                  absl::Nanoseconds(attr.atimensec),
-              BackingAtime(Path("d")));
-  }
-  ctx_.interrupts = &NoInterrupts();
+  ASSERT_THAT(db_.Exec(absl::StrCat(
+                  "UPDATE inodes SET atime_s = NULL, atime_ns = NULL, "
+                  "mtime_s = NULL, mtime_ns = NULL, ctime_s = NULL, "
+                  "ctime_ns = NULL WHERE id = ",
+                  d)),
+              IsOk());
+  EXPECT_EQ(SetAtime(d, kSet).error, -EPERM);
+  auto [reply, attr] = Getattr(d);
+  ASSERT_EQ(reply.error, 0);
+  EXPECT_EQ(absl::FromUnixSeconds(static_cast<int64_t>(attr.atime)) +
+                absl::Nanoseconds(attr.atimensec),
+            BackingAtime(Path("d")));
   ASSERT_THAT(SetImmutable(Path("d"), false), IsOk());
 }
 
@@ -35445,12 +36062,17 @@ class InterruptRun : public DirCacheFSTest {
     EXPECT_THAT(Id("g"), IsOkAndHolds(f_));
   }
 
+  static bool IsListing(std::string_view scenario) {
+    return scenario.starts_with("readdir");
+  }
+
   // What a request did: its backing calls, those after the interrupt, and
   // the errno it replied (0: success).
   struct Outcome {
     std::vector<std::string> every;
     std::vector<std::string> after;
     int error = 0;
+    size_t names = 0;  // that a listing replied
   };
 
   // Runs the scenario's request with the interrupt pending from its `at`-th
@@ -35464,12 +36086,21 @@ class InterruptRun : public DirCacheFSTest {
     sweep_.armed = true;
     int error = Request(scenario);
     sweep_.armed = false;
-    return {.every = sweep_.every, .after = sweep_.after, .error = error};
+    return {.every = sweep_.every,
+            .after = sweep_.after,
+            .error = error,
+            .names = names_};
   }
 
  private:
   static constexpr int kLargeNames = 1200;
+  static constexpr int kTwoBatches = 20;  // of probes
 
+  void MakeTwoBatches(std::string_view prefix) {
+    for (int i = 0; i < kTwoBatches; ++i) {
+      WriteFile(Path(absl::StrCat(prefix, i)));
+    }
+  }
   void MakeTree(std::string_view scenario) {
     ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
     if (scenario == "readdir_empty") return;
@@ -35479,25 +36110,28 @@ class InterruptRun : public DirCacheFSTest {
       }
       return;
     }
-    // Two probe batches.
-    for (int i = 0; i < 20; ++i) WriteFile(Path(absl::StrCat("d/f", i)));
+    if (scenario.starts_with("rename_unlisted")) {
+      ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("e"), 0755), IsOk());
+      MakeTwoBatches("e/f");
+    }
+    MakeTwoBatches("d/f");
     WriteFile(Path("f"));
-  }
-
-  // A request of the setup, interrupted at its first interruption point:
-  // what its phase 1 made unknown stays unknown.
-  void InterruptedSetup(absl::AnyInvocable<void()> request) {
-    SweepInterrupts setup;
-    setup.pending = true;
-    ctx_.interrupts = &setup;
-    request();
-    ctx_.interrupts = &NoInterrupts();
   }
 
   void Prepare(std::string_view scenario) {
     ASSERT_THAT(List(kRootInode, false), IsOk());
     ASSERT_OK_AND_ASSIGN(d_, Id("d"));
-    if (scenario == "lookup" || scenario.starts_with("readdir_")) {
+    if (scenario.starts_with("rename_unlisted")) {
+      ASSERT_OK_AND_ASSIGN(e_, Id("e"));
+    }
+    if (scenario == "lookup_handle") {
+      // A number that the cache has no row of, as after its loss.
+      d_ = static_cast<InodeId>(kDerivedNodeidBase + InoOf(Path("d/f0")));
+      looked_up_ = ".";
+      return;
+    }
+    if (scenario == "lookup" || scenario.starts_with("readdir_") ||
+        absl::StrContains(scenario, "_unlisted")) {
       return;  // d itself uncached
     }
     ASSERT_OK_AND_ASSIGN(f_, Id("f"));
@@ -35506,20 +36140,20 @@ class InterruptRun : public DirCacheFSTest {
       ASSERT_OK_AND_ASSIGN(InodeId f0, Id("f0", d_));
       // An entry's attributes unknown, and for a readdirplus "."'s too:
       // refreshed by the request.
-      InterruptedSetup([&] { Chmod(f0, S_IFREG | 0600); });
+      ASSERT_THAT(MarkAttrsUnknown(ctx_, f0), IsOk());
       if (scenario != "lookup_refresh") {
-        InterruptedSetup([&] { Chmod(d_, S_IFDIR | 0700); });
+        ASSERT_THAT(MarkAttrsUnknown(ctx_, d_), IsOk());
       }
     }
     if (scenario == "readdirplus_parent") {
       // d's own dentry unknown: ".." is asked of the backing filesystem.
-      InterruptedSetup([&] { Rename(kRootInode, "d", kRootInode, "d2"); });
+      ASSERT_THAT(MarkUnknown(ctx_, kRootInode, {{"d"}}), IsOk());
     }
     if (scenario == "getattr") {
-      InterruptedSetup([&] { Chmod(f_, S_IFREG | 0600); });
+      ASSERT_THAT(MarkAttrsUnknown(ctx_, f_), IsOk());
     }
     if (scenario == "opendir") {
-      InterruptedSetup([&] { Chmod(d_, S_IFDIR | 0700); });
+      ASSERT_THAT(MarkAttrsUnknown(ctx_, d_), IsOk());
     }
     if (scenario == "write" || scenario == "release" ||
         scenario == "getattr_held") {
@@ -35529,17 +36163,36 @@ class InterruptRun : public DirCacheFSTest {
     }
   }
 
+  // The request of a scenario whose directory d (and e) is not listed yet.
+  int RequestInUnlisted(std::string_view scenario) {
+    if (scenario == "create_unlisted") return -Mkdir(d_, "new").first.error;
+    if (scenario == "create_unlisted_exists") {
+      return -Mkdir(d_, "f0").first.error;
+    }
+    if (scenario == "create_file_unlisted") {
+      return -Create(d_, "new", O_CREAT | O_RDWR).reply.error;
+    }
+    if (scenario == "unlink_unlisted") return -Unlink(d_, "f0").error;
+    return -Rename(d_, "f0", e_, scenario == "rename_unlisted" ? "new" : "f0")
+                .error;
+  }
+
   // The scenario's request; the errno it replied (0: success).
   int Request(std::string_view scenario) {
-    if (scenario.starts_with("lookup")) return -Lookup(d_, "f0").first.error;
-    if (scenario.starts_with("readdir_")) {
-      return ErrnoOf(List(d_, false).status());
+    if (scenario.starts_with("lookup")) {
+      return -Lookup(d_, looked_up_).first.error;
     }
-    if (scenario.starts_with("readdirplus")) {
-      return ErrnoOf(List(d_, true).status());
+    if (IsListing(scenario)) {
+      absl::StatusOr<std::vector<std::string>> listed =
+          List(d_, scenario.starts_with("readdirplus"));
+      if (listed.ok()) names_ = listed->size();
+      return ErrnoOf(listed.status());
     }
     if (scenario.starts_with("getattr")) return -Getattr(f_).first.error;
     if (scenario == "opendir") return -Opendir(d_).error;
+    if (absl::StrContains(scenario, "_unlisted")) {
+      return RequestInUnlisted(scenario);
+    }
     if (scenario == "create") return -Mkdir(kRootInode, "new").first.error;
     if (scenario == "create_file") {
       return -Create(kRootInode, "new", O_CREAT | O_RDWR).reply.error;
@@ -35560,9 +36213,12 @@ class InterruptRun : public DirCacheFSTest {
   void TestBody() override {}
 
   BackingCallSweep sweep_;
+  std::string_view looked_up_ = "f0";
   InodeId d_ = 0;
+  InodeId e_ = 0;
   InodeId f_ = 0;
   uint64_t fh_ = 0;
+  size_t names_ = 0;
 };
 
 struct InterruptCase {
@@ -35571,40 +36227,58 @@ struct InterruptCase {
   // getdents64 calls and probes: the longest stretch of them with no
   // interruption point before one, less the one the interrupt arrives at.
   int run = 0;
+  // Its getdents64 calls of a directory at the most, if it is interrupted
+  // before the first, and how many directories it begins to list.
+  int reads = 1;
+  int directories = 1;
   // Sweep only the first this many backing calls (-1: all).
   int max_at = -1;
+  // What it replies, interrupted or not.
+  int error = 0;
 };
 
 // The runs, in hooks (an OpenNode is three: open_by_handle_at, its identity
 // statx and ReadGeneration; a refresh is an OpenNode and a statx): the code's
-// form of the model's Run(kind). 0: a population (the rest of its OpenNode
-// and statx), a getattr, an opendir, a held getattr (the rest of a refresh
-// or held fill) and a write. 1: an fsyncdir (the fsync after its open), a
-// readdirplus (its first entry's refresh), a release (its held fill) and a
-// mutation past its syscall (the opens before it, the syscall, the refreshes
-// after). A lookup's reply entry may take a whole refresh: it cannot reply
-// short (formal/README.md).
+// form of the model's Run(kind). A population's are its OpenNode and statx, and
+// the volume's mark; then a lookup or a listing resolves one name (an OpenNode
+// and a statx) if it has none to answer with, and a listing asks for its
+// maximum name length. A readdirplus refreshes its first entry. Every other
+// request makes each call that it makes uninterrupted.
 const InterruptCase kInterruptCases[] = {
-    {.scenario = "lookup", .run = 3},
+    {.scenario = "lookup", .run = 9},
     {.scenario = "lookup_refresh", .run = 4},
-    {.scenario = "readdir_uncached", .run = 3},
-    {.scenario = "readdir_empty", .run = 3},
+    // Of an object that an NFS client's handle names and the cache has lost.
+    {.scenario = "lookup_handle", .run = 5},
+    {.scenario = "readdir_uncached", .run = 10},
+    // Its names' end, too: there is no name to give before it.
+    {.scenario = "readdir_empty", .run = 6, .reads = 2},
     // Its listing's first calls only: the probes after are as above.
-    {.scenario = "readdir_large", .run = 3, .max_at = 8},
+    {.scenario = "readdir_large", .run = 10, .max_at = 8},
     {.scenario = "readdirplus", .run = 4},
     {.scenario = "readdirplus_parent", .run = 4},
-    {.scenario = "getattr", .run = 3},
-    {.scenario = "getattr_held", .run = 0},
-    {.scenario = "opendir", .run = 3},
-    {.scenario = "create", .run = 4},
-    {.scenario = "create_file", .run = 9},
-    {.scenario = "unlink", .run = 4},
-    {.scenario = "rename", .run = 8},
-    {.scenario = "rename_whiteout", .run = 8},
-    {.scenario = "setattr", .run = 11},
-    {.scenario = "write", .run = 0},
+    {.scenario = "getattr", .run = 4},
+    {.scenario = "getattr_held", .run = 1},
+    {.scenario = "opendir", .run = 4},
+    {.scenario = "create", .run = 5},
+    {.scenario = "create_file", .run = 10},
+    {.scenario = "unlink", .run = 5},
+    {.scenario = "rename", .run = 9},
+    {.scenario = "rename_whiteout", .run = 9},
+    {.scenario = "setattr", .run = 12},
+    {.scenario = "write", .run = 1},
     {.scenario = "release", .run = 1},
-    {.scenario = "fsyncdir", .run = 1},
+    {.scenario = "fsyncdir", .run = 2},
+    // Of names in a directory that is not listed yet. A request that needs a
+    // name first begins to list that, and resolves the name alone; a rename
+    // does so for each of its two, here of two directories. A create needs none
+    // unless it fails, and then after its syscall.
+    {.scenario = "readdirplus_unlisted", .run = 10},
+    {.scenario = "create_unlisted", .run = 7},
+    {.scenario = "create_unlisted_exists", .run = 17, .error = EEXIST},
+    {.scenario = "create_file_unlisted", .run = 12},
+    {.scenario = "unlink_unlisted", .run = 18},
+    {.scenario = "rename_unlisted", .run = 37, .directories = 2},
+    {.scenario = "rename_unlisted_over", .run = 38, .directories = 2},
 };
 
 // What `c`'s request did after an interrupt that arrived at its `at`-th
@@ -35612,6 +36286,7 @@ const InterruptCase kInterruptCases[] = {
 struct SweepRun {
   std::string what;
   size_t after = 0;
+  int64_t other = 0;
   bool within = true;
 };
 SweepRun RunInterrupted(const InterruptCase &c, int at, int total) {
@@ -35623,6 +36298,24 @@ SweepRun RunInterrupted(const InterruptCase &c, int at, int total) {
   int64_t getdents = absl::c_count(after, "getdents64");
   int64_t probes = absl::c_count(after, "ProbeChild");
   int64_t other = static_cast<int64_t>(after.size()) - getdents - probes;
+  // Those before the interrupt: of the last directory begun, and how many were.
+  int64_t begun = 0;
+  int64_t read = 0;
+  std::string_view previous;
+  for (std::string_view call :
+       absl::MakeConstSpan(outcome.every)
+           .first(outcome.every.size() - after.size())) {
+    if (call == "getdents64") {
+      if (previous != call) {
+        ++begun;
+        read = 0;
+      }
+      ++read;
+    }
+    previous = call;
+  }
+  int64_t may_read = c.reads * (c.directories - begun);
+  if (begun > 0) may_read += std::max<int64_t>(0, c.reads - read);
   return {
       .what = absl::StrCat(
           c.scenario, " interrupted ",
@@ -35632,9 +36325,11 @@ SweepRun RunInterrupted(const InterruptCase &c, int at, int total) {
           outcome.error == 0 ? "OK" : ErrnoToErrorName(outcome.error),
           ", then: ", absl::StrJoin(after, "; ")),
       .after = after.size(),
-      .within =
-          getdents == 0 && std::cmp_less(probes, kProbesPerInterruptionPoint) &&
-          other <= c.run && (outcome.error == 0 || outcome.error == EINTR),
+      .other = other,
+      .within = getdents <= may_read &&
+                std::cmp_less_equal(probes, kProbesPerInterruptionPoint) &&
+                other <= c.run && outcome.error == c.error &&
+                (!InterruptRun::IsListing(c.scenario) || outcome.names > 0),
   };
 }
 
@@ -35651,8 +36346,10 @@ TEST(InterruptSweepTest, BackingCallsAfterAnInterruptStayWithinTheRun) {
     int total = static_cast<int>(every.size());
     int n = c.max_at < 0 ? total : std::min(total, c.max_at);
     SweepRun worst;
+    int64_t most_other = 0;
     for (int at = -1; at < n; ++at) {
       SweepRun r = RunInterrupted(c, at, total);
+      most_other = std::max(most_other, r.other);
       if (!r.within) findings.push_back(r.what);
       if (r.after >= worst.after) worst = std::move(r);
     }
@@ -35666,6 +36363,7 @@ TEST(InterruptSweepTest, BackingCallsAfterAnInterruptStayWithinTheRun) {
                           std::min<size_t>(every.size(), 12)),
                       "; "),
         total > 12 ? "; ..." : "", worst.what);
+    EXPECT_EQ(most_other, c.run) << c.scenario;
   }
   EXPECT_THAT(findings, ::testing::IsEmpty());
 }
@@ -39651,7 +40349,7 @@ TEST_F(InstructionCountsTest, EveryOperationIsWithinOnePercentOfItsPin) {
   absl::StrAppend(
       &report,
       "To rewrite the pins once the change is explained, in the lane's root:\n"
-      "  tools/bazel test --config=remote "
+      "  python3 -I tools/agents/bazel_gate.py bazel test --config=remote "
       "--test_output=all //dcfs:instruction_counts_test_uml 2>&1 | tr -d "
       "'\\r' | sed -n '/^PINS-BEGIN$/,/^PINS-END$/{//!p}' > "
       "/tmp/instruction_counts.txt.$$ && test -s "

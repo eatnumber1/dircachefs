@@ -50,7 +50,6 @@ enum class Step : uint64_t {
   kNamespacedCapFsetid,
   kStatRemoved,
   kPhase1,
-  kInterrupted,
   kSyscall,
   // The syscall says an error though it changed the xattr.
   kSyscallThatChanged,

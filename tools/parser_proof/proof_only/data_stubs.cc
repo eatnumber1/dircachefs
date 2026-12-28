@@ -123,7 +123,6 @@ void CheckMayAsk(int fd, const Credentials &caller) {
   Check(IsOpen(fd), "descriptor-not-open");
   Check(caller.uid == g_data.caller, "not-as-the-caller");
   Check(!g_data.asked, "asked-twice");
-  Check(!g_data.interrupted, "asked-though-interrupted");
   Check(g_data.transactions == 0, "asked-in-a-transaction");
   Check(g_data.removed || g_data.marked, "asked-before-phase-1");
   // A power cut keeps the change or not, whatever the request does next.
@@ -421,11 +420,10 @@ bool Mutation::Owns(InodeId id) const {
 }
 // NOLINTEND(readability-convert-member-functions-to-static)
 
+// No such request looks for its interrupt: it is served to its end.
 absl::Status CheckInterrupted(Context &, InterruptionPoint) {
-  Check(!g_data.asked, "interrupted-after-the-call");
-  if (!Fails("interrupted")) return absl::OkStatus();
-  g_data.interrupted = true;
-  return ErrnoToStatus(EINTR, "");
+  Check(false, "looks-for-an-interrupt");
+  return absl::OkStatus();
 }
 
 // As WriteAttrs has it, but that the row of an open file is said to be current
@@ -547,7 +545,6 @@ absl::StatusOr<size_t> CopyFileRangeFd(const Credentials &caller,
 absl::Status FsyncFd(const FileDescriptor &fd, bool datasync) {
   Check(IsOpen(NumberOf(fd)) && NumberOf(fd) == kSharedFd, "fsync-descriptor");
   Check(g_data.transactions == 0, "fsync-in-a-transaction");
-  Check(!g_data.interrupted, "fsync-though-interrupted");
   Check(g_data.synced_at < 0, "fsync-twice");
   g_data.synced_at = g_data.changes;
   g_data.synced_data_alone = datasync;

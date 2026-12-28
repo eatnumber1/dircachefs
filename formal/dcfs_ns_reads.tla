@@ -44,6 +44,9 @@ RDFromCode(p, r) ==
 \* changing between a probe and the reply, and each is looked at by itself,
 \* CanFill of its own snapshot; and dcfs has one request at a time.)
 \*
+\* So too with the names that a listing which was interrupted amid the reading
+\* of them had read (Waits): then D is not complete, and no reply is the whole.
+Waits(r) == r.attempts = 2
 \* The name just found gone, unless D changed since: it may be there again.
 JustGone(r) ==
     IF r.res.k = "gone" /\ CanFill(r.res.v) THEN {r.res.name}
@@ -52,16 +55,22 @@ JustGone(r) ==
 \* with ListRes: the reader takes it for the whole.)
 KnownPart(s) == PartRes(s)
 RDPartFrom(p, r) ==
-    /\ \/ LET part == IF \A x \in DNames \ JustGone(r) : dbCur.dent[x] # Unknown
-                      THEN ListRes(Listing(dbCur))
+    /\ \/ LET all == dbCur.complete
+                      /\ \A x \in DNames \ JustGone(r) : dbCur.dent[x] # Unknown
+              part == IF all THEN ListRes(Listing(dbCur))
                       ELSE KnownPart(Listing(dbCur)) IN
-          IF r.kind = "readdir" \/ dbCur.attrValid
-          THEN /\ Serve(part)
-               /\ Reply(p, r, Rep("ok", IF r.kind = "readdir" THEN {part}
-                                     ELSE {part, AttrRes(dbCur.attr)}))
-          ELSE /\ Serve(part)
-               /\ Syscall(p, [r EXCEPT !.pc = "RDP_stat", !.snap = seq,
-                                       !.res = part])
+          /\ all \/ Listing(dbCur) # {}
+          /\ IF r.kind = "readdir" \/ dbCur.attrValid
+             THEN /\ Serve(part)
+                  /\ Reply(p, r, Rep("ok", IF r.kind = "readdir" THEN {part}
+                                        ELSE {part, AttrRes(dbCur.attr)}))
+             ELSE /\ Serve(part)
+                  /\ Syscall(p, [r EXCEPT !.pc = "RDP_stat", !.snap = seq,
+                                          !.res = part])
+       \* Each name read so far is gone: the next part.
+       \/ /\ ~dbCur.complete /\ Listing(dbCur) = {}
+          /\ \A x \in DNames : dbCur.dent[x] # Unknown
+          /\ NoServe /\ Syscall(p, [r EXCEPT !.pc = "PD_read", !.attempts = 1])
        \/ /\ r.res.k \in {"found", "neg", "gone"} /\ dbCur.dent[r.res.name] = Unknown
           /\ JustGone(r) = {}
           /\ NoServe /\ Reply(p, r, Rep("EAGAIN", {}))
@@ -74,7 +83,7 @@ RDPartFrom(p, r) ==
 \* (Split so that limitations/atime_limits.tla can put a stamp of D's access
 \* time around it: RDFrom <- RDFromStampingAtime.)
 RDFrom(p, r) ==
-    IF dbCur.complete /\ ~DirListable(dbCur)
+    IF ~DirListable(dbCur) /\ (dbCur.complete \/ Waits(r))
     THEN RDPartFrom(p, r) ELSE RDFromCode(p, r)
 
 RD(p) == At(p, "RD") /\ RDFrom(p, ps[p])

@@ -3,12 +3,14 @@
 EXTENDS dcfs_sync
 (***************************************************************************)
 (* FUSE_INTERRUPT (Phase 22; docs/design.md, "Cancellation"): an interrupt *)
-(* arriving during a request (InterruptArrives) is acted on. After it, the *)
-(* request takes at most Run(kind) more backing syscalls (InterruptBound), *)
-(* and it eventually replies, EINTR if it reaches an interruption point    *)
-(* (InterruptedReplies, InterruptActedOn). The interruption points, the    *)
-(* mutation phases around a syscall and the counting of steps are in       *)
-(* formal/README.md, "Timely interrupts", with the known bugs.             *)
+(* arriving during a request (InterruptArrives) ends only work that the    *)
+(* request can do without, a population under way (F3068). The request     *)
+(* then gives what it has, or asks the backing filesystem for its one      *)
+(* name: no request replies EINTR, as no wait on a local disk ends for a   *)
+(* signal. After the interrupt it takes at most Run(kind) more backing     *)
+(* syscalls (InterruptBound), and it eventually replies                    *)
+(* (InterruptedReplies). The interruption points and the counting of steps *)
+(* are in formal/README.md, "Timely interrupts", with the known bugs.      *)
 (***************************************************************************)
 
 \* (InterruptPcs, Sees and Proceeds are defined before At.)
@@ -18,9 +20,9 @@ AfterSyscallPcs == {"C_probe", "C_dstat", "C_rec", "U_dstat", "U3", "R_dstat",
 \* The kernel's FUSE_INTERRUPT for the request in slot p arrives, at any
 \* moment while it is in flight, once (libfuse marks the request; a second
 \* signal changes nothing). It changes nothing the code has acted on: the
-\* request goes on until its next interruption point. The environment's
-\* step, not the daemon's (no `running`). (A slot is in flight only while
-\* serving: a crash empties them, and the shutdown waits for them.)
+\* request goes on until its next interruption point, if it has one. The
+\* environment's step, not the daemon's (no `running`). (A slot is in flight
+\* only while serving: a crash empties them, and the shutdown waits for them.)
 CanArriveAnywhere(p) == Interrupts /\ ps[p].pc # "idle" /\ ~ps[p].intr
 CanArrive(p) == CanArriveAnywhere(p)
 
@@ -56,27 +58,59 @@ InterruptArrives(p) ==
                    durableD, ge, running, servedWrong, fm, stamp, muts,
                    crashes, bStop>>
 
-\* Putting a rename's source name back (the only resolved name the model
-\* keeps past phase 1): what cancelling the mutation would do.
-UndoRename(r, d) ==
-    IF r.kind = "rename" THEN [d EXCEPT !.dent[r.n] = r.src] ELSE d
-
-\* Whether the request an interruption point stopped replies (its EINTR).
-\* known_bugs/interrupt_not_replied overrides it: the interruption point
-\* stops the request, which then never replies.
+\* Whether a request that an interruption point stopped goes on to its reply.
+\* known_bugs/interrupt_not_replied overrides it: it never replies.
 InterruptReplies == TRUE
 
-\* An interruption point finds the request in slot p (slot state r)
-\* interrupted and acts: EINTR, a mutation past phase 1 Ending first (D's,
-\* or F's for a setattr of F: FSetFrom's phase 1 is F's alone), a population
-\* recording what it has (F3068), or nothing if it was amid its reads (which
-\* are one step here, before PD_commit). Trace.tla
-\* also takes it, after CanArrive, for an arrival and the act in one event
-\* (T_Interrupt).
-InterruptFrom(p, r) ==
-    /\ InterruptReplies /\ mode = "up" /\ Free(p)
-    /\ \/ r.pc \in InterruptPcs
-       \/ BugInterruptAfterSyscall /\ r.pc \in AfterSyscallPcs
+\* A population interrupted between two parts of the names. The reading waits
+\* where it is (listing.tla), and D stays incomplete. Of the names it read, one
+\* or more, each gets a row: some may be probed (on NFS) and are recorded, the
+\* others are unknown, and a listing resolves each alone as it comes to it. A
+\* readdir replies what is known, with no word that it is all (RDPartFrom); a
+\* lookup's or a mutation's name is resolved alone.
+\* (known_bugs/interrupted_listing_goes_on overrides WaitingListing.)
+WaitingListing == 2
+PDWaitsFrom(p, r) ==
+    /\ LET ok == FillRecords(r)
+           n == r.lk
+           r2 == [r EXCEPT !.snap = 0, !.esnap = 0,
+                           !.nsys = RecountedAt(r, ok),
+                           !.rdList = [x \in Names |-> NoObj]]
+       IN \E s \in IF ok THEN SUBSET NamesRead(r) ELSE {{}} :
+          \E u \in IF ok THEN SUBSET {x \in NamesRead(r) \ s : dbCur.dent[x] = NoRow}
+                   ELSE {{}} :
+            LET new == [dbCur EXCEPT !.dent = [x \in Names |->
+                          IF x \in s THEN r.rdList[x]
+                          ELSE IF x \in u THEN Unknown ELSE dbCur.dent[x]]]
+                state == ReadState(new, n)
+                ans == FoundOrNeg(n, IF state \in Objs THEN state ELSE NoObj)
+            IN /\ ok => \E x \in NamesRead(r) : new.dent[x] # NoRow
+               /\ IF s \cup u # {} THEN Commit(new, FALSE) ELSE UnchangedDB
+               /\ IF r.kind \in {"readdir", "readdirplus"}
+                  THEN /\ NoServe
+                       \* Not Then: finer than the code, so that the fairness
+                       \* of another request's steps needs no order of arrival.
+                       /\ Syscall(p, [r2 EXCEPT
+                                        !.pc = "RD",
+                                        !.attempts = IF ok THEN WaitingListing
+                                                     ELSE @])
+                  ELSE IF state = Unknown
+                  THEN NoServe /\ Syscall(p, [r2 EXCEPT !.pc = "RN_probe"])
+                  ELSE /\ Serve(ans)
+                       /\ Then(p, [r2 EXCEPT !.pc = r.cont, !.res = ans,
+                                             !.lk = None, !.cont = None])
+    /\ UnchangedBacking /\ UnchangedGuards /\ UNCHANGED stamp
+
+\* Not the code: a mutation that an interrupt ends with EINTR, before its
+\* syscall or (BugInterruptAfterSyscall) after it, putting a rename's source
+\* name back (the only resolved name the model keeps past phase 1), or without
+\* its End.
+MutationPcs == {"C_sys", "U_sys", "R_sys", "A_sys", "FC_sys", "FS_sys", "EA_sys"}
+UndoRename(r, d) ==
+    IF r.kind = "rename" THEN [d EXCEPT !.dent[r.n] = r.src] ELSE d
+MutationInterrupted(p, r) ==
+    /\ \/ BugInterruptAfterSyscall /\ r.pc \in AfterSyscallPcs
+       \/ (BugInterruptUndo \/ BugInterruptLeaksGuard) /\ r.pc \in MutationPcs
     /\ LET mutating == r.mseq # 0
            undo == mutating /\ (BugInterruptUndo \/ r.pc \in AfterSyscallPcs)
        IN /\ IF BugInterruptLeaksGuard THEN UnchangedGuards
@@ -84,14 +118,18 @@ InterruptFrom(p, r) ==
              ELSE IF r.pc = "FS_sys" THEN FEndMutation
              ELSE IF r.kind \in EKinds THEN EEndMutation
              ELSE UnchangedGuards
-          /\ IF undo THEN Commit(UndoRename(r, dbCur), FALSE)
-             ELSE IF r.pc = "PD_commit" /\ FillRecords(r)
-             THEN \/ UnchangedDB
-                  \/ \E s \in ProbedParts(r) : Commit(EndedFill(r, s), FALSE)
-             ELSE UnchangedDB
+          /\ IF undo THEN Commit(UndoRename(r, dbCur), FALSE) ELSE UnchangedDB
     /\ Reply(p, r, Rep("EINTR", {}))
-    /\ UnchangedBacking
-    /\ UNCHANGED <<servedWrong, stamp, mode, muts, crashes, bStop>>
+    /\ UnchangedBacking /\ UNCHANGED <<servedWrong, stamp>>
+
+\* The request in slot p (slot state r) acts on its interrupt. Trace.tla also
+\* takes it, after CanArrive, for an arrival and the act in one event
+\* (T_Interrupt).
+InterruptFrom(p, r) ==
+    /\ InterruptReplies /\ mode = "up" /\ Free(p)
+    /\ \/ AtInterruptionPoint(r) /\ (PDEndsFrom(p, r) \/ PDWaitsFrom(p, r))
+       \/ MutationInterrupted(p, r)
+    /\ UNCHANGED <<mode, muts, crashes, bStop>>
 
 Interrupt(p) == Sees(ps[p]) /\ InterruptFrom(p, ps[p])
 

@@ -12,7 +12,6 @@
 #include <sys/types.h>
 
 #include <array>
-#include <cerrno>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -33,7 +32,6 @@
 #include "bedrock/credentials.h"
 #include "bedrock/fd.h"
 #include "bedrock/proof/crucible.h"
-#include "bedrock/status.h"
 #include "dcfs/backing.h"
 #include "dcfs/context.h"
 #include "dcfs/interruption_point.h"
@@ -367,9 +365,9 @@ bool Mutation::Owns(InodeId id) const {
 std::vector<InodeId> Mutation::Ids() const { return {kRequestInode}; }
 // NOLINTEND(readability-convert-member-functions-to-static)
 
+// No such request looks for its interrupt: it is served to its end.
 absl::Status CheckInterrupted(Context &, InterruptionPoint) {
-  Check(!g_request.asked, "interrupted-after-the-change");
-  if (Fails(Step::kInterrupted)) return ErrnoToStatus(EINTR, "");
+  Check(false, "looks-for-an-interrupt");
   return absl::OkStatus();
 }
 

@@ -480,9 +480,14 @@ void SessionLoop::End() { serving_.pop_back(); }
 
 bool SessionLoop::Interrupted() {
   if (serving_.empty()) return false;
-  Drain();
-  auto it = unanswered_.find(serving_.back());
-  return it != unanswered_.end() && it->second;
+  auto interrupted = [this] {
+    auto it = unanswered_.find(serving_.back());
+    return it != unanswered_.end() && it->second;
+  };
+  // Once it is, the kernel has nothing more to say of it, and what it has of
+  // others can wait there.
+  if (!interrupted()) Drain();
+  return interrupted();
 }
 
 absl::Status SessionLoop::DropAttributes(uint64_t ino) {

@@ -91,6 +91,7 @@
 #include "dcfs/hidden_files.h"
 #include "dcfs/hidden_name_notes.h"
 #include "dcfs/hidden_names.h"
+#include "dcfs/interrupted_readings.h"
 #include "dcfs/interruption_point.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/migrate.h"
@@ -574,17 +575,19 @@ absl::StatusOr<std::vector<std::pair<std::string, std::string>>> XattrsOf(
   return xattrs;
 }
 
-// A name as getdents64 gives it.
+// A name as getdents64 gives it, in the memory of a DirectoryNames.
 struct ListedName {
   uint64_t ino = 0;
-  std::string name;
+  std::string_view name;
 };
 
-// A directory open to be listed. OpenToList alone makes one, and ReadNames, the
-// one that lists, takes nothing else: so no listing moves an access time.
+// A directory open to be listed. OpenToList alone makes one, and what lists
+// takes nothing else, or a DirectoryNames made of one: so no listing moves an
+// access time.
 class DirectoryToList {
  public:
   const FileDescriptor &fd() const { return fd_; }
+  DirectoryNames ReadFrom(int64_t epoch) && { return {std::move(fd_), epoch}; }
 
  private:
   friend absl::StatusOr<DirectoryToList> OpenToList(Context &ctx, InodeId dir);
@@ -592,28 +595,41 @@ class DirectoryToList {
   FileDescriptor fd_;
 };
 
-// Appends to `names` the next names in directory `dir` (which starts at
-// offset 0), without "." and "..", as one getdents64 into `buf` returns them.
+// Reads the next part of `names`, as one getdents64 into `buf` returns it.
 // Whether there may be more.
-absl::StatusOr<bool> ReadNames(Context &ctx, const DirectoryToList &dir,
-                               std::span<uint64_t> buf,
-                               std::vector<ListedName> &names) {
+absl::StatusOr<bool> ReadNames(Context &ctx, std::span<uint64_t> buf,
+                               DirectoryNames &names) {
   BackingCall(ctx, "getdents64");
   absl::StatusOr<ssize_t> got =
-      BackingGetdents64(dir.fd(), buf.data(), buf.size_bytes());
+      BackingGetdents64(names.fd(), buf.data(), buf.size_bytes());
   NoteIfRootIsRefused(ctx, got.status());
   ASSIGN_OR_RETURN(ssize_t nbytes, std::move(got));
   if (nbytes == 0) return false;
+  // Each record is a whole number of words, so that the next is aligned.
+  size_t bytes = static_cast<size_t>(nbytes);
+  if (bytes % sizeof(uint64_t) != 0) {
+    return ProducedErrnoToStatus(
+        EIO, absl::StrCat("getdents64: ", bytes, " bytes, no whole records"));
+  }
+  std::span<uint64_t> part = buf.first(bytes / sizeof(uint64_t));
+  names.AddPart(std::vector<uint64_t>(part.begin(), part.end()));
+  return true;
+}
+
+// Appends to `listed` the names of `part`, without "." and "..", and without
+// those of `names` that changed since they were read.
+absl::Status ListPart(const DirectoryNames &names,
+                      const std::vector<uint64_t> &part,
+                      std::vector<ListedName> &listed) {
   // A record that does not fit fails the listing: the names before it are
   // not all of them, and a listing recorded without the rest would make
   // them absent.
-  RETURN_IF_ERROR(
-      ForEachDirent(SpanOf(reinterpret_cast<const char *>(buf.data()),
-                           static_cast<size_t>(nbytes)),
-                    [&](uint64_t ino, std::string_view name) {
-                      names.push_back({.ino = ino, .name = std::string(name)});
-                    }));
-  return true;
+  return ForEachDirent(SpanOf(reinterpret_cast<const char *>(part.data()),
+                              part.size() * sizeof(uint64_t)),
+                       [&](uint64_t ino, std::string_view name) {
+                         if (names.changed().contains(name)) return;
+                         listed.push_back({.ino = ino, .name = name});
+                       });
 }
 
 // How many names the file `ino` has that no program is told of.
@@ -2772,16 +2788,22 @@ struct ListedChildren {
   // order of the probes that they need.
   std::vector<std::pair<std::string, NameProbe::Kind>> unknown = {};
   size_t probed = 0;
+  // The first of the reading's parts (DirectoryNames::parts) whose names are
+  // here. Those before it were let go of (RecordPart), or are of a request that
+  // was interrupted.
+  size_t first_part = 0;
   // Why the probes ended before the names did: the request was interrupted, or
   // a probe failed (IsReadFailure).
   absl::Status stopped = absl::OkStatus();
+  // Whether the names go on: the request was interrupted between two parts.
+  bool waits = false;
 };
 
 // Probes child `listed_name` of `dir_fd`, `dir`'s, into `listed`.
 absl::Status ProbeName(Context &ctx, const FileDescriptor &dir_fd,
                        const struct statx &dir_stx, InodeId dir,
                        const ListedName &listed_name, ListedChildren &listed) {
-  const std::string &name = listed_name.name;
+  std::string name(listed_name.name);
   ++listed.probed;
   std::optional<RefusedBoundary> refused;
   BackingCall(ctx, "ProbeChild");
@@ -2793,10 +2815,10 @@ absl::Status ProbeName(Context &ctx, const FileDescriptor &dir_fd,
   } else if (refused.has_value() && !refused->identity.ok()) {
     LOG(ERROR) << "leaving " << EscapeBytes(name) << " in directory " << dir
                << " unknown: " << refused->identity.status();
-    listed.unknown.emplace_back(name, NameProbe::Kind::kRefused);
+    listed.unknown.emplace_back(std::move(name), NameProbe::Kind::kRefused);
   } else if (refused.has_value()) {
     listed.refused_names.push_back(
-        {.name = name, .boundary = *std::move(refused)});
+        {.name = std::move(name), .boundary = *std::move(refused)});
   }
   return absl::OkStatus();
 }
@@ -2811,12 +2833,11 @@ absl::Status ProbeName(Context &ctx, const FileDescriptor &dir_fd,
 // unprobed.
 absl::Status ProbeNames(Context &ctx, const FileDescriptor &dir_fd,
                         const struct statx &dir_stx, InodeId dir,
-                        std::vector<ListedName> &names,
-                        ListedChildren &listed) {
+                        std::vector<ListedName> names, ListedChildren &listed) {
   std::ranges::sort(names, {}, [](const ListedName &name) {
     return std::pair(name.ino, std::string_view(name.name));
   });
-  for (ListedName &name : names) {
+  for (const ListedName &name : names) {
     // Before each batch of probes (formal/dcfs.tla's Interrupt at PD_commit).
     if (listed.stopped.ok() &&
         listed.probed % kProbesPerInterruptionPoint == 0) {
@@ -2831,38 +2852,183 @@ absl::Status ProbeNames(Context &ctx, const FileDescriptor &dir_fd,
     }
     // After a failed probe, as a refused one: the trace recorder cuts a listing
     // with either (dcfs.tla has no failed reads).
-    listed.unknown.emplace_back(std::move(name.name),
-                                IsReadFailure(listed.stopped)
-                                    ? NameProbe::Kind::kRefused
-                                    : NameProbe::Kind::kUnprobed);
+    listed.unknown.emplace_back(name.name, IsReadFailure(listed.stopped)
+                                               ? NameProbe::Kind::kRefused
+                                               : NameProbe::Kind::kUnprobed);
   }
   return absl::OkStatus();
 }
 
-// Reads the names of `opened`, `dir`'s, and probes each.
-absl::StatusOr<ListedChildren> ReadChildren(Context &ctx,
-                                            const DirectoryToList &opened,
-                                            const struct statx &dir_stx,
-                                            InodeId dir) {
-  ListedChildren listed;
+// The population's rows for what it has probed, in its transaction: in the
+// listing's order, which readdir keeps. `dir_ok` as RecordChild's. `each` is
+// called with each name and what a lookup of it finds.
+absl::Status RecordListed(
+    Context &ctx, FillSnapshot snapshot, InodeId dir,
+    const ListedChildren &listed, bool dir_ok,
+    absl::FunctionRef<void(const std::string &, LookupResult)> each) {
+  std::optional<bool> dir_marked;  // Read by the first insert, if any.
+  for (const ChildRecord &child : listed.children) {
+    ASSIGN_OR_RETURN(
+        InodeId id, RecordChild(ctx, snapshot, dir, child, dir_ok, dir_marked));
+    each(child.name, {.kind = LookupResult::Kind::kFound, .id = id});
+  }
+  for (const auto &[name, boundary] : listed.refused_names) {
+    // The stub's row is recorded with the refusal; one that could not be
+    // recorded has none to serve (id 0: see LookupOrPopulate).
+    InodeId stub = 0;
+    if (dir_ok) {
+      ASSIGN_OR_RETURN(
+          stub, SetRefused(ctx, dir, name, boundary.root, *boundary.identity));
+    }
+    each(name, {.kind = LookupResult::Kind::kRefused, .id = stub});
+  }
+  return absl::OkStatus();
+}
+
+// Whether what a population begun at `snapshot` found of `dir` is still so:
+// nothing changed it, and nothing cleared its completeness since the reading of
+// `names` began.
+absl::StatusOr<bool> MayRecord(Context &ctx, FillSnapshot snapshot, InodeId dir,
+                               const DirectoryNames &names) {
+  ASSIGN_OR_RETURN(int64_t epoch, DirEpoch(ctx, dir));
+  return CanFill(ctx, snapshot, dir) && epoch == names.epoch();
+}
+
+// Appends the names of the parts of `names` from the `first`-th to the one
+// before `last`, as ListPart.
+absl::Status ListParts(const DirectoryNames &names, size_t first, size_t last,
+                       std::vector<ListedName> &listed) {
+  for (size_t i = first; i < last; ++i) {
+    RETURN_IF_ERROR(ListPart(names, names.parts()[i], listed));
+  }
+  return absl::OkStatus();
+}
+
+// Those names are left unknown: none was probed, or what was is let go of.
+absl::Status LeaveUnknown(const DirectoryNames &names, size_t first,
+                          size_t last, ListedChildren &listed) {
+  std::vector<ListedName> unprobed;
+  RETURN_IF_ERROR(ListParts(names, first, last, unprobed));
+  for (const ListedName &name : unprobed) {
+    listed.unknown.emplace_back(name.name, NameProbe::Kind::kUnprobed);
+  }
+  return absl::OkStatus();
+}
+
+// Records the first `parts` parts of `names`, before the last is read, and lets
+// go of what was probed of them; the other names get an unknown row. `dir`
+// stays incomplete, so this makes no name absent, and what it leaves is true
+// after a crash. A name that changes through dcfs before the end is probed
+// again then (DirectoryNames::changed). Whether it could be recorded
+// (MayRecord): if not, the names wait for the next record
+// (DirectoryNames::recorded). One does work for the names that have no row yet,
+// not for those of every part before.
+absl::StatusOr<bool> RecordPart(Context &ctx, FillSnapshot snapshot,
+                                InodeId dir, size_t parts,
+                                DirectoryNames &names, ListedChildren &listed) {
+  // Nothing else runs between this and the transaction, which has no syscall.
+  ASSIGN_OR_RETURN(bool recorded, MayRecord(ctx, snapshot, dir, names));
+  if (recorded) {
+    RETURN_IF_ERROR(
+        LeaveUnknown(names, names.recorded(), listed.first_part, listed));
+  }
+  RETURN_IF_ERROR(ctx.db.Transaction([&]() -> absl::Status {
+    RETURN_IF_ERROR(RecordListed(ctx, snapshot, dir, listed, recorded,
+                                 [](const std::string &, LookupResult) {}));
+    if (!recorded) return absl::OkStatus();
+    for (const auto &[name, kind] : listed.unknown) {
+      RETURN_IF_ERROR(EnsureDentry(ctx, dir, name));
+    }
+    return absl::OkStatus();
+  }));
+  if (recorded) names.MarkRecorded(parts);
+  listed.first_part = parts;
+  listed.children.clear();
+  listed.refused_names.clear();
+  listed.unknown.clear();
+  return recorded;
+}
+
+// Reads `names`, `dir`'s, to their end. Where attributes come with the names,
+// each part is probed as it is read, and recorded once there is another: the
+// records of a child are some ten times the size of its name. The other parts
+// are left to be probed.
+//
+// An interruption point between two parts, where `listed` says that the names
+// wait. None before the first: each request brings the reading on, and a
+// listing has a name to give, as getdents64 gives one whatever comes
+// (fs/readdir.c:filldir64, Linux v7.3).
+// Pinned: BlockedDiskTest.AGetdentsWithASignalPendingEndsAfterItsFirstEntry
+absl::Status ReadParts(Context &ctx, FillSnapshot snapshot,
+                       const struct statx &dir_stx, InodeId dir,
+                       DirectoryNames &names, ListedChildren &listed) {
   // uint64_t elements, not char: a FixedArray's destructor visits each one in
   // an unoptimized build.
   absl::FixedArray<uint64_t> buf(kDirentBufferBytes / sizeof(uint64_t));
-  std::vector<ListedName> names;  // those not probed yet
-  // No probe changes the directory, so where a batch is probed before the next
-  // is read, `opened` goes on where it was.
-  for (bool more = true; more;) {
+  bool probe_each = ctx.filesystem.attributes_come_with_names;
+  while (true) {
+    ASSIGN_OR_RETURN(bool more,
+                     ReadNames(ctx, std::span<uint64_t>(buf), names));
+    if (!more) return absl::OkStatus();
+    size_t parts = names.parts().size();
+    if (probe_each) {
+      if (parts - 1 > listed.first_part) {
+        RETURN_IF_ERROR(
+            RecordPart(ctx, snapshot, dir, parts - 1, names, listed).status());
+      }
+      // No probe changes the directory, so the reading goes on where it was.
+      std::vector<ListedName> part;
+      RETURN_IF_ERROR(ListParts(names, parts - 1, parts, part));
+      RETURN_IF_ERROR(
+          ProbeNames(ctx, names.fd(), dir_stx, dir, std::move(part), listed));
+    }
+    // "." and ".." take three words each. A part that may be only those has no
+    // name to give, so the request reads on.
+    constexpr size_t kDotsBytes = 6 * sizeof(uint64_t);
+    if (names.bytes() <= kDotsBytes) continue;
     // formal/dcfs.tla's PopulateRead is all of a population's reads in one
-    // step, between its PD_read and PD_commit interruption points. Interrupted
-    // here it keeps nothing: what it has can be recorded only once it knows
-    // every name (F3120).
-    RETURN_IF_ERROR(
-        CheckInterrupted(ctx, InterruptionPoint("a directory's names")));
-    ASSIGN_OR_RETURN(more,
-                     ReadNames(ctx, opened, std::span<uint64_t>(buf), names));
-    if (more && !ctx.filesystem.attributes_come_with_names) continue;
-    RETURN_IF_ERROR(ProbeNames(ctx, opened.fd(), dir_stx, dir, names, listed));
-    names.clear();
+    // step, before its PD_commit interruption point.
+    if (listed.stopped.ok()) {
+      listed.stopped =
+          CheckInterrupted(ctx, InterruptionPoint("a directory's next names"));
+    }
+    if (listed.stopped.ok() || IsReadFailure(listed.stopped)) continue;
+    listed.waits = true;
+    return absl::OkStatus();
+  }
+}
+
+// Reads the names of `dir` on from where `names` is, and probes each that has
+// not been: what `dir` holds now, though names changed since the reading began.
+// Those that did are probed too, whether or not it met them. Of a reading that
+// waits, what it has come to, and none probed but where attributes come with
+// the names.
+absl::StatusOr<ListedChildren> ReadChildren(Context &ctx, FillSnapshot snapshot,
+                                            const struct statx &dir_stx,
+                                            InodeId dir,
+                                            DirectoryNames &names) {
+  // Where attributes come with the names, a part is probed only as it is read.
+  ListedChildren listed = {.first_part =
+                               ctx.filesystem.attributes_come_with_names
+                                   ? names.parts().size()
+                                   : names.recorded()};
+  RETURN_IF_ERROR(ReadParts(ctx, snapshot, dir_stx, dir, names, listed));
+  std::vector<ListedName> to_probe;
+  size_t parts = names.parts().size();
+  if (!ctx.filesystem.attributes_come_with_names) {
+    RETURN_IF_ERROR(ListParts(names, names.recorded(), parts, to_probe));
+  }
+  if (!listed.waits) {
+    for (const std::string &name : names.changed()) {
+      to_probe.push_back({.name = name});
+    }
+  }
+  RETURN_IF_ERROR(
+      ProbeNames(ctx, names.fd(), dir_stx, dir, std::move(to_probe), listed));
+  // At the end, each name of the parts before is of the listing too, and has
+  // its row or gets an unknown one.
+  if (!listed.waits) {
+    RETURN_IF_ERROR(LeaveUnknown(names, 0, listed.first_part, listed));
   }
   return listed;
 }
@@ -2894,55 +3060,108 @@ absl::Status AfterClientsName(Context &ctx, InodeId file) {
   return absl::IsNotFound(read) ? absl::OkStatus() : read;
 }
 
+// The reading of `dir`'s names that a request left, unless `dir` was found
+// changed behind dcfs since (OpenToList looks), or a new one.
+absl::StatusOr<DirectoryNames> NamesToRead(Context &ctx, InodeId dir) {
+  ASSIGN_OR_RETURN(DirectoryToList opened, OpenToList(ctx, dir));
+  ASSIGN_OR_RETURN(int64_t epoch, DirEpoch(ctx, dir));
+  std::optional<DirectoryNames> left = ctx.interrupted_readings.Take(dir);
+  if (left.has_value() && left->epoch() == epoch) return *std::move(left);
+  return std::move(opened).ReadFrom(epoch);
+}
+
+// Tells the events of what a population of `dir` read. Of one that waits, the
+// parts before its own too, for whoever asks: a request does not go through
+// them.
+void TellOfRead(Context &ctx, InodeId dir, const DirectoryNames &names,
+                const ListedChildren &listed) {
+  ctx.events->PopulateRead(
+      ctx, dir,
+      [&](absl::FunctionRef<void(std::string_view, const NameProbe &)> each) {
+        for (const ChildRecord &child : listed.children) {
+          each(child.name, ProbeOf(child.stx));
+        }
+        for (const auto &[name, boundary] : listed.refused_names) {
+          each(name, {.kind = NameProbe::Kind::kRefused});
+        }
+        for (const auto &[name, kind] : listed.unknown) {
+          each(name, {.kind = kind});
+        }
+        if (!listed.waits) return;
+        ListedChildren before;
+        LogIfFailed(LeaveUnknown(names, 0, listed.first_part, before),
+                    "telling of the names read before");
+        for (const auto &[name, kind] : before.unknown) {
+          each(name, {.kind = kind});
+        }
+      });
+}
+
+// Whether the NFS client has a name of its own among those of a whole listing.
+bool HasNameOfClient(const Context &ctx, const ListedChildren &listed) {
+  auto is_one = [&ctx](std::string_view name) {
+    return MayHaveNameOfClient(ctx, name);
+  };
+  return std::ranges::any_of(listed.children, is_one, &ChildRecord::name) ||
+         std::ranges::any_of(listed.refused_names, is_one,
+                             &RefusedName::name) ||
+         std::ranges::any_of(listed.unknown, is_one,
+                             &std::pair<std::string, NameProbe::Kind>::first);
+}
+
+// A whole listing of `dir` showed no name of the NFS client's. No mutation of
+// the directory overlapped it, so the client made none in it since (rule 10),
+// nor since an earlier request began to read the names: a removal drops that
+// reading (DirCacheFS::AskForNameOfClient). The rows of the files that it may
+// have kept may be cleared from now on.
+void EndSuspicion(Context &ctx, HiddenFiles &hidden_files, InodeId dir) {
+  absl::btree_set<InodeId> files = hidden_files.EndSuspicion(dir);
+  NoteMutationRow(ctx);
+  for (InodeId file : files) {
+    absl::Status asked = AfterClientsName(ctx, file);
+    LOG_IF(WARNING, !asked.ok())
+        << "could not read inode " << file
+        << ", which the NFS client had kept by a name of its own: " << asked;
+  }
+}
+
 }  // namespace
 
 absl::StatusOr<Populated> PopulateDirectory(Context &ctx, InodeId dir) {
-  // Before the population's I/O, a lookup's or a readdir's alike
-  // (formal/dcfs.tla's Interrupt at PD_read).
-  RETURN_IF_ERROR(
-      CheckInterrupted(ctx, InterruptionPoint("listing a directory")));
-  // Phase A: all the I/O, no transaction.
-  ASSIGN_OR_RETURN(DirectoryToList opened, OpenToList(ctx, dir));
+  // Phase A: all the I/O, no transaction but RecordPart's.
+  ASSIGN_OR_RETURN(DirectoryNames names, NamesToRead(ctx, dir));
   // Taken after OpenNode, whose own ReconcileAttrs may legitimately clear
   // `dir`'s completeness first, and before the listing's I/O.
   const FillSnapshot snapshot = BeginFill(ctx);
-  ASSIGN_OR_RETURN(int64_t dir_epoch, DirEpoch(ctx, dir));
   // Model: PopulateRead takes place here (the snapshot and the epoch; the
   // reads below return what the directory holds now: PopulateRead).
   ctx.events->PopulateStarted(ctx, dir);
   BackingCall(ctx, "statx");
   ASSIGN_OR_RETURN(struct statx dir_stx,
-                   BackingStatx(opened.fd(), "", AT_EMPTY_PATH, kDeviceMask));
-  ASSIGN_OR_RETURN(bool suspect, LooksForNamesOfClient(ctx, dir, opened.fd()));
+                   BackingStatx(names.fd(), "", AT_EMPTY_PATH, kDeviceMask));
+  ASSIGN_OR_RETURN(bool suspect, LooksForNamesOfClient(ctx, dir, names.fd()));
 
   ASSIGN_OR_RETURN(ListedChildren listed,
-                   ReadChildren(ctx, opened, dir_stx, dir));
+                   ReadChildren(ctx, snapshot, dir_stx, dir, names));
   // After the interruption points of ReadChildren: an interrupted listing asks
   // nothing more. If it was one again, of a directory found changed, a reply
   // may still give the names before it, and its stamp goes by what was known
   // (F3164).
-  LearnAtimeFlag(ctx, dir, opened.fd());
+  LearnAtimeFlag(ctx, dir, names.fd());
   // The names go in as they were probed, by inode number, and readdir gives
   // them in the order that they went in. A nodeid is that number, so a listing
   // reads the rows of `inodes` in the order that the table has them: by a hash
   // of the name it would read a page of the database for nearly every name.
-  const auto &[children, refused_names, unknown, probed, stopped] = listed;
+  const std::vector<ChildRecord> &children = listed.children;
+  const std::vector<RefusedName> &refused_names = listed.refused_names;
+  const auto &unknown = listed.unknown;
+  const absl::Status &stopped = listed.stopped;
   VLOG(1) << "populating directory " << dir << ": " << children.size()
           << " entries, " << refused_names.size() << " refused, "
           << unknown.size() << " left unknown";
   // Model: PopulateRead (the snapshot, the epoch, getdents64 and every
   // probe, as one step: see formal/README.md).
-  ctx.events->PopulateRead(
-      ctx, dir,
-      [&](absl::FunctionRef<void(std::string_view, const NameProbe &)> each) {
-        for (const ChildRecord &child : children) {
-          each(child.name, ProbeOf(child.stx));
-        }
-        for (const auto &[name, boundary] : refused_names) {
-          each(name, {.kind = NameProbe::Kind::kRefused});
-        }
-        for (const auto &[name, kind] : unknown) each(name, {.kind = kind});
-      });
+  TellOfRead(ctx, dir, names, listed);
 
   // Phase B: one transaction, no syscalls. What it may record is decided
   // per inode (see CanFill): `dir`'s dentries and completeness only
@@ -2953,31 +3172,26 @@ absl::StatusOr<Populated> PopulateDirectory(Context &ctx, InodeId dir) {
   // what the caller's reply needs; attributes that may be stale are left
   // unknown).
   Populated result;
-  std::vector<std::string> seen;
-  seen.reserve(children.size() + refused_names.size() + unknown.size());
+  if (listed.waits) {
+    ASSIGN_OR_RETURN(
+        bool recorded,
+        RecordPart(ctx, snapshot, dir, names.parts().size(), names, listed));
+    ctx.events->PopulateCommitted(ctx, dir, snapshot.seq, recorded);
+    result.cached = recorded;
+    result.waits = true;
+    ctx.interrupted_readings.Leave(dir, std::move(names));
+    return result;
+  }
   RETURN_IF_ERROR(ctx.db.Transaction([&]() -> absl::Status {
-    ASSIGN_OR_RETURN(int64_t epoch_now, DirEpoch(ctx, dir));
-    const bool dir_ok = CanFill(ctx, snapshot, dir) && epoch_now == dir_epoch;
-    std::optional<bool> dir_marked;  // Read by the first insert, if any.
-    for (const ChildRecord &child : children) {
-      ASSIGN_OR_RETURN(InodeId id, RecordChild(ctx, snapshot, dir, child,
-                                               dir_ok, dir_marked));
-      result.entries[child.name] =
-          LookupResult{.kind = LookupResult::Kind::kFound, .id = id};
-      seen.push_back(child.name);
-    }
-    for (const auto &[name, boundary] : refused_names) {
-      // The stub's row is recorded with the refusal; one that could not be
-      // recorded has none to serve (id 0: see LookupOrPopulate).
-      InodeId stub = 0;
-      if (dir_ok) {
-        ASSIGN_OR_RETURN(stub, SetRefused(ctx, dir, name, boundary.root,
-                                          *boundary.identity));
-      }
-      result.entries[name] =
-          LookupResult{.kind = LookupResult::Kind::kRefused, .id = stub};
-      seen.push_back(name);
-    }
+    ASSIGN_OR_RETURN(const bool dir_ok, MayRecord(ctx, snapshot, dir, names));
+    std::vector<std::string> seen;
+    seen.reserve(children.size() + refused_names.size() + unknown.size());
+    RETURN_IF_ERROR(
+        RecordListed(ctx, snapshot, dir, listed, dir_ok,
+                     [&](const std::string &name, LookupResult found) {
+                       result.entries[name] = found;
+                       seen.push_back(name);
+                     }));
     // Named, so never absent, recorded or not (LookupOrPopulate resolves
     // such a name alone).
     for (const auto &[name, kind] : unknown) {
@@ -3005,24 +3219,12 @@ absl::StatusOr<Populated> PopulateDirectory(Context &ctx, InodeId dir) {
     return absl::OkStatus();
   }));
   if (ctx.hidden_files.has_value() && suspect && result.cached &&
-      absl::c_none_of(seen, [&ctx](std::string_view name) {
-        return MayHaveNameOfClient(ctx, name);
-      })) {
-    // No mutation of the directory overlapped the listing, so the client made
-    // none in it since (rule 10). Their rows may be cleared from now on.
-    absl::btree_set<InodeId> files = ctx.hidden_files->EndSuspicion(dir);
-    NoteMutationRow(ctx);
-    for (InodeId file : files) {
-      absl::Status asked = AfterClientsName(ctx, file);
-      LOG_IF(WARNING, !asked.ok())
-          << "could not read inode " << file
-          << ", which the NFS client had kept by a name of its own: " << asked;
-    }
+      !HasNameOfClient(ctx, listed)) {
+    EndSuspicion(ctx, *ctx.hidden_files, dir);
   }
   // Model: PopulateCommit, or Interrupt.
   ctx.events->PopulateCommitted(ctx, dir, snapshot.seq, result.cached);
-  if (!stopped.ok() && !IsReadFailure(stopped)) return stopped;
-  result.probe_failed = stopped;
+  if (IsReadFailure(stopped)) result.probe_failed = stopped;
   return result;
 }
 
@@ -3075,6 +3277,21 @@ bool IsUncached(const Context &ctx, InodeId parent, std::string_view name) {
   return name.size() > ctx.name_max || ctx.mountpoints.Below(parent);
 }
 
+// What the population of `parent` says of `name`: kUnknown if it left it so.
+absl::StatusOr<LookupResult> AnswerOf(Context &ctx, const Populated &populated,
+                                      InodeId parent, std::string_view name) {
+  // A recorded listing names every child, and makes every other name absent.
+  // One that waits makes none absent, recorded or not.
+  if (populated.cached || populated.waits) {
+    return CachedLookup(ctx, parent, name);
+  }
+  // Not recorded (a concurrent mutation of `parent`): answer from the listing
+  // itself, caching nothing about `name`.
+  auto it = populated.entries.find(name);
+  if (it != populated.entries.end()) return it->second;
+  return LookupResult{.kind = LookupResult::Kind::kNegative, .id = 0};
+}
+
 }  // namespace
 
 absl::StatusOr<LookupResult> LookupOrPopulate(Context &ctx, InodeId parent,
@@ -3118,28 +3335,12 @@ absl::StatusOr<LookupResult> LookupOrPopulate(Context &ctx, InodeId parent,
         ctx, parent, name,
         resolve_alone ? LookupOutcome::kResolve : LookupOutcome::kPopulate, 0);
     if (resolve_alone) {
-      // Before the probe (formal/dcfs.tla's Interrupt at RN_probe); a
-      // population has its own (PD_read).
-      RETURN_IF_ERROR(
-          CheckInterrupted(ctx, InterruptionPoint("resolving a name")));
       ASSIGN_OR_RETURN(result, ResolveName(ctx, parent, name));
       return WithStub(result, parent, name);
     }
 
     ASSIGN_OR_RETURN(Populated populated, PopulateDirectory(ctx, parent));
-    if (!populated.cached) {
-      // Not recorded (a concurrent mutation of `parent`): answer from the
-      // listing itself, caching nothing about `name`.
-      auto it = populated.entries.find(name);
-      if (it == populated.entries.end()) {
-        return LookupResult{.kind = LookupResult::Kind::kNegative, .id = 0};
-      }
-      result = it->second;
-    } else {
-      // A recorded listing names every child, and makes every other name
-      // absent.
-      ASSIGN_OR_RETURN(result, CachedLookup(ctx, parent, name));
-    }
+    ASSIGN_OR_RETURN(result, AnswerOf(ctx, populated, parent, name));
     // But a name that it left unknown: resolved alone, which answers why, or
     // what it is if another's probe failed.
     if (result.kind == LookupResult::Kind::kUnknown) {
@@ -3372,8 +3573,7 @@ absl::StatusOr<bool> FindSide(Context &ctx, InodeId id) {
           EIO,
           absl::StrCat("Corrupt cache: directory ", at, " is below itself"));
     } else {
-      ASSIGN_OR_RETURN(
-          at, ParentOf(ctx, at, InterruptionPoint("a directory's parent")));
+      ASSIGN_OR_RETURN(at, ParentOf(ctx, at));
     }
   }
   (*below ? mountpoints.below : mountpoints.outside)
@@ -3430,10 +3630,7 @@ absl::StatusOr<FileDescriptor> HolderBelowSource(InodeId id,
 
 }  // namespace
 
-namespace {
-
-// FindSubvolume after its interruption point.
-absl::StatusOr<FoundSubvolume> FindSubvolumeNow(Context &ctx, InodeId id) {
+absl::StatusOr<FoundSubvolume> FindSubvolume(Context &ctx, InodeId id) {
   uint64_t tree_id = static_cast<uint64_t>(id) - kSubvolumeNodeidBase;
   ASSIGN_OR_RETURN(const FileDescriptor *source, ctx.mounts.Get());
   // No database access below.
@@ -3471,8 +3668,6 @@ absl::StatusOr<FoundSubvolume> FindSubvolumeNow(Context &ctx, InodeId id) {
                         .attr = WithStatx(attr, root_stx),
                         .holder = std::move(holder)};
 }
-
-}  // namespace
 
 namespace {
 
@@ -3530,9 +3725,7 @@ absl::Status LookAtSide(Context &ctx, InodeId id) {
   return settled;
 }
 
-absl::Status RecordByNumber(Context &ctx, const ProcDir &proc, InodeId id,
-                            InterruptionPoint interruption_point) {
-  RETURN_IF_ERROR(CheckInterrupted(ctx, interruption_point));
+absl::Status RecordByNumber(Context &ctx, const ProcDir &proc, InodeId id) {
   FillSnapshot snapshot = BeginFill(ctx);
   ASSIGN_OR_RETURN(FoundByNumber found, FindByNumber(ctx, proc, id));
   RETURN_IF_ERROR(ctx.db.Transaction([&]() -> absl::Status {
@@ -3556,20 +3749,12 @@ absl::Status RecordByNumber(Context &ctx, const ProcDir &proc, InodeId id,
   return absl::OkStatus();
 }
 
-absl::StatusOr<FoundSubvolume> FindSubvolume(
-    Context &ctx, InodeId id, InterruptionPoint interruption_point) {
-  RETURN_IF_ERROR(CheckInterrupted(ctx, interruption_point));
-  return FindSubvolumeNow(ctx, id);
-}
-
-// In ParentOf's order: the interruption point, then the fill's snapshot and
-// its event, then the backing reads.
-absl::StatusOr<InodeId> SubvolumeParent(Context &ctx, InodeId id,
-                                        InterruptionPoint interruption_point) {
-  RETURN_IF_ERROR(CheckInterrupted(ctx, interruption_point));
+// In ParentOf's order: the fill's snapshot and its event, then the backing
+// reads.
+absl::StatusOr<InodeId> SubvolumeParent(Context &ctx, InodeId id) {
   FillSnapshot snapshot = BeginFill(ctx);
   ctx.events->ParentLookupStarted(ctx, id);
-  ASSIGN_OR_RETURN(FoundSubvolume found, FindSubvolumeNow(ctx, id));
+  ASSIGN_OR_RETURN(FoundSubvolume found, FindSubvolume(ctx, id));
   // The holder is on SOURCE's own st_dev (HolderBelowSource).
   return ParentOf(ctx, snapshot, id, found.holder);
 }
@@ -3836,8 +4021,6 @@ bool ReadMoreNames(Context &ctx, const DirectoryToList &dir,
 
 absl::StatusOr<DirectoryReading> ReadNamesAlone(Context &ctx, InodeId dir) {
   DirectoryReading reading;
-  constexpr InterruptionPoint kNextNames("a directory's names alone");
-  RETURN_IF_ERROR(CheckInterrupted(ctx, kNextNames));
   ctx.events->NamesReadAlone(ctx, dir);
   absl::StatusOr<DirectoryToList> opened = OpenToList(ctx, dir);
   if (!opened.ok()) {
@@ -3849,9 +4032,9 @@ absl::StatusOr<DirectoryReading> ReadNamesAlone(Context &ctx, InodeId dir) {
   }
   absl::FixedArray<uint64_t> buf(kDirentBufferBytes / sizeof(uint64_t));
   std::vector<std::string> names;
+  // To its end, interrupted or not: an open directory asks for it once.
   while (
       ReadMoreNames(ctx, *opened, std::span<uint64_t>(buf), reading, names)) {
-    RETURN_IF_ERROR(CheckInterrupted(ctx, kNextNames));
   }
   // A network file system's own: no answer about the directory.
   if (CarriedErrno(reading.end) == EINTR) return reading.end;
@@ -4680,34 +4863,40 @@ absl::Status ReturnNameTakenBefore(Context &ctx, HiddenFiles &hidden_files) {
 }
 
 // Every name in the directory `opened`, from the server.
-absl::StatusOr<std::vector<ListedName>> NamesNow(
-    Context &ctx, const DirectoryToList &opened) {
+absl::StatusOr<DirectoryNames> NamesNow(Context &ctx, DirectoryToList opened) {
   RETURN_IF_ERROR(AskForNamesAgain(ctx, opened.fd()));
   absl::FixedArray<uint64_t> buf(kDirentBufferBytes / sizeof(uint64_t));
-  std::vector<ListedName> names;
+  DirectoryNames names = std::move(opened).ReadFrom(/*epoch=*/0);
   for (bool more = true; more;) {
-    ASSIGN_OR_RETURN(more,
-                     ReadNames(ctx, opened, std::span<uint64_t>(buf), names));
+    ASSIGN_OR_RETURN(more, ReadNames(ctx, std::span<uint64_t>(buf), names));
   }
   return names;
 }
 
-// Those of `names`, all that `opened` has, directory `dir`, that are hidden,
-// known from here on.
+// What `names` has read.
+absl::StatusOr<std::vector<ListedName>> AllOf(const DirectoryNames &names) {
+  std::vector<ListedName> listed;
+  RETURN_IF_ERROR(ListParts(names, 0, names.parts().size(), listed));
+  return listed;
+}
+
+// Those of `names`, all that directory `dir`, open as `dir_fd`, has, that are
+// hidden, known from here on.
 absl::StatusOr<std::vector<HiddenFiles::HiddenName>> HiddenAmong(
-    Context &ctx, const DirectoryToList &opened, InodeId dir,
+    Context &ctx, const FileDescriptor &dir_fd, InodeId dir,
     std::span<const ListedName> names) {
   std::vector<HiddenFiles::HiddenName> hidden;
   for (const ListedName &listed : names) {
     if (!MayBeHiddenName(listed.name)) continue;
     BackingCall(ctx, "openat, statx");
-    ASSIGN_OR_RETURN(FileDescriptor fd, BackingOpenat(opened.fd(), listed.name,
-                                                      O_PATH | O_NOFOLLOW));
+    ASSIGN_OR_RETURN(FileDescriptor fd,
+                     BackingOpenat(dir_fd, listed.name, O_PATH | O_NOFOLLOW));
     ASSIGN_OR_RETURN(bool is_hidden,
-                     IsHiddenFile(ctx, opened.fd(), dir, listed.name, fd));
+                     IsHiddenFile(ctx, dir_fd, dir, listed.name, fd));
     if (!is_hidden) continue;
     hidden.push_back(
-        {.ino = listed.ino, .name = {.directory = dir, .name = listed.name}});
+        {.ino = listed.ino,
+         .name = {.directory = dir, .name = std::string(listed.name)}});
   }
   return hidden;
 }
@@ -4716,12 +4905,13 @@ absl::StatusOr<std::vector<HiddenFiles::HiddenName>> HiddenAmong(
 absl::StatusOr<std::vector<HiddenFiles::HiddenName>> HiddenNamesIn(
     Context &ctx, InodeId dir) {
   ASSIGN_OR_RETURN(DirectoryToList opened, OpenToList(ctx, dir));
-  absl::StatusOr<std::vector<ListedName>> names = NamesNow(ctx, opened);
+  absl::StatusOr<DirectoryNames> names = NamesNow(ctx, std::move(opened));
   if (SaysRemoved(names.status())) {
     return std::vector<HiddenFiles::HiddenName>();
   }
   RETURN_IF_ERROR(names.status());
-  return HiddenAmong(ctx, opened, dir, *names);
+  ASSIGN_OR_RETURN(std::vector<ListedName> listed, AllOf(*names));
+  return HiddenAmong(ctx, names->fd(), dir, listed);
 }
 
 // Lists the dirty directories, one of which may have a name of the NFS client's
@@ -4793,10 +4983,11 @@ absl::Status FindNamesOfEarlierRuns(Context &ctx, HiddenFiles &hidden_files,
 absl::StatusOr<std::optional<std::vector<HiddenFiles::HiddenName>>>
 OnlyHiddenNamesIn(Context &ctx, InodeId dir) {
   ASSIGN_OR_RETURN(DirectoryToList opened, OpenToList(ctx, dir));
-  ASSIGN_OR_RETURN(std::vector<ListedName> names, NamesNow(ctx, opened));
+  ASSIGN_OR_RETURN(DirectoryNames names, NamesNow(ctx, std::move(opened)));
+  ASSIGN_OR_RETURN(std::vector<ListedName> listed, AllOf(names));
   ASSIGN_OR_RETURN(std::vector<HiddenFiles::HiddenName> hidden,
-                   HiddenAmong(ctx, opened, dir, names));
-  if (hidden.size() < names.size()) return std::nullopt;
+                   HiddenAmong(ctx, names.fd(), dir, listed));
+  if (hidden.size() < listed.size()) return std::nullopt;
   return hidden;
 }
 
@@ -6159,7 +6350,8 @@ absl::Status SyncIfOwed(Context &ctx) {
 absl::Status RereadListing(Context &ctx, InodeId dir) {
   Scope scope(*ctx.events, ctx, &ProtocolEvents::RereadBegin,
               &ProtocolEvents::RereadEnd, dir);
-  absl::Status listed = ListUntilComplete(ctx, dir);
+  // (No request is there to be interrupted.)
+  absl::Status listed = ListUntilComplete(ctx, dir).status();
   if (listed.ok()) ctx.events->ListChecked(ctx, dir, true);
   return scope.Finish(std::move(listed));
 }
@@ -6334,17 +6526,18 @@ absl::Status NoteMountpoints(Context &ctx,
 
 }  // namespace
 
-absl::Status ListUntilComplete(Context &ctx, InodeId dir) {
+absl::StatusOr<bool> ListUntilComplete(Context &ctx, InodeId dir) {
   ASSIGN_OR_RETURN(bool complete, ChildrenComplete(ctx, dir));
-  if (complete) return absl::OkStatus();
+  if (complete) return true;
   // Model: ReaddirStep (or the readdir's Arrive), going to the backing.
   ctx.events->ListChecked(ctx, dir, false);
   // Recorded or not, completeness is checked again: only that check may
   // vouch for the listing.
   ASSIGN_OR_RETURN(Populated populated, PopulateDirectory(ctx, dir));
   RETURN_IF_ERROR(populated.probe_failed);
+  if (populated.cached && populated.waits) return false;
   ASSIGN_OR_RETURN(complete, ChildrenComplete(ctx, dir));
-  if (complete) return absl::OkStatus();
+  if (complete) return true;
   // Model: ReaddirStep after the population.
   ctx.events->ListChecked(ctx, dir, false);
   return ProducedErrnoToStatus(

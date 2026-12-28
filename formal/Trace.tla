@@ -408,10 +408,22 @@ T_PopulateRead ==
        IN /\ \A x \in Names : (x \in listed) = (ps'[P].rdList[x] # NoObj)
           /\ Matches(E, {<<ps'[P].rdList[x], keyOf(x)>> : x \in probed})
 
+\* The line of the population's read, the last before this one, has a name that
+\* was not probed: a request that was interrupted had read it, and this one
+\* brought the reading to its end.
+ReadBeforeUnprobed ==
+    LET reads == {k \in 1..(l - 1) :
+                    Events[k].ev = "populate_read" /\ Events[k].p = P}
+    IN /\ reads # {}
+       /\ LET listing == Events[CHOOSE k \in reads : \A j \in reads : j <= k].listing
+          IN \E k \in DOMAIN listing : listing[k][2] = "unprobed"
 T_PopulateCommit ==
     /\ Ev("populate_commit")
     /\ E.recorded = FillRecords(ps[P])
-    /\ PopulateCommit(P)
+    /\ \/ PopulateCommit(P)
+       \/ /\ ReadBeforeUnprobed
+          /\ At(P, "PD_commit") /\ PDEndsFrom(P, ps[P])
+          /\ UNCHANGED <<mode, muts, crashes, bStop>>
     /\ Matches(E, {})
 
 \* A readdir's arrival. A recovering start's re-read of a listing
@@ -423,11 +435,15 @@ T_PopulateCommit ==
 \* A list_check line says whether the listing was taken from the cache then
 \* (up to its first unknown name); a list_resolve line, that the unknown name
 \* E.n is resolved next.
+\* (So too a listing whose reading of the names was interrupted: it is what
+\* that had read, and D is not complete.)
 ListOutcome(e, p) ==
     IF e.ev = "list_resolve"
     THEN ps'[p].pc = "RN_probe" /\ ps'[p].lk = e.n
     ELSE /\ ps'[p].pc # "RN_probe"
-         /\ e.complete = (/\ dbCur.complete
+         /\ e.complete = (/\ \/ dbCur.complete
+                             \/ /\ ps[p].pc # "idle" /\ Waits(ps[p])
+                                /\ ps'[p].pc # "PD_read"
                           /\ ~(ps'[p].pc = "idle" /\ ps'[p].rep.e = "EAGAIN"))
 T_ArriveReaddir ==
     /\ Ev("list_check") \/ Ev("list_resolve")
@@ -637,21 +653,17 @@ T_SyncClearDirty ==
 T_CacheDurable ==
     /\ Ev("cache_durable") /\ MakeCacheDurable /\ Matches(E, {})
 
-\* An interruption point found the request interrupted (FUSE_INTERRUPT):
-\* it replies EINTR, ending a mutation past phase 1 without phase 3. The
+\* An interruption point found the request interrupted (FUSE_INTERRUPT), at its
+\* population, which records what it has: the line is its commit's. The
 \* interrupt's arrival is that same event (CanArrive, then the act: two
 \* model steps with nothing between), unless an interrupt_arrives line
-\* came first.
+\* came first, or an earlier population of the request.
 T_Interrupt ==
     /\ Ev("interrupt")
+    /\ AtInterruptionPoint(ps[P])
+    /\ E.recorded = FillRecords(ps[P])
     /\ \/ Interrupt(P)
        \/ CanArrive(P) /\ InterruptFrom(P, ps[P])
-    \* A population's line comes with its commit, or where it started if the
-    \* interrupt came amid its reads.
-    /\ Has(E, "recorded") = (ps[P].pc = "PD_commit")
-    /\ Has(E, "recorded") =>
-          /\ E.recorded = FillRecords(ps[P])
-          /\ E.recorded => dbCur'.complete
     /\ Matches(E, {})
 
 \* Step 22.5: the interrupt became visible before the request acts on it

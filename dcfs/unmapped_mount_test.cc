@@ -30,7 +30,6 @@
 #include "dcfs/backing.h"
 #include "dcfs/context.h"
 #include "dcfs/handle_identity.h"
-#include "dcfs/interruption_point.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/migrate.h"
 #include "dcfs/mount_fds.h"
@@ -160,8 +159,7 @@ class ObjectByNumberOnXfsTest : public UnmappedMountTest {
   }
   absl::Status Record(const ProcDir &proc, uint64_t ino) {
     return RecordByNumber(ctx_, proc,
-                          static_cast<InodeId>(kDerivedNodeidBase + ino),
-                          InterruptionPoint("a test's lookup of a handle"));
+                          static_cast<InodeId>(kDerivedNodeidBase + ino));
   }
 
   sqlite3::Connection db_;

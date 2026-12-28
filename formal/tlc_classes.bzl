@@ -49,21 +49,7 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "ident_target_test": "default",  # 255,351
     "ident_test": "small",  # 14,361
     "ident_relink_test": "small",  # 9,922
-    "interrupt_reach_A_sys_test": "small",  # 329
-    "interrupt_reach_C_sys_test": "small",  # 121
-    "interrupt_reach_FC_sys_test": "small",  # 187
-    "interrupt_reach_EA_sys_test": "small",  # not yet measured
-    "interrupt_reach_FG_rstat_test": "small",  # 298
-    "interrupt_reach_FG_stat_test": "small",  # 590
-    "interrupt_reach_FG_wstat_test": "small",  # not yet measured
-    "interrupt_reach_FS_sys_test": "small",  # 202
-    "interrupt_reach_GA_stat_test": "small",  # 274
     "interrupt_reach_PD_commit_test": "small",  # 215
-    "interrupt_reach_PD_read_test": "small",  # 90
-    "interrupt_reach_RN_probe_test": "small",  # 2,933
-    "interrupt_reach_R_sys_test": "small",  # 3,926
-    "interrupt_reach_U_sys_test": "small",  # 1,475
-    "interrupt_reach_W_sys_test": "small",  # 153
     "known_bug_atime_fill_while_held_test": "small",  # not yet measured
     "known_bug_atime_held_fill_no_touch_test": "small",  # 5,400
     "known_bug_atime_open_keeps_attrs_test": "small",  # 906
@@ -234,11 +220,8 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "known_bug_interrupt_ignored_test": "small",  # 2,410
     "known_bug_interrupt_leaks_guard_test": "small",  # 1,108
     "known_bug_interrupt_not_replied_test": "small",  # 1,232
+    "known_bug_interrupted_listing_goes_on_test": "small",  # 1,000
     "known_bug_interrupt_undo_test": "default",  # 438,185
-    "known_bug_interruption_point_removed_create_reduced_test": "small",  # 107
-    "known_bug_interruption_point_removed_create_test": "small",  # 107
-    "known_bug_interruption_point_removed_unlink_reduced_test": "small",  # 83
-    "known_bug_interruption_point_removed_unlink_test": "small",  # 87
     "known_bug_lifetime_crash_before_settle_test": "small",  # 884
     "known_bug_lifetime_destroy_with_open_files_test": "small",  # 3,061
     "known_bug_lifetime_forget_multi_counted_as_one_test": "small",  # 188
@@ -390,10 +373,12 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "premise_held_flags_legit_test": "small",  # 9,459
     "premise_held_mode_legit_test": "small",  # 7,327
     "premise_held_only_while_written_test": "small",  # 1,058
-    "premise_interrupt_prompt_test": "small",  # 127
+    "premise_interrupt_bound_create_test": "small",  # 47
+    "premise_interrupt_bound_unlink_test": "small",  # 97
     "premise_kernel_mode_current_test": "small",  # 840
     "premise_lifetime_recovery_idempotent_test": "small",  # 359
     "premise_lost_row_probed_test": "small",  # 172
+    "premise_never_eintr_test": "small",  # 1,027
     "premise_not_retired_while_referenced_test": "small",  # 1,076
     "premise_nothing_leaks_test": "small",  # 1,089
     "premise_open_exact_test": "small",  # 9,465
@@ -499,10 +484,10 @@ TLC_PINNED_DISTINCT_STATES = {
     "cap_test": 991288,
     "crash_ext4_test": 353731,
     "crash_metaprefix_test": 318399,
-    "interrupt_muts2_test": 2309161,
-    "interrupt_nolock_test": 4869068,
-    "large_test": 6880072,
-    "nolock_test": 11526214,
+    "interrupt_muts2_test": 4065817,
+    "interrupt_nolock_test": 15642358,
+    "large_test": 6855448,
+    "nolock_test": 10553922,
     "phase3_fail_test": 88909,
     "rename2_erename_test": 572186,
     "rename2_nolock_test": 6417964,

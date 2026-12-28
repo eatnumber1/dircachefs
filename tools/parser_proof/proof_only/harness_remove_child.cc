@@ -8,7 +8,8 @@
 // filesystem has, at each commit and when the syscall is made; the caller is
 // told of a removal exactly if there was one; the kernel's attributes of both
 // objects are dropped after any change; the row of an open file stays; a
-// removed object that the kernel holds is kept for it. Where nothing fails and
+// removed object that the kernel holds is kept for it; nothing looks for the
+// request's interrupt. Where nothing fails and
 // no other change overlaps, all that is known is recorded: the absent name,
 // both objects' attributes, and that the row of an object that is gone goes.
 

@@ -467,14 +467,14 @@ and `formal/` still holds two README files about process models
 - `dcfs.tla` invariants: `TypeOK`, `CacheNeverWrong`, `CompleteNeverHides`,
   `ServedFromCacheIsCurrent`, `TriState`, `CrashSafe`, `CrashRefines`,
   `DurableSetSound`, `CleanMeansNoWriterRow`, `GuardsBalanced`,
-  `RecoveryIdempotent`, `InterruptBound`, `InterruptPrompt`. Action
+  `RecoveryIdempotent`, `InterruptBound`, `NeverEintr`. Action
   properties: `EffectAtSyscall`, `BackingAtSyscall`, `CacheLearnsAtCommit`,
   `ReplyObservable` (what each request replies, in SibylFS's call, effect,
   return terms: a mutation's effect is its backing syscall and nothing else;
   an answer is one the backing gave at some instant between arrival and reply;
   `EAGAIN`/`EINTR` only from a request whose syscall did not succeed),
-  `QuietStepsUncounted`. Temporal: `RecoveryTerminates`, `InterruptedReplies`,
-  `InterruptActedOn`. Born-dirty and file extensions add `BornDirty`,
+  `QuietStepsUncounted`, `InterruptActedOn`. Temporal: `RecoveryTerminates`,
+  `InterruptedReplies`. Born-dirty and file extensions add `BornDirty`,
   `LostRowProbed`, `DirtyBeforeChange`, `ClearOnlyAfterSync`,
   `RecoveryForgetsDirty`, `FileExact`.
 - `reval.tla`: an open succeeds exactly when the backing would allow it at
@@ -881,36 +881,37 @@ cancellation test. Built in Phase 22 (merged 2026-10-08; interruption points
 and the model's `InterruptBound`, step 22.5, 2026-10-18). Evidence:
 
 - **Unit harness** (`dcfs/dir_cache_fs_test.cc`, forged requests): the tests
-  named `*Interrupt*` (an interrupted lookup replies `EINTR` without touching
-  the backing; an interrupted population records nothing; a mutation interrupted
-  before its syscall leaves its records unknown; one interrupted after the
-  syscall completes; a forged `FUSE_INTERRUPT` read by the real `SessionLoop`),
-  and `CheckpointTest.InterruptedAtItsFirstCheckpoint`, parameterised over the
-  request cases, each requiring `-EINTR` and exactly one interruption-point hit.
+  named `*Interrupt*` (an interrupted lookup is answered; an interrupted
+  population keeps its place, or what it probed; a listing that is interrupted
+  at each request comes to its end; a forged `FUSE_INTERRUPT` read by the real
+  `SessionLoop`), and `InterruptedChangeTest.IsCarriedOutThoughInterrupted`,
+  parameterised over the changes, each of which must happen and reply success.
 - **Interrupt sweep** (`//dcfs:dir_cache_fs_interrupt_sweep_test`): each
-  scenario is interrupted at every backing call, and the calls after the
+  scenario is interrupted at every backing call. It must reply its own answer,
+  a listing with at least one name, never `EINTR`, and the calls after the
   interrupt must stay within the request kind's run, mirroring the model's
   `InterruptBound`.
 - **Guest** (`cancel_test_uml`, small, UML with `time_travel = "ext"`, on a
   dm-delay backing): an interrupted or killed `ls` of a cold 20,000-entry
-  directory does under a quarter of the reads the full listing does (about
-  1389 reads, which disabling the interruption points reproduces), the daemon
-  keeps serving, and the later full listing equals the backing's. Two boots
-  print the same counts and request stream (`uml_boots = 2`), and the counts
-  and the run's disk requests (by disk and kind: requests and bytes) are
-  asserted exactly, per build (plain, asan, ubsan, coverage), against
-  `test/qemu/guest/cancel.expected`. `cancel_inventory_test` prints the time
-  of each request path, which two boots must also print alike and which is
-  asserted the same way against `guest/cancel_inventory.expected`. A change
-  of dcfs's I/O reddens them on purpose; the failure prints the lines to
-  paste. A value that grows needs a `Weakens:` trailer
-  (`test/qemu/README.md`, "Expected numbers").
+  directory does under a quarter of the reads the full listing does (about 1389
+  reads, which disabling the interruption points reproduces), no request
+  replies `EINTR`, the daemon keeps serving, and the later full listing equals
+  the backing's. Two boots print the same counts and request stream
+  (`uml_boots = 2`), and the counts and the run's disk requests (by disk and
+  kind: requests and bytes) are asserted exactly, per build (plain, asan, ubsan,
+  coverage),
+  against `test/qemu/guest/cancel.expected`. `cancel_inventory_test` prints the
+  time of each request path, which two boots must also print alike and which is
+  asserted the same way against `guest/cancel_inventory.expected`. A change of
+  dcfs's I/O reddens them on purpose; the failure prints the lines to paste. A
+  value that grows needs a `Weakens:` trailer (`test/qemu/README.md`, "Expected
+  numbers").
 - **Model:** the `interrupt_*` configurations, `InterruptBound`,
-  `InterruptedReplies`, `InterruptActedOn`, `GuardsBalanced`, and the
-  known-bug variants `interrupt_after_syscall`, `interrupt_undo`,
+  `InterruptedReplies`, `InterruptActedOn`, `NeverEintr`, `GuardsBalanced`,
+  and the known-bug variants `interrupt_after_syscall`, `interrupt_undo`,
   `interrupt_leaks_guard`, `interrupt_ignored`, `interrupt_not_replied`,
-  `interruption_point_removed_{create,unlink}`; trace-fault builds
-  `interruption_point_ignored*`.
+  `interrupted_listing_goes_on`; the trace-fault build
+  `interruption_point_ignored`.
 
 Limits: kernel-blocked syscalls are uninterruptible until coroutines or
 io_uring (documented, `docs/plan/README.md` row 22). `cancel_test`'s verdict is
