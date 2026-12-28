@@ -3184,6 +3184,24 @@ tlc_test(
     spec = "kept_listing.tla",
 )
 
+tlc_test(
+    name = "kept_listing_three_test",
+    size = "medium",
+    timeout = "long",
+    config = "MC_kept_listing_three.cfg",
+    resources = "default",
+    spec = "kept_listing.tla",
+)
+
+tlc_test(
+    name = "kept_listing_alone_test",
+    size = "small",
+    timeout = "short",
+    config = "MC_kept_listing_alone.cfg",
+    resources = "small",
+    spec = "kept_listing.tla",
+)
+
 # A listing is served from the kernel, and a reading outlives its pages.
 [
     tlc_test(
@@ -3203,8 +3221,11 @@ tlc_test(
 
 # Its known bugs: each rule left out.
 KEPT_LISTING_KNOWN_BUGS = {
+    "kept_listing_change_drops_at_once": "Invariant NotStranded is violated",
     "kept_listing_change_keeps_part": "Invariant ReadingWhole is violated",
+    "kept_listing_ends_for_all": "Invariant ReadingWhole is violated",
     "kept_listing_error_keeps": "Invariant KeptListingCurrent is violated",
+    "kept_listing_forgets_at_close": "Invariant ReadingWhole is violated",
     "kept_listing_move_keeps": "Invariant KeptListingCurrent is violated",
 }
 

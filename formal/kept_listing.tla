@@ -22,20 +22,20 @@
 (*  - What dcfs answers is what the backing holds (dcfs.tla, listing.tla). *)
 (*  - An entry starts a page or goes to the last one, as it may.           *)
 (*  - D's attributes do not expire (26.40c).                               *)
-(*  - A page goes only when dcfs drops it, and a reading amid the listing  *)
-(*    needs the pages before its own. The end is asked of dcfs only by a   *)
-(*    reading that is there. A name is never replaced with another object. *)
-(*    The review of this model tried it without these four, and it held.   *)
+(*  - A reading amid the listing needs the pages before its own. The end   *)
+(*    is asked of dcfs only by a reading that is there. A name is never    *)
+(*    replaced with another object.                                        *)
 (*  - dcfs notices a change behind it at once. Until it does, the kernel   *)
 (*    serves the old listing. A move of D behind it is not modelled.       *)
 (*  - Not modelled: the access time that a kept listing does not stamp.    *)
 (***************************************************************************)
-EXTENDS Naturals, Sequences, FiniteSets
+EXTENDS Naturals, Sequences, FiniteSets, TLC
 
 CONSTANTS
     Places,       \* the names' places, 1..N
     Readers,      \* open directories
     MaxChanges,   \* bound on D's changes
+    Evicts,       \* TRUE: the kernel may give up any page at any time
     Behind,       \* TRUE: D may change behind dcfs while a reply of dcfs's to
                   \* a READDIR is on its way to the kernel
     Bugs          \* the rules left out (BugKinds)
@@ -45,6 +45,15 @@ BugKinds == {"error_keeps_listing", \* a change that is answered with an error
                                     \* F3259
              "move_keeps_listing",  \* a move of D to another parent drops no
                                     \* listing
+             "change_drops_at_once",
+                                    \* a change that succeeds drops the pages
+                                    \* itself, and strands a listing that is
+                                    \* not whole
+             "ends_for_all",        \* dcfs takes the listing for whole once its
+                                    \* `builder` is told that nothing follows,
+                                    \* though others have D open
+             "forgets_at_close",    \* dcfs forgets `builder` and `changed`
+                                    \* when nobody has D open any more
              "change_keeps_part"}   \* a change that succeeds drops nothing:
                                     \* the kernel compares versions at offset
                                     \* 0 alone, so a reading that is past it
@@ -70,15 +79,21 @@ VARIABLES
     end,      \* rdc.pos: the offset that the next entry must follow
     whole,    \* rdc.cached: the listing has its end
     begun,    \* rdc.mtime and rdc.iversion
-    listed,   \* dcfs's: it answered a READDIR of D since it last dropped D's
-              \* pages at a change, so the kernel may have some
-    r         \* r[i]: a reader: [on: it reads; pos: its offset; fly: dcfs's
-              \* reply that the kernel has yet to take in; got: the entries it
-              \* was given; must: those there all the time; may: those there
-              \* at some time; twice: it was given a place twice]
+    builder,  \* dcfs's: the open directory for which it last answered a READDIR
+              \* at offset 0; "unknown" if that was closed, or was told that
+              \* nothing follows while others had D open; "none" if it was told
+              \* so alone: the listing is whole, or gone, until the next
+              \* READDIR at offset 0
+    changed,  \* dcfs's: D changed while `builder` was not "none"
+    r         \* r[i]: a reader: [open: it has D open; on: it reads; pos: its
+              \* offset; fly: dcfs's reply that the kernel has yet to take in;
+              \* got: the entries it was given; must: those there all the
+              \* time; may: those there at some time; twice: it was given a
+              \* place twice]
 
 vars == <<names, parent, mtime, changes, kMtime, kStale, kVersion, pages, end,
-          whole, begun, listed, r>>
+          whole, begun, builder, changed, r>>
+known == <<builder, changed>>
 backing == <<names, parent, mtime, changes>>
 attrs == <<kMtime, kStale, kVersion>>
 listing == <<pages, end, whole, begun>>
@@ -94,22 +109,26 @@ TypeOK ==
                                /\ \A j \in DOMAIN pages[i].es :
                                       pages[i].es[j] \in AnyEntry
     /\ end \in Nat /\ whole \in BOOLEAN
-    /\ begun \in [m : 0..MaxChanges, v : 0..MaxChanges] /\ listed \in BOOLEAN
+    /\ begun \in [m : 0..MaxChanges, v : 0..MaxChanges]
+    /\ builder \in Readers \cup {"none", "unknown"}
+    /\ changed \in BOOLEAN
     /\ \A i \in Readers :
+          /\ r[i].open \in BOOLEAN
           /\ r[i].on \in BOOLEAN /\ r[i].pos \in Nat
           /\ r[i].fly \in AnyEntry \cup {None, End}
           /\ r[i].got \subseteq AnyEntry
           /\ r[i].must \subseteq AnyEntry /\ r[i].may \subseteq AnyEntry
           /\ r[i].twice \in BOOLEAN
 
-Idle == [on |-> FALSE, pos |-> 0, fly |-> None, got |-> {}, must |-> {},
-         may |-> {}, twice |-> FALSE]
+Idle == [open |-> FALSE, on |-> FALSE, pos |-> 0, fly |-> None,
+         got |-> {}, must |-> {}, may |-> {}, twice |-> FALSE]
 
 Init ==
     /\ names \in SUBSET Places /\ parent = 0 /\ mtime = 0 /\ changes = 0
     /\ kMtime = 0 /\ kStale = TRUE /\ kVersion = 0
     /\ pages = <<>> /\ end = 0 /\ whole = FALSE
-    /\ begun = [m |-> 0, v |-> 0] /\ listed = FALSE
+    /\ begun = [m |-> 0, v |-> 0]
+    /\ builder = "unknown" /\ changed = FALSE
     /\ r = [i \in Readers |-> Idle]
 
 -----------------------------------------------------------------------------
@@ -127,12 +146,31 @@ Given(i, x) ==
     ELSE [r[i] EXCEPT !.pos = x.p + 1, !.fly = None, !.got = @ \cup {x},
                       !.twice = @ \/ \E e \in r[i].got : e.p = x.p]
 
-\* An opendir(3) or a rewinddir(3).
-Begin(i) ==
-    /\ ~r[i].on
-    /\ r' = [r EXCEPT ![i] = [Idle EXCEPT !.on = TRUE, !.must = Current,
-                                          !.may = Current]]
-    /\ UNCHANGED <<backing, attrs, listing, listed>>
+Begun(i) ==
+    r' = [r EXCEPT ![i] = [Idle EXCEPT !.open = TRUE, !.on = TRUE,
+                                       !.must = Current, !.may = Current]]
+
+\* An opendir(3).
+Open(i) ==
+    /\ ~r[i].open /\ Begun(i)
+    /\ UNCHANGED <<backing, attrs, listing, known>>
+
+\* A rewinddir(3).
+Rewind(i) ==
+    /\ r[i].open /\ ~r[i].on /\ Begun(i)
+    /\ UNCHANGED <<backing, attrs, listing, known>>
+
+\* Another reader has D open: if the kernel threw the listing away since
+\* `builder` began, one of its replies may have begun the next.
+OtherOpen(i) == \E j \in Readers \ {i} : r[j].open
+
+\* A closedir(3), at the end or before it.
+Close(i) ==
+    /\ r[i].open /\ r[i].fly = None /\ r' = [r EXCEPT ![i] = Idle]
+    /\ LET forgets == ~OtherOpen(i) /\ Bug("forgets_at_close")
+       IN /\ builder' = IF builder = i \/ forgets THEN "unknown" ELSE builder
+          /\ changed' = (changed /\ ~forgets)
+    /\ UNCHANGED <<backing, attrs, listing>>
 
 \* The page and the place in it of the kept entry that a reading at `pos` is
 \* to have, <<0, 0>> if the listing is over there, and {} if it never says
@@ -153,9 +191,15 @@ PagesThere(pos) ==
     \A g \in DOMAIN pages :
         (\A x \in Kept(pos) : x[1] = 0 \/ g <= x[1]) => pages[g].here
 
+\* The pages once dcfs has dropped them.
+Gone == [g \in DOMAIN pages |-> [pages[g] EXCEPT !.here = FALSE]]
+
 \* A getdents64(2) of reader i. At offset 0 the kernel reads D's attributes if
 \* they are stale (FUSE_AUTO_INVAL_DATA) and looks whether the listing is of the
-\* D that it knows. It serves the listing, or asks dcfs.
+\* D that it knows. It serves the listing, or asks dcfs. dcfs drops the pages
+\* just before it answers that nothing follows, if D changed since the listing
+\* was begun: the reply makes the listing whole, and the next reading finds a
+\* page missing and throws it away.
 Getdents(i) ==
     /\ r[i].on /\ r[i].fly = None
     /\ LET pos == r[i].pos
@@ -167,9 +211,17 @@ Getdents(i) ==
        IN /\ kMtime' = m
           /\ kStale' = (kStale /\ pos # 0)
           /\ IF drop THEN pages' = <<>> /\ end' = 0 /\ whole' = FALSE
-             ELSE UNCHANGED <<pages, end, whole>>
+             ELSE /\ pages' = IF ~serve /\ Answer(pos) = End /\ changed
+                                 /\ ~Bug("change_keeps_part")
+                              THEN Gone ELSE pages
+                  /\ UNCHANGED <<end, whole>>
           /\ begun' = IF starts THEN [m |-> m, v |-> kVersion] ELSE begun
-          /\ listed' = (listed \/ ~serve)
+          /\ IF ~serve /\ builder = i /\ Answer(pos) = End
+             THEN IF OtherOpen(i) /\ ~Bug("ends_for_all")
+                  THEN builder' = "unknown" /\ changed' = changed
+                  ELSE builder' = "none" /\ changed' = FALSE
+             ELSE /\ builder' = IF ~serve /\ pos = 0 THEN i ELSE builder
+                  /\ changed' = changed
           /\ r' = [r EXCEPT ![i] =
                 IF serve
                 THEN LET x == CHOOSE x \in Kept(pos) : TRUE
@@ -198,7 +250,12 @@ TakeIn(i) ==
                              /\ end' = x.p + 1
                         ELSE UNCHANGED <<pages, end>>
                      /\ UNCHANGED <<whole, begun>>
-    /\ UNCHANGED <<backing, attrs, listed>>
+    /\ UNCHANGED <<backing, attrs, known>>
+
+\* The kernel needs the memory of a page.
+Evict(g) ==
+    /\ Evicts /\ pages[g].here /\ pages' = [pages EXCEPT ![g].here = FALSE]
+    /\ UNCHANGED <<backing, attrs, end, whole, begun, known, r>>
 
 -----------------------------------------------------------------------------
 (* Changes of D.                                                           *)
@@ -225,29 +282,23 @@ NamesChange(p) ==
 \* dcfs's notify_inval_inode of D: its attributes, and with `all` its pages.
 Dropped(all) ==
     /\ kStale' = TRUE
-    /\ pages' = IF all THEN [g \in DOMAIN pages |->
-                                [pages[g] EXCEPT !.here = FALSE]]
-                ELSE pages
+    /\ pages' = IF all THEN Gone ELSE pages
     /\ UNCHANGED <<kMtime, kVersion, end, whole, begun>>
 
-\* A create, a removal, a rename: fuse_dir_changed. dcfs drops the pages before
-\* it replies, if it has answered a READDIR since it last did.
+\* A create, a removal, a rename: fuse_dir_changed.
 Change(p) ==
     /\ Locked /\ NamesChange(p)
     /\ kStale' = TRUE /\ kVersion' = kVersion + 1
-    /\ IF listed /\ ~Bug("change_keeps_part")
-       THEN pages' = [g \in DOMAIN pages |->
-                         [pages[g] EXCEPT !.here = FALSE]]
-       ELSE pages' = pages
-    /\ listed' = FALSE
-    /\ UNCHANGED <<kMtime, end, whole, begun>>
+    /\ changed' = (changed \/ builder # "none")
+    /\ pages' = IF Bug("change_drops_at_once") THEN Gone ELSE pages
+    /\ UNCHANGED <<kMtime, end, whole, begun, builder>>
 
 \* One that changed the backing and is answered with an error. The kernel does
 \* nothing by itself. A change behind dcfs is one too if no reply is on its
 \* way: dcfs drops what the kernel has when it notices.
 FailedChange(p) ==
     /\ Locked /\ NamesChange(p) /\ Dropped(~Bug("error_keeps_listing"))
-    /\ UNCHANGED listed
+    /\ UNCHANGED known
 
 \* D moves to another parent, which changes neither its mtime nor its i_version.
 Move ==
@@ -255,15 +306,17 @@ Move ==
     /\ parent' = 1 - parent /\ changes' = changes + 1
     /\ r' = Seen({Entry(0, 1 - parent)} \cup {Entry(q, 0) : q \in names})
     /\ Dropped(~Bug("move_keeps_listing"))
-    /\ UNCHANGED <<names, mtime, listed>>
+    /\ UNCHANGED <<names, mtime, known>>
 
 \* A change behind dcfs with replies on their way, which no lock of the kernel's
 \* holds off. The kernel adds them to the listing after dcfs dropped it.
 ChangeBehind(p) ==
-    Behind /\ NamesChange(p) /\ Dropped(TRUE) /\ UNCHANGED listed
+    Behind /\ NamesChange(p) /\ Dropped(TRUE) /\ UNCHANGED known
 
 Next ==
-    \/ \E i \in Readers : Begin(i) \/ Getdents(i) \/ TakeIn(i)
+    \/ \E i \in Readers :
+          Open(i) \/ Rewind(i) \/ Close(i) \/ Getdents(i) \/ TakeIn(i)
+    \/ \E g \in DOMAIN pages : Evict(g)
     \/ \E p \in Places : Change(p) \/ FailedChange(p) \/ ChangeBehind(p)
     \/ Move
 
@@ -294,6 +347,21 @@ ReadingWhole ==
     \A i \in Readers :
         /\ r[i].got \subseteq r[i].may /\ ~r[i].twice
         /\ (~r[i].on /\ r[i].pos > 0) => r[i].must \subseteq r[i].got
+
+\* For one reader and MaxChanges = 1: a change that succeeds strands no listing.
+\* One is stranded if it is not whole and its last page is missing: the kernel
+\* adds nothing to that page and goes on counting from the listing's last entry,
+\* so D is mostly not kept again until its inode goes. The kernel strands one by
+\* itself if that entry's name is removed and no reading is there, as none comes
+\* there again.
+Stranded ==
+    /\ ~whole /\ pages # <<>> /\ ~pages[Len(pages)].here
+    /\ \A i \in Readers : ~(r[i].fly = End /\ r[i].pos = end)
+LastKept == LET q == pages[Len(pages)].es IN q[Len(q)]
+NotStranded == (kVersion = 1 /\ Stranded) => LastKept \notin Current
+
+\* The readers are alike.
+Symmetry == Permutations(Readers)
 
 \* Reach witnesses, expected violated: a reading is served from the kept
 \* listing, and one whose pages were dropped goes on with dcfs.

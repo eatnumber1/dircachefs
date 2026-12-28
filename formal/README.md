@@ -7576,9 +7576,9 @@ into pages, one reading after another, and once a reply says that nothing
 follows, the listing is whole and is served. A reading at offset 0 throws a
 whole listing away if D's `i_version` or mtime is not what it was when the
 listing was begun. A reading that finds a page missing does so too, and asks
-dcfs. That leaves dcfs three rules. Each drops D's pages before the reply to the
-change (`FUSE_NOTIFY_INVAL_INODE` with offset 0; with a negative one, as dcfs
-sends it for attributes, the pages stay):
+dcfs. That leaves dcfs three rules, by which it drops D's pages before a reply
+(`FUSE_NOTIFY_INVAL_INODE` with offset 0; with a negative one, as dcfs sends it
+for attributes, the pages stay):
 
 1. **A change that happened and is answered with an error drops them.** The
    kernel counts `i_version` up for a change that succeeds
@@ -7586,37 +7586,60 @@ sends it for attributes, the pages stay):
    clock as the change before.
 2. **A move of D to another parent drops them**: the listing's `..` has the
    parent's inode number, and neither D's mtime nor its `i_version` changes.
-3. **The first change after an answered `READDIR` drops them, though it
-   succeeds.** The kernel compares versions at offset 0 alone. A reading that
-   began while the listing was not whole is past that when another one ends it,
-   and goes on from it: it is given what was removed before it began.
+3. **If D changed since a listing was begun, the answer that nothing follows
+   drops them**, just before it goes out. The kernel compares versions at offset
+   0 alone. A reading that began while the listing was not whole is past that
+   when another one ends it, and would go on from it: it would be given what was
+   removed before it began. With the pages gone, the listing becomes whole all
+   the same, and the next reading finds a page missing and throws it away.
 
-Rule 3 is safe but not good enough as it stands, which no property here says. If
-the pages of a listing that is not whole are dropped, the kernel adds no entry
-to the page that is missing and goes on counting from there, so that the listing
-is in most cases never whole, and D is not kept again until its inode goes. Row
-F3259 has to find a rule without that cost before dcfs is built so.
+For rule 3 dcfs keeps two things for each directory whose listing the kernel may
+have. `builder` is the open directory whose `READDIR` at offset 0 it answered
+last. If that one is told that nothing follows, and nobody else has D open, the
+listing is whole, and stays so or goes until the next `READDIR` at offset 0.
+`changed` is set by a change while the listing is not known to be whole, and
+cleared when it comes to be known so. Both outlive the last close of D, as a
+partial listing stays in the kernel. If dcfs has forgotten them, it has to take
+D for changed.
+
+While another program has D open, dcfs cannot tell whether the listing is whole,
+as an old reply may have begun a new one. So once D changes, its listing is not
+kept again until a reading ends with no other open. Until then each reading asks
+dcfs, as today. A program that keeps a directory open for long costs that gain.
+
+Rule 3 does not drop the pages at the change itself. That is as safe, but it
+**strands** the listing: the kernel adds no entry to a last page that is
+missing, and goes on counting from the entry it had, so that the listing is in
+most cases never whole, and D is not kept again until its inode goes. Rules 1
+and 2 still strand one that is under way, as a listing that may be whole has to
+go at once. So can rule 3, if a second reading is there when the first one ends,
+and the kernel by itself: when the last kept name is removed after its reading
+was given up, or when it gives up that page. None of it makes an answer wrong.
 
 D's `i_rwsem` lets no change or move that comes through dcfs run beside a
 `getdents64(2)`, so that no reply is then on its way.
 
 | Action | The code |
 |---|---|
-| `Begin` | `opendir(3)` or `rewinddir(3)` |
+| `Open`, `Rewind`, `Close` | `opendir(3)`, `rewinddir(3)`, `closedir(3)` |
 | `Getdents` | `fuse_readdir_cached`: the attributes read at offset 0, the listing served or thrown away; dcfs's answer to a `READDIR` |
 | `TakeIn` | `fuse_add_dirent_to_cache`, `fuse_readdir_cache_end` |
 | `Change`, `FailedChange` | a create, a removal or a rename, and one that is answered with an error |
 | `Move` | a rename of D into another directory |
 | `ChangeBehind` | another program's change, with replies on their way |
+| `Evict` | the kernel gives up a page |
 
 | Property | Says |
 |---|---|
 | `KeptListingCurrent` | what a reading that begins now would be given with no request is D's listing |
 | `ReadingWhole` | a reading gives each name that was there all the time, none that was there at no time since it began, and none twice |
+| `NotStranded` | with one reader and one change: a change that succeeds strands no listing, unless it removes the last name kept |
 
 | Configuration | Test (tier) | Checks | States |
 |---|---|---|---|
-| `MC_kept_listing.cfg` | `kept_listing_test` (default) | two readers, two names and `..`, two changes; every invariant | 1,946,066 |
+| `MC_kept_listing.cfg` | `kept_listing_test` (default) | two readers, two names and `..`, two changes, and the kernel gives up any page at any time; every invariant | 5,748,051 |
+| `MC_kept_listing_three.cfg` | `kept_listing_three_test` (default) | the same with three readers and one change | 4,984,646 |
+| `MC_kept_listing_alone.cfg` | `kept_listing_alone_test` (default) | one reader, one change; `NotStranded` | 6,591 |
 | `MC_kept_listing_reach_kept.cfg` | `kept_listing_reach_kept_test` (default) | a reading is served with no request (`KeptUnserved` is violated) | |
 | `MC_kept_listing_reach_dropped.cfg` | `kept_listing_reach_dropped_test` (default) | a reading is amid a listing whose pages were dropped (`DroppedUnreached` is violated) | |
 
@@ -7625,6 +7648,9 @@ D's `i_rwsem` lets no change or move that comes through dcfs run beside a
 | `known_bugs/kept_listing_error_keeps` | rule 1 left out | `KeptListingCurrent` | a listing is kept; a name is made in the same tick as the change before, and the request fails; the listing is served without it |
 | `known_bugs/kept_listing_move_keeps` | rule 2 left out | `KeptListingCurrent` | a listing is kept; D moves; the old `..` is served |
 | `known_bugs/kept_listing_change_keeps_part` | rule 3 left out | `ReadingWhole` | one reading has a name kept; the name is removed; a second reading begins and asks dcfs; the first one ends the listing; the second is given the name |
+| `known_bugs/kept_listing_ends_for_all` | the listing is taken for whole though others have D open | `ReadingWhole` | the kernel throws a listing away, and an old reply begins the next; the reading that dcfs takes for its beginner ends; a name is removed, which dcfs does not note; then as above |
+| `known_bugs/kept_listing_forgets_at_close` | dcfs forgets `builder` and `changed` at the last close | `ReadingWhole` | a reading has a name kept; the name is removed; the reader closes D; two others open it, and one ends the listing |
+| `known_bugs/kept_listing_change_drops_at_once` | the change itself drops the pages | `NotStranded` | a reading has `..` kept; a name is made, and the page goes; the listing is never whole |
 
 **Limitation** (`limitations/kept_listing_behind_in_flight`): another program
 changes D behind dcfs, which notices and drops the pages while its reply to a
