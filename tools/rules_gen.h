@@ -88,6 +88,10 @@ std::string SharedRulePath(std::string_view path);
 // other check stays on the pages of the rules with no check.
 bool IsBuildCheckOfBedrock(std::string_view label);
 
+// The test here that does what the check `label` of a shared rule does in
+// bedrock, or `label` itself if dcfs has no test of its own for that.
+std::string_view OwnCheck(std::string_view label);
+
 // The paths of the guide pages. The rest of the pages are in docs/rules.
 std::vector<std::string> GuidePagePaths();
 

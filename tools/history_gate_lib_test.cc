@@ -956,7 +956,7 @@ TEST(FormatWaiverRefusal, ListsTheTestsThenWhyThenTheWayOut) {
 }
 
 TEST(WaiverGrammar, SaysTheThreeFormsAndThatTheThirdMeansAskingRuss) {
-  std::string grammar = WaiverGrammar();
+  std::string_view grammar = WaiverGrammar();
   EXPECT_THAT(grammar, HasSubstr("moved to //x:t[, WHY]"));
   EXPECT_THAT(grammar, HasSubstr("subsumed by //x:t[, WHY]"));
   EXPECT_THAT(grammar, HasSubstr("subject deleted: PATH[, WHY]"));
