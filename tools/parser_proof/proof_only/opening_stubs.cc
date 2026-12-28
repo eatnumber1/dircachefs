@@ -106,27 +106,29 @@ absl::Status Hold(InodeId id, bool writable) {
   Made().written = Made().written || writable;
   Made().held = true;
   g_names.ever_held = true;
-  g_names.db.rows[kDestination].known = false;
+  // An open for reading may go on without its record, which leaves the row.
+  Made().unrecorded = !writable && Either("unrecorded");
+  if (!Made().unrecorded) g_names.db.rows[kDestination].known = false;
   CheckTheNamesAreTrue();
   return absl::OkStatus();
 }
 
 }  // namespace
 
-absl::Status HoldInode(Context &, InodeId id) { return Hold(id, false); }
+// Proved with the open (harness_open_file.cc). It joins the hold of a file that
+// was open already, which is not covered.
+absl::Status HoldToRead(
+    const void *absl_nonnull, InodeId id,
+    bool joins) __asm__("_ZN4dcfs10DirCacheFS14HoldForReadingElb");
+absl::Status HoldToRead(const void *absl_nonnull, InodeId id, bool joins) {
+  Check(!joins, "joined");
+  return Hold(id, false);
+}
 
 absl::Status BeginToWrite(const void *absl_nonnull, InodeId id) __asm__(
     "_ZN4dcfs10DirCacheFS12BeginWritingEl");
 absl::Status BeginToWrite(const void *absl_nonnull, InodeId id) {
   return Hold(id, true);
-}
-
-// Asked only of a file that was open already, which is not covered.
-absl::Status JoinHold(const void *absl_nonnull,
-                      InodeId) __asm__("_ZN4dcfs10DirCacheFS13ReconcileHoldEl");
-absl::Status JoinHold(const void *absl_nonnull, InodeId) {
-  Check(false, "joined");
-  return absl::OkStatus();
 }
 
 // (`row`: a DirCacheFS::HoldRow, kMaybeWritten.)

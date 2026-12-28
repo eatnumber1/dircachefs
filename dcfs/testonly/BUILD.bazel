@@ -463,6 +463,7 @@ cc_library(
         ":seeded_bitgen",
         "//dcfs:backing",
         "@bedrock//bedrock:backing_syscalls",
+        "//dcfs:cache_mark",
         "//dcfs:clone_source",
         "//dcfs:context",
         "//dcfs:device_id",
@@ -557,6 +558,7 @@ cc_library(
     copts = ["-O2"],
     visibility = ["//dcfs:__pkg__"],
     deps = [
+      "//dcfs:cache_mark",
         ":fake_bookkeeping",
         ":invariant_rules",
         "@bedrock//bedrock:backing_syscalls",

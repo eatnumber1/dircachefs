@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The counts of a file's opens (dcfs/dir_cache_fs.cc: Open, as it is, with
 // OpenInode, MakeBackingFile, ReopenToWrite, CountWriter, BeginWriting,
-// GiveBackFailedOpen and ReconcileHold), for crux-llvm, over the stubs of the
-// descriptors, of the registration for passthrough, of the metadata cache and
-// of the reply (open_stubs.cc).
+// GiveBackFailedOpen, HoldForReading and ReconcileHold), for crux-llvm, over
+// the stubs of the descriptors, of the registration for passthrough, of the
+// metadata cache and of the reply (open_stubs.cc).
 //
 // Proved, whatever fails, for any flags, for the first open of a file and for
 // one beside any number of others, of which any number may write:
@@ -17,10 +17,14 @@
 //   lost and none is closed twice;
 // - the file is in Context::open_for_write exactly while an open may write, and
 //   in Context::open_files while one is there;
-// - a granted open of a file with a row has its hold's row, and one that may
-//   write has marked the file before (BeginWrites), then dropped the kernel's
-//   attributes, and has made it a written file, but for a removed object, whose
-//   row, if it is back, ReinstateInode marked;
+// - a granted open of a file with a row has its hold's row, or, if none may
+//   write, the file is in Context::unmarked_holds, and the next start is told
+//   of it by the cache's mark, durably gone (dcfs/cache_mark.h), or, beside
+//   other opens, by a mutation's row, or need not be told, as no read moves an
+//   access time;
+// - one that may write has marked the file before (BeginWrites), then dropped
+//   the kernel's attributes, and has made it a written file, but for a removed
+//   object, whose row, if it is back, ReinstateInode marked;
 // - nothing looks for the request's interrupt.
 //
 // An open whose reply fails stays counted: the connection is gone then, and no
@@ -32,11 +36,13 @@
 //
 // Not covered:
 // - Create, Tmpfile and their undo;
+// - a dcfs without a mark (Context::mark is null), as a unit test has;
 // - the flags that a descriptor is opened with, and which writer's is kept
 //   (O_APPEND, access mode 3);
 // - what else an open remembers: before_writes, write_errors_seen, sync_flags,
 //   source_read_only_at_start;
-// - Context::unmarked_holds after the open;
+// - Context::unmarked_holds after a failed open, or when it need not have the
+//   file;
 // - another id than this one, whose hash crux would have to follow;
 // - that each stub is what its function does.
 
@@ -68,7 +74,12 @@ void CheckGranted(DirCacheFS &fs, const Before &before, const SharedFd &now,
   }
   Check(g_open.with_backing_id == g_open.kernel.registered,
         "reply-registration");
-  Check(g_open.held == g_open.exists, "granted-without-a-hold");
+  if (g_open.exists && !g_open.held) {
+    Check(!writes && (g_open.mark_gone || before.reads_move_nothing ||
+                      (before.refs > 0 && g_open.mutation_row)),
+          "granted-without-a-hold");
+    Check(UnmarkedHolds(fs).contains(kId), "missing-hold-not-kept");
+  }
   if (!writes) return;
   Check(before.removed || g_open.marked, "not-marked");
   Check(before.removed || Written(fs).Contains(kId), "not-a-written-file");

@@ -437,6 +437,21 @@ struct ConnectionFactory {
   int flags = SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE;
   // Empty means the default VFS.
   std::string vfs_name = {};
+  // Whether no other connection reads the database while this one is open
+  // (locking_mode=EXCLUSIVE): the WAL's index is then in memory, not in a -shm
+  // file whose mapping can be a SIGBUS on a full disk (docs/design.md, step 5
+  // of the start). Meanwhile nothing in this process may close a descriptor of
+  // the database's file: Linux would drop the process's fcntl(2) locks on it,
+  // and another program could copy the log into the database under this
+  // connection.
+  bool only_user = false;
+  // As only_user, for a look that changes nothing in the database: a statement
+  // that writes fails, a database in another journal mode is refused and not
+  // converted, and the log is left as found (LeaveWalAsFound). A rollback
+  // journal beside the database is the caller's to look for: SQLite plays it
+  // back. (A connection
+  // of SQLITE_OPEN_READONLY cannot take the lock that only_user needs.)
+  bool only_look = false;
 
   // Opens `path` via sqlite3_open_v2 (always OR'd with SQLITE_OPEN_NOMUTEX
   // and SQLITE_OPEN_EXRESCODE) and applies dcfs's standard pragmas:

@@ -582,14 +582,14 @@ TEST_F(FsckSourceTest, ACacheThatCannotBeWrittenIsNotRepaired) {
   ASSERT_THAT(MakeTree(src_), IsOk());
   ASSERT_THAT(CacheAll(), IsOk());
   ASSERT_THAT(syscalls::chmod(src_ + "/b", 0640), IsOk());
-  {
-    sqlite3::ConnectionFactory factory = {.path = cache_, .vfs_name = ""};
-    ASSERT_OK_AND_ASSIGN(sqlite3::Connection writer, factory.Open());
-    ASSERT_THAT(writer.ExecScript("BEGIN IMMEDIATE"), IsOk());
-    ASSERT_OK_AND_ASSIGN(Checked checked, Check(src_, "", "-y"));
-    EXPECT_EQ(checked.status, kOperationalError | kLeftUncorrected);
-    EXPECT_THAT(checked.output, HasSubstr("nothing was repaired: "));
-  }
+  ASSERT_THAT(RunSql("CREATE TRIGGER refuse BEFORE UPDATE ON inodes "
+                     "BEGIN SELECT RAISE(ABORT, 'refused'); END"),
+              IsOk());
+  ASSERT_OK_AND_ASSIGN(Checked checked, Check(src_, "", "-y"));
+  EXPECT_EQ(checked.status, kOperationalError | kLeftUncorrected);
+  EXPECT_THAT(checked.output,
+              AllOf(HasSubstr("nothing was repaired: "), HasSubstr("refused")));
+  ASSERT_THAT(RunSql("DROP TRIGGER refuse"), IsOk());
   ExpectRepaired();
 }
 

@@ -2,12 +2,12 @@
 // A written file's last close and last FORGET leak no descriptor (the backing
 // file, its passthrough registration, the O_PATH one held until the FORGET)
 // when the writes they make to the cache database fail. They fail because the
-// test holds the database's one writer lock, and dcfs sets no busy timeout
-// (sqlite.cc). The release's own read of the attributes cannot be made to fail
-// from here: dir_cache_fs_test.cc's
+// cache's disk is full meanwhile. The release's own read of the attributes
+// cannot be made to fail from here: dir_cache_fs_test.cc's
 // AFailedReadAtTheLastWritableReleaseLeaksNothing has that case.
 // The comments name the checks of the shell script this replaced.
 #include <fcntl.h>
+#include <sys/mount.h>  // IWYU pragma: keep (the mount's flags)
 
 #include <memory>
 #include <string>
@@ -20,12 +20,12 @@
 #include "bedrock/fd.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/files.h"
-#include "dcfs/sqlite.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/daemon_costs.h"
 #include "test/qemu/guest/daemon_descriptors.h"
 #include "test/qemu/guest/dcfs_mount.h"
+#include "test/qemu/guest/fill_filesystem.h"
 #include "test/qemu/guest/guest.h"
 #include "test/qemu/guest/reclaim.h"
 
@@ -38,6 +38,7 @@ using ::testing::ContainsRegex;
 using ::testing::Gt;
 using ::testing::SizeIs;
 
+constexpr std::string_view kFill = "/cache/fill";
 constexpr std::string_view kCache = "/cache/dcfs.db";
 constexpr std::string_view kCounters = "/tmp/counters";
 constexpr std::string_view kFile = "/mnt/leak-test";
@@ -46,7 +47,8 @@ constexpr std::string_view kContents = "sixteen bytes...";
 TEST(ReleaseLeakTest, AFailedRecordOfAWrittenFileLeaksNoDescriptor) {
   std::string source = absl::StrCat(TestTmp(), "/src");
   ASSERT_THAT(Mkdir(source), IsOk());
-  // No sync point of dcfs's own competes for the lock.
+  ASSERT_THAT(BackingMount("tmpfs", "/cache", "tmpfs", 0, "size=16m"), IsOk());
+  // No sync point of dcfs's own comes while the disk is full.
   ASSERT_OK_AND_ASSIGN(QuietWriteback quiet, QuietWriteback::Pin());
   ASSERT_THAT(CountInto(std::string(kCounters)), IsOk());
   // mount.
@@ -72,20 +74,16 @@ TEST(ReleaseLeakTest, AFailedRecordOfAWrittenFileLeaksNoDescriptor) {
     EXPECT_THAT(OpenDescriptors(daemon),
                 IsOkAndHolds(SizeIs(Gt(before.size()))));
 
-    // sqlite-lock-ready.
-    sqlite3::ConnectionFactory factory = {.path = std::string(kCache),
-                                          .vfs_name = ""};
-    ASSERT_OK_AND_ASSIGN(sqlite3::Connection lock, factory.Open());
-    ASSERT_THAT(lock.Exec("BEGIN IMMEDIATE"), IsOk());
+    ASSERT_THAT(FillFilesystem(std::string(kFill)), IsOk());
 
-    // The last close, then the last FORGET, under the lock. The dentry LRU
+    // The last close, then the last FORGET, with the disk full. The dentry LRU
     // gives a name a second chance, so the caches are dropped twice. Nothing
     // holds an inode of the mount now, so the kernel forgets every one.
     file = FileDescriptor();
     ASSERT_THAT(DropKernelCaches(), IsOk());
     ASSERT_THAT(DropKernelCaches(), IsOk());
     ASSERT_THAT(WaitForForgets(daemon), IsOk());
-    ASSERT_THAT(lock.Exec("ROLLBACK"), IsOk());
+    RemoveAll(kFill);
   }
 
   // forget-record-failed-as-forced. The checking daemon counts a request at its
@@ -95,7 +93,7 @@ TEST(ReleaseLeakTest, AFailedRecordOfAWrittenFileLeaksNoDescriptor) {
       IsOkAndHolds(ContainsRegex(
           "could not (record|begin reconciling) the attributes of [^\n]*"
           "written inode[^\n]*leaving them")))
-      << "no write of the FORGET failed: the lock was not in its way";
+      << "no write of the FORGET failed: the cache found space";
   // no-fd-leak.
   EXPECT_THAT(OpenDescriptors(daemon), IsOkAndHolds(SizeIs(before.size())))
       << "before the open: " << ::testing::PrintToString(before);

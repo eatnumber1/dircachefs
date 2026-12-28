@@ -84,8 +84,14 @@ bool IsRecoveredNext(const StartRow &row) {
   return row.dirty && !(same && (db.clean || row.carried));
 }
 bool HeldIsUnknown(const StartRow &row) { return !row.held || !row.known; }
-bool OldIsOwed(const StartRow &row) {
-  return !row.known || row.fresh || IsRecoveredNext(row);
+// Without the cache's mark every start forgets the attributes of the regular
+// files and syncs the source, until the mark is back.
+bool IsOwedByTheMark(const StartObject &object) {
+  return !g_start.mark_there && object.regular;
+}
+bool OldIsOwed(const StartRow &row, const StartObject &object) {
+  return !row.known || row.fresh || IsRecoveredNext(row) ||
+         IsOwedByTheMark(object);
 }
 bool OldRestIsOwed(const StartRow &row) {
   bool owed = IsRecoveredNext(row);
@@ -96,7 +102,7 @@ bool OldRestIsOwed(const StartRow &row) {
 // change that a power cut may undo is then an earlier one, which has its row.
 bool ReadIsOwed(const StartRow &row, const StartObject &object) {
   bool by_hold = row.held && !(row.copied && object.as_copied);
-  return !object.read_since || row.dirty || by_hold;
+  return !object.read_since || row.dirty || by_hold || IsOwedByTheMark(object);
 }
 bool OldIdsAreOwed(const StartRow &row) {
   return !row.ids_old || !AreIdsVouchedFor();
@@ -114,7 +120,7 @@ void CheckNothingOwedIsLost() {
     const StartObject &object = g_start.objects[i];
     if (!row.there) continue;
     Check(HeldIsUnknown(row), "held-but-known");
-    Check(OldIsOwed(row), "old-attributes-not-owed");
+    Check(OldIsOwed(row, object), "old-attributes-not-owed");
     Check(OldRestIsOwed(row), "old-rest-not-owed");
     Check(OldIdsAreOwed(row), "old-ids-vouched-for");
     Check(ReadIsOwed(row, object), "read-not-owed");
@@ -125,7 +131,7 @@ void AssumeNothingOwedIsLost() {
   for (size_t i = 0; i < kStartRows; ++i) {
     const StartRow &row = g_start.db.rows[i];
     const StartObject &object = g_start.objects[i];
-    Assume(HeldIsUnknown(row) && OldIsOwed(row) && OldRestIsOwed(row) &&
+    Assume(HeldIsUnknown(row) && OldIsOwed(row, object) && OldRestIsOwed(row) &&
            OldIdsAreOwed(row) && ReadIsOwed(row, object) &&
            StoreIsOwed(row, object));
   }
@@ -273,6 +279,8 @@ absl::Status AnyTransaction(sqlite3::Connection &, Statements body,
   // Before it is known whether the commit succeeds: a crash may leave the
   // database either way.
   if (outermost) {
+    Check(!g_start.files_forgotten || g_start.db.sync_owed,
+          "forgotten-without-the-sync");
     CheckNothingOwedIsLost();
     CheckANewBoot(before);
   }
@@ -595,6 +603,19 @@ absl::Status ForgetIds(sqlite3::Connection &) {
   g_start.db.ids = IdsRecord::kNone;
   return absl::OkStatus();
 }
+Raw<bool> LookForTheMark(void *absl_nonnull) __asm__(
+    "_ZN4dcfs9CacheMark7IsThereEv");
+Raw<bool> LookForTheMark(void *absl_nonnull) {
+  return {ReadStatus("look-for-the-mark"), g_start.mark_there};
+}
+absl::Status OweASync(sqlite3::Connection &, bool owed) __asm__(
+    "_ZN4dcfs11SetSyncOwedERNS_7sqlite310ConnectionEb");
+absl::Status OweASync(sqlite3::Connection &, bool owed) {
+  CheckMayWrite();
+  if (Fails("owe-a-sync")) return FailedStatement();
+  g_start.db.sync_owed = owed;
+  return absl::OkStatus();
+}
 Raw<std::vector<uint32_t>> HeldMounts(sqlite3::Connection &) __asm__(
     "_ZN4dcfs14ListHeldMountsERNS_7sqlite310ConnectionE");
 Raw<std::vector<uint32_t>> HeldMounts(sqlite3::Connection &) {
@@ -676,6 +697,17 @@ absl::Status ForgetEveryOwner(Context &) {
   if (Fails("forget-owners")) return FailedStatement();
   g_start.ids_forgotten = true;
   for (StartRow &row : g_start.db.rows) row.known = row.ids_old = false;
+  return absl::OkStatus();
+}
+
+// The attributes alone, of the regular files alone.
+absl::Status ForgetEveryFilesAttrs(Context &) {
+  CheckMayWrite();
+  if (Fails("forget-files")) return FailedStatement();
+  g_start.files_forgotten = true;
+  for (size_t i = 0; i < kStartRows; ++i) {
+    if (g_start.objects[i].regular) g_start.db.rows[i].known = false;
+  }
   return absl::OkStatus();
 }
 

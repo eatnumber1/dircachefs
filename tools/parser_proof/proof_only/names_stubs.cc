@@ -63,7 +63,7 @@ void CheckTheRowIsTrue(const Object &object, const Row &row) {
   if (row.known) {
     Check(row.fresh || !object.changed, "attributes-old");
     Check(object.links != 0, "known-though-removed");
-    Check(!object.unseen, "known-though-written-unseen");
+    Check(!object.unseen || object.unrecorded, "known-though-written-unseen");
     Check(!row.overlapped, "known-though-overlapped");
   }
   if (!object.is_dir) Check(row.links >= object.links, "links-too-few");
@@ -856,7 +856,8 @@ bool StatxTimesAreTimes(const struct statx &stx) {
                      return !object.no_times;
                    });
 }
-bool MayStoreUnseen(const Context &, InodeId id) {
+bool MayStoreUnseen(const Context &, InodeId id, mode_t mode) {
+  Check((mode & S_IFMT) == (StatxOf(id).stx_mode & S_IFMT), "unseen-mode");
   return ForObject(
       id, [](const Object &object, const Row &) { return object.unseen; });
 }

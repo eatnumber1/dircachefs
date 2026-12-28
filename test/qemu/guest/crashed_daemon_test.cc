@@ -61,6 +61,8 @@
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/files.h"
 #include "bedrock/testonly/process.h"
+#include "dcfs/dcfs_ioctl.h"
+#include "dcfs/dcfs_ioctl_request.h"  // IWYU pragma: keep
 #include "dcfs/instance_lock.h"
 #include "dcfs/migrate.h"
 #include "dcfs/mount_dcfs.h"
@@ -316,6 +318,41 @@ TEST_F(CrashedDaemonTest, AfterAnOrderlyStopTheHelpersReturnFindsTheCacheFree) {
       std::unique_ptr<DaemonMount> again,
       StartDcfsMount({.source = src_, .mountpoint = mnt, .cache_db = cache}));
   EXPECT_THAT(again->Unmount(), IsOk());
+}
+
+// No other process gets into the database of a daemon that serves, also once it
+// has made a sync point and copied its log into the database: nothing in it
+// closed a descriptor of the file, which would drop its locks.
+TEST_F(CrashedDaemonTest, NoOtherProcessOpensTheDatabaseOfALiveDaemon) {
+  std::string mnt = "/mnt";
+  std::string cache = "/cache/only.db";
+  ASSERT_OK_AND_ASSIGN(
+      std::unique_ptr<DaemonMount> mount,
+      StartDcfsMount({.source = src_, .mountpoint = mnt, .cache_db = cache}));
+  auto refused = [&] {
+    EXPECT_THAT(sqlite3::ConnectionFactory{.path = cache}.Open(),
+                StatusIs(absl::StatusCode::kUnavailable,
+                         HasSubstr("database is locked")));
+  };
+  refused();
+  ASSERT_OK_AND_ASSIGN(struct stat before, syscalls::stat(cache));
+  // More pages than SQLite lets the log have before it copies them: at least
+  // one for each change (its default is 1000, sqlite.org/wal.html).
+  constexpr int kChanges = 1500;
+  for (int i = 0; i < kChanges; ++i) {
+    ASSERT_THAT(Mkdir(absl::StrCat(mnt, "/d", i)), IsOk());
+  }
+  ASSERT_OK_AND_ASSIGN(struct stat after, syscalls::stat(cache));
+  ASSERT_GT(after.st_size, before.st_size) << "the log was not copied";
+  refused();
+  {
+    ASSERT_OK_AND_ASSIGN(FileDescriptor root,
+                         BackingOpenat(DirFd::kCwd, mnt, O_RDONLY));
+    ASSERT_THAT(BackingIoctl<kDcfsIocSync>(root).status(), IsOk());
+  }
+  refused();
+  ASSERT_THAT(mount->Unmount(), IsOk());
+  EXPECT_THAT(sqlite3::ConnectionFactory{.path = cache}.Open(), IsOk());
 }
 
 // A killed daemon leaves its lock file behind. When another daemon takes its

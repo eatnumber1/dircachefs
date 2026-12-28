@@ -6,6 +6,7 @@
 #include "dcfs/fsck.h"
 
 #include <fcntl.h>
+#include <sys/mount.h>  // IWYU pragma: keep (MS_RDONLY)
 #include <sys/types.h>
 
 #include <cerrno>
@@ -21,6 +22,7 @@
 
 #include "absl/base/log_severity.h"
 #include "absl/base/nullability.h"
+#include "absl/cleanup/cleanup.h"
 #include "absl/log/check.h"
 #include "absl/log/log_entry.h"
 #include "absl/log/log_sink.h"
@@ -83,6 +85,8 @@ Fault g_flock;
 Fault g_fsopen;
 Fault g_unlinkat;
 Fault g_pread;  // Of what HasTheUnread.
+// How many such reads are answered before the first that g_pread fails.
+int g_spared_reads = 0;
 // The statement steps so far, and the first and last that fail with an SQLite
 // code.
 int g_steps = 0;
@@ -205,7 +209,7 @@ int __wrap_sqlite3_step(sqlite3_stmt *absl_nonnull stmt) {
 ssize_t __wrap_pread64(int fd, void *absl_nonnull buf, size_t count,
                        off64_t offset) {
   ssize_t got = __real_pread64(fd, buf, count, offset);
-  if (HasTheUnread(got, offset) && Fails(g_pread)) {
+  if (HasTheUnread(got, offset) && g_spared_reads-- <= 0 && Fails(g_pread)) {
     [[gnu::section("dcfs_wrappers"),
       gnu::used]] static constinit dcfs::WrapperCalls
         calls asm(
@@ -680,14 +684,98 @@ TEST(CheckCacheDatabaseTest, AVersionNoDcfsWroteIsCorrupt) {
   }
 }
 
-TEST(CheckCacheDatabaseTest, ARebuildRemovesTheWalAndSharedMemoryToo) {
+// A crash while a database is made leaves a rollback journal, which SQLite
+// would play back into it. A check changes neither, and judges nothing.
+TEST(CheckCacheDatabaseTest, ARollbackJournalIsNotPlayedBack) {
+  std::string path = TestFile("fsck_journal.db");
+  std::vector<std::string> crashed;  // The database and its journal, midway.
+  {
+    // Not in WAL mode, as a new database at first; one page of cache, so that
+    // the change is in the file before its commit.
+    ::sqlite3 *db = nullptr;
+    ASSERT_EQ(sqlite3_open(path.c_str(), &db), SQLITE_OK);
+    absl::Cleanup close = [db] { sqlite3_close(db); };
+    ASSERT_EQ(sqlite3_exec(db,
+                           "PRAGMA cache_size=1; CREATE TABLE t (x);"
+                           "INSERT INTO t VALUES (zeroblob(100000)); BEGIN;"
+                           "UPDATE t SET x = randomblob(100000);",
+                           nullptr, nullptr, nullptr),
+              SQLITE_OK);
+    ASSERT_EQ(sqlite3_db_cacheflush(db), SQLITE_OK);
+    for (std::string_view suffix : {"", "-journal"}) {
+      ASSERT_OK_AND_ASSIGN(crashed.emplace_back(),
+                           ReadFileToString(absl::StrCat(path, suffix)));
+    }
+  }
+  ASSERT_THAT(WriteStringToFile(path, crashed[0]), IsOk());
+  ASSERT_THAT(WriteStringToFile(path + "-journal", crashed[1]), IsOk());
+  for (FsckMode mode : {FsckMode::kReport, FsckMode::kRepair}) {
+    CacheReport report = CheckCacheDatabase(path, mode);
+    EXPECT_EQ(report.status, kFsckOperational) << Joined(report);
+    EXPECT_THAT(Joined(report), HasSubstr("could not be checked"));
+    ASSERT_OK_AND_ASSIGN(std::string database, ReadFileToString(path));
+    ASSERT_OK_AND_ASSIGN(std::string journal,
+                         ReadFileToString(path + "-journal"));
+    // (Not a matcher: it would print the files.)
+    EXPECT_TRUE(database == crashed[0]);
+    EXPECT_TRUE(journal == crashed[1]);
+  }
+}
+
+// Whether a rollback journal is beside a database whose name leaves no room for
+// the journal's cannot be asked, so nothing is judged.
+TEST(CheckCacheDatabaseTest, ANameTooLongForAJournalIsNotChecked) {
+  constexpr size_t kRoomForTheLog = 251;  // NAME_MAX less that of "-wal"
+  std::string made = MakeCache("fsck_long_name.db");
+  std::string path = TestFile(std::string(kRoomForTheLog, 'n'));
+  ASSERT_THAT(BackingRenameat2(DirFd::kCwd, made, DirFd::kCwd, path, 0),
+              IsOk());
+  CacheReport report = CheckCacheDatabase(path, FsckMode::kReport);
+  EXPECT_EQ(report.status, kFsckOperational) << Joined(report);
+  EXPECT_THAT(Joined(report), HasSubstr("File name too long"));
+}
+
+// A cache whose filesystem is read-only, as at a boot, after a clean stop and
+// after a crash: it could not be locked, so it is not looked at, and stays.
+TEST(CheckCacheDatabaseTest, ACacheOnAReadOnlyFilesystemIsNotChecked) {
+  std::string dir = TestFile("fsck_read_only");
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, dir, 0700), IsOk());
+  ASSERT_THAT(BackingMount("tmpfs", dir, "tmpfs", 0, nullptr), IsOk());
+  absl::Cleanup unmount = [&dir] {
+    EXPECT_THAT(BackingUmount2(dir, 0), IsOk());
+  };
+  std::string clean = MakeCache("fsck_read_only/clean.db");
+  std::string crashed = MakeCache("fsck_read_only/crashed.db");
+  {
+    sqlite3::ConnectionFactory factory = {.path = crashed, .only_user = true};
+    ASSERT_OK_AND_ASSIGN(sqlite3::Connection db, factory.Open());
+    ASSERT_THAT(db.Exec("UPDATE cache_state SET mount_id = 7"), IsOk());
+    ASSERT_THAT(db.LeaveWalAsFound(), IsOk());
+    ASSERT_THAT(db.Close(), IsOk());
+  }
+  ASSERT_TRUE(Exists(crashed + "-wal"));
+  ASSERT_THAT(
+      BackingMount(nullptr, dir, nullptr, MS_REMOUNT | MS_RDONLY, nullptr),
+      IsOk());
+  for (const std::string &path : {clean, crashed}) {
+    for (FsckMode mode : {FsckMode::kReport, FsckMode::kRepair}) {
+      CacheReport report = CheckCacheDatabase(path, mode);
+      EXPECT_EQ(report.status, kFsckOperational) << Joined(report);
+      EXPECT_THAT(Joined(report), HasSubstr("cannot open the cache database"));
+      EXPECT_THAT(Joined(report), HasSubstr("Read-only file system"));
+      EXPECT_TRUE(Exists(path));
+    }
+  }
+}
+
+TEST(CheckCacheDatabaseTest, ARebuildRemovesTheFilesBesideTheDatabaseToo) {
   const std::string path = TestFile("fsck_companions.db");
   {
     ASSERT_OK_AND_ASSIGN(
         FileDescriptor fd,
         BackingOpenat(DirFd::kCwd, path, O_WRONLY | O_CREAT, 0600));
     ASSERT_THAT(BackingWrite(fd, "not sqlite", 10), IsOk());
-    for (const char *suffix : {"-wal", "-shm"}) {
+    for (const char *suffix : {"-wal", "-shm", "-recorded"}) {
       ASSERT_THAT(
           BackingOpenat(DirFd::kCwd, path + suffix, O_WRONLY | O_CREAT, 0600),
           IsOk());
@@ -695,7 +783,7 @@ TEST(CheckCacheDatabaseTest, ARebuildRemovesTheWalAndSharedMemoryToo) {
   }
   CacheReport report = CheckCacheDatabase(path, FsckMode::kRepair);
   EXPECT_EQ(report.status, kFsckCorrected) << Joined(report);
-  for (const char *suffix : {"", "-wal", "-shm"}) {
+  for (const char *suffix : {"", "-wal", "-shm", "-recorded"}) {
     EXPECT_FALSE(Exists(path + suffix)) << suffix;
   }
 }
@@ -791,13 +879,24 @@ std::optional<CacheReport> CheckWithAFailedStep(const std::string &path,
   return report;
 }
 
-// Of sqlite.cc, ConnectionFactory::Open.
-constexpr int kStepsOfAnOpen = 5;
+// The steps of fsck's open of the database (fsck.cc, OpenToLook).
+int StepsOfAnOpen(const std::string &path) {
+  g_steps = 0;
+  sqlite3::ConnectionFactory look = {
+      .path = path, .flags = SQLITE_OPEN_READWRITE, .only_look = true};
+  absl::StatusOr<sqlite3::Connection> db = look.Open();
+  EXPECT_THAT(db, IsOk());
+  if (db.ok()) {
+    EXPECT_THAT(db->Exec("PRAGMA ignore_check_constraints=ON"), IsOk());
+  }
+  return g_steps;
+}
 
 // A healthy cache of which a look fails, whichever it is, at the open or after
 // it: only a code that says so means damage.
 TEST(CheckCacheDatabaseTest, AFailedLookIsNoDamage) {
   std::string path = MakeCache("fsck_unread.db");
+  int steps_of_an_open = StepsOfAnOpen(path);
   for (int code : kNoDamageCodes) {
     int primary = code & kPrimaryCodeBits;
     bool locked = primary == SQLITE_BUSY || primary == SQLITE_LOCKED;
@@ -816,11 +915,12 @@ TEST(CheckCacheDatabaseTest, AFailedLookIsNoDamage) {
                 locked);
       ASSERT_TRUE(Exists(path)) << "a healthy cache deleted";
     }
-    EXPECT_GT(step, kStepsOfAnOpen + 1);
+    EXPECT_GT(step, steps_of_an_open + 1);
   }
 }
 
 TEST(CheckCacheDatabaseTest, ALookThatSaysDamageIsDamage) {
+  int steps_of_an_open = StepsOfAnOpen(MakeCache("fsck_said.db"));
   for (int code : kDamageCodes) {
     int step = 1;
     for (;; ++step) {
@@ -832,7 +932,7 @@ TEST(CheckCacheDatabaseTest, ALookThatSaysDamageIsDamage) {
       EXPECT_EQ(report->status, kFsckCorrected) << Joined(*report);
       EXPECT_FALSE(Exists(path));
     }
-    EXPECT_GT(step, kStepsOfAnOpen + 1);
+    EXPECT_GT(step, steps_of_an_open + 1);
   }
 }
 
@@ -857,6 +957,7 @@ TEST(CheckCacheDatabaseTest, DamageThatPassesIsNoDamage) {
 TEST(CheckCacheDatabaseTest, AnUnreadRecordOfEarlierMountsKeepsTheCache) {
   constexpr std::string_view kDamage = "UPDATE inodes SET xattrs_complete = 2;";
   std::string path = MakeCache("fsck_unread_mounts.db", std::string(kDamage));
+  int steps_of_an_open = StepsOfAnOpen(path);
   g_steps = 0;
   EXPECT_EQ(CheckCacheDatabase(path, FsckMode::kReport).status,
             kFsckUncorrected);
@@ -876,7 +977,7 @@ TEST(CheckCacheDatabaseTest, AnUnreadRecordOfEarlierMountsKeepsTheCache) {
       MakeCache("fsck_unread_mounts.db", std::string(kDamage));
     }
   }
-  EXPECT_GT(kept, kStepsOfAnOpen);
+  EXPECT_GT(kept, steps_of_an_open);
   EXPECT_EQ(deleted, 1);
   EXPECT_FALSE(Exists(path));
 }
@@ -974,8 +1075,6 @@ TEST(CheckCacheDatabaseTest, APageThatCannotBeReadIsNoDamage) {
 // A page that only the write-ahead log has: the file is read without an error.
 TEST(CheckCacheDatabaseTest, APageOfTheWalThatCannotBeReadIsNoDamage) {
   std::string path = MakeCache("fsck_unread_wal.db");
-  // Open for as long as the test runs, so that the log stays and is not
-  // recovered, which reads it whole.
   ASSERT_OK_AND_ASSIGN(sqlite3::Connection holder,
                        sqlite3::ConnectionFactory{.path = path}.Open());
   ASSERT_OK_AND_ASSIGN(struct stat file, BackingFstatat(DirFd::kCwd, path));
@@ -988,14 +1087,26 @@ TEST(CheckCacheDatabaseTest, APageOfTheWalThatCannotBeReadIsNoDamage) {
   ASSERT_OK_AND_ASSIGN(struct stat wal,
                        BackingFstatat(DirFd::kCwd, path + "-wal"));
   ASSERT_GT(wal.st_size, file.st_size);
+  // The log stays, as a crash leaves it.
+  ASSERT_THAT(holder.LeaveWalAsFound(), IsOk());
+  ASSERT_THAT(holder.Close(), IsOk());
   g_unread_offset = wal.st_size - 1;  // The newest page; the file has no such.
-  for (int times : {1, std::numeric_limits<int>::max()}) {
-    g_pread = {.error = EIO, .times = times};
-    CacheReport report = CheckCacheDatabase(path, FsckMode::kRepair);
-    g_pread = {};
-    EXPECT_EQ(report.status, times == 1 ? kFsckOk : kFsckOperational)
-        << Joined(report);
-    ASSERT_TRUE(Exists(path)) << "a healthy cache deleted";
+  // At the open, which reads the log whole, and at the first look at the page
+  // after it, where a second look finds no fault that has passed.
+  for (int spared : {0, 1}) {
+    for (int times : {1, std::numeric_limits<int>::max()}) {
+      SCOPED_TRACE(absl::StrCat(spared, " spared, ", times, " failed"));
+      g_spared_reads = spared;
+      g_pread = {.error = EIO, .times = times};
+      CacheReport report = CheckCacheDatabase(path, FsckMode::kRepair);
+      EXPECT_LT(g_pread.times, times) << "no read failed";
+      g_pread = {};
+      g_spared_reads = 0;
+      EXPECT_EQ(report.status,
+                spared == 1 && times == 1 ? kFsckOk : kFsckOperational)
+          << Joined(report);
+      ASSERT_TRUE(Exists(path)) << "a healthy cache deleted";
+    }
   }
 }
 

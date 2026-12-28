@@ -127,6 +127,8 @@ struct StartDatabase {
   IdsRecord ids = IdsRecord::kThis;
   // cache_state.unnamed_rows.
   bool unnamed_rows = false;
+  // cache_state.sync_owed.
+  bool sync_owed = false;
 };
 
 struct StartGhost {
@@ -145,6 +147,11 @@ struct StartGhost {
   Ids ids = Ids::kPlain;
   // Whether every owner was forgotten.
   bool ids_forgotten = false;
+  // Whether the cache's mark (dcfs/cache_mark.h) is there. Without it a file
+  // may have been read with no record of it. And whether what is known of every
+  // file was forgotten.
+  bool mark_there = true;
+  bool files_forgotten = false;
   // Whether the source is read-only.
   bool read_only = false;
   // What the recovery and the names of dcfs.mountpoints did: whether the

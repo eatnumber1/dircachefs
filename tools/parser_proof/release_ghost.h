@@ -40,6 +40,8 @@ struct ReleaseGhost {
   bool row_unread = false;
   bool database_failed = false;
   ReleasedRows rows;
+  // Whether that in `dirty` is a mutation's.
+  bool mutation_row = false;
   // Whether it had one in `held_inodes` when the release began.
   bool had_hold = false;
   // Whether the held row has a copy of the attributes, and whether the statx
