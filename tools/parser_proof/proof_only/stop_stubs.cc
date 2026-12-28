@@ -159,12 +159,17 @@ void DirCacheFS::EndHoldsNothingCanStoreTo() {
 // NOLINTNEXTLINE(readability-convert-member-functions-to-static): it is dcfs's.
 void DirCacheFS::RetryRefusedDeletes() { Check(g_stop.steps++ == 1, "order"); }
 // The record goes. An object that a link named, and that has no row, gets one
-// with a written hold, unless that fails (RecordNamedRow).
+// with a written hold, unless that fails; one that has a row, or whose row
+// cannot be read, is a written file (RecordNamedRow).
 void DirCacheFS::ForgetEveryRecord() {
   Check(g_stop.steps++ == 2, "order");
   auto record = RemovedObjects(*this).Find(kId);
   if (record == RemovedObjects(*this).end()) return;
-  if (record->second.named && !g_open.exists && !Either("not-given-back")) {
+  bool named = record->second.named ||
+               RemovedObjects(*this).identities().Reinstated(kId);
+  if (named && (g_open.exists || Either("row-unread"))) {
+    Written(*this).Add(kId);
+  } else if (named && !Either("not-given-back")) {
     g_open.exists = g_open.held = true;
     g_open.held_as_open = false;
   }
