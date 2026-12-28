@@ -140,6 +140,26 @@ TEST(PresubmitTest, APresubmitThatNeedNotRunOrPassIsRejected) {
                           HasSubstr("one step that runs the presubmit")));
 }
 
+TEST(PresubmitTest, AModuleThatDependsOnTheTipIsAnalyzed) {
+  EXPECT_THAT(DependentProblems(WorkflowOf(kPresubmit)), IsEmpty());
+}
+
+TEST(PresubmitTest, ADependentModuleThatIsNotAnalyzedAtTheTipIsRejected) {
+  for (const Edit &edit :
+       {Edit{.old_text = "working-directory: test/non_root_module",
+             .new_text = "working-directory: test"},
+        Edit{.old_text = " --target_pattern_file=targets.txt", .new_text = ""},
+        Edit{.old_text = "bazel build --nobuild", .new_text = "bazel build"},
+        Edit{.old_text = "        if: ${{ !cancelled() }}\n",
+             .new_text = "        if: ${{ failure() }}\n"},
+        Edit{.old_text = R"(run: git checkout -q --detach "$TIP")",
+             .new_text = "run: ls"}}) {
+    EXPECT_THAT(DependentProblems(PresubmitEdited(edit)),
+                ElementsAre(HasSubstr("test/non_root_module")))
+        << edit.old_text;
+  }
+}
+
 TEST(ClosedTest, AClosedPullRequestsPresubmitEnds) {
   EXPECT_THAT(ClosedProblems(WorkflowOf(kClosed), WorkflowOf(kPresubmit)),
               IsEmpty());

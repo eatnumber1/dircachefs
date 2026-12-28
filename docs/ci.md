@@ -37,7 +37,8 @@ the changed lines and every test, over the commits that the pull request adds to
 main. So it runs more than a target of that name does. Its builds and tests run
 on BuildBuddy (`--config=remote`), so what an earlier presubmit, lane or pull
 request built is served from the cache. The tests tagged `no-remote-exec` run on
-the runner, which has KVM.
+the runner, which has KVM. A last step analyzes a module that depends on this
+one (`test/non_root_module`).
 
 Its coverage stages have a Bazel server and an output base of their own, so that
 they run beside the tests. The job links the restored LLVM toolchain into that

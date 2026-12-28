@@ -27,6 +27,12 @@ Problems PresubmitProblems(const Workflow &presubmit);
 // contents cache, which prepare.sh turns off.
 Problems UnpacksTwice(const Workflow &presubmit);
 
+// What is wrong with the step of the job `presubmit` that analyzes the module
+// of test/non_root_module, which depends on this repository. No test can: Bazel
+// runs none in another module. The step comes after the checkout of the tip and
+// runs whether or not the tests pass.
+Problems DependentProblems(const Workflow &presubmit);
+
 // What in a workflow could give the BuildBuddy key away: a run of a fork's
 // code with this repository's secrets (`pull_request_target`), the key
 // anywhere but in the one input of the action that writes it to ~/.bazelrc,

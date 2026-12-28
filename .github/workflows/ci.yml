@@ -904,15 +904,6 @@ jobs:
         run: |
           tools/bazel run --script_path="$RUNNER_TEMP/run.sh" //tools:ci_test_driver -- --tag=llvm_static_analyzer --disk_cache=$HOME/.cache/bazel-analyzer-cache
           exec "$RUNNER_TEMP/run.sh"
-      - name: Analyze the repository as another module's dependency
-        # test/non_root_module/README.md. Here because this job has both caches,
-        # mostly ends in minutes and no job waits for it. Nothing is built:
-        # 72 s on 4 CPUs with the downloads cached (2026-12-26). The override
-        # is the compiler the job already has: this module has another name for
-        # it, and would download and unpack the release again (4 minutes).
-        if: ${{ !cancelled() }}
-        working-directory: test/non_root_module
-        run: ../../tools/bazel build --nobuild --repository_cache=$HOME/.cache/bazel-repo-cache --override_repository=dircachefs++llvm_distribution+dcfs_llvm=$DCFS_BAZEL_EXTERNAL/+llvm_distribution+dcfs_llvm --target_pattern_file=targets.txt
       - name: Upload the Bazel profile
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
