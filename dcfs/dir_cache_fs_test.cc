@@ -5534,6 +5534,56 @@ TEST_F(DirCacheFSTest, EstaleWithTheNameStillThereRepliesEio) {
   EXPECT_EQ(Getattr(f).first.error, 0);  // The device reads again.
 }
 
+// An NFS client says ESTALE of a file that its server does not find for a
+// moment, and the kernel makes a call by path once more then, not after EIO.
+// The row stays as above, and what the program asked for is done at once.
+TEST_F(DirCacheFSTest, OnNfsEstaleWithTheNameStillThereIsPassedOn) {
+  WriteFile(Path("f"));
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  ctx_.filesystem.passes_on_a_stale_handle = true;
+  ASSERT_THAT(MarkAttrsUnknown(ctx_, f), IsOk());
+  OpenByHandleFailures() = {ESTALE};
+  EXPECT_EQ(Getattr(f).first.error, -ESTALE);
+  ExpectKeptUnknown(ctx_, f, kRootInode, "f");
+  EXPECT_EQ(Getattr(f).first.error, 0);
+
+  OpenByHandleFailures() = {ESTALE};
+  EXPECT_EQ(Chmod(f, 0600).error, -ESTALE);
+  EXPECT_EQ(Chmod(f, 0600).error, 0);
+
+  // Any other error is as elsewhere.
+  ASSERT_THAT(MarkAttrsUnknown(ctx_, f), IsOk());
+  OpenByHandleFailures() = {EIO};
+  EXPECT_EQ(Getattr(f).first.error, -EIO);
+}
+
+// The directory of a new name too, whose make the kernel then sends again.
+TEST_F(DirCacheFSTest, OnNfsAMakeInAStaleDirectoryIsMadeWhenAskedAgain) {
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0700), IsOk());
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
+  ctx_.filesystem.passes_on_a_stale_handle = true;
+  OpenByHandleFailures() = {ESTALE};
+  EXPECT_EQ(Mkdir(d, "new").first.error, -ESTALE);
+  EXPECT_EQ(Mkdir(d, "new").first.error, 0);
+}
+
+// And a link's, though the directory cannot be looked at either, after which a
+// program is told of the error by the second asking (AskedAgain).
+TEST_F(DirCacheFSTest, OnNfsALinkOfAStaleFileIsMadeWhenAskedAgain) {
+  WriteFile(Path("f"));
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0700), IsOk());
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
+  ctx_.filesystem.passes_on_a_stale_handle = true;
+  OpenByHandleFailures() = {ESTALE, EIO, EIO, EIO, EIO};
+  EXPECT_EQ(Link(f, d, "g").error, -ESTALE);
+  OpenByHandleFailures().clear();
+  EXPECT_EQ(Link(f, d, "g").error, 0);
+}
+
 TEST_F(DirCacheFSTest, EstaleWithTheNameCheckFailingRepliesEio) {
   WriteFile(Path("f"));
   Start();

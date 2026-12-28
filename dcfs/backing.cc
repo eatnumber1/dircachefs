@@ -1432,6 +1432,9 @@ absl::Status ForgetGone(Context &ctx, InodeId id, const CachedAttr &attr) {
 // The payload of MayBeGone's statuses.
 constexpr std::string_view kMayBeGoneTypeUrl =
     "rus.har.mn/dcfs/backing/may-be-gone";
+// The payload of OfAStaleHandle's.
+constexpr std::string_view kStaleHandleTypeUrl =
+    "rus.har.mn/dcfs/backing/stale-handle";
 
 // An object whose handle answers a bare ESTALE, and its row.
 struct StaleRow {
@@ -1502,7 +1505,9 @@ absl::Status ForgetIfGone(Context &ctx, StaleRow stale) {
       GoneWithItsName(ctx, std::move(stale));
   if (!gone.ok()) {
     RETURN_IF_ERROR(MarkAttrsUnknown(ctx, id));
-    return absl::StatusBuilder(gone.status())
+    absl::Status kept = gone.status();
+    kept.SetPayload(kStaleHandleTypeUrl, absl::Cord("yes"));
+    return absl::StatusBuilder(std::move(kept))
            << "the handle of inode " << id << " answers ESTALE";
   }
   for (const StaleRow &row : std::views::reverse(*gone)) {
@@ -1515,6 +1520,10 @@ absl::Status ForgetIfGone(Context &ctx, StaleRow stale) {
 
 bool MayBeGone(const absl::Status &status) {
   return status.GetPayload(kMayBeGoneTypeUrl).has_value();
+}
+
+bool OfAStaleHandle(const absl::Status &status) {
+  return status.GetPayload(kStaleHandleTypeUrl).has_value();
 }
 
 void NoteIfRootIsRefused(Context &ctx, const absl::Status &status) {

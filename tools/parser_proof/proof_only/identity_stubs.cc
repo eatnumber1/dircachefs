@@ -208,13 +208,16 @@ int NumberOf(const FileDescriptor &fd) {
 
 // NOLINTBEGIN(misc-use-internal-linkage): the linker resolves the names that
 // are given by `__asm__`.
-// The one payload is MayBeGone's (dcfs/backing.cc).
+// The payloads are MayBeGone's and OfAStaleHandle's (dcfs/backing.cc).
 void KeepPayload(void *absl_nonnull, std::string_view, const void *absl_nonnull) __asm__(
     "_ZN4absl12lts_2026081715status_internal9StatusRep10SetPayloadENSt3__"
     "117basic_string_viewIcNS3_11char_traitsIcEEEENS0_4CordE");
-void KeepPayload(void *absl_nonnull, std::string_view,
+void KeepPayload(void *absl_nonnull, std::string_view type_url,
                  const void *absl_nonnull) {
-  g_identities.said_may_be_gone = true;
+  bool may_be_gone = type_url.ends_with("/may-be-gone");
+  Check(may_be_gone || type_url.ends_with("/stale-handle"), "other-payload");
+  (may_be_gone ? g_identities.said_may_be_gone
+               : g_identities.said_of_a_stale_handle) = true;
 }
 
 // The set of the ids that the way up asked about (dcfs/backing.cc,

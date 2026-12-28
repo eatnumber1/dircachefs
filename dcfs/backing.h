@@ -207,6 +207,8 @@ void AskForLostNames(Context &ctx, InodeId id);
 // holds it, or could not be read: that is there, or the backing filesystem has
 // failed.)
 bool MayBeGone(const absl::Status &status);
+// Whether OpenNode's error `status` comes of a stale handle whose row it kept.
+bool OfAStaleHandle(const absl::Status &status);
 
 // Fresh attributes of `id` from the backing filesystem (STATX_BASIC_STATS
 // and STATX_BTIME). Does not update the cache. Its errors are OpenNode's, or
