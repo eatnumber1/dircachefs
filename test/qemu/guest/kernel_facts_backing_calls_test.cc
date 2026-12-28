@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The kernel facts that the overloads of backing_syscalls.h with no Backing*
-// twin (dcfs/backing_syscalls_test.cc, backing_fd.h), their tests and the
-// switch to a request's caller (dcfs/as_caller.cc) rest on, pinned: each test
-// fails when its fact stops being true, so that a kernel update which changes
-// one is noticed here. Kernel citations are path:symbol in Linux v7.3-rc7. Run
-// in the guest as a qemu_cc_test on ext4; no dcfs is mounted.
+// twin (bedrock's test/bedrock/backing_syscalls_test.cc, backing_fd.h), their
+// tests and the switch to a request's caller (dcfs/as_caller.cc) rest on,
+// pinned: each test fails when its fact stops being true, so that a kernel
+// update which changes one is noticed here. Kernel citations are path:symbol
+// in Linux v7.3-rc7. Run in the guest as a qemu_cc_test on ext4; no dcfs is
+// mounted.
 #include <fcntl.h>
 #include <linux/fs.h>  // IWYU pragma: keep (before stdio.h, whose macro counts)
 #include <linux/fuse.h>

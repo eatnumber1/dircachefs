@@ -5,8 +5,8 @@
 // without dcfs (no test target that holds it reaches a label of
 // tools/kernel_fact_dcfs.txt, by any edge of //tools:test_graph), and that
 // runs on every kernel of test/env/kernel.bzl, before a landing or every
-// night. The form half, which asks that a comment have a form, is
-// //tools/repo_shape (kernel_fact_pins).
+// night; bedrock's CI does that for a case of its own. The form half, which
+// asks that a comment have a form, is //tools/repo_shape (kernel_fact_pins).
 #ifndef DCFS_TOOLS_KERNEL_PINS_H_
 #define DCFS_TOOLS_KERNEL_PINS_H_
 
@@ -60,6 +60,9 @@ struct KernelPinWorld {
   // The cases that fusewire's tests hold, each on every kernel, by its own CI
   // (//kernel:fact_cases.txt there): a pin may name one.
   absl::btree_set<std::string> fusewire;
+  // The sources of bedrock's guest tests. Its CI runs each on every kernel
+  // before a landing (//test/bedrock:other_kernels there), and none has dcfs.
+  absl::btree_set<std::string> bedrock_tests;
 };
 
 // fusewire's list: the series of the kernels its cases run on, and the cases.
