@@ -919,11 +919,13 @@ cc_test(
     ],
 )
 
-# This runs the program as `bazel run` does, over the checkout.
+# This runs the program as `bazel run` does, over the checkout. Timeout: up to
+# 79 s under MSan on an idle machine with 4 CPUs (2026-12-28), and a runner has
+# other tests beside it.
 cc_test(
     name = "every_file_test",
     size = "small",
-    timeout = "short",
+    timeout = "moderate",
     srcs = ["every_file_test.cc"],
     data = [
         ":repo_shape",
