@@ -72,6 +72,13 @@
 // Nor where a source answers another errno of a stale handle than dcfs has
 // (AsTheSourceAnswers).
 
+// Nor, on NFS: more than one hidden name that waits in the directory; one of
+// an earlier run that waits until its file is looked up
+// (HiddenFiles::IsPrior); a cache that missed removals
+// (HiddenNameNotes::Before); and MayStoreUnseen itself, for which there is a
+// stub. That a file whose name dcfs took and could not give back yet is
+// suspect, and its directory, is assumed: a rename is to show it (F3214).
+
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>

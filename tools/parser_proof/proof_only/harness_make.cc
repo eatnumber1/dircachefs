@@ -66,7 +66,8 @@
 // symlink, another request recorded the target meanwhile (TARGET_CACHED), or
 // not. On NFS, no hidden name waits or is in the way in the runs of a directory
 // that cannot be read (QUIET): what is done about one leaves no more than a
-// state that such a run may begin with.
+// state that such a run may begin with, or a directory with no row, in which
+// nothing is made.
 
 // Not covered: a CREATE in a directory on the boundary, or a name in
 // mountpoints=; an object with xattrs; a MKNOD of a FIFO, a socket or a device;
@@ -87,6 +88,13 @@
 
 // Nor where a source answers another errno of a stale handle than dcfs has
 // (AsTheSourceAnswers).
+
+// Nor, on NFS: a symlink whose target another request recorded; more than one
+// hidden name that waits in the directory; one of an earlier run that waits
+// until its file is looked up (HiddenFiles::IsPrior); a cache that missed
+// removals (HiddenNameNotes::Before); and MayStoreUnseen itself, for which
+// there is a stub. That a file whose name dcfs took and could not give back yet
+// is suspect, and its directory, is assumed: a rename is to show it (F3214).
 
 #include <fcntl.h>
 #include <sys/stat.h>

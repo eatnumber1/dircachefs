@@ -42,18 +42,61 @@ void CheckIsBefore() {
         "prepared-late");
 }
 
-// What the cache says of the attributes is unknown from here on, durably, as
-// dcfs changes them by itself.
+// The client may have made a name of its own of the object, or in it.
+void Suspect(size_t at) {
+  Object &object = g_names.objects[at];
+  object.suspect = object.unseen = true;
+  // (What was known of a late one is not any more.)
+  object.known_though_late = false;
+}
+
+// What the cache says of the attributes is unknown from here on, as dcfs
+// changes them by itself.
 void MadeUnknown(size_t at) {
   g_names.db.rows[at].known = false;
   g_names.db.dirty_rows[at] = {.dirty = true};
+}
+void Changed(size_t at, bool made_a_name) {
   g_names.objects[at].change_unsynced = true;
+  if (made_a_name) Suspect(at);
 }
 
-// The error that ends the request, of a step that opens the directory `id`.
-absl::Status MayForgetAndTell(InodeId id) {
-  MayForget(id);
-  return Told(AnyErrno());
+// A change that dcfs makes of a hidden name in `directory` by itself, of the
+// file `kDestination` if it is `of_the_object`, or one that fails before it
+// begins or after. It is a mutation as BeginMutation's stub has it. Whether it
+// was made.
+bool ChangedByDcfs(InodeId directory, bool of_the_object) {
+  size_t at = PlaceOf(directory);
+  bool of_a_row = of_the_object && g_names.db.rows[kDestination].present;
+  bool fails = Fails("hidden-name-stays");
+  Assume(fails || g_names.db.rows[at].present);
+  if (fails && Either("not-begun")) {
+    MayForget(directory);
+    return false;
+  }
+  // Of what is durably dirty already the mark needs no sync.
+  bool on_disk = g_names.on_disk.dirty_rows[at].dirty &&
+                 (!of_a_row || g_names.on_disk.dirty_rows[kDestination].dirty);
+  MadeUnknown(at);
+  if (of_a_row) MadeUnknown(kDestination);
+  Committed(!on_disk);
+  bool made_a_name = Either("client-made-a-name");
+  Changed(at, made_a_name);
+  if (of_a_row) Changed(kDestination, made_a_name);
+  if (!fails || Either("time-kept-in-vain")) {
+    g_nfs_names.directories[at].time_kept = true;
+  }
+  if (fails) MayForget(directory);
+  CheckTheNamesAreTrue();
+  return !fails;
+}
+
+// The rename that gives a name back moves the times of the directory and the
+// file's time of change.
+void MovesTimes(size_t at) {
+  const Row &row = g_names.db.rows[at];
+  Check(!row.present || !row.known, "old-times-known");
+  g_names.objects[at].change_unsynced = true;
 }
 
 }  // namespace
@@ -77,8 +120,16 @@ bool IsNeverRecorded(const Context &, InodeId id) {
 
 absl::Status SettleNamesIn(Context &, InodeId dir) {
   CheckIsBefore();
-  if (Fails("settle")) return MayForgetAndTell(dir);
-  DirectoryOf(dir).settled = true;
+  NfsDirectory &directory = DirectoryOf(dir);
+  if (directory.taken) {
+    MovesTimes(PlaceOf(dir));
+    if (directory.taken_from_the_object) MovesTimes(kDestination);
+  }
+  if (Fails("settle")) {
+    MayForget(dir);
+    return Told(AnyErrno());
+  }
+  directory.settled = true;
   return absl::OkStatus();
 }
 
@@ -101,7 +152,18 @@ absl::Status NoteNamedInLateDirectory(Context &, InodeId dir, InodeId id) {
   }
   CheckIsBefore();
   if (Fails("note-late")) return Told(AnyDatabaseError());
-  g_nfs_names.late_noted[PlaceOf(id)] = true;
+  size_t at = PlaceOf(id);
+  g_nfs_names.late_noted[at] = true;
+  if (g_nfs_names.late[PlaceOf(dir)] && Either("may-get-a-name")) {
+    // Its row may be known, and is until phase 1.
+    Object &object = g_names.objects[at];
+    bool is_known = g_names.db.rows[at].present && g_names.db.rows[at].known;
+    object.known_though_late =
+        Any(object.known_though_late, !object.suspect && is_known);
+    object.unseen = Any(object.unseen, !object.known_though_late);
+    object.suspect = g_nfs_names.late[at] = true;
+    object.owned = false;
+  }
   return absl::OkStatus();
 }
 
@@ -110,9 +172,12 @@ absl::Status NoteNamedInLateDirectory(Context &, InodeId dir, InodeId id) {
 std::vector<HiddenFiles::HiddenName> HiddenFiles::WaitingIn(
     int64_t directory) const {
   std::vector<HiddenName> names;
-  if (DirectoryOf(directory).waits) {
-    names.push_back(
-        {.ino = kWaitingIno, .name = {.directory = directory, .name = "h"}});
+  const NfsDirectory &waits_in = DirectoryOf(directory);
+  if (waits_in.waits) {
+    names.push_back({.ino = waits_in.waits_for_the_object
+                                ? uint64_t{kIds[kDestination]}
+                                : kWaitingIno,
+                     .name = {.directory = directory, .name = "h"}});
   }
   return names;
 }
@@ -165,12 +230,13 @@ void RemoveHiddenName(void *absl_nonnull fs, HiddenFiles &, const HiddenFiles::H
 void RemoveHiddenName(void *absl_nonnull, HiddenFiles &,
                       const HiddenFiles::HiddenName &hidden) {
   CheckIsBefore();
-  Check(hidden.ino == kWaitingIno, "needed-file-lost");
   NfsDirectory &directory = DirectoryOf(hidden.name.directory);
+  bool of_the_object = directory.waits_for_the_object;
+  Check(hidden.ino ==
+            (of_the_object ? uint64_t{kIds[kDestination]} : kWaitingIno),
+        "needed-file-lost");
   directory.waiting_tried = true;
-  directory.time_kept = true;
-  MadeUnknown(PlaceOf(hidden.name.directory));
-  Committed(true);
+  static_cast<void>(ChangedByDcfs(hidden.name.directory, of_the_object));
 }
 
 // (NameToChange is private too: this is what it holds.)
@@ -186,14 +252,11 @@ GiveWay(void *absl_nonnull fs, HiddenFiles &, const NameInTheWay &name) __asm__(
 absl::Status GiveWay(void *absl_nonnull, HiddenFiles &,
                      const NameInTheWay &name) {
   CheckIsBefore();
-  NfsDirectory &directory = DirectoryOf(name.directory);
-  if (!g_nfs_names.quiet && Either("a-hidden-name-in-the-way")) {
-    MadeUnknown(PlaceOf(name.directory));
-    if (Either("of-the-object")) MadeUnknown(kDestination);
-    directory.time_kept = true;
-    Committed(true);
+  static_cast<void>(DirectoryOf(name.directory));
+  if (!g_nfs_names.quiet && Either("a-hidden-name-in-the-way") &&
+      !ChangedByDcfs(name.directory, Either("of-the-object"))) {
+    return Told(AnyErrno());
   }
-  if (Fails("give-way")) return MayForgetAndTell(name.directory);
   g_nfs_names.way_given[name.name == "a" ? 0 : 1] = true;
   return absl::OkStatus();
 }
