@@ -234,8 +234,6 @@ the guide. A rule a check enforces is in
 
 ## A step, start to finish
 
-- [Test
-  weakening](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/test-weakening.md)
 - [One
   review](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/one-review.md)
 
@@ -371,8 +369,3 @@ the guide. A rule a check enforces is in
 ## 6. TLA+
 
 - [TLA+ conventions](/docs/rules/style/tla-conventions.md)
-
-## 8. No test-only things in production code
-
-- [No test-only things in production
-  code](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/no-test-only-things.md)

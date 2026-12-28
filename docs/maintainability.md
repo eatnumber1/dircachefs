@@ -381,8 +381,8 @@ is not a trend of one quantity: checks were also added and fixed in between.
 - A mechanical reformat commit uses the `style:` subject prefix and is listed
   in `.git-blame-ignore-revs`, so `git blame` is not buried by it (step 7.6a
   reformatted 87 files).
-- The same command and test hold the BUILD and .bzl files to the pinned
-  buildifier's format.
+- The same command and test hold the BUILD and .bzl files to the format
+  of the buildifier that bedrock pins.
 - **Not enforced:** formatting of shell (shfmt, shellcheck), Python (the
   80-column rule and the rest of Google's Python guide) and Markdown.
   Pinning shfmt and shellcheck was dropped from step 7.6b (2026-12-28).

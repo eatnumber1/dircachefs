@@ -11,7 +11,7 @@ bazel_dep(name = "abseil-cpp", version = "20260817.0", repo_name = "absl")
 bazel_dep(name = "bedrock", version = "0.1.0")
 git_override(
     module_name = "bedrock",
-    commit = "8a43d45fc534322a3dd98c5480870d062111295f",
+    commit = "1f402077c25a4a62fcb78869e41e7e3149675b41",
     remote = "https://github.com/eatnumber1/bedrock.git",
 )
 
@@ -884,17 +884,6 @@ http_file(
     executable = True,
     sha256 = "3513b8b23619f5fb7ccad546e955af6e318475582ce7b6f2b47b634bd3b8dcbd",
     urls = ["https://github.com/bazelbuild/buildtools/releases/download/v10.1.0/buildozer-linux-amd64"],
-)
-
-# buildifier, with which //tools:format formats the BUILD and .bzl files. The
-# static Linux release binary, pinned by sha256; see
-# third_party/buildifier/README.md for the update procedure.
-http_file(
-    name = "buildifier",
-    downloaded_file_path = "buildifier",
-    executable = True,
-    sha256 = "31b6a8aa1e5c746696788f428729701770ad91925873d8256cb885c60e12c77e",
-    urls = ["https://github.com/bazelbuild/buildtools/releases/download/v10.1.0/buildifier-linux-amd64"],
 )
 
 # Step 25.29: Google's style guides (C++, Python, Shell, Markdown), rendered to
