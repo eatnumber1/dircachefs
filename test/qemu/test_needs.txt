@@ -220,10 +220,9 @@
 //test/qemu:atime_test_ext4 | io_counters | guest/atime_test.cc:AClosedFilesComesFromTheCache compares the disk's read requests for a verdict
 //test/qemu:atime_test_xfs | io_counters | guest/atime_test.cc:AClosedFilesComesFromTheCache compares the disk's read requests for a verdict
 //test/qemu:atime_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:avoided_spinups_btrfs_test | drop_caches_evicts_btrfs_metadata | guest/avoided_spinups_test.cc expects a cold walk of the source to move the read counter (btrfs 3649833a58b6, Linux 6.16)
 //test/qemu:avoided_spinups_btrfs_test | io_counters | guest/spinup_disk.cc:136 reads a block device's stat file
 //test/qemu:avoided_spinups_btrfs_test | module_btrfs | the modules bundle has btrfs
-//test/qemu:avoided_spinups_btrfs_test_6_12 | io_counters | guest/spinup_disk.cc:136 reads a block device's stat file
-//test/qemu:avoided_spinups_btrfs_test_6_12 | module_btrfs | the modules bundle has btrfs
 //test/qemu:avoided_spinups_btrfs_test_latest | io_counters | guest/spinup_disk.cc:136 reads a block device's stat file
 //test/qemu:avoided_spinups_btrfs_test_latest | module_btrfs | the modules bundle has btrfs
 //test/qemu:avoided_spinups_ext4_test | io_counters | guest/spinup_disk.cc:136 reads a block device's stat file
