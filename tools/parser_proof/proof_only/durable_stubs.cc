@@ -189,7 +189,7 @@ absl::Status BackingSyncfs(const FileDescriptor &fd) {
 
 // fsync(2) of the root. Of an ext4 with a journal it is a commit of all there
 // is; of any other it says no more than that the filesystem has not stopped.
-// Pinned: AppendFactsTest.TheRootsFsyncKeepsTheAppendWithDioreadNolock
+// Pinned: AppendAcrossTheRootsFsyncTest.IsKept
 absl::Status BackingFsync(const FileDescriptor &fd) {
   dcfs::CheckRoot(fd);
   dcfs::World();

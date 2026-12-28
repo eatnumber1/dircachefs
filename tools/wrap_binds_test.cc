@@ -5,9 +5,11 @@
 #include "tools/wrap_binds.h"
 
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
+#include "bedrock/testonly/case_name.h"
 #include "gmock/gmock.h"
 #include "groundrules/refusal.h"
 #include "groundrules/refusal_testonly.h"
@@ -68,17 +70,35 @@ TEST(ReadNmSymbols, ImportsLoseTheirVersion) {
   EXPECT_FALSE(symbols.undefined.contains("read@GLIBC_2.2.5"));
 }
 
-TEST(CheckWrapBinary, BothDefinedIsClean) {
-  EXPECT_THAT(
-      CheckWrapBinary(Wrapping({"-Wl,--wrap=read"}), ReadNmSymbols(kNm)),
-      IsEmpty());
-}
+struct CleanBinary {
+  std::string_view name;
+  std::string option;
+  std::string_view symbols;
+};
 
-TEST(CheckWrapBinary, RealImportedByADynamicLinkIsClean) {
-  EXPECT_THAT(CheckWrapBinary(Wrapping({"-Wl,--wrap=write"}),
-                              ReadNmSymbols("__wrap_write T 1 1\nwrite U\n")),
+class CheckWrapBinaryCleanTest : public testing::TestWithParam<CleanBinary> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(CheckWrapBinaryCleanTest, HasNoProblem) {
+  EXPECT_THAT(CheckWrapBinary(Wrapping({GetParam().option}),
+                              ReadNmSymbols(GetParam().symbols)),
               IsEmpty());
 }
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, CheckWrapBinaryCleanTest,
+    testing::Values(CleanBinary{"BothDefinedIsClean", "-Wl,--wrap=read", kNm},
+                    CleanBinary{"RealImportedByADynamicLinkIsClean",
+                                "-Wl,--wrap=write",
+                                "__wrap_write T 1 1\nwrite U\n"},
+                    CleanBinary{"LibmsOwnScalbnWrappersAreNotAsked",
+                                "-Wl,--wrap=read",
+                                "read T 1 1\n__wrap_read T 2 1\n"
+                                "__wrap_scalbn T 3 1\n"
+                                "__wrap_scalbnf T 4 1\n"
+                                "__wrap_scalbnl T 5 1\n"}),
+    bedrock::CaseName());
 
 TEST(CheckWrapBinary, RealMissingNamesTheWrap) {
   std::vector<std::string> problems = Texts(CheckWrapBinary(
@@ -127,15 +147,6 @@ TEST(CheckWrapBinary, WrapperWithNoFlagIsAProblem) {
             "-Wl,--wrap=stat: that function runs unwrapped; fix: add "
             "-Wl,--wrap=stat to the binary's linkopts, or delete the "
             "function; see tools/wrap_binds.h");
-}
-
-TEST(CheckWrapBinary, LibmsOwnScalbnWrappersAreNotAsked) {
-  EXPECT_THAT(CheckWrapBinary(Wrapping({"-Wl,--wrap=read"}),
-                              ReadNmSymbols("read T 1 1\n__wrap_read T 2 1\n"
-                                            "__wrap_scalbn T 3 1\n"
-                                            "__wrap_scalbnf T 4 1\n"
-                                            "__wrap_scalbnl T 5 1\n")),
-              IsEmpty());
 }
 
 TEST(CheckWrapBinary, ALookalikeOfLibmsWrapperIsStillAsked) {

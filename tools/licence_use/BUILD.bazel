@@ -73,6 +73,7 @@ cc_test(
         "@absl//absl/strings",
         "@bedrock//bedrock:subprocess",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@bedrock//bedrock/testonly:case_name",
         "@bedrock//bedrock/testonly:files",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
@@ -118,6 +119,7 @@ cc_test(
     deps = [
         ":policy",
         "@absl//absl/strings",
+        "@bedrock//bedrock/testonly:case_name",
         "@bedrock//groundrules:refusal_testonly",
         "@googletest//:gtest",
         "@googletest//:gtest_main",

@@ -5,9 +5,11 @@
 // behind it. By NFSv4.2: dcfs refuses a source of an earlier version than 4.1
 // (nfs_client.cc).
 #include <string>
+#include <string_view>
 
 #include "absl/status/status_matchers.h"
 #include "absl/strings/str_cat.h"
+#include "bedrock/testonly/case_name.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/guest.h"
@@ -17,7 +19,15 @@
 namespace dcfs {
 namespace {
 
-class NfsListingTest : public ServedDiskTest {
+struct ServedDevice {
+  std::string_view name;
+  // Empty for the test's own disk.
+  std::string device;
+  std::string fstype;
+};
+
+class NfsListingTest : public ServedDiskTest,
+                       public testing::WithParamInterface<ServedDevice> {
  protected:
   static void ExpectNamesOnce() {
     std::string by_client = absl::StrCat(Server(), "/by_client");
@@ -36,25 +46,27 @@ class NfsListingTest : public ServedDiskTest {
   }
 };
 
-TEST_F(NfsListingTest, AnUnchangedNameOfExt4ComesOnce) {
-  ASSERT_NO_FATAL_FAILURE(ServeTestDisk());
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(NfsListingTest, AnUnchangedNameComesOnce) {
+  if (GetParam().device.empty()) {
+    ASSERT_NO_FATAL_FAILURE(ServeTestDisk());
+  } else {
+    ASSERT_NO_FATAL_FAILURE(ServeDevice(GetParam().device, GetParam().fstype));
+  }
   ExpectNamesOnce();
 }
 
-TEST_F(NfsListingTest, AnUnchangedNameOfExt4WithoutAnIndexComesOnce) {
-  ASSERT_NO_FATAL_FAILURE(ServeDevice("/dev/dcfs-scsi/sdd", "ext4"));
-  ExpectNamesOnce();
-}
-
-TEST_F(NfsListingTest, AnUnchangedNameOfBtrfsComesOnce) {
-  ASSERT_NO_FATAL_FAILURE(ServeDevice("/dev/dcfs-scsi/sdb", "btrfs"));
-  ExpectNamesOnce();
-}
-
-TEST_F(NfsListingTest, AnUnchangedNameOfXfsComesOnce) {
-  ASSERT_NO_FATAL_FAILURE(ServeDevice("/dev/dcfs-scsi/sdc", "xfs"));
-  ExpectNamesOnce();
-}
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, NfsListingTest,
+    testing::Values(ServedDevice{"AnUnchangedNameOfExt4ComesOnce", "", "ext4"},
+                    ServedDevice{"AnUnchangedNameOfExt4WithoutAnIndexComesOnce",
+                                 "/dev/dcfs-scsi/sdd", "ext4"},
+                    ServedDevice{"AnUnchangedNameOfBtrfsComesOnce",
+                                 "/dev/dcfs-scsi/sdb", "btrfs"},
+                    ServedDevice{"AnUnchangedNameOfXfsComesOnce",
+                                 "/dev/dcfs-scsi/sdc", "xfs"}),
+    bedrock::CaseName());
 
 }  // namespace
 }  // namespace dcfs

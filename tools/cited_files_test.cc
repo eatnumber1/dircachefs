@@ -8,6 +8,7 @@
 #include "absl/container/btree_set.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_split.h"
+#include "bedrock/testonly/case_name.h"
 #include "bedrock/testonly/files.h"
 #include "gmock/gmock.h"
 #include "groundrules/refusal.h"
@@ -122,17 +123,30 @@ TEST_F(CitedFilesProblemsTest, AFileThatWouldBeTheLastOfTheTreeIsRefused) {
               ElementsAre(HasSubstr("names tools/gone.cc,")));
 }
 
-TEST_F(CitedFilesProblemsTest, ThePartOfAPathThatIsThereIsGood) {
-  EXPECT_THAT(Problems("dcfs/backing.{h,cc} formal/known_bugs/lost_name "
-                       "formal/known_bugs/ formal/known_bugs/lost_*",
-                       ""),
-              IsEmpty());
+struct GoodPage {
+  std::string_view name;
+  std::string_view page;
+  std::string_view allowed;
+};
+
+class CitedFilesGoodPageTest : public CitedFilesProblemsTest,
+                               public testing::WithParamInterface<GoodPage> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(CitedFilesGoodPageTest, HasNoProblem) {
+  EXPECT_THAT(Problems(GetParam().page, GetParam().allowed), IsEmpty());
 }
 
-TEST_F(CitedFilesProblemsTest, AnAllowedMentionIsGood) {
-  EXPECT_THAT(Problems("dcfs/gone.cc", "# why\n\ndcfs/gone.cc | an example\n"),
-              IsEmpty());
-}
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, CitedFilesGoodPageTest,
+    testing::Values(GoodPage{"ThePartOfAPathThatIsThereIsGood",
+                             "dcfs/backing.{h,cc} formal/known_bugs/lost_name "
+                             "formal/known_bugs/ formal/known_bugs/lost_*",
+                             ""},
+                    GoodPage{"AnAllowedMentionIsGood", "dcfs/gone.cc",
+                             "# why\n\ndcfs/gone.cc | an example\n"}),
+    bedrock::CaseName());
 
 TEST_F(CitedFilesProblemsTest, AnIdleLineOfTheListIsRefused) {
   EXPECT_THAT(Problems("dcfs/backing.cc", "dcfs/backing.cc | an example\n"),

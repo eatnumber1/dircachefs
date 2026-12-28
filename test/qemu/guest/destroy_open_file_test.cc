@@ -53,6 +53,7 @@
 #include "bedrock/syscalls.h"
 #include "bedrock/syscalls_process.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/case_name.h"
 #include "bedrock/testonly/files.h"
 #include "bedrock/testonly/process.h"
 #include "dcfs/dcfs_ioctl.h"
@@ -355,13 +356,21 @@ void ExpectTheDeadWriterKept(Stop stop) {
   EXPECT_THAT(third->Unmount(), IsOk());
 }
 
-TEST(DeadWriterTest, IsKeptAfterADestroy) {
-  ExpectTheDeadWriterKept(Stop::kDestroy);
+class DeadWriterStopTest
+    : public testing::TestWithParam<bedrock::NamedInput<Stop>> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(DeadWriterStopTest, TheWriterIsKept) {
+  ExpectTheDeadWriterKept(GetParam().input);
 }
 
-TEST(DeadWriterTest, IsKeptAfterACrash) {
-  ExpectTheDeadWriterKept(Stop::kCrash);
-}
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, DeadWriterStopTest,
+    testing::Values(
+        bedrock::NamedInput<Stop>{"IsKeptAfterADestroy", Stop::kDestroy},
+        bedrock::NamedInput<Stop>{"IsKeptAfterACrash", Stop::kCrash}),
+    bedrock::CaseName());
 
 // A crash with a reader of a file: the next start keeps it unknown while
 // the connection lives, so what it serves is the backing's after a read
@@ -681,26 +690,38 @@ void ExpectTheMapping(Stop stop, bool sync, std::string_view tag) {
   EXPECT_THAT(again->Unmount(), IsOk());
 }
 
-// A crash with no sync point after the close.
-TEST(DeadWriterTest, AMappingIsKeptAfterACrash) {
-  ExpectTheMapping(Stop::kCrash, /*sync=*/false, "map_crash");
+struct MappingAtAStop {
+  std::string_view name;
+  Stop stop;
+  bool sync;
+  std::string_view tag;
+};
+
+class DeadMappingTest : public testing::TestWithParam<MappingAtAStop> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(DeadMappingTest, IsKept) {
+  ExpectTheMapping(GetParam().stop, /*sync=*/GetParam().sync, GetParam().tag);
 }
 
-// A sync point between the close and the crash
-// (known_bugs/mapping_only_unmarked).
-TEST(DeadWriterTest, AMappingSyncedBeforeACrashIsKept) {
-  ExpectTheMapping(Stop::kCrash, /*sync=*/true, "map_sync_crash");
-}
-
-// The SIGTERM stop, which makes no sync point.
-TEST(DeadWriterTest, AMappingIsKeptAfterADestroy) {
-  ExpectTheMapping(Stop::kDestroy, /*sync=*/false, "map_destroy");
-}
-
-// And a sync point before that stop.
-TEST(DeadWriterTest, AMappingSyncedBeforeADestroyIsKept) {
-  ExpectTheMapping(Stop::kDestroy, /*sync=*/true, "map_sync_destroy");
-}
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, DeadMappingTest,
+    testing::Values(
+        // A crash with no sync point after the close.
+        MappingAtAStop{"AMappingIsKeptAfterACrash", Stop::kCrash, false,
+                       "map_crash"},
+        // A sync point between the close and the crash
+        // (known_bugs/mapping_only_unmarked).
+        MappingAtAStop{"AMappingSyncedBeforeACrashIsKept", Stop::kCrash, true,
+                       "map_sync_crash"},
+        // The SIGTERM stop, which makes no sync point.
+        MappingAtAStop{"AMappingIsKeptAfterADestroy", Stop::kDestroy, false,
+                       "map_destroy"},
+        // And a sync point before that stop.
+        MappingAtAStop{"AMappingSyncedBeforeADestroyIsKept", Stop::kDestroy,
+                       true, "map_sync_destroy"}),
+    bedrock::CaseName());
 
 // chosen: room for "user.a", "security.capability" and their values
 constexpr size_t kXattrBuffer = 64;

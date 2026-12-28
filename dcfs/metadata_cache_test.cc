@@ -38,6 +38,7 @@
 #include "bedrock/ret_check.h"
 #include "bedrock/status.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/case_name.h"
 #include "dcfs/backing_filesystem.h"
 #include "dcfs/context.h"
 #include "dcfs/file_handle.h"
@@ -118,27 +119,39 @@ TEST(KnownBtimeTest, ReportedInt64EndsAreHeldExactly) {
   EXPECT_THAT(KnownBtime(stx), Optional(Eq(TimeAt(INT64_MIN, 0))));
 }
 
-// The kernel copies the filesystem's tv_nsec into statx unchecked: ext4 can
-// decode one of a second or more from a corrupt inode (fs/ext4/ext4.h:909,
-// Linux v7.3-rc7, ext4_decode_extra_time) and cp_statx passes it on
-// (fs/stat.c:722); a reply that does is
-// no birth time, and unknown agrees with anything (BtimesAgree) as an
-// unreported one does, instead of a saturated time that could.
-TEST(KnownBtimeTest, ReportedNanosecondsOfASecondOrMoreAreUnknown) {
+struct ReportedBtime {
+  std::string_view name;
+  uint32_t mask;
+  uint32_t nanoseconds;
+};
+
+class UnknownBtimeTest : public testing::TestWithParam<ReportedBtime> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(UnknownBtimeTest, IsNoBirthTime) {
   struct statx stx{};
-  stx.stx_mask = STATX_BTIME;
-  stx.stx_btime = {
-      .tv_sec = kBtimeSeconds, .tv_nsec = kNanosPerSecond, .__reserved = 0};
+  stx.stx_mask = GetParam().mask;
+  stx.stx_btime = {.tv_sec = kBtimeSeconds,
+                   .tv_nsec = GetParam().nanoseconds,
+                   .__reserved = 0};
   EXPECT_THAT(KnownBtime(stx), Eq(std::nullopt));
 }
 
-TEST(KnownBtimeTest, UnreportedPoisonedBirthTimeIsUnknown) {
-  struct statx stx{};
-  stx.stx_mask = STATX_BASIC_STATS;
-  stx.stx_btime = {
-      .tv_sec = kBtimeSeconds, .tv_nsec = kBtimeNanoseconds, .__reserved = 0};
-  EXPECT_THAT(KnownBtime(stx), Eq(std::nullopt));
-}
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, UnknownBtimeTest,
+    testing::Values(
+        // The kernel copies the filesystem's tv_nsec into statx unchecked: ext4
+        // can decode one of a second or more from a corrupt inode
+        // (fs/ext4/ext4.h:909, Linux v7.3-rc7, ext4_decode_extra_time) and
+        // cp_statx passes it on (fs/stat.c:722); a reply that does is no birth
+        // time, and unknown agrees with anything (BtimesAgree) as an unreported
+        // one does, instead of a saturated time that could.
+        ReportedBtime{"ReportedNanosecondsOfASecondOrMoreAreUnknown",
+                      STATX_BTIME, kNanosPerSecond},
+        ReportedBtime{"UnreportedPoisonedBirthTimeIsUnknown", STATX_BASIC_STATS,
+                      kBtimeNanoseconds}),
+    bedrock::CaseName());
 
 TEST(KnownBtimeTest, UnreportedZeroBirthTimeIsUnknown) {
   struct statx stx{};

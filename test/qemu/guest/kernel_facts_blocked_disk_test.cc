@@ -48,6 +48,7 @@
 #include "bedrock/syscalls.h"
 #include "bedrock/syscalls_process.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/case_name.h"
 #include "bedrock/testonly/dm_device.h"
 #include "bedrock/testonly/files.h"
 #include "bedrock/testonly/process.h"
@@ -650,33 +651,40 @@ class BlockedCallTest : public BlockedDiskTest {
   };
 };
 
+struct HeldDisk {
+  std::string_view name;
+  std::string_view disk;
+  std::string_view fstype;
+};
+
+class BlockedCallFilesystemTest : public BlockedCallTest,
+                                  public testing::WithParamInterface<HeldDisk> {
+};
+
 // A signal with a handler that arrives in a call's first wait for the disk
 // stays pending until the call is on its way back, whatever the call waits for
 // meanwhile (its journal, a lock, more reads): a wait that a handled signal
 // can end would end at once and the call fail with EINTR. So one signal here
 // says what a timer that fires again and again does: more of the same signal
 // change nothing while one is pending. Each call works, then the handler runs.
-TEST_F(BlockedCallTest, NoCallIsInterruptedByAHandledSignalOnExt4) {
-  ExpectNoneInterrupted("sda", "ext4");
-}
-TEST_F(BlockedCallTest, NoCallIsInterruptedByAHandledSignalOnXfs) {
-  ExpectNoneInterrupted("sdb", "xfs");
-}
-TEST_F(BlockedCallTest, NoCallIsInterruptedByAHandledSignalOnBtrfs) {
-  ExpectNoneInterrupted("sdc", "btrfs");
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(BlockedCallFilesystemTest, NoCallIsInterruptedByAHandledSignal) {
+  ExpectNoneInterrupted(GetParam().disk, GetParam().fstype);
 }
 
 // getdents64 says a file's name, inode number and type from the directory
 // alone, so a file whose inode cannot be read is listed like any other.
-TEST_F(BlockedCallTest, AListingWaitsForNoInodeOnExt4) {
-  ExpectAListingWaitsForNoInode("sda", "ext4");
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(BlockedCallFilesystemTest, AListingWaitsForNoInode) {
+  ExpectAListingWaitsForNoInode(GetParam().disk, GetParam().fstype);
 }
-TEST_F(BlockedCallTest, AListingWaitsForNoInodeOnXfs) {
-  ExpectAListingWaitsForNoInode("sdb", "xfs");
-}
-TEST_F(BlockedCallTest, AListingWaitsForNoInodeOnBtrfs) {
-  ExpectAListingWaitsForNoInode("sdc", "btrfs");
-}
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(Cases, BlockedCallFilesystemTest,
+                         testing::Values(HeldDisk{"Ext4", "sda", "ext4"},
+                                         HeldDisk{"Xfs", "sdb", "xfs"},
+                                         HeldDisk{"Btrfs", "sdc", "btrfs"}),
+                         bedrock::CaseName());
 
 }  // namespace
 }  // namespace dcfs

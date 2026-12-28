@@ -21,6 +21,7 @@
 #include "absl/strings/str_cat.h"
 #include "bedrock/syscalls.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/case_name.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "tools/script_test.h"
@@ -199,24 +200,54 @@ TEST_F(CiKernelKeyTest, TheOrderBazelListsActionsAndFilesInDoesNotMatter) {
   EXPECT_EQ(KeyNow(), key);
 }
 
-TEST_F(CiKernelKeyTest, AnActionKeyChangesTheKey) {
+class CiKernelKeyActionsTest : public CiKernelKeyTest,
+                               public testing::WithParamInterface<
+                                   bedrock::NamedInput<std::string_view>> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(CiKernelKeyActionsTest, ChangeTheKey) {
   std::string key = KeyNow();
-  host_.aquery = R"({"actions":[{"actionKey":"bbb"},{"actionKey":"aac"}]})";
+  host_.aquery = GetParam().input;
   EXPECT_THAT(KeyNow(), Ne(key));
 }
 
-TEST_F(CiKernelKeyTest, AnAddedActionChangesTheKey) {
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, CiKernelKeyActionsTest,
+    testing::Values(
+        bedrock::NamedInput<std::string_view>{
+            "AnActionKeyChangesTheKey",
+            R"({"actions":[{"actionKey":"bbb"},{"actionKey":"aac"}]})"},
+        bedrock::NamedInput<std::string_view>{
+            "AnAddedActionChangesTheKey",
+            R"({"actions":[{"actionKey":"bbb"},{"actionKey":"aaa"},{"actionKey":"c"}]})"}),
+    bedrock::CaseName());
+
+struct ChangedFile {
+  std::string_view name;
+  std::string path;
+  std::string_view contents;
+};
+
+class CiKernelKeySourceFileTest
+    : public CiKernelKeyTest,
+      public testing::WithParamInterface<ChangedFile> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(CiKernelKeySourceFileTest, ChangesTheKey) {
   std::string key = KeyNow();
-  host_.aquery =
-      R"({"actions":[{"actionKey":"bbb"},{"actionKey":"aaa"},{"actionKey":"c"}]})";
+  Write(GetParam().path, GetParam().contents);
   EXPECT_THAT(KeyNow(), Ne(key));
 }
 
-TEST_F(CiKernelKeyTest, ASourceFilesContentsChangeTheKey) {
-  std::string key = KeyNow();
-  Write("a/b", "alphA");
-  EXPECT_THAT(KeyNow(), Ne(key));
-}
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, CiKernelKeySourceFileTest,
+    testing::Values(ChangedFile{"ASourceFilesContentsChangeTheKey", "a/b",
+                                "alphA"},
+                    ChangedFile{"EachFileGitListsChangesTheKey",
+                                "third_party/llvm/x", "changed"}),
+    bedrock::CaseName());
 
 TEST_F(CiKernelKeyTest, AnotherListedSourceFileChangesTheKey) {
   std::string key = KeyNow();
@@ -328,12 +359,6 @@ TEST_F(CiKernelKeyTest, NoExternalRepositoryIsRefused) {
                               HasSubstr("no external repository")));
 }
 
-TEST_F(CiKernelKeyTest, EachFileGitListsChangesTheKey) {
-  std::string key = KeyNow();
-  Write("third_party/llvm/x", "changed");
-  EXPECT_THAT(KeyNow(), Ne(key));
-}
-
 // A Debian lock reaches the key only through the definitions of the
 // repositories the kernels use: a lock of packages they do not use leaves it.
 TEST_F(CiKernelKeyTest, ADebianLockIsNotHashedWhole) {
@@ -397,17 +422,26 @@ TEST_F(CiKernelKeyTest, AFailedGitIsRefused) {
   EXPECT_THAT(Key(), StatusIs(absl::StatusCode::kInternal));
 }
 
-TEST_F(CiKernelKeyTest, AnEmptySourceListIsRefused) {
-  host_.query = "";
+class CiKernelKeyNoSourceTest : public CiKernelKeyTest,
+                                public testing::WithParamInterface<
+                                    bedrock::NamedInput<std::string_view>> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(CiKernelKeyNoSourceTest, IsRefused) {
+  host_.query = GetParam().input;
   EXPECT_THAT(Key(), StatusIs(absl::StatusCode::kInternal,
                               HasSubstr("no source file")));
 }
 
-TEST_F(CiKernelKeyTest, ASourceListOfExternalRepositoriesAloneIsRefused) {
-  host_.query = "@@external//:z\n";
-  EXPECT_THAT(Key(), StatusIs(absl::StatusCode::kInternal,
-                              HasSubstr("no source file")));
-}
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, CiKernelKeyNoSourceTest,
+    testing::Values(
+        bedrock::NamedInput<std::string_view>{"AnEmptySourceListIsRefused", ""},
+        bedrock::NamedInput<std::string_view>{
+            "ASourceListOfExternalRepositoriesAloneIsRefused",
+            "@@external//:z\n"}),
+    bedrock::CaseName());
 
 // Kernels of another module, whose definition pins the module's files.
 TEST_F(CiKernelKeyTest, KernelsOfAnotherModuleNeedNoSourceFileHere) {
@@ -489,17 +523,28 @@ class Sha256sumProgramTest : public CiKernelKeyTest {
   }
 };
 
-TEST_F(Sha256sumProgramTest, AProgramThatExitsNonZeroIsRefused) {
+class Sha256sumFailedProgramTest : public Sha256sumProgramTest,
+                                   public testing::WithParamInterface<
+                                       bedrock::NamedInput<std::string_view>> {
+};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(Sha256sumFailedProgramTest, IsRefused) {
   EXPECT_THAT(
-      RunSha256sum(Script("cat >/dev/null; exit 3"), "abc"),
+      RunSha256sum(Script(GetParam().input), "abc"),
       StatusIs(absl::StatusCode::kInternal, HasSubstr("sha256sum failed")));
 }
 
-TEST_F(Sha256sumProgramTest, AProgramThatPrintsTooLittleIsRefused) {
-  EXPECT_THAT(
-      RunSha256sum(Script("cat >/dev/null; printf ab"), "abc"),
-      StatusIs(absl::StatusCode::kInternal, HasSubstr("sha256sum failed")));
-}
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(Cases, Sha256sumFailedProgramTest,
+                         testing::Values(
+                             bedrock::NamedInput<std::string_view>{
+                                 "AProgramThatExitsNonZeroIsRefused",
+                                 "cat >/dev/null; exit 3"},
+                             bedrock::NamedInput<std::string_view>{
+                                 "AProgramThatPrintsTooLittleIsRefused",
+                                 "cat >/dev/null; printf ab"}),
+                         bedrock::CaseName());
 
 // The command's request, from its arguments and its environment.
 using Environment = absl::flat_hash_map<std::string, std::string>;

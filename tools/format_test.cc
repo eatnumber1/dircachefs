@@ -22,6 +22,7 @@
 #include "absl/strings/str_split.h"
 #include "bedrock/status.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/case_name.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "tools/script_test.h"
@@ -70,13 +71,21 @@ void ExpectFormatted(std::string_view variable) {
          "docs/rules/style/formatting-enforced.md";
 }
 
-TEST(FormatTest, EveryCAndCxxFileOfTheTreeIsFormatted) {
-  ExpectFormatted("CPP_FILES");
+class FormattedFilesTest
+    : public testing::TestWithParam<bedrock::NamedInput<std::string_view>> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(FormattedFilesTest, EveryFileIsFormatted) {
+  ExpectFormatted(GetParam().input);
 }
 
-TEST(FormatTest, EveryBazelFileOfTheTreeIsFormatted) {
-  ExpectFormatted("BAZEL_FILES");
-}
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, FormattedFilesTest,
+    testing::Values(
+        bedrock::NamedInput<std::string_view>{"CAndCxx", "CPP_FILES"},
+        bedrock::NamedInput<std::string_view>{"Bazel", "BAZEL_FILES"}),
+    bedrock::CaseName());
 
 TEST(FormatTest, TheKnownBadFixtureIsNotFormatted) {
   ProcessRunner runner("");

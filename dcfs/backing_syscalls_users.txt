@@ -97,6 +97,8 @@ fusewire+//fusewire/testonly:raw_fuse
 //test/qemu:guest_rootfs_test
 //third_party/debian:mkrootfs_lib
 //third_party/debian:rootfs_tree
+# bedrock's builder of the guests' kernels: it unpacks and edits the sources in a scratch directory
+bedrock+//third_party/linux:kernel_tree
 
 # the C++ guest tests (step 25.34): the helpers read and write files through the mount, and the ports do the removed-object syscalls; since step 26.46 every guest test is in the universe (//test/qemu:every_test)
 //test/qemu:attached_strace

@@ -962,7 +962,7 @@ BACKING_FAULT_DEPS = [
 # where each wrapper must fire (a sharded run cannot check that, and
 # the sweeps fire the SQLite ones). Both filters are made from this one list,
 # so no test is in neither.
-BACKING_FAULT_SWEEPS = ["StartFaultSweepTest.*"]
+BACKING_FAULT_SWEEPS = ["Part/StartFaultSweepTest.*"]
 
 wrapped_qemu_cc_test(
     name = "backing_fault_test",
@@ -983,7 +983,10 @@ wrapped_qemu_cc_test(
     name = "backing_fault_sweep_test",
     size = "small",
     srcs = ["backing_fault_test.cc"],
-    args = ["--gtest_filter=" + ":".join(BACKING_FAULT_SWEEPS)],
+    args = [
+        "--gtest_filter=" + ":".join(BACKING_FAULT_SWEEPS),
+        "--gtest_fail_if_no_test_selected",
+    ],
     disks = [("vdb", "ext4", "32M")],  # xattrs need a real filesystem
     linkopts = BACKING_FAULT_LINKOPTS,
     shard_count = 5,  # kSweepParts
@@ -2083,6 +2086,7 @@ wrapped_qemu_cc_test(
         "@bedrock//bedrock:status",
         "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@bedrock//bedrock/testonly:case_name",
         "@bedrock//bedrock/testonly:files",
         "@bedrock//bedrock/testonly:wrapper_calls",
         "@googletest//:gtest",
@@ -4214,6 +4218,7 @@ qemu_cc_test(
         "@bedrock//bedrock:status",
         "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@bedrock//bedrock/testonly:case_name",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
         "@sqlite//:sqlite3",
@@ -4484,6 +4489,7 @@ qemu_cc_test(
         "@bedrock//bedrock:ret_check",
         "@bedrock//bedrock:status",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@bedrock//bedrock/testonly:case_name",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
         "@sqlite//:sqlite3",
@@ -4684,6 +4690,7 @@ wrapped_qemu_cc_test(
         "@bedrock//bedrock:status",
         "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@bedrock//bedrock/testonly:case_name",
         "@bedrock//bedrock/testonly:wrapper_calls",
         "@fusewire//fusewire:interrupts",
         "@googletest//:gtest",
@@ -4784,6 +4791,7 @@ wrapped_qemu_cc_test(
         "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock:syscalls_process",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@bedrock//bedrock/testonly:case_name",
         "@bedrock//bedrock/testonly:files",
         "@bedrock//bedrock/testonly:process",
         "@bedrock//bedrock/testonly:wrapper_calls",

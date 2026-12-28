@@ -85,6 +85,7 @@
 | [A POSIX macro comes from its C header](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/posix-macro-includes.md) | `//tools:style_checks_test` |
 | [Program output is absl::PrintF](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/program-output.md) | `style_matcher:program_output` |
 | [References in coroutines](/docs/rules/style/references-in-coroutines.md) | `style_matcher:coroutine_reference` |
+| [Share an expensive setup](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/share-expensive-setup.md) | `groundrules:neighbour_tests` |
 | [A span of a pointer and a count comes from SpanOf](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/span-of-factory.md) | `groundrules:unsafe_buffer_pragma` |
 | [Status is the only error channel](/docs/rules/style/status-only-error-channel.md) | `repo_shape:errno_outside_wrappers` |
 | [Build a status with StatusBuilder](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/statusbuilder.md) | `style_matcher:status_without_builder` |
@@ -93,5 +94,6 @@
 | [Suite-wide test state](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/suite-wide-test-state.md) | `style_matcher:static_new_state` |
 | [A warning is suppressed at the narrowest scope that works](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/suppress-narrowly.md) | `groundrules:warning_suppressions` |
 | [Helpers do not live in syscalls](/docs/rules/style/syscall-helpers-not-in-syscalls.md) | `style_matcher:syscalls_helper` |
+| [Test each behaviour one way](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/test-each-behaviour-one-way.md) | `groundrules:duplicate_tests`, `groundrules:variant_tests` |
 | [Third-party code is fetched by Bazel](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/third-party-by-bazel.md) | `groundrules:third_party_readmes` |
 | [dcfs names are not qualified inside dcfs](/docs/rules/style/unqualified-dcfs-names.md) | `style_matcher:dcfs_qualified_inside_dcfs` |

@@ -24,6 +24,7 @@
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
 #include "absl/types/span.h"
+#include "bedrock/testonly/case_name.h"
 #include "bedrock/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -422,16 +423,24 @@ TEST(DuplicateTestsTest, ASourceFileNamedForTheTestIsNotMasked) {
   EXPECT_THAT(DuplicateGroups(rules), IsEmpty());
 }
 
-TEST(DuplicateTestsTest, AListedGroupPasses) {
+class DuplicateTestsRowTest
+    : public testing::TestWithParam<bedrock::NamedInput<std::string_view>> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(DuplicateTestsRowTest, CoversTheGroup) {
   Rules rules = Graph({Named("a_test"), Named("b_test")});
-  EXPECT_THAT(Problems(rules, Rows({"//t:a_test //t:b_test"})), IsEmpty());
+  EXPECT_THAT(Problems(rules, Rows({GetParam().input})), IsEmpty());
 }
 
-TEST(DuplicateTestsTest, ARowStillCoversAGroupThatLostAMember) {
-  Rules rules = Graph({Named("a_test"), Named("b_test")});
-  EXPECT_THAT(Problems(rules, Rows({"//t:a_test //t:b_test //t:gone_test"})),
-              IsEmpty());
-}
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(Cases, DuplicateTestsRowTest,
+                         testing::Values(
+                             bedrock::NamedInput<std::string_view>{
+                                 "AListedGroupPasses", "//t:a_test //t:b_test"},
+                             bedrock::NamedInput<std::string_view>{
+                                 "ARowStillCoversAGroupThatLostAMember",
+                                 "//t:a_test //t:b_test //t:gone_test"}),
+                         bedrock::CaseName());
 
 TEST(DuplicateTestsTest, ARowNamingNoDuplicateGroupIsRefused) {
   TestSpec other;
