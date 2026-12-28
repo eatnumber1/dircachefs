@@ -1,0 +1,108 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// Fixture of //tools/helpers:catalogue_test.
+#ifndef DCFS_TOOLS_HELPERS_TESTDATA_DECLARATIONS_H_
+#define DCFS_TOOLS_HELPERS_TESTDATA_DECLARATIONS_H_
+
+#include "tools/helpers/testdata/first.h"
+
+// Doubles it. Not twice.
+#define FIXTURE_TWICE(value, ...) ((value) * 2)
+#define FIXTURE_SIZE 4
+#define FIXTURE_GONE 5
+#undef FIXTURE_GONE
+
+namespace outer {
+
+class Base {
+ public:
+  virtual ~Base() = default;
+  virtual int Area() const = 0;
+};
+
+class Declared;
+class Declared;
+
+// Adds two numbers, e.g. one
+// and one.  The second sentence.
+int Add(int left,  // the first
+        int right = FIXTURE_SIZE);
+
+inline int Add(int left, int right) { return left + right; }
+
+// A comment of nothing.
+
+int Undocumented();  // A comment of the line.
+int AfterTheComment();
+
+// Has an attribute.
+[[nodiscard]]
+int Checked();
+
+// NOLINTNEXTLINE(some-check): a reason
+/* The greater. */
+template <typename T>
+T Greater(const T &a, const T &b) {
+  return a < b ? b : a;
+}
+template <>
+inline int Greater(const int &a, const int & /*b*/) {
+  return a;
+}
+
+// A shape of things.
+//
+// With a paragraph more.
+class Shape final : public Base {
+ public:
+  Shape() = default;
+  explicit Shape(int size) : size_(size) {}
+  ~Shape() override = default;
+  Shape(const Shape &) = delete;
+  Shape &operator=(const Shape &) = delete;
+  void Deleted() = delete;
+
+  // How large it is.
+  int size() const { return size_; }
+  int Area() const override;
+  static Shape Square(int size);
+
+  enum class Kind { kRound, kFlat };
+
+ protected:
+  void Protected();
+
+ private:
+  void Private();
+  int size_ = 0;
+};
+
+template <typename T>
+struct Box {
+  T value;
+  T Take() &&;
+};
+template <>
+struct Box<int> {};
+
+using Number = int;
+template <typename T>
+using Boxed = Box<T>;
+template <typename T>
+concept Small = sizeof(T) <= FIXTURE_SIZE;
+
+inline constexpr int kConstant = 1;
+
+extern "C" {
+int CFunction(void);
+}
+
+namespace {
+[[maybe_unused]] int Anonymous() { return 1; }
+}  // namespace
+namespace shape_internal {
+int Internal();
+}  // namespace shape_internal
+
+}  // namespace outer
+
+#endif  // DCFS_TOOLS_HELPERS_TESTDATA_DECLARATIONS_H_

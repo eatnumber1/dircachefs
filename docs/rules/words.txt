@@ -9,5 +9,6 @@ term awaiter
 term blocking call
 term coroutine
 term coroutine library
+term helper catalogue
 term promise type
 state lifetime-bound
