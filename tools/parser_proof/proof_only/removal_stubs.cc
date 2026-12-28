@@ -55,7 +55,8 @@ bool IsAboutToChange() {
 }
 
 bool MayBeStoredTo() {
-  return g_removal.open || g_removal.written || g_removal.unseen_besides;
+  return Any(g_removal.open, g_removal.written, g_removal.unseen_besides,
+             g_removal.child_suspect);
 }
 
 }  // namespace
@@ -66,6 +67,7 @@ ObjectState ParentIn(const Database &db) {
           .change_unsynced = g_removal.parent_unsynced || backing.changed,
           .in_flight = g_removal.in_flight,
           .about_to_change = IsAboutToChange(),
+          .unseen = g_removal.parent_suspect,
           .row = db.parent_row,
           .known = db.parent.known,
           .current = db.parent.fresh || !backing.changed,
@@ -73,7 +75,8 @@ ObjectState ParentIn(const Database &db) {
 }
 ObjectState ChildIn(const Database &db) {
   const Backing &backing = g_removal.backing;
-  return {.is_dir = g_removal.is_dir,
+  return {.on_nfs = g_removal.on_nfs,
+          .is_dir = g_removal.is_dir,
           .links = backing.links,
           .change_unsynced = g_removal.child_unsynced || backing.changed,
           .store_unsynced = g_removal.child_store_unsynced,
@@ -132,8 +135,6 @@ void CheckTheDatabaseIsTrue() {
         "row-deleted-of-a-live-file");
 }
 
-namespace {
-
 // NotFound, with no text.
 absl::Status NoRow() { return {absl::StatusCode::kNotFound, ""}; }
 
@@ -144,8 +145,12 @@ bool Fails(const void *absl_nonnull name) {
   return fails;
 }
 
+namespace {
+
 // Whether the request is before its phase 1, where a step that fails ends it.
 bool MayStillEnd() { return !g_removal.in_flight && !g_removal.backing.asked; }
+
+}  // namespace
 
 // `failed`, which the caller must be told of if it ends the request.
 absl::Status Told(absl::Status failed) {
@@ -163,16 +168,16 @@ absl::Status FailedSyscall() {
   return failed;
 }
 
+void Committed(bool durable) {
+  if (durable || Either("reaches-the-disk")) g_removal.on_disk = g_removal.db;
+}
+
+namespace {
+
 // A statement fails alone, or ends the transaction that it is in.
 absl::Status FailedStatement() {
   if (Either("ends-the-transaction")) g_removal.ended = true;
   return AnyDatabaseError();
-}
-
-// The database after a commit: a power cut may leave that, and must leave no
-// older one if it was durable.
-void Committed(bool durable) {
-  if (durable || Either("reaches-the-disk")) g_removal.on_disk = g_removal.db;
 }
 
 // A row takes with it what hangs off it, but for the dirty row (schema.sql).
@@ -183,6 +188,8 @@ void DeleteChildRow(Database &db) {
   db.child_held_written = false;
   if (db.name == Kind::kFound) db.name = Kind::kUnknown;
 }
+
+}  // namespace
 
 // What a failure to open or to read `id` by its handle may do besides: its row
 // goes, and what the database knows by it.
@@ -201,6 +208,21 @@ void MayForget(InodeId id) {
   Committed(Either("forgotten-durably"));
   CheckTheDatabaseIsTrue();
 }
+
+void CheckMayRemove(uint32_t caller, InodeId parent) {
+  Check(caller == g_removal.caller, "unlink-caller");
+  Check(parent == g_removal.parent, "unlink-parent");
+  Check(g_removal.transactions == 0, "unlink-in-a-transaction");
+  Check(g_removal.in_flight, "unlink-before-phase-1");
+  Check(g_removal.db.name == Kind::kUnknown, "unlink-name-cached");
+  Check(!g_removal.db.parent.known && !g_removal.db.child.known,
+        "unlink-attributes-cached");
+  Check(!g_removal.backing.asked, "a-second-unlink");
+  Check(g_removal.error == 0, "goes-on-after-a-failure");
+  g_removal.failed_before = g_removal.failed;
+}
+
+namespace {
 
 // Before each read of the backing filesystem in phase 3.
 void CheckMayRead() {
@@ -233,7 +255,7 @@ void InsertChildRow() {
   db.child = {.known = Either("inserted-known"), .fresh = true};
   db.child_links = Any32("inserted-links");
   db.child_dirty = db.child_dirty || Either("inserted-dirty");
-  db.child_held = Either("inserted-held");
+  db.child_held = !g_removal.is_dir && Either("inserted-held");
   db.child_held_written = Either("inserted-written-hold");
   EachClause(ChildIn(db), AssumeClause);
 }
@@ -303,6 +325,8 @@ RawAttr AnyAttr(Context &, InodeId id) {
   CheckMayRun();
   Check(id == g_removal.parent || id == g_removal.child, "getattr-inode");
   bool of_child = id == g_removal.child;
+  // A row that cannot be read ends the request only before its lookup.
+  bool ends = MayStillEnd() && !g_removal.looked_up;
   RawAttr raw;
   // Any value, the padding too: a load of the time's second half takes some.
   CrucibleHavocMemory(&raw, sizeof(raw));
@@ -311,11 +335,12 @@ RawAttr AnyAttr(Context &, InodeId id) {
   std::construct_at(&raw.value.times, StatxTimeSet{});
   raw.value.valid =
       of_child ? g_removal.db.child.known : g_removal.db.parent.known;
+  raw.value.backing_ino = static_cast<uint64_t>(id);
   raw.value.st.st_nlink = of_child ? g_removal.db.child_links : 1;
   if (of_child ? !g_removal.db.child_row
                : !g_removal.db.parent_row || Fails("no-row")) {
     raw.status = Inlined(kNoRow);
-    if (MayStillEnd()) g_removal.error = ESTALE;
+    if (ends) g_removal.error = ESTALE;
   }
   // A read's failure too may end the transaction (SQLITE_IOERR, SQLITE_NOMEM:
   // sqlite3VdbeHalt, SQLite 3.53.4).
@@ -323,8 +348,11 @@ RawAttr AnyAttr(Context &, InodeId id) {
     absl::Status failed =
         g_removal.transactions > 0 ? FailedStatement() : AnyDatabaseError();
     raw.status = Inlined(failed);
-    if (MayStillEnd()) g_removal.error = StatusToErrno(failed);
+    if (ends) g_removal.error = StatusToErrno(failed);
   }
+  g_removal.row_unread =
+      Any(g_removal.row_unread,
+          All(raw.status != Inlined(0), !g_removal.backing.asked));
   return raw;
 }
 
@@ -384,6 +412,7 @@ RawLookup NameLookup(Context &, InodeId parent, std::string_view) {
     g_removal.db.name = Kind::kFound;
   }
   Committed(false);
+  g_removal.looked_up = true;
   raw.value.kind = Kind::kFound;
   raw.value.id = g_removal.child;
   return raw;
@@ -455,16 +484,8 @@ absl::Status CheckInterrupted(Context &, InterruptionPoint) {
 // does is proved (harness_unlink_step.cc).
 absl::Status UnlinkAt(Context &, const Credentials &caller, InodeId parent,
                       std::string_view, int flags) {
-  Check(caller.uid == g_removal.caller, "unlink-caller");
-  Check(parent == g_removal.parent, "unlink-parent");
+  CheckMayRemove(caller.uid, parent);
   Check((flags != 0) == g_removal.is_dir, "unlink-flags");
-  Check(g_removal.transactions == 0, "unlink-in-a-transaction");
-  Check(g_removal.in_flight, "unlink-before-phase-1");
-  Check(g_removal.db.name == Kind::kUnknown, "unlink-name-cached");
-  Check(!g_removal.db.parent.known && !g_removal.db.child.known,
-        "unlink-attributes-cached");
-  Check(!g_removal.backing.asked, "a-second-unlink");
-  Check(g_removal.error == 0, "goes-on-after-a-failure");
   g_removal.backing.asked = true;
   const UnlinkChoice &choice = g_removal.unlink;
   g_removal.failed = g_removal.failed || choice.not_opened || choice.fails;
@@ -496,6 +517,9 @@ struct statx StatxOf(InodeId id) {
   stx.stx_nlink = id == g_removal.child
                       ? static_cast<uint32_t>(g_removal.backing.links)
                       : 1;
+  bool counts_clients = All(id == g_removal.child, g_removal.child_suspect,
+                            Either("clients-name"));
+  stx.stx_nlink += static_cast<uint32_t>(counts_clients);
   return stx;
 }
 
@@ -552,7 +576,8 @@ absl::Status RefreshAttrs(Context &, InodeId id,
     MayForget(id);
     return AnyErrno();
   }
-  if (g_removal.db.parent_row && Either("filled")) {
+  if (g_removal.db.parent_row && !g_removal.parent_suspect &&
+      Either("filled")) {
     g_removal.db.parent = {.known = true, .fresh = g_removal.backing.asked};
     Committed(false);
   }
@@ -621,7 +646,7 @@ absl::Status SetNegative(Context &, InodeId parent, std::string_view) {
 }
 
 bool MayStoreUnseen(const Context &, InodeId id, mode_t) {
-  return id == g_removal.child && MayBeStoredTo();
+  return id == g_removal.child ? MayBeStoredTo() : g_removal.parent_suspect;
 }
 
 bool StatxTimesAreTimes(const struct statx &) { return Either("times"); }
