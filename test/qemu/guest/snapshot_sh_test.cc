@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// The checks of guest/lib.sh's `snapshot`, by which
-// fault_recover.sh and sqlite_durability.sh compare two trees:
-// what it does not see, they pass for the wrong reason. It goes with the last
-// of them.
+// The checks of guest/lib.sh's `snapshot`, by which sqlite_durability.sh
+// compares two trees: what it does not see, that passes for the wrong reason.
+// It goes with that script.
 #include <sys/stat.h>
 
 #include <ctime>

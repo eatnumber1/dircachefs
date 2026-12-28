@@ -27,6 +27,7 @@ class FaultDisk {
     kDropWrites,   // writes complete and are lost (dm-flakey drop_writes)
     kErrorReads,   // reads fail with EIO, writes reach the disk (error_reads)
     kErrorWrites,  // writes fail with EIO, reads reach the disk (error_writes)
+    kErrorIo,      // reads and writes fail with EIO (both features)
     kDead,         // every I/O fails (dm-error)
   };
 
@@ -50,7 +51,9 @@ class FaultDisk {
   absl::Status ErrorReads() { return Switch(Mode::kErrorReads); }
   // From now on every write fails.
   absl::Status ErrorWrites() { return Switch(Mode::kErrorWrites); }
-  // From now on every I/O fails.
+  // From now on every read and every write fails, of a disk that is there.
+  absl::Status ErrorReadsAndWrites() { return Switch(Mode::kErrorIo); }
+  // From now on every I/O fails: no disk is there.
   absl::Status Kill() { return Switch(Mode::kDead); }
   // Every I/O reaches the disk again; what was dropped stays lost.
   absl::Status Heal() { return Switch(Mode::kHealthy); }
