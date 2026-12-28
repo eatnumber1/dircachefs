@@ -3,7 +3,8 @@
 // not fit in the reply, and the call at the offset they return goes on from
 // there: a directory that no single reply can hold is listed through dcfs with
 // each entry once, as on the backing filesystem. What a listing costs is
-// ReaddirWorkTest's (dcfs/dir_cache_fs_test.cc), which counts SQLite's steps.
+// ReaddirWorkTest's (dcfs/dir_cache_fs_listing_test.cc), which counts SQLite's
+// steps.
 // The comments name the checks of the shell script this replaced.
 #include <fcntl.h>
 #include <sys/types.h>

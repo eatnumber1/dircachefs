@@ -1695,7 +1695,7 @@ mutation that interleaves during an earlier entry's refresh does not make a
 later entry's attributes unknown before they are served. That is safe: the
 kernel's `attr_version` discards stale READDIRPLUS attributes, and today dcfs
 is single-threaded. The cost is counted, not timed: `ReaddirWorkTest`
-(`dir_cache_fs_test.cc`) bounds the SQLite steps of a warm listing of 100 and
+(`dir_cache_fs_listing_test.cc`) bounds the SQLite steps of a warm listing of 100 and
 of 1000 entries per entry (about 1.1 to 1.3 steps each, plain or plus), so a
 listing's work is linear in its size; `readdir_boundary_test` checks that a
 6000-entry listing returns every entry exactly once, and times nothing.

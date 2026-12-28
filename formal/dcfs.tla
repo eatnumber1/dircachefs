@@ -533,7 +533,7 @@ CacheLearnsAtCommit ==
 \* new, say a phase 3 that owns nothing followed by another commit that
 \* also changes nothing, passes; and the property says nothing of the
 \* transactions the code begins around it. Both are what
-\* dcfs/dir_cache_fs_test.cc's TransactionCountTest pins: the exact
+\* dcfs/dir_cache_fs_slope_test.cc's TransactionCountTest pins: the exact
 \* transactions and commits of each request, failed mutations' included.
 \* (A ghost count of each slot's commits would make the property exact.
 \* It would add no state where it holds, the count going back to 0 at the
@@ -956,7 +956,7 @@ Run(kind) ==
 
 \* The bound, counted in work: after its interrupt arrives, a request takes
 \* at most Run(kind) more backing syscalls before it replies. (In the code
-\* InterruptSweepTest counts them, dcfs/dir_cache_fs_test.cc.)
+\* InterruptSweepTest counts them, dcfs/dir_cache_fs_sweep_test.cc.)
 \* (known_bugs/interrupted_listing_goes_on.) Without the kernel's lock another
 \* request's mutation may make a name unknown again that a listing has
 \* resolved, and take it away: two more for each, that name's probe and the
