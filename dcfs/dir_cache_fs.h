@@ -597,15 +597,25 @@ class DirCacheFS : private Bookkeeping {
   // As ReplyEntry, for a READDIRPLUS's `entries`.
   absl::Status ReplyListed(FuseRequest &req,
                            std::vector<FuseDirEntryPlus> &entries, size_t size);
-  // ReadDirectoryFrom, but for dcfs's own names of removed files, and with the
-  // root's ".." as dcfs shows it: as many as one getdents64 gives, and none at
-  // the end alone.
+  // ReadDirectoryFrom, but for dcfs's own names of removed files: as many as
+  // one getdents64 gives, and none at the end alone.
   absl::StatusOr<std::vector<BackingDirent>> NamesBelow(InodeId dir, off_t off,
                                                         size_t size);
-  // READDIR and READDIRPLUS of a directory that IsNeverRecorded: from the
-  // backing each time, with its own offsets.
-  absl::Status ReaddirBelow(FuseRequest &req, InodeId dir, size_t size,
-                            off_t off);
+  // The same of a directory that a killed run's request may still change, but
+  // with the offsets of any other listing: an NFS client's reader goes on from
+  // its own when that begins and when it ends (HiddenFiles::IsLate). The names
+  // are read once for each open directory `fh`, and again from the start.
+  absl::StatusOr<std::vector<BackingDirent>> NamesOfLate(InodeId dir,
+                                                         uint64_t fh, off_t off,
+                                                         size_t size);
+  // The one or the other, for a directory that IsNeverRecorded.
+  absl::StatusOr<std::vector<BackingDirent>> NamesUnrecorded(InodeId dir,
+                                                             uint64_t fh,
+                                                             off_t off,
+                                                             size_t size);
+  // READDIR and READDIRPLUS of such a directory.
+  absl::Status ReaddirBelow(FuseRequest &req, InodeId dir, uint64_t fh,
+                            size_t size, off_t off);
   // The entry of `name` in such a directory; without a nodeid if it is gone.
   absl::StatusOr<EntryReply> EntryBelow(InodeId dir, std::string_view name);
   // The listing of a mountpoint for the kernel's own walk to a child it holds
@@ -624,8 +634,8 @@ class DirCacheFS : private Bookkeeping {
   // the kernel holds it. Asks the backing of such a one only.
   absl::StatusOr<std::optional<std::pair<InodeId, ino_t>>> HeldChild(
       InodeId mountpoint, const BackingDirent &dirent);
-  absl::Status ReaddirplusBelow(FuseRequest &req, InodeId dir, size_t size,
-                                off_t off);
+  absl::Status ReaddirplusBelow(FuseRequest &req, InodeId dir, uint64_t fh,
+                                size_t size, off_t off);
 
   // The row-lifetime rule's last step, for an object known to be gone from
   // the backing filesystem (nlink 0, or its directory removed) with no dcfs
@@ -994,11 +1004,13 @@ class DirCacheFS : private Bookkeeping {
       absl::FunctionRef<size_t(std::string_view)> entry_size,
       absl::optional_ref<const DirectoryReading> reading);
   // ListCached for a listing whose reads failed (formal/listing.tla,
-  // ReadAlone): the names of `reading` after `cursor`, known or not.
+  // ReadAlone): the names of `reading` after `cursor`, known or not, but for
+  // the unknown ones that `leave_out` says.
   absl::StatusOr<std::vector<Listed>> ListAlone(
       InodeId dir, int64_t cursor, size_t budget,
       absl::FunctionRef<size_t(std::string_view)> entry_size,
-      const DirectoryReading &reading);
+      const DirectoryReading &reading,
+      absl::FunctionRef<bool(std::string_view)> leave_out);
   // The names of `open`'s listing of `dir` from offset `off` on, the one way or
   // the other.
   absl::StatusOr<std::vector<Listed>> ListFrom(

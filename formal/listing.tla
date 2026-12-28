@@ -316,7 +316,10 @@ FillFails ==
     /\ UNCHANGED <<there, reader, off, given, always, changes, forgets>>
 
 \* Another read for the reader fails: of D's names, which leaves nothing for a
-\* fill to record, or of the attributes that go with a name.
+\* fill to record, or of the attributes that go with a name. It stands also for a
+\* listing of a directory that a killed run was changing on NFS (row F3155,
+\* DirCacheFS::NamesOfLate): each open directory has a reading of its own there
+\* though none failed, so this step must not come to depend on a failure.
 ReadFails ==
     /\ ReadsFail /\ Needs /\ ReadAlone(Now)
     /\ UNCHANGED complete /\ (NoFill \/ UNCHANGED fillv)
