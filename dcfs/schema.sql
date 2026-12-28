@@ -1,5 +1,5 @@
 -- SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
--- dcfs schema v25 (see kSchemaVersion in dcfs/migrate.h for the history;
+-- dcfs schema v26 (see kSchemaVersion in dcfs/migrate.h for the history;
 -- Migrate() starts a cache of an older version fresh).
 --
 -- Executed as a script against a fresh database by Migrate() (see
@@ -179,8 +179,10 @@ CREATE INDEX inodes_unlinked ON inodes (id) WHERE nlink = 0;
 -- Cached directory entries, each in an explicit state:
 --   present  the name exists and is `inode`;
 --   absent   the name is known not to exist (a negative entry);
---   unknown  nothing is known about the name (e.g. phase 1 of a mutation
---            that is about to change it; its inode row was deleted);
+--   unknown  what the name leads to is not known (e.g. phase 1 of a mutation
+--            that is about to change it; its inode row was deleted). It may
+--            be `listed`: a reading of the directory met it, and nobody has
+--            looked at its object (d_ino, below);
 --   refused  the name exists on the backing filesystem but dcfs refuses to
 --            cache what is behind it (a btrfs subvolume below SOURCE; see
 --            README.md's Limitations): it is served as a stub directory
@@ -198,25 +200,36 @@ CREATE TABLE dentries (
       CHECK (state IN ('present', 'absent', 'unknown', 'refused')),
   -- No ON DELETE action: the trigger below makes these rows unknown first.
   inode INTEGER NULL REFERENCES inodes (id),
+  -- What a listed name's directory says of it, which is all that a READDIR
+  -- gives: the inode number and the file type (S_IFMT's bits; NULL if it does
+  -- not say). Any other write of the row takes them away. Beside `unknown`,
+  -- and no state of its own, so that whoever asks for the object probes the
+  -- name.
+  d_ino INTEGER NULL CHECK (d_ino IS NULL OR state = 'unknown'),
+  d_type INTEGER NULL CHECK (d_type IS NULL OR d_ino IS NOT NULL),
   CHECK ((state = 'present') = (inode IS NOT NULL)),
   PRIMARY KEY (parent, name)
 ) STRICT;
 
 CREATE INDEX dentries_inode ON dentries (inode);
 
--- The two directory-wide questions a readdir request asks (cache::ListDir
--- and cache::IsDirComplete), as partial indexes holding only the rows that
+-- The two directory-wide questions a listing asks (cache::ListDir and
+-- cache::GetListingState), as partial indexes holding only the rows that
 -- answer them: "the present names of `parent` after rowid `cursor`, in
 -- rowid order" is a range scan of dentries_present (an index's entries are
 -- ordered by rowid after their key columns), with no sort; "does `parent`
--- have an unknown name" is a lookup in dentries_unknown, which is almost
--- always empty. Without them the planner used the primary key's index for
--- `parent = ?` and then scanned and sorted every entry of the directory
--- for each page of 64 names, so listing n names cost O(n^2) (Phase 6.2:
--- 10000 names took 3.5 s). The queries must keep the literal state they
--- are indexed by, or SQLite will not use the index.
+-- have an unknown name" is a lookup in dentries_unknown and, for a listing
+-- that needs the objects, in dentries_listed, two that no row is in both of (a
+-- mutation makes its names unknown, and pays for one). Without them the
+-- planner used the primary key's index for `parent = ?` and then scanned and
+-- sorted every entry of the directory for each page of 64 names, so listing n
+-- names cost O(n^2) (Phase 6.2: 10000 names took 3.5 s). The queries must
+-- keep the literal state they are indexed by, or SQLite will not use the
+-- index.
 CREATE INDEX dentries_present ON dentries (parent) WHERE state = 'present';
-CREATE INDEX dentries_unknown ON dentries (parent) WHERE state = 'unknown';
+CREATE INDEX dentries_unknown ON dentries (parent)
+  WHERE state = 'unknown' AND d_ino IS NULL;
+CREATE INDEX dentries_listed ON dentries (parent) WHERE d_ino IS NOT NULL;
 -- The subvolumes a listing shows next to the present names (cache::ListDir
 -- merges the two in rowid order); a directory rarely has any.
 CREATE INDEX dentries_refused ON dentries (parent) WHERE state = 'refused';

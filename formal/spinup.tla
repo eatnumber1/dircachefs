@@ -193,7 +193,8 @@ Spin(reads, barrier, cause, counted) ==
 \* recovery may forget any of D's dentries, for the child rows it does not
 \* model (dcfs_steps.tla, RecoverForgetting), which were dirty.
 OwedOf(d, r) ==
-    (IF d.dirty \/ ~d.attrValid \/ ~DirListable(r) THEN {"D"} ELSE {})
+    (IF d.dirty \/ ~d.attrValid \/ ~DirListable(r, "readdir")
+     THEN {"D"} ELSE {})
     \cup (IF d.fRow /\ (d.fDirty # "no" \/ ~d.fValid) THEN {"F"} ELSE {})
 
 \* The device's part of a protocol step (not a crash). A cold open's read

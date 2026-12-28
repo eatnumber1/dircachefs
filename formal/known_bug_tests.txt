@@ -170,6 +170,7 @@ unmapped: lifetime_stub_nodeid_reused
 unmapped: lifetime_tmpfile_row_survives_crash
 unmapped: linkcreate_failed_phase3_eexist
 interrupted_listing_goes_on | //dcfs:dir_cache_fs_listing_test ReadingInPartsTest.EachRequestGoesOnWithIt
+listed_for_known | //dcfs:dir_cache_fs_listing_test PlainListingTest.IsOfWhatTheDirectorySays
 listing_alone_gives_known | //dcfs:dir_cache_fs_listing_test ListingPartsTest.AGoneNameIsNotListedAfterAFailure
 listing_cut_is_end | //dcfs:dir_cache_fs_listing_test ListingPartsTest.TheNamesBeforeAnErrorAreGivenAndThenTheError
 listing_drops_all | //dcfs:dir_cache_fs_listing_test ProbesOfARequestTest.KeepsWhatItProbed
@@ -425,6 +426,7 @@ relink_held_unmarked | //dcfs:dir_cache_fs_times_test AtimeTest.ARemovedFileHeld
 relink_held_mark_unheld | //dcfs:dir_cache_fs_relink_test DirCacheFSTest.TheLastForgetOfAnUnrecordedRelinkGivesItsRowBack
 atime_release_always_clean | //dcfs:dir_cache_fs_times_test AtimeTest.ALastReleaseThatFindsTheCopyRecordsClean
 late_close_always_clean | //dcfs:dir_cache_fs_times_test AtimeTest.AHoldACrashEndedIsClosedDirtyAfterARead
+recovery_keeps_listed | //dcfs:metadata_cache_test MetadataCacheTest.AReaderGetsEachNameOnceOverARecovery
 recovery_skips_late_close | //dcfs:dir_cache_fs_times_test AtimeTest.AHoldACrashEndedIsClosedDirtyAfterARead
 adopted_cap_recorded | //dcfs:dir_cache_fs_restart_test DeadConnectionTest.AKeptFilesXattrIsNotRecorded | //test/qemu:destroy_open_file_test DeadWriterTest.TheCapabilityItsWriteRemovesIsNotServed
 adopted_phase3_cap_recorded | //test/qemu:destroy_open_file_test DeadWriterTest.ASetxattrDoesNotRecordTheCapability

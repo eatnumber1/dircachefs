@@ -1839,7 +1839,8 @@ TEST_F(StartFaultTest, AConversionThatFailsLeavesTheCacheAsItWas) {
         db.ExecScript("INSERT INTO inodes (id, backing_ino, backing_gen, "
                       "fuse_gen, handle_type, handle) VALUES "
                       "(5, 50, 9, 111, 1, x'3200000001020304');"
-                      "INSERT INTO dentries VALUES (1, x'64', 'present', 5)"),
+                      "INSERT INTO dentries (parent, name, state, inode) "
+                      "VALUES (1, x'64', 'present', 5)"),
         IsOk());
     ASSERT_THAT(db.Checkpoint(), IsOk());
     ASSERT_THAT(db.Close(), IsOk());

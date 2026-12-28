@@ -976,22 +976,24 @@ class DirCacheFS : private Bookkeeping {
     // The child's attributes if the cache had them valid (read with the
     // dentry), else nullopt: the caller reads them its own way.
     std::optional<CachedAttr> attr = std::nullopt;
-    // What the backing's listing says of a name that the cache does not know.
+    // What the backing's listing says of a name whose object the cache does not
+    // know.
     std::optional<BackingDirent> alone = std::nullopt;
   };
   absl::StatusOr<std::vector<Listed>> ListCached(
-      InodeId dir, int64_t cursor, size_t budget,
+      InodeId dir, int64_t cursor, ListingOf of, size_t budget,
       absl::FunctionRef<size_t(std::string_view)> entry_size);
   // ListCached's walk: the known entries after `cursor` and before the row
   // `end`, until one does not fit in `room` bytes (`full`); what is left of it.
   // With `reading`, those that it has.
+  // The listed names (schema.sql) are among them for a listing of kNames.
   struct KnownRows {
     std::vector<Listed> listed;
     size_t room = 0;
     bool full = false;
   };
   absl::StatusOr<KnownRows> ListKnown(
-      InodeId dir, int64_t cursor, int64_t end, size_t room,
+      InodeId dir, int64_t cursor, int64_t end, ListingOf of, size_t room,
       absl::FunctionRef<size_t(std::string_view)> entry_size,
       absl::optional_ref<const DirectoryReading> reading);
   // ListCached for a listing whose reads failed (formal/listing.tla,
@@ -1005,7 +1007,7 @@ class DirCacheFS : private Bookkeeping {
   // The names of `open`'s listing of `dir` from offset `off` on, the one way or
   // the other.
   absl::StatusOr<std::vector<Listed>> ListFrom(
-      InodeId dir, off_t off, size_t budget,
+      InodeId dir, off_t off, ListingOf of, size_t budget,
       absl::FunctionRef<size_t(std::string_view)> entry_size,
       OpenDirectory &open);
   // The parent of `dir` for the ".." of a listing; none if it is not known and
@@ -1015,6 +1017,7 @@ class DirCacheFS : private Bookkeeping {
       std::optional<InterruptionPoint> interruption_point);
   // How far a request has come with the unknown names of its listing.
   struct Resolved {
+    ListingOf of = ListingOf::kObjects;
     // The row of the last one resolved, which the listing may go past: it is
     // known now, or was just found gone.
     int64_t asked = 0;

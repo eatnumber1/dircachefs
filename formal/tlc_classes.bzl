@@ -250,10 +250,12 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "known_bug_phase3_f_attrs_unowned_test": "small",  # not yet measured
     "known_bug_fill_ends_part_as_all_test": "small",
     "known_bug_fill_ends_unprobed_absent_test": "small",
+    "known_bug_listed_for_known_test": "small",
     "known_bug_probe_error_as_absent_test": "small",  # 947
     "known_bug_readdirplus_unlocked_test": "small",  # 20,461
     "known_bug_recover_clears_dirty_first_test": "small",  # 453
     "known_bug_recovery_clears_dirty_test": "small",  # 804
+    "known_bug_recovery_keeps_listed_test": "small",
     "known_bug_rename_cross_fast_path_test": "default",  # 221,483
     "known_bug_rename_drops_dst_early_test": "small",  # 4,206
     "known_bug_rename_e_not_dirty_test": "small",  # 29,347
@@ -343,6 +345,7 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "limitation_spinup_closed_after_the_question_test": "small",
     "limitation_spinup_lookup_apart_test": "small",
     "limitation_spinup_noatime_open_sync_test": "small",  # 14
+    "limitation_spinup_plain_listing_apart_test": "small",
     "limitation_spinup_relatime_writeback_test": "small",  # 20
     "limitation_spinup_strictatime_writeback_test": "small",  # 20
     "litmus_create_seq_test": "small",  # 1,782
@@ -407,6 +410,7 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "spinup_choice_unknown_meta_test": "small",  # 468
     "spinup_choice_unknown_stale_test": "small",  # 307
     "spinup_clean_start_test": "small",  # 35,406
+    "spinup_dir_plain_test": "small",
     "spinup_dir_test": "small",  # 86
     "spinup_meta_test": "small",  # 12,800
     "spinup_recovery_test": "small",  # 24,855
@@ -492,21 +496,21 @@ TLC_PINNED_DISTINCT_STATES = {
     "borndirty_seq_test": 946388,
     "cap_dead_test": 155920,
     "cap_test": 991288,
-    "crash_ext4_test": 3768379,
-    "crash_metaprefix_test": 2816675,
-    "interrupt_muts2_test": 3666009,
-    "interrupt_nolock_test": 11602759,
-    "large_test": 58264778,
-    "nolock_test": 56914173,
-    "phase3_fail_test": 478079,
+    "crash_ext4_test": 3748032,
+    "crash_metaprefix_test": 2848815,
+    "interrupt_muts2_test": 3604590,
+    "interrupt_nolock_test": 9447171,
+    "large_test": 61867911,
+    "nolock_test": 50534504,
+    "phase3_fail_test": 445558,
     "rename2_erename_test": 651835,
-    "rename2_nolock_test": 27621896,
+    "rename2_nolock_test": 24618861,
     "rename2_small_nolock_test": 229789,
     "rename2_twice_nolock_test": 441820,
-    "rename2_twice_test": 287009,
-    "rename_nolock_test": 1390168,
-    "rename_test": 806009,
-    "rename_whiteout_test": 1298598,
+    "rename2_twice_test": 236307,
+    "rename_nolock_test": 1297309,
+    "rename_test": 814445,
+    "rename_whiteout_test": 1269404,
     "stop_atime_test": 45314,
     "sync_btrfs_c_mapping_test": 1084718,
     "sync_ext4_a_fsync_born_test": 504320,

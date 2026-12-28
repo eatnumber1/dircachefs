@@ -779,8 +779,10 @@ not do. The [manual](manual.md) says how to run it.
   request asks for and nothing more. A lookup (a `stat`, an open) in a
   directory that no program has listed reads that one name. Another new name
   there, or the first `ls`, reads the disk again, and wakes it if it went to
-  sleep in between. List a tree once (`ls -lR`) to have all its names in the
-  cache (`formal/limitations/spinup_lookup_apart.cfg`).
+  sleep in between. So does the first `ls -l` after an `ls`, which asked for the
+  names alone. List a tree once with `ls -lR` to have all its names and their
+  attributes in the cache (`formal/limitations/spinup_lookup_apart.cfg`,
+  `spinup_plain_listing_apart.cfg`).
 - **The spin-ups of `dcfs stats` are an estimate.** Without dcfs some of the
   requests that it counts would have needed no disk, or needed one that it does
   not count:

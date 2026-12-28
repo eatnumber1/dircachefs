@@ -490,9 +490,12 @@ class ProtocolEvents : public bedrock::sqlite3::ConnectionObserver {
 
   // A recovering start's re-read of the listing of `dir`, or of names it lost
   // there (Startup's RereadRecovered), from before its first step to its end,
-  // after the probe (RecoveryDone). Model: a readdir of `dir` arriving then and
-  // answered (RDFrom ... its reply): the start acts as a READDIR would.
-  virtual void RereadBegin(Context & /*ctx*/, Ino /*dir*/) {}
+  // after the probe (RecoveryDone). `like`: the request that would read as
+  // much, a READDIR for the names, and for the listing, each of whose names is
+  // probed, a READDIRPLUS. Model: that request of `dir` arriving then and
+  // answered (RDFrom
+  // ... its reply).
+  virtual void RereadBegin(Context & /*ctx*/, Ino /*dir*/, Op /*like*/) {}
   virtual void RereadEnd(Context & /*ctx*/, const absl::Status & /*status*/) {}
 
   // --- Reading the cache and the backing filesystem ------------------

@@ -4,6 +4,8 @@
 #include <asm-generic/errno.h>
 #include <fcntl.h>
 #include <linux/limits.h>
+#include <linux/stat.h>
+#include <sys/stat.h>
 #include <sys/types.h>
 
 #include <cerrno>
@@ -47,7 +49,8 @@ struct Dentry {
   InodeId parent = 0;
   std::string name;
   bool present = false;
-  InodeId inode = 0;
+  InodeId inode = 0;  // 0 of a listed one, and:
+  std::optional<ListedAs> listed = std::nullopt;
 };
 
 // The object `id`'s row names, opened with `flags`: nullopt for a row with
@@ -171,27 +174,61 @@ absl::Status CheckAttributes(Context &ctx, std::vector<std::string> &found) {
 }
 
 absl::StatusOr<std::vector<Dentry>> CurrentDentries(Context &ctx) {
+  // The columns of the statement.
+  constexpr int kInode = 3;
+  constexpr int kIno = 4;
+  constexpr int kType = 5;
   std::vector<Dentry> dentries;
   ASSIGN_OR_RETURN(
       sqlite3::Statement * stmt,
-      ctx.db.Prepared("SELECT parent, name, state = 'present', inode FROM "
-                      "dentries WHERE state IN ('present', 'absent') "
-                      "ORDER BY parent, name"));
+      ctx.db.Prepared("SELECT parent, name, state != 'absent', inode, d_ino, "
+                      "d_type FROM dentries WHERE state IN ('present', "
+                      "'absent') OR d_ino IS NOT NULL ORDER BY parent, name"));
   RETURN_IF_ERROR(
       stmt->ForEachRow([&](sqlite3::Statement &row) -> absl::Status {
         ASSIGN_OR_RETURN(bool present, row.ColumnInRange<bool>(2));
-        dentries.push_back({.parent = row.Column<int64_t>(0),
-                            .name = row.Column<std::string>(1),
-                            .present = present,
-                            .inode = present ? row.Column<int64_t>(3) : 0});
+        Dentry d = {.parent = row.Column<int64_t>(0),
+                    .name = row.Column<std::string>(1),
+                    .present = present};
+        if (!row.ColumnIsNull(kInode)) d.inode = row.Column<int64_t>(kInode);
+        if (!row.ColumnIsNull(kIno)) {
+          d.listed = {.ino = row.Column<uint64_t>(kIno)};
+          if (!row.ColumnIsNull(kType)) {
+            d.listed->type = static_cast<mode_t>(row.Column<int64_t>(kType));
+          }
+        }
+        dentries.push_back(std::move(d));
         return absl::OkStatus();
       }));
   return dentries;
 }
 
+// A listed name, `name` of the directory `dir`, which has `st`: it has the
+// number and the type that its row says.
+absl::Status CheckListed(const FileDescriptor &dir, std::string_view name,
+                         const ListedAs &listed, const struct stat &st,
+                         std::string_view where,
+                         std::vector<std::string> &found) {
+  // (Of a mountpoint the directory says the covered inode: not compared.)
+  ASSIGN_OR_RETURN(struct statx there,
+                   BackingStatx(dir, name, AT_SYMLINK_NOFOLLOW, 0));
+  if ((there.stx_attributes & STATX_ATTR_MOUNT_ROOT) != 0) {
+    return absl::OkStatus();
+  }
+  mode_t type = st.st_mode & S_IFMT;
+  if (st.st_ino != listed.ino || (listed.type != 0 && type != listed.type)) {
+    found.push_back(absl::StrCat(where, ": listed as inode ", listed.ino,
+                                 " of type ", absl::Hex(listed.type),
+                                 ", the directory's name is inode ", st.st_ino,
+                                 " of mode ", absl::Hex(st.st_mode)));
+  }
+  return absl::OkStatus();
+}
+
 // One current dentry: a present one names an object its directory holds
-// under that name (the same inode number); an absent one, a name its
-// directory does not hold.
+// under that name (the same inode number); a listed one, a name that its
+// directory has, with the number and the type that it says; an absent one, a
+// name its directory does not hold.
 absl::Status CheckDentry(Context &ctx, const Dentry &d,
                          std::vector<std::string> &found) {
   std::string where =
@@ -220,6 +257,9 @@ absl::Status CheckDentry(Context &ctx, const Dentry &d,
                                  "), but the directory does not hold it (",
                                  st.status().ToString(), ")"));
     return absl::OkStatus();
+  }
+  if (d.listed.has_value()) {
+    return CheckListed(**dir, d.name, *d.listed, *st, where, found);
   }
   // The row's own object: a name now holding another object of the same
   // inode number (a number the filesystem reused) is caught here.

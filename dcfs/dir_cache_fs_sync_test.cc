@@ -82,6 +82,7 @@
 #include "dcfs/testonly/fs_faults.h"
 #include "dcfs/testonly/invariant_checker.h"
 #include "dcfs/testonly/observers.h"
+#include "dcfs/testonly/schema_before_mark.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "sqlite3.h"
@@ -560,13 +561,9 @@ TEST_F(FullCacheTest, ACacheOfVersion23GetsTheMarkAndForgetsNothing) {
   ASSERT_NO_FATAL_FAILURE(StartWithMark());
   between_runs_ = [this] {
     ASSERT_THAT(ctx_.mark->Remove(), IsOk());
-    // Without what the later steps add.
     ASSERT_THAT(db_.ExecScript(absl::StrCat(
-                    "DROP TABLE noted_directories; DROP TABLE taken_name; "
-                    "DROP TABLE late_objects; DROP TABLE hidden_name_key; "
-                    "ALTER TABLE cache_state DROP COLUMN missed_boot_id; "
-                    "UPDATE cache_state SET schema_version = ",
-                    kLastWithout)),
+                    kToTheSchemaBeforeTheMark,
+                    "UPDATE cache_state SET schema_version = ", kLastWithout)),
                 IsOk());
     ASSERT_NO_FATAL_FAILURE(NewMark());
     ASSERT_OK_AND_ASSIGN(FileDescriptor source, OpenSource());
