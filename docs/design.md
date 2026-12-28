@@ -1901,7 +1901,7 @@ the backing syscall of a mutation, dcfs must not stop the mutation. [details](/d
 
 `Open` and `Create` reopen the object by handle and register the
 descriptor with the kernel for passthrough (`FUSE_DEV_IOC_BACKING_OPEN` on
-the session's device, `DirCacheFS::RegisterBackingFile`). The
+the session's device, `PassthroughRegistrar::Register`). The
 kernel refuses a second, different backing file for one inode (`EBUSY` in
 `fuse_inode_uncached_io_start`), and every registration
 creates a new kernel-side backing object even for the same descriptor. So

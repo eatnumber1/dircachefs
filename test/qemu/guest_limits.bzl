@@ -103,6 +103,7 @@ GUEST_LIMITS = {
     "//dcfs:mount_holders_test": ("short", 3, 3.5, 8.2, "2026-12-24", "plain"),
     "//dcfs:mount_fds_test": ("short", 99, 4.0, 15.1, "2026-12-19", "plain"),
     "//dcfs:mounts_below_test": ("short", 100, 4.0, 9.2, "2026-12-19", "plain"),
+    "//dcfs:passthrough_registrar_test": ("short", 10, 5.6, 8.1, "2026-12-28", "asan"),
     "//dcfs:periodic_sync_test": ("short", 10, 5.3, 8.8, "2026-12-27", "asan"),
     "//dcfs:proc_file_test": ("short", 99, 4.2, 18.1, "2026-12-19", "plain"),
     "//dcfs:proc_status_test": ("short", 131, 4.3, 13.5, "2026-12-19", "plain"),

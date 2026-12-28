@@ -68,7 +68,7 @@ struct RawRegistration {
 };
 RawRegistration
 Register(const void *absl_nonnull, const FileDescriptor &) __asm__(
-    "_ZN4dcfs10DirCacheFS19RegisterBackingFileERKN7bedrock14FileDescriptorE");
+    "_ZN4dcfs20PassthroughRegistrar8RegisterERKN7bedrock14FileDescriptorE");
 RawRegistration Register(const void *absl_nonnull, const FileDescriptor &) {
   Check(g_names.done && !g_names.passthrough, "register-early");
   g_names.passthrough = Either("passthrough");

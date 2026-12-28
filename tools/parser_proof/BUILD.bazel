@@ -17314,9 +17314,9 @@ TMPFILE_STUBS = [
     "hMapPolicyIlN4dcfs10DirCacheFS11BackingFileEEEJEE5eraseENS8_8iteratorE",
     "_ZN4absl12lts_2026081718container_internal12raw_hash_setINS1_17FlatHas" +
     "hSetPolicyIlEEJEE22find_or_prepare_insertIlEENSt3__14pairIPlbEERKT_",
-    "_ZN4dcfs10DirCacheFS19RegisterBackingFileERKN7bedrock14FileDescriptorE",
     "_ZN4dcfs11DeleteInodeERNS_7ContextEl",
     "_ZN4dcfs12WrittenFiles4TakeEl",
+    "_ZN4dcfs20PassthroughRegistrar8RegisterERKN7bedrock14FileDescriptorE",
     "_ZN4dcfs8ReopenFdERKN7bedrock14FileDescriptorEi",
     "_ZN4dcfs9BackingIdD1Ev",
     "_ZN4dcfs9BackingIdD2Ev",
