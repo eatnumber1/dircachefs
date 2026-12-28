@@ -4384,6 +4384,18 @@ bool DirCacheFS::KeepsWriteFd(const BackingFile &file) const {
   return !file.backing_id.has_value() || ctx_.filesystem.flushes_at_close;
 }
 
+bool DirCacheFS::CloseCanFail(bool writable) const {
+  return writable && ctx_.filesystem.flushes_at_close;
+}
+
+OpenReply DirCacheFS::OpenReplyOf(absl::optional_ref<const int32_t> backing_id,
+                                  bool writable) const {
+  // A declined open keeps its FLUSH: the kernel holds pages of the file, which
+  // it writes at a close, telling of one that failed, only where it sends one.
+  return {.backing_id = backing_id.as_optional(),
+          .no_flush = backing_id.has_value() && !CloseCanFail(writable)};
+}
+
 absl::StatusOr<FileDescriptor> DirCacheFS::OpenToWrite(
     const BackingFile &shared, int flags) {
   BackingCall("ReopenFd");
@@ -4605,7 +4617,7 @@ absl::Status DirCacheFS::OpenInode(FuseRequest &req, InodeId id,
   // passthrough open must drop any stale page cache for this file, and
   // passthrough requires the default cache mode, which the declined path
   // benefits from too, with the normal page cache like any other file.
-  OpenReply opened{.backing_id = backing_id};
+  OpenReply opened = OpenReplyOf(backing_id, writable);
 
   uint64_t handle = next_handle_++;
   open_files_.emplace(
@@ -4826,7 +4838,7 @@ absl::Status DirCacheFS::Flush(FuseRequest &req, InodeId /*ino*/,
   // attribute read meanwhile reads a descriptor dcfs holds (FreshAttr), and
   // the last release records them (FillReleasedAttrs). A record here would
   // store values marked unknown, read by nothing.
-  if (it->second.writable && ctx_.filesystem.flushes_at_close) {
+  if (CloseCanFail(it->second.writable)) {
     // The inode's one descriptor tells each close what a close of the open's
     // own would (kernel_facts_nfs_test, EachCloseOfTwoOpensTellsTheError). The
     // kernel lets no signal end its wait for this reply (fs/fuse/file.c:
@@ -6581,7 +6593,7 @@ absl::Status DirCacheFS::Create(FuseRequest &req, InodeId parent,
     return CreatedButNotCompleted(parent, name, entry.status());
   }
 
-  OpenReply opened{.backing_id = counted->backing_id};
+  OpenReply opened = OpenReplyOf(counted->backing_id, writable);
 
   uint64_t handle = next_handle_++;
   open_files_.emplace(
@@ -7101,7 +7113,7 @@ absl::Status DirCacheFS::Tmpfile(FuseRequest &req, InodeId parent,
   if (KeepsWriteFd(made)) made.write_fd = std::move(fd);
   // Closed before the reply, if it was not kept.
   fd = FileDescriptor();
-  OpenReply opened{.backing_id = IdOf(made)};
+  OpenReply opened = OpenReplyOf(IdOf(made), /*writable=*/true);
   backing_files_.emplace(child.id, std::move(made));
   open_files_held_.insert(child.id);
   tmpfiles_.insert(child.id);
