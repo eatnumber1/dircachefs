@@ -41,6 +41,10 @@ constexpr bool kOnExt4 = false;
 constexpr uint8_t kNewIno = 70;
 constexpr uint8_t kNewGen = 71;
 
+// The generation in ext4's handle: not the one that dcfs is given beside it,
+// which is 0 for an object that cannot be asked for its own (a symlink).
+constexpr uint8_t kHandleGen = 79;
+
 // The nodeid of a new row: made of the object's number, or the next one, for
 // the setup made and deleted inode 5.
 constexpr InodeId kNewRow =
@@ -96,7 +100,7 @@ constexpr WorldRow kNow = {
 FileHandle Handle() {
   if constexpr (kOnExt4) {
     return {.handle_type = kHandleType,
-            .bytes = {kNewIno, 0, 0, 0, kNewGen, 0, 0, 0}};
+            .bytes = {kNewIno, 0, 0, 0, kHandleGen, 0, 0, 0}};
   }
   return {.handle_type = kHandleType, .bytes = {kNow.handle}};
 }
@@ -116,7 +120,7 @@ bool IsHandle(const FileHandle &handle) {
 // Whether `recorded` names a new row with the generation that it is to have.
 bool IsNewRow(const UpsertResult &recorded) {
   return recorded.id == kNewRow &&
-         (kOnExt4 ? recorded.fuse_gen == kNewGen : recorded.fuse_gen != 0);
+         (kOnExt4 ? recorded.fuse_gen == kHandleGen : recorded.fuse_gen != 0);
 }
 
 // Checks the row of the object, but its nodeid.
@@ -151,9 +155,10 @@ void CheckOthers(Context &ctx, bool same, bool stay) {
 // handle or time of birth tells from the row with its number, or a row without
 // either; a generation that is not known; two rows with one number, or one
 // whose nodeid is made of it; an object that a removed record holds
-// (Context::removed); xfs's and btrfs's handles; a call in an open transaction,
-// as it is made; and the rules for mountpoint names, without which it is one
-// whether the object was born here (Born::kHere).
+// (Context::removed); xfs's and btrfs's handles; what StartClean drops of an
+// earlier object of the nodeid; a call in an open transaction, as it is made;
+// and the rules for mountpoint names, without which it is one whether the
+// object was born here (Born::kHere).
 void Prove() {
   struct statx stx = StatxOf(kNow);
   FileHandle handle = Handle();

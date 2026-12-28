@@ -2518,6 +2518,13 @@ _RETURNS_THE_OBJECT = """    return JudgeNewRow(ctx, result.id, stx);
                     "static_cast<InodeId>(kDerivedNodeidBase + ino + 1);",
                 ),
                 (
+                    "the_generation_it_was_given",
+                    "which-row-it-is",
+                    ".id = id, .fuse_gen = identity.generation, .created = true",
+                    ".id = id, .fuse_gen = static_cast<uint32_t>(backing_gen), " +
+                    ".created = true",
+                ),
+                (
                     "a_generation_of_its_own",
                     "which-row-it-is",
                     "ReadHandle(*ctx.filesystem.handle_format, handle));",
