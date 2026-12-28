@@ -20019,8 +20019,8 @@ TEST_F(DirCacheFSTest, LostNamesThatCannotBeReadAreNotAskedFor) {
        std::to_array<std::pair<std::string, std::string>>(
            {{"ALTER TABLE dentries RENAME COLUMN name TO taken",
              "ALTER TABLE dentries RENAME COLUMN taken TO name"},
-            {"ALTER TABLE directories RENAME TO taken",
-             "ALTER TABLE taken RENAME TO directories"}})) {
+            {"ALTER TABLE dentries RENAME TO taken",
+             "ALTER TABLE taken RENAME TO dentries"}})) {
     SCOPED_TRACE(damage);
     ASSERT_THAT(ctx_.db.Exec(damage), IsOk());
     AskForLostNames(ctx_, file);
@@ -25143,7 +25143,7 @@ TEST_F(RereadTest, ALostNameThatCannotBeReadKeepsNoOtherBack) {
 // start goes on.
 TEST_F(RereadTest, LostNamesOfAnUnreadableDirectoryStayUnknown) {
   WriteFile(Path("other"));
-  ASSERT_THAT(MarkDirComplete(ctx_, kRootInode, false), IsOk());
+  ASSERT_THAT(PopulateDirectory(ctx_, kRootInode), IsOk());
   ASSERT_OK_AND_ASSIGN(InodeId other, Id("other"));
   MarkMutated(files_[0]);
   MarkMutated(files_[1]);
@@ -25211,8 +25211,8 @@ TEST_F(RereadTest, AnObjectReadByItsNameIsNotReadByItsHandleToo) {
   ExpectNamedAndStattedFromTheCache("link", link_);
 }
 
-// A mutated directory is listed again only if its listing was complete: one
-// that was never listed lost nothing a listing would bring back.
+// A mutated directory is listed again only if its listing was complete. Of one
+// that was never listed the names that the cache had are read again, each alone.
 TEST_F(RereadTest, OnlyADirectoryThatWasListedIsListedAgain) {
   MarkMutated(listed_);
   StartAgainOverAnotherInstance();
@@ -25226,22 +25226,23 @@ TEST_F(RereadTest, OnlyADirectoryThatWasListedIsListedAgain) {
   MarkMutated(listed_);
   StartAgainOverAnotherInstance();
   EXPECT_EQ(StartMade("getdents64"), 0);
-  EXPECT_EQ(StartMade("ProbeChild"), 1) << "\"listed\" in the root";
+  EXPECT_EQ(StartMade("ProbeChild"), kFiles + 2)
+      << "\"listed\" in the root, and all that was known in it";
+  ExpectNamedAndStattedFromTheCache("f0", files_[0]);
   EXPECT_THAT(IsDirComplete(ctx_, listed_), IsOkAndHolds(false));
   EXPECT_THAT(GetAttr(ctx_, listed_),
               IsOkAndHolds(Field(&CachedAttr::valid, true)));
 }
 
-// A modified file whose directory was not listed: a lookup of its name would
-// list the directory before the recovery as after it, so the name stays
-// unknown; the file's own attributes are read by its handle, for a holder of
-// that (an NFS client).
-TEST_F(RereadTest, AFileInAnUnlistedDirectoryIsReadByItsHandle) {
+// A modified file whose directory was not listed: its name is read again, which
+// reads the file's own attributes too, and no other.
+TEST_F(RereadTest, AFileInAnUnlistedDirectoryIsReadByItsName) {
   ASSERT_THAT(MarkDirComplete(ctx_, listed_, false), IsOk());
   MarkMutated(files_[0]);
   StartAgainOverAnotherInstance();
-  EXPECT_EQ(StartMade("ProbeChild"), 0);
+  EXPECT_EQ(StartMade("ProbeChild"), 1);
   EXPECT_EQ(StartMade("getdents64"), 0);
+  ExpectNamedAndStattedFromTheCache("f0", files_[0]);
   EXPECT_THAT(GetAttr(ctx_, files_[0]),
               IsOkAndHolds(Field(&CachedAttr::valid, true)));
   EXPECT_THAT(ListXattrs(ctx_, files_[0]), IsOkAndHolds(Optional(IsEmpty())));

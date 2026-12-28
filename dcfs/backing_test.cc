@@ -807,6 +807,7 @@ TEST_F(BackingTest, OpenNodeDetectsANewFileInADirectory) {
     EXPECT_THAT(IsDirComplete(ctx_, dir), IsOkAndHolds(false));
     // Relisting finds it, without reporting `dir` (already adopted) or
     // its unchanged children again.
+    ASSERT_THAT(PopulateDirectory(ctx_, dir), IsOk());
     ASSERT_OK_AND_ASSIGN(LookupResult found,
                          LookupOrPopulate(ctx_, dir, "newfile"));
     EXPECT_EQ(found.kind, LookupResult::Kind::kFound);

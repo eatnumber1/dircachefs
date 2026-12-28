@@ -6513,20 +6513,40 @@ int64_t RereadNamesOf(Context &ctx, InodeId dir,
   return failed;
 }
 
-// The re-read of the names that the recovery made unknown, in the listings it
-// left complete: one probe each, which records the object's attributes, xattrs
-// and target too. Not those in a directory that was never listed, or is to be
-// listed again: a lookup there lists it, recovery or not.
-int64_t RereadNames(Context &ctx, const NamesByDirectory &names) {
+// The re-read of the names of recovered objects, which the recovery made
+// unknown: one probe each, which records the object's attributes, xattrs and
+// target too. Not those in a directory of `rows.listed`, which is listed again.
+int64_t RereadNames(Context &ctx, const RowsToRecover &rows) {
   int64_t failed = 0;
-  for (const auto &[dir, unknown] : names) {
-    // False too if the directory's row went. An error is one that the names
-    // meet as well, and that is logged for them.
-    absl::StatusOr<bool> listed = ChildrenComplete(ctx, dir);
-    if (listed.ok() && !*listed) continue;
+  for (const auto &[dir, unknown] : rows.names) {
+    if (absl::c_binary_search(rows.listed, dir)) continue;
+    // Nothing below a name of mountpoints= is ever recorded.
+    if (ctx.mountpoints.Below(dir)) continue;
+    // The probe may have found the directory gone. (Another error is one that
+    // the names meet as well, and that is logged for them.)
+    if (absl::IsNotFound(GetAttr(ctx, dir).status())) continue;
     failed += RereadNamesOf(ctx, dir, unknown);
   }
   return failed;
+}
+
+// The re-read of the names that the cache had of the changed directory `dir`,
+// which no program had listed: each alone, as it was first read. None if `dir`
+// is no directory.
+int64_t RereadNamesIn(Context &ctx, InodeId dir) {
+  int64_t failed = 0;
+  int64_t cursor = 0;
+  while (true) {
+    absl::StatusOr<std::vector<UnknownRow>> rows =
+        ListUnknownRows(ctx, dir, cursor, kNamesOfOneCommit);
+    if (!rows.ok()) return failed + RereadFailed(dir, "names", rows.status());
+    if (rows->empty()) return failed;
+    std::vector<std::string> names;
+    names.reserve(rows->size());
+    for (UnknownRow &row : *rows) names.push_back(std::move(row.name));
+    cursor = rows->back().cursor;
+    failed += RereadNamesOf(ctx, dir, names);
+  }
 }
 
 // What a recovering start forgot (`rows`, of whose mutated ones `alive` still
@@ -6540,12 +6560,13 @@ int64_t RereadNames(Context &ctx, const NamesByDirectory &names) {
 // failed part stays unknown, no retry.
 void RereadRecovered(Context &ctx, const RowsToRecover &rows,
                      std::span<const InodeId> alive) {
-  int64_t failed = RereadNames(ctx, rows.names);
+  int64_t failed = RereadNames(ctx, rows);
   for (InodeId id : alive) {
-    if (!absl::c_binary_search(rows.listed, id)) continue;
-    failed += RereadFailed(id, "side", LookAtSide(ctx, id));
+    bool listed = absl::c_binary_search(rows.listed, id);
+    if (listed) failed += RereadFailed(id, "side", LookAtSide(ctx, id));
     if (ctx.mountpoints.Below(id)) continue;
-    failed += RereadFailed(id, "listing", RereadEveryName(ctx, id));
+    failed += listed ? RereadFailed(id, "listing", RereadEveryName(ctx, id))
+                     : RereadNamesIn(ctx, id);
   }
   for (InodeId id : alive) {
     if (ctx.dead_held.contains(id)) continue;
