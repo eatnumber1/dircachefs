@@ -347,7 +347,8 @@ Restart ==
                    running, ps, servedWrong, stamp, muts, bStop>>
 
 \* RecoverDirty, one transaction at normal durability: for a dirty
-\* D, forget every dentry of it and mark its listing incomplete (epoch
+\* D, make every dentry of it unknown, the row kept for its number (listing.tla,
+\* Recover), and mark its listing incomplete (epoch
 \* bump), mark its attributes unknown. As an image of what a recovery
 \* makes of a crash state it is also not dirty (the code keeps the dirty
 \* set until a sync point: Recover). (Recover
@@ -355,10 +356,11 @@ Restart ==
 \* calls it whatever clean_shutdown says; with an empty dirty set it
 \* changes nothing.)
 \* F's row likewise, whatever its reason: its attributes unknown.
+UnknownIfRow(v) == IF v = NoRow THEN NoRow ELSE Unknown
 RecoverD(d) ==
     IF d.dirty
     THEN [d EXCEPT !.dent = [x \in Names |-> IF x \in ENames THEN d.dent[x]
-                                            ELSE NoRow],
+                                            ELSE UnknownIfRow(d.dent[x])],
                    !.complete = FALSE,
                    !.epoch = d.epoch + 1, !.attrValid = FALSE, !.attr = 0,
                    !.dirty = FALSE, !.fDent = "unknown"]
@@ -379,7 +381,8 @@ RecoverF(d) ==
 \* complete.)
 RecoverE(d) ==
     IF d.edirty
-    THEN [d EXCEPT !.dent = [x \in Names |-> IF x \in ENames THEN NoRow
+    THEN [d EXCEPT !.dent = [x \in Names |-> IF x \in ENames
+                                            THEN UnknownIfRow(d.dent[x])
                                             ELSE d.dent[x]],
                    !.eattrValid = FALSE, !.eattr = 0, !.edirty = FALSE]
     ELSE d

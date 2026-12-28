@@ -456,7 +456,7 @@ cc_library(
     deps = [
         "//dcfs:context",
         "@bedrock//bedrock:escape",
-        "//fusewire:linux_uapi_fuse",
+        "@fusewire//fusewire:linux_uapi_fuse",
         "//dcfs:handle_identity",
         "//dcfs:metadata_cache",
         "//dcfs:migrate",
@@ -524,7 +524,7 @@ cc_library(
     alwayslink = True,
     visibility = ["//dcfs:__pkg__"],
     deps = [
-        "//fusewire:fuse_wire",
+        "@fusewire//fusewire:fuse_wire",
         "//dcfs:metadata_cache",
     ],
 )
@@ -565,7 +565,7 @@ cc_library(
     hdrs = ["in_process_mount.h"],
     visibility = ["//test/qemu:__pkg__"],
     deps = [
-        "//fusewire:proc_dir",
+        "@fusewire//fusewire:proc_dir",
         ":seeded_bitgen",
         "//dcfs:backing",
         "@bedrock//bedrock:backing_syscalls",
@@ -580,14 +580,14 @@ cc_library(
         "//dcfs:hidden_name_notes",
         "//dcfs:hidden_names",
         "@bedrock//bedrock:status",
-        "//fusewire:fuse_mount",
-        "//fusewire:interrupts",
-        "//fusewire:kernel_cache",
+        "@fusewire//fusewire:fuse_mount",
+        "@fusewire//fusewire:interrupts",
+        "@fusewire//fusewire:kernel_cache",
         "//dcfs:migrate",
         "//dcfs:mount_fds",
         "//dcfs:mount_options",
         "//dcfs:protocol_events",
-        "//fusewire:session_loop",
+        "@fusewire//fusewire:session_loop",
         "//dcfs:sqlite",
         "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock:termination_signals",
@@ -933,7 +933,7 @@ qemu_cc_test(
         "//dcfs:context",
         "//dcfs:device_id",
         "//dcfs:file_handle",
-        "//fusewire:linux_uapi_fuse",
+        "@fusewire//fusewire:linux_uapi_fuse",
         "//dcfs:metadata_cache",
         "//dcfs:migrate",
         "//dcfs:mount_fds",
@@ -1047,8 +1047,8 @@ cc_library(
         "@bedrock//bedrock:syscalls",
         "//dcfs:fuse_init_policy",
         "//dcfs:mounts_below",
-        "//fusewire:fuse_wire",
-        "//fusewire:init_choice",
+        "@fusewire//fusewire:fuse_wire",
+        "@fusewire//fusewire:init_choice",
         "@absl//absl/base:no_destructor",
         "@absl//absl/base:nullability",
         "@absl//absl/log",
@@ -1112,15 +1112,6 @@ wrapped_qemu_cc_test(
     ],
 )
 
-# The INIT offers of the tested kernels (fuse_init_offers.h), as
-# //test/qemu:kernel_facts_fuse_init_test pins them.
-cc_library(
-    name = "fuse_init_offers",
-    hdrs = ["fuse_init_offers.h"],
-    visibility = ["//test/qemu:__pkg__"],
-    deps = ["//fusewire:linux_uapi_fuse"],
-)
-
 # What the wire-format tests share (fuse_wire_cases.h): the INIT offers as
 # cases, a request type's index, and a decoded request spelled out.
 cc_library(
@@ -1129,9 +1120,9 @@ cc_library(
     hdrs = ["fuse_wire_cases.h"],
     visibility = ["//dcfs:__pkg__"],
     deps = [
-        ":fuse_init_offers",
-        "//fusewire:fuse_wire",
-        "//fusewire:linux_uapi_fuse",
+        "@fusewire//fusewire/testonly:fuse_init_offers",
+        "@fusewire//fusewire:fuse_wire",
+        "@fusewire//fusewire:linux_uapi_fuse",
         "@absl//absl/functional:overload",
         "@absl//absl/strings",
     ],

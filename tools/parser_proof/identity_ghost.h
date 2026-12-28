@@ -79,6 +79,10 @@ struct Identities {
   bool failed = false;
   // Whether an error says that the object may be gone (MayBeGone).
   bool said_may_be_gone = false;
+  // Whether one says that it is of a stale handle (OfAStaleHandle).
+  bool said_of_a_stale_handle = false;
+  // Whether the names that the cache lost were asked for.
+  bool asked_for_lost_names = false;
 };
 extern Identities g_identities __asm__("proof_identities_ghost");
 

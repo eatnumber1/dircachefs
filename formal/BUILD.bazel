@@ -3545,7 +3545,7 @@ tlc_test(
     name = "listing_reads_fail_test",
     resources = "default",
     size = "medium",
-    timeout = "long",
+    timeout = "eternal",  # 513 s on BuildBuddy, where listing_test takes 106 s
     config = "MC_listing_reads_fail.cfg",
     spec = "listing.tla",
 )
@@ -3596,6 +3596,7 @@ LISTING_VIOLATIONS = {
     "known_bugs/listing_probes_on": "Temporal properties were violated.",
     "known_bugs/listing_prunes_unlisted": "Invariant RowsTrue is violated",
     "known_bugs/listing_reads_none": "Temporal properties were violated.",
+    "known_bugs/listing_recover_deletes": "Invariant GivenOnce is violated",
     "known_bugs/listing_renumbers": "Invariant GivenOnce is violated",
     "MC_listing_reach_fill_ended": "Invariant NoFillEndedReached is violated",
     "MC_listing_reach_renamed_twice": "Invariant NoRenamedTwiceReached is violated",

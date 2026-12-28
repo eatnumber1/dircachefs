@@ -225,6 +225,14 @@ struct BackingFilesystem {
   // Pinned: NfsFactsTest.WhichOpensGetPassthroughOnAnNfsFile
   bool refuses_direct_append = false;
 
+  // Whether a program is told ESTALE of an object whose handle is stale though
+  // its name still holds it, as an NFS client tells it while its server does
+  // not find the file, for a moment perhaps: a call by path is then made again,
+  // once (fs/namei.c: retry_estale, Linux v6.18). Else it is EIO, as a disk's
+  // filesystem says itself of an inode that it cannot read.
+  // Pinned: FuseAbsentNameFactsTest.EstaleMakesTheKernelAskOnceMoreAndGiveThatError
+  bool passes_on_a_stale_handle = false;
+
   // Generically an fsync of each object.
   SyncScheme sync_scheme = SyncScheme::kEachObject;
 

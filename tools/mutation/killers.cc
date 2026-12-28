@@ -32,7 +32,7 @@ constexpr std::string_view kSmallAndMedium = "--test_size_filters=small,medium";
 constexpr std::string_view kDaemonQuery =
     R"(attr(srcs, "dcfs:main.cc", kind(cc_binary, //dcfs/...)))";
 constexpr std::string_view kSmallTestsQuery =
-    "attr(size, small, tests(//dcfs/... + //fusewire/...)) + ";
+    "attr(size, small, tests(//dcfs/...)) + ";
 
 std::string SetOf(std::span<const std::string> labels) {
   return absl::StrCat("set(", absl::StrJoin(labels, " "), ")");
@@ -52,8 +52,7 @@ std::vector<KillerPhase> ParsePhases(std::string_view text) {
 std::vector<KillerPhase> DefaultPhases(MutantLanguage language,
                                        bool small_only) {
   if (language == MutantLanguage::kCpp) {
-    return {{std::string(kFast), "//dcfs/...", "//fusewire/..."},
-            {std::string(kTraceTest)}};
+    return {{std::string(kFast), "//dcfs/..."}, {std::string(kTraceTest)}};
   }
   std::vector<KillerPhase> phases = {{std::string(kFast), "//formal/..."}};
   if (!small_only) {
@@ -161,9 +160,9 @@ absl::StatusOr<std::vector<std::string>> Killers::Labels(
 
 absl::StatusOr<std::vector<std::string>> Killers::OutsideTests(
     std::string_view size, std::span<const std::string> daemons) {
-  std::string tests = absl::StrCat(
-      "attr(size, ", size, ", rdeps(//dcfs/... + //fusewire/... + //test/..., ",
-      SetOf(daemons), "))");
+  std::string tests =
+      absl::StrCat("attr(size, ", size, ", rdeps(//dcfs/... + //test/..., ",
+                   SetOf(daemons), "))");
   // Not the manual ones, as `bazel test //test/...` does not take them.
   return Labels(
       absl::StrCat(tests, R"( except attr(tags, "\bmanual\b", )", tests, ")"));

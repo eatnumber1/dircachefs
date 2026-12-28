@@ -809,6 +809,32 @@ TEST_F(MetadataCacheTest, AReaderMissesNoNameAfterNegativeOnesAreForgotten) {
   EXPECT_THAT(ListNames(ctx_, dir, cursors.back()), ElementsAre("found"));
 }
 
+// An NFS client's reader goes on from its offset after a crash of dcfs, whose
+// next start believes nothing of a directory that was being changed. The
+// relisting finds the names in another order
+// (formal/known_bugs/listing_recover_deletes).
+TEST_F(MetadataCacheTest, AReaderGetsEachNameOnceOverARecovery) {
+  ASSERT_OK_AND_ASSIGN(InodeId dir, MakeDir(kRootInode, "dir", 20));
+  ASSERT_OK_AND_ASSIGN(UpsertResult file, Make(30));
+  for (std::string_view name : {"a", "b", "c"}) {
+    ASSERT_THAT(LinkDentry(ctx_, dir, name, file.id), IsOk());
+  }
+  ASSERT_THAT(MarkDirComplete(ctx_, dir, true), IsOk());
+  std::vector<int64_t> cursors = ListCursors(ctx_, dir);
+  ASSERT_THAT(cursors, ::testing::SizeIs(3));
+  std::array<InodeId, 1> changed = {dir};
+  ASSERT_THAT(MarkDirty(ctx_, changed), IsOk());
+
+  ASSERT_THAT(RecoverDirty(ctx_), IsOkAndHolds(1));
+  EXPECT_THAT(IsDirComplete(ctx_, dir), IsOkAndHolds(false));
+  for (std::string_view name : {"c", "a", "b"}) {
+    EXPECT_THAT(CachedLookup(ctx_, dir, name),
+                IsOkAndHolds(IsLookup(LookupResult::Kind::kUnknown)));
+    ASSERT_THAT(LinkDentry(ctx_, dir, name, file.id), IsOk());
+  }
+  EXPECT_THAT(ListNames(ctx_, dir, cursors[1]), ElementsAre("c"));
+}
+
 TEST_F(MetadataCacheTest, RecycledBackingInodeGetsNewRow) {
   ASSERT_OK_AND_ASSIGN(InodeId dir, MakeDir(kRootInode, "dir", 20));
   ASSERT_OK_AND_ASSIGN(UpsertResult old, Make(30, S_IFREG, 1));
@@ -2280,8 +2306,28 @@ TEST_F(MetadataCacheTest, APlaceholderWithoutItsCounterIsNotMade) {
               StatusIs(absl::StatusCode::kInternal));
 }
 
-// Recovery forgets a dirty directory's dentries, stubs included.
-TEST_F(MetadataCacheTest, RecoveryForgetsStubs) {
+// The directories with unknown names, one after the other, or why they cannot
+// be read.
+TEST_F(MetadataCacheTest, TheDirectoriesWithUnknownNamesAreFoundInOrder) {
+  ASSERT_OK_AND_ASSIGN(InodeId first, MakeDir(kRootInode, "first", 40));
+  ASSERT_OK_AND_ASSIGN(InodeId second, MakeDir(kRootInode, "second", 41));
+  ASSERT_THAT(db_.Exec("ALTER TABLE dentries RENAME TO taken"), IsOk());
+  EXPECT_THAT(NextWithUnknownNames(ctx_, 0), Not(IsOk()));
+  ASSERT_THAT(db_.Exec("ALTER TABLE taken RENAME TO dentries"), IsOk());
+  EXPECT_THAT(NextWithUnknownNames(ctx_, 0), IsOkAndHolds(Eq(std::nullopt)));
+  for (InodeId dir : {second, first}) {
+    ASSERT_THAT(MarkUnknown(ctx_, dir, std::vector<std::string>{"a", "b"}),
+                IsOk());
+  }
+  EXPECT_THAT(NextWithUnknownNames(ctx_, 0), IsOkAndHolds(first));
+  EXPECT_THAT(NextWithUnknownNames(ctx_, first), IsOkAndHolds(second));
+  EXPECT_THAT(NextWithUnknownNames(ctx_, second),
+              IsOkAndHolds(Eq(std::nullopt)));
+}
+
+// Recovery makes a dirty directory's names unknown, a refused one too. Its stub
+// stays until the name is known again, as after a mutation's phase 1.
+TEST_F(MetadataCacheTest, RecoveryForgetsARefusalAndKeepsItsStub) {
   ASSERT_OK_AND_ASSIGN(InodeId dir, MakeDir(kRootInode, "dir", 40));
   ASSERT_OK_AND_ASSIGN(
       InodeId mp,
@@ -2289,7 +2335,7 @@ TEST_F(MetadataCacheTest, RecoveryForgetsStubs) {
   const InodeId ids[] = {dir};
   ASSERT_THAT(MarkDirty(ctx_, ids), IsOk());
   ASSERT_THAT(RecoverDirty(ctx_), IsOkAndHolds(1));
-  EXPECT_THAT(GetSubvolume(ctx_, mp), StatusIs(absl::StatusCode::kNotFound));
+  EXPECT_THAT(GetSubvolume(ctx_, mp), IsOk());
   EXPECT_THAT(CachedLookup(ctx_, dir, "mp"),
               IsOkAndHolds(IsLookup(LookupResult::Kind::kUnknown)));
 }
@@ -4151,7 +4197,9 @@ TEST_F(MetadataCacheTest, RecoverDirtyForgetsExactlyTheDirtyEntries) {
   // incomplete, and its own dentry forgotten, so the root is incomplete.
   ASSERT_OK_AND_ASSIGN(CachedAttr d_attr, GetAttr(ctx_, d));
   EXPECT_FALSE(d_attr.valid);
-  EXPECT_THAT(CountRows(db_, absl::StrCat("dentries WHERE parent = ", d)),
+  EXPECT_THAT(CountRows(db_, absl::StrCat("dentries WHERE state != 'unknown' "
+                                          "AND parent = ",
+                                          d)),
               IsOkAndHolds(0));
   EXPECT_THAT(IsDirComplete(ctx_, d), IsOkAndHolds(false));
   EXPECT_THAT(CachedLookup(ctx_, kRootInode, "d"),

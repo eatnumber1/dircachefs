@@ -75,6 +75,10 @@ bool EndsAnOpen(Op op) {
   return op == Op::kFlush || op == Op::kRelease || op == Op::kReleasedir;
 }
 
+void AnswerAsTheSource(const DirCacheFS &fs, absl::Status &status) {
+  if (!status.ok()) status = fs.AsTheSourceAnswers(std::move(status));
+}
+
 // Serves one request as one frame of the protocol events (see
 // dcfs/protocol_events.h), which ends after the reply; a periodic sync
 // point after it is a frame of its own (AfterRequest). `handler(fs, fr)`
@@ -121,6 +125,7 @@ void Serve(const Incoming &in, const ProtocolRequest &unnumbered,
       return fs.ServeMountpoint(fr, request, *mountpoint,
                                 [&] { return handler(fs, fr); });
     }());
+    AnswerAsTheSource(fs, status);
     // Before the next request can reach a nodeid the request gave its row
     // back to without an entry reply (a listing's), or the invariant
     // checks read it.

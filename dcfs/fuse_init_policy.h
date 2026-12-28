@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // What dcfs answers a FUSE_INIT: the flags it grants and the limits it
-// names, for the reply //fusewire:fuse_wire encodes and SessionLoop sends. It
-// is the reply libfuse sent for dcfs
+// names, for the reply @fusewire//fusewire:fuse_wire encodes and SessionLoop
+// sends. It is the reply libfuse sent for dcfs
 // (docs/plan/notes/own-fuse-protocol-2026-12-19.md, section 1.3):
 // DirCacheFS's choices joined with libfuse 3.18.2's defaults (history: the
 // bytes were once held to libfuse's, which has left the build).

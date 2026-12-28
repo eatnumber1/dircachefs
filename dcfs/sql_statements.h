@@ -696,15 +696,18 @@ inline constexpr auto kSqlRecoverResetDirectoriesText =
 inline constexpr std::string_view kSqlRecoverResetDirectories =
     kSqlRecoverResetDirectoriesText;
 
+// (Not deleted: a listing's offsets are the rows' numbers.)
 inline constexpr auto kSqlRecoverResetDentriesText =
-    FixedString("DELETE FROM dentries WHERE parent IN ") +
+    FixedString(
+        "UPDATE dentries SET state = 'unknown', inode = NULL "
+        "WHERE parent IN ") +
     kRecoveredMutationInodes;
 inline constexpr std::string_view kSqlRecoverResetDentries =
     kSqlRecoverResetDentriesText;
 
 inline constexpr auto kSqlRecoverResetDentriesUnknownText =
     FixedString(
-        "UPDATE dentries SET state = 'unknown', inode = NULL WHERE inode IN ") +
+        "UPDATE dentries SET inode = NULL, state = 'unknown' WHERE inode IN ") +
     kRecoveredMutationInodes;
 inline constexpr std::string_view kSqlRecoverResetDentriesUnknown =
     kSqlRecoverResetDentriesUnknownText;
@@ -760,6 +763,10 @@ inline constexpr auto kSqlRecoverResetSymlinksText =
     kRecoveredMutationInodes;
 inline constexpr std::string_view kSqlRecoverResetSymlinks =
     kSqlRecoverResetSymlinksText;
+
+inline constexpr std::string_view kSqlNextWithUnknownNames =
+    "SELECT parent FROM dentries WHERE state = 'unknown' AND parent > ? "
+    "ORDER BY parent LIMIT 1";
 
 inline constexpr std::string_view kSqlUnknownRows =
     "SELECT rowid, name FROM dentries WHERE parent = ? AND rowid > ? "
@@ -1083,6 +1090,7 @@ inline constexpr std::array kAllSqlStatements = {
     kSqlForgetAllAttributes,
     kSqlForgetAllXattrValues,
     kSqlRecoverResetSymlinks,
+    kSqlNextWithUnknownNames,
     kSqlUnknownRows,
     kSqlTableExists,
     kSqlRootRow,

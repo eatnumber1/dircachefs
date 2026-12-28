@@ -281,8 +281,7 @@ absl::StatusOr<GraphScope> ScopeFromGraph(ProgramHost &host,
                           .directory = workspace,
                           .stdout_only = true};
   for (std::string_view argument :
-       {"query",
-        "kind(\"cc_.* rule\", //bedrock/... + //dcfs/... + //fusewire/...)",
+       {"query", "kind(\"cc_.* rule\", //dcfs/...)",
         "--output=streamed_jsonproto", "--noimplicit_deps"}) {
     query.argv.emplace_back(argument);
   }
@@ -290,8 +289,7 @@ absl::StatusOr<GraphScope> ScopeFromGraph(ProgramHost &host,
   ASSIGN_OR_RETURN(std::vector<CppRule> rules, ParseCppRules(printed));
   ASSIGN_OR_RETURN(
       std::string listed,
-      OutputOfProgram(host, {.argv = {"git", "ls-files", "-z", "--", "bedrock",
-                                      "dcfs", "fusewire"},
+      OutputOfProgram(host, {.argv = {"git", "ls-files", "-z", "--", "dcfs"},
                              .directory = workspace,
                              .stdout_only = true}));
   std::vector<std::string> files =
