@@ -40,9 +40,7 @@ struct FixedCache {
   int copies;
 };
 constexpr auto kFixedCaches = std::to_array<FixedCache>({
-    // Not measured with every package of the tree loaded (2026-12-27): all
-    // the archives of a machine that had built everything, less LLVM's, were
-    // 2.4 GB. With what the kernels load it was 983811957 B.
+    // 2277603295 B with every package of the tree loaded (run 52225192886).
     {.what = "the repository cache", .megabytes = 2400, .copies = 1},
     // 573855290 B.
     {.what = "the extracted LLVM", .megabytes = 580, .copies = 1},
