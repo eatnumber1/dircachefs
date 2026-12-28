@@ -1634,6 +1634,14 @@ class DirCacheFS : private Bookkeeping {
   // Pinned: FusePassthroughFactsTest.AWritersCloseLetsTheProgramStart
   bool KeepsWriteFd(const BackingFile &file) const;
 
+  // Whether a close(2) of an open is one on the backing, which can fail
+  // (Flush): `writable`, whether the open may write.
+  bool CloseCanFail(bool writable) const;
+
+  // The reply to an OPEN, CREATE or TMPFILE, but for its handle: a passthrough
+  // one, of `backing_id`, asks for no FLUSH where Flush would do nothing.
+  OpenReply OpenReplyOf(std::optional<int32_t> backing_id, bool writable) const;
+
   // `shared` opened again for writing with `flags` (O_ACCMODE, O_APPEND and
   // O_NONBLOCK, not to wait for a lease's holder, are looked at): the same
   // object, with the backing filesystem's own open-time checks (may_open).

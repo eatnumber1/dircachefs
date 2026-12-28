@@ -23,13 +23,13 @@ plain | write-fsync-32m | ms | 120
 plain | cold-read-32m | ms | 50
 plain | destroy-finishrun-500 | ms | 170
 plain | start-clean | ms | 100
-plain | start-after-crash-500-dirty | ms | 120
-plain | disk0-read | runs | 1481
-plain | disk0-read | bytes | 28800000
+plain | start-after-crash-500-dirty | ms | 130
+plain | disk0-read | runs | 1485
+plain | disk0-read | bytes | 28791808
 plain | disk1-read | runs | 453
 plain | disk1-read | bytes | 46913536
-plain | disk0-write | runs | 744
-plain | disk0-write | bytes | 101453824
+plain | disk0-write | runs | 736
+plain | disk0-write | bytes | 101474304
 plain | disk0-flush | runs | 219
 plain | disk0-flush | bytes | 0
 plain | disk1-write | runs | 799
@@ -37,8 +37,8 @@ plain | disk1-write | bytes | 177201152
 plain | disk1-flush | runs | 68
 plain | disk1-flush | bytes | 0
 
-plain | clock-at-end | ns | 1700000010405166827
-plain | rng-at-end | hash | 8747337882718136906
+plain | clock-at-end | ns | 1700000010415166827
+plain | rng-at-end | hash | 5261754509195449931
 
 # Upper bounds, in the plain build: the backing disk's runs (disk 1, vdb)
 # may only fall. Each is plain's measurement (the sanitizer builds' were 3218
@@ -59,14 +59,13 @@ cost | daemon | io_backing_resize_calls | 0
 cost | daemon | io_backing_sync_calls | 3
 cost | daemon | io_backing_write_bytes | 0
 cost | daemon | io_backing_write_calls | 0
-cost | daemon | io_cache_read_bytes | 37963860
-cost | daemon | io_cache_read_calls | 9274
+cost | daemon | io_cache_read_bytes | 38008916
+cost | daemon | io_cache_read_calls | 9285
 cost | daemon | io_cache_resize_calls | 25
 cost | daemon | io_cache_sync_calls | 82
-cost | daemon | io_cache_write_bytes | 98611132
-cost | daemon | io_cache_write_calls | 46101
+cost | daemon | io_cache_write_bytes | 98623372
+cost | daemon | io_cache_write_calls | 46102
 cost | daemon | requests_CREATE | 1004
-cost | daemon | requests_FLUSH | 1009
 cost | daemon | requests_FSYNC | 2
 cost | daemon | requests_GETATTR | 2009
 cost | daemon | requests_GETXATTR | 503

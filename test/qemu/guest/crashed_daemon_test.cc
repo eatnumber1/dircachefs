@@ -899,9 +899,7 @@ TEST_F(CrashedDaemonTest, AnOlderCacheIsNotReplacedWhileItsMountLives) {
   };
   goes_cold("/cache/older-5.db", "DROP TABLE held_mounts;");
   goes_cold("/cache/older-6.db", kAnotherBoot);
-  // FailedPrecondition: the dead mount's answer to the close (ENOTCONN).
-  ASSERT_THAT(left.reader.Close(),
-              StatusIs(absl::StatusCode::kFailedPrecondition));
+  ASSERT_THAT(left.reader.Close(), IsOk());
   left.holders.End();
   goes_cold("/cache/older-7.db", "");
 }
@@ -947,8 +945,7 @@ TEST_F(CrashedDaemonTest, FsckKeepsACorruptCacheWhileItsMountLives) {
     EXPECT_THAT(fsck("-y", sql), IsOkAndHolds(exits(1)));
     EXPECT_FALSE(cache_there());
   }
-  ASSERT_THAT(left.reader.Close(),
-              StatusIs(absl::StatusCode::kFailedPrecondition));
+  ASSERT_THAT(left.reader.Close(), IsOk());
   EXPECT_THAT(fsck("-y", ""), IsOkAndHolds(exits(1)));
   EXPECT_FALSE(cache_there());
 }

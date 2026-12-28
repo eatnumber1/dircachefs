@@ -101,9 +101,9 @@ TEST(DestroyWithOpenFileTest, TheShutdownWithAWriterLeftIsNotClean) {
   // A passthrough write needs no daemon: it reaches the backing file through
   // the dead mount (kernel_facts_dead_mount_test, DeadMountFactsTest).
   ASSERT_THAT(BackingWrite(writer, "+more", 5), IsOkAndHolds(5));
-  // The dead mount answers the close with ENOTCONN, which is its own answer.
-  EXPECT_THAT(reader.Close(), StatusIs(absl::StatusCode::kFailedPrecondition));
-  EXPECT_THAT(writer.Close(), StatusIs(absl::StatusCode::kFailedPrecondition));
+  // No close asks the dead daemon anything (FOPEN_NOFLUSH), so none fails.
+  EXPECT_THAT(reader.Close(), IsOk());
+  EXPECT_THAT(writer.Close(), IsOk());
   ASSERT_THAT(RunCommand({"/bin/umount", mnt}), IsOk());
   std::string w = absl::StrCat(src, "/w");
   EXPECT_THAT(ReadFileToString(w), IsOkAndHolds("written+more"));
@@ -200,7 +200,7 @@ TEST(DestroyWithOpenFileTest, ACapabilityAWriteAfterItRemovedIsNotServed) {
   ASSERT_TRUE(WIFEXITED(wait_status) && WEXITSTATUS(wait_status) == 0)
       << "wait status " << wait_status;
   ASSERT_THAT(BackingWrite(writer, "x", 1), IsOkAndHolds(1));
-  EXPECT_THAT(writer.Close(), StatusIs(absl::StatusCode::kFailedPrecondition));
+  EXPECT_THAT(writer.Close(), IsOk());
   ASSERT_THAT(RunCommand({"/bin/umount", mnt}), IsOk());
   ASSERT_EQ(Capability(c), "ENODATA");
 
@@ -241,7 +241,7 @@ TEST(DestroyWithOpenFileTest, TheAccessTimeOfAReadBeforeItIsKept) {
   ASSERT_OK_AND_ASSIGN(int wait_status, daemon->Reap());
   ASSERT_TRUE(WIFEXITED(wait_status) && WEXITSTATUS(wait_status) == 0)
       << "wait status " << wait_status;
-  EXPECT_THAT(reader.Close(), StatusIs(absl::StatusCode::kFailedPrecondition));
+  EXPECT_THAT(reader.Close(), IsOk());
   ASSERT_THAT(RunCommand({"/bin/umount", mnt}), IsOk());
 
   ASSERT_OK_AND_ASSIGN(std::unique_ptr<DaemonMount> again,
@@ -331,7 +331,7 @@ void ExpectTheDeadWriterKept(Stop stop) {
   // The last close takes the dead connection away (its superblock dies
   // with the detached mount's last hold: kernel_facts_fusectl_test); the
   // stat after it is a wake-up that sees it.
-  EXPECT_THAT(writer.Close(), StatusIs(absl::StatusCode::kFailedPrecondition));
+  EXPECT_THAT(writer.Close(), IsOk());
   ASSERT_OK_AND_ASSIGN(struct stat closed,
                        BackingFstatat(DirFd::kCwd, served_w));
   EXPECT_EQ(closed.st_size, 6);
@@ -409,7 +409,7 @@ TEST(DeadWriterTest, AReaderIsKeptUntilItGoes) {
   EXPECT_EQ(served.st_atim.tv_nsec, backing_r.st_atim.tv_nsec);
 
   // The dead mount's last hold goes; the stat after it is a wake-up.
-  EXPECT_THAT(reader.Close(), StatusIs(absl::StatusCode::kFailedPrecondition));
+  EXPECT_THAT(reader.Close(), IsOk());
   ASSERT_THAT(BackingFstatat(DirFd::kCwd, served_r), IsOk());
   ASSERT_THAT(WaitForDeadConnectionsGone(counters, *again), IsOk());
   EXPECT_THAT(again->Unmount(), IsOk());
@@ -454,7 +454,7 @@ TEST(DeadWriterTest, TheCapabilityItsWriteRemovesIsNotServed) {
   ASSERT_THAT(BackingPwrite(writer, "x", 1, 0), IsOkAndHolds(1));
   ASSERT_EQ(Capability(c), "ENODATA");
   EXPECT_EQ(Capability(served_c), "ENODATA");
-  EXPECT_THAT(writer.Close(), StatusIs(absl::StatusCode::kFailedPrecondition));
+  EXPECT_THAT(writer.Close(), IsOk());
   EXPECT_THAT(again->Unmount(), IsOk());
 }
 
@@ -509,7 +509,7 @@ TEST(DeadWriterTest, WithoutFusectlAtSysTheStartStillKeeps) {
       ReadFileToString(absl::StrCat("/proc/", pid, "/mountinfo")));
   EXPECT_FALSE(absl::StrContains(mountinfo, " - fusectl ")) << mountinfo;
   ASSERT_THAT(FusectlMountedAtSys(), IsOkAndHolds(false));
-  EXPECT_THAT(writer.Close(), StatusIs(absl::StatusCode::kFailedPrecondition));
+  EXPECT_THAT(writer.Close(), IsOk());
   EXPECT_THAT(again->Unmount(), IsOk());
 }
 
@@ -809,12 +809,11 @@ TEST(WrittenFileTest, AfterItsLastCloseNothingReadsTheBacking) {
   absl::StatusOr<Costs> reread =
       CostsOf(served, [&] { return ReadOpenEach(all, served); });
   ASSERT_THAT(reread, IsOk());
-  EXPECT_THAT(
-      WithoutForgets(*reread),
-      UnorderedElementsAre(
-          Pair("request.GETATTR", opened), Pair("request.OPEN", opened),
-          Pair("request.FLUSH", opened), Pair("request.RELEASE", opened),
-          Pair(std::string(kBackingCalls), 6 * opened)))
+  EXPECT_THAT(WithoutForgets(*reread),
+              UnorderedElementsAre(
+                  Pair("request.GETATTR", opened), Pair("request.OPEN", opened),
+                  Pair("request.RELEASE", opened),
+                  Pair(std::string(kBackingCalls), 6 * opened)))
       << "a reader's open and close";
   EXPECT_THAT(Counter(served, "transactions"),
               IsOkAndHolds(transactions + (2 * opened)));
@@ -903,7 +902,7 @@ TEST(DeadWriterTest, ALookupAfterACrashDoesNotRecordTheCapability) {
   ASSERT_THAT(BackingPwrite(writer, "x", 1, 0), IsOkAndHolds(1));
   ASSERT_EQ(Capability(c), "ENODATA");
   EXPECT_EQ(Capability(served), "ENODATA");
-  EXPECT_THAT(writer.Close(), StatusIs(absl::StatusCode::kFailedPrecondition));
+  EXPECT_THAT(writer.Close(), IsOk());
   EXPECT_THAT(again->Unmount(), IsOk());
 }
 
@@ -924,7 +923,7 @@ TEST(DeadWriterTest, ASetxattrDoesNotRecordTheCapability) {
   ASSERT_THAT(BackingPwrite(writer, "x", 1, 0), IsOkAndHolds(1));
   ASSERT_EQ(Capability(c), "ENODATA");
   EXPECT_EQ(Capability(served), "ENODATA");
-  EXPECT_THAT(writer.Close(), StatusIs(absl::StatusCode::kFailedPrecondition));
+  EXPECT_THAT(writer.Close(), IsOk());
   EXPECT_THAT(again->Unmount(), IsOk());
 }
 
@@ -949,7 +948,7 @@ TEST(DeadWriterTest, AnOwnReleaseLeavesTheFileKept) {
   ASSERT_THAT(BackingPwrite(writer, "cdef", 4, 2), IsOkAndHolds(4));
   ASSERT_OK_AND_ASSIGN(struct stat st, BackingFstatat(DirFd::kCwd, served));
   EXPECT_EQ(st.st_size, 6);
-  EXPECT_THAT(writer.Close(), StatusIs(absl::StatusCode::kFailedPrecondition));
+  EXPECT_THAT(writer.Close(), IsOk());
   EXPECT_THAT(again->Unmount(), IsOk());
 }
 
@@ -984,6 +983,7 @@ TEST(DeadWriterTest, AnOwnReleaseClosesItsWriteDescriptor) {
   ASSERT_THAT(CloseAndWaitForRelease(own, counters, *again), IsOk());
   EXPECT_THAT(DaemonFdsOn(*again, w), IsOkAndHolds(1));
   ASSERT_THAT(CloseAndWaitForRelease(reader, counters, *again), IsOk());
+  // A declined open's close asks its daemon, which is dead (ENOTCONN).
   EXPECT_THAT(writer.Close(), StatusIs(absl::StatusCode::kFailedPrecondition));
   EXPECT_THAT(again->Unmount(), IsOk());
 }
@@ -1017,7 +1017,7 @@ TEST(DeadWriterTest, TheStopKeepsAKeptFilesRow) {
   ASSERT_THAT(BackingPwrite(writer, "def", 3, 3), IsOkAndHolds(3));
   // The dead mount's last hold: its connection goes with it
   // (kernel_facts_fusectl_test).
-  EXPECT_THAT(writer.Close(), StatusIs(absl::StatusCode::kFailedPrecondition));
+  EXPECT_THAT(writer.Close(), IsOk());
   ASSERT_OK_AND_ASSIGN(std::unique_ptr<DaemonMount> third,
                        StartDcfsMount(spec));
   ASSERT_OK_AND_ASSIGN(std::string log, third->Log());
@@ -1044,7 +1044,7 @@ TEST(DeadWriterTest, AFileStillKeptAtTheStopIsKeptAgain) {
         << "start " << start << ": " << log;
     ASSERT_THAT(again->Unmount(), IsOk());
   }
-  EXPECT_THAT(writer.Close(), StatusIs(absl::StatusCode::kFailedPrecondition));
+  EXPECT_THAT(writer.Close(), IsOk());
 }
 
 // D5 (e): a crash, a start that keeps a file, a writer of another file left
@@ -1063,8 +1063,8 @@ TEST(DeadWriterTest, TwoCrashesLeaveTwoConnectionsBothLookedAt) {
                        StartDcfsMount(spec));
   ASSERT_OK_AND_ASSIGN(std::string log, third->Log());
   EXPECT_TRUE(absl::StrContains(log, absl::StrCat("2 ", kKept))) << log;
-  EXPECT_THAT(first.Close(), StatusIs(absl::StatusCode::kFailedPrecondition));
-  EXPECT_THAT(second.Close(), StatusIs(absl::StatusCode::kFailedPrecondition));
+  EXPECT_THAT(first.Close(), IsOk());
+  EXPECT_THAT(second.Close(), IsOk());
   EXPECT_THAT(third->Unmount(), IsOk());
 }
 

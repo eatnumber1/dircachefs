@@ -511,6 +511,32 @@ TEST(PassthroughRightsFactsTest, OnlyPassthroughOpensJoinAPassthroughInode) {
   EXPECT_EQ(server->reads()[0].size, 4u);
 }
 
+// fs/fuse/file.c:fuse_flush: a close of an open that was answered with
+// FOPEN_NOFLUSH sends no FLUSH, whatever another open of the inode was.
+TEST(PassthroughRightsFactsTest, ACloseSendsNoFlushWhereTheOpenSaidSo) {
+  ASSERT_OK_AND_ASSIGN(std::string backing, NewBackingFile("noflush"));
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<PassthroughServer> server,
+                       PassthroughServer::Start("noflush", backing, false));
+  ASSERT_OK_AND_ASSIGN(int32_t id, server->Register({}));
+  server->AnswerOpens(
+      {Pure(id), {.open_flags = FOPEN_NOFLUSH, .backing_id = id}});
+  auto open = [&] { return OpenFile(server->In("f"), O_RDWR); };
+  ASSERT_OK_AND_ASSIGN(FileDescriptor flushed, server->Serve(open));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor unflushed, server->Serve(open));
+  auto flushes_of = [&](FileDescriptor fd) {
+    auto count = [&] {
+      auto it = server->opcodes().find(FUSE_FLUSH);
+      return it == server->opcodes().end() ? size_t{0} : it->second;
+    };
+    size_t before = count();
+    EXPECT_THAT(server->Serve([&] { return syscalls::close(std::move(fd)); }),
+                IsOk());
+    return count() - before;
+  };
+  EXPECT_EQ(flushes_of(std::move(unflushed)), 0u);
+  EXPECT_EQ(flushes_of(std::move(flushed)), 1u);
+}
+
 // fs/fuse/iomode.c:fuse_inode_uncached_io_start: a second backing file of the
 // inode is EBUSY while any passthrough open of it lives (the open fails with
 // EIO), and the inode takes another once the last one is closed.

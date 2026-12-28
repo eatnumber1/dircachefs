@@ -75,9 +75,9 @@ absl::Status Write(const FileDescriptor &fd, const std::string &path,
   return absl::OkStatus();
 }
 
-// The requests in `costs`, as " OP=count" each. Every window has one FLUSH,
-// with no write too: it is the reading's own, whose child closes its copy of
-// the file's descriptor.
+// The requests in `costs`, as " OP=count" each. Where dcfs serves the writes,
+// every window has one FLUSH, with no write too: it is the reading's own, whose
+// child closes its copy of the file's descriptor.
 std::string Requests(const Costs &costs) {
   std::string text;
   for (const auto &[name, count] : WithoutForgets(costs)) {
@@ -122,14 +122,14 @@ TEST(DcfsPassthroughWriteRequestsTest, WhatAWriteAsksOfDcfs) {
   ASSERT_THAT(Mkdir(source), IsOk());
   EXPECT_THAT(
       RequestsOver("passthrough", source),
-      IsOkAndHolds("no_write: request.FLUSH=1\n"
-                   "one_small: request.FLUSH=1 request.GETXATTR=1\n"
-                   "appends: request.FLUSH=1 request.GETXATTR=1\n"
-                   "rewrites: request.FLUSH=1 request.GETXATTR=1\n"
-                   "rewrites_with_stat: request.FLUSH=1 request.GETATTR=256 "
-                   "request.GETXATTR=256\n"
-                   "one_mib: request.FLUSH=1 request.GETXATTR=1\n"
-                   "two_mib: request.FLUSH=1 request.GETXATTR=1\n"));
+      IsOkAndHolds(
+          "no_write:\n"
+          "one_small: request.GETXATTR=1\n"
+          "appends: request.GETXATTR=1\n"
+          "rewrites: request.GETXATTR=1\n"
+          "rewrites_with_stat: request.GETATTR=256 request.GETXATTR=256\n"
+          "one_mib: request.GETXATTR=1\n"
+          "two_mib: request.GETXATTR=1\n"));
 }
 
 // An overlayfs over an overlayfs gets no passthrough
