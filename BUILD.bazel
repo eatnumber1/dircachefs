@@ -103,8 +103,6 @@ filegroup(
 #   tools/bazel build //:agents && install -m 644 bazel-bin/agents.md AGENTS.md
 agents_page(
     name = "agents",
-    # groundrules's in MODULE.bazel.
-    commit = "eb3effd0b5c08d043dab8d2b1cde0505cf1cc33e",
     page = "AGENTS.md",
     rules = glob(
         ["docs/rules/*/*.md"],

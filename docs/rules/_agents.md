@@ -15,48 +15,14 @@ small part of English that a program reads and compares.
 "Agent" is everyone who works here: russ's sessions (Integration is one), their
 workers and the cloud threads.
 
-## What protects the product
+<!-- shared rules -->
 
-<!-- rule: style/test-first -->
+## What is dcfs's own
+
 <!-- rule: process/broken-main-blocks-merges -->
-<!-- rule: process/test-weakening -->
-<!-- rule: style/never-lower-coverage -->
-<!-- rule: style/warnings-are-errors -->
 <!-- rule: style/tests-in-qemu -->
-<!-- rule: style/everything-through-bazel -->
 <!-- rule: process/tools-bazel -->
-<!-- rule: process/no-host-programs -->
-<!-- rule: process/bazel-kvm -->
-<!-- rule: process/build-on-buildbuddy -->
 <!-- rule: design/root-required -->
-<!-- rule: style/no-timers -->
-<!-- rule: style/test-each-behaviour-one-way -->
-
-## What protects the machine
-
-<!-- rule: process/docker-is-production -->
-<!-- rule: process/keys-stay-on-this-machine -->
 <!-- rule: process/never-push -->
-<!-- rule: process/kill-only-your-own -->
-<!-- rule: agents/no-pkill-self -->
-<!-- rule: agents/no-polling-loops -->
-<!-- rule: process/numbered-trusted-lanes -->
-<!-- rule: process/warm-lanes-only -->
-<!-- rule: process/bazel-output-bases -->
-
-## How a change lands
-
-<!-- rule: agents/cd-into-lane -->
-<!-- rule: process/stay-in-lane -->
-<!-- rule: process/one-review -->
 <!-- rule: process/landing -->
-<!-- rule: process/merge-without-approval -->
-<!-- rule: process/coauthor-trailer -->
-<!-- rule: process/main-checkout-never-dirty -->
-
-## How we stay fast
-
-<!-- rule: process/little-process -->
-<!-- rule: style/mechanize-rules -->
-<!-- rule: process/repository-tools -->
 <!-- rule: style/search-before-writing -->
