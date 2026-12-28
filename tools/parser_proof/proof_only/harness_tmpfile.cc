@@ -14,7 +14,7 @@
 // - of a failed one nothing is left: no open, no handle, no registration, no
 //   descriptor, no hold, no written and no unnamed file, and no row, unless the
 //   delete of that is refused, which is then tried again
-//   (DirCacheFS::refused_deletes_) if the row is still of the generation that
+//   (DirCacheFS::deletes_) if the row is still of the generation that
 //   dcfs read of it then;
 // - dcfs has open the descriptor that the opens share and at most one to write
 //   with, and nothing else: none is lost and none is closed twice.

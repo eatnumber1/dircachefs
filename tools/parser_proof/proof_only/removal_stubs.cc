@@ -574,9 +574,9 @@ absl::StatusOr<FileDescriptor> OpenNode(Context &, InodeId id, int) {
 }
 
 // The record of a removed object, once its row is gone for good. (`void *`: the
-// record's type is DirCacheFS's own.)
+// stubs know no RemovedFiles.)
 void KeepRecord(void *absl_nonnull, InodeId id, void *absl_nonnull) __asm__(
-    "_ZN4dcfs10DirCacheFS14RemovedRecords4KeepElNS0_7RemovedE");
+    "_ZN4dcfs12RemovedFiles4KeepElNS_11RemovedFileE");
 void KeepRecord(void *absl_nonnull, InodeId id, void *absl_nonnull) {
   Check(id == g_removal.child && g_removal.held && g_removal.counted,
         "kept-not-held");

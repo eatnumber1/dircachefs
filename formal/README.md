@@ -6855,7 +6855,7 @@ started from. The clock's limit of four changes with a row is the one exception.
 disk is full. The kernel reads an open file with no request to dcfs, and the
 backing moves its access time, so an open first records that the file's
 attributes are not known. When that cannot be written the open is answered all
-the same (`DirCacheFS::HoldForReading`; docs/design.md, "An open for reading
+the same (`FileHolds::HoldForReading`; docs/design.md, "An open for reading
 that cannot be recorded").
 
 It is a module of its own: one file, its row, and the mark below, whose steps

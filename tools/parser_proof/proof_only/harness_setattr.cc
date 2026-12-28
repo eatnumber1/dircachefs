@@ -66,6 +66,7 @@
 #include "bedrock/capability_set.h"
 #include "bedrock/status.h"
 #include "dcfs/dir_cache_fs.h"
+#include "dcfs/file_holds.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/open_files.h"
 #include "fusewire/fuse_request.h"
@@ -93,12 +94,15 @@ template struct Expose<BackingFilesTag, &OpenFiles::files_>;
 using OpenRecord =
     std::remove_reference_t<decltype(std::declval<OpenFiles &>().*
                                      MemberOf(BackingFilesTag()))>::value_type;
+struct HoldsTag {};
+constexpr auto MemberOf(HoldsTag);
+template struct Expose<HoldsTag, &DirCacheFS::holds_>;
 struct OpenForWriteTag {};
 constexpr auto MemberOf(OpenForWriteTag);
-template struct Expose<OpenForWriteTag, &DirCacheFS::open_for_write_>;
+template struct Expose<OpenForWriteTag, &FileHolds::writing_>;
 struct OpenFilesHeldTag {};
 constexpr auto MemberOf(OpenFilesHeldTag);
-template struct Expose<OpenFilesHeldTag, &DirCacheFS::open_files_held_>;
+template struct Expose<OpenFilesHeldTag, &FileHolds::held_>;
 
 // The run takes one of these (WHAT): the cases of all in one take crux far
 // longer than apart.
@@ -420,10 +424,12 @@ void ProveRequest(const Case &c) {
   Storage<DirCacheFS> fs;
   new (&fs.value) DirCacheFS(ctx.get(), options.value, absl::UnixEpoch());
   if (IsOpen(c)) {
-    (fs.value.*MemberOf(OpenFilesHeldTag())).insert(kRequestInode);
+    ((fs.value.*MemberOf(HoldsTag())).*MemberOf(OpenFilesHeldTag()))
+        .insert(kRequestInode);
   }
   if (IsWriter(c)) {
-    (fs.value.*MemberOf(OpenForWriteTag())).insert(kRequestInode);
+    ((fs.value.*MemberOf(HoldsTag())).*MemberOf(OpenForWriteTag()))
+        .insert(kRequestInode);
   }
   Storage<FuseRequest> fuse;
   InodeId id = c.object == Object::kStub ? kStub : kRequestInode;

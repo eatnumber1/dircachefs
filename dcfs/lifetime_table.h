@@ -122,7 +122,7 @@ class LifetimeTable {
   struct CloseFd {
     Fd fd;
   };
-  // `id` now has a removed record (RemovedRecords::Keep's identities).
+  // `id` now has a removed record (RemovedFiles::Keep's identities).
   struct KeepRecord {
     Ino id;
   };
@@ -351,7 +351,7 @@ class LifetimeTable {
     // A row already gone leaves nothing to answer from; a nodeid the kernel
     // does not hold, nothing to answer.
     if (in.held.has_value() && in.row.has_value() && lookups_.contains(in.id)) {
-      // In place of any record it had (RemovedRecords::Keep).
+      // In place of any record it had (RemovedFiles::Keep).
       if (records_.contains(in.id)) {
         DropRecordOf(in.id, /*give_row_back=*/false, effects);
       }

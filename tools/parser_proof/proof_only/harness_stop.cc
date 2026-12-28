@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The opens that are left at a stop (dcfs/dir_cache_fs.cc: Destroy, as it is,
 // with EndPassthrough, EndOpensNoProgramHas, NoProgramHasOpen, HearWriteError,
-// EndLastOpen, HoldUntilForget, KeepHolds, ReconcileHold and
+// EndLastOpen, HoldUntilForget, KeepHolds, FileHolds::Reconcile and
 // dcfs/open_files.cc), for crux-llvm, over the stubs of the descriptors, of the
 // registration, of the metadata cache, of the question whether a file is open,
 // and of the steps of DESTROY that are not about opens (open_stubs.cc,

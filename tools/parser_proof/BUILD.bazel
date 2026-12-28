@@ -1373,7 +1373,7 @@ REMOVAL_STUBS = LOG_STUBS + SMALL_TABLE_STUB + [
     "rERKl",
     "_ZN4absl12lts_2026081718container_internal12raw_hash_setINS1_17FlatHas" +
     "hMapPolicyIlmEEJEE4findIlEENS5_8iteratorERKl",
-    "_ZN4dcfs10DirCacheFS14RemovedRecords4KeepElNS0_7RemovedE",
+    "_ZN4dcfs12RemovedFiles4KeepElNS_11RemovedFileE",
     "_ZN4dcfs10UpdateAttrERNS_7ContextElRK5statx",
     "_ZN4dcfs11BeginRemoveERNS_7ContextElNSt3__117basic_string_viewIcNS2_11" +
     "char_traitsIcEEEEl",
@@ -2063,17 +2063,17 @@ call_proof(
         (
             "held_during_the_record",
             "failed-end-changed-rows",
-            "  open_files_held_.erase(id);\n" +
+            "  holds_.LetGo(id);\n" +
             "  if (writes) {",
             "  if (writes) {\n" +
-            "    open_files_held_.erase(id);",
+            "    holds_.LetGo(id);",
         ),
         (
             "failed_record_not_held",
             "hold-row",
             "      // next start (cache::RecoverDirty) if no release " +
             "records first.\n" +
-            "      open_files_held_.insert(id);\n",
+            "      holds_.Hold(id);\n",
             "      // next start (cache::RecoverDirty) if no release " +
             "records first.\n",
         ),
@@ -2118,39 +2118,37 @@ call_proof(
             "current",
             "    if (absl::Status filled = FillReleasedAttrs(ctx_, id, fd, " +
             "IsWrittenFile(id),",
-            "    open_for_write_.insert(id);\n" +
+            "    holds_.BeginWriting(id);\n" +
             "    if (absl::Status filled = FillReleasedAttrs(ctx_, id, fd, " +
             "IsWrittenFile(id),",
         ),
         (
             "unmarked_left",
             "unmarked-left",
-            "    if (!open_files_held_.contains(id) && " +
-            "unmarked_holds_.erase(id) == 1) {",
-            "    if (!open_files_held_.contains(id) && " +
-            "unmarked_holds_.contains(id)) {",
+            "  if (!Holds(id) && unmarked_.erase(id) == 1) ",
+            "  if (!Holds(id) && unmarked_.contains(id)) ",
+            "file_holds.cc",
         ),
         (
             "writers_unmarked_left",
             "unmarked-left",
-            "  } else if (unmarked_holds_.erase(id) == 1 &&",
-            "  } else if (unmarked_holds_.contains(id) &&",
+            "  } else if (unmarked_.erase(id) == 1 &&",
+            "  } else if (unmarked_.contains(id) &&",
+            "file_holds.cc",
         ),
         (
             "unmarked_lost",
             "unmarked-lost",
-            "    if (!open_files_held_.contains(id) && " +
-            "unmarked_holds_.erase(id) == 1) {",
-            "    if (unmarked_holds_.erase(id) == 1) {",
+            "  if (!Holds(id) && unmarked_.erase(id) == 1) ",
+            "  if (unmarked_.erase(id) == 1) ",
+            "file_holds.cc",
         ),
         (
             "no_sync_point",
             "no-sync-point-for-the-row",
-            "unmarked_holds_.erase(id) == 1) {\n" +
-            "      NoteNoLongerKept(id);\n" +
-            "    }",
-            "unmarked_holds_.erase(id) == 1) {\n" +
-            "    }",
+            "  if (!Holds(id) && unmarked_.erase(id) == 1) NoteNoLongerKept(id);\n",
+            "  if (!Holds(id)) unmarked_.erase(id);\n",
+            "file_holds.cc",
         ),
         (
             "noted_unread",
@@ -2186,10 +2184,9 @@ call_proof(
         (
             "written_hold_not_wanted",
             "hold-lost",
-            "      open_files_held_.contains(id) || written || " +
-            "ctx_.dead_held.contains(id);",
-            "      open_files_held_.contains(id) || " +
-            "ctx_.dead_held.contains(id);",
+            "held_.contains(id) || written || ctx_.dead_held",
+            "held_.contains(id) || ctx_.dead_held",
+            "file_holds.cc",
         ),
     ],
     replaced = RELEASE_STUBS + HOLD_STUBS + NO_SQLITE_STUBS,
@@ -5613,7 +5610,7 @@ XATTR_REQUEST_REPLACED = (LOG_STUBS + SMALL_TABLE_STUB +
      "ashMapPolicyIlN4dcfs11BackingFileEEEJEE4findIlEENS7_8ite" +
      "ratorERKl"),
     ("_ZN4absl12lts_2026081718container_internal12raw_hash_setINS1_17FlatH" +
-     "ashMapPolicyIlN4dcfs10DirCacheFS7RemovedEEEJEE4findIlEENS8_8iterator" +
+     "ashMapPolicyIlN4dcfs11RemovedFileEEEJEE4findIlEENS7_8iterator" +
      "ERKl"),
     ("_ZN4dcfs10SetXattrFdERKN7bedrock11CredentialsERKNS0_14FileDescriptor" +
      "ENSt3__117basic_string_viewIcNS7_11char_traitsIcEEEESB_i"),
@@ -6110,7 +6107,10 @@ SETATTR_DEPS = [
     ":xattr_request_ghost",
     "//dcfs:dir_cache_fs",
     "//dcfs:metadata_cache",
+    "//dcfs:file_holds",
     "//dcfs:open_files",
+    "//dcfs:pending_deletes",
+    "//dcfs:removed_files",
     "@fusewire//fusewire:fuse_request",
     "@fusewire//fusewire:fuse_wire",
     "@fusewire//fusewire:kernel_cache",
@@ -6464,7 +6464,7 @@ SETATTR_DEPS = [
                     "a_closed_files_caller_looked_at",
                     "caller-looked-at",
                     "  bool write_removal = SetsNothing(update) && " +
-                    "open_for_write_.contains(id) &&\n",
+                    "holds_.IsWriting(id) &&\n",
                     "  bool write_removal = SetsNothing(update) &&\n",
                 ),
             ],
@@ -8701,9 +8701,12 @@ cc_library(
         "//dcfs:cache_mark",
         "//dcfs:context",
         "//dcfs:dir_cache_fs",
+        "//dcfs:file_holds",
         "//dcfs:metadata_cache",
         "//dcfs:open_files",
+        "//dcfs:pending_deletes",
         "//dcfs:protocol_events",
+        "//dcfs:removed_files",
         "//dcfs:sqlite",
         "//dcfs:written_files",
         "@absl//absl/random",
@@ -8721,7 +8724,10 @@ OPEN_DEPS = [
     ":open_file_state",
     ":open_ghost",
     "//dcfs:dir_cache_fs",
+    "//dcfs:file_holds",
     "//dcfs:open_files",
+    "//dcfs:pending_deletes",
+    "//dcfs:removed_files",
     "//dcfs:protocol_events",
     "@fusewire//fusewire:fuse_request",
 ]
@@ -8813,7 +8819,7 @@ call_proof(
         (
             "refused_writers_hold_left",
             "open-files",
-            "        if (held_here) open_files_held_.erase(id);\n",
+            "        if (held_here) holds_.LetGo(id);\n",
             "",
         ),
         (
@@ -8825,8 +8831,8 @@ call_proof(
         (
             "failed_hold_ignored",
             "granted-without-a-hold",
-            "      RETURN_IF_ERROR(HoldForReading(id, /*joins=*/false));\n",
-            "      HoldForReading(id, /*joins=*/false).IgnoreError();\n",
+            "      RETURN_IF_ERROR(holds_.HoldForReading(id, /*joins=*/false));\n",
+            "      holds_.HoldForReading(id, /*joins=*/false).IgnoreError();\n",
         ),
         (
             "mark_left",
@@ -8834,21 +8840,24 @@ call_proof(
             "  if (absl::Status removed = ctx_.mark->Remove(); " +
             "!removed.ok()) {",
             "  if (absl::Status removed; !removed.ok()) {",
+            "file_holds.cc",
         ),
         (
             "servers_atime_overlooked",
             "granted-without-a-hold",
             "  if (ReadsMoveNoAtime(ctx_)) {",
             "  if (ctx_.atime == AtimePolicy::kNever) {",
+            "file_holds.cc",
         ),
         (
             "missing_hold_forgotten",
             "missing-hold-not-kept",
-            "  unmarked_holds_.insert(id);\n" +
+            "  unmarked_.insert(id);\n" +
             "  return absl::OkStatus();\n" +
-            "}\n\nvoid DirCacheFS::ReconcileUnmarked",
+            "}\n\nabsl::Status FileHolds::ReconcileRow",
             "  return absl::OkStatus();\n" +
-            "}\n\nvoid DirCacheFS::ReconcileUnmarked",
+            "}\n\nabsl::Status FileHolds::ReconcileRow",
+            "file_holds.cc",
         ),
         (
             "hold_not_this_opens",
@@ -8927,11 +8936,11 @@ call_proof(
         (
             "an_interrupt_looked_for",
             "looks-for-an-interrupt",
-            "  // Whether this open put `id` in open_files_held_ (its " +
+            "  // Whether this open put `id` in holds_ (its " +
             "undo takes it out).\n",
             "  RETURN_IF_ERROR(CheckInterrupted(ctx_, " +
             "InterruptionPoint(\"a\")));\n" +
-            "  // Whether this open put `id` in open_files_held_ (its " +
+            "  // Whether this open put `id` in holds_ (its " +
             "undo takes it out).\n",
         ),
     ],
@@ -8987,7 +8996,7 @@ call_proof(
         (
             "missing_hold_not_written",
             "granted-without-a-hold",
-            "    if (!writable) RETURN_IF_ERROR(HoldForReading(id, " +
+            "    if (!writable) RETURN_IF_ERROR(holds_.HoldForReading(id, " +
             "/*joins=*/true));\n",
             "",
         ),
@@ -8996,6 +9005,7 @@ call_proof(
             "granted-without-a-hold",
             "    if (mutation.ok() && *mutation) return absl::OkStatus();",
             "    if (mutation.ok()) return absl::OkStatus();",
+            "file_holds.cc",
         ),
         (
             "registration_not_told",
@@ -9186,14 +9196,14 @@ call_proof(
             "refused_delete_not_kept",
             "row-of-no-link",
             "                   << id << \": \" << retired;\n" +
-            "      NoteRefusedDelete(id, std::move(held));\n",
+            "      deletes_.NoteRefused(id, std::move(held));\n",
             "                   << id << \": \" << retired;\n",
         ),
         (
             "refused_delete_lets_the_file_go",
             "refused-without-a-descriptor",
-            "      NoteRefusedDelete(id, std::move(held));\n",
-            "      NoteRefusedDelete(id, std::nullopt);\n",
+            "      deletes_.NoteRefused(id, std::move(held));\n",
+            "      deletes_.NoteRefused(id, std::nullopt);\n",
         ),
         (
             "earlier_refusal_dropped",
@@ -9201,7 +9211,7 @@ call_proof(
             "  open_files_.Erase(id);\n" +
             "  ctx_.events->FileReleased",
             "  open_files_.Erase(id);\n" +
-            "  refused_deletes_.erase(id);\n" +
+            "  deletes_.Drop(id);\n" +
             "  ctx_.events->FileReleased",
         ),
         (
@@ -9210,10 +9220,7 @@ call_proof(
             "  open_files_.Erase(id);\n" +
             "  ctx_.events->FileReleased",
             "  open_files_.Erase(id);\n" +
-            "  if (auto refused = refused_deletes_.find(id);\n" +
-            "      refused != refused_deletes_.end()) {\n" +
-            "    refused->second.held.reset();\n" +
-            "  }\n" +
+            "  deletes_.Forgotten(id);\n" +
             "  ctx_.events->FileReleased",
         ),
         (
@@ -9222,7 +9229,7 @@ call_proof(
             "  open_files_.Erase(id);\n" +
             "  ctx_.events->FileReleased",
             "  open_files_.Erase(id);\n" +
-            "  unread_removals_.erase(id);\n" +
+            "  deletes_.Forgotten(id);\n" +
             "  ctx_.events->FileReleased",
         ),
         (
@@ -9234,7 +9241,7 @@ call_proof(
         (
             "made_delete_tried_again",
             "deleted-yet-refused",
-            "  refused_deletes_.erase(id);\n" +
+            "  deletes_.Drop(id);\n" +
             "  // Its held descriptor",
             "  // Its held descriptor",
         ),
@@ -9494,7 +9501,7 @@ call_proof(
             "hold_reconciled",
             "rows",
             "  if (CloseCanFail(found.open.writable)) {\n",
-            "  ReconcileHold(found.open.ino).IgnoreError();\n" +
+            "  holds_.Reconcile(found.open.ino).IgnoreError();\n" +
             "  if (CloseCanFail(found.open.writable)) {\n",
         ),
     ],
@@ -9895,7 +9902,7 @@ call_proof(
         (
             "writers_failed_mark_unsaid",
             "writers-hold-not-an-opens",
-            "    if (writer && !marked.ok()) unmarked_holds_.insert(id);\n",
+            "    if (writer && !marked.ok()) holds_.NoteUnmarked(id);\n",
             "",
         ),
         (
@@ -9968,7 +9975,7 @@ call_proof(
             "open-files",
             "    if (!NoProgramHasOpen(id, file)) continue;\n",
             "    if (!NoProgramHasOpen(id, file)) {\n" +
-            "      open_files_held_.erase(id);\n" +
+            "      holds_.LetGo(id);\n" +
             "      continue;\n" +
             "    }\n",
         ),
@@ -10050,7 +10057,7 @@ call_proof(
         (
             "ended_though_the_record_failed",
             "open-files-left",
-            "    if (open_files_held_.contains(id)) continue;\n" +
+            "    if (holds_.Holds(id)) continue;\n" +
             "    HoldUntilForget(id, file.fd);\n",
             "    HoldUntilForget(id, file.fd);\n",
         ),
@@ -10212,7 +10219,7 @@ call_proof(
             "not_held",
             "replied-with-no-hold",
             "    // of this open.\n" +
-            "    held_here = open_files_held_.insert(id).second;\n",
+            "    held_here = holds_.Hold(id);\n",
             "    // of this open.\n",
         ),
         (
@@ -10221,15 +10228,17 @@ call_proof(
             "  if (absl::Status removed = ctx_.mark->Remove(); " +
             "!removed.ok()) {",
             "  if (absl::Status removed; !removed.ok()) {",
+            "file_holds.cc",
         ),
         (
             "missing_hold_forgotten",
             "missing-hold-not-kept",
-            "  unmarked_holds_.insert(id);\n" +
+            "  unmarked_.insert(id);\n" +
             "  return absl::OkStatus();\n" +
-            "}\n\nvoid DirCacheFS::ReconcileUnmarked",
+            "}\n\nabsl::Status FileHolds::ReconcileRow",
             "  return absl::OkStatus();\n" +
-            "}\n\nvoid DirCacheFS::ReconcileUnmarked",
+            "}\n\nabsl::Status FileHolds::ReconcileRow",
+            "file_holds.cc",
         ),
         (
             "write_mode_not_said",
@@ -10240,7 +10249,7 @@ call_proof(
         (
             "failed_ones_hold_left",
             "failed-creates-hold",
-            "  open_files_held_.erase(id);\n" +
+            "  holds_.LetGo(id);\n" +
             "  if (row == HoldRow::kNotWritten) return;\n",
             "  if (row == HoldRow::kNotWritten) return;\n",
         ),
@@ -10343,8 +10352,8 @@ call_proof(
         (
             "missing_hold_not_written",
             "replied-with-no-hold",
-            "  return HoldForReading(id, joins);\n",
-            "  return joins ? absl::OkStatus() : HoldForReading(id, joins);\n",
+            "  return holds_.HoldForReading(id, joins);\n",
+            "  return joins ? absl::OkStatus() : holds_.HoldForReading(id, joins);\n",
         ),
         (
             "failure_ends_the_registration",
@@ -10366,7 +10375,7 @@ call_proof(
             "  open_files_.Erase(id);\n" +
             "  if (!held_here) return;\n",
             "  if (--file.refs > 0) {\n" +
-            "    open_files_held_.erase(id);\n" +
+            "    holds_.LetGo(id);\n" +
             "    return;\n" +
             "  }\n" +
             "  open_files_.Erase(id);\n" +
@@ -10412,13 +10421,13 @@ call_proof(
             "undo_leaves_the_open",
             "failed-ones-open",
             "    open_files_.Erase(child.id);\n" +
-            "    open_files_held_",
-            "    open_files_held_",
+            "    holds_.LetGo(child.id)",
+            "    holds_.LetGo(child.id)",
         ),
         (
             "undo_leaves_the_hold",
             "failed-ones-hold",
-            "open_files_held_.erase(child.id);\n" +
+            "holds_.LetGo(child.id);\n" +
             "    tmpfiles_.erase(child.id);\n" +
             "    written_.Take(child.id);\n",
             "tmpfiles_.erase(child.id);\n" +
@@ -10427,19 +10436,19 @@ call_proof(
         (
             "undo_leaves_the_unnamed",
             "failed-ones-unnamed-file",
-            "open_files_held_.erase(child.id);\n" +
+            "holds_.LetGo(child.id);\n" +
             "    tmpfiles_.erase(child.id);\n" +
             "    written_.Take(child.id);\n",
-            "open_files_held_.erase(child.id);\n" +
+            "holds_.LetGo(child.id);\n" +
             "    written_.Take(child.id);\n",
         ),
         (
             "undo_leaves_the_written",
             "failed-ones-written-file",
-            "open_files_held_.erase(child.id);\n" +
+            "holds_.LetGo(child.id);\n" +
             "    tmpfiles_.erase(child.id);\n" +
             "    written_.Take(child.id);\n",
-            "open_files_held_.erase(child.id);\n" +
+            "holds_.LetGo(child.id);\n" +
             "    tmpfiles_.erase(child.id);\n",
         ),
         (
@@ -10447,14 +10456,14 @@ call_proof(
             "failed-ones-row",
             "    if (absl::Status forgotten = ForgetRemoved(child.id); !forgotten.ok()) {\n" +
             "      LogPhase3Failure(\"Tmpfile undo\", forgotten);\n" +
-            "      NoteRefusedDelete(child.id, std::nullopt);\n" +
+            "      deletes_.NoteRefused(child.id, std::nullopt);\n" +
             "    }\n",
             "",
         ),
         (
             "refused_delete_dropped",
             "refused-delete-not-kept",
-            "      NoteRefusedDelete(child.id, std::nullopt);\n",
+            "      deletes_.NoteRefused(child.id, std::nullopt);\n",
             "",
         ),
         (
@@ -10462,7 +10471,7 @@ call_proof(
             "refused-delete-not-kept",
             "    if (absl::Status forgotten = ForgetRemoved(child.id); !forgotten.ok()) {\n" +
             "      LogPhase3Failure(\"Tmpfile undo\", forgotten);\n",
-            "    NoteRefusedDelete(child.id, std::nullopt);\n" +
+            "    deletes_.NoteRefused(child.id, std::nullopt);\n" +
             "    if (absl::Status forgotten = ForgetRemoved(child.id); !forgotten.ok()) {\n" +
             "      LogPhase3Failure(\"Tmpfile undo\", forgotten);\n",
         ),
@@ -10471,6 +10480,7 @@ call_proof(
             "refused-generation",
             "    refused.fuse_gen = row->fuse_gen;\n",
             "",
+            "pending_deletes.cc",
         ),
         (
             "refused_delete_of_an_unread_row",
@@ -10479,6 +10489,7 @@ call_proof(
             "    refused.fuse_gen = row->fuse_gen;\n" +
             "  }\n",
             "",
+            "pending_deletes.cc",
         ),
         (
             "live_file_to_be_deleted",
@@ -10486,7 +10497,7 @@ call_proof(
             "  RETURN_IF_ERROR(req.ReplyCreate(*entry, opened));\n" +
             "  CountLookup(child.id);\n" +
             "  ctx_.events->FileOpened(ctx_, child.id, open_flags, /*shared=*/false,\n",
-            "  NoteRefusedDelete(child.id, std::nullopt);\n" +
+            "  deletes_.NoteRefused(child.id, std::nullopt);\n" +
             "  RETURN_IF_ERROR(req.ReplyCreate(*entry, opened));\n" +
             "  CountLookup(child.id);\n" +
             "  ctx_.events->FileOpened(ctx_, child.id, open_flags, /*shared=*/false,\n",
@@ -10551,16 +10562,16 @@ call_proof(
         (
             "not_held",
             "replied-with-no-hold",
-            "  open_files_held_.insert(child.id);\n" +
+            "  holds_.Hold(child.id);\n" +
             "  tmpfiles_.insert(child.id);\n",
             "  tmpfiles_.insert(child.id);\n",
         ),
         (
             "not_an_unnamed_one",
             "not-an-unnamed-file",
-            "  open_files_held_.insert(child.id);\n" +
+            "  holds_.Hold(child.id);\n" +
             "  tmpfiles_.insert(child.id);\n",
-            "  open_files_held_.insert(child.id);\n",
+            "  holds_.Hold(child.id);\n",
         ),
         (
             "written_file_let_go",
@@ -10579,7 +10590,7 @@ call_proof(
             "  RETURN_IF_ERROR(req.ReplyCreate(*entry, opened));\n" +
             "  CountLookup(child.id);\n" +
             "  ctx_.events->FileOpened(ctx_, child.id, open_flags, /*shared=*/false,\n",
-            "  open_for_write_.erase(child.id);\n" +
+            "  holds_.EndWriting(child.id);\n" +
             "  RETURN_IF_ERROR(req.ReplyCreate(*entry, opened));\n" +
             "  CountLookup(child.id);\n" +
             "  ctx_.events->FileOpened(ctx_, child.id, open_flags, /*shared=*/false,\n",
@@ -10646,18 +10657,14 @@ call_proof(
             "refused_delete_let_go",
             "closed-too-early",
             "  if (DropLookups(lookups_, id, nlookup)) {\n",
-            "  if (DropLookups(lookups_, id, nlookup) || " +
-            "refused_deletes_.contains(id)) {\n",
+            "  deletes_.Forgotten(id);\n" +
+            "  if (DropLookups(lookups_, id, nlookup)) {\n",
         ),
         (
             "refused_delete_with_no_descriptor_let_go",
             "refused-delete-gone",
             "  if (DropLookups(lookups_, id, nlookup)) {\n",
-            "  if (auto refused = refused_deletes_.find(id);\n" +
-            "      refused != refused_deletes_.end() && " +
-            "!refused->second.held.has_value()) {\n" +
-            "    refused_deletes_.erase(refused);\n" +
-            "  }\n" +
+            "  deletes_.Drop(id);\n" +
             "  if (DropLookups(lookups_, id, nlookup)) {\n",
         ),
         (
@@ -10709,19 +10716,21 @@ call_proof(
             "descriptor-left",
             "    refused->second.held.reset();\n",
             "",
+            "pending_deletes.cc",
         ),
         (
             "refused_delete_forgotten",
             "refused-delete-forgotten",
             "    refused->second.held.reset();\n",
-            "    refused_deletes_.erase(refused);\n",
+            "    refused_.erase(refused);\n",
+            "pending_deletes.cc",
         ),
         (
             "unread_removal_left",
             "descriptor-left",
-            "  unread_removals_.erase(id);\n" +
-            "  auto it = removed_.Find(id);\n",
-            "  auto it = removed_.Find(id);\n",
+            "  unread_.erase(id);\n",
+            "",
+            "pending_deletes.cc",
         ),
         (
             "lost_name_left",
@@ -14010,9 +14019,12 @@ cc_library(
         "//dcfs:backing",
         "//dcfs:context",
         "//dcfs:dir_cache_fs",
+        "//dcfs:file_holds",
         "//dcfs:metadata_cache",
         "//dcfs:open_files",
+        "//dcfs:pending_deletes",
         "//dcfs:protocol_events",
+        "//dcfs:removed_files",
         "//dcfs:sqlite",
         "@absl//absl/base:nullability",
         "@absl//absl/random",
@@ -15436,9 +15448,9 @@ NAMES_STUBS = LOG_STUBS + SMALL_TABLE_STUB + NO_SQLITE_STUBS + [
     "rERKl",
     "_ZN4absl12lts_2026081718container_internal12raw_hash_setINS1_17FlatHas" +
     "hMapPolicyIlmEEJEE4findIlEENS5_8iteratorERKl",
-    "_ZN4dcfs10DirCacheFS14RemovedRecords4KeepElNS0_7RemovedE",
-    "_ZN4dcfs10DirCacheFS17NoteRefusedDeleteElNSt3__18optionalIN7bedrock14" +
-    "FileDescriptorEEE",
+    "_ZN4dcfs12RemovedFiles4KeepElNS_11RemovedFileE",
+    "_ZN4dcfs14PendingDeletes11NoteRefusedElNSt3__18optionalIN7bedrock14Fil" +
+    "eDescriptorEEE",
     "_ZN4dcfs10UpdateAttrERNS_7ContextElRK5statx",
     "_ZN4dcfs10LinkDentryERNS_7ContextElNSt3__117basic_string_viewIcNS2_11" +
     "char_traitsIcEEEEl",
@@ -16006,8 +16018,7 @@ OWNER_MAY_SHOW_OTHERWISE = (
 
 # The symbols that entry_stubs.cc defines, beside names_stubs.cc's.
 ENTRY_STUBS = [
-    "_ZN4absl12lts_2026081718container_internal12raw_hash_setINS1_17FlatHas" +
-    "hMapPolicyIlN4dcfs10DirCacheFS13RefusedDeleteEEEJEE5eraseIlEEmRKl",
+    "_ZN4dcfs14PendingDeletes4DropEl",
     "_ZN4absl12lts_2026081718container_internal12raw_hash_setINS1_17FlatHas" +
     "hSetPolicyIlEEJEE5eraseIlEEmRKl",
     "_ZN4dcfs10DirCacheFS11LinkRemovedERNS_11FuseRequestEllNSt3__117basic_s" +
@@ -16109,7 +16120,7 @@ LINK_PLANTS = {
         (
             "delete_still_refused",
             "still-unnamed",
-            "  refused_deletes_.erase(src);\n",
+            "  deletes_.Drop(src);\n",
             "\n",
         ),
         (
@@ -16296,7 +16307,7 @@ OPENING_STUBS = [
     "hMapPolicyImN4dcfs8OpenFileEEEJEE22find_or_prepare_insertI" +
     "mEENSt3__14pairIPNS1_13map_slot_typeImS5_EEbEERKT_",
     "_ZN4dcfs10DirCacheFS12BeginWritingEl",
-    "_ZN4dcfs10DirCacheFS14HoldForReadingElb",
+    "_ZN4dcfs9FileHolds14HoldForReadingElb",
     "_ZN4dcfs10DirCacheFS16CountCreatedOpenElib",
     "_ZN4dcfs10DirCacheFS18GiveBackFailedOpenElbbNS0_7HoldRowE",
     "_ZN4dcfs10OpenFileAtERNS_7ContextERKN7bedrock11CredentialsERKNS2_14FileD" +
@@ -17472,10 +17483,10 @@ call_proof(
             "reply-backing",
             "  OpenReply opened = OpenReplyOf(IdOf(made), /*writable=*/true);\n" +
             "  open_files_.Add(child.id, std::move(made));\n" +
-            "  open_files_held_.insert(child.id);\n  tmpfiles_",
+            "  holds_.Hold(child.id);\n  tmpfiles_",
             "  OpenReply opened;\n" +
             "  open_files_.Add(child.id, std::move(made));\n" +
-            "  open_files_held_.insert(child.id);\n  tmpfiles_",
+            "  holds_.Hold(child.id);\n  tmpfiles_",
         ),
         (
             "lookup_not_counted",
@@ -17492,7 +17503,7 @@ call_proof(
             "    if (absl::Status forgotten = ForgetRemoved(child.id); " +
             "!forgotten.ok()) {\n" +
             "      LogPhase3Failure(\"Tmpfile undo\", forgotten);\n" +
-            "      NoteRefusedDelete(child.id, std::nullopt);\n" +
+            "      deletes_.NoteRefused(child.id, std::nullopt);\n" +
             "    }\n",
             "",
         ),

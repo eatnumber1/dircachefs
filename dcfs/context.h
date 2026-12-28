@@ -266,7 +266,7 @@ struct MountpointNames {
 // The backing objects DirCacheFS's removed records hold, by inode
 // number, for UpsertInode (row F1632): a resolve that finds one
 // gives its nodeid its row back instead of a second row and nodeid. Only
-// DirCacheFS::RemovedRecords adds and removes holders, with its records.
+// RemovedFiles adds and removes holders, with its records.
 // The number alone names the object: a record's O_PATH descriptor pins
 // the inode, and a filesystem reuses a number only once its inode is
 // freed; FindMatchingRows's generation, handle and birth time tell apart
@@ -332,7 +332,7 @@ struct Context {
   // seeded one).
   absl::BitGenRef rng;
   // The inode ids (InodeId) that currently have at least one
-  // writable open outstanding, owned by DirCacheFS (which points this at
+  // writable open outstanding, owned by FileHolds (which points this at
   // its own set in its constructor); null means none (e.g. in unit tests).
   // While an inode is in here the kernel may be writing to it behind the
   // cache's back (FUSE passthrough), so the backing layer keeps its cached
@@ -351,7 +351,7 @@ struct Context {
   // (RecordPhase3Attrs).
   WrittenFiles *absl_nullable written = nullptr;
   // The inode ids that currently have an open backing file (a passthrough
-  // open, read-only or not: OpenFiles::FileOf), owned by DirCacheFS
+  // open, read-only or not: OpenFiles::FileOf), owned by FileHolds
   // likewise; null means none. The kernel may read such a file at any
   // moment, and the backing filesystem then changes its access time in
   // memory and writes it back lazily, so its attributes are unknown on
@@ -360,9 +360,9 @@ struct Context {
   // takes the inode out of here and records them (FillReleasedAttrs).
   const absl::flat_hash_set<int64_t> *absl_nullable open_files = nullptr;
   // The held inode ids whose held_inodes row could not be written when the
-  // last writer left (DirCacheFS::ReconcileHold), at DESTROY for a writer
-  // left (DirCacheFS::KeepHolds), or at an open for reading (DirCacheFS::
-  // HoldForReading), owned by DirCacheFS likewise; null means none. Their dirty
+  // last writer left (FileHolds::Reconcile), at DESTROY for a writer
+  // left (DirCacheFS::KeepHolds), or at an open for reading (FileHolds::
+  // HoldForReading), owned by FileHolds likewise; null means none. Their dirty
   // rows outlive a sync point (SyncBacking keeps them, as open_for_write's), so
   // that a writer's hold is never without either, until a later reconcile
   // writes the row. One only read may have neither, and a row that says its
@@ -396,7 +396,7 @@ struct Context {
   // While here, an inode's attributes and xattrs are never recorded
   // (MayStoreUnseen, CanFillXattrs), no sync point clears its row
   // (SyncBacking) and no release ends its held_inodes row
-  // (FillReleasedAttrs, DirCacheFS::ReconcileHoldRow).
+  // (FillReleasedAttrs, FileHolds::Reconcile).
   absl::flat_hash_set<int64_t> dead_held = {};
   // The mark beside the cache database (dcfs/cache_mark.h), without which an
   // open that cannot be recorded fails. Not owned; null means none (a unit

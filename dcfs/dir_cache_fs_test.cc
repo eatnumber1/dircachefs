@@ -8483,7 +8483,7 @@ class AtimeTest : public DirCacheFSTest {
 
   // Deletes `id`'s held_inodes row and refuses each write of one (trigger
   // refuse_held, until the test drops it): the row a failed write of it
-  // leaves missing, which ReconcileHoldRow writes again (its writable open
+  // leaves missing, which FileHolds::Reconcile writes again (its writable open
   // wrote the written hold, so the test makes the loss).
   void LoseTheHeldRowOf(InodeId id) {
     ASSERT_THAT(
@@ -11129,7 +11129,7 @@ TEST_F(AtimeTest, AReadersReleaseOfAnUnsettledRelinkKeepsItsWrittenHold) {
 }
 
 // The same through a writable open of the removed object, whose last
-// RELEASE reconciles its hold's row (ReconcileHoldRow) instead of
+// RELEASE reconciles its hold's row (FileHolds::Reconcile) instead of
 // recording.
 TEST_F(AtimeTest, AWritersReleaseOfAnUnsettledRelinkKeepsItsWrittenHold) {
   Start();
@@ -23963,7 +23963,7 @@ void FailCommitsFromTheNextStatx() {
 // Row F1513 (review T1): an unlink whose phase 3 reached its last step (the
 // removed file's row deleted) and whose COMMIT then fails records nothing:
 // the row stays, so no removed record stands for it, and the descriptor held
-// across the unlink waits for the retry of the delete (refused_deletes_), or
+// across the unlink waits for the retry of the delete (PendingDeletes), or
 // the last FORGET.
 TEST_F(DirCacheFSTest, AnUnlinkWhosePhase3CommitFailsKeepsNoRecord) {
   WriteFile(Path("f"));
@@ -38948,7 +38948,7 @@ constexpr std::array<int, kSlopeSizes> kTmpfileSizes = {
 // forgets the copy a read-only hold keeps in the file's held_inodes row,
 // one UPDATE more (formal/dcfs_atime.tla, FOpenW): create 57 to 58, and
 // 58 to 59 in a subdirectory. The last writer's release ends its hold
-// (DirCacheFS::ReconcileHold), reading whether it has a held_inodes row:
+// (FileHolds::Reconcile), reading whether it has a held_inodes row:
 // one SELECT more per release, so release 7 to 8, create 58 to 59 and 59
 // to 60.
 //
@@ -41355,7 +41355,7 @@ TEST_F(DeadConnectionTest, AKeptFileThisRunWroteKeepsItsWrittenHoldAtTheGoing) {
 }
 
 // A kept file keeps its held_inodes row whatever this run's opens do
-// (ReconcileHoldRow's `wanted`; formal/dcfs_atime.tla, LastHold), a failed
+// (FileHolds::Reconcile's `wanted`; formal/dcfs_atime.tla, LastHold), a failed
 // read-only CREATE of it included, which only a link put behind dcfs in the
 // place of what it made reaches (an out-of-band change, unsupported but
 // survived: row F3013; here the reply cannot be built, its row corrupted as the
@@ -42182,8 +42182,8 @@ TEST_F(StopEndsHoldsTest, AGoneMountHasNoOpenFile) {
 }
 
 // A written file's hold whose row a failed write left missing gets it back
-// before the stop ends it, as at a last release (ReconcileHold), so that a
-// descriptor past the cap leaves the file held, not forgotten.
+// before the stop ends it, as at a last release (FileHolds::Reconcile), so that
+// a descriptor past the cap leaves the file held, not forgotten.
 TEST_F(StopEndsHoldsTest, AGoneMountsWriterWithNoRowIsNotLost) {
   options_.max_held_fds = 0;
   ASSERT_NO_FATAL_FAILURE(StartRunning());

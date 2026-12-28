@@ -34,6 +34,7 @@
 #include "dcfs/context.h"
 #include "dcfs/dead_connections.h"
 #include "dcfs/file_handle.h"
+#include "dcfs/file_holds.h"
 #include "dcfs/handle_walks.h"
 #include "dcfs/interruption_point.h"
 #include "dcfs/lifetime_table.h"
@@ -42,8 +43,10 @@
 #include "dcfs/mounts_below.h"
 #include "dcfs/open_files.h"
 #include "dcfs/passthrough_registrar.h"
+#include "dcfs/pending_deletes.h"
 #include "dcfs/periodic_sync.h"
 #include "dcfs/protocol_events.h"
+#include "dcfs/removed_files.h"
 #include "dcfs/rename_plan.h"
 #include "dcfs/spinup_monitor.h"
 #include "dcfs/written_files.h"
@@ -322,10 +325,9 @@ class DirCacheFS : private Bookkeeping {
   // (as a recorded LINK's would: LinkRemoved); not there, it stays and
   // answers for the nodeid. Nothing to do, and no query, if none was.
   void SettleReinstated();
-  // At every request's end, after SettleReinstated: ReconcileHold of each
-  // hold whose held_inodes row could not be written (unmarked_holds_), up to
-  // the first that still cannot be and to a bound; once none is left,
-  // RemakeMark. Nothing to do, and no query, if none is.
+  // At every request's end, after SettleReinstated: writes the held_inodes
+  // rows that could not be written (FileHolds::WriteUnmarked); once none is
+  // left, RemakeMark. Nothing to do, and no query, if none is.
   void ReconcileUnmarked();
   // The syscall of `mutation` has returned `status`; `journaled` as NoteProof
   // wants it: one that succeeds did so over a working journal, if there is one.
@@ -421,13 +423,13 @@ class DirCacheFS : private Bookkeeping {
   void ForEachWritten(absl::FunctionRef<void(Ino, bool)> each) const override;
   size_t HeldFdCount() const override { return written_.held(); }
   size_t HeldFdLimit() const override { return written_.max_held(); }
-  bool IsOpenForWrite(Ino id) const override {
-    return open_for_write_.contains(id);
+  bool IsOpenForWrite(Ino id) const override { return holds_.IsWriting(id); }
+  size_t OpenForWriteEntries() const override {
+    return holds_.Writing().size();
   }
-  size_t OpenForWriteEntries() const override { return open_for_write_.size(); }
   void ForEachOpenForWrite(absl::FunctionRef<void(Ino)> each) const override;
   const void *absl_nonnull OpenForWriteSet() const override {
-    return &open_for_write_;
+    return &holds_.Writing();
   }
   bool IsRemoved(Ino id) const override { return removed_.Contains(id); }
   size_t RemovedEntries() const override { return removed_.size(); }
@@ -644,7 +646,7 @@ class DirCacheFS : private Bookkeeping {
   // holds its nodeid and `held` is a descriptor on it, the object becomes a
   // removed_ record, kept until the kernel's last FORGET (RetiredInMemory).
   // `held` is moved from only if the row is gone: a refused delete is tried
-  // again with it (refused_deletes_).
+  // again with it (deletes_).
   absl::Status RetireRemoved(InodeId id, std::optional<FileDescriptor> &held);
 
   // An O_PATH descriptor on `id` to hold across its removal, if the kernel
@@ -845,7 +847,7 @@ class DirCacheFS : private Bookkeeping {
   absl::StatusOr<EntryReply> LastKnownEntry(InodeId id, CachedAttr row) const;
 
   // Whether the kernel may write to `id` with no request: a writable open
-  // of it is outstanding (open_for_write_), or one was during this run and
+  // of it is outstanding (holds_), or one was during this run and
   // its last FORGET has not come (written_), so a MAP_SHARED mapping that
   // outlived the open may still store (formal/kcache.tla's
   // unknown_until_forget). dcfs cannot see
@@ -890,7 +892,7 @@ class DirCacheFS : private Bookkeeping {
   // through `fd` (FillReleasedAttrs; design.md, "Access times"), its xattrs
   // too if `xattrs`. `released` is what a writer's release read of the file,
   // and gets what is read here. What fails is logged, and leaves `id` in
-  // open_files_held_.
+  // holds_.
   void EndLastOpen(InodeId id, const FileDescriptor &fd, bool writes,
                    bool xattrs, struct statx &released);
   // Gives written file `id`, whose shared descriptor `fd` is about to be
@@ -1105,7 +1107,7 @@ class DirCacheFS : private Bookkeeping {
 
   // Registers a writable open of `id` (phase 1 of the write-through rule
   // for writes the kernel makes through the passthrough fd, which dcfs
-  // never sees): adds it to open_for_write_ and marks its cached attributes
+  // never sees): adds it to holds_ and marks its cached attributes
   // and the xattrs a write removes as a side effect (kXattrsRemovedByWrite)
   // unknown, before the open is replied to. Phase 3 is Release() of the
   // last writable open.
@@ -1198,7 +1200,7 @@ class DirCacheFS : private Bookkeeping {
   // The other end: the last writable open of `id` is going away (Release,
   // or an open or create that fails after BeginWriting). Tells the fill
   // guards the writes are over (EndWrites) and removes `id` from
-  // open_for_write_, with nothing in between, before anything about `id`
+  // holds_, with nothing in between, before anything about `id`
   // is recorded: a fill or sync point snapshot taken while the open was
   // outstanding then cannot record or clear anything about it.
   void EndWriting(InodeId id, bool stored);
@@ -1226,26 +1228,6 @@ class DirCacheFS : private Bookkeeping {
   // "The stop's proof"). A file with no descriptor, or whose record fails,
   // stays held.
   void EndHoldsNothingCanStoreTo();
-  // Makes `id`'s held_inodes row what its holds want (the rule is at the
-  // definition): writes it, with no copy, or deletes it, or nothing.
-  // Idempotent; called where the holds of `id` change. Keeps
-  // unmarked_holds_: in it while a hold for reading's row could not be
-  // written.
-  absl::Status ReconcileHold(InodeId id);
-  // ReconcileHold's rule, applied.
-  absl::Status ReconcileHoldRow(InodeId id);
-  // The hold of an open for reading, before its reply: a new one's row
-  // (HoldInode), or one it joins (ReconcileHold). If that cannot be written the
-  // open goes on all the same, unmarked (unmarked_holds_), once nothing on the
-  // disk says that every open has its row: the cache's mark is gone, durably
-  // (CacheMark::Remove; formal/full_cache.tla), or at once if no read moves an
-  // access time (ReadsMoveNoAtime). Fails, with what kept the row from being
-  // written, only if the mark cannot be removed.
-  absl::Status HoldForReading(InodeId id, bool joins);
-  // `id` has just left unmarked_holds_: if a mutation's row was kept for it, a
-  // sync point may clear that now, and is due for it. One that was only read
-  // has none, and wakes no disk. Returns whether it had one.
-  bool NoteNoLongerKept(InodeId id);
   // Makes the cache's mark again, if it is missing: every hold has its row,
   // durable first, and no dead mount may read what nothing recorded
   // (formal/full_cache.tla, SpellOver to MarkSynced). If it cannot be made, the
@@ -1414,15 +1396,11 @@ class DirCacheFS : private Bookkeeping {
                              std::string_view op);
   // After phase 3's transaction, committed (`recorded`) or not: a retired
   // row's in-memory state (RetiredInMemory). A delete that the database
-  // refused is kept in refused_deletes_, an object that could not be read in
-  // unread_removals_, and the ones kept before are tried again.
+  // refused, and an object that could not be read, are kept in deletes_, and
+  // the ones kept before are tried again.
   void SettleRemoval(Removal &removal, bool recorded);
-  // Reads the objects of unread_removals_ again, then tries the deletes of
-  // refused_deletes_ again, each once: at the next removal and at the stop.
+  // PendingDeletes::Retry: at the next removal and at the stop.
   void RetryRefusedDeletes();
-  // One of them, unless the descriptor held on the file says that it has a name
-  // again (a link behind dcfs), or cannot say: then it waits.
-  void RetryRefusedDelete(InodeId id);
 
   // RetireRemoved's two halves. In the cache: `id`'s row deleted, with the
   // row it had (nullopt: already gone) in `removal`.
@@ -1601,7 +1579,7 @@ class DirCacheFS : private Bookkeeping {
   // opens hold (a name a hard link made behind dcfs's back; row F3013),
   // given a write descriptor if one is kept (ReopenToWrite); then its reference
   // counted: the passthrough backing id the reply carries, and whether
-  // this create put `id` in open_files_held_ (GiveBackFailedOpen's
+  // this create put `id` in holds_ (GiveBackFailedOpen's
   // `held_here`).
   struct CountedOpen {
     std::optional<int32_t> backing_id;
@@ -1635,22 +1613,7 @@ class DirCacheFS : private Bookkeeping {
   // The passthrough registrations of the backing files.
   PassthroughRegistrar registrar_;
   OpenFiles open_files_;
-  // The inodes whose BackingFile has writable_refs > 0; ctx_.open_for_write
-  // points here (see Context::open_for_write).
-  absl::flat_hash_set<int64_t> open_for_write_;
-  // The files of open_files_, but for the read-only ones Destroy drops
-  // (step 23.8); ctx_.open_files points here (see
-  // Context::open_files).
-  absl::flat_hash_set<int64_t> open_files_held_;
-  // The holds whose held_inodes row ReconcileHold wanted and could not
-  // write; ctx_.unmarked_holds points here (see Context::unmarked_holds).
-  // Each is reconciled again at every request's end (ReconcileUnmarked).
-  // A writer's whose row DESTROY could not write too (KeepHolds), which
-  // keeps the stop from being clean (FinishRun).
-  absl::flat_hash_set<int64_t> unmarked_holds_;
-  // Those of them that ReconcileUnmarked has still to look at, the next one
-  // last, so that a request's end does not sort them all.
-  std::vector<InodeId> to_reconcile_;
+  FileHolds holds_;
   bool mount_gone_ = false;  // NoteMountGone
   DeadConnections dead_connections_;
   PeriodicSync periodic_sync_;
@@ -1675,108 +1638,32 @@ class DirCacheFS : private Bookkeeping {
   // inode number before it.
   bool KernelHolds(const EntryReply &entry) const;
 
-  // Objects removed from the backing filesystem (no link left, no dcfs
-  // open) whose nodeid the kernel still holds: a process's removed working
-  // directory, an O_PATH descriptor on an unlinked file. Their rows are
-  // already deleted, so nothing about them is in the cache, survives a
-  // restart or resolves an NFS handle (which must fail ESTALE: the object
-  // is gone); but until the kernel's last FORGET, the requests it still
-  // sends for them (GETATTR, OPEN, OPENDIR, xattrs, READLINK, and changes:
-  // SETATTR, SETXATTR, REMOVEXATTR, FSYNCDIR) are served through `fd`,
-  // which also keeps the backing object alive exactly as the kernel's
-  // reference would on a local filesystem. `row` is the deleted row, for
-  // its nodeid generation and identity, and the access time dcfs keeps of a
-  // directory or symlink (WithStatx; until one is set: SetattrRemoved), and
-  // nothing else: the record caches no other attribute or xattr (every read
-  // goes to `fd`), so a change through `fd` leaves nothing stale and needs no
-  // unknown state (23.2).
-  //
-  // `named`: a LINK gave the object a name again but could not record it
-  // (LinkRemoved, RecordRelinked failing after the linkat; row F1632). The
-  // object then has a name and no row: a resolve of the name gives the
-  // nodeid its row back (UpsertInode, through ctx_.removed), and so does
-  // the record's last FORGET if none has (RecordNamedRemoved).
-  struct Removed {
-    CachedAttr row;
-    FileDescriptor fd;
-    bool named = false;
-  };
-  // The records and the identities of the objects they hold
-  // (RemovedIdentities, ctx_.removed), changed only together, here: each
-  // record's object is a holder of the identities, each holder a record's.
-  class RemovedRecords {
-   public:
-    using Table = absl::flat_hash_map<InodeId, Removed>;
-    Table::const_iterator Find(InodeId id) const { return table_.find(id); }
-    // For a change of the record found: any but one of its object, which
-    // `identities_` follows (Keep).
-    Table::iterator Find(InodeId id) { return table_.find(id); }
-    // The end() that Find() answers are compared with. There is no begin():
-    // a walk of the records takes Ids().
-    Table::const_iterator end() const { return table_.end(); }
-    // The ids of the records, in ascending order: the table's own order
-    // follows a hash seeded by an address, and what a caller does for each
-    // record may be I/O (a close, a request to the backing filesystem).
-    std::vector<InodeId> Ids() const;
-    bool Contains(InodeId id) const { return table_.contains(id); }
-    size_t size() const { return table_.size(); }
-    // Keeps `removed` as id's record, in place of any it had.
-    void Keep(InodeId id, Removed removed);
-    // Lets id's record go, if it has one: closes its descriptor.
-    void Erase(InodeId id);
-    // Lets every record go, closing their descriptors in nodeid order
-    // (EraseInOrder: a close may evict an unlinked file, which is I/O).
-    void EraseInOrder();
-    RemovedIdentities &identities() { return identities_; }
-
-   private:
-    Table table_;
-    RemovedIdentities identities_;
-  };
-  RemovedRecords removed_;
+  // The removed objects whose nodeid the kernel still holds (Context::removed).
+  RemovedFiles removed_;
   // Setattr of a removed object, `id`, through the descriptor that its record
   // holds, `removed`.
-  absl::Status SetattrRemoved(FuseRequest &req, InodeId id, Removed &removed,
-                              const AttrUpdate &update, Credentials &caller);
+  absl::Status SetattrRemoved(FuseRequest &req, InodeId id,
+                              RemovedFile &removed, const AttrUpdate &update,
+                              Credentials &caller);
   // ForgetRecord's for a `named` record: gives `id` its row back
   // (RecordNamedRemoved, with `hold`) unless it has one: then it is a written
   // file from here on (written_), whose hold the caller's ReconcileWritten
   // ends at a last FORGET. A failure is logged at ERROR.
-  void RecordNamedRow(InodeId id, const Removed &removed, ReinstatedHold hold);
+  void RecordNamedRow(InodeId id, const RemovedFile &removed,
+                      ReinstatedHold hold);
   // Removed object `id` has its row back (a link, a resolve's settle),
   // before its record goes: a written file again (written_), holding an
   // O_PATH descriptor of the record's object if there is room, so that
   // its last FORGET reconciles it. (Its written hold came with the row:
   // ReinstateInode.)
-  void NoteRowBack(InodeId id, const Removed &removed);
+  void NoteRowBack(InodeId id, const RemovedFile &removed);
 
   // The unnamed files Tmpfile made that no link has named yet (see
   // IsUnnamedTmpfile).
   absl::flat_hash_set<InodeId> tmpfiles_;
 
-  // Removed objects whose row's delete the database refused
-  // (RetryRefusedDeletes), each with the descriptor held on it, if any: it may
-  // be all that keeps the object, which the row's handle reaches until the
-  // retry, and a removed record after it. The last FORGET drops the descriptor
-  // (ForgetRecord). A crash loses them: the next start then probes the rows,
-  // which are dirty (dcfs/backing.cc, ProbeRecoveredRows). `fuse_gen` is the
-  // row's generation, -1 if it could not be read, which is no row's: with no
-  // descriptor the object's inode number, and with it the nodeid, may be
-  // another object's by the retry.
-  struct RefusedDelete {
-    std::optional<FileDescriptor> held;
-    int64_t fuse_gen = -1;
-  };
-  absl::flat_hash_map<InodeId, RefusedDelete> refused_deletes_;
-  // Notes one, of the row that is there.
-  void NoteRefusedDelete(InodeId id, std::optional<FileDescriptor> held);
-  // Whether the row of `id` is still the one whose delete was refused.
-  bool IsRowOf(InodeId id, const RefusedDelete &refused);
-  // Objects one of whose names is gone, which nobody could read since
-  // (Removal's kNothing), each by the descriptor held on it: whether it has a
-  // name is read at the next retry (RetryRefusedDeletes). Until then the
-  // descriptor keeps the object for its row's handle. The last FORGET drops it.
-  absl::flat_hash_map<InodeId, FileDescriptor> unread_removals_;
+  // The rows of removed objects that are still to be deleted, or may be.
+  PendingDeletes deletes_;
 
   // See design.md "mmap after close" (held-fd workaround).
   //

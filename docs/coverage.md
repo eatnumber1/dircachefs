@@ -250,6 +250,8 @@ are prose: when a change touches one of those lines, add its row here.
 | `dcfs/disk_counters.cc` | `while (true) {` | NamesIn's loop, whose false side `true` has not; it is left only by its returns |
 | `dcfs/disk_counters.cc` | `RETURN_IF_ERROR(length.status());` | getdents64(2) of a directory just opened: sysfs, which answers it from memory, gives no error, and the test's directories of files neither |
 | `dcfs/disk_counters.cc` | `ASSIGN_OR_RETURN(FileDescriptor whole,` | every directory has a `..` |
+| `dcfs/dir_cache_fs.cc` | `if (absl::Status ended = holds_.Reconcile(id); !ended.ok()) {` | GiveBackFailedOpen's hold that cannot end: no test makes one, and create_first_proof_test (tools/parser_proof) proves that it stays (`hold-row-of-nothing`). The same line of a last release has tests |
+| `dcfs/dir_cache_fs.cc` | `holds_.Hold(id);` | the same |
 | `dcfs/main.cc` | `ASSIGN_OR_RETURN(struct stat source_root, BackingFstat(source_fd));` | ProbeRoot read the same descriptor's attributes just before |
 | `dcfs/main.cc` | `ASSIGN_OR_RETURN(FileDescriptor mark_dir, syscalls::dup(cache_dir_fd));` | dup(2) of an open descriptor fails only for a full descriptor table, at the start, where the daemon holds a few |
 | `tools/history_gate_main.cc` | `while (true) {` | NamesIn's loop, whose false side `true` has not; it is left only by its return at the end of the directory |
