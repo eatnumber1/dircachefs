@@ -13,7 +13,7 @@
 //  - a create whose backing syscall made the object and whose probe of it
 //    failed (create_error and create_eexist; error_paths: an EEXIST reply,
 //    and a drop of the parent's attributes);
-//  - a SETATTR whose size step succeeded and whose next step failed
+//  - a SETATTR that failed once it had cut the file
 //    (setattr_error; error_paths: a drop of the file's attributes);
 //  - a store through a mapping that outlived its open (map_store_after_close;
 //    unknown_until_forget: a written file's attributes stay unknown, and
@@ -25,7 +25,6 @@
 // dir_cache_fs_test.cc's ExpectDrops checks each drop's place instead.
 
 #include <fcntl.h>
-#include <linux/capability.h>
 #include <linux/stat.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
@@ -372,39 +371,28 @@ TEST(KernelCacheTest, ACreateOfANameThatIsAFifoOpensIt) {
   EXPECT_THAT(served.mount->Unmount(), IsOk());
 }
 
-// setattr_error: a truncate by a caller without CAP_FSETID of a setuid file
-// is one SETATTR of the size and the removal of setuid (fs/fuse/dir.c:
-// fuse_do_setattr's FATTR_KILL_SUIDGID, Linux v7.3-rc7), which dcfs makes
-// as two backing calls: the truncate, then the chmod, which fails here
-// (hold_hooks.cc's fail_chmod). The kernel changes nothing it cached on an
+// setattr_error: a truncate that fails once it has cut the file
+// (hold_hooks.cc's fail_truncate). The kernel changes nothing it cached on an
 // error reply but EINTR.
 TEST(KernelCacheTest, ASetattrThatFailedAfterItsSizeShowsTheSize) {
   ASSERT_OK_AND_ASSIGN(
       Served served,
       Serve("setattr", [](const std::string &src) -> absl::Status {
-        RETURN_IF_ERROR(WriteFile(absl::StrCat(src, "/f"), "data"));
-        return BackingFchmodat(DirFd::kCwd, absl::StrCat(src, "/f"), 04755, 0);
+        return WriteFile(absl::StrCat(src, "/f"), "data");
       }));
   std::string file = absl::StrCat(served.mnt, "/f");
   // The kernel caches f's attributes.
   ASSERT_OK_AND_ASSIGN(struct statx before, Statx(file, STATX_SIZE));
   ASSERT_EQ(before.stx_size, 4u);
-  ASSERT_THAT(Arm("fail_chmod"), IsOk());
-  ASSERT_OK_AND_ASSIGN(syscalls::CapabilitySets caps, syscalls::capget());
-  syscalls::CapabilitySets without = caps;
-  without.effective.Remove(CAP_FSETID);
-  ASSERT_THAT(syscalls::capset(without), IsOk());
+  ASSERT_THAT(Arm("fail_truncate"), IsOk());
 
   absl::Status truncated = BackingTruncate(file, 1);
 
-  ASSERT_THAT(syscalls::capset(caps), IsOk());
-  ASSERT_THAT(Disarm("fail_chmod"), IsOk());
+  ASSERT_THAT(Disarm("fail_truncate"), IsOk());
   EXPECT_EQ(StatusToErrno(truncated), EIO) << truncated;
-  ASSERT_OK_AND_ASSIGN(
-      struct statx made,
-      Statx(absl::StrCat(served.source, "/f"), STATX_SIZE | STATX_MODE));
-  ASSERT_EQ(made.stx_size, 1u) << "the size step succeeded";
-  ASSERT_EQ(made.stx_mode & 07777, 04755) << "the chmod failed";
+  ASSERT_OK_AND_ASSIGN(struct statx made,
+                       Statx(absl::StrCat(served.source, "/f"), STATX_SIZE));
+  ASSERT_EQ(made.stx_size, 1u) << "the file was cut";
   ASSERT_OK_AND_ASSIGN(struct statx after, Statx(file, STATX_SIZE));
   EXPECT_EQ(after.stx_size, made.stx_size);
   EXPECT_THAT(served.mount->Unmount(), IsOk())

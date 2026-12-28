@@ -1578,7 +1578,8 @@ absl::Status FinishRun(Context &ctx,
 // at all on Linux (there is no lchmod): the kernel answers EOPNOTSUPP.
 // `kill_priv` without a mode change
 // clears from the node's mode, as root, what a write by `caller`, taken to
-// lack CAP_FSETID, clears, and makes no chmod where that is nothing;
+// lack CAP_FSETID, clears, and makes no chmod where that is nothing (but a
+// truncate clears it itself);
 // after it `remove_capability` removes security.capability, as root, if there
 // is one;
 // kill_suidgid is not acted on here (docs/design.md, "Caller
@@ -1588,8 +1589,9 @@ absl::Status FinishRun(Context &ctx,
 //
 // Credentials: the chown, the chmod that the request asks for, the utimes and
 // the ftruncate run as `caller`, so that the backing filesystem judges by the
-// object's own owner and group, not by what the kernel holds of them; the
-// ftruncate keeps CAP_FSETID, through a descriptor reopened as root, and the
+// object's own owner and group, not by what the kernel holds of them; a
+// truncate has CAP_FSETID unless `kill_priv` asks it to clear what the caller's
+// would, and an ftruncate a descriptor of root's (`writer`, or a new one); the
 // chown has CAP_FSETID exactly where `caller.cap_fsetid_wrt_inode` says the
 // caller holds it, and root's no CAP_FOWNER where `caller.lacks_cap_fowner`
 // says so; the chmod has beside `caller.capabilities` what

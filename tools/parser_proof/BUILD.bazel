@@ -8307,6 +8307,7 @@ ATTRIBUTE_CHANGE_REPLACED = [
      "11char_traitsIcEEEEij"),
     ("_ZN7bedrock13BackingOpenatENS_5DirFdENSt3__117basic_string_viewIcNS1" +
      "_11char_traitsIcEEEEij"),
+    "_ZN7bedrock15BackingTruncateENSt3__117basic_string_viewIcNS0_11char_traitsIcEEEEl",
     ("_ZN7bedrock15BackingFchownatENS_5DirFdENSt3__117basic_string_viewIcN" +
      "S1_11char_traitsIcEEEEjji"),
     ("_ZN7bedrock16BackingFchmodat2ENS_5DirFdENSt3__117basic_string_viewIc" +
@@ -8326,6 +8327,7 @@ ATTRIBUTE_CHANGE_DEPS = [
     "//tools/kernel_proof:attribute_calls",
     "@fusewire//fusewire:fuse_wire",
     "@absl//absl/base:nullability",
+    "@absl//absl/types:optional_ref",
     "@bedrock//bedrock:status",
 ]
 
@@ -8457,9 +8459,116 @@ ATTRIBUTE_CHANGE_DEPS = [
             ],
         ),
         (
+            "ftruncate",
+            "kFtruncate",
+            [
+                (
+                    "by_the_daemons_cap_fsetid",
+                    "mode",
+                    "                         RootCapabilities::" +
+                    "kTheDaemonsButCapFsetid, truncate);",
+                    "                         RootCapabilities::" +
+                    "kTheDaemons, truncate);",
+                ),
+                (
+                    "by_the_cap_fsetid_that_proc_shows",
+                    "mode",
+                    "  as.capabilities.Remove(CAP_FSETID);\n",
+                    "",
+                ),
+                (
+                    "bits_that_the_kernel_keeps",
+                    "mode",
+                    "return update.request.changes.size && " +
+                    "update.kill_priv;",
+                    "return update.request.changes.size;",
+                ),
+                (
+                    "a_namespaced_cap_fsetid_not_seen",
+                    "mode",
+                    "  if (caller.cap_fsetid_over_inode) as.gid = gid;\n",
+                    "  if (caller.cap_fsetid_over_inode && gid == 0) " +
+                    "as.gid = gid;\n",
+                ),
+                (
+                    "always_in_the_files_group",
+                    "mode",
+                    "  if (caller.cap_fsetid_over_inode) as.gid = gid;\n",
+                    "  as.gid = gid;\n",
+                ),
+                (
+                    "another_size",
+                    "size",
+                    "BackingFtruncate(fd, static_cast<off_t>(" +
+                    "update.request.size));",
+                    "BackingFtruncate(fd, static_cast<off_t>(" +
+                    "update.request.size / 2));",
+                ),
+            ],
+        ),
+        (
+            "ftruncate_held",
+            "kFtruncateHeld",
+            [
+                (
+                    "cleared_again",
+                    "answer",
+                    "  if (TruncateClearsSuidgid(update)) return " +
+                    "absl::OkStatus();\n",
+                    "",
+                ),
+                (
+                    "through_another",
+                    "answer",
+                    "  if (update.writer.has_value()) return truncate(" +
+                    "*update.writer);\n",
+                    "",
+                ),
+            ],
+        ),
+        (
             "truncate",
             "kTruncate",
             [
+                (
+                    "as_an_ftruncate",
+                    "times",
+                    "  if (update.truncates_by_path) {",
+                    "  if (update.truncates_by_path && update.kill_priv) {",
+                ),
+                (
+                    "cleared_again",
+                    "ctime",
+                    "  if (TruncateClearsSuidgid(update)) return " +
+                    "absl::OkStatus();\n",
+                    "",
+                ),
+                (
+                    "asked_again",
+                    "answer",
+                    "  required.Add(CAP_DAC_OVERRIDE);\n",
+                    "",
+                ),
+                (
+                    "without_cap_fsetid",
+                    "mode",
+                    "    required.Add(CAP_FSETID);  // As " +
+                    "AsCallerKeepingCapFsetid.\n",
+                    "",
+                ),
+            ],
+        ),
+        (
+            "before_a_write",
+            "kWrite",
+            [
+                (
+                    "a_namespaced_cap_fsetid_not_seen",
+                    "mode",
+                    "bool in_group = caller.cap_fsetid_over_inode || " +
+                    "caller.gid == gid ||",
+                    "bool in_group = caller.gid == gid ||",
+                ),
                 (
                     "the_setuid_bit_kept",
                     "mode",
@@ -8485,18 +8594,6 @@ ATTRIBUTE_CHANGE_DEPS = [
                     "if (cleared == 0)",
                 ),
                 (
-                    "another_size",
-                    "size",
-                    "return BackingFtruncate(fd, size);",
-                    "return BackingFtruncate(fd, size / 2);",
-                ),
-            ],
-        ),
-        (
-            "before_a_write",
-            "kWrite",
-            [
-                (
                     "the_capability_kept",
                     "capability",
                     "if (!update.remove_capability) return absl::OkStatus();",
@@ -8511,10 +8608,10 @@ ATTRIBUTE_CHANGE_DEPS = [
                 (
                     "setuid_alone",
                     "mode",
-                    "return FchmodOPath(fd, mode & ~cleared);\n}\n\n// The " +
-                    "truncate(2)",
+                    "return FchmodOPath(fd, mode & ~cleared);\n}\n\n// Runs " +
+                    "`truncate`",
                     "return FchmodOPath(fd, mode & ~(cleared & S_ISUID));\n" +
-                    "}\n\n// The truncate(2)",
+                    "}\n\n// Runs `truncate`",
                 ),
                 (
                     "as_a_chown_of_nothing",
