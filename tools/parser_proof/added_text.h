@@ -3,11 +3,13 @@
 #ifndef TOOLS_PARSER_PROOF_ADDED_TEXT_H_
 #define TOOLS_PARSER_PROOF_ADDED_TEXT_H_
 
+#include <string_view>
+
 namespace dcfs {
 
-// Called with the first byte of each, in their order: a proof that links the
+// Called with each that is not empty, in their order: a proof that links the
 // stub defines it.
-void NoteAdded(char first);
+void NoteAdded(std::string_view text);
 
 }  // namespace dcfs
 

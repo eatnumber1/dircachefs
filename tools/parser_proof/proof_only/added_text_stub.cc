@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// What the startup channel adds to an error's text, for its proofs
-// (harness_startup_channel.cc). In a file of its own: libc++'s own function is
-// made in any that includes absl's status.
+// What dcfs adds to an error's text, for the proofs that ask for it
+// (NoteAdded). In a file of its own: libc++'s own function is made in any that
+// includes absl's status.
 #include <cstddef>
 
 #include "absl/base/nullability.h"
@@ -19,7 +19,7 @@ Added(void *absl_nonnull stream, const Text *absl_nonnull text, size_t) __asm__(
     "13basic_ostreamIT_T0_EES7_PKS4_m");
 void *absl_nonnull Added(void *absl_nonnull stream,
                          const Text *absl_nonnull text, size_t size) {
-  if (size != 0) NoteAdded(static_cast<char>(*text));
+  if (size != 0) NoteAdded({reinterpret_cast<const char *>(text), size});
   return stream;
 }
 // NOLINTEND(misc-use-internal-linkage)

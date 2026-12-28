@@ -5437,6 +5437,217 @@ UMOUNT_ARGS_PLANTS = {
     for part in range(4)
 ]
 
+# The planted breaks of each part of the cases.
+FSCK_ARGS_PLANTS = {
+    0: [
+        (
+            "any_name_is_its_own",
+            "name",
+            "return name == kFsckHelperName; }",
+            "return !name.empty(); }",
+        ),
+        (
+            "added_up",
+            "combined",
+            "{ return a | b; }",
+            "{ return a ^ b; }",
+        ),
+        (
+            "the_last_alone",
+            "combined",
+            "{ return a | b; }",
+            "{ return a == b ? a : b; }",
+        ),
+        (
+            "no_options_are_well",
+            "verdict",
+            "      if (i + 1 >= args.size()) {\n" +
+            "        return InvalidArgumentErrorBuilder() << \"-o nee" +
+            "ds its options\";\n" +
+            "      }\n" +
+            "      parsed.options = args[++i];",
+            "      if (++i < args.size()) parsed.options = args[i];",
+        ),
+    ],
+    1: [
+        (
+            "repairs_if_nothing_is_said",
+            "mode",
+            "repair && !report_only",
+            "repair || !report_only",
+        ),
+        (
+            "the_first_word_is_the_device",
+            "device",
+            "      parsed.device = arg;\n",
+            "      parsed.device = args[0];\n",
+        ),
+        (
+            "no_device_is_another_code",
+            "code",
+            "return InvalidArgumentErrorBuilder() << \"a device to check",
+            "return FailedPreconditionErrorBuilder() << \"a device to check",
+        ),
+        (
+            "a_later_device_replaces_it",
+            "verdict",
+            "      return InvalidArgumentErrorBuilder()\n" +
+            "             << \"fsck.dcfs checks one device at a time," +
+            " not \" << arg << \" too\";\n",
+            "      parsed.device = arg;\n",
+        ),
+        (
+            "no_device_is_well",
+            "verdict",
+            "  if (!have_device && !parsed.version) {",
+            "  if (!have_device && args.empty()) {",
+        ),
+        (
+            "a_flag_dropped",
+            "backing-flags",
+            "      parsed.backing_flags.push_back(arg);  // -f",
+            "      static_cast<void>(arg);  // -f",
+        ),
+        (
+            "a_repair_dropped",
+            "backing-flags",
+            "      repair = true;\n" +
+            "      parsed.backing_flags.push_back(arg);",
+            "      repair = true;",
+        ),
+        (
+            "its_options_are_itself",
+            "options",
+            "      parsed.options = args[++i];",
+            "      parsed.options = args[i++];",
+        ),
+        (
+            "any_repair_from_the_source_refused",
+            "verdict",
+            "IsAutomaticRepairFlag)) {",
+            "IsRepairFlag)) {",
+        ),
+        (
+            "a_missing_device_said_as_another",
+            "another-reason",
+            "<< \"a device to check is needed\"",
+            "<< \"-o needs its options\"",
+        ),
+        (
+            "a_repair_at_a_boot_not_said",
+            "another-reason",
+            "<< \"--with-source repairs with -y, not with -a or -p\"",
+            "<< \"--with-source repairs nothing\"",
+        ),
+    ],
+    2: [
+        (
+            "a_version_needs_a_device",
+            "verdict",
+            "!have_device && !parsed.version",
+            "!have_device",
+        ),
+        (
+            "a_dash_is_a_flag",
+            "verdict",
+            "arg.size() > 1 && arg[0] == '-'",
+            "!arg.empty() && arg[0] == '-'",
+        ),
+        (
+            "no_report_dropped",
+            "backing-flags",
+            "      report_only = true;\n" +
+            "      parsed.backing_flags.push_back(arg);",
+            "      report_only = true;",
+        ),
+        (
+            "repairs_whatever_n_says",
+            "mode",
+            "repair && !report_only",
+            "repair || (repair && report_only)",
+        ),
+        (
+            "the_last_mode_counts",
+            "mode",
+            "      repair = true;\n",
+            "      repair = true;\n" +
+            "      report_only = false;\n",
+        ),
+        (
+            "no_source_told",
+            "with-source",
+            "      parsed.with_source = true;\n",
+            "      parsed.with_source = have_device;\n",
+        ),
+        (
+            "a_check_from_the_source_refused",
+            "verdict",
+            "!args.with_source || args.mode == FsckMode::kReport ||",
+            "!args.with_source ||",
+        ),
+    ],
+    3: [
+        (
+            "no_version_told",
+            "version",
+            "      parsed.version = true;\n",
+            "      parsed.version = !have_device;\n",
+        ),
+        (
+            "y_does_not_repair",
+            "mode",
+            "IsAutomaticRepairFlag(arg) || arg == \"-y\"",
+            "IsAutomaticRepairFlag(arg)",
+        ),
+        (
+            "p_is_no_repair",
+            "mode",
+            "arg == \"-a\" || arg == \"-p\"",
+            "arg == \"-a\"",
+        ),
+        (
+            "its_options_said_as_a_device",
+            "another-reason",
+            "<< \"-o needs its options\"",
+            "<< \"a device to check is needed\"",
+        ),
+        (
+            "two_devices_said_as_none",
+            "another-reason",
+            "<< \"fsck.dcfs checks one device at a time, not \"",
+            "<< \"a device to check, not \"",
+        ),
+    ],
+}
+
+[
+    text_proof(
+        name = "fsck_args_%d" % part,
+        src = "//dcfs:fsck.cc",
+        defines = [
+            "PART=%d" % part,
+            "PARTS=4",
+        ],
+        flags = MOVED_STRINGS_FLAGS,
+        last = MOVED_STRINGS_STUBS + [":added_text_stub"],
+        lib = "//dcfs:fsck",
+        # In the others the solver asks of each line on each of many paths.
+        lines = part == 4,
+        plants = FSCK_ARGS_PLANTS.get(part, []),
+        rewrite = ANY_STACK_REWRITE,
+        source = "proof_only/harness_fsck_args.cc",
+        strategy = "split-dfs",
+        deps = [
+            ":added_text",
+            ":words_harness",
+            "@absl//absl/status",
+            "@absl//absl/status:statusor",
+            "@bedrock//bedrock/proof:crucible",
+        ],
+    )
+    for part in range(5)
+]
+
 # The planted breaks of each part of the texts.
 MOUNTINFO_PLANTS = {
     0: [

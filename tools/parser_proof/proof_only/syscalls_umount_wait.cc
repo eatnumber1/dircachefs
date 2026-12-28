@@ -36,10 +36,10 @@ namespace dcfs {
 
 UmountWaitGhost g_umount;
 
-void NoteAdded(char first) {
+void NoteAdded(std::string_view text) {
   if (g_umount.failed_step == Step::kNothing) return;
-  if (g_umount.added_first == 0) g_umount.added_first = first;
-  g_umount.added_last = first;
+  if (g_umount.added_first == 0) g_umount.added_first = text.front();
+  g_umount.added_last = text.front();
 }
 
 namespace {
