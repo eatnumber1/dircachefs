@@ -301,7 +301,7 @@ not do. The [manual](manual.md) says how to run it.
   served until the thaw, and a signal to the waiting process cannot help (the
   daemon is inside the syscall; the interruption points before it have
   passed).
-  Measured (`//test/qemu:fault_freeze_test`, `test/qemu/README.md`): while
+  Measured (`fault_freeze_test`, `test/qemu/README.md`): while
   nothing is held, a frozen backing filesystem does not stop reads: stat,
   listings of cached directories, lookups, opens and reads (including
   passthrough reads) are answered, and a write through passthrough blocks
@@ -442,9 +442,9 @@ not do. The [manual](manual.md) says how to run it.
   that never calls it is not told by anything, as on any filesystem. Each open
   is told once, as natively, also of what only dcfs's own sync was told ("Who
   is told of a failed write", below). On btrfs the kernel itself warns when it
-  cannot read a cold inode (`DISABLED_BTRFS_FAILED_INODE_READ_WARNS`,
-  `//test/qemu:fault_recover_btrfs_unpinned_test`; a kernel bug, the test
-  tolerates exactly that warning).
+  cannot read a cold inode (a kernel bug, which
+  `//test/qemu:kernel_bug_btrfs_failed_inode_read_test` shows and
+  `//test/qemu:fault_recover_btrfs_unpinned_test` tolerates).
 - **Who is told of a failed write** is as natively, each open file once, by its
   next `fsync`, but in these cases:
   - Told once more than natively: after an `O_SYNC` or `RWF_DSYNC` write or an

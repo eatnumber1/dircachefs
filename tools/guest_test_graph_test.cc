@@ -100,7 +100,7 @@ std::string TracedGraph(bool with_base) {
       RuleXml("cc_binary", "//t:base_bin",
               ListXml("srcs", "label", {"//t:base.cc"})));
   if (with_base) {
-    absl::StrAppend(&xml, RuleXml("genrule", "//test/qemu:initramfs_traced",
+    absl::StrAppend(&xml, RuleXml("genrule", "//test/qemu:initramfs_checked",
                                   ListXml("srcs", "label", {"//t:base_bin"})));
   }
   return xml;

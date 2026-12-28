@@ -2,8 +2,8 @@
 """tla_trace_test: trace validation of a QEMU guest run (formal/README.md).
 
 Boots a guest whose dcfs records its protocol events (a qemu_cc_test's
-initramfs whose test installs dcfs/testonly's recorder, or the traced e2e
-initramfs, //test/qemu:initramfs_traced, running a guest script), then runs
+initramfs whose test installs dcfs/testonly's recorder or starts the traced
+daemon, or an e2e initramfs running a guest script), then runs
 tools/trace_validate_main.cc: it collects the traces from the serial log and
 checks each with TLC against formal/Trace.tla (a file's trace against
 formal/RevalTrace.tla, a nodeid's against formal/LifetimeTrace.tla and
@@ -264,7 +264,7 @@ _tla_trace_test = rule(
             allow_single_file = True,
             mandatory = True,
             doc = "The guest initramfs: a qemu_cc_test's <name>.cpio.gz " +
-                  "(unit = True), or //test/qemu:initramfs_traced.",
+                  "(unit = True), or an e2e one that runs guest_script.",
         ),
         "modules": attr.label(
             allow_single_file = True,

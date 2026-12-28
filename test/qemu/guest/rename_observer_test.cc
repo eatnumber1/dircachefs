@@ -61,8 +61,8 @@ absl::Status Probe(std::string_view root, const struct stat &first,
                      " expected ", first.st_ino, " or ", second.st_ino));
   }
 
-  // O_PATH checks lookup/open identity without the unrelated simultaneous
-  // passthrough-open limitation documented in guest/rename.sh (unlink-open).
+  // O_PATH: the identity is that of the lookup alone, with no second open of a
+  // file that passthrough already has open.
   ASSIGN_OR_RETURN(FileDescriptor fd, syscalls::open(b, O_PATH));
   ASSIGN_OR_RETURN(st, BackingFstat(fd));
   if (!allowed(st)) {
@@ -158,7 +158,7 @@ TEST(RenameObserverTest, BothObserversAlwaysFindTheOriginalObjectAtB) {
   RunScenario("dcfs", "/mnt/case");
   EXPECT_THAT(mount->Unmount(), IsOk());
   ASSERT_OK_AND_ASSIGN(std::string log, mount->Log());
-  // Abseil stderr severity prefixes, as guest/rename.sh:error_lines checks.
+  // Abseil stderr severity prefixes.
   for (std::string_view line : absl::StrSplit(log, '\n')) {
     EXPECT_THAT(line, ::testing::Not(::testing::StartsWith("E"))) << log;
   }

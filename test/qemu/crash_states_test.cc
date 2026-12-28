@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Self-check of crash_states' log-range-image and log-range-diff, which
-// guest/sqlite_durability.sh uses to compare what log-apply and replay-log
+// guest/sqlite_durability_test.cc uses to compare what log-apply and replay-log
 // leave on a disk: over a synthetic dm-log-writes log and files for disks.
 // Environment, from BUILD.bazel: BUSYBOX, CRASH_STATES.
 #include <sys/wait.h>

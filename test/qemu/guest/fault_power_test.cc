@@ -38,7 +38,6 @@
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/files.h"
 #include "bedrock/testonly/process.h"
-#include "dcfs/sqlite.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/cut_arm.h"
@@ -147,24 +146,6 @@ class FaultPowerTest : public FaultyDisksTest {
   void ExpectDirtyRowsRecovered() const {
     EXPECT_THAT(mount_->Log(),
                 IsOkAndHolds(ContainsRegex(std::string(kRecovered))));
-  }
-
-  // The number that `sql` counts in the cache, read from a copy of it: the
-  // daemon may be held in the middle of a change.
-  absl::StatusOr<int64_t> CountInCache(std::string_view sql) const {
-    std::string cache = absl::StrCat(kFaultyCache, "/", name_, ".db");
-    std::string copy = absl::StrCat(TestTmp(), "/copy.db");
-    for (std::string_view suffix : {"", "-wal"}) {
-      ASSIGN_OR_RETURN(std::string bytes,
-                       ReadFileToString(absl::StrCat(cache, suffix)));
-      RETURN_IF_ERROR(WriteFile(absl::StrCat(copy, suffix), bytes));
-    }
-    sqlite3::ConnectionFactory factory = {.path = copy};
-    ASSIGN_OR_RETURN(sqlite3::Connection db, factory.Open());
-    ASSIGN_OR_RETURN(sqlite3::Statement count,
-                     sqlite3::Statement::Prepare(db, sql));
-    RETURN_IF_ERROR(count.Step().status());
-    return count.Column<int64_t>(0);
   }
 
   // The cut while the backing filesystem's freeze holds `change`, which changes

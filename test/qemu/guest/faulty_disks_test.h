@@ -5,6 +5,7 @@
 // What the tests of failing disks share: dcfs over two disks that a test can
 // make fail, the backing filesystem's and the cache's.
 
+#include <cstdint>
 #include <memory>
 #include <optional>
 #include <string>
@@ -13,6 +14,7 @@
 
 #include "absl/base/nullability.h"
 #include "absl/status/status.h"
+#include "absl/status/statusor.h"
 #include "absl/strings/str_replace.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/dcfs_mount.h"
@@ -48,7 +50,11 @@ void CommitAJournal(std::string_view directory);
 // //tools/base:testutil in its data.
 class FaultyDisksTest : public ::testing::Test {
  protected:
-  explicit FaultyDisksTest(std::string_view fstype) : fstype_(fstype) {}
+  // `ext4_on_error` is what an ext4 of the source does on an error: "continue"
+  // is what mke2fs makes one do.
+  explicit FaultyDisksTest(std::string_view fstype,
+                           std::string_view ext4_on_error = "remount-ro")
+      : fstype_(fstype), ext4_on_error_(ext4_on_error) {}
 
   // Mounts both, with an empty source.
   void SetUp() override;
@@ -65,16 +71,21 @@ class FaultyDisksTest : public ::testing::Test {
   // dcfs serves what the backing filesystem has, by names and contents.
   void ExpectServedAsBacking() const;
   // Also by the access times of files. (dcfs stamps those of directories and
-  // symlinks in its cache alone.)
-  void ExpectServedWithTimes() const;
+  // symlinks in its cache alone.) Says nothing of the file `except`.
+  void ExpectServedWithTimes(std::string_view except = "") const;
 
   // A request that runs a sync point.
   static absl::Status SyncPoint();
+
+  // The number that `sql` counts in the test's cache, read from a copy of it:
+  // the daemon may be held in the middle of a change.
+  absl::StatusOr<int64_t> CountInCache(std::string_view sql) const;
 
   static std::string Served(std::string_view path);
   std::string Backing(std::string_view path) const;
 
   std::string_view fstype_;
+  std::string_view ext4_on_error_;
   // The test's, one word.
   std::string name_ = absl::StrReplaceAll(
       ::testing::UnitTest::GetInstance()->current_test_info()->name(),

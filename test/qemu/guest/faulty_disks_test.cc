@@ -5,6 +5,7 @@
 #include <sys/stat.h>
 
 #include <cerrno>
+#include <cstdint>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -25,6 +26,7 @@
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/files.h"
 #include "bedrock/testonly/process.h"
+#include "dcfs/sqlite.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/dcfs_mount.h"
@@ -39,19 +41,20 @@ using ::absl_testing::IsOk;
 
 // xfs has no such options. ext4 is told what to do on an error, which its
 // superblock says otherwise.
-std::string_view MountOptions(std::string_view fstype) {
+std::string MountOptions(std::string_view fstype, std::string_view on_error) {
   if (fstype == "ext4") {
-    return "commit=2147483,no_prefetch_block_bitmaps,errors=remount-ro";
+    return absl::StrCat("commit=2147483,no_prefetch_block_bitmaps,errors=",
+                        on_error);
   }
   if (fstype == "btrfs") return "commit=2147483";
   return "";
 }
 
 absl::Status MountDisk(const FaultDisk &disk, std::string_view fstype,
-                       std::string_view at) {
+                       std::string_view on_error, std::string_view at) {
   RETURN_IF_ERROR(OkIfErrno(Mkdir(at), EEXIST));
   return BackingMount(disk.Path().c_str(), at, std::string(fstype).c_str(), 0,
-                      std::string(MountOptions(fstype)).c_str());
+                      MountOptions(fstype, on_error).c_str());
 }
 
 }  // namespace
@@ -98,8 +101,9 @@ void FaultyDisksTest::TearDown() {
 }
 
 absl::Status FaultyDisksTest::MountDisks() {
-  RETURN_IF_ERROR(MountDisk(*backing_disk_, fstype_, kFaultySource));
-  RETURN_IF_ERROR(MountDisk(*cache_disk_, "ext4", kFaultyCache));
+  RETURN_IF_ERROR(
+      MountDisk(*backing_disk_, fstype_, ext4_on_error_, kFaultySource));
+  RETURN_IF_ERROR(MountDisk(*cache_disk_, "ext4", "remount-ro", kFaultyCache));
   mounted_ = true;
   return absl::OkStatus();
 }
@@ -134,24 +138,53 @@ void FaultyDisksTest::ExpectServedAsBacking() const {
   EXPECT_THAT(CompareTrees(Backing(""), kFaultyMount), IsOk());
 }
 
-void FaultyDisksTest::ExpectServedWithTimes() const {
+void FaultyDisksTest::ExpectServedWithTimes(std::string_view except) const {
   ASSERT_THAT(DropCaches(kFaultySource), IsOk());
   ASSERT_OK_AND_ASSIGN(std::vector<std::string> paths, ListTree(Backing("")));
   for (std::string_view path : paths) {
     ASSERT_OK_AND_ASSIGN(struct stat backing, syscalls::stat(path));
-    if (!S_ISREG(backing.st_mode)) continue;
+    if (!S_ISREG(backing.st_mode) || path == Backing(except)) continue;
     std::string served = Served(absl::StripPrefix(path, Backing("")));
     ASSERT_OK_AND_ASSIGN(struct stat through_dcfs, syscalls::stat(served));
     EXPECT_EQ(through_dcfs.st_atim.tv_sec, backing.st_atim.tv_sec) << served;
     EXPECT_EQ(through_dcfs.st_atim.tv_nsec, backing.st_atim.tv_nsec) << served;
   }
-  ExpectServedAsBacking();
+  if (except.empty()) {
+    ExpectServedAsBacking();
+    return;
+  }
+  ASSERT_OK_AND_ASSIGN(std::vector<std::string> has, Snapshot(Backing("")));
+  ASSERT_OK_AND_ASSIGN(std::vector<std::string> serves, Snapshot(kFaultyMount));
+  auto is_except =
+      [line = absl::StrCat(".", except, " ")](std::string_view entry) {
+        return entry.starts_with(line);
+      };
+  EXPECT_EQ(std::erase_if(has, is_except), 1);
+  EXPECT_EQ(std::erase_if(serves, is_except), 1);
+  EXPECT_EQ(serves, has);
 }
 
 absl::Status FaultyDisksTest::SyncPoint() {
   return RunCommand({"/test/data/testutil", "sync-point",
                      std::string(kFaultyMount), "--", "/bin/stat", "-f",
                      std::string(kFaultyMount)});
+}
+
+absl::StatusOr<int64_t> FaultyDisksTest::CountInCache(
+    std::string_view sql) const {
+  std::string cache = absl::StrCat(kFaultyCache, "/", name_, ".db");
+  std::string copy = absl::StrCat(TestTmp(), "/copy.db");
+  for (std::string_view suffix : {"", "-wal"}) {
+    ASSIGN_OR_RETURN(std::string bytes,
+                     ReadFileToString(absl::StrCat(cache, suffix)));
+    RETURN_IF_ERROR(WriteFile(absl::StrCat(copy, suffix), bytes));
+  }
+  sqlite3::ConnectionFactory factory = {.path = copy};
+  ASSIGN_OR_RETURN(sqlite3::Connection db, factory.Open());
+  ASSIGN_OR_RETURN(sqlite3::Statement count,
+                   sqlite3::Statement::Prepare(db, sql));
+  RETURN_IF_ERROR(count.Step().status());
+  return count.Column<int64_t>(0);
 }
 
 std::string FaultyDisksTest::Served(std::string_view path) {

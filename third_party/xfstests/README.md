@@ -10,7 +10,7 @@ the `stress_*` QEMU tests run them against dcfs and compare the cache with the
 backing file system afterwards (`test/qemu/guest/stress_test.cc`, plan step 11.2b).
 `replay-log` (from `src/log-writes/`) replays a dm-log-writes log onto a
 device; `sqlite_durability_test` uses it to bring its replay device to each
-FLUSH of the cache disk's log (`test/qemu/guest/sqlite_durability.sh`, plan
+FLUSH of the cache disk's log (`test/qemu/guest/sqlite_durability_test.cc`, plan
 step 12.14).
 xfstests is GPL-2.0: it is fetched and built by Bazel as a test-only
 dependency and its code is never copied into this repository.

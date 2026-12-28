@@ -195,6 +195,7 @@ fusewire+//fusewire/testonly:raw_fuse
 //test/qemu:create_test_lib
 //test/qemu:power_test_lib
 //test/qemu:setattr_test_lib
+//test/qemu:rename_test_lib
 //test/qemu:lifecycle_test_lib
 //test/qemu:tree_listing
 //test/qemu:write_test_lib
@@ -388,6 +389,18 @@ fusewire+//fusewire/testonly:raw_fuse
 //test/qemu:fault_power_test_btrfs_bin
 //test/qemu:fault_power_test_ext4_bin
 //test/qemu:fault_power_test_xfs_bin
+//test/qemu:fault_freeze_test_btrfs_bin
+//test/qemu:fault_freeze_test_ext4_bin
+//test/qemu:fault_freeze_test_xfs_bin
+//test/qemu:fault_recover_btrfs_unpinned_test_bin
+//test/qemu:fault_recover_test_btrfs_bin
+//test/qemu:fault_recover_test_ext4_bin
+//test/qemu:fault_recover_test_xfs_bin
+//test/qemu:loop_disk
+//test/qemu:sqlite_durability_short_test_bin
+//test/qemu:sqlite_durability_test_btrfs_bin
+//test/qemu:sqlite_durability_test_ext4_bin
+//test/qemu:sqlite_durability_test_xfs_bin
 //test/qemu:fault_shutdown_test_btrfs_bin
 //test/qemu:fault_shutdown_test_ext4_bin
 //test/qemu:fault_shutdown_test_xfs_bin
@@ -509,7 +522,6 @@ bedrock+//bedrock:syscalls_signals_test_lib
 //test/qemu:memory_test_btrfs_bin
 //test/qemu:memory_test_ext4_bin
 //test/qemu:memory_test_xfs_bin
-//test/qemu:snapshot_sh_test_bin
 //test/qemu:stress_checks
 //test/qemu:stress_checks_test
 //test/qemu:names_below_nfs_test_bin

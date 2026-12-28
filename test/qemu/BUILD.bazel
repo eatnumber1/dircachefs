@@ -189,15 +189,12 @@ exports_files([
 # of a guest_bin directory in the image's /bin with its libraries, one arm
 # for all of them. A program of the guest is added here, not to the script.
 GUEST_BIN = {
-    "crash_states": ":crash_states",
     "cost_report": ":cost_report",
     "flight_recorder": ":flight_recorder",
     "kernel_oops": ":kernel_oops",
     "quiet_kernel": ":quiet_kernel",
     "mem_sampler": ":mem_sampler",
     "drop_caches": ":drop_caches",
-    "dcfs_bench": "//bench:dcfs_bench",
-    "replay-log": "@xfstests//:replay-log",
 }
 
 # The programs of the image have no debug sections (stripped.bzl).
@@ -346,12 +343,6 @@ guest_daemon(
     binary = "//dcfs:main_static_checked",
 )
 
-guest_daemon(
-    name = "guest_main_static_traced",
-    testonly = 1,
-    binary = "//dcfs:main_static_traced",
-)
-
 # The guest's daemon is built with -O2 and without -DNDEBUG; the sanitizer
 # builds keep their own flags.
 guest_daemon_optimized_test(
@@ -379,7 +370,6 @@ guest_daemon_optimized_test(
         "initramfs",
         "initramfs_checked",
         "initramfs_sanitized",
-        "initramfs_traced",
     ]
 ]
 
@@ -701,8 +691,8 @@ qemu_cc_test(
 
 # Step 12.14: reads dm-log-writes logs, writes a chosen subset of a log's
 # entries to a device, cuts and forges SQLite WAL files and fingerprints the
-# database a WAL recovers to (guest/sqlite_durability.sh). Statically linked
-# like //tools/base:testutil, and for the same reason.
+# database a WAL recovers to (guest/sqlite_durability_test.cc). Statically
+# linked like //tools/base:testutil, and for the same reason.
 cc_binary(
     name = "crash_states",
     testonly = 1,
@@ -2184,15 +2174,13 @@ cc_library(
 )
 
 # run-qemu.sh's KERNEL_FAIL_RE and KERNEL_OOPS_ONLY, the copy of the first in
-# pressure_probe_test, the dmesg patterns of fault_recover.sh and the btrfs
-# reproducer, and kernel_warning, against the lines of both warning forms.
+# pressure_probe_test, the dmesg pattern of the btrfs reproducer, and kernel_warning, against the lines of both warning forms.
 cc_test(
     name = "kernel_failure_patterns_test",
     size = "small",
     timeout = "short",
     srcs = ["kernel_failure_patterns_test.cc"],
     data = [
-        "guest/fault_recover.sh",
         "pressure_probe_test.cc",
         "scripts/run-qemu.sh",
         "//tools/kernel_bugs/btrfs_failed_inode_read:reproduce.sh",
@@ -3071,30 +3059,6 @@ cc_test(
     ],
 )
 
-# guest/snapshot_sh_test.cc: guest/lib.sh's `snapshot` sees what it must.
-qemu_cc_test(
-    name = "snapshot_sh_test",
-    size = "small",
-    srcs = ["guest/snapshot_sh_test.cc"],
-    data = [
-        "guest/lib.sh",
-        "//tools/base:testutil",
-    ],
-    deps = [
-        ":guest",
-        "@absl//absl/status:status_macros",
-        "@absl//absl/status:status_matchers",
-        "@absl//absl/status:statusor",
-        "@absl//absl/strings",
-        "@bedrock//bedrock:backing_syscalls",
-        "@bedrock//bedrock:syscalls",
-        "@bedrock//bedrock/testonly:assert_ok_and_assign",
-        "@bedrock//bedrock/testonly:files",
-        "@bedrock//bedrock/testonly:process",
-        "@googletest//:gtest_main",
-    ],
-)
-
 cc_library(
     name = "held_handles",
     testonly = 1,
@@ -3144,30 +3108,6 @@ qemu_cc_test(
     ],
 )
 
-# Step 11.1: the fault-injection helper (guest/fault_lib.sh) over a disk: each
-# of its modes does what it says to a filesystem on the wrapped device (the
-# self-check of every Phase 11 failure test). dm-flakey is a module; dm-error is
-# part of dm-mod.
-qemu_test(
-    name = "fault_selftest_test",
-    size = "small",
-    # ASan with RAM disks: peak 249 MiB on 2026-12-10; 512 could not unpack
-    # the initramfs (boot floor about 469 MiB).
-    asan_mem = 576,
-    disks = [
-        ("vda", "raw", "16M"),
-        ("vdb", "ext4", "64M"),
-    ],
-    guest_script = "guest/fault_selftest.sh",
-    mem = 384,  # RAM disks (step 26.17): peak 176 MiB
-    modules = ["dm_flakey"],
-    time_travel = "ext",
-    time_travel_request_log = True,
-    uml = True,
-    uml_boots = 2,
-    uml_sanitizers = True,
-)
-
 POWER_CUT_DEPS = [
     ":cut_arm",
     ":exported_handle",
@@ -3183,7 +3123,6 @@ POWER_CUT_DEPS = [
     "@bedrock//bedrock/testonly:assert_ok_and_assign",
     "@bedrock//bedrock/testonly:files",
     "@bedrock//bedrock/testonly:process",
-    "//dcfs:sqlite",
     "@absl//absl/base:no_destructor",
     "@absl//absl/base:nullability",
     "@absl//absl/functional:any_invocable",
@@ -3257,78 +3196,101 @@ POWER_CUT_DEPS = [
     for fstype in SUPPORTED_FILESYSTEMS
 ]
 
-# Step 12.14: the model's abstraction of the cache database's durability
-# (formal/dcfs.tla's Commit and dbOpts) against what SQLite leaves on a disk
-# that reorders writes: the cache filesystem on dm-log-writes, a scripted
-# run of dcfs, and every FLUSH prefix and FLUSH/FUA-respecting write subsets
-# of the log replayed, recovered and judged (guest/sqlite_durability.sh).
-# The matrix is over the CACHE filesystem (vdc), where the database lives;
-# the backing filesystem is xfs, whose dirty rows go with their sync point
-# (ext4's wait for a later change). The log, the replay disk and the
-# snapshots' store are loop devices over sparse tmpfs files (a fifth virtio
-# disk's interrupt is the RTC's). The checking build: the cost counter's
-# synced transactions ($DCFS_COUNTERS_FILE) are the test's record of dcfs's
-# intent. Measured 2026-10-09 (host load 8-10): ext4 83 s, xfs 103 s, btrfs
-# 193 s (1486 states); peak guest memory used 106-127 MiB of 384, the log
-# and the replay disk in tmpfs growing with the script. Measured 2026-10-31,
-# four tests at a time (docs/plan/notes/f304-sizing-2026-10-31.md), the largest
-# of two runs: ext4 62 s, xfs 49 s, btrfs 125 s, so xfs is small and the others
-# medium.
-# Three vCPUs on btrfs and xfs, one on ext4: the script judges the states of an
-# epoch in one worker per CPU (guest/sqlite_durability.sh, judge_share), each
-# mounting its own snapshot of the replay disk, and the judging is nearly all
-# of the run (btrfs: the replay, mount and judge of 1300 states, 860 of 980 s
-# on one CPU under TCG). Measured remotely under TCG with 3 vCPUs, two runs:
-# btrfs 163 and 268 s against 856 s with one, xfs 78 and 141 s against 341 s;
-# an executor gives a test three CPUs. ext4 on one was 197, 202 and 308 s on
-# the executors (2026-12-23, three runs), on three 126, 130 and 182 s; six
-# CPUs on xfs and btrfs gave nothing (135 to 142 s, 158 to 200 s).
-[qemu_test(
-    name = "sqlite_durability_test_" + fstype,
-    size = "small" if fstype == "xfs" else "medium",
-    checked_dcfs = True,
-    cpus = 3,
-    disks = [
-        ("vdb", "xfs", "320M"),
-        ("vdc", fstype, "320M"),
-    ],
-    expected_skips = {
-        "some-state-kept-a-later-frame": (
-            "btrfs writes the WAL copy-on-write: no frame reaches the " +
-            "file before its FLUSH"
-        ),
-    } if fstype == "btrfs" else {},
-    guest_script = "guest/sqlite_durability.sh",
-    mem = 384,
-    modules = [
-        "dm_log_writes",
-        "dm_snapshot",
-        "loop",
-    ],
-) for fstype in SUPPORTED_FILESYSTEMS]
+# The model's abstraction of the cache database's durability against what
+# SQLite leaves on a disk that reorders writes. sdb is TEST_TMPDIR, sdc the
+# source's disk and sdd the cache's, whose filesystem the matrix is over; the
+# source's is xfs, whose dirty rows go with their sync point (ext4's wait for a
+# later change). Three CPUs: the states are judged by a worker for each, which
+# is nearly all of the run.
+#
+# The short script is for the presubmit tier.
+[
+    qemu_cc_test(
+        name = name,
+        size = size,
+        srcs = ["guest/sqlite_durability_test.cc"],
+        cpus = 1 if short else 3,
+        data = [
+            ":crash_states",
+            "//tools/base:testutil",
+            "@xfstests//:replay-log",
+        ],
+        dcfs = True,
+        disks = [
+            ("sdb", "ext4", "64M"),
+            (
+                "sdc",
+                source,
+                "64M" if source == "ext4" else "320M",
+            ),
+            ("sdd", cache, "320M"),
+        ],
+        dmsetup = True,
+        local_defines = [
+            "'DCFS_CACHE_FSTYPE=\"%s\"'" % cache,
+            "'DCFS_SOURCE_FSTYPE=\"%s\"'" % source,
+            "DCFS_SHORT_SCRIPT=" + ("true" if short else "false"),
+        ],
+        mem = 384,  # The copies of the disk and its log are in a tmpfs.
+        modules = [
+            "dm_log_writes",
+            "dm_snapshot",
+            "loop",
+        ],
+        strace = True,
+        deps = [
+            ":attached_strace",
+            ":crash_epochs",
+            ":daemon_costs",
+            ":dcfs_mount",
+            ":durability_oracle",
+            ":frozen_request",
+            ":guest",
+            ":judge_summary",
+            ":loop_disk",
+            "@absl//absl/algorithm:container",
+            "@absl//absl/base:nullability",
+            "@absl//absl/functional:any_invocable",
+            "@absl//absl/log",
+            "@absl//absl/status",
+            "@absl//absl/status:status_macros",
+            "@absl//absl/status:status_matchers",
+            "@absl//absl/status:statusor",
+            "@absl//absl/strings",
+            "@bedrock//bedrock:backing_syscalls",
+            "@bedrock//bedrock:status",
+            "@bedrock//bedrock:subprocess",
+            "@bedrock//bedrock/testonly:assert_ok_and_assign",
+            "@bedrock//bedrock/testonly:files",
+            "@bedrock//bedrock/testonly:process",
+            "@googletest//:gtest_main",
+        ],
+    )
+    for name, source, cache, short, size in [
+        ("sqlite_durability_test_btrfs", "xfs", "btrfs", False, "medium"),
+        ("sqlite_durability_test_ext4", "xfs", "ext4", False, "medium"),
+        ("sqlite_durability_test_xfs", "xfs", "xfs", False, "small"),
+        ("sqlite_durability_short_test", "ext4", "ext4", True, "medium"),
+    ]
+]
 
 alias(
     name = "sqlite_durability_test",
     actual = ":sqlite_durability_test_ext4",
 )
 
-# The same on ext4 with a short script (eight operations) and a budget of 500
-# write subsets, for the presubmit tier: 52 s, 104 MiB used (2026-10-09).
-qemu_test(
-    name = "sqlite_durability_short_test",
-    size = "medium",
-    checked_dcfs = True,
-    cmdline = "dcfs_sd_script=short dcfs_sd_budget=500",
-    disks = [
-        ("vdb", "ext4", "64M"),
-        ("vdc", "ext4", "320M"),
-    ],
-    guest_script = "guest/sqlite_durability.sh",
-    mem = 384,
-    modules = [
-        "dm_log_writes",
-        "dm_snapshot",
-        "loop",
+cc_library(
+    name = "loop_disk",
+    testonly = 1,
+    srcs = ["guest/loop_disk.cc"],
+    hdrs = ["guest/loop_disk.h"],
+    visibility = ["//visibility:private"],
+    deps = [
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@bedrock//bedrock:backing_syscalls",
+        "@bedrock//bedrock/testonly:files",
     ],
 )
 
@@ -3399,6 +3361,7 @@ cc_test(
         ":dcfs_mount",
         ":disk_history",
         ":guest",
+        ":loop_disk",
         ":shown_xattrs",
         ":tracefs",
         "@absl//absl/base:nullability",
@@ -3521,96 +3484,108 @@ cc_test(
     for fstype in SUPPORTED_FILESYSTEMS
 ]
 
-# Step 11.6: the backing filesystem frozen (guest/fault_freeze.sh): what blocks
-# (a held mutation holds the single-threaded daemon, so every request behind it,
-# cached reads too), what does not, a sync point and SIGTERM during a freeze.
-qemu_test_matrix(
-    name = "fault_freeze_test",
-    size = "medium",  # about 40 s: more than the fast tier should carry
-    asan_mem = 704,  # ASan with RAM disks: peak 410 MiB (xfs; ext4 and btrfs not run)
-    disks = [
-        ("vdb", "ext4", "320M"),
-        ("vdc", "ext4", "64M"),
-    ],
-    guest_script = "guest/fault_freeze.sh",
-    mem = 448,  # RAM disks (step 26.17): peak 191-248 MiB (xfs the most)
-    modules = ["dm_flakey"],
-    other_size = "medium",  # 34 to 41 s four at a time (f304-sizing-2026-10-31.md)
-    time_travel = "ext",
-    time_travel_request_log = True,
-    uml = True,
-    uml_boots = 2,
-    uml_sanitizers = True,
-)
+# guest/fault_freeze_test.cc: what a frozen backing filesystem holds, and what
+# it does not.
+[
+    qemu_cc_test(
+        name = "fault_freeze_test_" + fstype,
+        size = "small",
+        srcs = ["guest/fault_freeze_test.cc"],
+        data = ["//tools/base:testutil"],
+        dcfs = True,
+        disks = [
+            ("sdb", "ext4", "64M"),
+            ("sdc", fstype, "320M"),
+            ("sdd", "ext4", "64M"),
+        ],
+        dmsetup = True,
+        # The value is a C string literal (fault_lookup_test's).
+        local_defines = ["'DCFS_BACKING_FSTYPE=\"%s\"'" % fstype],
+        modules = ["dm_flakey"],
+        deps = [
+            ":daemon_costs",
+            ":dcfs_mount",
+            ":faulty_disks_test",
+            ":frozen_request",
+            ":guest",
+            "@absl//absl/base:nullability",
+            "@absl//absl/functional:any_invocable",
+            "@absl//absl/log",
+            "@absl//absl/status",
+            "@absl//absl/status:status_macros",
+            "@absl//absl/status:status_matchers",
+            "@absl//absl/status:statusor",
+            "@absl//absl/strings",
+            "@bedrock//bedrock:backing_syscalls",
+            "@bedrock//bedrock:status",
+            "@bedrock//bedrock:syscalls",
+            "@bedrock//bedrock:syscalls_process",
+            "@bedrock//bedrock/testonly:assert_ok_and_assign",
+            "@bedrock//bedrock/testonly:files",
+            "@googletest//:gtest_main",
+        ],
+    )
+    for fstype in SUPPORTED_FILESYSTEMS
+]
 
-# Step 11.3: a failed backing operation (each failure mode of
-# guest/fault_lib.sh, each over every operation class)
-# leaves the record unknown, returns the error, and after the device recovers the
-# same operations work and the served tree is the backing filesystem's.
-qemu_test_matrix(
-    name = "fault_recover_test",
-    size = "medium",
-    asan_mem = 832,  # ASan with RAM disks: peak 423 (ext4) to 507 (xfs) MiB; btrfs not run
-    disks = [
-        ("vdb", "ext4", "320M"),
-        ("vdc", "ext4", "64M"),
-    ],
-    expected_skips_by_fstype = {
-        "btrfs": {
-            "error-reads-setattr": (
-                "may pass: succeeded without device I/O, so no failure was met"
-            ),
-        },
-        "ext4": {
-            "error-reads-setattr": (
-                "may pass: succeeded without device I/O, so no failure was met"
-            ),
-            "error-reads-setxattr": (
-                "may pass: succeeded without device I/O, so no failure was met"
-            ),
-            "fsynced-then-error-reads-data-fsync-fails": (
-                "the fsync needs no write-back read: the write after the " +
-                "failure works in place, which this target checks"
-            ),
-            "fsynced-then-error-reads-setattr": (
-                "may pass: succeeded without device I/O, so no failure was met"
-            ),
-            "fsynced-then-error-reads-setxattr": (
-                "may pass: succeeded without device I/O, so no failure was met"
-            ),
-        },
-    },
-    guest_script = "guest/fault_recover.sh",
-    mem = 576,  # RAM disks (step 26.17): peak 225-333 MiB (xfs the most)
-    modules = ["dm_flakey"],
-    other_size = "medium",  # 42 to 46 s on each, so ext4 is not the odd one out
-    time_travel = "ext",
-    time_travel_request_log = True,
-    uml = True,
-    uml_boots = 2,
-    uml_sanitizers = True,
-)
-
-# Step 11.3: guest/fault_recover.sh on btrfs WITHOUT pinning the inodes of its
-# trees (dcfs_pin=0): a cold inode the device cannot read. The kernel's
-# btrfs_destroy_inode warning is on record in a DISABLED_ check the script runs
-# then, and run-qemu.sh expects it (only that warning, only if the guest
-# reports it); dcfs's ESTALE and ENOENT replies are the SKIP lines of the log.
-qemu_test(
-    name = "fault_recover_btrfs_unpinned_test",
-    size = "small",  # 45 s four at a time (f304-sizing-2026-10-31.md)
-    asan_mem = 640,  # ASan with RAM disks: peak 381 MiB
-    cmdline = "dcfs_pin=0",
-    disks = [
-        ("vdb", "btrfs", "320M"),
-        ("vdc", "ext4", "64M"),
-    ],
-    guest_script = "guest/fault_recover.sh",
-    kernel_failure = "expected",
-    mem = 384,  # RAM disks (step 26.17): peak 225 MiB
-    modules = ["dm_flakey"],
-    ram_disks = True,
-)
+# guest/fault_recover_test.cc: each operation while the backing disk fails, and
+# after it works again.
+[
+    qemu_cc_test(
+        name = name,
+        size = "small",
+        srcs = ["guest/fault_recover_test.cc"],
+        data = ["//tools/base:testutil"],
+        dcfs = True,
+        disks = [
+            ("sdb", "ext4", "64M"),
+            ("sdc", fstype, "320M"),
+            ("sdd", "ext4", "64M"),
+        ],
+        dmsetup = True,
+        # btrfs warns when the read of an inode fails, which the test avoids by
+        # keeping the inodes in memory, but not here.
+        kernel_failure = None if pins else "expected",
+        # The value is a C string literal (fault_lookup_test's).
+        local_defines = [
+            "'DCFS_BACKING_FSTYPE=\"%s\"'" % fstype,
+            "DCFS_PIN_INODES=" + ("true" if pins else "false"),
+        ],
+        modules = ["dm_flakey"],
+        deps = [
+            ":daemon_costs",
+            ":dcfs_mount",
+            ":fault_disk",
+            ":faulty_disks_test",
+            ":frozen_request",
+            ":guest",
+            ":kernel_log",
+            "@absl//absl/base:nullability",
+            "@absl//absl/container:flat_hash_map",
+            "@absl//absl/functional:function_ref",
+            "@absl//absl/log",
+            "@absl//absl/status",
+            "@absl//absl/status:status_macros",
+            "@absl//absl/status:status_matchers",
+            "@absl//absl/status:statusor",
+            "@absl//absl/strings",
+            "@absl//absl/strings:str_format",
+            "@bedrock//bedrock:backing_syscalls",
+            "@bedrock//bedrock:status",
+            "@bedrock//bedrock:syscalls",
+            "@bedrock//bedrock/testonly:assert_ok_and_assign",
+            "@bedrock//bedrock/testonly:files",
+            "@bedrock//bedrock/testonly:process",
+            "@googletest//:gtest_main",
+        ],
+    )
+    for name, fstype, pins in [
+        ("fault_recover_test_btrfs", "btrfs", True),
+        ("fault_recover_test_ext4", "ext4", True),
+        ("fault_recover_test_xfs", "xfs", True),
+        ("fault_recover_btrfs_unpinned_test", "btrfs", False),
+    ]
+]
 
 cc_library(
     name = "frozen_request",
@@ -3625,9 +3600,12 @@ cc_library(
         "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@absl//absl/time",
         "@bedrock//bedrock:backing_syscalls",
+        "@bedrock//bedrock:fusectl",
         "@bedrock//bedrock:status",
         "@bedrock//bedrock:syscalls",
+        "@bedrock//bedrock/testonly:files",
         "@bedrock//bedrock/testonly:process",
     ],
 )
@@ -5004,6 +4982,7 @@ qemu_cc_test(
     data = ["//tools/base:testutil"],
     deps = [
         ":guest",
+        "//dcfs:sqlite",
         "@absl//absl/container:flat_hash_set",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:status_matchers",
@@ -6601,15 +6580,6 @@ qemu_test(
         "@bedrock//tools/build_settings:tsan_build": ["@platforms//:incompatible"],
         "//conditions:default": [],
     }),
-)
-
-qemu_test_matrix(
-    name = "rename_test",
-    size = "small",
-    disks = [("vdb", "ext4", "320M")],
-    guest_script = "guest/rename.sh",
-    mem = MEM_BIG_MODULES,
-    other_size = "medium",
 )
 
 # Whether the kernel reclaimed memory during the test.
@@ -9710,7 +9680,7 @@ qemu_test(
         "beta": "may pass: the fixture's other reason",
     },
     expected_skips_asan = {"gamma": "the fixture's ASan reason"},
-    guest_script = "guest/sqlite_durability.sh",
+    guest_script = "guest/ram_disks.sh",
     kernel_series = "a fixture that no platform runs: it holds made-up skips",
     target_compatible_with = ["@platforms//:incompatible"],
     uml = True,
@@ -9724,7 +9694,6 @@ cc_test(
     timeout = "short",
     srcs = ["expected_skips_args_test.cc"],
     env = {
-        "ARGS_EXT4": str(existing_rules()["fault_recover_test_ext4_uml"]["args"]).replace("$", "$$"),
         "ARGS_MEMORY": str(existing_rules()["memory_test_ext4"]["args"]).replace("$", "$$"),
         "ARGS_UML": str(existing_rules()["time_travel_disk_clock_test_uml"]["args"]).replace("$", "$$"),
         "ARGS_FIXTURE_CC": str(existing_rules()["expected_skips_fixture_cc_test"]["args"]).replace("$", "$$"),
@@ -9735,7 +9704,6 @@ cc_test(
         "CC_INITRAMFS_SRCS": str(existing_rules()["expected_skips_fixture_cc_test_initramfs"]["srcs"]),
         "SH_COMPAT": str(existing_rules()["expected_skips_fixture_test"]["target_compatible_with"]),
         "SH_UML_COMPAT": str(existing_rules()["expected_skips_fixture_test_uml"]["target_compatible_with"]),
-        "ARGS_XFS": str(existing_rules()["fault_recover_test_xfs_uml"]["args"]).replace("$", "$$"),
     },
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
@@ -10129,99 +10097,10 @@ qemu_cc_test(
 
 # --- Trace validation (formal/README.md, "Trace validation") ---------------
 #
-# The e2e initramfs with the testonly recording build of dcfs
-# (//dcfs:main_static_traced), which writes its protocol events to the
-# serial console, and the guest scripts whose runs are checked against the
-# model (formal/Trace.tla) by //formal:trace.bzl's tla_trace_test. The guest
-# scripts run unchanged: the traced binary records without being asked.
-genrule(
-    name = "initramfs_traced",
-    testonly = 1,
-    srcs = [
-        ":guest_bin/cost_report",
-        ":guest_bin/flight_recorder",
-        ":guest_bin/drop_caches",  # guest/lib.sh's drop_caches
-        ":guest_bin/kernel_oops",
-        ":guest_bin/quiet_kernel",
-        ":guest_bin/mem_sampler",
-        ":guest_main_static_traced",
-        "//tools/base:fhtest",
-        "//tools/base:testutil",
-        "//test/env:busybox",
-        "guest/init",
-    ] + glob(["guest/*.sh"]),
-    outs = ["initramfs_traced.cpio.gz"],
-    cmd = GUEST_LIBS_ENV + " $(location scripts/mkinitramfs.sh) $@ " +
-          "$(location //test/env:busybox) " +
-          "$(location :guest_main_static_traced) " +
-          "$(location //tools/base:fhtest) " +
-          "$(location //tools/base:testutil) " +
-          "$(location guest/init) " +
-          "$(SRCS)",
-    tools = ["scripts/mkinitramfs.sh"] + GUEST_LIBS_TOOLS,
-)
-
-# Each run's traces end only at the cuts trace_cuts.txt lists for its suite,
-# exactly (tools/trace_validate.h, CheckCutList), and a root trace
-# (e2e:/cache/dcfs.db@1) must reach the run's final event or one of
-# root_cuts.
-# Sizes: the run of 2026-10-31 (docs/plan/notes/f304-sizing-2026-10-31.md).
-TRACED_GUEST_SCRIPTS = {
-    "rename": dict(
-        size = "medium",
-        disks = ["vdb:ext4:320M"],
-        root = "e2e:/cache/dcfs.db@1",
-        root_cuts = ["link"],
-    ),
-}
-
-[
-    tla_trace_test(
-        name = "trace_%s_test" % script,
-        size = spec["size"],
-        asan_mem = spec.get("asan_mem"),
-        cut_list = "trace_cuts.txt",
-        cut_list_suite = script,
-        disks = spec["disks"],
-        expected_skips = spec.get("expected_skips", {}),
-        guest_script = "%s.sh" % script,
-        initramfs = ":initramfs_traced",
-        lock = True,
-        mem = spec.get("mem"),
-        root = spec["root"],
-        root_cuts = spec["root_cuts"],
-        tags = spec.get("tags", []),
-    )
-    for script, spec in TRACED_GUEST_SCRIPTS.items()
-]
-
-# The same suites on UML with time-travel=ext and seeded disks (rows F4018,
-# F3024): the virtual clock, not the host's, drives writeback, FORGET
-# batching and the sync points, so a suite's traces are the same bytes in
-# every run, where a QEMU run's counts move by a few. Each is the QEMU
-# target's twin, `<name>_uml`, with its cut list and root, and, because its
-# runs repeat exactly, trace_exact.txt: the exact valid traces and events of
-# each kind and the events before each cut (CheckExact).
-[
-    tla_trace_test(
-        name = "trace_%s_test_uml" % script,
-        size = spec["size"],
-        cut_list = "trace_cuts.txt",
-        cut_list_suite = script,
-        disks = spec["disks"],
-        exact_list = "trace_exact.txt",
-        expected_skips = spec.get("expected_skips", {}),
-        guest_script = "%s.sh" % script,
-        initramfs = ":initramfs_traced",
-        lock = True,
-        mem = spec.get("mem"),
-        root = spec["root"],
-        root_cuts = spec["root_cuts"],
-        tags = spec.get("tags", []),
-        uml = True,
-    )
-    for script, spec in TRACED_GUEST_SCRIPTS.items()
-]
+# The traced twin of a guest test has the testonly recording build of dcfs
+# (//dcfs:main_static_traced), which writes its protocol events to the serial
+# console. Its run is checked against the model (formal/Trace.tla) by
+# //formal:trace.bzl's tla_trace_test.
 
 # The guests' negative controls: guest/trace_fault_driver_test.cc on the
 # traced daemon with one link-time fault each (//dcfs's TRACE_DAEMON_WRAPS),
@@ -10364,10 +10243,13 @@ cc_library(
     ],
 )
 
-# The suites that are C++ tests: a library each, which runs as its own targets
-# and, with the traced daemon in the image, as trace_<suite>_test and its twin
-# on UML (as TRACED_GUEST_SCRIPTS). alwayslink, or the linker drops a test that
-# nothing refers to.
+# The traced suites: a library each, which runs as its own targets and, with the
+# traced daemon in the image, as trace_<suite>_test and its twin on UML.
+# alwayslink, or the linker drops a test that nothing refers to.
+#
+# Each run's traces end only at the cuts trace_cuts.txt lists for its suite,
+# exactly (tools/trace_validate.h, CheckCutList), and a root trace
+# (e2e:/cache/dcfs.db@1) must reach the run's final event or one of root_cuts.
 _TRACED_TEST_DEPS = [
     ":daemon_costs",
     ":dcfs_mount",
@@ -10424,6 +10306,17 @@ TRACED_GUEST_TESTS = {
         root = "e2e:/cache/dcfs.db@1",
         root_cuts = [],
         deps = [],
+    ),
+    "rename": dict(
+        size = "medium",
+        root = "e2e:/cache/dcfs.db@1",
+        root_cuts = ["link"],
+        deps = [
+            ":error_lines",
+            ":exported_handle",
+            ":tree_listing",
+            "@bedrock//bedrock:status",
+        ],
     ),
     "setattr": dict(
         size = "small",
@@ -10519,6 +10412,11 @@ TRACED_GUEST_TESTS = {
     for suite, spec in TRACED_GUEST_TESTS.items()
 ]
 
+# On UML, with time-travel=ext and seeded disks (rows F4018, F3024), the virtual
+# clock drives writeback, FORGET batching and the sync points, so a suite's
+# traces are the same bytes in every run, where a QEMU run's counts move by a
+# few. So those runs are held to trace_exact.txt: the exact valid traces and
+# events of each kind and the events before each cut (CheckExact).
 [
     tla_trace_test(
         name = "trace_%s_test%s" % (
@@ -10794,33 +10692,15 @@ cc_test(
     ],
 )
 
-# The totals of the crash states guest/sqlite_durability.sh judges in several
-# workers at once (judge_summary.h), merged from the workers' results files.
+# What sqlite_durability_test takes of a log, and how it judges it.
 cc_library(
-    name = "judge_summary_lib",
+    name = "judge_summary",
     testonly = 1,
     srcs = ["judge_summary.cc"],
     hdrs = ["judge_summary.h"],
+    visibility = ["//visibility:private"],
     deps = [
-        "@absl//absl/algorithm:container",
         "@absl//absl/container:btree",
-        "@absl//absl/status",
-        "@absl//absl/status:statusor",
-        "@absl//absl/strings",
-        "@bedrock//bedrock/testonly:files",
-    ],
-)
-
-# The command `testutil judge-summary` (tools/base/testutil.c), which the guests
-# run, so that no binary of its own is in the image.
-cc_library(
-    name = "judge_summary_main",
-    testonly = 1,
-    srcs = ["judge_summary_main.cc"],
-    hdrs = ["judge_summary_main.h"],
-    visibility = ["//tools/base:__pkg__"],
-    deps = [
-        ":judge_summary_lib",
         "@absl//absl/strings",
     ],
 )
@@ -10832,48 +10712,83 @@ cc_test(
     srcs = ["judge_summary_test.cc"],
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
-        ":judge_summary_lib",
-        "@absl//absl/algorithm:container",
-        "@absl//absl/status",
-        "@absl//absl/status:status_matchers",
+        ":judge_summary",
         "@absl//absl/strings",
-        "@bedrock//bedrock/testonly:files",
         "@googletest//:gtest_main",
     ],
 )
 
-# Step 12.14: self-check of the crash states sqlite_durability_test replays:
-# guest/sqlite_durability_lib.sh's epoch_states over a synthetic log (every
-# write of the epoch reached, the first ordinary write torn too, a sampled
-# epoch within its share).
+cc_library(
+    name = "crash_epochs",
+    testonly = 1,
+    srcs = ["crash_epochs.cc"],
+    hdrs = ["crash_epochs.h"],
+    visibility = ["//visibility:private"],
+    deps = [
+        "@absl//absl/algorithm:container",
+        "@absl//absl/container:flat_hash_set",
+        "@absl//absl/random",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@bedrock//bedrock:status",
+    ],
+)
+
 cc_test(
-    name = "sqlite_durability_lib_test",
+    name = "crash_epochs_test",
     size = "small",
     timeout = "short",
-    srcs = ["sqlite_durability_lib_test.cc"],
-    data = [
-        "guest/sqlite_durability_lib.sh",
-        "//test/env:busybox",
-    ],
-    env = {
-        "BUSYBOX": "$(rootpath //test/env:busybox)",
-        "DURABILITY_LIB": "$(rootpath guest/sqlite_durability_lib.sh)",
-    },
+    srcs = ["crash_epochs_test.cc"],
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
-        ":busybox_shell",
-        ":test_environment_value",
-        "@absl//absl/base:no_destructor",
+        ":crash_epochs",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/status",
         "@absl//absl/status:status_matchers",
-        "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "@googletest//:gtest_main",
     ],
 )
 
+cc_library(
+    name = "durability_oracle",
+    testonly = 1,
+    srcs = ["durability_oracle.cc"],
+    hdrs = ["durability_oracle.h"],
+    visibility = ["//visibility:private"],
+    deps = [
+        ":crash_epochs",
+        ":judge_summary",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/container:btree",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@bedrock//bedrock:status",
+    ],
+)
+
+cc_test(
+    name = "durability_oracle_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["durability_oracle_test.cc"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":crash_epochs",
+        ":durability_oracle",
+        ":judge_summary",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # Self-check of crash_states' log-range-image and log-range-diff,
-# the comparison guest/sqlite_durability.sh makes of what log-apply and
+# the comparison guest/sqlite_durability_test.cc makes of what log-apply and
 # replay-log leave on a disk: over a synthetic log and files for disks.
 cc_test(
     name = "crash_states_test",
@@ -11102,8 +11017,7 @@ cc_test(
 
 # What a guest test gives `bazel coverage`: the daemon it boots (the checked
 # one in a small test, the shipped one in a large one, none in a guest with
-# none), and the programs it runs: the bench only where the guest holds it, or
-# a change to it would ask for the coverage of every script guest.
+# none), and the programs it runs.
 [coverage_objects_test(
     name = "coverage_objects_%s_test" % case,
     size = "small",
@@ -11114,7 +11028,7 @@ cc_test(
 ) for case, target, objects in [
     (
         "checked",
-        ":rename_test_ext4",
+        ":ram_disks_test",
         [
             "//dcfs:main_static_checked",
             "//tools/base:fhtest",
@@ -11134,16 +11048,6 @@ cc_test(
         "no_dcfs",
         ":xfstests_dev_native_test_ext4",
         [
-            "//tools/base:fhtest",
-            "//tools/base:testutil",
-        ],
-    ),
-    (
-        "rare_helper",
-        ":fault_recover_btrfs_unpinned_test",
-        [
-            "//bench:dcfs_bench",
-            "//dcfs:main_static_checked",
             "//tools/base:fhtest",
             "//tools/base:testutil",
         ],
@@ -12314,32 +12218,6 @@ cc_test(
     ],
 )
 
-# The cells of guest/fault_recover.sh fail by name when a command does not
-# return (guest/lib.sh `cell`), run by the guest's own busybox.
-cc_test(
-    name = "fault_cell_test",
-    size = "small",
-    timeout = "short",
-    srcs = ["fault_cell_test.cc"],
-    data = [
-        "guest/fault_recover.sh",
-        "guest/lib.sh",
-        _BUSYBOX,
-    ],
-    env = {
-        "FAULT_CELL_BUSYBOX": "$(location %s)" % _BUSYBOX,
-        "FAULT_CELL_LIB": "$(location guest/lib.sh)",
-        "FAULT_CELL_SCRIPT": "$(location guest/fault_recover.sh)",
-    },
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
-    deps = [
-        ":spawn",
-        ":test_environment_value",
-        "@absl//absl/status:statusor",
-        "@googletest//:gtest_main",
-    ],
-)
-
 cc_test(
     name = "xfstests_shards_test",
     size = "small",
@@ -13368,29 +13246,36 @@ cc_library(
     ],
 )
 
-# guest/fault_disk_test.cc: each mode of FaultDisk does what it says. sdb is
-# TEST_TMPDIR, sdc the wrapped disk, which the test writes over.
+# guest/fault_disk_test.cc: each mode of FaultDisk does what it says, to a disk
+# and to a filesystem on one. sdb is TEST_TMPDIR, sdc the wrapped disk that the
+# test writes over, sdd the one with the filesystem.
 qemu_cc_test(
     name = "fault_disk_test",
     size = "small",
     srcs = ["guest/fault_disk_test.cc"],
+    data = ["//tools/base:testutil"],
     disks = [
         ("sdb", "ext4", "64M"),
         ("sdc", "ext4", "64M"),
+        ("sdd", "ext4", "64M"),
     ],
     dmsetup = True,
     modules = ["dm_flakey"],
     deps = [
         ":fault_disk",
+        ":guest",
+        ":reclaim",
         "@absl//absl/base:nullability",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
+        "@absl//absl/strings",
         "@bedrock//bedrock:backing_syscalls",
         "@bedrock//bedrock:status",
         "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@bedrock//bedrock/testonly:files",
         "@googletest//:gtest_main",
     ],
 )
@@ -13507,6 +13392,7 @@ cc_library(
         ":fault_disk",
         ":guest",
         ":reclaim",
+        "//dcfs:sqlite",
         "@absl//absl/base:nullability",
         "@absl//absl/log",
         "@absl//absl/status",
@@ -16814,9 +16700,11 @@ guest_margin_test(
     pins = [
         "//test/qemu:expected_skips_fixture_test\t256\t1\t" +
         "initramfs_checked\tmodules_ext4_fuse_virtio_blk.cpio.gz\t" +
-        "scripts_sqlite_durability.cpio.gz\t-",
-        "//test/qemu:trace_rename_test\t256\t1\tinitramfs_traced\t" +
-        "modules_ext4_fuse_virtio_blk.cpio.gz\t-\t-",
+        "scripts_ram_disks.cpio.gz\t-",
+        "//test/qemu:ram_disks_test\t384\t1\t" +
+        "initramfs_checked\t" +
+        "modules_dm_flakey_ext4_fuse_loop_virtio_blk_xfs.cpio.gz\t" +
+        "scripts_ram_disks__ram.cpio.gz\tfstools_cpio",
     ],
 )
 

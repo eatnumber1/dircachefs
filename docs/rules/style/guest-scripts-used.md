@@ -22,6 +22,6 @@ Each guest script must be the script of a test or a named helper.
 `test/qemu/BUILD.bazel` (a `%s` template counts), is sourced by another
 guest script (a helper library), or is one of the named helpers in the
 exception list of `tools/repo_shape/shell_checks.cc` (`lib.sh`,
-`init`, `systemd_install.sh`, `systemd_run.sh`). A
+`init`, `ramdisk_lib.sh`, `systemd_install.sh`, `systemd_run.sh`). A
 script that no test runs checks nothing and rots; `//tools/repo_shape`
 refuses it.

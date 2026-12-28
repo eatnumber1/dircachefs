@@ -144,7 +144,7 @@ sections after this table describe each regime, its bounds and its blind spots.
 | Never serve what the backing lacks, also after crashes | Model (`CrashSafe`, `CrashRefines`, `CacheNeverWrong`) across three backing crash regimes; `crash_test`, `power_test`, power-cut tests (dm-flakey, and a real QEMU kill with a second boot); `power_cut_pairs_test` (every state of both disks at one instant); `sqlite_durability_test` for the cache database; ACE sequences; stress runs | `formal/MC_crash_*.cfg`; `test/qemu/guest/{crash,power,sqlite_durability}.sh`, `test/qemu/guest/{fault_ace,fault_power,stress}_test.cc` |
 | Dirty set, recovery | Model (`DurableSetSound`, `RecoveryIdempotent`, `RecoveryTerminates`, `ClearOnlyAfterSync`, `RecoveryForgetsDirty`); invariant checker (`dirty-set`, `open-file`, `writable-open`); `power_test`; `fault_ace_mixed_test`; crash-during-recovery trace test | `formal/MC_recovery.cfg`; `//dcfs:dir_cache_fs_crash_during_recovery_test` |
 | Sync points, fsync | Model (sync actions; `FsyncedCacheDurable`; the durability model); Ferrite litmus programs; `no_stronger` pinned non-guarantees; `fault_power_test`; `fault_freeze_test` | `formal/MClitmus.tla`, `formal/durability.tla`, `formal/known_bugs/*fsync*` |
-| Crash consistency of the cache database | `sqlite_durability_test` (dm-log-writes replays, write subsets, torn writes, forged WALs) against the model's abstraction; `fault_write_test` | `test/qemu/guest/sqlite_durability.sh`, `test/qemu/crash_states.c` |
+| Crash consistency of the cache database | `sqlite_durability_test` (dm-log-writes replays, write subsets, torn writes, forged WALs) against the model's abstraction; `fault_write_test` | `test/qemu/guest/sqlite_durability_test.cc`, `test/qemu/crash_states.c` |
 | Identity (nodeids, generations, handles) | `ident.tla` and its trace validator (forged-request harness traces only); `lifetime.tla` for nodeids and FORGET; `handles_test`; NFS test; the identity oracle in the mixed-fault sequences | `formal/ident.tla`, `formal/lifetime.tla`; `test/qemu/guest/{handles,nfs,fault_ace_mixed}_test.cc` |
 | Credentials, permissions | `credentials_test` (two unprivileged users against the backing); pjdfstest; `reval.tla` for the cached mode the kernel's `default_permissions` check reads; xfstests | `test/qemu/guest/credentials_test.cc`; `formal/reval.tla` |
 | Cancellation | Model (`InterruptBound`, `InterruptedReplies`, `InterruptActedOn`, `GuardsBalanced`, reachability of each interruption point); forged `FUSE_INTERRUPT` tests; interrupt sweep; `cancel_test` | `formal/MC_interrupt*.cfg`; `//dcfs:dir_cache_fs_interrupt_sweep_test`; `//test/qemu:cancel_test_uml` |
@@ -343,12 +343,11 @@ exceptions are listed after the mechanisms. The mechanisms:
   shrinking list (`tools/repo_shape_sleeps.txt`); the project forbids timers
   and retry loops in production code (`docs/style.md` 1.11, 1.12).
 
-Open exceptions, where a verdict still depends on time:
-`fault_freeze_test`'s probe wait (listed in `tools/repo_shape_sleeps.txt` as
-"a verdict on time"); about 26 guest scripts whose `sleep` stands in for an
-event; and the further verdicts on time the step 26.36 audit found outside
-that list (`docs/plan/phases/26-bumpers.md`, 26.36 A-H, and step 26.43,
-"Load-agnostic to zero", of which row F830 took over a part).
+Open exceptions, where a verdict still depends on time: about 26 guest scripts
+whose `sleep` stands in for an event; and the further verdicts on time the step
+26.36 audit found outside that list (`docs/plan/phases/26-bumpers.md`, 26.36
+A-H, and step 26.43, "Load-agnostic to zero", of which row F830 took over a
+part).
 
 **Gates have self-checks.** The rule is that every gate (a test or check whose
 job is to reject something) ships a committed self-check that feeds it known-bad
@@ -820,7 +819,6 @@ send LOOKUP of the directory's `.` and of its `..` (the root), and that the
 kernel then never forgets the root while mounted: `lookup_nodes` stays at 1
 after every descriptor is closed and `drop_caches` 2 has run, and is 0 only
 once the filesystem is unmounted. The control, a plain `stat`, ends at 0.
-`guest/fault_freeze.sh` waits for 0 where nothing was opened by handle.
 The third test pins that `ended.RELEASE` equals `ok.OPEN` plus `ok.CREATE`
 and `ended.RELEASEDIR` equals `ok.OPENDIR`: a refused open sends no release,
 and no input makes the kernel fail an open the daemon granted (an OK
@@ -840,7 +838,7 @@ must not have aborted.
 | `crash_test` | `SIGKILL` of the daemon with passthrough writes unflushed; after restart sizes and mtimes match the backing files | 3 (per fs) |
 | `power_test` | The state a power loss leaves, made deterministically: mutate, kill, undo each mutation on the backing, restart. Recovery must warn and every touched entry show the backing's truth; with recovery off the checks fail | 3 |
 | `fault_write_test`, `fault_lookup_test` | Read and write errors on the backing disk or the cache disk through dm-flakey and dm-error; the error reaches the caller, phase 1 failure means no backing change, the dirty set survives a failed clear | 3 + 3 |
-| `fault_recover_test` | Five failure modes over every operation class: the record reads unknown, the error returns, after recovery the same operation works | 3 (+1 unpinned btrfs) |
+| `fault_recover_test` | Four failure modes (five on ext4) over every operation class: the error returns, the cache never says the operation was done, after recovery the same operation works | 3 (+1 unpinned btrfs) |
 | `fault_shutdown_test` | An instant crash of the backing (`FS_IOC_SHUTDOWN` on ext4 and xfs, a dead disk on btrfs) under a running daemon | 3 |
 | `fault_power_test`, `fault_power_kill_test` | Both disks drop writes at one instant, placed in a create's phases, in a sync point with `fsfreeze`, with atime and born-dirty scenarios; the kill variant has the host kill QEMU at the cut and a second boot check. The kill-mode cut keeps what was synced and loses the rest (self-checked) | 3 + 3 |
 | `power_cut_pairs_test` | Both disks recorded on dm-log-writes, with the block layer's events of both in one sequence. At every completed FLUSH and FUA write of a workload the states that a cut may leave of the two disks at that instant are rebuilt (writes lost, reordered and torn: all combinations, or fixed groups when there are many); dcfs started over each must serve what the source recovered. Self-checked: a cache ahead of its source is seen. The workloads: changes on both sides of a sync point, a write while one runs, each change with the source committed and the cache not, an orderly stop, a second cut during the recovery from the first and the sync point after it, a program's fsync of a file and of a directory (what was synced must be there), a read that moves an access time (dcfs may show the older one only until the cache's disk has the open's mark, and until the next open and close), and stores through a mapping on both sides of a sync point. Without the mend of row F3233 it fails on ext4 | 3 |
