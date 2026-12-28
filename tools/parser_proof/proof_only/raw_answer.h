@@ -8,11 +8,20 @@
 #include <cstdint>
 #include <utility>
 
+#include "absl/status/status.h"
+
 namespace dcfs {
 
 // A status's code as it lies in memory (absl/status/status.h).
 constexpr uintptr_t Inlined(int code) {
   return (static_cast<uintptr_t>(code) << 2) + 1;
+}
+
+// `status` as it lies there: with all that it says, whatever its stubs put into
+// it. (errno_stubs.cc leaves an error in place, with no text.)
+inline uintptr_t Inlined(const absl::Status &status) {
+  static_assert(sizeof(status) == sizeof(uintptr_t));
+  return *reinterpret_cast<const uintptr_t *>(&status);
 }
 
 // absl::StatusOr<T>. (Its destructor makes it one that a function returns in

@@ -35,6 +35,7 @@
 #include "fusewire/proc_dir.h"
 #include "tools/parser_proof/cache_invariant.h"
 #include "tools/parser_proof/io_ghost.h"
+#include "tools/parser_proof/proof_only/raw_answer.h"
 #include "tools/parser_proof/removal_ghost.h"
 
 namespace dcfs {
@@ -131,7 +132,7 @@ void CheckTheDatabaseIsTrue() {
 
 namespace {
 
-// NotFound, with no text (io_stubs.cc, OfErrno).
+// NotFound, with no text.
 absl::Status NoRow() { return {absl::StatusCode::kNotFound, ""}; }
 
 // Whether this call fails, or answers less than it could.
@@ -144,7 +145,7 @@ bool Fails(const void *absl_nonnull name) {
 // A statement fails alone, or ends the transaction that it is in.
 absl::Status FailedStatement() {
   if (Either("ends-the-transaction")) g_removal.ended = true;
-  return AnyErrno();
+  return AnyDatabaseError();
 }
 
 // The database after a commit: a power cut may leave that, and must leave no
@@ -184,11 +185,6 @@ void MayForget(InodeId id) {
 void CheckMayRead() {
   Check(g_removal.in_flight, "statx-after-the-mutation");
   Check(g_removal.transactions == 0, "statx-in-a-transaction");
-}
-
-// A status's code as it lies in memory (absl/status/status.h).
-constexpr uintptr_t Inlined(int code) {
-  return (static_cast<uintptr_t>(code) << 2) + 1;
 }
 
 // The child's slots in dcfs's tables: its id, then the kernel's lookups of it,
@@ -237,7 +233,7 @@ AnyTransaction(sqlite3::Connection &, Statements, Durability) __asm__(
 absl::Status AnyTransaction(sqlite3::Connection &, Statements body,
                             sqlite3::Durability durability) {
   CheckMayRun();
-  if (Fails("begin")) return AnyErrno();
+  if (Fails("begin")) return AnyDatabaseError();
   Database before = g_removal.db;
   ++g_removal.transactions;
   absl::Status status = body();
@@ -252,7 +248,7 @@ absl::Status AnyTransaction(sqlite3::Connection &, Statements body,
   if (outermost) CheckTheDatabaseIsTrue();
   if (Fails("commit")) {
     g_removal.db = before;
-    return AnyErrno();
+    return AnyDatabaseError();
   }
   if (outermost) Committed(durability == sqlite3::Durability::kSync);
   return absl::OkStatus();
@@ -303,14 +299,14 @@ RawAttr AnyAttr(Context &, InodeId id) {
   // sqlite3VdbeHalt, SQLite 3.53.4).
   if (Fails("getattr")) {
     absl::Status failed =
-        g_removal.transactions > 0 ? FailedStatement() : AnyErrno();
-    raw.status = Inlined(failed.raw_code());
+        g_removal.transactions > 0 ? FailedStatement() : AnyDatabaseError();
+    raw.status = Inlined(failed);
   }
   return raw;
 }
 
 absl::StatusOr<SubvolumeRow> GetSubvolume(Context &, InodeId) {
-  if (Fails("subvolume")) return AnyErrno();
+  if (Fails("subvolume")) return AnyDatabaseError();
   if (Either("no-subvolume")) return NoRow();
   return SubvolumeRow{};
 }
@@ -336,7 +332,7 @@ RawLookup NameLookup(Context &, InodeId parent, std::string_view) {
   raw.value.id = 0;
   if (Fails("lookup")) {
     MayForget(parent);
-    raw.status = Inlined(AnyErrno().raw_code());
+    raw.status = Inlined(AnyErrno());
     raw.value.kind = Kind::kUnknown;
     return raw;
   }
@@ -368,7 +364,7 @@ absl::StatusOr<Mutation> BeginMutation(Context &ctx,
                                        std::span<const InodeId> ids,
                                        Statements body, DirtyNeeds,
                                        std::span<const InodeId>) {
-  if (Fails("phase-1")) return AnyErrno();
+  if (Fails("phase-1")) return AnyDatabaseError();
   RETURN_IF_ERROR(body());
   g_removal.db.parent_dirty = true;
   g_removal.db.child_dirty = true;
@@ -490,7 +486,7 @@ RawStatx Phase3Statx(Context &, InodeId id, FdRef fd) {
   RawStatx raw = {.status = Inlined(0), .value = StatxOf(id)};
   if (Fails("statx")) {
     if (!fd.has_value()) MayForget(id);
-    raw.status = Inlined(AnyErrno().raw_code());
+    raw.status = Inlined(AnyErrno());
   }
   return raw;
 }
@@ -510,8 +506,8 @@ RawRemovedRead RemovedStatx(Context &, InodeId id) {
     raw.value.stx.reset();
     raw.value.stale = true;
   }
-  if (Fails("read-removed")) raw.status = Inlined(AnyErrno().raw_code());
-  if (!g_removal.db.child_row) raw.status = Inlined(NoRow().raw_code());
+  if (Fails("read-removed")) raw.status = Inlined(AnyErrno());
+  if (!g_removal.db.child_row) raw.status = Inlined(NoRow());
   return raw;
 }
 

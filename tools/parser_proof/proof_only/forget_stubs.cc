@@ -21,6 +21,7 @@
 #include "tools/parser_proof/forget_ghost.h"
 #include "tools/parser_proof/io_ghost.h"
 #include "tools/parser_proof/open_ghost.h"
+#include "tools/parser_proof/proof_only/raw_answer.h"
 
 namespace dcfs {
 
@@ -28,12 +29,7 @@ ForgetGhost g_forget;
 
 namespace {
 
-// A status's code as it lies in memory (absl/status/status.h).
-constexpr uintptr_t Inlined(int code) {
-  return (static_cast<uintptr_t>(code) << 2) + 1;
-}
-
-// An error of the database: never NotFound (release_stubs.cc says why).
+// An error of the database: never NotFound (AnyDatabaseError says why).
 absl::Status DatabaseError() { return {absl::StatusCode::kInternal, ""}; }
 absl::Status NoRow() { return {absl::StatusCode::kNotFound, ""}; }
 
@@ -98,7 +94,7 @@ RawRow RowRead(Context &, InodeId id) {
   } else if (OpenFails("get-attr")) {
     status = DatabaseError();
   }
-  if (!status.ok()) raw.status = Inlined(status.raw_code());
+  if (!status.ok()) raw.status = Inlined(status);
   return raw;
 }
 // Its warning.
