@@ -32,5 +32,5 @@ regardless, so the qualifier never did anything there. Mechanically:
 `tools/style_matchers/dcfs_qualified_inside_dcfs.query` (25.21) finds a
 `dcfs::` qualifier with no leading `::` inside `namespace dcfs` in `dcfs/`,
 `bench/` and `tools/`, from the AST (it replaced the regex of
-`tools/repo_shape.py`, which guessed the namespace from brace depth; today
+`//tools/repo_shape`, which guessed the namespace from brace depth; today
 0 sites).

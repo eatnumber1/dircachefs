@@ -281,10 +281,9 @@ namespace syscalls = dcfs::syscalls;
 // test with the flags of tree_flags.
 constexpr auto kAfterExtra = std::to_array<std::string_view>(
     {"//tools:repo_shape_test", "//tools:format_test",
-     "//tools:style_checks_test", "//tools:repo_shape_self_check_test",
-     "//tools:gpl_link_test", "//tools:google_stubs_current_test",
-     "//tools:rules_gen_current_test", "//tools:test_scope_test",
-     "//tools:totw_citations_test"});
+     "//tools:style_checks_test", "//tools:gpl_link_test",
+     "//tools:google_stubs_current_test", "//tools:rules_gen_current_test",
+     "//tools:test_scope_test", "//tools:totw_citations_test"});
 // The tests of //tools, which run before the others: no list of those a range
 // reaches, since Bazel serves the others from its cache. On 2026-12-26
 // each took 40 s at most, but for the gate's own test (105 s), and they had

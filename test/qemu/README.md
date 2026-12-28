@@ -1244,7 +1244,7 @@ gate is disabled.
 | the oracle of handles (26.14e: same object or ESTALE, never something gone) | `//test/qemu:held_handles_test` (another object, another type, a ghost, a new object with the old inode number, ENOENT and EIO are each rejected; ESTALE passes) and `fault_ace_mixed_test`'s `AHandleOfAFileThatIsGoneIsSeen` (a file removed behind the running daemon) |
 | the noisy job's summary lists failed and flaky tests (26.14e) | `//tools:noisy_report_test` (canned build events: failures, flakes and timeouts listed, a clean run said clean, a damaged file an error, only findings' logs copied) |
 | shipped dependency golden (26.9) | `//tools:shipped_deps_test` (the real comparison over a golden with a line removed) |
-| repository shape: third_party READMEs, guest scripts used, DISABLED_ checks listed (26.13), no bare `sleep` in a guest script beyond the shrinking list (15.6b) | `//tools:repo_shape_self_check_test` (fixture trees with a missing README, an unreferenced script, an unlisted check) |
+| repository shape: third_party READMEs, guest scripts used, DISABLED_ checks listed (26.13), no bare `sleep` in a guest script beyond the shrinking list (15.6b) | the tests of `//tools/repo_shape/...` (fixture trees with a missing README, an unreferenced script, an unlisted check) |
 | commit subjects on the CI push range (26.13) | `//tools:commit_subjects_test` (canned subject lists through the real `//tools:commit_subjects`) |
 | syscall-trace goldens and budgets (26.3, 26.4: the reducer, the golden comparison, the budget comparison) | `//test/qemu:daemon_calls_test` (`guest/daemon_calls.h` over canned strace output, an interruption point's `poll` of `/dev/fuse` included, and counts above, at and without a budget) |
 | runtime invariant checks (26.2: each invariant the checker enforces) | `//dcfs:dir_cache_fs_test`'s `DirCacheFSDeathTest.*` (each breaks one invariant on purpose and expects the abort naming it) and `InvariantChecksReportAsAStatus` |
@@ -2064,7 +2064,7 @@ as a uid, gid and groups, in a forked child), `Snapshot`, `CompareTrees`,
 `ExpectSameAsBacking`; `dcfs/testonly` has `ListDirectory`, `ListTree` and
 `RunCommand`. `removed_test` is the first port (from `guest/removed.sh`);
 `guest_test` tests the helpers. There is no new guest shell:
-`tools/repo_shape.py` refuses it.
+`//tools/repo_shape` refuses it.
 One backing filesystem per target: a test that ran on ext4, xfs and btrfs is a
 list comprehension over the three (see `removed_test_<fstype>`).
 

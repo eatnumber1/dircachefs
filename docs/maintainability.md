@@ -38,7 +38,7 @@ live in [`docs/plan/phases/`](plan/phases/).
   - [The clang-query matchers](#the-clang-query-matchers)
   - [The allowlist backlog and its trend](#the-allowlist-backlog-and-its-trend)
 - [4. Formatting](#4-formatting)
-- [5. `tools/repo_shape.py`](#5-toolsrepo_shapepy)
+- [5. `//tools/repo_shape`](#5-toolsrepo_shape)
 - [6. Banned symbols in the shipped
   binary](#6-banned-symbols-in-the-shipped-binary)
 - [7. Error handling and logging conventions, and how they are
@@ -384,17 +384,13 @@ is not a trend of one quantity: checks were also added and fixed in between.
   produces; "include what you use" is checked by `misc-include-cleaner`
   (71 backlog findings), not by `layering_check` (section 2).
 
-## 5. `tools/repo_shape.py`
+## 5. `//tools/repo_shape`
 
-[`tools/repo_shape.py`](../tools/repo_shape.py) (612 lines) holds
-repository-shape rules too small or too textual for a matcher. Each rule is a
-function that takes the tree root and returns problems.
-`//tools:repo_shape_test` runs them on the real tree and
-`//tools:repo_shape_self_check_test` runs them on fabricated trees to show
-each one fails. Both are `small`. The rules move to the C++ of
-`tools/repo_shape/`, each with its tests beside it: those of the text, the
-shell, the C++ code, the comments, the licences and the rule files have, rows 1
-to 12 below.
+[`//tools/repo_shape`](../tools/repo_shape/checks.h) holds repository-shape
+rules too small or too textual for a matcher. Each rule is a function that
+takes the files of the tree and returns what it refuses, with tests beside it
+that show it refuse a made tree. `//tools:repo_shape_test` and
+`//tools/repo_shape:every_file_test` run them on the real tree.
 
 Eleven rules run together (`all_problems`), plus the SPDX check, which the
 test calls separately:
@@ -526,7 +522,7 @@ The conventions are `docs/style.md` 1.5 to 1.7. Their enforcement is mixed.
 
 The reachable-cause rule (style 1.10a) has no mechanical check yet. Step
 25.13 specified a comment-phrase check ("cannot happen", "just in case",
-"defensive", "paranoia") in `repo_shape.py` and a rule that surviving
+"defensive", "paranoia") in `repo_shape` and a rule that surviving
 mutants fail the per-push job; neither exists. A case-insensitive `git grep`
 for those phrases in production comments found 2 hits when this was written:
 `dcfs/file_handle.cc:155` ("just in case") and `dcfs/backing.cc:2078-79`
@@ -947,7 +943,7 @@ tools/bazel run //tools:format
 
 # Repo-shape rules, banned symbols, raw syscalls, backing users, Tips numbers.
 tools/bazel test --config=fast //tools:repo_shape_test \
-  //tools:repo_shape_self_check_test //tools:banned_symbols_test \
+  //tools/repo_shape/... //tools:banned_symbols_test \
   //tools:style_checks_test //tools:backing_syscalls_users_test \
   //tools:totw_citations_test
 
@@ -1030,10 +1026,10 @@ Mechanisms described in the present tense for checks that do not exist
 (planned in the step named):
 
 - `docs/style.md` 1.2: matchers `const_local_value` and for function and
-  member pointers, `char_pointer_string`, and the `repo_shape.py` refusal of
+  member pointers, `char_pointer_string`, and the `repo_shape` refusal of
   `ABSL_FLAG` / `absl::GetFlag` outside main files (steps 25.20 and 25.24,
   parked).
-- `docs/style.md` 1.10a: the confession-phrase check in `repo_shape.py`
+- `docs/style.md` 1.10a: the confession-phrase check in `repo_shape`
   (25.13, parked).
 - `docs/style.md` 1.1: `layering_check` as an include rule (7.7).
 - Sections 4, 5 and 7 of the guide: shfmt, shellcheck, Python and Markdown
