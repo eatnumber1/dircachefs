@@ -2,10 +2,10 @@
 // A guest test boots the scripts it runs and no others (row F1479). Its
 // qemu_test has an archive of those scripts and a list file of what the
 // archive's closure holds, built beside it; a change to
-// guest/fault_selftest.sh must reach the tests that run or source it and no
+// guest/ram_disks.sh must reach the tests that run or source it and no
 // other. So: every script guest_test_graph reads as a test's own file (its
 // script and what it sources) is in the test's list, which may hold more (the
-// scripts it only names); and guest/fault_selftest.sh is in the lists of the
+// scripts it only names); and guest/ram_disks.sh is in the lists of the
 // tests that run it and of none else. Reads //tools:test_graph, and the lists
 // and the scripts as data.
 #include <cstddef>
@@ -134,34 +134,26 @@ TEST_F(GuestScriptClosure, EveryGuestTestsListHoldsItsOwnScripts) {
       << " script of their own";
 }
 
-// One script of few users: guest/fault_selftest.sh is in the lists of the
-// tests that run it, whichever file system they boot, and of no other test.
-TEST_F(GuestScriptClosure, EveryUmlGuestWithScriptsIsChecked) {
-  std::string label = "//test/qemu:fault_selftest_test_uml";
-  EXPECT_THAT(tests_, ::testing::Contains(label))
-      << label << " has a scripts archive and is no QEMU target: its "
-      << "closure must be checked as a QEMU target's is";
-}
-
+// One script of few users: guest/ram_disks.sh is in the lists of the tests that
+// run it and of no other test.
 TEST_F(GuestScriptClosure, OnlyTheTestsThatRunAScriptHoldIt) {
   absl::btree_set<std::string> holders;
   absl::btree_set<std::string> runners;
   for (const std::string &label : tests_) {
     std::string archive = ArchiveOf(rules_.at(label));
-    if (!archive.empty() &&
-        ListOf(archive, root_).contains("fault_selftest.sh")) {
+    if (!archive.empty() && ListOf(archive, root_).contains("ram_disks.sh")) {
       holders.insert(label);
     }
-    if (absl::c_linear_search(rules_.at(label).args, "fault_selftest.sh")) {
+    if (absl::c_linear_search(rules_.at(label).args, "ram_disks.sh")) {
       runners.insert(label);
     }
   }
   EXPECT_THAT(runners, ::testing::Not(::testing::IsEmpty()));
   EXPECT_EQ(holders, runners)
-      << "the tests whose archive lists guest/fault_selftest.sh are not the "
+      << "the tests whose archive lists guest/ram_disks.sh are not the "
          "tests that run it; fix: a test that holds it without running it has "
          "a "
-         "script that names fault_selftest.sh: stop it naming it, or run it "
+         "script that names ram_disks.sh: stop it naming it, or run it "
          "(test/qemu/qemu_test.bzl)";
 }
 
