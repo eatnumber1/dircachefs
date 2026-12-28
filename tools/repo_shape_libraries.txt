@@ -137,6 +137,7 @@ repository:snapraid | snapraid | linked | built as a test binary and run in one 
 repository:sqlite_src | sqlite | linked | SQLite's tree, built into the Tcl test fixture
 repository:tcl | tcl | linked | the Tcl of the SQLite test fixture
 repository:tcl | zlib | linked | bundled: Tcl's compat/zlib is compiled into it
+repository:apalache | - | outside | a host tool (the prover of two TLA+ models)
 repository:tla2tools | - | outside | a host tool (the TLA+ model checker)
 repository:tla_community_modules | - | outside | TLA+ modules, data
 repository:valgrind | - | outside | a program the guest runs; only the client-request header callgrind.h is compiled into a test binary

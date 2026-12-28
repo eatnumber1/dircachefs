@@ -6,6 +6,7 @@
 # find no error; each known-bug variant must produce exactly its expected
 # counterexample.
 
+load("//third_party/tlaplus:apalache.bzl", "apalache_test")
 load("//third_party/tlaplus:tlc.bzl", "tlc_test")
 load(":atime_matrix.bzl", "atime_known_bugs", "atime_matrix")
 load(":atime_results.bzl", "ATIME_RESULTS")
@@ -3581,6 +3582,32 @@ FULL_CACHE_VIOLATIONS = {
         spec = "full_cache.tla",
     )
     for config, invariant in FULL_CACHE_VIOLATIONS.items()
+]
+
+# Two models by induction, at every value of their constants (README.md, "The
+# proofs by induction"): the invariant holds at the start, and each step keeps
+# it. The last of each three must fail: with a known bug, and without the
+# condition that the commit interval is shorter than the wait.
+[
+    apalache_test(
+        name = "%s_%s_test" % (model, check),
+        srcs = [model + ".tla"],
+        cinit = cinit,
+        expect_violation = cinit != "CInit",
+        init = init,
+        inv = "Ind",
+        length = length,
+        spec = spec,
+    )
+    for model, spec, broken in [
+        ("full_cache", "FullCacheInd.tla", "CBug"),
+        ("writeback_clock", "WritebackClockInd.tla", "CNoCommit"),
+    ]
+    for check, cinit, init, length in [
+        ("induction_start", "CInit", "Init", 0),
+        ("induction_step", "CInit", "IndInit", 1),
+        ("induction_step_fails", broken, "IndInit", 1),
+    ]
 ]
 
 # The listing model (listing.tla; README.md, "The listing model"; F3068): a

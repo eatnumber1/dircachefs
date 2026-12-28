@@ -1,15 +1,17 @@
 \* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 ---------------------------- MODULE FullCacheInd ----------------------------
 (***************************************************************************)
-(* The full cache model (formal/full_cache.tla) by induction, for any      *)
-(* number of reads, crashes and fills, from a cache with or without a      *)
-(* mark. ../apalache-trial-2026-12-28.md says how to run it. No test runs  *)
-(* this file.                                                              *)
+(* The full cache model (full_cache.tla) by induction, for any number of   *)
+(* reads, crashes and fills, from a cache with or without a mark.          *)
+(* README.md, "The proofs by induction".                                   *)
 (***************************************************************************)
 EXTENDS full_cache, Apalache
 \* Every value of the model's bounds, and no known bug.
 CInit == MaxReads \in Nat /\ MaxDowns \in Nat /\ MaxFills \in Nat
          /\ InitVersion \in {0, 1} /\ Bugs = {}
+\* The same with one of the known bugs, under which the step must fail.
+CBug == MaxReads \in Nat /\ MaxDowns \in Nat /\ MaxFills \in Nat
+        /\ InitVersion \in {0, 1} /\ Bugs = {"mark_early"}
 \* Any state of the right shape (Gen: a value the solver chooses).
 Any == /\ atime = Gen(1) /\ db = Gen(1) /\ mark = Gen(1) /\ count = Gen(1)
        /\ mode \in {"up", "down", "start"}

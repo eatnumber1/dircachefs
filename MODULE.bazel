@@ -761,6 +761,19 @@ http_file(
     urls = ["https://github.com/tlaplus/CommunityModules/releases/download/202610040242/CommunityModules-deps-202610040242.jar"],
 )
 
+# Apalache, the symbolic checker of TLA+ (Z3 inside its jar), for the proofs by
+# induction of //formal; see third_party/tlaplus/README.md. The release's own
+# sha256sum.txt has the hash.
+http_archive(
+    name = "apalache",
+    build_file_content = """
+exports_files(["lib/apalache.jar"], visibility = ["//visibility:public"])
+""",
+    sha256 = "0d135c7a5756a0bb47174a6767ca05dbebbc6ad3e2254f0f19fa574ea86d4da8",
+    strip_prefix = "apalache",
+    urls = ["https://github.com/apalache-mc/apalache/releases/download/v0.63.0/apalache.tgz"],
+)
+
 # SibylFS (step 12.18b): the 2015 executable POSIX file-system specification
 # (github.com/sibylfs), used as a differential second oracle by
 # test/qemu/guest/sibylfs.h. The prebuilt x86_64 checker and trace runner

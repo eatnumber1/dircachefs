@@ -6135,6 +6135,50 @@ cc_binary(
     ],
 )
 
+# What an apalache_test runs (//third_party/tlaplus:apalache.bzl).
+cc_library(
+    name = "apalache_test_runner",
+    testonly = True,
+    srcs = ["apalache_test_runner.cc"],
+    hdrs = ["apalache_test_runner.h"],
+    deps = [
+        ":tlc_test_runner",
+        "@absl//absl/strings",
+        "@re2//:re2",
+    ],
+)
+
+cc_binary(
+    name = "apalache_test_tool",
+    testonly = True,
+    srcs = ["apalache_test_main.cc"],
+    linkopts = _ONLY_USED_CODE,
+    visibility = ["//formal:__pkg__"],
+    deps = [
+        ":apalache_test_runner",
+        ":script_test",
+        ":tlc_test_runner",
+        "@bedrock//bedrock:status",
+        "@bedrock//bedrock/testonly:files",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+cc_test(
+    name = "apalache_test_runner_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["apalache_test_runner_test.cc"],
+    deps = [
+        ":apalache_test_runner",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # The program a tla_java_tool is.
 cc_library(
     name = "java_tool",

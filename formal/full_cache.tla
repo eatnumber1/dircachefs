@@ -35,13 +35,22 @@
 (***************************************************************************)
 EXTENDS Naturals
 
+\* Apalache reads the types ("@type"), TLC does not (README.md, "The proofs by
+\* induction").
 CONSTANTS
+    \* @type: Int;
     MaxReads,      \* bound on the reads that move the access time
+    \* @type: Int;
     MaxDowns,      \* bound on crashes, stops and power losses
+    \* @type: Int;
     MaxFills,      \* bound on how often the cache's disk fills
+    \* @type: Int;
     InitVersion,   \* 0: the cache is one of a version that had no mark
+    \* @type: Set(Str);
     Bugs           \* the rules left out: a subset of AllBugs
 
+\* @typeAlias: dbs = {valid: Bool, at: Int, hold: Bool, dirty: Bool,
+\*                    owed: Bool, version: Int};
 AllBugs == {"no_mark", "mark_not_synced", "row_trusted", "mark_early",
             "record_not_synced",
             "mark_with_dead_reader", "retry_keeps_row", "no_sync_owed",
@@ -52,32 +61,48 @@ ASSUME /\ {MaxReads, MaxDowns, MaxFills} \subseteq Nat
 Bug(b) == b \in Bugs
 
 VARIABLES
+    \* @type: {now: Int, disk: Int};
     atime,    \* [now, disk]: the file's access time on the backing, in its
               \* memory and on its disk
+    \* @type: {now: $dbs, disk: $dbs};
     db,       \* [now, disk]: the cache database, as the daemon sees it and as
               \* a power loss leaves it; each a Db
+    \* @type: {now: Bool, disk: Bool};
     mark,     \* [now, disk]: whether the mark is there
+    \* @type: Bool;
     full,     \* the cache's disk has no space
+    \* @type: Str;
     mode,     \* "up", "down"; "start": the start has recovered, and brings
               \* the mark in if the cache had none
+    \* @type: Str;
     pc,       \* what the daemon is doing between two of its disk's calls:
               \* "idle"; "opening": an open whose record failed; "unlinked":
               \* the mark is removed, not durably; "recorded": the rows are
               \* durable and the mark is to be made; "made": it is made, not
               \* durably
+    \* @type: Bool;
     open,     \* a program has the file open through this run
+    \* @type: Bool;
     held,     \* dcfs holds the file (also after a last release that could
               \* not be recorded)
+    \* @type: Bool;
     unrec,    \* the file's hold is not recorded: its row may say known
+    \* @type: Bool;
     dead,     \* a program has it open through an earlier run's dead mount
+    \* @type: Bool;
     keep,     \* this start keeps the file unknown until `dead` has ended
+    \* @type: {reads: Int, downs: Int, fills: Int};
     count,    \* [reads, downs, fills]: the bounds
+    \* @type: Bool;
     lost,     \* ghost: a power loss took a recorded hold, not yet on the
               \* disk, and the backing kept a read's access time
               \* (limitations/atime_power_loss_while_open: today's, not this
               \* module's)
+    \* @type: Bool;
     spell,    \* ghost: a mark was removed, or was never made
+    \* @type: Bool;
     needless, \* ghost: a start forgot the rows with no such spell before it
+    \* @type: Bool;
     late      \* ghost: a hold that its open could not record has its record
               \* since, and that record is not on the disk
 vars == <<atime, db, mark, full, mode, pc, open, held, unrec, dead, keep,
@@ -117,7 +142,9 @@ Init ==
     /\ late = FALSE
 
 \* A commit at normal durability, and one that is on the disk at its return.
+\* @type: ($dbs) => Bool;
 Commit(d) == db' = [db EXCEPT !.now = d]
+\* @type: ($dbs) => Bool;
 CommitSync(d) == db' = [now |-> d, disk |-> d]
 \* On a full disk a write may still find room (the WAL reuses its frames), or
 \* not; with space it does.
@@ -165,6 +192,7 @@ DeadEnds ==
 (* The open.                                                               *)
 
 Opened(u) == open' = TRUE /\ held' = TRUE /\ unrec' = u
+\* @type: ($dbs) => $dbs;
 HoldRow(d) == [d EXCEPT !.valid = FALSE, !.hold = TRUE]
 
 OpenRecorded ==
@@ -200,9 +228,11 @@ UnlinkSynced ==
 -----------------------------------------------------------------------------
 (* The last release, the retry, a stat's fill, and the sync point.         *)
 
+\* @type: ($dbs) => $dbs;
 Known(d) == [d EXCEPT !.valid = TRUE, !.at = atime.now, !.hold = FALSE,
                       !.dirty = TRUE]
 \* While a dead connection's readers may move it, its row stays unknown.
+\* @type: ($dbs) => $dbs;
 Released(d) == IF keep THEN HoldRow([d EXCEPT !.dirty = TRUE]) ELSE Known(d)
 Release ==
     /\ Idle /\ open /\ open' = FALSE

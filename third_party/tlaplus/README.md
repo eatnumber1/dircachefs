@@ -80,6 +80,13 @@ What is here:
   unpacks the standard modules into `java.io.tmpdir` (`TMPDIR`), so
   concurrent runs need directories of their own.
 
+- `apalache.bzl`: the `apalache_test` rule, one check of Apalache, a second
+  checker of TLA+ (`formal/README.md`, "The proofs by induction"). Its action
+  (mnemonic `Apalache`) is `run/TlcRun.java` with another command, and
+  `tools/apalache_test_runner.h` the verdict. Apalache's jar holds a native
+  Z3, which loads the pinned toolchain's libstdc++ and libgcc_s
+  (`@dcfs_llvm//:runtime_libs`) and the host's glibc, as the JDK does.
+
 ## Pins
 
 All are declared in `MODULE.bazel`.
@@ -111,6 +118,13 @@ All are declared in `MODULE.bazel`.
   - Repository: `@tla_community_modules` (`http_file`); the jar is
     `@tla_community_modules//file`.
 
+- **Apalache** 0.63.0, the latest release as of 2026-12-28.
+  - URL: `https://github.com/apalache-mc/apalache/releases/download/v0.63.0/apalache.tgz`
+  - sha256: `0d135c7a5756a0bb47174a6767ca05dbebbc6ad3e2254f0f19fa574ea86d4da8`
+    (as in the release's `sha256sum.txt`).
+  - Repository: `@apalache` (`http_archive`); the jar is
+    `@apalache//:lib/apalache.jar`.
+
 ## Update procedure
 
 1. Check `https://github.com/tlaplus/tlaplus/releases` for a newer stable
@@ -138,6 +152,11 @@ If TLC reports a `NoClassDefFoundError` or a missing operator, the release's
 overrides need a newer TLC than the one pinned; keep
 `overrides/.../TLCOverrides.java` listing only the modules `formal/Trace.tla`
 uses.
+
+For Apalache: take the hash of `apalache.tgz` from the release's
+`sha256sum.txt`, update the `http_archive` and the version above, and run the
+`induction` tests of `//formal`. `tools/apalache_test_runner.cc` reads three
+of its lines; the tests that must fail show that it still does.
 
 For a newer JDK, change `remotejdk21_linux` (in `MODULE.bazel`'s
 `use_repo` and `tlc.bzl`'s `_jdk`) to another remote JDK that rules_java
