@@ -579,7 +579,7 @@ absl::StatusOr<int> StopFilesystemFd(const Credentials &caller,
 // makes it unlinkable), as `caller` (its owner, group, umask and default
 // ACL rules as for a create; see MkdirAt). Always O_RDWR, whatever the
 // caller asked for: the descriptor becomes the file's one shared backing
-// file (DirCacheFS::BackingFile), and creating the file needs no
+// file (BackingFile), and creating the file needs no
 // permission on it.
 absl::StatusOr<FileDescriptor> TmpfileAt(Context &ctx,
                                          const Credentials &caller,

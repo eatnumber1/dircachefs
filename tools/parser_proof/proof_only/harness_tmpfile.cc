@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The open that an O_TMPFILE makes, and its undo (dcfs/dir_cache_fs.cc:
-// Tmpfile, as it is, with BeginWriting, EndWriting and ForgetRemoved), for
-// crux-llvm, over the stubs of the file's making, of the descriptors, of the
-// registration for passthrough, of the metadata cache and of the reply
-// (make_stubs.cc, open_stubs.cc).
+// Tmpfile, as it is, with BeginWriting, EndWriting, ForgetRemoved and
+// dcfs/open_files.cc), for crux-llvm, over the stubs of the file's making, of
+// the descriptors, of the registration for passthrough, of the metadata cache
+// and of the reply (make_stubs.cc, open_stubs.cc).
 //
 // Proved, whatever fails, for any flags:
 // - an O_TMPFILE that is replied has one open, which may write, with its
@@ -38,9 +38,9 @@ namespace {
 
 void CheckReplied(DirCacheFS &fs, const SharedFd &now) {
   Check(now.held && now.refs == 1 && now.writable_refs == 1, "refs");
-  auto entry = OpenFiles(fs).find(g_open.handle);
-  Check(entry != OpenFiles(fs).end(), "no-handle");
-  if (entry != OpenFiles(fs).end()) {
+  auto entry = Opens(fs).find(g_open.handle);
+  Check(entry != Opens(fs).end(), "no-handle");
+  if (entry != Opens(fs).end()) {
     Check(entry->second.ino == kId && entry->second.writable,
           "the-handles-file");
   }
@@ -56,7 +56,7 @@ void CheckReplied(DirCacheFS &fs, const SharedFd &now) {
 
 void CheckFailed(DirCacheFS &fs, const SharedFd &now) {
   Check(!now.held && !g_open.kernel.registered, "failed-ones-open");
-  Check(OpenFiles(fs).empty(), "failed-ones-handle");
+  Check(Opens(fs).empty(), "failed-ones-handle");
   Check(!OpenFilesHeld(fs).contains(kId) && !OpenForWrite(fs).contains(kId),
         "failed-ones-hold");
   Check(!Written(fs).Contains(kId), "failed-ones-written-file");
