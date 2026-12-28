@@ -1148,6 +1148,15 @@
 //test/qemu:nfs_backing_test | nfs_server | the modules bundle has nfsd
 //test/qemu:nfs_backing_test | scsi | the modules bundle has virtio_scsi
 //test/qemu:nfs_backing_test_latest | kprobes | arms tools/base/nfs_stock_trace.cc, which mounts tracefs: only a kernel with the options of kprobes has it
+//test/qemu:nfs_directory_names_fix_test | kprobes | mounts tracefs: test/qemu/guest/tracefs.h reads /sys/kernel/tracing, which only a kernel with the options of kprobes has
+//test/qemu:nfs_directory_names_fix_test | module_lockd | the modules bundle has lockd
+//test/qemu:nfs_directory_names_fix_test | module_nfsd | the modules bundle has nfsd
+//test/qemu:nfs_directory_names_fix_test | module_nfsv3 | the modules bundle has nfsv3
+//test/qemu:nfs_directory_names_fix_test | module_nfsv4 | the modules bundle has nfsv4
+//test/qemu:nfs_directory_names_fix_test | module_sd_mod | the modules bundle has sd_mod
+//test/qemu:nfs_directory_names_fix_test | module_virtio_scsi | the modules bundle has virtio_scsi
+//test/qemu:nfs_directory_names_fix_test | nfs_server | the modules bundle has nfsd
+//test/qemu:nfs_directory_names_fix_test | scsi | the modules bundle has virtio_scsi
 //test/qemu:nfs_late_request_test | kprobes | mounts tracefs: test/qemu/guest/tracefs.h reads /sys/kernel/tracing, which only a kernel with the options of kprobes has
 //test/qemu:nfs_late_request_test | module_nfsd | the modules bundle has nfsd
 //test/qemu:nfs_late_request_test | module_nfsv4 | the modules bundle has nfsv4
