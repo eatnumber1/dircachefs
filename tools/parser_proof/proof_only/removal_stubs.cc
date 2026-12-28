@@ -30,8 +30,10 @@
 #include "dcfs/interruption_point.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/sqlite.h"
+#include "dcfs/written_files.h"
 #include "fusewire/fuse_request.h"
 #include "fusewire/proc_dir.h"
+#include "tools/parser_proof/cache_invariant.h"
 #include "tools/parser_proof/io_ghost.h"
 #include "tools/parser_proof/removal_ghost.h"
 
@@ -43,27 +45,88 @@ using Kind = LookupResult::Kind;
 using FdRef = absl::optional_ref<const FileDescriptor>;
 using Statements = absl::FunctionRef<absl::Status()>;
 
-void CheckTheDatabaseIsTrue() {
-  const Database &db = g_removal.db;
+namespace {
+
+bool IsAboutToChange() {
+  return g_removal.in_flight && !g_removal.backing.asked;
+}
+
+bool MayBeStoredTo() {
+  return g_removal.open || g_removal.written || g_removal.unseen_besides;
+}
+
+}  // namespace
+
+ObjectState ParentIn(const Database &db) {
   const Backing &backing = g_removal.backing;
-  if (db.name == Kind::kFound) Check(backing.name, "cached-name-is-gone");
-  if (db.name == Kind::kNegative) Check(!backing.name, "cached-absent-exists");
-  if (db.parent.known) {
-    Check(db.parent.fresh || !backing.changed, "parent-attributes-old");
-  }
-  if (!db.child_row) {
-    if (g_removal.forgotten) return;
-    Check(!g_removal.open, "row-deleted-of-an-open-file");
-    Check(backing.links == 0 || g_removal.is_dir, "row-deleted-of-a-live-file");
-    return;
-  }
-  if (db.child.known) {
-    Check(db.child.fresh || !backing.changed, "child-attributes-old");
-    Check(backing.links != 0, "child-known-though-removed");
-  }
-  if (!g_removal.is_dir) {
-    Check(db.child_links >= backing.links, "child-links-too-few");
-  }
+  return {.is_dir = true,
+          .change_unsynced = g_removal.parent_unsynced || backing.changed,
+          .in_flight = g_removal.in_flight,
+          .about_to_change = IsAboutToChange(),
+          .row = db.parent_row,
+          .known = db.parent.known,
+          .current = db.parent.fresh || !backing.changed,
+          .dirty = db.parent_dirty};
+}
+ObjectState ChildIn(const Database &db) {
+  const Backing &backing = g_removal.backing;
+  return {.is_dir = g_removal.is_dir,
+          .links = backing.links,
+          .change_unsynced = g_removal.child_unsynced || backing.changed,
+          .store_unsynced = g_removal.child_store_unsynced,
+          .in_flight = g_removal.in_flight,
+          .about_to_change = IsAboutToChange(),
+          .open = g_removal.open,
+          .written = g_removal.written,
+          .unseen = MayBeStoredTo(),
+          .unrecorded = g_removal.unrecorded,
+          .row = db.child_row,
+          .known = db.child.known,
+          .current = db.child.fresh || !backing.changed,
+          .row_links = db.child_links,
+          .dirty = db.child_dirty,
+          .store_row = db.child_store_row,
+          .held = db.child_held,
+          .held_written = db.child_held_written};
+}
+NameState NameIn(const Database &db) {
+  return {.there = g_removal.backing.name,
+          .directory_row = db.parent_row,
+          .directory_dirty = db.parent_dirty,
+          .about_to_change = IsAboutToChange(),
+          .says = db.name};
+}
+
+namespace {
+
+void AssumeClause(bool holds, std::string_view) { Assume(holds); }
+// (`name` is a whole literal.)
+void CheckClause(bool holds, std::string_view name) {
+  Check(holds, name.data());
+}
+
+}  // namespace
+
+void AssumeTheInvariant() {
+  EachClause(ParentIn(g_removal.db), AssumeClause);
+  EachClause(ChildIn(g_removal.db), AssumeClause);
+  EachClause(NameIn(g_removal.db), AssumeClause);
+  EachClauseOnDisk(ParentIn(g_removal.on_disk), AssumeClause);
+  EachClauseOnDisk(ChildIn(g_removal.on_disk), AssumeClause);
+  EachClauseOnDisk(NameIn(g_removal.on_disk), AssumeClause);
+}
+
+void CheckTheDatabaseIsTrue() {
+  EachClause(ParentIn(g_removal.db), CheckClause);
+  EachClause(ChildIn(g_removal.db), CheckClause);
+  EachClause(NameIn(g_removal.db), CheckClause);
+  EachClauseOnDisk(ParentIn(g_removal.on_disk), CheckClause);
+  EachClauseOnDisk(ChildIn(g_removal.on_disk), CheckClause);
+  EachClauseOnDisk(NameIn(g_removal.on_disk), CheckClause);
+  if (g_removal.db.child_row || g_removal.forgotten) return;
+  Check(!g_removal.open, "row-deleted-of-an-open-file");
+  Check(g_removal.backing.links == 0 || g_removal.is_dir,
+        "row-deleted-of-a-live-file");
 }
 
 namespace {
@@ -84,6 +147,21 @@ absl::Status FailedStatement() {
   return AnyErrno();
 }
 
+// The database after a commit: a power cut may leave that, and must leave no
+// older one if it was durable.
+void Committed(bool durable) {
+  if (durable || Either("reaches-the-disk")) g_removal.on_disk = g_removal.db;
+}
+
+// A row takes with it what hangs off it, but for the dirty row (schema.sql).
+void DeleteChildRow(Database &db) {
+  db.child_row = false;
+  db.child.known = false;
+  db.child_held = false;
+  db.child_held_written = false;
+  if (db.name == Kind::kFound) db.name = Kind::kUnknown;
+}
+
 // What a failure to open or to read `id` by its handle may do besides: its row
 // goes, and what the database knows by it.
 void MayForget(InodeId id) {
@@ -91,14 +169,14 @@ void MayForget(InodeId id) {
   Check(g_removal.transactions == 0, "forgotten-in-a-transaction");
   Database &db = g_removal.db;
   if (id == g_removal.child) {
-    db.child_row = false;
+    DeleteChildRow(db);
     g_removal.forgotten = true;
-    if (db.name == Kind::kFound) db.name = Kind::kUnknown;
   } else {
     db.parent_row = false;
     db.parent.known = false;
     db.name = Kind::kUnknown;
   }
+  Committed(Either("forgotten-durably"));
   CheckTheDatabaseIsTrue();
 }
 
@@ -129,6 +207,20 @@ struct {
 } g_open;
 constexpr signed char kFull = 1;
 
+// The row of an object that had none, as the insert of a lookup leaves it: any
+// that has the invariant.
+void InsertChildRow() {
+  Database &db = g_removal.db;
+  g_removal.forgotten = false;
+  db.child_row = true;
+  db.child = {.known = Either("inserted-known"), .fresh = true};
+  db.child_links = Any32("inserted-links");
+  db.child_dirty = db.child_dirty || Either("inserted-dirty");
+  db.child_held = Either("inserted-held");
+  db.child_held_written = Either("inserted-written-hold");
+  EachClause(ChildIn(db), AssumeClause);
+}
+
 // Before each statement.
 void CheckMayRun() { Check(!g_removal.ended, "statement-after-the-end"); }
 
@@ -143,7 +235,7 @@ AnyTransaction(sqlite3::Connection &, Statements, Durability) __asm__(
     "_ZN4dcfs7sqlite310Connection11TransactionEN4absl12lts_2026081711"
     "FunctionRefIFNS3_6StatusEvEEENS0_10DurabilityE");
 absl::Status AnyTransaction(sqlite3::Connection &, Statements body,
-                            sqlite3::Durability) {
+                            sqlite3::Durability durability) {
   CheckMayRun();
   if (Fails("begin")) return AnyErrno();
   Database before = g_removal.db;
@@ -162,6 +254,7 @@ absl::Status AnyTransaction(sqlite3::Connection &, Statements body,
     g_removal.db = before;
     return AnyErrno();
   }
+  if (outermost) Committed(durability == sqlite3::Durability::kSync);
   return absl::OkStatus();
 }
 
@@ -250,6 +343,7 @@ RawLookup NameLookup(Context &, InodeId parent, std::string_view) {
   if (!g_removal.backing.name) {
     if (g_removal.db.parent_row && Either("recorded")) {
       g_removal.db.name = Kind::kNegative;
+      Committed(false);
     }
     raw.value.kind = Kind::kNegative;
     return raw;
@@ -259,9 +353,11 @@ RawLookup NameLookup(Context &, InodeId parent, std::string_view) {
     raw.value.id = -1;
     return raw;
   }
+  if (!g_removal.db.child_row) InsertChildRow();
   if (g_removal.db.parent_row && Either("recorded")) {
     g_removal.db.name = Kind::kFound;
   }
+  Committed(false);
   raw.value.kind = Kind::kFound;
   raw.value.id = g_removal.child;
   return raw;
@@ -274,7 +370,12 @@ absl::StatusOr<Mutation> BeginMutation(Context &ctx,
                                        std::span<const InodeId>) {
   if (Fails("phase-1")) return AnyErrno();
   RETURN_IF_ERROR(body());
-  g_removal.db.dirty = true;
+  g_removal.db.parent_dirty = true;
+  g_removal.db.child_dirty = true;
+  g_removal.db.child_store_row = false;
+  // Two that are durably dirty already need no sync: a power cut may then leave
+  // what was known of them, which the dirty rows say not to trust.
+  Committed(!(g_removal.on_disk.parent_dirty && g_removal.on_disk.child_dirty));
   g_removal.in_flight = true;
   Mutation mutation(&ctx);
   for (InodeId id : ids) mutation.ids_.emplace_back(id, 1);
@@ -309,6 +410,12 @@ bool Mutation::Owns(InodeId id) const {
   if (!g_removal.in_flight) return false;
   return id == g_removal.parent ? g_removal.owns_parent : g_removal.owns_child;
 }
+// What a removal does to the written files: the child is one no more.
+std::optional<FileDescriptor> WrittenFiles::Take(int64_t id) {
+  Check(id == g_removal.child, "taken-from-the-written-files");
+  g_removal.written = false;
+  return std::nullopt;
+}
 // NOLINTEND(readability-convert-member-functions-to-static)
 
 // No such request looks for its interrupt: it is served to its end.
@@ -325,7 +432,7 @@ absl::Status UnlinkAt(Context &, const Credentials &, InodeId parent,
   Check(parent == g_removal.parent, "unlink-parent");
   Check((flags != 0) == g_removal.is_dir, "unlink-flags");
   Check(g_removal.transactions == 0, "unlink-in-a-transaction");
-  Check(g_removal.in_flight && g_removal.db.dirty, "unlink-not-dirty");
+  Check(g_removal.in_flight, "unlink-before-phase-1");
   Check(g_removal.db.name == Kind::kUnknown, "unlink-name-cached");
   Check(!g_removal.db.parent.known && !g_removal.db.child.known,
         "unlink-attributes-cached");
@@ -343,6 +450,9 @@ absl::Status UnlinkAt(Context &, const Credentials &, InodeId parent,
     g_removal.backing.name = false;
     --g_removal.backing.links;
   }
+  // A kill or a power cut now finds the syscall's work and the database as it
+  // was before.
+  CheckTheDatabaseIsTrue();
   if (!g_removal.backing.removed) return AnyErrno();
   return absl::OkStatus();
 }
@@ -416,6 +526,7 @@ absl::Status RefreshAttrs(Context &, InodeId id,
   }
   if (g_removal.db.parent_row && Either("filled")) {
     g_removal.db.parent = {.known = true, .fresh = g_removal.backing.asked};
+    Committed(false);
   }
   return absl::OkStatus();
 }
@@ -481,6 +592,10 @@ absl::Status SetNegative(Context &, InodeId parent, std::string_view) {
   return absl::OkStatus();
 }
 
+bool MayStoreUnseen(const Context &, InodeId id, mode_t) {
+  return id == g_removal.child && MayBeStoredTo();
+}
+
 bool StatxTimesAreTimes(const struct statx &) { return Either("times"); }
 
 absl::Status UpdateAttr(Context &, InodeId id, const struct statx &stx) {
@@ -531,8 +646,7 @@ absl::Status DeleteInode(Context &, InodeId id,
   Check(id == g_removal.child, "delete-inode");
   if (Fails("delete")) return FailedStatement();
   if (!g_removal.db.child_row) return NoRow();
-  g_removal.db.child_row = false;
-  if (g_removal.db.name == Kind::kFound) g_removal.db.name = Kind::kUnknown;
+  DeleteChildRow(g_removal.db);
   deleted();
   return absl::OkStatus();
 }
