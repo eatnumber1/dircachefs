@@ -1588,6 +1588,30 @@ TEST_F(NamesBelowTest, AListingBelowIsTheBackings) {
   EXPECT_THAT(IsDirComplete(ctx_, sub_), IsOkAndHolds(false));
 }
 
+// But for dcfs's own names, whose replies are not taken for the listing's end.
+TEST_F(NamesBelowTest, AListingBelowHasNoHiddenNames) {
+  // Room for one of the hidden names and for no other name with it.
+  constexpr uint32_t kReplyOfOneName = 100;
+  WriteFile(Path("mp/sub/shown"));
+  HideRemovedFiles();
+  ASSERT_EQ(Open(old_, O_RDONLY).first.error, 0);
+  ASSERT_EQ(Unlink(sub_, "old").error, 0);
+  // A later run, on another boot, leaves the name until a change there, which
+  // no program can make below a name of mountpoints=.
+  HideRemovedFiles("another boot");
+  ASSERT_NO_FATAL_FAILURE(StartAgain({"mp"}, Stop::kCrash, "another boot"));
+  ASSERT_THAT(HiddenIn(Path("mp/sub")), IsOkAndHolds(SizeIs(1)));
+  std::vector<std::string> listed;
+  for (off_t at = 0;;) {
+    ASSERT_OK_AND_ASSIGN(ListingPart part,
+                         ListPart(sub_, /*plus=*/false, at, kReplyOfOneName));
+    if (part.names.empty()) break;
+    absl::c_move(part.names, std::back_inserter(listed));
+    at = part.next;
+  }
+  EXPECT_THAT(listed, UnorderedElementsAre(".", "..", "shown"));
+}
+
 // A name's directory is known from the start on by what it is, though the cache
 // has lost the name that led to it: a handle of it may come before a look-up.
 TEST_F(NamesBelowTest, ANameIsNotedByItsBackingDirectory) {
