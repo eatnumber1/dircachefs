@@ -26,7 +26,6 @@ fusewire+//fusewire:proc_dir
 # startup: main opens --source and the cache database (openat, fstat, fstatat, mkdirat, fchmod); mounts_below statx's the source for its mount id; mountpoints (moved out of main) opens and statx's the mountpoints= directories of the source's root; fusectl (main's, row F1630) fstatat's a connection's number in the daemon's own fusectl mount
 bedrock+//bedrock:fusectl
 //dcfs:dead_connections_test_bin
-//dcfs:fusectl_test_bin
 # F3058: the refused start lists the programs that keep a dead mount: openat and getdents64 of /proc, statx of /proc/PID/fd, cwd and root
 //dcfs:io_counts_wraps_test
 //dcfs:mount_holders
@@ -280,13 +279,10 @@ fusewire+//fusewire/testonly:raw_fuse
 //test/qemu:nfs_test_bin
 //test/qemu:nfs_test_btrfs_bin
 //test/qemu:kernel_facts_passthrough_rights_test_bin
-//dcfs/testonly:files_test_bin
 //dcfs/testonly:cost_counter_test_bin
 //dcfs/testonly:trace_recorder_test_bin
 //dcfs:backing_fault_sweep_test_bin
 //dcfs:backing_fault_test_bin
-//dcfs:backing_syscalls_hooks_test_bin
-//dcfs:backing_syscalls_test_bin
 //dcfs:backing_test_bin
 //dcfs:device_id_fault_test_bin
 //dcfs:device_id_test_bin
@@ -456,7 +452,6 @@ fusewire+//fusewire/testonly:raw_fuse
 //test/qemu:uml_time_travel_host_test
 # The waitcount tests write the counters file a waitcount reads (BackingWrite)
 //test/qemu:waitexit_test_bin
-//dcfs:fd_test_bin
 //dcfs:file_handle_test_bin
 //dcfs:handle_identity_test_bin
 //dcfs:mount_fds_test_bin
@@ -473,7 +468,6 @@ bedrock+//bedrock:proc_file_test_lib
 //test/qemu:fake_xfstests_check
 //test/qemu:xfstests_test
 //dcfs:startup_channel_test_bin
-//dcfs:syscalls_process_test_bin
 bedrock+//bedrock:syscalls_signals_test_lib
 //dcfs:syscalls_tcg_test_bin
 //dcfs:syscalls_test_bin
@@ -483,7 +477,6 @@ bedrock+//bedrock:syscalls_signals_test_lib
 //dcfs:fsck_test_bin
 
 # the host-side test links of the UML time-travel controller and the vhost-user-blk device (row F1540): they read and write sockets, memfds and the image file with BackingRead, BackingPread, BackingPwrite and BackingFtruncate, because the thin_syscall_twin check refuses the thin calls of those names and tools/thin_syscall_twin_sites.txt only shrinks; the test of the testonly wrappers that pass descriptors does the same
-//dcfs/testonly:syscalls_extra_test_bin
 //test/qemu:bench_smoke_test_ext4_bin
 //test/qemu:combined_link_test
 //test/qemu:credentials_test_ext4_bin

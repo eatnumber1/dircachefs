@@ -27,6 +27,7 @@ CamelCase	the naming style, not a name
 DiskCacheClient	Bazel, remote/disk/DiskCacheClient.java
 ProcessInvoker	actions/runner, Runner.Sdk/ProcessInvoker.cs
 SendSome	bedrock, bedrock/subprocess.cc
+SyscallsTest	bedrock, test/bedrock/syscalls_test.cc
 AppendEscapedBytes	bedrock, bedrock/escape.h
 AppendUnescapedBytes	bedrock, bedrock/escape.h
 OpenCode	a coding agent, https://opencode.ai
