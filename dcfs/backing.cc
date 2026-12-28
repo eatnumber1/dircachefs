@@ -3278,21 +3278,6 @@ bool IsUncached(const Context &ctx, InodeId parent, std::string_view name) {
   return name.size() > ctx.name_max || ctx.mountpoints.Below(parent);
 }
 
-// What the population of `parent` says of `name`: kUnknown if it left it so.
-absl::StatusOr<LookupResult> AnswerOf(Context &ctx, const Populated &populated,
-                                      InodeId parent, std::string_view name) {
-  // A recorded listing names every child, and makes every other name absent.
-  // One that waits makes none absent, recorded or not.
-  if (populated.cached || populated.waits) {
-    return CachedLookup(ctx, parent, name);
-  }
-  // Not recorded (a concurrent mutation of `parent`): answer from the listing
-  // itself, caching nothing about `name`.
-  auto it = populated.entries.find(name);
-  if (it != populated.entries.end()) return it->second;
-  return LookupResult{.kind = LookupResult::Kind::kNegative, .id = 0};
-}
-
 }  // namespace
 
 absl::StatusOr<LookupResult> LookupOrPopulate(Context &ctx, InodeId parent,
@@ -3309,8 +3294,7 @@ absl::StatusOr<LookupResult> LookupOrPopulate(Context &ctx, InodeId parent,
     // `name` is a persisted refusal (see ProbeChild/SetRefused): it
     // exists on the backing filesystem but dcfs will not cache across it, so
     // this must never be reported as absent -- it is its stub, straight from
-    // the cache, every time. Checked before the kUnknown fast-out below since
-    // kRefused is never kUnknown, but also never worth re-populating for.
+    // the cache, every time.
     if (result.kind == LookupResult::Kind::kRefused) {
       ctx.events->LookupDecided(ctx, parent, name, LookupOutcome::kRefused, 0);
       return result;
@@ -3325,28 +3309,12 @@ absl::StatusOr<LookupResult> LookupOrPopulate(Context &ctx, InodeId parent,
       return result;
     }
 
-    // An unknown name in a complete listing (e.g. left by a mutation's phase
-    // 1, or an invalidation): everything else is known, so resolve just it
-    // (audit F7) rather than relisting the directory.
-    ASSIGN_OR_RETURN(bool complete, ChildrenComplete(ctx, parent));
-    bool resolve_alone = complete || uncached;
+    // Resolved alone, whether or not `parent` was listed: a request reads only
+    // what it was asked for (docs/design.md, "Population policy").
     // Model: LookupStep (or the request's Arrive) going to the backing
     // filesystem; no syscall since the cache read.
-    ctx.events->LookupDecided(
-        ctx, parent, name,
-        resolve_alone ? LookupOutcome::kResolve : LookupOutcome::kPopulate, 0);
-    if (resolve_alone) {
-      ASSIGN_OR_RETURN(result, ResolveName(ctx, parent, name));
-      return WithStub(result, parent, name);
-    }
-
-    ASSIGN_OR_RETURN(Populated populated, PopulateDirectory(ctx, parent));
-    ASSIGN_OR_RETURN(result, AnswerOf(ctx, populated, parent, name));
-    // But a name that it left unknown: resolved alone, which answers why, or
-    // what it is if another's probe failed.
-    if (result.kind == LookupResult::Kind::kUnknown) {
-      ASSIGN_OR_RETURN(result, ResolveName(ctx, parent, name));
-    }
+    ctx.events->LookupDecided(ctx, parent, name, LookupOutcome::kResolve, 0);
+    ASSIGN_OR_RETURN(result, ResolveName(ctx, parent, name));
     return WithStub(result, parent, name);
   }();
   // Model: the answer the request's reply carries.

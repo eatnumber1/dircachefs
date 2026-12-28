@@ -284,6 +284,25 @@ TEST_F(BackingTest, PopulatedDirectoryIsServedFromTheCache) {
               ElementsAre("dir", "fifo", "file", "hl1", "hl2", "link"));
 }
 
+// Step 22.7 (russ, 2026-12-28: "No, read only what was asked"): a lookup in
+// a directory that no program has listed reads its own name alone.
+TEST_F(BackingTest, ALookupInAnUnlistedDirectoryResolvesItsNameAlone) {
+  EXPECT_THAT(LookupOrPopulate(ctx_, kRootInode, "file"),
+              IsOkAndHolds(IsLookup(LookupResult::Kind::kFound)));
+  EXPECT_THAT(LookupOrPopulate(ctx_, kRootInode, "missing"),
+              IsOkAndHolds(IsLookup(LookupResult::Kind::kNegative)));
+  EXPECT_THAT(CachedLookup(ctx_, kRootInode, "dir"),
+              IsOkAndHolds(IsLookup(LookupResult::Kind::kUnknown)));
+  EXPECT_THAT(IsDirComplete(ctx_, kRootInode), IsOkAndHolds(false));
+  // Both answers are recorded: neither needs the backing again.
+  const uint64_t before = ctx_.backing_calls;
+  EXPECT_THAT(LookupOrPopulate(ctx_, kRootInode, "file"),
+              IsOkAndHolds(IsLookup(LookupResult::Kind::kFound)));
+  EXPECT_THAT(LookupOrPopulate(ctx_, kRootInode, "missing"),
+              IsOkAndHolds(IsLookup(LookupResult::Kind::kNegative)));
+  EXPECT_EQ(ctx_.backing_calls, before);
+}
+
 TEST_F(BackingTest, MissingNameIsCachedAsNegative) {
   EXPECT_THAT(LookupOrPopulate(ctx_, kRootInode, "missing"),
               IsOkAndHolds(IsLookup(LookupResult::Kind::kNegative)));

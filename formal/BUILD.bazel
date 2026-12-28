@@ -4622,11 +4622,11 @@ VIEW_DISTINCT_STATES = 1351260
 # Manual, as above; the unfolded mapping run takes 11 s.
 VIEW_FOLDED_DISTINCT_STATES = {
     "mapping": 298786,
-    "dirs": 55329,
-    "born": 15309,
+    "dirs": 105829,
+    "born": 15251,
     "cap": 47050,
     "stop": 66378,
-    "slots": 30353,
+    "slots": 29586,
 }
 
 [
