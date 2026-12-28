@@ -1,21 +1,23 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #ifndef DCFS_HIDDEN_NAME_NOTES_H_
 #define DCFS_HIDDEN_NAME_NOTES_H_
-// The database beside the cache's that has what must outlive a deleted cache:
-// the key of the names that dcfs gives removed files (dcfs/hidden_names.h), the
-// directories that may have such names, a name that a replacement took away and
-// has not given back, and what a killed run's last request may still change.
-// NFS sources only. (formal/nfs_removal.tla, rules 4, 5 and 13: `noted`,
-// `synced`, `before`, `intent` and `ran`.)
+// What the cache database has of the removed files that dcfs keeps by hidden
+// names (dcfs/hidden_names.h): the key of those names, the directories that may
+// have one, a name that a replacement took away and has not given back, and
+// what a killed run's last request may still change. NFS sources only. It is
+// nowhere else, so it goes if the cache is deleted (docs/nfs-source.md), and
+// stays if a start makes a cold one (kTablesOfNotes in dcfs/migrate.h).
+// (formal/nfs_removal.tla, rules 4, 5 and 13: `noted`, `synced`, `before` and
+// `intent`.)
 
 #include <cstdint>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
-#include <utility>
 #include <vector>
 
+#include "absl/base/nullability.h"
 #include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
@@ -24,10 +26,6 @@
 #include "dcfs/sqlite.h"
 
 namespace dcfs {
-
-// The database's name for the cache database `cache_db`, a file name in the
-// same directory: one for each cache, as several may share a directory.
-std::string HiddenNameNotesFor(std::string_view cache_db);
 
 // A directory in which a run made a hidden name, or was about to.
 struct NotedDirectory {
@@ -63,14 +61,18 @@ struct LateObject {
   friend bool operator==(const LateObject &, const LateObject &) = default;
 };
 
+// Forgets what a run noted on another boot than `boot_id`: the server did it
+// or never will.
+absl::Status ForgetSettledObjects(sqlite3::Connection &db,
+                                  std::string_view boot_id);
+
 class HiddenNameNotes {
  public:
-  // Opens the database that `db` is of, or makes one in an empty `db` with the
-  // key that `new_key` gives, durably: nothing is made with a key that a power
-  // loss could take. FailedPrecondition if `db` is another program's or of a
-  // version that this dcfs does not know.
+  // Those of the cache in `db`, whose schema is there (Migrate). If it has no
+  // key yet it gets the one that `new_key` gives, durably: nothing is made with
+  // a key that a power loss could take. `db` outlives them.
   static absl::StatusOr<HiddenNameNotes> Open(
-      sqlite3::Connection db,
+      sqlite3::Connection &db,
       absl::FunctionRef<absl::StatusOr<HiddenNameKey>()> new_key);
 
   // Never logged.
@@ -81,19 +83,17 @@ class HiddenNameNotes {
     // One ran on this boot, or that is not known: the client may still remove
     // names of its own, for that one.
     bool on_this_boot = false;
-    // Such a one, whose removals the cache was not told of: it was made anew
-    // since, or is an older one that was put back. Until the next boot nothing
-    // in the cache says which directories may have such a name (rule 13:
-    // `doubts`).
+    // Such a one, whose removals this cache was not told of: it was made since.
+    // Until the next boot nothing in the cache says which directories may have
+    // such a name (rule 13: `doubts`).
     bool cache_missed_removals = false;
 
     friend bool operator==(const Before &, const Before &) = default;
   };
-  // A run begins on `boot_id`, durably, as is then all that an earlier run
-  // left here. `cache_boot_id` is the boot of the last run that the cache knows
-  // of.
-  absl::StatusOr<Before> BeginRun(std::string_view boot_id,
-                                  std::optional<std::string> cache_boot_id);
+  // A run begins on `boot_id`, before the cache takes it for its last
+  // (cache_state.boot_id). It is durable then, as is all that an earlier run
+  // left here.
+  absl::StatusOr<Before> BeginRun(std::string_view boot_id);
 
   // Notes `noted`, before a hidden name is made there. A kill takes nothing of
   // it; `durability` says whether a power loss may. If this fails, a later run
@@ -121,19 +121,11 @@ class HiddenNameNotes {
   // Those noted on the boot of the run that began last (BeginRun).
   absl::StatusOr<std::vector<LateObject>> Late();
 
-  // The failure of its disk that the connection holds
-  // (sqlite3::Connection::StorageFailure): nothing is noted from then on. What
-  // was noted before stands, so the next start reads the same file again.
-  absl::Status StorageFailure() const { return db_.StorageFailure(); }
-
-  // Closes the database.
-  absl::Status Close() { return db_.Close(); }
-
  private:
-  HiddenNameNotes(sqlite3::Connection db, HiddenNameKey key)
-      : db_(std::move(db)), key_(key) {}
+  HiddenNameNotes(sqlite3::Connection &db, HiddenNameKey key)
+      : db_(&db), key_(key) {}
 
-  sqlite3::Connection db_;
+  sqlite3::Connection *absl_nonnull db_;
   HiddenNameKey key_;
 };
 

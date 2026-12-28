@@ -18,9 +18,11 @@
 #include "bedrock/backing_syscalls.h"
 #include "bedrock/fd.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/files.h"
 #include "dcfs/file_handle.h"
 #include "dcfs/hidden_name_notes.h"
 #include "dcfs/hidden_names.h"
+#include "dcfs/migrate.h"
 #include "dcfs/silly_renames.h"
 #include "dcfs/sqlite.h"
 #include "dcfs/testonly/mount_stats_text.h"
@@ -40,39 +42,46 @@ using ::testing::Optional;
 
 constexpr uint32_t kConnection = 7;
 
-// With the notes in the database `notes_path`.
-absl::StatusOr<HiddenFiles> NewFiles(
-    const std::string &notes_path = ":memory:") {
-  ASSIGN_OR_RETURN(sqlite3::Connection db,
-                   sqlite3::ConnectionFactory{.path = notes_path}.Open());
-  ASSIGN_OR_RETURN(HiddenNameNotes notes,
-                   HiddenNameNotes::Open(std::move(db),
-                                         []() -> absl::StatusOr<HiddenNameKey> {
-                                           return HiddenNameKey();
-                                         }));
-  std::string path = absl::StrCat(testing::TempDir(), "/mountstats");
-  ASSIGN_OR_RETURN(
-      FileDescriptor file,
-      BackingOpenat(DirFd::kCwd, path, O_RDWR | O_CREAT | O_TRUNC, 0600));
-  std::string text = MountStatsText(0);
-  RETURN_IF_ERROR(BackingPwrite(file, text.data(), text.size(), 0).status());
-  ASSIGN_OR_RETURN(SillyRenames renames, SillyRenames::Make(std::move(file)));
-  HiddenFiles files(std::move(notes), "boot", std::move(renames));
-  files.SetConnection(kConnection);
-  return files;
-}
+class HiddenFilesTest : public ::testing::Test {
+ protected:
+  void SetUp() override {
+    ASSERT_OK_AND_ASSIGN(std::string dir,
+                         MakeTempDirectory(testing::TempDir(), "files_"));
+    ASSERT_OK_AND_ASSIGN(
+        db_, sqlite3::ConnectionFactory{.path = dir + "/x.db"}.Open());
+    ASSERT_THAT(Migrate(db_, RootIdentity()), IsOk());
+  }
+
+  // With the notes of the cache `db_`, which has a run once more.
+  absl::StatusOr<HiddenFiles> NewFiles() {
+    ASSIGN_OR_RETURN(
+        HiddenNameNotes notes,
+        HiddenNameNotes::Open(db_, []() -> absl::StatusOr<HiddenNameKey> {
+          return HiddenNameKey();
+        }));
+    std::string path = absl::StrCat(testing::TempDir(), "/mountstats");
+    ASSIGN_OR_RETURN(
+        FileDescriptor file,
+        BackingOpenat(DirFd::kCwd, path, O_RDWR | O_CREAT | O_TRUNC, 0600));
+    std::string text = MountStatsText(0);
+    RETURN_IF_ERROR(BackingPwrite(file, text.data(), text.size(), 0).status());
+    ASSIGN_OR_RETURN(SillyRenames renames, SillyRenames::Make(std::move(file)));
+    HiddenFiles files(notes, "boot", std::move(renames));
+    files.SetConnection(kConnection);
+    return files;
+  }
+
+  sqlite3::Connection db_;
+};
 
 NameInDirectory In(int64_t directory, const std::string &name) {
   return {.directory = directory, .name = name};
 }
 
 // A start needs both the notes with their key and the client's counts.
-TEST(HiddenFilesTest, OpensOnlyWithNotesAndCounts) {
-  auto open = [](FileDescriptor mountstats, const absl::Status &key) {
-    absl::StatusOr<sqlite3::Connection> db =
-        sqlite3::ConnectionFactory{.path = ":memory:"}.Open();
-    if (!db.ok()) return db.status();
-    return HiddenFiles::Open(*std::move(db), "boot", std::move(mountstats),
+TEST_F(HiddenFilesTest, OpensOnlyWithNotesAndCounts) {
+  auto open = [&](FileDescriptor mountstats, const absl::Status &key) {
+    return HiddenFiles::Open(db_, "boot", std::move(mountstats),
                              [&]() -> absl::StatusOr<HiddenNameKey> {
                                if (!key.ok()) return key;
                                return HiddenNameKey();
@@ -91,18 +100,17 @@ TEST(HiddenFilesTest, OpensOnlyWithNotesAndCounts) {
 // What a killed run's last request may still change: by its handle, and by its
 // nodeid once one is known. A name that is first found in what the request
 // itself changes may be of its making, but not one in what was found so.
-TEST(HiddenFilesTest, KnowsWhatALateRequestMayChange) {
+TEST_F(HiddenFilesTest, KnowsWhatALateRequestMayChange) {
   constexpr int64_t kChanged = 2;
   constexpr int64_t kFound = 3;
   constexpr int64_t kOther = 4;
   LateObject changed = {
       .object = {.handle_type = 1, .bytes = {0}}, .ino = 1, .changed = true};
   LateObject found = {.object = {.handle_type = 1, .bytes = {1}}, .ino = 2};
-  std::string notes = absl::StrCat(testing::TempDir(), "/late_notes");
-  ASSERT_OK_AND_ASSIGN(HiddenFiles files, NewFiles(notes));
+  ASSERT_OK_AND_ASSIGN(HiddenFiles files, NewFiles());
   ASSERT_THAT(files.AddLate({{changed, found}}), IsOk());
-  ASSERT_OK_AND_ASSIGN(HiddenFiles next, NewFiles(notes));
-  ASSERT_THAT(next.BeginRun(std::nullopt), IsOk());
+  ASSERT_OK_AND_ASSIGN(HiddenFiles next, NewFiles());
+  ASSERT_THAT(next.BeginRun(), IsOk());
   for (HiddenFiles *run : {&files, &next}) {
     EXPECT_FALSE(run->IsLate(kChanged));
     run->NoteHandle(kChanged, changed.object);
@@ -117,14 +125,13 @@ TEST(HiddenFilesTest, KnowsWhatALateRequestMayChange) {
     EXPECT_THAT(run->Marked(), ElementsAre(kChanged, kFound));
   }
   // A start that cannot read them does not serve.
-  ASSERT_OK_AND_ASSIGN(sqlite3::Connection db,
-                       sqlite3::ConnectionFactory{.path = notes}.Open());
-  ASSERT_THAT(db.Exec("UPDATE late SET handle_type = 1 << 40"), IsOk());
-  EXPECT_THAT(next.BeginRun(std::nullopt), Not(IsOk()));
+  ASSERT_THAT(db_.Exec("UPDATE late_objects SET handle_type = 1 << 40"),
+              IsOk());
+  EXPECT_THAT(next.BeginRun(), Not(IsOk()));
 }
 
 // Each name counts once, for its own file, until it goes.
-TEST(HiddenFilesTest, KnowsTheNamesOfEachFile) {
+TEST_F(HiddenFilesTest, KnowsTheNamesOfEachFile) {
   ASSERT_OK_AND_ASSIGN(HiddenFiles files, NewFiles());
   EXPECT_EQ(files.LinksOf(1), 0u);
   EXPECT_THAT(files.NamesOf(1), IsEmpty());
@@ -147,7 +154,7 @@ TEST(HiddenFilesTest, KnowsTheNamesOfEachFile) {
   EXPECT_EQ(files.LinksOf(2), 1u);
 }
 
-TEST(HiddenFilesTest, MakesANameThatItKnowsAndNotesItsDirectory) {
+TEST_F(HiddenFilesTest, MakesANameThatItKnowsAndNotesItsDirectory) {
   ASSERT_OK_AND_ASSIGN(HiddenFiles files, NewFiles());
   HiddenNameFile file = {.ino = 1,
                          .handle = {.handle_type = 1, .bytes = {1}},
@@ -178,7 +185,7 @@ TEST(HiddenFilesTest, MakesANameThatItKnowsAndNotesItsDirectory) {
 }
 
 // A name of an earlier run waits, unless a program of its mount may have it.
-TEST(HiddenFilesTest, TakesInANameThatItFinds) {
+TEST_F(HiddenFilesTest, TakesInANameThatItFinds) {
   ASSERT_OK_AND_ASSIGN(HiddenFiles files, NewFiles());
   HiddenFiles::HiddenName found = {.ino = 1, .name = In(2, "a")};
   EXPECT_TRUE(files.Found(1, found.name));
@@ -202,7 +209,7 @@ TEST(HiddenFilesTest, TakesInANameThatItFinds) {
 // A file of an earlier run that this one hid too: the earlier name does not
 // wait at the kernel's FORGET, as a program of the earlier mount may have it,
 // and is not let go before that, as one of this run's may.
-TEST(HiddenFilesTest, ANameOfAnEarlierRunNeedsBothGone) {
+TEST_F(HiddenFilesTest, ANameOfAnEarlierRunNeedsBothGone) {
   constexpr int64_t kId = 9;
   HiddenNameFile file = {.ino = 1,
                          .handle = {.handle_type = 1, .bytes = {1}},
@@ -229,7 +236,7 @@ TEST(HiddenFilesTest, ANameOfAnEarlierRunNeedsBothGone) {
   }
 }
 
-TEST(HiddenFilesTest, DoubtsANameUntilItIsSettledOrGone) {
+TEST_F(HiddenFilesTest, DoubtsANameUntilItIsSettledOrGone) {
   ASSERT_OK_AND_ASSIGN(HiddenFiles files, NewFiles());
   for (std::string name : {"a", "b"}) {
     files.Add(1, In(1, name));
@@ -244,7 +251,7 @@ TEST(HiddenFilesTest, DoubtsANameUntilItIsSettledOrGone) {
 }
 
 // Another name that waits in the directory does not make this one wait.
-TEST(HiddenFilesTest, EachNameWaitsByItself) {
+TEST_F(HiddenFilesTest, EachNameWaitsByItself) {
   ASSERT_OK_AND_ASSIGN(HiddenFiles files, NewFiles());
   HiddenFiles::HiddenName prior = {.ino = 1, .name = In(1, "a")};
   files.Add(1, prior.name);
@@ -258,7 +265,7 @@ TEST(HiddenFilesTest, EachNameWaitsByItself) {
   EXPECT_THAT(files.EndPrior(), ElementsAre(prior));
 }
 
-TEST(HiddenFilesTest, ANameIsThatOfItsFileInItsDirectory) {
+TEST_F(HiddenFilesTest, ANameIsThatOfItsFileInItsDirectory) {
   HiddenFiles::HiddenName name = {.ino = 1, .name = In(1, "a")};
   EXPECT_EQ(name, (HiddenFiles::HiddenName{.ino = 1, .name = In(1, "a")}));
   EXPECT_FALSE(name == (HiddenFiles::HiddenName{.ino = 2, .name = name.name}));
@@ -266,19 +273,17 @@ TEST(HiddenFilesTest, ANameIsThatOfItsFileInItsDirectory) {
   EXPECT_FALSE(name == (HiddenFiles::HiddenName{.ino = 1, .name = In(1, "b")}));
 }
 
-TEST(HiddenFilesTest, WithoutItsNotesItForgetsNone) {
-  std::string path = absl::StrCat(testing::TempDir(), "/unread_notes");
-  ASSERT_OK_AND_ASSIGN(HiddenFiles files, NewFiles(path));
-  ASSERT_OK_AND_ASSIGN(sqlite3::Connection db,
-                       sqlite3::ConnectionFactory{.path = path}.Open());
-  ASSERT_THAT(db.Exec("INSERT INTO noted (handle_type, handle, boot_id, "
-                      "connection) VALUES (1 << 40, x'00', 'boot', 1)"),
+TEST_F(HiddenFilesTest, WithoutItsNotesItForgetsNone) {
+  ASSERT_OK_AND_ASSIGN(HiddenFiles files, NewFiles());
+  ASSERT_THAT(db_.Exec("INSERT INTO noted_directories (handle_type, handle, "
+                       "boot_id, connection) VALUES (1 << 40, x'00', 'boot', "
+                       "1)"),
               IsOk());
   EXPECT_THAT(files.ForgetDirectories(), Not(IsOk()));
 }
 
 // The first time that is kept is that of the program's last change.
-TEST(HiddenFilesTest, KeepsTheFirstTimeUntilAProgramsChange) {
+TEST_F(HiddenFilesTest, KeepsTheFirstTimeUntilAProgramsChange) {
   ASSERT_OK_AND_ASSIGN(HiddenFiles files, NewFiles());
   constexpr absl::Time kFirst = absl::FromUnixSeconds(1);
   constexpr uint64_t kIno = 7;
@@ -296,7 +301,7 @@ TEST(HiddenFilesTest, KeepsTheFirstTimeUntilAProgramsChange) {
   EXPECT_EQ(files.KeptTime(kOtherIno), std::nullopt);
 }
 
-TEST(HiddenFilesTest, RemembersANameThatIsToComeBack) {
+TEST_F(HiddenFilesTest, RemembersANameThatIsToComeBack) {
   ASSERT_OK_AND_ASSIGN(HiddenFiles files, NewFiles());
   FileHandle directory = {.handle_type = 1, .bytes = {2}};
   auto is_of = [](uint64_t ino) {
@@ -316,7 +321,7 @@ TEST(HiddenFilesTest, RemembersANameThatIsToComeBack) {
   EXPECT_EQ(files.unreturned(), std::nullopt);
 }
 
-TEST(HiddenFilesTest, KnowsByWhichNamesAFileWasOpened) {
+TEST_F(HiddenFilesTest, KnowsByWhichNamesAFileWasOpened) {
   ASSERT_OK_AND_ASSIGN(HiddenFiles files, NewFiles());
   files.Opened(1, In(1, "a"));
   EXPECT_TRUE(files.MayBeOpenBy(1, In(1, "a")));
@@ -338,7 +343,7 @@ TEST(HiddenFilesTest, KnowsByWhichNamesAFileWasOpened) {
 
 // A directory that may have a name of the client's is suspect with its files,
 // and so is what is recorded of them, until it is known to have none.
-TEST(HiddenFilesTest, SuspectsADirectoryAndItsFilesUntilItHasNone) {
+TEST_F(HiddenFilesTest, SuspectsADirectoryAndItsFilesUntilItHasNone) {
   constexpr int64_t kDirectory = 2;
   constexpr int64_t kFile = 3;
   constexpr int64_t kOther = 4;

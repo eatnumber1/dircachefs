@@ -23,3 +23,17 @@ H5 | defect | dirty.untold |
 H6 | defect | held_inodes.inode |
 H6 | defect | held_inodes.written |
 H6 | defect | held_mounts.connection |
+H7 | allowed | hidden_name_key.key |
+H7 | allowed | noted_directories.handle_type |
+H7 | allowed | noted_directories.handle |
+H7 | allowed | noted_directories.boot_id |
+H7 | allowed | noted_directories.connection |
+H7 | allowed | taken_name.handle_type |
+H7 | allowed | taken_name.handle |
+H7 | allowed | taken_name.name |
+H7 | allowed | taken_name.hidden_name |
+H7 | allowed | late_objects.handle_type |
+H7 | allowed | late_objects.handle |
+H7 | allowed | late_objects.ino |
+H7 | allowed | late_objects.changed |
+H7 | allowed | late_objects.boot_id |

@@ -6127,7 +6127,7 @@ dcfs lists the directory then. If anything else is in it, the rmdir fails and
 nothing has moved. If not, dcfs removes the hidden names that nobody needs,
 renames the others to the directory above, and asks again. So `rm -rf` works
 over a file that a program has open, as on ext4. That directory is noted in
-the key's file first, as a crash leaves the name there. The caller may remove
+the notes first, as a crash leaves the name there. The caller may remove
 the directory: the client asks that before it sends anything, so an
 `ENOTEMPTY` says so. The move is therefore dcfs's own, by its own rights, and
 the caller needs none in the directory that goes.
@@ -6243,19 +6243,23 @@ has the server's name of the export's file system in it, which is the export's
 after the server has started again (read in
 `fs/nfsd/nfsfh.c:set_version_and_fsid_type`, not tested).
 
-#### The key's file
+#### The notes
 
-A file beside the cache has what a deleted cache would take with it: the key,
-the boot of the last run (`ran`), and the directories in which there are hidden
-names (`noted`), with the connection of the run. The key's own bytes are
-written once, synced, and never again. The rest is appended. After a kill it is
-there, as the page cache is the kernel's; after a power loss it may be, which
-is as good: the names of that boot then wait for a change of their directory.
+The cache database has the key, the directories in which there are hidden names
+(`noted`), with the connection of the run, and the name that is to come back
+(`intent`, below). (russ, 2026-12-28, of a database of their own beside it:
+"Just put it in the main db.") The key is written once, synced, and never
+again. A start that makes an empty cache by itself leaves the notes there
+(`CacheDeleted`). Whoever deletes the cache deletes them too (`KeyLost`): what
+is hidden then is a file like any other from then on, and a name that was to
+come back does not (`limitations/nfs_removal_key_lost`). After a kill a note is
+there, as the page cache is the kernel's; after a power loss it may be, which is
+as good: the names of that boot then wait for a change of their directory.
 
 One note is synced (`synced`): that of a file which has another link, or is
-being replaced. A power loss may take the cache with it, and a new one would
+being replaced. A start after a power loss that did not know of the name would
 record a link too many for as long as nobody lists the directory. It is one
-sync of a small file on the cache's disk for each directory, not of SOURCE. The
+sync of the cache database for each directory, not of SOURCE. The
 notes of earlier boots count as well (`before`), until a listing has found no
 hidden name there.
 
@@ -6268,10 +6272,10 @@ renamed all the same: a hidden name of it that a later run does not know is
 shown to nobody and counts for no other name. One case remains. A rename over a
 file makes the hidden name by a link, so that the file has two for a moment; if
 the note cannot be written, dcfs is cut off in that moment, and the cache is
-deleted too, the count of the file is one too high until the directory is
-listed (`cache_deleted`).
+deleted too, the count of the file is one too high from the next boot on, until
+the directory is listed (`cache_deleted`).
 
-While a file that is hidden first is being replaced, the key's file also says
+While a file that is hidden first is being replaced, the notes also say
 which name is to come back (`intent`, synced). A start that finds the name
 missing and the hidden one there gives the old file its name back: the
 replacement has not happened. That the name is not to come back any more is
@@ -6300,9 +6304,9 @@ F3212); later a request that needs it fails, and dcfs tries again at the next.
 
 After a kill something else may still be under way: the client's late `REMOVE`s.
 That ends with the machine's boot. A cache that was there before has the boot of
-its last run in itself (`begun`) and doubts what it has recorded dirty. A cache
-that a run makes while the key's file names this boot, or without a key's file,
-doubts until the next one (`db.doubts`): it records no directory's times until
+its last run in itself (`begun`) and doubts what it has recorded dirty. A new
+cache does not know of an earlier run, and doubts until the next boot
+(`db.doubts`): it records no directory's times until
 it has listed the directory, and of a file that has other links than the one
 name it knows it asks the server each time. That is one `GETATTR` for a stat of
 such a file at the most, until the machine starts again, and nothing for files
@@ -6377,12 +6381,12 @@ name behind.)
 In two cases the client still makes the name itself. dcfs's descriptor is on
 this name, and the program has the file only by a mapping, or the client is
 still reading it, and it has no other name left. Or the file would be hidden
-first, and the server or the key's file refuses that. A loss of the client
-machine's power between the two requests then leaves the name missing for good.
-So does a server that carries out the first and refuses the second: the
-program's `rename` fails, the name is gone, and the file goes with the last
-that has it. NFS does the same to a program that had opened the file by this
-name (`mapped_replace`).
+first, and the server refuses that or the note cannot be written. A loss of the
+client machine's power between the two requests then leaves the name missing for
+good. So does a server that carries out the first and refuses the second: the
+program's `rename` fails, the name is gone, and the file goes with the last that
+has it. NFS does the same to a program that had opened the file by this name
+(`mapped_replace`).
 
 A second superblock of the export (`nosharecache`), which holds nothing, could
 send the `RENAME` with no moment at all. dcfs would have to mount the export by
@@ -6400,8 +6404,8 @@ itself and sends dcfs no `OPEN` (`fs/fuse/inode.c:fuse_init_inode`,
 
 What the model takes as given, and dcfs cannot check: one dcfs at a time has
 this SOURCE (the README asks for it: another one, with another key, would show
-this one's hidden names as files), it alone writes the key's file, and nobody
-changes the export behind the client.
+this one's hidden names as files), it alone writes the cache database, and
+nobody changes the export behind the client.
 
 Not in the model: a request of a client that lost its power or of a daemon
 that was killed, carried out after the next start has looked ([The late requests
@@ -6429,7 +6433,7 @@ changed.
 | `suspect` | the directories that may have a name of the client's | in memory |
 | `unsearched` | the dirty directories that the start has yet to list | in memory |
 | `begun`, `earlier` | a run began on this boot and has not ended clean; one before this run had not | the boot in the cache |
-| `ran`, `noted`, `synced`, `before`, `intent` | a run began on this boot; the directories in which it made hidden names, and which of them are synced; those of earlier boots; a name that is to come back | the key's file |
+| `noted`, `synced`, `before`, `intent` | the directories in which it made hidden names, and which of them are synced; those of earlier boots; a name that is to come back | the notes in the cache database |
 | `db`, `disk` | the rows at the last commit, and the commit a power loss leaves | |
 | `downs` | the bound | |
 | `mtime` | the directory's modification time is a program's, or dcfs has it to put back | the time to put back, in memory |
@@ -6472,31 +6476,31 @@ the programs are symmetric).
 
 | Configuration | Checks | States | Time |
 |---|---|---|---|
-| `MC_nfs_removal.cfg` | two programs, a file to rename over, a second name, one crash or power loss; every property | 4,728,326 | 136 s |
-| `MC_nfs_removal_path.cfg` | with holders of `O_PATH` descriptors; nothing to rename over | 2,785,669 | 118 s |
-| `MC_nfs_removal_path_replace.cfg` | the same with a file to rename over, and one program | 16,730,901 | 384 s |
-| `MC_nfs_removal_apart.cfg` | with the second name in another directory, and one program | 9,201,604 | 227 s |
-| `MC_nfs_removal_twice.cfg` | two crashes or power losses, and one program; a copy may take the place of a name left behind | 8,249,635 | 198 s |
-| `MC_nfs_removal_replace_apart.cfg` | as `_apart` with two programs, and no `O_PATH` descriptor | 17,993,957 | 797 s |
-| `MC_nfs_removal_times_apart.cfg` | the second name in another directory; two programs, which set the times; nothing to rename over | 4,190,513 | 108 s |
-| `MC_nfs_removal_refused.cfg` | a server that refuses calls | 9,063,116 | 231 s |
-| `MC_nfs_removal_times.cfg` | programs that set the directory's times | 6,479,071 | 157 s |
-| `MC_nfs_removal_preserved.cfg` | with a server that keeps open files whose name is removed | 4,693,026 | 133 s |
-| `MC_nfs_removal_served.cfg` | without passthrough: dcfs's descriptor is all that an open has | 4,260,182 | 108 s |
-| `MC_nfs_removal_rmdir.cfg` | one name, so that the directory is removed, and two crashes | 168,315 | 5 s |
-| `MC_nfs_removal_rmdir_apart.cfg` | the second name in another directory, so that the directory is removed while the file has a name; programs that set the times | 6,017,076 | 163 s |
-| `MC_nfs_removal_overtaken.cfg` | with `RELEASE`s that are passed | 2,448,480 | 63 s |
-| `MC_nfs_removal_key_lost.cfg` | two crashes or power losses, and a start without the key or with an empty cache; nothing to rename over | 2,111,624 | 51 s |
-| `MC_nfs_removal_lost_apart.cfg` | the second name in another directory; two crashes or power losses, and an empty cache after them; nothing to rename over | 6,204,757 | 155 s |
-| `MC_nfs_removal_note.cfg` | dcfs cannot write into the key's file, and an empty cache after a crash; also that no program loses a file (`NoPlainLoss`) | 2,390,095 | 56 s |
+| `MC_nfs_removal.cfg` | two programs, a file to rename over, a second name, one crash or power loss; every property | 4,727,599 | 127 s |
+| `MC_nfs_removal_path.cfg` | with holders of `O_PATH` descriptors; nothing to rename over | 2,785,181 | 83 s |
+| `MC_nfs_removal_path_replace.cfg` | the same with a file to rename over, and one program | 16,728,690 | 405 s |
+| `MC_nfs_removal_apart.cfg` | with the second name in another directory, and one program | 9,200,995 | 191 s |
+| `MC_nfs_removal_twice.cfg` | two crashes or power losses, and one program; a copy may take the place of a name left behind | 8,219,597 | 197 s |
+| `MC_nfs_removal_replace_apart.cfg` | as `_apart` with two programs, and no `O_PATH` descriptor | 17,993,304 | 534 s |
+| `MC_nfs_removal_times_apart.cfg` | the second name in another directory; two programs, which set the times; nothing to rename over | 4,190,229 | 207 s |
+| `MC_nfs_removal_refused.cfg` | a server that refuses calls | 9,062,348 | 374 s |
+| `MC_nfs_removal_times.cfg` | programs that set the directory's times | 7,648,443 | 163 s |
+| `MC_nfs_removal_preserved.cfg` | with a server that keeps open files whose name is removed | 4,692,299 | 192 s |
+| `MC_nfs_removal_served.cfg` | without passthrough: dcfs's descriptor is all that an open has | 4,258,019 | 126 s |
+| `MC_nfs_removal_rmdir.cfg` | one name, so that the directory is removed, and two crashes | 167,267 | 5 s |
+| `MC_nfs_removal_rmdir_apart.cfg` | the second name in another directory, so that the directory is removed while the file has a name; programs that set the times | 6,016,212 | 275 s |
+| `MC_nfs_removal_overtaken.cfg` | with `RELEASE`s that are passed | 2,447,755 | 66 s |
+| `MC_nfs_removal_key_lost.cfg` | two crashes or power losses, and a start with an empty cache, with the notes or without; nothing to rename over | 1,864,171 | 44 s |
+| `MC_nfs_removal_lost_apart.cfg` | the second name in another directory; two crashes or power losses, and an empty cache after them; nothing to rename over | 5,714,254 | 138 s |
+| `MC_nfs_removal_note.cfg` | dcfs cannot write a note, and an empty cache after a crash; also that no program loses a file (`NoPlainLoss`) | 2,298,482 | 58 s |
 | `MC_nfs_removal_note_replace.cfg` | the same with a file to rename over, and no second name | 24,062,792 | 587 s |
-| `MC_nfs_removal_in_flight.cfg` | a `READ` or a `WRITE` of the client's may hold a dentry after the last close; one program | 8,133,089 | 170 s |
-| `MC_nfs_removal_in_flight_rmdir.cfg` | the same with one name and nothing to rename over, so that the directory is removed; two programs | 51,386 | 2 s |
-| `MC_nfs_removal_mount_stays.cfg` | a dead mount may stay with no program on it; programs that set the times, and an empty cache | 1,674,791 | 38 s |
-| `MC_nfs_removal_mount_stays_twice.cfg` | the same with a second name, two crashes or power losses, and nothing to rename over | 743,060 | 27 s |
-| `MC_nfs_removal_overtaken_served.cfg` | `RELEASE`s that are passed, without passthrough; one name, so that the directory is removed, and two crashes | 32,448 | 1 s |
-| `MC_nfs_removal_times_refused.cfg` | programs that set the times, and a server that refuses calls | 77,951 | 3 s |
-| `MC_nfs_removal_restore_refused.cfg` | programs that set the times, a file to rename over, and a server that refuses calls | 7,874,302 | 213 s |
+| `MC_nfs_removal_in_flight.cfg` | a `READ` or a `WRITE` of the client's may hold a dentry after the last close; one program | 8,132,334 | 166 s |
+| `MC_nfs_removal_in_flight_rmdir.cfg` | the same with one name and nothing to rename over, so that the directory is removed; two programs | 51,328 | 3 s |
+| `MC_nfs_removal_mount_stays.cfg` | a dead mount may stay with no program on it; programs that set the times, and an empty cache | 1,776,482 | 38 s |
+| `MC_nfs_removal_mount_stays_twice.cfg` | the same with a second name, two crashes or power losses, and nothing to rename over | 741,330 | 18 s |
+| `MC_nfs_removal_overtaken_served.cfg` | `RELEASE`s that are passed, without passthrough; one name, so that the directory is removed, and two crashes | 32,112 | 2 s |
+| `MC_nfs_removal_times_refused.cfg` | programs that set the times, and a server that refuses calls | 77,601 | 5 s |
+| `MC_nfs_removal_restore_refused.cfg` | programs that set the times, a file to rename over, and a server that refuses calls | 7,871,722 | 166 s |
 
 A handle that dcfs read in another directory (`SubtreeCheck`) is tried in eight
 of them, `_path`, `_path_replace`, `_rmdir`, `_rmdir_apart`, `_times`,
@@ -6563,8 +6567,8 @@ out.
 | `no_wait` | `TimesStay` | an unlink of one of two names; the times are set, and the program ends (rule 5) |
 | `dead_ignored` | `TimesStay` | an open, an unlink, a kill; the next run removes the hidden name while the program goes on (rule 5) |
 | `stop_removes` | `TimesStay` | the same with a clean stop (rule 5) |
-| `not_synced` | `FileAttrsTrue` | an unlink of one of two names, a power loss, a new cache; a stat is told two (rule 5) |
-| `old_notes` | `FileAttrsTrue` | the same, and the note is there, of another boot (rule 5) |
+| `not_synced` | `RepliesTrue` | an unlink of one of two names, a power loss, a new cache; a stat is told two (rule 5) |
+| `old_notes` | `RepliesTrue` | the same, and the note is there, of another boot (rule 5) |
 | `not_hidden` | `ReplaceFinished` | an open, a replacement; a power loss between the client's two requests (rule 4) |
 | `no_intent` | `ReplaceFinished` | the same between dcfs's own two (rule 4) |
 | `intent_not_synced` | `RestoresOwn` | an open, a replacement, an unlink of the new file, a power loss: the note of the replacement is there again, and the old file comes back (rule 4) |
@@ -6573,7 +6577,7 @@ out.
 | `not_moved` | `RmdirHonest` | an open by the one name, an unlink of the other, an rmdir (rule 14) |
 | `move_kept` | `FileAttrsTrue` | an rmdir moves a hidden name, and the file's change time with it (rule 14) |
 | `move_not_told` | `KernelTrue` | the same, in the kernel's cache (rule 14) |
-| `move_not_noted` | `FileAttrsTrue` | an rmdir moves a hidden name; a crash, a new cache (rule 14) |
+| `move_not_noted` | `RepliesTrue` | an rmdir moves a hidden name; a crash, a new cache; a stat is told a link too many (rule 14) |
 | `not_noted` | `RepliesTrue` | an unlink of one of two names, a crash, a new cache; a stat is told two (rule 5) |
 | `note_dropped` | `RemovedIsGone` | a file loses its names in two directories; a kill, a new cache, one directory is listed, and another kill (rule 5) |
 | `noted_once` | `RepliesTrue` | the same, but the new cache's first run is killed before it has listed the directory (rule 13) |
@@ -6581,12 +6585,12 @@ out.
 | `removes_unfit` | `UsersFilesStay` | a file whose name does not fit is taken for a leftover (rule 12) |
 | `old_listing` | `UsersFilesStay` | a crash; the hidden name left behind is replaced by a copy of the file, through another mount; dcfs takes the copy for the leftover and removes it (rule 12) |
 | `by_number` | `UsersFilesStay` | the same with a copy that has the inode number of the file that went (rule 12) |
-| `leftover_counted` | `FileAttrsTrue` | the note of a replacement cannot be written, a crash, a new cache; the count is read, and then the leftover is found (rule 12) |
-| `leftover_unmarked` | `NoMissingName` | a leftover is left out of a listing; a second crash, and a start without the key (rule 12) |
+| `leftover_counted` | `FileAttrsTrue` | the note of a replacement cannot be written, a crash, a new cache, a power loss, which ends its doubts; the count is read, and then the leftover is found (rule 12) |
+| `leftover_unmarked` | `DirAttrsTrue` | an unlink, a kill, an empty cache that lists the directory and records its times; the hidden name goes, and a power loss brings the times of before back (rule 12) |
 | `leftover_at_once` | `TimesStay` | a power loss leaves the hidden name of a file with another name; a program sets the directory's times, and a listing removes it (rule 12) |
 | `leftover_stays` | `RmdirHonest` | an unlink, a power loss, a new cache, an rmdir (rule 14) |
 | `leftover_kept` | `RemovedIsGone` | an unlink, a kill; the name stays (rule 5) |
-| `not_doubted` | `FileAttrsTrue` | the same, with an empty cache that asks nothing of the key's file (rule 13) |
+| `not_doubted` | `FileAttrsTrue` | the same, with an empty cache that doubts nothing (rule 13) |
 
 What dcfs gives up. The first five are one harm, a file that is gone for a
 program that has it by an `O_PATH` descriptor alone, and five causes, each with
@@ -6603,7 +6607,8 @@ list is closed: a sixth cause is a new question.
 | `replace_refused` | `NoPlainLoss` | no space or quota for the link before a rename over the file |
 | `no_links` | `NoPlainLoss` | a rename over the file on a server's file system without hard links (row F3137) |
 | `times_race` | `TimesStayRace` | a program sets the directory's times after a removal and before the remover's `unlink` has returned; the removal's time comes back. russ, 2026-12-25, asked "Is this tiny window on NFS okay?": "ok" |
-| `cache_deleted` | `CountTrueAlways` | the key's file cannot be written, a crash cuts off a rename over a file, and the cache is deleted; until the directory is listed, the link count of the file, which had its name back, is one too high. On NFS the client's `.nfs` name and the count stay for ever (`NfsFactsTest.ARenameThatFailsAtTheServerStillSillyRenamedTheTarget` pins what it leaves), so this is no worse |
+| `cache_deleted` | `CountTrueAlways` | the note cannot be written, a crash cuts off a rename over a file, the cache is deleted, and the machine boots (until then it doubts, rule 13); until the directory is listed, the link count of the file, which had its name back, is one too high. On NFS the client's `.nfs` name and the count stay for ever (`NfsFactsTest.ARenameThatFailsAtTheServerStillSillyRenamedTheTarget` pins what it leaves), so this is no worse |
+| `key_lost` | `ReplaceFinished` | dcfs is killed between the two requests of a rename over a file that it hid first, and the cache is deleted before the next start: neither file has the name (which `KeptUntilReplaced` says too), and the old one is an ordinary file named `.dcfs-removed-...` (russ, 2026-12-28: "We're accepting being the source-of-truth for some things with NFS already") |
 | `move_refused` | `RmdirHonestAlways` | the server refuses to move a hidden name to the directory above, which it always does out of a btrfs subvolume, and into a directory that hands down a project which is not the file's: `ENOTEMPTY`, as on NFS, until the program ends |
 | `mapped_other` | `RmdirHonestMapped` | a program has a file of two names mapped alone, opened by the one, which was removed since, and the file is replaced by the other: the client's own name stays, and an rmdir says `ENOTEMPTY`, until the mapping ends, which moves the directory's times once more (russ, 2026-12-26: "Yes, this limitation seems hard to avoid. I accept it. Document it") |
 | `other_times` | `TimesStayOther` | a file loses its names in two directories while a program has it by the one: the times of the other move too when the program ends (russ, 2026-12-26: "Yes, this limitation seems hard to avoid. I accept it. Document it") |
@@ -6611,7 +6616,7 @@ list is closed: a sixth cause is a new question.
 | `killed_times` | `TimesStayKilled` | dcfs is killed and its dead mount stays, with a program or without; a removed file waits for the mount's end, for all that the next run knows, and then the directory's times move once more (russ, 2026-12-26: "that's fine") |
 | `put_back_cut_off` | `MtimeStaysCutOff` | dcfs is killed after it has removed a hidden name, and before it has put the directory's modification time back; or the server refuses that, or does not say what became of a call. On NFS it moves at the last close |
 | `replace_other_name` | `ReplaceAtomicAlways` | a file of two names is replaced by the one, by which dcfs has opened it since the kernel's last `FORGET`, and no program has it by that: for a moment, between two requests, other clients do not see the name. A power loss or a kill then leaves it missing until dcfs starts again. (russ, 2026-12-26: "assume no access outside of dcfs. In that case, the missing file is never visible") |
-| `mapped_replace` | `ReplaceAtomicOther` | the same, but the program has closed the file and only maps it, and the name it had opened is gone: the client hides the file by a name of its own. No start mends what a power loss leaves, and if the server refuses the rename that follows, the name is gone and the old file goes with its last user. So too where the server or the key's file refuses the hidden name (russ, 2026-12-26: "Yes, this limitation seems hard to avoid. I accept it. Document it") |
+| `mapped_replace` | `ReplaceAtomicOther` | the same, but the program has closed the file and only maps it, and the name it had opened is gone: the client hides the file by a name of its own. No start mends what a power loss leaves, and if the server refuses the rename that follows, the name is gone and the old file goes with its last user. So too where the server refuses the hidden name or its note cannot be written (russ, 2026-12-26: "Yes, this limitation seems hard to avoid. I accept it. Document it") |
 | `overtaken_times` | `TimesStay` | with more than `max_background` requests queued (65535; 12 without passthrough; row F3180), a program closes a removed file and sets the directory's times, and the `RELEASE` comes after (row F3139) |
 | `overtaken_replace` | `ReplaceAtomicAlways` | with more than `max_background` requests queued (`fs/fuse/dev.c:flush_bg_queue`; as above) a rename is served before the `RELEASE` of an earlier close, and dcfs hides the file first, as if it were open: the same moment (row F3139) |
 
@@ -6629,9 +6634,10 @@ stands for all there is to know of it, and goes up with each change.
 | `KernelTrue` | so is what the kernel keeps |
 
 `MC_late_requests.cfg` has three changes and four starts, each after a clean
-stop or a kill, with a boot between or none, and with the cache or a new one: a
-cache is deleted after a clean stop alone (see the limitations). It has 148,328
-states and takes a few seconds.
+stop or a kill, with a boot between or none, and with the cache as it was or an
+empty one that the start makes in its place, which has the notes. (That somebody
+deletes the cache is a limitation.) It has 182,083 states and takes a few
+seconds.
 
 Not in the model: how long the kernel keeps names. A rename takes a name's
 timeout with it (`FuseHandlesTest.ARenamedNameKeepsItsTimeout`), so while
@@ -6650,12 +6656,13 @@ model](#the-nfs-removal-model) has it.
 | `known_bugs/late_requests_found_recorded` | what is found in a noted directory is recorded (rule 4) | `RowsTrue` | a create is killed in its second request, which is done once the file was found |
 | `known_bugs/late_requests_put_recorded` | what a run itself makes there is recorded (rule 4) | `RowsTrue` | a create is killed; the next run makes a file of its own with that name, which the request then changes |
 | `known_bugs/late_requests_moved_recorded` | what a run moves there is recorded (rule 4) | `RowsTrue` | a create is killed; the next run moves a file onto that name, which the request then changes |
-| `known_bugs/late_requests_notes_in_cache` | the notes go with the cache (rule 5) | `RowsTrue` | a kill, a start, a clean stop, a new cache |
+| `known_bugs/late_requests_notes_in_cache` | the notes go when a start makes an empty cache (rule 5) | `RowsTrue` | a kill, a start, a clean stop, a new cache |
+| `known_bugs/late_requests_marks_dropped` | a start that makes an empty cache in the place of another does not note what the killed run was changing (rule 5) | `RowsTrue` | a kill, and a start that makes an empty cache |
 | `known_bugs/late_requests_one_run` | a note lasts for one run (rule 6) | `RowsTrue` | the run after the next records the directory |
 
 | Limitation | Violates | What happens |
 |---|---|---|
-| `limitations/late_requests_cache_deleted` | `RowsTrue` | the cache is deleted after a kill, before a start has noted what the run was changing |
+| `limitations/late_requests_cache_deleted` | `RowsTrue` | the cache is deleted after a kill, before the machine boots: what the run was changing is not known (russ, 2026-12-28: "We're accepting being the source-of-truth for some things with NFS already") |
 | `limitations/late_requests_other_client` | `RowsTrue` | the machine has another hostname after the boot: the server takes it for another client and does not wait for the old one's requests |
 
 ## The listing model

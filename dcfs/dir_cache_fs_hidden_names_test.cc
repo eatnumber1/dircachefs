@@ -959,9 +959,9 @@ TEST_F(DirCacheFSTest, ANoteOfAHiddenNameHasTheRunsConnection) {
                   Field(&NotedDirectory::connection, kConnection))));
 }
 
-// Where the notes' disk fails, dcfs stops, as when the cache's does
-// (SessionLoop::SetEndCheck).
-TEST_F(DirCacheFSTest, AFailureOfTheNotesDiskIsOneOfTheCaches) {
+// A file that has another name gets no hidden name where that cannot be noted:
+// nothing would say after a crash that the hidden one counts for no program.
+TEST_F(DirCacheFSTest, AFileWithAnotherNameIsNotHiddenWhereItCannotBeNoted) {
   for (std::string_view name : {"file", "replaced"}) {
     WriteFile(Path(name));
     ASSERT_THAT(BackingLinkat(DirFd::Cwd(), Path(name), DirFd::Cwd(),
@@ -975,17 +975,11 @@ TEST_F(DirCacheFSTest, AFailureOfTheNotesDiskIsOneOfTheCaches) {
     InodeId id = static_cast<InodeId>(Lookup(kRootInode, name).second.nodeid);
     ASSERT_EQ(Open(id, O_RDONLY).first.error, 0);
   }
-  EXPECT_THAT(fs_->CacheFailure(), IsOk());
-  ASSERT_OK_AND_ASSIGN(
-      struct statx wal,
-      BackingStatx(DirFd::Cwd(), absl::StrCat(DbPath(), ".names-wal"), 0,
-                   STATX_INO));
-  FsyncFailsFor() = wal.stx_ino;
+  ASSERT_THAT(db_.Exec("ALTER TABLE noted_directories RENAME TO away"), IsOk());
   EXPECT_EQ(Unlink(kRootInode, "file").error, 0);
   EXPECT_EQ(Rename(kRootInode, "new", kRootInode, "replaced").error, 0);
-  FsyncFailsFor() = 0;
   EXPECT_THAT(HiddenIn(source_), IsOkAndHolds(IsEmpty()));
-  EXPECT_THAT(fs_->CacheFailure(), Not(IsOk()));
+  ASSERT_THAT(db_.Exec("ALTER TABLE away RENAME TO noted_directories"), IsOk());
 }
 
 // While the server does not give back a name that dcfs took, what needs the
@@ -1173,6 +1167,53 @@ TEST_F(DirCacheFSTest, AHiddenNameOfAFileWithAnotherWaitsForAChange) {
   ASSERT_EQ(Mkdir(dir, "made").first.error, 0);
   EXPECT_THAT(HiddenIn(Path("d")), IsOkAndHolds(IsEmpty()));
   EXPECT_EQ(Lookup(other, "b").second.attr.nlink, 1u);
+}
+
+// A hidden name that the server has removed or given back, though its answer
+// was an error, counts for no other name of the file: the next look at the file
+// asks for it.
+TEST_F(DirCacheFSTest, AHiddenNameThatWentUnseenIsNotTakenFromTheLinks) {
+  for (std::string_view name : {"d", "e"}) {
+    ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path(name), 0755), IsOk());
+  }
+  for (std::string_view name : {"d/a", "old", "new"}) WriteFile(Path(name));
+  // The cache does not know it yet, so the file is opened by the other one.
+  ASSERT_THAT(
+      BackingLinkat(DirFd::Cwd(), Path("d/a"), DirFd::Cwd(), Path("e/b"), 0),
+      IsOk());
+  Start();
+  HideRemovedFiles();
+  InodeId dir = static_cast<InodeId>(Lookup(kRootInode, "d").second.nodeid);
+  InodeId file = static_cast<InodeId>(Lookup(dir, "a").second.nodeid);
+  auto [opened, fh] = Open(file, O_RDONLY);
+  ASSERT_EQ(opened.error, 0);
+  ASSERT_EQ(Release(file, fh).error, 0);
+  ASSERT_EQ(Unlink(dir, "a").error, 0);
+  Forget(file, LookupsHeld(fs_->bookkeeping(), file));
+  AtBackingCall removal("unlinkat", [](int /*count*/) {
+    OtherChanges() = {NameChange::kDoneButFailed};
+  });
+  observers_->Add(&removal);
+  ASSERT_EQ(Mkdir(dir, "made").first.error, 0);
+  observers_->Remove(&removal);
+  EXPECT_THAT(HiddenIn(Path("d")), IsOkAndHolds(IsEmpty()));
+  InodeId other = static_cast<InodeId>(Lookup(kRootInode, "e").second.nodeid);
+  EXPECT_EQ(Lookup(other, "b").second.attr.nlink, 1u);
+
+  InodeId old = static_cast<InodeId>(Lookup(kRootInode, "old").second.nodeid);
+  ASSERT_EQ(Open(old, O_RDONLY).first.error, 0);
+  // The name is taken, the rename over it fails, and nobody can say whether the
+  // name came back.
+  NameChanges() = {NameChange::kDone, NameChange::kRefused,
+                   NameChange::kDoneButFailed};
+  AtBackingCall renames("renameat2", [](int /*count*/) {
+    if (NameChanges().size() == 1) StatxFailure() = EIO;
+  });
+  observers_->Add(&renames);
+  EXPECT_NE(Rename(kRootInode, "new", kRootInode, "old").error, 0);
+  observers_->Remove(&renames);
+  EXPECT_THAT(HiddenIn(Path(".")), IsOkAndHolds(IsEmpty()));
+  EXPECT_EQ(Getattr(old).second.nlink, 1u);
 }
 
 // An rmdir takes a directory whose names are all hidden, as natively: a file

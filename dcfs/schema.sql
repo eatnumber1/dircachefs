@@ -1,5 +1,5 @@
 -- SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
--- dcfs schema v24 (see kSchemaVersion in dcfs/migrate.h for the history;
+-- dcfs schema v25 (see kSchemaVersion in dcfs/migrate.h for the history;
 -- Migrate() starts a cache of an older version fresh).
 --
 -- Executed as a script against a fresh database by Migrate() (see
@@ -98,6 +98,10 @@
 --                     file may be outside SOURCE, so its `inodes.nlink` is
 --                     NULL until a name of it is known. Never 0 again. (Any
 --                     other number than 0 is as 1.)
+--   missed_boot_id    the boot, if any, of the runs that have to doubt what
+--                     they read since this cache was made on it: an earlier
+--                     run may have had another cache (HiddenNameNotes::Before).
+--                     NFS sources only.
 CREATE TABLE cache_state (
   id INTEGER PRIMARY KEY CHECK (id = 1),
   schema_version INTEGER NOT NULL,
@@ -110,7 +114,8 @@ CREATE TABLE cache_state (
   subvolume_rows_dropped INTEGER NOT NULL DEFAULT 0,
   closed_mountpoints TEXT NOT NULL DEFAULT '',
   source_id_map TEXT NULL,
-  unnamed_rows INTEGER NOT NULL DEFAULT 0
+  unnamed_rows INTEGER NOT NULL DEFAULT 0,
+  missed_boot_id TEXT NULL
 ) STRICT;
 
 -- One row per unique backing identity (backing_ino, backing_gen).
@@ -500,4 +505,50 @@ CREATE TABLE held_inodes (
 -- Pinned: FusectlFactsTest.MappingAfterUmountLAfterAKill
 CREATE TABLE held_mounts (
   connection INTEGER PRIMARY KEY
+) STRICT;
+
+-- What a later run has to know of the removed files that dcfs keeps by hidden
+-- names, on an NFS source (dcfs/hidden_name_notes.h; formal/nfs_removal.tla,
+-- rules 4, 5 and 13). It is of the backing filesystem and is nowhere else, so
+-- these four tables stay when a start makes a cold cache (kTablesOfNotes in
+-- dcfs/migrate.h).
+--
+-- The key of those names. Never logged. No row until the first start over an
+-- NFS source, which makes it.
+CREATE TABLE IF NOT EXISTS hidden_name_key (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  key BLOB NOT NULL
+) STRICT;
+
+-- The directories in which a run made a hidden name, or was about to: the
+-- directory's handle, the run's boot, and the number of its FUSE connection.
+CREATE TABLE IF NOT EXISTS noted_directories (
+  seq INTEGER PRIMARY KEY,
+  handle_type INTEGER NOT NULL,
+  handle BLOB NOT NULL,
+  boot_id TEXT NOT NULL,
+  connection INTEGER NOT NULL,
+  UNIQUE (handle_type, handle, boot_id, connection)
+) STRICT;
+
+-- The one name, if any, that a replacement took from its file and that is no
+-- file's yet: the directory's handle, the name, and the file's hidden one.
+CREATE TABLE IF NOT EXISTS taken_name (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  handle_type INTEGER NOT NULL,
+  handle BLOB NOT NULL,
+  name BLOB NOT NULL,
+  hidden_name BLOB NOT NULL
+) STRICT;
+
+-- The objects that a killed run was changing, by their handles, until the
+-- client machine boots: the server may still do that change. `changed` is 0 for
+-- one that was found in such a directory since.
+CREATE TABLE IF NOT EXISTS late_objects (
+  handle_type INTEGER NOT NULL,
+  handle BLOB NOT NULL,
+  ino INTEGER NOT NULL,
+  changed INTEGER NOT NULL CHECK (changed IN (0, 1)),
+  boot_id TEXT NOT NULL,
+  PRIMARY KEY (handle_type, handle)
 ) STRICT;

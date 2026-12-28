@@ -878,6 +878,61 @@ inline constexpr std::string_view kSqlGetBootId =
 inline constexpr std::string_view kSqlSetBootId =
     "UPDATE cache_state SET boot_id = ? WHERE id = 1";
 
+inline constexpr std::string_view kSqlGetHiddenNameKey =
+    "SELECT key FROM hidden_name_key WHERE id = 1";
+
+inline constexpr std::string_view kSqlSetHiddenNameKey =
+    "INSERT INTO hidden_name_key (id, key) VALUES (1, ?)";
+
+inline constexpr std::string_view kSqlGetBootsOfRuns =
+    "SELECT boot_id, missed_boot_id FROM cache_state WHERE id = 1";
+
+inline constexpr std::string_view kSqlSetMissedBootId =
+    "UPDATE cache_state SET missed_boot_id = ? WHERE id = 1";
+
+inline constexpr std::string_view kSqlNoteDirectory =
+    "INSERT INTO noted_directories (handle_type, handle, boot_id, connection) "
+    "VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING";
+
+inline constexpr std::string_view kSqlForgetNotedDirectory =
+    "DELETE FROM noted_directories WHERE handle_type = ? AND handle = ?";
+
+inline constexpr std::string_view kSqlListNotedDirectories =
+    "SELECT handle_type, handle, boot_id, connection FROM noted_directories "
+    "ORDER BY seq";
+
+inline constexpr std::string_view kSqlTakeName =
+    "INSERT INTO taken_name (id, handle_type, handle, name, hidden_name) "
+    "VALUES (1, ?, ?, ?, ?)";
+
+inline constexpr std::string_view kSqlGiveNameBack =
+    "DELETE FROM taken_name WHERE id = 1";
+
+inline constexpr std::string_view kSqlGetTakenName =
+    "SELECT name, hidden_name, handle_type, handle FROM taken_name "
+    "WHERE id = 1";
+
+inline constexpr std::string_view kSqlNoteLateObject =
+    "INSERT INTO late_objects (handle_type, handle, ino, changed, boot_id) "
+    "VALUES (?, ?, ?, ?, ?) "
+    "ON CONFLICT DO UPDATE SET changed = max(changed, excluded.changed)";
+
+// What a killed run was changing, noted as NoteLateObjects does.
+inline constexpr std::string_view kSqlNoteLastRunsChanges =
+    "INSERT INTO late_objects (handle_type, handle, ino, changed, boot_id) "
+    "SELECT i.handle_type, i.handle, i.backing_ino, 1, s.boot_id "
+    "FROM dirty AS d JOIN inodes AS i ON i.id = d.inode "
+    "JOIN cache_state AS s "
+    "WHERE d.reason = 'mutation' AND i.attrs_valid = 0 "
+    "AND s.clean_shutdown = 0 AND s.boot_id IS NOT NULL "
+    "ON CONFLICT DO UPDATE SET changed = 1";
+
+inline constexpr std::string_view kSqlListLateObjects =
+    "SELECT handle_type, handle, ino, changed FROM late_objects ORDER BY ino";
+
+inline constexpr std::string_view kSqlForgetLateObjects =
+    "DELETE FROM late_objects WHERE boot_id <> ?";
+
 inline constexpr std::string_view kSqlGetMountId =
     "SELECT mount_id FROM cache_state WHERE id = 1";
 
@@ -1115,6 +1170,19 @@ inline constexpr std::array kAllSqlStatements = {
     kSqlSetCleanShutdown,
     kSqlGetBootId,
     kSqlSetBootId,
+    kSqlGetHiddenNameKey,
+    kSqlSetHiddenNameKey,
+    kSqlGetBootsOfRuns,
+    kSqlSetMissedBootId,
+    kSqlNoteDirectory,
+    kSqlForgetNotedDirectory,
+    kSqlListNotedDirectories,
+    kSqlTakeName,
+    kSqlGiveNameBack,
+    kSqlGetTakenName,
+    kSqlNoteLateObject,
+    kSqlListLateObjects,
+    kSqlForgetLateObjects,
     kSqlGetMountId,
     kSqlSetMountId,
     kSqlGetLastPlaceholderId,

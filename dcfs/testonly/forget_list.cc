@@ -388,6 +388,46 @@ ForgetList MakeForgetList() {
                  "that a program still uses",
        .harm = "as held_inodes': the size and mtime of a file that is written "
                "through the dead mount stay as the start read them"});
+  // On an NFS source alone: the others have none.
+  list.kept.push_back(
+      {.table = "hidden_name_key",
+       .columns = {"id", "key"},
+       .predicate = "1",
+       .reason = "it alone tells a hidden name of dcfs's from a user's file, "
+                 "and a name made with it may be at the server",
+       .harm = "a removed file is there again, as .dcfs-removed-..."});
+  list.kept.push_back(
+      {.table = "cache_state",
+       .columns = {"missed_boot_id"},
+       .predicate = "1",
+       .reason = "it alone says that an earlier run on this boot had another "
+                 "cache, whose removals this one was not told of",
+       .harm = "a stat shows a link too many for a file whose other name the "
+               "client removes later, and a listing's times move"});
+  list.kept.push_back(
+      {.table = "noted_directories",
+       .columns = {"seq", "handle_type", "handle", "boot_id", "connection"},
+       .predicate = "1",
+       .reason = "it alone tells the next start where hidden names may be, "
+                 "and of which mount",
+       .harm = "dcfs is killed and started again: a removed file keeps its "
+               "space, and a stat of its other name counts a link too many, "
+               "until somebody lists the directory"});
+  list.kept.push_back(
+      {.table = "taken_name",
+       .columns = {"id", "handle_type", "handle", "name", "hidden_name"},
+       .predicate = "1",
+       .reason = "it alone says which name a file has to get back",
+       .harm = "dcfs is killed between the two requests of a rename over a "
+               "file: neither file has the name after the start"});
+  list.kept.push_back(
+      {.table = "late_objects",
+       .columns = {"handle_type", "handle", "ino", "changed", "boot_id"},
+       .predicate = "1",
+       .reason = "it alone says what the server may still change for a run "
+                 "that was killed",
+       .harm = "dcfs is killed in a change and started again twice: a stat "
+               "shows for good what the file was before the change"});
   // Only the row's deletion: ForgetAttrs may go on, and the kept row answers
   // the next stat with the later time (row F4074).
   list.kept.push_back(
@@ -505,6 +545,19 @@ CacheMarks MakeCacheMarks() {
                "mtime_ns", "ctime_s", "ctime_ns", "btime_s", "btime_ns"},
               "the row as it was at the open");
   only_here("held_mounts", {"connection"}, "H6");
+  only_here("hidden_name_key", {"key"}, "H7");
+  bookkeeping("hidden_name_key", {"id"}, "that there is one row at most");
+  bookkeeping("cache_state", {"missed_boot_id"},
+              "whether these rows can be trusted; a fresh cache doubts until "
+              "the next boot");
+  only_here("noted_directories",
+            {"handle_type", "handle", "boot_id", "connection"}, "H7");
+  bookkeeping("noted_directories", {"seq"}, "the order of these rows");
+  only_here("taken_name", {"handle_type", "handle", "name", "hidden_name"},
+            "H7");
+  bookkeeping("taken_name", {"id"}, "that there is one row at most");
+  only_here("late_objects",
+            {"handle_type", "handle", "ino", "changed", "boot_id"}, "H7");
 
   auto defect = [&](std::string_view id, std::vector<std::string_view> columns,
                     std::string_view row, std::string_view difference) {
@@ -565,6 +618,30 @@ CacheMarks MakeCacheMarks() {
          "a program goes on using a file through a dead mount; a fresh cache "
          "does not know, records the file's attributes and answers with them "
          "after they changed");
+  list.facts.push_back(
+      {.id = "H7",
+       .columns = {"hidden_name_key.key", "noted_directories.handle_type",
+                   "noted_directories.handle", "noted_directories.boot_id",
+                   "noted_directories.connection", "taken_name.handle_type",
+                   "taken_name.handle", "taken_name.name",
+                   "taken_name.hidden_name", "late_objects.handle_type",
+                   "late_objects.handle", "late_objects.ino",
+                   "late_objects.changed", "late_objects.boot_id"},
+       .difference =
+           "over an NFS source, after a kill and the deletion of the cache, a "
+           "removed file is an ordinary one named .dcfs-removed-..., one that "
+           "was being replaced may have no other name, and until the next boot "
+           "a stat may show a file as it was before the change that the kill "
+           "cut off",
+       .standing = Allowed{
+           .words = "Just put it in the main db. We're accepting being the "
+                    "source-of-truth for some things with NFS already (e.g. "
+                    "handles), so there's no reason to make it separate.",
+           .date = "2026-12-28",
+           .file = "docs/nfs-source.md",
+           .heading = "What the names of removed files cannot hide",
+           .paragraph = "**Do not delete the cache of an NFS source after "
+                        "dcfs was killed.**"}});
   return list;
 }
 
