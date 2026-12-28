@@ -1,0 +1,36 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// What the stubs of the calls that change an object's attributes
+// (attribute_change_stubs.cc) keep for the harness: the object as the kernel
+// has it, who the thread is, and what goes wrong.
+#ifndef TOOLS_PARSER_PROOF_ATTRIBUTE_CHANGE_GHOST_H_
+#define TOOLS_PARSER_PROOF_ATTRIBUTE_CHANGE_GHOST_H_
+
+#include <cstdint>
+
+#include "absl/base/nullability.h"
+#include "bedrock/fd.h"
+#include "tools/kernel_proof/attribute_calls.h"
+
+namespace dcfs {
+
+struct AttributeWorld {
+  // The descriptor on the object that dcfs is given.
+  const FileDescriptor *absl_nullable given = nullptr;
+  AttributeObject object = {};
+  AttributeFate fate = {};
+  // What the object's permission bits refuse a write by the caller with, or 0.
+  int64_t write_refusal = 0;
+
+  // Who makes the calls: the daemon, or the caller within a switch.
+  AttributeCaller as = {};
+  bool as_caller = false;
+};
+// The stubs' own state is named proof_, which the module keeps (crux.bzl).
+extern AttributeWorld g_attributes __asm__("proof_attribute_world");
+
+// The daemon, as the kernel sees it: root, whom nothing is refused.
+AttributeCaller TheDaemon();
+
+}  // namespace dcfs
+
+#endif  // TOOLS_PARSER_PROOF_ATTRIBUTE_CHANGE_GHOST_H_

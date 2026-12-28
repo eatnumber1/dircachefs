@@ -129,7 +129,8 @@ int64_t Prepare(AttributeObject &object, AttributeCaller &caller,
 
 // What is taken of the file system: that it asks setattr_prepare, may then
 // refuse, and has what fs/attr.c:setattr_copy sets. A truncate(2) that changes
-// the size sets the times too, as POSIX has it.
+// the size sets the times too, as POSIX has it; xfs and btrfs do no more, and
+// ext4 sets them for the size that the file has too (ext4_setattr).
 int64_t Apply(AttributeObject &object, AttributeCaller &caller,
               const Change &change, const AttributeFate &fate) {
   int64_t refused = Prepare(object, caller, change);

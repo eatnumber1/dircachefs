@@ -6273,6 +6273,231 @@ call_proof(
     deps = XATTR_REQUEST_DEPS,
 )
 
+# SetAttrFd over the stand-ins that are proved against the kernel
+# (harness_attribute_change.cc).
+cc_library(
+    name = "attribute_change_ghost",
+    hdrs = ["attribute_change_ghost.h"],
+    deps = [
+        "//tools/kernel_proof:attribute_calls",
+        "@absl//absl/base:nullability",
+        "@bedrock//bedrock:syscalls",
+    ],
+)
+
+cc_library(
+    name = "attribute_change_stubs",
+    srcs = ["proof_only/attribute_change_stubs.cc"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":attribute_change_ghost",
+        ":io_ghost",
+        "//dcfs:as_caller",
+        "//tools/kernel_proof:attribute_calls",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@bedrock//bedrock:backing_syscalls",
+        "@bedrock//bedrock:capability_set",
+        "@bedrock//bedrock:credentials",
+        "@bedrock//bedrock:span_of",
+        "@bedrock//bedrock:status",
+        "@bedrock//bedrock:syscalls",
+    ],
+)
+
+ATTRIBUTE_CHANGE_REPLACED = [
+    ("_ZN4dcfs11RunAsCallerERKN7bedrock11CredentialsENS0_13CapabilitySetEN" +
+     "S_16RootCapabilitiesEN4absl12lts_2026081711FunctionRefIFvvEEE"),
+    "_ZN7bedrock10ProcFdPathERKNS_14FileDescriptorE",
+    ("_ZN7bedrock12BackingStatxENS_5DirFdENSt3__117basic_string_viewIcNS1_" +
+     "11char_traitsIcEEEEij"),
+    ("_ZN7bedrock13BackingOpenatENS_5DirFdENSt3__117basic_string_viewIcNS1" +
+     "_11char_traitsIcEEEEij"),
+    ("_ZN7bedrock15BackingFchownatENS_5DirFdENSt3__117basic_string_viewIcN" +
+     "S1_11char_traitsIcEEEEjji"),
+    ("_ZN7bedrock16BackingFchmodat2ENS_5DirFdENSt3__117basic_string_viewIc" +
+     "NS1_11char_traitsIcEEEEji"),
+    "_ZN7bedrock16BackingFtruncateERKNS_14FileDescriptorEl",
+    ("_ZN7bedrock16BackingUtimensatENS_5DirFdENSt3__117basic_string_viewIc" +
+     "NS1_11char_traitsIcEEEEPK8timespeci"),
+    ("_ZNSt3__111__introsortB9nqn230108INS_17_ClassicAlgPolicyERNS_6__le" +
+     "ssIvvEEPNS_12basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEE" +
+     "Lb0EEEvT1_SC_T0_NS_15iterator_traitsISC_E15difference_typeEb"),
+]
+
+ATTRIBUTE_CHANGE_DEPS = [
+    ":attribute_change_ghost",
+    "//tools/kernel_proof:attribute_calls",
+    "@fusewire//fusewire:fuse_wire",
+]
+
+[
+    call_proof(
+        name = "attribute_change_" + name,
+        src = "backing.cc",
+        defines = ["CALL=Call::" + call],
+        last = [":exact_memory_stubs"],
+        plants = plants,
+        replaced = ATTRIBUTE_CHANGE_REPLACED,
+        source = "proof_only/harness_attribute_change.cc",
+        stubs = [":attribute_change_stubs"],
+        deps = ATTRIBUTE_CHANGE_DEPS,
+    )
+    for name, call, plants in [
+        (
+            "chmod",
+            "kChmod",
+            [
+                (
+                    "as_the_daemon",
+                    "answer",
+                    "return AsCaller(as, [&] { return FchmodOPath(fd, " +
+                    "mode); });",
+                    "return FchmodOPath(fd, mode);",
+                ),
+                (
+                    "what_its_own_namespace_gives_dropped",
+                    "answer",
+                    "as.capabilities.ToKernel() | more.ToKernel()",
+                    "as.capabilities.ToKernel() | (more.ToKernel() & 0)",
+                ),
+                (
+                    "over_another_object",
+                    "asked-over-another",
+                    "in_own_namespace(stx.stx_uid, stx.stx_gid)",
+                    "in_own_namespace(stx.stx_gid, stx.stx_uid)",
+                ),
+                (
+                    "a_bit_dropped",
+                    "mode",
+                    "static_cast<mode_t>(update.request.mode)",
+                    "static_cast<mode_t>(update.request.mode) & 0777",
+                ),
+            ],
+        ),
+        (
+            "chown",
+            "kChown",
+            [
+                (
+                    "as_the_daemon",
+                    "answer",
+                    "    RETURN_IF_ERROR(AsCallerWithCapFsetidOf(caller, " +
+                    "[&] {\n" +
+                    "      return BackingFchownat(fd, \"\", uid, gid, " +
+                    "AT_EMPTY_PATH);\n    }));",
+                    "    RETURN_IF_ERROR(BackingFchownat(fd, \"\", uid, " +
+                    "gid, AT_EMPTY_PATH));",
+                ),
+                (
+                    "by_the_daemons_cap_fsetid",
+                    "mode",
+                    "    RETURN_IF_ERROR(AsCallerWithCapFsetidOf(caller, " +
+                    "[&] {\n",
+                    "    RETURN_IF_ERROR(AsCaller(caller, [&] {\n",
+                ),
+                (
+                    "always_with_cap_fsetid",
+                    "mode",
+                    "    RETURN_IF_ERROR(AsCallerWithCapFsetidOf(caller, " +
+                    "[&] {\n",
+                    "    RETURN_IF_ERROR(AsCallerKeepingCapFsetid(caller," +
+                    " [&] {\n",
+                ),
+                (
+                    "as_a_root_of_its_own",
+                    "another-kind-of-root",
+                    "    RETURN_IF_ERROR(AsCallerWithCapFsetidOf(caller, " +
+                    "[&] {\n",
+                    "    RETURN_IF_ERROR(AsCallerRaising(caller, " +
+                    "CapabilitySet(),\n" +
+                    "        RootCapabilities::kItsOwn, [&] {\n",
+                ),
+                (
+                    "the_group_dropped",
+                    "owner",
+                    "set.gid ? static_cast<gid_t>(attr.gid)",
+                    "set.gid && set.uid ? static_cast<gid_t>(attr.gid)",
+                ),
+                (
+                    "one_of_nothing_not_made",
+                    "ctime",
+                    "if (RunsAChown(update)) {",
+                    "if (set.uid || set.gid) {",
+                ),
+            ],
+        ),
+        (
+            "times",
+            "kTimes",
+            [
+                (
+                    "as_the_daemon",
+                    "answer",
+                    "RETURN_IF_ERROR(AsCaller(caller, [&] { return " +
+                    "FutimensOPath(fd, times); }));",
+                    "RETURN_IF_ERROR(FutimensOPath(fd, times));",
+                ),
+                (
+                    "now_dropped",
+                    "times",
+                    "times[0].tv_nsec = UTIME_NOW;",
+                    "times[0].tv_nsec = UTIME_OMIT;",
+                ),
+                (
+                    "the_nanoseconds_dropped",
+                    "times",
+                    "TimespecOf(attr.mtime, attr.mtimensec)",
+                    "TimespecOf(attr.mtime, attr.mtimensec & 0)",
+                ),
+                (
+                    "one_for_the_other",
+                    "times",
+                    "TimespecOf(attr.atime, attr.atimensec)",
+                    "TimespecOf(attr.mtime, attr.mtimensec)",
+                ),
+            ],
+        ),
+        (
+            "truncate",
+            "kTruncate",
+            [
+                (
+                    "the_setuid_bit_kept",
+                    "mode",
+                    "return S_ISUID | (clears_setgid",
+                    "return (clears_setgid",
+                ),
+                (
+                    "setgid_kept_outside_the_group",
+                    "mode",
+                    "(mode & S_IXGRP) != 0 || !in_group;",
+                    "(mode & S_IXGRP) != 0 && !in_group;",
+                ),
+                (
+                    "in_a_group_that_is_not_the_files",
+                    "mode",
+                    "absl::c_linear_search(caller.groups, gid)",
+                    "!caller.groups.empty()",
+                ),
+                (
+                    "bits_that_the_kernel_keeps",
+                    "mode",
+                    "if (!update.kill_priv || cleared == 0)",
+                    "if (cleared == 0)",
+                ),
+                (
+                    "another_size",
+                    "size",
+                    "return BackingFtruncate(fd, size);",
+                    "return BackingFtruncate(fd, size / 2);",
+                ),
+            ],
+        ),
+    ]
+]
+
 cc_library(
     name = "setattr_ghost",
     hdrs = ["setattr_ghost.h"],

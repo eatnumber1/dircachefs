@@ -10,14 +10,15 @@
 // two names of two bytes, and for anything that goes wrong: one run of a stub
 // answers what the stand-in answers, the errno too, with the same bytes, and
 // leaves the xattr as the stand-in leaves it.
-// - The stub of a read is told that the call fails only where the kernel refuses
+// - The stub of a read is told that the call fails only where the kernel
+// refuses
 //   for another reason than what the object has. So that there is no such xattr
 //   (ENODATA), and that it does not fit (ERANGE), it says by itself, and where
 //   the kernel does.
 // - The stub of a change is told of every failure: that the xattr is there
-//   (XATTR_CREATE) or is not (XATTR_REPLACE, a remove) too. Untold, it also lets
-//   a change succeed that the kernel refuses for that, which is more than the
-//   kernel does, and no less.
+//   (XATTR_CREATE) or is not (XATTR_REPLACE, a remove) too. Untold, it also
+//   lets a change succeed that the kernel refuses for that, which is more than
+//   the kernel does, and no less.
 //
 // Not covered: another request between two calls, which the stubs have
 // (AnotherMayChangeIt, Sizing); the bytes after the second, which the stand-ins

@@ -83,7 +83,7 @@ void putname(struct filename *name) {}
 void path_put(const struct path *path) {}
 
 int inode_permission(struct mnt_idmap *ids, struct inode *of, int mask) {
-  return state.write_refusal;
+  return mask & MAY_WRITE ? state.write_refusal : 0;
 }
 int mnt_want_write(struct vfsmount *of) { return state.mount_refusal; }
 void mnt_drop_write(struct vfsmount *of) {}

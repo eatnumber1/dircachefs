@@ -14,6 +14,11 @@
 // - the path or descriptor is a good one, and so are the addresses;
 // - the object and the caller are of the first user namespace, on a mount
 //   without a mapping of ids, and the object has an owner and a group;
+// - utimensat names the object by a path, if only an empty one: with a null
+// path
+//   it refuses every flag;
+// - the look for "security.capability" and its removal never fail, and nothing
+//   says beforehand that there is none (S_NOSEC);
 // - no security module is asked, no lease on the file is to be broken, and no
 //   signal ends the caller meanwhile;
 // - the file system's timestamps are not multigrain ones, and it keeps times in

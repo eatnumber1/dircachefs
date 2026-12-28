@@ -78,7 +78,9 @@ The calls that change attributes: `fchmodat2`, `fchownat`, `utimensat`,
 change what, which set-id bits, capability and times go or change with it, and
 which sizes are refused. The file system is one that changes attributes by the
 kernel's common code. `harness_attribute_calls.cc` says what is proved, and
-`attributes.bzl` has the runs. No proof of dcfs uses these stand-ins yet either.
+`attributes.bzl` has the runs. `harness_attribute_change.cc` in
+`tools/parser_proof/proof_only` runs dcfs's own `SetAttrFd` on them, and proves
+that a change through dcfs does what the caller's own call would.
 
 `statx`, by a path and by a descriptor, on the same releases. The stand-in says
 which flags and masks are refused, and what each part of the caller's
