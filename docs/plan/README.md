@@ -474,7 +474,8 @@ real use teaches):
    F4134), 7.7 (`misc-include-cleaner` is on; `layering_check` for `dcfs/` was
    started on 2026-12-28), 26.18 (15
    guest scripts are left), 14.9 (handles are tested over an upgrade; the
-   epoch was replaced), 25.13 (row F4138). Overtaken:
+   epoch was replaced), 25.13 (its comment check is on; russ dropped the rest).
+   Overtaken:
    15.10 (dcfs never unmounts), 11.3c (the fault scripts switch the disk's
    table themselves). Not done: 25.11 (row F176), 25.20 and
    25.25 (row F4135), 7.6b (buildifier was started on 2026-12-28; shfmt and

@@ -98,6 +98,8 @@ absl::btree_map<std::string, Fault> Faults() {
         .text = "if __name__ == '__main__':\n  f()\nx = 1\n"}},
       {"comment_names",
        {.path = "dcfs/a.cc", .text = "// Asks the GoneThing.\n"}},
+      {"confession_comments",
+       {.path = "dcfs/a.cc", .text = "// This cannot happen.\n"}},
       {"debug_logging",
        {.path = "dcfs/a.cc", .text = "void f() { DLOG(INFO) << 1; }\n"}},
       {"disabled_checks_listed",
