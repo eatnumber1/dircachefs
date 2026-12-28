@@ -3,7 +3,6 @@
 load("@bedrock//tools:style_checks.bzl", "style_findings_here")
 load("@bedrock//tools:style_checks_test.bzl", "style_checks_test")
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
-load("@rules_python//python:py_binary.bzl", "py_binary")
 load(
     "//test/env:kernel.bzl",
     "CACHED_KERNELS",
