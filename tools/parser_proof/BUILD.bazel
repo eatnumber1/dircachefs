@@ -1369,7 +1369,7 @@ LOG_STUBS = [
 # ... and removal_stubs.cc and small_table_stub.cc.
 REMOVAL_STUBS = LOG_STUBS + SMALL_TABLE_STUB + [
     "_ZN4absl12lts_2026081718container_internal12raw_hash_setINS1_17FlatHas" +
-    "hMapPolicyIlN4dcfs10DirCacheFS11BackingFileEEEJEE4findIlEENS8_8iterato" +
+    "hMapPolicyIlN4dcfs11BackingFileEEEJEE4findIlEENS7_8iterato" +
     "rERKl",
     "_ZN4absl12lts_2026081718container_internal12raw_hash_setINS1_17FlatHas" +
     "hMapPolicyIlmEEJEE4findIlEENS5_8iteratorERKl",
@@ -5547,7 +5547,7 @@ XATTR_REQUEST_REPLACED = (LOG_STUBS + SMALL_TABLE_STUB +
                           XATTR_REQUEST_NOT_INLINED + XATTR_STUBS +
                           NO_SQLITE_STUBS + [
     ("_ZN4absl12lts_2026081718container_internal12raw_hash_setINS1_17FlatH" +
-     "ashMapPolicyIlN4dcfs10DirCacheFS11BackingFileEEEJEE4findIlEENS8_8ite" +
+     "ashMapPolicyIlN4dcfs11BackingFileEEEJEE4findIlEENS7_8ite" +
      "ratorERKl"),
     ("_ZN4absl12lts_2026081718container_internal12raw_hash_setINS1_17FlatH" +
      "ashMapPolicyIlN4dcfs10DirCacheFS7RemovedEEEJEE4findIlEENS8_8iterator" +
@@ -6047,6 +6047,7 @@ SETATTR_DEPS = [
     ":xattr_request_ghost",
     "//dcfs:dir_cache_fs",
     "//dcfs:metadata_cache",
+    "//dcfs:open_files",
     "@fusewire//fusewire:fuse_request",
     "@fusewire//fusewire:fuse_wire",
     "@fusewire//fusewire:kernel_cache",
@@ -6393,9 +6394,8 @@ SETATTR_DEPS = [
                 (
                     "the_sign_kept",
                     "capability-removed-kept",
-                    "      std::exchange(backing_it->second.capability_remo" +
-                    "ved, false);\n",
-                    "      backing_it->second.capability_removed;\n",
+                    "std::exchange(file->capability_removed, false);\n",
+                    "file->capability_removed;\n",
                 ),
                 (
                     "a_closed_files_caller_looked_at",
@@ -8639,6 +8639,7 @@ cc_library(
         "//dcfs:context",
         "//dcfs:dir_cache_fs",
         "//dcfs:metadata_cache",
+        "//dcfs:open_files",
         "//dcfs:protocol_events",
         "//dcfs:sqlite",
         "//dcfs:written_files",
@@ -8657,6 +8658,7 @@ OPEN_DEPS = [
     ":open_file_state",
     ":open_ghost",
     "//dcfs:dir_cache_fs",
+    "//dcfs:open_files",
     "//dcfs:protocol_events",
     "@fusewire//fusewire:fuse_request",
 ]
@@ -8733,7 +8735,7 @@ call_proof(
         (
             "entry_left",
             "entry",
-            "        backing_files_.erase(backing_it);\n" +
+            "        open_files_.Erase(id);\n" +
             "        if (held_here)",
             "        if (held_here)",
         ),
@@ -8741,9 +8743,9 @@ call_proof(
             "failed_open_kept",
             "failed-registration",
             "  if (--file.refs > 0) return;\n" +
-            "  backing_files_.erase(id);\n",
+            "  open_files_.Erase(id);\n",
             "  if (file.refs > 0) return;\n" +
-            "  backing_files_.erase(id);\n",
+            "  open_files_.Erase(id);\n",
         ),
         (
             "refused_writers_hold_left",
@@ -8796,14 +8798,10 @@ call_proof(
         (
             "handle_of_a_reader",
             "the-handles-file",
-            "  uint64_t handle = next_handle_++;\n" +
-            "  open_files_.emplace(\n" +
-            "      handle, OpenFile{.ino = id,\n" +
-            "                       .writable = writable,",
-            "  uint64_t handle = next_handle_++;\n" +
-            "  open_files_.emplace(\n" +
-            "      handle, OpenFile{.ino = id,\n" +
-            "                       .writable = shared,",
+            "      OpenFile{.ino = id,\n" +
+            "               .writable = writable,",
+            "      OpenFile{.ino = id,\n" +
+            "               .writable = shared,",
         ),
         (
             "not_a_written_file",
@@ -8848,11 +8846,11 @@ call_proof(
             "  // Others'",
         ),
         (
-            "handle_before_the_mark",
+            "handle_of_a_failed_open",
             "failed-opens-handle",
-            "    CountWriter(id, backing_it->second);\n",
-            "    CountWriter(id, backing_it->second);\n" +
-            "    open_files_.emplace(next_handle_, OpenFile{.ino = id});\n",
+            "      // The open is failing, so no Release will ever come " +
+            "for it.\n",
+            "      open_files_.Open(OpenFile{.ino = id});\n",
         ),
         (
             "a_refresh_that_an_interrupt_ends",
@@ -8892,14 +8890,14 @@ call_proof(
         (
             "not_counted",
             "refs",
-            "  backing_it->second.refs++;",
-            "  if (!shared) backing_it->second.refs++;",
+            "  file->refs++;",
+            "  if (!shared) file->refs++;",
         ),
         (
             "writer_not_counted",
             "writable-refs",
-            "    CountWriter(id, backing_it->second);\n",
-            "    if (!shared) CountWriter(id, backing_it->second);\n",
+            "    CountWriter(id, *file);\n",
+            "    if (!shared) CountWriter(id, *file);\n",
         ),
         (
             "failed_open_counted",
@@ -8940,21 +8938,20 @@ call_proof(
             "registration_not_told",
             "reply-registration",
             "  std::optional<int32_t> backing_id = " +
-            "IdOf(backing_it->second);",
+            "IdOf(*file);",
             "  std::optional<int32_t> backing_id =\n" +
-            "      shared ? std::nullopt : IdOf(backing_it->second);",
+            "      shared ? std::nullopt : IdOf(*file);",
         ),
         (
             "another_handle",
             "no-handle",
-            "  opened.fh = handle;\n" +
             "\n" +
             "  return req.ReplyOpen(opened);\n" +
             "}\n" +
             "\n" +
             "namespace {",
-            "  opened.fh = next_handle_;\n" +
             "\n" +
+            "  ++opened.fh;\n" +
             "  return req.ReplyOpen(opened);\n" +
             "}\n" +
             "\n" +
@@ -8996,29 +8993,31 @@ call_proof(
         (
             "open_not_counted_off",
             "refs",
-            "  --backing_file.refs;\n" +
-            "  if (writable && --backing_file.writable_refs == 0) {",
-            "  if (writable && --backing_file.writable_refs == 0) {",
+            "  --file.refs;\n",
+            "",
+            "open_files.cc",
         ),
         (
             "writer_not_counted_off",
             "writable-refs",
-            "  if (writable && --backing_file.writable_refs == 0) {",
-            "  if (writable && backing_file.writable_refs == 0) {",
+            "  if (writable && --file.writable_refs == 0) ",
+            "  if (writable && file.writable_refs == 0) ",
+            "open_files.cc",
         ),
         (
             "handle_left",
             "handle-left",
-            "  bool writable = it->second.writable;\n" +
-            "  open_files_.erase(it);\n",
-            "  bool writable = it->second.writable;\n",
+            "  opens_.erase(handle);\n" +
+            "  RET_CHECK_GT",
+            "  RET_CHECK_GT",
+            "open_files.cc",
         ),
         (
             "writers_descriptor_left",
             "write-descriptor",
-            "    // readers' shared fd stays.\n" +
-            "    backing_file.DropWriterState();\n",
-            "    // readers' shared fd stays.\n",
+            "--file.writable_refs == 0) file.DropWriterState();\n",
+            "--file.writable_refs == 0) return absl::OkStatus();\n",
+            "open_files.cc",
         ),
         (
             "last_writer_taken_for_the_last_open",
@@ -9107,18 +9106,18 @@ call_proof(
         (
             "earlier_refusal_dropped",
             "row-of-no-link",
-            "  backing_files_.erase(backing_it);\n" +
+            "  open_files_.Erase(id);\n" +
             "  ctx_.events->FileReleased",
-            "  backing_files_.erase(backing_it);\n" +
+            "  open_files_.Erase(id);\n" +
             "  refused_deletes_.erase(id);\n" +
             "  ctx_.events->FileReleased",
         ),
         (
             "earlier_refusals_descriptor_closed",
             "earlier-refusal",
-            "  backing_files_.erase(backing_it);\n" +
+            "  open_files_.Erase(id);\n" +
             "  ctx_.events->FileReleased",
-            "  backing_files_.erase(backing_it);\n" +
+            "  open_files_.Erase(id);\n" +
             "  if (auto refused = refused_deletes_.find(id);\n" +
             "      refused != refused_deletes_.end()) {\n" +
             "    refused->second.held.reset();\n" +
@@ -9128,9 +9127,9 @@ call_proof(
         (
             "unread_removal_dropped",
             "unread-removal",
-            "  backing_files_.erase(backing_it);\n" +
+            "  open_files_.Erase(id);\n" +
             "  ctx_.events->FileReleased",
-            "  backing_files_.erase(backing_it);\n" +
+            "  open_files_.Erase(id);\n" +
             "  unread_removals_.erase(id);\n" +
             "  ctx_.events->FileReleased",
         ),
@@ -9184,7 +9183,7 @@ call_proof(
         (
             "entry_left_at_the_last",
             "registration-left",
-            "  backing_files_.erase(backing_it);\n" +
+            "  open_files_.Erase(id);\n" +
             "  ctx_.events->FileReleased",
             "  ctx_.events->FileReleased",
         ),
@@ -9209,10 +9208,10 @@ call_proof(
         (
             "descriptor_never_closed",
             "descriptors",
-            "  backing_files_.erase(backing_it);\n" +
+            "  open_files_.Erase(id);\n" +
             "  ctx_.events->FileReleased",
             "  if (!delete_row) std::move(backing_file.fd).Leak();\n" +
-            "  backing_files_.erase(backing_it);\n" +
+            "  open_files_.Erase(id);\n" +
             "  ctx_.events->FileReleased",
         ),
         (
@@ -9302,53 +9301,53 @@ call_proof(
         (
             "readers_close_asks",
             "server-asked",
-            "  if (CloseCanFail(it->second.writable)) {\n",
+            "  if (CloseCanFail(found.open.writable)) {\n",
             "  if (ctx_.filesystem.flushes_at_close) {\n",
         ),
         (
             "asks_where_no_close_tells",
             "server-asked",
-            "  if (CloseCanFail(it->second.writable)) {\n",
-            "  if (it->second.writable) {\n",
+            "  if (CloseCanFail(found.open.writable)) {\n",
+            "  if (found.open.writable) {\n",
         ),
         (
             "asked_through_the_shared",
             "asked-through",
-            "    RETURN_IF_ERROR(FlushFd(backing_files_.at(it->second.ino).WriteFd()));\n",
-            "    RETURN_IF_ERROR(FlushFd(backing_files_.at(it->second.ino).fd));\n",
+            "    RETURN_IF_ERROR(FlushFd(found.file.WriteFd()));\n",
+            "    RETURN_IF_ERROR(FlushFd(found.file.fd));\n",
         ),
         (
             "servers_error_ignored",
             "error-not-told",
-            "    RETURN_IF_ERROR(FlushFd(backing_files_.at(it->second.ino).WriteFd()));\n",
-            "    FlushFd(backing_files_.at(it->second.ino).WriteFd()).IgnoreError();\n",
+            "    RETURN_IF_ERROR(FlushFd(found.file.WriteFd()));\n",
+            "    FlushFd(found.file.WriteFd()).IgnoreError();\n",
         ),
         (
             "untold_error_ignored",
             "error-not-told",
-            "    if (int untold = UntoldWriteError(ctx_, it->second.ino); untold != 0) {\n" +
+            "    if (int untold = UntoldWriteError(ctx_, found.open.ino); untold != 0) {\n" +
             "      return",
-            "    if (int untold = UntoldWriteError(ctx_, it->second.ino); untold < 0) {\n" +
+            "    if (int untold = UntoldWriteError(ctx_, found.open.ino); untold < 0) {\n" +
             "      return",
         ),
         (
             "written_file_let_go",
             "holds",
-            "  if (CloseCanFail(it->second.writable)) {\n",
-            "  written_.Take(it->second.ino);\n" +
-            "  if (CloseCanFail(it->second.writable)) {\n",
+            "  if (CloseCanFail(found.open.writable)) {\n",
+            "  written_.Take(found.open.ino);\n" +
+            "  if (CloseCanFail(found.open.writable)) {\n",
         ),
         (
             "counted_off",
             "counts",
-            "  if (CloseCanFail(it->second.writable)) {\n",
-            "  --backing_files_.at(it->second.ino).refs;\n" +
-            "  if (CloseCanFail(it->second.writable)) {\n",
+            "  if (CloseCanFail(found.open.writable)) {\n",
+            "  --found.file.refs;\n" +
+            "  if (CloseCanFail(found.open.writable)) {\n",
         ),
         (
             "untold_error_not_looked_for",
             "untold-error-not-looked-for",
-            "    if (int untold = UntoldWriteError(ctx_, it->second.ino); untold != 0) {\n",
+            "    if (int untold = UntoldWriteError(ctx_, found.open.ino); untold != 0) {\n",
             "    if (int untold = 0; untold != 0) {\n",
         ),
         (
@@ -9375,9 +9374,9 @@ call_proof(
         (
             "readers_close_refused",
             "answer-of-an-error",
-            "  if (CloseCanFail(it->second.writable)) {\n",
-            "  if (!it->second.writable) return ErrnoToStatus(EBADF, \"\");\n" +
-            "  if (CloseCanFail(it->second.writable)) {\n",
+            "  if (CloseCanFail(found.open.writable)) {\n",
+            "  if (!found.open.writable) return ErrnoToStatus(EBADF, \"\");\n" +
+            "  if (CloseCanFail(found.open.writable)) {\n",
         ),
         (
             "handle_let_go",
@@ -9386,7 +9385,7 @@ call_proof(
             "}\n" +
             "\n" +
             "void DirCacheFS::EndLastOpen(",
-            "  open_files_.erase(it);\n" +
+            "  open_files_.Close(request.fh).IgnoreError();\n" +
             "  return req.ReplyErrno(0);\n" +
             "}\n" +
             "\n" +
@@ -9395,16 +9394,16 @@ call_proof(
         (
             "registration_ended",
             "descriptors",
-            "  if (CloseCanFail(it->second.writable)) {\n",
-            "  backing_files_.at(it->second.ino).backing_id.reset();\n" +
-            "  if (CloseCanFail(it->second.writable)) {\n",
+            "  if (CloseCanFail(found.open.writable)) {\n",
+            "  found.file.backing_id.reset();\n" +
+            "  if (CloseCanFail(found.open.writable)) {\n",
         ),
         (
             "hold_reconciled",
             "rows",
-            "  if (CloseCanFail(it->second.writable)) {\n",
-            "  ReconcileHold(it->second.ino).IgnoreError();\n" +
-            "  if (CloseCanFail(it->second.writable)) {\n",
+            "  if (CloseCanFail(found.open.writable)) {\n",
+            "  ReconcileHold(found.open.ino).IgnoreError();\n" +
+            "  if (CloseCanFail(found.open.writable)) {\n",
         ),
     ],
     replaced = OPEN_STUBS + [
@@ -9741,6 +9740,7 @@ call_proof(
             "    file.backing_id.reset();\n" +
             "    file.passthrough_ended = true;\n",
             "    file.passthrough_ended = true;\n",
+            "open_files.cc",
         ),
         (
             "write_descriptor_kept",
@@ -9779,8 +9779,8 @@ call_proof(
         (
             "handles_left",
             "handle-left",
-            "    if (!backing_files_.contains(open_files_.at(handle).ino)) {\n",
-            "    if (open_files_.at(handle).ino == 0) {\n",
+            "  open_files_.DropOpensOfNoFile();\n",
+            "",
         ),
         (
             "written_not_held",
@@ -9832,11 +9832,11 @@ call_proof(
         (
             "ended_ones_stay_open",
             "not-ended",
-            "    backing_files_.erase(id);\n" +
+            "    open_files_.Erase(id);\n" +
             "  }\n" +
-            "  for (uint64_t handle",
+            "  open_files_.DropOpensOfNoFile();\n",
             "  }\n" +
-            "  for (uint64_t handle",
+            "  open_files_.DropOpensOfNoFile();\n",
         ),
         (
             "record_not_made",
@@ -9862,12 +9862,14 @@ call_proof(
             "not-asked",
             "    file.passthrough_ended = true;\n",
             "",
+            "open_files.cc",
         ),
         (
             "handles_of_the_kept_ended",
             "handle",
-            "    if (!backing_files_.contains(open_files_.at(handle).ino)) {\n",
-            "    {\n",
+            "    if (!files_.contains(opens_.at(handle).ino)) opens_.erase(handle);\n",
+            "    opens_.erase(handle);\n",
+            "open_files.cc",
         ),
         (
             "kept_ones_hold_ended",
@@ -10153,26 +10155,23 @@ call_proof(
         (
             "another_handle",
             "no-handle",
-            "  opened.fh = handle;\n" +
             "\n" +
             "  entry->entry_timeout",
-            "  opened.fh = next_handle_;\n" +
+            "  ++opened.fh;\n" +
             "\n" +
             "  entry->entry_timeout",
         ),
         (
             "handle_of_a_reader",
             "the-handles-file",
-            "                       .writable = writable,\n" +
-            "                       .sync_flags = open_flags & O_SYNC,\n" +
-            "                       .write_errors_seen = SampleWriteError(ctx_, child.id)});\n" +
-            "  opened.fh = handle;\n" +
+            "               .writable = writable,\n" +
+            "               .sync_flags = open_flags & O_SYNC,\n" +
+            "               .write_errors_seen = SampleWriteError(ctx_, child.id)});\n" +
             "\n" +
             "  entry->entry_timeout",
-            "                       .writable = false,\n" +
-            "                       .sync_flags = open_flags & O_SYNC,\n" +
-            "                       .write_errors_seen = SampleWriteError(ctx_, child.id)});\n" +
-            "  opened.fh = handle;\n" +
+            "               .writable = false,\n" +
+            "               .sync_flags = open_flags & O_SYNC,\n" +
+            "               .write_errors_seen = SampleWriteError(ctx_, child.id)});\n" +
             "\n" +
             "  entry->entry_timeout",
         ),
@@ -10209,10 +10208,10 @@ call_proof(
         (
             "shared_descriptor_lost",
             "descriptors",
-            "  backing_files_.erase(id);\n" +
+            "  open_files_.Erase(id);\n" +
             "  if (!held_here) return;\n",
             "  std::move(file.fd).Leak();\n" +
-            "  backing_files_.erase(id);\n" +
+            "  open_files_.Erase(id);\n" +
             "  if (!held_here) return;\n",
         ),
     ],
@@ -10236,7 +10235,7 @@ call_proof(
         (
             "opened_again",
             "a-second-registration",
-            "  bool joins = backing_files_.contains(child.id);\n",
+            "  bool joins = HasOpenFiles(child.id);\n",
             "  bool joins = false;\n",
         ),
         (
@@ -10259,26 +10258,26 @@ call_proof(
             "failure_ends_the_registration",
             "failed-registration",
             "  if (--file.refs > 0) return;\n" +
-            "  backing_files_.erase(id);\n" +
+            "  open_files_.Erase(id);\n" +
             "  if (!held_here) return;\n",
             "  if (--file.refs > 0) {\n" +
             "    file.backing_id.reset();\n" +
             "    return;\n" +
             "  }\n" +
-            "  backing_files_.erase(id);\n" +
+            "  open_files_.Erase(id);\n" +
             "  if (!held_here) return;\n",
         ),
         (
             "failure_ends_the_others_hold",
             "others-hold-ended",
             "  if (--file.refs > 0) return;\n" +
-            "  backing_files_.erase(id);\n" +
+            "  open_files_.Erase(id);\n" +
             "  if (!held_here) return;\n",
             "  if (--file.refs > 0) {\n" +
             "    open_files_held_.erase(id);\n" +
             "    return;\n" +
             "  }\n" +
-            "  backing_files_.erase(id);\n" +
+            "  open_files_.Erase(id);\n" +
             "  if (!held_here) return;\n",
         ),
         (
@@ -10314,13 +10313,13 @@ call_proof(
             "undo_leaves_the_writer",
             "failed-ones-hold",
             "    EndWriting(child.id, /*stored=*/true);\n" +
-            "    backing_files_.erase(child.id);\n",
-            "    backing_files_.erase(child.id);\n",
+            "    open_files_.Erase(child.id);\n",
+            "    open_files_.Erase(child.id);\n",
         ),
         (
             "undo_leaves_the_open",
             "failed-ones-open",
-            "    backing_files_.erase(child.id);\n" +
+            "    open_files_.Erase(child.id);\n" +
             "    open_files_held_",
             "    open_files_held_",
         ),
@@ -10433,23 +10432,22 @@ call_proof(
         (
             "another_handle",
             "no-handle",
-            "  opened.fh = handle;\n" +
+            "SampleWriteError(ctx_, child.id)});\n" +
             "  entry->entry_timeout",
-            "  opened.fh = next_handle_;\n" +
+            "SampleWriteError(ctx_, child.id)});\n" +
+            "  ++opened.fh;\n" +
             "  entry->entry_timeout",
         ),
         (
             "handle_of_a_reader",
             "the-handles-file",
-            "                       .writable = true,\n" +
-            "                       .sync_flags = open_flags & O_SYNC,\n" +
-            "                       .write_errors_seen = SampleWriteError(ctx_, child.id)});\n" +
-            "  opened.fh = handle;\n" +
+            "               .writable = true,\n" +
+            "               .sync_flags = open_flags & O_SYNC,\n" +
+            "               .write_errors_seen = SampleWriteError(ctx_, child.id)});\n" +
             "  entry->entry_timeout",
-            "                       .writable = false,\n" +
-            "                       .sync_flags = open_flags & O_SYNC,\n" +
-            "                       .write_errors_seen = SampleWriteError(ctx_, child.id)});\n" +
-            "  opened.fh = handle;\n" +
+            "               .writable = false,\n" +
+            "               .sync_flags = open_flags & O_SYNC,\n" +
+            "               .write_errors_seen = SampleWriteError(ctx_, child.id)});\n" +
             "  entry->entry_timeout",
         ),
         (
@@ -13853,6 +13851,7 @@ cc_library(
         "//dcfs:context",
         "//dcfs:dir_cache_fs",
         "//dcfs:metadata_cache",
+        "//dcfs:open_files",
         "//dcfs:protocol_events",
         "//dcfs:sqlite",
         "@absl//absl/base:nullability",
@@ -13927,10 +13926,10 @@ DATA_STUBS = [
     "_ZN4absl12lts_2026081712log_internal8VLogSite13SlowIsEnabledEii",
     "_ZN4absl12lts_2026081712log_internal8VLogSite14SlowIsEnabled1Ei",
     "_ZN4absl12lts_2026081718container_internal12raw_hash_setINS1_17FlatHas" +
-    "hMapPolicyIlN4dcfs10DirCacheFS11BackingFileEEEJEE4findIlEENS8_8iterato" +
+    "hMapPolicyIlN4dcfs11BackingFileEEEJEE4findIlEENS7_8iterato" +
     "rERKl",
     "_ZN4absl12lts_2026081718container_internal12raw_hash_setINS1_17FlatHas" +
-    "hMapPolicyImN4dcfs10DirCacheFS8OpenFileEEEJEE4findImEENS8_8iteratorERK" +
+    "hMapPolicyImN4dcfs8OpenFileEEEJEE4findImEENS7_8iteratorERK" +
     "m",
     "_ZN4absl12lts_2026081718container_internal17NextHashTableSeedEv",
     "_ZN4absl12lts_2026081718container_internal24PrepareInsertSmallNonSooER" +
@@ -14164,8 +14163,7 @@ call_proof(
             "                                    static_cast<off_t>(request.offset),\n" +
             "                                    static_cast<off_t>(request.length));\n",
             "  absl::Status synced =\n" +
-            "      SyncIfAsked(open_it->second, " +
-            "open_it->second.sync_flags);\n" +
+            "      SyncIfAsked(found, found.open.sync_flags);\n" +
             "  absl::Status status = FallocateFd(caller, fd, " +
             "static_cast<int>(request.mode),\n" +
             "                                    static_cast<off_t>(request.offset),\n" +
@@ -14261,8 +14259,7 @@ call_proof(
         (
             "not_synced",
             "synced",
-            "  RETURN_IF_ERROR(SyncIfAsked(open_it->second, " +
-            "open_it->second.sync_flags));\n",
+            "  RETURN_IF_ERROR(SyncIfAsked(found, found.open.sync_flags));\n",
             "",
         ),
         (
@@ -14374,9 +14371,8 @@ call_proof(
         (
             "to_the_appenders_descriptor",
             "copy-to-an-appending-one",
-            "  if (!KeepsWriteFd(out_backing->second) ||\n" +
-            "      out_backing->second.write_fd_appends) {\n",
-            "  if (!KeepsWriteFd(out_backing->second)) {\n",
+            "  if (!KeepsWriteFd(to.file) || to.file.write_fd_appends) {\n",
+            "  if (!KeepsWriteFd(to.file)) {\n",
         ),
     ],
     replaced = DATA_STUBS,
@@ -14399,14 +14395,14 @@ call_proof(
         (
             "from_the_file_itself",
             "copy-from-another",
-            "caller, in_backing->second.fd,",
-            "caller, out_backing->second.fd,",
+            "caller, from.file.fd,",
+            "caller, to.file.fd,",
         ),
         (
             "the_sources_flags_passed_over",
             "synced",
-            "in_it->second.sync_flags | out_it->second.sync_flags",
-            "out_it->second.sync_flags",
+            "from.open.sync_flags | to.open.sync_flags",
+            "to.open.sync_flags",
         ),
     ],
     replaced = DATA_STUBS,
@@ -14426,7 +14422,7 @@ call_proof(
         (
             "a_hint_read",
             "hint-or-read",
-            "  if (backing_it->second.backing_id.has_value()) {\n" +
+            "  if (found.file.backing_id.has_value()) {\n" +
             "    // A read, a splice",
             "  if (request.size == 0) {\n" +
             "    // A read, a splice",
@@ -14434,12 +14430,12 @@ call_proof(
         (
             "a_hint_from_the_start",
             "another-hint",
-            "    RETURN_IF_ERROR(ReadAhead(backing_it->second.fd, " +
+            "    RETURN_IF_ERROR(ReadAhead(found.file.fd, " +
             "request.size,\n" +
             "                              " +
             "static_cast<off_t>(request.offset)));\n",
             "    RETURN_IF_ERROR(\n" +
-            "        ReadAhead(backing_it->second.fd, request.size, 0));\n",
+            "        ReadAhead(found.file.fd, request.size, 0));\n",
         ),
         (
             "a_hint_followed_by_the_read",
@@ -14537,7 +14533,7 @@ call_proof(
             "                                             FileIoOf(open_flags)));\n" +
             "  return req.ReplyBuf(buf);\n",
             "                                             FileIoOf(open_flags)));\n" +
-            "  RefreshAttrsFromFd(ctx_, it->second.ino, " +
+            "  RefreshAttrsFromFd(ctx_, found.open.ino, " +
             "fd.get()).IgnoreError();\n" +
             "  return req.ReplyBuf(buf);\n",
         ),
@@ -14632,19 +14628,19 @@ call_proof(
         (
             "an_interrupt_looked_for",
             "looks-for-an-interrupt",
-            "  RETURN_IF_ERROR(SyncOpenFile(it->second, " +
+            "  RETURN_IF_ERROR(SyncOpenFile(found, " +
             "request.datasync));\n",
             "  RETURN_IF_ERROR(CheckInterrupted(ctx_, " +
             "InterruptionPoint(\"a\")));\n" +
-            "  RETURN_IF_ERROR(SyncOpenFile(it->second, " +
+            "  RETURN_IF_ERROR(SyncOpenFile(found, " +
             "request.datasync));\n",
         ),
         (
             "data_alone",
             "another-fsync",
-            "  RETURN_IF_ERROR(SyncOpenFile(it->second, " +
+            "  RETURN_IF_ERROR(SyncOpenFile(found, " +
             "request.datasync));\n",
-            "  RETURN_IF_ERROR(SyncOpenFile(it->second, " +
+            "  RETURN_IF_ERROR(SyncOpenFile(found, " +
             "/*datasync=*/true));\n",
         ),
         (
@@ -14687,10 +14683,10 @@ call_proof(
         (
             "cache_durable_first",
             "cache-before-the-fsync",
-            "  RETURN_IF_ERROR(SyncOpenFile(it->second, " +
+            "  RETURN_IF_ERROR(SyncOpenFile(found, " +
             "request.datasync));\n",
             "  RETURN_IF_ERROR(MakeCacheDurable(ctx_));\n" +
-            "  RETURN_IF_ERROR(SyncOpenFile(it->second, " +
+            "  RETURN_IF_ERROR(SyncOpenFile(found, " +
             "request.datasync));\n",
         ),
         (
@@ -14715,19 +14711,19 @@ call_proof(
             "failure_told_again_later",
             "not-asked-what-to-tell",
             "  int told = TellWriteError(ctx_, id, " +
-            "open.write_errors_seen);\n" +
+            "found.open.write_errors_seen);\n" +
             "  RETURN_IF_ERROR(synced);\n",
             "  RETURN_IF_ERROR(synced);\n" +
             "  int told = TellWriteError(ctx_, id, " +
-            "open.write_errors_seen);\n",
+            "found.open.write_errors_seen);\n",
         ),
         (
             "told_not_kept_for_the_open",
             "another-opens-seen",
             "  int told = TellWriteError(ctx_, id, " +
-            "open.write_errors_seen);\n" +
+            "found.open.write_errors_seen);\n" +
             "  RETURN_IF_ERROR(synced);\n",
-            "  uint64_t seen = open.write_errors_seen;\n" +
+            "  uint64_t seen = found.open.write_errors_seen;\n" +
             "  int told = TellWriteError(ctx_, id, seen);\n" +
             "  RETURN_IF_ERROR(synced);\n",
         ),
@@ -15276,7 +15272,7 @@ cc_library(
 # small_table_stub.cc.
 NAMES_STUBS = LOG_STUBS + SMALL_TABLE_STUB + NO_SQLITE_STUBS + [
     "_ZN4absl12lts_2026081718container_internal12raw_hash_setINS1_17FlatHas" +
-    "hMapPolicyIlN4dcfs10DirCacheFS11BackingFileEEEJEE4findIlEENS8_8iterato" +
+    "hMapPolicyIlN4dcfs11BackingFileEEEJEE4findIlEENS7_8iterato" +
     "rERKl",
     "_ZN4absl12lts_2026081718container_internal12raw_hash_setINS1_17FlatHas" +
     "hMapPolicyIlmEEJEE4findIlEENS5_8iteratorERKl",
@@ -16137,8 +16133,8 @@ MAKING_STUBS = [
 # The symbols that opening_stubs.cc defines.
 OPENING_STUBS = [
     "_ZN4absl12lts_2026081718container_internal12raw_hash_setINS1_17FlatHas" +
-    "hMapPolicyImN4dcfs10DirCacheFS8OpenFileEEEJEE22find_or_prepare_insertI" +
-    "mEENSt3__14pairIPNS1_13map_slot_typeImS6_EEbEERKT_",
+    "hMapPolicyImN4dcfs8OpenFileEEEJEE22find_or_prepare_insertI" +
+    "mEENSt3__14pairIPNS1_13map_slot_typeImS5_EEbEERKT_",
     "_ZN4dcfs10DirCacheFS12BeginWritingEl",
     "_ZN4dcfs10DirCacheFS14HoldForReadingElb",
     "_ZN4dcfs10DirCacheFS16CountCreatedOpenElib",
@@ -16402,18 +16398,14 @@ MAKE_PLANTS = {
         (
             "handle_not_replied",
             "reply-handle",
-            "  opened.fh = handle;\n\n  entry->entry_timeout",
             "\n  entry->entry_timeout",
+            "\n  opened.fh = 0;\n  entry->entry_timeout",
         ),
         (
             "passthrough_not_replied",
             "reply-backing",
-            "  OpenReply opened = OpenReplyOf(counted->backing_id, writable);\n\n" +
-            "  uint64_t handle = next_handle_++;\n  open_files_.emplace(\n" +
-            "      handle, OpenFile{.ino = child.id,",
-            "  OpenReply opened;\n\n" +
-            "  uint64_t handle = next_handle_++;\n  open_files_.emplace(\n" +
-            "      handle, OpenFile{.ino = child.id,",
+            "  OpenReply opened = OpenReplyOf(counted->backing_id, writable);\n",
+            "  OpenReply opened;\n",
         ),
         (
             "lookup_not_counted",
@@ -17217,10 +17209,10 @@ NAME_CALLS = {
 # The symbols that tmpfile_stubs.cc defines.
 TMPFILE_STUBS = [
     "_ZN4absl12lts_2026081718container_internal12raw_hash_setINS1_17FlatHas" +
-    "hMapPolicyIlN4dcfs10DirCacheFS11BackingFileEEEJEE22find_or_prepare_ins" +
-    "ertIlEENSt3__14pairIPNS1_13map_slot_typeIlS6_EEbEERKT_",
+    "hMapPolicyIlN4dcfs11BackingFileEEEJEE22find_or_prepare_ins" +
+    "ertIlEENSt3__14pairIPNS1_13map_slot_typeIlS5_EEbEERKT_",
     "_ZN4absl12lts_2026081718container_internal12raw_hash_setINS1_17FlatHas" +
-    "hMapPolicyIlN4dcfs10DirCacheFS11BackingFileEEEJEE5eraseENS8_8iteratorE",
+    "hMapPolicyIlN4dcfs11BackingFileEEEJEE5eraseENS7_8iteratorE",
     "_ZN4absl12lts_2026081718container_internal12raw_hash_setINS1_17FlatHas" +
     "hSetPolicyIlEEJEE22find_or_prepare_insertIlEENSt3__14pairIPlbEERKT_",
     "_ZN4dcfs11DeleteInodeERNS_7ContextEl",
@@ -17303,25 +17295,26 @@ call_proof(
         (
             "attributes_to_keep",
             "kept-though-written-unseen",
-            "  opened.fh = handle;\n  entry->entry_timeout",
-            "  opened.fh = handle;\n" +
+            "SampleWriteError(ctx_, child.id)});\n  entry->entry_timeout",
+            "SampleWriteError(ctx_, child.id)});\n" +
             "  entry->attr_timeout = kKernelCacheTimeout;\n" +
             "  entry->entry_timeout",
         ),
         (
             "handle_not_replied",
             "reply-handle",
-            "  opened.fh = handle;\n  entry->entry_timeout",
+            "SampleWriteError(ctx_, child.id)});\n  entry->entry_timeout",
+            "SampleWriteError(ctx_, child.id)});\n  opened.fh = 0;\n" +
             "  entry->entry_timeout",
         ),
         (
             "passthrough_not_replied",
             "reply-backing",
             "  OpenReply opened = OpenReplyOf(IdOf(made), /*writable=*/true);\n" +
-            "  backing_files_.emplace(child.id, std::move(made));\n" +
+            "  open_files_.Add(child.id, std::move(made));\n" +
             "  open_files_held_.insert(child.id);\n  tmpfiles_",
             "  OpenReply opened;\n" +
-            "  backing_files_.emplace(child.id, std::move(made));\n" +
+            "  open_files_.Add(child.id, std::move(made));\n" +
             "  open_files_held_.insert(child.id);\n  tmpfiles_",
         ),
         (

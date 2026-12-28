@@ -25,6 +25,7 @@
 #include "dcfs/context.h"
 #include "dcfs/dir_cache_fs.h"
 #include "dcfs/metadata_cache.h"
+#include "dcfs/open_files.h"
 #include "dcfs/protocol_events.h"
 #include "dcfs/sqlite.h"
 #include "dcfs/written_files.h"
@@ -43,17 +44,24 @@ struct Expose {
   friend constexpr auto MemberOf(Tag) { return kMember; }
 };
 
-struct BackingFilesTag {};
-constexpr auto MemberOf(BackingFilesTag);
-template struct Expose<BackingFilesTag, &DirCacheFS::backing_files_>;
-inline auto &BackingFiles(DirCacheFS &fs) {
-  return fs.*MemberOf(BackingFilesTag());
-}
-
 struct OpenFilesTag {};
 constexpr auto MemberOf(OpenFilesTag);
 template struct Expose<OpenFilesTag, &DirCacheFS::open_files_>;
-inline auto &OpenFiles(DirCacheFS &fs) { return fs.*MemberOf(OpenFilesTag()); }
+
+struct BackingFilesTag {};
+constexpr auto MemberOf(BackingFilesTag);
+template struct Expose<BackingFilesTag, &OpenFiles::files_>;
+inline auto &BackingFiles(DirCacheFS &fs) {
+  return (fs.*MemberOf(OpenFilesTag())).*MemberOf(BackingFilesTag());
+}
+
+// The open files, by handle.
+struct OpensTag {};
+constexpr auto MemberOf(OpensTag);
+template struct Expose<OpensTag, &OpenFiles::opens_>;
+inline auto &Opens(DirCacheFS &fs) {
+  return (fs.*MemberOf(OpenFilesTag())).*MemberOf(OpensTag());
+}
 
 struct OpenFilesHeldTag {};
 constexpr auto MemberOf(OpenFilesHeldTag);
@@ -221,11 +229,10 @@ inline void OpenAlready(Context &ctx, DirCacheFS &fs,
   std::optional<BackingId> registration;
   absl::StatusOr<BackingId> registered = BackingId::Register(device, object);
   if (registered.ok()) registration.emplace(*std::move(registered));
-  using File = std::remove_reference_t<decltype(BackingFiles(fs))>::mapped_type;
-  File file{.fd = std::move(object),
-            .backing_id = std::move(registration),
-            .writable_refs = before.writable_refs,
-            .refs = before.refs};
+  BackingFile file{.fd = std::move(object),
+                   .backing_id = std::move(registration),
+                   .writable_refs = before.writable_refs,
+                   .refs = before.refs};
   bool writes = before.writable_refs > 0;
   if (writes && Either("has-write-fd")) {
     file.write_fd = NewDescriptor(ctx);

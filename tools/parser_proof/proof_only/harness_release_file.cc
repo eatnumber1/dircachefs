@@ -2,9 +2,9 @@
 // The counts of a file's opens at a release (dcfs/dir_cache_fs.cc: Release, as
 // it is, with AttrsAtLastWriterEnd, HearWriteError, RecordReleasedXattrs,
 // EndWriting, ReconcileHold, EndLastOpen, HoldUntilForget, RetireRemoved,
-// RetiredInMemory and WrittenFiles), for crux-llvm, over the stubs of the
-// descriptors, of the registration, of the metadata cache and of the record
-// (open_stubs.cc, release_file_stubs.cc).
+// RetiredInMemory, WrittenFiles and dcfs/open_files.cc), for crux-llvm, over
+// the stubs of the descriptors, of the registration, of the metadata cache and
+// of the record (open_stubs.cc, release_file_stubs.cc).
 //
 // Proved, whatever fails, for the release of any one of any number of opens, of
 // which any number may write, with the counts that Open leaves
@@ -55,12 +55,12 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
-#include <type_traits>
 #include <utility>
 
 #include "absl/status/status.h"
 #include "bedrock/fd.h"
 #include "dcfs/dir_cache_fs.h"
+#include "dcfs/open_files.h"
 #include "dcfs/protocol_events.h"
 #include "fusewire/fuse_request.h"
 #include "tools/parser_proof/io_ghost.h"
@@ -120,10 +120,9 @@ Released AnyOpen(World &world, Before &before) {
   } else {
     Assume(before.refs > before.writable_refs);
   }
-  using Open = std::remove_reference_t<decltype(OpenFiles(fs))>::mapped_type;
-  Open file{.ino = kId, .writable = open.writable};
+  OpenFile file{.ino = kId, .writable = open.writable};
   if (Either("own-descriptor")) file.own_fd = NewDescriptor(world.ctx());
-  OpenFiles(fs).emplace(kHandle, std::move(file));
+  Opens(fs).emplace(kHandle, std::move(file));
   if (before.writable_refs > 0 && Either("seen-before-the-writes")) {
     open.before_writes = AnyStatx();
     BackingFiles(fs).find(kId)->second.before_writes = open.before_writes;
@@ -235,7 +234,7 @@ void Prove() {
   SharedFd now = SharedFdOf(fs, kId);
   Check(g_open.replies == 1, "no-reply");
   Check(answer.ok() || g_open.failed, "answer-of-an-error");
-  Check(OpenFiles(fs).empty(), "handle-left");
+  Check(Opens(fs).empty(), "handle-left");
   Check(now.refs == before.refs - 1, "refs");
   Check(now.writable_refs == before.writable_refs - (open.writable ? 1 : 0),
         "writable-refs");

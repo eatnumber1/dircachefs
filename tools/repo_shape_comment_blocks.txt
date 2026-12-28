@@ -12,7 +12,7 @@ dcfs/backing.cc 6
 dcfs/backing.h 11
 dcfs/device_id_test.cc 1
 dcfs/dir_cache_fs.cc 5
-dcfs/dir_cache_fs.h 6
+dcfs/dir_cache_fs.h 5
 dcfs/dir_cache_fs_test.cc 4
 dcfs/file_handle.h 1
 dcfs/metadata_cache.cc 2

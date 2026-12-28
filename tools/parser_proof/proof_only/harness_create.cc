@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The open that a create makes, and its undo (dcfs/dir_cache_fs.cc: Create, as
 // it is, with CountCreatedOpen, HoldCreatedOpen, MakeBackingFile,
-// ReopenToWrite, BeginWriting, GiveBackFailedOpen and ReconcileHold), for
-// crux-llvm, over the stubs of the file's making, of the descriptors, of the
-// registration for passthrough, of the metadata cache and of the reply
-// (make_stubs.cc, open_stubs.cc).
+// ReopenToWrite, BeginWriting, GiveBackFailedOpen, ReconcileHold and
+// dcfs/open_files.cc), for crux-llvm, over the stubs of the file's making, of
+// the descriptors, of the registration for passthrough, of the metadata cache
+// and of the reply (make_stubs.cc, open_stubs.cc).
 //
 // Proved, whatever fails, for any flags, for a file that dcfs has not open and
 // for one that has any number of opens already (a link that was made behind
@@ -65,9 +65,9 @@ void CheckReplied(DirCacheFS &fs, const Before &before, const SharedFd &now,
   Check(now.refs == before.refs + 1, "refs");
   Check(now.writable_refs == before.writable_refs + (writes ? 1 : 0),
         "writable-refs");
-  auto entry = OpenFiles(fs).find(g_open.handle);
-  Check(entry != OpenFiles(fs).end(), "no-handle");
-  if (entry != OpenFiles(fs).end()) {
+  auto entry = Opens(fs).find(g_open.handle);
+  Check(entry != Opens(fs).end(), "no-handle");
+  if (entry != Opens(fs).end()) {
     Check(entry->second.ino == kId && entry->second.writable == writes,
           "the-handles-file");
   }
@@ -85,7 +85,7 @@ void CheckReplied(DirCacheFS &fs, const Before &before, const SharedFd &now,
 void CheckFailed(DirCacheFS &fs, const Before &before, const SharedFd &now) {
   Check(now.refs == before.refs && now.writable_refs == before.writable_refs,
         "failed-create-counted");
-  Check(OpenFiles(fs).empty(), "failed-creates-handle");
+  Check(Opens(fs).empty(), "failed-creates-handle");
   Check(g_open.kernel.registered == before.kernel.registered,
         "failed-registration");
   bool held = OpenFilesHeld(fs).contains(kId);
