@@ -395,11 +395,12 @@ constexpr size_t kMostRangeTests = 40;
 // refused takes few invocations (488 guests are four). The sizes decide cost
 // only, never the verdict.
 constexpr size_t kFirstBatchGuests = 40;
-// How many actions the remote part of AFTER, or the tree build without it, has
-// at BuildBuddy at once; .bazelrc's 64 is for every other command. It decides
-// cost only: AFTER is the gate's longest part. At 100, BuildBuddy started each
-// action within a second, and this number was the limit. A test that a stalled
-// executor makes red at this number and not at 64 is the sign to go back to 64.
+// How many actions the remote part of AFTER, the tree build without it, the
+// tests of //tools or the named tree checks have at BuildBuddy at once;
+// .bazelrc's 64 is for every other command. It decides cost only: AFTER is the
+// gate's longest part. At 100, BuildBuddy started each action within a second,
+// and this number was the limit. A test that a stalled executor makes red at
+// this number and not at 64 is the sign to go back to 64.
 constexpr char kAfterJobs[] = "--jobs=200";
 // What ends a refusal in the file the coverage stages leave for the gate, and
 // what ends that file: no refusal holds a NUL.
@@ -1576,6 +1577,8 @@ std::vector<std::string> Gate::AfterFlags(
     }
   } else if (mode == "local") {
     use.emplace_back("--test_tag_filters=no-remote-exec");
+  } else if (mode == "checks") {
+    if (!local_) use.emplace_back(kAfterJobs);
   } else if (mode == "build") {
     use.emplace_back(kNoTestFilter);
     if (!local_) {
