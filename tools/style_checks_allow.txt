@@ -1994,3 +1994,261 @@ test/qemu/pressure_probe_test.cc|TEST_F|absent_value_default|1
 test/qemu/uml_console.cc|ReadUmlProgress|absent_value_default|1
 test/qemu/uml_runner.cc|main|absent_value_default|3
 tools/stage_test.cc|TEST_F|absent_value_default|1
+# The constants with a number and no comment when that check was switched on
+# (25.65, russ 2026-10-20).
+bench/dcfs_bench.cc|<file scope>|bedrock-constant-comment|3
+bench/flags.h|<file scope>|bedrock-constant-comment|3
+bench/helper.cc|RunBenchHelper|bedrock-constant-comment|1
+bench/tree.cc|<file scope>|bedrock-constant-comment|2
+bench/tree.h|<file scope>|bedrock-constant-comment|1
+dcfs/backing.cc|<file scope>|bedrock-constant-comment|1
+dcfs/backing.cc|AskForUnknownNamesOf|bedrock-constant-comment|1
+dcfs/backing_filesystem.cc|<file scope>|bedrock-constant-comment|1
+dcfs/dcfs_ioctl.h|<file scope>|bedrock-constant-comment|3
+dcfs/device_id.cc|SourceIdentity::Parse|bedrock-constant-comment|1
+dcfs/device_id.cc|SourceIdentity::Serialize|bedrock-constant-comment|1
+dcfs/dir_cache_fs.cc|AccessModeOf|bedrock-constant-comment|1
+dcfs/dir_cache_fs.cc|DirCacheFS::DefaultMaxHeldFds|bedrock-constant-comment|2
+dcfs/dir_cache_fs.h|<file scope>|bedrock-constant-comment|1
+dcfs/disk_counters.cc|<file scope>|bedrock-constant-comment|4
+dcfs/disk_counters.cc|NamesIn|bedrock-constant-comment|1
+dcfs/fsck.h|<file scope>|bedrock-constant-comment|3
+dcfs/fsck_source.cc|MostRepairs|bedrock-constant-comment|2
+dcfs/handle_identity.cc|<file scope>|bedrock-constant-comment|3
+dcfs/main.cc|RunDaemon|bedrock-constant-comment|1
+dcfs/metadata_cache.cc|<file scope>|bedrock-constant-comment|2
+dcfs/metadata_cache.cc|IsADayOld|bedrock-constant-comment|1
+dcfs/metadata_cache.cc|Take|bedrock-constant-comment|1
+dcfs/migrate.cc|<file scope>|bedrock-constant-comment|6
+dcfs/migrate.cc|TakeSchemaSteps|bedrock-constant-comment|1
+dcfs/mount_holders.cc|MapsLineIsOn|bedrock-constant-comment|1
+dcfs/mounts_below.cc|MountedDeviceIn|bedrock-constant-comment|1
+dcfs/nfs4_acl.cc|<file scope>|bedrock-constant-comment|3
+dcfs/nfs4_acl.cc|IsUnmappedId|bedrock-constant-comment|2
+dcfs/rename_plan.h|<file scope>|bedrock-constant-comment|1
+dcfs/sip_hash.h|<file scope>|bedrock-constant-comment|1
+dcfs/spinup_monitor.cc|<file scope>|bedrock-constant-comment|1
+dcfs/sql_statements.h|<file scope>|bedrock-constant-comment|1
+dcfs/stats.cc|<file scope>|bedrock-constant-comment|1
+dcfs/stats.cc|HoursAndMinutes|bedrock-constant-comment|1
+dcfs/time_convert.cc|<file scope>|bedrock-constant-comment|1
+examples/loopback/mount_request.cc|ParseCommandLine|bedrock-constant-comment|1
+formal/spec_check/model.h|<file scope>|bedrock-constant-comment|2
+third_party/debian/mkrootfs.cc|AddHostFiles|bedrock-constant-comment|1
+third_party/debian/mkrootfs.cc|AddUnshipped|bedrock-constant-comment|1
+third_party/debian/mkrootfs.cc|Change|bedrock-constant-comment|1
+third_party/debian/mkrootfs.cc|FirstPartition|bedrock-constant-comment|2
+third_party/debian/mkrootfs.cc|ParseSize|bedrock-constant-comment|1
+third_party/debian/rootfs_expectation.cc|ExpectedOf|bedrock-constant-comment|1
+third_party/debian/rootfs_expectation.cc|Resolved|bedrock-constant-comment|1
+third_party/debian/rootfs_tree.cc|<file scope>|bedrock-constant-comment|1
+third_party/debian/tar_entries.cc|<file scope>|bedrock-constant-comment|11
+third_party/debian/tar_entries.cc|Number|bedrock-constant-comment|1
+third_party/linux/qemu_boot_init.cc|<file scope>|bedrock-constant-comment|1
+third_party/linux/qemu_boot_init.cc|CheckDmTarget|bedrock-constant-comment|1
+third_party/linux/qemu_boot_init.cc|CheckKprobes|bedrock-constant-comment|1
+third_party/linux/qemu_boot_init.cc|CheckLoop|bedrock-constant-comment|1
+third_party/linux/qemu_boot_init.cc|ReleaseHas|bedrock-constant-comment|1
+tools/agents/guard_cases_testonly.h|<file scope>|bedrock-constant-comment|2
+tools/agents/installed_guard.cc|InstallGuard|bedrock-constant-comment|1
+tools/atime_survey.h|<file scope>|bedrock-constant-comment|1
+tools/banned_symbols.cc|AddLine|bedrock-constant-comment|2
+tools/buildbuddy_log.cc|UnicodeEscape|bedrock-constant-comment|2
+tools/buildbuddy_log_main.cc|<file scope>|bedrock-constant-comment|6
+tools/cache_trust.cc|<file scope>|bedrock-constant-comment|2
+tools/ci_driver_cases.cc|<file scope>|bedrock-constant-comment|3
+tools/ci_profile.cc|<file scope>|bedrock-constant-comment|2
+tools/ci_profile.h|<file scope>|bedrock-constant-comment|1
+tools/ci_runners.cc|<file scope>|bedrock-constant-comment|1
+tools/ci_signal_child.cc|main|bedrock-constant-comment|1
+tools/ci_test_driver.cc|LabelHash|bedrock-constant-comment|2
+tools/ci_test_weights.h|<file scope>|bedrock-constant-comment|1
+tools/ci_workflow/cache_budget.cc|<file scope>|bedrock-constant-comment|6
+tools/ci_workflow/clang_caches.cc|<file scope>|bedrock-constant-comment|1
+tools/ci_workflow/push_jobs.h|<file scope>|bedrock-constant-comment|1
+tools/ci_workflow/rotation.cc|<file scope>|bedrock-constant-comment|4
+tools/ci_workflow/workflow.cc|<file scope>|bedrock-constant-comment|2
+tools/commit_subjects_main.cc|<file scope>|bedrock-constant-comment|1
+tools/coverage_gate.cc|ArtifactOf|bedrock-constant-comment|1
+tools/coverage_gate.cc|ParsePercentage|bedrock-constant-comment|1
+tools/coverage_gate.cc|PercentageOf|bedrock-constant-comment|1
+tools/coverage_gate_main.cc|main|bedrock-constant-comment|1
+tools/dedup/similar_functions.cc|<file scope>|bedrock-constant-comment|4
+tools/dedup/similar_functions.h|<file scope>|bedrock-constant-comment|1
+tools/diff_coverage/diff_coverage.cc|<file scope>|bedrock-constant-comment|1
+tools/diff_coverage/diff_coverage.cc|ParseExemptions|bedrock-constant-comment|1
+tools/fake_curl.cc|main|bedrock-constant-comment|1
+tools/gated_files.cc|FormatHundredths|bedrock-constant-comment|2
+tools/google_section_main.cc|Run|bedrock-constant-comment|1
+tools/grows.cc|<file scope>|bedrock-constant-comment|3
+tools/grows.cc|ParseRussCitation|bedrock-constant-comment|1
+tools/helpers/declared_helpers_main.cc|Run|bedrock-constant-comment|1
+tools/helpers/helper.cc|<file scope>|bedrock-constant-comment|4
+tools/helpers/helper.cc|WithoutEnding|bedrock-constant-comment|1
+tools/history_gate.cc|<file scope>|bedrock-constant-comment|1
+tools/history_gate_bazel.cc|FakeBazel::PrintFailures|bedrock-constant-comment|1
+tools/history_gate_fixture.cc|<file scope>|bedrock-constant-comment|2
+tools/history_gate_main.cc|<file scope>|bedrock-constant-comment|4
+tools/kernel_proof/credential_calls.cc|<file scope>|bedrock-constant-comment|2
+tools/kernel_proof/harness_credential_calls.cc|<file scope>|bedrock-constant-comment|1
+tools/kernel_proof/harness_name_calls.cc|<file scope>|bedrock-constant-comment|4
+tools/kernel_proof/harness_name_calls.cc|AnyArguments|bedrock-constant-comment|1
+tools/kernel_proof/name_calls.h|<file scope>|bedrock-constant-comment|2
+tools/known_bug_tests.cc|FollowupStateOf|bedrock-constant-comment|1
+tools/licence_use/header_uses.cc|WriteHeaderUses|bedrock-constant-comment|1
+tools/licence_use/policy.cc|<file scope>|bedrock-constant-comment|2
+tools/main_guard.cc|MovesOfMain|bedrock-constant-comment|1
+tools/main_guard.cc|Refresh|bedrock-constant-comment|1
+tools/man_source.cc|<file scope>|bedrock-constant-comment|1
+tools/mutation/command_harness.cc|CommandHarness::CommandHarness|bedrock-constant-comment|1
+tools/mutation/cpp_mutants.cc|ParseCppScope|bedrock-constant-comment|1
+tools/mutation/mutate_commands.cc|<file scope>|bedrock-constant-comment|1
+tools/mutation/program_host.cc|<file scope>|bedrock-constant-comment|1
+tools/mutation/reach.cc|ReadBranch|bedrock-constant-comment|2
+tools/mutation/report.cc|<file scope>|bedrock-constant-comment|3
+tools/mutation/report.cc|SummaryTable|bedrock-constant-comment|1
+tools/mutation/run_limits.h|<file scope>|bedrock-constant-comment|1
+tools/mutation/run_mutants.cc|FailingLines|bedrock-constant-comment|1
+tools/mutation/selection.cc|GroupOf|bedrock-constant-comment|1
+tools/mutation/test_mutants.cc|TestMutantsOfTwoFunctions|bedrock-constant-comment|1
+tools/mutation/test_mutants.cc|TestMutant|bedrock-constant-comment|1
+tools/mutation/tla_operators.cc|AddDurability|bedrock-constant-comment|1
+tools/mutation/verdict.h|<file scope>|bedrock-constant-comment|1
+tools/parser_proof/acl_common.h|<file scope>|bedrock-constant-comment|2
+tools/parser_proof/acl_common.h|PutWord|bedrock-constant-comment|1
+tools/parser_proof/data_ghost.h|<file scope>|bedrock-constant-comment|4
+tools/parser_proof/dispatch_ghost.h|<file scope>|bedrock-constant-comment|1
+tools/parser_proof/identity_ghost.h|<file scope>|bedrock-constant-comment|2
+tools/parser_proof/name_call_ghost.h|<file scope>|bedrock-constant-comment|5
+tools/parser_proof/names_ghost.h|<file scope>|bedrock-constant-comment|4
+tools/parser_proof/open_file_state.h|OpenAlready|bedrock-constant-comment|1
+tools/parser_proof/parent_ghost.h|<file scope>|bedrock-constant-comment|2
+tools/parser_proof/proof_only/decimal_stub.cc|DigitsOf|bedrock-constant-comment|2
+tools/parser_proof/proof_only/flush_stubs.cc|UntoldWriteError|bedrock-constant-comment|1
+tools/parser_proof/proof_only/forget_stubs.cc|BeginFill|bedrock-constant-comment|1
+tools/parser_proof/proof_only/harness_acl_access.cc|<file scope>|bedrock-constant-comment|3
+tools/parser_proof/proof_only/harness_acl_access.cc|LittleEndian|bedrock-constant-comment|1
+tools/parser_proof/proof_only/harness_acl_access.cc|ModeLetsIn|bedrock-constant-comment|2
+tools/parser_proof/proof_only/harness_acl_access.cc|NameAnyNumber|bedrock-constant-comment|1
+tools/parser_proof/proof_only/harness_acl_access.cc|OwnerShownTo|bedrock-constant-comment|2
+tools/parser_proof/proof_only/harness_acl_bytes.cc|<file scope>|bedrock-constant-comment|1
+tools/parser_proof/proof_only/harness_dispatch.cc|ToldAs|bedrock-constant-comment|1
+tools/parser_proof/proof_only/harness_due_atime.cc|<file scope>|bedrock-constant-comment|2
+tools/parser_proof/proof_only/harness_due_atime.cc|Prove|bedrock-constant-comment|1
+tools/parser_proof/proof_only/harness_escape.cc|<file scope>|bedrock-constant-comment|2
+tools/parser_proof/proof_only/harness_escape.cc|HexDigit|bedrock-constant-comment|1
+tools/parser_proof/proof_only/harness_flush.cc|<file scope>|bedrock-constant-comment|1
+tools/parser_proof/proof_only/harness_forced_read_only.cc|<file scope>|bedrock-constant-comment|4
+tools/parser_proof/proof_only/harness_heap.cc|ALength|bedrock-constant-comment|1
+tools/parser_proof/proof_only/harness_helper_args.cc|<file scope>|bedrock-constant-comment|1
+tools/parser_proof/proof_only/harness_id_maps.cc|<file scope>|bedrock-constant-comment|1
+tools/parser_proof/proof_only/harness_lifetime_table.cc|<file scope>|bedrock-constant-comment|7
+tools/parser_proof/proof_only/harness_maps_line.cc|<file scope>|bedrock-constant-comment|2
+tools/parser_proof/proof_only/harness_maps_line.cc|ProveKernelDevices|bedrock-constant-comment|1
+tools/parser_proof/proof_only/harness_mountinfo_device.cc|ProveLine|bedrock-constant-comment|1
+tools/parser_proof/proof_only/harness_mountinfo_device.cc|ProveShort|bedrock-constant-comment|1
+tools/parser_proof/proof_only/harness_mountinfo_device.cc|main|bedrock-constant-comment|3
+tools/parser_proof/proof_only/harness_mountinfo_line.cc|ProveLine|bedrock-constant-comment|1
+tools/parser_proof/proof_only/harness_name_steps.cc|<file scope>|bedrock-constant-comment|2
+tools/parser_proof/proof_only/harness_open_node.cc|<file scope>|bedrock-constant-comment|1
+tools/parser_proof/proof_only/harness_overlay_layers.cc|AddOctal|bedrock-constant-comment|2
+tools/parser_proof/proof_only/harness_overlay_layers.cc|AssumeNoOctal|bedrock-constant-comment|1
+tools/parser_proof/proof_only/harness_probe.cc|Prove|bedrock-constant-comment|1
+tools/parser_proof/proof_only/harness_proc_task.cc|ProveStatFiles|bedrock-constant-comment|2
+tools/parser_proof/proof_only/harness_reconcile_attrs.cc|<file scope>|bedrock-constant-comment|1
+tools/parser_proof/proof_only/harness_release_file.cc|<file scope>|bedrock-constant-comment|1
+tools/parser_proof/proof_only/harness_setattr.cc|<file scope>|bedrock-constant-comment|1
+tools/parser_proof/proof_only/harness_setattr.cc|AnyAttributes|bedrock-constant-comment|1
+tools/parser_proof/proof_only/harness_source_identity.cc|<file scope>|bedrock-constant-comment|1
+tools/parser_proof/proof_only/harness_source_identity.cc|Says|bedrock-constant-comment|1
+tools/parser_proof/proof_only/harness_startup_report.cc|NumberOf|bedrock-constant-comment|1
+tools/parser_proof/proof_only/harness_stop.cc|<file scope>|bedrock-constant-comment|1
+tools/parser_proof/proof_only/harness_sync_commit.cc|AnyState|bedrock-constant-comment|1
+tools/parser_proof/proof_only/harness_sync_directory.cc|AnyObject|bedrock-constant-comment|1
+tools/parser_proof/proof_only/harness_sync_file.cc|AnyObject|bedrock-constant-comment|1
+tools/parser_proof/proof_only/harness_sync_left.cc|<file scope>|bedrock-constant-comment|1
+tools/parser_proof/proof_only/harness_umount_args.cc|<file scope>|bedrock-constant-comment|1
+tools/parser_proof/proof_only/harness_unlink_step.cc|AnyTree|bedrock-constant-comment|1
+tools/parser_proof/proof_only/harness_writeback.cc|ProveAll|bedrock-constant-comment|1
+tools/parser_proof/proof_only/harness_writeback.cc|Write|bedrock-constant-comment|2
+tools/parser_proof/proof_only/harness_xattr_list.cc|<file scope>|bedrock-constant-comment|1
+tools/parser_proof/proof_only/harness_xattr_request.cc|<file scope>|bedrock-constant-comment|1
+tools/parser_proof/proof_only/harness_xattr_sized.cc|<file scope>|bedrock-constant-comment|1
+tools/parser_proof/proof_only/identity_stubs.cc|TimeOf|bedrock-constant-comment|2
+tools/parser_proof/proof_only/open_stubs.cc|<file scope>|bedrock-constant-comment|1
+tools/parser_proof/proof_only/parent_stubs.cc|<file scope>|bedrock-constant-comment|4
+tools/parser_proof/proof_only/probe_ghost.h|<file scope>|bedrock-constant-comment|1
+tools/parser_proof/proof_only/reconcile_stubs.cc|Grow|bedrock-constant-comment|1
+tools/parser_proof/proof_only/report_text_stubs.cc|DigitsOf|bedrock-constant-comment|4
+tools/parser_proof/proof_only/start_ghost.h|<file scope>|bedrock-constant-comment|3
+tools/parser_proof/proof_only/start_text_stubs.cc|DigitsOf|bedrock-constant-comment|2
+tools/parser_proof/proof_only/writeback_ghost.h|<file scope>|bedrock-constant-comment|1
+tools/parser_proof/proof_only/xattr_read_stubs.cc|<file scope>|bedrock-constant-comment|1
+tools/parser_proof/proof_only/xattr_stubs.cc|<file scope>|bedrock-constant-comment|3
+tools/parser_proof/removal_ghost.h|<file scope>|bedrock-constant-comment|1
+tools/parser_proof/setattr_ghost.h|<file scope>|bedrock-constant-comment|4
+tools/parser_proof/sync_point_ghost.h|<file scope>|bedrock-constant-comment|1
+tools/parser_proof/sync_table_ghost.h|<file scope>|bedrock-constant-comment|1
+tools/parser_proof/written_text.h|<file scope>|bedrock-constant-comment|2
+tools/parser_proof/xattr_change_ghost.h|<file scope>|bedrock-constant-comment|2
+tools/parser_proof/xattr_ghost.h|<file scope>|bedrock-constant-comment|2
+tools/parser_proof/xattr_read_ghost.h|<file scope>|bedrock-constant-comment|1
+tools/parser_proof/xattr_read_request.h|<file scope>|bedrock-constant-comment|1
+tools/parser_proof/xattr_read_request.h|AnObjectToRead|bedrock-constant-comment|1
+tools/parser_proof/xattr_request_ghost.h|<file scope>|bedrock-constant-comment|3
+tools/pinned_guides.cc|IsPart|bedrock-constant-comment|1
+tools/pinned_guides.cc|IsSection|bedrock-constant-comment|1
+tools/release/notices.cc|<file scope>|bedrock-constant-comment|1
+tools/repo_shape/build_text_checks.cc|ReadSuppressions|bedrock-constant-comment|1
+tools/repo_shape/citation_checks.cc|ReadKnownComments|bedrock-constant-comment|1
+tools/repo_shape/comment_checks.cc|IsTooLong|bedrock-constant-comment|2
+tools/repo_shape/comment_text.cc|PythonQuote|bedrock-constant-comment|1
+tools/repo_shape/followup_rows.cc|ReadRow|bedrock-constant-comment|1
+tools/repo_shape/guest_table_checks.cc|<file scope>|bedrock-constant-comment|1
+tools/repo_shape/guest_table_checks.cc|GuestSeconds|bedrock-constant-comment|2
+tools/repo_shape/licence_checks.cc|CarriedRowProblem|bedrock-constant-comment|1
+tools/repo_shape/licence_checks.cc|ReadThirdPartyFiles|bedrock-constant-comment|1
+tools/repo_shape/list_checks.cc|IsGenerated|bedrock-constant-comment|1
+tools/repo_shape/ltp_checks.cc|OverlayRefusals|bedrock-constant-comment|1
+tools/repo_shape/model_checks.cc|ReadComponent|bedrock-constant-comment|1
+tools/repo_shape/one_copy_checks.cc|LibraryRowDefect|bedrock-constant-comment|1
+tools/repo_shape/one_copy_checks.cc|ReadExceptions|bedrock-constant-comment|1
+tools/repo_shape/path_checks.cc|PlaceOfFinding|bedrock-constant-comment|1
+tools/repo_shape/path_checks.cc|PlaceOfReason|bedrock-constant-comment|1
+tools/repo_shape/settings_checks.cc|HasThreeFields|bedrock-constant-comment|1
+tools/repo_shape/style_call_checks.cc|OwnCxxFiles|bedrock-constant-comment|1
+tools/repo_shape/text_checks.cc|<file scope>|bedrock-constant-comment|1
+tools/repo_shape/text_checks.cc|ApprovedBinaries|bedrock-constant-comment|1
+tools/repo_shape/text_checks.cc|Columns|bedrock-constant-comment|2
+tools/repro_compare.cc|<file scope>|bedrock-constant-comment|1
+tools/rules_gen.cc|<file scope>|bedrock-constant-comment|1
+tools/rules_gen.cc|CheckIndexes|bedrock-constant-comment|1
+tools/sbom/sbom.cc|ReadSourceTable|bedrock-constant-comment|3
+tools/sqlite_proof/module_text.cc|StartList|bedrock-constant-comment|1
+tools/sqlite_proof/prepare_module.cc|<file scope>|bedrock-constant-comment|2
+tools/sqlite_proof/proof_only/cache_world.cc|<file scope>|bedrock-constant-comment|1
+tools/sqlite_proof/proof_only/cache_world.h|<file scope>|bedrock-constant-comment|4
+tools/sqlite_proof/proof_only/harness_begin_writes.cc|<file scope>|bedrock-constant-comment|2
+tools/sqlite_proof/proof_only/harness_ensure_directory.cc|<file scope>|bedrock-constant-comment|1
+tools/sqlite_proof/proof_only/harness_mark_written_failed.cc|<file scope>|bedrock-constant-comment|1
+tools/sqlite_proof/proof_only/harness_mutation.cc|<file scope>|bedrock-constant-comment|1
+tools/sqlite_proof/proof_only/harness_sync_object.cc|<file scope>|bedrock-constant-comment|1
+tools/sqlite_proof/proof_only/harness_update_attr.cc|<file scope>|bedrock-constant-comment|1
+tools/sqlite_proof/proof_only/harness_upsert_inode.cc|<file scope>|bedrock-constant-comment|1
+tools/sqlite_proof/proof_only/native_half.cc|<file scope>|bedrock-constant-comment|1
+tools/sqlite_proof/proof_only/os_stubs.cc|<file scope>|bedrock-constant-comment|7
+tools/sqlite_proof/proof_only/os_stubs.cc|StatOf|bedrock-constant-comment|1
+tools/sqlite_proof/snapshot_text.cc|<file scope>|bedrock-constant-comment|1
+tools/sqlite_proof/snapshot_text.cc|AddWord|bedrock-constant-comment|2
+tools/stage.cc|<file scope>|bedrock-constant-comment|1
+tools/test_needs_fit.cc|<file scope>|bedrock-constant-comment|1
+tools/text_files.cc|WriteTextFile|bedrock-constant-comment|1
+tools/tlc_test_runner.cc|<file scope>|bedrock-constant-comment|2
+tools/trace_validate.cc|<file scope>|bedrock-constant-comment|2
+tools/trace_validate.cc|PinKind|bedrock-constant-comment|2
+tools/trace_validate.cc|TraceTally::Table|bedrock-constant-comment|1
+tools/trace_validate.cc|WordSeconds|bedrock-constant-comment|1
+tools/trim_disk_cache.cc|<file scope>|bedrock-constant-comment|14
+tools/weakens_lists.cc|ExpectedEntry|bedrock-constant-comment|1
+tools/weakens_lists.cc|ParseLine|bedrock-constant-comment|1
+tools/weakens_lists.cc|TransactionEntry|bedrock-constant-comment|1

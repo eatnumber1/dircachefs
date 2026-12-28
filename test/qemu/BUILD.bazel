@@ -14796,9 +14796,7 @@ test_suite(
     memory_test_builds("memory_selection_test_large"),
 )
 
-# Every C++ source of this package, for //tools:approved_macros_test (the
-# scan of macro definitions); //tools/repo_shape checks that no package
-# with C++ lacks this group.
+# Every C++ source of this package, for //tools:kernel_pins_test.
 filegroup(
     name = "all_cxx_sources",
     srcs = glob(["**/*.cc", "**/*.h"]),

@@ -247,18 +247,6 @@ similar_functions_report(
     ],
 )
 
-# Every C++ source of this package, for //tools:approved_macros_test (the
-# scan of macro definitions); //tools/repo_shape checks that no package
-# with C++ lacks this group.
-filegroup(
-    name = "all_cxx_sources",
-    srcs = glob([
-        "**/*.cc",
-        "**/*.h",
-    ]),
-    visibility = ["//tools:__pkg__"],
-)
-
 # Every test of the package: a root of //tools:test_graph (tools/test_roots.bzl).
 test_suite(
     name = "every_test",

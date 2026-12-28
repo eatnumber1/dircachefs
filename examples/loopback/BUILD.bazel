@@ -279,13 +279,6 @@ qemu_cc_test(
     ],
 )
 
-# What //tools:approved_macros_test scans.
-filegroup(
-    name = "all_cxx_sources",
-    srcs = glob(["*.cc", "*.h"]),
-    visibility = ["//tools:__pkg__"],
-)
-
 # Every test of this package, for the scope of //tools:test_graph.
 test_suite(
     name = "every_test",

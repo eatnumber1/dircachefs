@@ -16965,15 +16965,6 @@ cc_library(
 # No code under the GPL alone is linked with dcfs's.
 linked_licences_tests(name = "linked_licences_of_proofs")
 
-filegroup(
-    name = "all_cxx_sources",
-    srcs = glob([
-        "**/*.cc",
-        "**/*.h",
-    ]),
-    visibility = ["//tools:__pkg__"],
-)
-
 # Every test of the package: a root of //tools:test_graph
 # (tools/test_roots.bzl).
 test_suite(
