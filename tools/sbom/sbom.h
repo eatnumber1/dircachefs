@@ -7,7 +7,6 @@
 #define DCFS_TOOLS_SBOM_SBOM_H_
 
 #include <optional>
-#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -51,6 +50,7 @@ struct PinFiles {
   std::string debs;            // the pinned packages of the rootfs and guests
   std::string sources;         // debian_sources.tsv
   std::string bazel_launcher;  // tools/bazel: Bazelisk's version
+  std::string toolchain;       // toolchain_files.txt
 };
 
 // A binary Debian package, and the source package OSV knows it by.
@@ -69,9 +69,8 @@ struct DebianPackage {
 absl::StatusOr<std::vector<DebianPackage>> ReadDebianPackages(
     std::string_view debs, std::string_view sources);
 
-// The file names of the packages that the toolchain is made of (the
-// llvm_distribution call among `calls`), one a line.
-std::string ToolchainDebs(std::span<const ModuleCall> calls);
+// The lines of the Debian packages in toolchain_files.txt (`files`).
+std::string ToolchainDebs(std::string_view files);
 
 // The version Bazel selected of each module (`lock` is MODULE.bazel.lock).
 absl::StatusOr<absl::btree_map<std::string, std::string>> SelectedVersions(

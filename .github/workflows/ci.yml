@@ -196,7 +196,7 @@
 # coverage 263 s, about 250 s in each shard's `cquery`, 9 shards; see
 # docs/plan/notes/ci-profile-2026-10-09.md). Bazel's repo contents cache
 # cannot hold it (only http_archive repositories become entries there), so the
-# jobs cache the output base's external/+llvm_distribution+dcfs_llvm and its
+# jobs cache the output base's external/bedrock++toolchain+llvm_release and its
 # marker, which prepare.sh locates (DCFS_BAZEL_EXTERNAL; the output base is
 # named by the workspace path, the same on every GitHub runner). Bazel reuses
 # a restored directory only when the marker's recorded inputs match, so a
@@ -234,15 +234,15 @@
 # lock alone does not name an archive that MODULE.bazel fetches by http_file) is
 # saved by `kernels` alone, which first loads every package of the tree: a cache
 # cannot be overwritten, and one saved with less made each job download the rest
-# (run 52156989292). It leaves out the LLVM
-# release archive (1,939 MB of the 3,679 MB of bazel-repo-, 2026-12-22; the
-# sha256 `llvm_distribution` pins in MODULE.bazel, which the step before the
-# save reads from there and removes, //tools:drop_llvm_archive, built before the
-# tests): every job that restores the repository
-# cache restores the extracted toolchain too, so Bazel never asks for the
-# archive, and a miss of bazel-llvm- downloads it once. Caches cannot be
-# overwritten, so the smaller cache has a key prefix of its own (`v2`), whose
-# restore-keys do not bring the old one back; the old one ages out by itself.
+# (run 52156989292). It leaves out the LLVM release archive (1,939 MB of the
+# 3,679 MB of bazel-repo-, 2026-12-22; the sha256 is in
+# tools/sbom/toolchain_files.txt, which the step before the save reads and
+# removes, //tools:drop_llvm_archive, built before the tests): every job that
+# restores the repository cache restores the extracted toolchain too, so Bazel
+# never asks for the archive, and a miss of bazel-llvm- downloads it once.
+# Caches cannot be overwritten, so the smaller cache has a key prefix of its own
+# (`v2`), whose restore-keys do not bring the old one back; the old one ages out
+# by itself.
 #
 # Pull requests: one from a branch of this repository is judged by the check
 # `//:presubmit` of presubmit.yml, on BuildBuddy, and no job here runs for it.
@@ -383,8 +383,8 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
-            ${{ env.DCFS_BAZEL_EXTERNAL }}/+llvm_distribution+dcfs_llvm
-            ${{ env.DCFS_BAZEL_EXTERNAL }}/@+llvm_distribution+dcfs_llvm.marker
+            ${{ env.DCFS_BAZEL_EXTERNAL }}/bedrock++toolchain+llvm_release
+            ${{ env.DCFS_BAZEL_EXTERNAL }}/@bedrock++toolchain+llvm_release.marker
           key: bazel-llvm-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', 'third_party/llvm/*') }}
           restore-keys: |
             bazel-llvm-
@@ -444,8 +444,8 @@ jobs:
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
-            ${{ env.DCFS_BAZEL_EXTERNAL }}/+llvm_distribution+dcfs_llvm
-            ${{ env.DCFS_BAZEL_EXTERNAL }}/@+llvm_distribution+dcfs_llvm.marker
+            ${{ env.DCFS_BAZEL_EXTERNAL }}/bedrock++toolchain+llvm_release
+            ${{ env.DCFS_BAZEL_EXTERNAL }}/@bedrock++toolchain+llvm_release.marker
           key: ${{ steps.llvmcache.outputs.cache-primary-key }}
 
   presubmit:
@@ -499,8 +499,8 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
-            ${{ env.DCFS_BAZEL_EXTERNAL }}/+llvm_distribution+dcfs_llvm
-            ${{ env.DCFS_BAZEL_EXTERNAL }}/@+llvm_distribution+dcfs_llvm.marker
+            ${{ env.DCFS_BAZEL_EXTERNAL }}/bedrock++toolchain+llvm_release
+            ${{ env.DCFS_BAZEL_EXTERNAL }}/@bedrock++toolchain+llvm_release.marker
           key: bazel-llvm-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', 'third_party/llvm/*') }}
           restore-keys: |
             bazel-llvm-
@@ -533,7 +533,7 @@ jobs:
       - name: Report the caches' sizes after the restores
         if: ${{ !cancelled() }}
         continue-on-error: true  # a cache that is not there
-        run: du -sh "$(dirname "$DCFS_BAZEL_EXTERNAL")" "$DCFS_BAZEL_EXTERNAL/+llvm_distribution+dcfs_llvm" "$HOME/.cache/bazel-disk-cache" "$HOME/.cache/bazel-repo-cache" "$HOME/.cache/bazel-repo-contents"
+        run: du -sh "$(dirname "$DCFS_BAZEL_EXTERNAL")" "$DCFS_BAZEL_EXTERNAL/bedrock++toolchain+llvm_release" "$HOME/.cache/bazel-disk-cache" "$HOME/.cache/bazel-repo-cache" "$HOME/.cache/bazel-repo-contents"
       - name: Restore the kernel cache
         id: kernels
         if: ${{ inputs.cold != true }}
@@ -571,7 +571,7 @@ jobs:
       - name: Report the caches' sizes after the test
         if: ${{ !cancelled() }}
         continue-on-error: true  # a cache that is not there
-        run: du -sh "$(dirname "$DCFS_BAZEL_EXTERNAL")" "$DCFS_BAZEL_EXTERNAL/+llvm_distribution+dcfs_llvm" "$HOME/.cache/bazel-disk-cache" "$HOME/.cache/bazel-repo-cache" "$HOME/.cache/bazel-repo-contents"
+        run: du -sh "$(dirname "$DCFS_BAZEL_EXTERNAL")" "$DCFS_BAZEL_EXTERNAL/bedrock++toolchain+llvm_release" "$HOME/.cache/bazel-disk-cache" "$HOME/.cache/bazel-repo-cache" "$HOME/.cache/bazel-repo-contents"
       - name: Upload the Bazel profile
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -591,8 +591,8 @@ jobs:
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
-            ${{ env.DCFS_BAZEL_EXTERNAL }}/+llvm_distribution+dcfs_llvm
-            ${{ env.DCFS_BAZEL_EXTERNAL }}/@+llvm_distribution+dcfs_llvm.marker
+            ${{ env.DCFS_BAZEL_EXTERNAL }}/bedrock++toolchain+llvm_release
+            ${{ env.DCFS_BAZEL_EXTERNAL }}/@bedrock++toolchain+llvm_release.marker
           key: ${{ steps.llvmcache.outputs.cache-primary-key }}
       - name: Report disk use before the trim
         if: ${{ !cancelled() }}
@@ -600,7 +600,7 @@ jobs:
       - name: Report the caches' sizes before the trim
         if: ${{ !cancelled() }}
         continue-on-error: true  # a cache that is not there
-        run: du -sh "$(dirname "$DCFS_BAZEL_EXTERNAL")" "$DCFS_BAZEL_EXTERNAL/+llvm_distribution+dcfs_llvm" "$HOME/.cache/bazel-disk-cache" "$HOME/.cache/bazel-repo-cache" "$HOME/.cache/bazel-repo-contents"
+        run: du -sh "$(dirname "$DCFS_BAZEL_EXTERNAL")" "$DCFS_BAZEL_EXTERNAL/bedrock++toolchain+llvm_release" "$HOME/.cache/bazel-disk-cache" "$HOME/.cache/bazel-repo-cache" "$HOME/.cache/bazel-repo-contents"
       # Runs in a cancelled job too: GitHub runs a step whose `if` is true
       # "even when canceled" (always()) for 5 minutes after a cancel;
       # `!cancelled()` skips it (docs.github.com, "Workflow cancellation";
@@ -674,8 +674,8 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
-            ${{ env.DCFS_BAZEL_EXTERNAL }}/+llvm_distribution+dcfs_llvm
-            ${{ env.DCFS_BAZEL_EXTERNAL }}/@+llvm_distribution+dcfs_llvm.marker
+            ${{ env.DCFS_BAZEL_EXTERNAL }}/bedrock++toolchain+llvm_release
+            ${{ env.DCFS_BAZEL_EXTERNAL }}/@bedrock++toolchain+llvm_release.marker
           key: bazel-llvm-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', 'third_party/llvm/*') }}
           restore-keys: |
             bazel-llvm-
@@ -817,8 +817,8 @@ jobs:
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
-            ${{ env.DCFS_BAZEL_EXTERNAL }}/+llvm_distribution+dcfs_llvm
-            ${{ env.DCFS_BAZEL_EXTERNAL }}/@+llvm_distribution+dcfs_llvm.marker
+            ${{ env.DCFS_BAZEL_EXTERNAL }}/bedrock++toolchain+llvm_release
+            ${{ env.DCFS_BAZEL_EXTERNAL }}/@bedrock++toolchain+llvm_release.marker
           key: ${{ steps.llvmcache.outputs.cache-primary-key }}
 
   static-analyzer:
@@ -863,8 +863,8 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
-            ${{ env.DCFS_BAZEL_EXTERNAL }}/+llvm_distribution+dcfs_llvm
-            ${{ env.DCFS_BAZEL_EXTERNAL }}/@+llvm_distribution+dcfs_llvm.marker
+            ${{ env.DCFS_BAZEL_EXTERNAL }}/bedrock++toolchain+llvm_release
+            ${{ env.DCFS_BAZEL_EXTERNAL }}/@bedrock++toolchain+llvm_release.marker
           key: bazel-llvm-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', 'third_party/llvm/*') }}
           restore-keys: |
             bazel-llvm-
@@ -918,8 +918,8 @@ jobs:
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
-            ${{ env.DCFS_BAZEL_EXTERNAL }}/+llvm_distribution+dcfs_llvm
-            ${{ env.DCFS_BAZEL_EXTERNAL }}/@+llvm_distribution+dcfs_llvm.marker
+            ${{ env.DCFS_BAZEL_EXTERNAL }}/bedrock++toolchain+llvm_release
+            ${{ env.DCFS_BAZEL_EXTERNAL }}/@bedrock++toolchain+llvm_release.marker
           key: ${{ steps.llvmcache.outputs.cache-primary-key }}
 
   clang-tidy:
@@ -966,8 +966,8 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
-            ${{ env.DCFS_BAZEL_EXTERNAL }}/+llvm_distribution+dcfs_llvm
-            ${{ env.DCFS_BAZEL_EXTERNAL }}/@+llvm_distribution+dcfs_llvm.marker
+            ${{ env.DCFS_BAZEL_EXTERNAL }}/bedrock++toolchain+llvm_release
+            ${{ env.DCFS_BAZEL_EXTERNAL }}/@bedrock++toolchain+llvm_release.marker
           key: bazel-llvm-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', 'third_party/llvm/*') }}
           restore-keys: |
             bazel-llvm-
@@ -1096,8 +1096,8 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
-            ${{ env.DCFS_BAZEL_EXTERNAL }}/+llvm_distribution+dcfs_llvm
-            ${{ env.DCFS_BAZEL_EXTERNAL }}/@+llvm_distribution+dcfs_llvm.marker
+            ${{ env.DCFS_BAZEL_EXTERNAL }}/bedrock++toolchain+llvm_release
+            ${{ env.DCFS_BAZEL_EXTERNAL }}/@bedrock++toolchain+llvm_release.marker
           key: bazel-llvm-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', 'third_party/llvm/*') }}
           restore-keys: |
             bazel-llvm-
@@ -1190,8 +1190,8 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
-            ${{ env.DCFS_BAZEL_EXTERNAL }}/+llvm_distribution+dcfs_llvm
-            ${{ env.DCFS_BAZEL_EXTERNAL }}/@+llvm_distribution+dcfs_llvm.marker
+            ${{ env.DCFS_BAZEL_EXTERNAL }}/bedrock++toolchain+llvm_release
+            ${{ env.DCFS_BAZEL_EXTERNAL }}/@bedrock++toolchain+llvm_release.marker
           key: bazel-llvm-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', 'third_party/llvm/*') }}
           restore-keys: |
             bazel-llvm-
@@ -1239,8 +1239,8 @@ jobs:
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
-            ${{ env.DCFS_BAZEL_EXTERNAL }}/+llvm_distribution+dcfs_llvm
-            ${{ env.DCFS_BAZEL_EXTERNAL }}/@+llvm_distribution+dcfs_llvm.marker
+            ${{ env.DCFS_BAZEL_EXTERNAL }}/bedrock++toolchain+llvm_release
+            ${{ env.DCFS_BAZEL_EXTERNAL }}/@bedrock++toolchain+llvm_release.marker
           key: ${{ steps.llvmcache.outputs.cache-primary-key }}
       # Runs in a cancelled job too: see the same step in `presubmit`.
       - name: Save the Bazel disk cache
@@ -1298,8 +1298,8 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
-            ${{ env.DCFS_BAZEL_EXTERNAL }}/+llvm_distribution+dcfs_llvm
-            ${{ env.DCFS_BAZEL_EXTERNAL }}/@+llvm_distribution+dcfs_llvm.marker
+            ${{ env.DCFS_BAZEL_EXTERNAL }}/bedrock++toolchain+llvm_release
+            ${{ env.DCFS_BAZEL_EXTERNAL }}/@bedrock++toolchain+llvm_release.marker
           key: bazel-llvm-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', 'third_party/llvm/*') }}
           restore-keys: |
             bazel-llvm-
@@ -1402,8 +1402,8 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
-            ${{ env.DCFS_BAZEL_EXTERNAL }}/+llvm_distribution+dcfs_llvm
-            ${{ env.DCFS_BAZEL_EXTERNAL }}/@+llvm_distribution+dcfs_llvm.marker
+            ${{ env.DCFS_BAZEL_EXTERNAL }}/bedrock++toolchain+llvm_release
+            ${{ env.DCFS_BAZEL_EXTERNAL }}/@bedrock++toolchain+llvm_release.marker
           key: bazel-llvm-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', 'third_party/llvm/*') }}
           restore-keys: |
             bazel-llvm-
@@ -1459,8 +1459,8 @@ jobs:
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
-            ${{ env.DCFS_BAZEL_EXTERNAL }}/+llvm_distribution+dcfs_llvm
-            ${{ env.DCFS_BAZEL_EXTERNAL }}/@+llvm_distribution+dcfs_llvm.marker
+            ${{ env.DCFS_BAZEL_EXTERNAL }}/bedrock++toolchain+llvm_release
+            ${{ env.DCFS_BAZEL_EXTERNAL }}/@bedrock++toolchain+llvm_release.marker
           key: ${{ steps.llvmcache.outputs.cache-primary-key }}
 
   ubsan:
@@ -1514,8 +1514,8 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
-            ${{ env.DCFS_BAZEL_EXTERNAL }}/+llvm_distribution+dcfs_llvm
-            ${{ env.DCFS_BAZEL_EXTERNAL }}/@+llvm_distribution+dcfs_llvm.marker
+            ${{ env.DCFS_BAZEL_EXTERNAL }}/bedrock++toolchain+llvm_release
+            ${{ env.DCFS_BAZEL_EXTERNAL }}/@bedrock++toolchain+llvm_release.marker
           key: bazel-llvm-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', 'third_party/llvm/*') }}
           restore-keys: |
             bazel-llvm-
@@ -1571,8 +1571,8 @@ jobs:
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
-            ${{ env.DCFS_BAZEL_EXTERNAL }}/+llvm_distribution+dcfs_llvm
-            ${{ env.DCFS_BAZEL_EXTERNAL }}/@+llvm_distribution+dcfs_llvm.marker
+            ${{ env.DCFS_BAZEL_EXTERNAL }}/bedrock++toolchain+llvm_release
+            ${{ env.DCFS_BAZEL_EXTERNAL }}/@bedrock++toolchain+llvm_release.marker
           key: ${{ steps.llvmcache.outputs.cache-primary-key }}
 
   msan:
@@ -1626,8 +1626,8 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
-            ${{ env.DCFS_BAZEL_EXTERNAL }}/+llvm_distribution+dcfs_llvm
-            ${{ env.DCFS_BAZEL_EXTERNAL }}/@+llvm_distribution+dcfs_llvm.marker
+            ${{ env.DCFS_BAZEL_EXTERNAL }}/bedrock++toolchain+llvm_release
+            ${{ env.DCFS_BAZEL_EXTERNAL }}/@bedrock++toolchain+llvm_release.marker
           key: bazel-llvm-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', 'third_party/llvm/*') }}
           restore-keys: |
             bazel-llvm-
@@ -1683,8 +1683,8 @@ jobs:
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
-            ${{ env.DCFS_BAZEL_EXTERNAL }}/+llvm_distribution+dcfs_llvm
-            ${{ env.DCFS_BAZEL_EXTERNAL }}/@+llvm_distribution+dcfs_llvm.marker
+            ${{ env.DCFS_BAZEL_EXTERNAL }}/bedrock++toolchain+llvm_release
+            ${{ env.DCFS_BAZEL_EXTERNAL }}/@bedrock++toolchain+llvm_release.marker
           key: ${{ steps.llvmcache.outputs.cache-primary-key }}
 
   osv:
@@ -1727,8 +1727,8 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
-            ${{ env.DCFS_BAZEL_EXTERNAL }}/+llvm_distribution+dcfs_llvm
-            ${{ env.DCFS_BAZEL_EXTERNAL }}/@+llvm_distribution+dcfs_llvm.marker
+            ${{ env.DCFS_BAZEL_EXTERNAL }}/bedrock++toolchain+llvm_release
+            ${{ env.DCFS_BAZEL_EXTERNAL }}/@bedrock++toolchain+llvm_release.marker
           key: bazel-llvm-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', 'third_party/llvm/*') }}
           restore-keys: |
             bazel-llvm-
@@ -1892,8 +1892,8 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
-            ${{ env.DCFS_BAZEL_EXTERNAL }}/+llvm_distribution+dcfs_llvm
-            ${{ env.DCFS_BAZEL_EXTERNAL }}/@+llvm_distribution+dcfs_llvm.marker
+            ${{ env.DCFS_BAZEL_EXTERNAL }}/bedrock++toolchain+llvm_release
+            ${{ env.DCFS_BAZEL_EXTERNAL }}/@bedrock++toolchain+llvm_release.marker
           key: bazel-llvm-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', 'third_party/llvm/*') }}
           restore-keys: |
             bazel-llvm-
@@ -2022,8 +2022,8 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
-            ${{ env.DCFS_BAZEL_EXTERNAL }}/+llvm_distribution+dcfs_llvm
-            ${{ env.DCFS_BAZEL_EXTERNAL }}/@+llvm_distribution+dcfs_llvm.marker
+            ${{ env.DCFS_BAZEL_EXTERNAL }}/bedrock++toolchain+llvm_release
+            ${{ env.DCFS_BAZEL_EXTERNAL }}/@bedrock++toolchain+llvm_release.marker
           key: bazel-llvm-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', 'third_party/llvm/*') }}
           restore-keys: |
             bazel-llvm-
@@ -2109,8 +2109,8 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
-            ${{ env.DCFS_BAZEL_EXTERNAL }}/+llvm_distribution+dcfs_llvm
-            ${{ env.DCFS_BAZEL_EXTERNAL }}/@+llvm_distribution+dcfs_llvm.marker
+            ${{ env.DCFS_BAZEL_EXTERNAL }}/bedrock++toolchain+llvm_release
+            ${{ env.DCFS_BAZEL_EXTERNAL }}/@bedrock++toolchain+llvm_release.marker
           key: bazel-llvm-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', 'third_party/llvm/*') }}
           restore-keys: |
             bazel-llvm-
@@ -2225,8 +2225,8 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
-            ${{ env.DCFS_BAZEL_EXTERNAL }}/+llvm_distribution+dcfs_llvm
-            ${{ env.DCFS_BAZEL_EXTERNAL }}/@+llvm_distribution+dcfs_llvm.marker
+            ${{ env.DCFS_BAZEL_EXTERNAL }}/bedrock++toolchain+llvm_release
+            ${{ env.DCFS_BAZEL_EXTERNAL }}/@bedrock++toolchain+llvm_release.marker
           key: bazel-llvm-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', 'third_party/llvm/*') }}
           restore-keys: |
             bazel-llvm-
@@ -2324,8 +2324,8 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
-            ${{ env.DCFS_BAZEL_EXTERNAL }}/+llvm_distribution+dcfs_llvm
-            ${{ env.DCFS_BAZEL_EXTERNAL }}/@+llvm_distribution+dcfs_llvm.marker
+            ${{ env.DCFS_BAZEL_EXTERNAL }}/bedrock++toolchain+llvm_release
+            ${{ env.DCFS_BAZEL_EXTERNAL }}/@bedrock++toolchain+llvm_release.marker
           key: bazel-llvm-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', 'third_party/llvm/*') }}
           restore-keys: |
             bazel-llvm-
@@ -2428,8 +2428,8 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
-            ${{ env.DCFS_BAZEL_EXTERNAL }}/+llvm_distribution+dcfs_llvm
-            ${{ env.DCFS_BAZEL_EXTERNAL }}/@+llvm_distribution+dcfs_llvm.marker
+            ${{ env.DCFS_BAZEL_EXTERNAL }}/bedrock++toolchain+llvm_release
+            ${{ env.DCFS_BAZEL_EXTERNAL }}/@bedrock++toolchain+llvm_release.marker
           key: bazel-llvm-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', 'third_party/llvm/*') }}
           restore-keys: |
             bazel-llvm-
@@ -2543,8 +2543,8 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
-            ${{ env.DCFS_BAZEL_EXTERNAL }}/+llvm_distribution+dcfs_llvm
-            ${{ env.DCFS_BAZEL_EXTERNAL }}/@+llvm_distribution+dcfs_llvm.marker
+            ${{ env.DCFS_BAZEL_EXTERNAL }}/bedrock++toolchain+llvm_release
+            ${{ env.DCFS_BAZEL_EXTERNAL }}/@bedrock++toolchain+llvm_release.marker
           key: bazel-llvm-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', 'third_party/llvm/*') }}
           restore-keys: |
             bazel-llvm-
@@ -2622,8 +2622,8 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
-            ${{ env.DCFS_BAZEL_EXTERNAL }}/+llvm_distribution+dcfs_llvm
-            ${{ env.DCFS_BAZEL_EXTERNAL }}/@+llvm_distribution+dcfs_llvm.marker
+            ${{ env.DCFS_BAZEL_EXTERNAL }}/bedrock++toolchain+llvm_release
+            ${{ env.DCFS_BAZEL_EXTERNAL }}/@bedrock++toolchain+llvm_release.marker
           key: bazel-llvm-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', 'third_party/llvm/*') }}
           restore-keys: |
             bazel-llvm-
@@ -2713,8 +2713,8 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
-            ${{ env.DCFS_BAZEL_EXTERNAL }}/+llvm_distribution+dcfs_llvm
-            ${{ env.DCFS_BAZEL_EXTERNAL }}/@+llvm_distribution+dcfs_llvm.marker
+            ${{ env.DCFS_BAZEL_EXTERNAL }}/bedrock++toolchain+llvm_release
+            ${{ env.DCFS_BAZEL_EXTERNAL }}/@bedrock++toolchain+llvm_release.marker
           key: bazel-llvm-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', 'third_party/llvm/*') }}
           restore-keys: |
             bazel-llvm-
@@ -2807,8 +2807,8 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
-            ${{ env.DCFS_BAZEL_EXTERNAL }}/+llvm_distribution+dcfs_llvm
-            ${{ env.DCFS_BAZEL_EXTERNAL }}/@+llvm_distribution+dcfs_llvm.marker
+            ${{ env.DCFS_BAZEL_EXTERNAL }}/bedrock++toolchain+llvm_release
+            ${{ env.DCFS_BAZEL_EXTERNAL }}/@bedrock++toolchain+llvm_release.marker
           key: bazel-llvm-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', 'third_party/llvm/*') }}
           restore-keys: |
             bazel-llvm-

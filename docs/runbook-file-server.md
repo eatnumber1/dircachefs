@@ -437,9 +437,10 @@ Not tested on this layout.
 
 ## 10. The final hardware check (21.2)
 
-Source: `docs/plan/phases/21-real-hardware-checks.md`, steps 21.1 and
-21.2. QEMU cannot show that a real disk stays spun down; this is that
-check on the server, through `mount.dcfs` and fstab, with the subvolumes
+Source: `docs/plan/phases/21-real-hardware-checks.md`, steps 21.1 and 21.2. Step
+21.2 was dropped (russ, 2026-12-27), so nothing waits for this check; it is here
+for who wants it. QEMU cannot show that a real disk stays spun down; this is
+that check on the server, through `mount.dcfs` and fstab, with the subvolumes
 and submounts as used there. Record the result in `docs/plan/log.md`.
 
 1. Mount as in steps 3 and 4, cache on the OS disk. Warm the cache:

@@ -6,7 +6,6 @@
 #include <fstream>
 #include <ios>
 #include <iterator>
-#include <regex>
 #include <span>
 #include <string>
 #include <string_view>
@@ -14,7 +13,6 @@
 #include <vector>
 
 #include "absl/algorithm/container.h"
-#include "absl/base/no_destructor.h"
 #include "absl/container/btree_set.h"
 #include "absl/functional/function_ref.h"
 #include "absl/strings/match.h"
@@ -151,13 +149,6 @@ bool IsToolchainProgram(std::string_view real, const Roots &roots) {
   return !roots.bin_real.empty() && DirName(real) == roots.bin_real;
 }
 
-bool IsGlibcLibrary(const std::string &path) {
-  static const absl::NoDestructor<std::regex> kGlibc(
-      "^(/usr)?/lib(64|/x86_64-linux-gnu)?/(ld-linux-x86-64|lib(c|m|dl|pthread"
-      "|rt|resolv|util))\\.so\\.[0-9]+$");
-  return std::regex_match(path, *kGlibc);
-}
-
 // The probe's own program linked.
 void CheckLinked(std::string_view probe, std::vector<std::string> &found) {
   std::vector<std::string_view> link = Section(probe, "link");
@@ -171,11 +162,9 @@ void CheckLinked(std::string_view probe, std::vector<std::string> &found) {
 }
 
 // `calling init: <path>` is ld.so's LD_DEBUG=libs line for each library it
-// initializes, for the processes of the link step and of the tools (the
-// probe's filter drops only the wrapper's shell). Every library is one of
-// glibc's, from the image's library directories, or one whose real path is in
-// the real lib/ of @dcfs_llvm (the RUNPATHs of its binaries): a library
-// anywhere else, or one that resolves outside it, is a finding.
+// initializes, for the processes of the link step and of the tools. The real
+// path of each, the C library's too, is in the real lib/ of @dcfs_llvm: a
+// library anywhere else, or one that resolves outside it, is a finding.
 void CheckLoaded(std::string_view probe, const Roots &roots,
                  std::vector<std::string> &found) {
   if (roots.lib_real.empty() || roots.bin_real.empty()) {
@@ -190,13 +179,11 @@ void CheckLoaded(std::string_view probe, const Roots &roots,
     std::string path(at == std::string_view::npos
                          ? line
                          : line.substr(at + kCallingInit.size()));
-    if (IsGlibcLibrary(path)) continue;
     std::string real = RealAfter(lines, i);
     if (!IsOwnLibrary(real, roots)) {
-      found.push_back(
-          absl::StrCat("the compiler or linker loads ", path, " (",
-                       real.empty() ? "unresolved" : real,
-                       "), neither glibc's nor the repository's lib/"));
+      found.push_back(absl::StrCat("the compiler or linker loads ", path, " (",
+                                   real.empty() ? "unresolved" : real,
+                                   "), which is not in the repository's lib/"));
     }
   }
   CheckLinked(probe, found);
@@ -269,22 +256,6 @@ void CheckTools(std::string_view probe, std::span<const std::string> tools,
   }
 }
 
-// The programs the probe's own shell commands run under LD_DEBUG=libs, by
-// their resolved paths (what ld.so prints after `initialize program:`).
-const std::regex &WrapperProcess() {
-  static const absl::NoDestructor<std::regex> kWrapper(
-      "^ *([0-9]+):\\s+initialize program: "
-      "/(usr/)?bin/(bash|sh|dirname|mktemp|realpath|rm)$");
-  return *kWrapper;
-}
-
-// The pid a line starts with (`  57:	...`), or "".
-std::string PidOf(const std::string &line) {
-  static const absl::NoDestructor<std::regex> kPid("^ *([0-9]+):.*");
-  std::smatch match;
-  return std::regex_match(line, match, *kPid) ? match[1].str() : "";
-}
-
 }  // namespace
 
 std::vector<std::string> CheckToolchainProbe(
@@ -326,31 +297,11 @@ std::vector<std::string> CheckToolchainDeclared(
   return found;
 }
 
-std::string FilterToolchainProcesses(std::string_view ld_debug) {
-  std::string_view text = ld_debug;
-  while (absl::ConsumeSuffix(&text, "\n")) {
-  }
-  if (text.empty()) return "";
-  std::vector<std::string> lines = absl::StrSplit(text, '\n');
-  absl::btree_set<std::string> wrappers;
-  std::smatch match;
-  for (const std::string &line : lines) {
-    if (std::regex_match(line, match, WrapperProcess())) {
-      wrappers.insert(match[1].str());
-    }
-  }
-  std::string kept;
-  for (const std::string &line : lines) {
-    if (!wrappers.contains(PidOf(line))) absl::StrAppend(&kept, line, "\n");
-  }
-  return kept;
-}
-
 std::string AddRealPaths(
-    std::string_view filtered,
+    std::string_view ld_debug,
     absl::FunctionRef<std::string(std::string_view)> resolve) {
   std::string out;
-  for (std::string_view line : absl::StrSplit(filtered, '\n')) {
+  for (std::string_view line : absl::StrSplit(ld_debug, '\n')) {
     if (line.empty()) continue;
     absl::StrAppend(&out, line, "\n");
     std::string_view program;

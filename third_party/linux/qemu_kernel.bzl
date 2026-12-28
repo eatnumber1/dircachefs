@@ -11,7 +11,7 @@ every option of those needs and of qemu/runner.config. Everything is built in:
 load("@rules_cc//cc:defs.bzl", "cc_test")
 load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
 load(":kernel_fragment.bzl", "NEED_TABLE", "kernel_fragment")
-load(":linux.bzl", "linux_kernel")
+load(":linux.bzl", "linux_kernel", "llvm_tools")
 load(":refusals.bzl", "kernel_release_refusal")
 
 # What LLVM=1 makes the kernel build run besides clang and ld.lld
@@ -25,7 +25,7 @@ _LLVM_TOOL_NAMES = [
     "llvm-strip",
 ]
 
-_LLVM_BINUTILS = ["@dcfs_llvm//:bin/" + name for name in _LLVM_TOOL_NAMES]
+_LLVM_BINUTILS = llvm_tools(_LLVM_TOOL_NAMES)
 
 # The tools besides linux.bzl's `_USED` that the build resolves, for the
 # toolenv test: those above, lld, and what an x86-64 kernel runs besides the

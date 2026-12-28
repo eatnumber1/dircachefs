@@ -416,7 +416,11 @@ Done 2026-10-20 (aeac8fa1, squashed from 72dbf108 and 66acb253; clerk batch
 55): `test_first_tool` ACCEPTED; tools tier 51/51. The hang is logged in
 `docs/plan/log.md` as a one-off runner hang, local rerun green.
 
-## 12.29 Bounded provers: a spike (russ, 2026-10-21; queued, M0)
+## 12.29 Bounded provers: a spike (russ, 2026-10-21; done in part, M0)
+
+Status, checked 2026-12-28: part 2 is answered by
+`docs/plan/notes/parser-proof-study-2026-12-23.md` (crux-llvm was adopted
+2026-12-24); part 1, Apalache, is queued.
 
 russ, 2026-10-21: "Yes, agreed". Time-boxed spike, owner dcfs-investigator,
 after 12.13b. Survey first (`rule-survey-and-name-mechanism`): say what each
@@ -830,7 +834,10 @@ backing barriers and cache fsyncs budgeted exactly in
 `syscall_budgets.txt`, so an extra one fails. Owner: dcfs-protocol, after
 25.28b.
 
-## 12.20 The kernel's caches in the model (russ, 2026-10-17; queued)
+## 12.20 The kernel's caches in the model (russ, 2026-10-17; done in part)
+
+Status, checked 2026-12-28: 12.20a done 2026-12-18 (93c74e6d8, 6ffec9f98); the
+rest is queued.
 
 russ, on the attr/entry timeouts: "this kind of subtle cache invalidation
 interaction with the kernel needs to be part of the formal model." The
@@ -998,7 +1005,10 @@ interface (models or devirtualisation). If it works, a differential check
 in CI: a diff that raises a function's complexity fails. Owner:
 dcfs-investigator.
 
-## 12.24 Backing-contract audit follow-ups (russ, 2026-10-17; queued, M1)
+## 12.24 Backing-contract audit follow-ups (russ, 2026-10-17; done in part, M1)
+
+Status, checked 2026-12-28: the name limits done 2026-10-18 (32ea4ab22,
+2552c4a93). The other items were not checked one by one.
 
 The first pass is `notes/contract-audit-2026-10-17.md` (about 45 of about
 200 claims). Items below cite its ids.
@@ -1131,7 +1141,9 @@ The first pass is `notes/contract-audit-2026-10-17.md` (about 45 of about
   identical; LongNames = {} adds only an empty-set test). Merged on that
   evidence; 12.25 addresses the load.
 
-## 12.25 TLC tests declare their resources (russ, 2026-10-18: approved; queued)
+## 12.25 TLC tests declare their resources (russ, 2026-10-18: approved; done)
+
+Status, checked 2026-12-28: done 2026-10-23 (58db2da64).
 
 Moved to the head of the post-reset M0 queue, next to 26.46 (clerk batch 60,
 2026-10-21). In russ's local `bazel test //...:all` of that day, seven TLC
@@ -1192,7 +1204,11 @@ counted each as 1 CPU. That drove the load to 55 on 8 cores.
 Owner: dcfs-implementer. The time analysis reported on 2026-10-18; the numbers
 above are its measurements.
 
-## 12.26 Faster model checking without weaker checks (russ, 2026-10-18: "Is there anything we can do to speed up model checking?"; queued, not started)
+## 12.26 Faster model checking without weaker checks (russ, 2026-10-18: "Is there anything we can do to speed up model checking?"; done in part)
+
+Status, checked 2026-12-28: item 3 done with 12.25 (58db2da64), item 5
+2026-11-06 (82d5d4f1d to be2f11abb). Item 1 is not done: the large safety
+configurations it names have no SYMMETRY. Items 2 and 4 were not checked.
 
 Each item keeps every config's premises and known_bugs variants; none trades
 a check for speed.
@@ -1221,7 +1237,10 @@ a check for speed.
 
 Russ's question is answered by items 1 to 4; item 5 waits for them.
 
-## 12.27 Unit tests of the spec: mechanical checks on the TLA+ model (russ, 2026-10-18: "Are there more properties of the model we can check mechanically? Essentially this becomes unit tests of the TLA+"; queued, not started)
+## 12.27 Unit tests of the spec: mechanical checks on the TLA+ model (russ, 2026-10-18: "Are there more properties of the model we can check mechanically? Essentially this becomes unit tests of the TLA+"; done in part)
+
+Status, checked 2026-12-28: items 1 to 3 done 2026-10-23 (72a405b1c), item 7
+2026-12-21 (ffe218b3b). The others are queued.
 
 Each item is a Bazel test under `//formal/...`, mostly SANY-based (the parser
 in `tla2tools.jar`). Items 1 to 3 come first.

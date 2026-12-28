@@ -1,0 +1,1 @@
+F4115	2026-12-27	Mechanization	any time	17.5: tests from the ideas of the OpenZFS suite that xfstests and dcfs's own tests lack (docs/plan/notes/zfs-test-suite-survey-2026-10-17.md; the step is in docs/plan/phases/17-xfstests-subset.md). First remove what is a duplicate by now. russ, 2026-12-27, on the list of skipped steps: "track this".	open

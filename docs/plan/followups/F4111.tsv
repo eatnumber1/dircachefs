@@ -1,0 +1,1 @@
+F4111	2026-12-27	Mechanization	any time	12.16: prove that the model refines an ideal filesystem. The design is in docs/plan/phases/12-formal-model-and-trace-validation.md, "12.16", and the SibylFS source is pinned (479d2be22); no ideal model and no refinement check exist (docs/testing.md, "no refinement proof"). russ, 2026-12-27, on the list of skipped steps: "track this".	open

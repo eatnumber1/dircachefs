@@ -42,8 +42,9 @@ def e2e_coverage_objects(helpers):
 _TOOLS = [
     own("//test/qemu:cov_collect"),
     own("@dcfs_llvm//:bin/llvm-cov"),
+    own("@dcfs_llvm//:llvm-cov"),
     own("@dcfs_llvm//:bin/llvm-profdata"),
-    own("@dcfs_llvm//:runtime_libs"),
+    own("@dcfs_llvm//:llvm-profdata"),
 ]
 
 def coverage_data(objects):

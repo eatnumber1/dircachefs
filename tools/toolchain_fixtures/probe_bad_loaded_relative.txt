@@ -1,34 +1,34 @@
 == include
- external/+llvm_distribution+dcfs_llvm/bin/../lib/clang/22/include
- external/+llvm_distribution+dcfs_llvm/bin/../sysroot/usr/local/include
- external/+llvm_distribution+dcfs_llvm/bin/../sysroot/usr/include/x86_64-linux-gnu
- external/+llvm_distribution+dcfs_llvm/bin/../sysroot/usr/include
+ external/bedrock++toolchain+llvm_release/bin/../lib/clang/22/include
+ external/bedrock++toolchain+llvm_release/bin/../sysroot/usr/local/include
+ external/bedrock++toolchain+llvm_release/bin/../sysroot/usr/include/x86_64-linux-gnu
+ external/bedrock++toolchain+llvm_release/bin/../sysroot/usr/include
 == files
-libc.a=/work/external/+llvm_distribution+dcfs_llvm/bin/../sysroot/usr/lib/x86_64-linux-gnu/libc.a
-libm.a=/work/external/+llvm_distribution+dcfs_llvm/bin/../sysroot/usr/lib/x86_64-linux-gnu/libm.a
-crt1.o=/work/external/+llvm_distribution+dcfs_llvm/bin/../sysroot/usr/lib/x86_64-linux-gnu/crt1.o
+libc.a=/work/external/bedrock++toolchain+llvm_release/bin/../sysroot/usr/lib/x86_64-linux-gnu/libc.a
+libm.a=/work/external/bedrock++toolchain+llvm_release/bin/../sysroot/usr/lib/x86_64-linux-gnu/libm.a
+crt1.o=/work/external/bedrock++toolchain+llvm_release/bin/../sysroot/usr/lib/x86_64-linux-gnu/crt1.o
 == config
-/work/external/+llvm_distribution+dcfs_llvm/bin/clang.cfg
+/work/external/bedrock++toolchain+llvm_release/bin/clang.cfg
 == roots
-lib_real=/cache/base/external/+llvm_distribution+dcfs_llvm/lib
-bin_real=/cache/base/external/+llvm_distribution+dcfs_llvm/bin
+lib_real=/cache/base/external/bedrock++toolchain+llvm_release/lib
+bin_real=/cache/base/external/bedrock++toolchain+llvm_release/bin
 == tools
 clang rc=0
 ld.lld rc=0
 llvm-ar rc=0
 == linker
-        57:	calling init: /work/external/+llvm_distribution+dcfs_llvm/bin/../lib/libz.so.1
-real: /cache/base/external/+llvm_distribution+dcfs_llvm/lib/libz.so.1
-        57:	calling init: /work/external/+llvm_distribution+dcfs_llvm/bin/../lib/libstdc++.so.6
-real: /cache/base/external/+llvm_distribution+dcfs_llvm/lib/libstdc++.so.6
-        57:	calling init: /lib/x86_64-linux-gnu/libm.so.6
-real: /lib/x86_64-linux-gnu/libm.so.6
-        57:	initialize program: /work/external/+llvm_distribution+dcfs_llvm/bin/clang
-real: /cache/base/external/+llvm_distribution+dcfs_llvm/bin/clang
-        58:	calling init: /work/external/+llvm_distribution+dcfs_llvm/bin/../lib/libxml2.so.2
-real: /cache/base/external/+llvm_distribution+dcfs_llvm/lib/libxml2.so.2
-        58:	initialize program: /work/external/+llvm_distribution+dcfs_llvm/bin/ld.lld
-real: /cache/base/external/+llvm_distribution+dcfs_llvm/bin/ld.lld
+        57:	calling init: /work/external/bedrock++toolchain+llvm_release/bin/../lib/libz.so.1
+real: /cache/base/external/bedrock++toolchain+llvm_release/lib/libz.so.1
+        57:	calling init: /work/external/bedrock++toolchain+llvm_release/bin/../lib/libstdc++.so.6
+real: /cache/base/external/bedrock++toolchain+llvm_release/lib/libstdc++.so.6
+        57:	calling init: /work/external/bedrock++toolchain+llvm_release/bin/../lib/libm.so.6
+real: /cache/base/external/bedrock++toolchain+llvm_release/lib/libm.so.6
+        57:	initialize program: /work/external/bedrock++toolchain+llvm_release/bin/clang
+real: /cache/base/external/bedrock++toolchain+llvm_release/bin/clang
+        58:	calling init: /work/external/bedrock++toolchain+llvm_release/bin/../lib/libxml2.so.2
+real: /cache/base/external/bedrock++toolchain+llvm_release/lib/libxml2.so.2
+        58:	initialize program: /work/external/bedrock++toolchain+llvm_release/bin/ld.lld
+real: /cache/base/external/bedrock++toolchain+llvm_release/bin/ld.lld
 == loaded
         59:	calling init: ./lib/libz.so.1
 real: /work/lib/libz.so.1
