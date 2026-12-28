@@ -17,7 +17,7 @@ A test of the request layer must use the forged-request harness.
 
 <!-- background -->
 
-**The forged-request harness** (`dir_cache_fs_test.cc`,
+**The forged-request harness** (`dir_cache_fs_test.cc`, fusewire's
 `fuse_request_channel_test.cc`): a real libfuse session with
 `fuse_session_custom_io()` fed hand-built requests through
 `fuse_session_process_buf()`: a real `FuseRequest`, no kernel mount. Use
