@@ -24,11 +24,11 @@ the wording quoted.
 
 ## Headline
 
-- **6 components are linked into the shipped dcfs binary** (`//dcfs:main`;
-  libfuse, liburing and numactl left in F440: dcfs makes its own FUSE
-  mount). By licence: Apache-2.0 (abseil-cpp, gloop: 2), Apache-2.0 WITH
-  LLVM-exception (the LLVM runtime libraries: 1), LGPL-2.1 (glibc: 1),
-  public domain (SQLite: 1), CC0-1.0 (SipHash: 1).
+- **7 components are linked into the shipped dcfs binary** (`//dcfs:main`;
+  libfuse and numactl left in F440: dcfs makes its own FUSE mount). By
+  licence: Apache-2.0 (abseil-cpp, gloop: 2), Apache-2.0 WITH LLVM-exception
+  (the LLVM runtime libraries: 1), LGPL-2.1 (glibc: 1), public domain
+  (SQLite: 1), CC0-1.0 (SipHash: 1), MIT (liburing: 1).
 - **26 more Bazel modules** are in the resolved graph (29 in all): 16
   Apache-2.0, 3 BSD-3-Clause, 1 zlib, 1 GPL-3.0-or-later (gawk, a build
   tool), and 5 **unverified** because they are resolved but never fetched
@@ -65,9 +65,9 @@ shows, for `//dcfs:main`, the one shipped binary (F1627), and for the
 `testonly` `//dcfs:main_static` that the QEMU initramfs uses:
 
 - Object files, not shared libraries: about 150 abseil `.pic.o` and
-`sqlite3+/_objs/sqlite3/sqlite3.pic.o` (the `libfuse+`, `liburing+` and
+`sqlite3+/_objs/sqlite3/sqlite3.pic.o` (the `libfuse+` and
 `numactl+` objects the link once took are gone:
-`bazel query 'deps(//dcfs:main)'` names no libfuse, liburing or numactl label).
+`bazel query 'deps(//dcfs:main)'` names no libfuse or numactl label).
 `gloop+` appears only as an include directory. SipHash is one object,
 `siphash.pic.o`. - The C++ runtime statically:
 `-l:libc++.a -l:libc++abi.a -l:libunwind.a` (the toolchain's builtin libc++) and
@@ -120,6 +120,7 @@ dynamically.
 |---|---|---|---|---|
 | abseil-cpp | 20260817.0 | Apache-2.0 | `external/abseil-cpp+/LICENSE` (Apache License 2.0); no NOTICE file | static objects |
 | gloop (abseil's) | 20260708.rc1 | Apache-2.0 | `external/gloop+/LICENSE`; no NOTICE file | headers only; in `//dcfs:linked_deps` |
+| liburing | 2.15 | MIT, elected; LGPL-2.1 is offered too | `external/liburing+/LICENSE` (the MIT text) and `README`; the sources are `SPDX-License-Identifier: MIT`; its `io_uring.h` is `(GPL-2.0 WITH Linux-syscall-note) OR MIT` | static objects, through ringwork; in `//dcfs:linked_deps` |
 | SQLite | 3.53.4 | public domain (SPDX `blessing`) | `sqlite3.h`, `sqlite3.c`: "The author disclaims copyright to this source code. In place of a legal notice, here is a blessing"; the BCR archive has no LICENSE file | one object |
 | SipHash (`siphash`) | commit 32d067603b93 | CC0-1.0, elected; MIT and Apache-2.0 WITH LLVM-exception are offered too | `LICENSE_CC0`, and `siphash.c`: "the author(s) have dedicated all copyright and related and neighboring rights to this software to the public domain worldwide"; `third_party/siphash/README.md` | one object, statically linked; in `//dcfs:linked_deps` |
 | glibc | 2.41-12+deb13u6 (`libc6-dev` of the Debian 13 sysroot, which only builds dcfs) | LGPL-2.1-or-later; one htl file LGPL-3+; some files under LGPL-2.1+ with a link exception; BSD and others per file | `sysroot/usr/share/doc/libc6-dev/copyright` (DEP-5): "Files: * / Copyright: 1991-2025 Free Software Foundation, Inc. / License: LGPL-2.1+"; "License: LGPL-2.1+-with-link-exception"; "Files: sysdeps/htl/raise.c ... License: LGPL-3+" | dynamically in `main` (the host's glibc), plus the startfiles `Scrt1.o`, `crti.o` and `crtn.o` linked statically into it (`tools/sysroot_objects.txt`); `libc.a` only in `main_static` and the other fully static binaries, which are `testonly` and not shipped (F1627) |

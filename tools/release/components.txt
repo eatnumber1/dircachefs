@@ -17,6 +17,8 @@
 dcfs | dcfs itself | - | PolyForm-Noncommercial-1.0.0 | | dcfs/LICENSE
 bedrock | bedrock | bedrock+ | | no NOTICE file | bedrock/LICENSE
 fusewire | fusewire | fusewire+ | | no NOTICE file | fusewire/LICENSE
+ringwork | ringwork | ringwork+ | | no NOTICE file | ringwork/LICENSE
+liburing | liburing | liburing+ | | its MIT alternative is elected; the other is LGPL-2.1 | liburing/LICENSE
 abseil-cpp | abseil-cpp | abseil-cpp+ | | no NOTICE file | abseil-cpp/LICENSE
 gloop | gloop (headers only) | gloop+ | | no NOTICE file | gloop/LICENSE
 siphash | SipHash | +http_archive+siphash | | nothing owed; dedicated to the public domain |
