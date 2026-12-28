@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// The test-weakening check of a slice (@bedrock//weakens), with what it
-// has to know of dcfs: tools/weakens.conf, the expectation files
-// (weakens_lists.h) and the guest tests' skip lists (weakens_skips.h).
+// The checks of a slice's tests: that it weakens none (@bedrock//weakens, with
+// tools/weakens.conf, weakens_lists.h and weakens_skips.h), and that each new
+// one says why it is no proof (@bedrock//weakens:new_tests).
 //
 //   bazel run //tools:weakens_tool -- --first=REV --last=REV
 //       [--workspace=DIR]
@@ -13,6 +13,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include "absl/flags/flag.h"
 #include "absl/flags/parse.h"
@@ -27,8 +28,10 @@
 #include "bedrock/fd.h"
 #include "bedrock/subprocess.h"
 #include "bedrock/syscalls.h"
+#include "groundrules/refusal.h"
 #include "tools/weakens_lists.h"
 #include "tools/weakens_skips.h"
+#include "weakens/new_tests.h"
 #include "weakens/process_runner.h"
 #include "weakens/weakens.h"
 
@@ -106,6 +109,11 @@ int main(int argc, char **argv) {
   absl::StatusOr<dcfs::WeakensReport> report =
       dcfs::CheckWeakens(runner, options);
   if (!report.ok()) return NoVerdict(report.status());
-  absl::PrintF("%s", dcfs::FormatWeakensReport(*report));
-  return report->Accepted() ? 0 : dcfs::kWeakensRejected;
+  absl::StatusOr<std::vector<groundrules::Refusal>> new_tests =
+      groundrules::CheckNewTests(runner, options.first, options.base,
+                                 options.last);
+  if (!new_tests.ok()) return NoVerdict(new_tests.status());
+  absl::PrintF("%s%s", dcfs::FormatWeakensReport(*report),
+               groundrules::Report(*new_tests));
+  return report->Accepted() && new_tests->empty() ? 0 : dcfs::kWeakensRejected;
 }
