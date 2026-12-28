@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The edge of dcfs for the proofs of the functions of dcfs/backing.cc that read
-// a symlink or the filesystem's size, or sync a directory
-// (harness_read_calls.cc): the opens and the calls. Each stub checks what it is
-// asked for, and answers as its call may: any errno, or what the ghost has
-// (read_calls_ghost.h).
+// a symlink, an object's attributes or the filesystem's size, or sync a
+// directory (harness_read_calls.cc): the opens and the calls. Each stub checks
+// what it is asked for, and answers as its call may: any errno, or what the
+// ghost has (read_calls_ghost.h).
 #include <fcntl.h>
 #include <linux/stat.h>
 #include <sys/statvfs.h>
@@ -46,9 +46,9 @@ bool Is(const FileDescriptor &fd, ReadFd which) {
   return *reinterpret_cast<const int *>(&fd) == static_cast<int>(which);
 }
 
-// A symlink is read through the descriptor that is given, or through one that
+// An object is read through the descriptor that is given, or through one that
 // moves no access time.
-bool IsTheSymlink(const FileDescriptor &fd) {
+bool IsTheObject(const FileDescriptor &fd) {
   return Is(fd, g_calls.by_nodeid ? ReadFd::kQuiet : ReadFd::kGiven);
 }
 
@@ -137,11 +137,26 @@ absl::Status BackingFdatasync(const FileDescriptor &fd) {
   return dcfs::Syncs(fd, /*datasync=*/true);
 }
 
+// Of the root: "." on a mount.
+absl::StatusOr<FileDescriptor> BackingOpenat(DirFd dir, std::string_view path,
+                                             int flags, mode_t) {
+  dcfs::Check(dcfs::Is(*dir.descriptor(), dcfs::ReadFd::kQuietMount),
+              "moves-the-access-time");
+  dcfs::Check(path == ".", "another-object");
+  dcfs::Check(flags == (O_PATH | O_NOFOLLOW), "another-open");
+  absl::Status opened = dcfs::Calls("open");
+  if (!opened.ok()) return opened;
+  return dcfs::Descriptor(dcfs::ReadFd::kQuiet);
+}
+
 absl::StatusOr<struct statx> BackingStatx(DirFd fd, std::string_view path,
                                           int flags, unsigned int mask) {
-  dcfs::Check(dcfs::IsTheSymlink(*fd.descriptor()), "another-descriptor");
+  dcfs::Check(dcfs::IsTheObject(*fd.descriptor()), "another-descriptor");
   dcfs::Check(path.empty() && flags == AT_EMPTY_PATH, "statx-of-a-path");
   dcfs::Check((mask & STATX_SIZE) != 0, "size-not-asked-for");
+  constexpr unsigned int kStored = STATX_BASIC_STATS | STATX_BTIME;
+  dcfs::Check(!dcfs::g_calls.every_attribute || (mask & kStored) == kStored,
+              "attributes-not-asked-for");
   absl::Status read = dcfs::Calls("statx");
   if (!read.ok()) return read;
   return dcfs::Statx();
@@ -159,7 +174,7 @@ ReadTarget(DirFd fd, std::string_view path, signed char *absl_nonnull buf, size_
     "1char_traitsIcEEEEPcm");
 absl::StatusOr<size_t> ReadTarget(DirFd fd, std::string_view path,
                                   signed char *absl_nonnull buf, size_t size) {
-  dcfs::Check(dcfs::IsTheSymlink(*fd.descriptor()), "another-descriptor");
+  dcfs::Check(dcfs::IsTheObject(*fd.descriptor()), "another-descriptor");
   dcfs::Check(path.empty(), "readlink-of-a-path");
   absl::Status read = dcfs::Calls("readlink");
   if (!read.ok()) return read;

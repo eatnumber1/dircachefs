@@ -374,8 +374,8 @@ absl::StatusOr<struct statx> StatNode(Context &, InodeId id) {
     if (g_setattr.stat_then_fails) return TheError();
     return StatxNow();
   }
-  // For the reply, of what may change unseen.
-  if (g_setattr.refresh != Refresh::kWorks) return Unread(TheError());
+  // For the reply.
+  if (g_setattr.refresh == Refresh::kUnread) return Unread(TheError());
   return ReadsAfter();
 }
 absl::StatusOr<struct statx> ReadAttrsFromFd(Context &, InodeId id,
@@ -421,7 +421,22 @@ absl::Status UpdateAttr(Context &, InodeId id, const struct statx &stx) {
   return absl::OkStatus();
 }
 
-// A refresh: of what a syscall that failed left, or for the reply.
+// The record of what was read for the reply.
+absl::Status FillAttrsFromStatx(Context &, InodeId id, FillSnapshot,
+                                const struct statx &) {
+  CheckMayRun(id);
+  Check(!g_request.in_flight && g_request.transactions == 0, "refresh-early");
+  if (!g_request.asked) {
+    if (!g_setattr.no_times) RecordTheRefresh();
+    return absl::OkStatus();
+  }
+  if (g_setattr.refresh == Refresh::kUnrecorded) return Cannot();
+  if (g_request.open || g_setattr.no_times) return absl::OkStatus();
+  RecordTheRefresh();
+  return absl::OkStatus();
+}
+
+// A refresh, of what a syscall that failed left.
 absl::Status RefreshAttrs(Context &, InodeId id,
                           struct statx *absl_nullable fetched) {
   CheckMayRun(id);

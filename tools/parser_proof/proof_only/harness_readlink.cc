@@ -2,7 +2,8 @@
 // The part of a READLINK that waits (dcfs/dir_cache_fs.cc: the coroutine
 // ReadTarget), for crux-llvm, over the stubs of the cache and of the backing
 // filesystem (readlink_stubs.cc). harness_read_request.cc has the whole
-// request, as it is served while none waits.
+// request, as it is served while none waits. With ATTRIBUTES, the same of a
+// read of attributes (the coroutine ReadAttr), over attrs_wait_stubs.cc too.
 
 #include <cstddef>
 #include <cstdint>
@@ -29,8 +30,8 @@
 
 namespace dcfs {
 
-// DirCacheFS's removed objects, which are private: an explicit instantiation
-// may name them ([temp.spec.general]).
+// Private members of DirCacheFS: an explicit instantiation may name them
+// ([temp.spec.general]).
 // NOLINTBEGIN(misc-use-internal-linkage): the friend is found by the tag, which
 // must not be local to have it declared here and defined by the instantiation.
 template <typename Tag, auto kMember>
@@ -40,6 +41,11 @@ struct Expose {
 struct RemovedTag {};
 constexpr auto MemberOf(RemovedTag);
 template struct Expose<RemovedTag, &DirCacheFS::removed_>;
+#ifdef ATTRIBUTES
+struct ReadAttrTag {};
+constexpr auto MemberOf(ReadAttrTag);
+template struct Expose<ReadAttrTag, &DirCacheFS::ReadAttr>;
+#endif
 // NOLINTEND(misc-use-internal-linkage)
 
 namespace {
@@ -67,8 +73,13 @@ union Storage {
 
 // ReadTarget, whatever fails, whether it is cancelled as it waits, and whatever
 // other requests do to the link meanwhile, also one that began before. And
-// after the wait Context::request is this request's own again, by its `unique`
-// and its count of backing calls ("state-of-another"). Not covered:
+// after each wait Context::request is this request's own again, by its `unique`
+// and its count of backing calls ("state-of-another"). What the system calls
+// answered goes to the third part of the read, also where they failed, as that
+// part takes the row of an object that is gone. With ATTRIBUTES, also:
+// what is answered is what was read, by the descriptor that dcfs holds of the
+// object if it does; and nothing is recorded where the kernel may change it
+// unseen. Not covered:
 // - its other members, which OffThread keeps with these, as one value
 // - which errno is told (harness_read_request.cc), and an EndReadSymlink that
 //   fails otherwise than a statement does
@@ -77,9 +88,12 @@ union Storage {
 //   though dcfs has a descriptor of it, and StampAtime meets no row
 // - a table of removed objects that changes during the wait: a reference into
 //   it is kept, which holds while one request is served at a time
+// - with ATTRIBUTES: an object that is opened, or whose held descriptor is
+//   closed, during the wait; times, and the other attributes than the size
 // - others during the system call itself, and not before or after it
 // - a change of the source that no request made
-// - a cancellation later than the first wait
+// - a cancellation later than the first wait, or in the wait for a link's
+//   attributes that are not known (readlink_attrs_stub.cc)
 
 // Leaves the one operation of a request waiting.
 class OneWaits final : public co::Io {
@@ -111,9 +125,9 @@ class OneWaits final : public co::Io {
   uint64_t calls_ = 0;
 };
 
-void Serve(Context &ctx, DirCacheFS &fs, bool removed) {
-  OneWaits io;
-  co::Request<absl::StatusOr<std::string>> request(io, fs.ReadTarget(kLink));
+// Serves `request`, which waits once at most.
+template <typename Answer>
+void Finish(Context &ctx, OneWaits &io, co::Request<Answer> &request) {
   request.Start();
   if (Either("cancelled")) request.Cancel();
   if (io.waits()) {
@@ -122,8 +136,44 @@ void Serve(Context &ctx, DirCacheFS &fs, bool removed) {
   }
   Check(!io.waits(), "waits-again");
   Check(ctx.request.unique == kUnique, "state-of-another");
+  Check(request.result().has_value(), "no-end");
+  Check(!g_link.half_read, "half-read");
+}
+
+#ifdef ATTRIBUTES
+void Serve(Context &ctx, DirCacheFS &fs, bool) {
+  OneWaits io;
+  co::Request<absl::StatusOr<ReplyAttr>> request(
+      io, (fs.*MemberOf(ReadAttrTag()))(kLink, {}));
+  Finish(ctx, io, request);
+  const std::optional<absl::StatusOr<ReplyAttr>> &result = request.result();
+  if (!result.has_value()) return;
+  const absl::StatusOr<ReplyAttr> &answer = *result;
+
+  CheckTheRowIsTrue();
+  if (answer.ok()) {
+    Check(g_link.told && answer->attr.st.st_size == g_link.answer, "answer");
+  } else {
+    Check(g_link.failed || !g_link.exists, "refused");
+  }
+  Check(g_link.reads <= 1, "reads");
+  // What could be recorded was.
+  Check(!answer.ok() || g_link.held || g_link.unseen || g_link.recorded ||
+            g_link.overlapped || g_link.not_recorded,
+        "not-recorded");
+#ifdef VACUITY_ACCEPT
+  if (answer.ok() && g_link.overlapped) Check(false, "vacuity-accept");
+#endif
+#ifdef VACUITY_REFUSE
+  if (!answer.ok()) Check(false, "vacuity-refuse");
+#endif
+}
+#else
+void Serve(Context &ctx, DirCacheFS &fs, bool removed) {
+  OneWaits io;
+  co::Request<absl::StatusOr<std::string>> request(io, fs.ReadTarget(kLink));
+  Finish(ctx, io, request);
   const std::optional<absl::StatusOr<std::string>> &result = request.result();
-  Check(result.has_value(), "no-end");
   if (!result.has_value()) return;
   const absl::StatusOr<std::string> &answer = *result;
 
@@ -147,6 +197,7 @@ void Serve(Context &ctx, DirCacheFS &fs, bool removed) {
   if (!answer.ok()) Check(false, "vacuity-refuse");
 #endif
 }
+#endif
 
 void Prove() {
   g_link.recorded = Either("recorded");
@@ -178,7 +229,14 @@ void Prove() {
   options.value.max_held_fds = 1;
   new (&fs.value) DirCacheFS(ctx.value, options.value, absl::UnixEpoch());
 
+#ifdef ATTRIBUTES
+  // (Of a removed object they are not asked so.)
+  constexpr bool removed = false;
+  g_link.held = Either("held");
+  g_link.unseen = Either("unseen");
+#else
   bool removed = Either("removed");
+#endif
   if (removed) {
     // dcfs keeps a descriptor of a symlink that is removed.
     g_link.exists = true;

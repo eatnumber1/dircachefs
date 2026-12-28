@@ -820,8 +820,7 @@ class DirCacheFS : private Bookkeeping {
   // reopen by handle, no disk access), else via RefreshAttrs. An
   // inode with a writable open outstanding always takes the first path,
   // since its attributes stay unknown for as long as that open lasts.
-  absl::Status RefreshAttrsOf(InodeId id,
-                              struct statx *absl_nullable fetched = nullptr);
+  absl::Status RefreshAttrsOf(InodeId id);
 
   // The entry to reply for `id` after its mutation: from `fetched` (phase
   // 3's statx, if it got one: stx_mask nonzero) whether or not the cache
@@ -1112,6 +1111,10 @@ class DirCacheFS : private Bookkeeping {
   absl::StatusOr<ReplyAttr> FreshAttr(
       InodeId id, ReplyAttr current,
       std::optional<InterruptionPoint> interruption_point = std::nullopt);
+  // The same of an unknown `current`, by reads that may be waited for.
+  co::Co<absl::StatusOr<ReplyAttr>> ReadAttr(InodeId id, ReplyAttr current);
+  co::Co<absl::StatusOr<ReplyAttr>> ReadAttrOfSource(InodeId id,
+                                                     ReplyAttr current);
 
   // The attributes of `id`, whose row is `row`, as they are, for whether a
   // caller holds a capability over its owner and group: where the row's are
