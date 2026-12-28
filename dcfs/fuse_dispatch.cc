@@ -6,7 +6,6 @@
 #include <sys/types.h>
 
 #include <cerrno>
-#include <cstdint>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -48,18 +47,18 @@ struct Incoming {
 
 // The request's log lines after its handler ran, before the reply (the
 // failure line, if any, is FuseRequest::ReplyFailureAndLogIfNotOk's).
-// `backing_calls`: how many times it reached the backing filesystem. The
-// idle line needs the clock, so it is read only for such a request.
+// The idle line needs the clock, so it is read only for one that reached the
+// backing filesystem.
 void LogRequest(DirCacheFS &fs, const ProtocolRequest &request,
-                const absl::Status &status, uint64_t backing_calls) {
-  if (backing_calls > 0) {
+                const absl::Status &status, const RequestState &state) {
+  if (state.backing_calls > 0) {
     // Without a time no idle one is told, of this access or the next, and
     // RunDueSyncPoint, which reads the clock after it, logs why.
-    fs.NoteBackingAccess(fs.context().first_backing_call,
-                         fs.context().first_backing_at.TimeOrInfinitePast());
+    fs.NoteBackingAccess(state.first_backing_call,
+                         state.first_backing_at.TimeOrInfinitePast());
     // VLOG evaluates its operands only when enabled.
-    VLOG(1) << request << " reached the backing: " << backing_calls
-            << " calls, the first " << fs.context().first_backing_call;
+    VLOG(1) << request << " reached the backing: " << state.backing_calls
+            << " calls, the first " << state.first_backing_call;
   }
   VLOG(2) << request << " -> "
           << (status.ok() ? std::string("OK") : status.ToString());
@@ -95,14 +94,14 @@ void Serve(const Incoming &in, const ProtocolRequest &unnumbered,
   Context &ctx = fs.context();
   // SessionLoop published the request's unique before it dispatched this.
   ProtocolRequest request = unnumbered;
-  request.unique = ctx.request_unique;
-  uint64_t backing_before = ctx.backing_calls;
-  ctx.first_backing_call = {};
+  request.unique = ctx.request.unique;
+  ctx.request.backing_calls = 0;
+  ctx.request.first_backing_call = {};
   ClockReading arrived = ctx.now();
   fs.spinups().Begins(arrived);
   ctx.events->CheckRequestBegin(ctx, fs.bookkeeping(), request);
   // The request interruption points ask about (fusewire/interrupts.h).
-  ctx.interrupts->Begin(in.request.header.unique, fr.caller_thread());
+  ctx.request.interrupts->Begin(in.request.header.unique, fr.caller_thread());
   {
     RequestScope scope(*ctx.events, ctx, request);
     // A name mountpoints= names, whose mount is missing if this
@@ -131,14 +130,14 @@ void Serve(const Incoming &in, const ProtocolRequest &unnumbered,
     // checks read it.
     fs.SettleReinstated();
     fs.ReconcileUnmarked();
-    LogRequest(fs, request, status, ctx.backing_calls - backing_before);
+    LogRequest(fs, request, status, ctx.request);
     fr.ReplyFailureAndLogIfNotOk(status);
     int errnum = fr.replied() ? fr.errno_sent() : kNotReplied;
     ctx.events->Replied(ctx, errnum);
-    fs.spinups().Answered(request, ctx.backing_calls != backing_before, errnum,
+    fs.spinups().Answered(request, ctx.request.backing_calls != 0, errnum,
                           arrived);
   }
-  ctx.interrupts->End();
+  ctx.request.interrupts->End();
   ctx.events->CheckRequestEnd(ctx, fs.bookkeeping(), request);
 }
 
@@ -157,7 +156,7 @@ void Forget(const Incoming &in, const ForgetRequest &r) {
   Context &ctx = fs.context();
   fs.spinups().Begins(ctx.now());
   ProtocolRequest request{
-      .op = Op::kForget, .ino = in.ino(), .unique = ctx.request_unique};
+      .op = Op::kForget, .ino = in.ino(), .unique = ctx.request.unique};
   ctx.events->CheckRequestBegin(ctx, fs.bookkeeping(), request);
   ctx.events->CheckForgetting(ctx, fs.bookkeeping(), in.request.header.nodeid,
                               r.nlookup);
@@ -173,7 +172,7 @@ void ForgetMulti(const Incoming &in, const BatchForgetRequest &r) {
   ProtocolRequest request{
       .op = Op::kBatchForget,
       .ino = r.forgets.empty() ? 0 : static_cast<Ino>(r.forgets[0].nodeid),
-      .unique = ctx.request_unique};
+      .unique = ctx.request.unique};
   ctx.events->CheckRequestBegin(ctx, fs.bookkeeping(), request);
   for (const ForgetOne &forget : r.forgets) {
     ctx.events->CheckForgetting(ctx, fs.bookkeeping(), forget.nodeid,

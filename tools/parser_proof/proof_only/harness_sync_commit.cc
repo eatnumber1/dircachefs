@@ -188,11 +188,12 @@ void Prove() {
   Storage<std::remove_reference_t<decltype(Context::mounts)>> mounts;
   Storage<absl::BitGen> numbers;
   Storage<Context> ctx;
-  new (&ctx.value) Context{.db = db.value,
-                           .mounts = mounts.value,
-                           .rng = numbers.value,
-                           // Not the first, so that no clock is read for it.
-                           .first_backing_call = "an earlier call"};
+  new (&ctx.value)
+      Context{.db = db.value,
+              .mounts = mounts.value,
+              .rng = numbers.value,
+              // Not the first, so that no clock is read for it.
+              .request = {.first_backing_call = "an earlier call"}};
   ctx.value.filesystem.sync_scheme =
       TELLS ? SyncScheme::kOneCommit : SyncScheme::kOneCommitProvedLater;
   ctx.value.dirty.proved_at = Any64("proved-at");

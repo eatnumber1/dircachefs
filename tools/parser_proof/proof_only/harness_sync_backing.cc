@@ -109,7 +109,7 @@ void Prove() {
   ctx.value.unmarked_holds = &unmarked.value;
   ctx.value.dead_held.insert(g.kept[2]);
   ctx.value.events = &events;
-  ctx.value.first_backing_call = "first";
+  ctx.value.request.first_backing_call = "first";
   ctx.value.filesystem.sync_scheme = g.scheme;
   ctx.value.filesystem.syncfs_leaves_commits = g.syncfs_leaves_commits;
   ctx.value.syncfs_fails_if_stopped = g.syncfs_says_stopped;

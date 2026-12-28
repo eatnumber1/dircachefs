@@ -171,17 +171,17 @@ absl::Status Serve(SourceClones clones, FileDescriptor mount_stats,
   DeviceMessageSource messages(device);
   DeviceReplySink replies(device);
   FuseDispatch dispatch(fs);
-  SessionLoop loop(messages, ctx.request_unique, replies, dispatch, dies, proc);
+  SessionLoop loop(messages, ctx.request.unique, replies, dispatch, dies, proc);
   loop.AddOnReadable(fs.DeadConnectionEvents(),
                      [&fs] { fs.OnDeadConnectionEvents(); });
   loop.SetEndCheck([&fs] {
     fs.CheckDeadConnections();
     return fs.CacheFailure();
   });
-  ctx.interrupts = &loop;
+  ctx.request.interrupts = &loop;
   ctx.kernel_cache = &loop;
   absl::Status served = loop.Run();
-  ctx.interrupts = &NoInterrupts();
+  ctx.request.interrupts = &NoInterrupts();
   ctx.kernel_cache = &NoKernelCache();
   if (dies.IsSet()) {
     Observe(ctx, &NoProtocolEvents());

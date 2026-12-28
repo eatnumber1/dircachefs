@@ -1925,14 +1925,14 @@ TEST_F(DirCacheFSTest, AnInterruptedListingWithTheClientsNameEndsNoSuspicion) {
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
   hidden_->Suspect(d, {});
   FakeInterrupts interrupts;
-  ctx_.interrupts = &interrupts;
+  ctx_.request.interrupts = &interrupts;
   AtBackingCall end("getdents64", [&](int count) {
     if (count == 2) interrupts.at = 1;
   });
   observers_->Add(&end);
   EXPECT_THAT(PopulateDirectory(ctx_, d), IsOk());
   observers_->Remove(&end);
-  ctx_.interrupts = &NoInterrupts();
+  ctx_.request.interrupts = &NoInterrupts();
   EXPECT_EQ(Cached(d, ".nfs01").first, LookupResult::Kind::kUnknown);
   EXPECT_TRUE(hidden_->IsSuspect(d));
 }
@@ -1954,7 +1954,7 @@ TEST_F(DirCacheFSTest, AnInterruptedOpenFindsTheLostNameAllTheSame) {
   ASSERT_THAT(MarkUnknown(ctx_, d, names), IsOk());
   InodeId file = static_cast<InodeId>(Lookup(d, names.back()).second.nodeid);
   FakeInterrupts interrupts;
-  ctx_.interrupts = &interrupts;
+  ctx_.request.interrupts = &interrupts;
   do {
     SCOPED_TRACE(++interrupts.at);
     interrupts.checkpoints = 0;
@@ -1991,15 +1991,15 @@ TEST_F(DirCacheFSTest, AnInterruptedOpenFindsTheLostNameAllTheSame) {
     for (const std::string &name : names) {
       EXPECT_NE(Cached(d, name).first, LookupResult::Kind::kNegative) << name;
     }
-    ctx_.interrupts = &NoInterrupts();
+    ctx_.request.interrupts = &NoInterrupts();
     auto [again, again_fh] = Open(file, O_RDONLY);
     EXPECT_EQ(again.error, 0);
     EXPECT_THAT(PresentName(ctx_, file), IsOkAndHolds(Ne(std::nullopt)));
     EXPECT_EQ(Release(file, again_fh).error, 0);
-    ctx_.interrupts = &interrupts;
+    ctx_.request.interrupts = &interrupts;
   }
   EXPECT_GT(interrupts.at, static_cast<int>(names.size()));
-  ctx_.interrupts = &NoInterrupts();
+  ctx_.request.interrupts = &NoInterrupts();
 }
 
 // The server's answer whether a program may open a file is needed, interrupted
@@ -2012,7 +2012,7 @@ TEST_F(DirCacheFSTest, TheServersCheckIsMadeThoughInterrupted) {
   ctx_.filesystem.checks_the_requester = true;
   FakeInterrupts interrupts;
   interrupts.at = 1;
-  ctx_.interrupts = &interrupts;
+  ctx_.request.interrupts = &interrupts;
   struct fuse_open_in in = {};
   std::string body;
   AppendBytes(body, in);
@@ -2021,7 +2021,7 @@ TEST_F(DirCacheFSTest, TheServersCheckIsMadeThoughInterrupted) {
       Send(FUSE_OPEN, static_cast<uint64_t>(f), body, kStranger, kStranger)
           .error,
       -EACCES);
-  ctx_.interrupts = &NoInterrupts();
+  ctx_.request.interrupts = &NoInterrupts();
 }
 
 }  // namespace

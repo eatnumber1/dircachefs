@@ -12,7 +12,7 @@
 namespace dcfs {
 
 absl::Status CheckInterrupted(Context &ctx, InterruptionPoint point) {
-  if (!ctx.interrupts->Interrupted()) return absl::OkStatus();
+  if (!ctx.request.interrupts->Interrupted()) return absl::OkStatus();
   // Model: Interrupt.
   ctx.events->Interrupted(ctx);
   return ErrnoToStatus(EINTR, absl::StrCat("Interrupted before ", point));
