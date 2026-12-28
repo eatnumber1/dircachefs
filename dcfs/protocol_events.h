@@ -277,8 +277,7 @@ struct ProtocolRequest {
 // when it is false the fields spell nothing (0,0), whatever the reply held
 // there -- a value the backing did not report is never traced as known.
 struct NameProbe {
-  // kUnprobed: named by a listing whose request was interrupted before this
-  // name's probe.
+  // kUnprobed: named by a listing, which probes no name.
   enum class Kind { kPresent, kAbsent, kRefused, kUnprobed };
   Kind kind = Kind::kAbsent;
   uint64_t ino = 0;
@@ -544,14 +543,12 @@ class ProtocolEvents : public bedrock::sqlite3::ConnectionObserver {
   virtual void ResolvesUndone(Context & /*ctx*/, Ino /*dir*/) {}
 
   // PopulateDirectory took its fill snapshot and the directory's epoch;
-  // its reads (getdents64, then a probe of every name) follow. Model: where
-  // PopulateRead takes place (see PopulateRead below).
+  // its read (getdents64) follows. Model: where PopulateRead takes place (see
+  // PopulateRead below).
   virtual void PopulateStarted(Context & /*ctx*/, Ino /*dir*/) {}
 
-  // PopulateDirectory's phase A read the whole listing (getdents64 and the
-  // probe of every name). Model: PopulateRead, at PopulateStarted: the
-  // model reads the listing in one step, the code over several syscalls, at
-  // which other requests may run (formal/README.md, "Trace validation").
+  // PopulateDirectory read a part of the names, or the last of them. Model:
+  // PopulateRead, at PopulateStarted.
   virtual void PopulateRead(Context & /*ctx*/, Ino /*dir*/,
                             ListingFn /*listing*/) {}
 
@@ -712,9 +709,8 @@ class ProtocolEvents : public bedrock::sqlite3::ConnectionObserver {
   // --- Interrupts (formal/dcfs.tla's Interrupt) ----------------------
 
   // An interruption point (dcfs/interruption_point.h) found the request being
-  // served interrupted: it replies EINTR, a mutation past phase 1 Ending first
-  // (MutationEnding/MutationEnded follow) without its phase 3. Model:
-  // Interrupt.
+  // served interrupted: a listing, which replies the entries that it has.
+  // Model: Interrupt.
   virtual void Interrupted(Context & /*ctx*/) {}
 
   // --- Identity: the identity model (formal/ident.tla) ----------------

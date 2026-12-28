@@ -1461,6 +1461,13 @@ absl::Status MoveDentryToTheEnd(Context &ctx, InodeId parent,
   return Execute(ctx, kSqlMoveDentryToTheEnd, parent, Blob(name)).status();
 }
 
+absl::Status ForgetPositiveDentries(Context &ctx, InodeId dir) {
+  return ctx.db.Transaction([&]() -> absl::Status {
+    RETURN_IF_ERROR(RequireInode(ctx, dir));
+    return Execute(ctx, kSqlPositiveDentriesToUnknown, dir).status();
+  });
+}
+
 absl::Status ForgetNegativeDentries(Context &ctx, InodeId dir) {
   return ctx.db.Transaction([&]() -> absl::Status {
     RETURN_IF_ERROR(RequireInode(ctx, dir));

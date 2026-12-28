@@ -195,9 +195,9 @@ struct BackingFilesystem {
   // Whether the attributes of a directory's children come with their names, if
   // the names read last are looked up before the next are read: an NFS client
   // asks for both only then (fs/nfs/dir.c:nfs_use_readdirplus, Linux v6.12 and
-  // v6.18), and else each lookup is a request. On a disk, whose
-  // directory and inodes are apart, each turn is a seek or two, so generically
-  // the names are read first, all of them.
+  // v6.18), and else each lookup is a request. A listing's request then reads
+  // the names of one getdents64 alone, whose files the reply looks up;
+  // elsewhere it looks for the end too, which costs a disk nothing.
   // Pinned: NfsFactsTest.TheCallsOfAColdListingOfManyNames
   bool attributes_come_with_names = false;
 

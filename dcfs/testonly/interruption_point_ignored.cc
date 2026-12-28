@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // A fault for trace validation (formal/README.md, "Trace validation"; step
 // 22.5): an interruption point that sees the request's interrupt (and
-// reports it, ProtocolEvents::Interrupted) but whose caller, a readdir's
-// population, carries on as if it had not. Linked, with -Wl,--wrap of
+// reports it, ProtocolEvents::Interrupted) but whose caller, a listing,
+// carries on as if it had not. Linked, with -Wl,--wrap of
 // dcfs::CheckInterrupted (its mangled name, see dcfs/BUILD.bazel), only into
 // //dcfs:dir_cache_fs_fault_interruption_point_ignored_test, whose trace
 // validation must reject the trace there.

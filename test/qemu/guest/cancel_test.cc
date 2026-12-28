@@ -104,13 +104,14 @@ class CancelTest : public ::testing::Test {
   }
 
   // The reads of the slow disk while `command` runs, with every cache cold,
-  // until `signal` ends it after a second. An error if it ends otherwise.
+  // until `signal` ends it after 0.1 s. An error if it ends otherwise.
+  // chosen: a small part of the time of a whole listing.
   static absl::StatusOr<uint64_t> ReadsUntil(
       int signal, const std::vector<std::string> &command) {
     RETURN_IF_ERROR(DropCaches(kSource));
     ASSIGN_OR_RETURN(uint64_t before, SlowReads());
     std::vector<std::string> argv = {"/bin/timeout", "-s", absl::StrCat(signal),
-                                     "1"};
+                                     "0.1"};
     argv.insert(argv.end(), command.begin(), command.end());
     ASSIGN_OR_RETURN(ProgramRun run,
                      RunProgram(argv.front(), argv, Capture::kNothing));

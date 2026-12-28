@@ -2906,6 +2906,22 @@ SqlOutcome WithoutNegativeNames(const SqlDb &db,
   return out;
 }
 
+// ForgetPositiveDentries: NotFound if no row; else the names of the directory
+// that were there are unknown.
+SqlOutcome WithoutPositiveNames(const SqlDb &db,
+                                std::span<const SqlCell> args) {
+  SqlOutcome out{.after = db};
+  if (!HasInode(out.after, Number(args[0]))) {
+    return SqlOutcome{.code = absl::StatusCode::kNotFound, .after = db};
+  }
+  for (const SqlRow &row : SqlRowsOf(out.after, "dentries")) {
+    if (row["parent"] != args[0] || !Is(row["state"], "present")) continue;
+    row["state"] = std::string("unknown");
+    row["inode"] = SqlCell{};
+  }
+  return out;
+}
+
 // The mutants listed in `mutants` are equivalent for the one reason.
 std::vector<SqlEquivalent> Listed(
     std::initializer_list<std::string_view> mutants, std::string_view reason) {
@@ -3126,6 +3142,20 @@ std::vector<SqlEntry> MakeNameEntries() {
                  return std::vector<SqlCells>{};
                },
                .spec = WithoutNegativeNames,
+               .equivalent = Joined({UnrefusingNeverFires(kWritesUnknown),
+                                     StubCounterNeverFires(kNoStubGoes)})});
+  entries.push_back(
+      SqlEntry{.name = "ForgetPositiveDentries",
+               .group = SqlGroup::kNames,
+               .tables = {"inodes", "dentries", "subvolumes", "cache_state"},
+               .statements = {kSqlRequireInode, kSqlPositiveDentriesToUnknown},
+               .arguments = "i",
+               .function = [](Context &ctx, std::span<const SqlCell> args)
+                   -> absl::StatusOr<std::vector<SqlCells>> {
+                 RETURN_IF_ERROR(ForgetPositiveDentries(ctx, Number(args[0])));
+                 return std::vector<SqlCells>{};
+               },
+               .spec = WithoutPositiveNames,
                .equivalent = Joined({UnrefusingNeverFires(kWritesUnknown),
                                      StubCounterNeverFires(kNoStubGoes)})});
   return entries;

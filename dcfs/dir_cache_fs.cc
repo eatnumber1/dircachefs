@@ -73,6 +73,7 @@
 #include "dcfs/hidden_names.h"
 #include "dcfs/inline_io.h"
 #include "dcfs/interruption_point.h"
+#include "dcfs/listing_part.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/mount_fds.h"
 #include "dcfs/mount_options.h"
@@ -3606,8 +3607,8 @@ void DirCacheFS::RecordReplaced(InodeId id, InodeId parent,
     return;
   }
   // Not read, it records nothing: the row's count may be from after the rename
-  // already (RecordCrossing's look-up lists the directory, with another link of
-  // the file), or a native program may have made another name of the file
+  // already (RecordCrossing's look-up may find another link of the file), or a
+  // native program may have made another name of the file
   // below. The attributes stay unknown, and a leftover row is harmless.
   ReadRemoved(removal, parent, S_ISDIR(row->st.st_mode), op,
               std::numeric_limits<uint32_t>::max());
@@ -5071,13 +5072,13 @@ absl::Status DirCacheFS::ResolveForListing(
     InodeId dir, const std::vector<UnknownRow> &unknown, size_t room,
     absl::FunctionRef<size_t(std::string_view)> entry_size, bool has_entry,
     Resolved &resolved) {
+  size_t count = NamesToProbe(unknown.size(), room, [&](size_t i) {
+    return entry_size(unknown[i].name);
+  });
   std::vector<std::string> names;
-  for (const UnknownRow &row : unknown) {
-    size_t size = entry_size(row.name);
-    if (size > room) break;
-    room -= size;
-    names.push_back(row.name);
-  }
+  names.reserve(count);
+  for (size_t i = 0; i < count; ++i) names.push_back(unknown[i].name);
+  resolved.probed += names.size();
   // Never interrupted before the listing has an entry: an empty reply is its
   // end. (So unknown names that are gone are resolved up to one that is there.
   // They are of changes that were not recorded, so there are few.)
@@ -5128,6 +5129,17 @@ absl::StatusOr<ListingState> DirCacheFS::StateAfterResolving(
   return GetListingState(ctx_, dir, resolved.asked);
 }
 
+absl::StatusOr<ListingState> DirCacheFS::FirstListingState(InodeId dir,
+                                                           int64_t cursor,
+                                                           Resolved &resolved) {
+  ASSIGN_OR_RETURN(ListingState state, GetListingState(ctx_, dir, cursor));
+  if (state.complete) return state;
+  ASSIGN_OR_RETURN(resolved.waiting_since, ReadingWaits(ctx_, dir));
+  if (resolved.waiting_since.has_value()) return state;
+  RETURN_IF_ERROR(ReadOn(dir, resolved));
+  return GetListingState(ctx_, dir, cursor);
+}
+
 absl::Status DirCacheFS::ReadOn(InodeId dir, Resolved &resolved) {
   ASSIGN_OR_RETURN(bool every_name, ListUntilComplete(ctx_, dir));
   resolved.waiting_since = std::nullopt;
@@ -5152,8 +5164,10 @@ absl::StatusOr<std::vector<DirCacheFS::Listed>> DirCacheFS::ListCached(
     InodeId dir, int64_t cursor, size_t budget,
     absl::FunctionRef<size_t(std::string_view)> entry_size) {
   // A readdir reply is built from the cached dentries (its offsets are
-  // their rowids), so it needs the listing recorded, not just read. An
-  // incomplete directory is populated once and checked again. Only another
+  // their rowids), so it needs the names recorded, not just read. The first
+  // request for an incomplete directory reads a part of its names, and checks
+  // again; one after it does only where the parts before have no name left to
+  // give. Only another
   // request can keep that population from being recorded (a guard event of
   // `dir`, or its epoch moving, between the population's snapshot and its
   // commit: see CanFill). Today nothing else runs; under coroutines
@@ -5164,18 +5178,16 @@ absl::StatusOr<std::vector<DirCacheFS::Listed>> DirCacheFS::ListCached(
   // TODO(coroutines): wait for what kept it from being recorded instead.
   RETURN_IF_ERROR(AskAgainForNamesOfClient(ctx_, dir));
   Resolved resolved = {.asked = cursor};
-  ASSIGN_OR_RETURN(ListingState state, GetListingState(ctx_, dir, cursor));
-  if (!state.complete) {
-    RETURN_IF_ERROR(ReadOn(dir, resolved));
-    ASSIGN_OR_RETURN(state, GetListingState(ctx_, dir, cursor));
-  }
+  ASSIGN_OR_RETURN(ListingState state,
+                   FirstListingState(dir, cursor, resolved));
 
-  // Now every name there has a row, or every one that an interrupted reading
-  // has come to, but some may be unknown (docs/design.md,
+  // Now every name there has a row, or every one that the reading has come to,
+  // but some may be unknown (docs/design.md,
   // "Readdir"). A round takes the known names before the first unknown one that
   // it has not `asked` for; if the reply has room for that too, the round
   // resolves it and those after it for the next. Each round resolves a name or
-  // is the last.
+  // is the last. So is the one after kProbesOfOneRequest probes, if the reply
+  // has a name: a short one, which the next request continues.
   // Invariants (formal/listing.tla): no name is given from behind an unknown
   // one, and the reply is empty only if every name after `cursor` is known or
   // was just found gone. No syscall comes between a round's look for unknown
@@ -5191,7 +5203,7 @@ absl::StatusOr<std::vector<DirCacheFS::Listed>> DirCacheFS::ListCached(
                      UnknownToList(dir, state, known, resolved, entry_size));
     if (resolved.stopped.ok() && !state.complete && unknown.empty() &&
         known.listed.empty() && !known.full) {
-      // None that the interrupted reading has come to is there after `cursor`.
+      // None that the reading has come to is there after `cursor`.
       // An empty reply would be the end, so it reads another part.
       RETURN_IF_ERROR(ReadOn(dir, resolved));
       ASSIGN_OR_RETURN(state, GetListingState(ctx_, dir, resolved.asked));
@@ -5199,7 +5211,10 @@ absl::StatusOr<std::vector<DirCacheFS::Listed>> DirCacheFS::ListCached(
     }
     bool whole =
         unknown.empty() || entry_size(unknown.front().name) > known.room;
-    if (resolved.stopped.ok() ? whole : !known.listed.empty()) {
+    bool any = !known.listed.empty();
+    if (resolved.stopped.ok()
+            ? whole || (any && resolved.probed >= kProbesOfOneRequest)
+            : any) {
       // Model: ReaddirStep (or the readdir's Arrive) serving.
       ctx_.events->ListChecked(ctx_, dir, true);
       return std::move(known.listed);
@@ -5814,12 +5829,12 @@ absl::Status DirCacheFS::Releasedir(FuseRequest &req, InodeId id,
   // (A mountpoint's open has no entry.)
   open_files_.CloseDirectory(request.fh);
   walks_.Released(request.fh);
-  // Few directories have either, and there may be many open ones to look at.
-  if ((ctx_.dirty.write_errors.contains(id) ||
-       ctx_.interrupted_readings.Holds(id)) &&
+  // Few directories have one, and there may be many open ones to look at. (A
+  // reading of the names stays: nfsd opens and closes the directory for each
+  // request of a listing.)
+  if (ctx_.dirty.write_errors.contains(id) &&
       !open_files_.IsDirectoryOpen(id)) {
     EndWriteErrors(ctx_, id);
-    ctx_.interrupted_readings.Drop(id);
   }
   return req.ReplyErrno(0);
 }

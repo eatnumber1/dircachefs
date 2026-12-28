@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "absl/algorithm/container.h"
@@ -37,6 +38,7 @@
 #include "dcfs/subvolume.h"
 #include "dcfs/testonly/backing_fixture.h"
 #include "dcfs/testonly/btrfs_source_fixture.h"
+#include "dcfs/testonly/list_and_probe.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -118,17 +120,18 @@ class RefusalLog {
 
 // The listing shows the boundary, as its stub.
 TEST_F(BoundaryTest, BoundaryIsListedAsItsStub) {
-  absl::StatusOr<Populated> populated = [&] {
+  ASSERT_OK_AND_ASSIGN(Populated populated,
+                       PopulateDirectory(ctx_, kRootInode));
+  EXPECT_TRUE(populated.cached);
+  absl::StatusOr<LookupResult> resolved = [&] {
     RefusalLog log(1);
-    return PopulateDirectory(ctx_, kRootInode);
+    return LookupOrPopulate(ctx_, kRootInode, "boundary");
   }();
-  ASSERT_THAT(populated, IsOk());
-  EXPECT_TRUE(populated->cached);
-  ASSERT_TRUE(populated->entries.contains("boundary"));
-  LookupResult listed = populated->entries.at("boundary");
+  ASSERT_OK_AND_ASSIGN(LookupResult listed, std::move(resolved));
   EXPECT_EQ(listed.kind, LookupResult::Kind::kRefused);
   EXPECT_EQ(listed.id, StubId(Boundary()));
   EXPECT_THAT(ListNames(ctx_, kRootInode), Contains("boundary"));
+  EXPECT_THAT(ListAndProbe(ctx_, kRootInode), IsOk());
   EXPECT_THAT(IsDirComplete(ctx_, kRootInode), IsOkAndHolds(true));
   // The stub has the boundary root's attributes, and the subvolume's
   // generation.
@@ -175,7 +178,7 @@ TEST_F(BoundaryTest, LookupOfABoundaryReturnsItsStubWithoutCachingNegative) {
 TEST_F(BoundaryTest, BoundaryRefusalPersistsAcrossRestart) {
   {
     RefusalLog log(1);
-    ASSERT_THAT(PopulateDirectory(ctx_, kRootInode), IsOk());
+    ASSERT_THAT(ListAndProbe(ctx_, kRootInode), IsOk());
   }
   // Simulate a daemon restart: a fresh Context, carrying no in-memory state
   // of its own, over the same database and mounts. The refusal must be

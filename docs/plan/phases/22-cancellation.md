@@ -642,14 +642,14 @@ counterexample is the second spin-up.
 
 **Slices**, each of them whole: model, failing tests, code, documents.
 
-1. *A lookup resolves one name* (22.7d without `listed`; item 8).
+1. Done. *A lookup resolves one name* (22.7d without `listed`; item 8).
    `LookupOrPopulate` never populates. A directory becomes complete only by a
    listing.
-2. *A listing reads one part* (22.7c). What an interrupt did to a population,
-   each request does: it leaves the reading after one part, and probes only the
-   unknown names that its reply has room for, at most 16. The interruption
-   points of a population go, since a request has no work left to interrupt
-   there. This ends the wait that row F3120 is about.
+2. Done. *A listing reads one part* (22.7c). What an interrupt did to a
+   population, each request does: it leaves the reading after one part, and
+   probes only the unknown names that its reply has room for, at most 16. A
+   population has no interruption point any more, and a listing one, before each
+   probe but its first. This ends the wait that row F3120 is about.
 3. *A plain page probes nothing* (22.7b, item 4a). The dentry state `listed`:
    the name is there, with the inode number and type that `getdents64` gave. A
    `READDIR` gives it as it is, a lookup or a `READDIRPLUS` probes it, and a

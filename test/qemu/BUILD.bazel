@@ -4939,6 +4939,7 @@ qemu_cc_test(
         "//dcfs:metadata_cache",
         "//dcfs:migrate",
         "//dcfs:mount_fds",
+        "//dcfs/testonly:list_and_probe",
         "//dcfs/testonly:seeded_bitgen",
         "@absl//absl/random",
         "@absl//absl/strings:str_format",

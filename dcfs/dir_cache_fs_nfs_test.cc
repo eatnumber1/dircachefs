@@ -78,6 +78,7 @@
 #include "dcfs/testonly/dir_cache_fs_test_fixture.h"
 #include "dcfs/testonly/fs_faults.h"
 #include "dcfs/testonly/invariant_checker.h"
+#include "dcfs/testonly/list_and_probe.h"
 #include "dcfs/testonly/observers.h"
 #include "fusewire/interrupts.h"
 #include "fusewire/kernel_cache.h"
@@ -1317,7 +1318,7 @@ TEST_F(NamesBelowTest, ANameTakenOutIsReadAgainAndMarked) {
 // With a name set, what is found for the first time is marked, as the native
 // change that brought it out may not be on the disk. A start over the same
 // mount opens none of it; one over another mount opens each once by its handle,
-// and the directory again to look the name up in it.
+// and the directory twice again, to list it and to look its names up in it.
 TEST_F(NamesBelowTest, AStartOverAnotherMountOpensWhatWasFirstFound) {
   ASSERT_NO_FATAL_FAILURE(StartAgain({"mp", "mp2"}));
   ASSERT_THAT(SyncWhole(ctx_), IsOk());
@@ -1325,7 +1326,7 @@ TEST_F(NamesBelowTest, AStartOverAnotherMountOpensWhatWasFirstFound) {
   ASSERT_NO_FATAL_FAILURE(StartAgain({"mp"}));
   InodeId a = Find(mp2_, "a");
   EXPECT_EQ(ModeOf(a), kOldMode);
-  ASSERT_THAT(PopulateDirectory(ctx_, mp2_), IsOk());
+  ASSERT_THAT(ListAndProbe(ctx_, mp2_), IsOk());
   EXPECT_THAT(Dirty(), UnorderedElementsAre(mp2_, a));
   auto opens = [&] {
     return absl::c_count(
@@ -1335,7 +1336,7 @@ TEST_F(NamesBelowTest, AStartOverAnotherMountOpensWhatWasFirstFound) {
   EXPECT_EQ(opens(), 0);
   EXPECT_THAT(Dirty(), UnorderedElementsAre(mp2_, a));
   ++mount_id_;
-  EXPECT_EQ(opens(), 3);
+  EXPECT_EQ(opens(), 4);
 }
 
 // The names are recorded, not their rows: one whose directory went with it is
@@ -2338,7 +2339,7 @@ class RenameAcrossTest : public DirCacheFSTest {
       // (The handle of what is in "mp", from before it was a name.)
       ASSERT_OK_AND_ASSIGN(side->top, Id("a", name));
       side->deep = Find(side->top, "b");
-      ASSERT_THAT(PopulateDirectory(ctx_, side->top), IsOk());
+      ASSERT_THAT(ListAndProbe(ctx_, side->top), IsOk());
       ASSERT_THAT(List(side->deep, true), IsOk());
     }
     ASSERT_THAT(SyncWhole(ctx_), IsOk());  // The marks of the first records.

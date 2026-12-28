@@ -517,7 +517,8 @@ absl::Status MoveDentryToTheEnd(Context &ctx, InodeId parent,
 // ReconcileAttrs): a new name may have appeared that a negative entry
 // would otherwise keep hiding, a refused boundary may no longer be one (or a
 // new one may have appeared), but the names already cached positive still point
-// at their objects (a repopulation corrects any that do not), and keeping them
+// at their objects (ForgetPositiveDentries, as a repopulation begins, has any
+// that do not probed), and keeping them
 // keeps a subdirectory's ".." resolvable meanwhile. Dropping a refused dentry
 // here never causes a false "absent" reading (see the identity-model note
 // above): `dir` is marked incomplete in the same transaction, so the next
@@ -525,6 +526,10 @@ absl::Status MoveDentryToTheEnd(Context &ctx, InodeId parent,
 // answering from the gap.
 // NotFound if no row for `dir`.
 absl::Status ForgetNegativeDentries(Context &ctx, InodeId dir);
+
+// Forgets where every name of `dir` that is there leads: each becomes unknown
+// and keeps its row. NotFound if no row for `dir`.
+absl::Status ForgetPositiveDentries(Context &ctx, InodeId dir);
 
 // Marks `id`'s cached attributes as not current. NotFound if no row.
 absl::Status MarkAttrsUnknown(Context &ctx, InodeId id);

@@ -94,7 +94,7 @@ PlainRenameOnly == {"none"}
 \* carries none and reads no `carried`: Uncarried.)
 Uncarried(s) == [s EXCEPT !.carried = {}]
 CrashImageD(s) ==
-    IF s.dirty /\ "D" \notin s.carried THEN [RecoverD(s) EXCEPT !.dirty = TRUE, !.epoch = s.epoch]
+    IF s.dirty /\ "D" \notin s.carried THEN [RecoverD(s) EXCEPT !.dirty = TRUE]
     ELSE s
 \* E's (P6-S7) likewise, when its row is dirty.
 CrashImageE(s) ==
@@ -146,8 +146,10 @@ DownImage(s) ==
 
 (***************************************************************************)
 (* D's epoch (directories.epoch) is read only by PopulateDirectory's phase *)
-(* B, which compares it with the slot's own snapshot of it (`esnap`), and  *)
-(* it only grows (MarkIncomplete, RecoverD). A snapshot below the epoch    *)
+(* B, which compares it with the slot's own snapshot of it (`esnap`) and   *)
+(* asks whether it is 0: D's completeness was never cleared (KeptRows,     *)
+(* MayForgetNames). So the view keeps that. It only grows                  *)
+(* (MarkIncomplete, RecoverD). A snapshot below the epoch                  *)
 (* stays below it, and every slot's snapshot is dropped at a crash and a  *)
 (* stop (ResetMemory) before a start can bump it, so what the future of a  *)
 (* state depends on is not the number. No invariant or property reads it   *)
@@ -162,7 +164,8 @@ DownImage(s) ==
 (*                                                                         *)
 (* A snapshot is read only at PD_commit, and there it is the epoch: PDRead *)
 (* takes it on the way in, only a recovery moves the epoch, and every slot *)
-(* is empty by then. So the view forgets both, and EpochSnapshotCurrent    *)
+(* is empty by then. So the view forgets the snapshot, and                 *)
+(* EpochSnapshotCurrent                                                    *)
 (* says why it may: after every step a slot at PD_commit has the epoch as  *)
 (* its snapshot, whether the step brought it there or found it there.      *)
 (* Every configuration with the view checks it                             *)
@@ -171,7 +174,7 @@ DownImage(s) ==
 (* from the same with a current one, and TLC checks an invariant only in a *)
 (* state new to the view.                                                  *)
 (***************************************************************************)
-EpochView(s) == [s EXCEPT !.epoch = 0]
+EpochView(s) == [s EXCEPT !.epoch = IF @ = 0 THEN 0 ELSE 1]
 ESnapView(r) == [r EXCEPT !.esnap = 0]
 EpochSnapshotCurrent ==
     [][\A p \in Procs :

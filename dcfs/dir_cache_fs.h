@@ -1020,12 +1020,18 @@ class DirCacheFS : private Bookkeeping {
     int64_t asked = 0;
     // Why it resolves no more.
     absl::Status stopped = absl::OkStatus();
-    // The directory's epoch, if an interrupt ended the reading of its names:
-    // while it stands, each name that was read has its row.
+    // The directory's epoch, if the reading of its names waits: while it
+    // stands, each name that was read has its row.
     std::optional<int64_t> waiting_since = std::nullopt;
+    // How many names it has probed.
+    size_t probed = 0;
   };
   // ListUntilComplete, for the listing that has `resolved`.
   absl::Status ReadOn(InodeId dir, Resolved &resolved);
+  // The state of the listing of `dir` as a request from `cursor` finds it, or
+  // after the first part, which it reads if nobody has.
+  absl::StatusOr<ListingState> FirstListingState(InodeId dir, int64_t cursor,
+                                                 Resolved &resolved);
   // The unknown names that the listing has room to resolve next, after `known`.
   absl::StatusOr<std::vector<UnknownRow>> UnknownToList(
       InodeId dir, const ListingState &state, const KnownRows &known,

@@ -49,7 +49,7 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "ident_target_test": "default",  # 255,351
     "ident_test": "small",  # 14,361
     "ident_relink_test": "small",  # 9,922
-    "interrupt_reach_PD_commit_test": "small",  # 215
+    "interrupt_reach_RN_probe_test": "small",  # 215
     "kept_listing_reach_dropped_test": "small",
     "kept_listing_reach_kept_test": "small",
     "known_bug_atime_fill_while_held_test": "small",  # not yet measured
@@ -65,7 +65,7 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "known_bug_late_close_always_clean_test": "small",  # not yet measured
     "known_bug_reboot_kept_past_start_test": "small",  # not yet measured
     "known_bug_start_trusts_new_instance_test": "small",  # not yet measured
-    "known_bug_view_fold_epoch_test": "default",  # 3,211,700 (2026-12-28)
+    "known_bug_view_fold_epoch_test": "default",  # 4,906,947 (2026-12-28)
     "known_bug_view_fold_snapshot_test": "small",  # 36,784 (2026-12-23)
     "known_bug_view_fold_clock_test": "default",  # 172,728 (2026-12-23)
     "known_bug_view_fold_idle_test": "small",  # 89 (2026-12-23)
@@ -492,21 +492,21 @@ TLC_PINNED_DISTINCT_STATES = {
     "borndirty_seq_test": 946388,
     "cap_dead_test": 155920,
     "cap_test": 991288,
-    "crash_ext4_test": 1768005,
-    "crash_metaprefix_test": 1472227,
-    "interrupt_muts2_test": 4783169,
-    "interrupt_nolock_test": 15148307,
-    "large_test": 28106447,
-    "nolock_test": 24598428,
-    "phase3_fail_test": 278267,
+    "crash_ext4_test": 3768379,
+    "crash_metaprefix_test": 2816675,
+    "interrupt_muts2_test": 3666009,
+    "interrupt_nolock_test": 11602759,
+    "large_test": 58264778,
+    "nolock_test": 56914173,
+    "phase3_fail_test": 478079,
     "rename2_erename_test": 651835,
-    "rename2_nolock_test": 17504412,
+    "rename2_nolock_test": 27621896,
     "rename2_small_nolock_test": 229789,
     "rename2_twice_nolock_test": 441820,
-    "rename2_twice_test": 167664,
-    "rename_nolock_test": 987078,
-    "rename_test": 506712,
-    "rename_whiteout_test": 732408,
+    "rename2_twice_test": 287009,
+    "rename_nolock_test": 1390168,
+    "rename_test": 806009,
+    "rename_whiteout_test": 1298598,
     "stop_atime_test": 45314,
     "sync_btrfs_c_mapping_test": 1084718,
     "sync_ext4_a_fsync_born_test": 504320,
