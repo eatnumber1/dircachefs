@@ -89,10 +89,11 @@ RawRow RowRead(Context &, InodeId id) {
   Check(id == g_open.id, "row-inode");
   RawRow raw = {.status = Inlined(0), .value = {}};
   absl::Status status = absl::OkStatus();
-  if (!g_open.exists) {
-    status = NoRow();
-  } else if (OpenFails("get-attr")) {
+  // (One that fails does not say whether there is a row.)
+  if (OpenFails("get-attr")) {
     status = DatabaseError();
+  } else if (!g_open.exists) {
+    status = NoRow();
   }
   if (!status.ok()) raw.status = Inlined(status);
   return raw;

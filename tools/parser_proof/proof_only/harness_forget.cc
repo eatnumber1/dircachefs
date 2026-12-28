@@ -27,7 +27,9 @@
 // - the row is deleted only if that statx says that the file has no link;
 // - a removed object that a link gave a name, one of dcfs's or one behind it
 //   that a resolve found, gets its row back, or has the hold of the one it has
-//   ended, unless something failed.
+//   ended, unless something failed: then a hold that is left is a written
+//   file's again. (Such a file may also be left with no row, if nobody could
+//   read that it has none.)
 //
 // Assumed, by reading dcfs: a written file with a row has its hold's row; a
 // removed object that has a row was named by a link (LinkRemoved) or is noted
@@ -200,11 +202,14 @@ void CheckForgotten(DirCacheFS &fs, const Before &before, const Kept &kept) {
     CheckWrittenForgotten(fs, before, kept);
     return;
   }
-  Check(!Written(fs).Contains(kId) && !g_forget.deleted, "not-a-written-file");
+  bool written = Written(fs).Contains(kId);
+  Check(!written || (kept.named && g_open.failed), "not-a-written-file");
+  Check(!g_forget.deleted, "named-objects-row-deleted");
   if (kept.named) {
     Check(g_open.exists || g_open.failed, "named-without-a-row");
     if (before.exists) {
       Check(!g_open.held || g_open.failed, "named-objects-hold-left");
+      Check(g_open.held == written, "named-objects-hold-without-an-owner");
       Check(g_open.held || (g_open.recorded.store && g_forget.guard_advanced),
             "named-objects-store-not-marked");
     }
