@@ -58,6 +58,9 @@ absl::Status MakeCacheDurable(Context &ctx) {
   return absl::OkStatus();
 }
 
+PeriodicSync::PeriodicSync(Context &ctx, absl::Time started)
+    : ctx_(ctx), started_(started), last_sync_(started) {}
+
 bool PeriodicSync::SyncDue(const DirtyBounds &old) const {
   auto due = [](uint64_t oldest, uint64_t bound) {
     return oldest != 0 && oldest <= bound;

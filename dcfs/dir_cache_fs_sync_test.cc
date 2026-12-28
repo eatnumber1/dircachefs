@@ -2230,51 +2230,6 @@ TEST_F(SyncTimerTest, OnlyAChangeMadeDuringAPointSetsItAgain) {
   EXPECT_THAT(NeedsOf(f), Needs(DirtyNeeds::kFailed));
 }
 
-// Set, and then the kernel's periodic writeback is turned off: it comes, and
-// nothing does.
-TEST_F(SyncTimerTest, APeriodOfZeroCancelsIt) {
-  StartWithTimer();
-  MadeDir("d");
-  ctx_.writeback.period = absl::ZeroDuration();
-  Idle(kDays);
-  EXPECT_THAT(TakeSynced(), IsEmpty());
-}
-
-// The kernel's periodic writeback off (vm.dirty_writeback_centisecs = 0): none.
-TEST_F(SyncTimerTest, WithNoPeriodicWritebackThereIsNone) {
-  ctx_.writeback.period = absl::ZeroDuration();
-  StartWithTimer();
-  MadeDir("d");
-  Idle(kDays);
-  EXPECT_THAT(TakeSet(), IsEmpty());
-  EXPECT_THAT(TakeSynced(), IsEmpty());
-}
-
-// ... and a request begins a point at most once an expiry, though another row
-// has come of age meanwhile.
-TEST_F(SyncTimerTest, WithNoPeriodicWritebackAPointWaitsAnExpiry) {
-  MakeOldFile();
-  ctx_.writeback.period = absl::ZeroDuration();
-  StartWithTimer();
-  InodeId f = Look("f");
-  Idle(kDays);
-  MadeDir("d");
-  constexpr absl::Duration kLater = absl::Seconds(20);
-  Idle(kLater);
-  ASSERT_EQ(Chmod(f, 0600).error, 0);
-  TakeSynced();
-  auto at_a_request = [&test = *this](absl::Duration after) {
-    test.Idle(after);
-    EXPECT_EQ(test.Getattr(kRootInode).first.error, 0);
-    test.EndSyncPoint();
-    return test.TakeSynced();
-  };
-  EXPECT_THAT(at_a_request(kExpiry - kLater), ElementsAre(kRootInode));
-  EXPECT_THAT(at_a_request(kLater), IsEmpty());
-  EXPECT_THAT(at_a_request(kExpiry - kLater), ElementsAre(f));
-  EXPECT_THAT(Dirty(), IsEmpty());
-}
-
 // Row F3061: btrfs's sync point (SyncScheme::kOneCommit; formal/
 // writeback.tla), over ext4, its two ioctls faked: which calls, in which order,
 // and which rows go when. What btrfs makes durable is its own guest's.

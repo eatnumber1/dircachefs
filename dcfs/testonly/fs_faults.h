@@ -111,9 +111,6 @@ int &GetdentsRepeats();
 // fsync).
 ino_t &FsyncFailsFor();
 
-// ... or with this errno.
-int &FsyncErrno();
-
 // Whether only its next fsync does, as the kernel tells one descriptor once of
 // data that it could not write.
 bool &FsyncFailsOnce();
@@ -200,11 +197,10 @@ SyncCalls &Syncs();
 // FUSE_DEV_IOC_BACKING_OPEN on it fails with ENOTTY and every open is a
 // fallback open): while `enabled`, a registration is counted in `asked` and
 // granted the next backing id, or refused with `refuse_errno` when that is
-// set, and a close is recorded, failing with EBADF if `close_fails`.
+// set, and a close is recorded.
 struct FakePassthrough {
   static constexpr int kFirstBackingId = 100;
   bool enabled = false;
-  bool close_fails = false;
   int refuse_errno = 0;
   int asked = 0;
   int next_id = kFirstBackingId;

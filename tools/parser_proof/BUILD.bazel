@@ -8741,6 +8741,7 @@ cc_library(
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
         ":io_ghost",
+        ":raw_answer",
         ":setattr_ghost",
         ":xattr_ghost",
         ":xattr_request_ghost",
@@ -8795,6 +8796,7 @@ SETATTR_REPLACED = XATTR_REQUEST_REPLACED + SETATTR_OWN_NOT_INLINED + [
 SETATTR_DEPS = [
     "@bedrock//bedrock:status",
     ":cleared",
+    ":log_ghost",
     ":setattr_ghost",
     ":xattr_context",
     ":xattr_ghost",
@@ -8818,6 +8820,7 @@ SETATTR_DEPS = [
         defines = ["WHAT=" + what] + defines,
         last = [
             ":exact_memory_stubs",
+            ":log_ghost_stubs",
             ":setattr_stubs",
         ],
         not_inlined = SETATTR_NOT_INLINED,
@@ -8987,6 +8990,19 @@ SETATTR_DEPS = [
             "kMode",
             ["THE_REPLY"],
             [
+                (
+                    "unread_not_told",
+                    "unread-not-said",
+                    "  LogUncachedReply(\"reply\", entry.status());\n",
+                    "",
+                ),
+                (
+                    "another_failure_told",
+                    "line-of-another-failure",
+                    "  LogUncachedReply(\"reply\", entry.status());\n",
+                    "  LogUncachedReply(\"reply\", " +
+                    "absl::InternalError(\"\"));\n",
+                ),
                 (
                     "no_answer_not_dropped",
                     "not-dropped",
@@ -18103,6 +18119,1024 @@ call_proof(
         "@absl//absl/random",
         "@bedrock//bedrock:sqlite",
     ],
+)
+
+# The registration of a backing file for passthrough (BackingId).
+cc_library(
+    name = "backing_id_ghost",
+    hdrs = ["backing_id_ghost.h"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = ["@llvm-raw//:c++_proof"],
+)
+
+cc_library(
+    name = "backing_id_stubs",
+    srcs = ["proof_only/backing_id_stubs.cc"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":backing_id_ghost",
+        ":io_ghost",
+        ":raw_answer",
+        "@absl//absl/base:nullability",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@bedrock//bedrock:syscalls",
+        "@llvm-raw//:c++_proof",
+    ],
+)
+
+call_proof(
+    name = "backing_id",
+    src = "backing.cc",
+    last = [":log_ghost_stubs"],
+    plants = [
+        (
+            "never_closed",
+            "closed-once",
+            "  if (moved_from_) return;\n  // The number the kernel gave",
+            "  if (!moved_from_) return;\n  // The number the kernel gave",
+        ),
+        (
+            "closed_as_it_moves",
+            "closed-too-early",
+            "      moved_from_(std::exchange(other.moved_from_, true)) {}\n",
+            "      moved_from_(other.moved_from_) {}\n",
+        ),
+        (
+            "another_id_closed",
+            "another-id-closed",
+            "  auto id = static_cast<uint32_t>(value_);\n",
+            "  auto id = static_cast<uint32_t>(value_ ^ 1);\n",
+        ),
+        (
+            "a_failed_close_not_told",
+            "failure-not-said",
+            "  LOG_IF(ERROR, !closed.ok())\n" +
+            "      << \"closing passthrough backing id \"",
+            "  LOG_IF(INFO, !closed.ok())\n" +
+            "      << \"closing passthrough backing id \"",
+        ),
+        (
+            "another_id_told",
+            "line-of-another",
+            "\"closing passthrough backing id \" << value_ <<",
+            "\"closing passthrough backing id \" << (value_ ^ 1) <<",
+        ),
+        (
+            "another_line_told",
+            "another-line",
+            "  if (moved_from_) return;\n  // The number the kernel gave",
+            "  if (moved_from_) return;\n" +
+            "  LOG(WARNING) << \"an id is closed\";\n" +
+            "  // The number the kernel gave",
+        ),
+        (
+            "another_id_kept",
+            "another-id",
+            "  return BackingId(device, id);\n",
+            "  return BackingId(device, id ^ 1);\n",
+        ),
+        (
+            "registered_twice",
+            "asked-once",
+            "  return BackingId(device, id);\n",
+            "  BackingIoctl<FUSE_DEV_IOC_BACKING_OPEN>(device, backing)\n" +
+            "      .IgnoreError();\n" +
+            "  return BackingId(device, id);\n",
+        ),
+        (
+            "another_errno_told",
+            "another-errno",
+            "  ASSIGN_OR_RETURN(int id,\n" +
+            "                   BackingIoctl<FUSE_DEV_IOC_BACKING_OPEN>(" +
+            "device, backing));\n",
+            "  absl::StatusOr<int> asked =\n" +
+            "      BackingIoctl<FUSE_DEV_IOC_BACKING_OPEN>(device, backing);\n" +
+            "  if (!asked.ok()) return absl::InternalError(\"\");\n" +
+            "  int id = *asked;\n",
+        ),
+        (
+            "another_file_registered",
+            "another-file",
+            "BackingIoctl<FUSE_DEV_IOC_BACKING_OPEN>(device, backing)",
+            "BackingIoctl<FUSE_DEV_IOC_BACKING_OPEN>(backing, device)",
+        ),
+    ],
+    replaced = LOG_STUBS + [
+        "_ZN4absl12lts_2026081712log_internal10LogMessagelsIiEERS2_RKT_",
+        "_ZN7bedrock8syscalls12call_with_fdERKNS_14FileDescriptorEN4absl12lts_2" +
+        "026081711FunctionRefIFiiEEENSt3__117basic_string_viewIcNS9_11char_trai" +
+        "tsIcEEEE",
+    ],
+    source = "proof_only/harness_backing_id.cc",
+    stubs = [
+        "@bedrock//bedrock/proof:log_stubs",
+        ":backing_id_stubs",
+    ],
+    deps = [
+        ":backing_id_ghost",
+        ":log_ghost",
+        "@bedrock//bedrock:status",
+    ],
+)
+
+# When a sync point runs (dcfs/periodic_sync.cc).
+cc_library(
+    name = "periodic_sync_ghost",
+    hdrs = ["periodic_sync_ghost.h"],
+    deps = [
+        "//dcfs:metadata_cache",
+        "//dcfs:sync_point",
+        "@absl//absl/base:nullability",
+        "@absl//absl/time",
+    ],
+)
+
+cc_library(
+    name = "periodic_sync_stubs",
+    srcs = ["proof_only/periodic_sync_stubs.cc"],
+    deps = [
+        ":io_ghost",
+        ":periodic_sync_ghost",
+        ":raw_answer",
+        "//dcfs:backing",
+        "//dcfs:context",
+        "//dcfs:metadata_cache",
+        "//dcfs:sync_point",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/time",
+        "@bedrock//bedrock:sqlite",
+    ],
+)
+
+PERIODIC_SYNC_DEPS = [
+    ":cleared",
+    ":log_ghost",
+    ":periodic_sync_ghost",
+    ":raw_answer",
+    "//dcfs:context",
+    "//dcfs:metadata_cache",
+    "//dcfs:periodic_sync",
+    "//dcfs:protocol_events",
+    "@bedrock//bedrock:sqlite",
+    "//dcfs:sync_point",
+    "@absl//absl/base:nullability",
+    "@absl//absl/random",
+    "@absl//absl/time",
+    "@bedrock//bedrock:clock_reading",
+    "@bedrock//bedrock:status",
+]
+
+PERIODIC_SYNC_STUB_LIBRARIES = [
+    "@bedrock//bedrock/proof:log_stubs",
+    ":status_text_stub",
+]
+
+# (One of its symbols is io_stubs.cc's too.)
+PERIODIC_SYNC_LAST = [
+    ":log_ghost_stubs",
+    ":periodic_sync_stubs",
+]
+
+# The symbols that those define.
+PERIODIC_SYNC_STUBS = LOG_STUBS + [
+    "_ZN4absl12lts_2026081712log_internal17LogEveryNSecState9ShouldLogEd",
+    "_ZN4absl12lts_2026081714FormatDurationENS0_8DurationE",
+    "_ZN4dcfs10SetDrivingERNS_7ContextERKNS_11OldestDirtyE",
+    "_ZN4dcfs11SyncBackingERNS_7ContextENS_12SyncPointLogE",
+    "_ZN4dcfs12SyncTimerDueERNS_7ContextEN4absl12lts_202608174TimeE",
+    "_ZN4dcfs13NoteDirtyAgesERNS_7ContextE",
+    "_ZN4dcfs14CountDirtyRowsERNS_7ContextE",
+    "_ZN4dcfs14RecountClearedERNS_7ContextE",
+    "_ZN4dcfs14RecountUntriedERNS_7ContextERKNS_11DirtyBoundsE",
+    "_ZN4dcfs15NoteMutationRowERNS_7ContextE",
+    "_ZN7bedrock7sqlite310Connection11MakeDurableEv",
+    "_ZN4dcfs9OldEnoughERKNS_7ContextEN4absl12lts_202608174TimeE",
+    "_ZN4dcfs9SyncPoint4StepERNS_7ContextE",
+    "_ZNK7bedrock7sqlite310Connection14StorageFailureEv",
+    "_ZNK7bedrock7sqlite310Connection21CommittedSinceDurableEv",
+    "_ZNK4dcfs9SyncPoint4LeftERNS_7ContextE",
+]
+
+call_proof(
+    name = "point_begins",
+    src = "periodic_sync.cc",
+    defines = [
+        "ASKED=false",
+        "HAS_TIMER=true",
+        "STARTS=kIdle",
+    ],
+    last = PERIODIC_SYNC_LAST,
+    plants = [
+        (
+            "a_point_at_each_request",
+            "begins",
+            "    bool within = period > absl::ZeroDuration() && now - " +
+            "last_sync_ < period;\n",
+            "    bool within = period < absl::ZeroDuration();\n",
+        ),
+        (
+            "a_point_once_the_period_is_long_past",
+            "begins",
+            " && now - last_sync_ < period;\n",
+            " && now - last_sync_ <= period;\n",
+        ),
+        (
+            "a_timer_wakes_a_disk_for_nothing",
+            "begins",
+            "      within = !SyncDue(OldEnough(ctx_, now));\n",
+            "      within = false;\n",
+        ),
+        (
+            "a_timer_though_the_kernel_writes_nothing",
+            "begins",
+            "      if (period == absl::ZeroDuration()) return false;\n",
+            "",
+        ),
+        (
+            "a_point_at_each_request_without_a_period",
+            "begins",
+            "      (!SyncDue(old) || now - last_sync_ < " +
+            "kernel.expiry)) {\n",
+            "      !SyncDue(old)) {\n",
+        ),
+        (
+            "a_point_for_no_row_without_a_period",
+            "begins",
+            "      (!SyncDue(old) || now - last_sync_ < " +
+            "kernel.expiry)) {\n",
+            "      now - last_sync_ < kernel.expiry) {\n",
+        ),
+        (
+            "a_beginning_not_told",
+            "begins",
+            "  as_one_begins();\n",
+            "  if (SyncDue(old)) as_one_begins();\n",
+        ),
+        (
+            "a_beginning_not_noted",
+            "last-sync",
+            "  last_sync_ = now;\n",
+            "  if (SyncDue(old)) last_sync_ = now;\n",
+        ),
+        (
+            "a_step_for_no_row",
+            "steps",
+            "  if (SyncDue(old)) {\n" +
+            "    sync_point_",
+            "  {\n" +
+            "    sync_point_",
+        ),
+        (
+            "a_step_of_all_rows",
+            "point-of-other-rows",
+            "    sync_point_.emplace(old, ",
+            "    sync_point_.emplace(DirtyBounds{}, ",
+        ),
+        (
+            "the_cache_first",
+            "durable-before-the-end",
+            "  if (sync_point_.has_value()) {\n" +
+            "    SyncPoint &point",
+            "  if (sync_point_.has_value()) {\n" +
+            "    if (!MakeCacheDurable(ctx_).ok()) return false;\n" +
+            "    SyncPoint &point",
+        ),
+        (
+            "commits_left",
+            "commits-not-durable",
+            "  if (!committed) return absl::OkStatus();\n",
+            "  if (committed) return absl::OkStatus();\n",
+        ),
+        (
+            "a_wal_synced_for_nothing",
+            "wal-synced-for-nothing",
+            "  if (!committed) return absl::OkStatus();\n",
+            "  static_cast<void>(committed);\n",
+        ),
+        (
+            "a_held_failure_not_asked",
+            "durable-though-refused",
+            "  RETURN_IF_ERROR(ctx.db.StorageFailure());\n",
+            "",
+        ),
+        (
+            "undurable_not_told",
+            "undurable-not-said",
+            "  LOG_IF(ERROR, !durable.ok())\n" +
+            "      << \"sync point",
+            "  LOG_IF(INFO, !durable.ok())\n" +
+            "      << \"sync point",
+        ),
+        (
+            "no_event_of_the_cache",
+            "event",
+            "  ctx.events->CacheMadeDurable(ctx);\n",
+            "",
+        ),
+        (
+            "a_failure_not_told",
+            "failure-not-said",
+            "  if (!synced.ok()) WarnFailedSync(now, synced);\n" +
+            "  if (synced.ok()) last_good_sync_ = now;\n",
+            "  if (synced.ok()) last_good_sync_ = now;\n",
+        ),
+        (
+            "a_failure_told_each_time",
+            "failure-not-said",
+            "kFailedSyncWarningInterval = absl::Minutes(1)",
+            "kFailedSyncWarningInterval = absl::Seconds(1)",
+        ),
+        (
+            "another_errno_held_back",
+            "failure-not-said",
+            "  bool repeat = failed_at_seq_.has_value() && err == " +
+            "last_sync_warning_errno_;\n",
+            "  bool repeat = failed_at_seq_.has_value();\n",
+        ),
+        (
+            "held_back_after_a_success",
+            "failure-not-said",
+            "  bool repeat = failed_at_seq_.has_value() && err",
+            "  bool repeat = err",
+        ),
+        (
+            "another_count_told",
+            "another-count-said",
+            "absl::StrCat(\"keeping \", *rows, ",
+            "absl::StrCat(\"keeping \", *rows ^ 1, ",
+        ),
+        (
+            "the_last_points_age_told",
+            "another-age-said",
+            "absl::FormatDuration(now - *last_good_sync_)",
+            "absl::FormatDuration(now - last_sync_)",
+        ),
+        (
+            "another_failure_told",
+            "line-of-another-failure",
+            "               << failed;\n",
+            "               << absl::OkStatus();\n",
+        ),
+        (
+            "a_success_not_noted",
+            "a-success",
+            "  if (synced.ok()) last_good_sync_ = now;\n",
+            "",
+        ),
+        (
+            "a_failure_not_noted",
+            "a-failure",
+            "std::nullopt : std::optional(point_began_at_seq_);\n",
+            "std::nullopt : failed_at_seq_;\n",
+        ),
+        (
+            "a_told_failure_not_noted",
+            "the-last-line",
+            "  last_sync_warning_ = now;\n",
+            "",
+        ),
+        (
+            "a_told_errno_not_noted",
+            "the-last-lines-errno",
+            "  last_sync_warning_errno_ = err;\n",
+            "",
+        ),
+        (
+            "a_failed_object_passed_over",
+            "failure-not-said",
+            "  if (synced.ok()) synced = point.object_failure();\n",
+            "",
+        ),
+        (
+            "a_failed_count_passed_over",
+            "failure-not-said",
+            "  if (synced.ok()) synced = std::move(counted);\n",
+            "  counted.IgnoreError();\n",
+        ),
+        (
+            "a_gone_object_told_again",
+            "gone-not-said",
+            "    if (!said_may_be_gone_.insert(id).second) continue;\n",
+            "    said_may_be_gone_.insert(id);\n",
+        ),
+        (
+            "another_gone_object_told",
+            "another-object-gone",
+            "    example = id;\n",
+            "    example = id + 1;\n",
+        ),
+        (
+            "an_untried_row_forgotten",
+            "untried-by-other-bounds",
+            "RecountUntried(ctx_, point.Tried())",
+            "RecountUntried(ctx_, {})",
+        ),
+        (
+            "rows_that_wait_drive_points",
+            "counted-otherwise",
+            "  if (ended && point.SomeWait()) {\n",
+            "  if (ended && point.SomeWait() && point_was_proved_) {\n",
+        ),
+        (
+            "a_change_meanwhile_forgotten",
+            "change-not-noted",
+            "  if (point.SomethingChanged(ctx_)) " +
+            "NoteMutationRow(ctx_);\n",
+            "",
+        ),
+        (
+            "a_timer_for_no_row",
+            "timer-for-no-row",
+            "  if (!ctx_.dirty.any && !ctx_.dirty.atime) return;\n",
+            "",
+        ),
+        (
+            "a_timer_set_again",
+            "timer",
+            "  if (timer_due_ <= due) return;\n",
+            "",
+        ),
+        (
+            "no_timer_for_an_access_time",
+            "timer",
+            "  if (!ctx_.dirty.any && !ctx_.dirty.atime) return;\n",
+            "  if (!ctx_.dirty.any) return;\n",
+        ),
+        (
+            "a_timer_though_there_is_no_period",
+            "timer",
+            " || ctx_.writeback.period == absl::ZeroDuration()) " +
+            "return;\n" +
+            "  if (!ctx_.dirty",
+            ") return;\n" +
+            "  if (!ctx_.dirty",
+        ),
+        (
+            "a_timer_too_late",
+            "timer-for-another-time",
+            "  set_timer_(due - now);\n",
+            "  set_timer_(due - now + absl::Seconds(1));\n",
+        ),
+        (
+            "no_time_not_told",
+            "no-time-not-said",
+            "  LOG_EVERY_N_SEC(WARNING, 60)\n",
+            "  LOG_EVERY_N_SEC(INFO, 60)\n",
+        ),
+        (
+            "no_time_told_each_second",
+            "not-once-a-minute",
+            "  LOG_EVERY_N_SEC(WARNING, 60)\n",
+            "  LOG_EVERY_N_SEC(WARNING, 1)\n",
+        ),
+        (
+            "the_daemon_told_of_no_work",
+            "the-daemon-not-told",
+            "  ctx_.events->DaemonWorked(ctx_, more);\n",
+            "  ctx_.events->DaemonWorked(ctx_, false);\n",
+        ),
+        (
+            "another_line_told",
+            "another-line",
+            "  last_sync_ = now;\n" +
+            "  as_one",
+            "  last_sync_ = now;\n" +
+            "  LOG(WARNING) << \"a point begins\";\n" +
+            "  as_one",
+        ),
+        (
+            "the_first_period_from_never",
+            "first-period",
+            "started_(started), last_sync_(started) {}\n",
+            "started_(started), last_sync_(absl::InfinitePast()) {}\n",
+        ),
+        (
+            "a_timer_that_came_not_noted",
+            "timer-came",
+            "  timer_came_ = true;\n",
+            "",
+        ),
+        (
+            "rows_told_as_dropped",
+            "another-text",
+            "? absl::StrCat(\"keeping \", ",
+            "? absl::StrCat(\"dropping \", ",
+        ),
+        (
+            "uncounted_rows_not_told",
+            "uncounted-rows-not-said",
+            "absl::StrCat(\"keeping the dirty rows (not counted: \",",
+            "absl::StrCat(\"keeping \",",
+        ),
+        (
+            "no_success_told_though_there_was",
+            "since-not-said",
+            "\"the last sync point that succeeded was \"",
+            "\"no sync point that succeeded, but \"",
+        ),
+        (
+            "told_only_after_the_step",
+            "step-before-the-beginning",
+            "!BeginDueSyncPoint(now, as_one_begins)) return false;\n" +
+            "  }\n",
+            "!BeginDueSyncPoint(now, [] {})) return false;\n" +
+            "    bool more = StepSyncPoint(now);\n" +
+            "    as_one_begins();\n" +
+            "    return more;\n" +
+            "  }\n",
+        ),
+        (
+            "counted_twice",
+            "counted-twice",
+            "    RETURN_IF_ERROR(RecountUntried(ctx_, " +
+            "point.Tried()));\n",
+            "    RETURN_IF_ERROR(RecountUntried(ctx_, " +
+            "point.Tried()));\n" +
+            "    RETURN_IF_ERROR(RecountUntried(ctx_, " +
+            "point.Tried()));\n",
+        ),
+        (
+            "the_two_bounds_exchanged",
+            "driven-by-other-rows",
+            "SetDriving(ctx_, left)",
+            "SetDriving(\n" +
+            "        ctx_, OldestDirty{.mutation = left.atime, .atime " +
+            "= left.mutation})",
+        ),
+        (
+            "a_change_noted_first",
+            "change-noted-too-early",
+            "  if (point_was_proved_) return RecountCleared(ctx_);\n",
+            "  if (point_was_proved_) return RecountCleared(ctx_);\n" +
+            "  if (point.SomethingChanged(ctx_)) " +
+            "NoteMutationRow(ctx_);\n",
+        ),
+        (
+            "ages_not_noted",
+            "ages-not-noted",
+            "  NoteDirtyAges(ctx_);\n" +
+            "  DirtyBounds old",
+            "  DirtyBounds old",
+        ),
+        (
+            "the_cache_left",
+            "no-durable-point",
+            "  absl::Status durable = MakeCacheDurable(ctx_);\n" +
+            "  // Nothing repairs",
+            "  absl::Status durable;\n" +
+            "  // Nothing repairs",
+        ),
+        (
+            "another_undurable_told",
+            "line-of-another-failure",
+            "      << durable;\n" +
+            "  return false;\n",
+            "      << absl::OkStatus();\n" +
+            "  return false;\n",
+        ),
+        (
+            "a_clock_set_back_holds_lines",
+            "failure-not-said",
+            "  if (now >= last && now - last < interval) return " +
+            "false;\n",
+            "  if (now - last < interval) return false;\n",
+            "backing.cc",
+        ),
+        (
+            "kept_rows_not_told",
+            "half-a-line",
+            "failed, \" << kept\n",
+            "failed, \"\n",
+        ),
+        (
+            "no_time_since_told",
+            "half-a-line",
+            "<< \"; \" << since\n",
+            "<< \"; \"\n",
+        ),
+        (
+            "rows_as_old_as_the_last_point",
+            "old-at-another-time",
+            "  DirtyBounds old = OldEnough(ctx_, now);\n",
+            "  DirtyBounds old = OldEnough(ctx_, last_sync_);\n",
+        ),
+        (
+            "a_timer_from_the_last_point",
+            "timer-at-another-time",
+            "SyncTimerDue(ctx_, now);",
+            "SyncTimerDue(ctx_, last_sync_);",
+        ),
+        (
+            "the_last_row_without_an_age",
+            "ages-without-the-last-rows",
+            "    dirty.moved_seq = dirty.seq;\n",
+            "    dirty.moved_seq = 0;\n",
+        ),
+        (
+            "the_last_row_without_its_time",
+            "last-row-noted",
+            "    dirty.moved_at = now;\n",
+            "",
+        ),
+        (
+            "a_timer_that_came_for_ever",
+            "timer-came-noted",
+            "if (std::exchange(timer_came_, false)) {",
+            "if (timer_came_) {",
+        ),
+        (
+            "the_one_that_waits_lost",
+            "waiting-point-kept",
+            "    if (point.AwaitsProof()) unproved_ = std::move(point);\n",
+            "",
+        ),
+        (
+            "a_timer_set_before_the_end",
+            "timer",
+            "  bool more = GoOnWithSyncPoint(*now, as_one_begins);\n" +
+            "  if (!more) SetSyncTimer(*now);\n",
+            "  SetSyncTimer(*now);\n" +
+            "  bool more = GoOnWithSyncPoint(*now, as_one_begins);\n",
+        ),
+        (
+            "a_gone_object_not_noted",
+            "gone-one-noted",
+            "    if (!said_may_be_gone_.insert(id).second) continue;\n",
+            "    if (said_may_be_gone_.contains(id) || first_met > 0) continue;\n",
+        ),
+    ],
+    replaced = PERIODIC_SYNC_STUBS,
+    source = "proof_only/harness_periodic_sync.cc",
+    stubs = PERIODIC_SYNC_STUB_LIBRARIES,
+    deps = PERIODIC_SYNC_DEPS,
+)
+
+call_proof(
+    name = "point_without_a_timer",
+    src = "periodic_sync.cc",
+    defines = [
+        "ASKED=false",
+        "HAS_TIMER=false",
+        "STARTS=kIdle",
+    ],
+    last = PERIODIC_SYNC_LAST,
+    plants = [
+        (
+            "a_timer_noted_that_nobody_set",
+            "timer-kept",
+            "  if (!set_timer_ || ctx_",
+            "  timer_due_ = now;\n" +
+            "  if (!set_timer_ || ctx_",
+        ),
+    ],
+    replaced = PERIODIC_SYNC_STUBS,
+    source = "proof_only/harness_periodic_sync.cc",
+    stubs = PERIODIC_SYNC_STUB_LIBRARIES,
+    deps = PERIODIC_SYNC_DEPS,
+)
+
+call_proof(
+    name = "point_goes_on",
+    src = "periodic_sync.cc",
+    defines = [
+        "ASKED=false",
+        "HAS_TIMER=true",
+        "STARTS=kUnderWay",
+    ],
+    last = PERIODIC_SYNC_LAST,
+    plants = [
+        (
+            "a_step_left_out",
+            "steps",
+            "    absl::StatusOr<bool> stepped = point.Step(ctx_);\n",
+            "    absl::StatusOr<bool> stepped =\n" +
+            "        point_was_proved_ ? absl::StatusOr<bool>(false) : " +
+            "point.Step(ctx_);\n",
+        ),
+        (
+            "told_of_a_point_that_goes_on",
+            "begins",
+            "  if (!sync_point_.has_value()) {\n" +
+            "    bool within",
+            "  if (sync_point_.has_value()) as_one_begins();\n" +
+            "  if (!sync_point_.has_value()) {\n" +
+            "    bool within",
+        ),
+        (
+            "ended_too_early",
+            "a-durable-point",
+            "    if (stepped.ok() && *stepped) return true;\n",
+            "    if (stepped.ok() && *stepped) " +
+            "MakeCacheDurable(ctx_).IgnoreError();\n" +
+            "    if (stepped.ok() && *stepped) return true;\n",
+        ),
+        (
+            "more_not_told",
+            "more",
+            "    if (stepped.ok() && *stepped) return true;\n",
+            "    if (stepped.ok() && *stepped) return false;\n",
+        ),
+        (
+            "a_success_as_old_as_the_point",
+            "the-last-success",
+            "  if (synced.ok()) last_good_sync_ = now;\n",
+            "  if (synced.ok()) last_good_sync_ = last_sync_;\n",
+        ),
+        (
+            "kept_after_its_end",
+            "point-kept",
+            "  sync_point_.reset();\n",
+            "",
+        ),
+        (
+            "a_proved_ones_durable_point_again",
+            "a-durable-point",
+            "  if (std::exchange(point_was_proved_, false)) return " +
+            "false;\n",
+            "  point_was_proved_ = false;\n",
+        ),
+        (
+            "a_proved_ones_rows_counted_anew",
+            "counted-otherwise",
+            "  if (point_was_proved_) return RecountCleared(ctx_);\n",
+            "",
+        ),
+        (
+            "a_point_stopped_without_a_word",
+            "not-once-a-minute",
+            "    LogNoTime(now);\n",
+            "    if (!sync_point_.has_value()) LogNoTime(now);\n",
+        ),
+        (
+            "the_proof_noted_for_ever",
+            "proof-noted",
+            "  if (std::exchange(point_was_proved_, false)) return false;\n",
+            "  if (point_was_proved_) return false;\n",
+        ),
+    ],
+    replaced = PERIODIC_SYNC_STUBS,
+    source = "proof_only/harness_periodic_sync.cc",
+    stubs = PERIODIC_SYNC_STUB_LIBRARIES,
+    deps = PERIODIC_SYNC_DEPS,
+)
+
+call_proof(
+    name = "point_goes_on_beside",
+    src = "periodic_sync.cc",
+    defines = [
+        "ASKED=false",
+        "HAS_TIMER=true",
+        "STARTS=kBeside",
+    ],
+    last = PERIODIC_SYNC_LAST,
+    plants = [
+        (
+            "the_one_that_waits_ended",
+            "waiting-point-kept",
+            "  sync_point_.reset();\n",
+            "  sync_point_.reset();\n" +
+            "  unproved_.reset();\n",
+        ),
+        (
+            "a_later_commit_waits_for_nothing",
+            "another-point-waits",
+            "    if (point.AwaitsProof()) unproved_",
+            "    if (point.AwaitsProof() && !unproved_.has_value()) unproved_",
+        ),
+        (
+            "the_proved_one_first",
+            "waiting-point-kept",
+            "  if (!sync_point_.has_value() && unproved_.has_value() &&\n",
+            "  if (unproved_.has_value() &&\n",
+        ),
+    ],
+    replaced = PERIODIC_SYNC_STUBS,
+    source = "proof_only/harness_periodic_sync.cc",
+    stubs = PERIODIC_SYNC_STUB_LIBRARIES,
+    deps = PERIODIC_SYNC_DEPS,
+)
+
+call_proof(
+    name = "point_beside_an_unproved",
+    src = "periodic_sync.cc",
+    defines = [
+        "ASKED=false",
+        "HAS_TIMER=true",
+        "STARTS=kWaiting",
+    ],
+    last = PERIODIC_SYNC_LAST,
+    plants = [
+        (
+            "goes_on_without_a_proof",
+            "steps",
+            "      unproved_->Proved(ctx_)) {\n",
+            "      unproved_->AwaitsProof()) {\n",
+        ),
+        (
+            "the_earlier_one_not_known",
+            "unproved-one-not-known",
+            "unproved_.has_value() ? &*unproved_ : nullptr);\n",
+            "nullptr);\n",
+        ),
+    ],
+    replaced = PERIODIC_SYNC_STUBS,
+    source = "proof_only/harness_periodic_sync.cc",
+    stubs = PERIODIC_SYNC_STUB_LIBRARIES,
+    deps = PERIODIC_SYNC_DEPS,
+)
+
+call_proof(
+    name = "point_proved",
+    src = "periodic_sync.cc",
+    defines = [
+        "ASKED=false",
+        "HAS_TIMER=true",
+        "STARTS=kProved",
+    ],
+    last = PERIODIC_SYNC_LAST,
+    plants = [
+        (
+            "left_waiting",
+            "steps",
+            "      unproved_->Proved(ctx_)) {\n",
+            "      !unproved_->AwaitsProof()) {\n",
+        ),
+        (
+            "the_proof_forgotten",
+            "a-durable-point",
+            "    point_was_proved_ = true;\n",
+            "",
+        ),
+    ],
+    replaced = PERIODIC_SYNC_STUBS,
+    source = "proof_only/harness_periodic_sync.cc",
+    stubs = PERIODIC_SYNC_STUB_LIBRARIES,
+    deps = PERIODIC_SYNC_DEPS,
+)
+
+call_proof(
+    name = "sync_asked",
+    src = "periodic_sync.cc",
+    defines = [
+        "ASKED=true",
+        "HAS_TIMER=true",
+        "STARTS=kIdle",
+    ],
+    last = PERIODIC_SYNC_LAST,
+    plants = [
+        (
+            "a_failed_sync_answered_ok",
+            "answer",
+            "  RETURN_IF_ERROR(synced);\n" +
+            "  last_good",
+            "  if (!synced.ok()) return absl::OkStatus();\n" +
+            "  last_good",
+        ),
+        (
+            "an_undurable_cache_answered_ok",
+            "answer",
+            "      << durable;\n" +
+            "  return durable;\n",
+            "      << durable;\n" +
+            "  return absl::OkStatus();\n",
+        ),
+        (
+            "the_period_begun_anew",
+            "last-sync",
+            "  uint64_t seq_before = ctx_.dirty.seq;\n",
+            "  uint64_t seq_before = ctx_.dirty.seq;\n" +
+            "  last_sync_ = now;\n",
+        ),
+        (
+            "synced_twice",
+            "synced",
+            "  uint64_t seq_before = ctx_.dirty.seq;\n",
+            "  uint64_t seq_before = ctx_.dirty.seq;\n" +
+            "  SyncBacking(ctx_, " +
+            "SyncPointLog::kVerbose).IgnoreError();\n",
+        ),
+        (
+            "a_line_for_each_success",
+            "a-line-for-each-success",
+            "SyncBacking(ctx_, SyncPointLog::kVerbose);\n",
+            "SyncBacking(ctx_, SyncPointLog::kInfo);\n",
+        ),
+        (
+            "a_point_run_beside_it",
+            "a-point-begins",
+            "  uint64_t seq_before = ctx_.dirty.seq;\n",
+            "  uint64_t seq_before = ctx_.dirty.seq;\n" +
+            "  static_cast<void>(RunDueSyncPoint(now, [] {}));\n",
+        ),
+        (
+            "another_errno_answered",
+            "another-errno",
+            "  RETURN_IF_ERROR(synced);\n" +
+            "  last_good",
+            "  if (!synced.ok()) return absl::InternalError(\"\");\n" +
+            "  last_good",
+        ),
+        (
+            "ok_without_a_clock",
+            "answer-without-a-clock",
+            "  ASSIGN_OR_RETURN(absl::Time now, " +
+            "ctx_.now().ToStatusOr());\n",
+            "  absl::StatusOr<absl::Time> read = " +
+            "ctx_.now().ToStatusOr();\n" +
+            "  if (!read.ok()) return absl::OkStatus();\n" +
+            "  absl::Time now = *read;\n",
+        ),
+        (
+            "another_line_told",
+            "another-line",
+            "  uint64_t seq_before = ctx_.dirty.seq;\n",
+            "  uint64_t seq_before = ctx_.dirty.seq;\n" +
+            "  LOG(WARNING) << \"a program syncs\";\n",
+        ),
+        (
+            "a_failure_not_told",
+            "failure-not-said",
+            "    WarnFailedSync(now, synced);\n" +
+            "    failed_at_seq_ = seq_before;\n",
+            "    failed_at_seq_ = seq_before;\n",
+        ),
+        (
+            "a_failure_not_noted",
+            "a-failure",
+            "    WarnFailedSync(now, synced);\n" +
+            "    failed_at_seq_ = seq_before;\n",
+            "    WarnFailedSync(now, synced);\n" +
+            "    failed_at_seq_ = failed_at_seq_.has_value() ? " +
+            "std::optional(seq_before)\n" +
+            "                                                 : " +
+            "std::nullopt;\n",
+        ),
+        (
+            "a_success_not_noted",
+            "a-failure",
+            "  last_good_sync_ = now;\n" +
+            "  failed_at_seq_ = std::nullopt;\n",
+            "  last_good_sync_ = now;\n",
+        ),
+        (
+            "undurable_not_told",
+            "undurable-not-said",
+            "  LOG_IF(ERROR, !durable.ok())\n" +
+            "      << \"DCFS",
+            "  LOG_IF(INFO, !durable.ok())\n" +
+            "      << \"DCFS",
+        ),
+        (
+            "the_cache_left",
+            "no-durable-point",
+            "  absl::Status durable = MakeCacheDurable(ctx_);\n" +
+            "  LOG_IF(ERROR, !durable.ok())\n" +
+            "      << \"DCFS",
+            "  absl::Status durable;\n" +
+            "  LOG_IF(ERROR, !durable.ok())\n" +
+            "      << \"DCFS",
+        ),
+        (
+            "the_cache_first",
+            "durable-before-the-end",
+            "  uint64_t seq_before = ctx_.dirty.seq;\n",
+            "  uint64_t seq_before = ctx_.dirty.seq;\n" +
+            "  MakeCacheDurable(ctx_).IgnoreError();\n",
+        ),
+    ],
+    replaced = PERIODIC_SYNC_STUBS,
+    source = "proof_only/harness_periodic_sync.cc",
+    stubs = PERIODIC_SYNC_STUB_LIBRARIES,
+    deps = PERIODIC_SYNC_DEPS,
+)
+
+call_proof(
+    name = "sync_asked_beside",
+    src = "periodic_sync.cc",
+    defines = [
+        "ASKED=true",
+        "HAS_TIMER=true",
+        "STARTS=kBeside",
+    ],
+    last = PERIODIC_SYNC_LAST,
+    plants = [
+        (
+            "a_point_ended_by_a_program",
+            "point-kept",
+            "  uint64_t seq_before = ctx_.dirty.seq;\n",
+            "  uint64_t seq_before = ctx_.dirty.seq;\n" +
+            "  sync_point_.reset();\n",
+        ),
+    ],
+    replaced = PERIODIC_SYNC_STUBS,
+    source = "proof_only/harness_periodic_sync.cc",
+    stubs = PERIODIC_SYNC_STUB_LIBRARIES,
+    deps = PERIODIC_SYNC_DEPS,
 )
 
 # Which directory a sync point syncs first (sync_walk_stubs.cc).

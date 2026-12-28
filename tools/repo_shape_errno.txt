@@ -15,7 +15,7 @@ dcfs/subprocess_test.cc 1 | a test sets errno in a --wrap fake of a libc call, o
 dcfs/syslog_sink_test.cc 1 | a test sets errno in a --wrap fake of a libc call, or reads it after one it makes
 dcfs/testonly/dir_cache_fs_test_fixture.cc 2 | a test sets errno in a --wrap fake of a libc call, or reads it after one it makes
 dcfs/testonly/dir_cache_fs_test_fixture.h 4 | a test sets errno in a --wrap fake of a libc call, or reads it after one it makes
-dcfs/testonly/fs_faults.cc 12 | a test sets errno in a --wrap fake of a libc call, or reads it after one it makes
+dcfs/testonly/fs_faults.cc 11 | a test sets errno in a --wrap fake of a libc call, or reads it after one it makes
 dcfs/testonly/hold_hooks.cc 1 | a --wrap fake sets errno as the libc call it stands for does
 dcfs/umount_helper_test.cc 1 | a test sets errno in a --wrap fake of a libc call, or reads it after one it makes
 test/qemu/guest/fsck_source_fault_test.cc 1 | a test sets errno in a --wrap fake of a libc call, or reads it after one it makes

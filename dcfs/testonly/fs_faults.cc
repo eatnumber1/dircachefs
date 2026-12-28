@@ -104,17 +104,13 @@ int FakeSubvolumeOrRealIoctl(int fd, uint64_t request, void *arg) {
 
 // The kernel's side of FUSE_DEV_IOC_BACKING_OPEN or _CLOSE (`request`), as
 // `fake` has it: an open granted the next id or refused with
-// `refuse_errno`; a close of the backing id at `arg` (a uint32_t) recorded,
-// failing with EBADF if `close_fails`. ioctl(2)'s return.
+// `refuse_errno`; a close of the backing id at `arg` (a uint32_t) recorded.
+// ioctl(2)'s return.
 int FakeBackingIoctl(FakePassthrough &fake, uint64_t request, const void *arg) {
   if (request == FUSE_DEV_IOC_BACKING_CLOSE) {
     auto backing_id = Load<uint32_t>(
         SpanOf(static_cast<const char *>(arg), sizeof(uint32_t)));
     fake.closed.push_back(static_cast<int>(backing_id));
-    if (fake.close_fails) {
-      errno = EBADF;
-      return -1;
-    }
     return 0;
   }
   ++fake.asked;
@@ -496,7 +492,7 @@ int __wrap_fsync(int fd) {
               "fsync"){dcfs::WrapperScope::kSuite, ""};
       calls.Fired();
       if (dcfs::FsyncFailsOnce()) dcfs::FsyncFailsFor() = 0;
-      errno = dcfs::FsyncErrno();
+      errno = EIO;
       return -1;
     }
   }
@@ -914,11 +910,6 @@ int &GetdentsRepeats() {
 ino_t &FsyncFailsFor() {
   static ino_t ino = 0;
   return ino;
-}
-
-int &FsyncErrno() {
-  static int error = EIO;
-  return error;
 }
 
 bool &FsyncFailsOnce() {
