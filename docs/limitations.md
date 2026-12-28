@@ -857,7 +857,7 @@ not do. The [manual](manual.md) says how to run it.
   are EINVAL (`fs/open.c:do_dentry_open`, `fs/fcntl.c:setfl`), and each such
   READ and WRITE then fails with EINVAL. On a file made immutable since a
   writable open, such a READ is EPERM where the native descriptor reads on
-  (`dcfs/dir_cache_fs_test.cc:DirCacheFSTest.ADirectReadOrWriteWhoseReopenTheBackingRefusesFails`).
+  (`dcfs/dir_cache_fs_open_test.cc:DirCacheFSTest.ADirectReadOrWriteWhoseReopenTheBackingRefusesFails`).
 - **`st_blksize` is a power of two.** The kernel's FUSE client rounds what
   dcfs says down to one (`fs/fuse/dir.c:fuse_fillattr`, Linux v6.12 to v7.3).
   Natively xfs says the stripe's width when it is mounted with `largeio`, and

@@ -3,7 +3,7 @@
 // file, its passthrough registration, the O_PATH one held until the FORGET)
 // when the writes they make to the cache database fail. They fail because the
 // cache's disk is full meanwhile. The release's own read of the attributes
-// cannot be made to fail from here: dir_cache_fs_test.cc's
+// cannot be made to fail from here: dir_cache_fs_open_test.cc's
 // AFailedReadAtTheLastWritableReleaseLeaksNothing has that case.
 // The comments name the checks of the shell script this replaced.
 #include <fcntl.h>

@@ -427,7 +427,14 @@ fusewire+//fusewire/testonly:raw_fuse
 //test/qemu:xattr_limits_test_ext4_bin
 //test/qemu:xattr_limits_test_xfs_bin
 //test/qemu:xfs_acl_names_test_bin
+//dcfs:dir_cache_fs_boundary_test_bin
+//dcfs:dir_cache_fs_hidden_names_test_bin
+//dcfs:dir_cache_fs_invariants_test_bin
+//dcfs:dir_cache_fs_ioctl_test_bin
 //dcfs:dir_cache_fs_nfs_test_bin
+//dcfs:dir_cache_fs_open_test_bin
+//dcfs:dir_cache_fs_privileges_test_bin
+//dcfs:dir_cache_fs_xattr_test_bin
 //dcfs:dir_cache_fs_restart_test_bin
 //dcfs:dir_cache_fs_stale_test_bin
 //dcfs:dir_cache_fs_sync_test_bin
