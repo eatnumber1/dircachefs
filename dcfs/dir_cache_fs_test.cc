@@ -3154,25 +3154,6 @@ TEST_F(DirCacheFSTest, ALinkWhoseRelinkReadsANotATimeRepliesItUncached) {
   EXPECT_EQ(entry.attr_valid_nsec, 0u);
 }
 
-// The daemon boundary: a GETATTR's reply carries the cached times as
-// timespecs, exactly, and nothing but the fields decides them.
-TEST_F(DirCacheFSTest, TheAttrReplyCarriesTheCachedTimes) {
-  WriteFile(Path("f"));
-  Start();
-  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
-  ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, f));
-  auto [reply, st] = Getattr(f);
-  ASSERT_EQ(reply.error, 0);
-  auto reply_time = [](uint64_t sec, uint32_t nsec) {
-    return absl::FromUnixSeconds(static_cast<int64_t>(sec)) +
-           absl::Nanoseconds(nsec);
-  };
-  EXPECT_THAT(attr.times, Optional(StatxTimeSet{
-                              .atime = reply_time(st.atime, st.atimensec),
-                              .mtime = reply_time(st.mtime, st.mtimensec),
-                              .ctime = reply_time(st.ctime, st.ctimensec)}));
-}
-
 // A directory changed behind dcfs's back is detected at a handle open even
 // when its statx time is no time: the time cannot be compared, so it counts
 // as a difference, and the cached negative entry for the new name is
