@@ -1103,7 +1103,9 @@ permissions checking code."
 
 Owner: dcfs-implementer, effort low.
 
-## 26.39 Duration flags, and the sync interval from the kernel's writeback (russ, 2026-10-17; queued after 25.28b)
+## 26.39 Duration flags, and the sync interval from the kernel's writeback (russ, 2026-10-17; done)
+
+Status, checked 2026-12-28: done 2026-12-19 (f6524193f).
 
 russ: "Abseil flags support an absl::Duration type, meaning we can have
 `--attr_timeout=1h` instead of `--attr_timeout_sec=3600`. Please make that
@@ -1259,7 +1261,9 @@ The first CI run after 12.18b, 26.30 and 26.34 failed in two places.
 - The dropped write-side lines are the dashboard's provisional ruling
   (restore a write budget over the shard's non-timed tests), not this step.
 
-## 26.40 The two stale kernel-cache cases (from the 2026-10-17 inventory; queued)
+## 26.40 The two stale kernel-cache cases (from the 2026-10-17 inventory; done)
+
+Status, checked 2026-12-28: done 2026-12-19 (d4c94ccf5).
 
 `docs/plan/notes/kernel-cache-invalidation-2026-10-17.md`: two places the
 kernel's cached attributes go stale with no help from its own FUSE code.
