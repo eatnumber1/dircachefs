@@ -144,3 +144,6 @@ and amendments 1-20) are in `history.md`. "russ" is the maintainer.
 - No installer; README installation section and a generated man page.
 - Memory per referenced inode is bounded by the kernel's inode cache
   (FORGET); measured, not changed.
+- File locks stay with the kernel (russ, 2026-12-28: "for NFS sources, [...] a
+  lock taken through DCFS should not pass through to NFS because of the do not
+  touch the backing rule"). fusewire is to support them for other filesystems.
