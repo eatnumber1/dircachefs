@@ -170,6 +170,9 @@ struct StartGhost {
   bool ended = false;
   // Whether any call failed, or answered less than it could.
   bool failed = false;
+  // Whether one failed that is not the read of a file, of its row or of what a
+  // hold copied, which says nothing of the database.
+  bool database_failed = false;
   // Whether a read of an object's row failed.
   bool row_not_read = false;
   // Which objects were read by handle, and when a fill of them began.

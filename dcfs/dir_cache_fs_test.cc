@@ -10134,84 +10134,6 @@ TEST_F(AtimeTest, ALateCloseOfAFileGoneSinceMarksNothing) {
   EXPECT_THAT(Dirty(), Not(Contains(f)));
 }
 
-// A late close whose statx fails otherwise (EIO): the attributes stay
-// unknown, the row is marked dirty (atime only: the reads' access time is
-// unknown, and may not be durable), and the hold ends. (The start's re-read
-// may then read them.)
-TEST_F(AtimeTest, ALateCloseWhoseStatxFailsMarksTheRowUnknown) {
-  MakeOldFile();
-  Start();
-  ASSERT_THAT(SetCleanShutdown(db_, false), IsOk());  // A running daemon.
-  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
-  auto [open, fh] = Open(f, O_RDONLY);
-  ASSERT_EQ(open.error, 0);
-  AttrsAtTheProbesEnd at_probe(f);
-  observers_->Add(&at_probe);
-  StatxFailure() = EIO;
-  ASSERT_THAT(Restart("boot"), IsOk());
-  observers_->Remove(&at_probe);
-  EXPECT_EQ(StatxFailure(), 0) << "no statx";
-  EXPECT_THAT(HeldRow(f), IsOkAndHolds(::testing::Eq(std::nullopt)));
-  EXPECT_THAT(Dirty(), Contains(f));
-  EXPECT_THAT(at_probe.valid, Optional(false));
-}
-
-// A late close whose statx says ESTALE after the open and its identity check
-// passed (an NFS server's answer may change between two calls): the row is
-// there, so nothing shows the file gone, and the row is marked as above.
-TEST_F(AtimeTest, ALateCloseWhoseStatxIsStaleMarksTheRowUnknown) {
-  MakeOldFile();
-  Start();
-  ASSERT_THAT(SetCleanShutdown(db_, false), IsOk());  // A running daemon.
-  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
-  auto [open, fh] = Open(f, O_RDONLY);
-  ASSERT_EQ(open.error, 0);
-  AttrsAtTheProbesEnd at_probe(f);
-  observers_->Add(&at_probe);
-  // The identity check's statx passes, the next one fails.
-  StatxHook() = [] { StatxHook() = [] { StatxFailure() = ESTALE; }; };
-  ASSERT_THAT(Restart("boot"), IsOk());
-  observers_->Remove(&at_probe);
-  EXPECT_FALSE(StatxHook()) << "no second statx";
-  EXPECT_THAT(HeldRow(f), IsOkAndHolds(::testing::Eq(std::nullopt)));
-  EXPECT_THAT(Dirty(), Contains(f));
-  EXPECT_THAT(at_probe.valid, Optional(false));
-}
-
-// A late close that finds no handle in the row (NotFound, with the row
-// there): nothing shows the file gone either, and the row is marked.
-TEST_F(AtimeTest, ALateCloseOfARowWithNoHandleMarksIt) {
-  MakeOldFile();
-  Start();
-  ASSERT_THAT(SetCleanShutdown(db_, false), IsOk());  // A running daemon.
-  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
-  auto [open, fh] = Open(f, O_RDONLY);
-  ASSERT_EQ(open.error, 0);
-  ASSERT_THAT(db_.Exec(absl::StrCat("UPDATE inodes SET handle_type = NULL, "
-                                    "handle = NULL WHERE id = ",
-                                    f)),
-              IsOk());
-  ASSERT_THAT(Restart("boot"), IsOk());
-  EXPECT_THAT(HeldRow(f), IsOkAndHolds(::testing::Eq(std::nullopt)));
-  EXPECT_THAT(Dirty(), Contains(f));
-}
-
-// A copy the late close cannot read (its held_inodes row corrupt) is no
-// copy: nothing read since is shown to match, so the row is marked.
-TEST_F(AtimeTest, ALateCloseWhoseCopyCannotBeReadIsNotClean) {
-  MakeOldFile();
-  Start();
-  ASSERT_THAT(SetCleanShutdown(db_, false), IsOk());  // A running daemon.
-  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
-  auto [open, fh] = Open(f, O_RDONLY);
-  ASSERT_EQ(open.error, 0);
-  ASSERT_THAT(HeldRow(f), IsHeldRow(true));
-  ASSERT_THAT(db_.Exec("UPDATE held_inodes SET atime_ns = 2000000000"), IsOk());
-  ASSERT_THAT(Restart("boot"), IsOk());
-  EXPECT_THAT(HeldRow(f), IsOkAndHolds(::testing::Eq(std::nullopt)));
-  EXPECT_THAT(Dirty(), Contains(f));
-}
-
 // A late close whose statx reports a time that is no time records the
 // attributes unknown and marks the row: never clean (CanFill and a
 // recordable time are the clean record's premises).
@@ -12119,38 +12041,6 @@ TEST_F(DirCacheFSTest, ALookupKnowsAMountpointByItsNameInTheRootAlone) {
   auto [lookup, entry] = Lookup(d, "mp");
   ASSERT_EQ(lookup.error, 0);
   EXPECT_EQ(Mkdir(static_cast<InodeId>(entry.nodeid), "x").first.error, 0);
-}
-
-// The argument an FS_IOC_SETFLAGS carries to the request's protocol event
-// (ProtocolRequest::ioctl_arg) is its input's int, and 0 for an input too
-// short to hold one (none the kernel sends: the command's size is fixed).
-TEST_F(DirCacheFSTest, ASetflagsArgumentIsItsInputsIntOrNone) {
-  WriteFile(Path("f"));
-  Start();
-  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
-  class IoctlArgs final : public ProtocolEvents {
-   public:
-    void RequestBegin(Context &, const ProtocolRequest &request) override {
-      if (request.op == Op::kIoctl) args.push_back(request.ioctl_arg);
-    }
-    std::vector<int> args;
-  };
-  IoctlArgs recorded;
-  observers_->Add(&recorded);
-  int flags = 0;
-  ASSERT_OK_AND_ASSIGN(FileDescriptor raw_fd,
-                       BackingOpenat(DirFd::Cwd(), Path("f"), O_RDONLY));
-  ASSERT_THAT(BackingIoctl<FS_IOC_GETFLAGS>(raw_fd, &flags), IsOk());
-  std::string whole(reinterpret_cast<const char *>(&flags), sizeof(flags));
-  EXPECT_EQ(Ioctl(f, FS_IOC_SETFLAGS, whole, 0).error, 0);
-  // chosen: one byte, short of an int, and not 0, so that a read of it
-  // would show (FS_SECRM_FL, which the backing may keep or refuse).
-  Ioctl(f, FS_IOC_SETFLAGS, std::string(1, '\1'), 0);
-  observers_->Remove(&recorded);
-  // The flags as they were, whatever the backing made of the short set.
-  ASSERT_THAT(BackingIoctl<FS_IOC_SETFLAGS>(raw_fd, &flags), IsOk());
-  OutOfBand(f);
-  EXPECT_THAT(recorded.args, ElementsAre(flags, 0));
 }
 
 // With no dirty row, commits alone (a fill) drive the durable point, once an

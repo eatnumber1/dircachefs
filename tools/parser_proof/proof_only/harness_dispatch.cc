@@ -322,10 +322,12 @@ void Fill(FuseIoctlRequest &body, Expected &expected) {
           .out_size = Any()};
   Assume(body.cmd != kDcfsIocSync && body.cmd != kDcfsIocStats);
   if (Either("no-input")) body.in = {};
+  // An input too short for an int, which the kernel never sends.
+  if (Either("short-input")) body.in = body.in.first(body.in.size() / 2);
   expected.call.numbers = {body.cmd, body.arg, body.flags, body.out_size};
   expected.call.texts = {std::string_view(body.in.data(), body.in.size())};
   expected.told.flags = body.cmd;
-  if (body.cmd == FS_IOC_SETFLAGS && !body.in.empty()) {
+  if (body.cmd == FS_IOC_SETFLAGS && body.in.size() == sizeof(flags)) {
     expected.told.ioctl_arg = flags;
   }
 }

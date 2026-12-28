@@ -12891,6 +12891,20 @@ call_proof(
             "    LOG(WARNING) << \"the start's",
         ),
         (
+            "failed_read_ends_the_start",
+            "stopped-by-one-file",
+            LATE_FILL_BEGINS + LATE_READ,
+            LATE_FILL_BEGINS + LATE_READ +
+            "\n  RETURN_IF_ERROR(stx.status());",
+        ),
+        (
+            "unread_copy_taken_for_the_same",
+            "read-not-owed",
+            "                 << held.status();\n    return record;",
+            "                 << held.status();\n" +
+            "    record.clean = true;\n    return record;",
+        ),
+        (
             "read_after_a_reboot",
             "read-after-a-reboot",
             "  if (rebooted || mutation) {",
@@ -18497,6 +18511,14 @@ DISPATCH_PLANTS = {
             "told-another-argument",
             "ioctl_arg = Load<int>(r.in);",
             "ioctl_arg = static_cast<int>(r.flags);",
+        ),
+        (
+            "short_flags_argument_told",
+            "told-another-argument",
+            "    ioctl_arg = Load<int>(r.in);\n  }\n",
+            "    ioctl_arg = Load<int>(r.in);\n" +
+            "  } else if (r.cmd == FS_IOC_SETFLAGS && !r.in.empty()) {\n" +
+            "    ioctl_arg = r.in[0];\n  }\n",
         ),
         (
             "init_unanswered",
