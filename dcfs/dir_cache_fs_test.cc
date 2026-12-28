@@ -3888,25 +3888,15 @@ class DestroyCounter final : public ProtocolEvents {
   int destroying = 0;
 };
 
-TEST_F(DirCacheFSTest, ADestroyRunsDestroyAndTheSessionsEndNoMore) {
-  Start();
-  DestroyCounter counter;
-  observers_->Add(&counter);
-  EXPECT_EQ(Send(FUSE_DESTROY, 0, "").error, 0);
-  EXPECT_EQ(counter.destroying, 1);
-  LoopFor(se_).Finish();
-  observers_->Remove(&counter);
-  EXPECT_EQ(counter.destroying, 1);
-}
-
 // After a DESTROY the session awaits an INIT (libfuse's _do_destroy clears
 // got_init): everything else is answered EIO, a second DESTROY included,
-// and runs no second Destroy.
+// and runs no second Destroy. Nor does the session's end.
 TEST_F(DirCacheFSTest, ASecondDestroyIsAnsweredEioAndRunsNoDestroy) {
   Start();
   DestroyCounter counter;
   observers_->Add(&counter);
   EXPECT_EQ(Send(FUSE_DESTROY, 0, "").error, 0);
+  EXPECT_EQ(counter.destroying, 1);
   EXPECT_EQ(Send(FUSE_DESTROY, 0, "").error, -EIO);
   EXPECT_EQ(counter.destroying, 1);
   LoopFor(se_).Finish();
@@ -5881,14 +5871,27 @@ TEST_F(EstaleParentTest, ACacheThatFailsTheCheckKeepsTheRow) {
   EXPECT_THAT(GetAttr(ctx_, f_), IsOk());
 }
 
-// The parent's open fails with an error that says nothing about it (ENOENT
-// is none that open_by_handle_at gives): the child cannot be checked.
-TEST_F(EstaleParentTest, AParentsEnoentKeepsTheChild) {
+class ParentsOpenErrorTest : public EstaleParentTest,
+                             public ::testing::WithParamInterface<int> {};
+
+// The parent's open fails with an error that says nothing about it: the child
+// cannot be checked.
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(ParentsOpenErrorTest, KeepsTheChild) {
   SetUpTree();
-  OpenByHandleFailures() = {ESTALE, ENOENT};
+  OpenByHandleFailures() = {ESTALE, GetParam()};
   EXPECT_EQ(Getattr(f_).first.error, -EIO);
   ExpectKeptUnknown(ctx_, f_, d_, "f");
 }
+
+// ENOENT is none that open_by_handle_at gives.
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(SaysNothingOfIt, ParentsOpenErrorTest,
+                         ::testing::Values(EIO, ENOENT),
+                         [](const ::testing::TestParamInfo<int> &error) {
+                           return std::string(error.param == EIO ? "Eio"
+                                                                 : "Enoent");
+                         });
 
 // The parent's handle fails but its name still holds it: the parent is
 // unreadable, so the child cannot be checked: EIO, both kept.
@@ -5899,14 +5902,6 @@ TEST_F(EstaleParentTest, ParentStillThereRepliesEio) {
   ExpectKeptUnknown(ctx_, f_, d_, "f");
   EXPECT_THAT(CachedLookup(ctx_, kRootInode, "d"),
               IsOkAndHolds(IsLookup(LookupResult::Kind::kFound)));
-}
-
-// The parent's open fails with EIO: the child cannot be checked: EIO.
-TEST_F(EstaleParentTest, ParentUnreadableRepliesEio) {
-  SetUpTree();
-  OpenByHandleFailures() = {ESTALE, EIO};
-  EXPECT_EQ(Getattr(f_).first.error, -EIO);
-  ExpectKeptUnknown(ctx_, f_, d_, "f");
 }
 
 // The parent's handle opens, but the statx of its identity says ESTALE while
@@ -9240,7 +9235,12 @@ TEST_F(DirCacheFSTest, MkdirAndMknodCarryTheirUmask) {
 // (whose shared descriptor is read-only, the backing refusing it O_RDWR), a
 // create whose name becomes a link to it behind dcfs's back (row F3013) joins
 // the open with O_APPEND (and its write lands at the end), and without it
-// fails after its record (EEXIST), the backing refusing the reopen.
+// fails after its record (EEXIST), the backing refusing the reopen. The
+// create's descriptor becomes the inode's write descriptor, through which dcfs
+// serves the writes the kernel does not pass through (here every one: no
+// passthrough). If it cannot be had for another reason, the create fails in
+// the same way (CreatedButNotCompleted) having counted nothing, and the other
+// open goes on.
 TEST_F(DirCacheFSTest, CreateCarriesItsAppendFlag) {
   WriteFile(Path("f"));
   AppendToFile(Path("f"), "0123");
@@ -9265,6 +9265,11 @@ TEST_F(DirCacheFSTest, CreateCarriesItsAppendFlag) {
   ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
   auto [ro, ro_fh] = Open(f, O_RDONLY);
   ASSERT_EQ(ro.error, 0);
+  WriteReopenFailure() = EMFILE;
+  EXPECT_EQ(create("full", O_WRONLY | O_APPEND).reply.error, -EEXIST);
+  EXPECT_EQ(WriteReopenFailure(), 0) << "the reopen was tried";
+  EXPECT_THAT(Book()->SharedFileOf(f), SharedFileCounting(1, 0));
+  EXPECT_FALSE(ctx_.open_for_write->contains(f));
   EXPECT_EQ(create("h", O_WRONLY).reply.error, -EEXIST);
   Created joined = create("g", O_WRONLY | O_APPEND);
   ASSERT_EQ(joined.reply.error, 0);
@@ -9582,23 +9587,6 @@ TEST_F(AtimeTest, ALastForgetWhoseDeleteOfAnUnlinkedRowFailsKeepsTheHold) {
   EXPECT_THAT(checker_->violations(), IsEmpty());
 }
 
-// A sync point clears a held file's dirty row like any other: its
-// attributes are unknown, so the row stands for nothing the sync point
-// could leave behind (formal/dcfs_sync.tla keeps a row at a sync point
-// only for a file that may still be written: SyncKeepsWriting).
-TEST_F(AtimeTest, ASyncPointClearsTheRowOfAHeldFile) {
-  MakeOldFile();
-  Start();
-  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
-  auto [open, fh] = Open(f, O_RDONLY);
-  ASSERT_EQ(open.error, 0);
-  ASSERT_EQ(Chmod(f, 0600).error, 0);
-  ASSERT_THAT(Dirty(), Contains(f));
-  ASSERT_THAT(SyncWhole(ctx_), IsOk());
-  EXPECT_THAT(Dirty(), Not(Contains(f)));
-  EXPECT_EQ(Release(f, fh).error, 0);
-}
-
 // The last release ends the hold: the held_inodes row goes in the
 // transaction that records the attributes (formal/dcfs_atime.tla,
 // EndHeld).
@@ -9630,7 +9618,10 @@ TEST_F(AtimeTest, ALastReleaseThatFindsTheCopyRecordsClean) {
 
 // A SETATTR while the file is held moves its ctime, so the last release's
 // statx is not the copy: it marks the row (here after a sync point cleared
-// the SETATTR's own mark).
+// the SETATTR's own mark). The sync point clears a held file's dirty row like
+// any other: its attributes are unknown, so the row stands for nothing the
+// sync point could leave behind (formal/dcfs_sync.tla keeps a row at a sync
+// point only for a file that may still be written: SyncKeepsWriting).
 TEST_F(AtimeTest, ALastReleaseAfterASetattrWhileHeldIsNotClean) {
   MakeOldFile();
   Start();
@@ -9638,6 +9629,7 @@ TEST_F(AtimeTest, ALastReleaseAfterASetattrWhileHeldIsNotClean) {
   auto [open, fh] = Open(f, O_RDONLY);
   ASSERT_EQ(open.error, 0);
   ASSERT_EQ(Chmod(f, 0600).error, 0);
+  ASSERT_THAT(Dirty(), Contains(f));
   ASSERT_THAT(SyncWhole(ctx_), IsOk());
   ASSERT_THAT(Dirty(), Not(Contains(f)));
   EXPECT_EQ(Release(f, fh).error, 0);
@@ -29717,52 +29709,6 @@ TEST_F(DirCacheFSTest, AnOutOfBandLinksCreateJoinsTheOpenFile) {
   EXPECT_EQ(ReadWholeFile(Path("f")), std::string(3, '\0'));
 }
 
-// ... and joins it as a writable OPEN does when the shared backing file
-// has no write descriptor (its only open reads): a descriptor of the create's
-// mode (O_APPEND) becomes the inode's write descriptor, through which dcfs
-// serves the writes the kernel does not pass through (here every one: no
-// passthrough). If that descriptor cannot be had (its reopen fails), the
-// create fails after its record (EEXIST, CreatedButNotCompleted) having
-// counted nothing, and the other open goes on.
-TEST_F(DirCacheFSTest, AnOutOfBandLinksCreateWritesAnAppendOnlyOpenFile) {
-  WriteFile(Path("f"));
-  int flags = 0;
-  ASSERT_OK_AND_ASSIGN(FileDescriptor raw_fd,
-                       BackingOpenat(DirFd::Cwd(), Path("f"), O_RDONLY));
-  ASSERT_THAT(BackingIoctl<FS_IOC_GETFLAGS>(raw_fd, &flags), IsOk());
-  int append_only = flags | FS_APPEND_FL;
-  ASSERT_THAT(BackingIoctl<FS_IOC_SETFLAGS>(raw_fd, &append_only), IsOk());
-  // The test directory's removal needs the flag gone.
-  absl::Cleanup unflag = [&] {
-    EXPECT_THAT(BackingIoctl<FS_IOC_SETFLAGS>(raw_fd, &flags), IsOk());
-  };
-  // The kernel refuses a link of an append-only file (fs/namei.c:vfs_link,
-  // Linux v7.3-rc7).
-  auto create = [&](std::string_view name, int open_flags) {
-    EXPECT_THAT(BackingIoctl<FS_IOC_SETFLAGS>(raw_fd, &flags), IsOk());
-    return CreateReplacedByLink(name, "f", open_flags | O_CREAT, [&] {
-      EXPECT_THAT(BackingIoctl<FS_IOC_SETFLAGS>(raw_fd, &append_only), IsOk());
-    });
-  };
-  Start();
-  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
-  auto [reader, reader_fh] = Open(f, O_RDONLY);
-  ASSERT_EQ(reader.error, 0);
-
-  WriteReopenFailure() = EMFILE;
-  EXPECT_EQ(create("g", O_WRONLY | O_APPEND).reply.error, -EEXIST);
-  EXPECT_EQ(WriteReopenFailure(), 0) << "the reopen was tried";
-  EXPECT_THAT(Book()->SharedFileOf(f), SharedFileCounting(1, 0));
-  EXPECT_FALSE(ctx_.open_for_write->contains(f));
-
-  Created created = create("h", O_WRONLY | O_APPEND);
-  ASSERT_EQ(created.reply.error, 0);
-  EXPECT_EQ(Write(f, created.fh, "x", 0).error, 0);
-  EXPECT_EQ(Release(f, created.fh).error, 0);
-  EXPECT_EQ(Release(f, reader_fh).error, 0);
-  EXPECT_EQ(ReadWholeFile(Path("f")), "x");
-}
-
 // The same out-of-band link's CREATE failing after it recorded the object
 // (here a writable one whose phase 1, BeginWriting, the cache refuses: the
 // reply is EEXIST) gives back only what it took: the other open keeps its
@@ -32756,13 +32702,17 @@ TEST_F(InterruptedReadingTest, AReadingOfTwoRequestsEndsTheSuspicion) {
 }
 
 // Each request reads on from where the last was interrupted, so the directory
-// is read once.
+// is read once. And a request gives rows to the names that it read, not to
+// those of every part before: with a signal amid each request, a listing would
+// take time that grows with the square of the directory's size.
 TEST_F(InterruptedReadingTest, EachRequestGoesOnWithIt) {
   Build();
+  CountRowsAskedFor rows(db_);
   for (int read = 1; read < kReads; ++read) {
     Interrupt(d_);
     EXPECT_EQ(reads_.count, read);
   }
+  EXPECT_EQ(rows.count(), kNames);
   EXPECT_THAT(ListWhole(),
               IsOkAndHolds(::testing::UnorderedElementsAreArray(Held())));
   EXPECT_EQ(reads_.count, kReads);
@@ -32948,21 +32898,6 @@ TEST_F(InterruptedReadingTest, AWholeListingIsNotReadAgain) {
   EXPECT_EQ(reads_.count, kReads);
   EXPECT_THAT(ListUntilComplete(ctx_, d_), IsOkAndHolds(true));
   EXPECT_EQ(reads_.count, kReads);
-}
-
-// A request gives rows to the names that it read, not to those of every part
-// before: with a signal amid each request, a listing would take time that grows
-// with the square of the directory's size.
-TEST_F(InterruptedReadingTest, ARequestDoesNoWorkForTheNamesBefore) {
-  Build();
-  CountRowsAskedFor rows(db_);
-  for (int read = 1; read < kReads; ++read) {
-    Interrupt(d_);
-    EXPECT_EQ(reads_.count, read);
-  }
-  EXPECT_EQ(rows.count(), kNames);
-  EXPECT_THAT(ListWhole(),
-              IsOkAndHolds(::testing::UnorderedElementsAreArray(Held())));
 }
 
 // What the observers (the trace's recorder) are told that a request has read is
