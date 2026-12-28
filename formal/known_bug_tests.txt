@@ -389,6 +389,9 @@ gone_rows_count_outlives_boot | //dcfs:dir_cache_fs_test GoneRowsTest.ARemovalTh
 gone_rows_link_not_counted |//dcfs:dir_cache_fs_test DirCacheFSTest.AnUnlinkedFileWhoseLinkCountWasUnknownKeepsItsRow
 gone_rows_no_count_off | //dcfs:dir_cache_fs_test GoneRowsTest.ARemovalThatCannotReadTheObjectCountsItsLinkOff
 gone_rows_no_retry | //dcfs:dir_cache_fs_test GoneRowsTest.ARefusedDeleteIsTriedAgainAtTheNextRemoval
+kept_listing_change_keeps_part | planned: F3259
+kept_listing_error_keeps | planned: F3259
+kept_listing_move_keeps | planned: F3259
 names_below_records_below | //dcfs:dir_cache_fs_test NamesBelowTest.AStartWithANewNameForgetsWhatMayBeBelow
 names_below_count_ignored | //dcfs:dir_cache_fs_test NamesBelowTest.AStartWithANewNameForgetsWhatMayBeBelow
 names_below_forgets_by_name | //dcfs:dir_cache_fs_test NamesBelowTest.AnUpdateForgetsWhatALostNameMayHaveHad

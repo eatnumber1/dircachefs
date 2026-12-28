@@ -3171,6 +3171,67 @@ GONE_ROWS_KNOWN_BUGS = {
     for bug, violation in GONE_ROWS_KNOWN_BUGS.items()
 ]
 
+# The kept listing model (kept_listing.tla; README.md, "The kept listing model";
+# row F3259): what the kernel serves of a listing that it keeps is the
+# directory's.
+tlc_test(
+    name = "kept_listing_test",
+    size = "medium",
+    timeout = "moderate",
+    config = "MC_kept_listing.cfg",
+    resources = "default",
+    spec = "kept_listing.tla",
+)
+
+# A listing is served from the kernel, and a reading outlives its pages.
+[
+    tlc_test(
+        name = "kept_listing_reach_%s_test" % reach,
+        size = "small",
+        timeout = "short",
+        config = "MC_kept_listing_reach_%s.cfg" % reach,
+        expect_violation = "Invariant %s is violated" % witness,
+        resources = tlc_class("kept_listing_reach_%s_test" % reach),
+        spec = "kept_listing.tla",
+    )
+    for reach, witness in {
+        "dropped": "DroppedUnreached",
+        "kept": "KeptUnserved",
+    }.items()
+]
+
+# Its known bugs: each rule left out.
+KEPT_LISTING_KNOWN_BUGS = {
+    "kept_listing_change_keeps_part": "Invariant ReadingWhole is violated",
+    "kept_listing_error_keeps": "Invariant KeptListingCurrent is violated",
+    "kept_listing_move_keeps": "Invariant KeptListingCurrent is violated",
+}
+
+[
+    tlc_test(
+        name = "known_bug_%s_test" % bug,
+        size = "small",
+        timeout = "moderate",
+        srcs = ["kept_listing.tla"],
+        config = "known_bugs/%s.cfg" % bug,
+        expect_violation = violation,
+        resources = tlc_class("known_bug_%s_test" % bug),
+        spec = "known_bugs/%s.tla" % bug,
+    )
+    for bug, violation in KEPT_LISTING_KNOWN_BUGS.items()
+]
+
+# What it leaves out: a change behind dcfs amid a reply.
+tlc_test(
+    name = "limitation_kept_listing_behind_in_flight_test",
+    size = "small",
+    timeout = "moderate",
+    config = "limitations/kept_listing_behind_in_flight.cfg",
+    expect_violation = "Invariant KeptListingCurrent is violated",
+    resources = "default",
+    spec = "kept_listing.tla",
+)
+
 # The names below model (names_below.tla; README.md, "The names below model";
 # row F3078): what dcfs serves from its cache is true though the objects below a
 # mountpoints= name change natively.
