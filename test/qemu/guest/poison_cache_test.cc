@@ -77,6 +77,10 @@ TEST(PoisonCacheTest, AFailedWalFsyncEndsTheDaemonAndTheNextStartIsFresh) {
   std::string src = absl::StrCat(TestTmp(), "/src");
   ASSERT_THAT(Mkdir(src), IsOk());
   ASSERT_THAT(WriteFile(absl::StrCat(src, "/f"), "x"), IsOk());
+  // The daemon is given a symlink to the database: it renames the file that
+  // the link leads to, not the link.
+  std::string link = absl::StrCat(kCacheDir, "/link.db");
+  ASSERT_THAT(BackingSymlinkat("poison.db", DirFd::kCwd, link), IsOk());
   // No periodic durable point (the quiet kernel's periodic writeback is
   // off, and dcfs's with it, pinned for a noisy guest too): the FSYNC's is
   // the WAL's first fsync after the open's commits.
@@ -84,7 +88,7 @@ TEST(PoisonCacheTest, AFailedWalFsyncEndsTheDaemonAndTheNextStartIsFresh) {
   ASSERT_OK_AND_ASSIGN(QuietWriteback quiet, QuietWriteback::Pin());
   MountSpec spec = {.source = src,
                     .mountpoint = std::string(kMnt),
-                    .cache_db = CacheFile(""),
+                    .cache_db = link,
                     .flags = {"stderrthreshold=0"}};
   ASSERT_OK_AND_ASSIGN(std::unique_ptr<DaemonMount> mount,
                        StartDcfsMount(spec));

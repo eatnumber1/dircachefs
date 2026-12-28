@@ -125,7 +125,7 @@ the dcfs mount is never looser than the backing.
 
 | Option | Default | Meaning |
 |---|---|---|
-| `cache_db` | (required) | The SQLite cache database, created with mode 0600 if missing. Put it on an SSD, not on the backing disks, and on a local filesystem: dcfs does not start if SQLite cannot use WAL mode there. It holds every cached name, attribute, xattr and symlink target, so it must not be readable by others. If its directory is missing it is created with mode 0700; if it is group- or world-accessible dcfs warns. dcfs refuses a database that is a symlink or not a regular file, and one that (or whose `-wal` or `-shm`) grants more access than SOURCE's root directory does or belongs to neither root nor that directory's owner. It sets a looser mode than 0600 to 0600, with a warning. |
+| `cache_db` | (required) | The SQLite cache database, created with mode 0600 if missing. Put it on an SSD, not on the backing disks, and on a local filesystem: dcfs does not start if SQLite cannot use WAL mode there. It holds every cached name, attribute, xattr and symlink target, so think before you let others read it. If its directory is missing it is created with mode 0700. dcfs does not check or change the mode or the owner of a directory or a database that is there already, and follows a symlink to the database. |
 | `ro` | off | Mount dcfs read-only. The backing directory is not made read-only: remount its mount for that. Of `ro` and `rw` the last one named wins. See "Remounting" to change it later. |
 | `foreground` | off | Stay in the foreground, and log to standard error only (debugging, tests). |
 | `mountpoints` | (none) | A name of SOURCE's root (no `/`) where a mount, such as a bind of the raw directory, is expected; give the option once per name. dcfs serves it as an empty directory, refuses changes at or in it with `EROFS`, and never caches what may be below it. Each must be a directory on the backing at the start. See "Binding a raw directory over its name". |
@@ -734,7 +734,8 @@ sudo fsck.dcfs -n --with-source \
 ```
 
 `fsck.dcfs` finds the options in the fstab line of the source it is given; `-o`
-gives them for a source with no line.
+gives them for a source with no line. If `cache_db` is a symlink, `fsck.dcfs`
+cannot open it (status 8): give the path of the real file with `-o`.
 
 - **A corrupt cache is deleted, not repaired**, with `-a`, `-p` or `-y`, and the
   next mount starts cold. With `-n`, or with none of these, it is only reported.
@@ -977,7 +978,6 @@ it noticed or survived. "The kernel log" is `dmesg`.
 | WARNING `inode N: its attributes could not be read again; answered with what dcfs had: ...` | The backing filesystem failed a read that a lookup or a listing needed. A program that uses the object itself gets the error. Check the backing filesystem. At most once a minute. |
 | ERROR lines that are a bare status (`INTERNAL: ...`, `RESOURCE_EXHAUSTED: ...`) | A request failed inside dcfs, and its caller got an error. The message has the cause, such as the cache database, or too few descriptors. |
 | WARNING `could not raise RLIMIT_NOFILE ...` or `holding no descriptors on written files ...` | The limit of open files is 16,384 or less, or could not be raised. dcfs works, but a `stat` of a file just written may read the disk. Raise the hard limit of the environment that runs `mount`. |
-| WARNING `cache database directory ... is group- or world-accessible` / `... was mode 0644; tightened to 0600` | The cache holds every name and attribute of the source. `chmod 700` the directory; dcfs has mended the file's mode. |
 | WARNING `a remount of dcfs changes only the dcfs mount (ro or rw); ignoring the options ...` | See [Remounting](#remounting). |
 | WARNING `pid N: supplementary groups unreadable ...; using none` | dcfs could not read the groups of the process that made a request, and checked it without them, so it may have got `EACCES`. At most once a minute. |
 | WARNING `pid N: capabilities unverifiable ...; using none` | The same for the capabilities of a process that is not root (such as `CAP_CHOWN`): it had exited already, or a security module refused dcfs the look. It may have got `EPERM` or `EACCES`. At most once a minute. |

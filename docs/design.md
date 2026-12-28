@@ -4692,25 +4692,17 @@ fork):
    itself (see "A filesystem that went read-only by itself"), run on the held
    mount. A mount below SOURCE is no check: the clone does not hold it. After
    this the daemon holds the tree by descriptor only: the clone's root.
-3. Cache database directory: create it mode 0700 if it does not exist; warn
-   (but still start) if an existing one is group- or world-accessible. The
+3. Cache database directory: create it mode 0700 if it does not exist. The
    cache holds metadata as sensitive as SOURCE's -- every cached name,
    attribute, xattr and symlink target, including those of directories a
-   reader cannot list -- so it must not be readable by anyone but root.
-4. Open `cache_db` (and check any existing `-wal`/`-shm`) with
-   `O_NOFOLLOW`, creating the database mode 0600 (SQLite gives the
-   `-wal`/`-shm` files it creates the same mode). Refuse to start if the
-   path is a symlink or not a regular file. Refuse if the file grants
-   more access than SOURCE's root directory does: its owner must be
-   root or that directory's owner; group read/write only if its group is
-   the directory's group and the directory grants the group the same;
-   other read/write only if the directory grants others the same. The
-   error names both sets of owner, group and mode. A file that passes but
-   is not mode 0600 (made by an older build) is `fchmod`ed to 0600 with a
-   WARNING. This is a configuration check, not a defense against a
-   hostile cache directory: the directory is not treated as a trust
-   boundary (decision 2026-10-06). Then take an exclusive, non-blocking
-   `flock`; refuse to start if another process holds it.
+   reader cannot list -- so what dcfs makes for it is root's alone.
+4. Open `cache_db`, creating it mode 0600 (SQLite gives the `-wal`/`-shm`
+   files it creates the mode of the database). The mode and the owner of a
+   directory or a file that is there already are the administrator's: dcfs
+   neither checks nor changes them, and follows a symlink to the database
+   (russ, 2026-10-17: "if the administrator opens it up, don't step on their
+   choice"). Then take an exclusive, non-blocking `flock`; refuse to start if
+   another process holds it.
 5. Open the SQLite connection: WAL, `synchronous=NORMAL`, foreign keys on,
    `temp_store=MEMORY`, and no busy timeout or busy handler: one daemon owns
    a cache database (step 4's `flock`), so a lock that is not free is an
