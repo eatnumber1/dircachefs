@@ -4,9 +4,11 @@
 #include <bits/time.h>
 // include-cleaner attributes struct iovec to this header, not <sys/uio.h>.
 #include <bits/types/struct_iovec.h>
+#include <endian.h>
 #include <fcntl.h>
 #include <linux/fs.h>
 #include <linux/fuse.h>
+#include <linux/nfs4.h>
 #include <linux/stat.h>
 #include <sys/ioctl.h>  // IWYU pragma: keep (FS_IOC_* macros)
 #include <sys/mman.h>
@@ -421,12 +423,74 @@ bool FakeInterrupts::Interrupted() {
 
 bool FakeInterrupts::Killed() { return deadly && Interrupted(); }
 
-void ExpectTraceIsRead(std::string_view suite) {
-  std::vector<std::string_view> traced =
+void ExpectTraceIsRead(std::string_view suite, std::string_view path) {
+  std::vector<std::string_view> suites =
       absl::StrSplit(DCFS_TRACED_SUITES, ',');
-  EXPECT_TRUE(suite == "DirCacheFSTest" || absl::c_contains(traced, suite))
+  EXPECT_TRUE(suite == "DirCacheFSTest" || absl::c_contains(suites, suite))
       << "no dir_cache_fs_trace_*_test runs " << suite
       << ": add it to DIR_CACHE_FS_TRACED_SUITES in dcfs/traced_suites.bzl";
+  std::string_view file = path.substr(path.rfind('/') + 1);
+  std::vector<std::string_view> files = absl::StrSplit(DCFS_TRACED_FILES, ',');
+  EXPECT_TRUE(absl::c_contains(files, file))
+      << "no dir_cache_fs_trace_*_test runs " << file << ": add its subject to "
+      << "DIR_CACHE_FS_TRACED_SUBJECTS in dcfs/traced_suites.bzl";
+}
+
+std::string MkdirBody(std::string_view name) {
+  struct fuse_mkdir_in in = {};
+  in.mode = kDirMode;
+  std::string body;
+  AppendBytes(body, in);
+  body.append(name);
+  body.push_back('\0');
+  return body;
+}
+
+std::string Nfs4AclRefusing(const std::vector<int> &refused) {
+  constexpr uint32_t kRead = NFS4_ACE_READ_DATA;
+  constexpr uint32_t kReadWrite =
+      kRead | NFS4_ACE_WRITE_DATA | NFS4_ACE_APPEND_DATA;
+  std::string list;
+  auto word = [&list](uint32_t value) {
+    std::array<char, sizeof(uint32_t)> bytes{};
+    Store(std::span<char>(bytes), htobe32(value));
+    list.append(bytes.begin(), bytes.end());
+  };
+  auto entry = [&](uint32_t type, std::string_view who, uint32_t rights) {
+    word(type);
+    word(0);
+    word(rights);
+    word(static_cast<uint32_t>(who.size()));
+    list.append(who);
+    while (list.size() % sizeof(uint32_t) != 0) list.push_back('\0');
+  };
+  constexpr uint32_t kEntriesOfNobody = 3;
+  word(kEntriesOfNobody + static_cast<uint32_t>(refused.size()));
+  entry(NFS4_ACE_ACCESS_ALLOWED_ACE_TYPE, "OWNER@", kReadWrite);
+  for (int user : refused) {
+    entry(NFS4_ACE_ACCESS_DENIED_ACE_TYPE, absl::StrCat(user), kRead);
+  }
+  entry(NFS4_ACE_ACCESS_ALLOWED_ACE_TYPE, "GROUP@", kRead);
+  entry(NFS4_ACE_ACCESS_ALLOWED_ACE_TYPE, "EVERYONE@", kRead);
+  return list;
+}
+
+int IoctlResult(const Reply &reply) {
+  if (reply.error != 0) return reply.error;
+  struct fuse_ioctl_out out = {};
+  if (reply.payload.size() < sizeof(out)) return -EPROTO;
+  ReadBytes(reply.payload, out);
+  return out.result;
+}
+
+void CountBackingCalls::BackingCall(Context & /*ctx*/, std::string_view what,
+                                    absl::SourceLocation /*site*/) {
+  if (what == what_) ++count;
+}
+
+void LifetimeSteps::LifetimeChanged(Context &, Ino, LifetimeStep step,
+                                    uint64_t arg, LifetimeFn) {
+  steps.emplace_back(step, arg);
 }
 
 }  // namespace dcfs

@@ -2048,7 +2048,7 @@ but the trace does not follow one yet).
 ### The traces
 
 - `//dcfs:dir_cache_fs_trace_test` runs the DirCacheFS tests
-  (`dcfs/dir_cache_fs_test.cc` and those of `TRACE_GROUP_BINARIES`) and
+  (`dcfs/dir_cache_fs_test.cc` and those of `DIR_CACHE_FS_TRACED_SUBJECTS`) and
   validates every test that records (`StartTrace()`): a release and a
   MKDIR during a sync point's syncfs
   (`ReleaseDuringASyncPointKeepsTheDirtyRow`,

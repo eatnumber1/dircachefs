@@ -850,7 +850,7 @@ void InvariantChecker::CheckRunStarting(Context &ctx) {
   // Likewise the crashed run's written files: the start's late close ended
   // their written holds (they are this run's no more), until they leave
   // written_. Only a harness that starts a run under a DirCacheFS still
-  // alive has any (dir_cache_fs_test's StartRun calls, e.g.
+  // alive has any (the DirCacheFS tests' StartRun calls, e.g.
   // OpenOlderThanTheRunIsLeftOutUntilReleased): a real start's DirCacheFS
   // is a new one, whose written_ is empty.
   stale_written_.clear();

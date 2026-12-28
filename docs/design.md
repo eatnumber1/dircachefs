@@ -3057,7 +3057,7 @@ Step 23.4.
   filesystem that does not answer the fault; row F1635's FUSE change, which
   would copy the argument in, removes that. The reply carries
   no bytes, so the caller's u32 stays as it was, as natively
-  (`dir_cache_fs_test`, `AShutdownGoesToTheBackingWithTheCallersOwnFlag` and
+  (`dir_cache_fs_ioctl_test`, `AShutdownGoesToTheBackingWithTheCallersOwnFlag` and
   the three tests after it; `kernel_facts_shutdown_test.cc` pins the
   native answers). Then dcfs is over a crashed backing filesystem ("A
   crashed backing filesystem", under "Power loss and recovery"), with the
@@ -3569,7 +3569,7 @@ call therefore follows three rules.
    journal-data flag on `FS_IOC_SETFLAGS` (`CAP_SYS_RESOURCE`,
    fs/ext4/ioctl.c:ext4_ioctl_setflags (Linux v7.3-rc7);
    `ARootSetsJournalDataOnlyWithCapSysResourceAsNatively`,
-   `dir_cache_fs_test`'s `AFlagsSetCarriesTheCallersOwnCapSysResource`).
+   `dir_cache_fs_ioctl_test`'s `AFlagsSetCarriesTheCallersOwnCapSysResource`).
    Unknown means absent here too, a known limit: a root `/proc` cannot
    vouch for (a caller outside dcfs's pid namespace, which comes with pid
    0, as a privileged container's; one that exited; one in another user
@@ -3748,8 +3748,9 @@ it the client's uid with the thread's own groups, a client's `chmod g+s` would
 lose the bit. What that leaves open: while the kernel holds an old group, as
 above, such a caller can set setgid for the new one without being in it.
 
-The tests: `dir_cache_fs_test`'s `ChmodAfterAnUnrecordedChownTest` and
-`ACallerOfUnknownGroupsSetsSetgid`, `caller_capabilities_test`'s
+The tests: `dir_cache_fs_privileges_test`'s
+`ChmodAfterAnUnrecordedChownTest` and `ACallerOfUnknownGroupsSetsSetgid`,
+`caller_capabilities_test`'s
 `ANamespacedCapFownerHolderChangesTheModeOfItsIds`.
 
 A `linkat` creates no new owner or group, but its name can take a block, which
@@ -3767,7 +3768,8 @@ reserve or past a quota, which ask for `CAP_SYS_RESOURCE`
 (`PassthroughRightsFactsTest`'s `ALinkMadePastTheChecksKeepsToTheQuota`). The
 tests: `caller_capabilities_test`'s `ALinkUsesRootsReserveAsNatively`,
 `ANamespacedCapFownerHolderLinksTheFilesOfItsIds` and
-`AUserLinksEachKindOfObjectAsNatively`, and `dir_cache_fs_test`'s
+`AUserLinksEachKindOfObjectAsNatively`, and
+`dir_cache_fs_privileges_test`'s
 `ACallerOfUnknownGroupsLinksByTheRightOfAGroup`.
 
 **Stay root:**
