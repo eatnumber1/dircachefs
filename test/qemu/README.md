@@ -2605,6 +2605,12 @@ How it boots, in `qemu_test(systemd_image = ..., boots = 2)`:
    does not run a waiting job afterwards. A stop or a reboot then stands until
    something else wakes it, with a plain bind mount as with dcfs (8 of 7,374
    stops with the default, 0 of 9,048 with the limit raised, 2026-12-27).
+   A second fault of systemd 257 stopped 3 of 400 reboots with the limit
+   raised: it takes the order of a `_netdev` mount from `/run/mount/utab`, and
+   when the entry is gone there before the mount is, it forgets the order and
+   never runs the stop of `network-online.target`, which waited for the mount.
+   So that line of fstab also has `x-systemd.after=network-online.target`,
+   which systemd keeps.
 3. `dcfs-test.service` (after `multi-user.target`) runs
    `guest/systemd_run.sh`: it starts the memory sampler again (the one
    `guest/init` started lives in the old root; the program is the file

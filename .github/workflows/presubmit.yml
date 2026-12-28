@@ -138,3 +138,13 @@ jobs:
           TIP: ${{ steps.range.outputs.tip }}
       - name: The presubmit, with every test
         run: exec "$RUNNER_TEMP/history_gate"
+      # test/non_root_module/README.md. No test can do this: Bazel runs none in
+      # another module. Nothing is built: 72 s on 4 CPUs with the downloads
+      # cached (2026-12-26). The override is the compiler the job already has:
+      # this module has another name for it, and would download and unpack the
+      # release again (4 minutes). bedrock has one of its own, which comes from
+      # the contents cache.
+      - name: Analyze the repository as another module's dependency
+        if: ${{ !cancelled() }}
+        working-directory: test/non_root_module
+        run: ../../tools/bazel build --nobuild --repository_cache=$HOME/.cache/bazel-repo-cache --repo_contents_cache=$HOME/.cache/bazel-repo-contents --override_repository=dircachefs++llvm_distribution+dcfs_llvm=$DCFS_BAZEL_EXTERNAL/+llvm_distribution+dcfs_llvm --target_pattern_file=targets.txt

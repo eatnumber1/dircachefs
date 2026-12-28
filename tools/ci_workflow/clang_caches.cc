@@ -261,14 +261,12 @@ Problems AnalyzerProblems(const Workflow &ci) {
     Require(absl::StrContains(steps.build->condition, "cache-hit != 'true'"),
             "the build runs on a hit", problems);
   }
-  // What another step built would not be in the analyzer's cache. The step for
-  // the module of test/non_root_module only analyzes it.
+  // What another step built would not be in the analyzer's cache.
   for (const WorkflowStep *step : JobSteps(ci, kAnalyzer.job)) {
-    Require(step == steps.build ||
-                !absl::StrContains(step->script, "bazel build") ||
-                absl::StrContains(step->script, "bazel build --nobuild"),
-            absl::StrCat("step ", step->name, " builds outside the cache"),
-            problems);
+    Require(
+        step == steps.build || !absl::StrContains(step->script, "bazel build"),
+        absl::StrCat("step ", step->name, " builds outside the cache"),
+        problems);
   }
   if (steps.test != nullptr) {
     Require(absl::StrContains(steps.test->script,

@@ -66,8 +66,8 @@ TEST(AnalyzerTest, BadJobsAreRejected) {
             .new_text = "analyzerbuild.outcome != 'success' && steps"},
            {.old_text = "--build_tag_filters=llvm_static_analyzer",
             .new_text = "--nobuild"},
-           {.old_text = "tools/bazel build --nobuild",
-            .new_text = "tools/bazel build"},
+           {.old_text = "tools/bazel run --script_path",
+            .new_text = "tools/bazel build --script_path"},
            {.old_text = "steps.analyzer.outputs.cache-hit != 'true' && "
                         "steps.analyzerbuild",
             .new_text = "steps.analyzerbuild"},
