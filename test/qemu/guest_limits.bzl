@@ -671,6 +671,7 @@ GUEST_LIMITS = {
     "//test/qemu:kernel_facts_nfs_parent_test_6_12": ("moderate", 5, 25.6, 26.2, "2026-12-25", "plain"),
     "//test/qemu:kernel_facts_nfs_parent_test_latest": ("moderate", 5, 23.3, 25.4, "2026-12-25", "plain"),
     "//test/qemu:kernel_facts_nfs_test_6_12": ("long", 5, 95.7, 136.4, "2026-12-23", "plain"),
+    "//test/qemu:nfs_directory_names_fix_test": ("moderate", 5, 30.9, 33.3, "2026-12-28", "plain"),
     "//test/qemu:kernel_facts_nfs_test_latest": ("long", 22, 107.8, 208, "2026-12-26", "plain"),
     "//test/qemu:kernel_facts_nfs_test": ("long", 10, 89.1, 148.3, "2026-12-23", "plain"),
     "//test/qemu:kernel_facts_lease_test_btrfs": ("moderate", 5, 11, 35.6, "2026-12-22", "asan"),

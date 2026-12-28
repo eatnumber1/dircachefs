@@ -96,6 +96,7 @@
 #include "test/qemu/guest/guest.h"
 #include "test/qemu/guest/kernel_facts_nfs.h"
 #include "test/qemu/guest/nfs_booted_client.h"
+#include "test/qemu/guest/nfs_directory_names.h"
 #include "test/qemu/guest/nfs_server.h"
 #include "test/qemu/guest/nfsd_delegations.h"
 #include "test/qemu/guest/posix_acl.h"
@@ -5235,19 +5236,20 @@ struct NamesCase {
 std::vector<NamesCase> NamesCases() {
   using enum NameStep;
   constexpr std::string_view kServers = "a new, gone none, new there";
-  constexpr std::string_view kOld = "a old, gone there, new none";
+  bool fixed = AttributesAreTakenBeforeTheDelegation();
+  std::string_view old = fixed ? kServers : "a old, gone there, new none";
   return {
-      {.tag = "statx", .steps = {kList, kChange, kStatDirectory}, .want = kOld},
+      {.tag = "statx", .steps = {kList, kChange, kStatDirectory}, .want = old},
       {.tag = "statx_twice",
        .steps = {kList, kChange, kStatDirectory, kStatDirectory},
-       .want = kOld},
+       .want = old},
       {.tag = "own_create",
        .steps = {kList, kChange, kStatDirectory, kCreate},
-       .want = kOld},
+       .want = old},
       // "gone" is not in the listing, so nothing mends it.
       {.tag = "listed",
        .steps = {kList, kChange, kStatDirectory, kList},
-       .want = "a new, gone there, new there"},
+       .want = fixed ? kServers : "a new, gone there, new there"},
       {.tag = "another_change",
        .steps = {kList, kChange, kStatDirectory, kChangeAgain, kStatDirectory},
        .want = kServers},
@@ -5297,8 +5299,9 @@ struct LongListingCase {
 };
 
 std::vector<LongListingCase> LongListingCases(bool delegates) {
+  bool keeps_old = delegates && !AttributesAreTakenBeforeTheDelegation();
   std::vector<LongListingCase> cases = {
-      {.tag = "default", .want = delegates ? "some" : "none"},
+      {.tag = "default", .want = keeps_old ? "some" : "none"},
       {.tag = "no_lookup_cache", .options = "nosharecache,lookupcache=none"}};
   // Each READDIR brings the handles then; Linux v6.12's client has no such
   // option.
@@ -5631,7 +5634,9 @@ TEST_F(NfsDelegationFactsTest, AMountBesideAnotherHasItsOldNames) {
         MountExportAgain(first, NfsClientVersion::kV42, /*options=*/""));
     Pin(absl::StrCat("names.anew_beside_another", below),
         NamesHad(at_server, absl::StrCat(anew, name)),
-        was.empty() ? kServers : "a old, gone there, new none");
+        was.empty() || AttributesAreTakenBeforeTheDelegation()
+            ? kServers
+            : "a old, gone there, new none");
     ASSERT_OK_AND_ASSIGN(std::string alone, Remount(NfsClientVersion::kV42));
     Pin(absl::StrCat("names.anew_alone", below),
         NamesHad(at_server, absl::StrCat(alone, name)), kServers);
@@ -5711,15 +5716,14 @@ TEST_F(NfsDelegationFactsTest, ADelegatedDirectoryAsksNothingAgain) {
 }
 
 // The client's names in a directory after a statx that asked the server, where
-// the directory changed there. The statx gives the directory another verifier,
-// and the client asks for each name again (fs/nfs/dir.c:nfs_check_verifier).
-//
-// But Linux v7.3.9 may take a delegation of the directory with that GETATTR
-// (nfs4proc.c:_nfs4_proc_getattr), and then it takes the new change attribute
-// and leaves the verifier (inode.c:nfs_update_inode): it has the old names
-// until it sees another change of the directory. One that it had before is
-// recalled before the change is made, and does no harm. With lookupcache=none
-// it asks for each name, but for one it was told under the delegation.
+// the directory changed there. The new verifier makes it ask for each name
+// again (fs/nfs/dir.c:nfs_check_verifier). But Linux v7.3.9 may take a
+// delegation of the directory with that GETATTR (nfs4proc.c:
+// _nfs4_proc_getattr), and leaves the verifier then (inode.c:nfs_update_inode):
+// it has the old names until it sees another change, unless it has the patch
+// (AttributesAreTakenBeforeTheDelegation). A delegation from before is recalled
+// before the change, and does no harm. With lookupcache=none it asks for each
+// name, but for one it was told under the delegation.
 TEST_F(NfsDelegationFactsTest, NamesUnderADelegationOfTheDirectory) {
   // Each run takes its delegation before the first of them changes a directory
   // that is delegated. The last case of the suite, as delegations are recalled
