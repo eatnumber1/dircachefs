@@ -57,7 +57,10 @@ links go; the indexes list the rest.
    an existing path would do, or depend on a scratch script that is not
    checked in?
    [reuse existing paths](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/design/reuse-existing-paths.md)
-9. Did you read `docs/abseil-utilities.md` before writing code it covers?
+9. Did you search the catalogue of helpers before you wrote a function, type or
+   macro for others to use, and read `docs/abseil-utilities.md` before writing
+   code it covers?
+   [search first](/docs/rules/style/search-before-writing.md),
    [reach for Abseil](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/reach-for-abseil.md)
 10. Is the new code covered, error paths included, by a test that runs where
     coverage collects it (a guest, not host-only), and the coverage baseline

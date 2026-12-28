@@ -607,6 +607,7 @@ the guide. A rule a check enforces is in
 ## 7. Docs and commits
 
 - [Where things go](/docs/rules/style/where-things-go.md)
+- [Search before you write a helper](/docs/rules/style/search-before-writing.md)
 -
   [Prose](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/prose-style.md)
 - [Markdown

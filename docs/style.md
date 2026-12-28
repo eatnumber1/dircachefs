@@ -525,6 +525,7 @@ the protocol step. When a model covers a fixed bug, the fixed bug must have a
 
 - `docs/design.md` must hold each design decision. `docs/limitations.md` must
   state each limitation. `docs/plan/` must hold the plan and the log. [details](/docs/rules/style/where-things-go.md)
+- Before an author adds a helper, the author must search the helper catalogue. [details](/docs/rules/style/search-before-writing.md)
 - A document must use full sentences. A document must not contain marketing. A
   measured number must carry a unit, a date and an environment. A decision must
   name the maker and the date of the decision. A heading must use sentence

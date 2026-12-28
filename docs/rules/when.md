@@ -36,6 +36,8 @@ the rules that say when they apply are here.
   processes](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/kill-only-your-own.md)
 - You are about to use pkill or pgrep: [No pkill of
   yourself](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/agents/no-pkill-self.md)
+- You are about to write a function, type or macro that others may use:
+  [Search before you write a helper](/docs/rules/style/search-before-writing.md)
 - You bring the main checkout up to date or work near it: [The main
   checkout](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/main-checkout-never-dirty.md)
 - You build or test, or you start a project: [Build on

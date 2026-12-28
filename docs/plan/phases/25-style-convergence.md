@@ -5159,6 +5159,28 @@ Owner: not yet assigned. Dependencies: 25.27a for (a) and (b); 25.111 for
 catalogue with its signature and target, and a stale checked-in copy fails
 the test (each fails first).
 
+As built (2026-12-28), `//tools/helpers`
+([README](/tools/helpers/README.md)):
+
+- (a) An aspect over each package's `style_findings` finds the headers, those
+  of bedrock, fusewire and groundrules among them, and Clang reads each as the
+  build compiles it. `//tools/dedup` reads the bodies of functions in sources,
+  so it gave the parser and the flags and not the declarations. No copy is
+  checked in, so none can be stale.
+- (b) `helpers search TEXT` and `helpers header PATH`. The rule
+  `docs/rules/style/search-before-writing.md`, in `AGENTS.md` and in the coder
+  checklist, asks for a search before a helper is written.
+- (c) Not built. No program writes briefs any more: `foreman.py`, which was to
+  put the selection into them, is deleted. An agent searches for what it needs
+  instead, and `helpers header PATH` is the skeleton of a header that the
+  amendment asks for. Embeddings did not beat the deterministic baseline in any
+  of the three uses measured
+  (`docs/plan/notes/embeddings-benchmark-2026-10-24/report.md`), so the search
+  is by words.
+- (d) Not measured. The harness of 25.111 that counted tokens a dispatch is
+  deleted with the foreman. `//tools/dedup:similar_functions_all` still finds
+  helpers that were written twice.
+
 ## 25.116 Parse, don't validate (russ, 2026-10-24)
 
 russ, 2026-10-24: "I like your fourth measure of parse, don't validate. Let's

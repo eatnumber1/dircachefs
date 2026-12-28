@@ -71,8 +71,27 @@ cc_test(
     ],
 )
 
-# The functions of a source, by Clang's own parser. The tag and the constraint
-# are those of //third_party/llvm:clang_tooling.
+# A source by Clang's own parser. The tag and the constraint are those of
+# //third_party/llvm:clang_tooling.
+cc_library(
+    name = "parsed_source",
+    srcs = ["parsed_source.cc"],
+    hdrs = ["parsed_source.h"],
+    tags = ["llvm_static_analyzer"],
+    target_compatible_with = NOT_SANITIZER_COMPATIBLE,
+    visibility = ["//tools/helpers:__pkg__"],
+    deps = [
+        "//third_party/llvm:clang_analysis",
+        "//third_party/llvm:clang_tooling",
+        "@absl//absl/base:nullability",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/status",
+        "@absl//absl/strings",
+        "@bedrock//bedrock:status",
+    ],
+)
+
+# The functions of a source.
 cc_library(
     name = "defined_functions_lib",
     srcs = ["defined_functions.cc"],
@@ -80,11 +99,12 @@ cc_library(
     tags = ["llvm_static_analyzer"],
     target_compatible_with = NOT_SANITIZER_COMPATIBLE,
     deps = [
+        ":parsed_source",
         ":similar_functions_lib",
-        "@bedrock//bedrock:status",
         "//third_party/llvm:clang_analysis",
         "//third_party/llvm:clang_tooling",
         "@absl//absl/base:nullability",
+        "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
     ],
