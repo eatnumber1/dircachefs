@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // OpenFiles by itself: its counts, its handles and what it refuses. That each
-// open's descriptors and registration end is dir_cache_fs_test.cc's.
+// open's descriptors and registration end is dir_cache_fs_open_test.cc's.
 #include "dcfs/open_files.h"
 
 #include <cstdint>

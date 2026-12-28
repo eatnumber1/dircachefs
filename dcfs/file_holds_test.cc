@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // FileHolds by itself, over a cache with no source: when a hold has its row,
 // and which holds are unmarked. What opens, releases and stops make of them,
-// and the cache's mark, are dir_cache_fs_test.cc's.
+// and the cache's mark, are dir_cache_fs_open_test.cc's and
+// dir_cache_fs_restart_test.cc's.
 #include "dcfs/file_holds.h"
 
 #include <memory>

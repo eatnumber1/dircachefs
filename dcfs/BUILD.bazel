@@ -5,7 +5,7 @@ load("@bedrock//test/qemu:wrapper_calls.bzl", "wrapped_cc_test")
 load("@bedrock//tools:style_checks.bzl", "style_findings_here")
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
 load("@rules_cc//cc/toolchains:fdo_profile.bzl", "fdo_profile")
-load("//dcfs:traced_suites.bzl", "DIR_CACHE_FS_TRACED_SUITES")
+load("//dcfs:traced_suites.bzl", "DIR_CACHE_FS_TRACED_SUBJECTS", "DIR_CACHE_FS_TRACED_SUITES")
 load("//formal:trace.bzl", "tla_trace_test")
 load("//test/qemu:host_only.bzl", "SHORT_OF_TSAN_COMPATIBLE")
 load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
@@ -3039,9 +3039,14 @@ wrapped_qemu_cc_test(
     size = "small",
     srcs = [
         # The files with a test of the list, and no others.
+        "dir_cache_fs_boundary_test.cc",
+        "dir_cache_fs_invariants_test.cc",
+        "dir_cache_fs_ioctl_test.cc",
+        "dir_cache_fs_privileges_test.cc",
         "dir_cache_fs_restart_test.cc",
         "dir_cache_fs_sync_test.cc",
         "dir_cache_fs_test.cc",
+        "dir_cache_fs_xattr_test.cc",
     ],
     args = [
         "--dcfs_wrapper_cover=DIR_CACHE_FS_WRAPPER_COVER in dcfs/BUILD.bazel",
@@ -3066,7 +3071,7 @@ wrapped_qemu_cc_test(
     linkopts = DIR_CACHE_FS_TEST_WRAPS,
     # About 200 tests a guest: eight shards for 1,400 tests kept the slowest
     # under the two minutes aimed at under coverage (2026-12-23).
-    shard_count = 4,
+    shard_count = 2,
     # Off: the firings of a sharded run cannot be summed over its guests
     # (bedrock/testonly/wrapper_calls.h); dir_cache_fs_wrappers_test proves
     # them.
@@ -3078,11 +3083,18 @@ wrapped_qemu_cc_test(
 # dir_cache_fs_test: the tests that dir_cache_fs_wrappers_test runs are left to
 # it.
 DIR_CACHE_FS_SUBJECT_TESTS = [
+    "dir_cache_fs_boundary_test",
+    "dir_cache_fs_hidden_names_test",
+    "dir_cache_fs_invariants_test",
+    "dir_cache_fs_ioctl_test",
     "dir_cache_fs_nfs_test",
+    "dir_cache_fs_open_test",
+    "dir_cache_fs_privileges_test",
     "dir_cache_fs_restart_test",
     "dir_cache_fs_stale_test",
     "dir_cache_fs_sync_test",
     "dir_cache_fs_times_test",
+    "dir_cache_fs_xattr_test",
 ]
 
 [
@@ -3334,9 +3346,9 @@ wrapped_qemu_cc_test(
 # validation time each target took, measured: 225, 208 and 448 s under load at
 # the first split, whence the second); C is the rest of DirCacheFSTest, as a
 # negative filter, and D the other suites that record a trace
-# (DIR_CACHE_FS_TRACED_SUITES, whose check leaves none out). The groups
-# `restart` and `times` are the suites of that list in the files of those
-# names. `dir_cache_fs_trace_test` is the suite of the six.
+# (DIR_CACHE_FS_TRACED_SUITES, whose check leaves none out). Each of
+# DIR_CACHE_FS_TRACED_SUBJECTS is a group of its own, of the file of that name.
+# `dir_cache_fs_trace_test` is the suite of them all.
 TRACE_GROUP_A = [
     "DirCacheFSTest.CommonRequestsMatchTheModel",
     "DirCacheFSTest.TmpfileLinkedIntoANameIsACreate",
@@ -3344,9 +3356,6 @@ TRACE_GROUP_A = [
     "DirCacheFSTest.TraceScenarioMkdirDuringListing",
     "DirCacheFSTest.UnknownAttributesAreRefreshed",
     "DirCacheFSTest.TmpfileRowGoesAtTheStartAfterACrash",
-    "DirCacheFSTest.LastForgetOfAWrittenFileReconcilesItsAttributes",
-    "DirCacheFSTest.WritableOpenAfterChattrThroughDcfsIsRefused",
-    "DirCacheFSTest.WritableOpenOfAnAppendOnlyFileNeedsOAppend",
     "DirCacheFSTest.ReleaseDuringASyncPointKeepsTheDirtyRow",
 ]
 
@@ -3357,8 +3366,6 @@ TRACE_GROUP_B = [
     "DirCacheFSTest.ForgetMultiTakesOffEachEntrysCount",
     "DirCacheFSTest.RenameOverAnOpenFileRetiresItAtTheLastRelease",
     "DirCacheFSTest.CrashBetweenUnlinkAndPhase3LeavesNoRow",
-    "DirCacheFSTest.AnAppendingWriterKeepsTheFirstWritersFd",
-    "DirCacheFSTest.WritableOpenAfterChattrMinusIWritesThroughItsFd",
     "DirCacheFSTest.RefusedAndFsxattrFlagChangesMatchTheRevalModel",
     "DirCacheFSTest.TraceScenarioUnlink",
     "DirCacheFSTest.OutOfBandReplacementGetsEstaleFromItsHandle",
@@ -3373,14 +3380,12 @@ TRACE_GROUP_FILTERS = {
     # were 59 and the checks of their traces 64).
     "c": "DirCacheFSTest.*-" + ":".join(TRACE_GROUP_A + TRACE_GROUP_B),
     "d": ":".join([suite + ".*" for suite in DIR_CACHE_FS_TRACED_SUITES]),
-    "restart": ":".join([suite + ".*" for suite in DIR_CACHE_FS_TRACED_SUITES]),
-    "times": ":".join([suite + ".*" for suite in DIR_CACHE_FS_TRACED_SUITES]),
-}
-
-# The guest binary of the groups whose tests are not in dir_cache_fs_test.
-TRACE_GROUP_BINARIES = {
-    "restart": ":dir_cache_fs_restart_test_bin",
-    "times": ":dir_cache_fs_times_test_bin",
+} | {
+    name: ":".join([
+        suite + ".*"
+        for suite in ["DirCacheFSTest"] + DIR_CACHE_FS_TRACED_SUITES
+    ])
+    for name in DIR_CACHE_FS_TRACED_SUBJECTS
 }
 
 [
@@ -3389,7 +3394,9 @@ TRACE_GROUP_BINARIES = {
         out = "dir_cache_fs_trace_%s.cpio.gz" % group,
         args = ["--gtest_filter=" + filt],
         disks = [("vdb", "ext4")],
-        test = TRACE_GROUP_BINARIES.get(group, ":dir_cache_fs_test_bin"),
+        test = ":dir_cache_fs_%stest_bin" % (
+            group + "_" if group in DIR_CACHE_FS_TRACED_SUBJECTS else ""
+        ),
     )
     for group, filt in TRACE_GROUP_FILTERS.items()
 ]
