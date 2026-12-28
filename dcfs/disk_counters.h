@@ -31,8 +31,6 @@ struct DiskIos {
   uint64_t completed = 0;
   // Whether one is under way.
   bool in_flight = false;
-
-  friend bool operator==(const DiskIos &, const DiskIos &) = default;
 };
 
 // What the text of one stat file of /sys/block says.

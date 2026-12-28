@@ -19,6 +19,9 @@ constexpr size_t kVectors = 64;
 // Upstream's vectors: the hash of the first n of the bytes 0, 1, 2... under
 // the key 0..15. They show that the right function is linked, with the right
 // rounds and output length.
+//
+// No proof replaces them: it would compare the function with a second statement
+// of it, and only these vectors could tell that the statement is SipHash.
 TEST(SipHashTest, AgreesWithThePublishedVectors) {
   SipHashKey key = {};
   absl::c_iota(key, uint8_t{0});

@@ -643,15 +643,20 @@ cc_library(
     ],
 )
 
+# std::sort of strings, which exact_memory_stubs.cc replaces.
+SORTED_STRINGS = (
+    "_ZNSt3__111__introsortB9nqn230108INS_17_ClassicAlgPolicyERNS_6__lessIvv" +
+    "EEPNS_12basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEELb0EEEvT1" +
+    "_SC_T0_NS_15iterator_traitsISC_E15difference_typeEb"
+)
+
 # The symbols that exact_memory_stubs.cc, report_text_stubs.cc and
 # error_text_stubs.cc replace beside replaced_names.txt.
 ERROR_TEXT_REPLACED = [
     "_ZN4absl12lts_202608176Status23MakeRepFromStringRvalueEmONSt3__" +
     "112basic_stringIcNS2_11char_traitsIcEENS2_9allocatorIcEEEENS2_" +
     "15source_locationE",
-    "_ZNSt3__111__introsortB9nqn230108INS_17_ClassicAlgPolicyERNS_6__lessIvv" +
-    "EEPNS_12basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEELb0EEEvT1" +
-    "_SC_T0_NS_15iterator_traitsISC_E15difference_typeEb",
+    SORTED_STRINGS,
 ]
 
 # The proofs of dcfs/mount_flags_test.cc.
@@ -1342,15 +1347,120 @@ call_proof(
         "_ZN7bedrock15BackingUnlinkatENS_5DirFdENSt3__117basic_string_viewIcNS" +
         "1_11char_traitsIcEEEEi",
         "_ZN7bedrock8syscalls5closeENS_14FileDescriptorE",
-        "_ZNSt3__111__introsortB9nqn230108INS_17_ClassicAlgPolicyERNS_6__lessIvv" +
-        "EEPNS_12basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEELb0EEEvT1" +
-        "_SC_T0_NS_15iterator_traitsISC_E15difference_typeEb",
+        SORTED_STRINGS,
     ],
     source = "proof_only/harness_cache_mark.cc",
     stubs = [":mark_stubs"],
     deps = [
         ":mark_ghost",
         "//dcfs:cache_mark",
+        "@bedrock//bedrock:status",
+    ],
+)
+
+cc_library(
+    name = "handle_ghost",
+    hdrs = ["handle_ghost.h"],
+    deps = ["@bedrock//bedrock:syscalls"],
+)
+
+cc_library(
+    name = "handle_stubs",
+    srcs = ["proof_only/handle_stubs.cc"],
+    deps = [
+        ":handle_ghost",
+        ":io_ghost",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@bedrock//bedrock:backing_syscalls",
+        "@bedrock//bedrock:span_of",
+        "@bedrock//bedrock:status",
+        "@bedrock//bedrock:syscalls",
+    ],
+)
+
+call_proof(
+    name = "file_handle",
+    src = "file_handle.cc",
+    last = [
+        ":exact_memory_stubs",
+        ":report_text_stubs",
+    ],
+    plants = [
+        (
+            "a_links_target",
+            "another-name",
+            "return NameToHandle(dirfd, name, 0);",
+            "return NameToHandle(dirfd, name, AT_SYMLINK_FOLLOW);",
+        ),
+        (
+            "a_missing_name_is_an_io_error",
+            "errno",
+            "return NameToHandle(dirfd, name, 0);",
+            "absl::StatusOr<FileHandle> made = " +
+            "NameToHandle(dirfd, name, 0);\n" +
+            "  if (!made.ok()) return ErrnoToStatus(EIO, \"\");\n" +
+            "  return made;",
+        ),
+        (
+            "too_little_room",
+            "too-little-room",
+            "  handle->handle_bytes = MAX_HANDLE_SZ;",
+            "  handle->handle_bytes = MAX_HANDLE_SZ - 1;",
+        ),
+        (
+            "the_type_left_out",
+            "handle",
+            "  fh.handle_type = handle->handle_type;\n",
+            "",
+        ),
+        (
+            "the_parent_listed_on_the_source",
+            "on-another-mount",
+            "ASSIGN_OR_RETURN(quiet, OpenQuietly(mounts, O_PATH));",
+            "ASSIGN_OR_RETURN(const FileDescriptor *source, mounts.Get());\n" +
+            "    ASSIGN_OR_RETURN(quiet, OpenOn(*source, O_PATH));",
+        ),
+        (
+            "the_first_open_not_held",
+            "first-let-go",
+            "ASSIGN_OR_RETURN(quiet, OpenQuietly(mounts, O_PATH));",
+            "RETURN_IF_ERROR(OpenQuietly(mounts, O_PATH).status());",
+        ),
+        (
+            "no_mount_is_an_io_error",
+            "no-mount",
+            "  ASSIGN_OR_RETURN(const FileDescriptor *mount_fd, mounts.Get());\n" +
+            "  return OpenOn(",
+            "  if (!mounts.Get().ok()) return ErrnoToStatus(EIO, \"\");\n" +
+            "  ASSIGN_OR_RETURN(const FileDescriptor *mount_fd, mounts.Get());\n" +
+            "  return OpenOn(",
+        ),
+        (
+            "the_bytes_lost",
+            "other-bytes",
+            "  absl::c_copy(bytes, " +
+            "static_cast<uint8_t *>(handle->f_handle));\n",
+            "  absl::c_fill(SpanOf<uint8_t>(handle->f_handle, bytes.size()),\n" +
+            "               uint8_t{0});\n",
+        ),
+    ],
+    replaced = [
+        "_ZN7bedrock21BackingNameToHandleAtENS_5DirFdENSt3__117basic_string_vi" +
+        "ewIcNS1_11char_traitsIcEEEER11file_handleRii",
+        "_ZN7bedrock21BackingOpenByHandleAtERKNS_14FileDescriptorERK11file_han" +
+        "dlei",
+        "_ZN7bedrock8syscalls5closeENS_14FileDescriptorE",
+        SORTED_STRINGS,
+    ],
+    source = "proof_only/harness_file_handle.cc",
+    stubs = [":handle_stubs"],
+    deps = [
+        ":handle_ghost",
+        "//dcfs:file_handle",
+        "//dcfs:mount_fds",
+        "@absl//absl/base:nullability",
         "@bedrock//bedrock:status",
     ],
 )
@@ -2501,6 +2611,176 @@ LOG_STUBS = [
     "IcEEEE",
 ]
 
+cc_library(
+    name = "spinup_ghost",
+    hdrs = ["spinup_ghost.h"],
+    deps = [
+        "//dcfs:disk_counters",
+        "@absl//absl/time",
+    ],
+)
+
+cc_library(
+    name = "estimate_stubs",
+    srcs = ["proof_only/estimate_stubs.cc"],
+    deps = [
+        ":spinup_ghost",
+        "//dcfs:spinup_estimate",
+        "@absl//absl/base:nullability",
+        "@absl//absl/time",
+    ],
+)
+
+call_proof(
+    name = "spinup_monitor",
+    src = "spinup_monitor.cc",
+    plants = [
+        (
+            "a_look_for_each_answer",
+            "looks",
+            "if (called || let_go || *now - last_look_ >= kLookLasts)",
+            "if (called || !let_go || *now - last_look_ >= kLookLasts)",
+        ),
+        (
+            "no_look_for_an_object_let_go",
+            "looks",
+            "  if (called || let_go || *now",
+            "  if (called || (let_go && called) || *now",
+        ),
+        (
+            "io_at_an_unknown_time",
+            "use-at",
+            "  last_look_ = now;\n}",
+            "}",
+        ),
+        (
+            "completed_io_is_none",
+            "uses",
+            "ios->in_flight || ios->completed",
+            "ios->in_flight && ios->completed",
+        ),
+        (
+            "io_under_way_is_none",
+            "uses",
+            "ios->in_flight || ios->completed",
+            "ios->completed",
+        ),
+        (
+            "a_failure_is_a_reading",
+            "answers",
+            "  if (errnum != 0 && errnum != ENOENT && errnum != ENODATA) " +
+            "return;\n",
+            "  if (errnum < 0) return;\n",
+        ),
+        (
+            "what_the_source_read_is_not_had",
+            "answers",
+            "  bool needs_disks = NeedsDisks(request) && !had_name;\n" +
+            "  if (reached_backing ||",
+            "  if (reached_backing) return;\n" +
+            "  bool needs_disks = NeedsDisks(request) && !had_name;\n" +
+            "  if (reached_backing ||",
+        ),
+        (
+            "a_name_the_kernel_has",
+            "answers",
+            "  bool needs_disks = NeedsDisks(request) && !had_name;\n",
+            "  bool needs_disks = NeedsDisks(request) || had_name;\n",
+        ),
+        (
+            "a_failed_clock_counts",
+            "answers",
+            "  if (reached_backing || !needs_disks || !now.ok()) return;",
+            "  if (reached_backing || !needs_disks) return;",
+        ),
+        (
+            "the_estimate_goes_on",
+            "watches",
+            "    estimate_.reset();\n",
+            "",
+        ),
+        (
+            "an_unwatched_request_not_counted",
+            "requests",
+            "  ++metadata_requests_;\n",
+            "  if (estimate_.has_value()) ++metadata_requests_;\n",
+        ),
+        (
+            "an_absent_name_is_no_answer",
+            "answers",
+            "  if (errnum != 0 && errnum != ENOENT && errnum != ENODATA) " +
+            "return;\n",
+            "  if (errnum != 0 && errnum != ENODATA) return;\n",
+        ),
+        (
+            "each_listing_is_the_first",
+            "answers",
+            "  bool first = (asked & asks) == 0;\n",
+            "  bool first = true;\n",
+        ),
+        (
+            "work_that_called_costs_no_look",
+            "looks",
+            "if (called || let_go ||",
+            "if (let_go || (called && let_go) ||",
+        ),
+        (
+            "a_request_at_an_unknown_time_not_counted",
+            "requests",
+            "  ++metadata_requests_;\n",
+            "  if (now.ok()) ++metadata_requests_;\n",
+        ),
+        (
+            "an_unwatched_answer_not_counted",
+            "from-cache",
+            "  if (!reached_backing) ++from_cache_;\n" +
+            "  if (!estimate_.has_value()) return;\n",
+            "  if (!estimate_.has_value()) return;\n" +
+            "  if (!reached_backing) ++from_cache_;\n",
+        ),
+        (
+            "a_request_passed_on_is_from_the_cache",
+            "from-cache",
+            "  if (!reached_backing) ++from_cache_;\n",
+            "  ++from_cache_;\n",
+        ),
+        (
+            "answered_at_the_look_before",
+            "answered-at",
+            "estimate.AnsweredFromCache(*now);",
+            "estimate.AnsweredFromCache(last_look_);",
+        ),
+        (
+            "no_look_a_second_later",
+            "looks",
+            "  if (*now - last_look_ >= kLookLasts) LookAtDisks(*now);\n",
+            "  if (*now - last_look_ > kLookLasts) LookAtDisks(*now);\n",
+        ),
+    ],
+    replaced = LOG_STUBS + SMALL_TABLE_STUB + [
+        "_ZN4absl12lts_2026081722internal_any_invocable19LocalManagerTrivial" +
+        "ENS1_14FunctionToCallEPNS1_15TypeErasedStateES4_",
+        "_ZN4dcfs14SpinupEstimate17AnsweredFromCacheEN4absl12lts_202608174TimeE",
+        "_ZN4dcfs14SpinupEstimate9DisksUsedEN4absl12lts_202608174TimeES3_",
+        "_ZNK4dcfs14SpinupEstimate6ReportEN4absl12lts_202608174TimeE",
+    ],
+    source = "proof_only/harness_spinup_monitor.cc",
+    stubs = [
+        ":estimate_stubs",
+        ":small_table_stub",
+        "@bedrock//bedrock/proof:log_stubs",
+    ],
+    deps = [
+        ":spinup_ghost",
+        "//dcfs:disk_counters",
+        "//dcfs:protocol_events",
+        "//dcfs:spinup_estimate",
+        "//dcfs:spinup_monitor",
+        "@absl//absl/time",
+        "@bedrock//bedrock:clock_reading",
+    ],
+)
+
 # ... and removal_stubs.cc and small_table_stub.cc.
 REMOVAL_STUBS = LOG_STUBS + SMALL_TABLE_STUB + [
     "_ZN4absl12lts_2026081718container_internal12raw_hash_setINS1_17FlatHas" +
@@ -3516,6 +3796,12 @@ cc_library(
 )
 
 cc_library(
+    name = "path_text_stubs",
+    srcs = ["proof_only/path_text_stubs.cc"],
+    deps = ["@absl//absl/strings"],
+)
+
+cc_library(
     name = "any_heap_stub",
     srcs = ["proof_only/any_heap_stub.cc"],
     deps = [
@@ -3692,6 +3978,434 @@ ANY_STACK_REWRITE = [
         "call void @crucible_havoc_memory(ptr %\\1, i64 %any.\\1.size)",
     ),
 ]
+
+# The proof of dcfs/disk_counters.cc over a sysfs, and those of its text's
+# reading (dcfs/disk_counters_test.cc).
+cc_library(
+    name = "sysfs_ghost",
+    hdrs = ["sysfs_ghost.h"],
+)
+
+cc_library(
+    name = "sysfs_stubs",
+    srcs = ["proof_only/sysfs_stubs.cc"],
+    deps = [
+        ":io_ghost",
+        ":sysfs_ghost",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@bedrock//bedrock:backing_syscalls",
+        "@bedrock//bedrock:span_of",
+        "@bedrock//bedrock:status",
+        "@bedrock//bedrock:syscalls",
+    ],
+)
+
+call_proof(
+    name = "disk_counters",
+    src = "disk_counters.cc",
+    flags = MOVED_STRINGS_FLAGS,
+    last = MOVED_STRINGS_STUBS + [
+        ":path_text_stubs",
+        ":report_text_stubs",
+    ],
+    plants = [
+        (
+            "what_they_completed_left_out",
+            "completed",
+            "    all.completed += ios.completed;\n",
+            "",
+        ),
+        (
+            "an_unreadable_disk_skipped",
+            "a-failed-read-unsaid",
+            "    ASSIGN_OR_RETURN(std::string text, ReadStart(disk.stat));\n",
+            "    absl::StatusOr<std::string> read = ReadStart(disk.stat);\n" +
+            "    if (!read.ok()) continue;\n    std::string text = *read;\n",
+        ),
+        (
+            "a_partition_is_its_own_disk",
+            "disks",
+            "pending.push_back(std::move(whole));\n      continue;",
+            "whole = std::move(at);\n      at = std::move(whole);",
+        ),
+        (
+            "a_disk_counted_twice",
+            "disks",
+            "return disk.number == number; })) {",
+            "return disk.number.empty() && number.empty(); })) {",
+        ),
+        (
+            "the_first_of_them_alone",
+            "disks",
+            "    if (!below.empty()) continue;\n",
+            "    if (!below.empty()) {\n      pending.resize(1);\n" +
+            "      continue;\n    }\n",
+        ),
+        (
+            "the_device_above_counts_too",
+            "disks",
+            "    if (!below.empty()) continue;\n",
+            "",
+        ),
+        (
+            "the_last_disks_io_alone",
+            "in-flight",
+            "    all.in_flight |= ios.in_flight;\n",
+            "    all.in_flight = ios.in_flight;\n",
+        ),
+        (
+            "the_last_disks_count_alone",
+            "completed",
+            "    all.completed += ios.completed;\n",
+            "    all.completed = ios.completed;\n",
+        ),
+        (
+            "an_unread_partition_is_a_disk",
+            "a-failure-unsaid",
+            "    if (StatusToErrno(partition.status()) != ENOENT) " +
+            "return partition.status();\n",
+            "",
+        ),
+        (
+            "a_disk_with_no_number_skipped",
+            "a-failure-unsaid",
+            "    ASSIGN_OR_RETURN(FileDescriptor dev, " +
+            "BackingOpenat(at, \"dev\", O_RDONLY));\n",
+            "    absl::StatusOr<FileDescriptor> opened =\n" +
+            "        BackingOpenat(at, \"dev\", O_RDONLY);\n" +
+            "    if (StatusToErrno(opened.status()) == ENOENT) continue;\n" +
+            "    ASSIGN_OR_RETURN(FileDescriptor dev, std::move(opened));\n",
+        ),
+        (
+            "a_disk_with_no_counters_skipped",
+            "a-failure-unsaid",
+            "    ASSIGN_OR_RETURN(FileDescriptor stat, " +
+            "BackingOpenat(at, \"stat\", O_RDONLY));\n",
+            "    absl::StatusOr<FileDescriptor> opened =\n" +
+            "        BackingOpenat(at, \"stat\", O_RDONLY);\n" +
+            "    if (StatusToErrno(opened.status()) == ENOENT) continue;\n" +
+            "    ASSIGN_OR_RETURN(FileDescriptor stat, std::move(opened));\n",
+        ),
+        (
+            "an_unlisted_btrfs_has_no_disk",
+            "errno",
+            "  RETURN_IF_ERROR(directory.status());\n",
+            "  if (!directory.ok()) return names;\n",
+        ),
+        (
+            "no_disk_is_a_disk_at_rest",
+            "no-disk",
+            "  if (disks.empty()) {\n",
+            "  if (disks.size() > kStatBytes) {\n",
+        ),
+        (
+            "a_directory_left_open",
+            "left-open",
+            "    if (partition.ok()) {\n",
+            "    if (partition.ok()) {\n      std::move(*partition).Leak();\n",
+        ),
+    ],
+    replaced = [
+        SORTED_STRINGS,
+        "_Znwm",
+        "_ZN7bedrock12BackingPreadERKNS_14FileDescriptorEPvml",
+        "_ZN7bedrock13BackingOpenatENS_5DirFdENSt3__117basic_string_viewIcN" +
+        "S1_11char_traitsIcEEEEij",
+        "_ZN7bedrock17BackingGetdents64ERKNS_14FileDescriptorEPvm",
+        "_ZN7bedrock8syscalls4openENSt3__117basic_string_viewIcNS1_11char_t" +
+        "raitsIcEEEEij",
+        "_ZN7bedrock8syscalls5closeENS_14FileDescriptorE",
+    ],
+    rewrite = ANY_STACK_REWRITE,
+    source = "proof_only/harness_disk_counters.cc",
+    stubs = [":sysfs_stubs"],
+    deps = [
+        ":sysfs_ghost",
+        "//dcfs:disk_counters",
+        "@bedrock//bedrock:status",
+    ],
+)
+
+[
+    call_proof(
+        name = "disk_stat_" + name,
+        src = "disk_counters.cc",
+        plants = plants,
+        sometimes = sometimes,
+        source = "//dcfs:disk_counters_test.cc",
+        test = "ParseDiskStatTest." + test,
+        deps = [
+            "//dcfs:disk_counters",
+            "@absl//absl/base:nullability",
+            "@bedrock//bedrock/proof:proved_test",
+            "@googletest//:gtest",
+        ],
+    )
+    for name, test, sometimes, plants in [
+        (
+            "sum",
+            "AddsWhatTheDiskCompleted",
+            [
+                "ios.in_flight",
+                "!ios.in_flight",
+            ],
+            [
+                (
+                    "flushes_left_out",
+                    "'ios.completed == reads + writes + discards + flushes'",
+                    "field == kDiscards ||\n        field == kFlushes",
+                    "field == kDiscards",
+                ),
+                (
+                    "busy_time_taken_for_io",
+                    "'ios.in_flight == in_flight != 0'",
+                    "constexpr size_t kInFlight = 8;",
+                    "constexpr size_t kInFlight = 9;",
+                ),
+            ],
+        ),
+        (
+            "refused",
+            "RefusesATextOfFewerCounters",
+            [
+                "broken.ok()",
+                "!broken.ok()",
+            ],
+            [
+                (
+                    "no_flushes_needed",
+                    "'some.ok() == kCount >= kNeeded'",
+                    "if (field > kFlushes) return ios;",
+                    "if (field > kInFlight) return ios;",
+                ),
+                (
+                    "one_counter_too_few",
+                    "'some.ok() == kCount >= kNeeded'",
+                    "if (field > kFlushes) return ios;",
+                    "if (field >= kFlushes) return ios;",
+                ),
+                (
+                    "another_word_is_zero",
+                    "'broken.ok() == kCount >= kNeeded'",
+                    "if (!absl::SimpleAtoi(word, &value)) break;",
+                    "if (!absl::SimpleAtoi(word, &value)) value = 0;",
+                ),
+            ],
+        ),
+    ]
+]
+
+# The proofs of dcfs/stats_test.cc.
+[
+    call_proof(
+        name = "stats_" + name,
+        src = "stats.cc",
+        flags = MOVED_STRINGS_FLAGS,
+        last = MOVED_STRINGS_STUBS,
+        plants = plants,
+        replaced = [
+            SORTED_STRINGS,
+            "_Znwm",
+        ],
+        rewrite = ANY_STACK_REWRITE,
+        sometimes = sometimes,
+        source = "//dcfs:stats_test.cc",
+        # The arguments or the refusal, which crux can take apart only if it
+        # knows which it is.
+        strategy = "split-dfs" if name == "format" else "always-merge",
+        test = "StatsTest." + test,
+        deps = [
+            "//dcfs:dcfs_ioctl",
+            "//dcfs:spinup_estimate",
+            "//dcfs:spinup_monitor",
+            "//dcfs:stats",
+            "@absl//absl/base:nullability",
+            "@absl//absl/strings",
+            "@absl//absl/time",
+            "@bedrock//bedrock/proof:proved_test",
+            "@googletest//:gtest",
+        ],
+    )
+    for name, test, sometimes, plants in [
+        (
+            "answer",
+            "TheAnswerIsTheReport",
+            [
+                "sees_disks",
+                "!sees_disks",
+            ],
+            [
+                (
+                    "one_sleep_for_the_other",
+                    "'row.seconds_asleep_with_dcfs == " +
+                    "int64_t{asleep_with} + i'",
+                    "absl::ToInt64Seconds(row.with_dcfs.asleep)",
+                    "absl::ToInt64Seconds(row.without_dcfs.asleep)",
+                ),
+                (
+                    "the_first_row_for_each",
+                    "'row.left_out == int64_t{left_out} + i'",
+                    "(*report.spinups)[which];",
+                    "(*report.spinups)[which / 5];",
+                ),
+                (
+                    "disks_unsaid",
+                    "'stats.sees_disks == sees_disks ? 1 : 0'",
+                    "  stats.sees_disks = 1;\n",
+                    "",
+                ),
+            ],
+        ),
+        (
+            "command",
+            "IsACommandOfThePlainProgramAlone",
+            [
+                "IsStatsCommand(name.text, words)",
+                "!IsStatsCommand(name.text, words)",
+            ],
+            [
+                (
+                    "of_any_program",
+                    "'!IsStatsCommand(\"mount.dcfs\", words)'",
+                    "name == \"dcfs\" &&",
+                    "name.ends_with(\"dcfs\") &&",
+                ),
+            ],
+        ),
+        (
+            "format",
+            "TakesNoOtherFormat",
+            ["args.ok()"],
+            [
+                (
+                    "another_format_taken",
+                    "'args.ok() == taken'",
+                    "arg == \"--format\" && value == \"prometheus\"",
+                    "arg == \"--format\" && value.ends_with(\"rometheus\")",
+                ),
+            ],
+        ),
+        (
+            "words",
+            "TakesOneMountPointAndTheFormatAlone",
+            [
+                "args.ok()",
+            ],
+            [
+                (
+                    "the_last_mount_point_taken",
+                    "'args.ok() == taken'",
+                    "!args.mountpoint.empty()",
+                    "args.mountpoint == \"/\"",
+                ),
+                (
+                    "the_format_forgotten",
+                    "'args->prometheus == prometheus'",
+                    "args.prometheus = true;",
+                    "args.prometheus = false;",
+                ),
+                (
+                    "a_flag_is_a_mount_point",
+                    "'args.ok() == taken'",
+                    "word.starts_with('-') || word.empty()",
+                    "word.starts_with(\"--\") || word.empty()",
+                ),
+            ],
+        ),
+    ]
+]
+
+cc_library(
+    name = "command_ghost",
+    hdrs = ["command_ghost.h"],
+)
+
+cc_library(
+    name = "command_stubs",
+    srcs = ["proof_only/command_stubs.cc"],
+    deps = [
+        ":command_ghost",
+        ":io_ghost",
+        "//dcfs:dcfs_ioctl",
+        "//dcfs:stats",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/time",
+        "@bedrock//bedrock:status",
+        "@bedrock//bedrock:syscalls",
+    ],
+)
+
+# The two texts, which the command's file calls and proof_only/command_stubs.cc
+# replaces.
+STATS_TEXTS = [
+    "_ZN4dcfs15StatsPrometheusENSt3__117basic_string_viewIcNS0_11char_traits" +
+    "IcEEEERKNS_5StatsE",
+    "_ZN4dcfs9StatsTextENSt3__117basic_string_viewIcNS0_11char_traitsIcEEEE" +
+    "RKNS_5StatsEN4absl12lts_202608178TimeZoneE",
+]
+
+call_proof(
+    name = "stats_main",
+    src = "stats.cc",
+    flags = MOVED_STRINGS_FLAGS,
+    last = MOVED_STRINGS_STUBS,
+    not_inlined = STATS_TEXTS,
+    plants = [
+        (
+            "an_unwritten_report_is_well",
+            "status",
+            "std::fflush(stdout) | std::ferror(stdout);",
+            "std::fflush(stdout) & std::ferror(stdout);",
+        ),
+        (
+            "a_refusal_is_well",
+            "status",
+            "    LOG(ERROR) << stats.status();\n    return 1;\n",
+            "    LOG(ERROR) << stats.status();\n    return 0;\n",
+        ),
+        (
+            "the_other_format",
+            "another-format",
+            "      args->prometheus\n",
+            "      !args->prometheus\n",
+        ),
+        (
+            "the_mount_left_open",
+            "left-open",
+            "  if (asked.ok()) return stats;\n",
+            "  std::move(root).Leak();\n  if (asked.ok()) return stats;\n",
+        ),
+    ],
+    replaced = LOG_STUBS + STATS_TEXTS + [
+        "_ZN4absl12lts_2026081713time_internal4cctz15local_time_zoneEv",
+        "_ZN4absl12lts_2026081719str_format_internal7FprintFEP8_IO_FILENS1_21" +
+        "UntypedFormatSpecImplENS0_4SpanIKNS1_13FormatArgImplEEE",
+        SORTED_STRINGS,
+        "_ZN7bedrock8syscalls4openENSt3__117basic_string_viewIcNS1_11char_trai" +
+        "tsIcEEEEij",
+        "_ZN7bedrock8syscalls5closeENS_14FileDescriptorE",
+        "_Znwm",
+    ],
+    # What stdout is, only the stubs are told, which do not ask.
+    rewrite = ANY_STACK_REWRITE + [(
+        "load ptr, ptr @stdout,.*",
+        "select i1 true, ptr null, ptr null",
+    )],
+    source = "proof_only/harness_stats_command.cc",
+    stubs = [
+        ":command_stubs",
+        "@bedrock//bedrock/proof:log_stubs",
+    ],
+    deps = [
+        ":command_ghost",
+        "//dcfs:stats",
+    ],
+)
 
 MOUNT_WORDS_STUBS = MOVED_STRINGS_STUBS + [
     ":report_text_stubs",
@@ -5066,9 +5780,7 @@ cc_library(
 # The symbols that log_stubs.cc, writeback_stubs.cc, exact_memory_stubs.cc and
 # any_heap_stub.cc define.
 WRITEBACK_STUBS = LOG_STUBS + [
-    "_ZNSt3__111__introsortB9nqn230108INS_17_ClassicAlgPolicyERNS_6__lessIvv" +
-    "EEPNS_12basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEELb0EEEvT1" +
-    "_SC_T0_NS_15iterator_traitsISC_E15difference_typeEb",
+    SORTED_STRINGS,
     "_ZN4absl12lts_2026081714FormatDurationENS0_8DurationE",
     "_ZN4absl12lts_202608177CEscapeENSt3__117basic_string_viewIcNS1_11char_" +
     "traitsIcEEEE",

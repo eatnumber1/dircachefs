@@ -34,7 +34,7 @@ enum class CallKind {
   // A read of /sys/devices/.../stat, a disk's I/O counters, by which dcfs knows
   // whether the disks were used (dcfs/disk_counters.h): from memory, never from
   // a disk. How many depends on the time that passes, so neither a golden nor a
-  // count has it; //dcfs:spinup_monitor_test holds when dcfs looks.
+  // count has it; //tools/parser_proof:spinup_monitor holds when dcfs looks.
   kDiskStat,
   kLog,  // a write to descriptor 2
   // UBSan's, not the daemon's: the first time that its vptr check sees a pair
