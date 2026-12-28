@@ -16,7 +16,14 @@ load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
 _GLUE_HEADERS = {
     "credential_calls": ":kernel_glue_header",
     "name_calls": ":name_glue_header",
+    "sync_calls": ":sync_glue_header",
 }
+
+# crux does not read the vectors that clang makes of these.
+_COPTS = {"sync_calls": ["-fno-slp-vectorize"]}
+
+# crux_run's own: it keeps paths apart.
+_STRATEGY = "split-dfs"
 
 def _run(
         name,
@@ -24,10 +31,12 @@ def _run(
         calls,
         stand_ins = None,
         defines = [],
-        keep = None):
+        keep = None,
+        strategy = _STRATEGY):
     cc_library(
         name = name + "_lib",
         srcs = ["harness_%s.cc" % calls],
+        copts = _COPTS.get(calls, []),
         local_defines = defines,
         deps = [
             ":%s_header" % calls,
@@ -49,7 +58,12 @@ def _run(
         library = kernel,
         ready = True,
     )
-    crux_run(name + "_crux", ":" + name + "_module", keep = keep)
+    crux_run(
+        name + "_crux",
+        ":" + name + "_module",
+        keep = keep,
+        strategy = strategy,
+    )
 
 def stand_in_proof(
         name,
@@ -57,7 +71,8 @@ def stand_in_proof(
         reached,
         calls = "credential_calls",
         defines = [],
-        vacuity_defines = []):
+        vacuity_defines = [],
+        strategy = _STRATEGY):
     """`NAME_proof_test`, and a `NAME_vacuity_X_test` for each of `reached`.
 
     The latter are green only if crux finds an input that comes to that end of
@@ -71,9 +86,11 @@ def stand_in_proof(
       defines: the harness's.
       vacuity_defines: the harness's besides, where only the ends are looked
         for: fewer inputs, that come to each.
+      strategy: crux_run's.
     """
-    _run(name, kernel, calls, defines = defines)
-    verdict_test(name + "_proof_test", name, ["valid"])
+    _run(name, kernel, calls, defines = defines, strategy = strategy)
+    proved = "merged" if strategy == "always-merge" else "valid"
+    verdict_test(name + "_proof_test", name, [proved])
     if not reached:
         return
     vacuous = name + "_vacuity"
@@ -82,6 +99,7 @@ def stand_in_proof(
         kernel,
         calls,
         defines = defines + vacuity_defines + ["VACUITY"],
+        strategy = strategy,
     )
     for end in reached:
         verdict_test(
@@ -96,11 +114,13 @@ def stand_in_canary(
         what,
         plant = None,
         calls = "credential_calls",
-        defines = []):
+        defines = [],
+        strategy = _STRATEGY):
     """`NAME_canary_test`: green only if crux disproves the check `what`.
 
     `plant` is the text of CALLS.cc to replace and what to put there, or none,
-    for a `kernel` with the break. `calls` and `defines` are stand_in_proof's.
+    for a `kernel` with the break. `calls`, `defines` and
+    `strategy` are stand_in_proof's.
     """
     stand_ins = None
     if plant:
@@ -114,9 +134,18 @@ def stand_in_canary(
         cc_library(
             name = name + "_plant_lib",
             srcs = [":" + name + "_plant"],
+            copts = _COPTS.get(calls, []),
             deps = [":%s_header" % calls],
             tags = NOT_BUILT_NATIVELY,
             target_compatible_with = HOST_ONLY_COMPATIBLE,
         )
-    _run(name, kernel, calls, stand_ins, defines, keep = what)
+    _run(
+        name,
+        kernel,
+        calls,
+        stand_ins,
+        defines,
+        keep = what,
+        strategy = strategy,
+    )
     verdict_test(name + "_canary_test", name, ["found", what])

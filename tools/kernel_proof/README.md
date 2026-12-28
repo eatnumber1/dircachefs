@@ -13,11 +13,11 @@ So there are two proofs, which meet at the stand-in and share no module:
   its system call wrappers and the stand-in, so the module is under dcfs's own
   licence.
 
-The stand-ins (`credential_calls.*` and `name_calls.*`) are under either
-licence (russ, 2026-12-26: "Let's prove the stand-ins like you suggest,
-dual-license those as GPL and polyform, and then prove dcfs against the
-stand-ins"). They include nothing else of the repository, and nothing of
-Abseil, so that the first proof has no code that the GPL does not go with.
+The stand-ins (`credential_calls.*`, `name_calls.*` and `sync_calls.*`) are
+under either licence (russ, 2026-12-26: "Let's prove the stand-ins like you
+suggest, dual-license those as GPL and polyform, and then prove dcfs against the
+stand-ins"). They include nothing else of the repository, and nothing of Abseil,
+so that the first proof has no code that the GPL does not go with.
 
 `linked_licences_kernel_test` here and `linked_licences_of_proofs_dcfs_test` in
 `tools/parser_proof` read the source files linked into every module of their
@@ -52,6 +52,15 @@ do, within the bounds that each names.
 btrfs, and `RENAME_WHITEOUT` too, which ramfs does not have, and compares each
 with the stand-in.
 
+The calls that write out: `fsync`, `fdatasync`, `syncfs` and `sync_file_range`,
+on the same releases, by one of two descriptors of a file. A write that nobody
+waits for may fail before any step of a call and between them. The stand-ins
+say which descriptor hears of it, from which call and how often, what is still
+owed after the call, and that an answer of 0 means that every step was done.
+`harness_sync_calls.cc` says what is proved, and `syncs.bzl` has the runs. No
+proof of dcfs uses these stand-ins yet: `durable_stubs.cc` in
+`tools/parser_proof/proof_only` still has rules of its own.
+
 ## How the kernel's code is read
 
 `kernel_bitcode.bzl` unpacks the kernel.org release, lays LKL's architecture
@@ -68,6 +77,12 @@ locks for one thread, and a mount that can be written. A pointer that is an
 errno (`ERR_PTR`) is a pointer into an array that no file defines: compared with
 the errnos one by one, as numbers, it took crux-llvm more than 15 GB.
 
+The calls that write out (`syncs.bzl`, `sync_glue.c`) end at the writing of a
+file's pages, of an inode and of the disk: each such step may fail with any
+error. crux-llvm joins their paths again after each branch
+(`--path-strategy=always-merge`). Then a condition of the harness that is a
+branch costs more than the whole call, so it has none.
+
 A variable that no source here defines stays without a value, and crux-llvm ends
 with an error where the kernel reads it. So nothing is taken to be 0 that is
 not. The memory that the allocator gives holds any bytes.
@@ -75,13 +90,14 @@ not. The memory that the allocator gives holds any bytes.
 ## Adding a call
 
 1. Add its source to `CREDENTIAL_SOURCES` in `kernel_bitcode.bzl` or to
-   `_SOURCES` in `names.bzl`, and its entry to the glue. A name that the link
-   does not find is one that the proof reaches and nobody defines: crux-llvm
-   says which.
+   `_SOURCES` in `names.bzl` or `syncs.bzl`, and its entry to the glue. A name
+   that the link does not find is one that the proof reaches and nobody defines:
+   crux-llvm says which.
 2. Write the stand-in, with the kernel's function named above it, add the call
    to the harness, and plant a break of each of its rules in `BUILD.bazel`.
 3. Use the stand-in in a proof of dcfs through a stub of the C library's
    function (`tools/parser_proof/proof_only/credential_stubs.cc`).
 
 crux-llvm cannot use a pointer as a number, so code that hides bits in pointers
-(the page cache, XArray) is out of reach.
+(the page cache, XArray) is out of reach: `sync_glue.c` stands in for the walk
+over a file's pages.
