@@ -262,6 +262,28 @@ Problems SetupProblems(const Workflow &rotation, const Workflow &ci) {
   return problems;
 }
 
+// The baseline of a shard finds what the presubmit did: its builds, and for
+// the model tests, which boot no guest, their results.
+Problems BaselineProblems(const Workflow &rotation) {
+  std::string_view mutate = JobBlock(rotation, "mutate");
+  Problems problems;
+  Require(absl::StrContains(mutate, "uses: ./.github/actions/buildbuddy-key") &&
+              absl::StrContains(mutate, "          cache-only: true\n"),
+          "the shards do not take builds from BuildBuddy", problems);
+  const WorkflowStep *results =
+      StepNamed(rotation, "mutate", "Take the results of the model tests too");
+  bool taken = results != nullptr &&
+               absl::StrContains(
+                   results->script,
+                   "build --modify_execution_info=TestRunner=-no-remote-cache");
+  Require(taken, "all model tests run again in every shard's baseline",
+          problems);
+  Require(
+      !taken || absl::StrContains(results->condition, "matrix.lang == 'tla'"),
+      "the C++ shards take results of guests without KVM", problems);
+  return problems;
+}
+
 // The fetch of the earlier results fails red when the program does, and the
 // comparison names the run that it found.
 Problems FetchProblems(const Workflow &rotation) {
@@ -320,6 +342,7 @@ Problems RotationProblems(const Workflow &rotation, const Workflow &ci) {
   Append(ShardStepProblems(rotation), problems);
   Append(SizeProblems(JobBlock(rotation, "mutate")), problems);
   Append(SetupProblems(rotation, ci), problems);
+  Append(BaselineProblems(rotation), problems);
   Append(ReportProblems(rotation), problems);
   return problems;
 }
