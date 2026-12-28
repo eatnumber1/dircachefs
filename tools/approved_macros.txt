@@ -48,5 +48,5 @@
 # third-party headers are never reported (clang-tidy's header filter).
 # Lines marked "candidate" look like ones to remove: russ decides.
 # shrink-only: bars:1
-DCFS_BACKSTOP|prefixed|2026-10-19||existing, pending 25.63 review: candidate (dir_cache_fs_test.cc, test-local)
+DCFS_BACKSTOP|prefixed|2026-10-19||existing, pending 25.63 review: candidate (testonly/fs_faults.cc, test-local)
 F|exempt|2026-10-19||existing, pending 25.63 review: candidate (log_open_flags.h, a local X-macro, unprefixed)

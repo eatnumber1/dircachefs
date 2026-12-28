@@ -69,6 +69,9 @@ bedrock+//bedrock:fusectl
 //dcfs/testonly:btrfs_source_fixture
 //dcfs/testonly:cache_rows
 //dcfs/testonly:cache_vs_backing
+//dcfs/testonly:atime_fixture
+//dcfs/testonly:dir_cache_fs_test_fixture
+//dcfs/testonly:fs_faults
 //dcfs:backing_boundary_test_bin
 //dcfs:backing_subvolume_fault_test_bin
 //dcfs:passthrough_registrar_test_bin
@@ -425,7 +428,12 @@ fusewire+//fusewire/testonly:raw_fuse
 //test/qemu:xattr_limits_test_ext4_bin
 //test/qemu:xattr_limits_test_xfs_bin
 //test/qemu:xfs_acl_names_test_bin
+//dcfs:dir_cache_fs_nfs_test_bin
+//dcfs:dir_cache_fs_restart_test_bin
+//dcfs:dir_cache_fs_stale_test_bin
+//dcfs:dir_cache_fs_sync_test_bin
 //dcfs:dir_cache_fs_test_bin
+//dcfs:dir_cache_fs_times_test_bin
 //dcfs:dir_cache_fs_wrappers_test_bin
 //test/qemu:wipe_fault_test_bin
 //test/qemu:handles_after_wipe_test_btrfs_bin

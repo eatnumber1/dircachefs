@@ -3,9 +3,10 @@
 // "Yes, I approve that one timer."): with the kernel's writeback at its own
 // settings and no request at all, a change is synced 45 s after it, once the
 // kernel has written it, and then nothing more comes. When it is set, and when
-// not, is dcfs/dir_cache_fs_test.cc's (SyncTimerTest); this is that the daemon
-// has a real one, in a guest whose clock is virtual and jumps to the next
-// event, so that the seconds cost none and the times are the same in each run.
+// not, is dcfs/dir_cache_fs_sync_test.cc's (SyncTimerTest); this is that the
+// daemon has a real one, in a guest whose clock is virtual and jumps to the
+// next event, so that the seconds cost none and the times are the same in each
+// run.
 
 #include <ctime>
 #include <memory>

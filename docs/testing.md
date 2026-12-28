@@ -365,7 +365,10 @@ mechanical check.
 invocations in 288 files under `dcfs/`, `test/`, `bench/` and `tools/` on
 that day (`git grep -E '^\s*(TEST|TEST_F|TEST_P)\('`). They run in guests as
 `qemu_cc_test`, or as `wrapped_qemu_cc_test` where a link-time fake is in the
-binary (`test/qemu/wrapper_calls.bzl`). The large `dir_cache_fs_test.cc`
+binary (`test/qemu/wrapper_calls.bzl`). The tests of
+`DirCacheFS` are in a file and a target per subject
+(`dcfs/dir_cache_fs_*_test.cc`) over one fixture
+(`dcfs/testonly/dir_cache_fs_test_fixture.h`), and `dir_cache_fs_test.cc`
 is split by `--gtest_filter` into the trace, fault sweep, interrupt sweep,
 slope and crash-during-recovery targets in `dcfs/BUILD.bazel`; the same
 filters also split off `FailedRestoreTest`.
@@ -394,7 +397,7 @@ and `bedrock/testonly/wrapper_calls.h` fails the run when a wrapper that should
 fire never did, so a fault branch cannot go unexercised unseen
 (`//tools:wrap_binds_tree_test`). Each wrapped call aborts the harness if a
 transaction or statement cursor is open (`NoTransactionAt`,
-`dcfs/dir_cache_fs_test.cc`), so a wrapped backing call made inside a
+`dcfs/testonly/fs_faults.cc`), so a wrapped backing call made inside a
 transaction fails there. The backstop does not detect a backing syscall added
 without its hook outside a transaction (`docs/design.md`, "Runtime invariant
 checks"). This is a decision, not a gap: `docs/design.md` "Syscall fault
