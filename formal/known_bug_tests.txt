@@ -31,7 +31,7 @@
 #   some_bug | //dcfs:dir_cache_fs_test DirCacheFSTest.SomeCase
 #
 # shrink-only: bars:1 prefix=unmapped:
-app_sync_fsync_answers_early | //dcfs:dir_cache_fs_test SyncPointTest.AProgramsFailedFsyncMarksTheFile | //dcfs:dir_cache_fs_test SyncPointTest.AJournaledDirectorysFailedFsyncMarksNothing
+app_sync_fsync_answers_early | //dcfs:dir_cache_fs_test SyncPointTest.AProgramsFailedFsyncMarksTheFile | //tools/parser_proof:request_fsyncdir_proof_test
 unmapped: app_sync_remount_skips_sync
 unmapped: app_sync_remount_syncs_before_flip
 unmapped: atime_held_fill_no_touch

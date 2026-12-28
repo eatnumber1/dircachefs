@@ -99,6 +99,12 @@ struct XattrRequestGhost {
   uint16_t mode = 0;
   uid_t owner = 0;
   gid_t group = 0;
+  // Whether the row, whose attributes are marked unknown, has older ones, and
+  // which.
+  bool row_is_old = false;
+  uint16_t old_mode = 0;
+  uid_t old_owner = 0;
+  gid_t old_group = 0;
   // Who asks, and whether with CAP_SYS_ADMIN.
   uid_t caller = kRequestCaller;
   bool admin = false;
