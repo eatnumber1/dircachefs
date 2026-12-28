@@ -28,8 +28,7 @@ TEST(LcovReportTest, TheCutKeepsOurFilesThatMeasuredALine) {
   EXPECT_EQ(CutToOurCode(kReport), kCut);
   EXPECT_EQ(CutToOurCode(kCut), kCut);
   EXPECT_EQ(CutToOurCode(""), "");
-  for (std::string_view ours : {"SF:fusewire/a.cc\nLF:1\nend_of_record\n",
-                                "SF:bench/a.cc\nLF:1\nend_of_record\n",
+  for (std::string_view ours : {"SF:bench/a.cc\nLF:1\nend_of_record\n",
                                 "SF:examples/a.cc\nLF:1\nend_of_record\n"}) {
     EXPECT_EQ(CutToOurCode(ours), ours);
   }

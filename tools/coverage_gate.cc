@@ -95,9 +95,7 @@ std::string_view ScopeOf(std::string_view file) {
       absl::StrContains(file, "/testonly/")) {
     return "";
   }
-  if ((absl::StartsWith(file, "dcfs/") ||
-       absl::StartsWith(file, "fusewire/")) &&
-      absl::EndsWith(file, ".cc")) {
+  if (absl::StartsWith(file, "dcfs/") && absl::EndsWith(file, ".cc")) {
     return "dcfs";
   }
   if (absl::StartsWith(file, "bench/")) return "bench";

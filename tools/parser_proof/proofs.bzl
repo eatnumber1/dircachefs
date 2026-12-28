@@ -1,15 +1,13 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-"""The proofs of the decoders: a target set per request shape, and canaries.
+"""The proofs of dcfs's functions, and their canaries.
 
-`proof_shape` makes, for one harness and its defines: a library of the harness
-(testonly), its bitcode (bitcode.bzl), the module crux-llvm reads, crux-llvm's
-output, and a test (verdict_test.cc) that is green only if that output says
-"Valid" with every goal proved. `canary` does the same with a copy of
-fusewire/fuse_wire.cc that has one planted break, and a test that is green only
-if the tool finds it: a tool that stops finding things turns the canary red.
-
-`call_proof` does all of that for a function of dcfs that makes system calls:
-its harness over the stubs of the calls (io_stubs.cc), with the paths merged.
+`call_proof` makes, for a function of dcfs that makes system calls: a library of
+its harness (testonly) over the stubs of the calls (io_stubs.cc), its bitcode
+(bitcode.bzl), the module crux-llvm reads, crux-llvm's output, with the paths
+merged, and a test (verdict_test.cc) that is green only if that output says
+"Valid" with every goal proved. A canary does the same with a copy of a source
+that has one planted break, and a test that is green only if the tool finds
+it. A tool that stops finding things turns the canary red.
 """
 
 load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test")
@@ -19,124 +17,9 @@ load("@bedrock//bedrock/proof:proved_test.bzl", "body_checks", "entry_of")
 load("@bedrock//bedrock/proof:verdict_test.bzl", "plant_source", "verdict_test")
 load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
 
-def _defines(name_max):
-    return ["NAME_MAX_LEN=%d" % name_max]
-
-def _harness(name, source, defines, overrides, deps = [], keep = None):
-    cc_library(
-        name = name + "_lib",
-        srcs = [source],
-        hdrs = ["harness_common.h"],
-        local_defines = defines,
-        deps = [
-            "@bedrock//bedrock/proof:crucible",
-            ":expectations",
-            ":row_shapes_lib",
-            "//fusewire:fuse_wire",
-            "//fusewire:linux_uapi_fuse",
-            "@bedrock//bedrock:span_of",
-            "//tools/fuse_extract:decoder_reference_lib",
-            "@absl//absl/status:statusor",
-            "@llvm-raw//:c++_proof",
-        ] + deps,
-        tags = NOT_BUILT_NATIVELY,
-        target_compatible_with = HOST_ONLY_COMPATIBLE,
-    )
-    bitcode(
-        name = name + "_bc",
-        dep = ":" + name + "_lib",
-        overrides = ["@bedrock//bedrock/proof:stubs"] + overrides,
-        target_compatible_with = HOST_ONLY_COMPATIBLE,
-    )
-    crux_module(name + "_module", ":" + name + "_bc")
-    crux_run(name + "_crux", ":" + name + "_module", keep = keep)
-
-def proof_shape(
-        name,
-        source,
-        opcode = None,
-        defines = [],
-        name_max = 8,
-        vacuity = True,
-        deps = []):
-    """A shape proved: `source` for the opcode, one run, any length it needs.
-
-    `opcode` is the FUSE_ name of the one opcode the shape proves: the harness
-    gets it as OPCODE, so the name here and the harness's are one, and the
-    completeness test of shapes_test.cc reads it; none for a shape of the
-    header. Unless `vacuity` is false, two more runs of the harness, one with
-    `check(false)` on the accepting side and one on the refusing side (of an
-    answer's header: a success and an error), are
-    tests that must find them: a proof with no message on a side is no proof.
-    """
-    all_defines = _defines(name_max) + defines
-    if opcode:
-        all_defines = all_defines + ["OPCODE=" + opcode]
-    _harness(name, source, all_defines, [], deps)
-    verdict_test(name + "_proof_test", name, ["valid"])
-    if vacuity:
-        for side in ["accept", "refuse"]:
-            vacuous = "%s_vacuity_%s" % (name, side)
-            _harness(
-                vacuous,
-                source,
-                all_defines + ["VACUITY_%s=1" % side.upper()],
-                [],
-                deps,
-            )
-            verdict_test(
-                vacuous + "_test",
-                vacuous,
-                ["found", "vacuity-" + side],
-            )
-
 def _kept(what):
     # crux prints its whole memory for each such find (crux_run's `keep`).
     return what if what in ["memory", "memory-store"] else None
-
-def canary(
-        name,
-        shape_source,
-        plant,
-        src,
-        defines = [],
-        name_max = 8,
-        mode = "found",
-        what = "",
-        deps = []):
-    """A shape's harness run over a fuse_wire.cc with one break planted.
-
-    `plant` is the dict of substitutions in `src` (//fusewire:fuse_wire.cc). The
-    test is green only if the tool disproves the check `what` names (the tag
-    of a `check` of the harness, or text of the tool's output).
-    """
-    plant_source(
-        name = name + "_plant",
-        src = src,
-        substitutions = plant,
-    )
-    cc_library(
-        name = name + "_plant_lib",
-        srcs = [":" + name + "_plant"],
-        deps = ["//fusewire:fuse_wire", "@bedrock//bedrock:status"] + deps,
-        tags = NOT_BUILT_NATIVELY,
-        target_compatible_with = HOST_ONLY_COMPATIBLE,
-    )
-    _harness(
-        name,
-        shape_source,
-        _defines(name_max) + defines,
-        [":" + name + "_plant_lib"],
-        deps,
-        # A run that prints its whole memory for each find keeps the lines the
-        # verdict reads (crux_run).
-        keep = _kept(what),
-    )
-    verdict_test(
-        name + "_canary_test",
-        name,
-        [mode] + ([what] if what else []),
-    )
 
 # What the harness of a function that makes system calls needs.
 _DCFS_DEPS = [
@@ -144,7 +27,7 @@ _DCFS_DEPS = [
     "//dcfs:backing",
     "@bedrock//bedrock:capability_set",
     "@bedrock//bedrock:credentials",
-    "//fusewire:init_choice",
+    "@fusewire//fusewire:init_choice",
     "@bedrock//bedrock:syscalls",
     "@absl//absl/status",
     "@absl//absl/status:statusor",
@@ -390,7 +273,8 @@ def call_proof(
             ) if header else []),
             stubs,
             [] if header else plant_lib,
-            # As in canary.
+            # A run that prints its whole memory for each find keeps the lines
+            # the verdict reads (crux_run).
             keep = _kept(what),
             last = last,
             not_inlined = not_inlined,

@@ -6,25 +6,15 @@ load("//tools:tree_files.bzl", "tree_files")
 
 tree_files()
 
-# The pinned header (MODULE.bazel, linux_uapi_fuse_h) under the name a C
-# program includes it by. //fusewire:linux_uapi_fuse is the library over it (a
-# cc_library here would need the style checks' aspect, which has nothing of
-# ours to read in this package), so that `#include <linux/fuse.h>` in a
-# target that depends on it finds it before the sysroot's older copy
-# (README.md).
-genrule(
-    name = "fuse_h",
-    srcs = ["@linux_uapi_fuse_h//file"],
-    outs = ["include/linux/fuse.h"],
-    cmd = "cp $< $@",
-    visibility = ["//fusewire:__pkg__"],
-)
+# {series: the release that MODULE.bazel pins}.
+_KERNELS = {
+    "6_12": "6.12.122",
+    "6_18": "6.18.68",
+    "latest": "7.3.9",
+}
 
 # include/uapi/linux/fuse.h of each kernel the repository builds, read out of
-# its pinned tarball (MODULE.bazel, linux_*_tarball) and not vendored, so that
-# a kernel bump re-checks itself: //fusewire:fuse_layout_test compares the
-# table of what dcfs takes from the header (fusewire/fuse_layout_facts.inc) as
-# compiled against each of them. The tools are
+# its pinned tarball (MODULE.bazel, linux_*_tarball). The tools are
 # the kernel build's (third_party/linux/linux.bzl): Debian's tar, which finds
 # its xz beside it.
 [genrule(
@@ -40,25 +30,30 @@ genrule(
         "//third_party/debian:trixie_host_tree",
         "//third_party/debian:xz",
     ],
-    visibility = ["//fusewire:__pkg__"],
-) for series, release in [
-    ("6_12", "6.12.122"),
-    ("6_18", "6.18.68"),
-    ("latest", "7.3.9"),
-]]
+) for series, release in _KERNELS.items()]
 
-# The vendored header is the newest built kernel's, byte for byte: the pin
-# is "the header of the newest tested kernel" (README.md), and this fails where
-# a kernel bump (MODULE.bazel, linux_latest_tarball) leaves it behind. A later
-# kernel whose header differs from the pin is a pin bump (README.md, "Updating
-# the pin").
+# Each is byte for byte the one that @fusewire//fusewire:fuse_layout_test
+# compares with the header fusewire speaks. So a kernel bump that changes the
+# protocol fails here until fusewire's pins move (README.md).
+[diff_test(
+    name = "pin_is_kernel_%s_test" % series,
+    size = "small",
+    timeout = "short",
+    failure_message = "The kernel has another fuse.h than the one fusewire " +
+                      "is compared with: update the pins of fusewire.",
+    file1 = "@fusewire//third_party/linux_uapi:fuse_h_" + series,
+    file2 = ":fuse_h_" + series,
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+) for series in _KERNELS]
+
+# The header that fusewire speaks is the newest built kernel's.
 diff_test(
     name = "pin_is_newest_kernel_test",
     size = "small",
     timeout = "short",
     failure_message = "The newest built kernel has another fuse.h: update " +
-                      "the pin (third_party/linux_uapi/README.md).",
-    file1 = ":fuse_h",
+                      "the pin of fusewire (third_party/linux_uapi/README.md).",
+    file1 = "@fusewire//third_party/linux_uapi:fuse_h",
     file2 = ":fuse_h_latest",
     target_compatible_with = HOST_ONLY_COMPATIBLE,
 )

@@ -29,7 +29,7 @@ repositories included: rules_cc's configure_features turns the feature on
 whenever `ctx.configuration.coverage_enabled`, and the flag_set of
 unix_cc_toolchain_config.bzl's `coverage` feature has no condition on the
 target. --instrumentation_filter (.bazelrc) only chooses which sources the
-report lists. Measured on //tools/fuse_extract:analysis_test (aquery with
+report lists. Measured on the test of fusewire's analysis (aquery with
 --config=coverage_build): every compile of clang's and LLVM's libraries had
 -fprofile-instr-generate. With collect_code_coverage off for the library,
 its compilations carry no profile instrumentation, and the code that links

@@ -1,8 +1,0 @@
-# The sources of fs/fuse this kernel's guest config does not build, as
-# `FILE | not built in this config` (inputs.h, SplitUnits).
-fs/fuse/cuse.c | not built in this config
-fs/fuse/dax.c | not built in this config
-fs/fuse/virtio_fs.c | not built in this config
-# A kernel or a config that builds one of them moves the line out of this list
-# and into the analysed units: it is not a list that only shrinks.
-# shrink-only: no
