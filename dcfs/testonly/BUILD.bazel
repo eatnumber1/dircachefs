@@ -4,7 +4,7 @@
 
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
 load("//test/qemu:qemu_cc_test.bzl", "qemu_cc_test")
-load("//test/qemu:wrapper_calls.bzl", "wrapped_cc_test", "wrapped_qemu_cc_test")
+load("//test/qemu:wrapper_calls.bzl", "wrapped_cc_test")
 load("@bedrock//tools:style_checks.bzl", "style_findings_here")
 load("//test/qemu:host_only.bzl", "SHORT_OF_TSAN_COMPATIBLE")
 load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
@@ -13,19 +13,6 @@ load("//tools:tree_files.bzl", "tree_files")
 tree_files()
 
 package(default_testonly = 1)
-
-cc_test(
-    name = "assert_ok_and_assign_test",
-    size = "small",
-    timeout = "short",
-    srcs = ["assert_ok_and_assign_test.cc"],
-    deps = [
-        "@bedrock//bedrock/testonly:assert_ok_and_assign",
-        "@absl//absl/status",
-        "@absl//absl/status:statusor",
-        "@googletest//:gtest_main",
-    ],
-)
 
 # The order in which a cache connection writes the rows a mutation's phase 1
 # writes (dirty, xattrs and inodes), read from temp triggers
@@ -111,20 +98,6 @@ cc_test(
     deps = [
         ":glob_match",
         "@googletest//:gtest_main",
-    ],
-)
-
-# A backing descriptor for a test whose descriptor another call made
-# (backing_adopt.h). testonly, so no shipped target can depend on it:
-# bedrock's tools/style_matchers/backing_access.query relies on that.
-cc_library(
-    name = "backing_adopt",
-    srcs = ["backing_adopt.cc"],
-    hdrs = ["backing_adopt.h"],
-    visibility = ["//dcfs:__pkg__"],
-    deps = [
-        "@bedrock//bedrock:backing_fd",
-        "@bedrock//bedrock:syscalls",
     ],
 )
 
@@ -244,85 +217,6 @@ cc_library(
         "@bedrock//bedrock:syscalls",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
-    ],
-)
-
-qemu_cc_test(
-    name = "process_test",
-    size = "small",
-    srcs = ["process_test.cc"],
-    deps = [
-        ":program_file",
-        "@bedrock//bedrock/testonly:assert_ok_and_assign",
-        "@bedrock//bedrock/testonly:files",
-        "@bedrock//bedrock/testonly:process",
-        "@bedrock//bedrock:status",
-        "@bedrock//bedrock:syscalls",
-        "@bedrock//bedrock:syscalls_process",
-        "@absl//absl/functional:function_ref",
-        "@absl//absl/status",
-        "@absl//absl/status:status_macros",
-        "@absl//absl/status:status_matchers",
-        "@absl//absl/status:statusor",
-        "@absl//absl/strings",
-        "@googletest//:gtest_main",
-    ],
-)
-
-qemu_cc_test(
-    name = "syscalls_extra_test",
-    size = "small",
-    srcs = ["syscalls_extra_test.cc"],
-    deps = [
-        "@bedrock//bedrock/testonly:assert_ok_and_assign",
-        "@bedrock//bedrock/testonly:files",
-        "@bedrock//bedrock/testonly:syscalls_extra",
-        "@bedrock//bedrock:backing_syscalls",
-        "@bedrock//bedrock:span_of",
-        "@bedrock//bedrock:status",
-        "@bedrock//bedrock:syscalls",
-        "@bedrock//bedrock:syscalls_process",
-        "@absl//absl/cleanup",
-        "@absl//absl/status:status_matchers",
-        "@absl//absl/strings",
-        "@googletest//:gtest_main",
-    ],
-)
-
-qemu_cc_test(
-    name = "backing_adopt_test",
-    size = "small",
-    srcs = ["backing_adopt_test.cc"],
-    deps = [
-        "@bedrock//bedrock/testonly:assert_ok_and_assign",
-        ":backing_adopt",
-        "@bedrock//bedrock:backing_fd",
-        "@bedrock//bedrock:syscalls",
-        "@absl//absl/status:status_matchers",
-        "@googletest//:gtest_main",
-    ],
-)
-
-qemu_cc_test(
-    name = "files_test",
-    size = "small",
-    srcs = ["files_test.cc"],
-    # btrfs: IoctlNamingDescriptorTest makes a subvolume and snapshots it.
-    disks = [("vdb", "btrfs", "320M")],
-    deps = [
-        "@bedrock//bedrock/testonly:assert_ok_and_assign",
-        "@bedrock//bedrock/testonly:files",
-        "@bedrock//bedrock/testonly:process",
-        "@bedrock//bedrock:status",
-        "@bedrock//bedrock:syscalls",
-        "@bedrock//bedrock:backing_syscalls",
-        "@absl//absl/cleanup",
-        "@absl//absl/status",
-        "@absl//absl/status:status_macros",
-        "@absl//absl/status:status_matchers",
-        "@absl//absl/status:statusor",
-        "@absl//absl/strings",
-        "@googletest//:gtest_main",
     ],
 )
 
@@ -1087,31 +981,6 @@ qemu_cc_test(
     ],
 )
 
-# --wrap=getpid is this test's own: its wrapper is the counter that
-# LinkedWrapperCalls finds.
-wrapped_qemu_cc_test(
-    name = "wrapper_calls_test",
-    # The InnerRun tests are what the WrapperCallsRun ones run this binary on.
-    args = ["--gtest_filter=-InnerRun.*"],
-    size = "small",
-    srcs = ["wrapper_calls_test.cc"],
-    # getpid and getppid are this test's own wraps.
-    linkopts = [
-        "-Wl,--wrap=getpid",
-        "-Wl,--wrap=getppid",
-    ],
-    wrappers = "scenario",
-    deps = [
-        "@bedrock//bedrock/testonly:wrapper_calls",
-        "@bedrock//bedrock:subprocess",
-        "@bedrock//bedrock:syscalls",
-        "@bedrock//bedrock:syscalls_process",
-                "@absl//absl/status:statusor",
-        "@absl//absl/strings",
-        "@googletest//:gtest_main",
-    ],
-)
-
 # What the wire-format tests share (fuse_wire_cases.h): the INIT offers as
 # cases, a request type's index, and a decoded request spelled out.
 cc_library(
@@ -1546,4 +1415,3 @@ manual_guest_tests_suite(
 )
 
 style_findings_here()
-

@@ -374,6 +374,23 @@ ModuleCases ModuleCasesOf(std::string_view text) {
   return module;
 }
 
+namespace {
+
+// Whether the CI of fusewire or of bedrock runs the case, on every kernel.
+bool AModuleHolds(
+    const std::string &name,
+    const absl::btree_map<std::string, std::vector<std::string>> &defined,
+    const KernelPinWorld &world) {
+  if (world.fusewire.contains(name)) return true;
+  auto files = defined.find(name);
+  return files != defined.end() &&
+         absl::c_any_of(files->second, [&](const std::string &file) {
+           return world.bedrock_tests.contains(file);
+         });
+}
+
+}  // namespace
+
 std::vector<std::string> KernelPinProblems(
     const std::vector<PinnedCase> &pins,
     const absl::btree_map<std::string, std::vector<std::string>> &defined,
@@ -388,7 +405,7 @@ std::vector<std::string> KernelPinProblems(
       problems.push_back(std::move(refusal));
       continue;
     }
-    if (world.fusewire.contains(pin.name)) continue;
+    if (AModuleHolds(pin.name, defined, world)) continue;
     auto files = defined.find(pin.name);
     if (files == defined.end()) {
       problems.push_back(absl::StrCat(

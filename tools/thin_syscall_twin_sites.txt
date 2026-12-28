@@ -14,8 +14,6 @@
 dcfs/syslog_sink.cc|SyslogSink::PlaceOf|thin_syscall_twin|2
 # kernel_written_test.cc reads the thin getdents64 of a procfs directory: the annotation it checks is in the thin function.
 dcfs/kernel_written_test.cc|TEST|thin_syscall_twin|1
-# syscalls_test.cc tests the thin read itself, on a socket pair, a directory and a duplicated descriptor.
-dcfs/syscalls_test.cc|TEST|thin_syscall_twin|4
 test/qemu/guest/crashed_daemon_test.cc|ReadUntil|thin_syscall_twin|1
 # uml_mconsole_test reads the datagrams a fake management console receives.
 test/qemu/uml_mconsole_test.cc|TEST|thin_syscall_twin|1
