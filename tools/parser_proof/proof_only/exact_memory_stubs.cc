@@ -6,6 +6,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <span>
 #include <string>
 #include <utility>
@@ -66,8 +67,7 @@ int SameBytes(const Byte *absl_nonnull one, const Byte *absl_nonnull other,
 
 // The two copies of stubs.cc (5), eight bytes at a time where the length
 // allows: crux takes no pointer apart into bytes, and a vector of strings that
-// grows moves theirs so. Any other length is one of characters. Right, as
-// there, while the destination does not lie inside the source ahead of it.
+// grows moves theirs so. Any other length is one of characters.
 struct [[gnu::packed, gnu::may_alias]] Word {
   uint64_t word;
 };
@@ -88,10 +88,31 @@ void CopyForward(void *absl_nonnull d, const void *absl_nonnull s, size_t n) {
     CopyUnits<Byte>(d, s, n);
   }
 }
-void MoveForward(void *absl_nonnull d, const void *absl_nonnull s,
-                 size_t n) __asm__("proof_memmove_n");
-void MoveForward(void *absl_nonnull d, const void *absl_nonnull s, size_t n) {
-  CopyForward(d, s, n);
+
+// memmove's two may overlap: a node of absl's B-tree moves its values up by
+// one. Then the last unit goes first. (A move of none may be from null, which
+// crux does not compare.)
+template <typename Unit>
+void MoveUnits(void *absl_nonnull d, const void *absl_nonnull s, size_t units) {
+  if (units == 0) return;
+  if (std::less_equal<const void *>()(d, s)) {
+    CopyUnits<Unit>(d, s, units);
+    return;
+  }
+  std::span<Unit> to = SpanOf(static_cast<Unit *absl_nonnull>(d), units);
+  std::span<const Unit> from =
+      SpanOf(static_cast<const Unit *absl_nonnull>(s), units);
+#pragma clang loop vectorize(disable) interleave(disable) unroll(disable)
+  for (size_t left = units; left > 0; --left) to[left - 1] = from[left - 1];
+}
+void Move(void *absl_nonnull d, const void *absl_nonnull s,
+          size_t n) __asm__("proof_memmove_n");
+void Move(void *absl_nonnull d, const void *absl_nonnull s, size_t n) {
+  if (n % sizeof(Word) == 0) {
+    MoveUnits<Word>(d, s, n / sizeof(Word));
+  } else {
+    MoveUnits<Byte>(d, s, n);
+  }
 }
 
 // std::sort of strings, by `<` as the original is called: that it sorts is not
