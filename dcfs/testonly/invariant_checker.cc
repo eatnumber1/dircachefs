@@ -1781,10 +1781,9 @@ absl::Status CheckCounted(InodeId id, const OpenFiles &counted,
 namespace {
 
 // Whether open-count holds, in one pass over the open files and one over
-// the shared backing files, with no sort: exactly the states
+// the shared backing files, with no table kept in order: exactly the states
 // FirstOpenCountViolation rejects, without saying which (it names the
-// first in inode order, which costs sorts that a state that holds never
-// needs).
+// first in inode order, which costs more than a state that holds needs).
 bool OpenCountHolds(const Bookkeeping &fs, int opening) {
   absl::flat_hash_map<InodeId, OpenFiles> opens;
   fs.ForEachOpenFile([&](Ino ino, bool writable) {

@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The counts of a file's opens (dcfs/dir_cache_fs.cc: Open, as it is, with
 // OpenInode, MakeBackingFile, ReopenToWrite, CountWriter, BeginWriting,
-// GiveBackFailedOpen, HoldForReading and ReconcileHold), for crux-llvm, over
-// the stubs of the descriptors, of the registration for passthrough, of the
-// metadata cache and of the reply (open_stubs.cc).
+// GiveBackFailedOpen, HoldForReading, ReconcileHold and dcfs/open_files.cc),
+// for crux-llvm, over the stubs of the descriptors, of the registration for
+// passthrough, of the metadata cache and of the reply (open_stubs.cc).
 //
 // Proved, whatever fails, for any flags, for the first open of a file and for
 // one beside any number of others, of which any number may write:
@@ -70,9 +70,9 @@ void CheckGranted(DirCacheFS &fs, const Before &before, const SharedFd &now,
   Check(now.refs == before.refs + 1, "refs");
   Check(now.writable_refs == before.writable_refs + (writes ? 1 : 0),
         "writable-refs");
-  auto entry = OpenFiles(fs).find(g_open.handle);
-  Check(entry != OpenFiles(fs).end(), "no-handle");
-  if (entry != OpenFiles(fs).end()) {
+  auto entry = Opens(fs).find(g_open.handle);
+  Check(entry != Opens(fs).end(), "no-handle");
+  if (entry != Opens(fs).end()) {
     Check(entry->second.ino == kId && entry->second.writable == writes,
           "the-handles-file");
   }
@@ -94,7 +94,7 @@ void CheckGranted(DirCacheFS &fs, const Before &before, const SharedFd &now,
 void CheckFailed(DirCacheFS &fs, const Before &before, const SharedFd &now) {
   Check(now.refs == before.refs && now.writable_refs == before.writable_refs,
         "failed-open-counted");
-  Check(OpenFiles(fs).empty(), "failed-opens-handle");
+  Check(Opens(fs).empty(), "failed-opens-handle");
   Check(g_open.kernel.registered == before.kernel.registered,
         "failed-registration");
   Check(Written(fs).Contains(kId) == before.written, "failed-written-file");

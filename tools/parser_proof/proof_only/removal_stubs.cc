@@ -570,7 +570,7 @@ Found FindLookups(const void *absl_nonnull, const InodeId &id) {
 }
 Found FindOpen(const void *absl_nonnull, const InodeId &id) __asm__(
     "_ZN4absl12lts_2026081718container_internal12raw_hash_setINS1_17"
-    "FlatHashMapPolicyIlN4dcfs10DirCacheFS11BackingFileEEEJEE4findIlEENS8_8"
+    "FlatHashMapPolicyIlN4dcfs11BackingFileEEEJEE4findIlEENS7_8"
     "iteratorERKl");
 Found FindOpen(const void *absl_nonnull, const InodeId &id) {
   if (id != g_removal.child || !g_removal.open) return {};

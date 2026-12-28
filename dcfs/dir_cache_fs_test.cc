@@ -44251,6 +44251,35 @@ TEST_F(SyncPointTest, AnFsyncOrAnAllocationOfAnUnknownOpenIsRefused) {
   ASSERT_EQ(Release(f, fh).error, 0);
 }
 
+// Nor does any other request on an open file's data, or its end. (A copy names
+// two opens.)
+TEST_F(DirCacheFSTest, ARequestOfAnUnknownOpenIsRefused) {
+  constexpr uint64_t kUnknownHandle = 999;
+  WriteFile(Path("f"), "data");
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  auto [open, fh] = Open(f, O_RDWR);
+  ASSERT_EQ(open.error, 0);
+  int internal = -StatusToErrno(absl::InternalError("RET_CHECK"));
+  struct fuse_read_in read = {};
+  read.fh = kUnknownHandle;
+  read.size = 1;
+  EXPECT_EQ(Send(FUSE_READ, static_cast<uint64_t>(f), FuseBody(read)).error,
+            internal);
+  struct fuse_lseek_in seek = {};
+  seek.fh = kUnknownHandle;
+  seek.whence = SEEK_DATA;
+  EXPECT_EQ(Send(FUSE_LSEEK, static_cast<uint64_t>(f), FuseBody(seek)).error,
+            internal);
+  EXPECT_EQ(Write(f, kUnknownHandle, "x", 0).error, internal);
+  EXPECT_EQ(CopyFileRange(f, kUnknownHandle, f, fh, 1), internal);
+  EXPECT_EQ(CopyFileRange(f, fh, f, kUnknownHandle, 1), internal);
+  EXPECT_EQ(Flush(f, kUnknownHandle).error, internal);
+  EXPECT_EQ(Release(f, kUnknownHandle).error, internal);
+  EXPECT_TRUE(fs_->HasOpenFiles(f));
+  ASSERT_EQ(Release(f, fh).error, 0);
+}
+
 // If that sync fails so does the call, and its open has been told; the others
 // are told by their own fsync, and the file's row stays.
 TEST_F(SyncPointTest, AFailedSyncOfACopyOrAnAllocationIsTheCallsError) {

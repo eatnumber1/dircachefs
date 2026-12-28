@@ -67,6 +67,7 @@
 #include "bedrock/status.h"
 #include "dcfs/dir_cache_fs.h"
 #include "dcfs/metadata_cache.h"
+#include "dcfs/open_files.h"
 #include "fusewire/fuse_request.h"
 #include "fusewire/fuse_wire.h"
 #include "fusewire/kernel_cache.h"
@@ -88,9 +89,9 @@ struct Expose {
 };
 struct BackingFilesTag {};
 constexpr auto MemberOf(BackingFilesTag);
-template struct Expose<BackingFilesTag, &DirCacheFS::backing_files_>;
+template struct Expose<BackingFilesTag, &OpenFiles::files_>;
 using OpenRecord =
-    std::remove_reference_t<decltype(std::declval<DirCacheFS &>().*
+    std::remove_reference_t<decltype(std::declval<OpenFiles &>().*
                                      MemberOf(BackingFilesTag()))>::value_type;
 struct OpenForWriteTag {};
 constexpr auto MemberOf(OpenForWriteTag);
