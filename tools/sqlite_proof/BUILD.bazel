@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 # Proofs of dcfs's code over the real SQLite: from a function of dcfs through
 # its C++ and SQLite's C to the system calls, which alone are faked
 # (proof_only/os_stubs.cc). How it works, what it trusts and how far it goes:
@@ -540,13 +541,15 @@ _A_FAILED_CALL_IS_NOT_FOUND = (
                 ("the-row", (
                     "absent_is_unknown",
                     "//dcfs:metadata_cache.cc",
-                    "  if (*complete) return absent();\n  return std::nullopt;",
+                    "  if (*complete) return absent();\n" +
+                    "  return std::nullopt;",
                     "  return std::nullopt;",
                 )),
                 ("not-found-though-there", (
                     "unknown_is_absent",
                     "//dcfs:metadata_cache.cc",
-                    "  if (*complete) return absent();\n  return std::nullopt;",
+                    "  if (*complete) return absent();\n" +
+                    "  return std::nullopt;",
                     "  return absent();",
                 )),
             ],

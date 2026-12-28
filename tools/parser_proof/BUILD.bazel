@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 # Proofs of functions of dcfs by crux-llvm on their bitcode (F3074, docs/plan/
 # notes/parser-proof-third-party-2026-12-24.md): green only on "Valid" with
 # every goal proved; one canary for each planted break, green only if the tool
