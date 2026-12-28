@@ -948,11 +948,12 @@ absl::StatusOr<bool> DirCacheFS::EmptyOfHiddenNames(
         BeginHiddenNameChange(ctx_, /*directories=*/{}, hidden.ino));
     absl::Cleanup end_mutation = [&mutation] { mutation.End(); };
     DropKernelAttrs(mutation.Ids(), "the move of a hidden name");
-    RETURN_IF_ERROR(
+    absl::Status changed =
         absl::c_linear_search(waiting, hidden)
             ? RemoveHiddenAt(ctx_, hidden_files, hidden.ino, hidden.name)
-            : MoveHiddenTo(ctx_, hidden_files, hidden, parent));
+            : MoveHiddenTo(ctx_, hidden_files, hidden, parent);
     AskForNameOfClient(directory.id, mutation.Ids());
+    RETURN_IF_ERROR(changed);
   }
   return true;
 }
