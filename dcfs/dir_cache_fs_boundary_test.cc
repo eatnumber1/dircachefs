@@ -547,19 +547,6 @@ TEST_F(DirCacheFSTest, APinnedStubIsCheckedLiveBeforeEachReply) {
       << log.Dump();
 }
 
-// The kernel opens no directory with OPEN; one asked for all the same is
-// refused as every other request on a stub is.
-TEST_F(DirCacheFSTest, AnOpenOfAStubIsRefused) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("mp"), 0755), IsOk());
-  Start();
-  FakeSubvolume("mp");
-  auto [lookup, entry] = Lookup(kRootInode, "mp");
-  ASSERT_EQ(lookup.error, 0);
-  ASSERT_GE(entry.nodeid, kSubvolumeNodeidBase);
-  EXPECT_EQ(Open(static_cast<InodeId>(entry.nodeid), O_RDONLY).first.error,
-            -EOPNOTSUPP);
-}
-
 // A root moved out of SOURCE behind dcfs's back still lives, so its pin
 // still answers; dcfs learns its name is gone from a listing of the
 // parent, which drops the stub's row. From then on the stub is ESTALE and

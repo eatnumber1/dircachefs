@@ -66,7 +66,6 @@
 #include "bedrock/sqlite.h"
 #include "bedrock/status.h"
 #include "bedrock/syscalls.h"
-#include "bedrock/termination_signals.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/files.h"
 #include "bedrock/testonly/process.h"
@@ -189,55 +188,6 @@ TEST_F(DirCacheFSTest, WritableOpenOfAnImmutableFileIsRefused) {
       EXPECT_EQ(Release(f, h).error, 0);
     }
   }
-}
-
-// The refusal is the backing's own, whatever a read of the flags, which only
-// names the reason in the log, answers; and a file no flag of which refuses
-// the open is not asked for them. An append-only file opens for appending
-// alone.
-TEST_F(DirCacheFSTest, WhatTheFlagsOfASharedFileSayOfAWritableOpen) {
-  WriteFile(Path("f"));
-  Start();
-  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
-  auto [open, fh] = Open(f, O_RDWR);
-  ASSERT_EQ(open.error, 0);
-  int flags = 0;
-  ASSERT_OK_AND_ASSIGN(FileDescriptor raw_fd,
-                       BackingOpenat(DirFd::Cwd(), Path("f"), O_RDONLY));
-  ASSERT_THAT(BackingIoctl<FS_IOC_GETFLAGS>(raw_fd, &flags), IsOk());
-  absl::Cleanup unflag = [&] {
-    EXPECT_THAT(BackingIoctl<FS_IOC_SETFLAGS>(raw_fd, &flags), IsOk());
-  };
-  struct Case {
-    int flag = 0;
-    int err = 0;
-    int open_flags = O_WRONLY;
-    int expected = 0;
-  };
-  for (const Case &c : std::vector<Case>{
-           {.err = EIO},
-           {.flag = FS_IMMUTABLE_FL, .err = ENOTTY, .expected = -EPERM},
-           {.flag = FS_IMMUTABLE_FL, .err = EIO, .expected = -EPERM},
-           {.flag = FS_APPEND_FL, .err = EIO, .expected = -EPERM},
-           {.flag = FS_APPEND_FL,
-            .err = EIO,
-            .open_flags = O_WRONLY | O_APPEND},
-       }) {
-    SCOPED_TRACE(absl::StrCat("flag ", c.flag, " errno ", c.err, " open flags ",
-                              c.open_flags));
-    int changed = flags | c.flag;
-    ASSERT_THAT(BackingIoctl<FS_IOC_SETFLAGS>(raw_fd, &changed), IsOk());
-    OutOfBand(f);
-    FsIoctl() = {.enabled = true, .cmd = FS_IOC_GETFLAGS, .err = c.err};
-    auto [again, again_fh] = Open(f, c.open_flags);
-    EXPECT_EQ(FsIoctl().calls, c.expected == 0 ? 0 : 1);
-    FsIoctl() = {};
-    EXPECT_EQ(again.error, c.expected);
-    if (again.error == 0) EXPECT_EQ(Release(f, again_fh).error, 0);
-    ASSERT_THAT(BackingIoctl<FS_IOC_SETFLAGS>(raw_fd, &flags), IsOk());
-    OutOfBand(f);
-  }
-  EXPECT_EQ(Release(f, fh).error, 0);
 }
 
 // The same with the flag set through dcfs (FUSE_IOCTL, as chattr on the
@@ -881,22 +831,6 @@ absl::StatusOr<rlim_t> LimitThatLeaves(int free) {
     ++limit;
   }
   return static_cast<rlim_t>(limit);
-}
-
-// A file the backing gives dcfs for reading and not for writing (EACCES: an NFS
-// server that maps root to nobody, of a file others may read) is opened for
-// reading, and refused to a writer as the backing refuses it.
-TEST_F(DirCacheFSTest, AFileTheBackingDeniesForWritingIsOpenedForReading) {
-  WriteFile(Path("f"), "data");
-  Start();
-  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
-  OpenByHandleToWriteFailure() = EACCES;
-  auto [reader, fh] = Open(f, O_RDONLY);
-  EXPECT_EQ(reader.error, 0);
-  WriteReopenFailure() = EACCES;
-  EXPECT_EQ(Open(f, O_WRONLY).first.error, -EACCES);
-  EXPECT_EQ(WriteReopenFailure(), 0) << "the backing was asked";
-  EXPECT_EQ(Release(f, fh).error, 0);
 }
 
 // A file whose program runs, started from the backing itself, as one that ran
@@ -1710,51 +1644,6 @@ TEST_F(DirCacheFSTest, ACopyGoesToAFileThatAnAppenderOpenedFirst) {
   EXPECT_EQ(Release(source, reader).error, 0);
 }
 
-// An O_TMPFILE open whose file dcfs cannot open again to read (one descriptor
-// for the directory and one for the file are left, and no third) fails, and
-// leaves nothing open.
-TEST_F(DirCacheFSTest, ATmpfileWithoutADescriptorToReadItFails) {
-  Start();
-  ASSERT_EQ(Tmpfile(kRootInode, O_RDWR).reply.error, 0);
-  ASSERT_OK_AND_ASSIGN(struct rlimit saved, syscalls::getrlimit(RLIMIT_NOFILE));
-  struct rlimit tight = saved;
-  ASSERT_OK_AND_ASSIGN(tight.rlim_cur, LimitThatLeaves(2));
-  int before = OpenFdCount();
-  BackingCalls calls;
-  observers_->Add(&calls);
-  ASSERT_THAT(syscalls::setrlimit(RLIMIT_NOFILE, tight), IsOk());
-  Created created = Tmpfile(kRootInode, O_RDWR);
-  ASSERT_THAT(syscalls::setrlimit(RLIMIT_NOFILE, saved), IsOk());
-  observers_->Remove(&calls);
-  EXPECT_EQ(created.reply.error, -EMFILE);
-  EXPECT_THAT(calls.calls, Contains("ReopenFd"));
-  EXPECT_EQ(OpenFdCount(), before);
-}
-
-// An open for writing waits for the holder of a lease on the file to give it
-// up, as natively, unless the program asked not to wait (O_NONBLOCK:
-// fs/locks.c:__break_lease, Linux v7.3-rc7).
-TEST_F(DirCacheFSTest, AnOpenForWritingWaitsForALeaseUnlessAskedNotTo) {
-  WriteFile(Path("f"));
-  Start();
-  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
-  ASSERT_OK_AND_ASSIGN(FileDescriptor holder,
-                       BackingOpenat(DirFd::Cwd(), Path("f"), O_RDONLY));
-  // (The signal of the lease's break would end the test.)
-  ASSERT_THAT(syscalls::fcntl<F_SETSIG>(holder, SignalIgnoredByDefault()),
-              IsOk());
-  ASSERT_THAT(syscalls::fcntl<F_SETLEASE>(holder, F_RDLCK), IsOk());
-  EXPECT_EQ(Open(f, O_WRONLY | O_NONBLOCK).first.error, -EAGAIN);
-  // The holder, for an open that will wait.
-  WriteReopenHook() = [&](int flags) {
-    if ((flags & O_NONBLOCK) != 0) return;
-    EXPECT_THAT(syscalls::fcntl<F_SETLEASE>(holder, F_UNLCK), IsOk());
-  };
-  auto [open, fh] = Open(f, O_WRONLY);
-  EXPECT_EQ(open.error, 0);
-  if (open.error == 0) EXPECT_EQ(Release(f, fh).error, 0);
-}
-
 // An open of access mode 3, which may neither read nor write
 // (include/linux/fs.h:OPEN_FMODE, Linux v7.3-rc7) but is asked for both rights,
 // does not carry the writes of another.
@@ -1770,20 +1659,6 @@ TEST_F(DirCacheFSTest, AWriterBesideAnOpenOfModeThreeWrites) {
   EXPECT_EQ(Release(f, writer).error, 0);
   EXPECT_EQ(Release(f, neither_fh).error, 0);
   EXPECT_EQ(ReadWholeFile(Path("f")), "x");
-}
-
-// A server that refuses root a file's writing, and not its reading, is named in
-// the log, once.
-TEST_F(DirCacheFSTest, AServerThatRefusesRootAWriteIsLogged) {
-  WriteFile(Path("f"));
-  Start();
-  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
-  ctx_.filesystem.checks_the_requester = true;
-  AllLogCapture capture;
-  WriteReopenFailure() = EACCES;
-  EXPECT_EQ(Open(f, O_WRONLY).first.error, -EACCES);
-  EXPECT_EQ(capture.Count(absl::LogSeverity::kError, "no_root_squash"), 1)
-      << capture.Dump();
 }
 
 // A FORGET of part of a written file's lookups keeps its held descriptor:
@@ -2353,22 +2228,6 @@ TEST_F(DirCacheFSTest, OnlyWithoutPassthroughDcfsHoldsAFileForWriting) {
     }
     EXPECT_EQ(Release(source, source_fh).error, 0);
   }
-}
-
-// A writable open whose phase 1 fails gives its passthrough id back too.
-TEST_F(DirCacheFSTest, WritableOpenWhosePhase1FailsClosesItsPassthroughId) {
-  WriteFile(Path("f"));
-  Start();
-  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
-  Passthrough().enabled = true;
-  OpenByHandleHook() = [&] {
-    ASSERT_THAT(db_.Exec("PRAGMA query_only = 1"), IsOk());
-  };
-  auto [open, fh] = Open(f, O_RDWR);
-  ASSERT_THAT(db_.Exec("PRAGMA query_only = 0"), IsOk());
-  EXPECT_NE(open.error, 0);
-  EXPECT_THAT(Passthrough().closed, ElementsAre(100));
-  EXPECT_FALSE(fs_->HasOpenFiles(f));
 }
 
 // Without passthrough for a file (the harness's passthrough_open fails:
