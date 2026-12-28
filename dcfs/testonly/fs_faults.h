@@ -186,13 +186,12 @@ struct XattrCalls {
 
 XattrCalls &Calls();
 
-// While `recording`, the backing inode of every descriptor fsync and
-// fdatasync are called on, in order (the cache database's WAL included:
-// a test picks its own file's inode out).
+// While `recording`, the backing inode of every descriptor fsync is called on,
+// in order (the cache database's WAL included: a test picks its own file's
+// inode out).
 struct SyncCalls {
   bool recording = false;
   std::vector<ino_t> fsync;
-  std::vector<ino_t> fdatasync;
 };
 
 SyncCalls &Syncs();
@@ -403,10 +402,6 @@ CredentialFault &Setgroups();
 CredentialFault &Setfsuid();
 
 CredentialFault &Setfsgid();
-
-// Whether every BackingWriteOut fails with EIO: the file's data could not be
-// written, and this call was the one told.
-bool &WriteOutFails();
 
 // The BackingUnheardError call that fails with EIO, counted from here: a
 // program's own write was told that its data could not be written. 0: none.

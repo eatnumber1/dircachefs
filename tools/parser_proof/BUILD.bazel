@@ -6243,6 +6243,64 @@ call_proof(
     ],
 )
 
+call_proof(
+    name = "capability_record",
+    src = "metadata_cache.cc",
+    plants = [
+        (
+            "any_file_may_be_punched",
+            "not-recorded-of-an-unmapped-file",
+            "  if (!MayBePunched(ctx, id)) return true;\n",
+            "",
+        ),
+        (
+            "none_may_be_punched",
+            "a-present-one-recorded",
+            "  if (!MayBePunched(ctx, id)) return true;\n",
+            "  if (!MayBePunched(ctx, id) || present) return true;\n",
+        ),
+        (
+            "a_reinstated_one_forgotten",
+            "a-present-one-recorded",
+            "Contains(id)) ||\n" +
+            "         (ctx.removed",
+            "Contains(id)) &&\n" +
+            "         (ctx.removed",
+        ),
+        (
+            "an_absent_one_always",
+            "an-absent-one",
+            "  return record == CapabilityRecord::kPhase3 ||\n",
+            "  return record == CapabilityRecord::kPhase3 || !present ||\n",
+        ),
+        (
+            "not_while_it_is_open",
+            "an-absent-one",
+            "  return record == CapabilityRecord::kPhase3 ||\n" +
+            "         (ctx.open_for_write != nullptr && " +
+            "ctx.open_for_write->contains(id));\n",
+            "  return record == CapabilityRecord::kPhase3;\n",
+        ),
+        (
+            "not_by_phase_3",
+            "an-absent-one",
+            "  return record == CapabilityRecord::kPhase3 ||\n",
+            "  return record != CapabilityRecord::kPhase3 &&\n",
+        ),
+    ],
+    replaced = SMALL_TABLE_STUB,
+    source = "proof_only/harness_capability_record.cc",
+    stubs = [":small_table_stub"],
+    deps = [
+        ":cleared",
+        ":xattr_context",
+        "//dcfs:context",
+        "//dcfs:metadata_cache",
+        "//dcfs:written_files",
+        "@absl//absl/container:flat_hash_set",
+    ],
+)
+
 cc_library(
     name = "xattr_change_ghost",
     hdrs = ["xattr_change_ghost.h"],
@@ -12447,6 +12505,12 @@ call_proof(
             "    return absl::OkStatus();\n",
         ),
         (
+            "statvfs_asked_for_the_verdict",
+            "commit-not-durable",
+            "  return StartCommit(ctx, *fd).status();\n",
+            "  return CanMakeDurable(ctx, *fd);\n",
+        ),
+        (
             "the_verdict_not_asked",
             "commit-not-durable",
             "  return StartCommit(ctx, *fd).status();\n",
@@ -13154,6 +13218,12 @@ call_proof(
     defines = ["OTHERS=false"],
     plants = [
         (
+            "none_kept_though_a_close_tells",
+            "no-write-descriptor",
+            "  if (!KeepsWriteFd(shared)) return absl::OkStatus();\n",
+            "  if (shared.backing_id.has_value()) return absl::OkStatus();\n",
+        ),
+        (
             "entry_left",
             "entry",
             "        open_files_.Erase(id);\n" +
@@ -13312,6 +13382,33 @@ call_proof(
     defines = ["OTHERS=true"],
     plants = [
         (
+            "none_kept_though_a_close_tells",
+            "no-write-descriptor",
+            "  if (!KeepsWriteFd(shared)) return absl::OkStatus();\n",
+            "  if (shared.backing_id.has_value()) return absl::OkStatus();\n",
+        ),
+        (
+            "phase_1_made_twice",
+            "phase-1-not-once",
+            "  RETURN_IF_ERROR(BeginWrites(ctx_, id,\n",
+            "  RETURN_IF_ERROR(BeginWrites(ctx_, id, {}).status());\n" +
+            "  RETURN_IF_ERROR(BeginWrites(ctx_, id,\n",
+        ),
+        (
+            "another_descriptor_beside_a_writer",
+            "opened-beside-a-writer",
+            "    if (shared.write_fd.has_value()) return absl::OkStatus();\n",
+            "",
+        ),
+        (
+            "a_writers_hold_written_twice",
+            "written-twice",
+            "    if (!writable) RETURN_IF_ERROR(holds_.HoldForReading(id, " +
+            "/*joins=*/true));\n",
+            "    RETURN_IF_ERROR(holds_.HoldForReading(id, " +
+            "/*joins=*/true));\n",
+        ),
+        (
             "not_counted",
             "refs",
             "  file->refs++;",
@@ -13415,6 +13512,44 @@ call_proof(
     name = "release_file",
     src = "dir_cache_fs.cc",
     plants = [
+        (
+            "a_written_files_row_written_again",
+            "written-for-nothing",
+            "  if (wanted == present) return absl::OkStatus();\n",
+            "  if (wanted == present && !written) return absl::OkStatus();\n",
+            "file_holds.cc",
+        ),
+        (
+            "attributes_read_though_a_reader_is_left",
+            "attributes-asked",
+            "    if (last) released = AttrsAtLastWriterEnd(id, " +
+            "backing_file.fd);\n",
+            "    released = AttrsAtLastWriterEnd(id, backing_file.fd);\n",
+        ),
+        (
+            "attributes_read_twice",
+            "attributes-asked",
+            "    if (last) released = AttrsAtLastWriterEnd(id, " +
+            "backing_file.fd);\n",
+            "    if (last) released = AttrsAtLastWriterEnd(id, " +
+            "backing_file.fd);\n" +
+            "    if (last) released = AttrsAtLastWriterEnd(id, " +
+            "backing_file.fd);\n",
+        ),
+        (
+            "xattrs_read_twice",
+            "xattrs-asked",
+            "      RecordReleasedXattrs(id, backing_file.fd);\n",
+            "      RecordReleasedXattrs(id, backing_file.fd);\n" +
+            "      RecordReleasedXattrs(id, backing_file.fd);\n",
+        ),
+        (
+            "hold_written_at_each_release",
+            "written-for-nothing",
+            "  if (!last) {\n    // The revalidation",
+            "  if (!last) {\n    holds_.Reconcile(id).IgnoreError();\n" +
+            "    // The revalidation",
+        ),
         (
             "open_not_counted_off",
             "refs",
@@ -16797,6 +16932,13 @@ SYNC_COMMIT_STUBS = [
 SYNC_COMMIT_PLANTS = {
     "btrfs_written": [
         (
+            "a_failed_file_not_marked",
+            "failed-not-marked",
+            "    RETURN_IF_ERROR(MarkSyncFailed(ctx, object.id, " +
+            "StatusToErrno(synced)));\n",
+            "",
+        ),
+        (
             "nobody_asks_whether_the_commit_failed",
             "cleared-though-it-may-have-failed",
             "      RETURN_IF_ERROR(FilesystemHasNotFailed(ctx));\n",
@@ -16892,6 +17034,14 @@ SYNC_COMMIT_PLANTS = {
     ],
     "ext4_changed": [
         (
+            "a_commits_row_left_unnoted",
+            "left-row-not-noted",
+            "  if (!due && !IsKept(ctx, row.id)) NoteLeft(row);\n",
+            "  if (!due && !IsKept(ctx, row.id) && NeedsOwnFsync(row)) {\n" +
+            "    NoteLeft(row);\n" +
+            "  }\n",
+        ),
+        (
             "a_changed_file_written_between_the_walk_and_the_commit",
             "cleared-though-its-data-is-not-out",
             "own_call_first ? walked_from_ : began_;",
@@ -16899,6 +17049,13 @@ SYNC_COMMIT_PLANTS = {
         ),
     ],
     "ext4_written": [
+        (
+            "a_failed_file_not_marked",
+            "failed-not-marked",
+            "    RETURN_IF_ERROR(MarkSyncFailed(ctx, object.id, " +
+            "StatusToErrno(synced)));\n",
+            "",
+        ),
         (
             "an_end_without_a_proof",
             "ended-without-a-proof",
@@ -18877,6 +19034,14 @@ call_proof(
     defines = ["CHANGE=kFallocate"],
     plants = [
         (
+            "opened_beside_a_writer",
+            "opened-beside-a-writer",
+            "  if (!KeepsWriteFd(found.file)) {\n" +
+            "    ASSIGN_OR_RETURN(for_this_call,",
+            "  if (found.file.backing_id.has_value()) {\n" +
+            "    ASSIGN_OR_RETURN(for_this_call,",
+        ),
+        (
             "known_before_the_call",
             "asked-with-known-attributes",
             "  BackingCall(\"FallocateFd\");\n",
@@ -19017,8 +19182,14 @@ call_proof(
             "",
         ),
         (
+            "all_synced_for_the_data_alone",
+            "another-fsync",
+            "/*datasync=*/sync_flags == O_DSYNC",
+            "/*datasync=*/sync_flags < 0",
+        ),
+        (
             "data_alone_synced",
-            "synced-the-data-alone",
+            "another-fsync",
             "/*datasync=*/sync_flags == O_DSYNC",
             "/*datasync=*/sync_flags != 0",
         ),

@@ -31,6 +31,12 @@ struct ReleaseCounts {
   bool fill_begun = false;
   uint64_t snapshot = 0;
   bool xattrs_read = false;
+  // How often the file was asked for its attributes, whatever came of it, and
+  // for its extended ones; and how often a set of these was given to be
+  // recorded.
+  int attrs_asked = 0;
+  int xattrs_asked = 0;
+  int fills = 0;
 };
 // The stubs' own state is named proof_, which the module keeps (crux.bzl).
 extern ReleaseCounts g_counts __asm__("proof_release_counts");

@@ -122,6 +122,7 @@ class World {
     return *this;
   }
 
+  bool closes_tell() const { return ctx_.value.filesystem.flushes_at_close; }
   // O_SYNC, O_DSYNC or 0 of each open, together.
   int sync_flags() const { return sync_flags_; }
   // Whether a program may store to the file with the backing told later: it is

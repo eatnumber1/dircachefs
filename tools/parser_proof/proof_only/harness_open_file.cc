@@ -16,6 +16,11 @@
 // - dcfs has open the descriptor that the opens share and at most one to write
 //   with, the latter only while there is a writer, and nothing else: none is
 //   lost and none is closed twice;
+// - a granted open for writing leaves one to write with where dcfs needs it: if
+//   the file has no passthrough, or if a close tells of failed writes;
+// - one that may write opens no descriptor beside a writer's where the file's
+//   flags can refuse none (its close would be told the writers' errors), and
+//   beside other opens it writes the database in its phase 1 alone, once;
 // - the file is in Context::open_for_write exactly while an open may write, and
 //   in Context::open_files while one is there;
 // - a granted open of a file with a row has its hold's row, or, if none may
@@ -88,6 +93,7 @@ void CheckGranted(DirCacheFS &fs, const Before &before, const SharedFd &now,
   if (!writes) return;
   Check(before.removed || g_open.marked, "not-marked");
   Check(before.removed || Written(fs).Contains(kId), "not-a-written-file");
+  Check(g_open.phase_1s == (before.removed ? 0 : 1), "phase-1-not-once");
   Check(g_open.dropped && g_open.marked_when_dropped == g_open.marked,
         "dropped-before-the-mark");
 }
@@ -110,6 +116,8 @@ void Prove() {
   World world;
   DirCacheFS &fs = world.fs();
   Before before = AnyFile(world.ctx(), fs, world.device(), OTHERS);
+  bool had_write_fd = SharedFdOf(fs, kId).write_fd != SharedFd::WriteFd::kNone;
+  g_open.begins = g_open.reopens = 0;
 
   Storage<FuseRequest> request;
   uint32_t flags = Any32("open-flags");
@@ -124,8 +132,20 @@ void Prove() {
   } else {
     CheckFailed(fs, before, now);
   }
+  if (OTHERS && writes) {
+    Check(!had_write_fd || world.ctx().filesystem.has_inode_flags ||
+              g_open.reopens == 0,
+          "opened-beside-a-writer");
+    // Phase 1 (BeginWrites) writes the hold's row.
+    Check(g_open.begins == 0 || !granted, "written-twice");
+  }
   Check(now.held == (now.refs > 0), "entry");
   bool has_write_fd = now.write_fd != SharedFd::WriteFd::kNone;
+  // (One of access mode 3 may not write.)
+  bool wants_one =
+      granted && writes && (flags & O_ACCMODE) != O_ACCMODE &&
+      (!g_open.kernel.registered || world.ctx().filesystem.flushes_at_close);
+  Check(has_write_fd || !wants_one, "no-write-descriptor");
   Check(!has_write_fd || now.writable_refs > 0, "write-descriptor");
   Check(g_open.kernel.open == (now.held ? 1 : 0) + (has_write_fd ? 1 : 0) +
                                   (before.removed ? 1 : 0),

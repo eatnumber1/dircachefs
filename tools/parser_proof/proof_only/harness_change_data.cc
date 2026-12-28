@@ -22,7 +22,8 @@
 //   of the metadata too), and no earlier write's failure was told; a failed
 //   one is kept for the other opens;
 // - a descriptor to write that was opened for the request is closed before the
-//   reply;
+//   reply; and none is opened for an fallocate where a close is told the
+//   writers' errors;
 // - no copy is asked for to a descriptor with O_APPEND, and one to a file made
 //   append-only since its open is left to the kernel.
 //
@@ -145,8 +146,7 @@ void CheckAnswer(int told, int sync_flags) {
   Check(told == 0, "done-but-an-error");
   if (syncs) {
     Check(g_data.synced_at == g_data.changes, "synced-before-the-change");
-    Check(sync_flags == O_DSYNC || !g_data.synced_data_alone,
-          "synced-the-data-alone");
+    Check(g_data.synced_data_alone == (sync_flags == O_DSYNC), "another-fsync");
   }
   if (kChange != Change::kFallocate) {
     Check(g_data.reply_count == g_data.count, "count");
@@ -167,6 +167,9 @@ void Prove() {
   }
   CheckTheRowIsTrue();
   Check(!IsOpen(kPlainFd) && !IsOpen(kAppendFd), "descriptor-left-open");
+  if (kChange == Change::kFallocate && world.closes_tell()) {
+    Check(g_data.fds.reopens == 0, "opened-beside-a-writer");
+  }
   if (g_data.sync_error != 0) Check(g_data.failure_kept, "failure-not-kept");
   CheckAnswer(ToldTo(answer), world.sync_flags());
 #ifdef VACUITY_ACCEPT

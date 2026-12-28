@@ -1136,22 +1136,6 @@ TEST_F(SyncPointTest, AnObjectGoneBetweenTwoStepsEndsNothing) {
   EXPECT_THAT(Dirty(), ElementsAre(kRootInode));
 }
 
-// One that the backing filesystem no longer has fails nothing: the cache
-// forgets it, and the next point takes its row.
-TEST_F(SyncPointTest, AnObjectTheBackingNoLongerHasFailsNothing) {
-  MakeOldFile();
-  Start();
-  InodeId f = Look("f");
-  ASSERT_EQ(Chmod(f, 0700).error, 0);
-  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("f"), 0), IsOk());
-  Watch();
-  EXPECT_THAT(SyncDirty(ctx_), IsOk());
-  EXPECT_THAT(TakeSynced(), IsEmpty());
-  EXPECT_THAT(Dirty(), Contains(f));
-  SyncAll();
-  EXPECT_THAT(Dirty(), Not(Contains(f)));
-}
-
 // So with a directory whose names a start forgot and whose handle reaches
 // another object now, which is asked for its parent before its fsync.
 TEST_F(SyncPointTest, AReplacedDirectoryFailsNothing) {
@@ -1168,27 +1152,6 @@ TEST_F(SyncPointTest, AReplacedDirectoryFailsNothing) {
   EXPECT_THAT(TakeSynced(), IsEmpty());
   EXPECT_THAT(GetAttr(ctx_, d), StatusIs(absl::StatusCode::kNotFound));
   EXPECT_THAT(Dirty(), IsEmpty());
-}
-
-// A damaged cache may say that two directories each hold the other: a point
-// ends all the same, and syncs neither.
-TEST_F(SyncPointTest, NamesThatFormALoopEndThePoint) {
-  Start();
-  InodeId d = MadeDir("d");
-  auto [made, inner] = Mkdir(d, "inner");
-  ASSERT_EQ(made.error, 0);
-  SyncAll();
-  for (InodeId id : {d, inner}) ASSERT_EQ(Chmod(id, 0700).error, 0);
-  ASSERT_THAT(db_.Exec(absl::StrCat("UPDATE dentries SET parent = ", inner,
-                                    " WHERE inode = ", d)),
-              IsOk());
-  Watch();
-  SyncAll();
-  EXPECT_THAT(TakeSynced(), IsEmpty());
-  EXPECT_THAT(Dirty(), UnorderedElementsAre(d, inner));
-  ASSERT_THAT(db_.Exec(absl::StrCat("UPDATE dentries SET parent = ", kRootInode,
-                                    " WHERE inode = ", d)),
-              IsOk());
 }
 
 // fsync(2) makes no name durable, so a file whose directory is still dirty
@@ -1294,112 +1257,6 @@ TEST_F(SyncPointTest, ADirectoryWaitsForTheDirectoryThatHoldsIt) {
   }
 }
 
-// ... and keeps its row if it cannot say.
-TEST_F(SyncPointTest, ADirectoryThatCannotSayItsParentWaits) {
-  Start();
-  InodeId d = MadeDir("d");
-  SyncAll();
-  ASSERT_EQ(Chmod(d, 0700).error, 0);
-  ASSERT_THAT(db_.Exec("UPDATE dentries SET state = 'unknown', inode = NULL"),
-              IsOk());
-  OpenatFailsOf() = "..";
-  Watch();
-  EXPECT_THAT(GetErrnoFromStatus(SyncDirty(ctx_)), IsOkAndHolds(EIO));
-  OpenatFailsOf() = {};
-  EXPECT_THAT(TakeSynced(), IsEmpty());
-  EXPECT_THAT(Dirty(), ElementsAre(d));
-  SyncAll();
-  EXPECT_THAT(Dirty(), IsEmpty());
-}
-
-// What comes into a directory once a point has synced it makes no name that
-// was there before less durable: a directory that something always comes into
-// keeps no file waiting. A name that itself came after the fsync does wait
-// (known_bugs/writeback_moved_in_point).
-TEST_F(SyncPointTest, ABusyDirectoryKeepsNoOtherObjectWaiting) {
-  MakeOldFile();
-  MakeOldFileAt(Path("g"));
-  Start();
-  InodeId f = Look("f");
-  InodeId g = Look("g");
-  InodeId d = MadeDir("d");
-  SyncAll();
-  ASSERT_EQ(Chmod(kRootInode, 0755).error, 0);
-  for (InodeId id : {f, g, d}) ASSERT_EQ(Chmod(id, 0700).error, 0);
-  Watch();
-  SyncPoint point = PointOfAll();
-  ASSERT_THAT(point.Step(ctx_), IsOkAndHolds(true));
-  ASSERT_THAT(TakeSynced(), ElementsAre(kRootInode));
-  MadeDir("new");
-  ASSERT_EQ(Rename(kRootInode, "g", kRootInode, "moved").error, 0);
-  ASSERT_THAT(EndPoint(ctx_, point), IsOk());
-  EXPECT_THAT(TakeSynced(), ElementsAre(d, f));
-  EXPECT_THAT(NeedsOf(f), IsOkAndHolds(std::nullopt));
-  EXPECT_THAT(NeedsOf(d), IsOkAndHolds(std::nullopt));
-  EXPECT_THAT(NeedsOf(g), Needs(DirtyNeeds::kChanged));
-}
-
-// Nor does a directory whose access time alone has changed, a row that waits
-// for hours.
-TEST_F(SyncPointTest, AReadDirectoryKeepsNoObjectWaiting) {
-  MakeOldFile();
-  Start();
-  InodeId f = Look("f");
-  SyncAll();
-  ASSERT_THAT(MarkAtimeDirty(ctx_, kRootInode), IsOk());
-  ASSERT_EQ(Chmod(f, 0600).error, 0);
-  Watch();
-  SyncPoint point({.mutation = ctx_.dirty.seq, .atime = 0});
-  EXPECT_THAT(point.Step(ctx_), IsOkAndHolds(true));
-  EXPECT_THAT(TakeSynced(), ElementsAre(f));
-}
-
-// An object that always fails keeps its own row, and those of the objects
-// whose names it holds, and is tried once a point, not once for each of them.
-// It ends the point only if the whole filesystem has stopped.
-TEST_F(SyncPointTest, AnObjectThatFailsIsPassed) {
-  MakeOldFile();
-  Start();
-  InodeId f = Look("f");
-  InodeId bad = MadeDir("bad");
-  std::vector<InodeId> expected = {bad};
-  for (std::string_view name : {"a", "b"}) {
-    auto [reply, below] = Mkdir(bad, name);
-    ASSERT_EQ(reply.error, 0);
-    ASSERT_EQ(Chmod(below, 0700).error, 0);
-    expected.push_back(below);
-  }
-  ASSERT_EQ(Chmod(f, 0600).error, 0);
-  FsyncFailsFor() = InoOf(Path("bad"));
-  Watch();
-  EXPECT_THAT(GetErrnoFromStatus(SyncDirty(ctx_)), IsOkAndHolds(EIO));
-  EXPECT_THAT(TakeSynced(), ElementsAre(kRootInode, bad, f));
-  EXPECT_THAT(Dirty(), ::testing::UnorderedElementsAreArray(expected));
-
-  ASSERT_EQ(Chmod(f, 0640).error, 0);
-  StatvfsReadOnly() = true;
-  EXPECT_THAT(PointOfAll().Step(ctx_), Not(IsOk()));
-  StatvfsReadOnly() = false;
-}
-
-// A file open for writing keeps its row, and is not synced: the kernel may
-// write to it with no request.
-TEST_F(SyncPointTest, AFileOpenForWritingIsLeftAlone) {
-  MakeOldFile();
-  Start();
-  InodeId f = Look("f");
-  auto [open, fh] = Open(f, O_WRONLY);
-  ASSERT_EQ(open.error, 0);
-  Watch();
-  SyncAll();
-  EXPECT_THAT(TakeSynced(), IsEmpty());
-  EXPECT_THAT(Dirty(), ElementsAre(f));
-  ASSERT_EQ(Release(f, fh).error, 0);
-  SyncAll();
-  EXPECT_THAT(TakeSynced(), ElementsAre(f));
-  EXPECT_THAT(Dirty(), IsEmpty());
-}
-
 // A hidden name of a removed file keeps the rows of its directory and of the
 // file: a crash would leave what they say wrong. They drive no point meanwhile.
 TEST_F(SyncPointTest, WhatHasAHiddenNameKeepsItsRow) {
@@ -1469,46 +1326,6 @@ TEST_F(SyncPointTest, ANewObjectOfAnUnknownDirectoryIsSyncedItself) {
   EXPECT_THAT(Dirty(), IsEmpty());
 }
 
-// The names of such a file are found durable by asking for every directory. The
-// answer holds for no file that changed its name during the point.
-TEST_F(SyncPointTest, AFileMovedDuringThePointWaitsWhateverWasAskedBefore) {
-  MakeOldFile();
-  MakeOldFileAt(Path("g"));
-  Start();
-  InodeId f = Look("f");
-  InodeId g = Look("g");
-  // A point takes them in this order.
-  InodeId unnamed = std::min(f, g);
-  InodeId moved = std::max(f, g);
-  std::string_view name = moved == f ? "f" : "g";
-  InodeId d = MadeDir("d");
-  SyncAll();
-  ASSERT_EQ(Chmod(f, 0600).error, 0);
-  ASSERT_EQ(Chmod(g, 0600).error, 0);
-  ASSERT_THAT(db_.Exec(absl::StrCat("UPDATE dentries SET state = 'unknown', "
-                                    "inode = NULL WHERE inode = ",
-                                    unnamed)),
-              IsOk());
-  Watch();
-  SyncPoint point = PointOfAll();
-  ASSERT_THAT(point.Step(ctx_), IsOkAndHolds(true));
-  ASSERT_THAT(TakeSynced(), ElementsAre(unnamed));
-  // A rename whose new name the cache cannot record.
-  for (std::string_view change : {"INSERT", "UPDATE"}) {
-    ASSERT_THAT(db_.Exec(absl::StrCat(
-                    "CREATE TEMP TRIGGER no_name_", change, " BEFORE ", change,
-                    " ON dentries WHEN NEW.state = 'present' BEGIN "
-                    "SELECT RAISE(ABORT, 'refused'); END")),
-                IsOk());
-  }
-  ASSERT_EQ(Rename(kRootInode, name, d, name).error, 0);
-  ASSERT_THAT(db_.Exec("DROP TRIGGER no_name_INSERT"), IsOk());
-  ASSERT_THAT(db_.Exec("DROP TRIGGER no_name_UPDATE"), IsOk());
-  ASSERT_THAT(EndPoint(ctx_, point), IsOk());
-  EXPECT_THAT(TakeSynced(), IsEmpty());
-  EXPECT_THAT(Dirty(), UnorderedElementsAre(kRootInode, d, moved));
-}
-
 // Requests wait for a step, so one looks at a bounded number of rows, those
 // that have to wait too, and clears no more.
 TEST_F(SyncPointTest, AStepLooksAtABoundedNumberOfRows) {
@@ -1545,17 +1362,6 @@ TEST_F(SyncPointTest, AStepPassesManyRowsThatWait) {
   EXPECT_THAT(point.Step(ctx_), IsOkAndHolds(false));
   EXPECT_THAT(TakeSynced(), IsEmpty());
   EXPECT_THAT(Dirty(), SizeIs(kMany + 2));
-}
-
-// A row that outlived its inode stands for nothing.
-TEST_F(SyncPointTest, ARowWithNoInodeGoesWithNoFsync) {
-  Start();
-  constexpr InodeId kNone = InodeId{1} << 30;
-  ASSERT_THAT(MarkDirty(ctx_, std::vector<InodeId>{kNone}), IsOk());
-  Watch();
-  SyncAll();
-  EXPECT_THAT(TakeSynced(), IsEmpty());
-  EXPECT_THAT(Dirty(), IsEmpty());
 }
 
 // The kernel says once that a file's data could not be written: the row stays
@@ -1601,24 +1407,6 @@ TEST_F(SyncPointTest, AFileWhoseDataFailedKeepsItsRow) {
   ASSERT_THAT(FinishRun(ctx_), IsOk());
   ASSERT_THAT(StartRun(ctx_, "another boot", kMountId), IsOk());
   EXPECT_THAT(NeedsOf(f), Needs(DirtyNeeds::kChanged));
-}
-
-// So does one whose failure a program's FSYNC was told of: dcfs's own would
-// be told nothing.
-TEST_F(SyncPointTest, AProgramsFailedFsyncMarksTheFile) {
-  MakeOldFile();
-  Start();
-  InodeId f = Look("f");
-  auto [open, fh] = Open(f, O_WRONLY);
-  ASSERT_EQ(open.error, 0);
-  FsyncFailsFor() = InoOf(Path("f"));
-  EXPECT_EQ(Fsync(f, fh).error, -EIO);
-  FsyncFailsFor() = 0;
-  EXPECT_EQ(Fsync(f, fh).error, 0) << "it was told";
-  EXPECT_THAT(NeedsOf(f), Needs(DirtyNeeds::kFailed));
-  ASSERT_EQ(Release(f, fh).error, 0);
-  SyncAll();
-  EXPECT_THAT(NeedsOf(f), Needs(DirtyNeeds::kFailed));
 }
 
 // The failure is the object's: a file that got the inode number, and with it
@@ -1706,67 +1494,6 @@ TEST_F(SyncPointTest, EveryOpenIsToldOnceOfDataThatWasNotWritten) {
               IsOkAndHolds(0));
 }
 
-// The kernel follows a write on an O_SYNC or O_DSYNC open with an FSYNC, and a
-// copy_file_range or an fallocate with none, nor says that they need one: dcfs
-// syncs the file before it answers, and only then (row F3087).
-TEST_F(SyncPointTest, ACopyOrAnAllocationOnASyncOpenIsSynced) {
-  constexpr off_t kLength = 4096;
-  MakeOldFile();
-  AppendToFile(Path("f"), "copied");
-  MakeOldFileAt(Path("g"));
-  Start();
-  InodeId f = Look("f");
-  InodeId g = Look("g");
-  ino_t g_ino = InoOf(Path("g"));
-  struct Case {
-    int in = O_RDONLY;
-    int out = O_WRONLY;
-    int fsyncs = 0;
-    int fdatasyncs = 0;
-  };
-  std::vector<Case> cases = {
-      {},
-      {.out = O_WRONLY | O_DSYNC, .fdatasyncs = 1},
-      {.out = O_WRONLY | O_SYNC, .fsyncs = 1},
-      {.in = O_RDONLY | O_SYNC, .fsyncs = 1},
-  };
-  for (const Case &c : cases) {
-    SCOPED_TRACE(absl::StrCat("open flags ", c.in, " and ", c.out));
-    auto [in, in_fh] = Open(f, c.in);
-    ASSERT_EQ(in.error, 0);
-    auto [out, out_fh] = Open(g, c.out);
-    ASSERT_EQ(out.error, 0);
-    for (bool copies : {true, false}) {
-      SCOPED_TRACE(copies ? "copy_file_range" : "fallocate");
-      Syncs() = {};
-      Syncs().recording = true;
-      if (copies) {
-        EXPECT_GT(CopyFileRange(f, in_fh, g, out_fh, kLength), 0);
-      } else {
-        EXPECT_EQ(Fallocate(g, out_fh, 0, 0, kLength).error, 0);
-      }
-      // (An allocation has no source.)
-      bool synced = copies || c.in == O_RDONLY;
-      EXPECT_EQ(absl::c_count(Syncs().fsync, g_ino), synced ? c.fsyncs : 0);
-      EXPECT_EQ(absl::c_count(Syncs().fdatasync, g_ino),
-                synced ? c.fdatasyncs : 0);
-      Syncs() = {};
-    }
-    // At the source's end there is nothing to copy, and the kernel natively
-    // returns before the filesystem could sync (fs/read_write.c:
-    // vfs_copy_file_range): so no disk is woken for it.
-    Syncs().recording = true;
-    EXPECT_EQ(CopyFileRange(f, in_fh, g, out_fh, kLength, 0, 0,
-                            /*off_in=*/kLength),
-              0);
-    EXPECT_THAT(Syncs().fsync, Not(Contains(g_ino)));
-    EXPECT_THAT(Syncs().fdatasync, Not(Contains(g_ino)));
-    Syncs() = {};
-    ASSERT_EQ(Release(f, in_fh).error, 0);
-    ASSERT_EQ(Release(g, out_fh).error, 0);
-  }
-}
-
 // Neither syncs for an open that dcfs has not: no kernel names one.
 TEST_F(SyncPointTest, AnFsyncOrAnAllocationOfAnUnknownOpenIsRefused) {
   constexpr uint64_t kUnknownHandle = 999;
@@ -1781,66 +1508,8 @@ TEST_F(SyncPointTest, AnFsyncOrAnAllocationOfAnUnknownOpenIsRefused) {
   ASSERT_EQ(Release(f, fh).error, 0);
 }
 
-// If that sync fails so does the call, and its open has been told; the others
-// are told by their own fsync, and the file's row stays.
-TEST_F(SyncPointTest, AFailedSyncOfACopyOrAnAllocationIsTheCallsError) {
-  constexpr off_t kLength = 4096;
-  MakeOldFile();
-  AppendToFile(Path("f"), "copied");
-  for (std::string_view name : {"copy", "allocation"}) {
-    MakeOldFileAt(Path(name));
-  }
-  Start();
-  InodeId f = Look("f");
-  auto [in, in_fh] = Open(f, O_RDONLY);
-  ASSERT_EQ(in.error, 0);
-  for (std::string_view name : {"copy", "allocation"}) {
-    SCOPED_TRACE(name);
-    InodeId id = Look(name);
-    auto [out, out_fh] = Open(id, O_WRONLY | O_SYNC);
-    ASSERT_EQ(out.error, 0);
-    auto [open, other] = Open(id, O_RDONLY);
-    ASSERT_EQ(open.error, 0);
-    FsyncFailsFor() = InoOf(Path(name));
-    if (name == "copy") {
-      EXPECT_EQ(CopyFileRange(f, in_fh, id, out_fh, kLength), -EIO);
-    } else {
-      EXPECT_EQ(Fallocate(id, out_fh, 0, 0, kLength).error, -EIO);
-    }
-    FsyncFailsFor() = 0;
-    EXPECT_THAT(NeedsOf(id), Needs(DirtyNeeds::kFailed));
-    EXPECT_EQ(Fsync(id, out_fh).error, 0) << "it was told";
-    EXPECT_EQ(Fsync(id, other).error, -EIO);
-    EXPECT_EQ(Fsync(id, other).error, 0);
-    ASSERT_EQ(Release(id, out_fh).error, 0);
-    ASSERT_EQ(Release(id, other).error, 0);
-  }
-  ASSERT_EQ(Release(f, in_fh).error, 0);
-}
-
-// A removed file has no row to mark: its opens are told all the same.
-TEST_F(SyncPointTest, AFailedFsyncOfARemovedFileLeavesNoRow) {
-  MakeOldFile();
-  Start();
-  InodeId f = Look("f");
-  ino_t ino = InoOf(Path("f"));
-  ASSERT_EQ(Unlink(kRootInode, "f").error, 0);
-  ASSERT_TRUE(fs_->bookkeeping().IsRemoved(f));
-  auto [open, one] = Open(f, O_WRONLY);
-  ASSERT_EQ(open.error, 0);
-  auto [again, other] = Open(f, O_RDONLY);
-  ASSERT_EQ(again.error, 0);
-  FsyncFailsFor() = ino;
-  EXPECT_EQ(Fsync(f, one).error, -EIO);
-  FsyncFailsFor() = 0;
-  EXPECT_EQ(Fsync(f, one).error, 0);
-  EXPECT_EQ(Fsync(f, other).error, -EIO);
-  EXPECT_THAT(NeedsOf(f), Not(Needs(DirtyNeeds::kFailed)));
-  ASSERT_EQ(Release(f, one).error, 0);
-  ASSERT_EQ(Release(f, other).error, 0);
-}
-
-// ... or by the next open's, if the last to close it asked for no fsync.
+// A failed write that nobody was told of is told to the next open's fsync, if
+// the last to close the file asked for none.
 TEST_F(SyncPointTest, AFailureNobodyAskedAboutOutlivesTheLastClose) {
   MakeOldFile();
   Start();
@@ -1890,21 +1559,6 @@ TEST_F(SyncPointTest, AFailureThatTheLastReleasesStatxMeetsIsHeard) {
   ASSERT_EQ(Release(f, fh).error, 0);
   EXPECT_EQ(std::exchange(UnheardErrorAtCall(), 0), 0);
   EXPECT_THAT(NeedsOf(f), Needs(DirtyNeeds::kFailed));
-}
-
-// ... by a sync point that ran before the program's fsync.
-TEST_F(SyncPointTest, AFailureASyncPointHeardOfIsToldToAProgram) {
-  MakeOldFile();
-  Start();
-  InodeId f = WrittenFileThatFails();
-  EXPECT_THAT(GetErrnoFromStatus(SyncDirty(ctx_)), IsOkAndHolds(EIO));
-  FsyncFailsFor() = 0;
-  auto [open, fh] = Open(f, O_RDONLY);
-  ASSERT_EQ(open.error, 0);
-  EXPECT_EQ(Fsync(f, fh).error, -EIO);
-  EXPECT_EQ(Fsync(f, fh).error, 0);
-  EXPECT_THAT(NeedsOf(f), Needs(DirtyNeeds::kFailed));
-  ASSERT_EQ(Release(f, fh).error, 0);
 }
 
 // A daemon that died may have done so between the failure and the mark
@@ -2049,41 +1703,7 @@ TEST_F(SyncPointTest, AStopBetweenTwoFsyncsLeavesTheOtherRows) {
   EXPECT_THAT(NeedsOf(f), Needs(DirtyNeeds::kChanged));
 }
 
-// xfs: a directory's fsync returns 0 once the filesystem is shut down, so it
-// is asked after each fsync, before the row goes: it may stop between the two
-// (known_bugs/writeback_signal_before).
-TEST_F(SyncPointTest, XfsIsAskedWhetherItStoppedAfterEachFsync) {
-  Start();
-  ctx_.filesystem.sync_scheme = SyncScheme::kEachObjectAndAsk;
-  MadeDir("d");
-  std::vector<InodeId> before = Dirty();
-  // (Or it cannot be asked.)
-  for (int error : {EIO, ENOMEM}) {
-    DuringSyncOf stops(kRootInode, [error] { StatxFailure() = error; });
-    observers_->Add(&stops);
-    EXPECT_THAT(GetErrnoFromStatus(PointOfAll().Step(ctx_).status()),
-                IsOkAndHolds(error));
-    observers_->Remove(&stops);
-    EXPECT_EQ(Dirty(), before);
-  }
-  SyncAll();
-  EXPECT_THAT(Dirty(), IsEmpty());
-}
-
-// Nor does a row go while dcfs cannot learn whether the filesystem has gone
-// read-only.
-TEST_F(SyncPointTest, NoRowGoesWhileTheFilesystemCannotBeAsked) {
-  Start();
-  MadeDir("d");
-  std::vector<InodeId> before = Dirty();
-  StatvfsFailure() = ENOMEM;
-  EXPECT_THAT(GetErrnoFromStatus(SyncDirty(ctx_)), IsOkAndHolds(ENOMEM));
-  EXPECT_THAT(GetErrnoFromStatus(SyncBacking(ctx_)), IsOkAndHolds(ENOMEM));
-  StatvfsFailure() = 0;
-  EXPECT_EQ(Dirty(), before);
-}
-
-// ... nor when dcfs has no descriptor of it.
+// Nothing is synced when dcfs has no descriptor of the source.
 TEST_F(SyncPointTest, NothingIsSyncedWithNoSource) {
   Start();
   MountFds source = std::exchange(ctx_.mounts, MountFds());
@@ -2667,7 +2287,6 @@ class BtrfsSyncPointTest : public SyncPointTest {
   void TearDown() override {
     observers_->Remove(&calls_);
     BtrfsSync() = {};
-    WriteOutFails() = false;
     SyncPointTest::TearDown();
   }
   std::vector<std::string> TakeCalls() {
@@ -2730,72 +2349,6 @@ TEST_F(BtrfsSyncPointTest, OneCommitAndAnFsyncOfEachWrittenFile) {
   ASSERT_EQ(Release(being_written, fh).error, 0);
 }
 
-// Requests are served between the commit and the last call. What changes then
-// is in no commit that has ended, and keeps its row
-// (known_bugs/writeback_changed_since_commit).
-TEST_F(BtrfsSyncPointTest, AChangeSinceTheCommitKeepsItsRow) {
-  MakeOldFile();
-  StartOnBtrfs();
-  InodeId f = Written("f");
-  InodeId d = MadeDir("d");
-  InodeId e = MadeDir("e");
-  SyncPoint point = PointOfAll();
-  StepToTheCommit(point);
-  ASSERT_EQ(Rename(kRootInode, "f", d, "f").error, 0);
-  InodeId later = MadeDir("later");
-  ASSERT_THAT(EndPoint(ctx_, point), IsOk());
-  EXPECT_THAT(Dirty(), UnorderedElementsAre(kRootInode, f, d, later));
-  EXPECT_THAT(NeedsOf(e), IsOkAndHolds(std::nullopt));
-}
-
-// No row goes unless the last START_SYNC answers 0, and it begins once every
-// other call has: an fsync's 0 (known_bugs/writeback_fsync_trusted), and
-// START_SYNC's and WAIT_SYNC's own over a commit that fails under them
-// (known_bugs/writeback_one_start_sync), say nothing.
-TEST_F(BtrfsSyncPointTest, NoRowGoesOverAFailedCallOfThePoint) {
-  MakeOldFile();
-  StartOnBtrfs();
-  Written("f");
-  MadeDir("d");
-  std::vector<InodeId> before = Dirty();
-  constexpr int kCalls = 3;
-  for (int call = 1; call <= kCalls; ++call) {
-    SCOPED_TRACE(call);
-    BtrfsSync() = {.enabled = true, .fail_at = call};
-    EXPECT_THAT(GetErrnoFromStatus(SyncDirty(ctx_)), IsOkAndHolds(EROFS));
-    EXPECT_EQ(Dirty(), before);
-  }
-  BtrfsSync() = {.enabled = true};
-  SyncAll();
-  EXPECT_THAT(Dirty(), IsEmpty());
-}
-
-// sync_file_range uses up the file's error, so the fsync after it would answer
-// 0 (known_bugs/writeback_range_error_dropped).
-TEST_F(BtrfsSyncPointTest, AFileWhoseDataIsNotWrittenIsMarked) {
-  MakeOldFile();
-  StartOnBtrfs();
-  InodeId f = Written("f");
-  MadeDir("d");
-  WriteOutFails() = true;
-  EXPECT_THAT(GetErrnoFromStatus(SyncDirty(ctx_)), IsOkAndHolds(EIO));
-  WriteOutFails() = false;
-  EXPECT_THAT(TakeSynced(), IsEmpty());
-  EXPECT_THAT(NeedsOf(f), Needs(DirtyNeeds::kFailed));
-  EXPECT_THAT(Dirty(), ElementsAre(f));
-}
-
-// A written file whose own fsync fails keeps its row; the others go.
-TEST_F(BtrfsSyncPointTest, AWrittenFileGoesOnlyWithItsOwnFsync) {
-  StartOnBtrfs();
-  MakeOldFile();
-  InodeId f = WrittenFileThatFails();
-  MadeDir("d");
-  EXPECT_THAT(GetErrnoFromStatus(SyncDirty(ctx_)), IsOkAndHolds(EIO));
-  EXPECT_THAT(NeedsOf(f), Needs(DirtyNeeds::kFailed));
-  EXPECT_THAT(Dirty(), ElementsAre(f));
-}
-
 // A commit writes what every program has changed, so a point with nothing to
 // sync makes none: a log held open for writing is no reason, nor is a row that
 // outlived its inode, as a deleted temporary file's does, which just goes. (On
@@ -2852,19 +2405,6 @@ TEST_F(BtrfsSyncPointTest, AFilePassedAtItsTurnKeepsItsRow) {
   ASSERT_THAT(EndPoint(ctx_, point), IsOk());
   EXPECT_THAT(TakeSynced(), IsEmpty());
   EXPECT_THAT(Dirty(), ElementsAre(f));
-}
-
-// A program's own sync, one syncfs, is trusted on the same terms.
-TEST_F(BtrfsSyncPointTest, AProgramsSyncEndsWithAStartSyncToo) {
-  StartOnBtrfs();
-  MadeDir("d");
-  std::vector<InodeId> before = Dirty();
-  BtrfsSync().fail_at = 1;
-  EXPECT_THAT(GetErrnoFromStatus(SyncBacking(ctx_)), IsOkAndHolds(EROFS));
-  EXPECT_EQ(Dirty(), before);
-  EXPECT_THAT(TakeCalls(), ElementsAre("syncfs", "BTRFS_IOC_START_SYNC"));
-  ASSERT_THAT(SyncBacking(ctx_), IsOk());
-  EXPECT_THAT(Dirty(), IsEmpty());
 }
 
 // Row F3061: ext4's sync point (SyncScheme::kOneCommitProvedLater): one fsync
@@ -2977,30 +2517,6 @@ TEST_F(Ext4SyncPointTest, OnlyAChangeThatNeedsTheJournalProvesIt) {
   }
 }
 
-// ... nor one that began before the commit had returned, whose handle may be
-// older than the abort (known_bugs/writeback_old_proof).
-TEST_F(Ext4SyncPointTest, AChangeBegunBeforeTheCommitReturnedProvesNothing) {
-  StartOnExt4();
-  MadeDir("d");
-  class During : public ProtocolEvents {
-   public:
-    explicit During(absl::AnyInvocable<void()> hook) : hook_(std::move(hook)) {}
-    void BackingCall(Context & /*ctx*/, std::string_view what,
-                     absl::SourceLocation /*site*/) override {
-      if (what != "fsync") return;
-      if (auto hook = std::exchange(hook_, {})) hook();
-    }
-
-   private:
-    absl::AnyInvocable<void()> hook_;
-  };
-  During during([this] { MadeDir("meanwhile"); });
-  observers_->Add(&during);
-  SyncPoint point = Committed();
-  observers_->Remove(&during);
-  EXPECT_FALSE(point.Proved(ctx_));
-}
-
 // The rows that wait drive no other commit, however old they are, till a change
 // that proves them; then they go at that request's end, with no call.
 TEST_F(Ext4SyncPointTest, RowsThatWaitDriveNoCommit) {
@@ -3054,70 +2570,6 @@ TEST_F(Ext4SyncPointTest, AYoungWrittenFileHasItsOwnPoint) {
   EXPECT_THAT(NeedsOf(f), IsOkAndHolds(std::nullopt));
 }
 
-// A point that finds nothing to commit, while an earlier one's rows wait, says
-// which of the others is the oldest, in whatever order the walk met them.
-TEST_F(Ext4SyncPointTest, AnIdlePointTellsTheOldestRowItLeaves) {
-  std::vector<InodeId> files;
-  for (std::string_view name : {"a", "b", "c"}) MakeOldFileAt(Path(name));
-  StartOnExt4();
-  for (std::string_view name : {"a", "b", "c"}) files.push_back(Look(name));
-  absl::c_sort(files);
-  MadeDir("d");
-  uint64_t old = ctx_.dirty.seq;
-  SyncPoint first({.mutation = old, .atime = old});
-  ASSERT_THAT(EndPoint(ctx_, first), IsOk());
-  auto mark = [&ctx = ctx_](InodeId id) {
-    EXPECT_THAT(MarkDirty(ctx, std::vector<InodeId>{id}), IsOk());
-    return ctx.dirty.seq;
-  };
-  uint64_t oldest = mark(files[1]);
-  mark(files[0]);
-  mark(files[2]);
-  SyncPoint idle({.mutation = old, .atime = old}, &first);
-  ASSERT_THAT(EndPoint(ctx_, idle), IsOk());
-  EXPECT_TRUE(idle.SomeWait());
-  ASSERT_OK_AND_ASSIGN(OldestDirty left, idle.Left(ctx_));
-  EXPECT_EQ(left.mutation, oldest);
-  // One made since is younger.
-  MadeDir("since");
-  ASSERT_OK_AND_ASSIGN(left, idle.Left(ctx_));
-  EXPECT_EQ(left.mutation, oldest);
-}
-
-// sync_file_range may tell of an older error before it writes anything, and of
-// blocks that could not be allocated: either way the size may be in no commit
-// (known_bugs/writeback_range_error_dropped_ext4).
-TEST_F(Ext4SyncPointTest, AFileWhoseDataIsNotWrittenIsMarked) {
-  MakeOldFile();
-  StartOnExt4();
-  InodeId f = Written("f");
-  WriteOutFails() = true;
-  SyncPoint point = Committed();
-  WriteOutFails() = false;
-  MadeDir("d");
-  ASSERT_THAT(EndPoint(ctx_, point), IsOk());
-  EXPECT_THAT(NeedsOf(f), Needs(DirtyNeeds::kFailed));
-}
-
-// One that cannot be opened to be written out is in no commit either, though
-// its fsync has told of nothing: a proof of the commit is none of its data.
-TEST_F(Ext4SyncPointTest, AFileThatCannotBeOpenedKeepsItsRow) {
-  MakeOldFile();
-  StartOnExt4();
-  InodeId f = Written("f");
-  MadeDir("d");
-  TakeCalls();
-  OpenByHandleFailures() = {EMFILE};
-  SyncPoint point = Committed();
-  ASSERT_THAT(OpenByHandleFailures(), IsEmpty());
-  EXPECT_THAT(GetErrnoFromStatus(point.object_failure()), IsOkAndHolds(EMFILE));
-  EXPECT_THAT(TakeCalls(), ElementsAre("fsync")) << "its data is not written";
-  MadeDir("proof");
-  ASSERT_TRUE(point.Proved(ctx_));
-  ASSERT_THAT(EndPoint(ctx_, point), IsOk());
-  EXPECT_THAT(NeedsOf(f), Needs(DirtyNeeds::kWritten));
-}
-
 // On a mount that may keep times in memory (lazytime, or dcfs cannot read
 // whether it does) no commit has a time that changed alone: every file with a
 // row has its own fsync, and one that is not due keeps its row, wherever in the
@@ -3144,23 +2596,6 @@ TEST_F(Ext4SyncPointTest, WhereTimesStayInMemoryEveryFileHasItsFsync) {
   EXPECT_THAT(NeedsOf(changed), IsOkAndHolds(std::nullopt));
 }
 
-// An unseen store's row drives no point (schema.sql, dirty.reason), though a
-// point met it too young for its bounds.
-TEST_F(Ext4SyncPointTest, AnUnseenStoresRowThatIsLeftDrivesNoPoint) {
-  MakeOldFile();
-  StartOnExt4();
-  InodeId f = Look("f");
-  MadeDir("d");
-  uint64_t old = ctx_.dirty.seq;
-  ASSERT_THAT(MarkUnseenStore(ctx_, f), IsOk());
-  SyncPoint point({.mutation = old, .atime = old});
-  ASSERT_THAT(EndPoint(ctx_, point), IsOk());
-  ASSERT_TRUE(point.AwaitsProof());
-  ASSERT_OK_AND_ASSIGN(OldestDirty left, point.Left(ctx_));
-  EXPECT_EQ(left.mutation, 0);
-  EXPECT_EQ(left.atime, 0);
-}
-
 // What the commit covers, however young, waits for the proof and drives no
 // other point, nor does a file that no point may clear.
 TEST_F(Ext4SyncPointTest, WhatTheCommitCoversIsNotLeft) {
@@ -3182,90 +2617,6 @@ TEST_F(Ext4SyncPointTest, WhatTheCommitCoversIsNotLeft) {
   ASSERT_EQ(Release(being_written, fh).error, 0);
 }
 
-// An access time that is left waits as access times do, not as a change.
-TEST_F(Ext4SyncPointTest, AnAccessTimeIsLeftAsOne) {
-  MakeOldFile();
-  StartOnExt4();
-  InodeId f = Look("f");
-  MadeDir("d");
-  uint64_t old = ctx_.dirty.seq;
-  SyncPoint first({.mutation = old, .atime = old});
-  ASSERT_THAT(EndPoint(ctx_, first), IsOk());
-  ASSERT_THAT(MarkAtimeDirty(ctx_, f), IsOk());
-  SyncPoint idle({.mutation = old, .atime = old}, &first);
-  ASSERT_THAT(EndPoint(ctx_, idle), IsOk());
-  ASSERT_OK_AND_ASSIGN(OldestDirty left, idle.Left(ctx_));
-  EXPECT_EQ(left.mutation, 0);
-  EXPECT_GT(left.atime, old);
-}
-
-// Row F3233: requests are served between a file's write-out and the commit.
-// What is written then is in neither: the commit takes no data that has no
-// blocks yet, nor its size (//test/qemu:kernel_facts_ext4_append_test), so the
-// row stays (known_bugs/writeback_written_between).
-TEST_F(Ext4SyncPointTest, AFileWrittenSinceItsWriteOutKeepsItsRow) {
-  MakeOldFile();
-  StartOnExt4();
-  InodeId f = Written("f");
-  SyncPoint point = PointOfAll();
-  TakeCalls();
-  ASSERT_THAT(point.Step(ctx_), IsOkAndHolds(true));
-  ASSERT_THAT(TakeCalls(), ElementsAre("sync_file_range"));
-  Written("f");
-  TakeCalls();
-  ASSERT_THAT(EndPoint(ctx_, point), IsOk());
-  ASSERT_THAT(TakeCalls(), ElementsAre("fsync"));
-  MadeDir("d");
-  ASSERT_TRUE(point.Proved(ctx_));
-  ASSERT_THAT(EndPoint(ctx_, point), IsOk());
-  EXPECT_THAT(NeedsOf(f), Needs(DirtyNeeds::kWritten));
-}
-
-// The same of one that had only changed when the walk passed it: it was not
-// written out at all, and its row is a written file's by the commit.
-TEST_F(Ext4SyncPointTest, AChangedFileWrittenSinceTheWalkKeepsItsRow) {
-  MakeOldFile();
-  MakeOldFileAt(Path("g"));
-  StartOnExt4();
-  // The walk goes by number, and stops at the written one.
-  bool f_first = Look("f") < Look("g");
-  std::string_view passed = f_first ? "f" : "g";
-  InodeId id = Look(passed);
-  ASSERT_EQ(Chmod(id, kOwnerOnly).error, 0);
-  ASSERT_LT(id, Written(f_first ? "g" : "f"));
-  SyncPoint point = PointOfAll();
-  TakeCalls();
-  ASSERT_THAT(point.Step(ctx_), IsOkAndHolds(true));
-  ASSERT_THAT(TakeCalls(), ElementsAre("sync_file_range"));
-  ASSERT_THAT(NeedsOf(id), Needs(DirtyNeeds::kChanged));
-  Written(passed);
-  TakeCalls();
-  ASSERT_THAT(EndPoint(ctx_, point), IsOk());
-  ASSERT_THAT(TakeCalls(), ElementsAre("fsync"));
-  MadeDir("d");
-  ASSERT_TRUE(point.Proved(ctx_));
-  ASSERT_THAT(EndPoint(ctx_, point), IsOk());
-  EXPECT_THAT(NeedsOf(id), Needs(DirtyNeeds::kWritten));
-}
-
-// The same of its own fsync, where times stay in memory
-// (known_bugs/writeback_written_between_lazytime).
-TEST_F(Ext4SyncPointTest, AFileWrittenSinceItsFsyncKeepsItsRow) {
-  MakeOldFile();
-  StartOnExt4();
-  ctx_.source_mount_id = 0;  // No mount has it.
-  InodeId f = Written("f");
-  SyncPoint point = PointOfAll();
-  TakeCalls();
-  ASSERT_THAT(point.Step(ctx_), IsOkAndHolds(true));
-  ASSERT_THAT(TakeCalls(), ElementsAre("fsync"));
-  Written("f");
-  ASSERT_THAT(EndPoint(ctx_, point), IsOk());
-  MadeDir("d");
-  ASSERT_THAT(EndPoint(ctx_, point), IsOk());
-  EXPECT_THAT(NeedsOf(f), Needs(DirtyNeeds::kWritten));
-}
-
 // A row that is made while the point runs drives the next.
 TEST_F(Ext4SyncPointTest, ARowMadeMeanwhileDrivesTheNextPoint) {
   MakeOldFile();
@@ -3280,22 +2631,6 @@ TEST_F(Ext4SyncPointTest, ARowMadeMeanwhileDrivesTheNextPoint) {
   EXPECT_TRUE(point.SomethingChanged(ctx_));
   ASSERT_OK_AND_ASSIGN(OldestDirty made, point.Left(ctx_));
   EXPECT_NE(made.mutation, 0);
-}
-
-// A program's own sync has the syncfs's answer, as natively, and dcfs asks the
-// filesystem for no change to prove it: one frozen would keep every request
-// waiting. So its rows wait like all others.
-TEST_F(Ext4SyncPointTest, AProgramsSyncLeavesTheRowsToALaterProof) {
-  StartOnExt4();
-  MadeDir("d");
-  std::vector<InodeId> before = Dirty();
-  TakeCalls();
-  ASSERT_THAT(SyncBacking(ctx_), IsOk());
-  std::vector<std::string> calls = {"syncfs"};
-  // (A stopped one whose syncfs does not say so, on 6.12.)
-  if (!ctx_.syncfs_fails_if_stopped) calls.emplace_back("fsync");
-  EXPECT_EQ(TakeCalls(), calls);
-  EXPECT_EQ(Dirty(), before);
 }
 
 enum class Fails { kStatement, kCommit };

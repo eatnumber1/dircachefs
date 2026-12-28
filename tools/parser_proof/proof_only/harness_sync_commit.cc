@@ -14,14 +14,19 @@
 // (ext4). A written file's goes only if its data was written, on ext4 before
 // the commit, and on btrfs with the file's own fsync after it.
 
-// A row that failed, or fails in the point, never goes. With nothing due there
-// is no commit, and there is never a second. The point ends, and a row that is
-// due goes if nothing fails or changes.
+// A row that failed, or fails in the point, never goes, and a file's whose call
+// failed is marked, unless the database refuses that. With nothing due there is
+// no commit, and there is never a second. The point ends, and a row that is due
+// goes if nothing fails or changes. One that is too young, and not kept, is
+// noted for the next point, by its reason and by whether it needs a call of its
+// own (harness_sync_left.cc has what becomes of that).
 
 // Not covered: more than one row, a row that outlived its inode (mode 0), one
 // that failed in an earlier point, an earlier point that waits for its proof
 // (SyncPoint's `unproved`), and what is left to a later one; a file that begins
 // or stops being open for writing in the course of the point (IsKept).
+#include <sys/stat.h>
+
 #include <cstdint>
 #include <type_traits>
 
@@ -53,6 +58,12 @@ template struct Exposed<LookTag, &SyncPoint::Look>;
 struct PartTag {};
 constexpr auto Of(PartTag);
 template struct Exposed<PartTag, &SyncPoint::part_>;
+struct LeftWrittenTag {};
+constexpr auto Of(LeftWrittenTag);
+template struct Exposed<LeftWrittenTag, &SyncPoint::left_written_>;
+struct LeftOthersTag {};
+constexpr auto Of(LeftOthersTag);
+template struct Exposed<LeftOthersTag, &SyncPoint::left_others_>;
 
 // A T that is never constructed, for a reference that nothing looks behind.
 template <typename T>
@@ -155,6 +166,22 @@ Ran Run(Context &ctx, SyncPoint &point) {
   return ran;
 }
 
+// What the walk notes of a row that it leaves, `noted`, for the next point.
+void CheckLeft(const SyncPoint &point, bool noted) {
+  const DirtyRow &row = g_commit.row;
+  bool own_fsync =
+      S_ISREG(row.mode) && (row.needs == DirtyNeeds::kWritten || HOLDS_TIMES);
+  const OldestDirty &there =
+      own_fsync ? point.*Of(LeftWrittenTag()) : point.*Of(LeftOthersTag());
+  const OldestDirty &other =
+      own_fsync ? point.*Of(LeftOthersTag()) : point.*Of(LeftWrittenTag());
+  uint64_t seq = noted ? row.seq : 0;
+  bool atime = row.reason == DirtyReason::kAtime;
+  Check(there.atime == (atime ? seq : 0) && there.mutation == (atime ? 0 : seq),
+        "left-row-not-noted");
+  Check(other.atime == 0 && other.mutation == 0, "noted-among-the-others");
+}
+
 void Prove() {
   AnyState();
   Storage<sqlite3::Connection> db;
@@ -183,9 +210,15 @@ void Prove() {
 
   Check(due || g_commit.commits == 0, "a-commit-with-nothing-due");
   Check(due || g_object.opens == 0, "touched-though-undue");
+  bool young = row.needs != DirtyNeeds::kFailed && row.seq > bound;
+  if (ran.ended) CheckLeft(point, young && !g_sync.kept);
   Check(point.cleared() == (g_commit.there ? 0 : 1), "count");
   bool changed = g_object.last_change != changed_before;
   bool failed = g_object.unopened || !point.object_failure().ok();
+  if (S_ISREG(row.mode) && !g_object.unopened) {
+    Check(g_object.error == 0 || g_object.marked || g_object.statement_failed,
+          "failed-not-marked");
+  }
   Check(!g_commit.there || !ran.ended || !due || changed || failed ||
             g_sync.pruned,
         "due-but-left");

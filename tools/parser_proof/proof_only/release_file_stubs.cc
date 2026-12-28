@@ -61,6 +61,7 @@ RawStatx StatxOfOpen(Context &ctx, InodeId id, const int &fd) {
   Check(id == g_open.id, "read-inode");
   CheckIsOpen(fd);
   Check(MayBeWritten(ctx), "read-after-the-writes-ended");
+  ++g_counts.attrs_asked;
   RawStatx raw = {.status = Inlined(0), .value = {}};
   if (OpenFails("statx-of-open")) {
     raw.status = Inlined(AnyErrno());
@@ -99,6 +100,7 @@ absl::Status FillReleasedAttrs(Context &ctx, InodeId id, const FileDescriptor &,
   Check(id == g_open.id, "record-inode");
   Check(!MayBeWritten(ctx), "record-while-open-for-writing");
   ++g_counts.records;
+  ++g_counts.attrs_asked;
   if (!OpenFails("statx-of-record") && fetched != nullptr) {
     *fetched = ReadTheFile();
   }
@@ -119,6 +121,7 @@ std::optional<XattrSet> ReadReleasedXattrs(Context &, InodeId id,
   Check(id == g_open.id, "xattrs-inode");
   // Else the fill passes over a change that came after the read.
   Check(g_counts.fill_begun, "xattrs-before-the-snapshot");
+  ++g_counts.xattrs_asked;
   if (Either("no-xattrs")) return std::nullopt;
   g_counts.xattrs_read = true;
   return XattrSet();
@@ -131,6 +134,7 @@ absl::StatusOr<bool> FillXattrs(
   Check(snapshot.seq == g_counts.snapshot, "xattrs-by-another-snapshot");
   // (MayRecordCapability.)
   Check(MayBeWritten(ctx), "xattrs-after-the-writes-ended");
+  ++g_counts.fills;
   if (OpenFails("fill-xattrs")) return AnyErrno();
   return Either("filled");
 }

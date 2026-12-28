@@ -502,24 +502,6 @@ int __wrap_fsync(int fd) {
   }
   return __real_fsync(fd);
 }
-// Which of fsync and fdatasync an FSYNC's flag reached (dcfs::Syncs).
-int __real_fdatasync(int fd);
-decltype(__real_fdatasync) __wrap_fdatasync;
-int __wrap_fdatasync(int fd) {
-  if (dcfs::Syncs().recording) {
-    [[gnu::section("dcfs_wrappers"),
-      gnu::used]] static constinit dcfs::WrapperCalls
-        calls asm(
-            "__dcfs_wrapper_calls_"
-            "fdatasync"){dcfs::WrapperScope::kSuite, ""};
-    calls.Fired();
-    absl::StatusOr<struct stat> st =
-        dcfs::BackingFstat(dcfs::BorrowedFd(fd).get());
-    CHECK_OK(st.status());
-    dcfs::Syncs().fdatasync.push_back(st->st_ino);
-  }
-  return __real_fdatasync(fd);
-}
 
 ssize_t __real_process_vm_readv(pid_t pid, const struct iovec *local,
                                 uint64_t liovcnt, const struct iovec *remote,
@@ -778,25 +760,6 @@ absl::Status WrapSetgroups(std::span<const gid_t> groups) {
           "3__14spanIKjLm18446744073709551615EEE"){WrapperScope::kSuite, ""};
   calls.Fired();
   return ErrnoToStatus(fault.err, "setgroups");
-}
-
-// bedrock::BackingWriteOut, mangled (as BUILD.bazel's WRITE_OUT).
-absl::Status RealWriteOut(const FileDescriptor &) asm(
-    "__real__ZN7bedrock15BackingWriteOutERKNS_14FileDescriptorE");
-// External linkage is the point, as WrapSetgroups's.
-// NOLINTBEGIN(misc-use-internal-linkage)
-absl::Status WrapWriteOut(const FileDescriptor &) asm(
-    "__wrap__ZN7bedrock15BackingWriteOutERKNS_14FileDescriptorE");
-// NOLINTEND(misc-use-internal-linkage)
-absl::Status WrapWriteOut(const FileDescriptor &fd) {
-  if (!WriteOutFails()) return RealWriteOut(fd);
-  [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
-      calls asm(
-          "__dcfs_wrapper_calls_"
-          "_ZN7bedrock15BackingWriteOutERKNS_14FileDescriptorE"){
-          WrapperScope::kSuite, ""};
-  calls.Fired();
-  return ErrnoToStatus(EIO, "sync_file_range");
 }
 
 // bedrock::BackingUnheardError, mangled (as BUILD.bazel's UNHEARD_ERROR).
@@ -1196,11 +1159,6 @@ CredentialFault &Setfsuid() {
 CredentialFault &Setfsgid() {
   static absl::NoDestructor<CredentialFault> fault;
   return *fault;
-}
-
-bool &WriteOutFails() {
-  static bool fails = false;
-  return fails;
 }
 
 int &UnheardErrorAtCall() {

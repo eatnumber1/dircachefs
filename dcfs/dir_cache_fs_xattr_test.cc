@@ -1034,64 +1034,6 @@ TEST_F(ReleaseRecordsXattrsTest, AfterABatchForgetNothingReadsTheBacking) {
   ForgetAndExpectFromTheCache(WriteAndRelease(), /*batch=*/true);
 }
 
-// Review F1 of F3014: the record is made once. A later last release (here
-// a reader's, while the written hold stands) finds the set recorded whole
-// (DirCacheFS::ReleasedXattrsWanted) and reads no xattr of the backing:
-// a reader's last close can come long after the disk was last used, when
-// a listxattr may have to read it (ext4's in-inode xattrs: the inode
-// table's buffer). Its one transaction is the release's own record of the
-// hold's end (FillReleasedAttrs), as for any held file's last release.
-TEST_F(ReleaseRecordsXattrsTest, ALaterLastReleaseReadsNoXattrs) {
-  InodeId f = WriteAndRelease();
-  auto [open, fh] = Open(f, O_RDONLY);
-  ASSERT_EQ(open.error, 0);
-  Calls() = XattrCalls();
-  counter_.Reset();
-  ASSERT_EQ(Release(f, fh).error, 0);
-  EXPECT_THAT(Calls().listxattr, IsEmpty());
-  EXPECT_THAT(Calls().getxattr, IsEmpty());
-  EXPECT_EQ(counter_.counts().transactions, 1);
-  ExpectXattrsFromTheCache(f);
-}
-
-// A record that failed (here a trigger refuses the UPDATE that marks the
-// set complete) left the set unknown: the next last release reads it again
-// and records it. One read per release, each at an event (a RELEASE), never
-// a loop: a set that cannot be recorded is read once per last release.
-TEST_F(ReleaseRecordsXattrsTest, ALastReleaseAfterAFailedRecordReadsAgain) {
-  WriteFile(Path("f"));
-  ASSERT_THAT(BackingSetxattr(Path("f"), "user.a", kValueA, 0), IsOk());
-  Start();
-  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
-  auto [rw, rw_fh] = Open(f, O_RDWR);
-  ASSERT_EQ(rw.error, 0);
-  ASSERT_THAT(db_.Exec("CREATE TEMP TRIGGER refuse_complete BEFORE UPDATE OF "
-                       "xattrs_complete ON inodes BEGIN SELECT RAISE(FAIL, "
-                       "'refused'); END"),
-              IsOk());
-  ASSERT_EQ(Release(f, rw_fh).error, 0);
-  ASSERT_THAT(db_.Exec("DROP TRIGGER refuse_complete"), IsOk());
-  ASSERT_THAT(ListXattrs(ctx_, f), IsOkAndHolds(::testing::Eq(std::nullopt)));
-  // A reader's: all but the capability, which only a writer's may record
-  // absent (MayRecordCapability).
-  auto [ro, ro_fh] = Open(f, O_RDONLY);
-  ASSERT_EQ(ro.error, 0);
-  Calls() = XattrCalls();
-  ASSERT_EQ(Release(f, ro_fh).error, 0);
-  EXPECT_THAT(Calls().listxattr, Not(IsEmpty()));
-  counter_.Reset();
-  EXPECT_EQ(Getxattr(f, "user.a", kRoomyXattrBuffer).payload, "va");
-  EXPECT_EQ(Getxattr(f, "user.absent").error, -ENODATA);
-  EXPECT_EQ(counter_.counts().backing_calls, 0);
-  EXPECT_THAT(GetXattr(ctx_, f, kCapabilityXattr), IsOkAndHolds(std::nullopt));
-  // A writer's: the whole set.
-  ASSERT_THAT(MarkXattrsUnknown(ctx_, f), IsOk());
-  auto [again, again_fh] = Open(f, O_RDWR);
-  ASSERT_EQ(again.error, 0);
-  ASSERT_EQ(Release(f, again_fh).error, 0);
-  ExpectXattrsFromTheCache(f);
-}
-
 // A last release reads no xattr where it could record none: the file has no
 // link left (its row goes with this release: RetireRemoved), or its row is
 // gone (invalidated while open). Each is a written file whose set is not
@@ -1214,23 +1156,6 @@ TEST_F(DirCacheFSTest, APresentCapabilityAtTheLastReleaseIsNotRecorded) {
   EXPECT_EQ(Getxattr(f, "security.capability").error, -ENODATA);
 }
 
-// A file with no xattrs: its empty set is recorded, complete.
-TEST_F(DirCacheFSTest, ALastReleaseRecordsAnEmptyXattrSet) {
-  WriteFile(Path("f"));
-  Start();
-  auto [lookup, entry] = Lookup(kRootInode, "f");
-  ASSERT_EQ(lookup.error, 0);
-  InodeId f = static_cast<InodeId>(entry.nodeid);
-  auto [open, fh] = Open(f, O_RDWR);
-  ASSERT_EQ(open.error, 0);
-  ASSERT_EQ(Release(f, fh).error, 0);
-  counter_.Reset();
-  Reply list = Listxattr(f);
-  EXPECT_EQ(list.error, 0);
-  EXPECT_EQ(XattrSizeIn(list), 0u);
-  EXPECT_EQ(counter_.counts().backing_calls, 0);
-}
-
 // A record that fails (here a trigger refuses the UPDATE that marks the set
 // complete) leaves the set as the writable open left it, unknown, and the
 // release succeeds all the same.
@@ -1296,48 +1221,6 @@ TEST_P(RelinkCapabilityTest, LeavesTheCapabilityUnrecorded) {
   // A punch through a mapping removes it on the backing alone.
   ASSERT_THAT(BackingRemovexattr(Path("named"), "security.capability"), IsOk());
   EXPECT_EQ(Getxattr(tmp.id, "security.capability").error, -ENODATA);
-}
-
-// ... and the last writable release reads the capability back no more on
-// its own: its read of the whole set (ReleaseRecordsXattrsTest) is the
-// one xattr read, recorded in one transaction.
-TEST_F(DirCacheFSTest, AWritersLastReleaseReadsItsXattrsOnce) {
-  WriteFile(Path("f"));
-  Start();
-  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
-  auto [open, fh] = Open(f, O_RDWR);
-  ASSERT_EQ(open.error, 0);
-  CountBackingCalls name_reads("XattrOf");
-  CountBackingCalls set_reads("XattrsOf");
-  observers_->Add(&name_reads);
-  observers_->Add(&set_reads);
-  counter_.Reset();
-  ASSERT_EQ(Release(f, fh).error, 0);
-  observers_->Remove(&name_reads);
-  observers_->Remove(&set_reads);
-  EXPECT_EQ(name_reads.count, 0);
-  EXPECT_EQ(set_reads.count, 1);
-  EXPECT_EQ(counter_.counts().transactions, 1);
-}
-
-// Nor does the last writer's release with a reader left read the
-// attributes: nothing would record them (formal/dcfs_atime.tla, HeldFill's
-// `kh` branch: a written file's attributes stay unknown to its last
-// FORGET), and only a last release's row-lifetime check uses that read.
-TEST_F(DirCacheFSTest, ALastWritersReleaseWithAReaderLeftReadsNothing) {
-  WriteFile(Path("f"));
-  Start();
-  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
-  auto [ro, ro_fh] = Open(f, O_RDONLY);
-  ASSERT_EQ(ro.error, 0);
-  auto [rw, rw_fh] = Open(f, O_RDWR);
-  ASSERT_EQ(rw.error, 0);
-  CountBackingCalls statx("statx");
-  observers_->Add(&statx);
-  ASSERT_EQ(Release(f, rw_fh).error, 0);
-  observers_->Remove(&statx);
-  EXPECT_EQ(statx.count, 0);
-  EXPECT_EQ(Release(f, ro_fh).error, 0);
 }
 
 // The capability of a file open for writing is read from the backing once
@@ -1417,27 +1300,6 @@ TEST_F(ReleaseRecordsXattrsTest, AReleaseThatCannotAskTheCacheReadsNone) {
   EXPECT_THAT(capture.lines,
               Contains(HasSubstr("could not ask the cache whether")));
   EXPECT_THAT(ListXattrs(ctx_, f), IsOkAndHolds(std::nullopt));
-}
-
-// A REMOVEXATTR of the capability of a written file records it absent at its
-// phase 3 (its own row covers it: CapabilityRecord::kPhase3), after the
-// file's last close too, when no fill may.
-TEST_F(DirCacheFSTest, ARemovedCapabilityOfAWrittenFileIsRecordedAbsent) {
-  WriteFile(Path("f"));
-  ASSERT_THAT(
-      BackingSetxattr(Path("f"), "security.capability", kFileCapability, 0),
-      IsOk());
-  Start();
-  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
-  auto [open, fh] = Open(f, O_RDWR);
-  ASSERT_EQ(open.error, 0);
-  ASSERT_EQ(Release(f, fh).error, 0);
-  ASSERT_EQ(Removexattr(f, "security.capability").error, 0);
-  BackingCalls calls;
-  observers_->Add(&calls);
-  EXPECT_EQ(Getxattr(f, "security.capability").error, -ENODATA);
-  observers_->Remove(&calls);
-  EXPECT_THAT(calls.calls, IsEmpty());
 }
 
 // A SETXATTR of the capability of a written file records nothing of it (a

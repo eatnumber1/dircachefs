@@ -183,6 +183,7 @@ RawFd Reopen(const int &fd, int flags) {
   if (!g_data.all_succeed) {
     Check(fd == (g_data.file == nullptr ? kRemovedFd : kSharedFd),
           "reopened-another");
+    ++fds.reopens;
   }
   RawFd raw;
   raw.status = Inlined(0);
