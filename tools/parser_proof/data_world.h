@@ -18,6 +18,7 @@
 #include "dcfs/backing.h"
 #include "dcfs/context.h"
 #include "dcfs/dir_cache_fs.h"
+#include "dcfs/file_holds.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/open_files.h"
 #include "dcfs/protocol_events.h"
@@ -49,9 +50,12 @@ using OpenSlot =
     std::remove_reference_t<decltype(std::declval<OpenFiles &>().*
                                      MemberOf(OpensTag()))>::value_type;
 
+struct HoldsTag {};
+constexpr auto MemberOf(HoldsTag);
+template struct Expose<HoldsTag, &DirCacheFS::holds_>;
 struct OpenForWriteTag {};
 constexpr auto MemberOf(OpenForWriteTag);
-template struct Expose<OpenForWriteTag, &DirCacheFS::open_for_write_>;
+template struct Expose<OpenForWriteTag, &FileHolds::writing_>;
 
 struct RemovedObjectsTag {};
 constexpr auto MemberOf(RemovedObjectsTag);
@@ -161,7 +165,10 @@ class World {
     }
     new (&file_.value) FileSlot(kDataFile, std::move(file));
     g_data.file = &file_.value;
-    if (writes) (fs.*MemberOf(OpenForWriteTag())).insert(kDataFile);
+    if (writes) {
+      ((fs.*MemberOf(HoldsTag())).*MemberOf(OpenForWriteTag()))
+          .insert(kDataFile);
+    }
 
     OpenFile open{.ino = kDataFile,
                   .writable = writes,

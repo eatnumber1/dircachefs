@@ -117,7 +117,7 @@ void AnyRelease() {
   // (HoldInode, BeginWriting; ReinstateInode, for a row that came back), and no
   // record makes those of an open file current (WriteAttrs: MayStoreUnseen).
   // Without that row they may be as they were before the open, known
-  // (DirCacheFS::HoldForReading). An inode without a row in
+  // (FileHolds::HoldForReading). An inode without a row in
   // `inodes` has none in `held_inodes` (its foreign key: dcfs/schema.sql); one
   // left in `dirty` is possible.
   g_release.rows = {.known = false,

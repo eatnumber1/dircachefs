@@ -24,8 +24,10 @@
 #include "dcfs/cache_mark.h"
 #include "dcfs/context.h"
 #include "dcfs/dir_cache_fs.h"
+#include "dcfs/file_holds.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/open_files.h"
+#include "dcfs/pending_deletes.h"
 #include "dcfs/protocol_events.h"
 #include "dcfs/sqlite.h"
 #include "dcfs/written_files.h"
@@ -63,18 +65,22 @@ inline auto &Opens(DirCacheFS &fs) {
   return (fs.*MemberOf(OpenFilesTag())).*MemberOf(OpensTag());
 }
 
+struct HoldsTag {};
+constexpr auto MemberOf(HoldsTag);
+template struct Expose<HoldsTag, &DirCacheFS::holds_>;
+
 struct OpenFilesHeldTag {};
 constexpr auto MemberOf(OpenFilesHeldTag);
-template struct Expose<OpenFilesHeldTag, &DirCacheFS::open_files_held_>;
+template struct Expose<OpenFilesHeldTag, &FileHolds::held_>;
 inline auto &OpenFilesHeld(DirCacheFS &fs) {
-  return fs.*MemberOf(OpenFilesHeldTag());
+  return (fs.*MemberOf(HoldsTag())).*MemberOf(OpenFilesHeldTag());
 }
 
 struct OpenForWriteTag {};
 constexpr auto MemberOf(OpenForWriteTag);
-template struct Expose<OpenForWriteTag, &DirCacheFS::open_for_write_>;
+template struct Expose<OpenForWriteTag, &FileHolds::writing_>;
 inline auto &OpenForWrite(DirCacheFS &fs) {
-  return fs.*MemberOf(OpenForWriteTag());
+  return (fs.*MemberOf(HoldsTag())).*MemberOf(OpenForWriteTag());
 }
 
 struct WrittenTag {};
@@ -99,23 +105,27 @@ inline auto &RemovedObjects(DirCacheFS &fs) {
 
 struct UnmarkedHoldsTag {};
 constexpr auto MemberOf(UnmarkedHoldsTag);
-template struct Expose<UnmarkedHoldsTag, &DirCacheFS::unmarked_holds_>;
+template struct Expose<UnmarkedHoldsTag, &FileHolds::unmarked_>;
 inline auto &UnmarkedHolds(DirCacheFS &fs) {
-  return fs.*MemberOf(UnmarkedHoldsTag());
+  return (fs.*MemberOf(HoldsTag())).*MemberOf(UnmarkedHoldsTag());
 }
+
+struct DeletesTag {};
+constexpr auto MemberOf(DeletesTag);
+template struct Expose<DeletesTag, &DirCacheFS::deletes_>;
 
 struct RefusedDeletesTag {};
 constexpr auto MemberOf(RefusedDeletesTag);
-template struct Expose<RefusedDeletesTag, &DirCacheFS::refused_deletes_>;
+template struct Expose<RefusedDeletesTag, &PendingDeletes::refused_>;
 inline auto &RefusedDeletes(DirCacheFS &fs) {
-  return fs.*MemberOf(RefusedDeletesTag());
+  return (fs.*MemberOf(DeletesTag())).*MemberOf(RefusedDeletesTag());
 }
 
 struct UnreadRemovalsTag {};
 constexpr auto MemberOf(UnreadRemovalsTag);
-template struct Expose<UnreadRemovalsTag, &DirCacheFS::unread_removals_>;
+template struct Expose<UnreadRemovalsTag, &PendingDeletes::unread_>;
 inline auto &UnreadRemovals(DirCacheFS &fs) {
-  return fs.*MemberOf(UnreadRemovalsTag());
+  return (fs.*MemberOf(DeletesTag())).*MemberOf(UnreadRemovalsTag());
 }
 
 // The kernel's lookups of each inode.

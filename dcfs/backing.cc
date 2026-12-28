@@ -2117,7 +2117,7 @@ absl::Status FillReleasedAttrs(Context &ctx, InodeId id,
     // FORGET ends (formal/dcfs_atime.tla, HeldFill's `kh`).
     RETURN_IF_ERROR(ctx.db.Transaction([&]() -> absl::Status {
       // An open that the cache could not record left the row as it was, perhaps
-      // known (DirCacheFS::HoldForReading).
+      // known (FileHolds::HoldForReading).
       RETURN_IF_ERROR(record.fill ? WriteAttrs(ctx, id, *stx)
                                   : MarkAttrsUnknown(ctx, id));
       // Guarded by the same snapshot as the attributes (CanFillXattrs).
