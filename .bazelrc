@@ -446,6 +446,16 @@ build --host_features=no_dotd_file
 # red costs one.
 common:remote --jobs=64
 common:remote --local_test_jobs=2
+# Bazel lets only as many actions as the machine has CPUs prepare or upload
+# their inputs at once, and an upload waits for BuildBuddy's answers. So a
+# runner with 4 CPUs started 17 to 38 actions a second, the fewer the farther it
+# was from BuildBuddy, whatever --jobs said (2026-12-28): one presubmit had
+# about 40 of its 200 jobs busy for 9 minutes. 1,500 small actions took 76 s
+# with that limit and 16 without, both with --jobs=64. The limit is there to
+# save memory, but 3,740 compiles and lints took the server to 498 MB of live
+# heap without it and 495 with it, and a presubmit's 12,647 actions with
+# --jobs=200 to 907 of the 2,048 it may have.
+common:remote --noexperimental_throttle_remote_action_building
 # Every remote test runs under //tools:stage, which stages its runfiles as
 # CI's sandbox does and runs it as uid 1001 when it starts as root (F1612).
 # It passes straight through for a non-root Bazel. See tools/README.md "stage".
