@@ -864,6 +864,14 @@ absl::StatusOr<std::optional<NamedIn>> PresentName(Context &ctx, InodeId id) {
   });
 }
 
+absl::StatusOr<std::optional<InodeId>> NextWithUnknownNames(Context &ctx,
+                                                            InodeId after) {
+  ASSIGN_OR_RETURN(Statement * stmt,
+                   Query(ctx, kSqlNextWithUnknownNames, after));
+  return ReadRow<InodeId>(
+      *stmt, [](Statement &row) { return row.Column<int64_t>(0); });
+}
+
 absl::StatusOr<std::optional<InodeId>> CachedParentOf(Context &ctx,
                                                       InodeId dir) {
   if (dir == kRootInode) return kRootInode;
@@ -1878,8 +1886,7 @@ absl::StatusOr<std::optional<InodeId>> RowOfBackingObject(
 
 absl::Status ForgetName(Context &ctx, InodeId parent, std::string_view name) {
   return ctx.db.Transaction([&]() -> absl::Status {
-    RETURN_IF_ERROR(
-        Execute(ctx, kSqlDeleteDentry, parent, Blob(name)).status());
+    RETURN_IF_ERROR(PutDentry(ctx, parent, name, "unknown", std::nullopt));
     return Execute(ctx, kSqlMarkIncomplete, parent).status();
   });
 }
@@ -3117,7 +3124,9 @@ absl::StatusOr<int64_t> RecoverDirty(Context &ctx, bool dead_open) {
     ASSIGN_OR_RETURN(count, ReadNumber(ctx, kSqlCountDirtyToRecover));
     if (count == 0) return absl::OkStatus();
     // A dirty directory's listing: any name may have changed, including
-    // ones nothing cached (only a directory has dentries of its own).
+    // ones nothing cached (only a directory has dentries of its own). The rows
+    // stay, unknown: an NFS client's listing goes on from its old offset, the
+    // number of one (formal/listing.tla, Recover).
     RETURN_IF_ERROR(Execute(ctx, kSqlRecoverResetDirectories).status());
     RETURN_IF_ERROR(Execute(ctx, kSqlRecoverResetDentries).status());
     // A dirty inode's own names elsewhere (it may have been renamed or

@@ -113,13 +113,14 @@ UPDATE directories SET children_complete = 0, epoch = epoch + 1 WHERE inode IN
 (SELECT inode FROM dirty WHERE reason = 'mutation' AND carried = 0)
 | Subquery scans table dirty to reset completeness for dirty directories.
 
-DELETE FROM dentries WHERE parent IN (SELECT inode FROM dirty WHERE reason =
-'mutation' AND carried = 0)
-| Subquery scans table dirty to drop dentries of dirty directories.
+UPDATE dentries SET state = 'unknown', inode = NULL WHERE parent IN (SELECT
+inode FROM dirty WHERE reason = 'mutation' AND carried = 0)
+| Subquery scans table dirty to mark dentries of dirty directories.
 
-UPDATE dentries SET state = 'unknown', inode = NULL WHERE inode IN (SELECT
+UPDATE dentries SET inode = NULL, state = 'unknown' WHERE inode IN (SELECT
 inode FROM dirty WHERE reason = 'mutation' AND carried = 0)
 | Subquery scans table dirty to mark dentries pointing to dirty inodes.
+
 
 UPDATE inodes SET attrs_valid = 0, xattrs_complete = 0 WHERE id IN (SELECT
 inode FROM dirty WHERE reason = 'mutation' AND carried = 0)

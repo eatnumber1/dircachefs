@@ -2494,13 +2494,13 @@ use, its count pinned (`view_*_folded_test`), and with a plant:
 | Configuration | What it adds | Whole | Folded | Plant | Violated | Under the view |
 |---|---|---|---|---|---|---|
 | `mapping` | `"fmap"`, `"fopenw"`, `"fgetcap"`: `rel` kept as `FHides` | 1,126,252, 11 s | 298,786 | `mapping_rel` | `CrashSafe` | found |
-| `dirs` | `ENames`, `"rename"`: `CrashImageE` | 166,577, 3 s | 55,329 | `dirs_names` | `CacheNeverWrong` | not found |
-| `born` | `"fcreate"`, `"flookup"`: F's dentry, in a dirty D's row and in a dirty F's | 28,225, 1 s | 15,309 | `born_absent`, `born_present` | `CacheNeverWrong`, `CrashSafe` | found |
+| `dirs` | `ENames`, `"rename"`: `CrashImageE` | 169,100, 3 s | 57,335 | `dirs_names` | `CacheNeverWrong` | not found |
+| `born` | `"fcreate"`, `"flookup"`: F's dentry, in a dirty D's row and in a dirty F's | 29,821, 1 s | 16,639 | `born_absent`, `born_present` | `CacheNeverWrong`, `CrashSafe` | found |
 | `cap` | `"fgetcap"`: F's capability | 158,402, 2 s | 47,050 | `cap_kept` | `CacheNeverWrong` | found |
-| `stop` | `StopFlags`: `Uncarried` after a remount | 535,289, 5 s | 66,378 | `stop_carried` | `CacheNeverWrong` | not found |
-| `slots` | two slots: `SlotsView` | 217,272, 3 s | 30,353 | `slots_named` | `TriState` | found |
+| `stop` | `StopFlags`: `Uncarried` after a remount | 547,103, 6 s | 68,069 | `stop_carried` | `CacheNeverWrong` | not found |
+| `slots` | two slots: `SlotsView` | 220,580, 4 s | 30,852 | `slots_named` | `TriState` | found |
 
-(Distinct states and TLC's time at 16 workers, 2026-12-24.) The history
+(Distinct states and TLC's time at 16 workers, 2026-12-27.) The history
 gate runs them all (`//:presubmit`). In `mapping` and `cap`, "whole" is
 `UnfoldedButClockView`: a writable open moves F's guard clock and nothing
 bounds how many there are, so there the clock is folded as in `View`.
@@ -6601,7 +6601,9 @@ The rules:
    again it has the one it had, or a reader would get the name twice. What is
    forgotten becomes unknown and is not deleted: the highest number, once
    deleted, is given again, and a reader that is past it misses the name.
-   (`MetadataCacheTest.AReaderMissesNoNameAfterNegativeOnesAreForgotten`.)
+   (`MetadataCacheTest.AReaderMissesNoNameAfterNegativeOnesAreForgotten`, and
+   for what a start after a crash forgets
+   `MetadataCacheTest.AReaderGetsEachNameOnceOverARecovery`.)
 4. **A population that has read the names records something, however it
    ends.** So each request brings the listing on, and a program that is
    interrupted at every one comes to the end. One interrupted before the first
@@ -6674,10 +6676,10 @@ Distinct states and TLC's time on a remote executor (2026-12-27):
 
 | Configuration | Checks | States | Time |
 |---|---|---|---|
-| `MC_listing.cfg` | every property; three names, two changes, one forgetting; no read fails | 924,140 | 91 s |
-| `MC_listing_reads_fail.cfg` | the same with reads that fail, one change, and one forgetting or name lost | 2,725,605 | 278 s |
-| `MC_listing_reopen.cfg` | the invariants with reads that fail and a reader that opens the directory again; three names, one forgetting or name lost | 1,180,923 | 38 s |
-| `MC_listing_reopen_change.cfg` | the same with two names and one change | 240,688 | 7 s |
+| `MC_listing.cfg` | every property; three names, two changes, one forgetting or recovery; no read fails | 1,097,789 | 106 s |
+| `MC_listing_reads_fail.cfg` | the same with reads that fail, one change, and one forgetting, recovery or name lost | 4,656,901 | 513 s |
+| `MC_listing_reopen.cfg` | the invariants with reads that fail and a reader that opens the directory again; three names, one forgetting, recovery or name lost | 1,213,413 | 39 s |
+| `MC_listing_reopen_change.cfg` | the same with two names and one change | 250,325 | 7 s |
 
 The witnesses, `MC_listing_reach_*.cfg`: a reader amid a directory whose
 population was interrupted (`fill_ended`), one that is given a name no probe
@@ -6689,6 +6691,7 @@ names (`renamed_twice`).
 | `passes_unknown` | `GivenByTheEnd` | the reader goes past an unknown row, whose name turns out to be there (rule 1) |
 | `ends_early` | `GivenByTheEnd` | it gets its end from a directory with names not recorded (rule 2) |
 | `forget_deletes` | `GivenByTheEnd` | the code before F3068: the absent rows are deleted, and the highest number goes to a name that the reader, past it, misses (rule 3) |
+| `recover_deletes` | `GivenOnce` | the code before F3123: a start after a crash deletes the rows of a changed directory, and an NFS client's reader gets a name again under its new number (rule 3) |
 | `prunes_unlisted` | `RowsTrue` | the row of a name made since the names were read is deleted with the listing complete |
 | `renumbers` | `GivenOnce` | a row written again gets a new number, as `INSERT OR REPLACE` gives one, and the reader gets its name again (rule 3) |
 | `gives_unknown` | `NoneThatNeverWas` | a name removed before the reader's start is given, its row unknown (rule 1) |
@@ -6713,8 +6716,8 @@ reader passes the names that the reading lacks, and if it then opens the
 directory again (rule 7) it never gets them. It takes two changes of one name
 and a listing amid one request of nfsd, on a disk that failed and works again.
 
-Not covered either: a crash amid a listing. It ends the readers with the daemon;
-an NFS client's reader goes on over it, and a recovery deletes rows (row F3123).
+Not covered either: a power loss that takes the last commits, and with them the
+numbers given in them, which an NFS client's reader may have got.
 
 ## The full cache model
 

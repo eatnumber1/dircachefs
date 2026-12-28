@@ -135,6 +135,22 @@ SqlOutcome UnknownRowsAfter(const SqlDb &db, std::span<const SqlCell> args) {
   return out;
 }
 
+// NextWithUnknownNames: the first directory after an id that has an unknown
+// name.
+SqlOutcome NextWithUnknown(const SqlDb &db, std::span<const SqlCell> args) {
+  SqlOutcome out{.after = db};
+  std::optional<int64_t> next;
+  for (const SqlRow &row : SqlRowsOf(out.after, "dentries")) {
+    int64_t parent = row.Int("parent");
+    if (Is(row["state"], "unknown") && parent > Number(args[0]) &&
+        parent < next.value_or(std::numeric_limits<int64_t>::max())) {
+      next = parent;
+    }
+  }
+  if (next.has_value()) out.rows = {{*next}};
+  return out;
+}
+
 // GetListingState: the directory's flag (no row: 0; a damaged one is refused),
 // and, if it has a row, the first unknown name after the cursor.
 SqlOutcome TheListingState(const SqlDb &db, std::span<const SqlCell> args) {
@@ -551,8 +567,6 @@ constexpr int kRowsOfARecovery = 4;
 constexpr int kRowsOfTwoDirtyRows = 2;
 // The arguments of FindOldestDirty with two bounds: both, and the kept.
 constexpr size_t kArgumentsOfTwoBounds = 3;
-// Two parents with a name and its stub each, and a left row of one.
-constexpr int kRowsOfTwoStubs = 7;
 
 // `oldest` after a row of this seq: the least seq there is, 0 for none.
 void Older(int64_t &oldest, int64_t seq) {
@@ -901,29 +915,13 @@ std::optional<int64_t> IdIn(const SqlCell &cell) {
   return id == nullptr ? std::nullopt : std::optional<int64_t>(*id);
 }
 
-// A directory's own names are deleted, and the stub of a refused or unknown one
-// goes with it (the trigger, which counts it in cache_state); every name
-// elsewhere that led to a forgotten inode is unknown.
+// A directory's own names are unknown, and so is every name elsewhere that led
+// to a forgotten inode. The rows stay, and so do the directory's stubs.
 void ForgetNames(SqlDb &db, const absl::btree_set<int64_t> &mutated) {
-  std::vector<std::pair<int64_t, SqlCell>> stubbed;
-  SqlEraseIf(db, "dentries", [&](const SqlRow &row) {
-    bool own = mutated.contains(row.Int("parent"));
-    if (own && (Is(row["state"], "refused") || Is(row["state"], "unknown"))) {
-      stubbed.emplace_back(row.Int("parent"), row["name"]);
-    }
-    return own;
-  });
-  int64_t dropped = SqlEraseIf(db, "subvolumes", [&](const SqlRow &row) {
-    return absl::c_any_of(stubbed, [&](const auto &name) {
-      return name.first == row.Int("parent") && name.second == row["name"];
-    });
-  });
-  for (const SqlRow &row : SqlRowsOf(db, "cache_state")) {
-    row["subvolume_rows_dropped"] = row.Int("subvolume_rows_dropped") + dropped;
-  }
   for (const SqlRow &row : SqlRowsOf(db, "dentries")) {
     std::optional<int64_t> inode = IdIn(row["inode"]);
-    if (inode.has_value() && mutated.contains(*inode)) {
+    if (mutated.contains(row.Int("parent")) ||
+        (inode.has_value() && mutated.contains(*inode))) {
       row["state"] = std::string("unknown");
       row["inode"] = std::monostate{};
     }
@@ -1334,6 +1332,29 @@ std::vector<SqlEntry> MakeEntries() {
            .reason = "the partial index on unknown names lists a directory's "
                      "names in the order they were made"}}});
   entries.push_back(SqlEntry{
+      .name = "NextWithUnknownNames",
+      .tables = {"dentries"},
+      .statements = {kSqlNextWithUnknownNames},
+      .arguments = "b",
+      .function = [](Context &ctx, std::span<const SqlCell> args)
+          -> absl::StatusOr<std::vector<SqlCells>> {
+        ASSIGN_OR_RETURN(std::optional<InodeId> next,
+                         NextWithUnknownNames(ctx, Number(args[0])));
+        if (!next.has_value()) return std::vector<SqlCells>{};
+        return std::vector<SqlCells>{{*next}};
+      },
+      .spec = NextWithUnknown,
+      // (Of a present name, which has one: dentries' CHECK.)
+      .vary = {"dentries.inode"},
+      .equivalent = {
+          {.mutant = "SELECT parent FROM dentries WHERE state : "
+                     "drop ORDER BY term parent",
+           .reason = "the partial index on unknown names is by directory"},
+          {.mutant = "SELECT parent FROM dentries WHERE state : "
+                     "parent -> inode #3",
+           .reason = "an unknown name has no inode, so the names stay as the "
+                     "partial index has them, by directory"}}});
+  entries.push_back(SqlEntry{
       .name = "ListUnknownRows",
       .tables = {"dentries"},
       .statements = {kSqlUnknownRows},
@@ -1606,7 +1627,7 @@ SqlEntry MakeRecoverDirtyEntry() {
       .name = "RecoverDirty",
       .group = SqlGroup::kRecover,
       .tables = {"dirty", "inodes", "held_inodes", "cache_state", "dentries",
-                 "directories", "xattrs", "symlinks", "subvolumes"},
+                 "directories", "xattrs", "symlinks"},
       .statements = {kSqlMaxDirtySeq, kSqlDeadOpenHold, kSqlDeadOpenMark,
                      kSqlSetCleanShutdown, kSqlDeadOpenOpensHolds,
                      kSqlCountDirtyToRecover, kSqlRecoverResetDirectories,
@@ -1631,33 +1652,31 @@ SqlEntry MakeRecoverDirtyEntry() {
       },
       .spec = Recovered,
       .large_scope =
-          "a recovery is thirteen statements over nine tables: the dirty "
+          "a recovery is thirteen statements over eight tables: the dirty "
           "rows alone take every column, and the rows of every table the "
           "statements reach take the columns each names (the rows left, "
           "the names, the xattrs, the symlinks, the directories); a mutant "
-          "of one needs the row of another beside it. 587,186 databases in "
-          "nine scopes",
+          "of one needs the row of another beside it. 585,386 databases in "
+          "eight scopes",
       // A directory and a child of it, both left, stand in no scope (that
-      // takes five rows): the two forgettings commute, the directory's own
-      // names are deleted and the names that lead to the child are made
-      // unknown only where they still stand, so the result is the same in
-      // either order. Nine scopes (a mutant is found if one finds it; it is
-      // run only through those whose function prepares its text, the cheap ones
-      // first). The dirty rows alone, every column: the clock, the flags,
-      // which rows a sync point may clear.
+      // takes five rows): the two forgettings commute, as both make names
+      // unknown. Eight
+      // scopes (a mutant is found if one finds it; it is run only through those
+      // whose function prepares its text, the cheap ones first). The dirty rows
+      // alone, every column: the clock, the flags, which rows a sync point may
+      // clear.
       .first = SqlScopeShape{.ids = 2,
                              .row_tables = {"dirty"},
                              .rows_max = kRowsOfTwoDirtyRows,
                              .arguments = "f"},
-      // A refused or unknown name and its stub (the trigger), one name.
+      // A name, refused, unknown or not.
       .second =
-          SqlScopeShape{
-              .ids = 2,
-              .row_tables = {"inodes", "dirty", "dentries", "subvolumes"},
-              .rows_max = kRowsOfARecovery,
-              .fixed = {"dirty.seq", "dirty.needs", "inodes.mode"},
-              .arguments = "f",
-              .name_values = {"a"}},
+          SqlScopeShape{.ids = 2,
+                        .row_tables = {"inodes", "dirty", "dentries"},
+                        .rows_max = kRowsOfARecovery,
+                        .fixed = {"dirty.seq", "dirty.needs", "inodes.mode"},
+                        .arguments = "f",
+                        .name_values = {"a"}},
       .more_scopes =
           {// The recovery's, with no dead connection: the xattrs and the
            // symlink targets, both kinds of dirty row left and carried, and
@@ -1695,17 +1714,6 @@ SqlEntry MakeRecoverDirtyEntry() {
                          "inodes.xattrs_complete"},
                .arguments = "t",
                .durable = true},
-           // Two parents that have a name of one name and its stub each, one
-           // of them left: the stub of the other stays.
-           SqlScopeShape{
-               .ids = 2,
-               .row_tables = {"inodes", "dirty", "dentries", "subvolumes"},
-               .rows_max = kRowsOfTwoStubs,
-               .fixed = {"dirty.reason", "dirty.carried", "dirty.seq",
-                         "dirty.needs", "inodes.attrs_valid",
-                         "inodes.xattrs_complete", "inodes.mode"},
-               .arguments = "f",
-               .name_values = {"a"}},
            // A dead connection, and what the recovery then forgets of the
            // rows the dead-open block has just made: the inode of a held
            // file (its attributes, its xattrs, the names that lead to it),
@@ -1741,9 +1749,7 @@ SqlEntry MakeRecoverDirtyEntry() {
            // symlink targets. (The scopes that free the needs have no
            // such rows.) A directory whose sync failed (needs 3) has its
            // listing forgotten like any other. rows_max stays four:
-           // kSqlRecoverResetDentriesUnknown needs all four rows (32 runs
-           // differ with a hand-made `needs < 3`), as a name in its own
-           // parent is deleted before it.
+           // a name of a left inode in another directory needs them all.
            SqlScopeShape{.ids = 2,
                          .row_tables = {"inodes", "dirty", "directories",
                                         "dentries", "symlinks"},
@@ -1761,6 +1767,9 @@ SqlEntry MakeRecoverDirtyEntry() {
           {.mutant = "UPDATE inodes SET attrs_valid = 0 WHERE : drop conjunct "
                      "after WHERE (reason ...)",
            .reason = "the statement before forgets a mutation's inode too"},
+          {.mutant = "drop trigger subvolumes_dropped",
+           .reason = "it follows dentries_unrefused, which fires on none of "
+                     "RecoverDirty's names"},
           {.mutant = "drop trigger dentries_unrefused",
            .reason = "RecoverDirty only makes names unknown, and the trigger "
                      "fires when one becomes present or absent"}}};
