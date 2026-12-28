@@ -6,7 +6,6 @@
 #include <linux/fs.h>  // FS_IOC_*, RENAME_*
 #include <linux/fuse.h>
 #include <linux/stat.h>
-#include <sys/inotify.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
 #include <sys/statvfs.h>
@@ -70,7 +69,6 @@
 #include "dcfs/hidden_names.h"
 #include "dcfs/interruption_point.h"
 #include "dcfs/metadata_cache.h"
-#include "dcfs/migrate.h"
 #include "dcfs/mount_fds.h"
 #include "dcfs/mount_options.h"
 #include "dcfs/mounts_below.h"
@@ -78,6 +76,7 @@
 #include "dcfs/periodic_sync.h"
 #include "dcfs/protocol_events.h"
 #include "dcfs/rename_plan.h"
+#include "dcfs/sorted_keys.h"
 #include "dcfs/sqlite.h"
 #include "dcfs/time_convert.h"
 #include "fusewire/fuse_request.h"
@@ -93,29 +92,6 @@ namespace {
 // libfuse's FUSE_BACKING_STACKED_OVER (include/fuse_common.h, libfuse
 // 3.18.2): a backing that is itself one layer over another.
 constexpr int kBackingStackedOver = 1;
-
-// The keys of the hash table `table` (a set's elements, a map's keys), in
-// ascending order. Where a walk of the table writes the cache database or
-// calls the backing filesystem, it takes the keys from here: an absl hash
-// table is seeded with the address of a static (absl/hash/internal/hash.h,
-// MixingHashState::Seed, of `kSeed`), so its own order changes with ASLR and
-// with the binary's layout, and the order of those writes must not. A copy
-// and a sort per walk: the walks are a shutdown's and a sweep's, not a
-// request's.
-template <typename Table>
-std::vector<typename Table::key_type> SortedKeys(const Table &table) {
-  std::vector<typename Table::key_type> keys;
-  keys.reserve(table.size());
-  for (const auto &entry : table) {
-    if constexpr (requires { entry.first; }) {
-      keys.push_back(entry.first);
-    } else {
-      keys.push_back(entry);
-    }
-  }
-  absl::c_sort(keys);
-  return keys;
-}
 
 // Steps the lifetime table `table` with `input` and returns its effects.
 // Step refuses an input only while a hold it asked for (OpenHold) is not
@@ -339,22 +315,12 @@ absl::Status CreatedButNotCompleted(InodeId parent, std::string_view name,
          << ", after " << why;
 }
 
-// Row F1630: forgets the held_mounts row of the gone FUSE connection
-// `number`. A failure leaves the row for the next start to look at again
-// (main.cc's LiveDeadConnections; at worst it keeps that start's files
-// unknown for a while), so it is logged only.
-void ForgetHeldMount(sqlite3::Connection &db, uint32_t number) {
-  if (absl::Status removed = RemoveHeldMount(db, number); !removed.ok()) {
-    LOG(WARNING) << "could not forget FUSE connection " << number
-                 << " (the next start looks at it again): " << removed;
-  }
-}
-
 }  // namespace
 
 DirCacheFS::DirCacheFS(Context &ctx, const Options &opts, absl::Time started)
     : ctx_(ctx),
       opts_(opts),
+      dead_connections_(ctx),
       periodic_sync_(ctx, started),
       spinups_(started),
       lookups_(MaxHeldFds(opts).first),
@@ -745,111 +711,21 @@ void DirCacheFS::KeepForDeadConnections(std::vector<DeadConnection> connections,
     EndPriorHiddenNames();
     return;
   }
-  if (ctx_.dead_held.empty() && !HasPriorHiddenNames()) {
-    // Nothing to let go at their going (StartRun kept no file: none was
-    // open or written and unforgotten when those runs ended, or the machine
-    // has rebooted since), so nothing is tracked, and their rows go now. (A
-    // program's mapping alone keeps its file's written hold to the start,
-    // which keeps the file: row F3014.)
-    for (const DeadConnection &connection : connections) {
-      ForgetHeldMount(ctx_.db, connection.number);
-    }
-    return;
-  }
-  dead_connections_ = std::move(connections);
-  connections_dir_ = &fusectl;
-  LOG(INFO) << dead_connections_.size()
-            << " FUSE connection(s) of earlier runs of this cache live on: "
-            << ctx_.dead_held.size()
-            << " file(s) open when they ended stay unknown until they go";
-  // A wake-up source only: on a kernel that sends no IN_DELETE (6.12), or
-  // with no watch, the next request's wake-up looks all the same.
-  absl::StatusOr<FileDescriptor> events = syscalls::inotify_init1(IN_NONBLOCK);
-  absl::StatusOr<int> watch =
-      events.ok()
-          ? syscalls::inotify_add_watch(*events, ProcFdPath(fusectl), IN_DELETE)
-          : absl::StatusOr<int>(events.status());
-  if (!watch.ok()) {
-    LOG(WARNING) << "cannot watch dcfs's fusectl mount for the end of a dead "
-                    "connection (each request still looks): "
-                 << watch.status();
-    return;
-  }
-  dead_events_ = *std::move(events);
+  dead_connections_.Track(std::move(connections), fusectl,
+                          HasPriorHiddenNames());
 }
 
-void DirCacheFS::OnDeadConnectionEvents() {
-  // What the events name is looked up by number and inode at the end check
-  // (CheckDeadConnections), so they are read and dropped. inotify(7) needs
-  // room for one event only; a page holds many.
-  constexpr size_t kEventBytes = 4096;
-  alignas(inotify_event) char buf[kEventBytes];
-  // Until EAGAIN: the descriptor is non-blocking.
-  absl::StatusOr<size_t> read = 0;
-  while (read.ok()) read = ReadInotifyEvents(dead_events_, buf, sizeof(buf));
-  LogIfFailed(OkIfErrno(read.status(), EAGAIN),
-              "could not read the events of FUSE connections that end (each "
-              "request still looks)");
+void DirCacheFS::NoteOwnConnection(uint32_t number) {
+  dead_connections_.NoteOwnConnection(number);
+  if (ctx_.hidden_files.has_value()) ctx_.hidden_files->SetConnection(number);
 }
 
 void DirCacheFS::CheckDeadConnections() {
-  if (connections_dir_ == nullptr) return;
-  std::erase_if(dead_connections_, [&](const DeadConnection &connection) {
-    if (ConnectionLives(*connections_dir_, connection, own_connection_)) {
-      return false;
-    }
-    LOG(INFO) << "FUSE connection " << connection.number
-              << " of an earlier run of this cache is gone";
-    // A number this run's mount got names this run's own row now.
-    if (own_connection_ != connection.number) {
-      ForgetHeldMount(ctx_.db, connection.number);
-    }
-    return true;
-  });
-  if (!dead_connections_.empty()) return;
+  if (!dead_connections_.TheLastHasGone()) return;
   EndPriorHiddenNames();
-  // DeadGone (formal/dcfs_steps.tla): every open and mapping of the dead
-  // mounts has ended. Which connection held which file is not recorded, so
-  // the kept files wait for the last connection: a conservative stand-in
-  // for the model's single file's `dlive` (its DeadConnectionMayLive),
-  // whose DeadEnd steps may all come after this check
-  // (DeadConnectionTest.NothingIsClosedUntilTheLastConnectionGoes).
-  for (InodeId id : SortedKeys(ctx_.dead_held)) {
-    ctx_.dead_held.erase(id);
-    // Its row, a mutation's, is one a sync point can clear now, and so one
-    // that drives it (row F3020).
-    NoteMutationRow(ctx_);
-    // The model's DeadGone advances F's guard (`fm.seq`): a sync point
-    // whose syncfs began before the dead mount's last writes must not clear
-    // the row, nor a fill that read before them record. Here no test can
-    // tell it from its absence: a sync point (SyncBacking, BeginSync to
-    // ClearDirty) and a fill (BeginFill to its record) each run whole on
-    // the loop's one thread, never across this end check. It keeps the
-    // code's steps the model's.
-    AdvanceGuard(ctx_, id);
-    // Held by this run now: the row's mark is that hold's, and its last
-    // release records and ends it; or written by this run: its written
-    // hold's, which the kernel's last FORGET ends (formal/dcfs_steps.tla,
-    // DeadGone).
-    if (open_files_held_.contains(id) || written_.Contains(id)) continue;
-    if (absl::Status closed = LateClose(ctx_, id, /*rebooted=*/false);
-        !closed.ok()) {
-      // Kept, so the late close is tried again at the next end check and
-      // the file stays unknown meanwhile; said once.
-      ctx_.dead_held.insert(id);
-      LOG_IF(WARNING, late_close_warned_.insert(id).second)
-          << "the late close of inode " << id
-          << ", kept for a dead connection, failed (tried again at each "
-             "request, logged once): "
-          << closed;
-    }
-  }
-  if (!ctx_.dead_held.empty()) return;
-  LOG(INFO) << "every dead connection of this cache is gone; the files they "
-               "held are closed";
-  connections_dir_ = nullptr;
-  dead_events_ = FileDescriptor();
-  ctx_.events->DeadConnectionsGone(ctx_);
+  dead_connections_.LetGo([this](InodeId id) {
+    return open_files_held_.contains(id) || written_.Contains(id);
+  });
 }
 
 absl::StatusOr<CachedAttr> DirCacheFS::RequireAttr(InodeId id) {
@@ -1228,11 +1104,6 @@ absl::Status DirCacheFS::CacheFailure() const {
     failure.Update(ctx_.hidden_files->StorageFailure());
   }
   return failure;
-}
-
-void DirCacheFS::NoteOwnConnection(uint32_t number) {
-  own_connection_ = number;
-  if (ctx_.hidden_files.has_value()) ctx_.hidden_files->SetConnection(number);
 }
 
 bool DirCacheFS::HasPriorHiddenNames() const {
