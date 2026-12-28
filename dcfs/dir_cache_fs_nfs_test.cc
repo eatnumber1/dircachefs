@@ -83,6 +83,7 @@
 #include "fusewire/kernel_cache.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "test/qemu/guest/coarse_clock.h"
 
 namespace dcfs {
 namespace {
@@ -980,6 +981,9 @@ class NamesBelowTest : public DirCacheFSTest {
     ASSERT_THAT(
         BackingLinkat(DirFd::Cwd(), Path("mp/x"), DirFd::Cwd(), Path("y"), 0),
         IsOk());
+    // Or a listing below could be in the tick of a directory's last change, and
+    // the next one would still have its access time to move.
+    ASSERT_THAT(WaitOutEveryStamp(), IsOk());
     Start();
     ASSERT_THAT(SetBootId(db_, "boot"), IsOk());
     ASSERT_THAT(SetMountId(db_, kMountId), IsOk());
