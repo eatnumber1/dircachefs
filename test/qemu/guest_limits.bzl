@@ -547,6 +547,7 @@ GUEST_LIMITS = {
     "//tools/base:nfs_stock_trace_no_client_test": ("short", 90, 3.6500000000000004, 17.3, "2026-12-19", "plain"),
     "//tools/base:nfs_stock_trace_test": ("short", 92, 4.65, 10.8, "2026-12-19", "plain"),
     "//tools:stage_main_test": ("short", 13, 6.5, 10.9, "2026-12-19", "plain"),
+    "//tools:trace_record_main_test": ("short", 7, 3.8, 6.3, "2026-12-28", "asan"),
     "//tools:trace_validate_test": ("short", 29, 3.9, 5.4, "2026-12-19", "asan"),
     "//tools:weakens_main_test": ("short", 117, 4.4, 15.9, "2026-12-19", "plain"),
     "//test/qemu:dcfs_passthrough_write_requests_test": ("moderate", 2, 8.6, 37.0, "2026-12-27", "tsan"),

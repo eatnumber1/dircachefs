@@ -5960,16 +5960,135 @@ cc_test(
     ],
 )
 
-# The trace validation of a QEMU guest run (formal/README.md, "Trace
-# validation"): what the serial log's traces and TLC's answers mean, and the
-# tool that runs the guest and TLC (formal/trace.bzl's tla_trace_test and
-# tla_trace_log_test).
+# The link options of a program that hundreds of tests have in their cache key:
+# what it does not use of @bedrock//bedrock:syscalls and the rest is left out, and so
+# are the symbols, whose order moves with them, so the program's bytes change
+# only when code it runs does. Not in the instrumented builds: a sanitizer's
+# report needs the symbols, and a coverage record its own sections.
+_ONLY_USED_CODE = select({
+    "@bedrock//tools/build_settings:coverage_build": [],
+    "@bedrock//tools/build_settings:asan_build": [],
+    "@bedrock//tools/build_settings:ubsan_build": [],
+    "@bedrock//tools/build_settings:msan_build": [],
+    "@bedrock//tools/build_settings:tsan_build": [],
+    "//conditions:default": [
+        "-Wl,--gc-sections",
+        "-Wl,--strip-all",
+    ],
+})
+
+# The trace validation of a guest run (formal/README.md, "Trace validation"),
+# for formal/trace.bzl. The recording half: the recorder's lines in a serial
+# log, the run of the guest, and the tool of the action that records.
+# //tools/parser_proof has the proof of the lines.
+exports_files(
+    ["trace_lines.cc"],
+    visibility = ["//tools/parser_proof:__pkg__"],
+)
+
+cc_library(
+    name = "trace_lines",
+    testonly = True,
+    srcs = ["trace_lines.cc"],
+    hdrs = ["trace_lines.h"],
+    visibility = ["//tools/parser_proof:__pkg__"],
+    deps = [
+        "@absl//absl/algorithm:container",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_library(
+    name = "trace_record",
+    testonly = True,
+    srcs = ["trace_record.cc"],
+    hdrs = ["trace_record.h"],
+    deps = [
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@bedrock//bedrock:subprocess",
+        "@bedrock//bedrock/testonly:files",
+    ],
+)
+
+_TRACE_RECORD_MAIN_DEPS = [
+    ":trace_lines",
+    ":trace_record",
+    "@absl//absl/base:nullability",
+    "@absl//absl/status",
+    "@absl//absl/status:status_macros",
+    "@absl//absl/status:statusor",
+    "@absl//absl/strings:str_format",
+    "@bedrock//bedrock:span_of",
+    "@bedrock//bedrock:status",
+    "@bedrock//bedrock:syscalls",
+    "@bedrock//bedrock/testonly:files",
+]
+
+# In the key of every recording, so a change of the checking half is not in it.
+cc_binary(
+    name = "trace_record_tool",
+    testonly = True,
+    srcs = ["trace_record_main.cc"],
+    linkopts = _ONLY_USED_CODE,
+    deps = _TRACE_RECORD_MAIN_DEPS,
+)
+
+# The same without ThreadSanitizer, as :trace_validate_tool_of_a_test.
+unsanitized(
+    name = "trace_record_tool_of_a_test",
+    testonly = True,
+    files = ":trace_record_tool",
+    visibility = ["//formal:__pkg__"],
+)
+
+# The same linked statically, for :trace_record_main_test, which runs it in a
+# guest that has no dynamic loader (same select() as :atime_results_static).
+cc_binary(
+    name = "trace_record_static",
+    testonly = True,
+    srcs = ["trace_record_main.cc"],
+    features = select({
+        "@bedrock//tools/build_settings:asan_build": [],
+        "@bedrock//tools/build_settings:ubsan_build": [],
+        "@bedrock//tools/build_settings:msan_build": [],
+        "@bedrock//tools/build_settings:tsan_build": [],
+        "//conditions:default": ["fully_static_link"],
+    }),
+    linkstatic = True,
+    deps = _TRACE_RECORD_MAIN_DEPS,
+)
+
+qemu_cc_test(
+    name = "trace_record_main_test",
+    size = "small",
+    srcs = ["trace_record_main_test.cc"],
+    cov_objects = [":trace_record_static"],
+    data = [":trace_record_static"],
+    deps = [
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@bedrock//bedrock:subprocess",
+        "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@bedrock//bedrock/testonly:files",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# The checking half: what the traces and TLC's answers mean, and the tool that
+# runs TLC.
 cc_library(
     name = "trace_validate",
     testonly = True,
     srcs = ["trace_validate.cc"],
     hdrs = ["trace_validate.h"],
     deps = [
+        ":trace_lines",
+        ":trace_record",
         "//dcfs/testonly:trace_names",
         "@absl//absl/algorithm:container",
         "@absl//absl/container:btree",
@@ -5982,7 +6101,6 @@ cc_library(
         "@absl//absl/strings:str_format",
         "@bedrock//bedrock:status",
         "@bedrock//bedrock:subprocess",
-        "@bedrock//bedrock/testonly:files",
         "@re2",
     ],
 )
@@ -5993,6 +6111,7 @@ cc_binary(
     srcs = ["trace_validate_main.cc"],
     visibility = ["//formal:__pkg__"],
     deps = [
+        ":trace_record",
         ":trace_validate",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
@@ -6021,6 +6140,8 @@ qemu_cc_test(
     size = "small",
     srcs = ["trace_validate_test.cc"],
     deps = [
+        ":trace_lines",
+        ":trace_record",
         ":trace_validate",
         "@absl//absl/base:no_destructor",
         "@absl//absl/status",
@@ -6029,6 +6150,8 @@ qemu_cc_test(
         "@absl//absl/strings:str_format",
         "@absl//absl/synchronization",
         "@bedrock//bedrock:subprocess",
+        "@bedrock//bedrock:syscalls",
+        "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "@bedrock//bedrock/testonly:case_name",
         "@bedrock//bedrock/testonly:files",
         "@googletest//:gtest",
@@ -6038,23 +6161,6 @@ qemu_cc_test(
 )
 
 # ---- TLC and the TLA+ tools' Java programs ---------------------------------
-
-# The link options of a program that hundreds of tests have in their cache key:
-# what it does not use of @bedrock//bedrock:syscalls and the rest is left out, and so
-# are the symbols, whose order moves with them, so the program's bytes change
-# only when code it runs does. Not in the instrumented builds: a sanitizer's
-# report needs the symbols, and a coverage record its own sections.
-_ONLY_USED_CODE = select({
-    "@bedrock//tools/build_settings:coverage_build": [],
-    "@bedrock//tools/build_settings:asan_build": [],
-    "@bedrock//tools/build_settings:ubsan_build": [],
-    "@bedrock//tools/build_settings:msan_build": [],
-    "@bedrock//tools/build_settings:tsan_build": [],
-    "//conditions:default": [
-        "-Wl,--gc-sections",
-        "-Wl,--strip-all",
-    ],
-})
 
 # What a tlc_test runs (//third_party/tlaplus:tlc.bzl): the verdict on TLC's
 # output, and the program that runs TLC.

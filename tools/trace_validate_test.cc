@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "tools/trace_validate.h"
 
+#include <sys/resource.h>
+
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
@@ -19,11 +21,15 @@
 #include "absl/strings/str_split.h"
 #include "absl/synchronization/notification.h"
 #include "bedrock/subprocess.h"
+#include "bedrock/syscalls.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/case_name.h"
 #include "bedrock/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "re2/re2.h"
+#include "tools/trace_lines.h"
+#include "tools/trace_record.h"
 
 namespace dcfs {
 namespace {
@@ -635,6 +641,22 @@ TEST(ParseOptionsTest, AUmlGuestNeedsNoRunQemuAndNoLog) {
               StatusIs(absl::StatusCode::kInvalidArgument));
 }
 
+// The recording names the guest that made it, so that what is asked of a UML
+// guest's arguments is asked of a recorded one too. No proof: the options are
+// maps and strings that allocate, which crux cannot run.
+TEST(ParseOptionsTest, ARecordingNeedsTheGuestThatMadeIt) {
+  constexpr std::string_view kBase =
+      "java=j\nclasspath=c\nlock=true\ntrace_cfg=a\nreval_cfg=b\n"
+      "life_cfg=c\nident_cfg=d\n";
+  absl::StatusOr<TraceValidateOptions> options = ParseTraceValidateOptions(
+      absl::StrCat(kBase, "launcher=x\nrun_qemu=y\nrecorded=r\n"));
+  ASSERT_THAT(options, IsOk());
+  EXPECT_EQ(options->recorded, "r");
+  EXPECT_THAT(
+      ParseTraceValidateOptions(absl::StrCat(kBase, "log=x\nrecorded=r\n")),
+      StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr("recorded")));
+}
+
 TEST(GuestArgvTest, TheLauncherStartsRunQemuAndBothAreAbsolute) {
   EXPECT_THAT(
       GuestArgv(GuestOptions(), "/w"),
@@ -678,22 +700,81 @@ TEST(GuestFailureTest, ShowsTheLastTwoHundredLinesAndTheStatus) {
             shown.find("trace_validate: FAIL"));
 }
 
-TEST(ReadSerialLogTest, ReadsTheLogOrTheGuestsAndFailsWhenThereIsNone) {
+// The guest of the two tests below is a shell, which writes what a guest's
+// launcher would. No proof: what they ask is what a program that runs leaves
+// (its exit status, its output and its file), and crux runs no program.
+std::vector<std::string> ShellGuest(const std::string &script) {
+  return {"/bin/sh", "-c", script};
+}
+
+TEST(RunGuestTest, GivesTheSerialLogOfAGuestThatPassed) {
   std::string directory = absl::StrCat(testing::TempDir(), "/serial");
   ASSERT_THAT(MakeDirectory(directory), IsOk());
-  TraceValidateOptions guest = GuestOptions();
-  EXPECT_THAT(ReadSerialLog(guest, "/w", directory),
+  absl::StatusOr<GuestRun> qemu =
+      RunGuest(ShellGuest("echo said; echo $TEST_TMPDIR >"
+                          "$TEST_UNDECLARED_OUTPUTS_DIR/serial.log"),
+               /*uml=*/false, "/t", directory);
+  ASSERT_THAT(qemu, IsOk());
+  EXPECT_EQ(qemu->failure, "");
+  EXPECT_EQ(qemu->serial, "/t\n");
+  // A UML guest's is its runner's output, which is kept as the file.
+  absl::StatusOr<GuestRun> uml =
+      RunGuest(ShellGuest("echo said"), /*uml=*/true, "/t", directory);
+  ASSERT_THAT(uml, IsOk());
+  EXPECT_EQ(uml->failure, "");
+  EXPECT_EQ(uml->serial, "said\n");
+  EXPECT_THAT(ReadFileToString(absl::StrCat(directory, "/serial.log")),
+              IsOkAndHolds("said\n"));
+}
+
+TEST(RunGuestTest, AGuestThatFailedOrLeftNoLogRecordedNothing) {
+  std::string directory = absl::StrCat(testing::TempDir(), "/no_serial");
+  ASSERT_THAT(MakeDirectory(directory), IsOk());
+  absl::StatusOr<GuestRun> failed = RunGuest(
+      ShellGuest("echo panic; echo x >$TEST_UNDECLARED_OUTPUTS_DIR/serial.log;"
+                 " exit 3"),
+      /*uml=*/false, "/t", directory);
+  ASSERT_THAT(failed, IsOk());
+  EXPECT_EQ(failed->serial, "");
+  EXPECT_EQ(failed->failure,
+            "panic\ntrace_validate: FAIL: the guest run failed (exit status "
+            "3)\n");
+  ASSERT_THAT(RunGuest(ShellGuest("rm $TEST_UNDECLARED_OUTPUTS_DIR/serial.log"),
+                       /*uml=*/false, "/t", directory),
               StatusIs(absl::StatusCode::kNotFound));
-  ASSERT_THAT(WriteStringToFile(absl::StrCat(directory, "/serial.log"), "x\n"),
+  // A guest that cannot be started: no descriptor is left for its output.
+  ASSERT_OK_AND_ASSIGN(struct rlimit limit, syscalls::getrlimit(RLIMIT_NOFILE));
+  ASSERT_THAT(syscalls::setrlimit(RLIMIT_NOFILE,
+                                  {.rlim_cur = 0, .rlim_max = limit.rlim_max}),
               IsOk());
-  EXPECT_THAT(ReadSerialLog(guest, "/w", directory), IsOkAndHolds("x\n"));
-  TraceValidateOptions log;
-  log.log = "rel.log";
-  EXPECT_THAT(ReadSerialLog(log, directory, "/nowhere"),
-              StatusIs(absl::StatusCode::kNotFound));
-  ASSERT_THAT(WriteStringToFile(absl::StrCat(directory, "/rel.log"), "y\n"),
-              IsOk());
-  EXPECT_THAT(ReadSerialLog(log, directory, "/nowhere"), IsOkAndHolds("y\n"));
+  absl::StatusOr<GuestRun> unstarted =
+      RunGuest(ShellGuest("exit 0"), /*uml=*/true, "/t", directory);
+  ASSERT_THAT(syscalls::setrlimit(RLIMIT_NOFILE, limit), IsOk());
+  EXPECT_THAT(unstarted, StatusIs(absl::StatusCode::kResourceExhausted));
+}
+
+// The recorded lines of a log hold its traces, whatever else is on a line.
+// That each tag is found in them where the log has it is proved for a line
+// (//tools/parser_proof:trace_lines_proof_test); this is the split of the log
+// into lines, which crux cannot run (std::string and StrSplit allocate for
+// each).
+TEST(RecordedLinesTest, HoldTheTracesOfTheLogAndNothingElse) {
+  std::string serial =
+      absl::StrCat("host CPU: x\r\n", kSerial, "said DCFS-TRACE late 2 {}\r\n");
+  std::string recorded = RecordedLines(serial);
+  EXPECT_THAT(recorded, Not(HasSubstr("host CPU")));
+  EXPECT_THAT(recorded, Not(HasSubstr("said")));
+  EXPECT_THAT(recorded, Not(HasSubstr("\r")));
+  TraceSplit whole = SplitTraces(serial);
+  TraceSplit kept = SplitTraces(recorded);
+  EXPECT_EQ(kept.trace_lines, whole.trace_lines);
+  EXPECT_EQ(kept.ends, whole.ends);
+  EXPECT_EQ(kept.problems, whole.problems);
+  ASSERT_EQ(kept.files.size(), whole.files.size());
+  for (size_t i = 0; i < whole.files.size(); ++i) {
+    EXPECT_EQ(kept.files[i].name, whole.files[i].name);
+    EXPECT_EQ(kept.files[i].contents, whole.files[i].contents);
+  }
 }
 
 TEST(EnvironmentValueTest, FindsAnEntryByItsWholeName) {
@@ -899,6 +980,9 @@ TEST(GuestFailureTest, AShortOutputIsShownWhole) {
   EXPECT_EQ(GuestFailure("a\nb\n", kExitedWith3),
             "a\nb\ntrace_validate: FAIL: the guest run failed (exit status "
             "3)\n");
+  // A last line that a crash cut short gets its newline.
+  EXPECT_EQ(GuestFailure("a\nb", kExitedWith3),
+            GuestFailure("a\nb\n", kExitedWith3));
 }
 
 class SplitTracesSpacesTest

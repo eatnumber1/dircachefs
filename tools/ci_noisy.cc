@@ -76,7 +76,10 @@ int DriveCiNoisy(std::string_view name, std::span<const std::string> args,
   // The tests that are quiet by definition are left out. A noisy guest has two
   // virtual CPUs and a runner has four, so two guests run at a time.
   std::vector<std::string> driven = {
-      "--test_env=DCFS_NOISY=1", "--test_tag_filters=-quiet-only",
+      "--test_env=DCFS_NOISY=1",
+      // A trace test boots its guest in each of its runs, with the knob, and
+      // not once, in an action that knows of neither.
+      "--//formal:trace_guest_in_test", "--test_tag_filters=-quiet-only",
       "--local_test_jobs=2", "--runs_per_test_detects_flakes",
       absl::StrCat("--build_event_json_file=", event_file)};
   driven.insert(driven.end(), args.begin(), args.end());

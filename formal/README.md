@@ -1658,10 +1658,8 @@ under `uml_runner` with `time-travel=ext`, seeded disks and randomness, as
 and the sync points, so the recorded traces are the same bytes in every run
 (measured 2026-12-21: five runs of each of the seven suites gave one md5 of
 the `DCFS-TRACE` lines each), where a QEMU run's counts move by a few. The
-validator runs the runner as its launcher (`uml=true` in its options) and
-takes the runner's output for the serial log, which it also leaves in the
-test's undeclared outputs as `serial.log`. The twins run in the plain build
-only.
+runner is the recording's launcher (`uml=true` in the validator's options),
+and its output is the serial log. The twins run in the plain build only.
 
 The pieces:
 
@@ -1683,10 +1681,28 @@ The pieces:
   `dcfs.tla` and takes one step per event (`TraceNext`'s actions are named
   `T_<model action>`), reading the trace with the CommunityModules `Json`
   module (`ndJsonDeserialize`).
-- `tools/trace_validate_main.cc` and `formal/trace.bzl` (`tla_trace_test`):
-  boot the recording guest, split the serial log into traces, run TLC on
-  each, and summarize (valid, invalid, where each trace was cut, action
-  coverage).
+- `formal/trace.bzl` (`tla_trace_test`), in two halves:
+  - The recording, the build action `TlaTraceRecord`
+    (`tools/trace_record_main.cc`): boots the recording guest and writes its
+    serial log, `<test>.serial.log`, and the recorder's lines of it alone,
+    `<test>.traces.log`. A guest that fails fails the action: Bazel shows the
+    end of its output, says that the test failed to build, and boots the
+    guest again the next time.
+  - The check, the test itself (`tools/trace_validate_main.cc`): splits
+    `<test>.traces.log` into traces, runs TLC on each, and summarizes (valid,
+    invalid, where each trace was cut, action coverage).
+
+A change of the model does not boot the guests again. A change of dcfs does, but
+where a UML guest then records the same lines, its test is not run again.
+`trace_halves` in `test/qemu/BUILD.bazel` pins what each half reads. What is
+asked of a test's run (`--test_env`, `--runs_per_test`,
+`--nocache_test_results`) does not reach the recording: with
+`--//formal:trace_guest_in_test` the test boots the guest itself, as the `noisy`
+job has it. A trace that TLC refuses is in a recording that Bazel keeps, so only
+that flag tells whether another run of the guest fails too. The whole serial log
+of a passing guest:
+
+    tools/bazel build --output_groups=serial_log //test/qemu:trace_create_test
 
 ### What a trace is
 

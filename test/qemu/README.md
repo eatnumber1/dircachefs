@@ -359,7 +359,9 @@ puts it back on purpose, with **one knob**:
 command line, which `guest/init` reads to leave the quiet-kernel sysctls
 alone (writeback every 5 s of pages 30 s old, the kernel's defaults), and
 into at least two vCPUs for every guest (`DCFS_FORCE_CPUS` still wins; a guest
-with more keeps them). There is no per-test flag: the same targets run in
+with more keeps them). A trace test's guest hears it only with
+`--//formal:trace_guest_in_test`, which `ci_noisy` gives (formal/README.md,
+"Trace validation"). There is no per-test flag: the same targets run in
 both modes. Bazel puts `--test_env` in the test action's key, so a quiet
 result is never served for a noisy run or the other way round.
 `DCFS_SEED=<n>` is the neighbouring knob for the seeded tests (the mixed-fault
