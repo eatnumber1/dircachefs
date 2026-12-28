@@ -7180,6 +7180,13 @@ absl::Status ClearSuidgidOnServer(const FileDescriptor &fd,
   return FchmodOPath(fd, mode & ~cleared);
 }
 
+// Whether `update`'s truncate clears itself the setuid and setgid bits that the
+// caller's would (AttrUpdate::kill_priv): in the one change of the size, as
+// natively, which may leave the ctime, and on a file that is immutable by then.
+bool TruncateClearsSuidgid(const AttrUpdate &update) {
+  return update.request.changes.size && update.kill_priv;
+}
+
 // The part of `update` that changes the mode of `fd`'s object, whose statx was
 // `stx`: a chmod that the caller asked for, or the removal of setuid and setgid
 // (AttrUpdate::kill_priv) where a write by the caller, without CAP_FSETID,
@@ -7194,6 +7201,7 @@ absl::Status ChangeMode(const Credentials &caller, const FileDescriptor &fd,
     // here makes no difference there.)
     return ChmodAsCaller(caller, fd, stx, asked, in_own_namespace);
   }
+  if (TruncateClearsSuidgid(update)) return absl::OkStatus();
   mode_t mode = stx.stx_mode & ALLPERMS;
   mode_t cleared = mode & SuidgidClearedByWrite(caller, mode, stx.stx_gid);
   if (!update.kill_priv || cleared == 0) return absl::OkStatus();
@@ -7205,26 +7213,52 @@ absl::Status ChangeMode(const Credentials &caller, const FileDescriptor &fd,
   return FchmodOPath(fd, mode & ~cleared);
 }
 
+// Runs `truncate`, one call on a file of the group `gid`, as the caller, with
+// `required` and with CAP_FSETID but where the call is to clear setuid and
+// setgid.
+absl::Status TruncateAsCaller(const Credentials &caller,
+                              const AttrUpdate &update, gid_t gid,
+                              CapabilitySet required,
+                              absl::FunctionRef<absl::Status()> truncate) {
+  if (!TruncateClearsSuidgid(update)) {
+    required.Add(CAP_FSETID);  // As AsCallerKeepingCapFsetid.
+    return AsCallerRaising(caller, required, RootCapabilities::kTheDaemons,
+                           truncate);
+  }
+  Credentials as = caller;
+  // The kernel saw it lack the capability, whatever /proc shows.
+  as.capabilities.Remove(CAP_FSETID);
+  // The backing filesystem cannot see CAP_FSETID in the caller's own user
+  // namespace. It keeps what the file's group keeps: setgid, not setuid
+  // (fs/inode.c:in_group_or_capable, Linux v7.3-rc7).
+  // Pinned: SetidFactsTest.AChangeClearsSetidBitsByTheCallersCapFsetid
+  if (caller.cap_fsetid_over_inode) as.gid = gid;
+  return AsCallerRaising(as, required,
+                         RootCapabilities::kTheDaemonsButCapFsetid, truncate);
+}
+
 // The truncate(2) of `fd`'s object. The kernel has checked on the FUSE side
 // that the caller may write to it: CAP_DAC_OVERRIDE keeps the backing
 // filesystem from asking again, but where it decides by itself.
 absl::Status TruncateByPath(const Credentials &caller, const FileDescriptor &fd,
-                            off_t size, bool filesystem_checks_caller) {
-  auto truncate = [&] { return BackingTruncate(ProcFdPath(fd), size); };
-  if (filesystem_checks_caller) return AsCaller(caller, truncate);
+                            const AttrUpdate &update, gid_t gid) {
+  auto truncate = [&] {
+    return BackingTruncate(ProcFdPath(fd),
+                           static_cast<off_t>(update.request.size));
+  };
+  if (update.filesystem_checks_caller) return AsCaller(caller, truncate);
   CapabilitySet required;
-  required.Add(CAP_FSETID);  // As AsCallerKeepingCapFsetid.
   required.Add(CAP_DAC_OVERRIDE);
-  return AsCallerRaising(caller, required, RootCapabilities::kTheDaemons,
-                         truncate);
+  return TruncateAsCaller(caller, update, gid, required, truncate);
 }
 
 // A SETATTR's size: only ever valid for a regular file, same as the
 // kernel's own VFS-level check (notify_change() rejects ATTR_SIZE on
 // anything else before a filesystem ever sees it).
 absl::Status ApplySize(const Credentials &caller,
-                       const FileDescriptor &opath_fd, mode_t type,
+                       const FileDescriptor &opath_fd, const struct statx &stx,
                        const AttrUpdate &update) {
+  mode_t type = stx.stx_mode & S_IFMT;
   if (S_ISDIR(type)) {
     return ErrnoToStatus(EISDIR, "truncate on a directory");
   }
@@ -7232,14 +7266,13 @@ absl::Status ApplySize(const Credentials &caller,
     return ErrnoToStatus(EINVAL,
                          "truncate on a non-regular, non-directory file");
   }
-  auto size = static_cast<off_t>(update.request.size);
   if (update.truncates_by_path) {
-    return TruncateByPath(caller, opath_fd, size,
-                          update.filesystem_checks_caller);
+    return TruncateByPath(caller, opath_fd, update, stx.stx_gid);
   }
   auto truncate = [&](const FileDescriptor &fd) {
-    return AsCallerKeepingCapFsetid(caller,
-                                    [&] { return BackingFtruncate(fd, size); });
+    return TruncateAsCaller(caller, update, stx.stx_gid, CapabilitySet(), [&] {
+      return BackingFtruncate(fd, static_cast<off_t>(update.request.size));
+    });
   };
   if (update.writer.has_value()) return truncate(*update.writer);
   ASSIGN_OR_RETURN(FileDescriptor fd, ReopenFd(opath_fd, O_WRONLY | O_CLOEXEC));
@@ -7296,9 +7329,8 @@ absl::Status SetAttrFd(const Credentials &caller, const FileDescriptor &fd,
   ASSIGN_OR_RETURN(
       struct statx stx,
       BackingStatx(fd, "", AT_EMPTY_PATH, STATX_MODE | STATX_UID | STATX_GID));
-  mode_t type = stx.stx_mode & S_IFMT;
 
-  if (set.size) RETURN_IF_ERROR(ApplySize(caller, fd, type, update));
+  if (set.size) RETURN_IF_ERROR(ApplySize(caller, fd, stx, update));
 
   // A SETATTR that sets nothing is a chown(path, -1, -1) (see SetAttr's
   // declaration comment).

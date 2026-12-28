@@ -76,6 +76,10 @@ CapabilitySet Effective(const Credentials &caller, CapabilitySet required,
 
 }  // namespace
 
+int64_t WriteRefusal(const AttributeObject &object, int64_t of_the_bits) {
+  return object.immutable ? -EPERM : of_the_bits;
+}
+
 AttributeCaller TheDaemon() {
   return {.fsuid = 0,
           .fsgid = 0,
@@ -101,7 +105,9 @@ absl::Status RunAsCaller(const Credentials &caller, CapabilitySet required,
   world.as.cap_chown = effective.Has(CAP_CHOWN);
   world.as.cap_fowner = effective.Has(CAP_FOWNER);
   world.as.cap_fsetid = effective.Has(CAP_FSETID);
-  world.as.write_refusal = world.write_refusal;
+  // man 7 capabilities: it passes the permission bits by.
+  world.as.write_refusal = WriteRefusal(
+      world.object, effective.Has(CAP_DAC_OVERRIDE) ? 0 : world.write_refusal);
   world.as_caller = true;
   body();
   world.as_caller = false;
@@ -130,7 +136,8 @@ absl::StatusOr<struct statx> BackingStatx(DirFd fd, std::string_view path,
   return stx;
 }
 
-// The object, opened anew to write.
+// The object, opened anew to write: fs/namei.c:inode_permission, may_open,
+// mnt_want_write
 absl::StatusOr<FileDescriptor> BackingOpenat(DirFd dir, std::string_view path,
                                              int flags, mode_t) {
   dcfs::Check(dir.descriptor() == nullptr && path == dcfs::kPath,
@@ -138,6 +145,10 @@ absl::StatusOr<FileDescriptor> BackingOpenat(DirFd dir, std::string_view path,
   dcfs::Check((flags & O_ACCMODE) == O_WRONLY && (flags & O_TRUNC) == 0,
               "open-flags");
   dcfs::Check(!dcfs::g_attributes.as_caller, "opened-as-the-caller");
+  const dcfs::AttributeObject &object = dcfs::g_attributes.object;
+  if (object.mount_refusal != 0) return dcfs::StatusOf(object.mount_refusal);
+  int64_t refused = dcfs::WriteRefusal(object, /*of_the_bits=*/0);
+  if (refused != 0) return dcfs::StatusOf(refused);
   return FileDescriptor();
 }
 
@@ -181,6 +192,13 @@ absl::Status BackingRemovexattr(std::string_view path, std::string_view name) {
   if (!world.object.has_capability) return ErrnoToStatus(ENODATA, "");
   world.object.has_capability = false;
   return absl::OkStatus();
+}
+
+absl::Status BackingTruncate(std::string_view path, off_t length) {
+  dcfs::AttributeWorld &world = dcfs::g_attributes;
+  dcfs::Check(path == dcfs::kPath, "truncated-another");
+  return dcfs::StatusOf(
+      dcfs::KernelTruncate(world.object, world.as, length, world.fate));
 }
 
 absl::Status BackingFtruncate(const FileDescriptor &fd, off_t length) {

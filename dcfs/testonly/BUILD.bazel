@@ -1167,7 +1167,7 @@ cc_library(
 # (dcfs/testonly/hold_hooks.cc), and its failing fsync of a -wal file
 # (poison_cache_test) and backing calls (kernel_cache_test): linked only with
 # the -Wl,--wrap of pwrite64, BackingRenameat2, fsync, BackingOpenat and
-# BackingFchmod that target sets, so no other binary changes.
+# BackingTruncate that target sets, so no other binary changes.
 cc_library(
     name = "hold_hooks",
     srcs = ["hold_hooks.cc"],

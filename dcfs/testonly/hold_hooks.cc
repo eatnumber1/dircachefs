@@ -19,10 +19,10 @@
 //
 // The backing calls of kernel_cache_test's error cases fail with EIO, as a
 // backing disk's I/O error makes them, by --wrap of BackingOpenat and
-// BackingFchmodat2: while `$DCFS_HOLD_DIR/fail_probe_<name>` exists, every
+// BackingTruncate: while `$DCFS_HOLD_DIR/fail_probe_<name>` exists, every
 // O_PATH open of the name `name` (a create's probe of the object it made,
-// RecordNewChild's); while `$DCFS_HOLD_DIR/fail_chmod` exists, every chmod
-// (a SETATTR's mode step, after its size step: SetAttrFd).
+// RecordNewChild's); while `$DCFS_HOLD_DIR/fail_truncate` exists, every
+// truncate by a path, once it has cut the file.
 //
 // While `$DCFS_HOLD_DIR/fail_fsopen` exists, syscalls::fsopen fails with
 // EPERM, as it does for a daemon without CAP_SYS_ADMIN, so that the start's
@@ -106,10 +106,9 @@ absl::StatusOr<FileDescriptor>
 RealOpenat(DirFd dirfd, std::string_view pathname, int flags, mode_t mode) asm(
     "__real__ZN7bedrock13BackingOpenatENS_5DirFdENSt3__117basic_stri"
     "ng_viewIcNS1_11char_traitsIcEEEEij");
-absl::Status
-RealFchmodat2(DirFd dirfd, std::string_view path, mode_t mode, int flags) asm(
-    "__real__ZN7bedrock16BackingFchmodat2ENS_5DirFdENSt3__117basic_stri"
-    "ng_viewIcNS1_11char_traitsIcEEEEji");
+absl::Status RealTruncate(std::string_view path, off_t length) asm(
+    "__real__ZN7bedrock15BackingTruncateENSt3__117basic_string_viewIcNS0_"
+    "11char_traitsIcEEEEl");
 
 absl::StatusOr<FileDescriptor>
 RealFsopen(std::string_view fsname, unsigned int flags) asm(
@@ -147,10 +146,9 @@ absl::StatusOr<FileDescriptor>
 WrapOpenat(DirFd dirfd, std::string_view pathname, int flags, mode_t mode) asm(
     "__wrap__ZN7bedrock13BackingOpenatENS_5DirFdENSt3__117basic_stri"
     "ng_viewIcNS1_11char_traitsIcEEEEij");
-absl::Status
-WrapFchmodat2(DirFd dirfd, std::string_view path, mode_t mode, int flags) asm(
-    "__wrap__ZN7bedrock16BackingFchmodat2ENS_5DirFdENSt3__117basic_stri"
-    "ng_viewIcNS1_11char_traitsIcEEEEji");
+absl::Status WrapTruncate(std::string_view path, off_t length) asm(
+    "__wrap__ZN7bedrock15BackingTruncateENSt3__117basic_string_viewIcNS0_"
+    "11char_traitsIcEEEEl");
 // NOLINTEND(misc-use-internal-linkage)
 
 namespace {
@@ -294,12 +292,12 @@ absl::StatusOr<InitChoice> WrapChooseInit(const InitOffer &offer,
                         posix_acls, close_order);
 }
 
-absl::Status WrapFchmodat2(DirFd dirfd, std::string_view path, mode_t mode,
-                           int flags) {
-  if (ArmedFailure("fail_chmod")) {
-    return ErrnoToStatus(EIO, "hold_hooks: fail_chmod");
+absl::Status WrapTruncate(std::string_view path, off_t length) {
+  absl::Status truncated = RealTruncate(path, length);
+  if (ArmedFailure("fail_truncate")) {
+    return ErrnoToStatus(EIO, "hold_hooks: fail_truncate");
   }
-  return RealFchmodat2(dirfd, path, mode, flags);
+  return truncated;
 }
 
 absl::Status WrapRenameat2(DirFd olddirfd, std::string_view oldpath,

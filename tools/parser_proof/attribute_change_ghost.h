@@ -18,7 +18,8 @@ struct AttributeWorld {
   const FileDescriptor *absl_nullable given = nullptr;
   AttributeObject object = {};
   AttributeFate fate = {};
-  // What the object's permission bits refuse a write by the caller with, or 0.
+  // What the object's permission bits refuse a write with to the caller's ids,
+  // or 0.
   int64_t write_refusal = 0;
 
   // Who makes the calls: the daemon, or the caller within a switch.
@@ -27,6 +28,10 @@ struct AttributeWorld {
 };
 // The stubs' own state is named proof_, which the module keeps (crux.bzl).
 extern AttributeWorld g_attributes __asm__("proof_attribute_world");
+
+// What `object` refuses a write with, or 0, where its permission bits refuse
+// with `of_the_bits` (fs/namei.c:inode_permission).
+int64_t WriteRefusal(const AttributeObject &object, int64_t of_the_bits);
 
 // The daemon, as the kernel sees it: root, whom nothing is refused.
 AttributeCaller TheDaemon();
