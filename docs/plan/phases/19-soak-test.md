@@ -1,5 +1,7 @@
 # Phase 19 — Soak test (manual, last automated phase)
 
+Dropped (russ, 2026-12-27: "drop this"). Not built.
+
 A long-running test, slower than the slow tier and never run by CI
 (GitHub's job time limit is too short): fsstress plus a mixed workload for
 hours on each backing filesystem, sampling dcfs's memory and the cache

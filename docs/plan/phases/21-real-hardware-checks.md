@@ -19,7 +19,8 @@ precious:
 Any spin-up during metadata-only activity is a bug: reproduce it in QEMU
 as a failing test (Phase 10's idle test or a new one) before fixing.
 
-**21.2 Final check before deployment (after every other phase).** The
+**21.2 Final check before deployment (after every other phase).** Dropped
+(russ, 2026-12-27: "drop this"), and not done. The
 same procedure on the target setup, through the `mount.dcfs` wrapper and
 fstab, including submounts or btrfs subvolumes as used there, and an
 unclean shutdown (power off during idle) followed by a restart.
@@ -31,7 +32,9 @@ for 21.1.
 
 **Deployment rule (russ; amended 2026-12-16):** dcfs goes on the server
 with precious data only after every correctness phase is done, all tests
-pass (including the slow tier and a soak run), and 21.2 passes. russ,
+pass, the slow tier included. (Until 2026-12-27 it also asked for a soak
+run and for 21.2, which russ dropped that day; "dcfs is deployed on one
+disk on my server".) russ,
 2026-12-16: "Drop the \"until every phase is done\" rule. Replace it with
 \"until every correctness phase is done\"". Work that is not a correctness
 issue, such as multi-threading (F1552), waits until after deployment.
