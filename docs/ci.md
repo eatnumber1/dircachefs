@@ -139,11 +139,13 @@ runs every test of these jobs.
 ## The jobs of ci.yml
 
 GitHub gives the account 20 runners at a time, for all its repositories. A push
-therefore holds at most 6 (`kRunnersOfAPush`, `tools/ci_workflow/push_jobs.h`),
-so that the runs of main and of a release branch leave 8. `full`, `asan`,
-`ubsan` and `msan` run one of their shards at a time and `presubmit` two. The
-short jobs take turns ahead of the long ones, by `needs:`, each whatever the one
-before it found:
+holds at most 13 (`kRunnersOfAPush`, `tools/ci_workflow/push_jobs.h`), which
+leaves room for the nightly or the weekly run. `presubmit`, `asan`, `ubsan` and
+`msan` run their three shards at once, `full` one after another. With the
+sanitizers' in turn a run of main took more than four hours (2026-12-28), and
+GitHub drops the older of the pushes that wait for one: about one in seven was
+judged by every job. The short jobs take turns ahead of the long ones, by
+`needs:`, each whatever the one before it found:
 
 - `coverage`;
 - `kernels`, `full`, `asan`;
