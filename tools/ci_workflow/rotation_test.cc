@@ -124,6 +124,23 @@ TEST_F(RotationTest, ABadWorkflowIsRejected) {
       {.edit = {.old_text = "build --experimental_disk_cache_gc_max_size=0",
                 .new_text = ""},
        .problem = "trim the disk cache"},
+      {.edit = {.old_text = "uses: ./.github/actions/buildbuddy-key",
+                .new_text = "uses: ./.github/actions/disk-cache-restore"},
+       .problem = "do not take builds"},
+      {.edit = {.old_text = "          cache-only: true\n", .new_text = ""},
+       .problem = "do not take builds"},
+      {.edit = {.old_text =
+                    "      - name: Take the results of the model tests too",
+                .new_text = "      - name: Take the results"},
+       .problem = "run again in every shard"},
+      {.edit = {.old_text = "TestRunner=-no-remote-cache",
+                .new_text = "TestRunner=+no-remote-cache"},
+       .problem = "run again in every shard"},
+      {.edit = {.old_text = "        # Not for C++: its tests boot guests, "
+                            "which BuildBuddy runs without KVM.\n"
+                            "        if: ${{ matrix.lang == 'tla' }}\n",
+                .new_text = ""},
+       .problem = "without KVM"},
       {.edit = {.old_text = "Disk left after the mutants", .new_text = "Disk"},
        .problem = "how much disk"},
       {.edit = {.old_text = "earlier-groups --group", .new_text = "--group"},
