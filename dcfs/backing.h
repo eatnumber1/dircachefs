@@ -1324,6 +1324,10 @@ absl::StatusOr<bool> PinGone(Context &ctx, const FileHandle &handle);
 // statx of `fd` (the attributes RefreshAttrs would record), its hidden links
 // not counted.
 absl::StatusOr<struct statx> StatFd(Context &ctx, const FileDescriptor &fd);
+// The rest of StatFd, once its statx(2) of `fd` has answered `stx`: what dcfs
+// itself did to the object is taken out of that.
+absl::StatusOr<struct statx> SettleStat(Context &ctx, const FileDescriptor &fd,
+                                        struct statx stx);
 // Xattr `name` of `fd`'s object, and the names of its xattrs, for a client's
 // getxattr(2) or listxattr(2) that offers `size` bytes (as ReadXattrSized and
 // ListXattrsSized): nullopt if `name` is absent.

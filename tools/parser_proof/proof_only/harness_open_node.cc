@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // An object opened by its row (dcfs/backing.cc: OpenNode and OpenNodeToServe,
-// as they are, with OpenOnce, Reach, StatOpened, FindByName, ReachByName,
+// as they are, with OpenOnce, Reach, AskOpened, FindByName, ReachByName,
 // VerifyBackingIdentity, IsBareEstale, GoneWithItsName, CheckNameHoldsAnother,
 // ForgetIfGone, ForgetGone and ForgetStale), for crux-llvm, over the stubs of
 // the cache's rows and names, the handles and the backing filesystem's calls
