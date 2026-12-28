@@ -321,6 +321,24 @@ TEST_F(DirCacheFSTest, ADirectoryThatIsGoneIsStaleToItsDotDot) {
   EXPECT_EQ(Opendir(g).error, -ESTALE);
 }
 
+// The ".." of a stub is its parent as the backing has it: when the cache does
+// not know the parent and the disk fails the read, the lookup fails so.
+// No proof, and none was tried: the failure is the disk's, and the answer goes
+// through the whole of a lookup and its database.
+TEST_F(DirCacheFSTest, AStubsDotDotFailsAsTheReadOfItsParentDoes) {
+  for (std::string_view dir : {"d", "d/mp"}) {
+    ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path(dir), 0755), IsOk());
+  }
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
+  FakeSubvolume("d/mp");
+  auto [mp, entry] = Lookup(d, "mp");
+  ASSERT_EQ(mp.error, 0);
+  ASSERT_THAT(MarkAttrsUnknown(ctx_, d), IsOk());
+  StatxFailure() = EIO;
+  EXPECT_EQ(Lookup(static_cast<InodeId>(entry.nodeid), "..").first.error, -EIO);
+}
+
 // Writes inside a subvolume never pass through dcfs: a stub's replies carry
 // its root's attributes as they are now, read through a descriptor pinned
 // on the root, with no attribute timeout, so that the kernel asks again at
