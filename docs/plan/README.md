@@ -102,7 +102,7 @@ Build no new Python-specific check machinery meanwhile (F108).
 | M1 | Gaps proved, then closed | 24.4 (done), 24.5 (merged 3b082c60), 24.6 (done), 24.7-24.11 (24.11 absorbs 25.10a); 25.132; 25.28b, 22.5, 17.2e (done), 12.24, then in this order: 12.16a, 25.10b/c (25.10a merged into 24.11), 12.19, 12.21, 12.20a/b, 17.2f and 17.2g, 25.28d, 25.28f, 25.28c, 26.40a/b/c, 22.7a to e, 25.28e (after 25.28d), 26.39, 23.19, 25.65 (not soon, russ 2026-10-19) | every user-visible promise in the README has a test and, where it is the protocol, a model property; the expected-red configs are all retired into the model (none left on main) |
 | M2 | CI you can trust | 26.41 and 26.43 (load-agnostic to zero, russ 2026-10-18; holds 26.36's follow-ups and the write_test_ext4 budget; split by item), 25.41 (approved 2026-10-19) and the type chain: 25.42, 25.35, 25.36, 25.37, 25.38 (module by module, about 800 lines per round), 25.39c/d, 25.46a/b/c, 12.26, 12.27 rest, 12.16b, 7.6b, the shell ports (boot.sh first), the 5.x hygiene steps, 17.5, 25.40 (support FUSE_STATX, russ 2026-10-17), 26.42 (warn about FUSE request timeouts at start, russ 2026-10-18) | main stays green through normal merges with no budget re-measure |
 | M2.5 | In-memory cache (the database on tmpfs) | 27.1, 27.2 | the guest suites pass with the cache on tmpfs, restart and reboot behave as documented, and the kernel-cache interplay is measured and decided |
-| M3 | Daily driver on russ's file server | 15.12 (done); 23.13 superseded by F1346 (the clone of SOURCE, done 2026-12-16); the 2026-12-16 deployment audit's rows: F1548 (his setup under systemd, done), F1549 (unbound subvolumes, pins for dcfs's lifetime), F1550 (done), F1551 (the runbook, done), F1555 (a writer held at stop); F1547 dropped by russ; 26.38; 21.2 was dropped (russ, 2026-12-27) | two weeks serving the media pool unattended, with the disks' sleep time shown (needs 25.28c and 25.28f); record spin-ups and backing lookups per workload (per-name lookups need 22.7) |
+| M3 | Daily driver on russ's file server | 15.12 (done); 23.13 superseded by F1346 (the clone of SOURCE, done 2026-12-16); the 2026-12-16 deployment audit's rows: F1548 (his setup under systemd, done), F1549 (unbound subvolumes, pins for dcfs's lifetime), F1550 (done), F1551 (the runbook, done), F1555 (a writer held at stop); F1547 dropped by russ; 26.38 (done); 21.2 was dropped (russ, 2026-12-27) | two weeks serving the media pool unattended, with the disks' sleep time shown (needs 25.28c and 25.28f); record spin-ups and backing lookups per workload (per-name lookups need 22.7) |
 | M4 | Release candidate | 16, 18, 14.10b (moved here), 24.3 (kernel facts against the latest kernel, russ 2026-10-23), the xfstests target, the coverage target, man page and README, packaging | a fresh machine installs, mounts and survives the README's documented failures from the docs alone |
 | M5 | Ship | done: "M5 is done. dcfs is deployed on one disk on my server" (russ, 2026-12-27); 19 and 21.2 were dropped the same day | dcfs is deployed |
 
@@ -405,7 +405,7 @@ and 32, all started that day. 28 and 28a were superseded by F1346, and 31 and
     26.40c done 2026-12-19 (d4c94ccf5): names no longer expire.
 28. 23.13b reconcile and refusal removal: 23.13a; M3's prerequisites land here.
 28a. 23.13c docs: 23.13a.
-28b. 26.38 (filler): 23.13a.
+28b. 26.38 (done): 23.13a.
 29. 22.7b to 22.7e: 22.7a, 24.11 (formerly 25.10a), 25.10c.
 30. 26.39: 25.10c, 25.28c. Done 2026-12-19 (f6524193f).
 31. 25.28e durable cache for O_SYNC and O_DSYNC opens: 25.28d.

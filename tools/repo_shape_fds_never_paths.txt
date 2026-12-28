@@ -24,8 +24,7 @@
 # The daemon's startup, before fuse_session_mount (PrepareDaemon).
 # shrink-only: bars:2
 dcfs/dead_connections.cc | DeadConnections::Track | startup only, before fuse_session_mount: inotify_add_watch of the /proc/self/fd path of dcfs's own fusectl mount (inotify has no descriptor form; row F1630)
-dcfs/main.cc | PrepareDaemon | startup: opens SOURCE and stats or makes cache_db's directory before fuse_session_mount (the rule's item 1)
-dcfs/main.cc | OpenHardenedCacheFile | startup: opens cache_db and its -wal and -shm files (the rule's item 1)
+dcfs/main.cc | PrepareDaemon | startup: opens SOURCE and cache_db, and stats or makes cache_db's directory, before fuse_session_mount (the rule's item 1)
 dcfs/main.cc | ReadProcValue | startup: reads /proc/sys/kernel/random/boot_id (the rule's item 1), /proc/sys/fs/nr_open (RaiseFileLimit) and the request timeouts below /proc/sys/fs/fuse (WarnOfRequestTimeouts)
 dcfs/main.cc | RefuseNfs | startup: RunDaemon refuses a SOURCE on NFS before it mounts: a stat of /sys/module, to tell a kernel without the NFS client's parameter from one whose /sys is not there
 dcfs/main.cc | HoldStandardNumbers | startup: DaemonMain opens /dev/null three times, before the daemon is forked
