@@ -39,6 +39,7 @@
 #include "gtest/gtest.h"
 #include "test/qemu/guest/daemon_costs.h"
 #include "test/qemu/guest/daemon_descriptors.h"
+#include "test/qemu/guest/dcfs_mount.h"
 #include "test/qemu/guest/disk_requests.h"
 #include "test/qemu/guest/guest.h"
 #include "test/qemu/guest/reclaim.h"
@@ -116,9 +117,9 @@ class IdleTest : public ::testing::Test {
     ASSERT_THAT(MakeTree(source_), IsOk());
     ASSERT_THAT(DropCaches(source_), IsOk());
     ASSERT_OK_AND_ASSIGN(mount_,
-                         DcfsMount::Start({.source = source_,
-                                           .mountpoint = std::string(kMnt),
-                                           .cache_db = "/cache/idle.db"}));
+                         StartDcfsMount({.source = source_,
+                                         .mountpoint = std::string(kMnt),
+                                         .cache_db = "/cache/idle.db"}));
     ASSERT_OK_AND_ASSIGN(daemon_.pid, mount_->Running());
   }
 
@@ -137,7 +138,7 @@ class IdleTest : public ::testing::Test {
   std::string disk_;
   DaemonCounters daemon_ = {.counters = "/tmp/counters",
                             .mount = std::string(kMnt)};
-  std::unique_ptr<DcfsMount> absl_nullable mount_;
+  std::unique_ptr<DaemonMount> absl_nullable mount_;
 };
 
 TEST_F(IdleTest, AQuietServerLeavesTheDiskIdle) {

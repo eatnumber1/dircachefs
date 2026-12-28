@@ -27,6 +27,7 @@
 #include "bedrock/testonly/process.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "test/qemu/guest/dcfs_mount.h"
 #include "test/qemu/guest/fault_disk.h"
 #include "test/qemu/guest/guest.h"
 #include "test/qemu/guest/reclaim.h"
@@ -111,7 +112,7 @@ absl::Status FaultyDisksTest::UnmountDisks() {
 
 absl::Status FaultyDisksTest::Start() {
   ASSIGN_OR_RETURN(
-      mount_, DcfsMount::Start(
+      mount_, StartDcfsMount(
                   {.source = Backing(""),
                    .mountpoint = std::string(kFaultyMount),
                    .cache_db = absl::StrCat(kFaultyCache, "/", name_, ".db")}));

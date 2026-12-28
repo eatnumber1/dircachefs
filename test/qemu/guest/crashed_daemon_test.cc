@@ -67,6 +67,7 @@
 #include "dcfs/sqlite.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "test/qemu/guest/dcfs_mount.h"
 #include "test/qemu/guest/guest.h"
 
 namespace dcfs {
@@ -205,8 +206,8 @@ TEST_F(CrashedDaemonTest, TheHelperReturnsOnlyOnceTheLockFileIsFree) {
   std::string mnt = "/mnt";
   std::string cache = "/cache/crashed.db";
   ASSERT_OK_AND_ASSIGN(
-      std::unique_ptr<DcfsMount> crashed,
-      DcfsMount::Start({.source = src_, .mountpoint = mnt, .cache_db = cache}));
+      std::unique_ptr<DaemonMount> crashed,
+      StartDcfsMount({.source = src_, .mountpoint = mnt, .cache_db = cache}));
   ASSERT_OK_AND_ASSIGN(std::string lock_file, LockFileOf(mnt));
   ASSERT_OK_AND_ASSIGN(pid_t daemon, crashed->Running());
   ASSERT_OK_AND_ASSIGN(FileDescriptor pidfd, syscalls::pidfd_open(daemon));
@@ -235,8 +236,8 @@ TEST_F(CrashedDaemonTest, TheHelperReturnsOnlyOnceTheLockFileIsFree) {
   EXPECT_THAT(HelperExit(helper.pid), IsOkAndHolds(0)) << said;
   ASSERT_THAT(crashed->Reap(), IsOk());
   ASSERT_OK_AND_ASSIGN(
-      std::unique_ptr<DcfsMount> again,
-      DcfsMount::Start({.source = src_, .mountpoint = mnt, .cache_db = cache}));
+      std::unique_ptr<DaemonMount> again,
+      StartDcfsMount({.source = src_, .mountpoint = mnt, .cache_db = cache}));
   EXPECT_THAT(again->Unmount(), IsOk());
 }
 
@@ -248,8 +249,8 @@ TEST_F(CrashedDaemonTest, AHealthyUnmountWritesNothingWithoutV) {
   std::string mnt = "/mnt";
   std::string cache = "/cache/quiet.db";
   ASSERT_OK_AND_ASSIGN(
-      std::unique_ptr<DcfsMount> daemon,
-      DcfsMount::Start({.source = src_, .mountpoint = mnt, .cache_db = cache}));
+      std::unique_ptr<DaemonMount> daemon,
+      StartDcfsMount({.source = src_, .mountpoint = mnt, .cache_db = cache}));
   ASSERT_OK_AND_ASSIGN(std::string lock_file, LockFileOf(mnt));
   ASSERT_OK_AND_ASSIGN(pid_t pid, daemon->Running());
   ASSERT_OK_AND_ASSIGN(FileDescriptor pidfd, syscalls::pidfd_open(pid));
@@ -272,10 +273,10 @@ TEST_F(CrashedDaemonTest, AHealthyUnmountWritesNothingWithoutV) {
 // program's name, no log prefix.
 TEST_F(CrashedDaemonTest, UnderVTheHelperSaysWhatItDoes) {
   std::string mnt = "/mnt";
-  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> daemon,
-                       DcfsMount::Start({.source = src_,
-                                         .mountpoint = mnt,
-                                         .cache_db = "/cache/verbose.db"}));
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DaemonMount> daemon,
+                       StartDcfsMount({.source = src_,
+                                       .mountpoint = mnt,
+                                       .cache_db = "/cache/verbose.db"}));
   ASSERT_OK_AND_ASSIGN(Helper helper, StartHelper(mnt, {"-v"}));
   ASSERT_OK_AND_ASSIGN(std::string said,
                        ReadAllFromBacking(helper.stderr_read));
@@ -301,8 +302,8 @@ TEST_F(CrashedDaemonTest, AfterAnOrderlyStopTheHelpersReturnFindsTheCacheFree) {
   std::string mnt = "/mnt";
   std::string cache = "/cache/files.db";
   ASSERT_OK_AND_ASSIGN(
-      std::unique_ptr<DcfsMount> daemon,
-      DcfsMount::Start({.source = src_, .mountpoint = mnt, .cache_db = cache}));
+      std::unique_ptr<DaemonMount> daemon,
+      StartDcfsMount({.source = src_, .mountpoint = mnt, .cache_db = cache}));
   ASSERT_OK_AND_ASSIGN(std::string lock_file, LockFileOf(mnt));
   ASSERT_OK_AND_ASSIGN(Helper helper, StartHelper(mnt));
   ASSERT_OK_AND_ASSIGN(std::string said,
@@ -312,8 +313,8 @@ TEST_F(CrashedDaemonTest, AfterAnOrderlyStopTheHelpersReturnFindsTheCacheFree) {
   EXPECT_THAT(syscalls::stat(lock_file), StatusIs(absl::StatusCode::kNotFound));
   EXPECT_THAT(daemon->Reap(), IsOk());
   ASSERT_OK_AND_ASSIGN(
-      std::unique_ptr<DcfsMount> again,
-      DcfsMount::Start({.source = src_, .mountpoint = mnt, .cache_db = cache}));
+      std::unique_ptr<DaemonMount> again,
+      StartDcfsMount({.source = src_, .mountpoint = mnt, .cache_db = cache}));
   EXPECT_THAT(again->Unmount(), IsOk());
 }
 
@@ -327,14 +328,14 @@ TEST_F(CrashedDaemonTest, TheHelperDoesNotWaitForAnotherMountOfTheDatabase) {
   std::string cache = "/cache/shared.db";
   ASSERT_THAT(Mkdir(live_mnt), IsOk());
   ASSERT_OK_AND_ASSIGN(
-      std::unique_ptr<DcfsMount> dead,
-      DcfsMount::Start(
+      std::unique_ptr<DaemonMount> dead,
+      StartDcfsMount(
           {.source = src_, .mountpoint = dead_mnt, .cache_db = cache}));
   ASSERT_THAT(dead->Kill(), IsOk());
   ASSERT_THAT(dead->Reap(), IsOk());
   ASSERT_OK_AND_ASSIGN(
-      std::unique_ptr<DcfsMount> live,
-      DcfsMount::Start(
+      std::unique_ptr<DaemonMount> live,
+      StartDcfsMount(
           {.source = src_, .mountpoint = live_mnt, .cache_db = cache}));
 
   // The helper's flock of the killed daemon's lock file is granted at once:
@@ -359,8 +360,8 @@ TEST_F(CrashedDaemonTest, TheHelperWaitsOnlyWhenTheUnmountEndsTheMount) {
   std::string cache = "/cache/copies.db";
   ASSERT_THAT(Mkdir(copy), IsOk());
   ASSERT_OK_AND_ASSIGN(
-      std::unique_ptr<DcfsMount> daemon,
-      DcfsMount::Start({.source = src_, .mountpoint = mnt, .cache_db = cache}));
+      std::unique_ptr<DaemonMount> daemon,
+      StartDcfsMount({.source = src_, .mountpoint = mnt, .cache_db = cache}));
   ASSERT_THAT(RunCommand({"/bin/mount", "--bind", mnt, copy}), IsOk());
   ASSERT_OK_AND_ASSIGN(std::string lock_file, LockFileOf(mnt));
   ASSERT_OK_AND_ASSIGN(pid_t pid, daemon->Running());
@@ -426,8 +427,8 @@ TEST_F(CrashedDaemonTest, AnUpdateFromV030StartsOverAReadOnlyMount) {
   ASSERT_THAT(Mkdir(src_ + "/d"), IsOk());
   ASSERT_THAT(WriteFile(src_ + "/d/f", "read before"), IsOk());
   auto serves = [&] {
-    ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> daemon,
-                         DcfsMount::Start(spec));
+    ASSERT_OK_AND_ASSIGN(std::unique_ptr<DaemonMount> daemon,
+                         StartDcfsMount(spec));
     EXPECT_THAT(ReadFileToString("/mnt/d/f"), IsOkAndHolds("read before"));
     EXPECT_THAT(daemon->Unmount(), IsOk());
   };
@@ -460,8 +461,8 @@ TEST_F(CrashedDaemonTest, AStopForgetsItsConnectionOnlyWithItsMount) {
   MountSpec spec = {.source = src_, .mountpoint = mnt, .cache_db = cache};
   ASSERT_THAT(WriteFile(src_ + "/open", "open"), IsOk());
   {
-    ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> aborted,
-                         DcfsMount::Start(spec));
+    ASSERT_OK_AND_ASSIGN(std::unique_ptr<DaemonMount> aborted,
+                         StartDcfsMount(spec));
     ASSERT_OK_AND_ASSIGN(FileDescriptor reader,
                          syscalls::open(mnt + "/open", O_RDONLY));
     EXPECT_EQ(StatusToErrno(BackingUmount2(mnt, MNT_FORCE)), EBUSY);
@@ -470,8 +471,8 @@ TEST_F(CrashedDaemonTest, AStopForgetsItsConnectionOnlyWithItsMount) {
     reader.Close().IgnoreError();  // ENOTCONN, the dead mount's answer.
     ASSERT_THAT(BackingUmount2(mnt, 0), IsOk());
   }
-  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> daemon,
-                       DcfsMount::Start(spec));
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DaemonMount> daemon,
+                       StartDcfsMount(spec));
   ASSERT_THAT(daemon->Unmount(), IsOk());
   EXPECT_THAT(HeldMountRows(cache), IsOkAndHolds(0));
 }
@@ -488,8 +489,8 @@ TEST_F(CrashedDaemonTest, ADamagedDatabaseIsRefusedAndLeftAsItWas) {
   std::string cache = "/cache/damaged.db";
   MountSpec spec = {.source = src_, .mountpoint = mnt, .cache_db = cache};
   {
-    ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> first,
-                         DcfsMount::Start(spec));
+    ASSERT_OK_AND_ASSIGN(std::unique_ptr<DaemonMount> first,
+                         StartDcfsMount(spec));
     ASSERT_THAT(first->Unmount(), IsOk());
   }
   // The largest minor, which no mount has (the kernel gives out the lowest
@@ -556,7 +557,7 @@ TEST_F(CrashedDaemonTest, ADamagedDatabaseIsRefusedAndLeftAsItWas) {
     ASSERT_OK_AND_ASSIGN(std::vector<std::string> lock_files,
                          ListDirectory(kDaemonLockDir));
 
-    absl::StatusOr<std::unique_ptr<DcfsMount>> refused = DcfsMount::Start(spec);
+    absl::StatusOr<std::unique_ptr<DaemonMount>> refused = StartDcfsMount(spec);
     EXPECT_THAT(refused.status().ToString(),
                 AllOf(HasSubstr(damage.says),
                       HasSubstr(absl::StrCat(
@@ -575,8 +576,8 @@ TEST_F(CrashedDaemonTest, ADamagedDatabaseIsRefusedAndLeftAsItWas) {
     if (refused.ok()) ASSERT_THAT((*refused)->Unmount(), IsOk());
     ASSERT_THAT(RunSql(cache, damage.repair), IsOk());
   }
-  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> again,
-                       DcfsMount::Start(spec));
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DaemonMount> again,
+                       StartDcfsMount(spec));
   EXPECT_THAT(again->Unmount(), IsOk());
 }
 
@@ -590,8 +591,8 @@ TEST_F(CrashedDaemonTest, ACrashedCacheOfAnotherSourceIsLeftAsItWas) {
   ASSERT_THAT(Mkdir(other), IsOk());
   {
     ASSERT_OK_AND_ASSIGN(
-        std::unique_ptr<DcfsMount> crashed,
-        DcfsMount::Start(
+        std::unique_ptr<DaemonMount> crashed,
+        StartDcfsMount(
             {.source = src_, .mountpoint = "/mnt", .cache_db = cache}));
     ASSERT_THAT(Mkdir("/mnt/made"), IsOk());
     ASSERT_THAT(crashed->Crash(), IsOk());
@@ -600,15 +601,15 @@ TEST_F(CrashedDaemonTest, ACrashedCacheOfAnotherSourceIsLeftAsItWas) {
   ASSERT_OK_AND_ASSIGN(std::string wal_bytes, ReadFileToString(wal));
   ASSERT_FALSE(wal_bytes.empty());
 
-  absl::StatusOr<std::unique_ptr<DcfsMount>> refused = DcfsMount::Start(
+  absl::StatusOr<std::unique_ptr<DaemonMount>> refused = StartDcfsMount(
       {.source = other, .mountpoint = "/mnt", .cache_db = cache});
   EXPECT_THAT(refused.status().ToString(),
               HasSubstr("was created for filesystem "));
   // And one that is refused before it looks at the cache.
-  refused = DcfsMount::Start({.source = src_,
-                              .mountpoint = "/mnt",
-                              .cache_db = cache,
-                              .flags = {"mountpoints=not_there"}});
+  refused = StartDcfsMount({.source = src_,
+                            .mountpoint = "/mnt",
+                            .cache_db = cache,
+                            .flags = {"mountpoints=not_there"}});
   EXPECT_THAT(refused.status().ToString(),
               HasSubstr("must name a directory in SOURCE's root"));
   // Not EXPECT_EQ: a failure would print the files.
@@ -618,8 +619,8 @@ TEST_F(CrashedDaemonTest, ACrashedCacheOfAnotherSourceIsLeftAsItWas) {
   EXPECT_TRUE(wal_after == wal_bytes) << "the write-ahead log changed";
 
   ASSERT_OK_AND_ASSIGN(
-      std::unique_ptr<DcfsMount> again,
-      DcfsMount::Start(
+      std::unique_ptr<DaemonMount> again,
+      StartDcfsMount(
           {.source = src_, .mountpoint = "/mnt", .cache_db = cache}));
   EXPECT_THAT(BackingFstatat(DirFd::kCwd, "/mnt/made"), IsOk());
   EXPECT_THAT(again->Unmount(), IsOk());
@@ -755,9 +756,8 @@ absl::StatusOr<LeftByADeadMount> LeaveADeadMount(
     std::span<const Hold> holds = {}) {
   RETURN_IF_ERROR(WriteFile(src + "/held", "held"));
   ASSIGN_OR_RETURN(
-      std::unique_ptr<DcfsMount> dead,
-      DcfsMount::Start(
-          {.source = src, .mountpoint = "/mnt", .cache_db = cache}));
+      std::unique_ptr<DaemonMount> dead,
+      StartDcfsMount({.source = src, .mountpoint = "/mnt", .cache_db = cache}));
   LeftByADeadMount left;
   // Before the reader: a forked program would have a copy of it.
   for (Hold hold : holds) {
@@ -868,7 +868,7 @@ TEST_F(CrashedDaemonTest, AnOlderCacheIsNotReplacedWhileItsMountLives) {
     ASSERT_THAT(PlantOlderCache(spec.cache_db, left.bytes, refusal.sql),
                 IsOk());
     ASSERT_OK_AND_ASSIGN(std::string bytes, ReadFileToString(spec.cache_db));
-    absl::StatusOr<std::unique_ptr<DcfsMount>> refused = DcfsMount::Start(spec);
+    absl::StatusOr<std::unique_ptr<DaemonMount>> refused = StartDcfsMount(spec);
     EXPECT_THAT(refused.status().ToString(), HasSubstr(refusal.says));
     if (refusal.says == kLives) {
       EXPECT_THAT(refused.status().ToString(), AllOfArray(holders));
@@ -886,8 +886,8 @@ TEST_F(CrashedDaemonTest, AnOlderCacheIsNotReplacedWhileItsMountLives) {
     SCOPED_TRACE(sql);
     ASSERT_THAT(PlantOlderCache(cache, left.bytes, sql), IsOk());
     ASSERT_OK_AND_ASSIGN(
-        std::unique_ptr<DcfsMount> cold,
-        DcfsMount::Start(
+        std::unique_ptr<DaemonMount> cold,
+        StartDcfsMount(
             {.source = src_, .mountpoint = "/mnt", .cache_db = cache}));
     EXPECT_THAT(cold->Log(),
                 IsOkAndHolds(HasSubstr("starting a cold cache in its place")));
@@ -957,8 +957,8 @@ TEST_F(CrashedDaemonTest, FsckFindsNoFaultAfterARemoval) {
   std::string cache = "/cache/removed.db";
   ASSERT_THAT(WriteFile(src_ + "/gone", "gone"), IsOk());
   ASSERT_OK_AND_ASSIGN(
-      std::unique_ptr<DcfsMount> daemon,
-      DcfsMount::Start({.source = src_, .mountpoint = mnt, .cache_db = cache}));
+      std::unique_ptr<DaemonMount> daemon,
+      StartDcfsMount({.source = src_, .mountpoint = mnt, .cache_db = cache}));
   ASSERT_THAT(syscalls::unlink(mnt + "/gone"), IsOk());
   ASSERT_THAT(daemon->Unmount(), IsOk());
   // Else a sync point came first, and the rest shows nothing.
@@ -987,8 +987,8 @@ TEST_F(CrashedDaemonTest, TheHelperGivenASymbolicLinkWaitsForTheDaemon) {
   std::string link = "/mnt_link";
   ASSERT_THAT(syscalls::symlink(mnt, link), IsOk());
   ASSERT_OK_AND_ASSIGN(
-      std::unique_ptr<DcfsMount> daemon,
-      DcfsMount::Start(
+      std::unique_ptr<DaemonMount> daemon,
+      StartDcfsMount(
           {.source = src_, .mountpoint = mnt, .cache_db = "/cache/link.db"}));
   ASSERT_OK_AND_ASSIGN(std::string lock_file, LockFileOf(mnt));
   ASSERT_OK_AND_ASSIGN(pid_t pid, daemon->Running());
@@ -1018,8 +1018,8 @@ TEST_F(CrashedDaemonTest, TheHelperGivenASymbolicLinkWaitsForTheDaemon) {
 TEST_F(CrashedDaemonTest, WithoutFusectlTheHelperDoesNotWait) {
   std::string mnt = "/mnt";
   ASSERT_OK_AND_ASSIGN(
-      std::unique_ptr<DcfsMount> daemon,
-      DcfsMount::Start(
+      std::unique_ptr<DaemonMount> daemon,
+      StartDcfsMount(
           {.source = src_, .mountpoint = mnt, .cache_db = "/cache/noctl.db"}));
   ASSERT_OK_AND_ASSIGN(std::string lock_file, LockFileOf(mnt));
   ASSERT_OK_AND_ASSIGN(pid_t pid, daemon->Running());
@@ -1047,8 +1047,8 @@ TEST_F(CrashedDaemonTest, ACacheUnderTheMountDoesNotKeepItBusy) {
   std::string dir = absl::StrCat(TestTmp(), "/over");
   ASSERT_THAT(Mkdir(dir), IsOk());
   ASSERT_OK_AND_ASSIGN(
-      std::unique_ptr<DcfsMount> daemon,
-      DcfsMount::Start(
+      std::unique_ptr<DaemonMount> daemon,
+      StartDcfsMount(
           {.source = dir, .mountpoint = dir, .cache_db = dir + "/cache.db"}));
   ASSERT_OK_AND_ASSIGN(Helper helper, StartHelper(dir));
   ASSERT_OK_AND_ASSIGN(std::string said,
@@ -1109,9 +1109,8 @@ void ARecoveringStartMovesNoAccessTime(const std::string &src,
   std::string cache = absl::StrCat("/cache/atime-", atime_flag, ".db");
   {
     ASSERT_OK_AND_ASSIGN(
-        std::unique_ptr<DcfsMount> crashed,
-        DcfsMount::Start(
-            {.source = src, .mountpoint = mnt, .cache_db = cache}));
+        std::unique_ptr<DaemonMount> crashed,
+        StartDcfsMount({.source = src, .mountpoint = mnt, .cache_db = cache}));
     // Every directory listed through dcfs, then a create in each: the crash
     // leaves their rows dirty, which the next start recovers and re-reads.
     ASSERT_THAT(ListTree(mnt), IsOk());
@@ -1134,11 +1133,11 @@ void ARecoveringStartMovesNoAccessTime(const std::string &src,
   ASSERT_OK_AND_ASSIGN(auto before, AtimesOf(paths));
 
   // Its INFO lines too: the re-read's summary.
-  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> again,
-                       DcfsMount::Start({.source = src,
-                                         .mountpoint = mnt,
-                                         .cache_db = cache,
-                                         .flags = {"stderrthreshold=0"}}));
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DaemonMount> again,
+                       StartDcfsMount({.source = src,
+                                       .mountpoint = mnt,
+                                       .cache_db = cache,
+                                       .flags = {"stderrthreshold=0"}}));
   ASSERT_OK_AND_ASSIGN(auto after, AtimesOf(paths));
   ASSERT_THAT(again->Unmount(), IsOk());
   ASSERT_OK_AND_ASSIGN(std::string log, again->Log());

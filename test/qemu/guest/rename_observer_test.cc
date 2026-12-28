@@ -28,6 +28,7 @@
 #include "bedrock/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "test/qemu/guest/dcfs_mount.h"
 #include "test/qemu/guest/guest.h"
 
 namespace dcfs {
@@ -148,8 +149,8 @@ TEST(RenameObserverTest, BothObserversAlwaysFindTheOriginalObjectAtB) {
   ASSERT_THAT(Mkdir(src), IsOk());
   ASSERT_THAT(Mkdir(twin), IsOk());
   ASSERT_OK_AND_ASSIGN(
-      std::unique_ptr<DcfsMount> mount,
-      DcfsMount::Start(
+      std::unique_ptr<DaemonMount> mount,
+      StartDcfsMount(
           {.source = src, .mountpoint = "/mnt", .cache_db = "/cache/dcfs.db"}));
   // The twin is beside, never inside, the directory served by dcfs.
   RunScenario("native", absl::StrCat(twin, "/case"));

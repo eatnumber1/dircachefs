@@ -31,6 +31,7 @@
 #include "gtest/gtest.h"
 #include "test/qemu/guest/daemon_costs.h"
 #include "test/qemu/guest/daemon_descriptors.h"
+#include "test/qemu/guest/dcfs_mount.h"
 #include "test/qemu/guest/guest.h"
 #include "test/qemu/guest/reclaim.h"
 
@@ -84,8 +85,8 @@ TEST(DestroyTest, AShutdownAsksTwiceOfEachWrittenFileAndReadsNothing) {
   ASSERT_THAT(Mkdir(spec.source), IsOk());
   std::string unread = absl::StrCat(TestTmp(), "/unread");
   ASSERT_THAT(WriteFile(unread, std::string(size_t{1} << 16U, 'x')), IsOk());
-  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> mount,
-                       DcfsMount::Start(spec));
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DaemonMount> mount,
+                       StartDcfsMount(spec));
   ASSERT_OK_AND_ASSIGN(pid_t pid, mount->Running());
   DaemonCounters daemon = {.counters = std::string(kCounters),
                            .mount = std::string(kMnt),
@@ -127,7 +128,7 @@ TEST(DestroyTest, AShutdownAsksTwiceOfEachWrittenFileAndReadsNothing) {
   // recorded-clean.
   held.clear();
   ASSERT_THAT(BackingUmount2(kMnt, 0), IsOk());
-  ASSERT_OK_AND_ASSIGN(mount, DcfsMount::Start(spec));
+  ASSERT_OK_AND_ASSIGN(mount, StartDcfsMount(spec));
   EXPECT_THAT(mount->Log(),
               IsOkAndHolds(Not(HasSubstr("did not shut down cleanly"))));
   EXPECT_THAT(mount->Unmount(), IsOk());

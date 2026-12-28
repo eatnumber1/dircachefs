@@ -61,7 +61,6 @@
 #include "bedrock/testonly/files.h"
 #include "bedrock/testonly/process.h"
 #include "gtest/gtest.h"
-#include "test/qemu/guest/dcfs_mount.h"
 #include "test/qemu/guest/flush_devices.h"
 #include "test/qemu/guest/status_wire.h"
 
@@ -280,20 +279,6 @@ absl::StatusOr<std::unique_ptr<DaemonMount> absl_nonnull> DaemonMount::Start(
                    syscalls::open("/proc/self/mounts", O_RDONLY));
   ASSIGN_OR_RETURN(std::unique_ptr<DaemonMount> daemon, Spawn(std::move(spec)));
   return AwaitServing(std::move(daemon), mounts);
-}
-
-absl::StatusOr<std::unique_ptr<DaemonMount> absl_nonnull> DaemonMount::Start(
-    MountSpec spec) {
-  return StartDcfsMount(std::move(spec));
-}
-
-absl::StatusOr<std::unique_ptr<DaemonMount> absl_nonnull>
-DaemonMount::StartProgram(std::string program, std::vector<std::string> argv,
-                          std::string type, std::string mountpoint) {
-  return Start(DaemonSpec{.program = std::move(program),
-                          .argv = std::move(argv),
-                          .type = std::move(type),
-                          .mountpoint = std::move(mountpoint)});
 }
 
 absl::StatusOr<std::unique_ptr<DaemonMount> absl_nonnull>

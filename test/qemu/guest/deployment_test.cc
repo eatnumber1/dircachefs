@@ -54,6 +54,7 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/daemon_costs.h"
+#include "test/qemu/guest/dcfs_mount.h"
 #include "test/qemu/guest/deployment_checks.h"
 #include "test/qemu/guest/error_lines.h"
 #include "test/qemu/guest/guest.h"
@@ -246,7 +247,7 @@ absl::Status MountSubmount(const Layout &l) {
 }
 
 // `flags` go to the daemon besides the layout's and stderrthreshold=0.
-absl::StatusOr<std::unique_ptr<DcfsMount>> StartDaemon(
+absl::StatusOr<std::unique_ptr<DaemonMount>> StartDaemon(
     Layout &l, std::vector<std::string> flags = {}) {
   flags.insert(flags.end(), l.flags.begin(), l.flags.end());
   ++l.generation;
@@ -257,11 +258,11 @@ absl::StatusOr<std::unique_ptr<DcfsMount>> StartDaemon(
   // stderrthreshold=0: recovery's INFO line, which the checks of a clean
   // shutdown read, reaches the log.
   flags.emplace_back("stderrthreshold=0");
-  ASSIGN_OR_RETURN(std::unique_ptr<DcfsMount> mount,
-                   DcfsMount::Start({.source = l.src,
-                                     .mountpoint = l.cached,
-                                     .cache_db = l.db,
-                                     .flags = std::move(flags)}));
+  ASSIGN_OR_RETURN(std::unique_ptr<DaemonMount> mount,
+                   StartDcfsMount({.source = l.src,
+                                   .mountpoint = l.cached,
+                                   .cache_db = l.db,
+                                   .flags = std::move(flags)}));
   ASSIGN_OR_RETURN(l.pid, mount->Running());
   return mount;
 }
@@ -422,7 +423,7 @@ enum class Submount {
 // end: the bind unmounted, then dcfs, whose daemon exits with status 0; vdc
 // too, if the pass mounted it.
 void RunPass(Layout &l, Submount submount) {
-  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> mount, StartDaemon(l));
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DaemonMount> mount, StartDaemon(l));
   if (l.generation > 1) {
     ASSERT_OK_AND_ASSIGN(std::string log, mount->Log());
     EXPECT_THAT(log, HasSubstr("recovery: the last run ended cleanly"));
@@ -484,7 +485,7 @@ void RunPass(Layout &l, Submount submount) {
 
 // The next start finds the last run's clean shutdown.
 void ExpectCleanStart(Layout &l) {
-  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> mount, StartDaemon(l));
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DaemonMount> mount, StartDaemon(l));
   ASSERT_OK_AND_ASSIGN(std::string log, mount->Log());
   EXPECT_THAT(log, HasSubstr("recovery: the last run ended cleanly"));
   ASSERT_THAT(mount->Unmount(), IsOk());
@@ -717,7 +718,7 @@ void BindAndSync(const Layout &l) {
 // them: the dcfs mount, then the binds (BindAndSync); then the orderly end,
 // the binds first, with nothing in the log taken for an out-of-band change.
 void RunDirectoryPass(Layout &l, SnapshotDirectoryMade made_by) {
-  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> mount, StartDaemon(l));
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DaemonMount> mount, StartDaemon(l));
   if (l.generation > 1) {
     ASSERT_OK_AND_ASSIGN(std::string log, mount->Log());
     EXPECT_THAT(log, HasSubstr("recovery: the last run ended cleanly"));
@@ -747,7 +748,7 @@ void MadeThroughDcfsThenMissing(std::string_view name, bool snapshots) {
   ASSERT_NO_FATAL_FAILURE(
       RunDirectoryPass(l, SnapshotDirectoryMade::kThroughDcfs));
   {
-    ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> mount, StartDaemon(l));
+    ASSERT_OK_AND_ASSIGN(std::unique_ptr<DaemonMount> mount, StartDaemon(l));
     EXPECT_THAT(ListDirectory(l.Below()),
                 IsOkAndHolds(UnorderedElementsAre("pending", "stable")));
     EXPECT_THAT(ListDirectory(l.BindTarget()), IsOkAndHolds(IsEmpty()));
@@ -782,7 +783,7 @@ void MadeThroughDcfsThenMissing(std::string_view name, bool snapshots) {
   // The wipe (dcfs(8) "Wiping the cache of one instance"): a new database.
   l.db = absl::StrCat(l.db, "-wiped");
   {
-    ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> mount, StartDaemon(l));
+    ASSERT_OK_AND_ASSIGN(std::unique_ptr<DaemonMount> mount, StartDaemon(l));
     EXPECT_THAT(ListDirectory(l.BindTarget()),
                 IsOkAndHolds(UnorderedElementsAre("pending", "stable")));
     ASSERT_THAT(mount->Unmount(), IsOk());
@@ -822,7 +823,7 @@ void MadeBeforeTheFirstStartThenMissing(std::string_view name, bool snapshots) {
     ASSERT_OK_AND_ASSIGN(stable, TreeIdOf(absl::StrCat(l.Below(), "/stable")));
   }
   {
-    ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> mount, StartDaemon(l));
+    ASSERT_OK_AND_ASSIGN(std::unique_ptr<DaemonMount> mount, StartDaemon(l));
     EXPECT_THAT(ListDirectory(l.BindTarget()),
                 IsOkAndHolds(UnorderedElementsAre("pending", "stable")));
     if (snapshots) {
@@ -847,7 +848,7 @@ void MadeBeforeTheFirstStartThenMissing(std::string_view name, bool snapshots) {
   }
   if (!snapshots) return;
   // A restart lets them go.
-  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> mount, StartDaemon(l));
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DaemonMount> mount, StartDaemon(l));
   EXPECT_THAT(HeldRootsOf(l.pid), IsOkAndHolds(Field(&HeldRoots::deleted, 0)));
   ASSERT_THAT(mount->Unmount(), IsOk());
   EXPECT_THAT(DeleteDirectoryLayout(l), IsOk());
@@ -873,7 +874,7 @@ void HeldDescriptor(std::string_view name, SnapshotDirectoryMade made_by) {
   if (made_by == SnapshotDirectoryMade::kNativelyBeforeTheFirstStart) {
     ASSERT_THAT(Mkdir(l.Below()), IsOk());
   }
-  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> mount, StartDaemon(l));
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DaemonMount> mount, StartDaemon(l));
   if (made_by == SnapshotDirectoryMade::kThroughDcfs) {
     ASSERT_THAT(Mkdir(l.BindTarget()), IsOk());
   }
@@ -930,7 +931,7 @@ TEST(DeploymentDirectoryTest, MadeNativelyWhileServedIsNotSeen) {
   ASSERT_OK_AND_ASSIGN(Layout l,
                        NewDirectoryLayout("while-served", /*snapshots=*/false));
   for (int start = 0; start < 2; ++start) {
-    ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> mount, StartDaemon(l));
+    ASSERT_OK_AND_ASSIGN(std::unique_ptr<DaemonMount> mount, StartDaemon(l));
     ASSERT_THAT(ListDirectory(l.cached),
                 IsOkAndHolds(Not(Contains(kSnapshotDirectory))));
     if (start == 0) ASSERT_THAT(Mkdir(l.Below()), IsOk());
@@ -941,7 +942,7 @@ TEST(DeploymentDirectoryTest, MadeNativelyWhileServedIsNotSeen) {
     ASSERT_THAT(mount->Unmount(), IsOk());
   }
   l.db = absl::StrCat(l.db, "-wiped");
-  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> mount, StartDaemon(l));
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DaemonMount> mount, StartDaemon(l));
   ASSERT_THAT(Bind(l), IsOk());
   ASSERT_THAT(Unbind(l), IsOk());
   ASSERT_THAT(mount->Unmount(), IsOk());
@@ -969,12 +970,12 @@ TEST(DeploymentDirectoryTest, UncleanStopRereadsTheDirectory) {
     // the same mount, carries them as they are. The crash below touches the
     // root again and makes g, so its start recovers those two rows and
     // carries this directory's once more.
-    ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> mount, StartDaemon(l));
+    ASSERT_OK_AND_ASSIGN(std::unique_ptr<DaemonMount> mount, StartDaemon(l));
     ASSERT_THAT(Mkdir(l.BindTarget()), IsOk());
     ASSERT_THAT(mount->Unmount(), IsOk());
   }
   {
-    ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> mount, StartDaemon(l));
+    ASSERT_OK_AND_ASSIGN(std::unique_ptr<DaemonMount> mount, StartDaemon(l));
     ASSERT_THAT(Bind(l), IsOk());
     ASSERT_THAT(ChangeNatively(l), IsOk());
     // A create in SOURCE's root through dcfs marks the root dirty.
@@ -982,7 +983,7 @@ TEST(DeploymentDirectoryTest, UncleanStopRereadsTheDirectory) {
     // The kill, then `umount -l`, which detaches the binds with the mount.
     ASSERT_THAT(mount->Crash(), IsOk());
   }
-  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> mount, StartDaemon(l));
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DaemonMount> mount, StartDaemon(l));
   ASSERT_THAT(Bind(l), IsOk());
   ASSERT_THAT(ChangeNatively(l), IsOk());
   ASSERT_NO_FATAL_FAILURE(ExpectNativeThroughTheBinds(l));
@@ -1166,7 +1167,7 @@ void MountpointsServeAMissingBindEmpty(std::string_view name, bool snapshots) {
     ASSERT_OK_AND_ASSIGN(ignored_tree,
                          TreeIdOf(absl::StrCat(l.src, "/", kIgnoredSubvolume)));
   }
-  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> mount, StartDaemon(l));
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DaemonMount> mount, StartDaemon(l));
   EXPECT_THAT(ListDirectory(l.cached),
               IsOkAndHolds(IsSupersetOf({std::string(kSnapshotDirectory),
                                          std::string(kIgnoredSubvolume)})));
@@ -1296,7 +1297,7 @@ void ANameAsksTheDiskNoMoreThanItsBind(std::string_view layout,
     }
     return absl::OkStatus();
   };
-  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> mount, StartDaemon(l));
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DaemonMount> mount, StartDaemon(l));
   ASSERT_THAT(list_the_root(), IsOk());
 
   ASSERT_THAT(DropCachesQuiesced(l.src), IsOk());
@@ -1354,17 +1355,17 @@ TEST(DeploymentSnapshotTest, ANameAsksTheDiskNoMoreThanItsBind) {
 TEST(DeploymentDirectoryTest, MountpointsMustExistAndAreFoundAgain) {
   ASSERT_OK_AND_ASSIGN(Layout l, NewDirectoryLayout("mountpoints-found",
                                                     /*snapshots=*/false));
-  // The daemon's exit, with its stderr (DcfsMount::Start).
+  // The daemon's exit, with its stderr (StartDcfsMount).
   EXPECT_THAT(StartDaemon(l, MountpointFlags()).status().ToString(),
               HasSubstr("must name a directory in SOURCE's root"));
   {
-    ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> mount, StartDaemon(l));
+    ASSERT_OK_AND_ASSIGN(std::unique_ptr<DaemonMount> mount, StartDaemon(l));
     ASSERT_THAT(ListDirectory(l.cached),
                 IsOkAndHolds(Not(Contains(kSnapshotDirectory))));
     ASSERT_THAT(Mkdir(l.Below()), IsOk());
     ASSERT_THAT(mount->Unmount(), IsOk());
   }
-  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> mount,
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DaemonMount> mount,
                        StartDaemon(l, MountpointFlags()));
   ASSERT_OK_AND_ASSIGN(std::string log, mount->Log());
   EXPECT_THAT(log, HasSubstr(absl::StrCat(
@@ -1401,7 +1402,7 @@ TEST(DeploymentSnapshotTest, MountpointsForgetWhatIsCachedBelow) {
   // the quiet kernel's writeback, pinned for a noisy guest too).
   ASSERT_OK_AND_ASSIGN(QuietWriteback quiet, QuietWriteback::Pin());
   {
-    ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> mount, StartDaemon(l));
+    ASSERT_OK_AND_ASSIGN(std::unique_ptr<DaemonMount> mount, StartDaemon(l));
     EXPECT_THAT(ListDirectory(l.BindTarget()),
                 IsOkAndHolds(UnorderedElementsAre("pending", "stable", "sub")));
     ASSERT_OK_AND_ASSIGN(HeldRoots held, HeldRootsOf(l.pid));
@@ -1415,7 +1416,7 @@ TEST(DeploymentSnapshotTest, MountpointsForgetWhatIsCachedBelow) {
     ASSERT_THAT(mount->Crash(), IsOk());
   }
   l.flags = MountpointFlags();
-  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> mount, StartDaemon(l));
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DaemonMount> mount, StartDaemon(l));
   ASSERT_OK_AND_ASSIGN(std::string started, mount->Log());
   EXPECT_THAT(started, HasSubstr("recovery: the last run ended uncleanly"));
   EXPECT_EQ(Occurrences(started, kForgotten), 1) << started;
@@ -1455,7 +1456,7 @@ TEST(DeploymentSnapshotTest, MountpointsForgetWhatIsCachedBelow) {
   // of that kind waits for a timed sync point.
   EXPECT_THAT(started, HasSubstr("4 dirty entries made unknown"));
   {
-    ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> again, StartDaemon(l));
+    ASSERT_OK_AND_ASSIGN(std::unique_ptr<DaemonMount> again, StartDaemon(l));
     ASSERT_THAT(again->Unmount(), IsOk());
     ASSERT_OK_AND_ASSIGN(std::string next, again->Log());
     EXPECT_THAT(next, Not(HasSubstr(kForgotten)));

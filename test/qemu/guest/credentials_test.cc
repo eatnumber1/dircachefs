@@ -35,6 +35,7 @@
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "test/qemu/guest/dcfs_mount.h"
 #include "test/qemu/guest/guest.h"
 #include "test/qemu/guest/posix_acl.h"
 
@@ -140,9 +141,9 @@ class CredentialsTest : public ::testing::Test {
     ASSERT_THAT(syscalls::chmod(Backing("/pub/root666"), kReadWriteAll),
                 IsOk());
     ASSERT_OK_AND_ASSIGN(
-        mount_, DcfsMount::Start({.source = source_,
-                                  .mountpoint = std::string(kMnt),
-                                  .cache_db = absl::StrCat("/cache/", name_)}));
+        mount_, StartDcfsMount({.source = source_,
+                                .mountpoint = std::string(kMnt),
+                                .cache_db = absl::StrCat("/cache/", name_)}));
     ASSERT_OK_AND_ASSIGN(before_, DaemonIdentity());
     ASSERT_THAT(before_, SizeIs(3));
   }
@@ -207,7 +208,7 @@ class CredentialsTest : public ::testing::Test {
   std::string name_ =
       ::testing::UnitTest::GetInstance()->current_test_info()->name();
   std::string source_ = absl::StrCat(TestTmp(), "/", name_);
-  std::unique_ptr<DcfsMount> absl_nullable mount_;
+  std::unique_ptr<DaemonMount> absl_nullable mount_;
   std::vector<std::string> before_;
 };
 

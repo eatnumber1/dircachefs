@@ -57,6 +57,7 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/daemon_costs.h"
+#include "test/qemu/guest/dcfs_mount.h"
 #include "test/qemu/guest/guest.h"
 
 namespace dcfs {
@@ -346,7 +347,7 @@ class SubvolumeTest : public ::testing::Test {
     counters_file_ = absl::StrCat(db_, "-counters-", ++starts_);
     RETURN_IF_ERROR(CountInto(counters_file_));
     ASSIGN_OR_RETURN(
-        mount_, DcfsMount::Start(
+        mount_, StartDcfsMount(
                     {.source = Src(), .mountpoint = cached_, .cache_db = db_}));
     return absl::OkStatus();
   }
@@ -394,7 +395,7 @@ class SubvolumeTest : public ::testing::Test {
   std::string db_;
   std::string counters_file_;
   int starts_ = 0;  // daemons started so far
-  std::unique_ptr<DcfsMount> mount_;
+  std::unique_ptr<DaemonMount> mount_;
 };
 
 // readdir lists `sv` with d_ino 2^63 + its tree id; stat gives a directory
@@ -715,7 +716,7 @@ void SubvolumeTest::ASubvolumeMadeAgainAtItsNameIsSeen() {
 // (each has its own), once it has released every handle (WaitForReleases: a
 // close's RELEASE reaches it in the background). Not all it has open: a
 // background thread's file may come or go between two counts.
-absl::StatusOr<size_t> DaemonFdsIn(dev_t dev, const DcfsMount &mount,
+absl::StatusOr<size_t> DaemonFdsIn(dev_t dev, const DaemonMount &mount,
                                    const DaemonCounters &counters) {
   RETURN_IF_ERROR(WaitForReleases(counters));
   ASSIGN_OR_RETURN(pid_t pid, mount.Running());

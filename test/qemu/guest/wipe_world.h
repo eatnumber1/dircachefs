@@ -14,6 +14,7 @@
 #include "absl/base/nullability.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
+#include "test/qemu/guest/dcfs_mount.h"
 #include "test/qemu/guest/forget_harness.h"
 #include "test/qemu/guest/guest.h"
 
@@ -81,7 +82,7 @@ class WipeWorld {
   std::string dir_;
   std::string source_;
   std::vector<std::string> flags_;
-  absl_nullable std::unique_ptr<DcfsMount> mount_;
+  absl_nullable std::unique_ptr<DaemonMount> mount_;
 };
 
 }  // namespace dcfs

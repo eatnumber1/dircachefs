@@ -41,6 +41,7 @@
 #include "bedrock/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "test/qemu/guest/dcfs_mount.h"
 #include "test/qemu/guest/guest.h"
 
 namespace dcfs {
@@ -200,11 +201,11 @@ void ExpectMirrored(std::string_view name, uint64_t flags,
   BindBackingWith(src, flags);
   {
     ASSERT_OK_AND_ASSIGN(
-        std::unique_ptr<DcfsMount> mount,
-        DcfsMount::Start({.source = src,
-                          .mountpoint = std::string(kMnt),
-                          .cache_db = absl::StrCat(TestTmp(), "/", name, ".db"),
-                          .generic_flags = generic_flags}));
+        std::unique_ptr<DaemonMount> mount,
+        StartDcfsMount({.source = src,
+                        .mountpoint = std::string(kMnt),
+                        .cache_db = absl::StrCat(TestTmp(), "/", name, ".db"),
+                        .generic_flags = generic_flags}));
     std::vector<std::string> options = {"rw"};
     options.insert(options.end(), expected.begin(), expected.end());
     options.emplace_back("relatime");
@@ -228,10 +229,10 @@ TEST(MountFlagsMirrorTest, TheMountKeepsDefaultPermissionsAndAllowOther) {
   std::string src = absl::StrCat(TestTmp(), "/mine");
   ASSERT_THAT(Mkdir(src), IsOk());
   ASSERT_OK_AND_ASSIGN(
-      std::unique_ptr<DcfsMount> mount,
-      DcfsMount::Start({.source = src,
-                        .mountpoint = std::string(kMnt),
-                        .cache_db = absl::StrCat(TestTmp(), "/mine.db")}));
+      std::unique_ptr<DaemonMount> mount,
+      StartDcfsMount({.source = src,
+                      .mountpoint = std::string(kMnt),
+                      .cache_db = absl::StrCat(TestTmp(), "/mine.db")}));
   EXPECT_THAT(SuperOptionsOf(kMnt),
               absl_testing::IsOkAndHolds(
                   testing::ElementsAreArray(absl::StrSplit(kSuperRw, ','))));
@@ -244,11 +245,11 @@ TEST(MountFlagsMirrorTest, ReadOnlyShowsOnTheMountAndItsSuperblock) {
   BindBackingWith(src, 0);
   {
     ASSERT_OK_AND_ASSIGN(
-        std::unique_ptr<DcfsMount> mount,
-        DcfsMount::Start({.source = src,
-                          .mountpoint = std::string(kMnt),
-                          .cache_db = absl::StrCat(TestTmp(), "/ro.db"),
-                          .flags = {"ro"}}));
+        std::unique_ptr<DaemonMount> mount,
+        StartDcfsMount({.source = src,
+                        .mountpoint = std::string(kMnt),
+                        .cache_db = absl::StrCat(TestTmp(), "/ro.db"),
+                        .flags = {"ro"}}));
     EXPECT_THAT(MountLineOf(kMnt),
                 absl_testing::IsOkAndHolds(MountLine{
                     .options = "ro,relatime",
@@ -268,10 +269,10 @@ TEST(MountFlagsMirrorTest, TheSourceIsSourceAsWritten) {
   BindBackingWith(src, 0);
   {
     ASSERT_OK_AND_ASSIGN(
-        std::unique_ptr<DcfsMount> mount,
-        DcfsMount::Start({.source = src,
-                          .mountpoint = std::string(kMnt),
-                          .cache_db = absl::StrCat(TestTmp(), "/odd.db")}));
+        std::unique_ptr<DaemonMount> mount,
+        StartDcfsMount({.source = src,
+                        .mountpoint = std::string(kMnt),
+                        .cache_db = absl::StrCat(TestTmp(), "/odd.db")}));
     EXPECT_THAT(MountLineOf(kMnt),
                 absl_testing::IsOkAndHolds(MountLine{
                     .options = "rw,relatime",
@@ -322,7 +323,7 @@ absl::StatusOr<std::string> TraceMount(std::string_view name,
   std::string helper = absl::StrCat(bin, "/mount.dcfs");
   RETURN_IF_ERROR(syscalls::symlink(kDcfsBinary, helper));
   std::string log = absl::StrCat(TestTmp(), "/", name, ".strace");
-  absl::StatusOr<std::unique_ptr<DcfsMount>> mount = DcfsMount::Start(
+  absl::StatusOr<std::unique_ptr<DaemonMount>> mount = StartDcfsMount(
       {.source = src,
        .mountpoint = std::string(kMnt),
        .cache_db = absl::StrCat(TestTmp(), "/", name, ".db"),
@@ -382,7 +383,7 @@ TEST(MountFlagsMirrorTest, TheMountCallIsExactlyThis) {
 // (russ, 2026-12-22: "We should not have this knob. Just open /dev/fuse
 // unconditionally."). A start of the daemon `name` with FUSE_KERN_DEVICE set
 // to `device` (unset when nullopt) and the dcfs flags `flags`.
-absl::StatusOr<std::unique_ptr<DcfsMount>> StartWithDevice(
+absl::StatusOr<std::unique_ptr<DaemonMount>> StartWithDevice(
     std::string_view name, std::optional<std::string_view> device,
     std::vector<std::string> flags = {}) {
   std::string src = absl::StrCat(TestTmp(), "/", name);
@@ -400,19 +401,18 @@ absl::StatusOr<std::unique_ptr<DcfsMount>> StartWithDevice(
   }
   run_under.emplace_back("--");
   run_under.push_back(helper);
-  return DcfsMount::Start(
-      {.source = src,
-       .mountpoint = std::string(kMnt),
-       .cache_db = absl::StrCat(TestTmp(), "/", name, ".db"),
-       .flags = std::move(flags),
-       .run_under = std::move(run_under)});
+  return StartDcfsMount({.source = src,
+                         .mountpoint = std::string(kMnt),
+                         .cache_db = absl::StrCat(TestTmp(), "/", name, ".db"),
+                         .flags = std::move(flags),
+                         .run_under = std::move(run_under)});
 }
 
 // The variable names a device that is not there: the start succeeds, the
 // mount is made through /dev/fuse.
 TEST(MountFlagsMirrorTest, AMissingDeviceInTheVariableIsIgnored) {
   ASSERT_OK_AND_ASSIGN(
-      std::unique_ptr<DcfsMount> mount,
+      std::unique_ptr<DaemonMount> mount,
       StartWithDevice("varmissing",
                       absl::StrCat(TestTmp(), "/no-fuse-device")));
   EXPECT_THAT(MountLineOf(kMnt), IsOk());
@@ -422,7 +422,7 @@ TEST(MountFlagsMirrorTest, AMissingDeviceInTheVariableIsIgnored) {
 
 // An empty variable is ignored as well.
 TEST(MountFlagsMirrorTest, AnEmptyDeviceInTheVariableIsIgnored) {
-  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> mount,
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DaemonMount> mount,
                        StartWithDevice("varempty", ""));
   EXPECT_THAT(MountLineOf(kMnt), IsOk());
   EXPECT_THAT(syscalls::stat(kMnt), IsOk());
@@ -435,7 +435,7 @@ constexpr std::string_view kDevFuseAway = "/dev/fuse.away";
 // A start with the guest's /dev/fuse moved away for its length (the real
 // condition: no FUSE device node), with the dcfs flags `flags`. The node is
 // put back before the result is returned.
-absl::StatusOr<std::unique_ptr<DcfsMount>> StartWithoutDevNode(
+absl::StatusOr<std::unique_ptr<DaemonMount>> StartWithoutDevNode(
     std::string_view name, std::vector<std::string> flags = {}) {
   RETURN_IF_ERROR(syscalls::rename(kDevFuse, kDevFuseAway));
   absl::Cleanup restore = [] {
@@ -479,10 +479,10 @@ TEST(MountFlagsMirrorTest, ARefusedMountSaysWhereAndWhy) {
   std::string src = absl::StrCat(TestTmp(), "/refused");
   ASSERT_THAT(Mkdir(src), IsOk());
   EXPECT_THAT(
-      DcfsMount::Start({.source = src,
-                        .mountpoint = std::string(kMnt),
-                        .cache_db = absl::StrCat(TestTmp(), "/refused.db"),
-                        .flags = {"context=system_u:object_r:t:s0"}}),
+      StartDcfsMount({.source = src,
+                      .mountpoint = std::string(kMnt),
+                      .cache_db = absl::StrCat(TestTmp(), "/refused.db"),
+                      .flags = {"context=system_u:object_r:t:s0"}}),
       absl_testing::StatusIs(
           testing::_,
           testing::AllOf(testing::HasSubstr(absl::StrCat(
@@ -541,11 +541,11 @@ TEST(MountFlagsMirrorTest, AStricterRequestOnAPermissiveBacking) {
 TEST(MountFlagsMirrorTest, ALooserRequestIsRefusedByName) {
   std::string src = absl::StrCat(TestTmp(), "/loose");
   BindBackingWith(src, MS_NOSUID);
-  absl::StatusOr<std::unique_ptr<DcfsMount>> mount =
-      DcfsMount::Start({.source = src,
-                        .mountpoint = std::string(kMnt),
-                        .cache_db = absl::StrCat(TestTmp(), "/loose.db"),
-                        .generic_flags = {"suid"}});
+  absl::StatusOr<std::unique_ptr<DaemonMount>> mount =
+      StartDcfsMount({.source = src,
+                      .mountpoint = std::string(kMnt),
+                      .cache_db = absl::StrCat(TestTmp(), "/loose.db"),
+                      .generic_flags = {"suid"}});
   // A usage error (exit 1), not a failed mount (32), and refused before any
   // state is touched: no cache database was made.
   EXPECT_THAT(mount,

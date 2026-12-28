@@ -51,6 +51,7 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "sqlite3.h"
+#include "test/qemu/guest/dcfs_mount.h"
 #include "test/qemu/guest/guest.h"
 
 namespace dcfs {
@@ -549,7 +550,7 @@ class FsckSourceFaultTest : public ::testing::Test {
 
   absl::Status Mount() {
     ASSIGN_OR_RETURN(
-        dcfs_, DcfsMount::Start(
+        dcfs_, StartDcfsMount(
                    {.source = src_, .mountpoint = mnt_, .cache_db = cache_}));
     return absl::OkStatus();
   }
@@ -649,7 +650,7 @@ class FsckSourceFaultTest : public ::testing::Test {
   std::string src_ = root_ + "/src";
   std::string mnt_ = root_ + "/mnt";
   std::string cache_ = root_ + "/cache.db";
-  absl_nullable std::unique_ptr<DcfsMount> dcfs_;
+  absl_nullable std::unique_ptr<DaemonMount> dcfs_;
 };
 
 // Each call fails once. The comparison then fails, or says of something that it

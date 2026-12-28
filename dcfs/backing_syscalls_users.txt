@@ -93,6 +93,7 @@ bedrock+//bedrock/testonly:process
 //test/qemu:caller_capabilities_test_bin
 //test/qemu:clock_fails_test_bin
 //test/qemu:counters_move_test_bin
+//test/qemu:dcfs_mount
 //test/qemu:dcfs_passthrough_write_requests_test_bin
 //test/qemu:dcfs_xfstests
 //test/qemu:fds_never_paths_test_bin

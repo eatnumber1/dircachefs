@@ -30,6 +30,7 @@
 #include "bedrock/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "test/qemu/guest/dcfs_mount.h"
 #include "test/qemu/guest/guest.h"
 
 namespace dcfs {
@@ -77,9 +78,9 @@ class ReaddirBoundaryTest : public ::testing::Test {
   // mount.
   void SetUp() override {
     ASSERT_THAT(Mkdir(source_), IsOk());
-    ASSERT_OK_AND_ASSIGN(mount_, DcfsMount::Start({.source = source_,
-                                                   .mountpoint = "/mnt",
-                                                   .cache_db = cache_}));
+    ASSERT_OK_AND_ASSIGN(mount_, StartDcfsMount({.source = source_,
+                                                 .mountpoint = "/mnt",
+                                                 .cache_db = cache_}));
   }
 
   void TearDown() override {
@@ -90,7 +91,7 @@ class ReaddirBoundaryTest : public ::testing::Test {
       ::testing::UnitTest::GetInstance()->current_test_info()->name();
   std::string source_ = absl::StrCat(TestTmp(), "/", name_);
   std::string cache_ = absl::StrCat("/cache/", name_, ".db");
-  std::unique_ptr<DcfsMount> absl_nullable mount_;
+  std::unique_ptr<DaemonMount> absl_nullable mount_;
 };
 
 // listing-count, listing-matches-exactly, no-duplicate-entries,

@@ -45,6 +45,7 @@
 #include "dcfs/sqlite.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "test/qemu/guest/dcfs_mount.h"
 #include "test/qemu/guest/guest.h"
 
 namespace dcfs {
@@ -187,10 +188,10 @@ class FsckSourceTest : public ::testing::Test {
   }
 
   absl::Status Mount(std::vector<std::string> flags = {}) {
-    ASSIGN_OR_RETURN(dcfs_, DcfsMount::Start({.source = src_,
-                                              .mountpoint = mnt_,
-                                              .cache_db = cache_,
-                                              .flags = std::move(flags)}));
+    ASSIGN_OR_RETURN(dcfs_, StartDcfsMount({.source = src_,
+                                            .mountpoint = mnt_,
+                                            .cache_db = cache_,
+                                            .flags = std::move(flags)}));
     return absl::OkStatus();
   }
   absl::Status Unmount() { return dcfs_->Unmount(); }
@@ -269,7 +270,7 @@ class FsckSourceTest : public ::testing::Test {
   std::string src_ = root_ + "/src";
   std::string mnt_ = root_ + "/mnt";
   std::string cache_ = root_ + "/cache.db";
-  absl_nullable std::unique_ptr<DcfsMount> dcfs_;
+  absl_nullable std::unique_ptr<DaemonMount> dcfs_;
 };
 
 // A source that dcfs never saw before, in `dir`.

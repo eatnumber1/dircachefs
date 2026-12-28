@@ -25,6 +25,7 @@
 #include "gtest/gtest.h"
 #include "test/qemu/guest/daemon_costs.h"
 #include "test/qemu/guest/daemon_descriptors.h"
+#include "test/qemu/guest/dcfs_mount.h"
 #include "test/qemu/guest/guest.h"
 #include "test/qemu/guest/reclaim.h"
 
@@ -49,10 +50,10 @@ TEST(ReleaseLeakTest, AFailedRecordOfAWrittenFileLeaksNoDescriptor) {
   ASSERT_OK_AND_ASSIGN(QuietWriteback quiet, QuietWriteback::Pin());
   ASSERT_THAT(CountInto(std::string(kCounters)), IsOk());
   // mount.
-  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> mount,
-                       DcfsMount::Start({.source = source,
-                                         .mountpoint = "/mnt",
-                                         .cache_db = std::string(kCache)}));
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DaemonMount> mount,
+                       StartDcfsMount({.source = source,
+                                       .mountpoint = "/mnt",
+                                       .cache_db = std::string(kCache)}));
   ASSERT_OK_AND_ASSIGN(pid_t pid, mount->Running());
   DaemonCounters daemon = {
       .counters = std::string(kCounters), .mount = "/mnt", .pid = pid};

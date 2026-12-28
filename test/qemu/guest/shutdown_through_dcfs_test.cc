@@ -47,6 +47,7 @@
 #include "dcfs/testonly/capabilities.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "test/qemu/guest/dcfs_mount.h"
 #include "test/qemu/guest/guest.h"
 
 namespace dcfs {
@@ -138,9 +139,9 @@ class ShutdownThroughDcfsTest : public ::testing::Test {
   // Starts dcfs over backing_/`dir` with the cache database `db`.
   void StartDcfs(std::string_view dir, std::string_view db) {
     ASSERT_OK_AND_ASSIGN(
-        mount_, DcfsMount::Start({.source = absl::StrCat(backing_, "/", dir),
-                                  .mountpoint = mnt_,
-                                  .cache_db = absl::StrCat(cache_, "/", db)}));
+        mount_, StartDcfsMount({.source = absl::StrCat(backing_, "/", dir),
+                                .mountpoint = mnt_,
+                                .cache_db = absl::StrCat(cache_, "/", db)}));
   }
 
   std::string Served(std::string_view name) const {
@@ -154,7 +155,7 @@ class ShutdownThroughDcfsTest : public ::testing::Test {
   uint32_t fs_type_ = 0;
   bool has_shutdown_ = false;
   bool backing_mounted_ = false;
-  std::unique_ptr<DcfsMount> mount_;
+  std::unique_ptr<DaemonMount> mount_;
 };
 
 // One case per flag, each over a directory of its own.
