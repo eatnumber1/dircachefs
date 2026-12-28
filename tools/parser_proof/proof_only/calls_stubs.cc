@@ -3,6 +3,7 @@
 // one kind of call on an open file: the switch to the caller, as
 // harness_run_as_caller.cc proves it, and the calls. Each stub returns any
 // answer its call may give, and checks what it is asked for (calls_ghost.h).
+#include <fcntl.h>
 #include <linux/fs.h>
 #include <sys/types.h>
 
@@ -119,6 +120,18 @@ absl::StatusOr<size_t> BackingCopyFileRange(const FileDescriptor &fd_in,
   dcfs::g_calls.count = dcfs::Any64("count");
   dcfs::Assume(dcfs::g_calls.count <= len);
   return dcfs::g_calls.count;
+}
+
+absl::Status BackingPosixFadvise(const FileDescriptor &fd, off_t offset,
+                                 off_t len, int advice) {
+  dcfs::CheckMayCall(fd);
+  auto asked_length = static_cast<off_t>(dcfs::g_calls.size);
+  dcfs::Check(advice == POSIX_FADV_WILLNEED && offset == dcfs::g_calls.offset &&
+                  len == asked_length,
+              "another-hint");
+  ++dcfs::g_calls.calls;
+  if (dcfs::Either("fadvise")) return dcfs::AnyFailure();
+  return absl::OkStatus();
 }
 
 absl::Status BackingFallocate(const FileDescriptor &fd, int mode, off_t offset,

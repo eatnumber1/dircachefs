@@ -72,13 +72,25 @@ using ::absl_testing::IsOk;
 using ::testing::ElementsAre;
 using ::testing::ElementsAreArray;
 
-// Whether `path` has a dirty page in its page cache (cachestat(2)).
-absl::StatusOr<bool> HasDirtyPages(std::string_view path) {
+// What the page cache holds of `path` (cachestat(2)).
+absl::StatusOr<struct cachestat> PageCacheOf(std::string_view path) {
   ASSIGN_OR_RETURN(FileDescriptor fd, syscalls::open(path, O_RDONLY));
   struct cachestat_range range = {.off = 0, .len = 0};  // the whole file
   struct cachestat cstat = {};
   RETURN_IF_ERROR(Cachestat(fd, range, cstat, 0));
+  return cstat;
+}
+
+// Whether `path` has a dirty page in its page cache.
+absl::StatusOr<bool> HasDirtyPages(std::string_view path) {
+  ASSIGN_OR_RETURN(struct cachestat cstat, PageCacheOf(path));
   return cstat.nr_dirty > 0;
+}
+
+// How many pages of `path` are in its page cache, those still being read too.
+absl::StatusOr<uint64_t> CachedPages(std::string_view path) {
+  ASSIGN_OR_RETURN(struct cachestat cstat, PageCacheOf(path));
+  return cstat.nr_cache;
 }
 
 // Where a scenario runs: `dir` is a directory of the backing dcfs serves (or
@@ -282,6 +294,60 @@ absl::StatusOr<std::vector<std::string>> Noatime(const Where &where) {
     steps.push_back(
         absl::StrCat("access time moved: ", YesNo(after != before)));
   }
+  return steps;
+}
+
+// A posix_fadvise(POSIX_FADV_WILLNEED) of the first pages of a file that is not
+// cached: how much of the backing file is cached once the backing has the hint,
+// whether its access time moved, and what a read then gives. The kernel turns
+// the hint into READs that nobody waits for (mm/fadvise.c:generic_fadvise,
+// fs/fuse/file.c:fuse_readahead, Linux v7.3). dcfs serves its requests in the
+// order they were sent, and a getxattr is always sent, so when that one is
+// answered dcfs is done with the READs. The pages of a readahead are in the
+// page cache before the call that starts it returns, so nothing here waits for
+// the disk.
+absl::StatusOr<std::vector<std::string>> WillNeed(const Where &where) {
+  // chosen: several times the largest hint of one readahead window (32 pages,
+  // mm/backing-dev.c:bdi_alloc), so that reading ahead of the hint would show.
+  constexpr size_t kFilePages = 128;
+  // chosen: less than the window, so that a reader's readahead is not the same.
+  constexpr size_t kHintPages = 16;
+  constexpr std::string_view kLetters = "abcdefghijklmnopqrstuvwxyz";
+  constexpr std::string_view kName = "willneed";
+  std::string path = Path(where.dir, kName);
+  std::string real = Path(where.real, kName);
+  std::string contents;
+  for (size_t page = 0; page < kFilePages; ++page) {
+    contents.append(kPage, kLetters[page % kLetters.size()]);
+  }
+  RETURN_IF_ERROR(WriteFile(path, contents));
+  // chosen: one second after the epoch, so that relatime moves it at a read.
+  struct timespec times[2] = {{.tv_sec = 1, .tv_nsec = 0},
+                              {.tv_sec = 0, .tv_nsec = UTIME_NOW}};
+  RETURN_IF_ERROR(BackingUtimensat(DirFd::kCwd, path, times, 0));
+  std::vector<std::string> steps;
+  {
+    ASSIGN_OR_RETURN(FileDescriptor backing, syscalls::open(real, O_RDONLY));
+    RETURN_IF_ERROR(BackingFsync(backing));
+    RETURN_IF_ERROR(BackingPosixFadvise(backing, 0, 0, POSIX_FADV_DONTNEED));
+  }
+  steps.push_back(absl::StrCat("cached before: ", Outcome(CachedPages(real))));
+  ASSIGN_OR_RETURN(FileDescriptor fd, syscalls::open(path, O_RDONLY));
+  steps.push_back(absl::StrCat(
+      "hint: ", Outcome(BackingPosixFadvise(fd, 0, kHintPages * kPage,
+                                            POSIX_FADV_WILLNEED))));
+  char value = 0;
+  steps.push_back(absl::StrCat(
+      "getxattr: ",
+      Outcome(BackingGetxattr(path, "user.none", &value, sizeof(value)))));
+  steps.push_back(absl::StrCat("cached after: ", Outcome(CachedPages(real))));
+  ASSIGN_OR_RETURN(struct stat st, BackingFstatat(DirFd::kCwd, real));
+  steps.push_back(absl::StrCat("access time moved: ",
+                               YesNo(st.st_atim.tv_sec != times[0].tv_sec)));
+  std::string got(contents.size(), '\0');
+  steps.push_back(absl::StrCat(
+      "read: ", Outcome(BackingPread(fd, got.data(), got.size(), 0)),
+      ", what was written: ", YesNo(got == contents)));
   return steps;
 }
 
@@ -799,6 +865,17 @@ TEST_F(PerOpenFlagsTest, ONoatimeReadsLeaveTheAccessTimePassthrough) {
 
 TEST_F(PerOpenFlagsTest, ONoatimeReadsLeaveTheAccessTimeDeclined) {
   ExpectNoatimeLikeTheBacking(IoPath::kDeclined);
+}
+
+// Only with passthrough: without it a program reads the pages of the mount's
+// own page cache, so dcfs answers the READs of a hint with their data.
+TEST_F(PerOpenFlagsTest, AReadaheadHintReachesTheBackingPassthrough) {
+  ASSERT_OK_AND_ASSIGN(std::vector<std::string> native,
+                       Differential(IoPath::kPassthrough, "hint", WillNeed));
+  EXPECT_THAT(native,
+              ElementsAre("cached before: 0", "hint: 0", "getxattr: -1 ENODATA",
+                          "cached after: 16", "access time moved: no",
+                          "read: 524288, what was written: yes"));
 }
 
 TEST_F(PerOpenFlagsTest, AFileOpenedAgainWhileOpenIsOpenedPassthrough) {

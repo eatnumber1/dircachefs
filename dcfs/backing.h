@@ -417,6 +417,11 @@ enum class FileIo { kBuffered, kWriteback, kDirect };
 absl::StatusOr<std::string> ReadFile(const FileDescriptor &fd, size_t size,
                                      off_t offset, FileIo io);
 
+// Has the kernel start reading `size` bytes at `offset` of `fd`'s file into the
+// page cache (posix_fadvise(2), POSIX_FADV_WILLNEED). Does not wait for them,
+// but may for the file system's metadata that says where they are.
+absl::Status ReadAhead(const FileDescriptor &fd, size_t size, off_t offset);
+
 // As ReadFile, for the write side: writes `buf` to `fd` at `offset`. The
 // caller is the declined path's DirCacheFS::Write, which gets `fd` from
 // DirCacheFS::IoFd; with passthrough the kernel writes through its own

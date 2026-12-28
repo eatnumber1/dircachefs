@@ -131,6 +131,8 @@ struct DataGhost {
   int whence = 0;
   int64_t found = 0;
   bool sized = false;
+  // Whether the file was given a hint to read ahead.
+  bool hinted = false;
 
   // The cache's file: whether all that was committed is on the disk.
   bool cache_durable = false;
