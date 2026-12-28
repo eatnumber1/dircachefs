@@ -5156,7 +5156,9 @@ cc_library(
 cc_test(
     name = "cache_trust_test",
     size = "small",
-    timeout = "short",
+    # Under MemorySanitizer it was stopped at 60 s on a busy runner of CI
+    # (2026-12-27); it took 12 to 15 s alone, and takes half of that since.
+    timeout = "moderate",
     srcs = ["cache_trust_test.cc"],
     data = [
         "cache_trust_allow.txt",  # the file its refusals cite (refusal_testonly.h)
@@ -5176,7 +5178,9 @@ cc_test(
         ":guest_test_graph",
         "@groundrules//groundrules:refusal",
         "@groundrules//groundrules:refusal_testonly",
+        ":script_test",
         ":test_environment",
+        "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
