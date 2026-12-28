@@ -4,11 +4,13 @@
 // for crux-llvm, over the stubs of the database, the backing filesystem and the
 // reply (names_stubs.cc, entry_stubs.cc, making_stubs.cc, opening_stubs.cc).
 
-// Proved, whatever fails:
-// - The database never says other than the backing filesystem has, at each
-//   commit and when the syscall is made. (Except of a file created for reading,
-//   while it is open and that is not recorded: its attributes may stay known.
-//   FileHolds::HoldForReading has what tells the next start.)
+// Proved, from any state that has the cache's invariant (cache_invariant.h) and
+// whatever fails:
+// - The request leaves the invariant, and has it at each commit and when the
+//   syscall is made, also in what a power cut leaves of the database then.
+//   (Except of a file created for reading, while it is open and that is not
+//   recorded: its attributes may stay known. FileHolds::HoldForReading has what
+//   tells the next start.)
 // - The syscall is made as the caller (its uid), with the mode and the device
 //   number that it asks for.
 // - No row that this request inserts for the new object is committed but with
@@ -46,12 +48,14 @@
 // there, or that dcfs has open or holds already, or one that is write-only; a
 // statx of the new object's descriptor that says ENOENT; a drop of the kernel's
 // attributes that fails, which dcfs only logs; a commit that fails but is
-// durable; and the statements of BeginCreate and UpsertInode and the counting
-// of a CREATE's open, for which there are stubs. Nor, of an object that the
-// syscall denies though it was made: the mark of the row that the second lookup
-// gives it (dcfs/backing.cc, RecordChild); a request that dcfs is not shown a
-// program for, as nfsd's; an ENOENT, which is taken to be true; and what is
-// answered to the requests that follow (DirCacheFS::TakeFailedMake).
+// durable; that the row has the hold of what the kernel may store to, as an
+// open or ReinstateInode gave it (UpsertRow in making_stubs.cc, HasARow in
+// names_stubs.cc); and the statements of BeginCreate and UpsertInode and the
+// counting of a CREATE's open, for which there are stubs. Nor, of an object
+// that the syscall denies though it was made: the mark of the row that the
+// second lookup gives it (dcfs/backing.cc, RecordChild); a request that dcfs is
+// not shown a program for, as nfsd's; an ENOENT, which is taken to be true; and
+// what is answered to the requests that follow (DirCacheFS::TakeFailedMake).
 
 #include <fcntl.h>
 #include <sys/stat.h>
@@ -147,8 +151,9 @@ void Prove() {
   g_names.owner_may_change = Either("owner-may-change");
   g_names.failing_probe = static_cast<Probe>(Any32("failing-probe"));
   Assume(g_names.failing_probe <= Probe::kXattrs);
-  // (Of the two sides one each is enough, and found sooner.)
-#ifdef VACUITY_ACCEPT
+  // (Of the two sides one each is enough, and found sooner. The former is also
+  // enough for a canary.)
+#if defined(VACUITY_ACCEPT) || defined(ALL_GOES_WELL)
   g_names.failing_probe = Probe::kNone;
 #endif
 #ifdef VACUITY_REFUSE
@@ -172,7 +177,8 @@ void Prove() {
   made.unseen = !made.is_dir && Either("may-be-stored-to-unseen");
   made.written = made.unseen && Either("may-be-written");
   AnyKnowledge(kDestination);
-#ifdef VACUITY_ACCEPT
+  made.unrecorded = false;
+#if defined(VACUITY_ACCEPT) || defined(ALL_GOES_WELL)
   made.unseen = made.written = made.no_times = false;
   made.owned = true;
 #endif
@@ -182,6 +188,7 @@ void Prove() {
   }
   g_names.db.rows[kDestination] = {.present = false};
   MayKnowTheName(0);
+  AnyRest();
 
   absl::Status answer = Serve([](DirCacheFS &fs, FuseRequest &request) {
     return Request(fs, request);

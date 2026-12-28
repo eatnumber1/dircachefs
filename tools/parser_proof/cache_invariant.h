@@ -9,6 +9,7 @@
 #ifndef TOOLS_PARSER_PROOF_CACHE_INVARIANT_H_
 #define TOOLS_PARSER_PROOF_CACHE_INVARIANT_H_
 
+#include <concepts>
 #include <cstdint>
 #include <string_view>
 
@@ -71,37 +72,59 @@ struct NameState {
   LookupResult::Kind says = LookupResult::Kind::kUnknown;
 };
 
+// As || and &&, but of all of them at once: of those clang makes branches, and
+// crux asks its solver about each branch, with all that it has checked so far.
+constexpr bool Any(std::same_as<bool> auto... facts) { return (facts | ...); }
+constexpr bool All(std::same_as<bool> auto... facts) { return (facts & ...); }
+
 // Each clause is told to one of these, with its name: Check to prove it, or
 // Assume. (None is told in a branch: clang would make one call of two, with a
 // name that crux does not know.)
 using ClauseSink = absl::FunctionRef<void(bool holds, std::string_view name)>;
+
+// A sink that keeps whether all of them hold, but for one that a canary may
+// leave out. (Crux stops at an assertion of its own with an assumption for
+// each, and can't call a member function by a pointer to it.)
+class AllClauses {
+ public:
+  explicit AllClauses(std::string_view without = "") : without_(without) {}
+  void operator()(bool holds, std::string_view name) {
+    hold_ = All(hold_, Any(holds, name == without_));
+  }
+  bool hold() const { return hold_; }
+
+ private:
+  std::string_view without_;
+  bool hold_ = true;
+};
 
 // Of the database as a power cut or a kill may leave it: what a start relies on
 // (CheckNothingOwedIsLost). An older state than the last commit is one too, as
 // long as no durable commit came after it.
 inline void EachClauseOnDisk(const ObjectState &object, ClauseSink says) {
   bool row = object.row;
-  bool written_hold = object.held && object.held_written;
-  bool recovered = object.dirty || object.store_row;
-  says(row || !object.known, "known-without-a-row");
-  says(row || !object.held, "held-without-a-row");
-  says(!object.held_written || object.held, "written-hold-without-a-hold");
-  says(!object.held || !object.known, "held-but-known");
-  says(!object.known || object.current || recovered, "old-attributes-not-owed");
-  says(
-      !row || object.is_dir || object.row_links >= object.links || object.dirty,
-      "links-too-few-not-owed");
-  says(!row || !object.change_unsynced || object.dirty, "change-not-owed");
-  says(!row || !object.store_unsynced || recovered || written_hold,
+  bool written_hold = All(object.held, object.held_written);
+  bool recovered = Any(object.dirty, object.store_row);
+  says(Any(row, !object.known), "known-without-a-row");
+  says(Any(row, !object.held), "held-without-a-row");
+  says(Any(!object.held_written, object.held), "written-hold-without-a-hold");
+  says(Any(!object.held, !object.known), "held-but-known");
+  says(Any(!object.known, object.current, recovered),
+       "old-attributes-not-owed");
+  says(Any(!row, object.is_dir, object.row_links >= object.links, object.dirty),
+       "links-too-few-not-owed");
+  says(Any(!row, !object.change_unsynced, object.dirty), "change-not-owed");
+  says(Any(!row, !object.store_unsynced, recovered, written_hold),
        "store-not-owed");
 }
 inline void EachClauseOnDisk(const NameState &name, ClauseSink says) {
   bool found = name.says == LookupResult::Kind::kFound;
   bool absent = name.says == LookupResult::Kind::kNegative;
-  says(!found || (name.there && name.same_object) || name.directory_dirty,
+  says(Any(!found, All(name.there, name.same_object), name.directory_dirty),
        "old-name-not-owed");
-  says(!absent || !name.there || name.directory_dirty, "old-absence-not-owed");
-  says(name.directory_row || (!found && !absent), "name-without-a-directory");
+  says(Any(!absent, !name.there, name.directory_dirty), "old-absence-not-owed");
+  says(Any(name.directory_row, All(!found, !absent)),
+       "name-without-a-directory");
 }
 
 // And of the database as the next request reads it.
@@ -109,30 +132,30 @@ inline void EachClause(const ObjectState &object, ClauseSink says) {
   EachClauseOnDisk(object, says);
   bool row = object.row;
   bool known = object.known;
-  says(!object.in_flight || object.dirty, "changes-and-not-dirty");
-  says(!object.about_to_change || !known, "known-while-it-changes");
-  says(!known || object.current, "attributes-old");
-  says(!known || object.links != 0, "known-though-removed");
-  says(!known || !object.unseen || object.unrecorded,
+  says(Any(!object.in_flight, object.dirty), "changes-and-not-dirty");
+  says(Any(!object.about_to_change, !known), "known-while-it-changes");
+  says(Any(!known, object.current), "attributes-old");
+  says(Any(!known, object.links != 0), "known-though-removed");
+  says(Any(!known, !object.unseen, object.unrecorded),
        "known-though-stored-to-unseen");
-  says(!row || object.is_dir || object.row_links >= object.links,
+  says(Any(!row, object.is_dir, object.row_links >= object.links),
        "links-too-few");
-  says(!row || !object.open || object.held || object.unrecorded || object.dirty,
+  says(Any(!row, !object.open, object.held, object.unrecorded, object.dirty),
        "open-without-a-hold");
   // (Not shown in one case: a written file that a last FORGET left with no row,
   // since the cache failed, and that is looked up again. It has no hold then,
   // but no mapping is left either that could store to it.)
-  says(!row || !object.written || object.held_written,
+  says(Any(!row, !object.written, object.held_written),
        "written-without-its-hold");
-  says(!object.held || object.unseen, "hold-of-nothing");
+  says(Any(!object.held, object.unseen), "hold-of-nothing");
 }
 inline void EachClause(const NameState &name, ClauseSink says) {
   EachClauseOnDisk(name, says);
   bool found = name.says == LookupResult::Kind::kFound;
   bool absent = name.says == LookupResult::Kind::kNegative;
-  says(!found || (name.there && name.same_object), "cached-name-is-gone");
-  says(!absent || !name.there, "cached-absent-exists");
-  says(!name.about_to_change || (!found && !absent),
+  says(Any(!found, All(name.there, name.same_object)), "cached-name-is-gone");
+  says(Any(!absent, !name.there), "cached-absent-exists");
+  says(Any(!name.about_to_change, All(!found, !absent)),
        "name-known-while-it-changes");
 }
 

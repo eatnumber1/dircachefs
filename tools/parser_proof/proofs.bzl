@@ -118,6 +118,7 @@ def call_proof(
         plants,
         src,
         defines = [],
+        plant_defines = [],
         stubs = [],
         replaced = [],
         last = [],
@@ -142,6 +143,9 @@ def call_proof(
     `NAME_replaced_names_test`: the stubs replace of dcfs's code what
     replaced_names.txt and the engine's stubs_replaced_names.txt say, and
     nothing else.
+
+    `plant_defines` are more of the canaries, for a `source` that can take less
+    of the states: a canary only has to find one.
 
     `stubs` are the libraries linked over dcfs's beside io_stubs, and `replaced`
     the symbols that those define. `last` are the ones that replace a stub of
@@ -284,7 +288,7 @@ def call_proof(
         call_run(
             run,
             source,
-            defines + (_proved_header(
+            defines + plant_defines + (_proved_header(
                 native.package_name() + "/" + run + "_plant.cc",
             ) if header else []),
             stubs,
