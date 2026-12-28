@@ -147,6 +147,14 @@ absl::Status NoRow() { return {absl::StatusCode::kNotFound, ""}; }
 bool Fails(const void *absl_nonnull name) {
   bool fails = Either(name);
   g_start.failed = g_start.failed || fails;
+  g_start.database_failed = g_start.database_failed || fails;
+  return fails;
+}
+
+// Of a read of one file, its row or its hold's copy, which any start may fail.
+bool ReadOfOneFails(const void *absl_nonnull name) {
+  bool fails = Either(name);
+  g_start.failed = g_start.failed || fails;
   return fails;
 }
 
@@ -328,7 +336,7 @@ RawAttr AnyAttr(Context &, InodeId id) {
   std::construct_at(&raw.value.times, StatxTimeSet{});
   raw.value.valid = RowOf(id).known;
   if (!RowOf(id).there) raw.status = Inlined(kNoRow);
-  if (Fails("getattr")) {
+  if (ReadOfOneFails("getattr")) {
     g_start.row_not_read = true;
     raw.status = Inlined(FailedStatement());
   }
@@ -386,7 +394,7 @@ RawStatx ReadByHandle(Context &, InodeId id) {
   raw.value.stx_nlink = g_start.objects[i].links;
   if (!row.there) {
     raw.status = Inlined(NoRow());
-  } else if (Fails("read")) {
+  } else if (ReadOfOneFails("read")) {
     raw.status = Inlined(AnyErrno());
     if (Either("without-its-row")) raw.status = Inlined(NoRow());
     for (StartRow &any : g_start.db.rows) MayForgetOrAdopt(any);
@@ -413,7 +421,7 @@ RawCopy AnyCopy(Context &, InodeId id) {
   raw.value->valid = row.copied;
   raw.value->backing_ino = static_cast<uint64_t>(id);
   if (!row.held) raw.value.reset();
-  if (Fails("held-copy")) raw.status = Inlined(FailedStatement());
+  if (ReadOfOneFails("held-copy")) raw.status = Inlined(FailedStatement());
   return raw;
 }
 

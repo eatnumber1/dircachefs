@@ -10,7 +10,9 @@
 //   was owed is lost: an access time that a power cut may undo has a dirty row,
 //   attributes that are not the backing filesystem's are not known without one,
 //   and a held file's are unknown;
-// - an error leaves the hold and the rows as they were, for the next start;
+// - an error leaves the hold and the rows as they were, for the next start, and
+//   comes only if a call of the database failed: a file, a row or a hold's copy
+//   that cannot be read does not stop the start;
 // - OK means that the hold has ended, and that the attributes, if known, are
 //   what the backing filesystem has now, of a file with a link left, whose
 //   times are times;
@@ -138,9 +140,12 @@ void Prove() {
   CheckTheDirtyRow(before.rows[0], row);
   if (answer.ok()) {
     CheckClosed(before, row, object);
-  } else if (row.there) {
-    Check(row.held && !row.known, "failed-but-hold-lost");
-    Check(g_start.db.clean == before.clean, "failed-but-clean-changed");
+  } else {
+    Check(g_start.database_failed, "stopped-by-one-file");
+    if (row.there) {
+      Check(row.held && !row.known, "failed-but-hold-lost");
+      Check(g_start.db.clean == before.clean, "failed-but-clean-changed");
+    }
   }
 #ifdef VACUITY_ACCEPT
   // Known again, and a dirty row made for it.
