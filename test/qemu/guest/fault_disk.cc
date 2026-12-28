@@ -34,7 +34,7 @@ constexpr uint64_t kSectorBytes = 512;
 std::string Table(std::string_view device, uint64_t sectors,
                   FaultDisk::Mode mode) {
   // fault_lib.sh fault_table: a flakey table with a zero up interval is always
-  // in its down interval, so its one feature applies to every I/O.
+  // in its down interval, so its features apply to every I/O.
   switch (mode) {
     case FaultDisk::Mode::kDropWrites:
       return absl::StrCat("0 ", sectors, " flakey ", device,
@@ -47,6 +47,9 @@ std::string Table(std::string_view device, uint64_t sectors,
     case FaultDisk::Mode::kErrorWrites:
       return absl::StrCat("0 ", sectors, " flakey ", device,
                           " 0 0 1 1 error_writes");
+    case FaultDisk::Mode::kErrorIo:
+      return absl::StrCat("0 ", sectors, " flakey ", device,
+                          " 0 0 1 2 error_reads error_writes");
     case FaultDisk::Mode::kDead:
       return absl::StrCat("0 ", sectors, " error");
     case FaultDisk::Mode::kHealthy:

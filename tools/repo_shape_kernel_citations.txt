@@ -69,7 +69,6 @@ dcfs/fuse_request_channel_test.cc 3
 test/qemu/flight_channel_pattern.h 1
 test/qemu/flight_decoder.cc 2
 test/qemu/guest/caller_capabilities_test.cc 3
-test/qemu/guest/fault_recover.sh 1
 test/qemu/guest/flight_pages_test.cc 2
 test/qemu/guest/flight_reader_test.cc 1
 test/qemu/guest/guest.cc 2

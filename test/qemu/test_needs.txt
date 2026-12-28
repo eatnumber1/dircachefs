@@ -482,19 +482,27 @@
 //test/qemu:fault_power_test_xfs | module_virtio_scsi | the modules bundle has virtio_scsi
 //test/qemu:fault_power_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:fault_power_test_xfs | scsi | the modules bundle has virtio_scsi
-//test/qemu:fault_recover_btrfs_unpinned_test | drop_caches_evicts_btrfs_metadata | guest/fault_recover.sh:120 drops the caches so that the failing reads are met; btrfs keeps its metadata before 3649833a58b6 (Linux 6.16), so no read reaches the device on 6.12
-//test/qemu:fault_recover_btrfs_unpinned_test | io_counters | guest/fault_recover.sh:238 compares the disk's sectors-read counter for a verdict
+//test/qemu:fault_recover_btrfs_unpinned_test | drop_caches_evicts_btrfs_metadata | guest/fault_recover_test.cc:ForgetAllBut drops the caches so that the failing reads are met; btrfs keeps its metadata before 3649833a58b6 (Linux 6.16), so no read reaches the device on 6.12
 //test/qemu:fault_recover_btrfs_unpinned_test | module_btrfs | the modules bundle has btrfs
 //test/qemu:fault_recover_btrfs_unpinned_test | module_dm_flakey | the modules bundle has dm_flakey
-//test/qemu:fault_recover_btrfs_unpinned_test | module_loop | the modules bundle has loop
-//test/qemu:fault_recover_test_btrfs_uml | io_counters | guest/fault_recover.sh:238 compares the disk's sectors-read counter for a verdict
-//test/qemu:fault_recover_test_btrfs_uml | module_btrfs | the modules bundle has btrfs
-//test/qemu:fault_recover_test_btrfs_uml | module_dm_flakey | the modules bundle has dm_flakey
-//test/qemu:fault_recover_test_ext4_uml | io_counters | guest/fault_recover.sh:238 compares the disk's sectors-read counter for a verdict
-//test/qemu:fault_recover_test_ext4_uml | module_dm_flakey | the modules bundle has dm_flakey
-//test/qemu:fault_recover_test_xfs_uml | io_counters | guest/fault_recover.sh:238 compares the disk's sectors-read counter for a verdict
-//test/qemu:fault_recover_test_xfs_uml | module_dm_flakey | the modules bundle has dm_flakey
-//test/qemu:fault_recover_test_xfs_uml | module_xfs | the modules bundle has xfs
+//test/qemu:fault_recover_btrfs_unpinned_test | module_sd_mod | the modules bundle has sd_mod
+//test/qemu:fault_recover_btrfs_unpinned_test | module_virtio_scsi | the modules bundle has virtio_scsi
+//test/qemu:fault_recover_btrfs_unpinned_test | scsi | the modules bundle has virtio_scsi
+//test/qemu:fault_recover_test_btrfs | drop_caches_evicts_btrfs_metadata | guest/fault_recover_test.cc:ForgetAllBut drops the caches so that the failing reads are met; btrfs keeps its metadata before 3649833a58b6 (Linux 6.16), so no read reaches the device on 6.12
+//test/qemu:fault_recover_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:fault_recover_test_btrfs | module_dm_flakey | the modules bundle has dm_flakey
+//test/qemu:fault_recover_test_btrfs | module_sd_mod | the modules bundle has sd_mod
+//test/qemu:fault_recover_test_btrfs | module_virtio_scsi | the modules bundle has virtio_scsi
+//test/qemu:fault_recover_test_btrfs | scsi | the modules bundle has virtio_scsi
+//test/qemu:fault_recover_test_ext4 | module_dm_flakey | the modules bundle has dm_flakey
+//test/qemu:fault_recover_test_ext4 | module_sd_mod | the modules bundle has sd_mod
+//test/qemu:fault_recover_test_ext4 | module_virtio_scsi | the modules bundle has virtio_scsi
+//test/qemu:fault_recover_test_ext4 | scsi | the modules bundle has virtio_scsi
+//test/qemu:fault_recover_test_xfs | module_dm_flakey | the modules bundle has dm_flakey
+//test/qemu:fault_recover_test_xfs | module_sd_mod | the modules bundle has sd_mod
+//test/qemu:fault_recover_test_xfs | module_virtio_scsi | the modules bundle has virtio_scsi
+//test/qemu:fault_recover_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:fault_recover_test_xfs | scsi | the modules bundle has virtio_scsi
 //test/qemu:fault_selftest_test_uml | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:fault_shutdown_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:fault_shutdown_test_btrfs | module_dm_flakey | the modules bundle has dm_flakey

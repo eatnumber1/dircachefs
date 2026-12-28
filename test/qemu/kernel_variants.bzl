@@ -232,6 +232,7 @@ NOT_ON = {
     "//test/qemu:fault_recover_btrfs_unpinned_test": {
         "6_12": _DROP_CACHES,
     },
+    "//test/qemu:fault_recover_test_btrfs": {"6_12": _DROP_CACHES},
     "//test/qemu:idle_short_test_btrfs": {"6_12": _DROP_CACHES},
     "//test/qemu:lifecycle_test": {
         "6_12": "the fuse enable_uring parameter does not exist before " +

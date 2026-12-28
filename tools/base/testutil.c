@@ -326,11 +326,6 @@
  *       sync point that <client>, testutil sync-point, saw to its end. One of
  *       the three comes, so it has no timeout. Used by
  *       guest/fault_dcfs_lib.sh, fd_blocked.
- *   testutil opath-hold-tree <dir>
- *       open(2)s every regular file below <dir> O_PATH (raising its own
- *       RLIMIT_NOFILE to fs.nr_open first), prints "READY <n>", and sleeps
- *       forever with them open, until killed: the kernel keeps every one of
- *       those dcfs inodes (no FORGET) across drop_caches (fault_recover.sh).
  *   testutil copyrange-into <src> <dst>
  *       copy_file_range(2) of all of <src> into an existing <dst> (opened
  *       O_WRONLY without truncating), looping until EOF; prints "copied=<n>".
@@ -388,7 +383,6 @@
 #include <err.h>
 #include <errno.h>
 #include <fcntl.h>
-#include <ftw.h>
 #include <grp.h>
 #include <libgen.h>
 #include <limits.h>
@@ -1575,45 +1569,6 @@ static int cmd_userns(char *argv[]) {
   execvp(argv[3], &argv[3]);
   print_err(errno);
   return 127;
-}
-
-static long opath_held;
-
-static int opath_hold_one(const char *path, const struct stat *st, int type,
-                          struct FTW *ftw) {
-  (void)st;
-  (void)ftw;
-  if (type != FTW_F) return 0;
-  if (open(path, O_PATH) == -1) {
-    fprintf(stderr, "%s: ", path);
-    print_err(errno);
-    return 1;
-  }
-  opath_held++;
-  return 0;
-}
-
-static int cmd_opath_hold_tree(const char *dir) {
-  struct rlimit limit;
-  FILE *f = fopen("/proc/sys/fs/nr_open", "re");
-  unsigned long long nr_open = 0;
-
-  if (f != NULL) {
-    if (fscanf(f, "%llu", &nr_open) != 1) nr_open = 0;
-    fclose(f);
-  }
-  if (nr_open > 0) {
-    limit.rlim_cur = limit.rlim_max = (rlim_t)nr_open;
-    if (setrlimit(RLIMIT_NOFILE, &limit) == -1) {
-      print_err(errno);
-      return 1;
-    }
-  }
-  /* FTW_PHYS: no symlinks followed; 64 directory descriptors at most. */
-  if (nftw(dir, opath_hold_one, 64, FTW_PHYS) != 0) return 1;
-  printf("READY %ld\n", opath_held);
-  fflush(stdout);
-  for (;;) pause();
 }
 
 static int cmd_copyrange_into(const char *src, const char *dst) {
@@ -3027,8 +2982,6 @@ int main(int argc, char *argv[]) {
     return cmd_sync_point(argv);
   if (argc == 2 && strcmp(argv[1], "quiet-writeback") == 0)
     return cmd_quiet_writeback();
-  if (argc == 3 && strcmp(argv[1], "opath-hold-tree") == 0)
-    return cmd_opath_hold_tree(argv[2]);
   if (argc == 4 && strcmp(argv[1], "copyrange-into") == 0)
     return cmd_copyrange_into(argv[2], argv[3]);
   if (argc == 4 && strcmp(argv[1], "clone") == 0)

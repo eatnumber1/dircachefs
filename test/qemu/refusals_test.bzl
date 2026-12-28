@@ -34,7 +34,6 @@ load(
     "host_sh_srcs_refusal",
     "initramfs_refusal",
     "kernel_skips_refusal",
-    "matrix_skips_refusal",
     "kernel_refusal",
     "mem_refusal",
     "needs_refusal",
@@ -502,29 +501,6 @@ def _expected_skips_impl(ctx):
         "\"may pass: \"; see test/qemu/qemu_test.bzl, " +
         "\"qemu_test: expected_skips\"",
         expected_skips_refusal("qemu_test", "t", {"?a": "why"}),
-    )
-    return unittest.end(env)
-
-def _matrix_skips_impl(ctx):
-    env = unittest.begin(ctx)
-    fstypes = ["ext4", "xfs"]
-    asserts.equals(env, None, matrix_skips_refusal("m", {"a": "r"}, {"xfs": {"b": "r"}}, fstypes))
-    asserts.equals(
-        env,
-        "qemu_test_matrix(m): expected_skips_by_fstype key btrfs is not in " +
-        "fstypes; fix: use a key that is in fstypes, or add btrfs to " +
-        "fstypes; see test/qemu/qemu_test.bzl, " +
-        "\"qemu_test_matrix: expected_skips_by_fstype\"",
-        matrix_skips_refusal("m", {}, {"btrfs": {}}, fstypes),
-    )
-    asserts.equals(
-        env,
-        "qemu_test_matrix(m): a is in expected_skips and in " +
-        "expected_skips_by_fstype[xfs]; fix: list a in expected_skips or " +
-        "in expected_skips_by_fstype[xfs], not both; see " +
-        "test/qemu/qemu_test.bzl, " +
-        "\"qemu_test_matrix: expected_skips_by_fstype\"",
-        matrix_skips_refusal("m", {"a": "r"}, {"xfs": {"a": "r"}}, fstypes),
     )
     return unittest.end(env)
 
@@ -1541,7 +1517,6 @@ _matrix_no_disks_test = unittest.make(_matrix_no_disks_impl)
 _matrix_tiers_test = unittest.make(_matrix_tiers_impl)
 _cc_test_tier_test = unittest.make(_cc_test_tier_impl)
 _expected_skips_test = unittest.make(_expected_skips_impl)
-_matrix_skips_test = unittest.make(_matrix_skips_impl)
 _cpus_test = unittest.make(_cpus_impl)
 _needs_test = unittest.make(_needs_impl)
 _uml_test = unittest.make(_uml_impl)
@@ -1607,7 +1582,6 @@ _TESTS = {
     "matrix_tiers": _matrix_tiers_test,
     "cc_test_tier": _cc_test_tier_test,
     "expected_skips": _expected_skips_test,
-    "matrix_skips": _matrix_skips_test,
     "kernel_skips": _kernel_skips_test,
     "cpus": _cpus_test,
     "needs": _needs_test,

@@ -11,9 +11,8 @@ tree_files()
 # back while other packages wait.
 package(features = ["layering_check"])
 
-# Phase 10: the benchmark suite. One statically linked binary, installed in
-# the QEMU guest initramfs as /bin/dcfs_bench (see //test/qemu:initramfs and
-# test/qemu/guest/bench_*.sh): google/benchmark cases for dcfs and the
+# Phase 10: the benchmark suite. One statically linked binary, which guest tests
+# run (test/qemu/guest/bench_test.cc): google/benchmark cases for dcfs and the
 # backing filesystem, plus the `mktree` and `dm-delay` helper subcommands.
 # Same --config=asan/--config=ubsan select() as //tools/base:testutil.
 cc_library(

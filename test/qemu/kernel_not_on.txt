@@ -9,6 +9,7 @@
 //test/qemu:casefold_tune_oops_test | 6_12
 //test/qemu:deployment_systemd_test | 6_12
 //test/qemu:fault_recover_btrfs_unpinned_test | 6_12
+//test/qemu:fault_recover_test_btrfs | 6_12
 //test/qemu:idle_short_test_btrfs | 6_12
 //test/qemu:lifecycle_test | 6_12
 //test/qemu:nfs_backing_test | 6_12

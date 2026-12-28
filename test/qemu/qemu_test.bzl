@@ -25,7 +25,7 @@ load("//test/qemu:host_sh.bzl", "host_sh_test")
 load("//test/qemu:guest_limits.bzl", "guest_timeout")
 load("//test/qemu:kernel_variants.bzl", plan_kernel_series = "kernel_series")
 load("//test/qemu:xfs_mkfs_options.bzl", "XFS_MKFS_OPTIONS", "XFS_MKFS_WORD")
-load("//test/qemu:coverage.bzl", "COVERAGE_BUILD", "coverage_args", "coverage_data", "e2e_coverage_objects")
+load("//test/qemu:coverage.bzl", "COVERAGE_BUILD", "E2E_COVERAGE_OBJECTS", "coverage_args", "coverage_data")
 load("//test/qemu:guest_filesystem.bzl", "DCFS", "fs_build", "fs_image")
 load("//test/qemu:guest_helpers.bzl", "RARE_GUEST_HELPERS", "guest_helpers")
 load("//test/qemu:modules.bzl", "modules_cpio", "test_modules")
@@ -45,7 +45,6 @@ load(
     "expected_skips_args",
     "expected_skips_refusal",
     "initramfs_refusal",
-    "matrix_skips_refusal",
     "mem_refusal",
     "needs_refusal",
     "qemu_test_matrix_refusal",
@@ -1092,7 +1091,7 @@ def qemu_test(
     # guest boots. A guest with none writes no profile of it, and must not
     # depend on it.
     cov_objects = [] if build == "none" else [fs.daemons[build]]
-    cov_objects += e2e_coverage_objects(guest_helpers(guest_script_basename))
+    cov_objects += E2E_COVERAGE_OBJECTS
     block_size_env = {"DCFS_BLOCK_SIZE": str(block_size)} if block_size else {}
     targets = qemu_test_targets(uml, time_travel)
     if targets["uml"]:
@@ -1217,7 +1216,6 @@ def qemu_test_matrix(
         needs = [],
         ram_disks = False,
         expected_skips = {},
-        expected_skips_by_fstype = {},
         expected_skips_asan = {},
         expected_skips_msan = {},
         time_travel = False,
@@ -1260,9 +1258,6 @@ def qemu_test_matrix(
         expected_skips: same as qemu_test, for every variant.
         expected_skips_asan: same as qemu_test, for every variant.
         expected_skips_msan: same as qemu_test, for every variant.
-        expected_skips_by_fstype: more expected skips for the variant of one
-            file system, keyed by its name, which is one of `fstypes`; a
-            check is in this or in expected_skips, not both.
         fstypes: filesystems to generate variants for, in order; the first
             is what plain "<name>" aliases to.
         time_travel: same as qemu_test. With "ext" the first disk of `disks`
@@ -1275,14 +1270,6 @@ def qemu_test_matrix(
         uml_sanitizers: same as qemu_test.
     """
     refusal = qemu_test_matrix_refusal(name, disks, size, other_size, timeout)
-    if refusal:
-        fail(refusal)
-    refusal = matrix_skips_refusal(
-        name,
-        expected_skips,
-        expected_skips_by_fstype,
-        fstypes,
-    )
     if refusal:
         fail(refusal)
     refusal = tags_by_fstype_refusal(name, tags_by_fstype, fstypes)
@@ -1323,10 +1310,7 @@ def qemu_test_matrix(
             uml_sanitizers = uml_sanitizers,
             expected_skips_asan = expected_skips_asan,
             expected_skips_msan = expected_skips_msan,
-            expected_skips = dict(
-                expected_skips,
-                **expected_skips_by_fstype.get(fstype, {})
-            ),
+            expected_skips = expected_skips,
         )
     first_target = ":" + name + "_" + fstypes[0]
     native.alias(
