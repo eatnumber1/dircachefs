@@ -21,6 +21,8 @@
 //   (EndWrites), after the file and its extended attributes were read, and a
 //   sync point is due then unless the file has the size and times that it had
 //   before the first of the writers;
+// - of a writer's release, the extended attributes are recorded only if they
+//   were read, by a snapshot that was taken before the read;
 // - dcfs has open what it needs and nothing else: none is lost, none is closed
 //   twice;
 // - the file's row is deleted only at the last release, only if that read that
