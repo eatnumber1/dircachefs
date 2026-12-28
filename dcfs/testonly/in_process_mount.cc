@@ -193,7 +193,7 @@ absl::Status Serve(SourceClones clones, FileDescriptor mount_stats,
   DeviceMessageSource messages(device);
   DeviceReplySink replies(device);
   FuseDispatch dispatch(fs);
-  SessionLoop loop(messages, ctx.request_unique, replies, dispatch, dies);
+  SessionLoop loop(messages, ctx.request_unique, replies, dispatch, dies, proc);
   loop.AddOnReadable(fs.DeadConnectionEvents(),
                      [&fs] { fs.OnDeadConnectionEvents(); });
   loop.SetEndCheck([&fs] {
