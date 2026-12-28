@@ -1376,6 +1376,25 @@ cc_library(
     ],
 )
 
+# An NFS client machine after a boot, as the server sees it
+# (guest/nfs_booted_client.h).
+cc_library(
+    name = "nfs_booted_client",
+    testonly = 1,
+    srcs = ["guest/nfs_booted_client.cc"],
+    hdrs = ["guest/nfs_booted_client.h"],
+    deps = [
+        "@bedrock//bedrock:ret_check",
+        "@bedrock//bedrock:syscalls",
+        "@bedrock//bedrock:syscalls_process",
+        "@bedrock//bedrock/testonly:files",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
 # What nfsd lists as delegated, and which files of an NFS mount a process
 # holds open (guest/nfsd_delegations.h): the server's side of a client's
 # delegations, for the tests that judge them.
@@ -7233,6 +7252,7 @@ cc_library(
         ":timestamps",
         ":tracefs",
         ":kernel_facts_nfs_stack",
+        ":nfs_booted_client",
         ":nfsd_delegations",
         "@bedrock//bedrock:dirents",
         "//dcfs:nfs4_acl",
