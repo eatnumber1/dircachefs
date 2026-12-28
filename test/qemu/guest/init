@@ -560,10 +560,12 @@ if [ -n "$SYSTEMD_ROOT" ]; then
   kill "$MEM_SAMPLER_PID" 2>/dev/null
   MEM_SAMPLER_PID=
   mkdir -p /newroot/proc /newroot/sys /newroot/dev
-  mount --move /proc /newroot/proc
-  mount --move /sys /newroot/sys
-  mount --move /dev /newroot/dev
+  for d in proc sys dev; do mount --move "/$d" "/newroot/$d"; done
   umount /tmp
+  # systemd 257 takes five mount events a second and then none until the second
+  # is over; as it takes them again it can lose a job that waits, and the guest
+  # stands until its time limit (README.md, "The systemd guest").
+  export SYSTEMD_DEFAULT_MOUNT_RATE_LIMIT_BURST=1000000
   exec switch_root /newroot /lib/systemd/systemd
   echo "init: switch_root into $SYSTEMD_ROOT failed"
   echo "TEST-FAILED"
