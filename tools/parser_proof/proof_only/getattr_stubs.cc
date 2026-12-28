@@ -280,8 +280,7 @@ void AnswerUnrecorded(Context &, InodeId id, std::string_view,
   g_getattr.noted = !recorded.ok();
 }
 
-// What is logged is no part of the proof.
-bool MayWarnUncached(Context &) { return Either("may-warn"); }
+bool MayWarnUncached(Context &) { return g_getattr.may_warn; }
 // NOLINTNEXTLINE(modernize-use-string-view): the type that its symbol returns
 std::string FormatRawTimes(const RawTimes &) { return {}; }
 

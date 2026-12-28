@@ -139,6 +139,12 @@ inline auto &LookupCounts(DirCacheFS &fs) {
   return (fs.*MemberOf(LifetimesTag())).*MemberOf(LookupCountsTag());
 }
 
+// The inodes of which a time that is no time was told.
+struct WarnedTag {};
+constexpr auto MemberOf(WarnedTag);
+template struct Expose<WarnedTag, &DirCacheFS::bad_time_warned_>;
+inline auto &BadTimeWarned(DirCacheFS &fs) { return fs.*MemberOf(WarnedTag()); }
+
 struct OptionsTag {};
 constexpr auto MemberOf(OptionsTag);
 template struct Expose<OptionsTag, &DirCacheFS::opts_>;

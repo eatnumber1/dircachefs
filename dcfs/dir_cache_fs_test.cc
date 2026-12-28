@@ -3216,24 +3216,6 @@ TEST_F(DirCacheFSTest, ANotATimeFillOverAValidRowTakesItToUnknownInTheTrace) {
   EXPECT_EQ(Getattr(f).first.error, 0);
 }
 
-// A warning for a time that is no time is logged once per lookup lifetime of
-// the inode, not on every stat of it.
-TEST_F(DirCacheFSTest, ANotATimeIsWarnedAboutOncePerLookupLifetime) {
-  WriteFile(Path("f"));
-  Start();
-  auto [lookup, entry] = Lookup(kRootInode, "f");
-  ASSERT_EQ(lookup.error, 0);
-  InodeId f = static_cast<InodeId>(entry.nodeid);
-  NotATime().mtime = true;
-  AllLogCapture log;
-  constexpr int kStats = 3;
-  for (int i = 0; i < kStats; ++i) {
-    ASSERT_THAT(MarkAttrsUnknown(ctx_, f), IsOk());
-    EXPECT_EQ(Getattr(f).first.error, 0);
-  }
-  EXPECT_EQ(log.Count(absl::LogSeverity::kWarning, "no time"), 1) << log.Dump();
-}
-
 // The retired file's link whose relink statx fails replies the row's last
 // attributes with no attribute timeout, as the kernel is to ask again.
 TEST_F(DirCacheFSTest, ALinkWhoseRelinkStatxFailsRepliesWithNoTimeout) {
@@ -3698,29 +3680,6 @@ TEST_F(RelinkHoldsNoDescriptorTest, WhenItsReopenFails) {
   ServesAndForgetsUnknown(/*no_room=*/false);
 }
 
-// The same FORGET when the record's statx fails: the row cannot come back,
-// which is logged at ERROR, and the record goes (the kernel holds the
-// nodeid no more); a LOOKUP of the name then makes the file a new row.
-TEST_F(DirCacheFSTest, AnUnrecordedRelinkWhoseForgetCannotRecordIsLogged) {
-  Start();
-  Created tmp = Tmpfile(kRootInode, O_RDWR);
-  ASSERT_EQ(tmp.reply.error, 0);
-  EXPECT_EQ(Release(tmp.id, tmp.fh).error, 0);
-  StatxFailure() = EIO;
-  ASSERT_EQ(LinkEntry(tmp.id, kRootInode, "t").first.error, 0);
-  uint64_t held = LookupsHeld(fs_->bookkeeping(), tmp.id);
-  ASSERT_GT(held, 0u);
-  AllLogCapture log;
-  StatxFailure() = EIO;
-  Forget(tmp.id, held);
-  EXPECT_EQ(log.Count(absl::LogSeverity::kError, "could not record"), 1)
-      << log.Dump();
-  EXPECT_FALSE(fs_->bookkeeping().IsRemoved(tmp.id));
-  EXPECT_THAT(GetAttr(ctx_, tmp.id).status(),
-              ::absl_testing::StatusIs(absl::StatusCode::kNotFound));
-  EXPECT_NE(Lookup(kRootInode, "t").second.nodeid, 0u);
-}
-
 // The same link when the retired file's row holds no times (inserted from a
 // statx whose time was no time, not filled since): there are no times to
 // reply, so the link is replied as not completed (EEXIST, which drops the
@@ -4006,32 +3965,6 @@ TEST_F(DirCacheFSTest, ANotATimeMakesTheDaemonComparesRecordNothing) {
             1)
       << log.Dump();
   EXPECT_EQ(log.Count(absl::LogSeverity::kWarning, "replying"), 0)
-      << log.Dump();
-}
-
-// The FORGET reconciliation's warning names the inode, the field and the raw
-// values, as every reply path's does.
-TEST_F(DirCacheFSTest, AForgetReconciliationWarnsOfANotATime) {
-  WriteFile(Path("g"));
-  Start();
-  auto [lookup, entry] = Lookup(kRootInode, "g");
-  ASSERT_EQ(lookup.error, 0);
-  InodeId g = static_cast<InodeId>(entry.nodeid);
-  auto [rewrite, wfh] = Open(g, O_RDWR);
-  ASSERT_EQ(rewrite.error, 0);
-  ASSERT_EQ(Release(g, wfh).error, 0);
-  ASSERT_THAT(SyncWhole(ctx_), IsOk());
-  NotATime().mtime = true;
-  AllLogCapture log;
-  Forget(g, 1);
-  EXPECT_GT(log.Count(absl::LogSeverity::kWarning,
-                      absl::StrCat("inode ", g, ": the backing reports")),
-            0)
-      << log.Dump();
-  EXPECT_GT(log.Count(absl::LogSeverity::kWarning, "mtime "), 0) << log.Dump();
-  EXPECT_GT(log.Count(absl::LogSeverity::kWarning,
-                      absl::StrCat(".", kNanosPerSecond)),
-            0)
       << log.Dump();
 }
 
@@ -6529,31 +6462,6 @@ TEST_F(DirCacheFSTest, TmpfileUndoToleratesARowThatIsAlreadyGone) {
   // (The create's own error is logged too, at ERROR, when replied.)
   EXPECT_THAT(capture.lines, Not(Contains(HasSubstr("Tmpfile undo"))))
       << absl::StrJoin(capture.lines, "\n");
-}
-
-// The other side: a row that cannot be deleted (here by a trigger) is
-// reported at WARNING, once, and the RELEASE still replies 0 (the kernel
-// ignores its errors); the row stays for the next start's sweep.
-TEST_F(DirCacheFSTest, ReleaseOfAnUnlinkedFileWhoseRowCannotBeDeletedWarns) {
-  WriteFile(Path("f"));
-  Start();
-  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
-  auto [open, fh] = Open(f, O_RDWR);
-  ASSERT_EQ(open.error, 0);
-  ASSERT_EQ(Unlink(kRootInode, "f").error, 0);
-  ASSERT_THAT(db_.Exec("CREATE TEMP TRIGGER no_delete BEFORE DELETE ON inodes "
-                       "BEGIN SELECT RAISE(ABORT, 'no deletes'); END"),
-              IsOk());
-
-  WarningCapture capture;
-  EXPECT_EQ(Release(f, fh).error, 0);
-  ASSERT_THAT(db_.Exec("DROP TRIGGER no_delete"), IsOk());
-  EXPECT_THAT(capture.lines,
-              ElementsAre(HasSubstr("Release: could not delete the row of "
-                                    "unlinked inode")));
-  EXPECT_THAT(GetAttr(ctx_, f), IsOk());  // Left for next time.
-  // Leave the cache as the checker expects it.
-  ASSERT_THAT(DeleteInode(ctx_, f), IsOk());
 }
 
 // Trace validation of a copy_file_range: the files' trace (formal/reval.tla)

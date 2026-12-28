@@ -153,6 +153,8 @@ void DirCacheFS::RetryRefusedDeletes() { Check(g_stop.steps++ == 1, "order"); }
 // cannot be read, is a written file (RecordNamedRow).
 void DirCacheFS::ForgetEveryRecord() {
   Check(g_stop.steps++ == 2, "order");
+  // From here on they are KeepHolds's.
+  g_open.hold_failed = g_open.reconcile_failed = false;
   auto record = RemovedObjects(*this).Find(kId);
   if (record == RemovedObjects(*this).end()) return;
   bool named = record->second.named ||

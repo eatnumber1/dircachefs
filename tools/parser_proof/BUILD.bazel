@@ -3231,7 +3231,59 @@ RELEASE_STUBS = [
 call_proof(
     name = "release_record",
     src = "backing.cc",
+    last = [":log_ghost_stubs"],
     plants = [
+        (
+            "another_inode_told",
+            "line-of-another-inode",
+            "could not read the copy of inode \" << id\n",
+            "could not read the copy of inode \" << (id ^ 1)\n",
+            "backing.cc",
+        ),
+        (
+            "another_failure_told",
+            "line-of-another-failure",
+            "\", leaving them as they are: \" << read.status();\n",
+            "\", leaving them as they are: \" << absl::OkStatus();\n",
+            "backing.cc",
+        ),
+        (
+            "another_line_told",
+            "another-line",
+            "  record.clean = FindsTheCopy(*held, *stx);\n",
+            "  LOG(WARNING) << \"read\";\n" +
+            "  record.clean = FindsTheCopy(*held, *stx);\n",
+            "backing.cc",
+        ),
+        (
+            "unread_not_told",
+            "unread-not-said",
+            "    WarnUncached(ctx, id, stx.status(),\n" +
+            "                 \"could not read the attributes of a " +
+            "released file through its \"\n" +
+            "                 \"held descriptor, leaving them " +
+            "unknown\");\n",
+            "\n",
+            "backing.cc",
+        ),
+        (
+            "unread_xattrs_not_told",
+            "xattrs-unread-not-said",
+            "    LOG(WARNING) << \"Release: could not read the xattrs of " +
+            "written inode \"",
+            "    LOG(INFO) << \"Release: could not read the xattrs of " +
+            "written inode \"",
+            "backing.cc",
+        ),
+        (
+            "unread_copy_not_told",
+            "copy-unread-not-said",
+            "    LOG(WARNING) << \"Release: could not read the copy of " +
+            "inode \"",
+            "    LOG(INFO) << \"Release: could not read the copy of " +
+            "inode \"",
+            "backing.cc",
+        ),
         (
             "stored_to_unseen",
             "known-though-stored-to-unseen",
@@ -3260,6 +3312,12 @@ call_proof(
             "absl::AbortedError(\"\");\n" +
             "    // Model: HeldFill, the hold's end and its record in one " +
             "step; not\n",
+        ),
+        (
+            "unasked_not_told",
+            "xattrs-unknown-not-said",
+            "    WarnUncached(ctx, id, whole.status(),",
+            "    if (whole.ok()) WarnUncached(ctx, id, whole.status(),",
         ),
         (
             "xattrs_without_a_statx",
@@ -3463,8 +3521,10 @@ call_proof(
         ":release_stubs",
     ],
     deps = RELEASE_DEPS + [
+        ":log_ghost",
         "//dcfs:lifetime",
         "//dcfs:metadata_cache",
+        "@absl//absl/base:nullability",
     ],
 )
 
@@ -5503,6 +5563,21 @@ text_proof(
     deps = [
         "@absl//absl/status:statusor",
         "@bedrock//bedrock/proof:crucible",
+    ],
+)
+
+cc_library(
+    name = "log_ghost",
+    hdrs = ["log_ghost.h"],
+)
+
+# What is logged, for a proof that looks at it: `last` (log_ghost_stubs.cc).
+cc_library(
+    name = "log_ghost_stubs",
+    srcs = ["proof_only/log_ghost_stubs.cc"],
+    deps = [
+        ":log_ghost",
+        "@absl//absl/base:nullability",
     ],
 )
 
@@ -10439,9 +10514,31 @@ call_proof(
     src = "dir_cache_fs.cc",
     # (The names of the mountpoints are a B-tree.)
     asserts = False,
-    last = [":exact_memory_stubs"],
+    last = [
+        ":exact_memory_stubs",
+        ":log_ghost_stubs",
+    ],
     not_inlined = GETATTR_NOT_INLINED,
     plants = [
+        (
+            "another_inode_told",
+            "line-of-another-inode",
+            "  LogBadTimes(id, out);\n",
+            "  LogBadTimes(id + 1, out);\n",
+        ),
+        (
+            "another_line_told",
+            "another-line",
+            "  LogBadTimes(id, out);\n",
+            "  LogBadTimes(id, out);\n" +
+            "  LOG(WARNING) << \"read\";\n",
+        ),
+        (
+            "bad_times_not_told",
+            "bad-times-not-said",
+            "  LogBadTimes(id, out);\n",
+            "  if (IsStub(id)) LogBadTimes(id, out);\n",
+        ),
         (
             "another_access_time",
             "another-atime",
@@ -10748,6 +10845,7 @@ call_proof(
     ],
     deps = [
         ":getattr_ghost",
+        ":log_ghost",
         ":xattr_read_request",
         ":xattr_request_ghost",
         "//dcfs:context",
@@ -13234,6 +13332,7 @@ cc_library(
     deps = [
         ":io_ghost",
         ":open_ghost",
+        ":raw_answer",
         "//dcfs:backing",
         "//dcfs:cache_mark",
         "//dcfs:context",
@@ -13337,7 +13436,80 @@ call_proof(
     name = "open_first",
     src = "dir_cache_fs.cc",
     defines = ["OTHERS=false"],
+    last = [":log_ghost_stubs"],
     plants = [
+        (
+            "another_inode_told",
+            "line-of-another-inode",
+            "      LOG(ERROR) << op << \": the drop of inode \" << id\n",
+            "      LOG(ERROR) << op << \": the drop of inode \" << id " +
+            "+ 1\n",
+        ),
+        (
+            "another_failure_told",
+            "line-of-another-failure",
+            "                 << \"'s cached attributes failed with \" " +
+            "<< dropped\n",
+            "                 << \"'s cached attributes failed with \" " +
+            "<< absl::OkStatus()\n",
+        ),
+        (
+            "another_line_told",
+            "another-line",
+            "  if (!KeepsWriteFd(shared)) return absl::OkStatus();\n",
+            "  LOG(WARNING) << \"opened\";\n" +
+            "  if (!KeepsWriteFd(shared)) return absl::OkStatus();\n",
+        ),
+        (
+            "uncompared_open_not_told",
+            "uncompared-not-said",
+            "  WarnUncached(ctx_, id, now.status(),\n" +
+            "               \"could not read the attributes before the " +
+            "first open for \"\n" +
+            "               \"writing, which counts as one that " +
+            "stored\");\n",
+            "  LOG_IF(INFO, !now.ok()) << id;\n",
+        ),
+        (
+            "refused_root_not_told",
+            "refused-root-not-said",
+            "  NoteIfRootIsRefused(ctx_, opened.status());\n" +
+            "  return opened;\n" +
+            "}\n" +
+            "\n" +
+            "absl::Status DirCacheFS::NameRefusingFlag",
+            "  return opened;\n" +
+            "}\n" +
+            "\n" +
+            "absl::Status DirCacheFS::NameRefusingFlag",
+        ),
+        (
+            "unopened_file_not_told",
+            "not-opened-not-said",
+            "    LOG_EVERY_N_SEC(WARNING, 60)",
+            "    LOG_EVERY_N_SEC(INFO, 60)",
+            "file_holds.cc",
+        ),
+        (
+            "unopened_file_told_each_second",
+            "not-opened-not-once-a-minute",
+            "    LOG_EVERY_N_SEC(WARNING, 60)",
+            "    LOG_EVERY_N_SEC(WARNING, 1)",
+            "file_holds.cc",
+        ),
+        (
+            "unrecorded_open_not_told",
+            "unrecorded-open-not-said",
+            "  LOG_IF(WARNING, first)\n",
+            "  LOG_IF(INFO, first)\n",
+            "file_holds.cc",
+        ),
+        (
+            "attributes_kept_untold",
+            "undropped-not-said",
+            "      LOG(ERROR) << op << \": the drop of inode \"",
+            "      LOG(INFO) << op << \": the drop of inode \"",
+        ),
         (
             "none_kept_though_a_close_tells",
             "no-write-descriptor",
@@ -13494,14 +13666,48 @@ call_proof(
         ":open_stubs",
         ":small_table_stub",
     ],
-    deps = OPEN_DEPS,
+    deps = OPEN_DEPS + [
+        ":log_ghost",
+        "//dcfs:context",
+        "@absl//absl/base:nullability",
+        "@absl//absl/time",
+        "@bedrock//bedrock:status",
+    ],
 )
 
 call_proof(
     name = "open_beside_others",
     src = "dir_cache_fs.cc",
     defines = ["OTHERS=true"],
+    last = [":log_ghost_stubs"],
     plants = [
+        (
+            "a_removed_objects_error_not_noted",
+            "another-line",
+            "    if (!last) NoteWriteError(ctx_, id, error);\n",
+            "    if (last) NoteWriteError(ctx_, id, error);\n",
+        ),
+        (
+            "unwritten_hold_not_told",
+            "unwritten-hold-not-said",
+            "      LOG(WARNING) << \"the held_inodes row of inode \"",
+            "      LOG(INFO) << \"the held_inodes row of inode \"",
+            "file_holds.cc",
+        ),
+        (
+            "unwritten_hold_told_each_time",
+            "unwritten-hold-not-said",
+            "    if (unmarked_.insert(id).second) {\n",
+            "    unmarked_.insert(id);\n" +
+            "    {\n",
+            "file_holds.cc",
+        ),
+        (
+            "unheard_error_not_told",
+            "unheard-not-said",
+            "  LOG(WARNING) << \"data of inode \"",
+            "  LOG(INFO) << \"data of inode \"",
+        ),
         (
             "none_kept_though_a_close_tells",
             "no-write-descriptor",
@@ -13608,7 +13814,228 @@ call_proof(
         ":open_stubs",
         ":small_table_stub",
     ],
-    deps = OPEN_DEPS,
+    deps = OPEN_DEPS + [
+        ":log_ghost",
+        "//dcfs:context",
+        "@absl//absl/base:nullability",
+        "@absl//absl/time",
+        "@bedrock//bedrock:status",
+    ],
+)
+
+cc_library(
+    name = "log_limits_stubs",
+    srcs = ["proof_only/log_limits_stubs.cc"],
+    deps = ["//dcfs:metadata_cache"],
+)
+
+# The lines that come at most once a minute, or once.
+call_proof(
+    name = "log_limits",
+    src = "dir_cache_fs.cc",
+    last = [":log_ghost_stubs"],
+    plants = [
+        (
+            "remedy_not_told",
+            "lines",
+            "\"export SOURCE with no_root_squash (exports(5): " +
+            "root_squash is \"",
+            "\"export SOURCE for root (exports(5): root_squash is \"",
+            "backing.cc",
+        ),
+        (
+            "another_inode_told",
+            "inode",
+            "  LOG(WARNING) << \"inode \" << id\n" +
+            "               << \": its attributes could not be read " +
+            "again; answered with \"\n" +
+            "                  \"what dcfs had: \"\n" +
+            "               << unread;\n",
+            "  LOG(WARNING) << \"inode \" << id + 1\n" +
+            "               << \": its attributes could not be read " +
+            "again; answered with \"\n" +
+            "                  \"what dcfs had: \"\n" +
+            "               << unread;\n",
+        ),
+        (
+            "another_failure_told",
+            "failure",
+            "  LOG(WARNING) << \"inode \" << id\n" +
+            "               << \": its attributes could not be read " +
+            "again; answered with \"\n" +
+            "                  \"what dcfs had: \"\n" +
+            "               << unread;\n",
+            "  LOG(WARNING) << \"inode \" << id\n" +
+            "               << \": its attributes could not be read " +
+            "again; answered with \"\n" +
+            "                  \"what dcfs had: \"\n" +
+            "               << absl::OkStatus();\n",
+        ),
+        (
+            "another_line_told",
+            "another-line",
+            "  LOG(WARNING) << \"inode \" << id\n" +
+            "               << \": its attributes could not be read " +
+            "again; answered with \"\n" +
+            "                  \"what dcfs had: \"\n" +
+            "               << unread;\n",
+            "  LOG(WARNING) << \"inode \" << id\n" +
+            "               << \": its attributes could not be read " +
+            "again; answered with \"\n" +
+            "                  \"what dcfs had: \"\n" +
+            "               << unread;\n" +
+            "  LOG(WARNING) << \"again\";\n",
+        ),
+        (
+            "a_lost_reply_holds_the_unread_back",
+            "last-unread",
+            "  if (!IsPhase3Failure(status) || !MayWarnUncached(ctx_)) " +
+            "return;\n",
+            "  if (!IsPhase3Failure(status) || !MayWarnUnread(ctx_)) " +
+            "return;\n",
+        ),
+        (
+            "none_held_not_told",
+            "none-held-not-said",
+            "    LOG(WARNING) << \"holding no descriptors on written " +
+            "files (from \"",
+            "    LOG(INFO) << \"holding no descriptors on written files " +
+            "(from \"",
+        ),
+        (
+            "every_bad_time_told",
+            "lines",
+            "  if (!MayWarnUncached(ctx_)) return;\n",
+            "",
+        ),
+        (
+            "held_back_taken_for_told",
+            "told-of",
+            "  if (!MayWarnUncached(ctx_)) return;\n" +
+            "  if (lookups_.Counted(id).has_value()) " +
+            "bad_time_warned_.insert(id);\n",
+            "  if (lookups_.Counted(id).has_value()) " +
+            "bad_time_warned_.insert(id);\n" +
+            "  if (!MayWarnUncached(ctx_)) return;\n",
+        ),
+        (
+            "told_for_good_without_a_lookup",
+            "told-of",
+            "  if (lookups_.Counted(id).has_value()) " +
+            "bad_time_warned_.insert(id);\n",
+            "  bad_time_warned_.insert(id);\n",
+        ),
+        (
+            "told_at_each_stat",
+            "lines",
+            "  if (bad_time_warned_.contains(id)) return;\n",
+            "",
+        ),
+        (
+            "a_failed_read_holds_others_back",
+            "last-line",
+            "!MayWarnUnread(ctx_)",
+            "!MayWarnUncached(ctx_)",
+        ),
+        (
+            "a_stale_inode_told",
+            "lines",
+            "  if (CarriedErrno(unread) == ESTALE || !MayWarnUnread",
+            "  if (unread.ok() || !MayWarnUnread",
+        ),
+        (
+            "each_unrecorded_reply_told",
+            "lines",
+            "  if (!IsPhase3Failure(status) || " +
+            "!MayWarnUncached(ctx_)) return;\n",
+            "  if (!IsPhase3Failure(status)) return;\n",
+        ),
+        (
+            "silent_once_the_clock_is_set_back",
+            "lines",
+            "  if (now >= last && now - last < interval) return false;\n",
+            "  if (now - last < interval) return false;\n",
+            "backing.cc",
+        ),
+        (
+            "silent_without_a_clock",
+            "lines",
+            "  return !now.ok() || MayLogAgain(",
+            "  return now.ok() && MayLogAgain(",
+            "backing.cc",
+        ),
+        (
+            "each_unrecorded_read_told",
+            "lines",
+            "  if (!MayWarnUncached(ctx)) return;\n" +
+            "  LOG(ERROR) << \"inode \"",
+            "  LOG(ERROR) << \"inode \"",
+            "backing.cc",
+        ),
+        (
+            "a_gone_row_told",
+            "lines",
+            "  return !status.ok() && !absl::IsNotFound(status);\n",
+            "  return !status.ok();\n",
+            "backing.cc",
+        ),
+        (
+            "refused_root_told_each_time",
+            "lines",
+            "|| ctx.said_root_is_refused) return;\n",
+            ") return;\n",
+            "backing.cc",
+        ),
+        (
+            "a_disks_refusal_told",
+            "lines",
+            "  return ctx.filesystem.checks_the_requester && " +
+            "ErrnoOf(status) == EACCES;\n",
+            "  return ctx.filesystem.checks_the_requester ||\n" +
+            "         ErrnoOf(status) == EACCES;\n",
+            "backing.cc",
+        ),
+        (
+            "passthrough_asked_for_again",
+            "asked-for-again",
+            "  if (off_) return std::nullopt;\n",
+            "",
+            "passthrough_registrar.cc",
+        ),
+        (
+            "off_for_one_file",
+            "lines",
+            "  if (err == EPERM) {",
+            "  if (err != 0) {",
+            "passthrough_registrar.cc",
+        ),
+        (
+            "each_refused_file_told",
+            "lines",
+            "  } else if (!told_file_refused_) {",
+            "  } else {",
+            "passthrough_registrar.cc",
+        ),
+    ],
+    replaced = OPEN_STUBS + ["_ZN4dcfs14FormatRawTimesERKNS_8RawTimesE"],
+    source = "proof_only/harness_log_limits.cc",
+    stubs = [
+        "@bedrock//bedrock/proof:log_stubs",
+        ":log_limits_stubs",
+        ":open_stubs",
+        ":small_table_stub",
+    ],
+    deps = OPEN_DEPS + [
+        ":log_ghost",
+        ":raw_answer",
+        "//dcfs:context",
+        "//dcfs:metadata_cache",
+        "//dcfs:passthrough_registrar",
+        "@absl//absl/base:nullability",
+        "@absl//absl/time",
+        "@bedrock//bedrock:clock_reading",
+        "@bedrock//bedrock:status",
+    ],
 )
 
 # The symbols that release_file_stubs.cc defines.
@@ -13632,7 +14059,135 @@ RELEASE_FILE_STUBS = [
 call_proof(
     name = "release_file",
     src = "dir_cache_fs.cc",
+    last = [":log_ghost_stubs"],
     plants = [
+        (
+            "a_failed_ends_hold_let_go",
+            "hold-of-a-failure-ended",
+            "      holds_.Hold(id);\n" +
+            "      LOG(WARNING) << \"Release: could not end",
+            "      LOG(WARNING) << \"Release: could not end",
+        ),
+        (
+            "a_failed_records_hold_let_go",
+            "hold-of-a-failure-ended",
+            "      holds_.Hold(id);\n" +
+            "      LOG(WARNING) << \"Release: could not record",
+            "      LOG(WARNING) << \"Release: could not record",
+        ),
+        (
+            "unwritten_hold_told_each_time",
+            "unwritten-hold-not-said",
+            "    if (unmarked_.insert(id).second) {\n",
+            "    unmarked_.insert(id);\n" +
+            "    {\n",
+            "file_holds.cc",
+        ),
+        (
+            "another_line_told",
+            "another-line",
+            "  if (last) EndWriteErrors(ctx_, id);\n",
+            "  if (last) EndWriteErrors(ctx_, id);\n" +
+            "  LOG(WARNING) << \"released\";\n",
+        ),
+        (
+            "unread_not_told",
+            "unread-not-said",
+            "  LOG(WARNING) << \"Release: could not read the attributes " +
+            "of inode \"",
+            "  LOG(INFO) << \"Release: could not read the attributes of " +
+            "inode \"",
+        ),
+        (
+            "another_failure_told",
+            "line-of-another-failure",
+            "               << \" from its open fd: \" << read.status();",
+            "               << \" from its open fd: \" << " +
+            "absl::OkStatus();",
+        ),
+        (
+            "another_inode_told",
+            "line-of-another-inode",
+            "  LOG(WARNING) << \"Release: could not read the attributes " +
+            "of inode \" << id\n",
+            "  LOG(WARNING) << \"Release: could not read the attributes " +
+            "of inode \" << id + 1\n",
+        ),
+        (
+            "unrecorded_not_told",
+            "unrecorded-not-said",
+            "      LOG(WARNING) << \"Release: could not record the " +
+            "attributes of inode \"",
+            "      LOG(INFO) << \"Release: could not record the " +
+            "attributes of inode \"",
+        ),
+        (
+            "unrecorded_xattrs_not_told",
+            "xattrs-unrecorded-not-said",
+            "    LOG(WARNING) << \"Release: could not record the xattrs " +
+            "of written inode \"",
+            "    LOG(INFO) << \"Release: could not record the xattrs of " +
+            "written inode \"",
+        ),
+        (
+            "unread_row_not_told",
+            "row-unread-not-said",
+            "    LOG(WARNING) << \"Release: could not read the cached " +
+            "attributes of inode \"",
+            "    LOG(INFO) << \"Release: could not read the cached " +
+            "attributes of inode \"",
+        ),
+        (
+            "a_gone_row_told",
+            "row-unread-not-said",
+            "  if (!attr->ok() && !absl::IsNotFound(attr->status())) {\n" +
+            "    LOG",
+            "  if (!attr->ok()) {\n" +
+            "    LOG",
+        ),
+        (
+            "undeleted_row_not_told",
+            "undeleted-not-said",
+            "      LOG(WARNING) << \"Release: could not delete the row " +
+            "of unlinked inode \"",
+            "      LOG(INFO) << \"Release: could not delete the row of " +
+            "unlinked inode \"",
+        ),
+        (
+            "unwritten_data_not_told",
+            "data-unwritten-not-said",
+            "  LOG(WARNING) << \"data of inode \"",
+            "  LOG(INFO) << \"data of inode \"",
+        ),
+        (
+            "a_readers_hold_not_told",
+            "readers-hold-not-said",
+            "        LOG(ERROR) << \"Release: could not record that " +
+            "inode \"",
+            "        LOG(INFO) << \"Release: could not record that inode " +
+            "\"",
+        ),
+        (
+            "unended_hold_not_told",
+            "hold-not-said",
+            "      LOG(WARNING) << \"Release: could not end the hold of " +
+            "inode \"",
+            "      LOG(INFO) << \"Release: could not end the hold of " +
+            "inode \"",
+        ),
+        (
+            "unheld_file_not_told",
+            "not-held-not-said",
+            "    LOG(WARNING) << \"Release: could not hold written inode " +
+            "\"",
+            "    LOG(INFO) << \"Release: could not hold written inode \"",
+        ),
+        (
+            "no_room_not_told",
+            "no-room-not-said",
+            "      LOG(WARNING) << \"Release: \" << written_.held()",
+            "      LOG(INFO) << \"Release: \" << written_.held()",
+        ),
         (
             "a_written_files_row_written_again",
             "written-for-nothing",
@@ -13972,7 +14527,11 @@ call_proof(
         ":small_table_stub",
         ":release_file_stubs",
     ],
-    deps = OPEN_DEPS + [":release_counts_ghost"],
+    deps = OPEN_DEPS + [
+        ":log_ghost",
+        ":release_counts_ghost",
+        "@absl//absl/base:nullability",
+    ],
 )
 
 # A close (flush_stubs.cc).
@@ -14429,12 +14988,34 @@ call_proof(
     src = "dir_cache_fs.cc",
     # (WrittenFiles has a B-tree.)
     asserts = False,
+    last = [":log_ghost_stubs"],
     not_inlined = [
         "_ZN4dcfs10DirCacheFS17ForgetEveryRecordEv",
         "_ZN4dcfs10DirCacheFS19RetryRefusedDeletesEv",
         "_ZN4dcfs10DirCacheFS25EndHoldsNothingCanStoreToEv",
     ],
     plants = [
+        (
+            "another_inode_told",
+            "line-of-another-inode",
+            "    LOG(WARNING) << \"Destroy: could not reopen inode \" " +
+            "<< id\n",
+            "    LOG(WARNING) << \"Destroy: could not reopen inode \" " +
+            "<< id + 1\n",
+        ),
+        (
+            "unrecorded_hold_not_told",
+            "unrecorded-hold-not-said",
+            "      LOG(ERROR) << \"Destroy: could not record that inode " +
+            "\"",
+            "      LOG(INFO) << \"Destroy: could not record that inode \"",
+        ),
+        (
+            "failed_reopen_not_told",
+            "failed-reopen-not-said",
+            "    LOG(WARNING) << \"Destroy: could not reopen inode \"",
+            "    LOG(INFO) << \"Destroy: could not reopen inode \"",
+        ),
         (
             "asks_without_passthrough",
             "asked-though-no-answer-counts",
@@ -14771,6 +15352,7 @@ call_proof(
         ":stop_stubs",
     ],
     deps = OPEN_DEPS + [
+        ":log_ghost",
         ":stop_ghost",
         "//dcfs:mounts_below",
     ],
@@ -15318,7 +15900,15 @@ call_proof(
     name = "forget_less",
     src = "dir_cache_fs.cc",
     defines = ["GIVES=kLess"],
+    last = [":log_ghost_stubs"],
     plants = [
+        (
+            "warned_again_too_early",
+            "warning-gone",
+            "  NoteLifetime(id, LifetimeStep::kForgot, nlookup);\n",
+            "  bad_time_warned_.erase(id);\n" +
+            "  NoteLifetime(id, LifetimeStep::kForgot, nlookup);\n",
+        ),
         (
             "written_file_let_go",
             "written-gone",
@@ -15366,8 +15956,10 @@ call_proof(
     ],
     deps = OPEN_DEPS + [
         ":forget_ghost",
+        ":log_ghost",
         ":written_forgotten",
         "//dcfs:written_files",
+        "@absl//absl/base:nullability",
         "@fusewire//fusewire:fuse_wire",
     ],
 )
@@ -15376,7 +15968,102 @@ call_proof(
     name = "forget_all",
     src = "dir_cache_fs.cc",
     defines = ["GIVES=kAll"],
+    last = [":log_ghost_stubs"],
     plants = [
+        (
+            "another_inode_told",
+            "line-of-another-inode",
+            "                     << id << \" through its held " +
+            "descriptor: \"",
+            "                     << id + 1 << \" through its held " +
+            "descriptor: \"",
+        ),
+        (
+            "another_failure_told",
+            "line-of-another-failure",
+            "\" through its held descriptor: \" << stx.status();\n",
+            "\" through its held descriptor: \"\n" +
+            "                     << absl::OkStatus();\n",
+        ),
+        (
+            "another_line_told",
+            "another-line",
+            "    AdvanceGuard(ctx_, id);\n",
+            "    AdvanceGuard(ctx_, id);\n" +
+            "    LOG(WARNING) << \"forgotten\";\n",
+        ),
+        (
+            "named_objects_unread_row_not_told",
+            "named-unread-not-said",
+            "    LOG_IF(ERROR, !row.ok())\n" +
+            "        << \"could not read whether inode \"",
+            "    LOG_IF(INFO, !row.ok())\n" +
+            "        << \"could not read whether inode \"",
+        ),
+        (
+            "named_object_with_no_row_not_told",
+            "unnamed-not-said",
+            "  LOG_IF(ERROR, !recorded.ok())\n" +
+            "      << \"inode \"",
+            "  LOG_IF(INFO, !recorded.ok())\n" +
+            "      << \"inode \"",
+        ),
+        (
+            "unread_row_not_told",
+            "row-unread-not-said",
+            "        LOG(ERROR) << \"could not read the cached " +
+            "attributes of written \"",
+            "        LOG(INFO) << \"could not read the cached attributes " +
+            "of written \"",
+        ),
+        (
+            "unread_attributes_not_told",
+            "unread-not-said",
+            "        LOG(WARNING) << \"could not re-read the attributes " +
+            "of written inode \"",
+            "        LOG(INFO) << \"could not re-read the attributes of " +
+            "written inode \"",
+        ),
+        (
+            "undeleted_row_not_told",
+            "undeleted-not-said",
+            "        LogPhase3Failure(\"FORGET reconciliation\", " +
+            "deleted);\n",
+            "",
+        ),
+        (
+            "unrecorded_not_told",
+            "unrecorded-not-said",
+            "    LOG(ERROR) << \"could not record the attributes of \" " +
+            "<< forgotten.size()",
+            "    LOG(INFO) << \"could not record the attributes of \" << " +
+            "forgotten.size()",
+        ),
+        (
+            "bad_times_not_told",
+            "bad-times-not-said",
+            "      LogBadTimes(id, WithStatx(*cached, *fresh));\n",
+            "",
+        ),
+        (
+            "bad_times_told_without_the_times",
+            "bad-times-without-the-times",
+            "      LogBadTimes(id, WithStatx(*cached, *fresh));\n",
+            "      LogBadTimes(id, ReplyAttr{.attr = *cached});\n",
+        ),
+        (
+            "unrecorded_of_another_told",
+            "unrecorded-of-another",
+            "               << forgotten.front().id\n",
+            "               << forgotten.front().id + 1\n",
+        ),
+        (
+            "never_warned_again",
+            "warned-for-good",
+            "    ReconcileWritten(ids);\n" +
+            "    bad_time_warned_.erase(id);\n",
+            "    ReconcileWritten(ids);\n",
+        ),
         (
             "record_left",
             "record-left",
@@ -15545,8 +16232,10 @@ call_proof(
     ],
     deps = OPEN_DEPS + [
         ":forget_ghost",
+        ":log_ghost",
         ":written_forgotten",
         "//dcfs:written_files",
+        "@absl//absl/base:nullability",
         "@fusewire//fusewire:fuse_wire",
     ],
 )
@@ -15709,7 +16398,14 @@ call_proof(
     name = "forget_too_many",
     src = "dir_cache_fs.cc",
     defines = ["GIVES=kTooMany"],
+    last = [":log_ghost_stubs"],
     plants = [
+        (
+            "undercount_not_told",
+            "undercount-not-said",
+            "      LOG(ERROR) << \"FORGET of \"",
+            "      LOG(INFO) << \"FORGET of \"",
+        ),
         (
             "undercount_not_the_last",
             "written-left",
@@ -15731,8 +16427,10 @@ call_proof(
     ],
     deps = OPEN_DEPS + [
         ":forget_ghost",
+        ":log_ghost",
         ":written_forgotten",
         "//dcfs:written_files",
+        "@absl//absl/base:nullability",
         "@fusewire//fusewire:fuse_wire",
     ],
 )
@@ -15741,6 +16439,7 @@ call_proof(
     name = "forget_uncounted",
     src = "dir_cache_fs.cc",
     defines = ["GIVES=kUncounted"],
+    last = [":log_ghost_stubs"],
     plants = [
         (
             "nothing_given_back_not_the_last",
@@ -15766,8 +16465,10 @@ call_proof(
     ],
     deps = OPEN_DEPS + [
         ":forget_ghost",
+        ":log_ghost",
         ":written_forgotten",
         "//dcfs:written_files",
+        "@absl//absl/base:nullability",
         "@fusewire//fusewire:fuse_wire",
     ],
 )
@@ -15776,7 +16477,15 @@ call_proof(
     name = "forget_the_rest_again",
     src = "dir_cache_fs.cc",
     defines = ["GIVES=kTheRestAgain"],
+    last = [":log_ghost_stubs"],
     plants = [
+        (
+            "never_warned_again",
+            "warned-for-good",
+            "  for (InodeId id : dropped) {\n" +
+            "    bad_time_warned_.erase(id);\n",
+            "  for (InodeId id : dropped) {\n",
+        ),
         (
             "batch_not_reconciled",
             "written-left",
@@ -15802,8 +16511,10 @@ call_proof(
     ],
     deps = OPEN_DEPS + [
         ":forget_ghost",
+        ":log_ghost",
         ":written_forgotten",
         "//dcfs:written_files",
+        "@absl//absl/base:nullability",
         "@fusewire//fusewire:fuse_wire",
     ],
 )

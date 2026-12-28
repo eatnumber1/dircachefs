@@ -190,7 +190,7 @@ dcfs/dir_cache_fs_ioctl_test.cc|TEST_F|const_local_value|3
 dcfs/dir_cache_fs_ioctl_test.cc|TEST_F|google-runtime-int|1
 dcfs/dir_cache_fs_open_test.cc|LimitThatLeaves|raw_fd_access|1
 dcfs/dir_cache_fs_open_test.cc|TEST_F|char_pointer_string|2
-dcfs/dir_cache_fs_open_test.cc|TEST_F|const_local_value|18
+dcfs/dir_cache_fs_open_test.cc|TEST_F|const_local_value|17
 dcfs/dir_cache_fs_open_test.cc|TEST_F|cppcoreguidelines-avoid-magic-numbers|13
 dcfs/dir_cache_fs_open_test.cc|TEST_F|failure_dropped|3
 dcfs/dir_cache_fs_open_test.cc|TEST_F|raw_fd_access|2
