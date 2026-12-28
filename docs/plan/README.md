@@ -52,9 +52,9 @@ phase's file; `log.md` says where things stand.
 | 16 | [Reject case-insensitive and encrypted directories](phases/16-reject-casefold-and-encrypted-dirs.md) | planned |
 | 17 | [xfstests subset](phases/17-xfstests-subset.md) | 17.2e merged 2026-10-18 26bf55c1 (killpriv V2: the kernel's FUSE verdict obeyed for truncate both ways, one removal for fallocate and copy_file_range, /proc only after file capabilities go, startup refusal without CAP_FSETID or outside the init user namespace, CapabilitySet, caller_capabilities_test, kernel_facts cases for every relied-on kernel behaviour); 17.6 (tests pinning O_DIRECT and inotify behaviour) merged 2026-10-18 db922fd8 (kernel_facts_test on ext4, xfs and btrfs; btrfs falls back to buffered I/O for misaligned O_DIRECT where ext4 and xfs return EINVAL, and dcfs matches each); 17.1 merged 2026-10-10 5ea0719; 17.3 done 2026-10-11 313bff6 (the slowness investigated; side-by-side cost accounting via xfstests_costs.py showed daemon CPU accounts for 80-98% of extra latency, architectural design bottleneck from single-threaded loop and per-op SQLite transactions, notes/slowness-17.3.md, xfstests.slow updated); 17.2 done 2026-10-11 bc010b9 (setgid dropped on unprivileged writes via AsCaller, generic/683-685 passed); 17.2b merged 2026-10-17 1ed1280 (setgid through passthrough and a non-owner's write; 17.2c, 17.2d leads queued); 17.4 spike scheduled (in-daemon CPU breakdown under serial metadata storms) |
 | 18 | [Disk quota (EDQUOT)](phases/18-disk-quota-edquot.md) | planned (just before 19) |
-| 19 | [Soak test (manual)](phases/19-soak-test.md) | planned (last automated phase) |
+| 19 | [Soak test (manual)](phases/19-soak-test.md) | dropped (russ, 2026-12-27: "drop this") |
 | 20 | [Statistics](phases/20-statistics.md) | done as built 2026-12-27 (`dcfs stats`, for spin-ups; the phase file says what was not built) |
-| 21 | [Real-hardware checks](phases/21-real-hardware-checks.md) (russ, manual) | 21.1 after 11; 21.2 last; runbook written 2026-10-11 (notes/trial-runbook-2026-10-11.md), russ to run it after an HWE kernel boot; first run 2026-10-11 on the production server (russ's agent): standby held under metadata work, a read woke the disk; NFS client leg in progress (notes/trial-2026-10-11.md); client leg done 2026-10-11: 175k files listed over NFS with the disk asleep, one read woke it; the restart-under-NFS finding is 15.12; 21.1 verdict 2026-10-11: success (russ) |
+| 21 | [Real-hardware checks](phases/21-real-hardware-checks.md) (russ, manual) | 21.2 dropped (russ, 2026-12-27: "drop this"); 21.1 after 11; runbook written 2026-10-11 (notes/trial-runbook-2026-10-11.md), russ to run it after an HWE kernel boot; first run 2026-10-11 on the production server (russ's agent): standby held under metadata work, a read woke the disk; NFS client leg in progress (notes/trial-2026-10-11.md); client leg done 2026-10-11: 175k files listed over NFS with the disk asleep, one read woke it; the restart-under-NFS finding is 15.12; 21.1 verdict 2026-10-11: success (russ) |
 
 Execution started 2026-10-05 (wave 1).
 
@@ -64,8 +64,10 @@ it runs on a stock kernel with pinned tools, the cache permissions are
 fixed, coverage is near 100% under ASan and UBSan, file names are
 handled as bytes, the idle test proves no background disk I/O, and the
 crash, power-loss and failure tests pass. Deployment on a server with
-precious data waits for every correctness phase (russ, 2026-12-16),
-the soak test, and the final hardware check (Phase 21.2).
+precious data waits for every correctness phase (russ, 2026-12-16). The
+soak test and the final hardware check (Phase 21.2), which it also waited
+for, are dropped, and dcfs is deployed on one disk of the server (russ,
+2026-12-27).
 
 ## Milestones (russ, 2026-10-17: "Agreed with your milestones")
 
@@ -95,9 +97,9 @@ Build no new Python-specific check machinery meanwhile (F108).
 | M1 | Gaps proved, then closed | 24.4 (done), 24.5 (merged 3b082c60), 24.6 (done), 24.7-24.11 (24.11 absorbs 25.10a); 25.132; 25.28b, 22.5, 17.2e (done), 12.24, then in this order: 12.16a, 25.10b/c (25.10a merged into 24.11), 12.19, 12.21, 12.20a/b, 17.2f and 17.2g, 25.28d, 25.28f, 25.28c, 26.40a/b/c, 22.7a to e, 25.28e (after 25.28d), 26.39, 23.19, 25.65 (not soon, russ 2026-10-19) | every user-visible promise in the README has a test and, where it is the protocol, a model property; the expected-red configs are all retired into the model (none left on main) |
 | M2 | CI you can trust | 26.41 and 26.43 (load-agnostic to zero, russ 2026-10-18; holds 26.36's follow-ups and the write_test_ext4 budget; split by item), 25.41 (approved 2026-10-19) and the type chain: 25.42, 25.35, 25.36, 25.37, 25.38 (module by module, about 800 lines per round), 25.39c/d, 25.46a/b/c, 12.26, 12.27 rest, 12.16b, 7.6b, the shell ports (boot.sh first), the 5.x hygiene steps, 17.5, 25.40 (support FUSE_STATX, russ 2026-10-17), 26.42 (warn about FUSE request timeouts at start, russ 2026-10-18) | main stays green through normal merges with no budget re-measure |
 | M2.5 | In-memory cache (the database on tmpfs) | 27.1, 27.2 | the guest suites pass with the cache on tmpfs, restart and reboot behave as documented, and the kernel-cache interplay is measured and decided |
-| M3 | Daily driver on russ's file server | 15.12 (done); 23.13 superseded by F1346 (the clone of SOURCE, done 2026-12-16); the 2026-12-16 deployment audit's rows: F1548 (his setup under systemd, done), F1549 (unbound subvolumes, pins for dcfs's lifetime), F1550 (done), F1551 (the runbook, done), F1555 (a writer held at stop); F1547 dropped by russ; 26.38; then 21.2 by russ | two weeks serving the media pool unattended, with the disks' sleep time shown (needs 25.28c and 25.28f); record spin-ups and backing lookups per workload (per-name lookups need 22.7) |
+| M3 | Daily driver on russ's file server | 15.12 (done); 23.13 superseded by F1346 (the clone of SOURCE, done 2026-12-16); the 2026-12-16 deployment audit's rows: F1548 (his setup under systemd, done), F1549 (unbound subvolumes, pins for dcfs's lifetime), F1550 (done), F1551 (the runbook, done), F1555 (a writer held at stop); F1547 dropped by russ; 26.38; 21.2 was dropped (russ, 2026-12-27) | two weeks serving the media pool unattended, with the disks' sleep time shown (needs 25.28c and 25.28f); record spin-ups and backing lookups per workload (per-name lookups need 22.7) |
 | M4 | Release candidate | 16, 18, 14.10b (moved here), 24.3 (kernel facts against the latest kernel, russ 2026-10-23), the xfstests target, the coverage target, man page and README, packaging | a fresh machine installs, mounts and survives the README's documented failures from the docs alone |
-| M5 | Ship | 19 (soak), 21.2 (real hardware); red CI then gates merges | the soak and the hardware checks pass |
+| M5 | Ship | done: "M5 is done. dcfs is deployed on one disk on my server" (russ, 2026-12-27); 19 and 21.2 were dropped the same day | dcfs is deployed |
 
 The priority order above supersedes the old M0-first dispatch sequence.
 Independent work can run alongside it; what russ's real use teaches steers
