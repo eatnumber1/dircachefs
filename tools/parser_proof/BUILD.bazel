@@ -8253,6 +8253,20 @@ cc_library(
 )
 
 cc_library(
+    name = "owner_now_stub",
+    srcs = ["proof_only/owner_now_stub.cc"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":io_ghost",
+        ":raw_answer",
+        ":xattr_request_ghost",
+        "//dcfs:metadata_cache",
+        "@absl//absl/base:nullability",
+    ],
+    alwayslink = True,
+)
+
+cc_library(
     name = "xattr_request_stubs",
     srcs = ["proof_only/xattr_request_stubs.cc"],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
@@ -8284,7 +8298,10 @@ cc_library(
     alwayslink = True,
 )
 
+OWNER_NOW = "_ZN4dcfs10DirCacheFS8OwnerNowElRKNS_10CachedAttrE"
+
 XATTR_REQUEST_NOT_INLINED = [
+    OWNER_NOW,
     ("_ZN4dcfs10DirCacheFS10RefuseStubERNS_11FuseRequestElNSt3__117basic_s" +
      "tring_viewIcNS3_11char_traitsIcEEEEi"),
 ]
@@ -8357,6 +8374,7 @@ XATTR_REQUEST_REPLACED = (LOG_STUBS + SMALL_TABLE_STUB +
 XATTR_REQUEST_STUBS = [
     ":no_sqlite_stubs",
     "@bedrock//bedrock/proof:log_stubs",
+    ":owner_now_stub",
     ":small_table_stub",
     ":xattr_request_stubs",
     ":xattr_stubs",
@@ -8389,10 +8407,14 @@ call_proof(
         (
             "cap_fsetid_not_asked",
             "cap-fsetid",
-            "      SetCapFsetidForAcl(req, opts_.proc_dir, name, current.st, " +
-            "caller));\n",
-            "      SetCapFsetidForAcl(req, opts_.proc_dir, \"\", current.st, " +
-            "caller));\n",
+            "? SetCapFsetidForAcl(req, id, current, caller)\n",
+            "? (static_cast<void>(current), absl::OkStatus())\n",
+        ),
+        (
+            "the_owner_of_the_row_asked",
+            "cap-fsetid-over-another",
+            "  ASSIGN_OR_RETURN(StatFields now, OwnerNow(id, row));\n",
+            "  static_cast<void>(id);\n  StatFields now = row.st;\n",
         ),
         (
             "attributes_not_recorded",
@@ -8424,18 +8446,13 @@ call_proof(
         (
             "a_failed_cap_fsetid_passed_over",
             "changed-after-a-failure",
-            "  RETURN_IF_ERROR(\n" +
-            "      SetCapFsetidForAcl(req, opts_.proc_dir, name, current.st, " +
-            "caller));\n",
-            "  SetCapFsetidForAcl(req, opts_.proc_dir, name, current.st, " +
-            "caller).IgnoreError();\n",
+            "  RETURN_IF_ERROR(asked);\n",
+            "  asked.IgnoreError();\n",
         ),
         (
             "a_removed_ones_cap_fsetid_not_asked",
             "cap-fsetid",
-            "      RETURN_IF_ERROR(SetCapFsetidForAcl(req, opts_.proc_dir, " +
-            "name,\n" +
-            "                                         before.attr.st, " +
+            "      RETURN_IF_ERROR(SetCapFsetidForAcl(req, id, before.attr, " +
             "caller));\n",
             "      static_cast<void>(before);\n",
         ),
@@ -9221,10 +9238,25 @@ SETATTR_OWN_NOT_INLINED = [
     "_ZNK4dcfs10DirCacheFS21OwnerMayShowOtherwiseERKNS_10CachedAttrE",
 ]
 
-SETATTR_NOT_INLINED = XATTR_REQUEST_NOT_INLINED + SETATTR_OWN_NOT_INLINED
+# (A SETATTR runs OwnerNow as it is.)
+SETATTR_NOT_INLINED = [
+    function
+    for function in XATTR_REQUEST_NOT_INLINED
+    if function != OWNER_NOW
+] + SETATTR_OWN_NOT_INLINED
+
+SETATTR_STUBS = [
+    stub
+    for stub in XATTR_REQUEST_STUBS
+    if stub != ":owner_now_stub"
+]
 
 # ... and setattr_stubs.cc.
-SETATTR_REPLACED = XATTR_REQUEST_REPLACED + SETATTR_OWN_NOT_INLINED + [
+SETATTR_REPLACED = [
+    function
+    for function in XATTR_REQUEST_REPLACED
+    if function != OWNER_NOW
+] + SETATTR_OWN_NOT_INLINED + [
     "_ZN4dcfs11FuseRequest9ReplyAttrERK4statN4absl12lts_202608178DurationE",
     "_ZN4dcfs12FromTimespecERK8timespec",
     "_ZN4dcfs13BeginAtimeSetERNS_7ContextElRKNS_16SideEffectXattrsE",
@@ -9280,7 +9312,7 @@ SETATTR_DEPS = [
         plants = plants,
         replaced = SETATTR_REPLACED,
         source = "proof_only/harness_setattr.cc",
-        stubs = XATTR_REQUEST_STUBS,
+        stubs = SETATTR_STUBS,
         deps = SETATTR_DEPS,
     )
     for name, what, defines, plants in [
@@ -9528,12 +9560,31 @@ SETATTR_DEPS = [
                 (
                     "a_failed_cap_fsetid_passed_over",
                     "changed-after-a-failure",
-                    "  RETURN_IF_ERROR(\n" +
-                    "      SetCapabilitiesForChown(req, opts_.proc_dir, update, " +
-                    "current.st, caller));\n",
-                    "  SetCapabilitiesForChown(req, opts_.proc_dir, update, " +
-                    "current.st, caller)\n" +
-                    "      .IgnoreError();\n",
+                    "    RETURN_IF_ERROR(\n" +
+                    "        SetCapabilitiesForChown(req, opts_.proc_dir, " +
+                    "update, now, caller));\n",
+                    "    SetCapabilitiesForChown(req, opts_.proc_dir, " +
+                    "update, now, caller)\n" +
+                    "        .IgnoreError();\n",
+                ),
+                (
+                    "the_owner_of_the_row_asked",
+                    "cap-fsetid-over-another",
+                    "  if (row.valid) return row.st;\n" +
+                    "  ASSIGN_OR_RETURN(ReplyAttr now,",
+                    "  if (row.valid || id != 0) return row.st;\n" +
+                    "  ASSIGN_OR_RETURN(ReplyAttr now,",
+                ),
+                (
+                    "its_owner_read_for_nothing",
+                    "owner-read-for-nothing",
+                    "  if (row.valid) return row.st;\n" +
+                    "  ASSIGN_OR_RETURN(ReplyAttr now, FreshAttr(id, " +
+                    "ReplyAttr{.attr = row}));\n",
+                    "  CachedAttr unknown = row;\n" +
+                    "  unknown.valid = false;\n" +
+                    "  ASSIGN_OR_RETURN(ReplyAttr now, FreshAttr(id, " +
+                    "ReplyAttr{.attr = unknown}));\n",
                 ),
                 (
                     "the_capability_kept",
@@ -9555,9 +9606,13 @@ SETATTR_DEPS = [
                     "  return SetCapFsetidWrtInode(req, proc, st, caller);\n" +
                     "}\n" +
                     "\n" +
+                    "}  // namespace\n" +
+                    "\n" +
                     "// A setxattr of",
                     "  return absl::OkStatus();\n" +
                     "}\n" +
+                    "\n" +
+                    "}  // namespace\n" +
                     "\n" +
                     "// A setxattr of",
                 ),
@@ -9824,7 +9879,7 @@ call_run(
     ],
     not_inlined = SETATTR_NOT_INLINED,
     source = "proof_only/harness_setattr.cc",
-    stubs = XATTR_REQUEST_STUBS,
+    stubs = SETATTR_STUBS,
     deps = SETATTR_DEPS,
 )
 
@@ -10935,7 +10990,7 @@ READ_REQUEST_NOT_INLINED = XATTR_REQUEST_NOT_INLINED + [
 ]
 
 # The symbols that read_request_stubs.cc defines beside.
-READ_REQUEST_REPLACED = XATTR_READ_REPLACED + READ_REQUEST_NOT_INLINED[1:] + [
+READ_REQUEST_REPLACED = XATTR_READ_REPLACED + READ_REQUEST_NOT_INLINED[len(XATTR_REQUEST_NOT_INLINED):] + [
     "_ZN4absl12lts_2026081712log_internal10LogMessagelsIiEERS2_RKT_",
     "_ZN4absl12lts_2026081712log_internal17LogEveryNSecState9ShouldLogEd",
     "_ZN4dcfs10FsyncDirFdERKN7bedrock14FileDescriptorEb",

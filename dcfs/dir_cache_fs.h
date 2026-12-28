@@ -1105,6 +1105,15 @@ class DirCacheFS : private Bookkeeping {
       InodeId id, ReplyAttr current,
       std::optional<InterruptionPoint> interruption_point = std::nullopt);
 
+  // The attributes of `id`, whose row is `row`, as they are, for whether a
+  // caller holds a capability over its owner and group: where the row's are
+  // unknown they may be those from before a chown that it has no record of.
+  absl::StatusOr<StatFields> OwnerNow(InodeId id, const CachedAttr &row);
+  // Sets whether `caller`, who sets the access ACL of `id`, has CAP_FSETID over
+  // its owner (OwnerNow). An error if that cannot be said.
+  absl::Status SetCapFsetidForAcl(const FuseRequest &req, InodeId id,
+                                  const CachedAttr &row, Credentials &caller);
+
   // What StampAtime may read of the source. A disk that fails may take seconds
   // each time.
   enum class SourceReads { kNone, kUntilOneFails, kAll };

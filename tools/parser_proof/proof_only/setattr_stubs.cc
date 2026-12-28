@@ -71,6 +71,18 @@ struct statx StatxNow() {
   return stx;
 }
 
+// Before the change: a read of whose the object is, where the row does not say
+// it and the caller's rights over it are asked.
+absl::StatusOr<struct statx> ReadsTheOwner() {
+  Check(!g_request.failed, "read-after-a-failure");
+  Check(!g_request.in_flight && g_request.transactions == 0, "stat-early");
+  Check(g_request.db.attributes == Known::kNo &&
+            (g_setattr.kill_priv || g_setattr.runs_a_chown),
+        "owner-read-for-nothing");
+  if (Fails(Step::kReadOwner)) return TheError();
+  return StatxNow();
+}
+
 // A read for the reply that fails.
 absl::Status Unread(absl::Status failed) {
   g_setattr.unread = Inlined(failed);
@@ -187,7 +199,10 @@ RawAttr TheRow(Context &, InodeId id) {
           .ctime =
               absl::FromUnixSeconds(after ? kChangedAfter : kChangedBefore)});
   raw.value.valid = g_request.db.attributes != Known::kNo;
-  const Attributes &row = after ? g_setattr.after : g_setattr.before;
+  // (The last that was recorded, before the request.)
+  bool old = !raw.value.valid && !g_request.in_flight && !g_request.asked;
+  const Attributes &before = old ? g_setattr.last_recorded : g_setattr.before;
+  const Attributes &row = after ? g_setattr.after : before;
   raw.value.st.st_mode = row.mode;
   raw.value.st.st_uid = row.owner;
   raw.value.st.st_gid = row.group;
@@ -353,7 +368,8 @@ absl::StatusOr<struct statx> StatFd(Context &, const FileDescriptor &fd) {
 
 absl::StatusOr<struct statx> StatNode(Context &, InodeId id) {
   Check(id == kRequestInode && !g_request.removed, "stat-of-another");
-  Check(g_request.asked && !g_request.in_flight, "stat-early");
+  if (!g_request.asked) return ReadsTheOwner();
+  Check(!g_request.in_flight, "stat-early");
   if (!g_request.succeeded) {
     if (g_setattr.stat_then_fails) return TheError();
     return StatxNow();
@@ -366,6 +382,7 @@ absl::StatusOr<struct statx> ReadAttrsFromFd(Context &, InodeId id,
                                              const FileDescriptor &fd) {
   Check(id == kRequestInode && g_request.open && NumberOf(fd) == kRequestOpenFd,
         "descriptor");
+  if (!g_request.asked) return ReadsTheOwner();
   Check(!g_request.in_flight, "stat-early");
   if (g_setattr.refresh != Refresh::kWorks) return Unread(TheError());
   return ReadsAfter();
@@ -409,7 +426,12 @@ absl::Status RefreshAttrs(Context &, InodeId id,
                           struct statx *absl_nullable fetched) {
   CheckMayRun(id);
   Check(!g_request.in_flight && g_request.transactions == 0, "refresh-early");
-  Check(g_request.asked, "refresh-for-nothing");
+  if (!g_request.asked) {
+    ASSIGN_OR_RETURN(struct statx now, ReadsTheOwner());
+    if (fetched != nullptr) *fetched = now;
+    if (!g_setattr.no_times) RecordTheRefresh();
+    return absl::OkStatus();
+  }
   if (g_setattr.refresh == Refresh::kUnread) return Unread(Cannot());
   if (fetched != nullptr) *fetched = ReadsAfter();
   if (g_setattr.refresh == Refresh::kUnrecorded) return Cannot();
