@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
 load("@rules_python//python:py_binary.bzl", "py_binary")
 load(
@@ -764,8 +765,8 @@ cc_test(
             "edit of dcfs/fd_raw_users.txt: only the syscall layer " +
             "and the adapters of the libc boundary read a " +
             "descriptor's number (docs/style.md 1.2), and " +
-            "bedrock's tools/style_matchers/raw_fd_access.query lists their " +
-            "files",
+            "bedrock's tools/style_matchers/raw_fd_access.query lists " +
+            "their files",
         "NEVER_ALLOWED": "//dcfs:main //dcfs:backing",
     },
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
@@ -797,9 +798,9 @@ cc_test(
         "GRAPH": "$(rootpath //dcfs:whole_file_users)",
         "MESSAGE": "a target that depends on @bedrock//bedrock:whole_file is " +
             "a deliberate edit of dcfs/whole_file_users.txt: it makes " +
-            "backing syscalls by itself, for tests and programs of the " +
-            "build (docs/style.md 1.8); fix: what ships goes through " +
-            "//dcfs:backing",
+            "backing syscalls by itself, for tests and programs of " +
+            "the build (docs/style.md 1.8); fix: what ships goes " +
+            "through //dcfs:backing",
         "NEVER_ALLOWED": "//dcfs:main //dcfs:backing //dcfs:dir_cache_fs",
     },
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,

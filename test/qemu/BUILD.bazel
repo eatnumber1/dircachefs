@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
 load("@rules_python//python:py_binary.bzl", "py_binary")
 load("@rules_python//python:py_library.bzl", "py_library")
@@ -11787,9 +11788,9 @@ _POSTSUBMIT_TAGS = ["manual", "postsubmit"]
     tags = fs_tags + (
         _POSTSUBMIT_TAGS if (shard, fstype) in _XFSTESTS_POSTSUBMIT else []
     ),
-    # Shard 5 on ext4 and btrfs ran 3542 s of the guest's 3540 under MSan (the
-    # xfs one took 2664 s), busy and not hung: too slow for its class: F1490
-    # (shard 5 over its class) lifts it.
+    # Shard 5 on ext4 and btrfs ran 3542 s of the guest's 3540 under MSan
+    # (the xfs one took 2664 s), busy and not hung: too slow for its class:
+    # F1490 (shard 5 over its class) lifts it.
     target_compatible_with = select({
         "@bedrock//tools/build_settings:msan_build": ["@platforms//:incompatible"],
         "@bedrock//tools/build_settings:tsan_build": ["@platforms//:incompatible"],

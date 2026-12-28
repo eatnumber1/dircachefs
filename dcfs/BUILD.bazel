@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
 load("@rules_cc//cc/toolchains:fdo_profile.bzl", "fdo_profile")
 load("//formal:trace.bzl", "tla_trace_test")
