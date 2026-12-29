@@ -450,17 +450,15 @@ Then, medium:
      `tools/parser_proof/proof_only/harness_tmpfile_row.cc` excludes
      objects with xattrs, and `test/qemu/guest/removed_test.cc` exercises
      xattrs only on an unlinked named file).
-8. **Remains.** Concurrent `copy_file_range` with `SEEK_DATA` and
-   `SEEK_HOLE` (`tests/functional/cp_files/seekflood.c`, MIT).
-   `harness_space_calls.cc`, `harness_space_change.cc`,
-   `harness_change_data.cc` and `harness_ask_data.cc` are
-   single-threaded; `copy_test.cc`, `sparse_copy_test.cc`,
-   `sparse_copy_declined_test.cc` and xfstests
-   `generic/{285,286,430..434,436,445,490,539,553,564,565,706}` are
-   single-threaded.
+8. **Done** (`test/qemu/guest/copy_seek_race_test.cc`). Concurrent
+   `copy_file_range` of disjoint sparse blocks racing
+   `lseek(SEEK_DATA/SEEK_HOLE)` on both dcfs's passthrough and declined
+   paths (`tests/functional/cp_files/seekflood.c`), checking exact
+   contents, no false `ENXIO` on non-empty files, hole preservation,
+   and `CompareTrees` warm, after `drop_caches` and after restart.
 
-Remaining after item 5: items 4 (narrowed), 6 (narrowed),
-7 (narrowed), and 8.
+Remaining after item 8: items 4 (narrowed), 6 (narrowed), and
+7 (narrowed).
 
 ## 17.6 Tests that pin what the kernel and dcfs do for O_DIRECT and inotify (russ, 2026-10-18: "add tests demonstrating that fact. That way we notice if it ever changes"; dispatched 2026-10-18, lane 4)
 

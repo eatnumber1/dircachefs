@@ -343,6 +343,7 @@ fsgauntlet+//test/qemu:kernel_facts_nfs_stack
 //test/qemu:link_count_race_test_ext4_bin
 //test/qemu:threads_append_test_ext4_bin
 //test/qemu:mmap_truncate_race_test_ext4_bin
+//test/qemu:copy_seek_race_test_ext4_bin
 //test/qemu:listing_atime_test_bin
 //test/qemu:source_id_map_test_bin
 //test/qemu:update_from_release_test_bin

@@ -9551,6 +9551,45 @@ qemu_cc_test(
     SUPPORTED_FILESYSTEMS,
 )]
 
+# guest/copy_seek_race_test.cc (row F4115): concurrent copy_file_range of
+# disjoint sparse blocks racing lseek(SEEK_DATA/SEEK_HOLE) on both dcfs's
+# passthrough and declined paths, verifying exact contents, hole preservation
+# and tree consistency across drop_caches and restart.
+[qemu_cc_test(
+    name = "copy_seek_race_test_" + suffix,
+    size = "small",
+    srcs = ["guest/copy_seek_race_test.cc"],
+    dcfs = True,
+    disks = [fs_disk(
+        ("vdb", fstype, "320M"),
+        journal,
+    )],
+    modules = ["overlay"],
+    tags = fs_tags,
+    deps = [
+        ":backing_probes",
+        ":dcfs_mount",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+        "@bedrock//bedrock:backing_syscalls",
+        "@bedrock//bedrock:status",
+        "@bedrock//bedrock:syscalls",
+        "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@bedrock//bedrock/testonly:files",
+        "@bedrock//test/qemu:guest",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+) for suffix, fstype, journal, fs_tags in fs_variants(
+    "copy_seek_race_test",
+    SUPPORTED_FILESYSTEMS,
+)]
+
 # A disk that a guest test can make drop every write (guest/fault_disk.cc),
 # the power cut of rename_crash_test, or fail every read (fault_lookup_test).
 cc_library(

@@ -246,6 +246,16 @@
 //test/qemu:cancel_test_uml | module_dm_delay | the modules bundle has dm_delay
 //test/qemu:casefold_tune_oops_test | kernel_min_6_18 | EXT4_IOC_SET_TUNE_SB_PARAM exists from Linux 6.18 (tools/kernel_bugs/ext4_casefold_tune/reproduce.sh)
 //test/qemu:casefold_tune_oops_test | unicode | EXT4_IOC_SET_TUNE_SB_PARAM turns the casefold feature on, which needs the UTF-8 tables (tools/kernel_bugs/ext4_casefold_tune/reproduce.sh)
+//test/qemu:copy_seek_race_test_btrfs | fuse_passthrough | guest/copy_seek_race_test.cc expects the passthrough leg to have passthrough on (no kPassthroughOff line)
+//test/qemu:copy_seek_race_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:copy_seek_race_test_btrfs | module_overlay | the modules bundle has overlay
+//test/qemu:copy_seek_race_test_ext4 | fuse_passthrough | guest/copy_seek_race_test.cc expects the passthrough leg to have passthrough on (no kPassthroughOff line)
+//test/qemu:copy_seek_race_test_ext4 | module_overlay | the modules bundle has overlay
+//test/qemu:copy_seek_race_test_ext4_journal | fuse_passthrough | guest/copy_seek_race_test.cc expects the passthrough leg to have passthrough on (no kPassthroughOff line)
+//test/qemu:copy_seek_race_test_ext4_journal | module_overlay | the modules bundle has overlay
+//test/qemu:copy_seek_race_test_xfs | fuse_passthrough | guest/copy_seek_race_test.cc expects the passthrough leg to have passthrough on (no kPassthroughOff line)
+//test/qemu:copy_seek_race_test_xfs | module_overlay | the modules bundle has overlay
+//test/qemu:copy_seek_race_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:copy_test_btrfs | io_counters | guest/copy_test.cc:TearDown compares the disk's read requests for a verdict
 //test/qemu:copy_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:copy_test_ext4 | io_counters | guest/copy_test.cc:TearDown compares the disk's read requests for a verdict

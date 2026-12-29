@@ -35,6 +35,7 @@ UNSUPPORTED_FILESYSTEMS = []
 GENERAL_FAMILIES = [
     "xfstests_generic_531_test",
     "bench_smoke_test",
+    "copy_seek_race_test",
     "credentials_test",
     "cut_removal_test",
     "link_count_race_test",
