@@ -522,5 +522,18 @@ TEST(InstallHooksTest, FailsWithGitsMessageOutsideACheckout) {
               HasSubstr("--local can only be used inside a git repository"));
 }
 
+// install_hooks fails when git cannot list a hook's sources for its manifest.
+// No proof: none was tried, because install_hooks runs real git and cp
+// subprocesses that crux-llvm cannot execute.
+TEST(InstallHooksTest, FailsWhenGitCannotListSourcesForTheManifest) {
+  HookedRepo repo("manifest fails");
+  // Calls 1..2 are `git config` and `git rev-parse --git-common-dir`; call 3
+  // is `git ls-files` for commit_msg_hook's manifest.
+  constexpr size_t kCalls = 3;
+  ScriptOutcome ok = repo.RunWithEachGitFailing(
+      ScriptPathFromEnv("INSTALL_HOOKS"), {}, 1, kCalls);
+  EXPECT_EQ(ok.exit_code, 0) << ok.output;
+}
+
 }  // namespace
 }  // namespace dcfs

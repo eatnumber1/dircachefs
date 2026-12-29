@@ -29,6 +29,7 @@
 #include "bedrock/subprocess.h"
 #include "bedrock/syscalls.h"
 #include "tools/git_hook.h"
+#include "tools/text_files.h"
 #include "weakens/process_runner.h"
 
 namespace {
@@ -59,6 +60,13 @@ absl::Status Install(std::string_view path, const std::string &from,
   return syscalls::rename(staged, to);
 }
 
+// Writes `text` to `to` in one rename so no reader sees a partial manifest.
+absl::Status WriteManifest(const std::string &to, std::string_view text) {
+  std::string staged = absl::StrCat(to, ".new");
+  RETURN_IF_ERROR(dcfs::WriteTextFile(staged, text, dcfs::OldText::kReplaced));
+  return syscalls::rename(staged, to);
+}
+
 absl::Status Install(std::string_view path, bool guard_main,
                      const std::string &tools) {
   if (!guard_main) {
@@ -69,10 +77,15 @@ absl::Status Install(std::string_view path, bool guard_main,
   ASSIGN_OR_RETURN(std::string common, dcfs::GitCommonDirectory(path));
   std::string private_dir = absl::StrCat(common, "/dcfs-hooks");
   RETURN_IF_ERROR(Run(path, {"mkdir", "-p", private_dir}));
-  for (std::string_view name :
-       {"commit_msg_hook", "weakens_tool", "grows_tool"}) {
-    RETURN_IF_ERROR(Install(path, absl::StrCat(tools, "/", name),
-                            absl::StrCat(private_dir, "/", name)));
+  dcfs::ProcessRunner runner{std::string(path)};
+  for (const dcfs::HookProgram &program : dcfs::kInstalledHookPrograms) {
+    std::string destination = absl::StrCat(private_dir, "/", program.name);
+    RETURN_IF_ERROR(
+        Install(path, absl::StrCat(tools, "/", program.name), destination));
+    ASSIGN_OR_RETURN(std::string manifest,
+                     dcfs::HookSourceManifest(runner, ".", program.sources));
+    RETURN_IF_ERROR(
+        WriteManifest(dcfs::HookManifestPath(destination), manifest));
   }
   if (!guard_main) return absl::OkStatus();
   std::string hooks = absl::StrCat(common, "/hooks");

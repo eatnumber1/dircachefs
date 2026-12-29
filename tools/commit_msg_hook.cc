@@ -7,20 +7,18 @@
 // tools/githooks/commit-msg starts the copy that `tools/bazel run
 // //tools:install_hooks` puts in GIT_COMMON_DIR/dcfs-hooks, and with none there
 // has Bazel build one and starts that (--just-built). A copy that is missing,
-// or older than its sources in the checkout, is installed again, and Bazel's
-// output is shown only if that fails. The guarded main checkout, whose hooks
-// that would point back at the tree, only builds and starts it. No commit goes
-// unjudged: what cannot be built or run refuses it. Bazel builds here and does
-// not run: `run` would start the program under .bazelrc's --run_under, which
-// takes only tests when root starts it.
-
-#include <sys/stat.h>
+// lacks its source manifest, or whose sources in the checkout differ from what
+// it was installed from, is installed again, and Bazel's output is shown only
+// if that fails. The guarded main checkout, whose hooks that would point back
+// at the tree, only builds and starts it. No commit goes unjudged: what cannot
+// be built or run refuses it. Bazel builds here and does not run: `run` would
+// start the program under .bazelrc's --run_under, which takes only tests when
+// root starts it.
 
 #include <cstddef>
 #include <span>
 #include <string>
 #include <string_view>
-#include <tuple>
 #include <vector>
 
 #include "absl/base/nullability.h"
@@ -29,7 +27,6 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
-#include "absl/strings/str_split.h"
 #include "bedrock/environment.h"
 #include "bedrock/span_of.h"
 #include "bedrock/status.h"
@@ -53,28 +50,20 @@ constexpr std::string_view kBazel = "tools/bazel";
 // The exit code of a hook that had no verdict; git refuses the commit.
 constexpr int kNoVerdict = 2;
 
-// Whether a source of the hook in the checkout, tracked or not, is newer than
-// the copy at `installed`.
+// Whether the sources of the hook in the checkout differ from the manifest
+// recorded beside `installed`, or that manifest is missing.
 absl::StatusOr<bool> IsStale(std::string_view path,
                              const std::string &installed) {
-  ASSIGN_OR_RETURN(struct stat copy, dcfs::syscalls::stat(installed));
+  RETURN_IF_ERROR(dcfs::syscalls::stat(installed).status());
+  absl::StatusOr<std::string> recorded =
+      dcfs::ReadTextFile(dcfs::HookManifestPath(installed));
+  if (absl::IsNotFound(recorded.status())) return true;
+  RETURN_IF_ERROR(recorded.status());
+  dcfs::ProcessRunner runner{std::string(path)};
   ASSIGN_OR_RETURN(
-      std::string sources,
-      dcfs::GitOutput(path, {"ls-files", "--cached", "--others", "--",
-                             "tools/commit_msg_hook*", "tools/commit_subjects*",
-                             "tools/git_hook.*"}));
-  auto time = [](const struct stat &file) {
-    return std::tuple(file.st_mtim.tv_sec, file.st_mtim.tv_nsec);
-  };
-  for (std::string_view source :
-       absl::StrSplit(sources, '\n', absl::SkipEmpty())) {
-    absl::StatusOr<struct stat> file = dcfs::syscalls::stat(source);
-    // A tracked file that the checkout has deleted.
-    if (absl::IsNotFound(file.status())) continue;
-    RETURN_IF_ERROR(file.status());
-    if (time(*file) > time(copy)) return true;
-  }
-  return false;
+      std::string current,
+      dcfs::HookSourceManifest(runner, ".", dcfs::kCommitMsgHookSources));
+  return current != *recorded;
 }
 
 // Builds //tools:NAME of the checkout and gives the path of the program.

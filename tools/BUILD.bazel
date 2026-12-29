@@ -1098,11 +1098,15 @@ cc_library(
     srcs = ["git_hook.cc"],
     hdrs = ["git_hook.h"],
     deps = [
+        "@absl//absl/container:btree",
+        "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@bedrock//bedrock:status",
         "@bedrock//bedrock:subprocess",
+        "@bedrock//bedrock:syscalls",
+        "@bedrock//weakens:command_runner",
         "@bedrock//weakens:process_runner",
     ],
 )
@@ -1166,6 +1170,7 @@ cc_binary(
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":git_hook",
+        ":text_files",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
@@ -1331,6 +1336,8 @@ cc_library(
     hdrs = ["commit_subjects_hook.h"],
     deps = [
         ":commit_subjects_lib",
+        ":git_hook",
+        ":text_files",
         "@absl//absl/algorithm:container",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
@@ -1349,6 +1356,7 @@ cc_test(
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":commit_subjects_hook",
+        ":git_hook",
         ":script_test",
         "@absl//absl/algorithm:container",
         "@absl//absl/container:flat_hash_map",
