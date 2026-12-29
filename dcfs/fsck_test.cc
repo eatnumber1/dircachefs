@@ -351,8 +351,7 @@ using Strings = std::vector<std::string>;
 // --- the cache database ------------------------------------------------------
 
 std::string TestFile(const std::string &name) {
-  const char *tmp = std::getenv("TEST_TMPDIR");
-  std::string path = absl::StrCat(tmp != nullptr ? tmp : "/tmp", "/", name);
+  std::string path = absl::StrCat(::testing::TempDir(), name);
   for (const char *suffix : {"", "-wal", "-shm"}) {
     (void)BackingUnlinkat(DirFd::kCwd, path + suffix, 0);
   }

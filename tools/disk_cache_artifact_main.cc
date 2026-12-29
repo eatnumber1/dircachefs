@@ -22,17 +22,12 @@
 // NOLINTNEXTLINE(bugprone-exception-escape): only std::bad_alloc can escape.
 int main() {
   auto environment = dcfs::ReadEnvironment();
-  if (!environment.ok()) {
-    absl::FPrintF(stderr, "disk_cache_artifact: not restoring: %s\n",
-                  environment.status().ToString());
-    return 0;
-  }
   dcfs::DiskArtifactRequest request = {
-      .repository = (*environment)["GITHUB_REPOSITORY"],
-      .names = absl::StrSplit((*environment)["DCFS_DISK_ARTIFACTS"],
+      .repository = environment["GITHUB_REPOSITORY"],
+      .names = absl::StrSplit(environment["DCFS_DISK_ARTIFACTS"],
                               absl::ByAnyChar(" \t\n"), absl::SkipEmpty()),
-      .ref = (*environment)["GITHUB_REF"]};
-  dcfs::ProcessRunner runner((*environment)["PATH"]);
+      .ref = environment["GITHUB_REF"]};
+  dcfs::ProcessRunner runner(environment["PATH"]);
   absl::StatusOr<dcfs::DiskArtifactChoice> choice =
       dcfs::ChooseDiskArtifact(request, runner);
   if (!choice.ok()) {

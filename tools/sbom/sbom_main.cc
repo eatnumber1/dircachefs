@@ -152,8 +152,8 @@ absl::Status Osv(std::span<const std::string_view> args) {
   ASSIGN_OR_RETURN(std::string json, dcfs::ReadFileToString(absl::StrCat(
                                          root, "/tools/sbom/pins.json")));
   ASSIGN_OR_RETURN(dcfs::Pins pins, dcfs::ParsePins(json));
-  absl::flat_hash_map<std::string, std::string> environment;
-  ASSIGN_OR_RETURN(environment, dcfs::ReadEnvironment());
+  absl::flat_hash_map<std::string, std::string> environment =
+      dcfs::ReadEnvironment();
   dcfs::ProcessRunner runner(environment["PATH"]);
   for (const auto *pinned : {&pins.shipped, &pins.toolchain_runtime}) {
     ASSIGN_OR_RETURN(std::vector<std::string> moved,

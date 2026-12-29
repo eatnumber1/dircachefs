@@ -234,7 +234,7 @@ absl::Status SayIfOld(const Checkout &checkout, const Move &move) {
 }
 
 absl::StatusOr<int> Run(std::string_view state) {
-  ASSIGN_OR_RETURN(auto environment, dcfs::ReadEnvironment());
+  auto environment = dcfs::ReadEnvironment();
   ASSIGN_OR_RETURN(std::string updates, dcfs::ReadTextFile("/dev/stdin"));
   ASSIGN_OR_RETURN(std::vector<Move> moves, MovesOfMain(updates));
   Checkout checkout{.path = std::move(environment["PATH"])};

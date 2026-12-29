@@ -9,9 +9,6 @@
 #include <signal.h>
 #include <sys/signalfd.h>
 
-// NOLINTNEXTLINE(modernize-deprecated-headers): getenv is declared here.
-#include <stdlib.h>
-
 #include <cstddef>
 #include <cstdio>
 
@@ -20,6 +17,7 @@
 #include "bedrock/backing_syscalls.h"
 #include "bedrock/fd.h"
 #include "bedrock/syscalls.h"
+#include "bedrock/syscalls_environment.h"
 #include "bedrock/syscalls_process.h"
 
 // NOLINTNEXTLINE(bugprone-exception-escape): only std::bad_alloc can escape.
@@ -47,9 +45,9 @@ int main() {
   if (*got != sizeof(info)) return 1;
   absl::FPrintF(stderr, "signal %d\n", info.ssi_signo);
   (void)std::fflush(stderr);
-  // getenv is safe here: the program has one thread, which sets no variable.
-  // NOLINTNEXTLINE(concurrency-mt-unsafe): the one thread reads the variable.
-  if (getenv("CI_SIGNAL_CHILD_DIES") == nullptr) return kEndedStatus;
+  if (!dcfs::syscalls::getenv("CI_SIGNAL_CHILD_DIES").has_value()) {
+    return kEndedStatus;
+  }
   // The signal's default action, now that it is neither blocked nor pending.
   if (!dcfs::syscalls::pthread_sigmask(SIG_UNBLOCK, awaited).ok()) return 1;
   dcfs::syscalls::kill(dcfs::syscalls::getpid(),

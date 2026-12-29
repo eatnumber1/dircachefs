@@ -110,23 +110,18 @@ int main(int argc, char **argv) {
     return kNoFetch;
   }
   auto environment = dcfs::ReadEnvironment();
-  if (!environment.ok()) {
-    absl::FPrintF(stderr, "buildbuddy_log: %s\n",
-                  environment.status().ToString());
-    return kNoFetch;
-  }
-  absl::StatusOr<std::string> bazelrc = ReadBazelrc((*environment)["HOME"]);
+  absl::StatusOr<std::string> bazelrc = ReadBazelrc(environment["HOME"]);
   absl::StatusOr<std::string> key =
       bazelrc.ok() ? dcfs::ParseApiKey(*bazelrc) : bazelrc.status();
   absl::StatusOr<std::string> curl =
-      dcfs::ResolveProgram("curl", (*environment)["PATH"]);
+      dcfs::ResolveProgram("curl", environment["PATH"]);
   if (!key.ok() || !curl.ok()) {
     absl::FPrintF(stderr, "buildbuddy_log: %s\n",
                   (key.ok() ? curl.status() : key.status()).ToString());
     return kNoFetch;
   }
   dcfs::BuildBuddy service{.curl = *curl, .key = *key};
-  for (const auto &[name, value] : *environment) {
+  for (const auto &[name, value] : environment) {
     service.environment.emplace(name, value);
   }
   absl::StatusOr<std::string> contents = Fetch(service, args, *shard);

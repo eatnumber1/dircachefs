@@ -140,7 +140,7 @@ class CancelInventoryTest : public ::testing::Test {
   // Starts dcfs, with the kernel's caches cold, and reports the time until it
   // serves. Its counters are a file of its own, where guest/init sums them.
   void TimedStart(std::string_view step) {
-    ASSERT_OK_AND_ASSIGN(auto environment, ReadEnvironment());
+    auto environment = ReadEnvironment();
     daemon_.counters =
         absl::StrCat(environment["DCFS_COUNTERS_DIR"], "/daemon.", step);
     ASSERT_THAT(CountInto(daemon_.counters), IsOk());

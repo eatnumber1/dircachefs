@@ -4087,21 +4087,16 @@ int Gate::Run(const std::vector<std::string> &args) {
 // not handle (no catch: style 1.2).
 // NOLINTNEXTLINE(bugprone-exception-escape): only std::bad_alloc can escape.
 int main(int argc, char **argv) {
-  absl::StatusOr<absl::flat_hash_map<std::string, std::string>> environment =
+  absl::flat_hash_map<std::string, std::string> environment =
       dcfs::ReadEnvironment();
-  if (!environment.ok()) {
-    absl::FPrintF(stderr, "history_gate: %s\n",
-                  environment.status().ToString());
-    return 2;
-  }
   // `bazel run` starts the gate in its own runfiles and names the invoking
   // checkout here: the gate judges that checkout. The variable is inherited,
   // so it counts only when the gate is in its runfiles; else it was set for
   // an outer run, and the gate judges where it was started.
-  auto invoked = environment->find("BUILD_WORKING_DIRECTORY");
+  auto invoked = environment.find("BUILD_WORKING_DIRECTORY");
   absl::StatusOr<std::string> self = syscalls::readlink("/proc/self/exe");
   absl::StatusOr<std::string> here = syscalls::getcwd();
-  if (invoked != environment->end() && !invoked->second.empty() && self.ok() &&
+  if (invoked != environment.end() && !invoked->second.empty() && self.ok() &&
       here.ok() && *here == absl::StrCat(*self, ".runfiles/_main") &&
       !syscalls::chdir(invoked->second).ok()) {
     absl::FPrintF(stderr, "history_gate: cannot enter %s\n", invoked->second);
@@ -4121,7 +4116,7 @@ int main(int argc, char **argv) {
     absl::FPrintF(stderr, "history_gate: cannot watch for signals\n");
     return 2;
   }
-  Gate gate(*std::move(environment), *std::move(signals));
+  Gate gate(std::move(environment), *std::move(signals));
   // The one place argv gets a length (bedrock/span_of.h).
   std::span<char *> argv_span = dcfs::SpanOf(argv, static_cast<size_t>(argc));
   return gate.Run(

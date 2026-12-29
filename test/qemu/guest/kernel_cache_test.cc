@@ -46,15 +46,12 @@
 #include "bedrock/fd.h"
 #include "bedrock/status.h"
 #include "bedrock/syscalls.h"
+#include "bedrock/syscalls_environment.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/dcfs_mount.h"
 #include "test/qemu/guest/guest.h"
-
-// include-cleaner looks for setenv in <stdlib.h>, not <cstdlib>.
-// NOLINTNEXTLINE(modernize-deprecated-headers): the function's header
-#include <stdlib.h>
 
 namespace dcfs {
 namespace {
@@ -88,10 +85,8 @@ absl::StatusOr<Served> Serve(
       !made.ok() && StatusToErrno(made) != EEXIST) {
     return made;
   }
-  // NOLINTNEXTLINE(concurrency-mt-unsafe): the test has no other thread
-  if (::setenv("DCFS_HOLD_DIR", std::string(kHoldDir).c_str(), 1) != 0) {
-    return ErrnoToStatus(errno, "setenv");
-  }
+  RETURN_IF_ERROR(
+      syscalls::setenv("DCFS_HOLD_DIR", kHoldDir, /*overwrite=*/true));
   Served served{.source = absl::StrCat(TestTmp(), "/", name, "-src"),
                 .mnt = absl::StrCat("/mnt/", name)};
   RETURN_IF_ERROR(Mkdir(served.source));

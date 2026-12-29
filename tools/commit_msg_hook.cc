@@ -109,7 +109,7 @@ absl::StatusOr<int> Judge(std::string_view path, const std::string &file) {
 }
 
 absl::StatusOr<int> Run(std::string_view mode, const std::string &file) {
-  ASSIGN_OR_RETURN(auto environment, dcfs::ReadEnvironment());
+  auto environment = dcfs::ReadEnvironment();
   const std::string &path = environment["PATH"];
   if (mode == kJustInstalled) return Judge(path, file);
   ASSIGN_OR_RETURN(std::string common, dcfs::GitCommonDirectory(path));

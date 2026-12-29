@@ -31,6 +31,7 @@
 #include "bedrock/backing_syscalls.h"
 #include "bedrock/fd.h"
 #include "bedrock/status.h"
+#include "bedrock/syscalls_environment.h"
 #include "bedrock/syscalls_process.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/files.h"
@@ -39,12 +40,10 @@
 #include "test/qemu/guest/dcfs_mount.h"
 #include "test/qemu/guest/guest.h"
 
-// include-cleaner looks for the SIG* names in <signal.h>, and for setenv in
-// <stdlib.h>, not <csignal> and <cstdlib>.
+// include-cleaner looks for the SIG* names in <signal.h>, not
+// <csignal>.
 // NOLINTNEXTLINE(modernize-deprecated-headers): the names' header
 #include <signal.h>
-// NOLINTNEXTLINE(modernize-deprecated-headers): the function's header
-#include <stdlib.h>
 
 namespace dcfs {
 namespace {
@@ -85,13 +84,10 @@ absl::StatusOr<Holds> MakeHolds(std::string_view name) {
   ASSIGN_OR_RETURN(holds.gate,
                    BackingOpenat(DirFd::kCwd, holds.File("gate"), O_RDWR));
   // The daemon inherits these.
-  // NOLINTBEGIN(concurrency-mt-unsafe): the test has no other thread
-  if (::setenv("DCFS_HOLD_DIR", holds.dir.c_str(), 1) != 0 ||
-      ::setenv("DCFS_HOLD_CACHE_PREFIX", std::string(kCacheDir).c_str(), 1) !=
-          0) {
-    return InternalErrorBuilder() << "setenv failed";
-  }
-  // NOLINTEND(concurrency-mt-unsafe)
+  RETURN_IF_ERROR(
+      syscalls::setenv("DCFS_HOLD_DIR", holds.dir, /*overwrite=*/true));
+  RETURN_IF_ERROR(syscalls::setenv("DCFS_HOLD_CACHE_PREFIX", kCacheDir,
+                                   /*overwrite=*/true));
   return holds;
 }
 

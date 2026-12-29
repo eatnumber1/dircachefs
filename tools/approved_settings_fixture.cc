@@ -2,9 +2,9 @@
 // Known-bad input of the approved_settings check
 // (//tools/repo_shape:shipped_sources_test): an Abseil flag and an environment
 // variable that tools/approved_settings.txt does not list. Never shipped.
-#include <cstdlib>
 
 #include "absl/flags/flag.h"
+#include "bedrock/syscalls_environment.h"
 
 // NOLINTBEGIN(misc-use-internal-linkage): the flag objects ABSL_FLAG defines
 // are looked up by name from other translation units
@@ -15,8 +15,7 @@ ABSL_FLAG(int, unapproved_fixture_flag, 0, "Not approved: the check fails.");
 namespace {
 
 [[maybe_unused]] bool UnapprovedFixtureEnv() {
-  // NOLINTNEXTLINE(concurrency-mt-unsafe): never called; only scanned.
-  return std::getenv("DCFS_UNAPPROVED_FIXTURE_ENV") != nullptr;
+  return dcfs::syscalls::getenv("DCFS_UNAPPROVED_FIXTURE_ENV").has_value();
 }
 
 }  // namespace

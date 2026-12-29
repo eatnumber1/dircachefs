@@ -10,7 +10,7 @@
 
 #include <cerrno>
 #include <cstdint>
-#include <cstdlib>
+#include <optional>
 #include <string>
 #include <utility>
 
@@ -21,6 +21,7 @@
 #include "bedrock/backing_syscalls.h"
 #include "bedrock/fd.h"
 #include "bedrock/status.h"
+#include "bedrock/syscalls_environment.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "dcfs/mount_fds.h"
 #include "gmock/gmock.h"
@@ -47,12 +48,12 @@ bool IsUnsupported(const absl::Status &status) {
 class FileHandleTest : public ::testing::Test {
  protected:
   void SetUp() override {
-    const char *tmpdir = std::getenv("TEST_TMPDIR");
-    ASSERT_NE(tmpdir, nullptr);
+    std::optional<std::string> tmpdir = syscalls::getenv("TEST_TMPDIR");
+    if (!tmpdir.has_value()) FAIL() << "TEST_TMPDIR is not set";
 
     const ::testing::TestInfo *info =
         ::testing::UnitTest::GetInstance()->current_test_info();
-    dir_path_ = absl::StrCat(tmpdir, "/", info->name());
+    dir_path_ = absl::StrCat(*tmpdir, "/", info->name());
     ASSERT_THAT(BackingMkdirat(DirFd::kCwd, dir_path_, 0755), IsOk());
 
     ASSERT_OK_AND_ASSIGN(

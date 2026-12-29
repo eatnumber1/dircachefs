@@ -17,6 +17,7 @@
 #include <filesystem>
 #include <fstream>
 #include <ios>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -27,7 +28,7 @@
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
-#include "absl/strings/string_view.h"
+#include "bedrock/syscalls_environment.h"
 #include "test/qemu/spawn.h"
 
 namespace dcfs {
@@ -55,9 +56,9 @@ absl::StatusOr<ScriptOutcome> RunScript(std::string_view path,
 }
 
 std::string ScriptEnv(std::string_view name) {
-  std::string key(name);
-  // NOLINTNEXTLINE(concurrency-mt-unsafe): the tests have one thread.
-  return std::string(absl::NullSafeStringView(std::getenv(key.c_str())));
+  std::optional<std::string> value = syscalls::getenv(name);
+  if (!value.has_value()) return "";
+  return *std::move(value);
 }
 
 std::string ScriptPathFromEnv(std::string_view name) {

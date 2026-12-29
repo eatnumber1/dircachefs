@@ -12,18 +12,12 @@ namespace dcfs {
 
 int RunCiProgram(
     absl::FunctionRef<int(const CiVariables &, CiHost &)> program) {
-  // This process's environment as it started.
   auto environment = ReadEnvironment();
-  CiVariables variables;
-  if (environment.ok()) {
-    variables.insert(environment->begin(), environment->end());
-  }
-  // An environment it cannot read (it says which job to run), a workspace it
-  // cannot enter, or signals it cannot pass on to the gate it runs, ends it
-  // before the program runs.
+  CiVariables variables(environment.begin(), environment.end());
+  // A workspace it cannot enter, or signals it cannot pass on to the gate it
+  // runs, ends it before the program runs.
   CiSystemHost host = CiHostFor(variables);
-  absl::Status started = environment.status();
-  if (started.ok()) started = CiEnterWorkspace(variables);
+  absl::Status started = CiEnterWorkspace(variables);
   if (started.ok()) started = CiForwardSignals(host);
   if (!started.ok()) {
     absl::FPrintF(stderr, "test.sh: %s\n", started.ToString());

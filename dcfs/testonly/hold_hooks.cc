@@ -49,7 +49,6 @@
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
-#include <cstdlib>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -62,11 +61,11 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
-#include "absl/strings/string_view.h"
 #include "bedrock/backing_syscalls.h"
 #include "bedrock/fd.h"
 #include "bedrock/status.h"
 #include "bedrock/syscalls.h"
+#include "bedrock/syscalls_environment.h"
 #include "dcfs/fuse_init_policy.h"
 #include "dcfs/mounts_below.h"
 #include "fusewire/fuse_wire.h"
@@ -159,10 +158,11 @@ struct Channel {
   absl::StatusOr<FileDescriptor> gate;
 };
 
+// The variable `name`; one that is not set asks for no hold, as an empty one.
 std::string Env(std::string_view name) {
-  std::string key(name);
-  // NOLINTNEXTLINE(concurrency-mt-unsafe): nothing calls setenv in the daemon
-  return std::string(absl::NullSafeStringView(std::getenv(key.c_str())));
+  std::optional<std::string> value = syscalls::getenv(name);
+  if (!value.has_value()) return "";
+  return *std::move(value);
 }
 
 std::string HoldPath(std::string_view leaf) {

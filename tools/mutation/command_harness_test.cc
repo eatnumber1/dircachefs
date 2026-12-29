@@ -1,15 +1,12 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "tools/mutation/command_harness.h"
 
-// include-cleaner looks for setenv in <stdlib.h>, not <cstdlib>.
-// NOLINTNEXTLINE(modernize-deprecated-headers): the function's header
-#include <stdlib.h>
-
 #include <string>
 
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
 #include "bedrock/syscalls.h"
+#include "bedrock/syscalls_environment.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -47,15 +44,16 @@ TEST(ProgramOfEnvTest, KeepsTheNameOfALink) {
   ASSERT_OK_AND_ASSIGN(std::string directory, ScriptNewDirectory("links"));
   ASSERT_THAT(ScriptWriteFile(directory + "/launcher", ""), IsOk());
   ASSERT_THAT(syscalls::symlink("launcher", directory + "/clang"), IsOk());
-  // NOLINTNEXTLINE(concurrency-mt-unsafe): the test has one thread
-  ASSERT_EQ(::setenv("LINKED", (directory + "/clang").c_str(), 1), 0);
+  ASSERT_THAT(
+      syscalls::setenv("LINKED", directory + "/clang", /*overwrite=*/true),
+      IsOk());
   EXPECT_THAT(ProgramOfEnv("LINKED", "/clang"),
               IsOkAndHolds(AllOf(StartsWith("/"), EndsWith("/clang"))));
 }
 
 TEST(ProgramOfEnvTest, ADirectoryThatIsNotThereIsAnError) {
-  // NOLINTNEXTLINE(concurrency-mt-unsafe): the test has one thread
-  ASSERT_EQ(::setenv("GONE", "gone/bin/clang", 1), 0);
+  ASSERT_THAT(syscalls::setenv("GONE", "gone/bin/clang", /*overwrite=*/true),
+              IsOk());
   EXPECT_THAT(ProgramOfEnv("GONE", "/clang"),
               StatusIs(absl::StatusCode::kNotFound));
 }

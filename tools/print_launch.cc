@@ -33,8 +33,7 @@ absl::Status Run(std::string_view program,
     auto file = absl::c_find(args, "-o");
     return WriteStringToFile(*(file + 1), "not Bazelisk");
   }
-  // An error ends the program with its message.
-  auto environment = *ReadEnvironment();
+  auto environment = ReadEnvironment();
   absl::PrintF("BAZEL_REAL=%s\n", environment["BAZEL_REAL"]);
   absl::PrintF("BAZELISK_SKIP_WRAPPER=%s\n",
                environment["BAZELISK_SKIP_WRAPPER"]);

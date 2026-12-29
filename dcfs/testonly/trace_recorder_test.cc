@@ -18,7 +18,6 @@
 
 #include <cerrno>
 #include <cstdint>
-#include <cstdlib>
 #include <cstring>
 #include <memory>
 #include <optional>
@@ -40,6 +39,7 @@
 #include "bedrock/fd.h"
 #include "bedrock/sqlite.h"
 #include "bedrock/status.h"
+#include "bedrock/syscalls_environment.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/files.h"
 #include "dcfs/context.h"
@@ -103,10 +103,10 @@ class TraceRecorderTest : public ::testing::Test {
                                           .backing_ino = 2,
                                           .btime = std::nullopt}),
                 IsOk());
-    const char *tmpdir = std::getenv("TEST_TMPDIR");
-    ASSERT_NE(tmpdir, nullptr);
+    std::optional<std::string> tmpdir = syscalls::getenv("TEST_TMPDIR");
+    if (!tmpdir.has_value()) FAIL() << "TEST_TMPDIR is not set";
     path_ = absl::StrCat(
-        tmpdir, "/trace_",
+        *tmpdir, "/trace_",
         ::testing::UnitTest::GetInstance()->current_test_info()->name());
     ASSERT_OK_AND_ASSIGN(
         fd_,
