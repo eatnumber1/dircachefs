@@ -51,10 +51,9 @@ using SavedGroups = std::vector<gid_t>;
 // this to be the only place in dcfs with an intentional crash."). A thread
 // whose restore of root's credentials failed "is now poison because it's
 // running as the wrong user, and must not touch the backing again": this logs
-// why, flushes the log sinks (stderr, syslog's socket, an in-memory sink: no
-// file, no SQLite) and ends the process with _Exit(3) and mount(8)'s failure
-// status, as any destructor or atexit function may touch the backing. A step
-// fails for root on ENOMEM, or EPERM from a security module or a lost
+// why, flushes the log sinks and ends the process with _Exit(3) and mount(8)'s
+// failure status, as any destructor or atexit function may touch the backing. A
+// step fails for root on ENOMEM, or EPERM from a security module or a lost
 // capability (Linux v7.3-rc7 kernel/groups.c setgroups, kernel/sys.c setfsuid).
 // Read, not pinned: a new errno would exit the mount the same way.
 [[noreturn, gnu::noinline]] void ExitAfterFailedCredentialRestore(
@@ -62,6 +61,8 @@ using SavedGroups = std::vector<gid_t>;
   LOG(ERROR) << "cannot restore root's filesystem credentials after a "
                 "request, exiting at once: "
              << restored;
+  // The sinks are stderr, syslog's socket, connected before the mount, and
+  // an in-memory sink: the flush touches no file and no SQLite.
   absl::FlushLogSinks();
   syscalls::_Exit(kMountExitFailure);
 }
