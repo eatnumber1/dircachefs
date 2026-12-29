@@ -13852,6 +13852,146 @@ call_proof(
     last = [":log_ghost_stubs"],
     plants = [
         (
+            "flags_read_of_any_refused_one",
+            "flags-read",
+            "  if (StatusToErrno(refused) != EPERM) return refused;\n",
+            "",
+        ),
+        (
+            "flags_never_read",
+            "flags-read",
+            "  if (StatusToErrno(refused) != EPERM) return refused;\n",
+            "  if (!refused.ok()) return refused;\n",
+        ),
+        (
+            "server_asked_about_reading_alone",
+            "asked-for-another-right",
+            "AskAsCaller(req, id, AccessModeOf(open_flags)));\n",
+            "AskAsCaller(req, id, AccessModeOf(open_flags & " +
+            "O_CREAT)));\n",
+        ),
+        (
+            "execution_asked_about_as_reading",
+            "asked-for-another-right",
+            "  if ((flags & kForExec) != 0) return X_OK;\n",
+            "  if ((flags & kForExec) != 0) return R_OK;\n",
+        ),
+        (
+            "shared_one_may_write",
+            "shared-may-write",
+            "open_node(O_RDONLY | O_CLOEXEC));\n",
+            "open_node(O_RDWR | O_CLOEXEC));\n",
+        ),
+        (
+            "refused_caller_told_another",
+            "another-errno",
+            "  RETURN_IF_ERROR(AskAsCaller(req, id, " +
+            "AccessModeOf(open_flags)));\n" +
+            "  if (constexpr",
+            "  if (!AskAsCaller(req, id, AccessModeOf(open_flags)).ok()) {\n" +
+            "    return ErrnoToStatus(EACCES, \"\");\n" +
+            "  }\n" +
+            "  if (constexpr",
+        ),
+        (
+            "unread_row_told_as_another",
+            "another-errno",
+            "  ASSIGN_OR_RETURN(ReplyAttr reply, RequireAttrOrRemoved(id));\n" +
+            "  ASSIGN_OR_RETURN(reply, FreshAttr(id, reply));\n" +
+            "  // The kernel calls opendir()",
+            "  absl::StatusOr<ReplyAttr> row = RequireAttrOrRemoved(id);\n" +
+            "  if (!row.ok()) return ErrnoToStatus(ENOENT, \"\");\n" +
+            "  ReplyAttr reply = *row;\n" +
+            "  ASSIGN_OR_RETURN(reply, FreshAttr(id, reply));\n" +
+            "  // The kernel calls opendir()",
+        ),
+        (
+            "unread_attributes_told_as_another",
+            "another-errno",
+            "  ASSIGN_OR_RETURN(reply, FreshAttr(id, reply));\n" +
+            "  // The kernel calls opendir()",
+            "  absl::StatusOr<ReplyAttr> fresh = FreshAttr(id, reply);\n" +
+            "  if (!fresh.ok()) return ErrnoToStatus(EIO, \"\");\n" +
+            "  reply = *fresh;\n" +
+            "  // The kernel calls opendir()",
+        ),
+        (
+            "unopened_file_told_as_another",
+            "another-errno",
+            "    ASSIGN_OR_RETURN(BackingFile made, MakeBackingFile(id));\n" +
+            "    if (!writable) {",
+            "    absl::StatusOr<BackingFile> opened = MakeBackingFile(id);\n" +
+            "    if (!opened.ok()) return ErrnoToStatus(ESTALE, \"\");\n" +
+            "    BackingFile made = *std::move(opened);\n" +
+            "    if (!writable) {",
+        ),
+        (
+            "refused_writer_told_another",
+            "another-errno",
+            "      return allowed;\n",
+            "      return ErrnoToStatus(EIO, \"\");\n",
+        ),
+        (
+            "failed_mark_told_as_another",
+            "another-errno",
+            "HoldRow::kNotWritten);\n" +
+            "      return status;\n",
+            "HoldRow::kNotWritten);\n" +
+            "      return ErrnoToStatus(EIO, \"\");\n",
+        ),
+        (
+            "the_marks_failure_told",
+            "another-errno",
+            "        << removed;\n" +
+            "    return held;\n",
+            "        << removed;\n" +
+            "    return removed;\n",
+            "file_holds.cc",
+        ),
+        (
+            "direct_append_told_as_not_there",
+            "another-errno",
+            "    return ErrnoToStatus(EINVAL, \"an open with O_DIRECT " +
+            "and O_APPEND\");",
+            "    return ErrnoToStatus(EOPNOTSUPP, \"an open with " +
+            "O_DIRECT and O_APPEND\");",
+        ),
+        (
+            "direct_append_refused_everywhere",
+            "refused-for-nothing",
+            "      ctx_.filesystem.refuses_direct_append &&\n",
+            "",
+        ),
+        (
+            "direct_append_served",
+            "not-refused",
+            "      (open_flags & kDirectAppend) == kDirectAppend) {\n" +
+            "    return ErrnoToStatus(EINVAL,",
+            "      (open_flags & kDirectAppend) == O_RDONLY) {\n" +
+            "    return ErrnoToStatus(EINVAL,",
+        ),
+        (
+            "may_wait_for_a_lease",
+            "another-access",
+            "(flags & (O_ACCMODE | O_APPEND | O_NONBLOCK)) | O_CLOEXEC",
+            "(flags & (O_ACCMODE | O_APPEND)) | O_CLOEXEC",
+        ),
+        (
+            "appends_where_no_flag_asks_for_it",
+            "another-access",
+            "    flags &= ~O_APPEND;\n",
+            "",
+        ),
+        (
+            "mark_taken_for_a_writer",
+            "a-writer-takes-the-mark",
+            "  if (writable) {\n" +
+            "    CountWriter(id, *file);\n",
+            "  if (writable) {\n" +
+            "    ctx_.mark->Remove().IgnoreError();\n" +
+            "    CountWriter(id, *file);\n",
+        ),
+        (
             "another_inode_told",
             "line-of-another-inode",
             "      LOG(ERROR) << op << \": the drop of inode \" << id\n",
@@ -14100,6 +14240,31 @@ call_proof(
     last = [":log_ghost_stubs"],
     plants = [
         (
+            "not_asked_beside_a_writer",
+            "not-asked",
+            "  if (!ctx_.filesystem.has_inode_flags) {\n" +
+            "    // Nothing set",
+            "  if (!ctx_.filesystem.has_inode_flags || " +
+            "shared.write_fd.has_value()) {\n" +
+            "    // Nothing set",
+        ),
+        (
+            "refused_writer_told_another",
+            "another-errno",
+            "      return allowed;\n",
+            "      return ErrnoToStatus(EIO, \"\");\n",
+        ),
+        (
+            "missing_hold_told_as_another",
+            "another-errno",
+            "    if (!writable) " +
+            "RETURN_IF_ERROR(holds_.HoldForReading(id, /*joins=*/true));\n",
+            "    if (!writable && !holds_.HoldForReading(id, " +
+            "/*joins=*/true).ok()) {\n" +
+            "      return ErrnoToStatus(EIO, \"\");\n" +
+            "    }\n",
+        ),
+        (
             "a_removed_objects_error_not_noted",
             "another-line",
             "    if (!last) NoteWriteError(ctx_, id, error);\n",
@@ -14223,6 +14388,38 @@ call_proof(
             "}\n" +
             "\n" +
             "namespace {",
+        ),
+    ],
+    replaced = OPEN_STUBS,
+    source = "proof_only/harness_open_file.cc",
+    stubs = [
+        "@bedrock//bedrock/proof:log_stubs",
+        ":open_stubs",
+        ":small_table_stub",
+    ],
+    deps = OPEN_DEPS + [
+        ":log_ghost",
+        "//dcfs:context",
+        "@absl//absl/base:nullability",
+        "@absl//absl/time",
+        "@bedrock//bedrock:status",
+    ],
+)
+
+call_proof(
+    name = "open_on_the_boundary",
+    src = "dir_cache_fs.cc",
+    defines = [
+        "ON_THE_BOUNDARY",
+        "OTHERS=false",
+    ],
+    last = [":log_ghost_stubs"],
+    plants = [
+        (
+            "told_as_across",
+            "another-errno",
+            "return RefuseStub(req, id, \"open\");",
+            "return RefuseStub(req, id, \"open\", EXDEV);",
         ),
     ],
     replaced = OPEN_STUBS,
@@ -24349,6 +24546,12 @@ MAKE_PLANTS = {
     ],
     "make_open_file": [
         (
+            "not_held_but_another_error",
+            "answer",
+            "    return CreatedButNotCompleted(parent, name, hold);\n",
+            "    return hold;\n",
+        ),
+        (
             "writes_not_foretold",
             "dirty-needs",
             "      },\n" +
@@ -24420,7 +24623,38 @@ MAKE_PLANTS = {
             "  // The revalidation model's OpenF (formal/reval.tla), of a new",
         ),
     ],
+    "make_open_file_on_the_boundary": [
+        (
+            "told_as_across",
+            "another-errno",
+            "return RefuseStub(req, parent, \"create\");",
+            "return RefuseStub(req, parent, \"create\", EXDEV);",
+        ),
+    ],
     "make_open_file_that_fails": [
+        (
+            "told_by_dcfss_own_note",
+            "another-errno",
+            "  if (StatusToErrno(made.status()) == ELOOP) {\n",
+            "  if (StatusToErrno(made.status()) == ELOOP && !writable) {\n",
+        ),
+        (
+            "the_open_of_what_is_there_not_told",
+            "another-errno",
+            "        return OpenFileAt(ctx_, caller, parent_fd, " +
+            "name, open_flags).status();\n",
+            "        OpenFileAt(ctx_, caller, parent_fd, name, open_flags)\n" +
+            "            .IgnoreError();\n" +
+            "        return status;\n",
+        ),
+        (
+            "a_new_file_asked_for_and_another_opened",
+            "another-errno",
+            "        if (!may_be_there || StatusToErrno(status) != " +
+            "EEXIST) return status;\n",
+            "        if (StatusToErrno(status) != EEXIST) return status;\n" +
+            "        if (!may_be_there) return ErrnoToStatus(ELOOP, \"\");\n",
+        ),
         (
             "opened_for_a_program",
             "open-what-is-there",
@@ -24574,12 +24808,11 @@ MAKE_RUNS = {
         "make_open_file": ["CREATE"],
     }.items()
     for end, end_defines in MAKE_RUNS.items()
-    # The target is asked of an object that was made alone. (And which error a
-    # CREATE answers is not asked yet.)
+    # The target is asked of an object that was made alone.
     if not ("TARGET_CACHED" in defines and end not in [
         "",
         "_in_an_unreadable_directory",
-    ]) and not ("CREATE" in defines and "ON_THE_BOUNDARY" in end_defines)
+    ])
 ]
 
 # The same on NFS, and the mistakes that are planted there.
@@ -26613,6 +26846,71 @@ call_proof(
     not_inlined = [OWNER_MAY_SHOW_OTHERWISE],
     plants = [
         (
+            "unopened_directory_told_as_another",
+            "another-errno",
+            "  ASSIGN_OR_RETURN(FileDescriptor parent_fd,\n" +
+            "                   OpenNode(ctx_, parent, O_RDONLY | " +
+            "O_DIRECTORY));\n" +
+            "  ASSIGN_OR_RETURN(FileDescriptor fd, TmpfileAt(",
+            "  absl::StatusOr<FileDescriptor> opened_parent =\n" +
+            "      OpenNode(ctx_, parent, O_RDONLY | O_DIRECTORY);\n" +
+            "  if (!opened_parent.ok()) return " +
+            "ErrnoToStatus(ENOTDIR, \"\");\n" +
+            "  FileDescriptor parent_fd = *std::move(opened_parent);\n" +
+            "  ASSIGN_OR_RETURN(FileDescriptor fd, TmpfileAt(",
+        ),
+        (
+            "the_backings_error_not_told",
+            "another-errno",
+            "  ASSIGN_OR_RETURN(FileDescriptor fd, TmpfileAt(ctx_, " +
+            "caller, parent_fd,\n" +
+            "                                                " +
+            "open_flags, request.mode));\n",
+            "  absl::StatusOr<FileDescriptor> new_file =\n" +
+            "      TmpfileAt(ctx_, caller, parent_fd, open_flags, " +
+            "request.mode);\n" +
+            "  if (!new_file.ok()) return ErrnoToStatus(EOPNOTSUPP, \"\");\n" +
+            "  FileDescriptor fd = *std::move(new_file);\n",
+        ),
+        (
+            "a_second_descriptor_told_as_another",
+            "another-errno",
+            "  ASSIGN_OR_RETURN(FileDescriptor shared, ReopenFd(fd, " +
+            "O_RDONLY | O_CLOEXEC));\n",
+            "  absl::StatusOr<FileDescriptor> second = ReopenFd(fd, " +
+            "O_RDONLY | O_CLOEXEC);\n" +
+            "  if (!second.ok()) return ErrnoToStatus(EIO, \"\");\n" +
+            "  FileDescriptor shared = *std::move(second);\n",
+        ),
+        (
+            "unrecorded_told_as_another",
+            "another-errno",
+            "  ASSIGN_OR_RETURN(NewChild child, RecordTmpfile(ctx_, fd));\n",
+            "  absl::StatusOr<NewChild> recorded = RecordTmpfile(ctx_, fd);\n" +
+            "  if (!recorded.ok()) return ErrnoToStatus(EIO, \"\");\n" +
+            "  NewChild child = *std::move(recorded);\n",
+        ),
+        (
+            "unmarked_told_as_another",
+            "another-errno",
+            "!status.ok()) {\n" +
+            "    undo();\n" +
+            "    return status;\n",
+            "!status.ok()) {\n" +
+            "    undo();\n" +
+            "    return ErrnoToStatus(EIO, \"\");\n",
+        ),
+        (
+            "no_entry_told_as_another",
+            "another-errno",
+            "  if (!entry.ok()) {\n" +
+            "    undo();\n" +
+            "    return entry.status();\n",
+            "  if (!entry.ok()) {\n" +
+            "    undo();\n" +
+            "    return ErrnoToStatus(EIO, \"\");\n",
+        ),
+        (
             "attributes_left_known",
             "known-though-removed",
             "    RETURN_IF_ERROR(MarkDirty(ctx, ids, " +
@@ -26732,6 +27030,25 @@ call_proof(
             "    LogPhase3Failure(\"Tmpfile undo\", " +
             "ForgetRemoved(child.id));\n" +
             "    EndWriting(child.id, /*stored=*/true);\n",
+        ),
+    ],
+    replaced = MAKING_REPLACED + TMPFILE_STUBS,
+    source = "proof_only/harness_tmpfile_row.cc",
+    stubs = MAKING_OVER + [":tmpfile_stubs"],
+    deps = NAMES_DEPS,
+)
+
+call_proof(
+    name = "make_tmpfile_on_the_boundary",
+    src = "dir_cache_fs.cc",
+    defines = ["ON_THE_BOUNDARY"],
+    not_inlined = [OWNER_MAY_SHOW_OTHERWISE],
+    plants = [
+        (
+            "told_as_across",
+            "another-errno",
+            "return RefuseStub(req, parent, \"tmpfile\");",
+            "return RefuseStub(req, parent, \"tmpfile\", EXDEV);",
         ),
     ],
     replaced = MAKING_REPLACED + TMPFILE_STUBS,
