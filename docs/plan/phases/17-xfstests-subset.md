@@ -366,27 +366,121 @@ Iteration counts, not sleeps or time-bounded loops (load-agnostic).
 Before each item, check existing coverage: xfstests readdir-while-renames
 and t_truncate_cmtime; our rename.sh, setattr.sh, atime.sh and stress.sh.
 
-Ordered items:
+Ordered items (audited 2026-12-29 against guest tests, unit tests,
+xfstests, pjdfstest, `formal/` models and `tools/{kernel,parser}_proof/`
+proofs; row F4115):
 
-1. nlink under a rename, unlink and open race (ZFS
-   tests/zfs-tests/cmd/rm_lnkcnt_zero_file.c, link_count_001.ksh).
-2. Two processes renaming nested directories into each other (cmd/rename_dir.c,
-   rename_dirs_001_pos.ksh).
-3. Concurrent O_APPEND from threads with an exact final size
-   (cmd/threadsappend.c).
-4. A timestamp table for creat, write, utime, chmod, chown, link,
-   setxattr, truncate and fallocate (FALLOC_FL_KEEP_SIZE leaves times),
-   compared with the backing (cmd/ctime.c, truncate_timestamps.ksh,
-   fallocate_extend_timestamps.ksh).
+1. **Remains.** `nlink` under a rename, unlink and open race (ZFS
+   `tests/zfs-tests/cmd/rm_lnkcnt_zero_file.c`, `link_count_001.ksh`).
+   `formal/gone_rows.tla` is sequential; `formal/dcfs.tla` and
+   `formal/kcache.tla` omit child `nlink`;
+   `harness_{rename,remove_child,create,open_file,getattr}.cc` and
+   `harness_name_calls.cc` are single-threaded. `rename_test.cc`, `rename_diff_test.cc`,
+   `removed_test.cc`, xfstests `generic/002` and `generic/035` are
+   sequential; `rename_observer_test.cc` races `RENAME_EXCHANGE` without
+   unlink, `O_CREAT` or `st_nlink` checks; `generic/084` races
+   `ln -f`/`rm -f` against `open`, not rename/unlink/open-create with
+   `st_nlink` checks; `stress_test.cc` checks only the final tree.
+2. **Remains.** Two processes renaming nested directories into each other
+   (`cmd/rename_dir.c`, `rename_dirs_001_pos.ksh`). `formal/dcfs.tla` has
+   at most two sibling directories; `harness_rename.cc`
+   (`harness_name_steps.cc`) explicitly excludes renaming one of the two
+   directories or onto one and is single-threaded; `rename_diff_test.cc`
+   (`EINVAL_ancestor`, `dir_across_parents`) is single-threaded;
+   `rename_observer_test.cc` swaps files in one directory; xfstests
+   `generic/631` tests overlayfs whiteout deadlock and `generic/736`
+   tests `readdir-while-renames` in one directory.
+3. **Remains.** Concurrent `O_APPEND` from threads with an exact final
+   size (`cmd/threadsappend.c`). `harness_io_calls.cc` and
+   `harness_io_change.cc` prove a single write with no concurrent file
+   changes; `write_test.cc`, `per_open_flags_test.cc`,
+   `sparse_copy_declined_test.cc` and `dir_cache_fs_open_test.cc` are
+   single-threaded; xfstests `generic/069` (`src/append_writer.c`) gives
+   each process its own `testfile.<pid>`; `generic/464` does not check
+   final size; `generic/586` races one AIO DIO append against `fallocate`.
+4. **Partially covered; remains narrowed to `fallocate` extend vs
+   `FALLOC_FL_KEEP_SIZE` timestamps and plain `write(2)` `mtime`/`ctime`
+   against the backing** (`cmd/ctime.c`, `truncate_timestamps.ksh`,
+   `fallocate_extend_timestamps.ksh`). Struck rows:
+   - `read` `atime`: `atime_test.cc`, `dir_cache_fs_times_test.cc`,
+     `formal/dcfs_atime.tla` (`FileExact`).
+   - `creat`: pjdfstest `tests/open/00.t` (file and parent times),
+     `harness_create.cc`.
+   - `utime`/`utimensat`, `chmod`, `chown`, `truncate`/`ftruncate`:
+     proved by `harness_attribute_calls.cc` +
+     `harness_attribute_change.cc` + `harness_setattr.cc`; tested by
+     `setattr_test.cc`, `per_open_flags_test.cc` (`SizesSetAgain`,
+     `EmptyAndOpen`), xfstests `generic/221` and `generic/313`
+     (`t_truncate_cmtime`), pjdfstest
+     `tests/{chmod,chown,truncate,ftruncate,utimensat}/00.t`.
+   - `link`: proved by `harness_link.cc`; tested by xfstests
+     `generic/236` and pjdfstest `tests/link/00.t`.
+   - `setxattr`: proved by `harness_xattr_request.cc`; tested by xfstests
+     `generic/728` (and `generic/307`).
+   - Remaining: `harness_space_calls.cc` explicitly excludes times;
+     `write_test.cc` (`Fallocate`), xfstests `generic/315`, `generic/420`
+     and `generic/468` do not check that `FALLOC_FL_KEEP_SIZE` leaves
+     `mtime`/`ctime` unchanged; pjdfstest `posix_fallocate/00.t` has no
+     `FALLOC_FL_KEEP_SIZE`; existing `write` time checks cover mmap
+     (`write_test.cc`, `generic/080`, `generic/215`) and
+     `copy_file_range` (`copy_test.cc`), not plain `write(2)`.
 
 Then, medium:
 
-5. mmap against truncate races (mmap_ftruncate.c, mmap_read_truncate.c).
-6. xattrs at scale: N files times M xattrs up to 64 KiB, plus the mode-000
-   non-root denial (cmd/xattrtest.c, xattr_003).
-7. O_TMPFILE: O_EXCL cannot be linked; the mode honours the umask
-   (tmpfile_001..003, tmpfile_stat_mode.c).
-8. Concurrent copy_file_range with SEEK_DATA and SEEK_HOLE (cmd/seekflood.c).
+5. **Remains.** `mmap` against truncate races (`mmap_ftruncate.c`,
+   `mmap_read_truncate.c`). `formal/dcfs_atime.tla` (`MC_atime_mapping*`)
+   and `formal/kcache.tla` model attribute/capability invalidation, not
+   page-fault vs `ftruncate` races; `kernel_proof`/`parser_proof`
+   exclude the page cache and concurrency; `kernel_facts_mapping_test.cc`,
+   `write_test.cc`, `stress_test.cc` (`fsx`) and xfstests
+   `generic/{029,030,469,749}` are single-process sequential;
+   `generic/095` has no `ftruncate` racing mmap faults.
+6. **Partially covered; remains narrowed to N files x M xattrs up to
+   64 KiB verified after `drop_caches` and restart, plus non-root
+   `getxattr` denial on a mode-000 file** (`cmd/xattrtest.c`,
+   `xattr_003_neg.ksh`). Struck parts:
+   - Single-file 64 KiB value limit (and `E2BIG` at 64 KiB + 1):
+     `xattr_limits_test.cc` (ext4, xfs) and xfstests `generic/486`.
+   - Non-root `setxattr` denial: proved by `harness_xattr_calls.cc` +
+     `harness_xattr_{steps,change,request}.cc`; tested by
+     `xattr_errors_test.cc` (`ASetxattrOfOneWhoIsNotTheOwnerFailsAsNatively`)
+     and `credentials_test.cc` (`AUserXattrNeedsWritePermission`).
+   - Remaining: multi-file x multi-xattr scale verified across
+     `drop_caches` and restart (`xattr_limits_test.cc` is one file and
+     one xattr and skips btrfs; xfstests `generic/642` is `[SLOW]`
+     `fsstress` up to 10 KiB without post-restart value checks;
+     `harness_xattr_*` bound names and values small), and non-root
+     `getxattr` on a mode-000 file (`harness_xattr_calls.cc` leaves
+     `inode_permission` abstract and no guest test checks it).
+7. **Partially covered; narrowed.** `O_TMPFILE`: `O_EXCL` cannot be
+   linked; the mode honours the umask (`tmpfile_001..003`,
+   `tmpfile_stat_mode.c`).
+   - *Covered:* `O_TMPFILE | O_EXCL` unlinkable, `linkat` via
+     `AT_EMPTY_PATH` and `/proc/self/fd`, `readdir` visibility and stats
+     matching the backing (`test/qemu/guest/copy_test.cc`
+     `CopyTest.AnUnnamedFileIsNamedAsTheFilesystemNamesIt`,
+     `test/qemu/guest/removed_test.cc`
+     `RemovedTest.ALinkedClosedTmpfileAnswersAsTheBackingDoes`, xfstests
+     `generic/004` and `generic/389`); mode honouring `umask`, tested
+     with one umask (`0777 & ~027`) through `FUSE_TMPFILE` wire decoding
+     in `dcfs/dir_cache_fs_open_test.cc`
+     (`DirCacheFSTest.TmpfileAndCreateRepliesCarryTheirOpenPart`).
+   - *Remains:* xattrs on an unnamed `O_TMPFILE` file, compared with the
+     backing (`tmpfile_001` sets and reads an xattr on the unnamed file;
+     `tools/parser_proof/proof_only/harness_tmpfile_row.cc` excludes
+     objects with xattrs, and `test/qemu/guest/removed_test.cc` exercises
+     xattrs only on an unlinked named file).
+8. **Remains.** Concurrent `copy_file_range` with `SEEK_DATA` and
+   `SEEK_HOLE` (`tests/functional/cp_files/seekflood.c`, MIT).
+   `harness_space_calls.cc`, `harness_space_change.cc`,
+   `harness_change_data.cc` and `harness_ask_data.cc` are
+   single-threaded; `copy_test.cc`, `sparse_copy_test.cc`,
+   `sparse_copy_declined_test.cc` and xfstests
+   `generic/{285,286,430..434,436,445,490,539,553,564,565,706}` are
+   single-threaded.
+
+Remaining after the 2026-12-29 audit: items 1, 2, 3, 4 (narrowed), 5,
+6 (narrowed), 7 (narrowed), and 8.
 
 ## 17.6 Tests that pin what the kernel and dcfs do for O_DIRECT and inotify (russ, 2026-10-18: "add tests demonstrating that fact. That way we notice if it ever changes"; dispatched 2026-10-18, lane 4)
 
