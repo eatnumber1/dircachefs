@@ -172,11 +172,13 @@ class RemountReadOnlyDurableTest : public ::testing::Test {
  protected:
   void SetUp() override {
     ASSERT_OK_AND_ASSIGN(disk_, FaultDisk::Wrap("fdurable", kDisk));
-    Mkdir(kSrc).IgnoreError();  // the guest may have it
+    // The guest or an earlier case may already have kSrc.
+    ASSERT_THAT(OkIfErrno(Mkdir(kSrc), EEXIST), IsOk());
     ASSERT_THAT(MountBacking(*disk_), IsOk());
     backing_mounted_ = true;
     ASSERT_OK_AND_ASSIGN(cache_disk_, FaultDisk::Wrap("fdcache", kCacheDisk));
-    Mkdir(kCacheDir).IgnoreError();
+    // The guest or an earlier case may already have kCacheDir.
+    ASSERT_THAT(OkIfErrno(Mkdir(kCacheDir), EEXIST), IsOk());
     // The cache filesystem commits only when asked (commit=2147483, as the
     // backing's): no journal commit of the jbd2 timer meets the failing
     // writes, so a failure surfaces at the durable point's fsync, which
@@ -268,6 +270,11 @@ class RemountReadOnlyDurableTest : public ::testing::Test {
     ASSERT_THAT(cache_disk_->Heal(), IsOk());
   }
 
+  std::string DaemonLog() const {
+    absl::StatusOr<std::string> log = mount_->Log();
+    return log.ok() ? *log : absl::StrCat("(unreadable: ", log.status(), ")");
+  }
+
   absl_nullable std::unique_ptr<FaultDisk> disk_;
   absl_nullable std::unique_ptr<FaultDisk> cache_disk_;
   absl_nullable std::unique_ptr<QuietWriteback> quiet_;
@@ -344,7 +351,8 @@ TEST_F(RemountReadOnlyDurableTest, AFailedSyncPutsTheMountBackAsItWas) {
   ASSERT_NO_FATAL_FAILURE(FailTheCachesWrites());
   EXPECT_THAT(RunHelper("remount,ro"), StatusIs(absl::StatusCode::kInternal,
                                                 HasSubstr("daemon has ended")))
-      << "the daemon's log: " << mount_->Log().value_or("(unreadable)");
+      << "the daemon's log: " << DaemonLog();
+  EXPECT_THAT(mount_->Log(), IsOk());
   ASSERT_OK_AND_ASSIGN(Options options, MountOptions(kMnt));
   EXPECT_THAT(options.per_mount, ::testing::StartsWith("rw"));
   EXPECT_THAT(options.superblock, ::testing::StartsWith("rw"));
@@ -361,7 +369,8 @@ TEST_F(RemountReadOnlyDurableTest, AFailedSyncKeepsAMountReadOnlyByItself) {
   ASSERT_NO_FATAL_FAILURE(FailTheCachesWrites());
   EXPECT_THAT(RunHelper("remount,ro"), StatusIs(absl::StatusCode::kInternal,
                                                 HasSubstr("daemon has ended")))
-      << "the daemon's log: " << mount_->Log().value_or("(unreadable)");
+      << "the daemon's log: " << DaemonLog();
+  EXPECT_THAT(mount_->Log(), IsOk());
   ASSERT_OK_AND_ASSIGN(Options options, MountOptions(kMnt));
   EXPECT_THAT(options.per_mount, ::testing::StartsWith("ro"));
   EXPECT_THAT(options.superblock, ::testing::StartsWith("rw"));

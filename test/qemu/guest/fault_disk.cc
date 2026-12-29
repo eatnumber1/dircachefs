@@ -99,8 +99,12 @@ absl::Status FaultDisk::Switch(Mode mode) {
       {std::string(kDmsetup), "suspend", "--nolockfs", "--noudevsync", name_}));
   // A failed load still resumes the device, with its old table.
   absl::Cleanup resume_after_failure = [this] {
-    RunCommand({std::string(kDmsetup), "resume", "--noudevsync", name_})
-        .IgnoreError();
+    absl::Status resumed =
+        RunCommand({std::string(kDmsetup), "resume", "--noudevsync", name_});
+    if (!resumed.ok()) {
+      LOG(ERROR) << "FaultDisk " << name_
+                 << " resume after failed load: " << resumed;
+    }
   };
   RETURN_IF_ERROR(RunCommand({std::string(kDmsetup), "load", name_, "--table",
                               Table(device_, sectors_, mode)}));

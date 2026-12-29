@@ -159,8 +159,9 @@ absl::StatusOr<Helper> StartHelper(std::string_view target,
     if (!syscalls::dup2(helpers, STDERR_FILENO).ok()) {
       syscalls::_exit(kExitSetupFailed);
     }
-    syscalls::execv(kDcfsBinary, argv).IgnoreError();
-    syscalls::_exit(kExitExecFailed);
+    // execv(2) only returns on failure.
+    syscalls::_exit(syscalls::execv(kDcfsBinary, argv).ok() ? 0
+                                                            : kExitExecFailed);
   }
   return Helper{.pid = pid, .stderr_read = std::move(ours)};
 }
@@ -515,7 +516,8 @@ TEST_F(CrashedDaemonTest, AStopForgetsItsConnectionOnlyWithItsMount) {
     EXPECT_EQ(StatusToErrno(BackingUmount2(mnt, MNT_FORCE)), EBUSY);
     ASSERT_THAT(aborted->Reap(), IsOk());
     EXPECT_THAT(HeldMountRows(cache), IsOkAndHolds(1));
-    reader.Close().IgnoreError();  // ENOTCONN, the dead mount's answer.
+    // ENOTCONN from FUSE_FLUSH on the dead mount's connection.
+    EXPECT_THAT(OkIfErrno(reader.Close(), ENOTCONN), IsOk());
     ASSERT_THAT(BackingUmount2(mnt, 0), IsOk());
   }
   ASSERT_OK_AND_ASSIGN(std::unique_ptr<DaemonMount> daemon,
@@ -738,7 +740,7 @@ class Holders {
     gates_.clear();
     for (pid_t pid : pids_) {
       int wait_status = 0;
-      syscalls::waitpid(pid, &wait_status, 0).IgnoreError();
+      EXPECT_THAT(syscalls::waitpid(pid, &wait_status, 0), IsOk());
     }
     pids_.clear();
   }
@@ -753,7 +755,7 @@ class Holders {
       // A bare fork copied every gate of the earlier programs: a gate that
       // stayed open here would keep that program from ending.
       gates_.clear();
-      ours.Close().IgnoreError();
+      if (!ours.Close().ok()) syscalls::_exit(kExitSetupFailed);
       std::vector<FileDescriptor> kept;
       if (!BecomeHolder(hold, kept).ok()) syscalls::_exit(kExitSetupFailed);
       constexpr char kReady = 'r';
@@ -761,13 +763,14 @@ class Holders {
         syscalls::_exit(kExitSetupFailed);
       }
       char byte = 0;
-      if (hold != Hold::kExited) {
-        BackingRead(theirs, &byte, sizeof(byte)).IgnoreError();
+      if (hold != Hold::kExited &&
+          !BackingRead(theirs, &byte, sizeof(byte)).ok()) {
+        syscalls::_exit(1);
       }
       syscalls::_exit(0);
     }
     pids_.push_back(pid);
-    theirs.Close().IgnoreError();
+    RETURN_IF_ERROR(theirs.Close());
     char byte = 0;
     ASSIGN_OR_RETURN(size_t said, BackingRead(ours, &byte, sizeof(byte)));
     if (said != sizeof(byte)) {

@@ -16,6 +16,7 @@
 #include <unistd.h>
 
 #include <array>
+#include <cerrno>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -34,6 +35,7 @@
 #include "absl/time/time.h"
 #include "bedrock/backing_syscalls.h"
 #include "bedrock/fd.h"
+#include "bedrock/status.h"
 #include "bedrock/syscalls.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/files.h"
@@ -185,8 +187,11 @@ class StopProofTest : public ::testing::Test {
     EXPECT_THAT(log, HasSubstr("A file is still open for writing"));
     EXPECT_THAT(log, Not(HasSubstr("shutdown: clean")));
     ASSERT_THAT(BackingWrite(writer, "after the stop", 14), IsOk());
-    writer.Close().IgnoreError();  // ENOTCONN, the dead mount's answer.
-    BackingUmount2(spec_.mountpoint, MNT_DETACH).IgnoreError();
+    // ENOTCONN from FUSE_FLUSH on the dead mount's connection.
+    EXPECT_THAT(OkIfErrno(writer.Close(), ENOTCONN), IsOk());
+    // EINVAL when the caller already lazily unmounted spec_.mountpoint.
+    ASSERT_THAT(OkIfErrno(BackingUmount2(spec_.mountpoint, MNT_DETACH), EINVAL),
+                IsOk());
     ASSERT_NO_FATAL_FAILURE(StartDaemon());
     ASSERT_NO_FATAL_FAILURE(ExpectServedAsBacked());
   }

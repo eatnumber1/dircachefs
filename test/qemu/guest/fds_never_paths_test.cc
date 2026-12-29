@@ -533,11 +533,12 @@ TEST(FdsNeverPathsTest, ADaemonLogsToSyslogWithoutAPath) {
                        ReadFileToString(kQueueLength));
   ASSERT_THAT(WriteFile(kQueueLength, "512"), IsOk());
   absl::Cleanup restore_queue = [&queue_length, kQueueLength] {
-    WriteFile(kQueueLength, queue_length).IgnoreError();
+    EXPECT_THAT(WriteFile(kQueueLength, queue_length), IsOk());
   };
   ASSERT_OK_AND_ASSIGN(FileDescriptor logger, BindLogger());
   absl::Cleanup remove_logger = [] {
-    syscalls::unlink(kLogSocket).IgnoreError();
+    // ENOENT if the test exited between unlinking kLogSocket and rebinding it.
+    EXPECT_THAT(OkIfErrno(syscalls::unlink(kLogSocket), ENOENT), IsOk());
   };
   ASSERT_OK_AND_ASSIGN(std::unique_ptr<DaemonMount> mount,
                        StartTraced("syslog", log,
@@ -613,9 +614,11 @@ absl::Status Terminate(DaemonMount &mount, pid_t pid) {
   RETURN_IF_ERROR(syscalls::kill(pid, SIGTERM));
   ASSIGN_OR_RETURN(int wait_status, mount.Reap());
   if (!WIFEXITED(wait_status) || WEXITSTATUS(wait_status) != 0) {
+    absl::StatusOr<std::string> log = mount.Log();
     return InternalErrorBuilder()
            << "the daemon ended with wait status " << wait_status << ": "
-           << mount.Log().value_or("");
+           << (log.ok() ? *log
+                        : absl::StrCat("(unreadable: ", log.status(), ")"));
   }
   return absl::OkStatus();
 }
