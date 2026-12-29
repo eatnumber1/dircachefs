@@ -1,0 +1,19 @@
+bedrock's commit "checks: build nothing that an analysis test only looks at"
+(https://github.com/eatnumber1/bedrock/pull/270). Goes when the pin moves past it.
+
+diff --git a/checks/defs.bzl b/checks/defs.bzl
+index 228f15c..e68f6fe 100644
+--- a/checks/defs.bzl
++++ b/checks/defs.bzl
+@@ -75,6 +75,11 @@ def _stamps_below(ctx):
+     """The `stamps` of each target that this one depends on."""
+     stamps = []
+     for name in dir(ctx.rule.attr):
++        # An analysis test (bazel_skylib's analysistest) reads how its target
++        # would be built, often with flags that no build has. The steps would
++        # really build it.
++        if name == "target_under_test":
++            continue
+         value = getattr(ctx.rule.attr, name)
+         if type(value) == "dict":
+             value = value.keys() + value.values()
