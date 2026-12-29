@@ -170,6 +170,24 @@ TEST(JudgeTlaTest, AModelThatTakesTooLongKills) {
   EXPECT_EQ(JudgeTla(outcome).status, MutantStatus::kError);
 }
 
+// TLC ends as if it were killed when a first state lacks a variable's value, so
+// the model has no result: the mutant is no model. No proof, and none was
+// tried: the words are those that TLC prints.
+TEST(JudgeTlaTest, AFirstStateWithoutAValueIsInvalid) {
+  ProgramOutcome outcome = {
+      .exit_code = 1,
+      .output =
+          "ERROR: /r/formal/BUILD.bazel:87:9: Checking the model of "
+          "//formal:small_test failed: (Exit 1): java failed\n"
+          "tlc_run: TLC did not end by itself: exit status 255\n"
+          "Computing initial states...\n"
+          "Error: current state is not a legal state\n"
+          "While working on the initial state:\n"};
+  EXPECT_EQ(JudgeTla(outcome), Verdict{.status = MutantStatus::kInvalid});
+  EXPECT_EQ(TlcFailure(outcome.output),
+            "Error: current state is not a legal state");
+}
+
 TEST(JudgeTlaTest, AFailedBuildIsAnError) {
   EXPECT_EQ(JudgeTla({.exit_code = 1, .output = "ERROR: no such package"}),
             Verdict{});
