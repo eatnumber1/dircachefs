@@ -2386,8 +2386,16 @@ absl::StatusOr<CloneAlone> HoldTheCloneAlone(const FileDescriptor &clone) {
             }
             std::string word =
                 made.ok() ? absl::StrCat(syscalls::getpid()) : "failed";
-            BackingWrite(theirs, word.data(), word.size()).IgnoreError();
-            syscalls::pause().IgnoreError();
+            absl::StatusOr<size_t> wrote =
+                BackingWrite(theirs, word.data(), word.size());
+            if (!wrote.ok()) {
+              LOG(ERROR) << "the holder's pid did not reach the parent: "
+                         << wrote.status();
+              return;
+            }
+            // pause(2) only returns on a caught signal (EINTR); the parent
+            // ends this holder with SIGKILL.
+            LogIfFailed(syscalls::pause(), "the clone holder woke early");
           },
           "the holder of the clone"));
   RETURN_IF_ERROR(theirs.Close());

@@ -93,6 +93,8 @@ namespace {
 
 using ::absl_testing::IsOk;
 using ::absl_testing::IsOkAndHolds;
+using ::absl_testing::StatusIs;
+using ::testing::AnyOf;
 using ::testing::HasSubstr;
 using ::testing::Not;
 
@@ -230,7 +232,9 @@ class SyncCallsFactsTest : public ::testing::Test {
     ASSERT_OK_AND_ASSIGN(QuietWriteback quiet, QuietWriteback::Pin());
     quiet_ = std::make_unique<QuietWriteback>(std::move(quiet));
     ASSERT_OK_AND_ASSIGN(disk_, FaultDisk::Wrap("fsynccalls", kDisk));
-    Mkdir(kSrc).IgnoreError();  // the guest may have it
+    // The guest or an earlier case may already have kSrc.
+    ASSERT_THAT(Mkdir(kSrc),
+                AnyOf(IsOk(), StatusIs(absl::StatusCode::kAlreadyExists)));
     ASSERT_THAT(MountBacking(*disk_), IsOk());
     backing_mounted_ = true;
   }
@@ -240,10 +244,10 @@ class SyncCallsFactsTest : public ::testing::Test {
   // guest runs them all, on one disk).
   void TearDown() override {
     // A stopped daemon cannot serve what taking the mapping down waits for.
-    if (daemon_stopped_) mount_->Continue().IgnoreError();
+    if (daemon_stopped_) EXPECT_THAT(mount_->Continue(), IsOk());
     daemon_stopped_ = false;
     if (!map_.empty()) {
-      syscalls::munmap(map_.data(), map_.size()).IgnoreError();
+      EXPECT_THAT(syscalls::munmap(map_.data(), map_.size()), IsOk());
       map_ = {};
     }
     mapped_ = FileDescriptor();
@@ -254,7 +258,7 @@ class SyncCallsFactsTest : public ::testing::Test {
       mount_.reset();
     }
     EXPECT_THAT(UnmountOverlays(), IsOk());
-    if (disk_ != nullptr) disk_->Heal().IgnoreError();
+    if (disk_ != nullptr) EXPECT_THAT(disk_->Heal(), IsOk());
     if (backing_mounted_) EXPECT_THAT(BackingUmount2(kSrc, 0), IsOk());
     backing_mounted_ = false;
     disk_.reset();
