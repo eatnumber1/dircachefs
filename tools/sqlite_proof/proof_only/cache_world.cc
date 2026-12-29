@@ -337,7 +337,10 @@ void ProofPrefix() {
   Check(DirtyRowIs(g_world->ctx, kGoneAgain, nullptr) &&
             DirtyRowIs(g_reader->ctx, kGoneAgain, nullptr),
         "setup: no dirty row");
+  EndOfSetup();
 }
+
+[[gnu::weak]] void EndOfSetup() {}
 
 Context &World() { return g_world->ctx; }
 Context &BehindWorld() { return g_behind->ctx; }

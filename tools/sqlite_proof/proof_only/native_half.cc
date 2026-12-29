@@ -197,6 +197,10 @@ void CrucibleAssert(uint8_t condition, const void *absl_nonnull what,
   if (condition == 0) dcfs::Fail(static_cast<const char *>(what));
 }
 
+void CrucibleHavocMemory(void *absl_nonnull /*memory*/, size_t /*length*/) {
+  dcfs::Fail("the setup asks for any value");
+}
+
 int8_t CrucibleInt8(const void *absl_nonnull /*name*/) {
   dcfs::Fail("the setup asks for any value");
   return 0;

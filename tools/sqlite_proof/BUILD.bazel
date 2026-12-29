@@ -175,6 +175,7 @@ cc_library(
     deps = [
         ":os_ghost",
         "@absl//absl/base:nullability",
+        "@bedrock//bedrock/proof:crucible",
     ],
 )
 
@@ -1332,6 +1333,199 @@ snapshot_proof(
         "accept",
         "refuse",
     ],
+)
+
+_POWER_LOSS_VACUITY = {
+    ("power_loss", 1, 0): ["none"],
+    ("power_loss", 1, 9): ["first"],
+    ("power_loss", 1, 18): ["both"],
+}
+
+_POWER_LOSS_PLANTS = {
+    ("power_loss_checkpoint", 4, 0): [(
+        # Not the setup's, which has more frames.
+        "a_short_checkpoint_that_copies_nothing",
+        "lost-after-the-checkpoint",
+        "@sqlite//:sqlite3.c",
+        "rc = sqlite3OsWrite(pWal->pDbFd, zBuf, szPage, iOffset);",
+        "rc = pWal->hdr.mxFrame<=3 ? SQLITE_OK :\n" +
+        "              sqlite3OsWrite(pWal->pDbFd, zBuf, szPage, iOffset);",
+    )],
+    ("power_loss_checkpoint", 4, 11): [(
+        "a_checksum_not_looked_at",
+        "half-of-it",
+        "@sqlite//:sqlite3.c",
+        "/* Checksum failed. */\n    return 0;",
+        "",
+    )],
+    ("power_loss", 1, 15): [(
+        "half_a_transaction_recovered",
+        "half-of-it",
+        "@sqlite//:sqlite3.c",
+        "if( nTruncate ){\n          pWal->hdr.mxFrame = iFrame;\n" +
+        "          pWal->hdr.nPage = nTruncate;",
+        "if( 1 ){\n          pWal->hdr.mxFrame = iFrame;\n" +
+        "          if( nTruncate ) pWal->hdr.nPage = nTruncate;",
+    )],
+}
+
+# The cuts of harness_power_loss.cc: its name, its define or none, the number of
+# syncs, the sync that the power goes at, the number of writes before that one
+# since the sync before, and which of them are the first that is lost, each in a
+# run of its own. The first sync is the same with a checkpoint as without, and
+# to lose none is to lose all of the next ones. The third sync of the second is
+# the database's: the log is whole then, and what is lost may be any bytes.
+_POWER_CUTS = [
+    (
+        "power_loss",
+        [],
+        2,
+        0,
+        1,
+        range(2),
+    ),
+    (
+        "power_loss",
+        [],
+        2,
+        1,
+        18,
+        range(19),
+    ),
+    (
+        "power_loss_checkpoint",
+        ["CHECKPOINT"],
+        5,
+        1,
+        6,
+        range(7),
+    ),
+    (
+        "power_loss_checkpoint",
+        [
+            "CHECKPOINT",
+            "LOST_IS_ANY",
+        ],
+        5,
+        2,
+        3,
+        [0],
+    ),
+    (
+        "power_loss_checkpoint",
+        ["CHECKPOINT"],
+        5,
+        3,
+        1,
+        range(2),
+    ),
+    (
+        "power_loss_checkpoint",
+        ["CHECKPOINT"],
+        5,
+        4,
+        12,
+        range(13),
+    ),
+]
+
+[
+    snapshot_proof(
+        name = "%s_at_%s_%s" % (name, sync, lost),
+        defines = defines + [
+            "SYNCS=%s" % syncs,
+            "SYNC=%s" % sync,
+            "WRITES=%s" % writes,
+            "LOST=%s" % lost,
+        ],
+        memory_mb = 8000,
+        plants = _POWER_LOSS_PLANTS.get(
+            (name, sync, lost),
+            [],
+        ),
+        source = "proof_only/harness_power_loss.cc",
+        vacuity = _POWER_LOSS_VACUITY.get(
+            (name, sync, lost),
+            [],
+        ),
+    )
+    for name, defines, syncs, sync, writes, first_lost in _POWER_CUTS
+    for lost in first_lost
+]
+
+# Once BeginMutation has said OK.
+[
+    snapshot_proof(
+        name = name + "_after",
+        defines = defines + [
+            "SYNCS=%s" % syncs,
+            "WRITES=0",
+        ],
+        memory_mb = 8000,
+        plants = plants,
+        source = "proof_only/harness_power_loss.cc",
+        vacuity = [],
+    )
+    for name, defines, syncs, plants in [
+        (
+            "power_loss",
+            [],
+            2,
+            [(
+                "a_commit_not_synced",
+                "lost-after-the-ok",
+                "@sqlite//:sqlite3.c",
+                "if( isCommit && WAL_SYNC_FLAGS(sync_flags)!=0 ){",
+                "if( 0 && isCommit && WAL_SYNC_FLAGS(sync_flags)!=0 ){",
+            )],
+        ),
+        (
+            "power_loss_checkpoint",
+            ["CHECKPOINT"],
+            5,
+            [
+                (
+                    "its_log_not_synced",
+                    "two-files-not-synced",
+                    "@sqlite//:sqlite3.c",
+                    "rc = sqlite3OsSync(pWal->pWalFd, " +
+                    "CKPT_SYNC_FLAGS(sync_flags));",
+                    "rc = SQLITE_OK;",
+                ),
+                (
+                    "the_database_not_synced",
+                    "two-files-not-synced",
+                    "@sqlite//:sqlite3.c",
+                    "rc = sqlite3OsSync(pWal->pDbFd, " +
+                    "CKPT_SYNC_FLAGS(sync_flags));",
+                    "rc = SQLITE_OK;",
+                ),
+            ],
+        ),
+    ]
+]
+
+# The sync of BeginMutation says EIO. The writes are those of power_loss_at_1_*,
+# and none after them, so to lose one of them is what is proved there.
+snapshot_proof(
+    name = "power_loss_failed_sync",
+    defines = [
+        "SYNCS=2",
+        "FAILED_SYNC=1",
+        "WRITES=18",
+        "LOST=18",
+    ],
+    memory_mb = 8000,
+    plants = [(
+        "a_failed_sync_told_as_done",
+        "ok-of-a-failed-sync",
+        "@sqlite//:sqlite3.c",
+        "return unixLogError(SQLITE_IOERR_FSYNC, \"full_fsync\", " +
+        "pFile->zPath);",
+        "return SQLITE_OK;",
+    )],
+    source = "proof_only/harness_power_loss.cc",
+    vacuity = ["both"],
 )
 
 snapshot_proof(
