@@ -15,6 +15,7 @@
 #include "absl/functional/overload.h"
 #include "absl/log/log.h"
 #include "absl/status/status.h"
+#include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
 #include "absl/time/time.h"
 #include "bedrock/clock_reading.h"
@@ -69,9 +70,28 @@ void LogRequest(DirCacheFS &fs, const ProtocolRequest &request,
 // sends a release once and ignores its error, and a flush's error is the
 // program's close(2)'s. None of them shows an owner. The last release records
 // one, which the next request forgets if it can: the change is still
-// unrecorded.
+// unrecorded. Nor does one change what a removed object's row says, if it may
+// have one again (DirCacheFS::SettleReinstated).
 bool EndsAnOpen(Op op) {
   return op == Op::kFlush || op == Op::kRelease || op == Op::kReleasedir;
+}
+
+// What is owed since an earlier request, before `request` is served. An error:
+// it is not to be.
+absl::Status CatchUp(DirCacheFS &fs, const ProtocolRequest &request) {
+  absl::Status followed = fs.FollowOverflowIds();
+  if (!followed.ok()) {
+    if (!EndsAnOpen(request.op)) return followed;
+    LOG_EVERY_N_SEC(WARNING, 60) << request << " is served: " << followed;
+  }
+  // What an earlier request's settle could not read: a removed object that may
+  // have a row again would be served as one with none, and a change of it leave
+  // its row, and what that says, as they were.
+  bool settled =
+      !fs.HasReinstated() || EndsAnOpen(request.op) || fs.SettleReinstated();
+  if (settled) return absl::OkStatus();
+  return ErrnoToStatus(
+      EIO, "Could not read whether a removed object has its row again");
 }
 
 void AnswerAsTheSource(const DirCacheFS &fs, absl::Status &status) {
@@ -115,11 +135,7 @@ void Serve(const Incoming &in, const ProtocolRequest &unnumbered,
     absl::Status status = scope.Finish([&]() -> absl::Status {
       if (failed.has_value()) return *std::move(failed);
       if (of_another) return fr.ReplyErrno(ESTALE);
-      absl::Status followed = fs.FollowOverflowIds();
-      if (!followed.ok()) {
-        if (!EndsAnOpen(request.op)) return followed;
-        LOG_EVERY_N_SEC(WARNING, 60) << request << " is served: " << followed;
-      }
+      RETURN_IF_ERROR(CatchUp(fs, request));
       if (!mountpoint.has_value()) return handler(fs, fr);
       return fs.ServeMountpoint(fr, request, *mountpoint,
                                 [&] { return handler(fs, fr); });

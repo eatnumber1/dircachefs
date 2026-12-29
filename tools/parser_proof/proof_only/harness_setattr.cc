@@ -8,8 +8,9 @@
 // Proved, for a chmod, a chown, a chown that changes neither id, a truncate, an
 // access time, a modification time, and the removal of privilege that the
 // kernel asks for before a write; of a file or a directory that is open in dcfs
-// or not, open for writing, one that a dead mount may write, a removed object
-// and a stub; for a local filesystem and a server that checks the caller; and
+// or not, open for writing, one that was written and closed, one that a dead
+// mount may write, one whose last name went behind dcfs, a removed object and a
+// stub; for a local filesystem and a server that checks the caller; and
 // for a failure of any one step:
 // - at each commit, when the syscall is made, and at the end, the database says
 //   of the attributes, of the access ACL and of the capability what the backing
@@ -36,6 +37,11 @@
 //   change, those that it has are dropped;
 // - the access time that dcfs keeps for a directory goes exactly if the request
 //   sets another and the backing filesystem took it, or may have;
+// - the cache's invariant (cache_invariant.h) holds after it, if it did before,
+//   for any rows of the object, of the database and of what a power cut leaves
+//   of it, when the syscall returns, and at each commit; and what is noted of a
+//   written file for its last FORGET has no store before it that its row does
+//   not owe;
 // - where nothing fails and no other change overlaps, all that may be recorded
 //   is; where another overlaps, nothing.
 //
@@ -43,14 +49,22 @@
 // as it is: the planted mistakes of that are harness_xattr_record.cc's and
 // xattr_remove_acl's.
 //
+// Assumed: beside the invariant, that a row which the disk still has of a
+// removed object is dirty there ("removed-ones-old-row" in
+// xattr_request_stubs.cc). That is change-not-owed, of an object whose removal
+// is not synced yet: with its removal synced the disk has no such row.
+//
 // Not covered: how the backing filesystem is asked (SetAttr and SetAttrFd in
 // dcfs/backing.cc); that a request that sets no size says no write descriptor,
 // which nothing reads then; a request that sets several things, a time to now,
 // or none of what dcfs knows; two failures, but for those of the read for the
 // reply; a step that fails for a server, or where a dead mount may write; an
-// object with an ACL of two names, or a row with no times; a file that is
-// written and closed (what NoteReleased notes); a subvolume; a filesystem that
-// keeps names of its client's (hidden_files); a directory that dcfs is mounted
+// object with an ACL of two names, or a row with no times; that the
+// record of the capability may be one that a store unseen took away; a
+// subvolume; a filesystem that
+// keeps names of its client's (hidden_files); a read of the owner before the
+// change that succeeds but is not recorded (AnswerUnrecorded), or after which
+// the row is gone (ESTALE); a directory that dcfs is mounted
 // over; how a stub is refused; what the database does with a phase 1
 // (metadata_cache.cc); a commit that fails but is durable; other times than the
 // ones here; the access time in a reply for which nothing could be read; that
@@ -67,7 +81,6 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
-#include <type_traits>
 #include <utility>
 
 #include "absl/status/status.h"
@@ -76,15 +89,15 @@
 #include "bedrock/fd.h"
 #include "bedrock/status.h"
 #include "dcfs/dir_cache_fs.h"
-#include "dcfs/file_holds.h"
 #include "dcfs/metadata_cache.h"
-#include "dcfs/open_files.h"
 #include "fusewire/fuse_request.h"
 #include "fusewire/fuse_wire.h"
 #include "fusewire/kernel_cache.h"
+#include "tools/parser_proof/cache_invariant.h"
 #include "tools/parser_proof/cleared.h"
 #include "tools/parser_proof/io_ghost.h"
 #include "tools/parser_proof/log_ghost.h"
+#include "tools/parser_proof/noted_opens.h"
 #include "tools/parser_proof/setattr_ghost.h"
 #include "tools/parser_proof/xattr_context.h"
 #include "tools/parser_proof/xattr_ghost.h"
@@ -92,28 +105,6 @@
 
 namespace dcfs {
 namespace {
-
-// DirCacheFS's private members: an explicit instantiation may name them
-// ([temp.spec.general]).
-template <typename Tag, auto kMember>
-struct Expose {
-  friend constexpr auto MemberOf(Tag) { return kMember; }
-};
-struct BackingFilesTag {};
-constexpr auto MemberOf(BackingFilesTag);
-template struct Expose<BackingFilesTag, &OpenFiles::files_>;
-using OpenRecord =
-    std::remove_reference_t<decltype(std::declval<OpenFiles &>().*
-                                     MemberOf(BackingFilesTag()))>::value_type;
-struct HoldsTag {};
-constexpr auto MemberOf(HoldsTag);
-template struct Expose<HoldsTag, &DirCacheFS::holds_>;
-struct OpenForWriteTag {};
-constexpr auto MemberOf(OpenForWriteTag);
-template struct Expose<OpenForWriteTag, &FileHolds::writing_>;
-struct OpenFilesHeldTag {};
-constexpr auto MemberOf(OpenFilesHeldTag);
-template struct Expose<OpenFilesHeldTag, &FileHolds::held_>;
 
 // The run takes one of these (WHAT): the cases of all in one take crux far
 // longer than apart.
@@ -125,15 +116,42 @@ constexpr bool kTheReply = true;
 #else
 constexpr bool kTheReply = false;
 #endif
+// ... and of how the size is set, or of all else; a planted mistake is looked
+// for in both.
+#if defined(THE_WAYS) || defined(PLANTED)
+constexpr bool kTheWays = true;
+#else
+constexpr bool kTheWays = false;
+#endif
+#ifdef THE_WAYS
+constexpr bool kAllElse = false;
+#else
+constexpr bool kAllElse = true;
+#endif
+// Whether one of its requests asks the caller's rights over the owner.
+constexpr bool kReadsTheOwner =
+    kWhat == What::kOwner || kWhat == What::kSize || kWhat == What::kNothing;
 enum class Object {
   kClosed,
   kOpen,
   kWriter,
+  kWritten,
   kDeadHeld,
+  // Its last name went behind dcfs, which has not seen that.
+  kUnlinked,
   kRemoved,
   kRemovedWriter,
   kStub
 };
+
+// Whether the run takes any rows of the object, and looks at the invariant: a
+// planted mistake that is found without them need not (crux takes many times as
+// long where a check fails).
+#ifdef PLANTED
+constexpr bool kTellsOfRows = false;
+#else
+constexpr bool kTellsOfRows = true;
+#endif
 
 struct Case {
   Object object = Object::kClosed;
@@ -161,6 +179,12 @@ struct Case {
   RowThen row_then = RowThen::kThere;
   Refresh refresh = Refresh::kWorks;
   bool stat_then_fails = false;
+  // The row's attributes are unknown, though nobody has it open; or known, of a
+  // file that is open for reading with no record of that
+  // (FileHolds::HoldForReading).
+  bool other_attributes = false;
+  // The database says nothing of the xattrs.
+  bool unknown_xattrs = false;
 };
 
 constexpr InodeId kStub = -5;
@@ -170,6 +194,10 @@ bool IsRemoved(const Case &c) {
 }
 bool IsWriter(const Case &c) {
   return c.object == Object::kWriter || c.object == Object::kRemovedWriter;
+}
+// Whether dcfs has it as one that the kernel may store to until it forgets it.
+bool IsWritten(const Case &c) {
+  return c.object == Object::kWriter || c.object == Object::kWritten;
 }
 bool IsOpen(const Case &c) { return c.object == Object::kOpen || IsWriter(c); }
 
@@ -261,6 +289,15 @@ void WhatMustBeTold(const Case &c) {
   g_request.xattr_stays = c.capability_absent || !takes_the_capability;
 }
 
+ObjectState TheObjectOf(const Case &c) {
+  return {.is_dir = c.directory,
+          .links = IsRemoved(c) ? 0 : g_setattr.before.links,
+          .open = IsOpen(c),
+          .written = IsWritten(c),
+          .unseen = IsOpen(c) || g_setattr.unseen,
+          .row = !IsRemoved(c)};
+}
+
 void AnObject(const Case &c) {
   g_request = {};
   g_setattr = {};
@@ -278,14 +315,21 @@ void AnObject(const Case &c) {
   g_request.in_a_chown = c.in_a_chown;
   if (c.root) g_request.caller = 0;
   g_setattr.before = AnyAttributes(c.directory);
+  g_setattr.last_recorded = AnyAttributes(c.directory);
   g_setattr.after = AnyAttributes(c.directory);
   g_request.owner = g_setattr.before.owner;
   g_request.group = g_setattr.before.group;
   g_request.mode = static_cast<uint16_t>(g_setattr.before.mode);
   // Of a removed object the database has nothing, nor of the attributes of one
   // that may change unseen.
-  g_setattr.unseen = IsWriter(c) || c.object == Object::kDeadHeld;
-  if (IsOpen(c) || g_setattr.unseen) g_request.db.attributes = Known::kNo;
+  g_setattr.unseen =
+      IsWriter(c) || IsWritten(c) || c.object == Object::kDeadHeld;
+  if (c.object == Object::kUnlinked) {
+    g_setattr.before.links = g_setattr.after.links = 0;
+  }
+  bool known = !IsOpen(c) && !g_setattr.unseen && c.object != Object::kUnlinked;
+  if (known == c.other_attributes) g_request.db.attributes = Known::kNo;
+  if (c.unknown_xattrs) g_request.db.xattr = g_request.db.other = Known::kNo;
   if (IsRemoved(c)) {
     g_request.db = {
         .xattr = Known::kNo, .other = Known::kNo, .attributes = Known::kNo};
@@ -302,6 +346,13 @@ void AnObject(const Case &c) {
   g_setattr.refresh = c.refresh;
   g_setattr.stat_then_fails = c.stat_then_fails;
   WhatMustBeTold(c);
+  if (kTellsOfRows && c.object != Object::kStub) {
+    AnyRowsOf(TheObjectOf(c));
+  }
+#if defined(VACUITY_ACCEPT) || defined(VACUITY_REFUSE)
+  // (That there are such rows is all that these ask of them.)
+  g_request.has_rows = false;
+#endif
 }
 
 // The object's record as a removed one, which has its attributes as they were.
@@ -352,6 +403,7 @@ void CheckError(const Case &c, const absl::Status &answer) {
       Check(error == ESTALE, "error");
       return;
     case Step::kCaller:
+    case Step::kReadOwner:
     case Step::kStatRemoved:
     case Step::kSyscall:
     case Step::kSyscallThatChanged:
@@ -423,7 +475,7 @@ void CheckAnswer(const Case &c, const absl::Status &answer) {
   CheckUnreadLine(c);
   CheckTheStamp(c);
   // What stays true is not read from the disk again for nothing.
-  if (!IsRemoved(c)) {
+  if (!IsRemoved(c) && !c.unknown_xattrs) {
     Check(!g_request.xattr_stays || g_request.db.xattr == Known::kBefore,
           "forgotten-for-nothing");
     Check(!g_request.other_stays || g_request.db.other == Known::kBefore,
@@ -435,7 +487,8 @@ void CheckAnswer(const Case &c, const absl::Status &answer) {
 void CheckAllIsRecorded(const Case &c) {
   const KnownOf &db = g_request.db;
   bool unseen = c.object == Object::kDeadHeld;
-  bool attributes = !IsOpen(c) && !unseen && !c.no_times;
+  bool attributes = !IsOpen(c) && !IsWritten(c) && !unseen && !c.no_times &&
+                    c.object != Object::kUnlinked;
   Check((db.attributes == Known::kAfter) == attributes,
         "attributes-not-recorded");
   Check(g_request.other_stays || (db.other == Known::kAfter) == !unseen,
@@ -478,19 +531,20 @@ void ProveRequest(const Case &c) {
   Storage<DirCacheFS> fs;
   new (&fs.value) DirCacheFS(ctx.get(), options.value, absl::UnixEpoch());
   if (IsOpen(c)) {
-    ((fs.value.*MemberOf(HoldsTag())).*MemberOf(OpenFilesHeldTag()))
-        .insert(kRequestInode);
+    NoteOpen(fs.value, kRequestInode);
   }
   if (IsWriter(c)) {
-    ((fs.value.*MemberOf(HoldsTag())).*MemberOf(OpenForWriteTag()))
-        .insert(kRequestInode);
+    NoteOpenForWriting(fs.value, kRequestInode);
   }
+  if (IsWritten(c)) NoteWritten(fs.value, kRequestInode);
   Storage<FuseRequest> fuse;
   InodeId id = c.object == Object::kStub ? kStub : kRequestInode;
 
   absl::Status answer = fs.value.Setattr(fuse.value, id, request.value);
 
   CheckWhatIsKnownIsTrue();
+  CheckTheInvariant();
+  CheckWhatIsNoted(IsNotedAsReleased(fs.value, kRequestInode));
   CheckAnswer(c, answer);
   Check(!record.value.second.capability_removed || !IsOpen(c) ||
             c.failing == Step::kCaller,
@@ -502,10 +556,10 @@ void ProveRequest(const Case &c) {
 #endif
 }
 
-constexpr Object kObjects[] = {Object::kClosed,  Object::kOpen,
-                               Object::kWriter,  Object::kDeadHeld,
-                               Object::kRemoved, Object::kRemovedWriter,
-                               Object::kStub};
+constexpr Object kObjects[] = {
+    Object::kClosed,  Object::kOpen,          Object::kWriter,
+    Object::kWritten, Object::kDeadHeld,      Object::kUnlinked,
+    Object::kRemoved, Object::kRemovedWriter, Object::kStub};
 
 // Who asks, and for what.
 void ProveTheCallers(Object object) {
@@ -583,6 +637,27 @@ void ProveTheReply(Object object) {
   ProveRequest({.object = object, .stat_then_fails = true});
 }
 
+void ProveTheFailures() {
+  for (uint64_t step = 1; step <= static_cast<uint64_t>(kLastStep); ++step) {
+    // (Below, where the attributes are not known: no other one takes it.)
+    if (static_cast<Step>(step) == Step::kReadOwner) continue;
+    for (Object object : {Object::kClosed, Object::kWriter, Object::kRemoved}) {
+      ProveRequest({.object = object, .failing = static_cast<Step>(step)});
+    }
+  }
+}
+
+void ProveUnknownAttributes() {
+  for (Object object : {Object::kClosed, Object::kOpen}) {
+    ProveRequest({.object = object, .other_attributes = true});
+    if (kReadsTheOwner) {
+      ProveRequest({.object = object,
+                    .failing = Step::kReadOwner,
+                    .other_attributes = true});
+    }
+  }
+}
+
 void Prove() {
   if (kTheReply) {
     for (Object object : {Object::kClosed, Object::kOpen, Object::kDeadHeld,
@@ -591,16 +666,16 @@ void Prove() {
     }
     return;
   }
+  if (kWhat == What::kSize && kTheWays) ProveTheWaysToTruncate();
+  if (!kAllElse) return;
   for (Object object : kObjects) {
     ProveRequest({.object = object});
     ProveRequest({.object = object, .directory = true});
     ProveRequest({.object = object, .server = true});
   }
-  for (uint64_t step = 1; step <= static_cast<uint64_t>(kLastStep); ++step) {
-    for (Object object : {Object::kClosed, Object::kWriter, Object::kRemoved}) {
-      ProveRequest({.object = object, .failing = static_cast<Step>(step)});
-    }
-  }
+  ProveTheFailures();
+  ProveUnknownAttributes();
+  ProveRequest({.unknown_xattrs = true});
   ProveRequest({.owns = false});
   ProveRequest({.capability_absent = true});
   ProveRequest({.may_record_capability = false});
@@ -611,7 +686,6 @@ void Prove() {
   for (Object object : {Object::kClosed, Object::kRemoved}) {
     ProveTheCallers(object);
   }
-  if (kWhat == What::kSize) ProveTheWaysToTruncate();
   if (kWhat == What::kNothing) {
     ProveTheWrites(Object::kWriter);
     ProveTheWrites(Object::kRemovedWriter);
