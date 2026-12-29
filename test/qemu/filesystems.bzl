@@ -38,6 +38,7 @@ GENERAL_FAMILIES = [
     "credentials_test",
     "cut_removal_test",
     "link_count_race_test",
+    "mmap_truncate_race_test",
     "names_random_test",
     "pjdfstest_chown_native_test",
     "pjdfstest_chown_test",
