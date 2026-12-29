@@ -46,17 +46,25 @@
 // (harness_release_file.cc); and that a removed object is not a written file
 // too (RetiredInMemory, BeginWriting, NoteRowBack).
 //
-// Not covered: a commit that fails but is durable; a file on NFS whose last
-// name became one of the client's own (Context::hidden_files), or of which more
-// may change unseen (Context::files_unseen, a suspect file); LifetimeTable
-// itself (its stub counts); two inodes in one ForgetMulti; a batch that gives
-// back less than the kernel has, or that names the inode again after its last
-// lookup; a file kept for a dead connection (EndWrittenHold then keeps its
-// row); an inode that a failed last release left in Context::open_files, which
-// stays there; what else a last FORGET lets go (placeholders_, walks_,
-// Context::keeps_atime, Context::owner_is_mapped); DESTROY; another id than
-// this one, whose hash crux would have to follow; that each stub is what its
-// function does.
+// And on NFS (the runs with NFS), where dcfs keeps a removed file by a hidden
+// name: all of that; and at the last FORGET, and no sooner, the hidden names of
+// the file wait to be removed, and those of a removed object that has no other
+// name go, once no descriptor is left by which the client would keep it
+// (hidden_change_of_a_file has their removal).
+//
+// Assumed there: only dcfs changes the file's links. So not covered is a late
+// object (HiddenFiles::IsLate), whose links the last request of a killed run
+// may still take away.
+//
+// Not covered: a commit that fails but is durable; a dead mount's reads
+// (Context::files_unseen); LifetimeTable itself (its stub counts); two inodes
+// in one ForgetMulti; a batch that gives back less than the kernel has, or that
+// names the inode again after its last lookup; a file kept for a dead
+// connection (EndWrittenHold then keeps its row); an inode that a failed last
+// release left in Context::open_files, which stays there; what else a last
+// FORGET lets go (placeholders_, walks_, Context::keeps_atime,
+// Context::owner_is_mapped); DESTROY; another id than this one, whose hash crux
+// would have to follow; that each stub is what its function does.
 
 #include <array>
 #include <cstdint>
@@ -73,6 +81,9 @@
 #include "tools/parser_proof/open_file_state.h"
 #include "tools/parser_proof/open_ghost.h"
 #include "tools/parser_proof/written_forgotten.h"
+#ifdef NFS
+#include "tools/parser_proof/nfs_file_ghost.h"
+#endif
 
 namespace dcfs {
 namespace {
@@ -248,6 +259,28 @@ void CheckForgotten(DirCacheFS &fs, const Before &before, const Kept &kept) {
         "rows-of-another-file");
 }
 
+#ifdef NFS
+// Whether the hidden names of the file are to go with the last FORGET.
+bool PutOnNfs(World &world, const Before &before, const Kept &kept) {
+  if (!before.removed) return false;
+  RemovedFile &removed = RemovedObjects(world.fs()).Find(kId)->second;
+  removed.row.backing_ino = kFileIno;
+  g_nfs_file.row_given_back =
+      RemovedObjects(world.fs()).identities().Reinstated(kId);
+  // Only a link of dcfs's gives a removed object a name, one that a resolve
+  // found too, whose answer was lost.
+  Assume(kept.named || g_open.links_there == 0);
+  return !removed.named;
+}
+
+void CheckHiddenNames(bool go) {
+  bool last = kGives != Gives::kLess;
+  Check(g_nfs_file.forgotten == last, "names-wait");
+  go = go && last;
+  Check(g_nfs_file.removals == (go ? 1 : 0), "names-of-a-forgotten-file");
+}
+#endif
+
 // How many the FORGET gives back.
 uint64_t AnyOfThoseGivenBack(uint64_t lookups) {
   uint64_t given = Any64("nlookup");
@@ -271,8 +304,14 @@ uint64_t AnyOfThoseGivenBack(uint64_t lookups) {
 void Prove() {
   World world;
   DirCacheFS &fs = world.fs();
+#ifdef NFS
+  PutHiddenFiles(world.ctx());
+#endif
   Before before = AnyFile(world.ctx(), fs, world.device(), /*others=*/false);
   Kept kept = AnyKept(world, before);
+#ifdef NFS
+  bool names_go = PutOnNfs(world, before, kept);
+#endif
   g_open.failed = false;
   g_open.failed_closes = 0;
   g_open.unread = 0;
@@ -293,6 +332,9 @@ void Prove() {
   Check(g_open.replies == 1, "replies");
   CheckLog(before, kept);
   CheckTheInvariant(fs, before);
+#ifdef NFS
+  CheckHiddenNames(names_go);
+#endif
   if (kGives == Gives::kLess) {
     CheckStillKnown(fs, before, kept, kept.lookups - given);
 #ifdef VACUITY_ACCEPT

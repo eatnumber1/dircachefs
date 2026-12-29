@@ -47,6 +47,11 @@
 // - what the next start relies on (cache_invariant.h, EachClauseOnDisk) holds
 //   at each commit and at the end.
 //
+// And on NFS (the run with NFS), where dcfs keeps a removed file by a hidden
+// name: all of that; and once, after the rest, dcfs comes to the hidden names,
+// when it has nothing open of the file but its opens, if those stay
+// (hidden_change_leave has what it does then).
+//
 // Assumed: the invariant, before; fewer than 2^30 opens. That a program's open
 // is an open file of the backing file if it was registered is the kernel's
 // (test/qemu/guest/kernel_facts_lease_test.cc).
@@ -60,7 +65,10 @@
 // deletes and the records of removed objects (ForgetEveryRecord), which are
 // stubs here; a written file that lost a name (WrittenFiles::LostAName) or has
 // a descriptor since an earlier close; another id than this one, whose hash
-// crux would have to follow; that each stub is what its function does.
+// crux would have to follow; that each stub is what its function does; and, on
+// NFS, a delete that was refused and a removal that nobody could read
+// (PendingDeletes), whose descriptors may be open yet when dcfs comes to the
+// hidden names, and a late object (HiddenFiles::IsLate).
 
 #include <array>
 #include <cstddef>
@@ -76,6 +84,9 @@
 #include "tools/parser_proof/open_file_state.h"
 #include "tools/parser_proof/open_ghost.h"
 #include "tools/parser_proof/stop_ghost.h"
+#ifdef NFS
+#include "tools/parser_proof/nfs_file_ghost.h"
+#endif
 
 namespace dcfs {
 namespace {
@@ -238,6 +249,9 @@ void CheckTheOpens(DirCacheFS &fs) {
 void Prove() {
   World world(Any64("max-held"));
   DirCacheFS &fs = world.fs();
+#ifdef NFS
+  PutHiddenFiles(world.ctx());
+#endif
   AnyStop(world);
 
   g_log = {.named = kLines};
@@ -256,9 +270,13 @@ void Prove() {
   }
   bool has_write_fd = now.write_fd != SharedFd::WriteFd::kNone;
   bool own_fd = g_found.own_fd && now.held;
-  Check(g_open.kernel.open ==
-            (now.held ? 1 : 0) + (has_write_fd ? 1 : 0) + (own_fd ? 1 : 0),
-        "descriptors");
+  int of_the_opens =
+      (now.held ? 1 : 0) + (has_write_fd ? 1 : 0) + (own_fd ? 1 : 0);
+  Check(g_open.kernel.open == of_the_opens, "descriptors");
+#ifdef NFS
+  Check(g_nfs_file.stops == 1, "hidden-names-left");
+  Check(g_nfs_file.open_at_the_stop == of_the_opens, "removed-while-open");
+#endif
   Check(!g_open.kernel.registered, "registration-left");
   Check(g_open.exists || !g_found.before.exists, "row-lost");
   Check(!g_open.exists || g_found.before.exists || g_found.named,

@@ -62,15 +62,25 @@
 // Assumed: the invariant; that a file's links go down behind dcfs, if at all,
 // and not while the cache knows its attributes; fewer than 2^30 opens.
 //
-// Not covered: a commit that fails but is durable; a file on NFS whose last
-// name became one of the client's own (Context::hidden_files), or of which more
-// may change unseen (Context::files_unseen, a suspect file);
-// Context::unmarked_holds after the release; other files' opens in the same
-// tables (of the written ones that have a descriptor only the count is there);
-// the opens that a dead connection leaves (EndOpensNoProgramHas); an unlinked
-// file whose row could not be read, which stays; another id than this one,
-// whose hash crux would have to follow; that each stub is what its function
-// does.
+// And on NFS (the run with NFS), where dcfs keeps a removed file by a hidden
+// name: all of that; the row also goes if it could be read before the release
+// and counted no link, though the file's read counts a name that the client
+// made; and once the row is gone, and the kernel does not know the inode, the
+// file's hidden names go, when no descriptor of it is left, but one of a
+// removal that nobody could read (hidden_change_of_a_file has their removal,
+// and what it logs is not in these stubs).
+//
+// Assumed there: only dcfs changes the file's links. So not covered is a late
+// object (HiddenFiles::IsLate), whose links the last request of a killed run
+// may still take away.
+//
+// Not covered: a commit that fails but is durable; a dead mount's reads
+// (Context::files_unseen); Context::unmarked_holds after the release; other
+// files' opens in the same tables (of the written ones that have a descriptor
+// only the count is there); the opens that a dead connection leaves
+// (EndOpensNoProgramHas); an unlinked file whose row could not be read, which
+// stays; another id than this one, whose hash crux would have to follow; that
+// each stub is what its function does.
 
 #include <linux/stat.h>
 
@@ -91,6 +101,9 @@
 #include "tools/parser_proof/open_file_state.h"
 #include "tools/parser_proof/open_ghost.h"
 #include "tools/parser_proof/release_counts_ghost.h"
+#ifdef NFS
+#include "tools/parser_proof/nfs_file_ghost.h"
+#endif
 
 namespace dcfs {
 namespace {
@@ -341,12 +354,21 @@ void CheckWhatIsNoted(DirCacheFS &fs) {
 void Prove() {
   World world(Any64("max-held"));
   DirCacheFS &fs = world.fs();
+#ifdef NFS
+  PutHiddenFiles(world.ctx());
+#endif
   Before before = AnyFile(world.ctx(), fs, world.device(), /*others=*/true);
   bool had_write_fd = SharedFdOf(fs, kId).write_fd != SharedFd::WriteFd::kNone;
   Released open = AnyOpen(world, before);
   g_open.failed = false;
   g_open.begins = 0;
   g_open.unheld = g_open.no_reopen = 0;
+#ifdef NFS
+  g_nfs_file.may_be_open = open.unread_removal ? 1 : 0;
+  // What is kept of a removed object goes at the kernel's last FORGET of it
+  // (harness_forget.cc).
+  Assume(!before.removed || open.known);
+#endif
   open.unmarked = UnmarkedHolds(fs).contains(kId);
   g_open.failed_closes = 0;
   g_log = {.named = kLines};
@@ -392,6 +414,11 @@ void Prove() {
   }
   CheckTheInvariant(fs, before);
   CheckWhatIsNoted(fs);
+#ifdef NFS
+  Check(!g_nfs_file.forgotten, "names-wait");
+  Check(g_nfs_file.removals == (g_counts.deleted && !open.known ? 1 : 0),
+        "names-of-a-closed-file");
+#endif
 #ifdef VACUITY_ACCEPT
   if (answer.ok() && g_counts.deleted && RemovedObjects(fs).Contains(kId)) {
     Check(false, "vacuity-accept");
