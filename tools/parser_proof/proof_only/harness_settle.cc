@@ -22,7 +22,8 @@
 // noted twice, since crux can't look a second
 // time in the table from which the first may have taken it; several objects;
 // another id than this one, whose hash crux would have to follow; what is
-// logged; who asks for it (harness_dispatch.cc); that each stub is what its
+// logged; who asks for it (harness_dispatch.cc, and
+// NoteRemoved); that each stub is what its
 // function does.
 
 #include "dcfs/dir_cache_fs.h"

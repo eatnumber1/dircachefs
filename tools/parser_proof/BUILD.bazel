@@ -3111,10 +3111,10 @@ call_proof(
             "answer",
             "  LogPhase3Failure(kOp, recorded);\n  mutation.End();\n" +
             "  SettleRemoval(removal, recorded.ok());\n" +
-            "  // The lifetime model's",
+            "  NoteRemoved(child.id, was_held);\n",
             "  RETURN_IF_ERROR(recorded);\n  mutation.End();\n" +
             "  SettleRemoval(removal, recorded.ok());\n" +
-            "  // The lifetime model's",
+            "  NoteRemoved(child.id, was_held);\n",
         ),
         (
             "an_interrupt_looked_for",

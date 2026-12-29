@@ -1502,6 +1502,10 @@ class DirCacheFS : private Bookkeeping {
   // The lifetime model's step `step` of `id` (formal/lifetime.tla): the
   // protocol event, with what dcfs keeps for it now.
   void NoteLifetime(InodeId id, LifetimeStep step, uint64_t arg = 0);
+  // The model's step of a removal of one of `id`'s names (its Remove and
+  // Settle), at its end: a removed record that the request's resolve gave a row
+  // back for goes first.
+  void NoteRemoved(InodeId id, bool was_held);
   // Open() of a file that is not a boundary stub.
   absl::Status OpenInode(FuseRequest &req, InodeId id,
                          const OpenRequest &request);
