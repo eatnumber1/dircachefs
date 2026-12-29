@@ -453,8 +453,11 @@ TEST(RulesGenTest, TheKeysOfUseAreTogetherAndRight) {
             .problem = "has purpose, who but lacks applies_when"},
            {.from = "[everyone]",
             .to = "[janitor]",
-            .problem = "who janitor is not one of everyone, session, "
-                       "integration, worker"},
+            .problem = "who janitor is not one of everyone, session, worker"},
+           {.from = "[everyone]",
+            .to = "[integration]",
+            .problem =
+                "who integration is not one of everyone, session, worker"},
            {.from = "[everyone]", .to = "[]", .problem = "who is empty"},
            {.from = "You write a test.",
             .to = " ",

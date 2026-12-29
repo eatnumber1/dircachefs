@@ -58,8 +58,8 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   F1075).
   [process](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/chesterton-fence.md)
 - Only the merge queue moves main; every agent pushes its own branches and opens
-  pull requests; only Integration publishes a release; confirm destructive
-  actions first. [process](/docs/rules/process/never-push.md),
+  pull requests; any agent publishes a release once russ approves it; confirm
+  destructive actions first. [process](/docs/rules/process/never-push.md),
   [process](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/confirm-destructive.md)
 - Docker on this machine is production: an agent uses only a container, image,
   volume or network that an agent made, never prunes and leaves the daemon alone

@@ -166,8 +166,8 @@ rules of what you are about to do.
 - [Who pushes and publishes](docs/rules/process/never-push.md): Only the merge
   queue may move main. An agent must not push main by force. An agent may push a
   branch. An agent must not push the branch of another session. An agent may
-  open a pull request. Only Integration may publish a release. Integration must
-  not push a tag without the approval of russ.
+  open a pull request. An agent may publish a release only with the approval of
+  russ. An agent must not push a tag without the approval of russ.
 - [How a range is submitted](docs/rules/process/landing.md): A change must be a
   single commit on main. An author must submit a range through the merge queue.
   The merge queue must not submit a range that fails the presubmit check. Before
@@ -175,6 +175,7 @@ rules of what you are about to do.
   agent may queue a pull request. Before an agent queues a change of the
   presubmit check, a reviewer must accept the change of the presubmit check. An
   author must not accept the change of the presubmit check of the author. Only
-  russ may approve a submission without the merge queue.
+  russ may approve a submission without the merge queue. An agent may submit a
+  range without the merge queue only with the approval of russ.
 - [Search before you write a helper](docs/rules/style/search-before-writing.md):
   Before an author adds a helper, the author must search the helper catalogue.

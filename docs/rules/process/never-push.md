@@ -13,13 +13,13 @@ layout: bullet
 title: Who pushes and publishes
 index: process
 index_order: 280
-index_text: Only the merge queue moves main; every agent pushes its own branches and opens pull requests; only Integration publishes a release; confirm destructive actions first.
+index_text: Only the merge queue moves main; every agent pushes its own branches and opens pull requests; any agent publishes a release once russ approves it; confirm destructive actions first.
 ---
 
 Only the merge queue may move main. An agent must not push main by force. An
 agent may push a branch. An agent must not push the branch of another session.
-An agent may open a pull request. Only Integration may publish a release.
-Integration must not push a tag without the approval of russ.
+An agent may open a pull request. An agent may publish a release only with the
+approval of russ. An agent must not push a tag without the approval of russ.
 
 <!-- background -->
 
@@ -59,6 +59,8 @@ GIT_SSH_COMMAND='ssh -i ~/.ssh/dcfs_deploy -o IdentitiesOnly=yes' \
 ```
 
 The repository is public, so what must not be on `main` must not be in a
-branch or a pull request either. No tag is pushed but a release's, on russ's
-word. To publish a release is to push its tag and put its files on GitHub's
-releases page.
+branch or a pull request either. Any agent may publish a release once russ
+has approved that release, which covers its tag (russ, 2026-12-29: "ok", and
+"ok to your suggestion"; until then only Integration published a release).
+No tag is pushed but a release's, on russ's word. To publish a release is to
+push its tag and put its files on GitHub's releases page.
