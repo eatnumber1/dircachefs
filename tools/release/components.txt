@@ -5,7 +5,7 @@
 # the bundle test.
 #
 # SBOM name | display name | linked repository (canonical) or - | licence (empty
-# for a linked repository: tools/licenses.json's) | note | texts
+# for a linked repository: tools/licenses.bzl's) | note | texts
 #
 # A row is added with a component, and a component can leave the binary, so
 # the list does not only shrink.

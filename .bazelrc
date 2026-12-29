@@ -16,9 +16,12 @@ startup --host_jvm_args=-Djava.net.preferIPv4Stack=true
 # heap stayed committed for the 3 hours of --max_idle_secs. Measured on
 # Bazel 9.2.0 from a cold server: the peak live heap of `build`, `test` and
 # `coverage` of the small and medium tests, --nobuild over //..., was 318,
-# 359 and 343 MB, and of a real `bazel test //dcfs/... //tools/...` 450 MB. 2g
-# is about 4x that peak: headroom, since a server out of memory fails the build.
-startup --host_jvm_args=-Xmx2g
+# 359 and 343 MB, and of a real `bazel test //dcfs/... //tools/...` 450 MB.
+# On 2026-12-29 an analysis of all of //... left 737 MB, and 1,099 with
+# bedrock's checks of each target (below). A presubmit that ran many tests
+# after it was out of memory with 2g. 3g is headroom: a server out of memory
+# fails the build.
+startup --host_jvm_args=-Xmx3g
 # The parallel collector, with two threads for the machine's many servers
 # (russ, 2026-12-25: "ok to parallelgc"). A cold server's tree checks, six
 # BUILD edits and an analysis took 901 and 915 CPU seconds with it, 1014 and
@@ -195,7 +198,7 @@ build --per_file_copt=(bedrock|dcfs|fusewire)/testonly/.*\\.cc@-Wno-reserved-ide
 # tools/base/fhtest.c is carried unmodified (tools/carried_copies.txt), so its
 # author's style is not ours to fix; the approved_settings_fixture holds an
 # ABSL_FLAG, a global with a constructor, on purpose.
-build --per_file_copt=tools/base/fhtest\\.c@-w
+build --per_file_copt=tools/base/fhtest\\.c@-Wno-implicit-int-conversion,-Wno-shorten-64-to-32,-Wno-unsafe-buffer-usage
 build --per_file_copt=tools/approved_settings_fixture\\.cc@-Wno-global-constructors
 #
 # Only in test sources and the mains of our programs: gtest's TEST() and
@@ -447,7 +450,7 @@ common:remote --local_test_jobs=2
 # with that limit and 16 without, both with --jobs=64. The limit is there to
 # save memory, but 3,740 compiles and lints took the server to 498 MB of live
 # heap without it and 495 with it, and a presubmit's 12,647 actions with
-# --jobs=200 to 907 of the 2,048 it may have.
+# --jobs=200 to 907.
 common:remote --noexperimental_throttle_remote_action_building
 # Every remote test runs under //tools:stage, which stages its runfiles as
 # CI's sandbox does and runs it as uid 1001 when it starts as root (F1612).
@@ -557,3 +560,10 @@ build:tsan --@bedrock//tools/build_settings:sanitizer=tsan
 # As MSan's: a report ends the process at once, so that it also counts in a
 # child that a signal ends. guest/init has the same for the guests.
 test:tsan --test_env=TSAN_OPTIONS=halt_on_error=1
+
+# bedrock's checks of each target that is built: its files, the licences of what
+# is linked (tools/licenses.bzl), and the programs of the machine that it uses.
+build --aspects=@bedrock//checks:defs.bzl%source_checks
+build --@bedrock//checks:exceptions=//:source_checks.txt
+build --@bedrock//checks:licenses=//tools:licenses
+import %workspace%/tools/host_programs.bazelrc

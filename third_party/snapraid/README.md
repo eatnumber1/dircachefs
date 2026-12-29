@@ -79,8 +79,8 @@ GPL-3.0-or-later License"; the RAID library `raid/` is GPL-2.0-or-later, the Tom
 `tommyds/` BSD-2-Clause, with `tommyds/tommyhash.c` also MIT: its header cites
 LICENSES/MIT, which the pin does not ship).
 Test-only and a separate program, never linked into dcfs or a shipped binary:
-`tools/licenses.json` declares the repository, `//tools:gpl_link_test` walks
-the shipped binaries only, and the binary is `testonly`.
+`tools/licenses.bzl` declares the repository, bedrock's checks read
+what the shipped binaries link, and the binary is `testonly`.
 
 ## Updating the pin
 

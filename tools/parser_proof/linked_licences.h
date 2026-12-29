@@ -27,10 +27,10 @@ struct DeclaredLicences {
   // own headers).
   absl::flat_hash_map<std::string, std::string> files;
   // By the name before `//` in a label, the other repositories (`decl` of
-  // tools/licenses.json).
+  // tools/licenses.bzl).
   absl::flat_hash_map<std::string, std::string> repositories;
   // The labels of the single files of other repositories whose use is
-  // unrestricted (`exempt` of tools/licenses.json): headers under the LGPL, of
+  // unrestricted (`exempt` of tools/licenses.bzl): headers under the LGPL, of
   // which dcfs uses what section 5 allows (//tools/licence_use:tree_test).
   absl::flat_hash_set<std::string> unrestricted;
 };

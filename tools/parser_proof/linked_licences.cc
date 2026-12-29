@@ -157,7 +157,7 @@ std::vector<std::string> RefusedInModule(absl::Span<const std::string> labels,
     std::optional<std::string_view> licence = LicenceOf(label, licences);
     if (!licence.has_value()) {
       refused.push_back(absl::StrCat(
-          label, ": its repository has no licence in tools/licenses.json"));
+          label, ": its repository has no licence in tools/licenses.bzl"));
     } else if (!MayBeLinked(*licence, side)) {
       refused.push_back(absl::StrCat(label, ": ", *licence));
     }

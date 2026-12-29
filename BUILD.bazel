@@ -8,6 +8,7 @@ tree_files()
 # the lock file and the pins the SBOM test
 # reads (//tools/sbom:sbom_test).
 exports_files([
+    "source_checks.txt",
     "LICENSE",  # the release bundle's notices (tools/release)
     "docs/plan/notes/F1338-guest-distro/plan-2026-12-15.md",  # same
     ".bazelrc",  # //tools:downloader_config_test (25.84)
