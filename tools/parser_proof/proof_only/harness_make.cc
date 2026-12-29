@@ -24,12 +24,14 @@
 //   the name is gone again. One that the syscall denies though it was made, as
 //   on a soft NFS mount whose server's answer is lost, is answered to a program
 //   so that the kernel looks for the name again (ESTALE).
-// - But for CREATE, any other object that is not made is answered with the
-//   errno of what ended the request: ENOTSUP in a directory on the boundary,
-//   ESTALE in one that has no row, and that of the statement, of the open of
-//   the directory or of the syscall that failed. But where the name may be
-//   there after the syscall, a program is told ESTALE too, unless the errno is
-//   EEXIST or ENOENT.
+// - Any other object that is not made is answered with the errno of what ended
+//   the request: ENOTSUP in a directory on the boundary, ESTALE in one that has
+//   no row, and that of the statement, of the open of the directory or of the
+//   syscall that failed. But where the name may be there after the syscall, a
+//   program is told ESTALE too, unless the errno is EEXIST or ENOENT.
+// - A CREATE that finds the name there and may open what is there (no O_EXCL)
+//   tells a program ESTALE, so that it does; for anyone else dcfs opens it, and
+//   tells the errno of that. An ELOOP is told as EEXIST.
 // - A request that ends before its syscall leaves what is known of the names,
 //   unless a directory cannot be opened for the syscall.
 // - dcfs asks the kernel to drop its attributes of the directory after any
@@ -69,10 +71,9 @@
 // state that such a run may begin with, or a directory with no row, in which
 // nothing is made.
 
-// Not covered: a CREATE in a directory on the boundary, or a name in
-// mountpoints=; an object with xattrs; a MKNOD of a FIFO, a socket or a device;
-// a CREATE that opens a file that was there, or that dcfs has open or holds
-// already, or one that is write-only; a statx of the new object's descriptor
+// Not covered: a name in mountpoints=; an object with xattrs; a MKNOD of a
+// FIFO, a socket or a device; a CREATE that opens a file that was there, or
+// that dcfs has open or holds already; a statx of the new object's descriptor
 // that says ENOENT; a drop of the kernel's attributes that fails, which dcfs
 // only logs; a commit that fails but is durable; a directory whose row's delete
 // was refused (PendingDeletes), which has no link, so that nothing can be made
@@ -100,6 +101,7 @@
 #include <sys/stat.h>
 
 #include <cerrno>
+#include <cstdint>
 
 #include "absl/status/status.h"
 #include "dcfs/dir_cache_fs.h"
@@ -247,7 +249,9 @@ void Prove() {
 #endif
   if (kIsOpened) {
     g_names.opens_what_it_makes = true;
-    g_names.flags = O_CREAT | (Either("writable") ? O_RDWR : O_RDONLY);
+    uint32_t writes = Either("write-only") ? O_WRONLY : O_RDWR;
+    g_names.flags = O_CREAT | (Either("exclusive") ? O_EXCL : 0) |
+                    (Either("reads") ? O_RDONLY : writes);
   }
   g_names.db.rows[kDestination] = {.present = false};
   MayKnowTheName(0);
@@ -258,7 +262,7 @@ void Prove() {
   });
 
   [[maybe_unused]] bool success = CheckAfterMaking(answer);
-  if (!kIsOpened) CheckErrorOfMaking(answer);
+  CheckErrorOfMaking(answer);
   Check(!g_names.known_dirty || NotedNeeds() == NeedsOfTheMade(),
         "noted-needs");
   // The open is there exactly if it was replied.

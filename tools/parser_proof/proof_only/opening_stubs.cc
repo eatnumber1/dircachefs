@@ -60,8 +60,9 @@ absl::StatusOr<FileDescriptor> OpenFileAt(Context &, const Credentials &caller,
   Check(g_names.asked && !g_names.done && !g_names.by_a_program,
         "open-what-is-there");
   Check(caller.uid == g_names.caller && name == "a", "open-another");
-  Check(std::cmp_equal(flags, g_names.flags), "open-what-is-there-flags");
-  return AnyErrno();
+  Check(std::cmp_equal(flags, g_names.flags) && (flags & O_EXCL) == 0,
+        "open-what-is-there-flags");
+  return RefusedSyscall();
 }
 
 // absl::StatusOr<DirCacheFS::CountedOpen> as it lies in memory.
@@ -102,7 +103,7 @@ absl::Status Hold(InodeId id, bool writable) {
   Check(writable == ((g_names.flags & O_ACCMODE) != O_RDONLY), "hold-writable");
   Check(!g_names.in_flight && g_names.transactions == 0, "hold-early");
   // The kernel gets the file to store to with the reply, not before.
-  if (Fails("hold")) return AnyErrno();
+  if (Fails("hold")) return ToldOfTheUnnamed(AnyErrno());
   Made().unseen = true;
   Made().written = Made().written || writable;
   Made().held = true;
