@@ -33,6 +33,7 @@
 #include "bedrock/escape.h"
 #include "bedrock/fd.h"
 #include "bedrock/ioctl_requests.h"
+#include "bedrock/span_of.h"
 #include "bedrock/sqlite.h"
 #include "bedrock/status.h"
 #include "dcfs/context.h"
@@ -144,6 +145,24 @@ bool IsCreate(const std::string &kind) {
   return kind == "create" || kind == "linkcreate";
 }
 
+bool IsListing(const std::string &kind) {
+  return kind == "readdir" || kind == "readdirplus" || kind == "readdirmore";
+}
+
+// The state of the row of a name that nobody has probed yet.
+std::string_view UnprobedStateOf(Context &ctx, Ino dir, std::string_view name) {
+  absl::StatusOr<sqlite3::Statement *> stmt = ctx.db.Prepared(
+      "SELECT 1 FROM dentries "
+      "WHERE parent = ? AND name = ? AND d_ino IS NOT NULL");
+  CHECK_OK(stmt.status());
+  CHECK_OK((*stmt)->Bind(1, dir));
+  CHECK_OK((*stmt)->Bind(2, BlobOf(name)));
+  absl::StatusOr<bool> listed = (*stmt)->Step();
+  CHECK_OK(listed.status());
+  CHECK_OK((*stmt)->Reset());
+  return *listed ? "listed" : "unknown";
+}
+
 bool IsMutation(const std::string &kind) {
   return IsCreate(kind) || kind == "unlink" || kind == "rename" ||
          kind == "attrchange";
@@ -220,8 +239,8 @@ TraceRecorder::Mapping TraceRecorder::Map(const Frame &r, Ino dir) {
       break;
     case Op::kReaddirplus:
       // A continuation (offset >= 1) has no "." entry, so it never
-      // refreshes the directory's attributes: to the model, a readdir.
-      if (r.ino == dir) request(r.offset < 1 ? "readdirplus" : "readdir");
+      // refreshes the directory's attributes.
+      if (r.ino == dir) request(r.offset < 1 ? "readdirplus" : "readdirmore");
       break;
     case Op::kMknod:
     case Op::kMkdir:
@@ -451,7 +470,8 @@ TraceRecorder::State TraceRecorder::SnapshotState(Context &ctx, Ino dir) {
   State out;
   {
     absl::StatusOr<sqlite3::Statement *> stmt = ctx.db.Prepared(
-        "SELECT d.name, d.state, i.backing_ino, i.btime_s, i.btime_ns "
+        "SELECT d.name, iif(d.d_ino IS NULL, d.state, 'listed'), "
+        "i.backing_ino, i.btime_s, i.btime_ns "
         "FROM dentries d LEFT JOIN inodes i ON i.id = d.inode "
         "WHERE d.parent = ? ORDER BY d.name");
     CHECK_OK(stmt.status());
@@ -517,11 +537,9 @@ TraceRecorder::State TraceRecorder::SnapshotState(Context &ctx, Ino dir) {
       inflight == ctx.fills.inflight.end() ? 0 : inflight->second);
   if (resolving_ != dir) return out;
   for (auto &[name, value] : out.dent) {
-    if (absl::c_any_of(resolves_waiting_, [&](const auto &waiting) {
-          return waiting.name == name;
-        })) {
-      value = "unknown";
-    }
+    auto waiting = absl::c_find_if(
+        resolves_waiting_, [&](const auto &w) { return w.name == name; });
+    if (waiting != resolves_waiting_.end()) value = waiting->before;
   }
   return out;
 }
@@ -838,7 +856,7 @@ bool TraceRecorder::ModelReplies(const Req &req, int err) {
     return (req.syscall_seen && !req.syscall_ok && err == req.syscall_errno) ||
            (err == ENOENT && !req.begun) || err == EAGAIN;
   }
-  return (req.kind == "readdir" || req.kind == "readdirplus") && err == EAGAIN;
+  return IsListing(req.kind) && err == EAGAIN;
 }
 
 void TraceRecorder::Replied(Context & /*ctx*/, int errnum) {
@@ -1003,10 +1021,13 @@ void TraceRecorder::SyncEnd(Context &ctx, const absl::Status &status) {
 // frame is a READDIR's (offset 0: no continuation), with no FUSE reply: its
 // reply line carries the frame's status, as a frame inside a request does.
 // Its list checks, population and reply are then the readdir's own lines.
-void TraceRecorder::RereadBegin(Context &ctx, Ino dir) {
+void TraceRecorder::RereadBegin(Context &ctx, Ino dir, Op like) {
   Enter("RereadBegin");
   frames_.push_back(
-      Frame{.kind = Frame::Kind::kRequest, .op = Op::kReaddir, .ino = dir});
+      // (The directory's own attributes come apart: a Readdirplus that goes
+      // on.)
+      Frame{
+          .kind = Frame::Kind::kRequest, .op = like, .ino = dir, .offset = 1});
   After(ctx);
 }
 
@@ -1311,8 +1332,7 @@ void TraceRecorder::ListingStep(Context &ctx, Ino dir, std::string_view ev,
   if (!Traced(dir)) return;
   Frame *rf = InnermostRequest();
   Mapping m = rf != nullptr ? Map(*rf, dir) : Mapping{};
-  if (m.kind != Mapping::Kind::kRequest ||
-      (m.req_kind != "readdir" && m.req_kind != "readdirplus")) {
+  if (m.kind != Mapping::Kind::kRequest || !IsListing(m.req_kind)) {
     Unexplained(ctx, dir, "a listing's step outside a readdir");
     return;
   }
@@ -1320,7 +1340,7 @@ void TraceRecorder::ListingStep(Context &ctx, Ino dir, std::string_view ev,
       rf->reqs.contains(dir) ? rf->reqs[dir] : Open(*rf, dir, m.req_kind);
   Emit(ctx, dir, &req, ev, fields);
   req.listed = served;
-  if (served && req.kind == "readdir") req.terminal = true;
+  if (served && req.kind != "readdirplus") req.terminal = true;
 }
 
 void TraceRecorder::ListChecked(Context &ctx, Ino dir, bool complete) {
@@ -1348,7 +1368,9 @@ void TraceRecorder::NamesReadAlone(Context &ctx, Ino dir) {
 void TraceRecorder::ListResolves(Context &ctx, Ino dir, std::string_view name) {
   Enter("ListResolves");
   if (resolving_.has_value()) {
-    resolves_waiting_.push_back({.name = std::string(name)});
+    resolves_waiting_.push_back(
+        {.name = std::string(name),
+         .before = std::string(UnprobedStateOf(ctx, dir, name))});
     return;
   }
   // The model's fill snapshot is taken after this, as after LookupDecided. (Of
@@ -2118,7 +2140,7 @@ void TraceRecorder::FileReleased(Context &ctx, Ino id, bool writable,
 // --- Interrupts -------------------------------------------------------------
 
 void TraceRecorder::ListingInterrupted(Context &ctx, Ino dir, Req &req) {
-  bool listing = req.kind == "readdir" || req.kind == "readdirplus";
+  bool listing = IsListing(req.kind);
   if (!Traced(dir) || !listing || !req.arrived || req.listed) return;
   if (std::exchange(req.interrupted, true)) return;
   if (resolving_ == dir && !resolves_waiting_.empty()) {

@@ -214,12 +214,13 @@ sudo mount -t dcfs -o cache_db=/var/lib/dcfs/media.db \
 (Where `mount` does not run mount helpers, run `mount.dcfs` itself with the
 same arguments, e.g. `sudo mount.dcfs -o ... /srv/media /mnt/media`.)
 
-The first lookup of a name, and the first listing of a directory, read the
-backing disk and record everything about what they give (attributes, file
-handle, symlink target, xattrs). A directory listed to its end once, by
-`find /mnt/media -ls` or `ls -lR`, is read from the cache afterwards, also after
-dcfs is restarted. Opening a
-file for reading or writing does spin the disk up.
+The first lookup of a name reads the backing disk and records everything about
+what it finds (attributes, file handle, symlink target, xattrs), and so does the
+first listing of a directory, of each file whose attributes it is asked for: an
+`ls` that shows names alone may read just those. A directory listed to its end
+once, by `find /mnt/media -ls` or `ls -lR`, is read from the cache afterwards,
+also after dcfs is restarted. Opening a file for reading or writing does spin
+the disk up.
 
 ### Remounting
 

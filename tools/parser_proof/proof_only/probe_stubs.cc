@@ -438,8 +438,8 @@ absl::StatusOr<ResolvedNames> ResolveNames(Context &ctx, InodeId parent,
 
 // The one name of a directory that is not listed, if the cache had one there.
 absl::StatusOr<std::vector<UnknownRow>> ListUnknownRows(Context &, InodeId dir,
-                                                        int64_t cursor,
-                                                        int64_t) {
+                                                        int64_t cursor, int64_t,
+                                                        ListingOf) {
   std::vector<UnknownRow> rows;
   if (Either("unknown-rows")) {
     AskedOf(dir).name = true;

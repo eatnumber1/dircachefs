@@ -332,8 +332,6 @@ struct InterruptCase {
   // A listing's getdents64 calls at the most, if it is interrupted before the
   // first. Every other request makes none.
   int reads = 1;
-  // Sweep only the first this many backing calls (-1: all).
-  int max_at = -1;
   // What it replies, interrupted or not.
   int error = 0;
 };
@@ -342,19 +340,18 @@ struct InterruptCase {
 // statx and ReadGeneration; a refresh is an OpenNode and a statx): the code's
 // form of the model's Run(kind). A lookup resolves its one name (an OpenNode
 // and a statx). A population's are its OpenNode and statx, and the volume's
-// mark; then the listing resolves one name if it has none to answer with, and
-// asks for its maximum name length. A readdirplus refreshes its first entry.
-// Every other request makes each call that it makes uninterrupted.
+// mark, and it asks for its maximum name length; a readdirplus resolves one
+// name before that if it has none to answer with. A readdirplus refreshes its
+// first entry. Every other request makes each call that it makes uninterrupted.
 const InterruptCase kInterruptCases[] = {
     {.scenario = "lookup", .run = 4},
     {.scenario = "lookup_refresh", .run = 4},
     // Of an object that an NFS client's handle names and the cache has lost.
     {.scenario = "lookup_handle", .run = 5},
-    {.scenario = "readdir_uncached", .run = 10, .reads = 2},
+    {.scenario = "readdir_uncached", .run = 6, .reads = 2},
     // Its names' end, too: there is no name to give before it.
     {.scenario = "readdir_empty", .run = 6, .reads = 2},
-    // Its listing's first calls only: the probes after are as above.
-    {.scenario = "readdir_large", .run = 10, .max_at = 8},
+    {.scenario = "readdir_large", .run = 6},
     {.scenario = "readdirplus", .run = 4},
     {.scenario = "readdirplus_parent", .run = 4},
     // The first unknown name's end is at the directory's OpenNode: then "."'s
@@ -436,10 +433,9 @@ TEST(InterruptSweepTest, BackingCallsAfterAnInterruptStayWithinTheRun) {
       run.End();
     }
     int total = static_cast<int>(every.size());
-    int n = c.max_at < 0 ? total : std::min(total, c.max_at);
     SweepRun worst;
     int64_t most_other = 0;
-    for (int at = -1; at < n; ++at) {
+    for (int at = -1; at < total; ++at) {
       SweepRun r = RunInterrupted(c, at, total);
       most_other = std::max(most_other, r.other);
       if (!r.within) findings.push_back(r.what);

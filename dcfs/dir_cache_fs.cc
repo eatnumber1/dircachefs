@@ -5076,14 +5076,15 @@ int64_t RowsToRead(size_t budget,
 }  // namespace
 
 absl::StatusOr<DirCacheFS::KnownRows> DirCacheFS::ListKnown(
-    InodeId dir, int64_t cursor, int64_t end, size_t room,
+    InodeId dir, int64_t cursor, int64_t end, ListingOf of, size_t room,
     absl::FunctionRef<size_t(std::string_view)> entry_size,
     absl::optional_ref<const DirectoryReading> reading) {
   KnownRows known = {.listed = {}, .room = room, .full = false};
-  RETURN_IF_ERROR(ListDir(
-      ctx_, dir, cursor,
+  RETURN_IF_ERROR(ListEntries(
+      ctx_, dir, cursor, of,
       [&](std::string_view name, InodeId child, int64_t next_cursor,
-          const CachedAttr *absl_nullable attr) -> absl::StatusOr<bool> {
+          const CachedAttr *absl_nullable attr,
+          const ListedAs *absl_nullable listed) -> absl::StatusOr<bool> {
         if (next_cursor > end) return false;
         if (reading.has_value() && !reading->names.contains(name)) return true;
         // Stop once the reply is full: the kernel will call again from the
@@ -5096,7 +5097,13 @@ absl::StatusOr<DirCacheFS::KnownRows> DirCacheFS::ListKnown(
                                 .next_cursor = next_cursor,
                                 .attr = attr != nullptr
                                             ? std::optional<CachedAttr>(*attr)
-                                            : std::nullopt});
+                                            : std::nullopt,
+                                .alone = {}});
+        if (listed != nullptr) {
+          known.listed.back().alone = {.name = std::string(name),
+                                       .ino = listed->ino,
+                                       .type = listed->type};
+        }
         known.room -= size;
         return true;
       },
@@ -5150,7 +5157,7 @@ absl::Status DirCacheFS::ResolveForListing(
 absl::StatusOr<ListingState> DirCacheFS::StateAfterResolving(
     InodeId dir, int64_t cursor, Resolved &resolved) {
   ASSIGN_OR_RETURN(ListingState state,
-                   GetListingState(ctx_, dir, resolved.asked));
+                   GetListingState(ctx_, dir, resolved.asked, resolved.of));
   if (state.complete) return state;
   if (resolved.waiting_since.has_value()) {
     ASSIGN_OR_RETURN(int64_t epoch, DirEpoch(ctx_, dir));
@@ -5162,22 +5169,30 @@ absl::StatusOr<ListingState> DirCacheFS::StateAfterResolving(
   // Whatever stopped the listing is asked again, of what `dir` holds now.
   resolved.stopped = ReadOn(dir, resolved);
   if (IsReadFailure(resolved.stopped)) return resolved.stopped;
-  return GetListingState(ctx_, dir, resolved.asked);
+  return GetListingState(ctx_, dir, resolved.asked, resolved.of);
 }
 
 absl::StatusOr<ListingState> DirCacheFS::FirstListingState(InodeId dir,
                                                            int64_t cursor,
                                                            Resolved &resolved) {
-  ASSIGN_OR_RETURN(ListingState state, GetListingState(ctx_, dir, cursor));
+  ASSIGN_OR_RETURN(ListingState state,
+                   GetListingState(ctx_, dir, cursor, resolved.of));
   if (state.complete) return state;
   ASSIGN_OR_RETURN(resolved.waiting_since, ReadingWaits(ctx_, dir));
   if (resolved.waiting_since.has_value()) return state;
+  return StateAfterReading(dir, cursor, resolved);
+}
+
+absl::StatusOr<ListingState> DirCacheFS::StateAfterReading(InodeId dir,
+                                                           int64_t cursor,
+                                                           Resolved &resolved) {
   RETURN_IF_ERROR(ReadOn(dir, resolved));
-  return GetListingState(ctx_, dir, cursor);
+  return GetListingState(ctx_, dir, cursor, resolved.of);
 }
 
 absl::Status DirCacheFS::ReadOn(InodeId dir, Resolved &resolved) {
   ASSIGN_OR_RETURN(bool every_name, ListUntilComplete(ctx_, dir));
+  resolved.has_read = true;
   resolved.waiting_since = std::nullopt;
   if (!every_name) {
     ASSIGN_OR_RETURN(resolved.waiting_since, DirEpoch(ctx_, dir));
@@ -5193,11 +5208,11 @@ absl::StatusOr<std::vector<UnknownRow>> DirCacheFS::UnknownToList(
     return std::vector<UnknownRow>();
   }
   return ListUnknownRows(ctx_, dir, resolved.asked,
-                         RowsToRead(known.room, entry_size));
+                         RowsToRead(known.room, entry_size), resolved.of);
 }
 
 absl::StatusOr<std::vector<DirCacheFS::Listed>> DirCacheFS::ListCached(
-    InodeId dir, int64_t cursor, size_t budget,
+    InodeId dir, int64_t cursor, ListingOf of, size_t budget,
     absl::FunctionRef<size_t(std::string_view)> entry_size) {
   // A readdir reply is built from the cached dentries (its offsets are
   // their rowids), so it needs the names recorded, not just read. The first
@@ -5213,49 +5228,51 @@ absl::StatusOr<std::vector<DirCacheFS::Listed>> DirCacheFS::ListCached(
   // reported (EAGAIN), not populated again.
   // TODO(coroutines): wait for what kept it from being recorded instead.
   RETURN_IF_ERROR(AskAgainForNamesOfClient(ctx_, dir));
-  Resolved resolved = {.asked = cursor};
+  Resolved resolved = {.of = of, .asked = cursor};
   ASSIGN_OR_RETURN(ListingState state,
                    FirstListingState(dir, cursor, resolved));
 
   // Now every name there has a row, or every one that the reading has come to,
-  // but some may be unknown (docs/design.md,
-  // "Readdir"). A round takes the known names before the first unknown one that
-  // it has not `asked` for; if the reply has room for that too, the round
-  // resolves it and those after it for the next. Each round resolves a name or
-  // is the last. So is the one after kProbesOfOneRequest probes, if the reply
-  // has a name: a short one, which the next request continues.
-  // Invariants (formal/listing.tla): no name is given from behind an unknown
-  // one, and the reply is empty only if every name after `cursor` is known or
-  // was just found gone. No syscall comes between a round's look for unknown
-  // names and its walk, nor from the last one to the return, so no name can
-  // become unknown in between (formal/README.md, readdirplus_unlocked).
+  // but some may be unknown, as a listed one is to a listing of kObjects
+  // (docs/design.md, "Readdir"). A round takes the known names before the first
+  // unknown one that it has not `asked` for; if the reply has room for that
+  // too, the round resolves it and those after it for the next. Each round
+  // resolves a name or is the last. So is the one after kProbesOfOneRequest
+  // probes, if the reply has a name: a short one, which the next request
+  // continues. Invariants (formal/listing.tla): no name is given from behind an
+  // unknown one, and the reply is empty only if every name after `cursor` is
+  // known or was just found gone. No syscall comes between a round's look for
+  // unknown names and its walk, nor from the last one to the return, so no name
+  // can become unknown in between (formal/README.md, readdirplus_unlocked).
   while (true) {
     int64_t end =
         state.first_unknown.value_or(std::numeric_limits<int64_t>::max());
     ASSIGN_OR_RETURN(KnownRows known,
-                     ListKnown(dir, cursor, end, budget, entry_size,
+                     ListKnown(dir, cursor, end, of, budget, entry_size,
                                /*reading=*/std::nullopt));
     ASSIGN_OR_RETURN(std::vector<UnknownRow> unknown,
                      UnknownToList(dir, state, known, resolved, entry_size));
-    if (resolved.stopped.ok() && !state.complete && unknown.empty() &&
-        known.listed.empty() && !known.full) {
-      // None that the reading has come to is there after `cursor`.
-      // An empty reply would be the end, so it reads another part.
-      RETURN_IF_ERROR(ReadOn(dir, resolved));
-      ASSIGN_OR_RETURN(state, GetListingState(ctx_, dir, resolved.asked));
+    ListingStep step = NextStep(
+        {.of_names = of == ListingOf::kNames,
+         .complete = state.complete,
+         .has_read = resolved.has_read,
+         .probed = resolved.probed,
+         .stopped = !resolved.stopped.ok(),
+         .has_name = !known.listed.empty(),
+         .is_full = known.full,
+         .unknown_next = !unknown.empty(),
+         .unknown_fits = !unknown.empty() &&
+                         entry_size(unknown.front().name) <= known.room});
+    if (step == ListingStep::kReadOn) {
+      ASSIGN_OR_RETURN(state, StateAfterReading(dir, resolved.asked, resolved));
       continue;
     }
-    bool whole =
-        unknown.empty() || entry_size(unknown.front().name) > known.room;
-    bool any = !known.listed.empty();
-    if (resolved.stopped.ok()
-            ? whole || (any && resolved.probed >= kProbesOfOneRequest)
-            : any) {
+    if (step == ListingStep::kReply) {
       // Model: ReaddirStep (or the readdir's Arrive) serving.
       ctx_.events->ListChecked(ctx_, dir, true);
       return std::move(known.listed);
     }
-    if (!resolved.stopped.ok()) {
+    if (step == ListingStep::kFail) {
       ctx_.events->ListChecked(ctx_, dir, false);
       return resolved.stopped;
     }
@@ -5280,7 +5297,8 @@ absl::StatusOr<std::vector<DirCacheFS::Listed>> DirCacheFS::ListAlone(
     int64_t end = unknown.empty() ? std::numeric_limits<int64_t>::max()
                                   : unknown.front().cursor;
     ASSIGN_OR_RETURN(KnownRows known,
-                     ListKnown(dir, cursor, end, room, entry_size, reading));
+                     ListKnown(dir, cursor, end, ListingOf::kObjects, room,
+                               entry_size, reading));
     absl::c_move(known.listed, std::back_inserter(listed));
     room = known.room;
     if (known.full || unknown.empty()) return listed;
@@ -5297,11 +5315,11 @@ absl::StatusOr<std::vector<DirCacheFS::Listed>> DirCacheFS::ListAlone(
 }
 
 absl::StatusOr<std::vector<DirCacheFS::Listed>> DirCacheFS::ListFrom(
-    InodeId dir, off_t off, size_t budget,
+    InodeId dir, off_t off, ListingOf of, size_t budget,
     absl::FunctionRef<size_t(std::string_view)> entry_size,
     OpenDirectory &open) {
   int64_t cursor = CursorFromOffset(off);
-  if (!open.read_failed) return ListCached(dir, cursor, budget, entry_size);
+  if (!open.read_failed) return ListCached(dir, cursor, of, budget, entry_size);
   if (off == 0 || !open.reading.has_value()) {
     ASSIGN_OR_RETURN(open.reading, ReadNamesAlone(ctx_, dir, cursor));
   }
@@ -5760,9 +5778,9 @@ absl::Status DirCacheFS::ListNames(InodeId dir, size_t size, off_t off,
   if (off < 1) used += DirEntrySize(".");
   if (off < 2) used += DirEntrySize("..");
   // First, before any syscall: see ListCached.
-  ASSIGN_OR_RETURN(
-      std::vector<Listed> listed,
-      ListFrom(dir, off, size > used ? size - used : 0, DirEntrySize, open));
+  ASSIGN_OR_RETURN(std::vector<Listed> listed,
+                   ListFrom(dir, off, ListingOf::kNames,
+                            size > used ? size - used : 0, DirEntrySize, open));
   // Between the failure and the reply: an interrupt after some entries
   // were built replies those.
   absl::Status built = AppendDirEntries(dir, off, listed, open, entries);
@@ -5785,7 +5803,8 @@ absl::Status DirCacheFS::ListPlus(InodeId dir, size_t size, off_t off,
   std::vector<Listed> listed;
   do {
     // First, before any syscall: see ListCached.
-    ASSIGN_OR_RETURN(listed, ListFrom(dir, off, size > used ? size - used : 0,
+    ASSIGN_OR_RETURN(listed, ListFrom(dir, off, ListingOf::kObjects,
+                                      size > used ? size - used : 0,
                                       DirEntryPlusSize, open));
     // Between the failure and the reply: an interrupt after some entries
     // were built replies those.

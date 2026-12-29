@@ -10,26 +10,26 @@
 plain | start-new-cache | ms | 140
 plain | cold-lookup-depth3 | ms | 50
 plain | warm-lookup | ms | 0
-plain | cold-populate-big | ms | 2600
+plain | cold-populate-big | ms | 2610
 plain | backing-only-cold-ls-l-big | ms | 1660
-plain | warm-readdirplus-stat-big | ms | 210
+plain | warm-readdirplus-stat-big | ms | 130
 plain | cold-open-read | ms | 90
 plain | create | ms | 100
-plain | rename | ms | 150
+plain | rename | ms | 20
 plain | unlink | ms | 60
-plain | write-32m | ms | 120
+plain | write-32m | ms | 110
 plain | fsync-after-32m | ms | 80
 plain | write-fsync-32m | ms | 100
 plain | cold-read-32m | ms | 60
-plain | destroy-finishrun-500 | ms | 270
-plain | start-clean | ms | 240
-plain | start-after-crash-500-dirty | ms | 300
-plain | disk0-read | runs | 2746
-plain | disk0-read | bytes | 36676608
+plain | destroy-finishrun-500 | ms | 180
+plain | start-clean | ms | 150
+plain | start-after-crash-500-dirty | ms | 190
+plain | disk0-read | runs | 1425
+plain | disk0-read | bytes | 30692352
 plain | disk1-read | runs | 448
 plain | disk1-read | bytes | 46381056
-plain | disk0-write | runs | 3029
-plain | disk0-write | bytes | 211820544
+plain | disk0-write | runs | 3056
+plain | disk0-write | bytes | 210878464
 plain | disk0-flush | runs | 348
 plain | disk0-flush | bytes | 0
 plain | disk1-write | runs | 798
@@ -37,8 +37,8 @@ plain | disk1-write | bytes | 177213440
 plain | disk1-flush | runs | 68
 plain | disk1-flush | bytes | 0
 
-plain | clock-at-end | ns | 1700000012165166827
-plain | rng-at-end | hash | 4360712357001948092
+plain | clock-at-end | ns | 1700000010955166827
+plain | rng-at-end | hash | 5321969173257020563
 
 # Upper bounds, in the plain build: the backing disk's runs (disk 1, vdb)
 # may only fall. Each is plain's measurement (the sanitizer builds' were 3218
@@ -59,12 +59,12 @@ cost | daemon | io_backing_resize_calls | 0
 cost | daemon | io_backing_sync_calls | 4
 cost | daemon | io_backing_write_bytes | 0
 cost | daemon | io_backing_write_calls | 0
-cost | daemon | io_cache_read_bytes | 81837140
-cost | daemon | io_cache_read_calls | 19983
+cost | daemon | io_cache_read_bytes | 82373164
+cost | daemon | io_cache_read_calls | 20114
 cost | daemon | io_cache_resize_calls | 47
 cost | daemon | io_cache_sync_calls | 148
-cost | daemon | io_cache_write_bytes | 207964444
-cost | daemon | io_cache_write_calls | 94608
+cost | daemon | io_cache_write_bytes | 207024316
+cost | daemon | io_cache_write_calls | 94120
 cost | daemon | requests_CREATE | 1004
 cost | daemon | requests_FSYNC | 2
 cost | daemon | requests_GETATTR | 2009
@@ -78,5 +78,5 @@ cost | daemon | requests_RELEASE | 1005
 cost | daemon | requests_RELEASEDIR | 3
 cost | daemon | requests_RENAME | 1
 cost | daemon | requests_UNLINK | 1
-cost | daemon | steps | 1020270
+cost | daemon | steps | 1023279
 cost | daemon | transactions | 5343

@@ -46,7 +46,7 @@ power kind RevalTrace valid 8 events 15
 power kind LifetimeTrace valid 11 events 113
 power kind IdentTrace valid 11 events 140
 
-rename kind Trace valid 8 events 950
+rename kind Trace valid 8 events 949
 rename kind RevalTrace valid 3 events 6
 rename kind LifetimeTrace valid 24 events 697
 rename kind IdentTrace valid 24 events 735
@@ -56,7 +56,7 @@ rename cut dir dir-itself: a mutation of the directory itself at /dempty #1 afte
 rename cut dir dir-itself: a mutation of the directory itself at /dsrc #1 after 138
 rename cut dir dir-itself: a mutation of the directory itself at /e1 #1 after 47
 rename cut dir dir-itself: a mutation of the directory itself at /n1 #1 after 61
-rename cut dir link: a link into the directory at / #1 after 115
+rename cut dir link: a link into the directory at / #1 after 114
 
 setattr kind Trace valid 3 events 190
 setattr kind RevalTrace valid 1 events 2

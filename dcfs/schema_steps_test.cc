@@ -183,14 +183,14 @@ TEST_F(MadeUpStepsTest, AGapOrAWrongEndLeadsNowhere) {
 TEST(SchemaStepsTest, AStepKeepsWhatTheCacheHolds) {
   ASSERT_OK_AND_ASSIGN(sqlite3::Connection db, Database());
   ASSERT_THAT(Migrate(db, {.backing_ino = 2}), IsOk());
-  ASSERT_THAT(
-      db.ExecScript("INSERT INTO inodes (id, backing_ino, backing_gen, "
-                    "fuse_gen) VALUES (7, 70, 1, 12345);"
-                    "INSERT INTO dentries VALUES (1, x'64', 'present', 7);"
-                    "INSERT INTO xattrs (inode, name, state, value) "
-                    "VALUES (7, x'6b', 'present', x'76');"
-                    "INSERT INTO dirty (inode, seq) VALUES (7, 9)"),
-      IsOk());
+  ASSERT_THAT(db.ExecScript("INSERT INTO inodes (id, backing_ino, backing_gen, "
+                            "fuse_gen) VALUES (7, 70, 1, 12345);"
+                            "INSERT INTO dentries (parent, name, state, inode) "
+                            "VALUES (1, x'64', 'present', 7);"
+                            "INSERT INTO xattrs (inode, name, state, value) "
+                            "VALUES (7, x'6b', 'present', x'76');"
+                            "INSERT INTO dirty (inode, seq) VALUES (7, 9)"),
+              IsOk());
   constexpr std::array<SchemaStep, 1> kStep = {
       {{.from = kSchemaVersion,
         .sql = "ALTER TABLE inodes ADD COLUMN made_up INTEGER NOT NULL "
@@ -471,7 +471,8 @@ class DerivedNodeidsTest : public ::testing::Test {
             "(7, 70, 9, 333, 1, x'4600000000000000');"
             "INSERT INTO directories (inode, children_complete) VALUES "
             "(1, 1), (5, 1);"
-            "INSERT INTO dentries VALUES (1, x'64', 'present', 5), "
+            "INSERT INTO dentries (parent, name, state, inode) VALUES (1, "
+            "x'64', 'present', 5), "
             "(5, x'6c', 'present', 6), (1, x'66', 'present', 7), "
             "(5, x'6e', 'absent', NULL), (5, x'73', 'refused', NULL);"
             "INSERT INTO subvolumes VALUES (5, x'73', -9, 1, 0, 0, 0, 0, 0, 0, "

@@ -20,6 +20,7 @@
 #include <vector>
 
 #include "absl/algorithm/container.h"
+#include "absl/base/nullability.h"
 #include "absl/container/btree_set.h"
 #include "absl/container/flat_hash_set.h"
 #include "absl/functional/function_ref.h"
@@ -662,55 +663,117 @@ absl::StatusOr<uint32_t> GetGeneration(Context &ctx, InodeId id) {
 
 absl::Status ListDir(Context &ctx, InodeId dir, int64_t cursor,
                      ListDirCallback cb) {
-  return ListDir(
-      ctx, dir, cursor,
-      [&](std::string_view name, InodeId child, int64_t next_cursor,
-          const CachedAttr *) { return cb(name, child, next_cursor); });
+  return ListDir(ctx, dir, cursor,
+                 [&](std::string_view name, InodeId child, int64_t next_cursor,
+                     const CachedAttr *absl_nullable) {
+                   return cb(name, child, next_cursor);
+                 });
 }
 
 absl::Status ListDir(Context &ctx, InodeId dir, int64_t cursor,
                      ListDirAttrsCallback cb, int64_t batch_rows) {
-  const int64_t limit = std::clamp<int64_t>(batch_rows, 1, kListDirBatch);
-  struct Entry {
-    int64_t rowid;
-    std::string name;
-    InodeId child;
-    std::optional<CachedAttr> attr;  // only when the row's attributes are valid
-  };
+  return ListEntries(
+      ctx, dir, cursor, ListingOf::kObjects,
+      [&](std::string_view name, InodeId child, int64_t next_cursor,
+          const CachedAttr *absl_nullable attr,
+          const ListedAs *absl_nullable /*listed*/) {
+        return cb(name, child, next_cursor, attr);
+      },
+      batch_rows);
+}
+
+namespace {
+
+// An entry of a listing, in memory.
+struct Entry {
+  int64_t rowid = 0;
+  std::string name;
+  InodeId child = 0;
+  // Only when the row's attributes are valid.
+  std::optional<CachedAttr> attr = std::nullopt;
+  std::optional<ListedAs> listed = std::nullopt;
+};
+
+// Appends the first `limit` present names after `cursor` (with their inode
+// rows' attributes: one join, not a GetAttr per entry) and stubs, merged in
+// rowid order. Each half keeps the literal state of its partial index
+// (dentries_present, dentries_refused; see schema.sql), so each is a range scan
+// with no sort, and the merge reads only as far as the LIMIT. The attribute
+// columns of a stub are NULL: its row is not an inode's.
+absl::Status ReadEntries(Context &ctx, InodeId dir, int64_t cursor,
+                         int64_t limit, std::vector<Entry> &entries) {
+  ASSIGN_OR_RETURN(Statement * stmt,
+                   Query(ctx, kSqlListDir, dir, cursor, limit));
+  return stmt->ForEachRow([&](Statement &row) -> absl::Status {
+    Entry entry = {.rowid = row.Column<int64_t>(0),
+                   .name = row.Column<std::string>(1),
+                   .child = row.Column<int64_t>(2)};
+    // attrs_valid (NULL for a stub: false).
+    ASSIGN_OR_RETURN(bool valid, row.ColumnInRange<bool>(3));
+    if (valid && !IsHeldUnmarked(ctx, entry.child)) {
+      CachedAttr attr;
+      RETURN_IF_ERROR(DecodeAttr(row, 3, attr));
+      entry.attr = attr;
+    }
+    entries.push_back(std::move(entry));
+    return absl::OkStatus();
+  });
+}
+
+// The same of the listed names.
+absl::Status ReadListedEntries(Context &ctx, InodeId dir, int64_t cursor,
+                               int64_t limit, std::vector<Entry> &entries) {
+  constexpr int kType = 3;  // the column of kSqlListedRows
+  ASSIGN_OR_RETURN(Statement * stmt,
+                   Query(ctx, kSqlListedRows, dir, cursor, limit));
+  return stmt->ForEachRow([&](Statement &row) {
+    std::optional<int64_t> type = row.Column<std::optional<int64_t>>(kType);
+    entries.push_back(
+        {.rowid = row.Column<int64_t>(0),
+         .name = row.Column<std::string>(1),
+         .listed = ListedAs{.ino = row.Column<uint64_t>(2),
+                            .type = static_cast<mode_t>(type.value_or(0))}});
+    return absl::OkStatus();
+  });
+}
+
+// Adds the listed names to `entries`, which has the others: the first `limit`
+// of both, in the order of their rows.
+absl::Status AddListedEntries(Context &ctx, InodeId dir, int64_t cursor,
+                              int64_t limit, std::vector<Entry> &entries) {
+  size_t others = entries.size();
+  RETURN_IF_ERROR(ReadListedEntries(ctx, dir, cursor, limit, entries));
+  if (entries.size() == others) return absl::OkStatus();
+  // Each has its first ones, so the first of both are among these.
+  absl::c_sort(entries, [](const Entry &a, const Entry &b) {
+    return a.rowid < b.rowid;
+  });
+  if (std::ssize(entries) > limit) entries.resize(static_cast<size_t>(limit));
+  return absl::OkStatus();
+}
+
+}  // namespace
+
+absl::Status ListEntries(Context &ctx, InodeId dir, int64_t cursor,
+                         ListingOf of, ListNamesCallback cb,
+                         int64_t batch_rows) {
+  int64_t limit = std::clamp<int64_t>(batch_rows, 1, kListDirBatch);
   std::vector<Entry> batch;
   while (true) {
     batch.clear();
-    // Present names (with their inode rows' attributes: one join, not a
-    // GetAttr per entry) and stubs, merged in rowid order. Each half keeps
-    // the literal state of its partial index (dentries_present,
-    // dentries_refused; see schema.sql), so each is a range scan with no
-    // sort, and the merge reads only as far as the LIMIT. The attribute
-    // columns of a stub are NULL: its row is not an inode's.
-    ASSIGN_OR_RETURN(Statement * stmt,
-                     Query(ctx, kSqlListDir, dir, cursor, limit));
-    RETURN_IF_ERROR(stmt->ForEachRow([&](Statement &row) -> absl::Status {
-      Entry entry{row.Column<int64_t>(0), row.Column<std::string>(1),
-                  row.Column<int64_t>(2), std::nullopt};
-      // attrs_valid (NULL for a stub: false).
-      ASSIGN_OR_RETURN(bool valid, row.ColumnInRange<bool>(3));
-      if (valid && !IsHeldUnmarked(ctx, entry.child)) {
-        CachedAttr attr;
-        RETURN_IF_ERROR(DecodeAttr(row, 3, attr));
-        entry.attr = attr;
-      }
-      batch.push_back(std::move(entry));
-      return absl::OkStatus();
-    }));
-    // The statement is reset now, so callbacks may use the cache freely.
+    RETURN_IF_ERROR(ReadEntries(ctx, dir, cursor, limit, batch));
+    if (of == ListingOf::kNames) {
+      RETURN_IF_ERROR(AddListedEntries(ctx, dir, cursor, limit, batch));
+    }
+    // The statements are reset now, so callbacks may use the cache freely.
     for (const Entry &entry : batch) {
       ASSIGN_OR_RETURN(bool more,
                        cb(entry.name, entry.child, entry.rowid,
-                          entry.attr.has_value() ? &*entry.attr : nullptr));
+                          entry.attr.has_value() ? &*entry.attr : nullptr,
+                          entry.listed.has_value() ? &*entry.listed : nullptr));
       if (!more) return absl::OkStatus();
     }
-    if (static_cast<int64_t>(batch.size()) < limit) {
-      return absl::OkStatus();
-    }
+    if (std::ssize(batch) < limit) return absl::OkStatus();
     cursor = batch.back().rowid;
   }
 }
@@ -726,21 +789,30 @@ absl::StatusOr<bool> ChildrenComplete(Context &ctx, InodeId dir) {
 }
 
 absl::StatusOr<ListingState> GetListingState(Context &ctx, InodeId dir,
-                                             int64_t cursor) {
+                                             int64_t cursor, ListingOf of) {
   ASSIGN_OR_RETURN(Statement * stmt,
-                   Query(ctx, kSqlGetListingState, dir, cursor));
+                   Query(ctx,
+                         of == ListingOf::kNames ? kSqlGetListingState
+                                                 : kSqlGetObjectListingState,
+                         dir, cursor));
   ListingState state;
-  RETURN_IF_ERROR(ReadOne(*stmt, [&](Statement &row) -> absl::Status {
-                    ASSIGN_OR_RETURN(state.complete,
-                                     row.ColumnInRange<bool>(0));
-                    state.first_unknown = row.Column<std::optional<int64_t>>(1);
-                    return absl::OkStatus();
-                  }).status());
+  RETURN_IF_ERROR(
+      ReadOne(*stmt, [&](Statement &row) -> absl::Status {
+        ASSIGN_OR_RETURN(state.complete, row.ColumnInRange<bool>(0));
+        state.first_unknown = row.Column<std::optional<int64_t>>(1);
+        auto listed = row.Column<std::optional<int64_t>>(2);
+        if (listed.has_value()) {
+          state.first_unknown =
+              std::min(*listed, state.first_unknown.value_or(*listed));
+        }
+        return absl::OkStatus();
+      }).status());
   return state;
 }
 
 absl::StatusOr<bool> IsDirComplete(Context &ctx, InodeId dir) {
-  ASSIGN_OR_RETURN(ListingState state, GetListingState(ctx, dir, 0));
+  ASSIGN_OR_RETURN(ListingState state,
+                   GetListingState(ctx, dir, 0, ListingOf::kNames));
   return state.complete && !state.first_unknown.has_value();
 }
 
@@ -1273,13 +1345,23 @@ absl::Status UpsertRoot(Context &ctx, const FileHandle &handle,
 
 namespace {
 
-// Sets (parent, name) to `state` (pointing at `child` iff 'present'). An
+// Sets (parent, name) to `state` (pointing at `child` iff 'present'), an
+// unknown one as `listed` has it, if that is given. An
 // upsert rather than INSERT OR REPLACE: REPLACE deletes and reinserts,
 // giving the entry a new rowid, which would make an in-progress ListDir
 // (whose cursor is a rowid) see a renamed-over name twice.
 absl::Status PutDentry(Context &ctx, InodeId parent, std::string_view name,
-                       std::string_view state, std::optional<InodeId> child) {
-  return Execute(ctx, kSqlPutDentry, parent, Blob(name), state, child).status();
+                       std::string_view state, std::optional<InodeId> child,
+                       std::optional<ListedAs> listed = std::nullopt) {
+  std::optional<uint64_t> ino;
+  std::optional<int64_t> type;
+  if (listed.has_value()) {
+    ino = listed->ino;
+    if (listed->type != 0) type = int64_t{listed->type};
+  }
+  return Execute(ctx, kSqlPutDentry, parent, Blob(name), state, child, ino,
+                 type)
+      .status();
 }
 
 }  // namespace
@@ -1450,6 +1532,11 @@ absl::Status MarkUnknown(Context &ctx, InodeId parent,
     }
     return absl::OkStatus();
   });
+}
+
+absl::Status SetListed(Context &ctx, InodeId parent, std::string_view name,
+                       const ListedAs &listed) {
+  return PutDentry(ctx, parent, name, "unknown", std::nullopt, listed);
 }
 
 absl::Status EnsureDentry(Context &ctx, InodeId parent, std::string_view name) {
@@ -2995,7 +3082,8 @@ absl::Status RecordFailures(Context &ctx) {
 }
 
 absl::Status ClearDirty(Context &ctx, const SyncSnapshot &synced,
-                        std::span<const InodeId> keep, int64_t *cleared) {
+                        std::span<const InodeId> keep,
+                        int64_t *absl_nullable cleared) {
   // The rows BeginSync saw are those with seq <= synced.seq (Context::
   // dirty.seq: every later insert, and every keep below, takes a later
   // value), the snapshot formal/dcfs_sync.tla's S1From takes (ddirty,
@@ -3100,18 +3188,25 @@ absl::StatusOr<std::vector<HeldRow>> ListHeld(Context &ctx) {
   return held;
 }
 
-absl::StatusOr<std::vector<UnknownRow>> ListUnknownRows(Context &ctx,
-                                                        InodeId dir,
-                                                        int64_t cursor,
-                                                        int64_t limit) {
-  ASSIGN_OR_RETURN(Statement * stmt,
-                   Query(ctx, kSqlUnknownRows, dir, cursor, limit));
+absl::StatusOr<std::vector<UnknownRow>> ListUnknownRows(
+    Context &ctx, InodeId dir, int64_t cursor, int64_t limit, ListingOf of) {
   std::vector<UnknownRow> rows;
-  RETURN_IF_ERROR(stmt->ForEachRow([&](Statement &row) {
-    rows.push_back(UnknownRow{.cursor = row.Column<int64_t>(0),
-                              .name = row.Column<std::string>(1)});
-    return absl::OkStatus();
-  }));
+  auto read = [&](std::string_view sql) -> absl::Status {
+    ASSIGN_OR_RETURN(Statement * stmt, Query(ctx, sql, dir, cursor, limit));
+    return stmt->ForEachRow([&](Statement &row) {
+      rows.push_back(UnknownRow{.cursor = row.Column<int64_t>(0),
+                                .name = row.Column<std::string>(1)});
+      return absl::OkStatus();
+    });
+  };
+  RETURN_IF_ERROR(read(kSqlUnknownRows));
+  if (of == ListingOf::kNames) return rows;
+  RETURN_IF_ERROR(read(kSqlListedRows));
+  // Each has its first ones, so the first of both are among these.
+  absl::c_sort(rows, [](const UnknownRow &a, const UnknownRow &b) {
+    return a.cursor < b.cursor;
+  });
+  if (std::ssize(rows) > limit) rows.resize(static_cast<size_t>(limit));
   return rows;
 }
 

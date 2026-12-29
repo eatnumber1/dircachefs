@@ -6,6 +6,8 @@
 #define DCFS_LISTING_PART_H_
 
 #include <cstddef>
+#include <cstdint>
+#include <optional>
 
 #include "absl/functional/function_ref.h"
 
@@ -53,6 +55,53 @@ class PartReading {
 // has `room` bytes left: those that fit, by the size of each's entry.
 size_t NamesToProbe(size_t unknown, size_t room,
                     absl::FunctionRef<size_t(size_t)> entry_size);
+
+// A name that a reading of a directory met.
+struct NameMet {
+  uint64_t ino = 0;  // as the directory says
+  // By the row that the name has: the inode number of the object that it leads
+  // to, if it does, and whether it is a boundary's stub.
+  std::optional<uint64_t> leads_to = std::nullopt;
+  bool is_boundary = false;
+  // Whether it may be of dcfs's own, or of the NFS client's: no name of the
+  // directory to a program.
+  bool may_be_hidden = false;
+  bool may_be_the_clients = false;
+};
+
+// What the reading makes of the row of a name that it met.
+enum class RowOfNameMet {
+  kStays,    // it is right as far as the reading says
+  kListed,   // a listing may give the name with nobody looking at its object
+  kUnknown,  // only a look at its object tells if a listing may give it
+};
+RowOfNameMet RowOf(const NameMet &name);
+
+// How far a request has come with its listing.
+struct ListingSoFar {
+  // Of the names alone (READDIR), so that a listed one need not be probed.
+  bool of_names = false;
+  // The cache has every name of the directory, as a row.
+  bool complete = false;
+  // The request has read a part of the names.
+  bool has_read = false;
+  size_t probed = 0;      // how many names it has probed
+  bool stopped = false;   // it can resolve no more: an interrupt, or a failure
+  bool has_name = false;  // the reply has a name
+  bool is_full = false;   // and no room for the next known one
+  // The next name is unknown, and whether the reply has room for it.
+  bool unknown_next = false;
+  bool unknown_fits = false;
+};
+
+// What the request does next.
+enum class ListingStep {
+  kReadOn,  // reads another part of the names
+  kProbe,   // probes the unknown names that are next
+  kReply,   // replies what it has
+  kFail,    // replies why it stopped
+};
+ListingStep NextStep(const ListingSoFar &listing);
 
 }  // namespace dcfs
 

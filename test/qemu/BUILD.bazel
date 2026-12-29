@@ -10097,6 +10097,7 @@ qemu_cc_test(
         "//dcfs:instance_lock",
         "//dcfs:migrate",
         "//dcfs:mount_dcfs",
+        "//dcfs/testonly:schema_before_mark",
         "@absl//absl/container:btree",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",

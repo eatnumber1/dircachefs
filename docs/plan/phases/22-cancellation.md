@@ -650,9 +650,26 @@ counterexample is the second spin-up.
    probes only the unknown names that its reply has room for, at most 16. A
    population has no interruption point any more, and a listing one, before each
    probe but its first. This ends the wait that row F3120 is about.
-3. *A plain page probes nothing* (22.7b, item 4a). The dentry state `listed`:
-   the name is there, with the inode number and type that `getdents64` gave. A
-   `READDIR` gives it as it is, a lookup or a `READDIRPLUS` probes it, and a
-   mutation or an out-of-band change makes it unknown. A schema step.
-4. *Budgets and documents* (22.7e), with the measured longest wait of a `stat`
-   elsewhere during the first `ls` of 20,000 files.
+3. Done. *A plain page probes nothing* (22.7b, item 4a). A `listed` name is no
+   fifth state but an `unknown` row that has the inode number and type which
+   `getdents64` gave (schema 26), so that whatever makes a name unknown needs
+   nothing new. A `READDIR` gives it as it is, a lookup or a `READDIRPLUS`
+   probes it, and a mutation or an out-of-band change takes the two away.
+4. Done. *Budgets and documents* (22.7e). The budget is counted and not timed:
+   `ReadingInPartsTest` and `ProbesOfARequestTest` hold a request to one part
+   and 16 probes. dcfs serves one request at a time, so the longest wait of a
+   `stat` elsewhere is the longest request. Measured on 2026-12-28 in an
+   emulated guest (some ten times slower than the machine), a directory of
+   20,000 empty files on a tmpfs, an optimized build, in ms:
+
+   | The whole listing | Requests | Together | The longest |
+   |---|---|---|---|
+   | the first, names alone | 26 | 2,084 | 197 |
+   | the first with attributes, after that | 1,251 | 9,583 | 21 |
+   | names alone, after another program's change | 26 | 3,184 | 920 |
+   | with attributes, after another program's change | 1,251 | 10,280 | 930 |
+
+   Before 22.7 a request took as long as the third column, and a disk's seeks
+   with it. The measurement found that a plain listing after another program's
+   change still probed most names; it probes none now. What is left of that
+   listing's first request, a write of every row, is row F3281.

@@ -24,6 +24,10 @@
 (*    program has listed reads its own name alone (russ, 2026-12-28: "No,  *)
 (*    read only what was asked"); the disk idles, and the listing after it *)
 (*    spins it up again.                                                   *)
+(*  - spinup_plain_listing_apart, DirSpinOnce: a plain listing reads the    *)
+(*    names alone, for the same reason; the disk idles, and the first       *)
+(*    request that needs an object behind one (a readdirplus) spins it up   *)
+(*    again.                                                               *)
 (***************************************************************************)
 EXTENDS spinup
 =============================================================================
