@@ -289,6 +289,8 @@ each.
 - The first parameter of a cache function must be the `Context`. The first
   parameter of a protocol-event scope must be the recorder. [details](/docs/rules/style/context-first.md)
 - Code must not contain a mutable global, a singleton or a `thread_local`. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/no-globals.md)
+- An author must not create an environment variable. When third-party code needs an
+  environment variable, code may use the environment variable. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/no-environment-variables.md)
 - After startup, dcfs must reach an object by a descriptor or a file handle.
   After startup, dcfs must not use a path. [details](/docs/rules/style/no-paths-after-startup.md)
 - Only `dcfs/backing.cc`, the lower layers of `dcfs/backing.cc` and the startup
@@ -572,9 +574,9 @@ the knob must be a documented feature with a production default. [details](https
 
 ## Appendix A: Convergence
 
-Sites that break Google style or a rule above, as of e680508 plus step 25.1. Run each
-command from the repository root in bash. Rows marked (new) come from the
-2026-10-07 decisions. Google rules surveyed: formatting, includes,
+Sites that break Google style or a rule above, as of e680508 plus step 25.1.
+Run each command from the repository root in bash. Rows marked (new) come from
+the 2026-10-07 decisions. Google rules surveyed: formatting, includes,
 `using namespace`, `typedef`, `thread_local`, exceptions, casts, naming,
 header guards, `explicit` constructors, macros; for shell, indent, line
 length, shebang, `main`, `[[`, backticks; for Markdown, headings, bullets,

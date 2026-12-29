@@ -81,6 +81,7 @@
 | [No blocking call in a coroutine](/docs/rules/style/no-blocking-in-coroutines.md) | `style_matcher:blocking_in_coroutine` |
 | [No char * for strings](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/no-char-pointer-strings.md) | `style_matcher:char_pointer_string` |
 | [No intentional crashes, the checks](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/no-crashes-mechanized.md) | `//tools:banned_symbols_test`, `style_matcher:check_in_production` |
+| [No environment variables](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/no-environment-variables.md) | `groundrules:environment_variables` |
 | [No exceptions](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/no-exceptions.md) | `@bedrock//checks:compile_flags.bzl` |
 | [No first person in reference docs](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/no-first-person-in-reference-docs.md) | `groundrules:first_person_in_docs` |
 | [No function pointers for callables](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/no-function-pointers.md) | `style_matcher:function_pointer` |
