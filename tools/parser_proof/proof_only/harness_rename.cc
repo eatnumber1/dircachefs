@@ -89,7 +89,8 @@
 // the statements of BeginRename, for which there is a stub: that both names and
 // the attributes of all that the plan changes are unknown, and dirty, before
 // the syscall is assumed, and only that the plan names all that changes is
-// proved.
+// proved; a replaced object whose row the resolve gave back from its removed
+// record, which NoteRemoved settles (harness_settle.cc).
 
 // On NFS neither: a flag that the server takes (the client refuses each), names
 // that an earlier run left (HiddenFiles::IsPrior), and what the stubs do, each

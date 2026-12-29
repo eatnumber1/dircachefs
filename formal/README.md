@@ -3862,9 +3862,9 @@ refused at the next event. The traces validated are of local file systems.
 |---|---|
 | `NodeidStable` | (1) a nodeid the kernel holds resolves to the object it was handed out for, or to `ESTALE`, never to another (subvolumes' derived nodeids included) |
 | `ReferencedServed` | ... and never to `ESTALE`: the kernel's reference keeps a removed object reachable, as on a local filesystem (step 23.2); not for a subvolume the host deleted (`ESTALE` is its answer) |
-| `NotRetiredWhileReferenced` | (2) an object's row or removed record goes only when the kernel holds no lookup, no file is open and no held descriptor is left; a removed record never stands beside a row |
+| `NotRetiredWhileReferenced` | (2) an object's row or removed record goes only when the kernel holds no lookup, no file is open and no held descriptor is left; a removed record never stands beside a row, but in a removal whose resolve gave the row back |
 | `HeldOnlyWhileWritten` | (3) a `written_` entry (so a held descriptor) exists only for a file with a writable open since `k` last rose from 0, whose last `FORGET` has not come, and which still has its row (dcfs's own removal of its last link drops it) |
-| `WrittenUntilLastForget` | ... and such a file keeps it until its last `FORGET`, the only later event at which a store through a mapping after close can be seen |
+| `WrittenUntilLastForget` | ... and such a file keeps it until its last `FORGET`, the only later event at which a store through a mapping after close can be seen (one whose removed record is still there has no entry yet: `RemovedIdentities::Reinstated`) |
 | `ForgetKnown` | (4) no `FORGET` forgets a lookup dcfs did not count (`DropLookups`'s error path is unreachable) |
 | `LookupsExact`, `NothingLeaks` | (5) dcfs's count is the kernel's; a removed record and a `written_` entry exist only while the kernel holds the nodeid |
 | `KernelForgotAfterCrash`, `UnnamedRowsSwept` | (6) after a crash the kernel holds nothing and dcfs's memory is empty; once started, no row with nlink 0 and no name is left that nothing has open |
@@ -3893,10 +3893,20 @@ workers; a loaded machine takes up to three times as long).
 
 | Configuration | Test (tier) | Checks | States | Time |
 |---|---|---|---|---|
-| `MC_lifetime.cfg` | `lifetime_test` (medium) | names a, b (o1, o2), o3 to create, 2 row ids, lookups to 2, 2 opens per nodeid, 1 crash; every property | 384,684 (2026-12-25, with the rows a start keeps; 362,988 on 2026-12-20, with the relink, its failed record and its retry, and without a link of an unlinked non-O_TMPFILE object, which the kernel refuses; 317,992 before) | ~9 s |
-| `MC_lifetime_destroy_opens.cfg` | `lifetime_destroy_opens_test` (medium) | as above with 1 open per nodeid and `DestroyWithOpens`; every property | 105,813 (2026-12-25; 94,029 on 2026-12-20, with the relink and without the kernel-refused link; 107,281 before) | ~3 s |
+| `MC_lifetime.cfg` | `lifetime_test` (medium) | names a, b (o1, o2), o3 to create, 2 row ids, lookups to 2, 2 opens per nodeid, 1 crash; every property | 404,052 (2026-12-29, with a removal of a name that a failed relink gave; 384,684 on 2026-12-25, with the rows a start keeps; 362,988 on 2026-12-20, with the relink, its failed record and its retry, and without a link of an unlinked non-O_TMPFILE object, which the kernel refuses; 317,992 before) | ~9 s |
+| `MC_lifetime_destroy_opens.cfg` | `lifetime_destroy_opens_test` (medium) | as above with 1 open per nodeid and `DestroyWithOpens`; every property | 110,745 (2026-12-29; 105,813 on 2026-12-25; 94,029 on 2026-12-20, with the relink and without the kernel-refused link; 107,281 before) | ~3 s |
 | `MC_lifetime_stubs.cfg` | `lifetime_stubs_test` (medium) | 1 row id; the subvolumes of tree ids 1 and 2 at names 1 and 2, deleted and made again by the host (on tree id 3, with a new uuid) while dcfs runs or not, and a remount between runs that may hand a deleted one's tree id out again (`OutOfBand`; `ReferencedServed` then excludes subvolumes, whose answer once deleted is `ESTALE`). 358,330 on 2026-12-25. Run of 2026-12-15 on BuildBuddy's remote executors (`--config=remote`), when the stub counter gave way to derived nodeids; 344,314 on 2026-12-20, with the relink and without the kernel-refused link | 401,602 | 21 s |
 | `MC_lifetime_recovery.cfg` | `lifetime_recovery_test` (medium) | as `MC_lifetime.cfg` with 1 lookup and 1 open per nodeid and 2 crashes (one can come during the start's probe: steps 12.6, 12.6b); every property, `RecoveryIdempotent` included (every configuration checks it) | 33,108 (2026-12-25; 23,994 on 2026-12-20, with the relink; 23,082 before) | ~1 s |
+
+`dcfs/testonly/lifetime_machine.h` is the same model in C++, without the
+subvolumes, and with `LifetimeTable` in it: each step gives the table the inputs
+that the request gives it. The daemon uses that table for the counts of lookups
+alone as yet, and keeps `written_` and `removed_` itself (row F2004), so of
+those two the machine says nothing about the daemon. `lifetime_machine_test`
+goes through all its states, with the bounds of the first, second and last row
+above, and with three row ids. It has as many states as TLC finds, so a change
+of one of the two models shows there until the other has it too. With three row
+ids TLC finds 2,647,974 as well (2026-12-29, about a minute, not a test).
 
 Coverage (`-coverage 1`): on `MC_lifetime.cfg` every action fires except
 the subvolumes' (no `SubNames` there); `MC_lifetime_stubs.cfg` takes
@@ -4063,9 +4073,9 @@ and two opens, inside a fake of the kernel, the database and the backing
 filesystem that offers each request only where `LifetimeTrace.tla`'s step
 for it is enabled and answers each hold both ways, at a cap of one held
 descriptor and of none; a covering walk takes every edge once and writes the
-recorder's lines (`dcfs/testonly/life_lines.h`). Run of 2026-12-21: 105
-states and 714 edges at cap 1, 83 and 536 at cap 0; 356 traces, 3,660
-events, all valid, in `//formal:life_walk_{0..7}_test` (34 to 50 s each,
+recorder's lines (`dcfs/testonly/life_lines.h`). Run of 2026-12-29: 105
+states and 736 edges at cap 1, 83 and 548 at cap 0; 390 traces of 4,251 lines,
+all valid, in `//formal:life_walk_{0..7}_test` (34 to 50 s each,
 nearly all of it one JVM start per trace). The variants whose bug is a
 decision of the table's must reject it, each at a named event:
 `life_walk_drops_held_test`, `life_walk_drops_rec_test`,

@@ -3097,7 +3097,7 @@ TEST_F(DirCacheFSTest, AGenerationThatCannotBeReadIsAnError) {
 TEST_F(DirCacheFSTest, IdentityCheckRefusesAnotherObjectBehindTheHandle) {
   WriteFile(Path("f"));
   Start();
-  StartTrace(/*identities_only=*/true);
+  StartTrace(Traced::kIdentities);
   auto [lookup, entry] = Lookup(kRootInode, "f");
   ASSERT_EQ(lookup.error, 0);
   const InodeId f = static_cast<InodeId>(entry.nodeid);
@@ -3253,7 +3253,7 @@ TEST_F(DirCacheFSTest, IdentityCheckPassesARowWithoutABirthTime) {
 TEST_F(DirCacheFSTest, OutOfBandReplacementGetsEstaleFromItsHandle) {
   WriteFile(Path("f"));
   Start();
-  StartTrace(/*identities_only=*/true);
+  StartTrace(Traced::kIdentities);
   auto [lookup, entry] = Lookup(kRootInode, "f");
   ASSERT_EQ(lookup.error, 0);
   const InodeId f = static_cast<InodeId>(entry.nodeid);
@@ -4018,7 +4018,7 @@ TEST_F(DirCacheFSTest, AStaleHandleOfAKeptRowLeavesItsIdentityTrace) {
       BackingLinkat(DirFd::Cwd(), Path("f"), DirFd::Cwd(), Path("g"), 0),
       IsOk());
   Start();
-  StartTrace(/*identities_only=*/true);
+  StartTrace(Traced::kIdentities);
   auto [lookup, entry] = Lookup(kRootInode, "f");
   ASSERT_EQ(lookup.error, 0);
   InodeId f = static_cast<InodeId>(entry.nodeid);
@@ -4040,7 +4040,7 @@ TEST_F(DirCacheFSTest, AStaleHandleOfAKeptRowLeavesItsIdentityTrace) {
 TEST_F(DirCacheFSTest, ARefusedRetireLeavesTheIdentityTraceWhole) {
   WriteFile(Path("f"));
   Start();
-  StartTrace(/*identities_only=*/true);
+  StartTrace(Traced::kIdentities);
   auto [lookup, entry] = Lookup(kRootInode, "f");
   ASSERT_EQ(lookup.error, 0);
   InodeId f = static_cast<InodeId>(entry.nodeid);

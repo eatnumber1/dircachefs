@@ -165,9 +165,9 @@ T_LifeRelease ==
 T_LifeRemoved ==
     /\ Ev("removed")
     /\ E.held = (nd.lk > 0)
-    /\ \E nm \in BOOLEAN :
+    /\ \E nm \in BOOLEAN, w \in IF nd.rec THEN RelinkWr(nd) ELSE {"no"} :
          /\ named' = nm
-         /\ nd' = AfterSettle(WithRow(nd, FALSE), nm, E.held)
+         /\ nd' = AfterSettle(WithRow(nd, FALSE), nm, E.held, w)
     /\ UNCHANGED cln
     /\ Step
 

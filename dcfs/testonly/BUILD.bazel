@@ -342,6 +342,35 @@ cc_library(
     ],
 )
 
+cc_library(
+    name = "lifetime_machine",
+    srcs = ["lifetime_machine.cc"],
+    hdrs = ["lifetime_machine.h"],
+    deps = [
+        "//dcfs:lifetime",
+        "//dcfs:lifetime_table",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/log:check",
+        "@absl//absl/status:statusor",
+        "@bedrock//bedrock/state_machine",
+    ],
+)
+
+cc_test(
+    name = "lifetime_machine_test",
+    size = "medium",
+    timeout = "moderate",
+    srcs = ["lifetime_machine_test.cc"],
+    deps = [
+        ":lifetime_machine",
+        "@absl//absl/status:status_matchers",
+        "@bedrock//bedrock/state_machine",
+        "@bedrock//bedrock/testonly:case_name",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # The lifetime table's walk (lifetime_walk.h): every state the table reaches
 # within its bounds, written as nodeids' traces that //formal:life_walk_*_test
 # validate against formal/LifetimeTrace.tla. lifetime_walk writes them (a

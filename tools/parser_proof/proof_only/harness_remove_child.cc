@@ -53,7 +53,8 @@
 // the change of a hidden name does (ChangeHiddenName, EmptyOfHiddenNames), of
 // which the stubs say that it leaves the parent's attributes unknown; a parent
 // that is a stub, other ids than these two, deletes
-// refused earlier (RetryRefusedDeletes).
+// refused earlier (RetryRefusedDeletes); a child whose row the resolve gave
+// back from its removed record, which NoteRemoved settles (harness_settle.cc).
 #include <cstdint>
 #include <optional>
 #include <type_traits>
