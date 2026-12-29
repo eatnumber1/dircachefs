@@ -42,10 +42,15 @@ struct DispatchGhost {
   // ServeMountpoint was asked, and answered without the method.
   int served_there = 0;
   bool answered_there = false;
-  // The steps around the method: LookAtSides, SettleReinstated and
-  // ReconcileUnmarked.
+  // Whether an earlier request gave a row back that is not settled yet, and
+  // whether that cannot be read yet either (SettleReinstated).
+  bool reinstated = false;
+  bool unsettled = false;
+  // The steps around the method: LookAtSides, SettleReinstated and how often it
+  // had run when the method was reached, and ReconcileUnmarked.
   int looks = 0;
   int settled = 0;
+  int settled_before = 0;
   int reconciled = 0;
   // The errno of the one that answered, or 0.
   int answer = 0;
