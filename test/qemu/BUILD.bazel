@@ -11304,12 +11304,12 @@ qemu_cc_test(
 # per-PR presubmits (docs/ci.md).
 qemu_cc_test(
     name = "sqlite_guest_nightly_test",
-    size = "medium",
+    size = "large",
     srcs = ["guest/sqlite_guest_nightly_test.cc"],
     dcfs = True,
     disks = [("vdb", "ext4", "1G")],
     rootfs = ":sqlite_rootfs",
-    shard_count = 6,
+    shard_count = 20,
     tags = ["manual"],
     deps = [
         ":sqlite_guest_runner",
