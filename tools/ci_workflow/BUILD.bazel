@@ -43,7 +43,6 @@ cc_library(
     ],
     visibility = ["//tools:__pkg__"],
     deps = [
-        "//tools:shell_statement",
         "@absl//absl/algorithm:container",
         "@absl//absl/base:no_destructor",
         "@absl//absl/base:nullability",
@@ -55,6 +54,7 @@ cc_library(
         "@absl//absl/strings:str_format",
         "@absl//absl/types:span",
         "@bedrock//bedrock:status",
+        "@bedrock//checks:shell_statement",
         "@re2",
     ],
 )

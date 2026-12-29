@@ -14,7 +14,6 @@ TEST_ROOT_PACKAGES = [
     "formal/spec_check",
     "man",
     "test/qemu",
-    "third_party/abseil_tips",
     "third_party/debian",
     "third_party/google_styleguide",
     "third_party/linux_uapi",

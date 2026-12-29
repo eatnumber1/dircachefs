@@ -81,12 +81,13 @@ total against the baseline stays CI's.
 
 The coverage gate compares only the total with the baseline, so a new uncovered
 branch can pass while the total stays above it. The diff-coverage check
-(`tools/bazel run //tools/diff_coverage:check`, step 25.39a) holds the rule that
+(`tools/bazel run //tools/diff_coverage:check`, step 25.39a), which is bedrock's
+with dcfs's directories and the list below, holds the rule that
 new code arrives covered ([never lower
 coverage](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/never-lower-coverage.md)), line by line: every added
 or touched line and every branch of one has a hit in the combined lcov report,
 or is listed below with its reason. It fails naming each line
-(`dcfs/a.cc:12: branch 0.1 was never taken: <text>`) and each changed non-test
+(`FILE:12: branch 0.1 was never taken: <text>`) and each changed non-test
 `.cc` or `.c` (under `dcfs/`, `bench/` or `tools/`) that no instrumented binary
 links.
 
@@ -201,7 +202,7 @@ A change that only drops the qualifier of a namespace the range retires
 when no file of the head declares the namespace `testonly`, nested or inline
 declarations included), reflows the same tokens across lines, or edits a
 comment has no changed line to judge. `//tools:unchanged_lines`
-(`tools/unchanged_lines.h`) lists them for `git diff -U0 BASE HEAD`, the
+(bedrock's `unchanged_lines.h`) lists them for `git diff -U0 BASE HEAD`, the
 diff CI makes: per hunk, the added lines read as the removed ones once `Q::`
 or `dcfs::Q::` is deleted for each retired Q, either all of them (the same
 tokens, reflowed) or, when the hunk adds as many lines as it removes, line by
@@ -214,7 +215,7 @@ changes one such line in every file that includes it. The history gate asks
 that tool before it queries any tests: a file with no changed line left (a file
 that only loses lines, or that only moved, too) is skipped, with its tests; a
 file with no hunk that did not move (a mode change) is judged as it always was.
-`//tools/diff_coverage:check` asks the same tool and leaves those
+`//tools/diff_coverage:check` asks the same code and leaves those
 lines out of the changed lines, in CI as in the gate. A reflow that also
 changes a token, a qualifier of a namespace the head still declares, and a
 qualifier that is a member of another namespace (`absl::testonly::F`) stay
@@ -233,7 +234,7 @@ A proof reports its lines if it asks for it, with `lines = True` in
 `tools/parser_proof/BUILD.bazel`: the report runs crux once more, and most
 proofs run no line that the tests leave out. Set it when you delete tests that
 alone ran a line. `//tools/parser_proof:reached_lines` joins the reports into
-one file, a row (`reached dcfs/a.cc:12`) for each line.
+one file, a row (`reached FILE:LINE`) for each line.
 
 - **CI's coverage job** (`tools/ci_coverage.cc`) builds that file and joins it
   to the tests' report before it compares the total with the baseline. The job
@@ -431,7 +432,6 @@ are prose: when a change touches one of those lines, add its row here.
 | `dcfs/metadata_cache.cc` | `RETURN_IF_ERROR(stmt.Bind(first + kNumAttrColumns - 2,` | binding an integer to a parameter of a statement that was just prepared fails only on SQLITE_RANGE or SQLITE_NOMEM, neither of which a test can cause without fault injection |
 | `dcfs/metadata_cache.cc` | `RETURN_IF_ERROR(stmt.Bind(first + kNumAttrColumns - 2, std::nullopt));` | binding NULL to a parameter of a statement that was just prepared fails only on SQLITE_RANGE or SQLITE_NOMEM, which no test can cause without fault injection |
 | `tools/approved_settings_fixture.cc` | `(no coverage record)` | the fixture is input of the approved_settings self-check, which reads its sources through shipped_sources as it reads the shipped binaries'; the binary is built so that its flag is in the file of a main, and no test runs it |
-| `tools/banned_symbols_fixture.cc` | `SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0` | a comment, on which no build can record a hit; F1073 changes only this line of the file |
 | `tools/dedup/defined_functions.cc` | `if (unreadable) return {};` | the first token of a body that Clang has parsed is there to be read again |
 | `tools/dedup/defined_functions.cc` | `while (token.has_value() &&` | the last token of a body comes before the end of its file |
 | `tools/dedup/testdata/functions_fixture.cc` | `(no coverage record)` | the fixture is input of defined_functions_test, which has Clang read it; nothing links or runs it, so no instrumented binary contains it |
@@ -509,8 +509,6 @@ are prose: when a change touches one of those lines, add its row here.
 | `dcfs/fuse_dispatch.cc` | `!fs.HasReinstated() \|\| EndsAnOpen(request.op) \|\| fs.SettleReinstated();` | every request, with a row that cannot be read and without, is a proof's (tools/parser_proof/proof_only/harness_dispatch.cc): no test repeats it |
 | `dcfs/fuse_dispatch.cc` | `return ErrnoToStatus(` | every request, with a row that cannot be read and without, is a proof's (tools/parser_proof/proof_only/harness_dispatch.cc): no test repeats it |
 | `dcfs/fuse_dispatch.cc` | `EIO, "Could not read whether a removed object` | every request, with a row that cannot be read and without, is a proof's (tools/parser_proof/proof_only/harness_dispatch.cc): no test repeats it |
-| `tools/unchanged_lines_main.cc` | `ASSIGN_OR_RETURN(` | the error branch of each macro has no input: the environment is /proc/self/environ (as in weakens_main.cc), and once the diff of BASE..HEAD succeeded the greps at HEAD and the spawn of git fail only on resource exhaustion; the failures that can be caused (no git on the path, a bad revision, no such workspace, a bad argument) are tested in unchanged_lines_test |
-| `tools/unchanged_lines_main.cc` | `if (run.wait_status == 0 \|\| (grep && run.wait_status == kExitedWithOne)) {` | the third operand is git grep exiting with a status other than 0 and 1, which only a bad pattern or a corrupt repository gives; a bad revision (git diff) and no match (exit 1) are tested |
 | `tools/weakens_main.cc` | `ASSIGN_OR_RETURN(dcfs::FileDescriptor fd,` | open(2) of /proc/self/environ fails only without procfs, which the guest and the host have; the error branch of the macro has no input |
 | `tools/weakens_main.cc` | `ASSIGN_OR_RETURN(std::string text, dcfs::ReadAll(fd));` | read(2) of /proc/self/environ fails only on an I/O error or fault injection; the error branch of the macro has no input |
 | `tools/weakens_main.cc` | `if (!env_workspace.ok()) return NoVerdict(env_workspace.status());` | EnvValue fails only on the two exempt calls above; the branch has no input |
@@ -592,7 +590,6 @@ are prose: when a change touches one of those lines, add its row here.
 | `tools/trim_disk_cache.cc` | `ASSIGN_OR_RETURN(auto count,` | getdents64(2) on a directory just opened with O_DIRECTORY fails only for an I/O error or a removed directory, which a fake tree on a local file system does not produce, and no fault fake of the Backing* calls reaches a tool's test |
 | `tools/trim_disk_cache.cc` | `ASSIGN_OR_RETURN(struct stat info,` | fstatat(2) of a name just listed in the same directory fails only if the entry is deleted between the listing and the call, which nothing in the trim does and the tests cannot interleave |
 | `tools/trim_disk_cache.cc` | `ASSIGN_OR_RETURN(size_t count, BackingRead(fd, chunk.data(), chunk.size()));` | read(2) of a regular file just opened for reading fails only for an I/O error, which a fake tree on a local file system does not produce |
-| `tools/banned_symbols_fixture.cc` | `(no coverage record)` | the fixture is linked, never run: banned_symbols_self_check_test reads its symbols, and no instrumented binary contains it |
 | `tools/repro_date_fixture.cc` | `(no coverage record)` | the fixture is built twice by repro_compare_self_check_test and the two outputs compared; the coverage report has no record of it |
 | `bench/dm_delay.cc` | `if (fd.ok()) return *std::move(fd);` | the false side is the control node missing, where devtmpfs made none and OpenControl makes it from /proc/misc: the bench guests run on a kernel whose devtmpfs makes it, and no test removes it |
 | `bench/dm_delay.cc` | `if (!Check(BackingIoctl<DM_DEV_CREATE>(control, &buffer.io),` | the false side is the ioctl of the device-mapper control failing, which a guest with the control node does not do; the failure prints its step and returns an empty name |
@@ -618,7 +615,6 @@ are prose: when a change touches one of those lines, add its row here.
 | `bench/process.cc` | `ASSIGN_OR_RETURN(` | the error sides of fork(2), of the open of /proc/self/mountinfo and of pidfd_open(2) of a child not yet waited for: each fails only for a full process or descriptor table or kernel memory, and no test lowers either |
 | `bench/process.cc` | `absl::FPrintF(stderr, "drop_caches: wrote %zu of 1 byte: %s\n",` | a write of one digit from 1 to 3 to a drop_caches that root has opened is taken whole (fs/drop_caches.c) |
 | `bench/process.cc` | `n.ok() ? *n : size_t{0}, n.status().ToString());` | the arguments of that message |
-| `tools/toolchain_probe_main.cc` | `(no coverage record)` | the program the `cc_toolchain_probe` genrule runs on the executor; no instrumented binary links it. What it does is in `tools/toolchain_hermetic.cc`, which toolchain_hermetic_test covers |
 | `tools/act_launcher_main.cc` | `ASSIGN_OR_RETURN(std::string here, dcfs::syscalls::getcwd());` | getcwd(2) fails only in a directory that has been removed; the launcher starts in the repository or in its runfiles |
 | `tools/act_launcher_main.cc` | `ASSIGN_OR_RETURN(dcfs::ProgramRun` | the error side of starting /usr/bin/env, which fails only for a full process or descriptor table or a host without env(1); a program that env does not find is an exit status, which act_launcher_test covers |
 | `tools/approved_macros_main.cc` | `ASSIGN_OR_RETURN(environment, dcfs::ReadEnvironment());` | the glue of approved_macros: /proc/self/environ unreadable does not happen on a Linux that has /proc |
@@ -628,14 +624,10 @@ are prose: when a change touches one of those lines, add its row here.
 | `tools/sbom/sbom.cc` | `builder.view().get(quoted) != simdjson::SUCCESS) {` | a string_builder that holds valid UTF-8 has no view only when it could not allocate; text that is not UTF-8 is tested |
 | `tools/sbom/sbom.h` | `const DebianPackage &) = default;` | the report counts no false result of this defaulted comparison, though sbom_test compares packages that differ in each of the four fields |
 | `tools/module_file.cc` | `while (true) {` | the false branch of an infinite loop does not exist (each reads tokens until it returns at the end of the call or of the text) |
-| `tools/gpl_link.cc` | `switch (license.verdict) {` | the switch names every LicenseVerdict, so -Wswitch fails the build if one is added unhandled; its no-match edge is taken only by a value outside them |
-| `tools/banned_symbols.cc` | `if (!via.has_value() \|\| !GlobMatches(*via, function)) continue;` | UseWholeLines has returned already if one of the lines has no `via`; the test of it is there for the read of the optional behind it |
 | `tools/style/fake_bazel.cc` | `ASSIGN_OR_RETURN(` | the fake Bazel of style_check_main_test: its own setup failing (its environment, or the answers it is given) fails the test that runs it; nothing injects that |
 | `tools/style/scoped_check.cc` | `ASSIGN_OR_RETURN(ProgramRun run, RunProgram(argv.front(), argv, capture,` | RunProgram fails only when socketpair(2), fork(2), poll(2), read(2), send(2) or waitpid(2) does, which no test of this tool injects; the failing exit and the death by signal of the program are tested |
-| `tools/diff_coverage/check_main.cc` | `ASSIGN_OR_RETURN(dcfs::ProgramRun run,` | RunProgram fails only when socketpair(2), fork(2), poll(2), read(2), send(2) or waitpid(2) does, which no test of this tool injects; the failing exit status of the same calls and a missing program are tested (check_test) |
 | `tools/google_section_main.cc` | `ASSIGN_OR_RETURN(dcfs::ProgramRun run,` | RunProgram fails only for a full descriptor table or kernel memory; a pandoc that is missing or fails is a wait status, which rule_programs_test covers |
 | `tools/write_or_check.cc` | `ASSIGN_OR_RETURN(Environment environment, ReadEnvironment());` | /proc/self/environ unreadable does not happen on a Linux that has /proc |
-| `tools/diff_coverage/check_main.cc` | `ASSIGN_OR_RETURN(Environment environment, dcfs::ReadEnvironment());` | /proc/self/environ unreadable does not happen on a Linux that has /proc |
 | `tools/style/style_check_main.cc` | `ASSIGN_OR_RETURN(Environment environment, dcfs::ReadEnvironment());` | /proc/self/environ unreadable does not happen on a Linux that has /proc |
 | `tools/sqlite_proof/module_text.cc` | `ASSIGN_OR_RETURN(std::vector<std::string> arguments,` | SplitAtCommas fails only on an open bracket, and the line before has found the closing one of this list, so what is between them has none; an open bracket in the types and one in the list are tested (module_text_test) |
 | `tools/mutation/fixture.cc` | `(no coverage record)` | the fixture is input of cpp_mutants_test, which has the pinned clang print its AST and runs the mutation operators on that; nothing links or runs it, so no instrumented binary contains it |
@@ -674,20 +666,7 @@ are prose: when a change touches one of those lines, add its row here.
 | `tools/mutation/workflow_steps_main.cc` | `          "Where the earlier results go` | a flag is a constant that ABSL_FLAG makes, with functions the compiler alone evaluates; llvm-cov gives their count of zero to each line from the first flag to the body of the first function, and workflow_steps_test runs the program with and without flags |
 | `tools/mutation/workflow_steps_main.cc` | `namespace {` | a flag is a constant that ABSL_FLAG makes, with functions the compiler alone evaluates; llvm-cov gives their count of zero to each line from the first flag to the body of the first function, and workflow_steps_test runs the program with and without flags |
 | `tools/mutation/workflow_steps_main.cc` | `ASSIGN_OR_RETURN(auto environment, dcfs::ReadEnvironment());` | /proc/self/environ unreadable does not happen on a Linux that has /proc |
-| `tools/repo_shape/git_files.cc` | `ASSIGN_OR_RETURN(` | RunProgram fails only when a pipe, fork(2) or waitpid(2) does; a git that fails is the case below it, which git_files_test has |
 | `tools/repo_shape/repo_shape_main.cc` | `ASSIGN_OR_RETURN(auto environment, dcfs::ReadEnvironment());` | /proc/self/environ unreadable does not happen on a Linux that has /proc |
-| `tools/agents/process_table.cc` | `ASSIGN_OR_RETURN(std::optional<Entry> entry, Read(top));` | the walk to the agent has just read this entry, and read it well; it fails here only if the kernel fails between the two reads |
-| `tools/agents/process_table.cc` | `ASSIGN_OR_RETURN(std::vector<pid_t> ancestors, Ancestors(pid));` | in IsCallers, AgentAbove has just walked the same entries without a failure; the failure in OwningDirectory is covered |
-| `tools/agents/process_table.cc` | `ASSIGN_OR_RETURN(std::vector<pid_t> all, All());` | in WhyOrphan and HasLiveAgent /proc is a directory whose entries were just read, so it can be listed; the failure in Matching is covered |
-| `tools/agents/process_table.cc` | `if (!*is_users) continue;` | a made table has a process of another user only if root made it, and this host test runs as anyone |
-| `tools/agents/process_table.cc` | `RETURN_IF_ERROR(is_users.status());` | WhyOrphan has just read the `stat` file below this directory, so stat(2) of it fails only for an entry that has gone, the case before |
-| `tools/agents/process_table.cc` | `ASSIGN_OR_RETURN(std::optional<Entry> entry, Read(pid));` | in HasLiveAgent, WhyOrphan has just read every entry of the table without a failure; the failures in WhyOrphan and IsCallers are covered |
-| `tools/agents/process_table.cc` | `ASSIGN_OR_RETURN(bool is_users, IsUsers(pid));` | WhyOrphan has just read the `stat` file below this directory, so stat(2) of it fails only if the process ends between the two |
-| `tools/agents/shell_command.cc` | `switch (token.kind) {` | the switch names every TokenKind, so -Wswitch fails the build if one is added unhandled; its no-match edge is taken only by a value outside them |
-| `tools/agents/guard_main.cc` | `ASSIGN_OR_RETURN(auto environment, ReadEnvironment());` | a process can read its own /proc/self/environ |
-| `tools/agents/guard_main.cc` | `ASSIGN_OR_RETURN(ProgramRun run, RunProgram(git, argv, Capture::kStdout));` | a file that is no program is covered and ends with an exit code; what else fails here is socketpair(2) or fork(2), for a full descriptor table or kernel memory |
-| `tools/agents/guard_main.cc` | `program.ok() ? CheckIsCurrent(*program) : program.status();` | a process can read its own /proc/self/exe |
-| `tools/agents/install_main.cc` | `ASSIGN_OR_RETURN(auto environment, ReadEnvironment());` | a process can read its own /proc/self/environ |
 
 ## Known coverage artifacts
 

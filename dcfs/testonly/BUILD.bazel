@@ -1462,7 +1462,6 @@ SQL_GROUP_TARGETS = [
         local_defines = defines,
         shard_count = shards,
         target_compatible_with = SHORT_OF_TSAN_COMPATIBLE,
-        visibility = ["//tools:__pkg__"],  # //tools:wrap_manifest reads it
         wrappers = wrappers,
         deps = [
             ":invariant_rules",

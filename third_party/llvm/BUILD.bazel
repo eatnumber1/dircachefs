@@ -21,6 +21,7 @@ exports_files([
 cc_test(
     name = "source_overlay_test",
     size = "small",
+    timeout = "short",
     srcs = ["source_overlay_test.cc"],
     data = [
         "overlay.bzl",

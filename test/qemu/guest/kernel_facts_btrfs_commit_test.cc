@@ -252,6 +252,7 @@ TEST_F(BtrfsCommitFactsTest, WaitingForTheRunningTransidDoesNotForceIt) {
   ASSERT_THAT(WaitSync(root_, transid), IsOk());
 
   ASSERT_OK_AND_ASSIGN(absl::Duration after, MonotonicNow());
+  // lower bound: the commit thread waits for its interval, and load adds to it.
   EXPECT_GE(after - before, absl::Seconds(kShortCommitSeconds - 1));
   ExpectNextCommitByKthread(transid);
 }

@@ -104,11 +104,14 @@ std::span<const std::string> List(const RuleFile &file, std::string_view key) {
 
 bool IsStub(const RuleFile &file) { return Has(file, "source"); }
 
-// The checks of `rule` that dcfs runs.
-std::vector<std::string_view> ChecksOf(const RuleEntry &rule) {
-  std::vector<std::string_view> checks;
+// The checks of `rule`, as dcfs names them.
+std::vector<std::string> ChecksOf(const RuleEntry &rule) {
+  std::vector<std::string> checks;
   for (std::string_view label : List(rule.file, "mechanized")) {
-    if (!IsOnlyRunByOthers(label)) checks.push_back(OwnCheck(label));
+    if (IsOnlyRunByOthers(label)) continue;
+    checks.push_back(IsBuildCheckOfBedrock(label)
+                         ? absl::StrCat("@bedrock", label)
+                         : std::string(OwnCheck(label)));
   }
   return checks;
 }
@@ -848,27 +851,27 @@ absl::btree_set<std::string_view> ReviewingAudiences(
 
 }  // namespace
 
+bool IsBuildCheckOfBedrock(std::string_view label) {
+  return label.starts_with("//checks:") && label.ends_with(".bzl");
+}
+
 bool IsOnlyRunByOthers(std::string_view label) {
-  return (label.starts_with("//checks:") && label.ends_with(".bzl")) ||
-         label == "//tools:style_matchers_test" ||
-         label == "//tools/own_mistakes:own_mistakes" ||
-         label == "groundrules:module_pins" ||
-         label == "groundrules:shell_sleeps" ||
-         label == "groundrules:time_verdicts" ||
-         label == "groundrules:twin_tests" ||
-         label == "groundrules:uncached_tests" ||
-         label == "groundrules:unrun_tests";
+  return label == "//tools/own_mistakes:own_mistakes";
 }
 
 std::string_view OwnCheck(std::string_view label) {
   if (label == "//tools/banned_symbols:banned_symbols_test.bzl") {
     return "//tools:banned_symbols_test";
   }
-  if (label == "//tools/coverage:diff_coverage_test") {
-    return "//tools/diff_coverage:diff_coverage_test";
+  if (label == "//tools/agents:bash_guard_test") {
+    return "//tools/agents:hook_test";
   }
-  if (label == "groundrules:totw_citations") {
-    return "//tools:totw_citations_test";
+  if (label == "//tools/coverage:diff_coverage_test") {
+    return "//tools/diff_coverage:check_test";
+  }
+  // The lint is bedrock's, and its options must be, too.
+  if (label == "//tools:style_matchers_test") {
+    return "//tools:lint_config_test";
   }
   return label;
 }

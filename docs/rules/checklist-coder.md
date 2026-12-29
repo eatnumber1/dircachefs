@@ -25,16 +25,18 @@ links go; the indexes list the rest.
 4. Is there no timer, sleep or retry loop in what you added?
    [no timers](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/no-timers.md),
    [no retry loops](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/no-retry-loops.md)
-5. Does each comment, README or doc you added say the non-obvious why, does
-   code added for a reason name its source, do they claim only what the code,
-   tests or model show, does a kernel or tool claim cite the pinned source
-   you read, and does a doc or comment that states a guarantee cite the test
-   or model property that shows it, as path:symbol?
-   [comments name their source](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/comments-name-source.md),
+5. Does each comment, README or doc you added say the non-obvious why, does code
+   added for a reason name its source, do they claim only what the code, tests
+   or model show, does a kernel or tool claim cite the pinned source you read,
+   and does a doc or comment that states a guarantee cite the test or model
+   property that shows it, as path:symbol? [comments name their
+   source](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/comments-name-source.md),
    [check before
    claiming](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/check-before-claiming.md),
-   [kernel citation form](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/kernel-citation-form.md),
-   [cite by symbol](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/cite-by-symbol.md),
+   [kernel citation
+   form](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/kernel-citation-form.md),
+   [cite by
+   symbol](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/cite-by-symbol.md),
    [self-explanatory code
    first](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/comments-self-explanatory.md)
 6. Does every bound, limit or size constant say where its value comes from,

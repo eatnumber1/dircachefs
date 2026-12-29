@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The style checks over some files or targets, for the inner loop
 // (`bazel run //tools:style_check`): which translation units the style aspect
-// (tools/style_checks.bzl) analyses for them, and which files are judged.
+// (@bedrock//tools:style_checks.bzl) analyses for them, and which files are
+// judged.
 #ifndef DCFS_TOOLS_STYLE_SCOPED_CHECK_H_
 #define DCFS_TOOLS_STYLE_SCOPED_CHECK_H_
 

@@ -76,17 +76,17 @@ exported over NFS, so its file handles survive restarts and a handle that
 cannot be honoured fails with `ESTALE`.
 
 The specification is, in the project's words, "behave like the backing, only
-faster" (`docs/design.md`, "Behave like the backing, only faster";
-[behave like the backing](/docs/rules/design/behave-like-backing.md)).
-For each operation: with dcfs out of the loop, what does the backing
-filesystem do, over time? dcfs does that, with the same results (errnos,
-attributes, inode numbers), the same incremental shape (a listing streams
-pages), the same interruptibility, and no stronger or weaker guarantees. This
-gives the testing a concrete oracle: the backing filesystem itself, run
-without dcfs. Where a claim about the backing, the kernel or POSIX is made, it
-cites its source (a man page, POSIX text, or the kernel, as [how to cite the
-kernel](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/kernel-citation-form.md) sets out), and where it
-can be measured a native differential test backs it
+faster" (`docs/design.md`, "Behave like the backing, only faster"; [behave like
+the backing](/docs/rules/design/behave-like-backing.md)). For each operation:
+with dcfs out of the loop, what does the backing filesystem do, over time? dcfs
+does that, with the same results (errnos, attributes, inode numbers), the same
+incremental shape (a listing streams pages), the same interruptibility, and no
+stronger or weaker guarantees. This gives the testing a concrete oracle: the
+backing filesystem itself, run without dcfs. Where a claim about the backing,
+the kernel or POSIX is made, it cites its source (a man page, POSIX text, or the
+kernel, as [how to cite the
+kernel](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/kernel-citation-form.md)
+sets out), and where it can be measured a native differential test backs it
 ([behave like the backing](/docs/rules/design/behave-like-backing.md)).
 
 ### Assumptions the tests do not question
@@ -338,9 +338,9 @@ exceptions are listed after the mechanisms. The mechanisms:
   `//test/qemu:quiet_kernel_test`). The weekly `noisy` job undoes exactly
   that, with one knob (`DCFS_NOISY=1`), to shake out the races the quiet
   kernel hides.
-- `//tools/repo_shape` allows no new bare `sleep` in guest shell beyond a
-  shrinking list (`tools/repo_shape_sleeps.txt`); the project forbids timers
-  and retry loops in production code (`docs/style.md` 1.11, 1.12).
+- bedrock's check `shell_sleeps` allows no bare `sleep` in guest shell; the
+  project forbids timers and retry loops in production code (`docs/style.md`
+  1.11, 1.12).
 
 Open exceptions, where a verdict still depends on time: about 26 guest scripts
 whose `sleep` stands in for an event; and the further verdicts on time the step
@@ -394,7 +394,7 @@ calls through which `backing.cc` reaches the backing). A wrapped target
 declares what its run covers (`wrappers = "suite"`, `"scenario"` or `"off"`),
 and `bedrock/testonly/wrapper_calls.h` fails the run when a wrapper that should
 fire never did, so a fault branch cannot go unexercised unseen
-(`//tools:wrap_binds_tree_test`). Each wrapped call aborts the harness if a
+(bedrock's check `wrap_binds`). Each wrapped call aborts the harness if a
 transaction or statement cursor is open (`NoTransactionAt`,
 `dcfs/testonly/fs_faults.cc`), so a wrapped backing call made inside a
 transaction fails there. The backstop does not detect a backing syscall added
@@ -781,17 +781,18 @@ ASan and UBSan on each backing filesystem (`xfstests-sanitizers-weekly`).
 **Kernel facts** (`test/qemu/guest/kernel_facts_*_test.cc`, `manual`, each on
 ext4, xfs or btrfs as its name says, and on every kernel series built here:
 `NAME` on the 6.18 default and `NAME_6_12`, `NAME_latest`; `kernel_facts.bzl`).
-Each pins a fact about the kernel that dcfs relies on, with its kernel
-citation ([how to cite the kernel](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/kernel-citation-form.md)),
-and fails when the kernel stops doing it. The facts include `O_DIRECT`
-through passthrough, inotify, the rules dcfs's own removal of setuid, setgid
-and file capabilities follows (step 17.2e: whom a write, truncate, fallocate,
+Each pins a fact about the kernel that dcfs relies on, with its kernel citation
+([how to cite the
+kernel](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/kernel-citation-form.md)),
+and fails when the kernel stops doing it. The facts include `O_DIRECT` through
+passthrough, inotify, the rules dcfs's own removal of setuid, setgid and file
+capabilities follows (step 17.2e: whom a write, truncate, fallocate,
 copy_file_range or chown clears them for, natively; a chmod of the setid bits
 keeping the access ACL; the user namespace check; what `/proc` lets dcfs read),
 btrfs commits, direct I/O and subvolumes, the mount root's lookup, `open_tree`
 clones, `FITRIM` and the labels, and what a write does while the kernel's
-allocations fail (`failslab`). An `O_DIRECT` open of a FUSE
-passthrough file is an `O_DIRECT` open of the backing file
+allocations fail (`failslab`). An `O_DIRECT` open of a FUSE passthrough file is
+an `O_DIRECT` open of the backing file
 (`fs/fuse/passthrough.c:fuse_passthrough_open`,
 `fs/backing-file.c:backing_file_open`, Linux v7.3-rc7), `F_SETFL` clearing it
 leaves the backing file direct, and inotify sees changes made through the mount,
@@ -803,9 +804,8 @@ weekly `noisy` job runs them again with `DCFS_NOISY=1`, where a test failure
 exits 0 as a finding (`//tools:ci_noisy`). The `latest` series is a pinned
 release too (bedrock's `MODULE.bazel`, `linux_latest_tarball`): a newer kernel
 arrives by a bump of that pin, which reruns every one of them.
-`tools/kernel_bugs/` holds two standalone reproducers of Linux
-bugs the suite found (btrfs failed inode read, ext4 casefold tune), each with no
-dcfs in it.
+`tools/kernel_bugs/` holds two standalone reproducers of Linux bugs the suite
+found (btrfs failed inode read, ext4 casefold tune), each with no dcfs in it.
 
 The btrfs commit facts (`test/qemu/guest/kernel_facts_btrfs_commit_test.cc`,
 four tests, a btrfs of their own with no dcfs mounted) pin what a process can
@@ -1011,7 +1011,7 @@ seconds. The commands are in `tools/agents/README.md`
 `tools/` files a range changes, before main moves (`docs/coverage.md`, "Diff
 coverage"), and analyses the whole tree under `tools/bazel coverage --nobuild`
 ("The analysis of the tree"). It is self-checked
-by `//tools/diff_coverage:diff_coverage_test` and `:check_test`.
+by `//tools/diff_coverage:check_test`, and bedrock tests the program.
 
 **What the number covers.** The report is taken from the small and medium
 tiers only; the large and enormous tests and the
@@ -1171,8 +1171,7 @@ follow-up A would count user instructions instead of CPU time; it is not built.
 - **Pinned, hermetic dependencies.** Third-party code is fetched and built by
   Bazel (`MODULE.bazel`, `third_party/*/README.md` say how to update each pin);
   the C++ toolchain (LLVM 23.1.8 and a Debian sysroot) takes nothing from the
-  host but glibc's runtime (`//tools:toolchain_hermetic_test` and its
-  self-check).
+  host but glibc's runtime (the tests of `@bedrock//tools/toolchain`).
 - **Reproducible builds.** `tools/bazel run //tools:reproducible_build` (CI job
   `reproducible`) builds the shipped `//dcfs:main` and the man page
   from two copies of the repository in two output bases with no disk cache and

@@ -11,7 +11,7 @@ licence. This file is the inventory of everything else the repository fetches,
 builds, links, runs or copies, with the licence as read in the primary source,
 how we use it, and what that use triggers if dcfs is shipped as a binary. It is
 plan step 4.15, which finishes what step 7.8 started; the gate that keeps our
-own files' headers honest is `//tools/repo_shape` (`spdx_licenses`, with
+own files' headers honest is the shared check `spdx_licenses` (with
 `tools/licenses_allowed.txt` and `tools/third_party_files.txt`).
 
 How it was made: licences are read from the pinned archives in the Bazel
@@ -52,7 +52,7 @@ the wording quoted.
 - **7 CI inputs:** the four `actions/*` (MIT), osv-scanner's action and
   Bazelisk (Apache-2.0), the runner images (unverified).
 - **No GPL-only code is linked into dcfs** (only GPL-with-syscall-note
-  headers, compile time); `//tools:gpl_link_test` fails the build if an AGPL,
+  headers, compile time); bedrock's checks fail the build if an AGPL,
   GPL or LGPL label reaches a shipped binary's link inputs (there is no
   ledger: it went with its last row, F440). One LGPL-2.1 library is
   linked into a shipped binary, glibc (dynamically from the host, and its
@@ -159,7 +159,7 @@ licence file was read there.
 | rules_license | 1.0.0 | Apache-2.0 | build rules (dependency of gloop) |
 | rules_python | 1.9.0 | Apache-2.0 | build rules and the Python toolchain |
 | rules_shell | 0.8.0 | Apache-2.0 | build rules |
-| simdjson | 5.3.0 | Apache-2.0 OR MIT at the user's choice (upstream README, "License": `LICENSE` is the Apache-2.0 text, `LICENSE-MIT` beside it; declared Apache-2.0 in `tools/licenses.json`); bundled: a string-view fallback (BSL-1.0), a number-serialization port (MIT or BSL-1.0), runtime-dispatch code from PyTorch (BSD-3-Clause), a Windows dirent header (MIT, tools only) | linked into `graph_diff_tool` (`tools/graph_diff.cc`) and the tests of the tool |
+| simdjson | 5.3.0 | Apache-2.0 OR MIT at the user's choice (upstream README, "License": `LICENSE` is the Apache-2.0 text, `LICENSE-MIT` beside it; declared Apache-2.0 in `tools/licenses.bzl`); bundled: a string-view fallback (BSL-1.0), a number-serialization port (MIT or BSL-1.0), runtime-dispatch code from PyTorch (BSD-3-Clause), a Windows dirent header (MIT, tools only) | linked into `graph_diff_tool` (`tools/graph_diff.cc`) and the tests of the tool |
 | tar.bzl | 0.6.0 | Apache-2.0 | build rules |
 | toolchains_llvm | 1.11.1 | Apache-2.0 | build rules |
 | yq.bzl | 0.3.1 | Apache-2.0 | build rules |
@@ -183,7 +183,6 @@ licence file was read there.
 | uv (via rules_python) | per rules_python | **unverified** (binary only) | | build tool |
 | pandoc | 3.12 | GPL-2.0-or-later ("Released under the GPL, version 2 or greater", `pandoc.1`); the archive has no COPYRIGHT file, so the licences of the static binary's Haskell libraries are **unverified** | the man page in the archive | build tool: renders `//man:dcfs.8` from README.md; the output is a man page, not pandoc code |
 | Google style guides (`google_styleguide`) | commit b2a398d17f5e (gh-pages tip, 2026-10-17) | CC-BY-3.0 (`LICENSE`: "Creative Commons Legal Code, Attribution 3.0 Unported"; `README.md`: "The style guides in this project are licensed under the CC-By 3.0 License") | `external/+http_archive+google_styleguide/LICENSE` | build input: rendered to Markdown by pandoc for reviewers (`//third_party/google_styleguide:guides`); the rendered copies are derived works credited to Google in `third_party/google_styleguide/README.md`, never shipped |
-| Abseil Tips of the Week (`abseil_tips`) | commit e9e24835cb88 (master tip, 2026-10-17) | Apache-2.0 (`LICENSE`: "Apache License Version 2.0, January 2004") | `external/+http_archive+abseil_tips/LICENSE` | build input: indexed by `//third_party/abseil_tips` for reviewers (the posts are read, not copied); the outputs are never shipped |
 | act | 0.2.89 | MIT | `external/+http_archive+act/LICENSE` | developer machine only (runs CI in Docker) |
 | liburing | 2.14 | MIT or LGPL-2.1 (dual); the sources are `SPDX-License-Identifier: MIT`; one `io_uring.h` is `(GPL-2.0 WITH Linux-syscall-note) OR MIT`; `external/fsgauntlet++http_archive+liburing/README`: "All software contained within this repo is dual licensed LGPL and MIT"; `LICENSE` is the MIT text; dcfs elects MIT | `external/fsgauntlet++http_archive+liburing/` | test-only: linked into the testonly xfstests programs of the guest only (`@fsgauntlet//third_party/xfstests:README.md`); no dcfs binary links it |
 | pjdfstest | 85a8aea9e6 | BSD-2-Clause | `COPYING`: "License for all regression tests available with pjdfstest ... Redistribution and use in source and binary forms, with or without modification, are permitted provided that ... 1. ... 2. ..." (two clauses) | test program run in the guests, built from the fetched source |
@@ -194,16 +193,16 @@ licence file was read there.
 | cthon04 | commit 86a4501a6e1e (mirror linux-nfs/cthon04) | BSD-2-Clause OR GPL-2.0-only (`LICENSE.md` at the pin; russ, 2026-11-28: "cthon04 is allowed", `@fsgauntlet//third_party/cthon04:README.md`, "Licence") | `external/fsgauntlet++http_archive+cthon04/LICENSE.md` | test-only: the three lock programs (`tlock`, `tlocklfs`, `tlock64`) are built from the fetched source and run in the guests; never distributed or linked into a shipped binary |
 | SibylFS checker (`fs_test_check`, `fs_test_posix`: the prebuilt binaries of release 2015-10-05 of `sibylfs_binaries`) | 2015-10-05 | the code is ISC (`LICENSE.txt` of `sibylfs_src`: "Permission to use, copy, modify, and/or distribute this software for any purpose with or without fee is hereby granted, provided that the above copyright notice and this permission notice appear in all copies."); the binaries statically link OCaml's runtime (LGPL-2 with a static-linking exception), Lem's library (BSD-3-Clause; `pmap`, `pset`: LGPL-2), Sexplib (Apache-2.0), ctypes (MIT), `sha`, `unix-fcntl`, `unix-errno` (ISC) and `fd-send-recv` (LGPL-2.1 with the exception). **The distribution of the binaries states no licence**: no licence file in the repository or the archive | `third_party/sibylfs/README.md` has each source; read from the upstream repositories, the libraries by `nm` of the binaries, their versions unknown | test program run in the guests (differential oracle, step 12.18b); fetched by Bazel, never vendored, never in a release artifact. russ ruled (2026-10-17) that test-only use is fine and that caches are not redistribution |
 | SibylFS test suite (`sibylfs_test_suite` at 14f8150: 21,070 scripts, a tarball) | 14f81504ca | **no licence stated** anywhere in the repository or the archive (README.md and `test-suite/` only; GitHub's licence API answers 404; no file contains "copyright" or "licen[cs]e"): all rights reserved by default. The scripts come from the generator `tgen` of `sibylfs_src` (ISC) and from hand-written scripts of the same authors, which nothing says | `third_party/sibylfs/README.md` | test input run in the guests, never vendored, never in a release artifact. russ ruled (2026-10-17) that test-only use of the unlicensed suite is fine and that caches are not redistribution |
-| SibylFS model source (`sibylfs_src` at 30675bc3b: the Lem files of the model) | 30675bc3b9 | ISC (`LICENSE.txt` at the pin, read 2026-11-09; the same text as the checker's row); `fs_spec/src/posix/` holds copies of POSIX.1-2013 text, The Open Group's, not covered by it | `third_party/sibylfs/README.md`; `docs/plan/notes/ideal-tla-sources-2026-11-09.md` section 1 | a reading reference for `formal/Ideal.tla`, fetched by Bazel, built by nothing, never vendored, never in a release artifact; russ ruled (2026-11-09) that `Ideal.tla` cites it without carrying its notice and quotes no Lem text |
+| SibylFS model source (`sibylfs_src` at 30675bc3b: the Lem files of the model) | 30675bc3b9 | ISC (`LICENSE.txt` at the pin, read 2026-11-09; the same text as the checker's row); `fs_spec/src/posix/` holds copies of POSIX.1-2013 text, The Open Group's, not covered by it | `third_party/sibylfs/README.md`; `docs/plan/notes/ideal-tla-sources-2026-11-09.md` section 1 | a reading reference for the planned `Ideal.tla`, fetched by Bazel, built by nothing, never vendored, never in a release artifact; russ ruled (2026-11-09) that `Ideal.tla` cites it without carrying its notice and quotes no Lem text |
 | xfstests (`ltp/fsstress.c`, `ltp/fsx.c`, `src/log-writes`, helpers, the `check` scripts) | v2026.05.17 | GPL-2.0 (`LICENSES/GPL-2.0`; `check` is SPDX `GPL-2.0`, `common/rc` is `GPL-2.0+`, `ltp/fsstress.c` is `GPL-2.0`). **`ltp/fsx.c` states no licence** (header: "Copyright (C) 1991, NeXT Computer, Inc. All Rights Reserverd ... Rewritten 8/98 by Conrad Minshall ... Small changes to work under Linux -- davej."), and 42 C and header files of `src/`, `ltp/` and `lib/` carry no SPDX line (not all are built here) | `external/fsgauntlet++http_archive+xfstests/` | test programs and scripts in the guests; never distributed |
-| xfsprogs (`libhandle/handle.c` and `jdm.c`, with the headers `include/{handle,jdm,parent,linux,xfs,xfs_fs_compat,platform_defs}.h` and `libxfs/xfs_fs.h`, `libxfs/xfs_types.h`) | 6.13.0 (the Debian `.orig` tarball of `xfsprogs_6.13.0-2`, the guest's own xfsprogs) | LGPL-2.1 (`LICENSES/LGPL-2.1`; "SPDX-License-Identifier: LGPL-2.1" in `handle.c`, `jdm.c` and every header named here, read on 2026-12-19) except `libxfs/xfs_types.h`, SPDX `GPL-2.0` (type definitions and macros only); tools/licenses.json declares the two targets of all the headers by that most restrictive id, `GPL-2.0-only`, since the link walk reads one id per target | `external/+http_archive+xfsprogs/` | fsgauntlet builds libhandle alone from its own pin of the same archive, linked statically into the testonly `src/t_immutable` of xfstests; the program runs in a guest and is never distributed. `libxfs/xfs_fs.h` alone is a target of its own, `xfs_fs_header`, which a shipped binary may be compiled against (`docs/rules/licenses/lgpl-header-layouts.md`) |
+| xfsprogs (`libhandle/handle.c` and `jdm.c`, with the headers `include/{handle,jdm,parent,linux,xfs,xfs_fs_compat,platform_defs}.h` and `libxfs/xfs_fs.h`, `libxfs/xfs_types.h`) | 6.13.0 (the Debian `.orig` tarball of `xfsprogs_6.13.0-2`, the guest's own xfsprogs) | LGPL-2.1 (`LICENSES/LGPL-2.1`; "SPDX-License-Identifier: LGPL-2.1" in `handle.c`, `jdm.c` and every header named here, read on 2026-12-19) except `libxfs/xfs_types.h`, SPDX `GPL-2.0` (type definitions and macros only); tools/licenses.bzl declares the two targets of all the headers by that most restrictive id, `GPL-2.0-only`, since the link walk reads one id per target | `external/+http_archive+xfsprogs/` | fsgauntlet builds libhandle alone from its own pin of the same archive, linked statically into the testonly `src/t_immutable` of xfstests; the program runs in a guest and is never distributed. `libxfs/xfs_fs.h` alone is a target of its own, `xfs_fs_header`, which a shipped binary may be compiled against (`docs/rules/licenses/lgpl-header-layouts.md`) |
 | TLA+ tools (`tla2tools.jar`) | 1.7.4 | MIT (`License.txt`: "Copyright (c) 2019 Microsoft Research ... The MIT License (MIT)"); `META-INF/LICENSE.txt` is EPL-2.0 (for bundled parts); the jar also bundles `javax.mail`/`com.sun.mail` and `javax.activation` classes whose licences are **unverified** | inside the jar | model checker only |
 | Apalache (`apalache.jar`) | 0.63.0 | Apache-2.0 (`LICENSE`: "Apache License Version 2.0, January 2004"); the jar also bundles Z3 (MIT) and Scala and Java libraries whose licences are **unverified** | `external/+http_archive+apalache/LICENSE` | test-only: the proofs of two models of `formal/`; never distributed or linked into a shipped binary |
 | crux-llvm (`crux_llvm` of bedrock: the prebuilt `crux-llvm-0.12-ubuntu-24.04-X64`) | 0.12 | BSD-3-Clause (`doc/README.md`: "`crux-llvm` is licensed under the 3-Clause BSD license"; the `LICENSE` file it refers to is not in the archive). The README names Clang, CVC4, Yices (GPL-3.0) and Z3 as bundled with some distributions: none of them is in this one. It holds two bitcode files of LLVM's libc++, and its programs statically link Haskell libraries: the licences of both are **unverified** | `external/bedrock++launched_archive+crux_llvm/crux-llvm-0.12-ubuntu-24.04-X64/doc/README.md` | test-only: run by the proofs of `tools/parser_proof` and `tools/kernel_proof`; never distributed or linked into a shipped binary |
 | Linux Kernel Library (`lkl_archive`: `arch/lkl` alone) | commit 81e4bf92d7b9 of github.com/lkl/linux | GPL-2.0-only (`COPYING` of the kernel; SPDX `GPL-2.0` in its files) | `third_party/lkl/README.md` | test-only: compiled with C sources of the kernel.org releases to LLVM bitcode, which crux-llvm reads in the proofs of `tools/kernel_proof`. That bitcode is linked there with the stand-ins of the kernel's calls (`tools/kernel_proof/credential_calls.cc`, ours, `GPL-2.0-only OR PolyForm-Noncommercial-1.0.0`) and with nothing else of dcfs; russ, 2026-12-26: such a proof "can be in a public build cache, just not in the dcfs release itself". Never linked into a shipped binary |
 | Z3 (`z3_prebuilt` of bedrock: the prebuilt `z3-4.15.2-x64-glibc-2.39`) | 4.15.2 | MIT (`LICENSE.txt`: "Copyright (c) Microsoft Corporation ... MIT License") | `external/bedrock++launched_archive+z3_prebuilt/z3-4.15.2-x64-glibc-2.39/LICENSE.txt` | test-only: the solver crux-llvm runs; never distributed or linked into a shipped binary |
 | TLA+ CommunityModules (`CommunityModules-deps.jar`) | 202610040242 | MIT (`LICENSE`, "Copyright (c) 2019 TLA+"); the `-deps` jar bundles Apache Commons, JGraphT, JUNGrapht, Gson and SLF4J classes whose licences are **unverified** (no per-library licence file in the jar) | inside the jar | trace validation only |
-| The kernel's FUSE protocol header (`linux_uapi_fuse_h`: `include/uapi/linux/fuse.h` of Linux v7.3, protocol 7.46) | v7.3 | `(GPL-2.0 WITH Linux-syscall-note) OR BSD-2-Clause`; dcfs elects BSD-2-Clause | line 1 of the file: `SPDX-License-Identifier: ((GPL-2.0 WITH Linux-syscall-note) OR BSD-2-Clause)`; `third_party/linux_uapi/README.md` | compile-time header of `@fusewire//fusewire:fuse_wire` (structs and constants, no functions); declared `BSD-2-Clause` in `tools/licenses.json`. It reaches `//dcfs:main` as a compile-time header since dcfs answers FUSE requests itself (F440) |
+| The kernel's FUSE protocol header (`linux_uapi_fuse_h`: `include/uapi/linux/fuse.h` of Linux v7.3, protocol 7.46) | v7.3 | `(GPL-2.0 WITH Linux-syscall-note) OR BSD-2-Clause`; dcfs elects BSD-2-Clause | line 1 of the file: `SPDX-License-Identifier: ((GPL-2.0 WITH Linux-syscall-note) OR BSD-2-Clause)`; `third_party/linux_uapi/README.md` | compile-time header of `@fusewire//fusewire:fuse_wire` (structs and constants, no functions); declared `BSD-2-Clause` in `tools/licenses.bzl`. It reaches `//dcfs:main` as a compile-time header since dcfs answers FUSE requests itself (F440) |
 | Debian cloud image (nocloud, Debian 13 trixie) | 20261001-2618 | per package inside the image (`/usr/share/doc/*/copyright`): **unverified**, the image is not in this output base | | boots in one systemd test guest; never distributed |
 
 ### 4. Test guests: Debian packages
@@ -511,15 +510,14 @@ one its binary packages ship, so no binary of the 117 is read apart.
 
 ## What is redistributed
 
-- **The repository** is private (russ, 2026-11-18: "The repo
-  was once public, a much earlier version. I'm not concerned. If someone has
-  that code, they have a license to it and that's ok. The repo has been private
-  for a while."). It holds our files, the patches in `third_party/*/`, build
-  overlays and lock files; no third-party source. Its history holds removed
-  patches to GPL and LGPL code
-  (`third_party/libfuse/0001-attr-generation.patch`,
-  `third_party/qemu/0001-add-dcfs-device-config.patch`, the ubdsrv patches of
-  2023), none in the tree.
+- **The repository** is private (russ, 2026-11-18: "The repo was once public, a
+  much earlier version. I'm not concerned. If someone has that code, they have a
+  license to it and that's ok. The repo has been private for a while."). It
+  holds our files, the patches in `third_party/*/`, build overlays and lock
+  files; no third-party source. Its history holds removed patches to GPL and
+  LGPL code (libfuse's `0001-attr-generation.patch`, QEMU's
+  `0001-add-dcfs-device-config.patch`, the ubdsrv patches of 2023), none in the
+  tree.
 - **CI artifacts** (`upload-artifact`): Bazel profiles, test logs and
   `outputs.zip` (guest consoles), the lcov report, the badge JSON. They hold
   our coverage and log text, not third-party binaries.
@@ -569,7 +567,7 @@ that holds only them. The version is `kVersion` (`dcfs/version.h`), which the
 module version of `MODULE.bazel` must agree with (a `-dev` suffix aside:
 `//tools/release:bundle_test`). The notices are generated
 (`tools/release/notices.h`) from `tools/release/components.txt`, the SBOMs the
-build makes from the pins (the versions), `tools/licenses.json` (the licence of
+build makes from the pins (the versions), `tools/licenses.bzl` (the licence of
 what the link graph holds) and the licence files of the pinned archives, which
 end the file verbatim, one section each, in code fences longer than any run of
 backticks in the text. `//tools/release:notices_test` ties the components to
@@ -598,7 +596,7 @@ macro or a short inline function. An author must not patch or copy an LGPL
 header. Code must not use a GPL header. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/licenses/lgpl-header-layouts.md)
 
 When the licence of third-party test-only code allows distribution, a commit
-may add the third-party test-only code. `tools/licenses.json` must state the
+may add the third-party test-only code. `tools/licenses.bzl` must state the
 licence of each file of the third-party test-only code. [details](/docs/rules/licenses/test-only-code.md)
 
 ## Our own tree
@@ -644,8 +642,8 @@ is GPL-2.0 and would be marked so if it ever landed here.
 Its checker, test suite and model source are in section 3; the pin of the model
 source is `third_party/sibylfs/README.md`, the other two are fsgauntlet's.
 Nothing from SibylFS is in the tree: the model source is a reading reference
-that `formal/Ideal.tla` (step 12.16a) cites by line and quotes no text of (russ,
-2026-11-09: cite, no notice). `formal/dcfs.tla` and `design.md` cite its
+that the planned `Ideal.tla` (step 12.16a) cites by line and quotes no text of
+(russ, 2026-11-09: cite, no notice). `formal/dcfs.tla` and `design.md` cite its
 vocabulary (call, effect, return), which is an idea, not text.
 
 ## Open questions
@@ -687,7 +685,7 @@ Settled by the no-linking ruling (russ, 2026-11-01: "GPL code is fine as
 long as we don't link against it ... If you use GPL software, add a test that
 fails if our code links against it"): the three below are test-only and never
 linked into a shipped binary, and
-`//tools:gpl_link_test` fails if any of them ever becomes a link input.
+bedrock's checks fail if any of them ever becomes a link input.
 
 - **`ltp/fsx.c`** has no licence grant. It is built from the fetched archive
   for tests and never distributed, but a file with only a 1991 NeXT

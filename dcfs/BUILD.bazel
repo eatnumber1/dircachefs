@@ -2986,6 +2986,11 @@ DIR_CACHE_FS_SUBJECT_TESTS = [
     for name in DIR_CACHE_FS_SUBJECT_TESTS
 ]
 
+config_setting(
+    name = "optimized",
+    values = {"compilation_mode": "opt"},
+)
+
 # Row F1640: the instructions dcfs runs for each hot operation, counted by
 # callgrind (valgrind 3.27.1, third_party/valgrind) in a UML guest with time
 # travel, so one binary gives the same counts in every run, held to
@@ -3006,7 +3011,11 @@ wrapped_qemu_cc_test(
         "@valgrind//:vgpreload_core-amd64-linux.so",
     ],
     disks = [("vda", "ext4", "64M")],
-    linkopts = DIR_CACHE_FS_TEST_WRAPS,
+    linkopts = [wrap for wrap in DIR_CACHE_FS_TEST_WRAPS if wrap != "-Wl,--wrap=inotify_init1"] + select({
+        # The linker leaves out what nothing calls, here the watch of fusectl.
+        ":optimized": [],
+        "//conditions:default": ["-Wl,--wrap=inotify_init1"],
+    }),
     mem = 1024,
     optimized = True,
     target_compatible_with = select({
@@ -4846,8 +4855,6 @@ cc_test(
         "@bedrock//tools/build_settings:tsan_build": ["@platforms//:incompatible"],
         "//conditions:default": [],
     }),
-    # wrap_manifest reads the linked binary.
-    visibility = ["//tools:__pkg__"],
     deps = [
         "//dcfs/testonly:io_counts",
         "//dcfs/testonly:io_counts_wraps",
@@ -4881,8 +4888,6 @@ cc_test(
         "@bedrock//tools/build_settings:tsan_build": ["@platforms//:incompatible"],
         "//conditions:default": [],
     }),
-    # wrap_manifest reads the linked binary.
-    visibility = ["//tools:__pkg__"],
     deps = [
         ":hidden_name_notes",
         ":hidden_names",
@@ -4968,7 +4973,6 @@ cc_binary(
     linkstatic = True,
     visibility = [
         "//test/qemu:__pkg__",
-        "//tools:__pkg__",  # wrap_manifest
     ],
     deps = MAIN_DEPS + [
         "//dcfs/testonly:hold_hooks",

@@ -8,11 +8,12 @@ tree_files()
 # the lock file and the pins the SBOM test
 # reads (//tools/sbom:sbom_test).
 exports_files([
+    "source_checks.txt",
     "LICENSE",  # the release bundle's notices (tools/release)
     "docs/plan/notes/F1338-guest-distro/plan-2026-12-15.md",  # same
     ".bazelrc",  # //tools:downloader_config_test (25.84)
     ".clang-format",  # //tools:format (7.6a)
-    ".claude/settings.json",  # //tools/agents:installed_guard_test
+    ".claude/settings.json",  # //tools/agents:hook_test
     ".clang-tidy",  # //tools:style_checks_test (25.21)
     ".github/actions/buildbuddy-key/action.yml",  # //tools/ci_workflow
     ".github/actions/disk-cache-restore/action.yml",  # //tools/ci_workflow
@@ -26,7 +27,7 @@ exports_files([
     ".mergify.yml",  # //tools/ci_workflow
     "buildbuddy.yaml",  # //tools/ci_workflow
     ".gitignore",  # //tools:gitignore_test
-    "docs/coverage.md",  # //tools/diff_coverage:diff_coverage_test (25.39a)
+    "docs/coverage.md",  # //tools/diff_coverage:check_test (25.39a)
     "docs/limitations.md",  # //man:dcfs_8, //tools:repo_shape_test
     "docs/manual.md",  # //man:dcfs_8, //dcfs/testonly:cache_marks_test
     "docs/nfs-source.md",  # //dcfs/testonly:cache_marks_test
@@ -57,9 +58,10 @@ test_suite(
     visibility = ["//tools:__pkg__"],
 )
 
-# The documents //tools:totw_citations_test checks, one target for the three.
+# The documents that say what dcfs does and how it is written, one target for
+# the three: //tools/parser_proof:reply_answers_test reads what an answer cites.
 filegroup(
-    name = "docs_for_totw",
+    name = "design_docs",
     srcs = [
         "docs/abseil-utilities.md",
         "docs/design.md",
@@ -77,7 +79,7 @@ filegroup(
     visibility = ["//tools:__subpackages__"],
 )
 
-# Those and the shared rules, each at docs/rules/TOPIC/NAME.md in the runfiles.
+# Those and the shared rules, each at docs/rules in the runfiles.
 filegroup(
     name = "rule_files",
     srcs = [

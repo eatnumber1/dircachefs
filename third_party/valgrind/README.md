@@ -51,5 +51,5 @@ package: "Files: * ... License: GPL-3.0+"); the programs run as separate
 processes in a guest and nothing links them. `callgrind.h` and `valgrind.h` are
 BSD-style, their own ("Notice that the following BSD-style license applies to
 this one file (callgrind.h) only", Copyright 2003-2017 Josef Weidendorfer); the
-test binary is `testonly` and never distributed. `tools/licenses.json` declares
+test binary is `testonly` and never distributed. `tools/licenses.bzl` declares
 the repository by its most restrictive id.

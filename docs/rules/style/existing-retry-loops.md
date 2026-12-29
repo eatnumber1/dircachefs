@@ -1,7 +1,7 @@
 ---
 id: rule-existing-retry-loops
 kind: local
-mechanized: repo_shape:waiting_loops
+mechanized: groundrules:waiting_loops
 audience: [author, style-review, correctness]
 strength: rule
 section: 1.12
@@ -13,12 +13,11 @@ index_order: 460
 index_with: backing-syscalls-only-in-backing
 ---
 
-`tools/repo_shape_waiting_loops.txt` must list each unexcused retry loop. A
-commit must not add an unexcused retry loop.
+`source_checks.txt` must list each unexcused retry loop. A commit must not add
+an unexcused retry loop.
 
 <!-- background -->
 
 **Existing loops** are listed in `docs/plan/notes/retry-loops-2026-10-10.md`
 for russ's ruling; the list only shrinks. The ones no comment excuses yet
-are counted per file in `tools/repo_shape_waiting_loops.txt`, which only
-shrinks too.
+are counted per file in `source_checks.txt`, which only shrinks too.

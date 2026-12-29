@@ -1,0 +1,129 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# The build steps and tests that use the shell of the machine that they run on,
+# which bedrock's checks refuse (docs/rules/process/no-host-programs.md). They
+# are older than the check. Take a line out when its target needs it no more, and
+# add none.
+
+# Repositories whose build files are not ours.
+build --@bedrock//checks:host_programs_allowed=@@+http_archive+*
+build --@bedrock//checks:host_programs_allowed=@@+llvm_configure+*
+build --@bedrock//checks:host_programs_allowed=@@+pinned+*
+build --@bedrock//checks:host_programs_allowed=@@fsgauntlet++http_archive+*
+build --@bedrock//checks:host_programs_allowed=@@fsgauntlet+//third_party/debian:rootfs_cthon04
+build --@bedrock//checks:host_programs_allowed=@@fsgauntlet+//third_party/xfstests:dev_files
+build --@bedrock//checks:host_programs_allowed=@@fusewire+//third_party/linux_uapi
+build --@bedrock//checks:host_programs_allowed=@@gawk+//:config_h
+build --@bedrock//checks:host_programs_allowed=@@liburing+//:generate_headers
+
+# Packages of genrules, which run in the shell.
+build --@bedrock//checks:host_programs_allowed=//formal
+build --@bedrock//checks:host_programs_allowed=//third_party/debian
+build --@bedrock//checks:host_programs_allowed=//third_party/google_styleguide
+build --@bedrock//checks:host_programs_allowed=//third_party/linux_uapi
+build --@bedrock//checks:host_programs_allowed=//third_party/tlaplus
+build --@bedrock//checks:host_programs_allowed=//tools/kernel_proof
+build --@bedrock//checks:host_programs_allowed=//tools/warnings
+
+# Single genrules.
+build --@bedrock//checks:host_programs_allowed=//dcfs:main_profdata
+build --@bedrock//checks:host_programs_allowed=//dcfs:schema_sql_cc
+build --@bedrock//checks:host_programs_allowed=//man:dcfs_8
+build --@bedrock//checks:host_programs_allowed=//man:dcfs_8_md
+build --@bedrock//checks:host_programs_allowed=//man:dcfs_8_plain
+build --@bedrock//checks:host_programs_allowed=//man:manual_and_limitations
+build --@bedrock//checks:host_programs_allowed=//test/qemu:ltp_locks_initramfs_cpio
+build --@bedrock//checks:host_programs_allowed=//test/qemu:ltp_locks_modules_cpio
+build --@bedrock//checks:host_programs_allowed=//test/qemu:released_dcfs_v0_3_0
+build --@bedrock//checks:host_programs_allowed=//test/qemu:released_dcfs_v0_4_0
+build --@bedrock//checks:host_programs_allowed=//test/qemu:sqlite_rootfs
+build --@bedrock//checks:host_programs_allowed=//test/qemu:unpacked_size_of_bedrock_initramfs
+build --@bedrock//checks:host_programs_allowed=//test/qemu:unpacked_size_of_bedrock_scripts__none_cpio_gz
+build --@bedrock//checks:host_programs_allowed=//test/qemu:unpacked_size_of_initramfs
+build --@bedrock//checks:host_programs_allowed=//test/qemu:unpacked_size_of_initramfs_checked
+build --@bedrock//checks:host_programs_allowed=//test/qemu:unpacked_size_of_initramfs_sanitized
+build --@bedrock//checks:host_programs_allowed=//test/qemu:unpacked_size_of_modules_btrfs_ext4_fuse_loop_overlay_virtio_blk_cpio_gz
+build --@bedrock//checks:host_programs_allowed=//test/qemu:unpacked_size_of_modules_btrfs_ext4_fuse_nfsd_nfsv4_sd_mod_virtio_blk_virtio_scsi_cpio_gz
+build --@bedrock//checks:host_programs_allowed=//test/qemu:unpacked_size_of_modules_btrfs_ext4_fuse_sd_mod_virtio_blk_virtio_scsi_xfs_cpio_gz
+build --@bedrock//checks:host_programs_allowed=//test/qemu:unpacked_size_of_modules_ext4_fuse_loop_overlay_virtio_blk_cpio_gz
+build --@bedrock//checks:host_programs_allowed=//test/qemu:unpacked_size_of_modules_ext4_fuse_loop_overlay_virtio_blk_xfs_cpio_gz
+build --@bedrock//checks:host_programs_allowed=//test/qemu:unpacked_size_of_modules_ext4_fuse_virtio_blk_cpio_gz
+build --@bedrock//checks:host_programs_allowed=//test/qemu:xfstests_rootfs
+build --@bedrock//checks:host_programs_allowed=//third_party/lkl:arch_lkl
+build --@bedrock//checks:host_programs_allowed=//tools/dedup:make_copy
+build --@bedrock//checks:host_programs_allowed=//tools/release:sboms
+build --@bedrock//checks:host_programs_allowed=//tools:graph_attributes_h
+build --@bedrock//checks:host_programs_allowed=//tools:guest_tests_without_needs
+build --@bedrock//checks:host_programs_allowed=//tools:repro_date_stamp
+build --@bedrock//checks:host_programs_allowed=//tools:test_graph_without_checkout
+build --@bedrock//checks:host_programs_allowed=//tools:tree_checks_list
+
+# A rule or a test writes a script for /bin/sh.
+build --@bedrock//checks:host_programs_allowed=//dcfs:as_caller_no_exceptions_test
+build --@bedrock//checks:host_programs_allowed=//dcfs:backing_no_exceptions_test
+build --@bedrock//checks:host_programs_allowed=//dcfs:warning_flags_compile_test
+build --@bedrock//checks:host_programs_allowed=//dcfs:warning_flags_link_test
+build --@bedrock//checks:host_programs_allowed=//dcfs:warning_flags_test_link_test
+build --@bedrock//checks:host_programs_allowed=//test/qemu:block_size_env_absent_test
+build --@bedrock//checks:host_programs_allowed=//test/qemu:block_size_env_qemu_cc_test
+build --@bedrock//checks:host_programs_allowed=//test/qemu:block_size_env_qemu_test
+build --@bedrock//checks:host_programs_allowed=//test/qemu:coverage_objects_cc_dcfs_test
+build --@bedrock//checks:host_programs_allowed=//test/qemu:coverage_objects_cc_program_test
+build --@bedrock//checks:host_programs_allowed=//test/qemu:coverage_objects_checked_test
+build --@bedrock//checks:host_programs_allowed=//test/qemu:coverage_objects_no_dcfs_test
+build --@bedrock//checks:host_programs_allowed=//test/qemu:coverage_objects_plain_test
+build --@bedrock//checks:host_programs_allowed=//test/qemu:exec_properties_qemu_cc_test
+build --@bedrock//checks:host_programs_allowed=//test/qemu:exec_properties_qemu_test
+build --@bedrock//checks:host_programs_allowed=//test/qemu:exec_properties_qemu_uml_test
+build --@bedrock//checks:host_programs_allowed=//test/qemu:guest_daemon_sanitized_test
+build --@bedrock//checks:host_programs_allowed=//test/qemu:guest_filesystem_test_build
+build --@bedrock//checks:host_programs_allowed=//test/qemu:guest_filesystem_test_build_refusal
+build --@bedrock//checks:host_programs_allowed=//test/qemu:guest_filesystem_test_description_refusal
+build --@bedrock//checks:host_programs_allowed=//test/qemu:guest_filesystem_test_image
+build --@bedrock//checks:host_programs_allowed=//test/qemu:initramfs_checked_daemon_test
+build --@bedrock//checks:host_programs_allowed=//test/qemu:initramfs_daemon_test
+build --@bedrock//checks:host_programs_allowed=//test/qemu:initramfs_sanitized_daemon_test
+build --@bedrock//checks:host_programs_allowed=//test/qemu:memory_selection_test_daemon
+build --@bedrock//checks:host_programs_allowed=//test/qemu:memory_selection_test_daemon_asan
+build --@bedrock//checks:host_programs_allowed=//test/qemu:memory_selection_test_daemon_coverage
+build --@bedrock//checks:host_programs_allowed=//test/qemu:memory_selection_test_daemon_coverage_asan
+build --@bedrock//checks:host_programs_allowed=//test/qemu:memory_selection_test_daemon_coverage_ubsan
+build --@bedrock//checks:host_programs_allowed=//test/qemu:memory_selection_test_daemon_msan
+build --@bedrock//checks:host_programs_allowed=//test/qemu:memory_selection_test_daemon_tsan
+build --@bedrock//checks:host_programs_allowed=//test/qemu:memory_selection_test_daemon_ubsan
+build --@bedrock//checks:host_programs_allowed=//test/qemu:memory_selection_test_large
+build --@bedrock//checks:host_programs_allowed=//test/qemu:memory_selection_test_large_asan
+build --@bedrock//checks:host_programs_allowed=//test/qemu:memory_selection_test_large_coverage
+build --@bedrock//checks:host_programs_allowed=//test/qemu:memory_selection_test_large_coverage_asan
+build --@bedrock//checks:host_programs_allowed=//test/qemu:memory_selection_test_large_coverage_ubsan
+build --@bedrock//checks:host_programs_allowed=//test/qemu:memory_selection_test_large_msan
+build --@bedrock//checks:host_programs_allowed=//test/qemu:memory_selection_test_large_tsan
+build --@bedrock//checks:host_programs_allowed=//test/qemu:memory_selection_test_large_ubsan
+build --@bedrock//checks:host_programs_allowed=//test/qemu:memory_selection_test_write
+build --@bedrock//checks:host_programs_allowed=//test/qemu:memory_selection_test_write_asan
+build --@bedrock//checks:host_programs_allowed=//test/qemu:memory_selection_test_write_coverage
+build --@bedrock//checks:host_programs_allowed=//test/qemu:memory_selection_test_write_coverage_asan
+build --@bedrock//checks:host_programs_allowed=//test/qemu:memory_selection_test_write_coverage_ubsan
+build --@bedrock//checks:host_programs_allowed=//test/qemu:memory_selection_test_write_msan
+build --@bedrock//checks:host_programs_allowed=//test/qemu:memory_selection_test_write_tsan
+build --@bedrock//checks:host_programs_allowed=//test/qemu:memory_selection_test_write_ubsan
+build --@bedrock//checks:host_programs_allowed=//test/qemu:trace_halves_qemu_in_test_test
+build --@bedrock//checks:host_programs_allowed=//test/qemu:trace_halves_qemu_split_test
+build --@bedrock//checks:host_programs_allowed=//test/qemu:trace_halves_uml_in_test_test
+build --@bedrock//checks:host_programs_allowed=//test/qemu:trace_halves_uml_split_test
+build --@bedrock//checks:host_programs_allowed=//third_party/llvm:no_dotd_test
+build --@bedrock//checks:host_programs_allowed=//tools:refusals_test_wrap
+build --@bedrock//checks:host_programs_allowed=//tools:release_build_test
+
+# These have a script among their files, and only some run it.
+build --@bedrock//checks:host_programs_allowed=//test/qemu:casefold_tune_oops_test_initramfs
+build --@bedrock//checks:host_programs_allowed=//test/qemu:kernel_bug_btrfs_failed_inode_read_test_initramfs
+build --@bedrock//checks:host_programs_allowed=//tools/agents:hook_test
+build --@bedrock//checks:host_programs_allowed=//tools/agents:tree_all
+build --@bedrock//checks:host_programs_allowed=//tools/ci_workflow:ci_workflow_test
+build --@bedrock//checks:host_programs_allowed=//tools/kernel_bugs/btrfs_failed_inode_read:tree_all
+build --@bedrock//checks:host_programs_allowed=//tools/kernel_bugs/ext4_casefold_tune:tree_all
+build --@bedrock//checks:host_programs_allowed=//tools:all_files
+build --@bedrock//checks:host_programs_allowed=//tools:all_files_manifest
+build --@bedrock//checks:host_programs_allowed=//tools:btrfs_failed_inode_read_reproducer_test
+build --@bedrock//checks:host_programs_allowed=//tools:ext4_casefold_tune_reproducer_test
+build --@bedrock//checks:host_programs_allowed=//:tree_all

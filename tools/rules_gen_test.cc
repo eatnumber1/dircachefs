@@ -197,29 +197,28 @@ TEST(RulesGenTest, TheTableHasTheRulesWithChecks) {
 // body for a long std::string (bedrock's README).
 TEST(RulesGenTest, ARuleWhoseOnlyCheckIsNotRunHereHasNoCheck) {
   std::string path = SharedRulePath("../bedrock+/docs/rules/style/epsilon.md");
-  constexpr std::string_view kText = "**Epsilon** is shared.\n";
   FileTexts files = StyleRules();
-  FileTexts pages;
-  for (std::string_view label :
-       {"//checks:a.bzl", "//tools:style_matchers_test",
-        "//tools/own_mistakes:own_mistakes", "groundrules:module_pins",
-        "groundrules:shell_sleeps", "groundrules:time_verdicts",
-        "groundrules:twin_tests", "groundrules:uncached_tests",
-        "groundrules:unrun_tests"}) {
-    files[path] =
-        RuleText("epsilon", absl::StrCat("mechanized: ", label), kText);
-    pages = RulePages(files);
-    EXPECT_THAT(pages["docs/rules/authors-guide.md"], HasSubstr(path)) << label;
-    EXPECT_THAT(pages["docs/rules/mechanized.md"], Not(HasSubstr(path)))
-        << label;
-  }
-
   files[path] =
-      RuleText("epsilon", "mechanized: [//checks:a.bzl, //t:a]", kText);
-  pages = RulePages(files);
+      RuleText("epsilon", "mechanized: //tools/own_mistakes:own_mistakes",
+               "**Epsilon** is shared.\n");
+  FileTexts pages = RulePages(files);
+  EXPECT_THAT(pages["docs/rules/authors-guide.md"], HasSubstr(path));
+  EXPECT_THAT(pages["docs/rules/mechanized.md"], Not(HasSubstr(path)));
+}
+
+// No proof, and none tried: a page is made of long texts, and crux-llvm has no
+// body for a long std::string (bedrock's README).
+TEST(RulesGenTest, ACheckOfTheBuildIsNamedAsBedrocks) {
+  std::string path = SharedRulePath("../bedrock+/docs/rules/style/epsilon.md");
+  FileTexts files = StyleRules();
+  files[path] = RuleText("epsilon", "mechanized: [//checks:a.bzl, //t:a]",
+                         "**Epsilon** is shared.\n");
+  FileTexts pages = RulePages(files);
   EXPECT_THAT(pages["docs/rules/authors-guide.md"], Not(HasSubstr(path)));
   EXPECT_THAT(pages["docs/rules/mechanized.md"],
-              HasSubstr(absl::StrCat("](", path, ") | `//t:a` |")));
+              HasSubstr(absl::StrCat("](", path,
+                                     ") | `@bedrock//checks:a.bzl`, `//t:a` "
+                                     "|")));
 }
 
 // No proof, and none tried: a page is made of long texts, and crux-llvm has no
@@ -229,12 +228,12 @@ TEST(RulesGenTest, TheTableNamesDcfssOwnTestForOneOfBedrock) {
   files[StylePath("epsilon")] =
       RuleText("epsilon",
                "mechanized: [//tools/banned_symbols:banned_symbols_test.bzl, "
-               "//tools/coverage:diff_coverage_test, "
-               "groundrules:totw_citations]");
+               "//tools/agents:bash_guard_test, "
+               "//tools/coverage:diff_coverage_test]");
   EXPECT_THAT(RulePages(files)["docs/rules/mechanized.md"],
               HasSubstr("| `//tools:banned_symbols_test`, "
-                        "`//tools/diff_coverage:diff_coverage_test`, "
-                        "`//tools:totw_citations_test` |\n"));
+                        "`//tools/agents:hook_test`, "
+                        "`//tools/diff_coverage:check_test` |\n"));
 }
 
 TEST(RulesGenTest, BackgroundIsOnNoPageButALinkToItIs) {

@@ -173,7 +173,7 @@
 // and puts HEAD back when it ends. The gate that judges is BASE's, not the
 // one started, which may be TIP's own: the started gate builds
 // //tools:history_gate at BASE and runs it (a BASE that predates it, with
-// tools/history_gate.sh, is judged by that script). The tools are built at
+// the script history_gate.sh, is judged by that). The tools are built at
 // BASE too, so a change cannot loosen its own checker. A pass is recorded as
 // GIT_COMMON_DIR/dcfs-history-gate/passed/BASE..TIP (full ids), and with
 
@@ -261,9 +261,9 @@
 #include "bedrock/syscalls_process.h"
 #include "tools/analyzer_dependents.h"
 #include "tools/coverage/reached_by_proofs.h"
+#include "tools/coverage/unchanged_lines.h"
 #include "tools/gate_child.h"
 #include "tools/history_gate.h"
-#include "tools/unchanged_lines.h"
 #include "weakens/command_runner.h"
 #include "weakens/process_runner.h"
 #include "weakens/weakens_config.h"
@@ -282,8 +282,9 @@ namespace syscalls = dcfs::syscalls;
 // test with the flags of tree_flags.
 constexpr auto kAfterExtra = std::to_array<std::string_view>(
     {"//tools:repo_shape_test", "//tools:format_test",
-     "//tools:style_checks_test", "//tools:google_stubs_current_test",
-     "//tools:rules_gen_current_test", "//tools:test_scope_test"});
+     "//tools:style_checks_test", "//tools:shipped_binaries_test",
+     "//tools:google_stubs_current_test", "//tools:rules_gen_current_test",
+     "//tools:test_scope_test"});
 // The tests of //tools, which run before the others: no list of those a range
 // reaches, since Bazel serves the others from its cache. On 2026-12-26
 // each took 40 s at most, but for the gate's own test (105 s), and they had
@@ -2570,8 +2571,8 @@ bool Gate::CheckDiffCoverage(const std::vector<std::string> &judged,
 }
 
 // What the range changes of the lines it adds, from the tool that the check
-// asks too (tools/unchanged_lines.h): `files` has a row for each file with a
-// hunk. The tool is built at BASE like the others (a self-check brings its
+// asks too (bedrock's unchanged_lines.h): `files` has a row for each file with
+// a hunk. The tool is built at BASE like the others (a self-check brings its
 // own); its failure is no verdict.
 bool Gate::UnchangedLines(
     absl::btree_map<std::string, dcfs::AddedLines> *files) {
@@ -2820,7 +2821,7 @@ bool Gate::NoFileJudged() const {
 
 // Diff coverage (the header): the check of CI's coverage job, early, for the
 // changed files whose every dependent test the gate can run, and which have a
-// line that changes behaviour (tools/unchanged_lines.h: not only a dropped
+// line that changes behaviour (//tools:unchanged_lines: not only a dropped
 // qualifier of a retired namespace, a reflow or a comment). The tests of the
 // others are not run for them; the check reads the same lines itself.
 bool Gate::DiffCoverage() {
@@ -3936,7 +3937,7 @@ bool Gate::Delegate(std::vector<std::string> command,
   return false;
 }
 
-// A BASE that predates this gate is judged by its own tools/history_gate.sh,
+// A BASE that predates this gate is judged by its own history_gate.sh,
 // which does the rest as it always did.
 bool Gate::RunLegacy() {
   GitResult script =

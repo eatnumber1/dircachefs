@@ -727,12 +727,6 @@ tools/analyzer_dependents.cc|AddDependents|pointer_without_nullability|2
 tools/analyzer_dependents_test.cc|operator()|status_without_builder|1
 tools/atime_survey.cc|List|pointer_without_nullability|1
 tools/atime_survey_main.cc|main|pointer_without_nullability|1
-tools/banned_symbols_fixture.cc|main|concurrency-mt-unsafe|1
-tools/banned_symbols_fixture.cc|main|cppcoreguidelines-avoid-magic-numbers|2
-tools/banned_symbols_fixture.cc|main|misc-include-cleaner|1
-tools/banned_symbols_fixture.cc|main|pointer_without_nullability|1
-tools/banned_symbols_fixture.cc|main|readability-implicit-bool-conversion|1
-tools/banned_symbols_fixture.cc|nftw64|function_names|1
 tools/bench_flags_test.cc|TakeAll|pointer_without_nullability|1
 tools/buildbuddy_log.cc|FindFileUri|pointer_without_nullability|1
 tools/buildbuddy_log_main.cc|main|pointer_without_nullability|1
@@ -921,8 +915,6 @@ test/qemu/guest/kernel_facts_test.cc|EventsOfASysctlWrite|status_without_builder
 test/qemu/guest/kernel_facts_test.cc|EventsOfAWriteAndOfAControl|status_without_builder|2
 test/qemu/guest/kernel_facts_test.cc|ReadSysctl|status_without_builder|1
 test/qemu/guest/kernel_facts_test.cc|TEST|status_without_builder|1
-tools/banned_symbols_fixture.cc|main|char_pointer_string|1
-tools/banned_symbols_fixture.cc|<file scope>|function_pointer|2
 tools/gated_files_main.cc|main|char_pointer_string|1
 tools/release/bundle_main.cc|main|pointer_without_nullability|1
 tools/release/bundle_main.cc|Run|status_without_builder|1
@@ -1020,8 +1012,6 @@ tools/test_needs_test.cc|XfstestsTests|raw_syscall|2
 tools/test_scope_test.cc|BuildFiles|raw_syscall|3
 tools/test_scope_test.cc|TEST|raw_syscall|1
 tools/test_scope_test.cc|Capture|status_without_builder|1
-tools/toolchain_hermetic.cc|InitializedProgram|pointer_without_nullability|1
-tools/toolchain_hermetic.cc|ToolchainReadFileOrEmpty|raw_syscall|1
 tools/trace_validate.cc|BeginAgain|pointer_without_nullability|4
 tools/trace_validate.cc|BeginTrace|pointer_without_nullability|3
 tools/trace_validate.cc|EndsTrace|pointer_without_nullability|3
@@ -1047,11 +1037,6 @@ tools/tree_checks.cc|ReadTreeWideList|pointer_without_nullability|1
 tools/tree_checks.h|<file scope>|pointer_without_nullability|1
 tools/tree_files_test.cc|Tracked|function_pointer|1
 tools/trim_disk_cache_main.cc|main|pointer_without_nullability|1
-tools/unchanged_lines.cc|ParseRange|pointer_without_nullability|2
-tools/unchanged_lines_main.cc|Option|pointer_without_nullability|1
-tools/unchanged_lines_main.cc|main|pointer_without_nullability|1
-tools/unchanged_lines_main.cc|Git|status_without_builder|1
-tools/unchanged_lines_main.cc|Run|status_without_builder|2
 tools/weakens_lists.cc|AddedRule|switch_exhaustive|1
 tools/weakens_lists.cc|Loosening|pointer_without_nullability|2
 tools/weakens_lists.cc|ParseLine|switch_exhaustive|1
@@ -1179,7 +1164,6 @@ test/qemu/testdata/cov_fork_fixture.cc|Split|failure_dropped|1
 test/qemu/testdata/cov_fork_fixture.cc|__attribute__|bugprone-unused-return-value|1
 test/qemu/testdata/cov_fork_fixture.cc|__attribute__|failure_dropped|1
 tools/atime_results_main_test.cc|TEST|failure_dropped|1
-tools/banned_symbols_fixture.cc|main|failure_dropped|1
 tools/bench_tree_test.cc|~FileSizeLimit|failure_dropped|2
 tools/buildbuddy_log_test.cc|SetUp|failure_dropped|1
 tools/ci_signal_child.cc|main|failure_dropped|1
@@ -1222,12 +1206,10 @@ tools/test_needs_test.cc|ProvidedBy|failure_dropped|1
 tools/tree_checks_tree_test.cc|Contents|failure_dropped|1
 tools/tree_checks_tree_test.cc|Lines|failure_dropped|1
 tools/tree_files_test.cc|DeclaredInFile|failure_dropped|1
-tools/unchanged_lines_main.cc|RawStringFiles|failure_dropped|1
 tools/unrun_exact_pins_test.cc|Slurp|failure_dropped|1
 tools/unrun_exact_pins_test.cc|SuitesOfTheTree|failure_dropped|1
 tools/unrun_exact_pins_test.cc|TEST|failure_dropped|1
 tools/weakens_main_test.cc|SetUp|failure_dropped|6
-tools/wrap_binds_tree_test.cc|ReadFile|failure_dropped|1
 dcfs/testonly/checking_observers.cc|CheckingObservers|absent_value_default|1
 dcfs/testonly/invariant_checker.cc|LookupsHeld|absent_value_default|1
 tools/stage_test.cc|TEST_F|absent_value_default|1
@@ -1270,10 +1252,7 @@ dcfs/stats.cc|<file scope>|bedrock-constant-comment|1
 dcfs/stats.cc|HoursAndMinutes|bedrock-constant-comment|1
 dcfs/time_convert.cc|<file scope>|bedrock-constant-comment|1
 formal/spec_check/model.h|<file scope>|bedrock-constant-comment|2
-tools/agents/guard_cases_testonly.h|<file scope>|bedrock-constant-comment|2
-tools/agents/installed_guard.cc|InstallGuard|bedrock-constant-comment|1
 tools/atime_survey.h|<file scope>|bedrock-constant-comment|1
-tools/banned_symbols.cc|AddLine|bedrock-constant-comment|2
 tools/buildbuddy_log.cc|UnicodeEscape|bedrock-constant-comment|2
 tools/buildbuddy_log_main.cc|<file scope>|bedrock-constant-comment|6
 tools/cache_trust.cc|<file scope>|bedrock-constant-comment|2
@@ -1296,8 +1275,6 @@ tools/coverage_gate.cc|PercentageOf|bedrock-constant-comment|1
 tools/coverage_gate_main.cc|main|bedrock-constant-comment|1
 tools/dedup/similar_functions.cc|<file scope>|bedrock-constant-comment|4
 tools/dedup/similar_functions.h|<file scope>|bedrock-constant-comment|1
-tools/diff_coverage/diff_coverage.cc|<file scope>|bedrock-constant-comment|1
-tools/diff_coverage/diff_coverage.cc|ParseExemptions|bedrock-constant-comment|1
 tools/fake_curl.cc|main|bedrock-constant-comment|1
 tools/gated_files.cc|FormatHundredths|bedrock-constant-comment|2
 tools/google_section_main.cc|Run|bedrock-constant-comment|1
@@ -1419,26 +1396,17 @@ tools/parser_proof/xattr_request_ghost.h|<file scope>|bedrock-constant-comment|3
 tools/pinned_guides.cc|IsPart|bedrock-constant-comment|1
 tools/pinned_guides.cc|IsSection|bedrock-constant-comment|1
 tools/release/notices.cc|<file scope>|bedrock-constant-comment|1
-tools/repo_shape/build_text_checks.cc|ReadSuppressions|bedrock-constant-comment|1
 tools/repo_shape/citation_checks.cc|ReadKnownComments|bedrock-constant-comment|1
-tools/repo_shape/comment_checks.cc|IsTooLong|bedrock-constant-comment|2
-tools/repo_shape/comment_text.cc|PythonQuote|bedrock-constant-comment|1
 tools/repo_shape/followup_rows.cc|ReadRow|bedrock-constant-comment|1
 tools/repo_shape/guest_table_checks.cc|<file scope>|bedrock-constant-comment|1
 tools/repo_shape/guest_table_checks.cc|GuestSeconds|bedrock-constant-comment|2
 tools/repo_shape/licence_checks.cc|CarriedRowProblem|bedrock-constant-comment|1
-tools/repo_shape/licence_checks.cc|ReadThirdPartyFiles|bedrock-constant-comment|1
-tools/repo_shape/list_checks.cc|IsGenerated|bedrock-constant-comment|1
 tools/repo_shape/model_checks.cc|ReadComponent|bedrock-constant-comment|1
 tools/repo_shape/one_copy_checks.cc|LibraryRowDefect|bedrock-constant-comment|1
 tools/repo_shape/one_copy_checks.cc|ReadExceptions|bedrock-constant-comment|1
 tools/repo_shape/path_checks.cc|PlaceOfFinding|bedrock-constant-comment|1
 tools/repo_shape/path_checks.cc|PlaceOfReason|bedrock-constant-comment|1
 tools/repo_shape/settings_checks.cc|HasThreeFields|bedrock-constant-comment|1
-tools/repo_shape/style_call_checks.cc|OwnCxxFiles|bedrock-constant-comment|1
-tools/repo_shape/text_checks.cc|<file scope>|bedrock-constant-comment|1
-tools/repo_shape/text_checks.cc|ApprovedBinaries|bedrock-constant-comment|1
-tools/repo_shape/text_checks.cc|Columns|bedrock-constant-comment|2
 tools/repro_compare.cc|<file scope>|bedrock-constant-comment|1
 tools/rules_gen.cc|<file scope>|bedrock-constant-comment|1
 tools/rules_gen.cc|CheckIndexes|bedrock-constant-comment|1

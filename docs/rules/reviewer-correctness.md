@@ -106,11 +106,6 @@ the guide. A rule a check enforces is in
 - [FUSE-only machinery is a fallback with an
   expiry](/docs/rules/design/fuse-only-fallback.md)
 
-## Syscall fault injection stays link-time (russ, 2026-10-16)
-
-- [Syscall fault injection stays
-  link-time](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/design/link-time-fault-injection.md)
-
 ## General design guidance
 
 - [dcfs is as knobless as possible](/docs/rules/design/knobless.md)
@@ -227,8 +222,6 @@ the guide. A rule a check enforces is in
 
 ## Obligations if a dcfs binary is shipped
 
-- [No AGPL, GPL or LGPL is linked into a shipped
-  binary](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/licenses/gpl-no-linking.md)
 - [Third-party test-only code may be checked
   in](/docs/rules/licenses/test-only-code.md)
 
@@ -346,8 +339,6 @@ the guide. A rule a check enforces is in
 - [Kernel-facts pins run in the gate](/docs/rules/style/kernel-facts-in-gate.md)
 - [Kernel invariants are pinned by a
   test](/docs/rules/style/kernel-invariants-pinned.md)
-- [Tests are
-  load-agnostic](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/load-agnostic-tests.md)
 - [Deciding measures are
   load-agnostic](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/deciding-measures.md)
 - [A ported test takes a behavior

@@ -113,7 +113,7 @@ std::vector<GrowsWaiver> GrowsWaivers(std::string_view message);
 
 // What a list with approval=russ needs as its trailer's reason: `russ
 // YYYY-MM-DD Fnnnn`, the date of his ruling and the followups row
-// (docs/plan/followups/Fnnnn.tsv) that holds his words.
+// (docs/plan/followups) that holds his words.
 struct RussCitation {
   std::string date;
   std::string row;  // `Fnnnn`

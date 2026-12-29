@@ -49,6 +49,7 @@ cc_binary(
 cc_test(
     name = "identity_test",
     size = "small",
+    timeout = "short",
     srcs = ["identity_test.cc"],
     data = [
         ":source_id",
@@ -73,6 +74,7 @@ cc_test(
 cc_test(
     name = "testfixture_test",
     size = "medium",
+    timeout = "moderate",
     srcs = ["testfixture_test.cc"],
     data = [
         "@sqlite_src//:test/select1.test",
@@ -102,6 +104,7 @@ cc_test(
 cc_test(
     name = "lists_test",
     size = "small",
+    timeout = "short",
     srcs = ["lists_test.cc"],
     data = [
         "lists.bzl",

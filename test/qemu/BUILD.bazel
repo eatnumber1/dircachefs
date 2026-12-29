@@ -4552,7 +4552,7 @@ CTHON04_TEST_DEPS = [
 # tlock1 (the F_TEST on an unlocked file, including the (maxeof, maxeof)
 # region) per mount, ext4 only: the cells the planned catalogue is to be built
 # from, each a test of guest/cthon04_test.cc. --gtest_fail_if_no_test_selected
-# fails a filter that names no test (googletest 1.18's docs/advanced.md,
+# fails a filter that names no test (googletest 1.18's advanced.md,
 # "Enforcing Running At Least One Test Case").
 # mem: README.md's "Guest memory" rule (+128 MiB, rounded up to 64) gives
 # 320; the nfs4 guest peaked at 96 MiB used plus 41 the kernel kept.
@@ -7306,6 +7306,7 @@ cc_binary(
 cc_test(
     name = "xfstests_costs_test",
     size = "small",
+    timeout = "short",
     srcs = ["xfstests_costs_test.cc"],
     data = [":xfstests_costs"],
     env = {"XFSTESTS_COSTS": "$(rootpath :xfstests_costs)"},
@@ -10838,10 +10839,6 @@ exec_properties_test(
 )
 
 # Every refusal of qemu_test, qemu_test_matrix and qemu_cc_test (step 25.56).
-# What //tools:wrap_binds_test reads: the refusals of tools/wrap_binds.cc
-# cite it (F1618).
-exports_files(["wrapper_calls.bzl"])
-
 # The file system under test: which daemon and image a test gets, and what a
 # description must hold (guest_filesystem.bzl).
 guest_filesystem_test_suite(

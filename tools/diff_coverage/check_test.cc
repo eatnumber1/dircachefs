@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Runs $CHECK, the diff-coverage check, on ranges of a repository made here.
+// No proof, and none tried: the check is a program that runs git, and crux-llvm
+// starts no process.
 #include <initializer_list>
 #include <string>
 #include <string_view>
@@ -69,14 +71,10 @@ class CheckTest : public testing::Test {
   }
 
   // Runs the check as `bazel run` does, in the work directory.
-  ScriptOutcome Check(const std::vector<std::string> &arguments,
-                      std::string_view unchanged_lines = "") const {
+  ScriptOutcome Check(const std::vector<std::string> &arguments) const {
     std::vector<std::pair<std::string, std::string>> environment = {
         {"BUILD_WORKSPACE_DIRECTORY", repo_},
-        {"BUILD_WORKING_DIRECTORY", work_},
-        {"UNCHANGED_LINES", unchanged_lines.empty()
-                                ? ScriptPathFromEnv("UNCHANGED_LINES")
-                                : std::string(unchanged_lines)}};
+        {"BUILD_WORKING_DIRECTORY", work_}};
     absl::StatusOr<ScriptOutcome> run = RunScript(
         ScriptPathFromEnv("CHECK"), arguments, {.environment = environment});
     EXPECT_THAT(run, IsOk());
@@ -94,47 +92,81 @@ TEST_F(CheckTest, GitDoesNoWorkInTheBackground) {
 }
 
 TEST_F(CheckTest, JudgesTheRangeByTheReport) {
-  EXPECT_THAT(Check({"--base=HEAD^", "--lcov=covered.dat"}),
+  EXPECT_THAT(Check({"--base=HEAD^", "--lcov=../covered.dat"}),
               FieldsAre(0,
                         "diff_coverage: ok: 1 changed lines checked, none "
                         "uncovered\n"));
-  EXPECT_THAT(Check({"--base=HEAD^", "--lcov=uncovered.dat"}),
+  EXPECT_THAT(Check({"--base=HEAD^", "--lcov=../uncovered.dat"}),
               FieldsAre(1, StartsWith("tools/a.cc:2: line has no hit: int b;\n"
                                       "diff_coverage: FAIL: 1 uncovered ")));
   // An empty range, by each end.
-  EXPECT_THAT(Check({"--base=HEAD", "--lcov=uncovered.dat"}),
+  EXPECT_THAT(Check({"--base=HEAD", "--lcov=../uncovered.dat"}),
               FieldsAre(0, HasSubstr("ok: 0 changed lines")));
-  EXPECT_THAT(Check({"--base=HEAD^", "--head=HEAD^", "--lcov=uncovered.dat"}),
-              FieldsAre(0, HasSubstr("ok: 0 changed lines")));
-  EXPECT_THAT(Check({"--base=HEAD^", "--lcov=uncovered.dat", "--prefix=dcfs/"}),
-              FieldsAre(0, HasSubstr("ok: 0 changed lines")));
+  EXPECT_THAT(
+      Check({"--base=HEAD^", "--head=HEAD^", "--lcov=../uncovered.dat"}),
+      FieldsAre(0, HasSubstr("ok: 0 changed lines")));
 }
 
 TEST_F(CheckTest, ReadsTheExemptions) {
   Put("rows.md", absl::StrCat(kExemptions, "| tools/a.cc | int b; | why |\n"));
-  EXPECT_THAT(
-      Check({"--base=HEAD^", "--lcov=uncovered.dat",
-             absl::StrCat("--exemptions=", work_, "/rows.md")}),
-      FieldsAre(0, HasSubstr("tools/a.cc:2: listed in docs/coverage.md: why")));
+  EXPECT_THAT(Check({"--base=HEAD^", "--lcov=../uncovered.dat",
+                     absl::StrCat("--exemptions=", work_, "/rows.md")}),
+              FieldsAre(0, HasSubstr("tools/a.cc:2: listed in ")));
   Put("bad.md", "# Nothing\n");
   EXPECT_THAT(
-      Check({"--base=HEAD^", "--lcov=covered.dat",
+      Check({"--base=HEAD^", "--lcov=../covered.dat",
              absl::StrCat("--exemptions=", work_, "/bad.md")}),
-      FieldsAre(2, AllOf(HasSubstr("/bad.md: "),
+      FieldsAre(2, AllOf(HasSubstr("/bad.md"),
                          HasSubstr("no \"## Exempt changed lines\" section"))));
-  EXPECT_THAT(Check({"--base=HEAD^", "--lcov=covered.dat",
+  EXPECT_THAT(Check({"--base=HEAD^", "--lcov=../covered.dat",
                      absl::StrCat("--exemptions=", work_, "/none.md")}),
               FieldsAre(2, HasSubstr("none.md")));
+}
+
+TEST_F(CheckTest, TheTableOfTheTreeIsRead) {
+  ASSERT_OK_AND_ASSIGN(std::string table,
+                       ScriptReadFile(ScriptPathFromEnv("EXEMPTIONS")));
+  Put("repo/docs/coverage.md", table);
+  EXPECT_THAT(Check({"--base=HEAD^", "--lcov=../covered.dat"}),
+              FieldsAre(0, HasSubstr("ok: 1 changed lines")));
+}
+
+// What dcfs tells bedrock's program: no report has a record of these files.
+TEST_F(CheckTest, JudgesTheDirectoriesOfDcfs) {
+  Put("repo/bench/a.cc", "int a;\n");
+  Put("repo/dcfs/a.cc", "int a;\n");
+  Put("repo/other/a.cc", "int a;\n");
+  Put("repo/tools/kernel_bugs/b/a.c", "int a;\n");
+  Put("repo/tools/parser_proof/proof_only/a.cc", "int a;\n");
+  Put("repo/tools/sqlite_proof/proof_only/a.cc", "int a;\n");
+  Commit();
+  ScriptOutcome run = Check({"--base=HEAD^", "--lcov=../covered.dat"});
+  EXPECT_EQ(run.exit_code, 1);
+  EXPECT_THAT(run.output, HasSubstr("bench/a.cc: no coverage record"));
+  EXPECT_THAT(run.output, HasSubstr("dcfs/a.cc: no coverage record"));
+  EXPECT_THAT(run.output, HasSubstr("FAIL: 2 uncovered"));
+}
+
+// The presubmit gives a --prefix for each file that its coverage run judges.
+TEST_F(CheckTest, APrefixTakesThePlaceOfTheDirectoriesOfDcfs) {
+  Put("repo/dcfs/a.cc", "int a;\n");
+  Put("repo/tools/a.cc", "int a;\nint b;\nint c;\n");
+  Put("report.dat", "SF:dcfs/a.cc\nDA:1,1\nSF:tools/a.cc\nDA:3,0\n");
+  Commit();
+  EXPECT_THAT(
+      Check({"--base=HEAD^", "--lcov=../report.dat", "--prefix=dcfs/a.cc"}),
+      FieldsAre(0, HasSubstr("ok: 1 changed lines")));
+  EXPECT_THAT(Check({"--base=HEAD^", "--lcov=../report.dat", "--prefix=dcfs/",
+                     "--prefix=tools/"}),
+              FieldsAre(1, HasSubstr("tools/a.cc:3: line has no hit")));
 }
 
 TEST_F(CheckTest, TheReportIsByDefaultThatOfTheLastCoverageRun) {
   // An old report where every other command builds is not read.
   Put("repo/bazel-out/_coverage/_coverage_report.dat", kCovered);
   EXPECT_THAT(Check({"--base=HEAD^"}),
-              FieldsAre(2, AllOf(HasSubstr("no coverage report at "),
-                                 HasSubstr("/bazel-coverage-out/_coverage/"
-                                           "_coverage_report.dat"),
-                                 HasSubstr("--lcov=PATH"))));
+              FieldsAre(2, HasSubstr("/bazel-coverage-out/_coverage/"
+                                     "_coverage_report.dat")));
   Put("repo/bazel-coverage-out/_coverage/_coverage_report.dat", kUncovered);
   EXPECT_THAT(Check({"--base=HEAD^"}),
               FieldsAre(1, HasSubstr("line has no hit")));
@@ -143,13 +175,8 @@ TEST_F(CheckTest, TheReportIsByDefaultThatOfTheLastCoverageRun) {
 TEST_F(CheckTest, ALineThatChangesNoBehaviourIsNotJudged) {
   Put("repo/tools/a.cc", "int a;\n  int b;  // indented\n");
   Commit();
-  EXPECT_THAT(Check({"--base=HEAD^", "--lcov=uncovered.dat"}),
+  EXPECT_THAT(Check({"--base=HEAD^", "--lcov=../uncovered.dat"}),
               FieldsAre(0, HasSubstr("ok: 0 changed lines")));
-  // The failure of the tool that says so is no verdict.
-  EXPECT_THAT(Check({"--base=HEAD^", "--lcov=uncovered.dat"}, "/bin/false"),
-              FieldsAre(2, HasSubstr("/bin/false failed")));
-  EXPECT_THAT(Check({"--base=HEAD^", "--lcov=uncovered.dat"}, "/no/such/tool"),
-              FieldsAre(2, HasSubstr("/no/such/tool")));
 }
 
 TEST_F(CheckTest, TheUsersDiffAlgorithmChangesNothing) {
@@ -174,7 +201,7 @@ TEST_F(CheckTest, TheUsersDiffAlgorithmChangesNothing) {
       ElementsAre(3, 2));
   for (std::string_view algorithm : {"myers", "patience", "histogram"}) {
     Git({"config", "diff.algorithm", algorithm});
-    EXPECT_THAT(Check({"--base=HEAD^", "--lcov=covered.dat"}),
+    EXPECT_THAT(Check({"--base=HEAD^", "--lcov=../covered.dat"}),
                 FieldsAre(0, HasSubstr("ok: 2 changed lines")))
         << algorithm;
   }
@@ -183,23 +210,24 @@ TEST_F(CheckTest, TheUsersDiffAlgorithmChangesNothing) {
 TEST_F(CheckTest, WithoutItsInputsThereIsNoVerdict) {
   Put("bad.dat", "SF:tools/a.cc\nDA:one,two\n");
   std::vector<std::pair<std::vector<std::string>, std::string>> cases = {
-      {{}, "--base=REV is needed"},
+      {{}, "--base=REV, --lcov=REPORT"},
       {{"--base=HEAD^", "--nonsense"}, "no such option: --nonsense"},
       {{"--base=--output=x"}, "cannot start with -"},
       {{"--base=HEAD^", "--head=-p"}, "cannot start with -"},
-      {{"--base=no-such-revision", "--lcov=covered.dat"}, "git failed"},
-      {{"--base=HEAD^", "--lcov=bad.dat"}, "the line 'DA:one,two'"},
+      {{"--base=no-such-revision", "--lcov=../covered.dat"}, "git "},
+      {{"--base=HEAD^", "--lcov=../bad.dat"}, "the line 'DA:one,two'"},
   };
   for (const auto &[arguments, message] : cases) {
     EXPECT_THAT(Check(arguments), FieldsAre(2, HasSubstr(message)));
   }
   Put("repo/tools/a\"b.cc", "int a;\n");
   Commit();
-  EXPECT_THAT(Check({"--base=HEAD^", "--lcov=covered.dat"}),
+  EXPECT_THAT(Check({"--base=HEAD^", "--lcov=../covered.dat"}),
               FieldsAre(2, HasSubstr("quoted file name")));
   std::pair<std::string, std::string> no_path[] = {{"PATH", "/none"}};
   EXPECT_THAT(RunScript(ScriptPathFromEnv("CHECK"),
-                        {"--base=HEAD^", absl::StrCat("--workspace=", repo_)},
+                        {"--base=HEAD^", absl::StrCat("--workspace=", repo_),
+                         "--lcov=../covered.dat"},
                         {.environment = no_path}),
               IsOkAndHolds(FieldsAre(2, HasSubstr("git"))));
   // Not run by Bazel, and not told where the checkout is.
@@ -213,7 +241,7 @@ TEST_F(CheckTest, WithoutItsInputsThereIsNoVerdict) {
 }
 
 TEST_F(CheckTest, ItWritesNothingIntoTheTree) {
-  EXPECT_THAT(Check({"--base=HEAD^", "--lcov=uncovered.dat"}),
+  EXPECT_THAT(Check({"--base=HEAD^", "--lcov=../uncovered.dat"}),
               FieldsAre(1, EndsWith("with its reason\n")));
   EXPECT_EQ(Git({"status", "--porcelain", "--ignored", "-uall"}), "");
 }

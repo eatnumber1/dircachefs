@@ -43,17 +43,17 @@ we rename the backing side, why won't all calls become BackingFoo?", answered
 `Backing` prefix uniformly, `backing.h`'s specific names stay, only real
 clashes are renamed, no wrapper class).
 
-Enforced by `tools/style_matchers/nested_dcfs_namespace.query`: a named
-namespace inside `dcfs` other than `syscalls` and `sqlite3` is a finding of
-`//tools:style_checks_test`, in `dcfs/`, `bench/`, `tools/`, `test/qemu/` and
+Enforced by `@bedrock//tools/style_matchers:nested_dcfs_namespace.query`: a
+named namespace inside `dcfs` other than `syscalls` and `sqlite3` is a finding
+of `//tools:style_checks_test`, in `dcfs/`, `bench/`, `tools/`, `test/qemu/` and
 the C++ of `third_party/`. An anonymous namespace stays legal. The sites that
 existed when the check was switched on are in the shrink-only
 `tools/style_checks_allow.txt`; each retired namespace takes its lines out.
 
-Enforced by `tools/style_matchers/top_level_namespace.query` too: a named
-namespace with no namespace around it that is neither `dcfs` nor `bedrock`
+Enforced by `@bedrock//tools/style_matchers:top_level_namespace.query` too: a
+named namespace with no namespace around it that is neither `dcfs` nor `bedrock`
 (also `inline`, a reopened `std`, and one inside an `extern` block) is a finding
 of `//tools:style_checks_test`, under the same paths. Not findings: anonymous
-namespaces, namespace aliases (`namespace fs = std::filesystem;`) and the
-empty `namespace absl {}` that `ABSL_FLAG` expands to. Its sites are in the
+namespaces, namespace aliases (`namespace fs = std::filesystem;`) and the empty
+`namespace absl {}` that `ABSL_FLAG` expands to. Its sites are in the
 shrink-only `tools/style_checks_allow.txt` as well.

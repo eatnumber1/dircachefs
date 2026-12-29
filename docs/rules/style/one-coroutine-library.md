@@ -26,5 +26,6 @@ to is never dropped), and round the checks of
 [blocking calls](/docs/rules/style/no-blocking-in-coroutines.md), which know
 `co::Blocking` and `co::OnRing` by name.
 
-The matcher `tools/style_matchers/coroutine_promise.query` reports each one. The
-library lists its own in the allowlist of its `style_checks_test()`.
+The matcher `@bedrock//tools/style_matchers:coroutine_promise.query` reports
+each one. The library lists its own in the allowlist of its
+`style_checks_test()`.

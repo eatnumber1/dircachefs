@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The kernel facts that the overloads of backing_syscalls.h with no Backing*
-// twin (bedrock's test/bedrock/backing_syscalls_test.cc, backing_fd.h), their
+// twin (bedrock's backing_syscalls_test.cc, backing_fd.h), their
 // tests and the switch to a request's caller (dcfs/as_caller.cc) rest on,
 // pinned: each test fails when its fact stops being true, so that a kernel
 // update which changes one is noticed here. Kernel citations are path:symbol

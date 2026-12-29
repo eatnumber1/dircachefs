@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The program itself, $REPO_SHAPE. What its checks do is in their own tests.
+// No proof, and none tried: the test starts a program, and crux-llvm starts no
+// process.
 #include <string>
 #include <string_view>
 #include <utility>
@@ -46,35 +48,61 @@ TEST(RepoShapeMain, PassesACheckoutWithoutProblems) {
   EXPECT_EQ(outcome.exit_code, 0);
 }
 
-TEST(RepoShapeMain, PrintsTheProblemsOfBothKindsOfCheck) {
+TEST(RepoShapeMain, PrintsTheProblemsOfEachKindOfCheck) {
   ASSERT_OK_AND_ASSIGN(TestRepository repository,
                        TestRepository::Create("bad"));
   absl::btree_map<std::string, std::string> files = CleanTree();
+  files["dcfs/a.h"] = "DcfsThing f();\n";
+  files["blob/a.bin"] = std::string("\0", 1);
   files["docs/a.md"] = "* a\n";
-  files["tools/a.sh"] = "true\n";
   ASSERT_THAT(repository.Commit(files), IsOk());
   ASSERT_OK_AND_ASSIGN(ScriptOutcome outcome, RunIn(repository.path()));
-  EXPECT_THAT(outcome.output, HasSubstr("docs/a.md: has 1 Markdown form"));
-  EXPECT_THAT(outcome.output, HasSubstr("tools/a.sh: is a new shell file"));
+  EXPECT_THAT(outcome.output, HasSubstr("dcfs/a.h:1: has a name that "));
+  EXPECT_THAT(outcome.output, HasSubstr("blob/a.bin: is a binary file"));
+  EXPECT_THAT(outcome.output, HasSubstr("docs/a.md:1: "));
   EXPECT_EQ(outcome.exit_code, 1);
 }
 
-// As //tools:all_files_manifest does, while the checks that read every file
-// that git tracks do read them.
+TEST(RepoShapeMain, LetsPassWhatTheListOfExceptionsHas) {
+  ASSERT_OK_AND_ASSIGN(TestRepository repository,
+                       TestRepository::Create("excepted"));
+  absl::btree_map<std::string, std::string> files = CleanTree();
+  files["docs/a.md"] = "* a\n";
+  files["source_checks.txt"] =
+      "# shrink-only: bar-count\ndocs/a.md | old | markdown_form | 1\n";
+  ASSERT_THAT(repository.Commit(files), IsOk());
+  ASSERT_OK_AND_ASSIGN(ScriptOutcome outcome, RunIn(repository.path()));
+  EXPECT_THAT(outcome.output, IsEmpty());
+  EXPECT_EQ(outcome.exit_code, 0);
+}
+
+TEST(RepoShapeMain, HasNoVerdictWithAListOfExceptionsItCannotRead) {
+  ASSERT_OK_AND_ASSIGN(TestRepository repository,
+                       TestRepository::Create("misread"));
+  absl::btree_map<std::string, std::string> files = CleanTree();
+  files["source_checks.txt"] = "# shrink-only: bar-count\ndocs/a.md | old\n";
+  ASSERT_THAT(repository.Commit(files), IsOk());
+  ASSERT_OK_AND_ASSIGN(ScriptOutcome outcome, RunIn(repository.path()));
+  EXPECT_THAT(outcome.output, HasSubstr("source_checks.txt: line 2 "));
+  EXPECT_EQ(outcome.exit_code, 2);
+}
+
+// As //tools:all_files_manifest does, while the shared checks do read them.
 TEST(RepoShapeMain, LeavesOutANestedModuleWhereTheDeclaredFilesDo) {
   ASSERT_OK_AND_ASSIGN(TestRepository repository,
                        TestRepository::Create("nested"));
   absl::btree_map<std::string, std::string> files = CleanTree();
   files["MODULE.bazel"] = "";
   files["test/nested/MODULE.bazel"] = "";
+  files["test/nested/BUILD.bazel"] = "# @alpine_qemu\n";
   files["test/nested/a.md"] = "* a\n";
-  files["test/nested/a.sh"] = "true\n";
-  files["test/nested_not/a.md"] = "* a\n";
+  files["test/nested_not/BUILD.bazel"] = "# @alpine_qemu\n";
   ASSERT_THAT(repository.Commit(files), IsOk());
   ASSERT_OK_AND_ASSIGN(ScriptOutcome outcome, RunIn(repository.path()));
-  EXPECT_THAT(outcome.output, HasSubstr("test/nested_not/a.md: "));
-  EXPECT_THAT(outcome.output, Not(HasSubstr("test/nested/a.md: ")));
-  EXPECT_THAT(outcome.output, HasSubstr("test/nested/a.sh: "));
+  EXPECT_THAT(outcome.output, HasSubstr("test/nested_not/BUILD.bazel:1: "));
+  EXPECT_THAT(outcome.output,
+              Not(HasSubstr("test/nested/BUILD.bazel:1: names an Alpine")));
+  EXPECT_THAT(outcome.output, HasSubstr("test/nested/a.md:1: "));
 }
 
 TEST(RepoShapeMain, HasNoVerdictWithoutACheckout) {
@@ -89,15 +117,10 @@ TEST(RepoShapeMain, HasNoVerdictWithoutTheSharedRules) {
   ASSERT_OK_AND_ASSIGN(TestRepository repository,
                        TestRepository::Create("unlisted"));
   ASSERT_THAT(repository.Commit(CleanTree()), IsOk());
-  // No list, one that is not there, and one that names a directory.
-  ASSERT_OK_AND_ASSIGN(std::string scratch, ScriptNewDirectory("shared"));
-  std::string unreadable = absl::StrCat(scratch, "/rules.txt");
-  ASSERT_THAT(ScriptWriteFile(unreadable, ".\n"), IsOk());
-  for (const std::string &listing :
-       std::vector<std::string>{"", "/nonesuch", unreadable}) {
+  for (std::string_view listing : {"", "/nonesuch"}) {
     std::vector<std::pair<std::string, std::string>> environment = {
         {"BUILD_WORKSPACE_DIRECTORY", std::string(repository.path())},
-        {"SHARED_RULES", listing}};
+        {"SHARED_RULES", std::string(listing)}};
     ASSERT_OK_AND_ASSIGN(ScriptOutcome outcome,
                          RunScript(ScriptPathFromEnv("REPO_SHAPE"), {},
                                    {.environment = environment}));

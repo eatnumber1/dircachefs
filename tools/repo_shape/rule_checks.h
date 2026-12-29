@@ -8,13 +8,10 @@
 
 #include <vector>
 
+#include "checks/source_tree.h"
 #include "groundrules/refusal.h"
-#include "tools/repo_shape/source_tree.h"
 
 namespace dcfs {
-
-// Each link of a rule file to this repository names a file or a directory.
-std::vector<Refusal> RuleLinks(const SourceTree &tree);
 
 // Each row that `waits_for:` of a rule file names is an open one: the rule is
 // to change when the work of the row lands. A row that the prose alone waits

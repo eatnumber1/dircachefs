@@ -1,24 +1,20 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "tools/repo_shape/rule_checks.h"
 
-#include <iterator>
-#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
-#include "absl/algorithm/container.h"
 #include "absl/base/no_destructor.h"
 #include "absl/container/btree_set.h"
 #include "absl/status/statusor.h"
-#include "absl/strings/str_cat.h"
+#include "checks/markdown_text.h"
+#include "checks/source_tree.h"
 #include "groundrules/refusal.h"
 #include "groundrules/rule_file.h"
 #include "re2/re2.h"
 #include "tools/repo_shape/followup_rows.h"
-#include "tools/repo_shape/markdown_text.h"
-#include "tools/repo_shape/source_tree.h"
 
 namespace dcfs {
 namespace {
@@ -39,30 +35,6 @@ RuleFile ReadRule(std::string_view text) {
   return rule.ok() ? *std::move(rule) : RuleFile();
 }
 
-// `text` with an empty line for each line in a code fence.
-std::string WithoutFences(std::string_view text) {
-  std::string prose;
-  for (const MarkdownLine &line : MarkdownLines(text)) {
-    absl::StrAppend(&prose, line.fenced ? "" : line.text, "\n");
-  }
-  return prose;
-}
-
-// The targets of the definitions, `[name]: target`, of reference links.
-std::vector<MarkdownLink> LinkDefinitions(std::string_view text) {
-  static const absl::NoDestructor<RE2> kDefinition(R"(^\[[^\]]+\]:\s+(\S+))");
-  std::vector<MarkdownLink> links;
-  int number = 0;
-  for (std::string_view line : TextLines(text)) {
-    ++number;
-    std::string_view target;
-    if (RE2::PartialMatch(line, *kDefinition, &target)) {
-      links.push_back({.target = target, .line = number});
-    }
-  }
-  return links;
-}
-
 // Why no rule can wait for the row `id`, or empty.
 std::string_view WhyNotWaitedFor(const Followups &followups,
                                  std::string_view id) {
@@ -74,26 +46,6 @@ std::string_view WhyNotWaitedFor(const Followups &followups,
 }
 
 }  // namespace
-
-std::vector<Refusal> RuleLinks(const SourceTree &tree) {
-  std::vector<Refusal> refusals;
-  for (const SourceFile &file : RuleFiles(tree)) {
-    std::string prose = WithoutFences(file.text);
-    std::vector<MarkdownLink> links = MarkdownLinks(prose);
-    absl::c_move(LinkDefinitions(prose), std::back_inserter(links));
-    for (const MarkdownLink &link : links) {
-      std::optional<std::string> path = LinkedPath(file.path, link.target);
-      if (!path.has_value() || tree.IsFile(*path) || tree.IsDirectory(*path)) {
-        continue;
-      }
-      refusals.emplace_back(
-          Phrase::About(absl::StrCat(file.path, ":", link.line), "links ",
-                        *path, ", which does not exist"),
-          Phrase("link the file's new path, or drop the link"), kMechanizeRule);
-    }
-  }
-  return refusals;
-}
 
 std::vector<Refusal> RuleWaits(const SourceTree &tree) {
   Followups followups = ReadFollowups(tree);

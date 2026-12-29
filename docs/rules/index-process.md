@@ -61,9 +61,6 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
 - Run Bazel with `/dev/kvm`, never pipe it through `tail`, `head` or `grep` in
   an `&&` chain, and shut down servers you started in temporary worktrees.
   [process](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/bazel-kvm.md)
-- Every project builds and tests on BuildBuddy, and has the `remote`
-  configuration in its own `.bazelrc` (russ, 2026-12-26).
-  [process](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/build-on-buildbuddy.md)
 - Sanitizer runs do not block a step (russ, 2026-10-06).
   [process](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/sanitizers-do-not-block.md)
 - Before proposing to remove, widen or change a restriction, find the mechanism
@@ -155,11 +152,6 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   if you need pip, it comes in via bazel"; "one-off runs of something is ok to
   use the host. But don't install new software without talking to me").
   [process](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/no-host-installs.md)
-- A build step and a test use nothing of the machine they run on: no shell, no
-  coreutils, no python, no compiler, no shared library (russ, 2026-12-27: "I
-  want the project to be entirely hermetic from the host. No host tools may be
-  used").
-  [process](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/no-host-programs.md)
 - A tool that changes the repository or main lives in tools/ and is reviewed;
   scratch scripts only read (russ, 2026-10-24: "I've been noticing this issue
   where we have a policy you're not following repeatedly. What can we do about

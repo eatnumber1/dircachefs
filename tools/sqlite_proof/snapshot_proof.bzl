@@ -395,6 +395,8 @@ def snapshot_proof(
                 name = run + "_plant_c",
                 src = ":" + run + "_plant",
                 out = run + "_plant.c",
+                # A link: a copy would run cp of the machine.
+                allow_symlink = True,
             )
             cc_library(
                 name = run + "_plant_lib",

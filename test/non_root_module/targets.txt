@@ -1,5 +1,6 @@
 # What has to build here (README.md). A pattern on the command line may name a
-# target of the repository that is not visible to other modules.
+# target of the repository that is not visible to other modules. New ones come.
+# shrink-only: no
 //...
 # LLVM's source overlay, which names the stub repositories.
 @dircachefs//third_party/llvm:support

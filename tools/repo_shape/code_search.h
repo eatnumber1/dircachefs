@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// Searches in the text of C and C++ that tools/style/cxx_text.h has blanked,
+// Searches in the text of C and C++ that bedrock's cxx_text.h has blanked,
 // whose offsets are those of the source.
 #ifndef DCFS_TOOLS_REPO_SHAPE_CODE_SEARCH_H_
 #define DCFS_TOOLS_REPO_SHAPE_CODE_SEARCH_H_

@@ -14,17 +14,16 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/strip.h"
 #include "checks/check_names.h"
+#include "checks/source_tree.h"
 #include "groundrules/refusal.h"
 #include "groundrules/rule_file.h"
 #include "re2/re2.h"
 #include "tools/guest_test_graph.h"
-#include "tools/repo_shape/source_tree.h"
 #include "tools/rules_gen.h"
 
 namespace dcfs {
 namespace {
 
-constexpr Rule kFlagsRule("docs/rules/style/flags-in-main-only.md");
 constexpr Rule kQemuRule("docs/rules/style/tests-in-qemu.md");
 constexpr Rule kMechanizeRule("docs/rules/style/mechanize-rules.md");
 
@@ -33,14 +32,6 @@ constexpr std::string_view kKernelLayer = "//dcfs:main.cc";
 
 // Bazel ends the name of each kind of test, and of nothing else, so.
 bool IsTest(const GuestRule &rule) { return rule.kind.ends_with("_test"); }
-
-// The path of the file that `label` names, if it is of this repository.
-std::string PathOf(std::string_view label) {
-  if (!absl::ConsumePrefix(&label, "//")) return "";
-  std::string path(label);
-  RE2::Replace(&path, ":", "/");
-  return std::string(absl::StripPrefix(path, "/"));
-}
 
 // The labels that link each label.
 using Users = absl::btree_map<std::string_view, std::vector<std::string_view>>;
@@ -79,7 +70,7 @@ absl::btree_set<std::string_view> KernelLayerUsers(const TestGraph &graph) {
 std::string WhyNoCheck(const SourceTree &tree, const TestGraph &graph,
                        const absl::btree_set<std::string> &checks,
                        std::string_view label) {
-  if (IsOnlyRunByOthers(label)) return "";
+  if (IsBuildCheckOfBedrock(label) || IsOnlyRunByOthers(label)) return "";
   if (label.starts_with("//")) {
     auto rule = graph.find(OwnCheck(label));
     bool is_test = rule != graph.end() && IsTest(rule->second);
@@ -106,36 +97,6 @@ std::string WhyNoCheck(const SourceTree &tree, const TestGraph &graph,
 }
 
 }  // namespace
-
-std::vector<Refusal> LibraryDefinesMain(const SourceTree &tree,
-                                        const TestGraph &graph) {
-  static const absl::NoDestructor<RE2> kMain(
-      R"((?m)^int\s+main\s*\([^;{]*\)\s*\{)");
-  static const absl::NoDestructor<RE2> kFlag(
-      R"(\bABSL_(?:RETIRED_|DECLARE_)?FLAG\s*\(|\babsl::(?:Get|Set)Flag\b)");
-  std::vector<Refusal> refusals;
-  for (const auto &[label, rule] : graph) {
-    if (rule.kind != "cc_library") continue;
-    for (const std::string &source : rule.srcs) {
-      std::string path = PathOf(source);
-      if (!path.ends_with(".cc") && !path.ends_with(".cpp")) continue;
-      std::string_view text = tree.Text(path).value_or("");
-      if (!RE2::PartialMatch(text, *kMain) ||
-          !RE2::PartialMatch(text, *kFlag)) {
-        continue;
-      }
-      refusals.emplace_back(
-          Phrase::About(path,
-                        "defines main and names a flag, and is a source of "
-                        "the cc_library ",
-                        label),
-          Phrase("make that target a cc_binary or a cc_test, or take the flag "
-                 "or main out of the file"),
-          kFlagsRule);
-    }
-  }
-  return refusals;
-}
 
 std::vector<Refusal> HostTestsKernelLayer(const TestGraph &graph) {
   std::vector<Refusal> refusals;

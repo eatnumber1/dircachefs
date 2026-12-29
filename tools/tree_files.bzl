@@ -31,7 +31,6 @@ TREE_PACKAGES = [
     "formal/spec_check",
     "man",
     "test/qemu",
-    "third_party/abseil_tips",
     "third_party/act",
     "third_party/buildozer",
     "third_party/debian",
@@ -125,7 +124,6 @@ CONTENT_FILES = [
 
 LEFT_OUT_FILES = [
     "*.BUILD",
-    "*.abseil_tips",
     "*.act",
     "*.cfg",
     "*.checker",

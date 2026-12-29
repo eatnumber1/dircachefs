@@ -6,28 +6,16 @@
 
 #include <vector>
 
+#include "checks/source_tree.h"
 #include "groundrules/refusal.h"
-#include "tools/repo_shape/source_tree.h"
 
 namespace dcfs {
-
-// The kernel is cited by a file and a symbol, never by a line nor by the path
-// of somebody's copy, but for the lines that
-// tools/repo_shape_kernel_citations.txt counts. A review or a report keeps its
-// lines, as it is of one commit.
-std::vector<Refusal> KernelCitationForm(const SourceTree &tree);
 
 // A comment of the product's code that cites the kernel says what rests on it:
 // `Pinned: Suite.Case` or `Read, not pinned: WHAT`, but for the comments that
 // tools/repo_shape_kernel_pins.txt counts. Whether the case is there and runs
 // is for //tools:kernel_pins_test to say.
 std::vector<Refusal> KernelFactPins(const SourceTree &tree);
-
-// This repository is cited by a file and a symbol, never by a line, but for the
-// lines that tools/repo_shape_line_citations.txt counts. Not read: a review or
-// a report, a generated page, what is under captures/ and what is under
-// third_party/.
-std::vector<Refusal> RepoLineCitations(const SourceTree &tree);
 
 }  // namespace dcfs
 

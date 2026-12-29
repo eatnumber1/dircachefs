@@ -15,7 +15,7 @@ index_text: Third-party test-only code may be checked into the repository, still
 ---
 
 When the licence of third-party test-only code allows distribution, a commit
-may add the third-party test-only code. `tools/licenses.json` must state the
+may add the third-party test-only code. `tools/licenses.bzl` must state the
 licence of each file of the third-party test-only code.
 
 <!-- background -->
@@ -48,7 +48,7 @@ Why: one project's files can carry different licences, so a ruling per
 project would either keep its distributable files out or let in files the
 repository has no right to copy; row F1133 records the case that raised it.
 
-A checked-in third-party copy declares its licence in `tools/licenses.json`,
+A checked-in third-party copy declares its licence in `tools/licenses.bzl`,
 as
 [No AGPL, GPL or LGPL is linked into a shipped binary](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/licenses/gpl-no-linking.md)
 (russ, 2026-11-01) requires of every external repository or target, with an
@@ -60,7 +60,7 @@ link check below.
 Mechanized: none. The linking condition is
 [No AGPL, GPL or LGPL is linked into a shipped binary](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/licenses/gpl-no-linking.md)'s,
 and
-`//tools:gpl_link_test` checks it. `//tools/repo_shape`'s `spdx_licenses`
+bedrock's checks hold it. The shared check `spdx_licenses`
 requires an SPDX header on every source file but a fixture and holds each
 headed file's licence to `tools/licenses_allowed.txt`, a GPL or LGPL one only
 with role test-only; but it skips the unmodified copies of

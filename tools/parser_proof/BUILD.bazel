@@ -53,7 +53,7 @@ cc_test(
     data = [
         "reply_answers.txt",
         "//:README.md",
-        "//:docs_for_totw",
+        "//:design_docs",
         "//dcfs:all_cxx_sources",
         "//dcfs:shipped_sources",
         "//tools:modules_tree",

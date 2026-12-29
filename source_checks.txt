@@ -1,0 +1,569 @@
+# What the shared checks of bedrock let pass here (@bedrock//checks:tree_checks,
+# which //tools/repo_shape runs): a row lets one file break one check COUNT
+# times, no more and no less. FORMAT: PATH | REASON | CHECK | COUNT
+# shrink-only: bar-count
+.claude/agents/dcfs-implementer.md | wrapped before the check came | long_lines | 3
+.claude/agents/dcfs-investigator.md | wrapped before the check came | long_lines | 4
+.claude/agents/dcfs-mechanical.md | wrapped before the check came | long_lines | 4
+.claude/agents/dcfs-protocol.md | wrapped before the check came | long_lines | 4
+.claude/agents/dcfs-reviewer.md | wrapped before the check came | long_lines | 1
+.claude/agents/dcfs-style-reviewer.md | wrapped before the check came | long_lines | 1
+.github/ci/prepare.sh | shell from before the freeze of 2026-10-31 | shell_in_the_tree | 1
+.github/ci/prepare.sh | written before the check came | long_comment_blocks | 2
+.github/ci/prepare.sh | written before the check came | step_numbers_in_comments | 2
+bench/dcfs_bench.cc | written before the check came | long_comment_blocks | 1
+bench/dcfs_bench.cc | written before the check read this directory | fixed_arrays | 1
+bench/dm_delay.cc | older than the rule, whose count only shrinks | kernel_citation_form | 4
+dcfs/BUILD.bazel | wrapped before the check came | long_lines | 6
+dcfs/BUILD.bazel | written before the check came | long_comment_blocks | 2
+dcfs/BUILD.bazel | written before the check came | step_numbers_in_comments | 31
+dcfs/asan_runtime_test.cc | written before the check came | step_numbers_in_comments | 1
+dcfs/backing.cc | older than the rule, whose count only shrinks | kernel_citation_form | 10
+dcfs/backing.cc | written before the check came | long_comment_blocks | 6
+dcfs/backing.cc | written before the check came | step_numbers_in_comments | 8
+dcfs/backing.h | written before the check came | long_comment_blocks | 10
+dcfs/backing.h | written before the check came | step_numbers_in_comments | 8
+dcfs/backing_fault_test.cc | a test sets errno in a --wrap fake of a libc call, or reads it after one it makes | errno_outside_wrappers | 6
+dcfs/backing_fault_test.cc | has the wrapper's call fail, and takes no number | unseeded_random | 1
+dcfs/backing_fault_test.cc | older than the rule, whose count only shrinks | kernel_citation_form | 1
+dcfs/backing_test.cc | a test sets errno in a --wrap fake of a libc call, or reads it after one it makes | errno_outside_wrappers | 2
+dcfs/backing_test.cc | older than the rule, whose count only shrinks | kernel_citation_form | 4
+dcfs/backing_test.cc | written before the check came | step_numbers_in_comments | 6
+dcfs/backing_version_gate_test.cc | a test sets errno in a --wrap fake of a libc call, or reads it after one it makes | errno_outside_wrappers | 1
+dcfs/context.h | written before the check came | step_numbers_in_comments | 1
+dcfs/coverage_baseline.txt | the coverage gate takes each line for data | shrink_only_markers | 1
+dcfs/device_id_fault_test.cc | a test sets errno in a --wrap fake of a libc call, or reads it after one it makes | errno_outside_wrappers | 1
+dcfs/device_id_test.cc | written before the check came | long_comment_blocks | 1
+dcfs/device_id_test.cc | written before the check came | step_numbers_in_comments | 1
+dcfs/dir_cache_fs.cc | older than the rule, whose count only shrinks | kernel_citation_form | 10
+dcfs/dir_cache_fs.cc | written before the check came | long_comment_blocks | 5
+dcfs/dir_cache_fs.cc | written before the check came | step_numbers_in_comments | 8
+dcfs/dir_cache_fs.h | written before the check came | long_comment_blocks | 4
+dcfs/dir_cache_fs.h | written before the check came | step_numbers_in_comments | 6
+dcfs/dir_cache_fs_listing_test.cc | older than the check | shared_ownership_without_reason | 11
+dcfs/dir_cache_fs_privileges_test.cc | older than the rule, whose count only shrinks | kernel_citation_form | 6
+dcfs/dir_cache_fs_slope_test.cc | written before the check came | long_comment_blocks | 1
+dcfs/dir_cache_fs_test.cc | older than the check | shared_ownership_without_reason | 2
+dcfs/dir_cache_fs_test.cc | older than the rule, whose count only shrinks | kernel_citation_form | 2
+dcfs/dir_cache_fs_test.cc | written before the check came | long_comment_blocks | 2
+dcfs/dir_cache_fs_test.cc | written before the check came | step_numbers_in_comments | 11
+dcfs/dir_cache_fs_times_test.cc | older than the check | shared_ownership_without_reason | 2
+dcfs/dir_cache_fs_xattr_test.cc | older than the check | shared_ownership_without_reason | 1
+dcfs/file_handle.h | written before the check came | long_comment_blocks | 1
+dcfs/fsck.h | written before the check came | step_numbers_in_comments | 1
+dcfs/fsck_test.cc | a test sets errno in a --wrap fake of a libc call, or reads it after one it makes | errno_outside_wrappers | 2
+dcfs/fsck_test.cc | the text of a script that the test writes | shell_in_the_tree | 1
+dcfs/fsck_test.cc | written before the check came | step_numbers_in_comments | 1
+dcfs/main.cc | the daemon's own: the FUSE generation is what an NFS client keeps over the loss of the cache, when node ids begin anew, and random bits are its protection until the node id and the generation are the backing's own (plan phase 14); Context.rng is handed in, so every test has a fixed sequence | unseeded_random | 1
+dcfs/main.cc | written before the check came | step_numbers_in_comments | 1
+dcfs/metadata_cache.cc | written before the check came | long_comment_blocks | 2
+dcfs/metadata_cache.cc | written before the check came | step_numbers_in_comments | 2
+dcfs/metadata_cache.h | written before the check came | long_comment_blocks | 11
+dcfs/metadata_cache.h | written before the check came | step_numbers_in_comments | 5
+dcfs/metadata_cache_test.cc | older than the rule, whose count only shrinks | kernel_citation_form | 2
+dcfs/metadata_cache_test.cc | written before the check came | step_numbers_in_comments | 5
+dcfs/migrate_test.cc | written before the check came | step_numbers_in_comments | 2
+dcfs/mount_dcfs.cc | older than the rule, whose count only shrinks | kernel_citation_form | 1
+dcfs/mount_dcfs.cc | written before the check came | step_numbers_in_comments | 1
+dcfs/mount_dcfs.h | written before the check came | long_comment_blocks | 1
+dcfs/mount_dcfs.h | written before the check came | step_numbers_in_comments | 3
+dcfs/mount_dcfs_test.cc | written before the check came | step_numbers_in_comments | 3
+dcfs/mounts_below_test.cc | older than the check | variant_tests | 1
+dcfs/mounts_below_test.cc | written before the check came | step_numbers_in_comments | 1
+dcfs/proc_status_test.cc | older than the rule, whose count only shrinks | kernel_citation_form | 1
+dcfs/protocol_events.h | written before the check came | step_numbers_in_comments | 10
+dcfs/subprocess_test.cc | a test sets errno in a --wrap fake of a libc call, or reads it after one it makes | errno_outside_wrappers | 1
+dcfs/syslog_sink_test.cc | a test sets errno in a --wrap fake of a libc call, or reads it after one it makes | errno_outside_wrappers | 1
+dcfs/testonly/BUILD.bazel | written before the check came | step_numbers_in_comments | 2
+dcfs/testonly/backing_fixture.h | older than the rule, whose count only shrinks | kernel_citation_form | 2
+dcfs/testonly/dir_cache_fs_test_fixture.cc | a test sets errno in a --wrap fake of a libc call, or reads it after one it makes | errno_outside_wrappers | 2
+dcfs/testonly/dir_cache_fs_test_fixture.h | a test sets errno in a --wrap fake of a libc call, or reads it after one it makes | errno_outside_wrappers | 4
+dcfs/testonly/dir_cache_fs_test_fixture.h | older than the check | shared_ownership_without_reason | 3
+dcfs/testonly/fs_faults.cc | a test sets errno in a --wrap fake of a libc call, or reads it after one it makes | errno_outside_wrappers | 11
+dcfs/testonly/hold_hooks.cc | a --wrap fake sets errno as the libc call it stands for does | errno_outside_wrappers | 1
+dcfs/testonly/hypervisor.h | older than the rule, whose count only shrinks | kernel_citation_form | 1
+dcfs/testonly/invariant_checker.cc | written before the check came | step_numbers_in_comments | 1
+dcfs/testonly/invariant_checker.h | written before the check came | step_numbers_in_comments | 4
+dcfs/testonly/probe_fails_once.cc | written before the check came | step_numbers_in_comments | 1
+dcfs/testonly/sql_exhaustive_check_test.cc | older than the check | shared_ownership_without_reason | 1
+dcfs/testonly/sql_exhaustive_check_test.cc | older than the check | variant_tests | 1
+dcfs/testonly/trace_recorder.cc | written before the check came | step_numbers_in_comments | 4
+dcfs/testonly/trace_recorder.h | written before the check came | step_numbers_in_comments | 1
+dcfs/testonly/trace_recorder_test.cc | written before the check came | step_numbers_in_comments | 7
+dcfs/ubsan_runtime_test.cc | written before the check came | step_numbers_in_comments | 1
+dcfs/umount_helper.cc | the daemon's own: O_EXCL makes the name of the pending lock file right whatever it is, and random bits only keep two starts from meeting | unseeded_random | 1
+dcfs/umount_helper.h | written before the check came | step_numbers_in_comments | 1
+docs/abseil-utilities.md | wrapped before the check came | split_code_spans | 2
+docs/abseil-utilities.md | written before the check came | repo_line_citations | 19
+docs/conformance.md | wrapped before the check came | split_code_spans | 2
+docs/conformance.md | written before the check came | markdown_form | 2
+docs/contributing.md | written before the check came | markdown_form | 2
+docs/coverage.md | written before the check came | first_person_in_docs | 1
+docs/design.md | wrapped before the check came | long_lines | 4
+docs/design.md | wrapped before the check came | split_code_spans | 9
+docs/licenses.md | wrapped before the check came | split_code_spans | 1
+docs/licenses.md | written before the check came | first_person_in_docs | 7
+docs/maintainability.md | wrapped before the check came | split_code_spans | 3
+docs/maintainability.md | written before the check came | first_person_in_docs | 6
+docs/maintainability.md | written before the check came | repo_line_citations | 15
+docs/plan/README.md | wrapped before the check came | long_lines | 4
+docs/plan/README.md | written before the check came | ascii_only | 4
+docs/plan/audits/README.md | wrapped before the check came | long_lines | 1
+docs/plan/audits/crash.md | wrapped before the check came | long_lines | 165
+docs/plan/audits/crash.md | wrapped before the check came | split_code_spans | 1
+docs/plan/audits/crash.md | written before the check came | ascii_only | 4
+docs/plan/audits/crash.md | written before the check came | markdown_form | 59
+docs/plan/audits/races.md | wrapped before the check came | long_lines | 10
+docs/plan/audits/races.md | wrapped before the check came | split_code_spans | 3
+docs/plan/audits/review-2026-10-06-r4.md | wrapped before the check came | long_lines | 33
+docs/plan/audits/review-2026-10-06-r4.md | written before the check came | ascii_only | 4
+docs/plan/audits/review-2026-10-06-trace-validation.md | wrapped before the check came | long_lines | 51
+docs/plan/audits/review-2026-10-06-waves-1-2.md | wrapped before the check came | long_lines | 73
+docs/plan/audits/review-2026-10-06-waves-1-2.md | written before the check came | ascii_only | 9
+docs/plan/audits/review-2026-10-07-phase23.md | wrapped before the check came | long_lines | 50
+docs/plan/audits/review-2026-10-07-trace-validation-2.md | wrapped before the check came | long_lines | 36
+docs/plan/audits/review-2026-10-07-trace-validation-2.md | written before the check came | ascii_only | 2
+docs/plan/audits/style.md | wrapped before the check came | split_code_spans | 9
+docs/plan/audits/style.md | written before the check came | markdown_form | 1
+docs/plan/audits/test-coverage.md | wrapped before the check came | long_lines | 71
+docs/plan/audits/test-coverage.md | written before the check came | ascii_only | 21
+docs/plan/audits/tristate.md | wrapped before the check came | long_lines | 171
+docs/plan/audits/tristate.md | written before the check came | ascii_only | 44
+docs/plan/execution.md | wrapped before the check came | long_lines | 2
+docs/plan/history.md | older than the rule, whose count only shrinks | kernel_citation_form | 2
+docs/plan/history.md | wrapped before the check came | long_lines | 2
+docs/plan/history.md | wrapped before the check came | split_code_spans | 16
+docs/plan/history.md | written before the check came | ascii_only | 39
+docs/plan/history.md | written before the check came | markdown_form | 1
+docs/plan/log.md | older than the rule, whose count only shrinks | kernel_citation_form | 10
+docs/plan/log.md | wrapped before the check came | long_lines | 2719
+docs/plan/log.md | wrapped before the check came | split_code_spans | 5
+docs/plan/log.md | written before the check came | ascii_only | 24
+docs/plan/log.md | written before the check came | markdown_form | 3
+docs/plan/log.md | written before the check came | repo_line_citations | 15
+docs/plan/notes/24.10-integration-2026-10-26.md | written before the check came | repo_line_citations | 1
+docs/plan/notes/25.44-survey-2026-10-24.md | written before the check came | repo_line_citations | 24
+docs/plan/notes/25.69-survey-2026-10-24.md | written before the check came | ascii_only | 2
+docs/plan/notes/25.69-survey-2026-10-24.md | written before the check came | repo_line_citations | 16
+docs/plan/notes/25.75-survey-2026-10-24.md | written before the check came | repo_line_citations | 16
+docs/plan/notes/25.76-survey-2026-10-24.md | written before the check came | repo_line_citations | 41
+docs/plan/notes/25.77-survey-2026-10-24.md | written before the check came | repo_line_citations | 12
+docs/plan/notes/25.78-survey-2026-10-24.md | written before the check came | ascii_only | 1
+docs/plan/notes/25.78-survey-2026-10-24.md | written before the check came | repo_line_citations | 22
+docs/plan/notes/25.79-survey-2026-10-24.md | older than the rule, whose count only shrinks | kernel_citation_form | 1
+docs/plan/notes/25.79-survey-2026-10-24.md | written before the check came | repo_line_citations | 19
+docs/plan/notes/25.81-survey-2026-10-24.md | written before the check came | repo_line_citations | 23
+docs/plan/notes/25.83-s2-survey-2026-10-22.md | written before the check came | ascii_only | 4
+docs/plan/notes/25.89-survey-2026-10-22.md | written before the check came | ascii_only | 3
+docs/plan/notes/25.89-survey-2026-10-22.md | written before the check came | markdown_form | 2
+docs/plan/notes/25.89-survey-2026-10-22.md | written before the check came | repo_line_citations | 10
+docs/plan/notes/25.90-survey-2026-10-22.md | written before the check came | ascii_only | 6
+docs/plan/notes/25.90-survey-2026-10-22.md | written before the check came | markdown_form | 1
+docs/plan/notes/25.90-survey-2026-10-22.md | written before the check came | repo_line_citations | 1
+docs/plan/notes/26.46-round2-map-2026-10-22.md | older than the rule, whose count only shrinks | kernel_citation_form | 26
+docs/plan/notes/26.46-round2-map-2026-10-22.md | written before the check came | ascii_only | 5
+docs/plan/notes/26.46-round2-map-2026-10-22.md | written before the check came | markdown_form | 2
+docs/plan/notes/26.46-round2-map-2026-10-22.md | written before the check came | repo_line_citations | 25
+docs/plan/notes/F277c-diff-coverage-cost-2026-10-30.md | written before the check came | repo_line_citations | 1
+docs/plan/notes/F279-sqlite-test-survey-2026-10-29.md | written before the check came | ascii_only | 1
+docs/plan/notes/F279-sqlite-test-survey-2026-10-29.md | written before the check came | repo_line_citations | 6
+docs/plan/notes/F288-boringssl-survey-2026-10-29.md | written before the check came | repo_line_citations | 3
+docs/plan/notes/agy-long-sessions.md | wrapped before the check came | long_lines | 1
+docs/plan/notes/agy-long-sessions.md | written before the check came | markdown_form | 2
+docs/plan/notes/alpine-spike-2026-10-07.md | wrapped before the check came | long_lines | 54
+docs/plan/notes/btime-design-2026-11-02.md | written before the check came | ascii_only | 29
+docs/plan/notes/btime-design-2026-11-02.md | written before the check came | markdown_form | 11
+docs/plan/notes/build-speed-2026-10-07.md | wrapped before the check came | long_lines | 26
+docs/plan/notes/build-speed-2026-10-07.md | wrapped before the check came | split_code_spans | 2
+docs/plan/notes/cancellation-inventory-2026-10-08.md | wrapped before the check came | split_code_spans | 1
+docs/plan/notes/ci-profile-2026-10-09.md | wrapped before the check came | long_lines | 3
+docs/plan/notes/ci-profile-2026-10-09.md | wrapped before the check came | split_code_spans | 3
+docs/plan/notes/citation-screen-2026-10-24.md | older than the rule, whose count only shrinks | kernel_citation_form | 16
+docs/plan/notes/citation-screen-2026-10-24.md | written before the check came | repo_line_citations | 5
+docs/plan/notes/clone-detection-prior-art-2026-10-24.md | written before the check came | repo_line_citations | 2
+docs/plan/notes/compaction-survey-2026-10-22.md | written before the check came | ascii_only | 4
+docs/plan/notes/contract-audit-2026-10-17.md | older than the rule, whose count only shrinks | kernel_citation_form | 2
+docs/plan/notes/contract-audit-2026-10-17.md | wrapped before the check came | long_lines | 56
+docs/plan/notes/coverage-baseline-2026-10-08.md | wrapped before the check came | long_lines | 3
+docs/plan/notes/coverage-baseline-2026-10-08.md | written before the check came | repo_line_citations | 6
+docs/plan/notes/coverage-branch-underflow-2026-10-09.md | wrapped before the check came | long_lines | 1
+docs/plan/notes/coverage-branch-underflow-2026-10-09.md | wrapped before the check came | split_code_spans | 1
+docs/plan/notes/coverage-determinism-2026-10-08.md | wrapped before the check came | long_lines | 2
+docs/plan/notes/coverage-determinism-2026-10-08.md | wrapped before the check came | split_code_spans | 3
+docs/plan/notes/coverage-determinism-2026-10-08.md | written before the check came | markdown_form | 1
+docs/plan/notes/coverage-determinism-2026-10-08.md | written before the check came | repo_line_citations | 7
+docs/plan/notes/coverage-fork-artifacts-2026-10-09.md | wrapped before the check came | long_lines | 6
+docs/plan/notes/coverage-fork-artifacts-2026-10-09.md | wrapped before the check came | split_code_spans | 2
+docs/plan/notes/coverage-fork-artifacts-2026-10-09.md | written before the check came | markdown_form | 1
+docs/plan/notes/coverage-fork-artifacts-2026-10-09.md | written before the check came | repo_line_citations | 9
+docs/plan/notes/crash-audit-25.9.md | wrapped before the check came | long_lines | 45
+docs/plan/notes/crash-audit-25.9.md | written before the check came | ascii_only | 5
+docs/plan/notes/crash-hoare-logic-2026-10-25.md | written before the check came | ascii_only | 29
+docs/plan/notes/crash-hoare-logic-2026-10-25.md | written before the check came | repo_line_citations | 31
+docs/plan/notes/dashboard-design-2026-10-23.md | written before the check came | markdown_form | 1
+docs/plan/notes/dashboard-design-2026-10-23.md | written before the check came | repo_line_citations | 20
+docs/plan/notes/dcfs-tla-split-2026-11-06.md | written before the check came | repo_line_citations | 5
+docs/plan/notes/deciding-reviewer-shadow-2026-10-26.md | written before the check came | repo_line_citations | 2
+docs/plan/notes/dependency-injection-2026-10-18.md | wrapped before the check came | long_lines | 14
+docs/plan/notes/dependency-injection-2026-10-18.md | written before the check came | ascii_only | 4
+docs/plan/notes/dependency-injection-2026-10-18.md | written before the check came | repo_line_citations | 38
+docs/plan/notes/disk-count-variance-2026-11-11.md | older than the rule, whose count only shrinks | kernel_citation_form | 10
+docs/plan/notes/embeddings-benchmark-2026-10-24/results/use0.md | written before the check came | repo_line_citations | 113
+docs/plan/notes/embeddings-survey-2026-10-24.md | written before the check came | ascii_only | 45
+docs/plan/notes/embeddings-survey-2026-10-24.md | written before the check came | repo_line_citations | 34
+docs/plan/notes/external-fs-test-suites-2026-11-02.md | written before the check came | ascii_only | 1
+docs/plan/notes/external-fs-test-suites-2026-11-02.md | written before the check came | repo_line_citations | 25
+docs/plan/notes/f304-sizing-2026-10-31.md | written before the check came | markdown_form | 2
+docs/plan/notes/f941-admission-service/fix-round-1.md | written before the check came | repo_line_citations | 4
+docs/plan/notes/f983-release-completed-charges/captures/f1103-burst-probe.tsv | what a tool printed | ascii_only | 189
+docs/plan/notes/f983-release-completed-charges/captures/f1103-usage-panel.txt | what a tool printed | ascii_only | 1
+docs/plan/notes/foreman-cpp-design-2026-10-27.md | written before the check came | ascii_only | 4
+docs/plan/notes/foreman-cpp-design-2026-10-27.md | written before the check came | repo_line_citations | 1
+docs/plan/notes/foreman-port-2026-10-31.md | written before the check came | repo_line_citations | 5
+docs/plan/notes/foreman-prompts-2026-10-23/26.46-fix-round.md | written before the check came | repo_line_citations | 1
+docs/plan/notes/foreman-prompts-2026-10-23/compaction-probe-agy.md | written before the check came | ascii_only | 3
+docs/plan/notes/foreman-prompts-2026-10-23/compaction-probe-claude.md | written before the check came | ascii_only | 3
+docs/plan/notes/foreman-session-design-2026-11-01.md | written before the check came | markdown_form | 2
+docs/plan/notes/formal-coverage-audit-2026-10-09.md | wrapped before the check came | long_lines | 4
+docs/plan/notes/formal-coverage-audit-2026-10-09.md | wrapped before the check came | split_code_spans | 2
+docs/plan/notes/formal-prior-art-2026-10-07.md | wrapped before the check came | long_lines | 55
+docs/plan/notes/formal-prior-art-2026-10-07.md | written before the check came | ascii_only | 5
+docs/plan/notes/fuse-features-survey-2026-10-18.md | wrapped before the check came | long_lines | 14
+docs/plan/notes/fuse-features-survey-2026-10-18.md | written before the check came | repo_line_citations | 15
+docs/plan/notes/gemini-sweep-2026-10-17.md | written before the check came | repo_line_citations | 34
+docs/plan/notes/guard-parity-design-2026-11-01.md | written before the check came | ascii_only | 2
+docs/plan/notes/guard-parity-design-2026-11-01.md | written before the check came | markdown_form | 15
+docs/plan/notes/guard-parity-design-2026-11-01.md | written before the check came | repo_line_citations | 3
+docs/plan/notes/guard-parity-research-2026-11-01.md | written before the check came | ascii_only | 8
+docs/plan/notes/guard-parity-research-2026-11-01.md | written before the check came | markdown_form | 84
+docs/plan/notes/guard-parity-research-2026-11-01.md | written before the check came | repo_line_citations | 41
+docs/plan/notes/harness-survey-2026-10-22.md | written before the check came | repo_line_citations | 17
+docs/plan/notes/idle-journal-abort-2026-11-16.md | older than the rule, whose count only shrinks | kernel_citation_form | 20
+docs/plan/notes/ir-embeddings-survey-2026-11-02.md | written before the check came | ascii_only | 3
+docs/plan/notes/kernel-bugs-2026-10-09.md | older than the rule, whose count only shrinks | kernel_citation_form | 15
+docs/plan/notes/kernel-bugs-2026-10-09.md | wrapped before the check came | long_lines | 31
+docs/plan/notes/kernel-bugs-2026-10-09.md | wrapped before the check came | split_code_spans | 3
+docs/plan/notes/kernel-bugs-2026-10-09.md | written before the check came | markdown_form | 3
+docs/plan/notes/kernel-cache-invalidation-2026-10-17.md | older than the rule, whose count only shrinks | kernel_citation_form | 1
+docs/plan/notes/kernel-patches.md | older than the rule, whose count only shrinks | kernel_citation_form | 2
+docs/plan/notes/kernel-patches.md | written before the check came | ascii_only | 1
+docs/plan/notes/kernel-tracing-2026-10-31.md | older than the rule, whose count only shrinks | kernel_citation_form | 11
+docs/plan/notes/kimi-deepseek-capacity-2026-11-04.md | written before the check came | markdown_form | 1
+docs/plan/notes/land-lock-evidence-2026-11-07.md | written before the check came | markdown_form | 5
+docs/plan/notes/lane-acceptance-2026-10-28.md | written before the check came | markdown_form | 5
+docs/plan/notes/lane-containment-model-2026-10-30.md | older than the rule, whose count only shrinks | kernel_citation_form | 3
+docs/plan/notes/lane-containment-model-2026-10-30.md | written before the check came | ascii_only | 10
+docs/plan/notes/lane-containment-model-2026-10-30.md | written before the check came | repo_line_citations | 2
+docs/plan/notes/lane-rootfs-wiring-2026-10-28.md | written before the check came | repo_line_citations | 3
+docs/plan/notes/lane-sandbox-2026-10-27.md | written before the check came | markdown_form | 1
+docs/plan/notes/lane-sandbox-2026-10-27.md | written before the check came | repo_line_citations | 1
+docs/plan/notes/large-tier-pass-at-main-2026-11-04.md | written before the check came | markdown_form | 1
+docs/plan/notes/llvm-from-source-2026-10-24.md | written before the check came | markdown_form | 1
+docs/plan/notes/llvm-from-source-2026-10-24.md | written before the check came | repo_line_citations | 16
+docs/plan/notes/load-agnostic-tests-2026-10-17.md | wrapped before the check came | long_lines | 6
+docs/plan/notes/load-agnostic-tests-2026-10-17.md | wrapped before the check came | split_code_spans | 3
+docs/plan/notes/m0-status-2026-10-23.md | written before the check came | ascii_only | 13
+docs/plan/notes/m0-status-2026-10-23.md | written before the check came | repo_line_citations | 2
+docs/plan/notes/model-chain-backends-2026-10-22.md | written before the check came | repo_line_citations | 2
+docs/plan/notes/model-quality-calibration-2026-11-04.md | written before the check came | ascii_only | 2
+docs/plan/notes/model-quality-calibration-2026-11-04.md | written before the check came | repo_line_citations | 4
+docs/plan/notes/model-selection-2026-11-01.md | written before the check came | repo_line_citations | 5
+docs/plan/notes/model-trial-2026-10-21/runs/T1a-anthropic_claude-haiku-5-5_high.txt | what a tool printed | ascii_only | 4
+docs/plan/notes/model-trial-2026-10-21/runs/T1a-anthropic_claude-opus-5-5_high.txt | what a tool printed | ascii_only | 2
+docs/plan/notes/model-trial-2026-10-21/runs/T1a-opencode_big-pickle.txt | what a tool printed | ascii_only | 5
+docs/plan/notes/model-trial-2026-10-21/runs/T1a-opencode_deepseek-v4.1-flash-free.txt | what a tool printed | ascii_only | 6
+docs/plan/notes/model-trial-2026-10-21/runs/T1a-opencode_glm-5.3-flash-free.txt | what a tool printed | ascii_only | 2
+docs/plan/notes/model-trial-2026-10-21/runs/T1a-opencode_mimo-v2.6-flash-free.txt | what a tool printed | ascii_only | 4
+docs/plan/notes/model-trial-2026-10-21/runs/T1a-opencode_nemotron-3.5-lightning-free.txt | what a tool printed | ascii_only | 10
+docs/plan/notes/model-trial-2026-10-21/runs/T1a-opencode_nemotron-3.5-super-vl-free.txt | what a tool printed | ascii_only | 2
+docs/plan/notes/model-trial-2026-10-21/runs/T1b-anthropic_claude-opus-5-5_high.txt | what a tool printed | ascii_only | 1
+docs/plan/notes/model-trial-2026-10-21/runs/T1b-opencode_big-pickle.txt | what a tool printed | ascii_only | 3
+docs/plan/notes/model-trial-2026-10-21/runs/T1b-opencode_deepseek-v4.1-flash-free.txt | what a tool printed | ascii_only | 4
+docs/plan/notes/model-trial-2026-10-21/runs/T1b-opencode_flint-40b-free.txt | what a tool printed | ascii_only | 1
+docs/plan/notes/model-trial-2026-10-21/runs/T1b-opencode_glm-5.3-flash-free.txt | what a tool printed | ascii_only | 4
+docs/plan/notes/model-trial-2026-10-21/runs/T1b-opencode_mimo-v2.6-flash-free.txt | what a tool printed | ascii_only | 4
+docs/plan/notes/model-trial-2026-10-21/runs/T1b-opencode_nemotron-3.5-super-vl-free.txt | what a tool printed | ascii_only | 2
+docs/plan/notes/model-trial-2026-10-21/runs/T3-opencode_big-pickle.txt | what a tool printed | ascii_only | 2
+docs/plan/notes/model-trial-2026-10-21/runs/T3-opencode_flint-40b-free.txt | what a tool printed | ascii_only | 2
+docs/plan/notes/model-trial-2026-10-21/runs/T3-opencode_mimo-v2.6-flash-free.txt | what a tool printed | ascii_only | 1
+docs/plan/notes/model-trial-2026-10-21/runs/T3-opencode_minimax-m3.1-flash-free.txt | what a tool printed | ascii_only | 5
+docs/plan/notes/model-trial-2026-10-21/runs/T3-opencode_nemotron-3.5-lightning-free.txt | what a tool printed | ascii_only | 5
+docs/plan/notes/model-trial-2026-10-21/runs/dec-2026-11-04/t1a-d/minimax-coding-plan_MiniMax-M3/04.out | what a tool printed | ascii_only | 1
+docs/plan/notes/model-trial-2026-10-21/runs/dec-2026-11-04/t1a-d/ollama-cloud_glm-5.3/01.out | what a tool printed | ascii_only | 1
+docs/plan/notes/model-trial-2026-10-21/runs/dec-2026-11-04/t1a-d/ollama-cloud_glm-5.3/02.out | what a tool printed | ascii_only | 1
+docs/plan/notes/model-trial-2026-10-21/runs/dec-2026-11-04/t1a-d/ollama-cloud_glm-5.3/04.out | what a tool printed | ascii_only | 3
+docs/plan/notes/model-trial-2026-10-21/runs/dec-2026-11-04/t1a-d/ollama-cloud_glm-5.3/07.out | what a tool printed | ascii_only | 1
+docs/plan/notes/model-trial-2026-10-21/runs/dec-2026-11-04/t1b-d/minimax-coding-plan_MiniMax-M3/02.out | what a tool printed | ascii_only | 1
+docs/plan/notes/model-trial-2026-10-21/runs/dec-2026-11-04/t1b-d/minimax-coding-plan_MiniMax-M3/07.out | what a tool printed | ascii_only | 1
+docs/plan/notes/model-trial-2026-10-21/runs/dec-2026-11-04/t1b-d/ollama-cloud_glm-5.3/04.out | what a tool printed | ascii_only | 1
+docs/plan/notes/model-trial-2026-10-21/runs/survey.txt | what a tool printed | ascii_only | 11
+docs/plan/notes/model-trial-2026-10-21/t1-scores.md | written before the check came | ascii_only | 14
+docs/plan/notes/model-trial-2026-10-21/t1-scores.md | written before the check came | repo_line_citations | 6
+docs/plan/notes/msan-libstdcxx-and-llvm-abi-2026-11-02.md | written before the check came | repo_line_citations | 6
+docs/plan/notes/opencode-pending-2026-10-21.md | written before the check came | repo_line_citations | 2
+docs/plan/notes/osv-scan-2026-10-07.txt | what a tool printed | ascii_only | 31
+docs/plan/notes/p6-rename-tests-design-2026-10-31.md | older than the rule, whose count only shrinks | kernel_citation_form | 6
+docs/plan/notes/p6-rename-tests-design-2026-10-31.md | written before the check came | ascii_only | 7
+docs/plan/notes/p6-rename-tests-design-2026-10-31.md | written before the check came | repo_line_citations | 79
+docs/plan/notes/p6-s1-evidence-2026-11-01.md | written before the check came | ascii_only | 12
+docs/plan/notes/p6-s1-evidence-2026-11-01.md | written before the check came | markdown_form | 11
+docs/plan/notes/p6-s1-evidence-2026-11-01.md | written before the check came | repo_line_citations | 3
+docs/plan/notes/p6-s7-evidence-2026-11-02.md | older than the rule, whose count only shrinks | kernel_citation_form | 3
+docs/plan/notes/p6-s7-evidence-2026-11-02.md | written before the check came | repo_line_citations | 6
+docs/plan/notes/passthrough-write-cost-17.2c.md | older than the rule, whose count only shrinks | kernel_citation_form | 3
+docs/plan/notes/passthrough-write-cost-17.2c.md | wrapped before the check came | long_lines | 2
+docs/plan/notes/passthrough-write-cost-17.2c.md | wrapped before the check came | split_code_spans | 1
+docs/plan/notes/perf-spike-2026-10-24.md | written before the check came | ascii_only | 8
+docs/plan/notes/perf-spike-2026-10-24.md | written before the check came | markdown_form | 3
+docs/plan/notes/performance-budgets-history-2026-10-17.md | wrapped before the check came | long_lines | 32
+docs/plan/notes/performance-budgets-history-2026-10-17.md | written before the check came | ascii_only | 19
+docs/plan/notes/performance-budgets-history-2026-10-17.md | written before the check came | repo_line_citations | 15
+docs/plan/notes/plan-inventory-2026-10-24.md | written before the check came | ascii_only | 164
+docs/plan/notes/plan-inventory-2026-10-24.md | written before the check came | repo_line_citations | 1
+docs/plan/notes/postmortem-gemini-agent-liveness-2026-10-12.md | wrapped before the check came | long_lines | 16
+docs/plan/notes/retry-loops-2026-10-10.md | wrapped before the check came | long_lines | 1
+docs/plan/notes/retry-loops-2026-10-10.md | written before the check came | repo_line_citations | 7
+docs/plan/notes/rootfs-design-2026-10-28.md | written before the check came | markdown_form | 1
+docs/plan/notes/rootfs-design-2026-10-28.md | written before the check came | repo_line_citations | 11
+docs/plan/notes/rootfs-survey-2026-10-28.md | written before the check came | ascii_only | 36
+docs/plan/notes/rootfs-survey-2026-10-28.md | written before the check came | repo_line_citations | 35
+docs/plan/notes/routing-survey-2026-10-24.md | written before the check came | ascii_only | 61
+docs/plan/notes/routing-survey-2026-10-24.md | written before the check came | repo_line_citations | 15
+docs/plan/notes/sibylfs-checker-12.18.md | wrapped before the check came | long_lines | 50
+docs/plan/notes/site-decider-2026-10-24.md | older than the rule, whose count only shrinks | kernel_citation_form | 1
+docs/plan/notes/slowness-17.3.md | wrapped before the check came | long_lines | 35
+docs/plan/notes/slowness-17.3.md | written before the check came | ascii_only | 17
+docs/plan/notes/slowness-17.3.md | written before the check came | markdown_form | 1
+docs/plan/notes/sqlite-durability-2026-10-09.md | wrapped before the check came | split_code_spans | 2
+docs/plan/notes/stress-test-coverage-2026-10-25.md | written before the check came | repo_line_citations | 40
+docs/plan/notes/style-census-2026-10-10/README.md | wrapped before the check came | split_code_spans | 1
+docs/plan/notes/sync-point-cost-2026-11-10.md | older than the rule, whose count only shrinks | kernel_citation_form | 58
+docs/plan/notes/sync-point-counts-2026-11-07.md | older than the rule, whose count only shrinks | kernel_citation_form | 373
+docs/plan/notes/test-placement-2026-10-18.md | wrapped before the check came | long_lines | 27
+docs/plan/notes/test-placement-2026-10-18.md | written before the check came | ascii_only | 2
+docs/plan/notes/test-placement-2026-10-18.md | written before the check came | repo_line_citations | 3
+docs/plan/notes/test-regime-2026-10-29.md | written before the check came | repo_line_citations | 1
+docs/plan/notes/test-speed-scrub-2026-10-08.md | wrapped before the check came | long_lines | 2
+docs/plan/notes/test-speed-scrub-2026-10-08.md | wrapped before the check came | split_code_spans | 2
+docs/plan/notes/time-analysis-2026-10-18.md | wrapped before the check came | long_lines | 205
+docs/plan/notes/time-analysis-2026-10-18.md | wrapped before the check came | split_code_spans | 3
+docs/plan/notes/time-analysis-2026-10-18.md | written before the check came | markdown_form | 39
+docs/plan/notes/tlc-scaling-lowload-2026-10-18.md | wrapped before the check came | long_lines | 4
+docs/plan/notes/tlc-speedup-research-2026-10-30.md | written before the check came | markdown_form | 56
+docs/plan/notes/tlc-speedup-research-2026-10-30.md | written before the check came | repo_line_citations | 47
+docs/plan/notes/trial-2026-10-11.md | wrapped before the check came | split_code_spans | 1
+docs/plan/notes/trial-runbook-2026-10-11.md | wrapped before the check came | long_lines | 2
+docs/plan/notes/trial-runbook-2026-10-11.md | wrapped before the check came | split_code_spans | 4
+docs/plan/notes/trial-runbook-2026-10-11.md | written before the check came | markdown_form | 26
+docs/plan/notes/trust-probes-2026-11-07.md | written before the check came | markdown_form | 6
+docs/plan/notes/trust-threat-model-2026-11-07.md | written before the check came | repo_line_citations | 1
+docs/plan/notes/zfs-test-suite-survey-2026-10-17.md | wrapped before the check came | long_lines | 27
+docs/plan/phases/01-agents-md.md | wrapped before the check came | long_lines | 2
+docs/plan/phases/01-agents-md.md | written before the check came | ascii_only | 1
+docs/plan/phases/02-fix-cache-permissions.md | wrapped before the check came | long_lines | 1
+docs/plan/phases/02-fix-cache-permissions.md | wrapped before the check came | split_code_spans | 1
+docs/plan/phases/02-fix-cache-permissions.md | written before the check came | ascii_only | 1
+docs/plan/phases/03-drop-kernel-patch-and-build-test-kernel.md | wrapped before the check came | long_lines | 2
+docs/plan/phases/03-drop-kernel-patch-and-build-test-kernel.md | wrapped before the check came | split_code_spans | 1
+docs/plan/phases/03-drop-kernel-patch-and-build-test-kernel.md | written before the check came | ascii_only | 1
+docs/plan/phases/04-pinned-host-tools.md | wrapped before the check came | long_lines | 2
+docs/plan/phases/04-pinned-host-tools.md | written before the check came | ascii_only | 1
+docs/plan/phases/05-ci.md | wrapped before the check came | long_lines | 9
+docs/plan/phases/05-ci.md | wrapped before the check came | split_code_spans | 2
+docs/plan/phases/05-ci.md | written before the check came | ascii_only | 1
+docs/plan/phases/05-ci.md | written before the check came | repo_line_citations | 1
+docs/plan/phases/06-test-tiers-and-test-speed.md | wrapped before the check came | long_lines | 1
+docs/plan/phases/06-test-tiers-and-test-speed.md | wrapped before the check came | split_code_spans | 3
+docs/plan/phases/06-test-tiers-and-test-speed.md | written before the check came | ascii_only | 1
+docs/plan/phases/06-test-tiers-and-test-speed.md | written before the check came | repo_line_citations | 1
+docs/plan/phases/07-toolchain-coverage-warnings-ubsan.md | wrapped before the check came | long_lines | 5
+docs/plan/phases/07-toolchain-coverage-warnings-ubsan.md | wrapped before the check came | split_code_spans | 7
+docs/plan/phases/07-toolchain-coverage-warnings-ubsan.md | written before the check came | ascii_only | 1
+docs/plan/phases/07-toolchain-coverage-warnings-ubsan.md | written before the check came | markdown_form | 1
+docs/plan/phases/07-toolchain-coverage-warnings-ubsan.md | written before the check came | repo_line_citations | 1
+docs/plan/phases/08-coverage-to-100.md | wrapped before the check came | long_lines | 5
+docs/plan/phases/08-coverage-to-100.md | written before the check came | ascii_only | 1
+docs/plan/phases/08-coverage-to-100.md | written before the check came | repo_line_citations | 10
+docs/plan/phases/09-file-names-are-bytes.md | wrapped before the check came | long_lines | 1
+docs/plan/phases/09-file-names-are-bytes.md | wrapped before the check came | split_code_spans | 1
+docs/plan/phases/09-file-names-are-bytes.md | written before the check came | ascii_only | 1
+docs/plan/phases/10-benchmarks.md | wrapped before the check came | long_lines | 1
+docs/plan/phases/10-benchmarks.md | written before the check came | ascii_only | 1
+docs/plan/phases/11-crash-stress-failure-testing.md | older than the rule, whose count only shrinks | kernel_citation_form | 1
+docs/plan/phases/11-crash-stress-failure-testing.md | wrapped before the check came | long_lines | 3
+docs/plan/phases/11-crash-stress-failure-testing.md | written before the check came | ascii_only | 6
+docs/plan/phases/12-formal-model-and-trace-validation.md | older than the rule, whose count only shrinks | kernel_citation_form | 13
+docs/plan/phases/12-formal-model-and-trace-validation.md | wrapped before the check came | long_lines | 16
+docs/plan/phases/12-formal-model-and-trace-validation.md | wrapped before the check came | split_code_spans | 1
+docs/plan/phases/12-formal-model-and-trace-validation.md | written before the check came | ascii_only | 2
+docs/plan/phases/12-formal-model-and-trace-validation.md | written before the check came | repo_line_citations | 9
+docs/plan/phases/13-connected-backing-fds.md | wrapped before the check came | long_lines | 2
+docs/plan/phases/13-connected-backing-fds.md | wrapped before the check came | split_code_spans | 2
+docs/plan/phases/13-connected-backing-fds.md | written before the check came | ascii_only | 1
+docs/plan/phases/14-identity-from-backing-fs.md | wrapped before the check came | long_lines | 2
+docs/plan/phases/14-identity-from-backing-fs.md | written before the check came | ascii_only | 2
+docs/plan/phases/15-mount-dcfs-wrapper.md | wrapped before the check came | long_lines | 17
+docs/plan/phases/15-mount-dcfs-wrapper.md | wrapped before the check came | split_code_spans | 12
+docs/plan/phases/15-mount-dcfs-wrapper.md | written before the check came | ascii_only | 6
+docs/plan/phases/15-mount-dcfs-wrapper.md | written before the check came | markdown_form | 2
+docs/plan/phases/16-reject-casefold-and-encrypted-dirs.md | written before the check came | ascii_only | 1
+docs/plan/phases/17-xfstests-subset.md | older than the rule, whose count only shrinks | kernel_citation_form | 8
+docs/plan/phases/17-xfstests-subset.md | wrapped before the check came | long_lines | 14
+docs/plan/phases/17-xfstests-subset.md | wrapped before the check came | split_code_spans | 1
+docs/plan/phases/17-xfstests-subset.md | written before the check came | ascii_only | 3
+docs/plan/phases/18-disk-quota-edquot.md | written before the check came | ascii_only | 1
+docs/plan/phases/19-soak-test.md | written before the check came | ascii_only | 1
+docs/plan/phases/20-statistics.md | wrapped before the check came | long_lines | 1
+docs/plan/phases/20-statistics.md | wrapped before the check came | split_code_spans | 1
+docs/plan/phases/20-statistics.md | written before the check came | ascii_only | 1
+docs/plan/phases/21-real-hardware-checks.md | written before the check came | ascii_only | 1
+docs/plan/phases/22-cancellation.md | older than the rule, whose count only shrinks | kernel_citation_form | 1
+docs/plan/phases/22-cancellation.md | wrapped before the check came | long_lines | 2
+docs/plan/phases/22-cancellation.md | wrapped before the check came | split_code_spans | 6
+docs/plan/phases/22-cancellation.md | written before the check came | ascii_only | 1
+docs/plan/phases/22-cancellation.md | written before the check came | repo_line_citations | 2
+docs/plan/phases/23-semantics-gaps.md | older than the rule, whose count only shrinks | kernel_citation_form | 9
+docs/plan/phases/23-semantics-gaps.md | wrapped before the check came | long_lines | 8
+docs/plan/phases/23-semantics-gaps.md | wrapped before the check came | split_code_spans | 6
+docs/plan/phases/23-semantics-gaps.md | written before the check came | ascii_only | 1
+docs/plan/phases/23-semantics-gaps.md | written before the check came | repo_line_citations | 8
+docs/plan/phases/24-alpine-series-pins.md | wrapped before the check came | long_lines | 2
+docs/plan/phases/24-alpine-series-pins.md | written before the check came | ascii_only | 2
+docs/plan/phases/24-alpine-series-pins.md | written before the check came | markdown_form | 1
+docs/plan/phases/25-style-convergence.md | older than the rule, whose count only shrinks | kernel_citation_form | 15
+docs/plan/phases/25-style-convergence.md | wrapped before the check came | long_lines | 49
+docs/plan/phases/25-style-convergence.md | wrapped before the check came | split_code_spans | 11
+docs/plan/phases/25-style-convergence.md | written before the check came | ascii_only | 20
+docs/plan/phases/25-style-convergence.md | written before the check came | markdown_form | 2
+docs/plan/phases/25-style-convergence.md | written before the check came | repo_line_citations | 12
+docs/plan/phases/26-bumpers.md | older than the rule, whose count only shrinks | kernel_citation_form | 4
+docs/plan/phases/26-bumpers.md | wrapped before the check came | long_lines | 25
+docs/plan/phases/26-bumpers.md | wrapped before the check came | split_code_spans | 7
+docs/plan/phases/26-bumpers.md | written before the check came | ascii_only | 6
+docs/plan/phases/26-bumpers.md | written before the check came | markdown_form | 1
+docs/plan/phases/26-bumpers.md | written before the check came | repo_line_citations | 8
+docs/plan/phases/27-in-memory-cache.md | wrapped before the check came | long_lines | 1
+docs/plan/phases/27-in-memory-cache.md | wrapped before the check came | split_code_spans | 1
+docs/plan/process.md | wrapped before the check came | long_lines | 2
+docs/plan/process.md | wrapped before the check came | split_code_spans | 1
+docs/plan/review-findings/24.11/dcfs-reviewer-1.tsv | written before the check came | ascii_only | 1
+docs/plan/review-findings/25.85/dcfs-style-reviewer-2.tsv | written before the check came | ascii_only | 1
+docs/plan/review-findings/F260-allocator-model/dcfs-reviewer-1-deepseek-v4-pro-default.tsv | written before the check came | ascii_only | 1
+docs/plan/review-findings/F297/dcfs-style-reviewer-1-nvidia-glm-5.3-flash-default.tsv | written before the check came | ascii_only | 3
+docs/plan/review-findings/F332/dcfs-style-reviewer-1.tsv | written before the check came | ascii_only | 1
+docs/plan/review-findings/F332/dcfs-style-reviewer-3.tsv | written before the check came | ascii_only | 1
+docs/plan/review-findings/docs-testing/dcfs-reviewer-1.tsv | written before the check came | ascii_only | 3
+docs/plan/review-fixes.md | wrapped before the check came | long_lines | 1
+docs/plan/review-fixes.md | wrapped before the check came | split_code_spans | 2
+docs/plan/review-fixes.md | written before the check came | ascii_only | 5
+docs/rules/design/_sections.md | older than the rule, whose count only shrinks | kernel_citation_form | 25
+docs/rules/design/_sections.md | written before the check came | markdown_form | 1
+docs/rules/design/_sections.md | written before the check came | repo_line_citations | 1
+docs/rules/design/behave-like-backing.md | older than the rule, whose count only shrinks | kernel_citation_form | 6
+docs/rules/design/bounded-memory.md | older than the rule, whose count only shrinks | kernel_citation_form | 2
+docs/rules/design/power-loss-recovery.md | older than the rule, whose count only shrinks | kernel_citation_form | 9
+docs/rules/design/sync-points.md | older than the rule, whose count only shrinks | kernel_citation_form | 2
+docs/rules/design/write-through-phases.md | written before the check came | markdown_form | 1
+docs/rules/style/_sections.md | written before the check came | repo_line_citations | 2
+docs/rules/style/context-first.md | written before the check came | repo_line_citations | 1
+docs/rules/style/integer-types.md | written before the check came | repo_line_citations | 1
+docs/rules/style/tla-conventions.md | written before the check came | repo_line_citations | 1
+docs/style.md | wrapped before the check came | long_lines | 1
+docs/style.md | wrapped before the check came | split_code_spans | 1
+docs/style.md | written before the check came | first_person_in_docs | 2
+docs/testing.md | older than the rule, whose count only shrinks | kernel_citation_form | 4
+docs/testing.md | wrapped before the check came | long_lines | 1
+docs/testing.md | wrapped before the check came | split_code_spans | 1
+docs/testing.md | written before the check came | first_person_in_docs | 1
+docs/testing.md | written before the check came | repo_line_citations | 1
+formal/BUILD.bazel | tests() of //formal:daily_manual_tests finds it by its tag | unrun_tests | 1
+formal/BUILD.bazel | written before the check came | step_numbers_in_comments | 49
+formal/README.md | older than the rule, whose count only shrinks | kernel_citation_form | 3
+formal/README.md | wrapped before the check came | long_lines | 12
+formal/README.md | wrapped before the check came | split_code_spans | 3
+formal/README.md | written before the check came | ascii_only | 1
+formal/README.md | written before the check came | markdown_form | 6
+formal/dcfs_base.tla | older than the rule, whose count only shrinks | kernel_citation_form | 5
+formal/dcfs_ns_mutations.tla | older than the rule, whose count only shrinks | kernel_citation_form | 1
+formal/dcfs_sync.tla | older than the rule, whose count only shrinks | kernel_citation_form | 24
+formal/known_bugs/sync_aged_clears_young.tla | older than the rule, whose count only shrinks | kernel_citation_form | 1
+formal/known_bugs/sync_straddles_attach.tla | older than the rule, whose count only shrinks | kernel_citation_form | 1
+formal/known_bugs/sync_written_row_on_commit.tla | older than the rule, whose count only shrinks | kernel_citation_form | 1
+formal/spec_check/spec_check.cc | written before the check read this directory | fixed_arrays | 1
+formal/trace.bzl | wrapped before the check came | long_lines | 4
+test/qemu/BUILD.bazel | wrapped before the check came | long_lines | 1
+test/qemu/BUILD.bazel | written before the check came | step_numbers_in_comments | 16
+test/qemu/README.md | wrapped before the check came | long_lines | 16
+test/qemu/README.md | wrapped before the check came | split_code_spans | 15
+test/qemu/README.md | written before the check came | markdown_form | 7
+test/qemu/crash_states.c | written before the check came | long_comment_blocks | 1
+test/qemu/crash_states.c | written before the check came | step_numbers_in_comments | 1
+test/qemu/guest/caller_capabilities_test.cc | older than the rule, whose count only shrinks | kernel_citation_form | 3
+test/qemu/guest/crashed_daemon_test.cc | written before the check came | long_comment_blocks | 1
+test/qemu/guest/cthon04_test.cc | older than the check | variant_tests | 1
+test/qemu/guest/fsck_source_fault_test.cc | a test sets errno in a --wrap fake of a libc call, or reads it after one it makes | errno_outside_wrappers | 1
+test/qemu/guest/kernel_cache_test.cc | a guest test reads the errno of a libc call it makes to see the kernel's answer | errno_outside_wrappers | 1
+test/qemu/guest/kernel_facts_dead_mount_test.cc | older than the check | variant_tests | 1
+test/qemu/guest/kernel_facts_test.cc | older than the rule, whose count only shrinks | kernel_citation_form | 40
+test/qemu/guest/removed_test.cc | older than the rule, whose count only shrinks | kernel_citation_form | 1
+test/qemu/guest/removed_test.cc | written before the check came | long_comment_blocks | 1
+test/qemu/guest/sync_point_cost_test.cc | older than the rule, whose count only shrinks | kernel_citation_form | 17
+test/qemu/guest/sync_point_counts.cc | older than the rule, whose count only shrinks | kernel_citation_form | 29
+test/qemu/guest/sync_point_counts_test.cc | older than the rule, whose count only shrinks | kernel_citation_form | 14
+third_party/act/README.md | written before the check came | markdown_form | 2
+third_party/act/runner_image.txt | the image that the runner is pinned to, whose reader takes each line for data | shrink_only_markers | 1
+third_party/debian_cloud/BUILD.bazel | written before the check came | step_numbers_in_comments | 1
+third_party/lkl/BUILD.bazel | unpacks a part of an archive with the programs that genrules have; older than the check | shell_in_rules | 1
+third_party/llvm/BUILD.bazel | the test reads MODULE.bazel alone | uncached_tests | 1
+third_party/tlaplus/tlc.bzl | written before the check came | long_comment_blocks | 1
+third_party/tlaplus/tlc.bzl | written before the check came | step_numbers_in_comments | 2
+tools/BUILD.bazel | the test asks git which files it tracks, which no target names | uncached_tests | 3
+tools/BUILD.bazel | wrapped before the check came | long_lines | 1
+tools/BUILD.bazel | written before the check came | step_numbers_in_comments | 9
+tools/agents/README.md | written before the check came | markdown_form | 1
+tools/agents/bash_guard.py | Python from before the freeze; a port takes the row out | python_frozen | 1
+tools/base/fhtest.c | an unmodified copy with the header that its upstream gave it | spdx_licenses | 1
+tools/base/fhtest.c | written before the check came | long_comment_blocks | 1
+tools/base/nfs_stock_trace.cc | older than the rule, whose count only shrinks | kernel_citation_form | 2
+tools/base/nfs_stock_trace_test.cc | a test fakes or reads the errno of a libc call it makes | errno_outside_wrappers | 4
+tools/base/nfs_stock_trace_test.cc | older than the rule, whose count only shrinks | kernel_citation_form | 1
+tools/bazel | shell from before the freeze of 2026-10-31 | shell_in_the_tree | 1
+tools/ci_profile_testdata/expected.md | wrapped before the check came | long_lines | 1
+tools/commit_subjects_test.cc | older than the check | variant_tests | 5
+tools/coverage_gate_fixtures/baseline.txt | an input of a test, whose reader takes each line for data | shrink_only_markers | 1
+tools/gated_files.h | written before the check came | step_numbers_in_comments | 1
+tools/githooks/commit-msg | shell from before the freeze of 2026-10-31 | shell_in_the_tree | 1
+tools/githooks/reference-transaction | shell from before the freeze of 2026-10-31 | shell_in_the_tree | 1
+tools/kernel_bugs/BUILD.bazel | written before the check came | step_numbers_in_comments | 1
+tools/kernel_bugs/btrfs_failed_inode_read/BUILD.bazel | written before the check came | step_numbers_in_comments | 1
+tools/kernel_bugs/btrfs_failed_inode_read/README.md | older than the rule, whose count only shrinks | kernel_citation_form | 1
+tools/kernel_bugs/btrfs_failed_inode_read/README.md | wrapped before the check came | long_lines | 2
+tools/kernel_bugs/btrfs_failed_inode_read/handle_helper.c | written before the check came | long_comment_blocks | 1
+tools/kernel_bugs/btrfs_failed_inode_read/handle_helper.c | written before the check came | step_numbers_in_comments | 1
+tools/kernel_bugs/btrfs_failed_inode_read/reproduce.sh | shell from before the freeze of 2026-10-31 | shell_in_the_tree | 1
+tools/kernel_bugs/btrfs_failed_inode_read/reproduce.sh | written before the check came | long_comment_blocks | 1
+tools/kernel_bugs/ext4_casefold_tune/BUILD.bazel | written before the check came | step_numbers_in_comments | 1
+tools/kernel_bugs/ext4_casefold_tune/README.md | wrapped before the check came | long_lines | 1
+tools/kernel_bugs/ext4_casefold_tune/casefold_helper.c | written before the check came | long_comment_blocks | 1
+tools/kernel_bugs/ext4_casefold_tune/casefold_helper.c | written before the check came | step_numbers_in_comments | 1
+tools/kernel_bugs/ext4_casefold_tune/reproduce.sh | shell from before the freeze of 2026-10-31 | shell_in_the_tree | 1
+tools/kernel_bugs/ext4_casefold_tune/reproduce.sh | wrapped before the check came | long_lines | 1
+tools/kernel_bugs/ext4_casefold_tune/reproduce.sh | written before the check came | long_comment_blocks | 1
+tools/licence_use/BUILD.bazel | the test reads MODULE.bazel alone | uncached_tests | 1
+tools/licence_use/header_uses_test.cc | older than the check | shared_ownership_without_reason | 1
+tools/mutation/BUILD.bazel | written before the check came | step_numbers_in_comments | 1
+tools/mutation/README.md | wrapped before the check came | long_lines | 8
+tools/mutation/README.md | wrapped before the check came | split_code_spans | 5
+tools/mutation/README.md | written before the check came | markdown_form | 6
+tools/mutation/README.md | written before the check came | repo_line_citations | 17
+tools/mutation/fixture.cc | written before the check came | step_numbers_in_comments | 1
+tools/mutation/fixture_macros.h | written before the check came | step_numbers_in_comments | 1
+tools/repo_shape/BUILD.bazel | the test reads every file that git tracks, which no target names | uncached_tests | 3
+tools/repo_shape/settings_read_test.cc | older than the check | variant_tests | 1
+tools/sbom/BUILD.bazel | the two tests read MODULE.bazel alone, for the pins | uncached_tests | 2
+tools/sbom/README.md | wrapped before the check came | split_code_spans | 1
+tools/sbom/README.md | written before the check came | markdown_form | 3
+tools/script_test.cc | a test fakes or reads the errno of a libc call it makes | errno_outside_wrappers | 2
+tools/warnings/BUILD.bazel | known-bad inputs of the warnings, which no style check reads | style_findings_last | 1
+tools/weakens_test.cc | older than the check | neighbour_tests | 1
+tools/weakens_test.cc | older than the check | variant_tests | 20

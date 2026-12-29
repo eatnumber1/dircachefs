@@ -38,7 +38,7 @@ ABSL_FLAG(std::string, sbom_dir, "",
 ABSL_FLAG(std::string, man, "", "man/dcfs.8.");
 ABSL_FLAG(std::string, components, "", "tools/release/components.txt.");
 ABSL_FLAG(std::string, head, "", "tools/release/notices_head.md.");
-ABSL_FLAG(std::string, licenses, "", "tools/licenses.json.");
+ABSL_FLAG(std::string, licenses, "", "tools/licenses.bzl.");
 ABSL_FLAG(std::vector<std::string>, texts, {},
           "NAME=PATH of each licence text file.");
 // NOLINTEND(misc-use-internal-linkage)

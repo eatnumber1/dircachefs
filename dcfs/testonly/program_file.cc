@@ -26,8 +26,7 @@ absl::Status WaitUntilWritable(std::string_view path) {
         syscalls::inotify_add_watch(closes, path, IN_CLOSE_NOWRITE).status());
     absl::Status opened = syscalls::open(path, O_RDWR).status();
     if (StatusToErrno(opened) != ETXTBSY) return opened;
-    constexpr int kNoTimeout = -1;
-    RETURN_IF_ERROR(syscalls::poll(closes, POLLIN, kNoTimeout).status());
+    RETURN_IF_ERROR(syscalls::poll(closes, POLLIN, /*timeout_ms=*/-1).status());
   }
 }
 

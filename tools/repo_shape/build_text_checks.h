@@ -6,20 +6,14 @@
 
 #include <vector>
 
+#include "checks/source_tree.h"
 #include "groundrules/refusal.h"
-#include "tools/repo_shape/source_tree.h"
 
 namespace dcfs {
 
 // No build file names a repository or a package of Alpine: the guests and the
 // tools are of Debian, and the kernels are ours.
 std::vector<Refusal> NoAlpineLabels(const SourceTree &tree);
-
-// A `#pragma clang diagnostic` or the like in our C and C++, and a `-w` or a
-// `-Wno-X` in our build files and in .bazelrc, has a row of its own in
-// tools/warning_suppressions.txt, and each row has its line. Code that is not
-// ours needs none.
-std::vector<Refusal> WarningSuppressions(const SourceTree &tree);
 
 }  // namespace dcfs
 
