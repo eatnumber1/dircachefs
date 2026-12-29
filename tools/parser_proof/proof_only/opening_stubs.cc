@@ -103,20 +103,26 @@ absl::Status Hold(InodeId id, bool writable) {
   Check(writable == ((g_names.flags & O_ACCMODE) != O_RDONLY), "hold-writable");
   Check(!g_names.in_flight && g_names.transactions == 0, "hold-early");
   // The kernel gets the file to store to with the reply, not before.
-  if (Fails("hold")) return ToldOfTheUnnamed(AnyErrno());
+  // An open for reading may go on without its record, which leaves the row.
+  // What fails may still be on the disk.
+  bool fails = Fails("hold");
+  bool unrecorded = !fails && !writable && Either("unrecorded");
+  NamesDatabase before = g_names.db;
+  Row &row = g_names.db.rows[kDestination];
+  row.known = false;
+  row.held = true;
+  row.held_written = row.held_written || writable;
+  if (fails || unrecorded) {
+    FailedCommit(before);
+  } else {
+    Committed(false);
+  }
+  if (fails) return ToldOfTheUnnamed(AnyErrno());
   Made().unseen = true;
   Made().written = Made().written || writable;
   Made().held = true;
   g_names.ever_held = true;
-  // An open for reading may go on without its record, which leaves the row.
-  Made().unrecorded = !writable && Either("unrecorded");
-  Row &row = g_names.db.rows[kDestination];
-  if (!Made().unrecorded) {
-    row.known = false;
-    row.held = true;
-    row.held_written = row.held_written || writable;
-    Committed(false);
-  }
+  Made().unrecorded = unrecorded;
   CheckTheNamesAreTrue();
   return absl::OkStatus();
 }

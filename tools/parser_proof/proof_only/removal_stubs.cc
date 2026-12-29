@@ -169,7 +169,16 @@ absl::Status FailedSyscall() {
 }
 
 void Committed(bool durable) {
-  if (durable || Either("reaches-the-disk")) g_removal.on_disk = g_removal.db;
+  if (!durable && !Either("reaches-the-disk")) return;
+  g_removal.on_disk = g_removal.db;
+  g_removal.disk_has_a_failed_one = false;
+}
+void FailedCommit(const Database &before) {
+  if (Either("fails-but-reaches-the-disk")) {
+    g_removal.on_disk = g_removal.db;
+    g_removal.disk_has_a_failed_one = true;
+  }
+  g_removal.db = before;
 }
 
 namespace {
@@ -197,15 +206,21 @@ void MayForget(InodeId id) {
   if (!Either("forgotten")) return;
   Check(g_removal.transactions == 0, "forgotten-in-a-transaction");
   Database &db = g_removal.db;
+  Database before = db;
+  bool fails = Either("forget-fails");
   if (id == g_removal.child) {
     DeleteChildRow(db);
-    g_removal.forgotten = true;
+    g_removal.forgotten = g_removal.forgotten || !fails;
   } else {
     db.parent_row = false;
     db.parent.known = false;
     db.name = Kind::kUnknown;
   }
-  Committed(Either("forgotten-durably"));
+  if (fails) {
+    FailedCommit(before);
+  } else {
+    Committed(Either("forgotten-durably"));
+  }
   CheckTheDatabaseIsTrue();
 }
 
@@ -260,6 +275,23 @@ void InsertChildRow() {
   EachClause(ChildIn(db), AssumeClause);
 }
 
+// The commit of a record that is not needed: it may fail.
+void MayFail(const Database &before) {
+  if (Either("record-fails")) {
+    FailedCommit(before);
+  } else {
+    Committed(false);
+  }
+}
+
+// What a lookup records of the name, or not.
+void MayRecordTheName(Kind kind) {
+  if (!g_removal.db.parent_row || !Either("recorded")) return;
+  Database before = g_removal.db;
+  g_removal.db.name = kind;
+  MayFail(before);
+}
+
 // Before each statement.
 void CheckMayRun() { Check(!g_removal.ended, "statement-after-the-end"); }
 
@@ -290,7 +322,11 @@ absl::Status AnyTransaction(sqlite3::Connection &, Statements body,
   }
   if (outermost) CheckTheDatabaseIsTrue();
   if (Fails("commit")) {
-    g_removal.db = before;
+    if (outermost) {
+      FailedCommit(before);
+    } else {
+      g_removal.db = before;
+    }
     return AnyDatabaseError();
   }
   if (outermost) Committed(durability == sqlite3::Durability::kSync);
@@ -392,10 +428,7 @@ RawLookup NameLookup(Context &, InodeId parent, std::string_view) {
     return raw;
   }
   if (!g_removal.backing.name) {
-    if (g_removal.db.parent_row && Either("recorded")) {
-      g_removal.db.name = Kind::kNegative;
-      Committed(false);
-    }
+    MayRecordTheName(Kind::kNegative);
     if (MayStillEnd()) g_removal.error = ENOENT;
     raw.value.kind = Kind::kNegative;
     return raw;
@@ -407,27 +440,40 @@ RawLookup NameLookup(Context &, InodeId parent, std::string_view) {
     raw.value.id = -1;
     return raw;
   }
-  if (!g_removal.db.child_row) InsertChildRow();
-  if (g_removal.db.parent_row && Either("recorded")) {
-    g_removal.db.name = Kind::kFound;
+  if (!g_removal.db.child_row) {
+    Database before = g_removal.db;
+    bool forgotten = g_removal.forgotten;
+    InsertChildRow();
+    if (Fails("insert")) {
+      FailedCommit(before);
+      g_removal.forgotten = forgotten;
+      raw.status = Inlined(Told(AnyErrno()));
+      raw.value.kind = Kind::kUnknown;
+      return raw;
+    }
+    Committed(false);
   }
-  Committed(false);
+  MayRecordTheName(Kind::kFound);
   g_removal.looked_up = true;
   raw.value.kind = Kind::kFound;
   raw.value.id = g_removal.child;
   return raw;
 }
 
-// Phase 1: durable before it returns, or nothing of it.
+// Phase 1: durable before it returns, or nothing of it that dcfs knows of.
 absl::StatusOr<Mutation> BeginMutation(Context &ctx,
                                        std::span<const InodeId> ids,
                                        Statements body, DirtyNeeds,
                                        std::span<const InodeId>) {
-  if (Fails("phase-1")) return Told(AnyDatabaseError());
+  Database before = g_removal.db;
   RETURN_IF_ERROR(body());
   g_removal.db.parent_dirty = true;
   g_removal.db.child_dirty = true;
   g_removal.db.child_store_row = false;
+  if (Fails("phase-1")) {
+    FailedCommit(before);
+    return Told(AnyDatabaseError());
+  }
   // Two that are durably dirty already need no sync: a power cut may then leave
   // what was known of them, which the dirty rows say not to trust.
   Committed(!(g_removal.on_disk.parent_dirty && g_removal.on_disk.child_dirty));
@@ -578,8 +624,9 @@ absl::Status RefreshAttrs(Context &, InodeId id,
   }
   if (g_removal.db.parent_row && !g_removal.parent_suspect &&
       Either("filled")) {
+    Database before = g_removal.db;
     g_removal.db.parent = {.known = true, .fresh = g_removal.backing.asked};
-    Committed(false);
+    MayFail(before);
   }
   return absl::OkStatus();
 }

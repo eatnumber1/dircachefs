@@ -53,8 +53,7 @@
 // the change of a hidden name does (ChangeHiddenName, EmptyOfHiddenNames), of
 // which the stubs say that it leaves the parent's attributes unknown; a parent
 // that is a stub, other ids than these two, deletes
-// refused earlier (RetryRefusedDeletes), and a commit that fails but is
-// durable.
+// refused earlier (RetryRefusedDeletes).
 #include <cstdint>
 #include <optional>
 #include <type_traits>
@@ -249,6 +248,9 @@ void CheckVacuity([[maybe_unused]] bool success,
 #endif
 #ifdef VACUITY_REFUSE
   if (!answer.ok() && g_removal.backing.asked) Check(false, "vacuity-refuse");
+#endif
+#ifdef A_FAILED_COMMIT_IS_KEPT
+  Check(!g_removal.disk_has_a_failed_one, "failed-commit-kept");
 #endif
 }
 

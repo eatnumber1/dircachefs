@@ -75,7 +75,7 @@
 // FIFO, a socket or a device; a CREATE that opens a file that was there, or
 // that dcfs has open or holds already; a statx of the new object's descriptor
 // that says ENOENT; a drop of the kernel's attributes that fails, which dcfs
-// only logs; a commit that fails but is durable; a directory whose row's delete
+// only logs; a directory whose row's delete
 // was refused (PendingDeletes), which has no link, so that nothing can be made
 // in it; that the row has the hold of
 // what the kernel may store to, as an open or ReinstateInode gave it (UpsertRow
@@ -214,6 +214,13 @@ void Prove() {
   g_names.owner_may_change = Either("owner-may-change");
   g_names.failing_probe = static_cast<Probe>(Any32("failing-probe"));
   Assume(g_names.failing_probe <= Probe::kXattrs);
+  // (Apart where both in one run take too long.)
+#ifdef PROBE_FAILS
+  Assume(g_names.failing_probe != Probe::kNone);
+#endif
+#ifdef NO_PROBE_FAILS
+  g_names.failing_probe = Probe::kNone;
+#endif
   // (Of the two sides one each is enough, and found sooner. The former is also
   // enough for a canary.)
 #if defined(VACUITY_ACCEPT) || defined(ALL_GOES_WELL)
