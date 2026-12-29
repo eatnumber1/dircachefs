@@ -26,8 +26,10 @@ Counts: FALSE 1 (with 2 derived lines), STRONGER 2, UNSOURCED 7, behaviour flags
   and the others were not checked again.
 - The claims that the audit did not reach: row F4066 counts every comment that
   cites the kernel and names no test, in a list that only shrinks.
-- The 64 KiB SETXATTR ("Open risk" below): no test was found that sends one
-  (row F3265).
+- The 64 KiB SETXATTR ("Open risk" below): covered by
+  `XattrLimitsTest.ExactMax64KiB` in `test/qemu/guest/xattr_limits_test.cc`
+  (`//test/qemu:xattr_limits_test_xfs` and `:xattr_limits_test_ext4`,
+  row F3265).
 
 ## FALSE
 
