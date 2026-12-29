@@ -137,7 +137,7 @@ absl::Status RunAsCaller(const Credentials &caller, CapabilitySet required,
 // given by `__asm__`. (The real one takes a FileDescriptor, which would close
 // itself.)
 absl::Status CloseNumbered(int *absl_nonnull fd) __asm__(
-    "_ZN7bedrock8syscalls5closeENS_14FileDescriptorE");
+    "_ZN7bedrock8syscalls5closeEONS_14FileDescriptorE");
 absl::Status CloseNumbered(int *absl_nonnull fd) {
   g_calls.descriptors[static_cast<size_t>(*fd)].open = false;
   *fd = -1;

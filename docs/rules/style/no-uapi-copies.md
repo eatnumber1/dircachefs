@@ -69,7 +69,7 @@ of an exported handle, and does not decode one. Such a value or
 layout may be defined once (a repo_shape check that one header alone defines
 these names is row F1095; until it lands, review applies it), cited where it
 is defined as
-[kernel citation form](/docs/rules/style/kernel-citation-form.md) says (the
+[kernel citation form](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/kernel-citation-form.md) says (the
 exact release read, the path and the symbol), and checked by a guest test
 against the running kernel at test time. For a file-handle value or layout,
 the test runs on the handles `name_to_handle_at(2)` returns on each filesystem

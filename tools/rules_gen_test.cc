@@ -193,14 +193,25 @@ TEST(RulesGenTest, TheTableHasTheRulesWithChecks) {
                "`//tools:gamma_test` |\n"));
 }
 
-TEST(RulesGenTest, ARuleWhoseOnlyCheckIsABuildCheckOfBedrockHasNoCheck) {
+// No proof, and none tried: a page is made of long texts, and crux-llvm has no
+// body for a long std::string (bedrock's README).
+TEST(RulesGenTest, ARuleWhoseOnlyCheckIsNotRunHereHasNoCheck) {
   std::string path = SharedRulePath("../bedrock+/docs/rules/style/epsilon.md");
   constexpr std::string_view kText = "**Epsilon** is shared.\n";
   FileTexts files = StyleRules();
-  files[path] = RuleText("epsilon", "mechanized: //checks:a.bzl", kText);
-  FileTexts pages = RulePages(files);
-  EXPECT_THAT(pages["docs/rules/authors-guide.md"], HasSubstr(path));
-  EXPECT_THAT(pages["docs/rules/mechanized.md"], Not(HasSubstr(path)));
+  FileTexts pages;
+  for (std::string_view label :
+       {"//checks:a.bzl", "//tools:style_matchers_test",
+        "groundrules:module_pins", "groundrules:shell_sleeps",
+        "groundrules:time_verdicts", "groundrules:twin_tests",
+        "groundrules:uncached_tests", "groundrules:unrun_tests"}) {
+    files[path] =
+        RuleText("epsilon", absl::StrCat("mechanized: ", label), kText);
+    pages = RulePages(files);
+    EXPECT_THAT(pages["docs/rules/authors-guide.md"], HasSubstr(path)) << label;
+    EXPECT_THAT(pages["docs/rules/mechanized.md"], Not(HasSubstr(path)))
+        << label;
+  }
 
   files[path] =
       RuleText("epsilon", "mechanized: [//checks:a.bzl, //t:a]", kText);
@@ -217,10 +228,12 @@ TEST(RulesGenTest, TheTableNamesDcfssOwnTestForOneOfBedrock) {
   files[StylePath("epsilon")] =
       RuleText("epsilon",
                "mechanized: [//tools/banned_symbols:banned_symbols_test.bzl, "
-               "//tools/coverage:diff_coverage_test]");
+               "//tools/coverage:diff_coverage_test, "
+               "groundrules:totw_citations]");
   EXPECT_THAT(RulePages(files)["docs/rules/mechanized.md"],
               HasSubstr("| `//tools:banned_symbols_test`, "
-                        "`//tools/diff_coverage:diff_coverage_test` |\n"));
+                        "`//tools/diff_coverage:diff_coverage_test`, "
+                        "`//tools:totw_citations_test` |\n"));
 }
 
 TEST(RulesGenTest, BackgroundIsOnNoPageButALinkToItIs) {

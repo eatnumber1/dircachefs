@@ -189,7 +189,7 @@ namespace dcfs {
 // NOLINTBEGIN(misc-use-internal-linkage): the linker resolves the name. (`int`:
 // what a FileDescriptor is.) A close that fails is told nobody.
 absl::Status CloseFd(int &fd) __asm__(
-    "_ZN7bedrock8syscalls5closeENS_14FileDescriptorE");
+    "_ZN7bedrock8syscalls5closeEONS_14FileDescriptorE");
 absl::Status CloseFd(int &fd) {
   Check(fd == static_cast<int>(ReadFd::kOpened) ||
             fd == static_cast<int>(ReadFd::kQuiet),

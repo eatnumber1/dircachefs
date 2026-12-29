@@ -302,11 +302,6 @@ the guide. A rule a check enforces is in
 - [Google's rulings are
   law](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/google-is-law.md)
 
-## Precedence, and the Abseil Tips of the Week
-
-- [Precedence, and the Abseil Tips of the
-  Week](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/precedence-abseil-tips.md)
-
 ## 1.1 Enforced mechanically
 
 - [A mechanical reformat
@@ -471,8 +466,6 @@ the guide. A rule a check enforces is in
 
 ## 1.11 No timers
 
-- [No
-  timers](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/no-timers.md)
 - [While working, anything
   goes](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/anything-goes-while-working.md)
 - [Host-side tools get no timer
@@ -520,7 +513,6 @@ the guide. A rule a check enforces is in
   struct](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/test-helper-structs.md)
 - [The forged-request harness](/docs/rules/style/forged-request-harness.md)
 - [Guest script line protocol](/docs/rules/style/guest-script-line-protocol.md)
-- [Test tiers](/docs/rules/style/test-tiers.md)
 - [Shard with
   shard_count](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/shard-count.md)
 - [Kernel-facts pins run in the gate](/docs/rules/style/kernel-facts-in-gate.md)

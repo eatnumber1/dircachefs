@@ -65,7 +65,7 @@ absl::Status FailWithAny(int never) {
 // The linker resolves this name, as the symbol it overrides.
 // NOLINTBEGIN(misc-use-internal-linkage)
 absl::Status CloseMark(int *absl_nonnull fd) __asm__(
-    "_ZN7bedrock8syscalls5closeENS_14FileDescriptorE");
+    "_ZN7bedrock8syscalls5closeEONS_14FileDescriptorE");
 absl::Status CloseMark(int *absl_nonnull fd) {
   if (*fd == kMark) --g_mark.open;
   *fd = -1;
