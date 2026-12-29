@@ -16,7 +16,7 @@
 #include <vector>
 
 #include "absl/container/btree_set.h"
-#include "tools/repo_shape/source_tree.h"
+#include "checks/source_tree.h"
 
 namespace dcfs {
 

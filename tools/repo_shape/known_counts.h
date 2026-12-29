@@ -12,8 +12,8 @@
 #include "absl/container/btree_map.h"
 #include "absl/container/btree_set.h"
 #include "absl/functional/function_ref.h"
+#include "checks/source_tree.h"
 #include "groundrules/refusal.h"
-#include "tools/repo_shape/source_tree.h"
 
 namespace dcfs {
 
@@ -42,16 +42,6 @@ struct CountedBreach {
 std::vector<Refusal> CompareCounts(const SourceTree &tree,
                                    const FileCounts &actual,
                                    const CountedBreach &breach);
-
-// The same, where the rule is not the same for each file: `rule_of` gives it
-// for a path.
-std::vector<Refusal> CompareCounts(
-    const SourceTree &tree, const FileCounts &actual,
-    const CountedBreach &breach,
-    absl::FunctionRef<Rule(std::string_view)> rule_of);
-
-// Whether `text` is of a page that //tools:rules_gen writes.
-bool IsGeneratedPage(std::string_view text);
 
 // The lines of the list at `path` that are not blank and not comments: none if
 // it is not there.

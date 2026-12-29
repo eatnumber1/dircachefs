@@ -1,7 +1,0 @@
-# Files with loops that sleep or count attempts and carry no comment that
-# excuses them (docs/rules/style/no-retry-loops.md), as they were when
-# //tools/repo_shape's waiting_loops was switched on. A file may have no
-# more than its count here, and the count must equal the file's (the list
-# only shrinks). FORMAT: path count
-# shrink-only: count
-

@@ -6,10 +6,10 @@
 #include <vector>
 
 #include "absl/strings/str_cat.h"
+#include "checks/source_tree.h"
 #include "gmock/gmock.h"
 #include "groundrules/refusal_testonly.h"
 #include "gtest/gtest.h"
-#include "tools/repo_shape/source_tree.h"
 
 namespace dcfs {
 namespace {
@@ -24,48 +24,6 @@ constexpr std::string_view kRule = "docs/rules/style/a.md";
 // A rule file whose front matter has the line `key`, if any.
 std::string RuleText(std::string_view key, std::string_view body = "Text.") {
   return absl::StrCat("---\nid: rule-a\n", key, "---\n\n", body, "\n");
-}
-
-std::vector<std::string> Links(std::string_view body,
-                               std::string_view path = kRule) {
-  return TextsOfRealRules(
-      RuleLinks(SourceTree({{std::string(path), RuleText("", body)},
-                            {"docs/rules/style/b.md", "b\n"}})));
-}
-
-TEST(RuleLinks, TakesALinkToWhatIsThere) {
-  EXPECT_THAT(
-      Links(R"([b](/docs/rules/style/b.md#x), [b](b.md), [dir](../style),
-[web](https://example.com/x), [here](#here)
-
-[ref]: /docs/rules/style/b.md
-
-```text
-[code](/gone.md)
-[code]: /gone.md
-```)"),
-      IsEmpty());
-}
-
-TEST(RuleLinks, RefusesALinkToWhatIsNot) {
-  EXPECT_THAT(Links("One.\n\nSee [gone](/docs/rules/process/gone.md)."),
-              ElementsAre(StartsWith(
-                  "docs/rules/style/a.md:7: links "
-                  "docs/rules/process/gone.md, which does not exist")));
-  EXPECT_THAT(Links("```text\n\n```\n[gone](gone.md)"),
-              ElementsAre(StartsWith(
-                  "docs/rules/style/a.md:8: links docs/rules/style/gone.md")));
-  EXPECT_THAT(Links("[g][g]\n\n[g]: gone.md"),
-              ElementsAre(StartsWith(
-                  "docs/rules/style/a.md:7: links docs/rules/style/gone.md")));
-}
-
-TEST(RuleLinks, PassesOverWhatIsNoRuleFile) {
-  for (std::string_view path :
-       {"docs/rules/style/_sections.md", "docs/rules/when.md", "docs/a.md",
-        "docs/rules/style/more/a.md", "docs/rules/style/a.txt"}) {
-    EXPECT_THAT(Links("[gone](/gone.md)", path), IsEmpty()) << path;
-  }
 }
 
 // What the check says of a rule with the line `waits_for: VALUE`, where F10 is

@@ -401,8 +401,12 @@ takes the files of the tree and returns what it refuses, with tests beside it
 that show it refuse a made tree. `//tools:repo_shape_test` and
 `//tools/repo_shape:every_file_test` run them on the real tree.
 
-Eleven rules run together (`all_problems`), plus the SPDX check, which the
-test calls separately:
+The program also runs the checks that russ's projects share, which are
+[bedrock's](https://github.com/eatnumber1/bedrock/blob/main/groundrules/README.md#the-checks-of-the-files),
+on the same files: test-only comments and friends, local buffers, status
+macros, licences and the form of the text among them. What they let pass is
+counted in `source_checks.txt`, file by file and check by check. dcfs's own
+rules are, among others:
 
 | # | Rule (function) | What it refuses | Allowlist (file, size today) |
 |---|---|---|---|
@@ -411,17 +415,11 @@ test calls separately:
 | 3 | `guest_sleeps` | a bare `sleep` in a guest script (a timer standing for an event, style 1.11); the count per file must equal the list's | `tools/repo_shape_sleeps.txt`: 26 files, 50 sleeps, each with the event that would replace it |
 | 4 | `no_new_guest_shell` | a `*.sh` under `test/qemu/` not on the list (guest tests are C++ from step 25.34) | `tools/repo_shape_guest_shell.txt`: 124 scripts; only shrinks |
 | 5 | `disabled_checks_listed` | a guest check marked `disabled` that `docs/limitations.md` does not name | none |
-| 6 | `no_test_only_comments` | a production comment that gives tests as the reason for code, or a `ForTest` / `_for_test` name (style section 8) | none |
-| 7 | `no_testonly_friends` | a production class that declares a class template or free function of a test file as a friend, by name (the `friend_of_testonly` matcher judges classes, from the AST) | none |
-| 8 | `fixed_arrays` | a local buffer sized once as `std::vector<T> v(n);` or `std::string s(n, '\0');` instead of `absl::FixedArray` (style 1.2, step 25.12) | `tools/repo_shape_fixed_arrays.txt`: 1 entry (a vector that is a caller's `Credentials::groups`, resized after construction) |
-| 9 | `project_prefix` | an identifier beginning `Dcfs` + capital in `dcfs/` (the namespace says it, style 1.3, step 25.14) | none |
-| 10 | `absl_prefixed_status_macros` | `ABSL_RETURN_IF_ERROR` / `ABSL_ASSIGN_OR_RETURN`; use the short names from `@bedrock//bedrock:status` (style 1.6, step 25.17) | `tools/repo_shape_absl_macros.txt`: empty |
-| 11 | `nodiscard_on_status` | `[[nodiscard]]` before `absl::Status` or `StatusOr`, which are must-use already (step 25.17) | none |
-| 12 | `spdx_licenses` | a source file with no `SPDX-License-Identifier` on line 1, a licence not in `tools/licenses_allowed.txt`, or a file whose licence is not PolyForm-Noncommercial-1.0.0 (ours) and is not listed in `tools/third_party_files.txt` (copyleft only if test-only) | `tools/third_party_files.txt` (files that are not under PolyForm-Noncommercial-1.0.0, with reasons) |
+| 6 | `project_prefix` | an identifier beginning `Dcfs` + capital in `dcfs/` (the namespace says it, style 1.3, step 25.14) | none |
 
 Notes for a skeptic:
 
-- The count-based allowlists (sleeps, fixed arrays, `ABSL_` macros) hold a
+- The count-based allowlists (sleeps, `source_checks.txt`) hold a
   count per file with a reason, and the count must be *equal* to the file's,
   so both new violations and forgotten removals fail. The guest-shell list
   has a different shape: one path per line, each of which must exist. That
@@ -434,8 +432,8 @@ Notes for a skeptic:
   test scripts; 50 bare sleeps remain, each with a stated reason (time is the
   subject, a background process that waits for nothing, a settle to be
   replaced by an event). The daemon itself has none (section 6).
-- Some regex rules are imprecise by nature (rule 8 matches a text pattern).
-  A rule that needed the AST was moved to a matcher: step 25.21's
+- Some regex rules are imprecise by nature (`fixed_arrays` matches a text
+  pattern). A rule that needed the AST was moved to a matcher: step 25.21's
   `dcfs_qualified_inside_dcfs` replaced a repo_shape regex that guessed the
   enclosing namespace from brace depth.
 
@@ -780,13 +778,12 @@ weight the review of risky code. The dead-code category (5) is why a
 - **Comments are governed by style 1.9:** self-explanatory code first;
   document timeless invariants, footguns and deliberate omissions; no
   docstring that restates the function's name; length limits. Review only.
-- **Markdown style is checked in part.** `markdown_form` in
-  `//tools/repo_shape` checks `-` for every bullet and a language on every
-  opening code fence, and `long_lines` the 80-column wrap; each counts its
-  known cases per file (`tools/repo_shape_markdown_form.txt`,
-  `tools/repo_shape_long_lines.txt`) and fails on new problems and on
-  stale entries. **Not enforced:** ATX headings, one H1 per file and no
-  trailing whitespace; review only.
+- **Markdown style is checked in part.** Of the shared checks,
+  `markdown_form` checks `-` for every bullet and a language on every
+  opening code fence, and `long_lines` the 80-column wrap; `source_checks.txt`
+  counts the known cases per file, and a new problem or a stale count fails.
+  **Not enforced:** ATX headings, one H1 per file and no trailing whitespace;
+  review only.
 
 ## 13. Coverage and mutation, as a maintainability matter
 

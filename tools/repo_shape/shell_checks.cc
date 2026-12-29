@@ -2,7 +2,6 @@
 #include "tools/repo_shape/shell_checks.h"
 
 #include <array>
-#include <iterator>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -15,11 +14,11 @@
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_replace.h"
+#include "checks/source_tree.h"
 #include "groundrules/refusal.h"
 #include "re2/re2.h"
 #include "tools/repo_shape/known_counts.h"
 #include "tools/repo_shape/shell_text.h"
-#include "tools/repo_shape/source_tree.h"
 
 namespace dcfs {
 namespace {
@@ -29,7 +28,6 @@ constexpr std::string_view kGuest = "test/qemu/guest/";
 constexpr std::string_view kQemuBuild = "test/qemu/BUILD.bazel";
 constexpr std::string_view kLimitations = "docs/limitations.md";
 constexpr Literal kGuestShellList = "tools/repo_shape_guest_shell.txt";
-constexpr Literal kShellFilesList = "tools/repo_shape_shell_files.txt";
 constexpr Rule kCppOverShell("docs/rules/style/cpp-over-shell.md");
 constexpr Rule kThinGlue("docs/rules/style/new-guest-script-thin-glue.md");
 
@@ -38,20 +36,6 @@ constexpr Rule kThinGlue("docs/rules/style/new-guest-script-thin-glue.md");
 // run.
 constexpr std::array<std::string_view, 5> kNotTests = {
     "lib.sh", "init", "ramdisk_lib.sh", "systemd_install.sh", "systemd_run.sh"};
-
-// Markdown shows a shebang as documentation, and the notes that are data quote
-// one.
-constexpr std::array<std::string_view, 3> kShebangQuoters = {".md", ".jsonl",
-                                                             ".tsv"};
-
-constexpr std::array<std::string_view, 3> kShellSuffixes = {".sh", ".sh.tpl",
-                                                            ".bash"};
-
-bool EndsWithOneOf(std::string_view path, const auto &suffixes) {
-  return absl::c_any_of(suffixes, [path](std::string_view suffix) {
-    return path.ends_with(suffix);
-  });
-}
 
 std::string_view FirstLine(std::string_view text) {
   return text.substr(0, text.find('\n'));
@@ -268,45 +252,6 @@ std::vector<Refusal> DisabledChecksListed(const SourceTree &tree) {
         Phrase("name DISABLED_", name, " under the limitation it is of"),
         Rule("docs/rules/style/disabled-checks-listed.md"));
   }
-  return refusals;
-}
-
-std::vector<Refusal> ShellInTheTree(const SourceTree &tree) {
-  if (!tree.Text(kShellFilesList.view()).has_value()) {
-    return {Refusal(Phrase::About(kShellFilesList.view(),
-                                  "is missing, so the shell in the tree was "
-                                  "not checked"),
-                    Phrase("restore it from git (the list only shrinks)"),
-                    kCppOverShell)};
-  }
-  absl::btree_set<std::string> shell_files;
-  FileCounts literals;
-  for (const auto &[path, unused] : tree.files()) {
-    if (EndsWithOneOf(path, kShebangQuoters)) continue;
-    std::optional<std::string_view> text = tree.Text(path);
-    if (!text.has_value()) continue;
-    bool own_shebang = IsShellShebang(FirstLine(*text));
-    if (!path.starts_with(kQemu) &&
-        (own_shebang || EndsWithOneOf(path, kShellSuffixes))) {
-      shell_files.insert(path);
-    }
-    // The first line of a shell file is its shebang, not text that it holds.
-    if (own_shebang) text->remove_prefix(FirstLine(*text).size());
-    int count = CountShebangLiterals(*text);
-    if (count > 0) literals[path] = count;
-  }
-  std::vector<Refusal> refusals = CompareShellLists(
-      shell_files, ListedLines(tree, kShellFilesList.view()), kShellFilesList,
-      "is a new shell file", "write it in C++ (a cc_binary or cc_test)");
-  absl::c_move(
-      CompareCounts(
-          tree, literals,
-          {.list = "tools/repo_shape_shell_shebangs.txt",
-           .what = "shell shebang literal(s)",
-           .fix = "write it in C++ (a script held in a string is shell all the "
-                  "same)",
-           .rule = kCppOverShell}),
-      std::back_inserter(refusals));
   return refusals;
 }
 

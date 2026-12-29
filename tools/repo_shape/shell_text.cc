@@ -13,8 +13,8 @@
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
+#include "checks/source_tree.h"
 #include "re2/re2.h"
-#include "tools/repo_shape/source_tree.h"
 
 namespace dcfs {
 namespace {
@@ -224,19 +224,6 @@ bool IsShellShebang(std::string_view line) {
   static const absl::NoDestructor<RE2> kShell(
       R"(\b(?:busybox[ \t]+sh|zsh|ksh|dash|ash|bash|sh)\b)");
   return line.starts_with("#!") && RE2::PartialMatch(line, *kShell);
-}
-
-int CountShebangLiterals(std::string_view text) {
-  static const absl::NoDestructor<RE2> kShebang(
-      R"(#![ \t]*(?:(?:/[\w.+-]+)*/env[ \t]+)"
-      R"((?:[^ \t"'\\\n]+[ \t]+)*?(?:(?:/[\w.+-]+)*/)?|(?:/[\w.+-]*)*/)?)"
-      R"((?:busybox[ \t]+a?sh|zsh|ksh|dash|ash|bash|sh)\b)");
-  int count = 0;
-  while (RE2::FindAndConsume(&text, *kShebang)) {
-    // `/bin/sh-x` is another program.
-    if (!text.starts_with('-')) ++count;
-  }
-  return count;
 }
 
 int CountShellCodeLines(std::string_view text) {

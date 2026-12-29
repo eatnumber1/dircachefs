@@ -10,14 +10,13 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
+#include "checks/source_tree.h"
 #include "gmock/gmock.h"
 #include "groundrules/refusal.h"
 #include "gtest/gtest.h"
 #include "tools/repo_shape/carried_copies.h"
 #include "tools/repo_shape/checks.h"
-#include "tools/repo_shape/list_checks.h"
 #include "tools/repo_shape/model_checks.h"
-#include "tools/repo_shape/source_tree.h"
 #include "tools/rule_tree.h"
 #include "tools/test_environment.h"
 
@@ -49,15 +48,6 @@ TEST(RepoShape, EveryCheckOfTheDeclaredFilesHolds) {
   for (const CheckResult &check : DeclaredFileChecks(tree)) {
     EXPECT_EQ(Report(check.refusals), "") << check.name;
   }
-}
-
-// A name whose file is gone would hide a list that comes back under it.
-TEST(RepoShape, EveryFileWithoutACommentIsThere) {
-  ASSERT_OK_AND_ASSIGN(std::string manifest,
-                       ReadTextFile(RequiredVariable("ALL_FILES")));
-  std::vector<std::string> paths =
-      absl::StrSplit(manifest, '\n', absl::SkipEmpty());
-  EXPECT_THAT(paths, IsSupersetOf(FilesWithoutComment()));
 }
 
 TEST(RepoShape, TheModelsListHasTheProtocol) {

@@ -45,8 +45,8 @@ constexpr std::string_view kViolatedSuffix = R"(">>)";
 constexpr std::string_view kMaxPrefix = R"(<<"max", ")";
 constexpr std::string_view kMaxSeparator = R"(", )";
 constexpr std::string_view kReached = R"(<<"reached", )";
-// The widest line atime_results.bzl may have: repo_shape's long_lines check
-// holds a .bzl file to MAX_COLUMNS = 80 (//tools/repo_shape).
+// The widest line atime_results.bzl may have: the long_lines check of
+// @bedrock//checks holds a .bzl file to this.
 constexpr size_t kColumns = 80;
 
 constexpr std::string_view kPreamble =

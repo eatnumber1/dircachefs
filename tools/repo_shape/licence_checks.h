@@ -6,17 +6,10 @@
 
 #include <vector>
 
+#include "checks/source_tree.h"
 #include "groundrules/refusal.h"
-#include "tools/repo_shape/source_tree.h"
 
 namespace dcfs {
-
-// Each source names its licence on its first line, or on the second after a
-// shebang, and tools/licenses_allowed.txt has it. A file that is not under
-// PolyForm-Noncommercial-1.0.0, as ours are, is in tools/third_party_files.txt
-// with the same licence, and as test-only if a part of that is a GPL or an
-// LGPL. An unmodified copy has whatever header its upstream gave it.
-std::vector<Refusal> SpdxLicenses(const SourceTree &tree);
 
 // Each row of tools/carried_copies.txt is well formed and of a file that is
 // there, and an unmodified copy has the hash of its upstream. The C files under

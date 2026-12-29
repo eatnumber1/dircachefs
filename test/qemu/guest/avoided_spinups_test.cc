@@ -270,9 +270,11 @@ TEST(AvoidedSpinupsTest, TheReportIsWhatTheDiskDid) {
         IsOkAndHolds(0));
     ASSERT_OK_AND_ASSIGN(int64_t asleep,
                          Reported(report, kAsleep, minutes, kWith));
+    // lower bound: the slack grows with the time that the runs took.
     EXPECT_NEAR(static_cast<double>(asleep),
                 absl::ToDoubleSeconds(asleep_with[which]), slack);
     ASSERT_OK_AND_ASSIGN(asleep, Reported(report, kAsleep, minutes, kWithout));
+    // lower bound: the slack grows with the time that the runs took.
     EXPECT_NEAR(static_cast<double>(asleep),
                 absl::ToDoubleSeconds(asleep_without[which]), slack);
   }

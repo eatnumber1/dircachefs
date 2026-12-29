@@ -6,10 +6,10 @@
 #include <vector>
 
 #include "absl/strings/str_cat.h"
+#include "checks/source_tree.h"
 #include "gmock/gmock.h"
 #include "groundrules/refusal_testonly.h"
 #include "gtest/gtest.h"
-#include "tools/repo_shape/source_tree.h"
 
 namespace dcfs {
 namespace {
@@ -24,16 +24,12 @@ using ::testing::StartsWith;
 constexpr std::string_view kKernelList =
     "tools/repo_shape_kernel_citations.txt";
 constexpr std::string_view kPinList = "tools/repo_shape_kernel_pins.txt";
-constexpr std::string_view kLineList = "tools/repo_shape_line_citations.txt";
 
-// The lists of the checks, with no entry, two files to cite, and the files that
-// `files` adds.
+// The lists of the checks, with no entry, and the files that `files` adds.
 SourceTree Tree(SourceTree::Files files) {
-  for (std::string_view list : {kKernelList, kPinList, kLineList}) {
+  for (std::string_view list : {kKernelList, kPinList}) {
     files.try_emplace(std::string(list), "# known\n");
   }
-  files.try_emplace("dcfs/backing.cc", "int x;\n");
-  files.try_emplace("bedrock/syscalls.h", "int y;\n");
   return SourceTree(files);
 }
 
@@ -323,118 +319,6 @@ TEST(KernelFactPins, ReadsTheProductAlone) {
   EXPECT_THAT(
       Pins({{"dcfs/schema.sql", absl::StrCat(sql, "SELECT 1;\n", sql)}}),
       SizeIs(2));
-}
-
-std::vector<std::string> Lines(const SourceTree::Files &files) {
-  return TextsOfRealRules(RepoLineCitations(Tree(files)));
-}
-
-TEST(RepoLineCitations, RefusesALineInEachKindOfFile) {
-  for (const auto &[path, text] : OneOfEachKind("dcfs/backing.cc:123")) {
-    EXPECT_THAT(Lines({{path, text}}),
-                ElementsAre(StartsWith(absl::StrCat(
-                    path,
-                    ": has 1 line(s) citing a line of a file of this "
-                    "repository, 0 known"))));
-  }
-  EXPECT_THAT(Lines({{"tools/a.py", R"("""See dcfs/backing.cc:12.""")"}}),
-              SizeIs(1));
-}
-
-TEST(RepoLineCitations, RefusesEachWayToNameAFile) {
-  for (std::string_view text :
-       {".sample-rc:35", "SAMPLE:10", "test/guest/sample:42",
-        "dcfs/backing.cc:12-20", "syscalls.h:34", "backing.cc:7",
-        "dcfs/backing.cc#L12", "dcfs/backing.cc#L12-L20", "/dcfs/backing.cc:12",
-        "./dcfs/backing.cc:12", "../dcfs/backing.cc:12",
-        "../../dcfs/backing.cc:12", "~/Sources/dircachefs/dcfs/backing.cc:12",
-        "$HOME/Sources/dircachefs/dcfs/backing.cc:12",
-        "/home/u/Sources/dircachefs/dcfs/backing.cc:12",
-        "file:///home/u/Sources/dircachefs/dcfs/backing.cc#L12",
-        "file:///home/u/Sources/dircachefs/lanes/lane-3/dcfs/backing.cc#L12",
-        "docs/plan/notes/x/captures/out.txt:3", "third_party/p/up.c:12"}) {
-    EXPECT_THAT(Lines({
-                    {".sample-rc", "x\n"},
-                    {"SAMPLE", "x\n"},
-                    {"docs/plan/notes/x/captures/out.txt", "x\n"},
-                    {"test/guest/sample", "x\n"},
-                    {"third_party/p/up.c", "int z;\n"},
-                    {"docs/a.md", absl::StrCat("It is at ", text, ".\n")},
-                }),
-                ElementsAre(StartsWith("docs/a.md")))
-        << text;
-  }
-}
-
-TEST(RepoLineCitations, PassesOverWhatCitesNoLineOfOurs) {
-  for (std::string_view text :
-       {"12:30", "the case:42", "a::b", "http://localhost:8080/dcfs/backing.cc",
-        "dcfs/backing.cc#section-2", "dcfs/backing.cc:",
-        "https://example.com/x/backing.cc:12", "fs/ext4/backing.cc:12",
-        "dcfs/backing.cc:19-comments", "dcfs/backing.cc:19x",
-        "dcfs/backing.cc:RecordNewChild", "bedrock/syscalls.h:setfsuid",
-        "lib/fuse_lowlevel.c:100", "namei.c:5"}) {
-    EXPECT_THAT(Lines({{"docs/a.md", absl::StrCat("See ", text, ".\n")}}),
-                IsEmpty())
-        << text;
-  }
-}
-
-TEST(RepoLineCitations, PassesOverStringsAndFences) {
-  EXPECT_THAT(Lines({
-                  {"docs/a.md", "```\ndcfs/backing.cc:123\n```\n"},
-                  {"dcfs/a.cc", R"(const char *k = "dcfs/backing.cc:123";)"},
-              }),
-              IsEmpty());
-}
-
-TEST(RepoLineCitations, PassesOverReportsCapturesAndThirdParties) {
-  for (std::string_view path :
-       {"docs/plan/review-fixes.md", "docs/plan/audits/a.md",
-        "docs/plan/notes/x-2026/runs/r.md", "docs/plan/notes/f1-report-2026.md",
-        "docs/plan/notes/f1-audit-2026.md", "docs/plan/notes/review-f1.md",
-        "docs/plan/notes/x/captures/out.md", "captures/out.md",
-        "third_party/p/own.md"}) {
-    EXPECT_THAT(Lines({{std::string(path), "dcfs/backing.cc:123\n"}}),
-                IsEmpty())
-        << path;
-  }
-  for (std::string_view path :
-       {"docs/plan/notes/design-2026.md", "docs/design.md", "README.md"}) {
-    EXPECT_THAT(Lines({{std::string(path), "dcfs/backing.cc:123\n"}}),
-                SizeIs(1))
-        << path;
-  }
-}
-
-TEST(RepoLineCitations, PassesOverGeneratedPagesAndUnmodifiedCopies) {
-  EXPECT_THAT(Lines({
-                  {"docs/design.md",
-                   "<!-- Generated by //tools:rules_gen from docs/rules/ -->\n"
-                   "dcfs/backing.cc:123\n"},
-                  {"tools/carried_copies.txt",
-                   "vendor/p/x.c | unmodified | x | y | 0\n"},
-                  {"vendor/p/x.c", "/* dcfs/backing.cc:123 */\n"},
-                  {"vendor/p/y.c", "/* dcfs/backing.cc:123 */\n"},
-              }),
-              ElementsAre(StartsWith("vendor/p/y.c")));
-}
-
-TEST(RepoLineCitations, ReadsAFileThatIsNotUtf8) {
-  EXPECT_THAT(Lines({{"docs/a.md", "dcfs/backing.cc:12 \xff\n"}}), SizeIs(1));
-}
-
-TEST(RepoLineCitations, ComparesWithTheList) {
-  auto check = [](std::string_view list) {
-    return Lines({{std::string(kLineList), std::string(list)},
-                  {"docs/a.md", "dcfs/backing.cc:1\ndcfs/backing.cc:2\n"}});
-  };
-  EXPECT_THAT(check("docs/a.md 2\n"), IsEmpty());
-  EXPECT_THAT(
-      check("docs/a.md 1\n"),
-      ElementsAre(AllOf(HasSubstr("has 2 line(s)"), HasSubstr("1 known"))));
-  EXPECT_THAT(check("docs/a.md 3\n"),
-              ElementsAre(HasSubstr("lists 3 for docs/a.md, which has 2")));
 }
 
 }  // namespace

@@ -17,15 +17,6 @@ bool IsBad(std::string_view line, std::string_view next = "") {
   return HasBadKernelCitation(line, next, KernelLines::kRefused);
 }
 
-TEST(HasCitation, IsTrueOfALineAndOfAKernelSymbol) {
-  EXPECT_TRUE(HasCitation("// fs/ext4/namei.c:12"));
-  EXPECT_TRUE(HasCitation("// dcfs/x.cc:12"));
-  EXPECT_TRUE(HasCitation("// fs/ext4/namei.c:ext4_rename"));
-  EXPECT_FALSE(HasCitation("// fs/ext4/namei.c"));
-  EXPECT_FALSE(HasCitation("// dcfs/x.cc:Name"));
-  EXPECT_FALSE(HasCitation("// Linux v7.3-rc4"));
-}
-
 TEST(HasBadKernelCitation, IsTrueOfALineOrARange) {
   EXPECT_TRUE(IsBad("See fs/ext4/namei.c:1768-1790."));
   EXPECT_TRUE(IsBad("fs/ext4/namei.c:1768 (Linux v6.18.59, `ext4_rename`)"));
@@ -112,19 +103,6 @@ TEST(KernelFactsCited, GivesTheFileAndTheFunction) {
               ElementsAre("fs/fuse/dir.c:fuse_do_setattr",
                           "fs/stat.c:generic_fillattr", "mm/filemap.c"));
   EXPECT_THAT(KernelFactsCited("nothing"), IsEmpty());
-}
-
-TEST(PathsCitedByLine, ReadsEachFormOfALine) {
-  EXPECT_THAT(PathsCitedByLine("a/b.cc:12, a/c.cc:1-2 a/d.md#L3 (e.h#L4-L5)"),
-              ElementsAre("a/b.cc", "a/c.cc", "a/d.md", "e.h"));
-  EXPECT_THAT(PathsCitedByLine("a/b.cc:Name a/b.cc a/b.md#title"), IsEmpty());
-}
-
-TEST(PathsCitedByLine, LeavesOutWhatIsBeforeThePathInTheTree) {
-  EXPECT_THAT(
-      PathsCitedByLine("./a.cc:1 ../../b.cc:2 ~/Sources/dircachefs/c.cc:3 "
-                       "/home/me/dircachefs/lanes/lane-4/d.cc:4"),
-      ElementsAre("a.cc", "b.cc", "c.cc", "d.cc"));
 }
 
 }  // namespace

@@ -9,10 +9,10 @@
 
 #include "absl/base/no_destructor.h"
 #include "absl/strings/str_cat.h"
+#include "checks/source_tree.h"
 #include "re2/re2.h"
 #include "tools/repo_shape/code_search.h"
 #include "tools/repo_shape/function_bodies.h"
-#include "tools/repo_shape/source_tree.h"
 #include "tools/style/cxx_text.h"
 
 namespace dcfs {

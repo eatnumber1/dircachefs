@@ -5,10 +5,10 @@
 #include <string_view>
 
 #include "absl/strings/str_cat.h"
+#include "checks/source_tree.h"
 #include "gmock/gmock.h"
 #include "groundrules/refusal_testonly.h"
 #include "gtest/gtest.h"
-#include "tools/repo_shape/source_tree.h"
 
 namespace dcfs {
 namespace {
@@ -46,9 +46,6 @@ SourceTree::Files GoodFiles() {
       {"test/qemu/guest/shard_one.sh", ""},
       {"test/qemu/wrapper_test.sh", "exec true\n"},
       {"docs/limitations.md", "- the `kernel-bug` check.\n"},
-      {"tools/old.sh", absl::StrCat(Shebang("/bin/bash"), "echo hi\n")},
-      {"tools/old_test.cc", absl::StrCat("A = ", Shebang("/bin/sh"),
-                                         "B = ", Shebang("/usr/bin/env bash"))},
       {"tools/repo_shape_sleeps.txt",
        "# known\ntest/qemu/guest/legacy.sh 2 | polls a pid\n"},
       {"tools/repo_shape_guest_shell.txt",
@@ -59,8 +56,6 @@ SourceTree::Files GoodFiles() {
        "test/qemu/guest/a.sh 2\ntest/qemu/guest/legacy.sh 2\n"
        "test/qemu/guest/lib.sh 2\ntest/qemu/wrapper_test.sh 1\n"},
       {"tools/repo_shape_shell_absent_defaults.txt", "# known\n"},
-      {"tools/repo_shape_shell_files.txt", "# known\ntools/old.sh\n"},
-      {"tools/repo_shape_shell_shebangs.txt", "tools/old_test.cc 2\n"},
   };
 }
 
@@ -86,7 +81,6 @@ TEST(ShellChecks, PassTheGoodTree) {
   EXPECT_THAT(TextsOfRealRules(ShellAbsentDefaults(tree)), IsEmpty());
   EXPECT_THAT(TextsOfRealRules(NewGuestScriptThinGlue(tree)), IsEmpty());
   EXPECT_THAT(TextsOfRealRules(DisabledChecksListed(tree)), IsEmpty());
-  EXPECT_THAT(TextsOfRealRules(ShellInTheTree(tree)), IsEmpty());
 }
 
 TEST(GuestScriptsUsed, RefusesAScriptThatNoTestNames) {
@@ -223,81 +217,6 @@ TEST(DisabledChecksListed, RefusesACheckThatThePageDoesNotName) {
   EXPECT_THAT(TextsOfRealRules(DisabledChecksListed(
                   With("test/qemu/guest/a.sh", "disabled other-bug why c\n"))),
               ElementsAre(HasSubstr("DISABLED_other-bug")));
-}
-
-TEST(ShellInTheTree, RefusesANewShellFile) {
-  for (std::string_view path :
-       {"a.sh", "docs/x.sh", "third_party/y/z.sh", ".github/ci/w.sh",
-        "tools/t.sh.tpl", "tools/u.bash"}) {
-    EXPECT_THAT(TextsOfRealRules(ShellInTheTree(With(path, "echo hi\n"))),
-                ElementsAre(AllOf(
-                    StartsWith(absl::StrCat(path, ": is a new shell file")),
-                    HasSubstr("write it in C++"),
-                    HasSubstr("docs/rules/style/cpp-over-shell.md"))));
-  }
-}
-
-TEST(ShellInTheTree, RefusesANewShellFileByItsShebang) {
-  EXPECT_THAT(TextsOfRealRules(ShellInTheTree(
-                  With("tools/runme", Shebang("/usr/bin/env bash")))),
-              ElementsAre(StartsWith("tools/runme: is a new shell file")));
-}
-
-TEST(ShellInTheTree, LeavesTheShellOfTheGuestsToTheirOwnChecks) {
-  EXPECT_THAT(TextsOfRealRules(
-                  ShellInTheTree(With("test/qemu/guest/new.sh", "echo hi\n"))),
-              IsEmpty());
-}
-
-TEST(ShellInTheTree, RefusesAShebangInAnotherFile) {
-  for (std::string_view path : {"dcfs/x_test.cc", "dcfs/x.h", "tools/x.bzl",
-                                "tools/BUILD.bazel", "tools/gen_test.py"}) {
-    EXPECT_THAT(TextsOfRealRules(ShellInTheTree(
-                    With(path, absl::StrCat("X = ", Shebang("/bin/sh"))))),
-                ElementsAre(StartsWith(absl::StrCat(
-                    path, ": has 1 shell shebang literal(s), 0 known"))));
-  }
-}
-
-TEST(ShellInTheTree, CountsTheShebangsAfterTheFilesOwn) {
-  EXPECT_THAT(
-      TextsOfRealRules(ShellInTheTree(
-          With("tools/old.sh", absl::StrCat(Shebang("/bin/bash"), "cat <<E\n",
-                                            Shebang("/bin/sh"), "E\n")))),
-      ElementsAre(StartsWith("tools/old.sh: has 1 shell shebang literal(s)")));
-}
-
-TEST(ShellInTheTree, PassesOverAFileThatQuotesAShebang) {
-  for (std::string_view path : {"docs/x.md", "docs/q.jsonl", "docs/q.tsv"}) {
-    EXPECT_THAT(
-        TextsOfRealRules(ShellInTheTree(With(path, Shebang("/bin/sh")))),
-        IsEmpty())
-        << path;
-  }
-}
-
-TEST(ShellInTheTree, PassesOverAFileThatIsNotText) {
-  EXPECT_THAT(
-      TextsOfRealRules(ShellInTheTree(With(
-          "tools/blob.bin", absl::StrCat("\xff\xfe", Shebang("/bin/sh"))))),
-      IsEmpty());
-}
-
-TEST(ShellInTheTree, RefusesAListThatSaysMoreThanThereAre) {
-  EXPECT_THAT(
-      TextsOfRealRules(ShellInTheTree(
-          With("tools/old_test.cc", absl::StrCat("A = ", Shebang("/bin/sh"))))),
-      ElementsAre(HasSubstr("lists 2 for tools/old_test.cc, which has 1")));
-  EXPECT_THAT(TextsOfRealRules(ShellInTheTree(Without("tools/old.sh"))),
-              ElementsAre(HasSubstr("lists tools/old.sh, which is gone")));
-}
-
-TEST(ShellInTheTree, RefusesATreeWithoutItsLists) {
-  for (std::string_view list : {"tools/repo_shape_shell_files.txt",
-                                "tools/repo_shape_shell_shebangs.txt"}) {
-    EXPECT_THAT(TextsOfRealRules(ShellInTheTree(Without(list))),
-                ElementsAre(StartsWith(absl::StrCat(list, ": is missing"))));
-  }
 }
 
 }  // namespace

@@ -11,7 +11,7 @@ licence. This file is the inventory of everything else the repository fetches,
 builds, links, runs or copies, with the licence as read in the primary source,
 how we use it, and what that use triggers if dcfs is shipped as a binary. It is
 plan step 4.15, which finishes what step 7.8 started; the gate that keeps our
-own files' headers honest is `//tools/repo_shape` (`spdx_licenses`, with
+own files' headers honest is the shared check `spdx_licenses` (with
 `tools/licenses_allowed.txt` and `tools/third_party_files.txt`).
 
 How it was made: licences are read from the pinned archives in the Bazel

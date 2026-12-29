@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "tools/repo_shape/carried_copies.h"
 
+#include "checks/source_tree.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
-#include "tools/repo_shape/source_tree.h"
 
 namespace dcfs {
 namespace {

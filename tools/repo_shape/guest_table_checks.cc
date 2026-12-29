@@ -15,10 +15,10 @@
 #include "absl/strings/ascii.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
+#include "checks/source_tree.h"
 #include "groundrules/refusal.h"
 #include "re2/re2.h"
 #include "tools/repo_shape/carried_copies.h"
-#include "tools/repo_shape/source_tree.h"
 
 namespace dcfs {
 namespace {
