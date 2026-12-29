@@ -476,6 +476,7 @@ SHIPPED_BINARIES = [
     "//tools:commit_msg_hook",
     "//tools:commit_subjects",
     "//tools/base:fhtest",
+    "//tools/diff_coverage:check",
     "//tools:gated_files_tool",
     "//tools:graph_diff_tool",
     "//tools:grows_tool",
@@ -1914,44 +1915,22 @@ cc_test(
     ],
 )
 
-# The lines of a range that change no behaviour (unchanged_lines.h): what the
+# The lines of a range that change no behaviour, by bedrock's program: what the
 # history gate's choice of files and the diff-coverage check's judgement of
 # lines both read, so that they agree.
-cc_library(
-    name = "unchanged_lines_lib",
-    srcs = ["unchanged_lines.cc"],
-    hdrs = ["unchanged_lines.h"],
-    visibility = ["//tools/diff_coverage:__pkg__"],
-    deps = [
-        "@absl//absl/algorithm:container",
-        "@absl//absl/container:btree",
-        "@absl//absl/strings",
-    ],
-)
-
 cc_binary(
     name = "unchanged_lines",
     srcs = ["unchanged_lines_main.cc"],
     visibility = ["//visibility:public"],
     deps = [
-        ":unchanged_lines_lib",
-        "@absl//absl/algorithm:container",
-        "@absl//absl/container:btree",
-        "@absl//absl/status",
-        "@absl//absl/status:status_macros",
-        "@absl//absl/status:statusor",
-        "@absl//absl/strings",
-        "@absl//absl/strings:str_format",
-        "@bedrock//bedrock:environment",
+        "@absl//absl/base:nullability",
         "@bedrock//bedrock:span_of",
-        "@bedrock//bedrock:subprocess",
-        "@bedrock//bedrock:syscalls",
-        "@bedrock//weakens:process_runner",
+        "@bedrock//tools/coverage:unchanged_lines_command",
     ],
 )
 
-# Self-check of unchanged_lines.h over diffs as text, and of the command over a
-# repository made in a temporary directory (git is on the host only).
+# The command over a repository made in a temporary directory (git is on the
+# host only).
 cc_test(
     name = "unchanged_lines_test",
     size = "small",
@@ -1962,8 +1941,6 @@ cc_test(
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":script_test",
-        ":unchanged_lines_lib",
-        "@absl//absl/container:btree",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
@@ -1991,7 +1968,6 @@ cc_binary(
         ":analyzer_dependents",
         ":gate_child",
         ":history_gate_lib",
-        ":unchanged_lines_lib",
         "@absl//absl/algorithm:container",
         "@absl//absl/base:nullability",
         "@absl//absl/container:btree",
@@ -2012,6 +1988,7 @@ cc_binary(
         "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock:syscalls_process",
         "@bedrock//tools/coverage:reached_by_proofs_lib",
+        "@bedrock//tools/coverage:unchanged_lines_lib",
         "@bedrock//weakens",
         "@bedrock//weakens:command_runner",
         "@bedrock//weakens:process_runner",

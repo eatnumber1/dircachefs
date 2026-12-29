@@ -233,7 +233,7 @@ TEST(RulesGenTest, TheTableNamesDcfssOwnTestForOneOfBedrock) {
                "groundrules:totw_citations]");
   EXPECT_THAT(RulePages(files)["docs/rules/mechanized.md"],
               HasSubstr("| `//tools:banned_symbols_test`, "
-                        "`//tools/diff_coverage:diff_coverage_test`, "
+                        "`//tools/diff_coverage:check_test`, "
                         "`//tools:totw_citations_test` |\n"));
 }
 

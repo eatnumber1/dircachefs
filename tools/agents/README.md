@@ -139,7 +139,7 @@ Checks that every line and branch a range of commits adds or touches is covered
 by a test, or listed in `docs/coverage.md` with its reason (plan step 25.39a;
 `docs/rules/style/never-lower-coverage.md`). The coverage gate checks only that
 the total does not fall below the baseline. It is one command in
-`//tools/diff_coverage` (C++) and is listed here because CI and `history_gate`
+`//tools/diff_coverage` and is listed here because CI and `history_gate`
 call it:
 
 ```bash
@@ -229,12 +229,10 @@ tools/bazel run //tools/diff_coverage:check -- --base=FIRST^ [--lcov=PATH]
   runs. The whole gate keeps TIP's list of tests (F4059) for the next one as
   soon as the run set found nothing lost, also if it refuses later; it is
   `--before-tests` that never writes one.
-- Self-checks: `//tools/diff_coverage:diff_coverage_test` (a report and
-  changed lines: an uncovered new branch, line and block refused; a covered
-  change, a listed line and an untouched uncovered line accepted) and
-  `//tools/diff_coverage:check_test` (the command over a repository made in a
-  temporary directory: a range, the empty range, nothing written into the
-  tree). `tools/bazel test //tools/...` runs them.
+- Self-check: `//tools/diff_coverage:check_test` (the command over a
+  repository made in a temporary directory: a range, the empty range, nothing
+  written into the tree). The program is bedrock's
+  (`@bedrock//tools/coverage`), whose tests have the rest. `tools/bazel test //tools/...` runs them.
 - CI: the `coverage` job runs it on the report it just made, over
   `github.event.before..HEAD` (pushes) or the pull request's base and the
   merge commit (`//tools/diff_coverage:check_test` pins the call).

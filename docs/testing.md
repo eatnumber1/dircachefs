@@ -1011,7 +1011,7 @@ seconds. The commands are in `tools/agents/README.md`
 `tools/` files a range changes, before main moves (`docs/coverage.md`, "Diff
 coverage"), and analyses the whole tree under `tools/bazel coverage --nobuild`
 ("The analysis of the tree"). It is self-checked
-by `//tools/diff_coverage:diff_coverage_test` and `:check_test`.
+by `//tools/diff_coverage:check_test`, and bedrock tests the program.
 
 **What the number covers.** The report is taken from the small and medium
 tiers only; the large and enormous tests and the

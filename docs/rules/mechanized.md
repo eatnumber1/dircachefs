@@ -65,7 +65,7 @@
 | [Tests are load-agnostic](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/load-agnostic-tests.md) | `groundrules:time_verdicts` |
 | [Locals are non-const by default](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/locals-non-const.md) | `style_matcher:const_local_value` |
 | [Macros are discouraged](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/macros-discouraged.md) | `//tools:style_checks_test` |
-| [Never lower the coverage baseline](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/never-lower-coverage.md) | `//tools/diff_coverage:diff_coverage_test`, `//tools:coverage_gate_test`, `//tools:gated_files_test`, `//tools:history_gate_test` |
+| [Never lower the coverage baseline](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/never-lower-coverage.md) | `//tools/diff_coverage:check_test`, `//tools:coverage_gate_test`, `//tools:gated_files_test`, `//tools:history_gate_test` |
 | [A new guest script is thin glue](/docs/rules/style/new-guest-script-thin-glue.md) | `repo_shape:guest_shell_lines`, `repo_shape:new_guest_script_thin_glue` |
 | [No binary blobs](/docs/rules/style/no-binary-blobs.md) | `repo_shape:approved_binaries` |
 | [No blocking call in a coroutine](/docs/rules/style/no-blocking-in-coroutines.md) | `style_matcher:blocking_in_coroutine` |
