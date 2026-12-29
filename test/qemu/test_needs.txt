@@ -1636,6 +1636,12 @@
 //test/qemu:sqlite_durability_test_xfs_latest | module_virtio_scsi | the modules bundle has virtio_scsi
 //test/qemu:sqlite_durability_test_xfs_latest | module_xfs | the modules bundle has xfs
 //test/qemu:sqlite_durability_test_xfs_latest | scsi | the modules bundle has virtio_scsi
+//test/qemu:sqlite_guest_nightly_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:sqlite_guest_nightly_test_btrfs_6_12 | module_btrfs | the modules bundle has btrfs
+//test/qemu:sqlite_guest_nightly_test_btrfs_latest | module_btrfs | the modules bundle has btrfs
+//test/qemu:sqlite_guest_nightly_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:sqlite_guest_nightly_test_xfs_6_12 | module_xfs | the modules bundle has xfs
+//test/qemu:sqlite_guest_nightly_test_xfs_latest | module_xfs | the modules bundle has xfs
 //test/qemu:stacked_backing_test | fuse_passthrough | guest/stacked_backing_test.cc:195 expects exactly one "too deep" line, which only a passthrough backing registration produces
 //test/qemu:stacked_backing_test | module_overlay | the modules bundle has overlay
 //test/qemu:stacked_backing_test_6_12 | virtio_disk_names | guest/fsync_facts.cc:88 reads a disk's kernel name in sysfs
