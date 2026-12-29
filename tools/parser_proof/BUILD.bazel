@@ -523,6 +523,116 @@ call_proof(
     deps = LISTING_PART_DEPS,
 )
 
+# What it makes of the row of a name that it read.
+call_proof(
+    name = "listing_row",
+    src = "listing_part.cc",
+    plants = [
+        (
+            "a_hidden_name_listed",
+            "'!listed || !name.may_be_hidden'",
+            "if (name.may_be_hidden || name.may_be_the_clients)",
+            "if (name.may_be_the_clients)",
+        ),
+        (
+            "a_name_of_the_clients_listed",
+            "'!listed || !name.may_be_the_clients'",
+            "if (name.may_be_hidden || name.may_be_the_clients)",
+            "if (name.may_be_hidden)",
+        ),
+        (
+            "another_objects_row_stays",
+            "'stays == is_right'",
+            "name.leads_to == name.ino",
+            "name.leads_to.has_value()",
+        ),
+        (
+            "each_name_probed",
+            "'!unknown || name.may_be_hidden || name.may_be_the_clients'",
+            "return RowOfNameMet::kListed;",
+            "return RowOfNameMet::kUnknown;",
+        ),
+    ],
+    sometimes = [
+        "stays && !name.is_boundary",
+        "listed && name.leads_to.has_value()",
+        "unknown",
+    ],
+    source = "//dcfs:listing_part_test.cc",
+    test = "ListingPartTest.ANameMetHasTheRowThatTheReadingShows",
+    deps = LISTING_PART_DEPS,
+)
+
+# What it does next.
+call_proof(
+    name = "listing_step",
+    src = "listing_part.cc",
+    plants = [
+        (
+            "an_end_with_names_to_come",
+            "'!replies || listing.has_name || at_the_end || no_room'",
+            "return !listing.unknown_next || (",
+            "return (",
+        ),
+        (
+            "a_short_reply_of_nothing",
+            "'!replies || listing.has_name || at_the_end || no_room'",
+            "if (!listing.has_name) return ListingStep::kProbe;",
+            "",
+        ),
+        (
+            "reads_on_with_a_name",
+            "'!reads || (!listing.has_name && !listing.complete)'",
+            "if (listing.has_name || listing.is_full ||",
+            "if (listing.is_full ||",
+        ),
+        (
+            "a_second_part_for_an_unknown_name",
+            "'!reads || !listing.unknown_next || !listing.has_read'",
+            "(listing.of_names && !listing.has_read)",
+            "listing.of_names",
+        ),
+        (
+            "probes_what_a_part_may_list",
+            "'!probes || !waits_for_a_part'",
+            "(listing.of_names && !listing.has_read)",
+            "false",
+        ),
+        (
+            "one_probe_more",
+            "'!probes || !listing.has_name || few_probed'",
+            "listing.probed < kProbesOfOneRequest",
+            "listing.probed <= kProbesOfOneRequest",
+        ),
+        (
+            "goes_on_after_a_stop",
+            "'!listing.stopped || (!reads && !probes)'",
+            "if (listing.stopped) {",
+            "if (listing.stopped && listing.has_name) {",
+        ),
+        (
+            "a_probe_with_no_room",
+            "'!probes || (listing.unknown_next && listing.unknown_fits)'",
+            "if (!listing.unknown_next || !listing.unknown_fits) {",
+            "if (!listing.unknown_next) {",
+        ),
+        (
+            "a_short_reply_with_room",
+            "'!goes_on || probes'",
+            "return listing.probed < kProbesOfOneRequest ? ListingStep::kProbe",
+            "return listing.probed < 1 ? ListingStep::kProbe",
+        ),
+    ],
+    sometimes = [
+        "reads && listing.unknown_next",
+        "probes && still_reads",
+        "replies && !listing.has_name",
+    ],
+    source = "//dcfs:listing_part_test.cc",
+    test = "ListingPartTest.ARequestDoesNoMoreThanItsReplyNeeds",
+    deps = LISTING_PART_DEPS,
+)
+
 # The answer to INIT: the PROVED_TEST of dcfs/fuse_init_policy_test.cc, over no
 # stand-in.
 REPLY_INIT_TEST = "FuseInitPolicyTest.EveryKernelReadsTheAnswerAsDcfsMeantIt"
@@ -23369,7 +23479,7 @@ PROBE_STUBS = [
     "_ZN7bedrock15BackingFstatvfsERKNS_14FileDescriptorE",
     "_ZN4dcfs15EnsureDirectoryERNS_7ContextEl",
     "_ZN4dcfs15InvalidateInodeERNS_7ContextEl",
-    "_ZN4dcfs15ListUnknownRowsERNS_7ContextElll",
+    "_ZN4dcfs15ListUnknownRowsERNS_7ContextElllNS_9ListingOfE",
     "_ZN4dcfs16ChildrenCompleteERNS_7ContextEl",
     "_ZN4dcfs16LookupOrPopulateERNS_7ContextElNSt3__117basic_string_viewIcN" +
     "S2_11char_traitsIcEEEE",

@@ -36,15 +36,11 @@ Arrive(p) ==
                /\ LKFrom(p, NewReq("lookup", n, None, "LK", n, "Reply",
                                    KernelDirLock))
           /\ UNCHANGED muts
-       \/ /\ "readdir" \in Requests /\ LockFree(KernelDirLock)
-          /\ ArriveAllowed("readdir", None, None)
-          /\ RDFrom(p, NewReq("readdir", None, None, "RD", None, None,
-                              KernelDirLock))
-          /\ UNCHANGED muts
-       \/ /\ "readdirplus" \in Requests /\ LockFree(KernelDirLock)
-          /\ ArriveAllowed("readdirplus", None, None)
-          /\ RDFrom(p, NewReq("readdirplus", None, None, "RD", None, None,
-                              KernelDirLock))
+       \/ /\ LockFree(KernelDirLock)
+          /\ \E k \in Listings \cap Requests :
+               /\ ArriveAllowed(k, None, None)
+               /\ RDFrom(p, NewReq(k, None, None, "RD", None, None,
+                                   KernelDirLock))
           /\ UNCHANGED muts
        \/ /\ "getattr" \in Requests
           /\ ArriveAllowed("getattr", None, None)
@@ -356,7 +352,12 @@ Restart ==
 \* calls it whatever clean_shutdown says; with an empty dirty set it
 \* changes nothing.)
 \* F's row likewise, whatever its reason: its attributes unknown.
+\* (known_bugs/recovery_keeps_listed overrides UnknownIfRow with
+\* UnknownUnlessListed.)
 UnknownIfRow(v) == IF v = NoRow THEN NoRow ELSE Unknown
+\* Not the code: a listed name stays so, though a crash may have undone the
+\* change that it is of.
+UnknownUnlessListed(v) == IF v \in {NoRow, Listed} THEN v ELSE Unknown
 RecoverD(d) ==
     IF d.dirty
     THEN [d EXCEPT !.dent = [x \in Names |-> IF x \in ENames THEN d.dent[x]

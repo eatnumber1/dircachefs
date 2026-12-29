@@ -31,8 +31,8 @@ namespace dcfs {
 // closed_mountpoints; v22 source_id_map; v23 dirty.fuse_gen, unnamed_rows, and
 // nodeids and generations of the backing's (BackingFilesystem::handle_format);
 // v24 the mark beside the database (kFirstWithMark); v25 the notes of hidden
-// names (kTablesOfNotes).
-inline constexpr int kSchemaVersion = 25;
+// names (kTablesOfNotes); v26 dentries.d_ino and d_type.
+inline constexpr int kSchemaVersion = 26;
 
 // The first schema whose caches have a CacheMark: only of one of those does its
 // absence say anything.
@@ -70,7 +70,7 @@ struct SchemaStep {
 // gives_derived_nodeids, so it cannot rebuild a table that others refer to the
 // plain way: DROP TABLE deletes the rows first, and the deletion of `inodes`'s
 // takes every name and xattr along.
-inline constexpr std::array<SchemaStep, 4> kSchemaSteps = {{
+inline constexpr std::array<SchemaStep, 5> kSchemaSteps = {{
     {.from = 21,
      .sql = "ALTER TABLE cache_state ADD COLUMN source_id_map TEXT"},
     {.from = 22,
@@ -112,6 +112,16 @@ inline constexpr std::array<SchemaStep, 4> kSchemaSteps = {{
             "changed INTEGER NOT NULL CHECK (changed IN (0, 1)), "
             "boot_id TEXT NOT NULL, "
             "PRIMARY KEY (handle_type, handle)) STRICT"},
+    {.from = 25,
+     .sql = "ALTER TABLE dentries ADD COLUMN d_ino INTEGER NULL "
+            "CHECK (d_ino IS NULL OR state = 'unknown');"
+            "ALTER TABLE dentries ADD COLUMN d_type INTEGER NULL "
+            "CHECK (d_type IS NULL OR d_ino IS NOT NULL);"
+            "DROP INDEX dentries_unknown;"
+            "CREATE INDEX dentries_unknown ON dentries (parent) "
+            "WHERE state = 'unknown' AND d_ino IS NULL;"
+            "CREATE INDEX dentries_listed ON dentries (parent) "
+            "WHERE d_ino IS NOT NULL"},
 }};
 
 // Whether `steps` go one version at a time and end at `version`.

@@ -162,7 +162,7 @@ class TraceRecorder final : public ProtocolEvents {
   void RefreshEnd(Context &ctx, const absl::Status &status) override;
   void SyncBegin(Context &ctx) override;
   void SyncEnd(Context &ctx, const absl::Status &status) override;
-  void RereadBegin(Context &ctx, Ino dir) override;
+  void RereadBegin(Context &ctx, Ino dir, Op like) override;
   void RereadEnd(Context &ctx, const absl::Status &status) override;
 
   void LookupDecided(Context &ctx, Ino parent, std::string_view name,
@@ -499,10 +499,11 @@ class TraceRecorder final : public ProtocolEvents {
   // The names of the directory resolving_ that a listing resolves together with
   // one before them: probed before that one's record, where the model resolves
   // one after the other. So the lines of each wait for its own record, until
-  // which it counts as unknown. One whose probe failed has none.
+  // which its row is as it was. One whose probe failed has none.
   std::optional<Ino> resolving_;
   struct WaitingResolve {
     std::string name;
+    std::string before;  // Its row's state until its record.
     NameProbe probe = {};
     bool interrupted_after = false;  // The interrupt was seen after it.
   };

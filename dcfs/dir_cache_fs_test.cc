@@ -3294,7 +3294,7 @@ TEST_F(DirCacheFSTest, AHeldNodeidIsNotTheObjectThatHasItsNumberNow) {
   ASSERT_EQ(kDerivedNodeidBase + InoOf(Path("d/f")), entry.nodeid)
       << "ext4 reuses the freed inode number";
   ASSERT_THAT(MarkDirComplete(ctx_, d, false), IsOk());
-  ASSERT_THAT(List(d, /*plus=*/false), IsOkAndHolds(Contains("f")));
+  ASSERT_THAT(ListAndProbe(ctx_, d), IsOk());
   ASSERT_THAT(GetAttr(ctx_, f), IsOk()) << "the new object's row";
 
   EXPECT_EQ(Getattr(f).first.error, -ESTALE);
@@ -3317,7 +3317,7 @@ TEST_F(DirCacheFSTest, AHeldNodeidIsStillItsObjectsWhenItsRowIsReadAgain) {
   ASSERT_EQ(lookup.error, 0);
   InodeId f = static_cast<InodeId>(entry.nodeid);
   ASSERT_THAT(InvalidateInode(ctx_, f), IsOk());
-  ASSERT_THAT(List(kRootInode, /*plus=*/false), IsOkAndHolds(Contains("f")));
+  ASSERT_THAT(ListAndProbe(ctx_, kRootInode), IsOk());
   ASSERT_THAT(GetAttr(ctx_, f), IsOk());
   auto [reply, attr] = Getattr(f);
   EXPECT_EQ(reply.error, 0);
@@ -3338,7 +3338,7 @@ TEST_F(DirCacheFSTest, AHandlesLookupIsOfTheObjectThatIsThere) {
   ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("d/f"), 0), IsOk());
   WriteFile(Path("d/f"), "newer");
   ASSERT_THAT(MarkDirComplete(ctx_, d, false), IsOk());
-  ASSERT_THAT(List(d, /*plus=*/false), IsOkAndHolds(Contains("f")));
+  ASSERT_THAT(ListAndProbe(ctx_, d), IsOk());
   auto [dot, dot_entry] = Lookup(f, ".");
   ASSERT_EQ(dot.error, 0);
   EXPECT_NE(dot_entry.generation, entry.generation);
@@ -3370,7 +3370,7 @@ TEST_F(DirCacheFSTest, ARetirementWithNoRecordNeverHandsTheIdentityOutAgain) {
   EXPECT_EQ(Getattr(d).first.error, -ESTALE);
   ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
   ASSERT_THAT(MarkDirComplete(ctx_, kRootInode, false), IsOk());
-  ASSERT_THAT(List(kRootInode, /*plus=*/false), IsOkAndHolds(Contains("d")));
+  ASSERT_THAT(ListAndProbe(ctx_, kRootInode), IsOk());
   ASSERT_OK_AND_ASSIGN(CachedAttr row, GetAttr(ctx_, d));
   ASSERT_EQ(row.backing_ino, before.backing_ino)
       << "ext4 reuses the freed inode number";
@@ -4769,7 +4769,7 @@ TEST_F(DirCacheFSTest, DrainedRequestIsServedAfterTheInterruptedOne) {
   };
   // The readdir is the outer request, served under its unique (SessionLoop
   // publishes it), which the serve's end takes back.
-  EXPECT_THAT(List(d, false), IsOkAndHolds(Not(IsEmpty())));
+  EXPECT_THAT(List(d, true), IsOkAndHolds(Not(IsEmpty())));
   EXPECT_THAT(recorder.begun, ::testing::Contains(readdir));
   EXPECT_EQ(ctx_.request.unique, 0);
   // The interrupt and the first GETATTR were read; the second was not.

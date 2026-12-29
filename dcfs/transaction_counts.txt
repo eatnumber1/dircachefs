@@ -53,7 +53,7 @@ release-after-writing 1 1
 release-of-an-unlinked-file 1 1
 fsync 0 0
 opendir 0 0
-readdir-cold 3 3
+readdir-cold 2 2
 readdir-warm 0 0
 readdirplus-cold 3 3
 readdirplus-warm 0 0

@@ -196,9 +196,10 @@ ForgetList MakeForgetList() {
   list.forgettable.push_back({.table = "inodes",
                               .columns = {"xattrs_complete"},
                               .forget = ForgetXattrSet});
-  list.forgettable.push_back({.table = "dentries",
-                              .columns = {"parent", "name", "state", "inode"},
-                              .forget = ForgetDentry});
+  list.forgettable.push_back(
+      {.table = "dentries",
+       .columns = {"parent", "name", "state", "inode", "d_ino", "d_type"},
+       .forget = ForgetDentry});
   list.forgettable.push_back(
       {.table = "directories",
        .columns = {"inode", "children_complete", "epoch"},
@@ -518,7 +519,8 @@ CacheMarks MakeCacheMarks() {
   bookkeeping("kept_rows", {"inode"},
               "which of these rows a start could not decide");
   only_here("dentries", {"rowid"}, "H3");
-  read_again("dentries", {"parent", "name", "state", "inode"});
+  read_again("dentries",
+             {"parent", "name", "state", "inode", "d_ino", "d_type"});
   read_again("subvolumes", {"id", "fuse_gen"}, "of a real subvolume's");
   only_here("subvolumes", {"id", "fuse_gen"}, "H1b", "of a placeholder's");
   read_again("subvolumes",

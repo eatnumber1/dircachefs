@@ -17,6 +17,7 @@ namespace {
 
 using ::bedrock::Any32;
 using ::bedrock::Any32UpTo;
+using ::bedrock::Any64;
 using ::bedrock::Either;
 
 // The records of "." and "..", and the longest that one of a name takes.
@@ -115,6 +116,80 @@ PROVED_TEST(ListingPartTest, ARequestProbesFewNames) {
   EXPECT_TRUE(reply.full() || names == unknown || names == kProbesOfOneRequest);
   SOMETIMES(reply.full());
   SOMETIMES(names < unknown && !reply.full());
+}
+
+// Whatever a name's row was and the directory says of it: a name that a program
+// must not see is not given unprobed, a row that another object may have taken
+// does not stay, and nothing is probed that need not be.
+PROVED_TEST(ListingPartTest, ANameMetHasTheRowThatTheReadingShows) {
+  NameMet name = {.ino = Any64("inode number"),
+                  .is_boundary = Either("a boundary's stub"),
+                  .may_be_hidden = Either("may be dcfs's own"),
+                  .may_be_the_clients = Either("may be the NFS client's")};
+  if (Either("leads to an object")) {
+    name.leads_to = Either("this one") ? name.ino : Any64("its number");
+  }
+  bool is_right = name.is_boundary ||
+                  (name.leads_to.has_value() && *name.leads_to == name.ino);
+
+  RowOfNameMet row = RowOf(name);
+
+  bool stays = row == RowOfNameMet::kStays;
+  bool listed = row == RowOfNameMet::kListed;
+  bool unknown = row == RowOfNameMet::kUnknown;
+  EXPECT_TRUE(stays == is_right);
+  EXPECT_TRUE(!listed || !name.may_be_hidden);
+  EXPECT_TRUE(!listed || !name.may_be_the_clients);
+  EXPECT_TRUE(!unknown || name.may_be_hidden || name.may_be_the_clients);
+  SOMETIMES(stays && !name.is_boundary);
+  SOMETIMES(listed && name.leads_to.has_value());
+  SOMETIMES(unknown);
+}
+
+// Wherever a request is with its listing: it never says that this is the end
+// (an empty reply) with a name to come, unless the reply has no room for even
+// one; reads another part only for want of a name to give; probes no name that
+// the next part may list, nor many; and goes on while it has room for more.
+PROVED_TEST(ListingPartTest, ARequestDoesNoMoreThanItsReplyNeeds) {
+  ListingSoFar listing = {.of_names = Either("of the names alone"),
+                          .complete = Either("every name has a row"),
+                          .has_read = Either("has read a part"),
+                          .probed = Any32("names probed"),
+                          .stopped = Either("stopped"),
+                          .has_name = Either("has a name"),
+                          .is_full = Either("is full"),
+                          .unknown_next = Either("an unknown name is next"),
+                          .unknown_fits = Either("it fits")};
+  bool at_the_end = listing.complete && !listing.unknown_next;
+  bool no_room =
+      listing.is_full || (listing.unknown_next && !listing.unknown_fits);
+  // (A full reply with no name has no next one that is unknown.)
+  bool still_reads = listing.of_names && !listing.complete;
+  bool waits_for_a_part = still_reads && !listing.is_full &&
+                          (listing.has_name || !listing.has_read);
+
+  bool few_probed = listing.probed < kProbesOfOneRequest;
+  bool goes_on = !listing.stopped && !still_reads && listing.unknown_next &&
+                 listing.unknown_fits && few_probed;
+
+  ListingStep step = NextStep(listing);
+
+  bool reads = step == ListingStep::kReadOn;
+  bool probes = step == ListingStep::kProbe;
+  bool replies = step == ListingStep::kReply;
+  EXPECT_TRUE(!replies || listing.has_name || at_the_end || no_room);
+  EXPECT_TRUE(!reads || (!listing.has_name && !listing.complete));
+  EXPECT_TRUE(!reads || !listing.unknown_next || !listing.has_read);
+  EXPECT_TRUE(!probes || (listing.unknown_next && listing.unknown_fits));
+  EXPECT_TRUE(!probes || !waits_for_a_part);
+  EXPECT_TRUE(!probes || !listing.has_name || few_probed);
+  EXPECT_TRUE(!goes_on || probes);
+  EXPECT_TRUE(!listing.stopped || (!reads && !probes));
+  EXPECT_TRUE((step == ListingStep::kFail) ==
+              (listing.stopped && !listing.has_name));
+  SOMETIMES(reads && listing.unknown_next);
+  SOMETIMES(probes && still_reads);
+  SOMETIMES(replies && !listing.has_name);
 }
 
 }  // namespace
