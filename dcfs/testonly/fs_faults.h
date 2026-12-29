@@ -66,9 +66,6 @@ class CloseRecorder {
 // order (0: that call is not failed).
 std::deque<int> &OpenByHandleFailures();
 
-// The errno every open_by_handle_at that asks to write fails with (0: none).
-int &OpenByHandleToWriteFailure();
-
 // The hook the next open_by_handle_at runs (once).
 absl::AnyInvocable<void()> &OpenByHandleHook();
 
@@ -315,10 +312,6 @@ int &ReadReopenFailure();
 // openat of /proc/self/fd/N with O_WRONLY or O_RDWR) fails with this errno
 // (once).
 int &WriteReopenFailure();
-
-// The hook the next reopen of a descriptor that may write runs (once), given
-// the flags it asks with.
-absl::AnyInvocable<void(int flags)> &WriteReopenHook();
 
 // What a getxattr of system.nfs4_acl answers, as on an NFS client; ext4's own
 // answer if none is set. The next ones fail with Nfs4AclFailures' errnos.

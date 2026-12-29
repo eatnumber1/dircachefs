@@ -232,6 +232,8 @@ struct Names {
   // and whether the name was found absent after it.
   int error = 0;
   bool found_absent = false;
+  // Whether the caller could not be read (FuseRequest::Caller).
+  bool no_caller = false;
   // Whether the reply is an entry, whether that was sent, and whether dcfs has
   // counted it as a lookup.
   bool entry_replied = false;
@@ -290,6 +292,9 @@ absl::Status FailedStatement();
 // ends the request. And an errno of the syscall, which is told in any case.
 absl::Status Told(absl::Status failed);
 absl::Status RefusedSyscall();
+// `failed`, which a TMPFILE's caller is to be told of, also after the file is
+// made: nobody else sees it.
+absl::Status ToldOfTheUnnamed(absl::Status failed);
 // Phase 2 of a request of `caller` that makes an object of the name `name`: it
 // is there, or the errno says why not.
 absl::Status MakeObject(const Credentials &caller, std::string_view name);

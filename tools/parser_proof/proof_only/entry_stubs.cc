@@ -42,7 +42,7 @@ absl::StatusOr<struct statx> StatNode(Context &, InodeId id) {
   Check(at < kObjects && !g_names.objects[at].open, "stat-inode");
   if (Either("stat") || !g_names.db.rows[at].present) {
     MayForget(id);
-    return AnyErrno();
+    return ToldOfTheUnnamed(AnyErrno());
   }
   return StatxOf(id);
 }
@@ -50,7 +50,7 @@ absl::StatusOr<struct statx> ReadAttrsFromFd(Context &, InodeId id,
                                              const FileDescriptor &fd) {
   Check(!g_names.in_flight && g_names.transactions == 0, "stat-early");
   CheckIsOpen(id, fd);
-  if (Either("stat-open")) return AnyErrno();
+  if (Either("stat-open")) return ToldOfTheUnnamed(AnyErrno());
   return StatxOf(id);
 }
 

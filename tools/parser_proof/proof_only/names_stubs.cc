@@ -230,7 +230,10 @@ absl::Status FailedStatement() {
 namespace {
 
 // Whether the request can end without a change of any name.
-bool MayStillEnd() { return !g_names.in_flight && !g_names.asked; }
+bool MayStillEnd() {
+  if (g_names.unnamed) return !g_names.undoing;
+  return !g_names.in_flight && !g_names.asked;
+}
 
 // It ends here, or goes on to what may end it otherwise.
 void TellsUnlessItGoesOn(int error) {
@@ -247,6 +250,9 @@ absl::Status RefusedSyscall() {
   absl::Status failed = AnyErrno();
   g_names.error = StatusToErrno(failed);
   return failed;
+}
+absl::Status ToldOfTheUnnamed(absl::Status failed) {
+  return g_names.unnamed ? Told(std::move(failed)) : failed;
 }
 
 void CheckMayRun() { Check(!g_names.ended, "statement-after-the-end"); }
@@ -418,7 +424,7 @@ AnyTransaction(sqlite3::Connection &, Statements, Durability) __asm__(
 absl::Status AnyTransaction(sqlite3::Connection &, Statements body,
                             sqlite3::Durability durability) {
   CheckMayRun();
-  if (Fails("begin")) return AnyDatabaseError();
+  if (Fails("begin")) return ToldOfTheUnnamed(AnyDatabaseError());
   NamesDatabase before = g_names.db;
   ++g_names.transactions;
   absl::Status status = body();
@@ -428,12 +434,12 @@ absl::Status AnyTransaction(sqlite3::Connection &, Statements body,
   if (outermost) g_names.ended = false;
   if (!status.ok()) {
     g_names.db = before;
-    return status;
+    return ToldOfTheUnnamed(status);
   }
   if (outermost) CheckTheNamesAreTrue();
   if (Fails("commit")) {
     g_names.db = before;
-    return AnyDatabaseError();
+    return ToldOfTheUnnamed(AnyDatabaseError());
   }
   // The new object has a row from now on, which only its end may take.
   Object &made = g_names.objects[kDestination];
@@ -1150,7 +1156,8 @@ absl::Status DeleteInode(Context &, InodeId id,
 // NOLINTBEGIN(readability-convert-member-functions-to-static): members of a
 // class of dcfs's own.
 absl::StatusOr<Credentials> FuseRequest::Caller(const ProcDir &) const {
-  if (Either("caller")) return Told(AnyErrno());
+  g_names.no_caller = Either("caller");
+  if (g_names.no_caller) return Told(AnyErrno());
   return Credentials{
       .uid = g_names.caller, .gid = 0, .groups = {}, .capabilities = {}};
 }

@@ -7,6 +7,7 @@
 #define TOOLS_PARSER_PROOF_PROOF_ONLY_NAMES_HARNESS_H_
 
 #include <asm-generic/errno.h>
+#include <fcntl.h>
 
 #include <cerrno>
 #include <cstddef>
@@ -254,14 +255,20 @@ inline int ToldErrno(const absl::Status &answer) {
 // Of a request that gives one name, what the caller is told if the syscall was
 // not made or says that it did nothing: that errno. But where the name may be
 // there, a program is told ESTALE, on which the kernel asks for it again, of
-// any other than one that says what is so.
+// any other than one that says what is so. (So is a program whose CREATE finds
+// something there and does not ask for a new file: it is to open that. A CREATE
+// tells no ELOOP of the backing, as something is there: EEXIST.)
 inline void CheckErrorOfMaking(const absl::Status &answer) {
   if (g_names.done) return;
   int error = g_names.error;
+  bool is_a_create = g_names.opens_what_it_makes;
+  bool to_open = All(is_a_create, (g_names.flags & O_EXCL) == 0);
   bool not_opened = g_names.makes_an_object && g_names.open_refused;
-  bool asks_again =
-      All(g_names.asked, g_names.by_a_program, !not_opened,
-          !g_names.found_absent, error != EEXIST, error != ENOENT);
+  bool asks_again = All(g_names.asked, g_names.by_a_program, !not_opened,
+                        !g_names.found_absent, Any(error != EEXIST, to_open),
+                        error != ENOENT);
+  bool is_a_loop = All(is_a_create, error == ELOOP, !g_names.no_caller);
+  if (is_a_loop) error = EEXIST;
   if (asks_again) error = ESTALE;
 #ifdef NFS
   // The server has it: nobody makes the call again.
