@@ -7,7 +7,9 @@
 // FUSE file without passthrough sends for a sync write and with which flags,
 // which capability checks the kernel makes before it sends a FUSE request,
 // which writeback sysctls take a negative value, what an append-only inode
-// answers an unappended write, how /proc marks a kernel thread, when a mapping
+// answers an unappended write, which flag a truncate carries for the set-id
+// bits, when a shared mapping's stores reach the server, what a copy from
+// its source's end answers, how /proc marks a kernel thread, when a mapping
 // stamps the access time, and what an lseek(2) to a negative offset answers,
 // pinned.
 //
@@ -127,6 +129,7 @@
 #include "test/qemu/guest/backing_probes.h"
 #include "test/qemu/guest/guest.h"
 #include "test/qemu/guest/kernel_facts_files.h"
+#include "test/qemu/guest/kernel_release.h"
 #include "test/qemu/guest/user_namespace.h"
 
 namespace dcfs {
@@ -1209,6 +1212,26 @@ TEST(NoAppendFactsTest, AnAppendOnlyInodeRefusesAnUnappendedWriteAtAnyOffset) {
   EXPECT_THAT(contents(), IsOkAndHolds("aaaaaaaaaame\nbc"));
 }
 
+// copy_file_range(2) from the end of its source, or from past it, copies
+// nothing and answers 0, not an error: the kernel shortens the copy to the
+// source's end, and a copy shortened to nothing is done (fs/read_write.c:
+// vfs_copy_file_range, generic_copy_file_checks). So when the backing
+// answers that a copy copied nothing, dcfs answers 0 and syncs nothing.
+TEST(CopyFactsTest, ACopyFromTheSourcesEndCopiesNothing) {
+  std::string from = Path(Native(), "copy_end_from");
+  std::string to = Path(Native(), "copy_end_to");
+  ASSERT_THAT(WriteFile(from, "ab"), IsOk());
+  ASSERT_THAT(WriteFile(to, ""), IsOk());
+  ASSERT_OK_AND_ASSIGN(FileDescriptor src, syscalls::open(from, O_RDONLY));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor dst, syscalls::open(to, O_WRONLY));
+  EXPECT_THAT(BackingCopyFileRange(src, 2, dst, 0, 4, 0), IsOkAndHolds(0u));
+  EXPECT_THAT(BackingCopyFileRange(src, 3, dst, 0, 4, 0), IsOkAndHolds(0u));
+  EXPECT_THAT(ReadFileToString(to), IsOkAndHolds(""));
+  // The control: one byte before the end, the byte that is left is copied.
+  EXPECT_THAT(BackingCopyFileRange(src, 1, dst, 0, 4, 0), IsOkAndHolds(1u));
+  EXPECT_THAT(ReadFileToString(to), IsOkAndHolds("b"));
+}
+
 // ---------------------------------------------------------------------------
 // flock(2), pidfds and the files of a killed process
 //
@@ -2259,13 +2282,17 @@ class RecordingFuseServer {
     checked_.push_back(absl::StrCat(what, " by ", header.uid));
   }
 
-  // "SETATTR uid 1000 gid 1000 size 4": the owner, group and size `in` sets,
-  // if it does.
+  // "SETATTR uid 1000 gid 1000 size 4 kill_suidgid": the owner, group and
+  // size `in` sets, if it does, and `kill_suidgid` when the kernel asks the
+  // set-id bits to go with them (FATTR_KILL_SUIDGID).
   static std::string SetattrRecord(const fuse_setattr_in &in) {
     std::string what = "SETATTR";
     if ((in.valid & FATTR_UID) != 0) absl::StrAppend(&what, " uid ", in.uid);
     if ((in.valid & FATTR_GID) != 0) absl::StrAppend(&what, " gid ", in.gid);
     if ((in.valid & FATTR_SIZE) != 0) absl::StrAppend(&what, " size ", in.size);
+    if ((in.valid & FATTR_KILL_SUIDGID) != 0) {
+      absl::StrAppend(&what, " kill_suidgid");
+    }
     return what;
   }
 
@@ -2858,6 +2885,72 @@ TEST(FuseRequestFactsTest, AChangeRemovesTheCapabilityThroughTheMountFirst) {
     EXPECT_LT(changed, records.size()) << absl::StrJoin(records, "; ");
     EXPECT_LT(removed, changed) << absl::StrJoin(records, "; ");
     EXPECT_EQ(Capability(file), "ENODATA") << request;
+  }
+}
+
+// A truncate carries FATTR_KILL_SUIDGID exactly when the caller lacks
+// CAP_FSETID (fs/fuse/dir.c:fuse_do_setattr, under FUSE_HANDLE_KILLPRIV_V2):
+// dcfs clears the set-id bits for what the request carries
+// (TruncateKillsSuidgid), so it must be the kernel's own decision. The mount
+// has no default_permissions, under which the kernel would refuse bob's
+// truncate of a root-owned file before one request: here the server answers.
+TEST(FuseRequestFactsTest, ATruncateCarriesKillSuidgidOnlyWithoutCapFsetid) {
+  ASSERT_OK_AND_ASSIGN(
+      std::unique_ptr<RecordingFuseServer> server,
+      RecordingFuseServer::Mount(Path(TestTmp(), "recording_kill_suidgid"),
+                                 ",allow_other", {.handle_killpriv_v2 = true}));
+  std::string file = server->File();
+  auto truncate = [](std::string_view path, off_t size) -> absl::Status {
+    return BackingTruncate(path, size);
+  };
+  EXPECT_THAT(truncate(file, 4), IsOk());
+  EXPECT_THAT(server->TakeChecked("SETATTR"),
+              ElementsAre("SETATTR size 4 by 0"));
+  Identity bob = Bob();
+  EXPECT_EQ(ResultAs([&] { return truncate(file, 5); }, bob), "ok");
+  EXPECT_THAT(
+      server->TakeChecked("SETATTR"),
+      ElementsAre(absl::StrCat("SETATTR size 5 kill_suidgid by ", kBobUid)));
+}
+
+// A store through a shared writable mapping of a file that is not served by
+// passthrough stays in the kernel's page cache until a writeback carries it
+// to the server: msync(2) does, and so does the unmap (fs/fuse/file.c:
+// fuse_vma_close's write_inode_now). Until then the page cache is ahead of
+// what the server has, which is why dcfs answers lseek(SEEK_DATA|SEEK_HOLE)
+// of such a file as all data. The write fault itself asks for nothing beyond
+// the page (fs/fuse/file.c:fuse_page_mkwrite); that no WRITE can come between
+// a store and its writeback is not claimed, as one may start at any time.
+TEST(FuseRequestFactsTest, AStoresOfASharedMappingReachTheServerAtTheUnmap) {
+  ASSERT_OK_AND_ASSIGN(
+      std::unique_ptr<RecordingFuseServer> server,
+      RecordingFuseServer::Mount(Path(TestTmp(), "recording_mapping"),
+                                 kAsDcfsMounts));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor fd,
+                       syscalls::open(server->File(), O_RDWR));
+  ASSERT_OK_AND_ASSIGN(void *mapped,
+                       syscalls::mmap(nullptr, kPage, PROT_READ | PROT_WRITE,
+                                      MAP_SHARED, fd, 0));
+  auto page = SpanOf(static_cast<char *>(mapped), kPage);
+  // The read fault of the first store asks for the page ("READ"); the store
+  // itself is carried to the server by the writeback that msync(2) makes.
+  page[0] = 'w';
+  ASSERT_THAT(syscalls::msync(mapped, kPage, MS_SYNC), IsOk());
+  EXPECT_THAT(server->Take(), IsSupersetOf({"READ", "WRITE"}));
+  // The second store's writeback is the unmap alone, which from 6.18 waits
+  // for the WRITE it starts before it returns. A 6.12 kernel leaves the
+  // WRITEs queued (kernel_facts_sync_calls_test's expected skips), so there
+  // the WRITE is not ordered after the return: msync(2) carries the store
+  // first, and nothing is claimed of the unmap.
+  page[1] = 'x';
+  ASSERT_OK_AND_ASSIGN(bool waits, KernelIsAtLeast(6, 18));
+  if (!waits) {
+    ASSERT_THAT(syscalls::msync(mapped, kPage, MS_SYNC), IsOk());
+  }
+  ASSERT_THAT(syscalls::munmap(mapped, kPage), IsOk());
+  std::vector<std::string> recorded = server->Take();
+  if (waits) {
+    EXPECT_THAT(recorded, IsSupersetOf({"WRITE"}));
   }
 }
 

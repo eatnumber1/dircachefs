@@ -1554,6 +1554,8 @@ void DirCacheFS::SweepPins() {
 bool DirCacheFS::RunDueSyncPoint() {
   ClockReading now = ctx_.now();
   spinups_.Begins(now);
+  // The pins are swept at each sync point, which comes with a request
+  // (formal/subvol_pins.tla, Sweep).
   bool more = periodic_sync_.RunDueSyncPoint(now, [this] { SweepPins(); });
   if (now.ok()) spinups_.Worked(ctx_.backing_calls, now);
   return more;
@@ -2802,6 +2804,7 @@ absl::Status DirCacheFS::Setattr(FuseRequest &req, InodeId id,
   // v7.3-rc7)): then setuid and setgid go as that caller's write would take
   // them, whatever its uid, by the truncate itself (backing.cc:
   // TruncateClearsSuidgid).
+  // Pinned: FuseRequestFactsTest.ATruncateCarriesKillSuidgidOnlyWithoutCapFsetid
   if (TruncateKillsSuidgid(ctx_.filesystem, update)) update.kill_priv = true;
   if (auto it = removed_.Find(id); it != removed_.end()) {
     return SetattrRemoved(req, id, it->second, update, caller);
@@ -4490,7 +4493,9 @@ absl::Status DirCacheFS::OpenInode(FuseRequest &req, InodeId id,
     // fuse_passthrough_mmap's fuse_file_accessed): dropped, after
     // BeginWriting, so that every reply from here on carries the writer's
     // zero timeout (formal/kcache.tla's drop_at_open;
-    // known_bugs/kcache_drop_before_change is a drop made before it).
+    // known_bugs/kcache_drop_before_change is a drop made before it). What
+    // is pinned is that a mapping's store changes the file; the rest is read.
+    // Pinned: MappingFactsTest.AStoreIntoAHoleMovesTheBlocksTheMtimeAndTheCtime
     DropKernelAttrs(std::to_array({id}), "Open");
   }
 
@@ -4524,10 +4529,9 @@ FileIo FileIoOf(int request_flags) {
 // O_NOATIME (no access time). The sync flags need no descriptor: the kernel
 // follows a sync write with a FUSE_FSYNC (fs/fuse/file.c:
 // fuse_cache_write_iter's generic_write_sync, Linux v7.3-rc7), which Fsync
-// serves; test/qemu/guest/per_open_flags_test.cc:PerOpenFlagsTest pins all
-// three against the backing, and
-// test/qemu/guest/kernel_facts_test.cc:FuseRequestFactsTest pins the
-// FUSE_FSYNC and that each request carries the file's flags.
+// serves. PerOpenFlagsTest (per_open_flags_test.cc) pins all three against
+// the backing.
+// Pinned: FuseRequestFactsTest.ASyncWriteIsFollowedByAnFsyncBeforeItReturns, FuseRequestFactsTest.AReadOrWriteCarriesTheFlagsTheFileHasThen
 constexpr int kOwnFdFlags = O_DIRECT | O_NOATIME;
 
 }  // namespace
@@ -6367,6 +6371,9 @@ absl::Status DirCacheFS::Access(FuseRequest &req, InodeId ino, int mask) {
   // make the kernel allow every later access(2) without asking
   // (fc->no_access). Logged at most once a minute: without
   // default_permissions the kernel sends one per access(2) and chdir(2).
+  // Read, not pinned: a kernel that sent ACCESS under default_permissions
+  // would be answered EACCES here, failing every access(2) and chdir(2) on
+  // the mount, loudly.
   LOG_EVERY_N_SEC(ERROR, 60)
       << "ACCESS received: default_permissions is not in effect; denying "
          "(nodeid "
@@ -6572,7 +6579,9 @@ absl::Status DirCacheFS::Lseek(FuseRequest &req, InodeId ino,
     // the unmap (fs/fuse/file.c: fuse_vma_close), so the backing's holes may
     // hold data the file has, and a copy by data ranges would lose it. Answer
     // as the kernel does for a daemon with no lseek operation (fuse_lseek's
-    // fallback to generic_file_llseek): the file is all data, to its size.
+    // fallback to generic_file_llseek; that fallback is read, not pinned):
+    // the file is all data, to its size.
+    // Pinned: FuseRequestFactsTest.AStoresOfASharedMappingReachTheServerAtTheUnmap
     if (offset < 0) {
       // Refused or taken as 0, as the backing has it. Asked for a hole,
       // whatever the program asks for: a filesystem that takes it as 0 may
@@ -6667,9 +6676,11 @@ absl::Status DirCacheFS::CopyFileRange(FuseRequest &req, InodeId /*ino_in*/,
   // At the source's end there was nothing to copy, and nothing is synced
   // (fs/read_write.c:vfs_copy_file_range, Linux v6.12, v6.18): a disk may
   // sleep.
+  // Pinned: CopyFactsTest.ACopyFromTheSourcesEndCopiesNothing
   if (*copied == 0) return req.ReplyWrite(0);
   // (For the source's flags too, as xfs and btrfs sync a clone:
-  // fs/xfs/xfs_file.c:xfs_file_remap_range.)
+  // fs/xfs/xfs_file.c:xfs_file_remap_range.) Read, not pinned: a kernel
+  // whose clones were not synced would only cost a sync that is not needed.
   RETURN_IF_ERROR(SyncIfAsked(to, from.open.sync_flags | to.open.sync_flags));
   return req.ReplyWrite(*copied);
 }
@@ -6706,7 +6717,9 @@ enum class IoctlEffect {
 // "Discard and the label", has each one's), which leaves FS_IOC_SHUTDOWN's
 // flag out (StopBacking reads it). `same_in_compat`: the layout is the same
 // for a 32-bit caller (three __u64, a char array, a u32), so its ioctl is
-// forwarded as it is.
+// forwarded as it is. The framing is pinned for FS_IOC_SHUTDOWN alone; the
+// sizes FITRIM's and the labels' buffers get are read, not pinned.
+// Pinned: FuseShutdownFactsTest.TheServerGetsOnlyThePointerAndReadsTheFlagThere
 struct ForwardedIoctl {
   unsigned int cmd;
   IoctlEffect effect;
@@ -6837,6 +6850,7 @@ absl::Status DirCacheFS::Ioctl(FuseRequest &req, InodeId id, unsigned int cmd,
   // (FlagsSetFd); whether FS_IOC_FSSETXATTR should do the same for
   // CAP_FSETID is undecided (F1471: overlayfs forwards it with its mounter's
   // credentials, fs/overlayfs/inode.c:ovl_fileattr_set (Linux v7.3-rc7)).
+  // Read, not pinned: nothing rests on it while F1471 is undecided.
   bool sets_flags = cmd == FS_IOC_SETFLAGS;
   ASSIGN_OR_RETURN(Credentials caller,
                    sets_flags ? req.CallerWithItsCapabilities(opts_.proc_dir)
@@ -6924,6 +6938,7 @@ absl::Status DirCacheFS::StopBacking(FuseRequest &req, const FileDescriptor &fd,
   ASSIGN_OR_RETURN(int result, StopFilesystemFd(caller, fd, sent));
   // No bytes: natively nothing is written to the caller's u32
   // (fs/fuse/ioctl.c:fuse_do_ioctl copies only what the reply carries).
+  // Pinned: FuseShutdownFactsTest.TheServerGetsOnlyThePointerAndReadsTheFlagThere
   RETURN_IF_ERROR(req.ReplyIoctl(result, ""));
   // Replied already: the failure is returned for the request's log and its
   // end (fuse_dispatch.cc's Serve), not to be sent again.
@@ -6983,6 +6998,7 @@ absl::Status DirCacheFS::Tmpfile(FuseRequest &req, InodeId parent,
   // Phase 1 for the writes the kernel will make through the passthrough
   // fd, as in Create (O_TMPFILE always asks for write access: open(2) fails
   // with EINVAL otherwise, fs/open.c:build_open_flags).
+  // Pinned: RelinkFactsTest.ATmpfileGetsItsFirstNameAndNoneAfterIt
   if (absl::Status status = BeginWriting(child.id); !status.ok()) {
     undo();
     return status;

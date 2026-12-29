@@ -534,15 +534,15 @@ class DirCacheFS : private Bookkeeping {
   absl::StatusOr<struct statx> PinnedRootStat(const SubvolumeRow &stub);
 
   // Lets go of the pin of each stub that has no row (a relisting, or the
-  // cascade of its parent's inode row, dropped it after the kernel forgot
-  // the nodeid, so that no request names it) whose subvolume is deleted: its
-  // space is freed then (fs/btrfs/inode.c:btrfs_del_inode_from_root, Linux
-  // v6.18), and the descriptors do not grow. A live subvolume's pin stays,
-  // as a row made again derives the same nodeid. Reads no disk (a pinned
-  // root's handle reopens from memory), and makes one point read, and no
-  // lookup of a pin, unless a row was dropped since the last sweep. Run at
-  // each sync point (RunDueSyncPoint), which comes with a request;
-  // formal/subvol_pins.tla, Sweep.
+  // cascade of its parent's inode row, dropped it after the kernel forgot the
+  // nodeid, so that no request names it) whose subvolume is deleted: its space
+  // is freed then (fs/btrfs/inode.c:btrfs_del_inode_from_root, Linux v6.18),
+  // and the descriptors do not grow. A live subvolume's pin stays, as a row
+  // made again derives the same nodeid. Reads no disk (a pinned root's handle
+  // reopens from memory), and makes one point read, and no lookup of a pin,
+  // unless a row was dropped since the last sweep. Read, not pinned: nothing
+  // rests on it: the sweep lets go of the pins whether or not the space waits
+  // for them.
   void SweepPins();
 
   // Phase 1 of a set or removal of `id`'s xattr `name`; phase 3 reads back
