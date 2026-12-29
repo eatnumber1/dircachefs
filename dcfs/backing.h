@@ -161,8 +161,10 @@ absl::StatusOr<std::optional<std::string_view>> WhyNamesCannotBeKept(
 // sync a fresh database owes (cache_state.sync_owed), and only then
 // refreshes the root row's handle and attributes. `source_fd` must be a
 // real (non-O_PATH) fd on the source directory: open_by_handle_at's mount
-// fd argument is resolved via the kernel's non-raw fd class (fs/fhandle.c
-// get_path_from_fd()), which rejects O_PATH descriptors with EBADF.
+// fd argument is resolved via the kernel's non-raw fd class
+// (fs/fhandle.c:get_path_anchor, Linux v6.18, named get_path_from_fd in
+// v6.12), which rejects O_PATH descriptors with EBADF. Read, not pinned:
+// nothing rests on it.
 absl::Status InitRoot(Context &ctx, FileDescriptor source_fd);
 
 // The inode generation (FS_IOC_GETVERSION) of the object `opath_fd` refers
@@ -579,6 +581,8 @@ absl::StatusOr<std::string> IoctlFd(const Credentials &caller,
 // which overlayfs passes with its mounter's credentials inside a caller whose
 // /proc shows none (docs/design.md, "Caller credentials";
 // overlay_over_dcfs_test.cc:AnUpperOnDcfsTakesFileFlagsAsOnTheDisk).
+// Read, not pinned: the backing makes whatever check ext4 has on the
+// caller's credentials, and its answer reaches the caller as it does natively.
 absl::StatusOr<std::string> FlagsSetFd(const Credentials &caller,
                                        const FileDescriptor &fd,
                                        std::string_view in, size_t out_size);
@@ -613,9 +617,9 @@ absl::StatusOr<IoctlAnswer> FilesystemIoctlFd(const Credentials &caller,
 // Linux v7.3-rc7), with `flag`, or with a null pointer for a flag the
 // caller's memory did not give: each filesystem checks the capability
 // before it reads the flag and stops nothing on a pointer it cannot read,
-// so it answers as it does natively for a bad pointer
-// (kernel_facts_shutdown_test.cc). The backing's answer: 0 or its -errno;
-// an error Status is dcfs's own (the switch).
+// so it answers as it does natively for a bad pointer. The backing's answer:
+// 0 or its -errno; an error Status is dcfs's own (the switch).
+// Pinned: StoppedFilesystemFactsTest.TheCapabilityIsCheckedBeforeTheFlagIsRead, FuseShutdownFactsTest.TheServerGetsOnlyThePointerAndReadsTheFlagThere
 absl::StatusOr<int> StopFilesystemFd(const Credentials &caller,
                                      const FileDescriptor &fd,
                                      std::optional<uint32_t> flag);
