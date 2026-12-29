@@ -397,7 +397,7 @@ cc_library(
     deps = [
         ":carried_copies",
         ":settings_read",
-        "//tools:banned_symbols",
+        "//tools:deny_list_settings",
         "@absl//absl/base:no_destructor",
         "@absl//absl/container:btree",
         "@absl//absl/status",
@@ -405,6 +405,7 @@ cc_library(
         "@absl//absl/strings",
         "@bedrock//checks:source_tree",
         "@bedrock//groundrules:refusal",
+        "@bedrock//tools/banned_symbols",
         "@re2",
     ],
 )

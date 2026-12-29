@@ -498,12 +498,10 @@ The `allow` lines are the visible exceptions: 13 have the origin `<runtime>`
 (symbols that glibc or libc++ pulls in by itself, which no scanned object
 references), and the other 68 name the objects or functions that may reference
 a symbol (for example, the `__assert_fail` that Abseil's headers put into
-every object). The self-check (`//tools:banned_symbols_self_check_test`)
-links a fixture (`tools/banned_symbols_fixture.cc`) that references five of
-the 69 patterns (`realpath`, `sleep`, `usleep`, `alarm`, `nftw64`), by a call,
-by a reference from data alone, and by a definition with no reference, and
-shows each is found. The other 64 patterns are not exercised by the
-self-check.
+every object). The program is bedrock's (`@bedrock//tools/banned_symbols`),
+whose own test shows on a program with a list of its own that a call, a
+reference from data alone and a definition with no reference are each found.
+No test exercises the patterns of this list.
 
 Limits: the check sees what the shipped binary links, so test code, bench
 code and shell are out of its scope; a banned behavior reachable only by

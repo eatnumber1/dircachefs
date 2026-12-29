@@ -15,13 +15,13 @@ load("@bedrock//test/qemu:kernel_variants.bzl", "VARIANT_KERNELS")
 load("@bedrock//test/qemu:unsanitized.bzl", "unsanitized")
 load("@bedrock//tools:style_checks.bzl", "style_findings_here")
 load("@bedrock//tools:style_checks_test.bzl", "style_checks_test")
+load("@bedrock//tools/banned_symbols:banned_symbols_test.bzl", "NO_TIMERS", "banned_symbols_test")
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
 load("//test/qemu:host_only.bzl", "HOST_ONLY_CC_COMPATIBLE", "HOST_ONLY_COMPATIBLE")
 load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
 load("//test/qemu:qemu_cc_test.bzl", "qemu_cc_test")
 load("//test/qemu:wrapper_calls.bzl", "wrapped_qemu_cc_test")
 load("//tools:banned_symbols.bzl", "BANNED_SYMBOLS_COMPATIBLE")
-load("//tools:first_party_objects.bzl", "linked_objects", "unoptimized_binary")
 load("//tools:graph_query.bzl", "GRAPH_QUERY_OPTS", "graph_attributes_header")
 load("//tools:module_tree.bzl", "module_tree")
 load("//tools:refusals_test.bzl", "tools_refusals_test_suite")
@@ -191,162 +191,58 @@ cc_test(
 
 # ---- Step 26.8: banned symbols in the shipped binary --------------------
 
-# Every compiled object linked into the shipped //dcfs:main, with its origin
-# (tools/first_party_objects.bzl), so a banned symbol is attributed to the
-# library or the first-party file that references it.
-linked_objects(
-    name = "main_objects",
-    binaries = ["//dcfs:main"],
-)
-
-unoptimized_binary(
-    name = "main_unoptimized",
+# Fails when the shipped //dcfs:main, or a library it links, references a
+# symbol in banned_symbols.txt that no `allow` line covers.
+banned_symbols_test(
+    name = "banned_symbols_test",
+    size = "small",
+    timeout = "moderate",
     binary = "//dcfs:main",
-)
-
-# Known-bad input for the self-check: references realpath(3).
-cc_binary(
-    name = "banned_symbols_fixture",
-    testonly = True,
-    srcs = ["banned_symbols_fixture.cc"],
-)
-
-linked_objects(
-    name = "banned_symbols_fixture_objects",
-    testonly = True,
-    binaries = [":banned_symbols_fixture"],
+    deny_list = "banned_symbols.txt",
+    shared_lists = [NO_TIMERS],
 )
 
 cc_library(
-    name = "banned_symbols",
+    name = "deny_list_settings",
     testonly = True,
-    srcs = ["banned_symbols.cc"],
-    hdrs = ["banned_symbols.h"],
+    srcs = ["deny_list_settings.cc"],
+    hdrs = ["deny_list_settings.h"],
     visibility = ["//tools/repo_shape:__pkg__"],
     deps = [
-        "//dcfs/testonly:glob_match",
         "@absl//absl/algorithm:container",
         "@absl//absl/base:no_destructor",
-        "@absl//absl/base:nullability",
         "@absl//absl/container:btree",
-        "@absl//absl/status",
-        "@absl//absl/status:status_macros",
-        "@absl//absl/status:statusor",
         "@absl//absl/strings",
-        "@bedrock//bedrock:status",
-        "@bedrock//weakens:command_runner",
+        "@bedrock//tools/banned_symbols",
         "@re2",
     ],
 )
 
-# The archives of the toolchain that a binary may link; their members are not
-# among the linked_objects.
-_TOOLCHAIN_ARCHIVES = [
-    "@dcfs_llvm//:lib/clang/23/lib/x86_64-unknown-linux-gnu/libclang_rt.builtins.a",
-    "@dcfs_llvm//:lib/x86_64-unknown-linux-gnu/libc++.a",
-    "@dcfs_llvm//:lib/x86_64-unknown-linux-gnu/libc++abi.a",
-    "@dcfs_llvm//:lib/x86_64-unknown-linux-gnu/libc++experimental.a",
-    "@dcfs_llvm//:lib/x86_64-unknown-linux-gnu/libunwind.a",
-]
-
-# Fails when the shipped //dcfs:main, or a library it links, references a
-# symbol in banned_symbols.txt that no `allow` line covers, and when the check
-# finds nothing in the fixture. The allow lines describe a build with -O0
-# (first_party_objects.bzl): an optimized one folds calls, e.g. printf to puts,
-# and some lines would match nothing. Incompatible with --config=asan/ubsan:
-# the static runtime defines interceptors named like the banned symbols, and
-# the binary is dynamic.
+# What banned_symbols.txt lets read the environment is a setting of
+# approved_settings.txt.
 cc_test(
-    name = "banned_symbols_test",
+    name = "deny_list_settings_test",
     size = "small",
-    timeout = "moderate",
-    srcs = ["banned_symbols_test.cc"],
+    timeout = "short",
+    srcs = ["deny_list_settings_test.cc"],
     data = [
         "approved_settings.txt",
         "banned_symbols.txt",
-        ":main_objects",
-        ":main_unoptimized",
-        "@dcfs_llvm//:bin/llvm-nm",
-        "@dcfs_llvm//:bin/llvm-objdump",
-        "@dcfs_llvm//:bin/llvm-readobj",
-        "@dcfs_llvm//:llvm-nm",
-        "@dcfs_llvm//:llvm-objdump",
-        "@dcfs_llvm//:llvm-readobj",
-        "@dcfs_llvm//:runtime_libs",
-    ] + _TOOLCHAIN_ARCHIVES,
+    ],
     env = {
-        "ARCHIVES": " ".join([
-            "$(rootpath %s)" % archive
-            for archive in _TOOLCHAIN_ARCHIVES
-        ]),
-        "BINARY": "$(rootpath :main_unoptimized)",
-        "BINARY_OBJECTS": "$(rootpath :main_objects)",
         "DENY_LIST": "$(rootpath banned_symbols.txt)",
-        "NM": "$(rootpath @dcfs_llvm//:bin/llvm-nm)",
-        "OBJDUMP": "$(rootpath @dcfs_llvm//:bin/llvm-objdump)",
-        "READOBJ": "$(rootpath @dcfs_llvm//:bin/llvm-readobj)",
         "SETTINGS": "$(rootpath approved_settings.txt)",
     },
-    target_compatible_with = BANNED_SYMBOLS_COMPATIBLE,
     deps = [
-        ":banned_symbols",
+        ":deny_list_settings",
         ":test_environment",
-        "//dcfs/testonly:glob_match",
-        "@absl//absl/strings",
-        "@bedrock//bedrock/testonly:assert_ok_and_assign",
-        "@bedrock//bedrock/testonly:files",
-        "@bedrock//weakens:process_runner",
-        "@googletest//:gtest",
-        "@googletest//:gtest_main",
-    ],
-)
-
-# Self-check of the gate: over a binary that calls realpath, and over
-# lists that are wrong. It says nothing of the shipped binary, so it runs in
-# the builds that instrument it too.
-cc_test(
-    name = "banned_symbols_self_check_test",
-    size = "small",
-    timeout = "moderate",
-    srcs = ["banned_symbols_self_check_test.cc"],
-    data = [
-        "banned_symbols.txt",
-        ":banned_symbols_fixture",
-        ":banned_symbols_fixture_objects",
-        "@dcfs_llvm//:bin/llvm-nm",
-        "@dcfs_llvm//:bin/llvm-objdump",
-        "@dcfs_llvm//:bin/llvm-readobj",
-        "@dcfs_llvm//:llvm-nm",
-        "@dcfs_llvm//:llvm-objdump",
-        "@dcfs_llvm//:llvm-readobj",
-        "@dcfs_llvm//:runtime_libs",
-    ] + _TOOLCHAIN_ARCHIVES,
-    env = {
-        "ARCHIVES": " ".join([
-            "$(rootpath %s)" % archive
-            for archive in _TOOLCHAIN_ARCHIVES
-        ]),
-        "DENY_LIST": "$(rootpath banned_symbols.txt)",
-        "FIXTURE": "$(rootpath :banned_symbols_fixture)",
-        "FIXTURE_OBJECTS": "$(rootpath :banned_symbols_fixture_objects)",
-        "NM": "$(rootpath @dcfs_llvm//:bin/llvm-nm)",
-        "OBJDUMP": "$(rootpath @dcfs_llvm//:bin/llvm-objdump)",
-        "READOBJ": "$(rootpath @dcfs_llvm//:bin/llvm-readobj)",
-    },
-    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
-    deps = [
-        ":banned_symbols",
-        ":test_environment",
-        "@absl//absl/status",
         "@absl//absl/status:status_macros",
-        "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
-        "@bedrock//bedrock:status",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "@bedrock//bedrock/testonly:files",
-        "@bedrock//weakens:command_runner",
-        "@bedrock//weakens:process_runner",
+        "@bedrock//bedrock/testonly:glob_match",
+        "@bedrock//tools/banned_symbols",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
@@ -6596,7 +6492,6 @@ TREE_CHECKS = [
     "//tools/licence_use:tree_test",
     "//tools/parser_proof:linked_licences_of_proofs_dcfs_test",
     "//tools:backing_syscalls_users_test",
-    "//tools:banned_symbols_self_check_test",
     "//tools:banned_symbols_test",
     "//tools:cache_trust_test",
     "//tools:cited_files_test",

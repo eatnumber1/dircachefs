@@ -16,7 +16,8 @@
 #include "checks/source_tree.h"
 #include "groundrules/refusal.h"
 #include "re2/re2.h"
-#include "tools/banned_symbols.h"
+#include "tools/banned_symbols/banned_symbols.h"
+#include "tools/deny_list_settings.h"
 #include "tools/repo_shape/carried_copies.h"
 #include "tools/repo_shape/settings_read.h"
 
@@ -28,10 +29,10 @@ constexpr Rule kKnobless("docs/rules/design/knobless.md");
 // The sources, without their suffix, that hand the environment to a child:
 // P/T, for an `environ` line of the object of target T of package P. A package
 // of bedrock's is bedrock+/P there.
-absl::btree_set<std::string> EnvironmentHanders(const DenyList &list) {
+absl::btree_set<std::string> EnvironmentHanders(const bedrock::DenyList &list) {
   static const absl::NoDestructor<RE2> kObjects(R"((.+)/_objs/([^/]+)/\*)");
   absl::btree_set<std::string> sources;
-  for (const AllowLine &line : list.allows) {
+  for (const bedrock::AllowLine &line : list.allows) {
     std::string package;
     std::string target;
     if (line.symbol == "environ" && line.reason.starts_with(kPassThrough) &&
@@ -101,8 +102,8 @@ absl::btree_map<std::string, int> ListedSettings(
 std::vector<Refusal> ApprovedSettings(const SourceTree &tree,
                                       const SourceTree &shipped) {
   std::vector<Refusal> refusals;
-  absl::StatusOr<DenyList> symbols =
-      ParseDenyList(tree.Text(kBannedSymbolsList).value_or(""));
+  absl::StatusOr<bedrock::DenyList> symbols = bedrock::ParseDenyList(
+      kBannedSymbolsList, tree.Text(kBannedSymbolsList).value_or(""));
   if (!symbols.ok()) {
     refusals.emplace_back(
         Phrase::About(kBannedSymbolsList, "cannot be read: ",

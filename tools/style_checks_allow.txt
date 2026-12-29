@@ -734,12 +734,6 @@ tools/analyzer_dependents.cc|AddDependents|pointer_without_nullability|2
 tools/analyzer_dependents_test.cc|operator()|status_without_builder|1
 tools/atime_survey.cc|List|pointer_without_nullability|1
 tools/atime_survey_main.cc|main|pointer_without_nullability|1
-tools/banned_symbols_fixture.cc|main|concurrency-mt-unsafe|1
-tools/banned_symbols_fixture.cc|main|cppcoreguidelines-avoid-magic-numbers|2
-tools/banned_symbols_fixture.cc|main|misc-include-cleaner|1
-tools/banned_symbols_fixture.cc|main|pointer_without_nullability|1
-tools/banned_symbols_fixture.cc|main|readability-implicit-bool-conversion|1
-tools/banned_symbols_fixture.cc|nftw64|function_names|1
 tools/bench_flags_test.cc|TakeAll|pointer_without_nullability|1
 tools/buildbuddy_log.cc|FindFileUri|pointer_without_nullability|1
 tools/buildbuddy_log_main.cc|main|pointer_without_nullability|1
@@ -928,8 +922,6 @@ test/qemu/guest/kernel_facts_test.cc|EventsOfASysctlWrite|status_without_builder
 test/qemu/guest/kernel_facts_test.cc|EventsOfAWriteAndOfAControl|status_without_builder|2
 test/qemu/guest/kernel_facts_test.cc|ReadSysctl|status_without_builder|1
 test/qemu/guest/kernel_facts_test.cc|TEST|status_without_builder|1
-tools/banned_symbols_fixture.cc|main|char_pointer_string|1
-tools/banned_symbols_fixture.cc|<file scope>|function_pointer|2
 tools/gated_files_main.cc|main|char_pointer_string|1
 tools/release/bundle_main.cc|main|pointer_without_nullability|1
 tools/release/bundle_main.cc|Run|status_without_builder|1
@@ -1181,7 +1173,6 @@ test/qemu/testdata/cov_fork_fixture.cc|Split|failure_dropped|1
 test/qemu/testdata/cov_fork_fixture.cc|__attribute__|bugprone-unused-return-value|1
 test/qemu/testdata/cov_fork_fixture.cc|__attribute__|failure_dropped|1
 tools/atime_results_main_test.cc|TEST|failure_dropped|1
-tools/banned_symbols_fixture.cc|main|failure_dropped|1
 tools/bench_tree_test.cc|~FileSizeLimit|failure_dropped|2
 tools/buildbuddy_log_test.cc|SetUp|failure_dropped|1
 tools/ci_signal_child.cc|main|failure_dropped|1
@@ -1274,7 +1265,6 @@ formal/spec_check/model.h|<file scope>|bedrock-constant-comment|2
 tools/agents/guard_cases_testonly.h|<file scope>|bedrock-constant-comment|2
 tools/agents/installed_guard.cc|InstallGuard|bedrock-constant-comment|1
 tools/atime_survey.h|<file scope>|bedrock-constant-comment|1
-tools/banned_symbols.cc|AddLine|bedrock-constant-comment|2
 tools/buildbuddy_log.cc|UnicodeEscape|bedrock-constant-comment|2
 tools/buildbuddy_log_main.cc|<file scope>|bedrock-constant-comment|6
 tools/cache_trust.cc|<file scope>|bedrock-constant-comment|2

@@ -6,7 +6,7 @@
 carries the files as runfiles. The approved_settings check of
 tools/repo_shape/ reads them for the settings a binary can read. The walk
 follows the edges a C++ binary is built from, `deps` and
-`implementation_deps`, the same edges as tools/first_party_objects.bzl, and
+`implementation_deps`, the same edges as bedrock's linked_objects.bzl, and
 takes each target's `srcs`, `hdrs` and `textual_hdrs` that are source files
 (a generated file is not read). No action runs: the files are only fetched.
 """
