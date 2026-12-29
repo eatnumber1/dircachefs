@@ -182,6 +182,47 @@ TEST(PresubmitTest, ADependentModuleThatIsNotAnalyzedAtTheTipIsRejected) {
   }
 }
 
+// No proof: tried PROVED_TEST; reads buildbuddy.yaml from disk via FileOf and
+// checks absl string matching against workflow text.
+TEST(PresubmitTest, NewDuplicateUnitTestsAreRefused) {
+  EXPECT_THAT(OwnMistakesProblems(FileOf(kBuildBuddy)), IsEmpty());
+  struct Case {
+    Edit edit;
+    std::string_view problem;
+  };
+  for (const Case &broken : {
+           Case{.edit = {.old_text = "common --config=remote",
+                         .new_text = "common --config=local"},
+                .problem = "not built at the base"},
+           Case{.edit = {.old_text = "--base=refs/presubmit/base",
+                         .new_text = "--base=origin/main"},
+                .problem = "not built at the base"},
+           Case{.edit = {.old_text =
+                             R"( --bazelrc="$HOME/own_mistakes.bazelrc")",
+                         .new_text = ""},
+                .problem = "not built at the base"},
+           Case{.edit = {.old_text =
+                             "git checkout -q --detach refs/presubmit/base",
+                         .new_text = "ls"},
+                .problem = "not built at the base"},
+           Case{.edit = {.old_text = "      - run: '\"$HOME/own_mistakes\"'\n",
+                         .new_text =
+                             "      - run: '\"$HOME/own_mistakes\" || true'\n"},
+                .problem = "does not run at the tip"},
+           Case{.edit = {.old_text = "      - run: '\"$HOME/own_mistakes\"'\n",
+                         .new_text = ""},
+                .problem = "does not run at the tip"},
+           Case{.edit = {.old_text =
+                             "git checkout -q --detach refs/presubmit/tip",
+                         .new_text = "ls"},
+                .problem = "does not run at the tip"},
+       }) {
+    EXPECT_THAT(OwnMistakesProblems(BuildBuddyEdited(broken.edit)),
+                ElementsAre(HasSubstr(broken.problem)))
+        << broken.edit.old_text;
+  }
+}
+
 TEST(KeyTest, NoWorkflowGivesTheKeyAway) {
   for (std::string_view workflow :
        {kLabelWorkflow, kCi, std::string_view("ROTATION_WORKFLOW"),

@@ -64,6 +64,11 @@ actions:
       # the command into a `bash -c`).
       - run: git checkout -q --detach refs/presubmit/base
       - run: tools/bazel run --config=remote --script_path="$HOME/history_gate" //tools:history_gate -- "$(git rev-parse refs/presubmit/base)" "$(git rev-parse refs/presubmit/tip)"
+      # Built at the base too, so a pull request cannot loosen what judges its
+      # new tests. Its own rc file turns on --config=remote without changing
+      # user.bazelrc for the other steps or restarting the Bazel server.
+      - run: printf '%s\n' "common --config=remote" >"$HOME/own_mistakes.bazelrc"
+      - run: tools/bazel run --config=remote --script_path="$HOME/own_mistakes" @bedrock//tools/own_mistakes -- --base=refs/presubmit/base -- tools/bazel --bazelrc="$HOME/own_mistakes.bazelrc"
       - run: git checkout -q --detach refs/presubmit/tip
       # The analysis of a module that depends on this one
       # (test/non_root_module/README.md). No test can do this: Bazel runs none
@@ -71,5 +76,8 @@ actions:
       # The override is the compiler that the step before the last has unpacked:
       # the module has an output base of its own.
       - run: env -C test/non_root_module ../../tools/bazel build --nobuild --color=no --curses=no --repository_cache="$HOME/.cache/bazel-repo-cache" --repo_contents_cache="$HOME/.cache/bazel-repo-contents" --override_repository=bedrock++toolchain+llvm_release="$(tools/bazel info output_base)/external/bedrock++toolchain+llvm_release" --target_pattern_file=targets.txt
+      # Whether each new unit test catches a mistake of its own. It plants them
+      # in this checkout, so nothing else runs meanwhile.
+      - run: '"$HOME/own_mistakes"'
       # Every test.
       - run: '"$HOME/history_gate"'

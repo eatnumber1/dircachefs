@@ -43,6 +43,11 @@ Problems UnpacksTwice(std::string_view buildbuddy);
 // presubmit, whose failure ends the check.
 Problems DependentProblems(std::string_view buildbuddy);
 
+// What is wrong with the step that runs @bedrock//tools/own_mistakes to refuse
+// new duplicate unit tests. It is built at refs/presubmit/base with its own
+// --config=remote rc file and runs at refs/presubmit/tip before history_gate.
+Problems OwnMistakesProblems(std::string_view buildbuddy);
+
 // What in the text of buildbuddy.yaml could give the BuildBuddy key away.
 // BuildBuddy hands it to every step, and shows the log to everyone.
 Problems BuildBuddyKeyProblems(std::string_view buildbuddy);
