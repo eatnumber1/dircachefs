@@ -53,9 +53,8 @@ PathWrappers ReadWrappers(const SourceTree &tree, std::string_view header,
 
 // The place of a `finding` row, or an empty one for a row of another form.
 Place PlaceOfFinding(const std::vector<std::string> &row) {
-  constexpr size_t kFields = 4;
+  constexpr size_t kFields = 3;
   if (row.size() != kFields || row.back().empty()) return {};
-  if (row[2] != "owner: Product" && row[2] != "owner: Mechanization") return {};
   size_t colon = row[1].find(':');
   if (colon == std::string::npos) return {};
   return {row[1].substr(0, colon), row[1].substr(colon + 1)};
@@ -83,8 +82,7 @@ absl::btree_map<Place, int> ListedPlaces(const SourceTree &tree,
     refusals.emplace_back(
         Phrase::About(kPathsList, "has the row `", absl::StrJoin(row, " | "),
                       "`, not of the form `",
-                      is_finding ? "finding | PATH:FUNCTION | owner: "
-                                   "Product|Mechanization | ruling"
+                      is_finding ? "finding | PATH:FUNCTION | ruling"
                                  : "path | function | reason",
                       "` with no field empty"),
         Phrase("write the row in that form"), kFdsRule);

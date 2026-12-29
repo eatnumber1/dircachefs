@@ -68,13 +68,9 @@ TEST(FdsNeverPaths, RefusesACallAfterTheMount) {
 TEST(FdsNeverPaths, TakesACallWithItsRow) {
   EXPECT_THAT(Paths({{"dcfs/a.cc", std::string(kStart)}}, kStartRow),
               IsEmpty());
-  for (std::string_view owner : {"Product", "Mechanization"}) {
-    EXPECT_THAT(Paths({{"dcfs/a.cc", std::string(kStart)}},
-                      absl::StrCat("finding | dcfs/a.cc:Start | owner: ", owner,
-                                   " | fds-only\n")),
-                IsEmpty())
-        << owner;
-  }
+  EXPECT_THAT(Paths({{"dcfs/a.cc", std::string(kStart)}},
+                    "finding | dcfs/a.cc:Start | fds-only\n"),
+              IsEmpty());
 }
 
 TEST(FdsNeverPaths, ReadsOnlyTheProductsCallers) {
@@ -89,8 +85,7 @@ TEST(FdsNeverPaths, ReadsOnlyTheProductsCallers) {
 
 TEST(FdsNeverPaths, RefusesARowThatNoCallNeeds) {
   for (std::string_view row :
-       {kStartRow, std::string_view(
-                       "finding | dcfs/a.cc:Start | owner: Product | why\n")}) {
+       {kStartRow, std::string_view("finding | dcfs/a.cc:Start | why\n")}) {
     EXPECT_THAT(Paths({{"dcfs/a.cc", "void Start() {}\n"}}, row),
                 ElementsAre(StartsWith(
                     "tools/repo_shape_fds_never_paths.txt: lists dcfs/a.cc | "
@@ -113,15 +108,11 @@ TEST(FdsNeverPaths, RefusesARowOfAnotherForm) {
         << row;
   }
   for (std::string_view row :
-       {"finding | dcfs/a.cc:Start | owner: Someone | why\n",
-        "finding | dcfs/a.cc:Start | Product | why\n",
-        "finding | dcfs/a.cc:Start | owner: Product\n",
-        "finding | dcfs/a.cc:Start | owner: Product | \n",
-        "finding | dcfs/a.cc | owner: Product | why\n",
-        "finding | :Start | owner: Product | why\n"}) {
+       {"finding | dcfs/a.cc:Start | owner: Product | why\n",
+        "finding | dcfs/a.cc:Start\n", "finding | dcfs/a.cc:Start | \n",
+        "finding | dcfs/a.cc | why\n", "finding | :Start | why\n"}) {
     EXPECT_THAT(Paths({}, row),
-                ElementsAre(HasSubstr("`finding | PATH:FUNCTION | owner: "
-                                      "Product|Mechanization | ruling`")))
+                ElementsAre(HasSubstr("`finding | PATH:FUNCTION | ruling`")))
         << row;
   }
 }

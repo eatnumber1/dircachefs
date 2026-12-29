@@ -476,7 +476,7 @@ TEST(RowQuotesRuss, WantsTheDateAndAQuotedSentenceAfterIt) {
   EXPECT_TRUE(RowQuotesRuss("F9\tnote russ, 2026-10-17 \"no new shell\"\topen",
                             "2026-10-17"));
   EXPECT_TRUE(RowQuotesRuss(
-      "F9\t2026-12-17\tM\tany time\tnote russ, 2026-10-17: \"no new shell\" "
+      "F9\t2026-12-17\tany time\tnote russ, 2026-10-17: \"no new shell\" "
       "(source)\topen",
       "2026-10-17"));
   for (std::string_view row :
@@ -631,7 +631,7 @@ TEST(JudgeCommit, ATrailerThatCannotWaiveLeavesTheGrowthRefused) {
 // The path of the longest list, with the longest `Grows:` line it can have.
 constexpr char kLongList[] = "tools/repo_shape_guest_shell_lines.txt";
 constexpr char kRussRow[] =
-    "F1234\t2026-12-17\tMechanization\tany time\tnew shell: russ, 2026-10-17: "
+    "F1234\t2026-12-17\tany time\tnew shell: russ, 2026-10-17: "
     "\"one more\"\topen";
 
 TEST(JudgeCommit, AListThatAsksForRussIsWaivedByACitedRowWithHisQuote) {

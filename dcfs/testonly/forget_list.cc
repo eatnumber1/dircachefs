@@ -455,7 +455,6 @@ const ForgetList &TheForgetList() {
 }
 
 CacheMarks MakeCacheMarks() {
-  constexpr std::string_view kOwner = "Product";
   CacheMarks list;
   auto read_again = [&](std::string_view table,
                         std::vector<std::string_view> columns,
@@ -566,7 +565,7 @@ CacheMarks MakeCacheMarks() {
     list.facts.push_back({.id = id,
                           .columns = std::move(columns),
                           .difference = difference,
-                          .standing = Defect{.row = row, .owner = kOwner}});
+                          .standing = Defect{.row = row}});
   };
   list.facts.push_back(
       {.id = "H1",
@@ -669,7 +668,8 @@ constexpr std::string_view kWhatToDo =
     "Add a Forgettable entry (a function that forgets the row to unknown, "
     "and what claims completeness over it) or a Kept entry (a predicate for "
     "the rows that may not go, the reason and the harm in a user's terms) "
-    "to dcfs/testonly/forget_list.cc; Main judges Kept entries.";
+    "to dcfs/testonly/forget_list.cc; the reviewer of the change judges Kept "
+    "entries.";
 
 using SchemaColumns =
     absl::btree_map<std::string, absl::btree_set<std::string>>;
@@ -917,10 +917,10 @@ bool IsDate(std::string_view text) {
   return true;
 }
 
-// Whether the first line of a follow-up row's file says it is open: its sixth
+// Whether the first line of a follow-up row's file says it is open: its fifth
 // tab-separated field starts with "open".
 bool RowIsOpen(std::string_view text) {
-  constexpr size_t kStatusField = 5;
+  constexpr size_t kStatusField = 4;
   std::string_view line = text.substr(0, text.find('\n'));
   std::vector<std::string_view> fields = absl::StrSplit(line, '\t');
   return fields.size() > kStatusField &&
@@ -1028,9 +1028,6 @@ void CheckStanding(const Fact &fact, RepoFileFn files,
                    std::vector<std::string> &refusals) {
   std::string what = absl::StrCat("Fact ", fact.id);
   if (const Defect *defect = std::get_if<Defect>(&fact.standing)) {
-    if (defect->owner.empty()) {
-      refusals.push_back(absl::StrCat(what, " has no owner."));
-    }
     CheckOpenRow(absl::StrCat(what, " is a defect of "), defect->row, files,
                  refusals);
     return;

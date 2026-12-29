@@ -20,7 +20,8 @@
 // kernel holds, and for every row by dcfs's promise that handles stay valid.
 //
 // Whoever adds a table or a column to the schema answers the question here;
-// forget_list_test fails until they have. Main judges Kept entries.
+// forget_list_test fails until they have. The reviewer of the change judges
+// Kept entries.
 //
 // A key column names the row, so the entry of the function that forgets the
 // row lists it. A Kept entry stops the functions that forget one of its columns
@@ -201,10 +202,9 @@ enum class MarkKind {
 };
 
 // A fact that is a defect: a follow-up row (docs/plan/followups/F*.tsv) that
-// is open, and whoever owns it.
+// is open.
 struct Defect {
   std::string_view row;
-  std::string_view owner;
 };
 
 // A fact that is allowed: russ's words and their date (YYYY-MM-DD), and where

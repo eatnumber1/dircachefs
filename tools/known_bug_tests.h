@@ -33,7 +33,7 @@ inline constexpr std::string_view kKnownBugUnmappedPrefix = "unmapped:";
 // //formal:known_bug_NAME_test is NAME; empty for any other label.
 std::string KnownBugName(std::string_view label);
 
-// The state of a follow-up row: the sixth field of its file
+// The state of a follow-up row: the fifth field of its file
 // (docs/plan/followups/README.md). The states in use, open and closed, are
 // listed where FollowupStateOf reads them. A row with no state is kNoState
 // and any other is kUnknown: a limitation names a row that says whether it
@@ -42,7 +42,7 @@ enum class FollowupRow { kNoState, kUnknown, kClosed, kOpen };
 
 struct FollowupState {
   FollowupRow row;
-  std::string status;  // the sixth field, stripped
+  std::string status;  // the fifth field, stripped
 };
 
 FollowupState FollowupStateOf(std::string_view row_text);
