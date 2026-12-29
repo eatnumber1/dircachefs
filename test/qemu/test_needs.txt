@@ -1425,6 +1425,8 @@
 //test/qemu:rename_diff_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:rename_diff_test_xfs | io_counters | guest/rename_diff_test.cc:598 compares the cost cgroup's io.stat read count for a verdict
 //test/qemu:rename_diff_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:rename_dirs_race_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:rename_dirs_race_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:rename_observer_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:rename_observer_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:rename_test_btrfs | io_counters | guest/rename_test.cc compares the cost cgroup's io.stat read count (CostCgroupReadRequests) for its verdict
