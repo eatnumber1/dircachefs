@@ -9269,6 +9269,42 @@ qemu_cc_test(
     for fstype in SUPPORTED_FILESYSTEMS
 ]
 
+# guest/link_count_race_test.cc (row F4115): four threads racing rename,
+# unlink, open(O_CREAT|O_APPEND) and stat in a native twin and through dcfs,
+# verifying link counts and tree consistency warm, after dropping caches and
+# after a daemon restart.
+[qemu_cc_test(
+    name = "link_count_race_test_" + suffix,
+    size = "small",
+    srcs = ["guest/link_count_race_test.cc"],
+    dcfs = True,
+    disks = [fs_disk(
+        ("vdb", fstype, "320M"),
+        journal,
+    )],
+    tags = fs_tags,
+    deps = [
+        ":dcfs_mount",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+        "@bedrock//bedrock:backing_syscalls",
+        "@bedrock//bedrock:status",
+        "@bedrock//bedrock:syscalls",
+        "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@bedrock//bedrock/testonly:files",
+        "@bedrock//test/qemu:guest",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+) for suffix, fstype, journal, fs_tags in fs_variants(
+    "link_count_race_test",
+    SUPPORTED_FILESYSTEMS,
+)]
+
 # A disk that a guest test can make drop every write (guest/fault_disk.cc),
 # the power cut of rename_crash_test, or fail every read (fault_lookup_test).
 cc_library(

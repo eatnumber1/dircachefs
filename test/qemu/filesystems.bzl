@@ -37,6 +37,7 @@ GENERAL_FAMILIES = [
     "bench_smoke_test",
     "credentials_test",
     "cut_removal_test",
+    "link_count_race_test",
     "names_random_test",
     "pjdfstest_chown_native_test",
     "pjdfstest_chown_test",
