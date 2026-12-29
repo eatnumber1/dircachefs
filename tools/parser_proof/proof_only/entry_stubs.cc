@@ -172,6 +172,7 @@ absl::Status ReplyWithEntry(const EntryReply &entry) {
   if (entry.attr_timeout > absl::ZeroDuration()) {
     // The kernel answers from these for as long as nothing drops them.
     Check(!object.written, "kept-though-written-unseen");
+    Check(!object.suspect, "kept-though-suspect");
     Check(!object.no_times, "kept-though-no-time");
     Check(!g_names.owner_may_change, "kept-though-another-owner");
     Check(
