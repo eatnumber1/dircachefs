@@ -77,7 +77,7 @@ The honest short version.
 - **What is strong.** Most of the structural rules a code reviewer would
   otherwise check by eye are checked by the build graph instead: formatting,
   a clang-tidy set of ten check groups run as errors, eight project-specific
-  AST matchers, a ban list of 69 symbols applied to the shipped binary, a
+  AST matchers, a ban list of 94 symbols applied to the shipped binary, a
   build-graph rule that confines backing-filesystem syscalls to one layer,
   twelve repository-shape rules, and a commit-subject gate. A gate is required
   to carry a self-check that feeds it known-bad input (step 26.1); the style
@@ -450,7 +450,7 @@ Other repository-level checks, each a `small` Bazel test with a self-check:
 ## 6. Banned symbols in the shipped binary
 
 [`tools/banned_symbols.txt`](../tools/banned_symbols.txt) is a deny list of
-**69 `ban` lines** and **81 `allow` lines**, each with the rule it enforces.
+**94 `ban` lines** and **84 `allow` lines**, each with the rule it enforces.
 `//tools:banned_symbols_test` (`small`) reads the linked, shipped binary
 (`//dcfs:main`), uses `nm` and `objdump` from the pinned LLVM, and
 fails if
@@ -461,7 +461,7 @@ fails if
   it (something outside the Bazel graph, glibc or libc++, pulled it in).
 
 This is a check on the artifact, not on source text, so a rule broken through
-a macro, a template or a transitive dependency is still caught. The 69 lines
+a macro, a template or a transitive dependency is still caught. The 94 lines
 are patterns, many of them globs or mangled names, and are grouped by the
 rule behind them:
 
@@ -471,6 +471,8 @@ rule behind them:
   never paths").
 - **No subprocesses or plugins:** `system`, `popen`, `exec*`, `posix_spawn*`,
   `dlopen`.
+- **No forking while serving:** `fork`, `vfork`, `clone3`, and the
+  `syscalls::fork` and `syscalls::clone3` wrappers.
 - **Static glibc's run-time loading:** `getaddrinfo`, `getpw*`, `getgr*`,
   `iconv_open`, which would load NSS or gconv modules.
 - **Single-threaded by design:** `pthread_create`.
@@ -490,7 +492,7 @@ rule behind them:
 
 The `allow` lines are the visible exceptions: 13 have the origin `<runtime>`
 (symbols that glibc or libc++ pulls in by itself, which no scanned object
-references), and the other 68 name the objects or functions that may reference
+references), and the other 71 name the objects or functions that may reference
 a symbol (for example, the `__assert_fail` that Abseil's headers put into
 every object). The program is bedrock's (`@bedrock//tools/banned_symbols`),
 whose own test shows on a program with a list of its own that a call, a

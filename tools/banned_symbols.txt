@@ -30,6 +30,14 @@ ban _ZN7bedrock8syscalls6execve* | no subprocesses or plugins (the syscalls::exe
 ban _ZN7bedrock8syscalls11posix_spawn* | no subprocesses or plugins (the syscalls::posix_spawn wrapper)
 ban dlopen | no subprocesses or plugins
 
+# No forking while serving: a fork while another thread reads /dev/fuse can
+# lose or garble a request (row F3117, F4151).
+ban fork | no forking while serving (a fork while a thread reads /dev/fuse can lose or garble a request)
+ban vfork | no forking while serving (a fork while a thread reads /dev/fuse can lose or garble a request)
+ban clone3 | no forking while serving (a fork while a thread reads /dev/fuse can lose or garble a request)
+ban _ZN7bedrock8syscalls4fork* | no forking while serving (the syscalls::fork wrapper)
+ban _ZN7bedrock8syscalls6clone3* | no forking while serving (the syscalls::clone3 wrapper)
+
 # glibc's static link warns for these (they need the shared NSS and gconv
 # modules at run time); lld ignores .gnu.warning, so the list does it.
 ban getaddrinfo | static glibc loads NSS modules at run time
@@ -201,6 +209,10 @@ allow bedrock+/bedrock/_objs/syscalls_process/* posix_spawn* | the syscalls::pos
 allow <runtime> _ZN7bedrock8syscalls6execve* | the wrapper's own definition: :syscalls_process is linked whole, and no object of the daemon calls it (a caller is refused by the ban)
 allow dcfs/_objs/umount_helper/* _ZN7bedrock8syscalls11posix_spawn* | the umount.fuse.dcfs helper starts `umount -i` (step 15.6b) through syscalls::posix_spawn, which returns a program that cannot be started as an error; the caller is that helper entry point, never the daemon
 allow dcfs/_objs/umount_helper/* _ZN7bedrock8syscalls8realpath* | startup only: the daemon canonicalizes MOUNTPOINT once, before the mount, to find its mountinfo line (CanonicalMountpoint); the umount.fuse helper resolves its target once, as the mountinfo line of a mount it was not given a canonical path for
+allow bedrock+/bedrock/_objs/syscalls_process/* fork via _ZN7bedrock8syscalls4forkEv | the syscalls::fork wrapper itself; its callers are gated by the wrapper's own ban
+allow dcfs/_objs/startup_channel/* _ZN7bedrock8syscalls4forkEv via _ZN*4dcfs10ForkDaemonE* | startup only: ForkDaemon forks the daemon before the mount (via bedrock::ForkSplit)
+allow bedrock+/bedrock/_objs/subprocess/* _ZN7bedrock8syscalls4forkEv via _ZN7bedrock10RunProgramE* | fsck.dcfs only: RunProgram forks a checker; the daemon never calls RunProgram
+allow <runtime> _ZN7bedrock8syscalls6clone3* | the wrapper's own definition: :syscalls_process is linked whole, and no object of the daemon calls it (a caller is refused by the ban)
 
 # First party, no intentional crashes: what the compiler and Abseil's headers
 # put into every object of ours (a function of ours that calls assert or
