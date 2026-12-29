@@ -245,7 +245,7 @@ whose names are the constant `Names`, and:
   identities, never reused, like an inode number plus generation), and D's
   attributes, abstracted to a stamp that changes with every change to D;
 - the cache database's view of D: a dentry row per name (`present` with an
-  object, `absent`, `unknown`, or no row), `children_complete` and its
+  object, `absent`, `unknown`, `listed`, or no row), `children_complete` and its
   `epoch`, D's attributes and `attrs_valid`, D's row in the `dirty` table,
   and `clean_shutdown`;
 - for both disks, every state a crash may leave: for the database one of the
@@ -705,8 +705,9 @@ on the detail:
 | `bStop` | F1442: `{}` (`NoStop`), or the set of the one backing state a remount after a stop by `FS_IOC_SHUTDOWN` will find (`StopState`); while it is not empty the backing filesystem is stopped (`Stopped`) | the backing filesystem's shutdown flag, and what its log holds at the stop |
 
 A dentry value is an object (`"o1"`, ...: present), `"absent"`,
-`"unknown"`, or `"none"` (no row: absent if `complete`, else unknown;
-`ReadState` in `dcfs.tla`).
+`"unknown"`, `"listed"` (an unknown row with a `d_ino`: a readdir gives the
+name, everything else probes it, `Unprobed`), or `"none"` (no row: absent if
+`complete`, else unknown; `ReadState` in `dcfs.tla`).
 
 ## Actions
 
@@ -720,8 +721,8 @@ prints. A request's first step runs inside `Arrive`.
 | `ResolveProbe` | Fill snapshot and probe of one name | Population policy, Concurrency (fill guards) | `ResolveName`, `ResolveNames`, `BeginFill`, `ProbeChild` |
 | `ResolveCommit` | Record the name if `CanFill(D)`; answer from the probe either way. A listing records the names of a reply in one transaction (`ResolveNames`); here each has its own, which allows more | same | `ResolveName`, `CanFill`, `SetNegative`/`LinkDentry` |
 | `PopulateRead` | Fill snapshot, D's epoch, and getdents64: names alone | Population policy | `PopulateDirectory` phase A, `DirEpoch` |
-| `PopulateCommit` | If `CanFill(D)` and the epoch is unchanged: each name read that has no known row is unknown, the rest go, and D is complete (`PDCommit`); the listing then looks again. With `FillMayEnd` a getdents64 may give a part of the names: those are recorded in the same way, nothing goes, and D stays incomplete (`PDWaitsFrom`) | Population policy, Concurrency (compare-and-set completeness) | `PopulateDirectory` phase B, `PruneDentriesNotIn`, `MarkDirComplete` |
-| `ReaddirStep` | If every name is known, serve the listing (the present rows) at once, before any syscall. If the listing is complete but a name is unknown, serve what is known as a part, or resolve an unknown name alone and look again (`RDPartFrom`); a name just found gone counts as known, also if its record failed (`JustGone`), and one kept out by an overlap is `EAGAIN`. Else read names once and check again (still nothing to reply, `EAGAIN`; with `FillMayEnd` a listing whose part gave it no name reads the next one). Readdirplus then refreshes D's attributes if unknown | Population policy | `DirCacheFS::ListCached`, `Readdir`, `Readdirplus`, `ListUntilComplete`, `ListUnknownRows`, `ListDir` |
+| `PopulateCommit` | If `CanFill(D)` and the epoch is unchanged: each name read that has no known row is listed, the rest go, and D is complete (`PDCommit`); the listing then looks again. With `FillMayEnd` a getdents64 may give a part of the names: those are recorded in the same way, nothing goes, and D stays incomplete (`PDWaitsFrom`) | Population policy, Concurrency (compare-and-set completeness) | `PopulateDirectory` phase B, `PruneDentriesNotIn`, `MarkDirComplete` |
+| `ReaddirStep` | If every name is known (a readdir, which gives the names alone, does with a listed one), serve the listing (the present rows, and a readdir the listed ones) at once, before any syscall. If the listing is complete but a name is unknown, serve what is known as a part, or resolve an unknown name alone and look again (`RDPartFrom`); a name just found gone counts as known, also if its record failed (`JustGone`), and one kept out by an overlap is `EAGAIN`. Else read names once and check again (still nothing to reply, `EAGAIN`; with `FillMayEnd` a listing whose part gave it no name reads the next one). Readdirplus then refreshes D's attributes if unknown | Population policy | `DirCacheFS::ListCached`, `Readdir`, `Readdirplus`, `ListUntilComplete`, `ListUnknownRows`, `ListDir` |
 | `ReaddirplusStat`, `ReaddirplusFill` | Readdirplus: statx of D, then fill D's attributes and reply | same | `DirCacheFS::Readdirplus`, `EntryFor` |
 | `GetattrStat`, `GetattrFill` | Getattr of D with unknown attributes: statx, fill if `CanFill(D)`; reply what was read (a getattr with valid attributes is served in `Arrive`) | Concurrency (fill guards) | `DirCacheFS::Getattr`, `EntryFor`, `RefreshAttrs`, `FillAttrs` |
 | (create, first step) | Phase 1: the name and D's attributes unknown, D dirty, committed kSync unless D is durably dirty (fast path) | The write-through protocol: Phase 1 | `DirCacheFS::CreateChild`, `BeginCreate`, `BeginMutation` |
@@ -1355,7 +1356,7 @@ populated. Every configuration but `MC_long_names.cfg` sets it to `{}`.
 | `MC_rename2_small.cfg` | `rename2_small_test` (medium) | P6-S7: `MC_rename2.cfg` with 1 mutation, renames and sync points (`RenameSyncOnly`): E's dirty row, its sync point and its recovery (not the fast path, which needs a first mutation); the mutation run's middle phase | 48,981, depth 37 | 27 s (2026-11-02) |
 | `MC_rename2_twice.cfg` | `rename2_twice_test` (medium) | P6-S7: `MC_rename2.cfg` with one slot, renames, readdirs and sync points and 2 plain renames (`PlainRenameOnly`): phase 1's fast path across D and E, after a first rename makes D durably dirty; from the mutation run (`Phase1Known`) | 167,664 (35,382, depth 50, without a readdir, when a lookup listed D) | 10 s (2026-12-28) |
 | `MC_rename2_twice_nolock.cfg` | `rename2_twice_nolock_test` (medium, long) | P6-S7: `MC_rename2_nolock.cfg` with lookups and renames (`RenameLivenessRequests`) and 2 plain renames (`PlainRenameOnly`): a lookup of E's name overlapping a rename across D and E after a first rename moved D's guard clock ahead of E's; from the mutation run (`RNProbe`'s snapshot) | 587,254, depth 51 | 3 min 28 s (2026-11-03) |
-| `MC_interrupt.cfg` | `interrupt_test` (medium) | as small with `Interrupts`, 1 mutation; plus `GuardsBalanced` and `InterruptBound` (step 22.5) | 1,993,945 (2,128,304 while an interrupt ended a population) | 82 s (2026-12-28) |
+| `MC_interrupt.cfg` | `interrupt_test` (medium) | as small with `Interrupts`, 1 mutation; plus `GuardsBalanced` and `InterruptBound` (step 22.5) | 2,024,315 (2,128,304 while an interrupt ended a population) | 82 s (2026-12-28) |
 | `MC_long_names.cfg` | `long_names_test` (medium) | as small with `LongNames = {"b"}`, 1 mutation | 535,805 (429,426 on the earlier base) | 1.8 min at load 19 (2026-10-18) |
 | `MC_bad_time.cfg` | `bad_time_test` (small) | a statx of D may report a time that is no time (`BadTimeMayBeChosen <- BadTimeCanBeChosen`, the slot's `rdBad`) next to a create, two getattrs, no kernel lock; the fill takes D's attributes to unknown and the reply is the raw value; `NoBadTimeRow` | 3,592 | a few seconds (2026-11-18) |
 | `MC_bad_time_file.cfg` | `bad_time_file_test` (small) | as `MC_bad_time.cfg` for the file F: a statx of F may report a time that is no time (`rdBad`): the held fill and the refresh record nothing of it and take F's row to unknown; opens, releases, getattrs and a create (of D's name), 2 changes, no crash; `FileExact` among the invariants, and `NoBadTimeRow` over D's, E's and F's rows | 13,120 | 1 s (2026-12-10) |
@@ -1363,8 +1364,8 @@ populated. Every configuration but `MC_long_names.cfg` sets it to `{}`.
 | `MC_probe_fail.cfg` | `probe_fail_test` (small) | a lookup's probe may fail with EIO (`ProbeMayFail <- ProbeCanFail`) next to a create, no kernel lock; the lookup records nothing and replies EIO | 3,151 | about 7 s (2026-11-08) |
 | `MC_fill_ends.cfg` | `fill_ends_test` (medium) | a getdents64 may give a part of the names (`FillMayEnd <- FillCanEnd`; F3068, F3120), so a listing goes out in parts; the record of an absence may fail (`AbsenceMayGoUnrecorded`; without the look for a change since, `CanFill` in `JustGone`, `ServedFromCacheIsCurrent` is violated); lookups, both listings, creates and unlinks, 1 change, 1 crash, no kernel lock | 3,654,166, depth 54 | 3.8 min (2026-12-28) |
 | `MC_fill_ends_change.cfg` | `fill_ends_change_test` (medium) | the same with 2 changes, no crash and no readdirplus | 1,209,649, depth 39 | 41 s (2026-12-28) |
-| `MC_interrupt_muts2.cfg` | `interrupt_muts2_test` (large) | as small with `Interrupts`, no crash (a mutation after an interrupted one); `ReplyObservable`, `InterruptBound` | 3,666,009 (4,065,817 while an interrupt ended a population; 2,309,161 before F3068's never an `EINTR`; 892,708; 3,908,815 with arrival anywhere) | 2.4 min (2026-12-28) |
-| `MC_interrupt_nolock.cfg` | `interrupt_nolock_test` (large) | as nolock with `Interrupts`, 1 mutation; `ReplyObservable`, `InterruptBound` | 11,602,759, depth 48 (15,642,358 while an interrupt ended a population) | 8.3 min (2026-12-28) |
+| `MC_interrupt_muts2.cfg` | `interrupt_muts2_test` (large) | as small with `Interrupts`, no crash (a mutation after an interrupted one); `ReplyObservable`, `InterruptBound` | 3,604,590 (4,065,817 while an interrupt ended a population; 2,309,161 before F3068's never an `EINTR`; 892,708; 3,908,815 with arrival anywhere) | 2.4 min (2026-12-28) |
+| `MC_interrupt_nolock.cfg` | `interrupt_nolock_test` (large) | as nolock with `Interrupts`, 1 mutation; `ReplyObservable`, `InterruptBound` | 9,447,171, depth 48 (15,642,358 while an interrupt ended a population) | 8.3 min (2026-12-28) |
 | `MC_interrupt_liveness.cfg` | `interrupt_liveness_test` (medium) | step 22.5: `FairSpec`, no VIEW; 2 names, 1 slot, every kind, 1 mutation, 1 crash; `InterruptBound`, `InterruptedReplies`, `InterruptActedOn`, `NeverEintr` (the reply ghost keeps only `EINTR`: `RecordReply <- RecordEintr`) | 658,150 | 102 s (2026-12-28) |
 | `MC_interrupt_liveness_slots.cfg` | `interrupt_liveness_slots_test` (large) | as `MC_interrupt_liveness.cfg` with 2 slots (another request can hold the thread), 1 name (so no rename), no crash | 196,629 (110,435 on the earlier base) | 6.1 min at load 19 (2026-10-18; 14.5 min at load 55) |
 | `MC_interrupt_erename.cfg` | `interrupt_erename_test` (small) | row F1513: as `MC_interrupt_liveness.cfg` for a rename of E within its parent: one slot, that rename alone, interrupted before or after its syscall; no VIEW | | |
@@ -1475,6 +1476,8 @@ FALSE in the real configurations.
 | `probe_error_as_absent` | not historical (step 24.10, D2): a lookup whose probe of the name fails with EIO records the name absent and answers ENOENT (`ProbeErrorSurfaces <- ErrorAsAbsent`, with `ProbeMayFail <- ProbeCanFail`); without the kernel lock | `CacheNeverWrong` | a lookup finds a absent; a create of a makes a; a second lookup of a probes it, the probe fails, and the lookup records a absent while a exists |
 | `fill_ends_unprobed_absent` | not historical (F3068): a listing's record leaves the names it did not probe with no row (`UnprobedRow <- NoRowOfTheUnprobed`, with `FillMayEnd <- FillCanEnd`) | `CompleteNeverHides` | a exists; a readdir reads D's names and records them; D is complete and a has no row |
 | `fill_ends_part_as_all` | not historical (F3068): the known names of a listing with unknown ones replied as the whole (`KnownPart <- ListRes`, with `FillMayEnd <- FillCanEnd`) | `ReplyObservable` | a and b exist; a readdir has probed a alone, and the reply says that a is all |
+| `recovery_keeps_listed` | not historical (F3120): a start after a crash leaves the listed names of a dirty directory as they are (`UnknownIfRow <- UnknownUnlessListed`) | `CrashSafe` | a readdir lists D after a create of a, so a is listed; the crash undoes the create, and the recovery keeps a |
+| `listed_for_known` | not historical (F3120): a request that needs a name's object takes a listed name for a known one (`Unprobed <- UnprobedIfUnknown`) | `ServedFromCacheIsCurrent` | a exists; a readdir lists D; a lookup of a is answered from its row, which says nothing of the object |
 | `reply_unknown_as_negative` | not historical (step 12.7b): a lookup whose probe the guard refuses to record answers from the cache, its unknown row taken for a negative entry (the `kUnknown` that `LookupOrPopulate` must never return; `ResolveCommit <- ResolveUnknownAsNegative`); without the kernel lock | `ReplyObservable` | a exists (o1); a lookup of a probes it (reads o1); a create of a runs phase 1 (a unknown); the probe cannot be recorded (a mutation in flight), and the lookup replies a negative entry: a existed at every instant between its call and its reply. The answer is not served from a known record and changes none, so no invariant sees it |
 | `recovery_clears_dirty` | the start takes the recovered rows out of the dirty set when its probe ends, with no syncfs since the crashed run's backing syscalls (step 12.6b's first version; `ProbesDone <- ProbesDoneClearing`) | `CrashSafe` | a lookup finds a; an unlink of a: phase 1, syscall; a daemon crash (the unlink not yet durable); the start, whose probe clears D's dirty row; a lookup records a absent: a power loss may now bring a back while D is not dirty |
 | `stopped_sync_clears` | not historical as a stop (F1442), historical as 6.12's ext4 (step 24.4): a sync point over a stopped backing filesystem whose steps count as done (`StoppedSyncFails <- StopIgnored`) | `StopSafe` | a create of a (phase 1, syscall, phase 3); a stop with `logflush` or `nologflush` that keeps the state without a; a sync point's steps and its `ClearDirty` take D out of the dirty set: the remount brings back the state without a while the cache says a is present |
@@ -1752,7 +1755,7 @@ right after the code the model's step stands for, with no backing syscall
 | `LookupBegin` / `LookupEnd` | `LookupOrPopulate` | | a LookupOrPopulate of a lookup, an unlink's or rename's resolve, or a failed mutation's re-resolve | Population policy |
 | `RefreshBegin` / `RefreshEnd` | `RefreshAttrs`, `RefreshAttrsFromFd` (also the refresh that ends `DirCacheFS::ReconcileWritten`, step 23.1: a file's, never a directory's, so no directory's trace has a line for it) | `attr_check` (a refresh of unknown attributes that no request of the directory expects) | the statx and fill that end a getattr, readdirplus or mutation; otherwise a getattr of its own | The write-through protocol: Phase 3 |
 | `SyncBegin` / `SyncEnd` | `SyncBacking` | | a sync request | Sync points |
-| `RereadBegin` / `RereadEnd` | `Startup`'s `RereadRecovered`, around each re-read listing (`ListUntilComplete`) and the names it resolves together (`ResolveNames`), after `RecoveryDone` and only at a start that recovered | the readdir's own lines (`list_check`, `list_resolve`, `populate_read`, `populate_commit`, `reply`) | a readdir that arrives after `ProbesDone` and is answered (`T_ArriveReaddir` ... `T_Reply`): no action of its own | Startup |
+| `RereadBegin` / `RereadEnd` | `Startup`'s `RereadRecovered`, around each re-read listing (`ListUntilComplete`) and the names it resolves together (`ResolveNames`), after `RecoveryDone` and only at a start that recovered | the readdir's own lines (`list_check`, `list_resolve`, `populate_read`, `populate_commit`, `reply`) | a readdir (one that only reads the names) or a `readdirmore` (one that probes each) that arrives after `ProbesDone` and is answered (`T_ArriveReaddir` ... `T_Reply`): no action of its own | Startup |
 | `LookupDecided` | `LookupOrPopulate`, after the cache read | `lookup` | `LookupStep`, or the `Arrive` of a lookup, unlink or rename (`LKFrom`): served, or `RN_probe` next | Population policy |
 | `ResolveProbed` | `ProbeChild` (for `ResolveName`, `ResolveNames`), after its openat and statx | `probe` | `ResolveProbe` | Population policy; Concurrency |
 | `ResolveCommitted` | `ResolveName`, `ResolveNames`, after the transaction, for each name | `resolve_commit`; then the `child_fill` lines of its `ChildRowRecorded` | `ResolveCommit`; `T_GetattrWhole` (below) | Population policy |
@@ -1807,8 +1810,9 @@ Which requests are which model request, in D's trace:
 
 - LOOKUP(D, n) is a lookup of n; LOOKUP(D, ".") and GETATTR(D) and
   OPENDIR(D) a getattr; READDIR(D) a readdir; READDIRPLUS(D) at offset 0
-  a readdirplus, at a later offset a readdir (a continuation has no "."
-  entry, so it never refreshes D's attributes); MKNOD/MKDIR/SYMLINK/CREATE
+  a readdirplus, at a later offset a `readdirmore`, which only traces have (a
+  continuation has no "." entry, so it never refreshes D's attributes, but it
+  probes the listed names as a readdirplus does); MKNOD/MKDIR/SYMLINK/CREATE
   in D a create; a LINK into D of an unnamed `O_TMPFILE` file a linkcreate
   (`Op::kLinkTmpfile`, which `fuse_dispatch.cc` picks when
   `DirCacheFS::IsUnnamedTmpfile`; step 23.4); UNLINK/RMDIR in D an unlink;
@@ -3024,7 +3028,8 @@ replies `EINTR` is rejected; one that makes its syscall all the same, or is
 interrupted after it, is valid. `trace_tests/population_in_parts` is a
 directory whose names two requests read. A population that records as known a
 name it did not probe is rejected (`populate_records_unprobed`), and so is a
-listing that calls an incomplete directory complete
+readdirplus that gives a listed name (`plus_gives_unprobed`; a readdir may,
+`plain_listing`), and a listing that calls an incomplete directory complete
 (`list_complete_of_incomplete`).
 
 **A mechanical check, proposed.** Tie every backing call reachable from a
@@ -3107,7 +3112,8 @@ a file's pages through passthrough (the page cache's `filemap_read`).
 |---|---|---|---|
 | `MC_spinup_meta.cfg` | `spinup_meta_test` | no error | `NoSpinup` under noatime, a full cache, two slots, the kernel's caches starting with any items and evicted between requests, the disk starting spun or idle; lookup, readdir, readdirplus, getattr of D and F, and the code's cache-only readlink, getxattr, listxattr and access (`CachedServe`), with sync points and the kernel's timers: `NoSpinup`, `NothingToWriteBack`. 12,800 distinct states: the view keeps each slot's last reply (`ViewReplies`). A cached request replies in one step, so two slots interleave only between requests; the periodic sync point never arrives, since nothing is dirty (`SyncRuns`; `known_bug_spinup_sync_without_due` shows what one would cost) |
 | `MC_spinup_meta_reach.cfg` | `spinup_meta_reach_test` | `ColdMixUnreached` | `spinup_meta_test`'s reach witness: a protocol request's reply on one slot and a cache-only one's on the other, the disk idle and the kernel's caches empty. 2,438 distinct states |
-| `MC_spinup_dir.cfg` | `spinup_dir_test` | no error | relatime, D's attributes only, a cold kernel that evicts, 2 slots, no lookup: `DirSpinOnce` |
+| `MC_spinup_dir.cfg` | `spinup_dir_test` | no error | relatime, D's attributes only, a cold kernel that evicts, 2 slots, no lookup: `DirSpinOnce`. Its listings ask for the attributes too (readdirplus) |
+| `MC_spinup_dir_plain.cfg` | `spinup_dir_plain_test` | no error | the same for listings of the names alone (readdir) |
 | `MC_spinup_recovery.cfg` | `spinup_recovery_test` | no error | noatime, a create and opens before a power loss, reads after it: `RecoverySpinBound`. 24,855 distinct states, 27 s |
 | `MC_spinup_clean_start.cfg` | `spinup_clean_start_test` | no error | relatime, F opened for reading and writing, read, and closed at any moment, one change, no crash. The stop asks once whether a program has F open, at some moment before its checkpoint (`LateCloses`). `CleanStartReadsNothing`: a start that trusts the clean stop reads nothing, unless a program closed F after the question; `StopWithNoOpenIsClean`: with no open left at the question the stop is clean, a writer's RELEASE read or not |
 | `limitations/spinup_closed_after_the_question` | `limitation_spinup_closed_after_the_question_test` | `CleanStartAlwaysReadsNothing` | the exception: a program that closes F after the stop's one question (one in close(2) lets go only once the connection's end has woken it) leaves the start a late close, one read of F's inode; a writer's makes the stop unclean. Safe, and row F3022 |
@@ -3118,6 +3124,7 @@ a file's pages through passthrough (the page cache's `filemap_read`).
 | `known_bugs/spinup_recover_forgets_clean` | `known_bug_spinup_recover_forgets_clean_test` | `RecoverySpinBound` | the recovery forgets D's clean attributes |
 | `limitations/spinup_strictatime_writeback` | `limitation_spinup_strictatime_writeback_test` | `NoWritebackSpinup` | an open and a read from the page cache stamp F's access time; its writeback spins the idle disk up |
 | `limitations/spinup_lookup_apart` | `limitation_spinup_lookup_apart_test` | `DirSpinOnce` | a lookup in a directory that no program has listed reads its own name alone (russ, 2026-12-28); the disk idles, and the listing after it is a second spin-up |
+| `limitations/spinup_plain_listing_apart` | `limitation_spinup_plain_listing_apart_test` | `DirSpinOnce` | a listing of the names alone reads no object behind one, for the same reason; the disk idles, and a readdirplus after it is a second spin-up |
 | `limitations/spinup_relatime_writeback` | `limitation_spinup_relatime_writeback_test` | `NoWritebackSpinup` | the same under relatime (the first read after a change, or a day) |
 | `limitations/spinup_noatime_open_sync` | `limitation_spinup_noatime_open_sync_test` | `NoBarrierSpinup` | under noatime, an open of F whose attributes were unknown (a cold cache: no copy to compare with) ends with a release that marks the row atime-only; past the dirtytime expiry a sync point's `syncfs` flushes the idle disk |
 
@@ -6696,7 +6703,10 @@ The rules:
 
 1. **A listing stops at the first unknown row.** The name behind it may be
    there, and the reader does not come back below its offset; it may be gone,
-   so it is not given either.
+   so it is not given either. A *listed* row, which a reading of the names left,
+   says that the name is there and not what it is: a reader that is given the
+   names alone (a plain `READDIR`) gets it as it is, and one that is given the
+   attributes too (`Plus`) stops at it as at an unknown one.
    (`ListingPartsTest.AnInterruptedListingStopsAtTheFirstUnknownName`.)
 2. **It ends only when the listing is complete.** An empty reply says that
    there is no more.
@@ -6766,6 +6776,15 @@ What it claims:
 A name renamed meanwhile may be given under both its names or under neither,
 as natively.
 
+What the models leave out of listed names (F3120):
+
+- In the code a reading makes an unknown row a listed one. In `listing.tla` it
+  stays unknown, so the reader stops at it where the code would give it.
+- In the code a name that may be hidden by dcfs, or be the client's own, stays
+  unknown when a reading meets it (`RowOf` in dcfs/listing_part.h). Both models
+  list it.
+- No configuration has a reader of the names alone whose reads fail.
+
 A change of the directory drops a population under way (`CanFill`;
 `ProbesOfARequestTest.IsDroppedIfTheDirectoryChanged`). For these
 properties it need not: a change writes its name's row first, so a listed name
@@ -6773,19 +6792,20 @@ with no row is still as it was. The model has both. While the names are
 still being read, a change never drops it: a program that changes the
 directory at each turn would keep the reader from its end.
 
-Distinct states and TLC's time on a remote executor (2026-12-27):
+Distinct states and TLC's time on a remote executor (2026-12-28):
 
 | Configuration | Checks | States | Time |
 |---|---|---|---|
-| `MC_listing.cfg` | every property; three names, two changes, one forgetting or recovery; no read fails | 1,097,789 | 106 s |
-| `MC_listing_reads_fail.cfg` | the same with reads that fail, one change, and one forgetting, recovery or name lost | 4,656,901 | 513 s |
-| `MC_listing_reopen.cfg` | the invariants with reads that fail and a reader that opens the directory again; three names, one forgetting, recovery or name lost | 1,213,413 | 39 s |
-| `MC_listing_reopen_change.cfg` | the same with two names and one change | 250,325 | 7 s |
+| `MC_listing.cfg` | every property; three names, two changes, one forgetting or recovery; no read fails | 1,222,540 | 214 s |
+| `MC_listing_plain.cfg` | the same for a reader that is given the names alone | 991,555 | 156 s |
+| `MC_listing_reads_fail.cfg` | `MC_listing.cfg`'s with reads that fail, one change, and one forgetting, recovery or name lost | 5,441,745 | 977 s |
+| `MC_listing_reopen.cfg` | the invariants with reads that fail and a reader that opens the directory again; three names, one forgetting, recovery or name lost | 1,973,739 | 85 s |
+| `MC_listing_reopen_change.cfg` | the same with two names and one change | 314,560 | 10 s |
 
 The witnesses, `MC_listing_reach_*.cfg`: a reader amid a directory whose
-population ended early (`fill_ended`), one that is given a name no probe
-has reached (`unprobed_given`), and one that gets a renamed file under both its
-names (`renamed_twice`).
+population ended early (`fill_ended`), one that is given a name no probe has
+reached after a read that failed (`unprobed_given`), and one that gets a renamed
+file under both its names (`renamed_twice`).
 
 | `known_bugs/listing_*` | Violates | The counterexample |
 |---|---|---|

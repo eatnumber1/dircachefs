@@ -25,8 +25,10 @@
 #include <vector>
 
 #include "absl/algorithm/container.h"
+#include "absl/base/nullability.h"
 #include "absl/container/btree_set.h"
 #include "absl/container/fixed_array.h"
+#include "absl/container/flat_hash_map.h"
 #include "absl/container/flat_hash_set.h"
 #include "absl/functional/function_ref.h"
 #include "absl/random/random.h"
@@ -77,6 +79,7 @@ constexpr size_t kDirentBufferBytes = size_t{64} * 1024;
 struct ListedName {
   uint64_t ino = 0;
   std::string name;
+  mode_t type = 0;  // S_IFMT's bits; 0 if the listing does not say
 };
 struct Listing {
   // Its ".." is itself: only a filesystem's root is its own parent, and a
@@ -98,8 +101,9 @@ void AddDirent(const Dirent &dirent, Listing &listing) {
   } else if (dirent.name == "..") {
     listing.parent = dirent.ino;
   } else {
-    listing.names.push_back(
-        {.ino = dirent.ino, .name = std::string(dirent.name)});
+    listing.names.push_back({.ino = dirent.ino,
+                             .name = std::string(dirent.name),
+                             .type = ModeOfDirentType(dirent.type)});
   }
 }
 
@@ -324,9 +328,9 @@ class Comparison {
                                const std::string &path,
                                std::optional<InodeId> row);
   // The names the cache has in `dir`, at `path`, that `names`, all that are
-  // there, lack.
-  absl::Status CompareNamesGone(InodeId dir, const std::string &path,
-                                std::span<const ListedName> names);
+  // there, lack; and what it says of each that it knows from a listing alone.
+  absl::Status CompareListing(InodeId dir, const std::string &path,
+                              std::span<const ListedName> names);
   absl::Status CompareObject(InodeId id, const std::string &path,
                              const FileDescriptor &fd, const struct statx &stx);
   absl::Status CompareTarget(InodeId id, const std::string &path,
@@ -558,7 +562,7 @@ absl::Status Comparison::ReadDirectory(DirectoryToRead dir) {
   }
   if (!dir.row.has_value()) return absl::OkStatus();
   return OrDiffers(dir.path,
-                   CompareNamesGone(*dir.row, dir.path, listing->names));
+                   CompareListing(*dir.row, dir.path, listing->names));
 }
 
 absl::Status Comparison::CompareName(const DirectoryToRead &dir,
@@ -691,20 +695,30 @@ absl::Status Comparison::CompareWhatIsThere(const DirectoryToRead &dir,
   return CompareObject(*row, path, fd, stx);
 }
 
-absl::Status Comparison::CompareNamesGone(InodeId dir, const std::string &path,
-                                          std::span<const ListedName> names) {
-  absl::flat_hash_set<std::string_view> there;
+absl::Status Comparison::CompareListing(InodeId dir, const std::string &path,
+                                        std::span<const ListedName> names) {
+  absl::flat_hash_map<std::string_view, const ListedName *absl_nonnull> there;
   there.reserve(names.size());
-  for (const ListedName &listed : names) there.insert(listed.name);
-  return ListDir(
-      ctx_, dir, 0,
-      [&](std::string_view name, InodeId child,
-          int64_t /*next_cursor*/) -> absl::StatusOr<bool> {
-        if (there.contains(name)) return true;
+  for (const ListedName &name : names) there.emplace(name.name, &name);
+  return ListEntries(
+      ctx_, dir, 0, ListingOf::kNames,
+      [&](std::string_view name, InodeId child, int64_t /*next_cursor*/,
+          const CachedAttr *absl_nullable /*attr*/,
+          const ListedAs *absl_nullable listed) -> absl::StatusOr<bool> {
+        auto found = there.find(name);
+        std::string_view how;
+        if (found == there.end()) {
+          how = "the cache has this name, and the source does not";
+        } else if (listed != nullptr && (listed->ino != found->second->ino ||
+                                         listed->type != found->second->type)) {
+          how = "the cache lists another object there";
+        } else {
+          return true;
+        }
+        // (A listed name has no row of its own that the start may forget.)
         ASSIGN_OR_RETURN(bool keeps_name, KeepsTheRest(child));
         if (keeps_name) {
-          Differs(absl::StrCat(path, path.ends_with('/') ? "" : "/", name),
-                  "the cache has this name, and the source does not",
+          Differs(absl::StrCat(path, path.ends_with('/') ? "" : "/", name), how,
                   NameIn(dir, name));
         }
         return true;

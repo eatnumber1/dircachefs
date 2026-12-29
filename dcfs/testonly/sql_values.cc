@@ -28,6 +28,9 @@ namespace {
 constexpr int64_t kDirectoryMode = 040755;
 constexpr int64_t kFileMode = 0100644;
 constexpr int64_t kLinkMode = 0120777;
+// What a directory says of a listed name: an inode of nobody's, a file.
+constexpr int64_t kListedIno = 90;
+constexpr int64_t kListedType = 0100000;
 constexpr int64_t kEio = 5;  // EIO (asm-generic/errno-base.h)
 
 SqlCells Numbers(std::initializer_list<int64_t> numbers) {
@@ -114,6 +117,8 @@ const absl::btree_map<std::string_view, SqlCells> &Lines() {
           {"inodes.removing_only_link", Numbers({0, 1, 2})},
           {"dentries.state",
            Texts({"present", "absent", "unknown", "refused"})},
+          {"dentries.d_ino", Numbers({kListedIno})},
+          {"dentries.d_type", Numbers({kListedType})},
           {"subvolumes.id", Numbers({kSqlStubKey})},
           {"directories.children_complete", Numbers({0, 1, 2})},
           {"directories.epoch", Numbers({0, 1})},

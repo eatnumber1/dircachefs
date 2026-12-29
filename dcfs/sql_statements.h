@@ -134,14 +134,29 @@ inline constexpr auto kSqlListDirText =
 
 inline constexpr std::string_view kSqlListDir = kSqlListDirText;
 
+// The listed names (schema.sql) that a listing of the names gives beside those.
+inline constexpr std::string_view kSqlListedRows =
+    "SELECT rowid, name, d_ino, d_type FROM dentries "
+    "WHERE parent = ? AND rowid > ? AND d_ino IS NOT NULL "
+    "ORDER BY rowid LIMIT ?";
+
 inline constexpr std::string_view kSqlChildrenComplete =
     "SELECT children_complete FROM directories WHERE inode = ?";
 
-// Both in one statement: a listing reads them for every reply.
+// All in one statement: a listing reads them for every reply.
 inline constexpr std::string_view kSqlGetListingState =
-    "SELECT children_complete, (SELECT rowid FROM dentries "
-    "WHERE parent = ?1 AND rowid > ?2 AND state = 'unknown' "
-    "ORDER BY rowid LIMIT 1) FROM directories WHERE inode = ?1";
+    "SELECT children_complete, "
+    "(SELECT rowid FROM dentries WHERE parent = ?1 AND rowid > ?2 "
+    "AND state = 'unknown' AND d_ino IS NULL ORDER BY rowid LIMIT 1), "
+    "NULL FROM directories WHERE inode = ?1";
+// For a listing that needs the objects: the first listed name too.
+inline constexpr std::string_view kSqlGetObjectListingState =
+    "SELECT children_complete, "
+    "(SELECT rowid FROM dentries WHERE parent = ?1 AND rowid > ?2 "
+    "AND state = 'unknown' AND d_ino IS NULL ORDER BY rowid LIMIT 1), "
+    "(SELECT rowid FROM dentries WHERE parent = ?1 AND rowid > ?2 "
+    "AND d_ino IS NOT NULL ORDER BY rowid LIMIT 1) "
+    "FROM directories WHERE inode = ?1";
 
 inline constexpr std::string_view kSqlReadLink =
     "SELECT target FROM symlinks WHERE inode = ?";
@@ -241,10 +256,11 @@ inline constexpr auto kSqlUpdateRootText =
 inline constexpr std::string_view kSqlUpdateRoot = kSqlUpdateRootText;
 
 inline constexpr std::string_view kSqlPutDentry =
-    "INSERT INTO dentries (parent, name, state, inode) "
-    "VALUES (?, ?, ?, ?) "
+    "INSERT INTO dentries (parent, name, state, inode, d_ino, d_type) "
+    "VALUES (?, ?, ?, ?, ?, ?) "
     "ON CONFLICT (parent, name) DO UPDATE SET "
-    "state = excluded.state, inode = excluded.inode";
+    "state = excluded.state, inode = excluded.inode, "
+    "d_ino = excluded.d_ino, d_type = excluded.d_type";
 
 // A refused dentry's subvolume: written in place, or put in place of
 // another's (SetRefused).
@@ -305,8 +321,9 @@ inline constexpr std::string_view kSqlNegativeDentriesToUnknown =
     "WHERE parent = ? AND state IN ('absent', 'refused')";
 
 inline constexpr std::string_view kSqlPositiveDentriesToUnknown =
-    "UPDATE dentries SET state = 'unknown', inode = NULL "
-    "WHERE parent = ? AND state = 'present'";
+    "UPDATE dentries SET state = 'unknown', inode = NULL, d_ino = NULL, "
+    "d_type = NULL "
+    "WHERE parent = ? AND (state = 'present' OR d_ino IS NOT NULL)";
 
 inline constexpr std::string_view kSqlInvalidateAttr =
     "UPDATE inodes SET attrs_valid = 0 WHERE id = ?";
@@ -703,7 +720,8 @@ inline constexpr std::string_view kSqlRecoverResetDirectories =
 // (Not deleted: a listing's offsets are the rows' numbers.)
 inline constexpr auto kSqlRecoverResetDentriesText =
     FixedString(
-        "UPDATE dentries SET state = 'unknown', inode = NULL "
+        "UPDATE dentries SET state = 'unknown', inode = NULL, d_ino = NULL, "
+        "d_type = NULL "
         "WHERE parent IN ") +
     kRecoveredMutationInodes;
 inline constexpr std::string_view kSqlRecoverResetDentries =
@@ -774,13 +792,18 @@ inline constexpr auto kSqlRecoverResetSymlinksText =
 inline constexpr std::string_view kSqlRecoverResetSymlinks =
     kSqlRecoverResetSymlinksText;
 
+// Of the unknown names, listed or not, each in its index.
 inline constexpr std::string_view kSqlNextWithUnknownNames =
-    "SELECT parent FROM dentries WHERE state = 'unknown' AND parent > ? "
-    "ORDER BY parent LIMIT 1";
+    "SELECT parent FROM dentries "
+    "WHERE state = 'unknown' AND d_ino IS NULL AND parent > ?1 "
+    "UNION ALL "
+    "SELECT parent FROM dentries WHERE d_ino IS NOT NULL AND parent > ?1 "
+    "ORDER BY 1 LIMIT 1";
 
+// Without the listed ones (kSqlListedRows).
 inline constexpr std::string_view kSqlUnknownRows =
     "SELECT rowid, name FROM dentries WHERE parent = ? AND rowid > ? "
-    "AND state = 'unknown' ORDER BY rowid LIMIT ?";
+    "AND state = 'unknown' AND d_ino IS NULL ORDER BY rowid LIMIT ?";
 
 // SQL statements prepared by dcfs/migrate.cc.
 inline constexpr std::string_view kSqlTableExists =
@@ -1041,8 +1064,10 @@ inline constexpr std::array kAllSqlStatements = {
     kSqlFindSubvolume,
     kSqlGetGeneration,
     kSqlListDir,
+    kSqlListedRows,
     kSqlChildrenComplete,
     kSqlGetListingState,
+    kSqlGetObjectListingState,
     kSqlReadLink,
     kSqlXattrsComplete,
     kSqlAnyXattrUnknown,
