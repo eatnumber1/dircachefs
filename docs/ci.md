@@ -40,7 +40,9 @@ GitHub, so it takes none of GitHub's runners. The builds and tests run on
 BuildBuddy's executors (`--config=remote`), so what an earlier presubmit,
 worktree or pull request built is served from the cache. The tests tagged
 `no-remote-exec` run on the machine, which has no KVM. One step analyzes a
-module that depends on this one (`test/non_root_module`).
+module that depends on this one (`test/non_root_module`). Another runs
+`@bedrock//tools/own_mistakes`, built from the base, to refuse any new unit test
+that catches no mistake missed by the existing tests and proofs.
 
 The machine is a saved one, with a Bazel server that has read the tree already,
 as main had it at the last scheduled run (once a day). A presubmit whose
