@@ -51,7 +51,7 @@ class TreeChecksTest : public testing::Test {
 };
 
 TEST_F(TreeChecksTest, TheListsAreRead) {
-  EXPECT_THAT(run_.labels, SizeIs(Ge(8)));
+  EXPECT_THAT(run_.labels, SizeIs(Ge(6)));
   EXPECT_THAT(run_.labels, Contains("//tools:repo_shape_test"));
   ASSERT_THAT(run_.left_out, SizeIs(2));
   for (const auto &[list, labels] : run_.left_out) {
@@ -109,15 +109,17 @@ TEST_F(TreeChecksTest, ACheckThatPresubmitWouldNotRunIsRejected) {
   run = run_;
   run.build = Edited(
       run_.build,
-      {.old_text = "name = \"totw_citations_test\",\n    size = \"small\",",
-       .new_text = "name = \"totw_citations_test\",\n    size = \"large\","});
+      {.old_text =
+           "name = \"google_stubs_current_test\",\n    size = \"small\",",
+       .new_text =
+           "name = \"google_stubs_current_test\",\n    size = \"large\","});
   EXPECT_THAT(ProblemsOf(run),
               ElementsAre(HasSubstr("is not small or medium")));
-  run.build =
-      Edited(run_.build,
-             {.old_text = "name = \"gpl_link_test\",\n    size = \"small\",\n",
-              .new_text = "name = \"gpl_link_test\",\n    size = \"small\",\n"
-                          "    tags = [\"manual\"],\n"});
+  run.build = Edited(
+      run_.build,
+      {.old_text = "name = \"test_scope_test\",\n    size = \"small\",\n",
+       .new_text = "name = \"test_scope_test\",\n    size = \"small\",\n"
+                   "    tags = [\"manual\"],\n"});
   EXPECT_THAT(ProblemsOf(run), ElementsAre(HasSubstr("is tagged manual")));
   run = run_;
   run.labels.clear();
