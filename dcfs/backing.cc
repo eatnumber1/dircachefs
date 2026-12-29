@@ -2237,16 +2237,16 @@ namespace {
 // above PAGE_SIZE (Linux v7.3-rc7).
 constexpr size_t kDirectIoAlignment = 4096;
 
-// A buffer of `size` bytes whose address is a multiple of
-// kDirectIoAlignment, for one direct transfer. The client's own buffer
-// address never reaches dcfs: for a direct request the kernel pins the
-// client's pages into the FUSE request (fs/fuse/file.c:fuse_get_user_pages)
-// and copies them to or from dcfs's buffer on /dev/fuse only as dcfs reads
-// the request or writes its reply (fs/fuse/dev.c:fuse_copy_args, from
-// fuse_dev_do_read and fuse_copy_out_args; Linux v7.3-rc7). So the backing
-// judges only the request's offset and length. The destructor is declared
-// because clang-tidy's cppcoreguidelines-special-member-functions asks for
-// all five special members once one is.
+// A buffer of `size` bytes whose address is a multiple of kDirectIoAlignment,
+// for one direct transfer. The client's own buffer address never reaches dcfs:
+// for a direct request the kernel pins the client's pages into the FUSE request
+// (fs/fuse/file.c:fuse_get_user_pages) and copies them to or from dcfs's buffer
+// on /dev/fuse only as dcfs reads the request or writes its reply
+// (fs/fuse/dev.c:fuse_copy_args, from fuse_dev_do_read and fuse_copy_out_args;
+// Linux v7.3-rc7). So the backing judges only the request's offset and length.
+// Read, not pinned: nothing rests on it. The destructor is declared because
+// clang-tidy's cppcoreguidelines-special-member-functions asks for all five
+// special members once one is.
 class DirectIoBuffer {
  public:
   explicit DirectIoBuffer(size_t size)
@@ -2311,13 +2311,13 @@ namespace {
 // Writes `buf` at `at` and not at the end of an O_APPEND `fd`: the offset is
 // the kernel's choice, which the request does not say was an append's
 // (fs/fuse/file.c:fuse_write_flags, Linux v6.18), so pwrite(2), which an
-// O_APPEND descriptor sends to the end, is not what it asks for;
-// pwritev2(2) with RWF_NOAPPEND is. Every file system takes the flag (it is
-// the generic kiocb_set_rw_flags's, include/linux/fs.h, since 6.9, and
-// dcfs needs 6.12), but an append-only inode answers EPERM to it at any
-// offset. There the write is made as an append if `at` is the end of the file;
-// elsewhere the EPERM stands, as it does natively (F3065). Where the size
-// cannot be read, neither is known, and that failure is the answer.
+// O_APPEND descriptor sends to the end, is not what it asks for; pwritev2(2)
+// with RWF_NOAPPEND is. Every file system takes the flag (the generic
+// kiocb_set_rw_flags's, include/linux/fs.h, since 6.9, and dcfs needs 6.12),
+// but an append-only inode answers EPERM to it at any offset: there the write
+// is made as an append if `at` is the file's end, elsewhere the EPERM stands,
+// as it does natively (F3065).
+// Pinned: FuseRequestFactsTest.AnUnappendedWriteOfAnAppendingFileCarriesItsOffset, NoAppendFactsTest.AnAppendOnlyInodeRefusesAnUnappendedWriteAtAnyOffset
 absl::StatusOr<size_t> WriteAt(const FileDescriptor &fd,
                                std::span<const char> buf, off_t at) {
   // iovec::iov_base is a non-const void *, and pwritev2 only reads it.
@@ -5608,6 +5608,7 @@ constexpr auto kWritebackFiles = std::to_array<WritebackFile>({
 // a negative value printed is its unsigned value: dirty_writeback_centisecs
 // takes one (proc_dointvec, no minimum), the others have a minimum of 0.
 // The conversion is exact, in 64 bits.
+// Pinned: WritebackSysctlFactsTest.OnlyThePeriodTakesANegativeValue
 absl::StatusOr<absl::Duration> ParseWritebackValue(const WritebackFile &file,
                                                    std::string_view text) {
   int32_t value = 0;
@@ -5786,9 +5787,12 @@ absl::Status SyncEveryBacking(Context &ctx) {
   return SyncfsMadeDurable(ctx, *fd);
 }
 
-// A statx of the root, whose inode dcfs's descriptor keeps in memory, so with
-// no I/O: EIO once an xfs has shut down (fs/xfs/xfs_iops.c:xfs_vn_getattr,
-// Linux v6.12, v6.18, v7.3-rc7; kernel_facts_xfs_fsync_test).
+// A statx of the root answers EIO once an xfs has shut down
+// (fs/xfs/xfs_iops.c:xfs_vn_getattr, Linux v6.12, v6.18, v7.3-rc7), and fills
+// the stat from the inode in memory, so with no I/O while dcfs's descriptor
+// keeps the inode there. That half is read, not pinned: the test fails the
+// writes, and a statx that read the disk would pass it too.
+// Pinned: XfsLogFailureFactsTest.ADirectoryFsyncAnswersZeroAfterASyncfsFailed
 absl::Status RootAnswers(Context &ctx, const FileDescriptor &root) {
   BackingCall(ctx, "statx");
   absl::Status asked =
@@ -5823,6 +5827,7 @@ absl::Status CommitAll(Context &ctx) {
   if (ctx.filesystem.sync_scheme == SyncScheme::kOneCommitProvedLater) {
     // A directory's fsync is a commit of the whole journal
     // (fs/ext4/fsync.c:ext4_fsync_journal, Linux v6.18).
+    // Pinned: AppendAcrossTheRootsFsyncTest.IsKept
     BackingCall(ctx, "fsync");
     RETURN_IF_ERROR(BackingFsync(*fd));
     return CanMakeDurable(ctx, *fd);
@@ -5906,8 +5911,10 @@ absl::Status SyncBacking(Context &ctx, SyncPointLog log) {
   }
   // Where a sync needs the proof of a later change, the program has the
   // syncfs's own answer, as natively, and the rows wait: dcfs makes no change
-  // to prove it, since one waits for as long as the filesystem is frozen
-  // (fs/super.c:sb_start_write, Linux v6.18), and every request with it.
+  // to prove it, since a change waits for as long as the filesystem is frozen
+  // (include/linux/fs.h:sb_start_write, which the freeze of
+  // fs/super.c:freeze_super holds; Linux v6.18), and every request with it.
+  // Read, not pinned: nothing rests on it.
   if (ctx.filesystem.sync_scheme == SyncScheme::kOneCommitProvedLater) {
     return SyncOrMarkWritten(ctx);
   }
@@ -7036,6 +7043,7 @@ absl::Status ChmodAsCaller(const Credentials &caller, const FileDescriptor &fd,
 // setgid if the file is group-executable or the caller is outside its group
 // and holds no CAP_FSETID over the inode in its own user namespace
 // (Credentials::cap_fsetid_over_inode; in_group_or_capable, fs/inode.c:3035).
+// Pinned: SetidFactsTest.AChangeClearsSetidBitsByTheCallersCapFsetid, SetidFactsTest.ANamespacedCapFsetidNeedsBothIdsMapped
 mode_t SuidgidClearedByWrite(const Credentials &caller, mode_t mode,
                              gid_t gid) {
   bool in_group = caller.cap_fsetid_over_inode || caller.gid == gid ||

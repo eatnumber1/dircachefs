@@ -11,18 +11,6 @@
 # new, whatever left in the same commit (//tools/repo_shape,
 # kernel_fact_pins).
 # shrink-only: bar-count
-dcfs/backing.cc|kernel/groups.c kernel/sys.c|write|1
-dcfs/backing.cc|fs/fuse/dev.c:fuse_copy_args fs/fuse/file.c:fuse_get_user_pages|write|1
-dcfs/backing.cc|fs/fuse/file.c:fuse_write_flags include/linux/fs.h|write|1
-dcfs/backing.cc|fs/fs-writeback.c:dirtytime_expire_interval mm/page-writeback.c:dirty_writeback_interval|write|1
-dcfs/backing.cc|fs/xfs/xfs_iops.c:xfs_vn_getattr|write|1
-dcfs/backing.cc|fs/ext4/fsync.c:ext4_fsync_journal|write|1
-dcfs/backing.cc|fs/super.c:sb_start_write|write|1
-dcfs/backing.cc|fs/attr.c fs/inode.c|write|1
-dcfs/backing.h|fs/fhandle.c|write|1
-dcfs/backing.h|fs/ext4/ioctl.c:ext4_ioctl_setflags|write|1
-dcfs/backing.h|fs/btrfs/ioctl.c:btrfs_ioctl_shutdown fs/ext4/ioctl.c:ext4_ioctl_shutdown fs/xfs/xfs_ioctl.c:xfs_file_ioctl|write|1
-dcfs/dir_cache_fs.cc|fs/attr.c:setattr_prepare fs/inode.c fs/nfsd/vfs.c:__nfsd_setattr fs/open.c fs/posix_acl.c|write|1
 dcfs/dir_cache_fs.cc|fs/fuse/dir.c|write|2
 dcfs/dir_cache_fs.cc|fs/fuse/passthrough.c:fuse_passthrough_open|write|1
 dcfs/dir_cache_fs.cc|fs/fuse/file.c:fuse_open fs/fuse/passthrough.c|write|1
