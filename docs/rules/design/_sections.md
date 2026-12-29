@@ -4263,24 +4263,35 @@ SOURCE as written, not a path of a namespace nobody sees.
 
 **A mount attached last** (row F1453). While a start can still fail, its mount
 is attached nowhere, so a failure leaves nothing. The daemon makes it with the
-mount(2) it always made, but in a mount namespace of its own
+mount(2) it always made, on `"/"` in a mount namespace of its own
 (`InPrivateMountNamespace`, `dcfs/clone_namespace.h`), takes a clone of it
-(`open_tree` with `OPEN_TREE_CLONE`) and leaves that namespace, which goes with
-its own copy. The clone is the mount, held by one descriptor. The namespace's
-mounts are made private before anything is mounted there, so nothing reaches
-the caller's namespace. Not `fsopen` and `fsmount`: `fsconfig(2)` takes no
-string of 256 bytes or more (`fs/fsopen.c`), and SOURCE may be longer.
+(`open_tree` of `"/.."` with `OPEN_TREE_CLONE`) and leaves that namespace,
+which goes with its own copy. The clone is the mount, held by one descriptor.
+The namespace's mounts are made private before anything is mounted there, so
+nothing reaches the caller's namespace. Because `mount(2)` now targets `"/"` of
+that private namespace, a security module that judges the target of `mount(2)`
+sees `"/"` there and sees the real mount point at `move_mount`. Not `fsopen`
+and `fsmount`: `fsconfig(2)` takes no string of 256 bytes or more
+(`fs/fsopen.c`), and SOURCE may be longer.
 
 On the detached mount the daemon puts its lock file in place ("Unmount"),
 records its connection in the cache database and answers the kernel's FUSE_INIT.
 Then it sends the descriptor to the wrapper with its "ready"
 ("Daemonization") and keeps none, and the wrapper attaches the mount
 (`move_mount`) on the mount point it opened before the fork, or on what was
-mounted over it since. So mount(8)'s exit status is the attach's. The mount
-point is opened with `O_PATH` alone: `O_DIRECTORY` would trigger an automount
-there, and the mount under way may be the one that systemd's automount unit
-waits for. A foreground dcfs, which has no wrapper, attaches its mount itself
-once it has answered FUSE_INIT; the attach asks the daemon nothing.
+mounted over it since. So mount(8)'s exit status is the attach's. Before the
+fork, while still in the caller's process group, the wrapper opens the mount
+point with `O_PATH` alone (`O_DIRECTORY` would trigger an automount there) and
+resolves its canonical path (`CanonicalMountpoint`) for shutdown's mountinfo
+lookup: autofs (`x-systemd.automount`) lets only that process group walk over
+a pending automount point, and the daemon leaves that group in `setsid`, so
+the daemon itself does not walk MOUNTPOINT as a mount point (row F3239). When
+SOURCE is at or under MOUNTPOINT or `cache_db` lies under MOUNTPOINT,
+`PrepareDaemon` still walks that path after `setsid` and hangs behind an
+automount (row F3292 tracks refusing that instead of hanging). A foreground
+dcfs, which has no wrapper and stays in the caller's process group, attaches
+its mount itself once it has answered FUSE_INIT; the attach asks the daemon
+nothing.
 
 - **The start fails:** the daemon removes its lock file and closes the
   descriptor, and the mount and its connection go.

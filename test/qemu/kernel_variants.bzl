@@ -34,6 +34,10 @@ def _both(reason):
 # NFS): each reason names the part of the kernel its test depends on, which
 # fs/fuse and the file systems changed between them.
 PUSH = {
+    "//test/qemu:autofs_mount_test": _both(
+        "autofs and mount: mounting dcfs behind a direct autofs mount " +
+        "(autofs_oz_mode, autofs_d_manage and detached mount on \"/\")",
+    ),
     "//test/qemu:kernel_cache_test": _both(
         "caching and revalidation: the kernel's attribute and dentry " +
         "caches, which dcfs's timeouts never end",

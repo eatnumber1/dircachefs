@@ -9011,6 +9011,40 @@ qemu_cc_test(
     ],
 )
 
+# Mounting dcfs behind a direct autofs mount, as systemd's x-systemd.automount
+# does (guest/autofs_mount_test.cc, row F3239).
+qemu_cc_test(
+    name = "autofs_mount_test",
+    size = "small",
+    srcs = ["guest/autofs_mount_test.cc"],
+    dcfs = True,
+    disks = [("vdb", "ext4", "64M")],
+    deps = [
+        ":dcfs_mount",
+        "//dcfs:mount_dcfs",
+        "@absl//absl/base:nullability",
+        "@absl//absl/cleanup",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/time",
+        "@bedrock//bedrock:backing_syscalls",
+        "@bedrock//bedrock:context_switches",
+        "@bedrock//bedrock:proc_file",
+        "@bedrock//bedrock:status",
+        "@bedrock//bedrock:syscalls",
+        "@bedrock//bedrock:syscalls_process",
+        "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@bedrock//bedrock/testonly:files",
+        "@bedrock//bedrock/testonly:process",
+        "@bedrock//test/qemu:guest",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # What the guest tests that compare dcfs with its backing share (Outcome,
 # AlignedBuffer, ResidentPages, Overlay, kRefusal): kernel_facts_test,
 # stacked_backing_test and per_open_flags_test. kernel_facts_btrfs_dio_test,

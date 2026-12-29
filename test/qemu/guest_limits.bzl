@@ -127,6 +127,7 @@ GUEST_LIMITS = {
     "//test/qemu:atime_test_btrfs": ("moderate", 163, 8.9, 35.1, "2026-12-19", "plain"),
     "//test/qemu:atime_test_ext4": ("moderate", 163, 8.9, 48.1, "2026-12-19", "plain"),
     "//test/qemu:atime_test_xfs": ("moderate", 164, 10.45, 36.4, "2026-12-19", "plain"),
+    "//test/qemu:autofs_mount_test": ("short", 5, 5.0, 7.9, "2026-12-29", "plain"),
     "//test/qemu:avoided_spinups_btrfs_test": ("moderate", 5, 8.7, 9.1, "2026-12-27", "asan"),
     "//test/qemu:avoided_spinups_ext4_test": ("moderate", 5, 12.3, 15.0, "2026-12-27", "asan"),
     "//test/qemu:avoided_spinups_xfs_test": ("moderate", 5, 9.4, 12.8, "2026-12-27", "asan"),

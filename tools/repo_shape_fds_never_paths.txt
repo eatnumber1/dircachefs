@@ -42,14 +42,14 @@ dcfs/startup_channel.cc | DetachDaemon | startup: the forked daemon's chdir("/")
 dcfs/fsck_source.cc | CompareWithSource | not the daemon: fsck.dcfs --with-source opens SOURCE by the name it was given, once, and mounts nothing (row F3220)
 dcfs/umount_helper.cc | OpenDaemonLockDir | startup: MountHelperMain makes and opens the lock directory /run/dcfs before fuse_session_mount, which the daemon reaches by descriptor after it
 dcfs/main.cc | OpenDaemonDirs | startup: MountHelperMain opens /dev/null before fuse_session_mount, which the daemon reaches by descriptor after it (AbortConnection)
-dcfs/main.cc | MountFuse | startup: the mount itself, which opens the FUSE device and mounts it at MOUNTPOINT by path (mount(2) takes no descriptor of the mount point) in a mount namespace of its own, as libfuse's fuse_session_mount did in the caller's until F440 (row F1453); the daemon reaches the device by descriptor after it
+dcfs/main.cc | MountFuse | startup: the mount itself, which opens the FUSE device and mounts it on "/" in a mount namespace of its own (never walking MOUNTPOINT, which may be a pending autofs mount: row F3239), then clones "/.."; the daemon reaches the device by descriptor after it
 dcfs/nfs_client.cc | RemoveNobodysXattr | at the start alone (RefuseNfs): /proc/self/fd/N of SOURCE's held root
 fusewire/proc_dir.cc | ProcDir::Open | startup: OpenDaemonDirs opens /proc before fuse_session_mount, which the daemon reads by descriptor after it (its callers' credentials, its mount table and its start time)
 dcfs/backing.cc | LogLateObjects | startup, before fuse_session_mount: reads the /proc/self/fd link of a held O_PATH descriptor, for a path that only the log shows
 dcfs/backing.cc | WritebackWatch::Open | startup: RunDaemon opens and watches /proc/sys/vm's three writeback settings before fuse_session_mount; it reads them again through the held descriptors (row F1062)
 bedrock/proc_file.cc | ReadProcFile | startup: RefuseIfForcedReadOnly and BackingStackDepth read /proc/self/mountinfo before fuse_session_mount; helper: the umount helper and remount read it
 dcfs/syslog_sink.cc | SyslogSink::PlaceOf | startup: DaemonMain makes the daemon's log sink before fuse_session_mount: realpath of /dev/log and an open of its directory, which the daemon reaches by descriptor after it
-dcfs/umount_helper.cc | CanonicalMountpoint | startup: RunDaemon takes how mountinfo will name MOUNTPOINT before fuse_session_mount
+dcfs/umount_helper.cc | CanonicalMountpoint | startup: DaemonMain takes how mountinfo will name MOUNTPOINT before the fork, in the wrapper's process group (row F3239)
 #
 # The /proc/self/fd/N magic link of a descriptor the daemon holds, where a
 # syscall refuses an O_PATH descriptor (the rule's item 5).

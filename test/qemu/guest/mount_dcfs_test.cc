@@ -607,5 +607,43 @@ TEST_F(MountDcfsTest, DaemonStartsColdThroughDanglingLinkAndFsckWithSource) {
                      HasSubstr("0 differences"))));
 }
 
+// No proof, and none tried: exercises Linux openat(O_PATH) succeeding where
+// glibc realpath(3) fails with ENAMETOOLONG past PATH_MAX in mount.dcfs.
+TEST_F(MountDcfsTest, AnUnresolvableMountPointFailsBeforeFork) {
+  constexpr size_t kSegmentBytes = 200;
+  constexpr size_t kHalfDepth = 11;  // 2200 bytes per half (> PATH_MAX total)
+  constexpr mode_t kDirMode = 0755;
+  std::string base = "/tmp/too_long";
+  ASSERT_THAT(Mkdir(base), IsOk());
+  std::string segment(kSegmentBytes, 'a');
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor dir,
+      BackingOpenat(DirFd::kCwd, base, O_RDONLY | O_DIRECTORY));
+  std::string first_half = base;
+  for (size_t i = 0; i < kHalfDepth; ++i) {
+    ASSERT_THAT(BackingMkdirat(dir, segment, kDirMode), IsOk());
+    ASSERT_OK_AND_ASSIGN(dir,
+                         BackingOpenat(dir, segment, O_RDONLY | O_DIRECTORY));
+    absl::StrAppend(&first_half, "/", segment);
+  }
+  std::string second_half;
+  for (size_t i = 0; i < kHalfDepth; ++i) {
+    ASSERT_THAT(BackingMkdirat(dir, segment, kDirMode), IsOk());
+    ASSERT_OK_AND_ASSIGN(dir,
+                         BackingOpenat(dir, segment, O_RDONLY | O_DIRECTORY));
+    if (!second_half.empty()) second_half.push_back('/');
+    second_half.append(segment);
+  }
+  ASSERT_THAT(syscalls::symlink(first_half, absl::StrCat(base, "/l1")), IsOk());
+  ASSERT_THAT(syscalls::symlink(second_half, absl::StrCat(first_half, "/l2")),
+              IsOk());
+  std::string mountpoint = absl::StrCat(base, "/l1/l2");
+  EXPECT_THAT(MountDcfs(WithCache(), kSource, mountpoint),
+              Exits(kMountFailed, AllOf(HasSubstr("realpath("),
+                                        HasSubstr("File name too long"))));
+  ExpectNothingLeft(mountpoint);
+  EXPECT_THAT(syscalls::stat(CachePath()).status(), FailsWith(ENOENT));
+}
+
 }  // namespace
 }  // namespace dcfs

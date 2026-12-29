@@ -372,7 +372,7 @@ TEST(MountFlagsMirrorTest, TheMountCallIsExactlyThis) {
     EXPECT_THAT(MountCallOf(trace),
                 absl_testing::IsOkAndHolds(absl::StrCat(
                     "mount(\"", TestTmp(), "/", c.name,
-                    "\", \"/mnt\", \"fuse.dcfs\", ", c.flag_word,
+                    "\", \"/\", \"fuse.dcfs\", ", c.flag_word,
                     ", \"default_permissions,allow_other,fd=#,rootmode=40000,"
                     "user_id=0,group_id=0\") = 0")))
         << c.name;
@@ -504,7 +504,7 @@ TEST(MountFlagsMirrorTest, TheContextReachesTheKernelAsWritten) {
   EXPECT_THAT(MountCallOf(trace),
               absl_testing::IsOkAndHolds(absl::StrCat(
                   "mount(\"", TestTmp(),
-                  "/call_context\", \"/mnt\", \"fuse.dcfs\", 0, "
+                  "/call_context\", \"/\", \"fuse.dcfs\", 0, "
                   "\"default_permissions,allow_other,"
                   "context=\\\"system_u:object_r:dcfs\\\\t:s0:c1,c2\\\","
                   "fd=#,rootmode=40000,user_id=0,group_id=0\") = -1 EINVAL "
