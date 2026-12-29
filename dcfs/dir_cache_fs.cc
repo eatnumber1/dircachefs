@@ -4196,6 +4196,7 @@ absl::StatusOr<BackingFile> DirCacheFS::MakeBackingFile(InodeId id) {
   // Read()/Write() below serve the data themselves. This is called at most
   // once per inode (see BackingFile's comment): every later Open()/Create()
   // of the same inode reuses the backing_id this call returns.
+  // Pinned: PassthroughRightsFactsTest.AClientOpensItsBackingWithItsFlags
   std::optional<BackingId> backing_id = registrar_.Register(fd);
 
   return BackingFile{.fd = std::move(fd), .backing_id = std::move(backing_id)};
@@ -4713,6 +4714,7 @@ absl::Status DirCacheFS::Flush(FuseRequest &req, InodeId /*ino*/,
     // kernel lets no signal end its wait for this reply (fs/fuse/file.c:
     // fuse_flush, `force`), and dcfs serves nobody else until the server
     // answers.
+    // Pinned: PassthroughRightsFactsTest.NoSignalEndsAFlushWait
     BackingCall("FlushFd");
     RETURN_IF_ERROR(FlushFd(found.file.WriteFd()));
     // What a sync point was told first, the server's close no longer tells.

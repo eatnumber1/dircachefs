@@ -131,6 +131,9 @@ absl::StatusOr<RootIdentity> ProbeRoot(Context &ctx,
 // and an NFS client's is a request to the server (fs/nfs/export.c:
 // nfs_fh_to_dentry), so an EIO of one that is away is among them. Nor does the
 // ESTALE of the statx, of an inode the client still had.
+// Pinned: CloneFactsTest.ASubvolumesHandleOfNoSubvolumeIsStale
+// Pinned: NfsFactsTest.OpenByHandleWithNothingCachedOnEachVersion
+// Pinned: NfsFactsTest.ADirectoryIsSearchedAsWhoSendsTheHandleOfWhatIsInIt
 absl::StatusOr<ObjectNow> LookAtObject(Context &ctx,
                                        const FileDescriptor &source_fd,
                                        const CachedObject &object);
