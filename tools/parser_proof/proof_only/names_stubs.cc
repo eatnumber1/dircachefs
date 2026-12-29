@@ -256,6 +256,10 @@ absl::Status Told(absl::Status failed) {
   return failed;
 }
 absl::Status RefusedSyscall() {
+  if (g_names.first_errno != 0) {
+    g_names.error = std::exchange(g_names.first_errno, 0);
+    return ErrnoToStatus(g_names.error, "");
+  }
   absl::Status failed = AnyErrno();
   g_names.error = StatusToErrno(failed);
   return failed;
@@ -432,6 +436,11 @@ absl::Status NamesKernel::DropAttributes(uint64_t ino) {
   // Dropped before what follows is recorded, the kernel could be given the old
   // attributes again; after a failure nothing is.
   Check(g_names.asked && g_names.transactions == 0, "drop-early");
+  // On NFS they are dropped also when a name of the client's is suspected,
+  // which does not stand for the drop that is due later.
+  if (g_names.on_nfs && g_names.in_flight && g_names.done) {
+    return absl::OkStatus();
+  }
   Check(!g_names.in_flight || !g_names.done, "drop-early");
   g_names.objects[Place(static_cast<InodeId>(ino))].dropped = true;
   if (Either("drop")) return AnyErrno();
@@ -505,21 +514,28 @@ RawAttr AnyAttr(Context &,
 RawAttr AnyAttr(Context &, InodeId id) {
   constexpr int kNoRow = static_cast<int>(absl::StatusCode::kNotFound);
   CheckMayRun();
+  RawAttr raw;
+  if (g_names.on_nfs && id == 0) {
+    // (The new name of a rename holds nothing.)
+    raw.status = Inlined(kNoRow);
+    return raw;
+  }
   size_t at = Place(id);
   const Row &row = g_names.db.rows[at];
-  RawAttr raw;
   // Any value, the padding too: a load of the time's second half takes some.
   CrucibleHavocMemory(&raw, sizeof(raw));
   raw.status = Inlined(0);
   std::construct_at(&raw.value.btime, absl::UnixEpoch());
   std::construct_at(&raw.value.times, StatxTimeSet{});
   raw.value.valid = row.known;
+  raw.value.backing_ino = static_cast<uint64_t>(id);
   if (row.without_times) std::construct_at(&raw.value.times);
   raw.value.st.st_nlink = row.links;
   raw.value.st.st_size = row.fresh ? kReadAfter : 0;
   raw.value.st.st_mode = StatxOf(id).stx_mode;
   if (!row.present) {
     raw.status = Inlined(kNoRow);
+    g_names.row_unread = true;
     TellsUnlessItGoesOn(ESTALE);
   }
   // A read's failure too may end the transaction (SQLITE_IOERR, SQLITE_NOMEM:
@@ -527,6 +543,7 @@ RawAttr AnyAttr(Context &, InodeId id) {
   if (Fails("getattr")) {
     absl::Status failed =
         g_names.transactions > 0 ? FailedStatement() : AnyDatabaseError();
+    g_names.row_unread = true;
     raw.status = Inlined(Told(failed));
   }
   return raw;
@@ -591,6 +608,19 @@ void MayRecord(size_t directory, bool fails) {
   for (size_t at = 0; at < kObjects; ++at) MayRecordAttributes(at);
 }
 
+// What a lookup in the directory finds, in a commit that may fail.
+void MayCommitWhatItFinds(size_t directory) {
+  MayRecord(directory, /*fails=*/false);
+  Committed(false);
+  if (g_names.keeps_failed_commits && g_names.asked && Either("record-fails")) {
+    // (More than one that failed: each says of its own object.)
+    NamesDatabase before = g_names.db;
+    MayRecord(directory, /*fails=*/true);
+    FailedCommit(before);
+  }
+  CheckTheNamesAreTrue();
+}
+
 }  // namespace
 
 // absl::StatusOr<LookupResult> as it lies in memory (RawAttr).
@@ -608,15 +638,9 @@ RawLookup AnyLookup(Context &, InodeId parent, std::string_view name) __asm__(
 RawLookup AnyLookup(Context &, InodeId parent, std::string_view name) {
   size_t at = NameOf(parent, name);
   Check(!g_names.in_flight && g_names.transactions == 0, "lookup-early");
-  MayRecord(g_names.directory[at], /*fails=*/false);
-  Committed(false);
-  if (g_names.keeps_failed_commits && g_names.asked && Either("record-fails")) {
-    // (More than one that failed: each says of its own object.)
-    NamesDatabase before = g_names.db;
-    MayRecord(g_names.directory[at], /*fails=*/true);
-    FailedCommit(before);
+  if (!g_names.asked || g_names.lookups_record) {
+    MayCommitWhatItFinds(g_names.directory[at]);
   }
-  CheckTheNamesAreTrue();
   InodeId holds = g_names.holds[at];
   RawLookup raw;
   // Any value, the padding too: a request copies the whole result. An error has
@@ -798,7 +822,8 @@ absl::Status Opened(InodeId directory, bool fails) {
 // The object at kDestination has lost a name.
 void LoseALink() {
   Object &object = g_names.objects[kDestination];
-  object.links = object.is_dir ? 0 : object.links - 1;
+  uint64_t left = g_names.on_nfs ? g_names.links_after : object.links - 1;
+  object.links = object.is_dir ? 0 : left;
 }
 
 // What a rename does of two objects, or of one and nothing.
@@ -856,6 +881,9 @@ absl::Status RenameAt(Context &, const Credentials &, InodeId parent,
   Check(flags == g_names.flags, "rename-flags");
   Check(g_names.transactions == 0 && g_names.in_flight, "rename-early");
   Check(!g_names.asked, "a-second-rename");
+  // An NFS client refuses each flag (fs/nfs/dir.c:nfs_rename, Linux v7.3-rc7).
+  Assume(!g_names.on_nfs || flags == 0 ||
+         (g_names.fails && !g_names.changes_though_it_fails));
   g_names.asked = true;
   // The new directory is opened after the old one.
   bool new_not_opened = g_names.not_opened && Either("new-directory");
@@ -1100,8 +1128,11 @@ Found FindOpen(const void *absl_nonnull, const InodeId &id) __asm__(
     "FlatHashMapPolicyIlN4dcfs11BackingFileEEEJEE4findIlEENS7_8"
     "iteratorERKl");
 Found FindOpen(const void *absl_nonnull, const InodeId &id) {
-  // (No request here asks for the file of the object that it moves.)
-  Check(id != kIds[kSource] || !g_names.objects[kSource].open, "other-open");
+  // (No request here asks for the file of the object that it moves, but on NFS
+  // of one that has both names.)
+  Check(id != kIds[kSource] || !g_names.objects[kSource].open ||
+            (g_names.on_nfs && g_names.holds[1] == id),
+        "other-open");
   if (id != kIds[kDestination] || !g_names.objects[kDestination].open) {
     return {};
   }
