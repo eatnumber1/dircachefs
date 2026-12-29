@@ -14,7 +14,7 @@ TREE_PACKAGES is the list of packages; the local
 //tools:tree_files_test fails when it differs from `git ls-files`, or when a
 glob holds a file git does not track.
 
-In a dirty lane, an untracked .cc, .h or .c in a package directory, or an
+In a dirty worktree, an untracked .cc, .h or .c in a package directory, or an
 editor swap file under docs/rules/, becomes a declared input, so
 //tools:tree_files_test fails with "declared and not tracked" until the file
 is removed or tracked. Commits are unaffected.
@@ -169,7 +169,7 @@ LEFT_OUT_FILES = [
 
 # The root package's directories that are not packages; its own files are
 # the patterns above at the root. A glob of the root would follow the
-# bazel-* links and enter lanes/ and .review/ (.bazelignore).
+# bazel-* links and enter .review/ (.bazelignore).
 ROOT_DIRECTORIES = [".claude/agents", ".github", ".opencode/agents", "docs"]
 
 # The two tracked files beside them, by name: .claude/ also holds what is

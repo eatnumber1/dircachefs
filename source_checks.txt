@@ -236,7 +236,7 @@ docs/plan/notes/guard-parity-design-2026-11-01.md | written before the check cam
 docs/plan/notes/guard-parity-design-2026-11-01.md | written before the check came | repo_line_citations | 3
 docs/plan/notes/guard-parity-research-2026-11-01.md | written before the check came | ascii_only | 8
 docs/plan/notes/guard-parity-research-2026-11-01.md | written before the check came | markdown_form | 84
-docs/plan/notes/guard-parity-research-2026-11-01.md | written before the check came | repo_line_citations | 41
+docs/plan/notes/guard-parity-research-2026-11-01.md | written before the check came | repo_line_citations | 40
 docs/plan/notes/harness-survey-2026-10-22.md | written before the check came | repo_line_citations | 17
 docs/plan/notes/idle-journal-abort-2026-11-16.md | older than the rule, whose count only shrinks | kernel_citation_form | 20
 docs/plan/notes/ir-embeddings-survey-2026-11-02.md | written before the check came | ascii_only | 3
@@ -326,7 +326,7 @@ docs/plan/notes/retry-loops-2026-10-10.md | written before the check came | repo
 docs/plan/notes/rootfs-design-2026-10-28.md | written before the check came | markdown_form | 1
 docs/plan/notes/rootfs-design-2026-10-28.md | written before the check came | repo_line_citations | 11
 docs/plan/notes/rootfs-survey-2026-10-28.md | written before the check came | ascii_only | 36
-docs/plan/notes/rootfs-survey-2026-10-28.md | written before the check came | repo_line_citations | 35
+docs/plan/notes/rootfs-survey-2026-10-28.md | written before the check came | repo_line_citations | 33
 docs/plan/notes/routing-survey-2026-10-24.md | written before the check came | ascii_only | 61
 docs/plan/notes/routing-survey-2026-10-24.md | written before the check came | repo_line_citations | 15
 docs/plan/notes/sibylfs-checker-12.18.md | wrapped before the check came | long_lines | 50

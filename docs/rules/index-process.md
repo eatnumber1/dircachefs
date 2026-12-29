@@ -4,23 +4,12 @@
 # Index of process rules
 
 Read this when you dispatch, review, merge or do plan bookkeeping, or run
-commands on russ's machine (Bazel and KVM, lanes, Docker, polling loops):
+commands on russ's machine (Bazel and KVM, worktrees, Docker, polling loops):
 how agents and the orchestrator work, quota, review and what never to do. Each
 line is a ratified rule, in russ's words, or marked as an orchestrator ruling,
 with the date where there is one and a link to the section that holds its
 reasoning. `AGENTS.md` says which indexes to read for which task.
 
-- Lanes: steps run in the lane clones, with a `cd` into the lane in every
-  command, never in the main checkout and never with worktree isolation.
-  [process](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/lane-clones.md),
-  [AGENTS.md](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/agents/cd-into-lane.md)
-- Dispatch into the lanes through setup_lane.py; never a fresh clone per job.
-  [process](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/warm-lanes-only.md)
-- Lanes are persistent warm caches, with no ephemeral checkout for a step or run
-  (russ, 2026-10-31); in Main's reading (2026-11-06) they are the numbered lanes
-  russ has trusted, 1 to 200 as of 2026-11-18 (russ, 2026-11-18: "I created
-  lanes 35-200"; Main reads that as russ trusting them in person, row F1105).
-  [process](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/numbered-trusted-lanes.md)
 - A non-reproducible failure is cleared as green only after changes that make it
   more debuggable or observable (russ, 2026-10-30).
   [process](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/nonreproducible-failure-ratchet.md)
@@ -43,15 +32,13 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   model (russ, 2026-12-10).
   [process](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/little-process.md)
 - Rules for every agent: stop after two failures, report only what you observed,
-  stay in your lane.
+  stay in your worktree.
   [process](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/two-failures-stop.md),
-  [process](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/report-only-observed.md),
-  [process](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/stay-in-lane.md)
-- Integration may clean, without asking, the Bazel output base of a checkout
-  that will never be used again, once no build or run uses it; russ advised
-  against cleaning a live lane's (russ, 2026-10-25).
+  [process](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/report-only-observed.md)
+- Shut down Bazel before removing a worktree and keep its output base until
+  nothing uses it.
   [process](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/bazel-output-bases.md)
-- Keep build and test output out of the context window: lanes run Bazel with
+- Keep build and test output out of the context window: worktrees run Bazel with
   `--config=agent`, the inner loop tests only changed targets, a subagent
   returns a summary (russ, 2026-10-18: "In general both pieces of advice are to
   keep bazel & test output out of the context window.").
@@ -85,7 +72,7 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   deployed is named as such (russ, 2026-10-31).
   [process](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/outcome-not-mechanism.md)
 - There is no deadline: speed is not a reason to skip a check, and before an
-  action that changes state (a dispatch, a kill, a merge, a lane's use) look
+  action that changes state (a dispatch, a kill, a merge, a worktree's use) look
   first (russ, 2026-10-24).
   [process](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/no-hurry.md)
 - A design parameter, threshold or bound gets a descriptive name, not a letter,
@@ -108,9 +95,7 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   adds it (russ, 2026-10-19; 2026-11-07: "we need a strong product before we add
   more product").
   [process](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/tests-and-tooling-first.md)
-- Parallelism and budget: no limit on the number of lanes or agents running
-  (Bazel's own limits and the remote executors hold the load; nothing queues);
-  per-lane command caps stay (russ, 2026-10-31).
+- Limit the resources of each Bazel command in each worktree.
   [process](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/parallelism-and-budget.md)
 - russ's pronouns are he/him (russ, 2026-11-20: "My pronouns are he/him"); "he"
   for russ is stated, not guessed; and a pronoun guessed from a name is not a

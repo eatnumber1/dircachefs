@@ -159,7 +159,7 @@ them, [`docs/ci.md`](docs/ci.md) what CI runs, and
 - [`docs/runbook-file-server.md`](docs/runbook-file-server.md): installing
   and running dcfs on russ's btrfs file server, from install to recovery.
 - [`docs/contributing.md`](docs/contributing.md): setting up to
-  contribute (prerequisites, lanes, local files, Claude Code trust).
+  contribute (prerequisites, worktrees, local files, Claude Code trust).
 - [`docs/maintainability.md`](docs/maintainability.md): how style and code
   quality are enforced, and what is not yet.
 - [`docs/conformance.md`](docs/conformance.md): pjdfstest results.

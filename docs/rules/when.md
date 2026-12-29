@@ -53,19 +53,13 @@ the rules that say when they apply are here.
 - You build, test, generate or run anything in the repository: [Everything goes
   through
   Bazel](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/everything-through-bazel.md)
-- You create, download or edit a file: [Write in your
-  lane](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/stay-in-lane.md)
 - You delete, loosen, narrow or skip a test, or change a value it expects: [Test
   weakening](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/test-weakening.md)
 - You found a bug or are about to fix one:
   [Test-first](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/design/design-test-first.md)
-- You give a job or a worker a place to run: [Warm lanes
-  only](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/warm-lanes-only.md)
 - You handle a key, a cookie or any other credential, or output that may hold
   one: [Keys stay on this
   machine](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/keys-stay-on-this-machine.md)
-- You need a checkout to work in: [Numbered, trusted
-  lanes](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/numbered-trusted-lanes.md)
 - You need a script that changes the repository, or want to change tools/agents:
   [Repository
   tools](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/repository-tools.md)
@@ -74,15 +68,13 @@ the rules that say when they apply are here.
 - You run Bazel: [Bazel is tools/bazel](/docs/rules/process/tools-bazel.md)
 - You run `git stash drop` or `git stash pop`: [Name the stash you
   drop](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/name-the-stash.md)
-- You run a command in a lane: [Run in your
-  lane](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/agents/cd-into-lane.md)
 - You see a compiler or clang-tidy warning, or want to suppress one: [Warnings
   are
   errors](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/warnings-are-errors.md)
-- You set up a lane for a new piece of work: [Lane
-  clones](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/lane-clones.md)
 - You start a Bazel server that runs guest tests: [Bazel with
   KVM](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/bazel-kvm.md)
+- You start work or return to a change after review: [Git
+  worktrees](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/worktrees.md)
 - You touch how dcfs starts, or a call that needs a privilege:
   [Root required](/docs/rules/design/root-required.md)
 - You wait for something to finish, or write a loop that waits: [No polling
