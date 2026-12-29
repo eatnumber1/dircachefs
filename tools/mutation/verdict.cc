@@ -111,6 +111,13 @@ Verdict JudgeTla(const ProgramOutcome &outcome) {
   if (outcome.exit_code == kBazelBuildFailed && failure.too_long) {
     return {.status = MutantStatus::kKilled, .killer = std::move(failure.test)};
   }
+  // TLC ends with status 255 then, as at a fault of the machine, so the action
+  // fails and no test tells of it.
+  if (outcome.exit_code == kBazelBuildFailed &&
+      absl::StrContains(outcome.output,
+                        "\nError: current state is not a legal state\n")) {
+    return {.status = MutantStatus::kInvalid};
+  }
   if (outcome.exit_code != kBazelTestsFailed) {
     return {.status = MutantStatus::kError};
   }
