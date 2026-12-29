@@ -133,8 +133,15 @@ absl::StatusOr<SqliteFileRun> RunFile(std::string_view tag,
                                       std::string_view file) {
   RETURN_IF_ERROR(Mkdir(dir));
   std::string testfixture = absl::StrCat(kRoot, "/sqlite/testfixture");
-  std::vector<std::string> argv = {testfixture,
-                                   absl::StrCat(kRoot, "/sqlite/test/", file)};
+  // Seed Tcl's rand() identically for native and dcfs so randomized tests
+  // (such as crash.test's crash-4.* loop) run the exact same subtests on both
+  // sides; testfixture and tester.tcl have no --seed flag (src/tclsqlite.c).
+  std::string entry_path = absl::StrCat(TestTmp(), "/entry-", tag, "-", file);
+  RETURN_IF_ERROR(WriteFile(
+      entry_path,
+      absl::StrCat("expr {srand(1)}\nset argv0 {", kRoot, "/sqlite/test/", file,
+                   "}\nset argv {}\nsource $argv0\n")));
+  std::vector<std::string> argv = {testfixture, entry_path};
   // Tcl looks at /usr/lib/tcl8.6 by default; the rootfs is mounted at kRoot.
   std::vector<std::pair<std::string, std::string>> environment = {
       {"TCL_LIBRARY", absl::StrCat(kRoot, "/usr/lib/tcl8.6")}};
