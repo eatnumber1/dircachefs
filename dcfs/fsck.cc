@@ -37,7 +37,6 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_join.h"
-#include "absl/strings/str_split.h"
 #include "bedrock/backing_syscalls.h"
 #include "bedrock/escape.h"
 #include "bedrock/fd.h"
@@ -983,9 +982,7 @@ int FsckMain(std::span<const std::string> words) {
     }
     options = *std::move(found);
   }
-  const std::vector<std::string> option_list =
-      absl::StrSplit(options, ',', absl::SkipEmpty());
-  absl::StatusOr<HelperOptions> split = SplitHelperOptions(option_list);
+  absl::StatusOr<HelperOptions> split = ParseHelperOptionList(options);
   if (!split.ok()) {
     LOG(ERROR) << split.status();
     return kFsckOperational;

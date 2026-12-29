@@ -244,7 +244,7 @@ dcfs/dir_cache_fs_times_test.cc|TEST_F|failure_dropped|1
 dcfs/dir_cache_fs_times_test.cc|TEST_F|status_without_builder|1
 dcfs/dir_cache_fs_xattr_test.cc|TEST_F|status_dropped|1
 dcfs/file_handle_test.cc|SetUp|concurrency-mt-unsafe|1
-dcfs/fsck.cc|FsckMain|const_local_value|2
+dcfs/fsck.cc|FsckMain|const_local_value|1
 dcfs/fsck.cc|FstabOptions|const_local_value|1
 dcfs/fsck.cc|FstabOptions|performance-no-automatic-move|1
 dcfs/fsck.cc|Inspect|capturing_mutating_lambda|2
