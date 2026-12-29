@@ -52,7 +52,8 @@ void CheckIsOpen(int fd) {
 }
 
 ObjectState StateOf(const FileRows &rows) {
-  return {.links = g_open.links_there,
+  return {.on_nfs = g_open.on_nfs,
+          .links = g_open.links_there,
           .change_unsynced = g_open.change_unsynced,
           .store_unsynced = g_open.store_unsynced,
           .row = rows.exists,
@@ -92,7 +93,7 @@ void DropRows() {
 bool IsUnseen() {
   const Context &ctx = *g_open.ctx;
   return Any(
-      ctx.open_files->contains(g_open.id),
+      g_open.suspect, ctx.open_files->contains(g_open.id),
       ctx.open_for_write->contains(g_open.id), ctx.written->Contains(g_open.id),
       ctx.removed->Reinstated(g_open.id), ctx.dead_held.contains(g_open.id));
 }
@@ -131,10 +132,15 @@ void RowComesBack(bool held) {
 
 struct statx ReadTheFile() {
   struct statx stx = AnyStatx();
-  Assume(stx.stx_nlink <= g_open.links_there);
-  Assume(!g_open.exists || !g_open.known ||
-         stx.stx_nlink == g_open.links_there);
-  g_open.links_there = stx.stx_nlink;
+  if (g_open.on_nfs) {
+    Assume(Any(stx.stx_nlink == g_open.links_there,
+               All(g_open.suspect, stx.stx_nlink > g_open.links_there)));
+  } else {
+    Assume(stx.stx_nlink <= g_open.links_there);
+    Assume(!g_open.exists || !g_open.known ||
+           stx.stx_nlink == g_open.links_there);
+    g_open.links_there = stx.stx_nlink;
+  }
   if (g_open.released.has_value() &&
       *g_open.released == WrittenFiles::StoreFields::Of(stx)) {
     g_open.store_unsynced =

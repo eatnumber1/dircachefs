@@ -56,6 +56,11 @@ struct OpenGhost : FileRows {
   int64_t id = 0;
   // What dcfs has in memory (open_file_state.h).
   const Context *absl_nullable ctx = nullptr;
+  // Whether SOURCE is on NFS, where only dcfs changes the file's links; and
+  // whether the client may have made a name of its own of it there, which a
+  // read may then count (HiddenFiles::IsSuspect).
+  bool on_nfs = false;
+  bool suspect = false;
   // The rows as a power cut may leave them: any that there were since the last
   // commit that was durable, which one is chosen as it goes.
   FileRows on_disk;

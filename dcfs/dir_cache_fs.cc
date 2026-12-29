@@ -1081,8 +1081,9 @@ void DirCacheFS::LeaveHiddenNames() {
   if (!ctx_.hidden_files.has_value()) return;
   HiddenFiles &hidden_files = *ctx_.hidden_files;
   if (mount_gone_) {
-    // What dcfs itself has open the client would give a name of its own. No
-    // other descriptor of a file is left here.
+    // What dcfs itself has open the client would give a name of its own. A
+    // delete that was refused, or a removal that nobody could read, may have a
+    // descriptor yet, until dcfs has ended (row F3214).
     open_files_.Clear();
     for (const HiddenFiles::HiddenName &hidden : hidden_files.Names()) {
       if (!hidden_files.IsPrior(hidden)) RemoveHiddenName(hidden_files, hidden);
@@ -1156,6 +1157,9 @@ void DirCacheFS::RetiredInMemory(InodeId id,
     return;
   }
   NoteHeldGeneration(ctx_, id, row->fuse_gen);
+  // The NFS client gives a file that is open a name of its own instead of
+  // removing it.
+  held.reset();
   RemoveHiddenNames(row->backing_ino);
 }
 

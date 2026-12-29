@@ -96,6 +96,7 @@ RawRow RowRead(Context &, InodeId id) {
     status = NoRow();
   }
   if (!status.ok()) raw.status = Inlined(status);
+  raw.value.st.st_nlink = g_open.links;
   Check(g_forget.row_reads < ForgetGhost::kMostReads, "row-reads");
   bool unread = !status.ok() && !absl::IsNotFound(status);
   g_forget.rows_unread[g_forget.row_reads++] = unread ? raw.status : 0;

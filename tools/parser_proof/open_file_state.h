@@ -281,7 +281,8 @@ inline ObjectState ObjectIn(DirCacheFS &fs, const FileRows &rows,
   // (One whose last release could not be recorded stays in OpenFilesHeld.)
   file.open = SharedFdOf(fs, kId).held;
   file.written = IsAWrittenFile(fs);
-  file.unseen = Any(OpenFilesHeld(fs).contains(kId), writing, file.written);
+  file.unseen = Any(g_open.suspect, OpenFilesHeld(fs).contains(kId), writing,
+                    file.written);
   file.to_be_deleted = RefusedDeletes(fs).contains(kId);
   // (Of one that is not open any more nothing is missing.)
   file.unrecorded =

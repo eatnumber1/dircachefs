@@ -21,7 +21,11 @@ struct ReleaseCounts {
   bool read = false;
   struct statx stx{};
   bool unlinked = false;
-  // How often the row was read, and whether the first read failed.
+  // On NFS: whether the row was read for its links before the last open ended,
+  // and whether it had none, whatever a read of the file says.
+  bool name_looked_up = false;
+  bool has_no_name = false;
+  // How often the row was read otherwise, and whether the first read failed.
   int row_reads = 0;
   bool row_unread = false;
   // Whether the row was deleted.

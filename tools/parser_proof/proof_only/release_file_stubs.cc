@@ -21,6 +21,7 @@
 #include "dcfs/context.h"
 #include "dcfs/metadata_cache.h"
 #include "tools/parser_proof/io_ghost.h"
+#include "tools/parser_proof/nfs_file_ghost.h"
 #include "tools/parser_proof/open_ghost.h"
 #include "tools/parser_proof/proof_only/raw_answer.h"
 #include "tools/parser_proof/release_counts_ghost.h"
@@ -41,8 +42,30 @@ bool MayBeWritten(const Context &ctx) {
 struct statx ReadToRelease() {
   g_counts.stx = ReadTheFile();
   g_counts.read = true;
-  g_counts.unlinked = g_counts.stx.stx_nlink == 0;
+  g_counts.unlinked = g_counts.stx.stx_nlink == 0 || g_counts.has_no_name;
   return g_counts.stx;
+}
+
+// On NFS, DirCacheFS::HasNoName's read before the last open ends: the first one
+// of a reader's release, and the second of a last writer's. Nobody is told if
+// it fails.
+bool ReadsWhetherItHasAName(const Context &ctx) {
+  bool of_a_writer = MayBeWritten(ctx) || g_open.writes_ended != 0;
+  return g_open.on_nfs && !g_counts.name_looked_up &&
+         g_counts.row_reads == (of_a_writer ? 1 : 0);
+}
+
+// That read, or the code of its failure.
+int NameLookedUp() {
+  g_counts.name_looked_up = true;
+  if (Either("name-unread")) {
+    return static_cast<int>(absl::StatusCode::kInternal);
+  }
+  if (!g_open.exists) return static_cast<int>(absl::StatusCode::kNotFound);
+  g_counts.has_no_name = g_open.links == 0;
+  // (Without a read of the file the row stays, though it has none.)
+  if (g_counts.read && g_counts.has_no_name) g_counts.unlinked = true;
+  return 0;
 }
 
 // `failed`, which is kept in `told`.
@@ -85,10 +108,18 @@ struct RawRow {
 };
 RawRow RowRead(Context &,
                InodeId id) __asm__("_ZN4dcfs7GetAttrERNS_7ContextEl");
-RawRow RowRead(Context &, InodeId id) {
+RawRow RowRead(Context &ctx, InodeId id) {
   Check(id == g_open.id, "row-inode");
   RawRow raw = {.status = Inlined(0), .value = {}};
-  raw.value.valid = !g_counts.unlinked && Either("valid");
+  raw.value.st.st_nlink = g_open.links;
+  raw.value.backing_ino = kFileIno;
+  if (ReadsWhetherItHasAName(ctx)) {
+    raw.status = Inlined(NameLookedUp());
+    return raw;
+  }
+  // (dcfs never has the attributes of a file without a name for current.)
+  bool unnamed = g_counts.unlinked || (g_open.on_nfs && g_open.links == 0);
+  raw.value.valid = !unnamed && Either("valid");
   if (!g_open.exists) {
     raw.status = Inlined(static_cast<int>(absl::StatusCode::kNotFound));
   } else if (OpenFails("get-attr")) {
@@ -167,6 +198,7 @@ absl::Status DeleteInode(Context &, InodeId id,
                          absl::FunctionRef<void()> deleted) {
   Check(id == g_open.id, "delete-inode");
   Check(g_counts.read && g_counts.unlinked, "deleted-without-a-look");
+  Check(g_open.links_there == 0, "deleted-with-a-link");
   if (OpenFails("delete")) {
     return Told({absl::StatusCode::kInternal, ""}, g_counts.undeleted);
   }

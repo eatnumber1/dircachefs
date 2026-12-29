@@ -13659,10 +13659,43 @@ cc_library(
 )
 
 cc_library(
+    name = "nfs_file_ghost",
+    hdrs = ["nfs_file_ghost.h"],
+    deps = ["//dcfs:context"],
+)
+
+cc_library(
+    name = "nfs_file_stubs",
+    srcs = ["proof_only/nfs_file_stubs.cc"],
+    deps = [
+        ":cache_invariant",
+        ":cleared",
+        ":io_ghost",
+        ":nfs_file_ghost",
+        ":open_file_state",
+        ":open_ghost",
+        "//dcfs:context",
+        "//dcfs:hidden_files",
+        "//dcfs:hidden_name_notes",
+        "//dcfs:silly_renames",
+        "@absl//absl/base:nullability",
+    ],
+)
+
+# The symbols that nfs_file_stubs.cc defines.
+NFS_FILE_MEMBERS = [
+    "_ZN4dcfs10DirCacheFS16LeaveHiddenNamesEv",
+    "_ZN4dcfs10DirCacheFS17RemoveHiddenNamesEm",
+]
+
+NFS_FILE_STUBS = NFS_FILE_MEMBERS + ["_ZN4dcfs11HiddenFiles9ForgottenEl"]
+
+cc_library(
     name = "release_file_stubs",
     srcs = ["proof_only/release_file_stubs.cc"],
     deps = [
         ":io_ghost",
+        ":nfs_file_ghost",
         ":open_ghost",
         ":raw_answer",
         ":release_counts_ghost",
@@ -13736,6 +13769,7 @@ cc_library(
 )
 
 OPEN_DEPS = [
+    ":nfs_file_ghost",
     ":open_file_state",
     ":open_ghost",
     "//dcfs:dir_cache_fs",
@@ -14938,6 +14972,62 @@ call_proof(
     ],
 )
 
+# The same on NFS.
+call_proof(
+    name = "release_file_on_nfs",
+    src = "dir_cache_fs.cc",
+    defines = ["NFS"],
+    last = [":log_ghost_stubs"],
+    not_inlined = NFS_FILE_MEMBERS,
+    plants = [
+        (
+            "a_clients_name_counted",
+            "row-of-no-link",
+            "    delete_row = released.stx_nlink == 0 || has_no_name;\n",
+            "    delete_row = released.stx_nlink == 0 ||\n" +
+            "                 (has_no_name && released.stx_nlink == 0);\n",
+        ),
+        (
+            "closed_after_its_names",
+            "removed-while-open",
+            "  held.reset();\n  RemoveHiddenNames(",
+            "  RemoveHiddenNames(",
+        ),
+        (
+            "hidden_name_left",
+            "names-of-a-closed-file",
+            "  RemoveHiddenNames(row->backing_ino);\n" +
+            "}\n",
+            "}\n",
+        ),
+        (
+            "a_needed_files_name_lost",
+            "names-of-a-closed-file",
+            "    removed_.Keep(id, RemovedFile{.row = *row, .fd = *std::move(" +
+            "held)});\n",
+            "    removed_.Keep(id, RemovedFile{.row = *row, .fd = *std::move(" +
+            "held)});\n" +
+            "    RemoveHiddenNames(row->backing_ino);\n",
+        ),
+    ],
+    replaced = NFS_FILE_STUBS + OPEN_STUBS + RELEASE_FILE_STUBS +
+               NO_SQLITE_STUBS,
+    source = "proof_only/harness_release_file.cc",
+    stubs = [
+        ":nfs_file_stubs",
+        ":no_sqlite_stubs",
+        "@bedrock//bedrock/proof:log_stubs",
+        ":open_stubs",
+        ":small_table_stub",
+        ":release_file_stubs",
+    ],
+    deps = OPEN_DEPS + [
+        ":log_ghost",
+        ":release_counts_ghost",
+        "@absl//absl/base:nullability",
+    ],
+)
+
 # A close (flush_stubs.cc).
 cc_library(
     name = "flush_ghost",
@@ -15394,17 +15484,32 @@ cc_library(
     ],
 )
 
+# The symbols that stop_stubs.cc defines.
+STOP_MEMBERS = [
+    "_ZN4dcfs10DirCacheFS17ForgetEveryRecordEv",
+    "_ZN4dcfs10DirCacheFS19RetryRefusedDeletesEv",
+    "_ZN4dcfs10DirCacheFS25EndHoldsNothingCanStoreToEv",
+]
+
+STOP_STUBS = STOP_MEMBERS + [
+    "_ZN4dcfs12WarnUncachedERNS_7ContextElRKN4absl12lts_202608176StatusE" +
+    "NSt3__117basic_string_viewIcNS7_11char_traitsIcEEEE",
+    "_ZN4dcfs14NoteWriteErrorERNS_7ContextEli",
+    "_ZN4dcfs16NoOpenFileBesideERKN7bedrock14FileDescriptorE",
+    "_ZN4dcfs17FillReleasedAttrsERNS_7ContextElRKN7bedrock14FileDescript" +
+    "orEbbP5statx",
+    "_ZN4dcfs17UnheardWriteErrorERNS_7ContextERKN7bedrock14FileDescripto" +
+    "rE",
+    "_ZN4dcfs9OpenToAskERKN7bedrock14FileDescriptorE",
+]
+
 call_proof(
     name = "stop_opens",
     src = "dir_cache_fs.cc",
     # (WrittenFiles has a B-tree.)
     asserts = False,
     last = [":log_ghost_stubs"],
-    not_inlined = [
-        "_ZN4dcfs10DirCacheFS17ForgetEveryRecordEv",
-        "_ZN4dcfs10DirCacheFS19RetryRefusedDeletesEv",
-        "_ZN4dcfs10DirCacheFS25EndHoldsNothingCanStoreToEv",
-    ],
+    not_inlined = STOP_MEMBERS,
     plants = [
         (
             "another_inode_told",
@@ -15748,22 +15853,52 @@ call_proof(
             "    // Closes",
         ),
     ],
-    replaced = OPEN_STUBS + NO_SQLITE_STUBS + [
-        "_ZN4dcfs10DirCacheFS17ForgetEveryRecordEv",
-        "_ZN4dcfs10DirCacheFS19RetryRefusedDeletesEv",
-        "_ZN4dcfs10DirCacheFS25EndHoldsNothingCanStoreToEv",
-        "_ZN4dcfs12WarnUncachedERNS_7ContextElRKN4absl12lts_202608176StatusE" +
-        "NSt3__117basic_string_viewIcNS7_11char_traitsIcEEEE",
-        "_ZN4dcfs14NoteWriteErrorERNS_7ContextEli",
-        "_ZN4dcfs16NoOpenFileBesideERKN7bedrock14FileDescriptorE",
-        "_ZN4dcfs17FillReleasedAttrsERNS_7ContextElRKN7bedrock14FileDescript" +
-        "orEbbP5statx",
-        "_ZN4dcfs17UnheardWriteErrorERNS_7ContextERKN7bedrock14FileDescripto" +
-        "rE",
-        "_ZN4dcfs9OpenToAskERKN7bedrock14FileDescriptorE",
-    ] + SORT_ONE_STUB,
+    replaced = OPEN_STUBS + NO_SQLITE_STUBS + STOP_STUBS + SORT_ONE_STUB,
     source = "proof_only/harness_stop.cc",
     stubs = [
+        "@bedrock//bedrock/proof:log_stubs",
+        ":open_stubs",
+        ":no_sqlite_stubs",
+        ":small_table_stub",
+        ":sort_one_stub",
+        ":stop_stubs",
+    ],
+    deps = OPEN_DEPS + [
+        ":log_ghost",
+        ":stop_ghost",
+        "//dcfs:mounts_below",
+    ],
+)
+
+# The same on NFS.
+call_proof(
+    name = "stop_opens_on_nfs",
+    src = "dir_cache_fs.cc",
+    asserts = False,
+    defines = ["NFS"],
+    last = [":log_ghost_stubs"],
+    not_inlined = STOP_MEMBERS + NFS_FILE_MEMBERS,
+    plants = [
+        (
+            "hidden_names_left",
+            "hidden-names-left",
+            "  LeaveHiddenNames();\n",
+            "",
+        ),
+        (
+            "a_written_files_descriptor_kept",
+            "removed-while-open",
+            "  written_.Clear();\n" +
+            "  LeaveHiddenNames();\n",
+            "  LeaveHiddenNames();\n" +
+            "  written_.Clear();\n",
+        ),
+    ],
+    replaced = OPEN_STUBS + NO_SQLITE_STUBS + STOP_STUBS + NFS_FILE_STUBS +
+               SORT_ONE_STUB,
+    source = "proof_only/harness_stop.cc",
+    stubs = [
+        ":nfs_file_stubs",
         "@bedrock//bedrock/proof:log_stubs",
         ":open_stubs",
         ":no_sqlite_stubs",
@@ -16970,6 +17105,96 @@ call_proof(
         "@fusewire//fusewire:fuse_wire",
     ],
 )
+
+# The same on NFS.
+[
+    call_proof(
+        name = "forget_%s_on_nfs" % name,
+        src = "dir_cache_fs.cc",
+        defines = [
+            "GIVES=" + gives,
+            "NFS",
+        ],
+        last = [":log_ghost_stubs"],
+        not_inlined = NFS_FILE_MEMBERS,
+        plants = plants,
+        replaced = NFS_FILE_STUBS + OPEN_STUBS + FORGET_STUBS + NO_SQLITE_STUBS,
+        source = "proof_only/harness_forget.cc",
+        stubs = [
+            ":nfs_file_stubs",
+            ":no_sqlite_stubs",
+            ":forget_stubs",
+            "@bedrock//bedrock/proof:log_stubs",
+            ":open_stubs",
+            ":small_table_stub",
+        ],
+        deps = OPEN_DEPS + [
+            ":forget_ghost",
+            ":log_ghost",
+            ":written_forgotten",
+            "//dcfs:written_files",
+            "@absl//absl/base:nullability",
+            "@fusewire//fusewire:fuse_wire",
+        ],
+    )
+    for name, gives, plants in [
+        (
+            "less",
+            "kLess",
+            [
+                (
+                    "hidden_name_waits_too_early",
+                    "names-wait",
+                    "  if (DropLookups(lookups_, id, nlookup)) {\n",
+                    "  ctx_.hidden_files->Forgotten(id);\n" +
+                    "  if (DropLookups(lookups_, id, nlookup)) {\n",
+                ),
+            ],
+        ),
+        (
+            "all",
+            "kAll",
+            [
+                (
+                    "hidden_name_never_waits",
+                    "names-wait",
+                    "  if (ctx_.hidden_files.has_value()) " +
+                    "ctx_.hidden_files->Forgotten(id);\n",
+                    "",
+                ),
+                (
+                    "a_named_files_hidden_name",
+                    "names-of-a-forgotten-file",
+                    "it != removed_.end() && !it->second.named) {\n",
+                    "it != removed_.end()) {\n",
+                ),
+                (
+                    "removed_while_open",
+                    "removed-while-open",
+                    "  ForgetRecord(id, ReinstatedHold::kNone);\n" +
+                    "  if (hidden.has_value()) RemoveHiddenNames(*hidden);\n",
+                    "  if (hidden.has_value()) RemoveHiddenNames(*hidden);\n" +
+                    "  ForgetRecord(id, ReinstatedHold::kNone);\n",
+                ),
+            ],
+        ),
+        (
+            "too_many",
+            "kTooMany",
+            [],
+        ),
+        (
+            "uncounted",
+            "kUncounted",
+            [],
+        ),
+        (
+            "the_rest_again",
+            "kTheRestAgain",
+            [],
+        ),
+    ]
+]
 
 call_proof(
     name = "table_counted",
