@@ -152,7 +152,7 @@
 # materially faster, or behaves differently, with one. The evidence is the
 # measurement: times at 1 CPU against 2 and the limit it hit. Two cases are
 # not measurements: "goes to 1 CPU: no gain measured" marks a test whose cpus
-# Product is lowering (the row stays until that change lands), and "not
+# are being lowered (the row stays until that change lands), and "not
 # measured" marks the manual xfstests targets, which run the runner of the
 # measured xfstests_{1..23}_test_* shards.
 #
