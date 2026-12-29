@@ -132,7 +132,7 @@ TEST(JudgedBaseTest, CoverageJudgesEveryPushAndPullRequest) {
   EXPECT_THAT(EventsWithoutCoverage(ParseWorkflow("jobs:\n")), SizeIs(2));
 }
 
-TEST(RunnersTest, APushLeavesRunnersToTheMergeQueue) {
+TEST(RunnersTest, APushLeavesRunnersToTheOtherRuns) {
   EXPECT_THAT(RunnerProblems(WorkflowOf(kCi)), IsEmpty());
 }
 
@@ -146,9 +146,9 @@ TEST(RunnersTest, AJobThatTakesMoreIsRejected) {
       ElementsAre(HasSubstr(absl::StrCat("a push holds ", kRunnersOfAPush + 1,
                                          " runners at once"))));
   EXPECT_THAT(
-      RunnerProblems(CiEditedFrom(
-          "msan", {.old_text = "      max-parallel: 1\n", .new_text = ""})),
-      ElementsAre(HasSubstr("msan 3")));
+      RunnerProblems(CiEditedFrom("msan", {.old_text = "shard: [0, 1, 2]",
+                                           .new_text = "shard: [0, 1, 2, 3]"})),
+      ElementsAre(HasSubstr("msan 4")));
 }
 
 TEST(RunnersTest, JobsThatTakeTurnsCountOnce) {
