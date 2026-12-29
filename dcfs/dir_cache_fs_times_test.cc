@@ -2711,6 +2711,9 @@ TEST_F(ListingAtimeTest, AReadingOfTheNamesMovesNone) {
   EXPECT_THAT(reading.end, IsOk());
   EXPECT_EQ(reading.names.size(), 1u);
   EXPECT_TRUE(reading.names.contains("f"));
+  ASSERT_OK_AND_ASSIGN(struct stat parent,
+                       BackingFstatat(DirFd::Cwd(), Path("d/.."), 0));
+  EXPECT_EQ(reading.dot_dot, parent.st_ino);
   EXPECT_EQ(BackingAtime(Path("d")), old_);
 }
 

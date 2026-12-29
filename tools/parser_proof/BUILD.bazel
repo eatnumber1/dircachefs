@@ -12185,6 +12185,1388 @@ call_proof(
     ],
 )
 
+cc_library(
+    name = "listing_ghost",
+    hdrs = ["listing_ghost.h"],
+    deps = [
+        "//dcfs:metadata_cache",
+        "//dcfs:open_files",
+        "@absl//absl/base:nullability",
+    ],
+)
+
+cc_library(
+    name = "listing_stubs",
+    srcs = [
+        "proof_only/listing_stubs.cc",
+        "proof_only/runtime_stubs.cc",
+    ],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":io_ghost",
+        ":listing_ghost",
+        "//dcfs:backing",
+        "//dcfs:context",
+        "//dcfs:interruption_point",
+        "//dcfs:metadata_cache",
+        "//dcfs:open_files",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@bedrock//bedrock:status",
+        "@fusewire//fusewire:fuse_request",
+        "@fusewire//fusewire:fuse_wire",
+    ],
+    alwayslink = True,
+)
+
+LISTING_NOT_INLINED = [
+    "_ZN4dcfs10DirCacheFS11CountLookupEl",
+    ("_ZN4dcfs10DirCacheFS12EntryForAttrElNS_10CachedAttrENSt3__18optiona" +
+     "lINS_17InterruptionPointEEE"),
+    "_ZN4dcfs10DirCacheFS12NoteLifetimeElNS_12LifetimeStepEm",
+    "_ZN4dcfs10DirCacheFS12StampListingElm",
+    "_ZN4dcfs10DirCacheFS16SettleReinstatedEv",
+    "_ZN4dcfs10DirCacheFS17SettlePlaceholderEl",
+    "_ZN4dcfs10DirCacheFS21KernelSearchesRightlyEl",
+    "_ZN4dcfs10DirCacheFS8EntryForElNSt3__18optionalINS_17InterruptionPointEEE",
+]
+
+# (Beside what the strings need: crux knows no subtraction that ends at 0.)
+LISTING_REWRITE = TIMEOUT_COPY_REWRITE + ANY_STACK_REWRITE + [
+    (
+        "^declare i64 @llvm\\.usub\\.sat\\.i64\\(.*",
+        "define internal i64 @proof_usub_sat(i64 %a, i64 %b) { " +
+        "%more = icmp ugt i64 %a, %b " +
+        "%less = sub i64 %a, %b " +
+        "%got = select i1 %more, i64 %less, i64 0 " +
+        "ret i64 %got }",
+    ),
+    ("@llvm\\.usub\\.sat\\.i64\\(", "@proof_usub_sat("),
+]
+
+LISTING_REPLACED = [
+    ("_ZN4dcfs10NoteInRootERNS_7ContextENSt3__117basic_string_viewIcNS2_" +
+     "11char_traitsIcEEEEl"),
+    ("_ZN4dcfs11FuseRequest13ReplyDirsPlusENSt3__14spanINS_16FuseDirEntr" +
+     "yPlusELm18446744073709551615EEEm"),
+    ("_ZN4dcfs11FuseRequest9ReplyDirsENSt3__14spanINS_12FuseDirEntryELm1" +
+     "8446744073709551615EEEm"),
+    ("_ZN4dcfs11ListEntriesERNS_7ContextEllNS_9ListingOfEN4absl12lts_202" +
+     "6081711FunctionRefIFNS4_8StatusOrIbEENSt3__117basic_string_viewIcN" +
+     "S8_11char_traitsIcEEEEllPKNS_10CachedAttrEPKNS_8ListedAsEEEEl"),
+    "_ZN4dcfs12ReadingWaitsERNS_7ContextEl",
+    ("_ZN4dcfs12ResolveNamesERNS_7ContextElNSt3__14spanIKNS2_12basic_str" +
+     "ingIcNS2_11char_traitsIcEENS2_9allocatorIcEEEELm184467440737095516" +
+     "15EEEb"),
+    "_ZN4dcfs13MayWarnUnreadERNS_7ContextE",
+    "_ZN4dcfs14CachedParentOfERNS_7ContextEl",
+    "_ZN4dcfs14ReadNamesAloneERNS_7ContextEll",
+    "_ZN4dcfs15GetListingStateERNS_7ContextEllNS_9ListingOfE",
+    "_ZN4dcfs15IsNeverRecordedERKNS_7ContextEl",
+    "_ZN4dcfs15ListUnknownRowsERNS_7ContextElllNS_9ListingOfE",
+    "_ZN4dcfs17ListUntilCompleteERNS_7ContextEl",
+    ("_ZN4dcfs19MayHaveNameOfClientERKNS_7ContextENSt3__117basic_string_" +
+     "viewIcNS3_11char_traitsIcEEEE"),
+    "_ZN4dcfs24AskAgainForNamesOfClientERNS_7ContextEl",
+    "_ZN4dcfs7GetAttrERNS_7ContextEl",
+    "_ZN4dcfs8DirEpochERNS_7ContextEl",
+    ("_ZN4dcfs8ParentOfERNS_7ContextElNSt3__18optionalINS_17Interruption" +
+     "PointEEE"),
+    "_ZN4dcfs9OpenFiles11DirectoryOfEm",
+    SORTED_STRINGS,
+    "_Znwm",
+]
+
+# What crux must find in a run of the proof of a listing: a mistake in
+# dir_cache_fs.cc, by the run that finds it.
+LISTING_PLANTS = {
+    "list_one_backing_from_01": [
+        (
+            "parent_read_after_a_failure",
+            "reads-on-after-a-failure",
+            "  if (open.read_failed) return CachedParentOf(ctx_, dir);",
+            "  if (open.read_failed && dir == 0) return CachedParentOf(ctx_, dir);",
+        ),
+        (
+            "names_before_the_failure_given_twice",
+            "a-name-twice",
+            "    entries.clear();\n" +
+            "    return ListNames(",
+            "    return ListNames(",
+        ),
+    ],
+    "list_one_backing_from_23": [
+        (
+            "failure_is_the_answer",
+            "answer",
+            "  if (open.read_failed || !IsReadFailure(listed)) return listed;",
+            "  if (open.read_failed || !listed.ok()) return listed;",
+        ),
+    ],
+    "list_one_backing_then_from_23": [
+        (
+            "second_failure_is_the_end",
+            "an-error-as-the-end",
+            "  open.read_failed = true;\n" +
+            "  return list(open);",
+            "  open.read_failed = true;\n" +
+            "  absl::Status again = list(open);\n" +
+            "  return IsReadFailure(again) ? absl::OkStatus() : again;",
+        ),
+    ],
+    "list_one_changes_meanwhile": [
+        (
+            "change_is_eio",
+            "another-errno",
+            "        EAGAIN, absl::StrCat(\"Directory \", dir, \" changed while \",",
+            "        EIO, absl::StrCat(\"Directory \", dir, \" changed while \",",
+        ),
+        (
+            "change_is_the_end",
+            "an-error-as-the-end",
+            "      ctx_.events->ListChecked(ctx_, dir, false);\n" +
+            "      return resolved.stopped;",
+            "      ctx_.events->ListChecked(ctx_, dir, false);\n" +
+            "      return std::move(known.listed);",
+        ),
+    ],
+    "list_one_interrupt": [
+        (
+            "names_lost_to_an_interrupt",
+            "names-lost-to-an-interrupt",
+            "  if (count > 0 && GetErrnoFromStatus(built).value_or(0) == EINTR) {",
+            "  if (count > 9 && GetErrnoFromStatus(built).value_or(0) == EINTR) {",
+        ),
+        (
+            "interrupt_before_the_first_entry_is_the_end",
+            "an-error-as-the-end",
+            "  if (count > 0 && GetErrnoFromStatus(built).value_or(0) == EINTR) {",
+            "  if (count < 99 && GetErrnoFromStatus(built).value_or(0) == EINTR) {",
+        ),
+        (
+            "first_entry_can_be_interrupted",
+            "names-lost-to-an-interrupt",
+            "  if (entries.empty()) return std::nullopt;\n" +
+            "  return point;",
+            "  if (entries.size() > entries.max_size()) " +
+            "return std::nullopt;\n" +
+            "  return point;",
+        ),
+    ],
+    "list_one_none": [
+        (
+            "dot_dot_given_again",
+            "a-name-given-again",
+            "  if (dots && off < 2) {",
+            "  if (dots && off < 3) {",
+        ),
+        (
+            "file_given_as_a_directory",
+            "another-type",
+            "    st.st_mode = attr->st.st_mode;",
+            "    st.st_mode = S_IFDIR;",
+        ),
+        (
+            "stamp_forgotten",
+            "access-time",
+            "  StampListing(dir, fh);\n" +
+            "  return req.ReplyDirs(entries, size);",
+            "  return req.ReplyDirs(entries, size);",
+        ),
+    ],
+    "list_one_no_parent_from_1": [
+        (
+            "parent_without_its_number",
+            "another-number",
+            "  if (reading.has_value()) st.st_ino = reading->dot_dot.value_or(0);",
+            "  if (reading.has_value()) st.st_ino = reading->dot_dot.has_value();",
+        ),
+    ],
+    "list_one_read_short": [
+        (
+            "names_end_without_the_error",
+            "an-error-as-the-end",
+            "  RETURN_IF_ERROR(ShortListingOnInterrupt(built, entries.size()));\n" +
+            "  if (entries.empty() && open.reading.has_value()) return open.reading->end;",
+            "  RETURN_IF_ERROR(ShortListingOnInterrupt(built, entries.size()));",
+        ),
+        (
+            "error_before_the_names",
+            "names-lost-to-an-error",
+            "  RETURN_IF_ERROR(ShortListingOnInterrupt(built, entries.size()));\n" +
+            "  if (entries.empty() &&",
+            "  RETURN_IF_ERROR(ShortListingOnInterrupt(built, entries.size()));\n" +
+            "  if (",
+        ),
+    ],
+    "list_two_none": [
+        (
+            "offset_of_the_name_itself",
+            "another-offset",
+            "                         .off = e.next_cursor + 2});\n" +
+            "      continue;\n" +
+            "    }\n" +
+            "    // A stub",
+            "                         .off = e.next_cursor + 1});\n" +
+            "      continue;\n" +
+            "    }\n" +
+            "    // A stub",
+        ),
+        (
+            "offset_of_a_known_name",
+            "another-offset",
+            ".stbuf = st, .off = e.next_cursor + 2});",
+            ".stbuf = st, .off = e.next_cursor + 1});",
+        ),
+    ],
+    "list_two_room": [
+        (
+            "room_of_the_dots_forgotten",
+            "too-long",
+            "  if (off < 2) used += DirEntrySize(\"..\");",
+            "  if (off < 0) used += DirEntrySize(\"..\");",
+        ),
+        (
+            "name_that_fits_is_left_out",
+            "an-error-as-the-end",
+            "        known.full = size > known.room;",
+            "        known.full = size >= known.room;",
+        ),
+        (
+            "unknown_name_passed_over",
+            "a-name-missed",
+            "        if (next_cursor > end) return false;",
+            "        if (next_cursor > end && end < 0) return false;",
+        ),
+    ],
+    "list_plus_one_backing_from_0": [
+        (
+            "failure_forgotten",
+            "reads-on-after-a-failure",
+            "    open.read_failed |= IsReadFailure(entry.status());",
+            "    open.read_failed |= entry.ok();",
+        ),
+        (
+            "unread_object_given_as_read",
+            "an-object-that-was-not-read",
+            "  EntryReply name_alone{};\n",
+            "  EntryReply name_alone{};\n" +
+            "  name_alone.nodeid = static_cast<uint64_t>(id);\n",
+        ),
+        (
+            "unread_object_without_its_number",
+            "another-number",
+            "  name_alone.attr.st_ino = row.backing_ino;\n",
+            "",
+        ),
+        (
+            "known_attributes_not_given",
+            "an-entry-left-out",
+            "      if (e.attr.has_value()) return EntryForAttr(e.child, *e.attr, point);",
+            "      if (e.attr.has_value() && !open.read_failed) {\n" +
+            "        return EntryForAttr(e.child, *e.attr, point);\n" +
+            "      }",
+        ),
+    ],
+    "list_plus_one_gone_name_from_23": [
+        (
+            "gone_name_is_the_end",
+            "an-error-as-the-end",
+            "  } while (entries.empty() && !listed.empty());",
+            "  } while (entries.empty() && listed.empty() && size == 0);",
+        ),
+        (
+            "gone_name_is_the_answer",
+            "read-alone-for-nothing",
+            "    if (!entry.ok() && CarriedErrno(RequireAttr(e.child).status()) == ESTALE) {",
+            "    if (!entry.ok() && CarriedErrno(RequireAttr(e.child).status()) == EXDEV) {",
+        ),
+    ],
+    "list_plus_one_none": [
+        (
+            "lookup_not_counted",
+            "lookups-counted",
+            "      CountLookup(static_cast<InodeId>(e.entry.nodeid));\n" +
+            "      NoteLifetime",
+            "      NoteLifetime",
+        ),
+    ],
+    "list_plus_one_read_short": [
+        (
+            "plus_ends_without_the_error",
+            "an-error-as-the-end",
+            "  } while (entries.empty() && !listed.empty());\n" +
+            "  if (entries.empty() && open.reading.has_value()) return open.reading->end;",
+            "  } while (entries.empty() && !listed.empty());",
+        ),
+    ],
+    "list_one_read_nothing": [
+        (
+            "dots_of_a_reading_without",
+            "a-dot-made-up",
+            "         reading->dot_dot.has_value();",
+            "         reading->names.size() < 9;",
+        ),
+    ],
+    "list_one_read_alone": [
+        (
+            "unread_name_made_up",
+            "a-name-made-up",
+            "    if (alone == reading.names.end()) continue;",
+            "    if (alone == reading.names.end()) {\n" +
+            "      listed.push_back({.name = unknown.front().name,\n" +
+            "                        .next_cursor = end,\n" +
+            "                        .alone = BackingDirent()});\n" +
+            "      continue;\n" +
+            "    }",
+        ),
+    ],
+    "list_plus_one_own_from_23": [
+        (
+            "unsent_lookups_counted",
+            "counts-what-was-not-told",
+            "  RETURN_IF_ERROR(req.ReplyDirsPlus(entries, size));\n" +
+            "  // The kernel counts",
+            "  absl::Status sent = req.ReplyDirsPlus(entries, size);\n" +
+            "  if (!sent.ok() && entries.empty()) return sent;\n" +
+            "  // The kernel counts",
+        ),
+    ],
+    "list_one_cache_from_2": [
+        (
+            "known_name_refused",
+            "refused-for-nothing",
+            "    if (!attr.has_value()) {\n" +
+            "      ASSIGN_OR_RETURN(attr, RequireAttr(e.child));\n" +
+            "    }",
+            "    if (!attr.has_value()) return absl::InternalError(\"\");",
+        ),
+    ],
+}
+
+[
+    call_proof(
+        name = name,
+        src = "dir_cache_fs.cc",
+        asserts = False,
+        defines = defines,
+        flags = MOVED_STRINGS_FLAGS,
+        last = MOVED_STRINGS_STUBS,
+        not_inlined = LISTING_NOT_INLINED,
+        plants = LISTING_PLANTS.get(name, []),
+        replaced = (LISTING_NOT_INLINED + LISTING_REPLACED + LOG_STUBS +
+                    SMALL_TABLE_STUB + NO_SQLITE_STUBS),
+        rewrite = LISTING_REWRITE,
+        source = "proof_only/harness_listing.cc",
+        stop_at_first = True,
+        stubs = [
+            "@bedrock//bedrock/proof:log_stubs",
+            ":listing_stubs",
+            ":no_sink",
+            ":no_sqlite_stubs",
+            ":small_table_stub",
+        ],
+        deps = [
+            ":listing_ghost",
+            ":xattr_read_request",
+            "//dcfs:dir_cache_fs",
+            "//dcfs:metadata_cache",
+            "//dcfs:open_files",
+            "@bedrock//bedrock:status",
+        ],
+    )
+    for name, defines in {
+        "list_one_none": [
+            "ONE_NAME",
+            "NEVER_REFUSED",
+        ],
+        "list_one_room": [
+            "ONE_NAME",
+            "ROOM_FOR_ONE",
+            "NEVER_REFUSED",
+        ],
+        "list_one_no_parent_from_0": [
+            "ONE_NAME",
+            "WITHOUT=has_parent",
+            "FAILURE=kBacking",
+            "AFTERS=After::kCutShort",
+            "FROMS=0",
+            "NEVER_REFUSED",
+        ],
+        "list_one_no_parent_from_1": [
+            "ONE_NAME",
+            "WITHOUT=has_parent",
+            "FAILURE=kBacking",
+            "AFTERS=After::kCutShort",
+            "FROMS=1",
+            "NEVER_REFUSED",
+        ],
+        "list_one_changed_behind": [
+            "ONE_NAME",
+            "CHANGE=changed_behind",
+            "NEVER_REFUSED",
+        ],
+        "list_one_changes_meanwhile": [
+            "ONE_NAME",
+            "CHANGE=changes_meanwhile",
+        ],
+        "list_one_waits": [
+            "ONE_NAME",
+            "CHANGE=waits",
+            "NEVER_REFUSED",
+        ],
+        "list_one_cache_from_0": [
+            "ONE_NAME",
+            "FAILURE=kCache",
+            "AFTERS=After::kNothing",
+            "FROMS=0",
+        ],
+        "list_one_cache_from_1": [
+            "ONE_NAME",
+            "FAILURE=kCache",
+            "AFTERS=After::kNothing",
+            "FROMS=1",
+        ],
+        "list_one_cache_from_2": [
+            "ONE_NAME",
+            "FAILURE=kCache",
+            "AFTERS=After::kNothing",
+            "FROMS=2",
+        ],
+        "list_one_cache_from_3": [
+            "ONE_NAME",
+            "FAILURE=kCache",
+            "AFTERS=After::kNothing",
+            "FROMS=3",
+        ],
+        "list_one_cache_errno_from_0": [
+            "ONE_NAME",
+            "FAILURE=kCacheErrno",
+            "AFTERS=After::kNothing",
+            "FROMS=0",
+        ],
+        "list_one_cache_errno_from_1": [
+            "ONE_NAME",
+            "FAILURE=kCacheErrno",
+            "AFTERS=After::kNothing",
+            "FROMS=1",
+        ],
+        "list_one_cache_errno_from_2": [
+            "ONE_NAME",
+            "FAILURE=kCacheErrno",
+            "AFTERS=After::kNothing",
+            "FROMS=2",
+        ],
+        "list_one_cache_errno_from_3": [
+            "ONE_NAME",
+            "FAILURE=kCacheErrno",
+            "AFTERS=After::kNothing",
+            "FROMS=3",
+        ],
+        "list_one_own_from_01": [
+            "ONE_NAME",
+            "FAILURE=kOwn",
+            "AFTERS=After::kNothing",
+            "FROMS=0,1",
+        ],
+        "list_one_own_from_23": [
+            "ONE_NAME",
+            "FAILURE=kOwn",
+            "AFTERS=After::kNothing",
+            "FROMS=2,3",
+        ],
+        "list_one_interrupt": [
+            "ONE_NAME",
+            "FAILURE=kInterrupt",
+            "AFTERS=After::kNothing",
+        ],
+        "list_one_gone_from_01": [
+            "ONE_NAME",
+            "FAILURE=kGone",
+            "AFTERS=After::kNothing,After::kDirectoryGone",
+            "FROMS=0,1",
+        ],
+        "list_one_gone_name_from_01": [
+            "ONE_NAME",
+            "FAILURE=kGone",
+            "AFTERS=After::kNameGone,After::kReplaced",
+            "FROMS=0,1",
+        ],
+        "list_one_gone_from_23": [
+            "ONE_NAME",
+            "FAILURE=kGone",
+            "AFTERS=After::kNothing,After::kDirectoryGone",
+            "FROMS=2,3",
+        ],
+        "list_one_gone_name_from_23": [
+            "ONE_NAME",
+            "FAILURE=kGone",
+            "AFTERS=After::kNameGone,After::kReplaced",
+            "FROMS=2,3",
+            "NEVER_REFUSED",
+        ],
+        "list_one_backing_from_01": [
+            "ONE_NAME",
+            "FAILURE=kBacking",
+            "AFTERS=After::kNothing,After::kDirectoryGone",
+            "FROMS=0,1",
+        ],
+        "list_one_backing_from_23": [
+            "ONE_NAME",
+            "FAILURE=kBacking",
+            "AFTERS=After::kNothing,After::kDirectoryGone",
+            "FROMS=2,3",
+        ],
+        "list_one_backing_then_from_01": [
+            "ONE_NAME",
+            "FAILURE=kBacking",
+            "AFTERS=After::kUnreadable,After::kCutShort",
+            "FROMS=0,1",
+        ],
+        "list_one_backing_then_from_23": [
+            "ONE_NAME",
+            "FAILURE=kBacking",
+            "AFTERS=After::kUnreadable,After::kCutShort",
+            "FROMS=2,3",
+        ],
+        "list_one_backing_no_dots_from_01": [
+            "ONE_NAME",
+            "FAILURE=kBacking",
+            "AFTERS=After::kCutBeforeDots",
+            "FROMS=0,1",
+        ],
+        "list_one_backing_no_dots_from_23": [
+            "ONE_NAME",
+            "FAILURE=kBacking",
+            "AFTERS=After::kCutBeforeDots",
+            "FROMS=2,3",
+        ],
+        "list_one_root": [
+            "ONE_NAME",
+            "AT_ROOT",
+            "NEVER_REFUSED",
+        ],
+        "list_one_known_from_01": [
+            "ONE_NAME",
+            "KNOWS_DIRECTORIES",
+            "FAILURE=kBacking",
+            "AFTERS=After::kNothing",
+            "FROMS=0,1",
+            "NEVER_REFUSED",
+        ],
+        "list_one_not_open_from_01": [
+            "ONE_NAME",
+            "BEFORE=kNotOpen",
+            "FAILURE=kBacking",
+            "AFTERS=After::kNothing",
+            "FROMS=0,1",
+            "NEVER_REFUSED",
+        ],
+        "list_two_none": [
+            "NEVER_REFUSED",
+        ],
+        "list_two_room": [
+            "ROOM_FOR_ONE",
+            "NEVER_REFUSED",
+        ],
+        "list_two_changed_behind": [
+            "CHANGE=changed_behind",
+            "NEVER_REFUSED",
+        ],
+        "list_two_changes_meanwhile": [
+            "CHANGE=changes_meanwhile",
+        ],
+        "list_two_cache_from_0": [
+            "FAILURE=kCache",
+            "AFTERS=After::kNothing",
+            "FROMS=0",
+        ],
+        "list_two_cache_from_1": [
+            "FAILURE=kCache",
+            "AFTERS=After::kNothing",
+            "FROMS=1",
+        ],
+        "list_two_cache_from_2": [
+            "FAILURE=kCache",
+            "AFTERS=After::kNothing",
+            "FROMS=2",
+        ],
+        "list_two_cache_from_3": [
+            "FAILURE=kCache",
+            "AFTERS=After::kNothing",
+            "FROMS=3",
+        ],
+        "list_two_cache_errno_from_0": [
+            "FAILURE=kCacheErrno",
+            "AFTERS=After::kNothing",
+            "FROMS=0",
+        ],
+        "list_two_cache_errno_from_1": [
+            "FAILURE=kCacheErrno",
+            "AFTERS=After::kNothing",
+            "FROMS=1",
+        ],
+        "list_two_cache_errno_from_2": [
+            "FAILURE=kCacheErrno",
+            "AFTERS=After::kNothing",
+            "FROMS=2",
+        ],
+        "list_two_cache_errno_from_3": [
+            "FAILURE=kCacheErrno",
+            "AFTERS=After::kNothing",
+            "FROMS=3",
+        ],
+        "list_two_own_from_01": [
+            "FAILURE=kOwn",
+            "AFTERS=After::kNothing",
+            "FROMS=0,1",
+        ],
+        "list_two_own_from_23": [
+            "FAILURE=kOwn",
+            "AFTERS=After::kNothing",
+            "FROMS=2,3",
+        ],
+        "list_two_interrupt": [
+            "FAILURE=kInterrupt",
+            "AFTERS=After::kNothing",
+        ],
+        "list_two_gone_from_01": [
+            "FAILURE=kGone",
+            "AFTERS=After::kNothing,After::kDirectoryGone",
+            "FROMS=0,1",
+        ],
+        "list_two_gone_name_from_01": [
+            "FAILURE=kGone",
+            "AFTERS=After::kNameGone,After::kReplaced",
+            "FROMS=0,1",
+        ],
+        "list_two_gone_from_23": [
+            "FAILURE=kGone",
+            "AFTERS=After::kNothing,After::kDirectoryGone",
+            "FROMS=2,3",
+        ],
+        "list_two_gone_name_from_23": [
+            "FAILURE=kGone",
+            "AFTERS=After::kNameGone,After::kReplaced",
+            "FROMS=2,3",
+        ],
+        "list_two_backing_from_01": [
+            "FAILURE=kBacking",
+            "AFTERS=After::kNothing,After::kDirectoryGone",
+            "FROMS=0,1",
+        ],
+        "list_two_backing_from_23": [
+            "FAILURE=kBacking",
+            "AFTERS=After::kNothing,After::kDirectoryGone",
+            "FROMS=2,3",
+        ],
+        "list_two_backing_then_from_01": [
+            "FAILURE=kBacking",
+            "AFTERS=After::kUnreadable,After::kCutBeforeDots",
+            "FROMS=0,1",
+        ],
+        "list_two_backing_then_from_23": [
+            "FAILURE=kBacking",
+            "AFTERS=After::kUnreadable,After::kCutBeforeDots",
+            "FROMS=2,3",
+        ],
+        "list_one_failed": [
+            "ONE_NAME",
+            "BEFORE=kFailed",
+            "NEVER_REFUSED",
+        ],
+        "list_one_failed_cache_from_0": [
+            "ONE_NAME",
+            "BEFORE=kFailed",
+            "FAILURE=kCache",
+            "AFTERS=After::kNothing",
+            "FROMS=0",
+        ],
+        "list_one_failed_cache_from_1": [
+            "ONE_NAME",
+            "BEFORE=kFailed",
+            "FAILURE=kCache",
+            "AFTERS=After::kNothing",
+            "FROMS=1",
+        ],
+        "list_one_failed_cache_from_2": [
+            "ONE_NAME",
+            "BEFORE=kFailed",
+            "FAILURE=kCache",
+            "AFTERS=After::kNothing",
+            "FROMS=2",
+        ],
+        "list_one_failed_cache_from_3": [
+            "ONE_NAME",
+            "BEFORE=kFailed",
+            "FAILURE=kCache",
+            "AFTERS=After::kNothing",
+            "FROMS=3",
+        ],
+        "list_one_read_alone": [
+            "ONE_NAME",
+            "BEFORE=kReadAlone",
+            "NEVER_REFUSED",
+        ],
+        "list_one_read_alone_cache_from_0": [
+            "ONE_NAME",
+            "BEFORE=kReadAlone",
+            "FAILURE=kCache",
+            "AFTERS=After::kNothing",
+            "FROMS=0",
+        ],
+        "list_one_read_alone_cache_from_1": [
+            "ONE_NAME",
+            "BEFORE=kReadAlone",
+            "FAILURE=kCache",
+            "AFTERS=After::kNothing",
+            "FROMS=1",
+        ],
+        "list_one_read_alone_cache_from_2": [
+            "ONE_NAME",
+            "BEFORE=kReadAlone",
+            "FAILURE=kCache",
+            "AFTERS=After::kNothing",
+            "FROMS=2",
+        ],
+        "list_one_read_alone_cache_from_3": [
+            "ONE_NAME",
+            "BEFORE=kReadAlone",
+            "FAILURE=kCache",
+            "AFTERS=After::kNothing",
+            "FROMS=3",
+        ],
+        "list_one_read_short": [
+            "ONE_NAME",
+            "BEFORE=kReadShort",
+        ],
+        "list_one_read_nothing": [
+            "ONE_NAME",
+            "BEFORE=kReadNothing",
+        ],
+        "list_one_read_before_dots": [
+            "ONE_NAME",
+            "BEFORE=kReadBeforeDots",
+        ],
+        "list_one_read_short_cache_from_0": [
+            "ONE_NAME",
+            "BEFORE=kReadShort",
+            "FAILURE=kCache",
+            "AFTERS=After::kNothing",
+            "FROMS=0",
+        ],
+        "list_one_read_short_cache_from_1": [
+            "ONE_NAME",
+            "BEFORE=kReadShort",
+            "FAILURE=kCache",
+            "AFTERS=After::kNothing",
+            "FROMS=1",
+        ],
+        "list_one_read_short_cache_from_2": [
+            "ONE_NAME",
+            "BEFORE=kReadShort",
+            "FAILURE=kCache",
+            "AFTERS=After::kNothing",
+            "FROMS=2",
+        ],
+        "list_one_read_short_cache_from_3": [
+            "ONE_NAME",
+            "BEFORE=kReadShort",
+            "FAILURE=kCache",
+            "AFTERS=After::kNothing",
+            "FROMS=3",
+        ],
+        "list_one_failed_backing_from_01": [
+            "ONE_NAME",
+            "BEFORE=kFailed",
+            "FAILURE=kBacking",
+            "AFTERS=After::kNothing",
+            "FROMS=0,1",
+        ],
+        "list_one_failed_backing_from_23": [
+            "ONE_NAME",
+            "BEFORE=kFailed",
+            "FAILURE=kBacking",
+            "AFTERS=After::kNothing",
+            "FROMS=2,3",
+        ],
+        "list_one_failed_interrupt": [
+            "ONE_NAME",
+            "BEFORE=kFailed",
+            "FAILURE=kInterrupt",
+            "AFTERS=After::kNothing",
+        ],
+        "list_plus_one_none": [
+            "PLUS",
+            "ONE_NAME",
+            "NEVER_REFUSED",
+        ],
+        "list_plus_one_room": [
+            "PLUS",
+            "ONE_NAME",
+            "ROOM_FOR_ONE",
+            "NEVER_REFUSED",
+        ],
+        "list_plus_one_no_parent_from_0": [
+            "PLUS",
+            "ONE_NAME",
+            "WITHOUT=has_parent",
+            "FAILURE=kBacking",
+            "AFTERS=After::kCutShort",
+            "FROMS=0",
+            "NEVER_REFUSED",
+        ],
+        "list_plus_one_no_parent_from_1": [
+            "PLUS",
+            "ONE_NAME",
+            "WITHOUT=has_parent",
+            "FAILURE=kBacking",
+            "AFTERS=After::kCutShort",
+            "FROMS=1",
+            "NEVER_REFUSED",
+        ],
+        "list_plus_one_changed_behind": [
+            "PLUS",
+            "ONE_NAME",
+            "CHANGE=changed_behind",
+            "NEVER_REFUSED",
+        ],
+        "list_plus_one_changes_meanwhile": [
+            "PLUS",
+            "ONE_NAME",
+            "CHANGE=changes_meanwhile",
+        ],
+        "list_plus_one_waits": [
+            "PLUS",
+            "ONE_NAME",
+            "CHANGE=waits",
+            "NEVER_REFUSED",
+        ],
+        "list_plus_one_cache_from_0": [
+            "PLUS",
+            "ONE_NAME",
+            "FAILURE=kCache",
+            "AFTERS=After::kNothing",
+            "FROMS=0",
+        ],
+        "list_plus_one_cache_from_1": [
+            "PLUS",
+            "ONE_NAME",
+            "FAILURE=kCache",
+            "AFTERS=After::kNothing",
+            "FROMS=1",
+        ],
+        "list_plus_one_cache_from_2": [
+            "PLUS",
+            "ONE_NAME",
+            "FAILURE=kCache",
+            "AFTERS=After::kNothing",
+            "FROMS=2",
+        ],
+        "list_plus_one_cache_from_3": [
+            "PLUS",
+            "ONE_NAME",
+            "FAILURE=kCache",
+            "AFTERS=After::kNothing",
+            "FROMS=3",
+        ],
+        "list_plus_one_cache_errno_from_0": [
+            "PLUS",
+            "ONE_NAME",
+            "FAILURE=kCacheErrno",
+            "AFTERS=After::kNothing",
+            "FROMS=0",
+        ],
+        "list_plus_one_cache_errno_from_1": [
+            "PLUS",
+            "ONE_NAME",
+            "FAILURE=kCacheErrno",
+            "AFTERS=After::kNothing",
+            "FROMS=1",
+        ],
+        "list_plus_one_cache_errno_from_2": [
+            "PLUS",
+            "ONE_NAME",
+            "FAILURE=kCacheErrno",
+            "AFTERS=After::kNothing",
+            "FROMS=2",
+        ],
+        "list_plus_one_cache_errno_from_3": [
+            "PLUS",
+            "ONE_NAME",
+            "FAILURE=kCacheErrno",
+            "AFTERS=After::kNothing",
+            "FROMS=3",
+        ],
+        "list_plus_one_own_from_0": [
+            "PLUS",
+            "ONE_NAME",
+            "FAILURE=kOwn",
+            "AFTERS=After::kNothing",
+            "FROMS=0",
+        ],
+        "list_plus_one_own_from_1": [
+            "PLUS",
+            "ONE_NAME",
+            "FAILURE=kOwn",
+            "AFTERS=After::kNothing",
+            "FROMS=1",
+        ],
+        "list_plus_one_own_from_23": [
+            "PLUS",
+            "ONE_NAME",
+            "FAILURE=kOwn",
+            "AFTERS=After::kNothing",
+            "FROMS=2,3",
+        ],
+        "list_plus_one_interrupt": [
+            "PLUS",
+            "ONE_NAME",
+            "FAILURE=kInterrupt",
+            "AFTERS=After::kNothing",
+        ],
+        "list_plus_one_gone_from_0": [
+            "PLUS",
+            "ONE_NAME",
+            "FAILURE=kGone",
+            "AFTERS=After::kNothing,After::kDirectoryGone",
+            "FROMS=0",
+        ],
+        "list_plus_one_gone_name_from_0": [
+            "PLUS",
+            "ONE_NAME",
+            "FAILURE=kGone",
+            "AFTERS=After::kNameGone,After::kReplaced",
+            "FROMS=0",
+        ],
+        "list_plus_one_gone_from_1": [
+            "PLUS",
+            "ONE_NAME",
+            "FAILURE=kGone",
+            "AFTERS=After::kNothing,After::kDirectoryGone",
+            "FROMS=1",
+        ],
+        "list_plus_one_gone_name_from_1": [
+            "PLUS",
+            "ONE_NAME",
+            "FAILURE=kGone",
+            "AFTERS=After::kNameGone,After::kReplaced",
+            "FROMS=1",
+        ],
+        "list_plus_one_gone_from_23": [
+            "PLUS",
+            "ONE_NAME",
+            "FAILURE=kGone",
+            "AFTERS=After::kNothing,After::kDirectoryGone",
+            "FROMS=2,3",
+        ],
+        "list_plus_one_gone_name_from_23": [
+            "PLUS",
+            "ONE_NAME",
+            "FAILURE=kGone",
+            "AFTERS=After::kNameGone,After::kReplaced",
+            "FROMS=2,3",
+            "NEVER_REFUSED",
+        ],
+        "list_plus_one_backing_from_0": [
+            "PLUS",
+            "ONE_NAME",
+            "FAILURE=kBacking",
+            "AFTERS=After::kNothing,After::kDirectoryGone",
+            "FROMS=0",
+        ],
+        "list_plus_one_backing_from_1": [
+            "PLUS",
+            "ONE_NAME",
+            "FAILURE=kBacking",
+            "AFTERS=After::kNothing,After::kDirectoryGone",
+            "FROMS=1",
+        ],
+        "list_plus_one_backing_from_23": [
+            "PLUS",
+            "ONE_NAME",
+            "FAILURE=kBacking",
+            "AFTERS=After::kNothing,After::kDirectoryGone",
+            "FROMS=2,3",
+        ],
+        "list_plus_one_backing_then_from_0": [
+            "PLUS",
+            "ONE_NAME",
+            "FAILURE=kBacking",
+            "AFTERS=After::kUnreadable,After::kCutShort",
+            "FROMS=0",
+        ],
+        "list_plus_one_backing_then_from_1": [
+            "PLUS",
+            "ONE_NAME",
+            "FAILURE=kBacking",
+            "AFTERS=After::kUnreadable,After::kCutShort",
+            "FROMS=1",
+        ],
+        "list_plus_one_backing_then_from_23": [
+            "PLUS",
+            "ONE_NAME",
+            "FAILURE=kBacking",
+            "AFTERS=After::kUnreadable,After::kCutShort",
+            "FROMS=2,3",
+        ],
+        "list_plus_one_backing_no_dots_from_0": [
+            "PLUS",
+            "ONE_NAME",
+            "FAILURE=kBacking",
+            "AFTERS=After::kCutBeforeDots",
+            "FROMS=0",
+        ],
+        "list_plus_one_backing_no_dots_from_1": [
+            "PLUS",
+            "ONE_NAME",
+            "FAILURE=kBacking",
+            "AFTERS=After::kCutBeforeDots",
+            "FROMS=1",
+        ],
+        "list_plus_one_backing_no_dots_from_23": [
+            "PLUS",
+            "ONE_NAME",
+            "FAILURE=kBacking",
+            "AFTERS=After::kCutBeforeDots",
+            "FROMS=2,3",
+        ],
+        "list_plus_one_root": [
+            "PLUS",
+            "ONE_NAME",
+            "AT_ROOT",
+            "NEVER_REFUSED",
+        ],
+        "list_plus_one_known_from_01": [
+            "PLUS",
+            "ONE_NAME",
+            "KNOWS_DIRECTORIES",
+            "FAILURE=kBacking",
+            "AFTERS=After::kNothing",
+            "FROMS=0,1",
+            "NEVER_REFUSED",
+        ],
+        "list_plus_one_not_open_from_01": [
+            "PLUS",
+            "ONE_NAME",
+            "BEFORE=kNotOpen",
+            "FAILURE=kBacking",
+            "AFTERS=After::kNothing",
+            "FROMS=0,1",
+            "NEVER_REFUSED",
+        ],
+        "list_plus_two_none": [
+            "PLUS",
+            "NEVER_REFUSED",
+        ],
+        "list_plus_two_room": [
+            "PLUS",
+            "ROOM_FOR_ONE",
+            "NEVER_REFUSED",
+        ],
+        "list_plus_two_changed_behind": [
+            "PLUS",
+            "CHANGE=changed_behind",
+            "NEVER_REFUSED",
+        ],
+        "list_plus_two_changes_meanwhile": [
+            "PLUS",
+            "CHANGE=changes_meanwhile",
+        ],
+        "list_plus_two_cache_from_0": [
+            "PLUS",
+            "FAILURE=kCache",
+            "AFTERS=After::kNothing",
+            "FROMS=0",
+        ],
+        "list_plus_two_cache_from_1": [
+            "PLUS",
+            "FAILURE=kCache",
+            "AFTERS=After::kNothing",
+            "FROMS=1",
+        ],
+        "list_plus_two_cache_from_2": [
+            "PLUS",
+            "FAILURE=kCache",
+            "AFTERS=After::kNothing",
+            "FROMS=2",
+        ],
+        "list_plus_two_cache_from_3": [
+            "PLUS",
+            "FAILURE=kCache",
+            "AFTERS=After::kNothing",
+            "FROMS=3",
+        ],
+        "list_plus_two_cache_errno_from_0": [
+            "PLUS",
+            "FAILURE=kCacheErrno",
+            "AFTERS=After::kNothing",
+            "FROMS=0",
+        ],
+        "list_plus_two_cache_errno_from_1": [
+            "PLUS",
+            "FAILURE=kCacheErrno",
+            "AFTERS=After::kNothing",
+            "FROMS=1",
+        ],
+        "list_plus_two_cache_errno_from_2": [
+            "PLUS",
+            "FAILURE=kCacheErrno",
+            "AFTERS=After::kNothing",
+            "FROMS=2",
+        ],
+        "list_plus_two_cache_errno_from_3": [
+            "PLUS",
+            "FAILURE=kCacheErrno",
+            "AFTERS=After::kNothing",
+            "FROMS=3",
+        ],
+        "list_plus_two_own_from_0": [
+            "PLUS",
+            "FAILURE=kOwn",
+            "AFTERS=After::kNothing",
+            "FROMS=0",
+        ],
+        "list_plus_two_own_from_1": [
+            "PLUS",
+            "FAILURE=kOwn",
+            "AFTERS=After::kNothing",
+            "FROMS=1",
+        ],
+        "list_plus_two_own_from_23": [
+            "PLUS",
+            "FAILURE=kOwn",
+            "AFTERS=After::kNothing",
+            "FROMS=2,3",
+        ],
+        "list_plus_two_interrupt": [
+            "PLUS",
+            "FAILURE=kInterrupt",
+            "AFTERS=After::kNothing",
+        ],
+        "list_plus_two_gone_from_0": [
+            "PLUS",
+            "FAILURE=kGone",
+            "AFTERS=After::kNothing,After::kDirectoryGone",
+            "FROMS=0",
+        ],
+        "list_plus_two_gone_name_from_0": [
+            "PLUS",
+            "FAILURE=kGone",
+            "AFTERS=After::kNameGone,After::kReplaced",
+            "FROMS=0",
+        ],
+        "list_plus_two_gone_from_1": [
+            "PLUS",
+            "FAILURE=kGone",
+            "AFTERS=After::kNothing,After::kDirectoryGone",
+            "FROMS=1",
+        ],
+        "list_plus_two_gone_name_from_1": [
+            "PLUS",
+            "FAILURE=kGone",
+            "AFTERS=After::kNameGone,After::kReplaced",
+            "FROMS=1",
+        ],
+        "list_plus_two_gone_from_23": [
+            "PLUS",
+            "FAILURE=kGone",
+            "AFTERS=After::kNothing,After::kDirectoryGone",
+            "FROMS=2,3",
+        ],
+        "list_plus_two_gone_name_from_23": [
+            "PLUS",
+            "FAILURE=kGone",
+            "AFTERS=After::kNameGone,After::kReplaced",
+            "FROMS=2,3",
+        ],
+        "list_plus_two_backing_from_0": [
+            "PLUS",
+            "FAILURE=kBacking",
+            "AFTERS=After::kNothing,After::kDirectoryGone",
+            "FROMS=0",
+        ],
+        "list_plus_two_backing_from_1": [
+            "PLUS",
+            "FAILURE=kBacking",
+            "AFTERS=After::kNothing,After::kDirectoryGone",
+            "FROMS=1",
+        ],
+        "list_plus_two_backing_from_23": [
+            "PLUS",
+            "FAILURE=kBacking",
+            "AFTERS=After::kNothing,After::kDirectoryGone",
+            "FROMS=2,3",
+        ],
+        "list_plus_two_backing_then_from_0": [
+            "PLUS",
+            "FAILURE=kBacking",
+            "AFTERS=After::kUnreadable,After::kCutBeforeDots",
+            "FROMS=0",
+        ],
+        "list_plus_two_backing_then_from_1": [
+            "PLUS",
+            "FAILURE=kBacking",
+            "AFTERS=After::kUnreadable,After::kCutBeforeDots",
+            "FROMS=1",
+        ],
+        "list_plus_two_backing_then_from_23": [
+            "PLUS",
+            "FAILURE=kBacking",
+            "AFTERS=After::kUnreadable,After::kCutBeforeDots",
+            "FROMS=2,3",
+        ],
+        "list_plus_one_failed": [
+            "PLUS",
+            "ONE_NAME",
+            "BEFORE=kFailed",
+            "NEVER_REFUSED",
+        ],
+        "list_plus_one_failed_cache_from_0": [
+            "PLUS",
+            "ONE_NAME",
+            "BEFORE=kFailed",
+            "FAILURE=kCache",
+            "AFTERS=After::kNothing",
+            "FROMS=0",
+        ],
+        "list_plus_one_failed_cache_from_1": [
+            "PLUS",
+            "ONE_NAME",
+            "BEFORE=kFailed",
+            "FAILURE=kCache",
+            "AFTERS=After::kNothing",
+            "FROMS=1",
+        ],
+        "list_plus_one_failed_cache_from_2": [
+            "PLUS",
+            "ONE_NAME",
+            "BEFORE=kFailed",
+            "FAILURE=kCache",
+            "AFTERS=After::kNothing",
+            "FROMS=2",
+        ],
+        "list_plus_one_failed_cache_from_3": [
+            "PLUS",
+            "ONE_NAME",
+            "BEFORE=kFailed",
+            "FAILURE=kCache",
+            "AFTERS=After::kNothing",
+            "FROMS=3",
+        ],
+        "list_plus_one_read_alone": [
+            "PLUS",
+            "ONE_NAME",
+            "BEFORE=kReadAlone",
+            "NEVER_REFUSED",
+        ],
+        "list_plus_one_read_alone_cache_from_0": [
+            "PLUS",
+            "ONE_NAME",
+            "BEFORE=kReadAlone",
+            "FAILURE=kCache",
+            "AFTERS=After::kNothing",
+            "FROMS=0",
+        ],
+        "list_plus_one_read_alone_cache_from_1": [
+            "PLUS",
+            "ONE_NAME",
+            "BEFORE=kReadAlone",
+            "FAILURE=kCache",
+            "AFTERS=After::kNothing",
+            "FROMS=1",
+        ],
+        "list_plus_one_read_alone_cache_from_2": [
+            "PLUS",
+            "ONE_NAME",
+            "BEFORE=kReadAlone",
+            "FAILURE=kCache",
+            "AFTERS=After::kNothing",
+            "FROMS=2",
+        ],
+        "list_plus_one_read_alone_cache_from_3": [
+            "PLUS",
+            "ONE_NAME",
+            "BEFORE=kReadAlone",
+            "FAILURE=kCache",
+            "AFTERS=After::kNothing",
+            "FROMS=3",
+        ],
+        "list_plus_one_read_short": [
+            "PLUS",
+            "ONE_NAME",
+            "BEFORE=kReadShort",
+        ],
+        "list_plus_one_read_nothing": [
+            "PLUS",
+            "ONE_NAME",
+            "BEFORE=kReadNothing",
+        ],
+        "list_plus_one_read_before_dots": [
+            "PLUS",
+            "ONE_NAME",
+            "BEFORE=kReadBeforeDots",
+        ],
+        "list_plus_one_read_short_cache_from_0": [
+            "PLUS",
+            "ONE_NAME",
+            "BEFORE=kReadShort",
+            "FAILURE=kCache",
+            "AFTERS=After::kNothing",
+            "FROMS=0",
+        ],
+        "list_plus_one_read_short_cache_from_1": [
+            "PLUS",
+            "ONE_NAME",
+            "BEFORE=kReadShort",
+            "FAILURE=kCache",
+            "AFTERS=After::kNothing",
+            "FROMS=1",
+        ],
+        "list_plus_one_read_short_cache_from_2": [
+            "PLUS",
+            "ONE_NAME",
+            "BEFORE=kReadShort",
+            "FAILURE=kCache",
+            "AFTERS=After::kNothing",
+            "FROMS=2",
+        ],
+        "list_plus_one_read_short_cache_from_3": [
+            "PLUS",
+            "ONE_NAME",
+            "BEFORE=kReadShort",
+            "FAILURE=kCache",
+            "AFTERS=After::kNothing",
+            "FROMS=3",
+        ],
+        "list_plus_one_failed_backing_from_01": [
+            "PLUS",
+            "ONE_NAME",
+            "BEFORE=kFailed",
+            "FAILURE=kBacking",
+            "AFTERS=After::kNothing",
+            "FROMS=0,1",
+        ],
+        "list_plus_one_failed_backing_from_23": [
+            "PLUS",
+            "ONE_NAME",
+            "BEFORE=kFailed",
+            "FAILURE=kBacking",
+            "AFTERS=After::kNothing",
+            "FROMS=2,3",
+        ],
+        "list_plus_one_failed_interrupt": [
+            "PLUS",
+            "ONE_NAME",
+            "BEFORE=kFailed",
+            "FAILURE=kInterrupt",
+            "AFTERS=After::kNothing",
+        ],
+    }.items()
+]
+
 call_proof(
     name = "request_readlink",
     src = "dir_cache_fs.cc",

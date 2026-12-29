@@ -1358,25 +1358,6 @@ TEST_F(ListingPartsTest, TheAccessTimeOfAListingMeetsOneFailure) {
   }
 }
 
-// READDIRPLUS too, and of names it knows whose attributes it does not.
-TEST_F(ListingPartsTest, AReaddirplusMeetsOneFailure) {
-  Build();
-  for (size_t i : {size_t{0}, size_t{2}}) {
-    ASSERT_OK_AND_ASSIGN(LookupResult found, CachedLookup(ctx_, d_, Name(i)));
-    ASSERT_THAT(MarkAttrsUnknown(ctx_, found.id), IsOk());
-  }
-  OpenByHandleFailures() = {EIO, EIO};
-  ASSERT_OK_AND_ASSIGN(auto entries, PlusEntries(d_));
-  EXPECT_THAT(OpenByHandleFailures(), ElementsAre(EIO)) << "asked again";
-  OpenByHandleFailures().clear();
-  EXPECT_THAT(entries, ::testing::SizeIs(kDots + kNames));
-  for (size_t i = 0; i < kNames; ++i) {
-    EXPECT_EQ(entries[Name(i)].nodeid == 0, i == 0 || i == 2) << i;
-    EXPECT_NE(entries[Name(i)].attr.ino, 0u);
-    EXPECT_TRUE(S_ISREG(entries[Name(i)].attr.mode));
-  }
-}
-
 // A name whose object is found gone is asked for again; if the disk fails then,
 // the name is listed as the backing lists it.
 TEST_F(ListingPartsTest, ANameWhoseObjectIsLostIsListedOnAFailingDisk) {
@@ -1557,24 +1538,6 @@ TEST_F(ListingPartsTest, TheDotsComeBeforeTheError) {
   EXPECT_EQ(ErrnoOf(List(empty, true).status()), EIO);
 }
 
-// The ".." of a directory whose parent the cache does not know has its inode
-// number from the listing, if the backing cannot say more.
-TEST_F(ListingPartsTest, TheParentOfALostDirectoryIsListed) {
-  Build();
-  ASSERT_OK_AND_ASSIGN(struct stat native,
-                       BackingFstatat(DirFd::Cwd(), Path("d/.."), 0));
-  for (bool plus : {false, true}) {
-    SCOPED_TRACE(plus);
-    ASSERT_THAT(MarkUnknown(ctx_, kRootInode, std::vector<std::string>{"d"}),
-                IsOk());
-    OpenByHandleFailures() = {EIO};
-    ASSERT_OK_AND_ASSIGN(ListingPart part, ListPart(d_, plus, 0));
-    EXPECT_THAT(OpenByHandleFailures(), IsEmpty());
-    EXPECT_THAT(part.names, ElementsAreArray(whole_));
-    EXPECT_EQ(part.inos[1], native.st_ino);
-  }
-}
-
 // A name that is gone is not in the backing's listing, so it is not given
 // either: an unknown one, or one that the cache still knows, as after a power
 // loss with a start that could not read the directory.
@@ -1613,21 +1576,8 @@ TEST_F(ListingPartsTest, AHiddenNameIsNotListedOnAFailingDisk) {
               IsOkAndHolds(testing::UnorderedElementsAreArray(left)));
 }
 
-// But if the directory itself cannot be read any more, the listing gives
-// nothing, as the backing's, and says so: it is not that name alone. (A failed
-// write ends btrfs so: fault_write_test.)
-TEST_F(ListingPartsTest, ADirectoryThatCannotBeReadGivesNoNames) {
-  Build();
-  Lose({Name(1)});
-  NameToHandleFailure() = EIO;
-  NamesUnreadable() = UnreadableNames::kAll;
-  EXPECT_EQ(ErrnoOf(List(d_, false).status()), EIO);
-  EXPECT_EQ(NameToHandleFailure(), 0) << "not probed";
-  NamesUnreadable() = UnreadableNames::kNone;
-  EXPECT_THAT(List(d_, false), IsOkAndHolds(ElementsAreArray(whole_)));
-}
-
-// Nor one that cannot be opened.
+// But if the directory itself cannot be opened any more, the listing gives
+// nothing, as the backing's, and says so: it is not that name alone.
 TEST_F(ListingPartsTest, ADirectoryThatCannotBeOpenedGivesNoNames) {
   Build();
   for (bool plus : {false, true}) {
@@ -2853,28 +2803,6 @@ TEST_F(ReadingInPartsTest, ALostPlaceLeavesNamesThatAreTrue) {
   EXPECT_EQ(reads_.count, 1 + kReads);
 }
 
-// A READDIR stopped by an interruption point after it built some entries
-// replies those, a short listing; here ParentOf's, before it asks the backing
-// filesystem for "..", after ".". (docs/style.md 1.12)
-TEST_F(DirCacheFSTest, ReaddirInterruptedAtItsParentRepliesTheEntriesBefore) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
-  WriteFile(Path("d/f"));
-  Start();
-  ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
-  ASSERT_THAT(List(d, false), IsOk());
-  FakeInterrupts interrupts;
-  ctx_.request.interrupts = &interrupts;
-  interrupts.at = 1;
-  // d's own dentry unknown, so ParentOf must read the backing filesystem.
-  ASSERT_THAT(MarkUnknown(ctx_, kRootInode, {{"d"}}), IsOk());
-  StartTrace();
-  EXPECT_THAT(List(d, false), IsOkAndHolds(::testing::ElementsAre(".")));
-  interrupts.at = 0;
-  EXPECT_THAT(List(d, false),
-              IsOkAndHolds(::testing::ElementsAre(".", "..", "f")));
-  ctx_.request.interrupts = &NoInterrupts();
-}
-
 // A READDIRPLUS refreshes its first entry whatever comes (the kernel's
 // getdents checks for a signal only once it has an entry:
 // fs/readdir.c:filldir64 (Linux v6.18)), and has an interruption point before
@@ -2904,82 +2832,10 @@ TEST_F(DirCacheFSTest, ReaddirplusRefreshesItsFirstEntryAndStopsAtALaterOne) {
   ctx_.request.interrupts = &NoInterrupts();
 }
 
-// A listing resumed at "..", interrupted from the start: ".." first,
-// though ParentOf must ask the backing filesystem for it; then a READDIR
-// has nothing more to read, and a READDIRPLUS stops before f's refresh.
-TEST_F(DirCacheFSTest, ListingFromDotDotBuildsItsFirstEntry) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
-  WriteFile(Path("d/f"));
-  Start();
-  ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
-  ASSERT_THAT(List(d, false), IsOk());
-  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f", d));
-  FakeInterrupts interrupts;
-  ctx_.request.interrupts = &interrupts;
-  interrupts.at = 1;
-  // d's own dentry and f's attributes unknown.
-  ASSERT_THAT(MarkUnknown(ctx_, kRootInode, {{"d"}}), IsOk());
-  ASSERT_THAT(MarkAttrsUnknown(ctx_, f), IsOk());
-  EXPECT_THAT(List(d, false, /*offset=*/1),
-              IsOkAndHolds(::testing::ElementsAre("..", "f")));
-  interrupts.checkpoints = 0;
-  EXPECT_THAT(List(d, true, /*offset=*/1),
-              IsOkAndHolds(::testing::ElementsAre("..")));
-  ctx_.request.interrupts = &NoInterrupts();
-}
-
-// A listing's first entry whose refresh fails with EINTR of its own (a
-// backing syscall's, not an interruption point's) replies the error, not
-// an empty listing, which would end the directory.
-TEST_F(DirCacheFSTest, ReaddirplusWhoseFirstRefreshFailsRepliesTheError) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
-  Start();
-  ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
-  ASSERT_THAT(List(d, false), IsOk());
-  ASSERT_THAT(MarkAttrsUnknown(ctx_, d), IsOk());
-  OpenByHandleFailures() = {EINTR};
-  EXPECT_EQ(ErrnoOf(List(d, true).status()), EINTR);
-}
-
-// A READDIRPLUS whose entries' attributes cannot be read lists them as a
-// READDIR does, from their rows, with nothing for the kernel to link (nodeid
-// 0): the backing's getdents64 reads no inode of what it names. "." is one of
-// them. The next listing, with the backing's answers again, has them whole.
-TEST_F(DirCacheFSTest, AReaddirplusListsANameWhoseAttributesCannotBeRead) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
-  WriteFile(Path("d/f"));
-  WriteFile(Path("d/g"));
-  Start();
-  ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
-  ASSERT_THAT(ListAndProbe(ctx_, d), IsOk());
-  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f", d));
-  for (InodeId id : {d, f}) {
-    ASSERT_THAT(MarkAttrsUnknown(ctx_, id), IsOk());
-  }
-  ASSERT_OK_AND_ASSIGN(struct stat d_stat,
-                       BackingFstatat(DirFd::Cwd(), Path("d"), 0));
-  ASSERT_OK_AND_ASSIGN(struct stat f_stat,
-                       BackingFstatat(DirFd::Cwd(), Path("d/f"), 0));
-  OpenByHandleFailures() = {EIO, EIO};
-  ASSERT_OK_AND_ASSIGN(auto entries, PlusEntries(d));
-  EXPECT_THAT(OpenByHandleFailures(), IsEmpty());
-  EXPECT_THAT(entries, ElementsAre(Key("."), Key(".."), Key("f"), Key("g")));
-  EXPECT_EQ(entries["."].nodeid, 0u);
-  EXPECT_EQ(entries["."].attr.ino, d_stat.st_ino);
-  EXPECT_TRUE(S_ISDIR(entries["."].attr.mode));
-  EXPECT_EQ(entries["f"].nodeid, 0u) << "nothing for the kernel to link";
-  EXPECT_EQ(entries["f"].attr.ino, f_stat.st_ino);
-  EXPECT_TRUE(S_ISREG(entries["f"].attr.mode));
-  EXPECT_NE(entries["g"].nodeid, 0u);
-
-  ASSERT_OK_AND_ASSIGN(entries, PlusEntries(d));
-  EXPECT_EQ(entries["f"].nodeid, static_cast<uint64_t>(f));
-}
-
-// ... and one whose row goes with that read, its object being gone from the
-// backing: the listing says what the name leads to now. Nothing fails, and no
-// other name is missed or given twice, whether the name comes amid a reply or
-// first in it.
+// A READDIRPLUS that reads the attributes of a name whose row goes with that
+// read, its object being gone from the backing: the listing says what the name
+// leads to now. Nothing fails, and no other name is missed or given twice,
+// whether the name comes amid a reply or first in it.
 class ListingOfAGoneRowTest : public DirCacheFSTest {
  protected:
   // The size of a READDIRPLUS reply that holds one name and no more.
