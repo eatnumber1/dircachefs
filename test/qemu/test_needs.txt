@@ -1119,6 +1119,17 @@
 //test/qemu:listing_atime_test_latest | module_btrfs | the modules bundle has btrfs
 //test/qemu:memory_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:memory_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:mmap_truncate_race_test_btrfs | fuse_passthrough | guest/mmap_truncate_race_test.cc expects the passthrough leg to have passthrough on (no kPassthroughOff line)
+//test/qemu:mmap_truncate_race_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:mmap_truncate_race_test_btrfs | module_overlay | the modules bundle has overlay
+//test/qemu:mmap_truncate_race_test_btrfs | smp | cpus = 2 avoids a Linux 6.18.68 UP (!CONFIG_SMP) btrfs livelock in the concurrent mmap+ftruncate race (reproduced natively without dcfs)
+//test/qemu:mmap_truncate_race_test_ext4 | fuse_passthrough | guest/mmap_truncate_race_test.cc expects the passthrough leg to have passthrough on (no kPassthroughOff line)
+//test/qemu:mmap_truncate_race_test_ext4 | module_overlay | the modules bundle has overlay
+//test/qemu:mmap_truncate_race_test_ext4_journal | fuse_passthrough | guest/mmap_truncate_race_test.cc expects the passthrough leg to have passthrough on (no kPassthroughOff line)
+//test/qemu:mmap_truncate_race_test_ext4_journal | module_overlay | the modules bundle has overlay
+//test/qemu:mmap_truncate_race_test_xfs | fuse_passthrough | guest/mmap_truncate_race_test.cc expects the passthrough leg to have passthrough on (no kPassthroughOff line)
+//test/qemu:mmap_truncate_race_test_xfs | module_overlay | the modules bundle has overlay
+//test/qemu:mmap_truncate_race_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:mount_dcfs_systemd_test | module_btrfs | the modules bundle has btrfs
 //test/qemu:mount_dcfs_systemd_test | module_sd_mod | the modules bundle has sd_mod
 //test/qemu:mount_dcfs_systemd_test | module_virtio_scsi | the modules bundle has virtio_scsi
