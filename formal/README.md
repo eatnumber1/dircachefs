@@ -3862,9 +3862,9 @@ refused at the next event. The traces validated are of local file systems.
 |---|---|
 | `NodeidStable` | (1) a nodeid the kernel holds resolves to the object it was handed out for, or to `ESTALE`, never to another (subvolumes' derived nodeids included) |
 | `ReferencedServed` | ... and never to `ESTALE`: the kernel's reference keeps a removed object reachable, as on a local filesystem (step 23.2); not for a subvolume the host deleted (`ESTALE` is its answer) |
-| `NotRetiredWhileReferenced` | (2) an object's row or removed record goes only when the kernel holds no lookup, no file is open and no held descriptor is left; a removed record never stands beside a row |
+| `NotRetiredWhileReferenced` | (2) an object's row or removed record goes only when the kernel holds no lookup, no file is open and no held descriptor is left; a removed record never stands beside a row, but in a removal whose resolve gave the row back |
 | `HeldOnlyWhileWritten` | (3) a `written_` entry (so a held descriptor) exists only for a file with a writable open since `k` last rose from 0, whose last `FORGET` has not come, and which still has its row (dcfs's own removal of its last link drops it) |
-| `WrittenUntilLastForget` | ... and such a file keeps it until its last `FORGET`, the only later event at which a store through a mapping after close can be seen |
+| `WrittenUntilLastForget` | ... and such a file keeps it until its last `FORGET`, the only later event at which a store through a mapping after close can be seen (one whose removed record is still there has no entry yet: `RemovedIdentities::Reinstated`) |
 | `ForgetKnown` | (4) no `FORGET` forgets a lookup dcfs did not count (`DropLookups`'s error path is unreachable) |
 | `LookupsExact`, `NothingLeaks` | (5) dcfs's count is the kernel's; a removed record and a `written_` entry exist only while the kernel holds the nodeid |
 | `KernelForgotAfterCrash`, `UnnamedRowsSwept` | (6) after a crash the kernel holds nothing and dcfs's memory is empty; once started, no row with nlink 0 and no name is left that nothing has open |
@@ -4063,9 +4063,9 @@ and two opens, inside a fake of the kernel, the database and the backing
 filesystem that offers each request only where `LifetimeTrace.tla`'s step
 for it is enabled and answers each hold both ways, at a cap of one held
 descriptor and of none; a covering walk takes every edge once and writes the
-recorder's lines (`dcfs/testonly/life_lines.h`). Run of 2026-12-21: 105
-states and 714 edges at cap 1, 83 and 536 at cap 0; 356 traces, 3,660
-events, all valid, in `//formal:life_walk_{0..7}_test` (34 to 50 s each,
+recorder's lines (`dcfs/testonly/life_lines.h`). Run of 2026-12-29: 105
+states and 736 edges at cap 1, 83 and 548 at cap 0; 390 traces of 4,251 lines,
+all valid, in `//formal:life_walk_{0..7}_test` (34 to 50 s each,
 nearly all of it one JVM start per trace). The variants whose bug is a
 decision of the table's must reject it, each at a named event:
 `life_walk_drops_held_test`, `life_walk_drops_rec_test`,
