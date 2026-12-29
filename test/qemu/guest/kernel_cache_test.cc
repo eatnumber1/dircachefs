@@ -119,6 +119,11 @@ absl::Status Disarm(std::string_view leaf) {
   return BackingUnlinkat(DirFd::kCwd, absl::StrCat(kHoldDir, "/", leaf), 0);
 }
 
+std::string DaemonLog(const DaemonMount &mount) {
+  absl::StatusOr<std::string> log = mount.Log();
+  return log.ok() ? *log : absl::StrCat("(unreadable: ", log.status(), ")");
+}
+
 // map_store: the attributes the kernel cached before a writable open stay
 // unexpired through it, and a mapping's store marks only the access time
 // (fs/fuse/passthrough.c:fuse_passthrough_mmap's fuse_file_accessed, Linux
@@ -152,8 +157,8 @@ TEST(KernelCacheTest, AStoreThroughAMappingShowsInTheNextStatx) {
   EXPECT_EQ(after.stx_mtime.tv_nsec, stored.stx_mtime.tv_nsec);
   ASSERT_THAT(syscalls::munmap(map, kLength), IsOk());
   ASSERT_THAT(fd.Close(), IsOk());
-  EXPECT_THAT(served.mount->Unmount(), IsOk())
-      << served.mount->Log().value_or("");
+  EXPECT_THAT(served.mount->Unmount(), IsOk()) << DaemonLog(*served.mount);
+  EXPECT_THAT(served.mount->Log(), IsOk());
 }
 
 // map_store_after_close: a passthrough mapping holds the backing file, not
@@ -196,8 +201,8 @@ TEST(KernelCacheTest, AStoreThroughAMappingAfterItsCloseShowsInTheNextStatx) {
   EXPECT_EQ(after.stx_ctime.tv_sec, stored.stx_ctime.tv_sec);
   EXPECT_EQ(after.stx_ctime.tv_nsec, stored.stx_ctime.tv_nsec);
   ASSERT_THAT(syscalls::munmap(map, kLength), IsOk());
-  EXPECT_THAT(served.mount->Unmount(), IsOk())
-      << served.mount->Log().value_or("");
+  EXPECT_THAT(served.mount->Unmount(), IsOk()) << DaemonLog(*served.mount);
+  EXPECT_THAT(served.mount->Log(), IsOk());
 }
 
 // map_store_after_close's second form: the file opened again, here for
@@ -237,8 +242,8 @@ TEST(KernelCacheTest, AStoreThroughAnOutlivedMappingShowsInALaterOpensFstat) {
   EXPECT_EQ(after.stx_mtime.tv_nsec, stored.stx_mtime.tv_nsec);
   ASSERT_THAT(reader.Close(), IsOk());
   ASSERT_THAT(syscalls::munmap(map, kLength), IsOk());
-  EXPECT_THAT(served.mount->Unmount(), IsOk())
-      << served.mount->Log().value_or("");
+  EXPECT_THAT(served.mount->Unmount(), IsOk()) << DaemonLog(*served.mount);
+  EXPECT_THAT(served.mount->Log(), IsOk());
 }
 
 // create_error and create_eexist: the backing made d/new, and dcfs's probe
@@ -274,8 +279,8 @@ TEST(KernelCacheTest, ACreateWhoseProbeFailedShowsTheNameAndItsParent) {
   ASSERT_OK_AND_ASSIGN(struct statx after, Statx(dir, STATX_MTIME));
   EXPECT_EQ(after.stx_mtime.tv_sec, made.stx_mtime.tv_sec);
   EXPECT_EQ(after.stx_mtime.tv_nsec, made.stx_mtime.tv_nsec);
-  EXPECT_THAT(served.mount->Unmount(), IsOk())
-      << served.mount->Log().value_or("");
+  EXPECT_THAT(served.mount->Unmount(), IsOk()) << DaemonLog(*served.mount);
+  EXPECT_THAT(served.mount->Log(), IsOk());
 }
 
 // A symlink on the backing filesystem of a name that the kernel holds as
@@ -390,8 +395,8 @@ TEST(KernelCacheTest, ASetattrThatFailedAfterItsSizeShowsTheSize) {
   ASSERT_EQ(made.stx_size, 1u) << "the file was cut";
   ASSERT_OK_AND_ASSIGN(struct statx after, Statx(file, STATX_SIZE));
   EXPECT_EQ(after.stx_size, made.stx_size);
-  EXPECT_THAT(served.mount->Unmount(), IsOk())
-      << served.mount->Log().value_or("");
+  EXPECT_THAT(served.mount->Unmount(), IsOk()) << DaemonLog(*served.mount);
+  EXPECT_THAT(served.mount->Log(), IsOk());
 }
 
 }  // namespace

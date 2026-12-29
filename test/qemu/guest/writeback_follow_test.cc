@@ -132,7 +132,7 @@ TEST(WritebackFollowTest, TheSyncPointsFollowTheKernelsSettingsAsTheyChange) {
   EXPECT_THAT(SyncPoints(*mount), IsOkAndHolds(3))
       << "no period: the row's own";
 
-  std::string log = mount->Log().value_or("");
+  ASSERT_OK_AND_ASSIGN(std::string log, mount->Log());
   // WritebackWatch's INFO line for each change it read.
   EXPECT_THAT(log, HasSubstr("vm.dirty_expire_centisecs: 0 (was 24h)"));
   EXPECT_THAT(log, HasSubstr("vm.dirty_writeback_centisecs: 1h (was 0)"));

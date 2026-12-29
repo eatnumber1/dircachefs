@@ -196,8 +196,9 @@ constexpr size_t kLogLines = 4;
 constexpr size_t kLogWidth = 120;
 
 // The value of the test's command-line word --NAME=VALUE.
-std::string Option(std::string_view name, std::string_view otherwise) {
-  std::string text = ReadFileToString("/proc/self/cmdline").value_or("");
+absl::StatusOr<std::string> Option(std::string_view name,
+                                   std::string_view otherwise) {
+  ASSIGN_OR_RETURN(std::string text, ReadFileToString("/proc/self/cmdline"));
   std::string prefix = absl::StrCat("--", name, "=");
   for (std::string_view word : absl::StrSplit(text, '\0')) {
     if (word.starts_with(prefix)) {
@@ -242,9 +243,9 @@ class SysctlPin {
 
 // What the daemon's log says since byte `from`, without what every start says:
 // the cause of what the daemon did.
-std::string LogLines(const DaemonMount *mount, size_t from) {
-  if (mount == nullptr) return "";
-  std::string log = mount->Log().value_or("");
+absl::StatusOr<std::string> LogLines(const DaemonMount *mount, size_t from) {
+  if (mount == nullptr) return std::string();
+  ASSIGN_OR_RETURN(std::string log, mount->Log());
   log = log.substr(std::min(from, log.size()));
   std::vector<std::string> said;
   for (std::string_view line : absl::StrSplit(log, '\n', absl::SkipEmpty())) {
@@ -256,7 +257,7 @@ std::string LogLines(const DaemonMount *mount, size_t from) {
     }
     if (said.size() < kLogLines) said.emplace_back(line.substr(0, kLogWidth));
   }
-  if (said.empty()) return "";
+  if (said.empty()) return std::string();
   return absl::StrCat(" log[", absl::StrJoin(said, "; "), "]");
 }
 
@@ -280,8 +281,8 @@ class Scenario {
   const std::string &Atime() const { return backing_.Atime(); }
   // "uml-tt" (a UML guest in virtual time), "uml" or "qemu": by the kernel's
   // command line and the disk's name (ubd under UML, vd under virtio-blk).
-  std::string_view Platform() const {
-    std::string cmdline = ReadFileToString("/proc/cmdline").value_or("");
+  absl::StatusOr<std::string_view> Platform() const {
+    ASSIGN_OR_RETURN(std::string cmdline, ReadFileToString("/proc/cmdline"));
     if (absl::StrContains(cmdline, "time-travel=")) return "uml-tt";
     return backing_.Name().starts_with("ubd") ? "uml" : "qemu";
   }
@@ -365,9 +366,13 @@ absl::Status Scenario::Window(std::string_view name, Kind kind, Action action,
   bool cold = mount_ == nullptr || !mount_->Running().ok();
   if (quiet_start) RETURN_IF_ERROR(backing_.FlushBuffersAtStart());
   RETURN_IF_ERROR(DropCaches(cold));
-  ASSIGN_OR_RETURN(Seen before, backing_.Read());
   const DaemonMount *was = mount_.get();
-  size_t log_before = was == nullptr ? 0 : was->Log().value_or("").size();
+  size_t log_before = 0;
+  if (was != nullptr) {
+    ASSIGN_OR_RETURN(std::string prior_log, was->Log());
+    log_before = prior_log.size();
+  }
+  ASSIGN_OR_RETURN(Seen before, backing_.Read());
   std::string costs;
   if (daemon_requests && mount_ != nullptr) {
     // After the user's own I/O the disk is awake for a minute at least, and the
@@ -386,13 +391,16 @@ absl::Status Scenario::Window(std::string_view name, Kind kind, Action action,
   } else {
     RETURN_IF_ERROR(action());
   }
-  // A start made a new daemon, whose log is its own.
-  absl::StrAppend(&costs, std::exchange(start_note_, ""),
-                  LogLines(mount_.get(), mount_.get() == was ? log_before : 0));
   // The end: what the backing owes the disk is written now and counted here.
   if (end == End::kSync) RETURN_IF_ERROR(backing_.Quiesce());
   ASSIGN_OR_RETURN(Seen after, backing_.Read());
   if (end == End::kSync) RETURN_IF_ERROR(backing_.CheckClean());
+  // A start made a new daemon, whose log is its own. Read outside [before,
+  // after] so log inspection adds nothing inside the measured window.
+  ASSIGN_OR_RETURN(
+      std::string log_lines,
+      LogLines(mount_.get(), mount_.get() == was ? log_before : 0));
+  absl::StrAppend(&costs, std::exchange(start_note_, ""), log_lines);
   return Record(name, kind, end, Minus(after, before), std::move(costs));
 }
 
@@ -732,14 +740,16 @@ absl::Status Scenario::Run() {
 }
 
 TEST(SpinupRatchetTest, EveryAsleepWindowIsAsTheTableSays) {
-  Scenario scenario(Option("fs", "ext4"), Option("atime", "relatime"),
-                    Option("backing", "/dev/vdc"));
+  ASSERT_OK_AND_ASSIGN(std::string fs, Option("fs", "ext4"));
+  ASSERT_OK_AND_ASSIGN(std::string atime, Option("atime", "relatime"));
+  ASSERT_OK_AND_ASSIGN(std::string backing, Option("backing", "/dev/vdc"));
+  Scenario scenario(std::move(fs), std::move(atime), std::move(backing));
   ASSERT_THAT(scenario.Run(), IsOk());
   ASSERT_OK_AND_ASSIGN(std::string text, ReadFileToString(kTable));
   ASSERT_OK_AND_ASSIGN(Table table, ParseTable(text));
-  std::vector<std::string> problems =
-      Judge(scenario.Platform(), scenario.Fs(), scenario.Atime(),
-            scenario.Results(), table);
+  ASSERT_OK_AND_ASSIGN(std::string_view platform, scenario.Platform());
+  std::vector<std::string> problems = Judge(
+      platform, scenario.Fs(), scenario.Atime(), scenario.Results(), table);
   EXPECT_TRUE(problems.empty()) << absl::StrJoin(problems, "\n");
 }
 
