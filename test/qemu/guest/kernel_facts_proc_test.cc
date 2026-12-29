@@ -4,6 +4,9 @@
 // (dcfs/mount_holders.cc, proc_status.h, mounts_below.cc, mount_dcfs.cc,
 // main.cc, fusectl.h, syscalls.h). No dcfs. Read at Linux v6.12, v6.18 and
 // v7.3-rc7, and run on each.
+
+// No proof: tried crux-llvm and TLA+, which cannot execute the Linux kernel's
+// procfs, sysfs and VFS readlink paths; only running the calls shows it.
 #include <fcntl.h>
 #include <linux/capability.h>
 #include <linux/limits.h>
@@ -18,6 +21,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
+#include <array>
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
@@ -58,6 +62,7 @@ namespace {
 using ::absl_testing::IsOk;
 using ::absl_testing::IsOkAndHolds;
 using ::testing::ElementsAre;
+using ::testing::HasSubstr;
 using ::testing::StartsWith;
 using ::testing::UnorderedElementsAreArray;
 
@@ -362,6 +367,59 @@ TEST(SymlinkFactsTest, ATargetIsShorterThanPathMax) {
             "ENAMETOOLONG");
   ASSERT_THAT(syscalls::symlink(longest, link), IsOk());
   EXPECT_THAT(syscalls::readlink(link), IsOkAndHolds(longest));
+}
+
+// readlink_copy (fs/namei.c) truncates a symlink's target to the caller's
+// buffer with no cap of its own, so a buffer of size + 1 fills iff the target
+// is longer than size. Procfs and sysfs links report i_size 0
+// (fs/proc/self.c, fs/proc/base.c, fs/kernfs/inode.c) and return less than
+// PATH_MAX bytes (fs/proc/base.c:do_proc_readlink, fs/kernfs/symlink.c), so
+// dcfs/backing.cc:ReadLinkAt's PATH_MAX buffer never fills for them.
+TEST(SymlinkFactsTest, ReadlinkTruncatesAndVirtualLinksReportZeroSize) {
+  std::string link = absl::StrCat(TestTmp(), "/trunc_link");
+  constexpr std::string_view kTarget = "target";
+  ASSERT_THAT(syscalls::symlink(kTarget, link), IsOk());
+  ASSERT_OK_AND_ASSIGN(FileDescriptor link_fd,
+                       BackingOpenat(DirFd::kCwd, link, O_PATH | O_NOFOLLOW));
+  ASSERT_OK_AND_ASSIGN(
+      struct statx link_stx,
+      BackingStatx(link_fd, "", AT_EMPTY_PATH, STATX_BASIC_STATS));
+  EXPECT_EQ(link_stx.stx_size, kTarget.size());
+  // chosen: shorter than kTarget.size(), to observe truncation.
+  constexpr size_t kShortBuf = 4;
+  std::array<char, kShortBuf> short_buf = {};
+  ASSERT_OK_AND_ASSIGN(
+      size_t short_len,
+      BackingReadlinkat(link_fd, "", short_buf.data(), short_buf.size()));
+  EXPECT_EQ(short_len, kShortBuf);
+  EXPECT_EQ(std::string_view(short_buf.data(), short_len),
+            kTarget.substr(0, kShortBuf));
+  std::array<char, kTarget.size() + 1> fit_buf = {};
+  ASSERT_OK_AND_ASSIGN(
+      size_t fit_len,
+      BackingReadlinkat(link_fd, "", fit_buf.data(), fit_buf.size()));
+  EXPECT_EQ(std::string_view(fit_buf.data(), fit_len), kTarget);
+
+  auto check_virtual = [](std::string_view path,
+                          std::string_view expected_substr) {
+    SCOPED_TRACE(path);
+    ASSERT_OK_AND_ASSIGN(struct statx stx,
+                         BackingStatx(DirFd::kCwd, path, AT_SYMLINK_NOFOLLOW,
+                                      STATX_BASIC_STATS));
+    EXPECT_EQ(stx.stx_size, 0u);
+    std::array<char, PATH_MAX> buf = {};
+    ASSERT_OK_AND_ASSIGN(
+        size_t n, BackingReadlinkat(DirFd::kCwd, path, buf.data(), buf.size()));
+    EXPECT_GT(n, 0u);
+    EXPECT_LT(n, static_cast<size_t>(PATH_MAX));
+    EXPECT_THAT(std::string(buf.data(), n), HasSubstr(expected_substr));
+  };
+  check_virtual("/proc/self", absl::StrCat(syscalls::getpid()));
+  // /proc/self/cwd is instantiated by fs/proc/base.c:proc_pident_instantiate
+  // (no i_size) and read by do_proc_readlink.
+  check_virtual("/proc/self/cwd", "/");
+  // /dev/null is char 1:3; its sysfs link is a kernfs symlink.
+  check_virtual("/sys/dev/char/1:3", "null");
 }
 
 }  // namespace
