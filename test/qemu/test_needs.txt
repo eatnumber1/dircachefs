@@ -601,6 +601,15 @@
 //test/qemu:idle_short_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:kernel_bug_btrfs_failed_inode_read_test | module_btrfs | the modules bundle has btrfs
 //test/qemu:kernel_bug_btrfs_failed_inode_read_test | module_dm_flakey | the modules bundle has dm_flakey
+//test/qemu:kernel_facts_acl_xattr_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:kernel_facts_acl_xattr_test_btrfs_6_12 | module_btrfs | the modules bundle has btrfs
+//test/qemu:kernel_facts_acl_xattr_test_btrfs_latest | module_btrfs | the modules bundle has btrfs
+//test/qemu:kernel_facts_acl_xattr_test_ext4 | ext4_acl | guest/kernel_facts_acl_xattr_test.cc sets system.posix_acl_access on an ext4 file
+//test/qemu:kernel_facts_acl_xattr_test_ext4_6_12 | ext4_acl | guest/kernel_facts_acl_xattr_test.cc sets system.posix_acl_access on an ext4 file
+//test/qemu:kernel_facts_acl_xattr_test_ext4_latest | ext4_acl | guest/kernel_facts_acl_xattr_test.cc sets system.posix_acl_access on an ext4 file
+//test/qemu:kernel_facts_acl_xattr_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:kernel_facts_acl_xattr_test_xfs_6_12 | module_xfs | the modules bundle has xfs
+//test/qemu:kernel_facts_acl_xattr_test_xfs_latest | module_xfs | the modules bundle has xfs
 //test/qemu:kernel_facts_blocked_disk_test | module_btrfs | the modules bundle has btrfs
 //test/qemu:kernel_facts_blocked_disk_test | module_sd_mod | the modules bundle has sd_mod
 //test/qemu:kernel_facts_blocked_disk_test | module_virtio_scsi | the modules bundle has virtio_scsi
@@ -694,6 +703,12 @@
 //test/qemu:kernel_facts_ext4_nojournal_test_6_12 | virtio_disk_names | guest/fsync_facts.cc:40 reads a disk's kernel name in sysfs
 //test/qemu:kernel_facts_ext4_nojournal_test_latest | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:kernel_facts_ext4_nojournal_test_latest | virtio_disk_names | guest/fsync_facts.cc:40 reads a disk's kernel name in sysfs
+//test/qemu:kernel_facts_frozen_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:kernel_facts_frozen_test_btrfs_6_12 | module_btrfs | the modules bundle has btrfs
+//test/qemu:kernel_facts_frozen_test_btrfs_latest | module_btrfs | the modules bundle has btrfs
+//test/qemu:kernel_facts_frozen_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:kernel_facts_frozen_test_xfs_6_12 | module_xfs | the modules bundle has xfs
+//test/qemu:kernel_facts_frozen_test_xfs_latest | module_xfs | the modules bundle has xfs
 //test/qemu:kernel_facts_handle_bytes_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:kernel_facts_handle_bytes_test_btrfs_6_12 | module_btrfs | the modules bundle has btrfs
 //test/qemu:kernel_facts_handle_bytes_test_btrfs_latest | module_btrfs | the modules bundle has btrfs
