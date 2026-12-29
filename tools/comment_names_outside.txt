@@ -29,6 +29,8 @@ ProcessInvoker	actions/runner, Runner.Sdk/ProcessInvoker.cs
 SendSome	bedrock, bedrock/subprocess.cc
 FileBackedWithoutWalFailsToOpen	bedrock, bedrock/sqlite_test.cc
 MakeSqliteStatus	bedrock, bedrock/sqlite.cc
+PrctlAndUnshareRefuseWhatTheKernelDoes	bedrock, test/bedrock/syscalls_test.cc
+SyscallsCredentialsTest	bedrock, test/bedrock/syscalls_test.cc
 SyscallsTest	bedrock, test/bedrock/syscalls_test.cc
 AppendEscapedBytes	bedrock, bedrock/escape.h
 AppendUnescapedBytes	bedrock, bedrock/escape.h

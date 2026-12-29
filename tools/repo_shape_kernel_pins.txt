@@ -12,18 +12,7 @@
 # kernel_fact_pins).
 # shrink-only: bar-count
 dcfs/backing.cc|fs/fat/inode.c:fat_read_root|identity|1
-dcfs/dir_cache_fs.cc|fs/readdir.c|identity|1
-dcfs/dir_cache_fs.cc|fs/fuse/readdir.c:fuse_direntplus_link|identity|1
-dcfs/dir_cache_fs.cc|fs/fuse/xattr.c:fuse_setxattr|identity|1
-dcfs/dir_cache_fs.cc|fs/fuse/dir.c:fuse_atomic_open fs/namei.c:lookup_open|identity|1
-dcfs/dir_cache_fs.cc|fs/fuse/ioctl.c:fuse_fileattr_set|identity|1
-dcfs/dir_cache_fs.h|fs/fuse/file.c:fuse_lseek|identity|1
-dcfs/dir_cache_fs.h|fs/fuse/inode.c:fuse_conn_destroy|identity|1
-dcfs/dir_cache_fs.h|fs/fuse/dir.c|identity|1
-dcfs/backing.cc|fs/btrfs/super.c fs/ext4/super.c fs/xfs/xfs_super.c|other|1
 dcfs/backing.cc|block/blk-settings.c:blk_validate_limits|other|1
-dcfs/backing.cc|fs/fcntl.c|other|1
-dcfs/backing.cc|include/uapi/linux/capability.h|other|1
 dcfs/backing.h|fs/fuse/backing.c:fuse_backing_open|other|1
 dcfs/backing.h|fs/fuse/backing.c:fuse_backing_close|other|1
 dcfs/backing.h|fs/btrfs/ioctl.c:btrfs_ioctl_fitrim|other|1

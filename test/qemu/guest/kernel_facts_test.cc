@@ -37,6 +37,7 @@
 // `IWYU pragma: export` (glibc's sys/uio.h), so misc-include-cleaner
 // (//tools:style_checks_test) rejects a use of the struct without it.
 #include <bits/types/struct_iovec.h>
+#include <dirent.h>  // IWYU pragma: keep (DT_DIR, DT_REG)
 #include <fcntl.h>
 #include <linux/capability.h>
 #include <linux/falloc.h>  // FALLOC_FL_*
@@ -51,6 +52,9 @@
 // include-cleaner looks for SIGKILL in <signal.h>, not <csignal>.
 // NOLINTNEXTLINE(modernize-deprecated-headers): the macro's header
 #include <signal.h>
+// include-cleaner looks for SEEK_* in <stdio.h>, not <cstdio>.
+// NOLINTNEXTLINE(modernize-deprecated-headers): the macro's header
+#include <stdio.h>
 #include <sys/file.h>
 #include <sys/inotify.h>
 #include <sys/mman.h>
@@ -2052,6 +2056,19 @@ TEST(FuseDeviceFactsTest, AKilledCallersUnreadRequestLeavesTheDevice) {
 constexpr std::string_view kRecordedFile = "f";
 // The file's node id (the root's is FUSE_ROOT_ID).
 constexpr uint64_t kRecordedFileNode = 2;
+// A two-level directory tree (/p/d) with a regular child "c", served when
+// do_readdirplus is granted so READDIRPLUS can list ".", ".." (pointing to
+// non-root node p) and "c", and all three nodes can be forgotten on reclaim.
+constexpr std::string_view kRecordedParentName = "p";
+constexpr uint64_t kRecordedParentNode = 3;
+constexpr std::string_view kRecordedSubdirName = "d";
+constexpr uint64_t kRecordedSubdirNode = 4;
+constexpr std::string_view kRecordedChildName = "c";
+constexpr uint64_t kRecordedChildNode = 5;
+// Distinct offsets returned by FUSE_LSEEK when not replying ENOSYS, so a test
+// can tell a server reply from generic_file_llseek's all-data-to-size answer.
+constexpr uint64_t kRecordedLseekDataOffset = 128;
+constexpr uint64_t kRecordedLseekHoleOffset = 256;
 // A name of the root the server answers with a negative entry, which the
 // kernel keeps (any other name but kRecordedFile is an ENOENT error, which
 // it does not: fs/fuse/dir.c:fuse_lookup).
@@ -2137,6 +2154,9 @@ struct RecordingGrants {
   // FUSE_LOOKUP of "." when the inode is not in the cache
   // (fs/fuse/inode.c:fuse_get_dentry).
   bool export_support = false;
+  // FUSE_DO_READDIRPLUS: directory reads send FUSE_READDIRPLUS so the server
+  // can return entry attributes alongside names.
+  bool do_readdirplus = false;
   // The served file's group; its owner is root.
   gid_t file_gid = 0;
 };
@@ -2276,6 +2296,24 @@ class RecordingFuseServer {
     open_errors_.assign(errors.begin(), errors.end());
   }
 
+  // Controls whether FUSE_LSEEK replies ENOSYS (default true) or returns
+  // kRecordedLseekDataOffset / kRecordedLseekHoleOffset.
+  void SetLseekEnosys(bool enosys) ABSL_EXCLUSIVE_LOCKS_REQUIRED(!mutex_) {
+    absl::MutexLock lock(mutex_);
+    lseek_enosys_ = enosys;
+  }
+
+  // Total nlookup forgotten for `nodeid` across FUSE_FORGET and
+  // FUSE_BATCH_FORGET so far.
+  uint64_t ForgetCount(uint64_t nodeid) ABSL_EXCLUSIVE_LOCKS_REQUIRED(!mutex_) {
+    absl::MutexLock lock(mutex_);
+    uint64_t total = 0;
+    for (const auto &[id, nlookup] : forgets_) {
+      if (id == nodeid) total += nlookup;
+    }
+    return total;
+  }
+
  private:
   RecordingFuseServer(std::string mountpoint, FileDescriptor device,
                       FuseReadBuffer buffer, RecordingGrants grants)
@@ -2306,6 +2344,17 @@ class RecordingFuseServer {
     int error = open_errors_.front();
     open_errors_.pop_front();
     return error;
+  }
+
+  bool LseekEnosys() ABSL_EXCLUSIVE_LOCKS_REQUIRED(!mutex_) {
+    absl::MutexLock lock(mutex_);
+    return lseek_enosys_;
+  }
+
+  void RecordForget(uint64_t nodeid, uint64_t nlookup)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(!mutex_) {
+    absl::MutexLock lock(mutex_);
+    forgets_.emplace_back(nodeid, nlookup);
   }
 
   void RecordWalk(std::string record) ABSL_EXCLUSIVE_LOCKS_REQUIRED(!mutex_) {
@@ -2482,7 +2531,8 @@ class RecordingFuseServer {
     attr.ino = node;
     attr.nlink = 1;
     attr.blksize = kPage;
-    if (node == FUSE_ROOT_ID) {
+    if (node == FUSE_ROOT_ID || node == kRecordedParentNode ||
+        node == kRecordedSubdirNode) {
       attr.mode = kRecordedRootMode;
     } else {
       attr.mode = kRecordedFileMode;
@@ -2492,38 +2542,124 @@ class RecordingFuseServer {
     return attr;
   }
 
+  void ReplyEntry(const fuse_in_header &header, uint64_t nodeid)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(!mutex_) {
+    fuse_entry_out out = {};
+    out.nodeid = nodeid;
+    out.generation = 1;
+    out.entry_valid = kLongestSeconds;
+    out.entry_valid_nsec = kLongestNanoseconds;
+    out.attr_valid = kLongestSeconds;
+    out.attr_valid_nsec = kLongestNanoseconds;
+    out.attr = AttrOf(nodeid);
+    Reply(header, &out, sizeof(out));
+  }
+
+  void AppendDirentPlus(std::string &out, std::string_view name,
+                        uint64_t nodeid, uint64_t off) const {
+    fuse_direntplus entry = {};
+    entry.entry_out.nodeid = nodeid;
+    entry.entry_out.generation = 1;
+    entry.entry_out.entry_valid = kLongestSeconds;
+    entry.entry_out.entry_valid_nsec = kLongestNanoseconds;
+    entry.entry_out.attr_valid = kLongestSeconds;
+    entry.entry_out.attr_valid_nsec = kLongestNanoseconds;
+    entry.entry_out.attr = AttrOf(nodeid);
+    entry.dirent.ino = nodeid;
+    entry.dirent.off = off;
+    entry.dirent.namelen = static_cast<uint32_t>(name.size());
+    entry.dirent.type = S_ISDIR(entry.entry_out.attr.mode) ? DT_DIR : DT_REG;
+    out.append(reinterpret_cast<const char *>(&entry),
+               FUSE_NAME_OFFSET_DIRENTPLUS);
+    out.append(name);
+    size_t aligned = FUSE_DIRENT_ALIGN(out.size());
+    out.append(aligned - out.size(), '\0');
+  }
+
+  void AnswerReaddirplus(const fuse_in_header &header,
+                         std::span<const char> body)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(!mutex_) {
+    constexpr uint64_t kDotOffset = 1;
+    constexpr uint64_t kDotDotOffset = 2;
+    constexpr uint64_t kChildOffset = 3;
+    auto in = BodyAs<fuse_read_in>(body);
+    RecordWalk(absl::StrCat("READDIRPLUS ", header.nodeid, " at ", in.offset));
+    if (header.nodeid != kRecordedSubdirNode || in.offset >= kChildOffset) {
+      Reply(header, nullptr, 0);
+      return;
+    }
+    std::string out;
+    if (in.offset < kDotOffset) {
+      AppendDirentPlus(out, ".", kRecordedSubdirNode, kDotOffset);
+    }
+    if (in.offset < kDotDotOffset) {
+      AppendDirentPlus(out, "..", kRecordedParentNode, kDotDotOffset);
+    }
+    if (in.offset < kChildOffset) {
+      AppendDirentPlus(out, kRecordedChildName, kRecordedChildNode,
+                       kChildOffset);
+    }
+    Reply(header, out.data(), out.size());
+  }
+
+  void AnswerLseek(const fuse_in_header &header, std::span<const char> body)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(!mutex_) {
+    auto in = BodyAs<fuse_lseek_in>(body);
+    RecordChecked(header, absl::StrCat("LSEEK ", in.whence, " at ", in.offset));
+    if (LseekEnosys()) {
+      ReplyError(header, ENOSYS);
+      return;
+    }
+    fuse_lseek_out out = {};
+    out.offset = in.whence == kSeekHole ? kRecordedLseekHoleOffset
+                                        : kRecordedLseekDataOffset;
+    Reply(header, &out, sizeof(out));
+  }
+
+  void AnswerBatchForget(std::span<const char> body)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(!mutex_) {
+    auto in = BodyAs<fuse_batch_forget_in>(body);
+    std::span<const char> items =
+        body.subspan(std::min(body.size(), sizeof(in)));
+    for (uint32_t i = 0;
+         i < in.count && items.size() >= sizeof(fuse_forget_one); ++i) {
+      auto one = BodyAs<fuse_forget_one>(items);
+      RecordForget(one.nodeid, one.nlookup);
+      items = items.subspan(sizeof(fuse_forget_one));
+    }
+  }
+
   void AnswerLookup(const fuse_in_header &header, std::span<const char> body)
       ABSL_EXCLUSIVE_LOCKS_REQUIRED(!mutex_) {
     std::string_view name = NameAt(body);
     RecordWalk(absl::StrCat("LOOKUP ", name));
-    fuse_entry_out out = {};
-    out.entry_valid = kLongestSeconds;
-    out.entry_valid_nsec = kLongestNanoseconds;
     if (grants_.export_support && name == ".") {
       uint64_t reply_nodeid = DotReplyNodeid();
-      if (reply_nodeid == 0) reply_nodeid = header.nodeid;
-      out.nodeid = reply_nodeid;
-      out.generation = 1;
-      out.attr_valid = kLongestSeconds;
-      out.attr_valid_nsec = kLongestNanoseconds;
-      out.attr = AttrOf(reply_nodeid);
-      Reply(header, &out, sizeof(out));
+      ReplyEntry(header, reply_nodeid == 0 ? header.nodeid : reply_nodeid);
       return;
     }
     if (header.nodeid == FUSE_ROOT_ID && name == kMissingName) {
+      fuse_entry_out out = {};
+      out.entry_valid = kLongestSeconds;
+      out.entry_valid_nsec = kLongestNanoseconds;
       Reply(header, &out, sizeof(out));  // a negative entry: nodeid 0
+      return;
+    }
+    if (grants_.do_readdirplus && header.nodeid == FUSE_ROOT_ID &&
+        name == kRecordedParentName) {
+      ReplyEntry(header, kRecordedParentNode);
+      return;
+    }
+    if (grants_.do_readdirplus && header.nodeid == kRecordedParentNode &&
+        name == kRecordedSubdirName) {
+      ReplyEntry(header, kRecordedSubdirNode);
       return;
     }
     if (header.nodeid != FUSE_ROOT_ID || name != kRecordedFile) {
       ReplyError(header, ENOENT);
       return;
     }
-    out.nodeid = kRecordedFileNode;
-    out.generation = 1;
-    out.attr_valid = kLongestSeconds;
-    out.attr_valid_nsec = kLongestNanoseconds;
-    out.attr = AttrOf(kRecordedFileNode);
-    Reply(header, &out, sizeof(out));
+    ReplyEntry(header, kRecordedFileNode);
   }
 
   void Answer(const fuse_in_header &header, std::span<const char> body)
@@ -2544,6 +2680,8 @@ class RecordingFuseServer {
               out);
         Grant(in, grants_.export_support, FUSE_EXPORT_SUPPORT,
               "FUSE_EXPORT_SUPPORT", out);
+        Grant(in, grants_.do_readdirplus, FUSE_DO_READDIRPLUS,
+              "FUSE_DO_READDIRPLUS", out);
         Reply(header, &out, sizeof(out));
         return;
       }
@@ -2645,8 +2783,21 @@ class RecordingFuseServer {
         Reply(header, nullptr, 0);
         return;
       }
+      case FUSE_OPENDIR: {
+        fuse_open_out out = {};
+        out.fh = 1;
+        Reply(header, &out, sizeof(out));
+        return;
+      }
+      case FUSE_READDIRPLUS:
+        AnswerReaddirplus(header, body);
+        return;
+      case FUSE_LSEEK:
+        AnswerLseek(header, body);
+        return;
       case FUSE_FLUSH:
       case FUSE_RELEASE:
+      case FUSE_RELEASEDIR:
         Reply(header, nullptr, 0);
         return;
       case FUSE_STATFS: {
@@ -2656,7 +2807,11 @@ class RecordingFuseServer {
       }
       // No reply is read for these (fs/fuse/dev.c:fuse_dev_do_write).
       case FUSE_FORGET:
+        RecordForget(header.nodeid, BodyAs<fuse_forget_in>(body).nlookup);
+        return;
       case FUSE_BATCH_FORGET:
+        AnswerBatchForget(body);
+        return;
       case FUSE_INTERRUPT:
         return;
       default:
@@ -2725,6 +2880,8 @@ class RecordingFuseServer {
   bool capability_ ABSL_GUARDED_BY(mutex_) = false;
   uint64_t dot_reply_nodeid_ ABSL_GUARDED_BY(mutex_) = 0;
   std::deque<int> open_errors_ ABSL_GUARDED_BY(mutex_);
+  bool lseek_enosys_ ABSL_GUARDED_BY(mutex_) = true;
+  std::vector<std::pair<uint64_t, uint64_t>> forgets_ ABSL_GUARDED_BY(mutex_);
   // Last, so that it starts once the members it uses are made.
   std::thread serving_;
 };
@@ -3086,6 +3243,111 @@ TEST(FuseRequestFactsTest, AnOpenAnsweredEstaleRetriesOnceWithReval) {
   EXPECT_EQ(StatusToErrno(syscalls::open(server->File(), O_RDONLY).status()),
             ESTALE);
   EXPECT_THAT(server->TakeWalks(), ElementsAre("OPEN", "LOOKUP f", "OPEN"));
+}
+
+// FUSE_READDIRPLUS links and counts a lookup for a regular entry with a
+// nonzero nodeid, and skips "." and ".." even when their entry_out.nodeid is
+// nonzero (fs/fuse/readdir.c:fuse_direntplus_link, Linux v6.12, v6.18 and
+// v7.3-rc7).
+TEST(FuseRequestFactsTest, ReaddirplusCountsNoLookupForDotOrDotDot) {
+  ASSERT_OK_AND_ASSIGN(
+      std::unique_ptr<RecordingFuseServer> server,
+      RecordingFuseServer::Mount(Path(TestTmp(), "recording_readdirplus"), "",
+                                 {.do_readdirplus = true}));
+  {
+    std::string dir =
+        Path(server->InRoot(kRecordedParentName), kRecordedSubdirName);
+    ASSERT_OK_AND_ASSIGN(FileDescriptor fd,
+                         syscalls::open(dir, O_RDONLY | O_DIRECTORY));
+    std::array<char, kPage> buf = {};
+    while (true) {
+      ASSERT_OK_AND_ASSIGN(ssize_t got,
+                           BackingGetdents64(fd, buf.data(), buf.size()));
+      if (got == 0) break;
+    }
+  }
+  EXPECT_THAT(server->TakeWalks(),
+              ElementsAre("LOOKUP p", "LOOKUP d", "READDIRPLUS 4 at 0",
+                          "READDIRPLUS 4 at 3"));
+  // Drain FUSE_RELEASEDIR so d's inode is no longer pinned before reclaim.
+  ASSERT_THAT(syscalls::statfs(server->Mountpoint()), IsOk());
+  ASSERT_OK_AND_ASSIGN(FileDescriptor drop,
+                       syscalls::open("/proc/sys/vm/drop_caches", O_WRONLY));
+  // Each pass clears DCACHE_REFERENCED / I_REFERENCED or evicts one level
+  // (c -> d -> p); statfs drains queued forgets ahead of it
+  // (fs/fuse/dev.c:fuse_dev_do_read serves up to 16 forgets first).
+  constexpr int kMaxReclaimPasses = 16;
+  for (int i = 0; i < kMaxReclaimPasses; ++i) {
+    ASSERT_THAT(BackingWrite(drop, "3", 1), IsOkAndHolds(1));
+    ASSERT_THAT(syscalls::statfs(server->Mountpoint()), IsOk());
+    if (server->ForgetCount(kRecordedChildNode) > 0 &&
+        server->ForgetCount(kRecordedSubdirNode) > 0 &&
+        server->ForgetCount(kRecordedParentNode) > 0) {
+      break;
+    }
+  }
+  EXPECT_EQ(server->ForgetCount(kRecordedChildNode), 1u)
+      << "control: READDIRPLUS counted one lookup for c";
+  EXPECT_EQ(server->ForgetCount(kRecordedSubdirNode), 1u)
+      << "only LOOKUP of d, none for . in READDIRPLUS";
+  EXPECT_EQ(server->ForgetCount(kRecordedParentNode), 1u)
+      << "only LOOKUP of p, none for .. in READDIRPLUS";
+}
+
+// The kernel sends FUSE_LSEEK only for SEEK_DATA and SEEK_HOLE on a regular
+// file; it answers SEEK_SET, SEEK_CUR and SEEK_END itself, and every
+// directory's lseek, without contacting the server, and on ENOSYS falls back
+// to generic_file_llseek (all data to i_size, ENXIO at i_size;
+// fs/fuse/file.c:fuse_file_llseek and fuse_lseek, fs/fuse/dir.c:
+// fuse_dir_operations, Linux v6.12, v6.18 and v7.3-rc7).
+TEST(FuseRequestFactsTest, LseekDataAndHoleOnly) {
+  ASSERT_OK_AND_ASSIGN(
+      std::unique_ptr<RecordingFuseServer> server,
+      RecordingFuseServer::Mount(Path(TestTmp(), "recording_lseek")));
+  server->SetLseekEnosys(false);
+  ASSERT_OK_AND_ASSIGN(FileDescriptor file,
+                       syscalls::open(server->File(), O_RDONLY));
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor dir,
+      syscalls::open(server->Mountpoint(), O_RDONLY | O_DIRECTORY));
+
+  constexpr off_t kSeekSetOffset = 10;
+  constexpr off_t kSeekCurDelta = 5;
+  EXPECT_THAT(BackingLseek(file, kSeekSetOffset, SEEK_SET),
+              IsOkAndHolds(kSeekSetOffset));
+  EXPECT_THAT(BackingLseek(file, kSeekCurDelta, SEEK_CUR),
+              IsOkAndHolds(kSeekSetOffset + kSeekCurDelta));
+  EXPECT_THAT(BackingLseek(file, 0, SEEK_END),
+              IsOkAndHolds(static_cast<off_t>(kRecordedFileSize)));
+  EXPECT_THAT(BackingLseek(dir, 0, SEEK_SET), IsOkAndHolds(0));
+  EXPECT_THAT(BackingLseek(dir, 0, SEEK_CUR), IsOkAndHolds(0));
+  EXPECT_EQ(StatusToErrno(BackingLseek(dir, 0, kSeekData).status()), ENXIO);
+  EXPECT_THAT(server->TakeChecked("LSEEK"), IsEmpty());
+
+  EXPECT_THAT(BackingLseek(file, 0, kSeekData),
+              IsOkAndHolds(static_cast<off_t>(kRecordedLseekDataOffset)));
+  EXPECT_THAT(BackingLseek(file, 0, kSeekHole),
+              IsOkAndHolds(static_cast<off_t>(kRecordedLseekHoleOffset)));
+  EXPECT_THAT(server->TakeChecked("LSEEK"),
+              ElementsAre(absl::StrCat("LSEEK ", kSeekData, " at 0 by 0"),
+                          absl::StrCat("LSEEK ", kSeekHole, " at 0 by 0")));
+
+  server->SetLseekEnosys(true);
+  EXPECT_THAT(BackingLseek(file, 0, kSeekData), IsOkAndHolds(0));
+  EXPECT_THAT(BackingLseek(file, 0, kSeekHole),
+              IsOkAndHolds(static_cast<off_t>(kRecordedFileSize)));
+  EXPECT_EQ(
+      StatusToErrno(
+          BackingLseek(file, static_cast<off_t>(kRecordedFileSize), kSeekData)
+              .status()),
+      ENXIO);
+  EXPECT_EQ(
+      StatusToErrno(
+          BackingLseek(file, static_cast<off_t>(kRecordedFileSize), kSeekHole)
+              .status()),
+      ENXIO);
+  EXPECT_THAT(server->TakeChecked("LSEEK"),
+              ElementsAre(absl::StrCat("LSEEK ", kSeekData, " at 0 by 0")));
 }
 
 // A name longer than the backing's statfs f_namelen is refused with

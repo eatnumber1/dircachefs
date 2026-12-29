@@ -5085,6 +5085,7 @@ struct stat DotStat(const CachedAttr &attr) {
 // v7.3-rc7), which the next call continues from its last offset. Any
 // other error, a backing syscall's own EINTR before the first entry
 // included, is the reply.
+// Pinned: BlockedDiskTest.AGetdentsWithASignalPendingEndsAfterItsFirstEntry
 absl::Status ShortListingOnInterrupt(const absl::Status &built, size_t count) {
   if (count > 0 && GetErrnoFromStatus(built).value_or(0) == EINTR) {
     return absl::OkStatus();
@@ -5879,6 +5880,7 @@ absl::Status DirCacheFS::Readdirplus(FuseRequest &req, InodeId dir, uint64_t fh,
     // Its "." and "..", as an empty directory lists; the kernel links
     // neither (fs/fuse/readdir.c:fuse_direntplus_link, Linux v6.18), so no
     // lookup is counted.
+    // Pinned: FuseRequestFactsTest.ReaddirplusCountsNoLookupForDotOrDotDot
     std::vector<FuseDirEntryPlus> entries;
     if (off < 1) {
       EntryReply entry{};
@@ -6068,6 +6070,7 @@ absl::Status DirCacheFS::Setxattr(FuseRequest &req, InodeId id,
     if (!stored->ok()) return absl::OkStatus();
     return RecordPhase3Xattr(ctx_, mutation, id, name, **stored);
   });
+  // Read, not pinned: nothing rests on it
   // The kernel marks the ctime stale without moving the attr_version
   // (fs/fuse/xattr.c:fuse_setxattr's fuse_update_ctime, Linux v7.3-rc7), and
   // an ACL may change the mode: dropped, after phase 3 (formal/kcache.tla's
@@ -6465,6 +6468,7 @@ absl::Status DirCacheFS::Create(FuseRequest &req, InodeId parent,
   // are: one warning, then the create joins the open as OpenInode's shared path
   // does, leaving the other opens intact; refs and writable_refs go on
   // counting the opens the kernel holds (the checker's open-count).
+  // Pinned: FuseAbsentNameFactsTest.CreateIsSentOnlyOfANameFoundAbsent
   bool joins = HasOpenFiles(child.id);
   if (joins) {
     LOG(WARNING) << "inode " << child.id
@@ -6910,6 +6914,7 @@ absl::Status DirCacheFS::Ioctl(FuseRequest &req, InodeId id, unsigned int cmd,
   // before it. They are dropped before the reply, so that the caller's
   // ioctl(2) returns only once its next stat(2) asks dcfs (removed object
   // or not: the kernel's inode is the same).
+  // Pinned: FuseInvalInodeFactsTest.AFileAttributeSetKeepsTheAttributes
   DropKernelAttrs(std::to_array({id}), "Ioctl");
   return req.ReplyIoctl(0, *out);
 }
