@@ -370,26 +370,12 @@ Ordered items (audited 2026-12-29 against guest tests, unit tests,
 xfstests, pjdfstest, `formal/` models and `tools/{kernel,parser}_proof/`
 proofs; row F4115):
 
-1. **Remains.** `nlink` under a rename, unlink and open race (ZFS
+1. **Done** (`test/qemu/guest/link_count_race_test.cc`, `29900abee`).
+   `nlink` under a rename, unlink and open race (ZFS
    `tests/zfs-tests/cmd/rm_lnkcnt_zero_file.c`, `link_count_001.ksh`).
-   `formal/gone_rows.tla` is sequential; `formal/dcfs.tla` and
-   `formal/kcache.tla` omit child `nlink`;
-   `harness_{rename,remove_child,create,open_file,getattr}.cc` and
-   `harness_name_calls.cc` are single-threaded. `rename_test.cc`, `rename_diff_test.cc`,
-   `removed_test.cc`, xfstests `generic/002` and `generic/035` are
-   sequential; `rename_observer_test.cc` races `RENAME_EXCHANGE` without
-   unlink, `O_CREAT` or `st_nlink` checks; `generic/084` races
-   `ln -f`/`rm -f` against `open`, not rename/unlink/open-create with
-   `st_nlink` checks; `stress_test.cc` checks only the final tree.
-2. **Remains.** Two processes renaming nested directories into each other
-   (`cmd/rename_dir.c`, `rename_dirs_001_pos.ksh`). `formal/dcfs.tla` has
-   at most two sibling directories; `harness_rename.cc`
-   (`harness_name_steps.cc`) explicitly excludes renaming one of the two
-   directories or onto one and is single-threaded; `rename_diff_test.cc`
-   (`EINVAL_ancestor`, `dir_across_parents`) is single-threaded;
-   `rename_observer_test.cc` swaps files in one directory; xfstests
-   `generic/631` tests overlayfs whiteout deadlock and `generic/736`
-   tests `readdir-while-renames` in one directory.
+2. **Done** (`test/qemu/guest/rename_dirs_race_test.cc`). Two threads
+   renaming nested directories into each other beside an observer
+   (`cmd/rename_dir.c`, `rename_dirs_001_pos.ksh`).
 3. **Remains.** Concurrent `O_APPEND` from threads with an exact final
    size (`cmd/threadsappend.c`). `harness_io_calls.cc` and
    `harness_io_change.cc` prove a single write with no concurrent file
@@ -479,8 +465,8 @@ Then, medium:
    `generic/{285,286,430..434,436,445,490,539,553,564,565,706}` are
    single-threaded.
 
-Remaining after the 2026-12-29 audit: items 1, 2, 3, 4 (narrowed), 5,
-6 (narrowed), 7 (narrowed), and 8.
+Remaining after item 2: items 3, 4 (narrowed), 5, 6 (narrowed),
+7 (narrowed), and 8.
 
 ## 17.6 Tests that pin what the kernel and dcfs do for O_DIRECT and inotify (russ, 2026-10-18: "add tests demonstrating that fact. That way we notice if it ever changes"; dispatched 2026-10-18, lane 4)
 
