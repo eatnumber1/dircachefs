@@ -8,9 +8,6 @@
 // refused one. Linux v7.3-rc7, fs/fuse: inode.c fuse_get_parent, file.c
 // fuse_open, fuse_sync_release.
 #include <fcntl.h>
-// include-cleaner looks for setenv in <stdlib.h>, not <cstdlib>.
-// NOLINTNEXTLINE(modernize-deprecated-headers): the function's header
-#include <stdlib.h>
 
 #include <cstddef>
 #include <cstdint>
@@ -29,6 +26,7 @@
 #include "absl/strings/str_split.h"
 #include "bedrock/backing_syscalls.h"
 #include "bedrock/fd.h"
+#include "bedrock/syscalls_environment.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/files.h"
 #include "bedrock/testonly/process.h"
@@ -86,11 +84,8 @@ absl::StatusOr<Scenario> NewScenario(std::string_view name) {
   RETURN_IF_ERROR(Mkdir(absl::StrCat(s.spec.source, "/d")));
   s.counters = absl::StrCat("/tmp/", name, "-counters");
   // The daemons the test starts inherit the name of their counters file.
-  // NOLINTBEGIN(concurrency-mt-unsafe): single-threaded here
-  if (::setenv("DCFS_COUNTERS_FILE", s.counters.c_str(), 1) != 0) {
-    return absl::InternalError("setenv DCFS_COUNTERS_FILE");
-  }
-  // NOLINTEND(concurrency-mt-unsafe)
+  RETURN_IF_ERROR(
+      syscalls::setenv("DCFS_COUNTERS_FILE", s.counters, /*overwrite=*/true));
   return s;
 }
 

@@ -191,6 +191,7 @@ cc_library(
         "@bedrock//bedrock:span_of",
         "@bedrock//bedrock:sqlite",
         "@bedrock//bedrock:syscalls",
+        "@bedrock//bedrock:syscalls_environment",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "@bedrock//bedrock/testonly:files",
         "@googletest//:gtest",
@@ -481,6 +482,7 @@ cc_library(
         "@absl//absl/status:statusor",
         "@bedrock//bedrock:backing_syscalls",
         "@bedrock//bedrock:syscalls",
+        "@bedrock//bedrock:syscalls_environment",
     ],
 )
 
@@ -800,6 +802,7 @@ cc_library(
         "@absl//absl/types:optional_ref",
         "@bedrock//bedrock:backing_syscalls",
         "@bedrock//bedrock:syscalls",
+        "@bedrock//bedrock:syscalls_environment",
         "@bedrock//bedrock/testonly:files",
     ],
 )
@@ -998,6 +1001,7 @@ cc_library(
         "@bedrock//bedrock:sqlite",
         "@bedrock//bedrock:status",
         "@bedrock//bedrock:syscalls",
+        "@bedrock//bedrock:syscalls_environment",
         "@bedrock//bedrock:termination_signals",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "@bedrock//bedrock/testonly:files",
@@ -1138,6 +1142,7 @@ qemu_cc_test(
         "@bedrock//bedrock:sqlite",
         "@bedrock//bedrock:status",
         "@bedrock//bedrock:syscalls",
+        "@bedrock//bedrock:syscalls_environment",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "@bedrock//bedrock/testonly:files",
         "@fusewire//fusewire:linux_uapi_fuse",
@@ -1246,6 +1251,7 @@ cc_library(
         "@bedrock//bedrock:backing_syscalls",
         "@bedrock//bedrock:status",
         "@bedrock//bedrock:syscalls",
+        "@bedrock//bedrock:syscalls_environment",
         "@fusewire//fusewire:fuse_wire",
         "@fusewire//fusewire:init_choice",
     ],

@@ -135,14 +135,9 @@ int main(int argc, char **argv) {
     return kNoVerdict;
   }
   auto environment = dcfs::ReadEnvironment();
-  if (!environment.ok()) {
-    absl::FPrintF(stderr, "commit_subjects: %s\n",
-                  environment.status().ToString());
-    return kNoVerdict;
-  }
   // `bazel run` sets BUILD_WORKSPACE_DIRECTORY to the invoking checkout.
   if (workspace.empty()) {
-    workspace = (*environment)["BUILD_WORKSPACE_DIRECTORY"];
+    workspace = environment["BUILD_WORKSPACE_DIRECTORY"];
   }
   if (!workspace.empty()) {
     if (absl::Status moved = dcfs::syscalls::chdir(workspace); !moved.ok()) {
@@ -150,7 +145,7 @@ int main(int argc, char **argv) {
       return kNoVerdict;
     }
   }
-  absl::StatusOr<int> status = Run(args[1], (*environment)["PATH"]);
+  absl::StatusOr<int> status = Run(args[1], environment["PATH"]);
   if (!status.ok()) {
     absl::FPrintF(stderr, "commit_subjects: %s\n", status.status().ToString());
     return kNoVerdict;

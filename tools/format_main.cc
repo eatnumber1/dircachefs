@@ -72,8 +72,8 @@ absl::StatusOr<Arguments> Parse(const std::vector<std::string_view> &args,
 }
 
 absl::StatusOr<int> Run(const std::vector<std::string_view> &args) {
-  ASSIGN_OR_RETURN((absl::flat_hash_map<std::string, std::string> environment),
-                   dcfs::ReadEnvironment());
+  absl::flat_hash_map<std::string, std::string> environment =
+      dcfs::ReadEnvironment();
   ASSIGN_OR_RETURN(Arguments arguments,
                    Parse(args, environment["BUILD_WORKSPACE_DIRECTORY"]));
   dcfs::ProcessRunner runner(environment["PATH"]);

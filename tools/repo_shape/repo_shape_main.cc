@@ -50,7 +50,7 @@ dcfs::SourceTree With(const dcfs::SourceTree &tree,
 }
 
 absl::StatusOr<std::string> Problems() {
-  ASSIGN_OR_RETURN(auto environment, dcfs::ReadEnvironment());
+  auto environment = dcfs::ReadEnvironment();
   std::string root = environment["BUILD_WORKSPACE_DIRECTORY"];
   std::string shared_rules = environment["SHARED_RULES"];
   if (root.empty() || shared_rules.empty()) {

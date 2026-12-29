@@ -45,7 +45,7 @@ absl::StatusOr<std::string> BlockedSignals() {
 
 absl::Status Write(std::string_view path, std::string_view argv0, int argc) {
   ASSIGN_OR_RETURN(std::string blocked, BlockedSignals());
-  ASSIGN_OR_RETURN(auto environment, ReadEnvironment());
+  auto environment = ReadEnvironment();
   ASSIGN_OR_RETURN(std::string directory, syscalls::getcwd());
   // chosen: rw-r--r--, a file for the test to read.
   constexpr mode_t kMode = 0644;

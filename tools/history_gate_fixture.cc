@@ -300,20 +300,16 @@ int RunGate(const Environment &environment,
 
 // NOLINTNEXTLINE(bugprone-exception-escape): only std::bad_alloc can escape.
 int main(int argc, char **argv) {
-  absl::StatusOr<Environment> environment = dcfs::ReadEnvironment();
-  if (!environment.ok()) {
-    absl::FPrintF(stderr, "%s\n", environment.status().ToString());
-    return kNoVerdict;
-  }
+  Environment environment = dcfs::ReadEnvironment();
   // The one place argv gets a length (bedrock/span_of.h).
   std::span<char *> argv_span = dcfs::SpanOf(argv, static_cast<size_t>(argc));
   std::vector<std::string> args(argv_span.begin(), argv_span.end());
   std::string_view full = args.front();
   std::string_view name = full.substr(full.rfind('/') + 1);
-  if (name == "check") return DiffCoverageCheck(*environment, args);
-  if (name == "history_gate") return Handover(*environment, args);
-  if (name == "busctl") return Busctl(*environment, args);
-  if (name == "history_gate_run") return RunGate(*environment, args);
+  if (name == "check") return DiffCoverageCheck(environment, args);
+  if (name == "history_gate") return Handover(environment, args);
+  if (name == "busctl") return Busctl(environment, args);
+  if (name == "history_gate_run") return RunGate(environment, args);
   // A server: waits where it was started, for the wrapper to kill it.
   // NOLINTBEGIN(google-readability-braces-around-statements): the closing
   // brace of a loop that never ends is a line no profile can count.
@@ -322,11 +318,11 @@ int main(int argc, char **argv) {
   // NOLINTEND(google-readability-braces-around-statements)
   if (name == "history_gate_fixture") {
     if (args.size() <= kGateArgument || args[1] != "term") return kNoVerdict;
-    absl::Status ended = Term(*environment, args);
+    absl::Status ended = Term(environment, args);
     if (!ended.ok()) {
       absl::FPrintF(stderr, "term: %s\n", ended.ToString());
     }
     return ended.ok() ? 0 : kNoVerdict;
   }
-  return Tool(name, *environment, args);
+  return Tool(name, environment, args);
 }

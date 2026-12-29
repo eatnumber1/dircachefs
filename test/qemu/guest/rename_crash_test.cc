@@ -16,9 +16,6 @@
 // include-cleaner looks for RENAME_EXCHANGE in <stdio.h>, not <cstdio>.
 // NOLINTNEXTLINE(modernize-deprecated-headers): the macro's header
 #include <stdio.h>
-// include-cleaner looks for setenv in <stdlib.h>, not <cstdlib>.
-// NOLINTNEXTLINE(modernize-deprecated-headers): the function's header
-#include <stdlib.h>
 #include <sys/stat.h>
 #include <sys/types.h>
 
@@ -39,6 +36,7 @@
 #include "bedrock/backing_syscalls.h"
 #include "bedrock/fd.h"
 #include "bedrock/syscalls.h"
+#include "bedrock/syscalls_environment.h"
 #include "bedrock/syscalls_process.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/case_name.h"
@@ -141,12 +139,11 @@ class RenameCrashTest : public ::testing::Test {
                          BackingOpenat(DirFd::kCwd, HoldFile("gate"), O_RDWR));
 
     // The daemon inherits these; the test has no other thread yet.
-    // NOLINTBEGIN(concurrency-mt-unsafe): single-threaded until CutDuring
-    ASSERT_EQ(::setenv("DCFS_HOLD_DIR", std::string(kHoldDir).c_str(), 1), 0);
-    ASSERT_EQ(
-        ::setenv("DCFS_HOLD_CACHE_PREFIX", std::string(kCacheDir).c_str(), 1),
-        0);
-    // NOLINTEND(concurrency-mt-unsafe)
+    ASSERT_THAT(syscalls::setenv("DCFS_HOLD_DIR", kHoldDir, /*overwrite=*/true),
+                IsOk());
+    ASSERT_THAT(syscalls::setenv("DCFS_HOLD_CACHE_PREFIX", kCacheDir,
+                                 /*overwrite=*/true),
+                IsOk());
   }
 
   void TearDown() override {

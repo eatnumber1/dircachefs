@@ -42,6 +42,7 @@
 #include "bedrock/status.h"
 #include "bedrock/subprocess.h"
 #include "bedrock/syscalls.h"
+#include "bedrock/syscalls_environment.h"
 #include "bedrock/syscalls_process.h"
 #include "weakens/process_runner.h"
 
@@ -71,13 +72,11 @@ constexpr int kSignalStatusBase = 128;
       (err && !syscalls::dup2(fd, STDERR_FILENO).ok())) {
     syscalls::_exit(kNotExecuted);
   }
-  // NOLINTBEGIN(concurrency-mt-unsafe): the child has one thread.
   for (const auto &[name, value] : options.environment) {
-    if (setenv(name.c_str(), value.c_str(), 1) != 0) {
+    if (!syscalls::setenv(name, value, /*overwrite=*/true).ok()) {
       syscalls::_exit(kNotExecuted);
     }
   }
-  // NOLINTEND(concurrency-mt-unsafe)
   // The line goes to the captured output, where the exit status 127 is read.
   LogIfFailed(syscalls::execv(program, argv), "the program is not run");
   syscalls::_exit(kNotExecuted);

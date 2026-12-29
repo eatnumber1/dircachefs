@@ -39,7 +39,7 @@ ABSL_FLAG(std::string, groups_dir, "",
 namespace {
 
 absl::StatusOr<dcfs::StepResult> Run(std::string_view command) {
-  ASSIGN_OR_RETURN(auto environment, dcfs::ReadEnvironment());
+  auto environment = dcfs::ReadEnvironment();
   auto path_of = [&](const std::string &path) {
     std::string directory = environment["BUILD_WORKING_DIRECTORY"];
     if (path.starts_with('/') || directory.empty()) return path;

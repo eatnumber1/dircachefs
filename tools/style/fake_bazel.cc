@@ -27,8 +27,8 @@
 namespace {
 
 absl::Status Answer(std::string_view arguments) {
-  absl::flat_hash_map<std::string, std::string> environment;
-  ASSIGN_OR_RETURN(environment, dcfs::ReadEnvironment());
+  absl::flat_hash_map<std::string, std::string> environment =
+      dcfs::ReadEnvironment();
   ASSIGN_OR_RETURN(std::string answers,
                    dcfs::ReadFileToString(environment["ANSWERS"]));
   for (std::string_view line :

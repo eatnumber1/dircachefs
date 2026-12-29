@@ -27,7 +27,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
-#include <cstdlib>
 #include <ctime>
 #include <deque>
 #include <iterator>
@@ -72,6 +71,7 @@
 #include "bedrock/sqlite.h"
 #include "bedrock/status.h"
 #include "bedrock/syscalls.h"
+#include "bedrock/syscalls_environment.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/case_name.h"
 #include "bedrock/testonly/files.h"
@@ -988,8 +988,9 @@ TEST_F(DirCacheFSTest, AnUnnamedFileThatCannotBeReadIsAFailure) {
 // cut.
 TEST_F(DirCacheFSTest, CreateThatCannotBeRecordedEndsItsTraceFailed) {
   Start();
-  const std::string path =
-      absl::StrCat(std::getenv("TEST_TMPDIR"), "/create_not_recorded.trace");
+  std::optional<std::string> tmpdir = syscalls::getenv("TEST_TMPDIR");
+  if (!tmpdir.has_value()) FAIL() << "TEST_TMPDIR is not set";
+  const std::string path = absl::StrCat(*tmpdir, "/create_not_recorded.trace");
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor fd,
       BackingOpenat(DirFd::Cwd(), path, O_WRONLY | O_CREAT | O_TRUNC, 0600));

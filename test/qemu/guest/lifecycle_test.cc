@@ -6,9 +6,6 @@
 #include <sys/types.h>
 
 #include <memory>
-// include-cleaner looks for setenv in <stdlib.h>, not <cstdlib>.
-#include <stdlib.h>  // NOLINT(modernize-deprecated-headers)
-
 #include <string>
 #include <string_view>
 #include <utility>
@@ -20,6 +17,7 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "bedrock/backing_syscalls.h"
+#include "bedrock/syscalls_environment.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/files.h"
 #include "gmock/gmock.h"
@@ -176,11 +174,10 @@ TEST_F(LifecycleTest, ItServesWithOneThreadThoughIoUringIsOffered) {
   constexpr std::string_view kOffer =
       "/sys/module/fuse/parameters/enable_uring";
   ASSERT_THAT(WriteFile(kOffer, "Y"), IsOk());
-  // NOLINTBEGIN(concurrency-mt-unsafe): this test is single-threaded
-  ASSERT_EQ(::setenv("FUSE_URING_ENABLE", "1", 1), 0);
+  ASSERT_THAT(syscalls::setenv("FUSE_URING_ENABLE", "1", /*overwrite=*/true),
+              IsOk());
   auto started = Start(source_);
-  ASSERT_EQ(::unsetenv("FUSE_URING_ENABLE"), 0);
-  // NOLINTEND(concurrency-mt-unsafe)
+  ASSERT_THAT(syscalls::unsetenv("FUSE_URING_ENABLE"), IsOk());
   ASSERT_OK_AND_ASSIGN(auto mount, std::move(started));
   EXPECT_THAT(Listing(kMnt), IsOk());
   ASSERT_OK_AND_ASSIGN(pid_t pid, mount->Running());

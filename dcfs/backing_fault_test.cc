@@ -68,6 +68,7 @@
 #include "bedrock/sqlite.h"
 #include "bedrock/status.h"
 #include "bedrock/syscalls.h"
+#include "bedrock/syscalls_environment.h"
 #include "bedrock/syscalls_process.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/files.h"
@@ -521,10 +522,10 @@ CapabilitySet NoNamespace(uid_t /*uid*/, gid_t /*gid*/) { return {}; }
 class BackingFaultTest : public ::testing::Test {
  protected:
   void SetUp() override {
-    const char *tmpdir = std::getenv("TEST_TMPDIR");
-    ASSERT_NE(tmpdir, nullptr);
+    std::optional<std::string> tmpdir = syscalls::getenv("TEST_TMPDIR");
+    if (!tmpdir.has_value()) FAIL() << "TEST_TMPDIR is not set";
     ASSERT_OK_AND_ASSIGN(
-        tmpdir_fd_, BackingOpenat(DirFd::Cwd(), tmpdir, O_PATH | O_DIRECTORY));
+        tmpdir_fd_, BackingOpenat(DirFd::Cwd(), *tmpdir, O_PATH | O_DIRECTORY));
     ASSERT_OK_AND_ASSIGN(file_fd_, BackingOpenat(tmpdir_fd_, "test_file",
                                                  O_CREAT | O_RDWR, 0600));
   }

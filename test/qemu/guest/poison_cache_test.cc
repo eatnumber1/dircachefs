@@ -31,6 +31,7 @@
 #include "bedrock/ret_check.h"
 #include "bedrock/status.h"
 #include "bedrock/subprocess.h"
+#include "bedrock/syscalls_environment.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/files.h"
 #include "dcfs/exit_status.h"
@@ -40,8 +41,7 @@
 #include "test/qemu/guest/dcfs_mount.h"
 #include "test/qemu/guest/guest.h"
 
-// include-cleaner looks for setenv in <stdlib.h>, not <cstdlib>.
-// NOLINTNEXTLINE(modernize-deprecated-headers): the function's header
+// NOLINTNEXTLINE(modernize-deprecated-headers): the macros are defined here.
 #include <stdlib.h>
 
 namespace dcfs {
@@ -76,12 +76,11 @@ class PoisonCacheTest : public ::testing::Test {
       ASSERT_THAT(made, IsOk());
     }
     // The daemon inherits these.
-    // NOLINTBEGIN(concurrency-mt-unsafe): the test has no other thread
-    ASSERT_EQ(::setenv("DCFS_HOLD_DIR", std::string(kHoldDir).c_str(), 1), 0);
-    ASSERT_EQ(
-        ::setenv("DCFS_HOLD_CACHE_PREFIX", std::string(kCacheDir).c_str(), 1),
-        0);
-    // NOLINTEND(concurrency-mt-unsafe)
+    ASSERT_THAT(syscalls::setenv("DCFS_HOLD_DIR", kHoldDir, /*overwrite=*/true),
+                IsOk());
+    ASSERT_THAT(syscalls::setenv("DCFS_HOLD_CACHE_PREFIX", kCacheDir,
+                                 /*overwrite=*/true),
+                IsOk());
     std::string src = absl::StrCat(
         TestTmp(), "/",
         ::testing::UnitTest::GetInstance()->current_test_info()->name());

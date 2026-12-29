@@ -686,7 +686,10 @@ cc_binary(
     name = "approved_settings_fixture",
     testonly = True,
     srcs = ["approved_settings_fixture.cc"],
-    deps = ["@absl//absl/flags:flag"],
+    deps = [
+        "@absl//absl/flags:flag",
+        "@bedrock//bedrock:syscalls_environment",
+    ],
 )
 
 shipped_sources(
@@ -1307,6 +1310,7 @@ cc_library(
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@bedrock//bedrock:status",
+        "@bedrock//bedrock:syscalls_environment",
         "@bedrock//test/qemu:spawn",
     ],
 )
@@ -1589,6 +1593,7 @@ cc_test(
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@bedrock//bedrock:syscalls_environment",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
@@ -1762,6 +1767,7 @@ cc_library(
         "@bedrock//bedrock:status",
         "@bedrock//bedrock:subprocess",
         "@bedrock//bedrock:syscalls",
+        "@bedrock//bedrock:syscalls_environment",
         "@bedrock//bedrock:syscalls_process",
         "@bedrock//weakens:process_runner",
     ],
@@ -2486,6 +2492,7 @@ cc_binary(
         "@absl//absl/strings:str_format",
         "@bedrock//bedrock:backing_syscalls",
         "@bedrock//bedrock:syscalls",
+        "@bedrock//bedrock:syscalls_environment",
         "@bedrock//bedrock:syscalls_process",
     ],
 )
@@ -4423,9 +4430,7 @@ cc_library(
         "//tools/sbom:__pkg__",
     ],
     deps = [
-        "@absl//absl/container:flat_hash_map",
-        "@absl//absl/status:statusor",
-        "@bedrock//bedrock:environment",
+        "@bedrock//bedrock:syscalls_environment",
         "@googletest//:gtest",
     ],
 )
@@ -4438,10 +4443,6 @@ cc_test(
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":test_environment",
-        "@absl//absl/container:flat_hash_map",
-        "@absl//absl/status",
-        "@absl//absl/status:status_matchers",
-        "@absl//absl/status:statusor",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
@@ -6150,6 +6151,7 @@ qemu_cc_test(
         "@bedrock//bedrock:status",
         "@bedrock//bedrock:subprocess",
         "@bedrock//bedrock:syscalls",
+        "@bedrock//bedrock:syscalls_environment",
         "@bedrock//bedrock:syscalls_process",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "@bedrock//bedrock/testonly:files",

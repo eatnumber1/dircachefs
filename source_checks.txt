@@ -502,7 +502,6 @@ test/qemu/guest/caller_capabilities_test.cc | older than the rule, whose count o
 test/qemu/guest/crashed_daemon_test.cc | written before the check came | long_comment_blocks | 1
 test/qemu/guest/cthon04_test.cc | older than the check | variant_tests | 1
 test/qemu/guest/fsck_source_fault_test.cc | a test sets errno in a --wrap fake of a libc call, or reads it after one it makes | errno_outside_wrappers | 1
-test/qemu/guest/kernel_cache_test.cc | a guest test reads the errno of a libc call it makes to see the kernel's answer | errno_outside_wrappers | 1
 test/qemu/guest/kernel_facts_dead_mount_test.cc | older than the check | variant_tests | 1
 test/qemu/guest/kernel_facts_test.cc | older than the rule, whose count only shrinks | kernel_citation_form | 40
 test/qemu/guest/removed_test.cc | older than the rule, whose count only shrinks | kernel_citation_form | 1

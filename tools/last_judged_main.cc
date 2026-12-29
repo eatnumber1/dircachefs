@@ -48,18 +48,14 @@ int main(int argc, char **argv) {
   std::span<char *> argv_span = dcfs::SpanOf(argv, static_cast<size_t>(argc));
   std::vector<std::string_view> args(argv_span.begin() + 1, argv_span.end());
   auto environment = dcfs::ReadEnvironment();
-  if (!environment.ok()) {
-    absl::FPrintF(stderr, "last_judged: %s\n", environment.status().ToString());
-    return 1;
-  }
   dcfs::LastJudgedRequest request = {
-      .repository = (*environment)["GITHUB_REPOSITORY"],
+      .repository = environment["GITHUB_REPOSITORY"],
       .branch = Flag(args, "branch"),
       .marker = Flag(args, "marker"),
       .head = Flag(args, "head"),
       .fallback = Flag(args, "fallback"),
-      .workspace = (*environment)["BUILD_WORKSPACE_DIRECTORY"]};
-  dcfs::ProcessRunner runner((*environment)["PATH"]);
+      .workspace = environment["BUILD_WORKSPACE_DIRECTORY"]};
+  dcfs::ProcessRunner runner(environment["PATH"]);
   absl::StatusOr<dcfs::LastJudged> found =
       dcfs::FindLastJudged(request, runner);
   if (!found.ok()) {

@@ -40,6 +40,7 @@
 #include "bedrock/status.h"
 #include "bedrock/subprocess.h"
 #include "bedrock/syscalls.h"
+#include "bedrock/syscalls_environment.h"
 #include "bedrock/syscalls_process.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/files.h"
@@ -128,8 +129,9 @@ class StageMainTest : public ::testing::Test {
     ASSIGN_OR_RETURN(pid_t launcher, syscalls::fork());
     if (launcher == 0) {
       for (const auto &[name, value] : TestEnvironment()) {
-        // NOLINTNEXTLINE(concurrency-mt-unsafe): the child has one thread.
-        setenv(name.c_str(), value.c_str(), 1);
+        if (!syscalls::setenv(name, value, /*overwrite=*/true).ok()) {
+          syscalls::_exit(kNotRun);
+        }
       }
       syscalls::execv(kLauncher, argv).IgnoreError();
       syscalls::_exit(kNotRun);

@@ -2,8 +2,8 @@
 // Self-check of //tools:commit_subjects (COMMIT_SUBJECTS): canned
 // subjects and messages, one accepted and one rejected per rule that is left.
 #include <cstddef>
-#include <cstdlib>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -13,6 +13,7 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
+#include "bedrock/syscalls_environment.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -401,8 +402,9 @@ TEST_F(CommitSubjectsTest, AFailingGitIsReportedAsSuch) {
   std::string fake_bin = absl::StrCat(work_, "/fake-git-bin");
   fs::create_directories(fake_bin);
   fs::create_symlink("/bin/false", absl::StrCat(fake_bin, "/git"));
-  // NOLINTNEXTLINE(concurrency-mt-unsafe): the test has one thread.
-  std::string path = absl::StrCat(fake_bin, ":", std::getenv("PATH"));
+  std::optional<std::string> callers_path = syscalls::getenv("PATH");
+  if (!callers_path.has_value()) FAIL() << "PATH is not set";
+  std::string path = absl::StrCat(fake_bin, ":", *callers_path);
   RejectsMessage("agents: short", absl::StrCat("Did the work.\n\n", kClaude),
                  "git interpret-trailers failed: abc1234 agents: short; fix: "
                  "check that `git interpret-trailers --parse` runs here and "

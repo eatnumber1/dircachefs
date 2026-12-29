@@ -1,10 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "test/qemu/guest/daemon_costs.h"
 
-// include-cleaner looks for setenv in <stdlib.h>, not <cstdlib>.
-// NOLINTNEXTLINE(modernize-deprecated-headers)
-#include <stdlib.h>
-
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -23,6 +19,7 @@
 #include "bedrock/environment.h"
 #include "bedrock/status.h"
 #include "bedrock/syscalls.h"
+#include "bedrock/syscalls_environment.h"
 #include "bedrock/testonly/files.h"
 #include "bedrock/testonly/process.h"
 
@@ -41,7 +38,7 @@ absl::StatusOr<Costs> CostCounts(const DaemonCounters &daemon) {
 }  // namespace
 
 absl::StatusOr<bool> CountsAreJudged() {
-  ASSIGN_OR_RETURN(auto environment, ReadEnvironment());
+  auto environment = ReadEnvironment();
   return kDaemonCounts && !environment.contains("DCFS_COVERAGE");
 }
 
@@ -111,13 +108,7 @@ absl::Status WaitForForgets(const DaemonCounters &daemon) {
 }
 
 absl::Status CountInto(const std::string &counters) {
-  // NOLINTBEGIN(concurrency-mt-unsafe): the tests that start daemons are
-  // single-threaded
-  if (::setenv("DCFS_COUNTERS_FILE", counters.c_str(), 1) != 0) {
-    return absl::InternalError("setenv DCFS_COUNTERS_FILE");
-  }
-  // NOLINTEND(concurrency-mt-unsafe)
-  return absl::OkStatus();
+  return syscalls::setenv("DCFS_COUNTERS_FILE", counters, /*overwrite=*/true);
 }
 
 absl::Status QueuedForgetsRead(const DaemonCounters &daemon) {

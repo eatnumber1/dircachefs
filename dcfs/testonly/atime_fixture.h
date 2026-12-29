@@ -9,7 +9,6 @@
 #include <sys/mount.h>  // IWYU pragma: keep (MS_* macros)
 
 #include <cstdint>
-#include <cstdlib>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -125,7 +124,7 @@ class AtimeTest : public DirCacheFSTest {
   // Remounts the disk the source is on with `flag` (MS_RELATIME,
   // MS_STRICTATIME, MS_NOATIME), and back to relatime at TearDown.
   void RemountSource(unsigned long flag) {
-    ASSERT_THAT(BackingMount(nullptr, std::getenv("TEST_TMPDIR"), nullptr,
+    ASSERT_THAT(BackingMount(nullptr, ::testing::TempDir(), nullptr,
                              MS_REMOUNT | flag, nullptr),
                 ::absl_testing::IsOk());
     remounted_ = true;

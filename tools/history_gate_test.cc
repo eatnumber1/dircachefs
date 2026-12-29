@@ -647,6 +647,10 @@ TEST_F(HistoryGateTest, BazelRunJudgesTheInvokingCheckout) {
   EXPECT_EQ(run.code, 0) << run.out;
   EXPECT_THAT(run.out, HasSubstr("PASSED"));
   EXPECT_EQ(Head(), head) << "HEAD was not put back";
+  // An empty value names no checkout: the gate stays where it was started.
+  Result unnamed = Exec(absl::StrCat(bin, "/history_gate"), {base_, "HEAD"},
+                        {{"BUILD_WORKING_DIRECTORY", ""}}, runfiles);
+  EXPECT_THAT(unnamed.out, Not(HasSubstr("cannot enter")));
 }
 
 // BUILD_WORKING_DIRECTORY is inherited: a gate started in a checkout under an

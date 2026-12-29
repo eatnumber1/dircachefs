@@ -1314,7 +1314,7 @@ TEST_F(BackingTest, AWrittenFileOfARunThatDiedNeedsWhatAFailedOneDoes) {
 class FileDbBackingTest : public BackingTest {
  protected:
   std::string DbPath() const override {
-    return absl::StrCat(std::getenv("TEST_TMPDIR"), "/finish_run.sqlite");
+    return absl::StrCat(::testing::TempDir(), "finish_run.sqlite");
   }
 };
 
