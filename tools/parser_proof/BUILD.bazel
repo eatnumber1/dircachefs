@@ -5589,7 +5589,7 @@ FSCK_ARGS_PLANTS = {
             "the_last_alone",
             "combined",
             "{ return a | b; }",
-            "{ return a == b ? a : b; }",
+            "{ static_cast<void>(a); return b; }",
         ),
         (
             "no_options_are_well",

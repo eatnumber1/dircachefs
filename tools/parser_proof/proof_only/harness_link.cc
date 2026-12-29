@@ -152,6 +152,10 @@ void Prove() {
   g_names.fails = kFails;
   g_names.changes_though_it_fails = kButChanges;
   g_names.not_opened = kNotOpened;
+#if defined(VACUITY_ACCEPT) || defined(VACUITY_REFUSE)
+  // (An answer of each kind is found without them, and sooner.)
+  g_names.keeps_failed_commits = false;
+#endif
   g_names.by_a_program = Either("by-a-program");
   g_names.owner_may_change = Either("owner-may-change");
   if ((kNotOpened || (kFails && !kButChanges)) && Either("name-taken")) {
