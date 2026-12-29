@@ -535,6 +535,12 @@ absl::StatusOr<HelperOptions> SplitHelperOptions(
   return split;
 }
 
+absl::StatusOr<HelperOptions> ParseHelperOptionList(std::string_view list) {
+  HelperArgs parsed;
+  RETURN_IF_ERROR(AddOptionList(parsed, list));
+  return SplitHelperOptions(parsed.options);
+}
+
 std::vector<std::string> UnhonoredNativeOptions(const HelperOptions &options) {
   std::vector<std::string> unhonored;
   for (const std::string &option : options.native_options) {
