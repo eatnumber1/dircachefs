@@ -1015,6 +1015,14 @@ inline constexpr std::string_view kSqlMigrateSelectMetaSchemaVersion =
     "SELECT value FROM meta WHERE key = 'schema_version'";
 
 // SQL statements prepared by dcfs/fsck.cc.
+// A row of held_mounts or of kTablesOfNotes, which a cold start cannot
+// reconstruct from SOURCE.
+inline constexpr std::string_view kSqlFsckOnlyRecords =
+    "SELECT COUNT(*) FROM (SELECT 1 FROM held_mounts "
+    "UNION ALL SELECT 1 FROM hidden_name_key "
+    "UNION ALL SELECT 1 FROM noted_directories UNION ALL SELECT 1 FROM "
+    "taken_name UNION ALL SELECT 1 FROM late_objects LIMIT 1)";
+
 // The flags, of every column that holds one, that are neither 0 nor 1 (and a
 // dirty row's reason that is none of its three), each a line that names its
 // table, column, row and value (a NULL is integrity_check's to find: every
@@ -1230,6 +1238,7 @@ inline constexpr std::array kAllSqlStatements = {
     kSqlAddHeldMount,
     kSqlRemoveHeldMount,
     kSqlFsckDamagedFlags,
+    kSqlFsckOnlyRecords,
     kSqlIsCarried,
     kSqlCountInodes,
     kSqlForgetValues,

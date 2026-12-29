@@ -6813,7 +6813,7 @@ constexpr size_t kMostNamedByFsck = 3;
 // CheckCacheDatabase, of a copy of the database in a file: its status, then
 // its lines, which name the file as kShownPath.
 absl::StatusOr<std::vector<SqlCells>> RunFsck(Context &ctx,
-                                              std::span<const SqlCell>) {
+                                              std::span<const SqlCell> args) {
   ASSIGN_OR_RETURN(
       std::string directory,
       MakeTempDirectory(testing::TempDir(), "sql_exhaustive_fsck"));
@@ -6821,7 +6821,17 @@ absl::StatusOr<std::vector<SqlCells>> RunFsck(Context &ctx,
   std::string path = absl::StrCat(directory, "/cache.db");
   RETURN_IF_ERROR(ctx.db.ExecScript(absl::StrCat("VACUUM INTO '", path, "'")));
   // The copy is in no WAL mode, which a read-only open cannot give it.
-  RETURN_IF_ERROR(sqlite3::ConnectionFactory{.path = path}.Open().status());
+  {
+    ASSIGN_OR_RETURN(sqlite3::Connection copy,
+                     sqlite3::ConnectionFactory{.path = path}.Open());
+    // The shutdown scopes generate ids from 2. Run them both as they
+    // are and with a root. The root scope supplies its own.
+    if (Number(args[0]) != 0) {
+      RETURN_IF_ERROR(copy.ExecScript(
+          "INSERT INTO inodes (id, backing_ino, backing_gen, fuse_gen) "
+          "VALUES (1, 1, 0, 0)"));
+    }
+  }
   CacheReport report = CheckCacheDatabase(path, FsckMode::kReport);
   std::vector<SqlCells> rows = {{int64_t{report.status}}};
   for (const std::string &line : report.lines) {
@@ -6898,7 +6908,7 @@ std::string_view StatusToString(const absl::Status &status) {
 }
 
 // What damages the cache, a clause; empty if nothing does.
-std::string DamageOf(SqlDb &db, const SqlRow &state) {
+std::string DamageOf(SqlDb &db, const SqlRow &state, bool has_root) {
   if (state.Int("schema_version") < 1) {
     return absl::StrCat("holds schema version ", state.Int("schema_version"),
                         ", which dcfs never writes");
@@ -6927,10 +6937,24 @@ std::string DamageOf(SqlDb &db, const SqlRow &state) {
         "marks a clean shutdown with ", writers,
         " files held open for writing (a clean stop leaves none)");
   }
+  if (has_root) return "";
+  std::optional<SqlRow> root = RowOf(db, "inodes", "id", kRootInode);
+  if (!root.has_value()) {
+    return "stored values unreadable: Corrupt cache: root inode (id 1) is "
+           "missing";
+  }
+  if (root->Int("fuse_gen") < 0) {
+    return "stored values unreadable: column fuse_gen: -1 is out of range";
+  }
+  if (root->Int("attrs_valid") == 1 &&
+      !std::holds_alternative<std::monostate>((*root)["ctime_s"]) &&
+      root->Int("ctime_ns") < 0) {
+    return "stored values unreadable: tv_nsec -1 is not in [0, 1e9)";
+  }
   return "";
 }
 
-SqlOutcome WhatFsckSays(const SqlDb &db, std::span<const SqlCell>) {
+SqlOutcome WhatFsckSays(const SqlDb &db, std::span<const SqlCell> args) {
   SqlOutcome out{.after = db};
   SqlRow state = SqlRowsOf(out.after, "cache_state").front();
   int64_t version = state.Int("schema_version");
@@ -6954,7 +6978,16 @@ SqlOutcome WhatFsckSays(const SqlDb &db, std::span<const SqlCell>) {
                 {clean}};
     return out;
   }
-  if (std::string damage = DamageOf(out.after, state); !damage.empty()) {
+  std::string damage = DamageOf(out.after, state, Number(args[0]) != 0);
+  if (!damage.empty()) {
+    if (!SqlRowsOf(out.after, "held_mounts").empty()) {
+      out.rows = {{int64_t{kFsckOperational}},
+                  {absl::StrCat(cache,
+                                " is not deleted: it holds records of "
+                                "earlier mounts or hidden names; ",
+                                damage)}};
+      return out;
+    }
     out.rows = {{int64_t{kFsckUncorrected}},
                 {absl::StrCat(cache, " is corrupt (", damage, "); ",
                               kUnmountBeforeDeleting,
@@ -6983,21 +7016,71 @@ std::vector<SqlEquivalent> FsckEquivalents() {
       "cache_state has one row, whose id is 1 (its CHECK)";
   constexpr std::string_view kCounted =
       "fsck.dcfs only counts them; HeldMutationRows finds it";
-  return {{.mutant = "SELECT schema_version FROM cache_state W: drop conjunct "
-                     "after WHERE (id ...)",
-           .reason = kOneRow},
-          {.mutant = "SELECT clean_shutdown FROM cache_state W: drop conjunct "
-                     "after WHERE (id ...)",
-           .reason = kOneRow},
-          {.mutant = "SELECT source_identity FROM cache_state : drop conjunct "
-                     "after WHERE (id ...)",
-           .reason = kOneRow},
-          {.mutant = "SELECT h.inode FROM held_inodes AS h JOI: drop ORDER BY "
-                     "term h.inode",
-           .reason = kCounted},
-          {.mutant = "SELECT h.inode FROM held_inodes AS h JOI: reverse ORDER "
-                     "BY term h.inode",
-           .reason = kCounted}};
+  constexpr std::string_view kOrder =
+      "fsck checks connection numbers in any order; ListHeldMounts finds it";
+  constexpr std::string_view kFlags =
+      "fsck checks every children_complete before reading the root; "
+      "Migrate checks the join";
+  constexpr std::string_view kIdentity =
+      "only the comparison with SOURCE uses the identity, dirty bit and "
+      "mount id; Migrate checks them";
+  return {
+      {.mutant = "SELECT schema_version FROM cache_state W: drop conjunct "
+                 "after WHERE (id ...)",
+       .reason = kOneRow},
+      {.mutant = "SELECT connection FROM held_mounts ORDER: drop ORDER BY term "
+                 "connection",
+       .reason = kOrder},
+      {.mutant = "SELECT connection FROM held_mounts ORDER: reverse ORDER BY "
+                 "term connection",
+       .reason = kOrder},
+      {.mutant = "SELECT sync_owed FROM cache_state WHERE : drop conjunct "
+                 "after WHERE (id ...)",
+       .reason = kOneRow},
+      {.mutant = "SELECT i.fuse_gen, d.children_complete F: drop conjunct "
+                 "after ON (d.inode ...)",
+       .reason = kFlags},
+      {.mutant =
+           "SELECT i.fuse_gen, d.children_complete F: = -> != after d.inode",
+       .reason = kFlags},
+      {.mutant = "SELECT i.fuse_gen, d.children_complete F: selects inode for "
+                 "children_complete",
+       .reason = "the root inode is 1, a valid flag"},
+      {.mutant = "SELECT backing_ino, backing_gen, handle_: drop conjunct "
+                 "after WHERE (inode ...)",
+       .reason = kIdentity},
+      {.mutant = "SELECT backing_ino, backing_gen, handle_: drop conjunct "
+                 "after AND (c.id ...)",
+       .reason = kOneRow},
+      {.mutant =
+           "SELECT backing_ino, backing_gen, handle_: = -> != after inode",
+       .reason = kIdentity},
+      {.mutant = "SELECT backing_ino, backing_gen, handle_: inode 1 -> 0",
+       .reason = kIdentity},
+      {.mutant = "SELECT backing_ino, backing_gen, handle_: selects "
+                 "backing_gen for backing_ino",
+       .reason = kIdentity},
+      {.mutant = "SELECT backing_ino, backing_gen, handle_: selects "
+                 "backing_ino for backing_gen",
+       .reason = kIdentity},
+      {.mutant = "SELECT backing_ino, backing_gen, handle_: selects fuse_gen "
+                 "for backing_gen",
+       .reason = kIdentity},
+      {.mutant = "SELECT backing_ino, backing_gen, handle_: selects sync_owed "
+                 "for mount_id",
+       .reason = kIdentity},
+      {.mutant = "SELECT clean_shutdown FROM cache_state W: drop conjunct "
+                 "after WHERE (id ...)",
+       .reason = kOneRow},
+      {.mutant = "SELECT source_identity FROM cache_state : drop conjunct "
+                 "after WHERE (id ...)",
+       .reason = kOneRow},
+      {.mutant = "SELECT h.inode FROM held_inodes AS h JOI: drop ORDER BY "
+                 "term h.inode",
+       .reason = kCounted},
+      {.mutant = "SELECT h.inode FROM held_inodes AS h JOI: reverse ORDER "
+                 "BY term h.inode",
+       .reason = kCounted}};
 }
 
 // The entry of the fsck group. Its databases break the rules (CHECK) of the
@@ -7020,6 +7103,14 @@ SqlEntry MakeFsckEntry() {
                   {"directories.children_complete", good},
                   {"inodes.backing_ino", {kSqlOwnKey}}};
   Values one_dirty = whole;
+  Values roots = whole;
+  roots["inodes.fuse_gen"] = {int64_t{1}, int64_t{-1}};
+  roots["inodes.attrs_valid"] = {int64_t{0}, int64_t{1}};
+  roots["directories.epoch"] = {int64_t{2}};
+  SqlTuple bad_time = SqlAttributeTuples().front();
+  bad_time["ctime_s"] = int64_t{1};
+  bad_time["ctime_ns"] = int64_t{-1};
+  bad_time["btime_ns"] = int64_t{-2};
   one_dirty["dirty.carried"] = any;
   one_dirty["dirty.reason"] = all_reasons;
   one_dirty["dirty.needs"] = {int64_t{0}, int64_t{1}, int64_t{2}, kMostNeeds,
@@ -7052,6 +7143,7 @@ SqlEntry MakeFsckEntry() {
       state({{"sync_owed", int64_t{0}}}),
       state({{"sync_owed", int64_t{1}}}),
       state({{"sync_owed", kNoFlag}}),
+      state({{"last_placeholder_id", kFirstRowId}}),
       state({{"schema_version", int64_t{0}}}),
       state({{"schema_version", int64_t{1}}}),
       state({{"schema_version", int64_t{kSchemaVersion + 1}}}),
@@ -7063,8 +7155,10 @@ SqlEntry MakeFsckEntry() {
                  "cache_state"},
       .statements = {kSqlFsckDamagedFlags, kSqlGetSchemaVersion,
                      kSqlGetCleanShutdown, kSqlGetSourceIdentity,
-                     kSqlCountDirty, kSqlHeldMutationRows},
-      .arguments = "",
+                     kSqlCountDirty, kSqlHeldMutationRows, kSqlListHeldMounts,
+                     kSqlGetSyncOwed, kSqlRootStoredValues, kSqlRootRow,
+                     kSqlFsckOnlyRecords},
+      .arguments = "d",
       .function = RunFsck,
       .spec = WhatFsckSays,
       .first = SqlScopeShape{.id_values = {kFirstRowId},
@@ -7081,7 +7175,24 @@ SqlEntry MakeFsckEntry() {
                               .values = two_dirty,
                               .cache_states = {killed}},
       .more_scopes =
-          {// The flags of an object.
+          {// The root and another inode, each with bad values the other
+           // may lack. A change time counts only with valid attributes.
+           SqlScopeShape{.id_values = {kRootInode, kFirstRowId},
+                         .row_tables = {"inodes", "directories"},
+                         .rows_max = 2,
+                         .attribute_tuples = 1,
+                         .values = roots,
+                         .tuples = {bad_time},
+                         .arguments = "f",
+                         .cache_states = {clean}},
+           // A missing root with a connection the cache alone knows.
+           SqlScopeShape{.id_values = {kFirstRowId},
+                         .row_tables = {"held_mounts"},
+                         .rows_max = 1,
+                         .attribute_tuples = 1,
+                         .values = whole,
+                         .cache_states = {clean}},
+           // The flags of an object.
            SqlScopeShape{.id_values = {kFirstRowId},
                          .row_tables = {"inodes", "directories", "xattrs"},
                          .rows_max = kRowsOfAnObject,

@@ -305,6 +305,11 @@ absl::StatusOr<bool> HasProof(sqlite3::Connection &db, const RootRow &stored,
 
 }  // namespace
 
+absl::Status CheckStoredRootAndValues(sqlite3::Connection &db) {
+  RETURN_IF_ERROR(CheckStoredValues(db));
+  return ReadRootRow(db).status();
+}
+
 absl::StatusOr<bool> CheckCacheIsOfSource(sqlite3::Connection &db,
                                           const RootIdentity &root,
                                           const StartFacts &facts) {
@@ -809,6 +814,11 @@ absl::Status SetClosedMountpoints(sqlite3::Connection &db,
   RETURN_IF_ERROR(stmt->ExecuteOnce());
   RET_CHECK_EQ(db.Changes(), 1) << "the cache_state row is missing";
   return absl::OkStatus();
+}
+
+absl::StatusOr<bool> HasMountsOrNotes(sqlite3::Connection &db) {
+  ASSIGN_OR_RETURN(int64_t records, NumberIn(db, kSqlFsckOnlyRecords));
+  return records != 0;
 }
 
 absl::StatusOr<bool> HasHeldMounts(sqlite3::Connection &db) {

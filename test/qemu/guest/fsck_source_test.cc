@@ -874,6 +874,12 @@ TEST_F(FsckSourceTest, ADamagedRootRowIsNotDeleted) {
     EXPECT_THAT(Mount(), Not(IsOk()));
     ASSERT_THAT(WriteFile(cache_, before), IsOk());
   }
+  // The damage is said too where there is no source to compare with.
+  ASSERT_THAT(RunSql("UPDATE inodes SET fuse_gen = -1 WHERE id = 1"), IsOk());
+  ASSERT_OK_AND_ASSIGN(Checked checked, Check(root_ + "/none", "", "-y"));
+  EXPECT_THAT(checked.output, AllOf(HasSubstr("fuse_gen: -1 is out of range"),
+                                    Not(HasSubstr(": clean"))));
+  ASSERT_THAT(RunSql("UPDATE inodes SET fuse_gen = 0 WHERE id = 1"), IsOk());
   ASSERT_THAT(RunSql("UPDATE inodes SET uid = -1 WHERE id = 1"), IsOk());
   ExpectRepaired();
 }

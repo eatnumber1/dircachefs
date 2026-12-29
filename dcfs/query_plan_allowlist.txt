@@ -197,3 +197,8 @@ SELECT handle_type, handle, ino, changed FROM late_objects ORDER BY ino
 
 DELETE FROM late_objects WHERE boot_id <> ?
 | A start on NFS after a reboot forgets the same few objects, all of them.
+
+SELECT COUNT(*) FROM (SELECT 1 FROM held_mounts UNION ALL SELECT 1 FROM
+hidden_name_key UNION ALL SELECT 1 FROM noted_directories UNION ALL SELECT 1
+FROM taken_name UNION ALL SELECT 1 FROM late_objects LIMIT 1)
+| fsck.dcfs asks it of a damaged cache only, and it stops at the first row.
