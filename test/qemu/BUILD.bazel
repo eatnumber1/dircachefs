@@ -11315,7 +11315,7 @@ qemu_cc_test(
     dcfs = True,
     disks = [("vdb", "ext4", "1G")],
     rootfs = ":sqlite_rootfs",
-    shard_count = 20,
+    shard_count = 28,
     tags = ["manual"],
     deps = [
         ":sqlite_guest_runner",

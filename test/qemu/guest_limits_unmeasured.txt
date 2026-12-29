@@ -5,6 +5,7 @@
 # there. FORMAT: one label a line
 # shrink-only: lines
 
+//test/qemu:sqlite_guest_nightly_test
 //test/qemu:xfstests_10_native_test_btrfs
 //test/qemu:xfstests_10_native_test_ext4
 //test/qemu:xfstests_10_native_test_xfs
