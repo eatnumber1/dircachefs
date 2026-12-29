@@ -351,6 +351,10 @@ constexpr int64_t kReaddirStepsFixed = 100;
 
 class ReaddirWorkTest : public DirCacheFSTest {
  protected:
+  // Compare the baseline listing with one ten times as large to expose rescans.
+  static constexpr int kBaselineEntries = 100;
+  static constexpr int kLargeEntries = 1000;
+
   // Steps of one warm full listing of a directory of `n` entries.
   void WarmListingSteps(int n, bool plus, int64_t *steps) {
     EXPECT_THAT(BackingMkdirat(DirFd::Cwd(), Path("many"), 0755), IsOk());
@@ -371,30 +375,34 @@ class ReaddirWorkTest : public DirCacheFSTest {
 
 TEST_F(ReaddirWorkTest, WarmReaddirStepsAreLinearInTheEntries) {
   int64_t steps = 0;
-  WarmListingSteps(100, /*plus=*/false, &steps);
+  WarmListingSteps(kBaselineEntries, /*plus=*/false, &steps);
   RecordProperty("steps_100", steps);
-  EXPECT_LE(steps * 10, kReaddirStepsPerEntry * 100 + kReaddirStepsFixed);
+  EXPECT_LE(steps * 10,
+            kReaddirStepsPerEntry * kBaselineEntries + kReaddirStepsFixed);
 }
 
 TEST_F(ReaddirWorkTest, WarmReaddirplusStepsAreLinearInTheEntries) {
   int64_t steps = 0;
-  WarmListingSteps(100, /*plus=*/true, &steps);
+  WarmListingSteps(kBaselineEntries, /*plus=*/true, &steps);
   RecordProperty("steps_100", steps);
-  EXPECT_LE(steps * 10, kReaddirplusStepsPerEntry * 100 + kReaddirStepsFixed);
+  EXPECT_LE(steps * 10,
+            kReaddirplusStepsPerEntry * kBaselineEntries + kReaddirStepsFixed);
 }
 
 TEST_F(ReaddirWorkTest, ThousandEntriesAreLinearToo) {
   int64_t steps = 0;
-  WarmListingSteps(1000, /*plus=*/false, &steps);
+  WarmListingSteps(kLargeEntries, /*plus=*/false, &steps);
   RecordProperty("steps_1000", steps);
-  EXPECT_LE(steps * 10, kReaddirStepsPerEntry * 1000 + kReaddirStepsFixed);
+  EXPECT_LE(steps * 10,
+            kReaddirStepsPerEntry * kLargeEntries + kReaddirStepsFixed);
 }
 
 TEST_F(ReaddirWorkTest, ThousandEntriesPlusAreLinearToo) {
   int64_t steps = 0;
-  WarmListingSteps(1000, /*plus=*/true, &steps);
+  WarmListingSteps(kLargeEntries, /*plus=*/true, &steps);
   RecordProperty("steps_1000", steps);
-  EXPECT_LE(steps * 10, kReaddirplusStepsPerEntry * 1000 + kReaddirStepsFixed);
+  EXPECT_LE(steps * 10,
+            kReaddirplusStepsPerEntry * kLargeEntries + kReaddirStepsFixed);
 }
 
 // A listing probes its children in the order of their inode numbers, not in

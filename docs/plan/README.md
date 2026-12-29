@@ -342,7 +342,7 @@ H, unmerged quality work is Q, and 24.4-24.11 are M1.
     25.74 `ReadLinkAt` without the `PATH_MAX*4` cap. 25.73 also gets a
     clang-query matcher for googletest tests with no assertion (clerk
     batch 64, 2026-10-24). 25.72 is in progress: the check is on since
-    2026-10-23 (eec199ba6), and 8 rows of its list are left. 25.73's inventory
+    2026-10-23 (eec199ba6), and 2 rows of its list are left. 25.73's inventory
     done 2026-10-24 (9d0768417, a9991222a), 25.74 done 2026-10-23 (bb0f6a103);
     the matcher is queued.
 11h. 25.77 first, then 25.75, 25.76 and 25.78, after 25.72 to 25.74 (clerk

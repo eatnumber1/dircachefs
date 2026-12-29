@@ -101,6 +101,9 @@
 namespace dcfs {
 namespace {
 
+// chmod grants only the owner read and write access to the file.
+constexpr mode_t kOwnerReadWrite = 0600;
+
 using ::absl_testing::IsOk;
 using ::absl_testing::IsOkAndHolds;
 using ::testing::AllOf;
@@ -308,7 +311,9 @@ class InterruptRun : public DirCacheFSTest {
     if (scenario == "rename_whiteout") {
       return -Rename2(kRootInode, "f", kRootInode, "g", RENAME_WHITEOUT).error;
     }
-    if (scenario == "setattr") return -Chmod(f_, S_IFREG | 0600).error;
+    if (scenario == "setattr") {
+      return -Chmod(f_, S_IFREG | kOwnerReadWrite).error;
+    }
     return -Fsyncdir(kRootInode).error;  // "fsyncdir"
   }
 
@@ -442,15 +447,16 @@ TEST(InterruptSweepTest, BackingCallsAfterAnInterruptStayWithinTheRun) {
       if (r.after >= worst.after) worst = std::move(r);
     }
     // For the log: the request's calls, and its longest run after an
-    // interrupt.
+    // interrupt. At most a dozen of the request's calls are listed.
+    constexpr int kMaxLoggedCalls = 12;
     absl::PrintF(
         "INTERRUPT-SWEEP %s: %d backing calls (%s%s); the longest run after an "
         "interrupt: %s\n",
         c.scenario, total,
         absl::StrJoin(absl::MakeConstSpan(every).first(
-                          std::min<size_t>(every.size(), 12)),
+                          std::min<size_t>(every.size(), kMaxLoggedCalls)),
                       "; "),
-        total > 12 ? "; ..." : "", worst.what);
+        total > kMaxLoggedCalls ? "; ..." : "", worst.what);
     EXPECT_EQ(most_other, c.run) << c.scenario;
   }
   EXPECT_THAT(findings, ::testing::IsEmpty());
@@ -579,8 +585,11 @@ class FaultIteration : public DirCacheFSTest {
     struct fuse_setattr_in in = {};
     in.valid = valid;
     in.size = size;
-    in.atime = 1000;
-    in.mtime = 2000;
+    // Distinct whole seconds since the epoch for the two SETATTR fields.
+    constexpr uint64_t kAccessSeconds = 1000;
+    constexpr uint64_t kModificationSeconds = 2000;
+    in.atime = kAccessSeconds;
+    in.mtime = kModificationSeconds;
     std::string body;
     AppendBytes(body, in);
     return Send(FUSE_SETATTR, static_cast<uint64_t>(id), body);
@@ -648,7 +657,9 @@ class FaultIteration : public DirCacheFSTest {
         auto [open, fh] = Open(f, O_RDWR);
         if (open.error == 0) {
           Write(f, fh, "abc", 0);
-          Write(f, fh, "defgh", 3);
+          // Continue immediately after the three bytes of "abc".
+          constexpr int kSecondWriteOffset = 3;
+          Write(f, fh, "defgh", kSecondWriteOffset);
           Fsync(f, fh);
           Release(f, fh);
         }
@@ -687,12 +698,12 @@ class FaultIteration : public DirCacheFSTest {
       Simple(FUSE_RMDIR, kRootInode, "f1");  // ENOTDIR
     } else if (workload == "setattr") {
       if (InodeId f = L(kRootInode, "f1"); f != 0) {
-        Chmod(f, 0600);
+        Chmod(f, kOwnerReadWrite);
         Setattr(f, FATTR_SIZE, 2);
         Setattr(f, FATTR_ATIME | FATTR_MTIME, 0);
         Getattr(f);
       }
-      if (InodeId d = L(kRootInode, "d"); d != 0) Chmod(d, 0700);
+      if (InodeId d = L(kRootInode, "d"); d != 0) Chmod(d, kOwnerOnly);
       if (InodeId s = L(kRootInode, "s"); s != 0) {
         Setattr(s, FATTR_ATIME | FATTR_MTIME, 0);
       }
@@ -1200,6 +1211,9 @@ INSTANTIATE_TEST_SUITE_P(
 // The sweep's self-check: an iteration that breaks an invariant is
 // reported, naming the site it failed.
 TEST(FaultSitesTest, SweepReportsABrokenInvariant) {
+  // A few iterations are enough to see a report. The sweep looks at the
+  // limit between sites only, so it can run more.
+  constexpr int kSampleIterations = 3;
   absl::flat_hash_set<std::string> done;
   SweepResult r = SweepWorkload(
       "mkdir", done,
@@ -1207,7 +1221,7 @@ TEST(FaultSitesTest, SweepReportsABrokenInvariant) {
         // A phase 1 left its dirty row; the in-memory flag says none.
         it.BreakDirtyAny();
       },
-      /*max_iterations=*/3);
+      /*max_iterations=*/kSampleIterations);
   ASSERT_GT(r.iterations, 0);
   EXPECT_THAT(
       r.findings,
