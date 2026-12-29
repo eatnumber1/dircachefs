@@ -414,29 +414,33 @@ Then, medium:
    `mmap_read_truncate.c`), checking `EFAULT` past truncated EOF,
    partial-page tail zeroing, no late-writeback re-extension, and
    `CompareTrees` warm, after `drop_caches` and after restart.
-6. **Partially covered; remains narrowed to N files x M xattrs up to
-   64 KiB verified after `drop_caches` and restart, plus non-root
-   `getxattr` denial on a mode-000 file** (`cmd/xattrtest.c`,
-   `xattr_003_neg.ksh`). Struck parts:
+6. **Done** (`test/qemu/guest/xattr_errors_test.cc`,
+   `MultiFileMultiXattrSurvivesDropCachesAndRestart` and
+   `AGetxattrOnAMode000FileByNonRootFailsAsNatively`). 8 files x 8
+   xattrs up to 64 KiB (`XATTR_SIZE_MAX`) across ext4, xfs, btrfs,
+   btrfs_noacl and tmpfs, taking per-filesystem size limits and errors
+   from the native twin and verifying values warm, after `drop_caches`
+   and after a daemon restart; plus non-root `getxattr` (EACCES on
+   root-owned and self-owned mode-000 files) and `listxattr` warm and
+   after `drop_caches` (`cmd/xattrtest.c`, `xattr_003_neg.ksh`). Struck
+   earlier parts:
    - Single-file 64 KiB value limit (and `E2BIG` at 64 KiB + 1):
      `xattr_limits_test.cc` (ext4, xfs) and xfstests `generic/486`.
    - Non-root `setxattr` denial: proved by `harness_xattr_calls.cc` +
      `harness_xattr_{steps,change,request}.cc`; tested by
      `xattr_errors_test.cc` (`ASetxattrOfOneWhoIsNotTheOwnerFailsAsNatively`)
      and `credentials_test.cc` (`AUserXattrNeedsWritePermission`).
-   - Remaining: multi-file x multi-xattr scale verified across
-     `drop_caches` and restart (`xattr_limits_test.cc` is one file and
-     one xattr and skips btrfs; xfstests `generic/642` is `[SLOW]`
-     `fsstress` up to 10 KiB without post-restart value checks;
-     `harness_xattr_*` bound names and values small), and non-root
-     `getxattr` on a mode-000 file (`harness_xattr_calls.cc` leaves
-     `inode_permission` abstract and no guest test checks it).
-7. **Partially covered; narrowed.** `O_TMPFILE`: `O_EXCL` cannot be
-   linked; the mode honours the umask (`tmpfile_001..003`,
-   `tmpfile_stat_mode.c`).
-   - *Covered:* `O_TMPFILE | O_EXCL` unlinkable, `linkat` via
-     `AT_EMPTY_PATH` and `/proc/self/fd`, `readdir` visibility and stats
-     matching the backing (`test/qemu/guest/copy_test.cc`
+7. **Done** (`test/qemu/guest/xattr_errors_test.cc`,
+   `AnUnnamedTmpfileKeepsItsXattrsBeforeAndAfterLinkat`). Setting,
+   replacing, reading, listing and removing xattrs on an unnamed
+   `O_TMPFILE` file (and `O_TMPFILE | O_EXCL`), linking it with
+   `linkat`, and verifying xattrs before close, warm after close, after
+   `drop_caches` and after a daemon restart against the native twin and
+   backing across ext4, xfs, btrfs, btrfs_noacl and tmpfs
+   (`tmpfile_001..003`, `tmpfile_stat_mode.c`). Covered earlier:
+   - `O_TMPFILE | O_EXCL` unlinkable, `linkat` via `AT_EMPTY_PATH` and
+     `/proc/self/fd`, `readdir` visibility and stats matching the
+     backing (`test/qemu/guest/copy_test.cc`
      `CopyTest.AnUnnamedFileIsNamedAsTheFilesystemNamesIt`,
      `test/qemu/guest/removed_test.cc`
      `RemovedTest.ALinkedClosedTmpfileAnswersAsTheBackingDoes`, xfstests
@@ -444,11 +448,6 @@ Then, medium:
      with one umask (`0777 & ~027`) through `FUSE_TMPFILE` wire decoding
      in `dcfs/dir_cache_fs_open_test.cc`
      (`DirCacheFSTest.TmpfileAndCreateRepliesCarryTheirOpenPart`).
-   - *Remains:* xattrs on an unnamed `O_TMPFILE` file, compared with the
-     backing (`tmpfile_001` sets and reads an xattr on the unnamed file;
-     `tools/parser_proof/proof_only/harness_tmpfile_row.cc` excludes
-     objects with xattrs, and `test/qemu/guest/removed_test.cc` exercises
-     xattrs only on an unlinked named file).
 8. **Done** (`test/qemu/guest/copy_seek_race_test.cc`). Concurrent
    `copy_file_range` of disjoint sparse blocks racing
    `lseek(SEEK_DATA/SEEK_HOLE)` on both dcfs's passthrough and declined
@@ -456,7 +455,7 @@ Then, medium:
    contents, no false `ENXIO` on non-empty files, hole preservation,
    and `CompareTrees` warm, after `drop_caches` and after restart.
 
-Remaining after item 4: items 6 (narrowed) and 7 (narrowed).
+All eight items of step 17.5 (row F4115) are done.
 
 ## 17.6 Tests that pin what the kernel and dcfs do for O_DIRECT and inotify (russ, 2026-10-18: "add tests demonstrating that fact. That way we notice if it ever changes"; dispatched 2026-10-18, lane 4)
 
