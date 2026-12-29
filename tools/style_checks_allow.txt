@@ -256,7 +256,7 @@ dcfs/fsck_test.cc|__wrap_unlinkat|pointer_without_nullability|1
 dcfs/fsck_test.cc|__wrap_waitpid|pointer_without_nullability|1
 dcfs/fuse_dispatch.cc|LogRequest|const_local_value|2
 dcfs/fsck_test.cc|Install|const_local_value|1
-dcfs/fsck_test.cc|TEST|const_local_value|15
+dcfs/fsck_test.cc|TEST|const_local_value|13
 dcfs/fsck_test.cc|TEST_F|const_local_value|7
 dcfs/fsck_test.cc|TestFile|concurrency-mt-unsafe|1
 dcfs/fuse_dispatch.cc|LogRequest|pointer_without_nullability|2
