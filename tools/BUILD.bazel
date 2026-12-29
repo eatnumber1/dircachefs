@@ -2172,7 +2172,6 @@ cc_test(
         "//tools/ci_workflow:rules",
         "//tools/ci_workflow:workflow_edits",
         "@absl//absl/strings",
-        "@bedrock//bedrock:syscalls",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
