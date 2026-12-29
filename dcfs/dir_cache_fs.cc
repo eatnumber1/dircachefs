@@ -165,8 +165,11 @@ void NoteBestEffort(std::string_view what, const absl::Status &status) {
 //    chmod dcfs makes for kill_priv (SetAttr) changes setuid and
 //    setgid alone, which the ACL does not hold (__posix_acl_chmod_masq takes
 //    the owner, group and other bits, fs/posix_acl.c:516-559), so it
-//    rewrites the ACL as it was. system.posix_acl_default is never touched
-//    by a chmod.
+//    rewrites the ACL as it was (an ACL left as it was is pinned; what a
+//    rewrite of other mode bits writes is read, not pinned: nothing rests
+//    on it, as phase 1 of any SETATTR marks the ACL unknown and phase 3
+//    reads it back). system.posix_acl_default is never touched by a chmod,
+//    which is read too: nothing rests on it.
 //  - btrfs.compression: a FS_IOC_SETFLAGS on btrfs sets or removes it, for
 //    any flags (BackingFilesystem::xattrs_of_flags).
 //  - security.capability: removed by chown/chgrp (even chown(-1, -1);
@@ -191,8 +194,10 @@ void NoteBestEffort(std::string_view what, const absl::Status &status) {
 //    is a SETATTR of the size with no ATTR_KILL_PRIV
 //    (fs/nfsd/vfs.c:__nfsd_setattr), whose ftruncate of the backing file
 //    removes it there alone
-//    (formal/known_bugs/cap_kept_present_over_truncate). (All Linux
+//    (formal/known_bugs/cap_kept_present_over_truncate). The nfsd truncate
+//    is read, not pinned: only that known bug rests on it. (All Linux
 //    v7.3-rc7.)
+// Pinned: SetidFactsTest.AChmodOfTheSetidBitsAloneLeavesTheAccessAclAsItWas, SetidFactsTest.NoChangeGivesAFileACapability, SetidFactsTest.AWriteRemovesAFileCapabilityWhoeverWrites, FuseRequestFactsTest.AChangeRemovesTheCapabilityThroughTheMountFirst, CapabilityRemovalFactsTest.ANonOwnersChownSendsTheRemovalAndTheChange
 //
 // A shared writable mapping that outlives its open (row F3014) reaches the
 // backing file with no request: its stores change the data and the times,

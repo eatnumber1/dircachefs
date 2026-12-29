@@ -22,10 +22,11 @@ inline constexpr std::string_view kIdMapNotShown = "not shown";
 
 // The source's mount fd, once the start has set it: handles open through it.
 // A real descriptor of SOURCE's root, not O_PATH, which open_by_handle_at
-// refuses with EBADF (fs/fhandle.c:get_path_from_fd). There is one (and one
-// more clone of it, for reads that move no access time): a database serves one
-// filesystem, the clone it is read through has no mount below it (CloneSource),
-// and a btrfs subvolume below it is a stub. Not thread-safe.
+// refuses with EBADF (fs/fhandle.c:get_path_anchor, Linux v6.18, named
+// get_path_from_fd in v6.12). There is one (and one more clone of it, for
+// reads that move no access time): a database serves one filesystem, the
+// clone it is read through has no mount below it (CloneSource), and a btrfs
+// subvolume below it is a stub. Not thread-safe.
 // Pinned: CloneFactsTest.TheCloneIsAnOPathDescriptor
 class MountFds {
  public:

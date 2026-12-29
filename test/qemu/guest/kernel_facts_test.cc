@@ -6,14 +6,19 @@
 // journal aborted answers them and refuses, which requests a
 // FUSE file without passthrough sends for a sync write and with which flags,
 // which capability checks the kernel makes before it sends a FUSE request,
-// how /proc marks a kernel thread, when a mapping stamps the access time, and
-// what an lseek(2) to a negative offset answers, pinned.
+// which writeback sysctls take a negative value, what an append-only inode
+// answers an unappended write, how /proc marks a kernel thread, when a mapping
+// stamps the access time, and what an lseek(2) to a negative offset answers,
+// pinned.
 //
 // Each test states a fact about the kernel that dcfs relies on, or that its
 // users meet, and fails when the fact stops being true, so that a kernel
 // update which changes one is noticed here and not in the field. Kernel
 // citations are path:symbol (older ones file:line) in Linux v7.3-rc7. The
 // guest runs our 6.18; the tests are the check that it agrees.
+// No proof: tried none, as the claim of each case is what the built kernel
+// answers, which neither crux-llvm (dcfs's functions) nor TLA+ (dcfs's
+// protocols) runs; only running the calls shows it.
 //
 // Run in the guest as a qemu_cc_test (ext4, xfs and btrfs:
 // test/qemu/BUILD.bazel "kernel_facts_test"), with no dcfs in it, so that a
@@ -294,6 +299,51 @@ TEST(SysctlInotifyTest, AHeldFileKeepsItsWatchThroughDropCaches) {
               IsOkAndHolds(text.size()));
   EXPECT_THAT(notifier.DrainText(), IsOkAndHolds(ElementsAre("modify")));
 }
+
+// The three writeback settings are unsigned ints that the kernel prints as
+// ints (kernel/sysctl.c:proc_dointvec), so a negative one reads back
+// negative: dirty_writeback_centisecs takes "-1" (its handler is
+// mm/page-writeback.c:dirty_writeback_centisecs_handler, proc_dointvec with
+// no minimum), and dirty_expire_centisecs and dirtytime_expire_seconds
+// refuse it with EINVAL and keep their value (proc_dointvec_minmax of
+// kernel/sysctl.c, a minimum of 0). dcfs parses each file as an int32 and
+// reads it as a uint32 (dcfs/backing.cc:ParseWritebackValue). A value is the
+// guest's, so no other case of this file needs one of these three as it was;
+// each is written back on every way out.
+struct WritebackSetting {
+  std::string_view name;
+  std::string_view path;
+  bool takes_a_negative;
+};
+
+class WritebackSysctlFactsTest
+    : public testing::TestWithParam<WritebackSetting> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(WritebackSysctlFactsTest, OnlyThePeriodTakesANegativeValue) {
+  const WritebackSetting &setting = GetParam();
+  // The value as the kernel prints it, written back on every way out.
+  ASSERT_OK_AND_ASSIGN(std::string before, ReadFileToString(setting.path));
+  absl::Cleanup restore = [&] {
+    EXPECT_THAT(WriteStringToFile(setting.path, before), IsOk());
+  };
+  EXPECT_EQ(Result(WriteStringToFile(setting.path, "-1")),
+            setting.takes_a_negative ? "ok" : "EINVAL");
+  ASSERT_OK_AND_ASSIGN(std::string after, ReadFileToString(setting.path));
+  EXPECT_EQ(after, setting.takes_a_negative ? "-1\n" : before);
+}
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(
+    Cases, WritebackSysctlFactsTest,
+    testing::Values(
+        WritebackSetting{"DirtyWritebackCentisecs",
+                         "/proc/sys/vm/dirty_writeback_centisecs", true},
+        WritebackSetting{"DirtyExpireCentisecs",
+                         "/proc/sys/vm/dirty_expire_centisecs", false},
+        WritebackSetting{"DirtytimeExpireSeconds",
+                         "/proc/sys/vm/dirtytime_expire_seconds", false}),
+    bedrock::CaseName());
 
 // A sysctl written through another mount
 //
@@ -1112,6 +1162,51 @@ TEST(WritableOpenFactsTest, ACopyIsRefusedOnlyWhileTheDestinationAppends) {
   ASSERT_OK_AND_ASSIGN(int flags, syscalls::fcntl<F_GETFL>(to));
   ASSERT_THAT(syscalls::fcntl<F_SETFL>(to, flags & ~O_APPEND), IsOk());
   EXPECT_EQ(copy(), "ok");
+}
+
+// An append-only inode (FS_APPEND_FL) answers EPERM to pwritev2(2) with
+// RWF_NOAPPEND through an O_APPEND descriptor, at 0 and at the end of the file
+// alike, and keeps its contents; without the flag the same writes land at
+// their offsets (include/linux/fs.h:kiocb_set_rw_flags). This is the refusal
+// dcfs's WriteAt acts on (F3065). The offsets the kernel sends a FUSE server
+// for such writes are not claimed here: they are FuseRequestFactsTest's.
+TEST(NoAppendFactsTest, AnAppendOnlyInodeRefusesAnUnappendedWriteAtAnyOffset) {
+  std::string path = Path(Native(), "noappend");
+  // chosen: 13 bytes, so that a write at 0 and one at the end differ.
+  constexpr std::string_view kBefore = "append to me\n";
+  // The contents once both writes land: "b" was put at offset 13, the end.
+  std::string after = "aaaaaaaaaame\nb";
+  ASSERT_THAT(WriteFile(path, kBefore), IsOk());
+  ASSERT_OK_AND_ASSIGN(FileDescriptor fd,
+                       syscalls::open(path, O_WRONLY | O_APPEND));
+  int flags = 0;
+  ASSERT_THAT(BackingIoctl<FS_IOC_GETFLAGS>(fd, &flags), IsOk());
+  // The flags as they were, so that the test's directory can be removed;
+  // declared before the change it undoes.
+  absl::Cleanup clear = [&] {
+    EXPECT_THAT(BackingIoctl<FS_IOC_SETFLAGS>(fd, &flags), IsOk());
+  };
+  // The outcome of one unappended write of `data` at `at`.
+  auto unappended = [&](std::string data, off_t at) {
+    struct iovec iov = {.iov_base = data.data(), .iov_len = data.size()};
+    return Outcome(BackingPwritev2(fd, std::span(&iov, 1), at, RWF_NOAPPEND));
+  };
+  auto contents = [&] { return ReadFileToString(path); };
+  // Without the flag both writes land where they are put.
+  EXPECT_EQ(unappended(std::string(10, 'a'), 0), "10");
+  EXPECT_THAT(contents(), IsOkAndHolds("aaaaaaaaaame\n"));
+  EXPECT_EQ(unappended("b", static_cast<off_t>(kBefore.size())), "1");
+  EXPECT_THAT(contents(), IsOkAndHolds(after));
+  // With it both are refused whatever the offset, and the file stays.
+  int with_append = flags | FS_APPEND_FL;
+  ASSERT_THAT(BackingIoctl<FS_IOC_SETFLAGS>(fd, &with_append), IsOk());
+  EXPECT_EQ(unappended(std::string(10, 'x'), 0), "-1 EPERM");
+  EXPECT_THAT(contents(), IsOkAndHolds(after));
+  EXPECT_EQ(unappended("y", static_cast<off_t>(after.size())), "-1 EPERM");
+  EXPECT_THAT(contents(), IsOkAndHolds(after));
+  // A plain write through the O_APPEND descriptor still appends.
+  EXPECT_EQ(Outcome(BackingWrite(fd, "c", 1)), "1");
+  EXPECT_THAT(contents(), IsOkAndHolds("aaaaaaaaaame\nbc"));
 }
 
 // ---------------------------------------------------------------------------
