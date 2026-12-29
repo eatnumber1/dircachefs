@@ -19,7 +19,7 @@
 (* "Row lifetime", "mmap after close"):                                    *)
 (*  - A row is a cache record: a named object's row stays whatever the    *)
 (*    kernel holds. Removing a name never deletes a row by itself: after  *)
-(*    an unlink or a rename over the object (SettleUnlinkedFile), a row   *)
+(*    an unlink or a rename over the object (SettleRemoval), a row        *)
 (*    whose object has no link left goes, unless dcfs has the object      *)
 (*    open: then it stays until the last release.                         *)
 (*  - If the kernel still holds the nodeid when its row goes, a removed   *)
@@ -200,14 +200,17 @@ AfterRelease(s, w, named, heldOk) ==
     ELSE [r EXCEPT !.op = 0,
                    !.wr = IF @ = "nofd" /\ heldOk THEN "held" ELSE @]
 
-\* Phase 3 of a removal of one of the object's names (SettleUnlinkedFile,
+\* Phase 3 of a removal of one of the object's names (SettleRemoval,
 \* or RetireRemoved for a directory): an open object keeps its row (its
 \* attributes refreshed from the open fd: nlink 0 if no link is left);
 \* otherwise the row goes if no link is left, into a removed record if
-\* HoldForRemoval took a descriptor (`held`).
-AfterSettle(s, named, held) ==
-    IF s.op > 0 THEN [s EXCEPT !.nl0 = ~named]
-    ELSE IF named THEN [s EXCEPT !.nl0 = FALSE]
+\* HoldForRemoval took a descriptor (`held`). A removed record whose object
+\* the resolve gave its row back goes too, and the file is a written one
+\* again (w: SettleReinstated), or a new record takes its place.
+AfterSettle(s, named, held, w) ==
+    LET r == IF s.rec THEN [s EXCEPT !.rec = FALSE, !.wr = w] ELSE s IN
+    IF s.op > 0 THEN [r EXCEPT !.nl0 = ~named]
+    ELSE IF named THEN [r EXCEPT !.nl0 = FALSE]
     ELSE Retire(s, held)
 
 \* A FORGET of n lookups, of which dcfs takes off cnt (DropLookups): if it
@@ -503,14 +506,17 @@ Release(i, w) ==
     /\ Freed(bState)
 
 \* An UNLINK of n (src = None), or a RENAME of src over n: the resolve
-\* (which may record a row), HoldForRemoval if the kernel holds the
+\* (which may record a row, or give a removed record's object its row
+\* back: the record goes at the request's end, Settle), HoldForRemoval if the kernel holds the
 \* nodeid, and the backing syscall. Phase 3 is Settle.
 Remove(n, src) ==
     /\ Up /\ bName[n] # None
     /\ IF src = None THEN TRUE
        ELSE src # n /\ bName[src] \notin {None, bName[n]}
     /\ \E i \in Ids :
-         /\ RowFor(bName[n], i)
+         /\ IF RecOf(bName[n]) # {}
+            THEN i \in RecOf(bName[n]) /\ UNCHANGED <<obj, nextId>>
+            ELSE RowFor(bName[n], i)
          /\ st' = [st EXCEPT ![i] = WithRow(@, FALSE)]
          /\ pend' = [id |-> i, held |-> st[i].lk > 0]
     /\ bName' = IF src = None THEN [bName EXCEPT ![n] = None]
@@ -518,12 +524,13 @@ Remove(n, src) ==
     /\ UNCHANGED <<subVars, run, clean, crashVars, forgetErr, lnkO>>
     /\ Freed(bState)
 
-\* Phase 3 of the removal: SettleUnlinkedFile (RefreshAfterRename for a
+\* Phase 3 of the removal: SettleRemoval (RefreshAfterRename for a
 \* rename's replaced object).
 Settle ==
     /\ run = "up" /\ pend # NoPend
-    /\ st' = [st EXCEPT ![pend.id] = AfterSettle(@, Named(obj[pend.id]),
-                                                 pend.held)]
+    /\ \E w \in IF st[pend.id].rec THEN RelinkWr(st[pend.id]) ELSE {"no"} :
+         st' = [st EXCEPT ![pend.id] = AfterSettle(@, Named(obj[pend.id]),
+                                                   pend.held, w)]
     /\ pend' = NoPend
     /\ UNCHANGED <<obj, nextId, subVars, bName, run, clean, crashVars,
                    forgetErr, lnkO>>
@@ -767,12 +774,13 @@ ReferencedServed ==
 
 \* (2) An object's row or removed record goes only when the kernel holds
 \* no lookup of it, no file of it is open and no held descriptor is
-\* left; a removed record stands in for a row, never beside one.
+\* left; a removed record stands in for a row, never beside one but in a
+\* removal whose resolve gave the row back.
 NotRetiredWhileReferenced ==
     \A i \in Ids :
         /\ (st[i].k > 0 \/ st[i].op > 0 \/ st[i].wr = "held")
              => (st[i].row \/ st[i].rec)
-        /\ st[i].rec => ~st[i].row
+        /\ st[i].rec => ~st[i].row \/ pend.id = i
 
 \* (3) A written_ entry (and so a held descriptor) exists only for a file
 \* with a writable open since the kernel's count last rose from 0, whose
@@ -784,9 +792,10 @@ HeldOnlyWhileWritten ==
 
 \* ... and such a file keeps it until its last FORGET, which is the only
 \* later event at which a store through a mapping after close can be seen.
+\* (One whose removed record is still there is RemovedIdentities's to tell.)
 WrittenUntilLastForget ==
     \A i \in Ids :
-        st[i].wrote /\ st[i].row => st[i].wr # "no"
+        st[i].wrote /\ st[i].row /\ ~st[i].rec => st[i].wr # "no"
 
 \* (4) No FORGET forgets a lookup dcfs did not count (DropLookups's error:
 \* a FORGET of a nodeid dcfs does not know).
