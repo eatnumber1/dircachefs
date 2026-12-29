@@ -70,8 +70,8 @@ constexpr auto kKinds =
     std::to_array<std::string_view>({"local", "enforces", "overrides", "law"});
 constexpr auto kStubKinds = std::to_array<std::string_view>({"law"});
 constexpr auto kLayouts = std::to_array<std::string_view>({"block", "bullet"});
-constexpr auto kWho = std::to_array<std::string_view>(
-    {"everyone", "session", "integration", "worker"});
+constexpr auto kWho =
+    std::to_array<std::string_view>({"everyone", "session", "worker"});
 
 // The keys of a rule file, each list in the order of the alphabet.
 constexpr auto kRequired = std::to_array<std::string_view>(

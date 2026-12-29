@@ -5,8 +5,6 @@
 # Before you add a term, look in both for one that means the same: two names for
 # one thing hide a contradiction from the check.
 
-# Until never-push.md stops naming Integration.
-term Integration : agent
 term awaiter
 term Bazel file
 term blocking call
