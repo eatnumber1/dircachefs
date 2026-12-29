@@ -57,6 +57,7 @@
 #include "bedrock/sqlite.h"
 #include "bedrock/status.h"
 #include "bedrock/syscalls.h"
+#include "bedrock/syscalls_environment.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/files.h"
 #include "dcfs/backing.h"
@@ -259,9 +260,9 @@ void DirCacheFSTest::SetUp() {
   // No periodic sync point in the middle of a test (a test may set
   // ctx_.writeback after this, as the kernel's settings would).
   ctx_.writeback.period = kNoPeriodInATest;
-  const char *tmpdir = std::getenv("TEST_TMPDIR");
-  ASSERT_NE(tmpdir, nullptr);
-  std::string templ = absl::StrCat(tmpdir, "/dcfs_XXXXXX");
+  std::optional<std::string> tmpdir = syscalls::getenv("TEST_TMPDIR");
+  if (!tmpdir.has_value()) FAIL() << "TEST_TMPDIR is not set";
+  std::string templ = absl::StrCat(*tmpdir, "/dcfs_XXXXXX");
   ASSERT_OK_AND_ASSIGN(source_, syscalls::mkdtemp(templ));
 }
 

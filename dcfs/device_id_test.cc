@@ -7,8 +7,8 @@
 #include <array>
 #include <cerrno>
 #include <cstdint>
-#include <cstdlib>
 #include <cstring>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -20,6 +20,7 @@
 #include "bedrock/fd.h"
 #include "bedrock/ioctl_requests.h"  // IWYU pragma: keep
 #include "bedrock/status.h"
+#include "bedrock/syscalls_environment.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "dcfs/subvolume.h"
 #include "gmock/gmock.h"
@@ -130,14 +131,15 @@ TEST(DeviceIdTest, GetDeviceIdRoot) {
 }
 
 TEST(DeviceIdTest, GetDeviceIdTestTmpDir) {
-  const char *tmpdir = std::getenv("TEST_TMPDIR");
-  ASSERT_NE(tmpdir, nullptr)
-      << "TEST_TMPDIR must be set when running under bazel test";
+  std::optional<std::string> tmpdir = syscalls::getenv("TEST_TMPDIR");
+  if (!tmpdir.has_value()) {
+    FAIL() << "TEST_TMPDIR must be set when running under bazel test";
+  }
 
   // TEST_TMPDIR is backed by a real ext4 disk (see the qemu_cc_test disks=
   // attribute on this target), which always supports FS_IOC_GETFSUUID on
   // the project's kernel; no skip needed.
-  absl::StatusOr<SourceIdentity> id = IdentifyPath(tmpdir);
+  absl::StatusOr<SourceIdentity> id = IdentifyPath(*tmpdir);
   ASSERT_THAT(id, IsOk());
   EXPECT_NE(id->uuid, kZeroUuid);
 }
@@ -156,10 +158,11 @@ TEST(DeviceIdTest, GetDeviceIdTestTmpDir) {
 // guest/init's disk0 handling only ever turns the *first* disks= entry
 // into TEST_TMPDIR.
 TEST(DeviceIdTest, GetDeviceIdBtrfsUsesFsInfoFallback) {
-  const char *tmpdir = std::getenv("TEST_TMPDIR");
-  ASSERT_NE(tmpdir, nullptr)
-      << "TEST_TMPDIR must be set when running under bazel test";
-  std::string mnt = std::string(tmpdir) + "/btrfs_mnt";
+  std::optional<std::string> tmpdir = syscalls::getenv("TEST_TMPDIR");
+  if (!tmpdir.has_value()) {
+    FAIL() << "TEST_TMPDIR must be set when running under bazel test";
+  }
+  std::string mnt = *tmpdir + "/btrfs_mnt";
   ASSERT_THAT(BackingMkdirat(DirFd::kCwd, mnt, 0755), IsOk());
   ASSERT_THAT(BackingMount("/dev/vdc", mnt, "btrfs", 0, nullptr), IsOk());
 

@@ -125,11 +125,6 @@ int main(int argc, char **argv) {
     return 2;
   }
   auto environment = dcfs::ReadEnvironment();
-  if (!environment.ok()) {
-    absl::FPrintF(stderr, "install_hooks: %s\n",
-                  environment.status().ToString());
-    return 2;
-  }
   // The binaries this installs sit beside this one, in the output tree of
   // `bazel run` and in a test's runfiles.
   absl::StatusOr<std::string> self = syscalls::readlink("/proc/self/exe");
@@ -141,15 +136,15 @@ int main(int argc, char **argv) {
   // Bazel's run command sets BUILD_WORKSPACE_DIRECTORY to the invoking
   // checkout. git-config(1), core.hooksPath: relative paths use the hook's
   // working directory.
-  auto workspace = environment->find("BUILD_WORKSPACE_DIRECTORY");
-  if (workspace != environment->end() && !workspace->second.empty()) {
+  auto workspace = environment.find("BUILD_WORKSPACE_DIRECTORY");
+  if (workspace != environment.end() && !workspace->second.empty()) {
     if (absl::Status moved = syscalls::chdir(workspace->second); !moved.ok()) {
       absl::FPrintF(stderr, "install_hooks: %s\n", moved.ToString());
       return 2;
     }
   }
   absl::Status installed =
-      Install((*environment)["PATH"], option == "--guard-main", tools);
+      Install(environment["PATH"], option == "--guard-main", tools);
   if (!installed.ok()) {
     absl::FPrintF(stderr, "install_hooks: %s\n", installed.ToString());
     return 1;

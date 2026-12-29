@@ -13,7 +13,7 @@
 
 #include <fcntl.h>
 
-#include <cstdlib>
+#include <optional>
 #include <string>
 #include <utility>
 
@@ -21,6 +21,7 @@
 #include "absl/status/statusor.h"
 #include "bedrock/backing_syscalls.h"
 #include "bedrock/fd.h"
+#include "bedrock/syscalls_environment.h"
 #include "dcfs/protocol_events.h"
 #include "dcfs/testonly/checking_observers.h"
 #include "dcfs/testonly/observers.h"
@@ -37,8 +38,9 @@ constexpr char kRunDir[] = "/tmp/dcfs-trace-runs";
 
 ProtocolEvents &MainProtocolEvents() {
   static Observers *observers = [] {
-    const char *path = std::getenv("DCFS_TRACE_FILE");
-    if (path == nullptr || *path == '\0') path = "/dev/console";
+    std::optional<std::string> file = syscalls::getenv("DCFS_TRACE_FILE");
+    std::string path =
+        file.has_value() && !file->empty() ? *file : "/dev/console";
     // chosen: 0600, owner-only: a test log that the root daemon writes and
     // nothing in the repository reads back.
     constexpr mode_t kTraceMode = 0600;
@@ -48,9 +50,9 @@ ProtocolEvents &MainProtocolEvents() {
     CHECK_OK(opened) << "opening the trace file " << path;
     // Never closed: the recorder lives for the life of the process.
     const auto *fd = new FileDescriptor(std::move(*opened));
-    const char *id = std::getenv("DCFS_TRACE_ID");
+    std::optional<std::string> id = syscalls::getenv("DCFS_TRACE_ID");
     return new Observers(
-        {new TraceRecorder(*fd, id != nullptr && *id != '\0' ? id : "e2e",
+        {new TraceRecorder(*fd, id.has_value() && !id->empty() ? *id : "e2e",
                            /*files=*/true, /*lifetimes=*/true,
                            /*identities=*/true, /*directories=*/true,
                            TraceRecorder::DaemonProcess{.run_dir = kRunDir}),

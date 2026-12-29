@@ -6,7 +6,6 @@
 #include <string_view>
 
 #include "absl/container/flat_hash_map.h"
-#include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/strip.h"
 #include "bedrock/environment.h"
@@ -40,7 +39,7 @@ absl::StatusOr<WriteOrCheck> ParseWriteOrCheck(
     return InvalidArgumentErrorBuilder() << "give --write or --check";
   }
   if (parsed.root.empty()) {
-    ASSIGN_OR_RETURN(Environment environment, ReadEnvironment());
+    Environment environment = ReadEnvironment();
     parsed.root = environment["BUILD_WORKSPACE_DIRECTORY"];
   }
   if (parsed.root.empty()) {

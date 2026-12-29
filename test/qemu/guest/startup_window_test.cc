@@ -23,6 +23,7 @@
 
 #include <array>
 #include <cerrno>
+#include <cstddef>
 #include <memory>
 #include <optional>
 #include <string>
@@ -45,6 +46,7 @@
 #include "bedrock/status.h"
 #include "bedrock/subprocess.h"
 #include "bedrock/syscalls.h"
+#include "bedrock/syscalls_environment.h"
 #include "bedrock/syscalls_process.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/files.h"
@@ -54,10 +56,6 @@
 #include "gtest/gtest.h"
 #include "test/qemu/guest/dcfs_mount.h"
 #include "test/qemu/guest/guest.h"
-
-// include-cleaner looks for setenv in <stdlib.h>, not <cstdlib>.
-// NOLINTNEXTLINE(modernize-deprecated-headers): the function's header
-#include <stdlib.h>
 
 namespace dcfs {
 namespace {
@@ -118,12 +116,10 @@ class HeldStart {
     ASSIGN_OR_RETURN(event_, BackingOpenat(DirFd::kCwd, File("event"), O_RDWR));
     ASSIGN_OR_RETURN(gate_, BackingOpenat(DirFd::kCwd, File("gate"), O_RDWR));
     std::string prefix = options.hold_writes ? "/cache" : "";
-    // NOLINTBEGIN(concurrency-mt-unsafe): the test has no other thread
-    if (::setenv("DCFS_HOLD_DIR", hold_dir_.c_str(), 1) != 0 ||
-        ::setenv("DCFS_HOLD_CACHE_PREFIX", prefix.c_str(), 1) != 0) {
-      return absl::InternalError("setenv DCFS_HOLD_*");
-    }
-    // NOLINTEND(concurrency-mt-unsafe)
+    RETURN_IF_ERROR(
+        syscalls::setenv("DCFS_HOLD_DIR", hold_dir_, /*overwrite=*/true));
+    RETURN_IF_ERROR(
+        syscalls::setenv("DCFS_HOLD_CACHE_PREFIX", prefix, /*overwrite=*/true));
     for (std::string_view hold : options.holds) RETURN_IF_ERROR(Arm(hold));
     std::string src = options.source;
     if (src.empty()) {
@@ -335,8 +331,8 @@ TEST(StartupWindowTest, TheHelperWaitsForTheMakerOfTheLockFile) {
 TEST(StartupWindowTest, AStartThatCannotMountFusectlRefusesAndLeavesNothing) {
   std::string hold_dir = "/tmp/no_fusectl";
   ASSERT_THAT(Mkdir(hold_dir), IsOk());
-  // NOLINTNEXTLINE(concurrency-mt-unsafe): the test has no other thread
-  ASSERT_EQ(::setenv("DCFS_HOLD_DIR", hold_dir.c_str(), 1), 0);
+  ASSERT_THAT(syscalls::setenv("DCFS_HOLD_DIR", hold_dir, /*overwrite=*/true),
+              IsOk());
   std::string fail = absl::StrCat(hold_dir, "/fail_fsopen");
   ASSERT_THAT(WriteFile(fail), IsOk());
   std::string src = absl::StrCat(TestTmp(), "/no_fusectl_src");
@@ -366,8 +362,8 @@ TEST(StartupWindowTest, AStartThatFailsAtItsRecoveryRefusesAndLeavesNothing) {
   std::string hold_dir = "/tmp/failed_start";
   std::string cache = "/cache/failed_start.db";
   ASSERT_THAT(Mkdir(hold_dir), IsOk());
-  // NOLINTNEXTLINE(concurrency-mt-unsafe): the test has no other thread
-  ASSERT_EQ(::setenv("DCFS_HOLD_DIR", hold_dir.c_str(), 1), 0);
+  ASSERT_THAT(syscalls::setenv("DCFS_HOLD_DIR", hold_dir, /*overwrite=*/true),
+              IsOk());
   std::string src = absl::StrCat(TestTmp(), "/failed_start_src");
   ASSERT_THAT(Mkdir(src), IsOk());
   MountSpec spec = {
@@ -406,8 +402,8 @@ TEST(StartupWindowTest, AStartThatFailsAtItsRecoveryRefusesAndLeavesNothing) {
 TEST(StartupWindowTest, ARefusedInitLeavesNothingAndTheNextStartServes) {
   std::string hold_dir = "/tmp/refused_init";
   ASSERT_THAT(Mkdir(hold_dir), IsOk());
-  // NOLINTNEXTLINE(concurrency-mt-unsafe): the test has no other thread
-  ASSERT_EQ(::setenv("DCFS_HOLD_DIR", hold_dir.c_str(), 1), 0);
+  ASSERT_THAT(syscalls::setenv("DCFS_HOLD_DIR", hold_dir, /*overwrite=*/true),
+              IsOk());
   std::string fail = absl::StrCat(hold_dir, "/fail_init");
   ASSERT_THAT(WriteFile(fail), IsOk());
   std::string src = absl::StrCat(TestTmp(), "/refused_init_src");
@@ -512,8 +508,8 @@ absl::StatusOr<pid_t> ChildOf(pid_t parent) {
 TEST(StartupWindowTest, ADaemonThatCannotTellALiveWrapperItServesEnds) {
   std::string hold_dir = "/tmp/no_ready";
   ASSERT_THAT(Mkdir(hold_dir), IsOk());
-  // NOLINTNEXTLINE(concurrency-mt-unsafe): the test has no other thread
-  ASSERT_EQ(::setenv("DCFS_HOLD_DIR", hold_dir.c_str(), 1), 0);
+  ASSERT_THAT(syscalls::setenv("DCFS_HOLD_DIR", hold_dir, /*overwrite=*/true),
+              IsOk());
   std::string fail = absl::StrCat(hold_dir, "/fail_ready_send");
   ASSERT_THAT(WriteFile(fail), IsOk());
   std::string src = absl::StrCat(TestTmp(), "/no_ready_src");

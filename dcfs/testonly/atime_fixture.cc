@@ -5,7 +5,6 @@
 #include <sys/mount.h>  // IWYU pragma: keep (MS_* macros)
 
 #include <cstdint>
-#include <cstdlib>
 #include <optional>
 
 #include "absl/base/nullability.h"
@@ -25,6 +24,7 @@
 #include "dcfs/protocol_events.h"
 #include "dcfs/testonly/dir_cache_fs_test_fixture.h"
 #include "gmock/gmock.h"
+#include "gtest/gtest.h"
 
 namespace dcfs {
 namespace {
@@ -53,7 +53,7 @@ void AttrsAtTheProbesEnd::RecoveryDone(Context &ctx) {
 
 void AtimeTest::TearDown() {
   if (remounted_) {
-    BackingMount(nullptr, std::getenv("TEST_TMPDIR"), nullptr,
+    BackingMount(nullptr, ::testing::TempDir(), nullptr,
                  MS_REMOUNT | MS_RELATIME, nullptr)
         .IgnoreError();
   }

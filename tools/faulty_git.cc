@@ -32,7 +32,7 @@ using dcfs::RunProgram;
 constexpr int kFails = 3;
 
 absl::StatusOr<int> Run(const std::vector<std::string> &argv) {
-  ASSIGN_OR_RETURN(auto environment, dcfs::ReadEnvironment());
+  auto environment = dcfs::ReadEnvironment();
   const std::string &calls = environment["GIT_CALLS"];
   RETURN_IF_ERROR(dcfs::WriteTextFile(calls, "x", dcfs::OldText::kKept));
   ASSIGN_OR_RETURN(std::string made, dcfs::ReadTextFile(calls));

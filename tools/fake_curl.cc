@@ -38,7 +38,7 @@
 namespace {
 
 absl::Status Run() {
-  ASSIGN_OR_RETURN(auto environment, dcfs::ReadEnvironment());
+  auto environment = dcfs::ReadEnvironment();
   std::string directory = environment["TEST_TMPDIR"];
   ASSIGN_OR_RETURN(std::string arguments,
                    dcfs::ReadFileToString("/proc/self/cmdline"));

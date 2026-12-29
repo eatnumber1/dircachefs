@@ -99,8 +99,8 @@ ban _ZN4absl*log_internal27LogMessageQuietlyDebugFatal* | no intentional crashes
 # dcfs"): an object that references environ only to hand it to execve or
 # posix_spawn gets an allow line saying "pass-through to a child's exec
 # (russ, 2026-12-22)", and the approved_settings scan of tools/repo_shape/ then
-# excuses the one word `environ` in that object's source (bedrock/subprocess.cc
-# copies the environment for the child's own). The libraries the toolchain links
+# excuses the one word `environ` in that object's source
+# (bedrock/environment_entries.cc copies the environment for the child's own). The libraries the toolchain links
 # (glibc, libc++, libc++abi, libunwind, compiler-rt) are not scanned
 # objects; the rows `class glibc` and `class llvm_runtime` of
 # tools/approved_settings.txt permit their variables.
@@ -110,6 +110,9 @@ ban __secure_getenv | every environment read is a setting (tools/approved_settin
 ban environ | every environment read is a setting (tools/approved_settings.txt)
 ban __environ | every environment read is a setting (tools/approved_settings.txt)
 ban _environ | every environment read is a setting (tools/approved_settings.txt)
+# bedrock's copy of the environment, which bedrock::ReadEnvironment is made of.
+ban _ZN7bedrock18EnvironmentEntries* | every environment read is a setting (tools/approved_settings.txt)
+ban _ZN7bedrock18CallersEnvironment* | every environment read is a setting (tools/approved_settings.txt)
 
 # What runs as the caller changes no credentials itself, so what
 # //dcfs:as_caller_test shows of the switch holds whatever runs in it. These
@@ -196,7 +199,9 @@ allow dcfs/_objs/syslog_sink/* _ZN7bedrock8syscalls8realpath* | startup only: Sy
 allow dcfs/_objs/syscalls_timerfd/* timerfd_create | the sync timer (russ, 2026-12-23: "Yes, I approve that one timer."): when a sync point begins, so that none wakes a sleeping disk; efficiency only, no row is cleared by time
 allow bedrock+/bedrock/_objs/syscalls_process/* execv | the umount.fuse.dcfs helper runs `umount -i` (step 15.6b) through syscalls::execv: the caller is that helper entry point, never the daemon; fsck.dcfs's checkers go through RunProgram's ExecPlan (the execve line below), and the rest of the callers are test and bench harness code
 allow bedrock+/bedrock/_objs/syscalls_process/* execve | syscalls::ExecPlan::Exec, the exec of the child RunProgram forks, which fsck.dcfs runs its checkers through (step 15.5), and the syscalls::execve wrapper, called by test and bench harness code that starts another program; the daemon itself never execs
-allow bedrock+/bedrock/_objs/subprocess/* environ | pass-through to a child's exec (russ, 2026-12-22): RunProgram copies the process's environment for the environment of a child, whose entries it does not read, and lays the caller's variables over it
+allow bedrock+/bedrock/_objs/environment_entries/* environ | pass-through to a child's exec (russ, 2026-12-22): RunProgram takes the copy that EnvironmentEntries makes of the process's environment for the environment of a child, whose entries it does not read, and lays the caller's variables over it
+allow bedrock+/bedrock/_objs/subprocess/* _ZN7bedrock18EnvironmentEntries* | pass-through to a child's exec (russ, 2026-12-22): RunProgram hands the copy to the child it starts, and CallersEnvironment gives it to a caller that does (each caller is refused by its ban or has a line)
+allow dcfs/_objs/umount_helper/* _ZN7bedrock18CallersEnvironment* | pass-through to a child's exec (russ, 2026-12-22): the umount.fuse.dcfs helper starts `umount -i` with it and reads no entry
 allow bedrock+/bedrock/_objs/syscalls_process/* posix_spawn* | the syscalls::posix_spawn wrapper, called by test and bench harness code that starts another program; the daemon never calls it
 allow <runtime> _ZN7bedrock8syscalls6execve* | the wrapper's own definition: :syscalls_process is linked whole, and no object of the daemon calls it (a caller is refused by the ban)
 allow dcfs/_objs/umount_helper/* _ZN7bedrock8syscalls11posix_spawn* | the umount.fuse.dcfs helper starts `umount -i` (step 15.6b) through syscalls::posix_spawn, which returns a program that cannot be started as an error; the caller is that helper entry point, never the daemon

@@ -26,19 +26,14 @@ int main(int argc, char **argv) {
   std::span<char *> argv_span = dcfs::SpanOf(argv, static_cast<size_t>(argc));
   std::vector<std::string_view> args(argv_span.begin(), argv_span.end());
   auto environment = dcfs::ReadEnvironment();
-  if (!environment.ok()) {
-    absl::FPrintF(stderr, "ci_kernel_key: %s\n",
-                  environment.status().ToString());
-    return 1;
-  }
   std::vector<std::string> flags(args.begin() + 1, args.end());
   absl::StatusOr<dcfs::KernelKeyRequest> request =
-      dcfs::KernelKeyRequestFrom(flags, *environment);
+      dcfs::KernelKeyRequestFrom(flags, environment);
   if (!request.ok()) {
     absl::FPrintF(stderr, "ci_kernel_key: %s\n", request.status().ToString());
     return 1;
   }
-  dcfs::ProcessKernelKeyHost host((*environment)["PATH"], request->workspace);
+  dcfs::ProcessKernelKeyHost host(environment["PATH"], request->workspace);
   absl::StatusOr<std::string> key = dcfs::KernelKey(*request, host);
   if (!key.ok()) {
     absl::FPrintF(stderr, "ci_kernel_key: %s\n", key.status().ToString());
