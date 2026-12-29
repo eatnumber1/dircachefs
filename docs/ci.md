@@ -43,7 +43,7 @@ or pull request built is served from the cache. The tests tagged
 module that depends on this one (`test/non_root_module`).
 
 The machine is a saved one, with a Bazel server that has read the tree already,
-as main had it at the last scheduled run (every two hours). A presubmit whose
+as main had it at the last scheduled run (once a day). A presubmit whose
 builds were all in the cache took 2.5 to 3 minutes from a saved machine, 6 on a
 new one and 8 to 10 on GitHub's runners (2026-12-28). It starts from
 main's machine or from its own branch's, never from another branch's. Its

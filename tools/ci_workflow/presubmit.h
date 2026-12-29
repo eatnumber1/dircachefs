@@ -26,6 +26,11 @@ Problems PresubmitProblems(std::string_view buildbuddy);
 // another branch could decide a check that nobody read it for.
 Problems MachineProblems(std::string_view buildbuddy);
 
+// What is wrong with the scheduled run of buildbuddy.yaml. It runs once a day
+// at 08:00 UTC to refresh main's saved machine, with GIT_COMMIT empty, so the
+// rebase check must fall back to HEAD instead of failing on an empty argument.
+Problems ScheduleProblems(std::string_view buildbuddy);
+
 // What the check would unpack twice. The presubmit's coverage stages have a
 // Bazel server, and so an output base, of their own beside the tests'
 // (BothHalves in tools/history_gate_main.cc), which shares the repositories

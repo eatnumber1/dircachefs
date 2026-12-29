@@ -98,6 +98,26 @@ TEST(PresubmitTest, AnotherBranchsMachineIsRejected) {
               ElementsAre(HasSubstr("machine of another branch")));
 }
 
+// No proof: tried PROVED_TEST; reads buildbuddy.yaml from disk via FileOf and
+// checks absl string matching against workflow text.
+TEST(PresubmitTest, ScheduledRunRefreshesMainDaily) {
+  EXPECT_THAT(ScheduleProblems(FileOf(kBuildBuddy)), IsEmpty());
+  EXPECT_THAT(ScheduleProblems(BuildBuddyEdited(
+                  {.old_text = "        crons: [\"0 8 * * *\"]\n",
+                   .new_text = "        crons: [\"0 */2 * * *\"]\n"})),
+              ElementsAre(HasSubstr("once a day at 08:00 UTC")));
+  for (const Edit &edit :
+       {Edit{.old_text = "\"${GIT_COMMIT:-HEAD}\"",
+             .new_text = "\"$GIT_COMMIT\""},
+        Edit{.old_text = "      - run: git diff --exit-code --stat "
+                         "\"${GIT_COMMIT:-HEAD}\" HEAD\n",
+             .new_text = ""}}) {
+    EXPECT_THAT(ScheduleProblems(BuildBuddyEdited(edit)),
+                ElementsAre(HasSubstr("GIT_COMMIT is empty")))
+        << edit.new_text;
+  }
+}
+
 TEST(PresubmitTest, APresubmitThatIsNotWholeIsRejected) {
   for (std::string_view flag :
        {"--local", "--pull-request", "--pushed", "--before-tests"}) {

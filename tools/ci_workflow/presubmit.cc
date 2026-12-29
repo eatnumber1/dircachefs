@@ -43,6 +43,10 @@ constexpr std::string_view kWritesTheKey =
 constexpr std::string_view kEachPullRequest =
     "\n    triggers:\n      pull_request:\n        branches: [\"main\"]\n"
     "        merge_with_base: false\n      schedule:\n";
+constexpr std::string_view kDailySchedule =
+    "\n      schedule:\n        crons: [\"0 8 * * *\"]\n";
+constexpr std::string_view kChecksTheRebase =
+    R"(git diff --exit-code --stat "${GIT_COMMIT:-HEAD}" HEAD)";
 // The whole script of the step that takes the label `submit` off, and what the
 // step is given. A missing label is no error.
 constexpr std::string_view kTakesTheLabelOff = R"( |
@@ -123,6 +127,17 @@ Problems MachineProblems(std::string_view buildbuddy) {
   Require(absl::StrContains(CodeLines(buildbuddy),
                             "\n      allow-universal-snapshot: \"false\"\n"),
           "a check may start from the machine of another branch", problems);
+  return problems;
+}
+
+Problems ScheduleProblems(std::string_view buildbuddy) {
+  Problems problems;
+  Require(absl::StrContains(CodeLines(buildbuddy), kDailySchedule),
+          "the scheduled run is not once a day at 08:00 UTC", problems);
+  std::vector<WorkflowStep> steps = ParseBuildBuddySteps(buildbuddy);
+  Require(PlaceOf(steps, kChecksTheRebase) < PlaceOf(steps, kChecksOutTheBase),
+          "the rebase check is missing or fails when GIT_COMMIT is empty",
+          problems);
   return problems;
 }
 
