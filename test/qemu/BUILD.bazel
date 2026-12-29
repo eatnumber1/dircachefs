@@ -3632,6 +3632,7 @@ kernel_facts_test(
     ],
     deps = [
         "@absl//absl/algorithm:container",
+        "@absl//absl/cleanup",
         "@absl//absl/container:btree",
         "@absl//absl/functional:function_ref",
         "@absl//absl/status",
