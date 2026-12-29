@@ -2372,7 +2372,8 @@ TEST_F(ReadingInPartsTest, APartOfNamesGivenBeforeIsNotTheEnd) {
 // calls for a request on SQLite's rows.
 TEST_F(ReadingInPartsTest, ATinyBufferReadsNoFurther) {
   Build();
-  ReadAPart(d_);
+  // The first name is known, so only the room keeps it from the reply.
+  ASSERT_THAT(ListOnce(), Not(IsEmpty()));
   FakeInterrupts interrupts;
   interrupts.at = 1;
   ctx_.request.interrupts = &interrupts;
