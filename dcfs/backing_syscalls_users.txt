@@ -409,6 +409,7 @@ fsgauntlet+//test/qemu:kernel_facts_nfs_stack
 //dcfs:dir_cache_fs_fault_rename_phase3_before_syscall_test_bin
 //dcfs:dir_cache_fs_fault_skip_mark_unknown_test_bin
 //test/qemu:startup_window_test_bin
+//test/qemu:autofs_mount_test_bin
 //dcfs:dir_cache_fs_fault_snapshot_after_syncfs_test_bin
 //dcfs:dir_cache_fs_fault_swallow_syscall_error_test_bin
 //test/qemu:trim_label_probes

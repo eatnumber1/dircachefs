@@ -38,8 +38,10 @@ struct DaemonLock {
 };
 
 // The daemon's side. `mountpoint` as /proc/self/mountinfo will name it
-// (symbolic links resolved), to be taken BEFORE the FUSE mount exists:
-// afterwards the daemon, which is the one that would answer, cannot look at it.
+// (symbolic links resolved), to be taken BEFORE the fork (in the wrapper's
+// process group, so autofs lets it walk a pending automount point: row F3239)
+// and BEFORE the FUSE mount exists: afterwards the daemon, which is the one
+// that would answer, cannot look at it.
 absl::StatusOr<std::string> CanonicalMountpoint(std::string_view mountpoint);
 
 // The daemon's side, at shutdown. dcfs never unmounts itself (russ,

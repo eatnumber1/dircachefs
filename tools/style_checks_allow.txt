@@ -269,7 +269,7 @@ dcfs/main.cc|Main|const_local_value|3
 dcfs/main.cc|RaiseFileLimit|const_local_value|1
 dcfs/main.cc|ReadProcValue|pointer_without_nullability|1
 dcfs/main.cc|RunDaemon|const_local_value|1
-dcfs/main.cc|RunDaemon|readability-function-cognitive-complexity|20
+dcfs/main.cc|RunDaemon|readability-function-cognitive-complexity|19
 dcfs/metadata_cache.cc|<file scope>|cppcoreguidelines-use-enum-class|2
 dcfs/metadata_cache.cc|BeginAttrChange|const_local_value|1
 dcfs/metadata_cache.cc|BeginCreate|const_local_value|2

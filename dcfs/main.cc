@@ -259,16 +259,17 @@ struct FuseMount {
   uint32_t connection = 0;
 };
 
-// The mount (fusewire/fuse_mount.h), made at `at` in a mount namespace of its
+// The mount (fusewire/fuse_mount.h), made on "/" in a mount namespace of its
 // own and left attached nowhere (docs/design.md, "A mount attached last"),
 // with the source `source` (SOURCE as written: mountinfo's source field), the
-// mountflags `flags` (MountFlagWord) and FuseMountData of `options`. An error
-// names the device or the mount point, explained for `context`
-// (ExplainContextFailure), and leaves nothing of the mount.
+// mountflags `flags` (MountFlagWord) and FuseMountData of `options`. Mounting
+// on "/" keeps the daemon off `mountpoint`, which may be a pending autofs
+// mount (row F3239). An error names the device or `mountpoint`, explained for
+// `context` (ExplainContextFailure), and leaves nothing of the mount.
 // Pinned: DetachedMountFactsTest.TheMountTableShowsWhatMountShows
 // Pinned: DetachedMountFactsTest.AMountLeftInTheNamespaceGoesWithIt
 absl::StatusOr<FuseMount> MountFuse(
-    std::string_view source, const MountPoint &at, uint64_t flags,
+    std::string_view source, std::string_view mountpoint, uint64_t flags,
     std::span<const std::string> options,
     const std::optional<ContextChoice> &context) {
   // O_CLOEXEC, as libfuse's.
@@ -279,25 +280,17 @@ absl::StatusOr<FuseMount> MountFuse(
                                    syscalls::getuid(), syscalls::getgid());
   std::string source_str(source);
   std::string type(kFuseMountType);
-  // The descriptor's number, the last name of its /proc/self/fd path.
-  std::string fd_path = ProcFdPath(at.directory);
-  std::string number = fd_path.substr(fd_path.rfind('/') + 1);
-  auto mount_and_clone =
-      [&](ReadFdLink read_link) -> absl::StatusOr<FileDescriptor> {
-    // The mount point as the namespace names it, from its real root: dcfs may
-    // run in a chroot.
-    ASSIGN_OR_RETURN(std::string path, read_link(number));
-    if (absl::Status mounted = BackingMount(source_str.c_str(), path,
+  auto mount_and_clone = [&](ReadFdLink) -> absl::StatusOr<FileDescriptor> {
+    if (absl::Status mounted = BackingMount(source_str.c_str(), "/",
                                             type.c_str(), flags, data.c_str());
         !mounted.ok()) {
       return ExplainContextFailure(absl::StatusBuilder(mounted)
                                        << "mounting " << source << " at "
-                                       << at.path << " (" << type << ")",
+                                       << mountpoint << " (" << type << ")",
                                    context);
     }
     // "/" is the root below what is mounted on it; its ".." is the mount.
-    return syscalls::open_tree(DirFd::kCwd, path == "/" ? "/.." : path,
-                               OPEN_TREE_CLONE);
+    return syscalls::open_tree(DirFd::kCwd, "/..", OPEN_TREE_CLONE);
   };
   ASSIGN_OR_RETURN(FileDescriptor mount,
                    InPrivateMountNamespace(mount_and_clone));
@@ -358,6 +351,9 @@ struct MountRequest {
   StartupReporter &reporter;
   // Where the mount is attached; closed once it need not be held.
   MountPoint &at;
+  // How mountinfo will name MOUNTPOINT (CanonicalMountpoint), resolved before
+  // the fork in the wrapper's process group (row F3239).
+  std::string_view canonical_mountpoint;
   // Held from startup (OpenDaemonDirs); PrepareDaemonFiles takes the lock
   // directory.
   DaemonDirs &dirs;
@@ -840,12 +836,6 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
   // Until the INIT is answered, the last ERROR is why a refused one failed.
   std::optional<LastErrorSink> last_error;
   last_error.emplace();
-  // How mountinfo will name the mount point, taken now: once the mount is
-  // there, resolving the path would ask this daemon, which is not serving yet.
-  absl::StatusOr<std::string> canonical = CanonicalMountpoint(mountpoint);
-  if (!canonical.ok()) {
-    return canonical.status();
-  }
   // The umount helper's lock file, locked, under a name of its own, before
   // the mount, whose device's name it gets once that is made
   // (PublishDaemonFiles). Removed on any return before that.
@@ -857,7 +847,7 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
   // 2026-12-11, "Option 1": a failed start leaves nothing; row F1453): the
   // mount goes with `detached`, its one descriptor.
   absl::StatusOr<FuseMount> mounted = MountFuse(
-      args.spec, request.at, MountFlagWord(mount_flags, options.read_only),
+      args.spec, request.at.path, MountFlagWord(mount_flags, options.read_only),
       fuse_options, context);
   if (!mounted.ok()) return mounted.status();
   device = std::move(mounted->device);
@@ -984,7 +974,8 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
                          (loop.DeviceGone() && superblock.Gone());
   if (superblock_gone) fs.NoteMountGone();
   CloseDevice(device);
-  SayHowTheMountIsLeft(request.dirs.proc.fd(), *canonical, daemon_lock->device);
+  SayHowTheMountIsLeft(request.dirs.proc.fd(), request.canonical_mountpoint,
+                       daemon_lock->device);
   // DirCacheFS::Destroy, if the INIT was answered. As late as the stop can,
   // right before the checkpoint: it asks once of each file whether a program
   // still has it (EndOpensNoProgramHas), and the connection's end woke the
@@ -1206,17 +1197,23 @@ int DaemonMain(const HelperArgs &args, const HelperOptions &options) {
   if (!standard_numbers.ok()) return FailedStart(standard_numbers.status());
   absl::StatusOr<MountPoint> at = HoldMountPoint(args);
   if (!at.ok()) return FailedStart(at.status());
+  // How mountinfo will name MOUNTPOINT, taken before the fork in the wrapper's
+  // process group so autofs lets it walk a pending automount point (F3239).
+  absl::StatusOr<std::string> canonical = CanonicalMountpoint(args.mountpoint);
+  if (!canonical.ok()) return FailedStart(canonical.status());
   absl::StatusOr<StartupReporter> forked = ReporterOfTheDaemon(options, *at);
   if (!forked.ok()) return FailedStart(forked.status());
   StartupReporter reporter = *std::move(forked);
   DaemonLog log(reporter, options.foreground);
   absl::StatusOr<DaemonDirs> dirs = OpenDaemonDirs();
-  absl::StatusOr<int> ran = dirs.ok() ? RunDaemon({.args = args,
-                                                   .options = options,
-                                                   .reporter = reporter,
-                                                   .at = *at,
-                                                   .dirs = *dirs})
-                                      : absl::StatusOr<int>(dirs.status());
+  absl::StatusOr<int> ran = dirs.ok()
+                                ? RunDaemon({.args = args,
+                                             .options = options,
+                                             .reporter = reporter,
+                                             .at = *at,
+                                             .canonical_mountpoint = *canonical,
+                                             .dirs = *dirs})
+                                : absl::StatusOr<int>(dirs.status());
   if (ran.ok()) return *ran;
   if (reporter.pending()) {
     // Not started: the waiting wrapper prints it and exits with its status.
