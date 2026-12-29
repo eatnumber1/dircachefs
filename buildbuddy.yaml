@@ -17,11 +17,10 @@ actions:
       pull_request:
         branches: ["main"]
         merge_with_base: false
-      # The machine that the pull requests start from. Every two hours and not
-      # at each push: a machine is some 30 GB, main moves about 100 times a day,
-      # and Bazel reads the files of a few hours' changes again in under a minute.
+      # The machine that the pull requests start from. Once a day and not at
+      # each push: a machine is some 30 GB, and main moves often.
       schedule:
-        crons: ["0 */2 * * *"]
+        crons: ["0 8 * * *"]
     container_image: ubuntu-24.04
     user: buildbuddy
     resource_requests:
@@ -51,8 +50,9 @@ actions:
       - run: git fetch origin main
       # Leaves commits that already stand in one line as they are.
       - run: git -c user.name=presubmit -c user.email=presubmit@localhost rebase --keep-base --no-fork-point origin/main
-      # The rebase changed no file.
-      - run: git diff --exit-code --stat "$GIT_COMMIT" HEAD
+      # The rebase changed no file. A scheduled run has no pull-request commit,
+      # so BuildBuddy leaves GIT_COMMIT empty; HEAD is already main's commit.
+      - run: git diff --exit-code --stat "${GIT_COMMIT:-HEAD}" HEAD
       - run: git update-ref refs/presubmit/tip HEAD
       # `HEAD^`: a scheduled run judges main's last commit, and for a pull request
       # it is the same as HEAD.
