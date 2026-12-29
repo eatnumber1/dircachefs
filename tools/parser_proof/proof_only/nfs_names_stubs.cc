@@ -1,0 +1,266 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// The edge of dcfs for the proofs of the requests that change names, where
+// SOURCE is on NFS, beside names_stubs.cc: what only such a source needs. Each
+// step's own proof is hidden_step_* or hidden_change_*.
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <string_view>
+#include <vector>
+
+#include "absl/base/nullability.h"
+#include "absl/status/status.h"
+#include "absl/time/time.h"
+#include "dcfs/backing.h"
+#include "dcfs/context.h"
+#include "dcfs/hidden_files.h"
+#include "dcfs/metadata_cache.h"
+#include "tools/parser_proof/cache_invariant.h"
+#include "tools/parser_proof/io_ghost.h"
+#include "tools/parser_proof/names_ghost.h"
+#include "tools/parser_proof/nfs_names_ghost.h"
+#include "tools/parser_proof/proof_only/raw_answer.h"
+
+namespace dcfs {
+
+NfsNamesGhost g_nfs_names;
+
+namespace {
+
+// The inode number of a file whose hidden name waits. Chosen: any other than
+// those of kIds.
+constexpr uint64_t kWaitingIno = 20;
+
+NfsDirectory &DirectoryOf(InodeId id) {
+  size_t at = PlaceOf(id);
+  Check(at == kOldDirectory || at == kNewDirectory, "other-directory");
+  return g_nfs_names.directories[at];
+}
+
+void CheckIsBefore() {
+  Check(!g_names.asked && !g_names.in_flight && g_names.transactions == 0,
+        "prepared-late");
+}
+
+// The client may have made a name of its own of the object, or in it.
+void Suspect(size_t at) {
+  Object &object = g_names.objects[at];
+  object.suspect = object.unseen = true;
+  // (What was known of a late one is not any more.)
+  object.known_though_late = false;
+}
+
+// What the cache says of the attributes is unknown from here on, as dcfs
+// changes them by itself.
+void MadeUnknown(size_t at) {
+  g_names.db.rows[at].known = false;
+  g_names.db.dirty_rows[at] = {.dirty = true};
+}
+void Changed(size_t at, bool made_a_name) {
+  g_names.objects[at].change_unsynced = true;
+  if (made_a_name) Suspect(at);
+}
+
+// A change that dcfs makes of a hidden name in `directory` by itself, of the
+// file `kDestination` if it is `of_the_object`, or one that fails before it
+// begins or after. It is a mutation as BeginMutation's stub has it. Whether it
+// was made.
+bool ChangedByDcfs(InodeId directory, bool of_the_object) {
+  size_t at = PlaceOf(directory);
+  bool of_a_row = of_the_object && g_names.db.rows[kDestination].present;
+  bool fails = Fails("hidden-name-stays");
+  Assume(fails || g_names.db.rows[at].present);
+  if (fails && Either("not-begun")) {
+    MayForget(directory);
+    return false;
+  }
+  // Of what is durably dirty already the mark needs no sync.
+  bool on_disk = g_names.on_disk.dirty_rows[at].dirty &&
+                 (!of_a_row || g_names.on_disk.dirty_rows[kDestination].dirty);
+  MadeUnknown(at);
+  if (of_a_row) MadeUnknown(kDestination);
+  Committed(!on_disk);
+  bool made_a_name = Either("client-made-a-name");
+  Changed(at, made_a_name);
+  if (of_a_row) Changed(kDestination, made_a_name);
+  if (!fails || Either("time-kept-in-vain")) {
+    g_nfs_names.directories[at].time_kept = true;
+  }
+  if (fails) MayForget(directory);
+  CheckTheNamesAreTrue();
+  return !fails;
+}
+
+// The rename that gives a name back moves the times of the directory and the
+// file's time of change.
+void MovesTimes(size_t at) {
+  const Row &row = g_names.db.rows[at];
+  Check(!row.present || !row.known, "old-times-known");
+  g_names.objects[at].change_unsynced = true;
+}
+
+}  // namespace
+
+void CheckNameWasPrepared(size_t name) {
+  const NfsDirectory &directory =
+      g_nfs_names.directories[g_names.directory[name]];
+  Check(directory.settled, "taken-name-lost");
+  Check(!directory.waits || directory.waiting_tried, "still-waits");
+  Check(g_nfs_names.way_given[name], "hidden-name-in-the-way");
+}
+void CheckTimeIsTheServers(size_t name) {
+  size_t at = g_names.directory[name];
+  Check(!g_names.objects[at].changed || !g_nfs_names.directories[at].time_kept,
+        "old-time-kept");
+}
+
+bool IsNeverRecorded(const Context &, InodeId id) {
+  return g_nfs_names.late[PlaceOf(id)];
+}
+
+absl::Status SettleNamesIn(Context &, InodeId dir) {
+  CheckIsBefore();
+  NfsDirectory &directory = DirectoryOf(dir);
+  if (directory.taken) {
+    MovesTimes(PlaceOf(dir));
+    if (directory.taken_from_the_object) MovesTimes(kDestination);
+  }
+  if (Fails("settle")) {
+    MayForget(dir);
+    return Told(AnyErrno());
+  }
+  directory.settled = true;
+  return absl::OkStatus();
+}
+
+// A new object is noted with its row; it is late then too, if any name in the
+// directory may be of the client's.
+absl::Status NoteNamedInLateDirectory(Context &, InodeId dir, InodeId id) {
+  static_cast<void>(DirectoryOf(dir));
+  if (g_names.makes_an_object) {
+    Check(g_names.transactions > 0 && PlaceOf(id) == kDestination,
+          "noted-early");
+    if (Fails("note-made")) return FailedStatement();
+    bool late = All(g_nfs_names.late[PlaceOf(dir)], Either("may-get-a-name"));
+    Object &made = g_names.objects[kDestination];
+    made.suspect = late;
+    made.unseen = Any(made.unseen, late);
+    made.owned = All(made.owned, !late);
+    g_nfs_names.late[kDestination] = late;
+    g_nfs_names.late_noted[kDestination] = true;
+    return absl::OkStatus();
+  }
+  CheckIsBefore();
+  if (Fails("note-late")) return Told(AnyDatabaseError());
+  size_t at = PlaceOf(id);
+  g_nfs_names.late_noted[at] = true;
+  if (g_nfs_names.late[PlaceOf(dir)] && Either("may-get-a-name")) {
+    // Its row may be known, and is until phase 1.
+    Object &object = g_names.objects[at];
+    bool is_known = g_names.db.rows[at].present && g_names.db.rows[at].known;
+    object.known_though_late =
+        Any(object.known_though_late, !object.suspect && is_known);
+    object.unseen = Any(object.unseen, !object.known_though_late);
+    object.suspect = g_nfs_names.late[at] = true;
+    object.owned = false;
+  }
+  return absl::OkStatus();
+}
+
+// NOLINTBEGIN(readability-convert-member-functions-to-static): the class is
+// dcfs's own, which has them as members.
+std::vector<HiddenFiles::HiddenName> HiddenFiles::WaitingIn(
+    int64_t directory) const {
+  std::vector<HiddenName> names;
+  const NfsDirectory &waits_in = DirectoryOf(directory);
+  if (waits_in.waits) {
+    names.push_back({.ino = waits_in.waits_for_the_object
+                                ? uint64_t{kIds[kDestination]}
+                                : kWaitingIno,
+                     .name = {.directory = directory, .name = "h"}});
+  }
+  return names;
+}
+bool HiddenFiles::IsSuspect(int64_t id) const {
+  return g_names.objects[PlaceOf(id)].suspect;
+}
+// (Asked of a new object alone, which has no hidden name, nor a time that is
+// not its own.)
+uint64_t HiddenFiles::LinksOf(uint64_t ino) const {
+  Check(ino == uint64_t{kIds[kDestination]}, "links-of-another");
+  return 0;
+}
+std::vector<NameInDirectory> HiddenFiles::DoubtedOf(uint64_t ino) const {
+  Check(ino == uint64_t{kIds[kDestination]}, "doubts-of-another");
+  return {};
+}
+std::optional<absl::Time> HiddenFiles::KeptTime(uint64_t ino) const {
+  Check(ino == uint64_t{kIds[kDestination]}, "time-of-another");
+  return std::nullopt;
+}
+void HiddenFiles::DropTime(int64_t directory) {
+  DirectoryOf(directory).time_kept = false;
+}
+// NOLINTEND(readability-convert-member-functions-to-static)
+
+// NOLINTBEGIN(misc-use-internal-linkage): the linker resolves the names that
+// are given by `__asm__`.
+
+// What the server has, whatever the client remembers.
+Raw<bool> HasName(Context &, InodeId dir, std::string_view) __asm__(
+    "_ZN4dcfs13ServerHasNameERNS_7ContextElNSt3__117basic_string_viewIcNS2_"
+    "11char_traitsIcEEEE");
+Raw<bool> HasName(Context &, InodeId dir, std::string_view) {
+  Check(g_names.asked && !g_names.in_flight, "asked-early");
+  Check(dir == kIds[g_names.directory[0]], "asked-of-another");
+  if (Fails("ask-of-the-name")) {
+    MayForget(dir);
+    return {Inlined(AnyErrno()), false};
+  }
+  g_nfs_names.is_there = g_names.holds[0] != 0;
+  return {Inlined(0), g_nfs_names.is_there};
+}
+
+// Two private members of DirCacheFS: `fs` is its `this`.
+//
+// The name is gone, or it waits: which one, no caller asks.
+void RemoveHiddenName(void *absl_nonnull fs, HiddenFiles &, const HiddenFiles::HiddenName &hidden) __asm__(
+    "_ZN4dcfs10DirCacheFS16RemoveHiddenNameERNS_11HiddenFilesERKNS1_10HiddenNa"
+    "meE");
+void RemoveHiddenName(void *absl_nonnull, HiddenFiles &,
+                      const HiddenFiles::HiddenName &hidden) {
+  CheckIsBefore();
+  NfsDirectory &directory = DirectoryOf(hidden.name.directory);
+  bool of_the_object = directory.waits_for_the_object;
+  Check(hidden.ino ==
+            (of_the_object ? uint64_t{kIds[kDestination]} : kWaitingIno),
+        "needed-file-lost");
+  directory.waiting_tried = true;
+  static_cast<void>(ChangedByDcfs(hidden.name.directory, of_the_object));
+}
+
+// (NameToChange is private too: this is what it holds.)
+struct NameInTheWay {
+  InodeId directory;
+  std::string_view name;
+};
+// A hidden name that a program is to make moves, if there is one. It may be the
+// request's own object's, or of any other file.
+absl::Status
+GiveWay(void *absl_nonnull fs, HiddenFiles &, const NameInTheWay &name) __asm__(
+    "_ZN4dcfs10DirCacheFS7GiveWayERNS_11HiddenFilesERKNS0_12NameToChangeE");
+absl::Status GiveWay(void *absl_nonnull, HiddenFiles &,
+                     const NameInTheWay &name) {
+  CheckIsBefore();
+  static_cast<void>(DirectoryOf(name.directory));
+  if (!g_nfs_names.quiet && Either("a-hidden-name-in-the-way") &&
+      !ChangedByDcfs(name.directory, Either("of-the-object"))) {
+    return Told(AnyErrno());
+  }
+  g_nfs_names.way_given[name.name == "a" ? 0 : 1] = true;
+  return absl::OkStatus();
+}
+
+// NOLINTEND(misc-use-internal-linkage)
+
+}  // namespace dcfs
