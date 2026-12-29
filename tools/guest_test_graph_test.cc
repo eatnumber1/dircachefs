@@ -293,7 +293,8 @@ TEST_F(ScriptTest, AUmlTargetOwnsItsE2eScriptAndWhatItSources) {
 
 // A target made in a list comprehension has the binary `<name>_bin` and the
 // UML target `<name>_uml`, whose generator is not the binary's: the binary is
-// the one named for the label without its `_uml`.
+// the one named for the label without its `_uml`. One of its name that a call
+// elsewhere in the file made (`m_test_uml_bin`) is not.
 TEST(UmlGuestTest, AComprehensionTargetOwnsTheBinaryNamedForItsName) {
   absl::btree_map<std::string, GuestRule> rules = ReadGuestGraph(absl::StrCat(
       RuleXml("cc_test", "//t:m_test_uml",
@@ -308,7 +309,11 @@ TEST(UmlGuestTest, AComprehensionTargetOwnsTheBinaryNamedForItsName) {
       RuleXml(
           "cc_binary", "//t:n_test_bin",
           absl::StrCat("<string name=\"generator_name\" value=\"other\"/>\n",
-                       ListXml("srcs", "label", {"//t:n.cc"})))));
+                       ListXml("srcs", "label", {"//t:n.cc"}))),
+      RuleXml("cc_binary", "//t:m_test_uml_bin",
+              absl::StrCat("<string name=\"generator_location\" "
+                           "value=\"BUILD.bazel:9\"/>\n",
+                           ListXml("srcs", "label", {"//t:elsewhere.cc"})))));
   EXPECT_THAT(GuestOwnFiles("//t:m_test_uml", rules, "/nowhere"),
               ElementsAre("//t:m.cc"));
 }
