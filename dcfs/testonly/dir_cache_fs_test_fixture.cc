@@ -273,7 +273,6 @@ void DirCacheFSTest::TearDown() {
   }
   OpenByHandleHook() = {};
   OpenByHandleFailures().clear();
-  OpenByHandleToWriteFailure() = 0;
   NameToHandleHook() = {};
   NameChanges().clear();
   OtherChanges().clear();
@@ -300,7 +299,6 @@ void DirCacheFSTest::TearDown() {
   Nfs4AclFailures().clear();
   RootOpenFailure() = 0;
   WriteReopenFailure() = 0;
-  WriteReopenHook() = {};
   StatxHook() = {};
   GetxattrFailures().clear();
   GetxattrSizedHook() = {};

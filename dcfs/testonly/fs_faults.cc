@@ -219,9 +219,6 @@ int TakeReopenFailure(std::string_view path, int flags) {
   if (!OpenatFailsOf().empty() && path == OpenatFailsOf()) return EIO;
   if (!absl::StartsWith(path, "/proc/self/fd/")) return 0;
   if ((flags & O_PATH) != 0) return std::exchange(PathReopenFailure(), 0);
-  if ((flags & O_ACCMODE) != O_RDONLY) {
-    if (auto hook = std::exchange(WriteReopenHook(), {}); hook) hook(flags);
-  }
   return std::exchange((flags & O_ACCMODE) == O_RDONLY ? ReadReopenFailure()
                                                        : WriteReopenFailure(),
                        0);
@@ -399,10 +396,6 @@ int __wrap_open_by_handle_at(int mount_fd, struct file_handle *handle,
       errno = err;
       return -1;
     }
-  }
-  if ((flags & O_ACCMODE) != O_RDONLY &&
-      dcfs::FailsWith(dcfs::OpenByHandleToWriteFailure())) {
-    return -1;
   }
   return __real_open_by_handle_at(mount_fd, handle, flags);
 }
@@ -864,11 +857,6 @@ std::deque<int> &OpenByHandleFailures() {
   return *errs;
 }
 
-int &OpenByHandleToWriteFailure() {
-  static int err = 0;
-  return err;
-}
-
 absl::AnyInvocable<void()> &OpenByHandleHook() {
   static auto *hook = new absl::AnyInvocable<void()>();
   return *hook;
@@ -1081,11 +1069,6 @@ int &ReadReopenFailure() {
 int &WriteReopenFailure() {
   static int err = 0;
   return err;
-}
-
-absl::AnyInvocable<void(int flags)> &WriteReopenHook() {
-  static absl::NoDestructor<absl::AnyInvocable<void(int flags)>> hook;
-  return *hook;
 }
 
 std::optional<std::string> &FakeNfs4Acl() {

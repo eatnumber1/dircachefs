@@ -40,6 +40,23 @@
 // - the cache's invariant (cache_invariant.h) holds after it, if it did before,
 //   for any rows of the file, of the database and of what a power cut leaves of
 //   it, and also at each commit what the next start relies on;
+// - a failed one is told the errno of what ended it: of the server's answer to
+//   the caller, of the read of the file's attributes, of the open of the file
+//   or that for writing, of phase 1, or, of one for reading, of the first step
+//   of its hold's row that failed, if the cache's mark stays. It is told EINVAL
+//   of O_DIRECT with O_APPEND where the backing refuses that, and ELIBBAD
+//   of a directory or of O_TRUNC, which the kernel sends no OPEN with; and
+//   nothing else ends it;
+// - one that may write asks the backing by an open with its own access mode,
+//   O_APPEND and O_NONBLOCK, but without O_APPEND where no flag of a file can
+//   refuse it (then no open is made beside a writer's); if that is refused with
+//   EPERM the file's flags are read, on which nothing depends, and else not;
+// - the server is asked about the rights that the access mode needs, and about
+//   that to execute alone for an execve(2);
+// - the descriptor that the opens share is one to read;
+// - only one for reading takes the cache's mark away;
+// - one of a directory on the boundary (ON_THE_BOUNDARY) is refused as such
+//   with ENOTSUP;
 // - nothing looks for the request's interrupt.
 //
 // An open whose reply fails stays counted: the connection is gone then, and no
@@ -58,8 +75,7 @@
 //   and an O_TMPFILE's by
 //   DirCacheFSTest.TmpfileAndCreateRepliesCarryTheirOpenPart;
 // - a dcfs without a mark (Context::mark is null), as a unit test has;
-// - the flags that a descriptor is opened with, and which writer's is kept
-//   (O_APPEND, access mode 3);
+// - which writer's descriptor is kept (O_APPEND, access mode 3);
 // - what else an open remembers: before_writes, write_errors_seen, sync_flags,
 //   source_read_only_at_start;
 // - Context::unmarked_holds after a failed open, or when it need not have the
@@ -67,11 +83,14 @@
 // - another id than this one, whose hash crux would have to follow;
 // - that each stub is what its function does.
 
+#include <asm-generic/errno.h>
 #include <fcntl.h>
+#include <unistd.h>
 
 #include <array>
 #include <cerrno>
 #include <cstdint>
+#include <utility>
 
 #include "absl/base/nullability.h"
 #include "absl/status/status.h"
@@ -240,7 +259,67 @@ void CheckDescriptors(const Before &before, const SharedFd &now,
         "descriptors");
 }
 
-void Prove() {
+bool IsRefusedByItsFlags(uint32_t flags, bool refuses_direct_append) {
+  constexpr uint32_t kDirectAppend = O_DIRECT | O_APPEND;
+  return refuses_direct_append && (flags & kDirectAppend) == kDirectAppend;
+}
+
+// The errno of what ended the open.
+int ErrnoThatEndedIt(uint32_t flags, bool refuses_direct_append) {
+  if (g_open.refused != 0) return ErrnoOf(g_open.refused);
+  if (g_open.mark_left != 0) return ErrnoOf(g_open.unheld);
+  if (IsRefusedByItsFlags(flags, refuses_direct_append)) return EINVAL;
+  Check(g_open.is_a_directory || (flags & O_TRUNC) != 0, "refused-for-nothing");
+  // (An error of dcfs's own: absl::StatusCode::kInternal.)
+  return ELIBBAD;
+}
+
+// The backing was asked whether the open may write, as the caller asks.
+void CheckAsksToWrite(uint32_t flags, bool granted, bool had_write_fd,
+                      bool has_inode_flags) {
+  bool writes = (flags & O_ACCMODE) != O_RDONLY;
+  uint32_t passed = O_ACCMODE | O_NONBLOCK | (has_inode_flags ? O_APPEND : 0);
+  uint32_t asks = (flags & passed) | O_CLOEXEC;
+  Check(g_open.write_flags == 0 ||
+            (writes && std::cmp_equal(g_open.write_flags, asks)),
+        "another-access");
+  bool as_before = had_write_fd && !has_inode_flags;
+  Check(!granted || !writes || as_before || g_open.write_flags != 0,
+        "not-asked");
+  // The flags of the file only say why it was refused.
+  Check(g_open.flag_reads == (ErrnoOf(g_open.write_refused) == EPERM ? 1 : 0),
+        "flags-read");
+}
+
+// The server was asked about the rights that an open(2) with `flags` needs.
+void CheckAsksTheServer(uint32_t flags) {
+  // As an execve(2) opens it (include/linux/fs.h:__FMODE_EXEC, Linux v7.3).
+  constexpr uint32_t kForExec = 1 << 5;
+  uint32_t mode = flags & O_ACCMODE;
+  int read = mode == O_WRONLY ? 0 : R_OK;
+  int write = mode == O_RDONLY ? 0 : W_OK;
+  int rights = (flags & kForExec) != 0 ? X_OK : read | write;
+  Check(g_open.asked_rights == rights, "asked-for-another-right");
+}
+
+#ifdef ON_THE_BOUNDARY
+void ProveRefusedOnTheBoundary() {
+  constexpr InodeId kBoundary = -1;
+  World world;
+  Storage<FuseRequest> request;
+  absl::Status answer =
+      world.fs().Open(request.value, kBoundary, {.flags = Any32("open-flags")});
+  Check(answer.ok() && g_open.refused_as_a_stub == ENOTSUP, "another-errno");
+#ifdef VACUITY_ACCEPT
+  Check(false, "vacuity-accept");
+#endif
+#ifdef VACUITY_REFUSE
+  Check(g_open.refused_as_a_stub == 0, "vacuity-refuse");
+#endif
+}
+#endif
+
+[[maybe_unused]] void Prove() {
   World world;
   DirCacheFS &fs = world.fs();
   // (An open that joins others also mends what a hold of theirs lacks.)
@@ -250,6 +329,12 @@ void Prove() {
   g_open.begins = g_open.reopens = 0;
   g_open.not_registered = 0;
   g_open.unheld = 0;
+  g_open.refused = 0;
+  g_open.write_flags = 0;
+  g_open.write_refused = 0;
+  g_open.read_flags.reset();
+  bool refuses_direct_append = Either("refuses-direct-append");
+  world.ctx().filesystem.refuses_direct_append = refuses_direct_append;
   Quiet quiet = {.warned = Either("warned-within-the-minute"),
                  .checks_the_requester = Either("checks-the-requester"),
                  .unmarked = UnmarkedHolds(fs).contains(kId)};
@@ -270,9 +355,22 @@ void Prove() {
   Check(g_open.replies == 1 || !answer.ok(), "no-reply");
   if (granted) {
     CheckGranted(fs, before, now, writes);
+    Check(!IsRefusedByItsFlags(flags, refuses_direct_append) &&
+              !g_open.is_a_directory && (flags & O_TRUNC) == 0,
+          "not-refused");
   } else {
     CheckFailed(fs, before, now);
+    Check(
+        StatusToErrno(answer) == ErrnoThatEndedIt(flags, refuses_direct_append),
+        "another-errno");
   }
+  CheckAsksToWrite(flags, granted, had_write_fd,
+                   world.ctx().filesystem.has_inode_flags);
+  CheckAsksTheServer(flags);
+  Check(!writes || g_open.marks_removed == 0, "a-writer-takes-the-mark");
+  Check(!g_open.read_flags.has_value() ||
+            *g_open.read_flags == (O_RDONLY | O_CLOEXEC),
+        "shared-may-write");
   if (OTHERS && writes) {
     Check(!had_write_fd || world.ctx().filesystem.has_inode_flags ||
               g_open.reopens == 0,
@@ -310,6 +408,10 @@ void Prove() {
 }  // namespace dcfs
 
 int main() {
+#ifdef ON_THE_BOUNDARY
+  dcfs::ProveRefusedOnTheBoundary();
+#else
   dcfs::Prove();
+#endif
   return 0;
 }
