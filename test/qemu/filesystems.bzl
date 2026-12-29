@@ -51,6 +51,7 @@ GENERAL_FAMILIES = [
     "pjdfstest_rest_test",
     "removal_power_loss_test",
     "removed_test",
+    "rename_dirs_race_test",
     "setid_diff_test_chown",
     "setid_diff_test_copy_file_range",
     "setid_diff_test_fallocate",
