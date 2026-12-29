@@ -5,9 +5,9 @@
 
 | Rule | Check |
 |---|---|
-| [No pkill of yourself](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/agents/no-pkill-self.md) | `//tools/agents:bash_guard_test` |
-| [No polling loops](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/agents/no-polling-loops.md) | `groundrules:waiting_loops`, `//tools:banned_symbols_test`, `//tools/agents:bash_guard_test` |
-| [No sed in place](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/agents/no-sed-in-place.md) | `//tools/agents:bash_guard_test` |
+| [No pkill of yourself](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/agents/no-pkill-self.md) | `//tools/agents:hook_test` |
+| [No polling loops](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/agents/no-polling-loops.md) | `groundrules:waiting_loops`, `//tools:banned_symbols_test`, `//tools/agents:hook_test` |
+| [No sed in place](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/agents/no-sed-in-place.md) | `//tools/agents:hook_test` |
 | [What depends on the file system stands in one place](/docs/rules/design/filesystem-choices-in-one-place.md) | `repo_shape:filesystem_choices` |
 | [Braced Initializer List Format](/docs/rules/google/cpp-braced-initializer-list-format.md) | `//tools:format_test` |
 | [Concept Names](/docs/rules/google/cpp-concept-names.md) | `//tools:style_checks_test` |
@@ -25,14 +25,14 @@
 | [SPDX licenses](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/licenses/spdx-licenses.md) | `groundrules:spdx_licenses` |
 | [A broken main](/docs/rules/process/broken-main-blocks-merges.md) | `//tools:history_gate_test` |
 | [Coverage baseline](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/coverage-baseline.md) | `//tools:coverage_gate_test`, `//tools:gated_files_test`, `//tools:history_gate_test` |
-| [Kill only your own processes](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/kill-only-your-own.md) | `//tools/agents:bash_guard_test` |
+| [Kill only your own processes](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/kill-only-your-own.md) | `//tools/agents:hook_test` |
 | [The main checkout](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/main-checkout-never-dirty.md) | `//tools:githooks_test` |
-| [Name the stash you drop](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/name-the-stash.md) | `//tools/agents:bash_guard_test` |
-| [No bazel run fast](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/no-bazel-run-fast.md) | `//tools/agents:bash_guard_test` |
-| [No commit without its hook](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/no-commit-no-verify.md) | `//tools/agents:bash_guard_test` |
-| [No direct test run](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/no-direct-test-run.md) | `//tools/agents:bash_guard_test` |
-| [No pipe bazel](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/no-pipe-bazel.md) | `//tools/agents:bash_guard_test` |
-| [No reset hard dirty](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/no-reset-hard-dirty.md) | `//tools/agents:bash_guard_test` |
+| [Name the stash you drop](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/name-the-stash.md) | `//tools/agents:hook_test` |
+| [No bazel run fast](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/no-bazel-run-fast.md) | `//tools/agents:hook_test` |
+| [No commit without its hook](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/no-commit-no-verify.md) | `//tools/agents:hook_test` |
+| [No direct test run](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/no-direct-test-run.md) | `//tools/agents:hook_test` |
+| [No pipe bazel](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/no-pipe-bazel.md) | `//tools/agents:hook_test` |
+| [No reset hard dirty](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/no-reset-hard-dirty.md) | `//tools/agents:hook_test` |
 | [Test weakening](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/test-weakening.md) | `groundrules:shrink_only_markers` |
 | [Abseil logging, nothing on top](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/abseil-logging.md) | `groundrules:debug_logging` |
 | [Abseil container algorithms](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/absl-container-algorithms.md) | `style_matcher:iterator_pair_algorithm` |

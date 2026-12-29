@@ -1262,8 +1262,6 @@ dcfs/stats.cc|<file scope>|bedrock-constant-comment|1
 dcfs/stats.cc|HoursAndMinutes|bedrock-constant-comment|1
 dcfs/time_convert.cc|<file scope>|bedrock-constant-comment|1
 formal/spec_check/model.h|<file scope>|bedrock-constant-comment|2
-tools/agents/guard_cases_testonly.h|<file scope>|bedrock-constant-comment|2
-tools/agents/installed_guard.cc|InstallGuard|bedrock-constant-comment|1
 tools/atime_survey.h|<file scope>|bedrock-constant-comment|1
 tools/buildbuddy_log.cc|UnicodeEscape|bedrock-constant-comment|2
 tools/buildbuddy_log_main.cc|<file scope>|bedrock-constant-comment|6

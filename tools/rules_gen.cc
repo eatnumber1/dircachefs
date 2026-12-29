@@ -864,6 +864,9 @@ std::string_view OwnCheck(std::string_view label) {
   if (label == "//tools/banned_symbols:banned_symbols_test.bzl") {
     return "//tools:banned_symbols_test";
   }
+  if (label == "//tools/agents:bash_guard_test") {
+    return "//tools/agents:hook_test";
+  }
   if (label == "//tools/coverage:diff_coverage_test") {
     return "//tools/diff_coverage:check_test";
   }
