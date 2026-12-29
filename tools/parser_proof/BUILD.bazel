@@ -28817,6 +28817,15 @@ NFS_RENAME_PLANTS = {
             "    VLOG(1) << dst->id;\n",
         ),
     ],
+    "rename_onto_itself": [
+        (
+            "opens_of_one_object_moved",
+            "another-renamed",
+            "  if (!ctx.hidden_files.has_value() || plan.does_nothing) " +
+            "return;\n",
+            "  if (!ctx.hidden_files.has_value()) return;\n",
+        ),
+    ],
     "rename_onto_nothing_in_one_directory": [
         (
             "opens_left",
@@ -28852,7 +28861,6 @@ NFS_RENAME_KINDS = [
     name
     for name, defines in (RENAME_PROOFS | RENAME_RUNS).items()
     if "ON_THE_BOUNDARY" not in defines and
-       "SAME_OBJECT" not in defines and
        ("EXCHANGE" not in defines or "NO_OBJECT" in defines or
         "NOT_OPENED" in defines or
         ("FAILS" in defines and "BUT_CHANGES" not in defines))

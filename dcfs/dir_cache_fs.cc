@@ -3493,12 +3493,11 @@ absl::Status RecordOldName(Context &ctx, std::string_view op, InodeId parent,
 }
 
 // The names that `src` and an exchanged `dst` were opened by moved with them.
-void NoteRenamed(Context &ctx, InodeId src, InodeId dst,
-                 RenamePlan::OldName old_name, const NameInDirectory &from,
-                 const NameInDirectory &to) {
-  if (!ctx.hidden_files.has_value()) return;
+void NoteRenamed(Context &ctx, InodeId src, InodeId dst, const RenamePlan &plan,
+                 const NameInDirectory &from, const NameInDirectory &to) {
+  if (!ctx.hidden_files.has_value() || plan.does_nothing) return;
   ctx.hidden_files->Renamed(src, from, to);
-  if (old_name == RenamePlan::OldName::kDestination) {
+  if (plan.old_name == RenamePlan::OldName::kDestination) {
     ctx.hidden_files->Renamed(dst, to, from);
   }
 }
@@ -3790,7 +3789,7 @@ absl::Status DirCacheFS::Rename(FuseRequest &req, InodeId parent,
   } else {
     RecordCrossing(call, *plan, std::move(held_dst), mutation);
   }
-  NoteRenamed(ctx_, src.id, dst.id, plan->old_name,
+  NoteRenamed(ctx_, src.id, dst.id, *plan,
               {.directory = parent, .name = names.front()},
               {.directory = newparent, .name = newnames.front()});
   // The kernel marks the parents' and the moved objects' fields stale
