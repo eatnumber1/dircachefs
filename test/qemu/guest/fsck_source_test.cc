@@ -522,6 +522,11 @@ TEST_F(FsckSourceTest, ARepairHasDcfsServeTheSource) {
 // dcfs.
 TEST_F(FsckSourceTest, ARepairKeepsAccessTimes) {
   ASSERT_THAT(MakeTree(src_), IsOk());
+  // Before the directory's last change, so that a listing moves it (relatime),
+  // also one in the same tick of the kernel's clock.
+  constexpr struct timespec kOld[2] = {{.tv_sec = 1, .tv_nsec = 0},
+                                       {.tv_sec = 0, .tv_nsec = UTIME_OMIT}};
+  ASSERT_THAT(BackingUtimensat(DirFd::kCwd, src_ + "/d", kOld, 0), IsOk());
   ASSERT_THAT(Mount(), IsOk());
   ASSERT_THAT(Snapshot(mnt_), IsOk());
   ASSERT_OK_AND_ASSIGN(absl::Time listed, AtimeOf(mnt_ + "/d"));
