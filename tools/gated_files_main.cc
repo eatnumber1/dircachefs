@@ -57,11 +57,8 @@ int main(int argc, char **argv) {
   dcfs::GatedFilesToolArgs args = {.first = absl::GetFlag(FLAGS_first),
                                    .last = absl::GetFlag(FLAGS_last),
                                    .workspace = absl::GetFlag(FLAGS_workspace)};
-  // This process's environment; empty when it cannot be read.
-  absl::flat_hash_map<std::string, std::string> environment;
-  if (auto read = dcfs::ReadEnvironment(); read.ok()) {
-    environment = *std::move(read);
-  }
+  absl::flat_hash_map<std::string, std::string> environment =
+      dcfs::ReadEnvironment();
   if (args.workspace.empty()) {
     args.workspace = Env(environment, "BUILD_WORKSPACE_DIRECTORY");
   }

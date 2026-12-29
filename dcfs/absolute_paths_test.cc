@@ -2,12 +2,14 @@
 #include "dcfs/absolute_paths.h"
 
 #include <cstdlib>
+#include <optional>
 #include <string>
 
 #include "absl/status/status_matchers.h"
 #include "bedrock/backing_syscalls.h"
 #include "bedrock/fd.h"
 #include "bedrock/syscalls.h"
+#include "bedrock/syscalls_environment.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "dcfs/mount_dcfs.h"
 #include "gmock/gmock.h"
@@ -22,9 +24,9 @@ using ::absl_testing::IsOk;
 class AbsolutePathsTest : public ::testing::Test {
  protected:
   void SetUp() override {
-    ASSERT_OK_AND_ASSIGN(
-        dir_, syscalls::mkdtemp(std::string(std::getenv("TEST_TMPDIR")) +
-                                "/paths.XXXXXX"));
+    std::optional<std::string> tmpdir = syscalls::getenv("TEST_TMPDIR");
+    if (!tmpdir.has_value()) FAIL() << "TEST_TMPDIR is not set";
+    ASSERT_OK_AND_ASSIGN(dir_, syscalls::mkdtemp(*tmpdir + "/paths.XXXXXX"));
     ASSERT_THAT(BackingMkdirat(DirFd::kCwd, dir_ + "/rel", 0700), IsOk());
     ASSERT_THAT(syscalls::chdir(dir_), IsOk());
     ASSERT_OK_AND_ASSIGN(real_, syscalls::realpath(dir_));

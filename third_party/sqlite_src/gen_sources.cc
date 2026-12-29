@@ -197,8 +197,8 @@ absl::Status Main(std::span<const std::string> args) {
            << "usage: gen_sources OUT_DIR SOURCE... -- GENERATED...";
   }
   size_t sources = static_cast<size_t>(separator - args.begin()) - 1;
-  ASSIGN_OR_RETURN((absl::flat_hash_map<std::string, std::string> variables),
-                   dcfs::ReadEnvironment());
+  absl::flat_hash_map<std::string, std::string> variables =
+      dcfs::ReadEnvironment();
   for (std::string_view name : {"TOP", "TCLSH", "TCL_LIBRARY", "LEMON",
                                 "MKSOURCEID", "MKKEYWORDHASH"}) {
     if (!variables[name].starts_with('/')) {

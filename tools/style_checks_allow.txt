@@ -67,7 +67,6 @@ bench/process.cc|BenchIsMounted|status_dropped|1
 bench/process.cc|BenchRssBytes|status_dropped|1
 bench/tree.cc|WriteFile|const_local_value|1
 bench/tree.h|BenchDeepPath|pointer_without_nullability|1
-dcfs/absolute_paths_test.cc|SetUp|concurrency-mt-unsafe|1
 dcfs/asan_runtime_test.cc|DeleteScalar|pointer_without_nullability|1
 dcfs/asan_runtime_test.cc|Escape|pointer_without_nullability|1
 dcfs/asan_runtime_test.cc|NewArray|pointer_without_nullability|1
@@ -113,7 +112,6 @@ dcfs/backing.h|<file scope>|optional_ref_argument|1
 dcfs/backing_fault_test.cc|<file scope>|pointer_without_nullability|12
 dcfs/backing_fault_test.cc|FailThisSqliteCall|pointer_without_nullability|1
 dcfs/backing_fault_test.cc|GetFaultState|static_new_state|1
-dcfs/backing_fault_test.cc|SetUp|concurrency-mt-unsafe|1
 dcfs/backing_fault_test.cc|TextOf|pointer_without_nullability|1
 dcfs/backing_fault_test.cc|__wrap_getgroups|pointer_without_nullability|1
 dcfs/backing_fault_test.cc|__wrap_readlinkat|pointer_without_nullability|2
@@ -124,7 +122,6 @@ dcfs/backing_fault_test.cc|__wrap_statx|pointer_without_nullability|2
 dcfs/backing_subvolume_fault_test.cc|<file scope>|pointer_without_nullability|2
 dcfs/backing_subvolume_fault_test.cc|WrapGet|pointer_without_nullability|1
 dcfs/backing_test.cc|<file scope>|pointer_without_nullability|3
-dcfs/backing_test.cc|DbPath|concurrency-mt-unsafe|1
 dcfs/backing_test.cc|TEST|capturing_mutating_lambda|1
 dcfs/backing_test.cc|TEST|const_local_value|1
 dcfs/backing_test.cc|TEST_F|bugprone-unchecked-optional-access|2
@@ -144,10 +141,8 @@ dcfs/device_id_fault_test.cc|<file scope>|google-runtime-int|2
 dcfs/device_id_fault_test.cc|<file scope>|pointer_without_nullability|1
 dcfs/device_id_fault_test.cc|GetFaults|static_new_state|1
 dcfs/device_id_fault_test.cc|IdOf|pointer_without_nullability|1
-dcfs/device_id_fault_test.cc|TEST_F|concurrency-mt-unsafe|1
 dcfs/device_id_fault_test.cc|__wrap_fstatfs64|pointer_without_nullability|1
 dcfs/device_id_fault_test.cc|__wrap_ioctl|google-runtime-int|1
-dcfs/device_id_test.cc|TEST|concurrency-mt-unsafe|2
 dcfs/dir_cache_fs.cc|<file scope>|modernize-deprecated-headers|1
 dcfs/dir_cache_fs.cc|DirCacheFS::Access|readability-convert-member-functions-to-static|1
 dcfs/dir_cache_fs.cc|DirCacheFS::CopyFileRange|const_local_value|2
@@ -233,7 +228,6 @@ dcfs/dir_cache_fs_test.cc|INSTANTIATE_TEST_SUITE_P|modernize-type-traits|1
 dcfs/dir_cache_fs_test.cc|LiveSession|pointer_without_nullability|1
 dcfs/dir_cache_fs_test.cc|TEST_F|bugprone-unchecked-optional-access|4
 dcfs/dir_cache_fs_test.cc|TEST_F|capturing_mutating_lambda|6
-dcfs/dir_cache_fs_test.cc|TEST_F|concurrency-mt-unsafe|1
 dcfs/dir_cache_fs_test.cc|TEST_F|const_local_value|26
 dcfs/dir_cache_fs_test.cc|TEST_F|readability-isolate-declaration|2
 dcfs/dir_cache_fs_test.cc|TEST_P|const_local_value|1
@@ -243,7 +237,6 @@ dcfs/dir_cache_fs_times_test.cc|TEST_F|const_local_value|23
 dcfs/dir_cache_fs_times_test.cc|TEST_F|failure_dropped|1
 dcfs/dir_cache_fs_times_test.cc|TEST_F|status_without_builder|1
 dcfs/dir_cache_fs_xattr_test.cc|TEST_F|status_dropped|1
-dcfs/file_handle_test.cc|SetUp|concurrency-mt-unsafe|1
 dcfs/fsck.cc|FsckMain|const_local_value|1
 dcfs/fsck.cc|FstabOptions|const_local_value|1
 dcfs/fsck.cc|FstabOptions|performance-no-automatic-move|1
@@ -258,7 +251,6 @@ dcfs/fuse_dispatch.cc|LogRequest|const_local_value|2
 dcfs/fsck_test.cc|Install|const_local_value|1
 dcfs/fsck_test.cc|TEST|const_local_value|13
 dcfs/fsck_test.cc|TEST_F|const_local_value|7
-dcfs/fsck_test.cc|TestFile|concurrency-mt-unsafe|1
 dcfs/fuse_dispatch.cc|LogRequest|pointer_without_nullability|2
 dcfs/instance_lock_test.cc|Acquire|status_without_builder|1
 dcfs/instruction_counts_test.cc|INSTANTIATE_TEST_SUITE_P|modernize-type-traits|1
@@ -329,7 +321,6 @@ dcfs/mount_flags.cc|ApplyOne|status_without_builder|1
 dcfs/mounts_below.cc|HasRo|readability-use-anyofallof|1
 dcfs/mounts_below.cc|UnescapeMountinfoPath|cppcoreguidelines-avoid-magic-numbers|7
 dcfs/mounts_below.cc|UnescapeMountinfoPath|readability-math-missing-parentheses|2
-dcfs/mounts_below_test.cc|SetUp|concurrency-mt-unsafe|1
 dcfs/protocol_events.h|<file scope>|pointer_without_nullability|1
 dcfs/protocol_events.h|<file scope>|function_pointer|1
 dcfs/protocol_events.h|Scope|function_pointer|2
@@ -346,18 +337,14 @@ dcfs/subprocess_test.cc|__wrap_read|pointer_without_nullability|1
 dcfs/subprocess_test.cc|__wrap_send|pointer_without_nullability|1
 dcfs/subprocess_test.cc|signals|pointer_without_nullability|1
 dcfs/syslog_sink.cc|ConnectTo|status_without_builder|1
-dcfs/testonly/atime_fixture.cc|AtimeTest::TearDown|concurrency-mt-unsafe|1
 dcfs/testonly/atime_fixture.cc|AtimeTest::TearDown|failure_dropped|1
 dcfs/testonly/atime_fixture.cc|NeedsIn|failure_dropped|1
 dcfs/testonly/atime_fixture.h|CachedAtime|status_dropped|1
 dcfs/testonly/atime_fixture.h|KeepAHeldFile|status_without_builder|1
 dcfs/testonly/atime_fixture.h|MakeConnection|status_without_builder|1
-dcfs/testonly/atime_fixture.h|RemountSource|concurrency-mt-unsafe|1
 dcfs/testonly/atime_fixture.h|RemountSource|google-runtime-int|1
 dcfs/testonly/atime_fixture.h|StopAndStart|failure_dropped|1
 dcfs/testonly/dir_cache_fs_test_fixture.cc|BackingAtime|status_dropped|1
-dcfs/testonly/dir_cache_fs_test_fixture.cc|DirCacheFSTest::SetUp|char_pointer_string|1
-dcfs/testonly/dir_cache_fs_test_fixture.cc|DirCacheFSTest::SetUp|concurrency-mt-unsafe|1
 dcfs/testonly/dir_cache_fs_test_fixture.cc|ErrnoOf|failure_dropped|1
 dcfs/testonly/dir_cache_fs_test_fixture.cc|FailCommitsFromTheNextStatx|pointer_without_nullability|1
 dcfs/testonly/dir_cache_fs_test_fixture.cc|InodeRows|const_local_value|1
@@ -375,9 +362,7 @@ dcfs/testonly/dir_cache_fs_test_fixture.h|HeldWritten|failure_dropped|1
 dcfs/testonly/dir_cache_fs_test_fixture.h|Id|status_without_builder|1
 dcfs/testonly/dir_cache_fs_test_fixture.h|ListAll|const_local_value|1
 dcfs/testonly/dir_cache_fs_test_fixture.h|ListAll|readability-function-cognitive-complexity|18
-dcfs/testonly/backing_fixture.h|SetUp|concurrency-mt-unsafe|1
 dcfs/testonly/cache_vs_backing.cc|XattrNames|status_without_builder|1
-dcfs/testonly/checking_observers.cc|CheckingObservers|concurrency-mt-unsafe|1
 dcfs/testonly/cost_counter.cc|CostCounter::Publish|status_without_builder|1
 dcfs/testonly/cost_counter.cc|MakeCostCounter|pointer_without_nullability|1
 dcfs/testonly/cost_counter.h|<file scope>|pointer_without_nullability|2
@@ -516,7 +501,6 @@ dcfs/testonly/lifetime_walk.cc|RoleText|optional_ref_argument|1
 dcfs/testonly/lifetime_walk_main.cc|main|pointer_without_nullability|1
 dcfs/testonly/lifetime_walk_main.cc|Select|status_without_builder|1
 dcfs/testonly/lifetime_walk_main.cc|Write|status_without_builder|1
-dcfs/testonly/main_recorder.cc|MainProtocolEvents|concurrency-mt-unsafe|2
 dcfs/testonly/observers.h|Add|pointer_without_nullability|1
 dcfs/testonly/observers.h|Remove|pointer_without_nullability|1
 dcfs/testonly/probe_fails_once.cc|WrapBackingNlink|status_without_builder|1
@@ -576,7 +560,6 @@ dcfs/testonly/trace_recorder.cc|TraceRecorder::SyncPastSnapshot|pointer_without_
 dcfs/testonly/trace_recorder.h|<file scope>|pointer_without_nullability|8
 dcfs/testonly/trace_recorder.h|<file scope>|readability-inconsistent-declaration-parameter-name|1
 dcfs/testonly/trace_recorder_test.cc|<file scope>|pointer_without_nullability|1
-dcfs/testonly/trace_recorder_test.cc|SetUp|concurrency-mt-unsafe|1
 dcfs/testonly/trace_recorder_test.cc|TEST_F|const_local_value|20
 dcfs/testonly/trace_recorder_test.cc|TEST_F|misc-include-cleaner|1
 dcfs/time_convert.cc|FromTimespec|status_without_builder|1
@@ -592,7 +575,6 @@ test/qemu/guest/crashed_daemon_test.cc|BecomeHolder|status_without_builder|1
 test/qemu/guest/crashed_daemon_test.cc|LockFileOf|status_without_builder|1
 test/qemu/guest/crashed_daemon_test.cc|Start|status_without_builder|1
 test/qemu/guest/daemon_costs.cc|CostsOf|status_without_builder|1
-test/qemu/guest/daemon_costs.cc|CountInto|status_without_builder|1
 test/qemu/guest/deployment_systemd.cc|main|pointer_without_nullability|1
 test/qemu/guest/deployment_systemd.cc|BootNumber|status_without_builder|1
 test/qemu/guest/deployment_systemd.cc|ColdListingReadsTheDisk|status_without_builder|1
@@ -645,7 +627,6 @@ test/qemu/guest/kernel_facts_ext4_fsync_test.cc|<file scope>|function_pointer|2
 test/qemu/guest/kernel_facts_fuse_test.cc|<file scope>|pointer_without_nullability|1
 test/qemu/guest/kernel_facts_fuse_test.cc|Counter|status_without_builder|1
 test/qemu/guest/kernel_facts_fuse_test.cc|ExpectFreshDaemon|status_without_builder|1
-test/qemu/guest/kernel_facts_fuse_test.cc|NewScenario|status_without_builder|1
 test/qemu/guest/kernel_facts_held_fd_test.cc|MakeSyncedFile|status_without_builder|1
 test/qemu/guest/kernel_facts_held_fd_test.cc|StatRepeatedly|status_without_builder|1
 test/qemu/guest/kernel_facts_mapping_test.cc|<file scope>|pointer_without_nullability|1
@@ -698,7 +679,6 @@ test/qemu/guest/sqlite_verdict.h|<file scope>|optional_ref_argument|2
 test/qemu/guest/stacked_backing_test.cc|Differential|const_local_value|1
 test/qemu/guest/stacked_backing_test.cc|Stack|const_local_value|1
 test/qemu/guest/startup_window_test.cc|Said|status_without_builder|1
-test/qemu/guest/startup_window_test.cc|Start|status_without_builder|1
 test/qemu/guest/statmount_lazytime_test.cc|MountId|status_without_builder|1
 test/qemu/guest/stop_proof_test.cc|<file scope>|pointer_without_nullability|2
 test/qemu/guest/subvolume_test.cc|<file scope>|pointer_without_nullability|1
@@ -867,22 +847,18 @@ bench/dm_delay.cc|Check|char_pointer_string|1
 bench/dm_delay.cc|OpenControl|status_dropped|1
 bench/tree.h|BenchDeepPath|char_pointer_string|1
 dcfs/backing_fault_test.cc|<file scope>|char_pointer_string|3
-dcfs/backing_fault_test.cc|SetUp|char_pointer_string|1
 dcfs/backing_fault_test.cc|__wrap_readlinkat|char_pointer_string|2
 dcfs/backing_fault_test.cc|__wrap_statx|char_pointer_string|1
 dcfs/backing_fault_test.cc|Id|status_without_builder|1
 dcfs/backing_fault_test.cc|RootBtime|status_without_builder|1
 dcfs/backing_test.cc|TEST_F|char_pointer_string|1
 dcfs/device_id_fault_test.cc|IdOf|char_pointer_string|1
-dcfs/device_id_fault_test.cc|TEST_F|char_pointer_string|1
-dcfs/device_id_test.cc|TEST|char_pointer_string|2
 dcfs/dir_cache_fs.cc|ErrnoName|char_pointer_string|1
 dcfs/dir_cache_fs.cc|DirCacheFS::RetiredInMemory|optional_ref_argument|1
 dcfs/dir_cache_fs_test.cc|<file scope>|function_pointer|1
-dcfs/file_handle_test.cc|SetUp|char_pointer_string|1
 dcfs/fsck_test.cc|<file scope>|char_pointer_string|1
 dcfs/fsck_test.cc|TEST|char_pointer_string|2
-dcfs/fsck_test.cc|TestFile|char_pointer_string|2
+dcfs/fsck_test.cc|TestFile|char_pointer_string|1
 dcfs/fsck_test.cc|__wrap_unlinkat|char_pointer_string|1
 dcfs/testonly/io_counts_wraps.cc|<file scope>|char_pointer_string|1
 dcfs/testonly/io_counts_wraps.cc|__wrap_truncate64|char_pointer_string|1
@@ -891,21 +867,16 @@ dcfs/main.cc|PlainMain|char_pointer_string|2
 dcfs/main.cc|ReadProcValue|char_pointer_string|1
 dcfs/main.cc|RunDaemon|char_pointer_string|1
 dcfs/main.cc|MountFuse|optional_ref_argument|1
-dcfs/mounts_below_test.cc|SetUp|char_pointer_string|1
 dcfs/mounts_below_test.cc|operator()|status_without_builder|1
-dcfs/testonly/backing_fixture.h|SetUp|char_pointer_string|1
 dcfs/testonly/backing_fixture.h|Id|status_without_builder|1
-dcfs/testonly/checking_observers.cc|CheckingObservers|char_pointer_string|1
 dcfs/testonly/invariant_checker.cc|InvariantChecker::OnUpdate|char_pointer_string|2
 dcfs/testonly/invariant_checker.h|<file scope>|char_pointer_string|2
-dcfs/testonly/main_recorder.cc|MainProtocolEvents|char_pointer_string|2
 dcfs/testonly/skip_mark_unknown.cc|__wrap_sqlite3_step|char_pointer_string|1
 dcfs/testonly/trace_recorder.cc|Compare|char_pointer_string|1
 dcfs/testonly/trace_recorder.cc|FdJson|char_pointer_string|2
 dcfs/testonly/trace_recorder.cc|ModeOf|char_pointer_string|1
 dcfs/testonly/trace_recorder.cc|TraceRecorder::Enter|char_pointer_string|1
 dcfs/testonly/trace_recorder.h|<file scope>|char_pointer_string|2
-dcfs/testonly/trace_recorder_test.cc|SetUp|char_pointer_string|1
 test/qemu/guest/kernel_facts_test.cc|EventsOfASysctlWrite|status_without_builder|2
 test/qemu/guest/kernel_facts_test.cc|EventsOfAWriteAndOfAControl|status_without_builder|2
 test/qemu/guest/kernel_facts_test.cc|ReadSysctl|status_without_builder|1

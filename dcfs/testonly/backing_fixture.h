@@ -12,6 +12,7 @@
 #include <sys/stat.h>
 
 #include <cstdlib>
+#include <optional>
 #include <random>
 #include <ranges>
 #include <string>
@@ -31,6 +32,7 @@
 #include "bedrock/span_of.h"
 #include "bedrock/sqlite.h"
 #include "bedrock/syscalls.h"
+#include "bedrock/syscalls_environment.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/files.h"
 #include "dcfs/backing.h"
@@ -87,9 +89,9 @@ class BackingCallNames final : public ProtocolEvents {
 class BackingTest : public ::testing::Test {
  protected:
   void SetUp() override {
-    const char *tmpdir = std::getenv("TEST_TMPDIR");
-    ASSERT_NE(tmpdir, nullptr);
-    ASSERT_OK_AND_ASSIGN(source_, MakeSource(SourceParent(tmpdir)));
+    std::optional<std::string> tmpdir = syscalls::getenv("TEST_TMPDIR");
+    if (!tmpdir.has_value()) FAIL() << "TEST_TMPDIR is not set";
+    ASSERT_OK_AND_ASSIGN(source_, MakeSource(SourceParent(*tmpdir)));
 
     // The source tree every test starts from.
     WriteFixtureFile(Path("file"), "hello");

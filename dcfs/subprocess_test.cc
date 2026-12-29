@@ -43,6 +43,7 @@
 #include "bedrock/fd.h"
 #include "bedrock/status.h"
 #include "bedrock/syscalls.h"
+#include "bedrock/syscalls_environment.h"
 #include "bedrock/syscalls_process.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/files.h"
@@ -424,8 +425,9 @@ TEST(RunProgramTest, TheChildGetsTheVariablesGivenAndTheCallerDoesNot) {
 // With replace_environment, the variables given are the child's whole
 // environment: one of the caller's own does not reach it.
 TEST(RunProgramTest, AReplacedEnvironmentIsOnlyTheVariablesGiven) {
-  // NOLINTNEXTLINE(concurrency-mt-unsafe): the test has one thread.
-  ASSERT_EQ(setenv("DCFS_SUBPROCESS_CALLERS", "the caller's", 1), 0);
+  ASSERT_THAT(syscalls::setenv("DCFS_SUBPROCESS_CALLERS", "the caller's",
+                               /*overwrite=*/true),
+              IsOk());
   std::string script =
       "echo \"$DCFS_SUBPROCESS_CALLERS|$DCFS_SUBPROCESS_TEST\"";
   std::vector<std::string> argv = {"sh", "-c", script};
@@ -434,8 +436,7 @@ TEST(RunProgramTest, AReplacedEnvironmentIsOnlyTheVariablesGiven) {
   absl::StatusOr<ProgramRun> run =
       RunProgram("/bin/sh", argv, Capture::kStdout,
                  {.environment = environment, .replace_environment = true});
-  // NOLINTNEXTLINE(concurrency-mt-unsafe): the test has one thread.
-  ASSERT_EQ(unsetenv("DCFS_SUBPROCESS_CALLERS"), 0);
+  ASSERT_THAT(syscalls::unsetenv("DCFS_SUBPROCESS_CALLERS"), IsOk());
   ASSERT_THAT(run, IsOk());
   EXPECT_EQ(run->output, "|given\n");
 }
@@ -466,8 +467,9 @@ TEST(RunProgramTest, AVariableNameThatCannotBeOneIsAnErrorOfTheRun) {
 // A name given twice is the last value (setenv(3) set them in order), and a
 // variable the caller has is replaced, not set beside its own.
 TEST(RunProgramTest, ARepeatedVariableIsTheLastGivenAndReplacesTheCallers) {
-  // NOLINTNEXTLINE(concurrency-mt-unsafe): the test has one thread.
-  ASSERT_EQ(setenv("DCFS_SUBPROCESS_CALLERS", "the caller's", 1), 0);
+  ASSERT_THAT(syscalls::setenv("DCFS_SUBPROCESS_CALLERS", "the caller's",
+                               /*overwrite=*/true),
+              IsOk());
   std::vector<std::string> argv = {
       "sh", "-c",
       "echo \"$DCFS_SUBPROCESS_TEST|$DCFS_SUBPROCESS_CALLERS\"; env | grep -c "
@@ -479,8 +481,7 @@ TEST(RunProgramTest, ARepeatedVariableIsTheLastGivenAndReplacesTheCallers) {
       {"DCFS_SUBPROCESS_CALLERS", "replaced twice"}};
   absl::StatusOr<ProgramRun> run = RunProgram("/bin/sh", argv, Capture::kStdout,
                                               {.environment = environment});
-  // NOLINTNEXTLINE(concurrency-mt-unsafe): the test has one thread.
-  ASSERT_EQ(unsetenv("DCFS_SUBPROCESS_CALLERS"), 0);
+  ASSERT_THAT(syscalls::unsetenv("DCFS_SUBPROCESS_CALLERS"), IsOk());
   ASSERT_THAT(run, IsOk());
   EXPECT_EQ(run->output, "second|replaced twice\n1\n");
 }

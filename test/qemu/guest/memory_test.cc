@@ -8,9 +8,6 @@
 // that. The daemon is the build that ships, whose memory is the claim. The
 // comments name the checks of the shell script this replaced.
 #include <fcntl.h>
-// include-cleaner looks for setenv in <stdlib.h>, not <cstdlib>.
-// NOLINTNEXTLINE(modernize-deprecated-headers): setenv's header
-#include <stdlib.h>
 #include <sys/stat.h>  // IWYU pragma: keep (struct stat)
 
 #include <cstddef>
@@ -33,6 +30,7 @@
 #include "bedrock/backing_syscalls.h"
 #include "bedrock/fd.h"
 #include "bedrock/status.h"
+#include "bedrock/syscalls_environment.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/files.h"
 #include "gmock/gmock.h"
@@ -88,13 +86,10 @@ absl::Status MakeTree(std::string_view root) {
 // ASan keeps up to 256 MiB of freed memory in quarantine instead of using it
 // again, which would hide what FORGET frees: the daemons run without it.
 absl::Status NoQuarantine() {
-  // NOLINTNEXTLINE(concurrency-mt-unsafe): the test has one thread
-  if (::setenv("ASAN_OPTIONS",
-               "detect_leaks=0:quarantine_size_mb=0:"
-               "thread_local_quarantine_size_kb=0",
-               1) != 0) {
-    return InternalErrorBuilder() << "setenv ASAN_OPTIONS";
-  }
+  RETURN_IF_ERROR(syscalls::setenv("ASAN_OPTIONS",
+                                   "detect_leaks=0:quarantine_size_mb=0:"
+                                   "thread_local_quarantine_size_kb=0",
+                                   /*overwrite=*/true));
   return absl::OkStatus();
 }
 

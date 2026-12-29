@@ -24,7 +24,7 @@
 namespace {
 
 absl::StatusOr<int> Run(const std::vector<std::string> &args) {
-  ASSIGN_OR_RETURN(auto environment, dcfs::ReadEnvironment());
+  auto environment = dcfs::ReadEnvironment();
   RETURN_IF_ERROR(dcfs::WriteTextFile(
       environment["FAKE_BAZEL_LOG"],
       absl::StrCat(absl::StrJoin(args, " "), "\n"), dcfs::OldText::kKept));

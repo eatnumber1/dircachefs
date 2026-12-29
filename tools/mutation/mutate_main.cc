@@ -264,7 +264,7 @@ absl::StatusOr<int> Run(const std::vector<std::string> &arguments) {
            << "needs a command: generate, run, changed, report, rotation or "
               "reach";
   }
-  ASSIGN_OR_RETURN(Environment environment, dcfs::ReadEnvironment());
+  Environment environment = dcfs::ReadEnvironment();
   ASSIGN_OR_RETURN(dcfs::FileDescriptor signals, BlockedSignals());
   dcfs::MutateFlags flags = Flags(environment);
   std::string path = VariableOr(environment, "PATH", "/usr/bin:/bin");

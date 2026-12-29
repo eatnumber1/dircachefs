@@ -95,7 +95,7 @@ absl::StatusOr<StyleLists> ReadLists(std::string_view workspace) {
 
 // How many problems the check of `args` found, each printed.
 absl::StatusOr<size_t> Check(std::span<const std::string> args) {
-  ASSIGN_OR_RETURN(Environment environment, dcfs::ReadEnvironment());
+  Environment environment = dcfs::ReadEnvironment();
   std::string workspace = environment["BUILD_WORKSPACE_DIRECTORY"];
   if (workspace.empty()) {
     return dcfs::FailedPreconditionErrorBuilder()

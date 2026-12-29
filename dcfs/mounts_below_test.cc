@@ -23,6 +23,7 @@
 #include "bedrock/fd.h"
 #include "bedrock/status.h"
 #include "bedrock/syscalls.h"
+#include "bedrock/syscalls_environment.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -41,9 +42,9 @@ using ::testing::Optional;
 class MountsBelowTest : public ::testing::Test {
  protected:
   void SetUp() override {
-    const char *tmpdir = std::getenv("TEST_TMPDIR");
-    ASSERT_NE(tmpdir, nullptr);
-    std::string templ = absl::StrCat(tmpdir, "/mounts_below_XXXXXX");
+    std::optional<std::string> tmpdir = syscalls::getenv("TEST_TMPDIR");
+    if (!tmpdir.has_value()) FAIL() << "TEST_TMPDIR is not set";
+    std::string templ = absl::StrCat(*tmpdir, "/mounts_below_XXXXXX");
     ASSERT_OK_AND_ASSIGN(source_, syscalls::mkdtemp(templ));
     ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("plain"), 0755), IsOk());
     ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("mnt"), 0755), IsOk());

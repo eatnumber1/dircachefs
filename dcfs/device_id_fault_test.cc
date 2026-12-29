@@ -19,7 +19,6 @@
 #include <cerrno>
 #include <cstdarg>
 #include <cstdint>
-#include <cstdlib>
 #include <cstring>
 #include <optional>
 #include <string>
@@ -32,6 +31,7 @@
 #include "bedrock/backing_syscalls.h"
 #include "bedrock/fd.h"
 #include "bedrock/status.h"
+#include "bedrock/syscalls_environment.h"
 #include "bedrock/testonly/wrapper_calls.h"
 #include "dcfs/device_id.h"
 #include "gmock/gmock.h"
@@ -253,9 +253,9 @@ TEST_F(DeviceIdFaultTest, BtrfsSubvolumeInfoFailureIsNamed) {
 // /proc/self/fd, which fails for a socket's inode (nothing can open it): that
 // error, not the EBADF, is the answer. No fake: this is the kernel's.
 TEST_F(DeviceIdFaultTest, AnObjectThatCannotBeReopenedReportsTheReopenError) {
-  const char *tmpdir = std::getenv("TEST_TMPDIR");
-  ASSERT_NE(tmpdir, nullptr);
-  std::string sock = std::string(tmpdir) + "/sock";
+  std::optional<std::string> tmpdir = syscalls::getenv("TEST_TMPDIR");
+  if (!tmpdir.has_value()) FAIL() << "TEST_TMPDIR is not set";
+  std::string sock = *tmpdir + "/sock";
   ASSERT_THAT(BackingMknodat(DirFd::kCwd, sock, S_IFSOCK | 0600, 0), IsOk());
   absl::StatusOr<SourceIdentity> id = IdOf(sock.c_str());
   ASSERT_FALSE(id.ok());

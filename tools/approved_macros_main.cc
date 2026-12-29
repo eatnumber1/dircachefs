@@ -22,8 +22,8 @@
 namespace {
 
 absl::Status Run(const std::vector<std::string_view> &args) {
-  absl::flat_hash_map<std::string, std::string> environment;
-  ASSIGN_OR_RETURN(environment, dcfs::ReadEnvironment());
+  absl::flat_hash_map<std::string, std::string> environment =
+      dcfs::ReadEnvironment();
   const std::string &root = environment["BUILD_WORKSPACE_DIRECTORY"];
   if (root.empty() || args.size() != 1 || args.front() != "--write") {
     return dcfs::InvalidArgumentErrorBuilder()

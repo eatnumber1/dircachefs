@@ -5,7 +5,6 @@
 #include <sys/types.h>
 
 #include <cstdint>
-#include <cstdlib>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -17,6 +16,7 @@
 #include "bedrock/backing_syscalls.h"
 #include "bedrock/fd.h"
 #include "bedrock/syscalls.h"
+#include "bedrock/syscalls_environment.h"
 #include "bedrock/testonly/files.h"
 #include "dcfs/testonly/cost_counter.h"
 #include "dcfs/testonly/invariant_checker.h"
@@ -57,9 +57,10 @@ Observers &CheckingObservers() {
     // "daemon.<pid>.<start ticks>" (its start time from /proc/self/stat): a
     // guest that starts and kills daemons keeps the counts of each, and the
     // guest's cost report sums them.
-    auto environment = [](const std::string &name) {
-      const char *value = std::getenv(name.c_str());
-      return std::string(value == nullptr ? "" : value);
+    auto environment = [](std::string_view name) -> std::string {
+      std::optional<std::string> value = syscalls::getenv(name);
+      if (!value.has_value()) return "";
+      return *std::move(value);
     };
     std::string file = environment("DCFS_COUNTERS_FILE");
     // The process's own start time, which a pid that comes round again does
