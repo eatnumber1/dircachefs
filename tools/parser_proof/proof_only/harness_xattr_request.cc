@@ -7,8 +7,9 @@
 //
 // Proved, for the access ACL, on a filesystem that shows it under one name or
 // two, the capability, an xattr that the server derives, and any other; for a
-// file that is open in dcfs or not, one that a dead mount may write, a removed
-// object and a stub; and for a failure of any one step, and of the refresh that
+// file that is open in dcfs or not, one that was written and closed, one that a
+// dead mount may write, one whose last name went behind dcfs, a removed object
+// and a stub; and for a failure of any one step, and of the refresh that
 // follows a failed syscall:
 // - at each commit, when the syscall is made, and at the end, the database says
 //   of the xattr, of the one that changes with it and of the attributes what
@@ -22,6 +23,11 @@
 //   one, and else the error of the step that failed: what phase 3 cannot read
 //   or record is no error; nothing looks for the request's interrupt;
 // - the kernel's attributes are dropped after any change, before the reply;
+// - the cache's invariant (cache_invariant.h) holds after it, if it did before,
+//   for any rows of the object, of the database and of what a power cut leaves
+//   of it, when the syscall returns, and at each commit; and what is noted of a
+//   written file for its last FORGET has no store before it that its row does
+//   not owe;
 // - where nothing fails and no other change overlaps, all that may be recorded
 //   is, as it was read back; where another overlaps, nothing;
 // - a removal of the capability that is the kernel's own (its caller lacks
@@ -36,14 +42,20 @@
 // as it is: the planted mistakes of that are harness_xattr_record.cc's, but for
 // the attributes', which are xattr_remove_acl's.
 //
+// Assumed: beside the invariant, that a row which the disk still has of a
+// removed object is dirty there ("removed-ones-old-row" in
+// xattr_request_stubs.cc). That is change-not-owed, of an object whose removal
+// is not synced yet: with its removal synced the disk has no such row.
+//
 // Not covered: a step that fails where another change overlaps, where a dead
 // mount may write, where the caller holds CAP_FSETID, or where the filesystem
 // stores none of what is set (or still has what is removed); a file open for
-// writing (its attributes' record, and what NoteXattrRemoved keeps) or written
-// (what NoteReleased notes); two failures but for the refresh; how a stub is
-// refused (RefuseStub); what the database does with a phase 1
-// (metadata_cache.cc: BeginXattrChange, BeginAttrChange); a commit that fails
-// but is durable; values of other lengths (kLong, kLonger); what is logged.
+// writing (its attributes' record, and what NoteXattrRemoved keeps); that the
+// record of the capability may be one that a store unseen took away; two
+// failures but for the refresh; how a stub is refused (RefuseStub); what the
+// database does with a phase 1 (metadata_cache.cc: BeginXattrChange,
+// BeginAttrChange); a commit that fails but is durable; values of other lengths
+// (kLong, kLonger); what is logged.
 
 #include <asm-generic/errno.h>
 
@@ -60,7 +72,9 @@
 #include "dcfs/metadata_cache.h"
 #include "fusewire/fuse_request.h"
 #include "fusewire/kernel_cache.h"
+#include "tools/parser_proof/cache_invariant.h"
 #include "tools/parser_proof/io_ghost.h"
+#include "tools/parser_proof/noted_opens.h"
 #include "tools/parser_proof/xattr_context.h"
 #include "tools/parser_proof/xattr_ghost.h"
 #include "tools/parser_proof/xattr_request_ghost.h"
@@ -78,7 +92,25 @@ constexpr bool kRemove = false;
 
 enum class Name { kAcl, kAclOfTwoNames, kCapability, kDerived, kOther };
 constexpr Name kName = NAME;
-enum class Object { kClosed, kOpen, kDeadHeld, kRemoved, kStub };
+enum class Object {
+  kClosed,
+  kOpen,
+  kWritten,
+  kDeadHeld,
+  // Its last name went behind dcfs, which has not seen that.
+  kUnlinked,
+  kRemoved,
+  kStub
+};
+
+// Whether the run takes any rows of the object, and looks at the invariant: a
+// planted mistake that is found without them need not (crux takes many times as
+// long where a check fails).
+#ifdef PLANTED
+constexpr bool kTellsOfRows = false;
+#else
+constexpr bool kTellsOfRows = true;
+#endif
 
 struct Case {
   Object object = Object::kClosed;
@@ -92,6 +124,12 @@ struct Case {
   bool namespaced_cap_fsetid = false;
   bool lacks_cap_setfcap = false;
   bool in_a_chown = false;
+  // The row's attributes are unknown, though nobody has it open; or known, of a
+  // file that is open for reading with no record of that
+  // (FileHolds::HoldForReading).
+  bool other_attributes = false;
+  // The database says nothing of the xattrs.
+  bool unknown_xattrs = false;
 };
 
 bool IsTheKernelsOwn(const Case &c) {
@@ -130,6 +168,25 @@ class Kernel final : public KernelCache {
   }
 };
 
+// Whether somebody may store to it with no request.
+bool IsUnseen(Object object) {
+  return object == Object::kOpen || object == Object::kWritten ||
+         object == Object::kDeadHeld;
+}
+// Whether the database may have its attributes.
+bool MayBeKnown(Object object) {
+  return !IsUnseen(object) && object != Object::kUnlinked;
+}
+
+ObjectState TheObjectOf(Object object) {
+  bool removed = object == Object::kRemoved;
+  return {.links = removed || object == Object::kUnlinked ? 0U : 1U,
+          .open = object == Object::kOpen,
+          .written = object == Object::kWritten,
+          .unseen = IsUnseen(object),
+          .row = !removed};
+}
+
 void AnObject(const Case &c, const ShortBytes &value) {
   g_request = {};
   g_request.remove = kRemove;
@@ -154,12 +211,20 @@ void AnObject(const Case &c, const ShortBytes &value) {
   g_request.mode = static_cast<uint16_t>(Any32("mode"));
   g_request.owner = Any32("owner");
   g_request.group = Any32("group");
+  g_request.row_is_old = true;
+  g_request.old_mode = static_cast<uint16_t>(Any32("old-mode"));
+  g_request.old_owner = Any32("old-owner");
+  g_request.old_group = Any32("old-group");
   // (Of a removed object the database has nothing, nor of a derived xattr.)
   if (g_request.removed) {
     g_request.db = {
         .xattr = Known::kNo, .other = Known::kNo, .attributes = Known::kNo};
   }
   if (g_request.derived) g_request.db.xattr = Known::kNo;
+  if (MayBeKnown(c.object) == c.other_attributes) {
+    g_request.db.attributes = Known::kNo;
+  }
+  if (c.unknown_xattrs) g_request.db.xattr = g_request.db.other = Known::kNo;
   // (The backing filesystem may store another value than it is given, or none.)
   bool none = kRemove || c.gone;
   g_request.after = {.name = {},
@@ -168,6 +233,13 @@ void AnObject(const Case &c, const ShortBytes &value) {
   g_request.other_after = {.name = {},
                            .value = AnyLongValue(c.gone ? 0 : kLonger),
                            .gone = c.gone ? 1U : 0U};
+  if (kTellsOfRows && c.object != Object::kStub) {
+    AnyRowsOf(TheObjectOf(c.object));
+  }
+#if defined(VACUITY_ACCEPT) || defined(VACUITY_REFUSE)
+  // (That there are such rows is all that these ask of them.)
+  g_request.has_rows = false;
+#endif
 }
 
 // The error of the step that failed, for the caller.
@@ -181,6 +253,7 @@ void CheckError(const Case &c, const absl::Status &answer) {
       Check(error == ESTALE, "error");
       return;
     case Step::kCaller:
+    case Step::kReadOwner:
     case Step::kStatRemoved:
     case Step::kSyscall:
     case Step::kSyscallThatChanged:
@@ -210,8 +283,10 @@ void CheckError(const Case &c, const absl::Status &answer) {
 // The kernel then sends the change that its removal was for.
 void CheckTheKernelsOwn(const Case &c, const absl::Status &answer) {
   Check(!g_request.asked && !g_request.dirty, "removed-for-the-kernel");
-  Known was = c.object == Object::kRemoved ? Known::kNo : Known::kBefore;
-  Check(g_request.db.xattr == was && g_request.db.attributes == was,
+  bool removed = c.object == Object::kRemoved;
+  bool known = !removed && MayBeKnown(c.object);
+  Check(g_request.db.xattr == (removed ? Known::kNo : Known::kBefore) &&
+            g_request.db.attributes == (known ? Known::kBefore : Known::kNo),
         "forgotten-for-the-kernel");
   Check(answer.ok() == (c.failing == Step::kNone), "answer-to-the-kernel");
   bool replied = answer.ok() || c.failing == Step::kReply;
@@ -250,7 +325,8 @@ void CheckAllIsRecorded(const Case &c) {
           "recorded-though-a-dead-mount-writes");
     return;
   }
-  Check(db.attributes == Known::kAfter, "attributes-not-recorded");
+  Check((db.attributes == Known::kAfter) == MayBeKnown(c.object),
+        "attributes-not-recorded");
   bool may = kName != Name::kDerived &&
              (kName != Name::kCapability || c.may_record_capability);
   Check((db.xattr == Known::kAfter) == may, "xattr-not-recorded");
@@ -279,6 +355,8 @@ void ProveRequest(const Case &c) {
   options.value.max_held_fds = 1;
   Storage<DirCacheFS> fs;
   new (&fs.value) DirCacheFS(ctx.get(), options.value, absl::UnixEpoch());
+  if (c.object == Object::kOpen) NoteOpen(fs.value, kRequestInode);
+  if (c.object == Object::kWritten) NoteWritten(fs.value, kRequestInode);
   Storage<FuseRequest> request;
   InodeId id = c.object == Object::kStub ? kStub : kRequestInode;
 
@@ -288,6 +366,8 @@ void ProveRequest(const Case &c) {
                                   g_request.value, g_request.flags);
 
   CheckWhatIsKnownIsTrue();
+  CheckTheInvariant();
+  CheckWhatIsNoted(IsNotedAsReleased(fs.value, kRequestInode));
   CheckAnswer(c, answer);
   bool needs_ids =
       kRemove ? kName == Name::kCapability : g_request.name == kAccessAcl;
@@ -324,8 +404,9 @@ void ProveTheKernelsOwn() {
 
 void Prove() {
   if (kRemove && kName == Name::kCapability) ProveTheKernelsOwn();
-  for (Object object : {Object::kClosed, Object::kOpen, Object::kDeadHeld,
-                        Object::kRemoved, Object::kStub}) {
+  for (Object object :
+       {Object::kClosed, Object::kOpen, Object::kWritten, Object::kDeadHeld,
+        Object::kUnlinked, Object::kRemoved, Object::kStub}) {
     ProveRequest({.object = object});
   }
   for (uint64_t step = 1; step <= static_cast<uint64_t>(kLastStep); ++step) {
@@ -333,6 +414,10 @@ void Prove() {
       ProveRequest({.object = object, .failing = static_cast<Step>(step)});
     }
   }
+  for (Object object : {Object::kClosed, Object::kOpen}) {
+    ProveRequest({.object = object, .other_attributes = true});
+  }
+  ProveRequest({.unknown_xattrs = true});
   ProveRequest({.owns = false});
   ProveRequest({.may_record_capability = false});
   ProveRequest({.gone = !kRemove});
