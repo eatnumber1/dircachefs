@@ -32,6 +32,7 @@ namespace {
 
 constexpr std::string_view kPinsList = "tools/repo_shape_kernel_pins.txt";
 constexpr Rule kKernelRule("docs/rules/style/kernel-citation-form.md");
+constexpr Rule kPinsRule("docs/rules/style/kernel-fact-pins.md");
 
 // Our files with prose, but for the pages that are generated.
 std::vector<SourceFile> FilesWithProse(const SourceTree &tree) {
@@ -173,7 +174,7 @@ std::vector<KnownComments> ReadKnownComments(const SourceTree &tree,
       refusals.emplace_back(
           Phrase::About(kPinsList,
                         "has a line that is no row: ", absl::StrJoin(row, "|")),
-          Phrase("write the line as `file|facts|class|count`"), kKernelRule);
+          Phrase("write the line as `file|facts|class|count`"), kPinsRule);
       continue;
     }
     known.push_back({.path = row[0],
@@ -262,7 +263,7 @@ std::vector<Refusal> KernelFactPins(const SourceTree &tree) {
                         "has `Read, not pinned:` with nothing after it"),
           Phrase("say what goes wrong if the kernel changes, or `nothing rests "
                  "on it`; keep the reference"),
-          kKernelRule);
+          kPinsRule);
     } else if (form == PinForm::kBadPinned) {
       refusals.emplace_back(
           Phrase::About(PlaceOf(comment),
@@ -271,7 +272,7 @@ std::vector<Refusal> KernelFactPins(const SourceTree &tree) {
           Phrase("the names of `Pinned:` go on its one line, `Suite.Case, "
                  "Suite.Case`, which //tools:kernel_pins_test reads; keep the "
                  "reference"),
-          kKernelRule);
+          kPinsRule);
     }
   }
   for (const KernelComment &comment : NotCounted(formless, known)) {
@@ -283,7 +284,7 @@ std::vector<Refusal> KernelFactPins(const SourceTree &tree) {
         Phrase("keep the reference, and add `Pinned: Suite.Case` (a case that "
                "runs the fact without dcfs) or `Read, not pinned: WHAT` (what "
                "goes wrong if the kernel changes, or `nothing rests on it`)"),
-        kKernelRule);
+        kPinsRule);
   }
   for (const KnownComments &row : known) {
     if (row.count == 0) continue;
@@ -294,7 +295,7 @@ std::vector<Refusal> KernelFactPins(const SourceTree &tree) {
                       " (the list only shrinks)"),
         Phrase("lower the count of the row, or delete it; if a comment lost "
                "its citation, keep the reference where it helps a reader"),
-        kKernelRule);
+        kPinsRule);
   }
   return refusals;
 }

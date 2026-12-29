@@ -28,9 +28,6 @@ the date where there is one and a link to the section that holds its reasoning.
 - Tests may crash on what is not under test, but ASSERT/EXPECT only the property
   under test (russ, 2026-10-09/11). [style
   1.6b](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/tests-may-crash.md)
-- Test sizes are tiers: every test declares `size` and `timeout`; `small` runs
-  constantly, `medium` before submitting, `large` and `enormous` in CI.
-  [style 2](/docs/rules/style/test-tiers.md)
 - A test's verdict does not depend on host load or speed (russ, 2026-10-17: "in
   general for all our tests I'm interested in them being load-agnostic"). [style
   2](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/load-agnostic-tests.md)

@@ -47,7 +47,7 @@ author may decline a review finding on an Abseil tip with a reason. [details](ht
   list each reformat commit. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/reformat-commit.md)
 - An author must fix a clang-tidy finding in the code. When no fix exists, the
   author may use `NOLINT` with a reason. A commit must not grow
-  `tools/style_checks_allow.txt`. [details](/docs/rules/style/structural-style-checks.md)
+  `tools/style_checks_allow.txt`. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/structural-style-checks.md)
 - A tool must read an input through the authoritative model of the input. When
   the authoritative model lacks an answer, a tool may match text with a comment
   on the reason. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/authoritative-model.md)
@@ -184,6 +184,8 @@ A coroutine must not make a blocking call. [details](/docs/rules/style/no-blocki
 
 Only a coroutine library may define a promise type or an awaiter. [details](/docs/rules/style/one-coroutine-library.md)
 
+A log line must not contain `co_await`. A coroutine must not read `errno`. [details](/docs/rules/style/logging-in-coroutines.md)
+
 When a coroutine takes a reference, the return type must be lifetime-bound. [details](/docs/rules/style/references-in-coroutines.md)
 
 ### 1.6 Errors
@@ -196,7 +198,7 @@ The backing layer must be free functions. The backing layer must not have a
 `Backing` class. [details](/docs/rules/style/no-backing-class.md)
 
 A function must return an error as an `absl::Status` or a `StatusOr`. Code must
-not use `errno` outside a syscall wrapper. [details](/docs/rules/style/status-only-error-channel.md)
+not use `errno` outside a syscall wrapper. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/status-only-error-channel.md)
 
 Code must forward an error with `RETURN_IF_ERROR` or `ASSIGN_OR_RETURN`. Code
 must not use the `ABSL_` form of a status macro. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/propagate-with-macros.md)
@@ -261,7 +263,7 @@ A reader should understand a region of code without a distant region of code. [d
 ### 1.7 Logging
 
 Code must log with Abseil logging. Code must not contain a logging wrapper,
-`DLOG` or `DCHECK`. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/abseil-logging.md)
+`DLOG` or `DCHECK`. Only the main file of a program may install a log sink. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/abseil-logging.md)
 
 - When dcfs produces an error, dcfs must log the error at `ERROR`.
 - When dcfs forwards an error, dcfs must not log the error at `ERROR`.
@@ -316,10 +318,11 @@ obvious step. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rul
   comment of a call must state the reason for the call. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/comments-lower-layer.md)
 - When code exists for a reason, a comment must name the source of the reason. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/comments-name-source.md)
 - A kernel citation must name the path and the version. A kernel citation
-  should name the symbol. A kernel citation must not name a line. A kernel
-  citation must state whether a test pins the fact. [details](/docs/rules/style/kernel-citation-form.md)
+  should name the symbol. A kernel citation must not name a line. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/kernel-citation-form.md)
+- A kernel citation must state whether a test pins the fact. [details](/docs/rules/style/kernel-fact-pins.md)
 
 - Durable text must cite a symbol instead of a line.
+- Durable text must not name a missing file.
 - Durable text may cite a line of a pinned external source.
 - A review finding and a report must cite a line. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/cite-by-symbol.md)
 
@@ -425,7 +428,7 @@ the approval and the reason. [details](https://github.com/eatnumber1/bedrock/blo
   the guest script must exit with `1`. [details](/docs/rules/style/guest-script-line-protocol.md)
 - A test must have an explicit size. A host test must have an explicit timeout.
   A guest test must not have an explicit timeout. An author must choose the
-  size of a test by the measured duration. [details](/docs/rules/style/test-tiers.md)
+  size of a test by the measured duration. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/test-tiers.md)
 - A sharded test must use `shard_count`. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/shard-count.md)
 - The history gate must run each kernel-facts test. [details](/docs/rules/style/kernel-facts-in-gate.md)
 - A kernel-facts test must check each kernel fact that dcfs needs. [details](/docs/rules/style/kernel-invariants-pinned.md)
@@ -466,12 +469,11 @@ the approval and the reason. [details](https://github.com/eatnumber1/bedrock/blo
   contain a single dependency. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/bazel-dependency-lists.md)
 - Bazel must fetch each third-party dependency. The `README.md` of a pin must
   state the source, the checksum and the update procedure of the pin. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/third-party-by-bazel.md)
-- A commit must not add a binary file without the approval of russ.
-  `tools/approved_binaries.txt` must list each binary file. [details](/docs/rules/style/no-binary-blobs.md)
+- A commit must not add a binary file without the approval of russ. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/no-binary-blobs.md)
 - `tools/carried_copies.txt` must list each carried copy. An unmodified carried
   copy may break a rule. A modified carried copy must follow each rule. [details](/docs/rules/style/carried-third-party.md)
-- A pin must carry a comment on the purpose of the pin. A build must not
-  rewrite `MODULE.bazel.lock`. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/module-bazel-pins.md)
+- A pin must carry a comment on the purpose of the pin. A build must not rewrite
+  `MODULE.bazel.lock`. A nested module must have each pin of the project. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/module-bazel-pins.md)
 - The repository must not contain a second copy of a library. Bazel must build
   each linked library from source with the ABI settings of the repository. Only
   a runtime of the toolchain may be prebuilt. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/one-copy-of-each-library.md)

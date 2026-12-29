@@ -84,11 +84,6 @@ the guide. A rule a check enforces is in
   bytes](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/names-are-bytes.md)
 - [Requests are cancellable](/docs/rules/style/requests-cancellable.md)
 
-## 1.11 No timers
-
-- [No
-  timers](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/no-timers.md)
-
 ## 6. TLA+
 
 - [TLA+ conventions](/docs/rules/style/tla-conventions.md)

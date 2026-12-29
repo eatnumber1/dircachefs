@@ -1,6 +1,6 @@
 # The comment blocks of the product sources (dcfs/*.cc, *.h, *.sql; no
 # test, no testonly/) that cite a kernel file and have neither `Pinned:
-# Suite.Case` nor `Read, not pinned: WHAT` (docs/rules/style/kernel-citation-form.md),
+# Suite.Case` nor `Read, not pinned: WHAT` (docs/rules/style/kernel-fact-pins.md),
 # one row per file and key:
 #   file|key|class|count
 # The key is the kernel files and functions the block cites; the class is the

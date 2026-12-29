@@ -20,9 +20,7 @@ index per reviewer kind (`reviewer-*.md`, the rules no check enforces) and
 the whole guide on one page.
 
 - Precedence: AGENTS.md, these indexes and the rules they link, then Google's
-  guides, then Abseil's Tips of the Week as guidance (russ, 2026-10-09).
-  [style](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/precedence-abseil-tips.md),
-  [style
+  guides, then Abseil's Tips of the Week as guidance (russ, 2026-10-09). [style
   1.2](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/reach-for-abseil.md)
 - Google's style rulings, when unambiguous and not overruled by our style guide,
   are law; judgement only where the guides are ambiguous (obvious cases you
@@ -130,8 +128,8 @@ the whole guide on one page.
   2026-11-01: "GPL code is fine as long as we don't link against it"; LGPL:
   russ, 2026-11-02, "fails if any LGPL library gets linked in a static build";
   the ledger of 2026-11-18 went on 2026-12-22 with its last row); every external
-  repo or target declares its licence in `tools/licenses.json` and
-  `//tools:gpl_link_test` walks the link inputs.
+  repo or target declares its licence, in dircachefs in `tools/licenses.bzl`,
+  and the shared checks read what is linked.
   [licenses](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/licenses/gpl-no-linking.md)
 - Third-party test-only code may be checked into the repository, still pinned,
   as long as no GPL code reaches the dcfs binary (russ, 2026-11-19: "checking in

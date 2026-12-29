@@ -43,7 +43,7 @@ only a stopgap, with a follow-up row to bring it into the repository. Neither
 the edit nor the installer needs a separate approval from russ. The rules
 that keep a decision his still apply: user-level settings and every trust
 entry, [binary
-blobs](/docs/rules/style/no-binary-blobs.md) and [new host
+blobs](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/no-binary-blobs.md) and [new host
 software](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/no-host-installs.md). An
 installer writes only what dcfs owns: `~/.config/dcfs/`, `dcfs-*` systemd
 units and dcfs's own cron lines (russ, 2026-11-07: "... also remember that

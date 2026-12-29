@@ -589,8 +589,8 @@ copy); SQLite has no text to carry. The three glibc start-up objects v0.1.0
 shipped as files are not in the bundle (question 4 below).
 
 A shipped binary must not link an AGPL library, a GPL library or an LGPL
-library statically. `tools/licenses.json` must list each linked label.
-`tools/licenses.json` must list each GPL file by the label of the GPL file. A
+library statically. `tools/licenses.bzl` must list each linked label.
+`tools/licenses.bzl` must list each GPL file by the label of the GPL file. A
 shipped binary may contain the start-up objects of glibc. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/licenses/gpl-no-linking.md)
 
 A shipped binary may use an LGPL header only for a layout, a number, a short

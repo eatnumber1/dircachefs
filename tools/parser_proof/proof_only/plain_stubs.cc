@@ -20,9 +20,9 @@ namespace dcfs {
 // The linker resolves the names that are given by `__asm__`, and each returns
 // the type that its symbol returns.
 // NOLINTBEGIN(misc-use-internal-linkage,modernize-use-string-view)
-absl::Status CloseIt(FileDescriptor) __asm__(
-    "_ZN7bedrock8syscalls5closeENS_14FileDescriptorE");
-absl::Status CloseIt(FileDescriptor fd) {
+absl::Status CloseIt(FileDescriptor &&) __asm__(
+    "_ZN7bedrock8syscalls5closeEONS_14FileDescriptorE");
+absl::Status CloseIt(FileDescriptor &&fd) {
   std::move(fd).Leak();
   return absl::OkStatus();
 }

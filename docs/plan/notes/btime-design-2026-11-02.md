@@ -14,7 +14,7 @@ Code is cited by path and symbol
 (the pin is 3.18.2, in `MODULE.bazel`, which S5 re-reads), the man pages
 man-pages 6.7. Kernel and libfuse code is cited by path and function, as
 the brief of this round asks, without the line that
-[kernel citation form](/docs/rules/style/kernel-citation-form.md) gives
+[kernel citation form](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/kernel-citation-form.md) gives
 comments.
 What was not verified is marked **(unverified)**.
 

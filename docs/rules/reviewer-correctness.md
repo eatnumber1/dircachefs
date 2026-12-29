@@ -304,11 +304,6 @@ the guide. A rule a check enforces is in
 - [Every branch names its reachable
   cause](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/reachable-cause.md)
 
-## 1.11 No timers
-
-- [No
-  timers](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/no-timers.md)
-
 ## 1.12 No retry loops
 
 - [No statistics on the
@@ -346,7 +341,6 @@ the guide. A rule a check enforces is in
   struct](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/test-helper-structs.md)
 - [The forged-request harness](/docs/rules/style/forged-request-harness.md)
 - [Guest script line protocol](/docs/rules/style/guest-script-line-protocol.md)
-- [Test tiers](/docs/rules/style/test-tiers.md)
 - [Shard with
   shard_count](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/shard-count.md)
 - [Kernel-facts pins run in the gate](/docs/rules/style/kernel-facts-in-gate.md)

@@ -33,7 +33,7 @@ links go; the indexes list the rest.
    [comments name their source](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/comments-name-source.md),
    [check before
    claiming](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/check-before-claiming.md),
-   [kernel citation form](/docs/rules/style/kernel-citation-form.md),
+   [kernel citation form](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/kernel-citation-form.md),
    [cite by symbol](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/cite-by-symbol.md),
    [self-explanatory code
    first](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/comments-self-explanatory.md)

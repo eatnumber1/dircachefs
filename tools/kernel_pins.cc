@@ -24,7 +24,7 @@
 namespace dcfs {
 namespace {
 
-constexpr std::string_view kRule = "docs/rules/style/kernel-citation-form.md";
+constexpr std::string_view kRule = "docs/rules/style/kernel-fact-pins.md";
 
 bool IsIdentifierChar(char c) {
   return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_';
