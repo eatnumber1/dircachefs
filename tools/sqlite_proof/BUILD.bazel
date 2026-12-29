@@ -7,7 +7,8 @@ load("@bedrock//tools:style_checks.bzl", "style_findings_here")
 # its C++ and SQLite's C to the system calls, which alone are faked
 # (proof_only/os_stubs.cc). How it works, what it trusts and how far it goes:
 # docs/plan/notes/sqlite-proof-2026-12-26.md.
-load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
+load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library")
+load("//test/qemu:cc_test.bzl", "cc_test")
 load(
     "//test/qemu:host_only.bzl",
     "HOST_ONLY_CC_COMPATIBLE",

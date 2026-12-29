@@ -21,7 +21,7 @@ load("@fsgauntlet//test/qemu:ltp_lock_tests.bzl", "LTP_LOCK_PROGRAMS")
 load("@fsgauntlet//test/qemu:sibylfs_data.bzl", "SIBYLFS_DATA")
 load("@fsgauntlet//test/qemu:xfstests_rootfs.bzl", "xfstests_rootfs")
 load("@fsgauntlet//third_party/pynfs:pynfs_test.bzl", "PYNFS_SHARDS", "pynfs_guest_tests")
-load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
+load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library")
 load("//formal:trace.bzl", "tla_trace_test")
 load("//formal:trace_test.bzl", "trace_halves_test_suite")
 load(
@@ -35,6 +35,7 @@ load("//test/qemu:wrapper_calls.bzl", "wrapped_qemu_cc_test")
 load("//tools:banned_symbols.bzl", "BANNED_SYMBOLS_COMPATIBLE")
 load("//tools:tree_files.bzl", "tree_files")
 load(":block_size_env_test.bzl", "block_size_env_test")
+load(":cc_test.bzl", "cc_test")
 load(
     ":filesystems.bzl",
     "SUPPORTED_FILESYSTEMS",

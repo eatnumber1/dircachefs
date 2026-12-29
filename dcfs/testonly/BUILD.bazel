@@ -2,13 +2,14 @@
 # Test-only code for dcfs (AGENTS.md: test-only code lives in *_test.cc or
 # in a testonly/ directory whose targets set testonly = 1).
 
-load("@bedrock//test/qemu:wrapper_calls.bzl", "wrapped_cc_test")
 load("@bedrock//tools:style_checks.bzl", "style_findings_here")
-load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
+load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library")
 load("//dcfs:traced_suites.bzl", "DIR_CACHE_FS_TRACED_SUBJECTS", "DIR_CACHE_FS_TRACED_SUITES")
+load("//test/qemu:cc_test.bzl", "cc_test")
 load("//test/qemu:host_only.bzl", "SHORT_OF_TSAN_COMPATIBLE")
 load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
 load("//test/qemu:qemu_cc_test.bzl", "qemu_cc_test")
+load("//test/qemu:wrapper_calls.bzl", "wrapped_cc_test")
 load("//tools:tree_files.bzl", "tree_files")
 
 tree_files()

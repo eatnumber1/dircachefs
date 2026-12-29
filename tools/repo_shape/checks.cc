@@ -70,6 +70,8 @@ std::vector<CheckResult> DeclaredFileChecks(const SourceTree &tree) {
       {.name = "project_prefix", .refusals = ProjectPrefix(tree)},
       {.name = "rule_waits", .refusals = RuleWaits(tree)},
       {.name = "shell_absent_defaults", .refusals = ShellAbsentDefaults(tree)},
+      {.name = "test_macros_link_census",
+       .refusals = TestMacrosLinkCensus(tree)},
       {.name = "xfstests_slow_shards", .refusals = XfstestsSlowShards(tree)},
   };
 }

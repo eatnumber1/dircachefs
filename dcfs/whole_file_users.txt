@@ -3,7 +3,8 @@
 # by itself, so nothing that ships may use it.
 # shrink-only: lines
 
-# the file helpers of tests
+# the file helpers and descriptor-leak census of tests
+bedrock+//bedrock/testonly:fd_census
 bedrock+//bedrock/testonly:files
 
 # the builder of the tree of a guest's disk image (testonly)

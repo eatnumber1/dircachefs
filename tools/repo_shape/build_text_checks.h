@@ -15,6 +15,12 @@ namespace dcfs {
 // tools are of Debian, and the kernels are ours.
 std::vector<Refusal> NoAlpineLabels(const SourceTree &tree);
 
+// Every BUILD.bazel and .bzl file loads cc_test, qemu_cc_test, wrapped_cc_test
+// and wrapped_qemu_cc_test through //test/qemu's macros (so the
+// descriptor-leak census is linked), outside the macro files themselves and
+// non-gtest separate-module exceptions.
+std::vector<Refusal> TestMacrosLinkCensus(const SourceTree &tree);
+
 }  // namespace dcfs
 
 #endif  // DCFS_TOOLS_REPO_SHAPE_BUILD_TEXT_CHECKS_H_

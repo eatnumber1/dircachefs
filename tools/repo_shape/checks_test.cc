@@ -95,6 +95,9 @@ absl::btree_map<std::string, Fault> Faults() {
        {.path = "docs/rules/style/a.md", .text = "---\nwaits_for: F1\n---\n"}},
       {"shell_absent_defaults",
        {.path = "test/qemu/guest/a.sh", .text = "n=$(count) || echo 0\n"}},
+      {"test_macros_link_census",
+       {.path = "dcfs/BUILD.bazel",
+        .text = "load(\"@rules_cc//cc:defs.bzl\", \"cc_test\")\n"}},
       {"xfstests_slow_shards",
        {.path = "test/qemu/guest/xfstests.slow", .text = "generic/001\n"}},
   };
