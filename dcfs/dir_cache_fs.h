@@ -263,16 +263,16 @@ class DirCacheFS : private Bookkeeping {
   absl::Status CopyFileRange(FuseRequest &req, InodeId ino_in,
                              const CopyFileRangeRequest &request);
 
-  // lseek(2) of an open file with SEEK_DATA or SEEK_HOLE (the only whence
-  // the kernel sends: it answers SEEK_SET, SEEK_CUR and SEEK_END itself, and
-  // every directory's lseek, from the attributes it holds): the backing
-  // filesystem's answer on the file's shared backing fd, so that a sparse
-  // file has the holes it has there. Its error, ENXIO past the last data
-  // included, is the reply's. Except for an inode that has no passthrough
-  // and is open for writing: a store through a shared mapping may then sit
-  // in the kernel's page cache, not yet in the backing's holes, so it is
-  // answered as the kernel does without this operation, from the size
-  // alone (fs/fuse/file.c: fuse_lseek): all data, ENXIO at the size.
+  // lseek(2) of an open file with SEEK_DATA or SEEK_HOLE (the only whence the
+  // kernel sends: it answers SEEK_SET, SEEK_CUR and SEEK_END itself, and every
+  // directory's lseek, from the attributes it holds): the backing filesystem's
+  // answer on the file's shared backing fd, so that a sparse file has the holes
+  // it has there. Its error, ENXIO past the last data included, is the reply's.
+  // Except for an inode that has no passthrough and is open for writing: a
+  // store through a shared mapping may then sit in the kernel's page cache, not
+  // yet in the backing's holes, so it is answered as the kernel does without
+  // this operation, from the size alone (fs/fuse/file.c: fuse_lseek): all data,
+  // ENXIO at the size. Pinned: FuseRequestFactsTest.LseekDataAndHoleOnly
   absl::Status Lseek(FuseRequest &req, InodeId ino,
                      const LseekRequest &request);
 
@@ -1254,6 +1254,8 @@ class DirCacheFS : private Bookkeeping {
   // queued and unread when a signal or an abort stopped the daemon
   // (NoProgramHasOpen; StopEndsHold). A file kept for an earlier run's dead
   // connection stays that one's.
+  // Pinned: FusectlFactsTest.TheProbeWaitsForAPlainUnmountsTeardown
+  // Pinned: FusectlFactsTest.OpenFileAfterUmountLAfterAKill
   void EndOpensNoProgramHas();
   // DESTROY's, after any stop (row F3038; formal/dcfs_steps.tla,
   // StopEndsHold): ends the written hold of each file that no program can
@@ -1760,6 +1762,7 @@ class DirCacheFS : private Bookkeeping {
   // bounded gap: a walk of a name the kernel holds makes a new one where
   // btrfs finds the held one, and a held descriptor then follows it. Kept
   // and dropped with the kernel's last lookup of the nodeid.
+  // Read, not pinned: nothing rests on it
   absl::flat_hash_map<InodeId, ReplyAttr> placeholders_;
 
   // The last make of a name that was answered ESTALE (AskedAgain), until

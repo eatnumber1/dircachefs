@@ -988,6 +988,7 @@ absl::StatusOr<RootProbe> Probe(Context &ctx, const FileDescriptor &source_fd) {
   probe.filesystem = BackingFilesystemFor(probe.f_type, kernel.release);
   // ext4, xfs and btrfs report their exact byte limit (255; Linux v7.3-rc7
   // fs/ext4/super.c:7012, fs/xfs/xfs_super.c:982, fs/btrfs/super.c:1815).
+  // Pinned: NameLimitFactsTest.ANameOverStatfsNamelenIsEnametoolong
   probe.name_max = static_cast<size_t>(sfs.f_namelen);
   ASSIGN_OR_RETURN(probe.stx,
                    BackingStatx(source_fd, "", AT_EMPTY_PATH, kAttrMask));
@@ -5468,6 +5469,7 @@ absl::StatusOr<bool> NoOpenFileBeside(const FileDescriptor &reader) {
   // First the signal that would tell of the lease's break, SIGIO unless set,
   // which would end the daemon: no lease without it (ENOMEM: fs/fcntl.c:
   // f_owner_sig).
+  // Pinned: LeaseFactsTest.AnOpenMeanwhileIsToldToWaitAndTheHolderGoesOn
   RETURN_IF_ERROR(syscalls::fcntl<F_SETSIG>(reader, SignalIgnoredByDefault()));
   absl::Status lease = syscalls::fcntl<F_SETLEASE>(reader, F_WRLCK);
   // Another open file (fs/locks.c:check_conflicting_open, Linux v6.18).
@@ -5488,6 +5490,7 @@ struct NamedCapability {
 
 // Every capability the kernel headers name (credentials.h's kEveryCapability),
 // in order: include/uapi/linux/capability.h (Linux v6.18.68).
+// Pinned: SyscallsCredentialsTest.PrctlAndUnshareRefuseWhatTheKernelDoes
 constexpr std::array<NamedCapability, CAP_LAST_CAP + 1> kNamedCapabilities = {{
     {.cap = CAP_CHOWN, .name = "CAP_CHOWN"},
     {.cap = CAP_DAC_OVERRIDE, .name = "CAP_DAC_OVERRIDE"},
