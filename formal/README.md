@@ -3898,6 +3898,16 @@ workers; a loaded machine takes up to three times as long).
 | `MC_lifetime_stubs.cfg` | `lifetime_stubs_test` (medium) | 1 row id; the subvolumes of tree ids 1 and 2 at names 1 and 2, deleted and made again by the host (on tree id 3, with a new uuid) while dcfs runs or not, and a remount between runs that may hand a deleted one's tree id out again (`OutOfBand`; `ReferencedServed` then excludes subvolumes, whose answer once deleted is `ESTALE`). 358,330 on 2026-12-25. Run of 2026-12-15 on BuildBuddy's remote executors (`--config=remote`), when the stub counter gave way to derived nodeids; 344,314 on 2026-12-20, with the relink and without the kernel-refused link | 401,602 | 21 s |
 | `MC_lifetime_recovery.cfg` | `lifetime_recovery_test` (medium) | as `MC_lifetime.cfg` with 1 lookup and 1 open per nodeid and 2 crashes (one can come during the start's probe: steps 12.6, 12.6b); every property, `RecoveryIdempotent` included (every configuration checks it) | 33,108 (2026-12-25; 23,994 on 2026-12-20, with the relink; 23,082 before) | ~1 s |
 
+`dcfs/testonly/lifetime_machine.h` is the same model in C++, without the
+subvolumes, and with `LifetimeTable` in it: each step gives the table the inputs
+that the request gives it. The daemon uses that table for the counts of lookups
+alone as yet, and keeps `written_` and `removed_` itself (row F2004), so of
+those two the machine says nothing about the daemon. `lifetime_machine_test`
+goes through all its states, with the bounds of the first, second and last row
+above, and with three row ids. It has as many states as TLC finds, so a change
+of one of the two models shows there until the other has it too. With three row
+ids TLC finds 2,647,974 as well (2026-12-29, about a minute, not a test).
+
 Coverage (`-coverage 1`): on `MC_lifetime.cfg` every action fires except
 the subvolumes' (no `SubNames` there); `MC_lifetime_stubs.cfg` takes
 `LookupSub` (its one row id leaves `Create` nothing to make), and
