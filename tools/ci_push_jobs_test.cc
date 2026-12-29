@@ -51,7 +51,7 @@ class TreeChecksTest : public testing::Test {
 };
 
 TEST_F(TreeChecksTest, TheListsAreRead) {
-  EXPECT_THAT(run_.labels, SizeIs(Ge(6)));
+  EXPECT_THAT(run_.labels, SizeIs(Ge(7)));
   EXPECT_THAT(run_.labels, Contains("//tools:repo_shape_test"));
   ASSERT_THAT(run_.left_out, SizeIs(2));
   for (const auto &[list, labels] : run_.left_out) {

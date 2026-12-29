@@ -39,7 +39,9 @@ tools/warnings/BUILD.bazel | -Wno-error | the absent list of the external_compil
 tools/warnings/BUILD.bazel | -Wno-c++98-compat | the absent list of the external_compile tests | as -Wno-error: a flag an external compile must not carry
 dcfs/BUILD.bazel | -Wno-c++98-compat | the present list of warning_flags_compile_test | the deny-list entry that test requires on a compile of ours
 dcfs/BUILD.bazel | -Wno-unsafe-buffer-usage | the absent list of warning_flags_compile_test | the flag our C++ compiles must not carry (only our .c files)
-.bazelrc | -w | tools/base/fhtest.c | tools/base/fhtest.c is carried unmodified (tools/carried_copies.txt)
+.bazelrc | -Wno-implicit-int-conversion | tools/base/fhtest.c | tools/base/fhtest.c is carried unmodified (tools/carried_copies.txt)
+.bazelrc | -Wno-shorten-64-to-32 | tools/base/fhtest.c | tools/base/fhtest.c is carried unmodified (tools/carried_copies.txt)
+.bazelrc | -Wno-unsafe-buffer-usage | tools/base/fhtest.c | tools/base/fhtest.c is carried unmodified (tools/carried_copies.txt)
 .bazelrc | -Wno-global-constructors | tools/approved_settings_fixture.cc | the fixture holds an ABSL_FLAG, a global with a constructor
 tools/sqlite_proof/snapshot_proof.bzl | -w | SQLite's amalgamation, compiled for the proofs | the code is SQLite's, unchanged but for a planted break
 tools/release_build.bzl | -Wno-profile-instr-missing | the binaries built as the release is | a function the recorded workload did not have is no fault

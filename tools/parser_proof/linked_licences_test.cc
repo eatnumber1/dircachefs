@@ -71,7 +71,7 @@ TEST(LinkedLicencesTest, CodeUnderTheGplAloneIsNotLinkedWithDcfs) {
 TEST(LinkedLicencesTest, WhatHasNoLicenceGoesOnNoSide) {
   std::vector<std::string> unknown = {"@@new//:a.c", "@@mixed//:b.c", "a.c"};
   std::string_view why =
-      ": its repository has no licence in tools/licenses.json";
+      ": its repository has no licence in tools/licenses.bzl";
   for (ModuleSide side : {ModuleSide::kKernel, ModuleSide::kDcfs}) {
     EXPECT_THAT(Refused(unknown, side),
                 ElementsAre("@@new//:a.c" + std::string(why),
@@ -85,9 +85,9 @@ TEST(LinkedLicencesTest, AHeaderWhoseUseIsUnrestrictedGoesOnBothSides) {
     EXPECT_THAT(
         Refused({"@@lib//:layouts.h", "@@lib//:tool", "@@lib//:other.h"}, side),
         ElementsAre("@@lib//:tool: its repository has no licence in "
-                    "tools/licenses.json",
+                    "tools/licenses.bzl",
                     "@@lib//:other.h: its repository has no licence in "
-                    "tools/licenses.json"));
+                    "tools/licenses.bzl"));
   }
 }
 

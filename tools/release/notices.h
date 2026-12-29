@@ -7,7 +7,7 @@
 // graph: the components file (components.txt) names what the binary holds and
 // where its licence texts are, the versions come from the SBOM that the build
 // generates from the pins, the licence of what the link graph holds from
-// tools/licenses.json, and the texts from the files of the pinned archives,
+// tools/licenses.bzl, and the texts from the files of the pinned archives,
 // verbatim in code fences, each fence longer than any run of backticks in
 // its text so that the text cannot close it.
 #include <string>
@@ -27,7 +27,7 @@ namespace dcfs {
 // we carry, `//third_party/linux_uapi`), or several of them joined by commas,
 // or `-` for a component the toolchain brings in (it is in no label of the
 // graph). LICENCE is empty for a linked repository: it is
-// tools/licenses.json's. NOTE may be empty. A TEXT is the name of a file the
+// tools/licenses.bzl's. NOTE may be empty. A TEXT is the name of a file the
 // build passes in.
 struct Component {
   std::string sbom_name;
@@ -44,13 +44,13 @@ absl::StatusOr<std::vector<Component>> ParseComponents(std::string_view text);
 absl::StatusOr<absl::flat_hash_map<std::string, std::string>> SbomVersions(
     std::string_view cyclonedx_json);
 
-// The `decl` of tools/licenses.json: the SPDX id of a label prefix.
+// The `decl` of tools/licenses.bzl: the SPDX id of a label prefix.
 absl::StatusOr<absl::flat_hash_map<std::string, std::string>> LicenceDecls(
     std::string_view licenses_json);
 
-// The repositories (canonical names) that tools/licenses.json exempts as
+// The repositories (canonical names) that tools/licenses.bzl exempts as
 // carrying no linked code: Bazel's tools, platforms, rules_cc.
-// The declared licence of each whole repository of tools/licenses.json's
+// The declared licence of each whole repository of tools/licenses.bzl's
 // `decl`, by canonical name (`@@abseil-cpp+` is `abseil-cpp+`).
 absl::StatusOr<absl::flat_hash_map<std::string, std::string>> RepoLicences(
     std::string_view licenses_json);
@@ -105,7 +105,7 @@ absl::StatusOr<Sboms> ReadSboms(std::string_view shipped_json,
                                 std::string_view testonly_json);
 
 // Everything the bundle tool refuses before it makes the notices: the ways
-// `components` and the link graph, tools/licenses.json's exemptions and the
+// `components` and the link graph, tools/licenses.bzl's exemptions and the
 // shipped SBOM disagree (CheckComponents), or an input that cannot be read.
 std::vector<std::string> CheckInputs(const std::vector<Component> &components,
                                      std::string_view linked_deps,

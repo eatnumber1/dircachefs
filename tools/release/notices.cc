@@ -282,7 +282,7 @@ absl::StatusOr<std::string> VersionOf(const NoticesInput &input,
   return version->second;
 }
 
-// Its licence: the row's, else tools/licenses.json's for its repository; the
+// Its licence: the row's, else tools/licenses.bzl's for its repository; the
 // note follows.
 absl::StatusOr<std::string> LicenceOf(const NoticesInput &input,
                                       const Component &component) {
@@ -298,7 +298,7 @@ absl::StatusOr<std::string> LicenceOf(const NoticesInput &input,
     if (licence.empty()) {
       return absl::NotFoundError(absl::StrCat(
           "no licence of ", component.sbom_name,
-          ": none of its repositories has a decl in tools/licenses.json"));
+          ": none of its repositories has a decl in tools/licenses.bzl"));
     }
   }
   if (!component.note.empty()) absl::StrAppend(&licence, "; ", component.note);
