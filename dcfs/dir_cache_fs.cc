@@ -308,6 +308,7 @@ std::pair<size_t, std::string> MaxHeldFds(const DirCacheFS::Options &opts) {
 //
 // An errno dcfs chose (ProducedErrnoToStatus): the reply handler logs it at
 // ERROR, with `why`, once (docs/style.md 1.7).
+// Pinned: FuseAbsentNameFactsTest.EexistMakesTheKernelAskAgainAndEnospcDoesNot
 absl::Status CreatedButNotCompleted(InodeId parent, std::string_view name,
                                     const absl::Status &why) {
   return absl::StatusBuilder(ProducedErrnoToStatus(
@@ -1443,9 +1444,11 @@ absl::StatusOr<ReplyAttr> DirCacheFS::PlaceholderAttr(
   CachedAttr &attr = reply.attr;
   attr.valid = true;
   // S_IFDIR | S_IRUGO | S_IWUSR | S_IXUGO (fs/btrfs/inode.c:new_simple_dir).
+  // Pinned: SubvolFactsTest.APlaceholderIsMadeAnewAtEachInstantiation
   attr.st.st_mode = S_IFDIR | S_IRUSR | S_IRGRP | S_IROTH | S_IWUSR | S_IXUSR |
                     S_IXGRP | S_IXOTH;
   // fs/inode.c:inode_init_always_gfp, Linux v6.18.
+  // Pinned: SubvolFactsTest.APlaceholderIsMadeAnewAtEachInstantiation
   attr.st.st_nlink = 1;
   attr.st.st_rdev = 0;
   attr.st.st_size = 0;
@@ -2576,6 +2579,7 @@ absl::StatusOr<NewChild> DirCacheFS::CreateChild(
   // (fs/fuse/dir.c: create_new_entry, fuse_create_open, fuse_dir_changed,
   // Linux v7.3-rc7): dropped, after phase 3, success or not
   // (formal/kcache.tla's drop_after_change and error_paths).
+  // Read, not pinned: nothing rests on it
   DropKernelAttrs(std::to_array({parent}), "create");
   if (!child.ok()) {
     // A probe that found the name gone again (ENOENT, before any statx saw
@@ -2592,6 +2596,7 @@ absl::StatusOr<NewChild> DirCacheFS::CreateChild(
     // error reply on which the kernel drops its negative entry of the name
     // (fs/fuse/dir.c: create_new_entry, fuse_atomic_open, Linux v7.3-rc7;
     // formal/kcache.tla's create_error), so that its next lookup finds it.
+    // Pinned: FuseAbsentNameFactsTest.EexistMakesTheKernelAskAgainAndEnospcDoesNot
     if (!probed) {
       return CreatedButNotCompleted(parent, name,
                                     absl::StatusBuilder(child.status())
@@ -2730,6 +2735,8 @@ auto InItsOwnNamespace(const FuseRequest &req ABSL_ATTRIBUTE_LIFETIME_BOUND,
 // asked before it sent the request, and it does not ask this. Unknown is taken
 // as held here (F3193): where dcfs runs in a pid namespace of its own, that is
 // every root outside it, the machine's too.
+// Pinned: SetidFactsTest.ARootChownOfNothingClearsSetuidAndSetgidByTheGroupRule
+// Pinned: SetidFactsTest.AChownOfNothingAtBobsFsuidWithCapFsetidKeepsSetgid
 absl::Status SetCapabilitiesForChown(const FuseRequest &req,
                                      const ProcDir &proc,
                                      const AttrUpdate &update,
@@ -2752,6 +2759,8 @@ absl::Status SetCapabilitiesForChown(const FuseRequest &req,
 // FUSE_SETXATTR_ACL_KILL_SGID, needs FUSE_SETXATTR_EXT, which libfuse 3.18.2
 // would not hand over (lib/fuse_lowlevel.c:_do_setxattr; kernel_facts_test's
 // FuseAclFactsTest). No other xattr's set changes the mode.
+// Pinned: SetidFactsTest.AnAccessAclClearsSetgidOutsideTheGroupWithoutCapFsetid
+// Pinned: SetidFactsTest.ANamespacedCapFsetidNeedsBothIdsMapped
 absl::Status DirCacheFS::SetCapFsetidForAcl(const FuseRequest &req, InodeId id,
                                             const CachedAttr &row,
                                             Credentials &caller) {
@@ -2979,6 +2988,7 @@ absl::Status DirCacheFS::Lookup(FuseRequest &req, InodeId parent,
     // A subvolume's row is gone after a wipe: its ".." is found again from
     // its tree id (the kernel reconnecting a directory decoded from a
     // handle, fs/exportfs/expfs.c:reconnect_path).
+    // Pinned: FuseHandlesTest.AForgottenDirectoryIsReconnectedToTheRoot
     if (IsSubvolumeStub(parent) &&
         absl::IsNotFound(GetSubvolume(ctx_, parent).status())) {
       ASSIGN_OR_RETURN(InodeId up, SubvolumeParent(ctx_, parent));
@@ -3385,6 +3395,8 @@ absl::Status DirCacheFS::RemoveChild(FuseRequest &req, InodeId parent,
   // this request until the reply (Linux v7.3-rc7 fs/namei.c:
   // filename_unlinkat's and filename_rmdir's start_dirop). Phase 1 refuses
   // nothing (the invariant checker's no-phase-1-refusal).
+  // Pinned: FuseDirectoryLockFactsTest.NoOtherChangeIsSentBeforeTheReply
+  // Pinned: PassthroughRightsFactsTest.NoOtherChangeIsSentWhileRmdirWaits
   ASSIGN_OR_RETURN(LookupResult child, LookupOrPopulate(ctx_, parent, name));
   // Model: UnlinkPhase1's ENOENT branch, if not found.
   ctx_.events->NameResolved(ctx_, parent, name,
@@ -3459,6 +3471,7 @@ absl::Status DirCacheFS::RemoveChild(FuseRequest &req, InodeId parent,
   // attr_version (fs/fuse/dir.c: fuse_unlink, fuse_dir_changed, Linux
   // v7.3-rc7): both dropped, after phase 3 (formal/kcache.tla's
   // drop_after_change).
+  // Read, not pinned: nothing rests on it
   DropKernelAttrs(std::to_array({parent, child.id}), kOp);
   return req.ReplyErrno(0);
 }
@@ -3684,6 +3697,7 @@ absl::Status DirCacheFS::Rename(FuseRequest &req, InodeId parent,
                                 std::string_view newname, unsigned int flags) {
   // The kernel's own check (fs/namei.c:6288-6293, Linux v7.3-rc7,
   // filename_renameat2; fs/fuse/dir.c:1319-1320, fuse_rename2).
+  // Pinned: NameCallsFactsTest.EachCallDoesWhatItsStandInDoes
   if (!RenameTakesFlags(flags)) return req.ReplyErrno(EINVAL);
   // Out of or into a stub: across the boundary.
   if (IsStub(parent)) return RefuseStub(req, parent, "rename", EXDEV);
@@ -3703,6 +3717,7 @@ absl::Status DirCacheFS::Rename(FuseRequest &req, InodeId parent,
   // __start_renaming's lock_rename). Phase 1 refuses nothing (the invariant
   // checker's no-phase-1-refusal; formal/ finding rename_stale_source is
   // what a change of the entries would do).
+  // Pinned: FuseDirectoryLockFactsTest.NoOtherChangeIsSentBeforeTheReply
   ASSIGN_OR_RETURN(LookupResult src, LookupOrPopulate(ctx_, parent, name));
   // Model: RenameResolveDst.
   ctx_.events->NameResolved(ctx_, parent, name,
@@ -3807,6 +3822,7 @@ absl::Status DirCacheFS::Rename(FuseRequest &req, InodeId parent,
   // fuse_dir_changed, fuse_update_ctime, Linux v7.3-rc7): every inode the
   // rename changed is dropped, after phase 3 (formal/kcache.tla's
   // drop_after_change).
+  // Read, not pinned: nothing rests on it
   DropKernelAttrs(plan->changed.Span(), "Rename");
   return req.ReplyErrno(0);
 }
@@ -4096,6 +4112,7 @@ absl::Status DirCacheFS::LinkNotCompleted(InodeId src, InodeId newparent,
   // create_new_entry, Linux v7.3-rc7), except that EEXIST drops the entry:
   // so src's attributes are dropped and the reply is EEXIST, as a create's
   // is (CreatedButNotCompleted; formal/kcache.tla's error_paths).
+  // Pinned: FuseAbsentNameFactsTest.EexistMakesTheKernelAskAgainAndEnospcDoesNot
   DropKernelAttrs(std::to_array({src}), "Link");
   return CreatedButNotCompleted(newparent, newname, why);
 }
@@ -4407,6 +4424,7 @@ absl::Status DirCacheFS::OpenInode(FuseRequest &req, InodeId id,
   // this same call against the now-invalidated row -- which must come
   // back ESTALE again, not ENOENT. A removed object (step 23.2) is
   // answered by its record (reopened through its descriptor below).
+  // Pinned: FuseRequestFactsTest.AnOpenAnsweredEstaleRetriesOnceWithReval
   ASSIGN_OR_RETURN(ReplyAttr reply, RequireAttrOrRemoved(id));
   ASSIGN_OR_RETURN(reply, FreshAttr(id, reply));
   // The kernel calls opendir(), not open(), on a directory, so this would
