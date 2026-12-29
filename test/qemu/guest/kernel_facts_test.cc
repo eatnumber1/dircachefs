@@ -201,9 +201,12 @@ absl::StatusOr<std::vector<std::string>> EventsOfASysctlWrite(
     uint32_t mask) {
   ASSIGN_OR_RETURN(int64_t old_value, ReadSysctl(watch_path));
   ASSIGN_OR_RETURN(FileDescriptor fd, syscalls::open(write_path, O_RDWR));
-  absl::Cleanup restore = [&] {
+  auto restore_value = [&fd, old_value]() -> absl::Status {
     std::string text = absl::StrCat(old_value);
-    (void)BackingPwrite(fd, text.data(), text.size(), 0);
+    return BackingPwrite(fd, text.data(), text.size(), 0).status();
+  };
+  absl::Cleanup restore = [&restore_value] {
+    LogIfFailed(restore_value(), "restoring sysctl value");
   };
   ASSIGN_OR_RETURN(Notifier notifier, Notifier::Create());
   RETURN_IF_ERROR(notifier.Watch(watch_path, mask));
@@ -214,7 +217,10 @@ absl::StatusOr<std::vector<std::string>> EventsOfASysctlWrite(
   if (now != old_value + 1) {
     return absl::InternalError("the write did not take");
   }
-  return notifier.DrainText();
+  ASSIGN_OR_RETURN(std::vector<std::string> events, notifier.DrainText());
+  std::move(restore).Cancel();
+  RETURN_IF_ERROR(restore_value());
+  return events;
 }
 
 absl::StatusOr<std::vector<std::string>> EventsOfASysctlWrite(
@@ -236,9 +242,12 @@ absl::StatusOr<WriteAndControlEvents> EventsOfAWriteAndOfAControl(
   ASSIGN_OR_RETURN(int64_t old_value, ReadSysctl(watch_path));
   ASSIGN_OR_RETURN(FileDescriptor other, syscalls::open(write_path, O_RDWR));
   ASSIGN_OR_RETURN(FileDescriptor same, syscalls::open(watch_path, O_RDWR));
-  absl::Cleanup restore = [&] {
+  auto restore_value = [&same, old_value]() -> absl::Status {
     std::string text = absl::StrCat(old_value);
-    (void)BackingPwrite(same, text.data(), text.size(), 0);
+    return BackingPwrite(same, text.data(), text.size(), 0).status();
+  };
+  absl::Cleanup restore = [&restore_value] {
+    LogIfFailed(restore_value(), "restoring sysctl value");
   };
   ASSIGN_OR_RETURN(Notifier notifier, Notifier::Create());
   RETURN_IF_ERROR(notifier.Watch(watch_path, mask));
@@ -257,6 +266,8 @@ absl::StatusOr<WriteAndControlEvents> EventsOfAWriteAndOfAControl(
     (fd == &other ? events.through_write_path : events.through_watch_path) =
         std::move(drained);
   }
+  std::move(restore).Cancel();
+  RETURN_IF_ERROR(restore_value());
   return events;
 }
 
@@ -302,7 +313,8 @@ TEST(SysctlInotifyTest, AHeldFileKeepsItsWatchThroughDropCaches) {
   ASSERT_OK_AND_ASSIGN(FileDescriptor writer, syscalls::open(path, O_RDWR));
   absl::Cleanup restore = [&] {
     std::string text = absl::StrCat(old_value);
-    (void)BackingPwrite(writer, text.data(), text.size(), 0);
+    EXPECT_THAT(BackingPwrite(writer, text.data(), text.size(), 0),
+                IsOkAndHolds(text.size()));
   };
   std::string text = absl::StrCat(old_value + 1);
   ASSERT_THAT(BackingWrite(writer, text.data(), text.size()),
@@ -391,8 +403,8 @@ class ScratchMount {
 
   ~ScratchMount() {
     if (dir_.empty()) return;
-    (void)BackingUmount2(dir_, 0);
-    (void)BackingUnlinkat(DirFd::kCwd, dir_, AT_REMOVEDIR);
+    EXPECT_THAT(BackingUmount2(dir_, 0), IsOk());
+    EXPECT_THAT(BackingUnlinkat(DirFd::kCwd, dir_, AT_REMOVEDIR), IsOk());
   }
 
   const std::string &dir() const { return dir_; }
@@ -411,7 +423,8 @@ class ScratchMount {
         BackingMount(source.c_str(), dir, fstype ? type.c_str() : nullptr,
                      bind ? MS_BIND : 0, nullptr);
     if (!mounted.ok()) {
-      (void)BackingUnlinkat(DirFd::kCwd, dir, AT_REMOVEDIR);
+      LogIfFailed(BackingUnlinkat(DirFd::kCwd, dir, AT_REMOVEDIR),
+                  "removing scratch mount directory after mount failed");
       return mounted;
     }
     return ScratchMount(std::move(dir));
@@ -482,7 +495,8 @@ TEST(SysctlInotifyTest, PollOfASysctlWithoutPollTableReportsNoChange) {
   ASSERT_OK_AND_ASSIGN(FileDescriptor writer, syscalls::open(path, O_RDWR));
   absl::Cleanup restore = [&] {
     std::string text = absl::StrCat(old_value);
-    (void)BackingPwrite(writer, text.data(), text.size(), 0);
+    EXPECT_THAT(BackingPwrite(writer, text.data(), text.size(), 0),
+                IsOkAndHolds(text.size()));
   };
   std::string text = absl::StrCat(old_value + 1);
   ASSERT_THAT(BackingWrite(writer, text.data(), text.size()),
@@ -505,7 +519,8 @@ TEST(SysctlInotifyTest, PollOfASysctlWithoutPollTableReportsNoChange) {
   ASSERT_OK_AND_ASSIGN(FileDescriptor name_writer,
                        syscalls::open(hostname_path, O_RDWR));
   absl::Cleanup restore_name = [&] {
-    (void)BackingPwrite(name_writer, old_name.data(), old_name.size(), 0);
+    EXPECT_THAT(BackingPwrite(name_writer, old_name.data(), old_name.size(), 0),
+                IsOkAndHolds(old_name.size()));
   };
   std::string new_name = absl::StrCat(old_name, "x");
   ASSERT_THAT(BackingWrite(name_writer, new_name.data(), new_name.size()),
@@ -1283,7 +1298,7 @@ absl::StatusOr<Holder> StartHolder(const std::vector<std::string> &paths) {
       // Left open: the child stops holding it.
       std::move(*fd).Leak();
     }
-    syscalls::kill(syscalls::getpid(), SIGSTOP).IgnoreError();
+    if (!syscalls::kill(syscalls::getpid(), SIGSTOP).ok()) syscalls::_exit(1);
     syscalls::_exit(0);
   }
   Holder holder{.pid = pid};
@@ -1770,7 +1785,8 @@ TEST_F(AbortedJournalFactsTest, WritesAfterTheAbortAreRefused) {
       ASSERT_THAT(dm_->Switch("linear", kWorks), IsOk());
       // The write that finds the abort. Its answer, and every other kind's, is
       // pinned by kernel_facts_ext4_fsync_test.
-      Mkdir(Path(mount_point_, absl::StrCat("after", pass))).IgnoreError();
+      ASSERT_THAT(Mkdir(Path(mount_point_, absl::StrCat("after", pass))),
+                  Not(IsOk()));
       steps.push_back(
           absl::StrCat("read-only in statvfs: ", ReadOnlyInStatvfs(root)));
       steps.push_back(absl::StrCat("syncfs: ", Result(BackingSyncfs(root))));
@@ -2005,12 +2021,16 @@ TEST(FuseDeviceFactsTest, AKilledCallersUnreadRequestLeavesTheDevice) {
   // The caller: its stat waits for the server's answer until it is killed.
   ASSERT_OK_AND_ASSIGN(pid_t pid, syscalls::fork());
   if (pid == 0) {
-    syscalls::stat(Path(mnt, "x")).IgnoreError();
+    // The parent sends SIGKILL while stat is blocked waiting for the FUSE
+    // server; returning means the request ended before the kill.
+    LogIfFailed(syscalls::stat(Path(mnt, "x")), "blocked stat in FUSE child");
     syscalls::_exit(0);
   }
   absl::Cleanup reap = [&] {
-    syscalls::kill(pid, SIGKILL).IgnoreError();
-    syscalls::waitpid(pid, nullptr, 0).IgnoreError();
+    // Runs only if an ASSERT fails before the explicit kill and waitpid below;
+    // the child may already have exited, so ESRCH on kill is expected.
+    EXPECT_THAT(OkIfErrno(syscalls::kill(pid, SIGKILL), ESRCH), IsOk());
+    EXPECT_THAT(syscalls::waitpid(pid, nullptr, 0), IsOk());
   };
   ASSERT_OK_AND_ASSIGN(FileDescriptor caller, syscalls::pidfd_open(pid));
   // The caller's request is queued, or it ended without asking (a failure).

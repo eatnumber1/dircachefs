@@ -69,6 +69,8 @@ namespace {
 
 using ::absl_testing::IsOk;
 using ::absl_testing::IsOkAndHolds;
+using ::absl_testing::StatusIs;
+using ::testing::AnyOf;
 using ::testing::StartsWith;
 
 constexpr std::string_view kFstype = DCFS_BACKING_FSTYPE;
@@ -104,7 +106,9 @@ class RemountFactsTest : public ::testing::Test {
  protected:
   void SetUp() override {
     ASSERT_OK_AND_ASSIGN(disk_, FaultDisk::Wrap("fremount", kDisk));
-    Mkdir(kSrc).IgnoreError();  // the guest may have it
+    // The guest or an earlier case may already have kSrc.
+    ASSERT_THAT(Mkdir(kSrc),
+                AnyOf(IsOk(), StatusIs(absl::StatusCode::kAlreadyExists)));
     ASSERT_THAT(MountFs(*disk_), IsOk());
     mounted_ = true;
     ASSERT_OK_AND_ASSIGN(QuietWriteback quiet, QuietWriteback::Pin());

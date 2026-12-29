@@ -132,9 +132,9 @@ int64_t CountDirents(std::span<const char> records) {
       BackingOpenat(DirFd::kCwd, dir, O_RDONLY | O_DIRECTORY);
   ExitUnlessOk(fd.status());
   constexpr char kByte = 'o';
-  BackingWrite(ready, &kByte, sizeof(kByte)).IgnoreError();
+  ExitUnlessOk(BackingWrite(ready, &kByte, sizeof(kByte)).status());
   char cue = 0;
-  BackingRead(go, &cue, sizeof(cue)).IgnoreError();
+  ExitUnlessOk(BackingRead(go, &cue, sizeof(cue)).status());
   Listing listing;
   absl::btree_set<std::string> names;
   std::array<char, kDirentBufferBytes> buffer = {};
@@ -152,14 +152,14 @@ int64_t CountDirents(std::span<const char> records) {
     if (first) listing.first_call_entries = count;
     first = false;
     listing.entries += count;
-    ForEachDirentName(records, [&](std::string_view name) {
+    ExitUnlessOk(ForEachDirentName(records, [&](std::string_view name) {
       if (!names.insert(std::string(name)).second) {
         ++listing.names_twice;
       }
-    }).IgnoreError();
+    }));
   }
   listing.handler_ran = g_handler_ran;
-  BackingWrite(report, &listing, sizeof(listing)).IgnoreError();
+  ExitUnlessOk(BackingWrite(report, &listing, sizeof(listing)).status());
   syscalls::_exit(0);
 }
 
@@ -201,7 +201,9 @@ class BlockedDiskTest : public ::testing::Test {
   void TearDown() override {
     if (dm_ != nullptr) EXPECT_THAT(dm_->Resume(), IsOk());
     if (caller_pid_ != 0) {
-      syscalls::kill(caller_pid_, SIGKILL).IgnoreError();
+      // ESRCH if the caller was already reaped before TearDown.
+      EXPECT_THAT(OkIfErrno(syscalls::kill(caller_pid_, SIGKILL), ESRCH),
+                  IsOk());
       int status = 0;
       EXPECT_THAT(syscalls::waitpid(caller_pid_, &status, 0), IsOk());
       caller_pid_ = 0;
@@ -256,9 +258,9 @@ class BlockedDiskTest : public ::testing::Test {
     caller_pid_ = pid;
     // The ends that are the child's: a child that dies in its setup then ends
     // the parent's reads, which would otherwise hang.
-    ready.second.Close().IgnoreError();
-    go.first.Close().IgnoreError();
-    report.second.Close().IgnoreError();
+    RETURN_IF_ERROR(ready.second.Close());
+    RETURN_IF_ERROR(go.first.Close());
+    RETURN_IF_ERROR(report.second.Close());
     char byte = 0;
     ASSIGN_OR_RETURN(size_t said,
                      BackingRead(ready.first, &byte, sizeof(byte)));
@@ -318,7 +320,7 @@ absl::StatusOr<Caller> StartCaller(bool handles,
       syscalls::_exit(kSetupFailed);
     }
     constexpr char kReady = 'r';
-    BackingWrite(ready.second, &kReady, sizeof(kReady)).IgnoreError();
+    ExitUnlessOk(BackingWrite(ready.second, &kReady, sizeof(kReady)).status());
     absl::Status status = call();
     if (status.ok()) {
       syscalls::_exit(g_handler_ran != 0 ? kCallWorkedAfterTheHandler
@@ -329,7 +331,7 @@ absl::StatusOr<Caller> StartCaller(bool handles,
   }
   // The end that is the child's: a child that dies in its setup then ends
   // the parent's read, which would otherwise hang.
-  ready.second.Close().IgnoreError();
+  RETURN_IF_ERROR(ready.second.Close());
   Caller caller;
   caller.pid = pid;
   ASSIGN_OR_RETURN(caller.pidfd, syscalls::pidfd_open(pid));
