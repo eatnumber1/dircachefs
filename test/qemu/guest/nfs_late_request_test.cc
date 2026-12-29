@@ -176,13 +176,17 @@ TEST_F(NfsLateRequestTest, TheNextRunSeesARenameThatTheServerDoesLater) {
   ASSERT_THAT(done_.NextWith({"OP_RENAME", " status=0"}), IsOk());
   ASSERT_THAT(ListDirectory(OnServer("")),
               IsOkAndHolds(UnorderedElementsAre("known", "new")));
+  // Until the client has the answer to that RENAME, it goes on saying that
+  // there is no "new", also to a stat that asks for the server's word. The
+  // answer to a second change tells it that the directory is another one.
+  ASSERT_THAT(WriteFile(OnClient("later"), "text"), IsOk());
   EXPECT_EQ(ErrorOfStat(Through("new")), 0);
   // What the client itself says: Linux 7.3's may go on finding the old name,
   // which it does not ask for while it has a delegation of the file
   // (fs/nfs/dir.c:nfs_do_lookup_revalidate, nfs_verifier_is_delegated).
   EXPECT_EQ(ErrorOfStat(Through("old")), ErrorOfStat(OnClient("old")));
   EXPECT_THAT(ListDirectory(Through("")),
-              IsOkAndHolds(UnorderedElementsAre("known", "new")));
+              IsOkAndHolds(UnorderedElementsAre("known", "new", "later")));
   run.reset();
   EXPECT_THAT(BackingUmount2(Outside(kMnt), MNT_DETACH), IsOk());
 }
