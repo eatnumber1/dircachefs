@@ -15,6 +15,7 @@
 #include <signal.h>
 #include <sys/mount.h>  // IWYU pragma: keep (MS_* and MNT_* macros)
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include <cerrno>
@@ -572,6 +573,38 @@ TEST_F(MountDcfsTest, FsckNeedsTheMountsOptions) {
               Exits(kFsckOperational, HasSubstr("fstab")));
   EXPECT_THAT(Fsck({"-n", "-o", "ro", std::string(kSource)}),
               Exits(kFsckOperational, HasSubstr("cache_db")));
+}
+
+// No proof: tried crux-llvm, which cannot run a live FUSE mount or the Linux
+// VFS creating a cache database through a dangling symlink.
+// Through a dangling symlink whose target directory exists, the daemon starts
+// cold (putting the database and mark beside the target) and fsck --with-source
+// checks the cache through the link.
+TEST_F(MountDcfsTest, DaemonStartsColdThroughDanglingLinkAndFsckWithSource) {
+  std::string real_dir = "/tmp/fsck_symlink_real";
+  ASSERT_THAT(Mkdir(real_dir), IsOk());
+  std::string target = absl::StrCat(real_dir, "/target.db");
+  std::string link = "/tmp/fsck_symlink.db";
+  ASSERT_THAT(syscalls::symlink(target, link), IsOk());
+  std::string opt = absl::StrCat("cache_db=", link);
+  std::string source = std::string(kSource);
+
+  ASSERT_THAT(MountDcfs(opt), Exits(0, ""));
+  ASSERT_OK_AND_ASSIGN(Daemon daemon, TheDaemon());
+  EXPECT_THAT(ReadFileToString(absl::StrCat(kMnt, "/file_0")),
+              IsOkAndHolds("content 0"));
+  EXPECT_THAT(UnmountAndAwait(daemon), IsOk());
+  ASSERT_OK_AND_ASSIGN(struct stat link_st,
+                       BackingFstatat(DirFd::kCwd, link, AT_SYMLINK_NOFOLLOW));
+  EXPECT_TRUE(S_ISLNK(link_st.st_mode));
+  EXPECT_THAT(syscalls::stat(target), IsOk());
+  EXPECT_THAT(syscalls::stat(absl::StrCat(target, "-recorded")), IsOk());
+  EXPECT_THAT(syscalls::stat(absl::StrCat(link, "-recorded")).status(),
+              FailsWith(ENOENT));
+  EXPECT_THAT(
+      Fsck({"-n", "--with-source", "-o", opt, source}),
+      Exits(0, AllOf(HasSubstr(link), HasSubstr(target), HasSubstr(": clean"),
+                     HasSubstr("0 differences"))));
 }
 
 }  // namespace

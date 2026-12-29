@@ -2,6 +2,7 @@
 #include "dcfs/fsck.h"
 
 #include <fcntl.h>
+#include <linux/limits.h>
 // WIFEXITED and WEXITSTATUS: misc-include-cleaner
 // attributes the POSIX macros to this C header (docs/style.md, "A POSIX
 // macro").
@@ -26,6 +27,7 @@
 #include "absl/algorithm/container.h"
 #include "absl/base/nullability.h"
 #include "absl/container/fixed_array.h"
+#include "absl/functional/function_ref.h"
 #include "absl/log/log.h"
 #include "absl/status/status.h"
 #include "absl/status/status_builder.h"
@@ -236,8 +238,7 @@ Finding Inspect(const std::string &path) {
                        "has schema version ", *version, ", newer than the ",
                        kSchemaVersion,
                        " this dcfs knows: it was written by a newer "
-                       "dcfs and is not corrupt; use that dcfs; otherwise ",
-                       DeleteDatabaseAdvice(EscapeBytes(path)))};
+                       "dcfs and is not corrupt; use that dcfs; otherwise ")};
   }
   if (*version < 1) {
     return Corrupt(absl::StrCat("holds schema version ", *version,
@@ -467,8 +468,183 @@ void SayNamelessRows(const SourceComparison &found, const SourceToCompare &what,
                 Count(stay, "row"), why);
 }
 
-// Deletes the cache database at `path`, whose lock the caller holds.
-absl::Status DeleteDatabase(const std::string &path) {
+// Collapses consecutive '/' in `path` so redundant slashes do not look like a
+// symlink when comparing with the kernel's canonical path.
+std::string CollapseSlashes(std::string_view path) {
+  std::string out;
+  out.reserve(path.size());
+  for (char c : path) {
+    if (c == '/' && !out.empty() && out.back() == '/') continue;
+    out.push_back(c);
+  }
+  return out;
+}
+
+// How messages name the cache database: the path the user gave, with the real
+// one added when they differ (e.g. a symlink or a relative path), and the path
+// that deletion advice names (the real one when they differ).
+struct DisplayPaths {
+  std::string shown;
+  std::string advice;
+};
+
+DisplayPaths PathsForMessages(std::string_view given, std::string_view target) {
+  std::string escaped_given = EscapeBytes(given);
+  if (target == CollapseSlashes(given)) {
+    return {.shown = escaped_given, .advice = escaped_given};
+  }
+  std::string escaped_target = EscapeBytes(target);
+  return {.shown = absl::StrCat(escaped_given, " (-> ", escaped_target, ")"),
+          .advice = std::move(escaped_target)};
+}
+
+// Linux include/linux/namei.h MAXSYMLINKS (40); one more iteration reads the
+// final missing target after 40 links. Read, not pinned: caps a concurrent
+// symlink loop after ENOENT; if the kernel allows more hops, a chain longer
+// than 40 fails with ELOOP.
+constexpr int kMaxSymlinkSteps = 41;
+
+struct ParentAndName {
+  std::string_view parent;
+  std::string_view name;
+};
+
+// Splits `path` at its last '/': "/a/b" -> ("/a", "b"), "/b" -> ("/", "b"),
+// "b" -> (".", "b").
+ParentAndName SplitParentAndName(std::string_view path) {
+  size_t slash = path.rfind('/');
+  if (slash == std::string_view::npos) return {.parent = ".", .name = path};
+  return {.parent = slash == 0 ? "/" : path.substr(0, slash),
+          .name = path.substr(slash + 1)};
+}
+
+// Joins a directory path `dir` and a relative path `name`.
+std::string JoinDirAndName(std::string_view dir, std::string_view name) {
+  if (dir == "/") return absl::StrCat("/", name);
+  return absl::StrCat(dir, "/", name);
+}
+
+absl::StatusOr<std::string> ReadLinkAt(const FileDescriptor &dir,
+                                       std::string_view name) {
+  absl::FixedArray<char> buffer(PATH_MAX);
+  ASSIGN_OR_RETURN(size_t length,
+                   BackingReadlinkat(dir, name, buffer.data(), buffer.size()));
+  return std::string(buffer.data(), length);
+}
+
+CacheReport OperationalError(std::string line) {
+  return {.status = kFsckOperational, .lines = {std::move(line)}};
+}
+
+CacheReport CannotOpen(std::string_view shown, const absl::Status &err) {
+  return OperationalError(
+      absl::StrCat("cannot open the cache database ", shown, ": ", err));
+}
+
+struct MissingLink {
+  bool followed = false;         // true if at least one symlink was followed
+  FileDescriptor dir;            // target's directory, or link's dir if missing
+  std::string name = {};         // final basename when `error` is OK
+  std::string missing_dir = {};  // parent that could not be opened
+  absl::Status error = absl::OkStatus();
+};
+
+// Follows a dangling symlink chain starting at `name` in `dir`, using directory
+// descriptors alone (no realpath(3)).
+MissingLink WalkMissingLink(FileDescriptor dir, std::string name) {
+  bool followed = false;
+  for (int step = 0; step < kMaxSymlinkSteps; ++step) {
+    absl::StatusOr<std::string> target = ReadLinkAt(dir, name);
+    if (!target.ok()) {
+      return {.followed = followed,
+              .dir = std::move(dir),
+              .name = std::move(name),
+              .error = StatusToErrno(target.status()) == ENOENT
+                           ? absl::OkStatus()
+                           : target.status()};
+    }
+    followed = true;
+    ParentAndName next = SplitParentAndName(*target);
+    if (next.parent != ".") {
+      absl::StatusOr<FileDescriptor> next_dir =
+          BackingOpenat(dir, next.parent, O_PATH | O_DIRECTORY);
+      if (!next_dir.ok()) {
+        return {.followed = true,
+                .dir = std::move(dir),
+                .missing_dir = std::string(next.parent),
+                .error = next_dir.status()};
+      }
+      dir = *std::move(next_dir);
+    }
+    name = std::string(next.name);
+  }
+  return {.followed = true,
+          .dir = std::move(dir),
+          .error = ErrnoToStatus(ELOOP, "too many levels of symbolic links")};
+}
+
+// Handles ENOENT from opening `given`: a plain missing path or a dangling
+// symlink whose target directory exists is status 0; a dangling symlink whose
+// target directory is missing is status 8 (the daemon creates only the parent
+// of cache_db as written, so the next mount fails with ENOENT).
+CacheReport CheckMissingCache(
+    std::string_view given, std::string_view shown, std::string_view name,
+    absl::StatusOr<FileDescriptor> parent_dir,
+    absl::FunctionRef<absl::StatusOr<std::string>(const FileDescriptor &)>
+        canonical_of) {
+  CacheReport report;
+  if (!parent_dir.ok()) {
+    const absl::Status &err = parent_dir.status();
+    if (StatusToErrno(err) != ENOENT) return CannotOpen(shown, err);
+    report.lines.push_back(absl::StrCat("no cache database at ", shown,
+                                        ": the next mount starts cold"));
+    return report;
+  }
+  MissingLink missing =
+      WalkMissingLink(*std::move(parent_dir), std::string(name));
+  if (!missing.followed && missing.error.ok()) {
+    report.lines.push_back(absl::StrCat("no cache database at ", shown,
+                                        ": the next mount starts cold"));
+    return report;
+  }
+  absl::StatusOr<std::string> dir_path = canonical_of(missing.dir);
+  if (!dir_path.ok()) {
+    return OperationalError(absl::StrCat("cannot name the cache database ",
+                                         shown, ": ", dir_path.status()));
+  }
+  if (!missing.error.ok()) {
+    if (missing.missing_dir.empty()) return CannotOpen(shown, missing.error);
+    std::string missing_dir =
+        missing.missing_dir.starts_with('/')
+            ? missing.missing_dir
+            : JoinDirAndName(*dir_path, missing.missing_dir);
+    return OperationalError(absl::StrCat(
+        "cannot open the cache database ", shown, ": the target directory ",
+        EscapeBytes(missing_dir), " is missing (", missing.error, ")"));
+  }
+  DisplayPaths paths =
+      PathsForMessages(given, JoinDirAndName(*dir_path, missing.name));
+  report.lines.push_back(absl::StrCat("no cache database at ", paths.shown,
+                                      ": the next mount starts cold"));
+  return report;
+}
+
+// Deletes the cache database at `path`, whose lock `locked` holds, only if
+// `path` (without following a link) still names the locked inode.
+absl::Status DeleteDatabase(const std::string &path,
+                            const FileDescriptor &locked) {
+  ASSIGN_OR_RETURN(struct stat held, BackingFstat(locked));
+  absl::StatusOr<struct stat> named =
+      BackingFstatat(DirFd::kCwd, path, AT_SYMLINK_NOFOLLOW);
+  if (!named.ok()) {
+    return absl::StatusBuilder(std::move(named).status())
+           << EscapeBytes(path) << " no longer names the locked database";
+  }
+  if (std::pair(named->st_dev, named->st_ino) !=
+      std::pair(held.st_dev, held.st_ino)) {
+    return FailedPreconditionErrorBuilder()
+           << EscapeBytes(path) << " no longer names the locked database";
+  }
   for (std::string_view suffix : std::to_array<std::string_view>(
            {"", "-wal", "-shm", CacheMark::kSuffix})) {
     absl::Status removed =
@@ -483,12 +659,12 @@ absl::Status DeleteDatabase(const std::string &path) {
 
 // The cache at `path` was left by a disk that failed, as `failure` says. No
 // mount of it lives (CompareWithSource). The exit status.
-int DeleteAfterStorageFailure(const std::string &path,
+int DeleteAfterStorageFailure(const std::string &path, std::string_view shown,
+                              const FileDescriptor &locked,
                               const absl::Status &failure) {
-  std::string shown = EscapeBytes(path);
   LOG(ERROR) << "the disk of the cache database " << shown
              << " failed: " << failure;
-  if (absl::Status deleted = DeleteDatabase(path); !deleted.ok()) {
+  if (absl::Status deleted = DeleteDatabase(path, locked); !deleted.ok()) {
     LOG(ERROR) << "a power loss may leave the cache database damaged, and it "
                   "cannot be deleted: "
                << deleted << "; delete it before the next mount";
@@ -503,7 +679,8 @@ int DeleteAfterStorageFailure(const std::string &path,
 }
 
 // Compares the cache with its source and says what it found. The exit status.
-int ReportAgainstSource(const SourceToCompare &what) {
+int ReportAgainstSource(const SourceToCompare &what, std::string_view shown,
+                        const FileDescriptor &locked) {
   absl::StatusOr<SourceComparison> found =
       CompareWithSource(what, [](std::string_view line) {
         absl::FPrintF(stderr, "fsck.dcfs: %s\n", line);
@@ -523,7 +700,8 @@ int ReportAgainstSource(const SourceToCompare &what) {
                 Count(found->left_to_the_start, "row"),
                 Count(found->nameless_rows, "row"));
   if (!found->cache_storage.ok()) {
-    return DeleteAfterStorageFailure(what.cache_db, found->cache_storage);
+    return DeleteAfterStorageFailure(what.cache_db, shown, locked,
+                                     found->cache_storage);
   }
   int status = kFsckOk;
   if (found->unread != 0) status |= kFsckOperational;
@@ -600,39 +778,84 @@ absl::StatusOr<FsckArgs> ParseFsckArgs(std::span<const std::string> args) {
 
 namespace {
 
-// Whether the disk of the open cache database `cache` failed since the last
-// boot, as the run that it ended recorded.
-absl::StatusOr<bool> DiskFailedThisBoot(const FileDescriptor &cache) {
+// Whether the disk of the cache database at the canonical path `canonical`
+// failed since the last boot, as the run that it ended recorded.
+absl::StatusOr<bool> DiskFailedThisBoot(std::string_view canonical) {
   absl::StatusOr<FileDescriptor> lock_dir =
       BackingOpenat(DirFd::kCwd, kDaemonLockDir, O_PATH | O_DIRECTORY);
   // No dcfs has run on this boot.
   if (StatusToErrno(lock_dir.status()) == ENOENT) return false;
   RETURN_IF_ERROR(lock_dir.status());
-  ASSIGN_OR_RETURN(std::string canonical,
-                   syscalls::readlink(ProcFdPath(cache)));
   ASSIGN_OR_RETURN(std::optional<CacheFailure> failure,
                    CacheFailureRecord(*std::move(lock_dir), canonical).Read());
   return failure.has_value();
 }
 
-// CheckCacheDatabase; `lock` gets the lock of a cache that is there and clean,
-// so that no dcfs starts over it meanwhile.
+// A cache database held by CheckAndHold for --with-source: its instance lock
+// and the canonical path read from the locked descriptor.
+struct HeldCache {
+  InstanceLock lock;
+  std::string canonical;
+};
+
+// Reports a corrupt cache database at `canonical` (`shown` for messages) and,
+// in kRepair mode, deletes the real files unless an earlier mount still lives
+// or `canonical` no longer names `locked`.
+CacheReport ReportCorrupt(const std::string &canonical, std::string_view shown,
+                          const FileDescriptor &locked, std::string_view detail,
+                          FsckMode mode) {
+  CacheReport report;
+  if (mode == FsckMode::kReport) {
+    report.status = kFsckUncorrected;
+    report.lines.push_back(absl::StrCat(
+        "the cache database ", shown, " is corrupt (", detail, "); ",
+        kUnmountBeforeDeleting,
+        ", then fsck -y (or -a) deletes it, and the next mount starts cold"));
+    return report;
+  }
+  if (std::string why = WhyNotDeleted(canonical); !why.empty()) {
+    report.status = kFsckUncorrected;
+    report.lines.push_back(
+        absl::StrCat("the cache database ", shown, " is corrupt (", detail,
+                     ") but not deleted: ", why, "; ", kUnmountBeforeDeleting,
+                     ", then check it again"));
+    return report;
+  }
+  // A cache is rebuilt, not repaired: nothing in it is the only copy of
+  // anything, but the record of its earlier mounts (WhyNotDeleted).
+  if (absl::Status deleted = DeleteDatabase(canonical, locked); !deleted.ok()) {
+    report.status = kFsckOperational;
+    report.lines.push_back(absl::StrCat(
+        "cannot delete the corrupt cache database ", shown, ": ", deleted));
+    return report;
+  }
+  report.status = kFsckCorrected;
+  report.lines.push_back(
+      absl::StrCat("the cache database ", shown, " was corrupt (", detail,
+                   "); deleted: the next mount starts cold"));
+  return report;
+}
+
+// CheckCacheDatabase; `held` gets the lock and canonical path of a cache that
+// is there and clean, so that no dcfs starts over it meanwhile.
 CacheReport CheckAndHold(const std::string &path, FsckMode mode,
-                         std::optional<InstanceLock> &lock) {
+                         std::optional<HeldCache> &held) {
   CacheReport report;
   std::string shown = EscapeBytes(path);
+  auto canonical_of = [](const FileDescriptor &fd) {
+    return syscalls::readlink(ProcFdPath(fd));
+  };
   absl::StatusOr<FileDescriptor> opened =
-      BackingOpenat(DirFd::kCwd, path, O_RDWR | O_NOFOLLOW);
+      BackingOpenat(DirFd::kCwd, path, O_RDWR);
   if (!opened.ok()) {
     if (StatusToErrno(opened.status()) == ENOENT) {
-      report.lines.push_back(absl::StrCat("no cache database at ", shown,
-                                          ": the next mount starts cold"));
-      return report;
+      ParentAndName start = SplitParentAndName(path);
+      return CheckMissingCache(
+          path, shown, start.name,
+          BackingOpenat(DirFd::kCwd, start.parent, O_PATH | O_DIRECTORY),
+          canonical_of);
     }
-    report.status = kFsckOperational;
-    report.lines.push_back(absl::StrCat("cannot open the cache database ",
-                                        shown, ": ", opened.status()));
-    return report;
+    return CannotOpen(shown, opened.status());
   }
   // The instance lock (dcfs/instance_lock.h): held while a daemon runs.
   // Reported, never waited for; held here until a rebuild is done.
@@ -650,11 +873,24 @@ CacheReport CheckAndHold(const std::string &path, FsckMode mode,
     return report;
   }
 
+  // Take the canonical path from the locked descriptor (as main.cc does,
+  // without realpath(3)) and use it for everything afterwards, so a symlink
+  // changed meanwhile cannot send checks or deletions elsewhere.
+  absl::StatusOr<std::string> canonical =
+      canonical_of((*instance_lock)->file());
+  if (!canonical.ok()) {
+    report.status = kFsckOperational;
+    report.lines.push_back(absl::StrCat("cannot name the cache database ",
+                                        shown, ": ", canonical.status()));
+    return report;
+  }
+  DisplayPaths paths = PathsForMessages(path, *canonical);
+
   // As a first start that is refused leaves it (RefuseFailedCache). SQLite
   // makes a new database of it, also with a -wal beside it.
   absl::StatusOr<struct stat> st = BackingFstat((*instance_lock)->file());
   if (st.ok() && st->st_size == 0) {
-    report.lines.push_back(absl::StrCat("the cache database ", shown,
+    report.lines.push_back(absl::StrCat("the cache database ", paths.shown,
                                         " is empty: the next mount starts "
                                         "cold"));
     return report;
@@ -662,88 +898,65 @@ CacheReport CheckAndHold(const std::string &path, FsckMode mode,
 
   // Not even a repair deletes it: a check may run by itself before a mount, and
   // what becomes of the cache is for the administrator to say.
-  absl::StatusOr<bool> disk_failed =
-      DiskFailedThisBoot((*instance_lock)->file());
+  absl::StatusOr<bool> disk_failed = DiskFailedThisBoot(*canonical);
   if (!disk_failed.ok()) {
     report.status = kFsckOperational;
     report.lines.push_back(
         absl::StrCat("cannot tell whether the disk of the cache database ",
-                     shown, " failed: ", disk_failed.status()));
+                     paths.shown, " failed: ", disk_failed.status()));
     return report;
   }
   if (*disk_failed) {
     report.status = kFsckUncorrected;
     report.lines.push_back(
-        absl::StrCat("the cache database ", shown,
-                     " is left as it is: ", FailedCacheAdvice(shown)));
+        absl::StrCat("the cache database ", paths.shown,
+                     " is left as it is: ", FailedCacheAdvice(paths.advice)));
     return report;
   }
 
-  Finding found = Judge(path, (*instance_lock)->file(),
-                        BackingOpenat(DirFd::kCwd, absl::StrCat(path, "-wal"),
-                                      O_RDONLY | O_NOFOLLOW));
+  Finding found =
+      Judge(*canonical, (*instance_lock)->file(),
+            BackingOpenat(DirFd::kCwd, absl::StrCat(*canonical, "-wal"),
+                          O_RDONLY | O_NOFOLLOW));
   switch (found.kind) {
     case Finding::Kind::kOk:
       report.lines = std::move(found.notes);
-      report.lines.push_back(absl::StrCat("cache database ", shown, ": clean"));
-      lock = *std::move(instance_lock);
+      report.lines.push_back(
+          absl::StrCat("cache database ", paths.shown, ": clean"));
+      held.emplace(HeldCache{.lock = std::move(**instance_lock),
+                             .canonical = *std::move(canonical)});
       return report;
     case Finding::Kind::kLocked:
       report.status = kFsckOperational;
       report.lines.push_back(
-          absl::StrCat("the cache database ", shown, " ", found.detail));
+          absl::StrCat("the cache database ", paths.shown, " ", found.detail));
       return report;
     case Finding::Kind::kUnread:
       report.status = kFsckOperational;
       report.lines.push_back(absl::StrCat(
-          "the cache database ", shown, " ", found.detail,
+          "the cache database ", paths.shown, " ", found.detail,
           "; it is not deleted: mend what kept it from being read and check it "
           "again, or ",
-          DeleteDatabaseAdvice(shown), ", which loses no file of the source"));
+          DeleteDatabaseAdvice(paths.advice),
+          ", which loses no file of the source"));
       return report;
     case Finding::Kind::kNewer:
       report.status = kFsckUncorrected;
-      report.lines.push_back(
-          absl::StrCat("the cache database ", shown, " ", found.detail));
+      report.lines.push_back(absl::StrCat("the cache database ", paths.shown,
+                                          " ", found.detail,
+                                          DeleteDatabaseAdvice(paths.advice)));
       return report;
     case Finding::Kind::kCorrupt:
       break;
   }
-  if (mode == FsckMode::kReport) {
-    report.status = kFsckUncorrected;
-    report.lines.push_back(absl::StrCat(
-        "the cache database ", shown, " is corrupt (", found.detail, "); ",
-        kUnmountBeforeDeleting,
-        ", then fsck -y (or -a) deletes it, and the next mount starts cold"));
-    return report;
-  }
-  if (std::string why = WhyNotDeleted(path); !why.empty()) {
-    report.status = kFsckUncorrected;
-    report.lines.push_back(
-        absl::StrCat("the cache database ", shown, " is corrupt (",
-                     found.detail, ") but not deleted: ", why, "; ",
-                     kUnmountBeforeDeleting, ", then check it again"));
-    return report;
-  }
-  // A cache is rebuilt, not repaired: nothing in it is the only copy of
-  // anything, but the record of its earlier mounts (WhyNotDeleted).
-  if (absl::Status deleted = DeleteDatabase(path); !deleted.ok()) {
-    report.status = kFsckOperational;
-    report.lines.push_back(
-        absl::StrCat("cannot delete the corrupt cache database: ", deleted));
-    return report;
-  }
-  report.status = kFsckCorrected;
-  report.lines.push_back(
-      absl::StrCat("the cache database ", shown, " was corrupt (", found.detail,
-                   "); deleted: the next mount starts cold"));
-  return report;
+  return ReportCorrupt(*canonical, paths.shown, (*instance_lock)->file(),
+                       found.detail, mode);
 }
 
 }  // namespace
 
 CacheReport CheckCacheDatabase(const std::string &path, FsckMode mode) {
-  std::optional<InstanceLock> until_checked;
+  std::optional<HeldCache> until_checked;
   return CheckAndHold(path, mode, until_checked);
 }
 
@@ -789,21 +1002,23 @@ int FsckMain(std::span<const std::string> words) {
                   "cache database to check";
     return CombineFsckStatus(status, kFsckOperational);
   }
-  std::optional<InstanceLock> lock;
-  const CacheReport cache = CheckAndHold(*split->cache_db, args->mode, lock);
+  std::optional<HeldCache> held;
+  const CacheReport cache = CheckAndHold(*split->cache_db, args->mode, held);
   for (const std::string &line : cache.lines) {
     absl::FPrintF(cache.status == kFsckOk ? stdout : stderr, "fsck.dcfs: %s\n",
                   line);
   }
   status = CombineFsckStatus(status, cache.status);
   // 3. The cache against the source, under the cache's lock.
-  if (args->with_source && lock.has_value()) {
+  if (args->with_source && held.has_value()) {
     status = CombineFsckStatus(
-        status,
-        ReportAgainstSource({.source = args->device,
-                             .cache_db = *split->cache_db,
-                             .mountpoints = split->mountpoints,
-                             .repair = args->mode == FsckMode::kRepair}));
+        status, ReportAgainstSource(
+                    {.source = args->device,
+                     .cache_db = held->canonical,
+                     .mountpoints = split->mountpoints,
+                     .repair = args->mode == FsckMode::kRepair},
+                    PathsForMessages(*split->cache_db, held->canonical).shown,
+                    held->lock.file()));
   }
   return status;
 }
