@@ -71,7 +71,9 @@ new home. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/p
 - Before an agent queues a change of the presubmit check, a reviewer must
   accept the change of the presubmit check.
 - An author must not accept the change of the presubmit check of the author.
-- Only russ may approve a submission without the merge queue. [details](/docs/rules/process/landing.md)
+- Only russ may approve a submission without the merge queue.
+- An agent may submit a range without the merge queue only with the approval
+  of russ. [details](/docs/rules/process/landing.md)
 
 - A reviewer must read each code change once.
 - A reviewer must report each defect of behaviour or a test.
@@ -164,8 +166,8 @@ sanitizer finds a defect, an agent must fix the defect before new work. [details
   of russ. [details](/docs/rules/process/dont-modify-linux.md)
 - Only the merge queue may move main. An agent must not push main by force. An
   agent may push a branch. An agent must not push the branch of another session.
-  An agent may open a pull request. Only Integration may publish a release.
-  Integration must not push a tag without the approval of russ. [details](/docs/rules/process/never-push.md)
+  An agent may open a pull request. An agent may publish a release only with the
+  approval of russ. An agent must not push a tag without the approval of russ. [details](/docs/rules/process/never-push.md)
 - Before an agent takes a destructive action, russ must approve the destructive
   action. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/confirm-destructive.md)
 - An agent must not use a foreign container. An agent must not change a foreign
