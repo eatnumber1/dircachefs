@@ -5010,6 +5010,7 @@ qemu_cc_test(
     name = "nfs_listing_test",
     size = "small",
     srcs = ["guest/nfs_listing_test.cc"],
+    asan_mem = 960,  # measured 620 MiB: ASan's quarantine fills
     disks = [("sda", "ext4", "64M")],
     mem = 320,
     modules = CTHON04_MODULES["nfs4"],
@@ -5861,6 +5862,7 @@ qemu_cc_test(
     size = "large",
     srcs = ["guest/forget_harness_test.cc"],
     args = ["--gtest_filter=-*RowByRow*"],
+    asan_mem = 960,  # measured 617 MiB: ASan's quarantine fills
     disks = [("vda", "ext4", "256M")],
     shard_count = 24,
     deps = [
@@ -5898,6 +5900,7 @@ qemu_cc_test(
     size = "large",
     srcs = ["guest/forget_harness_test.cc"],
     args = ["--gtest_filter=*RowByRow*"],
+    asan_mem = 960,  # as forget_harness_test
     disks = [("vda", "ext4", "256M")],
     # A point in one state each: a shard is as long as its slowest.
     shard_count = 50,
