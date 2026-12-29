@@ -26006,14 +26006,17 @@ cc_library(
     deps = [
         ":hidden_change_ghost",
         ":io_ghost",
+        ":raw_answer",
         "//dcfs:backing",
         "//dcfs:context",
         "//dcfs:hidden_files",
         "//dcfs:hidden_names",
         "//dcfs:interrupted_readings",
         "//dcfs:metadata_cache",
+        "//dcfs:open_files",
         "//dcfs:silly_renames",
         "@absl//absl/base:nullability",
+        "@absl//absl/container:btree",
         "@absl//absl/functional:function_ref",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
@@ -26022,6 +26025,14 @@ cc_library(
 
 # What hidden_change_stubs.cc defines.
 HIDDEN_CHANGE_STUBS = LOG_STUBS + [
+    "_ZN4dcfs11HiddenFiles17ForgetDirectoriesEv",
+    "_ZN4dcfs11HiddenFiles8EndPriorEv",
+    "_ZN4dcfs12HasShownNameERNS_7ContextERKNS_11HiddenFiles10HiddenNameE",
+    "_ZN4dcfs8StatNodeERNS_7ContextEl",
+    "_ZN4dcfs9OpenFiles5ClearEv",
+    "_ZNK4dcfs11HiddenFiles20DirectoriesWithTimesEv",
+    "_ZNK4dcfs11HiddenFiles7IsPriorERKNS0_10HiddenNameE",
+    "_ZNK4dcfs11HiddenFiles7NamesOfEm",
     "_ZN4dcfs10KeepTimeOfERNS_7ContextERNS_11HiddenFilesElRKNS_10CachedAttr" +
     "E",
     "_ZN4dcfs11HiddenFiles4WaitEmRKNS_15NameInDirectoryE",
@@ -26135,6 +26146,99 @@ HIDDEN_CHANGES = {
         ],
     ),
     "remove_waiting": ("kRemove", "kWaits", "kNone", []),
+    "of_a_file": (
+        "kOfAFile",
+        "kThere",
+        "kThere",
+        [
+            (
+                "another_files_name_lost",
+                "another-touched",
+                "  for (NameInDirectory &name : hidden_files.NamesOf(ino)) {\n" +
+                "    HiddenFiles::HiddenName hidden = {.ino = ino, .name = " +
+                "std::move(name)};\n",
+                "  for (const HiddenFiles::HiddenName &hidden : " +
+                "hidden_files.Names()) {\n" +
+                "    if (ino == 0) return;\n",
+            ),
+            (
+                "a_dead_mounts_file_lost",
+                "needed-file-lost",
+                "    if (!hidden_files.IsPrior(hidden)) RemoveHiddenName(" +
+                "hidden_files, hidden);\n" +
+                "  }\n",
+                "    RemoveHiddenName(hidden_files, hidden);\n" +
+                "  }\n",
+            ),
+        ],
+    ),
+    "end_prior": (
+        "kEndPrior",
+        "kThere",
+        "kThere",
+        [
+            (
+                "a_shown_files_name_lost",
+                "needed-file-lost",
+                "    if (shown.value_or(true)) {\n",
+                "    if (shown.value_or(false)) {\n",
+            ),
+            (
+                "a_shown_files_name_kept",
+                "answer",
+                "      hidden_files.Wait(hidden.ino, hidden.name);\n",
+                "",
+            ),
+        ],
+    ),
+    "leave": (
+        "kLeave",
+        "kThere",
+        "kThere",
+        [
+            (
+                "a_needed_file_lost",
+                "answer",
+                "  if (mount_gone_) {\n" +
+                "    // What dcfs itself",
+                "  {\n" +
+                "    // What dcfs itself",
+            ),
+        ],
+    ),
+    "leave_no_mount": (
+        "kLeaveNoMount",
+        "kThere",
+        "kThere",
+        [
+            (
+                "removed_while_open",
+                "removed-while-open",
+                "    open_files_.Clear();\n",
+                "",
+            ),
+            (
+                "a_dead_mounts_file_lost",
+                "needed-file-lost",
+                "      if (!hidden_files.IsPrior(hidden)) RemoveHiddenName(" +
+                "hidden_files, hidden);\n",
+                "      RemoveHiddenName(hidden_files, hidden);\n",
+            ),
+            (
+                "time_not_given_back",
+                "time-not-given-back",
+                "  for (InodeId directory : " +
+                "hidden_files.DirectoriesWithTimes()) {\n",
+                "  for (InodeId directory : std::vector<InodeId>()) {\n",
+            ),
+            (
+                "notes_lost",
+                "notes-of-names",
+                "  if (!hidden_files.Names().empty()) return;\n",
+                "",
+            ),
+        ],
+    ),
     "give_way_both": (
         "kGiveWay",
         "kThere",

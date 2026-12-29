@@ -234,6 +234,10 @@ absl::btree_set<HiddenFiles::HiddenName> HiddenFiles::EndPrior() {
   return ended;
 }
 
+bool HiddenFiles::IsPrior(const HiddenName &hidden) const {
+  return prior_.contains(hidden);
+}
+
 bool HiddenFiles::IsWaiting(const HiddenName &hidden) const {
   auto waiting = waiting_.find(hidden.name.directory);
   return waiting != waiting_.end() && waiting->second.contains(hidden);

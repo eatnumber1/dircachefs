@@ -46,6 +46,10 @@ struct HiddenOne {
   bool known = false;
   bool needed = false;
   bool waits = false;
+  // Whether a run before this one made it, whose programs may have the file.
+  bool prior = false;
+  // Whether it was asked if the file has a name that programs are told of.
+  bool looked_up = false;
   // What was done with it, as dcfs was told. The server may have done either
   // though it said an error.
   bool removed = false;
@@ -87,6 +91,13 @@ struct HiddenChangeGhost {
   bool reading_dropped = false;
   // Whether a program's name is in the directory too.
   bool has_other_name = false;
+  // What the run is of: whether dcfs stops; and whether then dcfs has closed
+  // what it had open, whether a directory got its modification time back since
+  // the last change, and whether the notes of the names are gone.
+  bool stops = false;
+  bool closed = false;
+  bool time_given_back = false;
+  bool notes_forgotten = false;
   // Whether a step failed.
   bool failed = false;
 };

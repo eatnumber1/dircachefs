@@ -3,6 +3,8 @@
 // (harness_hidden_change.cc): the calls on the NFS server and on the cache's
 // database, and what dcfs keeps of the names. Each checks what must be so
 // before it, may fail, and changes the ghost (hidden_change_ghost.h).
+#include <linux/stat.h>
+
 #include <array>
 #include <cstdint>
 #include <optional>
@@ -13,6 +15,7 @@
 #include <vector>
 
 #include "absl/base/nullability.h"
+#include "absl/container/btree_set.h"
 #include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
@@ -22,9 +25,11 @@
 #include "dcfs/hidden_names.h"
 #include "dcfs/interrupted_readings.h"
 #include "dcfs/metadata_cache.h"
+#include "dcfs/open_files.h"
 #include "dcfs/silly_renames.h"
 #include "tools/parser_proof/hidden_change_ghost.h"
 #include "tools/parser_proof/io_ghost.h"
+#include "tools/parser_proof/proof_only/raw_answer.h"
 
 namespace dcfs {
 
@@ -69,6 +74,7 @@ void CheckMayChange(const HiddenFiles &hidden_files, const HiddenOne &hidden,
 absl::Status Asked() {
   g_change.asked = g_change.ever_asked = true;
   g_change.client_asked = false;
+  g_change.time_given_back = false;
   if (Fails("server")) return AnyErrno();
   return absl::OkStatus();
 }
@@ -161,6 +167,7 @@ absl::Status RemoveHiddenAt(Context &, HiddenFiles &hidden_files, uint64_t ino,
   HiddenOne &hidden = HiddenOf(ino);
   CheckMayChange(hidden_files, hidden, name);
   Check(!hidden.needed, "needed-file-lost");
+  Check(!g_change.stops || g_change.closed, "removed-while-open");
   absl::Status answer = Asked();
   if (!answer.ok()) return answer;
   hidden.removed = true;
@@ -252,7 +259,62 @@ std::vector<HiddenFiles::HiddenName> HiddenFiles::Names() const {
   }
   return names;
 }
+std::vector<NameInDirectory> HiddenFiles::NamesOf(uint64_t ino) const {
+  const HiddenOne &hidden = HiddenOf(ino);
+  std::vector<NameInDirectory> names;
+  if (hidden.known) names.push_back(NameOf(hidden).name);
+  return names;
+}
+absl::btree_set<HiddenFiles::HiddenName> HiddenFiles::EndPrior() {
+  absl::btree_set<HiddenName> ended;
+  for (HiddenOne &hidden : g_change.names) {
+    if (hidden.known) ended.insert(NameOf(hidden));
+    hidden.prior = false;
+  }
+  return ended;
+}
+std::vector<int64_t> HiddenFiles::DirectoriesWithTimes() const {
+  return {kNamesDirectory};
+}
+absl::Status HiddenFiles::ForgetDirectories() {
+  g_change.notes_forgotten = true;
+  if (Either("forget-notes")) return AnyDatabaseError();
+  return absl::OkStatus();
+}
+void OpenFiles::Clear() { g_change.closed = true; }
 // NOLINTEND(readability-convert-member-functions-to-static)
+
+// NOLINTBEGIN(misc-use-internal-linkage): the linker resolves the names that
+// are given by `__asm__`.
+bool IsPrior(
+    const HiddenFiles *absl_nonnull,
+    const HiddenFiles::HiddenName
+        &hidden) __asm__("_ZNK4dcfs11HiddenFiles7IsPriorERKNS0_10HiddenNameE");
+bool IsPrior(const HiddenFiles *absl_nonnull,
+             const HiddenFiles::HiddenName &hidden) {
+  return HiddenOf(hidden.ino).prior;
+}
+
+Raw<bool> HasShown(Context &, const HiddenFiles::HiddenName &hidden) __asm__(
+    "_ZN4dcfs12HasShownNameERNS_7ContextERKNS_11HiddenFiles10HiddenNameE");
+Raw<bool> HasShown(Context &, const HiddenFiles::HiddenName &hidden) {
+  HiddenOne &one = HiddenOf(hidden.ino);
+  one.looked_up = true;
+  bool fails = Fails("look-up");
+  // Only one that is known to have no such name may lose the hidden one.
+  one.needed = fails || Either("shown");
+  return {Inlined(fails ? AnyErrno() : absl::OkStatus()), one.needed};
+}
+// NOLINTEND(misc-use-internal-linkage)
+
+// It gives a directory its time back.
+absl::StatusOr<struct statx> StatNode(Context &, InodeId id) {
+  Check(id == kNamesDirectory, "time-of-another");
+  g_change.time_given_back = g_change.ever_asked = true;
+  if (Fails("stat")) return AnyErrno();
+  struct statx stx = {};
+  return stx;
+}
 
 bool MayBeHiddenName(std::string_view name) {
   for (const HiddenOne &hidden : g_change.names) {
