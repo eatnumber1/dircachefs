@@ -171,7 +171,7 @@ class HistoryGateTest : public ::testing::Test {
     Put("README.md", "docs\n");
     // A followups row with russ's words, there at BASE for the russ lists.
     Put("docs/plan/followups/F900.tsv",
-        "F900\t2026-12-16\tMechanization\tany time\tshell: russ, 2026-10-17: "
+        "F900\t2026-12-16\tany time\tshell: russ, 2026-10-17: "
         "\"no new shell\"\topen\n");
     // The QEMU suite's guest scripts: a test's own (atime.sh), the library it
     // sources, and the data its tests read.
@@ -973,7 +973,7 @@ TEST_F(HistoryGateTest, AListThatAsksForRussNeedsHisWordCitedFromARow) {
   // A row the change itself brings is not his word: it must be at BASE.
   Branch("own_row", "shell");
   Put("docs/plan/followups/F902.tsv",
-      "F902\t2026-12-17\tMechanization\tany time\tshell: russ, 2026-10-17: "
+      "F902\t2026-12-17\tany time\tshell: russ, 2026-10-17: "
       "\"yes\"\topen\n");
   Append("tools/shell_list.txt", "c.sh\n");
   Commit("add a shell file with its own row",

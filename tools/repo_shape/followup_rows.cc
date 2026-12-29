@@ -14,7 +14,6 @@
 #include "absl/container/btree_map.h"
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
-#include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
 #include "absl/time/civil_time.h"
@@ -25,11 +24,6 @@ namespace dcfs {
 namespace {
 
 constexpr std::string_view kDirectory = "docs/plan/followups/";
-
-// Who can own an open row: a session that docs/plan/followups/README.md names,
-// or russ.
-constexpr std::array<std::string_view, 4> kOwners = {"Integration", "Product",
-                                                     "Mechanization", "russ"};
 
 bool IsRowId(std::string_view text) {
   static const absl::NoDestructor<RE2> kId(R"(F\d+)");
@@ -90,14 +84,6 @@ std::vector<std::string> FieldDefects(const FollowupRow &row) {
     defects.push_back(
         absl::StrCat("has the date `", row.date, "`, not a YYYY-MM-DD"));
   }
-  if (row.owner.empty()) {
-    defects.emplace_back("has no owner");
-  } else if (IsOpenStatus(row.status) &&
-             !absl::c_contains(kOwners, row.owner)) {
-    defects.push_back(absl::StrCat("is open and its owner is `", row.owner,
-                                   "`, not one of ",
-                                   absl::StrJoin(kOwners, ", ")));
-  }
   std::string trigger = TriggerDefect(row.trigger);
   if (!trigger.empty()) defects.push_back(std::move(trigger));
   return defects;
@@ -108,7 +94,7 @@ std::vector<std::string> FieldDefects(const FollowupRow &row) {
 std::vector<std::string> ReadRow(
     std::string_view name, std::optional<std::string_view> text,
     absl::btree_map<std::string, FollowupRow> &rows) {
-  constexpr size_t kFields = 6;
+  constexpr size_t kFields = 5;
   std::string_view id = name;
   if (!absl::ConsumeSuffix(&id, ".tsv") || !IsRowId(id) || !text.has_value()) {
     return {"is no row: a row is a UTF-8 file with the name F<number>.tsv"};
@@ -127,9 +113,8 @@ std::vector<std::string> ReadRow(
   }
   std::array<std::string, kFields> all;
   absl::c_move(fields, all.begin());
-  auto &[unused_id, date, owner, trigger, unused_text, status] = all;
+  auto &[unused_id, date, trigger, unused_text, status] = all;
   FollowupRow row = {.date = std::move(date),
-                     .owner = std::move(owner),
                      .trigger = std::move(trigger),
                      .status = std::move(status)};
   std::vector<std::string> defects = FieldDefects(row);

@@ -19,7 +19,7 @@ inline constexpr std::string_view kBackingHeader = "bedrock/backing_syscalls.h";
 // A function of the product, in a source of `shipped`, calls a wrapper that
 // resolves a path from the current directory or from `/` (PathCallsOf) only if
 // the list of `tree` names it: `path | function | reason`, or `finding |
-// PATH:FUNCTION | owner: Product|Mechanization | ruling` for one to be mended.
+// PATH:FUNCTION | ruling` for one to be mended.
 // A row whose function calls none is refused, so the list only shrinks.
 //
 // Not seen: the wrappers of other headers, what a library calls, and whether a

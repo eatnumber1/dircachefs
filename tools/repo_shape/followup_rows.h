@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The follow-up rows, docs/plan/followups/F<number>.tsv: each file is one line,
-// id, date, owner, trigger, text and status, with tabs between them.
+// id, date, trigger, text and status, with tabs between them.
 //
 // A trigger is `merged:STEP`, `closed:ID` or `date:YYYY-MM-DD`, each with a
 // note in parentheses after it if need be, or else free text.
@@ -18,7 +18,6 @@ namespace dcfs {
 
 struct FollowupRow {
   std::string date;
-  std::string owner;
   std::string trigger;
   std::string status;
 };
@@ -26,7 +25,7 @@ struct FollowupRow {
 // Whether a row with `status` is open: it is empty or starts with `open`.
 bool IsOpenStatus(std::string_view status);
 
-// What is wrong with a file, to follow its path: "has 5 fields, not 6".
+// What is wrong with a file, to follow its path: "has 6 fields, not 5".
 struct FollowupDefect {
   std::string path;
   std::string what;

@@ -84,10 +84,9 @@ absl::btree_map<std::string, std::string> CleanFiles() {
       {std::string(kShippedDeps), "# linked\nsqlite3+\n"},
       {std::string(kLibraries), std::string(kLibraryRows)},
       {std::string(kExceptions), std::string(kException)},
-      {"docs/plan/followups/F1.tsv",
-       "F1\t2026-11-01\tProduct\tfree text\twhat\topen\n"},
+      {"docs/plan/followups/F1.tsv", "F1\t2026-11-01\tfree text\twhat\topen\n"},
       {"docs/plan/followups/F2.tsv",
-       "F2\t2026-11-01\tProduct\tfree text\twhat\tdone: gone\n"},
+       "F2\t2026-11-01\tfree text\twhat\tdone: gone\n"},
       {"docs/plan/phases/25-x.md", "# 25.1a No\n\n## 25.160b A step (open)\n"},
       {"docs/plan/phases/old.txt", "## 25.9z A step of no page\n"},
   };

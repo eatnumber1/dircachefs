@@ -30,19 +30,14 @@ namespace dcfs {
 absl::StatusOr<std::vector<std::string>> PathUsesAfterMount(
     std::string_view log);
 
-// Who fixes a finding (russ, 2026-12-11: "Agreed. FDs only."): the
-// caller-credentials reads are Product's, the rest Mechanization's.
-enum class FindingOwner { kProduct, kMechanization };
-
 // A post-mount path use the rule does not allow but that today's daemon
-// makes: an interim row until its owner fixes it. It matches a use whose
-// syscall is `syscall` and whose quoted path is `path` with each run of
-// digits written as "#" (a pid, a device number), so that no row is tied to
-// one run.
+// makes: an interim row until it is fixed (russ, 2026-12-11: "Agreed. FDs
+// only."). It matches a use whose syscall is `syscall` and whose quoted
+// path is `path` with each run of digits written as "#" (a pid, a device
+// number), so that no row is tied to one run.
 struct KnownFinding {
   std::string_view syscall;
   std::string_view path;
-  FindingOwner owner;
 };
 
 // `uses` without the lines a row of `known` matches (`unexplained`), and the

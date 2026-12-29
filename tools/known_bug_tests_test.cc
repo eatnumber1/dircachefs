@@ -281,10 +281,10 @@ std::vector<std::string> Judge(std::string_view table,
        "TEST(Off, DISABLED_Case) {}\nTEST(DISABLED_Suite, Case) {}\n"
        "TEST(Plain, Case) {}\n"}};
   absl::btree_map<std::string, std::string> row_files = {
-      {"F1", "F1\td\to\tw\tt\topen\n"},
-      {"F2", "F2\td\to\tw\tt\tclosed\n"},
-      {"F4", "F4\td\to\tw\tt\t\n"},
-      {"F5", "F5\td\to\tw\tt\tpending triage\n"}};
+      {"F1", "F1\td\tw\tt\topen\n"},
+      {"F2", "F2\td\tw\tt\tclosed\n"},
+      {"F4", "F4\td\tw\tt\t\n"},
+      {"F5", "F5\td\tw\tt\tpending triage\n"}};
   return dcfs::TextsOfRealRules(dcfs::KnownBugTestsProblems(
       table, model_only, bugs, rules,
       [&sources](const std::string &label) { return Find(sources, label); },
@@ -733,14 +733,16 @@ TEST(KnownBugTestsTest, ALimitationRowWithNoStateIsRefused) {
       ElementsAre(absl::StrCat(
           "formal/known_bug_tests.txt line 1 names the row F4 as a "
           "limitation, but its file states no state; fix: give the row's "
-          "file its state in the sixth field (open or closed), or name "
+          "file its state in the fifth field (open or closed), or name "
           "another row",
           kSee)));
 }
 
-TEST(KnownBugTestsTest, TheStateOfARowIsItsSixthField) {
+// No proof: pre-existing host tool test renamed for the five-field format; no
+// proof was tried in this cleanup.
+TEST(KnownBugTestsTest, TheStateOfARowIsItsFifthField) {
   auto row = [](std::string_view state) {
-    return absl::StrCat("F1\td\to\tw\ttext\t", state, "\n");
+    return absl::StrCat("F1\td\tw\ttext\t", state, "\n");
   };
   for (std::string_view open :
        {"open", "open [reassigned]", "reopened (russ, 2026-11-04)",
@@ -762,7 +764,7 @@ TEST(KnownBugTestsTest, TheStateOfARowIsItsSixthField) {
         << closed;
   }
   EXPECT_EQ(dcfs::FollowupStateOf(row("")).row, dcfs::FollowupRow::kNoState);
-  EXPECT_EQ(dcfs::FollowupStateOf("F1\td\to\n").row,
+  EXPECT_EQ(dcfs::FollowupStateOf("F1\td\tw\ttext\n").row,
             dcfs::FollowupRow::kNoState);
   dcfs::FollowupState unknown = dcfs::FollowupStateOf(row(" pending triage "));
   EXPECT_EQ(unknown.row, dcfs::FollowupRow::kUnknown);
@@ -973,7 +975,7 @@ TEST(KnownBugTestsTest, APlannedBugNeedsTheOpenRowThatBringsItsCode) {
           absl::StrCat("formal/known_bug_tests.txt line 5 names the row F4 "
                        "as the one that brings the code, but its file states "
                        "no state; fix: give the row's file its state in the "
-                       "sixth field (open or closed), or name another row",
+                       "fifth field (open or closed), or name another row",
                        kSee)));
 }
 
