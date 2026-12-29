@@ -1566,6 +1566,7 @@ cc_library(
         "@bedrock//bedrock/testonly:files",
         "@bedrock//bedrock/testonly:process",
         "@bedrock//test/qemu:guest",
+        "@bedrock//test/qemu:kernel_release",
         "@fusewire//fusewire:linux_uapi_fuse",
         "@fusewire//fusewire/testonly:fuse_read_buffer",
         "@googletest//:gtest",
