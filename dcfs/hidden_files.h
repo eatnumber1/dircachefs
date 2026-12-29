@@ -175,9 +175,7 @@ class HiddenFiles {
   // for as long as the FUSE connections of those live. None of them waits.
   void KeepPrior(const HiddenName &hidden);
   bool HasPrior() const { return !prior_.empty(); }
-  bool IsPrior(const HiddenName &hidden) const {
-    return prior_.contains(hidden);
-  }
+  bool IsPrior(const HiddenName &hidden) const;
   // Those connections are gone. Returns the names that no program of this run
   // needs either: a file that this one hid too keeps them until the kernel
   // forgets it.

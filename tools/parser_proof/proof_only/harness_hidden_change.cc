@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // What dcfs does around a change of a hidden name (dcfs/dir_cache_fs.cc:
-// RemoveHiddenName, GiveWay and EmptyOfHiddenNames, as they are, with
+// RemoveHiddenName, RemoveHiddenNames, GiveWay, EmptyOfHiddenNames,
+// EndPriorHiddenNames and LeaveHiddenNames, as they are, with
 // ChangeHiddenName and AskForNameOfClient), for crux-llvm, over two hidden
 // names in one directory (hidden_change_stubs.cc). The steps on the server are
 // hidden_step_*'s.
@@ -19,12 +20,21 @@
 // - Only a hidden name that waits is removed: a file that a program needs is
 //   only moved.
 // - RemoveHiddenName: the name is gone, or it waits.
+// - RemoveHiddenNames, of one file: so is each of its names but those that a
+//   run before this one made. No other file's is touched.
+// - EndPriorHiddenNames, once no program of an earlier run is left: a name of
+//   those runs is gone, or it waits. It goes only if the server says that the
+//   file has no name that programs are told of.
+// - LeaveHiddenNames, at the stop: if the mount is gone, each name but those
+//   of earlier runs is gone or waits, and dcfs has closed what it had open
+//   before; else none is touched. Then the directory gets its modification
+//   time back, and the notes of the names go if none is left, and only then.
 // - GiveWay: if OK, no hidden name is in the way of the one to be made: it is
 //   another one in the same directory. No other is touched.
 // - EmptyOfHiddenNames: true if every name is gone from the directory, those of
-//   needed files to the one that it is removed from, false if
-//   a program's name is there, and then nothing is touched. The names that wait
-//   go before any other moves, so that a move that fails leaves none of them.
+//   needed files to the one that it is removed from; false if a program's name
+//   is there, and then nothing is touched. The names that wait go before any
+//   other moves, so that a move that fails leaves none of them.
 // - Each change ends, in the database's eyes and in HiddenFiles'.
 //
 // Assumed, as RemoveChild has it (remove_dir_on_nfs): EmptyOfHiddenNames runs
@@ -32,8 +42,9 @@
 // directories already.
 //
 // Not covered: BeginHiddenNameChange's own statements, which are SQLite's;
-// OnlyHiddenNamesIn; more names than two; and a name that waits in GiveWay and
-// waits still where it moved to (hidden_files_move_*).
+// OnlyHiddenNamesIn; more names than two; two names of one file; and a name
+// that waits in GiveWay and waits still where it moved to
+// (hidden_files_move_*).
 //
 // A run is of one STEP and of names in one state each, FIRST and SECOND.
 //
@@ -65,13 +76,19 @@
 
 namespace dcfs {
 
-// Three private members of DirCacheFS: `fs` is its `this`. (NameToChange is
+// Six private members of DirCacheFS: `fs` is its `this`. (NameToChange is
 // private too: this is what it holds.)
 // NOLINTNEXTLINE(misc-use-internal-linkage): GiveWay, below, has a linkage.
 struct Name {
   InodeId directory;
   std::string_view name;
 };
+void RemoveHiddenNames(DirCacheFS &fs, uint64_t ino) __asm__(
+    "_ZN4dcfs10DirCacheFS17RemoveHiddenNamesEm");
+void EndPriorHiddenNames(DirCacheFS &fs) __asm__(
+    "_ZN4dcfs10DirCacheFS19EndPriorHiddenNamesEv");
+void LeaveHiddenNames(DirCacheFS &fs) __asm__(
+    "_ZN4dcfs10DirCacheFS16LeaveHiddenNamesEv");
 void RemoveHiddenName(DirCacheFS &fs, HiddenFiles &hidden_files, const HiddenFiles::HiddenName &hidden) __asm__(
     "_ZN4dcfs10DirCacheFS16RemoveHiddenNameERNS_11HiddenFilesERKNS1_10HiddenNa"
     "meE");
@@ -126,7 +143,15 @@ void Put(HiddenOne &hidden, One one) {
   hidden.has_row = Either("file-row");
 }
 
-enum class Step : uint8_t { kRemove, kGiveWay, kEmpty };
+enum class Step : uint8_t {
+  kRemove,
+  kGiveWay,
+  kEmpty,
+  kOfAFile,
+  kEndPrior,
+  kLeave,         // at a stop whose mount is there still
+  kLeaveNoMount,  // at one whose mount has gone
+};
 constexpr Step kStep = Step::STEP;
 
 bool IsTouched(const HiddenOne &hidden) {
@@ -190,6 +215,60 @@ bool Empty(DirCacheFS &fs, HiddenFiles &hidden_files) {
   return is_emptied;
 }
 
+// Whether nothing is left to do of a name that may go.
+bool IsGoneOrWaits(const HiddenOne &hidden) {
+  return hidden.removed || hidden.waits;
+}
+
+bool RemoveOfAFile(DirCacheFS &fs) {
+  auto &[hidden, other] = g_change.names;
+  // The kernel has forgotten the file. A program of an earlier run may have it.
+  hidden.needed = hidden.prior = Either("prior");
+
+  RemoveHiddenNames(fs, hidden.ino);
+
+  Check(!IsTouched(other), "another-touched");
+  Check(hidden.prior ? !IsTouched(hidden) : IsGoneOrWaits(hidden), "answer");
+  Check(hidden.prior || hidden.removed || g_change.failed, "error-in-vain");
+  return hidden.removed;
+}
+
+bool EndPrior(DirCacheFS &fs) {
+  for (HiddenOne &hidden : g_change.names) hidden.prior = true;
+
+  EndPriorHiddenNames(fs);
+
+  bool all_removed = true;
+  for (const HiddenOne &hidden : g_change.names) {
+    bool was_known = hidden.known || hidden.removed;
+    Check(!was_known || hidden.looked_up, "not-looked-up");
+    Check(!was_known || IsGoneOrWaits(hidden), "answer");
+    all_removed = all_removed && !hidden.known;
+  }
+  return all_removed;
+}
+
+bool Leave(DirCacheFS &fs, bool is_gone) {
+  g_change.stops = true;
+  for (HiddenOne &hidden : g_change.names) {
+    hidden.needed = hidden.prior = Either("prior");
+  }
+  if (is_gone) fs.NoteMountGone();
+
+  LeaveHiddenNames(fs);
+
+  bool is_left = false;
+  for (const HiddenOne &hidden : g_change.names) {
+    bool goes = is_gone && !hidden.prior && (hidden.known || hidden.removed);
+    Check(goes ? IsGoneOrWaits(hidden) : !IsTouched(hidden), "answer");
+    is_left = is_left || hidden.known;
+  }
+  Check(g_change.time_given_back, "time-not-given-back");
+  Check(g_change.notes_forgotten == !is_left, "notes-of-names");
+  // (Every name is left at a mount that is there still.)
+  return is_gone ? !is_left : !g_change.failed;
+}
+
 bool Do(DirCacheFS &fs, HiddenFiles &hidden_files) {
   switch (kStep) {
     case Step::kRemove:
@@ -198,6 +277,14 @@ bool Do(DirCacheFS &fs, HiddenFiles &hidden_files) {
       return MakeWay(fs, hidden_files);
     case Step::kEmpty:
       return Empty(fs, hidden_files);
+    case Step::kOfAFile:
+      return RemoveOfAFile(fs);
+    case Step::kEndPrior:
+      return EndPrior(fs);
+    case Step::kLeave:
+      return Leave(fs, /*is_gone=*/false);
+    case Step::kLeaveNoMount:
+      return Leave(fs, /*is_gone=*/true);
   }
   __builtin_unreachable();
 }
