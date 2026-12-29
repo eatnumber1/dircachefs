@@ -36,6 +36,11 @@ constexpr std::string_view kChecksOutTheTip =
 constexpr std::string_view kBuildsThePresubmit =
     R"re(tools/bazel run --config=remote --script_path="$HOME/history_gate" //tools:history_gate -- "$(git rev-parse refs/presubmit/base)" "$(git rev-parse refs/presubmit/tip)")re";
 constexpr std::string_view kRunsThePresubmit = R"('"$HOME/history_gate"')";
+constexpr std::string_view kWritesOwnMistakesRc =
+    R"re(printf '%s\n' "common --config=remote" >"$HOME/own_mistakes.bazelrc")re";
+constexpr std::string_view kBuildsOwnMistakes =
+    R"re(tools/bazel run --config=remote --script_path="$HOME/own_mistakes" @bedrock//tools/own_mistakes -- --base=refs/presubmit/base -- tools/bazel --bazelrc="$HOME/own_mistakes.bazelrc")re";
+constexpr std::string_view kRunsOwnMistakes = R"('"$HOME/own_mistakes"')";
 // The step that needs the key, and the one place that names it. `:?` fails
 // without one.
 constexpr std::string_view kWritesTheKey =
@@ -173,6 +178,24 @@ Problems DependentProblems(std::string_view buildbuddy) {
   return {
       "no step analyzes the targets of test/non_root_module at the tip, "
       "whether or not the tests pass"};
+}
+
+Problems OwnMistakesProblems(std::string_view buildbuddy) {
+  std::vector<WorkflowStep> steps = ParseBuildBuddySteps(buildbuddy);
+  size_t base = PlaceOf(steps, kChecksOutTheBase);
+  size_t rc = PlaceOf(steps, kWritesOwnMistakesRc);
+  size_t built = PlaceOf(steps, kBuildsOwnMistakes);
+  size_t tip = PlaceOf(steps, kChecksOutTheTip);
+  size_t own = PlaceOf(steps, kRunsOwnMistakes);
+  size_t run = PlaceOf(steps, kRunsThePresubmit);
+  Problems problems;
+  Require(base < built && built < tip && rc < built,
+          "own_mistakes is not built at the base with its remote rc file",
+          problems);
+  Require(tip < own && own < run,
+          "own_mistakes does not run at the tip before the presubmit",
+          problems);
+  return problems;
 }
 
 Problems BuildBuddyKeyProblems(std::string_view buildbuddy) {
