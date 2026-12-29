@@ -158,6 +158,10 @@ struct HelperOptions {
 absl::StatusOr<HelperOptions> SplitHelperOptions(
     std::span<const std::string> options);
 
+// One -o list or fstab options field, with the same quoting and empty
+// fields as ParseHelperArgs.
+absl::StatusOr<HelperOptions> ParseHelperOptionList(std::string_view list);
+
 // The native options of a mount that dcfs does not honor (all but what
 // libmount adds to a helper's options or fstab says for mount(8) itself:
 // rw, defaults, nofail, _netdev, noauto, auto, the user options, x-*, and in

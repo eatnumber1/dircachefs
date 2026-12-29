@@ -1450,6 +1450,25 @@ TEST_F(FsckMainTest, TheFstabLineSuppliesTheOptions) {
             "/dev/fstabdev\n");
 }
 
+// No proof: tried the crux-llvm argument proof for ParseFsckArgs. It has
+// no fork and exec of findmnt or SQLite file. A corrupt cache distinguishes
+// a check from skipping the line or looking at a missing cache.
+TEST_F(FsckMainTest, QuotedLabelsLeaveTheCacheOptionIntact) {
+  std::string db = MakeCache("fsck_label.db", "DELETE FROM cache_state;");
+  std::string options =
+      absl::StrCat(R"(context="u:r:t:s0:c1,c2",cache_db=)", db);
+  EXPECT_EQ(Run({"-n", "-o", options, "/dev/fake"}), kFsckUncorrected);
+  programs_.InstallScript("/bin/findmnt", TestFile("findmnt.args"),
+                          absl::StrCat("echo '", options, "'"));
+  EXPECT_EQ(Run({"-n", "/dev/fake"}), kFsckUncorrected);
+  EXPECT_EQ(
+      Run({"-n", "-o", absl::StrCat("ro,,cache_db=", db, ","), "/dev/fake"}),
+      kFsckUncorrected);
+  EXPECT_EQ(Run({"-n", "-o", absl::StrCat("cache_db=", db, ",context=\"a"),
+                 "/dev/fake"}),
+            kFsckOperational);
+}
+
 // Each refusal of FsckMain logs the whole status, its code included.
 TEST_F(FsckMainTest, ARefusedLineLogsTheWholeStatus) {
   ErrorLines logged;
