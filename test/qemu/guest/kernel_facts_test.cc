@@ -75,6 +75,7 @@
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
+#include <deque>
 #include <future>
 #include <limits>
 #include <memory>
@@ -2259,12 +2260,20 @@ class RecordingFuseServer {
     return taken;
   }
 
-  // The LOOKUPs ("LOOKUP f") and GETATTRs ("GETATTR 1", of a node id) made
-  // since the last call, in order: what a walk or a stat asked. Not a
-  // failure when left untaken: every test's walks make some.
+  // The LOOKUPs ("LOOKUP f"), GETATTRs ("GETATTR 1", of a node id) and OPENs
+  // ("OPEN") made since the last call, in order: what a walk, stat or open
+  // asked. Not a failure when left untaken: every test's walks make some.
   std::vector<std::string> TakeWalks() ABSL_EXCLUSIVE_LOCKS_REQUIRED(!mutex_) {
     absl::MutexLock lock(mutex_);
     return std::exchange(walks_, {});
+  }
+
+  // Replies to the next FUSE_OPEN requests with these errnos in order (0 for
+  // success); further FUSE_OPEN requests succeed.
+  void SetNextOpenErrors(std::vector<int> errors)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(!mutex_) {
+    absl::MutexLock lock(mutex_);
+    open_errors_.assign(errors.begin(), errors.end());
   }
 
  private:
@@ -2289,6 +2298,14 @@ class RecordingFuseServer {
   uint64_t DotReplyNodeid() ABSL_EXCLUSIVE_LOCKS_REQUIRED(!mutex_) {
     absl::MutexLock lock(mutex_);
     return dot_reply_nodeid_;
+  }
+
+  int NextOpenError() ABSL_EXCLUSIVE_LOCKS_REQUIRED(!mutex_) {
+    absl::MutexLock lock(mutex_);
+    if (open_errors_.empty()) return 0;
+    int error = open_errors_.front();
+    open_errors_.pop_front();
+    return error;
   }
 
   void RecordWalk(std::string record) ABSL_EXCLUSIVE_LOCKS_REQUIRED(!mutex_) {
@@ -2594,6 +2611,11 @@ class RecordingFuseServer {
         AnswerIoctl(header, body);
         return;
       case FUSE_OPEN: {
+        RecordWalk("OPEN");
+        if (int error = NextOpenError(); error != 0) {
+          ReplyError(header, error);
+          return;
+        }
         fuse_open_out out = {};
         out.fh = 1;
         Reply(header, &out, sizeof(out));
@@ -2702,6 +2724,7 @@ class RecordingFuseServer {
   std::vector<std::string> walks_ ABSL_GUARDED_BY(mutex_);
   bool capability_ ABSL_GUARDED_BY(mutex_) = false;
   uint64_t dot_reply_nodeid_ ABSL_GUARDED_BY(mutex_) = 0;
+  std::deque<int> open_errors_ ABSL_GUARDED_BY(mutex_);
   // Last, so that it starts once the members it uses are made.
   std::thread serving_;
 };
@@ -3032,6 +3055,37 @@ TEST(FuseRequestFactsTest, AHandleDecodeChecksTheReplysNodeid) {
       BackingOpenByHandleAt(mount_fd, *handle, O_PATH);
   EXPECT_EQ(StatusToErrno(mismatch.status()), ESTALE);
   EXPECT_THAT(server->TakeWalks(), ::testing::Contains("LOOKUP ."));
+}
+
+// An open(2) whose FUSE_OPEN fails with ESTALE is retried once by the VFS with
+// LOOKUP_REVAL (fs/namei.c: do_filp_open / do_file_open and do_file_open_root,
+// Linux v6.12, v6.18 and v7.3-rc7), sending a revalidating LOOKUP and a second
+// OPEN, and returning the second OPEN's result. Another error (here EIO) is
+// not retried.
+TEST(FuseRequestFactsTest, AnOpenAnsweredEstaleRetriesOnceWithReval) {
+  ASSERT_OK_AND_ASSIGN(
+      std::unique_ptr<RecordingFuseServer> server,
+      RecordingFuseServer::Mount(Path(TestTmp(), "recording_open_estale"),
+                                 kAsDcfsMounts));
+  ASSERT_THAT(syscalls::stat(server->File()), IsOk());
+  server->TakeWalks();
+
+  // Control: EIO is returned immediately with no retry.
+  server->SetNextOpenErrors({EIO});
+  EXPECT_EQ(StatusToErrno(syscalls::open(server->File(), O_RDONLY).status()),
+            EIO);
+  EXPECT_THAT(server->TakeWalks(), ElementsAre("OPEN"));
+
+  // ESTALE retries once with LOOKUP_REVAL; a succeeding second OPEN wins.
+  server->SetNextOpenErrors({ESTALE});
+  EXPECT_THAT(syscalls::open(server->File(), O_RDONLY), IsOk());
+  EXPECT_THAT(server->TakeWalks(), ElementsAre("OPEN", "LOOKUP f", "OPEN"));
+
+  // A second ESTALE ends the call after the single retry, without looping.
+  server->SetNextOpenErrors({ESTALE, ESTALE});
+  EXPECT_EQ(StatusToErrno(syscalls::open(server->File(), O_RDONLY).status()),
+            ESTALE);
+  EXPECT_THAT(server->TakeWalks(), ElementsAre("OPEN", "LOOKUP f", "OPEN"));
 }
 
 // A name longer than the backing's statfs f_namelen is refused with

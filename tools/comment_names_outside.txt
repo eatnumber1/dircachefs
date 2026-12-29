@@ -39,10 +39,12 @@ AnEntryWithNoNodeIdIsAskedForWhenUsed	fusewire, kernel/facts/kernel_facts_fuse_r
 AnInodeHasOneRegistrationWhileItIsOpen	fusewire, kernel/facts/kernel_facts_fuse_cache_test.cc
 AnOlderReplyIsNotKept	fusewire, kernel/facts/kernel_facts_fuse_cache_test.cc
 AnOpenGoesOnAfterItsRegistrationEnds	fusewire, kernel/facts/kernel_facts_fuse_cache_test.cc
+EexistMakesTheKernelAskAgainAndEnospcDoesNot	fusewire, kernel/facts/kernel_facts_fuse_cache_test.cc
 EintrAndEnoentMakeTheKernelAskAgain	fusewire, kernel/facts/kernel_facts_fuse_cache_test.cc
 EstaleMakesTheKernelAskOnceMoreAndGiveThatError	fusewire, kernel/facts/kernel_facts_fuse_cache_test.cc
 FuseAbsentNameFactsTest	fusewire, kernel/facts/kernel_facts_fuse_cache_test.cc
 FuseAclTest	fusewire, kernel/facts/kernel_facts_fuse_handles_test.cc
+FuseDirectoryLockFactsTest	fusewire, kernel/facts/kernel_facts_fuse_cache_test.cc
 FuseHandlesTest	fusewire, kernel/facts/kernel_facts_fuse_handles_test.cc
 FuseInvalInodeFactsTest	fusewire, kernel/facts/kernel_facts_fuse_cache_test.cc
 FusePassthroughFactsTest	fusewire, kernel/facts/kernel_facts_fuse_cache_test.cc
@@ -56,6 +58,7 @@ FuseUnderOverlayFactsTest	fusewire, kernel/facts/kernel_facts_fuse_stacked_test.
 FusectlFactsTest	fusewire, kernel/facts/kernel_facts_fusectl_test.cc
 IfError	fusewire, fusewire/fuse_request.h
 KernelFactsFuseRequestsTest	fusewire, kernel/facts/kernel_facts_fuse_requests_test.cc
+NoOtherChangeIsSentBeforeTheReply	fusewire, kernel/facts/kernel_facts_fuse_cache_test.cc
 OnlyTheOpenOfAnExecSaysThatItIsOne	fusewire, kernel/facts/kernel_facts_fuse_requests_test.cc
 PlainFuseHandlesTest	fusewire, kernel/facts/kernel_facts_fuse_handles_test.cc
 SearchedFuseHandlesTest	fusewire, kernel/facts/kernel_facts_fuse_handles_test.cc

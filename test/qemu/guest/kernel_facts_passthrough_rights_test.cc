@@ -43,6 +43,7 @@
 #include <vector>
 
 #include "absl/algorithm/container.h"
+#include "absl/cleanup/cleanup.h"
 #include "absl/container/btree_map.h"
 #include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
@@ -77,6 +78,8 @@ using ::testing::IsEmpty;
 
 constexpr uint64_t kRootNode = FUSE_ROOT_ID;
 constexpr uint64_t kFileNode = 2;
+constexpr uint64_t kEmptyDirNode = 3;
+constexpr uint64_t kOtherDirNode = 4;
 constexpr uint64_t kHandle = 7;
 // dcfs's own (fusewire/init_choice.h: kMaxWritePages, ReadBufferSize), so
 // that a WRITE here is as large as one that dcfs would get.
@@ -215,10 +218,18 @@ class PassthroughServer {
     return InternalErrorBuilder() << "FUSE device ended before stop_fd";
   }
 
+  // Reads one queued request from /dev/fuse without replying to it yet.
+  absl::StatusOr<std::string> ReadOne() {
+    ASSIGN_OR_RETURN(std::span<const char> read, buffer_.Read(device_));
+    return std::string(read.data(), read.size());
+  }
+
+  // Answers a request previously read with ReadOne().
+  void AnswerMessage(const std::string &message) { Answer(message); }
+
   // Reads and answers one queued request from /dev/fuse, returning its opcode.
   absl::StatusOr<uint32_t> AnswerOne() {
-    ASSIGN_OR_RETURN(std::span<const char> read, buffer_.Read(device_));
-    std::string message(read.data(), read.size());
+    ASSIGN_OR_RETURN(std::string message, ReadOne());
     uint32_t opcode =
         Load<fuse_in_header>(std::span<const char>(message)).opcode;
     Answer(message);
@@ -356,8 +367,9 @@ class PassthroughServer {
     fuse_attr attr = {};
     attr.ino = node;
     attr.nlink = 1;
-    if (node == kRootNode) {
+    if (node == kRootNode || node == kEmptyDirNode || node == kOtherDirNode) {
       attr.mode = S_IFDIR | kAnyone;
+      attr.nlink = 2;
       return attr;
     }
     absl::StatusOr<struct stat> st = BackingFstat(backing_);
@@ -373,28 +385,90 @@ class PassthroughServer {
     return attr;
   }
 
+  void AnswerLookup(const fuse_in_header &header, std::span<const char> body) {
+    std::string_view name(body.data());
+    uint64_t node = 0;
+    if (header.nodeid == kRootNode) {
+      if (name == "f") node = kFileNode;
+      if (name == "empty") node = kEmptyDirNode;
+      if (name == "other") node = kOtherDirNode;
+    }
+    if (node == 0) {
+      Reply(header.unique, ENOENT, "");
+      return;
+    }
+    fuse_entry_out out = {};
+    out.nodeid = node;
+    out.entry_valid = kEntrySeconds;
+    if (node != kFileNode) out.attr_valid = kEntrySeconds;
+    out.attr = AttrOf(node);
+    ReplyWith(header.unique, out);
+  }
+
+  void AnswerOpen(const fuse_in_header &header) {
+    if (opens_.empty()) {
+      Reply(header.unique, EPERM, "");
+      return;
+    }
+    OpenAnswer answer = opens_.front();
+    opens_.pop_front();
+    fuse_open_out out = {};
+    out.fh = kHandle;
+    out.open_flags = answer.open_flags;
+    if (answer.backing_id.has_value()) {
+      out.open_flags |= FOPEN_PASSTHROUGH;
+      out.backing_id = *answer.backing_id;
+    }
+    ReplyWith(header.unique, out);
+  }
+
+  void AnswerRead(const fuse_in_header &header, std::span<const char> body) {
+    auto in = Load<fuse_read_in>(body);
+    reads_.push_back({.offset = in.offset, .size = in.size});
+    if (read_error_ != 0) {
+      Reply(header.unique, read_error_, "");
+      return;
+    }
+    std::string data(in.size, '\0');
+    absl::StatusOr<size_t> n = BackingPread(backing_, data.data(), data.size(),
+                                            static_cast<off_t>(in.offset));
+    if (!n.ok()) {
+      Reply(header.unique, StatusToErrno(n.status()), "");
+      return;
+    }
+    data.resize(*n);
+    Reply(header.unique, 0, data);
+  }
+
+  void AnswerWrite(const fuse_in_header &header, std::span<const char> body) {
+    auto in = Load<fuse_write_in>(body);
+    std::span<const char> data = body.subspan(sizeof in);
+    writes_.push_back(
+        {.offset = in.offset, .size = in.size, .write_flags = in.write_flags});
+    absl::StatusOr<size_t> n = BackingPwrite(backing_, data.data(), in.size,
+                                             static_cast<off_t>(in.offset));
+    if (!n.ok()) {
+      Reply(header.unique, StatusToErrno(n.status()), "");
+      return;
+    }
+    fuse_write_out out = {};
+    out.size = static_cast<uint32_t>(*n);
+    ReplyWith(header.unique, out);
+  }
+
   void Answer(const std::string &message) {
     std::span<const char> bytes(message);
     auto header = Load<fuse_in_header>(bytes);
     std::span<const char> body = bytes.subspan(sizeof header);
     ++opcodes_[header.opcode];
     switch (header.opcode) {
-      case FUSE_LOOKUP: {
-        std::string_view name(body.data());
-        if (name != "f") {
-          Reply(header.unique, ENOENT, "");
-          return;
-        }
-        fuse_entry_out out = {};
-        out.nodeid = kFileNode;
-        out.entry_valid = kEntrySeconds;
-        out.attr = AttrOf(kFileNode);
-        ReplyWith(header.unique, out);
+      case FUSE_LOOKUP:
+        AnswerLookup(header, body);
         return;
-      }
       case FUSE_GETATTR: {
         ++getattrs_;
         fuse_attr_out out = {};
+        if (header.nodeid != kFileNode) out.attr_valid = kEntrySeconds;
         out.attr = AttrOf(header.nodeid);
         ReplyWith(header.unique, out);
         return;
@@ -410,58 +484,15 @@ class PassthroughServer {
         ReplyWith(header.unique, out);
         return;
       }
-      case FUSE_OPEN: {
-        if (opens_.empty()) {
-          Reply(header.unique, EPERM, "");
-          return;
-        }
-        OpenAnswer answer = opens_.front();
-        opens_.pop_front();
-        fuse_open_out out = {};
-        out.fh = kHandle;
-        out.open_flags = answer.open_flags;
-        if (answer.backing_id.has_value()) {
-          out.open_flags |= FOPEN_PASSTHROUGH;
-          out.backing_id = *answer.backing_id;
-        }
-        ReplyWith(header.unique, out);
+      case FUSE_OPEN:
+        AnswerOpen(header);
         return;
-      }
-      case FUSE_READ: {
-        auto in = Load<fuse_read_in>(body);
-        reads_.push_back({.offset = in.offset, .size = in.size});
-        if (read_error_ != 0) {
-          Reply(header.unique, read_error_, "");
-          return;
-        }
-        std::string data(in.size, '\0');
-        absl::StatusOr<size_t> n = BackingPread(
-            backing_, data.data(), data.size(), static_cast<off_t>(in.offset));
-        if (!n.ok()) {
-          Reply(header.unique, StatusToErrno(n.status()), "");
-          return;
-        }
-        data.resize(*n);
-        Reply(header.unique, 0, data);
+      case FUSE_READ:
+        AnswerRead(header, body);
         return;
-      }
-      case FUSE_WRITE: {
-        auto in = Load<fuse_write_in>(body);
-        std::span<const char> data = body.subspan(sizeof in);
-        writes_.push_back({.offset = in.offset,
-                           .size = in.size,
-                           .write_flags = in.write_flags});
-        absl::StatusOr<size_t> n = BackingPwrite(backing_, data.data(), in.size,
-                                                 static_cast<off_t>(in.offset));
-        if (!n.ok()) {
-          Reply(header.unique, StatusToErrno(n.status()), "");
-          return;
-        }
-        fuse_write_out out = {};
-        out.size = static_cast<uint32_t>(*n);
-        ReplyWith(header.unique, out);
+      case FUSE_WRITE:
+        AnswerWrite(header, body);
         return;
-      }
       case FUSE_GETXATTR:
         Reply(header.unique, ENODATA, "");
         return;
@@ -479,9 +510,14 @@ class PassthroughServer {
       case FUSE_FLUSH:
       case FUSE_RELEASE:
       case FUSE_FSYNC:
+      case FUSE_RMDIR:
+      case FUSE_UNLINK:
       case FUSE_ACCESS:
       case FUSE_DESTROY:
         Reply(header.unique, 0, "");
+        return;
+      case FUSE_MKDIR:
+        Reply(header.unique, EPERM, "");
         return;
       default:
         Reply(header.unique, ENOSYS, "");
@@ -1429,9 +1465,11 @@ absl::StatusOr<char> ProcStateOf(pid_t pid) {
   return text[close + 2];
 }
 
-[[noreturn]] void RunFlushChild(std::string_view path,
-                                const FileDescriptor &ready,
-                                const FileDescriptor &go, bool is_flush) {
+enum class ChildAction { kClose, kFsync, kRmdir, kUnlink, kMkdir };
+
+[[noreturn]] void RunFifoChild(std::string_view path, ChildAction action,
+                               const FileDescriptor &ready,
+                               const FileDescriptor &go) {
   // chosen: lowest real-time priority, above the parent's SCHED_OTHER.
   constexpr int kFifoPriority = 1;
   // chosen: distinct exit codes for setup vs call failure.
@@ -1439,33 +1477,65 @@ absl::StatusOr<char> ProcStateOf(pid_t pid) {
   constexpr int kCallFailed = 22;
   auto fail_if = [](const absl::Status &status, int code) {
     if (status.ok()) return;
-    LogIfFailed(status, "flush child step");
+    LogIfFailed(status, "fifo child step");
     syscalls::_exit(code);
   };
   fail_if(syscalls::sched_setscheduler(0, SCHED_FIFO, kFifoPriority),
           kSetupFailed);
-  absl::StatusOr<FileDescriptor> fd = OpenFile(path, O_RDWR);
-  fail_if(fd.status(), kSetupFailed);
+  std::optional<FileDescriptor> fd;
+  if (action == ChildAction::kClose || action == ChildAction::kFsync) {
+    absl::StatusOr<FileDescriptor> opened = OpenFile(path, O_RDWR);
+    fail_if(opened.status(), kSetupFailed);
+    fd = *std::move(opened);
+  }
   constexpr char kReady = 'r';
   fail_if(BackingWrite(ready, &kReady, sizeof(kReady)).status(), kSetupFailed);
   char cue = 0;
   fail_if(BackingRead(go, &cue, sizeof(cue)).status(), kSetupFailed);
-  fail_if(is_flush ? fd->Close() : BackingFsync(*fd), kCallFailed);
-  syscalls::_exit(0);
+  switch (action) {
+    case ChildAction::kClose:
+      if (!fd.has_value()) syscalls::_exit(kSetupFailed);
+      fail_if(fd->Close(), kCallFailed);
+      syscalls::_exit(0);
+    case ChildAction::kFsync:
+      if (!fd.has_value()) syscalls::_exit(kSetupFailed);
+      fail_if(BackingFsync(*fd), kCallFailed);
+      syscalls::_exit(0);
+    case ChildAction::kRmdir: {
+      absl::Status status = BackingUnlinkat(DirFd::kCwd, path, AT_REMOVEDIR);
+      syscalls::_exit(status.ok() ? 0 : StatusToErrno(status));
+    }
+    case ChildAction::kUnlink: {
+      absl::Status status = BackingUnlinkat(DirFd::kCwd, path, 0);
+      syscalls::_exit(status.ok() ? 0 : StatusToErrno(status));
+    }
+    case ChildAction::kMkdir: {
+      absl::Status status = Mkdir(path);
+      syscalls::_exit(status.ok() ? 0 : StatusToErrno(status));
+    }
+  }
+  syscalls::_exit(kCallFailed);
 }
 
-// A SCHED_FIFO child holding the server's file open, ready to call close(2) or
-// fsync(2) on Trigger(). Its destructor always unblocks and reaps the child so
-// the server's unmount cannot hang on a failed assertion.
+// A SCHED_FIFO child ready to invoke one FUSE operation on Trigger(). Its
+// destructor always unblocks and reaps the child so the server's unmount
+// cannot hang on a failed assertion.
 class FlushChild {
  public:
   static absl::StatusOr<FlushChild> Start(PassthroughServer &server,
                                           std::string_view path,
                                           bool is_flush) {
+    return Start(server, path,
+                 is_flush ? ChildAction::kClose : ChildAction::kFsync);
+  }
+
+  static absl::StatusOr<FlushChild> Start(PassthroughServer &server,
+                                          std::string_view path,
+                                          ChildAction action) {
     ASSIGN_OR_RETURN(auto ready, syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0));
     ASSIGN_OR_RETURN(auto go, syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0));
     ASSIGN_OR_RETURN(pid_t pid, syscalls::fork());
-    if (pid == 0) RunFlushChild(path, ready.second, go.first, is_flush);
+    if (pid == 0) RunFifoChild(path, action, ready.second, go.first);
     RETURN_IF_ERROR(ready.second.Close());
     RETURN_IF_ERROR(go.first.Close());
     ASSIGN_OR_RETURN(FileDescriptor pidfd, syscalls::pidfd_open(pid));
@@ -1508,7 +1578,7 @@ class FlushChild {
     return absl::OkStatus();
   }
 
-  absl::StatusOr<int> Reap(int options) {
+  absl::StatusOr<int> Reap(int options = 0) {
     int status = 0;
     ASSIGN_OR_RETURN(pid_t reaped, syscalls::waitpid(pid_, &status, options));
     if (reaped != pid_) {
@@ -1575,6 +1645,92 @@ TEST(PassthroughRightsFactsTest, NoSignalEndsAFlushWait) {
       EXPECT_EQ(WTERMSIG(status), SIGKILL);
     }
   }
+}
+
+// From before FUSE_RMDIR is sent until its reply, the kernel holds the parent
+// directory's lock (fs/namei.c: do_rmdir at v6.12 and v6.18, filename_rmdir's
+// start_dirop at v7.3-rc7): another change in the same parent waits in state
+// 'D' without sending a request, while a change in another directory is sent.
+TEST(PassthroughRightsFactsTest, NoOtherChangeIsSentWhileRmdirWaits) {
+  ASSERT_THAT(PinToCpuZero(), IsOk());
+  ASSERT_OK_AND_ASSIGN(std::string backing, NewBackingFile("rmdir_lock"));
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<PassthroughServer> server,
+                       PassthroughServer::Start("rmdir_lock", backing, false));
+  // Pre-cache all names so none of the mutations below ask before locking.
+  ASSERT_THAT(server->Serve([&]() -> absl::Status {
+    for (std::string_view name : {"f", "empty", "other"}) {
+      RETURN_IF_ERROR(
+          BackingFstatat(DirFd::kCwd, server->In(name), 0).status());
+    }
+    return absl::OkStatus();
+  }),
+              IsOk());
+
+  // Declared before `held_rmdir` and `reply_held` so `reply_held` answers the
+  // held FUSE_RMDIR before any child destructor kills and drains its child;
+  // otherwise a failed assertion while FUSE_RMDIR is held hangs in ~FlushChild
+  // waiting on a child stuck in state 'D' or awaiting the reply.
+  std::optional<FlushChild> rmdir_child;
+  std::optional<FlushChild> blocked_unlink;
+  std::optional<FlushChild> other_mkdir;
+  std::optional<std::string> held_rmdir;
+  absl::Cleanup reply_held = [&] {
+    if (held_rmdir.has_value()) {
+      server->AnswerMessage(*held_rmdir);
+      held_rmdir.reset();
+    }
+  };
+  ASSERT_OK_AND_ASSIGN(
+      FlushChild started_rmdir,
+      FlushChild::Start(*server, server->In("empty"), ChildAction::kRmdir));
+  FlushChild &rmdir = rmdir_child.emplace(std::move(started_rmdir));
+  ASSERT_THAT(rmdir.Trigger(), IsOk());
+  while (!held_rmdir.has_value()) {
+    ASSERT_THAT(syscalls::poll(server->device(), POLLIN, 0),
+                IsOkAndHolds(POLLIN));
+    ASSERT_OK_AND_ASSIGN(std::string msg, server->ReadOne());
+    if (Load<fuse_in_header>(std::span<const char>(msg)).opcode ==
+        uint32_t{FUSE_RMDIR}) {
+      held_rmdir = std::move(msg);
+    } else {
+      server->AnswerMessage(msg);
+    }
+  }
+  ASSERT_THAT(ProcStateOf(rmdir.pid()), IsOkAndHolds('S'));
+  ASSERT_THAT(syscalls::poll(server->device(), POLLIN, 0), IsOkAndHolds(0));
+
+  // Another change in the same parent waits on its lock and sends nothing.
+  ASSERT_OK_AND_ASSIGN(
+      FlushChild started_unlink,
+      FlushChild::Start(*server, server->In("f"), ChildAction::kUnlink));
+  FlushChild &unlink = blocked_unlink.emplace(std::move(started_unlink));
+  ASSERT_THAT(unlink.Trigger(), IsOk());
+  EXPECT_THAT(ProcStateOf(unlink.pid()), IsOkAndHolds('D'));
+  EXPECT_THAT(syscalls::poll(server->device(), POLLIN, 0), IsOkAndHolds(0));
+
+  // Control: a change in another directory is sent while FUSE_RMDIR waits.
+  ASSERT_OK_AND_ASSIGN(
+      FlushChild started_mkdir,
+      FlushChild::Start(*server, server->In("other/n"), ChildAction::kMkdir));
+  FlushChild &mkdir = other_mkdir.emplace(std::move(started_mkdir));
+  ASSERT_THAT(mkdir.Trigger(), IsOk());
+  EXPECT_THAT(ProcStateOf(mkdir.pid()), IsOkAndHolds('S'));
+  EXPECT_THAT(syscalls::poll(server->device(), POLLIN, 0),
+              IsOkAndHolds(POLLIN));
+
+  // Releasing FUSE_RMDIR lets the blocked unlink proceed and complete.
+  std::move(reply_held).Invoke();
+  ASSERT_THAT(server->ServeUntil(rmdir.pidfd()), IsOk());
+  ASSERT_THAT(server->ServeUntil(unlink.pidfd()), IsOk());
+  ASSERT_THAT(server->ServeUntil(mkdir.pidfd()), IsOk());
+  ASSERT_OK_AND_ASSIGN(int rmdir_status, rmdir.Reap());
+  ASSERT_OK_AND_ASSIGN(int unlink_status, unlink.Reap());
+  ASSERT_OK_AND_ASSIGN(int mkdir_status, mkdir.Reap());
+  EXPECT_TRUE(WIFEXITED(rmdir_status) && WEXITSTATUS(rmdir_status) == 0);
+  EXPECT_TRUE(WIFEXITED(unlink_status) && WEXITSTATUS(unlink_status) == 0);
+  EXPECT_TRUE(WIFEXITED(mkdir_status) && WEXITSTATUS(mkdir_status) == EPERM);
+  EXPECT_EQ(server->opcodes().at(FUSE_RMDIR), 1u);
+  EXPECT_EQ(server->opcodes().at(FUSE_UNLINK), 1u);
 }
 
 }  // namespace

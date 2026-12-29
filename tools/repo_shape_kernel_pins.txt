@@ -12,18 +12,6 @@
 # kernel_fact_pins).
 # shrink-only: bar-count
 dcfs/backing.cc|fs/fat/inode.c:fat_read_root|identity|1
-dcfs/dir_cache_fs.cc|fs/fuse/dir.c|identity|1
-dcfs/dir_cache_fs.cc|fs/btrfs/inode.c:new_simple_dir|identity|1
-dcfs/dir_cache_fs.cc|fs/inode.c:inode_init_always_gfp|identity|1
-dcfs/dir_cache_fs.cc|fs/fuse/dir.c:create_new_entry|identity|2
-dcfs/dir_cache_fs.cc|fs/attr.c:setattr_should_drop_sgid|identity|1
-dcfs/dir_cache_fs.cc|fs/posix_acl.c:posix_acl_update_mode|identity|1
-dcfs/dir_cache_fs.cc|fs/exportfs/expfs.c:reconnect_path|identity|1
-dcfs/dir_cache_fs.cc|fs/namei.c|identity|3
-dcfs/dir_cache_fs.cc|fs/fuse/dir.c:fuse_unlink|identity|1
-dcfs/dir_cache_fs.cc|fs/fuse/dir.c fs/namei.c|identity|1
-dcfs/dir_cache_fs.cc|fs/fuse/dir.c:fuse_rename_common|identity|1
-dcfs/dir_cache_fs.cc|fs/fuse/dir.c:fuse_link|identity|1
 dcfs/dir_cache_fs.cc|fs/readdir.c|identity|1
 dcfs/dir_cache_fs.cc|fs/fuse/readdir.c:fuse_direntplus_link|identity|1
 dcfs/dir_cache_fs.cc|fs/fuse/xattr.c:fuse_setxattr|identity|1
