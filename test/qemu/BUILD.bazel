@@ -2284,6 +2284,84 @@ kernel_facts_test(
     ],
 )
 
+# Which of ext4, xfs, btrfs and tmpfs list a POSIX access ACL as an extended
+# attribute on setxattr and after chmod (guest/kernel_facts_acl_xattr_test.cc;
+# contract audit U6, row F3263).
+cc_library(
+    name = "kernel_facts_acl_xattr_lib",
+    testonly = 1,
+    srcs = ["guest/kernel_facts_acl_xattr_test.cc"],
+    hdrs = ["guest/kernel_facts_acl_xattr.h"],
+    deps = [
+        ":shown_xattrs",
+        "@absl//absl/cleanup",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
+        "@bedrock//bedrock:backing_syscalls",
+        "@bedrock//bedrock:syscalls",
+        "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@bedrock//test/qemu:guest",
+        "@bedrock//test/qemu:posix_acl",
+        "@googletest//:gtest",
+    ],
+    alwayslink = True,
+)
+
+cc_library(
+    name = "kernel_facts_acl_xattr_tmpfs_lib",
+    testonly = 1,
+    srcs = ["guest/kernel_facts_acl_xattr_tmpfs_test.cc"],
+    deps = [
+        ":kernel_facts_acl_xattr_lib",
+        "@googletest//:gtest",
+    ],
+    alwayslink = True,
+)
+
+[kernel_facts_test(
+    name = "kernel_facts_acl_xattr_test_" + fstype,
+    size = "small",
+    srcs = [],
+    disks = [("vdb", fstype, "320M")],
+    deps = [
+        ":kernel_facts_acl_xattr_lib",
+        "@googletest//:gtest_main",
+    ] + ([":kernel_facts_acl_xattr_tmpfs_lib"] if fstype == "ext4" else []),
+) for fstype in SUPPORTED_FILESYSTEMS]
+
+# What a frozen filesystem (FIFREEZE) still answers without dcfs: stat,
+# readdir, lookup and open (guest/kernel_facts_frozen_test.cc; contract audit
+# U7, row F3263).
+cc_library(
+    name = "kernel_facts_frozen_lib",
+    testonly = 1,
+    srcs = ["guest/kernel_facts_frozen_test.cc"],
+    deps = [
+        ":frozen_request",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
+        "@bedrock//bedrock:backing_syscalls",
+        "@bedrock//bedrock:status",
+        "@bedrock//bedrock:syscalls",
+        "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@bedrock//bedrock/testonly:files",
+        "@bedrock//test/qemu:guest",
+        "@googletest//:gtest",
+    ],
+    alwayslink = True,
+)
+
+[kernel_facts_test(
+    name = "kernel_facts_frozen_test_" + fstype,
+    size = "small",
+    srcs = [],
+    disks = [("vdb", fstype, "320M")],
+    deps = [
+        ":kernel_facts_frozen_lib",
+        "@googletest//:gtest_main",
+    ],
+) for fstype in SUPPORTED_FILESYSTEMS]
+
 # What a filesystem answers to FS_IOC_SHUTDOWN and what it is after one
 # (guest/kernel_facts_shutdown_test.cc; row F1442), on each filesystem.
 cc_library(

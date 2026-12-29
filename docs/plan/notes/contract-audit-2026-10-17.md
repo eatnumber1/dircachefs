@@ -14,9 +14,10 @@ Counts: FALSE 1 (with 2 derived lines), STRONGER 2, UNSOURCED 7, behaviour flags
   `kernel_facts_backing_calls_test`. U3, U4: `caller_capabilities_test`
   compares with the native file system. U1: `docs/limitations.md` tells it,
   and it is no. 2 of `kernel-patches.md`.
-- U6, U7 (row F3263): no kernel-facts test was found that says which file
-  systems store the ACL as an xattr, or what a frozen file system still
-  answers.
+- U6, U7 (row F3263): pinned by `kernel_facts_acl_xattr_test_{ext4,xfs,btrfs}`
+  (`test/qemu/guest/kernel_facts_acl_xattr_test.cc`, with tmpfs in `_ext4`) and
+  `kernel_facts_frozen_test_{ext4,xfs,btrfs}`
+  (`test/qemu/guest/kernel_facts_frozen_test.cc`).
 - B1 and B2: the retry loops went with 24.11. B3, B4, M1 and M2 are step 22.7,
   started on 2026-12-28. B5 is single-threaded serving (row F1552).
 - B6: still so. russ agreed on 2026-10-17 to turn `FUSE_ATOMIC_O_TRUNC` on;
@@ -50,8 +51,8 @@ U2. design.md:104-106 "inode numbers are unique within one filesystem" and "file
 U3. design.md:2244-2270, README ~1160 (setuid/setgid and chown(-1,-1)): "the native filesystem refuses chown(path,-1,-1) by a non-owner with EPERM" and the kernel-sends-mode statements. Test: native chown(-1,-1) by non-owner on ext4/xfs/btrfs; native write by non-owner to a setgid non-group-exec file. (fs/attr.c setattr_should_drop_suidgid not read by me.)
 U4. dir_cache_fs.cc:2391/backing.cc:2391 "WriteClearsSetgid ... the kernel's own rule clears setgid with a mode instead (with group execute)". Same tests as U3.
 U5. backing.cc:218-224 "verified experimentally ... utimensat on /proc/self/fd/<fd> sets a symlink's own timestamp"; backing.cc:211-216 fchmodat via /proc path "surfaces EOPNOTSUPP". Experimental claims, no test cited; native test: same calls on an O_PATH fd to a symlink.
-U6. design.md:2328-2341, backing.h:259-261: ext4/xfs/btrfs store system.posix_acl_access as xattr vs. tmpfs "only updates the mode (posix_acl_update_mode)". Test: native setxattr/chmod on each fs and listxattr.
-U7. README.md:1232-1240 and design.md:1525-1545 (frozen backing: stat, cached readdir, lookups, opens still answered; only writes block). Measured by fault_freeze_test per the text; I did not rerun it. Native check: FIFREEZE then the same calls without dcfs.
+U6. design.md:2328-2341, backing.h:259-261: the original audit misread `dcfs/backing.h` (which never mentions tmpfs) as contrasting tmpfs with ext4/xfs/btrfs. Test: `kernel_facts_acl_xattr_test_{ext4,xfs,btrfs}` (`test/qemu/guest/kernel_facts_acl_xattr_test.cc`, with tmpfs in `_ext4`). All four behave alike: a mode-equivalent ACL lists no xattr, while an extended ACL is listed as `system.posix_acl_access` (plus `trusted.SGI_ACL_FILE` on xfs) on setxattr and stays listed after chmod.
+U7. README.md:1232-1240 and design.md:1525-1545 (frozen backing: stat, cached readdir, lookups, opens still answered; only writes block). Measured by fault_freeze_test per the text; I did not rerun it. Native check: `kernel_facts_frozen_test_{ext4,xfs,btrfs}` (`test/qemu/guest/kernel_facts_frozen_test.cc`), confirming FIFREEZE still answers stat, readdir, lookup (present and absent) and open (read-only and write-only) on ext4, xfs and btrfs.
 
 ## Unbounded working memory (requested addition)
 
