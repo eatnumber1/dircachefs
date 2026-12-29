@@ -23,10 +23,9 @@
 // Not covered: what else a request that is not replied undoes, of the open and
 // of what dcfs has of it in memory, which is for the proof of the open that a
 // TMPFILE makes; a stub; a directory's name in mountpoints=; an object with
-// xattrs; dcfs without its device (CheckDevice); a commit that fails but is
-// durable; a reply that is not sent, after which the connection has ended; and
-// what BeginWriting, EndWrites, PassthroughRegistrar::Register and UpsertInode
-// do, for which there are stubs.
+// xattrs; dcfs without its device (CheckDevice); a reply that is not sent,
+// after which the connection has ended; and what BeginWriting, EndWrites,
+// PassthroughRegistrar::Register and UpsertInode do, for which there are stubs.
 
 #include <fcntl.h>
 #include <sys/stat.h>

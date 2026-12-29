@@ -46,12 +46,14 @@ void ChangedByDcfs() {
   Check(!g_removal.in_flight && g_removal.transactions == 0,
         "hidden-name-removed-early");
   bool fails = Fails("hidden-name-stays");
+  Database before = g_removal.db;
+  g_removal.db.parent = {};
+  g_removal.db.parent_dirty = true;
   if (fails && Either("not-begun")) {
+    FailedCommit(before);
     MayForget(g_removal.parent);
     return;
   }
-  g_removal.db.parent = {};
-  g_removal.db.parent_dirty = true;
   Committed(!g_removal.on_disk.parent_dirty);
   g_removal.parent_unsynced = true;
   if (g_removal.backing.asked) g_nfs.changed_later = true;

@@ -60,9 +60,9 @@
 // removed (LinkRemoved); a file with no name that is not open; one
 // that dcfs reads through a descriptor that it keeps after the last close (its
 // list of written files, written_, is empty here); a drop of the kernel's
-// attributes that fails, which dcfs only logs; a commit that fails but is
-// durable; the statements of BeginLink, for which there is a stub, and that a
-// row that is made again has its hold (names_stubs.cc, HasARow).
+// attributes that fails, which dcfs only logs; the statements of BeginLink, for
+// which there is a stub, and that a row that is made again has its hold
+// (names_stubs.cc, HasARow).
 
 // Nor, of a link that the syscall denies though it was made: a request that
 // dcfs is not shown a program for, as nfsd's; an ENOENT, which is taken to be
@@ -204,6 +204,9 @@ void Prove() {
 #endif
 #ifdef VACUITY_REFUSE
   Check(answer.ok() || !(g_names.asked || kOnTheBoundary), "vacuity-refuse");
+#endif
+#ifdef A_FAILED_COMMIT_IS_KEPT
+  Check(!g_names.disk_has_a_failed_one, "failed-commit-kept");
 #endif
 }
 

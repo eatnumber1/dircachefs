@@ -168,6 +168,10 @@ struct Names {
   // Whether it gives the object at kDestination the first name: a link, or the
   // making of the object.
   bool gives_a_name = false;
+  // Whether a power cut may leave a commit that failed.
+  bool keeps_failed_commits = true;
+  // Whether what it would leave now is such a one's.
+  bool disk_has_a_failed_one = false;
   bool makes_an_object = false;
   // Whether a CREATE makes it, which asks who its caller is once the syscall is
   // made, before the mutation ends: that decides what it opens.
@@ -313,6 +317,12 @@ void CheckIsOpen(InodeId id, const FileDescriptor &fd);
 // The database after a commit: a power cut may leave that, and must leave no
 // older one if it was durable.
 void Committed(bool durable);
+// ... that dcfs is told has failed, and goes on from `before`: a power cut may
+// leave it all the same. (Assumed: a later commit that is told as durable is
+// on the disk. On Linux a failed sync can lose what a later one then says is
+// there; it is on dcfs to stop at the first, and on its VFS to let no later
+// sync succeed.)
+void FailedCommit(const NamesDatabase &before);
 
 // An object and a name as the cache's invariant sees them, by `db`.
 ObjectState ObjectIn(size_t at, const NamesDatabase &db);
