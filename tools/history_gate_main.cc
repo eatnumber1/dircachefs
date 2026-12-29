@@ -260,6 +260,7 @@
 #include "bedrock/syscalls.h"
 #include "bedrock/syscalls_process.h"
 #include "tools/analyzer_dependents.h"
+#include "tools/coverage/reached_by_proofs.h"
 #include "tools/gate_child.h"
 #include "tools/history_gate.h"
 #include "tools/unchanged_lines.h"
@@ -981,6 +982,10 @@ class Gate {
                    std::vector<std::string> others,
                    std::string *absl_nonnull report, bool *absl_nonnull refused,
                    std::string *absl_nonnull verdict);
+  bool LinesOfProofs(std::string *absl_nonnull reached);
+  bool CountLinesOfProofs(const std::vector<std::string> &judged,
+                          const std::string &report, bool *absl_nonnull refused,
+                          std::string *absl_nonnull verdict);
   bool CheckDiffCoverage(const std::vector<std::string> &judged,
                          std::vector<std::string> tests,
                          const std::vector<std::string> &others);
@@ -2381,10 +2386,9 @@ bool Gate::SecondRound(const std::vector<std::string> &judged,
                        bool *absl_nonnull refused,
                        std::string *absl_nonnull verdict) {
   CoveredSoFar covered;
-  if (!report->empty()) {
-    covered.text = ReadFile(*report);
-    covered.trouble = syscalls::unlink(*report);
-  }
+  // The first round's report, until a guest is to run that writes another
+  // there: without one it is what the proofs' lines are added to.
+  std::string first = *report;
   BatchEnd end = BatchEnd::kProductOpen;
   while (end == BatchEnd::kProductOpen) {
     std::vector<std::string> guests;
@@ -2399,6 +2403,11 @@ bool Gate::SecondRound(const std::vector<std::string> &judged,
         absl::StrCat("history gate: diff coverage: dcfs's own tests leave a "
                      "changed line uncovered: measuring the ",
                      run.size(), " others CI's coverage run holds"));
+    if (!run.empty() && !first.empty()) {
+      covered.text = ReadFile(first);
+      covered.trouble = syscalls::unlink(first);
+      first.clear();
+    }
     if (!MeasureBatches(judged, run, &covered, report, &end, refused,
                         verdict)) {
       return false;
@@ -2436,6 +2445,79 @@ bool Gate::MeasureBatch(const std::vector<std::string> &judged,
   return true;
 }
 
+// The lines that the proofs which took a test's place run at TIP, as CI's
+// coverage job reads them (docs/coverage.md, "The lines that proofs run").
+// `reached` stays empty if the proofs do not say: then no line counts by them.
+// False once the gate ended.
+bool Gate::LinesOfProofs(std::string *absl_nonnull reached) {
+  std::vector<std::string> argv = {BazelProgram()};
+  if (!query_base_.empty()) argv.push_back(query_base_);
+  argv.emplace_back("build");
+  argv.insert(argv.end(), tree_flags_.begin(), tree_flags_.end());
+  argv.emplace_back("--remote_download_outputs=toplevel");
+  argv.emplace_back("//tools/parser_proof:reached_lines");
+  std::string output;
+  int code = 0;
+  if (!RunBazelWatched(argv, kCoverageNoVerdict, &output, &code)) return false;
+  if (code != 0) {
+    for (const std::string &line : SplitLines(output)) {
+      if (dcfs::IsShownLine(line)) Warn(line);
+    }
+    Say(
+        absl::StrCat("history gate: diff coverage: no line counts by a proof: "
+                     "the build of //tools/parser_proof:reached_lines ended "
+                     "with ",
+                     code));
+    return true;
+  }
+  absl::StatusOr<std::string> bin = BazelOutput({"info", "bazel-bin"});
+  if (SignalPending()) return Interrupted();
+  if (bin.ok()) {
+    bin = ReadFile(
+        absl::StrCat(Trimmed(*bin), "/tools/parser_proof/reached_lines.txt"));
+  }
+  if (!bin.ok()) {
+    return Die(absl::StrCat(kCoverageNoVerdict, " (the lines of the proofs: ",
+                            bin.status().ToString(), ")"));
+  }
+  *reached = *std::move(bin);
+  return true;
+}
+
+// Judges `judged` again with the lines that proofs run, if `report` leaves one
+// of dcfs/ open (a proof runs no other), after every test that
+// can cover them has run: their branches would be missing from the report of
+// tests that leave one of them untaken, which CI's report would show. `refused`
+// and `verdict` are those of `report` before it. False once the gate ended.
+bool Gate::CountLinesOfProofs(const std::vector<std::string> &judged,
+                              const std::string &report,
+                              bool *absl_nonnull refused,
+                              std::string *absl_nonnull verdict) {
+  bool open = false;
+  if (!ProductUncovered(judged, report, &open)) return false;
+  if (!open) return true;
+  std::string reached;
+  if (!LinesOfProofs(&reached)) return false;
+  if (reached.empty()) return true;
+  absl::StatusOr<bedrock::CoverageWithProofs> made =
+      [&]() -> absl::StatusOr<bedrock::CoverageWithProofs> {
+    ASSIGN_OR_RETURN(std::string lcov, ReadFile(report));
+    return bedrock::AddReachedLines(
+        lcov, reached, [this](std::string_view path) {
+          return ReadFile(absl::StrCat(wt_, "/", path));
+        });
+  }();
+  std::string counted = absl::StrCat(scratch_, "/coverage_with_proofs.dat");
+  absl::Status put =
+      made.ok() ? WriteFile(counted, made->lcov, kFileMode) : made.status();
+  if (!put.ok()) {
+    return Die(absl::StrCat(kCoverageNoVerdict, " (the lines of the proofs: ",
+                            put.ToString(), ")"));
+  }
+  Say("history gate: diff coverage: the lines that proofs run are counted");
+  return JudgeCoverage(judged, counted, refused, verdict);
+}
+
 // The check of CI's coverage job, over `judged` and the combined report of
 // their `tests`, and of `others` too if those leave a line of dcfs/ uncovered:
 // its refusal refuses the range, its no verdict is the gate's.
@@ -2470,6 +2552,11 @@ bool Gate::CheckDiffCoverage(const std::vector<std::string> &judged,
   }
   if (!others.empty() && again &&
       !SecondRound(judged, others, &report, &refused, &verdict)) {
+    return false;
+  }
+  if (refused && !report.empty() &&
+      absl::c_any_of(judged, dcfs::IsProductFile) &&
+      !CountLinesOfProofs(judged, report, &refused, &verdict)) {
     return false;
   }
   absl::FPrintF(stderr, "%s", verdict);

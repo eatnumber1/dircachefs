@@ -42,8 +42,8 @@ a killed daemon does, so that the administrator's umount waits for it to
 exit.
 
 **Mechanically:** `PrepareDaemonFiles` and `PublishDaemonFiles`
-(`dcfs/umount_helper.h`; `umount_helper_test`'s `PrepareDaemonFilesTest`
-and `PublishDaemonFilesTest`); `formal/instance.tla` checks the start's
+(`dcfs/umount_helper.h`), proved by
+`tools/parser_proof/proof_only/harness_daemon_files.cc`; `formal/instance.tla` checks the start's
 order (`FailedLeavesNothing`, with the known bug
 `instance_attach_first`) and the dead mount's files
 (`instance_dead_mount_removes_files`).

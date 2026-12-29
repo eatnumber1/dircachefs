@@ -444,7 +444,8 @@ the approval and the reason. [details](https://github.com/eatnumber1/bedrock/blo
 - The name of a ported test must state a behaviour. A comment may name the
   script check of a ported test. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/ported-test-names.md)
 - A test that lacks an own claim is a duplicate test. An author must not write a
-  duplicate test. Only the cheapest check may make a claim. A single
+  duplicate test. When a new test lacks an own planted mistake, the commit must
+  carry a `Catches` line. Only the cheapest check may make a claim. A single
   parameterized test must cover the variants of a test. When an upstream test
   duplicates a dcfs test, the author must delete the dcfs test. When a dcfs test
   subsumes an upstream test, an author must not run the upstream test. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/test-each-behaviour-one-way.md)

@@ -274,7 +274,8 @@ std::string RiseNote(const Coverage &coverage, const Coverage &baseline) {
 }  // namespace
 
 absl::StatusOr<CoverageVerdict> JudgeCoverage(std::string_view lcov,
-                                              std::string_view baseline_text) {
+                                              std::string_view baseline_text,
+                                              uint64_t branches_left_out) {
   Coverage baseline;
   ASSIGN_OR_RETURN(baseline.lines, BaselineValue(baseline_text, "lines"));
   ASSIGN_OR_RETURN(baseline.branches, BaselineValue(baseline_text, "branches"));
@@ -300,7 +301,9 @@ absl::StatusOr<CoverageVerdict> JudgeCoverage(std::string_view lcov,
   }
 
   Coverage coverage = CoverageOf(report.dcfs);
-  verdict.note = RiseNote(coverage, baseline);
+  Totals with_left_out = report.dcfs;
+  with_left_out.branches_found += branches_left_out;
+  verdict.note = RiseNote(CoverageOf(with_left_out), baseline);
   verdict.report += verdict.note;
   verdict.passed = coverage.lines.hundredths >= baseline.lines.hundredths &&
                    coverage.branches.hundredths >= baseline.branches.hundredths;

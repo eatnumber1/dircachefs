@@ -408,7 +408,6 @@ fsgauntlet+//test/qemu:kernel_facts_nfs_stack
 //dcfs:dir_cache_fs_fault_rename_phase3_before_syscall_test_bin
 //dcfs:dir_cache_fs_fault_skip_mark_unknown_test_bin
 //test/qemu:startup_window_test_bin
-//dcfs:startup_channel_fault_test_bin
 //dcfs:dir_cache_fs_fault_snapshot_after_syncfs_test_bin
 //dcfs:dir_cache_fs_fault_swallow_syscall_error_test_bin
 //test/qemu:trim_label_probes
@@ -467,7 +466,6 @@ fsgauntlet+//test/qemu:xfstests
 bedrock+//bedrock:syscalls_signals_test_lib
 //dcfs:syscalls_tcg_test_bin
 //dcfs:syscalls_test_bin
-//dcfs:umount_helper_test_bin
 //dcfs:unmapped_mount_test_bin
 //dcfs:written_files_test_bin
 //dcfs:fsck_test_bin

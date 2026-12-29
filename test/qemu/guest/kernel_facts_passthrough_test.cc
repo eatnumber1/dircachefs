@@ -26,7 +26,7 @@
 #include <linux/fs.h>  // FS_IOC_*FLAGS, FS_IMMUTABLE_FL
 #include <linux/magic.h>
 #include <sys/inotify.h>
-#include <sys/mount.h>  // IWYU pragma: keep (MS_* macros)
+#include <sys/mount.h>  // IWYU pragma: keep (MS_*, MNT_DETACH)
 #include <sys/statfs.h>
 #include <sys/types.h>
 #include <sys/uio.h>
@@ -694,6 +694,36 @@ TEST(FuseConnectionFactsTest, TheNameLeadsNowhereOnceTheLastMountIsGone) {
   ASSERT_OK_AND_ASSIGN(struct stat renewed, syscalls::stat(name));
   EXPECT_NE(renewed.st_ino, before.st_ino);
   EXPECT_THAT(again->Unmount(), IsOk());
+}
+
+// Whether `held` and `named` are the same file.
+bool SameFile(const struct stat &held, const struct stat &named) {
+  return held.st_dev == named.st_dev && held.st_ino == named.st_ino;
+}
+
+// What the umount helper must not read as "the daemon's mount is gone": fusectl
+// detached while the helper looked. The name of fusectl's root then leads to an
+// empty mount point, not to the root held. Mounted again, fusectl is the same
+// file system while the descriptor held keeps it alive (it has one superblock,
+// shared by its mounts), so the name leads to the root held again.
+//
+// No proof: umount_wait (tools/parser_proof) was tried, and proves what the
+// helper does with any answer. Its stand-in of stat(2) has no mounts: which
+// file a name leads to after an unmount is the kernel's.
+TEST(FuseConnectionFactsTest, ADetachedFusectlIsAnotherFileUntilItIsBack) {
+  ASSERT_THAT(MountFusectl(), IsOk());
+  ASSERT_OK_AND_ASSIGN(FileDescriptor root,
+                       syscalls::open(kFusectl, O_PATH | O_DIRECTORY));
+  ASSERT_OK_AND_ASSIGN(struct stat held, syscalls::stat(ProcFdPath(root)));
+  ASSERT_OK_AND_ASSIGN(struct stat before, syscalls::stat(kFusectl));
+  ASSERT_TRUE(SameFile(held, before));
+  // Lazily: the descriptor held keeps the mount busy.
+  ASSERT_THAT(BackingUmount2(kFusectl, MNT_DETACH), IsOk());
+  ASSERT_OK_AND_ASSIGN(struct stat detached, syscalls::stat(kFusectl));
+  EXPECT_FALSE(SameFile(held, detached));
+  ASSERT_THAT(BackingMount("fusectl", kFusectl, "fusectl", 0, nullptr), IsOk());
+  ASSERT_OK_AND_ASSIGN(struct stat back, syscalls::stat(kFusectl));
+  EXPECT_TRUE(SameFile(held, back));
 }
 
 // The value of the counter `name` ("request.REMOVEXATTR") in the cost
