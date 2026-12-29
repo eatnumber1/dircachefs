@@ -18,7 +18,7 @@ dcfs/BUILD.bazel | wrapped before the check came | long_lines | 6
 dcfs/BUILD.bazel | written before the check came | long_comment_blocks | 2
 dcfs/BUILD.bazel | written before the check came | step_numbers_in_comments | 31
 dcfs/asan_runtime_test.cc | written before the check came | step_numbers_in_comments | 1
-dcfs/backing.cc | older than the rule, whose count only shrinks | kernel_citation_form | 10
+dcfs/backing.cc | older than the rule, whose count only shrinks | kernel_citation_form | 9
 dcfs/backing.cc | written before the check came | long_comment_blocks | 6
 dcfs/backing.cc | written before the check came | step_numbers_in_comments | 8
 dcfs/backing.h | written before the check came | long_comment_blocks | 10

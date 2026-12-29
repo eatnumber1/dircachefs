@@ -147,16 +147,16 @@ void BackingCall(Context &ctx, std::string_view what,
 // syscalls.h holds one thin wrapper per syscall; what composes calls lives
 // here.
 
-// The target of the symlink `fd` refers to, read as readlink(2)'s example
-// does: one readlinkat into a buffer of the symlink's `size` plus one byte,
-// so a full buffer shows the target is no longer the one `size` described
-// (ERANGE, as for an xattr that grew between sizing and reading). The kernel
-// puts no cap on a target's length (readlink_copy, fs/namei.c:6402, Linux
-// v7.3-rc7). Procfs and sysfs links report size 0 (fs/proc/self.c:36-53,
-// fs/proc/base.c:2660 and fs/kernfs/inode.c:221 set no i_size), where the
-// example takes PATH_MAX: the most procfs returns is PATH_MAX-1 bytes
-// (do_proc_readlink, fs/proc/base.c:1824-1828) and sysfs's fit one page
-// (fs/kernfs/symlink.c:137), so the buffer never fills on 4 KiB pages.
+// Target of symlink `fd`, as readlink(2)'s example does: one readlinkat into
+// `size + 1` bytes so a full buffer means it grew (ERANGE). The kernel puts no
+// cap on target length (readlink_copy, fs/namei.c:6402, Linux v7.3-rc7).
+// Procfs and sysfs links report size 0 (fs/proc/self.c:36-53,
+// fs/proc/base.c:2660, fs/kernfs/inode.c:221 set no i_size), where PATH_MAX is
+// used: procfs returns at most PATH_MAX-1 bytes (do_proc_readlink,
+// fs/proc/base.c:1824-1828) and sysfs fits one page (fs/kernfs/symlink.c:137),
+// so the buffer never fills on 4 KiB pages.
+// Pinned: BackingCallsFactsTest.ReadlinkOfTheLinkIsDPathAtMostPathMaxMinusOne
+// Pinned: SymlinkFactsTest.ReadlinkTruncatesAndVirtualLinksReportZeroSize
 absl::StatusOr<std::string> ReadLinkAt(const FileDescriptor &fd,
                                        uint64_t size) {
   absl::FixedArray<char> buf(size == 0 ? PATH_MAX : size + 1);
@@ -316,8 +316,8 @@ absl::Status FutimensOPath(const FileDescriptor &fd,
 // mounts another one when a path is walked through it, as an NFS client does
 // where the server has another export (fs/nfs/inode.c:nfs_fhget, Linux v6.12
 // and v6.18). The kernel cannot mount there on dcfs's clone of SOURCE, and an
-// open of the directory itself, but with O_PATH, is a WARN (kernel_facts_nfs_
-// test's ACloneOfAnNfsMountAndOfItsAutomountedChild).
+// open of the directory itself, other than O_PATH, is a WARN.
+// Pinned: NfsFactsTest.ACloneOfAnNfsMountAndOfItsAutomountedChild
 bool IsAutomountPoint(const struct statx &child) {
   return (child.stx_attributes & STATX_ATTR_AUTOMOUNT) != 0;
 }
@@ -1276,6 +1276,7 @@ enum class OpenBy { kHandle, kName, kHandleQuietly };
 // NFS client opens one whose inode it has cached without asking the server
 // (fs/nfs/export.c:nfs_fh_to_dentry, Linux v6.18), and the statx then says
 // what the open would have.
+// Read, not pinned: nothing rests on it.
 absl::StatusOr<ReachedObject> AskByHandle(MountFds &mounts,
                                           const AttrAndHandle &row, int flags,
                                           OpenBy by) {
@@ -3414,11 +3415,11 @@ absl::StatusOr<LookupResult> CachedAnswer(Context &ctx, InodeId parent,
 // A name longer than the backing's limit skips the cache and is resolved
 // alone on the backing, which answers ENAMETOOLONG (ext4, xfs and btrfs
 // check the length before any I/O: Linux v7.3-rc7 fs/ext4/namei.c:1768,
-// fs/xfs/xfs_iops.c:322-323, fs/btrfs/inode.c:6094-6095). A complete listing
-// would answer ENOENT (pjdfstest chmod/02.t); the error is recorded nowhere
-// (docs/design.md, "Name limits are the backing's").
-//
-// Nor is anything recorded of one that IsNeverRecorded.
+// fs/xfs/xfs_iops.c:322-323, fs/btrfs/inode.c:6094-6095; that no I/O is made
+// is read, not pinned). A complete listing would answer ENOENT (pjdfstest
+// chmod/02.t); the error is recorded nowhere (docs/design.md, "Name limits
+// are the backing's"). Nor is anything recorded of one that IsNeverRecorded.
+// Pinned: NameLimitFactsTest.ANameOverStatfsNamelenIsEnametoolong
 bool IsUncached(const Context &ctx, InodeId parent, std::string_view name) {
   return name.size() > ctx.name_max || IsNeverRecorded(ctx, parent);
 }
@@ -3710,15 +3711,15 @@ absl::Status NotBelowSource(InodeId id, std::string_view why) {
       absl::StrCat("Subvolume nodeid ", static_cast<uint64_t>(id), " ", why));
 }
 
-// The directory holding the subvolume root `root` (statx'd into `root_stx`)
-// if the subvolume lies below SOURCE (`source`: the clone's root) with no
-// other subvolume between (formal/ident.tla, Below); ESTALE otherwise. One
-// ".." settles it: through the clone, a parent outside the clone's root is
-// ENOENT (fs/namei.c:follow_dotdot, path_connected's is_subdir, Linux v6.18;
-// kernel_facts_btrfs_subvol_test's B5), so a parent that opens is below
-// SOURCE, and one on SOURCE's st_dev is in SOURCE's own tree, with no other
-// subvolume between; one nested in a subvolume below SOURCE is on that
-// subvolume's st_dev (ident_decode_crosses_subvols).
+// The directory holding subvolume root `root` (`root_stx`) if it lies below
+// SOURCE (`source`: clone's root) with no subvolume between (formal/ident.tla,
+// Below); ESTALE otherwise. Through the clone, ".." outside its root is ENOENT
+// (fs/namei.c:follow_dotdot, path_connected's is_subdir, Linux v6.18), so an
+// openable parent is below SOURCE, and one on SOURCE's st_dev is in SOURCE's
+// own tree with no subvolume between; one nested in a subvolume below SOURCE
+// is on that subvolume's st_dev (ident_decode_crosses_subvols).
+// Pinned: SubvolFactsTest.ASubvolumeOutsideTheCloneOpensByHandleButHasNoParent
+// Pinned: SubvolFactsTest.DotDotOfANestedSubvolumeIsItsParentsRoot
 absl::StatusOr<FileDescriptor> HolderBelowSource(InodeId id,
                                                  const FileDescriptor &root,
                                                  const struct statx &root_stx,
@@ -3760,6 +3761,8 @@ absl::StatusOr<FoundSubvolume> FindSubvolume(Context &ctx, InodeId id) {
   // btrfs (fs/fhandle.c:do_handle_to_path makes every decode error but
   // ENOMEM ESTALE, Linux v6.18). Any other failure (ENOMEM, EMFILE) says
   // nothing of the subvolume, and is returned as it is.
+  // Pinned: CloneFactsTest.ASubvolumesHandleOfNoSubvolumeIsStale
+  // Pinned: SubvolFactsTest.ASubvolumeDeletedWhileTheCloneIsHeldGoesStale
   absl::StatusOr<FileDescriptor> root = SubvolumeRootHandle(tree_id).Open(
       ctx.mounts, S_IFDIR, O_PATH | O_DIRECTORY);
   if (!root.ok() && ErrnoOf(root.status()) == ESTALE) {
@@ -3775,6 +3778,8 @@ absl::StatusOr<FoundSubvolume> FindSubvolume(Context &ctx, InodeId id) {
   // The tree btrfs opened, which fs/btrfs/export.c:btrfs_get_dentry takes
   // from the handle, so `id`'s; the kernel checks that a reply's nodeid is
   // the handle's (fs/fuse/inode.c:fuse_get_dentry).
+  // Pinned: SubvolFactsTest.ASubvolumeRootsHandleIsInode256OfItsTree
+  // Pinned: FuseRequestFactsTest.AHandleDecodeChecksTheReplysNodeid
   ASSIGN_OR_RETURN(SubvolumeIdentity identity, DeriveSubvolumeIdentity(info));
   // Its fields but these are `root_stx`'s (WithStatx).
   CachedAttr attr;
@@ -5852,6 +5857,7 @@ bool FsyncTellsOnce(const Context &ctx, mode_t mode) {
 bool LookForHeldTimes(Context &ctx) {
   // (btrfs puts a time that changes in a transaction, lazytime or not:
   // fs/btrfs/inode.c:btrfs_update_time, Linux v6.18.)
+  // Pinned: BtrfsCommitFactsTest.ATimeChangeUnderLazytimeStartsATransaction
   if (ctx.filesystem.sync_scheme == SyncScheme::kOneCommit) {
     ctx.writeback.holds_times_back = false;
     return false;
