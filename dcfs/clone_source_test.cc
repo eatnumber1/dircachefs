@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // CloneSource when one of its calls fails: each is wrapped by its
-// mangled name (--wrap in dcfs/BUILD.bazel, as umount_helper_test does) and
+// mangled name (--wrap in dcfs/BUILD.bazel, as backing_fault_test does) and
 // failed on demand with EIO. The error comes back, and for every call before
 // the return the caller is back in its own mount namespace, root and working
 // directory (formal/ident.tla, HostMountsKept). Each case runs in a forked

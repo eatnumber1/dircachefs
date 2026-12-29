@@ -14,6 +14,7 @@
 #include "absl/strings/str_cat.h"
 #include "bedrock/status.h"
 #include "tools/ci_test_driver.h"
+#include "tools/coverage/reached_by_proofs.h"
 #include "tools/coverage_gate.h"
 #include "tools/lcov_report.h"
 #include "tools/text_files.h"
@@ -63,6 +64,24 @@ absl::StatusOr<int> RunCoverage(std::span<const std::string> args,
   return ran.exit_code;
 }
 
+// The lines that the proofs which took a test's place run (docs/coverage.md,
+// "The lines that proofs run").
+absl::StatusOr<std::string> LinesOfProofs(const std::string &base,
+                                          CiHost &host) {
+  constexpr std::string_view kTarget = "//tools/parser_proof:reached_lines";
+  std::vector<std::string> command = {base, "build",
+                                      "--remote_download_outputs=toplevel",
+                                      std::string(kTarget)};
+  ASSIGN_OR_RETURN(CiProcessResult ran, host.Run(CiBazelArgv(command), false));
+  if (ran.exit_code != 0) {
+    return InternalErrorBuilder()
+           << "the build of " << kTarget << " ended with " << ran.exit_code;
+  }
+  ASSIGN_OR_RETURN(std::string bin, Info({base}, "bazel-bin", host));
+  return host.ReadFile(
+      absl::StrCat(bin, "/tools/parser_proof/reached_lines.txt"));
+}
+
 // Publishes the report of the run in the output base `base` and judges it.
 absl::Status JudgeReport(const std::string &base,
                          const CiEnvironment &environment, CiHost &host) {
@@ -74,7 +93,17 @@ absl::Status JudgeReport(const std::string &base,
     return FailedPreconditionErrorBuilder() << "the combined report is empty";
   }
   RETURN_IF_ERROR(host.MakeDirectories("ci-coverage"));
-  std::string lcov = CutToOurCode(report);
+  ASSIGN_OR_RETURN(std::string reached, LinesOfProofs(base, host));
+  ASSIGN_OR_RETURN(bedrock::CoverageWithProofs with_proofs,
+                   bedrock::AddReachedLines(CutToOurCode(report), reached,
+                                            [&host](std::string_view path) {
+                                              return host.ReadFile(path);
+                                            }));
+  host.Out(absl::StrCat("coverage: ", with_proofs.lines_added,
+                        " lines that only proofs run are counted, ",
+                        with_proofs.branches_left_out,
+                        " of their branches are left out\n"));
+  const std::string &lcov = with_proofs.lcov;
   RETURN_IF_ERROR(
       host.WriteFile("ci-coverage/coverage.lcov", lcov, OldText::kReplaced));
   // What runs hidden_names.cc is a plain host cc_test, metadata_cache.cc a
@@ -87,7 +116,9 @@ absl::Status JudgeReport(const std::string &base,
   }
   ASSIGN_OR_RETURN(std::string baseline,
                    host.ReadFile("dcfs/coverage_baseline.txt"));
-  ASSIGN_OR_RETURN(CoverageVerdict verdict, JudgeCoverage(lcov, baseline));
+  ASSIGN_OR_RETURN(
+      CoverageVerdict verdict,
+      JudgeCoverage(lcov, baseline, with_proofs.branches_left_out));
   host.Out(verdict.report);
   RETURN_IF_ERROR(host.WriteFile("ci-coverage/gate.txt", verdict.report,
                                  OldText::kReplaced));

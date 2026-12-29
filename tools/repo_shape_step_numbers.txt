@@ -6,7 +6,7 @@
 # shrink-only: count
 
 .github/ci/prepare.sh 2
-dcfs/BUILD.bazel 32
+dcfs/BUILD.bazel 31
 dcfs/asan_runtime_test.cc 1
 dcfs/backing.cc 8
 dcfs/backing.h 8
@@ -28,7 +28,6 @@ dcfs/mount_dcfs.h 3
 dcfs/mount_dcfs_test.cc 3
 dcfs/mounts_below_test.cc 1
 dcfs/protocol_events.h 10
-dcfs/startup_channel_fault_test.cc 2
 dcfs/testonly/BUILD.bazel 2
 dcfs/testonly/invariant_checker.cc 1
 dcfs/testonly/invariant_checker.h 4

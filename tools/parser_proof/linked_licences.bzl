@@ -25,6 +25,17 @@ _RUN = "run_program"
 def _name(label):
     return label.removeprefix("//" + native.package_name()).removeprefix(":")
 
+def _linked(rules, src):
+    """`src`, or what it was made from if a program of this package made it.
+
+    That program, bedrock's probe_lines, links nothing into the module that it
+    writes anew, so it is no part of it.
+    """
+    maker = rules.get(_name(src).removesuffix(".bc"), {})
+    if maker.get("kind") != _RUN:
+        return [src]
+    return [str(made_from) for made_from in maker["srcs"]]
+
 def _modules(rules):
     """The name of each module crux-llvm runs on, and what is linked in it."""
     modules = {}
@@ -39,7 +50,11 @@ def _modules(rules):
             fail(("%s runs crux-llvm on %s, which is no crux_module of this " +
                   "package: its licences cannot be read") %
                  (run["name"], module))
-        modules[module] = [str(src) for src in rules[module]["srcs"]]
+        modules[module] = [
+            linked
+            for src in rules[module]["srcs"]
+            for linked in _linked(rules, str(src))
+        ]
     return modules
 
 def linked_licences_tests(name):

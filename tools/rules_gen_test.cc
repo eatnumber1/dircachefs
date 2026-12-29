@@ -202,9 +202,10 @@ TEST(RulesGenTest, ARuleWhoseOnlyCheckIsNotRunHereHasNoCheck) {
   FileTexts pages;
   for (std::string_view label :
        {"//checks:a.bzl", "//tools:style_matchers_test",
-        "groundrules:module_pins", "groundrules:shell_sleeps",
-        "groundrules:time_verdicts", "groundrules:twin_tests",
-        "groundrules:uncached_tests", "groundrules:unrun_tests"}) {
+        "//tools/own_mistakes:own_mistakes", "groundrules:module_pins",
+        "groundrules:shell_sleeps", "groundrules:time_verdicts",
+        "groundrules:twin_tests", "groundrules:uncached_tests",
+        "groundrules:unrun_tests"}) {
     files[path] =
         RuleText("epsilon", absl::StrCat("mechanized: ", label), kText);
     pages = RulePages(files);
