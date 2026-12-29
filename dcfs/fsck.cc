@@ -113,7 +113,8 @@ absl::StatusOr<std::string> FstabOptions(const std::string &device) {
 
 // What looking at an open cache database found.
 struct Finding {
-  enum class Kind { kOk, kCorrupt, kNewer, kLocked, kUnread } kind = Kind::kOk;
+  enum class Kind { kOk, kCorrupt, kNewer, kLocked, kUnread, kKeep };
+  Kind kind = Kind::kOk;
   std::string detail;                   // for every kind but kOk
   std::vector<std::string> notes = {};  // for kOk: things worth saying
 };
@@ -203,58 +204,38 @@ absl::StatusOr<sqlite3::Connection> OpenToLook(const std::string &path) {
   return db;
 }
 
-// Opens the database for a look (a check changes nothing: a repair deletes the
-// whole thing) and looks: SQLite's integrity_check, the schema version, the
-// flags, the dirty set.
-Finding Inspect(const std::string &path) {
-  absl::StatusOr<sqlite3::Connection> opened = OpenToLook(path);
-  if (!opened.ok()) {
-    if (!OpenSaysDamage(opened.status())) {
-      return Unread("cannot be opened", opened.status());
-    }
-    return Corrupt(
-        absl::StrCat("cannot be opened: ", StatusToString(opened.status())));
+// A root can be read again from SOURCE. The connections of earlier mounts
+// and the notes of hidden names cannot (schema.sql, kTablesOfNotes). Even
+// one bad connection number may hide a mount still serving writes. A check
+// against the source deletes no root, damaged or not.
+Finding StoredValueFailure(sqlite3::Connection &db, const absl::Status &error,
+                           bool with_source) {
+  Finding found = Failed("stored values unreadable", error);
+  if (found.kind != Finding::Kind::kCorrupt) return found;
+  if (with_source) {
+    return Finding{.kind = Finding::Kind::kKeep,
+                   .detail = absl::StrCat("is damaged and not deleted; the "
+                                          "cache was not compared with the "
+                                          "source: ",
+                                          found.detail)};
   }
-  sqlite3::Connection &db = *opened;
+  // SQLite itself reported damage. There may be no tables to read at
+  // all. As for integrity_check, WhyNotDeleted checks for live mounts.
+  if (sqlite3::GetSqliteCodeFromStatus(error).ok()) return found;
+  absl::StatusOr<bool> records = HasMountsOrNotes(db);
+  if (!records.ok()) {
+    return Unread("checking for records of earlier mounts and hidden names",
+                  records.status());
+  }
+  if (!*records) return found;
+  return Finding{.kind = Finding::Kind::kKeep,
+                 .detail = absl::StrCat("is not deleted: it holds records of "
+                                        "earlier mounts or hidden names; ",
+                                        found.detail)};
+}
 
-  absl::StatusOr<std::vector<std::string>> integrity =
-      FirstRows(db, "PRAGMA integrity_check", kMostNamed);
-  if (!integrity.ok()) {
-    return Failed("integrity_check failed", integrity.status());
-  }
-  if (integrity->size() != 1 || integrity->front() != "ok") {
-    return Corrupt(absl::StrCat("integrity_check found: ",
-                                absl::StrJoin(*integrity, "; ")));
-  }
-
-  absl::StatusOr<int64_t> version = GetSchemaVersion(db);
-  if (!version.ok()) {
-    return Failed("has no readable schema version", version.status());
-  }
-  if (*version > kSchemaVersion) {
-    return Finding{.kind = Finding::Kind::kNewer,
-                   .detail = absl::StrCat(
-                       "has schema version ", *version, ", newer than the ",
-                       kSchemaVersion,
-                       " this dcfs knows: it was written by a newer "
-                       "dcfs and is not corrupt; use that dcfs; otherwise ")};
-  }
-  if (*version < 1) {
-    return Corrupt(absl::StrCat("holds schema version ", *version,
-                                ", which dcfs never writes"));
-  }
-  if (*version < kSchemaVersion) {
-    // Nothing below is looked at: its schema need not have the tables and
-    // columns.
-    return Finding{
-        .kind = Finding::Kind::kOk,
-        .detail = "",
-        .notes = {absl::StrCat(
-            "the cache database has schema version ", *version,
-            ", older than this dcfs's ", kSchemaVersion, ": the next mount ",
-            WhatAStartDoes(*version, kSchemaVersion, kSchemaSteps))}};
-  }
-
+// The flags and dirty set of a database of the current schema.
+Finding Inspect(sqlite3::Connection &db) {
   // The flags that are neither 0 nor 1, and the reasons (dirty.reason) of no
   // kind. PRAGMA integrity_check does not find them: most of the columns have
   // no CHECK, and OpenToLook has it pass over those of the ones that do
@@ -327,11 +308,70 @@ Finding Inspect(const std::string &path) {
   return found;
 }
 
-// Inspect; but if SQLite ran out of memory meanwhile, what it calls damage may
+// Opens the database for a look (a check changes nothing: a repair deletes the
+// whole thing) and looks: SQLite's integrity_check, the schema version, the
+// flags, the dirty set.
+Finding InspectDatabase(const std::string &path, bool with_source) {
+  absl::StatusOr<sqlite3::Connection> opened = OpenToLook(path);
+  if (!opened.ok()) {
+    if (!OpenSaysDamage(opened.status())) {
+      return Unread("cannot be opened", opened.status());
+    }
+    return Corrupt(
+        absl::StrCat("cannot be opened: ", StatusToString(opened.status())));
+  }
+  sqlite3::Connection &db = *opened;
+
+  absl::StatusOr<std::vector<std::string>> integrity =
+      FirstRows(db, "PRAGMA integrity_check", kMostNamed);
+  if (!integrity.ok()) {
+    return Failed("integrity_check failed", integrity.status());
+  }
+  if (integrity->size() != 1 || integrity->front() != "ok") {
+    return Corrupt(absl::StrCat("integrity_check found: ",
+                                absl::StrJoin(*integrity, "; ")));
+  }
+
+  absl::StatusOr<int64_t> version = GetSchemaVersion(db);
+  if (!version.ok()) {
+    return Failed("has no readable schema version", version.status());
+  }
+  if (*version > kSchemaVersion) {
+    return Finding{.kind = Finding::Kind::kNewer,
+                   .detail = absl::StrCat(
+                       "has schema version ", *version, ", newer than the ",
+                       kSchemaVersion,
+                       " this dcfs knows: it was written by a newer "
+                       "dcfs and is not corrupt; use that dcfs; otherwise ")};
+  }
+  if (*version < 1) {
+    return Corrupt(absl::StrCat("holds schema version ", *version,
+                                ", which dcfs never writes"));
+  }
+  if (*version < kSchemaVersion) {
+    // Nothing below is looked at: its schema need not have the tables and
+    // columns.
+    return Finding{
+        .kind = Finding::Kind::kOk,
+        .detail = "",
+        .notes = {absl::StrCat(
+            "the cache database has schema version ", *version,
+            ", older than this dcfs's ", kSchemaVersion, ": the next mount ",
+            WhatAStartDoes(*version, kSchemaVersion, kSchemaSteps))}};
+  }
+
+  Finding found = Inspect(db);
+  if (found.kind != Finding::Kind::kOk) return found;
+  absl::Status stored = CheckStoredRootAndValues(db);
+  if (!stored.ok()) return StoredValueFailure(db, stored, with_source);
+  return found;
+}
+
+// If SQLite ran out of memory meanwhile, what it calls damage may
 // be only that (OutOfMemoryWatch).
-Finding InspectWithMemory(const std::string &path) {
+Finding InspectWithMemory(const std::string &path, bool with_source) {
   sqlite3::OutOfMemoryWatch watch;
-  Finding found = Inspect(path);
+  Finding found = InspectDatabase(path, with_source);
   if (found.kind != Finding::Kind::kCorrupt || !watch.ran_out()) return found;
   return Finding{.kind = Finding::Kind::kUnread,
                  .detail = "could not be checked: too little memory"};
@@ -345,8 +385,8 @@ Finding InspectWithMemory(const std::string &path) {
 // with none, one that has passed is gone from the second look, whose pages the
 // kernel has in memory now.
 Finding Judge(const std::string &path, const FileDescriptor &cache,
-              const absl::StatusOr<FileDescriptor> &wal) {
-  Finding found = InspectWithMemory(path);
+              const absl::StatusOr<FileDescriptor> &wal, bool with_source) {
+  Finding found = InspectWithMemory(path, with_source);
   if (found.kind != Finding::Kind::kCorrupt) return found;
   absl::Status read = ReadWhole(cache);
   if (wal.ok()) {
@@ -354,7 +394,7 @@ Finding Judge(const std::string &path, const FileDescriptor &cache,
   } else if (StatusToErrno(wal.status()) != ENOENT) {
     read.Update(wal.status());
   }
-  if (read.ok()) return InspectWithMemory(path);
+  if (read.ok()) return InspectWithMemory(path, with_source);
   return Finding{.kind = Finding::Kind::kUnread,
                  .detail = absl::StrCat(
                      "could not be checked, as it cannot be read: ", read)};
@@ -838,7 +878,7 @@ CacheReport ReportCorrupt(const std::string &canonical, std::string_view shown,
 // CheckCacheDatabase; `held` gets the lock and canonical path of a cache that
 // is there and clean, so that no dcfs starts over it meanwhile.
 CacheReport CheckAndHold(const std::string &path, FsckMode mode,
-                         std::optional<HeldCache> &held) {
+                         bool with_source, std::optional<HeldCache> &held) {
   CacheReport report;
   std::string shown = EscapeBytes(path);
   auto canonical_of = [](const FileDescriptor &fd) {
@@ -916,7 +956,8 @@ CacheReport CheckAndHold(const std::string &path, FsckMode mode,
   Finding found =
       Judge(*canonical, (*instance_lock)->file(),
             BackingOpenat(DirFd::kCwd, absl::StrCat(*canonical, "-wal"),
-                          O_RDONLY | O_NOFOLLOW));
+                          O_RDONLY | O_NOFOLLOW),
+            with_source);
   switch (found.kind) {
     case Finding::Kind::kOk:
       report.lines = std::move(found.notes);
@@ -925,6 +966,7 @@ CacheReport CheckAndHold(const std::string &path, FsckMode mode,
       held.emplace(HeldCache{.lock = std::move(**instance_lock),
                              .canonical = *std::move(canonical)});
       return report;
+    case Finding::Kind::kKeep:
     case Finding::Kind::kLocked:
       report.status = kFsckOperational;
       report.lines.push_back(
@@ -956,7 +998,7 @@ CacheReport CheckAndHold(const std::string &path, FsckMode mode,
 
 CacheReport CheckCacheDatabase(const std::string &path, FsckMode mode) {
   std::optional<HeldCache> until_checked;
-  return CheckAndHold(path, mode, until_checked);
+  return CheckAndHold(path, mode, /*with_source=*/false, until_checked);
 }
 
 int FsckMain(std::span<const std::string> words) {
@@ -1000,7 +1042,8 @@ int FsckMain(std::span<const std::string> words) {
     return CombineFsckStatus(status, kFsckOperational);
   }
   std::optional<HeldCache> held;
-  const CacheReport cache = CheckAndHold(*split->cache_db, args->mode, held);
+  const CacheReport cache =
+      CheckAndHold(*split->cache_db, args->mode, args->with_source, held);
   for (const std::string &line : cache.lines) {
     absl::FPrintF(cache.status == kFsckOk ? stdout : stderr, "fsck.dcfs: %s\n",
                   line);

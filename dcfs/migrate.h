@@ -269,6 +269,14 @@ absl::Status RefuseDamagedDatabase(std::string_view cache_db,
 absl::Status Migrate(sqlite3::Connection &db, const RootIdentity &root,
                      const StartFacts &facts = {});
 
+// Reads the stored values and root row as a start does, without comparing
+// them to a mounted source. The caller has checked the schema and identity.
+absl::Status CheckStoredRootAndValues(sqlite3::Connection &db);
+
+// Whether any record of an earlier mount or of hidden names would be
+// lost by deleting this database.
+absl::StatusOr<bool> HasMountsOrNotes(sqlite3::Connection &db);
+
 // Refuses a cache of this build's schema that is not `root`'s
 // (FailedPrecondition), or whose stored values are damaged (InvalidArgument).
 // Otherwise whether it is known to be `root`'s: it is, but on NFS, where

@@ -248,7 +248,6 @@ dcfs/fsck.cc|FsckMain|const_local_value|1
 dcfs/fsck.cc|FstabOptions|const_local_value|1
 dcfs/fsck.cc|FstabOptions|performance-no-automatic-move|1
 dcfs/fsck.cc|Inspect|capturing_mutating_lambda|2
-dcfs/fsck.cc|Inspect|readability-function-cognitive-complexity|23
 dcfs/fsck.cc|ParseFsckArgs|readability-function-cognitive-complexity|18
 dcfs/fsck.cc|RunChecker|pointer_without_nullability|1
 dcfs/fsck_test.cc|<file scope>|pointer_without_nullability|2

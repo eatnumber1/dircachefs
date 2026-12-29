@@ -86,7 +86,8 @@ struct CacheReport {
 // any symlink) when corrupt and the canonical path still names the locked
 // inode. Status: kFsckOk; kFsckCorrected when deleted; kFsckUncorrected when
 // corrupt and left (kReport, or an earlier mount lives) or newer schema;
-// kFsckOperational when held (flock), unreadable, or target directory missing.
+// kFsckOperational when held (flock), unreadable, target directory missing,
+// or a bad stored root or connection would cost records only the cache has.
 [[nodiscard]] CacheReport CheckCacheDatabase(const std::string &path,
                                              FsckMode mode);
 

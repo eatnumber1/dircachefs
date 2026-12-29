@@ -1448,13 +1448,13 @@ SQL_GROUPS = {
     "sweep": "sql_exhaustive_sweep_test",
     "failures": "sql_exhaustive_failures_test",
     "links": "sql_exhaustive_links_test",
-    "fsck": "sql_exhaustive_fsck_test",
 }
 
 # The groups with a target for each of so many parts (SqlPart), each of which
 # runs a share of every entry's mutants, and part 0 alone its baseline too:
 # targets, not shards of one, so that CI deals them over its runners.
 SQL_GROUP_PARTS = {
+    "fsck": 8,
     "recover": 4,
     "start": 4,
 }

@@ -758,6 +758,12 @@ is missing.
   Before a repair, unmount every dcfs mount of the source, or reboot. While an
   earlier mount of it still lives, which a program's open file keeps, a repair
   deletes nothing and says so (status 4).
+- **A missing or damaged root row** can be rebuilt from the source. If the
+  cache also holds records of earlier mounts or hidden names, the check
+  reports the root fault and keeps the database (status 8). It also keeps
+  a cache whose only fault is an invalid mount connection number. A program
+  may still be writing through that mount.
+  With `--with-source` such a cache is never deleted (status 8).
 - **A cache that could not be checked is never deleted** (status 8): its disk
   did not read, memory was short, or somebody else has
   it open (an idle `sqlite3` shell too). Mend that and

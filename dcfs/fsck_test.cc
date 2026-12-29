@@ -579,6 +579,24 @@ INSTANTIATE_TEST_SUITE_P(
         CorruptCache{"AMalformedSourceIdentityIsCorrupt", "fsck_no_identity.db",
                      "UPDATE cache_state SET source_identity = x'00';",
                      "the source's identity is unreadable"},
+        // A start rebuilds the root from SOURCE. The SQL model fixes the
+        // root at creation and cannot check deletion of a file by -y.
+        CorruptCache{"MissingRoot", "fsck_no_root.db",
+                     "DELETE FROM inodes WHERE id = 1;",
+                     "root inode (id 1) is missing"},
+        CorruptCache{"BadRootGeneration", "fsck_root_gen.db",
+                     "UPDATE inodes SET fuse_gen = 4294967296 WHERE id = 1;",
+                     "fuse_gen: 4294967296 is out of range"},
+        CorruptCache{"BadRootHandleType", "fsck_root_handle.db",
+                     "UPDATE inodes SET handle_type = 1 << 40 WHERE id = 1;",
+                     "handle_type: 1099511627776 is out of range"},
+        CorruptCache{"BadRootBirthTime", "fsck_root_birth.db",
+                     "UPDATE inodes SET btime_s = 1, btime_ns = -1;",
+                     "tv_nsec -1 is not in"},
+        CorruptCache{"BadRootChangeTime", "fsck_root_change.db",
+                     "UPDATE inodes SET attrs_valid = 1, ctime_s = 1, "
+                     "ctime_ns = 1000000000;",
+                     "tv_nsec 1000000000 is not in"},
         // A record of the earlier mounts that is damaged itself says nothing.
         CorruptCache{"ADamagedRecordOfEarlierMountsKeepsNoCache",
                      "fsck_damaged_mounts.db",
@@ -587,6 +605,39 @@ INSTANTIATE_TEST_SUITE_P(
                      "INSERT INTO held_mounts (connection) VALUES (-1);",
                      "inodes.xattrs_complete of row 1 is 2"}),
     bedrock::CaseName());
+
+// No proof: tried the SQL model. It checks ListHeldMounts but cannot
+// observe deletion. Crux has no Linux filesystem to check -y. A bad
+// connection number can hide a mount still serving writes. A root rebuilt
+// from SOURCE cannot replace the notes of hidden names either.
+TEST(CheckCacheDatabaseTest, AStoredValueCannotCostTheOnlyRecord) {
+  struct Case {
+    std::string file;
+    std::string sql;
+    std::string reason;
+  };
+  for (const auto &[file, sql, reason] :
+       {Case{.file = "fsck_bad_connection.db",
+             .sql = "INSERT INTO held_mounts VALUES (7), (-1);",
+             .reason = "connection: -1 is out of range"},
+        Case{.file = "fsck_root_notes.db",
+             .sql = "INSERT INTO hidden_name_key VALUES (1, x'07');"
+                    "DELETE FROM inodes WHERE id = 1;",
+             .reason = "hidden names"},
+        Case{.file = "fsck_missing_notes.db",
+             .sql = "DROP TABLE hidden_name_key;"
+                    "DELETE FROM inodes WHERE id = 1;",
+             .reason = "no such table"}}) {
+    std::string path = MakeCache(file, sql);
+    for (FsckMode mode : {FsckMode::kReport, FsckMode::kRepair}) {
+      CacheReport report = CheckCacheDatabase(path, mode);
+      EXPECT_EQ(report.status, kFsckOperational) << Joined(report);
+      EXPECT_THAT(Joined(report), HasSubstr(reason));
+      EXPECT_THAT(Joined(report), HasSubstr("not deleted"));
+      ASSERT_TRUE(Exists(path));
+    }
+  }
+}
 
 // FinishRun marks a clean shutdown only with no file held open for writing
 // (a held_inodes row with a mutation's row).
@@ -890,6 +941,8 @@ int StepsOfAnOpen(const std::string &path) {
 // it: only a code that says so means damage.
 TEST(CheckCacheDatabaseTest, AFailedLookIsNoDamage) {
   std::string path = MakeCache("fsck_unread.db");
+  bool read_root = false;
+  bool read_mounts = false;
   int steps_of_an_open = StepsOfAnOpen(path);
   for (int code : kNoDamageCodes) {
     int primary = code & kPrimaryCodeBits;
@@ -903,6 +956,10 @@ TEST(CheckCacheDatabaseTest, AFailedLookIsNoDamage) {
       EXPECT_EQ(report->status, kFsckOperational) << Joined(*report);
       EXPECT_THAT(Joined(*report), HasSubstr("injected"));
       EXPECT_THAT(Joined(*report), Not(HasSubstr("corrupt")));
+      if (code == SQLITE_IOERR_READ) {
+        read_root |= absl::StrContains(Joined(*report), "SELECT i.fuse_gen");
+        read_mounts |= absl::StrContains(Joined(*report), "FROM held_mounts");
+      }
       EXPECT_EQ(absl::StrContains(Joined(*report), "is locked"), locked);
       // What to do, unless whoever has it locked will be done.
       EXPECT_NE(absl::StrContains(Joined(*report), "delete the database"),
@@ -911,6 +968,8 @@ TEST(CheckCacheDatabaseTest, AFailedLookIsNoDamage) {
     }
     EXPECT_GT(step, steps_of_an_open + 1);
   }
+  EXPECT_TRUE(read_root);
+  EXPECT_TRUE(read_mounts);
 }
 
 TEST(CheckCacheDatabaseTest, ALookThatSaysDamageIsDamage) {
