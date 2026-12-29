@@ -22,8 +22,7 @@ std::vector<Refusal> RuleWaits(const SourceTree &tree);
 // docs/rules/when.md lists it.
 std::vector<Refusal> AgentsMdRulesSayWhen(const SourceTree &tree);
 
-// Each follow-up row has the form that followup_rows.h says, and one owner who
-// exists if it is open.
+// Each follow-up row has the form that followup_rows.h says.
 std::vector<Refusal> FollowupDefects(const SourceTree &tree);
 
 }  // namespace dcfs

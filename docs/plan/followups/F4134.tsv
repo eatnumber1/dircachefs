@@ -1,1 +1,1 @@
-F4134	2026-12-28	Mechanization	as the code is touched	25.16 and 25.24: empty the lists of old findings of two checks that are on: 623 pointers without nullability and 65 char * strings (counted 2026-12-28). The lists only shrink, and new code is checked. russ, 2026-12-28: "track these"	open
+F4134	2026-12-28	as the code is touched	25.16 and 25.24: empty the lists of old findings of two checks that are on: 623 pointers without nullability and 65 char * strings (counted 2026-12-28). The lists only shrink, and new code is checked. russ, 2026-12-28: "track these"	open

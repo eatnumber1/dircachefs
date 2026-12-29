@@ -35,10 +35,10 @@ using ::testing::IsEmpty;
 // The marks (forget_list.h, CacheMarks): every column says whether a start
 // with no cache gets it again from the backing.
 
-// A follow-up row's file as the tracker writes it: id, date, owner, when,
-// text, status.
+// A follow-up row's file as the tracker writes it: id, date, when, text,
+// status.
 std::string RowText(std::string_view id, std::string_view status) {
-  return absl::StrCat(id, "\t2026-12-25\tProduct\twhen\ttext\t", status, "\n");
+  return absl::StrCat(id, "\t2026-12-25\twhen\ttext\t", status, "\n");
 }
 
 // What the check says of `marks` over a schema with `script` added, where
@@ -142,14 +142,14 @@ TEST(CacheMarksTest, AFactThatNoMarkNamesIsRefused) {
   marks.facts.push_back({.id = "H98",
                          .columns = {"inodes.mode"},
                          .difference = "planted",
-                         .standing = Defect{.row = "F3149", .owner = "p"}});
+                         .standing = Defect{.row = "F3149"}});
   EXPECT_THAT(Joined(MarkRefusals(marks)),
               HasSubstr("Fact H98 is named by no mark"));
 }
 
 TEST(CacheMarksTest, ADefectWhoseRowHasNoFileIsRefused) {
   CacheMarks marks = MakeCacheMarks();
-  FactOf(marks, "H3").standing = Defect{.row = "F9999", .owner = "Product"};
+  FactOf(marks, "H3").standing = Defect{.row = "F9999"};
   EXPECT_THAT(Joined(MarkRefusals(marks)),
               HasSubstr("Fact H3 is a defect of F9999, which has no file"));
 }
@@ -161,12 +161,6 @@ TEST(CacheMarksTest, ADefectWhoseRowIsClosedIsRefused) {
                   {{"docs/plan/followups/F3149.tsv",
                     RowText("F3149", "closed (russ, 2026-12-25: fixed)")}})),
               HasSubstr("Fact H3 is a defect of F3149, which is not open"));
-}
-
-TEST(CacheMarksTest, ADefectWithNoOwnerIsRefused) {
-  CacheMarks marks = MakeCacheMarks();
-  FactOf(marks, "H3").standing = Defect{.row = "F3149", .owner = ""};
-  EXPECT_THAT(Joined(MarkRefusals(marks)), HasSubstr("Fact H3 has no owner"));
 }
 
 TEST(CacheMarksTest, AnAllowedFactWithNoWordsIsRefused) {

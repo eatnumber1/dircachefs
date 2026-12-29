@@ -24,17 +24,15 @@ using ::testing::StartsWith;
 struct Fields {
   std::string_view id = "F1";
   std::string_view date = "2026-10-23";
-  std::string_view owner = "Product";
   std::string_view trigger = "now";
   std::string_view status = "open";
 };
 
 std::string Row(const Fields &fields) {
-  return absl::StrCat(
-      absl::StrJoin({fields.id, fields.date, fields.owner, fields.trigger,
-                     std::string_view("a text"), fields.status},
-                    "\t"),
-      "\n");
+  return absl::StrCat(absl::StrJoin({fields.id, fields.date, fields.trigger,
+                                     std::string_view("a text"), fields.status},
+                                    "\t"),
+                      "\n");
 }
 
 // The defects of the files `files` of the directory, each with its file's name.
@@ -66,7 +64,6 @@ TEST(ReadFollowups, ReadsEachRow) {
   EXPECT_THAT(followups.rows, ElementsAre(Key("F10"), Key("F9")));
   const FollowupRow &row = followups.rows["F10"];
   EXPECT_EQ(row.date, "2026-10-23");
-  EXPECT_EQ(row.owner, "Product");
   EXPECT_EQ(row.trigger, "merged:25.71");
   EXPECT_EQ(row.status, "open");
 }
@@ -108,36 +105,17 @@ TEST(ReadFollowups, WantsADayThatExists) {
   }
 }
 
-TEST(ReadFollowups, WantsAnOwnerWhoExistsForAnOpenRow) {
-  for (std::string_view owner :
-       {"Integration", "Product", "Mechanization", "russ"}) {
-    EXPECT_THAT(DefectsOf({.owner = owner}), IsEmpty()) << owner;
-  }
-  for (std::string_view owner :
-       {"Main", "Product, Mechanization", "product", "Product "}) {
-    for (std::string_view status : {"", "open", "open; half done"}) {
-      EXPECT_THAT(DefectsOf({.owner = owner, .status = status}),
-                  ElementsAre(HasSubstr(
-                      absl::StrCat("its owner is `", owner,
-                                   "`, not one of Integration, Product, "
-                                   "Mechanization, russ"))));
-    }
-  }
-  EXPECT_THAT(DefectsOf({.owner = "Main", .status = "done"}), IsEmpty());
-  EXPECT_THAT(DefectsOf({.owner = "", .status = "done"}),
-              ElementsAre("F1.tsv: has no owner"));
-}
-
 TEST(ReadFollowups, SaysEachDefectOfARow) {
-  EXPECT_THAT(DefectsOf({.date = "x", .owner = "Main", .trigger = "merged:"}),
-              SizeIs(3));
+  EXPECT_THAT(DefectsOf({.date = "x", .trigger = "merged:"}), SizeIs(2));
 }
 
-TEST(ReadFollowups, WantsSixFields) {
-  EXPECT_THAT(Defects({{"F1.tsv", "F1\t2026-10-23\towner\tnow\tdone\n"},
-                       {"F2.tsv", "F2\t\t\t\t\t\t\n"}}),
-              ElementsAre("F1.tsv: has 5 fields, not 6",
-                          "F2.tsv: has 7 fields, not 6"));
+// No proof: pre-existing test renamed for the five-field format; no proof was
+// tried in this cleanup because ReadRow validates the id with RE2 first.
+TEST(ReadFollowups, WantsFiveFields) {
+  EXPECT_THAT(Defects({{"F1.tsv", "F1\t2026-10-23\tnow\tdone\n"},
+                       {"F2.tsv", "F2\t2026-10-23\towner\tnow\ttext\tdone\n"}}),
+              ElementsAre("F1.tsv: has 4 fields, not 5",
+                          "F2.tsv: has 6 fields, not 5"));
 }
 
 TEST(ReadFollowups, WantsTheIdForTheName) {

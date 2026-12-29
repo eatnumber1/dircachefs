@@ -29,7 +29,7 @@ std::string RuleText(std::string_view key, std::string_view body = "Text.") {
 // What the check says of a rule with the line `waits_for: VALUE`, where F10 is
 // open and F11 is not.
 std::vector<std::string> Waits(std::string_view value) {
-  constexpr std::string_view kFields = "\t2026-12-22\truss\tnow\ttext\t";
+  constexpr std::string_view kFields = "\t2026-12-22\tnow\ttext\t";
   return TextsOfRealRules(RuleWaits(SourceTree(
       {{std::string(kRule), RuleText(absl::StrCat("waits_for: ", value, "\n"))},
        {"docs/plan/followups/F10.tsv",
@@ -90,7 +90,7 @@ TEST(FollowupDefects, RefusesARowWithADefect) {
   EXPECT_THAT(TextsOfRealRules(FollowupDefects(
                   SourceTree({{"docs/plan/followups/F1.tsv", "F1\tx\n"}}))),
               ElementsAre(StartsWith("docs/plan/followups/F1.tsv: is wrong: it "
-                                     "has 2 fields, not 6; fix: ")));
+                                     "has 2 fields, not 5; fix: ")));
 }
 
 TEST(FollowupDefects, PassesATreeWithoutRows) {
