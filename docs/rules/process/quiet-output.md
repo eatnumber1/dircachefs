@@ -10,7 +10,7 @@ layout: bullet
 title: Quiet output
 index: process
 index_order: 190
-index_text: Keep build and test output out of the context window: lanes run Bazel with `--config=agent`, the inner loop tests only changed targets, a subagent returns a summary (russ, 2026-10-18: "In general both pieces of advice are to keep bazel & test output out of the context window.").
+index_text: Keep build and test output out of the context window: worktrees run Bazel with `--config=agent`, the inner loop tests only changed targets, a subagent returns a summary (russ, 2026-10-18: "In general both pieces of advice are to keep bazel & test output out of the context window.").
 ---
 
 An agent must run Bazel with `--config=agent`. When an agent debugs a change,
@@ -24,7 +24,7 @@ output.
 "In general both pieces of advice are to keep bazel & test output out of the
 context window."). The two suggestions below are from an outside review russ
 shared on 2026-10-18.
-- Lanes run Bazel with `--config=agent`, so agents see only warnings,
+- Worktrees run Bazel with `--config=agent`, so agents see only warnings,
   errors, failing tests and the exit status
   ([style 3](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/everything-through-bazel.md)).
 - The edit-compile-debug loop builds and tests only the targets it changes

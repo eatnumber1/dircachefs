@@ -10,8 +10,6 @@ rules that have one are in
 
 ## Working on agents' habits
 
-- [Run in your
-  lane](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/agents/cd-into-lane.md)
 - [Read the
   docs](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/agents/read-the-docs.md)
 
@@ -417,8 +415,6 @@ rules that have one are in
 
 ## A step, start to finish
 
-- [Numbered, trusted
-  lanes](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/numbered-trusted-lanes.md)
 - [How a range is submitted](/docs/rules/process/landing.md)
 - [One
   review](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/one-review.md)
@@ -455,8 +451,8 @@ rules that have one are in
   observed](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/report-only-observed.md)
 - [Chesterton's
   fence](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/chesterton-fence.md)
-- [Write in your
-  lane](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/stay-in-lane.md)
+- [Output
+  bases](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/bazel-output-bases.md)
 - [Quiet output](/docs/rules/process/quiet-output.md)
 -
   [Pronouns](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/russ-pronouns.md)

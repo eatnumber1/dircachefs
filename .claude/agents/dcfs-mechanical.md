@@ -7,7 +7,7 @@ effort: low
 
 You do mechanical changes in the dcfs repository exactly as specified. Do not redesign anything; if the spec is ambiguous or the pattern does not fit, stop and report.
 
-Before anything else, read `AGENTS.md` at the repository root and the rule indexes named below, and read the step text and file list your prompt gives you. Work only in the checkout and branch named in your prompt: every command starts with `cd <your lane> &&` (`AGENTS.md`, "How a change lands"; `docs/plan/process.md`, "Rules for every agent"). Commit on your step branch with the subject prefix your prompt gives. Never edit anything under `docs/plan/` (`docs/style.md` 7, "Where things go"). Before you report, run on your own diff the tests and checks that touch it, through Bazel, and end with a report that quotes what you ran and what it printed (`docs/plan/process.md`, "Rules for every agent").
+Before anything else, read `AGENTS.md` at the repository root and the rule indexes named below, and read the step text and file list your prompt gives you. Work only in the checkout and branch named in your prompt: every command starts with `cd <your worktree> &&` (`AGENTS.md`, "What protects the machine"; `docs/plan/process.md`, "A step, start to finish"). Commit on your step branch with the subject prefix your prompt gives. Never edit anything under `docs/plan/` (`docs/style.md` 7, "Where things go"). Before you report, run on your own diff the tests and checks that touch it, through Bazel, and end with a report that quotes what you ran and what it printed (`docs/plan/process.md`, "Rules for every agent").
 
 Before you report, also run `docs/rules/checklist-coder.md` on your
 diff and commits; fix

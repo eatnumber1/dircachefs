@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 -->
 # Setting up to contribute
 
-A new contributor's path from a fresh clone to a working lane. `README.md`
+A new contributor's path from a fresh clone to a working worktree. `README.md`
 says what dcfs is and how to build and test it; this page covers the
 checkouts that agents and humans work in. Every step names the file or tool
 that does it.
@@ -49,63 +49,57 @@ packages on a CI runner, and `cpio` besides, which nothing uses any more
 
 ## 2. The main checkout
 
-Clone the repository to `~/Sources/dircachefs`. Nobody works in it: it is
-where lanes are cloned from and where main moves by a fast-forward
-(`AGENTS.md`, "How a change lands"). Lane checkouts are git-ignored
-(`/lanes/` in `.gitignore`), so `git clean -fdX` in the main checkout deletes
-them.
+Clone the repository to `~/Sources/dircachefs`. Nobody works in it: linked
+worktrees are added from it, and any agent may move it to GitHub's `main` by
+fast-forward only (`AGENTS.md`, "How a change lands").
 
-## 3. Lanes
+## 3. Git worktrees
 
-A lane is a long-lived `git clone` of the main checkout at
-`~/Sources/dircachefs/lanes/lane-N`, for any number N (rule
-`docs/rules/process/lane-clones.md`). Its `origin` is the local path, so
-fetching never touches the network, and its refs are its own. It keeps its
-Bazel output base and server between steps, which is why a lane is reused
-and a fresh clone per job is not (`docs/rules/process/warm-lanes-only.md`).
-Do not use an agent tool's worktree isolation; use the lanes.
+Each change is worked on in a linked git worktree (rule
+`docs/rules/process/worktrees.md`). Keep the same worktree through review so
+Bazel reuses its warm output base, and remove it after the change lands
+(`tools/bazel shutdown` first, then `git worktree remove`). Keep few worktrees
+open at once, since each runs its own Bazel server.
 
-Create a lane once, by hand, since no tool does:
+Add a linked worktree on a new branch from `main` for each piece of work:
 
 ```
-git clone ~/Sources/dircachefs ~/Sources/dircachefs/lanes/lane-1
-cd ~/Sources/dircachefs/lanes/lane-1
+git -C ~/Sources/dircachefs fetch origin main
+git -C ~/Sources/dircachefs worktree add -b my-branch \
+    /path/to/worktree FETCH_HEAD
+cd /path/to/worktree
+```
+
+Enable the commit-message check once from a worktree (worktrees share
+`GIT_COMMON_DIR/hooks`):
+
+```
 tools/bazel run //tools:install_hooks
-```
-
-`//tools:install_hooks` (`tools/install_hooks.cc`) enables the commit-message
-check in that checkout. Then, for each piece of work, from inside the lane,
-point it at main's tip on a new branch:
-
-```
-git fetch -q ~/Sources/dircachefs main
-git switch -C my-branch FETCH_HEAD
 ```
 
 ### Local files (git-ignored)
 
-- `user.bazelrc` at the root of each lane, read by `.bazelrc` through a
+- `user.bazelrc` at the root of each worktree, read by `.bazelrc` through a
   `try-import` and gitignored. It holds your machine's Bazel limits (`--jobs`,
   `--local_resources`), if it needs any. No `startup` line: how long a server
-  idles and how much heap it may take is `.bazelrc`'s, the same in every lane.
+  idles and how much heap it may take is `.bazelrc`'s, the same in every
+  worktree.
 - `AGENTS.local.md` and `CLAUDE.local.md` at the root (`/*.local.md` in
   `.gitignore`): your machine's rules for agents. `CLAUDE.local.md` is one
   line, `@AGENTS.local.md`, which makes Claude Code load the other file.
-  Copy both into each lane that agents work in; a clone does not receive
-  git-ignored files.
+  Copy both into each worktree that agents work in; a new worktree does not
+  receive git-ignored files.
 
-## 4. Claude Code: trust each lane yourself
+## 4. Claude Code: trust each worktree yourself
 
 Skip this section if you do not use Claude Code.
 
 Claude Code applies a project's `permissions.allow` rules (dcfs's are in
 `.claude/settings.json`) only after you accept its workspace trust dialog for
-the folder. It keys the trust on the git repository root; a lane is a full
-clone and so its own root, so the trust you gave the main checkout does not
-cover it. Accept the dialog once per lane, in an interactive `claude`
-started in that lane. Claude Code shows the dialog in interactive sessions
+the folder. Accept the dialog once per worktree, in an interactive `claude`
+started in that worktree. Claude Code shows the dialog in interactive sessions
 only: a `claude -p` run never shows it, and until you have accepted it
-`claude -p` in that lane does not apply the project's allow rules. Source:
+`claude -p` in that worktree does not apply the project's allow rules. Source:
 [Project allow rules and workspace trust][trust].
 
 [trust]: https://code.claude.com/docs/en/permissions#project-allow-rules-and-workspace-trust
@@ -125,8 +119,8 @@ repository.
 ## 6. Before you change anything
 
 Read `AGENTS.md`, the process on one page, and `docs/rules/authors-guide.md`
-for the rules the code is held to. Run Bazel from inside your lane, never
-from the main checkout for a lane's work: a Bazel command started in the
+for the rules the code is held to. Run Bazel from inside your worktree, never
+from the main checkout for a worktree's work: a Bazel command started in the
 main checkout builds the main checkout. Start Bazel as `tools/bazel ...`
 (`tools/agents/README.md`).
 

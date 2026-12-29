@@ -30,6 +30,6 @@ The approved-tree read access is not permission to write there; workers must
 still obey that constraint. This configuration is not filesystem isolation.
 
 No shell-write probe was run against the approved trees. Denying bash would
-also prevent lane builds and tests; command-pattern blacklists would not
+also prevent worktree builds and tests; command-pattern blacklists would not
 reliably constrain arbitrary programs or indirect paths. Keep that residual
 risk explicit rather than present such a blacklist as read-only protection.

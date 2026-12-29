@@ -7,13 +7,14 @@ These are the rules that every session needs. A rule has one home, its file,
 which also has the reasons and russ's words; change it there. dcfs's own are
 under `docs/rules/`. The others are shared with russ's other projects, and are
 in [bedrock](https://github.com/eatnumber1/bedrock): where a path under
-`docs/rules/` is not here, read it in
-`$(tools/bazel info output_base)/external/bedrock+/`. Rules are written in a
-small part of English that a program reads and compares.
-[When each rule applies](docs/rules/when.md) finds the other rules a task needs.
+`docs/rules/` is not here, take the commit from the pin in `MODULE.bazel` and
+read it with `git -C ~/Sources/bedrock show COMMIT:PATH`, or follow the link on
+GitHub. Rules are written in a small part of English that a program reads and
+compares. [When each rule applies](docs/rules/when.md) finds the other rules a
+task needs.
 
-"Agent" is everyone who works here: russ's sessions (Integration is one), their
-workers and the cloud threads.
+"Agent" is everyone who works here: russ's sessions, their workers and the
+cloud threads.
 
 <!-- shared rules -->
 

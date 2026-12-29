@@ -646,7 +646,7 @@ step 5; [`.claude/agents/`](../.claude/agents/);
 
 **What happens to every step.**
 
-1. An implementing agent works in a lane (a separate checkout), writes the
+1. An implementing agent works in a linked worktree, writes the
    failing test first and reports with the failing output quoted, the test
    commands run with real results, coverage of the new code, and deviations
    from the plan. The agent definitions require it to run the style checks
