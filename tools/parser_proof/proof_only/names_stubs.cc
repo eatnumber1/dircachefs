@@ -144,7 +144,16 @@ void CheckClause(bool holds, std::string_view name) {
 }  // namespace
 
 void Committed(bool durable) {
-  if (durable || Either("reaches-the-disk")) g_names.on_disk = g_names.db;
+  if (!durable && !Either("reaches-the-disk")) return;
+  g_names.on_disk = g_names.db;
+  g_names.disk_has_a_failed_one = false;
+}
+void FailedCommit(const NamesDatabase &before) {
+  if (g_names.keeps_failed_commits && Either("fails-but-reaches-the-disk")) {
+    g_names.on_disk = g_names.db;
+    g_names.disk_has_a_failed_one = true;
+  }
+  g_names.db = before;
 }
 
 namespace {
@@ -297,9 +306,10 @@ void MayDropRow(size_t at, bool goes) {
   }
 }
 void DropRow(size_t at) { MayDropRow(at, true); }
-void MayBeForgottenNow(size_t at, bool forgotten) {
+// ... unless `fails`: then dcfs knows of nothing that went.
+void MayBeForgottenNow(size_t at, bool forgotten, bool fails) {
   Object &object = g_names.objects[at];
-  object.forgotten = Any(object.forgotten, forgotten);
+  object.forgotten = Any(object.forgotten, All(forgotten, !fails));
   MayDropRow(at, forgotten);
 }
 
@@ -329,22 +339,37 @@ bool IsTheParentThatGoes(size_t at, DirectoriesThen directories) {
 void MayForget(InodeId id, DirectoriesThen directories) {
   Check(g_names.transactions == 0, "forgotten-in-a-transaction");
   size_t gone = Place(id);
+  NamesDatabase before = g_names.db;
+  // (To dcfs it is then as if all had stayed, so the runs in which one goes
+  // need no such failure. What went on the disk may be any of them. The real
+  // one commits each row's end by itself, so that some may be gone for dcfs,
+  // and one more on the disk alone. No clause can break by that which holds for
+  // all or none: a row that is gone from the disk claims nothing.)
+  bool may_fail = directories == DirectoriesThen::kStay ||
+                  directories == DirectoriesThen::kAny;
+  bool fails =
+      g_names.keeps_failed_commits && may_fail && Either("forget-fails");
   if (Either("undecided")) g_names.db.rows[gone].known = false;
   for (size_t at = 0; at < kObjects; ++at) {
     if (IsTheParentThatGoes(at, directories)) {
       Check(g_names.db.rows[at].present, "parent-gone-before");
-      MayBeForgottenNow(at, true);
+      MayBeForgottenNow(at, true, fails);
       continue;
     }
-    bool may = at == gone || MayBeGone(at, directories);
-    MayBeForgottenNow(at, All(may, Either("forgotten")));
+    bool may = Any(at == gone, MayBeGone(at, directories),
+                   All(fails, g_names.objects[at].is_dir));
+    MayBeForgottenNow(at, All(may, Either("forgotten")), fails);
   }
   bool parent_gone = Any(!g_names.db.rows[kOldDirectory].present,
                          !g_names.db.rows[kNewDirectory].present);
   Assume(Any(directories != DirectoriesThen::kAParentIsGone, parent_gone));
   Assume(Any(directories != DirectoriesThen::kOnlyTheMovedIsGone,
              !g_names.db.rows[kSource].present));
-  Committed(Either("forgotten-durably"));
+  if (fails) {
+    FailedCommit(before);
+  } else {
+    Committed(Either("forgotten-durably"));
+  }
   CheckTheNamesAreTrue();
 }
 
@@ -438,7 +463,11 @@ absl::Status AnyTransaction(sqlite3::Connection &, Statements body,
   }
   if (outermost) CheckTheNamesAreTrue();
   if (Fails("commit")) {
-    g_names.db = before;
+    if (outermost) {
+      FailedCommit(before);
+    } else {
+      g_names.db = before;
+    }
     return ToldOfTheUnnamed(AnyDatabaseError());
   }
   // The new object has a row from now on, which only its end may take.
@@ -514,19 +543,21 @@ absl::StatusOr<SubvolumeRow> GetSubvolume(Context &, InodeId) {
 
 namespace {
 
-// Whether the object of a name has a row, which it may have again.
-bool HasARow(InodeId id) {
+// Whether the object of a name has a row, which it may have again: as dcfs then
+// knows, unless `fails`.
+bool HasARow(InodeId id, bool fails) {
   size_t at = Place(id);
   Row &row = g_names.db.rows[at];
   if (!row.present && Either("a-row-again")) {
     // (With the hold that ReinstateInode gives, and a written file from then
     // on.)
     bool unseen = g_names.objects[at].unseen;
-    g_names.objects[at].written = Any(g_names.objects[at].written, unseen);
+    Object &object = g_names.objects[at];
+    object.written = Any(object.written, All(unseen, !fails));
     row = {.links = g_names.objects[at].links,
            .held = unseen,
            .held_written = unseen};
-    g_names.objects[at].forgotten = false;
+    object.forgotten = All(object.forgotten, fails);
   }
   return row.present;
 }
@@ -534,9 +565,9 @@ bool HasARow(InodeId id) {
 // What a read of the directory `directory` may record: each of its names as it
 // is, or nothing, and of any object its links, and its attributes or that they
 // are unknown. A name's object whose row had gone may have one again.
-void MayRecordName(size_t name) {
+void MayRecordName(size_t name, bool fails) {
   InodeId holds = g_names.holds[name];
-  if (holds != 0 && holds != kUnseen && !HasARow(holds)) return;
+  if (holds != 0 && holds != kUnseen && !HasARow(holds, fails)) return;
   if (!Either("recorded")) return;
   g_names.db.dentries[name] = {
       .kind = holds == 0 ? Kind::kNegative : Kind::kFound, .id = holds};
@@ -550,12 +581,12 @@ void MayRecordAttributes(size_t at) {
   if (row.known || Either("links-alone")) row.links = object.links;
   if (row.known) row.without_times = row.overlapped = false;
 }
-void MayRecord(size_t directory) {
+void MayRecord(size_t directory, bool fails) {
   // Before the syscall, nothing: the harness starts with all that may be
   // recorded then, and dcfs reads none of it but whether there is a row.
   if (!g_names.asked || !g_names.db.rows[directory].present) return;
   for (size_t name = 0; name < kNames; ++name) {
-    if (g_names.directory[name] == directory) MayRecordName(name);
+    if (g_names.directory[name] == directory) MayRecordName(name, fails);
   }
   for (size_t at = 0; at < kObjects; ++at) MayRecordAttributes(at);
 }
@@ -577,8 +608,14 @@ RawLookup AnyLookup(Context &, InodeId parent, std::string_view name) __asm__(
 RawLookup AnyLookup(Context &, InodeId parent, std::string_view name) {
   size_t at = NameOf(parent, name);
   Check(!g_names.in_flight && g_names.transactions == 0, "lookup-early");
-  MayRecord(g_names.directory[at]);
+  MayRecord(g_names.directory[at], /*fails=*/false);
   Committed(false);
+  if (g_names.keeps_failed_commits && g_names.asked && Either("record-fails")) {
+    // (More than one that failed: each says of its own object.)
+    NamesDatabase before = g_names.db;
+    MayRecord(g_names.directory[at], /*fails=*/true);
+    FailedCommit(before);
+  }
   CheckTheNamesAreTrue();
   InodeId holds = g_names.holds[at];
   RawLookup raw;
@@ -613,16 +650,28 @@ RawLookup AnyLookup(Context &, InodeId parent, std::string_view name) {
   return raw;
 }
 
-// Phase 1: durable before it returns, or nothing of it.
+// Phase 1: durable before it returns, or nothing of it that dcfs knows of.
 absl::StatusOr<Mutation> BeginMutation(Context &ctx,
                                        std::span<const InodeId> ids,
                                        Statements body, DirtyNeeds,
                                        std::span<const InodeId> crossing) {
   Check(crossing.empty(), "phase-1-crosses");
   Check(g_names.transactions == 0, "phase-1-in-a-transaction");
-  if (Fails("phase-1")) return Told(AnyDatabaseError());
+  NamesDatabase before = g_names.db;
   absl::Status marked = body();
   if (!marked.ok()) return Told(marked);
+  // Of what is durably dirty already the mark needs no sync: a power cut may
+  // then leave what was known of it, which the dirty row says not to trust.
+  bool all_on_disk = true;
+  for (InodeId id : ids) {
+    size_t at = Place(id);
+    all_on_disk = all_on_disk && g_names.on_disk.dirty_rows[at].dirty;
+    g_names.db.dirty_rows[at] = {.dirty = true};
+  }
+  if (Fails("phase-1")) {
+    FailedCommit(before);
+    return Told(AnyDatabaseError());
+  }
   Mutation mutation(&ctx);
   for (InodeId id : ids) {
     // One that is named twice is never the mutation's own (Mutation::Owns).
@@ -633,14 +682,6 @@ absl::StatusOr<Mutation> BeginMutation(Context &ctx,
     Assume(!twice);
     g_names.objects[Place(id)].dirty = true;
     mutation.ids_.emplace_back(id, 1);
-  }
-  // Of what is durably dirty already the mark needs no sync: a power cut may
-  // then leave what was known of it, which the dirty row says not to trust.
-  bool all_on_disk = true;
-  for (InodeId id : ids) {
-    size_t at = Place(id);
-    all_on_disk = all_on_disk && g_names.on_disk.dirty_rows[at].dirty;
-    g_names.db.dirty_rows[at] = {.dirty = true};
   }
   Committed(!all_on_disk);
   g_names.begun = g_names.in_flight = true;
@@ -934,9 +975,15 @@ void MayFill(size_t at) {
   row.links = object.links;
   row.without_times = false;
 }
-void Fill(size_t at) {
+absl::Status Fill(size_t at) {
+  NamesDatabase before = g_names.db;
   MayFill(at);
+  if (Fails("fill")) {
+    FailedCommit(before);
+    return AnyErrno();
+  }
   Committed(false);
+  return absl::OkStatus();
 }
 
 // Any answer of a read of `id` and of its record. Whether it was read.
@@ -959,17 +1006,13 @@ absl::Status RefreshAttrs(Context &, InodeId id,
     MayForget(id);
     return AnyErrno();
   }
-  if (Fails("fill")) return AnyErrno();
-  Fill(at);
-  return absl::OkStatus();
+  return Fill(at);
 }
 absl::Status RefreshAttrsFromFd(Context &, InodeId id, const FileDescriptor &fd,
                                 struct statx *absl_nullable fetched) {
   CheckIsOpen(id, fd);
   if (!ReadAndFill(id, fetched)) return AnyErrno();
-  if (Fails("fill")) return AnyErrno();
-  Fill(Place(id));
-  return absl::OkStatus();
+  return Fill(Place(id));
 }
 
 // Asked only with names in mountpoints=, of which the harness has none.

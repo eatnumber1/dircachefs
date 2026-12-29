@@ -3495,6 +3495,29 @@ call_run(
     ]
 ]
 
+# That the disk may be left with a commit that dcfs was told had failed.
+call_run(
+    name = "remove_file_failed_commit",
+    defines = ["A_FAILED_COMMIT_IS_KEPT"],
+    source = "proof_only/harness_remove_child.cc",
+    stubs = [
+        ":no_sqlite_stubs",
+        ":removal_stubs",
+        ":small_table_stub",
+        "@bedrock//bedrock/proof:log_stubs",
+    ],
+    deps = REMOVAL_DEPS,
+)
+
+verdict_test(
+    name = "remove_file_failed_commit_kept_canary_test",
+    args = [
+        "found",
+        "failed-commit-kept",
+    ],
+    run = "remove_file_failed_commit",
+)
+
 # A file's last release (release_stubs.cc).
 cc_library(
     name = "release_ghost",
@@ -25877,6 +25900,7 @@ RENAME_MORE = {
             "rename_ends_at_a_lookup",
             "rename_onto_nothing_in_one_directory",
         ],
+        plant_defines = ["PLANTED"],
         plants = RENAME_PLANTS.get(name, []),
         replaced = NAMES_STUBS,
         source = "proof_only/harness_rename.cc",
@@ -26312,6 +26336,25 @@ LINK_PLANTS = {
         "link_file_on_the_boundary": ["ON_THE_BOUNDARY"],
     }.items()
 ]
+
+# That the disk may be left with a commit that dcfs was told had failed.
+call_run(
+    name = "link_file_failed_commit",
+    defines = ["A_FAILED_COMMIT_IS_KEPT"],
+    not_inlined = [OWNER_MAY_SHOW_OTHERWISE],
+    source = "proof_only/harness_link.cc",
+    stubs = ENTRY_OVER,
+    deps = NAMES_DEPS,
+)
+
+verdict_test(
+    name = "link_file_failed_commit_kept_canary_test",
+    args = [
+        "found",
+        "failed-commit-kept",
+    ],
+    run = "link_file_failed_commit",
+)
 
 cc_library(
     name = "nfs_names_ghost",
@@ -27073,7 +27116,14 @@ NFS_MAKE_PLANTS = {
     for name, defines in {
         "make_dir": ["MKDIR"],
         "make_node": [],
-        "make_symlink": ["SYMLINK"],
+        "make_symlink": [
+            "SYMLINK",
+            "NO_PROBE_FAILS",
+        ],
+        "make_symlink_with_a_failed_probe": [
+            "SYMLINK",
+            "PROBE_FAILS",
+        ],
         "make_open_file": ["CREATE"],
     }.items()
     for end, end_defines in MAKE_RUNS.items()

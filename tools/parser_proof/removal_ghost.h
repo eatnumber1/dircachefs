@@ -73,6 +73,8 @@ struct RemovalGhost {
   // The database as a power cut may leave it: any state that it had since the
   // last commit that was durable, which one is chosen as it goes.
   Database on_disk;
+  // Whether that is what a commit left that dcfs was told had failed.
+  bool disk_has_a_failed_one = false;
   int transactions = 0;
   // Whether a statement's failure has ended the whole transaction.
   bool ended = false;
@@ -157,6 +159,12 @@ void MayForget(InodeId id);
 // After a commit: a power cut may leave the database as it is, and must leave
 // no older one if that was `durable`.
 void Committed(bool durable);
+// After a commit that dcfs is told has failed, and goes on from `before`: a
+// power cut may leave it all the same. (Assumed: a later commit that is told as
+// durable is on the disk. On Linux a failed sync can lose what a later one then
+// says is there; it is on dcfs to stop at the first, and on its VFS to let no
+// later sync succeed.)
+void FailedCommit(const Database &before);
 // Before a call that takes the name out of `parent`, as `caller`.
 void CheckMayRemove(uint32_t caller, InodeId parent);
 

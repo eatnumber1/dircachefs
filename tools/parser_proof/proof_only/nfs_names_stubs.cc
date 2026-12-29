@@ -70,15 +70,18 @@ bool ChangedByDcfs(InodeId directory, bool of_the_object) {
   bool of_a_row = of_the_object && g_names.db.rows[kDestination].present;
   bool fails = Fails("hidden-name-stays");
   Assume(fails || g_names.db.rows[at].present);
-  if (fails && Either("not-begun")) {
-    MayForget(directory);
-    return false;
-  }
   // Of what is durably dirty already the mark needs no sync.
   bool on_disk = g_names.on_disk.dirty_rows[at].dirty &&
                  (!of_a_row || g_names.on_disk.dirty_rows[kDestination].dirty);
+  NamesDatabase before = g_names.db;
   MadeUnknown(at);
   if (of_a_row) MadeUnknown(kDestination);
+  if (fails && Either("not-begun")) {
+    // (It may be on the disk all the same.)
+    FailedCommit(before);
+    MayForget(directory);
+    return false;
+  }
   Committed(!on_disk);
   bool made_a_name = Either("client-made-a-name");
   Changed(at, made_a_name);

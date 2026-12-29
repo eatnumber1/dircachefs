@@ -46,7 +46,7 @@
 // descriptor of a replaced object whose row cannot be read is kept for it
 // (NoteUnread); dcfs's list of the files that were written (written_), which is
 // empty here; a drop of the kernel's attributes that fails, which dcfs only
-// logs; a commit that fails but is durable; a held file that an NFS client only
+// logs; a held file that an NFS client only
 // renames (names_stubs.cc); that a row that is made again has the hold of what
 // the kernel may store to, as its open or ReinstateInode gave it (HasARow); and
 // the statements of BeginRename, for which there is a stub: that both names and
@@ -257,6 +257,11 @@ void Prove() {
   g_names.one_object = kSameObject || !kReplaces;
 #if defined(VACUITY_ACCEPT) || defined(VACUITY_REFUSE)
   g_names.checks_the_invariant = false;
+#endif
+#ifdef PLANTED
+  // (A mistake is found without them, and sooner: crux takes many times as long
+  // where a check fails.)
+  g_names.keeps_failed_commits = false;
 #endif
   AnyNames();
   AnyObjects();
