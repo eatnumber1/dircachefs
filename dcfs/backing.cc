@@ -2326,6 +2326,8 @@ absl::StatusOr<size_t> WriteAt(const FileDescriptor &fd,
   absl::StatusOr<size_t> written =
       BackingPwritev2(fd, std::span(&iov, 1), at, RWF_NOAPPEND);
   if (written.ok() || ErrnoOf(written.status()) != EPERM) return written;
+  // Where the size cannot be read, neither is known, and that failure is the
+  // answer.
   ASSIGN_OR_RETURN(struct stat st, BackingFstat(fd));
   if (st.st_size != at) return written;
   return BackingPwrite(fd, buf.data(), buf.size(), at);

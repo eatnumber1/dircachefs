@@ -11,18 +11,8 @@
 # new, whatever left in the same commit (//tools/repo_shape,
 # kernel_fact_pins).
 # shrink-only: bar-count
-dcfs/dir_cache_fs.cc|fs/fuse/dir.c|write|2
 dcfs/dir_cache_fs.cc|fs/fuse/passthrough.c:fuse_passthrough_open|write|1
-dcfs/dir_cache_fs.cc|fs/fuse/file.c:fuse_open fs/fuse/passthrough.c|write|1
-dcfs/dir_cache_fs.cc|fs/fuse/file.c|write|2
-dcfs/dir_cache_fs.cc|fs/fuse/file.c:fuse_vma_close|write|1
-dcfs/dir_cache_fs.cc|fs/read_write.c:vfs_copy_file_range|write|1
-dcfs/dir_cache_fs.cc|fs/xfs/xfs_file.c:xfs_file_remap_range|write|1
-dcfs/dir_cache_fs.cc|fs/fuse/ioctl.c|write|1
-dcfs/dir_cache_fs.cc|fs/fuse/ioctl.c:fuse_do_ioctl|write|1
-dcfs/dir_cache_fs.cc|fs/overlayfs/inode.c:ovl_fileattr_set|write|1
-dcfs/dir_cache_fs.cc|fs/open.c:build_open_flags|write|1
-dcfs/dir_cache_fs.h|fs/btrfs/inode.c:btrfs_del_inode_from_root|write|1
+dcfs/dir_cache_fs.cc|fs/fuse/file.c|write|1
 dcfs/backing.cc|fs/kernfs/inode.c fs/kernfs/symlink.c fs/namei.c fs/proc/base.c fs/proc/self.c|identity|1
 dcfs/backing.cc|fs/nfs/inode.c:nfs_fhget|identity|1
 dcfs/backing.cc|fs/fat/inode.c:fat_read_root|identity|1
