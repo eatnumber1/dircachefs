@@ -468,6 +468,13 @@ RawStatx AnyStatx(DirFd, std::string_view, int, unsigned int) __asm__(
     "ar_traitsIcEEEEij");
 RawStatx AnyStatx(DirFd fd, std::string_view path, int flags, unsigned int) {
   Check(path.empty() && flags == AT_EMPTY_PATH, "statx-of-a-path");
+  int through = NumberOf(*fd.descriptor());
+  if (through == DescriptorOf(kRoot, Reaches::kByHandle)) {
+    RawStatx root = {.status = Inlined(0), .value = {}};
+    root.value.stx_uid = static_cast<uint32_t>(through);
+    if (Either("statx-root")) root.status = Inlined(ErrorOf(kRoot));
+    return root;
+  }
   size_t level = LevelReached(*fd.descriptor());
   const Level &of = g_identities.levels[level];
   bool another = ReachesAnother(level);
@@ -477,6 +484,8 @@ RawStatx AnyStatx(DirFd fd, std::string_view path, int flags, unsigned int) {
   bool reported = another ? is.btime_known : Either("birth-time-reported");
   bool any_time = !another && (!is.btime_known || !reported);
   RawStatx raw = {.status = Inlined(0), .value = {}};
+  // What it was read through, for StatNode's answer.
+  raw.value.stx_uid = static_cast<uint32_t>(through);
   // (That of a symlink's target, read below.)
   raw.value.stx_size = 1;
   raw.value.stx_ino = is.ino;

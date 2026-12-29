@@ -1376,13 +1376,13 @@ absl::StatusOr<ReachedObject> ReachByName(Context &ctx, InodeId id,
 // intended if the backing filesystem reused the inode number since the row
 // was cached. Its attributes are every one the cache stores (the same single
 // syscall either way), so that a still-matching object's are also checked
-// against the cache for free (ReconcileAttrs).
-absl::StatusOr<FileDescriptor> VerifyBackingIdentity(Context &ctx,
-                                                     FillSnapshot snapshot,
-                                                     InodeId id,
-                                                     const CachedAttr &attr,
-                                                     ReachedObject reached) {
-  ASSIGN_OR_RETURN(struct statx stx, SettleStat(ctx, reached.fd, reached.stx));
+// against the cache for free (ReconcileAttrs). `reached` has them as SettleStat
+// leaves them then.
+absl::Status VerifyBackingIdentity(Context &ctx, FillSnapshot snapshot,
+                                   InodeId id, const CachedAttr &attr,
+                                   ReachedObject &reached) {
+  ASSIGN_OR_RETURN(reached.stx, SettleStat(ctx, reached.fd, reached.stx));
+  const struct statx &stx = reached.stx;
   bool same = stx.stx_ino == attr.backing_ino;
   uint64_t gen = reached.generation;
   if (same && attr.backing_gen != 0) {
@@ -1435,8 +1435,7 @@ absl::StatusOr<FileDescriptor> VerifyBackingIdentity(Context &ctx,
         ESTALE,
         absl::StrCat("Inode ", id, " was replaced on the backing filesystem"));
   }
-  RETURN_IF_ERROR(ReconcileAttrs(ctx, snapshot, id, attr, stx));
-  return std::move(reached.fd);
+  return ReconcileAttrs(ctx, snapshot, id, attr, stx);
 }
 
 // What opening an object once gave: its descriptor or why not, and the row it
@@ -1444,17 +1443,20 @@ absl::StatusOr<FileDescriptor> VerifyBackingIdentity(Context &ctx,
 struct OpenedOnce {
   AttrAndHandle row;
   absl::StatusOr<FileDescriptor> fd;
+  // What the open read of the attributes, if anything.
+  struct statx stx = {};
 };
 
 // The end of an open of `id` by `row`, which was read at `snapshot`: what was
 // reached is compared with it.
 OpenedOnce Compared(Context &ctx, FillSnapshot snapshot, InodeId id,
                     AttrAndHandle row, absl::StatusOr<ReachedObject> reached) {
-  absl::StatusOr<FileDescriptor> fd =
-      reached.ok() ? VerifyBackingIdentity(ctx, snapshot, id, row.attr,
-                                           *std::move(reached))
-                   : absl::StatusOr<FileDescriptor>(reached.status());
-  return {.row = std::move(row), .fd = std::move(fd)};
+  absl::Status same = reached.ok() ? VerifyBackingIdentity(ctx, snapshot, id,
+                                                           row.attr, *reached)
+                                   : reached.status();
+  if (!same.ok()) return {.row = std::move(row), .fd = std::move(same)};
+  return {
+      .row = std::move(row), .fd = std::move(reached->fd), .stx = reached->stx};
 }
 
 // Opens `id` once: by its handle, read and compared with its row, or the root
@@ -1835,11 +1837,70 @@ absl::StatusOr<bool> SourceStamps(Context &ctx, const ProcDir &proc, InodeId id,
   return false;
 }
 
+absl::StatusOr<AttrsQuestion> BeginReadAttrs(
+    Context &ctx, InodeId id, absl::optional_ref<const FileDescriptor> held) {
+  // Its snapshot is from before the row, which is compared with what is read.
+  AttrsQuestion question = {.id = id,
+                            .snapshot = BeginFill(ctx),
+                            .held = held.as_pointer(),
+                            .row = {}};
+  if (held.has_value()) {
+    // No disk access, and not noted as a request reaching the backing
+    // filesystem.
+    ctx.events->BackingCall(ctx, "statx", absl::SourceLocation::current());
+    return question;
+  }
+  if (id == kRootInode) {
+    BackingCall(ctx, "openat");
+    BackingCall(ctx, "statx");
+    return question;
+  }
+  ASSIGN_OR_RETURN(question.row, GetAttrAndHandle(ctx, id));
+  BackingCall(ctx, "open_by_handle_at");
+  NoteAskOpened(ctx, question.row.attr);
+  return question;
+}
+
+absl::StatusOr<ReachedObject> AskAttrs(MountFds &mounts,
+                                       const AttrsQuestion &question) {
+  constexpr int kFlags = O_PATH | O_NOFOLLOW;
+  if (question.held == nullptr && question.id != kRootInode) {
+    return AskByHandle(mounts, question.row, kFlags, OpenBy::kHandleQuietly);
+  }
+  ReachedObject reached;
+  if (question.held == nullptr) {
+    ASSIGN_OR_RETURN(const FileDescriptor *mount, mounts.GetNoAtime());
+    ASSIGN_OR_RETURN(reached.fd, BackingOpenat(*mount, ".", kFlags));
+  }
+  ASSIGN_OR_RETURN(
+      reached.stx,
+      BackingStatx(question.held == nullptr ? reached.fd : *question.held, "",
+                   AT_EMPTY_PATH, kAttrMask));
+  return reached;
+}
+
+absl::StatusOr<struct statx> EndReadAttrs(
+    Context &ctx, AttrsQuestion question,
+    absl::StatusOr<ReachedObject> answer) {
+  if (question.held != nullptr) {
+    RETURN_IF_ERROR(answer.status());
+    return SettleStat(ctx, *question.held, answer->stx);
+  }
+  if (question.id == kRootInode && answer.ok()) {
+    return SettleStat(ctx, answer->fd, answer->stx);
+  }
+  OpenedOnce opened = Compared(ctx, question.snapshot, question.id,
+                               std::move(question.row), std::move(answer));
+  struct statx stx = opened.stx;
+  RETURN_IF_ERROR(EndOpen(ctx, question.id, std::move(opened)).status());
+  return stx;
+}
+
 absl::StatusOr<struct statx> StatNode(Context &ctx, InodeId id) {
-  ASSIGN_OR_RETURN(FileDescriptor fd, OpenNodeBy(ctx, id, O_PATH | O_NOFOLLOW,
-                                                 OpenBy::kHandleQuietly));
-  BackingCall(ctx, "statx");
-  return StatFd(ctx, fd);
+  ASSIGN_OR_RETURN(AttrsQuestion question,
+                   BeginReadAttrs(ctx, id, std::nullopt));
+  absl::StatusOr<ReachedObject> answer = AskAttrs(ctx.mounts, question);
+  return EndReadAttrs(ctx, std::move(question), std::move(answer));
 }
 
 absl::Status RefreshAttrs(Context &ctx, InodeId id, struct statx *fetched) {
@@ -2003,22 +2064,23 @@ absl::Status Phase3Step(Context &ctx, std::string_view op,
   return status;
 }
 
-absl::StatusOr<struct statx> ReadAttrsFromFd(Context &ctx, InodeId id,
-                                             const FileDescriptor &fd) {
+void NoteHeldAttrsRead(Context &ctx, InodeId id, const struct statx &stx) {
   Scope scope(*ctx.events, ctx, &ProtocolEvents::RefreshBegin,
               &ProtocolEvents::RefreshEnd, id);
-  // The frame's result is its End's status.
-  return scope.Finish([&]() -> absl::StatusOr<struct statx> {
-    // A descriptor dcfs holds, so no disk access, and not noted as a request
-    // reaching the backing filesystem.
-    ctx.events->BackingCall(ctx, "statx", absl::SourceLocation::current());
-    ASSIGN_OR_RETURN(struct statx stx, StatFd(ctx, fd));
-    // Model: the read's statx (FG_wstat), then WritingFill, which records
-    // nothing.
-    ctx.events->AttrsStatted(ctx, id, !StatxTimesAreTimes(stx));
-    ctx.events->AttrsFilled(ctx, id, false);
-    return stx;
-  }());
+  // Model: the read's statx (FG_wstat), then WritingFill, which records
+  // nothing.
+  ctx.events->AttrsStatted(ctx, id, !StatxTimesAreTimes(stx));
+  ctx.events->AttrsFilled(ctx, id, false);
+}
+
+absl::StatusOr<struct statx> ReadAttrsFromFd(Context &ctx, InodeId id,
+                                             const FileDescriptor &fd) {
+  ASSIGN_OR_RETURN(AttrsQuestion question, BeginReadAttrs(ctx, id, fd));
+  absl::StatusOr<ReachedObject> answer = AskAttrs(ctx.mounts, question);
+  ASSIGN_OR_RETURN(struct statx stx,
+                   EndReadAttrs(ctx, std::move(question), std::move(answer)));
+  NoteHeldAttrsRead(ctx, id, stx);
+  return stx;
 }
 
 namespace {
@@ -6057,10 +6119,9 @@ absl::Status LateClose(Context &ctx, InodeId id, bool rebooted) {
   FillSnapshot snapshot = BeginFill(ctx);
   absl::StatusOr<struct statx> stx = StatNode(ctx, id);
   if (!stx.ok()) {
-    // The row, not the error, says whether the object is gone (StatNode's own
-    // statx may say ESTALE of one that is there): OpenNode forgot it, and the
-    // held_inodes row with it (ON DELETE CASCADE), or it went since the list
-    // was read. Nothing is left to record then.
+    // The row, not the error, says whether the object is gone: StatNode
+    // forgot it, and the held_inodes row with it (ON DELETE CASCADE), or it
+    // went since the list was read. Nothing is left to record then.
     if (absl::IsNotFound(GetAttr(ctx, id).status())) return absl::OkStatus();
     LOG(WARNING) << "the start's late close of inode " << id
                  << " could not read it, so its attributes stay unknown and "

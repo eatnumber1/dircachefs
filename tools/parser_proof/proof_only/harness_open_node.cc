@@ -29,9 +29,12 @@
 // (REPLACED); BY_NAME is for a source where dcfs opens by the name first. The
 // runs are all cases together. SYMLINK is for the target of a symlink in the
 // root (BeginReadSymlink, AskSymlink and EndReadSymlink), which is told only if
-// it was read through such a descriptor; the way up is OpenNode's. Not covered
-// there: what others do between the three, and an ESTALE of the readlinkat
-// itself, which is told as it is.
+// it was read through such a descriptor; the way up is OpenNode's. ATTRIBUTES
+// is the same for the attributes of an object in the root, or of the root
+// (StatNode, which is BeginReadAttrs, AskAttrs and EndReadAttrs). Not covered
+// there: what others do between the three, an ESTALE of the readlinkat itself,
+// which is told as it is, a descriptor that dcfs holds, and that the attributes
+// are told as SettleStat leaves them where dcfs has hidden files (NFS).
 //
 // Not covered: an object in one directory of the root, and one further down
 // (each directory is a turn of the same loop); a way up that comes back to
@@ -218,6 +221,8 @@ void Prove() {
   absl::StatusOr<FileDescriptor> opened = OpenNodeToServe(ctx.value, kId, 0);
 #elif defined(SYMLINK)
   absl::StatusOr<std::string> opened = ReadSymlink(ctx.value, kId);
+#elif defined(ATTRIBUTES)
+  absl::StatusOr<struct statx> opened = StatNode(ctx.value, kId);
 #else
   absl::StatusOr<FileDescriptor> opened = OpenNode(ctx.value, kId, 0);
 #endif
@@ -226,6 +231,8 @@ void Prove() {
     Check(!g_identities.caller_killed, "opened-for-a-killed-caller");
 #ifdef SYMLINK
     CheckOpened(g_identities.read_through);
+#elif defined(ATTRIBUTES)
+    CheckOpened(static_cast<int>(opened->stx_uid));
 #else
     CheckOpened(NumberOf(*opened));
 #endif

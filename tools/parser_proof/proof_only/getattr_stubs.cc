@@ -244,18 +244,12 @@ bool OwnerMayDiffer(const void *absl_nonnull, const CachedAttr &attr) {
 }
 // NOLINTEND(misc-use-internal-linkage)
 
-absl::Status RefreshAttrs(Context &, InodeId id,
-                          struct statx *absl_nullable fetched) {
-  Reads(id, ReadBy::kFill);
-  if (Fails(GetattrStep::kRead)) return Refusal();
-  Check(fetched != nullptr, "not-asked-what-was-read");
-  *fetched = TheStatx();
+absl::Status FillAttrsFromStatx(Context &, InodeId id, FillSnapshot,
+                                const struct statx &) {
+  Check(id == kRequestInode, "read-of-another");
+  Check(g_getattr.read_by == ReadBy::kHandle, "an-open-file-filled");
+  g_getattr.read_by = ReadBy::kFill;
   if (Fails(GetattrStep::kRecord)) return Cannot();
-  return absl::OkStatus();
-}
-absl::Status RefreshAttrsFromFd(Context &, InodeId, const FileDescriptor &,
-                                struct statx *absl_nullable) {
-  Check(false, "an-open-file-filled");
   return absl::OkStatus();
 }
 

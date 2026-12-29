@@ -299,13 +299,13 @@ TEST_F(SyscallTracesTest, Mkdir) {
 // are read again.
 TEST_F(SyscallTracesTest, Rename) {
   ASSERT_NO_FATAL_FAILURE(StartWarm({"known", "from"}));
-  ExpectTrace("rename",
-              {"openat(backing)", "openat(backing)", "renameat(backing)",
-               "close(backing)", "close(backing)", "openat(backing)",
-               "statx(backing)", "close(backing)", "open_by_handle_at(backing)",
-               "statx(backing)", "openat(procfd)", "ioctl(backing)",
-               "close(backing)", "statx(backing)", "close(backing)"},
-              {"/bin/mv", Mnt("from"), Mnt("to")});
+  ExpectTrace(
+      "rename",
+      {"openat(backing)", "openat(backing)", "renameat(backing)",
+       "close(backing)", "close(backing)", "openat(backing)", "statx(backing)",
+       "close(backing)", "open_by_handle_at(backing)", "statx(backing)",
+       "openat(procfd)", "ioctl(backing)", "close(backing)", "close(backing)"},
+      {"/bin/mv", Mnt("from"), Mnt("to")});
 }
 
 TEST_F(SyscallTracesTest, WriteThenFsync) {
