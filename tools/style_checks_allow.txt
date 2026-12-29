@@ -1217,7 +1217,6 @@ tools/unrun_exact_pins_test.cc|Slurp|failure_dropped|1
 tools/unrun_exact_pins_test.cc|SuitesOfTheTree|failure_dropped|1
 tools/unrun_exact_pins_test.cc|TEST|failure_dropped|1
 tools/weakens_main_test.cc|SetUp|failure_dropped|6
-tools/wrap_binds_tree_test.cc|ReadFile|failure_dropped|1
 dcfs/testonly/checking_observers.cc|CheckingObservers|absent_value_default|1
 dcfs/testonly/invariant_checker.cc|LookupsHeld|absent_value_default|1
 tools/stage_test.cc|TEST_F|absent_value_default|1

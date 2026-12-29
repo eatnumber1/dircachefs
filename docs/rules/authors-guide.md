@@ -119,11 +119,6 @@ rules that have one are in
 - [FUSE-only machinery is a fallback with an
   expiry](/docs/rules/design/fuse-only-fallback.md)
 
-## Syscall fault injection stays link-time (russ, 2026-10-16)
-
-- [Syscall fault injection stays
-  link-time](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/design/link-time-fault-injection.md)
-
 ## General design guidance
 
 - [Reuse the paths you have; don't restate another component's
@@ -417,8 +412,6 @@ rules that have one are in
 
 ## Obligations if a dcfs binary is shipped
 
-- [No AGPL, GPL or LGPL is linked into a shipped
-  binary](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/licenses/gpl-no-linking.md)
 - [Third-party test-only code may be checked
   in](/docs/rules/licenses/test-only-code.md)
 
@@ -441,13 +434,9 @@ rules that have one are in
 
 ## Running tests
 
-- [No host
-  programs](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/no-host-programs.md)
 - [Bazel is tools/bazel](/docs/rules/process/tools-bazel.md)
 - [Bazel with
   KVM](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/bazel-kvm.md)
-- [Build on
-  BuildBuddy](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/build-on-buildbuddy.md)
 
 ## Standing instructions from russ (as of 2026-10-05)
 
@@ -529,13 +518,9 @@ rules that have one are in
   commit](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/reformat-commit.md)
 - [A check works from the authoritative
   model](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/authoritative-model.md)
-- [Include what you use,
-  enforced](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/include-what-you-use.md)
 - [No copies of UAPI definitions](/docs/rules/style/no-uapi-copies.md)
 - [Kernel headers match the tested
   kernel](/docs/rules/style/kernel-headers-match-test-kernel.md)
-- [Warnings are
-  errors](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/warnings-are-errors.md)
 - [Move logic to compile
   time](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/compile-time-logic.md)
 - [Prefer consteval or
@@ -559,8 +544,6 @@ rules that have one are in
   goes](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/test-only-code-location.md)
 - [Module
   layout](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/module-layout.md)
-- [No
-  exceptions](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/no-exceptions.md)
 - [Integer types](/docs/rules/style/integer-types.md)
 -
   [Ownership](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/ownership.md)
@@ -750,14 +733,10 @@ rules that have one are in
 
 ## 3. Bazel
 
-- [Everything goes through
-  Bazel](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/everything-through-bazel.md)
 - [Bazel target
   names](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/bazel-target-names.md)
 - [Bazel
   comments](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/bazel-comments.md)
-- [MODULE.bazel
-  pins](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/module-bazel-pins.md)
 - [One copy of each
   library](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/one-copy-of-each-library.md)
 - [Third-party dependencies stay

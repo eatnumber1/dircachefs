@@ -29,8 +29,7 @@ the whole guide on one page.
 - A mechanical reformat commit uses the `style:` prefix (orchestrator ruling,
   2026-10-18). [style
   1.1](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/reformat-commit.md)
-- Include what you use, and no copies of UAPI definitions. [style
-  1.1](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/include-what-you-use.md),
+- Include what you use, and no copies of UAPI definitions.
   [style 1.1](/docs/rules/style/no-uapi-copies.md), [style 1.1 (russ,
   2026-10-18)](/docs/rules/style/kernel-headers-match-test-kernel.md) (its one
   exception: the `USER_NS_INIT_INO` `#ifndef` block, russ 2026-10-18)
@@ -43,9 +42,6 @@ the whole guide on one page.
   or man-page contract cited at its source, a measurement, or russ's ruling;
   "headroom" is not a source (russ, 2026-10-20: "Agreed"). [style
   1.1](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/numbers-cite-their-source.md)
-- Warnings are errors: `-Werror` today, `-Weverything -Werror` from phase 7.
-  [style
-  1.1](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/warnings-are-errors.md)
 - Narrowing Google's C++ rules: [function names: CamelCase, except the
   `Syscalls` interface's members (lower-case man-page names, the thin layer in
   `RealSyscalls`); `Syscalls` is the only seam, owning types are RAII at
@@ -61,8 +57,6 @@ the whole guide on one page.
   2026-10-20)](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/ownership.md),
   [module
   layout](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/module-layout.md),
-  [no
-  exceptions](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/no-exceptions.md),
   [`ReadOne`](/docs/rules/style/readone-unique-lookups.md).
 - Namespaces are flat (russ, 2026-10-07) and `dcfs` names are not qualified
   inside `dcfs` (russ, 2026-10-10).
@@ -111,26 +105,12 @@ the whole guide on one page.
   1.9](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/comments-length.md)
 - Sync-point terms (russ, 2026-10-18: "fsync _is_ a sync point, just not a
   syncfs point."). [style 1.9](/docs/rules/style/sync-point-terms.md)
-- Bazel files follow buildifier's BUILD style; everything goes through Bazel;
-  third-party code is fetched and pinned by Bazel (test-only code may be checked
-  in, still pinned: [test-only
-  code](https://github.com/eatnumber1/dircachefs/blob/6504d4e9cdd01929405743aef15e549bf70097d6/docs/rules/licenses/test-only-code.md)).
-  [style
-  3](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/everything-through-bazel.md)
 - One copy of each library, at most (russ, 2026-10-24: "Our repository should
   have at most one copy of any library, to avoid diamond dependency problems
   like this"); it covers what the repository links or loads. [style
   3](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/one-copy-of-each-library.md),
   [style
   3](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/third-party-unmodified.md)
-- A shipped binary links no AGPL, GPL or LGPL (the kernel UAPI id GPL-2.0 WITH
-  Linux-syscall-note apart) and no ledger or exemption admits one (russ,
-  2026-11-01: "GPL code is fine as long as we don't link against it"; LGPL:
-  russ, 2026-11-02, "fails if any LGPL library gets linked in a static build";
-  the ledger of 2026-11-18 went on 2026-12-22 with its last row); every external
-  repo or target declares its licence, in dircachefs in `tools/licenses.bzl`,
-  and the shared checks read what is linked.
-  [licenses](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/licenses/gpl-no-linking.md)
 - Third-party test-only code may be checked into the repository, still pinned,
   as long as no GPL code reaches the dcfs binary (russ, 2026-11-19: "checking in
   other licensed code into the repo is allowed"); in Main's reading (2026-11-19,
@@ -200,8 +180,6 @@ the whole guide on one page.
   names](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/bazel-target-names.md),
   [Bazel
   comments](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/bazel-comments.md),
-  [MODULE.bazel
-  pins](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/module-bazel-pins.md),
   [Guest scripts do not use set -e](/docs/rules/style/guest-scripts-no-set-e.md),
   [A script's header
   comment](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/script-header-comment.md),

@@ -48,7 +48,6 @@ build --@bedrock//checks:host_programs_allowed=//test/qemu:unpacked_size_of_modu
 build --@bedrock//checks:host_programs_allowed=//test/qemu:unpacked_size_of_modules_ext4_fuse_loop_overlay_virtio_blk_xfs_cpio_gz
 build --@bedrock//checks:host_programs_allowed=//test/qemu:unpacked_size_of_modules_ext4_fuse_virtio_blk_cpio_gz
 build --@bedrock//checks:host_programs_allowed=//test/qemu:xfstests_rootfs
-build --@bedrock//checks:host_programs_allowed=//third_party/abseil_tips:index
 build --@bedrock//checks:host_programs_allowed=//third_party/lkl:arch_lkl
 build --@bedrock//checks:host_programs_allowed=//tools/dedup:make_copy
 build --@bedrock//checks:host_programs_allowed=//tools/release:sboms

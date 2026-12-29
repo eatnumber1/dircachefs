@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The program itself, $REPO_SHAPE. What its checks do is in their own tests.
+// No proof, and none tried: the test starts a program, and crux-llvm starts no
+// process.
 #include <string>
 #include <string_view>
 #include <utility>

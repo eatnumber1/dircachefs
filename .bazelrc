@@ -566,4 +566,20 @@ test:tsan --test_env=TSAN_OPTIONS=halt_on_error=1
 build --aspects=@bedrock//checks:defs.bzl%source_checks
 build --@bedrock//checks:exceptions=//:source_checks.txt
 build --@bedrock//checks:licenses=//tools:licenses
+# Programs whose wrappers do not count when they fire. The checking daemon is no
+# test: its wraps count its own file I/O (dcfs/testonly/io_counts.h), and
+# io_counts_wraps_test, linked with the same list, makes each call and requires
+# its count.
+build --@bedrock//checks:uncounted_wraps=//dcfs:main_static_checked
+build --@bedrock//checks:uncounted_wraps=//dcfs:io_counts_wraps_test
+# It counts its own syncs and requires some, so one that never fired fails it.
+build --@bedrock//checks:uncounted_wraps=//dcfs:hidden_name_notes_sync_test
+# The daemon: test/qemu/guest/rename_crash_test.cc and startup_window_test wait
+# for the event that its hold hooks send, and hang when a hook never fires.
+build --@bedrock//checks:uncounted_wraps=//dcfs:main_static_hold
+# The traced daemon: its test (//test/qemu:trace_daemon_fault_*) passes only if
+# the trace is refused, which a wrapper that never fires does not cause.
+build --@bedrock//checks:uncounted_wraps=//dcfs:main_static_traced_fault_forget_one_more
+build --@bedrock//checks:uncounted_wraps=//dcfs:main_static_traced_fault_generation_moves
+build --@bedrock//checks:uncounted_wraps=//dcfs:main_static_traced_fault_recheck_blind
 import %workspace%/tools/host_programs.bazelrc

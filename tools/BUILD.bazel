@@ -27,7 +27,6 @@ load("//tools:banned_symbols.bzl", "BANNED_SYMBOLS_COMPATIBLE")
 load("//tools:graph_query.bzl", "GRAPH_QUERY_OPTS", "graph_attributes_header")
 load("//tools:licenses.bzl", "DECLARED", "EXEMPT")
 load("//tools:module_tree.bzl", "module_tree")
-load("//tools:refusals_test.bzl", "tools_refusals_test_suite")
 load("//tools:release_build_test.bzl", "release_build_test")
 load("//tools:remote_cpus.bzl", "remote_cpus")
 load("//tools:shipped_sources.bzl", "shipped_sources")
@@ -45,7 +44,6 @@ load(
     "tree_files",
     "tree_manifest",
 )
-load("//tools:wrap_binaries.bzl", "wrap_manifest")
 
 tree_files()
 
@@ -1282,7 +1280,6 @@ cc_library(
     visibility = [
         "//formal/spec_check:__pkg__",
         "//test/qemu:__pkg__",
-        "//third_party/abseil_tips:__pkg__",
         "//third_party/google_styleguide:__pkg__",
         "//third_party/llvm:__pkg__",
         "//third_party/sqlite_src:__pkg__",
@@ -3583,7 +3580,6 @@ style_checks_test(
         "//tools/repo_shape:style_findings",
         "//tools/sbom:style_findings",
         "//tools/style:style_findings",
-        "//third_party/abseil_tips:style_findings",
         "//third_party/google_styleguide:style_findings",
         "//third_party/libcxx_msan:style_findings",
         "//third_party/llvm:style_findings",
@@ -3732,12 +3728,6 @@ module_tree(
     visibility = ["//dcfs:__pkg__"],
 )
 
-module_tree(
-    name = "bedrock_wrapper_calls_h",
-    testonly = True,
-    srcs = ["@bedrock//bedrock/testonly:wrapper_calls.h"],
-)
-
 cc_test(
     name = "approved_macros_test",
     size = "small",
@@ -3809,7 +3799,7 @@ tree_manifest(
     visibility = ["//tools/repo_shape:__pkg__"],
 )
 
-# The check of the lists above (and of //:rule_files and //:docs_for_totw)
+# The check of the lists above (and of //:rule_files and //:design_docs)
 # against `git ls-files`: a package missing from TREE_PACKAGES, or a file in a
 # glob that git does not track, fails it. The one place that asks git, so it
 # is `external` (never cached) and runs on this machine.
@@ -3826,7 +3816,7 @@ cc_test(
         ":all_files_manifest_content.txt",
         "//:.claude/settings.json",
         "//:MODULE.bazel",
-        "//:docs_for_totw",
+        "//:design_docs",
         "//:own_rule_files",
         "//test/qemu:tree_guest",
     ],
@@ -3838,7 +3828,7 @@ cc_test(
         "LEFT_OUT_PATTERNS": " ".join(LEFT_OUT_FILES),
         "BUILD_FILES": "$(rootpaths :all_build_files)",
         "CPP_FILES": "$(rootpaths :all_cpp_files)",
-        "DOC_FILES": "$(rootpaths //:docs_for_totw) $(rootpath //:.claude/settings.json)",
+        "DOC_FILES": "$(rootpaths //:design_docs) $(rootpath //:.claude/settings.json)",
         "GUEST_FILES": "$(rootpaths //test/qemu:tree_guest)",
         "MODULE_BAZEL": "$(rootpath //:MODULE.bazel)",
         # The tree has no .proto file.
@@ -4015,56 +4005,6 @@ genquery(
     scope = TEST_ROOTS,
 )
 
-# What the tests have of shell, for shell_in_tests_test: the tests that are
-# scripts, and the shell files of this repository that a test reaches
-# (--noimplicit_deps keeps the toolchains out).
-genquery(
-    name = "shell_rules",
-    expression = "kind('^sh_test rule', tests(set(%s)))" % " ".join(TEST_ROOTS),
-    opts = ["--output=label"],
-    scope = TEST_ROOTS,
-)
-
-genquery(
-    name = "shell_files",
-    expression = ("filter('^//', filter('\\.sh$', kind('source file', " +
-                  "deps(tests(set(%s))))))") % " ".join(TEST_ROOTS),
-    opts = [
-        "--noimplicit_deps",
-        "--output=label",
-    ],
-    scope = TEST_ROOTS,
-)
-
-# Not in test/qemu: its closure reaches the whole tree through the genqueries'
-# scope, and //dcfs's golden lists of users read that closure.
-cc_test(
-    name = "shell_in_tests_test",
-    size = "small",
-    timeout = "short",
-    srcs = ["shell_in_tests_test.cc"],
-    data = [
-        ":all_build_files",
-        ":shell_files",
-        ":shell_rules",
-    ],
-    env = {
-        "BUILD_FILES": "$(rootpaths :all_build_files)",
-        "SHELL_FILES": "$(rootpath :shell_files)",
-        "SHELL_RULES": "$(rootpath :shell_rules)",
-    },
-    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
-    deps = [
-        ":test_environment",
-        "@absl//absl/status:status_matchers",
-        "@absl//absl/status:statusor",
-        "@absl//absl/strings",
-        "@bedrock//bedrock/testonly:files",
-        "@googletest//:gtest",
-        "@googletest//:gtest_main",
-    ],
-)
-
 # The scripts of tools/kernel_bugs, and how many lines of each look for the
 # btrfs_destroy_inode warning. The tests that run the scripts are manual.
 [cc_test(
@@ -4095,226 +4035,6 @@ cc_test(
     ("btrfs_failed_inode_read", "3"),
     ("ext4_casefold_tune", "0"),
 ]]
-
-# The linked test binaries that carry a -Wl,--wrap (F1546): the cc rules of
-# the closure of every test, manual ones included, whose linkopts mention
-# "wrap". A --wrap of a symbol that does not exist links and wraps nothing,
-# so wrap_binds_tree_test reads each binary's symbols. The list is kept
-# complete by that test against :wrap_linkopt_rules: a new test with a --wrap
-# fails it until its binary is added here, and an entry that has no --wrap
-# linkopts, or is no cc rule of a test's closure, fails it until it is removed.
-WRAP_BINARIES = [
-    "//dcfs:backing_fault_sweep_test_bin",
-    "//dcfs:backing_fault_test_bin",
-    "//dcfs:backing_subvolume_fault_test_bin",
-    "//dcfs:backing_test_bin",
-    "//dcfs:backing_version_gate_test_bin",
-    "//dcfs:clone_source_test_bin",
-    "//dcfs:device_id_fault_test_bin",
-    "//dcfs:dir_cache_fs_boundary_test_bin",
-    "//dcfs:dir_cache_fs_crash_during_recovery_test_bin",
-    "//dcfs:dir_cache_fs_crash_sites_attrs_fault_test_bin",
-    "//dcfs:dir_cache_fs_crash_sites_fault_test_bin",
-    "//dcfs:dir_cache_fs_crash_sites_test_bin",
-    "//dcfs:dir_cache_fs_failed_restore_test_bin",
-    "//dcfs:dir_cache_fs_fault_create_syscall_before_phase1_test_bin",
-    "//dcfs:dir_cache_fs_fault_interruption_point_ignored_test_bin",
-    "//dcfs:dir_cache_fs_fault_phase3_before_syscall_test_bin",
-    "//dcfs:dir_cache_fs_fault_rename_phase3_before_syscall_test_bin",
-    "//dcfs:dir_cache_fs_fault_sites_nfs_test_bin",
-    "//dcfs:dir_cache_fs_fault_sites_test_bin",
-    "//dcfs:dir_cache_fs_fault_skip_mark_unknown_test_bin",
-    "//dcfs:dir_cache_fs_fault_snapshot_after_syncfs_test_bin",
-    "//dcfs:dir_cache_fs_fault_swallow_syscall_error_test_bin",
-    "//dcfs:dir_cache_fs_fault_syscall_before_phase1_test_bin",
-    "//dcfs:dir_cache_fs_hidden_names_test_bin",
-    "//dcfs:dir_cache_fs_interrupt_sweep_test_bin",
-    "//dcfs:dir_cache_fs_invariants_test_bin",
-    "//dcfs:dir_cache_fs_ioctl_test_bin",
-    "//dcfs:dir_cache_fs_listing_test_bin",
-    "//dcfs:dir_cache_fs_nfs_test_bin",
-    "//dcfs:dir_cache_fs_open_test_bin",
-    "//dcfs:dir_cache_fs_privileges_test_bin",
-    "//dcfs:dir_cache_fs_relink_test_bin",
-    "//dcfs:dir_cache_fs_restart_test_bin",
-    "//dcfs:dir_cache_fs_slope_test_bin",
-    "//dcfs:dir_cache_fs_stale_test_bin",
-    "//dcfs:dir_cache_fs_start_test_bin",
-    "//dcfs:dir_cache_fs_sync_test_bin",
-    "//dcfs:dir_cache_fs_test_bin",
-    "//dcfs:dir_cache_fs_times_test_bin",
-    "//dcfs:dir_cache_fs_wrappers_test_bin",
-    "//dcfs:dir_cache_fs_xattr_test_bin",
-    "//dcfs:fsck_test_bin",
-    "//dcfs:instruction_counts_test_bin",
-    "//dcfs:hidden_name_notes_sync_test",
-    "//dcfs:io_counts_wraps_test",
-    "//dcfs:main_static_checked",
-    "//dcfs:main_static_hold",
-    "//dcfs:main_static_traced_fault_forget_one_more",
-    "//dcfs:main_static_traced_fault_generation_moves",
-    "//dcfs:main_static_traced_fault_recheck_blind",
-    "//dcfs:mount_holders_test_bin",
-    "//dcfs:subprocess_test_bin",
-    "//dcfs:syslog_sink_test_bin",
-    "//test/qemu:fsck_source_fault_test_bin",
-    "//dcfs/testonly:sql_exhaustive_check_test",
-    "//dcfs/testonly:sql_exhaustive_covered_new_test",
-    "//dcfs/testonly:sql_exhaustive_dirty_test",
-    "//dcfs/testonly:sql_exhaustive_failures_test",
-    "//dcfs/testonly:sql_exhaustive_held_mounts_test",
-    "//dcfs/testonly:sql_exhaustive_identity_test",
-    "//dcfs/testonly:sql_exhaustive_names_test",
-    "//dcfs/testonly:sql_exhaustive_marks_test",
-    "//dcfs/testonly:sql_exhaustive_inode_rows_test",
-    "//dcfs/testonly:sql_exhaustive_links_test",
-    "//dcfs/testonly:sql_exhaustive_upsert_test",
-    "//dcfs/testonly:sql_exhaustive_start_part0_test",
-    "//dcfs/testonly:sql_exhaustive_start_part1_test",
-    "//dcfs/testonly:sql_exhaustive_start_part2_test",
-    "//dcfs/testonly:sql_exhaustive_start_part3_test",
-    "//dcfs/testonly:sql_exhaustive_fsck_test",
-    "//dcfs/testonly:sql_exhaustive_sweep_test",
-    "//dcfs/testonly:sql_exhaustive_xattr_writes_test",
-    "//dcfs/testonly:sql_exhaustive_recover_part0_test",
-    "//dcfs/testonly:sql_exhaustive_recover_part1_test",
-    "//dcfs/testonly:sql_exhaustive_recover_part2_test",
-    "//dcfs/testonly:sql_exhaustive_recover_part3_test",
-    "//dcfs/testonly:sql_exhaustive_test",
-    "//dcfs/testonly:sql_exhaustive_xattrs_test",
-    "//tools/base:nfs_stock_trace_test_bin",
-]
-
-# The binaries whose wrappers do not count their firings
-# (bedrock/testonly/wrapper_calls.h), and why: every other binary of the list
-# must define __dcfs_wrapper_calls_X for each --wrap=X, and fails its run
-# when a wrapper never fires.
-UNCOUNTED_WRAP_BINARIES = {
-    "//dcfs:main_static_checked": (
-        "the checking daemon, not a gtest binary: its wraps count its own " +
-        "file I/O (dcfs/testonly/io_counts.h), and " +
-        "//dcfs:io_counts_wraps_test, linked with the same list, makes " +
-        "each call and requires its count"
-    ),
-    "//dcfs:hidden_name_notes_sync_test": (
-        "it counts its own syncs (dcfs/testonly/io_counts.h) and requires " +
-        "some, so a wrap that never fired fails it"
-    ),
-    "//dcfs:io_counts_wraps_test": (
-        "it makes each wrapped call itself and requires that " +
-        "dcfs/testonly/io_counts.h counted it"
-    ),
-    "//dcfs:main_static_hold": (
-        "the daemon, not a gtest binary: test/qemu/guest/rename_crash_test.cc " +
-        "and startup_window_test wait for the event its hold hooks send, and " +
-        "hang when a hook never fires"
-    ),
-} | {
-    "//dcfs:main_static_traced_fault_" + fault: (
-        "the traced daemon, not a gtest binary: its " +
-        "//test/qemu:trace_daemon_fault_" + fault + "_test passes only if " +
-        "trace validation rejects the faulted event, which a wrapper that " +
-        "never fires does not make"
-    )
-    for fault in [
-        "forget_one_more",
-        "generation_moves",
-        "recheck_blind",
-    ]
-}
-
-wrap_manifest(
-    name = "wrap_manifest",
-    testonly = True,
-    binaries = WRAP_BINARIES,
-    uncounted = UNCOUNTED_WRAP_BINARIES,
-)
-
-genquery(
-    name = "wrap_linkopt_rules",
-    expression = ("attr(linkopts, 'wrap', filter('^//', " +
-                  "kind('^cc_.* rule', deps(set(%s)))))") % (
-        " ".join(TEST_ROOTS + MANUAL_TEST_ROOTS)
-    ),
-    opts = [
-        "--noimplicit_deps",
-        "--output=label",
-    ],
-    scope = TEST_ROOTS + MANUAL_TEST_ROOTS,
-)
-
-cc_library(
-    name = "wrap_binds",
-    srcs = ["wrap_binds.cc"],
-    hdrs = ["wrap_binds.h"],
-    deps = [
-        "@absl//absl/algorithm:container",
-        "@absl//absl/container:flat_hash_set",
-        "@absl//absl/strings",
-        "@bedrock//groundrules:refusal",
-    ],
-)
-
-cc_test(
-    name = "wrap_binds_test",
-    size = "small",
-    timeout = "short",
-    srcs = ["wrap_binds_test.cc"],
-    # The files its refusals cite (refusal_testonly.h).
-    data = [
-        "BUILD.bazel",
-        "wrap_binaries.bzl",
-        "wrap_binds.h",
-        ":bedrock_wrapper_calls_h",
-        "//test/qemu:wrapper_calls.bzl",
-    ],
-    deps = [
-        ":wrap_binds",
-        "@bedrock//bedrock/testonly:case_name",
-        "@bedrock//groundrules:refusal",
-        "@bedrock//groundrules:refusal_testonly",
-        "@googletest//:gtest",
-        "@googletest//:gtest_main",
-    ],
-)
-
-# Each --wrap=X of each listed binary has a defined __wrap_X and an X in the
-# binary (the symbols are llvm-nm's of the linked file; the sanitizer configs
-# link dynamically, where a libc X is imported and counts), and the list is
-# every such binary. Binaries are ordinary data, so a remote build serves
-# them like any input.
-cc_test(
-    name = "wrap_binds_tree_test",
-    size = "small",
-    timeout = "moderate",
-    srcs = ["wrap_binds_tree_test.cc"],
-    data = [
-        ":wrap_linkopt_rules",
-        ":wrap_manifest",
-        "@dcfs_llvm//:bin/llvm-nm",
-        "@dcfs_llvm//:llvm-nm",
-        "@dcfs_llvm//:runtime_libs",
-    ],
-    env = {
-        "MANIFEST": "$(rootpath :wrap_manifest)",
-        "NM": "$(rootpath @dcfs_llvm//:bin/llvm-nm)",
-        "QUERIED": "$(rootpath :wrap_linkopt_rules)",
-    },
-    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
-    deps = [
-        ":test_environment",
-        ":wrap_binds",
-        "@absl//absl/status",
-        "@absl//absl/status:statusor",
-        "@absl//absl/strings",
-        "@bedrock//bedrock/testonly:files",
-        "@bedrock//groundrules:refusal",
-        "@bedrock//weakens:command_runner",
-        "@bedrock//weakens:process_runner",
-        "@googletest//:gtest",
-        "@googletest//:gtest_main",
-    ],
-)
 
 # The tests tagged no-remote-exec, for no_remote_exec_budgets_test.
 genquery(
@@ -4359,43 +4079,6 @@ cc_test(
         ":test_environment",
         "@absl//absl/container:btree",
         "@absl//absl/strings",
-        "@googletest//:gtest",
-        "@googletest//:gtest_main",
-    ],
-)
-
-# The rules that ask an executor for CPUs (`EstimatedCPU`) without asking for
-# the compute units beside it, for remote_cpus_exec_properties_test: the
-# service sizes such a task itself and ignores the CPUs (tools/remote_cpus.bzl).
-# Of the rules the tests of every package reach.
-genquery(
-    name = "exec_cpus_without_units",
-    expression = (
-        "attr(exec_properties, 'EstimatedCPU', deps(set(%s))) " +
-        "except attr(exec_properties, 'EstimatedComputeUnits', " +
-        "deps(set(%s)))"
-    ) % (
-        " ".join(TEST_ROOTS),
-        " ".join(TEST_ROOTS),
-    ),
-    opts = ["--output=label"],
-    scope = TEST_ROOTS,
-)
-
-# No exec_properties in the tree sets EstimatedCPU without remote_cpus's other
-# properties, which only remote_cpus (tools/remote_cpus.bzl) sets together.
-cc_test(
-    name = "remote_cpus_exec_properties_test",
-    size = "small",
-    timeout = "short",
-    srcs = ["remote_cpus_exec_properties_test.cc"],
-    data = [":exec_cpus_without_units"],
-    env = {"ASKING_WITHOUT_UNITS": "$(rootpath :exec_cpus_without_units)"},
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
-    deps = [
-        ":test_environment",
-        "@absl//absl/status:status_matchers",
-        "@bedrock//bedrock/testonly:files",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
@@ -6075,49 +5758,12 @@ cc_test(
     ],
 )
 
-# ---- Abseil Tip of the Week citations -----------------------------------
-
-# Every TotW number cited in docs/style.md, docs/abseil-utilities.md,
-# docs/design.md and the C++ is a published tip of the pinned archive
-# (third_party/abseil_tips). The documents and the C and C++ files are the
-# test's declared data (:all_cpp_files).
-cc_test(
-    name = "totw_citations_test",
-    size = "small",
-    timeout = "moderate",
-    srcs = ["totw_citations_test.cc"],
-    data = [
-        ":all_cpp_files",
-        "//:docs_for_totw",
-        "//third_party/abseil_tips:index.tsv",
-    ],
-    env = {"TIPS_INDEX": "$(rootpath //third_party/abseil_tips:index.tsv)"},
-    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
-    deps = [
-        ":script_test",
-        ":test_environment",
-        "@absl//absl/base:no_destructor",
-        "@absl//absl/container:flat_hash_set",
-        "@absl//absl/status",
-        "@absl//absl/status:status_macros",
-        "@absl//absl/status:status_matchers",
-        "@absl//absl/status:statusor",
-        "@absl//absl/strings",
-        "@bedrock//bedrock:status",
-        "@bedrock//bedrock/testonly:assert_ok_and_assign",
-        "@bedrock//bedrock/testonly:files",
-        "@googletest//:gtest",
-        "@googletest//:gtest_main",
-        "@re2",
-    ],
-)
-
 # `bazel test //tools:tree_checks` runs every check that judges the whole tree.
 # Criterion (:tree_check_candidates): a test in the closure of TEST_ROOTS that
 # depends on a genquery, a linked_objects target (every object of a binary),
 # a shipped_sources target (every source of one) or a tree-wide filegroup,
 # named all_*_files, all_*_sources, *cxx_sources, tree_*, rule_files or
-# docs_for_totw. Data assembled any other way is not
+# design_docs. Data assembled any other way is not
 # found: give it one of those names. `manual` tests are in it too (F1585).
 # The second criterion reads the graph, where a name cannot hide a test: a test
 # whose srcs and data reach the source files of three or more packages, through
@@ -6161,11 +5807,9 @@ TREE_CHECKS = [
     "//tools:no_remote_exec_accel_test",
     "//tools:no_remote_exec_budgets_test",
     "//tools:proof_libraries_test",
-    "//tools:remote_cpus_exec_properties_test",
     "//tools:repo_shape_test",
     "//tools:shipped_binaries_test",
     "//tools:rules_gen_current_test",
-    "//tools:shell_in_tests_test",
     "//tools/repo_shape:build_text_checks_test",
     "//tools/repo_shape:checks_test",
     "//tools/repo_shape:citation_checks_test",
@@ -6190,11 +5834,9 @@ TREE_CHECKS = [
     "//tools:supported_filesystems_test",
     "//tools:test_needs_test",
     "//tools:test_scope_test",
-    "//tools:totw_citations_test",
     "//tools:unrun_exact_pins_test",
     "//tools:tree_checks_tree_test",
     "//tools:tree_files_test",
-    "//tools:wrap_binds_tree_test",
 ]
 
 # And the one that judges the whole tree with no declared input to find it by:
@@ -6219,7 +5861,7 @@ genquery(
         "kind('shipped_sources rule', $all) + " +
         "kind('filegroup rule', filter(" +
         "':(all_[a-z_]*_(files|sources)|[a-z_]*cxx_sources|tree_[a-z]+|" +
-        "(own_)?rule_files|docs_for_totw)$', $all)) in " +
+        "(own_)?rule_files|design_docs)$', $all)) in " +
         "kind('.*_test rule', rdeps($all, $inputs))"
     ) % " ".join(TEST_ROOTS),
     opts = [
@@ -6558,9 +6200,6 @@ filegroup(
     srcs = ["//docs/plan/followups:rows"],
     visibility = ["//dcfs/testonly:__pkg__"],
 )
-
-# Every refusal of wrap_manifest and style_findings_here (F1618).
-tools_refusals_test_suite(name = "refusals_test")
 
 # Every test of the package: a root of //tools:test_graph (tools/test_roots.bzl).
 test_suite(

@@ -58,9 +58,10 @@ test_suite(
     visibility = ["//tools:__pkg__"],
 )
 
-# The documents //tools:totw_citations_test checks, one target for the three.
+# The documents that say what dcfs does and how it is written, one target for
+# the three: //tools/parser_proof:reply_answers_test reads what an answer cites.
 filegroup(
-    name = "docs_for_totw",
+    name = "design_docs",
     srcs = [
         "docs/abseil-utilities.md",
         "docs/design.md",

@@ -146,13 +146,13 @@ constexpr Fix kProtoFix = {
     .removed =
         "git add the file, or delete it and its label in the data and "
         "PROTO_FILES of //tools:tree_files_test (tools/BUILD.bazel)"};
-// DOC_FILES: docs_for_totw in BUILD.bazel, and .claude/settings.json. The
+// DOC_FILES: design_docs in BUILD.bazel, and .claude/settings.json. The
 // wanted list is Tracked(documents), a subset of the declared list, so no
 // tracked file is missing from it and `added` never prints.
 constexpr Fix kDocFix = {
     .added = "",
     .removed =
-        "git add the file, or remove its label from docs_for_totw in "
+        "git add the file, or remove its label from design_docs in "
         "BUILD.bazel or from DOC_FILES in tools/BUILD.bazel"};
 // GUEST_FILES: tree_guest in test/qemu/BUILD.bazel globs guest/**. A tracked
 // file it misses is in the index but not in the tree, or below a BUILD file
@@ -255,7 +255,7 @@ TEST(DifferencesFixTest, DocFixIsSpelledOut) {
   EXPECT_THAT(Differences({"a", "b"}, {"a"}, kDocFix),
               ElementsAre("b: declared and not tracked; fix: "
                           "git add the file, or remove its label from "
-                          "docs_for_totw in BUILD.bazel or from DOC_FILES in "
+                          "design_docs in BUILD.bazel or from DOC_FILES in "
                           "tools/BUILD.bazel"));
 }
 

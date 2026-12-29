@@ -282,15 +282,8 @@ the guide. A rule a check enforces is in
 
 ## Obligations if a dcfs binary is shipped
 
-- [No AGPL, GPL or LGPL is linked into a shipped
-  binary](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/licenses/gpl-no-linking.md)
 - [Third-party test-only code may be checked
   in](/docs/rules/licenses/test-only-code.md)
-
-## Running tests
-
-- [No host
-  programs](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/no-host-programs.md)
 
 ## Rules for every agent
 
@@ -308,13 +301,9 @@ the guide. A rule a check enforces is in
   commit](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/reformat-commit.md)
 - [A check works from the authoritative
   model](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/authoritative-model.md)
-- [Include what you use,
-  enforced](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/include-what-you-use.md)
 - [No copies of UAPI definitions](/docs/rules/style/no-uapi-copies.md)
 - [Kernel headers match the tested
   kernel](/docs/rules/style/kernel-headers-match-test-kernel.md)
-- [Warnings are
-  errors](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/warnings-are-errors.md)
 - [Move logic to compile
   time](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/compile-time-logic.md)
 - [Prefer consteval or
@@ -338,8 +327,6 @@ the guide. A rule a check enforces is in
   goes](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/test-only-code-location.md)
 - [Module
   layout](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/module-layout.md)
-- [No
-  exceptions](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/no-exceptions.md)
 - [Integer types](/docs/rules/style/integer-types.md)
 -
   [Ownership](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/ownership.md)
@@ -527,14 +514,10 @@ the guide. A rule a check enforces is in
 
 ## 3. Bazel
 
-- [Everything goes through
-  Bazel](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/everything-through-bazel.md)
 - [Bazel target
   names](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/bazel-target-names.md)
 - [Bazel
   comments](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/bazel-comments.md)
-- [MODULE.bazel
-  pins](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/module-bazel-pins.md)
 - [One copy of each
   library](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/one-copy-of-each-library.md)
 - [Third-party dependencies stay

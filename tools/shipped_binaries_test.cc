@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// No proof, and none tried: it compares a file with the targets of the tree,
+// which no proof has.
 #include "tools/shipped_binaries.h"
 
 #include <string>

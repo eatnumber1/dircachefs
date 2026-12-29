@@ -222,10 +222,10 @@ Source: [`.clang-tidy`](../.clang-tidy),
   `clang-tidy`, with the matchers of `tools/style_matchers` as its custom checks
   (one run per source file, F4044; clang-query ran them in a second pass
   before), runs per source file over the real compile command, in the sandbox,
-  cached by content. A no-op rerun is seconds. At landing, a change to a core header cost 9 minutes cold
-  and a no-op 26 s (`docs/plan/log.md`, the 25.21 merge entry, 2026-10-10); that
-  figure is from before later steps changed the scope and the check set, and was
-  not re-measured for this document.
+  cached by content. A no-op rerun is seconds. At landing, a change to a core
+  header cost 9 minutes cold and a no-op 26 s (`docs/plan/log.md`, the 25.21
+  merge entry, 2026-10-10); that figure is from before later steps changed the
+  scope and the check set, and was not re-measured for this document.
 - **What is covered.** C++ in `dcfs/`, `dcfs/testonly/`, `test/qemu/guest/`,
   `bench/` and `tools/` (the five `style_findings` targets listed in the
   test's `data`). Third-party code and external repositories are not.
@@ -441,7 +441,7 @@ Other repository-level checks, each a `small` Bazel test with a self-check:
 | Check | Target | What it holds |
 |---|---|---|
 | Commit subjects | `//tools:commit_subjects`, `//tools:commit_subjects_test` | section 11 |
-| Tips of the Week numbers | `//tools:totw_citations_test` | every `TotW #N` cited in `style.md`, `abseil-utilities.md`, `design.md` and C++ is a published tip, checked against a pinned index (`//third_party/abseil_tips`, step 25.32) |
+| Tips of the Week numbers | `groundrules:totw_citations`, by bedrock's `tree_checks` | every `TotW #N` that a document or C++ cites is a published tip |
 | Banned symbols | `//tools:banned_symbols_test` | section 6 |
 | Raw syscalls | `//tools:style_checks_test` | section 8 |
 | Backing users | `//tools:backing_syscalls_users_test` | section 8 |
@@ -763,7 +763,7 @@ weight the review of risky code. The dead-code category (5) is why a
 - **The style guides are pinned.** Google's C++, Python, Shell and Markdown
   guides are rendered locally by `tools/bazel build
   //third_party/google_styleguide:guides` (step 25.29), and the Abseil Tips of
-  the Week by `//third_party/abseil_tips` (step 25.32), so reviewers read the
+  the Week by bedrock's `//third_party/abseil_tips`, so reviewers read the
   pinned text rather than memory or the network. `docs/abseil-utilities.md`
   (step 25.19, 463 lines at merge) is a swaps table of what Abseil already
   provides, read before writing a helper.
@@ -939,8 +939,8 @@ tools/bazel run //tools:format
 # Repo-shape rules, banned symbols, raw syscalls, backing users, Tips numbers.
 tools/bazel test --config=fast //tools:repo_shape_test \
   //tools/repo_shape/... //tools:banned_symbols_test \
-  //tools:style_checks_test //tools:backing_syscalls_users_test \
-  //tools:totw_citations_test
+  //tools:style_checks_test //tools:backing_syscalls_users_test
+tools/bazel run @bedrock//checks:tree_checks
 
 # Warning flags, in our code and in external repositories.
 tools/bazel test --config=fast //tools/warnings/... //dcfs:warning_flags_compile_test \
@@ -1098,7 +1098,7 @@ mechanism is planned (the step is named). A rule with a backlog is still E.
 | 44 | File names are bytes | review; tests (phase 9) | V |
 | 45 | Commit subject starts with a plan step | `//tools:commit_subjects`, the history gate | E |
 | 46 | Commit body, trailer, test-first quote | `//tools:commit_subjects` for the columns and an agent commit's trailer; review for the rest | V |
-| 47 | Tips of the Week numbers are real | `//tools:totw_citations_test` | E |
+| 47 | Tips of the Week numbers are real | bedrock's `totw_citations` | E |
 | 48 | Licence headers; third-party READMEs | repo_shape rules 12, 1 | E |
 | 49 | What the daemon links is a golden; no known-vulnerable shipped dependency | `shipped_deps_test`, `sbom_test`, CI `osv` | E |
 | 50 | Formatting of Bazel, shell, Python, Markdown | none | N, P (7.6b, 7.7) |

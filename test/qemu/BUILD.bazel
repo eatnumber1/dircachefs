@@ -10839,10 +10839,6 @@ exec_properties_test(
 )
 
 # Every refusal of qemu_test, qemu_test_matrix and qemu_cc_test (step 25.56).
-# What //tools:wrap_binds_test reads: the refusals of tools/wrap_binds.cc
-# cite it (F1618).
-exports_files(["wrapper_calls.bzl"])
-
 # The file system under test: which daemon and image a test gets, and what a
 # description must hold (guest_filesystem.bzl).
 guest_filesystem_test_suite(

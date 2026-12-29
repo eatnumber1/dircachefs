@@ -101,7 +101,7 @@ TEST(MechanizedLabels, TakesTheChecksThatAreThere) {
 
 TEST(MechanizedLabels, TakesABuildCheckOfBedrock) {
   EXPECT_THAT(Labels("//checks:a.bzl"), IsEmpty());
-  EXPECT_THAT(Labels("//tools:style_matchers_test"), IsEmpty());
+  EXPECT_THAT(Labels("//tools/own_mistakes:own_mistakes"), IsEmpty());
 }
 
 // No proof, and none tried: the check reads the text of a rule file, and

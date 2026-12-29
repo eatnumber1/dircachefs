@@ -234,7 +234,7 @@ A proof reports its lines if it asks for it, with `lines = True` in
 `tools/parser_proof/BUILD.bazel`: the report runs crux once more, and most
 proofs run no line that the tests leave out. Set it when you delete tests that
 alone ran a line. `//tools/parser_proof:reached_lines` joins the reports into
-one file, a row (`reached dcfs/a.cc:12`) for each line.
+one file, a row (`reached FILE:LINE`) for each line.
 
 - **CI's coverage job** (`tools/ci_coverage.cc`) builds that file and joins it
   to the tests' report before it compares the total with the baseline. The job
