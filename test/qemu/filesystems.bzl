@@ -66,6 +66,7 @@ GENERAL_FAMILIES = [
     "sparse_copy_declined_test",
     "sparse_copy_test",
     "stress_short_test",
+    "threads_append_test",
     "xfstests_10_test",
     "xfstests_11_test",
     "xfstests_12_test",
