@@ -359,7 +359,7 @@ cc_library(
 cc_test(
     name = "lifetime_machine_test",
     size = "medium",
-    timeout = "moderate",
+    timeout = "long",  # up to 388 s under MSan
     srcs = ["lifetime_machine_test.cc"],
     deps = [
         ":lifetime_machine",
