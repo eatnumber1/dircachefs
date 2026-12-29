@@ -28817,6 +28817,21 @@ NFS_RENAME_PLANTS = {
             "    VLOG(1) << dst->id;\n",
         ),
     ],
+    "rename_onto_a_file_not_opened": [
+        (
+            "old_times_known",
+            "times-will-move",
+            "  if (!is_kept && !is_taken) return;\n",
+            "  if (!is_kept || !is_taken) return;\n",
+        ),
+        (
+            "a_refused_one_not_told_to_the_kernel",
+            "not-dropped",
+            "    DropKernelAttrs(mutation.Ids(), absl::StrCat(\"a change (\", " +
+            "status, \")\"));\n",
+            "",
+        ),
+    ],
     "rename_onto_itself": [
         (
             "opens_of_one_object_moved",
@@ -28857,6 +28872,14 @@ NFS_RENAME_PLANTS = {
     ],
 }
 
+# (A run that is no proof of its own has no canaries: its plants would be left
+# out without a word.)
+[
+    fail("NFS_RENAME_PLANTS: %s is not in RENAME_PROOFS" % name)
+    for name in NFS_RENAME_PLANTS
+    if name not in RENAME_PROOFS
+]
+
 NFS_RENAME_KINDS = [
     name
     for name, defines in (RENAME_PROOFS | RENAME_RUNS).items()
@@ -28874,6 +28897,7 @@ NFS_RENAME_SPLIT = [
     for name in NFS_RENAME_KINDS
     if name in [
         "rename_onto_a_file",
+        "rename_onto_a_file_in_one_directory_not_opened",
         "rename_onto_a_file_not_opened",
         "rename_onto_a_file_that_fails_but_changes",
     ] or name.startswith("rename_onto_a_file_unreadable_")
@@ -28943,7 +28967,7 @@ NFS_RENAME_MORE = {
     ),
 }
 
-# (All but the short ones, of which one is of a file too.)
+# (All but those that are short enough without it, of every kind.)
 NFS_RENAME_QUIET = [
     name
     for name in NFS_RENAME_MORE
@@ -28952,7 +28976,14 @@ NFS_RENAME_QUIET = [
     name
     for name in NFS_RENAME_KINDS
     if "_unreadable_" in name or
-       ("_onto_a_" in name and not name.endswith("_not_opened"))
+       ("_onto_a_" in name and not name.endswith("_not_opened")) or
+       name in [
+           "rename_exchange_in_one_directory_that_fails",
+           "rename_exchange_not_opened",
+           "rename_exchange_that_fails",
+           "rename_onto_a_file_in_one_directory_not_opened",
+           "rename_onto_itself_not_opened",
+       ]
 ]
 
 NFS_RENAME_OVER = [
@@ -28970,6 +29001,10 @@ NFS_RENAME_OVER = [
             ["QUIET"] if name in NFS_RENAME_QUIET else []
         ),
         not_inlined = NFS_NAMES_MEMBERS + NFS_RENAME_MEMBERS,
+        plant_defines = [
+            "PLANTED",
+            "QUIET",
+        ],
         plants = NFS_RENAME_PLANTS.get(name, []),
         replaced = NAMES_STUBS + NFS_NAMES_STUBS + NFS_RENAME_STUBS,
         source = "proof_only/harness_rename.cc",
@@ -30254,6 +30289,7 @@ HIDDEN_STEPS_REPLACED = LOG_STUBS + [
     "m",
     "_ZN4dcfs15NoteMutationRowERNS_7ContextE",
     "_ZN4dcfs16GetAttrAndHandleERNS_7ContextEl",
+    "_ZN4dcfs7GetAttrERNS_7ContextEl",
     "_ZN4dcfs8OpenNodeERNS_7ContextEli",
     "_ZN7bedrock12BackingStatxENS_5DirFdENSt3__117basic_string_viewIcNS1_11" +
     "char_traitsIcEEEEij",
@@ -30555,6 +30591,13 @@ HIDDEN_STEPS = {
                 "a-link-too-few",
                 "    hidden_files.Doubt(taken.ino, hidden_name);\n",
                 "",
+            ),
+            (
+                "a_time_not_kept",
+                "time-not-kept",
+                "  RETURN_IF_ERROR(KeepTimeOf(ctx, hidden_files, " +
+                "directory, before));\n",
+                "  static_cast<void>(before);\n",
             ),
         ],
     ),

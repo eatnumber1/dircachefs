@@ -97,6 +97,19 @@ void CheckMayHide() {
   Check(g_hidden.time_kept || g_hidden.times_are_none, "time-not-kept");
 }
 
+// Before the name that dcfs took from the file is the file's again.
+void CheckMayGiveBack() {
+  Check(g_hidden.time_kept || g_hidden.times_are_none, "time-not-kept");
+  // Nobody else's file goes.
+  Check(g_hidden.at_name == Holds::kNothing, "another-file-replaced");
+}
+
+void NoteHiding(bool done) {
+  g_hidden.hiding_refused = !done;
+  if (done) g_hidden.was_hidden = true;
+  if (g_hidden.taken) Assume(done == (g_hidden.taking == Taking::kDone));
+}
+
 // Whether the server does a call, and what the client is told of it.
 bool IsDone() {
   ++g_hidden.calls;
@@ -188,6 +201,15 @@ absl::StatusOr<AttrAndHandle> GetAttrAndHandle(Context &, InodeId id) {
   AttrAndHandle row = {.attr = {}, .handle = HandleOf(kFilesNumber)};
   row.attr.backing_ino = kFileIno;
   row.attr.st.st_nlink = g_hidden.links;
+  return row;
+}
+
+absl::StatusOr<CachedAttr> GetAttr(Context &, InodeId id) {
+  Check(id == kDirectory, "row-of-another");
+  if (Either("directory-row")) return AnyDatabaseError();
+  // (Its time is asked for: the row says nothing after what took the name.)
+  CachedAttr row;
+  row.backing_ino = kDirectoryIno;
   return row;
 }
 
@@ -362,17 +384,10 @@ absl::Status BackingRenameat2(DirFd olddirfd, std::string_view oldpath,
     dcfs::Assume(!g_hidden.is_replaced || g_hidden.taken);
   } else {
     Check(to == &g_hidden.at_name, "rename-of-another");
-    // Nobody else's file goes.
-    Check(!gives_back || *to == Holds::kNothing, "another-file-replaced");
+    if (gives_back) dcfs::CheckMayGiveBack();
   }
   bool done = dcfs::IsDone() && *from != Holds::kNothing;
-  if (hides) {
-    g_hidden.hiding_refused = !done;
-    if (done) g_hidden.was_hidden = true;
-    if (g_hidden.taken) {
-      dcfs::Assume(done == (g_hidden.taking == dcfs::Taking::kDone));
-    }
-  }
+  if (hides) dcfs::NoteHiding(done);
   if (done) {
     *to = *from;
     *from = Holds::kNothing;

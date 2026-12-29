@@ -988,11 +988,15 @@ absl::Status DirCacheFS::RenameName(
 
 void DirCacheFS::AskForNameOfClient(InodeId directory,
                                     std::span<const InodeId> files) {
-  if (!ctx_.hidden_files.has_value() ||
-      !ctx_.hidden_files->ClientMayHaveKeptOne()) {
-    return;
-  }
-  ctx_.hidden_files->Suspect(directory, files);
+  if (!ctx_.hidden_files.has_value()) return;
+  HiddenFiles &hidden_files = *ctx_.hidden_files;
+  bool is_kept = hidden_files.ClientMayHaveKeptOne();
+  // A name that is still to be given back moves the times of both once it is.
+  const std::optional<HiddenFiles::Unreturned> &taken =
+      hidden_files.unreturned();
+  bool is_taken = taken.has_value() && taken->name.directory == directory;
+  if (!is_kept && !is_taken) return;
+  hidden_files.Suspect(directory, files);
   // The client's name may be where a waiting reading has been already.
   ctx_.interrupted_readings.Drop(directory);
   LogIfFailed(MarkDirComplete(ctx_, directory, false),

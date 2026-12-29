@@ -90,12 +90,14 @@
 // Nor where a source answers another errno of a stale handle than dcfs has
 // (AsTheSourceAnswers).
 
-// Nor, on NFS: a symlink whose target another request recorded; more than one
-// hidden name that waits in the directory; one of an earlier run that waits
-// until its file is looked up (HiddenFiles::IsPrior); a cache that missed
-// removals (HiddenNameNotes::Before); and MayStoreUnseen itself, for which
-// there is a stub. That a file whose name dcfs took and could not give back yet
-// is suspect, and its directory, is assumed: a rename is to show it (F3214).
+// Nor, on NFS: a symlink whose target another request recorded; more than
+// one hidden name that waits in the directory; one of an earlier run that
+// waits until its file is looked up (HiddenFiles::IsPrior); a cache that
+// missed removals (HiddenNameNotes::Before); a name that dcfs took in
+// another directory, which a change of a hidden name gives back too; and
+// MayStoreUnseen itself, for which there is a stub. (That a file whose name
+// dcfs took and could not give back yet is suspect, and its directory, a
+// rename shows.)
 
 #include <fcntl.h>
 #include <sys/stat.h>

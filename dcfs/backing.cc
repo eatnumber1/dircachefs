@@ -4918,6 +4918,10 @@ absl::StatusOr<bool> HideAt(Context &ctx, HiddenFiles &hidden_files,
 absl::Status SettleTakenName(Context &ctx, HiddenFiles &hidden_files) {
   std::optional<HiddenFiles::Unreturned> taken = hidden_files.unreturned();
   if (!taken.has_value()) return absl::OkStatus();
+  // A read since then may have given the directory its time back already.
+  InodeId directory = taken->name.directory;
+  ASSIGN_OR_RETURN(CachedAttr before, GetAttr(ctx, directory));
+  RETURN_IF_ERROR(KeepTimeOf(ctx, hidden_files, directory, before));
   RETURN_IF_ERROR(ReturnName(ctx, hidden_files, *taken).status());
   return hidden_files.GiveBack();
 }
@@ -5037,8 +5041,6 @@ absl::Status ReturnNameTakenBefore(Context &ctx, HiddenFiles &hidden_files) {
   ASSIGN_OR_RETURN(std::optional<InodeId> dir,
                    NotedDirectoryRow(ctx, taken->directory));
   if (!dir.has_value()) return hidden_files.GiveBack();
-  ASSIGN_OR_RETURN(CachedAttr before, GetAttr(ctx, *dir));
-  RETURN_IF_ERROR(KeepTimeOf(ctx, hidden_files, *dir, before));
   // No file is known by its hidden name yet, so the number is of none.
   hidden_files.Resume({.name = {.directory = *dir, .name = taken->name},
                        .hidden_name = taken->hidden_name});
