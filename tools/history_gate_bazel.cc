@@ -66,6 +66,8 @@ using Words = std::vector<std::string>;
 constexpr std::string_view kQueryFile = "--query_file=";
 constexpr std::string_view kEventsFile = "--build_event_json_file=";
 constexpr std::string_view kTagFilters = "--test_tag_filters=";
+constexpr std::string_view kLinesOfProofs =
+    "//tools/parser_proof:reached_lines";
 constexpr std::string_view kLocalFilter = "no-remote-exec";
 // The exit of `bazel test` when no test is left to run.
 constexpr int kNoTests = 4;
@@ -164,7 +166,8 @@ class FakeBazel {
   absl::Status LogOwner() const;
 
   absl::StatusOr<int> Tests();
-  static absl::StatusOr<int> Info();
+  absl::StatusOr<int> Info() const;
+  static absl::StatusOr<int> LinesOfProofs();
   absl::StatusOr<int> Listing() const;
   static absl::Status Intrude();
   absl::StatusOr<int> Coverage() const;
@@ -306,6 +309,8 @@ absl::StatusOr<int> FakeBazel::Tests() {
   }
   std::string_view command = args_.front();
   if (command == "query") return Query();
+  if (command == "info") return Info();
+  if (Has(kLinesOfProofs)) return LinesOfProofs();
   if (command == "coverage") {
     return Option(kEventsFile).empty() ? Coverage() : Listing();
   }
@@ -315,12 +320,26 @@ absl::StatusOr<int> FakeBazel::Tests() {
   return Test();
 }
 
-// `info output_base`.
-absl::StatusOr<int> FakeBazel::Info() {
+// `info bazel-bin`, where LinesOfProofs builds, or `info output_base`.
+absl::StatusOr<int> FakeBazel::Info() const {
   RETURN_IF_ERROR(HangIfSet("FAKE_INFO_HANG"));
   if (int code = Code("FAKE_INFO_STATUS"); code != 0) return code;
+  if (Has("bazel-bin")) {
+    absl::PrintF("%s\n", LogPath(".bin"));
+    return 0;
+  }
   absl::PrintF("/the/default/base\n");
   return 0;
+}
+
+// The lines that proofs run: $FAKE_REACHED, none if it is not set.
+absl::StatusOr<int> FakeBazel::LinesOfProofs() {
+  RETURN_IF_ERROR(
+      ScriptWriteFile(LogPath(".bin/tools/parser_proof/reached_lines.txt"),
+                      ScriptEnv("FAKE_REACHED")));
+  RETURN_IF_ERROR(HangIfSet("FAKE_PROOFS_HANG"));
+  SayVariable("FAKE_PROOFS_OUT");
+  return Code("FAKE_PROOFS_STATUS");
 }
 
 // Lines of the file that --build_event_json_file names.
@@ -398,7 +417,7 @@ absl::StatusOr<int> FakeBazel::Coverage() const {
 // Leaves what a run that measures coverage does: the link to coverage's own
 // output path, which git ignores, unless $FAKE_COVERAGE_NOLINK; and with
 // $FAKE_COVERAGE_REPORT a report there, whose one record says which run of the
-// test it is (`once`: only the first run does). Returns
+// test it is (`once`: only the first run does), or itself if it is one. Returns
 // $FAKE_COVERAGE_STATUS_2 for the second run.
 absl::StatusOr<int> FakeBazel::CoverageRun() {
   std::string outputs = LogPath(".outputs/execroot/_main/bazel-out");
@@ -417,7 +436,8 @@ absl::StatusOr<int> FakeBazel::CoverageRun() {
   if (!report.empty() && (runs == 1 || report != "once")) {
     RETURN_IF_ERROR(ScriptWriteFile(
         absl::StrCat(outputs, "/_coverage/_coverage_report.dat"),
-        absl::StrCat("SF:run-", runs, "\n")));
+        report.starts_with("SF:") ? report
+                                  : absl::StrCat("SF:run-", runs, "\n")));
   }
   return runs == 2 ? Code("FAKE_COVERAGE_STATUS_2") : 0;
 }
