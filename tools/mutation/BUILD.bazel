@@ -178,7 +178,6 @@ cc_library(
     srcs = ["sha256.cc"],
     hdrs = ["sha256.h"],
     visibility = [
-        "//tools/agents:__pkg__",
         "//tools/repo_shape:__pkg__",
     ],
     deps = [

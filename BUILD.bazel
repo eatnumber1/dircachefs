@@ -12,7 +12,7 @@ exports_files([
     "docs/plan/notes/F1338-guest-distro/plan-2026-12-15.md",  # same
     ".bazelrc",  # //tools:downloader_config_test (25.84)
     ".clang-format",  # //tools:format (7.6a)
-    ".claude/settings.json",  # //tools/agents:installed_guard_test
+    ".claude/settings.json",  # //tools/agents:hook_test
     ".clang-tidy",  # //tools:style_checks_test (25.21)
     ".github/actions/buildbuddy-key/action.yml",  # //tools/ci_workflow
     ".github/actions/disk-cache-restore/action.yml",  # //tools/ci_workflow

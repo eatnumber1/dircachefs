@@ -669,18 +669,6 @@ are prose: when a change touches one of those lines, add its row here.
 | `tools/mutation/workflow_steps_main.cc` | `namespace {` | a flag is a constant that ABSL_FLAG makes, with functions the compiler alone evaluates; llvm-cov gives their count of zero to each line from the first flag to the body of the first function, and workflow_steps_test runs the program with and without flags |
 | `tools/mutation/workflow_steps_main.cc` | `ASSIGN_OR_RETURN(auto environment, dcfs::ReadEnvironment());` | /proc/self/environ unreadable does not happen on a Linux that has /proc |
 | `tools/repo_shape/repo_shape_main.cc` | `ASSIGN_OR_RETURN(auto environment, dcfs::ReadEnvironment());` | /proc/self/environ unreadable does not happen on a Linux that has /proc |
-| `tools/agents/process_table.cc` | `ASSIGN_OR_RETURN(std::optional<Entry> entry, Read(top));` | the walk to the agent has just read this entry, and read it well; it fails here only if the kernel fails between the two reads |
-| `tools/agents/process_table.cc` | `ASSIGN_OR_RETURN(std::vector<pid_t> ancestors, Ancestors(pid));` | in IsCallers, AgentAbove has just walked the same entries without a failure; the failure in OwningDirectory is covered |
-| `tools/agents/process_table.cc` | `ASSIGN_OR_RETURN(std::vector<pid_t> all, All());` | in WhyOrphan and HasLiveAgent /proc is a directory whose entries were just read, so it can be listed; the failure in Matching is covered |
-| `tools/agents/process_table.cc` | `if (!*is_users) continue;` | a made table has a process of another user only if root made it, and this host test runs as anyone |
-| `tools/agents/process_table.cc` | `RETURN_IF_ERROR(is_users.status());` | WhyOrphan has just read the `stat` file below this directory, so stat(2) of it fails only for an entry that has gone, the case before |
-| `tools/agents/process_table.cc` | `ASSIGN_OR_RETURN(std::optional<Entry> entry, Read(pid));` | in HasLiveAgent, WhyOrphan has just read every entry of the table without a failure; the failures in WhyOrphan and IsCallers are covered |
-| `tools/agents/process_table.cc` | `ASSIGN_OR_RETURN(bool is_users, IsUsers(pid));` | WhyOrphan has just read the `stat` file below this directory, so stat(2) of it fails only if the process ends between the two |
-| `tools/agents/shell_command.cc` | `switch (token.kind) {` | the switch names every TokenKind, so -Wswitch fails the build if one is added unhandled; its no-match edge is taken only by a value outside them |
-| `tools/agents/guard_main.cc` | `ASSIGN_OR_RETURN(auto environment, ReadEnvironment());` | a process can read its own /proc/self/environ |
-| `tools/agents/guard_main.cc` | `ASSIGN_OR_RETURN(ProgramRun run, RunProgram(git, argv, Capture::kStdout));` | a file that is no program is covered and ends with an exit code; what else fails here is socketpair(2) or fork(2), for a full descriptor table or kernel memory |
-| `tools/agents/guard_main.cc` | `program.ok() ? CheckIsCurrent(*program) : program.status();` | a process can read its own /proc/self/exe |
-| `tools/agents/install_main.cc` | `ASSIGN_OR_RETURN(auto environment, ReadEnvironment());` | a process can read its own /proc/self/environ |
 
 ## Known coverage artifacts
 

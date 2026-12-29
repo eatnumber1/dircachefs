@@ -6485,7 +6485,6 @@ TREE_CHECKS = [
     "//formal/spec_check:code_operators_test",
     "//formal/spec_check:model_specs_test",
     "//dcfs/testonly:cache_marks_test",
-    "//tools/agents:installed_guard_test",
     "//tools/helpers:tree_catalogue_test",
     "//tools/parser_proof:reply_answers_test",
     "//tools/kernel_proof:linked_licences_kernel_test",

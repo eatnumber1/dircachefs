@@ -229,10 +229,12 @@ TEST(RulesGenTest, TheTableNamesDcfssOwnTestForOneOfBedrock) {
   files[StylePath("epsilon")] =
       RuleText("epsilon",
                "mechanized: [//tools/banned_symbols:banned_symbols_test.bzl, "
+               "//tools/agents:bash_guard_test, "
                "//tools/coverage:diff_coverage_test, "
                "groundrules:totw_citations]");
   EXPECT_THAT(RulePages(files)["docs/rules/mechanized.md"],
               HasSubstr("| `//tools:banned_symbols_test`, "
+                        "`//tools/agents:hook_test`, "
                         "`//tools/diff_coverage:check_test`, "
                         "`//tools:totw_citations_test` |\n"));
 }

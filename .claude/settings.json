@@ -38,7 +38,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "g=\"${CLAUDE_PROJECT_DIR%%/lanes/*}/.guard/bash_guard\"; [ ! -x \"$g\" ] || exec \"$g\"; grep -qE '\"command\": *\"(cd [^\"&;|\\]* && )?([A-Z_]+=[^ \"&;|\\]* )*(tools/)?bazel run ([^\"&;|\\]* )?//tools/agents:install\"' || { echo 'bash_guard: refused: no guard is installed; fix: run `tools/bazel run //tools/agents:install` by itself; see tools/agents/README.md' >&2; exit 2; }",
+            "command": "g=\"${CLAUDE_PROJECT_DIR%%/lanes/*}/.guard/bash_guard\"; [ ! -x \"$g\" ] || exec \"$g\"; grep -qE '\"command\": *\"(cd [^\"&;|\\]* && )?([A-Z_]+=[^ \"&;|\\]* )*(tools/)?bazel run ([^\"&;|\\]* )?@bedrock//tools/agents:install\"' || { echo 'bash_guard: refused: no guard is installed; fix: run `bazel run @bedrock//tools/agents:install` by itself; see tools/agents/README.md of bedrock' >&2; exit 2; }",
             "timeout": 10,
             "onFailure": "block"
           }

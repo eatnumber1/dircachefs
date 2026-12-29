@@ -40,98 +40,36 @@ does the same. Before it starts Bazel, the script:
 
 Tests: `//tools:bazel_script_test`.
 
-## bash_guard
+## The command guard
 
-A PreToolUse hook on Bash and Monitor (step 25.67, with 25.45 item 6;
-Monitor runs a shell command too, so the matcher names both) that refuses the
-commands the process rules forbid, before they run. Claude Code passes the
-tool call as JSON on stdin (`tool_name`, `tool_input.command`, `cwd`, which
-follows the shell's `cd`, and `agent_id` inside a subagent); a refusal is exit
-code 2 with the reasons on stderr, which Claude Code shows the agent; anything
-else exits 0, except a malformed input or a failure of the guard itself,
-which exit 2 (F813, below). Each message names the rule's anchor and gives
-the one-line fix.
-
-The hook also returns one reminder as nonblocking context before a command
-that runs `kill` or `pkill`: stop a process only by its
-exact, checked PID (`AGENTS.md`, "Kill only your own processes"). This
-uses stdout JSON with
-`hookSpecificOutput.hookEventName: PreToolUse` and `additionalContext`,
-without a permission decision, per Claude Code's
-[PreToolUse decision control](https://code.claude.com/docs/en/hooks#pretooluse-decision-control)
-(read 2026-10-25). Existing refusals still exit 2; reminders never grant
-permission or introduce a refusal. Unrelated commands remain silent. Only a
-command counts, not a mention in a string, a substitution or a here-document.
-
-| Refused | Rule |
-|---|---|
-| `pkill -f` / `pgrep -f` whose pattern matches the command text (the shell's own command line) | [`rule-no-pkill-self`](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/agents/no-pkill-self.md) |
-| a `bazel` command in the main checkout, run by a lane agent (a session whose project directory is a lane, or any subagent) | [`rule-cd-into-lane`](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/agents/cd-into-lane.md) |
-| `bazel run` with `--config=fast` before `--` | [`rule-no-bazel-run-fast`](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/no-bazel-run-fast.md) |
-| `git reset --hard` where `git status` shows changes to tracked files, unless an earlier `git commit`, `stash` or the like in the command may clean the tree | [`rule-no-reset-hard-dirty`](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/no-reset-hard-dirty.md) |
-| `bazel ... \| tail`, `\| head` or `\| grep` when an `&&` follows it, unless `set -o pipefail` came first | [`rule-no-pipe-bazel`](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/no-pipe-bazel.md) |
-| a test run outside Bazel: `python3 x_test.py` (any python, options, `time`/`nohup`/`env`, pipelines, `sh -c` scripts), `bash x_test.sh`, `./x_test.py`, a test binary (`./bazel-bin/.../x_test`), `pytest`, `python3 -m unittest`/`-m pytest`/`-m ..._test`; not reading, editing or committing a test file, `bazel`, or a script not named `*_test` | [`rule-no-direct-test-run`](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/no-direct-test-run.md) |
-| `kill`, `pkill` or `killall` of a process that is not yours: its working directory is not under your lane (or its `.gate` tree) and it was not started by your agent (the nearest agent CLI above the hook, or a descendant of it); the refusal names the owner's lane. `kill $VAR`, process groups and `pkill` selectors other than a name (`-u`, `-P`, `-t` ...) cannot be checked and are refused; so is a `/proc` entry that cannot be read. An orphan (its owner provably gone: session leader dead or reparented to init or a subreaper, no live agent above it, in its session or with its lane as directory, same user) may be killed, and the hook says which case applied | [`rule-kill-only-your-own`](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/kill-only-your-own.md) |
-| `sed -i` or `--in-place`, however it is spelled, also through `xargs`, `find -exec`, `sh -c` and `eval`; a `sed` that writes no file is left to the permission check | [`rule-no-sed-in-place`](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/agents/no-sed-in-place.md) |
-| `git commit` with `--no-verify` or `-n` (also in a cluster, `-an`) and `git merge --no-verify`, which skip the commit-msg hook, also through `xargs`, `find -exec`, `sh -c` and `eval` | [`rule-no-commit-no-verify`](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/no-commit-no-verify.md) |
-| `git stash drop` or `git stash pop` that names no entry, or in one command with the `git stash` before it, also through `xargs`, `find -exec`, `sh -c` and `eval` | [`rule-name-the-stash`](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/name-the-stash.md) |
-
-It reads the command as a shell would, without expanding anything
-(`shell_command.h`), and allows what it cannot read: a quote or a here-document
-that does not end, a `cd` into a variable. A `kill`, `pkill` or `killall` with a
-target or a pattern that it cannot read is refused instead. It looks behind
-`timeout`, `env`, `sudo` and the like, behind `if` and `{`, and, for the rules
-on tests, kills, sed, skipped hooks and stashes, into the script of `sh -c` and
-`eval` and the commands of `xargs` and `find -exec`; not into `python -c` code.
-
-A hook input that is not as documented is refused with a message naming the
-cause (F813): not JSON, no `tool_name`, or a Bash or Monitor call with no
-command (a Monitor WebSocket watch, which has `ws` instead, runs no shell and is
-allowed). The harness's contract changed, and an allow would leave every rule
-off silently. What the program cannot report itself (it does not start, or
-takes too long) is blocked by `"onFailure": "block"` in the hook entry (Claude
-Code 2.1.295 and later; the hooks reference, "Block the action when a hook
-fails"). Polling loops and Docker without `sg docker` are not refused (russ,
-2026-10-20).
-
-### Installing it
+A hook on Bash and Monitor refuses the shell commands that the process rules
+forbid, before they run. The guard is
+[bedrock's](https://github.com/eatnumber1/bedrock/blob/main/tools/agents/README.md),
+whose page says what it refuses and how it reads a command.
 
 The hook in `.claude/settings.json` runs a copy of the program, the file
 `.guard/bash_guard` of the main checkout, from every lane: Bazel cannot build it
 for each command. A session of a lane runs the main checkout's copy, not one of
 its own (russ, 2026-11-19: "Go ahead and make the change yourself"). To put the
-copy there, or a new one after a change to the guard has landed, run in a lane
-that is up to date with main:
+copy there, or a new one after bedrock's pin has moved, run in a lane that is up
+to date with main:
 
 ```bash
-tools/bazel run //tools/agents:install
+tools/bazel run @bedrock//tools/agents:install
 ```
 
-It refuses when the main checkout's sources of the guard are not those of the
-lane, so a change installs only once it is on main. Beside the copy it writes
-the hashes of its sources, `sources.sha256`. A copy whose sources have changed
-since goes on judging by the rules it has, and says with each command that it is
-out of date: a guard that refused would stop every agent of the machine at each
-change. Until someone installs it, a new or stricter rule is not in force.
+Until someone does, a copy of another bedrock goes on judging by the rules it
+has, and says with each command that it is old. So does a copy from before the
+guard came from bedrock. Where no copy is installed (a new clone or cloud
+container), the hook refuses every command but the install. So the main checkout
+installs the guard before the lanes take a commit that changes the hook.
 
-Where no copy is installed (a new clone or cloud container), the hook refuses
-every command but the install. So the main checkout takes the commit that brings
-the C++ guard before the lanes do, in two steps, each run by a session of the
-main checkout and not by a worker. First it moves to the commit that makes
-`tools/bazel` the way to start Bazel: the guard from before it refuses every
-`tools/bazel run`. Then it takes the rest and installs the guard in one command:
-
-```bash
-git merge --ff-only origin/main && tools/bazel run //tools/agents:install
-```
-
-A lane takes that commit after it. A lane that has not taken it still starts
+A lane that has not taken the hook of 2026-12-27 still starts
 `tools/agents/bash_guard.py` of the main checkout, which runs the hook that the
 main checkout's settings have (F4110 deletes it).
 
-Tests: `//tools/agents:bash_guard_test` (the rules) and
-`//tools/agents:installed_guard_test` (the program, the install and the hook's
-command).
+Test: `//tools/agents:hook_test` (the settings have bedrock's hook, and the old
+hook runs it).
 
 ## diff_coverage_check
 
