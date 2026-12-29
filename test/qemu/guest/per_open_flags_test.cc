@@ -68,6 +68,7 @@
 #include "test/qemu/guest/dcfs_mount.h"
 #include "test/qemu/guest/guest.h"
 #include "test/qemu/guest/kernel_facts_files.h"
+#include "test/qemu/guest/timestamps.h"
 
 namespace dcfs {
 namespace {
@@ -714,6 +715,100 @@ absl::StatusOr<std::vector<std::string>> EmptyAndOpen(const Where &where) {
   return sized.steps();
 }
 
+std::string_view CompareTime(const struct timespec &after,
+                             const struct timespec &before) {
+  std::pair<int64_t, int64_t> a(after.tv_sec, after.tv_nsec);
+  std::pair<int64_t, int64_t> b(before.tv_sec, before.tv_nsec);
+  if (a == b) return "left";
+  return a > b ? "moved" : "backwards";
+}
+
+bool TimesMatch(const struct stat &a, const struct stat &b) {
+  return a.st_size == b.st_size && a.st_atim.tv_sec == b.st_atim.tv_sec &&
+         a.st_atim.tv_nsec == b.st_atim.tv_nsec &&
+         a.st_mtim.tv_sec == b.st_mtim.tv_sec &&
+         a.st_mtim.tv_nsec == b.st_mtim.tv_nsec &&
+         a.st_ctim.tv_sec == b.st_ctim.tv_sec &&
+         a.st_ctim.tv_nsec == b.st_ctim.tv_nsec;
+}
+
+absl::Status RecordTimeStep(const Where &where, std::string_view name,
+                            absl::FunctionRef<absl::Status()> op,
+                            std::vector<std::string> &steps) {
+  constexpr struct timespec kPast = {.tv_sec = 1'000'000'000, .tv_nsec = 0};
+  std::string path = Path(where.dir, "timed");
+  std::string backing = Path(where.backing, "timed");
+  struct timespec times[2] = {kPast, kPast};
+  RETURN_IF_ERROR(BackingUtimensat(DirFd::kCwd, path, times, 0));
+  ASSIGN_OR_RETURN(struct stat before, syscalls::stat(path));
+  RETURN_IF_ERROR(WaitForTheClockPast(TestTmp(), before.st_ctim));
+  RETURN_IF_ERROR(op());
+  ASSIGN_OR_RETURN(struct stat warm, syscalls::stat(path));
+  ASSIGN_OR_RETURN(struct stat warm_backing, syscalls::stat(backing));
+  steps.push_back(absl::StrCat(
+      name, " (size ", warm.st_size,
+      "): warm a=", CompareTime(warm.st_atim, before.st_atim),
+      " m=", CompareTime(warm.st_mtim, before.st_mtim),
+      " c=", CompareTime(warm.st_ctim, before.st_ctim),
+      " backing=", TimesMatch(warm, warm_backing) ? "same" : "diff"));
+  // Wait for FUSE_RELEASE before drop_caches (so the inode is evictable), then
+  // wait for FUSE_FORGET (ReconcileWritten) after drop_caches so `cold` reads
+  // the reconciled cache row (same barrier as CloseWriter above).
+  RETURN_IF_ERROR(syscalls::statfs(where.dir).status());
+  RETURN_IF_ERROR(WriteFile("/proc/sys/vm/drop_caches", "3\n"));
+  RETURN_IF_ERROR(syscalls::statfs(where.dir).status());
+  ASSIGN_OR_RETURN(struct stat cold, syscalls::stat(path));
+  ASSIGN_OR_RETURN(struct stat cold_backing, syscalls::stat(backing));
+  steps.push_back(absl::StrCat(
+      name, " cold: a=", CompareTime(cold.st_atim, before.st_atim),
+      " m=", CompareTime(cold.st_mtim, before.st_mtim),
+      " c=", CompareTime(cold.st_ctim, before.st_ctim),
+      " warm=", TimesMatch(cold, warm) ? "same" : "diff",
+      " backing=", TimesMatch(cold, cold_backing) ? "same" : "diff"));
+  return absl::OkStatus();
+}
+
+// Timestamps (atime, mtime, ctime) after fallocate extending vs
+// FALLOC_FL_KEEP_SIZE and after plain write(2) overwrite and extend, checked
+// warm and after drop_caches against the backing (row F4115; idea from OpenZFS
+// cmd/ctime.c and fallocate_extend_timestamps.ksh, rewritten from scratch).
+absl::StatusOr<std::vector<std::string>> FallocateAndWriteTimestamps(
+    const Where &where) {
+  std::string path = Path(where.dir, "timed");
+  RETURN_IF_ERROR(WriteFile(path, std::string(kPage, 'a')));
+  std::vector<std::string> steps;
+  auto falloc_step = [&](std::string_view name, int mode, off_t off) {
+    return RecordTimeStep(
+        where, name,
+        [&]() -> absl::Status {
+          ASSIGN_OR_RETURN(FileDescriptor fd, syscalls::open(path, O_WRONLY));
+          RETURN_IF_ERROR(BackingFallocate(fd, mode, off, kPage));
+          return fd.Close();
+        },
+        steps);
+  };
+  auto write_step = [&](std::string_view name, int flags,
+                        std::string_view byte) {
+    return RecordTimeStep(
+        where, name,
+        [&]() -> absl::Status {
+          ASSIGN_OR_RETURN(FileDescriptor fd,
+                           syscalls::open(path, O_WRONLY | flags));
+          RETURN_IF_ERROR(BackingWrite(fd, byte.data(), byte.size()).status());
+          return fd.Close();
+        },
+        steps);
+  };
+  RETURN_IF_ERROR(falloc_step("fallocate extend", 0, kPage));
+  RETURN_IF_ERROR(falloc_step("fallocate keep_size past EOF",
+                              FALLOC_FL_KEEP_SIZE, 2 * kPage));
+  RETURN_IF_ERROR(
+      falloc_step("fallocate keep_size in range", FALLOC_FL_KEEP_SIZE, 0));
+  RETURN_IF_ERROR(write_step("write overwrite", 0, "x"));
+  RETURN_IF_ERROR(write_step("write extend", O_APPEND, "y"));
+  return steps;
+}
+
 // One aligned page written to a new file, by an open or a write flag that asks
 // for a synchronous write or by neither, and whether the backing file then has
 // a dirty page: a synchronous write has written its data back before it
@@ -887,6 +982,35 @@ class PerOpenFlagsTest : public ::testing::Test {
                     absl::StrCat("open, truncate again, to 4096: ", again)));
   }
 
+  static void ExpectFallocateAndWriteTimestamps(IoPath path) {
+    ASSERT_OK_AND_ASSIGN(
+        std::vector<std::string> native,
+        Differential(path, "times", FallocateAndWriteTimestamps));
+    EXPECT_THAT(
+        native,
+        ElementsAre(
+            "fallocate extend (size 8192): warm a=left m=moved c=moved "
+            "backing=same",
+            "fallocate extend cold: a=left m=moved c=moved warm=same "
+            "backing=same",
+            "fallocate keep_size past EOF (size 8192): warm a=left m=moved "
+            "c=moved backing=same",
+            "fallocate keep_size past EOF cold: a=left m=moved c=moved "
+            "warm=same backing=same",
+            "fallocate keep_size in range (size 8192): warm a=left m=moved "
+            "c=moved backing=same",
+            "fallocate keep_size in range cold: a=left m=moved c=moved "
+            "warm=same backing=same",
+            "write overwrite (size 8192): warm a=left m=moved c=moved "
+            "backing=same",
+            "write overwrite cold: a=left m=moved c=moved warm=same "
+            "backing=same",
+            "write extend (size 8193): warm a=left m=moved c=moved "
+            "backing=same",
+            "write extend cold: a=left m=moved c=moved warm=same "
+            "backing=same"));
+  }
+
   static void ExpectOpenedAgain(IoPath path) {
     ASSERT_OK_AND_ASSIGN(std::vector<std::string> native,
                          Differential(path, "again", OpenedAgain));
@@ -1042,6 +1166,20 @@ TEST_P(PerOpenFlagsPathTest, SyncWritesAreWrittenBackBeforeTheyReturn) {
 // NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
 TEST_P(PerOpenFlagsPathTest, ASizeSetAgainMovesTheTimesAsNatively) {
   ExpectSizesSetAgain(GetParam().input);
+}
+
+// Linux ext4, xfs and btrfs all call file_modified(file) for both extending
+// fallocate(0) and FALLOC_FL_KEEP_SIZE (fs/ext4/extents.c:ext4_fallocate,
+// fs/xfs/xfs_file.c:xfs_file_fallocate, fs/btrfs/file.c:btrfs_fallocate,
+// Linux v6.12 and v7.3-rc7), as well as for plain write(2), moving mtime and
+// ctime while leaving atime unchanged. No proof: tried
+// tools/parser_proof/proof_only/harness_{space,io,attribute}_change.cc and
+// tools/kernel_proof/harness_{space,io}_calls.cc (the space and io proofs
+// explicitly exclude times; attribute_change covers setattr, not fallocate or
+// write(2)).
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(PerOpenFlagsPathTest, FallocateAndWriteMoveTheTimesAsNatively) {
+  ExpectFallocateAndWriteTimestamps(GetParam().input);
 }
 
 // NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.

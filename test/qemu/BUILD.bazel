@@ -11050,6 +11050,7 @@ qemu_cc_test(
         ":backing_probes",
         ":dcfs_mount",
         ":kernel_facts_files",
+        ":timestamps",
         "//dcfs/testonly:program_file",
         "@absl//absl/cleanup",
         "@absl//absl/functional:function_ref",

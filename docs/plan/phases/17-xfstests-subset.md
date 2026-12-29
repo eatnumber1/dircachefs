@@ -380,10 +380,16 @@ proofs; row F4115):
    `O_APPEND` from threads (separate opens and shared fd) on both dcfs's
    passthrough and declined write paths, checking exact final size and
    untorn records (`cmd/threadsappend.c`, `threadsappend_001_pos.ksh`).
-4. **Partially covered; remains narrowed to `fallocate` extend vs
-   `FALLOC_FL_KEEP_SIZE` timestamps and plain `write(2)` `mtime`/`ctime`
-   against the backing** (`cmd/ctime.c`, `truncate_timestamps.ksh`,
-   `fallocate_extend_timestamps.ksh`). Struck rows:
+4. **Done** (`test/qemu/guest/per_open_flags_test.cc`,
+   `FallocateAndWriteMoveTheTimesAsNatively`). `fallocate` extending vs
+   `FALLOC_FL_KEEP_SIZE` (past EOF and in range) and plain `write(2)`
+   (overwrite and extend) timestamps (`atime`, `mtime`, `ctime`) on both
+   dcfs's passthrough and declined paths, compared with the native twin
+   and with the backing file warm and after `drop_caches` (`cmd/ctime.c`,
+   `truncate_timestamps.ksh`, `fallocate_extend_timestamps.ksh`). Linux
+   ext4, xfs and btrfs all move `mtime` and `ctime` (leaving `atime`
+   unchanged) for both extending `fallocate(0)` and `FALLOC_FL_KEEP_SIZE`,
+   and dcfs matches natively on both paths. Struck earlier rows:
    - `read` `atime`: `atime_test.cc`, `dir_cache_fs_times_test.cc`,
      `formal/dcfs_atime.tla` (`FileExact`).
    - `creat`: pjdfstest `tests/open/00.t` (file and parent times),
@@ -399,13 +405,6 @@ proofs; row F4115):
      `generic/236` and pjdfstest `tests/link/00.t`.
    - `setxattr`: proved by `harness_xattr_request.cc`; tested by xfstests
      `generic/728` (and `generic/307`).
-   - Remaining: `harness_space_calls.cc` explicitly excludes times;
-     `write_test.cc` (`Fallocate`), xfstests `generic/315`, `generic/420`
-     and `generic/468` do not check that `FALLOC_FL_KEEP_SIZE` leaves
-     `mtime`/`ctime` unchanged; pjdfstest `posix_fallocate/00.t` has no
-     `FALLOC_FL_KEEP_SIZE`; existing `write` time checks cover mmap
-     (`write_test.cc`, `generic/080`, `generic/215`) and
-     `copy_file_range` (`copy_test.cc`), not plain `write(2)`.
 
 Then, medium:
 
@@ -457,8 +456,7 @@ Then, medium:
    contents, no false `ENXIO` on non-empty files, hole preservation,
    and `CompareTrees` warm, after `drop_caches` and after restart.
 
-Remaining after item 8: items 4 (narrowed), 6 (narrowed), and
-7 (narrowed).
+Remaining after item 4: items 6 (narrowed) and 7 (narrowed).
 
 ## 17.6 Tests that pin what the kernel and dcfs do for O_DIRECT and inotify (russ, 2026-10-18: "add tests demonstrating that fact. That way we notice if it ever changes"; dispatched 2026-10-18, lane 4)
 
