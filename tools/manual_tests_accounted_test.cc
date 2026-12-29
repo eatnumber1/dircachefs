@@ -2,7 +2,8 @@
 // A test tagged `manual` runs only when someone names it, so one that nothing
 // names runs nowhere (row F1525: three were red for weeks, unseen). Each
 // manual test of the graph is in a daily suite (the postsubmit suite is one),
-// or has a row of tools/manual_run_by.txt that names what runs it.
+// or has a row of tools/manual_run_by.txt that names what runs it. The one kind
+// that needs neither is what bedrock's own_mistakes runs of a proof that runs.
 #include <cstddef>
 #include <string>
 #include <string_view>
@@ -19,6 +20,7 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
+#include "absl/strings/strip.h"
 #include "bedrock/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -157,6 +159,20 @@ bool Runs(const absl::btree_set<std::string> &daily, const std::string &label,
   return !IsManualTest(rule) || daily.contains(label) || CiSelects(ci, rule);
 }
 
+// Whether `label` is a proof with one of the mistakes that bedrock's
+// //tools/own_mistakes plants, which alone runs it, and the proof itself runs
+// (bedrock/proof/verdict_test.bzl makes both).
+bool IsPlantedProof(const absl::btree_map<std::string, GuestRule> &rules,
+                    const absl::btree_set<std::string> &daily,
+                    std::string_view label, const GuestRule &rule,
+                    std::string_view ci) {
+  if (rule.kind != "planted_proof_test") return false;
+  if (!absl::ConsumeSuffix(&label, "_planted")) return false;
+  auto proof = rules.find(std::string(label));
+  return proof != rules.end() && absl::EndsWith(proof->second.kind, "_test") &&
+         Runs(daily, proof->first, proof->second, ci);
+}
+
 // What is wrong with the row of `label`, or "".
 std::string RowProblem(const absl::btree_map<std::string, GuestRule> &rules,
                        const absl::btree_set<std::string> &daily,
@@ -192,7 +208,7 @@ std::vector<std::string> Problems(
   std::vector<std::string> problems;
   for (const auto &[label, rule] : rules) {
     if (!IsManualTest(rule) || Runs(daily, label, rule, ci) ||
-        rows.contains(label)) {
+        rows.contains(label) || IsPlantedProof(rules, daily, label, rule, ci)) {
       continue;
     }
     problems.push_back(absl::StrCat(
@@ -266,6 +282,25 @@ TEST(ManualTestsAccountedTest, AManualTestNothingRunsIsListed) {
   };
   EXPECT_THAT(Check(rules, {}, ""),
               ElementsAre(::testing::HasSubstr("//t:lost_test is manual")));
+}
+
+// No proof, and none tried: it reads maps of strings, as the cases beside it
+// do.
+TEST(ManualTestsAccountedTest, APlantedProofIsAccountedForByItsProof) {
+  absl::btree_map<std::string, GuestRule> rules = {
+      {"//t:a_test", Rule("_verdict_test", {})},
+      {"//t:a_test_planted", Rule("planted_proof_test", {"manual"})},
+      {"//t:b_test", Rule("_verdict_test", {"manual"})},
+      {"//t:b_test_planted", Rule("planted_proof_test", {"manual"})},
+      {"//t:c_test", Rule("cc_test", {})},
+      {"//t:c_test_planted", Rule("cc_test", {"manual"})},
+      {"//t:gone_test_planted", Rule("planted_proof_test", {"manual"})}};
+  EXPECT_THAT(
+      Check(rules, {}, ""),
+      ElementsAre(::testing::HasSubstr("//t:b_test is manual"),
+                  ::testing::HasSubstr("//t:b_test_planted is manual"),
+                  ::testing::HasSubstr("//t:c_test_planted is manual"),
+                  ::testing::HasSubstr("//t:gone_test_planted is manual")));
 }
 
 TEST(ManualTestsAccountedTest, ARowNeedsARunnerThatRuns) {

@@ -851,6 +851,7 @@ absl::btree_set<std::string_view> ReviewingAudiences(
 bool IsOnlyRunByOthers(std::string_view label) {
   return (label.starts_with("//checks:") && label.ends_with(".bzl")) ||
          label == "//tools:style_matchers_test" ||
+         label == "//tools/own_mistakes:own_mistakes" ||
          label == "groundrules:module_pins" ||
          label == "groundrules:shell_sleeps" ||
          label == "groundrules:time_verdicts" ||
