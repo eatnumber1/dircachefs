@@ -547,7 +547,7 @@ void JudgeFollowup(
            At(row.line, Phrase("names the row ", row.followup, " ", as,
                                ", but its file states no "
                                "state")),
-           Phrase("give the row's file its state in the sixth field (open "
+           Phrase("give the row's file its state in the fifth field (open "
                   "or closed), or name another row"));
     return;
   }
@@ -848,7 +848,7 @@ void JudgeRow(
 }  // namespace
 
 FollowupState FollowupStateOf(std::string_view row_text) {
-  constexpr size_t kStateField = 5;
+  constexpr size_t kStateField = 4;
   // The states in use, by the first words of the status. Open: not done
   // (`; open until` is how a plan row says so after a note); closed: done with,
   // one way or another.

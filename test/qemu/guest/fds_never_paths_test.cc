@@ -241,9 +241,7 @@ TEST(PathUsesAfterMountTest, AnUnknownFileSyscallIsAnError) {
 
 TEST(ExplainUsesTest, AKnownFindingExplainsItsLinesWhateverTheNumbers) {
   constexpr KnownFinding kKnown[] = {
-      {.syscall = "openat",
-       .path = "/proc/#/task/#/status",
-       .owner = FindingOwner::kProduct},
+      {.syscall = "openat", .path = "/proc/#/task/#/status"},
   };
   Explained explained = ExplainUses(
       {"8 openat(AT_FDCWD, \"/proc/12/task/12/status\", O_RDONLY) = 4",
@@ -262,12 +260,8 @@ TEST(ExplainUsesTest, AKnownFindingExplainsItsLinesWhateverTheNumbers) {
 TEST(ExplainUsesTest, AFindingRowThatMatchesNoUseIsRefused) {
   // A fix removes its rows: a row no use needs any more is reported.
   constexpr KnownFinding kKnown[] = {
-      {.syscall = "mkdir",
-       .path = "/run/dcfs",
-       .owner = FindingOwner::kMechanization},
-      {.syscall = "openat",
-       .path = "/proc/#/stat",
-       .owner = FindingOwner::kMechanization},
+      {.syscall = "mkdir", .path = "/run/dcfs"},
+      {.syscall = "openat", .path = "/proc/#/stat"},
   };
   Explained explained = ExplainUses(
       {"8 openat(AT_FDCWD, \"/proc/12/stat\", O_RDONLY) = 4"}, kKnown);

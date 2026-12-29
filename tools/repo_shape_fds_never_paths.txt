@@ -16,10 +16,10 @@
 # path | function | reason
 #
 # Findings: path calls the daemon makes after startup, which the rule does
-# not allow (russ, 2026-12-11: "Agreed. FDs only."). Each is interim: its
-# owner fixes it and the fix removes its row.
+# not allow (russ, 2026-12-11: "Agreed. FDs only."). Each is interim: the
+# fix removes its row.
 #
-# finding | path:function | owner: Product|Mechanization | ruling
+# finding | path:function | ruling
 #
 # The daemon's startup, before fuse_session_mount (PrepareDaemon).
 # shrink-only: bars:2
