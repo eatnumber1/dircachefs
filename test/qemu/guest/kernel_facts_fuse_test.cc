@@ -287,7 +287,7 @@ TEST(KernelFactsFuseReleaseTest, OneReleaseForEachOkOpenAndNoneForARefusedOne) {
   auto counter = [&s](std::string_view key) {
     absl::StatusOr<uint64_t> value = CounterOf(s, key);
     EXPECT_THAT(value, IsOk()) << key;
-    return value.value_or(0);
+    return value.ok() ? *value : uint64_t{0};
   };
   // The refused ones were asked for (request.) and not granted (ok.).
   EXPECT_EQ(counter("request.OPEN"), 2u);
