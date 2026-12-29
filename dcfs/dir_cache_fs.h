@@ -721,7 +721,8 @@ class DirCacheFS : private Bookkeeping {
   void RemoveHiddenNames(uint64_t ino);
   // After a call that removes a name in `directory`, of one of `files`, or
   // that failed: whether the NFS client has kept the file by a name of its own
-  // (HiddenFiles::Suspect).
+  // (HiddenFiles::Suspect). They are suspect too if a name that dcfs took in
+  // the directory is still to be given back.
   void AskForNameOfClient(InodeId directory, std::span<const InodeId> files);
   // Those that runs before this one left on this boot, once none of their
   // connections lives.
