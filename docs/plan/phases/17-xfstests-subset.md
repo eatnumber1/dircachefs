@@ -373,17 +373,13 @@ proofs; row F4115):
 1. **Done** (`test/qemu/guest/link_count_race_test.cc`, `29900abee`).
    `nlink` under a rename, unlink and open race (ZFS
    `tests/zfs-tests/cmd/rm_lnkcnt_zero_file.c`, `link_count_001.ksh`).
-2. **Done** (`test/qemu/guest/rename_dirs_race_test.cc`). Two threads
-   renaming nested directories into each other beside an observer
-   (`cmd/rename_dir.c`, `rename_dirs_001_pos.ksh`).
-3. **Remains.** Concurrent `O_APPEND` from threads with an exact final
-   size (`cmd/threadsappend.c`). `harness_io_calls.cc` and
-   `harness_io_change.cc` prove a single write with no concurrent file
-   changes; `write_test.cc`, `per_open_flags_test.cc`,
-   `sparse_copy_declined_test.cc` and `dir_cache_fs_open_test.cc` are
-   single-threaded; xfstests `generic/069` (`src/append_writer.c`) gives
-   each process its own `testfile.<pid>`; `generic/464` does not check
-   final size; `generic/586` races one AIO DIO append against `fallocate`.
+2. **Done** (`test/qemu/guest/rename_dirs_race_test.cc`, `dd3f46431`).
+   Two threads renaming nested directories into each other beside an
+   observer (`cmd/rename_dir.c`, `rename_dirs_001_pos.ksh`).
+3. **Done** (`test/qemu/guest/threads_append_test.cc`). Concurrent
+   `O_APPEND` from threads (separate opens and shared fd) on both dcfs's
+   passthrough and declined write paths, checking exact final size and
+   untorn records (`cmd/threadsappend.c`, `threadsappend_001_pos.ksh`).
 4. **Partially covered; remains narrowed to `fallocate` extend vs
    `FALLOC_FL_KEEP_SIZE` timestamps and plain `write(2)` `mtime`/`ctime`
    against the backing** (`cmd/ctime.c`, `truncate_timestamps.ksh`,
@@ -465,7 +461,7 @@ Then, medium:
    `generic/{285,286,430..434,436,445,490,539,553,564,565,706}` are
    single-threaded.
 
-Remaining after item 2: items 3, 4 (narrowed), 5, 6 (narrowed),
+Remaining after item 3: items 4 (narrowed), 5, 6 (narrowed),
 7 (narrowed), and 8.
 
 ## 17.6 Tests that pin what the kernel and dcfs do for O_DIRECT and inotify (russ, 2026-10-18: "add tests demonstrating that fact. That way we notice if it ever changes"; dispatched 2026-10-18, lane 4)

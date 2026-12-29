@@ -1685,6 +1685,16 @@
 //test/qemu:tcg_boot_test | module_sd_mod | the modules bundle has sd_mod
 //test/qemu:tcg_boot_test | module_virtio_scsi | the modules bundle has virtio_scsi
 //test/qemu:tcg_boot_test | scsi | the modules bundle has virtio_scsi
+//test/qemu:threads_append_test_btrfs | fuse_passthrough | guest/threads_append_test.cc expects the passthrough leg to have passthrough on (no kPassthroughOff line)
+//test/qemu:threads_append_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:threads_append_test_btrfs | module_overlay | the modules bundle has overlay
+//test/qemu:threads_append_test_ext4 | fuse_passthrough | guest/threads_append_test.cc expects the passthrough leg to have passthrough on (no kPassthroughOff line)
+//test/qemu:threads_append_test_ext4 | module_overlay | the modules bundle has overlay
+//test/qemu:threads_append_test_ext4_journal | fuse_passthrough | guest/threads_append_test.cc expects the passthrough leg to have passthrough on (no kPassthroughOff line)
+//test/qemu:threads_append_test_ext4_journal | module_overlay | the modules bundle has overlay
+//test/qemu:threads_append_test_xfs | fuse_passthrough | guest/threads_append_test.cc expects the passthrough leg to have passthrough on (no kPassthroughOff line)
+//test/qemu:threads_append_test_xfs | module_overlay | the modules bundle has overlay
+//test/qemu:threads_append_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:trace_crash_test | io_counters | guest/crash_test.cc compares the cost cgroup's io.stat read count (CostCgroupReadRequests) for its verdict
 //test/qemu:trace_crash_test_uml | io_counters | guest/crash_test.cc compares the cost cgroup's io.stat read count (CostCgroupReadRequests) for its verdict
 //test/qemu:trace_create_test | io_counters | guest/create_test.cc compares the cost cgroup's io.stat read count (CostCgroupReadRequests) for its verdict
