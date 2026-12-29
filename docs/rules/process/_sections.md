@@ -16,10 +16,8 @@ process (its waves and file ownership table) is in `history.md`.
 
 ## A step, start to finish
 
-<!-- rules: lane-clones -->
-
-<!-- rules: warm-lanes-only -->
-<!-- rules: numbered-trusted-lanes -->
+<!-- rules: worktrees -->
+<!-- rules: main-checkout-never-dirty -->
 
 3. **Test first.** The agent writes the step's tests, runs them, and
    records them failing on the unchanged code (quoted output), then makes
@@ -57,7 +55,7 @@ process (its waves and file ownership table) is in `history.md`.
 - From Phase 6: `--config=fast` while developing,
   `--test_size_filters=small,medium` before review, everything (CI) before
   a phase is marked done. Before a merge,
-  `--test_size_filters=small,medium //...` whole in the lane: [broken
+  `--test_size_filters=small,medium //...` whole in the worktree: [broken
   main](/docs/rules/process/broken-main-blocks-merges.md) has what the
   merge requires.
 - From Phase 5, CI must be green on the merged commit.
@@ -81,10 +79,11 @@ process (its waves and file ownership table) is in `history.md`.
   to 1.9 GB): 4 CPU minutes, 10-15 minutes of wall on a loaded host. An
   agent's foreground command limit (10 minutes) kills it, and an
   interrupted repository fetch leaves the server wedged until `bazel
-  shutdown`, after which the extraction starts over. So the first command
-  in a lane after it rebases onto 7.1b (and again onto 7.1c, whose sysroot change re-extracts it) is `bazel fetch --repo=@dcfs_llvm`
-  run as a background command (the Bash tool's `run_in_background`, not a
-  polling loop), and nothing else runs in that lane until it returns.
+  shutdown`, after which the extraction starts over. So the first command in a
+  lane after it rebases onto 7.1b (and again onto 7.1c, whose sysroot change
+  re-extracts it) is `bazel fetch --repo=@dcfs_llvm` run as a background command
+  (the Bash tool's `run_in_background`, not a polling loop), and nothing else
+  runs in that lane until it returns.
 - Until Phase 3 lands, the test kernel is built from `~/Sources/linux`
   into `~/.cache/dcfs/kernel-build`; afterwards Bazel fetches and builds
   the pinned release.
@@ -103,8 +102,6 @@ What every agent that works a step does, wherever its brief is silent:
 <!-- rules: report-only-observed -->
 
 <!-- rules: chesterton-fence -->
-
-<!-- rules: stay-in-lane -->
 
 <!-- rules: no-direct-test-run -->
 
@@ -136,7 +133,8 @@ What every agent that works a step does, wherever its brief is silent:
 
 ## What russ asked for in conversation
 
-Standing preferences russ gave in conversation, collected here from notes (2026-10-18) so that they are in the repository:
+Standing preferences russ gave in conversation, collected here from notes
+(2026-10-18) so that they are in the repository:
 <!-- rules: check-before-claiming -->
 <!-- rules: nonreproducible-failure-ratchet -->
 <!-- rules: review-is-bottleneck -->

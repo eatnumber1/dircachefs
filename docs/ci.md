@@ -37,8 +37,8 @@ test, over the commits that the pull request adds to main. So it runs more than
 a target of that name does. BuildBuddy runs it on [a machine of its
 own](https://www.buildbuddy.io/docs/workflows-config) and reports the result to
 GitHub, so it takes none of GitHub's runners. The builds and tests run on
-BuildBuddy's executors (`--config=remote`), so what an earlier presubmit, lane
-or pull request built is served from the cache. The tests tagged
+BuildBuddy's executors (`--config=remote`), so what an earlier presubmit,
+worktree or pull request built is served from the cache. The tests tagged
 `no-remote-exec` run on the machine, which has no KVM. One step analyzes a
 module that depends on this one (`test/non_root_module`).
 

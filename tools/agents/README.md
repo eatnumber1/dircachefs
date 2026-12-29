@@ -48,11 +48,11 @@ forbid, before they run. The guard is
 whose page says what it refuses and how it reads a command.
 
 The hook in `.claude/settings.json` runs a copy of the program, the file
-`.guard/bash_guard` of the main checkout, from every lane: Bazel cannot build it
-for each command. A session of a lane runs the main checkout's copy, not one of
-its own (russ, 2026-11-19: "Go ahead and make the change yourself"). To put the
-copy there, or a new one after bedrock's pin has moved, run in a lane that is up
-to date with main:
+`.guard/bash_guard` of the main checkout, from every linked worktree: Bazel
+cannot build it for each command. A session in a worktree runs the main
+checkout's copy, not one of its own (russ, 2026-11-19: "Go ahead and make the
+change yourself"). To put the copy there, or a new one after bedrock's pin has
+moved, run in a worktree that is up to date with main:
 
 ```bash
 tools/bazel run @bedrock//tools/agents:install
@@ -62,9 +62,9 @@ Until someone does, a copy of another bedrock goes on judging by the rules it
 has, and says with each command that it is old. So does a copy from before the
 guard came from bedrock. Where no copy is installed (a new clone or cloud
 container), the hook refuses every command but the install. So the main checkout
-installs the guard before the lanes take a commit that changes the hook.
+installs the guard before worktrees take a commit that changes the hook.
 
-A lane that has not taken the hook of 2026-12-27 still starts
+A checkout that has not taken the hook of 2026-12-27 still starts
 `tools/agents/bash_guard.py` of the main checkout, which runs the hook that the
 main checkout's settings have (F4110 deletes it).
 
@@ -81,7 +81,7 @@ the total does not fall below the baseline. It is one command in
 call it:
 
 ```bash
-cd ~/Sources/dircachefs/lanes/lane-N
+cd /path/to/worktree
 tools/bazel run //tools/diff_coverage:check -- --base=FIRST^ [--lcov=PATH]
 ```
 
@@ -131,11 +131,11 @@ tools/bazel run //tools/diff_coverage:check -- --base=FIRST^ [--lcov=PATH]
   `docs/coverage.md`: file, a substring of the line's text, a reason.
 - **The gate's cheap groups as a tool** (F4051, F4055): to know whether the
   gate would refuse `MAIN..HEAD` before a slot is taken, run the gate itself
-  with the one flag, from the clean lane. It is a tool, not a step of a
+  with the one flag, from the clean worktree. It is a tool, not a step of a
   landing:
 
   ```bash
-  cd ~/Sources/dircachefs/lanes/lane-N
+  cd /path/to/worktree
   tools/bazel run //tools:history_gate -- --record-in ~/Sources/dircachefs \
       --before-tests MAIN HEAD
   ```
@@ -161,8 +161,8 @@ tools/bazel run //tools/diff_coverage:check -- --base=FIRST^ [--lcov=PATH]
   never `PASSED`; CI's modes are
   refused with it, and `--record-in REPO` only names where it reads the kept
   lists of passed gates (BASE's list lies in the repository its pass was
-  recorded in, as a rule another lane's): it keeps and records nothing there
-  either. Exit 0, 1, 2 as the gate's. BASE's gate judges, as for the whole
+  recorded in, as a rule another worktree's): it keeps and records nothing
+  there either. Exit 0, 1, 2 as the gate's. BASE's gate judges, as for the whole
   gate; a BASE from before the flag is told to rebase on main, and nothing
   runs. The whole gate keeps TIP's list of tests (F4059) for the next one as
   soon as the run set found nothing lost, also if it refuses later; it is

@@ -21,12 +21,18 @@ process (its waves and file ownership table) is in `history.md`.
 
 ## A step, start to finish
 
-An agent must not work in the main checkout. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/lane-clones.md)
-
-When an agent starts a worker, the agent must name the lane of the worker. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/warm-lanes-only.md)
-- When a machine has a lane, an agent must work in a trusted lane.
-- When a machine has a lane, an agent must not create a checkout.
-- Only russ may trust a lane. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/numbered-trusted-lanes.md)
+- An agent must work in a linked worktree of the agent.
+- An agent must not work in the main checkout.
+- An agent must run each command in the worktree of the agent.
+- An agent must not write a file outside the worktree of the agent.
+- When an agent starts a worker, the agent must name the worktree of the worker.
+- An agent must use a worktree for a single change.
+- An agent must reuse the worktree of a change for each review fix.
+- After a change lands, the agent must remove the worktree of the change.
+- An agent must not move or delete a foreign branch. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/worktrees.md)
+An agent must not edit a file in the main checkout. An agent may move the main
+checkout only by fast-forward. An agent may move the main checkout only to the
+main of GitHub. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/main-checkout-never-dirty.md)
 
 3. **Test first.** The agent writes the step's tests, runs them, and
    records them failing on the unchanged code (quoted output), then makes
@@ -50,8 +56,7 @@ new home. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/p
   name the replacement, the deleted subject or the ruling of russ.
 - When a commit grows a shrink-only list, the commit must carry a `Grows` line. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/test-weakening.md)
 
-An agent must not edit a file in the main checkout. Only Integration may move
-the main checkout. Integration must move the main checkout by fast-forward. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/main-checkout-never-dirty.md)
+
 
 - An agent must not land an ungated range.
 - The history gate must run each test that does not carry the `manual` tag.
@@ -112,7 +117,7 @@ of the cloud thread to `64` jobs. [details](https://github.com/eatnumber1/bedroc
 - From Phase 6: `--config=fast` while developing,
   `--test_size_filters=small,medium` before review, everything (CI) before
   a phase is marked done. Before a merge,
-  `--test_size_filters=small,medium //...` whole in the lane: [broken
+  `--test_size_filters=small,medium //...` whole in the worktree: [broken
   main](/docs/rules/process/broken-main-blocks-merges.md) has what the
   merge requires.
 - From Phase 5, CI must be green on the merged commit.
@@ -131,8 +136,8 @@ sanitizer finds a defect, an agent must fix the defect before new work. [details
 - Phases run in order; the status table in `README.md` is the source of
   truth. Steps inside a phase may run in parallel only if they touch
   disjoint files.
-- A rule must not limit the number of the live lanes. The `user.bazelrc` of a
-  lane must limit the jobs, the CPU and the memory of the lane. After the work,
+- A rule must not limit the number of the live worktrees. The `user.bazelrc` of a
+  worktree must limit the jobs, the CPU and the memory of the worktree. After the work,
   an agent must stop the Bazel server of the agent. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/parallelism-and-budget.md)
 - **No backward compatibility until the first deployment** (russ,
   2026-10-10/11): moved to `docs/design.md`, "Assumptions".
@@ -143,10 +148,11 @@ sanitizer finds a defect, an agent must fix the defect before new work. [details
   to 1.9 GB): 4 CPU minutes, 10-15 minutes of wall on a loaded host. An
   agent's foreground command limit (10 minutes) kills it, and an
   interrupted repository fetch leaves the server wedged until `bazel
-  shutdown`, after which the extraction starts over. So the first command
-  in a lane after it rebases onto 7.1b (and again onto 7.1c, whose sysroot change re-extracts it) is `bazel fetch --repo=@dcfs_llvm`
-  run as a background command (the Bash tool's `run_in_background`, not a
-  polling loop), and nothing else runs in that lane until it returns.
+  shutdown`, after which the extraction starts over. So the first command in a
+  lane after it rebases onto 7.1b (and again onto 7.1c, whose sysroot change
+  re-extracts it) is `bazel fetch --repo=@dcfs_llvm` run as a background command
+  (the Bash tool's `run_in_background`, not a polling loop), and nothing else
+  runs in that lane until it returns.
 - Until Phase 3 lands, the test kernel is built from `~/Sources/linux`
   into `~/.cache/dcfs/kernel-build`; afterwards Bazel fetches and builds
   the pinned release.
@@ -179,17 +185,15 @@ mechanism, the rule and the reason of the restriction. The proposal must name
 each untraced part. An agent must fix a wrong restriction in the file of the
 restriction. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/chesterton-fence.md)
 
-- An agent must not write a file outside the lane of the agent. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/stay-in-lane.md)
-
 An agent must run a test through Bazel. An agent must not run a test script, a
 test binary or `pytest` outside Bazel. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/no-direct-test-run.md)
 
 An agent must not signal a foreign process. An agent may signal an orphan
 process. An agent must signal a process by the PID of the process. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/kill-only-your-own.md)
 
-- Only Integration may delete the output base of a lane. Integration must not
-  delete the output base of a live lane. When a run uses an output base,
-  Integration must not delete the output base. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/bazel-output-bases.md)
+- Before an agent removes a worktree, the agent must stop the Bazel server of
+  the worktree. An agent must not delete the output base of a live worktree.
+  When a run uses an output base, an agent must not delete the output base. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/bazel-output-bases.md)
 
 - An agent must run Bazel with `--config=agent`. When an agent debugs a change,
   the agent must not build the whole tree. Before the history gate, an agent
@@ -233,7 +237,8 @@ a check has no input, the check must fail. [details](https://github.com/eatnumbe
 
 ## What russ asked for in conversation
 
-Standing preferences russ gave in conversation, collected here from notes (2026-10-18) so that they are in the repository:
+Standing preferences russ gave in conversation, collected here from notes
+(2026-10-18) so that they are in the repository:
 Before an agent states a claim, the agent must read the source of the claim. An
 agent must mark each unchecked claim. A note must not be the source of a claim.
 Before an agent proposes a change, the agent must search for the evidence

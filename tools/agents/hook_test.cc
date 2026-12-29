@@ -49,6 +49,16 @@ TEST(HookTest, ASessionWithTheOldHookRunsTheNewOne) {
       R"(python3 -I "${CLAUDE_PROJECT_DIR%%/lanes/*}"/tools/agents/bash_guard.py)";
   ASSERT_OK_AND_ASSIGN(std::string scratch, ScriptNewDirectory("checkout"));
   std::string checkout = absl::StrCat(scratch, "/main checkout");
+  std::string worktree = absl::StrCat(checkout, "/lanes/lane-7");
+  std::string gitdir = absl::StrCat(checkout, "/.git/worktrees/lane-7");
+  ASSERT_THAT(ScriptWriteFile(absl::StrCat(worktree, "/.git"),
+                              absl::StrCat("gitdir: ", gitdir, "\n")),
+              IsOk());
+  ASSERT_THAT(ScriptWriteFile(absl::StrCat(gitdir, "/gitdir"),
+                              absl::StrCat(worktree, "/.git\n")),
+              IsOk());
+  ASSERT_THAT(ScriptWriteFile(absl::StrCat(gitdir, "/commondir"), "../..\n"),
+              IsOk());
   std::string settings = absl::StrCat(checkout, "/.claude/settings.json");
   for (const auto &[variable, path] :
        std::vector<std::pair<std::string_view, std::string>>{
@@ -66,7 +76,7 @@ TEST(HookTest, ASessionWithTheOldHookRunsTheNewOne) {
                                             command, R"("}})")),
         IsOk());
     std::vector<std::pair<std::string, std::string>> environment = {
-        {"CLAUDE_PROJECT_DIR", absl::StrCat(checkout, "/lanes/lane-7")}};
+        {"CLAUDE_PROJECT_DIR", worktree}};
     absl::StatusOr<ScriptOutcome> run =
         RunScript("/bin/sh", {"-c", std::string(kOldHook)},
                   {.stdin_file = input, .environment = environment});

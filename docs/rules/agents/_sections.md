@@ -5,7 +5,6 @@ The root `AGENTS.md` is the process page. This file holds the rule files of
 
 <!-- rules: no-polling-loops -->
 <!-- rules: no-pkill-self -->
-<!-- rules: cd-into-lane -->
 <!-- rules: read-the-docs -->
 
 ## Read before you start
@@ -30,7 +29,7 @@ text.
 | Writing, changing or running a test | [authors' guide](docs/rules/authors-guide.md), [tests](docs/rules/index-tests.md) |
 | The write-through protocol, identity, recovery, cancellation or `formal/` | [authors' guide](docs/rules/authors-guide.md), [protocol](docs/rules/index-protocol.md), [code](docs/rules/index-code.md), [tests](docs/rules/index-tests.md) |
 | Docs, Bazel files, shell, Python or a commit message | [authors' guide](docs/rules/authors-guide.md) |
-| Running commands on russ's machine (kvm, `bazel shutdown`, polling loops, `pkill -f`, `cd` into the lane, Docker is production) | [process](docs/rules/index-process.md) |
+| Running commands on russ's machine (kvm, `bazel shutdown`, polling loops, `pkill -f`, worktrees, Docker is production) | [process](docs/rules/index-process.md) |
 | A style review (`dcfs-style-reviewer`) | [style review](docs/rules/reviewer-style-review.md), [code](docs/rules/index-code.md), [tests](docs/rules/index-tests.md) |
 | A review by `dcfs-reviewer` | [correctness](docs/rules/reviewer-correctness.md), [protocol review](docs/rules/reviewer-protocol.md), and the [code](docs/rules/index-code.md), [tests](docs/rules/index-tests.md), [protocol](docs/rules/index-protocol.md) and [process](docs/rules/index-process.md) |
 | A fact check of a doc, a comment or a citation (a cheaper model, an extra pass beside the correctness review) | [fact check](docs/rules/reviewer-fact-check.md) |

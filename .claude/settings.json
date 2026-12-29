@@ -38,7 +38,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "g=\"${CLAUDE_PROJECT_DIR%%/lanes/*}/.guard/bash_guard\"; [ ! -x \"$g\" ] || exec \"$g\"; grep -qE '\"command\": *\"(cd [^\"&;|\\]* && )?([A-Z_]+=[^ \"&;|\\]* )*(tools/)?bazel run ([^\"&;|\\]* )?@bedrock//tools/agents:install\"' || { echo 'bash_guard: refused: no guard is installed; fix: run `bazel run @bedrock//tools/agents:install` by itself; see tools/agents/README.md of bedrock' >&2; exit 2; }",
+            "command": "one() { IFS= read -r v && [ -n \"$v\" ] && ! IFS= read -r x && [ -z \"$x\" ]; }; p=${CLAUDE_PROJECT_DIR:?}; [ ! -L \"$p/.git\" ] || exit 2; if [ -f \"$p/.git\" ]; then p=$(CDPATH=; cd -P -- \"$p\" && r=$(pwd -P) && one <.git && d=${v#gitdir: } && [ \"$d\" != \"$v\" ] && [ -n \"$d\" ] && cd -P -- \"$d\" && a=$(pwd -P) && one <gitdir && d=${v%/.git} && [ \"$d\" != \"$v\" ] && [ -n \"$d\" ] && b=$(cd -P -- \"$d\" && pwd -P) && [ \"$b\" = \"$r\" ] && one <commondir && cd -P -- \"$v\" && c=$(pwd -P) && [ \"${c##*/}\" = .git ] && [ \"${a%/*}\" = \"$c/worktrees\" ] && printf %s \"${c%/.git}\") || exit 2; else [ -d \"$p/.git\" ] || exit 2; fi; g=\"$p/.guard/bash_guard\"; [ ! -x \"$g\" ] || exec \"$g\"; grep -qE '\"command\": *\"(cd [[:alnum:]_./~-]+ && )?(tools/)?bazel run (--config=[[:alnum:]_-]+ )?@bedrock//tools/agents:install\"' || { echo 'bash_guard: refused: no guard is installed; fix: run `bazel run @bedrock//tools/agents:install` by itself; see tools/agents/README.md of bedrock' >&2; exit 2; }",
             "timeout": 10,
             "onFailure": "block"
           }

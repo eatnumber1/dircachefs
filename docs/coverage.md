@@ -119,9 +119,9 @@ tools/bazel run --config=remote \
 ```
 
 `REPORT` is `execroot/_main/bazel-out/_coverage/_coverage_report.dat` in the
-lane's coverage output base, which is the lane's output base with `-coverage`
-after its name. The report under the lane's own `bazel-out` is an old one: look
-at its date.
+worktree's coverage output base, which is the worktree's output base with
+`-coverage` after its name. The report under the worktree's own `bazel-out` is
+an old one: look at its date.
 
 The history gate runs this check early, so that an untaken branch is refused
 before it reaches main (`tools/history_gate_main.cc`). For the `.cc` and `.h`

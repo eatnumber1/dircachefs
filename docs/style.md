@@ -85,8 +85,10 @@ author may decline a review finding on an Abseil tip with a reason. [details](ht
 - Code must not use `char*` for a string. Only an entry point or an exit point
   may convert a `char*` string. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/no-char-pointer-strings.md)
 - An author should use `constexpr`, a function or a template instead of a
-  macro. An author must not add a macro without the approval of russ.
-  Integration may approve a helper of an approved macro. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/macros-discouraged.md)
+  macro. An author must not add a macro without the approval of russ. When a
+  change adds a helper of an approved macro, the reviewer of the change may
+  approve the helper. When a change adds a helper of an approved macro, the
+  author of the change must not approve the helper. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/macros-discouraged.md)
 - Code should not declare a `const` local value. A reference to foreign data
   may be `const`. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/locals-non-const.md)
 - Only the main file of a program may define a flag. Only the main file of a
