@@ -5589,7 +5589,7 @@ FSCK_ARGS_PLANTS = {
             "the_last_alone",
             "combined",
             "{ return a | b; }",
-            "{ return a == b ? a : b; }",
+            "{ static_cast<void>(a); return b; }",
         ),
         (
             "no_options_are_well",
@@ -27964,7 +27964,10 @@ verdict_test(
 cc_library(
     name = "nfs_names_ghost",
     hdrs = ["nfs_names_ghost.h"],
-    deps = [":names_ghost"],
+    deps = [
+        ":names_ghost",
+        "//dcfs:metadata_cache",
+    ],
 )
 
 cc_library(
@@ -27983,6 +27986,32 @@ cc_library(
         "@absl//absl/base:nullability",
         "@absl//absl/status",
         "@absl//absl/time",
+    ],
+)
+
+cc_library(
+    name = "nfs_rename_stubs",
+    srcs = ["proof_only/nfs_rename_stubs.cc"],
+    deps = [
+        ":cache_invariant",
+        ":io_ghost",
+        ":names_ghost",
+        ":nfs_names_ghost",
+        ":raw_answer",
+        "//dcfs:backing",
+        "//dcfs:context",
+        "//dcfs:file_handle",
+        "//dcfs:hidden_files",
+        "//dcfs:hidden_name_notes",
+        "//dcfs:interrupted_readings",
+        "//dcfs:metadata_cache",
+        "//dcfs:silly_renames",
+        "@absl//absl/base:nullability",
+        "@absl//absl/container:btree",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@bedrock//bedrock:credentials",
+        "@bedrock//bedrock:syscalls",
     ],
 )
 
@@ -28005,6 +28034,31 @@ NFS_NAMES_STUBS = NFS_NAMES_MEMBERS + [
     "_ZNK4dcfs11HiddenFiles9IsSuspectEl",
     "_ZNK4dcfs11HiddenFiles9DoubtedOfEm",
     "_ZNK4dcfs11HiddenFiles9WaitingInEl",
+]
+
+# The symbols that nfs_rename_stubs.cc defines.
+NFS_RENAME_MEMBERS = [
+    "_ZN4dcfs10DirCacheFS17RemoveHiddenNamesEm",
+    "_ZN4dcfs10DirCacheFS18EmptyOfHiddenNamesERNS_11HiddenFilesElRKNS_14Fil" +
+    "eLosingNameE",
+]
+
+NFS_RENAME_STUBS = NFS_RENAME_MEMBERS + [
+    "_ZN4dcfs10OpenHiddenERNS_7ContextERKNS_15NameInDirectoryE",
+    "_ZN4dcfs11HiddenFiles12EndSuspicionEl",
+    "_ZN4dcfs11HiddenFiles7RenamedElRKNS_15NameInDirectoryES1_",
+    "_ZN4dcfs11HiddenFiles7SuspectElNSt3__14spanIKlLm18446744073709551615" +
+    "EEE",
+    "_ZN4dcfs12SillyRenames14MayHaveMadeOneEv",
+    "_ZN4dcfs15HiddenNameNotes6ForgetERKNS_10FileHandleE",
+    "_ZN4dcfs15MarkDirCompleteERNS_7ContextElb",
+    "_ZN4dcfs16GetAttrAndHandleERNS_7ContextEl",
+    "_ZN4dcfs17ServerHasAsBeforeERNS_7ContextElNSt3__117basic_string_view" +
+    "IcNS2_11char_traitsIcEEEERKNS_12LookupResultE",
+    "_ZN4dcfs19InterruptedReadings4DropEl",
+    "_ZN4dcfs9ReplaceAtERNS_7ContextERNS_11HiddenFilesERKN7bedrock11Creden" +
+    "tialsERKNS_12RenamedNamesERKNS_14FileLosingNameE",
+    "_ZNK4dcfs11HiddenFiles7NamesOfEm",
 ]
 
 # The same on NFS, and the mistakes that are planted there.
@@ -28733,6 +28787,259 @@ NFS_MAKE_PLANTS = {
     }.items()
     for end, end_defines in MAKE_RUNS.items()
     if "ON_THE_BOUNDARY" not in end_defines
+]
+
+# The renames on NFS. The client refuses every flag, so that of an exchange
+# there is only the failure; and dcfs holds a replaced file by its hidden name
+# alone (RENAME_HOLDS).
+# (Those of what a removal does too, RemoveDirectory, are there:
+# NFS_REMOVE_DIR_PLANTS. Those of PrepareNames are of a link.)
+NFS_RENAME_PLANTS = {
+    "rename_onto_a_file_in_one_directory": [
+        (
+            "a_replaced_file_lost",
+            "file-lost",
+            "      !plan.replaced) {\n    return rename();",
+            "      !plan.replaced || !S_ISDIR(dst->before.st.st_mode)) {\n" +
+            "    return rename();",
+        ),
+        (
+            "not_held",
+            "not-kept-for-the-kernel",
+            "  HoldByHiddenName(hidden_files, *dst, held_dst);\n",
+            "  held_dst.reset();\n",
+        ),
+        (
+            "the_client_not_asked",
+            "client-not-asked",
+            "    AskForNameOfClient(names.newparent, " +
+            "std::to_array({dst->id}));\n",
+            "    VLOG(1) << dst->id;\n",
+        ),
+    ],
+    "rename_onto_a_file_not_opened": [
+        (
+            "old_times_known",
+            "times-will-move",
+            "  if (!is_kept && !is_taken) return;\n",
+            "  if (!is_kept || !is_taken) return;\n",
+        ),
+        (
+            "a_refused_one_not_told_to_the_kernel",
+            "not-dropped",
+            "    DropKernelAttrs(mutation.Ids(), absl::StrCat(\"a change (\", " +
+            "status, \")\"));\n",
+            "",
+        ),
+    ],
+    "rename_onto_itself": [
+        (
+            "opens_of_one_object_moved",
+            "another-renamed",
+            "  if (!ctx.hidden_files.has_value() || plan.does_nothing) " +
+            "return;\n",
+            "  if (!ctx.hidden_files.has_value()) return;\n",
+        ),
+    ],
+    "rename_onto_nothing_in_one_directory": [
+        (
+            "opens_left",
+            "opens-by-the-old-name",
+            "  ctx.hidden_files->Renamed(src, from, to);\n",
+            "  VLOG(1) << src;\n",
+        ),
+        (
+            "not_noted_in_a_late_directory",
+            "late-name-not-noted",
+            "  RETURN_IF_ERROR(NoteNamedInLateDirectory(ctx, newparent, " +
+            "src));\n",
+            "  VLOG(1) << newparent << src;\n",
+        ),
+        (
+            "an_old_time",
+            "old-time-kept",
+            "  NamesChanged({parent, newparent, dst.id});\n",
+            "",
+        ),
+    ],
+    "rename_onto_nothing_in_one_directory_that_fails_but_changes": [
+        (
+            "an_unknown_change_told_as_none",
+            "another-errno",
+            "    if (as_before.value_or(false)) continue;\n",
+            "    if (as_before.value_or(true)) continue;\n",
+        ),
+    ],
+}
+
+# (A run that is no proof of its own has no canaries: its plants would be left
+# out without a word.)
+[
+    fail("NFS_RENAME_PLANTS: %s is not in RENAME_PROOFS" % name)
+    for name in NFS_RENAME_PLANTS
+    if name not in RENAME_PROOFS
+]
+
+NFS_RENAME_KINDS = [
+    name
+    for name, defines in (RENAME_PROOFS | RENAME_RUNS).items()
+    if "ON_THE_BOUNDARY" not in defines and
+       ("EXCHANGE" not in defines or "NO_OBJECT" in defines or
+        "NOT_OPENED" in defines or
+        ("FAILS" in defines and "BUT_CHANGES" not in defines))
+]
+
+# The runs that crux takes over ten minutes for, unless it knows how the
+# replaced file is used. In the run of the name it is closed, and the kernel
+# knows it, so that dcfs holds it by its hidden name.
+NFS_RENAME_SPLIT = [
+    name
+    for name in NFS_RENAME_KINDS
+    if name in [
+        "rename_onto_a_file",
+        "rename_onto_a_file_in_one_directory_not_opened",
+        "rename_onto_a_file_not_opened",
+        "rename_onto_a_file_that_fails_but_changes",
+    ] or name.startswith("rename_onto_a_file_unreadable_")
+]
+
+NFS_RENAME_CLOSED = [
+    "IS_OPEN=false",
+    "IS_COUNTED=true",
+    "IS_HIDDEN=true",
+    "HOLD_FAILS=false",
+]
+
+# And one that takes as long unless a directory has no such name: a run for
+# each, both of the closed file.
+NFS_RENAME_QUIET_IN = {
+    "rename_onto_a_file_not_opened": ["QUIET_IN=kNewDirectory"],
+    "rename_onto_a_file_not_opened_new_directory": ["QUIET_IN=kOldDirectory"],
+}
+
+NFS_RENAME_MORE = {
+    name + "_" + case: defines + case_defines
+    for name, defines in (RENAME_PROOFS | RENAME_RUNS).items()
+    if name in NFS_RENAME_SPLIT
+    for case, case_defines in {
+        "open": [
+            "IS_OPEN=true",
+            "IS_COUNTED=true",
+        ],
+        "not_counted": [
+            "IS_OPEN=false",
+            "IS_COUNTED=false",
+        ],
+        "hold_refused": [
+            "IS_OPEN=false",
+            "IS_COUNTED=true",
+            "IS_HIDDEN=true",
+            "HOLD_FAILS=true",
+        ],
+        "not_hidden": [
+            "IS_OPEN=false",
+            "IS_COUNTED=true",
+            "IS_HIDDEN=false",
+        ],
+    }.items()
+} | {
+    name + "_" + case: RENAME_RUNS[name] + case_defines
+    for name in [
+        "rename_onto_a_directory_that_fails",
+        "rename_onto_a_directory_in_one_directory_that_fails",
+    ]
+    for case, case_defines in ({
+        "then_fails": ["ONCE_EMPTIED=kFails"],
+    } | {
+        # (Without the last define crux takes over 15 minutes for one.)
+        case: [
+            "ONCE_EMPTIED=" + then,
+            "LOOKUPS_RECORD_NOTHING",
+        ]
+        for case, then in {
+            "then_is_done": "kDone",
+            "then_fails_but_changes": "kFailsButChanges",
+        }.items()
+    }).items()
+} | {
+    "rename_onto_a_file_not_opened_new_directory": (
+        RENAME_PROOFS["rename_onto_a_file_not_opened"] + NFS_RENAME_CLOSED
+    ),
+}
+
+# (All but those that are short enough without it, of every kind.)
+NFS_RENAME_QUIET = [
+    name
+    for name in NFS_RENAME_MORE
+    if name not in NFS_RENAME_QUIET_IN
+] + [
+    name
+    for name in NFS_RENAME_KINDS
+    if "_unreadable_" in name or
+       ("_onto_a_" in name and not name.endswith("_not_opened")) or
+       name in [
+           "rename_exchange_in_one_directory_that_fails",
+           "rename_exchange_not_opened",
+           "rename_exchange_that_fails",
+           "rename_onto_a_file_in_one_directory_not_opened",
+           "rename_onto_itself_not_opened",
+       ]
+]
+
+NFS_RENAME_OVER = [
+    ":nfs_names_stubs",
+    ":nfs_rename_stubs",
+] + NAMES_OVER
+
+[
+    call_proof(
+        name = name + "_on_nfs",
+        src = "dir_cache_fs.cc",
+        defines = ["NFS"] + defines + (
+            NFS_RENAME_CLOSED if name in NFS_RENAME_SPLIT else []
+        ) + NFS_RENAME_QUIET_IN.get(name, []) + (
+            ["QUIET"] if name in NFS_RENAME_QUIET else []
+        ),
+        not_inlined = NFS_NAMES_MEMBERS + NFS_RENAME_MEMBERS,
+        plant_defines = [
+            "PLANTED",
+            "QUIET",
+        ],
+        plants = NFS_RENAME_PLANTS.get(name, []),
+        replaced = NAMES_STUBS + NFS_NAMES_STUBS + NFS_RENAME_STUBS,
+        source = "proof_only/harness_rename.cc",
+        stubs = NFS_RENAME_OVER,
+        deps = NAMES_DEPS + [":nfs_names_ghost"],
+    )
+    for name, defines in RENAME_PROOFS.items()
+    if name in NFS_RENAME_KINDS
+]
+
+[
+    call_run(
+        name = name + "_on_nfs",
+        defines = ["NFS"] + defines + (
+            NFS_RENAME_CLOSED if name in NFS_RENAME_SPLIT else []
+        ) + NFS_RENAME_QUIET_IN.get(name, []) + (
+            ["QUIET"] if name in NFS_RENAME_QUIET else []
+        ),
+        not_inlined = NFS_NAMES_MEMBERS + NFS_RENAME_MEMBERS,
+        source = "proof_only/harness_rename.cc",
+        stubs = NFS_RENAME_OVER,
+        deps = NAMES_DEPS + [":nfs_names_ghost"],
+    )
+    for name, defines in (RENAME_RUNS | NFS_RENAME_MORE).items()
+    if name in NFS_RENAME_KINDS or name in NFS_RENAME_MORE
+]
+
+[
+    verdict_test(
+        name = name + "_on_nfs_proof_test",
+        args = ["merged"],
+        run = name + "_on_nfs",
+    )
+    for name in RENAME_RUNS | NFS_RENAME_MORE
+    if name in NFS_RENAME_KINDS or name in NFS_RENAME_MORE
 ]
 
 # The syscalls of names_stubs.cc and making_stubs.cc against the stand-ins that
@@ -29982,6 +30289,7 @@ HIDDEN_STEPS_REPLACED = LOG_STUBS + [
     "m",
     "_ZN4dcfs15NoteMutationRowERNS_7ContextE",
     "_ZN4dcfs16GetAttrAndHandleERNS_7ContextEl",
+    "_ZN4dcfs7GetAttrERNS_7ContextEl",
     "_ZN4dcfs8OpenNodeERNS_7ContextEli",
     "_ZN7bedrock12BackingStatxENS_5DirFdENSt3__117basic_string_viewIcNS1_11" +
     "char_traitsIcEEEEij",
@@ -30283,6 +30591,13 @@ HIDDEN_STEPS = {
                 "a-link-too-few",
                 "    hidden_files.Doubt(taken.ino, hidden_name);\n",
                 "",
+            ),
+            (
+                "a_time_not_kept",
+                "time-not-kept",
+                "  RETURN_IF_ERROR(KeepTimeOf(ctx, hidden_files, " +
+                "directory, before));\n",
+                "  static_cast<void>(before);\n",
             ),
         ],
     ),
