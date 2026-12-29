@@ -29,6 +29,8 @@
 #include "tools/parser_proof/names_ghost.h"
 
 #ifdef NFS
+#include <cstdint>
+#include <limits>
 #include <utility>
 
 #include "dcfs/hidden_name_notes.h"
@@ -61,6 +63,10 @@ union Storage {
 inline void AnyLinks(size_t at) {
   g_names.objects[at].links = Any32("links");
   Assume(g_names.objects[at].links > 0);
+#ifdef NFS
+  // Fewer than a statx can say: a name of the client's may be counted too.
+  Assume(g_names.objects[at].links < std::numeric_limits<uint32_t>::max());
+#endif
   g_names.db.rows[at].links = Any32("cached-links");
   Assume(Any(g_names.objects[at].is_dir,
              g_names.db.rows[at].links >= g_names.objects[at].links));
@@ -149,15 +155,18 @@ inline void PutHiddenFiles(Context &ctx) {
                            std::move(*Cleared(silly_renames.value)));
   for (size_t at : {kOldDirectory, kNewDirectory}) {
     NfsDirectory &directory = g_nfs_names.directories[at];
-    directory.waits = !g_nfs_names.quiet && Either("a-name-waits");
+    directory.waits = !directory.quiet && Either("a-name-waits");
     directory.time_kept = Either("time-kept");
-    bool is_linked = g_names.gives_a_name && !g_names.makes_an_object;
+    // (Of a rename it is the object that the new name holds.)
+    bool is_there = !g_names.makes_an_object && !g_names.one_object &&
+                    !g_names.objects[kDestination].is_dir;
     directory.waits_for_the_object =
-        directory.waits && is_linked && Either("waits-for-the-object");
+        directory.waits && is_there && Either("waits-for-the-object");
     Assume(Any(!directory.waits_for_the_object,
                g_names.objects[kDestination].links != 0));
-    directory.taken = MayHoldTaken(at) && Either("a-taken-name");
-    directory.taken_from_the_object = directory.taken && is_linked &&
+    directory.taken =
+        !directory.none_taken && MayHoldTaken(at) && Either("a-taken-name");
+    directory.taken_from_the_object = directory.taken && is_there &&
                                       MayHoldTaken(kDestination) &&
                                       Either("taken-from-the-object");
   }
@@ -194,7 +203,11 @@ absl::Status Serve(Call call) {
                                           .gid = Any32("gid"),
                                           .pid = Any32("pid")},
                                .body = {}});
-  return call(fs.value, request.value);
+  absl::Status answer = call(fs.value, request.value);
+#ifdef NFS
+  Check(!ctx.value.hidden_files->Changing(), "change-not-ended");
+#endif
+  return answer;
 }
 
 // What the cache may say after a request in which no statement failed, it says:
@@ -226,8 +239,10 @@ inline void CheckObjectIsRecorded(const Object &object, const Row &row) {
           "links-not-recorded");
     return;
   }
-  // Not read, a file is known to be gone only by its row's count.
-  bool unsure = object.unread && !object.is_dir && object.counted_links > 1;
+  // Not read, a file is known to be gone only by its row's count; and so is one
+  // whose link that is left may be a name of the NFS client's.
+  bool unsure = Any(object.unread, object.suspect) && !object.is_dir &&
+                object.counted_links > 1;
   Check(object.open || unsure, "row-left");
 }
 // ... and that a link is gone, of a file that could not be read too.

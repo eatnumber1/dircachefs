@@ -75,9 +75,10 @@
 // Nor, on NFS: more than one hidden name that waits in the directory; one of
 // an earlier run that waits until its file is looked up
 // (HiddenFiles::IsPrior); a cache that missed removals
-// (HiddenNameNotes::Before); and MayStoreUnseen itself, for which there is a
-// stub. That a file whose name dcfs took and could not give back yet is
-// suspect, and its directory, is assumed: a rename is to show it (F3214).
+// (HiddenNameNotes::Before); a name that dcfs took in another directory,
+// which a change of a hidden name gives back too; and MayStoreUnseen itself,
+// for which there is a stub. (That a file whose name dcfs took and could not
+// give back yet is suspect, and its directory, a rename shows.)
 
 #include <cerrno>
 #include <cstddef>
@@ -152,6 +153,10 @@ void Prove() {
   g_names.fails = kFails;
   g_names.changes_though_it_fails = kButChanges;
   g_names.not_opened = kNotOpened;
+#if defined(VACUITY_ACCEPT) || defined(VACUITY_REFUSE)
+  // (An answer of each kind is found without them, and sooner.)
+  g_names.keeps_failed_commits = false;
+#endif
   g_names.by_a_program = Either("by-a-program");
   g_names.owner_may_change = Either("owner-may-change");
   if ((kNotOpened || (kFails && !kButChanges)) && Either("name-taken")) {

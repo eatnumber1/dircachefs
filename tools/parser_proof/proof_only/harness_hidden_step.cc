@@ -26,6 +26,7 @@
 //   until the name is a file's again.
 // - SettleTakenName: OK if the name is a file's again, the first one's unless
 //   the other has it, and it is noted no more. After an error the note stays.
+//   The directory's time is kept before the name is given back.
 // - RemoveHiddenAt: OK if the hidden name is gone, and dcfs does not know it
 //   any more. After an error it knows it still.
 // - MoveHiddenTo: OK if the file has the new hidden name and not the old one.

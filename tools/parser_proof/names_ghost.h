@@ -161,6 +161,9 @@ struct Names {
   bool renames_held = false;
   // Whether SOURCE is on NFS (nfs_names_ghost.h).
   bool on_nfs = false;
+  // On NFS: the links of the object at kDestination once it has lost one,
+  // chosen apart, as crux fails on the difference (an assertion in What4).
+  uint64_t links_after = 0;
   // Whether the request is of the first name alone, a removal.
   bool one_name = false;
   // Whether a rename is of the object at kSource alone.
@@ -199,6 +202,8 @@ struct Names {
   // though it says so: runs apart too.
   bool fails = false;
   bool changes_though_it_fails = false;
+  // If not 0, what the first one that fails says. Else that is any errno.
+  int first_errno = 0;
   // Whether dcfs is shown a program that asks (CallerIsShownAProgram): the
   // kernel then asks again for a name that a failed syscall may have made.
   bool by_a_program = false;
@@ -212,6 +217,9 @@ struct Names {
   // And whether that has come to pass.
   bool not_opened = false;
   bool open_refused = false;
+  // Whether the row of the object that loses a name, or that of its directory,
+  // could not be read before the change.
+  bool row_unread = false;
 
   NamesDatabase db;
   // The database as a power cut may leave it: any state that it had since the
@@ -220,6 +228,8 @@ struct Names {
   // Whether the invariant is checked. The vacuity runs of a rename do without:
   // they only have to come to an answer.
   bool checks_the_invariant = true;
+  // Whether a lookup after the syscall may record what it reads.
+  bool lookups_record = true;
   int transactions = 0;
   bool ended = false;
   // Whether a statement or a transaction failed.

@@ -988,11 +988,15 @@ absl::Status DirCacheFS::RenameName(
 
 void DirCacheFS::AskForNameOfClient(InodeId directory,
                                     std::span<const InodeId> files) {
-  if (!ctx_.hidden_files.has_value() ||
-      !ctx_.hidden_files->ClientMayHaveKeptOne()) {
-    return;
-  }
-  ctx_.hidden_files->Suspect(directory, files);
+  if (!ctx_.hidden_files.has_value()) return;
+  HiddenFiles &hidden_files = *ctx_.hidden_files;
+  bool is_kept = hidden_files.ClientMayHaveKeptOne();
+  // A name that is still to be given back moves the times of both once it is.
+  const std::optional<HiddenFiles::Unreturned> &taken =
+      hidden_files.unreturned();
+  bool is_taken = taken.has_value() && taken->name.directory == directory;
+  if (!is_kept && !is_taken) return;
+  hidden_files.Suspect(directory, files);
   // The client's name may be where a waiting reading has been already.
   ctx_.interrupted_readings.Drop(directory);
   LogIfFailed(MarkDirComplete(ctx_, directory, false),
@@ -3493,12 +3497,11 @@ absl::Status RecordOldName(Context &ctx, std::string_view op, InodeId parent,
 }
 
 // The names that `src` and an exchanged `dst` were opened by moved with them.
-void NoteRenamed(Context &ctx, InodeId src, InodeId dst,
-                 RenamePlan::OldName old_name, const NameInDirectory &from,
-                 const NameInDirectory &to) {
-  if (!ctx.hidden_files.has_value()) return;
+void NoteRenamed(Context &ctx, InodeId src, InodeId dst, const RenamePlan &plan,
+                 const NameInDirectory &from, const NameInDirectory &to) {
+  if (!ctx.hidden_files.has_value() || plan.does_nothing) return;
   ctx.hidden_files->Renamed(src, from, to);
-  if (old_name == RenamePlan::OldName::kDestination) {
+  if (plan.old_name == RenamePlan::OldName::kDestination) {
     ctx.hidden_files->Renamed(dst, to, from);
   }
 }
@@ -3790,7 +3793,7 @@ absl::Status DirCacheFS::Rename(FuseRequest &req, InodeId parent,
   } else {
     RecordCrossing(call, *plan, std::move(held_dst), mutation);
   }
-  NoteRenamed(ctx_, src.id, dst.id, plan->old_name,
+  NoteRenamed(ctx_, src.id, dst.id, *plan,
               {.directory = parent, .name = names.front()},
               {.directory = newparent, .name = newnames.front()});
   // The kernel marks the parents' and the moved objects' fields stale

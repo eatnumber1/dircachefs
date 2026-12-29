@@ -2,8 +2,8 @@
 // The invariant of the cache: what every request may rely on finding, and has
 // to leave. A proof of a request starts from any state that has it and shows
 // that the request leaves it, at each commit too; so it holds after any number
-// of requests, in any order. (But links-old, for NFS, is shown yet of a
-// removal, a link and the making of an object alone: F3214; and xattrs-old and
+// of requests, in any order. (But links-old, for NFS, is shown yet of the
+// requests that change names alone: F3214; and xattrs-old and
 // old-xattrs-not-owed of SETATTR, SETXATTR, REMOVEXATTR and the start: F3275.)
 //
 // It is said of one object and of one name at a time. A request changes a few
