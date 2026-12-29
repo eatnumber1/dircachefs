@@ -1044,7 +1044,6 @@ dcfs/syslog_sink_test.cc|SocketDir|failure_dropped|1
 dcfs/testonly/backing_fixture.h|Unlock|failure_dropped|1
 dcfs/testonly/cost_counter.cc|CostCounter::Publish|failure_dropped|1
 dcfs/testonly/cost_counter.cc|CostCounter::Write|failure_dropped|1
-dcfs/testonly/cost_counter.cc|MakeCostCounter|failure_dropped|1
 dcfs/testonly/fault_phase3_before_syscall.cc|WrapBeginRemove|failure_dropped|1
 dcfs/testonly/fault_rename_phase3_before_syscall.cc|WrapBeginRename|failure_dropped|2
 dcfs/testonly/hold_hooks.cc|Hold|failure_dropped|1

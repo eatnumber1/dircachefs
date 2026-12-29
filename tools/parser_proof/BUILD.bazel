@@ -13,7 +13,8 @@ load("@bedrock//tools:style_checks.bzl", "style_findings_here")
 # (@fusewire//proofs). crux-llvm and Z3 are prebuilt tools of the tests
 # (MODULE.bazel, with hashes); they run on Linux x86-64, and elsewhere (arm64)
 # the proofs are skipped as incompatible.
-load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
+load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library")
+load("//test/qemu:cc_test.bzl", "cc_test")
 load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
 load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
 load("//tools:tree_files.bzl", "tree_files")

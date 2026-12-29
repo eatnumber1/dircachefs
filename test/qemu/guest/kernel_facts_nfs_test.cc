@@ -278,17 +278,19 @@ struct OldHandleCase {
 };
 
 class NfsFactsTest : public testing::Test {
- protected:
-  // The servers of the guest are started once, for all suites.
-  static void SetUpTestSuite() {
+ public:
+  // The servers of the guest are started once in NfsStackEnvironment, for all
+  // suites, and torn down after the last suite ends.
+  static void StartStack() {
     if (StackPointer() != nullptr || !SuiteStatus().ok()) return;
     absl::StatusOr<std::unique_ptr<NfsStack>> stack = NfsStack::Start();
     SuiteStatus() = stack.status();
     if (stack.ok()) StackPointer() = *std::move(stack);
     SuiteStatus().Update(NoteRecalls());
   }
-  static void TearDownTestSuite() { StackPointer().reset(); }
+  static void StopStack() { StackPointer().reset(); }
 
+ protected:
   // An export of a new directory of the test's disk, named for the case.
   void SetUp() override {
     ASSERT_THAT(SuiteStatus(), IsOk());
@@ -748,18 +750,20 @@ void PinHeldAfterUnlink(const Held &held, std::string_view version,
   }
 }
 
+class NfsStackEnvironment : public ::testing::Environment {
+ public:
+  void SetUp() override { NfsFactsTest::StartStack(); }
+  void TearDown() override { NfsFactsTest::StopStack(); }
+};
+
+const ::testing::Environment *const kNfsStackEnvironment =
+    ::testing::AddGlobalTestEnvironment(new NfsStackEnvironment());
+
 // The cases that need the server to give the client a delegation. After a
 // recall it may refuse any by chance (NoRecallYet), so these cases run before
 // all others, and nothing is recalled in them before the last that they need.
 class NfsDelegationFactsTest : public NfsFactsTest {
  protected:
-  static void TearDownTestSuite() {
-    // The next suite, if there is one, goes on with the same servers.
-    if (testing::UnitTest::GetInstance()->test_suite_to_run_count() == 1) {
-      NfsFactsTest::TearDownTestSuite();
-    }
-  }
-
   void SetUp() override {
     NfsFactsTest::SetUp();
     ASSERT_THAT(NoRecallYet(), IsOk());

@@ -5,7 +5,8 @@ load("@bedrock//tools:style_checks.bzl", "style_findings_here")
 # The style checks over our C++: what reads the outputs of the style lint
 # (//tools:style_checks.bzl) and holds them against the lists of the findings
 # we know of. //tools:style_checks_test judges the whole tree with it.
-load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
+load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library")
+load("//test/qemu:cc_test.bzl", "cc_test")
 load("//test/qemu:host_only.bzl", "HOST_ONLY_CC_COMPATIBLE")
 load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
 load("//tools:tree_files.bzl", "tree_files")

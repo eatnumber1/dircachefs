@@ -44,6 +44,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include "absl/container/btree_map.h"
 #include "absl/status/status.h"
@@ -121,6 +122,14 @@ class CostCounter final : public ProtocolEvents {
         temp_name_(absl::StrCat(name, ".tmp")),
         publishing_(publishing) {}
 
+  // Owning overload: closes `dir` when the CostCounter is destroyed.
+  CostCounter(FileDescriptor &&dir, std::string_view name,
+              Publishing publishing = Publishing::kEveryRequest)
+      : owned_dir_(std::move(dir)),
+        name_(name),
+        temp_name_(absl::StrCat(name, ".tmp")),
+        publishing_(publishing) {}
+
   // Writes the counts now: a new file in the directory, renamed over `name`.
   // Not OK if the file cannot be published (nothing is then left behind); OK
   // when there is no directory. The daemon calls it once at startup, so that
@@ -169,12 +178,17 @@ class CostCounter final : public ProtocolEvents {
   std::string Text() const;
 
  private:
+  absl::optional_ref<const FileDescriptor> Dir() const {
+    if (owned_dir_.has_value()) return *owned_dir_;
+    return dir_;
+  }
   void Write() const;
   // The inodes with a kernel lookup now (see the top of this file).
   int64_t LookupNodes() const;
   // The root's (nodeid 1) lookup count now, 0 when it has no entry.
   int64_t RootLookups() const;
 
+  std::optional<FileDescriptor> owned_dir_;
   absl::optional_ref<const FileDescriptor> dir_;
   std::string name_;
   std::string temp_name_;
@@ -191,8 +205,8 @@ class CostCounter final : public ProtocolEvents {
 };
 
 // The cost counter for the counters file `path` (empty: none, a counter that
-// writes nowhere). The file is replaced whole in its directory, which is held
-// open for good (the counter lives as long as the process). One a test named
+// writes nowhere). The file is replaced whole in its directory, which the
+// returned counter owns and closes when destroyed. One a test named
 // ($DCFS_COUNTERS_FILE, `named`) it needs, so a failure to open its directory
 // or to make the file aborts; one picked from the guest's directory is the
 // cost report's, which a daemon in another root (nfs_test's chroot has no

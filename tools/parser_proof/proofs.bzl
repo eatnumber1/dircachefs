@@ -14,7 +14,8 @@ load("@bedrock//bedrock/proof:bitcode.bzl", "NOT_BUILT_NATIVELY", "bitcode", "re
 load("@bedrock//bedrock/proof:crux.bzl", "crux_module", "crux_run", "heap_name", "reached_by_any", "reached_lines")
 load("@bedrock//bedrock/proof:proved_test.bzl", "ERRNOS_NOT_INLINED", "body_checks", "entry_of")
 load("@bedrock//bedrock/proof:verdict_test.bzl", "plant_source", "verdict_test")
-load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test")
+load("@rules_cc//cc:defs.bzl", "cc_library")
+load("//test/qemu:cc_test.bzl", "cc_test")
 load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
 
 # What gives an error its text, which status.cc calls itself: `not_inlined` of a
