@@ -81,7 +81,8 @@ total against the baseline stays CI's.
 
 The coverage gate compares only the total with the baseline, so a new uncovered
 branch can pass while the total stays above it. The diff-coverage check
-(`tools/bazel run //tools/diff_coverage:check`, step 25.39a) holds the rule that
+(`tools/bazel run //tools/diff_coverage:check`, step 25.39a), which is bedrock's
+with dcfs's directories and the list below, holds the rule that
 new code arrives covered ([never lower
 coverage](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/never-lower-coverage.md)), line by line: every added
 or touched line and every branch of one has a hit in the combined lcov report,
@@ -201,7 +202,7 @@ A change that only drops the qualifier of a namespace the range retires
 when no file of the head declares the namespace `testonly`, nested or inline
 declarations included), reflows the same tokens across lines, or edits a
 comment has no changed line to judge. `//tools:unchanged_lines`
-(`tools/unchanged_lines.h`) lists them for `git diff -U0 BASE HEAD`, the
+(bedrock's `unchanged_lines.h`) lists them for `git diff -U0 BASE HEAD`, the
 diff CI makes: per hunk, the added lines read as the removed ones once `Q::`
 or `dcfs::Q::` is deleted for each retired Q, either all of them (the same
 tokens, reflowed) or, when the hunk adds as many lines as it removes, line by
@@ -214,7 +215,7 @@ changes one such line in every file that includes it. The history gate asks
 that tool before it queries any tests: a file with no changed line left (a file
 that only loses lines, or that only moved, too) is skipped, with its tests; a
 file with no hunk that did not move (a mode change) is judged as it always was.
-`//tools/diff_coverage:check` asks the same tool and leaves those
+`//tools/diff_coverage:check` asks the same code and leaves those
 lines out of the changed lines, in CI as in the gate. A reflow that also
 changes a token, a qualifier of a namespace the head still declares, and a
 qualifier that is a member of another namespace (`absl::testonly::F`) stay
@@ -509,8 +510,6 @@ are prose: when a change touches one of those lines, add its row here.
 | `dcfs/fuse_dispatch.cc` | `!fs.HasReinstated() \|\| EndsAnOpen(request.op) \|\| fs.SettleReinstated();` | every request, with a row that cannot be read and without, is a proof's (tools/parser_proof/proof_only/harness_dispatch.cc): no test repeats it |
 | `dcfs/fuse_dispatch.cc` | `return ErrnoToStatus(` | every request, with a row that cannot be read and without, is a proof's (tools/parser_proof/proof_only/harness_dispatch.cc): no test repeats it |
 | `dcfs/fuse_dispatch.cc` | `EIO, "Could not read whether a removed object` | every request, with a row that cannot be read and without, is a proof's (tools/parser_proof/proof_only/harness_dispatch.cc): no test repeats it |
-| `tools/unchanged_lines_main.cc` | `ASSIGN_OR_RETURN(` | the error branch of each macro has no input: the environment is /proc/self/environ (as in weakens_main.cc), and once the diff of BASE..HEAD succeeded the greps at HEAD and the spawn of git fail only on resource exhaustion; the failures that can be caused (no git on the path, a bad revision, no such workspace, a bad argument) are tested in unchanged_lines_test |
-| `tools/unchanged_lines_main.cc` | `if (run.wait_status == 0 \|\| (grep && run.wait_status == kExitedWithOne)) {` | the third operand is git grep exiting with a status other than 0 and 1, which only a bad pattern or a corrupt repository gives; a bad revision (git diff) and no match (exit 1) are tested |
 | `tools/weakens_main.cc` | `ASSIGN_OR_RETURN(dcfs::FileDescriptor fd,` | open(2) of /proc/self/environ fails only without procfs, which the guest and the host have; the error branch of the macro has no input |
 | `tools/weakens_main.cc` | `ASSIGN_OR_RETURN(std::string text, dcfs::ReadAll(fd));` | read(2) of /proc/self/environ fails only on an I/O error or fault injection; the error branch of the macro has no input |
 | `tools/weakens_main.cc` | `if (!env_workspace.ok()) return NoVerdict(env_workspace.status());` | EnvValue fails only on the two exempt calls above; the branch has no input |
@@ -627,10 +626,8 @@ are prose: when a change touches one of those lines, add its row here.
 | `tools/banned_symbols.cc` | `if (!via.has_value() \|\| !GlobMatches(*via, function)) continue;` | UseWholeLines has returned already if one of the lines has no `via`; the test of it is there for the read of the optional behind it |
 | `tools/style/fake_bazel.cc` | `ASSIGN_OR_RETURN(` | the fake Bazel of style_check_main_test: its own setup failing (its environment, or the answers it is given) fails the test that runs it; nothing injects that |
 | `tools/style/scoped_check.cc` | `ASSIGN_OR_RETURN(ProgramRun run, RunProgram(argv.front(), argv, capture,` | RunProgram fails only when socketpair(2), fork(2), poll(2), read(2), send(2) or waitpid(2) does, which no test of this tool injects; the failing exit and the death by signal of the program are tested |
-| `tools/diff_coverage/check_main.cc` | `ASSIGN_OR_RETURN(dcfs::ProgramRun run,` | RunProgram fails only when socketpair(2), fork(2), poll(2), read(2), send(2) or waitpid(2) does, which no test of this tool injects; the failing exit status of the same calls and a missing program are tested (check_test) |
 | `tools/google_section_main.cc` | `ASSIGN_OR_RETURN(dcfs::ProgramRun run,` | RunProgram fails only for a full descriptor table or kernel memory; a pandoc that is missing or fails is a wait status, which rule_programs_test covers |
 | `tools/write_or_check.cc` | `ASSIGN_OR_RETURN(Environment environment, ReadEnvironment());` | /proc/self/environ unreadable does not happen on a Linux that has /proc |
-| `tools/diff_coverage/check_main.cc` | `ASSIGN_OR_RETURN(Environment environment, dcfs::ReadEnvironment());` | /proc/self/environ unreadable does not happen on a Linux that has /proc |
 | `tools/style/style_check_main.cc` | `ASSIGN_OR_RETURN(Environment environment, dcfs::ReadEnvironment());` | /proc/self/environ unreadable does not happen on a Linux that has /proc |
 | `tools/sqlite_proof/module_text.cc` | `ASSIGN_OR_RETURN(std::vector<std::string> arguments,` | SplitAtCommas fails only on an open bracket, and the line before has found the closing one of this list, so what is between them has none; an open bracket in the types and one in the list are tested (module_text_test) |
 | `tools/mutation/fixture.cc` | `(no coverage record)` | the fixture is input of cpp_mutants_test, which has the pinned clang print its AST and runs the mutation operators on that; nothing links or runs it, so no instrumented binary contains it |

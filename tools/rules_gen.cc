@@ -865,7 +865,7 @@ std::string_view OwnCheck(std::string_view label) {
     return "//tools:banned_symbols_test";
   }
   if (label == "//tools/coverage:diff_coverage_test") {
-    return "//tools/diff_coverage:diff_coverage_test";
+    return "//tools/diff_coverage:check_test";
   }
   if (label == "groundrules:totw_citations") {
     return "//tools:totw_citations_test";

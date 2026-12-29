@@ -26,7 +26,7 @@ exports_files([
     ".mergify.yml",  # //tools/ci_workflow
     "buildbuddy.yaml",  # //tools/ci_workflow
     ".gitignore",  # //tools:gitignore_test
-    "docs/coverage.md",  # //tools/diff_coverage:diff_coverage_test (25.39a)
+    "docs/coverage.md",  # //tools/diff_coverage:check_test (25.39a)
     "docs/limitations.md",  # //man:dcfs_8, //tools:repo_shape_test
     "docs/manual.md",  # //man:dcfs_8, //dcfs/testonly:cache_marks_test
     "docs/nfs-source.md",  # //dcfs/testonly:cache_marks_test

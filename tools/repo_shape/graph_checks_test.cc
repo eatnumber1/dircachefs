@@ -171,7 +171,7 @@ TEST(MechanizedLabels, TakesABuildCheckOfBedrock) {
 TEST(MechanizedLabels, TakesACheckOfBedrockForDcfssOwn) {
   EXPECT_THAT(Labels("//tools/banned_symbols:banned_symbols_test.bzl"),
               IsEmpty());
-  // The graph has no //tools/diff_coverage:diff_coverage_test.
+  // The graph has no //tools/diff_coverage:check_test.
   EXPECT_THAT(Labels("//tools/coverage:diff_coverage_test"),
               ElementsAre(HasSubstr(", which is no test of ")));
 }
