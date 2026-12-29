@@ -60,6 +60,8 @@ struct SetattrGhost {
 
   // The world.
   Attributes before;
+  // What the row has of it while its attributes are unknown.
+  Attributes last_recorded;
   Attributes after;
   bool no_times = false;
   bool capability_absent = false;

@@ -1100,6 +1100,7 @@ cc_library(
         "@absl//absl/functional:overload",
         "@absl//absl/log",
         "@absl//absl/status",
+        "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
         "@absl//absl/time",
         "@bedrock//bedrock:clock_reading",
