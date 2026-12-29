@@ -73,17 +73,21 @@ dcfs/mounts_below_test.cc | written before the check came | step_numbers_in_comm
 dcfs/proc_status_test.cc | older than the rule, whose count only shrinks | kernel_citation_form | 1
 dcfs/protocol_events.h | written before the check came | step_numbers_in_comments | 10
 dcfs/subprocess_test.cc | a test sets errno in a --wrap fake of a libc call, or reads it after one it makes | errno_outside_wrappers | 1
+dcfs/subprocess_test.cc | to be removed: DCFS_SUBPROCESS_CALLERS and environ | environment_variables | 7
 dcfs/syslog_sink_test.cc | a test sets errno in a --wrap fake of a libc call, or reads it after one it makes | errno_outside_wrappers | 1
 dcfs/testonly/BUILD.bazel | written before the check came | step_numbers_in_comments | 2
 dcfs/testonly/backing_fixture.h | older than the rule, whose count only shrinks | kernel_citation_form | 2
+dcfs/testonly/checking_observers.cc | to be removed: DCFS_COUNTERS_FILE, DCFS_COUNTERS_DIR | environment_variables | 3
 dcfs/testonly/dir_cache_fs_test_fixture.cc | a test sets errno in a --wrap fake of a libc call, or reads it after one it makes | errno_outside_wrappers | 2
 dcfs/testonly/dir_cache_fs_test_fixture.h | a test sets errno in a --wrap fake of a libc call, or reads it after one it makes | errno_outside_wrappers | 4
 dcfs/testonly/dir_cache_fs_test_fixture.h | older than the check | shared_ownership_without_reason | 3
 dcfs/testonly/fs_faults.cc | a test sets errno in a --wrap fake of a libc call, or reads it after one it makes | errno_outside_wrappers | 11
 dcfs/testonly/hold_hooks.cc | a --wrap fake sets errno as the libc call it stands for does | errno_outside_wrappers | 1
+dcfs/testonly/hold_hooks.cc | to be removed: DCFS_HOLD_DIR, DCFS_HOLD_CACHE_PREFIX, DCFS_COUNTERS_DIR | environment_variables | 4
 dcfs/testonly/hypervisor.h | older than the rule, whose count only shrinks | kernel_citation_form | 1
 dcfs/testonly/invariant_checker.cc | written before the check came | step_numbers_in_comments | 1
 dcfs/testonly/invariant_checker.h | written before the check came | step_numbers_in_comments | 4
+dcfs/testonly/main_recorder.cc | to be removed: DCFS_TRACE_FILE, DCFS_TRACE_ID | environment_variables | 2
 dcfs/testonly/probe_fails_once.cc | written before the check came | step_numbers_in_comments | 1
 dcfs/testonly/sql_exhaustive_check_test.cc | older than the check | shared_ownership_without_reason | 1
 dcfs/testonly/sql_exhaustive_check_test.cc | older than the check | variant_tests | 1
@@ -92,6 +96,7 @@ dcfs/testonly/trace_recorder.h | written before the check came | step_numbers_in
 dcfs/testonly/trace_recorder_test.cc | written before the check came | step_numbers_in_comments | 7
 dcfs/ubsan_runtime_test.cc | written before the check came | step_numbers_in_comments | 1
 dcfs/umount_helper.cc | the daemon's own: O_EXCL makes the name of the pending lock file right whatever it is, and random bits only keep two starts from meeting | unseeded_random | 1
+dcfs/umount_helper.cc | third party: passes the caller's environment unchanged to util-linux umount(8) | environment_variables | 1
 dcfs/umount_helper.h | written before the check came | step_numbers_in_comments | 1
 docs/abseil-utilities.md | wrapped before the check came | split_code_spans | 2
 docs/abseil-utilities.md | written before the check came | repo_line_citations | 19
@@ -489,50 +494,151 @@ formal/dcfs_sync.tla | older than the rule, whose count only shrinks | kernel_ci
 formal/known_bugs/sync_aged_clears_young.tla | older than the rule, whose count only shrinks | kernel_citation_form | 1
 formal/known_bugs/sync_straddles_attach.tla | older than the rule, whose count only shrinks | kernel_citation_form | 1
 formal/known_bugs/sync_written_row_on_commit.tla | older than the rule, whose count only shrinks | kernel_citation_form | 1
+formal/spec_check/code_operators_test.cc | to be removed: UNNAMED | environment_variables | 1
+formal/spec_check/model_specs_test.cc | to be removed: TLC_RUNS_QUERY, SANY_DUMP | environment_variables | 2
+formal/spec_check/module_chain_test.cc | to be removed: CHAIN | environment_variables | 1
 formal/spec_check/spec_check.cc | written before the check read this directory | fixed_arrays | 1
+formal/spec_check/spec_check_test.cc | to be removed: SANY_DUMP | environment_variables | 1
 formal/trace.bzl | wrapped before the check came | long_lines | 4
 test/qemu/BUILD.bazel | wrapped before the check came | long_lines | 1
 test/qemu/BUILD.bazel | written before the check came | step_numbers_in_comments | 16
 test/qemu/README.md | wrapped before the check came | long_lines | 16
 test/qemu/README.md | wrapped before the check came | split_code_spans | 15
 test/qemu/README.md | written before the check came | markdown_form | 7
+test/qemu/coverage_pipeline_test.cc | to be removed: LLVM_PROFDATA, LLVM_COV, BUSYBOX | environment_variables | 3
 test/qemu/crash_states.c | written before the check came | long_comment_blocks | 1
 test/qemu/crash_states.c | written before the check came | step_numbers_in_comments | 1
+test/qemu/crash_states_test.cc | to be removed: CRASH_STATES | environment_variables | 2
+test/qemu/glibc_sources_test.cc | to be removed: DCFS_SYSROOT | environment_variables | 1
 test/qemu/guest/caller_capabilities_test.cc | older than the rule, whose count only shrinks | kernel_citation_form | 3
+test/qemu/guest/cancel_inventory_test.cc | to be removed: DCFS_COUNTERS_DIR | environment_variables | 2
 test/qemu/guest/crashed_daemon_test.cc | written before the check came | long_comment_blocks | 1
 test/qemu/guest/cthon04_test.cc | older than the check | variant_tests | 1
+test/qemu/guest/daemon_costs.cc | to be removed: DCFS_COVERAGE, DCFS_COUNTERS_FILE | environment_variables | 3
+test/qemu/guest/dcfs_xfstests_main.cc | to be removed: COST_CGROUP | environment_variables | 1
 test/qemu/guest/fsck_source_fault_test.cc | a test sets errno in a --wrap fake of a libc call, or reads it after one it makes | errno_outside_wrappers | 1
+test/qemu/guest/kernel_cache_test.cc | to be removed: DCFS_HOLD_DIR | environment_variables | 1
 test/qemu/guest/kernel_facts_dead_mount_test.cc | older than the check | variant_tests | 1
+test/qemu/guest/kernel_facts_fuse_test.cc | to be removed: DCFS_COUNTERS_FILE | environment_variables | 1
 test/qemu/guest/kernel_facts_test.cc | older than the rule, whose count only shrinks | kernel_citation_form | 40
+test/qemu/guest/lifecycle_test.cc | third party: libfuse reads FUSE_URING_ENABLE to enable FUSE over io_uring | environment_variables | 2
+test/qemu/guest/mount_dcfs_systemd_test.cc | third party: systemd reads SYSTEMD_DEFAULT_MOUNT_RATE_LIMIT_BURST from PID 1's environment | environment_variables | 1
+test/qemu/guest/poison_cache_test.cc | to be removed: DCFS_HOLD_DIR, DCFS_HOLD_CACHE_PREFIX | environment_variables | 2
+test/qemu/guest/reclaim.cc | to be removed: RECLAIM_BASE | environment_variables | 1
 test/qemu/guest/removed_test.cc | older than the rule, whose count only shrinks | kernel_citation_form | 1
 test/qemu/guest/removed_test.cc | written before the check came | long_comment_blocks | 1
+test/qemu/guest/rename_crash_test.cc | to be removed: DCFS_HOLD_DIR, DCFS_HOLD_CACHE_PREFIX | environment_variables | 2
+test/qemu/guest/shutdown_abort_test.cc | to be removed: DCFS_HOLD_DIR, DCFS_HOLD_CACHE_PREFIX | environment_variables | 2
+test/qemu/guest/startup_window_test.cc | to be removed: DCFS_HOLD_DIR, DCFS_HOLD_CACHE_PREFIX | environment_variables | 6
+test/qemu/guest/stress_checks_test.cc | to be removed: TESTUTIL | environment_variables | 1
 test/qemu/guest/sync_point_cost_test.cc | older than the rule, whose count only shrinks | kernel_citation_form | 17
 test/qemu/guest/sync_point_counts.cc | older than the rule, whose count only shrinks | kernel_citation_form | 29
 test/qemu/guest/sync_point_counts_test.cc | older than the rule, whose count only shrinks | kernel_citation_form | 14
+test/qemu/guest/xfstests_mount_main.cc | to be removed: DCFS_XFSTESTS_TIMES (also preserves xfstests environment) | environment_variables | 1
+test/qemu/guest/xfstests_mount_wrapper.cc | to be removed: DCFS_BACKINGS, DCFS_XFSTESTS_TIMES, COST_CGROUP | environment_variables | 3
+test/qemu/guest_image_symbols_test.cc | to be removed: READELF, SYMBOLIZER, BUSYBOX and 2 more | environment_variables | 8
+test/qemu/guest_margin_boots_test.cc | to be removed: GUEST_MARGIN_BOOTS, GUEST_MARGIN_KERNEL_CONFIG, GUEST_MARGIN_KERNEL_RELEASE | environment_variables | 4
+test/qemu/guest_margin_test.cc | to be removed: GUEST_MARGIN_SIZES, GUEST_MARGIN_TABLE, GUEST_MARGIN_FLOOR_MB and 2 more | environment_variables | 6
+test/qemu/kernel_not_on_test.cc | to be removed: NOT_ON_FILE, NOT_ON_ROWS | environment_variables | 2
+test/qemu/ltp_locks_initramfs_test.cc | to be removed: LTP_INITRAMFS_CPIO, LTP_MODULES_CPIO, LTP_INITRAMFS_GZ | environment_variables | 6
+test/qemu/pynfs_shards_test.cc | to be removed: PYNFS_LIST, PYNFS_SHARDS, PYNFS_BASELINE and 1 more | environment_variables | 7
+test/qemu/sqlite_rootfs_test.cc | to be removed: DEBUGFS, SQLITE_ROOTFS, SQLITE_GROUPS and 1 more | environment_variables | 6
+test/qemu/xfstests_costs_test.cc | to be removed: XFSTESTS_COSTS | environment_variables | 1
+test/qemu/xfstests_shards_test.cc | to be removed: XFSTESTS_SHARD_COUNT, XFSTESTS_HEAVY, XFSTESTS_SHARD_CMDLINE and 6 more | environment_variables | 9
+test/qemu/xfstests_tags_test.cc | to be removed: BUILD_FILE | environment_variables | 1
 third_party/act/README.md | written before the check came | markdown_form | 2
 third_party/act/runner_image.txt | the image that the runner is pinned to, whose reader takes each line for data | shrink_only_markers | 1
 third_party/debian_cloud/BUILD.bazel | written before the check came | step_numbers_in_comments | 1
 third_party/lkl/BUILD.bazel | unpacks a part of an archive with the programs that genrules have; older than the check | shell_in_rules | 1
 third_party/llvm/BUILD.bazel | the test reads MODULE.bazel alone | uncached_tests | 1
+third_party/sqlite_src/gen_sources.cc | to be removed: TOP, TCLSH, MKSOURCEID and 2 more (also passes third party: Tcl TCL_LIBRARY) | environment_variables | 8
+third_party/sqlite_src/identity_test.cc | to be removed: MANIFEST_UUID, SOURCE_ID | environment_variables | 2
+third_party/sqlite_src/lists_test.cc | to be removed: MAIN_MK, LISTS_BZL | environment_variables | 2
+third_party/sqlite_src/testfixture_test.cc | to be removed: TCL_INIT, TESTFIXTURE, SELECT1 | environment_variables | 3
+third_party/tcl/lists_test.cc | to be removed: MAKEFILE_IN, SOURCES_BZL | environment_variables | 2
+third_party/tcl/tclsh_test.cc | to be removed: TCL_INIT, TCLSH | environment_variables | 3
 third_party/tlaplus/tlc.bzl | written before the check came | long_comment_blocks | 1
 third_party/tlaplus/tlc.bzl | written before the check came | step_numbers_in_comments | 2
 tools/BUILD.bazel | the test asks git which files it tracks, which no target names | uncached_tests | 3
 tools/BUILD.bazel | wrapped before the check came | long_lines | 1
 tools/BUILD.bazel | written before the check came | step_numbers_in_comments | 9
+tools/act_launcher_main.cc | to be removed: DCFS_ACT_STATE, DCFS_ACT_MEMORY, DCFS_CI_BAZELRC and 1 more | environment_variables | 4
+tools/act_launcher_test.cc | to be removed: ACT_LAUNCHER, FAKE_TOOLS, ACT_TARGET | environment_variables | 3
 tools/agents/README.md | written before the check came | markdown_form | 1
 tools/agents/bash_guard.py | Python from before the freeze; a port takes the row out | python_frozen | 1
+tools/agents/hook_test.cc | to be removed: SETTINGS, HOOK | environment_variables | 2
+tools/apalache_test_main.cc | to be removed: APALACHE_EXPECT, APALACHE_LENGTH, APALACHE_OUTPUT | environment_variables | 3
+tools/apalache_test_runner_test.cc | to be removed: APALACHE_TEST_TOOL | environment_variables | 2
+tools/approved_macros_main.cc | third party: Bazel gives the checkout in BUILD_WORKSPACE_DIRECTORY | environment_variables | 1
+tools/approved_macros_test.cc | to be removed: MACROS, CLANG_TIDY, STYLE_CHECKS_BZL and 1 more | environment_variables | 5
+tools/approved_settings_fixture.cc | to be removed: DCFS_UNAPPROVED_FIXTURE_ENV (test fixture for ApprovedSettings) | environment_variables | 1
+tools/badges/badge_json_test.cc | to be removed: TESTDATA, BADGE_JSON | environment_variables | 2
 tools/base/fhtest.c | an unmodified copy with the header that its upstream gave it | spdx_licenses | 1
 tools/base/fhtest.c | written before the check came | long_comment_blocks | 1
 tools/base/nfs_stock_trace.cc | older than the rule, whose count only shrinks | kernel_citation_form | 2
 tools/base/nfs_stock_trace_test.cc | a test fakes or reads the errno of a libc call it makes | errno_outside_wrappers | 4
 tools/base/nfs_stock_trace_test.cc | older than the rule, whose count only shrinks | kernel_citation_form | 1
 tools/bazel | shell from before the freeze of 2026-10-31 | shell_in_the_tree | 1
+tools/bazel_script_test.cc | to be removed: PRINT_LAUNCH, BAZEL_SCRIPT | environment_variables | 5
+tools/buildbuddy_log_main.cc | third party: POSIX HOME and PATH for ~/.bazelrc and curl, and forwards the environment to curl | environment_variables | 1
+tools/buildbuddy_log_test.cc | to be removed: FAKE_CURL | environment_variables | 1
+tools/cache_trust_test.cc | to be removed: ROW_EXAMPLE | environment_variables | 1
+tools/captured_run_test.cc | to be removed: CAPTURED_RUN | environment_variables | 1
+tools/ci_kernel_key.cc | to be removed: DCFS_KERNEL_TARGETS | environment_variables | 1
+tools/ci_kernel_key_main.cc | to be removed: passes DCFS_KERNEL_TARGETS (also third party: Bazel BUILD_WORKSPACE_DIRECTORY and PATH) | environment_variables | 1
+tools/ci_kernel_key_test.cc | to be removed: BUSYBOX | environment_variables | 1
+tools/ci_noisy_test.cc | to be removed: CI_NOISY | environment_variables | 2
+tools/ci_profile_test.cc | to be removed: CI_PROFILE, EXPECTED, FIXTURE | environment_variables | 5
 tools/ci_profile_testdata/expected.md | wrapped before the check came | long_lines | 1
+tools/ci_program.cc | to be removed: passes DCFS_CI_KVM, DCFS_CI_EXECUTORS and DCFS_CI_PROFILE (also third party: GitHub Actions GITHUB_STEP_SUMMARY, Bazel BUILD_WORKSPACE_DIRECTORY and PATH) | environment_variables | 1
+tools/ci_signal_child.cc | to be removed: CI_SIGNAL_CHILD_DIES | environment_variables | 1
+tools/ci_system_host.cc | to be removed: DCFS_CI_KVM, DCFS_CI_EXECUTORS, DCFS_CI_PROFILE | environment_variables | 3
+tools/ci_workflow/kernel_cache_test.cc | to be removed: CACHED_KERNELS | environment_variables | 1
+tools/ci_workflow/statements_test.cc | to be removed: BUILDBUDDY | environment_variables | 1
+tools/clang_tidy_inventory_test.cc | to be removed: CLANG_TIDY, CONFIG, INVENTORY | environment_variables | 4
+tools/commit_msg_hook.cc | third party: git is found by PATH | environment_variables | 1
+tools/commit_subjects_main.cc | third party: git is found by PATH, and Bazel gives the checkout in BUILD_WORKSPACE_DIRECTORY | environment_variables | 1
 tools/commit_subjects_test.cc | older than the check | variant_tests | 5
+tools/commit_subjects_test.cc | to be removed: COMMIT_SUBJECTS | environment_variables | 1
 tools/coverage_gate_fixtures/baseline.txt | an input of a test, whose reader takes each line for data | shrink_only_markers | 1
+tools/coverage_gate_test.cc | to be removed: COVERAGE_GATE_TOOL | environment_variables | 1
+tools/dcfs_bench_args_test.cc | to be removed: DCFS_BENCH | environment_variables | 1
+tools/dedup/defined_functions_test.cc | to be removed: DEFINED_FUNCTIONS | environment_variables | 1
+tools/dedup/report_test.cc | to be removed: REPORT, FUNCTIONS | environment_variables | 2
+tools/dedup/similar_functions_test.cc | to be removed: SIMILAR_FUNCTIONS | environment_variables | 1
+tools/deny_list_settings_test.cc | to be removed: DENY_LIST, SETTINGS | environment_variables | 2
+tools/dependents_golden_test.cc | to be removed: GRAPH, GOLDEN, MESSAGE and 1 more | environment_variables | 5
+tools/diff_coverage/check_test.cc | to be removed: CHECK, EXEMPTIONS, WORKFLOW | environment_variables | 6
+tools/disk_cache_artifact_main.cc | to be removed: DCFS_DISK_ARTIFACTS (also third party: GitHub Actions GITHUB_REPOSITORY and GITHUB_REF, and PATH) | environment_variables | 2
+tools/downloader_config_test.cc | to be removed: DOWNLOADER_CONFIG, BAZELRC | environment_variables | 3
+tools/drop_llvm_archive_test.cc | to be removed: DROP_LLVM_ARCHIVE | environment_variables | 1
+tools/fake_curl.cc | third party: Bazel gives TEST_TMPDIR, and the fake curl records the environment passed to curl | environment_variables | 2
+tools/fake_hook_bazel.cc | to be removed: FAKE_BAZEL_LOG, FAKE_BAZEL_FAILS, BUILT | environment_variables | 4
+tools/faulty_git.cc | to be removed: GIT_CALLS, FAIL_AT, REAL_GIT | environment_variables | 4
+tools/flags_consistency_test.cc | to be removed: MAIN_CC, MANUAL, MOUNT_DCFS_CC | environment_variables | 3
+tools/format_main.cc | third party: git is found by PATH, and Bazel gives the checkout in BUILD_WORKSPACE_DIRECTORY | environment_variables | 1
+tools/format_test.cc | to be removed: CLANG_FORMAT, STYLE, BUILDIFIER and 1 more | environment_variables | 4
+tools/gate_child.cc | third party: applies the child environment before execv for git, Bazel and systemd busctl | environment_variables | 1
 tools/gated_files.h | written before the check came | step_numbers_in_comments | 1
+tools/gated_files_main.cc | third party: git is found by PATH, and Bazel gives the checkout in BUILD_WORKSPACE_DIRECTORY | environment_variables | 1
 tools/githooks/commit-msg | shell from before the freeze of 2026-10-31 | shell_in_the_tree | 1
 tools/githooks/reference-transaction | shell from before the freeze of 2026-10-31 | shell_in_the_tree | 1
+tools/githooks_test.cc | to be removed: INSTALL_HOOKS | environment_variables | 2
+tools/gitignore_test.cc | to be removed: GITIGNORE | environment_variables | 1
+tools/graph_diff_graph_test.cc | to be removed: TEST_GRAPH_JSON | environment_variables | 2
+tools/grows_main.cc | third party: git is found by PATH, and Bazel gives the checkout in BUILD_WORKSPACE_DIRECTORY | environment_variables | 1
+tools/guest_limits_test.cc | to be removed: TEST_GRAPH, GUEST_LIMITS | environment_variables | 2
+tools/helpers/catalogue_test.cc | to be removed: DECLARED_HELPERS, CATALOGUE_SOURCE, HELPERS | environment_variables | 5
+tools/helpers/tree_catalogue_test.cc | to be removed: HELPERS | environment_variables | 1
+tools/history_gate_bazel.cc | to be removed: TREE_LOG, FIXTURE_FIFO, FAKE_VANISH_AFTER and 40 more | environment_variables | 47
+tools/history_gate_fixture.cc | to be removed: FIXTURE_LOG, FIXTURE_CRASH, FIXTURE_HANG and 14 more | environment_variables | 24
+tools/history_gate_lib_test.cc | to be removed: WEAKENS_CONF, BAZELRC, AFTER_LOST_INPUTS | environment_variables | 3
+tools/history_gate_main.cc | to be removed: HISTORY_GATE_* handover variables (also third party: Bazel BUILD_WORKING_DIRECTORY, PATH, TMPDIR, XDG_RUNTIME_DIR and DBUS_SESSION_BUS_ADDRESS) | environment_variables | 1
+tools/history_gate_test.cc | to be removed: SCRIPTED_PROGRAM, FAKE_BAZEL, HISTORY_GATE and 8 more | environment_variables | 35
+tools/hooked_repo.cc | to be removed: WEAKENS_CONF, INSTALL_HOOKS, FAKE_BAZEL and 1 more | environment_variables | 5
+tools/install_hooks.cc | third party: git is found by PATH, and Bazel gives the checkout in BUILD_WORKSPACE_DIRECTORY | environment_variables | 1
+tools/java_tool_test.cc | to be removed: JAVA_TOOL, FAKE_JAVA | environment_variables | 2
+tools/judge_submits_test.cc | to be removed: JUDGE_SUBMITS | environment_variables | 1
 tools/kernel_bugs/BUILD.bazel | written before the check came | step_numbers_in_comments | 1
 tools/kernel_bugs/btrfs_failed_inode_read/BUILD.bazel | written before the check came | step_numbers_in_comments | 1
 tools/kernel_bugs/btrfs_failed_inode_read/README.md | older than the rule, whose count only shrinks | kernel_citation_form | 1
@@ -548,21 +654,98 @@ tools/kernel_bugs/ext4_casefold_tune/casefold_helper.c | written before the chec
 tools/kernel_bugs/ext4_casefold_tune/reproduce.sh | shell from before the freeze of 2026-10-31 | shell_in_the_tree | 1
 tools/kernel_bugs/ext4_casefold_tune/reproduce.sh | wrapped before the check came | long_lines | 1
 tools/kernel_bugs/ext4_casefold_tune/reproduce.sh | written before the check came | long_comment_blocks | 1
+tools/kernel_pins_test.cc | to be removed: KERNEL_NAMES, DEFAULT_KERNEL, KERNEL_SERIES and 1 more | environment_variables | 4
+tools/last_judged_main.cc | third party: GitHub Actions gives GITHUB_REPOSITORY, Bazel gives BUILD_WORKSPACE_DIRECTORY, and gh and git use PATH | environment_variables | 1
 tools/licence_use/BUILD.bazel | the test reads MODULE.bazel alone | uncached_tests | 1
 tools/licence_use/header_uses_test.cc | older than the check | shared_ownership_without_reason | 1
+tools/licence_use/header_uses_test.cc | to be removed: HEADER_USES | environment_variables | 1
+tools/licence_use/tree_test.cc | to be removed: SHIPPED, SOURCES, APPROVED_FIXTURE and 4 more | environment_variables | 11
+tools/lifetime_table_deps_test.cc | to be removed: LIFETIME_TABLE_DEPS, LIFETIME_TABLE_GOLDEN | environment_variables | 2
+tools/lint_config_test.cc | to be removed: CLANG_TIDY, BEDROCK_CLANG_TIDY, MACROS | environment_variables | 3
+tools/main_guard.cc | third party: git is found by PATH | environment_variables | 1
+tools/man_page_test.cc | to be removed: PAGE | environment_variables | 1
+tools/man_source_test.cc | to be removed: MAN_SOURCE | environment_variables | 1
+tools/manual_tests_accounted_test.cc | to be removed: DAILY_ROOTS | environment_variables | 1
 tools/mutation/BUILD.bazel | written before the check came | step_numbers_in_comments | 1
 tools/mutation/README.md | wrapped before the check came | long_lines | 8
 tools/mutation/README.md | wrapped before the check came | split_code_spans | 5
 tools/mutation/README.md | written before the check came | markdown_form | 6
 tools/mutation/README.md | written before the check came | repo_line_citations | 17
+tools/mutation/command_harness_test.cc | to be removed: NONESUCH, LINKED, GONE | environment_variables | 5
+tools/mutation/cpp_arid_test.cc | to be removed: ARID | environment_variables | 1
+tools/mutation/cpp_mutants_test.cc | to be removed: CLANG_FILES, FIXTURE, ARID | environment_variables | 3
+tools/mutation/equivalent_test.cc | to be removed: EQUIVALENT | environment_variables | 1
 tools/mutation/fixture.cc | written before the check came | step_numbers_in_comments | 1
 tools/mutation/fixture_macros.h | written before the check came | step_numbers_in_comments | 1
+tools/mutation/mutate_generate_test.cc | to be removed: TINY_TLA, TLA_ARID, TLA_SETS and 4 more | environment_variables | 10
+tools/mutation/mutate_main.cc | third party: Bazel gives BUILD_WORKSPACE_DIRECTORY and BUILD_WORKING_DIRECTORY, and POSIX gives PATH and TMPDIR | environment_variables | 1
+tools/mutation/mutate_main_test.cc | to be removed: MUTATE | environment_variables | 4
+tools/mutation/mutate_tla_e2e_test.cc | to be removed: TINY_TLA, TINY_CFG, TLA_ARID and 3 more | environment_variables | 6
+tools/mutation/tla_operators_test.cc | to be removed: SNIPPETS, TLA_SETS, DCFS_MODULES | environment_variables | 3
+tools/mutation/tla_rules_test.cc | to be removed: TLA_ARID | environment_variables | 1
+tools/mutation/workflow_steps_main.cc | third party: GitHub Actions gives GITHUB_REPOSITORY and GITHUB_RUN_ID, Bazel gives BUILD_WORKING_DIRECTORY, and gh uses PATH | environment_variables | 1
+tools/mutation/workflow_steps_test.cc | to be removed: WORKFLOW_STEPS | environment_variables | 4
+tools/no_remote_exec_accel_test.cc | to be removed: TREE_ANCHOR | environment_variables | 1
+tools/parser_proof/linked_licences_tree_test.cc | to be removed: LINKED, FILES, REPOSITORIES and 1 more | environment_variables | 4
+tools/parser_proof/proof_only/syscalls_umount_wait.cc | third party: proof stub for dcfs/umount_helper.cc passing the caller's environment to util-linux umount(8) | environment_variables | 1
+tools/parser_proof/replaced_names_test.cc | to be removed: REPLACED, WRITTEN, BESIDE and 1 more | environment_variables | 4
+tools/print_launch.cc | to be removed: LAUNCH_LOG, LAUNCH_INTERRUPTED (also third party: Bazelisk BAZEL_REAL and BAZELISK_SKIP_WRAPPER) | environment_variables | 5
+tools/proof_libraries_test.cc | to be removed: PROOF_RULES | environment_variables | 1
+tools/release/bundle_test.cc | to be removed: BUNDLE, READELF, DCFS_LICENSE and 1 more | environment_variables | 4
+tools/release/notices_test.cc | to be removed: COMPONENTS, LINKED_DEPS, LICENSES and 1 more | environment_variables | 4
 tools/repo_shape/BUILD.bazel | the test reads every file that git tracks, which no target names | uncached_tests | 3
+tools/repo_shape/every_file_test.cc | to be removed: MODULE_BAZEL, SHARED_RULES, REPO_SHAPE | environment_variables | 3
+tools/repo_shape/graph_test.cc | to be removed: ALL_FILES, MODULE_FILES, SHARED_RULES and 1 more | environment_variables | 4
+tools/repo_shape/repo_shape_main.cc | to be removed: SHARED_RULES (also third party: Bazel BUILD_WORKSPACE_DIRECTORY) | environment_variables | 2
+tools/repo_shape/repo_shape_main_test.cc | to be removed: REPO_SHAPE | environment_variables | 2
 tools/repo_shape/settings_read_test.cc | older than the check | variant_tests | 1
+tools/repo_shape/settings_read_test.cc | to be removed: /proc/self/environ, /proc/thread-self/environ and /proc/1/environ test input literals for SettingsReadBy | environment_variables | 4
+tools/repo_shape/shipped_sources_test.cc | to be removed: SHIPPED_SOURCES, SETTINGS_FIXTURE | environment_variables | 2
+tools/repo_shape_test.cc | to be removed: ALL_FILES, SHARED_RULES | environment_variables | 2
+tools/repro_compare_self_check_test.cc | to be removed: REPRO_DATE_FIXTURE | environment_variables | 1
+tools/reproducer_test.cc | to be removed: BUSYBOX, REPRODUCER, SEARCHES | environment_variables | 4
+tools/reproducible_build_test.cc | to be removed: REPRODUCIBLE_BUILD | environment_variables | 1
+tools/rule_programs_test.cc | to be removed: RULES_GEN, PANDOC | environment_variables | 2
 tools/sbom/BUILD.bazel | the two tests read MODULE.bazel alone, for the pins | uncached_tests | 2
 tools/sbom/README.md | wrapped before the check came | split_code_spans | 1
 tools/sbom/README.md | written before the check came | markdown_form | 3
+tools/sbom/fake_git.cc | to be removed: PINS, MOVED | environment_variables | 3
+tools/sbom/osv_inputs_test.cc | to be removed: CONFIG, FIXTURE | environment_variables | 2
+tools/sbom/sbom_main.cc | to be removed: DEBS (also third party: git is found by PATH) | environment_variables | 2
+tools/sbom/sbom_test.cc | to be removed: PINS, TOOLCHAIN, TOOLCHAIN_FILES | environment_variables | 3
+tools/sbom/sbom_tool_test.cc | to be removed: FAKE_GIT, DEBS, PINS and 2 more | environment_variables | 7
 tools/script_test.cc | a test fakes or reads the errno of a libc call it makes | errno_outside_wrappers | 2
+tools/script_test.cc | to be removed: a variable by a name that is not in the call | environment_variables | 1
+tools/shipped_binaries_test.cc | to be removed: BUILD_FILES, SHIPPED_BINARIES | environment_variables | 2
+tools/shipped_deps_test.cc | to be removed: GRAPH, SHIPPED_DEPS | environment_variables | 2
+tools/shipped_glibc_test.cc | to be removed: READELF, BINARIES | environment_variables | 3
+tools/sqlite_proof/prepare_module_test.cc | to be removed: PREPARE_MODULE | environment_variables | 2
+tools/stage.cc | third party: Bazel gives TEST_SRCDIR, TEST_TMPDIR, TEST_WORKSPACE, XML_OUTPUT_FILE and COVERAGE_DIR to the test stager | environment_variables | 1
+tools/stage_main_test.cc | third party: sets Bazel's TEST_SRCDIR, TEST_WORKSPACE and TEST_TMPDIR when launching the stage binary | environment_variables | 1
+tools/stage_probe_test.cc | to be removed: DCFS_STAGED (also third party: Bazel TEST_SRCDIR and HOME) | environment_variables | 1
+tools/style/fake_bazel.cc | to be removed: ANSWERS | environment_variables | 2
+tools/style/sanitizer_flags_test.cc | to be removed: BAZELRC, STYLE_BZL, SANITIZED_BZL and 1 more | environment_variables | 4
+tools/style/style_check_main.cc | third party: Bazel gives BUILD_WORKSPACE_DIRECTORY and BUILD_WORKING_DIRECTORY | environment_variables | 1
+tools/style/style_check_main_test.cc | to be removed: FAKE_BAZEL, STYLE_CHECK | environment_variables | 3
+tools/supported_filesystems_test.cc | to be removed: SUITE_TESTS | environment_variables | 1
+tools/sysroot_objects_test.cc | to be removed: NM, EXPECTED, BINARIES | environment_variables | 4
+tools/test_environment.cc | to be removed: a variable by a name that is not in the call | environment_variables | 1
+tools/test_environment_test.cc | to be removed: DCFS_NO_SUCH_VARIABLE | environment_variables | 2
+tools/test_needs_test.cc | to be removed: XFSTESTS_SCRIPTS, TEST_GRAPH, TREE_ANCHOR and 2 more | environment_variables | 5
+tools/test_scope_test.cc | to be removed: BUILDOZER | environment_variables | 1
+tools/testonly/fake_act_tools_main.cc | to be removed: FAKE_OUTPUT, FAKE_FAILS | environment_variables | 2
+tools/testonly/fake_java_main.cc | to be removed: FAKE_JAVA_OUTPUT, FAKE_JAVA_ERROR, FAKE_JAVA_WAITS and 2 more | environment_variables | 5
+tools/tlc_patches_test.cc | to be removed: JDK_FILES, PATCHES, STRAY_WAKE | environment_variables | 3
+tools/tlc_test_main.cc | to be removed: DCFS_TLC_TEST_OPTIONS | environment_variables | 1
+tools/tlc_test_runner_test.cc | to be removed: TLC_TEST_TOOL, TLC_RUN_TOOL, FAKE_JAVA | environment_variables | 4
+tools/trace_validate_main.cc | to be removed: DCFS_TRACE_VALIDATE_OPTIONS | environment_variables | 2
+tools/tree_files_test.cc | to be removed: MODULE_BAZEL | environment_variables | 1
+tools/trim_disk_cache_test.cc | to be removed: TRIM_DISK_CACHE | environment_variables | 4
+tools/unchanged_lines_test.cc | to be removed: UNCHANGED_LINES | environment_variables | 1
+tools/unrun_exact_pins_test.cc | to be removed: SUITE_TESTS, TREE_ANCHOR | environment_variables | 2
 tools/warnings/BUILD.bazel | known-bad inputs of the warnings, which no style check reads | style_findings_last | 1
+tools/weakens_main.cc | third party: git is found by PATH, and Bazel gives the checkout in BUILD_WORKSPACE_DIRECTORY | environment_variables | 1
 tools/weakens_test.cc | older than the check | neighbour_tests | 1
 tools/weakens_test.cc | older than the check | variant_tests | 20
+tools/weakens_test.cc | to be removed: WEAKENS_CONF | environment_variables | 1
+tools/write_or_check.cc | third party: Bazel gives the checkout in BUILD_WORKSPACE_DIRECTORY | environment_variables | 1

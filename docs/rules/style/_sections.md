@@ -130,9 +130,9 @@ each.
 
 ## Appendix A: Convergence
 
-Sites that break Google style or a rule above, as of e680508 plus step 25.1. Run each
-command from the repository root in bash. Rows marked (new) come from the
-2026-10-07 decisions. Google rules surveyed: formatting, includes,
+Sites that break Google style or a rule above, as of e680508 plus step 25.1.
+Run each command from the repository root in bash. Rows marked (new) come from
+the 2026-10-07 decisions. Google rules surveyed: formatting, includes,
 `using namespace`, `typedef`, `thread_local`, exceptions, casts, naming,
 header guards, `explicit` constructors, macros; for shell, indent, line
 length, shebang, `main`, `[[`, backticks; for Markdown, headings, bullets,
