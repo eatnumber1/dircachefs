@@ -35,6 +35,6 @@ it is one by that attribute, and not by its name.
 
 What the compiler does not see is a coroutine that is kept in a class, in a
 static, thread-local or global variable, or on the heap, so the matcher
-`tools/style_matchers/coroutine_reference.query` reports that too. Neither sees
-an array of coroutines there, or a `co::Request` in a class: what its coroutine
-refers to must be declared before it there, or live longer.
+`@bedrock//tools/style_matchers:coroutine_reference.query` reports that too.
+Neither sees an array of coroutines there, or a `co::Request` in a class: what
+its coroutine refers to must be declared before it there, or live longer.

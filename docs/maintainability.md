@@ -179,8 +179,7 @@ build --linkopt -Wl,--fatal-warnings
   google_benchmark's `-Wno-thread-safety-analysis`).
 - The toolchain is a pinned LLVM 23.1.8 with a pinned Debian sysroot
   (`BAZEL_DO_NOT_DETECT_CPP_TOOLCHAIN=1`); a host compiler is never used, and
-  `//tools:toolchain_test`, `toolchain_hermetic_test` and its self-check
-  check that.
+  the tests of `@bedrock//tools/toolchain` check that.
 - Sanitizer configurations exist (`--config=asan`, `--config=ubsan`, with
   `-fno-sanitize-recover=all`) and run as CI jobs `asan` and `ubsan`; the
   details are in `docs/testing.md`.
@@ -208,7 +207,7 @@ diagnostics, but is an analysis run separately from the build.
 ## 3. clang-tidy, clang-query and the allowlist backlog
 
 Source: [`.clang-tidy`](../.clang-tidy),
-[`tools/style_checks.bzl`](../tools/style_checks.bzl),
+`@bedrock//tools:style_checks.bzl`,
 [`tools/style/`](../tools/style/),
 [`tools/style_checks_allow.txt`](../tools/style_checks_allow.txt),
 [`tools/style_matchers/`](../tools/style_matchers/). Plan steps 7.5, 25.21,
@@ -216,17 +215,17 @@ Source: [`.clang-tidy`](../.clang-tidy),
 
 ### How it runs
 
-- **Where.** `//tools:style_checks_test` is a `small` Bazel test, so it runs
-  in CI's `presubmit` job and in every local
-  `tools/bazel test --config=fast //tools/...`. It reads the output of Bazel
-  *actions* (`tools/style_checks.bzl`): the pinned LLVM's `clang-tidy`, with
-  the matchers of `tools/style_matchers` as its custom checks (one run per
-  source file, F4044; clang-query ran them in a second pass before), runs per
-  source file over the real compile command, in the sandbox, cached by
-  content. A no-op rerun is seconds. At landing, a change
-  to a core header cost 9 minutes cold and a no-op 26 s (`docs/plan/log.md`, the 25.21 merge entry,
-  2026-10-10); that figure is from before later steps changed the scope and
-  the check set, and was not re-measured for this document.
+- **Where.** `//tools:style_checks_test` is a `small` Bazel test, so it runs in
+  CI's `presubmit` job and in every local
+  `tools/bazel test --config=fast //tools/...`. It reads the output of
+  Bazel *actions* (`@bedrock//tools:style_checks.bzl`): the pinned LLVM's
+  `clang-tidy`, with the matchers of `tools/style_matchers` as its custom checks
+  (one run per source file, F4044; clang-query ran them in a second pass
+  before), runs per source file over the real compile command, in the sandbox,
+  cached by content. A no-op rerun is seconds. At landing, a change to a core header cost 9 minutes cold
+  and a no-op 26 s (`docs/plan/log.md`, the 25.21 merge entry, 2026-10-10); that
+  figure is from before later steps changed the scope and the check set, and was
+  not re-measured for this document.
 - **What is covered.** C++ in `dcfs/`, `dcfs/testonly/`, `test/qemu/guest/`,
   `bench/` and `tools/` (the five `style_findings` targets listed in the
   test's `data`). Third-party code and external repositories are not.
@@ -245,10 +244,10 @@ Source: [`.clang-tidy`](../.clang-tidy),
   `objc-*`, `openmp-*`, `zircon-*`, `linuxkernel-*` (other projects' rules),
   and `clang-analyzer-*` (it took 120 s of 140 s on one test file and over
   20 minutes on another; a separate large-tier target is planned under 7.5).
-- **Denied inside the enabled groups: 21 checks**, each with a one-line
-  reason in the `.clang-tidy` header. `tools/style/suppressions.cc` checks that a
-  denied check has a reason line, so the deny list cannot grow silently. They
-  fall into five kinds:
+- **Denied inside the enabled groups: 21 checks**, each with a one-line reason
+  in the `.clang-tidy` header. `@bedrock//tools/style:suppressions.cc` checks
+  that a denied check has a reason line, so the deny list cannot grow silently.
+  They fall into five kinds:
   - Contradicts the Google guide or our guide:
     `modernize-use-trailing-return-type`,
     `readability-braces-around-statements`, `readability-named-parameter`,
@@ -276,18 +275,18 @@ Source: [`.clang-tidy`](../.clang-tidy),
   is tightened as the tree allows and never loosened without russ.
   `readability-else-after-return` and `readability-misleading-indentation`
   are on, as style 1.6a requires, and have zero findings.
-- **Suppressions.** A `NOLINT`, `NOLINTNEXTLINE` or `NOLINTBEGIN` must name
-  its check in parentheses and carry a reason at the site; a bare one, a
-  wildcard, or a check name with no reason fails the test
-  (`SuppressionProblems` in `tools/style/suppressions.cc`, step 25.30). A `git grep`
-  for `NOLINT` (fixture directory excluded) finds 59 lines. 31 are the checker's
-  own code and test strings (`tools/style_checks*.py`, `.bzl`). The other 28 are
-  in C++ and make 18 suppressions: 9 `NOLINTBEGIN`/`NOLINTEND` pairs in
-  `dcfs/testonly/` (link-time fakes that need external linkage), 4 in
-  bedrock's `guest/guest.cc`, 1 in `dcfs/dir_cache_fs_test.cc:529`, 3 in the
-  macro in `bedrock/ret_check.h:119-144` and 1 in
-  `bedrock/testonly/process.cc:4`. One more line (`ret_check.h:114`) is prose
-  naming them. No production `.cc` file has one.
+- **Suppressions.** A `NOLINT`, `NOLINTNEXTLINE` or `NOLINTBEGIN` must name its
+  check in parentheses and carry a reason at the site; a bare one, a wildcard,
+  or a check name with no reason fails the test (`SuppressionProblems` in
+  `@bedrock//tools/style:suppressions.cc`, step 25.30). A `git grep` for
+  `NOLINT` (fixture directory excluded) finds 59 lines. 31 are the checker's own
+  code and test strings (`tools/style_checks*.py`, `.bzl`). The other 28 are in
+  C++ and make 18 suppressions: 9 `NOLINTBEGIN`/`NOLINTEND` pairs in
+  `dcfs/testonly/` (link-time fakes that need external linkage), 4 in bedrock's
+  `guest/guest.cc`, 1 in `dcfs/dir_cache_fs_test.cc:529`, 3 in the macro in
+  `bedrock/ret_check.h:119-144` and 1 in `bedrock/testonly/process.cc:4`. One
+  more line (`ret_check.h:114`) is prose naming them. No production `.cc` file
+  has one.
 
 ### The clang-query matchers
 
@@ -412,14 +411,13 @@ rules are, among others:
 |---|---|---|---|
 | 1 | `third_party_readmes` | a `third_party/<name>/` with no `README.md` saying what it is and how to update it | none |
 | 2 | `guest_scripts_used` | a `test/qemu/guest/*.sh` that no test target or sourcing script uses (dead guest scripts) | built-in list of five non-test names |
-| 3 | `guest_sleeps` | a bare `sleep` in a guest script (a timer standing for an event, style 1.11); the count per file must equal the list's | `tools/repo_shape_sleeps.txt`: 26 files, 50 sleeps, each with the event that would replace it |
-| 4 | `no_new_guest_shell` | a `*.sh` under `test/qemu/` not on the list (guest tests are C++ from step 25.34) | `tools/repo_shape_guest_shell.txt`: 124 scripts; only shrinks |
-| 5 | `disabled_checks_listed` | a guest check marked `disabled` that `docs/limitations.md` does not name | none |
-| 6 | `project_prefix` | an identifier beginning `Dcfs` + capital in `dcfs/` (the namespace says it, style 1.3, step 25.14) | none |
+| 3 | `no_new_guest_shell` | a `*.sh` under `test/qemu/` not on the list (guest tests are C++ from step 25.34) | `tools/repo_shape_guest_shell.txt`: 124 scripts; only shrinks |
+| 4 | `disabled_checks_listed` | a guest check marked `disabled` that `docs/limitations.md` does not name | none |
+| 5 | `project_prefix` | an identifier beginning `Dcfs` + capital in `dcfs/` (the namespace says it, style 1.3, step 25.14) | none |
 
 Notes for a skeptic:
 
-- The count-based allowlists (sleeps, `source_checks.txt`) hold a
+- The rows of `source_checks.txt` hold a
   count per file with a reason, and the count must be *equal* to the file's,
   so both new violations and forgotten removals fail. The guest-shell list
   has a different shape: one path per line, each of which must exist. That
@@ -428,10 +426,6 @@ Notes for a skeptic:
   sign of direction: 124 scripts, 18,622 lines of shell under `test/`
   (section 15), is the size of the shell-to-C++ conversion still to do, and
   the rule stops it growing.
-- Rule 3's allowlist is what is left of an earlier rule ("no timers") in the
-  test scripts; 50 bare sleeps remain, each with a stated reason (time is the
-  subject, a background process that waits for nothing, a settle to be
-  replaced by an event). The daemon itself has none (section 6).
 - Some regex rules are imprecise by nature (`fixed_arrays` matches a text
   pattern). A rule that needed the AST was moved to a matcher: step 25.21's
   `dcfs_qualified_inside_dcfs` replaced a repo_shape regex that guessed the
@@ -547,16 +541,16 @@ can prove which code reaches the backing filesystem:
 
 How the rules about it are held:
 
-- **No raw libc syscall outside the wrappers.** `//tools:style_checks_test`
-  runs the clang-query matcher `tools/style_matchers/raw_syscall.query` over
-  every C++ file a build compiles: a use of a libc function named in
-  `tools/raw_syscalls_names.txt` (judged by the callee, not by text, so a
-  macro, a lambda, a template or a function pointer is seen), plus any use of
-  `std::filesystem`, `std::ifstream`, `std::ofstream`, `std::fstream` and
+- **No raw libc syscall outside the wrappers.** `//tools:style_checks_test` runs
+  the clang-query matcher `@bedrock//tools/style_matchers:raw_syscall.query`
+  over every C++ file a build compiles: a use of a libc function named in
+  `@bedrock//tools:raw_syscalls_names.txt` (judged by the callee, not by text,
+  so a macro, a lambda, a template or a function pointer is seen), plus any use
+  of `std::filesystem`, `std::ifstream`, `std::ofstream`, `std::fstream` and
   `absl::Now(`. It cannot see code a build does not compile (an `#if` arm that
-  is off) or a name not on the list. `tools/base/fhtest.c`
-  (a C program for the guest) is out of scope. Step 25.1c (done, commit
-  752c573), replaced by the matcher in F1572.
+  is off) or a name not on the list. `tools/base/fhtest.c` (a C program for the
+  guest) is out of scope. Step 25.1c (done, commit 752c573), replaced by the
+  matcher in F1572.
 - **Only the backing layer reaches the backing filesystem.**
   `//dcfs:backing_syscalls_users` is a `genquery` of the direct dependents of
   `@bedrock//bedrock:backing_syscalls`, compared with the golden
@@ -619,8 +613,8 @@ Short, because it is largely infrastructure.
   `MODULE.bazel.lock` is read in `--lockfile_mode=error`, so it is never
   rewritten silently.
 - **Hermetic toolchain.** LLVM 23.1.8 and a Debian sysroot are fetched and
-  pinned (`third_party/llvm`); `//tools:toolchain_test`,
-  `toolchain_hermetic_test` and its self-check verify there is no host
+  pinned (`third_party/llvm`); the tests of
+  `@bedrock//tools/toolchain` verify there is no host
   compiler, libc or header in the build. The host still provides a glibc able
   to run clang, bash, and a few utilities (`docs/plan/README.md`, step 7.1b).
 - **Reproducible builds.** CI job `reproducible` builds `main` and the
@@ -755,12 +749,12 @@ weight the review of risky code. The dead-code category (5) is why a
 - **A decision names its maker and date** ("russ, 2026-10-06"), measured
   numbers carry units, date and environment, and prose is plain and specific
   (style 7).
-- **Contracts cite their source where they are written.** A claim about what
-  the backing, the kernel or POSIX promises cites POSIX text, a man page, or
-  the kernel code path. A kernel citation follows
-  [how to cite the kernel](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/kernel-citation-form.md). A
-  native differential test (the same operation with dcfs out of the loop) backs
-  a claim wherever one can be measured. The kernel source is pinned
+- **Contracts cite their source where they are written.** A claim about what the
+  backing, the kernel or POSIX promises cites POSIX text, a man page, or the
+  kernel code path. A kernel citation follows [how to cite the
+  kernel](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/kernel-citation-form.md).
+  A native differential test (the same operation with dcfs out of the loop)
+  backs a claim wherever one can be measured. The kernel source is pinned
   (`@bedrock//third_party/linux`), so a citation can be checked against that
   tag, but **no check reads a cited symbol**: `//tools/repo_shape` reports a
   kernel line, and nothing checks that the symbol exists in the cited file at
@@ -923,8 +917,8 @@ measurement of quality.
 
 ## 16. How to check these claims yourself
 
-From the repository root. Bazel wants `/dev/kvm` only for the QEMU tests (otherwise they run under TCG); none
-of the commands below boots a guest.
+From the repository root. Bazel wants `/dev/kvm` only for the QEMU tests
+(otherwise they run under TCG); none of the commands below boots a guest.
 
 ```text
 # Everything in section 3 to 8: the style gates, in tier "small".
@@ -967,7 +961,6 @@ grep -c '^allow ' tools/banned_symbols.txt  # allow lines
 
 # The repo_shape allowlists (section 5).
 grep -v '^#' tools/repo_shape_guest_shell.txt | grep -c .
-grep -v '^#' tools/repo_shape_sleeps.txt | awk 'NF {n++; s+=$2} END {print n, "files,", s, "sleeps"}'
 
 # Coverage and mutation baselines (section 13).
 cat dcfs/coverage_baseline.txt

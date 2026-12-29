@@ -78,7 +78,7 @@ filegroup(
     visibility = ["//tools:__subpackages__"],
 )
 
-# Those and the shared rules, each at docs/rules/TOPIC/NAME.md in the runfiles.
+# Those and the shared rules, each at docs/rules in the runfiles.
 filegroup(
     name = "rule_files",
     srcs = [

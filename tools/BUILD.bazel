@@ -34,12 +34,6 @@ load("//tools:shipped_sources.bzl", "shipped_sources")
 load("//tools:staged_test.bzl", "staged_test")
 load("//tools:test_roots.bzl", "DAILY_TEST_ROOTS", "MANUAL_TEST_ROOTS", "TEST_ROOTS")
 load(
-    "//tools:toolchain_probe.bzl",
-    "DCFS_LLVM_BIN_TOOLS",
-    "PROBE_TOOLS",
-    "TOOLCHAIN_BIN_TOOLS",
-)
-load(
     "//tools:tree_files.bzl",
     "CONTENT_FILES",
     "LEFT_OUT_FILES",
@@ -1580,6 +1574,7 @@ cc_test(
 cc_test(
     name = "commit_subjects_test",
     size = "small",
+    timeout = "short",
     srcs = ["commit_subjects_test.cc"],
     data = [":commit_subjects"],
     env = {"COMMIT_SUBJECTS": "$(rootpath :commit_subjects)"},
@@ -2002,6 +1997,7 @@ cc_test(
 cc_test(
     name = "ci_test_logs_test",
     size = "small",
+    timeout = "short",
     srcs = ["ci_test_logs_test.cc"],
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
@@ -2560,223 +2556,6 @@ qemu_cc_test(
     ],
 )
 
-# Step 7.1: the C++ toolchain is the pinned, hermetic clang (MODULE.bazel,
-# third_party/llvm/README.md), not the host's GCC. The genrule records what
-# the toolchain's $(CC) is and what it says about itself.
-genrule(
-    name = "cc_toolchain_info",
-    outs = ["cc_toolchain_info.txt"],
-    cmd = "printf 'CC=%s\\n%s\\n' \"$(CC)\" \"$$($(CC) --version 2>&1)\" > $@",
-    toolchains = ["@bazel_tools//tools/cpp:current_cc_toolchain"],
-)
-
-cc_test(
-    name = "toolchain_test",
-    size = "small",
-    timeout = "short",
-    srcs = ["toolchain_test.cc"],
-    data = [
-        "toolchain_fixtures/gcc.txt",
-        "toolchain_fixtures/llvm_22.txt",
-        "toolchain_fixtures/llvm_23.txt",
-        ":cc_toolchain_info",
-    ],
-    env = {"INFO": "$(rootpath :cc_toolchain_info)"},
-    deps = [
-        ":script_test",
-        "@absl//absl/strings",
-        "@bedrock//bedrock/testonly:assert_ok_and_assign",
-        "@googletest//:gtest",
-        "@googletest//:gtest_main",
-    ],
-)
-
-# Step 7.1b: what the toolchain finds outside the workspace: the C library
-# files, the include search list, the configuration file the compiler reads,
-# and, under LD_DEBUG=libs, the libraries of every process of a link and of a
-# `--version` run of each tool of tools/toolchain_probe.bzl by the path an
-# action uses, with its exit code. toolchain_hermetic_test requires a record of
-# every tool, and that each library, the C library's too, is in the release's
-# own lib/ (third_party/llvm/README.md). Each file of the record is followed by
-# its real path: where a file is is judged by it.
-genrule(
-    name = "cc_toolchain_probe",
-    testonly = True,
-    srcs = [
-        "@dcfs_llvm//:%s%s" % (directory, tool)
-        for tool in DCFS_LLVM_BIN_TOOLS
-        for directory in [
-            "bin/",
-            "",
-        ]
-    ],
-    outs = [
-        "cc_toolchain_probe.txt",
-        "cc_toolchain_probe_link.c",
-        "cc_toolchain_probe_link",
-    ],
-    # libz.so.1 is a file of lib/ that the toolchain's own binaries always
-    # load, so lib/ is never empty of it.
-    cmd = " ".join([
-        "$(location :toolchain_probe)",
-        "$(CC)",
-        "$(AR)",
-        "external/bedrock++toolchain+llvm_release/lib/libz.so.1",
-        "external/bedrock++toolchain+llvm_release/bin/clang",
-        "$(location cc_toolchain_probe_link.c)",
-        "$(location cc_toolchain_probe_link)",
-    ] + TOOLCHAIN_BIN_TOOLS + [
-        "$(execpath @dcfs_llvm//:bin/%s)" % tool
-        for tool in DCFS_LLVM_BIN_TOOLS
-    ]) + " > $(location cc_toolchain_probe.txt)",
-    toolchains = ["@bazel_tools//tools/cpp:current_cc_toolchain"],
-    tools = [":toolchain_probe"],
-)
-
-# The checks of the probe (toolchain_hermetic.h) and the filter the probe runs
-# over the loader's output.
-cc_library(
-    name = "toolchain_hermetic",
-    testonly = True,
-    srcs = ["toolchain_hermetic.cc"],
-    hdrs = ["toolchain_hermetic.h"],
-    deps = [
-        "@absl//absl/algorithm:container",
-        "@absl//absl/base:no_destructor",
-        "@absl//absl/container:btree",
-        "@absl//absl/functional:function_ref",
-        "@absl//absl/strings",
-    ],
-)
-
-cc_binary(
-    name = "toolchain_probe",
-    testonly = True,
-    srcs = ["toolchain_probe_main.cc"],
-    deps = [
-        ":toolchain_hermetic",
-        "@absl//absl/base:nullability",
-        "@absl//absl/status",
-        "@absl//absl/status:status_macros",
-        "@absl//absl/status:statusor",
-        "@absl//absl/strings",
-        "@absl//absl/strings:str_format",
-        "@bedrock//bedrock:span_of",
-        "@bedrock//bedrock:status",
-        "@bedrock//bedrock:syscalls",
-        "@bedrock//bedrock/testonly:files",
-        "@bedrock//weakens:command_runner",
-        "@bedrock//weakens:process_runner",
-    ],
-)
-
-cc_test(
-    name = "toolchain_hermetic_test",
-    size = "small",
-    timeout = "short",
-    srcs = ["toolchain_hermetic_test.cc"],
-    data = [":cc_toolchain_probe.txt"],
-    env = {
-        "PROBE": "$(rootpath :cc_toolchain_probe.txt)",
-        "PROBE_TOOLS": " ".join(PROBE_TOOLS),
-    },
-    deps = [
-        ":toolchain_hermetic",
-        "@absl//absl/base:no_destructor",
-        "@absl//absl/strings",
-        "@bedrock//bedrock/testonly:case_name",
-        "@googletest//:gtest",
-        "@googletest//:gtest_main",
-    ],
-)
-
-# Self-check of toolchain_hermetic_test: the real checker over a good probe
-# and over one probe per leak (tools/toolchain_fixtures/probe_*.txt).
-cc_test(
-    name = "toolchain_hermetic_self_check_test",
-    size = "small",
-    timeout = "short",
-    srcs = ["toolchain_hermetic_self_check_test.cc"],
-    data = glob([
-        "toolchain_fixtures/probe_*.txt",
-    ]),
-    env = {"FIXTURES": "tools/toolchain_fixtures"},
-    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
-    deps = [
-        ":toolchain_hermetic",
-        "@absl//absl/base:no_destructor",
-        "@absl//absl/strings",
-        "@bedrock//bedrock/testonly:case_name",
-        "@googletest//:gtest",
-        "@googletest//:gtest_main",
-    ],
-)
-
-# The file sets of @llvm_toolchain's cc_toolchain that run a tool (the
-# archiver, strip, objcopy, dwp and the assembler have no extra-files hook in
-# toolchains_llvm: llvm.bzl adds the libraries to their filegroups; the
-# compiler and linker get them through clang_cfg; all_files is what
-# coverage_files defaults to) each reach every file of @dcfs_llvm's
-# runtime_libs. The probe cannot show it: a genrule takes the toolchain's
-# all_files, which holds them through the linker's.
-TOOLCHAIN_FILE_SETS = [
-    "all",
-    "archiver",
-    "assembler",
-    "compiler",
-    "dwp",
-    "linker",
-    "objcopy",
-    "strip",
-]
-
-[
-    genquery(
-        name = "toolchain_files_" + name,
-        expression = "deps(@llvm_toolchain//:%s-files-x86_64-linux)" % name,
-        opts = [
-            "--output=label",
-            "--noimplicit_deps",
-        ],
-        scope = ["@llvm_toolchain//:%s-files-x86_64-linux" % name],
-    )
-    for name in TOOLCHAIN_FILE_SETS
-]
-
-genquery(
-    name = "toolchain_runtime_libs",
-    expression = "deps(@dcfs_llvm//:runtime_libs)",
-    opts = [
-        "--output=label",
-        "--noimplicit_deps",
-    ],
-    scope = ["@dcfs_llvm//:runtime_libs"],
-)
-
-cc_test(
-    name = "toolchain_libs_declared_test",
-    size = "small",
-    timeout = "short",
-    srcs = ["toolchain_libs_declared_test.cc"],
-    data = [":toolchain_runtime_libs"] + [
-        ":toolchain_files_" + name
-        for name in TOOLCHAIN_FILE_SETS
-    ],
-    env = {
-        "FILE_SETS": " ".join([
-            "%s=$(rootpath :toolchain_files_%s)" % (name, name)
-            for name in TOOLCHAIN_FILE_SETS
-        ]),
-        "RUNTIME": "$(rootpath :toolchain_runtime_libs)",
-    },
-    deps = [
-        ":toolchain_hermetic",
-        "@absl//absl/strings",
-        "@googletest//:gtest",
-        "@googletest//:gtest_main",
-    ],
-)
-
 # ---- The source of the man page -------------------------------------------
 
 # The markdown of dcfs(8), from docs/manual.md and docs/limitations.md
@@ -2897,53 +2676,6 @@ cc_test(
         "@absl//absl/status:status_matchers",
         "@absl//absl/strings",
         "@absl//absl/time",
-        "@googletest//:gtest",
-        "@googletest//:gtest_main",
-    ],
-)
-
-# The files that comments and pages name are in the tree (cited_files.h).
-cc_library(
-    name = "cited_files",
-    srcs = ["cited_files.cc"],
-    hdrs = ["cited_files.h"],
-    deps = [
-        "@absl//absl/base:no_destructor",
-        "@absl//absl/container:btree",
-        "@absl//absl/strings",
-        "@bedrock//groundrules:refusal",
-        "@re2",
-    ],
-)
-
-cc_test(
-    name = "cited_files_test",
-    size = "small",
-    timeout = "short",
-    srcs = ["cited_files_test.cc"],
-    data = [
-        "cited_files_allow.txt",
-        ":all_files_manifest",
-        ":groundrules_tree",
-        ":modules_tree",
-    ],
-    env = {
-        "MODULE_FILES": "$(rootpath :modules_tree)",
-        "ALL_FILES": "$(rootpath :all_files_manifest)",
-        "ALLOW": "$(rootpath cited_files_allow.txt)",
-        "SHARED_RULES": "$(rootpath :groundrules_tree)",
-    },
-    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
-    deps = [
-        ":cited_files",
-        ":test_environment",
-        "@absl//absl/container:btree",
-        "@absl//absl/status:statusor",
-        "@absl//absl/strings",
-        "@bedrock//bedrock/testonly:case_name",
-        "@bedrock//bedrock/testonly:files",
-        "@bedrock//groundrules:refusal",
-        "@bedrock//groundrules:refusal_testonly",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
@@ -3913,6 +3645,7 @@ cc_test(
 cc_test(
     name = "clang_tidy_inventory_test",
     size = "small",
+    timeout = "short",
     srcs = ["clang_tidy_inventory_test.cc"],
     data = [
         "//:.clang-tidy",
@@ -3982,7 +3715,7 @@ module_tree(
     visibility = ["//visibility:public"],
 )
 
-# The shared rules as docs/rules/TOPIC/NAME.md, and their index, for what cites
+# The shared rules below docs/rules, and their index, for what cites
 # or reads one.
 module_tree(
     name = "groundrules_tree",
@@ -4836,61 +4569,6 @@ cc_test(
         ":guest_test_graph",
         ":test_environment",
         "@absl//absl/container:btree",
-        "@absl//absl/status:statusor",
-        "@absl//absl/strings",
-        "@bedrock//bedrock/testonly:files",
-        "@googletest//:gtest",
-        "@googletest//:gtest_main",
-    ],
-)
-
-# Whether a piece of shell is one statement, and which commands of the Bazel
-# rules are more (genrule_shell.txt, which only shrinks).
-cc_library(
-    name = "shell_statement",
-    srcs = ["shell_statement.cc"],
-    hdrs = ["shell_statement.h"],
-    visibility = ["//tools/ci_workflow:__pkg__"],
-    deps = [
-        "@absl//absl/base:no_destructor",
-        "@absl//absl/strings",
-        "@re2",
-    ],
-)
-
-cc_library(
-    name = "genrule_shell",
-    testonly = True,
-    srcs = ["genrule_shell.cc"],
-    hdrs = ["genrule_shell.h"],
-    deps = [
-        ":shell_statement",
-        "@absl//absl/base:no_destructor",
-        "@absl//absl/container:btree",
-        "@absl//absl/strings",
-        "@re2",
-    ],
-)
-
-cc_test(
-    name = "genrule_shell_test",
-    size = "small",
-    timeout = "short",
-    srcs = ["genrule_shell_test.cc"],
-    data = [
-        "genrule_shell.txt",
-        ":all_files_manifest",
-        ":test_graph",
-    ],
-    env = {
-        "ALL_FILES": "$(rootpath :all_files_manifest)",
-        "GENRULE_SHELL": "$(rootpath genrule_shell.txt)",
-        "TEST_GRAPH": "$(rootpath :test_graph)",
-    },
-    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
-    deps = [
-        ":genrule_shell",
-        ":test_environment",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@bedrock//bedrock/testonly:files",
@@ -6467,13 +6145,11 @@ TREE_CHECKS = [
     "//tools:backing_syscalls_users_test",
     "//tools:banned_symbols_test",
     "//tools:cache_trust_test",
-    "//tools:cited_files_test",
     "//tools:fd_raw_users_test",
     "//tools:whole_file_users_test",
     "//tools:flock_users_test",
     "//tools:duplicate_tests_test",
     "//tools:format_test",
-    "//tools:genrule_shell_test",
     "//tools:google_stubs_current_test",
     "//tools:graph_diff_graph_test",
     "//tools:kernel_pins_test",
@@ -6501,14 +6177,10 @@ TREE_CHECKS = [
     "//tools/repo_shape:model_checks_test",
     "//tools/repo_shape:one_copy_checks_test",
     "//tools/repo_shape:path_checks_test",
-    "//tools/repo_shape:refusal_checks_test",
     "//tools/repo_shape:rule_checks_test",
     "//tools/repo_shape:settings_checks_test",
     "//tools/repo_shape:shell_checks_test",
     "//tools/repo_shape:shipped_sources_test",
-    "//tools/repo_shape:style_call_checks_test",
-    "//tools/repo_shape:test_tier_checks_test",
-    "//tools/repo_shape:text_checks_test",
     "//tools/release:bundle_test",
     "//tools/release:notices_test",
     "//tools/sbom:sbom_test",
@@ -6518,7 +6190,6 @@ TREE_CHECKS = [
     "//tools:supported_filesystems_test",
     "//tools:test_needs_test",
     "//tools:test_scope_test",
-    "//tools:toolchain_libs_declared_test",
     "//tools:totw_citations_test",
     "//tools:unrun_exact_pins_test",
     "//tools:tree_checks_tree_test",

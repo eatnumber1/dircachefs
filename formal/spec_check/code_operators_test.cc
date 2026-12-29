@@ -2,7 +2,7 @@
 // Each operator of the models whose name ends in Code models a step of dcfs's
 // C++ and says which, in the comment directly above it:
 //
-//   \* Models: dcfs/FILE.cc Class::Method
+//   \* Models: FILE.cc Class::Method
 //
 // The file has to define that function. An operator that names none yet is a
 // row of tools/model_code_ops_unnamed.txt, which only shrinks.
@@ -126,7 +126,7 @@ std::vector<std::string> CodeOperatorProblems(const Files &modules,
         problems.push_back(absl::StrCat(
             key,
             " names no function, and models a step of dcfs; fix: add the "
-            "comment line `\\* Models: dcfs/FILE.cc Class::Method` directly "
+            "comment line `\\* Models: FILE.cc Class::Method` directly "
             "above it"));
       }
       if (!models.empty() && listed) {
@@ -173,7 +173,7 @@ TEST(CodeOperatorsTest, AnOperatorThatNamesNoneIsListed) {
   EXPECT_THAT(Problems(kNoFunction),
               ElementsAre("formal/m.tla:FooCode names no function, and models "
                           "a step of dcfs; fix: add the comment line "
-                          "`\\* Models: dcfs/FILE.cc Class::Method` directly "
+                          "`\\* Models: FILE.cc Class::Method` directly "
                           "above it"));
   EXPECT_THAT(Problems(kNoFunction, "formal/m.tla:FooCode\n"), IsEmpty());
   // One beside a listed one is not.

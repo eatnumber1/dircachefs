@@ -194,7 +194,7 @@ licence file was read there.
 | cthon04 | commit 86a4501a6e1e (mirror linux-nfs/cthon04) | BSD-2-Clause OR GPL-2.0-only (`LICENSE.md` at the pin; russ, 2026-11-28: "cthon04 is allowed", `@fsgauntlet//third_party/cthon04:README.md`, "Licence") | `external/fsgauntlet++http_archive+cthon04/LICENSE.md` | test-only: the three lock programs (`tlock`, `tlocklfs`, `tlock64`) are built from the fetched source and run in the guests; never distributed or linked into a shipped binary |
 | SibylFS checker (`fs_test_check`, `fs_test_posix`: the prebuilt binaries of release 2015-10-05 of `sibylfs_binaries`) | 2015-10-05 | the code is ISC (`LICENSE.txt` of `sibylfs_src`: "Permission to use, copy, modify, and/or distribute this software for any purpose with or without fee is hereby granted, provided that the above copyright notice and this permission notice appear in all copies."); the binaries statically link OCaml's runtime (LGPL-2 with a static-linking exception), Lem's library (BSD-3-Clause; `pmap`, `pset`: LGPL-2), Sexplib (Apache-2.0), ctypes (MIT), `sha`, `unix-fcntl`, `unix-errno` (ISC) and `fd-send-recv` (LGPL-2.1 with the exception). **The distribution of the binaries states no licence**: no licence file in the repository or the archive | `third_party/sibylfs/README.md` has each source; read from the upstream repositories, the libraries by `nm` of the binaries, their versions unknown | test program run in the guests (differential oracle, step 12.18b); fetched by Bazel, never vendored, never in a release artifact. russ ruled (2026-10-17) that test-only use is fine and that caches are not redistribution |
 | SibylFS test suite (`sibylfs_test_suite` at 14f8150: 21,070 scripts, a tarball) | 14f81504ca | **no licence stated** anywhere in the repository or the archive (README.md and `test-suite/` only; GitHub's licence API answers 404; no file contains "copyright" or "licen[cs]e"): all rights reserved by default. The scripts come from the generator `tgen` of `sibylfs_src` (ISC) and from hand-written scripts of the same authors, which nothing says | `third_party/sibylfs/README.md` | test input run in the guests, never vendored, never in a release artifact. russ ruled (2026-10-17) that test-only use of the unlicensed suite is fine and that caches are not redistribution |
-| SibylFS model source (`sibylfs_src` at 30675bc3b: the Lem files of the model) | 30675bc3b9 | ISC (`LICENSE.txt` at the pin, read 2026-11-09; the same text as the checker's row); `fs_spec/src/posix/` holds copies of POSIX.1-2013 text, The Open Group's, not covered by it | `third_party/sibylfs/README.md`; `docs/plan/notes/ideal-tla-sources-2026-11-09.md` section 1 | a reading reference for `formal/Ideal.tla`, fetched by Bazel, built by nothing, never vendored, never in a release artifact; russ ruled (2026-11-09) that `Ideal.tla` cites it without carrying its notice and quotes no Lem text |
+| SibylFS model source (`sibylfs_src` at 30675bc3b: the Lem files of the model) | 30675bc3b9 | ISC (`LICENSE.txt` at the pin, read 2026-11-09; the same text as the checker's row); `fs_spec/src/posix/` holds copies of POSIX.1-2013 text, The Open Group's, not covered by it | `third_party/sibylfs/README.md`; `docs/plan/notes/ideal-tla-sources-2026-11-09.md` section 1 | a reading reference for the planned `Ideal.tla`, fetched by Bazel, built by nothing, never vendored, never in a release artifact; russ ruled (2026-11-09) that `Ideal.tla` cites it without carrying its notice and quotes no Lem text |
 | xfstests (`ltp/fsstress.c`, `ltp/fsx.c`, `src/log-writes`, helpers, the `check` scripts) | v2026.05.17 | GPL-2.0 (`LICENSES/GPL-2.0`; `check` is SPDX `GPL-2.0`, `common/rc` is `GPL-2.0+`, `ltp/fsstress.c` is `GPL-2.0`). **`ltp/fsx.c` states no licence** (header: "Copyright (C) 1991, NeXT Computer, Inc. All Rights Reserverd ... Rewritten 8/98 by Conrad Minshall ... Small changes to work under Linux -- davej."), and 42 C and header files of `src/`, `ltp/` and `lib/` carry no SPDX line (not all are built here) | `external/fsgauntlet++http_archive+xfstests/` | test programs and scripts in the guests; never distributed |
 | xfsprogs (`libhandle/handle.c` and `jdm.c`, with the headers `include/{handle,jdm,parent,linux,xfs,xfs_fs_compat,platform_defs}.h` and `libxfs/xfs_fs.h`, `libxfs/xfs_types.h`) | 6.13.0 (the Debian `.orig` tarball of `xfsprogs_6.13.0-2`, the guest's own xfsprogs) | LGPL-2.1 (`LICENSES/LGPL-2.1`; "SPDX-License-Identifier: LGPL-2.1" in `handle.c`, `jdm.c` and every header named here, read on 2026-12-19) except `libxfs/xfs_types.h`, SPDX `GPL-2.0` (type definitions and macros only); tools/licenses.bzl declares the two targets of all the headers by that most restrictive id, `GPL-2.0-only`, since the link walk reads one id per target | `external/+http_archive+xfsprogs/` | fsgauntlet builds libhandle alone from its own pin of the same archive, linked statically into the testonly `src/t_immutable` of xfstests; the program runs in a guest and is never distributed. `libxfs/xfs_fs.h` alone is a target of its own, `xfs_fs_header`, which a shipped binary may be compiled against (`docs/rules/licenses/lgpl-header-layouts.md`) |
 | TLA+ tools (`tla2tools.jar`) | 1.7.4 | MIT (`License.txt`: "Copyright (c) 2019 Microsoft Research ... The MIT License (MIT)"); `META-INF/LICENSE.txt` is EPL-2.0 (for bundled parts); the jar also bundles `javax.mail`/`com.sun.mail` and `javax.activation` classes whose licences are **unverified** | inside the jar | model checker only |
@@ -511,15 +511,14 @@ one its binary packages ship, so no binary of the 117 is read apart.
 
 ## What is redistributed
 
-- **The repository** is private (russ, 2026-11-18: "The repo
-  was once public, a much earlier version. I'm not concerned. If someone has
-  that code, they have a license to it and that's ok. The repo has been private
-  for a while."). It holds our files, the patches in `third_party/*/`, build
-  overlays and lock files; no third-party source. Its history holds removed
-  patches to GPL and LGPL code
-  (`third_party/libfuse/0001-attr-generation.patch`,
-  `third_party/qemu/0001-add-dcfs-device-config.patch`, the ubdsrv patches of
-  2023), none in the tree.
+- **The repository** is private (russ, 2026-11-18: "The repo was once public, a
+  much earlier version. I'm not concerned. If someone has that code, they have a
+  license to it and that's ok. The repo has been private for a while."). It
+  holds our files, the patches in `third_party/*/`, build overlays and lock
+  files; no third-party source. Its history holds removed patches to GPL and
+  LGPL code (libfuse's `0001-attr-generation.patch`, QEMU's
+  `0001-add-dcfs-device-config.patch`, the ubdsrv patches of 2023), none in the
+  tree.
 - **CI artifacts** (`upload-artifact`): Bazel profiles, test logs and
   `outputs.zip` (guest consoles), the lcov report, the badge JSON. They hold
   our coverage and log text, not third-party binaries.
@@ -644,8 +643,8 @@ is GPL-2.0 and would be marked so if it ever landed here.
 Its checker, test suite and model source are in section 3; the pin of the model
 source is `third_party/sibylfs/README.md`, the other two are fsgauntlet's.
 Nothing from SibylFS is in the tree: the model source is a reading reference
-that `formal/Ideal.tla` (step 12.16a) cites by line and quotes no text of (russ,
-2026-11-09: cite, no notice). `formal/dcfs.tla` and `design.md` cite its
+that the planned `Ideal.tla` (step 12.16a) cites by line and quotes no text of
+(russ, 2026-11-09: cite, no notice). `formal/dcfs.tla` and `design.md` cite its
 vocabulary (call, effect, return), which is an idea, not text.
 
 ## Open questions

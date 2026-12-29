@@ -11,12 +11,6 @@
 
 namespace dcfs {
 
-// The kernel is cited by a file and a symbol, never by a line nor by the path
-// of somebody's copy, but for the lines that
-// tools/repo_shape_kernel_citations.txt counts. A review or a report keeps its
-// lines, as it is of one commit.
-std::vector<Refusal> KernelCitationForm(const SourceTree &tree);
-
 // A comment of the product's code that cites the kernel says what rests on it:
 // `Pinned: Suite.Case` or `Read, not pinned: WHAT`, but for the comments that
 // tools/repo_shape_kernel_pins.txt counts. Whether the case is there and runs

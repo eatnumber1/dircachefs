@@ -2,12 +2,10 @@
 // Each check runs: one that nobody calls would pass in every other test.
 #include "tools/repo_shape/checks.h"
 
-#include <iterator>
 #include <string>
 #include <string_view>
 #include <vector>
 
-#include "absl/algorithm/container.h"
 #include "absl/container/btree_map.h"
 #include "absl/container/btree_set.h"
 #include "absl/strings/str_cat.h"
@@ -48,10 +46,8 @@ SourceTree Tree(SourceTree::Files files) {
 // What each check says of `tree`, by its name.
 absl::btree_map<std::string, std::vector<std::string>> TextsByCheck(
     const SourceTree &tree) {
-  std::vector<CheckResult> results = DeclaredFileChecks(tree);
-  absl::c_move(EveryFileChecks(tree), std::back_inserter(results));
   absl::btree_map<std::string, std::vector<std::string>> texts;
-  for (const CheckResult &result : results) {
+  for (const CheckResult &result : DeclaredFileChecks(tree)) {
     texts[std::string(result.name)] = TextsOfRealRules(result.refusals);
   }
   return texts;
@@ -66,21 +62,13 @@ struct Fault {
 // A fault for each check, by the check's name.
 absl::btree_map<std::string, Fault> Faults() {
   return {
-      {"agents_md_links",
-       {.path = "AGENTS.md", .text = "[gone](docs/gone.md)\n"}},
       {"agents_md_rules_say_when",
        {.path = "docs/rules/style/a.md", .text = "x\n"}},
-      {"approved_binaries", {.path = "blob/a.bin", .text = "x"}},
       {"carried_copies",
        {.path = "tools/a.c",
         .text = "// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0\n"}},
       {"disabled_checks_listed",
        {.path = "test/qemu/guest/a.sh", .text = "disabled other-bug why\n"}},
-      {"errno_outside_wrappers",
-       {.path = "dcfs/a.cc", .text = "int f() { return errno; }\n"}},
-      {"explicit_test_tier",
-       {.path = "test/BUILD.bazel", .text = "a_test()\n"}},
-      {"fail_takes_refusals", {.path = "tools/a.bzl", .text = "fail(\"x\")\n"}},
       {"filesystem_choices",
        {.path = "dcfs/a.cc", .text = "bool b = type == EXT4_SUPER_MAGIC;\n"}},
       {"followup_defects",
@@ -93,9 +81,6 @@ absl::btree_map<std::string, Fault> Faults() {
       {"guest_scripts_used", {.path = "test/qemu/guest/a.sh", .text = ""}},
       {"guest_shell_lines",
        {.path = "test/qemu/guest/a.sh", .text = "echo one\n"}},
-      {"guest_sleeps", {.path = "test/qemu/guest/a.sh", .text = "sleep 1\n"}},
-      {"kernel_citation_form",
-       {.path = "dcfs/a.cc", .text = "// fs/ext4/namei.c:12\n"}},
       {"kernel_fact_pins",
        {.path = "dcfs/a.cc", .text = "// It is kept (fs/fuse/dir.c).\n"}},
       {"new_guest_script_thin_glue",
@@ -106,15 +91,10 @@ absl::btree_map<std::string, Fault> Faults() {
       {"one_copy_of_each_library",
        {.path = "dcfs/shipped_deps.txt", .text = "mystery+\n"}},
       {"project_prefix", {.path = "dcfs/a.h", .text = "DcfsThing f();\n"}},
-      {"refusal_clause",
-       {.path = "tools/refusals.bzl",
-        .text = "def a_refusal():\n    return 1\n"}},
       {"rule_waits",
        {.path = "docs/rules/style/a.md", .text = "---\nwaits_for: F1\n---\n"}},
       {"shell_absent_defaults",
        {.path = "test/qemu/guest/a.sh", .text = "n=$(count) || echo 0\n"}},
-      {"style_findings_last",
-       {.path = "test/BUILD.bazel", .text = "cc_library()\n"}},
       {"xfstests_slow_shards",
        {.path = "test/qemu/guest/xfstests.slow", .text = "generic/001\n"}},
   };
@@ -137,15 +117,12 @@ TEST(Checks, PassATreeWithoutAFault) {
 
 TEST(Checks, OfTheGraphRefuseTheirFaults) {
   TestGraph graph;
-  graph["//a:lib"].kind = "cc_library";
-  graph["//a:lib"].srcs = {"//a:lib.cc"};
   graph["//a:t"].kind = "cc_test";
   graph["//a:t"].srcs = {"//dcfs:main.cc"};
   SourceTree tree =
-      Tree({{"a/lib.cc", "int main() {}\nABSL_FLAG(int, x, 0, \"\");\n"},
-            {"docs/rules/style/b.md",
+      Tree({{"docs/rules/style/b.md",
              "---\nmechanized: [repo_shape:gone, repo_shape:mechanized_labels, "
-             "repo_shape:approved_binaries, repo_shape:project_prefix, "
+             "repo_shape:project_prefix, "
              "repo_shape:fds_never_paths]\n---\n"}});
   absl::btree_map<std::string_view, std::vector<std::string>> texts;
   for (const CheckResult &result : TestGraphChecks(tree, graph)) {
@@ -155,7 +132,6 @@ TEST(Checks, OfTheGraphRefuseTheirFaults) {
       texts,
       ElementsAre(
           Pair("host_tests_kernel_layer", ElementsAre(StartsWith("//a:t: "))),
-          Pair("library_defines_main", ElementsAre(StartsWith("a/lib.cc: "))),
           Pair("mechanized_labels",
                ElementsAre(HasSubstr("names the check repo_shape:gone,")))));
 }

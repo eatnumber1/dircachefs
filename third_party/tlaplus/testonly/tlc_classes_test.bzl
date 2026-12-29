@@ -261,6 +261,7 @@ def tlc_classes_test(name):
                 "fixture.cfg",
             ] + attributes.get("tlc_args", []) + ["fixture"],
             size = "small",
+            timeout = "short",
         )
         tests.append(":%s_%s_test" % (name, label))
     tlc_test(
@@ -272,10 +273,19 @@ def tlc_classes_test(name):
         name = name + "_unknown_test",
         target_under_test = ":" + name + "_unknown_fixture",
         size = "small",
+        timeout = "short",
     )
     tests.append(":" + name + "_unknown_test")
-    _claims_test(name = name + "_claims_test", size = "small")
-    _classes_test(name = name + "_classes_test", size = "small")
+    _claims_test(
+        name = name + "_claims_test",
+        size = "small",
+        timeout = "short",
+    )
+    _classes_test(
+        name = name + "_classes_test",
+        size = "small",
+        timeout = "short",
+    )
     native.test_suite(
         name = name,
         tests = tests + [

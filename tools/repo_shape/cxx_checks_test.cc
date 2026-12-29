@@ -54,41 +54,6 @@ int dcfs_helper;
               IsEmpty());
 }
 
-TEST(ErrnoOutsideWrappers, CountsTheUsesInCode) {
-  EXPECT_THAT(
-      TextsOfRealRules(ErrnoOutsideWrappers(
-          With("dcfs/x.cc", "int f() {\n  return errno + errno;\n}\n"))),
-      ElementsAre(AllOf(StartsWith("dcfs/x.cc: has 2 use(s) of errno, 0 known"),
-                        HasSubstr("ErrnoToStatus"))));
-  EXPECT_THAT(TextsOfRealRules(ErrnoOutsideWrappers(With("dcfs/x.cc",
-                                                         R"src(// errno is read
-const char *k = "errno";
-int ioctl_errno = 0;
-int errno_name;
-#include <asm-generic/errno.h>
-)src"))),
-              IsEmpty());
-}
-
-TEST(ErrnoOutsideWrappers, KnowsTheWrappersFromTheirTests) {
-  for (std::string_view path :
-       {"bedrock/syscalls.cc", "dcfs/syscalls_flock.h",
-        "bedrock/backing_syscalls.cc", "bedrock/testonly/syscalls_extra.h",
-        "tools/style_matchers/x_bad.cc"}) {
-    EXPECT_THAT(
-        TextsOfRealRules(ErrnoOutsideWrappers(With(path, "return errno;"))),
-        IsEmpty())
-        << path;
-  }
-  for (std::string_view path :
-       {"bedrock/backing_syscalls_hooks_test.cc", "dcfs/syscalls_test.cc"}) {
-    EXPECT_THAT(
-        TextsOfRealRules(ErrnoOutsideWrappers(With(path, "return errno;"))),
-        SizeIs(1))
-        << path;
-  }
-}
-
 TEST(FilesystemChoices, RefusesANameOrAConstantOfAFilesystem) {
   for (std::string_view line :
        {"if (f_type == BTRFS_SUPER_MAGIC) return 1;",

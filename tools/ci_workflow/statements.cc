@@ -11,9 +11,9 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
+#include "checks/shell_statement.h"
 #include "re2/re2.h"
 #include "tools/ci_workflow/workflow.h"
-#include "tools/shell_statement.h"
 
 namespace dcfs {
 namespace {
@@ -50,7 +50,7 @@ bool IsOneStatement(std::string_view script) {
   static const absl::NoDestructor<RE2> kExpression(R"(\$\{\{.*?\}\})");
   std::string text(script);
   RE2::GlobalReplace(&text, *kExpression, "x");
-  return IsOneShellStatement(ShellText(text));
+  return groundrules::IsOneShellStatement(ShellText(text));
 }
 
 std::vector<std::string> StepsOfSeveralStatements(

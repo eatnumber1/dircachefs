@@ -28,26 +28,50 @@ DECLARED = {
     "@@fsgauntlet+//third_party/xfstests:acl_static": "LGPL-2.1-or-later",
     "@@fsgauntlet+//third_party/xfstests:attr_static": "LGPL-2.0-or-later",
     "@@fsgauntlet+//third_party/xfstests:gdbm_static": "GPL-3.0-or-later",
-    "@@fsgauntlet+//third_party/xfstests:gdbm_compat_static": "GPL-3.0-or-later",
+    "@@fsgauntlet+//third_party/xfstests:gdbm_compat_static": (
+        "GPL-3.0-or-later"
+    ),
     "@@fsgauntlet++http_archive+pynfs": "GPL-2.0",
     "@@fusewire++http_file+linux_uapi_fuse_h": "BSD-2-Clause",
     "@@fusewire+//third_party/linux_uapi:": "BSD-2-Clause",
     "@@fusewire+//fusewire:linux_uapi_fuse": "BSD-2-Clause",
     "@@//third_party/lkl:": "GPL-2.0-only",
     "@@//tools/kernel_proof:": "GPL-2.0-only",
-    "@@//tools/kernel_proof:credential_calls": "GPL-2.0-only OR PolyForm-Noncommercial-1.0.0",
-    "@@//tools/kernel_proof:credential_calls_header": "GPL-2.0-only OR PolyForm-Noncommercial-1.0.0",
-    "@@//tools/kernel_proof:name_calls": "GPL-2.0-only OR PolyForm-Noncommercial-1.0.0",
-    "@@//tools/kernel_proof:name_calls_header": "GPL-2.0-only OR PolyForm-Noncommercial-1.0.0",
+    "@@//tools/kernel_proof:credential_calls": (
+        "GPL-2.0-only OR PolyForm-Noncommercial-1.0.0"
+    ),
+    "@@//tools/kernel_proof:credential_calls_header": (
+        "GPL-2.0-only OR PolyForm-Noncommercial-1.0.0"
+    ),
+    "@@//tools/kernel_proof:name_calls": (
+        "GPL-2.0-only OR PolyForm-Noncommercial-1.0.0"
+    ),
+    "@@//tools/kernel_proof:name_calls_header": (
+        "GPL-2.0-only OR PolyForm-Noncommercial-1.0.0"
+    ),
     "@@+http_archive+llvm-raw": "Apache-2.0 WITH LLVM-exception",
     "@@+http_file+lkl_archive": "GPL-2.0-only",
     "@@gawk+": "GPL-3.0-or-later",
 }
 
 EXEMPT = {
-    "@@+http_archive+xfsprogs//:libxfs/xfs_fs.h": "LGPL-2.1, used only as section 5 of the licence leaves unrestricted, which //tools/licence_use:tree_test proves (docs/rules/licenses/lgpl-header-layouts.md)",
-    "@@+http_archive+xfsprogs//:xfs_fs_header": "the target of libxfs/xfs_fs.h alone, as above",
-    "@@bazel_tools": "Bazel's own tool repository: toolchain configuration labels, no code in the binaries",
-    "@@platforms": "platform and constraint definitions: build configuration only",
-    "@@rules_cc+": "C++ build rules (link_extra_lib is an empty library by default): no code in the binaries",
+    "@@+http_archive+xfsprogs//:libxfs/xfs_fs.h": (
+        "LGPL-2.1, used only as section 5 of the licence leaves " +
+        "unrestricted, which //tools/licence_use:tree_test proves " +
+        "(docs/rules/licenses/lgpl-header-layouts.md)"
+    ),
+    "@@+http_archive+xfsprogs//:xfs_fs_header": (
+        "the target of libxfs/xfs_fs.h alone, as above"
+    ),
+    "@@bazel_tools": (
+        "Bazel's own tool repository: toolchain configuration labels, no " +
+        "code in the binaries"
+    ),
+    "@@platforms": (
+        "platform and constraint definitions: build configuration only"
+    ),
+    "@@rules_cc+": (
+        "C++ build rules (link_extra_lib is an empty library by default): " +
+        "no code in the binaries"
+    ),
 }

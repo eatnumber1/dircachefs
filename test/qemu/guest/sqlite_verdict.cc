@@ -25,7 +25,7 @@ namespace {
 // third_party/sqlite_src/testfixture_test.cc parses with
 // r"^(\d+) errors out of (\d+) tests"; `!Failures on these tests: ` is
 // finish_test's other line (printed with `output2 -nonewline`, hence the `!`;
-// SQLite 3.53.4, test/tester.tcl:1304-1307; design note, "What counts as a
+// SQLite 3.53.4, tester.tcl:1304-1307; design note, "What counts as a
 // dcfs failure").
 constexpr std::string_view kFailuresPrefix = "!Failures on these tests: ";
 

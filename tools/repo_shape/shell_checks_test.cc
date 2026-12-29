@@ -46,8 +46,6 @@ SourceTree::Files GoodFiles() {
       {"test/qemu/guest/shard_one.sh", ""},
       {"test/qemu/wrapper_test.sh", "exec true\n"},
       {"docs/limitations.md", "- the `kernel-bug` check.\n"},
-      {"tools/repo_shape_sleeps.txt",
-       "# known\ntest/qemu/guest/legacy.sh 2 | polls a pid\n"},
       {"tools/repo_shape_guest_shell.txt",
        "# known\ntest/qemu/guest/a.sh\ntest/qemu/guest/helper.sh\n"
        "test/qemu/guest/legacy.sh\ntest/qemu/guest/lib.sh\n"
@@ -75,7 +73,6 @@ SourceTree Without(std::string_view path) {
 TEST(ShellChecks, PassTheGoodTree) {
   SourceTree tree(GoodFiles());
   EXPECT_THAT(TextsOfRealRules(GuestScriptsUsed(tree)), IsEmpty());
-  EXPECT_THAT(TextsOfRealRules(GuestSleeps(tree)), IsEmpty());
   EXPECT_THAT(TextsOfRealRules(NoNewGuestShell(tree)), IsEmpty());
   EXPECT_THAT(TextsOfRealRules(GuestShellLines(tree)), IsEmpty());
   EXPECT_THAT(TextsOfRealRules(ShellAbsentDefaults(tree)), IsEmpty());
@@ -93,33 +90,6 @@ TEST(GuestScriptsUsed, PassesOverAScriptBelowTheirDirectory) {
   EXPECT_THAT(TextsOfRealRules(
                   GuestScriptsUsed(With("test/qemu/guest/part/orphan.sh", ""))),
               IsEmpty());
-}
-
-TEST(GuestSleeps, RefusesASleepThatIsNotListed) {
-  EXPECT_THAT(
-      TextsOfRealRules(GuestSleeps(With("test/qemu/guest/a.sh", "sleep 1\n"))),
-      ElementsAre(AllOf(
-          StartsWith("test/qemu/guest/a.sh: has 1 bare sleep(s), 0 known"),
-          HasSubstr("docs/rules/style/no-timers.md"))));
-}
-
-TEST(GuestSleeps, RefusesMoreThanAreListed) {
-  EXPECT_THAT(TextsOfRealRules(GuestSleeps(With(
-                  "test/qemu/guest/legacy.sh", "sleep 1\nsleep 2\nsleep 3\n"))),
-              ElementsAre(HasSubstr("has 3 bare sleep(s), 2 known")));
-}
-
-TEST(GuestSleeps, RefusesAListThatSaysMoreThanThereAre) {
-  EXPECT_THAT(TextsOfRealRules(
-                  GuestSleeps(With("test/qemu/guest/legacy.sh", "sleep 1\n"))),
-              ElementsAre(HasSubstr(
-                  "set the count for test/qemu/guest/legacy.sh to 1")));
-}
-
-TEST(GuestSleeps, ReadsTheGuestsInit) {
-  EXPECT_THAT(
-      TextsOfRealRules(GuestSleeps(With("test/qemu/guest/init", "sleep 1\n"))),
-      ElementsAre(StartsWith("test/qemu/guest/init: has 1")));
 }
 
 TEST(NoNewGuestShell, RefusesAScriptThatIsNotListed) {

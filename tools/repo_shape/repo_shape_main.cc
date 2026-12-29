@@ -67,11 +67,8 @@ absl::StatusOr<std::string> Problems() {
       _.SetPrepend() << kExceptions << ": ");
   dcfs::SourceTree declared = With(dcfs::WithoutNestedModules(tree), shared);
   std::string problems;
-  for (const auto &results :
-       {dcfs::DeclaredFileChecks(declared), dcfs::EveryFileChecks(tree)}) {
-    for (const dcfs::CheckResult &check : results) {
-      problems += dcfs::Report(check.refusals);
-    }
+  for (const dcfs::CheckResult &check : dcfs::DeclaredFileChecks(declared)) {
+    problems += dcfs::Report(check.refusals);
   }
   problems += dcfs::Report(
       groundrules::TreeChecks(tree, shared, exceptions, /*programs=*/{}));

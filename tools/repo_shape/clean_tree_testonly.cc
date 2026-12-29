@@ -13,9 +13,8 @@ absl::btree_map<std::string, std::string> CleanTree() {
   constexpr std::string_view kEmpty = "# none\n# shrink-only: lines\n";
   absl::btree_map<std::string, std::string> files;
   for (std::string_view list :
-       {"errno", "filesystem_choices", "guest_shell", "guest_shell_lines",
-        "kernel_citations", "kernel_pins", "libraries", "one_copy",
-        "shell_absent_defaults", "sleeps", "test_tiers"}) {
+       {"filesystem_choices", "guest_shell", "guest_shell_lines", "kernel_pins",
+        "libraries", "one_copy", "shell_absent_defaults"}) {
     files[absl::StrCat("tools/repo_shape_", list, ".txt")] = kEmpty;
   }
   files["tools/carried_copies.txt"] =

@@ -169,7 +169,7 @@
 # Not rows, by decision: virtio-blk disks (every guest test has them; the
 # replacement is a generic block device and the tests name no virtio
 # detail), the filesystem modules of the baseline, and sleeps that wait for
-# time to pass (tools/repo_shape_sleeps.txt: a verdict that holds however
+# time to pass (a verdict that holds however
 # long the wait takes is not real_time).
 # Guarded by the weakens check (tools/weakens_lists.cc), not this one.
 # shrink-only: no

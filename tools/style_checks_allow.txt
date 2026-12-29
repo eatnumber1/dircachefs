@@ -1019,8 +1019,6 @@ tools/test_needs_test.cc|XfstestsTests|raw_syscall|2
 tools/test_scope_test.cc|BuildFiles|raw_syscall|3
 tools/test_scope_test.cc|TEST|raw_syscall|1
 tools/test_scope_test.cc|Capture|status_without_builder|1
-tools/toolchain_hermetic.cc|InitializedProgram|pointer_without_nullability|1
-tools/toolchain_hermetic.cc|ToolchainReadFileOrEmpty|raw_syscall|1
 tools/trace_validate.cc|BeginAgain|pointer_without_nullability|4
 tools/trace_validate.cc|BeginTrace|pointer_without_nullability|3
 tools/trace_validate.cc|EndsTrace|pointer_without_nullability|3
@@ -1417,8 +1415,6 @@ tools/repo_shape/one_copy_checks.cc|ReadExceptions|bedrock-constant-comment|1
 tools/repo_shape/path_checks.cc|PlaceOfFinding|bedrock-constant-comment|1
 tools/repo_shape/path_checks.cc|PlaceOfReason|bedrock-constant-comment|1
 tools/repo_shape/settings_checks.cc|HasThreeFields|bedrock-constant-comment|1
-tools/repo_shape/style_call_checks.cc|OwnCxxFiles|bedrock-constant-comment|1
-tools/repo_shape/text_checks.cc|ApprovedBinaries|bedrock-constant-comment|1
 tools/repro_compare.cc|<file scope>|bedrock-constant-comment|1
 tools/rules_gen.cc|<file scope>|bedrock-constant-comment|1
 tools/rules_gen.cc|CheckIndexes|bedrock-constant-comment|1

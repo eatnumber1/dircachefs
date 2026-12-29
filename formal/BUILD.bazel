@@ -269,6 +269,7 @@ tlc_test(
 tlc_test(
     name = "rename_test",
     size = "medium",
+    timeout = "moderate",
     srcs = DCFS_MODULES,
     config = "MC_rename.cfg",
     expect_distinct_states = tlc_pin("rename_test"),
@@ -293,6 +294,7 @@ tlc_test(
 tlc_test(
     name = "rename_liveness_test",
     size = "small",
+    timeout = "short",
     srcs = DCFS_MODULES,
     config = "MC_rename_liveness.cfg",
     resources = "small",
@@ -305,6 +307,7 @@ tlc_test(
 tlc_test(
     name = "rename_fail_liveness_test",
     size = "medium",
+    timeout = "moderate",
     srcs = DCFS_MODULES,
     config = "MC_rename_fail_liveness.cfg",
     resources = "default",
@@ -366,6 +369,7 @@ tlc_test(
 tlc_test(
     name = "rename2_twice_test",
     size = "medium",
+    timeout = "moderate",
     srcs = DCFS_MODULES,
     config = "MC_rename2_twice.cfg",
     expect_distinct_states = tlc_pin("rename2_twice_test"),
@@ -521,6 +525,7 @@ tlc_test(
 tlc_test(
     name = "liveness_test",
     size = "medium",
+    timeout = "moderate",
     srcs = DCFS_MODULES,
     config = "MC_liveness.cfg",
     resources = "default",
@@ -1537,6 +1542,7 @@ tlc_test(
 tlc_test(
     name = "known_bug_phase1_reads_every_guard_event_eagain_test",
     size = "small",
+    timeout = "short",
     srcs = MODEL,
     config = "known_bugs/phase1_reads_every_guard_event_eagain.cfg",
     expect_violation = "Action property NotRefusedUnderTheLock is violated",
@@ -1547,6 +1553,7 @@ tlc_test(
 tlc_test(
     name = "known_bug_rename_reply_ok_after_failure_test",
     size = "small",
+    timeout = "short",
     srcs = MODEL,
     config = "known_bugs/rename_reply_ok_after_failure.cfg",
     expect_violation = "Action property RenameErrorAtomic is violated",
@@ -4371,6 +4378,7 @@ TRACE_TESTS = {
     tla_trace_log_test(
         name = "trace_%s_test" % test,
         size = "small",
+        timeout = "short",
         expect_reject = "t@2" if event else "",
         expect_reject_event = event or "",
         log = "trace_tests/%s.log" % test,
@@ -4400,6 +4408,7 @@ ROOT_TESTS = {
     tla_trace_log_test(
         name = "trace_%s_test" % test,
         size = "small",
+        timeout = "short",
         expect_validator_failure = failure or "",
         log = "trace_tests/%s.log" % test,
         root = "t@2",
