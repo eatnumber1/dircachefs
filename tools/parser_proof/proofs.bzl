@@ -11,7 +11,7 @@ it. A tool that stops finding things turns the canary red.
 """
 
 load("@bedrock//bedrock/proof:bitcode.bzl", "NOT_BUILT_NATIVELY", "bitcode", "replaced_names")
-load("@bedrock//bedrock/proof:crux.bzl", "crux_module", "crux_run", "heap_name")
+load("@bedrock//bedrock/proof:crux.bzl", "crux_module", "crux_run", "heap_name", "reached_by_any", "reached_lines")
 load("@bedrock//bedrock/proof:proved_test.bzl", "ERRNOS_NOT_INLINED", "body_checks", "entry_of")
 load("@bedrock//bedrock/proof:verdict_test.bzl", "plant_source", "verdict_test")
 load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test")
@@ -57,10 +57,15 @@ def call_run(
         asserts = True,
         strategy = "always-merge",
         stop_at_first = False,
-        test = None):
+        test = None,
+        lines = False,
+        line_ends = []):
     """One run of crux on `source`: its main, or the body of `test`.
 
-    `test` is the "Suite.Name" of a PROVED_TEST or a PROOF.
+    `test` is the "Suite.Name" of a PROVED_TEST or a PROOF. With `lines` there
+    is a second run, NAME_lines (bedrock's reached_lines): NAME_lines.txt says
+    which lines of dcfs the first one reaches, in a run that comes back or that
+    calls one of `line_ends`, functions of the harness by their symbols.
     """
     if test:
         defines = defines + ["BEDROCK_PROOF"]
@@ -76,23 +81,25 @@ def call_run(
         tags = NOT_BUILT_NATIVELY,
         target_compatible_with = HOST_ONLY_COMPATIBLE,
     )
-    bitcode(
-        name = name + "_bc",
-        dep = ":" + name + "_lib",
-        overrides = ["@bedrock//bedrock/proof:stubs", Label(":io_stubs")] + stubs,
-        only_needed = True,
-        # Over the stubs' ProducedErrnoToStatus, which has no errno.
-        last = [
-            "@bedrock//bedrock/proof:errno_stubs",
-            Label(":errno_code_stub"),
-            Label(":status_text_stub"),
-        ] + last,
-        not_inlined = not_inlined + ERRNOS_NOT_INLINED,
-        asserts = asserts,
-        flags = flags,
-        plants = plants,
-        target_compatible_with = HOST_ONLY_COMPATIBLE,
-    )
+    builds = {"_bc": []} | ({"_lines_bc": ["-gline-tables-only"]} if lines else {})
+    for suffix, more_flags in builds.items():
+        bitcode(
+            name = name + suffix,
+            dep = ":" + name + "_lib",
+            overrides = ["@bedrock//bedrock/proof:stubs", Label(":io_stubs")] + stubs,
+            only_needed = True,
+            # Over the stubs' ProducedErrnoToStatus, which has no errno.
+            last = [
+                "@bedrock//bedrock/proof:errno_stubs",
+                Label(":errno_code_stub"),
+                Label(":status_text_stub"),
+            ] + last,
+            not_inlined = not_inlined + ERRNOS_NOT_INLINED,
+            asserts = asserts,
+            flags = flags + more_flags,
+            plants = plants,
+            target_compatible_with = HOST_ONLY_COMPATIBLE,
+        )
     crux_module(
         name + "_module",
         ":" + name + "_bc",
@@ -107,6 +114,32 @@ def call_run(
         config = config,
         stop_at_first = stop_at_first,
         entry = entry_of(test) if test else None,
+    )
+    if lines:
+        reached_lines(
+            name + "_lines",
+            ":" + name + "_lines_bc",
+            files = "dcfs/",
+            ends = line_ends,
+            rewrite = rewrite,
+            strategy = strategy,
+            config = config,
+            entry = entry_of(test) if test else None,
+        )
+
+def lines_of_proofs(name):
+    """NAME.txt: the lines of dcfs that the proofs above it run, with `lines`.
+
+    CI's coverage job and the history gate add them to what the tests cover
+    (docs/coverage.md, "The lines that proofs run").
+    """
+    reached_by_any(
+        name = name,
+        reports = sorted([
+            ":" + rule
+            for rule, attributes in native.existing_rules().items()
+            if rule.endswith("_lines") and attributes["kind"] == "run_program"
+        ]),
     )
 
 def _proved_header(path):
@@ -131,7 +164,9 @@ def call_proof(
         stop_at_first = False,
         deps = [],
         test = None,
-        sometimes = []):
+        sometimes = [],
+        lines = False,
+        line_ends = []):
     """A function that makes system calls, proved as it is (`source` says what).
 
     Tests: `NAME_proof_test`; `NAME_vacuity_accept_test` and `_refuse_test`,
@@ -168,6 +203,10 @@ def call_proof(
     checks are named by their text, and each of `sometimes`, the text of its
     SOMETIMES, takes the place of the two vacuity tests. The cc_test of `source`
     depends on NAME_named (bedrock's proved_test.bzl, body_checks).
+
+    With `lines` the lines of dcfs that the proof runs count as covered, though
+    no test runs them (docs/coverage.md, "The lines that proofs run"). For a
+    proof that took the place of a test which alone ran some line.
     """
     for function in not_inlined:
         # A misspelt one is ignored by clang; replaced_names checks `replaced`.
@@ -193,6 +232,8 @@ def call_proof(
         asserts = asserts,
         strategy = strategy,
         test = test,
+        lines = lines,
+        line_ends = line_ends,
     )
     proved = "merged" if strategy == "always-merge" else "valid"
     verdict_test(name + "_proof_test", name, [proved])

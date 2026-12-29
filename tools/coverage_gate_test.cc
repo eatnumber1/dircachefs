@@ -3,6 +3,7 @@
 // against a canned baseline (lines 80.00, branches 50.00).
 #include "tools/coverage_gate.h"
 
+#include <cstdint>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -113,6 +114,21 @@ TEST(CoverageGateTest, TheNoteNamesTheValuesThatTheRunPrints) {
                               "branches 50.17"),
                     HasSubstr("baseline.txt to 80.37 / 50.17"),
                     Not(HasSubstr("80.36")), Not(HasSubstr("50.16"))));
+}
+
+// 5010 of 10000 branches is a rise, and 5010 of 10030 is none.
+// No proof, and none tried: the gate reads whole reports, and crux copies no
+// text whose length may be any.
+TEST(CoverageGateTest, ARiseByBranchesThatAreLeftOutIsNone) {
+  ASSERT_OK_AND_ASSIGN(std::string lcov, Fixture("above_branches.lcov"));
+  ASSERT_OK_AND_ASSIGN(std::string baseline, Fixture("baseline.txt"));
+  constexpr uint64_t kLeftOut = 30;  // chosen: enough to take the rise back
+  ASSERT_OK_AND_ASSIGN(CoverageVerdict verdict,
+                       JudgeCoverage(lcov, baseline, kLeftOut));
+  EXPECT_TRUE(verdict.passed);
+  EXPECT_THAT(verdict.report, HasSubstr("ok: lines 80.00 (baseline 80.00), "
+                                        "branches 50.10"));
+  EXPECT_THAT(verdict.note, IsEmpty());
 }
 
 TEST(CoverageGateTest, ADropFailsAndTheNoteOfTheRiseStays) {

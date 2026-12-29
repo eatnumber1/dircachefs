@@ -2012,6 +2012,7 @@ cc_binary(
         "@bedrock//bedrock:subprocess",
         "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock:syscalls_process",
+        "@bedrock//tools/coverage:reached_by_proofs_lib",
         "@bedrock//weakens",
         "@bedrock//weakens:command_runner",
         "@bedrock//weakens:process_runner",
@@ -2481,6 +2482,7 @@ cc_library(
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@bedrock//bedrock:status",
+        "@bedrock//tools/coverage:reached_by_proofs_lib",
     ],
 )
 
@@ -4574,10 +4576,8 @@ WRAP_BINARIES = [
     "//dcfs:main_static_traced_fault_generation_moves",
     "//dcfs:main_static_traced_fault_recheck_blind",
     "//dcfs:mount_holders_test_bin",
-    "//dcfs:startup_channel_fault_test_bin",
     "//dcfs:subprocess_test_bin",
     "//dcfs:syslog_sink_test_bin",
-    "//dcfs:umount_helper_test_bin",
     "//test/qemu:fsck_source_fault_test_bin",
     "//dcfs/testonly:sql_exhaustive_check_test",
     "//dcfs/testonly:sql_exhaustive_covered_new_test",

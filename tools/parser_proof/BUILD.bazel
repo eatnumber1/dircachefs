@@ -25,6 +25,7 @@ load(
     "call_proof",
     "call_run",
     "heap_canaries",
+    "lines_of_proofs",
     "outside_plants",
 )
 load(":text_proofs.bzl", "text_proof")
@@ -2967,6 +2968,7 @@ REMOVAL_DEPS = [
 call_proof(
     name = "remove_file",
     src = "dir_cache_fs.cc",
+    lines = True,
     plants = [
         (
             "name_not_owned",
@@ -4816,6 +4818,7 @@ call_proof(
     src = "stats.cc",
     flags = MOVED_STRINGS_FLAGS,
     last = MOVED_STRINGS_STUBS,
+    lines = True,
     not_inlined = STATS_TEXTS,
     plants = [
         (
@@ -5432,6 +5435,217 @@ UMOUNT_ARGS_PLANTS = {
         deps = MOUNT_ARGS_DEPS,
     )
     for part in range(4)
+]
+
+# The planted breaks of each part of the cases.
+FSCK_ARGS_PLANTS = {
+    0: [
+        (
+            "any_name_is_its_own",
+            "name",
+            "return name == kFsckHelperName; }",
+            "return !name.empty(); }",
+        ),
+        (
+            "added_up",
+            "combined",
+            "{ return a | b; }",
+            "{ return a ^ b; }",
+        ),
+        (
+            "the_last_alone",
+            "combined",
+            "{ return a | b; }",
+            "{ return a == b ? a : b; }",
+        ),
+        (
+            "no_options_are_well",
+            "verdict",
+            "      if (i + 1 >= args.size()) {\n" +
+            "        return InvalidArgumentErrorBuilder() << \"-o nee" +
+            "ds its options\";\n" +
+            "      }\n" +
+            "      parsed.options = args[++i];",
+            "      if (++i < args.size()) parsed.options = args[i];",
+        ),
+    ],
+    1: [
+        (
+            "repairs_if_nothing_is_said",
+            "mode",
+            "repair && !report_only",
+            "repair || !report_only",
+        ),
+        (
+            "the_first_word_is_the_device",
+            "device",
+            "      parsed.device = arg;\n",
+            "      parsed.device = args[0];\n",
+        ),
+        (
+            "no_device_is_another_code",
+            "code",
+            "return InvalidArgumentErrorBuilder() << \"a device to check",
+            "return FailedPreconditionErrorBuilder() << \"a device to check",
+        ),
+        (
+            "a_later_device_replaces_it",
+            "verdict",
+            "      return InvalidArgumentErrorBuilder()\n" +
+            "             << \"fsck.dcfs checks one device at a time," +
+            " not \" << arg << \" too\";\n",
+            "      parsed.device = arg;\n",
+        ),
+        (
+            "no_device_is_well",
+            "verdict",
+            "  if (!have_device && !parsed.version) {",
+            "  if (!have_device && args.empty()) {",
+        ),
+        (
+            "a_flag_dropped",
+            "backing-flags",
+            "      parsed.backing_flags.push_back(arg);  // -f",
+            "      static_cast<void>(arg);  // -f",
+        ),
+        (
+            "a_repair_dropped",
+            "backing-flags",
+            "      repair = true;\n" +
+            "      parsed.backing_flags.push_back(arg);",
+            "      repair = true;",
+        ),
+        (
+            "its_options_are_itself",
+            "options",
+            "      parsed.options = args[++i];",
+            "      parsed.options = args[i++];",
+        ),
+        (
+            "any_repair_from_the_source_refused",
+            "verdict",
+            "IsAutomaticRepairFlag)) {",
+            "IsRepairFlag)) {",
+        ),
+        (
+            "a_missing_device_said_as_another",
+            "another-reason",
+            "<< \"a device to check is needed\"",
+            "<< \"-o needs its options\"",
+        ),
+        (
+            "a_repair_at_a_boot_not_said",
+            "another-reason",
+            "<< \"--with-source repairs with -y, not with -a or -p\"",
+            "<< \"--with-source repairs nothing\"",
+        ),
+    ],
+    2: [
+        (
+            "a_version_needs_a_device",
+            "verdict",
+            "!have_device && !parsed.version",
+            "!have_device",
+        ),
+        (
+            "a_dash_is_a_flag",
+            "verdict",
+            "arg.size() > 1 && arg[0] == '-'",
+            "!arg.empty() && arg[0] == '-'",
+        ),
+        (
+            "no_report_dropped",
+            "backing-flags",
+            "      report_only = true;\n" +
+            "      parsed.backing_flags.push_back(arg);",
+            "      report_only = true;",
+        ),
+        (
+            "repairs_whatever_n_says",
+            "mode",
+            "repair && !report_only",
+            "repair || (repair && report_only)",
+        ),
+        (
+            "the_last_mode_counts",
+            "mode",
+            "      repair = true;\n",
+            "      repair = true;\n" +
+            "      report_only = false;\n",
+        ),
+        (
+            "no_source_told",
+            "with-source",
+            "      parsed.with_source = true;\n",
+            "      parsed.with_source = have_device;\n",
+        ),
+        (
+            "a_check_from_the_source_refused",
+            "verdict",
+            "!args.with_source || args.mode == FsckMode::kReport ||",
+            "!args.with_source ||",
+        ),
+    ],
+    3: [
+        (
+            "no_version_told",
+            "version",
+            "      parsed.version = true;\n",
+            "      parsed.version = !have_device;\n",
+        ),
+        (
+            "y_does_not_repair",
+            "mode",
+            "IsAutomaticRepairFlag(arg) || arg == \"-y\"",
+            "IsAutomaticRepairFlag(arg)",
+        ),
+        (
+            "p_is_no_repair",
+            "mode",
+            "arg == \"-a\" || arg == \"-p\"",
+            "arg == \"-a\"",
+        ),
+        (
+            "its_options_said_as_a_device",
+            "another-reason",
+            "<< \"-o needs its options\"",
+            "<< \"a device to check is needed\"",
+        ),
+        (
+            "two_devices_said_as_none",
+            "another-reason",
+            "<< \"fsck.dcfs checks one device at a time, not \"",
+            "<< \"a device to check, not \"",
+        ),
+    ],
+}
+
+[
+    text_proof(
+        name = "fsck_args_%d" % part,
+        src = "//dcfs:fsck.cc",
+        defines = [
+            "PART=%d" % part,
+            "PARTS=4",
+        ],
+        flags = MOVED_STRINGS_FLAGS,
+        last = MOVED_STRINGS_STUBS + [":added_text_stub"],
+        lib = "//dcfs:fsck",
+        # In the others the solver asks of each line on each of many paths.
+        lines = part == 4,
+        plants = FSCK_ARGS_PLANTS.get(part, []),
+        rewrite = ANY_STACK_REWRITE,
+        source = "proof_only/harness_fsck_args.cc",
+        strategy = "split-dfs",
+        deps = [
+            ":added_text",
+            ":words_harness",
+            "@absl//absl/status",
+            "@absl//absl/status:statusor",
+            "@bedrock//bedrock/proof:crucible",
+        ],
+    )
+    for part in range(5)
 ]
 
 # The planted breaks of each part of the texts.
@@ -6373,6 +6587,7 @@ call_proof(
     defines = ["CHANGES"],
     flags = MOVED_STRINGS_FLAGS,
     last = [":report_text_stubs"] + MOVED_STRINGS_STUBS,
+    lines = True,
     plants = [
         (
             "a_failure_not_told",
@@ -6805,6 +7020,7 @@ call_proof(
     name = "xattr_sized",
     src = "backing.cc",
     last = [":exact_memory_stubs"],
+    lines = True,
     plants = [
         (
             "without_the_callers_groups",
@@ -11488,6 +11704,7 @@ call_proof(
     # (The names of the mountpoints are a B-tree.)
     asserts = False,
     last = [":exact_memory_stubs"],
+    lines = True,
     not_inlined = LOOKUP_NOT_INLINED,
     plants = [
         (
@@ -11842,6 +12059,7 @@ call_proof(
     asserts = False,
     defines = ["REQUEST=Request::kReadlink"],
     last = [":exact_memory_stubs"],
+    lines = True,
     not_inlined = READ_REQUEST_NOT_INLINED,
     plants = [
         (
@@ -11989,6 +12207,7 @@ call_proof(
     asserts = False,
     defines = ["REQUEST=Request::kStatfs"],
     last = [":exact_memory_stubs"],
+    lines = True,
     not_inlined = READ_REQUEST_NOT_INLINED,
     plants = [
         (
@@ -14047,6 +14266,7 @@ call_proof(
     src = "dir_cache_fs.cc",
     defines = ["OTHERS=false"],
     last = [":log_ghost_stubs"],
+    lines = True,
     plants = [
         (
             "flags_read_of_any_refused_one",
@@ -15602,6 +15822,7 @@ cc_library(
 call_proof(
     name = "reconcile_attrs",
     src = "backing.cc",
+    lines = True,
     plants = [
         (
             "row_not_valid",
@@ -16368,6 +16589,7 @@ call_proof(
     name = "create_first",
     src = "dir_cache_fs.cc",
     defines = ["OTHERS=false"],
+    lines = True,
     plants = [
         (
             "failed_ones_written_file_let_go",
@@ -16626,6 +16848,7 @@ call_proof(
 call_proof(
     name = "unnamed_file",
     src = "dir_cache_fs.cc",
+    lines = True,
     plants = [
         (
             "hold_as_an_opens",
@@ -16938,6 +17161,7 @@ call_proof(
     src = "dir_cache_fs.cc",
     defines = ["GIVES=kAll"],
     last = [":log_ghost_stubs"],
+    lines = True,
     plants = [
         (
             "another_inode_told",
@@ -17258,6 +17482,7 @@ call_proof(
     src = "dir_cache_fs.cc",
     # (WrittenFiles::ForEach walks the table's slots.)
     asserts = False,
+    lines = True,
     plants = [
         (
             "known_and_still_held",
@@ -18315,6 +18540,7 @@ SYNC_OBJECT_STUBS = [
 call_proof(
     name = "sync_file",
     src = "sync_point.cc",
+    lines = True,
     plants = [
         (
             "a_snapshot_from_after_the_fsync",
@@ -19354,6 +19580,1729 @@ call_proof(
         ":log_ghost",
         "@bedrock//bedrock:status",
     ],
+)
+
+# How a daemon starts and tells the mount command (dcfs/startup_channel.cc).
+cc_library(
+    name = "added_text",
+    hdrs = ["added_text.h"],
+)
+
+cc_library(
+    name = "added_text_stub",
+    srcs = ["proof_only/added_text_stub.cc"],
+    deps = [
+        ":added_text",
+        "@absl//absl/base:nullability",
+    ],
+)
+
+cc_library(
+    name = "startup_channel_ghost",
+    hdrs = ["startup_channel_ghost.h"],
+    deps = ["@bedrock//bedrock:syscalls"],
+)
+
+cc_library(
+    name = "startup_channel_stubs",
+    srcs = ["proof_only/syscalls_startup_channel.cc"],
+    deps = [
+        ":added_text",
+        ":io_ghost",
+        ":raw_answer",
+        ":startup_channel_ghost",
+        "//dcfs:exit_status",
+        "//dcfs:mount_dcfs",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@bedrock//bedrock:backing_syscalls",
+        "@bedrock//bedrock:status",
+        "@bedrock//bedrock:syscalls",
+        "@bedrock//bedrock:syscalls_process",
+    ],
+)
+
+STARTUP_CHANNEL_DEPS = [
+    ":log_ghost",
+    ":raw_answer",
+    ":startup_channel_ghost",
+    "//dcfs:exit_status",
+    "//dcfs:startup_channel",
+    "@absl//absl/base:nullability",
+    "@bedrock//bedrock:status",
+]
+
+# (Some of its symbols are io_stubs.cc's and stubs.cc's too.)
+STARTUP_CHANNEL_LAST = [
+    ":added_text_stub",
+    ":log_ghost_stubs",
+    ":startup_channel_stubs",
+]
+
+# The symbols that those define.
+STARTUP_CHANNEL_REPLACED = LOG_STUBS + [
+    "_ZN4absl12lts_2026081712log_internal10LogMessagelsIiEERS2_RKT_",
+    "_ZN4dcfs13ExitStatusForERKN4absl12lts_202608176StatusE",
+    ("_ZN4dcfs19DecodeStartupReportENSt3__117basic_string_viewIcNS0_11char_t" +
+     "raitsIcEEEE"),
+    "_ZN4dcfs19EncodeStartupReportERKNS_13StartupReportE",
+    ("_ZN4dcfs20EncodeStartupWarningENSt3__117basic_string_viewIcNS0_11char_" +
+     "traitsIcEEEE"),
+    "_ZN4dcfs6AtExitEi",
+    ("_ZN7bedrock13BackingOpenatENS_5DirFdENSt3__117basic_string_viewIcNS1_1" +
+     "1char_traitsIcEEEEij"),
+    ("_ZN7bedrock8syscalls10move_mountENS_5DirFdENSt3__117basic_string_viewI" +
+     "cNS2_11char_traitsIcEEEES1_S6_j"),
+    "_ZN7bedrock8syscalls10socketpairEiii",
+    "_ZN7bedrock8syscalls4dup2ERKNS_14FileDescriptorEi",
+    "_ZN7bedrock8syscalls4forkEv",
+    "_ZN7bedrock8syscalls5_exitEi",
+    ("_ZN7bedrock8syscalls5chdirENSt3__117basic_string_viewIcNS1_11char_trai" +
+     "tsIcEEEE"),
+    "_ZN7bedrock8syscalls5closeEONS_14FileDescriptorE",
+    "_ZN7bedrock8syscalls6setsidEv",
+    ("_ZN7bedrock8syscalls7recvmsgERKNS_14FileDescriptorENSt3__14spanISt4byt" +
+     "eLm18446744073709551615EEEm"),
+    ("_ZN7bedrock8syscalls7sendmsgERKNS_14FileDescriptorENSt3__14spanIKSt4by" +
+     "teLm18446744073709551615EEENS5_IKPS2_Lm18446744073709551615EEE"),
+    "_ZN7bedrock8syscalls7waitpidEiPii",
+    ("_ZNSt3__124__put_character_sequenceB9nqn230108IcNS_11char_traitsIcEEEE" +
+     "RNS_13basic_ostreamIT_T0_EES7_PKS4_m"),
+]
+
+call_proof(
+    name = "startup_warn",
+    src = "startup_channel.cc",
+    defines = ["PART=kWarn"],
+    last = STARTUP_CHANNEL_LAST,
+    lines = True,
+    plants = [
+        (
+            "a_lost_warning_told_twice",
+            "another-line",
+            "wrapper: \" << sent;\n" +
+            "  }\n" +
+            "}\n\nabsl::Status StartupReporter::Ready",
+            "wrapper: \" << sent;\n" +
+            "    LOG(ERROR) << sent;\n" +
+            "  }\n" +
+            "}\n\nabsl::Status StartupReporter::Ready",
+        ),
+        (
+            "told_to_nobody",
+            "sent-elsewhere",
+            "  if (!pending()) return;\n" +
+            "  if (absl::Status sent = SendAll(channel_, EncodeStartupW" +
+            "arning",
+            "  if (absl::Status sent = SendAll(channel_, EncodeStartupW" +
+            "arning",
+        ),
+        (
+            "one_send_only",
+            "not-all-sent",
+            "    bytes.remove_prefix(sent);\n",
+            "    static_cast<void>(sent);\n" +
+            "    bytes = {};\n",
+        ),
+        (
+            "the_first_bytes_again",
+            "not-the-rest",
+            "    bytes.remove_prefix(sent);\n",
+            "    static_cast<void>(sent);\n",
+        ),
+        (
+            "other_bytes",
+            "other-bytes",
+            "    bytes.remove_prefix(sent);\n",
+            "    bytes.remove_suffix(sent);\n",
+        ),
+        (
+            "sent_again_after_a_failure",
+            "sent-after-a-failure",
+            "    ASSIGN_OR_RETURN(\n" +
+            "        size_t sent,\n" +
+            "        syscalls::sendmsg(channel, std::as_bytes(std::span" +
+            "(bytes)), fds));\n",
+            "    absl::StatusOr<size_t> took =\n" +
+            "        syscalls::sendmsg(channel, std::as_bytes(std::span" +
+            "(bytes)), fds);\n" +
+            "    if (!took.ok()) {\n" +
+            "      took = syscalls::sendmsg(channel, std::as_bytes(std:" +
+            ":span(bytes)), fds);\n" +
+            "    }\n" +
+            "    ASSIGN_OR_RETURN(size_t sent, took);\n",
+        ),
+        (
+            "a_lost_warning_not_told",
+            "lost-warning-not-said",
+            "LOG(ERROR) << \"Could not send a warning",
+            "LOG(INFO) << \"Could not send a warning",
+        ),
+        (
+            "another_warning",
+            "another-warning-told",
+            "EncodeStartupWarning(warning)",
+            "EncodeStartupWarning(\n" +
+            "                                   warning.empty() ? warni" +
+            "ng : \"?\")",
+        ),
+        (
+            "the_channel_closed_after_it",
+            "report-not-pending",
+            "waiting wrapper: \" << sent;\n" +
+            "  }\n",
+            "waiting wrapper: \" << sent;\n" +
+            "  }\n" +
+            "  channel_.Close().IgnoreError();\n",
+        ),
+    ],
+    replaced = STARTUP_CHANNEL_REPLACED,
+    source = "proof_only/harness_startup_channel.cc",
+    stubs = ["@bedrock//bedrock/proof:log_stubs"],
+    deps = STARTUP_CHANNEL_DEPS,
+)
+
+call_proof(
+    name = "startup_ready",
+    src = "startup_channel.cc",
+    defines = ["PART=kReady"],
+    last = STARTUP_CHANNEL_LAST,
+    lines = True,
+    plants = [
+        (
+            "a_failed_send_told_too",
+            "another-line",
+            "  int error = StatusToErrno(sent);\n",
+            "  int error = StatusToErrno(sent);\n" +
+            "  if (error != 0) LOG(ERROR) << sent;\n",
+        ),
+        (
+            "told_to_nobody",
+            "sent-elsewhere",
+            "  if (!pending()) return absl::OkStatus();\n",
+            "",
+        ),
+        (
+            "no_mount_sent",
+            "mount-not-sent",
+            "  if (mount.valid()) fds = with;\n",
+            "  if (!mount.valid()) fds = with;\n",
+        ),
+        (
+            "the_mount_sent_again",
+            "another-descriptor-sent",
+            "    fds = {};\n",
+            "",
+        ),
+        (
+            "the_mount_kept_till_the_end",
+            "mount-kept-at-the-end",
+            "  if (mount.valid()) {\n" +
+            "    LogIfFailed(mount.Close(), \"the close of the daemon's " +
+            "copy of its mount\");\n" +
+            "  }\n",
+            "",
+        ),
+        (
+            "the_mount_kept",
+            "mount-kept",
+            "  if (!pending()) return absl::OkStatus();\n",
+            "  if (!pending()) {\n" +
+            "    std::move(mount).Leak();\n" +
+            "    return absl::OkStatus();\n" +
+            "  }\n",
+        ),
+        (
+            "a_wrapper_that_has_gone_is_a_failure",
+            "answer",
+            "error == EPIPE || error == ECONNRESET",
+            "error == EPIPE",
+        ),
+        (
+            "any_failure_is_a_wrapper_that_has_gone",
+            "answer",
+            "error == EPIPE || error == ECONNRESET",
+            "error != 0",
+        ),
+        (
+            "another_errno_answered",
+            "another-errno",
+            "absl::OkStatus() : sent;",
+            "absl::OkStatus() : ProducedErrnoToStatus(EIO, \"\");",
+        ),
+        (
+            "told_as_not_ready",
+            "not-told-as-ready",
+            "Report({.ready = true,",
+            "Report({.ready = false,",
+        ),
+        (
+            "the_channel_kept",
+            "channel-not-closed",
+            "  if (absl::Status closed = channel_.Close(); !closed.ok()" +
+            ") {\n" +
+            "    LOG(ERROR) << \"Could not close the startup channel: \" " +
+            "<< closed;\n" +
+            "  }\n",
+            "",
+        ),
+        (
+            "a_failed_close_not_told",
+            "failed-close-not-said",
+            "LOG(ERROR) << \"Could not close the",
+            "LOG(INFO) << \"Could not close the",
+        ),
+        (
+            "encoded_twice",
+            "encoded",
+            "  absl::Status sent = SendAll(channel_, EncodeStartupRepor" +
+            "t(report), mount);\n",
+            "  static_cast<void>(EncodeStartupReport(report));\n" +
+            "  absl::Status sent = SendAll(channel_, EncodeStartupRepor" +
+            "t(report), mount);\n",
+        ),
+        (
+            "another_line_told",
+            "another-line",
+            "  int error = StatusToErrno(sent);\n",
+            "  int error = StatusToErrno(sent);\n" +
+            "  LOG(WARNING) << \"told\";\n",
+        ),
+        (
+            "a_line_for_nobody",
+            "another-line",
+            "  if (!pending()) return absl::OkStatus();\n",
+            "  if (!pending()) {\n" +
+            "    LOG(ERROR) << \"Could not close the startup channel: \";" +
+            "\n" +
+            "    return absl::OkStatus();\n" +
+            "  }\n",
+        ),
+    ],
+    replaced = STARTUP_CHANNEL_REPLACED,
+    source = "proof_only/harness_startup_channel.cc",
+    stubs = ["@bedrock//bedrock/proof:log_stubs"],
+    deps = STARTUP_CHANNEL_DEPS,
+)
+
+call_proof(
+    name = "startup_fail",
+    src = "startup_channel.cc",
+    defines = ["PART=kFail"],
+    last = STARTUP_CHANNEL_LAST,
+    lines = True,
+    plants = [
+        (
+            "told_to_nobody",
+            "sent-elsewhere",
+            "  if (!pending()) return;\n" +
+            "  std::string message",
+            "  std::string message",
+        ),
+        (
+            "told_as_ready",
+            "told-as-ready",
+            "Report({.ready = false,",
+            "Report({.ready = true,",
+        ),
+        (
+            "another_exit_status",
+            "told-with-another-exit-status",
+            ".exit_status = ExitStatusFor(status)",
+            ".exit_status = 1",
+        ),
+        (
+            "other_words",
+            "told-in-other-words",
+            ".message = message}",
+            ".message = \"\"}",
+        ),
+        (
+            "a_lost_failure_not_told",
+            "lost-failure-not-said",
+            "LOG(ERROR) << \"Could not tell the",
+            "LOG(INFO) << \"Could not tell the",
+        ),
+        (
+            "its_words_not_told",
+            "lost-words-not-said",
+            "<< message << \"): \" << sent",
+            "<< \"): \" << sent",
+        ),
+        (
+            "no_descriptor_sent_as_one",
+            "another-descriptor-sent",
+            "  if (mount.valid()) fds = with;\n",
+            "  fds = with;\n",
+        ),
+    ],
+    replaced = STARTUP_CHANNEL_REPLACED,
+    source = "proof_only/harness_startup_channel.cc",
+    stubs = ["@bedrock//bedrock/proof:log_stubs"],
+    deps = STARTUP_CHANNEL_DEPS,
+)
+
+call_proof(
+    name = "startup_daemon",
+    src = "startup_channel.cc",
+    defines = ["PART=kDaemon"],
+    last = STARTUP_CHANNEL_LAST,
+    lines = True,
+    plants = [
+        (
+            "what_failed_told_too",
+            "another-line",
+            "    reporter.Fail(detached);\n",
+            "    reporter.Fail(detached);\n" +
+            "    LOG(ERROR) << detached;\n",
+        ),
+        (
+            "the_wrappers_end_kept",
+            "wrappers-end-kept",
+            "  LogIfFailed(parent_end.Close(), \"the close of the wrappe" +
+            "r's end\");\n",
+            "  std::move(parent_end).Leak();\n",
+        ),
+        (
+            "a_failed_close_not_told",
+            "failed-close-not-said",
+            "  LogIfFailed(parent_end.Close(), \"the close of the wrappe" +
+            "r's end\");\n",
+            "  parent_end.Close().IgnoreError();\n",
+        ),
+        (
+            "in_the_wrappers_session",
+            "not-detached",
+            "  RETURN_IF_ERROR(syscalls::setsid().status());\n",
+            "",
+        ),
+        (
+            "in_another_directory",
+            "holds-a-directory",
+            "syscalls::chdir(\"/\")",
+            "syscalls::chdir(\".\")",
+        ),
+        (
+            "standard_error_kept",
+            "not-detached",
+            "{STDIN_FILENO, STDOUT_FILENO, STDERR_FILENO}",
+            "{STDIN_FILENO, STDOUT_FILENO}",
+        ),
+        (
+            "nothing_to_write_to",
+            "opens-another",
+            "\"/dev/null\", O_RDWR",
+            "\"/dev/null\", O_RDONLY",
+        ),
+        (
+            "goes_on_after_a_failure",
+            "goes-on-though-attached",
+            "  RETURN_IF_ERROR(syscalls::chdir(\"/\"));\n",
+            "  syscalls::chdir(\"/\").IgnoreError();\n",
+        ),
+        (
+            "the_null_device_kept",
+            "null-device-kept",
+            "    RETURN_IF_ERROR(syscalls::dup2(null, fd));\n" +
+            "  }\n",
+            "    RETURN_IF_ERROR(syscalls::dup2(null, fd));\n" +
+            "  }\n" +
+            "  std::move(null).Leak();\n",
+        ),
+        (
+            "a_failure_not_told",
+            "encoded",
+            "    reporter.Fail(detached);\n",
+            "",
+        ),
+        (
+            "a_failure_answered_ok",
+            "answer",
+            "    return detached;\n",
+            "    return reporter;\n",
+        ),
+        (
+            "ends_without_an_answer",
+            "the-daemon-exits",
+            "    return detached;\n",
+            "    syscalls::_exit(1);\n",
+        ),
+        (
+            "told_too_soon",
+            "report-not-pending",
+            "    return detached;\n" +
+            "  }\n",
+            "    return detached;\n" +
+            "  }\n" +
+            "  reporter.Warn(\"?\");\n",
+        ),
+        (
+            "another_channel",
+            "another-channel",
+            "AF_UNIX, SOCK_STREAM, 0",
+            "AF_UNIX, SOCK_SEQPACKET, 0",
+        ),
+        (
+            "another_errno_answered",
+            "another-errno",
+            "  ASSIGN_OR_RETURN(auto channel, syscalls::socketpair(AF_U" +
+            "NIX, SOCK_STREAM, 0));\n",
+            "  auto made = syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0" +
+            ");\n" +
+            "  if (!made.ok()) return ProducedErrnoToStatus(EIO, \"\");\n" +
+            "  auto channel = *std::move(made);\n",
+        ),
+        (
+            "the_channel_kept_without_a_fork",
+            "channel-kept",
+            "  auto &[parent_end, child_end] = channel;\n",
+            "  auto &[parent_end, child_end] = *new auto(std::move(chan" +
+            "nel));\n",
+        ),
+        (
+            "the_mount_point_closed",
+            "mount-point-let-go",
+            "  auto &[parent_end, child_end] = channel;\n",
+            "  auto &[parent_end, child_end] = channel;\n" +
+            "  at.directory.Close().IgnoreError();\n",
+        ),
+    ],
+    replaced = STARTUP_CHANNEL_REPLACED,
+    source = "proof_only/harness_startup_channel.cc",
+    stubs = ["@bedrock//bedrock/proof:log_stubs"],
+    deps = STARTUP_CHANNEL_DEPS,
+)
+
+call_proof(
+    name = "startup_wrapper",
+    src = "startup_channel.cc",
+    defines = ["PART=kWrapper"],
+    last = STARTUP_CHANNEL_LAST,
+    line_ends = ["_ZN4dcfs6AtExitEi"],
+    lines = True,
+    plants = [
+        (
+            "the_wrapper_returns",
+            "wrapper-returns",
+            "  return ForkSplit(\n",
+            "  if (absl::StatusOr<pid_t> child = syscalls::fork();\n" +
+            "      child.ok() && *child != 0) {\n" +
+            "    return StartupReporter(FileDescriptor());\n" +
+            "  }\n" +
+            "  return ForkSplit(\n",
+        ),
+        (
+            "a_failed_wait_told_twice",
+            "another-line",
+            "  if (!waited.ok()) {\n",
+            "  if (!waited.ok()) {\n" +
+            "    LOG(ERROR) << waited.status();\n",
+        ),
+        (
+            "waits_for_its_own_end",
+            "waits-for-itself",
+            "        LogIfFailed(child_end.Close(), \"the close of the d" +
+            "aemon's end\");\n",
+            "",
+        ),
+        (
+            "the_last_message_alone",
+            "not-all-read",
+            "received.bytes.append(buf.data(), message.size);",
+            "received.bytes.assign(buf.data(), message.size);",
+        ),
+        (
+            "other_bytes_read",
+            "not-as-received",
+            "received.bytes.append(buf.data(), message.size);",
+            "received.bytes.append(message.size, buf[0]);",
+        ),
+        (
+            "the_mount_lost",
+            "another-mount-attached",
+            "    if (!message.fds.empty()) received.mount = std::move(m" +
+            "essage.fds.front());\n",
+            "",
+        ),
+        (
+            "no_room_for_the_mount",
+            "no-room",
+            "/*max_fds=*/1",
+            "/*max_fds=*/0",
+        ),
+        (
+            "read_again_after_a_failure",
+            "read-after-a-failure",
+            "    ASSIGN_OR_RETURN(\n" +
+            "        syscalls::ReceivedMessage message,\n" +
+            "        syscalls::recvmsg(fd, std::as_writable_bytes(std::" +
+            "span(buf)),\n" +
+            "                          /*max_fds=*/1));\n",
+            "    auto got = syscalls::recvmsg(fd, std::as_writable_byte" +
+            "s(std::span(buf)), 1);\n" +
+            "    if (!got.ok()) {\n" +
+            "      got = syscalls::recvmsg(fd, std::as_writable_bytes(s" +
+            "td::span(buf)), 1);\n" +
+            "    }\n" +
+            "    ASSIGN_OR_RETURN(syscalls::ReceivedMessage message, st" +
+            "d::move(got));\n",
+        ),
+        (
+            "ready_unread",
+            "not-decoded",
+            "  StartupReport report = DecodeStartupReport(received->byt" +
+            "es);\n",
+            "  StartupReport report = {.ready = true, .message = \"\"};\n",
+        ),
+        (
+            "a_warning_not_told",
+            "warning-not-said",
+            "LOG(WARNING) << warning;",
+            "LOG(INFO) << warning;",
+        ),
+        (
+            "attached_after_a_failure",
+            "attached-after-a-failure",
+            "  if (report.ready) {\n",
+            "  if (report.ready || received->mount.valid()) {\n",
+        ),
+        (
+            "attached_by_name",
+            "attached-otherwise",
+            "MOVE_MOUNT_F_EMPTY_PATH | MOVE_MOUNT_T_EMPTY_PATH",
+            "MOVE_MOUNT_F_EMPTY_PATH",
+        ),
+        (
+            "attached_here",
+            "attached-elsewhere",
+            "mount, \"\", at.directory, \"\",",
+            "mount, \"\", DirFd::kCwd, \"\",",
+        ),
+        (
+            "waits_though_attached",
+            "attached-but-not-ok",
+            "    if (attached.ok()) return 0;\n",
+            "    if (attached.ok()) {\n" +
+            "      WaitForExit(child);\n" +
+            "      return 0;\n" +
+            "    }\n",
+        ),
+        (
+            "a_failed_attach_not_told",
+            "failed-attach-not-said",
+            "LOG(ERROR) << attached;",
+            "LOG(INFO) << attached;",
+        ),
+        (
+            "the_mount_point_not_told",
+            "mount-point-not-said",
+            " << \"attaching the mount at \" << at.path;",
+            " << \"attaching the mount\";",
+        ),
+        (
+            "a_failed_attach_ends_as_any",
+            "another-exit-status",
+            "return ExitStatusFor(attached);",
+            "return kMountExitFailure;",
+        ),
+        (
+            "a_failed_attach_not_waited_for",
+            "not-waited-for",
+            "    WaitForExit(child);\n" +
+            "    return ExitStatusFor(attached);\n",
+            "    return ExitStatusFor(attached);\n",
+        ),
+        (
+            "the_mount_kept_from_the_daemon",
+            "mount-kept-from-the-daemon",
+            "  return absl::StatusBuilder(syscalls::move_mount(\n" +
+            "             mount, \"\",",
+            "  auto &kept = *new auto(std::move(mount));\n" +
+            "  return absl::StatusBuilder(syscalls::move_mount(\n" +
+            "             kept, \"\",",
+        ),
+        (
+            "the_channel_kept",
+            "channel-kept",
+            "  LogIfFailed(parent_end.Close(), \"the close of the startu" +
+            "p channel\");\n",
+            "",
+        ),
+        (
+            "a_failed_close_not_told",
+            "failed-close-not-said",
+            "  LogIfFailed(parent_end.Close(), \"the close of the startu" +
+            "p channel\");\n",
+            "  parent_end.Close().IgnoreError();\n",
+        ),
+        (
+            "a_failed_read_not_told",
+            "failed-read-not-said",
+            "LOG(ERROR) << \"Could not read the startup",
+            "LOG(INFO) << \"Could not read the startup",
+        ),
+        (
+            "another_process_told",
+            "another-process-said",
+            "(process \" << child\n",
+            "(process \" << 1\n",
+        ),
+        (
+            "a_failed_read_told_twice",
+            "told-though-unread",
+            "    LOG(ERROR) << \"Could not read the startup",
+            "    LOG(ERROR) << received.status();\n" +
+            "    LOG(ERROR) << \"Could not read the startup",
+        ),
+        (
+            "a_failed_read_not_waited_for",
+            "not-waited-for",
+            "    WaitForExit(child);\n" +
+            "    return kMountExitFailure;\n",
+            "    return kMountExitFailure;\n",
+        ),
+        (
+            "a_reaped_daemon_told",
+            "failed-wait-not-said",
+            "      OkIfErrno(syscalls::waitpid(child, &wait_status, 0)." +
+            "status(), ECHILD),\n",
+            "      syscalls::waitpid(child, &wait_status, 0).status(),\n",
+        ),
+        (
+            "waits_for_any",
+            "waits-for-another",
+            "      OkIfErrno(syscalls::waitpid(child, &wait_status, 0)",
+            "      OkIfErrno(syscalls::waitpid(child, &wait_status, WNO" +
+            "HANG)",
+        ),
+        (
+            "a_message_not_told",
+            "message-not-said",
+            "    LOG(ERROR) << report.message;\n" +
+            "    return",
+            "    return",
+        ),
+        (
+            "a_failure_ends_as_any",
+            "another-exit-status",
+            "    LOG(ERROR) << report.message;\n" +
+            "    return report.exit_status;",
+            "    LOG(ERROR) << report.message;\n" +
+            "    return kMountExitFailure;",
+        ),
+        (
+            "waits_after_a_failure",
+            "waits-for-nothing",
+            "    LOG(ERROR) << report.message;\n" +
+            "    return",
+            "    LOG(ERROR) << report.message;\n" +
+            "    WaitForExit(child);\n" +
+            "    return",
+        ),
+        (
+            "a_signal_told_as_a_status",
+            "another-end-said",
+            "if (WIFSIGNALED(wait_status)) {",
+            "if (WIFSIGNALED(wait_status) && wait_status != 9) {",
+        ),
+        (
+            "the_raw_status_told",
+            "another-status-said",
+            "absl::StrCat(\"exit status \", WEXITSTATUS(wait_status))",
+            "absl::StrCat(\"exit status \", wait_status)",
+        ),
+        (
+            "an_end_not_told",
+            "end-not-said",
+            "  LOG(ERROR) << report.message << \" (\" <<",
+            "  LOG(INFO) << report.message << \" (\" <<",
+        ),
+        (
+            "an_unknown_end_not_told",
+            "unknown-end-not-said",
+            "LOG(ERROR) << report.message << \" (how is unknown",
+            "LOG(INFO) << report.message << \" (how is unknown",
+        ),
+        (
+            "another_line_told",
+            "another-line",
+            "  if (report.ready) {\n",
+            "  LOG(WARNING) << \"told\";\n" +
+            "  if (report.ready) {\n",
+        ),
+    ],
+    replaced = STARTUP_CHANNEL_REPLACED,
+    source = "proof_only/harness_startup_channel.cc",
+    stubs = ["@bedrock//bedrock/proof:log_stubs"],
+    deps = STARTUP_CHANNEL_DEPS,
+)
+
+# The daemon's side of its lock file (dcfs/umount_helper.cc).
+cc_library(
+    name = "daemon_files_ghost",
+    hdrs = ["daemon_files_ghost.h"],
+    deps = ["@bedrock//bedrock:syscalls"],
+)
+
+cc_library(
+    name = "daemon_files_stubs",
+    srcs = ["proof_only/syscalls_daemon_files.cc"],
+    deps = [
+        ":added_text",
+        ":daemon_files_ghost",
+        ":io_ghost",
+        ":raw_answer",
+        "//dcfs:mount_dcfs",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@bedrock//bedrock:backing_syscalls",
+        "@bedrock//bedrock:span_of",
+        "@bedrock//bedrock:status",
+        "@bedrock//bedrock:syscalls",
+    ],
+)
+
+cc_library(
+    name = "copied_error_stub",
+    srcs = ["proof_only/copied_error_stub.cc"],
+    deps = ["@absl//absl/base:nullability"],
+)
+
+DAEMON_FILES_DEPS = [
+    ":daemon_files_ghost",
+    ":log_ghost",
+    ":raw_answer",
+    "//dcfs:umount_helper",
+    "@absl//absl/base:nullability",
+    "@bedrock//bedrock:status",
+]
+
+DAEMON_FILES_LAST = [
+    ":added_text_stub",
+    ":copied_error_stub",
+    ":daemon_files_stubs",
+    ":exact_memory_stubs",
+    ":log_ghost_stubs",
+]
+
+# The symbols that those define.
+DAEMON_FILES_REPLACED = LOG_STUBS + [
+    "_ZN4absl12lts_2026081713StatusBuilder3RepC1ERKS2_",
+    "_ZN4absl12lts_2026081713StatusBuilder3RepC2ERKS2_",
+    ("_ZN4absl12lts_2026081719str_format_internal10FormatPackENS1_21UntypedF" +
+     "ormatSpecImplENS0_4SpanIKNS1_13FormatArgImplEEE"),
+    ("_ZN4dcfs14DaemonLockPathENSt3__117basic_string_viewIcNS0_11char_traits" +
+     "IcEEEES4_"),
+    ("_ZN4dcfs17TopmostMountEntryENSt3__117basic_string_viewIcNS0_11char_tra" +
+     "itsIcEEEES4_"),
+    "_ZN4dcfs8syscalls5flockERKN7bedrock14FileDescriptorEi",
+    "_ZN7bedrock11BackingReadERKNS_14FileDescriptorEPvm",
+    ("_ZN7bedrock13BackingOpenatENS_5DirFdENSt3__117basic_string_viewIcNS1_1" +
+     "1char_traitsIcEEEEij"),
+    ("_ZN7bedrock15BackingUnlinkatENS_5DirFdENSt3__117basic_string_viewIcNS1" +
+     "_11char_traitsIcEEEEi"),
+    ("_ZN7bedrock16BackingRenameat2ENS_5DirFdENSt3__117basic_string_viewIcNS" +
+     "1_11char_traitsIcEEEES0_S5_j"),
+    "_ZN7bedrock8syscalls5closeEONS_14FileDescriptorE",
+    ("_ZN7bedrock8syscalls5mkdirENSt3__117basic_string_viewIcNS1_11char_trai" +
+     "tsIcEEEEj"),
+    ("_ZN7bedrock8syscalls8realpathENSt3__117basic_string_viewIcNS1_11char_t" +
+     "raitsIcEEEE"),
+    ("_ZNSt3__111__introsortB9nqn230108INS_17_ClassicAlgPolicyERNS_6__lessIv" +
+     "vEEPNS_12basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEELb0EEEvT" +
+     "1_SC_T0_NS_15iterator_traitsISC_E15difference_typeEb"),
+    ("_ZNSt3__124__put_character_sequenceB9nqn230108IcNS_11char_traitsIcEEEE" +
+     "RNS_13basic_ostreamIT_T0_EES7_PKS4_m"),
+]
+
+call_proof(
+    name = "daemon_files_directory",
+    src = "umount_helper.cc",
+    defines = ["PART=kDirectory"],
+    last = DAEMON_FILES_LAST,
+    lines = True,
+    plants = [
+        (
+            "for_everybody",
+            "another-directory",
+            "kLockDirMode = 0700",
+            "kLockDirMode = 0755",
+        ),
+        (
+            "only_a_new_directory",
+            "answer",
+            "  if (!made.ok() && StatusToErrno(made) != EEXIST) {",
+            "  if (!made.ok()) {",
+        ),
+        (
+            "opened_though_not_made",
+            "opened-though-not-there",
+            "  if (!made.ok() && StatusToErrno(made) != EEXIST) {",
+            "  if (!made.ok() && StatusToErrno(made) == EPERM) {",
+        ),
+        (
+            "any_file_opened",
+            "opened-otherwise",
+            "dir, O_PATH | O_DIRECTORY);\n" +
+            "}",
+            "dir, O_PATH);\n" +
+            "}",
+        ),
+        (
+            "what_was_made_not_said",
+            "step-not-said",
+            "StatusBuilder(made) << \"creating \" << dir;",
+            "StatusBuilder(made) << dir;",
+        ),
+    ],
+    replaced = DAEMON_FILES_REPLACED,
+    source = "proof_only/harness_daemon_files.cc",
+    stubs = ["@bedrock//bedrock/proof:log_stubs"],
+    deps = DAEMON_FILES_DEPS,
+)
+
+call_proof(
+    name = "daemon_files_prepare",
+    src = "umount_helper.cc",
+    defines = ["PART=kPrepare"],
+    last = DAEMON_FILES_LAST,
+    lines = True,
+    plants = [
+        (
+            "a_file_not_made_is_well",
+            "answer",
+            "      _ << \"making the lock file \" << kDaemonLockDir <" +
+            "< \"/\" << lock_name);\n",
+            "      (static_cast<void>(_), PendingDaemonFiles()));\n",
+        ),
+        (
+            "not_new",
+            "made-otherwise",
+            "O_RDWR | O_CREAT | O_EXCL, 0600)",
+            "O_RDWR | O_CREAT, 0600)",
+        ),
+        (
+            "for_everybody",
+            "made-otherwise",
+            "O_RDWR | O_CREAT | O_EXCL, 0600)",
+            "O_RDWR | O_CREAT | O_EXCL, 0644)",
+        ),
+        (
+            "half_of_the_bits",
+            "not-the-random-bits",
+            ".lock\", high, low);",
+            ".lock\", high, high);",
+        ),
+        (
+            "another_name",
+            "another-name",
+            "\"pending-%016x%016x.lock\"",
+            "\"pending-%x%x.lock\"",
+        ),
+        (
+            "names_that_are_not_random",
+            "goes-on-after-a-failure",
+            "  RETURN_IF_ERROR(syscalls::getrandom(bits));",
+            "  syscalls::getrandom(bits).IgnoreError();",
+        ),
+        (
+            "not_locked",
+            "not-locked",
+            "  RETURN_IF_ERROR(syscalls::flock(pending.lock, LOCK_EX | LO" +
+            "CK_NB))\n" +
+            "      << \"locking \" << kDaemonLockDir << \"/\" << pending." +
+            "lock_name;\n",
+            "",
+        ),
+        (
+            "waits_for_its_own_lock",
+            "locked-otherwise",
+            "flock(pending.lock, LOCK_EX | LOCK_NB)",
+            "flock(pending.lock, LOCK_EX)",
+        ),
+        (
+            "left_when_dropped",
+            "pending-file-left",
+            "  if (dir.valid()) RemoveDaemonFile(dir, lock_name);\n",
+            "",
+        ),
+        (
+            "left_when_not_locked",
+            "pending-file-left",
+            "  pending.dir = std::move(dir);\n" +
+            "  pending.lock = std::move(lock);\n" +
+            "  pending.lock_name = std::move(lock_name);\n" +
+            "  RETURN_IF_ERROR(syscalls::flock(pending.lock, LOCK_EX | LO" +
+            "CK_NB))\n" +
+            "      << \"locking \" << kDaemonLockDir << \"/\" << pending." +
+            "lock_name;\n",
+            "  pending.lock = std::move(lock);\n" +
+            "  pending.lock_name = std::move(lock_name);\n" +
+            "  RETURN_IF_ERROR(syscalls::flock(pending.lock, LOCK_EX | LO" +
+            "CK_NB))\n" +
+            "      << \"locking \" << kDaemonLockDir << \"/\" << pending." +
+            "lock_name;\n" +
+            "  pending.dir = std::move(dir);\n",
+        ),
+        (
+            "unlocked_before_it_is_removed",
+            "lock-let-go-before-the-name",
+            "  if (dir.valid()) RemoveDaemonFile(dir, lock_name);\n",
+            "  lock.Close().IgnoreError();\n" +
+            "  if (dir.valid()) RemoveDaemonFile(dir, lock_name);\n",
+        ),
+        (
+            "anothers_file_removed",
+            "removes-anothers",
+            "      _ << \"making the lock file \" << kDaemonLockDir << \"" +
+            "/\" << lock_name);\n",
+            "      (RemoveDaemonFile(dir, lock_name),\n" +
+            "       _ << \"making the lock file \" << kDaemonLockDir << " +
+            "\"/\" << lock_name));\n",
+        ),
+        (
+            "which_file_not_said",
+            "step-not-said",
+            "_ << \"making the lock file \" <<",
+            "_ <<",
+        ),
+        (
+            "which_lock_not_said",
+            "step-not-said",
+            "      << \"locking \" << kDaemonLockDir << \"/\" << pending." +
+            "lock_name;\n",
+            "      << pending.lock_name;\n",
+        ),
+        (
+            "a_failed_removal_not_told",
+            "failed-removal-not-said",
+            "    LOG(WARNING) << removed;",
+            "    LOG(INFO) << removed;",
+        ),
+        (
+            "another_line_told",
+            "another-line",
+            "  PendingDaemonFiles pending;\n",
+            "  LOG(WARNING) << \"made\";\n" +
+            "  PendingDaemonFiles pending;\n",
+        ),
+    ],
+    replaced = DAEMON_FILES_REPLACED,
+    source = "proof_only/harness_daemon_files.cc",
+    stubs = ["@bedrock//bedrock/proof:log_stubs"],
+    deps = DAEMON_FILES_DEPS,
+)
+
+call_proof(
+    name = "daemon_files_publish",
+    src = "umount_helper.cc",
+    defines = ["PART=kPublish"],
+    last = DAEMON_FILES_LAST,
+    lines = True,
+    plants = [
+        (
+            "the_old_file_kept",
+            "old-file-kept",
+            "    RETURN_IF_ERROR(LockOldFile(*old, lock));\n",
+            "    RETURN_IF_ERROR(LockOldFile(*old, lock));\n" +
+            "    std::move(*old).Leak();\n",
+        ),
+        (
+            "the_wait_not_told",
+            "wait-not-said",
+            " is locked); waiting for it to exit\"",
+            " is locked)\"",
+        ),
+        (
+            "from_the_working_directory",
+            "renamed-otherwise",
+            "BackingRenameat2(lock.dir, pending.lock_name,",
+            "BackingRenameat2(lock.dir.valid() ? DirFd::kCwd : DirFd(" +
+            "lock.dir), pending.lock_name,",
+        ),
+        (
+            "over_anothers",
+            "renamed-over-anothers",
+            "    RETURN_IF_ERROR(LockOldFile(*old, lock));\n",
+            "    LockOldFile(*old, lock).IgnoreError();\n",
+        ),
+        (
+            "not_locked_first",
+            "renamed-over-anothers",
+            "    RETURN_IF_ERROR(LockOldFile(*old, lock));\n",
+            "    if (lock.device.empty()) RETURN_IF_ERROR(LockOldFile(*ol" +
+            "d, lock));\n",
+        ),
+        (
+            "no_old_file_is_a_failure",
+            "answer",
+            "} else if (StatusToErrno(old.status()) != ENOENT) {",
+            "} else {",
+        ),
+        (
+            "one_that_cannot_be_opened_is_none",
+            "renamed-over-anothers",
+            "} else if (StatusToErrno(old.status()) != ENOENT) {",
+            "} else if (StatusToErrno(old.status()) == EIO) {",
+        ),
+        (
+            "no_wait",
+            "answer",
+            "  if (StatusToErrno(locked) != EWOULDBLOCK) {",
+            "  if (!locked.ok()) {",
+        ),
+        (
+            "waits_whatever_failed",
+            "goes-on-after-a-failure",
+            "  if (StatusToErrno(locked) != EWOULDBLOCK) {",
+            "  if (locked.ok()) {",
+        ),
+        (
+            "asks_again_and_does_not_wait",
+            "answer",
+            "StatusBuilder(syscalls::flock(old, LOCK_EX))",
+            "StatusBuilder(syscalls::flock(old, LOCK_EX | LOCK_NB))",
+        ),
+        (
+            "waits_in_silence",
+            "wait-not-said",
+            "  LOG(INFO) << \"The daemon of an earlier mount (device \"",
+            "  LOG(INFO) << \"(device \"",
+        ),
+        (
+            "shares_the_old_lock",
+            "locked-otherwise",
+            "syscalls::flock(old, LOCK_EX | LOCK_NB);",
+            "syscalls::flock(old, LOCK_SH | LOCK_NB);",
+        ),
+        (
+            "exchanged",
+            "renamed-otherwise",
+            "lock.dir, lock.lock_name, 0))",
+            "lock.dir, lock.lock_name, 2))",
+        ),
+        (
+            "the_lock_let_go",
+            "lock-let-go",
+            "  std::move(pending.lock).Leak();\n",
+            "",
+        ),
+        (
+            "the_pending_name_left",
+            "pending-file-left",
+            "    RemoveDaemonFile(lock.dir, pending.lock_name);\n",
+            "    if (lock.device.empty()) RemoveDaemonFile(lock.dir, pend" +
+            "ing.lock_name);\n",
+        ),
+        (
+            "the_devices_name_removed",
+            "removes-anothers",
+            "    RemoveDaemonFile(lock.dir, pending.lock_name);\n",
+            "    RemoveDaemonFile(lock.dir, pending.lock_name);\n" +
+            "    RemoveDaemonFile(lock.dir, lock.lock_name);\n",
+        ),
+        (
+            "removed_though_published",
+            "not-at-its-name",
+            "  std::move(remove_pending).Cancel();\n",
+            "",
+        ),
+        (
+            "not_renamed",
+            "not-at-its-name",
+            "  RETURN_IF_ERROR(PutLockFileInPlace(lock, pending));\n",
+            "  if (lock.device.empty()) return PutLockFileInPlace(lock, p" +
+            "ending);\n",
+        ),
+        (
+            "another_device_told",
+            "another-lock-told",
+            "lock{.device = mount.device,",
+            "lock{.device = \"\",",
+        ),
+        (
+            "what_was_opened_not_said",
+            "step-not-said",
+            "StatusBuilder(old.status()) << \"opening \" << lock.lock_name",
+            "StatusBuilder(old.status()) << lock.lock_name",
+        ),
+        (
+            "what_was_locked_not_said",
+            "step-not-said",
+            "StatusBuilder(locked) << \"locking \" << lock.lock_name",
+            "StatusBuilder(locked) << lock.lock_name",
+        ),
+        (
+            "the_wait_not_said",
+            "step-not-said",
+            "         << \"waiting for the lock \" << lock.lock_name;",
+            "         << lock.lock_name;",
+        ),
+        (
+            "the_rename_not_said",
+            "step-not-said",
+            "         << \"putting the lock file in place as \" << lock.l" +
+            "ock_name;",
+            "         << lock.lock_name;",
+        ),
+    ],
+    replaced = DAEMON_FILES_REPLACED,
+    source = "proof_only/harness_daemon_files.cc",
+    stubs = ["@bedrock//bedrock/proof:log_stubs"],
+    deps = DAEMON_FILES_DEPS,
+)
+
+call_proof(
+    name = "daemon_files_remove",
+    src = "umount_helper.cc",
+    defines = ["PART=kRemove"],
+    last = DAEMON_FILES_LAST,
+    lines = True,
+    plants = [
+        (
+            "not_removed",
+            "not-removed",
+            "void RemoveDaemonFiles(const DaemonLock &lock) {\n",
+            "void RemoveDaemonFiles(const DaemonLock &lock) {\n" +
+            "  if (lock.device == \"d\") return;\n",
+        ),
+        (
+            "gone_already_is_told",
+            "failed-removal-not-said",
+            "      !removed.ok() && StatusToErrno(removed) != ENOENT) {",
+            "      !removed.ok()) {",
+        ),
+        (
+            "a_failure_not_told",
+            "failed-removal-not-said",
+            "    LOG(WARNING) << removed;",
+            "    LOG(INFO) << removed;",
+        ),
+        (
+            "a_directory_removed",
+            "removes-elsewhere",
+            "BackingUnlinkat(dir, name, 0)",
+            "BackingUnlinkat(dir, name, AT_REMOVEDIR)",
+        ),
+        (
+            "below_this_directory",
+            "removes-elsewhere",
+            "BackingUnlinkat(dir, name, 0)",
+            "BackingUnlinkat(dir.valid() ? DirFd::kCwd : DirFd(dir), name" +
+            ", 0)",
+        ),
+    ],
+    replaced = DAEMON_FILES_REPLACED,
+    source = "proof_only/harness_daemon_files.cc",
+    stubs = ["@bedrock//bedrock/proof:log_stubs"],
+    deps = DAEMON_FILES_DEPS,
+)
+
+call_proof(
+    name = "daemon_files_table",
+    src = "umount_helper.cc",
+    defines = ["PART=kTable"],
+    last = DAEMON_FILES_LAST,
+    lines = True,
+    plants = [
+        (
+            "one_byte_of_each_read",
+            "not-all-read",
+            "    contents.append(buf, n);\n",
+            "    contents.append(buf, 1);\n",
+        ),
+        (
+            "one_read",
+            "not-all-read",
+            "    contents.append(buf, n);\n",
+            "    contents.append(buf, n);\n" +
+            "    return contents;\n",
+        ),
+        (
+            "the_last_read_alone",
+            "not-all-read",
+            "    contents.append(buf, n);\n",
+            "    contents.assign(buf, n);\n",
+        ),
+        (
+            "other_bytes",
+            "not-as-read",
+            "    contents.append(buf, n);\n",
+            "    contents.append(n, '?');\n",
+        ),
+        (
+            "another_table",
+            "another-table",
+            "\"self/mountinfo\"",
+            "\"self/mounts\"",
+        ),
+        (
+            "a_failed_read_is_the_end",
+            "answer",
+            "    ASSIGN_OR_RETURN(size_t n, BackingRead(fd, buf, sizeof(b" +
+            "uf)));\n",
+            "    size_t n = BackingRead(fd, buf, sizeof(buf)).value_or(0)" +
+            ";\n",
+        ),
+    ],
+    replaced = DAEMON_FILES_REPLACED,
+    source = "proof_only/harness_daemon_files.cc",
+    stubs = ["@bedrock//bedrock/proof:log_stubs"],
+    deps = DAEMON_FILES_DEPS,
+)
+
+call_proof(
+    name = "daemon_files_mount_point",
+    src = "umount_helper.cc",
+    defines = ["PART=kMountPoint"],
+    last = DAEMON_FILES_LAST,
+    lines = True,
+    plants = [
+        (
+            "left_for_whom_not_said",
+            "mount-left-not-said",
+            "\" is left for umount: dcfs does not unmount itself\"",
+            "\" stays: dcfs does not unmount itself\"",
+        ),
+        (
+            "as_given",
+            "another-path-told",
+            "  return syscalls::realpath(mountpoint);\n",
+            "  RETURN_IF_ERROR(syscalls::realpath(mountpoint).status());\n" +
+            "  return std::string(mountpoint);\n",
+        ),
+        (
+            "a_failure_is_the_path",
+            "answer",
+            "  return syscalls::realpath(mountpoint);\n",
+            "  if (!syscalls::realpath(mountpoint).ok()) {\n" +
+            "    return std::string(mountpoint);\n" +
+            "  }\n" +
+            "  return syscalls::realpath(mountpoint);\n",
+        ),
+        (
+            "any_mount_is_ours",
+            "mount-left-not-said",
+            "  if (!entry.has_value() || entry->fstype != \"fuse.dcfs\" |" +
+            "|\n" +
+            "      entry->device != device) {",
+            "  if (!entry.has_value() || entry->device != device) {",
+        ),
+        (
+            "of_any_device",
+            "mount-left-not-said",
+            "  if (!entry.has_value() || entry->fstype != \"fuse.dcfs\" |" +
+            "|\n" +
+            "      entry->device != device) {",
+            "  if (!entry.has_value() || entry->fstype != \"fuse.dcfs\" |" +
+            "|\n" +
+            "      entry->device.size() != device.size()) {",
+        ),
+        (
+            "told_as_a_failure",
+            "another-line",
+            "  LOG(INFO) << \"the mount at \"",
+            "  LOG(WARNING) << \"the mount at \"",
+        ),
+    ],
+    replaced = DAEMON_FILES_REPLACED,
+    source = "proof_only/harness_daemon_files.cc",
+    stubs = ["@bedrock//bedrock/proof:log_stubs"],
+    deps = DAEMON_FILES_DEPS,
+)
+
+# umount.fuse.dcfs's unmount and its wait (dcfs/umount_helper.cc).
+cc_library(
+    name = "umount_wait_ghost",
+    hdrs = ["umount_wait_ghost.h"],
+    deps = ["@bedrock//bedrock:syscalls"],
+)
+
+cc_library(
+    name = "umount_wait_stubs",
+    srcs = ["proof_only/syscalls_umount_wait.cc"],
+    deps = [
+        ":added_text",
+        ":io_ghost",
+        ":raw_answer",
+        ":umount_wait_ghost",
+        "//dcfs:mount_dcfs",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@bedrock//bedrock:proc_file",
+        "@bedrock//bedrock:status",
+        "@bedrock//bedrock:subprocess",
+        "@bedrock//bedrock:syscalls",
+        "@bedrock//bedrock:syscalls_process",
+    ],
+)
+
+UMOUNT_WAIT_DEPS = [
+    ":log_ghost",
+    ":raw_answer",
+    ":umount_wait_ghost",
+    "//dcfs:mount_dcfs",
+    "//dcfs:umount_helper",
+    "@absl//absl/base:nullability",
+    "@bedrock//bedrock:status",
+]
+
+UMOUNT_WAIT_LAST = [
+    ":added_text_stub",
+    ":any_heap_stub",
+    ":copied_error_stub",
+    ":exact_memory_stubs",
+    ":log_ghost_stubs",
+    ":umount_wait_stubs",
+]
+
+# The symbols that those define.
+UMOUNT_WAIT_REPLACED = LOG_STUBS + [
+    "_ZN4absl12lts_2026081713StatusBuilder3RepC1ERKS2_",
+    "_ZN4absl12lts_2026081713StatusBuilder3RepC2ERKS2_",
+    ("_ZN4dcfs14DaemonLockPathENSt3__117basic_string_viewIcNS0_11char_traits" +
+     "IcEEEES4_"),
+    ("_ZN4dcfs16NativeMountErrorEiNSt3__117basic_string_viewIcNS0_11char_tra" +
+     "itsIcEEEE"),
+    ("_ZN4dcfs17TopmostMountEntryENSt3__117basic_string_viewIcNS0_11char_tra" +
+     "itsIcEEEES4_"),
+    "_ZN4dcfs8syscalls5flockERKN7bedrock14FileDescriptorEi",
+    "_ZN7bedrock10ProcFdPathERKNS_14FileDescriptorE",
+    "_ZN7bedrock13ReadMountinfoEv",
+    "_ZN7bedrock18CallersEnvironmentEv",
+    ("_ZN7bedrock8syscalls11posix_spawnENSt3__117basic_string_viewIcNS1_11ch" +
+     "ar_traitsIcEEEENS1_4spanIKNS0_11SpawnActionELm18446744073709551615EEEN" +
+     "S6_IKNS1_12basic_stringIcS4_NS1_9allocatorIcEEEELm18446744073709551615" +
+     "EEESF_"),
+    ("_ZN7bedrock8syscalls4openENSt3__117basic_string_viewIcNS1_11char_trait" +
+     "sIcEEEEij"),
+    ("_ZN7bedrock8syscalls4statENSt3__117basic_string_viewIcNS1_11char_trait" +
+     "sIcEEEE"),
+    "_ZN7bedrock8syscalls5closeEONS_14FileDescriptorE",
+    "_ZN7bedrock8syscalls7waitpidEiPii",
+    ("_ZN7bedrock8syscalls8realpathENSt3__117basic_string_viewIcNS1_11char_t" +
+     "raitsIcEEEE"),
+    ("_ZNSt3__111__introsortB9nqn230108INS_17_ClassicAlgPolicyERNS_6__lessIv" +
+     "vEEPNS_12basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEELb0EEEvT" +
+     "1_SC_T0_NS_15iterator_traitsISC_E15difference_typeEb"),
+    ("_ZNSt3__124__put_character_sequenceB9nqn230108IcNS_11char_traitsIcEEEE" +
+     "RNS_13basic_ostreamIT_T0_EES7_PKS4_m"),
+    "_Znwm",
+]
+
+call_proof(
+    name = "umount_wait",
+    src = "umount_helper.cc",
+    last = UMOUNT_WAIT_LAST,
+    lines = True,
+    plants = [
+        (
+            "a_path_never_resolved",
+            "canonical-path-not-resolved",
+            "  if (!entry.has_value()) {\n" +
+            "    // Not as given",
+            "  if (mountinfo->empty()) {\n" +
+            "    // Not as given",
+        ),
+        (
+            "the_lock_file_never_looked_for",
+            "lock-file-not-looked-for",
+            "  std::optional<FileDescriptor> lock_file = LockFileToWa" +
+            "itFor(entry->device);\n",
+            "  if (!mountinfo->empty()) return std::nullopt;\n" +
+            "  std::optional<FileDescriptor> lock_file = LockFileToWa" +
+            "itFor(entry->device);\n",
+        ),
+        (
+            "looks_for_a_lazy_unmount",
+            "table-asked-for",
+            "  if (!args.lazy && !args.other_namespace) wait = WhatToWait" +
+            "For(args.target);\n",
+            "  if (!args.other_namespace) wait = WhatToWaitFor(args.targe" +
+            "t);\n",
+        ),
+        (
+            "looks_in_another_namespace",
+            "table-asked-for",
+            "  if (!args.lazy && !args.other_namespace) wait = WhatToWait" +
+            "For(args.target);\n",
+            "  if (!args.lazy) wait = WhatToWaitFor(args.target);\n",
+        ),
+        (
+            "looks_after_the_unmount",
+            "asks-after-the-unmount",
+            "  if (!args.lazy && !args.other_namespace) wait = WhatToWait" +
+            "For(args.target);\n" +
+            "  RETURN_IF_ERROR(RunUmount(args));\n",
+            "  RETURN_IF_ERROR(RunUmount(args));\n" +
+            "  if (!args.lazy && !args.other_namespace) wait = WhatToWait" +
+            "For(args.target);\n",
+        ),
+        (
+            "no_table_is_no_unmount",
+            "not-run-once",
+            "  if (!args.lazy && !args.other_namespace) wait = WhatToWait" +
+            "For(args.target);\n",
+            "  if (!args.lazy && !args.other_namespace) wait = WhatToWait" +
+            "For(args.target);\n" +
+            "  if (!args.lazy && !args.other_namespace && !wait.has_value" +
+            "()) {\n" +
+            "    return absl::OkStatus();\n" +
+            "  }\n",
+        ),
+        (
+            "a_failed_unmount_waited_for",
+            "goes-on-after-a-failure",
+            "  RETURN_IF_ERROR(RunUmount(args));\n",
+            "  RunUmount(args).IgnoreError();\n",
+        ),
+        (
+            "any_mount_is_ours",
+            "looks-at-anothers-mount",
+            "  if (!entry.has_value() || entry->fstype != \"fuse.dcfs\") " +
+            "return std::nullopt;\n",
+            "  if (!entry.has_value()) return std::nullopt;\n",
+        ),
+        (
+            "a_link_not_followed",
+            "canonical-path-not-asked",
+            "      entry = TopmostMountEntry(*mountinfo, *canonical);\n",
+            "      static_cast<void>(*canonical);\n",
+        ),
+        (
+            "a_mounted_path_resolved",
+            "asks-a-mounted-path",
+            "  if (!entry.has_value()) {\n" +
+            "    // Not as given",
+            "  if (entry.has_value()) {\n" +
+            "    // Not as given",
+        ),
+        (
+            "fusectl_followed",
+            "opened-otherwise",
+            "syscalls::open(kFuseConnections, O_PATH | O_DIRECTORY)",
+            "syscalls::open(kFuseConnections, O_RDONLY | O_DIRECTORY)",
+        ),
+        (
+            "the_connection_of_any_fusectl",
+            "opens-another",
+            "syscalls::open(absl::StrCat(ProcFdPath(*fusectl), \"/\",\n",
+            "syscalls::open(absl::StrCat(kFuseConnections, \"/\",\n",
+        ),
+        (
+            "the_whole_device_number",
+            "opens-another",
+            "entry->device.substr(entry->device.find(':') + 1)",
+            "entry->device.substr(0)",
+        ),
+        (
+            "another_devices_lock_file",
+            "another-lock-name",
+            "LockFileToWaitFor(entry->device);",
+            "LockFileToWaitFor(connection_name);",
+        ),
+        (
+            "a_lock_file_opened_to_write",
+            "opened-otherwise",
+            "syscalls::open(path, O_RDONLY)",
+            "syscalls::open(path, O_RDWR)",
+        ),
+        (
+            "no_lock_file_is_told",
+            "another-line",
+            "    LOG(INFO) << kSelf << \": no daemon's lock file",
+            "    LOG(WARNING) << kSelf << \": no daemon's lock file",
+        ),
+        (
+            "an_unopened_lock_file_not_told",
+            "unopened-lock-file-not-said",
+            "    LOG(WARNING) << kSelf << \": cannot open",
+            "    LOG(INFO) << kSelf << \": cannot open",
+        ),
+        (
+            "another_program",
+            "runs-another",
+            "\"/bin/umount\"",
+            "\"/usr/bin/umount\"",
+        ),
+        (
+            "asked_for_the_helper_again",
+            "run-otherwise",
+            "{\"umount\", \"-i\"}",
+            "{\"umount\", \"-n\"}",
+        ),
+        (
+            "the_options_lost",
+            "run-otherwise",
+            "  command.insert(command.end(), args.forwarded.begin(), args" +
+            ".forwarded.end());\n",
+            "",
+        ),
+        (
+            "the_target_first",
+            "run-otherwise",
+            "  command.insert(command.end(), args.forwarded.begin(), args" +
+            ".forwarded.end());\n" +
+            "  command.push_back(args.target);\n",
+            "  command.push_back(args.target);\n" +
+            "  command.insert(command.end(), args.forwarded.begin(), args" +
+            ".forwarded.end());\n",
+        ),
+        (
+            "no_environment",
+            "another-environment",
+            "{}, command, CallersEnvironment())",
+            "{}, command, {})",
+        ),
+        (
+            "what_was_run_not_said",
+            "step-not-said",
+            "_ << \"running \" << kUmountProgram",
+            "_ << kUmountProgram",
+        ),
+        (
+            "what_was_waited_for_not_said",
+            "step-not-said",
+            "      << \"while waiting for \" << kUmountProgram;",
+            "      << kUmountProgram;",
+        ),
+        (
+            "waits_for_no_end",
+            "waits-for-another",
+            "syscalls::waitpid(child, &wait_status, 0)",
+            "syscalls::waitpid(child, &wait_status, WNOHANG)",
+        ),
+        (
+            "any_exit_is_well",
+            "umounts-failure-lost",
+            "  if (WIFEXITED(wait_status) && WEXITSTATUS(wait_status) == " +
+            "0) {",
+            "  if (WIFEXITED(wait_status)) {",
+        ),
+        (
+            "a_signal_is_well",
+            "umounts-failure-lost",
+            "  if (WIFEXITED(wait_status) && WEXITSTATUS(wait_status) == " +
+            "0) {",
+            "  if (WEXITSTATUS(wait_status) == 0) {",
+        ),
+        (
+            "any_failure_is_the_same",
+            "another-exit-status",
+            "WIFEXITED(wait_status) ? WEXITSTATUS(wait_status) : 32, \"\")",
+            "32, \"\")",
+        ),
+        (
+            "a_signal_is_its_number",
+            "another-exit-status",
+            "WIFEXITED(wait_status) ? WEXITSTATUS(wait_status) : 32, \"\")",
+            "WIFEXITED(wait_status) ? WEXITSTATUS(wait_status) : 33, \"\")",
+        ),
+        (
+            "umounts_failure_told_again",
+            "umounts-failure-said-again",
+            "WIFEXITED(wait_status) ? WEXITSTATUS(wait_status) : 32, \"\")",
+            "WIFEXITED(wait_status) ? WEXITSTATUS(wait_status) : 32, \"um" +
+            "ount\")",
+        ),
+        (
+            "waits_though_mounted",
+            "waited-for-the-daemon",
+            "  if (named) {\n",
+            "  if (named && target.empty()) {\n",
+        ),
+        (
+            "waits_though_fusectl_went",
+            "waited-for-the-daemon",
+            "  if (!fusectl_named) {\n",
+            "  if (!fusectl_named && target.empty()) {\n",
+        ),
+        (
+            "one_inode_is_enough",
+            "waited-for-the-daemon",
+            "return a.st_dev == b.st_dev && a.st_ino == b.st_ino;",
+            "return a.st_ino == b.st_ino;",
+        ),
+        (
+            "one_device_is_enough",
+            "waited-for-the-daemon",
+            "return a.st_dev == b.st_dev && a.st_ino == b.st_ino;",
+            "return a.st_dev == b.st_dev;",
+        ),
+        (
+            "no_name_is_a_failure",
+            "answer",
+            "  if (StatusToErrno(named.status()) == ENOENT) return false;\n",
+            "",
+        ),
+        (
+            "any_failure_is_no_name",
+            "answer",
+            "  if (StatusToErrno(named.status()) == ENOENT) return false;\n",
+            "  if (!named.ok()) return false;\n",
+        ),
+        (
+            "the_name_not_said",
+            "step-not-said",
+            "  return absl::StatusBuilder(named.status()) << path;\n",
+            "  return named.status();\n",
+        ),
+        (
+            "alone",
+            "locked-otherwise",
+            "syscalls::flock(lock_file, LOCK_SH)",
+            "syscalls::flock(lock_file, LOCK_EX)",
+        ),
+        (
+            "does_not_wait",
+            "locked-otherwise",
+            "syscalls::flock(lock_file, LOCK_SH)",
+            "syscalls::flock(lock_file, LOCK_SH | LOCK_NB)",
+        ),
+        (
+            "the_wait_not_said",
+            "step-not-said",
+            "      << \"waiting for the daemon of \" << EscapeBytes(targe" +
+            "t) << \" to exit\";",
+            "      << EscapeBytes(target) << \" to exit\";",
+        ),
+        (
+            "the_lock_kept",
+            "lock-kept",
+            "  LogIfFailed(syscalls::flock(lock_file, LOCK_UN),\n" +
+            "              \"the daemon's lock file stays locked until th" +
+            "is helper exits, \"\n" +
+            "              \"and a start of its device waits for that\");\n",
+            "",
+        ),
+        (
+            "a_kept_lock_not_told",
+            "kept-lock-not-said",
+            "  LogIfFailed(syscalls::flock(lock_file, LOCK_UN),\n" +
+            "              \"the daemon's lock file stays locked until th" +
+            "is helper exits, \"\n" +
+            "              \"and a start of its device waits for that\");\n",
+            "  syscalls::flock(lock_file, LOCK_UN).IgnoreError();\n",
+        ),
+        (
+            "a_kept_lock_is_a_failure",
+            "answer",
+            "  LogIfFailed(syscalls::flock(lock_file, LOCK_UN),\n" +
+            "              \"the daemon's lock file stays locked until th" +
+            "is helper exits, \"\n" +
+            "              \"and a start of its device waits for that\");\n",
+            "  RETURN_IF_ERROR(syscalls::flock(lock_file, LOCK_UN));\n",
+        ),
+    ],
+    replaced = UMOUNT_WAIT_REPLACED,
+    source = "proof_only/harness_umount_wait.cc",
+    stubs = ["@bedrock//bedrock/proof:log_stubs"],
+    deps = UMOUNT_WAIT_DEPS,
 )
 
 # When a sync point runs (dcfs/periodic_sync.cc).
@@ -20615,6 +22564,7 @@ LATE_CLEAN = "      RETURN_IF_ERROR(SetCleanShutdown(ctx.db, false));\n"
 call_proof(
     name = "late_close",
     src = "backing.cc",
+    lines = True,
     plants = [
         (
             "read_not_marked",
@@ -22532,6 +24482,7 @@ call_proof(
     name = "ask_fsync",
     src = "dir_cache_fs.cc",
     defines = ["ASK=kFsync"],
+    lines = True,
     plants = [
         (
             "an_interrupt_looked_for",
@@ -22744,6 +24695,7 @@ call_proof(
     name = "ioctl_set_flags",
     src = "dir_cache_fs.cc",
     defines = ["KIND=kSetsFlags"],
+    lines = True,
     plants = [
         (
             "casefold_let_through",
@@ -23921,6 +25873,10 @@ RENAME_MORE = {
         defines = defines + (
             ["HELD"] if name in RENAME_SPLIT else []
         ),
+        lines = name in [
+            "rename_ends_at_a_lookup",
+            "rename_onto_nothing_in_one_directory",
+        ],
         plants = RENAME_PLANTS.get(name, []),
         replaced = NAMES_STUBS,
         source = "proof_only/harness_rename.cc",
@@ -28759,6 +30715,8 @@ call_proof(
     stubs = READLINK_STUBS,
     deps = READLINK_DEPS,
 )
+
+lines_of_proofs("reached_lines")
 
 # The manual guest tests, for //tools:test_graph. Last: it reads only the
 # targets declared above it (tools/test_needs_test checks the order).
