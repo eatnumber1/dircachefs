@@ -3823,16 +3823,13 @@ decided as 25.107 and 25.108, the orchestrator deciding on
 
 ## 25.72 Magic numbers: named constants with their source (russ, 2026-10-20)
 
-Status, checked 2026-12-28: in progress. The check is on since 2026-10-23
-(eec199ba6), and `tools/style_checks_allow.txt` still has 8 rows of it: five of
-`dcfs/dir_cache_fs_listing_test.cc` and `dcfs/dir_cache_fs_sweep_test.cc`, which
-wait for 22.7's change of those tests, and three whose lines need more than a
-name. The proof `mount_path`
+Status, checked 2026-12-29: in progress. The check is on since 2026-10-23
+(eec199ba6), and `tools/style_checks_allow.txt` still has 2 rows of it.
+The proof `mount_path`
 plants its faults in the text of `UnescapeMountinfoPath`
 (`dcfs/mounts_below.cc`), and rewritten as a loop the function fails it: clang
 compares with `samesign`, and crux-llvm calls that undefined. No test covers
-the changed lines of `RunUmount` (`dcfs/umount_helper.cc`) and of
-`tools/banned_symbols_fixture.cc`.
+the changed lines of `RunUmount` (`dcfs/umount_helper.cc`).
 
 russ, 2026-10-20: "turn on
 cppcoreguidelines-avoid-magic-numbers with the smaller list (0, 1, and 2)".
