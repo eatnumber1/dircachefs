@@ -47,9 +47,12 @@ struct Forked {
 // Returns in the parent and in the child.
 Forked ForkAndReturnTwice() {
   pid_t child = fork();
+  if (child < 0) return Forked{.parent_status = 1};
   if (child == 0) return Forked{};
   int wait_status = 0;
-  waitpid(child, &wait_status, 0);
+  if (waitpid(child, &wait_status, 0) < 0) {
+    return Forked{.parent_status = 1};
+  }
   return Forked{.parent_status = WIFEXITED(wait_status) ? 0 : 1};
 }
 
@@ -58,7 +61,9 @@ int Child() { return 0; }
 
 int Twice() {
   Forked forked = ForkAndReturnTwice();
-  if (forked.parent_status.has_value()) return Parent();
+  if (forked.parent_status.has_value()) {
+    return *forked.parent_status == 0 ? Parent() : 1;
+  }
   return Child();
 }
 
@@ -68,7 +73,7 @@ int Split() {
       dcfs::ForkSplit([]() -> absl::StatusOr<int> { return Child(); },
                       [](pid_t pid) {
                         int wait_status = 0;
-                        waitpid(pid, &wait_status, 0);
+                        if (waitpid(pid, &wait_status, 0) < 0) return 1;
                         return WIFEXITED(wait_status) ? Parent() : 1;
                       });
   return child.ok() ? *child : 1;
@@ -80,8 +85,9 @@ int Exec() {
   absl::StatusOr<pid_t> pid = dcfs::syscalls::fork();
 
   if (pid.ok() && *pid == 0) {
-    (void)dcfs::syscalls::execv("/bin/true", {{"true"}});
-    dcfs::syscalls::_exit(kExecFailed);
+    // execv(2) only returns on failure.
+    dcfs::syscalls::_exit(
+        dcfs::syscalls::execv("/bin/true", {{"true"}}).ok() ? 0 : kExecFailed);
   }
   if (!pid.ok() || !dcfs::syscalls::waitpid(*pid, &status, 0).ok()) {
     status = 1;
@@ -100,8 +106,9 @@ ForkExec() {
   absl::StatusOr<pid_t> pid = dcfs::syscalls::fork();
 
   if (!pid.ok() || *pid != 0) return pid;
-  (void)dcfs::syscalls::execv("/bin/true", {{"true"}});
-  dcfs::syscalls::_exit(kExecFailed);
+  // execv(2) only returns on failure.
+  dcfs::syscalls::_exit(
+      dcfs::syscalls::execv("/bin/true", {{"true"}}).ok() ? 0 : kExecFailed);
 }
 
 int ExecSplit() {

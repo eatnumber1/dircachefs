@@ -8,6 +8,7 @@
 #include <fcntl.h>
 #include <linux/fs.h>
 
+#include <cerrno>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -18,6 +19,7 @@
 #include "bedrock/backing_syscalls.h"
 #include "bedrock/fd.h"
 #include "bedrock/ioctl_requests.h"  // IWYU pragma: keep
+#include "bedrock/status.h"
 #include "bedrock/syscalls.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/process.h"
@@ -66,9 +68,13 @@ TEST(TraceFaultDriverTest, LookupsForgetsARefusedOpenAndAnEntryAgain) {
     ASSERT_OK_AND_ASSIGN(FileDescriptor read_write,
                          syscalls::open(Mnt("d/g"), O_RDWR | O_CREAT, kMode));
     ASSERT_THAT(SetFlags(read_write, FS_IMMUTABLE_FL), IsOk());
-    // EPERM from the backing, which dcfs asks at each writable open; a fault
-    // that hides the refusal lets the open through.
-    syscalls::open(Mnt("d/g"), O_WRONLY).IgnoreError();
+    // EPERM from the backing on an unfaulted daemon; under the recheck_blind
+    // fault (dcfs/testonly/fault_trace_recheck_blind.cc), the daemon replies
+    // with an O_RDONLY backing fd and the kernel rejects the O_WRONLY
+    // passthrough open with EIO. Any other outcome fails the driver.
+    absl::Status opened = syscalls::open(Mnt("d/g"), O_WRONLY).status();
+    int err = StatusToErrno(opened);
+    EXPECT_TRUE(err == EPERM || err == EIO) << opened;
     ASSERT_THAT(SetFlags(read_write, 0), IsOk());
   }
   ASSERT_THAT(DropCachesQuiesced(src), IsOk());

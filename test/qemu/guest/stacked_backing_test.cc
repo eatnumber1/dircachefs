@@ -367,7 +367,7 @@ absl::StatusOr<std::string> WritesPastTheRoom(const std::string &path,
       "first ", Outcome(BackingWrite(fd, first.data(), first.size())));
   absl::StatusOr<size_t> written = BackingWrite(fd, more.data(), more.size());
   std::string_view rest(more);
-  rest.remove_prefix(written.value_or(0));
+  rest.remove_prefix(written.ok() ? *written : 0);
   absl::StrAppend(&out, ", more ", Outcome(written), ", rest ",
                   Outcome(BackingWrite(fd, rest.data(), rest.size())));
   ASSIGN_OR_RETURN(std::string contents, ReadFileToString(path));

@@ -69,11 +69,14 @@ using ::testing::Not;
 constexpr std::string_view kMnt = "/mnt";
 constexpr std::string_view kFusectl = "/sys/fs/fuse/connections";
 
-// The names in /run/dcfs.
+// The names in /run/dcfs, or empty if the directory does not exist yet.
 std::vector<std::string> LockDirNames() {
   absl::StatusOr<std::vector<std::string>> names =
       ListDirectory(kDaemonLockDir);
-  return names.value_or(std::vector<std::string>());
+  if (names.ok()) return *names;
+  // ENOENT before any daemon creates kDaemonLockDir.
+  EXPECT_EQ(StatusToErrno(names.status()), ENOENT) << names.status();
+  return {};
 }
 
 // fusectl, which the helper needs to tell whether its unmount ended the
