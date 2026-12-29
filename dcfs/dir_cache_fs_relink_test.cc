@@ -451,6 +451,28 @@ TEST_F(DirCacheFSTest, ARelinkOfAReopenedRemovedObjectIsTraced) {
   EXPECT_EQ(Release(tmp.id, ro_fh).error, 0);
 }
 
+// The removal of a name that a link gave but could not record, of an object
+// that is still open: its row is back and its removed record gone once the
+// removal is traced (formal/lifetime.tla's Settle validates it).
+// No proof: that a trace is one of the model's is TLC's to say, of a real
+// kernel's calls. Tried by the state machine lifetime_machine_test, which has
+// the model's step and dcfs's table, but not the daemon's own records.
+TEST_F(DirCacheFSTest, ARemovalOfANameThatARelinkCouldNotRecordIsTraced) {
+  Start();
+  StartTrace(Traced::kLifetimes);
+  Created tmp = Tmpfile(kRootInode, O_RDWR);
+  ASSERT_EQ(tmp.reply.error, 0);
+  ASSERT_EQ(Release(tmp.id, tmp.fh).error, 0);
+  auto [ro, ro_fh] = Open(tmp.id, O_RDONLY);
+  ASSERT_EQ(ro.error, 0);
+  StatxFailure() = EIO;
+  ASSERT_EQ(LinkEntry(tmp.id, kRootInode, "named").first.error, 0);
+  ASSERT_TRUE(fs_->bookkeeping().IsRemoved(tmp.id)) << "its record failed";
+  ASSERT_EQ(Unlink(kRootInode, "named").error, 0);
+  EXPECT_FALSE(fs_->bookkeeping().IsRemoved(tmp.id));
+  EXPECT_EQ(Release(tmp.id, ro_fh).error, 0);
+}
+
 // The same link with no writer open: a store through a mapping that
 // outlived the writer (a write behind dcfs stands in for it) is what a
 // stat serves (formal/known_bugs/kcache_relink_mapping_untracked).

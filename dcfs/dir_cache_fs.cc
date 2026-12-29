@@ -3446,8 +3446,7 @@ absl::Status DirCacheFS::RemoveChild(FuseRequest &req, InodeId parent,
   LogPhase3Failure(kOp, recorded);
   mutation.End();
   SettleRemoval(removal, recorded.ok());
-  // The lifetime model's Remove and Settle (formal/lifetime.tla).
-  NoteLifetime(child.id, LifetimeStep::kRemoved, was_held ? 1 : 0);
+  NoteRemoved(child.id, was_held);
   // The kernel marks the parent's modify fields stale without moving its
   // attr_version (fs/fuse/dir.c: fuse_unlink, fuse_dir_changed, Linux
   // v7.3-rc7): both dropped, after phase 3 (formal/kcache.tla's
@@ -3606,8 +3605,7 @@ void DirCacheFS::RecordRename(const RenameCall &rename, const RenamePlan &plan,
   mutation.End();
   SettleRemoval(removal, recorded.ok());
   if (plan.replaced) {
-    // The lifetime model's Remove and Settle (formal/lifetime.tla).
-    NoteLifetime(rename.dst, LifetimeStep::kRemoved, dst_was_held ? 1 : 0);
+    NoteRemoved(rename.dst, dst_was_held);
   }
 }
 
@@ -3666,7 +3664,7 @@ void DirCacheFS::RecordReplaced(InodeId id, InodeId parent,
       ctx_.db.Transaction([&] { return RecordRemoval(ended, removal, op); });
   LogPhase3Failure(op, recorded);
   SettleRemoval(removal, recorded.ok());
-  NoteLifetime(id, LifetimeStep::kRemoved, was_held ? 1 : 0);
+  NoteRemoved(id, was_held);
   // One that has other links, or is open: `ended` records nothing more.
   if (removal.fate == Removal::Fate::kAttrs) {
     NoteBestEffort("refresh after a rename", RefreshAttrsOf(id));
@@ -7048,6 +7046,11 @@ Lifetime DirCacheFS::LifetimeOf(InodeId id) const {
 void DirCacheFS::NoteLifetime(InodeId id, LifetimeStep step, uint64_t arg) {
   ctx_.events->LifetimeChanged(ctx_, id, step, arg,
                                [&] { return LifetimeOf(id); });
+}
+
+void DirCacheFS::NoteRemoved(InodeId id, bool was_held) {
+  SettleReinstated();
+  NoteLifetime(id, LifetimeStep::kRemoved, was_held ? 1 : 0);
 }
 
 std::optional<uint64_t> DirCacheFS::Lookups(Ino id) const {

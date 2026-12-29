@@ -473,16 +473,24 @@ class DirCacheFSTest : public ::testing::Test {
     return absl::OkStatus();
   }
 
+  // Which models' traces StartTrace has written.
+  enum class Traced {
+    kAll,
+    // For a scenario of formal/ident.tla whose invalidation of a row behind the
+    // other models' backs (a step that dcfs.tla, lifetime.tla and reval.tla
+    // lack) would end theirs.
+    kIdentities,
+    // For a relink that fails to record, which the other models' trace specs
+    // refuse (row F3291).
+    kLifetimes,
+  };
+
   // Records this test's protocol events from here on (see the top of this
   // file), as the trace "<suite>.<test>". Call it once the test's setup is
   // done: its writes to the cache are the state each directory's trace
   // begins in.
-  //
-  // With `identities_only`, only the nodeids' identity traces are written:
-  // for a scenario of the identity model (formal/ident.tla) whose
-  // invalidation of a row behind the other models' backs (a step neither
-  // dcfs.tla nor lifetime.tla nor reval.tla has) would end theirs.
-  void StartTrace(bool identities_only = false) {
+  void StartTrace(Traced traced = Traced::kAll) {
+    bool all = traced == Traced::kAll;
     const ::testing::TestInfo *info =
         ::testing::UnitTest::GetInstance()->current_test_info();
     ExpectTraceIsRead(info->test_suite_name(), info->file());
@@ -490,8 +498,9 @@ class DirCacheFSTest : public ::testing::Test {
     recorder_ = std::make_unique<TraceRecorder>(
         stdout_fd_.get(),
         absl::StrCat(info->test_suite_name(), ".", info->name()),
-        /*files=*/!identities_only, /*lifetimes=*/!identities_only,
-        /*identities=*/true, /*directories=*/!identities_only);
+        /*files=*/all, /*lifetimes=*/all || traced == Traced::kLifetimes,
+        /*identities=*/all || traced == Traced::kIdentities,
+        /*directories=*/all);
     observers_->Add(recorder_.get());
     recorder_->BeginAll(ctx_);
   }
