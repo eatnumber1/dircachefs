@@ -778,6 +778,45 @@ than an eighth of the tests ran. The slow shards (`manual`) and native
 ASan and UBSan on each backing filesystem (`xfstests-sanitizers-weekly`).
 **Not run:** tests needing a raw block device.
 
+**SQLite's own test suite** (row F360,
+`docs/plan/notes/sqlite-testfixture-design-2026-10-31.md`). Pinned SQLite
+3.53.4 (`@sqlite_src`) built with hermetic Tcl 8.6.18 (`@tcl`) into
+`//test/qemu:sqlite_rootfs` (`//test/qemu:sqlite_rootfs_test` enforces the
+complete strace partition: 877 files issuing real filesystem calls in
+`test/qemu/guest/sqlite_groups.txt`, 313 excluded in
+`test/qemu/guest/sqlite_excluded.txt`). Each test runs natively on the backing
+disk and through dcfs in one guest; `test/qemu/guest/sqlite_verdict.h` requires
+matching test counts, failed-name sets, exit status and an empty daemon error
+log. On ext4, `//test/qemu:sqlite_guest_test` runs 23 fast files on presubmit
+(3 shards, `moderate`) and `//test/qemu:sqlite_guest_nightly_test` runs 52
+heavier/distinct-filesystem files at night in `//test/qemu:daily_manual_tests`
+(28 shards, `eternal`, `UNMEASURED` because `savepoint6.test` alone reached
+1904.4 s). On xfs and btrfs, the same binary and runner select per-backing
+subsets via `statfs(2)` on `TEST_TMPDIR` and run nightly in
+`//test/qemu:daily_manual_tests`: `//test/qemu:sqlite_guest_nightly_test_xfs`
+(25 files, 4 shards, `long`, ~7.8 shard-min/night) targets XFS speculative
+preallocation, `fallocate`/`CHUNK_SIZE`/sparse B+tree extents, 64-bit AG
+`(st_dev, st_ino)`/`XfsGeneration`, passthrough `mmap`+`ftruncate`,
+`SyncScheme::kEachObjectAndAsk` and directory unlink;
+`//test/qemu:sqlite_guest_nightly_test_btrfs` (28 files, 5 shards, `long`,
+~9.4 shard-min/night) targets btrfs CoW WAL overwrites/checkpoints and
+`SyncScheme::kOneCommit`, CoW `fallocate`/inline-extent promotion/`ftruncate`,
+64-bit objectids/`BTRFS_IOC_GET_SUBVOL_INFO` and CoW passthrough
+`mmap`+`ftruncate`. Probed once across all 71 non-slowest ext4 files on both
+xfs and btrfs (142 runs, 2026-12-29): 0 native-vs-dcfs differences.
+**Coverage (measured 2026-12-29):** `bazel coverage` of
+`//test/qemu:sqlite_guest_test` reaches 6,486/19,727 lines (32.88%) and
+2,591/11,746 branches (22.06%) across 51 `dcfs/*.cc` files, adding 0 lines and
+0 branches not already hit by the existing small+medium suite
+(`dcfs/coverage_baseline.txt`: 99.19% lines, 95.18% branches); its value is as
+a differential oracle over SQLite's syscall interleavings rather than unvisited
+`dcfs/*.cc` lines. **Not run:** 5 files failing identically on native and dcfs
+under guest root (`CAP_DAC_OVERRIDE`: `wal2`, `oserror`, `pager1`, `misc7`,
+`readonly`), 3 failing identically under 192 MiB RAM (`securedel2`, `sort2`,
+`sort3`), 5 slower files without nightly margin (`walcrash3`, `corruptC`,
+`fuzz`, `fuzz3`, `vacuum3`), and ~780 SQL-engine files repeating routine
+journal I/O.
+
 **Kernel facts** (`test/qemu/guest/kernel_facts_*_test.cc`, `manual`, each on
 ext4, xfs or btrfs as its name says, and on every kernel series built here:
 `NAME` on the 6.18 default and `NAME_6_12`, `NAME_latest`; `kernel_facts.bzl`).

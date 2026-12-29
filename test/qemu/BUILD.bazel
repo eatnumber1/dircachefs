@@ -11306,28 +11306,71 @@ qemu_cc_test(
     ],
 )
 
-# Heavier SQLite filesystem test files on ext4 (guest/sqlite_guest_nightly_test.cc;
-# F360). Manual, so daily_manual_tests runs it every night without slowing
-# per-PR presubmits (docs/ci.md).
+# Shared nightly SQLite guest test library (guest/sqlite_guest_nightly_test.cc;
+# F360). One binary serves ext4, xfs and btrfs by inspecting statfs(2) on
+# TEST_TMPDIR; alwayslink because gtest registers the suite statically.
+cc_library(
+    name = "sqlite_guest_nightly_lib",
+    testonly = 1,
+    srcs = ["guest/sqlite_guest_nightly_test.cc"],
+    deps = [
+        ":sqlite_guest_runner",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+        "@absl//absl/types:span",
+        "@bedrock//bedrock:status",
+        "@bedrock//bedrock:syscalls",
+        "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@bedrock//bedrock/testonly:case_name",
+        "@bedrock//test/qemu:guest",
+        "@fsgauntlet//test/qemu:error_lines",
+        "@googletest//:gtest",
+    ],
+    alwayslink = True,
+)
+
+# Heavier SQLite filesystem test files on ext4 (52 files, 28 shards), plus
+# filesystem-specific nightly subsets on xfs (25 files, 4 shards) and btrfs
+# (28 files, 5 shards). Manual, so daily_manual_tests runs them every night
+# without slowing per-PR presubmits (docs/ci.md, F360).
 qemu_cc_test(
     name = "sqlite_guest_nightly_test",
     size = "large",
-    srcs = ["guest/sqlite_guest_nightly_test.cc"],
+    srcs = [],
     dcfs = True,
     disks = [("vdb", "ext4", "1G")],
     rootfs = ":sqlite_rootfs",
     shard_count = 28,
     tags = ["manual"],
     deps = [
-        ":sqlite_guest_runner",
-        "@absl//absl/status:status_matchers",
-        "@bedrock//bedrock/testonly:assert_ok_and_assign",
-        "@bedrock//bedrock/testonly:case_name",
-        "@fsgauntlet//test/qemu:error_lines",
-        "@googletest//:gtest",
+        ":sqlite_guest_nightly_lib",
         "@googletest//:gtest_main",
     ],
 )
+
+[qemu_cc_test(
+    name = "sqlite_guest_nightly_test_" + fstype,
+    size = "large",
+    srcs = [],
+    dcfs = True,
+    disks = [("vdb", fstype, "1G")],
+    mem = MEM_BIG_MODULES,
+    rootfs = ":sqlite_rootfs",
+    shard_count = shards,
+    tags = ["manual"],
+    deps = [
+        ":sqlite_guest_nightly_lib",
+        "@googletest//:gtest_main",
+    ],
+) for fstype, shards in [
+    ("xfs", 4),
+    ("btrfs", 5),
+]]
 
 cc_binary(
     name = "gzip_unpacked_size",

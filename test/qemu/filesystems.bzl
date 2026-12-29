@@ -215,6 +215,7 @@ LANDING_EXCEPTIONS = [
 # runs it on all of them.
 NIGHTLY_FAMILIES = [
     "fault_ace_mixed_long_test",
+    "sqlite_guest_nightly_test",
     "stress_long_test",
     "stress_random_test",
     "xfstests_10_native_test",

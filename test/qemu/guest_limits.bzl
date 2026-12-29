@@ -502,6 +502,8 @@ GUEST_LIMITS = {
     "//test/qemu:sqlite_durability_test_btrfs": ("eternal", 11, 332.5, 695.5, "2026-12-28", "asan"),
     "//test/qemu:sqlite_durability_test_ext4": ("eternal", 11, 193.2, 342.3, "2026-12-28", "asan"),
     "//test/qemu:sqlite_durability_test_xfs": ("eternal", 11, 223.3, 371.1, "2026-12-28", "asan"),
+    "//test/qemu:sqlite_guest_nightly_test_btrfs": ("long", 25, 112.7, 273.1, "2026-12-29", "plain"),
+    "//test/qemu:sqlite_guest_nightly_test_xfs": ("long", 20, 116.8, 314.2, "2026-12-29", "plain"),
     "//test/qemu:sqlite_guest_test": ("moderate", 15, 19.8, 37.6, "2026-12-29", "plain"),
     "//test/qemu:stacked_backing_test": ("moderate", 149, 8.2, 57, "2026-12-19", "plain"),
     "//test/qemu:startup_window_test": ("moderate", 146, 5.2, 27.2, "2026-12-19", "plain"),
