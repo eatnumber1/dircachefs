@@ -409,14 +409,12 @@ proofs; row F4115):
 
 Then, medium:
 
-5. **Remains.** `mmap` against truncate races (`mmap_ftruncate.c`,
-   `mmap_read_truncate.c`). `formal/dcfs_atime.tla` (`MC_atime_mapping*`)
-   and `formal/kcache.tla` model attribute/capability invalidation, not
-   page-fault vs `ftruncate` races; `kernel_proof`/`parser_proof`
-   exclude the page cache and concurrency; `kernel_facts_mapping_test.cc`,
-   `write_test.cc`, `stress_test.cc` (`fsx`) and xfstests
-   `generic/{029,030,469,749}` are single-process sequential;
-   `generic/095` has no `ftruncate` racing mmap faults.
+5. **Done** (`test/qemu/guest/mmap_truncate_race_test.cc`). Concurrent
+   `mmap` loads, stores and `msync` racing `ftruncate` on both dcfs's
+   passthrough and declined writeback paths (`mmap_ftruncate.c`,
+   `mmap_read_truncate.c`), checking `EFAULT` past truncated EOF,
+   partial-page tail zeroing, no late-writeback re-extension, and
+   `CompareTrees` warm, after `drop_caches` and after restart.
 6. **Partially covered; remains narrowed to N files x M xattrs up to
    64 KiB verified after `drop_caches` and restart, plus non-root
    `getxattr` denial on a mode-000 file** (`cmd/xattrtest.c`,
@@ -461,7 +459,7 @@ Then, medium:
    `generic/{285,286,430..434,436,445,490,539,553,564,565,706}` are
    single-threaded.
 
-Remaining after item 3: items 4 (narrowed), 5, 6 (narrowed),
+Remaining after item 5: items 4 (narrowed), 6 (narrowed),
 7 (narrowed), and 8.
 
 ## 17.6 Tests that pin what the kernel and dcfs do for O_DIRECT and inotify (russ, 2026-10-18: "add tests demonstrating that fact. That way we notice if it ever changes"; dispatched 2026-10-18, lane 4)
