@@ -131,7 +131,10 @@ TEST(ShutdownAbortTest, ARequestWhileTheDaemonFinishesGetsEnotconn) {
   char go = 'g';
   ASSERT_THAT(BackingWrite(gate, &go, 1), IsOk());
   ASSERT_OK_AND_ASSIGN(int wait_status, mount->Reap());
-  EXPECT_EQ(wait_status, 0) << mount->Log().value_or("");
+  absl::StatusOr<std::string> log = mount->Log();
+  EXPECT_THAT(log, IsOk());
+  EXPECT_EQ(wait_status, 0)
+      << (log.ok() ? *log : absl::StrCat("(unreadable: ", log.status(), ")"));
   // The dead mount, left for umount; the held file keeps it busy.
   EXPECT_THAT(BackingUmount2(kMnt, MNT_DETACH), IsOk());
 }

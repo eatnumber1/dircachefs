@@ -117,7 +117,8 @@ constexpr std::string_view MountOptions() {
 }
 
 absl::Status MountBacking(const FaultDisk &disk) {
-  Mkdir(kSrc).IgnoreError();  // the guest may have it
+  // The guest or an earlier case may already have kSrc.
+  RETURN_IF_ERROR(OkIfErrno(Mkdir(kSrc), EEXIST));
   std::string options(MountOptions());
   return BackingMount(disk.Path().c_str(), kSrc, std::string(kFstype).c_str(),
                       0, options.empty() ? nullptr : options.c_str());
@@ -149,7 +150,8 @@ class FaultLookupTest : public ::testing::Test {
     ASSERT_OK_AND_ASSIGN(disk_, FaultDisk::Wrap("fbacking", kBackingDisk));
     ASSERT_THAT(MountBacking(*disk_), IsOk());
     backing_mounted_ = true;
-    Mkdir(kMnt).IgnoreError();  // the guest has /mnt
+    // The guest or an earlier case may already have kMnt.
+    ASSERT_THAT(OkIfErrno(Mkdir(kMnt), EEXIST), IsOk());
   }
 
   void TearDown() override {

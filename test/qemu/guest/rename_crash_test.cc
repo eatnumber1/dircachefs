@@ -19,6 +19,7 @@
 #include <sys/stat.h>
 #include <sys/types.h>
 
+#include <cerrno>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -35,6 +36,7 @@
 #include "absl/strings/str_cat.h"
 #include "bedrock/backing_syscalls.h"
 #include "bedrock/fd.h"
+#include "bedrock/status.h"
 #include "bedrock/syscalls.h"
 #include "bedrock/syscalls_environment.h"
 #include "bedrock/syscalls_process.h"
@@ -51,6 +53,7 @@ namespace dcfs {
 namespace {
 
 using ::absl_testing::IsOk;
+using ::absl_testing::IsOkAndHolds;
 using ::testing::Not;
 
 // Two disks, not one filesystem for both: the sync before the cut of the
@@ -79,7 +82,8 @@ enum class HoldPoint {
 enum class Partner { kFile, kDirectory };
 
 absl::Status MountExt4(const FaultDisk &disk, std::string_view dir) {
-  Mkdir(dir).IgnoreError();  // exists after a first run
+  // Exists after a first run or in the guest's rootfs.
+  RETURN_IF_ERROR(OkIfErrno(Mkdir(dir), EEXIST));
   return BackingMount(disk.Path().c_str(), dir, "ext4", 0, nullptr);
 }
 
@@ -120,10 +124,13 @@ class RenameCrashTest : public ::testing::Test {
     ASSERT_THAT(MountExt4(*cache_, kCacheDir), IsOk());
 
     // The guest has /mnt; a second test finds the hold directory of the first.
-    Mkdir(kMnt).IgnoreError();
-    Mkdir(kHoldDir).IgnoreError();
+    ASSERT_THAT(OkIfErrno(Mkdir(kMnt), EEXIST), IsOk());
+    ASSERT_THAT(OkIfErrno(Mkdir(kHoldDir), EEXIST), IsOk());
     for (std::string_view leaf : {"armed", "event", "gate"}) {
-      BackingUnlinkat(DirFd::kCwd, HoldFile(leaf), 0).IgnoreError();
+      // ENOENT on the first case or when an earlier case left it unarmed.
+      ASSERT_THAT(
+          OkIfErrno(BackingUnlinkat(DirFd::kCwd, HoldFile(leaf), 0), ENOENT),
+          IsOk());
     }
     for (std::string_view leaf : {"event", "gate"}) {
       ASSERT_THAT(
@@ -151,7 +158,9 @@ class RenameCrashTest : public ::testing::Test {
     // them, and a lazy unmount would leave them busy. Failing here is a
     // failure of the test, not a cleanup to ignore.
     mount_.reset();
-    BackingUmount2(kMnt, MNT_DETACH).IgnoreError();
+    // EINVAL when ~DaemonMount() or Crash() already unmounted kMnt (or SetUp
+    // failed before starting a daemon).
+    EXPECT_THAT(OkIfErrno(BackingUmount2(kMnt, MNT_DETACH), EINVAL), IsOk());
     EXPECT_THAT(BackingUmount2(kSrc, 0), IsOk());
     EXPECT_THAT(BackingUmount2(kCacheDir, 0), IsOk());
   }
@@ -184,7 +193,7 @@ class RenameCrashTest : public ::testing::Test {
     std::thread operating([this, operation] {
       operation();
       char ended = 'E';
-      BackingWrite(event_, &ended, 1).status().IgnoreError();
+      EXPECT_THAT(BackingWrite(event_, &ended, 1), IsOkAndHolds(1));
     });
 
     // Every way out of here, a failed ASSERT included, kills the daemon (the
@@ -192,7 +201,7 @@ class RenameCrashTest : public ::testing::Test {
     // thread: a joinable thread's destructor terminates the test binary.
     bool crashed = false;
     absl::Cleanup stop = [this, &operating, &crashed] {
-      if (!crashed) mount_->Crash().IgnoreError();
+      if (!crashed) EXPECT_THAT(mount_->Crash(), IsOk());
       operating.join();
     };
 
@@ -201,9 +210,11 @@ class RenameCrashTest : public ::testing::Test {
       ASSERT_OK_AND_ASSIGN(size_t n, BackingRead(event_, &reported, 1));
       ASSERT_EQ(n, 1U);
       if (reported == 'E') {
+        absl::StatusOr<std::string> log = mount_->Log();
         FAIL() << "the operation ended, so the daemon did not reach the hold "
                   "point; its log: "
-               << mount_->Log().value_or("(unreadable)");
+               << (log.ok() ? *log
+                            : absl::StrCat("(unreadable: ", log.status(), ")"));
       }
       bool renamed = has_renamed();
       if (where == HoldPoint::kBeforeBackingRename && reported == 'R') break;
@@ -277,9 +288,11 @@ class RenameCrashTest : public ::testing::Test {
     CutDuring(
         where, [&base] { return Exists(absl::StrCat(base, "/d2/dir")); },
         [&served] {
-          BackingRenameat2(DirFd::kCwd, absl::StrCat(served, "/d1/dir"),
-                           DirFd::kCwd, absl::StrCat(served, "/d2/dir"), 0)
-              .IgnoreError();
+          // Never answered, so the mount's death fails the rename.
+          EXPECT_THAT(
+              BackingRenameat2(DirFd::kCwd, absl::StrCat(served, "/d1/dir"),
+                               DirFd::kCwd, absl::StrCat(served, "/d2/dir"), 0),
+              Not(IsOk()));
         });
     if (HasFatalFailure()) return;
     RecoverAndCompare();
@@ -428,7 +441,7 @@ TEST_F(RenameCrashTest, ADaemonGoneBeforeItsHoldFailsTheTestWithItsLog) {
         &failures);
     CutDuring(
         HoldPoint::kBeforeBackingRename, [] { return false; },
-        [pid] { syscalls::kill(pid, SIGKILL).IgnoreError(); });
+        [pid] { EXPECT_THAT(syscalls::kill(pid, SIGKILL), IsOk()); });
   }
   ASSERT_EQ(failures.size(), 1);
   EXPECT_THAT(
