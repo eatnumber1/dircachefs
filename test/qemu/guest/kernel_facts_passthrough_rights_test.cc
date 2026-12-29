@@ -7,18 +7,26 @@
 // credentials the test picks, and answers each OPEN as the test says. Kernel
 // citations are path:symbol (Linux v7.3-rc7; the same code in v6.12 and
 // v6.18 unless said).
+
+// No proof: tried crux-llvm and TLA+, which cannot execute the Linux kernel's
+// FUSE passthrough and flush paths; only running the calls shows it.
 #include <fcntl.h>
 #include <linux/capability.h>
 #include <linux/fuse.h>
 #include <linux/quota.h>
+#include <sched.h>
 // include-cleaner looks for the SIG* macros in <signal.h>, not <csignal>.
 // NOLINTNEXTLINE(modernize-deprecated-headers): the macros' header
 #include <signal.h>
 #include <sys/mman.h>
 #include <sys/poll.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/statfs.h>
+#include <sys/wait.h>
 
+#include <array>
+#include <bit>
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
@@ -51,6 +59,7 @@
 #include "bedrock/span_of.h"
 #include "bedrock/status.h"
 #include "bedrock/syscalls.h"
+#include "bedrock/syscalls_process.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/files.h"
 #include "bedrock/testonly/syscalls_extra.h"
@@ -172,18 +181,63 @@ class PassthroughServer {
   // Registers the backing file from a thread that has the credentials `as`
   // (FUSE_DEV_IOC_BACKING_OPEN keeps the registering thread's credentials:
   // fs/fuse/backing.c:fuse_backing_open), and CAP_SYS_ADMIN, which the ioctl
-  // itself needs.
-  absl::StatusOr<int32_t> Register(Registrar as) const {
+  // itself needs. `open_flags` is the access mode of the registered fd.
+  absl::StatusOr<int32_t> Register(Registrar as,
+                                   int open_flags = O_RDWR) const {
     std::future<absl::StatusOr<int32_t>> id =
         std::async(std::launch::async, [&]() -> absl::StatusOr<int32_t> {
           RETURN_IF_ERROR(syscalls::setfsuid(as.fsuid));
           if (!as.sys_resource) RETURN_IF_ERROR(DropSysResource());
-          ASSIGN_OR_RETURN(
-              FileDescriptor file,
-              BackingOpenat(DirFd::kCwd, backing_path_, O_RDWR | O_CLOEXEC));
+          ASSIGN_OR_RETURN(FileDescriptor file,
+                           BackingOpenat(DirFd::kCwd, backing_path_,
+                                         open_flags | O_CLOEXEC));
           return BackingIoctl<FUSE_DEV_IOC_BACKING_OPEN>(device_, file);
         });
     return id.get();
+  }
+
+  const FileDescriptor &device() const { return device_; }
+
+  // Answers requests on /dev/fuse until `stop_fd` becomes readable.
+  absl::Status ServeUntil(const FileDescriptor &stop_fd) {
+    while (true) {
+      syscalls::PollEntry fds[] = {{.fd = device_, .events = POLLIN},
+                                   {.fd = stop_fd, .events = POLLIN}};
+      ASSIGN_OR_RETURN(int polled,
+                       syscalls::poll(fds, absl::InfiniteDuration()));
+      (void)polled;
+      if (fds[0].revents != 0) {
+        if (!ReadAndAnswer()) break;
+        continue;
+      }
+      if (fds[1].revents != 0) return absl::OkStatus();
+    }
+    return InternalErrorBuilder() << "FUSE device ended before stop_fd";
+  }
+
+  // Reads and answers one queued request from /dev/fuse, returning its opcode.
+  absl::StatusOr<uint32_t> AnswerOne() {
+    ASSIGN_OR_RETURN(std::span<const char> read, buffer_.Read(device_));
+    std::string message(read.data(), read.size());
+    uint32_t opcode =
+        Load<fuse_in_header>(std::span<const char>(message)).opcode;
+    Answer(message);
+    return opcode;
+  }
+
+  // Reads and answers every request currently queued on /dev/fuse.
+  absl::StatusOr<std::vector<uint32_t>> DrainPending() {
+    std::vector<uint32_t> opcodes;
+    while (true) {
+      absl::StatusOr<std::span<const char>> read = buffer_.Read(device_);
+      if (!read.ok() && StatusToErrno(read.status()) == EAGAIN) return opcodes;
+      RETURN_IF_ERROR(read.status());
+      std::string message(read->data(), read->size());
+      uint32_t opcode =
+          Load<fuse_in_header>(std::span<const char>(message)).opcode;
+      Answer(message);
+      opcodes.push_back(opcode);
+    }
   }
 
   // The answers to the next OPENs, in order; an OPEN after them is refused.
@@ -1309,6 +1363,218 @@ TEST(PassthroughRightsFactsTest, WhatAJoinedOpenCostsOverAPureOne) {
             "joined rewrites_with_stat: GETATTR=256 WRITE=256\n"
             "joined one_mib: WRITE=1\n"
             "joined one_mib_unaligned: WRITE=2\n");
+}
+
+// fs/fuse/passthrough.c:fuse_passthrough_open opens its own backing file for
+// each client open with the client's flags on the registered file's path: the
+// descriptor passed to FUSE_DEV_IOC_BACKING_OPEN only names the object. A
+// backing file registered O_RDONLY still lets a client open the FUSE file
+// O_RDWR | O_DIRECT | O_SYNC and read and write it directly on the backing
+// (dcfs/dir_cache_fs.cc:MakeBackingFile registers an O_RDONLY descriptor).
+TEST(PassthroughRightsFactsTest, AClientOpensItsBackingWithItsFlags) {
+  ASSERT_OK_AND_ASSIGN(std::string backing, NewBackingFile("own_flags"));
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<PassthroughServer> server,
+                       PassthroughServer::Start("own_flags", backing, false));
+  ASSERT_OK_AND_ASSIGN(int32_t id, server->Register({}, O_RDONLY));
+  server->AnswerOpens({Pure(id)});
+  std::string file = server->In("f");
+  alignas(kBlock) std::array<char, kBlock> written = {};
+  written.fill('p');
+  alignas(kBlock) std::array<char, kBlock> read_back = {};
+  // chosen: an unaligned length; ext4's O_DIRECT refuses it with EINVAL,
+  // showing O_DIRECT reached the kernel's own backing file.
+  constexpr size_t kUnaligned = 100;
+  EXPECT_THAT(server->Serve([&]() -> absl::Status {
+    ASSIGN_OR_RETURN(FileDescriptor fd,
+                     OpenFile(file, O_RDWR | O_DIRECT | O_SYNC));
+    ASSIGN_OR_RETURN(size_t n,
+                     BackingPwrite(fd, written.data(), written.size(), 0));
+    if (n != written.size()) {
+      return InternalErrorBuilder() << "short write: " << n;
+    }
+    absl::Status unaligned =
+        BackingPwrite(fd, written.data(), kUnaligned, 0).status();
+    if (StatusToErrno(unaligned) != EINVAL) {
+      return InternalErrorBuilder()
+             << "unaligned O_DIRECT write: " << unaligned;
+    }
+    ASSIGN_OR_RETURN(size_t m,
+                     BackingPread(fd, read_back.data(), read_back.size(), 0));
+    if (m != read_back.size()) {
+      return InternalErrorBuilder() << "short read: " << m;
+    }
+    return absl::OkStatus();
+  }),
+              IsOk());
+  EXPECT_EQ(read_back, written);
+  EXPECT_THAT(server->writes(), IsEmpty());
+  EXPECT_THAT(server->reads(), IsEmpty());
+  EXPECT_THAT(ReadFileToString(backing),
+              IsOkAndHolds(std::string(written.data(), written.size())));
+}
+
+absl::Status PinToCpuZero() {
+  std::array<uint64_t, sizeof(cpu_set_t) / sizeof(uint64_t)> words = {};
+  words.front() = 1;
+  return syscalls::sched_setaffinity(0, std::bit_cast<cpu_set_t>(words));
+}
+
+absl::StatusOr<char> ProcStateOf(pid_t pid) {
+  ASSIGN_OR_RETURN(std::string text,
+                   ReadFileToString(absl::StrCat("/proc/", pid, "/stat")));
+  size_t close = text.rfind(") ");
+  if (close == std::string::npos || close + 2 >= text.size()) {
+    return InternalErrorBuilder() << "a stat line with no state: " << text;
+  }
+  return text[close + 2];
+}
+
+[[noreturn]] void RunFlushChild(std::string_view path,
+                                const FileDescriptor &ready,
+                                const FileDescriptor &go, bool is_flush) {
+  // chosen: lowest real-time priority, above the parent's SCHED_OTHER.
+  constexpr int kFifoPriority = 1;
+  // chosen: distinct exit codes for setup vs call failure.
+  constexpr int kSetupFailed = 23;
+  constexpr int kCallFailed = 22;
+  auto fail_if = [](const absl::Status &status, int code) {
+    if (status.ok()) return;
+    LogIfFailed(status, "flush child step");
+    syscalls::_exit(code);
+  };
+  fail_if(syscalls::sched_setscheduler(0, SCHED_FIFO, kFifoPriority),
+          kSetupFailed);
+  absl::StatusOr<FileDescriptor> fd = OpenFile(path, O_RDWR);
+  fail_if(fd.status(), kSetupFailed);
+  constexpr char kReady = 'r';
+  fail_if(BackingWrite(ready, &kReady, sizeof(kReady)).status(), kSetupFailed);
+  char cue = 0;
+  fail_if(BackingRead(go, &cue, sizeof(cue)).status(), kSetupFailed);
+  fail_if(is_flush ? fd->Close() : BackingFsync(*fd), kCallFailed);
+  syscalls::_exit(0);
+}
+
+// A SCHED_FIFO child holding the server's file open, ready to call close(2) or
+// fsync(2) on Trigger(). Its destructor always unblocks and reaps the child so
+// the server's unmount cannot hang on a failed assertion.
+class FlushChild {
+ public:
+  static absl::StatusOr<FlushChild> Start(PassthroughServer &server,
+                                          std::string_view path,
+                                          bool is_flush) {
+    ASSIGN_OR_RETURN(auto ready, syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0));
+    ASSIGN_OR_RETURN(auto go, syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0));
+    ASSIGN_OR_RETURN(pid_t pid, syscalls::fork());
+    if (pid == 0) RunFlushChild(path, ready.second, go.first, is_flush);
+    RETURN_IF_ERROR(ready.second.Close());
+    RETURN_IF_ERROR(go.first.Close());
+    ASSIGN_OR_RETURN(FileDescriptor pidfd, syscalls::pidfd_open(pid));
+    FlushChild child(server, pid, std::move(pidfd), std::move(go.second));
+    RETURN_IF_ERROR(server.ServeUntil(ready.first));
+    char byte = 0;
+    ASSIGN_OR_RETURN(size_t n, BackingRead(ready.first, &byte, sizeof(byte)));
+    if (n != sizeof(byte)) {
+      return InternalErrorBuilder() << "short ready read: " << n;
+    }
+    return child;
+  }
+
+  FlushChild(const FlushChild &) = delete;
+  FlushChild &operator=(const FlushChild &) = delete;
+  FlushChild(FlushChild &&other) noexcept
+      : server_(other.server_),
+        pid_(std::exchange(other.pid_, 0)),
+        pidfd_(std::move(other.pidfd_)),
+        go_(std::move(other.go_)) {}
+  FlushChild &operator=(FlushChild &&) = delete;
+
+  ~FlushChild() {
+    if (pid_ == 0) return;
+    LogIfFailed(syscalls::kill(pid_, SIGKILL), "kill flush child");
+    LogIfFailed(server_.ServeUntil(pidfd_), "drain flush child");
+    int status = 0;
+    LogIfFailed(syscalls::waitpid(pid_, &status, 0), "reap flush child");
+  }
+
+  pid_t pid() const { return pid_; }
+  const FileDescriptor &pidfd() const { return pidfd_; }
+
+  absl::Status Trigger() const {
+    constexpr char kGo = 'g';
+    ASSIGN_OR_RETURN(size_t n, BackingWrite(go_, &kGo, sizeof(kGo)));
+    if (n != sizeof(kGo)) {
+      return InternalErrorBuilder() << "short go write: " << n;
+    }
+    return absl::OkStatus();
+  }
+
+  absl::StatusOr<int> Reap(int options) {
+    int status = 0;
+    ASSIGN_OR_RETURN(pid_t reaped, syscalls::waitpid(pid_, &status, options));
+    if (reaped != pid_) {
+      return InternalErrorBuilder() << "waitpid returned " << reaped;
+    }
+    pid_ = 0;
+    return status;
+  }
+
+ private:
+  FlushChild(PassthroughServer &server, pid_t pid, FileDescriptor pidfd,
+             FileDescriptor go)
+      : server_(server),
+        pid_(pid),
+        pidfd_(std::move(pidfd)),
+        go_(std::move(go)) {}
+
+  PassthroughServer &server_;
+  pid_t pid_ = 0;
+  FileDescriptor pidfd_;
+  FileDescriptor go_;
+};
+
+// fs/fuse/file.c:fuse_flush sets args.force = true, so request_wait_answer
+// skips wait_event_killable and enters uninterruptible wait_event: even
+// SIGKILL while FUSE_FLUSH is still pending on /dev/fuse cannot end the close
+// until the server reads and answers it. The control (fsync, FUSE_FSYNC,
+// opened FOPEN_NOFLUSH so exit_files sends no FLUSH) is not forced: SIGKILL
+// removes FUSE_FSYNC from /dev/fuse and kills the child at once.
+TEST(PassthroughRightsFactsTest, NoSignalEndsAFlushWait) {
+  ASSERT_THAT(PinToCpuZero(), IsOk());
+  ASSERT_OK_AND_ASSIGN(std::string backing, NewBackingFile("flush_force"));
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<PassthroughServer> server,
+                       PassthroughServer::Start("flush_force", backing, false));
+  for (bool is_flush : {false, true}) {
+    SCOPED_TRACE(is_flush ? "FUSE_FLUSH (forced)" : "FUSE_FSYNC (control)");
+    server->AnswerOpens({{.open_flags = is_flush ? 0u : uint32_t{FOPEN_NOFLUSH},
+                          .backing_id = {}}});
+    ASSERT_OK_AND_ASSIGN(FlushChild child,
+                         FlushChild::Start(*server, server->In("f"), is_flush));
+    ASSERT_THAT(child.Trigger(), IsOk());
+    // The SCHED_FIFO child on the same CPU has now queued its request and is
+    // sleeping in request_wait_answer (wait_event_interruptible, state 'S').
+    ASSERT_THAT(syscalls::poll(server->device(), POLLIN, 0),
+                IsOkAndHolds(POLLIN));
+    ASSERT_THAT(ProcStateOf(child.pid()), IsOkAndHolds('S'));
+    ASSERT_THAT(syscalls::pidfd_send_signal(child.pidfd(), SIGKILL), IsOk());
+    if (!is_flush) {
+      EXPECT_THAT(syscalls::poll(child.pidfd(), POLLIN, 0),
+                  IsOkAndHolds(POLLIN));
+      ASSERT_OK_AND_ASSIGN(int status, child.Reap(WNOHANG));
+      ASSERT_TRUE(WIFSIGNALED(status));
+      EXPECT_EQ(WTERMSIG(status), SIGKILL);
+      ASSERT_OK_AND_ASSIGN(std::vector<uint32_t> pending,
+                           server->DrainPending());
+      EXPECT_FALSE(absl::c_contains(pending, uint32_t{FUSE_FSYNC}));
+    } else {
+      EXPECT_THAT(syscalls::poll(child.pidfd(), POLLIN, 0), IsOkAndHolds(0));
+      EXPECT_THAT(ProcStateOf(child.pid()), IsOkAndHolds('D'));
+      EXPECT_THAT(server->AnswerOne(), IsOkAndHolds(FUSE_FLUSH));
+      ASSERT_THAT(server->ServeUntil(child.pidfd()), IsOk());
+      ASSERT_OK_AND_ASSIGN(int status, child.Reap(0));
+      ASSERT_TRUE(WIFSIGNALED(status));
+      EXPECT_EQ(WTERMSIG(status), SIGKILL);
+    }
+  }
 }
 
 }  // namespace

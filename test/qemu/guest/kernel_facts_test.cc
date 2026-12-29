@@ -32,6 +32,7 @@
 // called from the fsnotify call in the caller's context), so a queue read
 // after the syscalls returned holds every event, in order.
 
+#include <asm-generic/errno.h>
 // <sys/uio.h> only includes this header, which defines struct iovec, with no
 // `IWYU pragma: export` (glibc's sys/uio.h), so misc-include-cleaner
 // (//tools:style_checks_test) rejects a use of the struct without it.
@@ -45,6 +46,7 @@
 #include <linux/nsfs.h>
 #include <linux/posix_acl.h>
 #include <linux/posix_acl_xattr.h>
+#include <linux/stat.h>
 #include <sched.h>
 // include-cleaner looks for SIGKILL in <signal.h>, not <csignal>.
 // NOLINTNEXTLINE(modernize-deprecated-headers): the macro's header
@@ -2130,6 +2132,10 @@ struct RecordingGrants {
   // the whole fuse_setxattr_in, its setxattr_flags included
   // (fs/fuse/xattr.c:fuse_setxattr (Linux v7.3-rc7)).
   bool setxattr_ext = false;
+  // FUSE_EXPORT_SUPPORT, as dcfs's reply grants it: open_by_handle_at sends
+  // FUSE_LOOKUP of "." when the inode is not in the cache
+  // (fs/fuse/inode.c:fuse_get_dentry).
+  bool export_support = false;
   // The served file's group; its owner is root.
   gid_t file_gid = 0;
 };
@@ -2193,6 +2199,16 @@ class RecordingFuseServer {
 
   // The path of the served file.
   std::string File() const { return Path(mountpoint_, kRecordedFile); }
+
+  // The mountpoint directory.
+  const std::string &Mountpoint() const { return mountpoint_; }
+
+  // Overrides the nodeid returned for FUSE_LOOKUP of "." (0: header.nodeid).
+  void SetDotReplyNodeid(uint64_t nodeid)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(!mutex_) {
+    absl::MutexLock lock(mutex_);
+    dot_reply_nodeid_ = nodeid;
+  }
 
   // The path of `name` in the served root.
   std::string InRoot(std::string_view name) const {
@@ -2268,6 +2284,11 @@ class RecordingFuseServer {
   bool HasCapability() ABSL_EXCLUSIVE_LOCKS_REQUIRED(!mutex_) {
     absl::MutexLock lock(mutex_);
     return capability_;
+  }
+
+  uint64_t DotReplyNodeid() ABSL_EXCLUSIVE_LOCKS_REQUIRED(!mutex_) {
+    absl::MutexLock lock(mutex_);
+    return dot_reply_nodeid_;
   }
 
   void RecordWalk(std::string record) ABSL_EXCLUSIVE_LOCKS_REQUIRED(!mutex_) {
@@ -2454,6 +2475,40 @@ class RecordingFuseServer {
     return attr;
   }
 
+  void AnswerLookup(const fuse_in_header &header, std::span<const char> body)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(!mutex_) {
+    std::string_view name = NameAt(body);
+    RecordWalk(absl::StrCat("LOOKUP ", name));
+    fuse_entry_out out = {};
+    out.entry_valid = kLongestSeconds;
+    out.entry_valid_nsec = kLongestNanoseconds;
+    if (grants_.export_support && name == ".") {
+      uint64_t reply_nodeid = DotReplyNodeid();
+      if (reply_nodeid == 0) reply_nodeid = header.nodeid;
+      out.nodeid = reply_nodeid;
+      out.generation = 1;
+      out.attr_valid = kLongestSeconds;
+      out.attr_valid_nsec = kLongestNanoseconds;
+      out.attr = AttrOf(reply_nodeid);
+      Reply(header, &out, sizeof(out));
+      return;
+    }
+    if (header.nodeid == FUSE_ROOT_ID && name == kMissingName) {
+      Reply(header, &out, sizeof(out));  // a negative entry: nodeid 0
+      return;
+    }
+    if (header.nodeid != FUSE_ROOT_ID || name != kRecordedFile) {
+      ReplyError(header, ENOENT);
+      return;
+    }
+    out.nodeid = kRecordedFileNode;
+    out.generation = 1;
+    out.attr_valid = kLongestSeconds;
+    out.attr_valid_nsec = kLongestNanoseconds;
+    out.attr = AttrOf(kRecordedFileNode);
+    Reply(header, &out, sizeof(out));
+  }
+
   void Answer(const fuse_in_header &header, std::span<const char> body)
       ABSL_EXCLUSIVE_LOCKS_REQUIRED(!mutex_) {
     switch (header.opcode) {
@@ -2470,31 +2525,14 @@ class RecordingFuseServer {
         Grant(in, grants_.posix_acl, FUSE_POSIX_ACL, "FUSE_POSIX_ACL", out);
         Grant(in, grants_.setxattr_ext, FUSE_SETXATTR_EXT, "FUSE_SETXATTR_EXT",
               out);
+        Grant(in, grants_.export_support, FUSE_EXPORT_SUPPORT,
+              "FUSE_EXPORT_SUPPORT", out);
         Reply(header, &out, sizeof(out));
         return;
       }
-      case FUSE_LOOKUP: {
-        std::string_view name = NameAt(body);
-        RecordWalk(absl::StrCat("LOOKUP ", name));
-        fuse_entry_out out = {};
-        out.entry_valid = kLongestSeconds;
-        out.entry_valid_nsec = kLongestNanoseconds;
-        if (header.nodeid == FUSE_ROOT_ID && name == kMissingName) {
-          Reply(header, &out, sizeof(out));  // a negative entry: nodeid 0
-          return;
-        }
-        if (header.nodeid != FUSE_ROOT_ID || name != kRecordedFile) {
-          ReplyError(header, ENOENT);
-          return;
-        }
-        out.nodeid = kRecordedFileNode;
-        out.generation = 1;
-        out.attr_valid = kLongestSeconds;
-        out.attr_valid_nsec = kLongestNanoseconds;
-        out.attr = AttrOf(kRecordedFileNode);
-        Reply(header, &out, sizeof(out));
+      case FUSE_LOOKUP:
+        AnswerLookup(header, body);
         return;
-      }
       case FUSE_SETATTR:
         RecordChecked(header, SetattrRecord(BodyAs<fuse_setattr_in>(body)));
         [[fallthrough]];
@@ -2663,6 +2701,7 @@ class RecordingFuseServer {
   std::vector<std::string> checked_ ABSL_GUARDED_BY(mutex_);
   std::vector<std::string> walks_ ABSL_GUARDED_BY(mutex_);
   bool capability_ ABSL_GUARDED_BY(mutex_) = false;
+  uint64_t dot_reply_nodeid_ ABSL_GUARDED_BY(mutex_) = 0;
   // Last, so that it starts once the members it uses are made.
   std::thread serving_;
 };
@@ -2952,6 +2991,76 @@ TEST(FuseRequestFactsTest, AStoresOfASharedMappingReachTheServerAtTheUnmap) {
   if (waits) {
     EXPECT_THAT(recorded, IsSupersetOf({"WRITE"}));
   }
+}
+
+// A handle decode on a FUSE mount with FUSE_EXPORT_SUPPORT sends FUSE_LOOKUP
+// of "." when the inode is not cached and checks that the reply's nodeid
+// matches the handle's (fs/fuse/inode.c:fuse_get_dentry returns -EIO on a
+// mismatch, which fs/fhandle.c:do_handle_to_path turns into ESTALE).
+TEST(FuseRequestFactsTest, AHandleDecodeChecksTheReplysNodeid) {
+  ASSERT_OK_AND_ASSIGN(
+      std::unique_ptr<RecordingFuseServer> server,
+      RecordingFuseServer::Mount(Path(TestTmp(), "recording_export"),
+                                 kAsDcfsMounts, {.export_support = true}));
+  // The handle's size is at most MAX_HANDLE_SZ (name_to_handle_at(2)).
+  constexpr size_t kMaxHandleBytes = 128;
+  absl::FixedArray<unsigned char> raw(sizeof(file_handle) + kMaxHandleBytes);
+  auto *handle = reinterpret_cast<file_handle *>(raw.data());
+  handle->handle_bytes = kMaxHandleBytes;
+  int mount_id = 0;
+  ASSERT_THAT(
+      BackingNameToHandleAt(DirFd::kCwd, server->File(), *handle, mount_id),
+      IsOk());
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor mount_fd,
+      BackingOpenat(DirFd::kCwd, server->Mountpoint(), O_RDONLY | O_DIRECTORY));
+  // echo 2 > drop_caches frees unused dentries and inodes, so ilookup5 misses.
+  ASSERT_THAT(WriteStringToFile("/proc/sys/vm/drop_caches", "2"), IsOk());
+  server->TakeWalks();
+  {
+    ASSERT_OK_AND_ASSIGN(FileDescriptor opened,
+                         BackingOpenByHandleAt(mount_fd, *handle, O_PATH));
+    ASSERT_OK_AND_ASSIGN(struct stat st, BackingFstat(opened));
+    EXPECT_EQ(st.st_ino, kRecordedFileNode);
+  }
+  EXPECT_THAT(server->TakeWalks(), ::testing::Contains("LOOKUP ."));
+
+  ASSERT_THAT(WriteStringToFile("/proc/sys/vm/drop_caches", "2"), IsOk());
+  server->SetDotReplyNodeid(kRecordedFileNode + 1);
+  server->TakeWalks();
+  absl::StatusOr<FileDescriptor> mismatch =
+      BackingOpenByHandleAt(mount_fd, *handle, O_PATH);
+  EXPECT_EQ(StatusToErrno(mismatch.status()), ESTALE);
+  EXPECT_THAT(server->TakeWalks(), ::testing::Contains("LOOKUP ."));
+}
+
+// A name longer than the backing's statfs f_namelen is refused with
+// ENAMETOOLONG on lookup (ext4, xfs and btrfs: fs/ext4/namei.c:ext4_lookup,
+// fs/xfs/xfs_iops.c:xfs_vn_lookup, fs/btrfs/inode.c:btrfs_lookup), while a
+// name of exactly f_namelen bytes is accepted (dcfs/backing.cc:IsUncached).
+TEST(NameLimitFactsTest, ANameOverStatfsNamelenIsEnametoolong) {
+  std::string dir = Path(TestTmp(), "name_limit");
+  ASSERT_THAT(Mkdir(dir), IsOk());
+  ASSERT_OK_AND_ASSIGN(FileDescriptor dir_fd,
+                       BackingOpenat(DirFd::kCwd, dir, O_RDONLY | O_DIRECTORY));
+  ASSERT_OK_AND_ASSIGN(struct statfs fs, BackingFstatfs(dir_fd));
+  // ext4, xfs and btrfs each have a 255-byte name limit.
+  constexpr size_t kExpectedNamelen = 255;
+  ASSERT_EQ(static_cast<size_t>(fs.f_namelen), kExpectedNamelen);
+  std::string max_name(kExpectedNamelen, 'a');
+  std::string too_long(kExpectedNamelen + 1, 'a');
+  ASSERT_THAT(
+      BackingOpenat(dir_fd, max_name, O_CREAT | O_EXCL | O_WRONLY, 0600),
+      IsOk());
+  EXPECT_THAT(
+      BackingStatx(dir_fd, max_name, AT_SYMLINK_NOFOLLOW, STATX_BASIC_STATS),
+      IsOk());
+  EXPECT_EQ(StatusToErrno(BackingStatx(dir_fd, too_long, AT_SYMLINK_NOFOLLOW,
+                                       STATX_BASIC_STATS)
+                              .status()),
+            ENAMETOOLONG);
+  EXPECT_EQ(StatusToErrno(BackingOpenat(dir_fd, too_long, O_RDONLY).status()),
+            ENAMETOOLONG);
 }
 
 // ---------------------------------------------------------------------------

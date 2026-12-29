@@ -16,10 +16,13 @@
 // at least `commit=` - 1 seconds after the transaction began was not brought
 // forward. Load can only lengthen that time.
 
+// No proof: tried crux-llvm and TLA+, which cannot execute the Linux kernel's
+// btrfs transaction and timestamp code; only running the calls shows it.
 #include <bits/time.h>
 #include <fcntl.h>
 #include <linux/btrfs.h>
 #include <linux/magic.h>
+#include <linux/stat.h>
 #include <sys/mount.h>  // IWYU pragma: keep (MS_* macros)
 #include <sys/statfs.h>
 
@@ -33,6 +36,7 @@
 #include <string>
 #include <string_view>
 
+#include "absl/cleanup/cleanup.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
@@ -313,6 +317,58 @@ TEST_F(BtrfsCommitFactsTest, AnUnprivilegedUserMayForceAndAwaitACommit) {
               IsOkAndHolds(absl::StrCat(transid, " ", transid)));
 
   ExpectNextCommitByKthread(transid);
+}
+
+// Under MS_LAZYTIME, a time-only change on btrfs still joins a transaction
+// (fs/btrfs/inode.c:btrfs_update_time calls btrfs_dirty_inode): dcfs relies on
+// this to skip per-file fsync on lazytime btrfs mounts
+// (dcfs/backing.cc:LookForHeldTimes).
+TEST_F(BtrfsCommitFactsTest, ATimeChangeUnderLazytimeStartsATransaction) {
+  ASSERT_NO_FATAL_FAILURE(Start(kNoNaturalCommitSeconds));
+  std::string path = absl::StrCat(TestTmp(), "/lazytime_atime");
+  {
+    ASSERT_OK_AND_ASSIGN(
+        FileDescriptor created,
+        BackingOpenat(DirFd::kCwd, path, O_CREAT | O_EXCL | O_RDWR, 0600));
+    ASSERT_THAT(BackingPwrite(created, "x", 1, 0), IsOkAndHolds(1u));
+  }
+  // chosen: an epoch time well before now so atime < mtime triggers an atime
+  // update under relatime without waiting on the clock.
+  constexpr time_t kPastAtime = 1'000'000'000;
+  struct timespec times[2] = {
+      {.tv_sec = kPastAtime, .tv_nsec = 0},
+      {.tv_sec = 0, .tv_nsec = UTIME_OMIT},
+  };
+  ASSERT_THAT(BackingUtimensat(DirFd::kCwd, path, times, 0), IsOk());
+  std::string options = absl::StrCat("commit=", kNoNaturalCommitSeconds);
+  ASSERT_THAT(BackingMount(nullptr, TestTmp(), nullptr,
+                           MS_REMOUNT | MS_LAZYTIME, options.c_str()),
+              IsOk());
+  absl::Cleanup clear_lazytime = [&] {
+    EXPECT_THAT(
+        BackingMount(nullptr, TestTmp(), nullptr, MS_REMOUNT, options.c_str()),
+        IsOk());
+  };
+  ASSERT_OK_AND_ASSIGN(
+      struct statx root_stx,
+      BackingStatx(root_, "", AT_EMPTY_PATH, STATX_MNT_ID_UNIQUE));
+  ASSERT_NE(root_stx.stx_mnt_id, 0u);
+  ASSERT_OK_AND_ASSIGN(uint32_t sb_flags,
+                       syscalls::statmount_sb_flags(root_stx.stx_mnt_id));
+  ASSERT_NE(sb_flags & MS_LAZYTIME, 0u);
+
+  ASSERT_THAT(BackingIoctl<BTRFS_IOC_SYNC>(root_), IsOk());
+  ASSERT_OK_AND_ASSIGN(uint64_t before, Generation(root_));
+
+  ASSERT_OK_AND_ASSIGN(FileDescriptor fd,
+                       BackingOpenat(DirFd::kCwd, path, O_RDONLY));
+  char byte = 0;
+  ASSERT_THAT(BackingPread(fd, &byte, 1, 0), IsOkAndHolds(1u));
+  ASSERT_OK_AND_ASSIGN(struct statx after_stx,
+                       BackingStatx(fd, "", AT_EMPTY_PATH, STATX_ATIME));
+  ASSERT_GT(after_stx.stx_atime.tv_sec, kPastAtime)
+      << "the read did not update atime";
+  EXPECT_THAT(Generation(root_), IsOkAndHolds(::testing::Gt(before)));
 }
 
 }  // namespace
