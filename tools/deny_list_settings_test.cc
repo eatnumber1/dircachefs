@@ -99,6 +99,8 @@ TEST_F(ShippedDenyListTest, EveryReadOfTheEnvironmentIsAnApprovedSetting) {
   EXPECT_THAT(SettingsProblems(deny_list_, settings), IsEmpty());
 }
 
+// No proof, and none tried: the list is a file, matched by regular expressions,
+// and crux-llvm runs no RE2.
 TEST_F(ShippedDenyListTest, TheExitLineNamesOneFunctionAndNoLongerName) {
   // The one intentional crash (dcfs/as_caller.cc).
   std::vector<std::string> functions;

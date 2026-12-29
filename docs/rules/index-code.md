@@ -60,9 +60,6 @@ indexes to read for which task.
   1.5](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/syscall-wrappers.md)
 - Prefer pidfds over plain pids (russ, 2026-10-18). [style
   1.5](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/pidfds-over-pids.md)
-- Syscall fault injection stays link-time (russ, 2026-10-16: "I agree. Revert
-  it.").
-  [design](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/design/link-time-fault-injection.md)
 - A function that acquires a resource releases it on its own error paths (russ,
   2026-11-18: "Add the rule"; its scope, every resource in C++ and Python, is
   Main's reading, message 677); a fault that only today's callers mask is still

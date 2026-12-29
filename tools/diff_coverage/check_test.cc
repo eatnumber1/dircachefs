@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Runs $CHECK, the diff-coverage check, on ranges of a repository made here.
+// No proof, and none tried: the check is a program that runs git, and crux-llvm
+// starts no process.
 #include <initializer_list>
 #include <string>
 #include <string_view>

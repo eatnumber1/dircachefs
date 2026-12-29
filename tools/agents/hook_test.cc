@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The hook of .claude/settings.json runs the command guard of bedrock, whose
-// own tests have the rules. No proof: the hook is a line of shell in a JSON
-// file, and crux-llvm runs neither.
+// own tests have the rules. No proof, and none tried: the hook is a line of
+// shell in a JSON file, and crux-llvm runs neither.
 #include <string>
 #include <string_view>
 #include <utility>

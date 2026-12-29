@@ -41,9 +41,6 @@ def qemu_cc_test(
         daemon = dcfs if type(dcfs) == "string" else fs.daemons[fs_build(fs, size)]
         programs = dict(programs, **{fs.name: daemon})
 
-    # //tools:wrap_manifest reads the linked binary of each test that wraps a
-    # symbol (F1546); a package's own `visibility` stays what it gave.
-    kwargs.setdefault("visibility", [own("//tools:__pkg__")])
     bedrock_qemu_cc_test(
         name = name,
         size = size,

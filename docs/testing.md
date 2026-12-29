@@ -394,7 +394,7 @@ calls through which `backing.cc` reaches the backing). A wrapped target
 declares what its run covers (`wrappers = "suite"`, `"scenario"` or `"off"`),
 and `bedrock/testonly/wrapper_calls.h` fails the run when a wrapper that should
 fire never did, so a fault branch cannot go unexercised unseen
-(`//tools:wrap_binds_tree_test`). Each wrapped call aborts the harness if a
+(bedrock's check `wrap_binds`). Each wrapped call aborts the harness if a
 transaction or statement cursor is open (`NoTransactionAt`,
 `dcfs/testonly/fs_faults.cc`), so a wrapped backing call made inside a
 transaction fails there. The backstop does not detect a backing syscall added

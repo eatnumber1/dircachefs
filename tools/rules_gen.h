@@ -83,11 +83,13 @@ struct RulesRead {
 // docs/rules/<topic>/<name>.md.
 std::string SharedRulePath(std::string_view path);
 
-// Whether a shared rule names with `label` a check that dcfs does not run: one
-// that bedrock runs as a part of a build, `//checks:NAME.bzl`, bedrock's test
-// of its own matchers, or a check of files that dcfs does not give to bedrock's
-// checks yet (F4153). A rule with no other check stays on the pages of the
-// rules with no check.
+// Whether a shared rule names with `label` a check that bedrock's aspect makes
+// of each target as it is built (.bazelrc), `//checks:NAME.bzl`: no test here
+// has that name.
+bool IsBuildCheckOfBedrock(std::string_view label);
+
+// Whether `label` of a shared rule is a check that dcfs does not run yet, so
+// that no page may say that it does.
 bool IsOnlyRunByOthers(std::string_view label);
 
 // The test here that does what the check `label` of a shared rule does in
