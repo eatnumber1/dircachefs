@@ -60,49 +60,6 @@ TEST(IsShellShebang, IsFalseForAnotherInterpreter) {
   EXPECT_FALSE(IsShellShebang("echo sh"));
 }
 
-TEST(CountShebangLiterals, CountsEachSpelling) {
-  for (std::string_view program : {"/bin/sh",
-                                   "/bin/bash",
-                                   "/usr/bin/env sh",
-                                   "/usr/bin/env bash",
-                                   " /bin/sh",
-                                   "/bin/dash",
-                                   "/usr/bin/env -S bash -e",
-                                   "/bin/busybox sh",
-                                   "/bin/env bash",
-                                   "/usr/bin/env --split-string=S bash",
-                                   "/usr/bin/env /bin/bash",
-                                   "/usr/bin/env -i sh",
-                                   "/usr/bin/env -u NAME bash",
-                                   "/usr/bin/env FOO=1 sh",
-                                   "/usr/bin/env -C dir sh",
-                                   "/bin/busybox ash",
-                                   "/bin//sh",
-                                   "/usr/local/c++/bin/bash",
-                                   "/usr/local/bin/bash",
-                                   "/bin/zsh"}) {
-    EXPECT_EQ(
-        CountShebangLiterals(absl::StrCat("X = \"", Shebang(program), "\\n\"")),
-        1)
-        << program;
-  }
-}
-
-TEST(CountShebangLiterals, CountsEachOfOneText) {
-  EXPECT_EQ(CountShebangLiterals(absl::StrCat(Shebang("/bin/sh"), "\n",
-                                              Shebang("/bin/bash"), " ",
-                                              Shebang("/bin/sh"))),
-            3);
-}
-
-TEST(CountShebangLiterals, PassesOverOtherPrograms) {
-  for (std::string_view program :
-       {"/usr/bin/env python3", "/usr/bin/tclsh", "/bin/shellcheck",
-        "/bin/bashful", "/bin/sh-x"}) {
-    EXPECT_EQ(CountShebangLiterals(Shebang(program)), 0) << program;
-  }
-}
-
 TEST(CountShellCodeLines, LeavesOutBlankAndCommentLines) {
   EXPECT_EQ(CountShellCodeLines("# a\n\n  # b\necho hi # c\n\t\nexit\n"), 2);
 }

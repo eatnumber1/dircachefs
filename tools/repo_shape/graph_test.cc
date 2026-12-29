@@ -9,6 +9,7 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/str_split.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
+#include "checks/source_tree.h"
 #include "gmock/gmock.h"
 #include "groundrules/refusal.h"
 #include "groundrules/refusal_testonly.h"
@@ -16,7 +17,6 @@
 #include "tools/guest_test_graph.h"
 #include "tools/repo_shape/checks.h"
 #include "tools/repo_shape/graph_checks.h"
-#include "tools/repo_shape/source_tree.h"
 #include "tools/rule_tree.h"
 #include "tools/test_environment.h"
 

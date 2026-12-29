@@ -11,7 +11,7 @@ namespace dcfs {
 // A BitGen with a fixed seed, for every test that needs one (Context::rng
 // wants a generator): the numbers are the same in every run, so what a test
 // does with them is reproducible. A BitGen made without a seed draws one from
-// the system; repo_shape's unseeded_random refuses that.
+// the system; bedrock's unseeded_random refuses that.
 inline constexpr unsigned kTestSeedFirst = 4;
 inline constexpr unsigned kTestSeedSecond = 10;
 

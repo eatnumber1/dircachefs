@@ -6,8 +6,8 @@
 
 #include <vector>
 
+#include "checks/source_tree.h"
 #include "groundrules/refusal.h"
-#include "tools/repo_shape/source_tree.h"
 
 namespace dcfs {
 
@@ -22,12 +22,6 @@ std::vector<Refusal> KernelCitationForm(const SourceTree &tree);
 // tools/repo_shape_kernel_pins.txt counts. Whether the case is there and runs
 // is for //tools:kernel_pins_test to say.
 std::vector<Refusal> KernelFactPins(const SourceTree &tree);
-
-// This repository is cited by a file and a symbol, never by a line, but for the
-// lines that tools/repo_shape_line_citations.txt counts. Not read: a review or
-// a report, a generated page, what is under captures/ and what is under
-// third_party/.
-std::vector<Refusal> RepoLineCitations(const SourceTree &tree);
 
 }  // namespace dcfs
 

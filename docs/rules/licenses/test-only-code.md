@@ -60,7 +60,7 @@ link check below.
 Mechanized: none. The linking condition is
 [No AGPL, GPL or LGPL is linked into a shipped binary](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/licenses/gpl-no-linking.md)'s,
 and
-`//tools:gpl_link_test` checks it. `//tools/repo_shape`'s `spdx_licenses`
+`//tools:gpl_link_test` checks it. The shared check `spdx_licenses`
 requires an SPDX header on every source file but a fixture and holds each
 headed file's licence to `tools/licenses_allowed.txt`, a GPL or LGPL one only
 with role test-only; but it skips the unmodified copies of

@@ -13,10 +13,6 @@ namespace dcfs {
 // bash, ash, dash, ksh, zsh or busybox's sh, directly or through env.
 bool IsShellShebang(std::string_view line);
 
-// How many shebangs of a shell `text` holds, wherever they stand in it. One
-// that is put together from pieces is not seen.
-int CountShebangLiterals(std::string_view text);
-
 // The lines of `text` that are neither blank nor a comment.
 int CountShellCodeLines(std::string_view text);
 

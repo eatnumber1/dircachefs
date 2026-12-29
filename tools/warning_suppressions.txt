@@ -1,6 +1,6 @@
 # The suppressions of warnings in our code that stay
-# (docs/rules/style/suppress-narrowly.md). //tools/repo_shape,
-# warning_suppressions: each row allows one flag, or one whole pragma, on one
+# (docs/rules/style/suppress-narrowly.md). warning_suppressions of
+# @bedrock//checks: each row allows one flag, or one whole pragma, on one
 # line of its file, and a row whose line is gone is refused. Code that is not
 # ours needs no row.
 # FORMAT: path | flag or pragma | scope | reason

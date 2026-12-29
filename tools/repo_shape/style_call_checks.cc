@@ -17,12 +17,12 @@
 #include "absl/strings/ascii.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
+#include "checks/source_tree.h"
+#include "checks/starlark.h"
 #include "groundrules/refusal.h"
 #include "re2/re2.h"
 #include "tools/repo_shape/carried_copies.h"
 #include "tools/repo_shape/known_counts.h"
-#include "tools/repo_shape/source_tree.h"
-#include "tools/repo_shape/starlark.h"
 
 namespace dcfs {
 namespace {

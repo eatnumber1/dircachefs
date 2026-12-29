@@ -20,10 +20,10 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
+#include "checks/source_tree.h"
 #include "dcfs/testonly/glob_match.h"
 #include "groundrules/refusal.h"
 #include "re2/re2.h"
-#include "tools/repo_shape/source_tree.h"
 
 namespace dcfs {
 namespace {

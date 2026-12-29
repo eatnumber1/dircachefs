@@ -1,5 +1,5 @@
 # Names of other projects that comments of our C and C++ files write
-# (//tools/repo_shape, comment_names): each row is `NAME<tab>where it comes
+# (comment_names of @bedrock//checks): each row is `NAME<tab>where it comes
 # from`. A comment may name only code that exists in this tree or here; a
 # name from Clang, Bazel, googletest and the like, or an example name in a
 # usage comment, is listed with its source. A row no comment uses is
@@ -24,7 +24,6 @@ UnitTestFilter	googletest, gtest.cc
 MixingHashState	Abseil, absl/hash
 IsAccessibleMemoryRange	LLVM compiler-rt, sanitizer_common
 TimeoutError	Python, the exception pynfs raises
-CamelCase	the naming style, not a name
 DiskCacheClient	Bazel, remote/disk/DiskCacheClient.java
 ProcessInvoker	actions/runner, Runner.Sdk/ProcessInvoker.cs
 SendSome	bedrock, bedrock/subprocess.cc

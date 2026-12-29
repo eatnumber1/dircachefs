@@ -7,7 +7,7 @@
 #include <string_view>
 #include <vector>
 
-#include "tools/repo_shape/source_tree.h"
+#include "checks/source_tree.h"
 
 namespace dcfs {
 

@@ -385,8 +385,8 @@ the approval and the reason. [details](https://github.com/eatnumber1/bedrock/blo
   contract leaves a choice, the FUSE operation must return the most useful
   answer. [details](/docs/rules/style/fuse-keeps-backing-contract.md)
 - Code may restart an interrupted syscall. A test may repeat an operation. [details](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/not-retry-loops.md)
-- `tools/repo_shape_waiting_loops.txt` must list each unexcused retry loop. A
-  commit must not add an unexcused retry loop. [details](/docs/rules/style/existing-retry-loops.md)
+- `source_checks.txt` must list each unexcused retry loop. A commit must not add
+  an unexcused retry loop. [details](/docs/rules/style/existing-retry-loops.md)
 
 ### 1.13 Rely on library defaults, and test the ones we rely on
 

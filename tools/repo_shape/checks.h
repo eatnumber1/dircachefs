@@ -7,9 +7,9 @@
 #include <string_view>
 #include <vector>
 
+#include "checks/source_tree.h"
 #include "groundrules/refusal.h"
 #include "tools/repo_shape/graph_checks.h"
-#include "tools/repo_shape/source_tree.h"
 
 namespace dcfs {
 

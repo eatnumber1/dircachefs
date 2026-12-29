@@ -1426,16 +1426,11 @@ tools/parser_proof/xattr_request_ghost.h|<file scope>|bedrock-constant-comment|3
 tools/pinned_guides.cc|IsPart|bedrock-constant-comment|1
 tools/pinned_guides.cc|IsSection|bedrock-constant-comment|1
 tools/release/notices.cc|<file scope>|bedrock-constant-comment|1
-tools/repo_shape/build_text_checks.cc|ReadSuppressions|bedrock-constant-comment|1
 tools/repo_shape/citation_checks.cc|ReadKnownComments|bedrock-constant-comment|1
-tools/repo_shape/comment_checks.cc|IsTooLong|bedrock-constant-comment|2
-tools/repo_shape/comment_text.cc|PythonQuote|bedrock-constant-comment|1
 tools/repo_shape/followup_rows.cc|ReadRow|bedrock-constant-comment|1
 tools/repo_shape/guest_table_checks.cc|<file scope>|bedrock-constant-comment|1
 tools/repo_shape/guest_table_checks.cc|GuestSeconds|bedrock-constant-comment|2
 tools/repo_shape/licence_checks.cc|CarriedRowProblem|bedrock-constant-comment|1
-tools/repo_shape/licence_checks.cc|ReadThirdPartyFiles|bedrock-constant-comment|1
-tools/repo_shape/list_checks.cc|IsGenerated|bedrock-constant-comment|1
 tools/repo_shape/model_checks.cc|ReadComponent|bedrock-constant-comment|1
 tools/repo_shape/one_copy_checks.cc|LibraryRowDefect|bedrock-constant-comment|1
 tools/repo_shape/one_copy_checks.cc|ReadExceptions|bedrock-constant-comment|1
@@ -1443,9 +1438,7 @@ tools/repo_shape/path_checks.cc|PlaceOfFinding|bedrock-constant-comment|1
 tools/repo_shape/path_checks.cc|PlaceOfReason|bedrock-constant-comment|1
 tools/repo_shape/settings_checks.cc|HasThreeFields|bedrock-constant-comment|1
 tools/repo_shape/style_call_checks.cc|OwnCxxFiles|bedrock-constant-comment|1
-tools/repo_shape/text_checks.cc|<file scope>|bedrock-constant-comment|1
 tools/repo_shape/text_checks.cc|ApprovedBinaries|bedrock-constant-comment|1
-tools/repo_shape/text_checks.cc|Columns|bedrock-constant-comment|2
 tools/repro_compare.cc|<file scope>|bedrock-constant-comment|1
 tools/rules_gen.cc|<file scope>|bedrock-constant-comment|1
 tools/rules_gen.cc|CheckIndexes|bedrock-constant-comment|1

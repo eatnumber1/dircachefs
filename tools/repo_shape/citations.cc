@@ -3,7 +3,6 @@
 
 #include <string>
 #include <string_view>
-#include <vector>
 
 #include "absl/base/no_destructor.h"
 #include "absl/container/btree_set.h"
@@ -56,12 +55,6 @@ bool IsOfQemu(std::string_view path, std::string_view after) {
 
 }  // namespace
 
-bool HasCitation(std::string_view line) {
-  static const absl::NoDestructor<RE2> kCitation(
-      absl::StrCat(kPathAndLine, "|", KernelPathThen(":[A-Za-z_]")));
-  return RE2::PartialMatch(line, *kCitation);
-}
-
 bool HasBadKernelCitation(std::string_view line, std::string_view next,
                           KernelLines lines) {
   static const absl::NoDestructor<RE2> kInHostTree(
@@ -94,24 +87,6 @@ absl::btree_set<std::string> KernelFactsCited(std::string_view text) {
     facts.insert(absl::StrCat(path, function.empty() ? "" : ":", function));
   }
   return facts;
-}
-
-std::vector<std::string> PathsCitedByLine(std::string_view line) {
-  static const absl::NoDestructor<RE2> kCitation(
-      R"((?:^|[^\w+-])([\w./+-]+))"
-      R"((?::\d+(?:-\d+)?|#L\d+(?:-L?\d+)?)(?:[^\w-]|$))");
-  static const absl::NoDestructor<RE2> kCheckout(
-      R"(^/*(?:home/[^/]+/|HOME/)?(?:[\w.-]+/)*?dircachefs/)"
-      R"((?:lanes/lane-\d+/)?)");
-  static const absl::NoDestructor<RE2> kDots(R"(^(?:\.{0,2}/)+)");
-  std::vector<std::string> paths;
-  std::string path;
-  while (RE2::FindAndConsume(&line, *kCitation, &path)) {
-    RE2::Replace(&path, *kCheckout, "");
-    RE2::Replace(&path, *kDots, "");
-    paths.push_back(path);
-  }
-  return paths;
 }
 
 }  // namespace dcfs

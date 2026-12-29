@@ -1,8 +1,0 @@
-# Shell shebang literals (a hash, a bang and a shell interpreter) written into
-# a file other than as its own first line, `path count` per line:
-# //tools/repo_shape shell_in_the_tree. A script held in a string is shell
-# all the same. A list that only shrinks (docs/rules/style/cpp-over-shell.md;
-# russ, 2026-10-31); Markdown and the .jsonl and
-# .tsv data are not scanned.
-# shrink-only: count
-dcfs/fsck_test.cc 1

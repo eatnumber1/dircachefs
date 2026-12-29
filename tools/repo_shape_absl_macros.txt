@@ -1,6 +1,0 @@
-# The long Status macros, ABSL_RETURN_IF_ERROR and ABSL_ASSIGN_OR_RETURN, are
-# refused everywhere in dcfs/, bench/ and tools/ (step 25.17; docs/style.md,
-# 1.6), and this list is empty: nothing is left to sweep. FORMAT: path count |
-# reason. A count here must equal the file's, and the list only grows if russ
-# rules a case in (it has never been needed).
-# shrink-only: count approval=russ

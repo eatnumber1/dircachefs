@@ -1,6 +1,0 @@
-# The Python of the repository as of the freeze: every tracked .py file
-# outside the unmodified carried copies, and every py_binary and py_library
-# target (docs/rules/style/freeze-python.md). A port that lands removes its
-# lines. //tools/repo_shape, python_frozen.
-# shrink-only: lines
-tools/agents/bash_guard.py

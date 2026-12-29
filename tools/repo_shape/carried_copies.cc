@@ -8,7 +8,7 @@
 #include "absl/container/btree_set.h"
 #include "absl/strings/ascii.h"
 #include "absl/strings/str_split.h"
-#include "tools/repo_shape/source_tree.h"
+#include "checks/source_tree.h"
 
 namespace dcfs {
 

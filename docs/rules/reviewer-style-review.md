@@ -518,8 +518,6 @@ the guide. A rule a check enforces is in
 - [Kernel-facts pins run in the gate](/docs/rules/style/kernel-facts-in-gate.md)
 - [Kernel invariants are pinned by a
   test](/docs/rules/style/kernel-invariants-pinned.md)
-- [Tests are
-  load-agnostic](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/load-agnostic-tests.md)
 - [A ported test takes a behavior
   sentence](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/ported-test-names.md)
 - [Power failure is a machine

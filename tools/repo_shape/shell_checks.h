@@ -7,8 +7,8 @@
 
 #include <vector>
 
+#include "checks/source_tree.h"
 #include "groundrules/refusal.h"
-#include "tools/repo_shape/source_tree.h"
 
 namespace dcfs {
 
@@ -40,12 +40,6 @@ std::vector<Refusal> NewGuestScriptThinGlue(const SourceTree &tree);
 // Each check that a script of the guest disables is named in
 // docs/limitations.md.
 std::vector<Refusal> DisabledChecksListed(const SourceTree &tree);
-
-// A shell file outside test/qemu is listed in tools/repo_shape_shell_files.txt,
-// and the shebangs of a shell that other files hold, as the text of a script
-// they write, are counted in tools/repo_shape_shell_shebangs.txt. Shell that
-// has no shebang (`sh -c`) is not seen.
-std::vector<Refusal> ShellInTheTree(const SourceTree &tree);
 
 }  // namespace dcfs
 

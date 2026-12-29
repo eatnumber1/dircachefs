@@ -18,8 +18,8 @@
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
 #include "absl/time/civil_time.h"
+#include "checks/source_tree.h"
 #include "re2/re2.h"
-#include "tools/repo_shape/source_tree.h"
 
 namespace dcfs {
 namespace {
