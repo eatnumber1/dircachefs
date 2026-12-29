@@ -15,7 +15,8 @@ merge_queue:
   # executors are no limit: an action waited 0.06 s for one (median,
   # 2026-12-28).
   max_parallel_checks: 3
-  status_comments: outcomes
+  status_comments: none
+  queue_controls_comment: false
 
 merge_protections_settings:
   # A pull request with this label enters the queue once queue_conditions hold.
