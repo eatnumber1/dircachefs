@@ -11,7 +11,7 @@
 
 namespace dcfs {
 
-// _SANITIZER_COPTS of `style_checks_bzl` (tools/style_checks.bzl), with which
+// _SANITIZER_COPTS of `style_checks_bzl` (@bedrock//tools), with which
 // a target of a sanitizer build alone is analysed.
 std::vector<std::string> StyleFlagProblems(std::string_view style_checks_bzl,
                                            std::string_view bazelrc);

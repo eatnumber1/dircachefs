@@ -23,14 +23,6 @@ namespace {
 
 constexpr std::array<std::string_view, 3> kProduct = {"bedrock/", "dcfs/",
                                                       "fusewire/"};
-constexpr std::array<std::string_view, 6> kOurs = {
-    "bedrock/", "bench/", "dcfs/", "fusewire/", "test/", "tools/"};
-
-// Our C++ without the examples and the known-bad inputs of the matchers.
-bool IsCheckedCxx(std::string_view path) {
-  return IsCxxFile(path) && IsBelowOneOf(path, kOurs) &&
-         !path.starts_with("tools/style_matchers/");
-}
 
 bool IsOfTests(std::string_view path) {
   return path.ends_with("_test.cc") || absl::StrContains(path, "/testonly/");
@@ -68,12 +60,6 @@ std::vector<Refusal> RefuseInCode(const std::vector<SourceFile> &files,
     }
   }
   return refusals;
-}
-
-int CountMatches(std::string_view text, const RE2 &pattern) {
-  int count = 0;
-  while (RE2::FindAndConsume(&text, pattern)) ++count;
-  return count;
 }
 
 // The names that a string may not be, or begin with, in the product's code.
@@ -170,33 +156,6 @@ std::vector<Refusal> ProjectPrefix(const SourceTree &tree) {
            "rename it without the Dcfs prefix; a project-name word goes in a "
            "comment",
        .rule = Rule("docs/rules/style/name-never-repeats-namespace.md")});
-}
-
-std::vector<Refusal> ErrnoOutsideWrappers(const SourceTree &tree) {
-  static const absl::NoDestructor<RE2> kWrapper(
-      R"(bedrock/(?:backing_)?syscalls\w*\.(?:cc|h))"
-      R"(|dcfs/syscalls\w*\.(?:cc|h))"
-      R"(|bedrock/testonly/syscalls_extra\.(?:cc|h))");
-  static const absl::NoDestructor<RE2> kInclude(R"((?m)^\s*#\s*include\b.*$)");
-  static const absl::NoDestructor<RE2> kErrno(R"(\berrno\b)");
-  return CompareCounts(
-      tree,
-      CountsOf(FilesOf(tree,
-                       [](std::string_view path) {
-                         return IsCheckedCxx(path) &&
-                                (path.ends_with("_test.cc") ||
-                                 !RE2::FullMatch(path, *kWrapper));
-                       }),
-               [](const SourceFile &file) {
-                 std::string code = CodeText(file.text);
-                 RE2::GlobalReplace(&code, *kInclude, "");
-                 return CountMatches(code, *kErrno);
-               }),
-      {.list = "tools/repo_shape_errno.txt",
-       .what = "use(s) of errno",
-       .fix = "read errno in a syscall wrapper only and return the status of "
-              "the call (bedrock::ErrnoToStatus in a wrapper)",
-       .rule = Rule("docs/rules/style/status-only-error-channel.md")});
 }
 
 std::vector<Refusal> FilesystemChoices(const SourceTree &tree) {

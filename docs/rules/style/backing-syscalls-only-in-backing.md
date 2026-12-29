@@ -35,7 +35,7 @@ That is the rule the descriptor type of
 (a `BackingFd` is accepted only by the backing overloads); until its slice 6
 the name check below covers the code not yet converted, and a file whose
 calls are all process-local is exempt from it by file, named in
-`tools/style_matchers/thin_syscall_twin.query` with its reason
+`@bedrock//tools/style_matchers:thin_syscall_twin.query` with its reason
 (`dcfs/clone_namespace.cc`: CloneSource's mount-namespace calls, which no
 backing descriptor enters). There is no helper that is an exception:
 `syscalls.h`'s by-path `open`, `mkdir`, `unlink`,

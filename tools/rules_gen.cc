@@ -873,6 +873,10 @@ std::string_view OwnCheck(std::string_view label) {
   if (label == "groundrules:totw_citations") {
     return "//tools:totw_citations_test";
   }
+  // The lint is bedrock's, and its options must be, too.
+  if (label == "//tools:style_matchers_test") {
+    return "//tools:lint_config_test";
+  }
   return label;
 }
 

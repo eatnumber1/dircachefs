@@ -16,10 +16,6 @@ namespace dcfs {
 // in test/qemu/BUILD.bazel or is sourced by another script of the guest.
 std::vector<Refusal> GuestScriptsUsed(const SourceTree &tree);
 
-// A script of the guest waits for an event and does not sleep, but for the
-// sleeps that tools/repo_shape_sleeps.txt counts.
-std::vector<Refusal> GuestSleeps(const SourceTree &tree);
-
 // tools/repo_shape_guest_shell.txt lists each .sh file below test/qemu.
 std::vector<Refusal> NoNewGuestShell(const SourceTree &tree);
 

@@ -21,10 +21,6 @@ struct CheckResult {
 // Runs the checks that read the files that //tools:all_files_manifest declares.
 std::vector<CheckResult> DeclaredFileChecks(const SourceTree &tree);
 
-// Runs the checks that read every file git tracks, the captures of
-// docs/plan/notes among them, which the declared files leave out.
-std::vector<CheckResult> EveryFileChecks(const SourceTree &tree);
-
 // Runs the checks that also read //tools:test_graph.
 std::vector<CheckResult> TestGraphChecks(const SourceTree &tree,
                                          const TestGraph &graph);

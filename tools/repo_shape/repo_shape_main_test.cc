@@ -85,8 +85,7 @@ TEST(RepoShapeMain, HasNoVerdictWithAListOfExceptionsItCannotRead) {
   EXPECT_EQ(outcome.exit_code, 2);
 }
 
-// As //tools:all_files_manifest does, while the checks that read every file
-// that git tracks, and the shared ones, do read them.
+// As //tools:all_files_manifest does, while the shared checks do read them.
 TEST(RepoShapeMain, LeavesOutANestedModuleWhereTheDeclaredFilesDo) {
   ASSERT_OK_AND_ASSIGN(TestRepository repository,
                        TestRepository::Create("nested"));

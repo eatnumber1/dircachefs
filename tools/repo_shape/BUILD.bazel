@@ -83,13 +83,9 @@ cc_library(
         ":model_checks",
         ":one_copy_checks",
         ":path_checks",
-        ":refusal_checks",
         ":rule_checks",
         ":settings_checks",
         ":shell_checks",
-        ":style_call_checks",
-        ":test_tier_checks",
-        ":text_checks",
         "@absl//absl/container:btree",
         "@bedrock//checks:source_tree",
         "@bedrock//groundrules:refusal",
@@ -103,7 +99,6 @@ cc_library(
     hdrs = ["citation_checks.h"],
     deps = [
         ":carried_copies",
-        ":citations",
         ":known_counts",
         "//tools:kernel_pins",
         "@absl//absl/algorithm:container",
@@ -112,22 +107,9 @@ cc_library(
         "@absl//absl/functional:function_ref",
         "@absl//absl/strings",
         "@bedrock//checks:comment_text",
-        "@bedrock//checks:markdown_text",
+        "@bedrock//checks:kernel_paths",
         "@bedrock//checks:source_tree",
         "@bedrock//groundrules:refusal",
-        "@re2",
-    ],
-)
-
-cc_library(
-    name = "citations",
-    testonly = True,
-    srcs = ["citations.cc"],
-    hdrs = ["citations.h"],
-    deps = [
-        "@absl//absl/base:no_destructor",
-        "@absl//absl/container:btree",
-        "@absl//absl/strings",
         "@re2",
     ],
 )
@@ -351,27 +333,6 @@ cc_library(
 )
 
 cc_library(
-    name = "refusal_checks",
-    testonly = True,
-    srcs = ["refusal_checks.cc"],
-    hdrs = ["refusal_checks.h"],
-    deps = [
-        "@absl//absl/algorithm:container",
-        "@absl//absl/base:no_destructor",
-        "@absl//absl/base:nullability",
-        "@absl//absl/container:btree",
-        "@absl//absl/status",
-        "@absl//absl/status:statusor",
-        "@absl//absl/strings",
-        "@bedrock//checks:markdown_text",
-        "@bedrock//checks:source_tree",
-        "@bedrock//checks:starlark",
-        "@bedrock//groundrules:refusal",
-        "@re2",
-    ],
-)
-
-cc_library(
     name = "rule_checks",
     testonly = True,
     srcs = ["rule_checks.cc"],
@@ -460,61 +421,6 @@ cc_library(
     ],
 )
 
-cc_library(
-    name = "style_call_checks",
-    testonly = True,
-    srcs = ["style_call_checks.cc"],
-    hdrs = ["style_call_checks.h"],
-    deps = [
-        ":carried_copies",
-        ":known_counts",
-        "@absl//absl/algorithm:container",
-        "@absl//absl/base:no_destructor",
-        "@absl//absl/container:btree",
-        "@absl//absl/status",
-        "@absl//absl/status:statusor",
-        "@absl//absl/strings",
-        "@bedrock//checks:source_tree",
-        "@bedrock//checks:starlark",
-        "@bedrock//groundrules:refusal",
-        "@re2",
-    ],
-)
-
-cc_library(
-    name = "test_tier_checks",
-    testonly = True,
-    srcs = ["test_tier_checks.cc"],
-    hdrs = ["test_tier_checks.h"],
-    deps = [
-        ":carried_copies",
-        ":known_counts",
-        "@absl//absl/algorithm:container",
-        "@absl//absl/base:nullability",
-        "@absl//absl/container:btree",
-        "@absl//absl/status",
-        "@absl//absl/status:statusor",
-        "@bedrock//checks:source_tree",
-        "@bedrock//checks:starlark",
-        "@bedrock//groundrules:refusal",
-    ],
-)
-
-cc_library(
-    name = "text_checks",
-    testonly = True,
-    srcs = ["text_checks.cc"],
-    hdrs = ["text_checks.h"],
-    deps = [
-        ":carried_copies",
-        "@absl//absl/container:btree",
-        "@absl//absl/strings",
-        "@bedrock//checks:markdown_text",
-        "@bedrock//checks:source_tree",
-        "@bedrock//groundrules:refusal",
-    ],
-)
-
 cc_test(
     name = "build_text_checks_test",
     size = "small",
@@ -562,7 +468,6 @@ cc_test(
         ":checks",
         ":clean_tree_testonly",
         ":graph_checks",
-        "@absl//absl/algorithm:container",
         "@absl//absl/container:btree",
         "@absl//absl/strings",
         "@bedrock//checks:source_tree",
@@ -584,20 +489,6 @@ cc_test(
         "@absl//absl/strings",
         "@bedrock//checks:source_tree",
         "@bedrock//groundrules:refusal_testonly",
-        "@googletest//:gtest",
-        "@googletest//:gtest_main",
-    ],
-)
-
-cc_test(
-    name = "citations_test",
-    size = "small",
-    timeout = "short",
-    srcs = ["citations_test.cc"],
-    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
-    deps = [
-        ":citations",
-        "@absl//absl/strings",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
@@ -707,7 +598,6 @@ cc_test(
         "//tools:guest_test_graph",
         "@absl//absl/strings",
         "@bedrock//checks:source_tree",
-        "@bedrock//groundrules:refusal",
         "@bedrock//groundrules:refusal_testonly",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
@@ -853,23 +743,6 @@ cc_test(
 )
 
 cc_test(
-    name = "refusal_checks_test",
-    size = "small",
-    timeout = "short",
-    srcs = ["refusal_checks_test.cc"],
-    data = ["//:rule_files"],
-    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
-    deps = [
-        ":refusal_checks",
-        "@absl//absl/strings",
-        "@bedrock//checks:source_tree",
-        "@bedrock//groundrules:refusal_testonly",
-        "@googletest//:gtest",
-        "@googletest//:gtest_main",
-    ],
-)
-
-cc_test(
     name = "repo_shape_main_test",
     size = "small",
     timeout = "short",
@@ -1003,59 +876,6 @@ cc_test(
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "@bedrock//checks:source_tree",
         "@bedrock//groundrules:refusal",
-        "@googletest//:gtest",
-        "@googletest//:gtest_main",
-    ],
-)
-
-cc_test(
-    name = "style_call_checks_test",
-    size = "small",
-    timeout = "short",
-    srcs = ["style_call_checks_test.cc"],
-    data = ["//:rule_files"],
-    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
-    deps = [
-        ":style_call_checks",
-        "@absl//absl/strings",
-        "@bedrock//checks:source_tree",
-        "@bedrock//groundrules:refusal_testonly",
-        "@googletest//:gtest",
-        "@googletest//:gtest_main",
-    ],
-)
-
-cc_test(
-    name = "test_tier_checks_test",
-    size = "small",
-    timeout = "short",
-    srcs = ["test_tier_checks_test.cc"],
-    data = ["//:rule_files"],
-    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
-    deps = [
-        ":test_tier_checks",
-        "@absl//absl/strings",
-        "@absl//absl/strings:str_format",
-        "@bedrock//checks:source_tree",
-        "@bedrock//groundrules:refusal_testonly",
-        "@googletest//:gtest",
-        "@googletest//:gtest_main",
-    ],
-)
-
-cc_test(
-    name = "text_checks_test",
-    size = "small",
-    timeout = "short",
-    srcs = ["text_checks_test.cc"],
-    data = ["//:rule_files"],
-    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
-    deps = [
-        ":text_checks",
-        "@absl//absl/container:btree",
-        "@absl//absl/strings",
-        "@bedrock//checks:source_tree",
-        "@bedrock//groundrules:refusal_testonly",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],

@@ -30,17 +30,17 @@ it but the time that they take.
 
 Three checks look for such calls, and each sees what the others cannot:
 
-- The matcher `tools/style_matchers/blocking_in_coroutine.query` reads the body
-of each coroutine, tests included: a function of a namespace `syscalls` other
-than `co::syscalls`, a libc function that waits, a sleep, a lock. It judges a
-lambda in the body too, unless it is the call that `co::Blocking` or
-`co::OnRing` is given. - `blocking_calls_test`
-(`@bedrock//tools/blocking:blocking_calls.bzl`) follows what the coroutines of a
-library call, through every function that is built with it, and gives the path.
-A pointer that was stored elsewhere hides a call from it. -
-`misc-coroutine-hostile-raii` of clang-tidy refuses a lock that is held where a
-coroutine waits. A module adds its own types to the check's `RAIITypesList`:
-whatever the thread holds that the next coroutine must not find.
+- The matcher `@bedrock//tools/style_matchers:blocking_in_coroutine.query` reads
+  the body of each coroutine, tests included: a function of a namespace
+  `syscalls` other than `co::syscalls`, a libc function that waits, a sleep, a
+  lock. It judges a lambda in the body too, unless it is the call that
+  `co::Blocking` or `co::OnRing` is given. - `blocking_calls_test`
+  (`@bedrock//tools/blocking:blocking_calls.bzl`) follows what the coroutines of
+  a library call, through every function that is built with it, and gives the
+  path. A pointer that was stored elsewhere hides a call from it. -
+  `misc-coroutine-hostile-raii` of clang-tidy refuses a lock that is held where
+  a coroutine waits. A module adds its own types to the check's `RAIITypesList`:
+  whatever the thread holds that the next coroutine must not find.
 
 `bedrock::BlockOnPurpose("why", call)` (`bedrock/blocking.h`) is the one
 exemption, for a call that is known to be short. All three know it, and it turns

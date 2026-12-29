@@ -18,63 +18,18 @@
 #include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
 #include "checks/comment_text.h"
-#include "checks/markdown_text.h"
+#include "checks/kernel_paths.h"
 #include "checks/source_tree.h"
 #include "groundrules/refusal.h"
 #include "re2/re2.h"
 #include "tools/kernel_pins.h"
 #include "tools/repo_shape/carried_copies.h"
-#include "tools/repo_shape/citations.h"
-#include "tools/repo_shape/known_counts.h"
 
 namespace dcfs {
 namespace {
 
 constexpr std::string_view kPinsList = "tools/repo_shape_kernel_pins.txt";
-constexpr Rule kKernelRule("docs/rules/style/kernel-citation-form.md");
 constexpr Rule kPinsRule("docs/rules/style/kernel-fact-pins.md");
-
-// Our files with prose, but for the pages that are generated.
-std::vector<SourceFile> FilesWithProse(const SourceTree &tree) {
-  absl::btree_set<std::string> exempt = UnmodifiedCopies(tree);
-  std::vector<SourceFile> files =
-      FilesOf(tree, [&exempt](std::string_view path) {
-        return (HasKnownComments(path) || path.ends_with(".md") ||
-                path.ends_with(".tla")) &&
-               !exempt.contains(path);
-      });
-  std::erase_if(
-      files, [](const SourceFile &file) { return IsGeneratedPage(file.text); });
-  return files;
-}
-
-// Whether `path` is a review or a report, which describes one commit.
-bool IsReport(std::string_view path) {
-  static const absl::NoDestructor<RE2> kReport(
-      R"(docs/plan/(?:review-fixes\.md|audits/.*)"
-      R"(|notes/(?:.*/runs/.*|.*(?:report|audit).*)))");
-  return RE2::FullMatch(path, *kReport);
-}
-
-int CountKernelCitations(const SourceFile &file) {
-  // A note directly in docs/plan/notes/ that is named for reviews is about
-  // them.
-  static const absl::NoDestructor<RE2> kReview(
-      "docs/plan/notes/.*/.*review-.*");
-  KernelLines lines = IsReport(file.path) || RE2::FullMatch(file.path, *kReview)
-                          ? KernelLines::kAllowed
-                          : KernelLines::kRefused;
-  absl::btree_map<int, std::string> prose = ReadProse(file.path, file.text);
-  int count = 0;
-  for (const auto &[number, line] : prose) {
-    auto next = prose.find(number + 1);
-    if (HasBadKernelCitation(line, next == prose.end() ? "" : next->second,
-                             lines)) {
-      ++count;
-    }
-  }
-  return count;
-}
 
 // A comment of a source that cites the kernel.
 struct KernelComment {
@@ -123,7 +78,7 @@ std::vector<KernelComment> KernelComments(const SourceTree &tree) {
     }
   }
   for (KernelComment &comment : comments) {
-    comment.facts = KernelFactsCited(comment.text);
+    comment.facts = groundrules::KernelFactsCited(comment.text);
   }
   std::erase_if(comments, [](const KernelComment &comment) {
     return comment.facts.empty();
@@ -221,18 +176,6 @@ std::vector<KernelComment> NotCounted(std::vector<KernelComment> comments,
 }
 
 }  // namespace
-
-std::vector<Refusal> KernelCitationForm(const SourceTree &tree) {
-  return CompareCounts(
-      tree, CountsOf(FilesWithProse(tree), CountKernelCitations),
-      {.list = "tools/repo_shape_kernel_citations.txt",
-       .what = "line(s) with a kernel citation by line or a path on a "
-               "developer's machine",
-       .fix = "cite path:symbol and the kernel version (Linux vX.Y.Z), no "
-              "line; never a host path; a QEMU line citation is followed by "
-              "its version, written QEMU vX.Y.Z",
-       .rule = kKernelRule});
-}
 
 std::vector<Refusal> KernelFactPins(const SourceTree &tree) {
   std::vector<Refusal> refusals;

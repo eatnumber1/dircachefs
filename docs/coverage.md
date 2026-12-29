@@ -87,7 +87,7 @@ new code arrives covered ([never lower
 coverage](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/never-lower-coverage.md)), line by line: every added
 or touched line and every branch of one has a hit in the combined lcov report,
 or is listed below with its reason. It fails naming each line
-(`dcfs/a.cc:12: branch 0.1 was never taken: <text>`) and each changed non-test
+(`FILE:12: branch 0.1 was never taken: <text>`) and each changed non-test
 `.cc` or `.c` (under `dcfs/`, `bench/` or `tools/`) that no instrumented binary
 links.
 
@@ -615,7 +615,6 @@ are prose: when a change touches one of those lines, add its row here.
 | `bench/process.cc` | `ASSIGN_OR_RETURN(` | the error sides of fork(2), of the open of /proc/self/mountinfo and of pidfd_open(2) of a child not yet waited for: each fails only for a full process or descriptor table or kernel memory, and no test lowers either |
 | `bench/process.cc` | `absl::FPrintF(stderr, "drop_caches: wrote %zu of 1 byte: %s\n",` | a write of one digit from 1 to 3 to a drop_caches that root has opened is taken whole (fs/drop_caches.c) |
 | `bench/process.cc` | `n.ok() ? *n : size_t{0}, n.status().ToString());` | the arguments of that message |
-| `tools/toolchain_probe_main.cc` | `(no coverage record)` | the program the `cc_toolchain_probe` genrule runs on the executor; no instrumented binary links it. What it does is in `tools/toolchain_hermetic.cc`, which toolchain_hermetic_test covers |
 | `tools/act_launcher_main.cc` | `ASSIGN_OR_RETURN(std::string here, dcfs::syscalls::getcwd());` | getcwd(2) fails only in a directory that has been removed; the launcher starts in the repository or in its runfiles |
 | `tools/act_launcher_main.cc` | `ASSIGN_OR_RETURN(dcfs::ProgramRun` | the error side of starting /usr/bin/env, which fails only for a full process or descriptor table or a host without env(1); a program that env does not find is an exit status, which act_launcher_test covers |
 | `tools/approved_macros_main.cc` | `ASSIGN_OR_RETURN(environment, dcfs::ReadEnvironment());` | the glue of approved_macros: /proc/self/environ unreadable does not happen on a Linux that has /proc |

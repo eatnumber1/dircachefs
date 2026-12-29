@@ -13,22 +13,20 @@ build --@bedrock//checks:host_programs_allowed=@@fsgauntlet+//third_party/debian
 build --@bedrock//checks:host_programs_allowed=@@fsgauntlet+//third_party/xfstests:dev_files
 build --@bedrock//checks:host_programs_allowed=@@fusewire+//third_party/linux_uapi
 build --@bedrock//checks:host_programs_allowed=@@gawk+//:config_h
+build --@bedrock//checks:host_programs_allowed=@@liburing+//:generate_headers
 
 # Packages of genrules, which run in the shell.
 build --@bedrock//checks:host_programs_allowed=//formal
 build --@bedrock//checks:host_programs_allowed=//third_party/debian
 build --@bedrock//checks:host_programs_allowed=//third_party/google_styleguide
-build --@bedrock//checks:host_programs_allowed=//third_party/linux
 build --@bedrock//checks:host_programs_allowed=//third_party/linux_uapi
 build --@bedrock//checks:host_programs_allowed=//third_party/tlaplus
-build --@bedrock//checks:host_programs_allowed=//third_party/xfstests
 build --@bedrock//checks:host_programs_allowed=//tools/kernel_proof
 build --@bedrock//checks:host_programs_allowed=//tools/warnings
 
 # Single genrules.
 build --@bedrock//checks:host_programs_allowed=//dcfs:main_profdata
 build --@bedrock//checks:host_programs_allowed=//dcfs:schema_sql_cc
-build --@bedrock//checks:host_programs_allowed=//examples/loopback:rootfs_pynfs
 build --@bedrock//checks:host_programs_allowed=//man:dcfs_8
 build --@bedrock//checks:host_programs_allowed=//man:dcfs_8_md
 build --@bedrock//checks:host_programs_allowed=//man:dcfs_8_plain
@@ -54,8 +52,6 @@ build --@bedrock//checks:host_programs_allowed=//third_party/abseil_tips:index
 build --@bedrock//checks:host_programs_allowed=//third_party/lkl:arch_lkl
 build --@bedrock//checks:host_programs_allowed=//tools/dedup:make_copy
 build --@bedrock//checks:host_programs_allowed=//tools/release:sboms
-build --@bedrock//checks:host_programs_allowed=//tools:cc_toolchain_info
-build --@bedrock//checks:host_programs_allowed=//tools:cc_toolchain_probe
 build --@bedrock//checks:host_programs_allowed=//tools:graph_attributes_h
 build --@bedrock//checks:host_programs_allowed=//tools:guest_tests_without_needs
 build --@bedrock//checks:host_programs_allowed=//tools:repro_date_stamp
@@ -116,13 +112,10 @@ build --@bedrock//checks:host_programs_allowed=//test/qemu:trace_halves_qemu_spl
 build --@bedrock//checks:host_programs_allowed=//test/qemu:trace_halves_uml_in_test_test
 build --@bedrock//checks:host_programs_allowed=//test/qemu:trace_halves_uml_split_test
 build --@bedrock//checks:host_programs_allowed=//third_party/llvm:no_dotd_test
-build --@bedrock//checks:host_programs_allowed=//third_party/ltp:lock_cases_build_test
-build --@bedrock//checks:host_programs_allowed=//third_party/pynfs/testonly:parser_boundary_test
 build --@bedrock//checks:host_programs_allowed=//tools:refusals_test_wrap
 build --@bedrock//checks:host_programs_allowed=//tools:release_build_test
 
 # These have a script among their files, and only some run it.
-build --@bedrock//checks:host_programs_allowed=//:tree_all
 build --@bedrock//checks:host_programs_allowed=//test/qemu:casefold_tune_oops_test_initramfs
 build --@bedrock//checks:host_programs_allowed=//test/qemu:kernel_bug_btrfs_failed_inode_read_test_initramfs
 build --@bedrock//checks:host_programs_allowed=//tools/agents:hook_test
@@ -134,3 +127,4 @@ build --@bedrock//checks:host_programs_allowed=//tools:all_files
 build --@bedrock//checks:host_programs_allowed=//tools:all_files_manifest
 build --@bedrock//checks:host_programs_allowed=//tools:btrfs_failed_inode_read_reproducer_test
 build --@bedrock//checks:host_programs_allowed=//tools:ext4_casefold_tune_reproducer_test
+build --@bedrock//checks:host_programs_allowed=//:tree_all

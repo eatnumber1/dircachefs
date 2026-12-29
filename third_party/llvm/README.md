@@ -20,14 +20,14 @@ small static program that starts the real one with the C library of the
 release. Without the second it finds nothing to start.
 
 No program of the machine takes part in a compile or a link, and none of its
-libraries, the C library included. Checked by:
+libraries, the C library included. Checked by, in bedrock:
 
-- `//tools:toolchain_test`: the compiler and its version;
-- `//tools:toolchain_hermetic_test`: a link and 19 tools
-  (`tools/toolchain_probe.bzl`), run under `LD_DEBUG=libs`: each has a record,
+- `@bedrock//tools/toolchain:toolchain_test`: the compiler and its version;
+- `@bedrock//tools/toolchain:toolchain_hermetic_test`: a link and 19 tools
+  (`toolchain_probe.bzl` there), run under `LD_DEBUG=libs`: each has a record,
   and every library it loads is one of the release's `lib/`;
-- `//tools:toolchain_libs_declared_test`: each file set of the toolchain names
-  those libraries, so that an executor has them;
+- `@bedrock//tools/toolchain:toolchain_libs_declared_test`: each file set of the
+  toolchain names those libraries, so that an executor has them;
 - `@bedrock//third_party/linux:uml_toolenv_test`: the same of a kernel's build.
 
 Bazel's own actions, and our genrules, still run the machine's shell.
@@ -59,8 +59,7 @@ commit has another LLVM or another package:
 - For another LLVM: `toolchain_runtime` in `tools/sbom/pins.json` (version, tag
   and the commit that `git ls-remote` gives for the peeled tag), the `llvm-raw`
   source archive below (`source_overlay_test` fails unless its tag is the
-  toolchain's), and the version in `tools/toolchain_test.cc` and
-  `tools/toolchain_fixtures/llvm_23.txt`.
+  toolchain's).
 - For another glibc: the expectation in `tools/sbom/sbom_test.cc`, and the
   ignores in `osv-scanner.toml` (`api.osv.dev`, ecosystem `Debian:13`, package
   `glibc`).

@@ -16,6 +16,7 @@ exports_files([
 cc_test(
     name = "tclsh_test",
     size = "small",
+    timeout = "short",
     srcs = ["tclsh_test.cc"],
     data = [
         "@tcl//:library",
@@ -44,6 +45,7 @@ cc_test(
 cc_test(
     name = "lists_test",
     size = "small",
+    timeout = "short",
     srcs = ["lists_test.cc"],
     data = [
         "sources.bzl",

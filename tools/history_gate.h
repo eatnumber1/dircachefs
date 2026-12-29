@@ -153,8 +153,8 @@ std::vector<std::string> TestsThatCover(std::string_view file,
 std::vector<std::string> FirstErrors(std::string_view output, size_t limit);
 
 // The Bazel label of the source file `path` of the package `package`, a
-// directory that holds it (`tools/a` and `tools/a/b/c.cc` is
-// `//tools/a:b/c.cc`; the root package is "").
+// directory that holds it (`a` and `a/b/c.cc` is
+// `//a:b/c.cc`; the root package is "").
 std::string SourceLabel(std::string_view package, std::string_view path);
 
 // The options of the coverage build in `text`, a .bazelrc, in order: the lines

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The wrappers that are dcfs's own. bedrock tests the others (its
-// test/bedrock/syscalls_test.cc).
+// @bedrock//test/bedrock:syscalls_test).
 #include "bedrock/syscalls.h"
 
 #include <fcntl.h>

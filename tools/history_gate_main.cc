@@ -173,7 +173,7 @@
 // and puts HEAD back when it ends. The gate that judges is BASE's, not the
 // one started, which may be TIP's own: the started gate builds
 // //tools:history_gate at BASE and runs it (a BASE that predates it, with
-// tools/history_gate.sh, is judged by that script). The tools are built at
+// the script history_gate.sh, is judged by that). The tools are built at
 // BASE too, so a change cannot loosen its own checker. A pass is recorded as
 // GIT_COMMON_DIR/dcfs-history-gate/passed/BASE..TIP (full ids), and with
 
@@ -3937,7 +3937,7 @@ bool Gate::Delegate(std::vector<std::string> command,
   return false;
 }
 
-// A BASE that predates this gate is judged by its own tools/history_gate.sh,
+// A BASE that predates this gate is judged by its own history_gate.sh,
 // which does the rest as it always did.
 bool Gate::RunLegacy() {
   GitResult script =

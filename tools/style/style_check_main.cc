@@ -7,7 +7,7 @@
 // allowlists and the .clang-tidy of //tools:style_checks_test, which judges
 // every translation unit and takes minutes when none is cached. A file that
 // passes here passes there, but for what a part of the outputs cannot answer
-// (JudgeFiles, tools/style/verdict.h).
+// (JudgeFiles, @bedrock//tools/style).
 #include <cstddef>
 #include <cstdio>
 #include <span>

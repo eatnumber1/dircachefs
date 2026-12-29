@@ -18,12 +18,6 @@ namespace dcfs {
 // The rules that the tests reach, by label.
 using TestGraph = absl::btree_map<std::string, GuestRule>;
 
-// No source of a cc_library both defines `main` and names a flag: a flag may
-// stand in the main file of a program only. A library with a main and no flag
-// is allowed, as gtest_main is.
-std::vector<Refusal> LibraryDefinesMain(const SourceTree &tree,
-                                        const TestGraph &graph);
-
 // No test that runs on the host links dcfs/main.cc, which mounts a FUSE file
 // system: that needs root and the kernel. A binary in the `data` of a test is
 // not linked. A system call that lacks a privilege fails visibly, so the

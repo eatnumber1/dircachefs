@@ -1,8 +1,0 @@
-# Bare sleeps in test/qemu/guest scripts that are still to be removed (step 15.6b,
-# russ 2026-10-09: no timers as a way to wait for another process or the
-# kernel). //tools/repo_shape: a script may have no more than the count here,
-# and the count must equal the script's (the list only shrinks). The reason
-# says what the sleep waits for and the event that would replace it; the scrub
-# of plan step 6.5 removes them. FORMAT: path count | reason
-# shrink-only: count
-

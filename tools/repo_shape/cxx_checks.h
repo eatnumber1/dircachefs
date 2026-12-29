@@ -16,10 +16,6 @@ namespace dcfs {
 // No name of the product's code begins with `Dcfs`.
 std::vector<Refusal> ProjectPrefix(const SourceTree &tree);
 
-// Only the syscall wrappers use errno, but for the uses that
-// tools/repo_shape_errno.txt counts.
-std::vector<Refusal> ErrnoOutsideWrappers(const SourceTree &tree);
-
 // The product's code does not name one backing file system, but for the files
 // that hold such choices and the lines that
 // tools/repo_shape_filesystem_choices.txt counts.

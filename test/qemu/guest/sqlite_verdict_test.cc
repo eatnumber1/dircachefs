@@ -5,7 +5,7 @@
 // are the ones testfixture_test.cc RunsARealTestFileWithoutAnError
 // reads (`N errors out of M tests`); `!Failures on these tests: a b ...` is
 // printed with `output2 -nonewline` by finish_test (SQLite 3.53.4,
-// test/tester.tcl:1304, names appended at :1305-1307; the summary is :1301).
+// tester.tcl:1304, names appended at :1305-1307; the summary is :1301).
 #include "test/qemu/guest/sqlite_verdict.h"
 
 #include <csignal>

@@ -173,6 +173,6 @@ def refusals_test_suite(name):
     names = []
     for test, test_rule in _TESTS.items():
         test_name = name + "_" + test
-        test_rule(name = test_name, size = "small")
+        test_rule(name = test_name, size = "small", timeout = "short")
         names.append(test_name)
     native.test_suite(name = name, tests = names)

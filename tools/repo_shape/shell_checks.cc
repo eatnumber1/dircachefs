@@ -12,7 +12,6 @@
 #include "absl/container/btree_set.h"
 #include "absl/functional/function_ref.h"
 #include "absl/strings/match.h"
-#include "absl/strings/str_cat.h"
 #include "absl/strings/str_replace.h"
 #include "checks/source_tree.h"
 #include "groundrules/refusal.h"
@@ -149,23 +148,6 @@ std::vector<Refusal> GuestScriptsUsed(const SourceTree &tree) {
         Rule("docs/rules/style/guest-scripts-used.md"));
   }
   return refusals;
-}
-
-std::vector<Refusal> GuestSleeps(const SourceTree &tree) {
-  FileCounts sleeps;
-  std::vector<std::string> scripts = GuestScripts(tree);
-  scripts.push_back(absl::StrCat(kGuest, "init"));
-  for (const std::string &path : scripts) {
-    int count = CountSleeps(tree.Text(path).value_or(""));
-    if (count > 0) sleeps[path] = count;
-  }
-  return CompareCounts(
-      tree, sleeps,
-      {.list = "tools/repo_shape_sleeps.txt",
-       .what = "bare sleep(s)",
-       .fix = "wait on the event (a pidfd, a lock, a blocking read on a fifo, "
-              "`wait`), not on a timer",
-       .rule = Rule("docs/rules/style/no-timers.md")});
 }
 
 std::vector<Refusal> NoNewGuestShell(const SourceTree &tree) {

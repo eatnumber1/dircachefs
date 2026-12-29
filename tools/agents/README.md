@@ -116,9 +116,9 @@ tools/bazel run //tools/diff_coverage:check -- --base=FIRST^ [--lcov=PATH]
   directory in the tree. The verdict is a function of the report, the range and
   `docs/coverage.md` all the same; what the cache gave (a rerun on the same
   three comes from it) costs seconds here.
-- What it names: `dcfs/a.cc:12: branch 0.1 was never taken: <line text>` for a
-  branch of a changed line, `dcfs/a.cc:11: line has no hit: <text>` for a
-  changed line, and `dcfs/b.cc: no coverage record` for a changed non-test
+- What it names: `a.cc:12: branch 0.1 was never taken: <line text>` for a
+  branch of a changed line, `a.cc:11: line has no hit: <text>` for a
+  changed line, and `b.cc: no coverage record` for a changed non-test
   `.cc` (under `dcfs/`, `bench/` or `tools/`: a `tools/` or `bench/` one passed
   unnamed until F277c) that no instrumented binary links. A changed line with
   no DA record is not executable and is not checked; a line the change did not

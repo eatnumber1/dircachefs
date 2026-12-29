@@ -36,23 +36,23 @@ files, a binary blob's approval) is unchanged.
 
 dcfs's host config (its systemd user units, its crontab lines and its files
 under `~/.config`), other than the exclusions above, is generated from the
-repository too (russ, 2026-11-07, confirming Main's statement of it: "Yes
-that's correct"), and installed by a reviewed installer, as
-the git hooks are by `tools/bazel run //tools:install_hooks`. A hand edit is
-only a stopgap, with a follow-up row to bring it into the repository. Neither
-the edit nor the installer needs a separate approval from russ. The rules
-that keep a decision his still apply: user-level settings and every trust
-entry, [binary
-blobs](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/no-binary-blobs.md) and [new host
-software](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/no-host-installs.md). An
-installer writes only what dcfs owns: `~/.config/dcfs/`, `dcfs-*` systemd
+repository too (russ, 2026-11-07, confirming Main's statement of it: "Yes that's
+correct"), and installed by a reviewed installer, as the git hooks are by
+`tools/bazel run //tools:install_hooks`. A hand edit is only a stopgap, with a
+follow-up row to bring it into the repository. Neither the edit nor the
+installer needs a separate approval from russ. The rules that keep a decision
+his still apply: user-level settings and every trust entry, [binary
+blobs](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/style/no-binary-blobs.md)
+and [new host
+software](https://github.com/eatnumber1/bedrock/blob/main/docs/rules/process/no-host-installs.md).
+An installer writes only what dcfs owns: `~/.config/dcfs/`, `dcfs-*` systemd
 units and dcfs's own cron lines (russ, 2026-11-07: "... also remember that
-~/.config is more than just dcfs. It's config for my entire user and
-everything I do on the machine. So you do want to apply some care when
-touching it."). (Main's decision, 2026-11-07:) an edit to shared tool config
-under `~/.config` (git config, say) also changes russ's own use of those tools, so it merges only dcfs's keys, never
-overwrites the file, keeps a backup, is reported to russ and never adds a
-permission or trust entry.
+~/.config is more than just dcfs. It's config for my entire user and everything
+I do on the machine. So you do want to apply some care when touching it.").
+(Main's decision, 2026-11-07:) an edit to shared tool config under `~/.config`
+(git config, say) also changes russ's own use of those tools, so it merges only
+dcfs's keys, never overwrites the file, keeps a backup, is reported to russ and
+never adds a permission or trust entry.
 
 **Open work is a row, and durable guidance is in the repository.** russ,
 2026-12-11: "Make sure to keep a task list (we have a follow-ups directory
