@@ -143,7 +143,7 @@ absl::StatusOr<struct statx> BackingStatx(DirFd, std::string_view path, int,
   if (dcfs::ProbeFails(dcfs::Probe::kStatx)) {
     absl::Status failed = dcfs::AnyErrno();
     dcfs::Assume(CarriedErrno(failed) != ENOENT);
-    return failed;
+    return dcfs::ToldOfTheUnnamed(failed);
   }
   return dcfs::StatxOf(dcfs::kIds[dcfs::kDestination]);
 }
@@ -164,7 +164,7 @@ RawHandle HandleOf(const FileDescriptor &) {
   CheckMayProbe();
   RawHandle handle;
   if (ProbeFails(Probe::kHandle)) {
-    handle.status = Inlined(AnyErrno());
+    handle.status = Inlined(ToldOfTheUnnamed(AnyErrno()));
   }
   return handle;
 }
@@ -181,7 +181,9 @@ absl::StatusOr<FileDescriptor> OpenByHandle(const void *absl_nonnull,
 // The inode's generation, which dcfs only passes on too.
 absl::StatusOr<uint64_t> ReadGeneration(const FileDescriptor &, mode_t) {
   CheckMayProbe();
-  if (ProbeFails(Probe::kGeneration)) return AnyErrno();
+  if (ProbeFails(Probe::kGeneration)) {
+    return ToldOfTheUnnamed(AnyErrno());
+  }
   return 0;
 }
 }  // namespace dcfs
@@ -213,7 +215,9 @@ ListNoNames(std::string_view, signed char *absl_nullable, size_t) __asm__(
 absl::StatusOr<size_t> ListNoNames(std::string_view, signed char *absl_nullable,
                                    size_t) {
   dcfs::CheckMayProbe();
-  if (dcfs::ProbeFails(dcfs::Probe::kXattrs)) return dcfs::AnyErrno();
+  if (dcfs::ProbeFails(dcfs::Probe::kXattrs)) {
+    return dcfs::ToldOfTheUnnamed(dcfs::AnyErrno());
+  }
   return 0;
 }
 

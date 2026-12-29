@@ -685,33 +685,29 @@ TEST_F(DirCacheFSTest, ARefusedRenameReresolvesBothNames) {
 // The errno of each failed backing call of the mutating operations is the
 // backing's own: the night's mutation run replied a failed unlink as success,
 // and no unit test said so (row F3091). The errnos asked for elsewhere in this
-// file are not asked for again, nor a removal's or a rename's, which are proved
-// (tools/parser_proof/proof_only/harness_remove_child.cc, harness_rename.cc).
+// file are not asked for again, nor those of the requests that change names,
+// which are proved (tools/parser_proof/proof_only/harness_remove_child.cc,
+// harness_rename.cc, harness_link.cc, harness_make.cc).
 class FailedBackingCallTest : public DirCacheFSTest {
  protected:
-  // The directory "d" (0755), holding the file "f" (0644), the empty
-  // directory "e", the directory "full" with a file in it and the directory
-  // "sub" with a directory in it, as the cache knows them.
+  // The directory "d" (0755), holding the file "f" (0644) and the empty
+  // directory "e", as the cache knows them.
   void SetUp() override {
     DirCacheFSTest::SetUp();
     ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), kDirectoryMode),
                 IsOk());
     WriteFile(Path("d/f"));
-    for (std::string_view name : {"d/e", "d/full", "d/sub", "d/sub/in"}) {
-      ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path(name), kDirectoryMode),
-                  IsOk());
-    }
-    WriteFile(Path("d/full/x"));
+    ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d/e"), kDirectoryMode),
+                IsOk());
     Start();
     ASSERT_OK_AND_ASSIGN(d_, Id("d"));
-    for (std::string_view name : {"f", "e", "full", "sub"}) {
+    for (std::string_view name : {"f", "e"}) {
       ASSERT_THAT(Id(name, d_), IsOk());
     }
   }
 
   // The request of a caller who is not the owner and may not write d.
   static constexpr uid_t kStranger = 1000;
-  static constexpr mode_t kFileMode = 0644;
   static constexpr mode_t kDirectoryMode = 0755;
 
   Reply SendTo(uint32_t opcode, InodeId id, std::string_view body,
@@ -721,39 +717,6 @@ class FailedBackingCallTest : public DirCacheFSTest {
 
   InodeId d_ = 0;
 };
-
-TEST_F(FailedBackingCallTest, ACreationTheBackingRefusesRepliesItsErrno) {
-  struct fuse_create_in create = {};
-  create.flags = O_RDWR;
-  create.mode = S_IFREG | kFileMode;
-  std::string create_body;
-  AppendBytes(create_body, create);
-  EXPECT_EQ(
-      SendTo(FUSE_CREATE, d_, create_body + NameBody("n"), kStranger, kStranger)
-          .error,
-      -EACCES);
-  struct fuse_mkdir_in mkdir = {};
-  mkdir.mode = kDirectoryMode;
-  std::string mkdir_body;
-  AppendBytes(mkdir_body, mkdir);
-  EXPECT_EQ(
-      SendTo(FUSE_MKDIR, d_, mkdir_body + NameBody("n"), kStranger, kStranger)
-          .error,
-      -EACCES);
-  EXPECT_EQ(SendTo(FUSE_SYMLINK, d_, NameBody("n") + NameBody("t"), kStranger,
-                   kStranger)
-                .error,
-            -EACCES);
-  // (A link by that caller succeeds here: dcfs makes it with its own
-  // rights, the kernel's own check having refused it before the request.)
-  // A name that is there, and a directory that cannot be linked.
-  EXPECT_EQ(SendTo(FUSE_SYMLINK, d_, NameBody("f") + NameBody("t")).error,
-            -EEXIST);
-  ASSERT_OK_AND_ASSIGN(InodeId sub, Id("sub", d_));
-  EXPECT_EQ(Link(sub, d_, "n").error, -EPERM);
-  EXPECT_THAT(BackingFstatat(DirFd::Cwd(), Path("d/n"), AT_SYMLINK_NOFOLLOW),
-              StatusIs(absl::StatusCode::kNotFound));
-}
 
 TEST_F(FailedBackingCallTest, ASetattrTheBackingRefusesRepliesItsErrno) {
   ASSERT_OK_AND_ASSIGN(InodeId f, Id("f", d_));
@@ -1179,21 +1142,6 @@ TEST_F(DirCacheFSTest, ANameResolvedDuringAChangeStaysUnknown) {
   }
 }
 
-// A writable create whose phase 1 for the writes (BeginWriting) cannot be
-// recorded: the file exists and is recorded, so EEXIST.
-TEST_F(DirCacheFSTest, CreateWhoseWritesCannotBeginRepliesEexist) {
-  Start();
-  // BeginWriting is the only writer of an unknown xattr row here.
-  ASSERT_THAT(db_.Exec("CREATE TEMP TRIGGER no_unknown BEFORE INSERT ON "
-                       "xattrs WHEN NEW.state = 'unknown' "
-                       "BEGIN SELECT RAISE(ABORT, 'cache full'); END"),
-              IsOk());
-  EXPECT_EQ(Create(kRootInode, "w", O_RDWR).reply.error, -EEXIST);
-  ASSERT_THAT(db_.Exec("DROP TRIGGER no_unknown"), IsOk());
-  EXPECT_THAT(BackingFstatat(DirFd::Cwd(), Path("w")), IsOk());
-  EXPECT_NE(Lookup(kRootInode, "w").second.nodeid, 0u);
-}
-
 // Changes of a file open for writing whose phase 1 cannot forget
 // security.capability (the cache refuses the write; the writable open
 // left it unknown, so each forgets it): a fallocate, a copy_file_range
@@ -1447,69 +1395,6 @@ TEST_F(DirCacheFSTest, EstaleOfTheGenerationKeepsTheRow) {
   EXPECT_GE(FsIoctl().calls, 1);
   FsIoctl() = {};
   ExpectKeptUnknown(ctx_, f, kRootInode, "f");
-}
-
-// A tmpfile whose create fails after its row was recorded, at its phase 1
-// (the cache refuses its written hold) or at its first attribute read, takes
-// the row back with it (review L5), and its open, its hold and its writes.
-TEST_F(DirCacheFSTest, TmpfileUndoForgetsItsRow) {
-  Start();
-  struct Case {
-    std::string name;
-    bool refuse_hold;
-  };
-  for (const Case &c : {Case{.name = "phase 1", .refuse_hold = true},
-                        Case{.name = "attribute read", .refuse_hold = false}}) {
-    SCOPED_TRACE(c.name);
-    if (c.refuse_hold) {
-      ASSERT_THAT(
-          db_.Exec("CREATE TEMP TRIGGER refuse_held BEFORE INSERT ON "
-                   "held_inodes BEGIN SELECT RAISE(FAIL, 'refused'); END"),
-          IsOk());
-    } else {
-      // RecordTmpfile's probe calls name_to_handle_at after its own statx; the
-      // next statx is the reply's attribute refresh, which fails.
-      NameToHandleHook() = [] { StatxFailure() = EIO; };
-    }
-    Created tmp = Tmpfile(kRootInode, O_RDWR);
-    EXPECT_NE(tmp.reply.error, 0);
-    if (!c.refuse_hold) EXPECT_EQ(tmp.reply.error, -EIO);
-    ASSERT_THAT(db_.Exec("DROP TRIGGER IF EXISTS refuse_held"), IsOk());
-    EXPECT_THAT(InodeRows(db_), IsOkAndHolds(1));  // The root only.
-    EXPECT_TRUE(ctx_.open_for_write->empty());
-    EXPECT_TRUE(ctx_.open_files->empty());
-    EXPECT_EQ(ctx_.written->entries(), 0u);
-    Book()->ForEachSharedFile([](Ino id, const Bookkeeping::SharedFile &) {
-      ADD_FAILURE() << "inode " << id << " is still open";
-    });
-  }
-}
-
-// The same undo gives back the passthrough id the tmpfile was granted: no
-// open is left to use it.
-TEST_F(DirCacheFSTest, TmpfileUndoGivesBackItsPassthroughId) {
-  Start();
-  Passthrough().enabled = true;
-  NameToHandleHook() = [] { StatxFailure() = EIO; };
-  Created tmp = Tmpfile(kRootInode, O_RDWR);
-  EXPECT_EQ(tmp.reply.error, -EIO);
-  EXPECT_EQ(Passthrough().asked, 1);
-  EXPECT_THAT(Passthrough().closed, ElementsAre(Passthrough().next_id - 1));
-}
-
-// A tmpfile in a directory whose backing open fails, and in a stub, and one
-// whose handle cannot be read.
-TEST_F(DirCacheFSTest, TmpfileFailuresAreReplied) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("mp"), 0755), IsOk());
-  Start();
-  FakeSubvolume("mp");
-  auto [lookup, entry] = Lookup(kRootInode, "mp");
-  ASSERT_EQ(lookup.error, 0);
-  EXPECT_EQ(Tmpfile(static_cast<InodeId>(entry.nodeid), O_RDWR).reply.error,
-            -ENOTSUP);
-  EXPECT_EQ(Tmpfile(12345, O_RDWR).reply.error, -ESTALE);
-  NameToHandleFailure() = EIO;
-  EXPECT_EQ(Tmpfile(kRootInode, O_RDWR).reply.error, -EIO);
 }
 
 // Whether an object is on the source as its row has it: only with its inode
@@ -3818,23 +3703,6 @@ TEST_F(DirCacheFSTest, AnUnlinkWhosePhase3RollsBackRecordsNothing) {
   EXPECT_EQ(Cached(kRootInode, "f").first, LookupResult::Kind::kNegative);
 }
 
-// A create whose phase 3 is rolled back whole cannot name the object it
-// made: it replies EEXIST, as for a row that cannot be inserted
-// (tools/parser_proof/proof_only/harness_make.cc; the model's CRecFailed), the
-// name stays unknown and no row is born dirty (Context::dirty.durable has
-// none: the checker's dirty-set check); once the cache records again a
-// lookup finds the file.
-TEST_F(DirCacheFSTest, ACreateWhosePhase3RollsBackRepliesEexist) {
-  Start();
-  ASSERT_THAT(db_.Exec(RefuseRootAttrs("ROLLBACK")), IsOk());
-  EXPECT_EQ(Create(kRootInode, "new", O_WRONLY).reply.error, -EEXIST);
-  ASSERT_THAT(db_.Exec("DROP TRIGGER refuse_root_attrs"), IsOk());
-  EXPECT_THAT(BackingFstatat(DirFd::Cwd(), Path("new"), AT_SYMLINK_NOFOLLOW),
-              IsOk());
-  EXPECT_EQ(Cached(kRootInode, "new").first, LookupResult::Kind::kUnknown);
-  EXPECT_NE(Lookup(kRootInode, "new").second.nodeid, 0u);
-}
-
 // A removed file's row that cannot be deleted (a refused record of an
 // unlink's phase 3) stays, with no removed record standing for it (the
 // checker's removed-record check); the name is still recorded absent.
@@ -4417,8 +4285,9 @@ TEST_F(DirCacheFSTest, AFailedReadOfADirtyRowIsRedoneAtTheNextRequest) {
 // the undo reports nothing.
 TEST_F(DirCacheFSTest, TmpfileUndoToleratesARowThatIsAlreadyGone) {
   Start();
-  // As TmpfileUndoForgetsItsRow: the statx after RecordTmpfile's probe is the
-  // reply's attribute refresh, which fails; just before it the row goes.
+  // RecordTmpfile's probe calls name_to_handle_at after its own statx; the next
+  // statx is the reply's attribute refresh, which fails; just before it the row
+  // goes.
   NameToHandleHook() = [&] {
     StatxHook() = [&] {
       ASSERT_THAT(db_.Exec("DELETE FROM inodes WHERE id <> 1"), IsOk());

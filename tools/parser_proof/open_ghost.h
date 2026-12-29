@@ -95,6 +95,24 @@ struct OpenGhost : FileRows {
   uintptr_t undone = 0;
   uintptr_t unheld = 0;
   uintptr_t no_reopen = 0;
+  // And the last call that failed and that an OPEN does not go on without: what
+  // it tells.
+  uintptr_t refused = 0;
+  // The errno that a request on the boundary was refused with (RefuseStub).
+  int refused_as_a_stub = 0;
+  // Whether the attributes that were read last are a directory's.
+  bool is_a_directory = false;
+  // What the last reopen for writing was asked with, if there was one.
+  int write_flags = 0;
+  // What it told, if it failed.
+  uintptr_t write_refused = 0;
+  // The rights that the server was asked about for the caller.
+  int asked_rights = 0;
+  // What the last open of the file by its handle, or the last reopen for
+  // reading, was asked with, if there was one.
+  std::optional<int> read_flags;
+  // How often the flags of the file were read.
+  int flag_reads = 0;
   // How often a registration was tried.
   int registrations = 0;
   // How often the cache's mark was removed.

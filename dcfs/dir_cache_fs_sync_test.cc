@@ -441,14 +441,6 @@ TEST_F(FullCacheTest, WithTheMarkNotDurablyGoneTheOpenFails) {
   EXPECT_EQ(Release(f_, fh).error, 0);
 }
 
-// An open for writing still has to be recorded first.
-TEST_F(FullCacheTest, AnOpenForWritingFails) {
-  ASSERT_NO_FATAL_FAILURE(StartWithMark());
-  ASSERT_NO_FATAL_FAILURE(RefuseWrites(true));
-  EXPECT_NE(Open(f_, O_RDWR).first.error, 0);
-  EXPECT_TRUE(MarkIsThere());
-}
-
 // The first request once the cache can record: the row says that the file is
 // held and that its attributes are not known, and then the mark is there again.
 // No disk of the source is woken for a file that was only read.
