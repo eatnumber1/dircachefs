@@ -747,7 +747,12 @@ Numbers in the report that are not counts of what ran.
   so their counts are added up: 648 calls that compared three members gave 1944
   true and 648 - 1944 false. It is negative in every run, as soon as the
   members are mostly equal. A defaulted operator== is counted the same way. Fix:
-  compare `std::tie` of the members, and make `==` of `<=>`.
+  compare `std::tie` of the members, and make `==` of `<=>`. Clang 23 also
+  counts a call anew for most members (measured: 15 calls with four members gave
+  260), so millions of true calls read as 4 * 10^9
+  (`dcfs/testonly/lifetime_machine.h` in CI run 52476882996). A hot `==` that
+  must go on comparing every member stays defaulted, with
+  `[[gnu::no_profile_instrument_function]]`.
 - **Line and branch status that depends on scheduling** (FORGET vs
   BATCH_FORGET, the session loop's read-ahead and `-EINTR` paths, the daemon's
   shutdown path): not artifacts of the tooling but of the tests, listed in

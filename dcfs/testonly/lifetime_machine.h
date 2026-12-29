@@ -69,7 +69,10 @@ class LifetimeMachine {
     // The object that its row was made for.
     uint8_t object = kNoObject;
 
-    friend bool operator==(const Nodeid &, const Nodeid &) = default;
+    // Clang counts a defaulted comparison many times over, here to 4 * 10^9,
+    // which reads as an artifact (docs/coverage.md).
+    [[gnu::no_profile_instrument_function]] friend bool operator==(
+        const Nodeid &, const Nodeid &) = default;
     template <typename H>
     friend H AbslHashValue(H h, const Nodeid &id) {
       return H::combine(std::move(h), id.lookups, id.given_for, id.opens,
@@ -106,7 +109,9 @@ class LifetimeMachine {
     // A FORGET of more than was counted has been seen.
     bool undercounted = false;
 
-    friend bool operator==(const State &, const State &) = default;
+    // As Nodeid's.
+    [[gnu::no_profile_instrument_function]] friend bool operator==(
+        const State &, const State &) = default;
     template <typename H>
     friend H AbslHashValue(H h, const State &state) {
       return H::combine(std::move(h), state.ids, state.next_id, state.names,
