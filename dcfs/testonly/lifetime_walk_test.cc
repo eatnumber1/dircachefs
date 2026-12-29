@@ -48,7 +48,7 @@ TEST(LifetimeWalkTest, IsTheSameEveryTime) {
 }
 
 // The size of the graph and of its covering walk, per cap, as the walk of
-// 2026-12-21 found them: a change to the table, to what the fake offers
+// 2026-12-29 found them: a change to the table, to what the fake offers
 // (Enabled, Candidates) or to the bounds that grows or shrinks the walk
 // shows here, and is a deliberate edit of these numbers, not a quiet one.
 TEST(LifetimeWalkTest, HasTheSizeItHad) {
@@ -57,11 +57,11 @@ TEST(LifetimeWalkTest, HasTheSizeItHad) {
   const LifetimeWalk &cap_one = (*Walks())[0];
   const LifetimeWalk &cap_none = (*Walks())[1];
   EXPECT_EQ(cap_one.states, 105);
-  EXPECT_EQ(cap_one.edges, 714);
-  EXPECT_EQ(cap_one.traces, 194);
+  EXPECT_EQ(cap_one.edges, 736);
+  EXPECT_EQ(cap_one.traces, 216);
   EXPECT_EQ(cap_none.states, 83);
-  EXPECT_EQ(cap_none.edges, 536);
-  EXPECT_EQ(cap_none.traces, 162);
+  EXPECT_EQ(cap_none.edges, 548);
+  EXPECT_EQ(cap_none.traces, 174);
 }
 
 TEST(LifetimeWalkTest, GivesEveryInputAModelStepMakes) {

@@ -207,7 +207,10 @@ std::vector<Action> Candidates() {
     }
   }
   for (bool name_left : {false, true}) {
-    out.push_back({.kind = Kind::kRemoved, .name_left = name_left});
+    for (bool hold_ok : {true, false}) {
+      out.push_back(
+          {.kind = Kind::kRemoved, .hold_ok = hold_ok, .name_left = name_left});
+    }
   }
   for (uint64_t n = 1; n <= kMaxLookups; ++n) {
     out.push_back({.kind = Kind::kForget, .ns = {n}});
@@ -494,9 +497,9 @@ bool Enabled(const Live &live, const Action &action) {
     case Kind::kRelease:
       return env.op > 0 && (action.w ? env.wo > 0 : env.op > env.wo);
     case Kind::kRemoved:
-      // A name to remove, and no record (the removal of a name a failed
-      // relink record gave the object is not walked: see the header).
-      return env.named && !rec;
+      // A name to remove; an object that a removed record answers for has one
+      // at most, which a relink gave it whose record failed.
+      return env.named && !(rec && action.name_left);
     case Kind::kForget:
     case Kind::kBatch:
       return MayForget(env, action.ns);
@@ -671,9 +674,10 @@ absl::Status MakeRelease(Live &live, bool w) {
   return absl::OkStatus();
 }
 
-// An unlink or a rename over the object: the resolve records the row;
-// HoldForRemoval holds the object if the kernel holds the nodeid; phase 3
-// settles it (SettleRemoval).
+// An unlink or a rename over the object: the resolve records the row, or gives
+// a removed record's object its row back; HoldForRemoval holds the object if
+// the kernel holds the nodeid; phase 3 settles it (SettleRemoval), and then the
+// record goes, if no other has taken its place (SettleReinstated).
 absl::Status MakeRemoved(Live &live, bool name_left) {
   Env &env = live.env;
   if (!env.row) {
@@ -685,6 +689,9 @@ absl::Status MakeRemoved(Live &live, bool name_left) {
   env.fresh = false;
   if (env.op > 0 || name_left) {
     env.nl0 = env.op > 0 && !name_left;
+    if (live.table->HasRecord(live.id)) {
+      RETURN_IF_ERROR(Run(live, Table::RowGivenBack{.id = live.id}));
+    }
   } else {
     env.row = false;
     env.nl0 = false;

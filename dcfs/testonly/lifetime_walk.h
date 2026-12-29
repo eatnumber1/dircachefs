@@ -44,10 +44,9 @@
 // several nodeids, DESTROY's order across them); the shell that will call
 // the table (dcfs/dir_cache_fs.cc), its effects' executors, and what the
 // daemon's recorder writes; failures the model has no step for (a failed
-// HoldForRemoval, a failed read of a reinstated row, a removal of a nodeid
-// whose record a relink named); and the fake itself, beyond what the trace
-// spec checks of each line (the row and nl0 it reports, and the kernel's
-// count, which bounds each FORGET).
+// HoldForRemoval, a failed read of a reinstated row); and the fake itself,
+// beyond what the trace spec checks of each line (the row and nl0 it reports,
+// and the kernel's count, which bounds each FORGET).
 
 #include <cstddef>
 #include <cstdint>
