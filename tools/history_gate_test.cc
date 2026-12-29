@@ -605,9 +605,8 @@ TEST_F(HistoryGateTest, ACleanRangeIsJudgedOnceAtTipThroughBasesToolsBazel) {
   std::string want =
       absl::StrCat(prefix, " --jobs=200 -- //tools:repo_shape_test");
   for (std::string_view target :
-       {"format_test", "style_checks_test", "gpl_link_test",
-        "google_stubs_current_test", "rules_gen_current_test",
-        "test_scope_test", "totw_citations_test"}) {
+       {"format_test", "style_checks_test", "google_stubs_current_test",
+        "rules_gen_current_test", "test_scope_test"}) {
     absl::StrAppend(&want, " //tools:", target);
   }
   absl::StrAppend(
