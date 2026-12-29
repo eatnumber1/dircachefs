@@ -34,6 +34,7 @@ merge_protections_settings:
     - label = submit
     - check-success = take-off
     - -check-pending = //:presubmit
+  post_comment: false
 
 queue_rules:
   - name: default
