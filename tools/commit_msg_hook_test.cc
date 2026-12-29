@@ -198,6 +198,53 @@ TEST_F(CommitMsgHookTest, ASourceFromTheFutureIsNoLoop) {
   EXPECT_EQ(repo_.BazelLog(), kInstall);
 }
 
+// A fresh worktree writes every file with a newer modification time than the
+// installed copy, without changing any source: the hook must not build.
+// No proof: none was tried, because the hook's staleness check runs real git
+// and filesystem subprocesses that crux-llvm cannot execute.
+TEST_F(CommitMsgHookTest, UnchangedSourcesWithNewerTimesDoNotBuild) {
+  repo_.Write("tools/commit_msg_hook.cc", "// version 1\n");
+  repo_.Write("tools/git_hook.cc", "// version 1\n");
+  repo_.InstallHooks();
+  repo_.PutBazel();
+  ASSERT_THAT(ScriptSetModificationTime(repo_.InstalledHook(), 1), IsOk());
+  AcceptsQuietly(repo_.CommitMessage(GoodMessage("worktree commit")));
+  EXPECT_EQ(repo_.BazelLog(), "");
+}
+
+// A changed source whose modification time is older than the installed copy
+// must still be noticed and trigger a rebuild.
+// No proof: none was tried, because the hook's staleness check runs real git
+// and filesystem subprocesses that crux-llvm cannot execute.
+TEST_F(CommitMsgHookTest, AChangedSourceWithAnOlderTimeIsStale) {
+  repo_.Write("tools/commit_msg_hook.cc", "// version 1\n");
+  repo_.InstallHooks();
+  repo_.PutBazel();
+  repo_.Write("tools/commit_msg_hook.cc", "// version 2\n");
+  ASSERT_THAT(
+      ScriptSetModificationTime(repo_.Path("tools/commit_msg_hook.cc"), 1),
+      IsOk());
+  ScriptOutcome run = repo_.CommitMessage(GoodMessage("edited"));
+  Accepts(run);
+  EXPECT_THAT(run.output, HasSubstr("commit_msg_hook is stale"));
+  EXPECT_EQ(repo_.BazelLog(), kInstall);
+}
+
+// A missing source manifest is treated as stale so an older install is
+// refreshed safely.
+// No proof: none was tried, because the hook's staleness check runs real git
+// and filesystem subprocesses that crux-llvm cannot execute.
+TEST_F(CommitMsgHookTest, AMissingSourceRecordIsStale) {
+  repo_.PutBazel();
+  repo_.Run("rm", {".git/dcfs-hooks/commit_msg_hook.sources"});
+  ScriptOutcome run = repo_.CommitMessage(GoodMessage("missing record"));
+  Accepts(run);
+  EXPECT_THAT(run.output, HasSubstr("commit_msg_hook is stale"));
+  EXPECT_EQ(repo_.BazelLog(), kInstall);
+  AcceptsQuietly(repo_.CommitMessage(GoodMessage("fresh again")));
+  EXPECT_EQ(repo_.BazelLog(), kInstall);
+}
+
 // An install would point the guarded checkout's hooks back at the tree, away
 // from the guard's copies: there it is only built and run.
 TEST_F(CommitMsgHookTest, TheGuardedCheckoutInstallsNothing) {
@@ -262,16 +309,22 @@ TEST_F(CommitMsgHookTest, AFailedBuildInTheGuardedCheckoutRefuses) {
   Refuses(repo_.CommitMessage(GoodMessage("good")), "ERROR: the build broke");
 }
 
-// A source that the checkout has deleted makes no copy stale.
-TEST_F(CommitMsgHookTest, ADeletedSourceIsNotNewer) {
+// A tracked source that the checkout has deleted makes the installed copy
+// stale, without failing on the missing file.
+// No proof: none was tried, because the hook's staleness check runs real git
+// and filesystem subprocesses that crux-llvm cannot execute.
+TEST_F(CommitMsgHookTest, ADeletedSourceIsStale) {
   repo_.PutBazel();
   Accepts(repo_.CommitFiles({{"tools/git_hook.cc", "// old\n"}}, "source"));
-  ASSERT_THAT(ScriptSetModificationTime(repo_.Path("tools/git_hook.cc"), 1),
-              IsOk());
+  std::string after_add = repo_.BazelLog();
+  EXPECT_EQ(after_add, kInstall);
   repo_.Run("rm", {"tools/git_hook.cc"});
-  std::string log = repo_.BazelLog();
-  Accepts(repo_.CommitMessage(GoodMessage("good")));
-  EXPECT_EQ(repo_.BazelLog(), log);
+  ScriptOutcome run = repo_.CommitMessage(GoodMessage("after delete"));
+  Accepts(run);
+  EXPECT_THAT(run.output, HasSubstr("commit_msg_hook is stale"));
+  EXPECT_EQ(repo_.BazelLog(), absl::StrCat(after_add, kInstall));
+  AcceptsQuietly(repo_.CommitMessage(GoodMessage("steady")));
+  EXPECT_EQ(repo_.BazelLog(), absl::StrCat(after_add, kInstall));
 }
 
 // Whichever of the hook's own questions git fails to answer, there is no
@@ -418,6 +471,36 @@ TEST_F(CommitMsgHookTest, AStaleToolWarns) {
   Accepts(repo_.CommitFiles({{"tools/weakens_extra.cc", "// newer\n"}}, "src"));
   ASSERT_THAT(
       ScriptSetModificationTime(repo_.Path(".git/dcfs-hooks/weakens_tool"), 1),
+      IsOk());
+  WarnsToInstall(CommitTest(repo_, Cases({"one"})));
+}
+
+// Unchanged tool sources with newer modification times (as in a new worktree)
+// do not make weakens_tool stale: it still runs and refuses the commit.
+// No proof: none was tried, because the hook runs real git and weakens_tool
+// subprocesses that crux-llvm cannot execute.
+TEST_F(CommitMsgHookTest, AnUnchangedToolWithNewerSourcesStillRefuses) {
+  HaveTests();
+  Accepts(repo_.CommitFiles({{"tools/weakens_extra.cc", "// v1\n"}}, "src"));
+  repo_.InstallHooks();
+  ASSERT_THAT(
+      ScriptSetModificationTime(repo_.Path(".git/dcfs-hooks/weakens_tool"), 1),
+      IsOk());
+  Refuses(CommitTest(repo_, Cases({"one"})),
+          "weakens_tool refuses this commit");
+}
+
+// A changed tool source with an older modification time still marks the tool
+// stale and warns to reinstall it.
+// No proof: none was tried, because the hook runs real git and weakens_tool
+// subprocesses that crux-llvm cannot execute.
+TEST_F(CommitMsgHookTest, AChangedToolSourceWithAnOlderTimeWarns) {
+  HaveTests();
+  Accepts(repo_.CommitFiles({{"tools/weakens_extra.cc", "// v1\n"}}, "src"));
+  repo_.InstallHooks();
+  repo_.Write("tools/weakens_extra.cc", "// v2\n");
+  ASSERT_THAT(
+      ScriptSetModificationTime(repo_.Path("tools/weakens_extra.cc"), 1),
       IsOk());
   WarnsToInstall(CommitTest(repo_, Cases({"one"})));
 }

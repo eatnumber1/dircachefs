@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "tools/commit_subjects_hook.h"
 
-#include <sys/stat.h>
-
 #include <array>
 #include <cstddef>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -15,21 +14,21 @@
 #include "absl/strings/ascii.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
-#include "absl/strings/str_split.h"
 #include "bedrock/syscalls.h"
 #include "groundrules/refusal.h"
 #include "tools/commit_subjects.h"
+#include "tools/git_hook.h"
+#include "tools/text_files.h"
 #include "weakens/command_runner.h"
 
 namespace dcfs {
 namespace {
 
-// A tool the hook runs: its binary in the hooks directory, and the files of
-// the tree whose change makes an installed copy stale.
+// A tool the hook runs: its binary in the hooks directory, and the git
+// pathspecs whose contents determine whether an installed copy is stale.
 struct HookTool {
   std::string_view name;
-  // Pathspecs (gitglossary(7)), with a space between two.
-  std::string_view sources;
+  std::span<const std::string_view> sources;
 };
 
 // The exit code of a tool that refuses (kWeakensRejected of bedrock and
@@ -37,9 +36,8 @@ struct HookTool {
 constexpr int kRefusedExit = 3;
 
 constexpr std::array<HookTool, 2> kTools = {{
-    // MODULE.bazel pins bedrock, which most of it is made from.
-    {.name = "weakens_tool", .sources = "tools/weakens_* MODULE.bazel"},
-    {.name = "grows_tool", .sources = "tools/grows*"},
+    {.name = "weakens_tool", .sources = kWeakensToolSources},
+    {.name = "grows_tool", .sources = kGrowsToolSources},
 }};
 
 constexpr char kInstall[] = "tools/bazel run //tools:install_hooks";
@@ -67,45 +65,23 @@ std::string FirstLine(std::string_view text) {
       absl::StripAsciiWhitespace(text.substr(0, text.find('\n'))));
 }
 
-bool NewerThan(const struct stat &a, const struct stat &b) {
-  return a.st_mtim.tv_sec != b.st_mtim.tv_sec
-             ? a.st_mtim.tv_sec > b.st_mtim.tv_sec
-             : a.st_mtim.tv_nsec > b.st_mtim.tv_nsec;
-}
-
 enum class Fit { kReady, kMissing, kStale };
 
-// Whether a source of `tool` is newer than `installed`; a source list git
-// cannot give is no staleness.
-bool SourceNewerThan(CommandRunner &runner, const CommitToolsInput &input,
-                     const HookTool &tool, const struct stat &installed) {
-  std::vector<std::string> list = {"git", "ls-files", "--"};
-  for (std::string_view pathspec : absl::StrSplit(tool.sources, ' ')) {
-    list.emplace_back(pathspec);
-  }
-  absl::StatusOr<CommandResult> listed = runner.Run(list);
-  if (!listed.ok() || listed->exit_code != 0) return false;
-  for (std::string_view file :
-       absl::StrSplit(listed->output, '\n', absl::SkipEmpty())) {
-    absl::StatusOr<struct stat> source =
-        syscalls::stat(absl::StrCat(input.workspace, "/", file));
-    if (source.ok() && NewerThan(*source, installed)) return true;
-  }
-  return false;
-}
-
-// Whether the installed copy of `tool` is there and no older than its
-// sources, as the hook's own check of commit_subjects* is (one `git
-// ls-files`, no build).
+// Whether the installed copy of `tool` is there and matches its recorded
+// source manifest. A missing or unreadable manifest is stale; a manifest git
+// cannot compute is no staleness (the installed copy still runs).
 Fit FitOf(CommandRunner &runner, const CommitToolsInput &input,
           const HookTool &tool) {
-  absl::StatusOr<struct stat> installed =
-      syscalls::stat(absl::StrCat(input.tools_directory, "/", tool.name));
-  if (installed.ok()) {
-    return SourceNewerThan(runner, input, tool, *installed) ? Fit::kStale
-                                                            : Fit::kReady;
+  std::string installed = absl::StrCat(input.tools_directory, "/", tool.name);
+  if (!syscalls::stat(installed).ok()) return Fit::kMissing;
+  absl::StatusOr<std::string> recorded =
+      ReadTextFile(HookManifestPath(installed));
+  if (recorded.ok()) {
+    absl::StatusOr<std::string> current =
+        HookSourceManifest(runner, input.workspace, tool.sources);
+    return current.ok() && *current != *recorded ? Fit::kStale : Fit::kReady;
   }
-  return Fit::kMissing;
+  return Fit::kStale;
 }
 
 // The commit `message` and `tree` make on top of `parent`, unreferenced.
@@ -238,7 +214,7 @@ std::vector<const HookTool *> ReadyTools(CommandRunner &runner,
     verdict->warnings.push_back(absl::StrCat(
         "commit-msg: ", absl::StrJoin(unfit, ", "), " in ",
         input.tools_directory,
-        " is missing or older than its sources, so it is not run; run: ",
+        " is missing or out of date with its sources, so it is not run; run: ",
         kInstall));
   }
   return ready;
