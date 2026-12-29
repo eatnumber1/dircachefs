@@ -8228,9 +8228,22 @@ call_proof(
 )
 
 cc_library(
+    name = "noted_opens",
+    hdrs = ["noted_opens.h"],
+    deps = [
+        "//dcfs:dir_cache_fs",
+        "//dcfs:file_holds",
+        "//dcfs:metadata_cache",
+        "//dcfs:open_files",
+        "//dcfs:written_files",
+    ],
+)
+
+cc_library(
     name = "xattr_request_ghost",
     hdrs = ["xattr_request_ghost.h"],
     deps = [
+        ":cache_invariant",
         ":xattr_ghost",
         "//dcfs:metadata_cache",
         "@absl//absl/status",
@@ -8240,10 +8253,25 @@ cc_library(
 )
 
 cc_library(
+    name = "owner_now_stub",
+    srcs = ["proof_only/owner_now_stub.cc"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":io_ghost",
+        ":raw_answer",
+        ":xattr_request_ghost",
+        "//dcfs:metadata_cache",
+        "@absl//absl/base:nullability",
+    ],
+    alwayslink = True,
+)
+
+cc_library(
     name = "xattr_request_stubs",
     srcs = ["proof_only/xattr_request_stubs.cc"],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
+        ":cache_invariant",
         ":io_ghost",
         ":xattr_ghost",
         ":xattr_request_ghost",
@@ -8270,7 +8298,10 @@ cc_library(
     alwayslink = True,
 )
 
+OWNER_NOW = "_ZN4dcfs10DirCacheFS8OwnerNowElRKNS_10CachedAttrE"
+
 XATTR_REQUEST_NOT_INLINED = [
+    OWNER_NOW,
     ("_ZN4dcfs10DirCacheFS10RefuseStubERNS_11FuseRequestElNSt3__117basic_s" +
      "tring_viewIcNS3_11char_traitsIcEEEEi"),
 ]
@@ -8343,12 +8374,15 @@ XATTR_REQUEST_REPLACED = (LOG_STUBS + SMALL_TABLE_STUB +
 XATTR_REQUEST_STUBS = [
     ":no_sqlite_stubs",
     "@bedrock//bedrock/proof:log_stubs",
+    ":owner_now_stub",
     ":small_table_stub",
     ":xattr_request_stubs",
     ":xattr_stubs",
 ]
 
 XATTR_REQUEST_DEPS = [
+    ":cache_invariant",
+    ":noted_opens",
     "@bedrock//bedrock:status",
     ":xattr_context",
     ":xattr_ghost",
@@ -8368,14 +8402,19 @@ call_proof(
     defines = ["NAME=Name::kAcl"],
     last = [":exact_memory_stubs"],
     not_inlined = XATTR_REQUEST_NOT_INLINED,
+    plant_defines = ["PLANTED"],
     plants = [
         (
             "cap_fsetid_not_asked",
             "cap-fsetid",
-            "      SetCapFsetidForAcl(req, opts_.proc_dir, name, current.st, " +
-            "caller));\n",
-            "      SetCapFsetidForAcl(req, opts_.proc_dir, \"\", current.st, " +
-            "caller));\n",
+            "? SetCapFsetidForAcl(req, id, current, caller)\n",
+            "? (static_cast<void>(current), absl::OkStatus())\n",
+        ),
+        (
+            "the_owner_of_the_row_asked",
+            "cap-fsetid-over-another",
+            "  ASSIGN_OR_RETURN(StatFields now, OwnerNow(id, row));\n",
+            "  static_cast<void>(id);\n  StatFields now = row.st;\n",
         ),
         (
             "attributes_not_recorded",
@@ -8407,18 +8446,13 @@ call_proof(
         (
             "a_failed_cap_fsetid_passed_over",
             "changed-after-a-failure",
-            "  RETURN_IF_ERROR(\n" +
-            "      SetCapFsetidForAcl(req, opts_.proc_dir, name, current.st, " +
-            "caller));\n",
-            "  SetCapFsetidForAcl(req, opts_.proc_dir, name, current.st, " +
-            "caller).IgnoreError();\n",
+            "  RETURN_IF_ERROR(asked);\n",
+            "  asked.IgnoreError();\n",
         ),
         (
             "a_removed_ones_cap_fsetid_not_asked",
             "cap-fsetid",
-            "      RETURN_IF_ERROR(SetCapFsetidForAcl(req, opts_.proc_dir, " +
-            "name,\n" +
-            "                                         before.attr.st, " +
+            "      RETURN_IF_ERROR(SetCapFsetidForAcl(req, id, before.attr, " +
             "caller));\n",
             "      static_cast<void>(before);\n",
         ),
@@ -8460,6 +8494,7 @@ call_proof(
     defines = ["NAME=Name::kAclOfTwoNames"],
     last = [":exact_memory_stubs"],
     not_inlined = XATTR_REQUEST_NOT_INLINED,
+    plant_defines = ["PLANTED"],
     plants = [
         (
             "the_other_name_left",
@@ -8489,6 +8524,7 @@ call_proof(
     defines = ["NAME=Name::kCapability"],
     last = [":exact_memory_stubs"],
     not_inlined = XATTR_REQUEST_NOT_INLINED,
+    plant_defines = ["PLANTED"],
     plants = [
         (
             "read_after_the_mutation",
@@ -8521,6 +8557,7 @@ call_proof(
     defines = ["NAME=Name::kDerived"],
     last = [":exact_memory_stubs"],
     not_inlined = XATTR_REQUEST_NOT_INLINED,
+    plant_defines = ["PLANTED"],
     plants = [
         (
             "as_any_other",
@@ -8543,6 +8580,7 @@ call_proof(
     defines = ["NAME=Name::kOther"],
     last = [":exact_memory_stubs"],
     not_inlined = XATTR_REQUEST_NOT_INLINED,
+    plant_defines = ["PLANTED"],
     plants = [
         (
             "a_removed_ones_owner_read_for_nothing",
@@ -9116,15 +9154,109 @@ cc_library(
     alwayslink = True,
 )
 
+# Mistakes in the stub of phase 1, which has the place of dcfs's: one that no
+# commit makes durable, for what a power cut leaves; and one that leaves the
+# xattr known, for what the syscall finds.
+XATTR_PHASE_1_PLANTS = {
+    "not_durable": (
+        "  Committed(!g_request.on_disk.dirty);\n",
+        "  Committed(false);\n",
+        [
+            "change-not-owed",
+            "old-xattrs-not-owed",
+        ],
+    ),
+    "forgets_no_xattr": (
+        "g_request.db = {.xattr = Known::kNo,\n",
+        "g_request.db = {.xattr = g_request.db.xattr,\n",
+        ["xattrs-old"],
+    ),
+    "marks_nothing_dirty": (
+        "  g_request.dirty = true;\n",
+        "",
+        [
+            "changes-and-not-dirty",
+            "released-and-not-owed",
+        ],
+    ),
+}
+
+[
+    plant_source(
+        name = "xattr_phase_1_%s_plant" % plant,
+        src = "proof_only/xattr_request_stubs.cc",
+        substitutions = {old: new},
+    )
+    for plant, (old, new, _) in XATTR_PHASE_1_PLANTS.items()
+]
+
+[
+    cc_library(
+        name = "xattr_phase_1_%s_stub" % plant,
+        srcs = [":xattr_phase_1_%s_plant" % plant],
+        # The file that it is a copy of is checked in its own library, whose
+        # deps are not known here.
+        features = ["-layering_check"],
+        tags = NOT_BUILT_NATIVELY,
+        target_compatible_with = HOST_ONLY_COMPATIBLE,
+        deps = [":xattr_request_stubs"],
+    )
+    for plant in XATTR_PHASE_1_PLANTS
+]
+
+[
+    call_run(
+        name = "xattr_phase_1_%s" % plant,
+        defines = ["NAME=Name::kOther"],
+        last = [":exact_memory_stubs"],
+        not_inlined = XATTR_REQUEST_NOT_INLINED,
+        source = "proof_only/harness_xattr_request.cc",
+        stubs = [
+            ":xattr_phase_1_%s_stub" % plant if stub == ":xattr_request_stubs" else stub
+            for stub in XATTR_REQUEST_STUBS
+        ],
+        deps = XATTR_REQUEST_DEPS,
+    )
+    for plant in XATTR_PHASE_1_PLANTS
+]
+
+[
+    verdict_test(
+        name = "xattr_phase_1_%s_%s_canary_test" % (plant, what),
+        args = [
+            "found",
+            what,
+        ],
+        run = "xattr_phase_1_" + plant,
+    )
+    for plant, (_, _, found) in XATTR_PHASE_1_PLANTS.items()
+    for what in found
+]
+
 SETATTR_OWN_NOT_INLINED = [
     "_ZN4dcfs10DirCacheFS11LogBadTimesElRKNS_9ReplyAttrE",
     "_ZNK4dcfs10DirCacheFS21OwnerMayShowOtherwiseERKNS_10CachedAttrE",
 ]
 
-SETATTR_NOT_INLINED = XATTR_REQUEST_NOT_INLINED + SETATTR_OWN_NOT_INLINED
+# (A SETATTR runs OwnerNow as it is.)
+SETATTR_NOT_INLINED = [
+    function
+    for function in XATTR_REQUEST_NOT_INLINED
+    if function != OWNER_NOW
+] + SETATTR_OWN_NOT_INLINED
+
+SETATTR_STUBS = [
+    stub
+    for stub in XATTR_REQUEST_STUBS
+    if stub != ":owner_now_stub"
+]
 
 # ... and setattr_stubs.cc.
-SETATTR_REPLACED = XATTR_REQUEST_REPLACED + SETATTR_OWN_NOT_INLINED + [
+SETATTR_REPLACED = [
+    function
+    for function in XATTR_REQUEST_REPLACED
+    if function != OWNER_NOW
+] + SETATTR_OWN_NOT_INLINED + [
     "_ZN4dcfs11FuseRequest9ReplyAttrERK4statN4absl12lts_202608178DurationE",
     "_ZN4dcfs12FromTimespecERK8timespec",
     "_ZN4dcfs13BeginAtimeSetERNS_7ContextElRKNS_16SideEffectXattrsE",
@@ -9144,6 +9276,8 @@ SETATTR_REPLACED = XATTR_REQUEST_REPLACED + SETATTR_OWN_NOT_INLINED + [
 ]
 
 SETATTR_DEPS = [
+    ":cache_invariant",
+    ":noted_opens",
     "@bedrock//bedrock:status",
     ":cleared",
     ":log_ghost",
@@ -9174,10 +9308,11 @@ SETATTR_DEPS = [
             ":setattr_stubs",
         ],
         not_inlined = SETATTR_NOT_INLINED,
+        plant_defines = ["PLANTED"],
         plants = plants,
         replaced = SETATTR_REPLACED,
         source = "proof_only/harness_setattr.cc",
-        stubs = XATTR_REQUEST_STUBS,
+        stubs = SETATTR_STUBS,
         deps = SETATTR_DEPS,
     )
     for name, what, defines, plants in [
@@ -9425,12 +9560,31 @@ SETATTR_DEPS = [
                 (
                     "a_failed_cap_fsetid_passed_over",
                     "changed-after-a-failure",
-                    "  RETURN_IF_ERROR(\n" +
-                    "      SetCapabilitiesForChown(req, opts_.proc_dir, update, " +
-                    "current.st, caller));\n",
-                    "  SetCapabilitiesForChown(req, opts_.proc_dir, update, " +
-                    "current.st, caller)\n" +
-                    "      .IgnoreError();\n",
+                    "    RETURN_IF_ERROR(\n" +
+                    "        SetCapabilitiesForChown(req, opts_.proc_dir, " +
+                    "update, now, caller));\n",
+                    "    SetCapabilitiesForChown(req, opts_.proc_dir, " +
+                    "update, now, caller)\n" +
+                    "        .IgnoreError();\n",
+                ),
+                (
+                    "the_owner_of_the_row_asked",
+                    "cap-fsetid-over-another",
+                    "  if (row.valid) return row.st;\n" +
+                    "  ASSIGN_OR_RETURN(ReplyAttr now,",
+                    "  if (row.valid || id != 0) return row.st;\n" +
+                    "  ASSIGN_OR_RETURN(ReplyAttr now,",
+                ),
+                (
+                    "its_owner_read_for_nothing",
+                    "owner-read-for-nothing",
+                    "  if (row.valid) return row.st;\n" +
+                    "  ASSIGN_OR_RETURN(ReplyAttr now, FreshAttr(id, " +
+                    "ReplyAttr{.attr = row}));\n",
+                    "  CachedAttr unknown = row;\n" +
+                    "  unknown.valid = false;\n" +
+                    "  ASSIGN_OR_RETURN(ReplyAttr now, FreshAttr(id, " +
+                    "ReplyAttr{.attr = unknown}));\n",
                 ),
                 (
                     "the_capability_kept",
@@ -9452,9 +9606,13 @@ SETATTR_DEPS = [
                     "  return SetCapFsetidWrtInode(req, proc, st, caller);\n" +
                     "}\n" +
                     "\n" +
+                    "}  // namespace\n" +
+                    "\n" +
                     "// A setxattr of",
                     "  return absl::OkStatus();\n" +
                     "}\n" +
+                    "\n" +
+                    "}  // namespace\n" +
                     "\n" +
                     "// A setxattr of",
                 ),
@@ -9709,6 +9867,28 @@ SETATTR_DEPS = [
     ]
 ]
 
+call_run(
+    name = "setattr_size_ways",
+    defines = [
+        "THE_WAYS",
+        "WHAT=kSize",
+    ],
+    last = [
+        ":exact_memory_stubs",
+        ":setattr_stubs",
+    ],
+    not_inlined = SETATTR_NOT_INLINED,
+    source = "proof_only/harness_setattr.cc",
+    stubs = SETATTR_STUBS,
+    deps = SETATTR_DEPS,
+)
+
+verdict_test(
+    name = "setattr_size_ways_proof_test",
+    args = ["merged"],
+    run = "setattr_size_ways",
+)
+
 call_proof(
     name = "xattr_remove_acl",
     src = "backing.cc",
@@ -9727,6 +9907,19 @@ call_proof(
             "stx));\n    if (may_change || stx.stx_nlink == 0) {\n",
             "    ASSIGN_OR_RETURN(bool may_change, MayChangeUnseen(ctx, id, " +
             "stx));\n    if (may_change || stx.stx_nlink == 0) {\n",
+        ),
+        (
+            "recorded_though_it_may_be_stored_to",
+            "known-though-stored-to-unseen",
+            "    if (may_change || stx.stx_nlink == 0) {\n",
+            "    static_cast<void>(may_change);\n" +
+            "    if (stx.stx_nlink == 0) {\n",
+        ),
+        (
+            "recorded_though_it_has_no_link",
+            "known-though-removed",
+            "    if (may_change || stx.stx_nlink == 0) {\n",
+            "    if (may_change) {\n",
         ),
         (
             "attributes_not_owned",
@@ -9754,6 +9947,7 @@ call_proof(
     ],
     last = [":exact_memory_stubs"],
     not_inlined = XATTR_REQUEST_NOT_INLINED,
+    plant_defines = ["PLANTED"],
     plants = [
         (
             "the_other_name_left",
@@ -9777,6 +9971,7 @@ call_proof(
     ],
     last = [":exact_memory_stubs"],
     not_inlined = XATTR_REQUEST_NOT_INLINED,
+    plant_defines = ["PLANTED"],
     plants = [
         (
             "a_reply_in_the_mutation",
@@ -9850,6 +10045,7 @@ call_proof(
     ],
     last = [":exact_memory_stubs"],
     not_inlined = XATTR_REQUEST_NOT_INLINED,
+    plant_defines = ["PLANTED"],
     plants = [
         (
             "as_any_other",
@@ -9875,6 +10071,7 @@ call_proof(
     ],
     last = [":exact_memory_stubs"],
     not_inlined = XATTR_REQUEST_NOT_INLINED,
+    plant_defines = ["PLANTED"],
     plants = [
         (
             "recorded_as_empty",
@@ -10793,7 +10990,7 @@ READ_REQUEST_NOT_INLINED = XATTR_REQUEST_NOT_INLINED + [
 ]
 
 # The symbols that read_request_stubs.cc defines beside.
-READ_REQUEST_REPLACED = XATTR_READ_REPLACED + READ_REQUEST_NOT_INLINED[1:] + [
+READ_REQUEST_REPLACED = XATTR_READ_REPLACED + READ_REQUEST_NOT_INLINED[len(XATTR_REQUEST_NOT_INLINED):] + [
     "_ZN4absl12lts_2026081712log_internal10LogMessagelsIiEERS2_RKT_",
     "_ZN4absl12lts_2026081712log_internal17LogEveryNSecState9ShouldLogEd",
     "_ZN4dcfs10FsyncDirFdERKN7bedrock14FileDescriptorEb",
@@ -16847,6 +17044,66 @@ call_proof(
 )
 
 call_proof(
+    name = "settle",
+    src = "dir_cache_fs.cc",
+    plants = [
+        (
+            "an_unread_row_told_as_settled",
+            "answer",
+            "    all_read = false;\n",
+            "",
+        ),
+        (
+            "an_unread_row_not_asked_again",
+            "not-asked-again",
+            "    identities.NoteReinstated(id);\n" +
+            "    all_read = false;\n",
+            "    all_read = false;\n",
+        ),
+        (
+            "no_row_told_as_unread",
+            "answer",
+            "    if (absl::IsNotFound(row.status())) continue;\n" +
+            "    // Whether the row is there is unknown",
+            "    // Whether the row is there is unknown",
+        ),
+        (
+            "record_left_beside_its_row",
+            "record-left",
+            "      NoteRowBack(id, removed->second);\n" +
+            "      removed_.Erase(id);\n",
+            "      NoteRowBack(id, removed->second);\n",
+        ),
+        (
+            "not_a_written_file_again",
+            "not-a-written-file",
+            "      NoteRowBack(id, removed->second);\n" +
+            "      removed_.Erase(id);\n",
+            "      removed_.Erase(id);\n",
+        ),
+        (
+            "nothing_settled",
+            "read",
+            "  return !HasReinstated() || SettleEachReinstated();\n",
+            "  return true;\n",
+        ),
+    ],
+    replaced = OPEN_STUBS + FORGET_STUBS + NO_SQLITE_STUBS,
+    source = "proof_only/harness_settle.cc",
+    stubs = [
+        ":no_sqlite_stubs",
+        ":forget_stubs",
+        "@bedrock//bedrock/proof:log_stubs",
+        ":open_stubs",
+        ":small_table_stub",
+    ],
+    deps = OPEN_DEPS + [
+        ":forget_ghost",
+        "//dcfs:written_files",
+    ],
+)
+
+call_proof(
     name = "forget_too_many",
     src = "dir_cache_fs.cc",
     defines = ["GIVES=kTooMany"],
@@ -20654,6 +20911,7 @@ INVARIANT_START_WITHOUT = {
     "change-not-owed": "old-rest-not-owed",
     "old-name-not-owed": "old-rest-not-owed",
     "old-absence-not-owed": "old-rest-not-owed",
+    "old-xattrs-not-owed": "old-rest-not-owed",
     "store-not-owed": "store-not-owed",
     "store-to-a-known-one-not-owed": "old-attributes-not-owed",
     "attributes-old": "old-attributes-not-owed",
@@ -27193,6 +27451,7 @@ DISPATCH_STUBS = LOG_STUBS + SMALL_TABLE_STUB + [
     "_ZN4dcfs10DirCacheFS14TakeFailedMakeERKNS_11FuseRequestERKNS_15Protocol" +
     "RequestE",
     "_ZN4dcfs10DirCacheFS15RunDueSyncPointEv",
+    "_ZN4dcfs10DirCacheFS13HasReinstatedEv",
     "_ZN4dcfs10DirCacheFS15ServeMountpointERNS_11FuseRequestERKNS_15Protocol" +
     "RequestENSt3__117basic_string_viewIcNS6_11char_traitsIcEEEEN4absl12lts_" +
     "2026081711FunctionRefIFNSC_6StatusEvEEE",
@@ -27404,6 +27663,20 @@ DISPATCH_PLANTS = {
             "not-settled-once",
             "    fs.SettleReinstated();\n",
             "",
+        ),
+        (
+            "earlier_ones_not_settled",
+            "earlier-ones-not-settled",
+            "      !fs.HasReinstated() || EndsAnOpen(request.op) || " +
+            "fs.SettleReinstated();\n",
+            "      request.op != Op::kOther;\n",
+        ),
+        (
+            "served_past_an_unread_row",
+            "not-one-method",
+            "  if (settled) return absl::OkStatus();\n",
+            "  if (settled || request.op != Op::kOther) return " +
+            "absl::OkStatus();\n",
         ),
         (
             "nothing_reconciled",

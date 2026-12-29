@@ -18,6 +18,7 @@
 #include <utility>
 #include <vector>
 
+#include "absl/base/attributes.h"
 #include "absl/base/nullability.h"
 #include "absl/container/flat_hash_map.h"
 #include "absl/container/flat_hash_set.h"
@@ -325,8 +326,14 @@ class DirCacheFS : private Bookkeeping {
   // RemovedIdentities::NoteReinstated), now that the row's transaction has
   // committed or rolled back, read from the row: there, the record goes
   // (as a recorded LINK's would: LinkRemoved); not there, it stays and
-  // answers for the nodeid. Nothing to do, and no query, if none was.
-  void SettleReinstated();
+  // answers for the nodeid. Nothing to do, and no query, if none was. False if
+  // a row could not be read, of an inode that is then settled at the next call:
+  // what is asked of it before that would go past its row.
+  bool SettleReinstated();
+  // Whether that has anything to do.
+  bool HasReinstated();
+  // ... of those that were: kept out of the call that each request makes twice.
+  ABSL_ATTRIBUTE_NOINLINE bool SettleEachReinstated();
   // At every request's end, after SettleReinstated: writes the held_inodes
   // rows that could not be written (FileHolds::WriteUnmarked); once none is
   // left, RemakeMark. Nothing to do, and no query, if none is.
@@ -1097,6 +1104,15 @@ class DirCacheFS : private Bookkeeping {
   absl::StatusOr<ReplyAttr> FreshAttr(
       InodeId id, ReplyAttr current,
       std::optional<InterruptionPoint> interruption_point = std::nullopt);
+
+  // The attributes of `id`, whose row is `row`, as they are, for whether a
+  // caller holds a capability over its owner and group: where the row's are
+  // unknown they may be those from before a chown that it has no record of.
+  absl::StatusOr<StatFields> OwnerNow(InodeId id, const CachedAttr &row);
+  // Sets whether `caller`, who sets the access ACL of `id`, has CAP_FSETID over
+  // its owner (OwnerNow). An error if that cannot be said.
+  absl::Status SetCapFsetidForAcl(const FuseRequest &req, InodeId id,
+                                  const CachedAttr &row, Credentials &caller);
 
   // What StampAtime may read of the source. A disk that fails may take seconds
   // each time.
