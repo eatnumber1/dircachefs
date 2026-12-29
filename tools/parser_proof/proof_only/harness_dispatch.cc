@@ -8,8 +8,10 @@
 // - it reaches the method of its own opcode and no other, once, with the node
 //   of its header and its own fields, each in its place;
 // - it reaches none where an earlier make failed, where the owners could not be
-//   followed, but for the requests that end an open, and where ServeMountpoint
-//   answers itself; it then gets the errno of that, and else the method's;
+//   followed or the row that an earlier request gave a removed object back
+//   cannot be read (EIO), but for the requests that end an open, and where
+//   ServeMountpoint answers itself; it then gets the errno of that, and else
+//   the method's;
 // - the kernel gets one reply to it, with its unique, and to a FORGET none;
 // - an opcode that dcfs does not serve is answered ENOSYS and reaches no
 //   method; INIT, DESTROY and INTERRUPT, which never come here, get an error;
@@ -26,9 +28,10 @@
 //   these two are told nothing. The two ioctls and what reaches no method are
 //   no request to any of the three. The events are also told once of the errno
 //   that was sent;
-// - around the method, of all but a FORGET: what it reinstated is settled and
-//   what it left unmarked reconciled, once each and before a failure's reply,
-//   and the sides are looked at once exactly where the request is for no
+// - around the method, of all but a FORGET: what earlier ones reinstated is
+//   settled before it, but where it ends an open; what it reinstated is settled
+//   and what it left unmarked reconciled, once each and before a failure's
+//   reply; and the sides are looked at once exactly where the request is for no
 //   mountpoint and first records are marked.
 //
 // Not covered: which body the decoder makes of an opcode (the proofs of
@@ -113,14 +116,16 @@ class Kernel final : public ReplySink {
     ++replies;
     header = Load<struct fuse_out_header>(
         SpanOf(static_cast<const char *>(parts[0].iov_base), sizeof(header)));
-    settled = g_dispatch.settled == 1 && g_dispatch.reconciled == 1;
+    settled = g_dispatch.settled;
+    reconciled = g_dispatch.reconciled;
     if (Either("read")) return absl::OkStatus();
     return AnyErrno();
   }
   int replies = 0;
   struct fuse_out_header header = {};
-  // The last reply came after SettleReinstated and ReconcileUnmarked.
-  bool settled = false;
+  // How often SettleReinstated and ReconcileUnmarked had run at the last reply.
+  int settled = 0;
+  int reconciled = 0;
 };
 
 // What the protocol events and the interruption points are told.
@@ -402,6 +407,8 @@ class Dispatched {
     new (&(mounts_.value.*MemberOf(IdMapTag()))) SourceIdMap();
     if (Either("no-clock")) g_dispatch.clock_failed = AnyError();
     if (Either("made-before")) g_dispatch.failed_make = AnyError();
+    g_dispatch.reinstated = Either("reinstated");
+    g_dispatch.unsettled = g_dispatch.reinstated && Either("unsettled");
     g_dispatch.mountpoint = Either("mountpoint");
     if (Either("idmapped")) {
       if (Either("not-followed")) g_dispatch.not_followed = AnyError();
@@ -505,10 +512,12 @@ void ProveNoMethod() {
 }
 
 // The one that answers a request which goes through the steps before a method:
-// the errno, and whether the method is reached.
+// the errno, whether the method is reached, and how often what was reinstated
+// is settled: before the method, and at the end.
 struct Outcome {
-  int error;
-  bool reached;
+  int error = 0;
+  bool reached = false;
+  int settled = 1;
 };
 Outcome OutcomeOf(Op op) {
   if (g_dispatch.failed_make != 0) {
@@ -518,9 +527,15 @@ Outcome OutcomeOf(Op op) {
   if (g_dispatch.not_followed != 0 && !ends) {
     return {.error = g_dispatch.not_followed, .reached = false};
   }
+  int before = g_dispatch.reinstated && !ends ? 1 : 0;
+  if (g_dispatch.unsettled && !ends) {
+    return {.error = EIO, .reached = false, .settled = before + 1};
+  }
   Check(g_dispatch.served_there == (g_dispatch.mountpoint ? 1 : 0),
         "past-the-mountpoint");
-  return {.error = g_dispatch.answer, .reached = !g_dispatch.answered_there};
+  return {.error = g_dispatch.answer,
+          .reached = !g_dispatch.answered_there,
+          .settled = before + 1};
 }
 
 // A FORGET, or many: told one by one, and never answered.
@@ -544,6 +559,8 @@ void CheckAnswered(const Dispatched &run, Op op, const Call &expected) {
   Outcome outcome = OutcomeOf(op);
   Check(g_dispatch.calls == (outcome.reached ? 1 : 0), "not-one-method");
   if (outcome.reached) CheckCall(expected);
+  Check(!outcome.reached || g_dispatch.settled_before == outcome.settled - 1,
+        "earlier-ones-not-settled");
   CheckReply(run, ToldAs(outcome.error));
   Check(run.events.frames == 1 && run.events.frames_ended == 1,
         "not-one-frame");
@@ -556,9 +573,11 @@ void CheckAnswered(const Dispatched &run, Op op, const Call &expected) {
   Check(g_dispatch.spinups_answered == 1, "not-one-answer-counted");
   CheckTold(g_dispatch.spinups_request, run.events.told);
   Check(g_dispatch.spinups_errnum == run.events.sent, "counted-another-errno");
-  Check(g_dispatch.settled == 1, "not-settled-once");
+  Check(g_dispatch.settled == outcome.settled, "not-settled-once");
   Check(g_dispatch.reconciled == 1, "not-reconciled-once");
-  Check(run.kernel.header.error == 0 || run.kernel.settled,
+  Check(run.kernel.header.error == 0 ||
+            (run.kernel.settled == g_dispatch.settled &&
+             run.kernel.reconciled == g_dispatch.reconciled),
         "a-failure-before-it-settled");
   Check(g_dispatch.looks == (run.LooksAtSides() ? 1 : 0), "not-one-look");
 }
