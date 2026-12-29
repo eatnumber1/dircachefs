@@ -20,6 +20,9 @@ stand-ins for Linux and libc. `tools/sqlite_proof` proves (measured):
 | `set_negative` | name of 2 bytes that the cache lacks | `SetNegative` succeeds, the name is then absent, and the names `ab` and `zz` of the same directory are as they were | 86 s, 7.6 GB |
 | `set_negative_cached` | each of those two names | the same, of the other one | 34 s, 3.9 GB |
 | `set_negative_fails` | one system call that fails with EIO, or none | all or nothing: OK and absent, or an error and as it was; the other name is as it was | 46 s, 7.4 GB |
+| `power_loss_at_*`, `power_loss_after` | the power goes at any sync of two commits (`SetNegative`, not synced, then `BeginRemove`, synced), or after them. Any of the writes since the sync before is the first that the disk lacks, a run for each: it has all of those before it, of that one the first half or nothing, and any bytes where the later ones were, so any combination of them and of their sectors | another connection then recovers all of a commit or nothing of it, never the second without the first, and both once `BeginRemove` has said OK | 22 runs, 35 to 95 s, 7.2 GB each |
+| `power_loss_checkpoint_at_*`, `power_loss_checkpoint_after` | the same with a checkpoint between the two, after which the log begins again; where the writes to the database file were, the disk has any bytes | the same; the second commit is not there if the power went before it began; and the first one is from the moment that the checkpoint's first sync has succeeded | 24 runs of the same size |
+| `power_loss_failed_sync` | the sync of `BeginRemove` says EIO, then the power goes | it says no OK; the disk is what it is in `power_loss_at_1_*`, so its commit may be there, but only whole | one run of the same size |
 | `get_attr`, `get_attr_and_handle`, `present_name` | nodeid; one system call that fails with EIO, or none | a row that is there is answered as it is; NotFound (or no name) only where there is none; any other error only if a call failed | 16 s, 2.3 GB; the last 11 s |
 | `mark_attrs_unknown` | nodeid | `MarkAttrsUnknown` says OK only of a row that is there, and NotFound only where there is none; that row's attributes are then not current; else `GetAttr` says of every row what it did | 36 s, 7.4 GB |
 | `mark_attrs_unknown_fails` | one system call that fails with EIO, or none, for one file | the same, but `GetAttr` is asked of that file and its directory alone; any other error only if a call failed | 28 s, 7.6 GB |
@@ -128,7 +131,9 @@ SQLite says of a read that fails with EIO that the database is corrupt
 (`SQLITE_CORRUPT`), so the failed call said to be no row is broken in dcfs's
 code for that. A failed step taken for done is not found in the reads, and does
 no harm there: `ReadRow` asks `sqlite3_reset` too, which says it again. In
-SQLite: a comparison of keys that reads one byte of two, a row in conflict left
+SQLite: a commit that is not synced, a checkpoint that does not sync the log, or
+the database, a recovery that looks at no checksum, or takes half a transaction,
+a comparison of keys that reads one byte of two, a row in conflict left
 as it was, a failed commit reported as done, and, for one nodeid of the 2^64, a
 read and a write one byte past a block of the heap.
 
@@ -324,9 +329,15 @@ read and a write one byte past a block of the heap.
   (13 GB), not in a find: a proof that fails can cost more than one that holds.
 - Names of an unknown length were not tried, nor were tables of many pages, a
   checkpoint in the middle, a second writer, or SQLite's parser on unknown SQL.
-- Not a crash. A model of what a power loss leaves of the files, and a recovery
-  by the second connection, would go in `os_stubs.cc`; the recovery reads the
-  whole log with its checksums, at a cost not known.
+- Of a power loss (`power_loss_*`): that the disk honours a flush is assumed.
+  Of the first entry of the log that is lost, the disk has the first half or
+  nothing; for another part of its sectors the proof relies on SQLite's
+  checksum, which can miss one in 2^64. (A proof for every part would be of the
+  bytes of these two commits alone.) That no sync succeeds after one that failed
+  is what dcfs and its VFS see to: with one that does, Linux may have dropped
+  the earlier writes.
+  A file is as long as if none of the later writes were there,
+  or all, and never between.
 
 ## What it is for
 

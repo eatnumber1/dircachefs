@@ -193,6 +193,9 @@ inline constexpr std::string_view kSqlOfARowThatIs =
 // root's, and leaves it there. The setup prepares it in BehindWorld().
 absl::Status ReadFirstOfRows(Context &ctx);
 
+// What a harness has the setup do last, natively; nothing if it has none.
+void EndOfSetup();
+
 // The world of the setup, for `main`.
 Context &World();
 

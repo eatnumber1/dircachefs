@@ -7,8 +7,8 @@
 //    bytes. A read gives what was last written and a write lands whole, or the
 //    call fails and nothing is written (os_ghost.h says which call fails). An
 //    mmap is the file's own bytes, so what one writes there the other reads.
-//    No power loss: a sync is only noted (AllSynced), and no proof here says
-//    what a crash leaves.
+//    What a crash leaves is LosePower's; without it a sync is only noted
+//    (AllSynced).
 // 2. One process, one thread. No other holds a lock, so a lock is given and
 //    one asked about is free; the pthread calls do nothing, and no thread can
 //    be started.
@@ -33,9 +33,11 @@
 #include <cstdint>
 #include <ctime>
 #include <iterator>
+#include <span>
 #include <utility>
 
 #include "absl/base/nullability.h"
+#include "bedrock/proof/crucible.h"
 #include "tools/sqlite_proof/proof_only/os_ghost.h"
 
 namespace dcfs {
@@ -44,6 +46,15 @@ constinit OsGhost g_os;
 
 // NOLINTNEXTLINE(misc-use-internal-linkage): heap.cc defines it, by this name.
 void *absl_nonnull NewMemory(size_t count, size_t size) __asm__("calloc");
+
+// One operation to crux, and not one for each byte as std::copy is here.
+// NOLINTBEGIN(misc-use-internal-linkage): the linker resolves these names.
+void *absl_nonnull CopyBytes(void *absl_nonnull to,
+                             const void *absl_nonnull from,
+                             size_t size) __asm__("memcpy");
+void *absl_nonnull FillBytes(void *absl_nonnull to, int byte,
+                             size_t size) __asm__("memset");
+// NOLINTEND(misc-use-internal-linkage)
 
 namespace {
 
@@ -68,6 +79,27 @@ struct File {
   bool unsynced = false;  // written while g_os.armed, and not synced since
 };
 
+// A write since the last sync of the one file that has any.
+struct Write {
+  int64_t start = 0;
+  int64_t end = 0;
+};
+// More than the most that a run has (BUILD.bazel).
+constexpr size_t kMostWrites = 32;
+
+// What the disk has of that file.
+struct Disk {
+  bool noted = false;
+  File *absl_nullable file = nullptr;
+  // It, as of the last sync.
+  File synced;
+  std::array<Write, kMostWrites> writes = {};
+  size_t count = 0;
+  // What is left once the power has gone.
+  bool cut = false;
+  std::array<File, kFiles> left = {};
+};
+
 struct Descriptor {
   bool open = false;
   int file = 0;
@@ -79,6 +111,8 @@ constinit std::array<Descriptor, kDescriptors> g_descriptors;
 constinit int g_errno = 0;
 // The read mark that is locked exclusively, by its byte, or 0.
 constinit int64_t g_exclusive_mark = 0;
+
+constinit Disk g_disk;
 
 int Error(int error) {
   g_errno = error;
@@ -156,6 +190,16 @@ int Create(const uint8_t *absl_nonnull name) {
   return Error(ENOSPC);
 }
 
+bool EndsWithShm(const uint8_t *absl_nonnull name) {
+  constexpr std::array<uint8_t, 5> kEnd = {'-', 's', 'h', 'm', 0};
+  size_t size = 0;
+  while (At(name, size) != 0) ++size;
+  return size >= kEnd.size() &&
+         SameText(
+             std::next(name, static_cast<ptrdiff_t>(size + 1 - kEnd.size())),
+             kEnd.data());
+}
+
 int StatOf(int file, struct stat64 &st) {
   constexpr mode_t kMode = 0600;
   st = {};
@@ -189,7 +233,99 @@ size_t Span(const uint8_t *absl_nonnull text, const uint8_t *absl_nonnull set,
   return size;
 }
 
+void Copy(uint8_t *absl_nullable to, const uint8_t *absl_nullable from,
+          int64_t start, int64_t end) {
+  if (start >= end || to == nullptr || from == nullptr) return;
+  CopyBytes(std::next(to, start), std::next(from, start),
+            static_cast<size_t>(end - start));
+}
+void Clear(File &file) {
+  uint8_t *data = file.data;
+  if (data != nullptr) FillBytes(data, 0, static_cast<size_t>(file.size));
+}
+
+// Its bytes are as well.
+File CopyOf(const File &file) {
+  File copy = file;
+  if (file.data == nullptr) return copy;
+  copy.data = static_cast<uint8_t *>(NewMemory(1, size_t{kCapacity}));
+  Copy(copy.data, file.data, 0, file.size);
+  return copy;
+}
+
+// Before `file` is written from `start` to `end`.
+void NoteWrite(File &file, int64_t start, int64_t end) {
+  if (!g_disk.noted || g_disk.cut) return;
+  if (g_disk.file == nullptr) {
+    g_disk.file = &file;
+    g_disk.synced = CopyOf(file);
+  }
+  CrucibleAssert(g_disk.file == &file ? 1 : 0, "two-files-not-synced",
+                 __LINE__);
+  if (g_disk.file != &file || g_disk.count == kMostWrites) __builtin_trap();
+  // Else what an earlier write gave would be gone from `file` (Leave).
+  bool overlaps = std::ranges::any_of(
+      std::span(g_disk.writes).first(g_disk.count), [&](const Write &write) {
+        return start < write.end && write.start < end;
+      });
+  CrucibleAssert(overlaps ? 0 : 1, "two-writes-of-a-place", __LINE__);
+  g_disk.writes[g_disk.count++] = {.start = start, .end = end};
+}
+
+// Puts what the disk may have of write `i` into `left`. If the file is not
+// `longer`, it has nothing of those after the first that is lost.
+void Leave(size_t i, bool longer, File &left) {
+  Write write = g_disk.writes[i];
+  if (g_os.lost < i || (g_os.lost == i && g_os.lost_is_any)) {
+    if (!longer) return;
+    CrucibleHavocMemory(std::next(left.data, write.start),
+                        static_cast<size_t>(write.end - write.start));
+  } else {
+    if (g_os.lost == i) {
+      if (CrucibleInt8("the disk has its first half") == 0) return;
+      write.end = write.start + ((write.end - write.start) / 2);
+    }
+    Copy(left.data, g_disk.file->data, write.start, write.end);
+  }
+  left.size = std::max(left.size, write.end);
+}
+
+// Notes what the disk has when the power goes now, of every file: the program
+// goes on, and may write to any.
+void Cut() {
+  if (g_disk.cut) return;
+  g_disk.cut = true;
+  g_os.unsynced_writes = g_disk.count;
+  for (size_t i = 0; i < g_files.size(); ++i) {
+    bool synced = &g_files[i] != g_disk.file;
+    g_disk.left[i] = synced ? CopyOf(g_files[i]) : g_disk.synced;
+    if (synced) continue;
+    bool longer = CrucibleInt8("the disk has the size after it") != 0;
+    for (size_t j = 0; j < g_disk.count; ++j) Leave(j, longer, g_disk.left[i]);
+  }
+}
+
 }  // namespace
+
+void NoteWrites() { g_disk.noted = true; }
+
+void LosePower() {
+  Cut();
+  g_exclusive_mark = 0;
+  for (size_t i = 0; i < g_files.size(); ++i) {
+    File &file = g_files[i];
+    if (!file.exists) continue;
+    if (EndsWithShm(file.name.data())) {
+      Clear(file);
+      continue;
+    }
+    // The bytes stay where they are, which a mapping may know.
+    const File &left = g_disk.left[i];
+    CrucibleAssert(left.exists ? 1 : 0, "made-after-the-cut", __LINE__);
+    Copy(file.data, left.data, 0, kCapacity);
+    file.size = left.size;
+  }
+}
 
 bool AllSynced() {
   return std::ranges::none_of(
@@ -279,6 +415,7 @@ int64_t OsPwrite(int fd, const uint8_t *absl_nonnull from, size_t size,
   File &file = FileOf(fd);
   int64_t end = at + static_cast<int64_t>(size);
   if (end > kCapacity) return Error(ENOSPC);
+  NoteWrite(file, at, end);
   std::copy(from, std::next(from, static_cast<ptrdiff_t>(size)),
             std::next(file.data, at));
   file.size = std::max(file.size, end);
@@ -291,6 +428,8 @@ int OsTruncate(int fd, int64_t size) {
   if (Fails()) return -1;
   File &file = FileOf(fd);
   if (size > kCapacity) return Error(ENOSPC);
+  // That a truncation is lost is not in here (NoteWrites).
+  if (g_disk.noted && size < file.size) __builtin_trap();
   // Past the end there are zeros already (Create).
   for (int64_t i = size; i < file.size; ++i) *std::next(file.data, i) = 0;
   file.size = size;
@@ -301,6 +440,16 @@ int OsTruncate(int fd, int64_t size) {
 int OsSync(int fd) __asm__("fsync");
 int OsSync(int fd) {
   if (Fails()) return -1;
+  if (g_disk.noted) {
+    int64_t sync = g_os.syncs++;
+    if (sync == g_os.fail_at_sync) return Error(EIO);
+    if (sync == g_os.cut_at_sync) Cut();
+  }
+  if (!g_disk.cut && g_disk.file == &FileOf(fd)) {
+    // The next write notes the file as it is now.
+    g_disk.file = nullptr;
+    g_disk.count = 0;
+  }
   FileOf(fd).unsynced = false;
   return 0;
 }
