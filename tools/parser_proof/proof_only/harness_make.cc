@@ -198,7 +198,7 @@ absl::Status Request(DirCacheFS &fs, FuseRequest &request) {
 void Prove() {
   g_names.on_nfs = kIsNfs;
 #ifdef QUIET
-  g_nfs_names.quiet = true;
+  g_nfs_names.directories[kOldDirectory].quiet = true;
 #endif
   g_names.one_name = true;
   g_names.gives_a_name = true;

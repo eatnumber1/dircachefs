@@ -33,7 +33,11 @@ constexpr uint64_t kWaitingIno = 20;
 
 NfsDirectory &DirectoryOf(InodeId id) {
   size_t at = PlaceOf(id);
-  Check(at == kOldDirectory || at == kNewDirectory, "other-directory");
+  // (A rename may replace the last.)
+  Check(at == kOldDirectory || at == kNewDirectory ||
+            (at == kDestination && !g_names.one_name &&
+             g_names.objects[at].is_dir),
+        "other-directory");
   return g_nfs_names.directories[at];
 }
 
@@ -61,21 +65,19 @@ void Changed(size_t at, bool made_a_name) {
   if (made_a_name) Suspect(at);
 }
 
-// A change that dcfs makes of a hidden name in `directory` by itself, of the
-// file `kDestination` if it is `of_the_object`, or one that fails before it
-// begins or after. It is a mutation as BeginMutation's stub has it. Whether it
-// was made.
-bool ChangedByDcfs(InodeId directory, bool of_the_object) {
+}  // namespace
+
+bool ChangedByDcfs(InodeId directory, std::optional<size_t> file) {
   size_t at = PlaceOf(directory);
-  bool of_a_row = of_the_object && g_names.db.rows[kDestination].present;
+  bool of_a_row = file.has_value() && g_names.db.rows[*file].present;
   bool fails = Fails("hidden-name-stays");
   Assume(fails || g_names.db.rows[at].present);
   // Of what is durably dirty already the mark needs no sync.
   bool on_disk = g_names.on_disk.dirty_rows[at].dirty &&
-                 (!of_a_row || g_names.on_disk.dirty_rows[kDestination].dirty);
+                 (!of_a_row || g_names.on_disk.dirty_rows[*file].dirty);
   NamesDatabase before = g_names.db;
   MadeUnknown(at);
-  if (of_a_row) MadeUnknown(kDestination);
+  if (of_a_row) MadeUnknown(*file);
   if (fails && Either("not-begun")) {
     // (It may be on the disk all the same.)
     FailedCommit(before);
@@ -85,14 +87,17 @@ bool ChangedByDcfs(InodeId directory, bool of_the_object) {
   Committed(!on_disk);
   bool made_a_name = Either("client-made-a-name");
   Changed(at, made_a_name);
-  if (of_a_row) Changed(kDestination, made_a_name);
-  if (!fails || Either("time-kept-in-vain")) {
+  if (of_a_row) Changed(*file, made_a_name);
+  // (After the request's own change the time that is kept is of that.)
+  if (!g_names.asked && (!fails || Either("time-kept-in-vain"))) {
     g_nfs_names.directories[at].time_kept = true;
   }
   if (fails) MayForget(directory);
   CheckTheNamesAreTrue();
   return !fails;
 }
+
+namespace {
 
 // The rename that gives a name back moves the times of the directory and the
 // file's time of change.
@@ -202,7 +207,9 @@ std::optional<absl::Time> HiddenFiles::KeptTime(uint64_t ino) const {
   return std::nullopt;
 }
 void HiddenFiles::DropTime(int64_t directory) {
-  DirectoryOf(directory).time_kept = false;
+  // (A rename may have replaced nothing.)
+  if (directory == 0) return;
+  g_nfs_names.directories[PlaceOf(directory)].time_kept = false;
 }
 // NOLINTEND(readability-convert-member-functions-to-static)
 
@@ -214,13 +221,17 @@ Raw<bool> HasName(Context &, InodeId dir, std::string_view) __asm__(
     "_ZN4dcfs13ServerHasNameERNS_7ContextElNSt3__117basic_string_viewIcNS2_"
     "11char_traitsIcEEEE");
 Raw<bool> HasName(Context &, InodeId dir, std::string_view) {
-  Check(g_names.asked && !g_names.in_flight, "asked-early");
+  // (Of a rename it is asked at once.)
+  Check(g_names.asked && g_names.in_flight != g_names.gives_a_name,
+        "asked-early");
   Check(dir == kIds[g_names.directory[0]], "asked-of-another");
   if (Fails("ask-of-the-name")) {
     MayForget(dir);
     return {Inlined(AnyErrno()), false};
   }
   g_nfs_names.is_there = g_names.holds[0] != 0;
+  // The server did the rename, though the client was told that it failed.
+  if (!g_names.gives_a_name && !g_nfs_names.is_there) g_names.done = true;
   return {Inlined(0), g_nfs_names.is_there};
 }
 
@@ -239,7 +250,9 @@ void RemoveHiddenName(void *absl_nonnull, HiddenFiles &,
             (of_the_object ? uint64_t{kIds[kDestination]} : kWaitingIno),
         "needed-file-lost");
   directory.waiting_tried = true;
-  static_cast<void>(ChangedByDcfs(hidden.name.directory, of_the_object));
+  static_cast<void>(ChangedByDcfs(
+      hidden.name.directory,
+      of_the_object ? std::optional<size_t>(kDestination) : std::nullopt));
 }
 
 // (NameToChange is private too: this is what it holds.)
@@ -247,6 +260,19 @@ struct NameInTheWay {
   InodeId directory;
   std::string_view name;
 };
+namespace {
+
+// ... of any file: another than those of the request, or one.
+bool AnyIsChangedByDcfs(InodeId directory) {
+  if (Either("of-the-object")) return ChangedByDcfs(directory, kDestination);
+  if (!g_names.one_name && Either("of-the-moved")) {
+    return ChangedByDcfs(directory, kSource);
+  }
+  return ChangedByDcfs(directory, std::nullopt);
+}
+
+}  // namespace
+
 // A hidden name that a program is to make moves, if there is one. It may be the
 // request's own object's, or of any other file.
 absl::Status
@@ -255,9 +281,9 @@ GiveWay(void *absl_nonnull fs, HiddenFiles &, const NameInTheWay &name) __asm__(
 absl::Status GiveWay(void *absl_nonnull, HiddenFiles &,
                      const NameInTheWay &name) {
   CheckIsBefore();
-  static_cast<void>(DirectoryOf(name.directory));
-  if (!g_nfs_names.quiet && Either("a-hidden-name-in-the-way") &&
-      !ChangedByDcfs(name.directory, Either("of-the-object"))) {
+  if (!DirectoryOf(name.directory).quiet &&
+      Either("a-hidden-name-in-the-way") &&
+      !AnyIsChangedByDcfs(name.directory)) {
     return Told(AnyErrno());
   }
   g_nfs_names.way_given[name.name == "a" ? 0 : 1] = true;
