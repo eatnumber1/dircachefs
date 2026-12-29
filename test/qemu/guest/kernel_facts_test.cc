@@ -2157,6 +2157,9 @@ struct RecordingGrants {
   // FUSE_DO_READDIRPLUS: directory reads send FUSE_READDIRPLUS so the server
   // can return entry attributes alongside names.
   bool do_readdirplus = false;
+  // When true, LOOKUP replies carry a zero entry timeout so every walk
+  // revalidates the dentry (fs/fuse/dir.c:fuse_dentry_revalidate).
+  bool zero_entry_timeout = false;
   // The served file's group; its owner is root.
   gid_t file_gid = 0;
 };
@@ -2303,6 +2306,18 @@ class RecordingFuseServer {
     lseek_enosys_ = enosys;
   }
 
+  // Overrides the reply to FUSE_IOCTL (other than FS_IOC_SHUTDOWN): returns
+  // `result` and `out` bytes verbatim when set.
+  struct IoctlOverride {
+    int32_t result = 0;
+    std::string out;
+  };
+  void SetIoctlReply(std::optional<IoctlOverride> reply)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(!mutex_) {
+    absl::MutexLock lock(mutex_);
+    ioctl_reply_ = std::move(reply);
+  }
+
   // Total nlookup forgotten for `nodeid` across FUSE_FORGET and
   // FUSE_BATCH_FORGET so far.
   uint64_t ForgetCount(uint64_t nodeid) ABSL_EXCLUSIVE_LOCKS_REQUIRED(!mutex_) {
@@ -2349,6 +2364,12 @@ class RecordingFuseServer {
   bool LseekEnosys() ABSL_EXCLUSIVE_LOCKS_REQUIRED(!mutex_) {
     absl::MutexLock lock(mutex_);
     return lseek_enosys_;
+  }
+
+  std::optional<IoctlOverride> IoctlReply()
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(!mutex_) {
+    absl::MutexLock lock(mutex_);
+    return ioctl_reply_;
   }
 
   void RecordForget(uint64_t nodeid, uint64_t nlookup)
@@ -2422,6 +2443,8 @@ class RecordingFuseServer {
   static std::string IoctlRecord(uint32_t cmd) {
     if (cmd == FS_IOC_FSGETXATTR) return "IOCTL FS_IOC_FSGETXATTR";
     if (cmd == FS_IOC_SETFLAGS) return "IOCTL FS_IOC_SETFLAGS";
+    if (cmd == FITRIM) return "IOCTL FITRIM";
+    if (cmd == FS_IOC_SETFSLABEL) return "IOCTL FS_IOC_SETFSLABEL";
     return absl::StrFormat("IOCTL %#x", cmd);
   }
 
@@ -2464,6 +2487,14 @@ class RecordingFuseServer {
       return;
     }
     RecordChecked(header, IoctlRecord(in.cmd));
+    if (std::optional<IoctlOverride> custom = IoctlReply();
+        custom.has_value()) {
+      out.result = custom->result;
+      std::string bytes(reinterpret_cast<const char *>(&out), sizeof(out));
+      bytes.append(custom->out);
+      Reply(header, bytes.data(), bytes.size());
+      return;
+    }
     std::string bytes(reinterpret_cast<const char *>(&out), sizeof(out));
     bytes.append(in.out_size, '\0');
     Reply(header, bytes.data(), bytes.size());
@@ -2549,6 +2580,10 @@ class RecordingFuseServer {
     out.generation = 1;
     out.entry_valid = kLongestSeconds;
     out.entry_valid_nsec = kLongestNanoseconds;
+    if (grants_.zero_entry_timeout) {
+      out.entry_valid = 0;
+      out.entry_valid_nsec = 0;
+    }
     out.attr_valid = kLongestSeconds;
     out.attr_valid_nsec = kLongestNanoseconds;
     out.attr = AttrOf(nodeid);
@@ -2881,6 +2916,7 @@ class RecordingFuseServer {
   uint64_t dot_reply_nodeid_ ABSL_GUARDED_BY(mutex_) = 0;
   std::deque<int> open_errors_ ABSL_GUARDED_BY(mutex_);
   bool lseek_enosys_ ABSL_GUARDED_BY(mutex_) = true;
+  std::optional<IoctlOverride> ioctl_reply_ ABSL_GUARDED_BY(mutex_);
   std::vector<std::pair<uint64_t, uint64_t>> forgets_ ABSL_GUARDED_BY(mutex_);
   // Last, so that it starts once the members it uses are made.
   std::thread serving_;
@@ -3047,6 +3083,22 @@ TEST(FuseTimeoutFactsTest, TheLongestTimeoutHasNotEndedAtTheNextWalk) {
   ASSERT_THAT(syscalls::stat(server->File()), IsOk());
   ASSERT_EQ(StatusToErrno(syscalls::stat(missing).status()), ENOENT);
   EXPECT_THAT(server->TakeWalks(), IsEmpty()) << "the second walks asked again";
+}
+
+// An entry replied with entry_timeout 0 is expired at the next walk:
+// fs/fuse/dir.c:fuse_dentry_revalidate sends FUSE_LOOKUP again on every walk
+// (Linux v6.12, v6.18 and v7.3-rc7).
+TEST(FuseTimeoutFactsTest, AZeroEntryTimeoutAsksOnEveryWalk) {
+  ASSERT_OK_AND_ASSIGN(
+      std::unique_ptr<RecordingFuseServer> server,
+      RecordingFuseServer::Mount(Path(TestTmp(), "zero_entry_timeout"),
+                                 kAsDcfsMounts, {.zero_entry_timeout = true}));
+  ASSERT_THAT(syscalls::stat(server->File()), IsOk());
+  EXPECT_THAT(server->TakeWalks(),
+              IsSupersetOf({absl::StrCat("LOOKUP ", kRecordedFile)}));
+  ASSERT_THAT(syscalls::stat(server->File()), IsOk());
+  EXPECT_THAT(server->TakeWalks(),
+              IsSupersetOf({absl::StrCat("LOOKUP ", kRecordedFile)}));
 }
 
 TEST(FuseRequestFactsTest, AChangeRemovesTheCapabilityThroughTheMountFirst) {
@@ -3350,6 +3402,39 @@ TEST(FuseRequestFactsTest, LseekDataAndHoleOnly) {
               ElementsAre(absl::StrCat("LSEEK ", kSeekData, " at 0 by 0")));
 }
 
+// fs/fuse/ioctl.c:fuse_do_ioctl copies the reply's output bytes into the
+// caller's buffer before returning outarg.result, even when result is a
+// negative errno; an empty reply leaves the caller's buffer untouched
+// (Linux v6.12, v6.18 and v7.3-rc7).
+TEST(FuseRequestFactsTest, IoctlCopiesReplyBytesOutEvenOnError) {
+  ASSERT_OK_AND_ASSIGN(
+      std::unique_ptr<RecordingFuseServer> server,
+      RecordingFuseServer::Mount(Path(TestTmp(), "recording_ioctl_err"),
+                                 kAsDcfsMounts));
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor dir,
+      syscalls::open(server->Mountpoint(), O_RDONLY | O_DIRECTORY));
+  constexpr uint64_t kInitialLen = 4096;
+  constexpr uint64_t kReplyLen = 12345;
+
+  // Non-empty reply with -EIO: bytes are copied out and the call returns EIO.
+  struct fstrim_range reply_range = {.start = 0, .len = kReplyLen, .minlen = 0};
+  server->SetIoctlReply(RecordingFuseServer::IoctlOverride{
+      .result = -EIO,
+      .out = std::string(reinterpret_cast<const char *>(&reply_range),
+                         sizeof(reply_range))});
+  struct fstrim_range range = {.start = 0, .len = kInitialLen, .minlen = 0};
+  EXPECT_EQ(StatusToErrno(BackingIoctl<FITRIM>(dir, &range).status()), EIO);
+  EXPECT_EQ(range.len, kReplyLen);
+
+  // Empty reply with -EIO: caller's buffer stays untouched.
+  server->SetIoctlReply(
+      RecordingFuseServer::IoctlOverride{.result = -EIO, .out = ""});
+  range = {.start = 0, .len = kInitialLen, .minlen = 0};
+  EXPECT_EQ(StatusToErrno(BackingIoctl<FITRIM>(dir, &range).status()), EIO);
+  EXPECT_EQ(range.len, kInitialLen);
+}
+
 // A name longer than the backing's statfs f_namelen is refused with
 // ENAMETOOLONG on lookup (ext4, xfs and btrfs: fs/ext4/namei.c:ext4_lookup,
 // fs/xfs/xfs_iops.c:xfs_vn_lookup, fs/btrfs/inode.c:btrfs_lookup), while a
@@ -3528,6 +3613,34 @@ TEST(FuseCheckedCapabilityFactsTest,
   EXPECT_THAT(server->TakeChecked("IOCTL"),
               ElementsAre("IOCTL FS_IOC_FSGETXATTR by 0",
                           "IOCTL FS_IOC_SETFLAGS by 0"));
+}
+
+// FITRIM and FS_IOC_SETFSLABEL are not checked for CAP_SYS_ADMIN on the FUSE
+// side (fs/fuse/ioctl.c:fuse_do_ioctl, Linux v6.12, v6.18 and v7.3-rc7): a
+// root without CAP_SYS_ADMIN reaches the server, which must enforce the
+// caller's own capabilities.
+TEST(FuseCheckedCapabilityFactsTest, FitrimAndSetLabelReachTheServer) {
+  ASSERT_OK_AND_ASSIGN(
+      std::unique_ptr<RecordingFuseServer> server,
+      RecordingFuseServer::Mount(Path(TestTmp(), "checked_fs_ioctls"),
+                                 kAsDcfsMounts));
+  std::string dir_path = server->Mountpoint();
+  auto trim = [&]() -> absl::Status {
+    ASSIGN_OR_RETURN(FileDescriptor fd,
+                     syscalls::open(dir_path, O_RDONLY | O_DIRECTORY));
+    struct fstrim_range range = {};
+    return BackingIoctl<FITRIM>(fd, &range).status();
+  };
+  auto set_label = [&]() -> absl::Status {
+    ASSIGN_OR_RETURN(FileDescriptor fd,
+                     syscalls::open(dir_path, O_RDONLY | O_DIRECTORY));
+    std::array<char, FSLABEL_MAX> label = {};
+    return BackingIoctl<FS_IOC_SETFSLABEL>(fd, label.data()).status();
+  };
+  EXPECT_EQ(ResultWithout(CAP_SYS_ADMIN, trim), "ok");
+  EXPECT_EQ(ResultWithout(CAP_SYS_ADMIN, set_label), "ok");
+  EXPECT_THAT(server->TakeChecked("IOCTL"),
+              ElementsAre("IOCTL FITRIM by 0", "IOCTL FS_IOC_SETFSLABEL by 0"));
 }
 
 // ---------------------------------------------------------------------------

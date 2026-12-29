@@ -406,6 +406,7 @@ absl::StatusOr<InitChoice> DirCacheFS::Init(const InitOffer &offer) {
 
   // A kernel without passthrough is a missing capability with a fallback.
   // The kernel's flag names (include/uapi/linux/fuse.h).
+  // Read, not pinned: nothing rests on it
   LOG(LEVEL(passthrough ? absl::LogSeverity::kInfo
                         : absl::LogSeverity::kWarning))
       << "FUSE kernel protocol " << offer.major << "." << offer.minor
@@ -579,6 +580,7 @@ void DirCacheFS::EndHoldsNothingCanStoreTo() {
   // OverAnOverlayfsAMappingIsNotCounted), nor, on 6.12, this mount
   // (ovl_open_realfile's path is overlayfs's): every file stays held. So it
   // does where the answers may wait for a server.
+  // Pinned: LeaseFactsTest.OverAnOverlayfsAMappingIsNotCounted
   bool tells = opts_.backing_stack_depth == StackDepth{} &&
                ctx_.filesystem.inode_answers_from_memory;
   written_.ForEach([&](InodeId id, bool /*holds*/) {
@@ -1400,6 +1402,7 @@ absl::StatusOr<EntryReply> DirCacheFS::StubEntry(InodeId id) {
   if (IsSubvolumeStub(id)) entry.attr_timeout = absl::ZeroDuration();
   // Each walk of a made placeholder's name looks it up again (fs/fuse/dir.c:
   // fuse_dentry_revalidate), which makes a new one (PlaceholderAttr).
+  // Pinned: FuseTimeoutFactsTest.AZeroEntryTimeoutAsksOnEveryWalk
   if (IsMadePlaceholder(id)) {
     entry.attr_timeout = absl::ZeroDuration();
     entry.entry_timeout = absl::ZeroDuration();
@@ -1455,6 +1458,7 @@ absl::StatusOr<ReplyAttr> DirCacheFS::PlaceholderAttr(
   attr.st.st_blocks = 0;
   // The superblock's block size (fs/stat.c:generic_fillattr), as the
   // parent's.
+  // Pinned: SubvolFactsTest.APlaceholderIsMadeAnewAtEachInstantiation
   attr.st.st_blksize = parent->attr.st_blksize;
   attr.st.st_uid = parent->attr.st_uid;
   attr.st.st_gid = parent->attr.st_gid;
@@ -2791,6 +2795,7 @@ absl::Status DirCacheFS::Setattr(FuseRequest &req, InodeId id,
   // which always comes while the file is open for writing; then only the
   // caller's system call tells them apart (docs/design.md, "Caller
   // credentials").
+  // Pinned: CapabilityRemovalFactsTest.AChangeGoesOnIfTheRemovalIsNotSupported
   bool write_removal = SetsNothing(update) && holds_.IsWriting(id) &&
                        !req.CallerIsShownInAChownOfNobodyNew(opts_.proc_dir);
   if (write_removal) {
@@ -6191,6 +6196,7 @@ namespace {
 
 // The prefix of the trusted.* xattr names (include/uapi/linux/xattr.h:
 // XATTR_TRUSTED_PREFIX (Linux v7.3-rc7)).
+// Pinned: FilesystemAnswersFactsTest.OnlyBtrfsListsTrustedNamesToAnyone
 constexpr std::string_view kTrustedXattrPrefix = "trusted.";
 
 bool IsTrustedXattr(std::string_view name) {
@@ -6844,6 +6850,7 @@ absl::Status DirCacheFS::Ioctl(FuseRequest &req, InodeId id, unsigned int cmd,
     // bytes out before it returns its result). Unchanged, or output-only, it
     // goes back empty: natively an early refusal copies nothing out, and
     // dcfs's zeros would overwrite the caller's buffer.
+    // Pinned: FuseRequestFactsTest.IoctlCopiesReplyBytesOutEvenOnError
     if (answer.result != 0 &&
         (in.size() < out_size || answer.out == in.substr(0, out_size))) {
       answer.out.clear();

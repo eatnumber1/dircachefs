@@ -533,6 +533,7 @@ absl::StatusOr<size_t> CopyFileRangeFd(const Credentials &caller,
 // (fs/fuse/backing.c:fuse_backing_open, Linux v7.3-rc7). The registration ends
 // with it, once: a reply may say the id of one that is there, and there is none
 // that the kernel did not give.
+// Pinned: BackingCallsFactsTest.FusePassthroughRegistersRegularFilesOnly
 class BackingId {
  public:
   // Registers `backing` on `device`, the FUSE device, which outlives the result
@@ -547,6 +548,7 @@ class BackingId {
   // Ends the registration (FUSE_DEV_IOC_BACKING_CLOSE;
   // fs/fuse/backing.c:fuse_backing_close). A failure is logged at ERROR, as
   // libfuse 3.18.2's fuse_passthrough_close logged it.
+  // Pinned: FusePassthroughFactsTest.AnOpenGoesOnAfterItsRegistrationEnds
   ~BackingId();
 
   int32_t value() const { return value_; }
@@ -595,6 +597,7 @@ absl::StatusOr<std::string> FlagsSetFd(const Credentials &caller,
 // may have written on a failure too (btrfs copies FITRIM's range back before
 // it returns btrfs_trim_fs's error, fs/btrfs/ioctl.c:btrfs_ioctl_fitrim,
 // Linux v7.3-rc7).
+// Read, not pinned: nothing rests on it
 struct IoctlAnswer {
   int result = 0;
   std::string out;
@@ -607,6 +610,7 @@ struct IoctlAnswer {
 // (fs/fuse/ioctl.c:fuse_do_ioctl), so a root that dropped it must not trim
 // or relabel with the daemon's. The backing's failure is an answer, with
 // its buffer; an error Status is dcfs's own (the switch).
+// Pinned: FuseCheckedCapabilityFactsTest.FitrimAndSetLabelReachTheServer
 absl::StatusOr<IoctlAnswer> FilesystemIoctlFd(const Credentials &caller,
                                               const FileDescriptor &fd,
                                               unsigned int cmd,

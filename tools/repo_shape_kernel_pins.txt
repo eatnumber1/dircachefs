@@ -13,13 +13,3 @@
 # shrink-only: bar-count
 dcfs/backing.cc|fs/fat/inode.c:fat_read_root|identity|1
 dcfs/backing.cc|block/blk-settings.c:blk_validate_limits|other|1
-dcfs/backing.h|fs/fuse/backing.c:fuse_backing_open|other|1
-dcfs/backing.h|fs/fuse/backing.c:fuse_backing_close|other|1
-dcfs/backing.h|fs/btrfs/ioctl.c:btrfs_ioctl_fitrim|other|1
-dcfs/backing.h|fs/fuse/ioctl.c:fuse_do_ioctl|other|1
-dcfs/dir_cache_fs.cc|include/uapi/linux/fuse.h|other|1
-dcfs/dir_cache_fs.cc|fs/overlayfs/file.c:ovl_mmap|other|1
-dcfs/dir_cache_fs.cc|fs/fuse/dir.c|other|2
-dcfs/dir_cache_fs.cc|fs/stat.c:generic_fillattr|other|1
-dcfs/dir_cache_fs.cc|include/uapi/linux/xattr.h|other|1
-dcfs/dir_cache_fs.cc|fs/fuse/ioctl.c:fuse_do_ioctl|other|1
