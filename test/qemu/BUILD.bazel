@@ -8693,11 +8693,15 @@ cc_test(
     timeout = "short",
     srcs = ["sqlite_rootfs_test.cc"],
     data = [
+        "guest/sqlite_excluded.txt",
+        "guest/sqlite_groups.txt",
         ":sqlite_rootfs",
         "@bedrock//test/env:debugfs",
     ],
     env = {
         "DEBUGFS": "$(rootpath @bedrock//test/env:debugfs)",
+        "SQLITE_EXCLUDED": "$(rootpath guest/sqlite_excluded.txt)",
+        "SQLITE_GROUPS": "$(rootpath guest/sqlite_groups.txt)",
         "SQLITE_ROOTFS": "$(rootpath :sqlite_rootfs)",
     },
     target_compatible_with = HOST_ONLY_COMPATIBLE,
@@ -11162,14 +11166,35 @@ test_suite(
     ],
 )
 
-# SQLite's own test files natively and through dcfs (guest/sqlite_guest_test.cc;
-# docs/plan/notes/sqlite-testfixture-design-2026-10-31.md, "The production
-# path", the guest test). The rootfs carries the testfixture and the files;
-# the test mounts it, the backing and dcfs itself. Which files, and what each
-# reaches (strace counts), is in the test's comment and in
-# docs/plan/notes/sqlite-guest-files-2026-11-18.md. small, moderate: the wall
-# seconds per file of that note's last section (the guest boots in a few
-# seconds); the tier of a wider file set is set from its own measurement.
+# Shared guest runner for SQLite's own test files natively and through dcfs
+# (guest/sqlite_guest_runner.h; F360).
+cc_library(
+    name = "sqlite_guest_runner",
+    testonly = 1,
+    srcs = ["guest/sqlite_guest_runner.cc"],
+    hdrs = ["guest/sqlite_guest_runner.h"],
+    deps = [
+        ":dcfs_mount",
+        ":sqlite_verdict",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+        "@bedrock//bedrock:backing_syscalls",
+        "@bedrock//bedrock:status",
+        "@bedrock//bedrock:subprocess",
+        "@bedrock//bedrock:syscalls",
+        "@bedrock//bedrock:syscalls_process",
+        "@bedrock//bedrock/testonly:files",
+        "@bedrock//test/qemu:guest",
+    ],
+)
+
+# SQLite's own test files natively and through dcfs on ext4
+# (guest/sqlite_guest_test.cc; F360). Runs the first presubmit batch of 23
+# fast files chosen from guest/sqlite_groups.txt (measured strace counts) for
+# locks, mmap, syncs, WAL/-shm, journal recovery, symlinks and >2 GiB offsets.
 qemu_cc_test(
     name = "sqlite_guest_test",
     size = "small",
@@ -11177,22 +11202,35 @@ qemu_cc_test(
     dcfs = True,
     disks = [("vdb", "ext4", "1G")],
     rootfs = ":sqlite_rootfs",
+    shard_count = 3,
     deps = [
-        ":dcfs_mount",
-        ":sqlite_verdict",
-        "@absl//absl/status",
-        "@absl//absl/status:status_macros",
+        ":sqlite_guest_runner",
         "@absl//absl/status:status_matchers",
-        "@absl//absl/status:statusor",
-        "@absl//absl/strings",
-        "@absl//absl/strings:str_format",
-        "@bedrock//bedrock:backing_syscalls",
-        "@bedrock//bedrock:subprocess",
-        "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "@bedrock//bedrock/testonly:case_name",
-        "@bedrock//bedrock/testonly:files",
-        "@bedrock//test/qemu:guest",
+        "@fsgauntlet//test/qemu:error_lines",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# Heavier SQLite filesystem test files on ext4 (guest/sqlite_guest_nightly_test.cc;
+# F360). Manual, so daily_manual_tests runs it every night without slowing
+# per-PR presubmits (docs/ci.md).
+qemu_cc_test(
+    name = "sqlite_guest_nightly_test",
+    size = "medium",
+    srcs = ["guest/sqlite_guest_nightly_test.cc"],
+    dcfs = True,
+    disks = [("vdb", "ext4", "1G")],
+    rootfs = ":sqlite_rootfs",
+    shard_count = 6,
+    tags = ["manual"],
+    deps = [
+        ":sqlite_guest_runner",
+        "@absl//absl/status:status_matchers",
+        "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@bedrock//bedrock/testonly:case_name",
         "@fsgauntlet//test/qemu:error_lines",
         "@googletest//:gtest",
         "@googletest//:gtest_main",

@@ -1,0 +1,323 @@
+# SQLite 3.53.4 (@sqlite_src) test/*.test files left out of
+# test/qemu/guest/sqlite_groups.txt: 313 files excluded (877 included in
+# sqlite_groups.txt, 1,190 total; 0 excluded for measurement timeout).
+# Measured on 2026-12-29 in BuildBuddy runners (8dc8a9ec plus follow-up
+# 7471fad6, cd4f113b, cec73b54, 88ce1bc0, 0722564b, 22346620, ba12d854).
+# Regenerate both lists when @sqlite_src is re-pinned;
+# //test/qemu:sqlite_rootfs_test fails if any test/*.test is unlisted.
+# shrink-only: no
+#
+# file	reason
+8_3_names.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+aggfault.test	fake-vfs-fault-injection: malloc/ioerr/fault/err injection in SQLite test VFS shim (veryquick exclusion)
+alias.test	no-summary: exited 0 without printing a testfixture summary line
+all.test	meta-suite: driver script in permutations.test alltests exclusions
+altercorrupt.test	in-memory-only: ran >1 tests with 0 real fs calls beyond tester.tcl startup
+alterfault.test	fake-vfs-fault-injection: malloc/ioerr/fault/err injection in SQLite test VFS shim (veryquick exclusion)
+altermalloc.test	fake-vfs-fault-injection: malloc/ioerr/fault/err injection in SQLite test VFS shim (veryquick exclusion)
+altermalloc2.test	fake-vfs-fault-injection: malloc/ioerr/fault/err injection in SQLite test VFS shim (veryquick exclusion)
+altermalloc3.test	fake-vfs-fault-injection: malloc/ioerr/fault/err injection in SQLite test VFS shim (veryquick exclusion)
+amatch1.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+analyze3.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+analyze5.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+analyze6.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+analyze8.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+analyze9.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+analyzeD.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+analyzeE.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+analyzeF.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+analyzeG.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+analyzer1.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+atomic.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+atomic2.test	fake-vfs: ran only against SQLite in-memory/test VFS; 0 real fs calls
+attachmalloc.test	fake-vfs-fault-injection: malloc/ioerr/fault/err injection in SQLite test VFS shim (veryquick exclusion)
+autoanalyze1.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+autovacuum_ioerr2.test	fake-vfs-fault-injection: malloc/ioerr/fault/err injection in SQLite test VFS shim (veryquick exclusion)
+avfs.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+backcompat.test	needs-older-binary: requires an older testfixtureXXX binary alongside testfixture (sqlite_rootfs ships only SQLite 3.53.4)
+backup_ioerr.test	fake-vfs-fault-injection: malloc/ioerr/fault/err injection in SQLite test VFS shim (veryquick exclusion)
+backup_malloc.test	fake-vfs-fault-injection: malloc/ioerr/fault/err injection in SQLite test VFS shim (veryquick exclusion)
+bigsort.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+bitvec.test	fake-vfs: ran only against SQLite in-memory/test VFS; 0 real fs calls
+btreefault.test	fake-vfs-fault-injection: malloc/ioerr/fault/err injection in SQLite test VFS shim (veryquick exclusion)
+carrayfault.test	fake-vfs-fault-injection: malloc/ioerr/fault/err injection in SQLite test VFS shim (veryquick exclusion)
+cffault.test	fake-vfs-fault-injection: malloc/ioerr/fault/err injection in SQLite test VFS shim (veryquick exclusion)
+checkfault.test	fake-vfs-fault-injection: malloc/ioerr/fault/err injection in SQLite test VFS shim (veryquick exclusion)
+corrupt3.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+crash5.test	fake-vfs: ran only against SQLite in-memory/test VFS; 0 real fs calls
+crashM.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+cursorhint.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+cursorhint2.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+dbpagefault.test	fake-vfs-fault-injection: malloc/ioerr/fault/err injection in SQLite test VFS shim (veryquick exclusion)
+default.test	fake-vfs-fault-injection: malloc/ioerr/fault/err injection in SQLite test VFS shim (veryquick exclusion)
+e_fts3.test	fake-vfs: ran only against SQLite in-memory/test VFS; 0 real fs calls
+existsfault.test	fake-vfs-fault-injection: malloc/ioerr/fault/err injection in SQLite test VFS shim (veryquick exclusion)
+exprfault.test	fake-vfs-fault-injection: malloc/ioerr/fault/err injection in SQLite test VFS shim (veryquick exclusion)
+exprfault2.test	fake-vfs-fault-injection: malloc/ioerr/fault/err injection in SQLite test VFS shim (veryquick exclusion)
+extraquick.test	meta-suite: driver script in permutations.test alltests exclusions
+filterfault.test	fake-vfs-fault-injection: malloc/ioerr/fault/err injection in SQLite test VFS shim (veryquick exclusion)
+fkey_malloc.test	fake-vfs-fault-injection: malloc/ioerr/fault/err injection in SQLite test VFS shim (veryquick exclusion)
+fpconv1.test	build-option: fails fpconv1-2.0 (1 of 7 tests): no such function: log10 (testfixture built without SQLITE_ENABLE_MATH_FUNCTIONS)
+fts-9fd058691.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+fts3.test	meta-suite: driver script in permutations.test alltests exclusions
+fts3aa.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+fts3ab.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+fts3ac.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+fts3ad.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+fts3ae.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+fts3af.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+fts3ag.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+fts3ah.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+fts3ai.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+fts3aj.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+fts3ak.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+fts3al.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+fts3am.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+fts3an.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+fts3ao.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+fts3atoken.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+fts3atoken2.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+fts3auto.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+fts3aux1.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+fts3aux2.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+fts3b.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+fts3c.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+fts3comp1.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+fts3conf.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+fts3corrupt.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+fts3corrupt2.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+fts3corrupt3.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+fts3corrupt4.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+fts3corrupt5.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+fts3corrupt6.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+fts3corrupt7.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+fts3cov.test	fake-vfs: ran only against SQLite in-memory/test VFS; 0 real fs calls
+fts3d.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+fts3defer.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+fts3defer2.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+fts3defer3.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+fts3drop.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+fts3dropmod.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+fts3e.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+fts3expr.test	fake-vfs: ran only against SQLite in-memory/test VFS; 0 real fs calls
+fts3expr2.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+fts3expr3.test	fake-vfs: ran only against SQLite in-memory/test VFS; 0 real fs calls
+fts3expr4.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+fts3expr5.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+fts3f.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+fts3fault.test	fake-vfs-fault-injection: malloc/ioerr/fault/err injection in SQLite test VFS shim (veryquick exclusion)
+fts3fault2.test	fake-vfs-fault-injection: malloc/ioerr/fault/err injection in SQLite test VFS shim (veryquick exclusion)
+fts3fault3.test	fake-vfs-fault-injection: malloc/ioerr/fault/err injection in SQLite test VFS shim (veryquick exclusion)
+fts3first.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+fts3fuzz001.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+fts3integrity.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+fts3join.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+fts3malloc.test	fake-vfs-fault-injection: malloc/ioerr/fault/err injection in SQLite test VFS shim (veryquick exclusion)
+fts3matchinfo.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+fts3matchinfo2.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+fts3misc.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+fts3near.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+fts3offsets.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+fts3prefix.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+fts3prefix2.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+fts3query.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+fts3rank.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+fts3rnd.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+fts3shared.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+fts3snippet.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+fts3snippet2.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+fts3sort.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+fts3tok1.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+fts3tok_err.test	fake-vfs-fault-injection: malloc/ioerr/fault/err injection in SQLite test VFS shim (veryquick exclusion)
+fts3varint.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+fts4aa.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+fts4check.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+fts4content.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+fts4docid.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+fts4growth.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+fts4growth2.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+fts4incr.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+fts4intck1.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+fts4langid.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+fts4lastrowid.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+fts4merge.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+fts4merge2.test	fake-vfs: ran only against SQLite in-memory/test VFS; 0 real fs calls
+fts4merge3.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+fts4merge4.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+fts4merge5.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+fts4min.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+fts4noti.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+fts4onepass.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+fts4opt.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+fts4record.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+fts4rename.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+fts4umlaut.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+fts4unicode.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+fts4upfrom.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+full.test	meta-suite: driver script in permutations.test alltests exclusions
+func6.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+func7.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+fuzz_malloc.test	fake-vfs-fault-injection: malloc/ioerr/fault/err injection in SQLite test VFS shim (veryquick exclusion)
+fuzzerfault.test	fake-vfs-fault-injection: malloc/ioerr/fault/err injection in SQLite test VFS shim (veryquick exclusion)
+gcfault.test	fake-vfs-fault-injection: malloc/ioerr/fault/err injection in SQLite test VFS shim (veryquick exclusion)
+hidden.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+hook2.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+icu.test	fake-vfs: ran only against SQLite in-memory/test VFS; 0 real fs calls
+incrblob_err.test	fake-vfs-fault-injection: malloc/ioerr/fault/err injection in SQLite test VFS shim (veryquick exclusion)
+incrblobfault.test	fake-vfs-fault-injection: malloc/ioerr/fault/err injection in SQLite test VFS shim (veryquick exclusion)
+incrvacuum_ioerr.test	fake-vfs-fault-injection: malloc/ioerr/fault/err injection in SQLite test VFS shim (veryquick exclusion)
+indexfault.test	fake-vfs-fault-injection: malloc/ioerr/fault/err injection in SQLite test VFS shim (veryquick exclusion)
+insertfault.test	fake-vfs-fault-injection: malloc/ioerr/fault/err injection in SQLite test VFS shim (veryquick exclusion)
+instrfault.test	fake-vfs-fault-injection: malloc/ioerr/fault/err injection in SQLite test VFS shim (veryquick exclusion)
+ioerr.test	fake-vfs-fault-injection: malloc/ioerr/fault/err injection in SQLite test VFS shim (veryquick exclusion)
+ioerr2.test	fake-vfs-fault-injection: malloc/ioerr/fault/err injection in SQLite test VFS shim (veryquick exclusion)
+ioerr3.test	fake-vfs-fault-injection: malloc/ioerr/fault/err injection in SQLite test VFS shim (veryquick exclusion)
+ioerr4.test	fake-vfs-fault-injection: malloc/ioerr/fault/err injection in SQLite test VFS shim (veryquick exclusion)
+ioerr5.test	fake-vfs-fault-injection: malloc/ioerr/fault/err injection in SQLite test VFS shim (veryquick exclusion)
+ioerr6.test	fake-vfs-fault-injection: malloc/ioerr/fault/err injection in SQLite test VFS shim (veryquick exclusion)
+loadext.test	fake-vfs: ran only against SQLite in-memory/test VFS; 0 real fs calls
+lock6.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+malloc.test	fake-vfs-fault-injection: malloc/ioerr/fault/err injection in SQLite test VFS shim (veryquick exclusion)
+malloc3.test	fake-vfs-fault-injection: malloc/ioerr/fault/err injection in SQLite test VFS shim (veryquick exclusion)
+malloc4.test	fake-vfs-fault-injection: malloc/ioerr/fault/err injection in SQLite test VFS shim (veryquick exclusion)
+malloc5.test	fake-vfs-fault-injection: malloc/ioerr/fault/err injection in SQLite test VFS shim (veryquick exclusion)
+malloc6.test	fake-vfs-fault-injection: malloc/ioerr/fault/err injection in SQLite test VFS shim (veryquick exclusion)
+malloc7.test	fake-vfs-fault-injection: malloc/ioerr/fault/err injection in SQLite test VFS shim (veryquick exclusion)
+malloc8.test	fake-vfs-fault-injection: malloc/ioerr/fault/err injection in SQLite test VFS shim (veryquick exclusion)
+malloc9.test	fake-vfs-fault-injection: malloc/ioerr/fault/err injection in SQLite test VFS shim (veryquick exclusion)
+mallocA.test	fake-vfs-fault-injection: malloc/ioerr/fault/err injection in SQLite test VFS shim (veryquick exclusion)
+mallocAll.test	meta-suite: driver script in permutations.test alltests exclusions
+mallocB.test	fake-vfs-fault-injection: malloc/ioerr/fault/err injection in SQLite test VFS shim (veryquick exclusion)
+mallocC.test	fake-vfs-fault-injection: malloc/ioerr/fault/err injection in SQLite test VFS shim (veryquick exclusion)
+mallocD.test	fake-vfs-fault-injection: malloc/ioerr/fault/err injection in SQLite test VFS shim (veryquick exclusion)
+mallocE.test	fake-vfs-fault-injection: malloc/ioerr/fault/err injection in SQLite test VFS shim (veryquick exclusion)
+mallocF.test	fake-vfs-fault-injection: malloc/ioerr/fault/err injection in SQLite test VFS shim (veryquick exclusion)
+mallocG.test	fake-vfs-fault-injection: malloc/ioerr/fault/err injection in SQLite test VFS shim (veryquick exclusion)
+mallocH.test	fake-vfs-fault-injection: malloc/ioerr/fault/err injection in SQLite test VFS shim (veryquick exclusion)
+mallocI.test	fake-vfs-fault-injection: malloc/ioerr/fault/err injection in SQLite test VFS shim (veryquick exclusion)
+mallocJ.test	fake-vfs-fault-injection: malloc/ioerr/fault/err injection in SQLite test VFS shim (veryquick exclusion)
+mallocK.test	fake-vfs-fault-injection: malloc/ioerr/fault/err injection in SQLite test VFS shim (veryquick exclusion)
+mallocL.test	fake-vfs-fault-injection: malloc/ioerr/fault/err injection in SQLite test VFS shim (veryquick exclusion)
+mallocM.test	fake-vfs-fault-injection: malloc/ioerr/fault/err injection in SQLite test VFS shim (veryquick exclusion)
+mem5.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+memdb2.test	in-memory-only: ran >1 tests with 0 real fs calls beyond tester.tcl startup
+memleak.test	meta-suite: driver script in permutations.test alltests exclusions
+memsubsys2.test	in-memory-only: ran >1 tests with 0 real fs calls beyond tester.tcl startup
+mmapfault.test	fake-vfs-fault-injection: malloc/ioerr/fault/err injection in SQLite test VFS shim (veryquick exclusion)
+multiplex3.test	fake-vfs: ran only against SQLite in-memory/test VFS; 0 real fs calls
+mutex2.test	in-memory-only: ran >1 tests with 0 real fs calls beyond tester.tcl startup
+normalize.test	in-memory-only: ran >1 tests with 0 real fs calls beyond tester.tcl startup
+notify1.test	fake-vfs: ran only against SQLite in-memory/test VFS; 0 real fs calls
+notify2.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+notify3.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+notnullfault.test	fake-vfs-fault-injection: malloc/ioerr/fault/err injection in SQLite test VFS shim (veryquick exclusion)
+numcast.test	in-memory-only: ran >1 tests with 0 real fs calls beyond tester.tcl startup
+orderby7.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+pagerfault.test	fake-vfs-fault-injection: malloc/ioerr/fault/err injection in SQLite test VFS shim (veryquick exclusion)
+pagerfault2.test	fake-vfs-fault-injection: malloc/ioerr/fault/err injection in SQLite test VFS shim (veryquick exclusion)
+pagerfault3.test	fake-vfs-fault-injection: malloc/ioerr/fault/err injection in SQLite test VFS shim (veryquick exclusion)
+pageropt.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+pcache.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+permutations.test	meta-suite: driver script in permutations.test alltests exclusions
+pragma6.test	in-memory-only: ran >1 tests with 0 real fs calls beyond tester.tcl startup
+pragmafault.test	fake-vfs-fault-injection: malloc/ioerr/fault/err injection in SQLite test VFS shim (veryquick exclusion)
+qrf04.test	no-summary: exited 0 without printing a testfixture summary line
+quick.test	meta-suite: driver script in permutations.test alltests exclusions
+quota-glob.test	in-memory-only: ran >1 tests with 0 real fs calls beyond tester.tcl startup
+rbu.test	meta-suite: driver script in permutations.test alltests exclusions
+recover.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+returningfault.test	fake-vfs-fault-injection: malloc/ioerr/fault/err injection in SQLite test VFS shim (veryquick exclusion)
+rollbackfault.test	fake-vfs-fault-injection: malloc/ioerr/fault/err injection in SQLite test VFS shim (veryquick exclusion)
+rowvaluefault.test	fake-vfs-fault-injection: malloc/ioerr/fault/err injection in SQLite test VFS shim (veryquick exclusion)
+rtree.test	meta-suite: driver script in permutations.test alltests exclusions
+savepointfault.test	fake-vfs-fault-injection: malloc/ioerr/fault/err injection in SQLite test VFS shim (veryquick exclusion)
+scanstatus.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+scanstatus2.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+schemafault.test	fake-vfs-fault-injection: malloc/ioerr/fault/err injection in SQLite test VFS shim (veryquick exclusion)
+session.test	meta-suite: driver script in permutations.test alltests exclusions
+shared_err.test	fake-vfs-fault-injection: malloc/ioerr/fault/err injection in SQLite test VFS shim (veryquick exclusion)
+shell1.test	cli-shell: requires sqlite3 CLI binary not in sqlite_rootfs; 0 real fs calls
+shell2.test	cli-shell: requires sqlite3 CLI binary not in sqlite_rootfs; 0 real fs calls
+shell3.test	cli-shell: requires sqlite3 CLI binary not in sqlite_rootfs; 0 real fs calls
+shell4.test	cli-shell: requires sqlite3 CLI binary not in sqlite_rootfs; 0 real fs calls
+shell5.test	cli-shell: requires sqlite3 CLI binary not in sqlite_rootfs; 0 real fs calls
+shell6.test	cli-shell: requires sqlite3 CLI binary not in sqlite_rootfs; 0 real fs calls
+shell7.test	cli-shell: requires sqlite3 CLI binary not in sqlite_rootfs; 0 real fs calls
+shell8.test	cli-shell: requires sqlite3 CLI binary not in sqlite_rootfs; 0 real fs calls
+shell9.test	cli-shell: requires sqlite3 CLI binary not in sqlite_rootfs; 0 real fs calls
+shellA.test	cli-shell: requires sqlite3 CLI binary not in sqlite_rootfs; 0 real fs calls
+shellB.test	cli-shell: requires sqlite3 CLI binary not in sqlite_rootfs; 0 real fs calls
+skipscan5.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+skipscan6.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+snapshot.test	fake-vfs: ran only against SQLite in-memory/test VFS; 0 real fs calls
+snapshot2.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+snapshot3.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+snapshot4.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+snapshot_fault.test	fake-vfs-fault-injection: malloc/ioerr/fault/err injection in SQLite test VFS shim (veryquick exclusion)
+snapshot_up.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+soak.test	meta-suite: driver script in permutations.test alltests exclusions
+sortfault.test	fake-vfs-fault-injection: malloc/ioerr/fault/err injection in SQLite test VFS shim (veryquick exclusion)
+speed1.test	timing-or-benchmark: speed/thread/timing test excluded from allquicktests
+speed1p.test	timing-or-benchmark: speed/thread/timing test excluded from allquicktests
+speed2.test	timing-or-benchmark: speed/thread/timing test excluded from allquicktests
+speed3.test	timing-or-benchmark: speed/thread/timing test excluded from allquicktests
+speed4.test	timing-or-benchmark: speed/thread/timing test excluded from allquicktests
+speed4p.test	timing-or-benchmark: speed/thread/timing test excluded from allquicktests
+sqldiff1.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+sqllog.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+statfault.test	fake-vfs-fault-injection: malloc/ioerr/fault/err injection in SQLite test VFS shim (veryquick exclusion)
+swarmvtabfault.test	fake-vfs-fault-injection: malloc/ioerr/fault/err injection in SQLite test VFS shim (veryquick exclusion)
+symlink2.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+sysfault.test	fake-vfs-fault-injection: malloc/ioerr/fault/err injection in SQLite test VFS shim (veryquick exclusion)
+tempdb2.test	in-memory-only: ran >1 tests with 0 real fs calls beyond tester.tcl startup
+tempfault.test	fake-vfs-fault-injection: malloc/ioerr/fault/err injection in SQLite test VFS shim (veryquick exclusion)
+temptable3.test	in-memory-only: ran >1 tests with 0 real fs calls beyond tester.tcl startup
+thread001.test	timing-or-benchmark: speed/thread/timing test excluded from allquicktests
+thread002.test	timing-or-benchmark: speed/thread/timing test excluded from allquicktests
+thread003.test	timing-or-benchmark: speed/thread/timing test excluded from allquicktests
+thread004.test	timing-or-benchmark: speed/thread/timing test excluded from allquicktests
+thread005.test	timing-or-benchmark: speed/thread/timing test excluded from allquicktests
+tkt-3fe897352e.test	in-memory-only: ran >1 tests with 0 real fs calls beyond tester.tcl startup
+tkt-bdc6bbbb38.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+tkt-c694113d5.test	in-memory-only: ran >1 tests with 0 real fs calls beyond tester.tcl startup
+tkt-cbd054fa6b.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+tkt1435.test	in-memory-only: ran >1 tests with 0 real fs calls beyond tester.tcl startup
+tkt1443.test	in-memory-only: ran >1 tests with 0 real fs calls beyond tester.tcl startup
+tkt3761.test	in-memory-only: ran >1 tests with 0 real fs calls beyond tester.tcl startup
+unionallfault.test	fake-vfs-fault-injection: malloc/ioerr/fault/err injection in SQLite test VFS shim (veryquick exclusion)
+unionvtabfault.test	fake-vfs-fault-injection: malloc/ioerr/fault/err injection in SQLite test VFS shim (veryquick exclusion)
+upfromfault.test	fake-vfs-fault-injection: malloc/ioerr/fault/err injection in SQLite test VFS shim (veryquick exclusion)
+upsertfault.test	fake-vfs-fault-injection: malloc/ioerr/fault/err injection in SQLite test VFS shim (veryquick exclusion)
+uri2.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+valuesfault.test	fake-vfs-fault-injection: malloc/ioerr/fault/err injection in SQLite test VFS shim (veryquick exclusion)
+varint.test	in-memory-only: ran >1 tests with 0 real fs calls beyond tester.tcl startup
+veryquick.test	meta-suite: driver script in permutations.test alltests exclusions
+view3.test	in-memory-only: ran >1 tests with 0 real fs calls beyond tester.tcl startup
+vtabK.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+vtab_err.test	fake-vfs-fault-injection: malloc/ioerr/fault/err injection in SQLite test VFS shim (veryquick exclusion)
+vtabdrop.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+walblock.test	fake-vfs: ran only against SQLite in-memory/test VFS; 0 real fs calls
+walfault.test	fake-vfs-fault-injection: malloc/ioerr/fault/err injection in SQLite test VFS shim (veryquick exclusion)
+walfault2.test	fake-vfs-fault-injection: malloc/ioerr/fault/err injection in SQLite test VFS shim (veryquick exclusion)
+walrofault.test	fake-vfs-fault-injection: malloc/ioerr/fault/err injection in SQLite test VFS shim (veryquick exclusion)
+walsetlk2.test	fake-vfs: ran only against SQLite in-memory/test VFS; 0 real fs calls
+walsetlk3.test	fake-vfs: ran only against SQLite in-memory/test VFS; 0 real fs calls
+walsetlk_snapshot.test	fake-vfs: ran only against SQLite in-memory/test VFS; 0 real fs calls
+walslow.test	timing-or-benchmark: speed/thread/timing test excluded from allquicktests
+walthread.test	timing-or-benchmark: speed/thread/timing test excluded from allquicktests
+where.test	build-option: fails where-30.1 (1 of 318 tests): no such function: log (testfixture built without SQLITE_ENABLE_MATH_FUNCTIONS)
+whereJ.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+wherefault.test	fake-vfs-fault-injection: malloc/ioerr/fault/err injection in SQLite test VFS shim (veryquick exclusion)
+wherelfault.test	fake-vfs-fault-injection: malloc/ioerr/fault/err injection in SQLite test VFS shim (veryquick exclusion)
+wherelimit.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+wherelimit2.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+win32heap.test	platform-win32: Windows-only test skipped on Linux
+win32lock.test	platform-win32: Windows-only test skipped on Linux
+win32longpath.test	platform-win32: Windows-only test skipped on Linux
+win32nolock.test	platform-win32: Windows-only test skipped on Linux
+windowfault.test	fake-vfs-fault-injection: malloc/ioerr/fault/err injection in SQLite test VFS shim (veryquick exclusion)
+with6.test	build-option: aborts in with6-400 (line 338): no such function: log (testfixture built without SQLITE_ENABLE_MATH_FUNCTIONS)
+zeroblobfault.test	fake-vfs-fault-injection: malloc/ioerr/fault/err injection in SQLite test VFS shim (veryquick exclusion)
+zipfile.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+zipfile2.test	no-fs-io-or-skipped: skipped by ifcapable or 0 real fs calls beyond tester.tcl startup
+zipfilefault.test	fake-vfs-fault-injection: malloc/ioerr/fault/err injection in SQLite test VFS shim (veryquick exclusion)
