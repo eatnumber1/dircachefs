@@ -502,6 +502,9 @@ bedrock+//bedrock:syscalls_signals_test_lib
 //test/qemu:names_below_test_xfs_bin
 //test/qemu:refused_directories_test_bin
 //test/qemu:unkept_names
+# F3263: ACL xattr listing and frozen filesystem reads on native filesystems
+//test/qemu:kernel_facts_acl_xattr_lib
+//test/qemu:kernel_facts_frozen_lib
 
 # benchmark driver
 //bench:bench_lib
