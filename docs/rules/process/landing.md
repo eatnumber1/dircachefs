@@ -5,7 +5,7 @@ mechanized: none
 audience: [author, orchestrator]
 strength: rule
 purpose: Main takes only what passed the whole gate on top of what is already there.
-who: [session, integration]
+who: [everyone]
 applies_when: A branch is ready to submit.
 section: landing
 order: 10
@@ -26,6 +26,8 @@ index_text: A range is a pull request that the merge queue tests and submits; an
   accept the change of the presubmit check.
 - An author must not accept the change of the presubmit check of the author.
 - Only russ may approve a submission without the merge queue.
+- An agent may submit a range without the merge queue only with the approval
+  of russ.
 
 <!-- background -->
 
@@ -73,10 +75,12 @@ or the presubmit, the reviewer looks for what the check would now let through,
 even if the change is one line. The author is never that reviewer.
 
 The presubmit on russ's machine no longer decides a submission. An author may
-run it in a lane before a pull request, to find a refusal sooner. It decides
-again only when GitHub, Mergify or BuildBuddy is out for long and russ lifts
-the ruleset. Then Integration runs the presubmit in a lane at the tip, rebased
-on `main`, and submits from the clean main checkout:
+run it in a worktree before a pull request, to find a refusal sooner. It
+decides again only when GitHub, Mergify or BuildBuddy is out for long and
+russ lifts the ruleset and approves submitting without the merge queue for
+that outage (russ, 2026-12-29: "ok to your suggestion"). Then any agent runs
+the presubmit in a worktree at the tip, rebased on `main`, and submits from
+the clean main checkout:
 
 ```bash
 ~/Sources/dircachefs/.git/hooks/history_gate \
@@ -84,8 +88,8 @@ on `main`, and submits from the clean main checkout:
 git -C ~/Sources/dircachefs merge --ff-only TIP
 ```
 
-It pushes `main` once GitHub is back, before anything else is queued. The
-guard refuses a range with no record of that presubmit. If it refuses,
+That agent pushes `main` once GitHub is back, before anything else is queued.
+The guard refuses a range with no record of that presubmit. If it refuses,
 `git stash` what it left in the main checkout, check that it is only the
 change, and drop it.
 
