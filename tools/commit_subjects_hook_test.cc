@@ -23,6 +23,7 @@
 #include "bedrock/testonly/case_name.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "tools/git_hook.h"
 #include "tools/script_test.h"
 #include "weakens/command_runner.h"
 
@@ -49,11 +50,12 @@ constexpr int kAbsent = 1;
 constexpr int kBothTools = 2;
 // Columns of a subject that is too long (docs/style.md 7).
 constexpr int kTooLong = 80;
-// Modification times (seconds): a source, a fresh tool and a stale one.
-constexpr int kSourceTime = 100;
-constexpr int kFreshTime = 200;
+// Example git blob hashes for scripted git hash-object answers.
+constexpr char kOldBlob[] = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+constexpr char kNewBlob[] = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+// Modification times (seconds): a newer source and an older tool.
+constexpr int kNewerTime = 200;
 constexpr int kOldTime = 50;
-constexpr int kNanoseconds = 5;
 
 CommandResult Exit(int exit_code, std::string output = "") {
   return {.exit_code = exit_code, .output = std::move(output)};
@@ -108,18 +110,13 @@ class CommitSubjectsHookTest : public ::testing::Test {
     for (std::string_view name : {"weakens_tool", "grows_tool"}) {
       ASSERT_THAT(ScriptWriteFile(absl::StrCat(tools_, "/", name), "binary"),
                   IsOk());
+      WriteManifest(name, "");
     }
     input_ = {
         .message = kMessage, .tools_directory = tools_, .workspace = work_};
-    // A repository with a parent, no merge, no source newer than the tools.
-    runner_.Say("git ls-files", Exit(0, "tools/weakens.cc\n"));
-    ASSERT_THAT(ScriptWriteFile(absl::StrCat(work_, "/tools/weakens.cc"), "."),
-                IsOk());
-    ASSERT_THAT(ScriptSetModificationTime(
-                    absl::StrCat(work_, "/tools/weakens.cc"), kSourceTime),
-                IsOk());
-    SetTime("weakens_tool", kFreshTime);
-    SetTime("grows_tool", kFreshTime);
+    // A repository with a parent, no merge, and source manifests matching the
+    // installed tools.
+    runner_.Say("git ls-files", Exit(0, ""));
     runner_.Say("git rev-parse --verify --quiet MERGE_HEAD", Exit(kAbsent));
     runner_.Say("git rev-parse --verify --quiet HEAD^{commit}", Exit(0, "h\n"));
     runner_.Say("git rev-parse --verify --quiet HEAD~1", Exit(0, "p\n"));
@@ -136,6 +133,12 @@ class CommitSubjectsHookTest : public ::testing::Test {
                 Exit(0, absl::StrCat(kOnHead, "\n")));
     runner_.Say(absl::StrCat("git commit-tree ", kTree, " -p HEAD~1 -m "),
                 Exit(0, absl::StrCat(kOnParent, "\n")));
+  }
+
+  void WriteManifest(std::string_view tool, std::string_view content) {
+    ASSERT_THAT(ScriptWriteFile(
+                    HookManifestPath(absl::StrCat(tools_, "/", tool)), content),
+                IsOk());
   }
 
   void SetTime(std::string_view tool, int seconds) {
@@ -282,7 +285,7 @@ TEST_F(CommitSubjectsHookTest, AMissingToolIsOneWarningAndTheOtherStillRuns) {
   input.tools_directory = absl::StrCat(work_, "/only-weakens");
   std::string weakens = absl::StrCat(input.tools_directory, "/weakens_tool");
   ASSERT_THAT(ScriptWriteFile(weakens, "binary"), IsOk());
-  ASSERT_THAT(ScriptSetModificationTime(weakens, kFreshTime), IsOk());
+  ASSERT_THAT(ScriptWriteFile(HookManifestPath(weakens), ""), IsOk());
   runner_.Say(weakens, Exit(0));
   CommitToolsVerdict verdict = CheckCommitTools(runner_, input);
   ASSERT_THAT(verdict.warnings, SizeIs(1));
@@ -302,8 +305,22 @@ TEST_F(CommitSubjectsHookTest, NoToolInstalledMeansNoGitIsAsked) {
   EXPECT_FALSE(runner_.Ran("write-tree"));
 }
 
-TEST_F(CommitSubjectsHookTest, AToolOlderThanItsSourcesIsStale) {
-  SetTime("weakens_tool", kOldTime);
+// No proof: none was tried, because FitOf reads manifest files and calls stat
+// on a real directory in TEST_TMPDIR, which crux-llvm cannot execute.
+TEST_F(CommitSubjectsHookTest, AToolWhoseSourceContentChangedIsStale) {
+  ASSERT_THAT(ScriptWriteFile(absl::StrCat(work_, "/tools/weakens_a.cc"), "."),
+              IsOk());
+  ASSERT_THAT(ScriptSetModificationTime(
+                  absl::StrCat(work_, "/tools/weakens_a.cc"), kOldTime),
+              IsOk());
+  SetTime("weakens_tool", kNewerTime);
+  WriteManifest("weakens_tool",
+                absl::StrCat(kOldBlob, " tools/weakens_a.cc\n"));
+  runner_.Say(
+      "git ls-files --cached --others --exclude-standard -- tools/weakens_* "
+      "MODULE.bazel",
+      Exit(0, "tools/weakens_a.cc\n"));
+  runner_.Say("git hash-object", Exit(0, absl::StrCat(kNewBlob, "\n")));
   BothAccept();
   CommitToolsVerdict verdict = CheckCommitTools(runner_, input_);
   ASSERT_THAT(verdict.warnings, SizeIs(1));
@@ -313,12 +330,17 @@ TEST_F(CommitSubjectsHookTest, AToolOlderThanItsSourcesIsStale) {
 }
 
 // MODULE.bazel pins bedrock, which most of weakens_tool is made from.
-TEST_F(CommitSubjectsHookTest, AWeakensToolOlderThanItsPinIsStale) {
+// No proof: none was tried, because FitOf reads manifest files and calls stat
+// on a real directory in TEST_TMPDIR, which crux-llvm cannot execute.
+TEST_F(CommitSubjectsHookTest, AWeakensToolWhosePinChangedIsStale) {
   std::string pin = absl::StrCat(work_, "/MODULE.bazel");
   ASSERT_THAT(ScriptWriteFile(pin, "."), IsOk());
-  ASSERT_THAT(ScriptSetModificationTime(pin, kFreshTime, kNanoseconds), IsOk());
-  runner_.Say("git ls-files -- tools/weakens_* MODULE.bazel",
-              Exit(0, "MODULE.bazel\ntools/weakens.cc\n"));
+  WriteManifest("weakens_tool", absl::StrCat(kOldBlob, " MODULE.bazel\n"));
+  runner_.Say(
+      "git ls-files --cached --others --exclude-standard -- tools/weakens_* "
+      "MODULE.bazel",
+      Exit(0, "MODULE.bazel\n"));
+  runner_.Say("git hash-object", Exit(0, absl::StrCat(kNewBlob, "\n")));
   BothAccept();
   CommitToolsVerdict verdict = CheckCommitTools(runner_, input_);
   ASSERT_THAT(verdict.warnings, SizeIs(1));
@@ -327,15 +349,66 @@ TEST_F(CommitSubjectsHookTest, AWeakensToolOlderThanItsPinIsStale) {
   EXPECT_FALSE(runner_.Ran("/weakens_tool --workspace"));
 }
 
-TEST_F(CommitSubjectsHookTest, ASourceOfTheSameSecondIsJudgedByNanoseconds) {
-  std::string source = absl::StrCat(work_, "/tools/weakens.cc");
-  ASSERT_THAT(ScriptSetModificationTime(source, kFreshTime, kNanoseconds),
-              IsOk());
+// Unchanged sources with newer mtimes are ready; a missing manifest is stale.
+// No proof: none was tried, because FitOf reads manifest files and calls stat
+// on a real directory in TEST_TMPDIR, which crux-llvm cannot execute.
+TEST_F(CommitSubjectsHookTest,
+       UnchangedSourcesAreReadyAndMissingRecordIsStale) {
+  std::string source = absl::StrCat(work_, "/tools/weakens_a.cc");
+  ASSERT_THAT(ScriptWriteFile(source, "."), IsOk());
+  ASSERT_THAT(ScriptSetModificationTime(source, kNewerTime), IsOk());
+  SetTime("weakens_tool", kOldTime);
+  WriteManifest("weakens_tool",
+                absl::StrCat(kOldBlob, " tools/weakens_a.cc\n"));
+  runner_.Say(
+      "git ls-files --cached --others --exclude-standard -- tools/weakens_* "
+      "MODULE.bazel",
+      Exit(0, "tools/weakens_a.cc\n"));
+  runner_.Say("git hash-object", Exit(0, absl::StrCat(kOldBlob, "\n")));
   BothAccept();
-  EXPECT_THAT(CheckCommitTools(runner_, input_).warnings, SizeIs(1));
-  ASSERT_THAT(ScriptSetModificationTime(source, kFreshTime, 0), IsOk());
-  SetTime("weakens_tool", kFreshTime);
   EXPECT_THAT(CheckCommitTools(runner_, input_).warnings, IsEmpty());
+  // Without a recorded manifest, the tool is stale.
+  CommitToolsInput input = input_;
+  input.tools_directory = absl::StrCat(work_, "/no-manifest");
+  ASSERT_THAT(
+      ScriptWriteFile(absl::StrCat(input.tools_directory, "/weakens_tool"),
+                      "binary"),
+      IsOk());
+  ASSERT_THAT(ScriptWriteFile(
+                  absl::StrCat(input.tools_directory, "/grows_tool"), "binary"),
+              IsOk());
+  ASSERT_THAT(ScriptWriteFile(HookManifestPath(absl::StrCat(
+                                  input.tools_directory, "/grows_tool")),
+                              ""),
+              IsOk());
+  runner_.Say(absl::StrCat(input.tools_directory, "/grows_tool"), Exit(0));
+  CommitToolsVerdict verdict = CheckCommitTools(runner_, input);
+  ASSERT_THAT(verdict.warnings, SizeIs(1));
+  EXPECT_THAT(verdict.warnings.front(), HasSubstr("weakens_tool"));
+  EXPECT_THAT(verdict.warnings.front(), Not(HasSubstr("grows_tool")));
+}
+
+// Failures computing hashes or statting a non-missing path leave the tool ready
+// in CheckCommitTools and report an error directly from HookSourceManifest.
+// No proof: none was tried, because HookSourceManifest calls stat on real
+// paths in TEST_TMPDIR, which crux-llvm cannot execute.
+TEST_F(CommitSubjectsHookTest, HashObjectAndStatErrorsSurfaceFromManifest) {
+  std::string file = absl::StrCat(work_, "/tools/weakens_a.cc");
+  ASSERT_THAT(ScriptWriteFile(file, "."), IsOk());
+  runner_.Say("git ls-files", Exit(0, "tools/weakens_a.cc\n"));
+  runner_.Fail("git hash-object");
+  EXPECT_THAT(HookSourceManifest(runner_, work_, kWeakensToolSources),
+              Not(IsOk()));
+  runner_.Say("git hash-object", Exit(kGitFatal, "fatal\n"));
+  EXPECT_THAT(HookSourceManifest(runner_, work_, kWeakensToolSources),
+              Not(IsOk()));
+  runner_.Say("git hash-object", Exit(0, ""));
+  EXPECT_THAT(HookSourceManifest(runner_, work_, kWeakensToolSources),
+              Not(IsOk()));
+  // A path under a regular file fails stat with ENOTDIR, not ENOENT.
+  runner_.Say("git ls-files", Exit(0, "tools/weakens_a.cc/child\n"));
+  EXPECT_THAT(HookSourceManifest(runner_, work_, kWeakensToolSources),
+              Not(IsOk()));
 }
 
 TEST_F(CommitSubjectsHookTest, ASourceListGitCannotGiveIsNoStaleness) {
