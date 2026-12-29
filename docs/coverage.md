@@ -667,6 +667,16 @@ are prose: when a change touches one of those lines, add its row here.
 | `tools/mutation/workflow_steps_main.cc` | `namespace {` | a flag is a constant that ABSL_FLAG makes, with functions the compiler alone evaluates; llvm-cov gives their count of zero to each line from the first flag to the body of the first function, and workflow_steps_test runs the program with and without flags |
 | `tools/mutation/workflow_steps_main.cc` | `ASSIGN_OR_RETURN(auto environment, dcfs::ReadEnvironment());` | /proc/self/environ unreadable does not happen on a Linux that has /proc |
 | `tools/repo_shape/repo_shape_main.cc` | `ASSIGN_OR_RETURN(auto environment, dcfs::ReadEnvironment());` | /proc/self/environ unreadable does not happen on a Linux that has /proc |
+| `dcfs/fsck.cc` | `for (int step = 0; step < kMaxSymlinkSteps; ++step) {` | a pre-existing loop or chain past MAXSYMLINKS fails with ELOOP in openat before WalkMissingLink runs; the cap guards only against a concurrent change after ENOENT (F3266) |
+| `dcfs/fsck.cc` | `.error = StatusToErrno(target.status()) == ENOENT` | non-ENOENT on readlinkat after openat returned ENOENT happens only if a file is created concurrently at the missing target (F3266) |
+| `dcfs/fsck.cc` | `: target.status()};` | the same: non-ENOENT readlinkat error in WalkMissingLink (F3266) |
+| `dcfs/fsck.cc` | `return {.followed = true,` | a pre-existing loop or chain past MAXSYMLINKS fails with ELOOP in openat before WalkMissingLink runs; this guards only against a concurrent loop (F3266) |
+| `dcfs/fsck.cc` | `.dir = std::move(dir),` | the same: loop exit after kMaxSymlinkSteps in WalkMissingLink (F3266) |
+| `dcfs/fsck.cc` | `.error = ErrnoToStatus(ELOOP, "too many levels of symbolic links")};` | the same: loop exit after kMaxSymlinkSteps in WalkMissingLink (F3266) |
+| `dcfs/fsck.cc` | `if (StatusToErrno(err) != ENOENT) return CannotOpen(shown, err);` | a pre-existing non-ENOENT error on the parent fails in openat(path, O_RDWR) before CheckMissingCache runs; this guards only against a concurrent change after ENOENT (F3266) |
+| `dcfs/fsck.cc` | `if (!missing.followed && missing.error.ok()) {` | false side of missing.error.ok() with !followed happens only on concurrent non-ENOENT readlinkat after ENOENT (F3266) |
+| `dcfs/fsck.cc` | `if (missing.missing_dir.empty()) return CannotOpen(shown, missing.error);` | true side happens only on concurrent non-ENOENT readlinkat or ELOOP after ENOENT (F3266) |
+| `dcfs/fsck.cc` | `ASSIGN_OR_RETURN(struct stat held, BackingFstat(locked));` | fstat(2) on an already-open InstanceLock descriptor fails only on kernel memory exhaustion; nothing injects fstat faults on it (F3266) |
 
 ## Known coverage artifacts
 

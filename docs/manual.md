@@ -749,7 +749,9 @@ sudo fsck.dcfs -n --with-source \
 
 `fsck.dcfs` finds the options in the fstab line of the source it is given; `-o`
 gives them for a source with no line. If `cache_db` is a symlink, `fsck.dcfs`
-cannot open it (status 8): give the path of the real file with `-o`.
+follows it, deletes only the real files on repair (leaving the link), and
+reports an operational error (status 8) if a dangling link's target directory
+is missing.
 
 - **A corrupt cache is deleted, not repaired**, with `-a`, `-p` or `-y`, and the
   next mount starts cold. With `-n`, or with none of these, it is only reported.

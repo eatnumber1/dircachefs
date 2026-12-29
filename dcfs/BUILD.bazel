@@ -1843,6 +1843,7 @@ cc_library(
         "@absl//absl/algorithm:container",
         "@absl//absl/base:nullability",
         "@absl//absl/container:fixed_array",
+        "@absl//absl/functional:function_ref",
         "@absl//absl/log",
         "@absl//absl/status",
         "@absl//absl/status:status_builder",
@@ -1998,6 +1999,8 @@ wrapped_qemu_cc_test(
         "-Wl,--wrap=_ZN7bedrock8syscalls6fsopenENSt3__117basic_string_v" +
         "iewIcNS1_11char_traitsIcEEEEj",
         "-Wl,--wrap=unlinkat",
+        "-Wl,--wrap=_ZN7bedrock8syscalls8readlinkENSt3__117basic_string_v" +
+        "iewIcNS1_11char_traitsIcEEEE",
         "-Wl,--wrap=sqlite3_step",
         "-Wl,--wrap=pread64",
         "-Wl,--wrap=malloc",

@@ -7,6 +7,7 @@
 
 #include <fcntl.h>
 #include <sys/mount.h>  // IWYU pragma: keep (MS_RDONLY)
+#include <sys/stat.h>
 #include <sys/types.h>
 
 #include <cerrno>
@@ -87,7 +88,29 @@ Fault g_dup2;
 Fault g_flock;
 Fault g_fsopen;
 Fault g_unlinkat;
+Fault g_readlink;
 Fault g_pread;  // Of what HasTheUnread.
+// When non-empty, __wrap_flock atomically repoints `link` to `target` right
+// after acquiring the lock, once.
+struct LinkRetarget {
+  std::string_view link;
+  std::string_view target;
+};
+LinkRetarget g_retarget_after_flock;
+std::string_view g_unlink_after_flock;
+// Sync points after readlink(ProcFdPath) and after WhyNotDeleted's held_mounts
+// query, right before DeleteDatabase.
+struct FileRename {
+  std::string_view from;
+  std::string_view to;
+};
+struct FileReplace {
+  std::string_view path;
+  std::string_view contents;
+};
+FileReplace g_replace_after_readlink;
+FileRename g_symlink_after_readlink;
+FileRename g_rename_after_held_mounts;
 // How many such reads are answered before the first that g_pread fails.
 int g_spared_reads = 0;
 // The statement steps so far, and the first and last that fail with an SQLite
@@ -173,7 +196,20 @@ int __wrap_flock(int fd, int operation) {
     calls.Fired();
     return -1;
   }
-  return __real_flock(fd, operation);
+  int rc = __real_flock(fd, operation);
+  if (rc == 0 && !g_retarget_after_flock.link.empty()) {
+    LinkRetarget retarget = std::exchange(g_retarget_after_flock, {});
+    std::string staging = absl::StrCat(retarget.link, ".new");
+    CHECK_OK(
+        dcfs::BackingSymlinkat(retarget.target, dcfs::DirFd::kCwd, staging));
+    CHECK_OK(dcfs::BackingRenameat2(dcfs::DirFd::kCwd, staging,
+                                    dcfs::DirFd::kCwd, retarget.link, 0));
+  }
+  if (rc == 0 && !g_unlink_after_flock.empty()) {
+    std::string_view gone = std::exchange(g_unlink_after_flock, {});
+    CHECK_OK(dcfs::BackingUnlinkat(dcfs::DirFd::kCwd, gone, 0));
+  }
+  return rc;
 }
 int __wrap_unlinkat(int dirfd, const char *path, int flags) {
   if (Fails(g_unlinkat)) {
@@ -207,6 +243,12 @@ int __wrap_sqlite3_step(sqlite3_stmt *absl_nonnull stmt) {
   }
   int code = __real_sqlite3_step(stmt);
   g_pages_left.reset();
+  if (code == SQLITE_DONE && !g_rename_after_held_mounts.from.empty() &&
+      absl::StrContains(sql, "held_mounts")) {
+    FileRename move = std::exchange(g_rename_after_held_mounts, {});
+    CHECK_OK(dcfs::BackingRenameat2(dcfs::DirFd::kCwd, move.from,
+                                    dcfs::DirFd::kCwd, move.to, 0));
+  }
   return code;
 }
 ssize_t __wrap_pread64(int fd, void *absl_nonnull buf, size_t count,
@@ -262,6 +304,37 @@ absl::StatusOr<FileDescriptor> WrapFsopen(std::string_view fsname,
   }
   return RealFsopen(fsname, flags);
 }
+absl::StatusOr<std::string> RealReadlink(std::string_view) asm(
+    "__real__ZN7bedrock8syscalls8readlinkENSt3__117basic_string_viewIcNS1_11ch"
+    "ar_traitsIcEEEE");
+absl::StatusOr<std::string> WrapReadlink(std::string_view path) asm(
+    "__wrap__ZN7bedrock8syscalls8readlinkENSt3__117basic_string_viewIcNS1_11ch"
+    "ar_traitsIcEEEE");
+absl::StatusOr<std::string> WrapReadlink(std::string_view path) {
+  if (g_readlink.error != 0 && g_readlink.times != 0) {
+    --g_readlink.times;
+    [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
+        calls asm(
+            "__dcfs_wrapper_calls_"
+            "_ZN7bedrock8syscalls8readlinkENSt3__117basic_string_viewIcNS1_11ch"
+            "ar_traitsIcEEEE"){WrapperScope::kScenario, ""};
+    calls.Fired();
+    return ErrnoToStatus(g_readlink.error, "readlink (failed by the test)");
+  }
+  absl::StatusOr<std::string> got = RealReadlink(path);
+  if (got.ok() && !g_replace_after_readlink.path.empty()) {
+    FileReplace rep = std::exchange(g_replace_after_readlink, {});
+    std::string staging = absl::StrCat(rep.path, ".new");
+    CHECK_OK(WriteStringToFile(staging, rep.contents));
+    CHECK_OK(BackingRenameat2(DirFd::kCwd, staging, DirFd::kCwd, rep.path, 0));
+  }
+  if (got.ok() && !g_symlink_after_readlink.from.empty()) {
+    FileRename sym = std::exchange(g_symlink_after_readlink, {});
+    CHECK_OK(BackingRenameat2(DirFd::kCwd, sym.from, DirFd::kCwd, sym.to, 0));
+    CHECK_OK(BackingSymlinkat(sym.to, DirFd::kCwd, sym.from));
+  }
+  return got;
+}
 // NOLINTEND(misc-use-internal-linkage)
 
 namespace {
@@ -288,6 +361,12 @@ std::string TestFile(const std::string &name) {
 
 bool Exists(const std::string &path) {
   return BackingFstatat(DirFd::kCwd, path).ok();
+}
+
+bool IsSymlink(const std::string &path) {
+  absl::StatusOr<struct stat> st =
+      BackingFstatat(DirFd::kCwd, path, AT_SYMLINK_NOFOLLOW);
+  return st.ok() && S_ISLNK(st->st_mode);
 }
 
 RootIdentity TestRoot() {
@@ -1054,17 +1133,193 @@ TEST(CheckCacheDatabaseTest, ASchemaFormatThatSqliteDoesNotKnowIsCorrupt) {
   ExpectCorruptThenRebuilt(path, "unsupported file format");
 }
 
-// O_NOFOLLOW: a link where the cache database should be is not followed (the
-// file it names could be anyone's).
-TEST(CheckCacheDatabaseTest, ALinkIsNotFollowed) {
-  const std::string target = MakeCache("fsck_link_target.db");
-  const std::string link = TestFile("fsck_link.db");
-  ASSERT_THAT(BackingSymlinkat(target, DirFd::kCwd, link), IsOk());
+// No proof: tried crux-llvm, which has no Linux VFS or /proc/self/fd
+// implementation to resolve symlinks, WAL companions, and SQLite reads.
+// A symlink to a clean cache (including its -wal beside the real file) is
+// checked, left untouched, and reported with both the given and real paths.
+TEST(CheckCacheDatabaseTest, ALinkToACleanCacheIsChecked) {
+  constexpr mode_t kDirMode = 0700;
+  std::string real_dir = TestFile("fsck_link_clean_real");
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, real_dir, kDirMode), IsOk());
+  std::string target = MakeCache("fsck_link_clean_real/target.db");
+  {
+    sqlite3::ConnectionFactory factory = {.path = target, .only_user = true};
+    ASSERT_OK_AND_ASSIGN(sqlite3::Connection db, factory.Open());
+    ASSERT_THAT(db.Exec("UPDATE cache_state SET mount_id = 1"), IsOk());
+    ASSERT_THAT(db.LeaveWalAsFound(), IsOk());
+    ASSERT_THAT(db.Close(), IsOk());
+  }
+  ASSERT_TRUE(Exists(target + "-wal"));
+  std::string link = TestFile("fsck_link_clean.db");
+  ASSERT_THAT(
+      BackingSymlinkat("fsck_link_clean_real/target.db", DirFd::kCwd, link),
+      IsOk());
   for (FsckMode mode : {FsckMode::kReport, FsckMode::kRepair}) {
     CacheReport report = CheckCacheDatabase(link, mode);
-    EXPECT_EQ(report.status, kFsckOperational) << Joined(report);
-    EXPECT_THAT(Joined(report), HasSubstr("cannot open"));
+    EXPECT_EQ(report.status, kFsckOk) << Joined(report);
+    EXPECT_THAT(Joined(report), HasSubstr(link));
+    EXPECT_THAT(Joined(report), HasSubstr(target));
+    EXPECT_THAT(Joined(report), HasSubstr(": clean"));
     EXPECT_TRUE(Exists(target));
+    EXPECT_TRUE(IsSymlink(link));
+  }
+}
+
+// No proof: tried crux-llvm, which has no Linux VFS or /proc/self/fd
+// implementation to follow symlinks and unlink real companion files.
+// With -n a corrupt target is reported without deleting anything; with -y the
+// real database, -wal, -shm and mark go while the symlink itself stays.
+TEST(CheckCacheDatabaseTest, ALinkToACorruptCacheDeletesRealFilesAndKeepsLink) {
+  constexpr mode_t kDirMode = 0700;
+  constexpr mode_t kFileMode = 0600;
+  std::string real_dir = TestFile("fsck_link_corrupt_real");
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, real_dir, kDirMode), IsOk());
+  std::string target = TestFile("fsck_link_corrupt_real/target.db");
+  {
+    ASSERT_OK_AND_ASSIGN(
+        FileDescriptor fd,
+        BackingOpenat(DirFd::kCwd, target, O_WRONLY | O_CREAT, kFileMode));
+    std::string_view junk = "not sqlite";
+    ASSERT_THAT(BackingWrite(fd, junk.data(), junk.size()), IsOk());
+    for (std::string_view suffix : {"-wal", "-shm", "-recorded"}) {
+      ASSERT_THAT(BackingOpenat(DirFd::kCwd, absl::StrCat(target, suffix),
+                                O_WRONLY | O_CREAT, kFileMode),
+                  IsOk());
+    }
+  }
+  std::string link = TestFile("fsck_link_corrupt.db");
+  ASSERT_THAT(
+      BackingSymlinkat("fsck_link_corrupt_real/target.db", DirFd::kCwd, link),
+      IsOk());
+
+  CacheReport report = CheckCacheDatabase(link, FsckMode::kReport);
+  EXPECT_EQ(report.status, kFsckUncorrected) << Joined(report);
+  EXPECT_THAT(Joined(report), HasSubstr(link));
+  EXPECT_THAT(Joined(report), HasSubstr(target));
+  EXPECT_THAT(Joined(report), HasSubstr("is corrupt"));
+  for (std::string_view suffix : {"", "-wal", "-shm", "-recorded"}) {
+    EXPECT_TRUE(Exists(absl::StrCat(target, suffix))) << suffix;
+  }
+  EXPECT_TRUE(IsSymlink(link));
+
+  report = CheckCacheDatabase(link, FsckMode::kRepair);
+  EXPECT_EQ(report.status, kFsckCorrected) << Joined(report);
+  EXPECT_THAT(Joined(report), HasSubstr(link));
+  EXPECT_THAT(Joined(report), HasSubstr(target));
+  EXPECT_THAT(Joined(report), HasSubstr("deleted"));
+  for (std::string_view suffix : {"", "-wal", "-shm", "-recorded"}) {
+    EXPECT_FALSE(Exists(absl::StrCat(target, suffix))) << suffix;
+  }
+  EXPECT_TRUE(IsSymlink(link));
+}
+
+// No proof: tried crux-llvm, which has no Linux VFS to resolve dangling
+// symlink chains (openat ENOENT, directory-fd openat, and readlinkat).
+// A dangling symlink (including a relative chain across directories) whose
+// target directory exists, and a plain path whose parent is missing, mean no
+// cache database yet (status 0).
+TEST(CheckCacheDatabaseTest, ADanglingLinkIsNoCacheDatabase) {
+  constexpr mode_t kDirMode = 0700;
+  // Plain path whose parent the daemon creates: still status 0.
+  std::string plain_missing_parent =
+      TestFile("fsck_plain_missing_parent/cache.db");
+  for (FsckMode mode : {FsckMode::kReport, FsckMode::kRepair}) {
+    CacheReport report = CheckCacheDatabase(plain_missing_parent, mode);
+    EXPECT_EQ(report.status, kFsckOk) << Joined(report);
+    EXPECT_THAT(Joined(report), HasSubstr("no cache database"));
+    EXPECT_FALSE(Exists(plain_missing_parent));
+  }
+
+  // Relative dangling symlink in the same directory.
+  std::string missing = TestFile("fsck_dangling_target.db");
+  std::string link = TestFile("fsck_dangling_link.db");
+  ASSERT_THAT(BackingSymlinkat("fsck_dangling_target.db", DirFd::kCwd, link),
+              IsOk());
+  for (FsckMode mode : {FsckMode::kReport, FsckMode::kRepair}) {
+    CacheReport report = CheckCacheDatabase(link, mode);
+    EXPECT_EQ(report.status, kFsckOk) << Joined(report);
+    EXPECT_THAT(Joined(report), HasSubstr("no cache database"));
+    EXPECT_THAT(Joined(report), HasSubstr(link));
+    EXPECT_THAT(Joined(report), HasSubstr(missing));
+    EXPECT_FALSE(Exists(missing));
+    EXPECT_TRUE(IsSymlink(link));
+  }
+
+  // Chain of relative symlinks across directories whose target directory
+  // exists: d1/link1 -> ../d2/link2 -> sub/target.db.
+  std::string d1 = TestFile("fsck_chain_ok_d1");
+  std::string d2 = TestFile("fsck_chain_ok_d2");
+  std::string sub = TestFile("fsck_chain_ok_d2/sub");
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, d1, kDirMode), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, d2, kDirMode), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, sub, kDirMode), IsOk());
+  std::string link1 = absl::StrCat(d1, "/link1.db");
+  std::string link2 = absl::StrCat(d2, "/link2.db");
+  std::string target = absl::StrCat(sub, "/target.db");
+  ASSERT_THAT(
+      BackingSymlinkat("../fsck_chain_ok_d2/link2.db", DirFd::kCwd, link1),
+      IsOk());
+  ASSERT_THAT(BackingSymlinkat("sub/target.db", DirFd::kCwd, link2), IsOk());
+  for (FsckMode mode : {FsckMode::kReport, FsckMode::kRepair}) {
+    CacheReport report = CheckCacheDatabase(link1, mode);
+    EXPECT_EQ(report.status, kFsckOk) << Joined(report);
+    EXPECT_THAT(Joined(report), HasSubstr("no cache database"));
+    EXPECT_THAT(Joined(report), HasSubstr(link1));
+    EXPECT_THAT(Joined(report), HasSubstr(target));
+    EXPECT_FALSE(Exists(target));
+    EXPECT_TRUE(IsSymlink(link1));
+  }
+
+  // Dangling symlink pointing directly into "/" (tests slash == 0 / root join).
+  std::string root_link = TestFile("fsck_dangling_root_link.db");
+  ASSERT_THAT(
+      BackingSymlinkat("/fsck_missing_at_root.db", DirFd::kCwd, root_link),
+      IsOk());
+  CacheReport root_report = CheckCacheDatabase(root_link, FsckMode::kReport);
+  EXPECT_EQ(root_report.status, kFsckOk) << Joined(root_report);
+  EXPECT_THAT(Joined(root_report), HasSubstr("/fsck_missing_at_root.db"));
+  EXPECT_THAT(Joined(root_report), Not(HasSubstr("//fsck_missing_at_root.db")));
+}
+
+// No proof: tried crux-llvm, which has no Linux VFS to resolve symlink chains
+// and missing target directories via directory descriptors.
+// A dangling symlink whose target directory is missing (e.g. an unmounted
+// disk) fails with status 8 and names the missing directory, for both direct
+// absolute targets and relative targets in a chain.
+TEST(CheckCacheDatabaseTest, ADanglingLinkToAMissingDirectoryIsOperational) {
+  constexpr mode_t kDirMode = 0700;
+  std::string missing_dir = TestFile("fsck_unmounted_dir");
+  std::string direct_link = TestFile("fsck_dangling_missing_dir.db");
+  ASSERT_THAT(BackingSymlinkat(absl::StrCat(missing_dir, "/target.db"),
+                               DirFd::kCwd, direct_link),
+              IsOk());
+  for (FsckMode mode : {FsckMode::kReport, FsckMode::kRepair}) {
+    CacheReport report = CheckCacheDatabase(direct_link, mode);
+    EXPECT_EQ(report.status, kFsckOperational) << Joined(report);
+    EXPECT_THAT(Joined(report), HasSubstr(direct_link));
+    EXPECT_THAT(Joined(report), HasSubstr(missing_dir));
+    EXPECT_TRUE(IsSymlink(direct_link));
+  }
+
+  // Chain with a relative target resolved from the second link's own
+  // directory: d1/link1 -> ../d2/link2 -> missing_sub/target.db.
+  std::string d1 = TestFile("fsck_chain_bad_d1");
+  std::string d2 = TestFile("fsck_chain_bad_d2");
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, d1, kDirMode), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, d2, kDirMode), IsOk());
+  std::string link1 = absl::StrCat(d1, "/link1.db");
+  std::string link2 = absl::StrCat(d2, "/link2.db");
+  ASSERT_THAT(
+      BackingSymlinkat("../fsck_chain_bad_d2/link2.db", DirFd::kCwd, link1),
+      IsOk());
+  ASSERT_THAT(BackingSymlinkat("missing_sub/target.db", DirFd::kCwd, link2),
+              IsOk());
+  for (FsckMode mode : {FsckMode::kReport, FsckMode::kRepair}) {
+    CacheReport report = CheckCacheDatabase(link1, mode);
+    EXPECT_EQ(report.status, kFsckOperational) << Joined(report);
+    EXPECT_THAT(Joined(report), HasSubstr(link1));
+    EXPECT_THAT(Joined(report), HasSubstr(absl::StrCat(d2, "/missing_sub")));
+    EXPECT_TRUE(IsSymlink(link1));
   }
 }
 
@@ -1250,7 +1505,13 @@ TEST_F(FsckMainTest, OptionsThatDoNotSplitAreOperational) {
 class FsckFaultTest : public ::testing::Test {
  protected:
   void TearDown() override {
-    g_fork = g_waitpid = g_dup2 = g_flock = g_fsopen = g_unlinkat = Fault();
+    g_fork = g_waitpid = g_dup2 = g_flock = g_fsopen = g_unlinkat = g_readlink =
+        Fault();
+    g_retarget_after_flock = {};
+    g_unlink_after_flock = {};
+    g_replace_after_readlink = {};
+    g_symlink_after_readlink = {};
+    g_rename_after_held_mounts = {};
   }
 
   static void Create(const std::string &path, const std::string &text) {
@@ -1347,6 +1608,146 @@ TEST_F(FsckFaultTest, AWaitThatASignalInterruptedIsRetried) {
   g_waitpid = {.error = EINTR, .times = 2};
   EXPECT_EQ(Check({"-n", "/dev/fake"}), kFsckOk);
   EXPECT_EQ(g_waitpid.times, 0);
+}
+
+// No proof: tried crux-llvm, which has no kernel flock, /proc/self/fd
+// readlink, or atomic renameat2 over symlinks.
+// Retargeting the symlink right after acquiring the lock does not divert
+// inspection or deletion to the new target: only the locked file goes.
+TEST_F(FsckFaultTest, ALinkChangedAfterLockingDeletesOnlyTheLockedTarget) {
+  constexpr mode_t kFileMode = 0600;
+  std::string target = TestFile("fsck_race_target.db");
+  std::string victim = TestFile("fsck_race_victim.db");
+  Create(target, "corrupt target");
+  Create(victim, "precious victim");
+  for (std::string_view suffix : {"-wal", "-shm", "-recorded"}) {
+    ASSERT_THAT(BackingOpenat(DirFd::kCwd, absl::StrCat(target, suffix),
+                              O_WRONLY | O_CREAT, kFileMode),
+                IsOk());
+    ASSERT_THAT(BackingOpenat(DirFd::kCwd, absl::StrCat(victim, suffix),
+                              O_WRONLY | O_CREAT, kFileMode),
+                IsOk());
+  }
+  std::string link = TestFile("fsck_race_link.db");
+  ASSERT_THAT(BackingSymlinkat(target, DirFd::kCwd, link), IsOk());
+
+  g_retarget_after_flock = {.link = link, .target = victim};
+  CacheReport report = CheckCacheDatabase(link, FsckMode::kRepair);
+  EXPECT_TRUE(g_retarget_after_flock.link.empty()) << "sync point did not fire";
+  EXPECT_EQ(report.status, kFsckCorrected) << Joined(report);
+  EXPECT_THAT(Joined(report), HasSubstr(link));
+  EXPECT_THAT(Joined(report), HasSubstr(target));
+  EXPECT_THAT(Joined(report), Not(HasSubstr(victim)));
+  for (std::string_view suffix : {"", "-wal", "-shm", "-recorded"}) {
+    EXPECT_FALSE(Exists(absl::StrCat(target, suffix))) << suffix;
+    EXPECT_TRUE(Exists(absl::StrCat(victim, suffix))) << suffix;
+  }
+  EXPECT_THAT(ReadFileToString(victim), IsOkAndHolds("precious victim"));
+  EXPECT_TRUE(IsSymlink(link));
+}
+
+// No proof: tried crux-llvm, which has no /proc/self/fd readlink failure path.
+// If the canonical path of the locked descriptor cannot be read, nothing is
+// deleted.
+TEST_F(FsckFaultTest, AnUnreadableCanonicalPathDeletesNothing) {
+  std::string path = TestFile("fsck_fault_readlink.db");
+  Create(path, "corrupt");
+  g_readlink = {.error = EACCES, .times = 1};
+  CacheReport report = CheckCacheDatabase(path, FsckMode::kRepair);
+  EXPECT_EQ(report.status, kFsckOperational) << Joined(report);
+  EXPECT_THAT(Joined(report), HasSubstr("cannot name the cache database"));
+  EXPECT_TRUE(Exists(path));
+
+  std::string dangling = TestFile("fsck_fault_dangling_readlink.db");
+  ASSERT_THAT(
+      BackingSymlinkat("fsck_fault_dangling_target.db", DirFd::kCwd, dangling),
+      IsOk());
+  g_readlink = {.error = EACCES, .times = 1};
+  report = CheckCacheDatabase(dangling, FsckMode::kReport);
+  EXPECT_EQ(report.status, kFsckOperational) << Joined(report);
+  EXPECT_THAT(Joined(report), HasSubstr("cannot name the cache database"));
+  EXPECT_TRUE(IsSymlink(dangling));
+}
+
+// No proof: tried crux-llvm, which has no kernel flock, /proc/self/fd
+// readlink, fstatat(AT_SYMLINK_NOFOLLOW), or inode identity comparisons.
+// Before deleting anything, DeleteDatabase verifies the canonical path still
+// names the locked inode (without following a symlink).
+TEST_F(FsckFaultTest, ADatabaseMovedOrReplacedBeforeDeleteIsNotDeleted) {
+  constexpr mode_t kFileMode = 0600;
+  // 1. Unlinked after flock while a real file named "<target> (deleted)"
+  // exists: must not delete that innocent file.
+  {
+    std::string target = TestFile("fsck_unlinked.db");
+    std::string bystander = absl::StrCat(target, " (deleted)");
+    Create(target, "corrupt target");
+    Create(bystander, "innocent bystander");
+    g_unlink_after_flock = target;
+    CacheReport report = CheckCacheDatabase(target, FsckMode::kRepair);
+    EXPECT_TRUE(g_unlink_after_flock.empty()) << "sync point did not fire";
+    EXPECT_EQ(report.status, kFsckOperational) << Joined(report);
+    EXPECT_THAT(Joined(report), HasSubstr("no longer names the locked"));
+    EXPECT_THAT(ReadFileToString(bystander),
+                IsOkAndHolds("innocent bystander"));
+    ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, bystander, 0), IsOk());
+  }
+
+  // 2. Replaced after readlink with an unlocked file: must not delete it or
+  // its companion -wal.
+  {
+    std::string target = TestFile("fsck_replaced.db");
+    Create(target, "corrupt target");
+    ASSERT_THAT(BackingOpenat(DirFd::kCwd, absl::StrCat(target, "-wal"),
+                              O_WRONLY | O_CREAT, kFileMode),
+                IsOk());
+    g_replace_after_readlink = {.path = target, .contents = "unlocked file"};
+    CacheReport report = CheckCacheDatabase(target, FsckMode::kRepair);
+    EXPECT_TRUE(g_replace_after_readlink.path.empty())
+        << "sync point did not fire";
+    EXPECT_EQ(report.status, kFsckOperational) << Joined(report);
+    EXPECT_THAT(Joined(report), HasSubstr("no longer names the locked"));
+    EXPECT_THAT(ReadFileToString(target), IsOkAndHolds("unlocked file"));
+    EXPECT_TRUE(Exists(absl::StrCat(target, "-wal")));
+  }
+
+  // 3. Replaced after readlink with a symlink pointing back to the moved
+  // locked inode: AT_SYMLINK_NOFOLLOW must still refuse and delete nothing.
+  {
+    std::string target = TestFile("fsck_symlinked.db");
+    std::string moved = TestFile("fsck_symlinked_moved.db");
+    Create(target, "corrupt target");
+    ASSERT_THAT(BackingOpenat(DirFd::kCwd, absl::StrCat(target, "-wal"),
+                              O_WRONLY | O_CREAT, kFileMode),
+                IsOk());
+    g_symlink_after_readlink = {.from = target, .to = moved};
+    CacheReport report = CheckCacheDatabase(target, FsckMode::kRepair);
+    EXPECT_TRUE(g_symlink_after_readlink.from.empty())
+        << "sync point did not fire";
+    EXPECT_EQ(report.status, kFsckOperational) << Joined(report);
+    EXPECT_THAT(Joined(report), HasSubstr("no longer names the locked"));
+    EXPECT_TRUE(IsSymlink(target));
+    EXPECT_TRUE(Exists(moved));
+    EXPECT_TRUE(Exists(absl::StrCat(target, "-wal")));
+  }
+
+  // 4. Renamed away right before DeleteDatabase (after WhyNotDeleted): must
+  // refuse with status 8 rather than report "deleted" while the file lives on.
+  {
+    std::string target =
+        MakeCache("fsck_renamed.db", "UPDATE inodes SET xattrs_complete = 2;");
+    std::string moved = TestFile("fsck_renamed_moved.db");
+    ASSERT_THAT(BackingOpenat(DirFd::kCwd, absl::StrCat(target, "-wal"),
+                              O_WRONLY | O_CREAT, kFileMode),
+                IsOk());
+    g_rename_after_held_mounts = {.from = target, .to = moved};
+    CacheReport report = CheckCacheDatabase(target, FsckMode::kRepair);
+    EXPECT_TRUE(g_rename_after_held_mounts.from.empty())
+        << "sync point did not fire";
+    EXPECT_EQ(report.status, kFsckOperational) << Joined(report);
+    EXPECT_THAT(Joined(report), HasSubstr("no longer names the locked"));
+    EXPECT_TRUE(Exists(moved));
+    EXPECT_TRUE(Exists(absl::StrCat(target, "-wal")));
+  }
 }
 
 }  // namespace
