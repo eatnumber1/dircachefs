@@ -72,6 +72,8 @@ struct NfsNamesGhost {
   // start.
   bool hides_as_chosen = false;
   bool hides = false;
+  // Whether the rename failed and left that file without the name.
+  bool left_taken = false;
   // Whether the directory that it held was emptied of hidden names, so that the
   // rename may be asked for once more; whether the note of it is gone, or could
   // not be read, and what was suspected of it.

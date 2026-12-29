@@ -48,6 +48,8 @@
 // - Where the NFS client may have made a name of its own, both objects are
 //   suspect, the directory is listed again, and a reading of it that was
 //   interrupted is dropped. An object that is suspect is not recorded as known.
+// - So are they where the rename failed and its file could not get back the
+//   name that dcfs took from it: once it does, their times move.
 // - What dcfs knows of the opens of the file that moved is of its new name; but
 //   not if both names were its own, for then neither moved.
 // - No modification time from before the rename is kept after it.
@@ -359,6 +361,13 @@ void CheckTheReplacedOnNfs(bool success) {
   bool unread = g_names.row_unread;
   Check(g_nfs_names.client_asked || unread, "client-not-asked");
   if (!replaced.is_dir) Check(g_nfs_names.hides || unread, "file-lost");
+  for (size_t at : {g_names.directory[1], size_t{kDestination}}) {
+    const Object &object = g_names.objects[at];
+    const Row &row = g_names.db.rows[at];
+    Check(Any(!g_nfs_names.left_taken, object.suspect), "times-will-move");
+    Check(Any(!g_nfs_names.left_taken, !row.present, !row.known),
+          "times-will-move");
+  }
   if (!success) return;
   if (replaced.is_dir) {
     Check(g_nfs_names.suspicion_ended || unread, "still-suspect");

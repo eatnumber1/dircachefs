@@ -53,11 +53,24 @@ void CheckIsReplaced(InodeId id) {
   Check(id == kIds[kDestination] && g_names.flags == 0, "other-replaced");
 }
 
+// The file had a hidden name for a moment, or was without its own: its time of
+// change moved, and the times of the directory.
+void MayMoveTimes() {
+  bool moves = Either("hidden-in-vain");
+  for (size_t at : {g_names.directory[1], kDestination}) {
+    bool changed = g_names.objects[at].changed;
+    Changes(at);
+    g_names.objects[at].changed = Any(changed, moves);
+  }
+}
+
 }  // namespace
 
 // The rename, and the replaced file keeps a hidden name, unless it has another
 // name or the server refuses that. An error is that of the rename, and says
-// that it was not made, or that this could not be asked.
+// that it was not made, or that this could not be asked. After one the file may
+// be without the name that dcfs took from it, which is noted. Even if it is
+// not, the times may have moved.
 absl::Status ReplaceAt(Context &ctx, HiddenFiles &hidden_files,
                        const Credentials &caller, const RenamedNames &names,
                        const FileLosingName &file) {
@@ -76,6 +89,15 @@ absl::Status ReplaceAt(Context &ctx, HiddenFiles &hidden_files,
   if (!g_names.done && g_names.holds[0] == 0 && Either("found-out")) {
     g_names.done = true;
     return absl::OkStatus();
+  }
+  if (renamed.ok()) return renamed;
+  MayMoveTimes();
+  if (Either("name-left-taken")) {
+    g_nfs_names.left_taken = true;
+    hidden_files.Resume({.name = {.directory = names.newparent,
+                                  .name = std::string(names.newname)},
+                         .hidden_name = std::string(kHiddenName),
+                         .ino = file.before.backing_ino});
   }
   return renamed;
 }
