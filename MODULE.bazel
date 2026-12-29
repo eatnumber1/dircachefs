@@ -12,6 +12,9 @@ bazel_dep(name = "bedrock", version = "0.1.0")
 git_override(
     module_name = "bedrock",
     commit = "f4e9df1d05fd0ce3f113f17dfce4487e3302068b",
+    patch_strip = 1,
+    # On bedrock's main soon: delete it when the pin moves past it.
+    patches = ["//tools:bedrock_analysis_tests.patch"],
     remote = "https://github.com/eatnumber1/bedrock.git",
 )
 
