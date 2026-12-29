@@ -65,6 +65,12 @@ struct GuestRule {
   std::vector<std::string> inputs;  // every <rule-input>
   absl::btree_set<std::string> env_names;
   std::vector<std::string> env_values;
+  // The cc_binary rules that belong to a test, in order: those of its macro
+  // call, and, as a test made in a list comprehension has a binary whose
+  // generator is named for the binary, the one that is named for the test:
+  // `<label>_bin`, and for a UML target `<label without _uml>_bin` (the UML
+  // target is `<name>_uml`, the binary `<name>_bin`).
+  std::vector<std::string> binaries_beside;
   // The rule's own lines of the XML, as stripped, one per line: every
   // attribute, for a check that compares what two rules are made of.
   std::string xml;
@@ -77,7 +83,7 @@ absl::btree_map<std::string, GuestRule> ReadGuestGraph(const std::string &xml);
 std::filesystem::path GuestPathOf(const std::string &label,
                                   const std::filesystem::path &root);
 
-// The cc_binary rules a test runs: those beside it (BinariesBeside) and, for
+// The cc_binary rules a test runs: those beside it (binaries_beside) and, for
 // a _tla_trace_test, those its own initramfs packs. The one resolution of a
 // test's binary, for the checks that read its sources.
 std::vector<std::string> GuestBinaries(

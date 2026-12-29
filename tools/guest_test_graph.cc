@@ -208,6 +208,35 @@ class GraphReader {
   bool key_next_ = false;
 };
 
+// The package of a label, up to its colon.
+std::string PackageOf(std::string_view label) {
+  return std::string(label.substr(0, label.find(':') + 1));
+}
+
+// Gives each rule its `binaries_beside`. A package can have tens of thousands
+// of rules and as many tests, so each looks at its package's binaries alone.
+void FindBinariesBeside(absl::btree_map<std::string, GuestRule> &rules) {
+  absl::btree_map<std::string, std::vector<const GuestRule *>> binaries;
+  for (const auto &[label, rule] : rules) {
+    if (rule.kind == "cc_binary") binaries[PackageOf(label)].push_back(&rule);
+  }
+  for (auto &[label, rule] : rules) {
+    auto beside = binaries.find(PackageOf(label));
+    if (beside == binaries.end()) continue;
+    std::string_view stem = label;
+    absl::ConsumeSuffix(&stem, "_uml");
+    for (const GuestRule *binary : beside->second) {
+      bool named = binary->name == absl::StrCat(label, "_bin") ||
+                   binary->name == absl::StrCat(stem, "_bin");
+      if (((!rule.generator.empty() && binary->generator == rule.generator) ||
+           named) &&
+          binary->location == rule.location) {
+        rule.binaries_beside.push_back(binary->name);
+      }
+    }
+  }
+}
+
 }  // namespace
 
 absl::btree_map<std::string, GuestRule> ReadGuestGraph(const std::string &xml) {
@@ -223,7 +252,9 @@ absl::btree_map<std::string, GuestRule> ReadGuestGraph(const std::string &xml) {
       reader.Read(line);
     }
   }
-  return reader.Take();
+  absl::btree_map<std::string, GuestRule> rules = reader.Take();
+  FindBinariesBeside(rules);
+  return rules;
 }
 
 namespace {
@@ -268,34 +299,6 @@ std::string Sourced(std::string_view raw) {
   }
   return std::string(line.substr(
       line.rfind('/') == std::string_view::npos ? 0 : line.rfind('/') + 1));
-}
-
-// The cc_binary rules that belong to the test: a test made in a list
-// comprehension has a binary whose generator is named for the binary, so the
-// binary named for the test counts too: `<label>_bin`, and for a UML target
-// `<label without _uml>_bin` (the UML target is `<name>_uml`, the binary
-// `<name>_bin`).
-std::vector<std::string> BinariesBeside(
-    const std::string &label, const GuestRule &test,
-    const absl::btree_map<std::string, GuestRule> &rules) {
-  std::string package = label.substr(0, label.find(':') + 1);
-  std::string_view stem = label;
-  absl::ConsumeSuffix(&stem, "_uml");
-  std::string named = absl::StrCat(stem, "_bin");
-  std::vector<std::string> binaries;
-  std::string beside = absl::StrCat(label, "_bin");
-  // The rules of the package are together in the map.
-  for (auto at = rules.lower_bound(package);
-       at != rules.end() && absl::StartsWith(at->first, package); ++at) {
-    const auto &[other, rule] = *at;
-    if (rule.kind == "cc_binary" &&
-        ((!test.generator.empty() && rule.generator == test.generator) ||
-         other == beside || other == named) &&
-        rule.location == test.location) {
-      binaries.push_back(other);
-    }
-  }
-  return binaries;
 }
 
 // A _tla_trace_test has no binary of its own generator: the binaries its
@@ -454,7 +457,7 @@ std::vector<std::string> GuestBinaries(
     const std::string &label,
     const absl::btree_map<std::string, GuestRule> &rules) {
   const GuestRule &test = rules.at(label);
-  std::vector<std::string> binaries = BinariesBeside(label, test, rules);
+  std::vector<std::string> binaries = test.binaries_beside;
   if (test.kind == "_tla_trace_test") {
     for (std::string &binary : TracedBinaries(label, test, rules)) {
       binaries.push_back(std::move(binary));
