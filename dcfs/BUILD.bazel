@@ -4314,6 +4314,7 @@ qemu_cc_test(
     name = "metadata_cache_test",
     size = "small",
     srcs = ["metadata_cache_test.cc"],
+    asan_mem = 1024,  # measured 664 MiB: ASan's quarantine fills
     deps = [
         ":backing_filesystem",
         ":context",
