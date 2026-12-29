@@ -8,8 +8,8 @@
 #include <string>
 #include <string_view>
 
-#include "absl/cleanup/cleanup.h"
 #include "absl/container/fixed_array.h"
+#include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
@@ -30,9 +30,16 @@ absl::StatusOr<size_t> ResidentPages(std::string_view path, size_t length) {
   ASSIGN_OR_RETURN(FileDescriptor fd, syscalls::open(path, O_RDONLY));
   ASSIGN_OR_RETURN(
       void *map, syscalls::mmap(nullptr, length, PROT_READ, MAP_SHARED, fd, 0));
-  absl::Cleanup unmap = [&] { syscalls::munmap(map, length).IgnoreError(); };
   absl::FixedArray<unsigned char> vec(length / kPage);
-  RETURN_IF_ERROR(syscalls::mincore(map, length, vec.data()));
+  absl::Status probed = syscalls::mincore(map, length, vec.data());
+  absl::Status unmapped = syscalls::munmap(map, length);
+  if (!probed.ok()) {
+    if (!unmapped.ok()) {
+      RETURN_IF_ERROR(probed) << " (and munmap: " << unmapped << ")";
+    }
+    return probed;
+  }
+  RETURN_IF_ERROR(unmapped);
   size_t resident = 0;
   for (unsigned char page : vec) resident += page & 1;
   return resident;

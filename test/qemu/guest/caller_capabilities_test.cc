@@ -2744,11 +2744,12 @@ absl::Status MakeAlicesFileWithAcl(const std::string &path, size_t entries) {
 // getxattr(2) does.
 std::string UsesOfAcl(const std::string &path) {
   constexpr uid_t kStranger = 4242;  // chosen: in no list
-  auto opened = [&]() -> absl::StatusOr<std::string> {
+  auto open_here = [&] {
     return Outcome(BackingOpenat(DirFd::kCwd, path, O_RDONLY).status());
   };
   auto open_as = [&](const Identity &as) {
-    absl::StatusOr<std::string> got = InChildHolding(as, {}, opened);
+    absl::StatusOr<std::string> got = InChildHolding(
+        as, {}, [&]() -> absl::StatusOr<std::string> { return open_here(); });
     return got.ok() ? *got : got.status().ToString();
   };
   absl::StatusOr<size_t> size =
@@ -2756,7 +2757,7 @@ std::string UsesOfAcl(const std::string &path) {
   return absl::StrCat(
       "owner ", open_as(Alice()), ", named ", open_as(Bob()), ", stranger ",
       open_as({.uid = kStranger, .gid = kStranger, .groups = {kStranger}}),
-      ", root ", opened().value_or("?"), ", ACL ",
+      ", root ", open_here(), ", ACL ",
       size.ok() ? absl::StrCat(*size) : Outcome(size.status()));
 }
 

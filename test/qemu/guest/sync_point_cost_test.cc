@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cerrno>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -56,6 +57,8 @@
 
 namespace dcfs {
 namespace {
+
+using ::absl_testing::IsOk;
 
 // Workload sizes from the measurement note, S4.1. The trace buffer is a
 // capacity, not a deciding measure: loss is checked before parsing every run.
@@ -399,7 +402,8 @@ absl::StatusOr<std::vector<std::string>> RegisterBtrfsProbes() {
                             std::string_view command) -> absl::Status {
     // An earlier crashed run of this benchmark may have left the probe
     // registered; removing a missing one only fails with ENOENT.
-    (void)AppendProbe(absl::StrCat("-:", kProbeGroup, "/", name, "\n"));
+    RETURN_IF_ERROR(OkIfErrno(
+        AppendProbe(absl::StrCat("-:", kProbeGroup, "/", name, "\n")), ENOENT));
     RETURN_IF_ERROR(AppendProbe(absl::StrCat(command, "\n")))
         << " error_log: " << ErrorLog();
     probes.emplace_back(name);
@@ -1165,7 +1169,9 @@ absl::StatusOr<Result> Measure(const SyncCase &spec) {
   RETURN_IF_ERROR(Format(spec.filesystem));
   RETURN_IF_ERROR(Mount(spec.filesystem, written_back ? kShortCommitSeconds
                                                       : kLongCommitSeconds));
-  absl::Cleanup unmount = [] { BackingUmount2(kMount, 0).IgnoreError(); };
+  absl::Cleanup unmount = [] {
+    EXPECT_THAT(BackingUmount2(kMount, 0), IsOk());
+  };
   ASSIGN_OR_RETURN(auto work, Baseline(spec));
   ASSIGN_OR_RETURN(auto dev_stat, syscalls::stat(kDevice));
   unsigned disk_major = major(dev_stat.st_rdev);
@@ -1185,7 +1191,9 @@ absl::StatusOr<Result> Measure(const SyncCase &spec) {
   absl::Cleanup tracing = [&] {
     RemoveInstance(kInstance);
     for (const auto &probe : probes) {
-      (void)AppendProbe(absl::StrCat("-:", kProbeGroup, "/", probe, "\n"));
+      EXPECT_THAT(
+          AppendProbe(absl::StrCat("-:", kProbeGroup, "/", probe, "\n")),
+          IsOk());
     }
   };
   Settled settled;
@@ -1514,7 +1522,9 @@ std::vector<std::string> RunShapeMatrix(SyncFilesystem filesystem,
 absl::StatusOr<bool> AFirstFileWakesTheFlusher(SyncFilesystem filesystem) {
   RETURN_IF_ERROR(Format(filesystem));
   RETURN_IF_ERROR(Mount(filesystem, kLongCommitSeconds));
-  absl::Cleanup unmount = [] { BackingUmount2(kMount, 0).IgnoreError(); };
+  absl::Cleanup unmount = [] {
+    EXPECT_THAT(BackingUmount2(kMount, 0), IsOk());
+  };
   RETURN_IF_ERROR(NewInstance(kSettleInstance));
   absl::Cleanup tracing = [] { RemoveInstance(kSettleInstance); };
   Tracefs tracefs(kSettleInstance);
