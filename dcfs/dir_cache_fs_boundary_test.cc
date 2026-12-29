@@ -1003,7 +1003,7 @@ TEST_F(DirCacheFSTest, EveryOperationOnAStubIsRefused) {
   EXPECT_EQ(Send(FUSE_READLINK, static_cast<uint64_t>(stub), "").error,
             -ENOTSUP);
   struct fuse_mknod_in mknod = {};
-  mknod.mode = S_IFIFO | 0644;
+  mknod.mode = S_IFIFO | kFileMode;
   std::string mknod_body;
   AppendBytes(mknod_body, mknod);
   mknod_body.append(name("fifo"));
@@ -1140,13 +1140,14 @@ TEST_F(DirCacheFSTest, BackingInodeNumbersInTheStubRangeAreRefused) {
   WriteFile(Path("d/small"));
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
-  FakeInodeNumbers()[InoOf(Path("d/big"))] = kSubvolumeNodeidBase + 5;
+  constexpr uint64_t kInTheRange = kSubvolumeNodeidBase + 5;
+  FakeInodeNumbers()[InoOf(Path("d/big"))] = kInTheRange;
   AllLogCapture capture;
   EXPECT_EQ(Lookup(d, "big").first.error, -ENOTSUP);
-  EXPECT_GE(capture.Count(absl::LogSeverity::kError,
-                          absl::StrCat("Backing inode number ",
-                                       kSubvolumeNodeidBase + 5, " of ")),
-            1)
+  EXPECT_GE(
+      capture.Count(absl::LogSeverity::kError,
+                    absl::StrCat("Backing inode number ", kInTheRange, " of ")),
+      1)
       << "the ERROR names the number after its label\n"
       << capture.Dump();
   // Listing d probes every name, so the whole listing is refused (and

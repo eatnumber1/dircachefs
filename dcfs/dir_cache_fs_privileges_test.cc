@@ -571,9 +571,18 @@ TEST_F(DirCacheFSTest, AFifosOwnerChangesItsMode) {
   EXPECT_EQ(st.st_mode & ALLPERMS, kOwnerOnly);
 }
 
+// A caller other than root, and a group outside the files' (root's, 0): the
+// gid most requests carry for their caller, and the supplementary group of the
+// test's thread (WithThreadGroups below), which each ThreadAtFsuid started from
+// it inherits. chosen: kThreadFsuid's id.
+constexpr uid_t kUser = kThreadFsuid;
+constexpr gid_t kGroup = kThreadFsuid;
+
 // The thread's supplementary groups.
 std::vector<gid_t> ThreadGroups() {
-  std::vector<gid_t> groups(64);
+  // chosen: more than a test's thread has; getgroups(2) fails if not.
+  constexpr size_t kRoomyGroups = 64;
+  std::vector<gid_t> groups(kRoomyGroups);
   absl::StatusOr<int> n =
       syscalls::getgroups(static_cast<int>(groups.size()), groups.data());
   CHECK_OK(n);
@@ -583,8 +592,8 @@ std::vector<gid_t> ThreadGroups() {
 
 // Makes `groups` the supplementary groups of this thread, which
 // FuseRequest::Caller reads for every forged request (they carry the
-// harness's own pid), until the returned cleanup runs. With {1000}, a
-// caller forged as 1000:1000 is outside group 0, the test files' group.
+// harness's own pid), until the returned cleanup runs. With {kGroup}, a
+// caller forged as kUser:kGroup is outside group 0, the test files' group.
 [[nodiscard]] auto WithThreadGroups(const std::vector<gid_t> &groups) {
   std::vector<gid_t> saved = ThreadGroups();
   CHECK_OK(syscalls::setgroups(groups));
@@ -602,7 +611,7 @@ std::vector<gid_t> ThreadGroups() {
 // SETATTR before it, as here, the caller holds CAP_FSETID or the file
 // carries nothing to remove.
 TEST_F(DirCacheFSTest, FallocateRemovesNoPrivilegesItself) {
-  auto restore_groups = WithThreadGroups({1000});
+  auto restore_groups = WithThreadGroups({kGroup});
 
   WriteFile(Path("f_root"), "data");
   ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), Path("f_root"), 02666, 0), IsOk());
@@ -635,8 +644,7 @@ TEST_F(DirCacheFSTest, FallocateRemovesNoPrivilegesItself) {
   {
     auto [open, fh] = Open(f_grp, O_WRONLY);
     ASSERT_EQ(open.error, 0);
-    EXPECT_EQ(Fallocate(f_grp, fh, 0, 0, 4096, /*uid=*/1000, /*gid=*/0).error,
-              0);
+    EXPECT_EQ(Fallocate(f_grp, fh, 0, 0, 4096, kUser, /*gid=*/0).error, 0);
     ASSERT_OK_AND_ASSIGN(struct stat st,
                          BackingFstatat(DirFd::Cwd(), Path("f_grp")));
     EXPECT_EQ(st.st_mode & 07777, 02666u);
@@ -650,8 +658,7 @@ TEST_F(DirCacheFSTest, FallocateRemovesNoPrivilegesItself) {
   {
     auto [open, fh] = Open(f_out, O_WRONLY);
     ASSERT_EQ(open.error, 0);
-    EXPECT_EQ(
-        Fallocate(f_out, fh, 0, 0, 4096, /*uid=*/1000, /*gid=*/1000).error, 0);
+    EXPECT_EQ(Fallocate(f_out, fh, 0, 0, 4096, kUser, kGroup).error, 0);
     ASSERT_OK_AND_ASSIGN(struct stat st,
                          BackingFstatat(DirFd::Cwd(), Path("f_out")));
     EXPECT_EQ(st.st_mode & 07777, 02666u);
@@ -665,7 +672,7 @@ TEST_F(DirCacheFSTest, FallocateRemovesNoPrivilegesItself) {
 // As FallocateRemovesNoPrivilegesItself, for the destination of a
 // copy_file_range (file_modified, fs/fuse/file.c:2975 (Linux v7.3-rc7)).
 TEST_F(DirCacheFSTest, CopyFileRangeRemovesNoPrivilegesItself) {
-  auto restore_groups = WithThreadGroups({1000});
+  auto restore_groups = WithThreadGroups({kGroup});
 
   WriteFile(Path("src"), "source data");
   WriteFile(Path("dst_root"), "destination");
@@ -706,9 +713,8 @@ TEST_F(DirCacheFSTest, CopyFileRangeRemovesNoPrivilegesItself) {
   {
     auto [out_open, out_fh] = Open(dst_grp, O_WRONLY);
     ASSERT_EQ(out_open.error, 0);
-    EXPECT_GT(
-        CopyFileRange(src, in_fh, dst_grp, out_fh, 1, /*uid=*/1000, /*gid=*/0),
-        0);
+    EXPECT_GT(CopyFileRange(src, in_fh, dst_grp, out_fh, 1, kUser, /*gid=*/0),
+              0);
     ASSERT_OK_AND_ASSIGN(struct stat st,
                          BackingFstatat(DirFd::Cwd(), Path("dst_grp")));
     EXPECT_EQ(st.st_mode & 07777, 02666u);
@@ -722,9 +728,7 @@ TEST_F(DirCacheFSTest, CopyFileRangeRemovesNoPrivilegesItself) {
   {
     auto [out_open, out_fh] = Open(dst_out, O_WRONLY);
     ASSERT_EQ(out_open.error, 0);
-    EXPECT_GT(CopyFileRange(src, in_fh, dst_out, out_fh, 1, /*uid=*/1000,
-                            /*gid=*/1000),
-              0);
+    EXPECT_GT(CopyFileRange(src, in_fh, dst_out, out_fh, 1, kUser, kGroup), 0);
     ASSERT_OK_AND_ASSIGN(struct stat st,
                          BackingFstatat(DirFd::Cwd(), Path("dst_out")));
     EXPECT_EQ(st.st_mode & 07777, 02666u);
@@ -761,124 +765,124 @@ TEST_F(DirCacheFSTest,
   };
   Case cases[] = {
       {.name = "outside",
-       .mode = 02666,
-       .uid = 1000,
-       .gid = 1000,
-       .groups = {1000},
-       .want = 0666},
+       .mode = S_ISGID | kRw,
+       .uid = kUser,
+       .gid = kGroup,
+       .groups = {kGroup},
+       .want = kRw},
       {.name = "member",
-       .mode = 02666,
-       .uid = 1000,
+       .mode = S_ISGID | kRw,
+       .uid = kUser,
        .gid = 0,
-       .groups = {1000},
-       .want = 02666},
+       .groups = {kGroup},
+       .want = S_ISGID | kRw},
       {.name = "supplementary",
-       .mode = 02666,
-       .uid = 1000,
-       .gid = 1000,
-       .groups = {1000, 0},
-       .want = 02666},
+       .mode = S_ISGID | kRw,
+       .uid = kUser,
+       .gid = kGroup,
+       .groups = {kGroup, 0},
+       .want = S_ISGID | kRw},
       {.name = "root",
-       .mode = 02666,
+       .mode = S_ISGID | kRw,
        .uid = 0,
-       .gid = 1000,
-       .groups = {1000},
-       .want = 0666},
+       .gid = kGroup,
+       .groups = {kGroup},
+       .want = kRw},
       {.name = "root_gx",
-       .mode = 02676,
+       .mode = S_ISGID | kRw | S_IXGRP,
        .uid = 0,
-       .gid = 1000,
-       .groups = {1000},
-       .want = 0676},
+       .gid = kGroup,
+       .groups = {kGroup},
+       .want = kRw | S_IXGRP},
       {.name = "member_gx",
-       .mode = 02676,
-       .uid = 1000,
+       .mode = S_ISGID | kRw | S_IXGRP,
+       .uid = kUser,
        .gid = 0,
-       .groups = {1000},
-       .want = 0676},
+       .groups = {kGroup},
+       .want = kRw | S_IXGRP},
       {.name = "outside_suid",
-       .mode = 04666,
-       .uid = 1000,
-       .gid = 1000,
-       .groups = {1000},
-       .want = 0666},
+       .mode = S_ISUID | kRw,
+       .uid = kUser,
+       .gid = kGroup,
+       .groups = {kGroup},
+       .want = kRw},
       {.name = "member_suid",
-       .mode = 04666,
-       .uid = 1000,
+       .mode = S_ISUID | kRw,
+       .uid = kUser,
        .gid = 0,
-       .groups = {1000},
-       .want = 0666},
+       .groups = {kGroup},
+       .want = kRw},
       {.name = "root_suid",
-       .mode = 04666,
+       .mode = S_ISUID | kRw,
        .uid = 0,
-       .gid = 1000,
-       .groups = {1000},
-       .want = 0666},
+       .gid = kGroup,
+       .groups = {kGroup},
+       .want = kRw},
       {.name = "outside_suid_sgid",
-       .mode = 06666,
-       .uid = 1000,
-       .gid = 1000,
-       .groups = {1000},
-       .want = 0666},
+       .mode = S_ISUID | S_ISGID | kRw,
+       .uid = kUser,
+       .gid = kGroup,
+       .groups = {kGroup},
+       .want = kRw},
       {.name = "member_suid_sgid",
-       .mode = 06666,
-       .uid = 1000,
+       .mode = S_ISUID | S_ISGID | kRw,
+       .uid = kUser,
        .gid = 0,
-       .groups = {1000},
-       .want = 02666},
+       .groups = {kGroup},
+       .want = S_ISGID | kRw},
       {.name = "member_suid_sgid_gx",
-       .mode = 06676,
-       .uid = 1000,
+       .mode = S_ISUID | S_ISGID | kRw | S_IXGRP,
+       .uid = kUser,
        .gid = 0,
-       .groups = {1000},
-       .want = 0676},
+       .groups = {kGroup},
+       .want = kRw | S_IXGRP},
       {.name = "root_suid_sgid_gx",
-       .mode = 06676,
+       .mode = S_ISUID | S_ISGID | kRw | S_IXGRP,
        .uid = 0,
-       .gid = 1000,
-       .groups = {1000},
-       .want = 0676},
+       .gid = kGroup,
+       .groups = {kGroup},
+       .want = kRw | S_IXGRP},
       {.name = "root_without_cap_fsetid",
-       .mode = 06666,
+       .mode = S_ISUID | S_ISGID | kRw,
        .uid = 0,
-       .gid = 1000,
-       .groups = {1000},
-       .want = 0666,
+       .gid = kGroup,
+       .groups = {kGroup},
+       .want = kRw,
        .without_cap_fsetid = true},
       {.name = "root_capability",
-       .mode = 02666,
+       .mode = S_ISGID | kRw,
        .uid = 0,
-       .gid = 1000,
-       .groups = {1000},
-       .want = 02666,
+       .gid = kGroup,
+       .groups = {kGroup},
+       .want = S_ISGID | kRw,
        .capability = true},
       {.name = "root_suid_capability",
-       .mode = 04666,
+       .mode = S_ISUID | kRw,
        .uid = 0,
-       .gid = 1000,
-       .groups = {1000},
-       .want = 04666,
+       .gid = kGroup,
+       .groups = {kGroup},
+       .want = S_ISUID | kRw,
        .capability = true},
       {.name = "root_suid_sgid_gx_capability",
-       .mode = 06676,
+       .mode = S_ISUID | S_ISGID | kRw | S_IXGRP,
        .uid = 0,
-       .gid = 1000,
-       .groups = {1000},
-       .want = 06676,
+       .gid = kGroup,
+       .groups = {kGroup},
+       .want = S_ISUID | S_ISGID | kRw | S_IXGRP,
        .capability = true},
       {.name = "outside_suid_capability",
-       .mode = 04666,
-       .uid = 1000,
-       .gid = 1000,
-       .groups = {1000},
-       .want = 0666,
+       .mode = S_ISUID | kRw,
+       .uid = kUser,
+       .gid = kGroup,
+       .groups = {kGroup},
+       .want = kRw,
        .capability = true},
       {.name = "without_cap_fsetid_capability",
-       .mode = 04666,
-       .uid = 1000,
-       .gid = 1000,
-       .groups = {1000},
-       .want = 0666,
+       .mode = S_ISUID | kRw,
+       .uid = kUser,
+       .gid = kGroup,
+       .groups = {kGroup},
+       .want = kRw,
        .without_cap_fsetid = true,
        .capability = true},
   };
@@ -925,11 +929,11 @@ TEST_F(DirCacheFSTest,
 // the owner may make; a read-only open changes nothing) and lets the owner
 // make, clearing the bit.
 TEST_F(DirCacheFSTest, EmptySetattrOfAFileNotOpenForWritingIsTheCallersChown) {
-  auto restore_groups = WithThreadGroups({1000});
+  auto restore_groups = WithThreadGroups({kGroup});
   WriteFile(Path("others"), "data");
   CHECK_OK(BackingFchmodat(DirFd::Cwd(), Path("others"), 02666, 0));
   WriteFile(Path("own"), "data");
-  CHECK_OK(BackingFchownat(DirFd::Cwd(), Path("own"), 1000, 0, 0));
+  CHECK_OK(BackingFchownat(DirFd::Cwd(), Path("own"), kUser, 0, 0));
   CHECK_OK(BackingFchmodat(DirFd::Cwd(), Path("own"), 02666, 0));
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId others, Id("others"));
@@ -937,7 +941,7 @@ TEST_F(DirCacheFSTest, EmptySetattrOfAFileNotOpenForWritingIsTheCallersChown) {
 
   auto [open, fh] = Open(others, O_RDONLY);
   ASSERT_EQ(open.error, 0);
-  EXPECT_EQ(SetNothing(others, 1000, 1000).error, -EPERM);
+  EXPECT_EQ(SetNothing(others, kUser, kGroup).error, -EPERM);
   ASSERT_OK_AND_ASSIGN(struct stat st,
                        BackingFstatat(DirFd::Cwd(), Path("others")));
   EXPECT_EQ(st.st_mode & 07777, 02666u);
@@ -946,7 +950,7 @@ TEST_F(DirCacheFSTest, EmptySetattrOfAFileNotOpenForWritingIsTheCallersChown) {
   EXPECT_EQ(attr.mode & 07777, 02666u);
   EXPECT_EQ(Release(others, fh).error, 0);
 
-  EXPECT_EQ(SetNothing(own, 1000, 1000).error, 0);
+  EXPECT_EQ(SetNothing(own, kUser, kGroup).error, 0);
   ASSERT_OK_AND_ASSIGN(st, BackingFstatat(DirFd::Cwd(), Path("own")));
   EXPECT_EQ(st.st_mode & 07777, 0666u);
 }
@@ -961,15 +965,6 @@ TEST_F(DirCacheFSTest, EmptySetattrOfAFileNotOpenForWritingIsTheCallersChown) {
 // refuse the non-root holder with EPERM. A holder still may not clear setuid
 // from another's file (that needs CAP_FOWNER).
 TEST_F(DirCacheFSTest, AChownKeepsSetgidExactlyWhereTheCallerHoldsCapFsetid) {
-  // Read and write for all, no execute.
-  constexpr mode_t kRw =
-      S_IRUSR | S_IWUSR | S_IRGRP | S_IWGRP | S_IROTH | S_IWOTH;
-  // A caller other than root, and a group outside the files' (root's, 0):
-  // the gid most requests carry for their caller, and the supplementary group
-  // of the test's thread (WithThreadGroups below), which each ThreadAtFsuid
-  // started from it inherits. chosen: kThreadFsuid's id.
-  constexpr uid_t kUser = kThreadFsuid;
-  constexpr gid_t kGroup = kThreadFsuid;
   enum class Thread { kThisProcess, kWithoutCapFsetid, kWithCapFsetid };
   struct Case {
     std::string name;
@@ -1108,9 +1103,6 @@ TEST_F(DirCacheFSTest, AChownKeepsSetgidExactlyWhereTheCallerHoldsCapFsetid) {
 // no chown runs: root without CAP_FSETID keeps setgid, which the chown
 // would clear (the case "root_without_cap_fsetid" above).
 TEST_F(DirCacheFSTest, OnlyANoChangeSetattrRunsTheChown) {
-  constexpr mode_t kRw =
-      S_IRUSR | S_IWUSR | S_IRGRP | S_IWGRP | S_IROTH | S_IWOTH;
-  constexpr gid_t kGroup = kThreadFsuid;
   constexpr int kKillSgidBitNumber = 12;
   constexpr uint32_t kKillSgidBit = uint32_t{1} << kKillSgidBitNumber;
   struct Case {
@@ -1493,6 +1485,7 @@ TEST_F(DirCacheFSTest, TheCallersSystemCallTellsAChownFromAWrite) {
 // shows it); without it, root and a non-root caller holding CAP_FSETID keep
 // both.
 TEST_F(DirCacheFSTest, TruncateRemovesPrivilegesByTheKernelsFlag) {
+  constexpr mode_t kBefore = S_ISUID | S_ISGID | kRw;
   struct Case {
     std::string name;
     uid_t uid;
@@ -1502,32 +1495,32 @@ TEST_F(DirCacheFSTest, TruncateRemovesPrivilegesByTheKernelsFlag) {
   };
   Case cases[] = {
       {.name = "outside",
-       .uid = 1000,
-       .gid = 1000,
+       .uid = kUser,
+       .gid = kGroup,
        .kill = FATTR_KILL_SUIDGID,
-       .want = 0666},
+       .want = kRw},
       {.name = "member",
-       .uid = 1000,
+       .uid = kUser,
        .gid = 0,
        .kill = FATTR_KILL_SUIDGID,
-       .want = 02666},
-      {.name = "root", .uid = 0, .gid = 1000, .kill = 0, .want = 06666},
+       .want = S_ISGID | kRw},
+      {.name = "root", .uid = 0, .gid = kGroup, .kill = 0, .want = kBefore},
       {.name = "root_without_cap_fsetid",
        .uid = 0,
-       .gid = 1000,
+       .gid = kGroup,
        .kill = FATTR_KILL_SUIDGID,
-       .want = 0666},
+       .want = kRw},
       {.name = "outside_with_cap_fsetid",
-       .uid = 1000,
-       .gid = 1000,
+       .uid = kUser,
+       .gid = kGroup,
        .kill = 0,
-       .want = 06666},
+       .want = kBefore},
   };
   for (const Case &c : cases) {
     WriteFile(Path(c.name), "data");
-    CHECK_OK(BackingFchmodat(DirFd::Cwd(), Path(c.name), 06666, 0));
+    CHECK_OK(BackingFchmodat(DirFd::Cwd(), Path(c.name), kBefore, 0));
   }
-  auto restore_groups = WithThreadGroups({1000});
+  auto restore_groups = WithThreadGroups({kGroup});
   Start();
   for (const Case &c : cases) {
     SCOPED_TRACE(c.name);
@@ -1565,7 +1558,7 @@ TEST_F(DirCacheFSTest, TruncateRemovesPrivilegesByTheKernelsFlag) {
 // fs/posix_acl.c:516-559 (Linux v7.3-rc7), so the clear's is no side effect
 // to read back).
 TEST_F(DirCacheFSTest, TruncateKillCostsAFileWithoutSetidBitsNothing) {
-  const uid_t uids[] = {0, 1000};
+  const uid_t uids[] = {0, kUser};
   for (uid_t uid : uids) {
     for (std::string_view flag : {"kill", "plain"}) {
       std::string name = absl::StrCat(flag, uid);
@@ -1573,9 +1566,9 @@ TEST_F(DirCacheFSTest, TruncateKillCostsAFileWithoutSetidBitsNothing) {
       CHECK_OK(BackingFchmodat(DirFd::Cwd(), Path(name), 0666, 0));
     }
   }
-  auto restore_groups = WithThreadGroups({1000});
+  auto restore_groups = WithThreadGroups({kGroup});
   Start();
-  // The costs of a truncate of `name` from `uid`:1000 whose valid has
+  // The costs of a truncate of `name` from `uid`:kGroup whose valid has
   // `flags`.
   auto costs_of_truncate = [&](const std::string &name, uid_t uid,
                                uint32_t flags) {
@@ -1588,7 +1581,7 @@ TEST_F(DirCacheFSTest, TruncateKillCostsAFileWithoutSetidBitsNothing) {
     AppendBytes(body, in);
     counter_.Reset();
     EXPECT_EQ(
-        Send(FUSE_SETATTR, static_cast<uint64_t>(*f), body, uid, 1000).error,
+        Send(FUSE_SETATTR, static_cast<uint64_t>(*f), body, uid, kGroup).error,
         0);
     return counter_.counts();
   };
@@ -1609,7 +1602,7 @@ TEST_F(DirCacheFSTest, TruncateKillCostsAFileWithoutSetidBitsNothing) {
 // capset's EPERM, and the file is as it was.
 TEST_F(DirCacheFSTest, ATruncateFailsWhereTheDaemonLacksCapFsetid) {
   WriteFile(Path("f"), "data");
-  auto restore_groups = WithThreadGroups({1000});
+  auto restore_groups = WithThreadGroups({kGroup});
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
   std::thread([&] {
@@ -1623,7 +1616,7 @@ TEST_F(DirCacheFSTest, ATruncateFailsWhereTheDaemonLacksCapFsetid) {
     std::string body;
     AppendBytes(body, in);
     EXPECT_EQ(
-        Send(FUSE_SETATTR, static_cast<uint64_t>(f), body, 1000, 1000).error,
+        Send(FUSE_SETATTR, static_cast<uint64_t>(f), body, kUser, kGroup).error,
         -EPERM);
   }).join();
   ASSERT_OK_AND_ASSIGN(struct stat st, BackingFstatat(DirFd::Cwd(), Path("f")));
@@ -1639,6 +1632,7 @@ TEST_F(DirCacheFSTest, ATruncateFailsWhereTheDaemonLacksCapFsetid) {
 // libfuse 3.18.2 does not hand over). The path that does not go through
 // passthrough stays for a backing the kernel refuses it for (ELOOP).
 TEST_F(DirCacheFSTest, FallbackWriteRemovesNoPrivilegesItself) {
+  constexpr mode_t kBefore = S_ISUID | S_ISGID | kRw;
   struct Case {
     std::string name;
     uid_t uid;
@@ -1648,27 +1642,27 @@ TEST_F(DirCacheFSTest, FallbackWriteRemovesNoPrivilegesItself) {
   };
   Case cases[] = {
       {.name = "outside",
-       .uid = 1000,
-       .gid = 1000,
+       .uid = kUser,
+       .gid = kGroup,
        .kill = FUSE_WRITE_KILL_SUIDGID,
-       .want = 06666},
+       .want = kBefore},
       {.name = "member",
-       .uid = 1000,
+       .uid = kUser,
        .gid = 0,
        .kill = FUSE_WRITE_KILL_SUIDGID,
-       .want = 06666},
+       .want = kBefore},
       {.name = "outside_with_cap_fsetid",
-       .uid = 1000,
-       .gid = 1000,
+       .uid = kUser,
+       .gid = kGroup,
        .kill = 0,
-       .want = 06666},
-      {.name = "root", .uid = 0, .gid = 1000, .kill = 0, .want = 06666},
+       .want = kBefore},
+      {.name = "root", .uid = 0, .gid = kGroup, .kill = 0, .want = kBefore},
   };
   for (const Case &c : cases) {
     WriteFile(Path(c.name), "data");
-    CHECK_OK(BackingFchmodat(DirFd::Cwd(), Path(c.name), 06666, 0));
+    CHECK_OK(BackingFchmodat(DirFd::Cwd(), Path(c.name), kBefore, 0));
   }
-  auto restore_groups = WithThreadGroups({1000});
+  auto restore_groups = WithThreadGroups({kGroup});
   Start();
   for (const Case &c : cases) {
     SCOPED_TRACE(c.name);
@@ -1699,7 +1693,7 @@ TEST_F(DirCacheFSTest, SwitchWhoseSetgroupsFailsFailsTheRequestAsRoot) {
 
   Setgroups() = {.fail_at = 1, .err = EPERM};
   auto in = static_cast<uint64_t>(pub);
-  Reply refused = Send(FUSE_MKDIR, in, MkdirBody("d"), 1000, 1000);
+  Reply refused = Send(FUSE_MKDIR, in, MkdirBody("d"), kUser, kGroup);
   Setgroups() = {};
   EXPECT_EQ(refused.error, -EPERM);
   EXPECT_THAT(BackingFstatat(DirFd::Cwd(), Path("pub/d")).status(),
@@ -1708,10 +1702,10 @@ TEST_F(DirCacheFSTest, SwitchWhoseSetgroupsFailsFailsTheRequestAsRoot) {
   EXPECT_EQ(syscalls::fsgid(), 0u);
   EXPECT_EQ(ThreadGroups(), groups);
 
-  EXPECT_EQ(Send(FUSE_MKDIR, in, MkdirBody("d"), 1000, 1000).error, 0);
+  EXPECT_EQ(Send(FUSE_MKDIR, in, MkdirBody("d"), kUser, kGroup).error, 0);
   ASSERT_OK_AND_ASSIGN(struct stat st,
                        BackingFstatat(DirFd::Cwd(), Path("pub/d")));
-  EXPECT_EQ(st.st_uid, 1000u);
+  EXPECT_EQ(st.st_uid, kUser);
 }
 
 // An access ACL set on a file, also one with no name left, takes its setgid bit

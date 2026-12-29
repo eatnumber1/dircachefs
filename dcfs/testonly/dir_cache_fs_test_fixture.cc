@@ -524,6 +524,9 @@ bool BackingHas(const std::string &path) {
   return BackingFstatat(DirFd::Cwd(), path, AT_SYMLINK_NOFOLLOW).ok();
 }
 
-std::string LongName(int i) { return absl::StrCat(std::string(40, 'n'), i); }
+std::string LongName(int i) {
+  constexpr size_t kPadding = 40;
+  return absl::StrCat(std::string(kPadding, 'n'), i);
+}
 
 }  // namespace dcfs

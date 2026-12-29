@@ -911,7 +911,7 @@ TEST_F(DirCacheFSTest, RefusedAndFsxattrFlagChangesMatchTheRevalModel) {
     return std::string(reinterpret_cast<const char *>(&v), sizeof(v));
   };
   struct fsxattr project = fsx;
-  project.fsx_projid = 7;
+  ++project.fsx_projid;
   EXPECT_EQ(Ioctl(f, FS_IOC_FSSETXATTR, as_bytes(project), 0).error,
             -EOPNOTSUPP);
   struct fsxattr append_only = fsx;
@@ -2778,7 +2778,7 @@ TEST_F(DirCacheFSTest, ADcfsErrnoStatusIsLoggedOnceAtErrorByTheHandler) {
   Start();
   ASSERT_OK_AND_ASSIGN(struct statx stx,
                        BackingStatx(DirFd::Cwd(), Path("f"), 0, STATX_INO));
-  FakeInodeNumbers()[stx.stx_ino] = uint64_t{1} << 62;
+  FakeInodeNumbers()[stx.stx_ino] = kDerivedNodeidBase;
   AllLogCapture capture;
   EXPECT_EQ(Lookup(kRootInode, "f").first.error, -ENOTSUP) << capture.Dump();
   EXPECT_EQ(capture.Count(absl::LogSeverity::kWarning), 1) << capture.Dump();
@@ -2798,7 +2798,8 @@ TEST_F(DirCacheFSTest, VerbosityThreeShowsSqlAndSteps) {
         << "--v=0\n"
         << capture.Dump();
   }
-  ScopedVerbosity v(3);
+  constexpr int kSqlAndSteps = 3;
+  ScopedVerbosity v(kSqlAndSteps);
   AllLogCapture capture;
   ASSERT_EQ(Getattr(f).first.error, 0);
   EXPECT_GE(capture.Count(absl::LogSeverity::kInfo, "sqlite3_step: SELECT"), 1)
@@ -3007,15 +3008,16 @@ TEST_F(DirCacheFSTest, RemovedFileCanBeChanged) {
   EXPECT_EQ(Fsync(f, fh).error, 0);
   // A fallocate has no row to begin a mutation on: it goes through the open's
   // descriptor, and the object grows.
+  constexpr int64_t kGrownSize = 4096;
   struct fuse_fallocate_in falloc = {};
   falloc.fh = fh;
-  falloc.length = 4096;
+  falloc.length = kGrownSize;
   std::string falloc_body;
   AppendBytes(falloc_body, falloc);
   EXPECT_EQ(Send(FUSE_FALLOCATE, static_cast<uint64_t>(f), falloc_body).error,
             0);
   ASSERT_OK_AND_ASSIGN(struct stat grown, BackingFstat(held_fd));
-  EXPECT_EQ(grown.st_size, 4096);
+  EXPECT_EQ(grown.st_size, kGrownSize);
   EXPECT_EQ(Release(f, fh).error, 0);
   EXPECT_FALSE(fs_->HasOpenFiles(f));
   // Still answered after the release, until the kernel forgets it.
@@ -4878,7 +4880,8 @@ TEST_F(DirCacheFSTest, AnInterruptedFailureIsReplied) {
 // served after the interrupted request (SessionLoop::Run).
 TEST_F(DirCacheFSTest, DrainedRequestIsServedAfterTheInterruptedOne) {
   ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
-  for (int i = 0; i < 40; ++i) WriteFile(Path(absl::StrCat("d/f", i)));
+  constexpr int kFiles = 40;
+  for (int i = 0; i < kFiles; ++i) WriteFile(Path(absl::StrCat("d/f", i)));
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
   SessionLoop &loop = LoopFor(se_);
@@ -4968,12 +4971,16 @@ class InterruptedChangeTest
       EXPECT_EQ(ReadWholeFile(f), "xello");
     } else if (change == "fallocate") {
       ASSERT_OK_AND_ASSIGN(struct stat st, BackingFstatat(DirFd::Cwd(), f));
-      EXPECT_EQ(st.st_size, 1 << 20);
+      EXPECT_EQ(st.st_size, kGrownSize);
     } else if (change == "copy_file_range") {
       EXPECT_EQ(ReadWholeFile(f), "helloworld");
     }
   }
   static constexpr mode_t kNewMode = 0600;
+  static constexpr int64_t kGrownSize = 1 << 20;
+  // What f and g hold before the change.
+  static constexpr std::string_view kOfF = "hello";
+  static constexpr std::string_view kOfG = "world";
 };
 
 const InterruptedChange kInterruptedChanges[] = {
@@ -5034,7 +5041,7 @@ const InterruptedChange kInterruptedChanges[] = {
          [](DirCacheFSTest &t, InodeId f, uint64_t fh, uint64_t) {
            struct fuse_fallocate_in in = {};
            in.fh = fh;
-           in.length = 1 << 20;
+           in.length = InterruptedChangeTest::kGrownSize;
            return static_cast<InterruptedChangeTest &>(t).Send(
                FUSE_FALLOCATE, static_cast<uint64_t>(f), FuseBody(in));
          },
@@ -5046,8 +5053,8 @@ const InterruptedChange kInterruptedChanges[] = {
            in.fh_in = fh2;
            in.nodeid_out = static_cast<uint64_t>(f);
            in.fh_out = fh;
-           in.len = 5;
-           in.off_out = 5;
+           in.len = InterruptedChangeTest::kOfG.size();
+           in.off_out = InterruptedChangeTest::kOfF.size();
            return static_cast<InterruptedChangeTest &>(t).Send(
                FUSE_COPY_FILE_RANGE, static_cast<uint64_t>(f), FuseBody(in));
          },
@@ -5087,9 +5094,9 @@ const InterruptedChange kInterruptedChanges[] = {
 TEST_P(InterruptedChangeTest, IsCarriedOutThoughInterrupted) {
   const InterruptedChange &c = GetParam();
   WriteFile(Path("f"));
-  AppendToFile(Path("f"), "hello");
+  AppendToFile(Path("f"), kOfF);
   WriteFile(Path("g"));
-  AppendToFile(Path("g"), "world");
+  AppendToFile(Path("g"), kOfG);
   const uint8_t v[] = {'v'};
   ASSERT_THAT(BackingSetxattr(Path("f"), "user.old", v, 0), IsOk());
   Start();
