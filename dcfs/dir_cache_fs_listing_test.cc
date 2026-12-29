@@ -76,6 +76,7 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "sqlite3.h"
+#include "test/qemu/guest/coarse_clock.h"
 
 namespace dcfs {
 namespace {
@@ -2071,6 +2072,9 @@ TEST_F(PlainListingTest, ForgetsWhatChanged) {
   EXPECT_EQ(Mkdir(d_, "made").first.error, 0);
   EXPECT_THAT(Listed(), UnorderedElementsAre(There("dir"), There("file"),
                                              There("link"), There("made")));
+  // Only the directory's times tell dcfs of what follows, and before Linux 6.13
+  // they stay as they were in the tick of the last change (coarse_clock.h).
+  ASSERT_THAT(WaitOutEveryStamp(), IsOk());
   ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("d/link"), 0), IsOk());
   WriteFile(Path("d/link"));
   ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("d/dir"), AT_REMOVEDIR),
