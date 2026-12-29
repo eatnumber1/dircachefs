@@ -848,6 +848,7 @@ wrapped_qemu_cc_test(
     size = "small",
     srcs = ["backing_fault_test.cc"],
     args = ["--gtest_filter=-" + ":".join(BACKING_FAULT_SWEEPS)],
+    asan_mem = 960,  # measured 626 MiB: ASan's quarantine fills
     disks = [("vdb", "ext4", "32M")],  # xattrs need a real filesystem
     linkopts = BACKING_FAULT_LINKOPTS,
     wrappers = "suite",
@@ -866,6 +867,7 @@ wrapped_qemu_cc_test(
         "--gtest_filter=" + ":".join(BACKING_FAULT_SWEEPS),
         "--gtest_fail_if_no_test_selected",
     ],
+    asan_mem = 960,  # measured 596 MiB: ASan's quarantine fills
     disks = [("vdb", "ext4", "32M")],  # xattrs need a real filesystem
     linkopts = BACKING_FAULT_LINKOPTS,
     shard_count = 5,  # kSweepParts
@@ -1993,6 +1995,7 @@ wrapped_qemu_cc_test(
     name = "fsck_test",
     size = "small",
     srcs = ["fsck_test.cc"],
+    asan_mem = 960,  # measured 619 MiB: ASan's quarantine fills
     # Step 26.22: fork, waitpid, dup2, flock, fsopen, unlinkat, and
     # SQLite's steps, reads and allocations fail on demand.
     linkopts = [
