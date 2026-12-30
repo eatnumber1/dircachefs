@@ -4806,9 +4806,9 @@ cc_binary(
 TRACE_DAEMON_WRAPS = {
     "forget_one_more": [
         # DirCacheFS::Forget and DirCacheFS::ForgetMulti.
-        "_ZN4dcfs10DirCacheFS6ForgetERNS_11FuseRequestElm",
-        "_ZN4dcfs10DirCacheFS11ForgetMultiERNS_11FuseRequestENSt3__14span" +
-        "IKNS_9ForgetOneELm18446744073709551615EEE",
+        "_ZN4dcfs10DirCacheFS6ForgetERNS_7RequestERNS_11FuseRequestElm",
+        "_ZN4dcfs10DirCacheFS11ForgetMultiERNS_7RequestERNS_11FuseRequestENS" +
+        "t3__14spanIKNS_9ForgetOneELm18446744073709551615EEE",
     ],
     "recheck_blind": [
         # ReopenFd(const FileDescriptor &, int).

@@ -64,7 +64,7 @@ void Prove() {
   before.kernel = g_open.kernel;
   g_open.failed = g_open.reopen_failed = false;
 
-  bool settled = fs.SettleReinstated();
+  bool settled = fs.SettleReinstated(fs.context().request);
 
   bool unread = g_forget.rows_unread[0] != 0;
   Check(settled == !unread, "answer");

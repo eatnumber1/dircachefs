@@ -3220,11 +3220,11 @@ call_proof(
             "answer",
             "  LogPhase3Failure(kOp, recorded);\n" +
             "  mutation.End();\n" +
-            "  SettleRemoval(ctx_.request, removal, recorded.ok());\n" +
+            "  SettleRemoval(request, removal, recorded.ok());\n" +
             "  NoteRemoved(child.id, was_held);\n",
             "  RETURN_IF_ERROR(recorded);\n" +
             "  mutation.End();\n" +
-            "  SettleRemoval(ctx_.request, removal, recorded.ok());\n" +
+            "  SettleRemoval(request, removal, recorded.ok());\n" +
             "  NoteRemoved(child.id, was_held);\n",
         ),
         (
@@ -3240,30 +3240,28 @@ call_proof(
         (
             "a_failure_told_done",
             "answer",
-            "    RefreshAfterFailure(std::to_array({parent}));\n" +
+            "    RefreshAfterFailure(request, std::to_array({parent}));\n" +
             "    return answer;",
-            "    RefreshAfterFailure(std::to_array({parent}));\n" +
+            "    RefreshAfterFailure(request, std::to_array({parent}));\n" +
             "    return req.ReplyErrno(0);",
         ),
         (
             "another_errno_than_the_syscalls",
             "another-errno",
-            "    RefreshAfterFailure(std::to_array({parent}));\n" +
+            "    RefreshAfterFailure(request, std::to_array({parent}));\n" +
             "    return answer;",
-            "    RefreshAfterFailure(std::to_array({parent}));\n" +
+            "    RefreshAfterFailure(request, std::to_array({parent}));\n" +
             "    return ErrnoToStatus(EIO, \"\");",
         ),
         (
             "another_errno_than_the_callers",
             "another-errno",
-            "  RETURN_IF_ERROR(PrepareNames(ctx_.request, {{parent, " +
-            "name}}));\n" +
+            "  RETURN_IF_ERROR(PrepareNames(request, {{parent, name}}));\n" +
             "  ASSIGN_OR_RETURN(Credentials caller, " +
             "req.Caller(opts_.proc_dir));\n" +
             "\n" +
             "  // The child's id is needed",
-            "  RETURN_IF_ERROR(PrepareNames(ctx_.request, {{parent, " +
-            "name}}));\n" +
+            "  RETURN_IF_ERROR(PrepareNames(request, {{parent, name}}));\n" +
             "  ASSIGN_OR_RETURN(Credentials caller, " +
             "req.Caller(opts_.proc_dir), ErrnoToStatus(EIO, \"\"));\n" +
             "\n" +
@@ -3603,7 +3601,7 @@ NFS_REMOVE_DIR_PLANTS = [
     (
         "parent_not_recorded",
         "parent-not-recorded",
-        "  ReadAttrs(ctx_.request, parent, std::nullopt, kOp, reads);\n" +
+        "  ReadAttrs(request, parent, std::nullopt, kOp, reads);\n" +
         "  bool was_held = held.has_value();\n",
         "  bool was_held = held.has_value();\n",
     ),
@@ -9096,15 +9094,16 @@ call_proof(
         (
             "cap_fsetid_not_asked",
             "cap-fsetid",
-            "? SetCapFsetidForAcl(req, id, current, caller)\n",
+            "? SetCapFsetidForAcl(ctx_.request, req, id, current, caller)\n",
             "? (static_cast<void>(current), absl::OkStatus())\n",
         ),
         (
             "the_owner_of_the_row_asked",
             "cap-fsetid-over-another",
-            "  ASSIGN_OR_RETURN(StatFields now, OwnerNow(ctx_.request, id, " +
+            "  ASSIGN_OR_RETURN(StatFields now, OwnerNow(request, id, " +
             "row));\n",
-            "  static_cast<void>(id);\n  StatFields now = row.st;\n",
+            "  static_cast<void>(request);\n  static_cast<void>(id);\n" +
+            "  StatFields now = row.st;\n",
         ),
         (
             "attributes_not_recorded",
@@ -9117,7 +9116,7 @@ call_proof(
             "a_failed_read_back_recorded_as_none",
             "recorded-as-read",
             "    if (!stored->ok()) return absl::OkStatus();\n" +
-            "    return RecordPhase3Xattr(ctx_, mutation, id, name, " +
+            "        return RecordPhase3Xattr(ctx_, mutation, id, name, " +
             "**stored);\n",
             "    if (!stored->ok()) {\n" +
             "      return RecordPhase3Xattr(ctx_, mutation, id, name, " +
@@ -9142,8 +9141,10 @@ call_proof(
         (
             "a_removed_ones_cap_fsetid_not_asked",
             "cap-fsetid",
-            "      RETURN_IF_ERROR(SetCapFsetidForAcl(req, id, before.attr, " +
-            "caller));\n",
+            "      absl::Status fsetid =\n" +
+            "          SetCapFsetidForAcl(ctx_.request, req, id, " +
+            "before.attr, caller);\n" +
+            "      RETURN_IF_ERROR(fsetid);\n",
             "      static_cast<void>(before);\n",
         ),
         (
@@ -10065,43 +10066,43 @@ SETATTR_DEPS = [
                 (
                     "ended_before_the_syscall",
                     "changed-not-dirty",
-                    "  absl::Status set_status = " +
-                    "SetAttr(ctx_, ctx_.request, caller, id, update,\n" +
-                    "                                    " +
-                    "InItsOwnNamespace(req, opts_.proc_dir));\n",
+                    "  absl::Status set_status = SetAttr(ctx_, state, " +
+                    "caller, id, update,\n" +
+                    "                                    InItsOwnNamespace(re" +
+                    "q, opts_.proc_dir));\n",
                     "  mutation.End();\n" +
-                    "  absl::Status set_status = " +
-                    "SetAttr(ctx_, ctx_.request, caller, id, update,\n" +
-                    "                                    " +
-                    "InItsOwnNamespace(req, opts_.proc_dir));\n",
+                    "  absl::Status set_status = SetAttr(ctx_, state, " +
+                    "caller, id, update,\n" +
+                    "                                    InItsOwnNamespace(re" +
+                    "q, opts_.proc_dir));\n",
                 ),
                 (
                     "as_root",
                     "changed-as-another",
-                    "  absl::Status set_status = " +
-                    "SetAttr(ctx_, ctx_.request, caller, id, update,\n" +
-                    "                                    " +
-                    "InItsOwnNamespace(req, opts_.proc_dir));\n",
+                    "  absl::Status set_status = SetAttr(ctx_, state, " +
+                    "caller, id, update,\n" +
+                    "                                    InItsOwnNamespace(re" +
+                    "q, opts_.proc_dir));\n",
                     "  caller.uid = 0;\n" +
-                    "  absl::Status set_status = " +
-                    "SetAttr(ctx_, ctx_.request, caller, id, update,\n" +
-                    "                                    " +
-                    "InItsOwnNamespace(req, opts_.proc_dir));\n",
+                    "  absl::Status set_status = SetAttr(ctx_, state, " +
+                    "caller, id, update,\n" +
+                    "                                    InItsOwnNamespace(re" +
+                    "q, opts_.proc_dir));\n",
                 ),
                 (
                     "asked_again",
                     "a-second-change",
-                    "  absl::Status set_status = " +
-                    "SetAttr(ctx_, ctx_.request, caller, id, update,\n" +
-                    "                                    " +
-                    "InItsOwnNamespace(req, opts_.proc_dir));\n",
-                    "  absl::Status set_status = " +
-                    "SetAttr(ctx_, ctx_.request, caller, id, update,\n" +
-                    "                                    " +
-                    "InItsOwnNamespace(req, opts_.proc_dir));\n" +
+                    "  absl::Status set_status = SetAttr(ctx_, state, " +
+                    "caller, id, update,\n" +
+                    "                                    InItsOwnNamespace(re" +
+                    "q, opts_.proc_dir));\n",
+                    "  absl::Status set_status = SetAttr(ctx_, state, " +
+                    "caller, id, update,\n" +
+                    "                                    InItsOwnNamespace(re" +
+                    "q, opts_.proc_dir));\n" +
                     "  if (!set_status.ok()) {\n" +
-                    "    set_status = SetAttr(ctx_, ctx_.request, caller, " +
-                    "id, update,\n" +
+                    "    set_status = SetAttr(ctx_, state, caller, id, " +
+                    "update,\n" +
                     "                         InItsOwnNamespace(req, " +
                     "opts_.proc_dir));\n" +
                     "  }\n",
@@ -10117,24 +10118,22 @@ SETATTR_DEPS = [
                 (
                     "a_failure_told_done",
                     "answer",
-                    "  NoteBestEffort(\"refresh after a failed set\",\n" +
-                    "                 RefreshAttrs(ctx_, ctx_.request, " +
-                    "id));\n" +
+                    "  NoteBestEffort(\"refresh after a failed set\", " +
+                    "RefreshAttrs(ctx_, request, id));\n" +
                     "  return set_status;\n",
                     "  NoteBestEffort(\"refresh after a failed set\", " +
-                    "RefreshAttrs(ctx_, ctx_.request, id));\n" +
+                    "RefreshAttrs(ctx_, request, id));\n" +
                     "  static_cast<void>(set_status);\n" +
                     "  return absl::OkStatus();\n",
                 ),
                 (
                     "another_error_told",
                     "error",
-                    "  NoteBestEffort(\"refresh after a failed set\",\n" +
-                    "                 RefreshAttrs(ctx_, ctx_.request, " +
-                    "id));\n" +
+                    "  NoteBestEffort(\"refresh after a failed set\", " +
+                    "RefreshAttrs(ctx_, request, id));\n" +
                     "  return set_status;\n",
                     "  NoteBestEffort(\"refresh after a failed set\", " +
-                    "RefreshAttrs(ctx_, ctx_.request, id));\n" +
+                    "RefreshAttrs(ctx_, request, id));\n" +
                     "  static_cast<void>(set_status);\n" +
                     "  return absl::UnavailableError(\"\");\n",
                 ),
@@ -10142,9 +10141,12 @@ SETATTR_DEPS = [
                     "refreshed_in_the_mutation",
                     "refresh-early",
                     "    mutation.End();\n" +
-                    "    RestoreStampUnlessTaken(id, update, current);\n" +
-                    "    return AfterFailedSet(id, std::move(set_status));\n",
-                    "    return AfterFailedSet(id, std::move(set_status));\n",
+                    "    RestoreStampUnlessTaken(state, id, update, " +
+                    "current);\n" +
+                    "    return AfterFailedSet(state, id, " +
+                    "std::move(set_status));\n",
+                    "    return AfterFailedSet(state, id, " +
+                    "std::move(set_status));\n",
                 ),
                 (
                     "a_failure_not_dropped",
@@ -10175,18 +10177,18 @@ SETATTR_DEPS = [
                 (
                     "the_acl_not_recorded",
                     "other-not-recorded",
-                    "      AttrChangePhase3(mutation, id, OpenFdOf(id), " +
-                    "read_back, \"Setattr\");\n",
-                    "      AttrChangePhase3(mutation, id, OpenFdOf(id), " +
-                    "{}, \"Setattr\");\n",
+                    "      AttrChangePhase3(state, mutation, id, " +
+                    "OpenFdOf(id), read_back, \"Setattr\");\n",
+                    "      AttrChangePhase3(state, mutation, id, " +
+                    "OpenFdOf(id), {}, \"Setattr\");\n",
                 ),
                 (
                     "the_open_file_unused",
                     "descriptor",
-                    "      AttrChangePhase3(mutation, id, OpenFdOf(id), " +
-                    "read_back, \"Setattr\");\n",
-                    "      AttrChangePhase3(mutation, id, std::nullopt, " +
-                    "read_back, \"Setattr\");\n",
+                    "      AttrChangePhase3(state, mutation, id, " +
+                    "OpenFdOf(id), read_back, \"Setattr\");\n",
+                    "      AttrChangePhase3(state, mutation, id, " +
+                    "std::nullopt, read_back, \"Setattr\");\n",
                 ),
                 (
                     "a_stub_not_refused",
@@ -10387,10 +10389,10 @@ SETATTR_DEPS = [
                 (
                     "the_capability_not_recorded",
                     "xattr-not-recorded",
-                    "      AttrChangePhase3(mutation, id, OpenFdOf(id), " +
-                    "read_back, \"Setattr\");\n",
-                    "      AttrChangePhase3(mutation, id, OpenFdOf(id), " +
-                    "{}, \"Setattr\");\n",
+                    "      AttrChangePhase3(state, mutation, id, " +
+                    "OpenFdOf(id), read_back, \"Setattr\");\n",
+                    "      AttrChangePhase3(state, mutation, id, " +
+                    "OpenFdOf(id), {}, \"Setattr\");\n",
                 ),
             ],
         ),
@@ -10538,7 +10540,8 @@ SETATTR_DEPS = [
                     "the_stamp_lost_at_a_failure",
                     "stamp-lost",
                     "    mutation.End();\n" +
-                    "    RestoreStampUnlessTaken(id, update, current);\n",
+                    "    RestoreStampUnlessTaken(state, id, update, " +
+                    "current);\n",
                     "    mutation.End();\n",
                 ),
                 (
@@ -12158,11 +12161,9 @@ call_proof(
         (
             "an_error_replied_and_told",
             "replies",
-            "  ASSIGN_OR_RETURN(EntryReply entry, EntryFor(ctx_.request, " +
-            "id));\n" +
+            "  ASSIGN_OR_RETURN(EntryReply entry, EntryFor(request, id));\n" +
             "  return req.ReplyAttr(entry.attr, entry.attr_timeout);\n",
-            "  absl::StatusOr<EntryReply> entry = EntryFor(ctx_.request, " +
-            "id);\n" +
+            "  absl::StatusOr<EntryReply> entry = EntryFor(request, id);\n" +
             "  if (!entry.ok()) {\n" +
             "    struct stat none = {};\n" +
             "    RETURN_IF_ERROR(req.ReplyAttr(none, " +
@@ -12440,7 +12441,7 @@ LOOKUP_NOT_INLINED = [
     "_ZN4dcfs10DirCacheFS11CountLookupEl",
     "_ZN4dcfs10DirCacheFS12NoteLifetimeElNS_12LifetimeStepEm",
     "_ZN4dcfs10DirCacheFS14SubvolumeEntryERNS_7RequestEl",
-    "_ZN4dcfs10DirCacheFS16SettleReinstatedEv",
+    "_ZN4dcfs10DirCacheFS16SettleReinstatedERNS_7RequestE",
     "_ZN4dcfs10DirCacheFS17SettlePlaceholderEl",
     "_ZN4dcfs10DirCacheFS21KernelSearchesRightlyERNS_7RequestEl",
     "_ZN4dcfs10DirCacheFS8EntryForERNS_7RequestElNSt3__18optionalINS_17Inter" +
@@ -12517,9 +12518,10 @@ call_proof(
         (
             "absent_told_for_ever",
             "name-kept",
-            "std::min(\n        NegativeTimeoutIn(ctx_.request, parent), " +
+            "std::min(NegativeTimeoutIn(request, parent), " +
             "EntryTimeoutFor(name)));\n",
-            "std::max(\n        NegativeTimeoutIn(ctx_.request, parent), " +
+            "std::max(\n" +
+            "        NegativeTimeoutIn(request, parent), " +
             "EntryTimeoutFor(name)));\n",
         ),
         (
@@ -12527,8 +12529,8 @@ call_proof(
             "name-kept",
             "  entry.entry_timeout = std::min(entry.entry_timeout, " +
             "EntryTimeoutFor(name));\n" +
-            "  RETURN_IF_ERROR(ReplyEntry(ctx_.request, req, entry));\n",
-            "  RETURN_IF_ERROR(ReplyEntry(ctx_.request, req, entry));\n",
+            "  RETURN_IF_ERROR(ReplyEntry(request, req, entry));\n",
+            "  RETURN_IF_ERROR(ReplyEntry(request, req, entry));\n",
         ),
         (
             "a_name_that_may_move_kept",
@@ -12574,10 +12576,10 @@ call_proof(
         (
             "no_row_for_a_handles_object",
             "not-recorded",
-            "    RETURN_IF_ERROR(RecordObjectOfHandle(parent));\n" +
-            "    ASSIGN_OR_RETURN(EntryReply entry, EntryFor(ctx_.request, " +
+            "    RETURN_IF_ERROR(RecordObjectOfHandle(request, parent));\n" +
+            "    ASSIGN_OR_RETURN(EntryReply entry, EntryFor(request, " +
             "parent));\n",
-            "    ASSIGN_OR_RETURN(EntryReply entry, EntryFor(ctx_.request, " +
+            "    ASSIGN_OR_RETURN(EntryReply entry, EntryFor(request, " +
             "parent));\n",
         ),
         (
@@ -12623,19 +12625,18 @@ call_proof(
         (
             "the_parent_as_itself",
             "entry-of-another",
-            "    ASSIGN_OR_RETURN(InodeId up, ParentOf(ctx_, ctx_.request, " +
+            "    ASSIGN_OR_RETURN(InodeId up, ParentOf(ctx_, request, " +
             "parent));\n" +
-            "    ASSIGN_OR_RETURN(EntryReply entry, EntryFor(ctx_.request, " +
-            "up));\n" +
-            "    return ReplyEntry(ctx_.request, req, entry);\n" +
+            "    ASSIGN_OR_RETURN(EntryReply entry, EntryFor(request, up));\n" +
+            "    return ReplyEntry(request, req, entry);\n" +
             "  }\n" +
             "\n" +
             "  ASSIGN_OR_RETURN(bool refused,",
-            "    ASSIGN_OR_RETURN(InodeId up, ParentOf(ctx_, ctx_.request, " +
+            "    ASSIGN_OR_RETURN(InodeId up, ParentOf(ctx_, request, " +
             "parent));\n" +
-            "    ASSIGN_OR_RETURN(EntryReply entry, EntryFor(ctx_.request, " +
-            "up == 0 ? up : parent));\n" +
-            "    return ReplyEntry(ctx_.request, req, entry);\n" +
+            "    ASSIGN_OR_RETURN(EntryReply entry, EntryFor(request, up == " +
+            "0 ? up : parent));\n" +
+            "    return ReplyEntry(request, req, entry);\n" +
             "  }\n" +
             "\n" +
             "  ASSIGN_OR_RETURN(bool refused,",
@@ -12695,12 +12696,12 @@ call_proof(
             "another_errno_than_the_resolvers",
             "another-errno",
             "  ASSIGN_OR_RETURN(LookupResult result,\n" +
-            "                   LookupOrPopulate(ctx_, ctx_.request, parent, " +
+            "                   LookupOrPopulate(ctx_, request, parent, " +
             "name));\n" +
             "  if (result.kind == LookupResult::Kind::kNegative) {\n" +
             "    return req",
-            "  ASSIGN_OR_RETURN(LookupResult result, " +
-            "LookupOrPopulate(ctx_, ctx_.request, parent, name),\n" +
+            "  ASSIGN_OR_RETURN(LookupResult result, LookupOrPopulate(ctx_, " +
+            "request, parent, name),\n" +
             "                   absl::InternalError(\"\"));\n" +
             "  if (result.kind == LookupResult::Kind::kNegative) {\n" +
             "    return req",
@@ -12708,19 +12709,19 @@ call_proof(
         (
             "another_errno_than_of_a_stubs_parent",
             "another-errno",
-            "    ASSIGN_OR_RETURN(EntryReply entry, EntryFor(ctx_.request, " +
+            "    ASSIGN_OR_RETURN(EntryReply entry, EntryFor(request, " +
             "stub.parent));\n",
-            "    ASSIGN_OR_RETURN(EntryReply entry, EntryFor(ctx_.request, " +
+            "    ASSIGN_OR_RETURN(EntryReply entry, EntryFor(request, " +
             "stub.parent),\n" +
             "                     ErrnoToStatus(ESTALE, \"\"));\n",
         ),
         (
             "another_errno_than_of_a_subvolumes_parent",
             "another-errno",
-            "      ASSIGN_OR_RETURN(InodeId up, " +
-            "SubvolumeParent(ctx_, ctx_.request, parent));\n",
-            "      ASSIGN_OR_RETURN(InodeId up, " +
-            "SubvolumeParent(ctx_, ctx_.request, parent),\n" +
+            "      ASSIGN_OR_RETURN(InodeId up, SubvolumeParent(ctx_, " +
+            "request, parent));\n",
+            "      ASSIGN_OR_RETURN(InodeId up, SubvolumeParent(ctx_, " +
+            "request, parent),\n" +
             "                       absl::InternalError(\"\"));\n",
         ),
         (
@@ -12851,7 +12852,7 @@ LISTING_NOT_INLINED = [
      "_18optionalINS_17InterruptionPointEEE"),
     "_ZN4dcfs10DirCacheFS12NoteLifetimeElNS_12LifetimeStepEm",
     "_ZN4dcfs10DirCacheFS12StampListingElm",
-    "_ZN4dcfs10DirCacheFS16SettleReinstatedEv",
+    "_ZN4dcfs10DirCacheFS16SettleReinstatedERNS_7RequestE",
     "_ZN4dcfs10DirCacheFS17SettlePlaceholderEl",
     "_ZN4dcfs10DirCacheFS21KernelSearchesRightlyERNS_7RequestEl",
     "_ZN4dcfs10DirCacheFS8EntryForERNS_7RequestElNSt3__18optionalINS_17Inter" +
@@ -14221,7 +14222,7 @@ call_proof(
       return req.ReplyReadlink(*cached);
 """,
             """      InlineIo io;
-      co::Request<absl::StatusOr<std::string>> again(io, ReadTarget(id));
+      co::Request<absl::StatusOr<std::string>> again(io, ReadTarget(request, id));
       ASSIGN_OR_RETURN(cached, AnswerAtOnce(io, again));
       StampAtime(id);
       return req.ReplyReadlink(*cached);
@@ -14247,8 +14248,8 @@ call_proof(
             "another_errno_than_the_rows",
             "another-errno",
             "CO_ASSIGN_OR_RETURN(SymlinkQuestion question,\n" +
-            "                      BeginReadSymlink(ctx_, ctx_.request, id));",
-            """CO_ASSIGN_OR_RETURN(SymlinkQuestion question, BeginReadSymlink(ctx_, ctx_.request, id),
+            "                      BeginReadSymlink(ctx_, request, id));",
+            """CO_ASSIGN_OR_RETURN(SymlinkQuestion question, BeginReadSymlink(ctx_, request, id),
                       ErrnoToStatus(ENXIO, ""));""",
         ),
         (
@@ -14281,11 +14282,11 @@ call_proof(
             "snapshot-after-the-read",
             """  FillSnapshot snapshot = BeginFill(ctx_);
   CO_ASSIGN_OR_RETURN(SymlinkQuestion question,
-                      BeginReadSymlink(ctx_, ctx_.request, id));
+                      BeginReadSymlink(ctx_, request, id));
   SymlinkAnswer answer = co_await AskSymlink(ctx_, question);
 """,
             """  CO_ASSIGN_OR_RETURN(SymlinkQuestion question,
-                      BeginReadSymlink(ctx_, ctx_.request, id));
+                      BeginReadSymlink(ctx_, request, id));
   SymlinkAnswer answer = co_await AskSymlink(ctx_, question);
   FillSnapshot snapshot = BeginFill(ctx_);
 """,
@@ -14307,7 +14308,7 @@ call_proof(
         (
             "a_removed_one_in_the_cache",
             "asked-of-another",
-            "    co_return co_await ReadSymlinkFd(ctx_, ctx_.request, " +
+            "    co_return co_await ReadSymlinkFd(ctx_, request, " +
             "it->second.fd);\n",
             """    static_cast<void>(it);
     co_return CachedReadlink(ctx_, id);
@@ -18368,7 +18369,7 @@ cc_library(
 
 # The symbols that stop_stubs.cc defines.
 STOP_MEMBERS = [
-    "_ZN4dcfs10DirCacheFS17ForgetEveryRecordEv",
+    "_ZN4dcfs10DirCacheFS17ForgetEveryRecordERNS_7RequestE",
     "_ZN4dcfs10DirCacheFS19RetryRefusedDeletesERNS_7RequestE",
     "_ZN4dcfs10DirCacheFS25EndHoldsNothingCanStoreToERNS_7RequestE",
 ]
@@ -18535,11 +18536,11 @@ call_proof(
             "kept-without-a-row",
             "  EndHoldsNothingCanStoreTo(ctx_.request);\n" +
             "  RetryRefusedDeletes(ctx_.request);\n" +
-            "  ForgetEveryRecord();\n" +
+            "  ForgetEveryRecord(ctx_.request);\n" +
             "  KeepHolds();\n",
             "  EndHoldsNothingCanStoreTo(ctx_.request);\n" +
             "  RetryRefusedDeletes(ctx_.request);\n" +
-            "  ForgetEveryRecord();\n",
+            "  ForgetEveryRecord(ctx_.request);\n",
         ),
         (
             "writers_failed_mark_unsaid",
@@ -18669,10 +18670,10 @@ call_proof(
         (
             "holds_kept_too_early",
             "writers-hold-not-an-opens",
-            "  ForgetEveryRecord();\n" +
+            "  ForgetEveryRecord(ctx_.request);\n" +
             "  KeepHolds();\n",
             "  KeepHolds();\n" +
-            "  ForgetEveryRecord();\n",
+            "  ForgetEveryRecord(ctx_.request);\n",
         ),
         (
             "failed_mark_keeps_the_opens",
@@ -18843,9 +18844,9 @@ cc_library(
 
 # The symbols that make_stubs.cc defines.
 MAKE_STUBS = [
-    "_ZN4dcfs10DirCacheFS11CreateChildElNSt3__117basic_string_viewIcNS1_11c" +
-    "har_traitsIcEEEEN4absl12lts_2026081711FunctionRefIFNS7_6StatusERKN7bed" +
-    "rock14FileDescriptorEEEEPKNS_11FuseRequestEb",
+    "_ZN4dcfs10DirCacheFS11CreateChildERNS_7RequestElNSt3__117basic_string_v" +
+    "iewIcNS3_11char_traitsIcEEEEN4absl12lts_2026081711FunctionRefIFNS9_6Sta" +
+    "tusERKN7bedrock14FileDescriptorEEEEPKNS_11FuseRequestEb",
     "_ZN4dcfs10DirCacheFS11RequireAttrEl",
     "_ZN4dcfs10DirCacheFS16EntryAfterPhase2ERNS_7RequestElRK5statxN4absl12lt" +
     "s_2026081712optional_refIS4_EE",
@@ -19537,9 +19538,9 @@ call_proof(
         (
             "never_warned_again",
             "warned-for-good",
-            "    ReconcileWritten(ids);\n" +
+            "    ReconcileWritten(request, ids);\n" +
             "    bad_time_warned_.erase(id);\n",
-            "    ReconcileWritten(ids);\n",
+            "    ReconcileWritten(request, ids);\n",
         ),
         (
             "unseen_store_not_owed",
@@ -19550,7 +19551,7 @@ call_proof(
         (
             "record_left",
             "record-left",
-            "    ForgetRemovedFile(id);\n" +
+            "    ForgetRemovedFile(request, id);\n" +
             "    placeholders_.erase(id);\n" +
             "    walks_",
             "    placeholders_.erase(id);\n" +
@@ -19586,9 +19587,9 @@ call_proof(
         (
             "written_file_left",
             "written-left",
-            "    ReconcileWritten(ids);\n" +
+            "    ReconcileWritten(request, ids);\n" +
             "    bad_time",
-            "    ReconcileWritten(std::span(ids).first(0));\n" +
+            "    ReconcileWritten(request, std::span(ids).first(0));\n" +
             "    bad_time",
         ),
         (
@@ -19835,7 +19836,7 @@ call_proof(
             "nothing_recorded",
             "written-left",
             "  absl::c_sort(ended);\n" +
-            "  ReconcileWritten(ended);\n",
+            "  ReconcileWritten(request, ended);\n",
             "  absl::c_sort(ended);\n",
         ),
         (
@@ -19849,9 +19850,11 @@ call_proof(
         (
             "read_again",
             "read-twice",
-            "      absl::StatusOr<struct statx> stx = StatFd(ctx_, ctx_.request, *held);\n",
-            "      absl::StatusOr<struct statx> stx = StatFd(ctx_, ctx_.request, *held);\n" +
-            "      stx = StatFd(ctx_, ctx_.request, *held);\n",
+            "      absl::StatusOr<struct statx> stx = StatFd(ctx_, request, " +
+            "*held);\n",
+            "      absl::StatusOr<struct statx> stx = StatFd(ctx_, request, " +
+            "*held);\n" +
+            "      stx = StatFd(ctx_, request, *held);\n",
         ),
         (
             "unrecorded_file_let_go",
@@ -19911,22 +19914,22 @@ call_proof(
         (
             "record_left_beside_its_row",
             "record-left",
-            "      NoteRowBack(id, removed->second);\n" +
+            "      NoteRowBack(request, id, removed->second);\n" +
             "      removed_.Erase(id);\n",
-            "      NoteRowBack(id, removed->second);\n",
+            "      NoteRowBack(request, id, removed->second);\n",
         ),
         (
             "not_a_written_file_again",
             "not-a-written-file",
-            "      NoteRowBack(id, removed->second);\n" +
+            "      NoteRowBack(request, id, removed->second);\n" +
             "      removed_.Erase(id);\n",
-            "      removed_.Erase(id);\n",
+            "      static_cast<void>(request);\n      removed_.Erase(id);\n",
         ),
         (
             "nothing_settled",
             "read",
-            "  return !HasReinstated() || SettleEachReinstated();\n",
-            "  return true;\n",
+            "  return !HasReinstated() || SettleEachReinstated(request);\n",
+            "  static_cast<void>(request);\n  return true;\n",
         ),
     ],
     replaced = OPEN_STUBS + FORGET_STUBS + NO_SQLITE_STUBS,
@@ -20039,13 +20042,13 @@ call_proof(
         (
             "batch_not_reconciled",
             "written-left",
-            "  ReconcileWritten(dropped);\n",
-            "  ReconcileWritten(std::span(dropped).first(0));\n",
+            "  ReconcileWritten(request, dropped);\n",
+            "  ReconcileWritten(request, std::span(dropped).first(0));\n",
         ),
         (
             "batch_keeps_the_record",
             "record-left",
-            "      ForgetRemovedFile(id);\n" +
+            "      ForgetRemovedFile(request, id);\n" +
             "      placeholders_",
             "      placeholders_",
         ),
@@ -20134,12 +20137,12 @@ call_proof(
                 (
                     "removed_while_open",
                     "removed-while-open",
-                    "  ForgetRecord(id, ReinstatedHold::kNone);\n" +
-                    "  if (hidden.has_value()) " +
-                    "RemoveHiddenNames(ctx_.request, *hidden);\n",
-                    "  if (hidden.has_value()) " +
-                    "RemoveHiddenNames(ctx_.request, *hidden);\n" +
-                    "  ForgetRecord(id, ReinstatedHold::kNone);\n",
+                    "  ForgetRecord(request, id, ReinstatedHold::kNone);\n" +
+                    "  if (hidden.has_value()) RemoveHiddenNames(request, " +
+                    "*hidden);\n",
+                    "  if (hidden.has_value()) RemoveHiddenNames(request, " +
+                    "*hidden);\n" +
+                    "  ForgetRecord(request, id, ReinstatedHold::kNone);\n",
                 ),
             ],
         ),
@@ -26483,7 +26486,7 @@ call_proof(
             "asked-with-known-attributes",
             "  BackingCall(ctx_.request, \"FallocateFd\");\n",
             "  if (mutation.has_value()) {\n" +
-            "    AttrChangePhase3(*mutation, id, fd, read_back, " +
+            "    AttrChangePhase3(ctx_.request, *mutation, id, fd, read_back, " +
             "\"Fallocate\",\n" +
             "                     [] { return absl::OkStatus(); });\n" +
             "  }\n" +
@@ -26585,10 +26588,10 @@ call_proof(
         (
             "phase_3s_failure_told",
             "done-but-an-error",
-            "    AttrChangePhase3(*mutation, id, fd, read_back, " +
-            "\"Fallocate\");\n",
-            "    if (AttrChangePhase3(*mutation, id, fd, read_back, " +
-            "\"Fallocate\").stx_mask ==\n" +
+            "    AttrChangePhase3(ctx_.request, *mutation, id, fd, " +
+            "read_back, \"Fallocate\");\n",
+            "    if (AttrChangePhase3(ctx_.request, *mutation, id, fd, " +
+            "read_back, \"Fallocate\").stx_mask ==\n" +
             "        0) {\n" +
             "      return ErrnoToStatus(EIO, \"Fallocate\");\n" +
             "    }\n",
@@ -27310,18 +27313,20 @@ call_proof(
             "refresh-before-the-end",
             "  mutation->End();\n" +
             "  NoteBestEffort(\"refresh after a failed ioctl\",\n" +
-            "                 RefreshAttrsFromFd(ctx_, ctx_.request, id, fd));\n",
+            "                 RefreshAttrsFromFd(ctx_, request, id, fd));\n",
             "  NoteBestEffort(\"refresh after a failed ioctl\",\n" +
-            "                 RefreshAttrsFromFd(ctx_, ctx_.request, id, fd));\n" +
+            "                 RefreshAttrsFromFd(ctx_, request, id, fd));\n" +
             "  mutation->End();\n",
         ),
         (
             "another_errno_told",
             "another-errno",
-            "  if (!out.ok()) return AfterFailedIoctl(id, fd, " +
-            "mutation, out.status());",
             "  if (!out.ok()) {\n" +
-            "    return AfterFailedIoctl(id, fd, mutation, " +
+            "    return AfterFailedIoctl(ctx_.request, id, fd, mutation, " +
+            "out.status());\n" +
+            "  }",
+            "  if (!out.ok()) {\n" +
+            "    return AfterFailedIoctl(ctx_.request, id, fd, mutation, " +
             "ErrnoToStatus(EIO, \"ioctl\"));\n" +
             "  }",
         ),
@@ -27820,22 +27825,24 @@ RENAME_PLANTS = {
         (
             "dropped_before_it_is_recorded",
             "drop-early",
-            "    RecordRename(call, *plan, std::move(held_dst), mutation);\n",
+            "    RecordRename(request, call, *plan, std::move(held_dst), " +
+            "mutation);\n",
             "    DropKernelAttrs(plan->changed.Span(), \"Rename\");\n" +
-            "    RecordRename(call, *plan, std::move(held_dst), mutation);\n",
+            "    RecordRename(request, call, *plan, std::move(held_dst), " +
+            "mutation);\n",
         ),
         (
             "recorded_before_the_syscall",
             "syscall-attributes-cached",
-            "  absl::Status renamed = RenameName(ctx_.request, caller,",
+            "  absl::Status renamed = RenameName(request, caller,",
             "  if (absl::StatusOr<struct statx> early =\n" +
-            "          ReadPhase3Attrs(ctx_, ctx_.request, src.id, " +
+            "          ReadPhase3Attrs(ctx_, request, src.id, " +
             "std::nullopt);\n" +
             "      early.ok()) {\n" +
             "    RecordPhase3Attrs(ctx_, mutation, src.id, " +
             "*early).IgnoreError();\n" +
             "  }\n" +
-            "  absl::Status renamed = RenameName(ctx_.request, caller,",
+            "  absl::Status renamed = RenameName(request, caller,",
         ),
         (
             "the_new_directory_not_marked",
@@ -27902,7 +27909,7 @@ RENAME_PLANTS = {
         (
             "not_held_for_the_kernel",
             "not-kept-for-the-kernel",
-            "  if (plan->replaced) held_dst = HoldForRemoval(ctx_.request, " +
+            "  if (plan->replaced) held_dst = HoldForRemoval(request, " +
             "dst.id);\n",
             "",
         ),
@@ -27992,9 +27999,11 @@ RENAME_PLANTS = {
         (
             "a_failure_told_done",
             "answer",
-            "    RefreshAfterFailure(std::to_array({parent, newparent}));\n" +
+            "    RefreshAfterFailure(request, std::to_array({parent, " +
+            "newparent}));\n" +
             "    return answer;",
-            "    RefreshAfterFailure(std::to_array({parent, newparent}));\n" +
+            "    RefreshAfterFailure(request, std::to_array({parent, " +
+            "newparent}));\n" +
             "    return req.ReplyErrno(0);",
         ),
         (
@@ -28009,10 +28018,10 @@ RENAME_PLANTS = {
         (
             "the_backings_error_not_told",
             "another-errno",
-            "    RefreshAfterFailure(std::to_array({parent, " +
+            "    RefreshAfterFailure(request, std::to_array({parent, " +
             "newparent}));\n" +
             "    return answer;",
-            "    RefreshAfterFailure(std::to_array({parent, " +
+            "    RefreshAfterFailure(request, std::to_array({parent, " +
             "newparent}));\n" +
             "    return req.ReplyErrno(answer.ok() ? 0 : EIO);",
         ),
@@ -28087,17 +28096,19 @@ RENAME_PLANTS = {
         (
             "a_failed_read_told",
             "answer",
-            "    RecordRename(call, *plan, std::move(held_dst), mutation);\n",
-            "    RecordRename(call, *plan, std::move(held_dst), mutation);\n" +
+            "    RecordRename(request, call, *plan, std::move(held_dst), " +
+            "mutation);\n",
+            "    RecordRename(request, call, *plan, std::move(held_dst), " +
+            "mutation);\n" +
             "    RETURN_IF_ERROR(RequireAttr(parent).status());\n",
         ),
         (
             "reply_with_the_mutation_in_flight",
             "reply-too-early",
             "  mutation.End();\n" +
-            "  SettleRemoval(ctx_.request, removal, recorded.ok());\n" +
+            "  SettleRemoval(request, removal, recorded.ok());\n" +
             "  if (plan.replaced) {",
-            "  SettleRemoval(ctx_.request, removal, recorded.ok());\n" +
+            "  SettleRemoval(request, removal, recorded.ok());\n" +
             "  if (plan.replaced) {",
         ),
         (
@@ -28175,11 +28186,11 @@ RENAME_PLANTS = {
             "a_failed_lookup_told_as_absent",
             "another-errno",
             "  ASSIGN_OR_RETURN(LookupResult src,\n" +
-            "                   LookupOrPopulate(ctx_, ctx_.request, parent, " +
+            "                   LookupOrPopulate(ctx_, request, parent, " +
             "name));\n" +
             "  // Model: RenameResolveDst.",
-            "  absl::StatusOr<LookupResult> found = " +
-            "LookupOrPopulate(ctx_, ctx_.request, parent, name);\n" +
+            "  absl::StatusOr<LookupResult> found = LookupOrPopulate(ctx_, " +
+            "request, parent, name);\n" +
             "  if (!found.ok()) return req.ReplyErrno(ENOENT);\n" +
             "  LookupResult src = *found;\n" +
             "  // Model: RenameResolveDst.",
@@ -28541,8 +28552,8 @@ ENTRY_STUBS = [
     "_ZN4dcfs14PendingDeletes4DropEl",
     "_ZN4absl12lts_2026081718container_internal12raw_hash_setINS1_17FlatHas" +
     "hSetPolicyIlEEJEE5eraseIlEEmRKl",
-    "_ZN4dcfs10DirCacheFS11LinkRemovedERNS_11FuseRequestEllNSt3__117basic_s" +
-    "tring_viewIcNS3_11char_traitsIcEEEE",
+    "_ZN4dcfs10DirCacheFS11LinkRemovedERNS_7RequestERNS_11FuseRequestEllNSt3" +
+    "__117basic_string_viewIcNS5_11char_traitsIcEEEE",
     "_ZN4dcfs10DirCacheFS11LogBadTimesElRKNS_9ReplyAttrE",
     "_ZN4dcfs10DirCacheFS15MountpointEntryERNS_7RequestEl",
     "_ZN4dcfs10DirCacheFS9StubEntryERNS_7RequestEl",
@@ -28594,10 +28605,10 @@ LINK_PLANTS = {
         (
             "entry_of_the_directory",
             "entry-of-another",
-            "absl::StatusOr<EntryReply> entry = " +
-            "EntryAfterPhase2(ctx_.request, src);",
-            "absl::StatusOr<EntryReply> entry = " +
-            "EntryAfterPhase2(ctx_.request, newparent);",
+            "absl::StatusOr<EntryReply> entry = EntryAfterPhase2(request, " +
+            "src);",
+            "absl::StatusOr<EntryReply> entry = EntryAfterPhase2(request, " +
+            "newparent);",
         ),
         (
             "links_of_a_written_file_not_recorded",
@@ -28636,9 +28647,13 @@ LINK_PLANTS = {
         (
             "ended_before_it_is_recorded",
             "statx-after-the-mutation",
-            "  LogPhase3Failure(\"Link\", RecordNewLink(",
+            "  LogPhase3Failure(\n" +
+            "      \"Link\",\n" +
+            "      RecordNewLink(",
             "  mutation.End();\n" +
-            "  LogPhase3Failure(\"Link\", RecordNewLink(",
+            "  LogPhase3Failure(\n" +
+            "      \"Link\",\n" +
+            "      RecordNewLink(",
         ),
         (
             "still_unnamed",
@@ -28720,17 +28735,22 @@ LINK_PLANTS = {
         (
             "failed_but_an_entry",
             "entry-of-nothing",
-            "    return AnswerToFailedMake(&req, newparent, newname, " +
-            "std::move(linked), src);",
-            "    ASSIGN_OR_RETURN(EntryReply entry, EntryAfterPhase2(request, src));\n" +
-            "    return ReplyEntry(ctx_.request, req, entry);",
+            "    return AnswerToFailedMake(request, &req, newparent, " +
+            "newname,\n" +
+            "                              std::move(linked), src);",
+            "    ASSIGN_OR_RETURN(EntryReply entry, EntryAfterPhase2(" +
+            "request, src));\n" +
+            "    return ReplyEntry(request, req, entry);",
         ),
         (
             "failed_but_taken_as_made",
             "named-too-early",
-            "    return AnswerToFailedMake(&req, newparent, newname, " +
-            "std::move(linked), src);\n  }\n" +
-            "  NamesChanged({newparent});\n\n" +
+            "    return AnswerToFailedMake(request, &req, newparent, " +
+            "newname,\n" +
+            "                              std::move(linked), src);\n" +
+            "  }\n" +
+            "  NamesChanged({newparent});\n" +
+            "\n" +
             "  // Phase 3, one transaction (row F1513): the new dentry,",
             "  }\n  NamesChanged({newparent});\n\n" +
             "  // Phase 3, one transaction (row F1513): the new dentry,",
@@ -28741,22 +28761,22 @@ LINK_PLANTS = {
             "  RETURN_IF_ERROR(RequireAttr(src).status());\n" +
             "  ASSIGN_OR_RETURN(Credentials caller, " +
             "req.Caller(opts_.proc_dir));\n" +
-            "  RETURN_IF_ERROR(PrepareNames(ctx_.request, {{newparent, " +
+            "  RETURN_IF_ERROR(PrepareNames(request, {{newparent, " +
             "newname}}));",
             "  if (!GetAttr(ctx_, src).ok()) return req.ReplyErrno(ENOENT);\n" +
             "  ASSIGN_OR_RETURN(Credentials caller, " +
             "req.Caller(opts_.proc_dir));\n" +
-            "  RETURN_IF_ERROR(PrepareNames(ctx_.request, {{newparent, " +
+            "  RETURN_IF_ERROR(PrepareNames(request, {{newparent, " +
             "newname}}));",
         ),
         (
             "a_refusal_told_as_another",
             "another-errno",
-            "  RETURN_IF_ERROR(AskAsCaller(ctx_.request, req, newparent, " +
-            "W_OK | X_OK));\n" +
+            "  RETURN_IF_ERROR(AskAsCaller(request, req, newparent, W_OK | " +
+            "X_OK));\n" +
             "  if (auto removed = removed_.Find(src);",
-            "  if (!AskAsCaller(ctx_.request, req, newparent, W_OK | " +
-            "X_OK).ok()) {\n" +
+            "  if (!AskAsCaller(request, req, newparent, W_OK | X_OK).ok()) " +
+            "{\n" +
             "    return req.ReplyErrno(EACCES);\n" +
             "  }\n" +
             "  if (auto removed = removed_.Find(src);",
@@ -28784,9 +28804,9 @@ LINK_PLANTS = {
         (
             "nobody_sent_back",
             "denied-though-made",
-            "return AnswerToFailedMake(&req, newparent, newname, " +
-            "std::move(linked), src);",
-            "return AnswerToFailedMake(nullptr, newparent, newname, " +
+            "return AnswerToFailedMake(request, &req, newparent, newname,\n" +
+            "                              std::move(linked), src);",
+            "return AnswerToFailedMake(request, nullptr, newparent, newname, " +
             "std::move(linked), src);",
         ),
         (
@@ -29125,14 +29145,14 @@ MAKE_PLANTS = {
             "    return CreatedButNotCompleted(parent, name, " +
             "entry.status());\n" +
             "  }\n" +
-            "  return ReplyEntry(ctx_.request, req, *entry);\n" +
+            "  return ReplyEntry(request, req, *entry);\n" +
             "}\n" +
             "\n" +
             "// Unlink, Rmdir and Rename never call " +
             "fuse_lowlevel_notify_inval_entry():\n",
             "    return entry.status();\n" +
             "  }\n" +
-            "  return ReplyEntry(ctx_.request, req, *entry);\n" +
+            "  return ReplyEntry(request, req, *entry);\n" +
             "}\n" +
             "\n" +
             "// Unlink, Rmdir and Rename never call " +
@@ -29153,18 +29173,16 @@ MAKE_PLANTS = {
             "    return CreatedButNotCompleted(parent, name, " +
             "entry.status());\n" +
             "  }\n" +
-            "  return ReplyEntry(ctx_.request, req, *entry);\n" +
+            "  return ReplyEntry(request, req, *entry);\n" +
             "}\n" +
             "\n" +
-            "absl::Status DirCacheFS::Mkdir(FuseRequest &req, InodeId " +
-            "parent,\n",
+            "absl::Status DirCacheFS::Mkdir(",
             "    return entry.status();\n" +
             "  }\n" +
-            "  return ReplyEntry(ctx_.request, req, *entry);\n" +
+            "  return ReplyEntry(request, req, *entry);\n" +
             "}\n" +
             "\n" +
-            "absl::Status DirCacheFS::Mkdir(FuseRequest &req, InodeId " +
-            "parent,\n",
+            "absl::Status DirCacheFS::Mkdir(",
         ),
         (
             "an_interrupt_looked_for",
@@ -29223,19 +29241,18 @@ MAKE_PLANTS = {
         (
             "made_as_another",
             "make-caller",
-            "return MknodAt(ctx_, ctx_.request,\n" +
-            "                                                        caller, " +
-            "parent_fd,",
-            "return MknodAt(ctx_, ctx_.request,\n" +
+            "return MknodAt(ctx_, request, caller,\n" +
+            "                                                        parent_f" +
+            "d,",
+            "return MknodAt(ctx_, request,\n" +
             "                                                        Credenti" +
             "als{}, parent_fd,",
         ),
         (
             "made_with_another_mode",
             "make-mode",
-            "name,\n" +
-            "                                                        mode, " +
-            "rdev);",
+            "name, mode,\n" +
+            "                                                        rdev);",
             "name,\n" +
             "                                                        S_IFREG," +
             " rdev);",
@@ -29243,9 +29260,8 @@ MAKE_PLANTS = {
         (
             "made_with_another_device",
             "make-device",
-            "name,\n" +
-            "                                                        mode, " +
-            "rdev);",
+            "name, mode,\n" +
+            "                                                        rdev);",
             "name,\n" +
             "                                                        mode, " +
             "rdev + 1);",
@@ -29352,13 +29368,13 @@ MAKE_PLANTS = {
             "    return CreatedButNotCompleted(parent, name, " +
             "entry.status());\n" +
             "  }\n" +
-            "  return ReplyEntry(ctx_.request, req, *entry);\n" +
+            "  return ReplyEntry(request, req, *entry);\n" +
             "}\n" +
             "\n" +
             "namespace {\n",
             "    return entry.status();\n" +
             "  }\n" +
-            "  return ReplyEntry(ctx_.request, req, *entry);\n" +
+            "  return ReplyEntry(request, req, *entry);\n" +
             "}\n" +
             "\n" +
             "namespace {\n",
@@ -29512,9 +29528,12 @@ MAKE_PLANTS = {
         (
             "failed_but_taken_as_made",
             "probe-early",
-            "  if (!created.ok()) {\n    mutation.End();\n" +
-            "    return AnswerToFailedMake(asked_again, parent, name, " +
-            "std::move(created));\n  }\n",
+            "  if (!created.ok()) {\n" +
+            "    mutation.End();\n" +
+            "    return AnswerToFailedMake(request, asked_again, parent, " +
+            "name,\n" +
+            "                              std::move(created));\n" +
+            "  }\n",
             "  static_cast<void>(asked_again);\n",
         ),
         (
@@ -29544,15 +29563,13 @@ MAKE_PLANTS = {
         (
             "a_directory_not_opened_told_as_another",
             "another-errno",
-            "  ASSIGN_OR_RETURN(\n" +
-            "      FileDescriptor parent_fd,\n" +
-            "      OpenNode(ctx_, ctx_.request, parent, O_RDONLY | " +
+            "  ASSIGN_OR_RETURN(FileDescriptor parent_fd,\n" +
+            "                   OpenNode(ctx_, request, parent, O_RDONLY | " +
             "O_DIRECTORY));\n" +
             "  ctx_.events->MutationSyscallStarting(ctx_);\n" +
             "  absl::Status created",
             "  absl::StatusOr<FileDescriptor> opened =\n" +
-            "      OpenNode(ctx_, ctx_.request, parent, O_RDONLY | " +
-            "O_DIRECTORY);\n" +
+            "      OpenNode(ctx_, request, parent, O_RDONLY | O_DIRECTORY);\n" +
             "  if (!opened.ok()) return ErrnoToStatus(EIO, \"an open " +
             "failed\");\n" +
             "  FileDescriptor parent_fd = *std::move(opened);\n" +
@@ -29564,9 +29581,11 @@ MAKE_PLANTS = {
         (
             "the_backings_error_not_told",
             "another-errno",
-            "    return AnswerToFailedMake(asked_again, parent, name, " +
-            "std::move(created));",
-            "    return AnswerToFailedMake(asked_again, parent, name,\n" +
+            "    return AnswerToFailedMake(request, asked_again, parent, " +
+            "name,\n" +
+            "                              std::move(created));",
+            "    return AnswerToFailedMake(request, asked_again, parent, " +
+            "name,\n" +
             "                              ErrnoToStatus(EIO, \"a make " +
             "failed\"));",
         ),
@@ -33729,8 +33748,8 @@ DISPATCH_STUBS = LOG_STUBS + SMALL_TABLE_STUB + [
     "itsIcEENS1_9allocatorIcEEEERKNS0_8AlphaNumE",
     "_ZN4dcfs10DirCacheFS10ReleasedirERNS_11FuseRequestElRKNS_17ReleasedirRe" +
     "questE",
-    "_ZN4dcfs10DirCacheFS11ForgetMultiERNS_11FuseRequestENSt3__14spanIKNS_9F" +
-    "orgetOneELm18446744073709551615EEE",
+    "_ZN4dcfs10DirCacheFS11ForgetMultiERNS_7RequestERNS_11FuseRequestENSt3__" +
+    "14spanIKNS_9ForgetOneELm18446744073709551615EEE",
     "_ZN4dcfs10DirCacheFS11LookAtSidesERNS_7RequestERKNS_15ProtocolRequestE",
     "_ZN4dcfs10DirCacheFS11ReaddirplusERNS_11FuseRequestElmml",
     "_ZN4dcfs10DirCacheFS11RemovexattrERNS_11FuseRequestElNSt3__117basic_str" +
@@ -33744,12 +33763,12 @@ DISPATCH_STUBS = LOG_STUBS + SMALL_TABLE_STUB + [
     "_ZN4dcfs10DirCacheFS15ServeMountpointERNS_7RequestERNS_11FuseRequestERK" +
     "NS_15ProtocolRequestENSt3__117basic_string_viewIcNS8_11char_traitsIcEEE" +
     "EN4absl12lts_2026081711FunctionRefIFNSE_6StatusEvEEE",
-    "_ZN4dcfs10DirCacheFS16SettleReinstatedEv",
+    "_ZN4dcfs10DirCacheFS16SettleReinstatedERNS_7RequestE",
     "_ZN4dcfs10DirCacheFS17ReconcileUnmarkedEv",
     "_ZN4dcfs10DirCacheFS33FollowOverflowIdsOfIdmappedSourceEv",
     "_ZN4dcfs10DirCacheFS4InitERKNS_9InitOfferE",
-    "_ZN4dcfs10DirCacheFS4LinkERNS_11FuseRequestEllNSt3__117basic_string_vie" +
-    "wIcNS3_11char_traitsIcEEEE",
+    "_ZN4dcfs10DirCacheFS4LinkERNS_7RequestERNS_11FuseRequestEllNSt3__117bas" +
+    "ic_string_viewIcNS5_11char_traitsIcEEEE",
     "_ZN4dcfs10DirCacheFS4OpenERNS_11FuseRequestElRKNS_11OpenRequestE",
     "_ZN4dcfs10DirCacheFS4ReadERNS_11FuseRequestElRKNS_11ReadRequestE",
     "_ZN4dcfs10DirCacheFS5FlushERNS_11FuseRequestElRKNS_12FlushRequestE",
@@ -33757,38 +33776,39 @@ DISPATCH_STUBS = LOG_STUBS + SMALL_TABLE_STUB + [
     "_ZN4dcfs10DirCacheFS5IoctlERNS_11FuseRequestEljmjNSt3__117basic_string_" +
     "viewIcNS3_11char_traitsIcEEEEm",
     "_ZN4dcfs10DirCacheFS5LseekERNS_11FuseRequestElRKNS_12LseekRequestE",
-    "_ZN4dcfs10DirCacheFS5MkdirERNS_11FuseRequestElNSt3__117basic_string_vie" +
-    "wIcNS3_11char_traitsIcEEEEj",
-    "_ZN4dcfs10DirCacheFS5MknodERNS_11FuseRequestElNSt3__117basic_string_vie" +
-    "wIcNS3_11char_traitsIcEEEEjm",
-    "_ZN4dcfs10DirCacheFS5RmdirERNS_11FuseRequestElNSt3__117basic_string_vie" +
-    "wIcNS3_11char_traitsIcEEEE",
+    "_ZN4dcfs10DirCacheFS5MkdirERNS_7RequestERNS_11FuseRequestElNSt3__117bas" +
+    "ic_string_viewIcNS5_11char_traitsIcEEEEj",
+    "_ZN4dcfs10DirCacheFS5MknodERNS_7RequestERNS_11FuseRequestElNSt3__117bas" +
+    "ic_string_viewIcNS5_11char_traitsIcEEEEjm",
+    "_ZN4dcfs10DirCacheFS5RmdirERNS_7RequestERNS_11FuseRequestElNSt3__117bas" +
+    "ic_string_viewIcNS5_11char_traitsIcEEEE",
     "_ZN4dcfs10DirCacheFS5WriteERNS_11FuseRequestElRKNS_12WriteRequestE",
     "_ZN4dcfs10DirCacheFS6AccessERNS_11FuseRequestEli",
     "_ZN4dcfs10DirCacheFS6CreateERNS_11FuseRequestElRKNS_13CreateRequestE",
-    "_ZN4dcfs10DirCacheFS6ForgetERNS_11FuseRequestElm",
-    "_ZN4dcfs10DirCacheFS6LookupERNS_11FuseRequestElNSt3__117basic_string_vi" +
-    "ewIcNS3_11char_traitsIcEEEE",
-    "_ZN4dcfs10DirCacheFS6RenameERNS_11FuseRequestElNSt3__117basic_string_vi" +
-    "ewIcNS3_11char_traitsIcEEEElS7_j",
+    "_ZN4dcfs10DirCacheFS6ForgetERNS_7RequestERNS_11FuseRequestElm",
+    "_ZN4dcfs10DirCacheFS6LookupERNS_7RequestERNS_11FuseRequestElNSt3__117ba" +
+    "sic_string_viewIcNS5_11char_traitsIcEEEE",
+    "_ZN4dcfs10DirCacheFS6RenameERNS_7RequestERNS_11FuseRequestElNSt3__117ba" +
+    "sic_string_viewIcNS5_11char_traitsIcEEEElS9_j",
     "_ZN4dcfs10DirCacheFS6StatfsERNS_11FuseRequestEl",
-    "_ZN4dcfs10DirCacheFS6UnlinkERNS_11FuseRequestElNSt3__117basic_string_vi" +
-    "ewIcNS3_11char_traitsIcEEEE",
+    "_ZN4dcfs10DirCacheFS6UnlinkERNS_7RequestERNS_11FuseRequestElNSt3__117ba" +
+    "sic_string_viewIcNS5_11char_traitsIcEEEE",
     "_ZN4dcfs10DirCacheFS7DestroyEv",
-    "_ZN4dcfs10DirCacheFS7GetattrERNS_11FuseRequestEl",
+    "_ZN4dcfs10DirCacheFS7GetattrERNS_7RequestERNS_11FuseRequestEl",
     "_ZN4dcfs10DirCacheFS7OpendirERNS_11FuseRequestElRKNS_14OpendirRequestE",
     "_ZN4dcfs10DirCacheFS7ReaddirERNS_11FuseRequestElmml",
     "_ZN4dcfs10DirCacheFS7ReleaseERNS_11FuseRequestElRKNS_14ReleaseRequestE",
-    "_ZN4dcfs10DirCacheFS7SetattrERNS_11FuseRequestElRKNS_14SetattrRequestE",
-    "_ZN4dcfs10DirCacheFS7SymlinkERNS_11FuseRequestENSt3__117basic_string_vi" +
-    "ewIcNS3_11char_traitsIcEEEElS7_",
+    "_ZN4dcfs10DirCacheFS7SetattrERNS_7RequestERNS_11FuseRequestElRKNS_14Set" +
+    "attrRequestE",
+    "_ZN4dcfs10DirCacheFS7SymlinkERNS_7RequestERNS_11FuseRequestENSt3__117ba" +
+    "sic_string_viewIcNS5_11char_traitsIcEEEElS9_",
     "_ZN4dcfs10DirCacheFS7SyncNowEv",
     "_ZN4dcfs10DirCacheFS7TmpfileERNS_11FuseRequestElRKNS_14TmpfileRequestE",
     "_ZN4dcfs10DirCacheFS8FsyncdirERNS_11FuseRequestElRKNS_15FsyncdirRequest" +
     "E",
     "_ZN4dcfs10DirCacheFS8GetxattrERNS_11FuseRequestElNSt3__117basic_string_" +
     "viewIcNS3_11char_traitsIcEEEEm",
-    "_ZN4dcfs10DirCacheFS8ReadlinkERNS_11FuseRequestEl",
+    "_ZN4dcfs10DirCacheFS8ReadlinkERNS_7RequestERNS_11FuseRequestEl",
     "_ZN4dcfs10DirCacheFS8SetxattrERNS_11FuseRequestElNSt3__117basic_string_" +
     "viewIcNS3_11char_traitsIcEEEES7_i",
     "_ZN4dcfs10DirCacheFS9FallocateERNS_11FuseRequestElRKNS_16FallocateReque" +
@@ -33846,14 +33866,16 @@ DISPATCH_PLANTS = {
         (
             "lookup_is_unlink",
             "another-method",
-            "return fs.Lookup(fr,",
-            "return fs.Unlink(fr,",
+            "return fs.Lookup(fs.context().request, fr,",
+            "return fs.Unlink(fs.context().request, fr,",
         ),
         (
             "the_link_for_its_name",
             "another-text",
-            "fs.Symlink(fr, r.target, in.node(), r.name)",
-            "fs.Symlink(fr, r.name, in.node(), r.target)",
+            "fs.Symlink(fs.context().request, fr, r.target, in.node(),\n" +
+            "                            r.name)",
+            "fs.Symlink(fs.context().request, fr, r.name, in.node(),\n" +
+            "                            r.target)",
         ),
         (
             "no_xattr_flags",
@@ -33864,8 +33886,8 @@ DISPATCH_PLANTS = {
         (
             "the_new_parent_linked",
             "another-node",
-            "fs.Link(fr, src, in.node(), r.newname)",
-            "fs.Link(fr, in.node(), src, r.newname)",
+            "fs.Link(fs.context().request, fr, src, in.node(), r.newname)",
+            "fs.Link(fs.context().request, fr, in.node(), src, r.newname)",
         ),
         (
             "a_tmpfile_is_told_as_any",
@@ -33950,15 +33972,17 @@ DISPATCH_PLANTS = {
         (
             "nothing_settled",
             "not-settled-once",
-            "    fs.SettleReinstated();\n",
-            "",
+            "    // checks read it.\n" +
+            "    fs.SettleReinstated(fs.context().request);\n",
+            "    // checks read it.\n",
         ),
         (
             "earlier_ones_not_settled",
             "earlier-ones-not-settled",
-            "      !fs.HasReinstated() || EndsAnOpen(request.op) || " +
-            "fs.SettleReinstated();\n",
-            "      request.op != Op::kOther;\n",
+            "  bool settled = !fs.HasReinstated() || " +
+            "EndsAnOpen(request.op) ||\n" +
+            "                 fs.SettleReinstated(fs.context().request);\n",
+            "  bool settled = request.op != Op::kOther;\n",
         ),
         (
             "served_past_an_unread_row",
@@ -33976,9 +34000,10 @@ DISPATCH_PLANTS = {
         (
             "a_failure_told_before_it_settled",
             "a-failure-before-it-settled",
-            "    fs.SettleReinstated();\n",
+            "    // checks read it.\n" +
+            "    fs.SettleReinstated(fs.context().request);\n",
             "    fr.ReplyFailureAndLogIfNotOk(status);\n" +
-            "    fs.SettleReinstated();\n",
+            "    fs.SettleReinstated(fs.context().request);\n",
         ),
         (
             "a_frame_without_its_unique",
@@ -34019,13 +34044,14 @@ DISPATCH_PLANTS = {
         (
             "one_forgotten",
             "another-number",
-            "fs.Forget(fr, in.node(), r.nlookup)",
-            "fs.Forget(fr, in.node(), 1)",
+            "fs.Forget(fs.context().request, fr, in.node(), r.nlookup)",
+            "fs.Forget(fs.context().request, fr, in.node(), 1)",
         ),
         (
             "the_device_for_the_mode",
             "another-number",
-            "r.name, r.mode, r.rdev)",
+            "r.name, r.mode,\n" +
+            "                          r.rdev)",
             "r.name, r.rdev, r.mode)",
         ),
         (
@@ -34043,17 +34069,17 @@ DISPATCH_PLANTS = {
         (
             "a_forget_answered",
             "a-reply-to-a-forget",
-            "  fs.Forget(fr, in.node(), r.nlookup);\n",
-            "  fs.Forget(fr, in.node(), r.nlookup);\n" +
+            "  fs.Forget(fs.context().request, fr, in.node(), r.nlookup);\n",
+            "  fs.Forget(fs.context().request, fr, in.node(), r.nlookup);\n" +
             "  static_cast<void>(\n" +
             "      FuseRequest(in.sink, in.request).ReplyBuf(\"\"));\n",
         ),
         (
             "a_forget_can_be_interrupted",
             "a-frame-of-a-forget",
-            "  fs.Forget(fr, in.node(), r.nlookup);\n",
+            "  fs.Forget(fs.context().request, fr, in.node(), r.nlookup);\n",
             "  ctx.request.interrupts->Begin(in.request.header.unique, 0);\n" +
-            "  fs.Forget(fr, in.node(), r.nlookup);\n",
+            "  fs.Forget(fs.context().request, fr, in.node(), r.nlookup);\n",
         ),
         (
             "unsupported_twice",
@@ -34383,11 +34409,11 @@ call_proof(
             "row-of-another",
             """  FillSnapshot snapshot = BeginFill(ctx_);
   CO_ASSIGN_OR_RETURN(SymlinkQuestion question,
-                      BeginReadSymlink(ctx_, ctx_.request, id));
+                      BeginReadSymlink(ctx_, request, id));
   SymlinkAnswer answer = co_await AskSymlink(ctx_, question);
 """,
             """  CO_ASSIGN_OR_RETURN(SymlinkQuestion question,
-                      BeginReadSymlink(ctx_, ctx_.request, id));
+                      BeginReadSymlink(ctx_, request, id));
   SymlinkAnswer answer = co_await AskSymlink(ctx_, question);
   FillSnapshot snapshot = BeginFill(ctx_);
 """,
@@ -34419,10 +34445,10 @@ call_proof(
         (
             "a_removed_one_stamped",
             "stamps",
-            "    co_return co_await ReadSymlinkFd(ctx_, ctx_.request, " +
+            "    co_return co_await ReadSymlinkFd(ctx_, request, " +
             "it->second.fd);\n",
             """    absl::StatusOr<std::string> target =
-        co_await ReadSymlinkFd(ctx_, ctx_.request, it->second.fd);
+        co_await ReadSymlinkFd(ctx_, request, it->second.fd);
     CO_RETURN_IF_ERROR(target.status());
     StampAtime(id);
     co_return target;
@@ -34431,9 +34457,11 @@ call_proof(
         (
             "a_failed_read_not_ended",
             "half-read",
-            "  absl::StatusOr<std::string> read = EndReadSymlink(",
+            "  absl::StatusOr<std::string> read =\n" +
+            "      EndReadSymlink(",
             "  if (!answer.target.ok()) co_return answer.target.status();\n" +
-            "  absl::StatusOr<std::string> read = EndReadSymlink(",
+            "  absl::StatusOr<std::string> read =\n" +
+            "      EndReadSymlink(",
         ),
     ],
     replaced = READLINK_REPLACED + [READ_ATTR],

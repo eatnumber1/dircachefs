@@ -474,9 +474,11 @@ void Count(void *absl_nonnull, InodeId) {
         "counts-what-was-not-told");
   ++g_listing.counted;
 }
-bool Settle(void *absl_nonnull) __asm__(
-    "_ZN4dcfs10DirCacheFS16SettleReinstatedEv");
-bool Settle(void *absl_nonnull) { return Either("reinstated-row-read"); }
+bool Settle(void *absl_nonnull, Request &) __asm__(
+    "_ZN4dcfs10DirCacheFS16SettleReinstatedERNS_7RequestE");
+bool Settle(void *absl_nonnull, Request &) {
+  return Either("reinstated-row-read");
+}
 void Settle(void *absl_nonnull,
             InodeId) __asm__("_ZN4dcfs10DirCacheFS17SettlePlaceholderEl");
 void Settle(void *absl_nonnull, InodeId) {}

@@ -166,7 +166,7 @@ absl::Status Answer(const Case &c) {
   }
   if (c.covered) ctx.mountpoints.ids.try_emplace(kLookupChild);
   AWorld(c);
-  return asked.fs().Lookup(asked.request(), c.directory, c.name);
+  return asked.fs().Lookup(ctx.request, asked.request(), c.directory, c.name);
 }
 
 // The caller is told `right`, and nothing is replied but by a reply that fails.

@@ -170,43 +170,48 @@ class DirCacheFS : private Bookkeeping {
   // Pinned: FusePassthroughFactsTest.AnOpenGoesOnAfterItsRegistrationEnds
   void EndPassthrough();
 
-  absl::Status Getattr(FuseRequest &req, InodeId id);
+  absl::Status Getattr(Request &request, FuseRequest &req, InodeId id);
   // The request's handle (SetattrRequest::fh) is not read: a SETATTR is by
   // inode.
-  absl::Status Setattr(FuseRequest &req, InodeId id,
+  absl::Status Setattr(Request &state, FuseRequest &req, InodeId id,
                        const SetattrRequest &request);
 
-  absl::Status Lookup(FuseRequest &req, InodeId parent, std::string_view name);
+  absl::Status Lookup(Request &request, FuseRequest &req, InodeId parent,
+                      std::string_view name);
   // Before the reply to a LOOKUP of ".", which the kernel sends when it has a
   // handle and no inode for it: the one request that may name an object the
   // cache has nothing of, as the reply's generation is compared with the
   // handle's (fs/fuse/inode.c:fuse_get_dentry). Gives it a row.
   // Pinned: FuseHandlesTest.TheAnswersToLookupOfDotDecideTheErrorOfTheHandle
-  absl::Status RecordObjectOfHandle(InodeId id);
+  absl::Status RecordObjectOfHandle(Request &request, InodeId id);
   // Drop `nlookup` of the kernel's lookups of `id` (see lookups_). Inode
   // rows persist across restarts (that is what keeps NFS handles valid) and
   // are not touched; only a removed object's in-memory record (removed_)
   // goes with its last lookup.
-  void Forget(FuseRequest &req, InodeId id, uint64_t nlookup);
-  void ForgetMulti(FuseRequest &req, std::span<const ForgetOne> forgets);
+  void Forget(Request &request, FuseRequest &req, InodeId id, uint64_t nlookup);
+  void ForgetMulti(Request &request, FuseRequest &req,
+                   std::span<const ForgetOne> forgets);
 
-  absl::Status Readlink(FuseRequest &req, InodeId id);
+  absl::Status Readlink(Request &request, FuseRequest &req, InodeId id);
   // The target of symlink `id`, for Readlink, where the cache has none: read
   // from the backing filesystem and recorded.
-  co::Co<absl::StatusOr<std::string>> ReadTarget(InodeId id);
-  absl::Status Mknod(FuseRequest &req, InodeId parent, std::string_view name,
-                     mode_t mode, dev_t rdev);
-  absl::Status Mkdir(FuseRequest &req, InodeId parent, std::string_view name,
-                     mode_t mode);
-  absl::Status Unlink(FuseRequest &req, InodeId parent, std::string_view name);
-  absl::Status Rmdir(FuseRequest &req, InodeId parent, std::string_view name);
-  absl::Status Symlink(FuseRequest &req, std::string_view link, InodeId parent,
+  co::Co<absl::StatusOr<std::string>> ReadTarget(Request &request, InodeId id);
+  absl::Status Mknod(Request &request, FuseRequest &req, InodeId parent,
+                     std::string_view name, mode_t mode, dev_t rdev);
+  absl::Status Mkdir(Request &request, FuseRequest &req, InodeId parent,
+                     std::string_view name, mode_t mode);
+  absl::Status Unlink(Request &request, FuseRequest &req, InodeId parent,
+                      std::string_view name);
+  absl::Status Rmdir(Request &request, FuseRequest &req, InodeId parent,
+                     std::string_view name);
+  absl::Status Symlink(Request &request, FuseRequest &req,
+                       std::string_view link, InodeId parent,
                        std::string_view name);
-  absl::Status Rename(FuseRequest &req, InodeId parent, std::string_view name,
-                      InodeId newparent, std::string_view newname,
-                      unsigned int flags);
-  absl::Status Link(FuseRequest &req, InodeId src, InodeId newparent,
-                    std::string_view newname);
+  absl::Status Rename(Request &request, FuseRequest &req, InodeId parent,
+                      std::string_view name, InodeId newparent,
+                      std::string_view newname, unsigned int flags);
+  absl::Status Link(Request &request, FuseRequest &req, InodeId src,
+                    InodeId newparent, std::string_view newname);
 
   absl::Status Open(FuseRequest &req, InodeId id, const OpenRequest &request);
   absl::Status Read(FuseRequest &req, InodeId ino, const ReadRequest &request);
@@ -330,11 +335,11 @@ class DirCacheFS : private Bookkeeping {
   // answers for the nodeid. Nothing to do, and no query, if none was. False if
   // a row could not be read, of an inode that is then settled at the next call:
   // what is asked of it before that would go past its row.
-  bool SettleReinstated();
+  bool SettleReinstated(Request &request);
   // Whether that has anything to do.
   bool HasReinstated();
   // ... of those that were: kept out of the call that each request makes twice.
-  ABSL_ATTRIBUTE_NOINLINE bool SettleEachReinstated();
+  ABSL_ATTRIBUTE_NOINLINE bool SettleEachReinstated(Request &request);
   // At every request's end, after SettleReinstated: writes the held_inodes
   // rows that could not be written (FileHolds::WriteUnmarked); once none is
   // left, RemakeMark. Nothing to do, and no query, if none is.
@@ -578,8 +583,8 @@ class DirCacheFS : private Bookkeeping {
   // No path leads below through dcfs, but an NFS client's handles do. An
   // answer, before the rename has marked anything: ENOENT for a name that is
   // not there and ESTALE for a parent come first, as on the backing.
-  absl::StatusOr<bool> TakesDirectoryAcross(InodeId parent, InodeId newparent,
-                                            InodeId src,
+  absl::StatusOr<bool> TakesDirectoryAcross(Request &request, InodeId parent,
+                                            InodeId newparent, InodeId src,
                                             const RenamePlan &plan);
 
   // A rename's two names, with what they held.
@@ -592,7 +597,8 @@ class DirCacheFS : private Bookkeeping {
     InodeId dst = 0;  // 0: nothing.
   };
   // The phase 3 of `rename`, which has happened, and the end of `mutation`.
-  void RecordRename(const RenameCall &rename, const RenamePlan &plan,
+  void RecordRename(Request &request, const RenameCall &rename,
+                    const RenamePlan &plan,
                     std::optional<FileDescriptor> held_dst, Mutation &mutation);
   // The files that a rename (TakesDirectoryAcross has let it go on) takes
   // below a mountpoint name, or out, or may: not known to be outside from its
@@ -601,12 +607,13 @@ class DirCacheFS : private Bookkeeping {
                                    InodeId src, const RenamePlan &plan) const;
   // RecordRename of one that moved some across. It records nothing of what the
   // call was meant to do: native programs may have changed it already.
-  void RecordCrossing(const RenameCall &rename, const RenamePlan &plan,
+  void RecordCrossing(Request &request, const RenameCall &rename,
+                      const RenamePlan &plan,
                       std::optional<FileDescriptor> held_dst,
                       Mutation &mutation);
   // Its record of `id`, which it replaced in `parent`, after `ended`, its
   // mutation. `held` is its descriptor (HoldForRemoval).
-  void RecordReplaced(InodeId id, InodeId parent,
+  void RecordReplaced(Request &request, InodeId id, InodeId parent,
                       std::optional<FileDescriptor> held, std::string_view op,
                       const Mutation &ended);
 
@@ -1152,8 +1159,9 @@ class DirCacheFS : private Bookkeeping {
                                       const CachedAttr &row);
   // Sets whether `caller`, who sets the access ACL of `id`, has CAP_FSETID over
   // its owner (OwnerNow). An error if that cannot be said.
-  absl::Status SetCapFsetidForAcl(const FuseRequest &req, InodeId id,
-                                  const CachedAttr &row, Credentials &caller);
+  absl::Status SetCapFsetidForAcl(Request &request, const FuseRequest &req,
+                                  InodeId id, const CachedAttr &row,
+                                  Credentials &caller);
 
   // What StampAtime may read of the source. A disk that fails may take seconds
   // each time.
@@ -1200,7 +1208,7 @@ class DirCacheFS : private Bookkeeping {
   // kernel must drop its negative entry of the name, and what it has of
   // `parent`, which this drops. That, and any time kept for `parent`, goes also
   // where it is not known, or EEXIST may be the answer to a call sent twice.
-  bool MadeAllTheSame(InodeId parent, std::string_view name,
+  bool MadeAllTheSame(Request &request, InodeId parent, std::string_view name,
                       const absl::Status &failed);
 
   // A link of `src` as `newname` in `newparent` that happened but whose
@@ -1212,12 +1220,13 @@ class DirCacheFS : private Bookkeeping {
 
   // Setattr's reply after its backing call and phase 3 (`stx`, what phase 3
   // read), or the error that keeps it from being made (DropAfterChange).
-  absl::Status ReplyAfterSet(FuseRequest &req, InodeId id,
+  absl::Status ReplyAfterSet(Request &request, FuseRequest &req, InodeId id,
                              const struct statx &stx);
 
   // Ioctl's end after its backing call failed with `status`, which it returns;
   // `mutation` is none for a removed object.
-  absl::Status AfterFailedIoctl(InodeId id, const FileDescriptor &fd,
+  absl::Status AfterFailedIoctl(Request &request, InodeId id,
+                                const FileDescriptor &fd,
                                 std::optional<Mutation> &mutation,
                                 absl::Status status);
   // Puts back the access-time stamp of `before`, `id`'s row before phase 1 of a
@@ -1230,12 +1239,14 @@ class DirCacheFS : private Bookkeeping {
   void RestoreStamp(InodeId id, const AttrUpdate &update,
                     const CachedAttr &before);
   // The same after the syscall failed, unless the backing took the time.
-  void RestoreStampUnlessTaken(InodeId id, const AttrUpdate &update,
+  void RestoreStampUnlessTaken(Request &request, InodeId id,
+                               const AttrUpdate &update,
                                const CachedAttr &before);
 
   // Setattr's end after its backing call failed with `set_status`, which it
   // returns.
-  absl::Status AfterFailedSet(InodeId id, absl::Status set_status);
+  absl::Status AfterFailedSet(Request &request, InodeId id,
+                              absl::Status set_status);
 
   // See design.md "mmap after close" (held-fd workaround).
   //
@@ -1260,7 +1271,7 @@ class DirCacheFS : private Bookkeeping {
   // closed, either way. `ids` (each once; those not in written_ are
   // skipped) are reconciled together, in one transaction, so a FORGET batch
   // or DESTROY costs one, not one per file.
-  void ReconcileWritten(std::span<const InodeId> ids);
+  void ReconcileWritten(Request &request, std::span<const InodeId> ids);
 
   // The other end: the last writable open of `id` is going away (Release,
   // or an open or create that fails after BeginWriting). Tells the fill
@@ -1322,7 +1333,7 @@ class DirCacheFS : private Bookkeeping {
   // `open_for_write` is passed through to RecordNewChild (Create() with a
   // writable access mode).
   absl::StatusOr<NewChild> CreateChild(
-      InodeId parent, std::string_view name,
+      Request &request, InodeId parent, std::string_view name,
       absl::FunctionRef<absl::Status(const FileDescriptor &parent_fd)>
           do_create,
       const FuseRequest *absl_nullable asked_again,
@@ -1336,7 +1347,8 @@ class DirCacheFS : private Bookkeeping {
   // absent, and `asked_again` is given, what AskedAgain says. Where a server
   // made it (MadeAllTheSame) and nobody makes the call again, EEXIST
   // (CreatedButNotCompleted).
-  absl::Status AnswerToFailedMake(const FuseRequest *absl_nullable asked_again,
+  absl::Status AnswerToFailedMake(Request &request,
+                                  const FuseRequest *absl_nullable asked_again,
                                   InodeId parent, std::string_view name,
                                   absl::Status failed,
                                   std::optional<InodeId> linked = std::nullopt);
@@ -1353,17 +1365,17 @@ class DirCacheFS : private Bookkeeping {
 
   // Unlink (is_dir false) / Rmdir (true) of (parent, name): the shared
   // phase-1/2/3 wiring, including the removed child's row lifetime.
-  absl::Status RemoveChild(FuseRequest &req, InodeId parent,
+  absl::Status RemoveChild(Request &request, FuseRequest &req, InodeId parent,
                            std::string_view name, bool is_dir);
 
   // After a failed phase 2 (the backing syscall) of a change of names:
   // re-resolves `names` in `parent` (LookupOrPopulate) so that the state
   // phase 1 made unknown is known again. Errors are ignored: the request
   // replies its own.
-  void ReresolveAfterFailure(InodeId parent,
+  void ReresolveAfterFailure(Request &request, InodeId parent,
                              std::span<const std::string> names);
   // The same for one name: what it is found to be.
-  absl::StatusOr<LookupResult> ReresolveName(InodeId parent,
+  absl::StatusOr<LookupResult> ReresolveName(Request &request, InodeId parent,
                                              std::string_view name);
 
   // Before that, as it reads attributes: the answer to a removal or a rename
@@ -1379,13 +1391,13 @@ class DirCacheFS : private Bookkeeping {
     std::string_view name;
     LookupResult is;
   };
-  absl::Status AnswerToFailedChange(absl::Status failed,
+  absl::Status AnswerToFailedChange(Request &request, absl::Status failed,
                                     std::initializer_list<KernelEntry> entries);
 
   // Then, for every name: reads the attributes of `parents` again, which
   // phase 1 made unknown too. The kernel has dropped its own of them, so that
   // the next stat would otherwise come here, and wake the disk. Best effort.
-  void RefreshAfterFailure(std::span<const InodeId> parents);
+  void RefreshAfterFailure(Request &request, std::span<const InodeId> parents);
 
   // DeleteInode(id), treating an already-missing row as success.
   // For an object known to be gone from the backing filesystem.
@@ -1487,7 +1499,8 @@ class DirCacheFS : private Bookkeeping {
   // recording, under Owns(id), `own` (the request's own records, run first,
   // as a Phase3Step), the attributes and the xattrs; then End. Returns the
   // statx read (stx_mask 0 if it failed), for the reply.
-  struct statx AttrChangePhase3(Mutation &mutation, InodeId id,
+  struct statx AttrChangePhase3(Request &request, Mutation &mutation,
+                                InodeId id,
                                 absl::optional_ref<const FileDescriptor> fd,
                                 std::span<const std::string_view> xattrs,
                                 std::string_view op,
@@ -1497,7 +1510,8 @@ class DirCacheFS : private Bookkeeping {
   // (SideEffectXattrs's `forgotten`). While `id` is open for
   // writing with none to read back, it records nothing and begins no
   // transaction: it reads the statx, for the reply, and ends the mutation.
-  struct statx AttrChangePhase3(Mutation &mutation, InodeId id,
+  struct statx AttrChangePhase3(Request &request, Mutation &mutation,
+                                InodeId id,
                                 absl::optional_ref<const FileDescriptor> fd,
                                 std::span<const std::string_view> xattrs,
                                 std::string_view op);
@@ -1507,22 +1521,22 @@ class DirCacheFS : private Bookkeeping {
   // first (RecordNamedRemoved), so that an NFS handle of it still reaches
   // the object, which has a name. `hold` is the row's (kNone at a last
   // FORGET: ReinstatedHold).
-  void ForgetRecord(InodeId id, ReinstatedHold hold);
+  void ForgetRecord(Request &request, InodeId id, ReinstatedHold hold);
   // The same at a last FORGET, where the hidden names that kept the file go
   // with its record.
-  void ForgetRemovedFile(InodeId id);
+  void ForgetRemovedFile(Request &request, InodeId id);
   // DESTROY's: the kernel lets go of every nodeid with no FORGET, so each
   // removed record goes as at its last one (ForgetRecord), in nodeid order
   // (EraseInOrder's), before FinishRun; the row it gives back stays dirty
   // until a later sync point makes it, and its link, durable, and keeps its
   // written hold: a mapping may outlive the dead mount.
-  void ForgetEveryRecord();
+  void ForgetEveryRecord(Request &request);
   // Step 23.9: LINK of removed object `src` (its record holds a
   // descriptor) as (newparent, newname): the backing filesystem's answer;
   // a link that succeeds (a closed, unnamed O_TMPFILE file) gives the
   // object its row back under its nodeid.
-  absl::Status LinkRemoved(FuseRequest &req, InodeId src, InodeId newparent,
-                           std::string_view newname);
+  absl::Status LinkRemoved(Request &request, FuseRequest &req, InodeId src,
+                           InodeId newparent, std::string_view newname);
 
   // The fd of some outstanding open of `id`, if any: a reference into
   // open_files_, valid until that next changes.
@@ -1716,21 +1730,21 @@ class DirCacheFS : private Bookkeeping {
   RemovedFiles removed_;
   // Setattr of a removed object, `id`, through the descriptor that its record
   // holds, `removed`.
-  absl::Status SetattrRemoved(FuseRequest &req, InodeId id,
+  absl::Status SetattrRemoved(Request &request, FuseRequest &req, InodeId id,
                               RemovedFile &removed, const AttrUpdate &update,
                               Credentials &caller);
   // ForgetRecord's for a `named` record: gives `id` its row back
   // (RecordNamedRemoved, with `hold`) unless it has one: then it is a written
   // file from here on (written_), whose hold the caller's ReconcileWritten
   // ends at a last FORGET. A failure is logged at ERROR.
-  void RecordNamedRow(InodeId id, const RemovedFile &removed,
+  void RecordNamedRow(Request &request, InodeId id, const RemovedFile &removed,
                       ReinstatedHold hold);
   // Removed object `id` has its row back (a link, a resolve's settle),
   // before its record goes: a written file again (written_), holding an
   // O_PATH descriptor of the record's object if there is room, so that
   // its last FORGET reconciles it. (Its written hold came with the row:
   // ReinstateInode.)
-  void NoteRowBack(InodeId id, const RemovedFile &removed);
+  void NoteRowBack(Request &request, InodeId id, const RemovedFile &removed);
 
   // The unnamed files Tmpfile made that no link has named yet (see
   // IsUnnamedTmpfile).

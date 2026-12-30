@@ -192,9 +192,14 @@ absl::Status Request(DirCacheFS &fs, FuseRequest &request) {
         request, parent,
         {.name = "a", .flags = g_names.flags, .mode = S_IFREG | g_names.mode});
   }
-  if (kIsDirectory) return fs.Mkdir(request, parent, "a", g_names.mode);
-  if (kIsSymlink) return fs.Symlink(request, "t", parent, "a");
-  return fs.Mknod(request, parent, "a", S_IFREG | g_names.mode, g_names.device);
+  if (kIsDirectory) {
+    return fs.Mkdir(fs.context().request, request, parent, "a", g_names.mode);
+  }
+  if (kIsSymlink) {
+    return fs.Symlink(fs.context().request, request, "t", parent, "a");
+  }
+  return fs.Mknod(fs.context().request, request, parent, "a",
+                  S_IFREG | g_names.mode, g_names.device);
 }
 
 void Prove() {

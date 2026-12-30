@@ -217,9 +217,9 @@ void Count(void *absl_nonnull, InodeId id) {
 }
 
 // What dcfs notes of the objects that it told of, beside their count.
-bool Settle(void *absl_nonnull) __asm__(
-    "_ZN4dcfs10DirCacheFS16SettleReinstatedEv");
-bool Settle(void *absl_nonnull) { return true; }
+bool Settle(void *absl_nonnull, Request &) __asm__(
+    "_ZN4dcfs10DirCacheFS16SettleReinstatedERNS_7RequestE");
+bool Settle(void *absl_nonnull, Request &) { return true; }
 void Settle(void *absl_nonnull,
             InodeId) __asm__("_ZN4dcfs10DirCacheFS17SettlePlaceholderEl");
 void Settle(void *absl_nonnull, InodeId) {}

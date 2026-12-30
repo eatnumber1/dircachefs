@@ -211,7 +211,8 @@ void Serve(Context &ctx, DirCacheFS &, bool) {
 #else
 void Serve(Context &ctx, DirCacheFS &fs, bool removed) {
   OneWaits io;
-  co::Request<absl::StatusOr<std::string>> request(io, fs.ReadTarget(kLink));
+  co::Request<absl::StatusOr<std::string>> request(
+      io, fs.ReadTarget(fs.context().request, kLink));
   Finish(ctx, io, request);
   const std::optional<absl::StatusOr<std::string>> &result = request.result();
   if (!result.has_value()) return;

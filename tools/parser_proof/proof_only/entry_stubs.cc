@@ -118,11 +118,11 @@ void DropRefused(const void *absl_nonnull deletes, InodeId id) {
 // A link of an object that has no row any more (DirCacheFS::removed_), which
 // the harness has none of.
 absl::Status
-LinkRemoved(const void *absl_nonnull, FuseRequest &, InodeId, InodeId, std::string_view) __asm__(
-    "_ZN4dcfs10DirCacheFS11LinkRemovedERNS_11FuseRequestEllNSt3__117basic"
-    "_string_viewIcNS3_11char_traitsIcEEEE");
-absl::Status LinkRemoved(const void *absl_nonnull, FuseRequest &, InodeId,
-                         InodeId, std::string_view) {
+LinkRemoved(const void *absl_nonnull, Request &, FuseRequest &, InodeId, InodeId, std::string_view) __asm__(
+    "_ZN4dcfs10DirCacheFS11LinkRemovedERNS_7RequestERNS_11FuseRequestEllNSt3"
+    "__117basic_string_viewIcNS5_11char_traitsIcEEEE");
+absl::Status LinkRemoved(const void *absl_nonnull, Request &, FuseRequest &,
+                         InodeId, InodeId, std::string_view) {
   Check(false, "link-of-a-removed-object");
   return AnyErrno();
 }
