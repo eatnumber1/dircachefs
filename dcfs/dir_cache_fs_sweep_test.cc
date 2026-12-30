@@ -1511,7 +1511,8 @@ class CrashIteration : public FaultIteration {
   bool StartWatched(std::string_view workload, bool traced) {
     if (workload == kCrashedStart) return StartAfterACrashWatched();
     Start();
-    if (HasFatalFailure() || !StartRun(ctx_, kCrashBoot, kMountId).ok()) {
+    if (HasFatalFailure() ||
+        !StartRun(ctx_, ctx_.request, kCrashBoot, kMountId).ok()) {
       return false;
     }
     if (traced && !Trace(/*begin=*/true)) return false;
@@ -1881,7 +1882,8 @@ class CrashIteration : public FaultIteration {
     }
     if (*crashed == 0) {
       Start();
-      if (HasFatalFailure() || !StartRun(ctx_, kCrashBoot, kMountId).ok()) {
+      if (HasFatalFailure() ||
+          !StartRun(ctx_, ctx_.request, kCrashBoot, kMountId).ok()) {
         syscalls::_exit(kChildSetupFailed);
       }
       // "unlink" last: it takes the files that the others change.

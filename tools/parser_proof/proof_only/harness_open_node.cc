@@ -212,7 +212,8 @@ Row OpenedRow() {
   Check(request.result().has_value(), "no-end");
   // NOLINTNEXTLINE(bugprone-unchecked-optional-access): checked right above
   SymlinkAnswer answer = *std::move(request.result());
-  return EndReadSymlink(ctx, std::move(question), std::move(answer));
+  return EndReadSymlink(ctx, ctx.request, std::move(question),
+                        std::move(answer));
 }
 
 #ifdef ASK

@@ -3788,7 +3788,7 @@ TEST_F(ClockTest, CarriedRowsWaitForTheNextChange) {
   ASSERT_EQ(Mkdir(d, "carried").first.error, 0);
   std::vector<InodeId> carried = Dirty();
   ASSERT_THAT(FinishRun(ctx_), IsOk());
-  ASSERT_THAT(StartRun(ctx_, "boot", kMountId), IsOk());
+  ASSERT_THAT(StartRun(ctx_, ctx_.request, "boot", kMountId), IsOk());
   ASSERT_EQ(Dirty(), carried);
   clock_.AdvanceTime(kNoPeriodInATest);
   Tick();

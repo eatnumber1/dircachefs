@@ -119,11 +119,11 @@ co::Co<SymlinkAnswer> AskSymlink(Context &ctx,
   co_return answer;
 }
 // NOLINTBEGIN(performance-unnecessary-value-param): the product's signature
-absl::StatusOr<std::string> EndReadSymlink(Context &ctx,
+absl::StatusOr<std::string> EndReadSymlink(Context &, Request &request,
                                            SymlinkQuestion question,
                                            SymlinkAnswer answer) {
   Check(question.id == kLink, "other-inode");
-  Check(ctx.request.unique == kUnique, "state-of-another");
+  Check(request.unique == kUnique, "state-of-another");
   g_link.half_read = false;
   if (LinkFails("end-read-symlink")) return AnyDatabaseError();
   return std::move(answer.target);

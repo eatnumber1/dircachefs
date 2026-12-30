@@ -225,7 +225,7 @@ absl::StatusOr<int64_t> CountDirtyRows(Context &) {
   return g_periodic.rows;
 }
 
-absl::Status SyncBacking(Context &, SyncPointLog log) {
+absl::Status SyncBacking(Context &, Request &, SyncPointLog log) {
   Check(log == SyncPointLog::kVerbose, "a-line-for-each-success");
   ++g_periodic.syncs;
   g_periodic.stepped_at = ++g_periodic.events;

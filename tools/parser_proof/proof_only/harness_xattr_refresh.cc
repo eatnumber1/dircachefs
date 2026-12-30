@@ -144,7 +144,8 @@ Answer AskOn(Context &ctx, const Case &c,
     }
     case Read::kForClient: {
       co::Request<absl::StatusOr<std::optional<XattrBytes>>> request(
-          io, ResolveXattrForClient(ctx, kXattrInode, name, c.size, open));
+          io, ResolveXattrForClient(ctx, ctx.request, kXattrInode, name, c.size,
+                                    open));
       return AnswerOf(ctx, io, request);
     }
     case Read::kPhase3:

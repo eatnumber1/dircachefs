@@ -471,7 +471,8 @@ TEST_F(BackingTest, BackingReadsByInode) {
   ASSERT_TRUE(request.result().has_value());
   // NOLINTNEXTLINE(bugprone-unchecked-optional-access): checked right above
   SymlinkAnswer answer = *std::move(request.result());
-  EXPECT_THAT(EndReadSymlink(ctx_, std::move(question), std::move(answer)),
+  EXPECT_THAT(EndReadSymlink(ctx_, ctx_.request, std::move(question),
+                             std::move(answer)),
               IsOkAndHolds("file"));
   EXPECT_THAT(ReadXattrsAtOnce(ctx_, link), IsOk());
   EXPECT_THAT(ReadXattrsAtOnce(ctx_, fifo), IsOk());
@@ -1006,13 +1007,13 @@ TEST_F(BackingTest, SyncBackingClearsTheDirtySetExceptOpenWriters) {
   // the sync, so it stays dirty.
   absl::flat_hash_set<int64_t> open_for_write = {hl1};
   ctx_.open_for_write = &open_for_write;
-  ASSERT_THAT(SyncBacking(ctx_), IsOk());
+  ASSERT_THAT(SyncBacking(ctx_, ctx_.request), IsOk());
   EXPECT_THAT(ListDirty(ctx_), IsOkAndHolds(testing::ElementsAre(hl1)));
   EXPECT_FALSE(ctx_.dirty.any) << "none a point could clear";
   EXPECT_TRUE(ctx_.dirty.durable.empty());
 
   open_for_write.clear();
-  ASSERT_THAT(SyncBacking(ctx_), IsOk());
+  ASSERT_THAT(SyncBacking(ctx_, ctx_.request), IsOk());
   EXPECT_THAT(ListDirty(ctx_), IsOkAndHolds(testing::IsEmpty()));
   EXPECT_FALSE(ctx_.dirty.any);
   ctx_.open_for_write = nullptr;
@@ -1034,7 +1035,7 @@ TEST_F(BackingTest, SyncBackingNeedsNoClock) {
       EXPECT_CALL(clock, Call()).WillOnce(testing::Return(read));
     }
     ctx_.now = [&clock] { return clock.Call(); };
-    EXPECT_THAT(SyncBacking(ctx_), IsOk());
+    EXPECT_THAT(SyncBacking(ctx_, ctx_.request), IsOk());
     EXPECT_THAT(ListDirty(ctx_), IsOkAndHolds(testing::IsEmpty()));
   }
 }
@@ -1047,14 +1048,14 @@ TEST_F(BackingTest, SyncBackingNeedsNoClock) {
 TEST_F(BackingTest, AStartGoesOnWithTheLastRunsDirtyClock) {
   ctx_.filesystem.sync_scheme = SyncScheme::kEachObjectAndAsk;
   ASSERT_OK_AND_ASSIGN(InodeId file, Id("file"));
-  ASSERT_THAT(SyncBacking(ctx_), IsOk());
+  ASSERT_THAT(SyncBacking(ctx_, ctx_.request), IsOk());
   // chosen: a seq past any this test's few marks reach.
   constexpr int64_t kLateSeq = 1000;
   ASSERT_THAT(db_.Exec(absl::StrCat("INSERT INTO dirty (inode, seq) VALUES (",
                                     file, ", ", kLateSeq, ")")),
               IsOk());
-  ASSERT_THAT(StartRun(ctx_, "boot-1", kMountId), IsOk());
-  ASSERT_THAT(SyncBacking(ctx_), IsOk());
+  ASSERT_THAT(StartRun(ctx_, ctx_.request, "boot-1", kMountId), IsOk());
+  ASSERT_THAT(SyncBacking(ctx_, ctx_.request), IsOk());
   EXPECT_THAT(ListDirty(ctx_), IsOkAndHolds(testing::IsEmpty()));
 }
 
@@ -1068,13 +1069,13 @@ TEST_F(BackingTest, AStartGoesOnWithTheLastRunsDirtyClock) {
 // its syscall.)
 TEST_F(BackingTest, SyncPointKeepsAMutationInFlightDirty) {
   ctx_.filesystem.sync_scheme = SyncScheme::kEachObjectAndAsk;
-  ASSERT_THAT(SyncBacking(ctx_), IsOk());
+  ASSERT_THAT(SyncBacking(ctx_, ctx_.request), IsOk());
   ASSERT_THAT(ListDirty(ctx_), IsOkAndHolds(testing::IsEmpty()));
 
   // Phase 1 of a mkdir of "new" in the root.
   ASSERT_OK_AND_ASSIGN(Mutation mutation, BeginCreate(ctx_, kRootInode, "new"));
   // A sync point now: the mkdir has not been issued yet.
-  ASSERT_THAT(SyncBacking(ctx_), IsOk());
+  ASSERT_THAT(SyncBacking(ctx_, ctx_.request), IsOk());
   EXPECT_THAT(ListDirty(ctx_), IsOkAndHolds(testing::ElementsAre(kRootInode)));
   EXPECT_TRUE(ctx_.dirty.any);
 
@@ -1095,7 +1096,7 @@ TEST_F(BackingTest, SyncPointKeepsAMutationInFlightDirty) {
                                    kRootInode, child.id)));
 
   // The next sync point covers the mkdir: now both may go.
-  ASSERT_THAT(SyncBacking(ctx_), IsOk());
+  ASSERT_THAT(SyncBacking(ctx_, ctx_.request), IsOk());
   EXPECT_THAT(ListDirty(ctx_), IsOkAndHolds(testing::IsEmpty()));
   EXPECT_FALSE(ctx_.dirty.any);
 }
@@ -1219,11 +1220,11 @@ TEST_F(RootCheckTest, ARootRowThatCannotBeQueriedIsAnError) {
 // The names that a recovery forgets are read before it forgets any.
 TEST_F(BackingTest, StartRunNeedsTheNamesThatItForgets) {
   ASSERT_THAT(db_.Exec("ALTER TABLE dentries RENAME TO moved"), IsOk());
-  EXPECT_THAT(StartRun(ctx_, "boot-1", kMountId),
+  EXPECT_THAT(StartRun(ctx_, ctx_.request, "boot-1", kMountId),
               StatusIs(absl::StatusCode::kInternal,
                        HasSubstr("no such table: dentries")));
   ASSERT_THAT(db_.Exec("ALTER TABLE moved RENAME TO dentries"), IsOk());
-  EXPECT_THAT(StartRun(ctx_, "boot-1", kMountId), IsOk());
+  EXPECT_THAT(StartRun(ctx_, ctx_.request, "boot-1", kMountId), IsOk());
 }
 
 TEST_F(BackingTest, StartRunRecoversTheDirtySetAfterAnUncleanShutdown) {
@@ -1238,7 +1239,7 @@ TEST_F(BackingTest, StartRunRecoversTheDirtySetAfterAnUncleanShutdown) {
   };
 
   // A fresh cache: nothing to recover, and the run is now marked running.
-  ASSERT_THAT(StartRun(ctx_, "boot-1", kMountId), IsOk());
+  ASSERT_THAT(StartRun(ctx_, ctx_.request, "boot-1", kMountId), IsOk());
   EXPECT_THAT(GetCleanShutdown(db_), IsOkAndHolds(false));
   EXPECT_THAT(GetBootId(db_), IsOkAndHolds(Optional(std::string("boot-1"))));
   EXPECT_THAT(GetMountId(db_), IsOkAndHolds(Optional(kMountId)));
@@ -1262,7 +1263,7 @@ TEST_F(BackingTest, StartRunRecoversTheDirtySetAfterAnUncleanShutdown) {
                          testing::AllOf(HasSubstr("recovered 2 dirty"),
                                         HasSubstr("machine rebooted"))));
     log.StartCapturingLogs();
-    ASSERT_THAT(StartRun(ctx_, "boot-2", kMountId), IsOk());
+    ASSERT_THAT(StartRun(ctx_, ctx_.request, "boot-2", kMountId), IsOk());
   }
   // Exactly the dirty entries are unknown; everything else stays warm.
   EXPECT_FALSE(valid(dir));
@@ -1304,14 +1305,14 @@ TEST_F(BackingTest, TheLifecycleIsLoggedAtInfo) {
               Log(absl::LogSeverity::kInfo, _, HasSubstr("shutdown: clean")))
       .Times(1);
   log.StartCapturingLogs();
-  ASSERT_THAT(StartRun(ctx_, "boot-1", kMountId), IsOk());
-  ASSERT_THAT(SyncBacking(ctx_), IsOk());
+  ASSERT_THAT(StartRun(ctx_, ctx_.request, "boot-1", kMountId), IsOk());
+  ASSERT_THAT(SyncBacking(ctx_, ctx_.request), IsOk());
   ASSERT_THAT(FinishRun(ctx_), IsOk());
 }
 
 TEST_F(BackingTest, FinishRunMarksACleanShutdown) {
   ASSERT_OK_AND_ASSIGN(InodeId file, Id("file"));
-  ASSERT_THAT(StartRun(ctx_, "boot-1", kMountId), IsOk());
+  ASSERT_THAT(StartRun(ctx_, ctx_.request, "boot-1", kMountId), IsOk());
   ASSERT_THAT(BeginAttrChange(ctx_, file), IsOk());
 
   // A writable open still outstanding: its entry stays dirty, so the
@@ -1337,7 +1338,7 @@ TEST_F(BackingTest, FinishRunMarksACleanShutdown) {
                          HasSubstr("did not shut down cleanly")))
         .Times(0);
     log.StartCapturingLogs();
-    ASSERT_THAT(StartRun(ctx_, "boot-1", kMountId), IsOk());
+    ASSERT_THAT(StartRun(ctx_, ctx_.request, "boot-1", kMountId), IsOk());
   }
 }
 
@@ -1348,12 +1349,12 @@ TEST_F(BackingTest, AWrittenFileOfARunThatDiedNeedsWhatAFailedOneDoes) {
   ASSERT_OK_AND_ASSIGN(InodeId file, Id("file"));
   InodeId ids[] = {file};
   for (bool died : {false, true}) {
-    ASSERT_THAT(StartRun(ctx_, "boot-1", kMountId), IsOk());
+    ASSERT_THAT(StartRun(ctx_, ctx_.request, "boot-1", kMountId), IsOk());
     ASSERT_THAT(MarkDirty(ctx_, ids, DirtyNeeds::kWritten), IsOk());
     if (!died) {
       ASSERT_THAT(FinishRun(ctx_), IsOk());
     }
-    ASSERT_THAT(StartRun(ctx_, "boot-1", kMountId), IsOk());
+    ASSERT_THAT(StartRun(ctx_, ctx_.request, "boot-1", kMountId), IsOk());
     ASSERT_OK_AND_ASSIGN(sqlite3::Statement * row,
                          db_.Prepared("SELECT needs FROM dirty"));
     ASSERT_THAT(row->Step(), IsOkAndHolds(true));
@@ -1378,7 +1379,7 @@ class FileDbBackingTest : public BackingTest {
 // for it. The run then does not end clean (the flag stays unset, the shutdown
 // says why), and the next start recovers with nothing dirty to re-read.
 TEST_F(FileDbBackingTest, FinishRunWithAReaderOpenFailsAtOnceAndEndsUnclean) {
-  ASSERT_THAT(StartRun(ctx_, "boot-1", kMountId), IsOk());
+  ASSERT_THAT(StartRun(ctx_, ctx_.request, "boot-1", kMountId), IsOk());
   ASSERT_OK_AND_ASSIGN(sqlite3::Connection reader,
                        sqlite3::ConnectionFactory{.path = DbPath()}.Open());
   ASSERT_THAT(reader.Exec("BEGIN"), IsOk());
@@ -1396,7 +1397,7 @@ TEST_F(FileDbBackingTest, FinishRunWithAReaderOpenFailsAtOnceAndEndsUnclean) {
                                    "died; same boot); recovered 0 dirty")))
         .Times(1);
     log.StartCapturingLogs();
-    ASSERT_THAT(StartRun(ctx_, "boot-1", kMountId), IsOk());
+    ASSERT_THAT(StartRun(ctx_, ctx_.request, "boot-1", kMountId), IsOk());
   }
   EXPECT_THAT(ListDirty(ctx_), IsOkAndHolds(testing::IsEmpty()));
   // SQLite's close-time checkpoint writes its read marks into WAL-index
@@ -1482,16 +1483,16 @@ class StoppedExt4Test : public BackingTest {
 // (known_bugs/start_trusts_new_instance).
 TEST_F(StoppedExt4Test, ASyncPointKeepsTheDirtySetAndTheRemountRecoversIt) {
   ASSERT_OK_AND_ASSIGN(InodeId file, Id("file"));
-  ASSERT_THAT(StartRun(ctx_, "boot-1", kMountId), IsOk());
+  ASSERT_THAT(StartRun(ctx_, ctx_.request, "boot-1", kMountId), IsOk());
   ASSERT_THAT(BeginAttrChange(ctx_, file), IsOk());
   WriteFixtureFile(Path("file"), "changed");  // In the page cache only.
   ASSERT_NO_FATAL_FAILURE(Stop());
 
-  EXPECT_THAT(SyncBacking(ctx_), Not(IsOk()));
+  EXPECT_THAT(SyncBacking(ctx_, ctx_.request), Not(IsOk()));
   EXPECT_THAT(ListDirty(ctx_), IsOkAndHolds(ElementsAre(file)));
   EXPECT_THAT(FinishRun(ctx_), IsOk());
   EXPECT_THAT(GetCleanShutdown(db_), IsOkAndHolds(true));
-  EXPECT_THAT(StartRun(ctx_, "boot-1", kMountId + 1),
+  EXPECT_THAT(StartRun(ctx_, ctx_.request, "boot-1", kMountId + 1),
               IsOkAndHolds(Field(&RowsToRecover::mutated, ElementsAre(file))));
 }
 
@@ -1503,12 +1504,12 @@ TEST_F(StoppedExt4Test, ASyncPointKeepsTheDirtySetAndTheRemountRecoversIt) {
 TEST_F(StoppedExt4Test, AFailedSyncPointEmptiesTheKnownDurableRows) {
   ctx_.filesystem.sync_scheme = SyncScheme::kEachObjectAndAsk;
   ASSERT_OK_AND_ASSIGN(InodeId file, Id("file"));
-  ASSERT_THAT(StartRun(ctx_, "boot-1", kMountId), IsOk());
+  ASSERT_THAT(StartRun(ctx_, ctx_.request, "boot-1", kMountId), IsOk());
   ASSERT_THAT(BeginAttrChange(ctx_, file), IsOk());
   ASSERT_THAT(ctx_.dirty.durable, Contains(testing::Key(file)));
   ASSERT_NO_FATAL_FAILURE(Stop());
 
-  ASSERT_THAT(SyncBacking(ctx_), Not(IsOk()));
+  ASSERT_THAT(SyncBacking(ctx_, ctx_.request), Not(IsOk()));
   EXPECT_THAT(ctx_.dirty.durable, testing::IsEmpty());
 }
 

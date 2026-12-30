@@ -655,7 +655,8 @@ TEST_F(StopStartTest, TheSameBootAndInstanceCarryTheDirtyRows) {
   ASSERT_THAT(FinishRun(ctx_), IsOk());
   BackingCalls start;
   ctx_.events = &start;
-  absl::StatusOr<RowsToRecover> recovered = StartRun(ctx_, "boot", kMountId);
+  absl::StatusOr<RowsToRecover> recovered =
+      StartRun(ctx_, ctx_.request, "boot", kMountId);
   ctx_.events = &NoProtocolEvents();
   ASSERT_THAT(recovered, Recovers(IsEmpty()));
   EXPECT_THAT(start.calls, testing::IsEmpty());
@@ -668,7 +669,7 @@ TEST_F(StopStartTest, TheSameBootAndInstanceCarryTheDirtyRows) {
 // stand for (known_bugs/start_trusts_after_reboot).
 TEST_F(StopStartTest, ANewBootRecoversTheCarriedRows) {
   ASSERT_THAT(FinishRun(ctx_), IsOk());
-  EXPECT_THAT(StartRun(ctx_, "boot2", kMountId),
+  EXPECT_THAT(StartRun(ctx_, ctx_.request, "boot2", kMountId),
               Recovers(Contains(kRootInode)));
   EXPECT_FALSE(NewIsKnown());
   EXPECT_THAT(Dirty(), Contains(kRootInode));
@@ -679,7 +680,7 @@ TEST_F(StopStartTest, ANewBootRecoversTheCarriedRows) {
 // rows are recovered too (known_bugs/start_trusts_new_instance).
 TEST_F(StopStartTest, AnotherInstanceRecoversTheCarriedRows) {
   ASSERT_THAT(FinishRun(ctx_), IsOk());
-  EXPECT_THAT(StartRun(ctx_, "boot", kMountId + 1),
+  EXPECT_THAT(StartRun(ctx_, ctx_.request, "boot", kMountId + 1),
               Recovers(Contains(kRootInode)));
   EXPECT_FALSE(NewIsKnown());
 }
@@ -1437,7 +1438,7 @@ TEST_F(RereadTest, AnAccessTimesRowBesideAMutationsIsReadToo) {
 // CarriedAcross).
 TEST_F(StopStartTest, ACrashOfARunThatWroteNothingRecoversNothing) {
   ASSERT_THAT(FinishRun(ctx_), IsOk());
-  ASSERT_THAT(StartRun(ctx_, "boot", kMountId), IsOk());
+  ASSERT_THAT(StartRun(ctx_, ctx_.request, "boot", kMountId), IsOk());
   std::vector<InodeId> carried = Dirty();
   ASSERT_THAT(carried, Contains(kRootInode));
   // The daemon dies (no FinishRun).
@@ -1457,12 +1458,13 @@ TEST_F(StopStartTest, ACrashRecoversTheCarriedRowsItsRunTouched) {
   InodeId made[] = {new_};
   ASSERT_THAT(MarkDirty(ctx_, made), IsOk());
   ASSERT_THAT(FinishRun(ctx_), IsOk());
-  ASSERT_THAT(StartRun(ctx_, "boot", kMountId), IsOk());
+  ASSERT_THAT(StartRun(ctx_, ctx_.request, "boot", kMountId), IsOk());
   ASSERT_THAT(Dirty(), testing::IsSupersetOf({kRootInode, new_}));
   ASSERT_OK_AND_ASSIGN(Mutation mutation, BeginAttrChange(ctx_, new_));
   mutation.End();
   // The daemon dies.
-  EXPECT_THAT(StartRun(ctx_, "boot", kMountId), Recovers(ElementsAre(new_)));
+  EXPECT_THAT(StartRun(ctx_, ctx_.request, "boot", kMountId),
+              Recovers(ElementsAre(new_)));
   EXPECT_THAT(GetAttr(ctx_, new_),
               IsOkAndHolds(Field(&CachedAttr::valid, false)));
   EXPECT_THAT(GetAttr(ctx_, kRootInode),
@@ -1475,14 +1477,16 @@ TEST_F(StopStartTest, ACrashRecoversTheCarriedRowsItsRunTouched) {
 TEST_F(StopStartTest, ACrashedRunsRowsAreRecoveredByEveryStart) {
   constexpr int kCrashes = 3;
   for (int crash = 0; crash < kCrashes; ++crash) {
-    EXPECT_THAT(StartRun(ctx_, "boot", kMountId),
+    EXPECT_THAT(StartRun(ctx_, ctx_.request, "boot", kMountId),
                 Recovers(Contains(kRootInode)))
         << "crash " << crash;
   }
   // An orderly stop carries them.
   ASSERT_THAT(FinishRun(ctx_), IsOk());
-  EXPECT_THAT(StartRun(ctx_, "boot", kMountId), Recovers(IsEmpty()));
-  EXPECT_THAT(StartRun(ctx_, "boot", kMountId), Recovers(IsEmpty()));
+  EXPECT_THAT(StartRun(ctx_, ctx_.request, "boot", kMountId),
+              Recovers(IsEmpty()));
+  EXPECT_THAT(StartRun(ctx_, ctx_.request, "boot", kMountId),
+              Recovers(IsEmpty()));
 }
 
 // Where the start may trust no row, it carries none, and neither does a
@@ -1503,10 +1507,12 @@ TEST_F(StopStartTest, ACrashOnAnotherBootOrInstanceCarriesNothing) {
     ASSERT_THAT(SetBootId(db_, "boot"), IsOk());
     ASSERT_THAT(SetMountId(db_, kMountId), IsOk());
     ASSERT_THAT(FinishRun(ctx_), IsOk());
-    ASSERT_THAT(StartRun(ctx_, "boot", kMountId), Recovers(IsEmpty()));
-    EXPECT_THAT(StartRun(ctx_, other.boot, other.mount, other.dead_connection),
+    ASSERT_THAT(StartRun(ctx_, ctx_.request, "boot", kMountId),
+                Recovers(IsEmpty()));
+    EXPECT_THAT(StartRun(ctx_, ctx_.request, other.boot, other.mount,
+                         other.dead_connection),
                 Recovers(Contains(kRootInode)));
-    EXPECT_THAT(StartRun(ctx_, other.boot, other.mount),
+    EXPECT_THAT(StartRun(ctx_, ctx_.request, other.boot, other.mount),
                 Recovers(Contains(kRootInode)));
   }
 }
@@ -1515,7 +1521,7 @@ TEST_F(StopStartTest, ACrashOnAnotherBootOrInstanceCarriesNothing) {
 // (what the dead mount may still change is not told row by row).
 TEST_F(StopStartTest, ALiveDeadConnectionRecoversTheCarriedRows) {
   ASSERT_THAT(FinishRun(ctx_), IsOk());
-  EXPECT_THAT(StartRun(ctx_, "boot", kMountId,
+  EXPECT_THAT(StartRun(ctx_, ctx_.request, "boot", kMountId,
                        /*dead_connection_lives=*/true),
               Recovers(Contains(kRootInode)));
   EXPECT_FALSE(NewIsKnown());
@@ -1530,7 +1536,7 @@ TEST_F(StopStartTest, AStartThatCannotCountItsRowsAgainFails) {
     EXPECT_THAT(db.Exec("ALTER TABLE dirty RENAME TO taken"), IsOk());
     return absl::UnixEpoch();
   });
-  EXPECT_THAT(StartRun(ctx_, "boot", kMountId,
+  EXPECT_THAT(StartRun(ctx_, ctx_.request, "boot", kMountId,
                        /*dead_connection_lives=*/true),
               StatusIs(::testing::_, HasSubstr("no such table")));
   ctx_.now = std::move(now);
@@ -1545,7 +1551,7 @@ TEST_F(StopStartTest, StopsAndStartsKeepTheDirtySetAsItWas) {
   std::vector<InodeId> dirtied = Dirty();
   for (int i = 0; i < kCycles; ++i) {
     ASSERT_THAT(FinishRun(ctx_), IsOk());
-    ASSERT_THAT(StartRun(ctx_, "boot", kMountId), IsOk());
+    ASSERT_THAT(StartRun(ctx_, ctx_.request, "boot", kMountId), IsOk());
     EXPECT_THAT(Dirty(), testing::UnorderedElementsAreArray(dirtied))
         << "cycle " << i;
   }
@@ -1565,7 +1571,7 @@ TEST_F(StopStartTest, AReadOnlySourcesSyncKeepsTheRowsOfTheRunBefore) {
     ASSERT_TRUE(ctx.source_read_only_at_start);
     EXPECT_THAT(GetErrnoFromStatus(SyncDirty(ctx)), IsOkAndHolds(EROFS));
     EXPECT_THAT(Dirty(), Contains(kRootInode));
-    EXPECT_THAT(SyncBacking(ctx), IsOk());
+    EXPECT_THAT(SyncBacking(ctx, ctx.request), IsOk());
     EXPECT_THAT(Dirty(), Contains(kRootInode));
   };
   EXPECT_THAT(Restart("boot", sync), IsOk());

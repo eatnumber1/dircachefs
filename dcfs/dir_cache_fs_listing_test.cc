@@ -2047,7 +2047,7 @@ TEST_F(PlainListingTest, IsOfWhatTheDirectorySays) {
   int read = reads_.count;
   EXPECT_THAT(Listed(), as_there);
   ASSERT_THAT(FinishRun(ctx_), IsOk());
-  ASSERT_THAT(StartRun(ctx_, "boot", kMountId), IsOk());
+  ASSERT_THAT(StartRun(ctx_, ctx_.request, "boot", kMountId), IsOk());
   EXPECT_THAT(Listed(), as_there);
   EXPECT_EQ(reads_.count, read);
   EXPECT_EQ(probes_.count, 0);

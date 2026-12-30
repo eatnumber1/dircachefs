@@ -1721,7 +1721,8 @@ TEST_F(DirCacheFSDeathTest, OpenOlderThanTheRunIsLeftOutUntilReleased) {
   const InodeId f = static_cast<InodeId>(entry.nodeid);
   auto [open, fh] = Open(f, O_RDWR);
   ASSERT_EQ(open.error, 0);
-  absl::StatusOr<RowsToRecover> recovered = StartRun(ctx_, "boot", kMountId);
+  absl::StatusOr<RowsToRecover> recovered =
+      StartRun(ctx_, ctx_.request, "boot", kMountId);
   // Recovered; and taken out of the dirty set, as the first sync point
   // after the start would (the old open is not one of this run's).
   ASSERT_THAT(recovered, Recovers(Contains(f)));

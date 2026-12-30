@@ -235,7 +235,8 @@ void ProveList(const Case &c) {
   Credentials caller = XattrCaller();
   InlineIo io;
   co::Request<absl::StatusOr<XattrBytes>> request(
-      io, ListXattrsSized(ctx.get(), caller, kXattrInode, c.size));
+      io, ListXattrsSized(ctx.get(), ctx.get().request, caller, kXattrInode,
+                          c.size));
   ServeAnother(ctx.get());
   absl::StatusOr<XattrBytes> list = AnswerAtOnce(io, request);
   CheckOwnState(ctx.get());

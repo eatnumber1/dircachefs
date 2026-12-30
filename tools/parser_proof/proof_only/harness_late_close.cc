@@ -132,7 +132,7 @@ void Prove() {
   hidden_files.GiveTo(ctx.value);
 #endif
 
-  absl::Status answer = LateClose(ctx.value, id, rebooted);
+  absl::Status answer = LateClose(ctx.value, ctx.value.request, id, rebooted);
 
   CheckNothingOwedIsLost();
   CheckTheDirtyRow(before.rows[0], row);
