@@ -375,14 +375,14 @@ void Fsyncdir(const Incoming &in, const FsyncdirRequest &r) {
 void Statfs(const Incoming &in, const StatfsRequest & /*r*/) {
   Serve(in, {.op = Op::kStatfs, .ino = in.ino()},
         [&](DirCacheFS &fs, FuseRequest &fr) {
-          return fs.Statfs(fr, in.node());
+          return fs.Statfs(fs.context().request, fr, in.node());
         });
 }
 
 void Setxattr(const Incoming &in, const SetxattrRequest &r) {
   Serve(in, {.op = Op::kSetxattr, .ino = in.ino()},
         [&](DirCacheFS &fs, FuseRequest &fr) {
-          return fs.Setxattr(fr, in.node(), r.name,
+          return fs.Setxattr(fs.context().request, fr, in.node(), r.name,
                              std::string_view(r.value.data(), r.value.size()),
                              static_cast<int>(r.flags));
         });
@@ -391,21 +391,22 @@ void Setxattr(const Incoming &in, const SetxattrRequest &r) {
 void Getxattr(const Incoming &in, const GetxattrRequest &r) {
   Serve(in, {.op = Op::kGetxattr, .ino = in.ino()},
         [&](DirCacheFS &fs, FuseRequest &fr) {
-          return fs.Getxattr(fr, in.node(), r.name, r.size);
+          return fs.Getxattr(fs.context().request, fr, in.node(), r.name,
+                             r.size);
         });
 }
 
 void Listxattr(const Incoming &in, const ListxattrRequest &r) {
   Serve(in, {.op = Op::kListxattr, .ino = in.ino()},
         [&](DirCacheFS &fs, FuseRequest &fr) {
-          return fs.Listxattr(fr, in.node(), r.size);
+          return fs.Listxattr(fs.context().request, fr, in.node(), r.size);
         });
 }
 
 void Removexattr(const Incoming &in, const RemovexattrRequest &r) {
   Serve(in, {.op = Op::kRemovexattr, .ino = in.ino()},
         [&](DirCacheFS &fs, FuseRequest &fr) {
-          return fs.Removexattr(fr, in.node(), r.name);
+          return fs.Removexattr(fs.context().request, fr, in.node(), r.name);
         });
 }
 

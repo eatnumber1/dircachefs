@@ -383,9 +383,11 @@ void ProveRequest(const Case &c) {
   InodeId id = c.object == Object::kStub ? kStub : kRequestInode;
 
   absl::Status answer =
-      kRemove ? fs.value.Removexattr(request.value, id, g_request.name)
-              : fs.value.Setxattr(request.value, id, g_request.name,
-                                  g_request.value, g_request.flags);
+      kRemove
+          ? fs.value.Removexattr(fs.value.context().request, request.value, id,
+                                 g_request.name)
+          : fs.value.Setxattr(fs.value.context().request, request.value, id,
+                              g_request.name, g_request.value, g_request.flags);
 
   CheckWhatIsKnownIsTrue();
   CheckTheInvariant();

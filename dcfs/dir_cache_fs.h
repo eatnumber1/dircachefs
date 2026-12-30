@@ -238,14 +238,17 @@ class DirCacheFS : private Bookkeeping {
   absl::Status Fsyncdir(Request &state, FuseRequest &req, InodeId id,
                         const FsyncdirRequest &request);
 
-  absl::Status Statfs(FuseRequest &req, InodeId id);
+  absl::Status Statfs(Request &request, FuseRequest &req, InodeId id);
 
-  absl::Status Setxattr(FuseRequest &req, InodeId id, std::string_view name,
-                        std::string_view value, int flags);
-  absl::Status Getxattr(FuseRequest &req, InodeId id, std::string_view name,
-                        size_t size);
-  absl::Status Listxattr(FuseRequest &req, InodeId id, size_t size);
-  absl::Status Removexattr(FuseRequest &req, InodeId id, std::string_view name);
+  absl::Status Setxattr(Request &request, FuseRequest &req, InodeId id,
+                        std::string_view name, std::string_view value,
+                        int flags);
+  absl::Status Getxattr(Request &request, FuseRequest &req, InodeId id,
+                        std::string_view name, size_t size);
+  absl::Status Listxattr(Request &request, FuseRequest &req, InodeId id,
+                         size_t size);
+  absl::Status Removexattr(Request &request, FuseRequest &req, InodeId id,
+                           std::string_view name);
 
   // The mount is started with -o default_permissions (Init() refuses it
   // otherwise), so the kernel checks permissions itself against the cached
@@ -829,21 +832,22 @@ class DirCacheFS : private Bookkeeping {
 
   // Getxattr of the ACL that the kernel checks by, of an object whose mode the
   // kernel was told as `mode`: ENODATA if that says as much (ModeSaysAll).
-  absl::Status ReplyAcl(FuseRequest &req, InodeId id, size_t size, mode_t mode);
+  absl::Status ReplyAcl(Request &request, FuseRequest &req, InodeId id,
+                        size_t size, mode_t mode);
 
   // What a getxattr(2) of `name` says of `id`, removed or with no such xattr in
   // the cache, whose object is read.
   co::Co<absl::StatusOr<std::optional<XattrBytes>>> ReadSourceXattr(
-      InodeId id, std::string_view name, size_t size);
+      Request &request, InodeId id, std::string_view name, size_t size);
 
   // `id`'s xattr `name` for a getxattr(2) of `size` bytes, from the cache or
   // resolved: nullopt if there is none.
   absl::StatusOr<std::optional<XattrBytes>> ReadKnownXattr(
-      InodeId id, std::string_view name, size_t size);
+      Request &request, InodeId id, std::string_view name, size_t size);
 
   // Getxattr of one that is the backing's own (IsDerivedXattr), as the caller:
   // the cache has none of them (XattrsOf in backing.cc).
-  absl::Status ReplyDerivedXattr(FuseRequest &req, InodeId id,
+  absl::Status ReplyDerivedXattr(Request &request, FuseRequest &req, InodeId id,
                                  std::string_view name, size_t size);
 
   // EntryFor with `id`'s row already read (`attr`): the same reply, the

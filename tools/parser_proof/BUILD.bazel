@@ -9094,7 +9094,7 @@ call_proof(
         (
             "cap_fsetid_not_asked",
             "cap-fsetid",
-            "? SetCapFsetidForAcl(ctx_.request, req, id, current, caller)\n",
+            "? SetCapFsetidForAcl(request, req, id, current, caller)\n",
             "? (static_cast<void>(current), absl::OkStatus())\n",
         ),
         (
@@ -9142,8 +9142,8 @@ call_proof(
             "a_removed_ones_cap_fsetid_not_asked",
             "cap-fsetid",
             "      absl::Status fsetid =\n" +
-            "          SetCapFsetidForAcl(ctx_.request, req, id, " +
-            "before.attr, caller);\n" +
+            "          SetCapFsetidForAcl(request, req, id, before.attr, " +
+            "caller);\n" +
             "      RETURN_IF_ERROR(fsetid);\n",
             "      static_cast<void>(before);\n",
         ),
@@ -9160,11 +9160,10 @@ call_proof(
         (
             "a_removed_ones_row_asked",
             "statement-of-a-removed-object",
-            "      ASSIGN_OR_RETURN(ReplyAttr before,\n" +
-            "                       RequireAttrOrRemoved(ctx_.request, " +
-            "id));\n",
             "      ASSIGN_OR_RETURN(ReplyAttr before, " +
-            "RequireAttrOrRemoved(ctx_.request, id));\n" +
+            "RequireAttrOrRemoved(request, id));\n",
+            "      ASSIGN_OR_RETURN(ReplyAttr before, " +
+            "RequireAttrOrRemoved(request, id));\n" +
             "      RETURN_IF_ERROR(RequireAttr(id).status());\n",
         ),
         (
@@ -9278,12 +9277,11 @@ call_proof(
             "a_removed_ones_owner_read_for_nothing",
             "ids-read-for-nothing",
             "    if (name == kAclAccessXattr) {\n" +
-            "      ASSIGN_OR_RETURN(ReplyAttr before,\n" +
-            "                       RequireAttrOrRemoved(ctx_.request, " +
-            "id));\n",
+            "      ASSIGN_OR_RETURN(ReplyAttr before, " +
+            "RequireAttrOrRemoved(request, id));\n",
             "    {\n" +
             "      ASSIGN_OR_RETURN(ReplyAttr before, " +
-            "RequireAttrOrRemoved(ctx_.request, id));\n",
+            "RequireAttrOrRemoved(request, id));\n",
         ),
         (
             "what_was_asked_recorded",
@@ -9326,16 +9324,16 @@ call_proof(
         (
             "ended_before_the_syscall",
             "changed-not-dirty",
-            "  absl::StatusOr<XattrReadBack> stored = SetXattr(\n",
+            "  absl::StatusOr<XattrReadBack> stored =\n",
             "  mutation.End();\n" +
-            "  absl::StatusOr<XattrReadBack> stored = SetXattr(\n",
+            "  absl::StatusOr<XattrReadBack> stored =\n",
         ),
         (
             "as_root",
             "changed-as-another",
-            "  absl::StatusOr<XattrReadBack> stored = SetXattr(\n",
+            "  absl::StatusOr<XattrReadBack> stored =\n",
             "  caller.uid = 0;\n" +
-            "  absl::StatusOr<XattrReadBack> stored = SetXattr(\n",
+            "  absl::StatusOr<XattrReadBack> stored =\n",
         ),
         (
             "dropped_before_phase_3",
@@ -9350,10 +9348,10 @@ call_proof(
             "a_failure_told_done",
             "answer",
             "    NoteBestEffort(\"refresh after a failed setxattr\",\n" +
-            "                   RefreshAttrsOf(ctx_.request, id));\n" +
+            "                   RefreshAttrsOf(request, id));\n" +
             "    return stored.status();\n",
             "    NoteBestEffort(\"refresh after a failed setxattr\", " +
-            "RefreshAttrsOf(ctx_.request, id));\n" +
+            "RefreshAttrsOf(request, id));\n" +
             "    return req.ReplyErrno(0);\n",
         ),
         (
@@ -9374,10 +9372,9 @@ call_proof(
         (
             "the_open_file_unused",
             "descriptor",
-            "SetXattr(\n" +
-            "      ctx_, ctx_.request, caller, id, name, value, flags, " +
+            "SetXattr(ctx_, request, caller, id, name, value, flags, " +
             "OpenFdOf(id));",
-            "SetXattr(ctx_, ctx_.request, caller, id, name, value, flags, " +
+            "SetXattr(ctx_, request, caller, id, name, value, flags, " +
             "std::nullopt);",
         ),
         (
@@ -9395,10 +9392,10 @@ call_proof(
             "another_error_told",
             "error",
             "    NoteBestEffort(\"refresh after a failed setxattr\",\n" +
-            "                   RefreshAttrsOf(ctx_.request, id));\n" +
+            "                   RefreshAttrsOf(request, id));\n" +
             "    return stored.status();\n",
             "    NoteBestEffort(\"refresh after a failed setxattr\", " +
-            "RefreshAttrsOf(ctx_.request, id));\n" +
+            "RefreshAttrsOf(request, id));\n" +
             "    return absl::UnavailableError(\"\");\n",
         ),
         (
@@ -9410,21 +9407,17 @@ call_proof(
         (
             "another_value",
             "value",
-            "SetXattr(\n" +
-            "      ctx_, ctx_.request, caller, id, name, value, flags, " +
+            "SetXattr(ctx_, request, caller, id, name, value, flags, " +
             "OpenFdOf(id));",
-            "SetXattr(ctx_, ctx_.request, caller, id, name, value.substr(1), " +
-            "flags, " +
-            "OpenFdOf(id));",
+            "SetXattr(ctx_, request, caller, id, name, value.substr(1), " +
+            "flags, OpenFdOf(id));",
         ),
         (
             "no_flags",
             "flags",
-            "SetXattr(\n" +
-            "      ctx_, ctx_.request, caller, id, name, value, flags, " +
+            "SetXattr(ctx_, request, caller, id, name, value, flags, " +
             "OpenFdOf(id));",
-            "SetXattr(ctx_, ctx_.request, caller, id, name, value, flags * " +
-            "0, " +
+            "SetXattr(ctx_, request, caller, id, name, value, flags * 0, " +
             "OpenFdOf(id));",
         ),
         (
@@ -10856,7 +10849,7 @@ call_proof(
         (
             "the_kernel_answered_without_a_row",
             "answer-to-the-kernel",
-            "    RETURN_IF_ERROR(RequireAttrOrRemoved(ctx_.request, " +
+            "    RETURN_IF_ERROR(RequireAttrOrRemoved(request, " +
             "id).status());\n" +
             "    NoteXattrRemoved(id, name);\n",
             "    NoteXattrRemoved(id, name);\n",
@@ -10941,17 +10934,17 @@ call_proof(
             "a_failure_told_done",
             "answer",
             "    NoteBestEffort(\"refresh after a failed removexattr\",\n" +
-            "                   RefreshAttrsOf(ctx_.request, id));\n" +
+            "                   RefreshAttrsOf(request, id));\n" +
             "    return absl::StatusBuilder(std::move(remove_status));\n",
             "    NoteBestEffort(\"refresh after a failed removexattr\", " +
-            "RefreshAttrsOf(ctx_.request, id));\n" +
+            "RefreshAttrsOf(request, id));\n" +
             "    return req.ReplyErrno(0);\n",
         ),
         (
             "the_open_file_unused",
             "descriptor",
-            "RemoveXattr(ctx_, ctx_.request, caller, id, name, OpenFdOf(id));",
-            "RemoveXattr(ctx_, ctx_.request, caller, id, name, std::nullopt);",
+            "RemoveXattr(ctx_, request, caller, id, name, OpenFdOf(id));",
+            "RemoveXattr(ctx_, request, caller, id, name, std::nullopt);",
         ),
         (
             "refreshed_in_the_mutation",
@@ -11242,10 +11235,12 @@ call_proof(
             "    DropKernelAttrs(std::to_array({id}), \"Getxattr\");\n" +
             "  }\n" +
             "  if (ctx_.filesystem.nfs4_acls && name == kAclAccessXattr) {\n" +
-            "    return ReplyAcl(req, id, size, row.attr.st.st_mode);\n" +
+            "    return ReplyAcl(request, req, id, size, " +
+            "row.attr.st.st_mode);\n" +
             "  }\n",
             "  if (ctx_.filesystem.nfs4_acls && name == kAclAccessXattr) {\n" +
-            "    return ReplyAcl(req, id, size, row.attr.st.st_mode);\n" +
+            "    return ReplyAcl(request, req, id, size, " +
+            "row.attr.st.st_mode);\n" +
             "  }\n" +
             "  if (absl::StartsWith(name, kAclXattrPrefix) && " +
             "!IsKnownOutside(id)) {\n" +
@@ -11256,11 +11251,13 @@ call_proof(
             "the_server_asked",
             "asked-for-nothing",
             "  if (ctx_.filesystem.nfs4_acls && name == kAclAccessXattr) {\n" +
-            "    return ReplyAcl(req, id, size, row.attr.st.st_mode);\n" +
+            "    return ReplyAcl(request, req, id, size, " +
+            "row.attr.st.st_mode);\n" +
             "  }\n",
             "  if (ctx_.filesystem.nfs4_acls && name == kAclAccessXattr) {\n" +
             "    RETURN_IF_ERROR(AskToRead(request, req, id, row.attr));\n" +
-            "    return ReplyAcl(req, id, size, row.attr.st.st_mode);\n" +
+            "    return ReplyAcl(request, req, id, size, " +
+            "row.attr.st.st_mode);\n" +
             "  }\n",
         ),
         (
@@ -11287,8 +11284,8 @@ call_proof(
         (
             "by_another_mode",
             "another-mode",
-            "return ReplyAcl(req, id, size, row.attr.st.st_mode);",
-            "return ReplyAcl(req, id, size, 0);",
+            "return ReplyAcl(request, req, id, size, row.attr.st.st_mode);",
+            "return ReplyAcl(request, req, id, size, 0);",
         ),
         (
             "no_room_no_error",
@@ -11315,8 +11312,7 @@ call_proof(
             "nobody_asked",
             "told-though-it-may-not-read",
             "  if (IsUserXattr(name)) {\n" +
-            "    RETURN_IF_ERROR(AskToRead(ctx_.request, req, id, " +
-            "row.attr));\n" +
+            "    RETURN_IF_ERROR(AskToRead(request, req, id, row.attr));\n" +
             "  }\n",
             "",
         ),
@@ -11416,10 +11412,9 @@ call_proof(
             "the_server_asked",
             "asked-for-nothing",
             "  if (IsUserXattr(name)) {\n" +
-            "    RETURN_IF_ERROR(AskToRead(ctx_.request, req, id, " +
-            "row.attr));\n" +
+            "    RETURN_IF_ERROR(AskToRead(request, req, id, row.attr));\n" +
             "  }\n",
-            "  RETURN_IF_ERROR(AskToRead(ctx_.request, req, id, row.attr));\n",
+            "  RETURN_IF_ERROR(AskToRead(request, req, id, row.attr));\n",
         ),
         (
             "as_any_other",
@@ -11431,10 +11426,10 @@ call_proof(
             "as_root",
             "read-as-another",
             "  InlineIo io;\n" +
-            "  co::Request<absl::StatusOr<XattrBytes>> request(\n",
+            "  co::Request<absl::StatusOr<XattrBytes>> run(\n",
             "  caller.uid = 0;\n" +
             "  InlineIo io;\n" +
-            "  co::Request<absl::StatusOr<XattrBytes>> request(\n",
+            "  co::Request<absl::StatusOr<XattrBytes>> run(\n",
         ),
         (
             "the_open_file_unused",
@@ -11462,10 +11457,9 @@ call_proof(
             "the_server_asked",
             "asked-for-nothing",
             "  if (IsUserXattr(name)) {\n" +
-            "    RETURN_IF_ERROR(AskToRead(ctx_.request, req, id, " +
-            "row.attr));\n" +
+            "    RETURN_IF_ERROR(AskToRead(request, req, id, row.attr));\n" +
             "  }\n",
-            "  RETURN_IF_ERROR(AskToRead(ctx_.request, req, id, row.attr));\n",
+            "  RETURN_IF_ERROR(AskToRead(request, req, id, row.attr));\n",
         ),
         (
             "a_missing_stub_told_as_another_error",
@@ -11526,26 +11520,28 @@ call_proof(
         (
             "read_with_another_size",
             "read-of-another",
-            "  co_return co_await ResolveXattrForClient(ctx_, ctx_.request, " +
-            "id, name, size,\n" +
+            "  co_return co_await ResolveXattrForClient(ctx_, request, id, " +
+            "name, size,\n" +
             "                                           OpenFdOf(id));\n",
-            "  co_return co_await ResolveXattrForClient(ctx_, ctx_.request, id, name, 0, OpenFdOf(id));\n",
+            "  co_return co_await ResolveXattrForClient(ctx_, request, id, " +
+            "name, 0, OpenFdOf(id));\n",
         ),
         (
             "the_open_file_unused",
             "descriptor",
-            "  co_return co_await ResolveXattrForClient(ctx_, ctx_.request, " +
-            "id, name, size,\n" +
+            "  co_return co_await ResolveXattrForClient(ctx_, request, id, " +
+            "name, size,\n" +
             "                                           OpenFdOf(id));\n",
-            "  co_return co_await ResolveXattrForClient(ctx_, ctx_.request, id, name, size);\n",
+            "  co_return co_await ResolveXattrForClient(ctx_, request, id, " +
+            "name, size);\n",
         ),
         (
             "no_row_no_error",
             "answer",
-            "  ASSIGN_OR_RETURN(ReplyAttr row, " +
-            "RequireAttrOrRemoved(ctx_.request, id));\n" +
+            "  ASSIGN_OR_RETURN(ReplyAttr row, RequireAttrOrRemoved(request, " +
+            "id));\n" +
             "  // A stub has no xattrs",
-            "  ReplyAttr row = RequireAttrOrRemoved(ctx_.request, " +
+            "  ReplyAttr row = RequireAttrOrRemoved(request, " +
             "id).value_or(ReplyAttr{});\n" +
             "  // A stub has no xattrs",
         ),
@@ -11638,16 +11634,16 @@ call_proof(
             "  FillSnapshot snapshot = BeginFill(ctx);\n" +
             "  InlineIo io;\n" +
             "  co::Request<absl::StatusOr<std::vector<std::pair<std::string, std::string>>>>\n" +
-            "      request(io, ReadXattrs(ctx, ctx.request, id));\n" +
+            "      run(io, ReadXattrs(ctx, request, id));\n" +
             "  absl::StatusOr<std::vector<std::pair<std::string, " +
             "std::string>>> xattrs =\n" +
-            "      AnswerAtOnce(io, request);\n",
+            "      AnswerAtOnce(io, run);\n",
             "  InlineIo io;\n" +
             "  co::Request<absl::StatusOr<std::vector<std::pair<std::string, std::string>>>>\n" +
-            "      request(io, ReadXattrs(ctx, ctx.request, id));\n" +
+            "      run(io, ReadXattrs(ctx, request, id));\n" +
             "  absl::StatusOr<std::vector<std::pair<std::string, " +
             "std::string>>> xattrs =\n" +
-            "      AnswerAtOnce(io, request);\n" +
+            "      AnswerAtOnce(io, run);\n" +
             "  FillSnapshot snapshot = BeginFill(ctx);\n",
         ),
         (
@@ -11759,11 +11755,10 @@ call_proof(
             "a_failure_to_ask_passed_over",
             "answer",
             "  if (absl::c_any_of(*names, IsUserXattr)) {\n" +
-            "    RETURN_IF_ERROR(AskToRead(ctx_.request, req, id, " +
-            "row.attr));\n" +
+            "    RETURN_IF_ERROR(AskToRead(request, req, id, row.attr));\n" +
             "  }\n",
             "  if (absl::c_any_of(*names, IsUserXattr)) {\n" +
-            "    AskToRead(ctx_.request, req, id, row.attr).IgnoreError();\n" +
+            "    AskToRead(request, req, id, row.attr).IgnoreError();\n" +
             "  }\n",
         ),
     ],
@@ -11813,13 +11808,13 @@ call_proof(
             "listed_as_root",
             "read-as-another",
             "    InlineIo io;\n" +
-            "    co::Request<absl::StatusOr<XattrBytes>> request(\n" +
-            "        io, ListXattrsSized(ctx_, ctx_.request, caller, id, size));\n",
+            "    co::Request<absl::StatusOr<XattrBytes>> run(\n" +
+            "        io, ListXattrsSized(ctx_, request, caller, id, size));\n",
             "    Credentials root = caller;\n" +
             "    root.uid = 0;\n" +
             "    InlineIo io;\n" +
-            "    co::Request<absl::StatusOr<XattrBytes>> request(\n" +
-            "        io, ListXattrsSized(ctx_, ctx_.request, root, id, size));\n",
+            "    co::Request<absl::StatusOr<XattrBytes>> run(\n" +
+            "        io, ListXattrsSized(ctx_, request, root, id, size));\n",
         ),
     ],
     replaced = XATTR_READ_REPLACED,
@@ -11847,8 +11842,7 @@ call_proof(
             "nobody_asked",
             "told-though-it-may-not-read",
             "  if (absl::c_any_of(*names, IsUserXattr)) {\n" +
-            "    RETURN_IF_ERROR(AskToRead(ctx_.request, req, id, " +
-            "row.attr));\n" +
+            "    RETURN_IF_ERROR(AskToRead(request, req, id, row.attr));\n" +
             "  }\n",
             "  static_cast<void>(row);\n",
         ),
@@ -11856,10 +11850,9 @@ call_proof(
             "asked_for_any_names",
             "asked-for-nothing",
             "  if (absl::c_any_of(*names, IsUserXattr)) {\n" +
-            "    RETURN_IF_ERROR(AskToRead(ctx_.request, req, id, " +
-            "row.attr));\n" +
+            "    RETURN_IF_ERROR(AskToRead(request, req, id, row.attr));\n" +
             "  }\n",
-            "  RETURN_IF_ERROR(AskToRead(ctx_.request, req, id, row.attr));\n",
+            "  RETURN_IF_ERROR(AskToRead(request, req, id, row.attr));\n",
         ),
         (
             "a_symlink_as_any_other",
@@ -14356,8 +14349,7 @@ call_proof(
         (
             "a_stale_nodeid_answered",
             "answer",
-            "  RETURN_IF_ERROR(RequireAttrOrRemoved(ctx_.request, " +
-            "id).status());\n" +
+            "  RETURN_IF_ERROR(RequireAttrOrRemoved(request, id).status());\n" +
             "  InlineIo io;\n",
             "  static_cast<void>(id);\n" +
             "  InlineIo io;\n",
@@ -14365,16 +14357,16 @@ call_proof(
         (
             "another_errno_than_the_calls",
             "another-errno",
-            "  ASSIGN_OR_RETURN(struct statvfs st, AnswerAtOnce(io, request));\n",
-            "  ASSIGN_OR_RETURN(struct statvfs st, AnswerAtOnce(io, request),\n" +
+            "  ASSIGN_OR_RETURN(struct statvfs st, AnswerAtOnce(io, run));\n",
+            "  ASSIGN_OR_RETURN(struct statvfs st, AnswerAtOnce(io, run),\n" +
             "                   ErrnoToStatus(ENXIO, \"\"));\n",
         ),
         (
             "nothing_told_for_a_failure",
             "answer",
-            "  ASSIGN_OR_RETURN(struct statvfs st, AnswerAtOnce(io, request));\n",
+            "  ASSIGN_OR_RETURN(struct statvfs st, AnswerAtOnce(io, run));\n",
             "  struct statvfs none = {};\n" +
-            "  struct statvfs st = AnswerAtOnce(io, request).value_or(none);\n",
+            "  struct statvfs st = AnswerAtOnce(io, run).value_or(none);\n",
         ),
         (
             "a_missing_stub_told_as_another_error",
@@ -33743,8 +33735,8 @@ DISPATCH_STUBS = LOG_STUBS + SMALL_TABLE_STUB + [
     "14spanIKNS_9ForgetOneELm18446744073709551615EEE",
     "_ZN4dcfs10DirCacheFS11LookAtSidesERNS_7RequestERKNS_15ProtocolRequestE",
     "_ZN4dcfs10DirCacheFS11ReaddirplusERNS_7RequestERNS_11FuseRequestElmml",
-    "_ZN4dcfs10DirCacheFS11RemovexattrERNS_11FuseRequestElNSt3__117basic_str" +
-    "ing_viewIcNS3_11char_traitsIcEEEE",
+    "_ZN4dcfs10DirCacheFS11RemovexattrERNS_7RequestERNS_11FuseRequestElNSt3_" +
+    "_117basic_string_viewIcNS5_11char_traitsIcEEEE",
     "_ZN4dcfs10DirCacheFS13CopyFileRangeERNS_7RequestERNS_11FuseRequestElRKN" +
     "S_20CopyFileRangeRequestE",
     "_ZN4dcfs10DirCacheFS14TakeFailedMakeERKNS_11FuseRequestERKNS_15Protocol" +
@@ -33788,7 +33780,7 @@ DISPATCH_STUBS = LOG_STUBS + SMALL_TABLE_STUB + [
     "sic_string_viewIcNS5_11char_traitsIcEEEE",
     "_ZN4dcfs10DirCacheFS6RenameERNS_7RequestERNS_11FuseRequestElNSt3__117ba" +
     "sic_string_viewIcNS5_11char_traitsIcEEEElS9_j",
-    "_ZN4dcfs10DirCacheFS6StatfsERNS_11FuseRequestEl",
+    "_ZN4dcfs10DirCacheFS6StatfsERNS_7RequestERNS_11FuseRequestEl",
     "_ZN4dcfs10DirCacheFS6UnlinkERNS_7RequestERNS_11FuseRequestElNSt3__117ba" +
     "sic_string_viewIcNS5_11char_traitsIcEEEE",
     "_ZN4dcfs10DirCacheFS7DestroyEv",
@@ -33807,14 +33799,14 @@ DISPATCH_STUBS = LOG_STUBS + SMALL_TABLE_STUB + [
     "fileRequestE",
     "_ZN4dcfs10DirCacheFS8FsyncdirERNS_7RequestERNS_11FuseRequestElRKNS_15Fs" +
     "yncdirRequestE",
-    "_ZN4dcfs10DirCacheFS8GetxattrERNS_11FuseRequestElNSt3__117basic_string_" +
-    "viewIcNS3_11char_traitsIcEEEEm",
+    "_ZN4dcfs10DirCacheFS8GetxattrERNS_7RequestERNS_11FuseRequestElNSt3__117" +
+    "basic_string_viewIcNS5_11char_traitsIcEEEEm",
     "_ZN4dcfs10DirCacheFS8ReadlinkERNS_7RequestERNS_11FuseRequestEl",
-    "_ZN4dcfs10DirCacheFS8SetxattrERNS_11FuseRequestElNSt3__117basic_string_" +
-    "viewIcNS3_11char_traitsIcEEEES7_i",
+    "_ZN4dcfs10DirCacheFS8SetxattrERNS_7RequestERNS_11FuseRequestElNSt3__117" +
+    "basic_string_viewIcNS5_11char_traitsIcEEEES9_i",
     "_ZN4dcfs10DirCacheFS9FallocateERNS_7RequestERNS_11FuseRequestElRKNS_16F" +
     "allocateRequestE",
-    "_ZN4dcfs10DirCacheFS9ListxattrERNS_11FuseRequestElm",
+    "_ZN4dcfs10DirCacheFS9ListxattrERNS_7RequestERNS_11FuseRequestElm",
     "_ZN4dcfs13SpinupMonitor6BeginsEN7bedrock12ClockReadingE",
     "_ZN4dcfs13SpinupMonitor8AnsweredERKNS_15ProtocolRequestEbiN7bedrock12ClockReadingE",
     "_ZN7bedrock12FileClockNowEv",
