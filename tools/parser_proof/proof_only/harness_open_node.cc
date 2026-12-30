@@ -236,7 +236,7 @@ void Prove() {
   InlineIo io;
   co::Request<absl::StatusOr<FileDescriptor>> request(
       io, CoOpenNode(ctx.value, kId));
-  absl::StatusOr<FileDescriptor> opened = AnswerAtOnce(request);
+  absl::StatusOr<FileDescriptor> opened = AnswerAtOnce(io, request);
 #else
   absl::StatusOr<FileDescriptor> opened = OpenNode(ctx.value, kId, 0);
 #endif

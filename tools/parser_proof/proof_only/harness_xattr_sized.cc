@@ -63,7 +63,7 @@ void ProveValue(size_t length, size_t size, bool fails) {
   InlineIo io;
   co::Request<absl::StatusOr<std::optional<XattrBytes>>> request(
       io, ReadXattrFdSized(fd, xattr.name.view(), size));
-  absl::StatusOr<std::optional<XattrBytes>> read = AnswerAtOnce(request);
+  absl::StatusOr<std::optional<XattrBytes>> read = AnswerAtOnce(io, request);
 
   Check(g_xattr.calls == 1, "one-call");
   if (fails) {

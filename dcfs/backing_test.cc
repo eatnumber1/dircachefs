@@ -477,7 +477,7 @@ absl::StatusOr<uint64_t> GenerationOfBoth(const FileDescriptor &fd,
                                           mode_t mode) {
   InlineIo io;
   co::Request<absl::StatusOr<uint64_t>> request(io, CoReadGeneration(fd, mode));
-  absl::StatusOr<uint64_t> waited_for = AnswerAtOnce(request);
+  absl::StatusOr<uint64_t> waited_for = AnswerAtOnce(io, request);
   absl::StatusOr<uint64_t> read = ReadGeneration(fd, mode);
   EXPECT_EQ(waited_for, read);
   return read;
@@ -565,7 +565,7 @@ absl::StatusOr<std::optional<XattrBytes>> ReadXattrAtOnce(
   InlineIo io;
   co::Request<absl::StatusOr<std::optional<XattrBytes>>> request(
       io, ReadXattrFdSized(fd, name, size));
-  return AnswerAtOnce(request);
+  return AnswerAtOnce(io, request);
 }
 
 // ListXattrsFdSized goes through /proc/self/fd, so an O_PATH descriptor on a
@@ -598,7 +598,7 @@ absl::StatusOr<std::string> TargetOf(Context &ctx, const FileDescriptor &link) {
   InlineIo io;
   co::Request<absl::StatusOr<std::string>> request(io,
                                                    ReadSymlinkFd(ctx, link));
-  return AnswerAtOnce(request);
+  return AnswerAtOnce(io, request);
 }
 
 TEST_F(BackingTest, ReadSymlinkFdReadsALongTarget) {

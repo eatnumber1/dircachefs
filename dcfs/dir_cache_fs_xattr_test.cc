@@ -749,7 +749,7 @@ TEST_F(DirCacheFSTest, AnUnknownXattrIsReadThoughItChangesMeanwhile) {
   InlineIo io;
   co::Request<absl::StatusOr<std::optional<std::string>>> request(
       io, RefreshXattr(ctx_, f, "user.k"));
-  EXPECT_THAT(AnswerAtOnce(request).status(), Not(IsOk()));
+  EXPECT_THAT(AnswerAtOnce(io, request).status(), Not(IsOk()));
 }
 
 // Which those are, the start asks: none on ext4, and of procfs, which has no
