@@ -15,7 +15,7 @@ namespace dcfs {
 
 // Any object but the root (FUSE_ROOT_ID, 1).
 inline constexpr InodeId kReadInode = 7;
-// The number of the request (RequestState::unique).
+// The number of the request (Request::unique).
 inline constexpr uint64_t kReadUnique = 5;
 // The type of its handle.
 inline constexpr int kReadHandleType = 1;
@@ -43,7 +43,7 @@ struct ReadCallsGhost {
   uint64_t size = 0;
 
   // The request, whose state another may have during a call that is waited for.
-  RequestState *absl_nullable request = nullptr;
+  Request *absl_nullable request = nullptr;
 
   // The calls made, and the errno that one of them ended with.
   int calls = 0;
