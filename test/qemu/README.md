@@ -454,13 +454,19 @@ second compares what dcfs serves with the backing filesystem, in the middle of
 a sequence by metadata alone: a read through dcfs marks the row as dirty, and
 would hide the state that a handle is there to find.
 
-`fault_ace_mixed_test_<fs>` runs the 22 sequences of `kListed`. The first two
+`fault_ace_mixed_test_<fs>_uml` runs the 22 sequences of `kListed`. The first two
 are of the fault that born-dirty rows fixed, and the others were drawn once.
 `fault_ace_mixed_long_test_<fs>` (manual), the noisy job's tail, draws 120 from
 the seed `DCFS_SEED`. A sequence that fails is named in the failure's trace: to
 replay it, put it in `kListed`. `held_handles_test` checks the oracle of
 handles, and `AHandleOfAFileThatIsGoneIsSeen` that it sees a file that was
 removed behind the running daemon.
+
+The fixed sequences and `fault_freeze_test_<fs>_uml` use two UML boots with
+`time_travel = "ext"`. Both must issue the same requests. The backing and
+cache under dm-flakey are vdb and vdc. The long sample keeps QEMU's SCSI
+disks because the weekly job sets the workload seed with `DCFS_SEED`.
+UML reserves `dcfs_seed` for kernel randomness and refuses that override.
 
 ### Reading a first noisy run
 
@@ -1298,7 +1304,7 @@ the request's client has ended without that.
 | `fault_recover_test` (C++, `guest/fault_recover_test.cc`) | each failure mode (backing reads, writes, both, no device) over every operation class (11.3) | the error goes back, the cache never says the operation was done, after the recovery the same operations work and the served tree is the backing filesystem's |
 | `fault_power_test`, `fault_power_kill_test` (C++, `guest/fault_power_test.cc`) | a power cut (drop-writes, or a real kill of QEMU) before a create, between phases 1 and 2, between 2 and 3 (backing durable), after the cache has what the backing filesystem lost ("cache ahead"), and inside a sync point | after a restart every entry served matches the backing filesystem (type, size, mode, listings), and the recovery names the dirty rows that survived; a comparison that never differs would pass everything, so one test adds a name behind dcfs's back and requires the comparison to fail |
 
-`fault_freeze_test` (`guest/fault_freeze_test.cc`, on each filesystem) has the
+`fault_freeze_test_<fs>_uml` (`guest/fault_freeze_test.cc`) has the
 backing filesystem frozen under a running dcfs:
 
 | Request, backing filesystem frozen | Nothing held | A mutation held |

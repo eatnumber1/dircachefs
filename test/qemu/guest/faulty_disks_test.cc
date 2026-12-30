@@ -86,10 +86,13 @@ void CommitAJournal(std::string_view directory) {
 void FaultyDisksTest::SetUp() {
   ASSERT_OK_AND_ASSIGN(QuietWriteback quiet, QuietWriteback::Pin());
   writeback_.emplace(std::move(quiet));
-  ASSERT_OK_AND_ASSIGN(backing_disk_,
-                       FaultDisk::Wrap("fbacking", "/dev/dcfs-scsi/sdc"));
-  ASSERT_OK_AND_ASSIGN(cache_disk_,
-                       FaultDisk::Wrap("fcache", "/dev/dcfs-scsi/sdd"));
+  bool virtio = disks_ == Disks::kVirtio;
+  ASSERT_OK_AND_ASSIGN(
+      backing_disk_,
+      FaultDisk::Wrap("fbacking", virtio ? "/dev/vdb" : "/dev/dcfs-scsi/sdc"));
+  ASSERT_OK_AND_ASSIGN(
+      cache_disk_,
+      FaultDisk::Wrap("fcache", virtio ? "/dev/vdc" : "/dev/dcfs-scsi/sdd"));
   ASSERT_THAT(MountDisks(), IsOk());
   ASSERT_THAT(OkIfErrno(Mkdir(Backing("")), EEXIST), IsOk());
 }
