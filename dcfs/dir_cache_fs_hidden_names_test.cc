@@ -211,11 +211,11 @@ TEST_F(DirCacheFSTest, LostNamesThatCannotBeReadAreNotAskedFor) {
              "ALTER TABLE taken RENAME TO dentries"}})) {
     SCOPED_TRACE(damage);
     ASSERT_THAT(ctx_.db.Exec(damage), IsOk());
-    EXPECT_THAT(AskForLostNames(ctx_, file), IsOk());
+    EXPECT_THAT(AskForLostNames(ctx_, ctx_.request, file), IsOk());
     ASSERT_THAT(ctx_.db.Exec(repair), IsOk());
     EXPECT_EQ(Cached(kRootInode, "f").first, LookupResult::Kind::kUnknown);
   }
-  EXPECT_THAT(AskForLostNames(ctx_, file), IsOk());
+  EXPECT_THAT(AskForLostNames(ctx_, ctx_.request, file), IsOk());
   EXPECT_EQ(Cached(kRootInode, "f").first, LookupResult::Kind::kFound);
 }
 

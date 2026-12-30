@@ -198,7 +198,8 @@ void CheckRefused(const absl::Status &refused, bool named) {
 // (For SYMLINK.)
 [[maybe_unused]] absl::StatusOr<std::string> ReadSymlink(Context &ctx,
                                                          InodeId id) {
-  ASSIGN_OR_RETURN(SymlinkQuestion question, BeginReadSymlink(ctx, id));
+  ASSIGN_OR_RETURN(SymlinkQuestion question,
+                   BeginReadSymlink(ctx, ctx.request, id));
   InlineIo io;
   co::Request<SymlinkAnswer> request(io, AskSymlink(ctx, question));
   request.Start();

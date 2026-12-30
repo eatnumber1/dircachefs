@@ -223,7 +223,7 @@ class NfsSourceTest : public DcfsCthon04Test {
     auto look_at =
         [&](const CachedObject &object) -> absl::StatusOr<ObjectNow> {
       if (away) RETURN_IF_ERROR(StopThreads());
-      return LookAtObject(ctx, root, object);
+      return LookAtObject(ctx, ctx.request, root, object);
     };
     ++mount_id_;
     RETURN_IF_ERROR(Migrate(db, identity,

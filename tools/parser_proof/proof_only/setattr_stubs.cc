@@ -394,13 +394,14 @@ absl::StatusOr<struct statx> ReadAttrsFromFd(Context &, InodeId id,
 }
 
 // Phase 3.
-absl::StatusOr<struct statx> ReadPhase3Attrs(Context &, InodeId id, FdRef fd) {
+absl::StatusOr<struct statx> ReadPhase3Attrs(Context &, Request &, InodeId id,
+                                             FdRef fd) {
   CheckReadsBack(id, fd);
   if (Fails(Step::kStatx)) return TheError();
   return ReadsAfter();
 }
 absl::StatusOr<std::optional<std::string>> ReadPhase3Xattr(
-    Context &, InodeId id, std::string_view name, FdRef fd) {
+    Context &, Request &, InodeId id, std::string_view name, FdRef fd) {
   CheckReadsBack(id, fd);
   bool is_other = name == kAccessAcl;
   Check(is_other || name == kCapabilityXattr, "read-of-no-such-xattr");

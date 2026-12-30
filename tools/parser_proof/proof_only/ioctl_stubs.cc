@@ -208,7 +208,8 @@ absl::StatusOr<int> StopFilesystemFd(const Credentials &caller,
 }
 
 // Of a directory. (It asks for flags alone, and answers nobody.)
-void LearnAtimeFlag(Context &, InodeId id, const FileDescriptor &fd) {
+void LearnAtimeFlag(Context &, Request &, InodeId id,
+                    const FileDescriptor &fd) {
   Check(id == kDataFile && IsOpen(NumberOf(fd)), "descriptor-not-open");
 }
 

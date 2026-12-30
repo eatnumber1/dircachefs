@@ -780,7 +780,8 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
   // mount, held for the run.
   ASSIGN_OR_RETURN(uint64_t mount_id, SourceMountId(held_source));
   auto look_at =
-      std::bind_front(LookAtObject, std::ref(ctx), std::cref(look_through));
+      std::bind_front(LookAtObject, std::ref(ctx), std::ref(ctx.request),
+                      std::cref(look_through));
   auto may_start_cold = [&](std::string_view why) {
     return RefuseColdStartOverLiveMount(db, cache_db, fusectl, why);
   };

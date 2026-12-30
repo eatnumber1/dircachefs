@@ -122,7 +122,8 @@ class BackingTest : public ::testing::Test {
     // (Which moves the access times: no test here looks at them.)
     ASSERT_OK_AND_ASSIGN(FileDescriptor no_atime, OpenSource());
     mounts_.SetNoAtime(std::move(no_atime), /*id_map=*/"");
-    ASSERT_THAT(InitRoot(ctx_, std::move(owned)), ::absl_testing::IsOk());
+    ASSERT_THAT(InitRoot(ctx_, ctx_.request, std::move(owned)),
+                ::absl_testing::IsOk());
   }
 
   void TearDown() override;

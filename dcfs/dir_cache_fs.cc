@@ -138,7 +138,9 @@ absl::StatusOr<bool> ChangesCasefold(const FileDescriptor &fd,
 // the request's.
 void LearnFlagsSet(Context &ctx, InodeId id, const FileDescriptor &fd,
                    unsigned int ioctl_flags) {
-  if ((ioctl_flags & FUSE_IOCTL_DIR) != 0) LearnAtimeFlag(ctx, id, fd);
+  if ((ioctl_flags & FUSE_IOCTL_DIR) != 0) {
+    LearnAtimeFlag(ctx, ctx.request, id, fd);
+  }
 }
 
 // A refresh made only on the way out of a failed operation, whose own error
@@ -1186,7 +1188,8 @@ void DirCacheFS::RetiredInMemory(InodeId id,
 void DirCacheFS::ReadAttrs(InodeId id,
                            absl::optional_ref<const FileDescriptor> fd,
                            std::string_view op, std::vector<AttrsRead> &reads) {
-  absl::StatusOr<struct statx> stx = ReadPhase3Attrs(ctx_, id, fd);
+  absl::StatusOr<struct statx> stx =
+      ReadPhase3Attrs(ctx_, ctx_.request, id, fd);
   if (!stx.ok()) {
     LogPhase3Failure(op, stx.status());
     return;
@@ -1211,7 +1214,7 @@ namespace {
 // (ReadRemoval's: an open's, or the one held across the removal).
 absl::StatusOr<RemovedRead> ReadThrough(Context &ctx, InodeId id,
                                         const FileDescriptor &fd) {
-  ASSIGN_OR_RETURN(struct statx stx, ReadPhase3Attrs(ctx, id, fd));
+  ASSIGN_OR_RETURN(struct statx stx, ReadPhase3Attrs(ctx, ctx.request, id, fd));
   return RemovedRead{.stx = stx};
 }
 
@@ -1859,7 +1862,7 @@ absl::StatusOr<std::string> DirCacheFS::AclOf(InodeId id) {
   BackingCall("RefreshXattr");
   InlineIo io;
   co::Request<absl::StatusOr<std::optional<std::string>>> request(
-      io, RefreshXattr(ctx_, id, kAclAccessXattr, OpenFdOf(id)));
+      io, RefreshXattr(ctx_, ctx_.request, id, kAclAccessXattr, OpenFdOf(id)));
   ASSIGN_OR_RETURN(std::optional<std::string> read, AnswerAtOnce(io, request));
   return std::move(read).value_or("");
 }
@@ -1876,7 +1879,7 @@ absl::Status DirCacheFS::AskAsCaller(FuseRequest &req, InodeId id, int mode) {
   }
   // ESTALE of an object that has no row any more, not what the question says.
   RETURN_IF_ERROR(RequireAttr(id).status());
-  return AccessAs(ctx_, caller, id, mode, OpenFdOf(id));
+  return AccessAs(ctx_, ctx_.request, caller, id, mode, OpenFdOf(id));
 }
 
 bool DirCacheFS::KernelSearchesRightly(InodeId dir) {
@@ -2081,7 +2084,7 @@ absl::Status DirCacheFS::RefreshAttrsOf(InodeId id) {
   // so this is one statx that touches no disk, not a reopen by handle.
   if (absl::optional_ref<const FileDescriptor> fd = OpenFdOf(id);
       fd.has_value()) {
-    return RefreshAttrsFromFd(ctx_, id, *fd);
+    return RefreshAttrsFromFd(ctx_, ctx_.request, id, *fd);
   }
   return RefreshAttrs(ctx_, id);
 }
@@ -2191,7 +2194,8 @@ co::Co<absl::StatusOr<ReplyAttr>> DirCacheFS::ReadAttrOfSource(
   absl::optional_ref<const FileDescriptor> held = UnseenFdOf(id);
   bool recorded =
       !held.has_value() && !MayStoreUnseen(ctx_, id, current.attr.st.st_mode);
-  CO_ASSIGN_OR_RETURN(AttrsQuestion question, BeginReadAttrs(ctx_, id, held));
+  CO_ASSIGN_OR_RETURN(AttrsQuestion question,
+                      BeginReadAttrs(ctx_, ctx_.request, id, held));
   FillSnapshot snapshot = question.snapshot;
   absl::StatusOr<ReachedObject> answer = co_await AskAttrs(ctx_, question);
   absl::StatusOr<struct statx> read =
@@ -2382,7 +2386,7 @@ struct statx DirCacheFS::AttrChangePhase3(
   std::vector<XattrRead> values;
   for (std::string_view name : xattrs) {
     absl::StatusOr<std::optional<std::string>> value =
-        ReadPhase3Xattr(ctx_, id, name, fd);
+        ReadPhase3Xattr(ctx_, ctx_.request, id, name, fd);
     if (!value.ok()) {
       NoteXattrReadFailure(op, id, name, value.status());
       continue;
@@ -2901,7 +2905,7 @@ absl::Status DirCacheFS::AfterFailedIoctl(InodeId id, const FileDescriptor &fd,
   // Best effort: a refresh, as a fill, after End().
   mutation->End();
   NoteBestEffort("refresh after a failed ioctl",
-                 RefreshAttrsFromFd(ctx_, id, fd));
+                 RefreshAttrsFromFd(ctx_, ctx_.request, id, fd));
   return status;
 }
 
@@ -3254,7 +3258,8 @@ co::Co<absl::StatusOr<std::string>> DirCacheFS::ReadTarget(InodeId id) {
   }
 
   FillSnapshot snapshot = BeginFill(ctx_);
-  CO_ASSIGN_OR_RETURN(SymlinkQuestion question, BeginReadSymlink(ctx_, id));
+  CO_ASSIGN_OR_RETURN(SymlinkQuestion question,
+                      BeginReadSymlink(ctx_, ctx_.request, id));
   SymlinkAnswer answer = co_await AskSymlink(ctx_, question);
   absl::StatusOr<std::string> read =
       EndReadSymlink(ctx_, std::move(question), std::move(answer));
@@ -4620,9 +4625,10 @@ bool DirCacheFS::StampAtime(InodeId id, SourceReads reads) {
   // after each request, logs why.
   if (!now.ok()) return true;
   auto touch_atime = [&] {
-    return TouchAtime(ctx_, id, absl::ToTimespec(*now),
-                      std::bind_front(SourceStamps, std::ref(ctx_),
-                                      std::cref(opts_.proc_dir), id, *now));
+    return TouchAtime(
+        ctx_, id, absl::ToTimespec(*now),
+        std::bind_front(SourceStamps, std::ref(ctx_), std::ref(ctx_.request),
+                        std::cref(opts_.proc_dir), id, *now));
   };
   auto read_attrs = [&]() -> absl::StatusOr<struct stat> {
     ASSIGN_OR_RETURN(CachedAttr row, GetAttr(ctx_, id));
@@ -5938,7 +5944,7 @@ absl::Status DirCacheFS::Fsyncdir(FuseRequest &req, InodeId id,
   // Missing row -> ESTALE; see RequireAttr(). There is no phase 1/3 here:
   // the syscall, then the cache's durable point, as in Fsync().
   RETURN_IF_ERROR(RequireAttr(id).status());
-  absl::Status synced = FsyncDir(ctx_, id, request.datasync);
+  absl::Status synced = FsyncDir(ctx_, ctx_.request, id, request.datasync);
   // As in Fsync(): a new descriptor each time is told of a write that failed
   // only if nobody was.
   if (!synced.ok() && FsyncTellsOnce(ctx_, S_IFDIR)) {
@@ -5963,7 +5969,8 @@ absl::Status DirCacheFS::Statfs(FuseRequest &req, InodeId id) {
   // too, is on the source filesystem.
   RETURN_IF_ERROR(RequireAttrOrRemoved(id).status());
   InlineIo io;
-  co::Request<absl::StatusOr<struct statvfs>> request(io, StatFilesystem(ctx_));
+  co::Request<absl::StatusOr<struct statvfs>> request(
+      io, StatFilesystem(ctx_, ctx_.request));
   ASSIGN_OR_RETURN(struct statvfs st, AnswerAtOnce(io, request));
   return req.ReplyStatfs(st);
 }
@@ -6103,7 +6110,7 @@ absl::Status DirCacheFS::ReplyDerivedXattr(FuseRequest &req, InodeId id,
   InlineIo io;
   co::Request<absl::StatusOr<XattrBytes>> request(
       io, ReadDerivedXattr(
-              ctx_, caller, id, name, size,
+              ctx_, ctx_.request, caller, id, name, size,
               it != removed_.end()
                   ? absl::optional_ref<const FileDescriptor>(it->second.fd)
                   : OpenFdOf(id)));
@@ -6215,7 +6222,7 @@ absl::StatusOr<std::optional<std::vector<std::string>>> RefreshedXattrNames(
   FillSnapshot snapshot = BeginFill(ctx);
   InlineIo io;
   co::Request<absl::StatusOr<std::vector<std::pair<std::string, std::string>>>>
-      request(io, ReadXattrs(ctx, id));
+      request(io, ReadXattrs(ctx, ctx.request, id));
   absl::StatusOr<std::vector<std::pair<std::string, std::string>>> xattrs =
       AnswerAtOnce(io, request);
   if (!xattrs.ok()) {
@@ -6567,7 +6574,7 @@ absl::Status DirCacheFS::Fallocate(FuseRequest &req, InodeId id,
     if (mutation.has_value()) {
       mutation->End();
       NoteBestEffort("refresh after a failed fallocate",
-                     RefreshAttrsFromFd(ctx_, id, fd));
+                     RefreshAttrsFromFd(ctx_, ctx_.request, id, fd));
     }
     return absl::StatusBuilder(std::move(status));
   }
@@ -6686,7 +6693,7 @@ absl::Status DirCacheFS::CopyFileRange(FuseRequest &req, InodeId /*ino_in*/,
     if (mutation.has_value()) {
       mutation->End();
       NoteBestEffort("refresh after a failed copy_file_range",
-                     RefreshAttrsFromFd(ctx_, out, out_fd));
+                     RefreshAttrsFromFd(ctx_, ctx_.request, out, out_fd));
     }
     return copied.status();
   }

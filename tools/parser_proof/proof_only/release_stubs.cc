@@ -289,7 +289,8 @@ absl::StatusOr<bool> XattrsRecordedWhole(Context &, InodeId id) {
 }
 
 // One attribute, or a failure.
-absl::StatusOr<XattrSet> ReadXattrs(Context &, const FileDescriptor &fd) {
+absl::StatusOr<XattrSet> ReadXattrs(Context &, Request &,
+                                    const FileDescriptor &fd) {
   CheckMayRead(&fd);
   // The capability is read under the statx's snapshot
   // (formal/dcfs_atime.tla, FRStat).

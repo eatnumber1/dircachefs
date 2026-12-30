@@ -67,7 +67,7 @@ TEST_F(BackingTest, InitRootReadsWhetherSyncfsFailsOnTheStoppedSource) {
           .syncfs_fails_when_stopped;
   ctx_.syncfs_fails_if_stopped = !reports;
   ASSERT_OK_AND_ASSIGN(FileDescriptor again, syscalls::dup(SourceFd()));
-  ASSERT_THAT(InitRoot(ctx_, std::move(again)), IsOk());
+  ASSERT_THAT(InitRoot(ctx_, ctx_.request, std::move(again)), IsOk());
   EXPECT_EQ(ctx_.syncfs_fails_if_stopped, reports) << uts.release;
   // This disk's ext4 has a journal, which the source itself says.
   EXPECT_EQ(ctx_.filesystem.sync_scheme, SyncScheme::kOneCommitProvedLater);
@@ -134,7 +134,7 @@ TEST_F(XfsSourceTest, InitRootSkipsTheFsync) {
 TEST_F(BackingTest, InitRootFailsWhenTheKernelReleaseIsUnknown) {
   ASSERT_OK_AND_ASSIGN(FileDescriptor again, syscalls::dup(SourceFd()));
   g_uname_fails = true;
-  absl::Status status = InitRoot(ctx_, std::move(again));
+  absl::Status status = InitRoot(ctx_, ctx_.request, std::move(again));
   g_uname_fails = false;
   EXPECT_FALSE(status.ok());
 }

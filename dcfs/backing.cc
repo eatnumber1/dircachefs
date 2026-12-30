@@ -1145,10 +1145,10 @@ absl::StatusOr<RootIdentity> ProbeRoot(Context &ctx,
   return probe.identity;
 }
 
-absl::StatusOr<ObjectNow> LookAtObject(Context &ctx,
+absl::StatusOr<ObjectNow> LookAtObject(Context &ctx, Request &request,
                                        const FileDescriptor &source_fd,
                                        const CachedObject &object) {
-  BackingCall(ctx, ctx.request, "open_by_handle_at, statx");
+  BackingCall(ctx, request, "open_by_handle_at, statx");
   absl::StatusOr<struct statx> stx = [&]() -> absl::StatusOr<struct statx> {
     ASSIGN_OR_RETURN(FileDescriptor fd,
                      object.handle.OpenOn(source_fd, O_PATH | O_NOFOLLOW));
@@ -1169,10 +1169,11 @@ namespace {
 absl::Status SyncIfOwed(Context &ctx);
 }  // namespace
 
-absl::Status InitRoot(Context &ctx, FileDescriptor source_fd) {
-  ASSIGN_OR_RETURN(RootProbe probe, Probe(ctx, ctx.request, source_fd));
+absl::Status InitRoot(Context &ctx, Request &request,
+                      FileDescriptor source_fd) {
+  ASSIGN_OR_RETURN(RootProbe probe, Probe(ctx, request, source_fd));
   // The access-time rule reads mirror (step 23.3): the source mount's.
-  BackingCall(ctx, ctx.request, "fstatvfs");
+  BackingCall(ctx, request, "fstatvfs");
   ASSIGN_OR_RETURN(struct statvfs vfs, BackingFstatvfs(source_fd));
   ctx.filesystem = probe.filesystem;
   if (!ctx.filesystem.mount_flags_rule_atime || (vfs.f_flag & ST_NOATIME)) {
@@ -1846,7 +1847,7 @@ absl::StatusOr<FileDescriptor> OpenNodeToServe(Context &ctx, InodeId id,
   if (!ctx.filesystem.removal_renames_held_files) {
     return OpenNodeBy(ctx, id, flags, OpenBy::kHandle);
   }
-  RETURN_IF_ERROR(AskForLostNames(ctx, id));
+  RETURN_IF_ERROR(AskForLostNames(ctx, ctx.request, id));
   return OpenNodeBy(ctx, id, flags, OpenBy::kName);
 }
 
@@ -1907,15 +1908,15 @@ class DeadlyInterrupts final : public Interrupts {
 
 }  // namespace
 
-absl::Status AskForLostNames(Context &ctx, InodeId id) {
+absl::Status AskForLostNames(Context &ctx, Request &request, InodeId id) {
   // A signal that the program outlives does not end a listing here: the name
   // might be missed.
-  DeadlyInterrupts deadly(*ctx.request.interrupts);
-  Interrupts *interrupts = std::exchange(ctx.request.interrupts, &deadly);
-  absl::Cleanup restore = [&] { ctx.request.interrupts = interrupts; };
+  DeadlyInterrupts deadly(*request.interrupts);
+  Interrupts *interrupts = std::exchange(request.interrupts, &deadly);
+  absl::Cleanup restore = [&] { request.interrupts = interrupts; };
   InodeId dir = 0;
   while (!HasName(ctx, id)) {
-    RETURN_IF_ERROR(CheckInterrupted(ctx, ctx.request,
+    RETURN_IF_ERROR(CheckInterrupted(ctx, request,
                                      InterruptionPoint("the next lost name")));
     absl::StatusOr<std::optional<InodeId>> next =
         NextWithUnknownNames(ctx, dir);
@@ -1924,7 +1925,7 @@ absl::Status AskForLostNames(Context &ctx, InodeId id) {
       if (!next->has_value()) break;
       dir = **next;
       if (IsNeverRecorded(ctx, dir)) continue;
-      asked = AskForUnknownNamesOf(ctx, ctx.request, dir, id);
+      asked = AskForUnknownNamesOf(ctx, request, dir, id);
     }
     if (CarriedErrno(asked) == EINTR) return asked;
     if (!asked.ok()) {
@@ -1948,8 +1949,9 @@ absl::StatusOr<DirectoryToList> OpenToList(Context &ctx, InodeId dir) {
 
 }  // namespace
 
-void LearnAtimeFlag(Context &ctx, InodeId id, const FileDescriptor &fd) {
-  BackingCall(ctx, ctx.request, "ioctl");
+void LearnAtimeFlag(Context &ctx, Request &request, InodeId id,
+                    const FileDescriptor &fd) {
+  BackingCall(ctx, request, "ioctl");
   int flags = 0;
   absl::Status asked = BackingIoctl<FS_IOC_GETFLAGS>(fd, &flags).status();
   int err = ErrnoOf(asked);
@@ -1995,7 +1997,8 @@ absl::Status LetSourceStamp(Context &ctx, InodeId id, absl::Time now) {
 
 }  // namespace
 
-absl::StatusOr<bool> SourceStamps(Context &ctx, const ProcDir &proc, InodeId id,
+absl::StatusOr<bool> SourceStamps(Context &ctx, Request &request,
+                                  const ProcDir &proc, InodeId id,
                                   absl::Time now) {
   if (ctx.keeps_atime.contains(id)) return false;
   ASSIGN_OR_RETURN(CachedAttr attr, GetAttr(ctx, id));
@@ -2005,7 +2008,7 @@ absl::StatusOr<bool> SourceStamps(Context &ctx, const ProcDir &proc, InodeId id,
   // makes them read-only. Through the root, for all (IsBoundary). (faccessat
   // would not do: it says of an immutable root EPERM first.)
   ASSIGN_OR_RETURN(const FileDescriptor *mount, ctx.mounts.Get());
-  BackingCall(ctx, ctx.request, "fstatvfs");
+  BackingCall(ctx, request, "fstatvfs");
   ASSIGN_OR_RETURN(struct statvfs vfs, BackingFstatvfs(*mount));
   if ((vfs.f_flag & ST_RDONLY) != 0) return false;
   if (!ctx.mounts.source_is_idmapped()) return true;
@@ -2023,7 +2026,8 @@ absl::StatusOr<bool> SourceStamps(Context &ctx, const ProcDir &proc, InodeId id,
 }
 
 absl::StatusOr<AttrsQuestion> BeginReadAttrs(
-    Context &ctx, InodeId id, absl::optional_ref<const FileDescriptor> held) {
+    Context &ctx, Request &request, InodeId id,
+    absl::optional_ref<const FileDescriptor> held) {
   // Its snapshot is from before the row, which is compared with what is read.
   AttrsQuestion question = {.id = id,
                             .snapshot = BeginFill(ctx),
@@ -2036,13 +2040,13 @@ absl::StatusOr<AttrsQuestion> BeginReadAttrs(
     return question;
   }
   if (id == kRootInode) {
-    BackingCall(ctx, ctx.request, "openat");
-    BackingCall(ctx, ctx.request, "statx");
+    BackingCall(ctx, request, "openat");
+    BackingCall(ctx, request, "statx");
     return question;
   }
   ASSIGN_OR_RETURN(question.row, GetAttrAndHandle(ctx, id));
-  BackingCall(ctx, ctx.request, "open_by_handle_at");
-  NoteAskOpened(ctx, ctx.request, question.row.attr);
+  BackingCall(ctx, request, "open_by_handle_at");
+  NoteAskOpened(ctx, request, question.row.attr);
   return question;
 }
 
@@ -2097,7 +2101,7 @@ absl::StatusOr<ReachedObject> AskAttrsAtOnce(Context &ctx,
 
 co::Co<absl::StatusOr<FileDescriptor>> CoOpenNode(Context &ctx, InodeId id) {
   CO_ASSIGN_OR_RETURN(AttrsQuestion question,
-                      BeginReadAttrs(ctx, id, std::nullopt));
+                      BeginReadAttrs(ctx, ctx.request, id, std::nullopt));
   absl::StatusOr<ReachedObject> answer = co_await AskAttrs(ctx, question);
   if (id == kRootInode && answer.ok()) co_return std::move(answer->fd);
   co_return EndOpen(ctx, id,
@@ -2107,7 +2111,7 @@ co::Co<absl::StatusOr<FileDescriptor>> CoOpenNode(Context &ctx, InodeId id) {
 
 absl::StatusOr<struct statx> StatNode(Context &ctx, InodeId id) {
   ASSIGN_OR_RETURN(AttrsQuestion question,
-                   BeginReadAttrs(ctx, id, std::nullopt));
+                   BeginReadAttrs(ctx, ctx.request, id, std::nullopt));
   absl::StatusOr<ReachedObject> answer = AskAttrsAtOnce(ctx, question);
   return EndReadAttrs(ctx, std::move(question), std::move(answer));
 }
@@ -2126,7 +2130,7 @@ absl::Status RefreshAttrs(Context &ctx, InodeId id, struct statx *fetched) {
   }());
 }
 
-absl::Status RefreshAttrsFromFd(Context &ctx, InodeId id,
+absl::Status RefreshAttrsFromFd(Context &ctx, Request &request, InodeId id,
                                 const FileDescriptor &fd,
                                 struct statx *fetched) {
   Scope scope(*ctx.events, ctx, &ProtocolEvents::RefreshBegin,
@@ -2134,7 +2138,7 @@ absl::Status RefreshAttrsFromFd(Context &ctx, InodeId id,
   // The frame's result is its End's status.
   return scope.Finish([&]() -> absl::Status {
     const FillSnapshot snapshot = BeginFill(ctx);
-    BackingCall(ctx, ctx.request, "statx");
+    BackingCall(ctx, request, "statx");
     ASSIGN_OR_RETURN(struct statx stx, StatFd(ctx, fd));
     // Model: as in RefreshAttrs.
     ctx.events->AttrsStatted(ctx, id, !StatxTimesAreTimes(stx));
@@ -2156,10 +2160,11 @@ absl::Status FillAttrsFromStatx(Context &ctx, InodeId id, FillSnapshot snapshot,
 }
 
 absl::StatusOr<struct statx> ReadPhase3Attrs(
-    Context &ctx, InodeId id, absl::optional_ref<const FileDescriptor> fd) {
+    Context &ctx, Request &request, InodeId id,
+    absl::optional_ref<const FileDescriptor> fd) {
   struct statx stx{};
   if (fd.has_value()) {
-    BackingCall(ctx, ctx.request, "statx");
+    BackingCall(ctx, request, "statx");
     ASSIGN_OR_RETURN(stx, StatFd(ctx, *fd));
   } else {
     ASSIGN_OR_RETURN(stx, StatNode(ctx, id));
@@ -2284,10 +2289,11 @@ void NoteHeldAttrsRead(Context &ctx, InodeId id, const struct statx &stx) {
 
 absl::StatusOr<struct statx> ReadAttrsFromFd(Context &ctx, InodeId id,
                                              const FileDescriptor &fd) {
-  ASSIGN_OR_RETURN(AttrsQuestion question, BeginReadAttrs(ctx, id, fd));
-  absl::StatusOr<ReachedObject> answer = AskAttrsAtOnce(ctx, question);
-  ASSIGN_OR_RETURN(struct statx stx,
-                   EndReadAttrs(ctx, std::move(question), std::move(answer)));
+  ASSIGN_OR_RETURN(AttrsQuestion held_question,
+                   BeginReadAttrs(ctx, ctx.request, id, fd));
+  absl::StatusOr<ReachedObject> answer = AskAttrsAtOnce(ctx, held_question);
+  ASSIGN_OR_RETURN(struct statx stx, EndReadAttrs(ctx, std::move(held_question),
+                                                  std::move(answer)));
   NoteHeldAttrsRead(ctx, id, stx);
   return stx;
 }
@@ -2704,20 +2710,22 @@ absl::Status FsyncFd(const FileDescriptor &fd, bool datasync) {
   return datasync ? BackingFdatasync(fd) : BackingFsync(fd);
 }
 
-absl::Status FsyncDir(Context &ctx, InodeId id, bool datasync) {
+absl::Status FsyncDir(Context &ctx, Request &request, InodeId id,
+                      bool datasync) {
   ASSIGN_OR_RETURN(FileDescriptor fd,
                    OpenNode(ctx, id, O_RDONLY | O_DIRECTORY));
-  BackingCall(ctx, ctx.request, "FsyncFd");
+  BackingCall(ctx, request, "FsyncFd");
   return FsyncFd(fd, datasync);
 }
 
-absl::StatusOr<SymlinkQuestion> BeginReadSymlink(Context &ctx, InodeId id) {
+absl::StatusOr<SymlinkQuestion> BeginReadSymlink(Context &ctx, Request &request,
+                                                 InodeId id) {
   // The row is compared with what is read after this.
   SymlinkQuestion question = {.id = id, .snapshot = BeginFill(ctx), .row = {}};
   ASSIGN_OR_RETURN(question.row, GetAttrAndHandle(ctx, id));
-  BackingCall(ctx, ctx.request, "open_by_handle_at");
-  NoteAskOpened(ctx, ctx.request, question.row.attr);
-  BackingCall(ctx, ctx.request, "readlinkat");
+  BackingCall(ctx, request, "open_by_handle_at");
+  NoteAskOpened(ctx, request, question.row.attr);
+  BackingCall(ctx, request, "readlinkat");
   return question;
 }
 
@@ -2745,9 +2753,9 @@ absl::StatusOr<std::string> EndReadSymlink(Context &ctx,
 }
 
 co::Co<absl::StatusOr<std::vector<std::pair<std::string, std::string>>>>
-ReadXattrs(Context &ctx, InodeId id) {
+ReadXattrs(Context &ctx, Request &request, InodeId id) {
   CO_ASSIGN_OR_RETURN(FileDescriptor fd, co_await CoOpenNode(ctx, id));
-  BackingCall(ctx, ctx.request, "XattrsOf");
+  BackingCall(ctx, request, "XattrsOf");
   auto keeps = KeepsRequestState(ctx);
   mode_t mode = 0;
   if (ctx.filesystem.nfs4_acls) {
@@ -2763,14 +2771,14 @@ ReadXattrs(Context &ctx, InodeId id) {
 }
 
 absl::StatusOr<std::vector<std::pair<std::string, std::string>>> ReadXattrs(
-    Context &ctx, const FileDescriptor &fd) {
+    Context &ctx, Request &request, const FileDescriptor &fd) {
   mode_t mode = 0;
   if (ctx.filesystem.nfs4_acls) {
     ASSIGN_OR_RETURN(struct statx stx,
                      BackingStatx(fd, "", AT_EMPTY_PATH, STATX_MODE));
     mode = stx.stx_mode;
   }
-  BackingCall(ctx, ctx.request, "XattrsOf");
+  BackingCall(ctx, request, "XattrsOf");
   return XattrsOf(ctx, fd, mode);
 }
 
@@ -2787,7 +2795,7 @@ ReadReleasedXattrs(Context &ctx, InodeId id, const FileDescriptor &fd) {
   }
   if (*whole) return std::nullopt;
   absl::StatusOr<std::vector<std::pair<std::string, std::string>>> read =
-      ReadXattrs(ctx, fd);
+      ReadXattrs(ctx, ctx.request, fd);
   if (!read.ok()) {
     LOG(WARNING) << "Release: could not read the xattrs of written inode " << id
                  << ", leaving them as they are: " << read.status();
@@ -2800,7 +2808,7 @@ absl::Status RefreshXattrs(Context &ctx, InodeId id) {
   const FillSnapshot snapshot = BeginFill(ctx);
   InlineIo io;
   co::Request<absl::StatusOr<std::vector<std::pair<std::string, std::string>>>>
-      request(io, ReadXattrs(ctx, id));
+      request(io, ReadXattrs(ctx, ctx.request, id));
   ASSIGN_OR_RETURN((std::vector<std::pair<std::string, std::string>> xattrs),
                    AnswerAtOnce(io, request));
   ASSIGN_OR_RETURN(bool filled, FillXattrs(ctx, snapshot, id, xattrs));
@@ -2974,13 +2982,13 @@ void LogXattrNotCached(InodeId id, std::string_view name) {
 }  // namespace
 
 co::Co<absl::StatusOr<std::optional<std::string>>> RefreshXattr(
-    Context &ctx, InodeId id, std::string_view name,
+    Context &ctx, Request &request, InodeId id, std::string_view name,
     absl::optional_ref<const FileDescriptor> open_fd) {
   FillSnapshot snapshot = BeginFill(ctx);
   std::optional<FileDescriptor> opened;
   CO_ASSIGN_OR_RETURN(const FileDescriptor *absl_nonnull fd,
                       co_await CoXattrFdOf(ctx, id, open_fd, opened));
-  BackingCall(ctx, ctx.request, "XattrOf");
+  BackingCall(ctx, request, "XattrOf");
   CO_ASSIGN_OR_RETURN(std::optional<std::string> value,
                       co_await CoXattrOf(ctx, *fd, name));
   absl::StatusOr<bool> filled =
@@ -2994,23 +3002,23 @@ co::Co<absl::StatusOr<std::optional<std::string>>> RefreshXattr(
   co_return value;
 }
 
-absl::Status AccessAs(Context &ctx, const Credentials &caller, InodeId id,
-                      int mode,
+absl::Status AccessAs(Context &ctx, Request &request, const Credentials &caller,
+                      InodeId id, int mode,
                       absl::optional_ref<const FileDescriptor> open_fd) {
   std::optional<FileDescriptor> opened;
   ASSIGN_OR_RETURN(const FileDescriptor *absl_nonnull fd,
                    XattrFdOf(ctx, id, open_fd, opened));
-  BackingCall(ctx, ctx.request, "AccessFdAs");
+  BackingCall(ctx, request, "AccessFdAs");
   return AccessFdAs(caller, *fd, mode);
 }
 
 absl::StatusOr<std::optional<std::string>> ReadPhase3Xattr(
-    Context &ctx, InodeId id, std::string_view name,
+    Context &ctx, Request &request, InodeId id, std::string_view name,
     absl::optional_ref<const FileDescriptor> open_fd) {
   std::optional<FileDescriptor> opened;
   ASSIGN_OR_RETURN(const FileDescriptor *absl_nonnull fd,
                    XattrFdOf(ctx, id, open_fd, opened));
-  BackingCall(ctx, ctx.request, "XattrOf");
+  BackingCall(ctx, request, "XattrOf");
   return XattrOf(ctx.filesystem, *fd, name);
 }
 
@@ -3053,12 +3061,13 @@ int GetXattrAs(const Credentials &caller, const FileDescriptor &fd,
 }  // namespace
 
 co::Co<absl::StatusOr<XattrBytes>> ReadDerivedXattr(
-    Context &ctx, const Credentials &caller, InodeId id, std::string_view name,
-    size_t size, absl::optional_ref<const FileDescriptor> open_fd) {
+    Context &ctx, Request &request, const Credentials &caller, InodeId id,
+    std::string_view name, size_t size,
+    absl::optional_ref<const FileDescriptor> open_fd) {
   std::optional<FileDescriptor> opened;
   CO_ASSIGN_OR_RETURN(const FileDescriptor *absl_nonnull fd,
                       co_await CoXattrFdOf(ctx, id, open_fd, opened));
-  BackingCall(ctx, ctx.request, "ReadXattrFdSized");
+  BackingCall(ctx, request, "ReadXattrFdSized");
   auto keeps = KeepsRequestState(ctx);
   absl::StatusOr<XattrBytes> read = XattrBytes();
   // No call of co::syscalls: credentials belong to a thread, so the switch to
@@ -3082,7 +3091,7 @@ co::Co<absl::StatusOr<std::optional<XattrBytes>>> ResolveXattrForClient(
     Context &ctx, InodeId id, std::string_view name, size_t size,
     absl::optional_ref<const FileDescriptor> open_fd) {
   absl::StatusOr<std::optional<std::string>> value =
-      co_await RefreshXattr(ctx, id, name, open_fd);
+      co_await RefreshXattr(ctx, ctx.request, id, name, open_fd);
   if (value.ok()) {
     if (!value->has_value()) co_return std::nullopt;
     co_return XattrBytes{.length = (*value)->size(),
@@ -3271,9 +3280,10 @@ absl::Status RemoveXattrFd(const Credentials &caller, const FileDescriptor &fd,
   return ApplyXattrOpOn(fd, std::nullopt, name, apply_real, apply_opath);
 }
 
-co::Co<absl::StatusOr<struct statvfs>> StatFilesystem(Context &ctx) {
+co::Co<absl::StatusOr<struct statvfs>> StatFilesystem(Context &ctx,
+                                                      Request &request) {
   CO_ASSIGN_OR_RETURN(const FileDescriptor *mount_fd, ctx.mounts.Get());
-  BackingCall(ctx, ctx.request, "fstatvfs");
+  BackingCall(ctx, request, "fstatvfs");
   auto keeps = KeepsRequestState(ctx);
   co_return co_await co::syscalls::fstatvfs(*mount_fd);
 }
@@ -3627,7 +3637,7 @@ absl::StatusOr<Populated> PopulateDirectory(Context &ctx, InodeId dir) {
   ASSIGN_OR_RETURN(bool suspect, LooksForNamesOfClient(ctx, dir, names.fd()));
   Populated result;
   ASSIGN_OR_RETURN(result.waits, ReadPart(ctx, names));
-  LearnAtimeFlag(ctx, dir, names.fd());
+  LearnAtimeFlag(ctx, ctx.request, dir, names.fd());
   VLOG(1) << "populating directory " << dir << ": " << names.bytes()
           << " bytes of names, more to read: " << result.waits;
   // Model: PopulateRead (the snapshot, the epoch and getdents64, as one step:
@@ -4543,7 +4553,7 @@ absl::StatusOr<NewChild> RecordNewChild(Context &ctx, const Mutation &mutation,
   // flight (the model's C_dstat). A failed one leaves its attributes
   // unknown, as phase 1 left them.
   absl::StatusOr<struct statx> parent_stx =
-      ReadPhase3Attrs(ctx, parent, parent_fd);
+      ReadPhase3Attrs(ctx, ctx.request, parent, parent_fd);
   LogPhase3Failure("create", parent_stx.status());
 
   // Phase B: one transaction, no syscalls: the create's phase 3 (row
@@ -4774,7 +4784,8 @@ absl::StatusOr<struct statx> RecordRelinked(
   // The link changed `newparent` too: its statx, with the mutation in
   // flight (the model's C_dstat of a linkcreate). A failed one leaves its
   // attributes unknown.
-  absl::StatusOr<struct statx> parent_stx = ReadPhase3Attrs(ctx, newparent);
+  absl::StatusOr<struct statx> parent_stx =
+      ReadPhase3Attrs(ctx, ctx.request, newparent);
   LogPhase3Failure("Link", parent_stx.status());
   RETURN_IF_ERROR(ctx.db.Transaction([&]() -> absl::Status {
     // The kernel holds the nodeid (the LINK names it): a written hold.
@@ -4823,8 +4834,9 @@ absl::StatusOr<struct statx> RecordNewLink(Context &ctx,
   // ctime changed), then `newparent` (the model's C_dstat). The source's
   // statx is the reply's, so its failure is returned; the parent's leaves
   // its attributes unknown.
-  ASSIGN_OR_RETURN(struct statx stx, ReadPhase3Attrs(ctx, src));
-  absl::StatusOr<struct statx> parent_stx = ReadPhase3Attrs(ctx, newparent);
+  ASSIGN_OR_RETURN(struct statx stx, ReadPhase3Attrs(ctx, ctx.request, src));
+  absl::StatusOr<struct statx> parent_stx =
+      ReadPhase3Attrs(ctx, ctx.request, newparent);
   LogPhase3Failure("Link", parent_stx.status());
   RETURN_IF_ERROR(ctx.db.Transaction([&]() -> absl::Status {
     if (mutation.Owns(newparent)) {
@@ -5602,7 +5614,7 @@ absl::StatusOr<RemovedRead> ReadRemovedAttrs(Context &ctx, InodeId id) {
     if (err != ESTALE && err != ENOENT) return fd.status();
     return RemovedRead{.stx = std::nullopt, .stale = true};
   }
-  absl::StatusOr<struct statx> stx = ReadPhase3Attrs(ctx, id, *fd);
+  absl::StatusOr<struct statx> stx = ReadPhase3Attrs(ctx, ctx.request, id, *fd);
   // An NFS client that still has the inode opens it, and hears of the server
   // that it is gone only here.
   if (ErrnoOf(stx.status()) == ESTALE) {
@@ -7293,7 +7305,7 @@ absl::Status Startup(Context &ctx, FileDescriptor source_fd,
   }
   ASSIGN_OR_RETURN(RowsToRecover rows,
                    StartRun(ctx, boot_id, mount_id, dead_connection_lives));
-  RETURN_IF_ERROR(InitRoot(ctx, std::move(source_fd)));
+  RETURN_IF_ERROR(InitRoot(ctx, ctx.request, std::move(source_fd)));
   if (rows.last_run_died && FsyncTellsOnce(ctx, S_IFDIR)) {
     RETURN_IF_ERROR(MarkDirectoriesFailed(ctx));
   }

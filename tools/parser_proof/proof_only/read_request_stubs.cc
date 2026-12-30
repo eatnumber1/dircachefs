@@ -128,7 +128,7 @@ void *absl_nonnull LogsAnInt(void *absl_nonnull message, const int &) {
 }
 // NOLINTEND(misc-use-internal-linkage)
 
-co::Co<absl::StatusOr<struct statvfs>> StatFilesystem(Context &) {
+co::Co<absl::StatusOr<struct statvfs>> StatFilesystem(Context &, Request &) {
   if (Fails(OwnStep::kStatFilesystem)) co_return TheError();
   struct statvfs size = {};
   size.f_blocks = g_own.blocks;
@@ -144,7 +144,8 @@ absl::StatusOr<std::string> CachedReadlink(Context &, InodeId id) {
   return std::string(g_own.target.value.view());
 }
 
-absl::StatusOr<SymlinkQuestion> BeginReadSymlink(Context &, InodeId id) {
+absl::StatusOr<SymlinkQuestion> BeginReadSymlink(Context &, Request &,
+                                                 InodeId id) {
   CheckHasARow(id);
   Check(!g_own.target_known, "read-though-known");
   if (Fails(OwnStep::kReadTarget) && Either("before-the-calls")) {
@@ -184,7 +185,7 @@ absl::StatusOr<bool> FillSymlink(Context &, FillSnapshot snapshot, InodeId id,
   return true;
 }
 
-absl::Status FsyncDir(Context &, InodeId id, bool datasync) {
+absl::Status FsyncDir(Context &, Request &, InodeId id, bool datasync) {
   CheckHasARow(id);
   return Syncs(datasync);
 }

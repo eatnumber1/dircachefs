@@ -442,7 +442,7 @@ absl::StatusOr<std::vector<std::pair<std::string, std::string>>>
 ReadXattrsAtOnce(Context &ctx, InodeId id) {
   InlineIo io;
   co::Request<absl::StatusOr<std::vector<std::pair<std::string, std::string>>>>
-      request(io, ReadXattrs(ctx, id));
+      request(io, ReadXattrs(ctx, ctx.request, id));
   return AnswerAtOnce(io, request);
 }
 
@@ -458,7 +458,8 @@ TEST_F(BackingTest, BackingReadsByInode) {
   ASSERT_OK_AND_ASSIGN(InodeId dir, Id("dir"));
   ASSERT_OK_AND_ASSIGN(struct statx file_stx, StatNode(ctx_, file));
   EXPECT_EQ(file_stx.stx_size, 5u);
-  ASSERT_OK_AND_ASSIGN(SymlinkQuestion question, BeginReadSymlink(ctx_, link));
+  ASSERT_OK_AND_ASSIGN(SymlinkQuestion question,
+                       BeginReadSymlink(ctx_, ctx_.request, link));
   InlineIo io;
   co::Request<SymlinkAnswer> request(io, AskSymlink(ctx_, question));
   request.Start();
@@ -651,7 +652,7 @@ TEST_F(BackingTest, InitRootWarnsOnceOfTheGenericWayAndOnlyForAGenericType) {
         .Times(generic ? 1 : 0);
     log.StartCapturingLogs();
     ASSERT_OK_AND_ASSIGN(FileDescriptor again, syscalls::dup(SourceFd()));
-    ASSERT_THAT(InitRoot(ctx_, std::move(again)), IsOk());
+    ASSERT_THAT(InitRoot(ctx_, ctx_.request, std::move(again)), IsOk());
   }
 }
 
@@ -669,7 +670,7 @@ TEST_F(BackingTest, InitRootTwiceKeepsTheFirstMountFd) {
   std::string again_path = ProcFdPath(again);
   EXPECT_NE(again_path, ProcFdPath(SourceFd()));
   std::string first = ProcFdPath(SourceFd());
-  EXPECT_THAT(InitRoot(ctx_, std::move(again)), IsOk());
+  EXPECT_THAT(InitRoot(ctx_, ctx_.request, std::move(again)), IsOk());
   ASSERT_EQ(mounts_.Fds().size(), 1u);
   EXPECT_EQ(ProcFdPath(*mounts_.Fds()[0]), first);
   EXPECT_NE(first, again_path);
@@ -703,7 +704,7 @@ TEST_F(BackingTest, AttrsOfAFileOpenForWriteStayUnknown) {
 
   // Every way of recording fresh attributes stores them (so they can be
   // served) but leaves them unknown while the file is open for writing.
-  ASSERT_THAT(RefreshAttrsFromFd(ctx_, file, owned), IsOk());
+  ASSERT_THAT(RefreshAttrsFromFd(ctx_, ctx_.request, file, owned), IsOk());
   ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, file));
   EXPECT_FALSE(attr.valid);
   EXPECT_EQ(attr.st.st_size, 15);
@@ -716,7 +717,7 @@ TEST_F(BackingTest, AttrsOfAFileOpenForWriteStayUnknown) {
 
   // Once the last writable open is gone, they are recorded as current.
   open_for_write.clear();
-  ASSERT_THAT(RefreshAttrsFromFd(ctx_, file, owned), IsOk());
+  ASSERT_THAT(RefreshAttrsFromFd(ctx_, ctx_.request, file, owned), IsOk());
   EXPECT_THAT(GetAttr(ctx_, file),
               IsOkAndHolds(testing::Field(&CachedAttr::valid, true)));
   ctx_.open_for_write = nullptr;
@@ -726,7 +727,8 @@ TEST_F(BackingTest, AttrsOfAFileOpenForWriteStayUnknown) {
 TEST_F(BackingTest, AttrsThatCannotBeReadChangeNothing) {
   ASSERT_OK_AND_ASSIGN(InodeId file, Id("file"));
   ASSERT_OK_AND_ASSIGN(CachedAttr before, GetAttr(ctx_, file));
-  EXPECT_EQ(StatusToErrno(RefreshAttrsFromFd(ctx_, file, FileDescriptor())),
+  EXPECT_EQ(StatusToErrno(
+                RefreshAttrsFromFd(ctx_, ctx_.request, file, FileDescriptor())),
             EBADF);
   ASSERT_OK_AND_ASSIGN(CachedAttr after, GetAttr(ctx_, file));
   EXPECT_EQ(after.valid, before.valid);
@@ -1196,7 +1198,7 @@ TEST_F(RootCheckTest, ARootAttributeOutOfRangeIsRecordedAnew) {
   ASSERT_THAT(GetAttr(ctx_, kRootInode),
               StatusIs(absl::StatusCode::kInvalidArgument));
   EXPECT_THAT(Check(), IsOk());
-  ASSERT_THAT(InitRoot(ctx_, std::move(fd_)), IsOk());
+  ASSERT_THAT(InitRoot(ctx_, ctx_.request, std::move(fd_)), IsOk());
   EXPECT_THAT(GetAttr(ctx_, kRootInode), IsOk());
 }
 

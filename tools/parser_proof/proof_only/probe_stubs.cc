@@ -198,9 +198,10 @@ Raw<RowsToRecover> Started(Context &ctx, std::string_view, uint64_t, bool) {
   return {ReadStatus("start"), std::move(rows)};
 }
 
-absl::Status KeepRoot(Context &ctx, FileDescriptor) __asm__(
-    "_ZN4dcfs8InitRootERNS_7ContextEN7bedrock14FileDescriptorE");
-absl::Status KeepRoot(Context &ctx, FileDescriptor) {
+absl::Status KeepRoot(Context &ctx, Request &, FileDescriptor) __asm__(
+    "_ZN4dcfs8InitRootERNS_7ContextERNS_7RequestEN7bedrock14"
+    "FileDescriptorE");
+absl::Status KeepRoot(Context &ctx, Request &, FileDescriptor) {
   Check(g_probe.started, "root-before-the-start");
   if (Either("init-root")) return AnyErrno();
   ctx.filesystem.sync_scheme =
