@@ -653,7 +653,7 @@ absl::StatusOr<int> StopFilesystemFd(const Credentials &caller,
 // caller asked for: the descriptor becomes the file's one shared backing
 // file (BackingFile), and creating the file needs no
 // permission on it.
-absl::StatusOr<FileDescriptor> TmpfileAt(Context &ctx,
+absl::StatusOr<FileDescriptor> TmpfileAt(Context &ctx, Request &request,
                                          const Credentials &caller,
                                          const FileDescriptor &parent_fd,
                                          int flags, mode_t mode);
@@ -664,7 +664,8 @@ absl::StatusOr<FileDescriptor> TmpfileAt(Context &ctx,
 // its xattrs, MarkDirty, and its attributes left unknown (it is open for
 // writing, and its link count is 0). No dentry: it has no name, until a
 // link gives it one (DirCacheFS::Link, recorded by RecordNewLink).
-absl::StatusOr<NewChild> RecordTmpfile(Context &ctx, const FileDescriptor &fd);
+absl::StatusOr<NewChild> RecordTmpfile(Context &ctx, Request &request,
+                                       const FileDescriptor &fd);
 
 // Whether the source's filesystem lets `caller` do `mode` (R_OK, W_OK, X_OK)
 // with `fd`'s object, or `id`'s: asked as the caller (AsCaller), of an NFS
@@ -1101,12 +1102,10 @@ absl::StatusOr<DirectoryReading> ReadNamesAlone(Context &ctx, InodeId dir,
 // object that exists (DirCacheFS replies EEXIST then, step 11.4), one
 // without it is the probe's own (ENOENT: the name is gone; EIO: the backing
 // filesystem fails).
-absl::StatusOr<NewChild> RecordNewChild(Context &ctx, const Mutation &mutation,
-                                        InodeId parent,
-                                        const FileDescriptor &parent_fd,
-                                        std::string_view name,
-                                        bool open_for_write = false,
-                                        bool *absl_nullable probed = nullptr);
+absl::StatusOr<NewChild> RecordNewChild(
+    Context &ctx, Request &request, const Mutation &mutation, InodeId parent,
+    const FileDescriptor &parent_fd, std::string_view name,
+    bool open_for_write = false, bool *absl_nullable probed = nullptr);
 
 // mkdirat(2)/mknodat(2)/symlinkat(2) of `name` inside the already-open
 // `parent_fd`, as `caller` (AsCaller): the new object is the caller's, with
@@ -1115,13 +1114,14 @@ absl::StatusOr<NewChild> RecordNewChild(Context &ctx, const Mutation &mutation,
 // unmasked (FUSE_CAP_DONT_MASK) and the syscall runs with caller.umask, so
 // the backing filesystem applies the umask, or a parent's default ACL
 // instead, as it would for a local create.
-absl::Status MkdirAt(Context &ctx, const Credentials &caller,
+absl::Status MkdirAt(Context &ctx, Request &request, const Credentials &caller,
                      const FileDescriptor &parent_fd, std::string_view name,
                      mode_t mode);
-absl::Status MknodAt(Context &ctx, const Credentials &caller,
+absl::Status MknodAt(Context &ctx, Request &request, const Credentials &caller,
                      const FileDescriptor &parent_fd, std::string_view name,
                      mode_t mode, dev_t rdev);
-absl::Status SymlinkAt(Context &ctx, const Credentials &caller,
+absl::Status SymlinkAt(Context &ctx, Request &request,
+                       const Credentials &caller,
                        const FileDescriptor &parent_fd, std::string_view name,
                        std::string_view target);
 
@@ -1133,7 +1133,8 @@ absl::Status SymlinkAt(Context &ctx, const Credentials &caller,
 // client then takes no delegation of the file with the create, which would have
 // its times moved later, and O_APPEND, which it refuses beside that, is left
 // out unless `flags` has both. So the fd is to be closed, not written through.
-absl::StatusOr<FileDescriptor> CreateAt(Context &ctx, const Credentials &caller,
+absl::StatusOr<FileDescriptor> CreateAt(Context &ctx, Request &request,
+                                        const Credentials &caller,
                                         const FileDescriptor &parent_fd,
                                         std::string_view name, int flags,
                                         mode_t mode);
@@ -1147,7 +1148,7 @@ absl::StatusOr<FileDescriptor> CreateAt(Context &ctx, const Credentials &caller,
 // (fs.protected_regular; fs/namei.c:may_create_in_sticky, Linux v7.3-rc7): it
 // judges that after dcfs's reply, when the file would be empty already.
 // Read, not pinned: a rule that refuses more files would empty those first.
-absl::StatusOr<FileDescriptor> OpenFileAt(Context &ctx,
+absl::StatusOr<FileDescriptor> OpenFileAt(Context &ctx, Request &request,
                                           const Credentials &caller,
                                           const FileDescriptor &parent_fd,
                                           std::string_view name, int flags);
@@ -1174,7 +1175,7 @@ absl::Status LinkAt(Context &ctx, const Credentials &caller, InodeId src,
 // DirCacheFS::removed_), through the descriptor `fd` its record holds. The
 // answer is the backing filesystem's own (ENOENT for a file with no link left,
 // EPERM for a directory).
-absl::Status LinkFd(Context &ctx, const Credentials &caller,
+absl::Status LinkFd(Context &ctx, Request &request, const Credentials &caller,
                     const FileDescriptor &fd, InodeId newparent,
                     std::string_view newname);
 
@@ -1187,9 +1188,12 @@ absl::Status LinkFd(Context &ctx, const Credentials &caller,
 // (its statx read before, with the mutation in flight; recorded if
 // `mutation` Owns newparent). The name and newparent's attributes are each
 // a Phase3Step. Returns the statx.
-absl::StatusOr<struct statx> RecordRelinked(
-    Context &ctx, const Mutation &mutation, InodeId id, uint32_t fuse_gen,
-    const FileDescriptor &fd, InodeId newparent, std::string_view newname);
+absl::StatusOr<struct statx> RecordRelinked(Context &ctx, Request &request,
+                                            const Mutation &mutation,
+                                            InodeId id, uint32_t fuse_gen,
+                                            const FileDescriptor &fd,
+                                            InodeId newparent,
+                                            std::string_view newname);
 
 // Row F1632: the last FORGET of a removed object that a LinkFd named again
 // but whose RecordRelinked failed (DirCacheFS::Removed::named). Its row
@@ -1200,8 +1204,9 @@ absl::StatusOr<struct statx> RecordRelinked(
 // that an NFS handle of the nodeid still reaches the object. Also at
 // DESTROY, while the kernel may still hold the nodeid: `hold` says which
 // (ReinstateInode).
-absl::Status RecordNamedRemoved(Context &ctx, InodeId id, uint32_t fuse_gen,
-                                const FileDescriptor &fd, ReinstatedHold hold);
+absl::Status RecordNamedRemoved(Context &ctx, Request &request, InodeId id,
+                                uint32_t fuse_gen, const FileDescriptor &fd,
+                                ReinstatedHold hold);
 
 // After LinkAt(src, newparent, newname) has succeeded, the link's phase 3
 // (row F1513): the statx of `src` (its nlink just changed) and of
@@ -1226,8 +1231,8 @@ absl::StatusOr<struct statx> RecordNewLink(Context &ctx,
 // sticky-directory rule, are the caller's). `flags` is 0 or AT_REMOVEDIR.
 // Whatever unlinkat(2) returns is returned unchanged (ENOTEMPTY, EBUSY for
 // a mount point, ...).
-absl::Status UnlinkAt(Context &ctx, const Credentials &caller, InodeId parent,
-                      std::string_view name, int flags);
+absl::Status UnlinkAt(Context &ctx, Request &request, const Credentials &caller,
+                      InodeId parent, std::string_view name, int flags);
 
 // Whether the server has `name` in `dir` now, whatever its client remembers.
 absl::StatusOr<bool> ServerHasName(Context &ctx, InodeId dir,
@@ -1328,8 +1333,8 @@ absl::Status ReplaceAt(Context &ctx, HiddenFiles &hidden_files,
 // RENAME_EXCHANGE, RENAME_WHITEOUT and RENAME_WHITEOUT | RENAME_NOREPLACE).
 // Whatever renameat2(2) returns is returned unchanged, including EXDEV when the
 // two parents are on different filesystems.
-absl::Status RenameAt(Context &ctx, const Credentials &caller, InodeId parent,
-                      std::string_view name, InodeId newparent,
+absl::Status RenameAt(Context &ctx, Request &request, const Credentials &caller,
+                      InodeId parent, std::string_view name, InodeId newparent,
                       std::string_view newname, unsigned flags);
 
 // For the start's probe of a recovered row: the backing link count of `id`, or
@@ -1693,8 +1698,8 @@ absl::Status FinishRun(Context &ctx,
 // The steps run in that order: size, owner, mode, times. A failure says nothing
 // of what changed: an earlier step may have, and so may the one that failed
 // (DirCacheFS::MutationReturned).
-absl::Status SetAttr(Context &ctx, const Credentials &caller, InodeId id,
-                     const AttrUpdate &update,
+absl::Status SetAttr(Context &ctx, Request &request, const Credentials &caller,
+                     InodeId id, const AttrUpdate &update,
                      NamespacedCapabilitiesOver in_own_namespace);
 
 // Whether a SETATTR asks for nothing but (perhaps) the ctime, which cannot

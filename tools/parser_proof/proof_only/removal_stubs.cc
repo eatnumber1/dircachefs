@@ -528,8 +528,8 @@ absl::Status CheckInterrupted(Context &, const Request &, InterruptionPoint) {
 // Phase 2. What the database says now is what a power cut leaves beside
 // whatever the syscall did. That this may do all that the kernel's unlinkat
 // does is proved (harness_unlink_step.cc).
-absl::Status UnlinkAt(Context &, const Credentials &caller, InodeId parent,
-                      std::string_view, int flags) {
+absl::Status UnlinkAt(Context &, Request &, const Credentials &caller,
+                      InodeId parent, std::string_view, int flags) {
   CheckMayRemove(caller.uid, parent);
   Check((flags != 0) == g_removal.is_dir, "unlink-flags");
   g_removal.backing.asked = true;

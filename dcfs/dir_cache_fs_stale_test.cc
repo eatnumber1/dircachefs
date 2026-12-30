@@ -6,6 +6,7 @@
 #include <endian.h>
 #include <fcntl.h>
 #include <linux/btrfs.h>
+#include <linux/fs.h>
 #include <linux/fuse.h>
 // include-cleaner looks for WIFEXITED in <stdlib.h>, not <cstdlib>.
 // NOLINTNEXTLINE(modernize-deprecated-headers): the macro's header
@@ -348,6 +349,40 @@ TEST_F(EstaleParentTest, AParentWhoseStatxIsStaleKeepsTheChild) {
   EXPECT_THAT(CachedLookup(ctx_, kRootInode, "d"),
               IsOkAndHolds(IsLookup(LookupResult::Kind::kFound)));
   EXPECT_EQ(Getattr(f_).first.error, 0);  // The server answers again.
+}
+
+// What the backing answers when dcfs opens or asks an object for a request is
+// the request's error.
+// No proof: tried by make_tmpfile and ask_lseek (//tools/parser_proof), which
+// prove it of the requests, with stand-ins for the calls below them; the tool
+// cannot take the requests and the calls in one proof.
+TEST_F(DirCacheFSTest, AnErrorOfTheBackingIsTheRequests) {
+  constexpr uid_t kStranger = 1000;
+  WriteFile(Path("f"));
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  // An inode of its own for the open that fails: a file that is open is asked
+  // through its descriptor.
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
+
+  OpenByHandleFailures() = {EIO};
+  EXPECT_EQ(Tmpfile(d, O_RDWR).reply.error, -EIO);
+  EXPECT_THAT(OpenByHandleFailures(), IsEmpty());
+  // The directory is root's, and others may not write there.
+  EXPECT_EQ(Tmpfile(d, O_RDWR, 0600, 0, kStranger).reply.error, -EACCES);
+
+  OpenByHandleFailures() = {EIO};
+  EXPECT_EQ(Ioctl(f, FS_IOC_GETFLAGS, "", sizeof(int)).error, -EIO);
+  EXPECT_THAT(OpenByHandleFailures(), IsEmpty());
+
+  // The harness grants no passthrough, so dcfs answers for a writer itself.
+  auto [open, fh] = Open(f, O_RDWR);
+  ASSERT_EQ(open.error, 0);
+  StatxFailure() = EIO;
+  EXPECT_EQ(Lseek(f, fh, 0, SEEK_HOLE), -EIO);
+  EXPECT_EQ(StatxFailure(), 0) << "no statx";
+  EXPECT_EQ(Release(f, fh).error, 0);
 }
 
 // Row F3078: the rows of objects that are gone go. One of a live object that

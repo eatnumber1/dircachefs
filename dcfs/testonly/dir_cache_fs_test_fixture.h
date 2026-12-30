@@ -887,7 +887,7 @@ class DirCacheFSTest : public ::testing::Test {
   // A TMPFILE in `parent` with `flags` and `mode`: the new inode, file
   // handle and passthrough backing id (0 on error).
   Created Tmpfile(InodeId parent, int flags, mode_t mode = kTmpfileMode,
-                  mode_t umask = 0) {
+                  mode_t umask = 0, uid_t uid = 0) {
     struct fuse_create_in in = {};
     in.flags = static_cast<uint32_t>(flags);
     in.mode = S_IFREG | mode;
@@ -897,7 +897,7 @@ class DirCacheFSTest : public ::testing::Test {
     body.append("/");
     body.push_back('\0');
     Created created{
-        .reply = Send(FUSE_TMPFILE, static_cast<uint64_t>(parent), body)};
+        .reply = Send(FUSE_TMPFILE, static_cast<uint64_t>(parent), body, uid)};
     struct fuse_entry_out entry{};
     struct fuse_open_out open{};
     if (created.reply.error != 0 ||

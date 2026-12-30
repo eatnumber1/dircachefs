@@ -34,7 +34,8 @@ Object &Made() { return g_names.objects[kDestination]; }
 }  // namespace
 
 // The file has no name, and nothing of its directory changes.
-absl::StatusOr<FileDescriptor> TmpfileAt(Context &, const Credentials &caller,
+absl::StatusOr<FileDescriptor> TmpfileAt(Context &, Request &,
+                                         const Credentials &caller,
                                          const FileDescriptor &, int flags,
                                          mode_t mode) {
   Check(g_names.unnamed && !g_names.asked, "a-second-make");

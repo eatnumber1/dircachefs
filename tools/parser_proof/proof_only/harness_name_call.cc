@@ -65,23 +65,25 @@ absl::Status Ask(Context &ctx, const Credentials &caller,
   auto flags = static_cast<int>(g_calls.flags);
   switch (kCall) {
     case Call::kRename:
-      return RenameAt(ctx, caller, kParent, kName, g_calls.new_parent, kNewName,
-                      g_calls.flags);
+      return RenameAt(ctx, ctx.request, caller, kParent, kName,
+                      g_calls.new_parent, kNewName, g_calls.flags);
     case Call::kLink:
       return LinkAt(ctx, caller, kSource, kParent, kName);
     case Call::kUnlink:
-      return UnlinkAt(ctx, caller, kParent, kName, flags);
+      return UnlinkAt(ctx, ctx.request, caller, kParent, kName, flags);
     case Call::kMkdir:
-      return MkdirAt(ctx, caller, given, kName, g_calls.mode);
+      return MkdirAt(ctx, ctx.request, caller, given, kName, g_calls.mode);
     case Call::kMknod:
-      return MknodAt(ctx, caller, given, kName, g_calls.mode, g_calls.device);
+      return MknodAt(ctx, ctx.request, caller, given, kName, g_calls.mode,
+                     g_calls.device);
     case Call::kSymlink:
-      return SymlinkAt(ctx, caller, given, kName, kTarget);
+      return SymlinkAt(ctx, ctx.request, caller, given, kName, kTarget);
     case Call::kCreate:
-      return DescriptorOf(
-          CreateAt(ctx, caller, given, kName, flags, g_calls.mode));
+      return DescriptorOf(CreateAt(ctx, ctx.request, caller, given, kName,
+                                   flags, g_calls.mode));
     case Call::kTmpfile:
-      return DescriptorOf(TmpfileAt(ctx, caller, given, flags, g_calls.mode));
+      return DescriptorOf(
+          TmpfileAt(ctx, ctx.request, caller, given, flags, g_calls.mode));
   }
   __builtin_unreachable();
 }

@@ -121,8 +121,8 @@ void Prove() {
   g_removal.unlink.fails = !done;
   NoContext ctx;
   Credentials caller = {};
-  absl::Status of_the_stub =
-      UnlinkAt(ctx.value, caller, kRemovedParent, "a", kFlags);
+  absl::Status of_the_stub = UnlinkAt(ctx.value, ctx.value.request, caller,
+                                      kRemovedParent, "a", kFlags);
   const Backing &backing = g_removal.backing;
 
   Check(of_the_stub.ok() == done && backing.removed == done, "answer");

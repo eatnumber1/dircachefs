@@ -871,7 +871,7 @@ absl::Status LinkAt(Context &, const Credentials &, InodeId src,
   if (!g_names.done) return RefusedSyscall();
   return absl::OkStatus();
 }
-absl::Status RenameAt(Context &, const Credentials &, InodeId parent,
+absl::Status RenameAt(Context &, Request &, const Credentials &, InodeId parent,
                       std::string_view name, InodeId newparent,
                       std::string_view newname, unsigned flags) {
   Check(NameOf(parent, name) == 0 && NameOf(newparent, newname) == 1,

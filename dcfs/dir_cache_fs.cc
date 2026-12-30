@@ -893,8 +893,9 @@ absl::Status DirCacheFS::RemoveName(
     InodeId child, bool is_dir, absl::optional_ref<const FileLosingName> file,
     std::optional<FileDescriptor> &held) {
   auto unlink = [&](int flags) {
-    return UnlessDone(ctx_, parent, name,
-                      UnlinkAt(ctx_, caller, parent, name, flags));
+    return UnlessDone(
+        ctx_, parent, name,
+        UnlinkAt(ctx_, ctx_.request, caller, parent, name, flags));
   };
   if (is_dir) {
     return RemoveDirectory(parent, file, [&] { return unlink(AT_REMOVEDIR); });
@@ -981,9 +982,10 @@ absl::Status DirCacheFS::RenameName(
     const RenamePlan &plan, absl::optional_ref<const FileLosingName> dst,
     std::optional<FileDescriptor> &held_dst) {
   auto rename = [&] {
-    return UnlessDone(ctx_, names.parent, names.name,
-                      RenameAt(ctx_, caller, names.parent, names.name,
-                               names.newparent, names.newname, flags));
+    return UnlessDone(
+        ctx_, names.parent, names.name,
+        RenameAt(ctx_, ctx_.request, caller, names.parent, names.name,
+                 names.newparent, names.newname, flags));
   };
   // NFS refuses each flag.
   if (!ctx_.hidden_files.has_value() || !dst.has_value() || flags != 0 ||
@@ -2551,8 +2553,9 @@ absl::StatusOr<NewChild> DirCacheFS::CreateChild(
   // unknown, and the next lookup finds the object). A failure of the
   // parent's attributes alone is logged, not replied (audit-races F7).
   bool probed = false;
-  absl::StatusOr<NewChild> child = RecordNewChild(
-      ctx_, mutation, parent, parent_fd, name, open_for_write, &probed);
+  absl::StatusOr<NewChild> child =
+      RecordNewChild(ctx_, ctx_.request, mutation, parent, parent_fd, name,
+                     open_for_write, &probed);
   mutation.End();
   // The create changed `parent` (its modify fields, and its link count for
   // a directory), which the kernel marks stale without moving its
@@ -2839,8 +2842,8 @@ absl::Status DirCacheFS::Setattr(FuseRequest &req, InodeId id,
 
   // Phase 2: the syscall(s) themselves.
   ctx_.events->MutationSyscallStarting(ctx_);
-  absl::Status set_status =
-      SetAttr(ctx_, caller, id, update, InItsOwnNamespace(req, opts_.proc_dir));
+  absl::Status set_status = SetAttr(ctx_, ctx_.request, caller, id, update,
+                                    InItsOwnNamespace(req, opts_.proc_dir));
   // Model: AttrChangeSyscall.
   MutationReturned(mutation, set_status, /*journaled=*/false);
   if (!set_status.ok()) {
@@ -3300,8 +3303,9 @@ absl::Status DirCacheFS::Mknod(FuseRequest &req, InodeId parent,
   ASSIGN_OR_RETURN(NewChild child, CreateChild(
                                        parent, name,
                                        [&](const FileDescriptor &parent_fd) {
-                                         return MknodAt(ctx_, caller, parent_fd,
-                                                        name, mode, rdev);
+                                         return MknodAt(ctx_, ctx_.request,
+                                                        caller, parent_fd, name,
+                                                        mode, rdev);
                                        },
                                        repeats ? &req : nullptr));
   // The object exists: a refresh that fails falls back to its probe's
@@ -3322,8 +3326,9 @@ absl::Status DirCacheFS::Mkdir(FuseRequest &req, InodeId parent,
   ASSIGN_OR_RETURN(NewChild child, CreateChild(
                                        parent, name,
                                        [&](const FileDescriptor &parent_fd) {
-                                         return MkdirAt(ctx_, caller, parent_fd,
-                                                        name, mode);
+                                         return MkdirAt(ctx_, ctx_.request,
+                                                        caller, parent_fd, name,
+                                                        mode);
                                        },
                                        &req));
   // The object exists: a refresh that fails falls back to its probe's
@@ -3456,13 +3461,14 @@ absl::Status DirCacheFS::Symlink(FuseRequest &req, std::string_view link,
                                  InodeId parent, std::string_view name) {
   if (IsStub(parent)) return RefuseStub(req, parent, "symlink");
   ASSIGN_OR_RETURN(Credentials caller, req.Caller(opts_.proc_dir));
-  ASSIGN_OR_RETURN(NewChild child,
-                   CreateChild(
-                       parent, name,
-                       [&](const FileDescriptor &parent_fd) {
-                         return SymlinkAt(ctx_, caller, parent_fd, name, link);
-                       },
-                       &req));
+  ASSIGN_OR_RETURN(NewChild child, CreateChild(
+                                       parent, name,
+                                       [&](const FileDescriptor &parent_fd) {
+                                         return SymlinkAt(ctx_, ctx_.request,
+                                                          caller, parent_fd,
+                                                          name, link);
+                                       },
+                                       &req));
   // The object exists: a refresh that fails falls back to its probe's
   // attributes rather than failing the create, and a reply that still
   // cannot be made is EEXIST (CreatedButNotCompleted).
@@ -3985,8 +3991,8 @@ void DirCacheFS::RecordNamedRow(InodeId id, const RemovedFile &removed,
         << "handles will get ESTALE): " << row.status();
     return;
   }
-  absl::Status recorded =
-      RecordNamedRemoved(ctx_, id, removed.row.fuse_gen, removed.fd, hold);
+  absl::Status recorded = RecordNamedRemoved(
+      ctx_, ctx_.request, id, removed.row.fuse_gen, removed.fd, hold);
   LOG_IF(ERROR, !recorded.ok())
       << "inode " << id << " has a name on the backing filesystem that "
       << "a link gave it but could not record, and no row: its NFS "
@@ -4018,7 +4024,8 @@ absl::Status DirCacheFS::LinkRemoved(FuseRequest &req, InodeId src,
   // kernel still held it, which RetireRemoved made a removed object: that
   // link succeeds), and refuses a directory (EPERM).
   ctx_.events->MutationSyscallStarting(ctx_);
-  absl::Status linked = LinkFd(ctx_, caller, fd, newparent, newname);
+  absl::Status linked =
+      LinkFd(ctx_, ctx_.request, caller, fd, newparent, newname);
   MutationReturned(mutation, linked, /*journaled=*/true);
   if (!linked.ok()) {
     mutation.End();
@@ -4034,8 +4041,8 @@ absl::Status DirCacheFS::LinkRemoved(FuseRequest &req, InodeId src,
   // exception (row F1358, below: a row with no times whose RecordRelinked
   // failed), and there is no interruption point.
   CachedAttr row = removed->second.row;
-  absl::StatusOr<struct statx> relinked =
-      RecordRelinked(ctx_, mutation, src, row.fuse_gen, fd, newparent, newname);
+  absl::StatusOr<struct statx> relinked = RecordRelinked(
+      ctx_, ctx_.request, mutation, src, row.fuse_gen, fd, newparent, newname);
   mutation.End();
   // The object has a row again (or, if recording it failed, none: the
   // record still answers for it until the last FORGET). Settled here, at
@@ -6445,15 +6452,17 @@ absl::Status DirCacheFS::Create(FuseRequest &req, InodeId parent,
   absl::StatusOr<NewChild> made = CreateChild(
       parent, name,
       [&](const FileDescriptor &parent_fd) -> absl::Status {
-        absl::Status status =
-            CreateAt(ctx_, caller, parent_fd, name, open_flags, request.mode)
-                .status();
+        absl::Status status = CreateAt(ctx_, ctx_.request, caller, parent_fd,
+                                       name, open_flags, request.mode)
+                                  .status();
         bool may_be_there = (open_flags & O_EXCL) == 0;
         if (!may_be_there || StatusToErrno(status) != EEXIST) return status;
         if (req.CallerIsShownAProgram(opts_.proc_dir)) {
           return ErrnoToStatus(ELOOP, "The name to create is there");
         }
-        return OpenFileAt(ctx_, caller, parent_fd, name, open_flags).status();
+        return OpenFileAt(ctx_, ctx_.request, caller, parent_fd, name,
+                          open_flags)
+            .status();
       },
       &req, writable);
   // ELOOP: the kernel took the name for absent, and something is there. A
@@ -6999,13 +7008,14 @@ absl::Status DirCacheFS::Tmpfile(FuseRequest &req, InodeId parent,
   ASSIGN_OR_RETURN(Credentials caller, req.Caller(opts_.proc_dir));
   ASSIGN_OR_RETURN(FileDescriptor parent_fd,
                    OpenNode(ctx_, parent, O_RDONLY | O_DIRECTORY));
-  ASSIGN_OR_RETURN(FileDescriptor fd, TmpfileAt(ctx_, caller, parent_fd,
-                                                open_flags, request.mode));
+  ASSIGN_OR_RETURN(FileDescriptor fd,
+                   TmpfileAt(ctx_, ctx_.request, caller, parent_fd, open_flags,
+                             request.mode));
   // The file's shared descriptor (a brand new inode cannot have another), as
   // MakeBackingFile's.
   BackingCall("ReopenFd");
   ASSIGN_OR_RETURN(FileDescriptor shared, ReopenFd(fd, O_RDONLY | O_CLOEXEC));
-  ASSIGN_OR_RETURN(NewChild child, RecordTmpfile(ctx_, fd));
+  ASSIGN_OR_RETURN(NewChild child, RecordTmpfile(ctx_, ctx_.request, fd));
   std::optional<BackingId> registered = registrar_.Register(shared);
   BackingFile made{.fd = std::move(shared),
                    .backing_id = std::move(registered),
