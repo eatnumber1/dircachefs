@@ -63,16 +63,11 @@ Problems KeyActionProblems(std::string_view action);
 
 // What is wrong with the text of .mergify.yml: each queue must wait for the
 // check `//:presubmit` before a pull request enters and before it is submitted,
-// and submit each commit as it is, in one line. Without a comment, only the
-// label `submit` may let one in: `autoqueue` and a `queue` action of
-// `pull_request_rules` would do it too, so neither key may be there.
+// and submit each commit as it is, in one line. Only a request may let one in,
+// since nobody asks for a pull request that no reviewer read: the keys
+// `auto_merge_conditions`, `autoqueue` and `pull_request_rules` would queue one
+// without, so none may be there.
 Problems QueueProblems(std::string_view mergify);
-
-// What is wrong with submit-label.yml, which takes the label `submit` off at
-// each push, without which the queue takes commits that no reviewer read. Its
-// job is the `take-off` that .mergify.yml waits for, and its token, which may
-// write to pull requests, does nothing else: no code of the branch runs there.
-Problems LabelProblems(const Workflow &label);
 
 }  // namespace dcfs
 

@@ -38,16 +38,13 @@ submit".) The presubmit check is `//:presubmit` on GitHub, from
 `buildbuddy.yaml`: the whole presubmit over the range, with its
 builds and tests on BuildBuddy (`docs/ci.md`, "The presubmit"). When it is green
 and the change is reviewed, anyone puts the pull request into the queue (russ,
-2026-12-26: "anyone may") with the label `submit`. The label is for the cloud
-threads, whose comments to a bot are not delivered as written (russ, 2026-12-26,
-chose it over comments alone and over a queue that takes every pull request
-whose check passes). No agent writes a comment to Mergify now that the label
-works (russ, 2026-12-26: "Integration can post @mergifyio commands as me until
-the tag is ready, and then not afterwards"; the tag is the label). `docs/ci.md`
-says how a pull request that left the queue comes back. A push takes the pull
-request out of the queue, and the job `take-off` that it starts takes the label
-off, so after a push a reviewer's yes is needed again before anyone puts the
-label back.
+2026-12-26: "anyone may") by a request to Mergify's API (russ, 2026-12-30:
+"let's move to using Mergify's API as per what their guide for coding agents
+says we should do"; until then a label `submit` stood in for it, since the
+comments of cloud threads to a bot are not delivered as written). `docs/ci.md`
+has the request and says how a pull request that left the queue comes back. A
+push cancels the request or takes the pull request out of the queue, so after a
+push a reviewer's yes is needed again before anyone asks again.
 
 The queue tests the range on top of `main` and of the ranges ahead of it, and
 submits its commits by a rebase, so their ids change. Nobody waits for a turn,

@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # Mergify's merge queue (docs/ci.md, "The presubmit"). A pull request enters
-# it when somebody with write access puts the label `submit` on it, or comments
-# `@mergifyio queue`, and is submitted once the check `//:presubmit`
+# it when somebody with write access asks for it through Mergify's API, or
+# comments `@mergifyio queue`, and is submitted once the check `//:presubmit`
 # (buildbuddy.yaml) passed on what main will hold. Mergify reads
 # this file from main, so a pull request can't change the rules it is submitted
 # by.
@@ -19,21 +19,9 @@ merge_queue:
   queue_controls_comment: false
 
 merge_protections_settings:
-  # A pull request with this label enters the queue once queue_conditions hold.
-  # This works only while Merge Protections is on in Mergify's dashboard.
-  # Never `true` or a list without the label: that would submit each pull
-  # request whose check passes, whether or not anybody reviewed it.
-  #
-  # After a push, submit-label.yml takes the label off. The queue waits until
-  # it has. It asks for the job's success, not only for no failure: GitHub may
-  # never start the job, as for a push while the branch conflicts with main, and
-  # the label is then still on. It also waits while `//:presubmit` runs: a check
-  # belongs to a commit, so one that passed before, in this pull request or
-  # another, might otherwise count until the new run ends.
-  auto_merge_conditions:
-    - label = submit
-    - check-success = take-off
-    - -check-pending = //:presubmit
+  # Never `auto_merge_conditions` here: it queues pull requests by itself,
+  # whether or not anybody reviewed them. A request holds for the commits it was
+  # made for: Mergify drops it at a push (docs/ci.md, "The presubmit").
   post_comment: false
 
 queue_rules:
