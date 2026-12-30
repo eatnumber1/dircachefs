@@ -311,6 +311,7 @@ cc_library(
         "//dcfs:backing",
         "//dcfs:context",
         "//dcfs:file_handle",
+        "//dcfs:inline_io",
         "//dcfs:metadata_cache",
         "//dcfs:time_convert",
         "@absl//absl/algorithm:container",
@@ -328,6 +329,7 @@ cc_library(
         "@bedrock//bedrock:sqlite",
         "@bedrock//bedrock:status",
         "@bedrock//bedrock:syscalls",
+        "@ringwork//ringwork:co",
     ],
 )
 

@@ -34,6 +34,7 @@
 #include "dcfs/context.h"
 #include "dcfs/metadata_cache.h"
 #include "fusewire/fuse_request.h"
+#include "ringwork/co.h"
 #include "tools/parser_proof/io_ghost.h"
 #include "tools/parser_proof/xattr_ghost.h"
 #include "tools/parser_proof/xattr_read_ghost.h"
@@ -153,25 +154,26 @@ absl::StatusOr<std::optional<std::string>> GetXattr(Context &, InodeId id,
 }
 
 // The whole value, or the answer to the caller's own request.
-absl::StatusOr<std::optional<XattrBytes>> ResolveXattrForClient(
+co::Co<absl::StatusOr<std::optional<XattrBytes>>> ResolveXattrForClient(
     Context &, InodeId id, std::string_view name, size_t size, FdRef open_fd) {
   CheckMayRead(id, open_fd);
   Check(name == g_request.name && size == g_read.size, "read-of-another");
   Check(!g_read.known, "read-though-known");
-  return ReadOnce(g_read.xattr, g_read.raced ? g_read.room : Room::kEnough);
+  co_return ReadOnce(g_read.xattr, g_read.raced ? g_read.room : Room::kEnough);
 }
 
-absl::StatusOr<std::optional<XattrBytes>> ReadXattrFdSized(
-    const FileDescriptor &fd, std::string_view name, size_t size) {
+co::Co<absl::StatusOr<std::optional<XattrBytes>>> ReadXattrFdSized(
+    Context &, const FileDescriptor &fd, std::string_view name, size_t size) {
   CheckRemoved(fd);
   Check(name == g_request.name && size == g_read.size, "read-of-another");
-  return ReadOnce(g_read.xattr, g_read.room);
+  co_return ReadOnce(g_read.xattr, g_read.room);
 }
 
-absl::StatusOr<XattrBytes> ReadDerivedXattr(Context &,
-                                            const Credentials &caller,
-                                            InodeId id, std::string_view name,
-                                            size_t size, FdRef fd) {
+co::Co<absl::StatusOr<XattrBytes>> ReadDerivedXattr(Context &,
+                                                    const Credentials &caller,
+                                                    InodeId id,
+                                                    std::string_view name,
+                                                    size_t size, FdRef fd) {
   Check(id == kRequestInode && name == g_request.name && size == g_read.size,
         "read-of-another");
   CheckTheCaller(caller);
@@ -183,18 +185,17 @@ absl::StatusOr<XattrBytes> ReadDerivedXattr(Context &,
   }
   absl::StatusOr<std::optional<XattrBytes>> read =
       ReadOnce(g_read.xattr, g_read.room);
-  if (!read.ok()) return read.status();
-  if (!read->has_value()) return Refused(ENODATA);
-  return **std::move(read);
+  if (!read.ok()) co_return read.status();
+  if (!read->has_value()) co_return Refused(ENODATA);
+  co_return **std::move(read);
 }
 
-absl::StatusOr<std::optional<std::string>> RefreshXattr(Context &, InodeId id,
-                                                        std::string_view name,
-                                                        FdRef open_fd) {
+co::Co<absl::StatusOr<std::optional<std::string>>> RefreshXattr(
+    Context &, InodeId id, std::string_view name, FdRef open_fd) {
   CheckMayRead(id, open_fd);
   Check(name == kAccessAcl, "read-of-another");
   Check(!g_read.acl_known || g_read.acl.gone != 0, "read-though-known");
-  return TheAcl();
+  co_return TheAcl();
 }
 
 absl::StatusOr<std::string> ReadAclFd(const FileDescriptor &fd) {

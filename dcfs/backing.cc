@@ -309,6 +309,31 @@ absl::StatusOr<std::string> GetXattrWhole(const FileDescriptor &fd,
   return std::move(value.bytes);
 }
 
+// GetXattrOPath and GetXattrWhole for a coroutine.
+co::Co<absl::StatusOr<XattrBytes>> CoGetXattr(const FileDescriptor &fd,
+                                              std::string_view name,
+                                              size_t size) {
+  std::string path = ProcFdPath(fd);
+  if (size == 0) {
+    CO_ASSIGN_OR_RETURN(
+        size_t length, co_await co::syscalls::getxattr(path, name, nullptr, 0));
+    co_return XattrBytes{.length = length};
+  }
+  absl::FixedArray<char> buf(size);
+  CO_ASSIGN_OR_RETURN(size_t length, co_await co::syscalls::getxattr(
+                                         path, name, buf.data(), buf.size()));
+  co_return XattrBytes{.length = length,
+                       .bytes = std::string(buf.data(), length)};
+}
+co::Co<absl::StatusOr<std::string>> CoGetXattrWhole(const FileDescriptor &fd,
+                                                    std::string_view name) {
+  CO_ASSIGN_OR_RETURN(XattrBytes sized, co_await CoGetXattr(fd, name, 0));
+  if (sized.length == 0) co_return std::string();
+  CO_ASSIGN_OR_RETURN(XattrBytes value,
+                      co_await CoGetXattr(fd, name, sized.length));
+  co_return std::move(value.bytes);
+}
+
 absl::Status SetXattrOPath(const FileDescriptor &fd, std::string_view name,
                            std::span<const uint8_t> value, int flags) {
   return BackingSetxattr(ProcFdPath(fd), name, value, flags);
@@ -1994,6 +2019,16 @@ absl::StatusOr<ReachedObject> AskAttrsAtOnce(Context &ctx,
 
 }  // namespace
 
+co::Co<absl::StatusOr<FileDescriptor>> CoOpenNode(Context &ctx, InodeId id) {
+  CO_ASSIGN_OR_RETURN(AttrsQuestion question,
+                      BeginReadAttrs(ctx, id, std::nullopt));
+  absl::StatusOr<ReachedObject> answer = co_await AskAttrs(ctx, question);
+  if (id == kRootInode && answer.ok()) co_return std::move(answer->fd);
+  co_return EndOpen(ctx, id,
+                    Compared(ctx, question.snapshot, id,
+                             std::move(question.row), std::move(answer)));
+}
+
 absl::StatusOr<struct statx> StatNode(Context &ctx, InodeId id) {
   ASSIGN_OR_RETURN(AttrsQuestion question,
                    BeginReadAttrs(ctx, id, std::nullopt));
@@ -2696,6 +2731,25 @@ absl::StatusOr<const FileDescriptor *absl_nonnull> XattrFdOf(
   return &*opened;
 }
 
+// XattrFdOf for a coroutine. `open_fd` stays open over the wait.
+co::Co<absl::StatusOr<const FileDescriptor *absl_nonnull>> CoXattrFdOf(
+    Context &ctx, InodeId id, absl::optional_ref<const FileDescriptor> open_fd,
+    std::optional<FileDescriptor> &opened) {
+  if (open_fd.has_value()) co_return &*open_fd;
+  CO_ASSIGN_OR_RETURN(opened, co_await CoOpenNode(ctx, id));
+  co_return &*opened;
+}
+
+// What a read of a whole xattr says of it: nullopt if there is none.
+absl::StatusOr<std::optional<std::string>> ValueOrNone(
+    absl::StatusOr<std::string> value) {
+  if (!value.ok()) {
+    if (IsNoSuchXattr(value.status())) return std::nullopt;
+    return value.status();
+  }
+  return *std::move(value);
+}
+
 // Xattr `name` of the object `fd` (any fd, including O_PATH) refers to, read
 // whole (sized once, read once: GetXattrWhole): its value, or nullopt if it
 // does not exist.
@@ -2706,12 +2760,18 @@ absl::StatusOr<std::optional<std::string>> XattrOf(
     // Empty if the server has none: known, where no row is not.
     return ReadAclFd(fd);
   }
-  absl::StatusOr<std::string> value = GetXattrWhole(fd, name);
-  if (!value.ok()) {
-    if (IsNoSuchXattr(value.status())) return std::nullopt;
-    return value.status();
+  return ValueOrNone(GetXattrWhole(fd, name));
+}
+
+// The same for a coroutine. (An ACL that dcfs makes, which is on NFS alone, is
+// still read with blocking calls: F4157.)
+co::Co<absl::StatusOr<std::optional<std::string>>> CoXattrOf(
+    Context &ctx, const FileDescriptor &fd, std::string_view name) {
+  if (ctx.filesystem.nfs4_acls && name == kAclAccessXattr) {
+    co_return XattrOf(ctx.filesystem, fd, name);
   }
-  return *std::move(value);
+  auto keeps = KeepsRequestState(ctx);
+  co_return ValueOrNone(co_await CoGetXattrWhole(fd, name));
 }
 
 }  // namespace
@@ -2768,24 +2828,32 @@ bool IsOfKind(std::string_view name, std::string_view kind) {
 
 }  // namespace
 
-absl::StatusOr<int> ErrnoWithoutXattrHandler(const Context &ctx,
-                                             std::string_view name) {
+std::optional<int> KnownErrnoWithoutXattrHandler(const Context &ctx,
+                                                 std::string_view name) {
   for (std::string_view kind : ctx.unsupported_xattrs) {
     if (IsOfKind(name, kind)) return EOPNOTSUPP;
   }
   if (IsOfAKindAskedAtTheStart(name)) return 0;
-  ASSIGN_OR_RETURN(const FileDescriptor *absl_nonnull root, ctx.mounts.Get());
+  return std::nullopt;
+}
+
+co::Co<absl::StatusOr<int>> ErrnoWithoutXattrHandler(Context &ctx,
+                                                     std::string_view name) {
+  CO_ASSIGN_OR_RETURN(const FileDescriptor *absl_nonnull root,
+                      ctx.mounts.Get());
+  auto keeps = KeepsRequestState(ctx);
   // The prefix alone first, which no handler reads the disk for.
   if (size_t dot = name.find('.'); dot != std::string_view::npos) {
     std::string_view prefix = name.substr(0, dot + 1);
-    int error = StatusToErrno(GetXattrOPath(*root, prefix, 0).status());
+    int error = StatusToErrno((co_await CoGetXattr(*root, prefix, 0)).status());
     if (error != EOPNOTSUPP) {
-      return name == prefix && error == EINVAL ? EINVAL : 0;
+      if (name == prefix && error == EINVAL) co_return EINVAL;
+      co_return 0;
     }
   }
   // A handler may be for one name alone, as those of system.* are.
-  absl::Status asked = GetXattrOPath(*root, name, 0).status();
-  return IsXattrUnsupported(asked) ? EOPNOTSUPP : 0;
+  absl::Status asked = (co_await CoGetXattr(*root, name, 0)).status();
+  co_return IsXattrUnsupported(asked) ? EOPNOTSUPP : 0;
 }
 
 absl::StatusOr<std::vector<std::string>> DerivedXattrNames(
@@ -2801,26 +2869,38 @@ absl::StatusOr<std::vector<std::string>> DerivedXattrNames(
   return names;
 }
 
-absl::StatusOr<std::optional<std::string>> RefreshXattr(
+namespace {
+
+// Not in RefreshXattr: the style check can't name the coroutine that a
+// VLOG_IS_ON is in.
+void LogXattrNotCached(InodeId id, std::string_view name) {
+  if (VLOG_IS_ON(1)) {  // As in RecordPhase3Attrs.
+    LOG(INFO) << "inode " << id << ": not caching xattr " << EscapeBytes(name)
+              << " read concurrently with a mutation of it";
+  }
+}
+
+}  // namespace
+
+co::Co<absl::StatusOr<std::optional<std::string>>> RefreshXattr(
     Context &ctx, InodeId id, std::string_view name,
     absl::optional_ref<const FileDescriptor> open_fd) {
-  const FillSnapshot snapshot = BeginFill(ctx);
+  FillSnapshot snapshot = BeginFill(ctx);
   std::optional<FileDescriptor> opened;
-  ASSIGN_OR_RETURN(const FileDescriptor *absl_nonnull fd,
-                   XattrFdOf(ctx, id, open_fd, opened));
+  CO_ASSIGN_OR_RETURN(const FileDescriptor *absl_nonnull fd,
+                      co_await CoXattrFdOf(ctx, id, open_fd, opened));
   BackingCall(ctx, "XattrOf");
-  ASSIGN_OR_RETURN(std::optional<std::string> value,
-                   XattrOf(ctx.filesystem, *fd, name));
+  CO_ASSIGN_OR_RETURN(std::optional<std::string> value,
+                      co_await CoXattrOf(ctx, *fd, name));
   absl::StatusOr<bool> filled =
       FillXattr(ctx, snapshot, id, name,
                 value.has_value() ? std::optional<std::string_view>(*value)
                                   : std::nullopt);
   AnswerUnrecorded(ctx, id, "xattr", filled.status());
   if (filled.ok() && !*filled) {
-    VLOG(1) << "inode " << id << ": not caching xattr " << EscapeBytes(name)
-            << " read concurrently with a mutation of it";
+    LogXattrNotCached(id, name);
   }
-  return value;
+  co_return value;
 }
 
 absl::Status AccessAs(Context &ctx, const Credentials &caller, InodeId id,
@@ -2869,37 +2949,56 @@ absl::Status RecordPhase3Xattr(Context &ctx, const Mutation &mutation,
   return CachedRemoveXattr(ctx, id, name);
 }
 
-absl::StatusOr<XattrBytes> ReadDerivedXattr(
+namespace {
+
+// GetXattrOPath as `caller`, for co::Blocking: its answer is in `read`.
+int GetXattrAs(const Credentials &caller, const FileDescriptor &fd,
+               std::string_view name, size_t size,
+               absl::StatusOr<XattrBytes> &read) {
+  read = AsCaller(caller, [&] { return GetXattrOPath(fd, name, size); });
+  return 0;
+}
+
+}  // namespace
+
+co::Co<absl::StatusOr<XattrBytes>> ReadDerivedXattr(
     Context &ctx, const Credentials &caller, InodeId id, std::string_view name,
     size_t size, absl::optional_ref<const FileDescriptor> open_fd) {
   std::optional<FileDescriptor> opened;
-  ASSIGN_OR_RETURN(const FileDescriptor *absl_nonnull fd,
-                   XattrFdOf(ctx, id, open_fd, opened));
+  CO_ASSIGN_OR_RETURN(const FileDescriptor *absl_nonnull fd,
+                      co_await CoXattrFdOf(ctx, id, open_fd, opened));
   BackingCall(ctx, "ReadXattrFdSized");
-  return AsCaller(caller, [&] { return GetXattrOPath(*fd, name, size); });
+  auto keeps = KeepsRequestState(ctx);
+  absl::StatusOr<XattrBytes> read = XattrBytes();
+  // No call of co::syscalls: credentials belong to a thread, so the switch to
+  // the caller, the call and the switch back are one step on one thread.
+  absl::StatusOr<int> made = co_await co::Blocking(
+      [&] { return GetXattrAs(caller, *fd, name, size, read); });
+  CO_RETURN_IF_ERROR(made.status());
+  co_return read;
 }
 
-absl::StatusOr<std::optional<XattrBytes>> ReadXattrSized(
+co::Co<absl::StatusOr<std::optional<XattrBytes>>> ReadXattrSized(
     Context &ctx, InodeId id, std::string_view name, size_t size,
     absl::optional_ref<const FileDescriptor> open_fd) {
   std::optional<FileDescriptor> opened;
-  ASSIGN_OR_RETURN(const FileDescriptor *absl_nonnull fd,
-                   XattrFdOf(ctx, id, open_fd, opened));
-  BackingCall(ctx, "ReadXattrFdSized");
-  return ReadXattrFdSized(*fd, name, size);
+  CO_ASSIGN_OR_RETURN(const FileDescriptor *absl_nonnull fd,
+                      co_await CoXattrFdOf(ctx, id, open_fd, opened));
+  co_return co_await ReadXattrFdSized(ctx, *fd, name, size);
 }
 
-absl::StatusOr<std::optional<XattrBytes>> ResolveXattrForClient(
+co::Co<absl::StatusOr<std::optional<XattrBytes>>> ResolveXattrForClient(
     Context &ctx, InodeId id, std::string_view name, size_t size,
     absl::optional_ref<const FileDescriptor> open_fd) {
   absl::StatusOr<std::optional<std::string>> value =
-      RefreshXattr(ctx, id, name, open_fd);
+      co_await RefreshXattr(ctx, id, name, open_fd);
   if (value.ok()) {
-    if (!value->has_value()) return std::nullopt;
-    return XattrBytes{.length = (*value)->size(), .bytes = **std::move(value)};
+    if (!value->has_value()) co_return std::nullopt;
+    co_return XattrBytes{.length = (*value)->size(),
+                         .bytes = **std::move(value)};
   }
-  if (ErrnoOf(value.status()) != ERANGE) return value.status();
-  return ReadXattrSized(ctx, id, name, size, open_fd);
+  if (ErrnoOf(value.status()) != ERANGE) co_return value.status();
+  co_return co_await ReadXattrSized(ctx, id, name, size, open_fd);
 }
 
 std::string XattrListBytes(std::vector<std::string> names) {
@@ -5505,14 +5604,22 @@ absl::StatusOr<std::string> ReadAclFd(const FileDescriptor &fd) {
   return AclOf(fd, stx.stx_mode);
 }
 
-absl::StatusOr<std::optional<XattrBytes>> ReadXattrFdSized(
+co::Co<absl::StatusOr<std::optional<XattrBytes>>> ReadXattrFdSized(
     const FileDescriptor &fd, std::string_view name, size_t size) {
-  absl::StatusOr<XattrBytes> read = GetXattrOPath(fd, name, size);
+  absl::StatusOr<XattrBytes> read = co_await CoGetXattr(fd, name, size);
   if (!read.ok()) {
-    if (IsNoSuchXattr(read.status())) return std::nullopt;
-    return read.status();
+    if (IsNoSuchXattr(read.status())) co_return std::nullopt;
+    co_return read.status();
   }
-  return *std::move(read);
+  co_return *std::move(read);
+}
+
+co::Co<absl::StatusOr<std::optional<XattrBytes>>> ReadXattrFdSized(
+    Context &ctx, const FileDescriptor &fd, std::string_view name,
+    size_t size) {
+  BackingCall(ctx, "ReadXattrFdSized");
+  auto keeps = KeepsRequestState(ctx);
+  co_return co_await ReadXattrFdSized(fd, name, size);
 }
 
 absl::StatusOr<XattrBytes> ListXattrsFdSized(const FileDescriptor &fd,

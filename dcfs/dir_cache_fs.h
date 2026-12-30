@@ -804,6 +804,11 @@ class DirCacheFS : private Bookkeeping {
   // kernel was told as `mode`: ENODATA if that says as much (ModeSaysAll).
   absl::Status ReplyAcl(FuseRequest &req, InodeId id, size_t size, mode_t mode);
 
+  // What a getxattr(2) of `name` says of `id`, removed or with no such xattr in
+  // the cache, whose object is read.
+  co::Co<absl::StatusOr<std::optional<XattrBytes>>> ReadSourceXattr(
+      InodeId id, std::string_view name, size_t size);
+
   // `id`'s xattr `name` for a getxattr(2) of `size` bytes, from the cache or
   // resolved: nullopt if there is none.
   absl::StatusOr<std::optional<XattrBytes>> ReadKnownXattr(

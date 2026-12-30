@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The functions of dcfs/backing.cc, as they are, that read a symlink, an
-// object's attributes or the filesystem's size, or sync a directory, with
-// FileHandle::CoOpenQuietly (dcfs/file_handle.cc), for crux-llvm, over the
-// stubs of the opens and of the calls (read_calls_stubs.cc). One proof for
-// each, by CALL.
+// object's attributes or the filesystem's size, ask whether a kind of xattr has
+// a handler, or sync a directory, with FileHandle::CoOpenQuietly
+// (dcfs/file_handle.cc), for crux-llvm, over the stubs of the opens and of the
+// calls (read_calls_stubs.cc). One proof for each, by CALL.
 //
 // Proved, for every answer of the calls:
 // - the errno told is that of the call that failed, and none is made after it;
@@ -16,7 +16,9 @@
 //   dcfs holds, or of what the handle reaches or of the root, on that mount
 //   too;
 // - CoStatFd: every such attribute, of the descriptor that is given;
-// - these four make each call as a coroutine waits, though others are served
+// - ErrnoWithoutXattrHandler: EOPNOTSUPP exactly where the source's root has no
+//   handler for the name, of a kind that the start did not ask for;
+// - these five make each call as a coroutine waits, though others are served
 //   meanwhile: Context::request is this request's own at the end.
 //
 // Not covered: how a nodeid is opened, and that a symlink's target or
@@ -30,6 +32,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <string_view>
 #include <utility>
 
 #include "absl/status/status.h"
@@ -56,7 +59,8 @@ enum class Call : uint8_t {
   kAskSymlink,
   kReadSymlinkFd,
   kAskAttrs,
-  kStatFd
+  kStatFd,
+  kNoHandler
 };
 constexpr Call kCall = Call::CALL;
 
@@ -88,6 +92,7 @@ template <typename Answer>
 Answer AnswerOf(Context &ctx, co::Request<Answer> &request) {
   RequestState &state = ctx.request;
   g_calls.request = &state;
+  g_xattr.request = &state;
   state.unique = kReadUnique;
   request.Start();
   Check(state.unique == kReadUnique, "state-of-another");
@@ -190,6 +195,52 @@ void ProveStatFd(Context &ctx, const FileDescriptor &fd) {
   if (answer.ok()) Check(answer->stx_size == g_calls.size, "another-size");
 }
 
+// Of `name`, which is of no kind in common use, `asked` is asked of the
+// source's mount: the prefix alone, if it has one. (Not proved: that the name
+// itself is asked for after a prefix that has no handler.)
+void ProveNoHandler(Context &ctx, std::string_view name,
+                    std::string_view asked) {
+  g_xattr = {};
+  g_xattr.fd = static_cast<int>(ReadFd::kMount);
+  g_xattr.count = 1;
+  g_xattr.xattrs[0] = {.name = KnownName(asked), .value = AnyLongValue(kLong)};
+  g_xattr.error = AnyError();
+  bool by_kind = asked.ends_with('.');
+  if (Either("refused")) g_xattr.failing = 0;
+  bool none = g_xattr.failing == 0 && g_xattr.error == EOPNOTSUPP;
+  Assume(!none || !by_kind);
+  InlineIo io;
+  co::Request<absl::StatusOr<int>> request(io,
+                                           ErrnoWithoutXattrHandler(ctx, name));
+  absl::StatusOr<int> told = AnswerOf(ctx, request);
+  if (!told.ok()) {
+    Check(StatusToErrno(told.status()) == g_calls.error, "another-errno");
+    return;
+  }
+  bool bare = name == asked && by_kind && g_xattr.failing == 0 &&
+              g_xattr.error == EINVAL;
+  int right = none ? EOPNOTSUPP : 0;
+  if (bare) right = EINVAL;
+  Check(*told == right, "another-answer");
+  Check(g_xattr.calls == 1, "not-each-call");
+#ifdef VACUITY_ACCEPT
+  Check(false, "vacuity-accept");
+#endif
+#ifdef VACUITY_REFUSE
+  if (*told != 0) Check(false, "vacuity-refuse");
+#endif
+}
+
+void ProveNoHandlers(Context &ctx) {
+  if (Either("no-kind")) {
+    ProveNoHandler(ctx, "ab", "ab");
+  } else if (Either("bare")) {
+    ProveNoHandler(ctx, "a.", "a.");
+  } else {
+    ProveNoHandler(ctx, "a.b", "a.");
+  }
+}
+
 void Prove() {
   XattrContext context;
   Given fd;
@@ -208,6 +259,9 @@ void Prove() {
       break;
     case Call::kStatFd:
       ProveStatFd(context.get(), fd.value);
+      break;
+    case Call::kNoHandler:
+      ProveNoHandlers(context.get());
       break;
   }
 }
