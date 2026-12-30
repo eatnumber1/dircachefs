@@ -66,10 +66,10 @@ co::Co<absl::StatusOr<ReachedObject>> AskAttrs(Context &ctx,
 
 // NOLINTBEGIN(performance-unnecessary-value-param): the product's signature
 absl::StatusOr<struct statx> EndReadAttrs(
-    Context &ctx, AttrsQuestion question,
+    Context &, Request &request, AttrsQuestion question,
     absl::StatusOr<ReachedObject> answer) {
   Check(question.id == kLink, "other-inode");
-  Check(ctx.request.unique == kUnique, "state-of-another");
+  Check(request.unique == kUnique, "state-of-another");
   g_link.half_read = false;
   if (!answer.ok()) return answer.status();
   if (LinkFails("end-read-attrs")) return AnyDatabaseError();

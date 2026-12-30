@@ -173,7 +173,8 @@ bool IsMovedNotHidden(uint64_t ino, const NameInDirectory &name) {
 
 }  // namespace
 
-absl::StatusOr<FileDescriptor> OpenNode(Context &, InodeId id, int flags) {
+absl::StatusOr<FileDescriptor> OpenNode(Context &, Request &, InodeId id,
+                                        int flags) {
   Check(!g_hidden.as_caller, "opened-as-the-caller");
   Check(flags == (O_RDONLY | O_DIRECTORY), "directory-flags");
   Check(id == kDirectory || id == g_hidden.source_directory, "directory");
@@ -196,7 +197,7 @@ absl::StatusOr<FileDescriptor> OpenNode(Context &, InodeId id, int flags) {
 bool MayBeGone(const absl::Status &) { return g_hidden.may_be_gone; }
 
 // (is_gone_on_server_* prove that it says so of none that is there.)
-bool IsGoneOnServer(Context &, InodeId dir) {
+bool IsGoneOnServer(Context &, Request &, InodeId dir) {
   Check(dir == kDirectory, "directory");
   if (IsGone(dir) && Either("gone-is-told")) {
     g_hidden.told_gone = true;

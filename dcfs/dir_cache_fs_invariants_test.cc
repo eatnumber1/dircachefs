@@ -1977,7 +1977,7 @@ TEST_F(DirCacheFSDeathTest, UnhookedBackingSyscallInATransaction) {
   EXPECT_DEATH(
       {
         ASSERT_THAT(ctx_.db.Transaction([&]() -> absl::Status {
-          return StatFd(ctx_, fd).status();
+          return StatFd(ctx_, ctx_.request, fd).status();
         }),
                     IsOk());
       },

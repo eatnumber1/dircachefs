@@ -84,7 +84,8 @@ absl::Status Syncs(const FileDescriptor &fd, bool datasync) {
 
 }  // namespace
 
-absl::StatusOr<FileDescriptor> OpenNode(Context &, InodeId id, int flags) {
+absl::StatusOr<FileDescriptor> OpenNode(Context &, Request &, InodeId id,
+                                        int flags) {
   Check(id == kReadInode, "another-object");
   Check(flags == (O_RDONLY | O_DIRECTORY), "another-open");
   absl::Status opened = Calls("open");

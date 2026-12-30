@@ -872,7 +872,7 @@ TEST_F(AtimeTest, AFillWhileHeldRecordsNothingCurrent) {
   auto [open, fh] = Open(f, O_RDONLY);
   ASSERT_EQ(open.error, 0);
   ReadBacking(Path("f"));
-  ASSERT_THAT(RefreshAttrs(ctx_, f), IsOk());
+  ASSERT_THAT(RefreshAttrs(ctx_, ctx_.request, f), IsOk());
   ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, f));
   EXPECT_FALSE(attr.valid);
   EXPECT_EQ(Release(f, fh).error, 0);
@@ -1266,7 +1266,8 @@ TEST_F(AtimeTest, ARemovedFileHeldForReadingThatIsLinkedGetsItsHold) {
   ASSERT_GT(BackingAtime(Path("named")), before);
   ASSERT_THAT(Restart("boot",
                       [&](Context &ctx) {
-                        EXPECT_THAT(RefreshAttrs(ctx, tmp.id), IsOk());
+                        EXPECT_THAT(RefreshAttrs(ctx, ctx.request, tmp.id),
+                                    IsOk());
                       }),
               IsOk());
   struct timespec times[2] = {absl::ToTimespec(before),
@@ -1627,11 +1628,13 @@ TEST_F(AtimeTest, TheLastForgetOfAnUnsettledOutsideLinkEndsItsWrittenHold) {
   checker_->RecordViolations(true);  // The corrupt row, a finding.
   Created tmp = Tmpfile(kRootInode, O_RDWR);
   ASSERT_EQ(tmp.reply.error, 0);
-  ASSERT_OK_AND_ASSIGN(FileDescriptor outside,
-                       OpenNode(ctx_, tmp.id, O_PATH | O_NOFOLLOW));
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor outside,
+      OpenNode(ctx_, ctx_.request, tmp.id, O_PATH | O_NOFOLLOW));
   ASSERT_EQ(Release(tmp.id, tmp.fh).error, 0);  // Now a removed object.
-  ASSERT_OK_AND_ASSIGN(FileDescriptor root,
-                       OpenNode(ctx_, kRootInode, O_RDONLY | O_DIRECTORY));
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor root,
+      OpenNode(ctx_, ctx_.request, kRootInode, O_RDONLY | O_DIRECTORY));
   ASSERT_THAT(BackingLinkat(outside, "", root, "named", AT_EMPTY_PATH), IsOk());
   ASSERT_TRUE(fs_->bookkeeping().IsRemoved(tmp.id)) << "its record failed";
   std::unique_ptr<AtLookupEnd> corrupt = CorruptRowAtLookupEnd(tmp.id);
@@ -1700,11 +1703,13 @@ TEST_F(AtimeTest, AStoreWhoseLastForgetFailedIsNotTrustedAfterAPowerLoss) {
   checker_->RecordViolations(true);  // The corrupt row, a finding.
   Created tmp = Tmpfile(kRootInode, O_RDWR);
   ASSERT_EQ(tmp.reply.error, 0);
-  ASSERT_OK_AND_ASSIGN(FileDescriptor outside,
-                       OpenNode(ctx_, tmp.id, O_PATH | O_NOFOLLOW));
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor outside,
+      OpenNode(ctx_, ctx_.request, tmp.id, O_PATH | O_NOFOLLOW));
   ASSERT_EQ(Release(tmp.id, tmp.fh).error, 0);  // Now a removed object.
-  ASSERT_OK_AND_ASSIGN(FileDescriptor root,
-                       OpenNode(ctx_, kRootInode, O_RDONLY | O_DIRECTORY));
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor root,
+      OpenNode(ctx_, ctx_.request, kRootInode, O_RDONLY | O_DIRECTORY));
   ASSERT_THAT(BackingLinkat(outside, "", root, "named", AT_EMPTY_PATH), IsOk());
   std::unique_ptr<AtLookupEnd> corrupt = CorruptRowAtLookupEnd(tmp.id);
   Lookup(kRootInode, "named");
@@ -1801,7 +1806,7 @@ TEST_F(AtimeTest, AFailedOpenKeepsTheHoldOfAFailedRecord) {
   set_immutable(true);
   EXPECT_EQ(Open(f, O_WRONLY).first.error, -EPERM);
   set_immutable(false);
-  ASSERT_THAT(RefreshAttrs(ctx_, f), IsOk());
+  ASSERT_THAT(RefreshAttrs(ctx_, ctx_.request, f), IsOk());
   ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, f));
   EXPECT_FALSE(attr.valid);
 }
@@ -2962,7 +2967,7 @@ class IdmappedSourceTest : public ListingAtimeTest {
 
   // Takes what the test changed on the source for d's row and its names.
   void ReadAgain() {
-    ASSERT_THAT(RefreshAttrs(ctx_, d_), IsOk());
+    ASSERT_THAT(RefreshAttrs(ctx_, ctx_.request, d_), IsOk());
     ASSERT_THAT(ListAndProbe(ctx_, d_), IsOk());
   }
 
@@ -3067,7 +3072,7 @@ TEST_F(IdmappedSourceTest, NorOneReadAsTheSettingsChanged) {
 TEST_F(IdmappedSourceTest, ARequestFollowsAChangeOfTheSettings) {
   StartOverDirectoryOf(0);
   ASSERT_OK_AND_ASSIGN(InodeId f, Id("f", d_));
-  ASSERT_THAT(RefreshAttrs(ctx_, f), IsOk());
+  ASSERT_THAT(RefreshAttrs(ctx_, ctx_.request, f), IsOk());
   ctx_.overflow_ids = {.uid = kOtherOverflow, .gid = kOtherOverflow};
   ctx_.owner_is_mapped[d_] = true;
   ASSERT_THAT(RefuseTheRecord(), IsOk());

@@ -219,15 +219,16 @@ absl::Status ReconcileAttrs(Context &ctx, FillSnapshot snapshot, InodeId id,
 // row kept the same way; so is an ESTALE of the root. The check's
 // statx fetches every cached attribute, so a matching object is also passed
 // through ReconcileAttrs.
-absl::StatusOr<FileDescriptor> OpenNode(Context &ctx, InodeId id, int flags);
+absl::StatusOr<FileDescriptor> OpenNode(Context &ctx, Request &request,
+                                        InodeId id, int flags);
 // The same for the descriptor that serves programs' opens. Where the removal of
 // a held file renames it (BackingFilesystem::removal_renames_held_files), which
 // the backing knows by the name that it is held by, it is opened by the name
 // that the cache has, if that leads to it: so the program keeps the file when
 // the name goes. If the cache has none, it first asks for the names that it has
 // lost (AskForLostNames). Else by its handle.
-absl::StatusOr<FileDescriptor> OpenNodeToServe(Context &ctx, InodeId id,
-                                               int flags);
+absl::StatusOr<FileDescriptor> OpenNodeToServe(Context &ctx, Request &request,
+                                               InodeId id, int flags);
 // Where the cache has no name of `id`: looks up the names that it holds as
 // unknown, as after a change whose outcome it could not record, until one leads
 // to `id`. Each is recorded, so none is asked for twice, and a directory that
@@ -246,13 +247,14 @@ bool MayBeGone(const absl::Status &status);
 // also where that cannot be told: ESTALE alone does not say it. The client asks
 // the server for each name anew, and no row changes, so this may run inside an
 // open of another object.
-bool IsGoneOnServer(Context &ctx, InodeId dir);
+bool IsGoneOnServer(Context &ctx, Request &request, InodeId dir);
 // Whether OpenNode's error `status` comes of a stale handle whose row it kept.
 bool OfAStaleHandle(const absl::Status &status);
 
 // Fresh attributes of `id` from the backing filesystem (STATX_BASIC_STATS
 // and STATX_BTIME). Does not update the cache. Its errors are OpenNode's.
-absl::StatusOr<struct statx> StatNode(Context &ctx, InodeId id);
+absl::StatusOr<struct statx> StatNode(Context &ctx, Request &request,
+                                      InodeId id);
 
 // What a handle reaches now: a descriptor on it, its attributes, every one the
 // cache stores, and its generation, 0 if that cannot be told or the inode
@@ -288,11 +290,13 @@ absl::StatusOr<AttrsQuestion> BeginReadAttrs(
 co::Co<absl::StatusOr<ReachedObject>> AskAttrs(Context &ctx,
                                                const AttrsQuestion &question);
 // `answer` is told only if it is of the object of the question's row.
-absl::StatusOr<struct statx> EndReadAttrs(Context &ctx, AttrsQuestion question,
+absl::StatusOr<struct statx> EndReadAttrs(Context &ctx, Request &request,
+                                          AttrsQuestion question,
                                           absl::StatusOr<ReachedObject> answer);
 
 // OpenNode with O_PATH | O_NOFOLLOW, for a coroutine.
-co::Co<absl::StatusOr<FileDescriptor>> CoOpenNode(Context &ctx, InodeId id);
+co::Co<absl::StatusOr<FileDescriptor>> CoOpenNode(Context &ctx,
+                                                  Request &request, InodeId id);
 
 // Whether the kernel may change `id` with no request, the one statement of
 // it: dcfs holds it open (Context::open_files: unknown on read,
@@ -326,7 +330,7 @@ absl::Status AskAgainForNamesOfClient(Context &ctx, InodeId dir);
 // flight while the statx was under way, nothing is recorded. Either way,
 // if `fetched` is given it receives the statx, for the caller to answer
 // from (so it never depends on the cache having recorded it).
-absl::Status RefreshAttrs(Context &ctx, InodeId id,
+absl::Status RefreshAttrs(Context &ctx, Request &request, InodeId id,
                           struct statx *absl_nullable fetched = nullptr);
 
 // As RefreshAttrs, but statx's an fd the caller already has open on `id`
@@ -448,7 +452,8 @@ absl::Status Phase3Step(Context &ctx, std::string_view op,
 // would store values marked unknown that nothing reads as current
 // (formal/dcfs_atime.tla: HeldRead, WritingFill). The inode is pinned, so
 // the statx needs no disk access.
-absl::StatusOr<struct statx> ReadAttrsFromFd(Context &ctx, InodeId id,
+absl::StatusOr<struct statx> ReadAttrsFromFd(Context &ctx, Request &request,
+                                             InodeId id,
                                              const FileDescriptor &fd);
 // Tells the protocol events of such a read, which gave `stx`.
 void NoteHeldAttrsRead(Context &ctx, InodeId id, const struct statx &stx);
@@ -1411,7 +1416,8 @@ absl::StatusOr<bool> PinGone(Context &ctx, Request &request,
 
 // statx of `fd` (the attributes RefreshAttrs would record), its hidden links
 // not counted.
-absl::StatusOr<struct statx> StatFd(Context &ctx, const FileDescriptor &fd);
+absl::StatusOr<struct statx> StatFd(Context &ctx, Request &request,
+                                    const FileDescriptor &fd);
 // The same, for a coroutine, and the backing call is noted.
 co::Co<absl::StatusOr<struct statx>> CoStatFd(Context &ctx, Request &request,
                                               const FileDescriptor &fd);

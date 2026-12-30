@@ -30,7 +30,7 @@ absl::StatusOr<struct statx> StatHeld(
     absl::SourceLocation site = absl::SourceLocation::current()) {
   ctx.NoteBackingCall(ctx.request, "StatFd");
   ctx.events->BackingCall(ctx, "StatFd", site);
-  return StatFd(ctx, held);
+  return StatFd(ctx, ctx.request, held);
 }
 
 }  // namespace

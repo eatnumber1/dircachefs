@@ -102,7 +102,8 @@ absl::StatusOr<struct stat> WhatIsThere() {
 
 }  // namespace
 
-absl::StatusOr<FileDescriptor> OpenNode(Context &, InodeId id, int flags) {
+absl::StatusOr<FileDescriptor> OpenNode(Context &, Request &, InodeId id,
+                                        int flags) {
   Check(!g_calls.as_caller, "opened-as-the-caller");
   absl::Status may = MayFail("open");
   if (!may.ok()) return may;

@@ -84,9 +84,11 @@ struct RawStatx {
   uintptr_t status;
   struct statx value;
 };
-RawStatx StatxOfOpen(Context &ctx, InodeId id, const int &fd) __asm__(
-    "_ZN4dcfs15ReadAttrsFromFdERNS_7ContextElRKN7bedrock14FileDescriptorE");
-RawStatx StatxOfOpen(Context &ctx, InodeId id, const int &fd) {
+RawStatx
+StatxOfOpen(Context &ctx, Request &, InodeId id, const int &fd) __asm__(
+    "_ZN4dcfs15ReadAttrsFromFdERNS_7ContextERNS_7RequestElRKN7bedrock14Fi"
+    "leDescriptorE");
+RawStatx StatxOfOpen(Context &ctx, Request &, InodeId id, const int &fd) {
   Check(id == g_open.id, "read-inode");
   CheckIsOpen(fd);
   Check(MayBeWritten(ctx), "read-after-the-writes-ended");

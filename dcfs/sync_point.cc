@@ -458,7 +458,7 @@ absl::StatusOr<bool> SyncPoint::Try(
     Context &ctx, const DirtyRow &object,
     absl::FunctionRef<absl::Status(const FileDescriptor &)> sync) {
   absl::StatusOr<FileDescriptor> fd =
-      OpenNode(ctx, object.id,
+      OpenNode(ctx, ctx.request, object.id,
                O_RDONLY | O_NONBLOCK | O_NOFOLLOW |
                    (S_ISDIR(object.mode) ? O_DIRECTORY : 0));
   if (!fd.ok()) {

@@ -179,30 +179,34 @@ RawAttr TheRow(Context &, InodeId id) {
   return {status, attr};
 }
 
-RawStatx StatOfFd(Context &, const FileDescriptor &fd) __asm__(
-    "_ZN4dcfs6StatFdERNS_7ContextERKN7bedrock14FileDescriptorE");
-RawStatx StatOfFd(Context &, const FileDescriptor &fd) {
+RawStatx StatOfFd(Context &, Request &, const FileDescriptor &fd) __asm__(
+    "_ZN4dcfs6StatFdERNS_7ContextERNS_7RequestERKN7bedrock14FileDescripto"
+    "rE");
+RawStatx StatOfFd(Context &, Request &, const FileDescriptor &fd) {
   Check(g_getattr.removed && NumberOf(fd) == kRequestRemovedFd, "descriptor");
   Reads(kRequestInode, ReadBy::kRemovedFd);
   return Answers();
 }
 co::Co<absl::StatusOr<struct statx>> CoStatFd(Context &ctx, Request &,
                                               const FileDescriptor &fd) {
-  co_return StatFd(ctx, fd);
+  co_return StatFd(ctx, ctx.request, fd);
 }
 
-RawStatx AttrsFromFd(Context &, InodeId id, const FileDescriptor &fd) __asm__(
-    "_ZN4dcfs15ReadAttrsFromFdERNS_7ContextElRKN7bedrock14FileDescriptorE");
-RawStatx AttrsFromFd(Context &, InodeId id, const FileDescriptor &fd) {
+RawStatx
+AttrsFromFd(Context &, Request &, InodeId id, const FileDescriptor &fd) __asm__(
+    "_ZN4dcfs15ReadAttrsFromFdERNS_7ContextERNS_7RequestElRKN7bedrock14Fi"
+    "leDescriptorE");
+RawStatx AttrsFromFd(Context &, Request &, InodeId id,
+                     const FileDescriptor &fd) {
   bool open = NumberOf(fd) == kRequestOpenFd;
   Check(open || NumberOf(fd) == kGetattrHeldFd, "descriptor");
   Reads(id, open ? ReadBy::kOpenFd : ReadBy::kHeldFd);
   return Answers();
 }
 
-RawStatx StatOfNode(Context &,
-                    InodeId id) __asm__("_ZN4dcfs8StatNodeERNS_7ContextEl");
-RawStatx StatOfNode(Context &, InodeId id) {
+RawStatx StatOfNode(Context &, Request &, InodeId id) __asm__(
+    "_ZN4dcfs8StatNodeERNS_7ContextERNS_7RequestEl");
+RawStatx StatOfNode(Context &, Request &, InodeId id) {
   Reads(id, ReadBy::kHandle);
   return Answers();
 }

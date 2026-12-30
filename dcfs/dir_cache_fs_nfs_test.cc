@@ -1206,7 +1206,7 @@ TEST_F(NamesBelowTest, AnUpdateWithTheNameStillSetForgetsWhatWasRecorded) {
     SCOPED_TRACE(record);
     ASSERT_NO_FATAL_FAILURE(StartAgain({}));
     ASSERT_OK_AND_ASSIGN(x_, Id("x", mp_));
-    ASSERT_THAT(RefreshAttrs(ctx_, x_), IsOk());
+    ASSERT_THAT(RefreshAttrs(ctx_, ctx_.request, x_), IsOk());
     ASSERT_THAT(SetClosedMountpoints(db_, record), IsOk());
     ASSERT_NO_FATAL_FAILURE(StartAgain({"mp"}));
     EXPECT_FALSE(Known(x_));

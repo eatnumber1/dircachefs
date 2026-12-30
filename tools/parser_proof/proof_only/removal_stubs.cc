@@ -614,7 +614,7 @@ RawRemovedRead RemovedStatx(Context &, Request &, InodeId id) {
 }
 
 // What harness_refresh_attrs.cc proves of it.
-absl::Status RefreshAttrs(Context &, InodeId id,
+absl::Status RefreshAttrs(Context &, Request &, InodeId id,
                           struct statx *absl_nullable fetched) {
   Check(!g_removal.in_flight && g_removal.transactions == 0, "refresh-early");
   Check(id == g_removal.parent && fetched == nullptr, "refresh-inode");
@@ -632,7 +632,7 @@ absl::Status RefreshAttrs(Context &, InodeId id,
 }
 
 // The descriptor on the child, which only the time before the syscall can give.
-absl::StatusOr<FileDescriptor> OpenNode(Context &, InodeId id, int) {
+absl::StatusOr<FileDescriptor> OpenNode(Context &, Request &, InodeId id, int) {
   Check(id == g_removal.child && g_removal.counted, "hold-inode");
   Check(!g_removal.renames_held && !g_removal.held, "hold-not-allowed");
   Check(!g_removal.backing.asked && g_removal.in_flight, "hold-too-late");

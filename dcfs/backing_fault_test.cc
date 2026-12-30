@@ -1211,7 +1211,7 @@ TEST_F(BackingBtimeFaultTest, PoisonedProbeDoesNotStaleALiveObject) {
                        LookupOrPopulate(ctx_, kRootInode, "file"));
   GetFaultState().btime_fault = BtimeFault::kNone;
   ASSERT_EQ(looked.kind, LookupResult::Kind::kFound);
-  EXPECT_THAT(OpenNode(ctx_, file, O_PATH), IsOk());
+  EXPECT_THAT(OpenNode(ctx_, ctx_.request, file, O_PATH), IsOk());
 }
 
 // Birth-time design note T4 (C1c): a listing whose child statx is poisoned
@@ -1223,7 +1223,7 @@ TEST_F(BackingBtimeFaultTest, PoisonedListingDoesNotStaleALiveObject) {
                        LookupOrPopulate(ctx_, kRootInode, "file"));
   GetFaultState().btime_fault = BtimeFault::kNone;
   ASSERT_EQ(looked.kind, LookupResult::Kind::kFound);
-  EXPECT_THAT(OpenNode(ctx_, looked.id, O_PATH), IsOk());
+  EXPECT_THAT(OpenNode(ctx_, ctx_.request, looked.id, O_PATH), IsOk());
 }
 
 // Birth-time design note T9 (C3): a probe reporting a known 0,0 (the epoch,
@@ -1237,7 +1237,8 @@ TEST_F(BackingBtimeFaultTest, VerifyTellsAnEpochZeroBirthTimeFromAnother) {
   GetFaultState().btime_fault = BtimeFault::kKnownZero;
   ASSERT_OK_AND_ASSIGN(InodeId file, Id("file"));
   GetFaultState().btime_fault = BtimeFault::kNone;
-  absl::StatusOr<FileDescriptor> reopened = OpenNode(ctx_, file, O_PATH);
+  absl::StatusOr<FileDescriptor> reopened =
+      OpenNode(ctx_, ctx_.request, file, O_PATH);
   EXPECT_EQ(StatusToErrno(reopened.status()), stale) << reopened.status();
 }
 
@@ -1247,9 +1248,9 @@ TEST_F(BackingBtimeFaultTest, VerifyTellsAnEpochZeroBirthTimeFromAnother) {
 TEST_F(BackingBtimeFaultTest, PoisonedRefreshDoesNotStaleALiveObject) {
   ASSERT_OK_AND_ASSIGN(InodeId file, Id("file"));
   GetFaultState().btime_fault = BtimeFault::kPoison;
-  ASSERT_THAT(RefreshAttrs(ctx_, file, nullptr), IsOk());
+  ASSERT_THAT(RefreshAttrs(ctx_, ctx_.request, file, nullptr), IsOk());
   GetFaultState().btime_fault = BtimeFault::kNone;
-  EXPECT_THAT(OpenNode(ctx_, file, O_PATH), IsOk());
+  EXPECT_THAT(OpenNode(ctx_, ctx_.request, file, O_PATH), IsOk());
 }
 
 // A symlink whose target cannot be read fails its lookup, as its readlink
@@ -1321,16 +1322,16 @@ TEST_F(BackingBtimeFaultTest, ProbeCarriesNoUnreportedBirthTime) {
 // stored in the root row.
 TEST_F(BackingBtimeFaultTest, RootRefreshKeepsOnlyAReportedBirthTime) {
   using BtimeValue = std::optional<std::pair<int64_t, int64_t>>;
-  ASSERT_THAT(RefreshAttrs(ctx_, kRootInode, nullptr), IsOk());
+  ASSERT_THAT(RefreshAttrs(ctx_, ctx_.request, kRootInode, nullptr), IsOk());
   ASSERT_OK_AND_ASSIGN(BtimeValue reported, RootBtime());
   ASSERT_TRUE(reported.has_value()) << "the backing reports no birth time";
   GetFaultState().btime_fault = BtimeFault::kPoison;
-  ASSERT_THAT(RefreshAttrs(ctx_, kRootInode, nullptr), IsOk());
+  ASSERT_THAT(RefreshAttrs(ctx_, ctx_.request, kRootInode, nullptr), IsOk());
   GetFaultState().btime_fault = BtimeFault::kNone;
   ASSERT_OK_AND_ASSIGN(BtimeValue poisoned, RootBtime());
   EXPECT_EQ(poisoned, reported);
   GetFaultState().btime_fault = BtimeFault::kOmit;
-  ASSERT_THAT(RefreshAttrs(ctx_, kRootInode, nullptr), IsOk());
+  ASSERT_THAT(RefreshAttrs(ctx_, ctx_.request, kRootInode, nullptr), IsOk());
   GetFaultState().btime_fault = BtimeFault::kNone;
   ASSERT_OK_AND_ASSIGN(poisoned, RootBtime());
   EXPECT_EQ(poisoned, reported);
@@ -1360,7 +1361,7 @@ TEST_F(BackingBtimeFaultTest, IdentityResolvedTellsAnEpochZeroRowFromAnother) {
       IsOk());
   // The reopen is the fault-free one: the identity statx reports the
   // object's own birth time, another known value than 0,0.
-  OpenNode(ctx_, file, O_PATH).IgnoreError();
+  OpenNode(ctx_, ctx_.request, file, O_PATH).IgnoreError();
   std::vector<std::string> lines = IdentLines(file);
   ASSERT_THAT(lines, Contains(HasSubstr("\"ev\":\"resolve\"")));
   EXPECT_THAT(lines, Contains(HasSubstr("\"bt\":\"other\"")));
@@ -1387,7 +1388,7 @@ TEST_F(BackingBtimeFaultTest, IdentityCheckZeroesAnUnreportedBirthTime) {
   IdentityCapture capture;
   ctx_.events = &capture;
   GetFaultState().btime_fault = BtimeFault::kPoison;
-  ASSERT_THAT(OpenNode(ctx_, file, O_PATH), IsOk());
+  ASSERT_THAT(OpenNode(ctx_, ctx_.request, file, O_PATH), IsOk());
   GetFaultState().btime_fault = BtimeFault::kNone;
   EXPECT_THAT(capture.check,
               Optional(AllOf(Field(&IdentityCheck::outcome,
@@ -1409,7 +1410,8 @@ TEST_F(BackingBtimeFaultTest, MismatchWithAnUnreportedBirthTimeIsEstale) {
   IdentityCapture capture;
   ctx_.events = &capture;
   GetFaultState().btime_fault = BtimeFault::kOmit;
-  absl::StatusOr<FileDescriptor> reopened = OpenNode(ctx_, file, O_PATH);
+  absl::StatusOr<FileDescriptor> reopened =
+      OpenNode(ctx_, ctx_.request, file, O_PATH);
   GetFaultState().btime_fault = BtimeFault::kNone;
   EXPECT_EQ(StatusToErrno(reopened.status()), stale) << reopened.status();
   EXPECT_THAT(capture.check,

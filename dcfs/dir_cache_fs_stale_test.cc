@@ -168,7 +168,7 @@ TEST_F(EstaleParentTest, ADirectoryAndAGoneFileWithNoNameAreStale) {
   OpenByHandleFailures() = {ESTALE};
   EXPECT_EQ(Getattr(e_).first.error, -ESTALE);
   EXPECT_THAT(OpenByHandleFailures(), IsEmpty());
-  EXPECT_THAT(OpenNode(ctx_, e_, O_RDONLY | O_DIRECTORY), IsOk());
+  EXPECT_THAT(OpenNode(ctx_, ctx_.request, e_, O_RDONLY | O_DIRECTORY), IsOk());
   ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("d/f"), 0), IsOk());
   for (int i = 0; i < 2; ++i) {
     EXPECT_EQ(Getattr(f_).first.error, -ESTALE);
@@ -656,9 +656,10 @@ TEST_F(GoneRowsTest, AForgetLetsGoOfAFileWhoseDeleteWasRefused) {
   {
     RefusedDeletes refused(db_);
     EXPECT_EQ(Unlink(kRootInode, "one").error, 0);
-    EXPECT_THAT(OpenNode(ctx_, one, O_PATH | O_NOFOLLOW), IsOk());
+    EXPECT_THAT(OpenNode(ctx_, ctx_.request, one, O_PATH | O_NOFOLLOW), IsOk());
     Forget(one, 1);
-    EXPECT_THAT(OpenNode(ctx_, one, O_PATH | O_NOFOLLOW).status(), Not(IsOk()));
+    EXPECT_THAT(OpenNode(ctx_, ctx_.request, one, O_PATH | O_NOFOLLOW).status(),
+                Not(IsOk()));
     ASSERT_TRUE(HasRow(one));
   }
   EXPECT_EQ(Unlink(kRootInode, "two").error, 0);
@@ -737,7 +738,7 @@ TEST_F(GoneRowsTest, ACutRemovalLeavesARowThatServesNothing) {
       SyncfsHook() = {};
       EXPECT_THAT(LookupOrPopulate(ctx, d_, "f"),
                   IsOkAndHolds(IsLookup(LookupResult::Kind::kNegative)));
-      EXPECT_EQ(StatusToErrno(StatNode(ctx, f_).status()), ESTALE);
+      EXPECT_EQ(StatusToErrno(StatNode(ctx, ctx.request, f_).status()), ESTALE);
     };
     ASSERT_THAT(Restart(boot, then), IsOk());
     ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, f_));
@@ -757,7 +758,7 @@ TEST_F(GoneRowsTest, ALiveFileNotReadAtTheStartKeepsItsHandle) {
     OpenByHandleFailures() = {ESTALE};
     auto then = [&](Context &ctx) {
       EXPECT_THAT(OpenByHandleFailures(), IsEmpty());
-      ASSERT_THAT(RefreshAttrs(ctx, f_), IsOk());
+      ASSERT_THAT(RefreshAttrs(ctx, ctx.request, f_), IsOk());
       ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx, f_));
       EXPECT_EQ(attr.st.st_mode & ALLPERMS, kChangedMode);
       EXPECT_THAT(LookupOrPopulate(ctx, d_, "f"),
@@ -884,7 +885,8 @@ TEST_F(GoneRowsTest, ARemovalThatAPowerLossUndidKeepsTheRow) {
     ASSERT_THAT(SetCleanShutdown(db_, false), IsOk());
     ASSERT_THAT(Restart(next,
                         [&](Context &ctx) {
-                          EXPECT_THAT(RefreshAttrs(ctx, f_), IsOk());
+                          EXPECT_THAT(RefreshAttrs(ctx, ctx.request, f_),
+                                      IsOk());
                         }),
                 IsOk());
     EXPECT_THAT(LinksRecorded(f_), IsOkAndHolds(1));
@@ -977,8 +979,9 @@ TEST_F(GoneRowsTest, ALinkEndsTheRetryOfARefusedDelete) {
   Start();
   Created unnamed = Tmpfile(kRootInode, O_RDWR);
   ASSERT_EQ(unnamed.reply.error, 0);
-  ASSERT_OK_AND_ASSIGN(FileDescriptor kept,
-                       OpenNode(ctx_, unnamed.id, O_RDONLY | O_CLOEXEC));
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor kept,
+      OpenNode(ctx_, ctx_.request, unnamed.id, O_RDONLY | O_CLOEXEC));
   {
     RefusedDeletes refused(db_);
     EXPECT_EQ(Release(unnamed.id, unnamed.fh).error, 0);
@@ -1062,15 +1065,17 @@ TEST_F(GoneRowsTest, ARefusedDeleteOfAFileLinkedOutsideIsNotTriedAgain) {
   Start();
   Created unnamed = Tmpfile(kRootInode, O_RDWR);
   ASSERT_EQ(unnamed.reply.error, 0);
-  ASSERT_OK_AND_ASSIGN(FileDescriptor outside,
-                       OpenNode(ctx_, unnamed.id, O_PATH | O_NOFOLLOW));
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor outside,
+      OpenNode(ctx_, ctx_.request, unnamed.id, O_PATH | O_NOFOLLOW));
   {
     RefusedDeletes refused(db_);
     ASSERT_EQ(Release(unnamed.id, unnamed.fh).error, 0);
   }
   ASSERT_TRUE(HasRow(unnamed.id));
-  ASSERT_OK_AND_ASSIGN(FileDescriptor root,
-                       OpenNode(ctx_, kRootInode, O_RDONLY | O_DIRECTORY));
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor root,
+      OpenNode(ctx_, ctx_.request, kRootInode, O_RDONLY | O_DIRECTORY));
   ASSERT_THAT(BackingLinkat(outside, "", root, "named", AT_EMPTY_PATH), IsOk());
   auto [lookup, entry] = Lookup(kRootInode, "named");
   ASSERT_EQ(lookup.error, 0);
@@ -1145,7 +1150,7 @@ TEST_F(HandleOfNoRowTest, TheNextStartKeepsAFileWithNoNameUnknown) {
   Forget(f, 1);
   auto still_unknown = [&](Context &ctx) {
     EXPECT_TRUE(ctx.unnamed_rows);
-    ASSERT_THAT(RefreshAttrs(ctx, f), IsOk());
+    ASSERT_THAT(RefreshAttrs(ctx, ctx.request, f), IsOk());
     EXPECT_THAT(KnownOutside(ctx, f), IsOkAndHolds(false));
   };
   ASSERT_THAT(Restart("boot", still_unknown), IsOk());

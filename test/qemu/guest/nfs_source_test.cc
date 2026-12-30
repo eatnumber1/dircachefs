@@ -233,7 +233,7 @@ class NfsSourceTest : public DcfsCthon04Test {
     RETURN_IF_ERROR(
         Startup(ctx, ctx.request, std::move(root), kBootId, mount_id_));
     if (!fill) return absl::OkStatus();
-    RETURN_IF_ERROR(RefreshAttrs(ctx, kRootInode));
+    RETURN_IF_ERROR(RefreshAttrs(ctx, ctx.request, kRootInode));
     ASSIGN_OR_RETURN(ClientObject child,
                      ObjectAt(absl::StrCat(source, "/", child_)));
     return UpsertInode(ctx, child.handle, child.stx, /*backing_gen=*/0)

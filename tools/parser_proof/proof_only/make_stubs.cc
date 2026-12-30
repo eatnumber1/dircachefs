@@ -124,9 +124,11 @@ Raw<EntryReply> EntryOfTmpfile(void *absl_nonnull, InodeId id,
   return Answer("entry", Entry(id));
 }
 // absl::StatusOr<FileDescriptor> (open_stubs.cc, RawFd).
-RawFd OpenParent(Context &, InodeId,
-                 int) __asm__("_ZN4dcfs8OpenNodeERNS_7ContextEli");
-RawFd OpenParent(Context &, InodeId, int) { return NewFd("open-parent"); }
+RawFd OpenParent(Context &, Request &, InodeId,
+                 int) __asm__("_ZN4dcfs8OpenNodeERNS_7ContextERNS_7RequestEli");
+RawFd OpenParent(Context &, Request &, InodeId, int) {
+  return NewFd("open-parent");
+}
 RawFd MakeUnnamed(Context &, Request &, const Credentials &, const int &parent, int, uint32_t) __asm__(
     "_ZN4dcfs9TmpfileAtERNS_7ContextERNS_"
     "7RequestERKN7bedrock11CredentialsERKNS4_"

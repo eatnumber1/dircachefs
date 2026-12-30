@@ -197,9 +197,9 @@ absl::Status Unheld(absl::Status failed) {
 // NOLINTBEGIN(misc-use-internal-linkage): the linker resolves the names that
 // are given by `__asm__`.
 
-RawFd OpenByHandle(Context &, InodeId id,
-                   int) __asm__("_ZN4dcfs15OpenNodeToServeERNS_7ContextEli");
-RawFd OpenByHandle(Context &, InodeId id, int flags) {
+RawFd OpenByHandle(Context &, Request &, InodeId id, int) __asm__(
+    "_ZN4dcfs15OpenNodeToServeERNS_7ContextERNS_7RequestEli");
+RawFd OpenByHandle(Context &, Request &, InodeId id, int flags) {
   Check(id == g_open.id, "open-inode");
   g_open.read_flags = flags;
   RawFd raw = NewFd("open-by-handle");
@@ -391,9 +391,10 @@ struct RawStatx {
   uintptr_t status;
   struct statx value;
 };
-RawStatx OpenStatx(Context &ctx, const int &fd) __asm__(
-    "_ZN4dcfs6StatFdERNS_7ContextERKN7bedrock14FileDescriptorE");
-RawStatx OpenStatx(Context &, const int &fd) {
+RawStatx OpenStatx(Context &ctx, Request &, const int &fd) __asm__(
+    "_ZN4dcfs6StatFdERNS_7ContextERNS_7RequestERKN7bedrock14FileDescripto"
+    "rE");
+RawStatx OpenStatx(Context &, Request &, const int &fd) {
   CheckIsOpen(fd);
   ++g_open.statxes;
   g_open.stx = ReadTheFile();
