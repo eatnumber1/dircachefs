@@ -315,7 +315,7 @@ absl::StatusOr<bool> SyncPoint::WriteData(Context &ctx, const DirtyRow &row) {
   bool fsyncs = times_held_back_;
   std::string_view call = fsyncs ? "fsync" : "sync_file_range";
   return Try(ctx, row, [&](const FileDescriptor &fd) {
-    ctx.NoteBackingCall(call);
+    ctx.NoteBackingCall(ctx.request, call);
     ctx.events->BackingCall(ctx, call, absl::SourceLocation::current());
     return fsyncs ? FsyncFd(fd, /*datasync=*/false) : BackingWriteOut(fd);
   });
@@ -339,7 +339,7 @@ absl::StatusOr<SyncPoint::Looked> SyncPoint::SyncWritten(Context &ctx,
   ASSIGN_OR_RETURN(
       bool synced, scope.Finish(Try(ctx, row, [&](const FileDescriptor &fd) {
         ctx.events->ObjectSyncing(ctx, row.id);
-        ctx.NoteBackingCall("fsync");
+        ctx.NoteBackingCall(ctx.request, "fsync");
         ctx.events->BackingCall(ctx, "fsync", absl::SourceLocation::current());
         return FsyncFd(fd, /*datasync=*/false);
       })));
@@ -493,7 +493,7 @@ absl::StatusOr<bool> SyncPoint::FsyncAndClear(Context &ctx,
   ASSIGN_OR_RETURN(bool synced, Try(ctx, object, [&](const FileDescriptor &fd) {
                      // Model: the sync request's first step (S1From).
                      ctx.events->ObjectSyncing(ctx, object.id);
-                     ctx.NoteBackingCall("fsync");
+                     ctx.NoteBackingCall(ctx.request, "fsync");
                      ctx.events->BackingCall(ctx, "fsync",
                                              absl::SourceLocation::current());
                      return FsyncFd(fd, /*datasync=*/false);

@@ -15,23 +15,28 @@
 namespace dcfs {
 
 // The wrapped function (external linkage: the linker resolves this name).
-absl::Status RealCheckInterrupted(Context &ctx, InterruptionPoint point) asm(
-    "__real__ZN4dcfs16CheckInterruptedERNS_7ContextENS_17InterruptionPointE");
+absl::Status
+RealCheckInterrupted(Context &ctx, const Request &request, InterruptionPoint point) asm(
+    "__real__ZN4dcfs16CheckInterruptedERNS_7ContextERKNS_7RequestENS_"
+    "17InterruptionPointE");
 
 // NOLINTBEGIN(misc-use-internal-linkage): the linker resolves this name, so it
 // must be external
-absl::Status WrapCheckInterrupted(Context &ctx, InterruptionPoint point) asm(
-    "__wrap__ZN4dcfs16CheckInterruptedERNS_7ContextENS_17InterruptionPointE");
+absl::Status
+WrapCheckInterrupted(Context &ctx, const Request &request, InterruptionPoint point) asm(
+    "__wrap__ZN4dcfs16CheckInterruptedERNS_7ContextERKNS_7RequestENS_"
+    "17InterruptionPointE");
 // NOLINTEND(misc-use-internal-linkage)
-absl::Status WrapCheckInterrupted(Context &ctx, InterruptionPoint point) {
+absl::Status WrapCheckInterrupted(Context &ctx, const Request &request,
+                                  InterruptionPoint point) {
   [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
       calls asm(
           "__dcfs_wrapper_calls_"
-          "_ZN4dcfs16CheckInterruptedERNS_7ContextENS_17InterruptionPointE"){
-          WrapperScope::kScenario, ""};
+          "_ZN4dcfs16CheckInterruptedERNS_7ContextERKNS_7RequestENS_"
+          "17InterruptionPointE"){WrapperScope::kScenario, ""};
   calls.Fired();
   // The interrupt it saw, which the caller then ignores.
-  RealCheckInterrupted(ctx, point).IgnoreError();
+  RealCheckInterrupted(ctx, request, point).IgnoreError();
   return absl::OkStatus();
 }
 

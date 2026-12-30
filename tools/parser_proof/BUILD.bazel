@@ -2617,7 +2617,7 @@ CACHE_STUBS = [
 FILL_BEGINS = "    const FillSnapshot snapshot = BeginFill(ctx);\n"
 
 STATX_BY_FD = (
-    "    BackingCall(ctx, \"statx\");\n" +
+    "    BackingCall(ctx, ctx.request, \"statx\");\n" +
     "    ASSIGN_OR_RETURN(struct statx stx, StatFd(ctx, fd));\n"
 )
 
@@ -3040,7 +3040,7 @@ REMOVAL_STUBS = LOG_STUBS + SMALL_TABLE_STUB + [
     "_ZN4dcfs14MayStoreUnseenERKNS_7ContextElj",
     "_ZN4dcfs15ReadPhase3AttrsERNS_7ContextElN4absl12lts_2026081712optional" +
     "_refIKN7bedrock14FileDescriptorEEE",
-    "_ZN4dcfs16CheckInterruptedERNS_7ContextENS_17InterruptionPointE",
+    "_ZN4dcfs16CheckInterruptedERNS_7ContextERKNS_7RequestENS_17InterruptionPointE",
     "_ZN4dcfs16LookupOrPopulateERNS_7ContextElNSt3__117basic_string_viewIcN" +
     "S2_11char_traitsIcEEEE",
     "_ZN4dcfs16MarkAttrsUnknownERNS_7ContextEl",
@@ -3126,7 +3126,7 @@ call_proof(
             "looks-for-an-interrupt",
             "  // Phase 2: the backing unlinkat (RemoveName). On failure " +
             "(ENOTEMPTY, EBUSY,\n",
-            "  RETURN_IF_ERROR(CheckInterrupted(ctx_, " +
+            "  RETURN_IF_ERROR(CheckInterrupted(ctx_, ctx_.request, " +
             "InterruptionPoint(\"a\")));\n" +
             "  // Phase 2: the backing unlinkat (RemoveName). On failure " +
             "(ENOTEMPTY, EBUSY,\n",
@@ -8412,7 +8412,7 @@ call_proof(
         (
             "recorded_at_once",
             "recorded",
-            "  BackingCall(ctx, \"XattrOf\");\n" +
+            "  BackingCall(ctx, ctx.request, \"XattrOf\");\n" +
             "  return XattrOf(ctx.filesystem, *fd, name);",
             "  InlineIo io;\n" +
             "  co::Request<absl::StatusOr<std::optional<std::string>>> request(\n" +
@@ -8915,7 +8915,7 @@ XATTR_REQUEST_REPLACED = (LOG_STUBS + SMALL_TABLE_STUB +
      "14FileDescriptorEEE"),
     ("_ZN4dcfs16BeginXattrChangeERNS_7ContextElNSt3__117basic_string_viewI" +
      "cNS2_11char_traitsIcEEEE"),
-    "_ZN4dcfs16CheckInterruptedERNS_7ContextENS_17InterruptionPointE",
+    "_ZN4dcfs16CheckInterruptedERNS_7ContextERKNS_7RequestENS_17InterruptionPointE",
     "_ZN4dcfs16MarkAttrsUnknownERNS_7ContextEl",
     ("_ZN4dcfs17CachedRemoveXattrERNS_7ContextElNSt3__117basic_string_view" +
      "IcNS2_11char_traitsIcEEEE"),
@@ -9188,7 +9188,7 @@ call_proof(
             "looks-for-an-interrupt",
             "  // Phase 2: the backing syscall, reusing this inode's " +
             "shared backing fd\n",
-            "  RETURN_IF_ERROR(CheckInterrupted(ctx_, " +
+            "  RETURN_IF_ERROR(CheckInterrupted(ctx_, ctx_.request, " +
             "InterruptionPoint(\"a\")));\n" +
             "  // Phase 2: the backing syscall, reusing this inode's " +
             "shared backing fd\n",
@@ -9964,7 +9964,7 @@ SETATTR_DEPS = [
                     "an_interrupt_looked_for",
                     "looks-for-an-interrupt",
                     "  // Phase 2: the syscall(s) themselves.\n",
-                    "  RETURN_IF_ERROR(CheckInterrupted(ctx_, " +
+                    "  RETURN_IF_ERROR(CheckInterrupted(ctx_, ctx_.request, " +
                     "InterruptionPoint(\"a\")));\n" +
                     "  // Phase 2: the syscall(s) themselves.\n",
                 ),
@@ -10682,7 +10682,7 @@ call_proof(
             "looks-for-an-interrupt",
             "  // Phase 2: ENODATA (already removed, or never existed) " +
             "passes straight\n",
-            "  RETURN_IF_ERROR(CheckInterrupted(ctx_, " +
+            "  RETURN_IF_ERROR(CheckInterrupted(ctx_, ctx_.request, " +
             "InterruptionPoint(\"a\")));\n" +
             "  // Phase 2: ENODATA (already removed, or never existed) " +
             "passes straight\n",
@@ -11041,7 +11041,7 @@ call_proof(
             "an_interrupt_looked_for",
             "looks-for-an-interrupt",
             "  return AccessAs(ctx_, caller, id, mode, OpenFdOf(id));\n",
-            "  RETURN_IF_ERROR(CheckInterrupted(ctx_, " +
+            "  RETURN_IF_ERROR(CheckInterrupted(ctx_, ctx_.request, " +
             "InterruptionPoint(\"a\")));\n" +
             "  return AccessAs(ctx_, caller, id, mode, OpenFdOf(id));\n",
         ),
@@ -14343,9 +14343,9 @@ call_proof(
         (
             "synced_again_after_a_failure",
             "called-after-a-failure",
-            "  BackingCall(ctx, \"FsyncFd\");\n" +
+            "  BackingCall(ctx, ctx.request, \"FsyncFd\");\n" +
             "  return FsyncFd(fd, datasync);\n",
-            "  BackingCall(ctx, \"FsyncFd\");\n" +
+            "  BackingCall(ctx, ctx.request, \"FsyncFd\");\n" +
             "  absl::Status synced = FsyncFd(fd, datasync);\n" +
             "  return synced.ok() ? synced : FsyncFd(fd, datasync);\n",
         ),
@@ -14358,9 +14358,9 @@ call_proof(
         (
             "a_failed_sync_passed_over",
             "another-errno",
-            "  BackingCall(ctx, \"FsyncFd\");\n" +
+            "  BackingCall(ctx, ctx.request, \"FsyncFd\");\n" +
             "  return FsyncFd(fd, datasync);\n",
-            "  BackingCall(ctx, \"FsyncFd\");\n" +
+            "  BackingCall(ctx, ctx.request, \"FsyncFd\");\n" +
             "  FsyncFd(fd, datasync).IgnoreError();\n" +
             "  return absl::OkStatus();\n",
         ),
@@ -15235,9 +15235,9 @@ call_proof(
             "answer-not-durable",
             "  if (ctx.syncfs_fails_if_stopped) return absl::OkStatus()" +
             ";\n" +
-            "  BackingCall(ctx, \"fsync\");\n",
+            "  BackingCall(ctx, ctx.request, \"fsync\");\n",
             "  if (ctx.backing_calls != 0) return absl::OkStatus();\n" +
-            "  BackingCall(ctx, \"fsync\");\n",
+            "  BackingCall(ctx, ctx.request, \"fsync\");\n",
         ),
         (
             "read_only_taken_for_durable",
@@ -16136,7 +16136,7 @@ OPEN_STUBS = [
     "_ZN4dcfs15HasMutationMarkERNS_7ContextEl",
     "_ZN4dcfs15MarkWrittenHeldERNS_7ContextEl",
     "_ZN4dcfs15OpenNodeToServeERNS_7ContextEli",
-    "_ZN4dcfs16CheckInterruptedERNS_7ContextENS_17InterruptionPointE",
+    "_ZN4dcfs16CheckInterruptedERNS_7ContextERKNS_7RequestENS_17InterruptionPointE",
     "_ZN4dcfs16SampleWriteErrorERKNS_7ContextEl",
     "_ZN4dcfs6IsHeldERNS_7ContextEl",
     "_ZN4dcfs6StatFdERNS_7ContextERKN7bedrock14FileDescriptorE",
@@ -16527,7 +16527,7 @@ call_proof(
             "looks-for-an-interrupt",
             "  // Whether this open put `id` in holds_ (its " +
             "undo takes it out).\n",
-            "  RETURN_IF_ERROR(CheckInterrupted(ctx_, " +
+            "  RETURN_IF_ERROR(CheckInterrupted(ctx_, ctx_.request, " +
             "InterruptionPoint(\"a\")));\n" +
             "  // Whether this open put `id` in holds_ (its " +
             "undo takes it out).\n",
@@ -25871,7 +25871,7 @@ DATA_STUBS = [
     "_ZN4dcfs15ReadPhase3XattrERNS_7ContextElNSt3__117basic_string_viewIcNS" +
     "2_11char_traitsIcEEEEN4absl12lts_2026081712optional_refIKN7bedrock14Fi" +
     "leDescriptorEEE",
-    "_ZN4dcfs16CheckInterruptedERNS_7ContextENS_17InterruptionPointE",
+    "_ZN4dcfs16CheckInterruptedERNS_7ContextERKNS_7RequestENS_17InterruptionPointE",
     "_ZN4dcfs17RecordPhase3AttrsERNS_7ContextERKNS_8MutationElRK5statx",
     "_ZN4dcfs17RecordPhase3XattrERNS_7ContextERKNS_8MutationElNSt3__117basi" +
     "c_string_viewIcNS5_11char_traitsIcEEEERKNS5_8optionalINS5_12basic_stri" +
@@ -25939,7 +25939,7 @@ call_proof(
             "looks-for-an-interrupt",
             "  // Phase 2: through the write descriptor, which is there " +
             "while a file without\n",
-            "  RETURN_IF_ERROR(CheckInterrupted(ctx_, " +
+            "  RETURN_IF_ERROR(CheckInterrupted(ctx_, ctx_.request, " +
             "InterruptionPoint(\"a\")));\n" +
             "  // Phase 2: through the write descriptor, which is there " +
             "while a file without\n",
@@ -26285,7 +26285,7 @@ call_proof(
             "an_interrupt_looked_for",
             "looks-for-an-interrupt",
             "  BackingCall(\"CopyFileRangeFd\");\n",
-            "  RETURN_IF_ERROR(CheckInterrupted(ctx_, " +
+            "  RETURN_IF_ERROR(CheckInterrupted(ctx_, ctx_.request, " +
             "InterruptionPoint(\"a\")));\n" +
             "  BackingCall(\"CopyFileRangeFd\");\n",
         ),
@@ -26560,7 +26560,7 @@ call_proof(
             "looks-for-an-interrupt",
             "  RETURN_IF_ERROR(SyncOpenFile(found, " +
             "request.datasync));\n",
-            "  RETURN_IF_ERROR(CheckInterrupted(ctx_, " +
+            "  RETURN_IF_ERROR(CheckInterrupted(ctx_, ctx_.request, " +
             "InterruptionPoint(\"a\")));\n" +
             "  RETURN_IF_ERROR(SyncOpenFile(found, " +
             "request.datasync));\n",
@@ -26807,7 +26807,7 @@ call_proof(
             "  BackingCall(\"IoctlFd\");\n" +
             "  if (mutation.has_value()) " +
             "ctx_.events->MutationSyscallStarting(ctx_);\n",
-            "  RETURN_IF_ERROR(CheckInterrupted(ctx_, " +
+            "  RETURN_IF_ERROR(CheckInterrupted(ctx_, ctx_.request, " +
             "InterruptionPoint(\"a\")));\n" +
             "  BackingCall(\"IoctlFd\");\n" +
             "  if (mutation.has_value()) " +
@@ -27267,7 +27267,7 @@ NAMES_STUBS = LOG_STUBS + SMALL_TABLE_STUB + NO_SQLITE_STUBS + [
     "_ZN4dcfs14MayStoreUnseenERKNS_7ContextElj",
     "_ZN4dcfs15ReadPhase3AttrsERNS_7ContextElN4absl12lts_2026081712optional" +
     "_refIKN7bedrock14FileDescriptorEEE",
-    "_ZN4dcfs16CheckInterruptedERNS_7ContextENS_17InterruptionPointE",
+    "_ZN4dcfs16CheckInterruptedERNS_7ContextERKNS_7RequestENS_17InterruptionPointE",
     "_ZN4dcfs16LookupOrPopulateERNS_7ContextElNSt3__117basic_string_viewIcN" +
     "S2_11char_traitsIcEEEE",
     "_ZN4dcfs16MarkAttrsUnknownERNS_7ContextEl",
@@ -27343,7 +27343,7 @@ RENAME_PLANTS = {
             "looks-for-an-interrupt",
             "  // Phase 2: the backing renameat2. On failure " +
             "(EXDEV, ENOTEMPTY, EEXIST\n",
-            "  RETURN_IF_ERROR(CheckInterrupted(ctx_, " +
+            "  RETURN_IF_ERROR(CheckInterrupted(ctx_, ctx_.request, " +
             "InterruptionPoint(\"a\")));\n" +
             "  // Phase 2: the backing renameat2. On failure " +
             "(EXDEV, ENOTEMPTY, EEXIST\n",
@@ -28147,7 +28147,7 @@ LINK_PLANTS = {
             "looks-for-an-interrupt",
             "  // Phase 2: the backing linkat. On failure " +
             "(EEXIST, EXDEV, ...)\n",
-            "  RETURN_IF_ERROR(CheckInterrupted(ctx_, " +
+            "  RETURN_IF_ERROR(CheckInterrupted(ctx_, ctx_.request, " +
             "InterruptionPoint(\"a\")));\n" +
             "  // Phase 2: the backing linkat. On failure " +
             "(EEXIST, EXDEV, ...)\n",
@@ -28727,7 +28727,7 @@ MAKE_PLANTS = {
             "looks-for-an-interrupt",
             "  // Phase 2: the op-specific backing syscall, " +
             "against a parent fd opened\n",
-            "  RETURN_IF_ERROR(CheckInterrupted(ctx_, " +
+            "  RETURN_IF_ERROR(CheckInterrupted(ctx_, ctx_.request, " +
             "InterruptionPoint(\"a\")));\n" +
             "  // Phase 2: the op-specific backing syscall, " +
             "against a parent fd opened\n",
@@ -29894,11 +29894,11 @@ NAME_CALLS = {
                 "opened_a_third_time",
                 "a-third-open",
                 "newparent, O_RDONLY | O_DIRECTORY));\n" +
-                "  BackingCall(ctx, \"renameat2\");\n",
+                "  BackingCall(ctx, ctx.request, \"renameat2\");\n",
                 "newparent, O_RDONLY | O_DIRECTORY));\n" +
                 "  RETURN_IF_ERROR(OpenNode(ctx, parent, O_RDONLY)" +
                 ".status());\n" +
-                "  BackingCall(ctx, \"renameat2\");\n",
+                "  BackingCall(ctx, ctx.request, \"renameat2\");\n",
             ),
             (
                 "directories_swapped",
@@ -29943,8 +29943,8 @@ NAME_CALLS = {
                 "without_its_capabilities",
                 "capabilities",
                 "  judged.Add(CAP_FOWNER);\n" +
-                "  BackingCall(ctx, \"linkat\");",
-                "  BackingCall(ctx, \"linkat\");",
+                "  BackingCall(ctx, ctx.request, \"linkat\");",
+                "  BackingCall(ctx, ctx.request, \"linkat\");",
             ),
             (
                 "through_a_symlink",
@@ -30062,8 +30062,8 @@ NAME_CALLS = {
             (
                 "a_device_not_made",
                 "no-syscall",
-                "  BackingCall(ctx, \"mknodat\");\n",
-                "  BackingCall(ctx, \"mknodat\");\n" +
+                "  BackingCall(ctx, ctx.request, \"mknodat\");\n",
+                "  BackingCall(ctx, ctx.request, \"mknodat\");\n" +
                 "  if (rdev == 1) return absl::OkStatus();\n",
             ),
             (
@@ -30858,8 +30858,8 @@ HIDDEN_STEPS = {
                 "the_client_is_believed_of_a_name_in_doubt",
                 "believed-the-client",
                 "  RETURN_IF_ERROR(AskForNamesAgain(ctx, from_fd));\n" +
-                "  BackingCall(ctx, \"openat, ",
-                "  BackingCall(ctx, \"openat, ",
+                "  BackingCall(ctx, ctx.request, \"openat, ",
+                "  BackingCall(ctx, ctx.request, \"openat, ",
             ),
             (
                 "no_doubt_of_the_old_name",
@@ -32788,7 +32788,7 @@ PARENT_OF_STUBS = [
     "_ZN4dcfs18IoctlAllowingOPathILm2148034049EQ17IoctlWithArgumentIXT_E" +
     "EEEN4absl12lts_202608176StatusERKN7bedrock14FileDescriptorENS4_12Io" +
     "ctlRequestIXT_EE8ArgumentE",
-    "_ZN4dcfs16CheckInterruptedERNS_7ContextENS_17InterruptionPointE",
+    "_ZN4dcfs16CheckInterruptedERNS_7ContextERKNS_7RequestENS_17InterruptionPointE",
     "_ZN4dcfs16GetAttrAndHandleERNS_7ContextEl",
     "_ZN4dcfs16MarkAttrsUnknownERNS_7ContextEl",
     "_ZN4dcfs18StatxTimesAreTimesERK5statx",
@@ -32828,19 +32828,19 @@ PARENT_OF_PLANTS = [
     (
         "interrupted_after_the_snapshot",
         "interrupted-late",
-        "    RETURN_IF_ERROR(CheckInterrupted(ctx, *interruption_point));\n" +
+        "    RETURN_IF_ERROR(CheckInterrupted(ctx, ctx.request, *interruption_point));\n" +
         "  }\n  const FillSnapshot snapshot = BeginFill(ctx);\n",
         "  }\n  const FillSnapshot snapshot = BeginFill(ctx);\n" +
         "  if (interruption_point.has_value()) {\n" +
-        "    RETURN_IF_ERROR(CheckInterrupted(ctx, *interruption_point));\n" +
+        "    RETURN_IF_ERROR(CheckInterrupted(ctx, ctx.request, *interruption_point));\n" +
         "  }\n",
     ),
     (
         "an_interrupt_passed_over",
         "found-though-interrupted",
-        "    RETURN_IF_ERROR(CheckInterrupted(ctx, *interruption_point));\n" +
+        "    RETURN_IF_ERROR(CheckInterrupted(ctx, ctx.request, *interruption_point));\n" +
         "  }\n  const FillSnapshot snapshot = BeginFill(ctx);\n",
-        "    CheckInterrupted(ctx, *interruption_point).IgnoreError();\n" +
+        "    CheckInterrupted(ctx, ctx.request, *interruption_point).IgnoreError();\n" +
         "  }\n  const FillSnapshot snapshot = BeginFill(ctx);\n",
     ),
     (
@@ -33848,7 +33848,7 @@ call_proof(
     auto keeps = KeepsRequestState(ctx);
     size = co_await co::syscalls::fstatvfs(*mount_fd);
   }
-  BackingCall(ctx, "fstatvfs");
+  BackingCall(ctx, ctx.request, "fstatvfs");
   co_return size;
 """,
         ),

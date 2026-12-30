@@ -317,7 +317,7 @@ class RemovedIdentities {
 
 // What belongs to one request, and not to the cache. Context has that of the
 // request that runs now.
-struct RequestState {
+struct Request {
   // The `unique` of the FUSE request, 0 outside one (the join key of the
   // kernel's trace: docs/plan/notes/kernel-tracing-2026-10-31.md, "The join:
   // dcfs's events carry `unique`, nodeid and names"). SessionLoop::ServeMessage
@@ -527,7 +527,7 @@ struct Context {
   // null; not owned.
   ProtocolEvents *absl_nonnull events = &NoProtocolEvents();
   // Of the request that runs now, or of none.
-  RequestState request = {};
+  Request request = {};
   // The kernel's FUSE caches, for the attributes it keeps after a file
   // attribute set (fusewire/kernel_cache.h): SessionLoop in the daemon, never
   // in unit tests unless they set one. Never null; not owned.
@@ -546,12 +546,12 @@ struct Context {
   // How often the backing filesystem was reached so far, in a request or not
   // (each ProtocolEvents::BackingCall site).
   uint64_t backing_calls = 0;
-  void NoteBackingCall(std::string_view what) {
+  void NoteBackingCall(Request &of, std::string_view what) {
     ++backing_calls;
-    ++request.backing_calls;
-    if (request.first_backing_call.empty()) {
-      request.first_backing_call = what;
-      request.first_backing_at = now();
+    ++of.backing_calls;
+    if (of.first_backing_call.empty()) {
+      of.first_backing_call = what;
+      of.first_backing_at = now();
     }
   }
 };

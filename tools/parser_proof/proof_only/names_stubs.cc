@@ -786,7 +786,7 @@ bool Mutation::Owns(InodeId id) const {
 // NOLINTEND(readability-convert-member-functions-to-static)
 
 // No such request looks for its interrupt: it is served to its end.
-absl::Status CheckInterrupted(Context &, InterruptionPoint) {
+absl::Status CheckInterrupted(Context &, const Request &, InterruptionPoint) {
   Check(false, "looks-for-an-interrupt");
   return absl::OkStatus();
 }

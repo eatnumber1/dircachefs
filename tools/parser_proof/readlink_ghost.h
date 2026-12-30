@@ -23,7 +23,7 @@ inline constexpr int64_t kLink = 7;
 // The descriptor that dcfs keeps of it once it is removed.
 inline constexpr int kLinkFd = 3;
 
-// The number of the request (RequestState::unique).
+// The number of the request (Request::unique).
 inline constexpr uint64_t kUnique = 5;
 
 struct ReadlinkGhost {

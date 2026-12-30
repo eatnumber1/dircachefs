@@ -17,7 +17,7 @@
 
 namespace dcfs {
 
-struct RequestState;
+struct Request;
 
 inline constexpr size_t kMostXattrs = 2;
 inline constexpr size_t kMostXattrBytes = 3;
@@ -103,7 +103,7 @@ struct XattrGhost {
 
   // The request, whose state another may have during a call that is waited for,
   // where a coroutine is proved.
-  RequestState *absl_nullable request = nullptr;
+  Request *absl_nullable request = nullptr;
 };
 // The stubs' own state is named proof_, which the module keeps (crux.bzl).
 extern XattrGhost g_xattr __asm__("proof_xattr_ghost");

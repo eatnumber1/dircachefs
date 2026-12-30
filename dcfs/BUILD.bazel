@@ -3386,7 +3386,7 @@ BEGIN_CREATE = "_ZN4dcfs11BeginCreateERNS_7ContextElNSt3__117basic_string_viewIc
 
 UNLINK_AT = "_ZN4dcfs8UnlinkAtERNS_7ContextERKN7bedrock11CredentialsElNSt3__117basic_string_viewIcNS6_11char_traitsIcEEEEi"
 
-CHECK_INTERRUPTED = "_ZN4dcfs16CheckInterruptedERNS_7ContextENS_17InterruptionPointE"
+CHECK_INTERRUPTED = "_ZN4dcfs16CheckInterruptedERNS_7ContextERKNS_7RequestENS_17InterruptionPointE"
 
 DIR_CACHE_FS_FAULTS = {
     "skip_mark_unknown": dict(

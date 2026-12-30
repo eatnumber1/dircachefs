@@ -352,7 +352,7 @@ class DirCacheFS : private Bookkeeping {
   // Called by the request handler after a request that reached the backing
   // filesystem (fuse_dispatch.cc): logs at INFO if the one before it was more
   // than kIdleThreshold before `at`, when the request first reached the
-  // backing (RequestState::first_backing_at; "idle": see docs/design.md,
+  // backing (Request::first_backing_at; "idle": see docs/design.md,
   // "Logging").
   void NoteBackingAccess(std::string_view what, absl::Time at);
   static constexpr absl::Duration kIdleThreshold = absl::Seconds(60);
@@ -456,7 +456,7 @@ class DirCacheFS : private Bookkeeping {
   void BackingCall(
       std::string_view what,
       absl::SourceLocation site = absl::SourceLocation::current()) const {
-    ctx_.NoteBackingCall(what);
+    ctx_.NoteBackingCall(ctx_.request, what);
     ctx_.events->BackingCall(ctx_, what, site);
   }
 

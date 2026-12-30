@@ -90,7 +90,7 @@ void CheckTold(const absl::Status &told, int calls) {
 // What `request` answers, whose calls each answer at once here.
 template <typename Answer>
 Answer AnswerOf(Context &ctx, co::Request<Answer> &request) {
-  RequestState &state = ctx.request;
+  Request &state = ctx.request;
   g_calls.request = &state;
   g_xattr.request = &state;
   state.unique = kReadUnique;

@@ -11,8 +11,9 @@
 
 namespace dcfs {
 
-absl::Status CheckInterrupted(Context &ctx, InterruptionPoint point) {
-  if (!ctx.request.interrupts->Interrupted()) return absl::OkStatus();
+absl::Status CheckInterrupted(Context &ctx, const Request &request,
+                              InterruptionPoint point) {
+  if (!request.interrupts->Interrupted()) return absl::OkStatus();
   // Model: Interrupt.
   ctx.events->Interrupted(ctx);
   return ErrnoToStatus(EINTR, absl::StrCat("Interrupted before ", point));

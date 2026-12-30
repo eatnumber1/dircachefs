@@ -50,7 +50,7 @@ co::Co<absl::StatusOr<ReachedObject>> AskAttrs(Context &ctx,
   Check(question.id == kLink, "other-inode");
   Check(!g_link.held || IsHeld(question.held), "other-descriptor");
   g_link.half_read = true;
-  RequestState state = ctx.request;
+  Request state = ctx.request;
   absl::StatusOr<int> read =
       co_await co::Blocking([] { return LinkIsRead("ask-attrs"); });
   ctx.request = state;
