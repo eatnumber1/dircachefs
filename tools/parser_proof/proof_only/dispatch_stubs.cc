@@ -146,36 +146,36 @@ absl::Status DirCacheFS::Link(Request &, FuseRequest &req, InodeId src,
                              .numbers = {static_cast<uint64_t>(newparent)},
                              .texts = {newname}});
 }
-absl::Status DirCacheFS::Open(FuseRequest &req, InodeId id,
+absl::Status DirCacheFS::Open(Request &, FuseRequest &req, InodeId id,
                               const OpenRequest &request) {
   return KeepAndAnswer(req, {.op = Op::kOpen, .node = id, .request = &request});
 }
-absl::Status DirCacheFS::Read(FuseRequest &req, InodeId ino,
+absl::Status DirCacheFS::Read(Request &, FuseRequest &req, InodeId ino,
                               const ReadRequest &request) {
   return KeepAndAnswer(req,
                        {.op = Op::kRead, .node = ino, .request = &request});
 }
-absl::Status DirCacheFS::Write(FuseRequest &req, InodeId ino,
+absl::Status DirCacheFS::Write(Request &, FuseRequest &req, InodeId ino,
                                const WriteRequest &request) {
   return KeepAndAnswer(req,
                        {.op = Op::kWrite, .node = ino, .request = &request});
 }
-absl::Status DirCacheFS::Flush(FuseRequest &req, InodeId ino,
+absl::Status DirCacheFS::Flush(Request &, FuseRequest &req, InodeId ino,
                                const FlushRequest &request) {
   return KeepAndAnswer(req,
                        {.op = Op::kFlush, .node = ino, .request = &request});
 }
-absl::Status DirCacheFS::Release(FuseRequest &req, InodeId ino,
+absl::Status DirCacheFS::Release(Request &, FuseRequest &req, InodeId ino,
                                  const ReleaseRequest &request) {
   return KeepAndAnswer(req,
                        {.op = Op::kRelease, .node = ino, .request = &request});
 }
-absl::Status DirCacheFS::Fsync(FuseRequest &req, InodeId ino,
+absl::Status DirCacheFS::Fsync(Request &, FuseRequest &req, InodeId ino,
                                const FsyncRequest &request) {
   return KeepAndAnswer(req,
                        {.op = Op::kFsync, .node = ino, .request = &request});
 }
-absl::Status DirCacheFS::Opendir(FuseRequest &req, InodeId id,
+absl::Status DirCacheFS::Opendir(Request &, FuseRequest &req, InodeId id,
                                  const OpendirRequest &request) {
   return KeepAndAnswer(req,
                        {.op = Op::kOpendir, .node = id, .request = &request});
@@ -234,35 +234,37 @@ absl::Status DirCacheFS::Access(FuseRequest &req, InodeId ino, int mask) {
   return KeepAndAnswer(
       req, {.op = Op::kAccess, .node = ino, .numbers = {Number(mask)}});
 }
-absl::Status DirCacheFS::Create(FuseRequest &req, InodeId parent,
+absl::Status DirCacheFS::Create(Request &, FuseRequest &req, InodeId parent,
                                 const CreateRequest &request) {
   return KeepAndAnswer(
       req, {.op = Op::kCreate, .node = parent, .request = &request});
 }
-absl::Status DirCacheFS::Fallocate(FuseRequest &req, InodeId id,
+absl::Status DirCacheFS::Fallocate(Request &, FuseRequest &req, InodeId id,
                                    const FallocateRequest &request) {
   return KeepAndAnswer(req,
                        {.op = Op::kFallocate, .node = id, .request = &request});
 }
-absl::Status DirCacheFS::CopyFileRange(FuseRequest &req, InodeId ino_in,
+absl::Status DirCacheFS::CopyFileRange(Request &, FuseRequest &req,
+                                       InodeId ino_in,
                                        const CopyFileRangeRequest &request) {
   return KeepAndAnswer(
       req, {.op = Op::kCopyFileRange, .node = ino_in, .request = &request});
 }
-absl::Status DirCacheFS::Lseek(FuseRequest &req, InodeId ino,
+absl::Status DirCacheFS::Lseek(Request &, FuseRequest &req, InodeId ino,
                                const LseekRequest &request) {
   return KeepAndAnswer(req,
                        {.op = Op::kLseek, .node = ino, .request = &request});
 }
-absl::Status DirCacheFS::Ioctl(FuseRequest &req, InodeId id, unsigned int cmd,
-                               uint64_t arg, unsigned int flags,
-                               std::string_view in, size_t out_size) {
+absl::Status DirCacheFS::Ioctl(Request &, FuseRequest &req, InodeId id,
+                               unsigned int cmd, uint64_t arg,
+                               unsigned int flags, std::string_view in,
+                               size_t out_size) {
   return KeepAndAnswer(req, {.op = Op::kIoctl,
                              .node = id,
                              .numbers = {cmd, arg, flags, out_size},
                              .texts = {in}});
 }
-absl::Status DirCacheFS::Tmpfile(FuseRequest &req, InodeId parent,
+absl::Status DirCacheFS::Tmpfile(Request &, FuseRequest &req, InodeId parent,
                                  const TmpfileRequest &request) {
   return KeepAndAnswer(
       req, {.op = Op::kTmpfile, .node = parent, .request = &request});

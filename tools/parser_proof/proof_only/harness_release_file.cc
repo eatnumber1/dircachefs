@@ -374,7 +374,8 @@ void Prove() {
   g_log = {.named = kLines};
 
   Storage<FuseRequest> request;
-  absl::Status answer = fs.Release(request.value, kId, {.fh = kHandle});
+  absl::Status answer =
+      fs.Release(fs.context().request, request.value, kId, {.fh = kHandle});
 
   SharedFd now = SharedFdOf(fs, kId);
   Check(g_open.replies == 1, "no-reply");

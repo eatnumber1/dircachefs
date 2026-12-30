@@ -52,7 +52,7 @@ absl::Status Request(DirCacheFS &fs, FuseRequest &request) {
   parent = kBoundary;
   g_names.error = ENOTSUP;
 #endif
-  return fs.Tmpfile(request, parent,
+  return fs.Tmpfile(fs.context().request, request, parent,
                     {.flags = g_names.flags, .mode = S_IFREG | g_names.mode});
 }
 

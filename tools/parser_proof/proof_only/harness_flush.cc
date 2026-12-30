@@ -75,7 +75,8 @@ void Prove() {
   g_open.failed = false;
 
   Storage<FuseRequest> request;
-  absl::Status answer = fs.Flush(request.value, kId, {.fh = kHandle});
+  absl::Status answer =
+      fs.Flush(fs.context().request, request.value, kId, {.fh = kHandle});
 
   bool asks = writable && world.ctx().filesystem.flushes_at_close;
   Check(g_flush.flushes == (asks ? 1 : 0), "server-asked");

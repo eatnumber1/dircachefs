@@ -213,18 +213,20 @@ class DirCacheFS : private Bookkeeping {
   absl::Status Link(Request &request, FuseRequest &req, InodeId src,
                     InodeId newparent, std::string_view newname);
 
-  absl::Status Open(FuseRequest &req, InodeId id, const OpenRequest &request);
-  absl::Status Read(FuseRequest &req, InodeId ino, const ReadRequest &request);
-  absl::Status Write(FuseRequest &req, InodeId ino,
+  absl::Status Open(Request &state, FuseRequest &req, InodeId id,
+                    const OpenRequest &request);
+  absl::Status Read(Request &state, FuseRequest &req, InodeId ino,
+                    const ReadRequest &request);
+  absl::Status Write(Request &state, FuseRequest &req, InodeId ino,
                      const WriteRequest &request);
-  absl::Status Flush(FuseRequest &req, InodeId ino,
+  absl::Status Flush(Request &state, FuseRequest &req, InodeId ino,
                      const FlushRequest &request);
-  absl::Status Release(FuseRequest &req, InodeId ino,
+  absl::Status Release(Request &state, FuseRequest &req, InodeId ino,
                        const ReleaseRequest &request);
-  absl::Status Fsync(FuseRequest &req, InodeId ino,
+  absl::Status Fsync(Request &state, FuseRequest &req, InodeId ino,
                      const FsyncRequest &request);
 
-  absl::Status Opendir(FuseRequest &req, InodeId id,
+  absl::Status Opendir(Request &state, FuseRequest &req, InodeId id,
                        const OpendirRequest &request);
   // (`fh`: the open directory's, as Opendir gave it.)
   absl::Status Readdir(FuseRequest &req, InodeId dir, uint64_t fh, size_t size,
@@ -256,17 +258,17 @@ class DirCacheFS : private Bookkeeping {
   // CreateRequest::umask is not read here. When dcfs decodes the wire itself
   // (slice d), Caller() takes its umask from the decoded request: one source,
   // never both.
-  absl::Status Create(FuseRequest &req, InodeId parent,
+  absl::Status Create(Request &state, FuseRequest &req, InodeId parent,
                       const CreateRequest &request);
 
-  absl::Status Fallocate(FuseRequest &req, InodeId id,
+  absl::Status Fallocate(Request &state, FuseRequest &req, InodeId id,
                          const FallocateRequest &request);
 
   // Step 23.4. copy_file_range(2) between two open files: the backing
   // filesystem's own copy on their shared backing fds (on btrfs and xfs, a
   // reflink where it can), with the destination's write-through
   // bookkeeping (as a declined Write: phase 1, the copy, refreshes).
-  absl::Status CopyFileRange(FuseRequest &req, InodeId ino_in,
+  absl::Status CopyFileRange(Request &state, FuseRequest &req, InodeId ino_in,
                              const CopyFileRangeRequest &request);
 
   // lseek(2) of an open file with SEEK_DATA or SEEK_HOLE (the only whence the
@@ -279,7 +281,7 @@ class DirCacheFS : private Bookkeeping {
   // yet in the backing's holes, so it is answered as the kernel does without
   // this operation, from the size alone (fs/fuse/file.c: fuse_lseek): all data,
   // ENXIO at the size. Pinned: FuseRequestFactsTest.LseekDataAndHoleOnly
-  absl::Status Lseek(FuseRequest &req, InodeId ino,
+  absl::Status Lseek(Request &state, FuseRequest &req, InodeId ino,
                      const LseekRequest &request);
 
   // Step 23.4. The ioctls forwarded to the backing file, an allowlist (see
@@ -288,9 +290,9 @@ class DirCacheFS : private Bookkeeping {
   // FS_IOC_SHUTDOWN, whose flag is read at `arg` in the caller's memory).
   // Anything else: ENOTTY. (FICLONE, FICLONERANGE and FIDEDUPERANGE never
   // arrive: the VFS handles them itself, and FUSE has no remap_file_range.)
-  absl::Status Ioctl(FuseRequest &req, InodeId id, unsigned int cmd,
-                     uint64_t arg, unsigned int flags, std::string_view in,
-                     size_t out_size);
+  absl::Status Ioctl(Request &request, FuseRequest &req, InodeId id,
+                     unsigned int cmd, uint64_t arg, unsigned int flags,
+                     std::string_view in, size_t out_size);
 
   // Step 23.4. O_TMPFILE: an unnamed file in `parent`'s backing directory,
   // opened (like Create) and recorded as a row with no dentry
@@ -301,7 +303,7 @@ class DirCacheFS : private Bookkeeping {
   // The umask: as Create's, applied by the backing layer from Caller's
   // credentials; TmpfileRequest::umask is not read here. In slice d
   // Caller() takes it from the decoded request: one source, never both.
-  absl::Status Tmpfile(FuseRequest &req, InodeId parent,
+  absl::Status Tmpfile(Request &state, FuseRequest &req, InodeId parent,
                        const TmpfileRequest &request);
 
   // Whether `id` is an unnamed file Tmpfile made and nothing has linked
@@ -427,8 +429,8 @@ class DirCacheFS : private Bookkeeping {
  private:
   // Ioctl's FS_IOC_SHUTDOWN (F1442) on `fd`, the object's descriptor, with
   // the flag at `arg` in the caller's memory.
-  absl::Status StopBacking(FuseRequest &req, const FileDescriptor &fd,
-                           uint64_t arg);
+  absl::Status StopBacking(Request &request, FuseRequest &req,
+                           const FileDescriptor &fd, uint64_t arg);
   // Bookkeeping, over the members below.
   std::optional<uint64_t> Lookups(Ino id) const override;
   size_t LookupEntries() const override { return lookups_.Counts().size(); }
@@ -926,7 +928,8 @@ class DirCacheFS : private Bookkeeping {
   // What a last writer's release that is the last of all reads of `id` through
   // `fd`, still open. stx_mask 0: a removed file's, which has no row to tell of
   // it, or one that could not be read.
-  struct statx AttrsAtLastWriterEnd(InodeId id, const FileDescriptor &fd);
+  struct statx AttrsAtLastWriterEnd(Request &request, InodeId id,
+                                    const FileDescriptor &fd);
   // The end of `id`'s last open, whose shared descriptor is `fd`: ends the
   // hold, and unless it was a writer's (`writes`) records what is read
   // through `fd` (FillReleasedAttrs; design.md, "Access times"), its xattrs
@@ -1173,7 +1176,8 @@ class DirCacheFS : private Bookkeeping {
   // object is read once more so that the source takes it (StampOnSource).
   // With kNone, a time whose rule needs the source is not recorded. False if
   // the source failed to read the attributes that it was asked for.
-  bool StampAtime(InodeId id, SourceReads reads = SourceReads::kAll);
+  bool StampAtime(Request &request, InodeId id,
+                  SourceReads reads = SourceReads::kAll);
   // StampAtime for a listing of `dir` through `fh`, which asks no more once a
   // read for that open directory has failed.
   void StampListing(InodeId dir, uint64_t fh);
@@ -1552,9 +1556,9 @@ class DirCacheFS : private Bookkeeping {
   // The model's step of a removal of one of `id`'s names (its Remove and
   // Settle), at its end: a removed record that the request's resolve gave a row
   // back for goes first.
-  void NoteRemoved(InodeId id, bool was_held);
+  void NoteRemoved(Request &request, InodeId id, bool was_held);
   // Open() of a file that is not a boundary stub.
-  absl::Status OpenInode(FuseRequest &req, InodeId id,
+  absl::Status OpenInode(Request &state, FuseRequest &req, InodeId id,
                          const OpenRequest &request);
 
   // Whether no program has `file`, `id`'s, open: none once the mount is gone;
@@ -1587,12 +1591,14 @@ class DirCacheFS : private Bookkeeping {
   // The fsync(2), or fdatasync(2), of the open `found`: through the descriptor
   // that all opens of the file share. A failure is of what any of them wrote:
   // it marks the file's row, and each open is told of it once, this one now.
-  absl::Status SyncOpenFile(const OpenFiles::Found &found, bool datasync);
+  absl::Status SyncOpenFile(Request &request, const OpenFiles::Found &found,
+                            bool datasync);
   // The same if `sync_flags` ask for it, of a copy_file_range or an fallocate
   // that `found` has just made. The kernel sends an FSYNC after a write on such
   // an open (fs/fuse/file.c:fuse_cache_write_iter), and none after these.
   // Pinned: FuseSyncOpenFactsTest.NoFsyncFollowsACopyOrAnAllocation
-  absl::Status SyncIfAsked(const OpenFiles::Found &found, int sync_flags);
+  absl::Status SyncIfAsked(Request &request, const OpenFiles::Found &found,
+                           int sync_flags);
 
   // The descriptor a declined READ or WRITE of `open` goes through, given
   // the request's flags (fi.flags, the file's f_flags then). With none of
@@ -1605,14 +1611,14 @@ class DirCacheFS : private Bookkeeping {
   // open (docs/plan/notes/per-open-flags.md, "A reopen the backing refuses").
   // Pinned: FuseRequestFactsTest.AReadOrWriteCarriesTheFlagsTheFileHasThen
   absl::StatusOr<std::reference_wrapper<const FileDescriptor>> IoFd(
-      OpenFile &open, const BackingFile &backing, int request_flags,
-      bool write);
+      Request &request, OpenFile &open, const BackingFile &backing,
+      int request_flags, bool write);
 
   // Opens a fresh shared backing descriptor for `id` (not yet in
   // open_files_), O_RDONLY, and registers it for passthrough. The returned
   // BackingFile has refs == 0 and writable_refs == 0; the caller
   // (Open()/Create()) sets those.
-  absl::StatusOr<BackingFile> MakeBackingFile(InodeId id);
+  absl::StatusOr<BackingFile> MakeBackingFile(Request &request, InodeId id);
 
   // What an open's reply says of `file`'s registration: its id, or none.
   static std::optional<int32_t> IdOf(const BackingFile &file);
@@ -1640,14 +1646,15 @@ class DirCacheFS : private Bookkeeping {
   // `shared` opened again for writing with `flags` (O_ACCMODE, O_APPEND and
   // O_NONBLOCK, not to wait for a lease's holder, are looked at): the same
   // object, with the backing filesystem's own open-time checks (may_open).
-  absl::StatusOr<FileDescriptor> OpenToWrite(const BackingFile &shared,
+  absl::StatusOr<FileDescriptor> OpenToWrite(Request &request,
+                                             const BackingFile &shared,
                                              int flags);
 
   // `refused`, what a writable open of `fd`'s file got, saying for the log
   // which flag of the file refuses it (fs/namei.c:may_open, Linux v7.3-rc7), if
   // the backing says that one does.
   // Pinned: WritableOpenFactsTest.AnOpenKeepsItsRightsWhenTheFlagsChange
-  absl::Status NameRefusingFlag(const FileDescriptor &fd,
+  absl::Status NameRefusingFlag(Request &request, const FileDescriptor &fd,
                                 const absl::Status &refused);
 
   // For a writable OPEN with `flags`: whether the backing filesystem allows it
@@ -1656,11 +1663,12 @@ class DirCacheFS : private Bookkeeping {
   // appends and this one does not. (On a filesystem without the flags that
   // could refuse a later one, only the first asks:
   // BackingFilesystem::has_inode_flags.)
-  absl::Status ReopenToWrite(InodeId id, BackingFile &shared, int flags);
+  absl::Status ReopenToWrite(Request &request, InodeId id, BackingFile &shared,
+                             int flags);
 
   // One more open of `file` writes; the first notes what the file was before
   // (BackingFile::before_writes).
-  void CountWriter(InodeId id, BackingFile &file);
+  void CountWriter(Request &request, InodeId id, BackingFile &file);
 
   // A CREATE of `id` with `flags`, after RecordNewChild: a new shared
   // backing file for it (MakeBackingFile), or, if `joins`, the one other
@@ -1673,8 +1681,8 @@ class DirCacheFS : private Bookkeeping {
     std::optional<int32_t> backing_id;
     bool held_here = false;
   };
-  absl::StatusOr<CountedOpen> CountCreatedOpen(InodeId id, int flags,
-                                               bool joins);
+  absl::StatusOr<CountedOpen> CountCreatedOpen(Request &request, InodeId id,
+                                               int flags, bool joins);
 
   // The hold of that create's open: phase 1 of a writable one's writes
   // (BeginWriting), or a read-only one's hold, new (HoldInode) or joined.

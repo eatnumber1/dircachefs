@@ -112,7 +112,8 @@ absl::Status Ask(const Case &c, AskedRequest &asked, DirCacheFS &fs,
     case Request::kStatfs:
       return fs.Statfs(asked.request(), asked.id());
     case Request::kOpendir:
-      return fs.Opendir(asked.request(), asked.id(), OpendirRequest{});
+      return fs.Opendir(fs.context().request, asked.request(), asked.id(),
+                        OpendirRequest{});
     case Request::kFsyncdir:
       return fs.Fsyncdir(asked.request(), asked.id(),
                          {.fh = handle, .datasync = c.datasync});
@@ -130,7 +131,9 @@ absl::Status Answer(const Case &c) {
   uint64_t handle = 0;
   if (c.open_directory) {
     AnObject({});
-    Check(fs.Opendir(asked.request(), asked.id(), OpendirRequest{}).ok(),
+    Check(fs.Opendir(fs.context().request, asked.request(), asked.id(),
+                     OpendirRequest{})
+              .ok(),
           "opened-before");
     handle = g_own.handle;
   }

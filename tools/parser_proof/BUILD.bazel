@@ -3221,11 +3221,11 @@ call_proof(
             "  LogPhase3Failure(kOp, recorded);\n" +
             "  mutation.End();\n" +
             "  SettleRemoval(request, removal, recorded.ok());\n" +
-            "  NoteRemoved(child.id, was_held);\n",
+            "  NoteRemoved(request, child.id, was_held);\n",
             "  RETURN_IF_ERROR(recorded);\n" +
             "  mutation.End();\n" +
             "  SettleRemoval(request, removal, recorded.ok());\n" +
-            "  NoteRemoved(child.id, was_held);\n",
+            "  NoteRemoved(request, child.id, was_held);\n",
         ),
         (
             "an_interrupt_looked_for",
@@ -11919,7 +11919,7 @@ cc_library(
 )
 
 READ_REQUEST_NOT_INLINED = XATTR_REQUEST_NOT_INLINED + [
-    "_ZN4dcfs10DirCacheFS10StampAtimeElNS0_11SourceReadsE",
+    "_ZN4dcfs10DirCacheFS10StampAtimeERNS_7RequestElNS0_11SourceReadsE",
     ("_ZN4dcfs10DirCacheFS9FreshAttrERNS_7RequestElNS_9ReplyAttrENSt3__18opt" +
      "ionalINS_17InterruptionPointEEE"),
     READ_ATTR,
@@ -14218,13 +14218,13 @@ call_proof(
         (
             "a_known_target_read_again",
             "read-though-known",
-            """      StampAtime(id);
+            """      StampAtime(request, id);
       return req.ReplyReadlink(*cached);
 """,
             """      InlineIo io;
       co::Request<absl::StatusOr<std::string>> again(io, ReadTarget(request, id));
       ASSIGN_OR_RETURN(cached, AnswerAtOnce(io, again));
-      StampAtime(id);
+      StampAtime(request, id);
       return req.ReplyReadlink(*cached);
 """,
         ),
@@ -14295,7 +14295,7 @@ call_proof(
             "a_known_one_not_stamped",
             "stamps",
             """      // Served from the cache: the access time is stamped there.
-      StampAtime(id);
+      StampAtime(request, id);
 """,
             "",
         ),
@@ -14405,32 +14405,28 @@ call_proof(
         (
             "the_type_that_the_row_had",
             "errno",
-            "  ASSIGN_OR_RETURN(reply, FreshAttr(ctx_.request, id, reply));\n" +
+            "  ASSIGN_OR_RETURN(reply, FreshAttr(state, id, reply));\n" +
             "  if (!S_ISDIR(reply.attr.st.st_mode)) return " +
             "req.ReplyErrno(ENOTDIR);\n" +
-            "  RETURN_IF_ERROR(AskToRead(ctx_.request, req, id, " +
-            "reply.attr));\n",
-            "  RETURN_IF_ERROR(FreshAttr(ctx_.request, id, " +
-            "reply).status());\n" +
+            "  RETURN_IF_ERROR(AskToRead(state, req, id, reply.attr));\n",
+            "  RETURN_IF_ERROR(FreshAttr(state, id, reply).status());\n" +
             "  if (!S_ISDIR(reply.attr.st.st_mode)) return " +
             "req.ReplyErrno(ENOTDIR);\n" +
-            "  RETURN_IF_ERROR(AskToRead(ctx_.request, req, id, " +
-            "reply.attr));\n",
+            "  RETURN_IF_ERROR(AskToRead(state, req, id, reply.attr));\n",
         ),
         (
             "the_owner_that_the_row_had",
             "decided-of-another",
-            "  ASSIGN_OR_RETURN(reply, FreshAttr(ctx_.request, id, reply));\n" +
+            "  ASSIGN_OR_RETURN(reply, FreshAttr(state, id, reply));\n" +
             "  if (!S_ISDIR(reply.attr.st.st_mode)) return " +
             "req.ReplyErrno(ENOTDIR);\n" +
-            "  RETURN_IF_ERROR(AskToRead(ctx_.request, req, id, " +
-            "reply.attr));\n",
+            "  RETURN_IF_ERROR(AskToRead(state, req, id, reply.attr));\n",
             "  CachedAttr old = reply.attr;\n" +
-            "  ASSIGN_OR_RETURN(reply, FreshAttr(ctx_.request, id, reply));\n" +
+            "  ASSIGN_OR_RETURN(reply, FreshAttr(state, id, reply));\n" +
             "  if (!S_ISDIR(reply.attr.st.st_mode)) return " +
             "req.ReplyErrno(ENOTDIR);\n" +
             "  old.valid = reply.attr.valid;\n" +
-            "  RETURN_IF_ERROR(AskToRead(ctx_.request, req, id, old));\n",
+            "  RETURN_IF_ERROR(AskToRead(state, req, id, old));\n",
         ),
         (
             "another_errno_than_enotdir",
@@ -14443,15 +14439,14 @@ call_proof(
         (
             "nobody_asked",
             "told-though-it-may-not-read",
-            "  RETURN_IF_ERROR(AskToRead(ctx_.request, req, id, " +
-            "reply.attr));\n" +
+            "  RETURN_IF_ERROR(AskToRead(state, req, id, reply.attr));\n" +
             "  uint64_t handle",
             "  uint64_t handle",
         ),
         (
             "attributes_not_read_again",
             "answer",
-            "  ASSIGN_OR_RETURN(reply, FreshAttr(ctx_.request, id, reply));\n" +
+            "  ASSIGN_OR_RETURN(reply, FreshAttr(state, id, reply));\n" +
             "  if (!S_ISDIR(reply.attr.st.st_mode)) return " +
             "req.ReplyErrno(ENOTDIR);\n",
             "  if (!S_ISDIR(reply.attr.st.st_mode)) return " +
@@ -16545,8 +16540,8 @@ call_proof(
         (
             "server_asked_about_reading_alone",
             "asked-for-another-right",
-            "AskAsCaller(ctx_.request, req, id, AccessModeOf(open_flags)));\n",
-            "AskAsCaller(ctx_.request, req, id, AccessModeOf(open_flags & " +
+            "AskAsCaller(state, req, id, AccessModeOf(open_flags)));\n",
+            "AskAsCaller(state, req, id, AccessModeOf(open_flags & " +
             "O_CREAT)));\n",
         ),
         (
@@ -16564,10 +16559,10 @@ call_proof(
         (
             "refused_caller_told_another",
             "another-errno",
-            "  RETURN_IF_ERROR(AskAsCaller(ctx_.request, req, id, " +
+            "  RETURN_IF_ERROR(AskAsCaller(state, req, id, " +
             "AccessModeOf(open_flags)));\n" +
             "  if (constexpr",
-            "  if (!AskAsCaller(ctx_.request, req, id, " +
+            "  if (!AskAsCaller(state, req, id, " +
             "AccessModeOf(open_flags)).ok()) {\n" +
             "    return ErrnoToStatus(EACCES, \"\");\n" +
             "  }\n" +
@@ -16576,23 +16571,23 @@ call_proof(
         (
             "unread_row_told_as_another",
             "another-errno",
-            "  ASSIGN_OR_RETURN(ReplyAttr reply, " +
-            "RequireAttrOrRemoved(ctx_.request, id));\n" +
-            "  ASSIGN_OR_RETURN(reply, FreshAttr(ctx_.request, id, reply));\n" +
+            "  ASSIGN_OR_RETURN(ReplyAttr reply, RequireAttrOrRemoved(state, " +
+            "id));\n" +
+            "  ASSIGN_OR_RETURN(reply, FreshAttr(state, id, reply));\n" +
             "  // The kernel calls opendir()",
-            "  absl::StatusOr<ReplyAttr> row = " +
-            "RequireAttrOrRemoved(ctx_.request, id);\n" +
+            "  absl::StatusOr<ReplyAttr> row = RequireAttrOrRemoved(state, " +
+            "id);\n" +
             "  if (!row.ok()) return ErrnoToStatus(ENOENT, \"\");\n" +
             "  ReplyAttr reply = *row;\n" +
-            "  ASSIGN_OR_RETURN(reply, FreshAttr(ctx_.request, id, reply));\n" +
+            "  ASSIGN_OR_RETURN(reply, FreshAttr(state, id, reply));\n" +
             "  // The kernel calls opendir()",
         ),
         (
             "unread_attributes_told_as_another",
             "another-errno",
-            "  ASSIGN_OR_RETURN(reply, FreshAttr(ctx_.request, id, reply));\n" +
+            "  ASSIGN_OR_RETURN(reply, FreshAttr(state, id, reply));\n" +
             "  // The kernel calls opendir()",
-            "  absl::StatusOr<ReplyAttr> fresh = FreshAttr(ctx_.request, id, " +
+            "  absl::StatusOr<ReplyAttr> fresh = FreshAttr(state, id, " +
             "reply);\n" +
             "  if (!fresh.ok()) return ErrnoToStatus(EIO, \"\");\n" +
             "  reply = *fresh;\n" +
@@ -16601,9 +16596,11 @@ call_proof(
         (
             "unopened_file_told_as_another",
             "another-errno",
-            "    ASSIGN_OR_RETURN(BackingFile made, MakeBackingFile(id));\n" +
+            "    ASSIGN_OR_RETURN(BackingFile made, MakeBackingFile(state, " +
+            "id));\n" +
             "    if (!writable) {",
-            "    absl::StatusOr<BackingFile> opened = MakeBackingFile(id);\n" +
+            "    absl::StatusOr<BackingFile> opened = MakeBackingFile(state, " +
+            "id);\n" +
             "    if (!opened.ok()) return ErrnoToStatus(ESTALE, \"\");\n" +
             "    BackingFile made = *std::move(opened);\n" +
             "    if (!writable) {",
@@ -16669,10 +16666,10 @@ call_proof(
             "mark_taken_for_a_writer",
             "a-writer-takes-the-mark",
             "  if (writable) {\n" +
-            "    CountWriter(id, *file);\n",
+            "    CountWriter(state, id, *file);\n",
             "  if (writable) {\n" +
             "    ctx_.mark->Remove().IgnoreError();\n" +
-            "    CountWriter(id, *file);\n",
+            "    CountWriter(state, id, *file);\n",
         ),
         (
             "another_inode_told",
@@ -16883,10 +16880,10 @@ call_proof(
         (
             "a_refresh_that_an_interrupt_ends",
             "refresh-looks-for-an-interrupt",
-            "  ASSIGN_OR_RETURN(reply, FreshAttr(ctx_.request, id, reply));\n" +
+            "  ASSIGN_OR_RETURN(reply, FreshAttr(state, id, reply));\n" +
             "  // The kernel calls opendir()",
             "  ASSIGN_OR_RETURN(\n" +
-            "      reply, FreshAttr(ctx_.request, id, reply, " +
+            "      reply, FreshAttr(state, id, reply, " +
             "InterruptionPoint(\"a\")));\n" +
             "  // The kernel calls opendir()",
         ),
@@ -17011,8 +17008,8 @@ call_proof(
         (
             "writer_not_counted",
             "writable-refs",
-            "    CountWriter(id, *file);\n",
-            "    if (!shared) CountWriter(id, *file);\n",
+            "    CountWriter(state, id, *file);\n",
+            "    if (!shared) CountWriter(state, id, *file);\n",
         ),
         (
             "failed_open_counted",
@@ -17511,26 +17508,27 @@ call_proof(
         (
             "attributes_read_though_a_reader_is_left",
             "attributes-asked",
-            "    if (last) released = AttrsAtLastWriterEnd(id, " +
+            "    if (last) released = AttrsAtLastWriterEnd(state, id, " +
             "backing_file.fd);\n",
-            "    released = AttrsAtLastWriterEnd(id, backing_file.fd);\n",
+            "    released = AttrsAtLastWriterEnd(state, id, " +
+            "backing_file.fd);\n",
         ),
         (
             "attributes_read_twice",
             "attributes-asked",
-            "    if (last) released = AttrsAtLastWriterEnd(id, " +
+            "    if (last) released = AttrsAtLastWriterEnd(state, id, " +
             "backing_file.fd);\n",
-            "    if (last) released = AttrsAtLastWriterEnd(id, " +
+            "    if (last) released = AttrsAtLastWriterEnd(state, id, " +
             "backing_file.fd);\n" +
-            "    if (last) released = AttrsAtLastWriterEnd(id, " +
+            "    if (last) released = AttrsAtLastWriterEnd(state, id, " +
             "backing_file.fd);\n",
         ),
         (
             "xattrs_read_twice",
             "xattrs-asked",
-            "      RecordReleasedXattrs(ctx_.request, id, backing_file.fd);\n",
-            "      RecordReleasedXattrs(ctx_.request, id, backing_file.fd);\n" +
-            "      RecordReleasedXattrs(ctx_.request, id, backing_file.fd);\n",
+            "      RecordReleasedXattrs(state, id, backing_file.fd);\n",
+            "      RecordReleasedXattrs(state, id, backing_file.fd);\n" +
+            "      RecordReleasedXattrs(state, id, backing_file.fd);\n",
         ),
         (
             "hold_written_at_each_release",
@@ -17589,17 +17587,17 @@ call_proof(
         (
             "read_after_the_writes_ended",
             "read-after-the-writes-ended",
-            "    if (last) released = AttrsAtLastWriterEnd(id, " +
+            "    if (last) released = AttrsAtLastWriterEnd(state, id, " +
             "backing_file.fd);\n",
             "    EndWriting(id, true);\n" +
-            "    if (last) released = AttrsAtLastWriterEnd(id, " +
+            "    if (last) released = AttrsAtLastWriterEnd(state, id, " +
             "backing_file.fd);\n",
         ),
         (
             "xattrs_after_the_writes_ended",
             "xattrs-after-the-writes-ended",
-            "    HearWriteError(ctx_.request, id, backing_file.fd, last);\n",
-            "    HearWriteError(ctx_.request, id, backing_file.fd, last);\n" +
+            "    HearWriteError(state, id, backing_file.fd, last);\n",
+            "    HearWriteError(state, id, backing_file.fd, last);\n" +
             "    EndWriting(id, true);\n",
         ),
         (
@@ -17732,16 +17730,16 @@ call_proof(
             "removed-without-a-descriptor",
             "    held = std::move(backing_file.fd);\n" +
             "  } else {\n" +
-            "    HoldUntilForget(ctx_.request, id, backing_file.fd);\n",
+            "    HoldUntilForget(state, id, backing_file.fd);\n",
             "  } else {\n" +
-            "    HoldUntilForget(ctx_.request, id, backing_file.fd);\n",
+            "    HoldUntilForget(state, id, backing_file.fd);\n",
         ),
         (
             "written_file_not_held",
             "written-not-held",
             "    held = std::move(backing_file.fd);\n" +
             "  } else {\n" +
-            "    HoldUntilForget(ctx_.request, id, backing_file.fd);\n",
+            "    HoldUntilForget(state, id, backing_file.fd);\n",
             "    held = std::move(backing_file.fd);\n",
         ),
         (
@@ -17781,7 +17779,7 @@ call_proof(
             "  if (!last) {\n    // The revalidation model's",
             "  if (!last) {\n" +
             "    if (!writable) {\n" +
-            "      EndLastOpen(ctx_.request, id, backing_file.fd, writes_end,\n" +
+            "      EndLastOpen(state, id, backing_file.fd, writes_end,\n" +
             "                  ReleasedXattrsWanted(id), released);\n" +
             "    }\n" +
             "    // The revalidation model's",
@@ -17812,8 +17810,7 @@ call_proof(
             "removed_object_read",
             "read-of-a-removed-object",
             "  if (removed_.Contains(id)) return {};\n" +
-            "  absl::StatusOr<struct statx> read =\n" +
-            "      ReadAttrsFromFd",
+            "  absl::StatusOr<struct statx> read = ReadAttrsFromFd",
             "  absl::StatusOr<struct statx> read = ReadAttrsFromFd",
         ),
         (
@@ -17889,7 +17886,7 @@ call_proof(
             "held)});\n",
             "    removed_.Keep(id, RemovedFile{.row = *row, .fd = *std::move(" +
             "held)});\n" +
-            "    RemoveHiddenNames(ctx_.request, row->backing_ino);\n",
+            "    RemoveHiddenNames(request, row->backing_ino);\n",
         ),
     ],
     replaced = NFS_FILE_STUBS + OPEN_STUBS + RELEASE_FILE_STUBS +
@@ -19135,11 +19132,11 @@ call_proof(
         (
             "hold_as_an_opens",
             "written-without-its-hold",
-            "  absl::StatusOr<EntryReply> entry = EntryFor(ctx_.request, " +
+            "  absl::StatusOr<EntryReply> entry = EntryFor(state, " +
             "child.id);\n",
             "  MarkHeld(ctx_, child.id, " +
             "sqlite3::Durability::kNormal).IgnoreError();\n" +
-            "  absl::StatusOr<EntryReply> entry = EntryFor(ctx_.request, " +
+            "  absl::StatusOr<EntryReply> entry = EntryFor(state, " +
             "child.id);\n",
         ),
         (
@@ -26484,13 +26481,13 @@ call_proof(
         (
             "known_before_the_call",
             "asked-with-known-attributes",
-            "  BackingCall(ctx_.request, \"FallocateFd\");\n",
+            "  BackingCall(state, \"FallocateFd\");\n",
             "  if (mutation.has_value()) {\n" +
-            "    AttrChangePhase3(ctx_.request, *mutation, id, fd, read_back, " +
+            "    AttrChangePhase3(state, *mutation, id, fd, read_back, " +
             "\"Fallocate\",\n" +
             "                     [] { return absl::OkStatus(); });\n" +
             "  }\n" +
-            "  BackingCall(ctx_.request, \"FallocateFd\");\n",
+            "  BackingCall(state, \"FallocateFd\");\n",
         ),
         (
             "attributes_read_before_the_call",
@@ -26500,7 +26497,7 @@ call_proof(
             "                                    static_cast<off_t>(request.offset),\n" +
             "                                    static_cast<off_t>(request.length));\n",
             "  std::vector<AttrsRead> early;\n" +
-            "  if (mutation.has_value()) ReadAttrs(ctx_.request, id, fd, " +
+            "  if (mutation.has_value()) ReadAttrs(state, id, fd, " +
             "\"Fallocate\", early);\n" +
             "  absl::Status status = FallocateFd(caller, fd, " +
             "static_cast<int>(request.mode),\n" +
@@ -26522,7 +26519,7 @@ call_proof(
             "                                    static_cast<off_t>(request.offset),\n" +
             "                                    static_cast<off_t>(request.length));\n",
             "  absl::Status synced =\n" +
-            "      SyncIfAsked(found, found.open.sync_flags);\n" +
+            "      SyncIfAsked(state, found, found.open.sync_flags);\n" +
             "  absl::Status status = FallocateFd(caller, fd, " +
             "static_cast<int>(request.mode),\n" +
             "                                    static_cast<off_t>(request.offset),\n" +
@@ -26588,10 +26585,10 @@ call_proof(
         (
             "phase_3s_failure_told",
             "done-but-an-error",
-            "    AttrChangePhase3(ctx_.request, *mutation, id, fd, " +
-            "read_back, \"Fallocate\");\n",
-            "    if (AttrChangePhase3(ctx_.request, *mutation, id, fd, " +
-            "read_back, \"Fallocate\").stx_mask ==\n" +
+            "    AttrChangePhase3(state, *mutation, id, fd, read_back, " +
+            "\"Fallocate\");\n",
+            "    if (AttrChangePhase3(state, *mutation, id, fd, read_back, " +
+            "\"Fallocate\").stx_mask ==\n" +
             "        0) {\n" +
             "      return ErrnoToStatus(EIO, \"Fallocate\");\n" +
             "    }\n",
@@ -26618,7 +26615,8 @@ call_proof(
         (
             "not_synced",
             "synced",
-            "  RETURN_IF_ERROR(SyncIfAsked(found, found.open.sync_flags));\n",
+            "  RETURN_IF_ERROR(SyncIfAsked(state, found, " +
+            "found.open.sync_flags));\n",
             "",
         ),
         (
@@ -26720,10 +26718,10 @@ call_proof(
         (
             "an_interrupt_looked_for",
             "looks-for-an-interrupt",
-            "  BackingCall(ctx_.request, \"CopyFileRangeFd\");\n",
-            "  RETURN_IF_ERROR(CheckInterrupted(ctx_, ctx_.request, " +
+            "  BackingCall(state, \"CopyFileRangeFd\");\n",
+            "  RETURN_IF_ERROR(CheckInterrupted(ctx_, state, " +
             "InterruptionPoint(\"a\")));\n" +
-            "  BackingCall(ctx_.request, \"CopyFileRangeFd\");\n",
+            "  BackingCall(state, \"CopyFileRangeFd\");\n",
         ),
         (
             "opens_errno_lost",
@@ -26994,19 +26992,19 @@ call_proof(
         (
             "an_interrupt_looked_for",
             "looks-for-an-interrupt",
-            "  RETURN_IF_ERROR(SyncOpenFile(found, " +
+            "  RETURN_IF_ERROR(SyncOpenFile(state, found, " +
             "request.datasync));\n",
-            "  RETURN_IF_ERROR(CheckInterrupted(ctx_, ctx_.request, " +
+            "  RETURN_IF_ERROR(CheckInterrupted(ctx_, state, " +
             "InterruptionPoint(\"a\")));\n" +
-            "  RETURN_IF_ERROR(SyncOpenFile(found, " +
+            "  RETURN_IF_ERROR(SyncOpenFile(state, found, " +
             "request.datasync));\n",
         ),
         (
             "data_alone",
             "another-fsync",
-            "  RETURN_IF_ERROR(SyncOpenFile(found, " +
+            "  RETURN_IF_ERROR(SyncOpenFile(state, found, " +
             "request.datasync));\n",
-            "  RETURN_IF_ERROR(SyncOpenFile(found, " +
+            "  RETURN_IF_ERROR(SyncOpenFile(state, found, " +
             "/*datasync=*/true));\n",
         ),
         (
@@ -27049,10 +27047,10 @@ call_proof(
         (
             "cache_durable_first",
             "cache-before-the-fsync",
-            "  RETURN_IF_ERROR(SyncOpenFile(found, " +
+            "  RETURN_IF_ERROR(SyncOpenFile(state, found, " +
             "request.datasync));\n",
             "  RETURN_IF_ERROR(MakeCacheDurable(ctx_));\n" +
-            "  RETURN_IF_ERROR(SyncOpenFile(found, " +
+            "  RETURN_IF_ERROR(SyncOpenFile(state, found, " +
             "request.datasync));\n",
         ),
         (
@@ -27172,13 +27170,13 @@ call_proof(
             "removed_file_by_its_row",
             "row-of-a-removed-file",
             "    if (auto it = removed_.Find(id); it != removed_.end()) {\n" +
-            "      BackingCall(ctx_.request, \"ReopenFd\");\n" +
+            "      BackingCall(request, \"ReopenFd\");\n" +
             "      ASSIGN_OR_RETURN(\n" +
             "          opened, ReopenFd(it->second.fd, O_RDONLY | O_NONBLOCK " +
             "| O_NOCTTY));\n",
             "    if (auto it = removed_.Find(id); it != removed_.end() && " +
             "flags != 0) {\n" +
-            "      BackingCall(ctx_.request, \"ReopenFd\");\n" +
+            "      BackingCall(request, \"ReopenFd\");\n" +
             "      ASSIGN_OR_RETURN(\n" +
             "          opened, ReopenFd(it->second.fd, O_RDONLY | O_NONBLOCK " +
             "| O_NOCTTY));\n",
@@ -27239,12 +27237,12 @@ call_proof(
         (
             "an_interrupt_looked_for",
             "looks-for-an-interrupt",
-            "  BackingCall(ctx_.request, \"IoctlFd\");\n" +
+            "  BackingCall(request, \"IoctlFd\");\n" +
             "  if (mutation.has_value()) " +
             "ctx_.events->MutationSyscallStarting(ctx_);\n",
-            "  RETURN_IF_ERROR(CheckInterrupted(ctx_, ctx_.request, " +
+            "  RETURN_IF_ERROR(CheckInterrupted(ctx_, request, " +
             "InterruptionPoint(\"a\")));\n" +
-            "  BackingCall(ctx_.request, \"IoctlFd\");\n" +
+            "  BackingCall(request, \"IoctlFd\");\n" +
             "  if (mutation.has_value()) " +
             "ctx_.events->MutationSyscallStarting(ctx_);\n",
         ),
@@ -27322,11 +27320,11 @@ call_proof(
             "another_errno_told",
             "another-errno",
             "  if (!out.ok()) {\n" +
-            "    return AfterFailedIoctl(ctx_.request, id, fd, mutation, " +
+            "    return AfterFailedIoctl(request, id, fd, mutation, " +
             "out.status());\n" +
             "  }",
             "  if (!out.ok()) {\n" +
-            "    return AfterFailedIoctl(ctx_.request, id, fd, mutation, " +
+            "    return AfterFailedIoctl(request, id, fd, mutation, " +
             "ErrnoToStatus(EIO, \"ioctl\"));\n" +
             "  }",
         ),
@@ -27337,7 +27335,7 @@ call_proof(
             "      sets_flags ? FlagsSetFd(caller, fd, in, out_size)\n" +
             "                 : IoctlFd(caller, fd, cmd, in, out_size);\n",
             "  std::vector<AttrsRead> early;\n" +
-            "  if (mutation.has_value()) ReadAttrs(ctx_.request, id, fd, " +
+            "  if (mutation.has_value()) ReadAttrs(request, id, fd, " +
             "\"Ioctl\", early);\n" +
             "  absl::StatusOr<std::string> out =\n" +
             "      sets_flags ? FlagsSetFd(caller, fd, in, out_size)\n" +
@@ -27390,17 +27388,17 @@ call_proof(
             "capabilities-not-read",
             "                     req.CallerWithItsCapabilities(opts_.proc_di" +
             "r));\n" +
-            "    BackingCall(ctx_.request, \"IoctlFd\");\n",
+            "    BackingCall(request, \"IoctlFd\");\n",
             "                     req.Caller(opts_.proc_dir));\n" +
-            "    BackingCall(ctx_.request, \"IoctlFd\");\n",
+            "    BackingCall(request, \"IoctlFd\");\n",
         ),
         (
             "a_capability_added",
             "other-capabilities",
-            "    BackingCall(ctx_.request, \"IoctlFd\");\n" +
+            "    BackingCall(request, \"IoctlFd\");\n" +
             "    ASSIGN_OR_RETURN(IoctlAnswer answer,\n",
             "    caller.capabilities.Add(CAP_SYS_ADMIN);\n" +
-            "    BackingCall(ctx_.request, \"IoctlFd\");\n" +
+            "    BackingCall(request, \"IoctlFd\");\n" +
             "    ASSIGN_OR_RETURN(IoctlAnswer answer,\n",
         ),
         (
@@ -27468,9 +27466,9 @@ call_proof(
         (
             "a_capability_added",
             "other-capabilities",
-            "  BackingCall(ctx_.request, \"StopFilesystemFd\");\n",
+            "  BackingCall(request, \"StopFilesystemFd\");\n",
             "  caller.capabilities.Add(CAP_SYS_ADMIN);\n" +
-            "  BackingCall(ctx_.request, \"StopFilesystemFd\");\n",
+            "  BackingCall(request, \"StopFilesystemFd\");\n",
         ),
         (
             "read_flag_not_sent",
@@ -29117,7 +29115,7 @@ OPENING_STUBS = [
     "mEENSt3__14pairIPNS1_13map_slot_typeImS5_EEbEERKT_",
     "_ZN4dcfs10DirCacheFS12BeginWritingEl",
     "_ZN4dcfs9FileHolds14HoldForReadingElb",
-    "_ZN4dcfs10DirCacheFS16CountCreatedOpenElib",
+    "_ZN4dcfs10DirCacheFS16CountCreatedOpenERNS_7RequestElib",
     "_ZN4dcfs10DirCacheFS18GiveBackFailedOpenElbbNS0_7HoldRowE",
     "_ZN4dcfs10OpenFileAtERNS_7ContextERNS_7RequestERKN7bedrock11CredentialsERKNS4_14FileD" +
     "escriptorENSt3__117basic_string_viewIcNSB_11char_traitsIcEEEEi",
@@ -29484,11 +29482,10 @@ MAKE_PLANTS = {
         (
             "the_open_of_what_is_there_not_told",
             "another-errno",
-            "        return OpenFileAt(ctx_, ctx_.request, caller, " +
-            "parent_fd, name,\n" +
-            "                          open_flags)\n" +
+            "        return OpenFileAt(ctx_, state, caller, parent_fd, name, " +
+            "open_flags)\n" +
             "            .status();\n",
-            "        OpenFileAt(ctx_, ctx_.request, caller, parent_fd, name, " +
+            "        OpenFileAt(ctx_, state, caller, parent_fd, name, " +
             "open_flags)\n" +
             "            .IgnoreError();\n" +
             "        return status;\n",
@@ -32155,17 +32152,14 @@ call_proof(
         (
             "unopened_directory_told_as_another",
             "another-errno",
-            "  ASSIGN_OR_RETURN(\n" +
-            "      FileDescriptor parent_fd,\n" +
-            "      OpenNode(ctx_, ctx_.request, parent, O_RDONLY | " +
+            "  ASSIGN_OR_RETURN(FileDescriptor parent_fd,\n" +
+            "                   OpenNode(ctx_, state, parent, O_RDONLY | " +
             "O_DIRECTORY));\n" +
-            "  ASSIGN_OR_RETURN(FileDescriptor fd,\n" +
-            "                   TmpfileAt(",
+            "  ASSIGN_OR_RETURN(FileDescriptor fd, TmpfileAt(",
             "  absl::StatusOr<FileDescriptor> opened_parent =\n" +
-            "      OpenNode(ctx_, ctx_.request, parent, O_RDONLY | " +
-            "O_DIRECTORY);\n" +
-            "  if (!opened_parent.ok()) return " +
-            "ErrnoToStatus(ENOTDIR, \"\");\n" +
+            "      OpenNode(ctx_, state, parent, O_RDONLY | O_DIRECTORY);\n" +
+            "  if (!opened_parent.ok()) return ErrnoToStatus(ENOTDIR, " +
+            "\"\");\n" +
             "  FileDescriptor parent_fd = *std::move(opened_parent);\n" +
             "  ASSIGN_OR_RETURN(FileDescriptor fd,\n" +
             "                   TmpfileAt(",
@@ -32173,13 +32167,12 @@ call_proof(
         (
             "the_backings_error_not_told",
             "another-errno",
-            "  ASSIGN_OR_RETURN(FileDescriptor fd,\n" +
-            "                   TmpfileAt(ctx_, ctx_.request, " +
-            "caller, parent_fd, open_flags,\n" +
-            "                             request.mode));\n",
+            "  ASSIGN_OR_RETURN(FileDescriptor fd, TmpfileAt(ctx_, state, " +
+            "caller, parent_fd,\n" +
+            "                                                open_flags, " +
+            "request.mode));\n",
             "  absl::StatusOr<FileDescriptor> new_file =\n" +
-            "      TmpfileAt(ctx_, ctx_.request, caller, parent_fd, " +
-            "open_flags, " +
+            "      TmpfileAt(ctx_, state, caller, parent_fd, open_flags, " +
             "request.mode);\n" +
             "  if (!new_file.ok()) return ErrnoToStatus(EOPNOTSUPP, \"\");\n" +
             "  FileDescriptor fd = *std::move(new_file);\n",
@@ -32197,8 +32190,10 @@ call_proof(
         (
             "unrecorded_told_as_another",
             "another-errno",
-            "  ASSIGN_OR_RETURN(NewChild child, RecordTmpfile(ctx_, ctx_.request, fd));\n",
-            "  absl::StatusOr<NewChild> recorded = RecordTmpfile(ctx_, ctx_.request, fd);\n" +
+            "  ASSIGN_OR_RETURN(NewChild child, RecordTmpfile(ctx_, state, " +
+            "fd));\n",
+            "  absl::StatusOr<NewChild> recorded = RecordTmpfile(ctx_, " +
+            "state, fd);\n" +
             "  if (!recorded.ok()) return ErrnoToStatus(EIO, \"\");\n" +
             "  NewChild child = *std::move(recorded);\n",
         ),
@@ -32234,14 +32229,13 @@ call_proof(
         (
             "made_as_another",
             "make-caller",
-            "TmpfileAt(ctx_, ctx_.request, caller, parent_fd,",
-            "TmpfileAt(ctx_, ctx_.request, Credentials{}, parent_fd,",
+            "TmpfileAt(ctx_, state, caller, parent_fd,",
+            "TmpfileAt(ctx_, state, Credentials{}, parent_fd,",
         ),
         (
             "made_with_another_mode",
             "make-mode",
-            "open_flags,\n" +
-            "                             request.mode));\n" +
+            "open_flags, request.mode));\n" +
             "  // The file's shared descriptor",
             "open_flags,\n" +
             "                             0));\n" +
@@ -32250,8 +32244,7 @@ call_proof(
         (
             "made_without_a_flag",
             "create-flags",
-            "open_flags,\n" +
-            "                             request.mode));\n" +
+            "open_flags, request.mode));\n" +
             "  // The file's shared descriptor",
             "open_flags & ~O_EXCL,\n" +
             "                             request.mode));\n" +
@@ -33754,8 +33747,8 @@ DISPATCH_STUBS = LOG_STUBS + SMALL_TABLE_STUB + [
     "_ZN4dcfs10DirCacheFS11ReaddirplusERNS_11FuseRequestElmml",
     "_ZN4dcfs10DirCacheFS11RemovexattrERNS_11FuseRequestElNSt3__117basic_str" +
     "ing_viewIcNS3_11char_traitsIcEEEE",
-    "_ZN4dcfs10DirCacheFS13CopyFileRangeERNS_11FuseRequestElRKNS_20CopyFileR" +
-    "angeRequestE",
+    "_ZN4dcfs10DirCacheFS13CopyFileRangeERNS_7RequestERNS_11FuseRequestElRKN" +
+    "S_20CopyFileRangeRequestE",
     "_ZN4dcfs10DirCacheFS14TakeFailedMakeERKNS_11FuseRequestERKNS_15Protocol" +
     "RequestE",
     "_ZN4dcfs10DirCacheFS15RunDueSyncPointERNS_7RequestE",
@@ -33769,22 +33762,29 @@ DISPATCH_STUBS = LOG_STUBS + SMALL_TABLE_STUB + [
     "_ZN4dcfs10DirCacheFS4InitERKNS_9InitOfferE",
     "_ZN4dcfs10DirCacheFS4LinkERNS_7RequestERNS_11FuseRequestEllNSt3__117bas" +
     "ic_string_viewIcNS5_11char_traitsIcEEEE",
-    "_ZN4dcfs10DirCacheFS4OpenERNS_11FuseRequestElRKNS_11OpenRequestE",
-    "_ZN4dcfs10DirCacheFS4ReadERNS_11FuseRequestElRKNS_11ReadRequestE",
-    "_ZN4dcfs10DirCacheFS5FlushERNS_11FuseRequestElRKNS_12FlushRequestE",
-    "_ZN4dcfs10DirCacheFS5FsyncERNS_11FuseRequestElRKNS_12FsyncRequestE",
-    "_ZN4dcfs10DirCacheFS5IoctlERNS_11FuseRequestEljmjNSt3__117basic_string_" +
-    "viewIcNS3_11char_traitsIcEEEEm",
-    "_ZN4dcfs10DirCacheFS5LseekERNS_11FuseRequestElRKNS_12LseekRequestE",
+    "_ZN4dcfs10DirCacheFS4OpenERNS_7RequestERNS_11FuseRequestElRKNS_11OpenRe" +
+    "questE",
+    "_ZN4dcfs10DirCacheFS4ReadERNS_7RequestERNS_11FuseRequestElRKNS_11ReadRe" +
+    "questE",
+    "_ZN4dcfs10DirCacheFS5FlushERNS_7RequestERNS_11FuseRequestElRKNS_12Flush" +
+    "RequestE",
+    "_ZN4dcfs10DirCacheFS5FsyncERNS_7RequestERNS_11FuseRequestElRKNS_12Fsync" +
+    "RequestE",
+    "_ZN4dcfs10DirCacheFS5IoctlERNS_7RequestERNS_11FuseRequestEljmjNSt3__117" +
+    "basic_string_viewIcNS5_11char_traitsIcEEEEm",
+    "_ZN4dcfs10DirCacheFS5LseekERNS_7RequestERNS_11FuseRequestElRKNS_12Lseek" +
+    "RequestE",
     "_ZN4dcfs10DirCacheFS5MkdirERNS_7RequestERNS_11FuseRequestElNSt3__117bas" +
     "ic_string_viewIcNS5_11char_traitsIcEEEEj",
     "_ZN4dcfs10DirCacheFS5MknodERNS_7RequestERNS_11FuseRequestElNSt3__117bas" +
     "ic_string_viewIcNS5_11char_traitsIcEEEEjm",
     "_ZN4dcfs10DirCacheFS5RmdirERNS_7RequestERNS_11FuseRequestElNSt3__117bas" +
     "ic_string_viewIcNS5_11char_traitsIcEEEE",
-    "_ZN4dcfs10DirCacheFS5WriteERNS_11FuseRequestElRKNS_12WriteRequestE",
+    "_ZN4dcfs10DirCacheFS5WriteERNS_7RequestERNS_11FuseRequestElRKNS_12Write" +
+    "RequestE",
     "_ZN4dcfs10DirCacheFS6AccessERNS_11FuseRequestEli",
-    "_ZN4dcfs10DirCacheFS6CreateERNS_11FuseRequestElRKNS_13CreateRequestE",
+    "_ZN4dcfs10DirCacheFS6CreateERNS_7RequestERNS_11FuseRequestElRKNS_13Crea" +
+    "teRequestE",
     "_ZN4dcfs10DirCacheFS6ForgetERNS_7RequestERNS_11FuseRequestElm",
     "_ZN4dcfs10DirCacheFS6LookupERNS_7RequestERNS_11FuseRequestElNSt3__117ba" +
     "sic_string_viewIcNS5_11char_traitsIcEEEE",
@@ -33795,15 +33795,18 @@ DISPATCH_STUBS = LOG_STUBS + SMALL_TABLE_STUB + [
     "sic_string_viewIcNS5_11char_traitsIcEEEE",
     "_ZN4dcfs10DirCacheFS7DestroyEv",
     "_ZN4dcfs10DirCacheFS7GetattrERNS_7RequestERNS_11FuseRequestEl",
-    "_ZN4dcfs10DirCacheFS7OpendirERNS_11FuseRequestElRKNS_14OpendirRequestE",
+    "_ZN4dcfs10DirCacheFS7OpendirERNS_7RequestERNS_11FuseRequestElRKNS_14Ope" +
+    "ndirRequestE",
     "_ZN4dcfs10DirCacheFS7ReaddirERNS_11FuseRequestElmml",
-    "_ZN4dcfs10DirCacheFS7ReleaseERNS_11FuseRequestElRKNS_14ReleaseRequestE",
+    "_ZN4dcfs10DirCacheFS7ReleaseERNS_7RequestERNS_11FuseRequestElRKNS_14Rel" +
+    "easeRequestE",
     "_ZN4dcfs10DirCacheFS7SetattrERNS_7RequestERNS_11FuseRequestElRKNS_14Set" +
     "attrRequestE",
     "_ZN4dcfs10DirCacheFS7SymlinkERNS_7RequestERNS_11FuseRequestENSt3__117ba" +
     "sic_string_viewIcNS5_11char_traitsIcEEEElS9_",
     "_ZN4dcfs10DirCacheFS7SyncNowEv",
-    "_ZN4dcfs10DirCacheFS7TmpfileERNS_11FuseRequestElRKNS_14TmpfileRequestE",
+    "_ZN4dcfs10DirCacheFS7TmpfileERNS_7RequestERNS_11FuseRequestElRKNS_14Tmp" +
+    "fileRequestE",
     "_ZN4dcfs10DirCacheFS8FsyncdirERNS_11FuseRequestElRKNS_15FsyncdirRequest" +
     "E",
     "_ZN4dcfs10DirCacheFS8GetxattrERNS_11FuseRequestElNSt3__117basic_string_" +
@@ -33811,8 +33814,8 @@ DISPATCH_STUBS = LOG_STUBS + SMALL_TABLE_STUB + [
     "_ZN4dcfs10DirCacheFS8ReadlinkERNS_7RequestERNS_11FuseRequestEl",
     "_ZN4dcfs10DirCacheFS8SetxattrERNS_11FuseRequestElNSt3__117basic_string_" +
     "viewIcNS3_11char_traitsIcEEEES7_i",
-    "_ZN4dcfs10DirCacheFS9FallocateERNS_11FuseRequestElRKNS_16FallocateReque" +
-    "stE",
+    "_ZN4dcfs10DirCacheFS9FallocateERNS_7RequestERNS_11FuseRequestElRKNS_16F" +
+    "allocateRequestE",
     "_ZN4dcfs10DirCacheFS9ListxattrERNS_11FuseRequestElm",
     "_ZN4dcfs13SpinupMonitor6BeginsEN7bedrock12ClockReadingE",
     "_ZN4dcfs13SpinupMonitor8AnsweredERKNS_15ProtocolRequestEbiN7bedrock12ClockReadingE",
@@ -34116,8 +34119,8 @@ DISPATCH_PLANTS = {
         (
             "another_open",
             "another-request",
-            "fs.Open(fr, in.node(), r)",
-            "fs.Open(fr, in.node(), *new OpenRequest(r))",
+            "fs.Open(fs.context().request, fr, in.node(), r)",
+            "fs.Open(fs.context().request, fr, in.node(), *new OpenRequest(r))",
         ),
     ],
     2: [
@@ -34370,7 +34373,7 @@ READLINK_DEPS = [
 ]
 
 READLINK_NOT_INLINED = [
-    "_ZN4dcfs10DirCacheFS10StampAtimeElNS0_11SourceReadsE",
+    "_ZN4dcfs10DirCacheFS10StampAtimeERNS_7RequestElNS0_11SourceReadsE",
 ]
 
 # The symbols that log_stubs.cc, small_table_stub.cc and readlink_stubs.cc
@@ -34422,7 +34425,7 @@ call_proof(
             "not_stamped",
             "stamps",
             """(AskSymlink).
-  StampAtime(id);
+  StampAtime(request, id);
 """,
             "(AskSymlink).\n",
         ),
@@ -34435,10 +34438,10 @@ call_proof(
         (
             "another_text",
             "answer",
-            """  StampAtime(id);
+            """  StampAtime(request, id);
   co_return target;
 """,
-            """  StampAtime(id);
+            """  StampAtime(request, id);
   co_return std::string();
 """,
         ),
@@ -34450,7 +34453,7 @@ call_proof(
             """    absl::StatusOr<std::string> target =
         co_await ReadSymlinkFd(ctx_, request, it->second.fd);
     CO_RETURN_IF_ERROR(target.status());
-    StampAtime(id);
+    StampAtime(request, id);
     co_return target;
 """,
         ),

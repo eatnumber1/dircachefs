@@ -78,7 +78,7 @@ absl::Status Ask(DirCacheFS &fs, FuseRequest &request) {
     g_data.writeback = Either("writeback");
     Assume(g_data.writeback ? g_data.flags == 0
                             : (g_data.flags & O_ACCMODE) != O_RDONLY);
-    return fs.Write(request, kDataFile,
+    return fs.Write(fs.context().request, request, kDataFile,
                     {.fh = kDataHandle,
                      .offset = static_cast<uint64_t>(g_data.offset),
                      .data = kBytes,
@@ -87,14 +87,15 @@ absl::Status Ask(DirCacheFS &fs, FuseRequest &request) {
   }
   g_data.size = Any64("size");
   if (kChange == Change::kFallocate) {
-    return fs.Fallocate(request, kDataFile,
+    return fs.Fallocate(fs.context().request, request, kDataFile,
                         {.fh = kDataHandle,
                          .offset = static_cast<uint64_t>(g_data.offset),
                          .length = g_data.size,
                          .mode = g_data.flags});
   }
   g_data.other_offset = static_cast<int64_t>(Any64("other-offset"));
-  return fs.CopyFileRange(request, kTwoFiles ? kOtherFile : kDataFile,
+  return fs.CopyFileRange(fs.context().request, request,
+                          kTwoFiles ? kOtherFile : kDataFile,
                           {.fh_in = kTwoFiles ? kOtherHandle : kDataHandle,
                            .off_in = g_data.other_offset,
                            .nodeid_out = kDataFile,
