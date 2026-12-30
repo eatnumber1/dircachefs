@@ -10,7 +10,6 @@
 #include <optional>
 #include <string>
 #include <string_view>
-#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -117,7 +116,8 @@ void CostCounter::Write() const {
 }
 
 absl::Status CostCounter::Publish() const {
-  if (!dir_.has_value()) return absl::OkStatus();
+  absl::optional_ref<const FileDescriptor> dir = Dir();
+  if (!dir.has_value()) return absl::OkStatus();
   // What the counters write to publish themselves is no I/O of the daemon.
   IoCountsMute mute;
   std::string text = Text();
@@ -126,7 +126,7 @@ absl::Status CostCounter::Publish() const {
   constexpr mode_t kCountersMode = 0644;
   ASSIGN_OR_RETURN(
       FileDescriptor temp,
-      BackingOpenat(*dir_, temp_name_, O_WRONLY | O_CREAT | O_TRUNC | O_NOCTTY,
+      BackingOpenat(*dir, temp_name_, O_WRONLY | O_CREAT | O_TRUNC | O_NOCTTY,
                     kCountersMode));
   absl::Status published = [&]() -> absl::Status {
     ASSIGN_OR_RETURN(size_t written,
@@ -136,12 +136,12 @@ absl::Status CostCounter::Publish() const {
     if (written != text.size()) {
       return absl::ResourceExhaustedError("short write of the counters");
     }
-    return BackingRenameat2(*dir_, temp_name_, *dir_, name_, 0);
+    return BackingRenameat2(*dir, temp_name_, *dir, name_, 0);
   }();
   if (published.ok()) return published;
   // Best effort: the failure being returned is the one to report, and a
   // temporary left behind is replaced by the next write.
-  BackingUnlinkat(*dir_, temp_name_, 0).IgnoreError();
+  BackingUnlinkat(*dir, temp_name_, 0).IgnoreError();
   return published;
 }
 
@@ -242,11 +242,8 @@ std::unique_ptr<CostCounter> MakeCostCounter(const std::string &path,
     return std::make_unique<CostCounter>();
   }
   CHECK_OK(opened) << "opening the counters file's directory " << dir;
-  // Owned until the counter is known to work: a counter that writes nowhere
-  // must not leave the directory open.
-  auto dir_fd = std::make_unique<FileDescriptor>(std::move(*opened));
   auto counter = std::make_unique<CostCounter>(
-      absl::optional_ref<const FileDescriptor>(*dir_fd), name,
+      *std::move(opened), name,
       named ? CostCounter::Publishing::kEveryRequest
             : CostCounter::Publishing::kDurablePoints);
   // The file exists from the start, with zero counts, whatever an earlier
@@ -255,12 +252,9 @@ std::unique_ptr<CostCounter> MakeCostCounter(const std::string &path,
   absl::Status published = counter->Publish();
   if (!published.ok() && !named) {
     LOG(WARNING) << "no cost counters: " << published;
-    counter = std::make_unique<CostCounter>();
-    return counter;
+    return std::make_unique<CostCounter>();
   }
   CHECK_OK(published) << "writing the counters file " << path;
-  // Never closed: the counter's directory is held for the life of the process.
-  std::ignore = dir_fd.release();
   return counter;
 }
 

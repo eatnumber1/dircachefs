@@ -15,7 +15,7 @@ load(
     "guest_margin_label_refusal",
     "guest_margin_row_refusal",
 )
-load("@rules_cc//cc:defs.bzl", "cc_test")
+load("//test/qemu:cc_test.bzl", "cc_test")
 load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
 load("//test/qemu:labels.bzl", "as_written")
 

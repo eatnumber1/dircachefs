@@ -78,6 +78,7 @@ bedrock+//bedrock:sqlite_files_at
 //dcfs:migrate_test_bin
 //dcfs/testonly:checking_observers
 //dcfs/testonly:cost_counter
+bedrock+//bedrock/testonly:fd_census
 bedrock+//bedrock/testonly:files
 //dcfs/testonly:hold_hooks
 //dcfs/testonly:in_process_mount

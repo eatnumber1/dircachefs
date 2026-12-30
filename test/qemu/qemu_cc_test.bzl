@@ -18,6 +18,7 @@ def qemu_cc_test(
         snapraid = False,
         data = [],
         programs = {},
+        deps = [],
         **kwargs):
     """Declares a unit test that boots a QEMU guest to run it.
 
@@ -35,6 +36,8 @@ def qemu_cc_test(
             in the guest at /test/data/snapraid (F1613).
         data: bedrock's.
         programs: bedrock's.
+        deps: dependencies of the guest test binary; the descriptor-leak census
+            listener is appended.
         **kwargs: the rest of bedrock's qemu_cc_test.
     """
     if dcfs:
@@ -45,6 +48,7 @@ def qemu_cc_test(
         name = name,
         size = size,
         data = data + ([own("@snapraid//:snapraid")] if snapraid else []),
+        deps = deps + [own("@bedrock//bedrock/testonly:fd_census_listener")],
         programs = programs,
         tables = fs_tables(fs),
         **kwargs
