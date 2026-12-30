@@ -222,7 +222,7 @@ void ProveAsked(Context &ctx) {
   g_identities.asks_again = true;
   Row before = OpenedRow();
 
-  bool gone = IsGoneOnServer(ctx, kIds[kWayUp[kLevel]]);
+  bool gone = IsGoneOnServer(ctx, ctx.request, kIds[kWayUp[kLevel]]);
 
   Check(!gone || !IsThere(kLevel) || !before.present, "gone-though-there");
   Check(!g_identities.a_row_changed, "row-changed");
@@ -246,17 +246,19 @@ void ProveOpened(Context &ctx) {
 #ifdef BY_NAME
   g_identities.by_name = true;
   ctx.filesystem.removal_renames_held_files = true;
-  absl::StatusOr<FileDescriptor> opened = OpenNodeToServe(ctx, kId, 0);
+  absl::StatusOr<FileDescriptor> opened =
+      OpenNodeToServe(ctx, ctx.request, kId, 0);
 #elif defined(SYMLINK)
   absl::StatusOr<std::string> opened = ReadSymlink(ctx, kId);
 #elif defined(ATTRIBUTES)
-  absl::StatusOr<struct statx> opened = StatNode(ctx, kId);
+  absl::StatusOr<struct statx> opened = StatNode(ctx, ctx.request, kId);
 #elif defined(WAITING)
   InlineIo io;
-  co::Request<absl::StatusOr<FileDescriptor>> request(io, CoOpenNode(ctx, kId));
+  co::Request<absl::StatusOr<FileDescriptor>> request(
+      io, CoOpenNode(ctx, ctx.request, kId));
   absl::StatusOr<FileDescriptor> opened = AnswerAtOnce(io, request);
 #else
-  absl::StatusOr<FileDescriptor> opened = OpenNode(ctx, kId, 0);
+  absl::StatusOr<FileDescriptor> opened = OpenNode(ctx, ctx.request, kId, 0);
 #endif
 
   if (opened.ok()) {

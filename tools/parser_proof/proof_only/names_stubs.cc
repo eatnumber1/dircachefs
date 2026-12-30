@@ -1023,7 +1023,7 @@ bool ReadAndFill(InodeId id, struct statx *absl_nullable fetched) {
 }  // namespace
 
 // What harness_refresh_attrs.cc proves of it.
-absl::Status RefreshAttrs(Context &, InodeId id,
+absl::Status RefreshAttrs(Context &, Request &, InodeId id,
                           struct statx *absl_nullable fetched) {
   size_t at = Place(id);
   // By its handle, one with no row is not found.
@@ -1056,7 +1056,7 @@ absl::Status LookAtSide(Context &, InodeId) {
 
 // The descriptor on the child, which only the time before the syscall can give;
 // or the one on the directory that an object is made in.
-absl::StatusOr<FileDescriptor> OpenNode(Context &, InodeId id, int) {
+absl::StatusOr<FileDescriptor> OpenNode(Context &, Request &, InodeId id, int) {
   if (g_names.makes_an_object) {
     Check(id == kIds[kOldDirectory], "open-inode");
     Check(g_names.in_flight || g_names.unnamed, "open-early");

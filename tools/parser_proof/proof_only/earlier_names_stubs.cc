@@ -234,9 +234,11 @@ Raw<struct statx> AnyStatx(DirFd fd, std::string_view path, int flags,
 }
 
 // The full one, of a directory that is recorded. SettleStat is another proof's.
-Raw<struct statx> AttributesOf(Context &, const FileDescriptor &fd) __asm__(
-    "_ZN4dcfs6StatFdERNS_7ContextERKN7bedrock14FileDescriptorE");
-Raw<struct statx> AttributesOf(Context &, const FileDescriptor &fd) {
+Raw<struct statx>
+AttributesOf(Context &, Request &, const FileDescriptor &fd) __asm__(
+    "_ZN4dcfs6StatFdERNS_7ContextERNS_7RequestERKN7bedrock14FileDescripto"
+    "rE");
+Raw<struct statx> AttributesOf(Context &, Request &, const FileDescriptor &fd) {
   size_t place = PlaceOf(fd);
   struct statx stx = {};
   stx.stx_ino = kInoOfFirst + place;

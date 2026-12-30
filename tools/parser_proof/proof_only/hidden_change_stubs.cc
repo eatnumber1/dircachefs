@@ -311,7 +311,7 @@ Raw<bool> HasShown(Context &, Request &,
 // NOLINTEND(misc-use-internal-linkage)
 
 // It gives a directory its time back.
-absl::StatusOr<struct statx> StatNode(Context &, InodeId id) {
+absl::StatusOr<struct statx> StatNode(Context &, Request &, InodeId id) {
   Check(id == kNamesDirectory, "time-of-another");
   g_change.time_given_back = g_change.ever_asked = true;
   if (Fails("stat")) return AnyErrno();

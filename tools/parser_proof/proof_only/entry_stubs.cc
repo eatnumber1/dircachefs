@@ -38,7 +38,7 @@ namespace dcfs {
 // are given by `__asm__`.
 
 // A read of an object that the kernel may store to: nothing is recorded.
-absl::StatusOr<struct statx> StatNode(Context &, InodeId id) {
+absl::StatusOr<struct statx> StatNode(Context &, Request &, InodeId id) {
   Check(!g_names.in_flight && g_names.transactions == 0, "stat-early");
   size_t at = PlaceOf(id);
   Check(at < kObjects && !g_names.objects[at].open, "stat-inode");
@@ -48,7 +48,7 @@ absl::StatusOr<struct statx> StatNode(Context &, InodeId id) {
   }
   return StatxOf(id);
 }
-absl::StatusOr<struct statx> ReadAttrsFromFd(Context &, InodeId id,
+absl::StatusOr<struct statx> ReadAttrsFromFd(Context &, Request &, InodeId id,
                                              const FileDescriptor &fd) {
   Check(!g_names.in_flight && g_names.transactions == 0, "stat-early");
   CheckIsOpen(id, fd);
@@ -70,7 +70,7 @@ co::Co<absl::StatusOr<ReplyAttr>> DirCacheFS::ReadAttr(InodeId id,
       if (Either("stat-open")) return ToldOfTheUnnamed(AnyErrno());
       stx = StatxOf(id);
     } else {
-      absl::Status refreshed = RefreshAttrs(ctx_, id, &stx);
+      absl::Status refreshed = RefreshAttrs(ctx_, ctx_.request, id, &stx);
       if (stx.stx_mask == 0) return refreshed;
     }
     ASSIGN_OR_RETURN(CachedAttr row, RequireAttr(id));

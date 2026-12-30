@@ -118,9 +118,9 @@ absl::Status CloseNumbered(int *absl_nonnull fd) {
   return absl::OkStatus();
 }
 
-RawFdOr OpenTheNode(Context &, InodeId id,
-                    int flags) __asm__("_ZN4dcfs8OpenNodeERNS_7ContextEli");
-RawFdOr OpenTheNode(Context &, InodeId id, int flags) {
+RawFdOr OpenTheNode(Context &, Request &, InodeId id, int flags) __asm__(
+    "_ZN4dcfs8OpenNodeERNS_7ContextERNS_7RequestEli");
+RawFdOr OpenTheNode(Context &, Request &, InodeId id, int flags) {
   Check(id == kXattrInode, "inode");
   Check(flags == (O_PATH | O_NOFOLLOW), "node-flags");
   Check(!g_xattr.as_caller, "reached-as-the-caller");
@@ -135,11 +135,12 @@ RawFdOr OpenTheNode(Context &, InodeId id, int flags) {
 
 // (A FileDescriptor is its number alone.)
 co::Co<absl::StatusOr<FileDescriptor>> WaitForTheNode(
-    Context &ctx, InodeId id) __asm__("_ZN4dcfs10CoOpenNodeERNS_7ContextEl");
-co::Co<absl::StatusOr<FileDescriptor>> WaitForTheNode(Context &ctx,
+    Context &ctx, Request &,
+    InodeId id) __asm__("_ZN4dcfs10CoOpenNodeERNS_7ContextERNS_7RequestEl");
+co::Co<absl::StatusOr<FileDescriptor>> WaitForTheNode(Context &ctx, Request &,
                                                       InodeId id) {
   // (Its own part of the state is proved beside: call_ask_attrs.)
-  co_return OpenNode(ctx, id, O_PATH | O_NOFOLLOW);
+  co_return OpenNode(ctx, ctx.request, id, O_PATH | O_NOFOLLOW);
 }
 
 RawFdOr

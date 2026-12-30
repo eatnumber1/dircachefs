@@ -365,7 +365,7 @@ absl::Status StatDirectory(Context &ctx, HiddenFiles &hidden_files) {
   stx.stx_nlink = g_hidden.links;
   stx.stx_mtime.tv_sec = kTimeOfDcfs;
   absl::StatusOr<FileDescriptor> fd =
-      OpenNode(ctx, kDirectory, O_RDONLY | O_DIRECTORY);
+      OpenNode(ctx, ctx.request, kDirectory, O_RDONLY | O_DIRECTORY);
   if (!fd.ok()) return fd.status();
 
   absl::StatusOr<struct statx> settled = SettleStat(ctx, ctx.request, *fd, stx);

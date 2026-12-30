@@ -1126,7 +1126,7 @@ TEST_F(ListingPartsTest, ANameThatCannotBeRecordedKeepsNoneBeforeItBack) {
   ASSERT_THAT(
       BackingUnlinkat(DirFd::Cwd(), Path(absl::StrCat("d/", Name(1))), 0),
       IsOk());
-  ASSERT_THAT(RefreshAttrs(ctx_, d_), IsOk());
+  ASSERT_THAT(RefreshAttrs(ctx_, ctx_.request, d_), IsOk());
   ASSERT_THAT(MarkDirComplete(ctx_, d_, true), IsOk());
   Lose({Name(0), Name(1), Name(2), Name(kNames - 2), Name(kNames - 1)});
   Damage(Name(1));
@@ -1563,7 +1563,7 @@ TEST_F(ListingPartsTest, AGoneNameIsNotListedAfterAFailure) {
   }
   Lose({Name(0), Name(1), Name(kGone)});
   // (dcfs knows the directory as it is now, but not that the names are gone.)
-  ASSERT_THAT(RefreshAttrs(ctx_, d_), IsOk());
+  ASSERT_THAT(RefreshAttrs(ctx_, ctx_.request, d_), IsOk());
   ASSERT_THAT(MarkDirComplete(ctx_, d_, true), IsOk());
   ASSERT_EQ(Cached(d_, Name(kKnownGone)).first, LookupResult::Kind::kFound);
   NameToHandleFailure() = EIO;

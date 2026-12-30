@@ -335,7 +335,7 @@ void FindTheLostName() {
 
 }  // namespace
 
-absl::Status RefreshAttrs(Context &ctx, InodeId id,
+absl::Status RefreshAttrs(Context &ctx, Request &, InodeId id,
                           struct statx *absl_nullable) {
   CheckMayAskTheBacking();
   CheckRereading(ctx);
@@ -484,9 +484,9 @@ RawLookup LookedUpAlone(Context &ctx, InodeId parent, std::string_view name) {
 }
 
 // Of a directory where a lookup failed, to tell whether it was that.
-Raw<FileDescriptor> OpenedNode(Context &, InodeId, int) __asm__(
-    "_ZN4dcfs8OpenNodeERNS_7ContextEli");
-Raw<FileDescriptor> OpenedNode(Context &, InodeId, int) {
+Raw<FileDescriptor> OpenedNode(Context &, Request &, InodeId, int) __asm__(
+    "_ZN4dcfs8OpenNodeERNS_7ContextERNS_7RequestEli");
+Raw<FileDescriptor> OpenedNode(Context &, Request &, InodeId, int) {
   CheckMayAskTheBacking();
   return {ReadStatus("open-node"), FileDescriptor()};
 }

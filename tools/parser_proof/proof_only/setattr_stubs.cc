@@ -359,7 +359,8 @@ absl::Status SetAttrFd(const Credentials &caller, const FileDescriptor &fd,
   return Changes();
 }
 
-absl::StatusOr<struct statx> StatFd(Context &, const FileDescriptor &fd) {
+absl::StatusOr<struct statx> StatFd(Context &, Request &,
+                                    const FileDescriptor &fd) {
   Check(g_request.removed && NumberOf(fd) == kRequestRemovedFd, "descriptor");
   if (Fails(Step::kStatRemoved)) return TheError();
   if (g_request.asked && g_setattr.stat_then_fails) return TheError();
@@ -368,10 +369,10 @@ absl::StatusOr<struct statx> StatFd(Context &, const FileDescriptor &fd) {
 }
 co::Co<absl::StatusOr<struct statx>> CoStatFd(Context &ctx, Request &,
                                               const FileDescriptor &fd) {
-  co_return StatFd(ctx, fd);
+  co_return StatFd(ctx, ctx.request, fd);
 }
 
-absl::StatusOr<struct statx> StatNode(Context &, InodeId id) {
+absl::StatusOr<struct statx> StatNode(Context &, Request &, InodeId id) {
   Check(id == kRequestInode && !g_request.removed, "stat-of-another");
   if (!g_request.asked) return ReadsTheOwner();
   Check(!g_request.in_flight, "stat-early");
@@ -383,7 +384,7 @@ absl::StatusOr<struct statx> StatNode(Context &, InodeId id) {
   if (g_setattr.refresh == Refresh::kUnread) return Unread(TheError());
   return ReadsAfter();
 }
-absl::StatusOr<struct statx> ReadAttrsFromFd(Context &, InodeId id,
+absl::StatusOr<struct statx> ReadAttrsFromFd(Context &, Request &, InodeId id,
                                              const FileDescriptor &fd) {
   Check(id == kRequestInode && g_request.open && NumberOf(fd) == kRequestOpenFd,
         "descriptor");
@@ -443,7 +444,7 @@ absl::Status FillAttrsFromStatx(Context &, InodeId id, FillSnapshot,
 }
 
 // A refresh, of what a syscall that failed left.
-absl::Status RefreshAttrs(Context &, InodeId id,
+absl::Status RefreshAttrs(Context &, Request &, InodeId id,
                           struct statx *absl_nullable fetched) {
   CheckMayRun(id);
   Check(!g_request.in_flight && g_request.transactions == 0, "refresh-early");

@@ -379,9 +379,9 @@ struct RawStatx {
   uintptr_t status;
   struct statx value;
 };
-RawStatx ReadByHandle(Context &,
-                      InodeId id) __asm__("_ZN4dcfs8StatNodeERNS_7ContextEl");
-RawStatx ReadByHandle(Context &, InodeId id) {
+RawStatx ReadByHandle(Context &, Request &, InodeId id) __asm__(
+    "_ZN4dcfs8StatNodeERNS_7ContextERNS_7RequestEl");
+RawStatx ReadByHandle(Context &, Request &, InodeId id) {
   Check(g_start.transactions == 0, "read-in-a-transaction");
   Check(g_start.fill_begun, "read-before-the-snapshot");
   size_t i = StartIndex(id);

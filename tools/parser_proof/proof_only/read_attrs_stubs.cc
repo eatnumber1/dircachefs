@@ -40,13 +40,13 @@ co::Co<absl::StatusOr<ReachedObject>> AskAttrs(Context &,
 
 // NOLINTBEGIN(performance-unnecessary-value-param): dcfs's own moves from it.
 absl::StatusOr<struct statx> EndReadAttrs(
-    Context &ctx, AttrsQuestion question,
+    Context &ctx, Request &request, AttrsQuestion question,
     absl::StatusOr<ReachedObject> answer) {
   Check(g_parts == 2 && answer.ok(), "read-attributes-parts");
   g_parts = 0;
   return question.held != nullptr
-             ? ReadAttrsFromFd(ctx, question.id, *question.held)
-             : StatNode(ctx, question.id);
+             ? ReadAttrsFromFd(ctx, request, question.id, *question.held)
+             : StatNode(ctx, request, question.id);
 }
 // NOLINTEND(performance-unnecessary-value-param)
 

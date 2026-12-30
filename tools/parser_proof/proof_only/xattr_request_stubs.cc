@@ -553,7 +553,8 @@ absl::Status RemoveXattrFd(const Credentials &caller, const FileDescriptor &fd,
   Check(g_request.removed && NumberOf(fd) == kRequestRemovedFd, "descriptor");
   return Changes();
 }
-absl::StatusOr<struct statx> StatFd(Context &, const FileDescriptor &fd) {
+absl::StatusOr<struct statx> StatFd(Context &, Request &,
+                                    const FileDescriptor &fd) {
   g_request.ids_read = true;
   Check(g_request.removed && NumberOf(fd) == kRequestRemovedFd, "descriptor");
   if (Fails(Step::kStatRemoved)) return TheError();
@@ -565,7 +566,7 @@ absl::StatusOr<struct statx> StatFd(Context &, const FileDescriptor &fd) {
 }
 co::Co<absl::StatusOr<struct statx>> CoStatFd(Context &ctx, Request &,
                                               const FileDescriptor &fd) {
-  co_return StatFd(ctx, fd);
+  co_return StatFd(ctx, ctx.request, fd);
 }
 
 absl::StatusOr<struct statx> ReadPhase3Attrs(Context &, Request &, InodeId id,
@@ -656,7 +657,8 @@ absl::Status Refreshes(InodeId id) {
 
 }  // namespace
 
-absl::Status RefreshAttrs(Context &, InodeId id, struct statx *absl_nullable) {
+absl::Status RefreshAttrs(Context &, Request &, InodeId id,
+                          struct statx *absl_nullable) {
   Check(!g_request.open, "refresh-by-handle");
   return Refreshes(id);
 }

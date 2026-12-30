@@ -803,7 +803,8 @@ std::optional<FileDescriptor> DirCacheFS::HoldForRemoval(InodeId id) {
     return std::nullopt;
   }
   if (!lookups_.Counted(id).has_value()) return std::nullopt;
-  absl::StatusOr<FileDescriptor> fd = OpenNode(ctx_, id, O_PATH | O_NOFOLLOW);
+  absl::StatusOr<FileDescriptor> fd =
+      OpenNode(ctx_, ctx_.request, id, O_PATH | O_NOFOLLOW);
   if (!fd.ok()) {
     LOG(WARNING) << "inode " << id << " is about to be removed but cannot "
                  << "be held for the kernel's remaining references to it, "
@@ -1120,7 +1121,7 @@ void DirCacheFS::LeaveHiddenNames() {
   }
   for (InodeId directory : hidden_files.DirectoriesWithTimes()) {
     NoteBestEffort("giving a directory its modification time back at the stop",
-                   StatNode(ctx_, directory).status());
+                   StatNode(ctx_, ctx_.request, directory).status());
   }
   if (!hidden_files.Names().empty()) return;
   LogIfFailed(hidden_files.ForgetDirectories(),
@@ -1527,7 +1528,7 @@ absl::StatusOr<struct statx> DirCacheFS::PinnedRootStat(
     if (CarriedErrno(live) == ESTALE) pins_.erase(pin);
     RETURN_IF_ERROR(live);
     BackingCall(kPinnedRootCall);
-    return StatFd(ctx_, pin->second.fd);
+    return StatFd(ctx_, ctx_.request, pin->second.fd);
   }
   ASSIGN_OR_RETURN(PinnedRoot pinned, PinBoundary(ctx_, ctx_.request, stub));
   // A mountpoint's is held no longer than this (formal/subvol_pins.tla,
@@ -2093,7 +2094,7 @@ absl::Status DirCacheFS::RefreshAttrsOf(InodeId id) {
       fd.has_value()) {
     return RefreshAttrsFromFd(ctx_, ctx_.request, id, *fd);
   }
-  return RefreshAttrs(ctx_, id);
+  return RefreshAttrs(ctx_, ctx_.request, id);
 }
 
 absl::StatusOr<EntryReply> DirCacheFS::EntryAfterPhase2(
@@ -2206,7 +2207,7 @@ co::Co<absl::StatusOr<ReplyAttr>> DirCacheFS::ReadAttrOfSource(
   FillSnapshot snapshot = question.snapshot;
   absl::StatusOr<ReachedObject> answer = co_await AskAttrs(ctx_, question);
   absl::StatusOr<struct statx> read =
-      EndReadAttrs(ctx_, std::move(question), std::move(answer));
+      EndReadAttrs(ctx_, ctx_.request, std::move(question), std::move(answer));
   CO_ASSIGN_OR_RETURN(struct statx stx, std::move(read));
   if (held.has_value()) NoteHeldAttrsRead(ctx_, id, stx);
   if (recorded) {
@@ -2538,8 +2539,9 @@ absl::StatusOr<NewChild> DirCacheFS::CreateChild(
   // returned, so phase 1's "unknown" doesn't linger on a name nothing else
   // is going to change -- e.g. a failed mkdir of an already-existing
   // directory must not leave that directory's own ".." unresolvable.
-  ASSIGN_OR_RETURN(FileDescriptor parent_fd,
-                   OpenNode(ctx_, parent, O_RDONLY | O_DIRECTORY));
+  ASSIGN_OR_RETURN(
+      FileDescriptor parent_fd,
+      OpenNode(ctx_, ctx_.request, parent, O_RDONLY | O_DIRECTORY));
   ctx_.events->MutationSyscallStarting(ctx_);
   absl::Status created = do_create(parent_fd);
   // Model: CreateSyscall.
@@ -2888,7 +2890,7 @@ void DirCacheFS::RestoreStamp(InodeId id, const AttrUpdate &update,
 void DirCacheFS::RestoreStampUnlessTaken(InodeId id, const AttrUpdate &update,
                                          const CachedAttr &before) {
   if (!SetsAtime(update)) return;
-  absl::StatusOr<struct statx> stx = StatNode(ctx_, id);
+  absl::StatusOr<struct statx> stx = StatNode(ctx_, ctx_.request, id);
   NoteBestEffort("stat after a failed set of an access time", stx.status());
   if (stx.ok() && SameCtime(StatxTimes(*stx), before.times)) {
     RestoreStamp(id, update, before);
@@ -2900,7 +2902,8 @@ absl::Status DirCacheFS::AfterFailedSet(InodeId id, absl::Status set_status) {
   // until whatever the next access happens to be, but a failure here must
   // never shadow `set_status`, which is what actually gets reported.
   // (A side-effect xattr stays unknown, for its next reader.)
-  NoteBestEffort("refresh after a failed set", RefreshAttrs(ctx_, id));
+  NoteBestEffort("refresh after a failed set",
+                 RefreshAttrs(ctx_, ctx_.request, id));
   return set_status;
 }
 
@@ -3127,7 +3130,7 @@ void DirCacheFS::ReconcileWritten(std::span<const InodeId> ids) {
       // inode number to check for), and the statx touches no disk.
       snapshot = BeginFill(ctx_);
       BackingCall("StatFd");
-      absl::StatusOr<struct statx> stx = StatFd(ctx_, *held);
+      absl::StatusOr<struct statx> stx = StatFd(ctx_, ctx_.request, *held);
       if (stx.ok()) {
         fresh = *stx;
       } else {
@@ -4189,7 +4192,7 @@ absl::StatusOr<BackingFile> DirCacheFS::MakeBackingFile(InodeId id) {
       BackingCall("ReopenFd");
       return ReopenFd(removed->second.fd, flags);
     }
-    return OpenNodeToServe(ctx_, id, flags);
+    return OpenNodeToServe(ctx_, ctx_.request, id, flags);
   };
   ASSIGN_OR_RETURN(FileDescriptor fd, open_node(O_RDONLY | O_CLOEXEC));
 
@@ -4396,7 +4399,7 @@ absl::Status DirCacheFS::Open(FuseRequest &req, InodeId id,
 void DirCacheFS::CountWriter(InodeId id, BackingFile &file) {
   if (file.writable_refs++ > 0) return;
   BackingCall("StatFd");
-  absl::StatusOr<struct statx> now = StatFd(ctx_, file.fd);
+  absl::StatusOr<struct statx> now = StatFd(ctx_, ctx_.request, file.fd);
   WarnUncached(ctx_, id, now.status(),
                "could not read the attributes before the first open for "
                "writing, which counts as one that stored");
@@ -4843,7 +4846,8 @@ bool SameContent(absl::optional_ref<const struct statx> was,
 struct statx DirCacheFS::AttrsAtLastWriterEnd(InodeId id,
                                               const FileDescriptor &fd) {
   if (removed_.Contains(id)) return {};
-  absl::StatusOr<struct statx> read = ReadAttrsFromFd(ctx_, id, fd);
+  absl::StatusOr<struct statx> read =
+      ReadAttrsFromFd(ctx_, ctx_.request, id, fd);
   if (read.ok()) return *read;
   LOG(WARNING) << "Release: could not read the attributes of inode " << id
                << " from its open fd: " << read.status();
@@ -6641,7 +6645,8 @@ absl::Status DirCacheFS::Lseek(FuseRequest &req, InodeId ino,
       offset = 0;
     }
     BackingCall("StatFd");
-    ASSIGN_OR_RETURN(struct statx stx, StatFd(ctx_, backing_file.fd));
+    ASSIGN_OR_RETURN(struct statx stx,
+                     StatFd(ctx_, ctx_.request, backing_file.fd));
     off_t size = static_cast<off_t>(stx.stx_size);
     if (offset >= size) return ErrnoToStatus(ENXIO, "lseek");
     return req.ReplyLseek(whence == SEEK_DATA ? offset : size);
@@ -6839,8 +6844,8 @@ absl::Status DirCacheFS::Ioctl(FuseRequest &req, InodeId id, unsigned int cmd,
           opened, ReopenFd(it->second.fd, O_RDONLY | O_NONBLOCK | O_NOCTTY));
     } else {
       RETURN_IF_ERROR(RequireAttr(id).status());
-      ASSIGN_OR_RETURN(opened,
-                       OpenNode(ctx_, id, O_RDONLY | O_NONBLOCK | O_NOCTTY));
+      ASSIGN_OR_RETURN(opened, OpenNode(ctx_, ctx_.request, id,
+                                        O_RDONLY | O_NONBLOCK | O_NOCTTY));
     }
   }
   const FileDescriptor &fd = shared.has_value() ? *shared : *opened;
@@ -7013,8 +7018,9 @@ absl::Status DirCacheFS::Tmpfile(FuseRequest &req, InodeId parent,
   // Missing row -> ESTALE; see RequireAttr().
   RETURN_IF_ERROR(RequireAttr(parent).status());
   ASSIGN_OR_RETURN(Credentials caller, req.Caller(opts_.proc_dir));
-  ASSIGN_OR_RETURN(FileDescriptor parent_fd,
-                   OpenNode(ctx_, parent, O_RDONLY | O_DIRECTORY));
+  ASSIGN_OR_RETURN(
+      FileDescriptor parent_fd,
+      OpenNode(ctx_, ctx_.request, parent, O_RDONLY | O_DIRECTORY));
   ASSIGN_OR_RETURN(FileDescriptor fd,
                    TmpfileAt(ctx_, ctx_.request, caller, parent_fd, open_flags,
                              request.mode));

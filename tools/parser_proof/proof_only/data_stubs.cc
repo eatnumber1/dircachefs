@@ -203,9 +203,9 @@ RawFd Reopen(const int &fd, int flags) {
 }
 // An open by the file's handle, of a file that is not open. A failure may have
 // found the file gone, and the row with it (ForgetIfGone).
-RawFd OpenByHandle(Context &, InodeId id,
-                   int flags) __asm__("_ZN4dcfs8OpenNodeERNS_7ContextEli");
-RawFd OpenByHandle(Context &, InodeId id, int flags) {
+RawFd OpenByHandle(Context &, Request &, InodeId id, int flags) __asm__(
+    "_ZN4dcfs8OpenNodeERNS_7ContextERNS_7RequestEli");
+RawFd OpenByHandle(Context &, Request &, InodeId id, int flags) {
   CheckRowOf(id);
   Check(g_data.file == nullptr, "opened-though-open");
   Check(g_data.transactions == 0, "opened-in-a-transaction");
@@ -624,7 +624,8 @@ absl::StatusOr<off_t> LseekFd(const FileDescriptor &fd, off_t offset,
   Assume(g_data.found >= 0);
   return g_data.found;
 }
-absl::StatusOr<struct statx> StatFd(Context &, const FileDescriptor &fd) {
+absl::StatusOr<struct statx> StatFd(Context &, Request &,
+                                    const FileDescriptor &fd) {
   CheckMayRead(NumberOf(fd));
   g_data.sized = true;
   RETURN_IF_ERROR(AnswerOf("statx"));

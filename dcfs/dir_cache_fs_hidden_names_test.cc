@@ -1381,12 +1381,12 @@ TEST_F(DirCacheFSTest, ADirectoryWithoutAHandleIsNotTakenForGone) {
                                     "handle = NULL WHERE id = ",
                                     dir)),
               IsOk());
-  EXPECT_FALSE(IsGoneOnServer(ctx_, dir));
+  EXPECT_FALSE(IsGoneOnServer(ctx_, ctx_.request, dir));
   EXPECT_NE(Getattr(file).first.error, 0);
   EXPECT_THAT(hidden_->Names(), SizeIs(1));
   // Chosen: an id that no row here has.
   constexpr InodeId kNoRow{1 << 20};
-  EXPECT_TRUE(IsGoneOnServer(ctx_, kNoRow));
+  EXPECT_TRUE(IsGoneOnServer(ctx_, ctx_.request, kNoRow));
 }
 
 // An rmdir takes a directory whose names are all hidden, as natively: a file

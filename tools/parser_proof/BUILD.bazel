@@ -2618,7 +2618,7 @@ FILL_BEGINS = "    const FillSnapshot snapshot = BeginFill(ctx);\n"
 
 STATX_BY_FD = (
     "    BackingCall(ctx, request, \"statx\");\n" +
-    "    ASSIGN_OR_RETURN(struct statx stx, StatFd(ctx, fd));\n"
+    "    ASSIGN_OR_RETURN(struct statx stx, StatFd(ctx, request, fd));\n"
 )
 
 cc_library(
@@ -2827,7 +2827,7 @@ call_proof(
             "hidden-names-told",
             FILL_BEGINS + STATX_BY_FD,
             FILL_BEGINS + STATX_BY_FD.replace(
-                "StatFd(ctx, fd)",
+                "StatFd(ctx, request, fd)",
                 "BackingStatx(fd, \"\", AT_EMPTY_PATH, kAttrMask)",
             ),
         ),
@@ -3136,7 +3136,7 @@ REMOVAL_STUBS = LOG_STUBS + SMALL_TABLE_STUB + [
     "char_traitsIcEEEE",
     "_ZN4dcfs12CountLinkOffERNS_7ContextEl",
     "_ZN4dcfs12GetSubvolumeERNS_7ContextEl",
-    "_ZN4dcfs12RefreshAttrsERNS_7ContextElP5statx",
+    "_ZN4dcfs12RefreshAttrsERNS_7ContextERNS_7RequestElP5statx",
     "_ZN4dcfs12WrittenFiles4TakeEl",
     "_ZN4dcfs13BeginMutationERNS_7ContextENSt3__14spanIKlLm1844674407370955" +
     "1615EEEN4absl12lts_2026081711FunctionRefIFNS7_6StatusEvEEENS_10DirtyNe" +
@@ -3158,7 +3158,7 @@ REMOVAL_STUBS = LOG_STUBS + SMALL_TABLE_STUB + [
     "_ZN4dcfs8MutationC2EOS0_",
     "_ZN4dcfs8MutationD1Ev",
     "_ZN4dcfs8MutationD2Ev",
-    "_ZN4dcfs8OpenNodeERNS_7ContextEli",
+    "_ZN4dcfs8OpenNodeERNS_7ContextERNS_7RequestEli",
     "_ZN4dcfs8UnlinkAtERNS_7ContextERNS_7RequestERKN7bedrock11CredentialsElNSt3__117basi" +
     "c_string_viewIcNS8_11char_traitsIcEEEEi",
     "_ZNK4dcfs11FuseRequest6CallerERKNS_7ProcDirE",
@@ -3329,7 +3329,8 @@ call_proof(
             "not_held_for_the_kernel",
             "not-kept-for-the-kernel",
             "  if (!lookups_.Counted(id).has_value()) return std::nullopt;\n" +
-            "  absl::StatusOr<FileDescriptor> fd = OpenNode(",
+            "  absl::StatusOr<FileDescriptor> fd =\n" +
+            "      OpenNode(",
             "  if (id != 0) return std::nullopt;\n" +
             "  absl::StatusOr<FileDescriptor> fd = OpenNode(",
         ),
@@ -7660,14 +7661,14 @@ XATTR_CHANGE_REPLACED = XATTR_STUBS + [
      "ar_traitsIcEEEES4_"),
     ("_ZN7bedrock19BackingFremovexattrERKNS_14FileDescriptorENSt3__117basi" +
      "c_string_viewIcNS3_11char_traitsIcEEEE"),
-    "_ZN4dcfs10CoOpenNodeERNS_7ContextEl",
-    "_ZN4dcfs8OpenNodeERNS_7ContextEli",
+    "_ZN4dcfs10CoOpenNodeERNS_7ContextERNS_7RequestEl",
+    "_ZN4dcfs8OpenNodeERNS_7ContextERNS_7RequestEli",
     "_ZN7bedrock8syscalls5closeEONS_14FileDescriptorE",
 ]
 
 XATTR_CHANGE_NOT_INLINED = [
-    "_ZN4dcfs10CoOpenNodeERNS_7ContextEl",
-    "_ZN4dcfs8OpenNodeERNS_7ContextEli",
+    "_ZN4dcfs10CoOpenNodeERNS_7ContextERNS_7RequestEl",
+    "_ZN4dcfs8OpenNodeERNS_7ContextERNS_7RequestEli",
 ]
 
 XATTR_CHANGE_STUBS = [
@@ -9005,7 +9006,7 @@ XATTR_REQUEST_REPLACED = (LOG_STUBS + SMALL_TABLE_STUB +
      "17basic_string_viewIcNS6_11char_traitsIcEEEEN4absl12lts_2026081712op" +
      "tional_refIKNS2_14FileDescriptorEEE"),
     "_ZN4dcfs12GetSubvolumeERNS_7ContextEl",
-    "_ZN4dcfs12RefreshAttrsERNS_7ContextElP5statx",
+    "_ZN4dcfs12RefreshAttrsERNS_7ContextERNS_7RequestElP5statx",
     ("_ZN4dcfs13BeginMutationERNS_7ContextENSt3__14spanIKlLm18446744073709" +
      "551615EEEN4absl12lts_2026081711FunctionRefIFNS7_6StatusEvEEENS_10Dir" +
      "tyNeedsES5_"),
@@ -9030,7 +9031,7 @@ XATTR_REQUEST_REPLACED = (LOG_STUBS + SMALL_TABLE_STUB +
     "_ZN4dcfs18StatxTimesAreTimesERK5statx",
     "_ZN4dcfs19MayRecordCapabilityERKNS_7ContextElbNS_16CapabilityRecordE",
     "_ZN4dcfs8CoStatFdERNS_7ContextERNS_7RequestERKN7bedrock14FileDescriptorE",
-    "_ZN4dcfs6StatFdERNS_7ContextERKN7bedrock14FileDescriptorE",
+    "_ZN4dcfs6StatFdERNS_7ContextERNS_7RequestERKN7bedrock14FileDescriptorE",
     "_ZN4dcfs7GetAttrERNS_7ContextEl",
     ("_ZN7bedrock7sqlite310Connection11TransactionEN4absl12lts_2026081711Func" +
      "tionRefIFNS3_6StatusEvEEENS0_10DurabilityE"),
@@ -9932,7 +9933,7 @@ READ_ATTR = "_ZN4dcfs10DirCacheFS8ReadAttrElNS_9ReplyAttrE"
 
 # The symbols that read_attrs_stubs.cc defines.
 READ_ATTRS_STUBS = [
-    "_ZN4dcfs12EndReadAttrsERNS_7ContextENS_13AttrsQuestionEN4absl12lts_" +
+    "_ZN4dcfs12EndReadAttrsERNS_7ContextERNS_7RequestENS_13AttrsQuestionEN4absl12lts_" +
     "202608178StatusOrINS_13ReachedObjectEEE",
     "_ZN4dcfs14BeginReadAttrsERNS_7ContextERNS_7RequestElN4absl12lts_2026081712optional_" +
     "refIKN7bedrock14FileDescriptorEEE",
@@ -9973,13 +9974,13 @@ SETATTR_REPLACED = [
     "_ZN4dcfs12FromTimespecERK8timespec",
     "_ZN4dcfs13BeginAtimeSetERNS_7ContextElRKNS_16SideEffectXattrsE",
     "_ZN4dcfs15MayWarnUncachedERNS_7ContextE",
-    "_ZN4dcfs15ReadAttrsFromFdERNS_7ContextElRKN7bedrock14FileDescriptorE",
+    "_ZN4dcfs15ReadAttrsFromFdERNS_7ContextERNS_7RequestElRKN7bedrock14FileDescriptorE",
     ("_ZN4dcfs16AnswerUnrecordedERNS_7ContextElNSt3__117basic_string_viewI" +
      "cNS2_11char_traitsIcEEEERKN4absl12lts_202608176StatusE"),
     "_ZN4dcfs17RestoreAtimeStampERNS_7ContextElN4absl12lts_202608174TimeE",
     ("_ZN4dcfs7SetAttrERNS_7ContextERNS_7RequestERKN7bedrock11CredentialsElRKNS_10AttrU" +
      "pdateEN4absl12lts_2026081711FunctionRefIFNS4_13CapabilitySetEjjEEE"),
-    "_ZN4dcfs8StatNodeERNS_7ContextEl",
+    "_ZN4dcfs8StatNodeERNS_7ContextERNS_7RequestEl",
     ("_ZN4dcfs9SetAttrFdERKN7bedrock11CredentialsERKNS0_14FileDescriptorER" +
      "KNS_10AttrUpdateEN4absl12lts_2026081711FunctionRefIFNS0_13Capability" +
      "SetEjjEEE"),
@@ -10095,22 +10096,24 @@ SETATTR_DEPS = [
                 (
                     "a_failure_told_done",
                     "answer",
-                    "  NoteBestEffort(\"refresh after a failed set\", " +
-                    "RefreshAttrs(ctx_, id));\n" +
+                    "  NoteBestEffort(\"refresh after a failed set\",\n" +
+                    "                 RefreshAttrs(ctx_, ctx_.request, " +
+                    "id));\n" +
                     "  return set_status;\n",
                     "  NoteBestEffort(\"refresh after a failed set\", " +
-                    "RefreshAttrs(ctx_, id));\n" +
+                    "RefreshAttrs(ctx_, ctx_.request, id));\n" +
                     "  static_cast<void>(set_status);\n" +
                     "  return absl::OkStatus();\n",
                 ),
                 (
                     "another_error_told",
                     "error",
-                    "  NoteBestEffort(\"refresh after a failed set\", " +
-                    "RefreshAttrs(ctx_, id));\n" +
+                    "  NoteBestEffort(\"refresh after a failed set\",\n" +
+                    "                 RefreshAttrs(ctx_, ctx_.request, " +
+                    "id));\n" +
                     "  return set_status;\n",
                     "  NoteBestEffort(\"refresh after a failed set\", " +
-                    "RefreshAttrs(ctx_, id));\n" +
+                    "RefreshAttrs(ctx_, ctx_.request, id));\n" +
                     "  static_cast<void>(set_status);\n" +
                     "  return absl::UnavailableError(\"\");\n",
                 ),
@@ -12310,13 +12313,13 @@ call_proof(
         "_ZN4dcfs14FormatRawTimesERKNS_8RawTimesE",
         "_ZN4dcfs14MayStoreUnseenERKNS_7ContextElj",
         "_ZN4dcfs15MayWarnUncachedERNS_7ContextE",
-        "_ZN4dcfs15ReadAttrsFromFdERNS_7ContextElRKN7bedrock14FileDescriptorE",
+        "_ZN4dcfs15ReadAttrsFromFdERNS_7ContextERNS_7RequestElRKN7bedrock14FileDescriptorE",
         ("_ZN4dcfs16AnswerUnrecordedERNS_7ContextElNSt3__117basic_string_viewI" +
          "cNS2_11char_traitsIcEEEERKN4absl12lts_202608176StatusE"),
         "_ZN4dcfs8CoStatFdERNS_7ContextERNS_7RequestERKN7bedrock14FileDescriptorE",
-        "_ZN4dcfs6StatFdERNS_7ContextERKN7bedrock14FileDescriptorE",
+        "_ZN4dcfs6StatFdERNS_7ContextERNS_7RequestERKN7bedrock14FileDescriptorE",
         "_ZN4dcfs7GetAttrERNS_7ContextEl",
-        "_ZN4dcfs8StatNodeERNS_7ContextEl",
+        "_ZN4dcfs8StatNodeERNS_7ContextERNS_7RequestEl",
         "_ZN4dcfs9IsSuspectERKNS_7ContextEl",
         "_ZNK4dcfs12WrittenFiles6HeldOfEl",
         ("_ZNSt3__111__introsortB9nqn230108INS_17_ClassicAlgPolicyERNS_6__le" +
@@ -14604,7 +14607,7 @@ cc_library(
 )
 
 READ_CALLS_NOT_INLINED = [
-    "_ZN4dcfs8OpenNodeERNS_7ContextEli",
+    "_ZN4dcfs8OpenNodeERNS_7ContextERNS_7RequestEli",
     "_ZN4dcfs8ReopenFdERKN7bedrock14FileDescriptorEi",
 ]
 
@@ -16432,11 +16435,11 @@ OPEN_STUBS = [
     "_ZN4dcfs14MarkSyncFailedERNS_7ContextEli",
     "_ZN4dcfs15HasMutationMarkERNS_7ContextEl",
     "_ZN4dcfs15MarkWrittenHeldERNS_7ContextEl",
-    "_ZN4dcfs15OpenNodeToServeERNS_7ContextEli",
+    "_ZN4dcfs15OpenNodeToServeERNS_7ContextERNS_7RequestEli",
     "_ZN4dcfs16CheckInterruptedERNS_7ContextERKNS_7RequestENS_17InterruptionPointE",
     "_ZN4dcfs16SampleWriteErrorERKNS_7ContextEl",
     "_ZN4dcfs6IsHeldERNS_7ContextEl",
-    "_ZN4dcfs6StatFdERNS_7ContextERKN7bedrock14FileDescriptorE",
+    "_ZN4dcfs6StatFdERNS_7ContextERNS_7RequestERKN7bedrock14FileDescriptorE",
     "_ZN4dcfs7EndHoldERNS_7ContextEl",
     "_ZN4dcfs7IoctlFdERKN7bedrock14FileDescriptorEjNSt3__117basic_string_vi" +
     "ewIcNS4_11char_traitsIcEEEEm",
@@ -17275,7 +17278,7 @@ RELEASE_FILE_STUBS = [
     "FvvEEE",
     "_ZN4dcfs14EndWriteErrorsERNS_7ContextEl",
     "_ZN4dcfs14NoteWriteErrorERNS_7ContextEli",
-    "_ZN4dcfs15ReadAttrsFromFdERNS_7ContextElRKN7bedrock14FileDescriptorE",
+    "_ZN4dcfs15ReadAttrsFromFdERNS_7ContextERNS_7RequestElRKN7bedrock14FileDescriptorE",
     "_ZN4dcfs17FillReleasedAttrsERNS_7ContextElRKN7bedrock14FileDescriptorE" +
     "bbP5statx",
     "_ZN4dcfs17UnheardWriteErrorERNS_7ContextERNS_7RequestERKN7bedrock14FileDescriptorE",
@@ -17741,7 +17744,8 @@ call_proof(
             "removed_object_read",
             "read-of-a-removed-object",
             "  if (removed_.Contains(id)) return {};\n" +
-            "  absl::StatusOr<struct statx> read = ReadAttrsFromFd",
+            "  absl::StatusOr<struct statx> read =\n" +
+            "      ReadAttrsFromFd",
             "  absl::StatusOr<struct statx> read = ReadAttrsFromFd",
         ),
         (
@@ -18769,7 +18773,7 @@ MAKE_STUBS = [
     "_ZN4dcfs11DeleteInodeERNS_7ContextEl",
     "_ZN4dcfs11FuseRequest11ReplyCreateERKNS_10EntryReplyERKNS_9OpenReplyE",
     "_ZN4dcfs13RecordTmpfileERNS_7ContextERNS_7RequestERKN7bedrock14FileDescriptorE",
-    "_ZN4dcfs8OpenNodeERNS_7ContextEli",
+    "_ZN4dcfs8OpenNodeERNS_7ContextERNS_7RequestEli",
     "_ZN4dcfs7GetAttrERNS_7ContextEl",
     "_ZN4dcfs9TmpfileAtERNS_7ContextERNS_7RequestERKN7bedrock11CredentialsERKNS4_14FileD" +
     "escriptorEij",
@@ -19755,15 +19759,15 @@ call_proof(
             "read-though-held",
             "    BackingCall(\"NoOpenFileLeft\");\n" +
             "    if (SaysNoOpenFile(id, NoOpenFileLeft(*held)))",
-            "    StatFd(ctx_, *held).status().IgnoreError();\n" +
+            "    StatFd(ctx_, ctx_.request, *held).status().IgnoreError();\n" +
             "    if (SaysNoOpenFile(id, NoOpenFileLeft(*held)))",
         ),
         (
             "read_again",
             "read-twice",
-            "      absl::StatusOr<struct statx> stx = StatFd(ctx_, *held);\n",
-            "      absl::StatusOr<struct statx> stx = StatFd(ctx_, *held);\n" +
-            "      stx = StatFd(ctx_, *held);\n",
+            "      absl::StatusOr<struct statx> stx = StatFd(ctx_, ctx_.request, *held);\n",
+            "      absl::StatusOr<struct statx> stx = StatFd(ctx_, ctx_.request, *held);\n" +
+            "      stx = StatFd(ctx_, ctx_.request, *held);\n",
         ),
         (
             "unrecorded_file_let_go",
@@ -20729,7 +20733,7 @@ SYNC_OBJECT_STUBS = [
     "_ZN4dcfs15BeginObjectSyncERKNS_7ContextE",
     "_ZN4dcfs17CheckStillRunningERNS_7ContextERNS_7RequestE",
     "_ZN4dcfs7FsyncFdERKN7bedrock14FileDescriptorEb",
-    "_ZN4dcfs8OpenNodeERNS_7ContextEli",
+    "_ZN4dcfs8OpenNodeERNS_7ContextERNS_7RequestEli",
     "_ZN4dcfs9MayBeGoneERKN4absl12lts_202608176StatusE",
 ]
 
@@ -24740,7 +24744,7 @@ START_STUBS = [
     "tionRefIFNS3_6StatusEvEEENS0_10DurabilityE",
     "_ZN4dcfs8HeldCopyERNS_7ContextEl",
     "_ZN4dcfs8ListHeldERNS_7ContextE",
-    "_ZN4dcfs8StatNodeERNS_7ContextEl",
+    "_ZN4dcfs8StatNodeERNS_7ContextERNS_7RequestEl",
     "_ZN4dcfs9BeginFillERKNS_7ContextE",
     "_ZN4dcfs9CacheMark7IsThereEv",
     "_ZN4dcfs9GetBootIdERN7bedrock7sqlite310ConnectionE",
@@ -24770,7 +24774,7 @@ START_DEPS = [
 # How LateClose begins, where it reads, and how it records.
 LATE_FILL_BEGINS = "  FillSnapshot snapshot = BeginFill(ctx);\n"
 
-LATE_READ = "  absl::StatusOr<struct statx> stx = StatNode(ctx, id);"
+LATE_READ = "  absl::StatusOr<struct statx> stx = StatNode(ctx, ctx.request, id);"
 
 LATE_RECORD = (
     "    if (record.fill) RETURN_IF_ERROR(WriteAttrs(ctx, id, *stx));\n" +
@@ -25701,7 +25705,7 @@ PROBE_STUBS = [
     "gIcNS2_11char_traitsIcEENS2_9allocatorIcEEEELm18446744073709551615EE" +
     "Eb",
     "_ZN7bedrock12FileClockNowEv",
-    "_ZN4dcfs12RefreshAttrsERNS_7ContextElP5statx",
+    "_ZN4dcfs12RefreshAttrsERNS_7ContextERNS_7RequestElP5statx",
     "_ZN4dcfs13IsDirCompleteERNS_7ContextEl",
     "_ZN4dcfs13RefreshXattrsERNS_7ContextEl",
     "_ZN7bedrock15BackingFstatvfsERKNS_14FileDescriptorE",
@@ -25718,7 +25722,7 @@ PROBE_STUBS = [
     "_ZN7bedrock7sqlite310Connection11TransactionEN4absl12lts_2026081711Func" +
     "tionRefIFNS3_6StatusEvEEENS0_10DurabilityE",
     "_ZN4dcfs8InitRootERNS_7ContextERNS_7RequestEN7bedrock14FileDescriptorE",
-    "_ZN4dcfs8OpenNodeERNS_7ContextEli",
+    "_ZN4dcfs8OpenNodeERNS_7ContextERNS_7RequestEli",
     "_ZN4dcfs8StartRunERNS_7ContextENSt3__117basic_string_viewIcNS2_11cha" +
     "r_traitsIcEEEEmb",
     "_ZN7bedrock8syscalls3dupERKNS_14FileDescriptorE",
@@ -25997,7 +26001,7 @@ PROBE_PLANTS = {
             "LOST_NAME=" + lost,
             "ON_NFS=false",
         ],
-        not_inlined = ["_ZN4dcfs8OpenNodeERNS_7ContextEli"],
+        not_inlined = ["_ZN4dcfs8OpenNodeERNS_7ContextERNS_7RequestEli"],
         plants = PROBE_PLANTS.get(name, []),
         replaced = PROBE_STUBS + NO_SQLITE_STUBS,
         source = "proof_only/harness_probe.cc",
@@ -26037,7 +26041,7 @@ call_proof(
         "ON_NFS=true",
     ],
     not_inlined = [
-        "_ZN4dcfs8OpenNodeERNS_7ContextEli",
+        "_ZN4dcfs8OpenNodeERNS_7ContextERNS_7RequestEli",
         FIND_EARLIER_NAMES,
     ],
     plants = [
@@ -26209,7 +26213,7 @@ DATA_STUBS = [
     "EP5statx",
     "_ZN4dcfs19NoteIfRootIsRefusedERNS_7ContextERKN4absl12lts_202608176Stat" +
     "usE",
-    "_ZN4dcfs6StatFdERNS_7ContextERKN7bedrock14FileDescriptorE",
+    "_ZN4dcfs6StatFdERNS_7ContextERNS_7RequestERKN7bedrock14FileDescriptorE",
     "_ZN4dcfs7FsyncFdERKN7bedrock14FileDescriptorEb",
     "_ZN4dcfs7LseekFdERKN7bedrock14FileDescriptorEli",
     "_ZN7bedrock7sqlite310Connection11MakeDurableEv",
@@ -26220,7 +26224,7 @@ DATA_STUBS = [
     "_ZN4dcfs8MutationC2EOS0_",
     "_ZN4dcfs8MutationD1Ev",
     "_ZN4dcfs8MutationD2Ev",
-    "_ZN4dcfs8OpenNodeERNS_7ContextEli",
+    "_ZN4dcfs8OpenNodeERNS_7ContextERNS_7RequestEli",
     "_ZN4dcfs8ReadFileERKN7bedrock14FileDescriptorEmlNS_6FileIoE",
     "_ZN4dcfs8ReopenFdERKN7bedrock14FileDescriptorEi",
     "_ZN7bedrock8syscalls5closeEONS_14FileDescriptorE",
@@ -27588,7 +27592,7 @@ NAMES_STUBS = LOG_STUBS + SMALL_TABLE_STUB + NO_SQLITE_STUBS + [
     "char_traitsIcEEEE",
     "_ZN4dcfs12CountLinkOffERNS_7ContextEl",
     "_ZN4dcfs12GetSubvolumeERNS_7ContextEl",
-    "_ZN4dcfs12RefreshAttrsERNS_7ContextElP5statx",
+    "_ZN4dcfs12RefreshAttrsERNS_7ContextERNS_7RequestElP5statx",
     "_ZN4dcfs13BeginMutationERNS_7ContextENSt3__14spanIKlLm1844674407370955" +
     "1615EEEN4absl12lts_2026081711FunctionRefIFNS7_6StatusEvEEENS_10DirtyNe" +
     "edsES5_",
@@ -27614,7 +27618,7 @@ NAMES_STUBS = LOG_STUBS + SMALL_TABLE_STUB + NO_SQLITE_STUBS + [
     "_ZN4dcfs8MutationC2EOS0_",
     "_ZN4dcfs8MutationD1Ev",
     "_ZN4dcfs8MutationD2Ev",
-    "_ZN4dcfs8OpenNodeERNS_7ContextEli",
+    "_ZN4dcfs8OpenNodeERNS_7ContextERNS_7RequestEli",
     "_ZN4dcfs8RenameAtERNS_7ContextERNS_7RequestERKN7bedrock11CredentialsElNSt3__117basi" +
     "c_string_viewIcNS8_11char_traitsIcEEEElSC_j",
     "_ZN4dcfs9BeginLinkERNS_7ContextEllNSt3__117basic_string_viewIcNS2_11ch" +
@@ -28447,12 +28451,12 @@ ENTRY_STUBS = [
     "7RetiredENS4_6ForgotENS4_11ForgotBatchENS4_13TmpfileUndoneENS4_9Destro" +
     "yedEEEE",
     "_ZN4dcfs15MayWarnUncachedERNS_7ContextE",
-    "_ZN4dcfs15ReadAttrsFromFdERNS_7ContextElRKN7bedrock14FileDescriptorE",
+    "_ZN4dcfs15ReadAttrsFromFdERNS_7ContextERNS_7RequestElRKN7bedrock14FileDescriptorE",
     "_ZN4dcfs16AnswerUnrecordedERNS_7ContextElNSt3__117basic_string_viewIcN" +
     "S2_11char_traitsIcEEEERKN4absl12lts_202608176StatusE",
     "_ZN4dcfs8AccessAsERNS_7ContextERNS_7RequestERKN7bedrock11CredentialsEliN4absl12lts_" +
     "2026081712optional_refIKNS4_14FileDescriptorEEE",
-    "_ZN4dcfs8StatNodeERNS_7ContextEl",
+    "_ZN4dcfs8StatNodeERNS_7ContextERNS_7RequestEl",
     "_ZNK4dcfs10DirCacheFS14KernelMayWriteEl",
     OWNER_MAY_SHOW_OTHERWISE,
     "_ZNK8fusewire6Caller15IsShownAProgramERKN4dcfs7ProcDirE",
@@ -29430,13 +29434,15 @@ MAKE_PLANTS = {
         (
             "a_directory_not_opened_told_as_another",
             "another-errno",
-            "  ASSIGN_OR_RETURN(FileDescriptor parent_fd,\n" +
-            "                   OpenNode(ctx_, parent, O_RDONLY | " +
+            "  ASSIGN_OR_RETURN(\n" +
+            "      FileDescriptor parent_fd,\n" +
+            "      OpenNode(ctx_, ctx_.request, parent, O_RDONLY | " +
             "O_DIRECTORY));\n" +
             "  ctx_.events->MutationSyscallStarting(ctx_);\n" +
             "  absl::Status created",
             "  absl::StatusOr<FileDescriptor> opened =\n" +
-            "      OpenNode(ctx_, parent, O_RDONLY | O_DIRECTORY);\n" +
+            "      OpenNode(ctx_, ctx_.request, parent, O_RDONLY | " +
+            "O_DIRECTORY);\n" +
             "  if (!opened.ok()) return ErrnoToStatus(EIO, \"an open " +
             "failed\");\n" +
             "  FileDescriptor parent_fd = *std::move(opened);\n" +
@@ -30227,7 +30233,7 @@ NAME_CALLS_REPLACED = [
     "S1_11char_traitsIcEEEES0_S5_j",
     "_ZN7bedrock16BackingSymlinkatENSt3__117basic_string_viewIcNS0_11char_" +
     "traitsIcEEEENS_5DirFdES4_",
-    "_ZN4dcfs8OpenNodeERNS_7ContextEli",
+    "_ZN4dcfs8OpenNodeERNS_7ContextERNS_7RequestEli",
     "_ZN7bedrock8syscalls5closeEONS_14FileDescriptorE",
 ]
 
@@ -30243,7 +30249,7 @@ NAME_CALLS = {
                 "newparent, O_RDONLY | O_DIRECTORY));\n" +
                 "  BackingCall(ctx, request, \"renameat2\");\n",
                 "newparent, O_RDONLY | O_DIRECTORY));\n" +
-                "  RETURN_IF_ERROR(OpenNode(ctx, parent, O_RDONLY)" +
+                "  RETURN_IF_ERROR(OpenNode(ctx, ctx.request, parent, O_RDONLY)" +
                 ".status());\n" +
                 "  BackingCall(ctx, request, \"renameat2\");\n",
             ),
@@ -30296,9 +30302,9 @@ NAME_CALLS = {
             (
                 "through_a_symlink",
                 "object",
-                "OpenNode(ctx, src, O_PATH | O_NOFOLLOW));\n" +
+                "OpenNode(ctx, ctx.request, src, O_PATH | O_NOFOLLOW));\n" +
                 "  return LinkFd",
-                "OpenNode(ctx, src, O_PATH));\n" +
+                "OpenNode(ctx, ctx.request, src, O_PATH));\n" +
                 "  return LinkFd",
             ),
         ],
@@ -30358,7 +30364,7 @@ NAME_CALLS = {
                 "  return AsCaller(caller, [&] {\n" +
                 "    absl::Status done = BackingUnlinkat(parent_fd, " +
                 "name, flags);\n" +
-                "    return done.ok() ? OpenNode(ctx, parent, " +
+                "    return done.ok() ? OpenNode(ctx, ctx.request, parent, " +
                 "O_RDONLY).status() : done;\n" +
                 "  });",
             ),
@@ -30555,7 +30561,7 @@ NAME_CALLS = {
         defines = ["CALL=" + call],
         # (Last: its BackingFstat is another than io_stubs'.)
         last = [":name_call_stubs"],
-        not_inlined = ["_ZN4dcfs8OpenNodeERNS_7ContextEli"],
+        not_inlined = ["_ZN4dcfs8OpenNodeERNS_7ContextERNS_7RequestEli"],
         plants = plants,
         replaced = NAME_CALLS_REPLACED,
         source = "proof_only/harness_name_call.cc",
@@ -31085,13 +31091,13 @@ HIDDEN_STEPS_REPLACED = LOG_STUBS + [
     "_ZN4dcfs11HiddenFiles8EndDoubtEmRKNS_15NameInDirectoryE",
     "_ZN4dcfs11HiddenFiles8GiveBackEv",
     "_ZN4dcfs11HiddenFiles8KeepTimeEmlN4absl12lts_202608174TimeE",
-    "_ZN4dcfs14IsGoneOnServerERNS_7ContextEl",
+    "_ZN4dcfs14IsGoneOnServerERNS_7ContextERNS_7RequestEl",
     "_ZN4dcfs14MakeHiddenNameERKNS_13HiddenNameKeyERKNS_14HiddenNameFileEm",
     "_ZN4dcfs15NoteMutationRowERNS_7ContextE",
     "_ZN4dcfs16GetAttrAndHandleERNS_7ContextEl",
     "_ZN4dcfs16MarkAttrsUnknownERNS_7ContextEl",
     "_ZN4dcfs7GetAttrERNS_7ContextEl",
-    "_ZN4dcfs8OpenNodeERNS_7ContextEli",
+    "_ZN4dcfs8OpenNodeERNS_7ContextERNS_7RequestEli",
     "_ZN4dcfs9MarkDirtyERNS_7ContextENSt3__14spanIKlLm18446744073709551615" +
     "EEENS_10DirtyNeedsE",
     "_ZN4dcfs9MayBeGoneERKN4absl12lts_202608176StatusE",
@@ -31276,18 +31282,18 @@ HIDDEN_STEPS = {
             (
                 "an_estale_of_the_file",
                 "hidden-name-forgotten",
-                "  if (ErrnoOf(removed) == ESTALE && " +
-                "IsGoneOnServer(ctx, name.directory)) {\n",
+                "  if (ErrnoOf(removed) == ESTALE &&\n" +
+                "      IsGoneOnServer(ctx, request, name.directory)) {\n",
                 "  if (ErrnoOf(removed) == ESTALE) {\n",
             ),
             (
                 "a_directory_that_the_client_has",
                 "gone-not-believed",
-                "  if (ErrnoOf(removed) == ESTALE && " +
-                "IsGoneOnServer(ctx, name.directory)) {\n" +
+                "  if (ErrnoOf(removed) == ESTALE &&\n" +
+                "      IsGoneOnServer(ctx, request, name.directory)) {\n" +
                 "    return absl::OkStatus();\n",
-                "  if (ErrnoOf(removed) == ESTALE && " +
-                "IsGoneOnServer(ctx, name.directory)) {\n" +
+                "  if (ErrnoOf(removed) == ESTALE &&\n" +
+                "      IsGoneOnServer(ctx, request, name.directory)) {\n" +
                 "    return removed;\n",
             ),
             (
@@ -31451,25 +31457,28 @@ HIDDEN_STEPS = {
             (
                 "a_doubt_for_ever",
                 "gone-not-believed",
-                "  if (may_be_gone && IsGoneOnServer(ctx, name.directory)) " +
-                "return false;\n",
-                "  if (may_be_gone) IsGoneOnServer(ctx, name.directory);\n",
+                "  if (may_be_gone && IsGoneOnServer(ctx, request, " +
+                "name.directory)) return false;\n",
+                "  if (may_be_gone) IsGoneOnServer(ctx, request, " +
+                "name.directory);\n",
             ),
             (
                 "an_export_that_is_not_loaded_yet",
                 "hidden-name-forgotten",
-                "  if (may_be_gone && IsGoneOnServer(ctx, name.directory)) " +
-                "return false;\n",
+                "  if (may_be_gone && IsGoneOnServer(ctx, request, " +
+                "name.directory)) return false;\n",
                 "  if (may_be_gone && (ErrnoOf(asked) == ESTALE ||\n" +
-                "      IsGoneOnServer(ctx, name.directory))) return false;\n",
+                "      IsGoneOnServer(ctx, request, name.directory))) " +
+                "return false;\n",
             ),
             (
                 "one_without_a_handle",
                 "hidden-name-forgotten",
-                "  if (may_be_gone && IsGoneOnServer(ctx, name.directory)) " +
-                "return false;\n",
+                "  if (may_be_gone && IsGoneOnServer(ctx, request, " +
+                "name.directory)) return false;\n",
                 "  if (may_be_gone && (absl::IsNotFound(asked) ||\n" +
-                "      IsGoneOnServer(ctx, name.directory))) return false;\n",
+                "      IsGoneOnServer(ctx, request, name.directory))) " +
+                "return false;\n",
             ),
             (
                 "a_row_that_went_with_its_directory",
@@ -31589,8 +31598,8 @@ HIDDEN_STEPS = {
             ":hidden_step_stubs",
         ],
         not_inlined = [
-            "_ZN4dcfs8OpenNodeERNS_7ContextEli",
-            "_ZN4dcfs14IsGoneOnServerERNS_7ContextEl",
+            "_ZN4dcfs8OpenNodeERNS_7ContextERNS_7RequestEli",
+            "_ZN4dcfs14IsGoneOnServerERNS_7ContextERNS_7RequestEl",
             "_ZN4dcfs9MayBeGoneERKN4absl12lts_202608176StatusE",
         ],
         plants = plants,
@@ -31649,7 +31658,7 @@ HIDDEN_CHANGE_STUBS = LOG_STUBS + [
     "_ZN4dcfs11HiddenFiles17ForgetDirectoriesEv",
     "_ZN4dcfs11HiddenFiles8EndPriorEv",
     "_ZN4dcfs12HasShownNameERNS_7ContextERNS_7RequestERKNS_11HiddenFiles10HiddenNameE",
-    "_ZN4dcfs8StatNodeERNS_7ContextEl",
+    "_ZN4dcfs8StatNodeERNS_7ContextERNS_7RequestEl",
     "_ZN4dcfs9OpenFiles5ClearEv",
     "_ZNK4dcfs11HiddenFiles20DirectoriesWithTimesEv",
     "_ZNK4dcfs11HiddenFiles7IsPriorERKNS0_10HiddenNameE",
@@ -32013,13 +32022,15 @@ call_proof(
         (
             "unopened_directory_told_as_another",
             "another-errno",
-            "  ASSIGN_OR_RETURN(FileDescriptor parent_fd,\n" +
-            "                   OpenNode(ctx_, parent, O_RDONLY | " +
+            "  ASSIGN_OR_RETURN(\n" +
+            "      FileDescriptor parent_fd,\n" +
+            "      OpenNode(ctx_, ctx_.request, parent, O_RDONLY | " +
             "O_DIRECTORY));\n" +
             "  ASSIGN_OR_RETURN(FileDescriptor fd,\n" +
             "                   TmpfileAt(",
             "  absl::StatusOr<FileDescriptor> opened_parent =\n" +
-            "      OpenNode(ctx_, parent, O_RDONLY | O_DIRECTORY);\n" +
+            "      OpenNode(ctx_, ctx_.request, parent, O_RDONLY | " +
+            "O_DIRECTORY);\n" +
             "  if (!opened_parent.ok()) return " +
             "ErrnoToStatus(ENOTDIR, \"\");\n" +
             "  FileDescriptor parent_fd = *std::move(opened_parent);\n" +
@@ -32573,15 +32584,15 @@ OPEN_NODE_PLANTS = {
         (
             "any_error_is_gone",
             "gone-though-there",
-            "  return row.ok() &&\n",
-            "  return !row.ok() ||\n",
+            "  return row.ok() && Gone",
+            "  return !row.ok() || Gone",
         ),
         (
             "one_without_a_handle",
             "gone-though-there",
-            "  return row.ok() &&\n",
+            "  return row.ok() && Gone",
             "  if (absl::IsNotFound(row.status())) return true;\n" +
-            "  return row.ok() &&\n",
+            "  return row.ok() && Gone",
         ),
     ],
     "is_gone_on_server_in_root_3": [
@@ -32596,7 +32607,7 @@ OPEN_NODE_PLANTS = {
         (
             "an_export_that_is_not_loaded_yet",
             "gone-though-there",
-            ".row = *std::move(row)}, open).ok();\n",
+            ".row = *std::move(row)}, open)\n                         .ok();\n",
             ".row = *std::move(row)}, open)\n" +
             "             .status().raw_code() >= 0;\n",
         ),
@@ -32644,22 +32655,25 @@ OPEN_NODE_PLANTS = {
         (
             "none_told_as_read",
             "descriptor-of-something-else",
-            "    return SettleStat(ctx, ctx.request, answer->fd, " +
-            "answer->stx);\n",
-            "    return SettleStat(ctx, ctx.request, answer->fd, {});\n",
+            "    return SettleStat(ctx, request, answer->fd, answer->stx);\n",
+            "    return SettleStat(ctx, request, answer->fd, {});\n",
         ),
     ],
     "open_node_waiting_in_root_2_replaced": [
         (
             "another_opened",
             "descriptor-of-another",
-            "  co_return EndOpen(ctx, id,\n" +
-            "                    Compared(ctx, question.snapshot, id,\n" +
-            "                             std::move(question.row), std::move(answer)));\n",
+            "  co_return EndOpen(ctx, request, id,\n" +
+            "                    Compared(ctx, request, question.snapshot, " +
+            "id,\n" +
+            "                             std::move(question.row), " +
+            "std::move(answer)));\n",
             "  if (answer.ok()) co_return std::move(answer->fd);\n" +
-            "  co_return EndOpen(ctx, id,\n" +
-            "                    Compared(ctx, question.snapshot, id,\n" +
-            "                             std::move(question.row), std::move(answer)));\n",
+            "  co_return EndOpen(ctx, request, id,\n" +
+            "                    Compared(ctx, request, question.snapshot, " +
+            "id,\n" +
+            "                             std::move(question.row), " +
+            "std::move(answer)));\n",
         ),
     ],
     "open_node_by_name_in_root_2": [
@@ -32683,14 +32697,14 @@ OPEN_NODE_PLANTS = {
         (
             "the_lost_names_not_asked_for",
             "lost-names-not-asked-for",
-            "  RETURN_IF_ERROR(AskForLostNames(ctx, ctx.request, id));\n",
+            "  RETURN_IF_ERROR(AskForLostNames(ctx, request, id));\n",
             "",
         ),
         (
             "opened_though_the_caller_is_killed",
             "opened-for-a-killed-caller",
-            "  RETURN_IF_ERROR(AskForLostNames(ctx, ctx.request, id));\n",
-            "  AskForLostNames(ctx, ctx.request, id).IgnoreError();\n",
+            "  RETURN_IF_ERROR(AskForLostNames(ctx, request, id));\n",
+            "  AskForLostNames(ctx, request, id).IgnoreError();\n",
         ),
     ],
 }
@@ -32890,7 +32904,7 @@ EARLIER_NAMES_STUBS = [
     "_ZN4dcfs17PopulateDirectoryERNS_7ContextERNS_7RequestEl",
     "_ZN4dcfs18StatxTimesAreTimesERK5statx",
     "_ZN4dcfs19MarkHiddenNameFoundERNS_7ContextElm",
-    "_ZN4dcfs6StatFdERNS_7ContextERKN7bedrock14FileDescriptorE",
+    "_ZN4dcfs6StatFdERNS_7ContextERNS_7RequestERKN7bedrock14FileDescriptorE",
     "_ZN4dcfs7CanFillERKNS_7ContextENS_12FillSnapshotEl",
     "_ZN4dcfs7GetAttrERNS_7ContextEl",
     "_ZN4dcfs9BeginFillERKNS_7ContextE",
