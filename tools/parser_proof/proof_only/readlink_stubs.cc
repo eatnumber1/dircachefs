@@ -2,8 +2,7 @@
 // The edge of dcfs for the proof of a READLINK (harness_readlink.cc): the
 // statements about the link's row, the reads of the backing filesystem, and the
 // guard of the fills. Each stub is the contract of the function it is linked
-// over. A read that is waited for is one wait here, and leaves Context::request
-// the request's own, as harness_read_calls.cc proves of dcfs's.
+// over. A read that is waited for is one wait here.
 #include <sys/stat.h>
 
 #include <cerrno>
@@ -65,8 +64,6 @@ void Others(Context &ctx) {
   uint64_t clock = ctx.fills.seq;
   uint64_t steps = Any32("steps-of-others");
   ctx.fills.seq = clock + steps;
-  ctx.request.unique = Any64("unique-of-another");
-  ctx.request.backing_calls = Any64("calls-of-another");
   g_link.target = AnyLetter("target");
   g_link.row = AnyLetter("row");
   g_link.recorded = Either("recorded-by-others");
@@ -104,17 +101,14 @@ absl::StatusOr<SymlinkQuestion> BeginReadSymlink(Context &, Request &request,
   if (LinkFails("begin-read-symlink")) return AnyDatabaseError();
   return SymlinkQuestion{.id = id, .snapshot = {}, .row = {}};
 }
-co::Co<SymlinkAnswer> AskSymlink(Context &ctx,
-                                 const SymlinkQuestion &question) {
+co::Co<SymlinkAnswer> AskSymlink(Context &, const SymlinkQuestion &question) {
   Check(question.id == kLink, "other-inode");
   g_link.half_read = true;
   SymlinkAnswer answer = {
       .reached = absl::Status(absl::StatusCode::kUnknown, ""),
       .target = AnyErrno()};
-  Request state = ctx.request;
   absl::StatusOr<int> read =
       co_await co::Blocking([] { return LinkIsRead("read-symlink"); });
-  ctx.request = state;
   if (read.ok()) answer.target = Text(g_link.answer);
   co_return answer;
 }
@@ -133,10 +127,8 @@ co::Co<absl::StatusOr<std::string>> ReadSymlinkFd(Context &, Request &request,
                                                   const FileDescriptor &fd) {
   Check(*reinterpret_cast<const int *>(&fd) == kLinkFd, "other-descriptor");
   ++request.backing_calls;
-  Request state = request;
   absl::StatusOr<int> read =
       co_await co::Blocking([] { return LinkIsRead("read-symlink-fd"); });
-  request = state;
   if (!read.ok()) co_return read.status();
   co_return Text(g_link.answer);
 }

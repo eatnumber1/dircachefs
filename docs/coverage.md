@@ -509,7 +509,7 @@ are prose: when a change touches one of those lines, add its row here.
 | `dcfs/dir_cache_fs.cc` | `case Op::kCount:` | the number of operations, no operation (dcfs/protocol_events.h) |
 | `dcfs/fuse_dispatch.cc` | `if (settled) return absl::OkStatus();` | every request, with a row that cannot be read and without, is a proof's (tools/parser_proof/proof_only/harness_dispatch.cc): no test repeats it |
 | `dcfs/fuse_dispatch.cc` | `bool settled = !fs.HasReinstated() \|\| EndsAnOpen(request.op) \|\|` | every request, with a row that cannot be read and without, is a proof's (tools/parser_proof/proof_only/harness_dispatch.cc): no test repeats it |
-| `dcfs/fuse_dispatch.cc` | `              fs.SettleReinstated(fs.context().request);` | as the row above |
+| `dcfs/fuse_dispatch.cc` | `              fs.SettleReinstated(state);` | as the row above |
 | `dcfs/fuse_dispatch.cc` | `return ErrnoToStatus(` | every request, with a row that cannot be read and without, is a proof's (tools/parser_proof/proof_only/harness_dispatch.cc): no test repeats it |
 | `dcfs/fuse_dispatch.cc` | `EIO, "Could not read whether a removed object` | every request, with a row that cannot be read and without, is a proof's (tools/parser_proof/proof_only/harness_dispatch.cc): no test repeats it |
 | `tools/weakens_main.cc` | `ASSIGN_OR_RETURN(dcfs::FileDescriptor fd,` | open(2) of /proc/self/environ fails only without procfs, which the guest and the host have; the error branch of the macro has no input |

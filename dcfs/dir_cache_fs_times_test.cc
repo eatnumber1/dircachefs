@@ -3326,6 +3326,16 @@ TEST_F(UnrecordableStampTest, AReadWhoseTimeAloneIsRefusedIsStampedToo) {
   EXPECT_EQ(RowAtime(d_), old_);
 }
 
+// How often dcfs had called the backing filesystem when the last request was
+// answered.
+class CallsUntilTheLastReply final : public ProtocolEvents {
+ public:
+  void Replied(Context &ctx, int /*errnum*/) override {
+    calls = ctx.backing_calls;
+  }
+  uint64_t calls = 0;
+};
+
 // The row that the rule needs can no longer be read (its access time is no
 // time): nothing says that the object is a directory either.
 TEST_F(UnrecordableStampTest, AListingWhoseRowCannotBeReadIsServed) {
@@ -3335,8 +3345,11 @@ TEST_F(UnrecordableStampTest, AListingWhoseRowCannotBeReadIsServed) {
   checker_->RecordViolations(true);  // The corrupt row is its finding.
   // The listing reads the row before, and the stamp begins with the clock. (So
   // does a request, which has made no backing call yet.)
-  ctx_.now = [this]() -> ClockReading {
-    if (ctx_.request.first_backing_call.empty()) return clock_.TimeNow();
+  CallsUntilTheLastReply before;
+  before.calls = ctx_.backing_calls;
+  observers_->Add(&before);
+  ctx_.now = [this, &before]() -> ClockReading {
+    if (ctx_.backing_calls == before.calls) return clock_.TimeNow();
     EXPECT_THAT(db_.Exec(absl::StrCat(
                     "UPDATE inodes SET atime_ns = 2000000000 WHERE id = ", d_)),
                 IsOk());
@@ -3348,6 +3361,8 @@ TEST_F(UnrecordableStampTest, AListingWhoseRowCannotBeReadIsServed) {
               ElementsAre(HasSubstr("Could not record the access time"),
                           HasSubstr("could not take the access time either")));
   EXPECT_EQ(BackingAtime(Path("d")), old_);
+  observers_->Remove(&before);
+  ctx_.now = [this] { return clock_.TimeNow(); };
   RepairRows();
 }
 

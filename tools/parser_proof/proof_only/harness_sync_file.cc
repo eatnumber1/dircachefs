@@ -178,6 +178,8 @@ void CheckGoesOn(const SyncPoint &point, const DirtyRow &row, bool covered,
 }
 
 void Prove() {
+  // Not the first, so that no clock is read for it.
+  Request state{.first_backing_call = "an earlier call"};
   DirtyBounds old = {.mutation = Any64("old"), .atime = Any64("old-atime")};
   SyncPoint point(old);
   ObjectSnapshot began = AnyNames();
@@ -191,11 +193,7 @@ void Prove() {
   Storage<absl::BitGen> numbers;
   Storage<Context> ctx;
   new (&ctx.value)
-      Context{.db = db.value,
-              .mounts = mounts.value,
-              .rng = numbers.value,
-              // Not the first, so that no clock is read for it.
-              .request = {.first_backing_call = "an earlier call"}};
+      Context{.db = db.value, .mounts = mounts.value, .rng = numbers.value};
 
   bool on_nfs = Either("on-nfs");
   ctx.value.filesystem.syncfs_leaves_commits = on_nfs;
@@ -207,8 +205,7 @@ void Prove() {
       .wanted = due && !g_sync.kept,
       .names_durable = AreNamesDurable(began.seq, directory_left)};
 
-  auto looked =
-      (point.*Of(LookAtOtherTag()))(ctx.value, ctx.value.request, row);
+  auto looked = (point.*Of(LookAtOtherTag()))(ctx.value, state, row);
 
   bool covered = !(point.*Of(CoveredTag())).empty();
   CheckRow(row, expected, covered);

@@ -29,6 +29,7 @@
 // stub is what its function does.
 
 #include "absl/status/status.h"
+#include "dcfs/context.h"
 #include "dcfs/dir_cache_fs.h"
 #include "dcfs/protocol_events.h"
 #include "tools/parser_proof/io_ghost.h"
@@ -74,12 +75,13 @@ void CheckFailed(DirCacheFS &fs, const SharedFd &now) {
 }
 
 void Prove() {
+  Request state;
   World world;
   DirCacheFS &fs = world.fs();
 
   NamedRequest request;
-  absl::Status answer = fs.Tmpfile(fs.context().request, request.value(),
-                                   kParent, {.flags = Any32("open-flags")});
+  absl::Status answer = fs.Tmpfile(state, request.value(), kParent,
+                                   {.flags = Any32("open-flags")});
 
   SharedFd now = SharedFdOf(fs, kId);
   bool replied = g_open.replies > 0;

@@ -137,10 +137,10 @@ RawFdOr OpenTheNode(Context &, Request &, InodeId id, int flags) {
 co::Co<absl::StatusOr<FileDescriptor>> WaitForTheNode(
     Context &ctx, Request &,
     InodeId id) __asm__("_ZN4dcfs10CoOpenNodeERNS_7ContextERNS_7RequestEl");
-co::Co<absl::StatusOr<FileDescriptor>> WaitForTheNode(Context &ctx, Request &,
+co::Co<absl::StatusOr<FileDescriptor>> WaitForTheNode(Context &ctx,
+                                                      Request &request,
                                                       InodeId id) {
-  // (Its own part of the state is proved beside: call_ask_attrs.)
-  co_return OpenNode(ctx, ctx.request, id, O_PATH | O_NOFOLLOW);
+  co_return OpenNode(ctx, request, id, O_PATH | O_NOFOLLOW);
 }
 
 RawFdOr

@@ -3,7 +3,7 @@
 // the same harness proves of DirCacheFS::ReadAttr, with ATTRIBUTES. It does not
 // wait here, which only costs paths: ReadTarget has read nothing before it that
 // it uses after, and others may have done to the link before it began whatever
-// they may do in that wait. Context::request is kept over that.
+// they may do in that wait.
 #include <sys/stat.h>
 
 #include "absl/status/status.h"

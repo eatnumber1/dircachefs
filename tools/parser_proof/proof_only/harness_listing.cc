@@ -59,6 +59,7 @@
 #include "absl/status/status.h"
 #include "bedrock/status.h"
 #include "dcfs/backing.h"
+#include "dcfs/context.h"
 #include "dcfs/dir_cache_fs.h"
 #include "dcfs/open_files.h"
 #include "tools/parser_proof/io_ghost.h"
@@ -149,6 +150,7 @@ DirectoryReading ReadBefore(const Case &c) {
 }
 
 absl::Status Answer(const Case &c) {
+  Request state;
   AskedRequest asked(c.world.directory, /*caller=*/0);
   DirCacheFS &fs = asked.fs();
   OpenDirectory open = {.ino = c.world.directory};
@@ -171,10 +173,10 @@ absl::Status Answer(const Case &c) {
     g_listing.read_error = StatusToErrno(open.reading->end);
     g_listing.dots_unread = !open.reading->dot_dot.has_value();
   }
-  return kPlus ? fs.Readdirplus(fs.context().request, asked.request(),
-                                c.world.directory, 1, c.world.room, c.from)
-               : fs.Readdir(fs.context().request, asked.request(),
-                            c.world.directory, 1, c.world.room, c.from);
+  return kPlus ? fs.Readdirplus(state, asked.request(), c.world.directory, 1,
+                                c.world.room, c.from)
+               : fs.Readdir(state, asked.request(), c.world.directory, 1,
+                            c.world.room, c.from);
 }
 
 void CheckTold(const Case &c, const absl::Status &answer) {

@@ -86,6 +86,7 @@
 #include <limits>
 
 #include "absl/status/status.h"
+#include "dcfs/context.h"
 #include "dcfs/dir_cache_fs.h"
 #include "dcfs/metadata_cache.h"
 #include "fusewire/fuse_request.h"
@@ -132,7 +133,8 @@ constexpr bool kOnTheBoundary = false;
          g_names.db.rows[kDestination].known;
 }
 
-absl::Status Request(DirCacheFS &fs, FuseRequest &request) {
+absl::Status AskIt(DirCacheFS &fs, FuseRequest &request) {
+  Request state;
   InodeId source = kIds[kDestination];
   InodeId newparent = kIds[kOldDirectory];
   if (kOnTheBoundary) {
@@ -143,7 +145,7 @@ absl::Status Request(DirCacheFS &fs, FuseRequest &request) {
       newparent = kBoundary;
     }
   }
-  return fs.Link(fs.context().request, request, source, newparent, "a");
+  return fs.Link(state, request, source, newparent, "a");
 }
 
 void Prove() {
@@ -198,9 +200,8 @@ void Prove() {
   Assume(Any(!linked.to_be_deleted, linked.unseen,
              !g_names.db.rows[kDestination].held));
 
-  absl::Status answer = Serve([](DirCacheFS &fs, FuseRequest &request) {
-    return Request(fs, request);
-  });
+  absl::Status answer = Serve(
+      [](DirCacheFS &fs, FuseRequest &request) { return AskIt(fs, request); });
 
   [[maybe_unused]] bool success = CheckAfterMaking(answer);
   CheckErrorOfMaking(answer);

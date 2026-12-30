@@ -89,6 +89,8 @@ void CheckAnswer(const absl::Status &answer, const AttrRow &before, bool on_nfs,
 }
 
 void Prove() {
+  // Its first call was made: the time of that is not asked for again.
+  Request state{.first_backing_call = "first"};
   g_cache.id = static_cast<InodeId>(Any64("id"));
   g_cache.row.known = Either("known");
   AttrRow before = g_cache.row;
@@ -124,7 +126,6 @@ void Prove() {
   ctx.value.events = &events;
   ctx.value.files_unseen = Either("files-unseen");
   // The first call was made: its time is not asked for again.
-  ctx.value.request.first_backing_call = "first";
   g_suspect.id = g_cache.id;
 #ifdef ON_NFS
   g_suspect.is = Either("suspect");
@@ -137,8 +138,8 @@ void Prove() {
 
   FileDescriptor fd;
   struct statx fetched = {};
-  absl::Status answer = RefreshAttrsFromFd(ctx.value, ctx.value.request,
-                                           g_cache.id, fd, &fetched);
+  absl::Status answer =
+      RefreshAttrsFromFd(ctx.value, state, g_cache.id, fd, &fetched);
 
   Check(g_cache.transactions == 0, "transaction-left-open");
   Check(g_cache.asked, "no-statx");

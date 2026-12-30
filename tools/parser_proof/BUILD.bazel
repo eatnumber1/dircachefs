@@ -3232,7 +3232,7 @@ call_proof(
             "looks-for-an-interrupt",
             "  // Phase 2: the backing unlinkat (RemoveName). On failure " +
             "(ENOTEMPTY, EBUSY,\n",
-            "  RETURN_IF_ERROR(CheckInterrupted(ctx_, ctx_.request, " +
+            "  RETURN_IF_ERROR(CheckInterrupted(ctx_, request, " +
             "InterruptionPoint(\"a\")));\n" +
             "  // Phase 2: the backing unlinkat (RemoveName). On failure " +
             "(ENOTEMPTY, EBUSY,\n",
@@ -7052,7 +7052,6 @@ cc_library(
     hdrs = ["xattr_ghost.h"],
     deps = [
         "//dcfs:as_caller",
-        "@absl//absl/base:nullability",
         "@bedrock//bedrock:capability_set",
         "@bedrock//bedrock:credentials",
     ],
@@ -7065,7 +7064,6 @@ cc_library(
         ":io_ghost",
         ":xattr_ghost",
         "//dcfs:as_caller",
-        "//dcfs:context",
         "@absl//absl/base:nullability",
         "@absl//absl/functional:function_ref",
         "@absl//absl/status",
@@ -7466,6 +7464,7 @@ call_proof(
     deps = [
         ":xattr_context",
         ":xattr_ghost",
+        "//dcfs:context",
         "//dcfs:inline_io",
         "@bedrock//bedrock:status",
         "@ringwork//ringwork:co",
@@ -7640,6 +7639,7 @@ call_proof(
 )
 
 XATTR_CHANGE_DEPS = [
+    "//dcfs:context",
     "@bedrock//bedrock:status",
     "@absl//absl/types:optional_ref",
     ":xattr_change_ghost",
@@ -8371,13 +8371,6 @@ call_proof(
             "CO_ASSIGN_OR_RETURN(XattrBytes sized, GetXattrOPath(fd, name, 0));",
         ),
         (
-            "the_state_of_another",
-            "state-of-another",
-            "  auto keeps = KeepsRequestState(ctx);\n" +
-            "  co_return ValueOrNone(co_await CoGetXattrWhole(fd, name));\n",
-            "  co_return ValueOrNone(co_await CoGetXattrWhole(fd, name));\n",
-        ),
-        (
             "sized_twice",
             "asked-twice",
             "  if (sized.length == 0) co_return std::string();\n",
@@ -8456,7 +8449,6 @@ call_proof(
     source = "proof_only/harness_xattr_refresh.cc",
     stubs = XATTR_RECORD_STUBS,
     deps = XATTR_RECORD_DEPS + [
-        "//dcfs:context",
         "//dcfs:inline_io",
         "@ringwork//ringwork:co",
     ],
@@ -8469,13 +8461,6 @@ call_proof(
     last = [":exact_memory_stubs"],
     not_inlined = XATTR_RECORD_NOT_INLINED,
     plants = [
-        (
-            "the_state_of_another",
-            "state-of-another",
-            "  auto keeps = KeepsRequestState(ctx);\n" +
-            "  co_return co_await ReadXattrFdSized(fd, name, size);\n",
-            "  co_return co_await ReadXattrFdSized(fd, name, size);\n",
-        ),
         (
             "the_whole_value_again",
             "not-the-clients-room",
@@ -8506,7 +8491,6 @@ call_proof(
     source = "proof_only/harness_xattr_refresh.cc",
     stubs = XATTR_RECORD_STUBS,
     deps = XATTR_RECORD_DEPS + [
-        "//dcfs:context",
         "//dcfs:inline_io",
         "@ringwork//ringwork:co",
     ],
@@ -8534,7 +8518,6 @@ call_proof(
     source = "proof_only/harness_xattr_refresh.cc",
     stubs = XATTR_RECORD_STUBS,
     deps = XATTR_RECORD_DEPS + [
-        "//dcfs:context",
         "//dcfs:inline_io",
         "@ringwork//ringwork:co",
     ],
@@ -8547,15 +8530,6 @@ call_proof(
     last = [":exact_memory_stubs"],
     not_inlined = XATTR_RECORD_NOT_INLINED,
     plants = [
-        (
-            "the_state_of_another",
-            "state-of-another",
-            "  auto keeps = KeepsRequestState(ctx);\n" +
-            "  absl::StatusOr<XattrBytes> read = XattrBytes();\n" +
-            "  // No call",
-            "  absl::StatusOr<XattrBytes> read = XattrBytes();\n" +
-            "  // No call",
-        ),
         (
             "as_the_daemon",
             "caller",
@@ -8580,7 +8554,6 @@ call_proof(
     source = "proof_only/harness_xattr_refresh.cc",
     stubs = XATTR_RECORD_STUBS,
     deps = XATTR_RECORD_DEPS + [
-        "//dcfs:context",
         "//dcfs:inline_io",
         "@ringwork//ringwork:co",
     ],
@@ -8600,14 +8573,6 @@ call_proof(
             "CoListXattr(fd, 0));\n",
             "  CO_ASSIGN_OR_RETURN(XattrBytes sized, " +
             "ListXattrOPath(fd, 0));\n",
-        ),
-        (
-            "the_state_of_another",
-            "state-of-another",
-            "  std::move(keeps).Invoke();\n" +
-            "  co_return WithTheMadeAcl(",
-            "  std::move(keeps).Cancel();\n" +
-            "  co_return WithTheMadeAcl(",
         ),
         (
             "the_list_sized_twice",
@@ -8678,7 +8643,6 @@ call_proof(
     source = "proof_only/harness_xattr_refresh_all.cc",
     stubs = XATTR_RECORD_STUBS,
     deps = XATTR_RECORD_DEPS + [
-        "//dcfs:context",
         "//dcfs:inline_io",
         "@ringwork//ringwork:co",
     ],
@@ -8757,7 +8721,6 @@ call_proof(
     source = "proof_only/harness_xattr_refresh_all.cc",
     stubs = XATTR_RECORD_STUBS,
     deps = XATTR_RECORD_DEPS + [
-        "//dcfs:context",
         "//dcfs:inline_io",
         "@ringwork//ringwork:co",
     ],
@@ -8770,15 +8733,6 @@ call_proof(
     last = [":exact_memory_stubs"],
     not_inlined = XATTR_RECORD_NOT_INLINED,
     plants = [
-        (
-            "the_state_of_another",
-            "state-of-another",
-            "  auto keeps = KeepsRequestState(ctx);\n" +
-            "  absl::StatusOr<XattrBytes> read = XattrBytes();\n" +
-            "  // One step",
-            "  absl::StatusOr<XattrBytes> read = XattrBytes();\n" +
-            "  // One step",
-        ),
         (
             "as_the_daemon",
             "list-as-another",
@@ -8801,7 +8755,7 @@ call_proof(
             "  co_return co_await ListXattrsFdSized(ctx, request, caller, " +
             "fd, size);\n",
             "  CO_RETURN_IF_ERROR(\n" +
-            "      (co_await ListXattrsFdSized(ctx, ctx.request, caller, fd, " +
+            "      (co_await ListXattrsFdSized(ctx, request, caller, fd, " +
             "size)).status());\n" +
             "  co_return co_await ListXattrsFdSized(ctx, request, caller, " +
             "fd, size);\n",
@@ -8831,7 +8785,6 @@ call_proof(
     source = "proof_only/harness_xattr_refresh_all.cc",
     stubs = XATTR_RECORD_STUBS,
     deps = XATTR_RECORD_DEPS + [
-        "//dcfs:context",
         "//dcfs:inline_io",
         "@ringwork//ringwork:co",
     ],
@@ -9303,7 +9256,7 @@ call_proof(
             "looks-for-an-interrupt",
             "  // Phase 2: the backing syscall, reusing this inode's " +
             "shared backing fd\n",
-            "  RETURN_IF_ERROR(CheckInterrupted(ctx_, ctx_.request, " +
+            "  RETURN_IF_ERROR(CheckInterrupted(ctx_, request, " +
             "InterruptionPoint(\"a\")));\n" +
             "  // Phase 2: the backing syscall, reusing this inode's " +
             "shared backing fd\n",
@@ -9316,7 +9269,7 @@ call_proof(
             "  // ForgetXattr), and the attributes (setxattr(2) bumps " +
             "ctime).\n" +
             "  absl::StatusOr<XattrReadBack> early =\n" +
-            "      SetXattr(ctx_, ctx_.request, caller, id, name, value, " +
+            "      SetXattr(ctx_, request, caller, id, name, value, " +
             "flags, " +
             "OpenFdOf(id));\n" +
             "  RETURN_IF_ERROR(early.status());\n",
@@ -9361,7 +9314,7 @@ call_proof(
             "  MutationReturned(mutation, stored.status(), " +
             "/*journaled=*/true);\n",
             "  if (!stored.ok()) {\n" +
-            "    stored = SetXattr(ctx_, ctx_.request, caller, id, name, " +
+            "    stored = SetXattr(ctx_, request, caller, id, name, " +
             "value, flags, " +
             "OpenFdOf(id));\n" +
             "  }\n" +
@@ -10006,6 +9959,7 @@ SETATTR_REPLACED = [
 SETATTR_DEPS = [
     ":cache_invariant",
     ":noted_opens",
+    "//dcfs:context",
     "@bedrock//bedrock:status",
     ":cleared",
     ":log_ghost",
@@ -10104,7 +10058,7 @@ SETATTR_DEPS = [
                     "an_interrupt_looked_for",
                     "looks-for-an-interrupt",
                     "  // Phase 2: the syscall(s) themselves.\n",
-                    "  RETURN_IF_ERROR(CheckInterrupted(ctx_, ctx_.request, " +
+                    "  RETURN_IF_ERROR(CheckInterrupted(ctx_, state, " +
                     "InterruptionPoint(\"a\")));\n" +
                     "  // Phase 2: the syscall(s) themselves.\n",
                 ),
@@ -10911,7 +10865,7 @@ call_proof(
             "looks-for-an-interrupt",
             "  // Phase 2: ENODATA (already removed, or never existed) " +
             "passes straight\n",
-            "  RETURN_IF_ERROR(CheckInterrupted(ctx_, ctx_.request, " +
+            "  RETURN_IF_ERROR(CheckInterrupted(ctx_, request, " +
             "InterruptionPoint(\"a\")));\n" +
             "  // Phase 2: ENODATA (already removed, or never existed) " +
             "passes straight\n",
@@ -13192,6 +13146,7 @@ LISTING_PLANTS = {
         deps = [
             ":listing_ghost",
             ":xattr_read_request",
+            "//dcfs:context",
             "//dcfs:dir_cache_fs",
             "//dcfs:metadata_cache",
             "//dcfs:open_files",
@@ -14193,7 +14148,7 @@ call_proof(
     src = "dir_cache_fs.cc",
     # (The names of the mountpoints are a B-tree.)
     asserts = False,
-    defines = ["REQUEST=Request::kReadlink"],
+    defines = ["REQUEST=Handler::kReadlink"],
     last = [":exact_memory_stubs"],
     lines = True,
     not_inlined = READ_REQUEST_NOT_INLINED,
@@ -14334,7 +14289,7 @@ call_proof(
     src = "dir_cache_fs.cc",
     # (The names of the mountpoints are a B-tree.)
     asserts = False,
-    defines = ["REQUEST=Request::kStatfs"],
+    defines = ["REQUEST=Handler::kStatfs"],
     last = [":exact_memory_stubs"],
     lines = True,
     not_inlined = READ_REQUEST_NOT_INLINED,
@@ -14388,7 +14343,7 @@ call_proof(
     src = "dir_cache_fs.cc",
     # (The names of the mountpoints are a B-tree.)
     asserts = False,
-    defines = ["REQUEST=Request::kOpendir"],
+    defines = ["REQUEST=Handler::kOpendir"],
     last = [":exact_memory_stubs"],
     not_inlined = READ_REQUEST_NOT_INLINED,
     plants = [
@@ -14467,7 +14422,7 @@ call_proof(
     src = "dir_cache_fs.cc",
     # (The names of the mountpoints are a B-tree.)
     asserts = False,
-    defines = ["REQUEST=Request::kFsyncdir"],
+    defines = ["REQUEST=Handler::kFsyncdir"],
     last = [":exact_memory_stubs"],
     not_inlined = READ_REQUEST_NOT_INLINED,
     plants = [
@@ -14587,7 +14542,7 @@ call_proof(
     src = "dir_cache_fs.cc",
     # (The names of the mountpoints are a B-tree.)
     asserts = False,
-    defines = ["REQUEST=Request::kAccess"],
+    defines = ["REQUEST=Handler::kAccess"],
     last = [":exact_memory_stubs"],
     not_inlined = READ_REQUEST_NOT_INLINED,
     plants = [
@@ -14626,7 +14581,6 @@ cc_library(
     hdrs = ["read_calls_ghost.h"],
     deps = [
         ":xattr_ghost",
-        "//dcfs:context",
         "//dcfs:metadata_cache",
     ],
 )
@@ -14793,12 +14747,6 @@ call_proof(
             "    co_return answer;\n" +
             "  }\n",
         ),
-        (
-            "the_state_of_another",
-            "state-of-another",
-            "  auto keeps = KeepsRequestState(ctx);\n  // Quietly, as ReadTarget",
-            "  // Quietly, as ReadTarget",
-        ),
     ],
     replaced = READ_CALLS_REPLACED,
     source = "proof_only/harness_read_calls.cc",
@@ -14848,12 +14796,6 @@ call_proof(
             "                       \"\", AT_EMPTY_PATH, kAttrMask));\n",
             "                       \"\", AT_EMPTY_PATH, STATX_SIZE));\n",
         ),
-        (
-            "the_state_of_another",
-            "state-of-another",
-            "  auto keeps = KeepsRequestState(ctx);\n  if (question.held == nullptr &&",
-            "  if (question.held == nullptr &&",
-        ),
     ],
     replaced = READ_CALLS_REPLACED,
     source = "proof_only/harness_read_calls.cc",
@@ -14871,13 +14813,6 @@ call_proof(
     last = [":exact_memory_stubs"],
     not_inlined = READ_CALLS_NOT_INLINED,
     plants = [
-        (
-            "the_state_of_another",
-            "state-of-another",
-            "  auto keeps = KeepsRequestState(ctx);\n" +
-            "  // The prefix alone first",
-            "  // The prefix alone first",
-        ),
         (
             "none_told_as_supported",
             "another-answer",
@@ -14903,12 +14838,13 @@ call_proof(
     not_inlined = READ_CALLS_NOT_INLINED,
     plants = [
         (
-            "the_state_of_another",
-            "state-of-another",
-            "  std::move(keeps).Invoke();\n" +
-            "  if (!stx.ok()) co_return stx.status();\n",
-            "  std::move(keeps).Cancel();\n" +
-            "  if (!stx.ok()) co_return stx.status();\n",
+            "noted_twice",
+            "not-noted-once",
+            "  BackingCall(ctx, request, \"StatFd\");\n" +
+            "  absl::StatusOr<struct statx> stx =\n",
+            "  BackingCall(ctx, request, \"StatFd\");\n" +
+            "  BackingCall(ctx, request, \"StatFd\");\n" +
+            "  absl::StatusOr<struct statx> stx =\n",
         ),
         (
             "another_errno",
@@ -14940,6 +14876,13 @@ call_proof(
     not_inlined = READ_CALLS_NOT_INLINED,
     plants = [
         (
+            "noted_twice",
+            "not-noted-once",
+            "  BackingCall(ctx, request, \"statx, readlinkat\");\n",
+            "  BackingCall(ctx, request, \"statx, readlinkat\");\n" +
+            "  BackingCall(ctx, request, \"statx, readlinkat\");\n",
+        ),
+        (
             "the_last_byte_left_out",
             "another-length",
             "  return std::string(buf.data(), length);\n" +
@@ -14966,12 +14909,6 @@ call_proof(
             "another-errno",
             "return size == 0 ? PATH_MAX : size + 1;",
             "return size == 0 ? PATH_MAX : size;",
-        ),
-        (
-            "the_state_of_another",
-            "state-of-another",
-            "  auto keeps = KeepsRequestState(ctx);\n  CO_ASSIGN_OR_RETURN(struct statx stx",
-            "  CO_ASSIGN_OR_RETURN(struct statx stx",
         ),
     ],
     replaced = READ_CALLS_REPLACED,
@@ -16435,6 +16372,7 @@ OPEN_DEPS = [
     ":nfs_file_ghost",
     ":open_file_state",
     ":open_ghost",
+    "//dcfs:context",
     "//dcfs:dir_cache_fs",
     "//dcfs:file_holds",
     "//dcfs:open_files",
@@ -16882,7 +16820,7 @@ call_proof(
             "looks-for-an-interrupt",
             "  // Whether this open put `id` in holds_ (its " +
             "undo takes it out).\n",
-            "  RETURN_IF_ERROR(CheckInterrupted(ctx_, ctx_.request, " +
+            "  RETURN_IF_ERROR(CheckInterrupted(ctx_, state, " +
             "InterruptionPoint(\"a\")));\n" +
             "  // Whether this open put `id` in holds_ (its " +
             "undo takes it out).\n",
@@ -16897,7 +16835,6 @@ call_proof(
     ],
     deps = OPEN_DEPS + [
         ":log_ghost",
-        "//dcfs:context",
         "@absl//absl/base:nullability",
         "@absl//absl/time",
         "@bedrock//bedrock:status",
@@ -17070,7 +17007,6 @@ call_proof(
     ],
     deps = OPEN_DEPS + [
         ":log_ghost",
-        "//dcfs:context",
         "@absl//absl/base:nullability",
         "@absl//absl/time",
         "@bedrock//bedrock:status",
@@ -17102,7 +17038,6 @@ call_proof(
     ],
     deps = OPEN_DEPS + [
         ":log_ghost",
-        "//dcfs:context",
         "@absl//absl/base:nullability",
         "@absl//absl/time",
         "@bedrock//bedrock:status",
@@ -17314,7 +17249,6 @@ call_proof(
     deps = OPEN_DEPS + [
         ":log_ghost",
         ":raw_answer",
-        "//dcfs:context",
         "//dcfs:metadata_cache",
         "//dcfs:passthrough_registrar",
         "@absl//absl/base:nullability",
@@ -25448,7 +25382,7 @@ START_PLANTS = {
             "synced-though-nothing-owed",
             "      now.taken_out = true;",
             "      now.taken_out = true;\n" +
-            "      RETURN_IF_ERROR(SyncEveryBacking(ctx, ctx.request));",
+            "      RETURN_IF_ERROR(SyncEveryBacking(ctx, request));",
         ),
     ],
     "rebooted_read": [
@@ -26117,7 +26051,7 @@ START_FINDS_NAMES = (
 )
 
 START_PROBES = (
-    "  std::vector<InodeId> alive = ProbeRecoveredRows(ctx, ctx.request, rows.mutated);\n"
+    "  std::vector<InodeId> alive = ProbeRecoveredRows(ctx, request, rows.mutated);\n"
 )
 
 call_proof(
@@ -26362,7 +26296,7 @@ call_proof(
             "looks-for-an-interrupt",
             "  // Phase 2: through the write descriptor, which is there " +
             "while a file without\n",
-            "  RETURN_IF_ERROR(CheckInterrupted(ctx_, ctx_.request, " +
+            "  RETURN_IF_ERROR(CheckInterrupted(ctx_, state, " +
             "InterruptionPoint(\"a\")));\n" +
             "  // Phase 2: through the write descriptor, which is there " +
             "while a file without\n",
@@ -26886,7 +26820,7 @@ call_proof(
             "                                             FileIoOf(open_flags)));\n" +
             "  return req.ReplyBuf(buf);\n",
             "                                             FileIoOf(open_flags)));\n" +
-            "  RefreshAttrsFromFd(ctx_, ctx_.request, found.open.ino, " +
+            "  RefreshAttrsFromFd(ctx_, state, found.open.ino, " +
             "fd.get()).IgnoreError();\n" +
             "  return req.ReplyBuf(buf);\n",
         ),
@@ -27725,6 +27659,7 @@ NAMES_DEPS = [
     ":cache_invariant",
     ":names_ghost",
     ":names_harness",
+    "//dcfs:context",
     "//dcfs:dir_cache_fs",
     "@fusewire//fusewire:fuse_request",
     "//dcfs:metadata_cache",
@@ -27769,7 +27704,7 @@ RENAME_PLANTS = {
             "looks-for-an-interrupt",
             "  // Phase 2: the backing renameat2. On failure " +
             "(EXDEV, ENOTEMPTY, EEXIST\n",
-            "  RETURN_IF_ERROR(CheckInterrupted(ctx_, ctx_.request, " +
+            "  RETURN_IF_ERROR(CheckInterrupted(ctx_, request, " +
             "InterruptionPoint(\"a\")));\n" +
             "  // Phase 2: the backing renameat2. On failure " +
             "(EXDEV, ENOTEMPTY, EEXIST\n",
@@ -27969,7 +27904,7 @@ RENAME_PLANTS = {
             "      ctx_, parent, name, newparent, newname, *plan, " +
             "crossing);\n" +
             "  if (!begun.ok()) {\n" +
-            "    RenameAt(ctx_, ctx_.request, caller, parent, name, " +
+            "    RenameAt(ctx_, request, caller, parent, name, " +
             "newparent, " +
             "newname, flags)\n" +
             "        .IgnoreError();\n" +
@@ -28585,7 +28520,7 @@ LINK_PLANTS = {
             "looks-for-an-interrupt",
             "  // Phase 2: the backing linkat. On failure " +
             "(EEXIST, EXDEV, ...)\n",
-            "  RETURN_IF_ERROR(CheckInterrupted(ctx_, ctx_.request, " +
+            "  RETURN_IF_ERROR(CheckInterrupted(ctx_, request, " +
             "InterruptionPoint(\"a\")));\n" +
             "  // Phase 2: the backing linkat. On failure " +
             "(EEXIST, EXDEV, ...)\n",
@@ -29177,7 +29112,7 @@ MAKE_PLANTS = {
             "looks-for-an-interrupt",
             "  // Phase 2: the op-specific backing syscall, " +
             "against a parent fd opened\n",
-            "  RETURN_IF_ERROR(CheckInterrupted(ctx_, ctx_.request, " +
+            "  RETURN_IF_ERROR(CheckInterrupted(ctx_, request, " +
             "InterruptionPoint(\"a\")));\n" +
             "  // Phase 2: the op-specific backing syscall, " +
             "against a parent fd opened\n",
@@ -29967,7 +29902,6 @@ NFS_RENAME_OVER = [
 # The syscalls of names_stubs.cc and making_stubs.cc against the stand-ins that
 # //tools/kernel_proof proves (harness_name_steps.cc).
 NAME_STEPS_DEPS = NAMES_DEPS + [
-    "//dcfs:context",
     "//tools/kernel_proof:name_calls",
 ]
 
@@ -30365,7 +30299,7 @@ NAME_CALLS = {
                 "newparent, O_RDONLY | O_DIRECTORY));\n" +
                 "  BackingCall(ctx, request, \"renameat2\");\n",
                 "newparent, O_RDONLY | O_DIRECTORY));\n" +
-                "  RETURN_IF_ERROR(OpenNode(ctx, ctx.request, parent, O_RDONLY)" +
+                "  RETURN_IF_ERROR(OpenNode(ctx, request, parent, O_RDONLY)" +
                 ".status());\n" +
                 "  BackingCall(ctx, request, \"renameat2\");\n",
             ),
@@ -30480,7 +30414,7 @@ NAME_CALLS = {
                 "  return AsCaller(caller, [&] {\n" +
                 "    absl::Status done = BackingUnlinkat(parent_fd, " +
                 "name, flags);\n" +
-                "    return done.ok() ? OpenNode(ctx, ctx.request, parent, " +
+                "    return done.ok() ? OpenNode(ctx, request, parent, " +
                 "O_RDONLY).status() : done;\n" +
                 "  });",
             ),
@@ -33846,29 +33780,27 @@ DISPATCH_PLANTS = {
         (
             "an_answer_not_counted",
             "not-one-answer-counted",
-            "    fs.spinups().Answered(request, ctx.request.backing_calls != 0, errnum,\n" +
-            "                          arrived);\n",
+            "    fs.spinups().Answered(request, state.backing_calls != 0, " +
+            "errnum, arrived);\n",
             "    static_cast<void>(errnum);\n",
         ),
         (
             "a_failure_counted_as_answered",
             "counted-another-errno",
-            "ctx.request.backing_calls != 0, errnum,",
-            "ctx.request.backing_calls != 0, 0,",
+            "state.backing_calls != 0, errnum,",
+            "state.backing_calls != 0, 0,",
         ),
         (
             "lookup_is_unlink",
             "another-method",
-            "return fs.Lookup(fs.context().request, fr,",
-            "return fs.Unlink(fs.context().request, fr,",
+            "return fs.Lookup(state, fr,",
+            "return fs.Unlink(state, fr,",
         ),
         (
             "the_link_for_its_name",
             "another-text",
-            "fs.Symlink(fs.context().request, fr, r.target, in.node(),\n" +
-            "                            r.name)",
-            "fs.Symlink(fs.context().request, fr, r.name, in.node(),\n" +
-            "                            r.target)",
+            "fs.Symlink(state, fr, r.target, in.node(), r.name)",
+            "fs.Symlink(state, fr, r.name, in.node(), r.target)",
         ),
         (
             "no_xattr_flags",
@@ -33879,8 +33811,8 @@ DISPATCH_PLANTS = {
         (
             "the_new_parent_linked",
             "another-node",
-            "fs.Link(fs.context().request, fr, src, in.node(), r.newname)",
-            "fs.Link(fs.context().request, fr, in.node(), src, r.newname)",
+            "fs.Link(state, fr, src, in.node(), r.newname)",
+            "fs.Link(state, fr, in.node(), src, r.newname)",
         ),
         (
             "a_tmpfile_is_told_as_any",
@@ -33923,31 +33855,31 @@ DISPATCH_PLANTS = {
         (
             "past_the_mountpoint",
             "past-the-mountpoint",
-            "      if (!mountpoint.has_value()) return handler(fs, fr);\n",
-            "      if (fs.context().backing_calls == 0) return handler(fs, fr);\n",
+            "      if (!mountpoint.has_value()) return handler(fs, state, fr);\n",
+            "      if (fs.context().backing_calls == 0) return handler(fs, state, fr);\n",
         ),
         (
-            "the_kernels_unique_for_ours",
+            "the_nodeid_for_the_unique",
             "told-another-unique",
-            "request.unique = ctx.request.unique;",
-            "request.unique = in.request.header.unique;",
+            "request.unique = state.unique;",
+            "request.unique = in.request.header.nodeid;",
         ),
         (
-            "interrupts_by_our_unique",
+            "interrupts_by_the_nodeid",
             "interrupts-of-another",
-            "Begin(in.request.header.unique,",
-            "Begin(ctx.request.unique,",
+            "Begin(state.unique,",
+            "Begin(in.request.header.nodeid,",
         ),
         (
             "interrupts_of_no_caller",
             "caller-of-another",
-            "Begin(in.request.header.unique, fr.caller_thread());",
-            "Begin(in.request.header.unique, 0);",
+            "Begin(state.unique, fr.caller_thread());",
+            "Begin(state.unique, 0);",
         ),
         (
             "no_end_of_the_interrupts",
             "not-one-frame",
-            "  ctx.request.interrupts->End();\n",
+            "  state.interrupts->End();\n",
             "",
         ),
         (
@@ -33959,14 +33891,14 @@ DISPATCH_PLANTS = {
         (
             "no_look_at_the_sides",
             "not-one-look",
-            "      fs.LookAtSides(fs.context().request, request);\n",
+            "      fs.LookAtSides(state, request);\n",
             "",
         ),
         (
             "nothing_settled",
             "not-settled-once",
             "    // checks read it.\n" +
-            "    fs.SettleReinstated(fs.context().request);\n",
+            "    fs.SettleReinstated(state);\n",
             "    // checks read it.\n",
         ),
         (
@@ -33974,7 +33906,8 @@ DISPATCH_PLANTS = {
             "earlier-ones-not-settled",
             "  bool settled = !fs.HasReinstated() || " +
             "EndsAnOpen(request.op) ||\n" +
-            "                 fs.SettleReinstated(fs.context().request);\n",
+            "                 fs.SettleReinstated(state);\n",
+            "  static_cast<void>(state);\n" +
             "  bool settled = request.op != Op::kOther;\n",
         ),
         (
@@ -33994,9 +33927,9 @@ DISPATCH_PLANTS = {
             "a_failure_told_before_it_settled",
             "a-failure-before-it-settled",
             "    // checks read it.\n" +
-            "    fs.SettleReinstated(fs.context().request);\n",
+            "    fs.SettleReinstated(state);\n",
             "    fr.ReplyFailureAndLogIfNotOk(status);\n" +
-            "    fs.SettleReinstated(fs.context().request);\n",
+            "    fs.SettleReinstated(state);\n",
         ),
         (
             "a_frame_without_its_unique",
@@ -34007,9 +33940,9 @@ DISPATCH_PLANTS = {
         (
             "an_end_without_its_unique",
             "told-another-unique",
-            "  ctx.request.interrupts->End();\n" +
+            "  state.interrupts->End();\n" +
             "  ctx.events->CheckRequestEnd(ctx, fs.bookkeeping(), request);",
-            "  ctx.request.interrupts->End();\n" +
+            "  state.interrupts->End();\n" +
             "  ctx.events->CheckRequestEnd(ctx, fs.bookkeeping(), unnumbered);",
         ),
         (
@@ -34021,9 +33954,9 @@ DISPATCH_PLANTS = {
         (
             "two_syncs",
             "not-one-sync",
-            "  absl::Status synced = fs.SyncNow(fs.context().request);",
-            "  fs.SyncNow(fs.context().request).IgnoreError();\n" +
-            "  absl::Status synced = fs.SyncNow(fs.context().request);",
+            "  absl::Status synced = fs.SyncNow(state);",
+            "  fs.SyncNow(state).IgnoreError();\n" +
+            "  absl::Status synced = fs.SyncNow(state);",
         ),
     ],
     1: [
@@ -34031,20 +33964,21 @@ DISPATCH_PLANTS = {
             "a_forget_begins_unseen",
             "disks-not-looked-at",
             "  fs.spinups().Begins(ctx.now());\n" +
+            "  Request state = Begun(in);\n" +
             "  ProtocolRequest request{\n      .op = Op::kForget,",
+            "  Request state = Begun(in);\n" +
             "  ProtocolRequest request{\n      .op = Op::kForget,",
         ),
         (
             "one_forgotten",
             "another-number",
-            "fs.Forget(fs.context().request, fr, in.node(), r.nlookup)",
-            "fs.Forget(fs.context().request, fr, in.node(), 1)",
+            "fs.Forget(state, fr, in.node(), r.nlookup)",
+            "fs.Forget(state, fr, in.node(), 1)",
         ),
         (
             "the_device_for_the_mode",
             "another-number",
-            "r.name, r.mode,\n" +
-            "                          r.rdev)",
+            "r.name, r.mode, r.rdev)",
             "r.name, r.rdev, r.mode)",
         ),
         (
@@ -34062,17 +33996,17 @@ DISPATCH_PLANTS = {
         (
             "a_forget_answered",
             "a-reply-to-a-forget",
-            "  fs.Forget(fs.context().request, fr, in.node(), r.nlookup);\n",
-            "  fs.Forget(fs.context().request, fr, in.node(), r.nlookup);\n" +
+            "  fs.Forget(state, fr, in.node(), r.nlookup);\n",
+            "  fs.Forget(state, fr, in.node(), r.nlookup);\n" +
             "  static_cast<void>(\n" +
             "      FuseRequest(in.sink, in.request).ReplyBuf(\"\"));\n",
         ),
         (
             "a_forget_can_be_interrupted",
             "a-frame-of-a-forget",
-            "  fs.Forget(fs.context().request, fr, in.node(), r.nlookup);\n",
-            "  ctx.request.interrupts->Begin(in.request.header.unique, 0);\n" +
-            "  fs.Forget(fs.context().request, fr, in.node(), r.nlookup);\n",
+            "  fs.Forget(state, fr, in.node(), r.nlookup);\n",
+            "  state.interrupts->Begin(in.request.header.unique, 0);\n" +
+            "  fs.Forget(state, fr, in.node(), r.nlookup);\n",
         ),
         (
             "unsupported_twice",
@@ -34109,8 +34043,8 @@ DISPATCH_PLANTS = {
         (
             "another_open",
             "another-request",
-            "fs.Open(fs.context().request, fr, in.node(), r)",
-            "fs.Open(fs.context().request, fr, in.node(), *new OpenRequest(r))",
+            "fs.Open(state, fr, in.node(), r)",
+            "fs.Open(state, fr, in.node(), *new OpenRequest(r))",
         ),
     ],
     2: [
@@ -34167,10 +34101,10 @@ DISPATCH_PLANTS = {
         (
             "the_size_for_the_handle",
             "another-number",
-            "fs.Readdir(fs.context().request, fr, in.node(), r.fh, " +
-            "r.size,\n                            off)",
-            "fs.Readdir(fs.context().request, fr, in.node(), r.size, " +
-            "r.fh,\n                            off)",
+            "fs.Readdir(state, fr, in.node(), r.fh, " +
+            "r.size, off)",
+            "fs.Readdir(state, fr, in.node(), r.size, " +
+            "r.fh, off)",
         ),
         (
             "changes_not_told",
@@ -34580,24 +34514,14 @@ call_proof(
         ),
         (
             "noted_after_the_wait",
-            "state-of-another",
-            """  auto keeps = KeepsRequestState(ctx);
-  co_return co_await co::syscalls::fstatvfs(*mount_fd);
+            "noted-after-the-wait",
+            """  co_return co_await co::syscalls::fstatvfs(*mount_fd);
 """,
-            """  absl::StatusOr<struct statvfs> size;
-  {
-    auto keeps = KeepsRequestState(ctx);
-    size = co_await co::syscalls::fstatvfs(*mount_fd);
-  }
+            """  absl::StatusOr<struct statvfs> size =
+      co_await co::syscalls::fstatvfs(*mount_fd);
   BackingCall(ctx, request, "fstatvfs");
   co_return size;
 """,
-        ),
-        (
-            "the_state_of_another",
-            "state-of-another",
-            "  return absl::Cleanup([&ctx, state = ctx.request] { ctx.request = state; });\n",
-            "  return absl::Cleanup([&ctx] { static_cast<void>(ctx); });\n",
         ),
     ],
     replaced = READLINK_REPLACED + [

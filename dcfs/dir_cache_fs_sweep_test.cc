@@ -142,13 +142,13 @@ class InterruptRun : public DirCacheFSTest {
     MakeTree(scenario);
     Start();
     Prepare(scenario);
-    ctx_.request.interrupts = &sweep_.interrupts;
+    ctx_.interrupts = &sweep_.interrupts;
     observers_->Add(&sweep_);
   }
 
   void End() {
     observers_->Remove(&sweep_);
-    ctx_.request.interrupts = &NoInterrupts();
+    ctx_.interrupts = &NoInterrupts();
     TearDown();
   }
 

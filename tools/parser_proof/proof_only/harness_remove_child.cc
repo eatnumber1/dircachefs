@@ -295,6 +295,7 @@ void AnyStart() {
 }
 
 void Prove() {
+  Request state;
   AnyStart();
   Storage<sqlite3::Connection> db;
   Storage<std::remove_reference_t<decltype(Context::mounts)>> mounts;
@@ -316,10 +317,9 @@ void Prove() {
   Storage<FuseRequest> request;
 
   absl::Status answer =
-      g_removal.is_dir ? fs.value.Rmdir(fs.value.context().request,
-                                        request.value, g_removal.parent, "a")
-                       : fs.value.Unlink(fs.value.context().request,
-                                         request.value, g_removal.parent, "a");
+      g_removal.is_dir
+          ? fs.value.Rmdir(state, request.value, g_removal.parent, "a")
+          : fs.value.Unlink(state, request.value, g_removal.parent, "a");
 
   Check(g_removal.transactions == 0, "transaction-left-open");
   Check(!g_removal.in_flight, "mutation-left-open");

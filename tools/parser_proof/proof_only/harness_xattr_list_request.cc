@@ -137,6 +137,7 @@ bool AnObject(const ReadCase &c) {
 }
 
 void ProveRequest(const ReadCase &c) {
+  Request state;
   if (!AnObject(c)) return;
   AskedRequest asked(c);
   Context &ctx = asked.ctx();
@@ -147,8 +148,8 @@ void ProveRequest(const ReadCase &c) {
     ctx.derived_xattr_names.emplace_back(kDerived);
   }
 
-  absl::Status answer = asked.fs().Listxattr(ctx.request, asked.request(),
-                                             asked.id(), g_read.size);
+  absl::Status answer =
+      asked.fs().Listxattr(state, asked.request(), asked.id(), g_read.size);
 
   CheckTold(c, answer, c.room == Room::kTooLittle ? ERANGE : 0);
   bool wanted = c.object != Object::kRemoved && c.object != Object::kStub &&

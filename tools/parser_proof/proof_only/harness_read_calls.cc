@@ -18,8 +18,8 @@
 // - CoStatFd: every such attribute, of the descriptor that is given;
 // - ErrnoWithoutXattrHandler: EOPNOTSUPP exactly where the source's root has no
 //   handler for the name, of a kind that the start did not ask for;
-// - these five make each call as a coroutine waits, though others are served
-//   meanwhile: Context::request is this request's own at the end.
+// - CoStatFd and ReadSymlinkFd note one backing call. (Whoever begins one of
+//   the other reads has noted it.)
 //
 // Not covered: how a nodeid is opened, and that a symlink's target or
 // attributes are told only if they are those of the row's object
@@ -87,29 +87,22 @@ void CheckTold(const absl::Status &told, int calls) {
 #endif
 }
 
-// What `request` answers, whose calls each answer at once here.
+// What `run` answers, whose calls each answer at once here.
 template <typename Answer>
-Answer AnswerOf(Context &ctx, co::Request<Answer> &request) {
-  Request &state = ctx.request;
-  g_calls.request = &state;
-  g_xattr.request = &state;
-  state.unique = kReadUnique;
-  request.Start();
-  Check(state.unique == kReadUnique, "state-of-another");
-  // Whoever begins the read has noted it, but for those of a removed object.
-  Check(state.backing_calls ==
-            (kCall == Call::kReadSymlinkFd || kCall == Call::kStatFd ? 1 : 0),
-        "state-of-another");
-  Check(request.result().has_value(), "no-end");
+Answer AnswerOf(co::Request<Answer> &run) {
+  g_xattr.waits = true;
+  run.Start();
+  Check(run.result().has_value(), "no-end");
   // NOLINTNEXTLINE(bugprone-unchecked-optional-access): checked right above
-  return *std::move(request.result());
+  return *std::move(run.result());
 }
 
 void ProveSync(Context &ctx, const FileDescriptor &fd) {
   g_calls.datasync = Either("datasync");
+  Request request{.first_backing_call = "first"};
   // (An open and a sync.)
   CheckTold(g_calls.by_nodeid
-                ? FsyncDir(ctx, ctx.request, kReadInode, g_calls.datasync)
+                ? FsyncDir(ctx, request, kReadInode, g_calls.datasync)
                 : FsyncDirFd(fd, g_calls.datasync),
             /*calls=*/2);
 }
@@ -120,17 +113,20 @@ absl::StatusOr<std::string> AskedSymlink(Context &ctx) {
   question.id = kReadInode;
   question.row.handle.handle_type = kReadHandleType;
   InlineIo io;
-  co::Request<SymlinkAnswer> request(io, AskSymlink(ctx, question));
-  SymlinkAnswer answer = AnswerOf(ctx, request);
+  co::Request<SymlinkAnswer> run(io, AskSymlink(ctx, question));
+  SymlinkAnswer answer = AnswerOf(run);
   if (!answer.reached.ok()) return answer.reached.status();
   return std::move(answer.target);
 }
 
 absl::StatusOr<std::string> AskedByFd(Context &ctx, const FileDescriptor &fd) {
+  Request request{.first_backing_call = "first"};
   InlineIo io;
-  co::Request<absl::StatusOr<std::string>> request(
-      io, ReadSymlinkFd(ctx, ctx.request, fd));
-  return AnswerOf(ctx, request);
+  co::Request<absl::StatusOr<std::string>> run(io,
+                                               ReadSymlinkFd(ctx, request, fd));
+  absl::StatusOr<std::string> target = AnswerOf(run);
+  Check(request.backing_calls == 1, "not-noted-once");
+  return target;
 }
 
 // A target of `length` bytes, of which its statx said `size`.
@@ -180,9 +176,8 @@ void ProveAskAttrs(Context &ctx, const FileDescriptor &fd) {
   g_calls.every_attribute = true;
   g_calls.size = Any64("size");
   InlineIo io;
-  co::Request<absl::StatusOr<ReachedObject>> request(io,
-                                                     AskAttrs(ctx, question));
-  absl::StatusOr<ReachedObject> answer = AnswerOf(ctx, request);
+  co::Request<absl::StatusOr<ReachedObject>> run(io, AskAttrs(ctx, question));
+  absl::StatusOr<ReachedObject> answer = AnswerOf(run);
   CheckTold(answer.status(), calls);
   if (answer.ok()) Check(answer->stx.stx_size == g_calls.size, "another-size");
 }
@@ -190,10 +185,11 @@ void ProveAskAttrs(Context &ctx, const FileDescriptor &fd) {
 void ProveStatFd(Context &ctx, const FileDescriptor &fd) {
   g_calls.every_attribute = true;
   g_calls.size = Any64("size");
+  Request request{.first_backing_call = "first"};
   InlineIo io;
-  co::Request<absl::StatusOr<struct statx>> request(
-      io, CoStatFd(ctx, ctx.request, fd));
-  absl::StatusOr<struct statx> answer = AnswerOf(ctx, request);
+  co::Request<absl::StatusOr<struct statx>> run(io, CoStatFd(ctx, request, fd));
+  absl::StatusOr<struct statx> answer = AnswerOf(run);
+  Check(request.backing_calls == 1, "not-noted-once");
   CheckTold(answer.status(), /*calls=*/1);
   if (answer.ok()) Check(answer->stx_size == g_calls.size, "another-size");
 }
@@ -213,9 +209,8 @@ void ProveNoHandler(Context &ctx, std::string_view name,
   bool none = g_xattr.failing == 0 && g_xattr.error == EOPNOTSUPP;
   Assume(!none || !by_kind);
   InlineIo io;
-  co::Request<absl::StatusOr<int>> request(io,
-                                           ErrnoWithoutXattrHandler(ctx, name));
-  absl::StatusOr<int> told = AnswerOf(ctx, request);
+  co::Request<absl::StatusOr<int>> run(io, ErrnoWithoutXattrHandler(ctx, name));
+  absl::StatusOr<int> told = AnswerOf(run);
   if (!told.ok()) {
     Check(StatusToErrno(told.status()) == g_calls.error, "another-errno");
     return;

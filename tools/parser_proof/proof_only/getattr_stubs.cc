@@ -187,9 +187,9 @@ RawStatx StatOfFd(Context &, Request &, const FileDescriptor &fd) {
   Reads(kRequestInode, ReadBy::kRemovedFd);
   return Answers();
 }
-co::Co<absl::StatusOr<struct statx>> CoStatFd(Context &ctx, Request &,
+co::Co<absl::StatusOr<struct statx>> CoStatFd(Context &ctx, Request &request,
                                               const FileDescriptor &fd) {
-  co_return StatFd(ctx, ctx.request, fd);
+  co_return StatFd(ctx, request, fd);
 }
 
 RawStatx

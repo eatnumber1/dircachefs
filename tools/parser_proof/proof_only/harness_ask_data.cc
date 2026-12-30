@@ -46,6 +46,7 @@
 
 #include "absl/status/status.h"
 #include "bedrock/status.h"
+#include "dcfs/context.h"
 #include "dcfs/dir_cache_fs.h"
 #include "fusewire/fuse_request.h"
 #include "tools/parser_proof/data_ghost.h"
@@ -60,23 +61,25 @@ enum class Asked : uint8_t { kRead, kLseek, kFsync };
 constexpr Asked kAsk = Asked::ASK;
 
 absl::Status Ask(DirCacheFS &fs, FuseRequest &request, bool datasync) {
+  // Its first call was made: the time of that is not asked for again.
+  Request state{.first_backing_call = "first"};
   g_data.offset = static_cast<int64_t>(Any64("offset"));
   g_data.flags = Any32("flags");
   switch (kAsk) {
     case Asked::kRead:
       Assume((g_data.flags & O_ACCMODE) != O_WRONLY);
       g_data.size = Any32("size");
-      return fs.Read(fs.context().request, request, kDataFile,
+      return fs.Read(state, request, kDataFile,
                      {.fh = kDataHandle,
                       .offset = static_cast<uint64_t>(g_data.offset),
                       .size = static_cast<uint32_t>(g_data.size),
                       .flags = g_data.flags});
     case Asked::kLseek:
       return fs.Lseek(
-          fs.context().request, request, kDataFile,
+          state, request, kDataFile,
           {.fh = kDataHandle, .offset = g_data.offset, .whence = g_data.flags});
     case Asked::kFsync:
-      return fs.Fsync(fs.context().request, request, kDataFile,
+      return fs.Fsync(state, request, kDataFile,
                       {.fh = kDataHandle, .datasync = datasync});
   }
 }

@@ -85,6 +85,8 @@ ClockReading AnyClock() {
 }
 
 void Prove() {
+  // Its first call was made: the time of that is not asked for again.
+  Request state{.first_backing_call = "first"};
   DurableGhost &g = g_durable;
   FileDescriptor root;
   AnySource(root);
@@ -109,7 +111,6 @@ void Prove() {
   ctx.value.unmarked_holds = &unmarked.value;
   ctx.value.dead_held.insert(g.kept[2]);
   ctx.value.events = &events;
-  ctx.value.request.first_backing_call = "first";
   ctx.value.filesystem.sync_scheme = g.scheme;
   ctx.value.filesystem.syncfs_leaves_commits = g.syncfs_leaves_commits;
   ctx.value.syncfs_fails_if_stopped = g.syncfs_says_stopped;
@@ -119,7 +120,7 @@ void Prove() {
   SyncPointLog log =
       Either("log") ? SyncPointLog::kInfo : SyncPointLog::kVerbose;
 
-  absl::Status answer = SyncBacking(ctx.value, ctx.value.request, log);
+  absl::Status answer = SyncBacking(ctx.value, state, log);
 
   bool clears = g.scheme == SyncScheme::kOneCommit ||
                 g.scheme == SyncScheme::kEachObjectAndAsk;

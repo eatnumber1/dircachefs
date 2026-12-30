@@ -1619,8 +1619,8 @@ class DirCacheFSTest : public ::testing::Test {
     session->device = *std::move(device);
     session->source = std::make_unique<QueueSource>(session->device);
     session->loop = std::make_unique<SessionLoop>(
-        *session->source, ctx_.request.unique, capture_sink_, handler,
-        termination_, ProcDir());
+        *session->source, served_unique_, capture_sink_, handler, termination_,
+        ProcDir());
     sessions_.push_back(std::move(session));
     return sessions_.back().get();
   }
@@ -1629,6 +1629,9 @@ class DirCacheFSTest : public ::testing::Test {
   // The loops' termination flag, which no handler sets here: the harness
   // installs none (fusewire's TerminationSignalsTest has them).
   TerminationFlag termination_;
+  // Where the loops write the number of the request that they serve, which dcfs
+  // does not read (main.cc).
+  uint64_t served_unique_ = 0;
   // The handlers and sessions (Start's, NewSession's).
   std::vector<std::unique_ptr<FuseDispatch>> dispatches_;
   std::vector<std::unique_ptr<TestSession>> sessions_;

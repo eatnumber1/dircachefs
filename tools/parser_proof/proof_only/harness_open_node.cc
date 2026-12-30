@@ -204,26 +204,28 @@ Row OpenedRow() {
 // (For SYMLINK.)
 [[maybe_unused]] absl::StatusOr<std::string> ReadSymlink(Context &ctx,
                                                          InodeId id) {
-  ASSIGN_OR_RETURN(SymlinkQuestion question,
-                   BeginReadSymlink(ctx, ctx.request, id));
+  // Its first call was made: the time of that is not asked for again.
+  Request state{.first_backing_call = "first"};
+  ASSIGN_OR_RETURN(SymlinkQuestion question, BeginReadSymlink(ctx, state, id));
   InlineIo io;
   co::Request<SymlinkAnswer> request(io, AskSymlink(ctx, question));
   request.Start();
   Check(request.result().has_value(), "no-end");
   // NOLINTNEXTLINE(bugprone-unchecked-optional-access): checked right above
   SymlinkAnswer answer = *std::move(request.result());
-  return EndReadSymlink(ctx, ctx.request, std::move(question),
-                        std::move(answer));
+  return EndReadSymlink(ctx, state, std::move(question), std::move(answer));
 }
 
 #ifdef ASK
 // Any InvalidateInode or MarkAttrsUnknown would change these.
 void ProveAsked(Context &ctx) {
+  // Its first call was made: the time of that is not asked for again.
+  Request own{.first_backing_call = "first"};
   constexpr size_t kLevel = LOWEST;
   g_identities.asks_again = true;
   Row before = OpenedRow();
 
-  bool gone = IsGoneOnServer(ctx, ctx.request, kIds[kWayUp[kLevel]]);
+  bool gone = IsGoneOnServer(ctx, own, kIds[kWayUp[kLevel]]);
 
   Check(!gone || !IsThere(kLevel) || !before.present, "gone-though-there");
   Check(!g_identities.a_row_changed, "row-changed");
@@ -239,6 +241,10 @@ void ProveAsked(Context &ctx) {
 
 #ifndef ASK
 void ProveOpened(Context &ctx) {
+#ifndef SYMLINK
+  // Its first call was made: the time of that is not asked for again.
+  Request state{.first_backing_call = "first"};
+#endif
   // The root needs no name.
   constexpr size_t kLevel = LOWEST;
   constexpr InodeId kId = kLevel == kRoot ? kRootInode : kIds[kWayUp[kLevel]];
@@ -247,19 +253,18 @@ void ProveOpened(Context &ctx) {
 #ifdef BY_NAME
   g_identities.by_name = true;
   ctx.filesystem.removal_renames_held_files = true;
-  absl::StatusOr<FileDescriptor> opened =
-      OpenNodeToServe(ctx, ctx.request, kId, 0);
+  absl::StatusOr<FileDescriptor> opened = OpenNodeToServe(ctx, state, kId, 0);
 #elif defined(SYMLINK)
   absl::StatusOr<std::string> opened = ReadSymlink(ctx, kId);
 #elif defined(ATTRIBUTES)
-  absl::StatusOr<struct statx> opened = StatNode(ctx, ctx.request, kId);
+  absl::StatusOr<struct statx> opened = StatNode(ctx, state, kId);
 #elif defined(WAITING)
   InlineIo io;
   co::Request<absl::StatusOr<FileDescriptor>> request(
-      io, CoOpenNode(ctx, ctx.request, kId));
+      io, CoOpenNode(ctx, state, kId));
   absl::StatusOr<FileDescriptor> opened = AnswerAtOnce(io, request);
 #else
-  absl::StatusOr<FileDescriptor> opened = OpenNode(ctx, ctx.request, kId, 0);
+  absl::StatusOr<FileDescriptor> opened = OpenNode(ctx, state, kId, 0);
 #endif
 
   if (opened.ok()) {
@@ -301,7 +306,6 @@ void Prove() {
   new (&ctx.value)
       Context{.db = db.value, .mounts = mounts.value, .rng = numbers.value};
   ctx.value.events = &events;
-  ctx.value.request.first_backing_call = "first";
 #ifdef ASK
   ProveAsked(ctx.value);
 #else

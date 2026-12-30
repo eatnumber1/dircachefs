@@ -26,6 +26,7 @@
 #include "absl/status/status.h"
 #include "bedrock/fd.h"
 #include "bedrock/status.h"
+#include "dcfs/context.h"
 #include "dcfs/dir_cache_fs.h"
 #include "dcfs/open_files.h"
 #include "dcfs/protocol_events.h"
@@ -61,6 +62,7 @@ void CheckNothingChanged(DirCacheFS &fs, const Before &before,
 }
 
 void Prove() {
+  Request state;
   World world;
   DirCacheFS &fs = world.fs();
   Before before = AnyFile(world.ctx(), fs, world.device(), /*others=*/true);
@@ -75,8 +77,7 @@ void Prove() {
   g_open.failed = false;
 
   Storage<FuseRequest> request;
-  absl::Status answer =
-      fs.Flush(fs.context().request, request.value, kId, {.fh = kHandle});
+  absl::Status answer = fs.Flush(state, request.value, kId, {.fh = kHandle});
 
   bool asks = writable && world.ctx().filesystem.flushes_at_close;
   Check(g_flush.flushes == (asks ? 1 : 0), "server-asked");

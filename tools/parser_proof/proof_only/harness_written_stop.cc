@@ -38,6 +38,7 @@
 #include <cstddef>
 #include <optional>
 
+#include "dcfs/context.h"
 #include "dcfs/dir_cache_fs.h"
 #include "dcfs/mounts_below.h"
 #include "dcfs/written_files.h"
@@ -112,7 +113,8 @@ void Prove() {
   DirCacheFS &fs = world.fs();
   Stop stop = AnyStop(world);
 
-  (fs.*MemberOf(EndHoldsTag()))(world.ctx().request);
+  Request state;
+  (fs.*MemberOf(EndHoldsTag()))(state);
 
   bool asks = stop.may_end && !stop.mount_gone;
   Check(g_written_stop.asked == (asks ? 1 : 0), "asked");

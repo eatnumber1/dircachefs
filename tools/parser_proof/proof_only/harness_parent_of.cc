@@ -109,6 +109,8 @@ void CheckFound(InodeId parent) {
 }
 
 void Prove() {
+  // Its first call was made: the time of that is not asked for again.
+  Request state{.first_backing_call = "first"};
   AnyWorld();
   Storage<sqlite3::Connection> db;
   Storage<std::remove_reference_t<decltype(Context::mounts)>> mounts;
@@ -118,7 +120,6 @@ void Prove() {
   new (Cleared(ctx.value))
       Context{.db = db.value, .mounts = mounts.value, .rng = numbers.value};
   ctx.value.events = &events;
-  ctx.value.request.first_backing_call = "first";
   if (g_parent.derived) {
     ctx.value.filesystem.handle_format = HandleFormat::kXfs;
   }
@@ -130,8 +131,7 @@ void Prove() {
   if (Either("interruptible")) {
     point = InterruptionPoint("a directory's parent");
   }
-  absl::StatusOr<InodeId> parent =
-      ParentOf(ctx.value, ctx.value.request, kAsked, point);
+  absl::StatusOr<InodeId> parent = ParentOf(ctx.value, state, kAsked, point);
 
   if (parent.ok()) {
     CheckFound(*parent);

@@ -2128,7 +2128,7 @@ TEST_F(DirCacheFSTest, AnInterruptedOpenFindsTheLostNameAllTheSame) {
   ASSERT_THAT(MarkUnknown(ctx_, d, names), IsOk());
   InodeId file = static_cast<InodeId>(Lookup(d, names.back()).second.nodeid);
   FakeInterrupts interrupts;
-  ctx_.request.interrupts = &interrupts;
+  ctx_.interrupts = &interrupts;
   do {
     SCOPED_TRACE(++interrupts.at);
     interrupts.checkpoints = 0;
@@ -2165,15 +2165,15 @@ TEST_F(DirCacheFSTest, AnInterruptedOpenFindsTheLostNameAllTheSame) {
     for (const std::string &name : names) {
       EXPECT_NE(Cached(d, name).first, LookupResult::Kind::kNegative) << name;
     }
-    ctx_.request.interrupts = &NoInterrupts();
+    ctx_.interrupts = &NoInterrupts();
     auto [again, again_fh] = Open(file, O_RDONLY);
     EXPECT_EQ(again.error, 0);
     EXPECT_THAT(PresentName(ctx_, file), IsOkAndHolds(Ne(std::nullopt)));
     EXPECT_EQ(Release(file, again_fh).error, 0);
-    ctx_.request.interrupts = &interrupts;
+    ctx_.interrupts = &interrupts;
   }
   EXPECT_GT(interrupts.at, static_cast<int>(names.size()));
-  ctx_.request.interrupts = &NoInterrupts();
+  ctx_.interrupts = &NoInterrupts();
 }
 
 // The server's answer whether a program may open a file is needed, interrupted
@@ -2186,7 +2186,7 @@ TEST_F(DirCacheFSTest, TheServersCheckIsMadeThoughInterrupted) {
   ctx_.filesystem.checks_the_requester = true;
   FakeInterrupts interrupts;
   interrupts.at = 1;
-  ctx_.request.interrupts = &interrupts;
+  ctx_.interrupts = &interrupts;
   struct fuse_open_in in = {};
   std::string body;
   AppendBytes(body, in);
@@ -2195,7 +2195,7 @@ TEST_F(DirCacheFSTest, TheServersCheckIsMadeThoughInterrupted) {
       Send(FUSE_OPEN, static_cast<uint64_t>(f), body, kStranger, kStranger)
           .error,
       -EACCES);
-  ctx_.request.interrupts = &NoInterrupts();
+  ctx_.interrupts = &NoInterrupts();
 }
 
 }  // namespace

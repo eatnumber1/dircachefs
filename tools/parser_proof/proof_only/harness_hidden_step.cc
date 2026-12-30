@@ -154,10 +154,12 @@ void CheckAnyhow() {
 
 absl::Status Hide(Context &ctx, HiddenFiles &hidden_files,
                   const Credentials &caller) {
+  // Its first call was made: the time of that is not asked for again.
+  Request state{.first_backing_call = "first"};
   FileLosingName file = AnyFile();
 
   absl::StatusOr<bool> hidden =
-      HideAt(ctx, ctx.request, hidden_files, caller, kDirectory, kName, file);
+      HideAt(ctx, state, hidden_files, caller, kDirectory, kName, file);
 
   if (!hidden.ok()) {
     Check(g_hidden.calls == 0 || g_hidden.could_not_ask, "error-in-vain");
@@ -189,6 +191,8 @@ bool MayGoWithout(bool has_another) {
 
 absl::Status Replace(Context &ctx, HiddenFiles &hidden_files,
                      const Credentials &caller) {
+  // Its first call was made: the time of that is not asked for again.
+  Request state{.first_backing_call = "first"};
   FileLosingName file = AnyFile();
   bool is_taken =
       g_hidden.opened_by_name && (file.is_open || g_hidden.links > 1);
@@ -203,7 +207,7 @@ absl::Status Replace(Context &ctx, HiddenFiles &hidden_files,
   g_hidden.at_source = Holds::kTheOther;
   bool has_another = file.before.valid && g_hidden.links > 1;
 
-  absl::Status replaced = ReplaceAt(ctx, ctx.request, hidden_files, caller,
+  absl::Status replaced = ReplaceAt(ctx, state, hidden_files, caller,
                                     {.parent = g_hidden.source_directory,
                                      .name = kSourceName,
                                      .newparent = kDirectory,
@@ -231,6 +235,8 @@ absl::Status Replace(Context &ctx, HiddenFiles &hidden_files,
 }
 
 absl::Status Settle(Context &ctx, HiddenFiles &hidden_files) {
+  // Its first call was made: the time of that is not asked for again.
+  Request state{.first_backing_call = "first"};
   // As an earlier try left it, of which this is proved too.
   g_hidden.is_replaced = true;
   g_hidden.known = true;
@@ -252,7 +258,7 @@ absl::Status Settle(Context &ctx, HiddenFiles &hidden_files) {
        .hidden_name = std::string(kHiddenName),
        .ino = kFileIno});
 
-  absl::Status settled = SettleTakenName(ctx, ctx.request, hidden_files);
+  absl::Status settled = SettleTakenName(ctx, state, hidden_files);
 
   Check(settled.ok() == !g_hidden.taken, "note");
   Check(g_hidden.at_name == Holds::kTheFile ||
@@ -263,6 +269,8 @@ absl::Status Settle(Context &ctx, HiddenFiles &hidden_files) {
 }
 
 absl::Status Remove(Context &ctx, HiddenFiles &hidden_files) {
+  // Its first call was made: the time of that is not asked for again.
+  Request state{.first_backing_call = "first"};
   g_hidden.known = true;
   g_hidden.waits = Either("waits");
   g_hidden.doubted = Either("doubted-before");
@@ -272,7 +280,7 @@ absl::Status Remove(Context &ctx, HiddenFiles &hidden_files) {
   g_hidden.directory_gone = !is_there && Either("directory-gone");
 
   absl::Status removed = RemoveHiddenAt(
-      ctx, ctx.request, hidden_files, kFileIno,
+      ctx, state, hidden_files, kFileIno,
       {.directory = kDirectory, .name = std::string(kHiddenName)});
 
   Check(removed.ok() == !g_hidden.known, "answer");
@@ -284,6 +292,8 @@ absl::Status Remove(Context &ctx, HiddenFiles &hidden_files) {
 }
 
 absl::Status Move(Context &ctx, HiddenFiles &hidden_files) {
+  // Its first call was made: the time of that is not asked for again.
+  Request state{.first_backing_call = "first"};
   g_hidden.moves = true;
   g_hidden.known = true;
   g_hidden.doubted = Either("doubted-before");
@@ -296,7 +306,7 @@ absl::Status Move(Context &ctx, HiddenFiles &hidden_files) {
   g_hidden.may_be_old = g_hidden.doubted;
 
   absl::Status moved = MoveHiddenTo(
-      ctx, ctx.request, hidden_files,
+      ctx, state, hidden_files,
       {.ino = kFileIno,
        .name = {.directory = kDirectory, .name = std::string(kHiddenName)}},
       g_hidden.source_directory);
@@ -317,6 +327,8 @@ absl::Status Move(Context &ctx, HiddenFiles &hidden_files) {
 
 // `links` are those that no hidden name is among.
 absl::Status StatFile(Context &ctx) {
+  // Its first call was made: the time of that is not asked for again.
+  Request state{.first_backing_call = "first"};
   g_hidden.known = Either("hidden-before");
   g_hidden.doubted = g_hidden.known && Either("doubted-before");
   bool is_there = g_hidden.known && Either("hidden-name-there");
@@ -331,7 +343,7 @@ absl::Status StatFile(Context &ctx) {
   stx.stx_size = Any64("size");
 
   absl::StatusOr<struct statx> settled =
-      SettleStat(ctx, ctx.request, FileDescriptor(), stx);
+      SettleStat(ctx, state, FileDescriptor(), stx);
 
   Check(settled.ok() || g_hidden.asking_failed, "error-in-vain");
   Check(settled.ok() || !g_hidden.told_gone, "gone-not-believed");
@@ -348,6 +360,8 @@ absl::Status StatFile(Context &ctx) {
 }
 
 absl::Status StatDirectory(Context &ctx, HiddenFiles &hidden_files) {
+  // Its first call was made: the time of that is not asked for again.
+  Request state{.first_backing_call = "first"};
   constexpr int64_t kTimeOfDcfs = kTimeOfPrograms + 1;
   g_hidden.time_is_given_back = true;
   bool gives_back = kStep == Step::kGiveTimeBack;
@@ -365,10 +379,10 @@ absl::Status StatDirectory(Context &ctx, HiddenFiles &hidden_files) {
   stx.stx_nlink = g_hidden.links;
   stx.stx_mtime.tv_sec = kTimeOfDcfs;
   absl::StatusOr<FileDescriptor> fd =
-      OpenNode(ctx, ctx.request, kDirectory, O_RDONLY | O_DIRECTORY);
+      OpenNode(ctx, state, kDirectory, O_RDONLY | O_DIRECTORY);
   if (!fd.ok()) return fd.status();
 
-  absl::StatusOr<struct statx> settled = SettleStat(ctx, ctx.request, *fd, stx);
+  absl::StatusOr<struct statx> settled = SettleStat(ctx, state, *fd, stx);
 
   bool still_kept = hidden_files.KeptTime(kDirectoryIno).has_value();
   Check(!g_hidden.time_was_put || gives_back, "time-of-nothing");
@@ -398,13 +412,17 @@ absl::Status CheckAsked(const absl::StatusOr<bool> &answer, bool is_so) {
 }
 
 absl::Status AskName(Context &ctx) {
+  // Its first call was made: the time of that is not asked for again.
+  Request state{.first_backing_call = "first"};
   g_hidden.at_name = AnyHeld();
   g_hidden.may_be_old = true;
-  return CheckAsked(ServerHasName(ctx, ctx.request, kDirectory, kName),
+  return CheckAsked(ServerHasName(ctx, state, kDirectory, kName),
                     g_hidden.at_name != Holds::kNothing);
 }
 
 absl::Status AskAsBefore(Context &ctx) {
+  // Its first call was made: the time of that is not asked for again.
+  Request own{.first_backing_call = "first"};
   using Kind = LookupResult::Kind;
   g_hidden.at_name = AnyHeld();
   g_hidden.may_be_old = true;
@@ -414,12 +432,14 @@ absl::Status AskAsBefore(Context &ctx) {
   if (is_known) before.kind = was_there ? Kind::kFound : Kind::kNegative;
   if (before.kind == Kind::kFound) before.id = kFile;
   return CheckAsked(
-      ServerHasAsBefore(ctx, ctx.request, kDirectory, kName, before),
+      ServerHasAsBefore(ctx, own, kDirectory, kName, before),
       is_known &&
           g_hidden.at_name == (was_there ? Holds::kTheFile : Holds::kNothing));
 }
 
 absl::Status AskUnlessDone(Context &ctx) {
+  // Its first call was made: the time of that is not asked for again.
+  Request state{.first_backing_call = "first"};
   g_hidden.at_name = AnyHeld();
   g_hidden.may_be_old = true;
   bool was_done = Either("told-to-be-done");
@@ -427,7 +447,7 @@ absl::Status AskUnlessDone(Context &ctx) {
   int told = CarriedErrno(answered);
 
   absl::Status answer =
-      UnlessDone(ctx, ctx.request, kDirectory, kName, std::move(answered));
+      UnlessDone(ctx, state, kDirectory, kName, std::move(answered));
 
   Check(g_hidden.calls == 0, "changed");
   if (was_done) {

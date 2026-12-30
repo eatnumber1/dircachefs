@@ -315,17 +315,20 @@ class RemovedIdentities {
   std::vector<int64_t> reinstated_;
 };
 
-// What belongs to one request, and not to the cache. Context has that of the
-// request that runs now.
+// What belongs to one request, and not to the cache. Whoever begins a request
+// makes it (fuse_dispatch.cc), and hands it down beside the Context, which
+// knows nothing of the request that runs: over a wait that may be another
+// (docs/rules/design/coroutine-ready-rules.md, point 1). Work that no request
+// asks for, as a start's or a sync point's, has one of its own.
 struct Request {
   // The `unique` of the FUSE request, 0 outside one (the join key of the
   // kernel's trace: docs/plan/notes/kernel-tracing-2026-10-31.md, "The join:
-  // dcfs's events carry `unique`, nodeid and names"). SessionLoop::ServeMessage
-  // writes the header's around each message it serves, and fuse_dispatch.cc's
-  // Serve, Forget and ForgetMulti read it into the request they begin.
+  // dcfs's events carry `unique`, nodeid and names").
   uint64_t unique = 0;
-  // Whether the request was interrupted (fusewire/interrupts.h): SessionLoop in
-  // the daemon, never in unit tests unless they set one. Never null; not owned.
+  // Whether the request was interrupted (fusewire/interrupts.h):
+  // Context::interrupts, but for a part of a request that only a deadly signal
+  // may end (AskForLostNames), and never for work outside a request. Never
+  // null; not owned.
   Interrupts *absl_nonnull interrupts = &NoInterrupts();
   // How often it reached the backing filesystem, and the first such call: for
   // its `--v=1` line, for the INFO line about the first backing access after an
@@ -526,8 +529,10 @@ struct Context {
   // production; trace validation's recorder in the testonly builds. Never
   // null; not owned.
   ProtocolEvents *absl_nonnull events = &NoProtocolEvents();
-  // Of the request that runs now, or of none.
-  Request request = {};
+  // Where a request learns that it was interrupted (Request::interrupts):
+  // SessionLoop in the daemon, never in unit tests unless they set one. Never
+  // null; not owned.
+  Interrupts *absl_nonnull interrupts = &NoInterrupts();
   // The kernel's FUSE caches, for the attributes it keeps after a file
   // attribute set (fusewire/kernel_cache.h): SessionLoop in the daemon, never
   // in unit tests unless they set one. Never null; not owned.

@@ -33,6 +33,7 @@
 #include "bedrock/status.h"
 #include "dcfs/as_caller.h"
 #include "dcfs/backing.h"
+#include "dcfs/context.h"
 #include "dcfs/inline_io.h"
 #include "ringwork/co.h"
 #include "tools/parser_proof/io_ghost.h"
@@ -123,6 +124,8 @@ void CheckList(const absl::StatusOr<XattrBytes> &read, size_t size) {
 }
 
 void ProveList(size_t first, size_t second, size_t size, int failing) {
+  // Its first call was made: the time of that is not asked for again.
+  Request state{.first_backing_call = "first"};
   g_xattr = {};
   g_xattr.count = (first != 0 ? 1 : 0) + (second != 0 ? 1 : 0);
   g_xattr.xattrs[0].name = AnyName(first);
@@ -137,7 +140,7 @@ void ProveList(size_t first, size_t second, size_t size, int failing) {
   Credentials caller = XattrCaller();
   InlineIo io;
   co::Request<absl::StatusOr<XattrBytes>> request(
-      io, ListXattrsFdSized(ctx.get(), ctx.get().request, caller, fd, size));
+      io, ListXattrsFdSized(ctx.get(), state, caller, fd, size));
   absl::StatusOr<XattrBytes> read = AnswerAtOnce(io, request);
 
   Check(g_xattr.bodies == (failing == 0 ? 0 : 1), "not-as-the-caller");

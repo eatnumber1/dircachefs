@@ -146,12 +146,6 @@ void BackingCall(Context &ctx, Request &request, std::string_view what,
   ctx.events->BackingCall(ctx, what, site);
 }
 
-// For the scope of a wait, after the BackingCall of what is waited for: others
-// may be served meanwhile, and at its end `ctx` has this request's state again.
-auto KeepsRequestState(Context &ctx) {
-  return absl::Cleanup([&ctx, state = ctx.request] { ctx.request = state; });
-}
-
 // --- Helpers over the plain syscalls:: wrappers -----------------------------
 //
 // syscalls.h holds one thin wrapper per syscall; what composes calls lives
@@ -2065,7 +2059,6 @@ absl::StatusOr<AttrsQuestion> BeginReadAttrs(
 
 co::Co<absl::StatusOr<ReachedObject>> AskAttrs(Context &ctx,
                                                const AttrsQuestion &question) {
-  auto keeps = KeepsRequestState(ctx);
   if (question.held == nullptr && question.id != kRootInode) {
     co_return co_await AskQuietly(ctx.mounts, question.row);
   }
@@ -2750,7 +2743,6 @@ absl::StatusOr<SymlinkQuestion> BeginReadSymlink(Context &ctx, Request &request,
 
 co::Co<SymlinkAnswer> AskSymlink(Context &ctx,
                                  const SymlinkQuestion &question) {
-  auto keeps = KeepsRequestState(ctx);
   // Quietly, as ReadTarget: no access time moves.
   SymlinkAnswer answer = {
       .reached = co_await AskQuietly(ctx.mounts, question.row), .target = ""};
@@ -2775,7 +2767,6 @@ co::Co<absl::StatusOr<std::vector<std::pair<std::string, std::string>>>>
 ReadXattrs(Context &ctx, Request &request, InodeId id) {
   CO_ASSIGN_OR_RETURN(FileDescriptor fd, co_await CoOpenNode(ctx, request, id));
   BackingCall(ctx, request, "XattrsOf");
-  auto keeps = KeepsRequestState(ctx);
   mode_t mode = 0;
   if (ctx.filesystem.nfs4_acls) {
     CO_ASSIGN_OR_RETURN(
@@ -2785,7 +2776,6 @@ ReadXattrs(Context &ctx, Request &request, InodeId id) {
   }
   absl::StatusOr<std::vector<std::pair<std::string, std::string>>> own =
       co_await CoOwnXattrsOf(ctx.filesystem, fd);
-  std::move(keeps).Invoke();
   co_return WithTheMadeAcl(ctx, fd, mode, std::move(own));
 }
 
@@ -2891,7 +2881,6 @@ co::Co<absl::StatusOr<std::optional<std::string>>> CoXattrOf(
   if (ctx.filesystem.nfs4_acls && name == kAclAccessXattr) {
     co_return XattrOf(ctx.filesystem, fd, name);
   }
-  auto keeps = KeepsRequestState(ctx);
   co_return ValueOrNone(co_await CoGetXattrWhole(fd, name));
 }
 
@@ -2962,7 +2951,6 @@ co::Co<absl::StatusOr<int>> ErrnoWithoutXattrHandler(Context &ctx,
                                                      std::string_view name) {
   CO_ASSIGN_OR_RETURN(const FileDescriptor *absl_nonnull root,
                       ctx.mounts.Get());
-  auto keeps = KeepsRequestState(ctx);
   // The prefix alone first, which no handler reads the disk for.
   if (size_t dot = name.find('.'); dot != std::string_view::npos) {
     std::string_view prefix = name.substr(0, dot + 1);
@@ -3090,7 +3078,6 @@ co::Co<absl::StatusOr<XattrBytes>> ReadDerivedXattr(
   CO_ASSIGN_OR_RETURN(const FileDescriptor *absl_nonnull fd,
                       co_await CoXattrFdOf(ctx, request, id, open_fd, opened));
   BackingCall(ctx, request, "ReadXattrFdSized");
-  auto keeps = KeepsRequestState(ctx);
   absl::StatusOr<XattrBytes> read = XattrBytes();
   // No call of co::syscalls: credentials belong to a thread, so the switch to
   // the caller, the call and the switch back are one step on one thread.
@@ -3308,7 +3295,6 @@ co::Co<absl::StatusOr<struct statvfs>> StatFilesystem(Context &ctx,
                                                       Request &request) {
   CO_ASSIGN_OR_RETURN(const FileDescriptor *mount_fd, ctx.mounts.Get());
   BackingCall(ctx, request, "fstatvfs");
-  auto keeps = KeepsRequestState(ctx);
   co_return co_await co::syscalls::fstatvfs(*mount_fd);
 }
 
@@ -5774,10 +5760,8 @@ absl::StatusOr<struct statx> StatFd(Context &ctx, Request &request,
 co::Co<absl::StatusOr<struct statx>> CoStatFd(Context &ctx, Request &request,
                                               const FileDescriptor &fd) {
   BackingCall(ctx, request, "StatFd");
-  auto keeps = KeepsRequestState(ctx);
   absl::StatusOr<struct statx> stx =
       co_await co::syscalls::statx(fd, "", AT_EMPTY_PATH, kAttrMask);
-  std::move(keeps).Invoke();
   if (!stx.ok()) co_return stx.status();
   co_return SettleStat(ctx, request, fd, *stx);
 }
@@ -5886,7 +5870,6 @@ co::Co<absl::StatusOr<std::optional<XattrBytes>>> ReadXattrFdSized(
     Context &ctx, Request &request, const FileDescriptor &fd,
     std::string_view name, size_t size) {
   BackingCall(ctx, request, "ReadXattrFdSized");
-  auto keeps = KeepsRequestState(ctx);
   co_return co_await ReadXattrFdSized(fd, name, size);
 }
 
@@ -5918,7 +5901,6 @@ co::Co<absl::StatusOr<XattrBytes>> ListXattrsFdSized(Context &ctx,
                                                      const FileDescriptor &fd,
                                                      size_t size) {
   BackingCall(ctx, request, "ListXattrsFdSized");
-  auto keeps = KeepsRequestState(ctx);
   absl::StatusOr<XattrBytes> read = XattrBytes();
   // One step on one thread, as ReadDerivedXattr's.
   absl::StatusOr<int> made = co_await co::Blocking(
@@ -5931,7 +5913,6 @@ co::Co<absl::StatusOr<std::string>> ReadSymlinkFd(Context &ctx,
                                                   Request &request,
                                                   const FileDescriptor &fd) {
   BackingCall(ctx, request, "statx, readlinkat");
-  auto keeps = KeepsRequestState(ctx);
   CO_ASSIGN_OR_RETURN(struct statx stx, co_await co::syscalls::statx(
                                             fd, "", AT_EMPTY_PATH, STATX_SIZE));
   co_return co_await ReadLinkAt(fd, stx.stx_size);

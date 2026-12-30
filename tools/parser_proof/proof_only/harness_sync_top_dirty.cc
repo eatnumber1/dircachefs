@@ -167,6 +167,7 @@ void CheckNone(const Shape &shape, const DirtyBounds &old,
 }
 
 void ProveShape(Context &ctx, const Shape &shape) {
+  Request state;
   MakeDirectories(shape);
   DirtyBounds old = {.mutation = Any64("old"), .atime = Any64("old-atime")};
   // The bounds are of rows that were there when the point was made (OldEnough).
@@ -179,7 +180,7 @@ void ProveShape(Context &ctx, const Shape &shape) {
   DirtyRow row = {.id = asked.id, .mode = S_IFDIR, .seq = asked.seq};
 
   absl::StatusOr<std::optional<DirtyRow>> top =
-      (point.*Of(TopDirtyTag()))(ctx, ctx.request, row);
+      (point.*Of(TopDirtyTag()))(ctx, state, row);
 
   Check(top.ok() == !g_walk.statement_failed, "statement-failure");
   Check(point.*Of(AskedTag()) == g_walk.asked_backing, "asked-not-noted");

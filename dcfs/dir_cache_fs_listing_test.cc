@@ -664,10 +664,10 @@ class ListingPartsTest : public DirCacheFSTest {
     ASSERT_THAT(ListAndProbe(ctx_, d_), IsOk());
     ASSERT_OK_AND_ASSIGN(whole_, List(d_, false));
     ASSERT_THAT(whole_, ::testing::SizeIs(kDots + kNames));
-    ctx_.request.interrupts = &interrupts_;
+    ctx_.interrupts = &interrupts_;
   }
   void TearDown() override {
-    ctx_.request.interrupts = &NoInterrupts();
+    ctx_.interrupts = &NoInterrupts();
     DirCacheFSTest::TearDown();
   }
 
@@ -1780,7 +1780,7 @@ TEST_F(DirCacheFSTest, AnInterruptedLookupIsAnswered) {
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
   FakeInterrupts interrupts;
-  ctx_.request.interrupts = &interrupts;
+  ctx_.interrupts = &interrupts;
   StartTrace();
   interrupts.at = 1;
   std::shared_ptr<int> probes = CountProbes();
@@ -1790,7 +1790,7 @@ TEST_F(DirCacheFSTest, AnInterruptedLookupIsAnswered) {
   EXPECT_THAT(ChildrenComplete(ctx_, d), IsOkAndHolds(false));
   EXPECT_FALSE(ctx_.db.InTransaction());
   EXPECT_EQ(Lookup(d, "none").second.nodeid, 0U);
-  ctx_.request.interrupts = &NoInterrupts();
+  ctx_.interrupts = &NoInterrupts();
 }
 
 // A directory of more names than one request probes.
@@ -1898,7 +1898,7 @@ TEST_F(DirCacheFSTest, AnInterruptedListingIsTraced) {
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
   FakeInterrupts interrupts;
-  ctx_.request.interrupts = &interrupts;
+  ctx_.interrupts = &interrupts;
   StartTrace();
   // The first is before the second name.
   constexpr int kBeforeTheThird = 2;
@@ -1910,7 +1910,7 @@ TEST_F(DirCacheFSTest, AnInterruptedListingIsTraced) {
   EXPECT_THAT(left, SizeIs(1));
   interrupts.at = 0;
   EXPECT_THAT(List(d, true), IsOkAndHolds(::testing::SizeIs(5)));
-  ctx_.request.interrupts = &NoInterrupts();
+  ctx_.interrupts = &NoInterrupts();
 }
 
 // One that has read a part of the names records those, and the next goes on
@@ -2122,13 +2122,13 @@ TEST_F(DirCacheFSTest, AnInterruptedReaddirOfAnEmptyDirectoryIsWhole) {
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
   FakeInterrupts interrupts;
-  ctx_.request.interrupts = &interrupts;
+  ctx_.interrupts = &interrupts;
   StartTrace();
   interrupts.at = 1;
   EXPECT_THAT(List(d, false), IsOkAndHolds(ElementsAre(".", "..")));
   EXPECT_THAT(List(d, false, /*offset=*/2), IsOkAndHolds(IsEmpty()));
   EXPECT_THAT(IsDirComplete(ctx_, d), IsOkAndHolds(true));
-  ctx_.request.interrupts = &NoInterrupts();
+  ctx_.interrupts = &NoInterrupts();
 }
 
 // Counts how often a name is given an unknown row, or found to have a row.
@@ -2191,7 +2191,7 @@ class ReadingInPartsTest : public DirCacheFSTest {
   void TearDown() override {
     observers_->Remove(&probes_);
     observers_->Remove(&reads_);
-    ctx_.request.interrupts = &NoInterrupts();
+    ctx_.interrupts = &NoInterrupts();
     DirCacheFSTest::TearDown();
   }
 
@@ -2363,7 +2363,7 @@ TEST_F(ReadingInPartsTest, AListingInterruptedAtEachRequestComesToItsEnd) {
   StartCounting();
   FakeInterrupts interrupts;
   interrupts.at = 1;
-  ctx_.request.interrupts = &interrupts;
+  ctx_.interrupts = &interrupts;
   std::vector<std::string> names;
   ListingPart part;
   do {
@@ -2446,7 +2446,7 @@ TEST_F(ReadingInPartsTest, APartWhoseNamesAreGoneIsNotTheEnd) {
   }
   FakeInterrupts interrupts;
   interrupts.at = 1;
-  ctx_.request.interrupts = &interrupts;
+  ctx_.interrupts = &interrupts;
   EXPECT_THAT(List(d_, true, /*offset=*/2), IsOkAndHolds(Not(IsEmpty())));
   EXPECT_THAT(ListWhole(),
               IsOkAndHolds(::testing::UnorderedElementsAreArray(Held())));
@@ -2492,7 +2492,7 @@ TEST_F(ReadingInPartsTest, APartOfNamesGivenBeforeIsNotTheEnd) {
   ASSERT_THAT(MarkDirComplete(ctx_, d_, false), IsOk());
   FakeInterrupts interrupts;
   interrupts.at = 1;
-  ctx_.request.interrupts = &interrupts;
+  ctx_.interrupts = &interrupts;
   EXPECT_THAT(List(d_, true, end), IsOkAndHolds(ElementsAre(last)));
 }
 
@@ -2505,7 +2505,7 @@ TEST_F(ReadingInPartsTest, ATinyBufferReadsNoFurther) {
   ASSERT_THAT(ListOnce(), Not(IsEmpty()));
   FakeInterrupts interrupts;
   interrupts.at = 1;
-  ctx_.request.interrupts = &interrupts;
+  ctx_.interrupts = &interrupts;
   constexpr uint32_t kTiny = 16;
   ASSERT_OK_AND_ASSIGN(ListingPart part,
                        ListPart(d_, true, /*offset=*/2, kTiny));
@@ -2828,7 +2828,7 @@ TEST_F(DirCacheFSTest, ReaddirplusRefreshesItsFirstEntryAndStopsAtALaterOne) {
   ASSERT_THAT(List(d, false), IsOk());
   ASSERT_OK_AND_ASSIGN(InodeId f, Id("f", d));
   FakeInterrupts interrupts;
-  ctx_.request.interrupts = &interrupts;
+  ctx_.interrupts = &interrupts;
   interrupts.at = 1;
   ASSERT_THAT(MarkAttrsUnknown(ctx_, d), IsOk());
   ASSERT_THAT(MarkAttrsUnknown(ctx_, f), IsOk());
@@ -2841,7 +2841,7 @@ TEST_F(DirCacheFSTest, ReaddirplusRefreshesItsFirstEntryAndStopsAtALaterOne) {
   interrupts.at = 0;
   EXPECT_THAT(List(d, true),
               IsOkAndHolds(::testing::ElementsAre(".", "..", "f")));
-  ctx_.request.interrupts = &NoInterrupts();
+  ctx_.interrupts = &NoInterrupts();
 }
 
 // A READDIRPLUS that reads the attributes of a name whose row goes with that
@@ -2968,11 +2968,11 @@ TEST_F(DirCacheFSTest, TraceScenarioInterruptedListing) {
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
   FakeInterrupts interrupts;
-  ctx_.request.interrupts = &interrupts;
+  ctx_.interrupts = &interrupts;
   StartTrace();
   interrupts.at = 1;
   List(d, /*plus=*/true).status().IgnoreError();
-  ctx_.request.interrupts = &NoInterrupts();
+  ctx_.interrupts = &NoInterrupts();
 }
 
 // End to end: the kernel's FUSE_INTERRUPT for the request being served,
@@ -2985,7 +2985,7 @@ TEST_F(DirCacheFSTest, ForgedFuseInterruptStopsAPopulation) {
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
   SessionLoop &loop = LoopFor(se_);
-  ctx_.request.interrupts = &loop;
+  ctx_.interrupts = &loop;
   // (Not traced: the trace spec's initial states range over every subset of
   // the names, 2^200 here.)
   // The readdirplus about to be sent is next_unique_; its caller is
@@ -2999,7 +2999,7 @@ TEST_F(DirCacheFSTest, ForgedFuseInterruptStopsAPopulation) {
   EXPECT_TRUE(KernelReadsEmpty());
   // Not interrupted: served.
   EXPECT_THAT(List(d, true), IsOk());
-  ctx_.request.interrupts = &NoInterrupts();
+  ctx_.interrupts = &NoInterrupts();
 }
 
 }  // namespace

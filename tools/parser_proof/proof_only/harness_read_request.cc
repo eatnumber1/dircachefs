@@ -56,8 +56,8 @@ namespace dcfs {
 namespace {
 
 // The run takes one of these (REQUEST).
-enum class Request { kReadlink, kStatfs, kOpendir, kFsyncdir, kAccess };
-constexpr Request kRequest = REQUEST;
+enum class Handler { kReadlink, kStatfs, kOpendir, kFsyncdir, kAccess };
+constexpr Handler kRequest = REQUEST;
 
 struct Case {
   ReadCase read = {};
@@ -76,11 +76,11 @@ struct Case {
 
 mode_t TypeOf(const Case &c) {
   if (c.other_type) return S_IFREG;
-  return kRequest == Request::kReadlink ? S_IFLNK : S_IFDIR;
+  return kRequest == Handler::kReadlink ? S_IFLNK : S_IFDIR;
 }
 
 bool ServerDecides(const Case &c) {
-  return kRequest == Request::kOpendir && !c.read.local;
+  return kRequest == Handler::kOpendir && !c.read.local;
 }
 
 // The ghosts of `c`.
@@ -106,18 +106,18 @@ void AnObject(const Case &c) {
 
 absl::Status Ask(const Case &c, AskedRequest &asked, DirCacheFS &fs,
                  uint64_t handle) {
+  Request state;
   switch (kRequest) {
-    case Request::kReadlink:
-      return fs.Readlink(fs.context().request, asked.request(), asked.id());
-    case Request::kStatfs:
-      return fs.Statfs(fs.context().request, asked.request(), asked.id());
-    case Request::kOpendir:
-      return fs.Opendir(fs.context().request, asked.request(), asked.id(),
-                        OpendirRequest{});
-    case Request::kFsyncdir:
-      return fs.Fsyncdir(fs.context().request, asked.request(), asked.id(),
+    case Handler::kReadlink:
+      return fs.Readlink(state, asked.request(), asked.id());
+    case Handler::kStatfs:
+      return fs.Statfs(state, asked.request(), asked.id());
+    case Handler::kOpendir:
+      return fs.Opendir(state, asked.request(), asked.id(), OpendirRequest{});
+    case Handler::kFsyncdir:
+      return fs.Fsyncdir(state, asked.request(), asked.id(),
                          {.fh = handle, .datasync = c.datasync});
-    case Request::kAccess:
+    case Handler::kAccess:
       return fs.Access(asked.request(), asked.id(),
                        static_cast<int>(Any32("mask")));
   }
@@ -125,15 +125,14 @@ absl::Status Ask(const Case &c, AskedRequest &asked, DirCacheFS &fs,
 
 // What dcfs answers in `c`.
 absl::Status Answer(const Case &c) {
+  Request state;
   AskedRequest asked(c.read);
   asked.ctx().filesystem.checks_the_requester = ServerDecides(c);
   DirCacheFS &fs = asked.fs();
   uint64_t handle = 0;
   if (c.open_directory) {
     AnObject({});
-    Check(fs.Opendir(fs.context().request, asked.request(), asked.id(),
-                     OpendirRequest{})
-              .ok(),
+    Check(fs.Opendir(state, asked.request(), asked.id(), OpendirRequest{}).ok(),
           "opened-before");
     handle = g_own.handle;
   }
@@ -312,19 +311,19 @@ void ProveAccess() {
 
 void Prove() {
   switch (kRequest) {
-    case Request::kReadlink:
+    case Handler::kReadlink:
       ProveReadlink();
       break;
-    case Request::kStatfs:
+    case Handler::kStatfs:
       ProveStatfs();
       break;
-    case Request::kOpendir:
+    case Handler::kOpendir:
       ProveOpendir();
       break;
-    case Request::kFsyncdir:
+    case Handler::kFsyncdir:
       ProveFsyncdir();
       break;
-    case Request::kAccess:
+    case Handler::kAccess:
       ProveAccess();
       break;
   }

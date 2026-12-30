@@ -20,7 +20,7 @@
 //   it is a set that the object had meanwhile, or nothing if it failed;
 // - a client's own list is read once, as the caller, with the caller's room;
 // - but for the read at a last release, the calls of the daemon's own are
-//   waited for, and the request has its own state after each.
+//   waited for.
 //
 // Not covered: what a fill's guard is (metadata_cache.cc; the stub refuses one
 // that another request changed since its snapshot); a change between the
@@ -33,7 +33,6 @@
 #include <array>
 #include <cerrno>
 #include <cstddef>
-#include <cstdint>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -61,8 +60,6 @@ namespace {
 // The run takes one of these (READ).
 enum class Read { kRefresh, kReleased, kList };
 constexpr Read kRead = READ;
-
-constexpr uint64_t kUnique = 7;  // chosen: any
 
 // No length, where there is no xattr.
 constexpr size_t kNone = ~size_t{0};
@@ -132,28 +129,15 @@ void CheckAsked(const AskedSizes &asked) {
         "read-with-another-size");
 }
 
-// From here another request may have the state of `ctx` during each call that
-// is waited for.
-void ServeAnother(Context &ctx) {
-  ctx.request.unique = kUnique;
-  g_xattr.request = &ctx.request;
-}
-
-// The end of that, where the request has its own state.
-void CheckOwnState(const Context &ctx) {
-  g_xattr.request = nullptr;
-  Check(ctx.request.unique == kUnique && ctx.request.backing_calls <= 2,
-        "state-of-another");
-}
-
 void ProveRefresh(const Case &c) {
   AnObject(c);
   XattrContext ctx;
+  // Its first call was made: the time of that is not asked for again.
+  Request request{.first_backing_call = "first"};
 
-  ServeAnother(ctx.get());
-  absl::Status status =
-      RefreshXattrs(ctx.get(), ctx.get().request, kXattrInode);
-  CheckOwnState(ctx.get());
+  g_xattr.waits = true;
+  absl::Status status = RefreshXattrs(ctx.get(), request, kXattrInode);
+  g_xattr.waits = false;
 
   CheckAsked(g_xattr.lists);
   CheckAsked(g_xattr.values);
@@ -197,12 +181,14 @@ void ProveReleased(const Case &c) {
   AnObject(c);
   StoredXattr first = g_xattr.xattrs[0];
   XattrContext ctx;
+  // Its first call was made: the time of that is not asked for again.
+  Request request{.first_backing_call = "first"};
   if (c.dead) ctx.get().dead_held.insert(kXattrInode);
   FileDescriptor fd;
   g_xattr.fd = -1;
 
   std::optional<Xattrs> set =
-      ReadReleasedXattrs(ctx.get(), ctx.get().request, kXattrInode, fd);
+      ReadReleasedXattrs(ctx.get(), request, kXattrInode, fd);
 
   CheckAsked(g_xattr.lists);
   CheckAsked(g_xattr.values);
@@ -231,15 +217,16 @@ void ProveReleased(const Case &c) {
 void ProveList(const Case &c) {
   AnObject(c);
   XattrContext ctx;
+  // Its first call was made: the time of that is not asked for again.
+  Request request{.first_backing_call = "first"};
 
   Credentials caller = XattrCaller();
   InlineIo io;
-  co::Request<absl::StatusOr<XattrBytes>> request(
-      io, ListXattrsSized(ctx.get(), ctx.get().request, caller, kXattrInode,
-                          c.size));
-  ServeAnother(ctx.get());
-  absl::StatusOr<XattrBytes> list = AnswerAtOnce(io, request);
-  CheckOwnState(ctx.get());
+  co::Request<absl::StatusOr<XattrBytes>> run(
+      io, ListXattrsSized(ctx.get(), request, caller, kXattrInode, c.size));
+  g_xattr.waits = true;
+  absl::StatusOr<XattrBytes> list = AnswerAtOnce(io, run);
+  g_xattr.waits = false;
 
   CheckClosed();
   Check(g_xattr_record.asked == 0, "recorded");

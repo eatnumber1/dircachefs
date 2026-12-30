@@ -45,6 +45,7 @@
 #include "bedrock/status.h"
 #include "dcfs/as_caller.h"
 #include "dcfs/backing.h"
+#include "dcfs/context.h"
 #include "tools/parser_proof/io_ghost.h"
 #include "tools/parser_proof/xattr_change_ghost.h"
 #include "tools/parser_proof/xattr_context.h"
@@ -113,6 +114,8 @@ struct Answer {
 };
 
 Answer Ask(const Credentials &caller, By by) {
+  // Its first call was made: the time of that is not asked for again.
+  Request state{.first_backing_call = "first"};
   std::string_view name = g_xattr_change.name.view();
   std::string_view value = g_xattr_change.value.view();
   int flags = g_xattr_change.flags;
@@ -128,12 +131,11 @@ Answer Ask(const Credentials &caller, By by) {
   if (by == By::kInodeAndFd) open = NumberedFd(kOpenFd);
   Answer answer;
   if (kRemove) {
-    answer.status = RemoveXattr(ctx.get(), ctx.get().request, caller,
-                                kXattrInode, name, open);
+    answer.status =
+        RemoveXattr(ctx.get(), state, caller, kXattrInode, name, open);
   } else {
-    absl::StatusOr<XattrReadBack> set =
-        SetXattr(ctx.get(), ctx.get().request, caller, kXattrInode, name, value,
-                 flags, open);
+    absl::StatusOr<XattrReadBack> set = SetXattr(
+        ctx.get(), state, caller, kXattrInode, name, value, flags, open);
     answer.status = set.status();
     if (set.ok()) answer.read_back = *std::move(set);
   }

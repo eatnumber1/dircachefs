@@ -109,6 +109,8 @@ void CheckTheClientsNames(size_t place, const EarlierDirectory &directory) {
 [[clang::no_destroy]] Storage<XattrContext> g_context;
 
 void Prove() {
+  // Its first call was made: the time of that is not asked for again.
+  Request state{.first_backing_call = "first"};
   // It matters only to the search of the dirty directories.
   g_earlier.on_this_boot = true;
   if constexpr (!kDirty.empty()) {
@@ -135,8 +137,8 @@ void Prove() {
                                      std::move(*Cleared(silly_renames.value)));
   Assume(hidden_files.BeginRun().ok());
 
-  absl::Status found = FindNamesOfEarlierRuns(ctx.get(), ctx.get().request,
-                                              hidden_files, kThisBoot);
+  absl::Status found =
+      FindNamesOfEarlierRuns(ctx.get(), state, hidden_files, kThisBoot);
 
   Check(found.ok() == !g_earlier.failed, "answer");
   if (found.ok()) {

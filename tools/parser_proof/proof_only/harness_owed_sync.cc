@@ -54,6 +54,8 @@ union Storage {
 };
 
 void Prove() {
+  // Its first call was made: the time of that is not asked for again.
+  Request state{.first_backing_call = "first"};
   DurableGhost &g = g_durable;
   FileDescriptor root;
   AnySource(root);
@@ -72,12 +74,10 @@ void Prove() {
   Storage<Context> ctx;
   new (&ctx.value)
       Context{.db = db.value, .mounts = mounts.value, .rng = numbers.value};
-  ctx.value.request.first_backing_call = "first";
   // Startup finds it out before.
   ctx.value.source_read_only_at_start = Either("read-only-at-start");
 
-  absl::Status answer =
-      InitRoot(ctx.value, ctx.value.request, FileDescriptor());
+  absl::Status answer = InitRoot(ctx.value, state, FileDescriptor());
 
   if (owed && !g.owed) {
     Check(!data_error, "data-error-unheard");

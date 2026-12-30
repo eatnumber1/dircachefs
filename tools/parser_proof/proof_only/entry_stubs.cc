@@ -60,7 +60,8 @@ absl::StatusOr<struct statx> ReadAttrsFromFd(Context &, Request &, InodeId id,
 // is held or not, is for harness_readlink.cc (ATTRIBUTES), and so is the wait:
 // here any read may fail, and one that does not may be recorded, but of an
 // object that is open, whose attributes are never recorded.
-co::Co<absl::StatusOr<ReplyAttr>> DirCacheFS::ReadAttr(Request &, InodeId id,
+co::Co<absl::StatusOr<ReplyAttr>> DirCacheFS::ReadAttr(Request &request,
+                                                       InodeId id,
                                                        ReplyAttr /*current*/) {
   co_return [&]() -> absl::StatusOr<ReplyAttr> {
     struct statx stx{};
@@ -70,7 +71,7 @@ co::Co<absl::StatusOr<ReplyAttr>> DirCacheFS::ReadAttr(Request &, InodeId id,
       if (Either("stat-open")) return ToldOfTheUnnamed(AnyErrno());
       stx = StatxOf(id);
     } else {
-      absl::Status refreshed = RefreshAttrs(ctx_, ctx_.request, id, &stx);
+      absl::Status refreshed = RefreshAttrs(ctx_, request, id, &stx);
       if (stx.stx_mask == 0) return refreshed;
     }
     ASSIGN_OR_RETURN(CachedAttr row, RequireAttr(id));

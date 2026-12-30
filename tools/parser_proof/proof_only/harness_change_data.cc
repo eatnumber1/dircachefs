@@ -48,6 +48,7 @@
 
 #include "absl/status/status.h"
 #include "bedrock/status.h"
+#include "dcfs/context.h"
 #include "dcfs/dir_cache_fs.h"
 #include "fusewire/fuse_request.h"
 #include "tools/parser_proof/data_ghost.h"
@@ -70,6 +71,8 @@ constexpr bool kTwoFiles = false;
 constexpr std::array<char, 1> kBytes = {};
 
 absl::Status Ask(DirCacheFS &fs, FuseRequest &request) {
+  // Its first call was made: the time of that is not asked for again.
+  Request state{.first_backing_call = "first"};
   g_data.offset = static_cast<int64_t>(Any64("offset"));
   g_data.flags = Any32("flags");
   if (kChange == Change::kWrite) {
@@ -78,7 +81,7 @@ absl::Status Ask(DirCacheFS &fs, FuseRequest &request) {
     g_data.writeback = Either("writeback");
     Assume(g_data.writeback ? g_data.flags == 0
                             : (g_data.flags & O_ACCMODE) != O_RDONLY);
-    return fs.Write(fs.context().request, request, kDataFile,
+    return fs.Write(state, request, kDataFile,
                     {.fh = kDataHandle,
                      .offset = static_cast<uint64_t>(g_data.offset),
                      .data = kBytes,
@@ -87,15 +90,14 @@ absl::Status Ask(DirCacheFS &fs, FuseRequest &request) {
   }
   g_data.size = Any64("size");
   if (kChange == Change::kFallocate) {
-    return fs.Fallocate(fs.context().request, request, kDataFile,
+    return fs.Fallocate(state, request, kDataFile,
                         {.fh = kDataHandle,
                          .offset = static_cast<uint64_t>(g_data.offset),
                          .length = g_data.size,
                          .mode = g_data.flags});
   }
   g_data.other_offset = static_cast<int64_t>(Any64("other-offset"));
-  return fs.CopyFileRange(fs.context().request, request,
-                          kTwoFiles ? kOtherFile : kDataFile,
+  return fs.CopyFileRange(state, request, kTwoFiles ? kOtherFile : kDataFile,
                           {.fh_in = kTwoFiles ? kOtherHandle : kDataHandle,
                            .off_in = g_data.other_offset,
                            .nodeid_out = kDataFile,

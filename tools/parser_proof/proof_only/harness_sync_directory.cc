@@ -136,6 +136,8 @@ void CheckPassed(const SyncPoint &point, const DirtyRow &row, Looked looked) {
 }
 
 void Prove(InodeId looked_at) {
+  // Not the first, so that no clock is read for it.
+  Request state{.first_backing_call = "an earlier call"};
   DirtyBounds old = {.mutation = Any64("old"), .atime = Any64("old-atime")};
   g_object = {};
   g_turn = {.looked_at = looked_at, .old_mutation = old.mutation};
@@ -153,18 +155,13 @@ void Prove(InodeId looked_at) {
   Storage<absl::BitGen> numbers;
   Storage<Context> ctx;
   new (&ctx.value)
-      Context{.db = db.value,
-              .mounts = mounts.value,
-              .rng = numbers.value,
-              // Not the first, so that no clock is read for it.
-              .request = {.first_backing_call = "an earlier call"}};
+      Context{.db = db.value, .mounts = mounts.value, .rng = numbers.value};
 
   DirtyRow row = AnyRow(looked_at);
   uint64_t bound = row.reason == DirtyReason::kAtime ? old.atime : old.mutation;
   bool due = row.needs != DirtyNeeds::kFailed && row.seq <= bound;
 
-  auto looked =
-      (point.*Of(LookAtDirectoryTag()))(ctx.value, ctx.value.request, row);
+  auto looked = (point.*Of(LookAtDirectoryTag()))(ctx.value, state, row);
 
   Check(g_turn.asked == due, "turn-of-what-is-not-due");
   Check(g_object.opens == (g_turn.given ? 1 : 0), "opens");

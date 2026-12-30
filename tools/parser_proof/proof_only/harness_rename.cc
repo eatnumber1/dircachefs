@@ -105,6 +105,7 @@
 #include <cstdint>
 
 #include "absl/status/status.h"
+#include "dcfs/context.h"
 #include "dcfs/dir_cache_fs.h"
 #include "dcfs/metadata_cache.h"
 #include "fusewire/fuse_request.h"
@@ -392,6 +393,7 @@ bool TakesTheFlags() {
 }
 
 void Prove() {
+  Request state;
   uint32_t flags = Any32("flags");
   g_names.flags =
       kExchange ? flags | RENAME_EXCHANGE : flags & ~uint32_t{RENAME_EXCHANGE};
@@ -414,7 +416,7 @@ void Prove() {
   for (size_t name = 0; name < kNames; ++name) MayKnowTheName(name);
   AnyRest();
 
-  absl::Status answer = Serve([](DirCacheFS &fs, FuseRequest &request) {
+  absl::Status answer = Serve([&state](DirCacheFS &fs, FuseRequest &request) {
     InodeId parent = kIds[kOldDirectory];
     InodeId newparent = kIds[kSecondDirectory];
     if (kOnTheBoundary) {
@@ -425,7 +427,7 @@ void Prove() {
         newparent = kBoundary;
       }
     }
-    return fs.Rename(fs.context().request, request, parent, "a", newparent, "b",
+    return fs.Rename(state, request, parent, "a", newparent, "b",
                      g_names.flags);
   });
 

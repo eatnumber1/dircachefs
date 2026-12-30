@@ -34,6 +34,7 @@
 
 #include "absl/status/status.h"
 #include "bedrock/fd.h"
+#include "dcfs/context.h"
 #include "dcfs/dir_cache_fs.h"
 #include "dcfs/metadata_cache.h"
 #include "fusewire/fuse_request.h"
@@ -44,7 +45,8 @@
 namespace dcfs {
 namespace {
 
-absl::Status Request(DirCacheFS &fs, FuseRequest &request) {
+absl::Status AskIt(DirCacheFS &fs, FuseRequest &request) {
+  Request state;
   FileDescriptor device;
   fs.set_device(device);
   InodeId parent = kIds[kOldDirectory];
@@ -52,7 +54,7 @@ absl::Status Request(DirCacheFS &fs, FuseRequest &request) {
   parent = kBoundary;
   g_names.error = ENOTSUP;
 #endif
-  return fs.Tmpfile(fs.context().request, request, parent,
+  return fs.Tmpfile(state, request, parent,
                     {.flags = g_names.flags, .mode = S_IFREG | g_names.mode});
 }
 
@@ -82,9 +84,8 @@ void Prove() {
   g_names.db.rows[kDestination] = {.present = false};
   AnyRest();
 
-  absl::Status answer = Serve([](DirCacheFS &fs, FuseRequest &request) {
-    return Request(fs, request);
-  });
+  absl::Status answer = Serve(
+      [](DirCacheFS &fs, FuseRequest &request) { return AskIt(fs, request); });
 
   CheckIsOver(answer);
   bool success = g_names.entry_replied;

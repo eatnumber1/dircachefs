@@ -460,10 +460,11 @@ struct Call {
 };
 
 Call RunOnce(Context &ctx, PeriodicSync &sync) {
+  Request state;
   Call call = {.no_time = Either("no-time")};
   ClockReading now = ClockReading(At(g_before.now));
   if (call.no_time) now = ClockReading::Failed(EPERM);
-  call.more = sync.RunDueSyncPoint(ctx.request, now, [&ctx] {
+  call.more = sync.RunDueSyncPoint(state, now, [&ctx] {
     ++g_periodic.begins;
     g_periodic.begun_at = ++g_periodic.events;
     // (It may write the access times of listings, in rows younger than any.)
@@ -642,6 +643,7 @@ void CheckStart(PeriodicSync &sync) {
 }
 
 void Prove() {
+  Request state;
   g_log = {.named = kLines};
   Storage<sqlite3::Connection> db;
   Storage<std::remove_reference_t<decltype(Context::mounts)>> mounts;
@@ -677,7 +679,7 @@ void Prove() {
   CheckStart(sync.value);
   AnyState(ctx.value, sync.value);
   if (kIsAsked) {
-    ProveAsked(ctx.value.request, ctx.value.dirty, sync.value);
+    ProveAsked(state, ctx.value.dirty, sync.value);
   } else {
     ProvePoint(ctx.value, sync.value);
   }

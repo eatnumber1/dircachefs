@@ -565,9 +565,9 @@ absl::StatusOr<struct statx> StatFd(Context &, Request &,
   stx.stx_gid = g_request.group;
   return stx;
 }
-co::Co<absl::StatusOr<struct statx>> CoStatFd(Context &ctx, Request &,
+co::Co<absl::StatusOr<struct statx>> CoStatFd(Context &ctx, Request &request,
                                               const FileDescriptor &fd) {
-  co_return StatFd(ctx, ctx.request, fd);
+  co_return StatFd(ctx, request, fd);
 }
 
 absl::StatusOr<struct statx> ReadPhase3Attrs(Context &, Request &, InodeId id,

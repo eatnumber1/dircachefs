@@ -202,6 +202,7 @@ void CheckWhatWasRead(const Context &ctx, const End &end,
 }
 
 void Prove() {
+  Request state;
   AnyRows();
   Storage<sqlite3::Connection> db;
   Storage<std::remove_reference_t<decltype(Context::mounts)>> mounts;
@@ -225,8 +226,7 @@ void Prove() {
   g_release.fd = &fd;
   struct statx released = {};
   if (end.read_before) released = g_release.stx;
-  EndLastOpen(fs.value, fs.value.context().request, kId, fd, end.writes,
-              end.xattrs, released);
+  EndLastOpen(fs.value, state, kId, fd, end.writes, end.xattrs, released);
 
   Check(g_release.transactions == 0, "transaction-left-open");
   bool still_held = ctx.value.open_files->contains(kId);

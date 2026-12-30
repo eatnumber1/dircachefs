@@ -78,7 +78,8 @@ bool EndsAnOpen(Op op) {
 
 // What is owed since an earlier request, before `request` is served. An error:
 // it is not to be.
-absl::Status CatchUp(DirCacheFS &fs, const ProtocolRequest &request) {
+absl::Status CatchUp(DirCacheFS &fs, Request &state,
+                     const ProtocolRequest &request) {
   absl::Status followed = fs.FollowOverflowIds();
   if (!followed.ok()) {
     if (!EndsAnOpen(request.op)) return followed;
@@ -88,7 +89,7 @@ absl::Status CatchUp(DirCacheFS &fs, const ProtocolRequest &request) {
   // have a row again would be served as one with none, and a change of it leave
   // its row, and what that says, as they were.
   bool settled = !fs.HasReinstated() || EndsAnOpen(request.op) ||
-                 fs.SettleReinstated(fs.context().request);
+                 fs.SettleReinstated(state);
   if (settled) return absl::OkStatus();
   return ErrnoToStatus(
       EIO, "Could not read whether a removed object has its row again");
@@ -98,10 +99,16 @@ void AnswerAsTheSource(const DirCacheFS &fs, absl::Status &status) {
   if (!status.ok()) status = fs.AsTheSourceAnswers(std::move(status));
 }
 
+// dcfs's state of the request that `in` brings, which has done nothing yet.
+Request Begun(const Incoming &in) {
+  return {.unique = in.request.header.unique,
+          .interrupts = in.fs.context().interrupts};
+}
+
 // Serves one request as one frame of the protocol events (see
 // dcfs/protocol_events.h), which ends after the reply; a periodic sync
-// point after it is a frame of its own (AfterRequest). `handler(fs, fr)`
-// returns the status to reply.
+// point after it is a frame of its own (AfterRequest).
+// `handler(fs, state, fr)` returns the status to reply.
 //
 // It is also one frame of the runtime invariant checks
 // (ProtocolEvents::CheckRequestBegin), around the protocol-event frame: its end
@@ -112,55 +119,52 @@ void Serve(const Incoming &in, const ProtocolRequest &unnumbered,
   FuseRequest fr(in.sink, in.request);
   DirCacheFS &fs = in.fs;
   Context &ctx = fs.context();
-  // SessionLoop published the request's unique before it dispatched this.
+  Request state = Begun(in);
   ProtocolRequest request = unnumbered;
-  request.unique = ctx.request.unique;
-  ctx.request.backing_calls = 0;
-  ctx.request.first_backing_call = {};
+  request.unique = state.unique;
   ClockReading arrived = ctx.now();
   fs.spinups().Begins(arrived);
   ctx.events->CheckRequestBegin(ctx, fs.bookkeeping(), request);
   // The request interruption points ask about (fusewire/interrupts.h).
-  ctx.request.interrupts->Begin(in.request.header.unique, fr.caller_thread());
+  state.interrupts->Begin(state.unique, fr.caller_thread());
   {
     RequestScope scope(*ctx.events, ctx, request);
     // A name mountpoints= names, whose mount is missing if this
     // reaches dcfs, is its empty directory (DirCacheFS::ServeMountpoint).
     std::optional<std::string> mountpoint = fs.MountpointOf(request);
     if (!mountpoint.has_value() && ctx.mountpoints.MarksFirstRecords()) {
-      fs.LookAtSides(fs.context().request, request);
+      fs.LookAtSides(state, request);
     }
     std::optional<absl::Status> failed = fs.TakeFailedMake(fr, request);
     bool of_another = !EndsAnOpen(request.op) && fs.MeansAnotherObject(request);
     absl::Status status = scope.Finish([&]() -> absl::Status {
       if (failed.has_value()) return *std::move(failed);
       if (of_another) return fr.ReplyErrno(ESTALE);
-      RETURN_IF_ERROR(CatchUp(fs, request));
-      if (!mountpoint.has_value()) return handler(fs, fr);
-      return fs.ServeMountpoint(fs.context().request, fr, request, *mountpoint,
-                                [&] { return handler(fs, fr); });
+      RETURN_IF_ERROR(CatchUp(fs, state, request));
+      if (!mountpoint.has_value()) return handler(fs, state, fr);
+      return fs.ServeMountpoint(state, fr, request, *mountpoint,
+                                [&] { return handler(fs, state, fr); });
     }());
     AnswerAsTheSource(fs, status);
     // Before the next request can reach a nodeid the request gave its row
     // back to without an entry reply (a listing's), or the invariant
     // checks read it.
-    fs.SettleReinstated(fs.context().request);
+    fs.SettleReinstated(state);
     fs.ReconcileUnmarked();
-    LogRequest(fs, request, status, ctx.request);
+    LogRequest(fs, request, status, state);
     fr.ReplyFailureAndLogIfNotOk(status);
     int errnum = fr.replied() ? fr.errno_sent() : kNotReplied;
     ctx.events->Replied(ctx, errnum);
-    fs.spinups().Answered(request, ctx.request.backing_calls != 0, errnum,
-                          arrived);
+    fs.spinups().Answered(request, state.backing_calls != 0, errnum, arrived);
   }
-  ctx.request.interrupts->End();
+  state.interrupts->End();
   ctx.events->CheckRequestEnd(ctx, fs.bookkeeping(), request);
 }
 
 void Lookup(const Incoming &in, const LookupRequest &r) {
   Serve(in, {.op = Op::kLookup, .ino = in.ino(), .name = r.name},
-        [&](DirCacheFS &fs, FuseRequest &fr) {
-          return fs.Lookup(fs.context().request, fr, in.node(), r.name);
+        [&](DirCacheFS &fs, Request &state, FuseRequest &fr) {
+          return fs.Lookup(state, fr, in.node(), r.name);
         });
 }
 
@@ -171,12 +175,13 @@ void Forget(const Incoming &in, const ForgetRequest &r) {
   DirCacheFS &fs = in.fs;
   Context &ctx = fs.context();
   fs.spinups().Begins(ctx.now());
+  Request state = Begun(in);
   ProtocolRequest request{
-      .op = Op::kForget, .ino = in.ino(), .unique = ctx.request.unique};
+      .op = Op::kForget, .ino = in.ino(), .unique = state.unique};
   ctx.events->CheckRequestBegin(ctx, fs.bookkeeping(), request);
   ctx.events->CheckForgetting(ctx, fs.bookkeeping(), in.request.header.nodeid,
                               r.nlookup);
-  fs.Forget(fs.context().request, fr, in.node(), r.nlookup);
+  fs.Forget(state, fr, in.node(), r.nlookup);
   ctx.events->CheckRequestEnd(ctx, fs.bookkeeping(), request);
 }
 
@@ -185,23 +190,24 @@ void ForgetMulti(const Incoming &in, const BatchForgetRequest &r) {
   DirCacheFS &fs = in.fs;
   Context &ctx = fs.context();
   fs.spinups().Begins(ctx.now());
+  Request state = Begun(in);
   ProtocolRequest request{
       .op = Op::kBatchForget,
       .ino = r.forgets.empty() ? 0 : static_cast<Ino>(r.forgets[0].nodeid),
-      .unique = ctx.request.unique};
+      .unique = state.unique};
   ctx.events->CheckRequestBegin(ctx, fs.bookkeeping(), request);
   for (const ForgetOne &forget : r.forgets) {
     ctx.events->CheckForgetting(ctx, fs.bookkeeping(), forget.nodeid,
                                 forget.nlookup);
   }
-  fs.ForgetMulti(fs.context().request, fr, r.forgets);
+  fs.ForgetMulti(state, fr, r.forgets);
   ctx.events->CheckRequestEnd(ctx, fs.bookkeeping(), request);
 }
 
 void Getattr(const Incoming &in, const GetattrRequest & /*r*/) {
   Serve(in, {.op = Op::kGetattr, .ino = in.ino()},
-        [&](DirCacheFS &fs, FuseRequest &fr) {
-          return fs.Getattr(fs.context().request, fr, in.node());
+        [&](DirCacheFS &fs, Request &state, FuseRequest &fr) {
+          return fs.Getattr(state, fr, in.node());
         });
 }
 
@@ -209,52 +215,50 @@ void Setattr(const Incoming &in, const SetattrRequest &r) {
   Serve(
       in,
       {.op = Op::kSetattr, .ino = in.ino(), .flags = NamedValidBits(r.changes)},
-      [&](DirCacheFS &fs, FuseRequest &fr) {
-        return fs.Setattr(fs.context().request, fr, in.node(), r);
+      [&](DirCacheFS &fs, Request &state, FuseRequest &fr) {
+        return fs.Setattr(state, fr, in.node(), r);
       });
 }
 
 void Readlink(const Incoming &in, const ReadlinkRequest & /*r*/) {
   Serve(in, {.op = Op::kReadlink, .ino = in.ino()},
-        [&](DirCacheFS &fs, FuseRequest &fr) {
-          return fs.Readlink(fs.context().request, fr, in.node());
+        [&](DirCacheFS &fs, Request &state, FuseRequest &fr) {
+          return fs.Readlink(state, fr, in.node());
         });
 }
 
 void Mknod(const Incoming &in, const MknodRequest &r) {
   Serve(in, {.op = Op::kMknod, .ino = in.ino(), .name = r.name},
-        [&](DirCacheFS &fs, FuseRequest &fr) {
-          return fs.Mknod(fs.context().request, fr, in.node(), r.name, r.mode,
-                          r.rdev);
+        [&](DirCacheFS &fs, Request &state, FuseRequest &fr) {
+          return fs.Mknod(state, fr, in.node(), r.name, r.mode, r.rdev);
         });
 }
 
 void Mkdir(const Incoming &in, const MkdirRequest &r) {
   Serve(in, {.op = Op::kMkdir, .ino = in.ino(), .name = r.name},
-        [&](DirCacheFS &fs, FuseRequest &fr) {
-          return fs.Mkdir(fs.context().request, fr, in.node(), r.name, r.mode);
+        [&](DirCacheFS &fs, Request &state, FuseRequest &fr) {
+          return fs.Mkdir(state, fr, in.node(), r.name, r.mode);
         });
 }
 
 void Unlink(const Incoming &in, const UnlinkRequest &r) {
   Serve(in, {.op = Op::kUnlink, .ino = in.ino(), .name = r.name},
-        [&](DirCacheFS &fs, FuseRequest &fr) {
-          return fs.Unlink(fs.context().request, fr, in.node(), r.name);
+        [&](DirCacheFS &fs, Request &state, FuseRequest &fr) {
+          return fs.Unlink(state, fr, in.node(), r.name);
         });
 }
 
 void Rmdir(const Incoming &in, const RmdirRequest &r) {
   Serve(in, {.op = Op::kRmdir, .ino = in.ino(), .name = r.name},
-        [&](DirCacheFS &fs, FuseRequest &fr) {
-          return fs.Rmdir(fs.context().request, fr, in.node(), r.name);
+        [&](DirCacheFS &fs, Request &state, FuseRequest &fr) {
+          return fs.Rmdir(state, fr, in.node(), r.name);
         });
 }
 
 void Symlink(const Incoming &in, const SymlinkRequest &r) {
   Serve(in, {.op = Op::kSymlink, .ino = in.ino(), .name = r.name},
-        [&](DirCacheFS &fs, FuseRequest &fr) {
-          return fs.Symlink(fs.context().request, fr, r.target, in.node(),
-                            r.name);
+        [&](DirCacheFS &fs, Request &state, FuseRequest &fr) {
+          return fs.Symlink(state, fr, r.target, in.node(), r.name);
         });
 }
 
@@ -266,8 +270,8 @@ void Rename(const Incoming &in, const RenameRequest &r) {
          .newparent = static_cast<Ino>(r.newdir),
          .newname = r.newname,
          .flags = r.flags},
-        [&](DirCacheFS &fs, FuseRequest &fr) {
-          return fs.Rename(fs.context().request, fr, in.node(), r.oldname,
+        [&](DirCacheFS &fs, Request &state, FuseRequest &fr) {
+          return fs.Rename(state, fr, in.node(), r.oldname,
                            static_cast<InodeId>(r.newdir), r.newname, r.flags);
         });
 }
@@ -286,103 +290,101 @@ void Link(const Incoming &in, const LinkRequest &r) {
          .ino = static_cast<Ino>(r.oldnodeid),
          .newparent = in.ino(),
          .newname = r.newname},
-        [&](DirCacheFS &fs, FuseRequest &fr) {
-          return fs.Link(fs.context().request, fr, src, in.node(), r.newname);
+        [&](DirCacheFS &fs, Request &state, FuseRequest &fr) {
+          return fs.Link(state, fr, src, in.node(), r.newname);
         });
 }
 
 void Open(const Incoming &in, const OpenRequest &r) {
   Serve(in, {.op = Op::kOpen, .ino = in.ino()},
-        [&](DirCacheFS &fs, FuseRequest &fr) {
-          return fs.Open(fs.context().request, fr, in.node(), r);
+        [&](DirCacheFS &fs, Request &state, FuseRequest &fr) {
+          return fs.Open(state, fr, in.node(), r);
         });
 }
 
 void Read(const Incoming &in, const ReadRequest &r) {
   Serve(in, {.op = Op::kRead, .ino = in.ino()},
-        [&](DirCacheFS &fs, FuseRequest &fr) {
-          return fs.Read(fs.context().request, fr, in.node(), r);
+        [&](DirCacheFS &fs, Request &state, FuseRequest &fr) {
+          return fs.Read(state, fr, in.node(), r);
         });
 }
 
 void Write(const Incoming &in, const WriteRequest &r) {
   Serve(in, {.op = Op::kWrite, .ino = in.ino()},
-        [&](DirCacheFS &fs, FuseRequest &fr) {
-          return fs.Write(fs.context().request, fr, in.node(), r);
+        [&](DirCacheFS &fs, Request &state, FuseRequest &fr) {
+          return fs.Write(state, fr, in.node(), r);
         });
 }
 
 void Flush(const Incoming &in, const FlushRequest &r) {
   Serve(in, {.op = Op::kFlush, .ino = in.ino()},
-        [&](DirCacheFS &fs, FuseRequest &fr) {
-          return fs.Flush(fs.context().request, fr, in.node(), r);
+        [&](DirCacheFS &fs, Request &state, FuseRequest &fr) {
+          return fs.Flush(state, fr, in.node(), r);
         });
 }
 
 void Release(const Incoming &in, const ReleaseRequest &r) {
   Serve(in, {.op = Op::kRelease, .ino = in.ino()},
-        [&](DirCacheFS &fs, FuseRequest &fr) {
-          return fs.Release(fs.context().request, fr, in.node(), r);
+        [&](DirCacheFS &fs, Request &state, FuseRequest &fr) {
+          return fs.Release(state, fr, in.node(), r);
         });
 }
 
 void Fsync(const Incoming &in, const FsyncRequest &r) {
   Serve(in, {.op = Op::kFsync, .ino = in.ino()},
-        [&](DirCacheFS &fs, FuseRequest &fr) {
-          return fs.Fsync(fs.context().request, fr, in.node(), r);
+        [&](DirCacheFS &fs, Request &state, FuseRequest &fr) {
+          return fs.Fsync(state, fr, in.node(), r);
         });
 }
 
 void Opendir(const Incoming &in, const OpendirRequest &r) {
   Serve(in, {.op = Op::kOpendir, .ino = in.ino()},
-        [&](DirCacheFS &fs, FuseRequest &fr) {
-          return fs.Opendir(fs.context().request, fr, in.node(), r);
+        [&](DirCacheFS &fs, Request &state, FuseRequest &fr) {
+          return fs.Opendir(state, fr, in.node(), r);
         });
 }
 
 void Readdir(const Incoming &in, const ReaddirRequest &r) {
   auto off = static_cast<off_t>(r.offset);
   Serve(in, {.op = Op::kReaddir, .ino = in.ino(), .offset = off},
-        [&](DirCacheFS &fs, FuseRequest &fr) {
-          return fs.Readdir(fs.context().request, fr, in.node(), r.fh, r.size,
-                            off);
+        [&](DirCacheFS &fs, Request &state, FuseRequest &fr) {
+          return fs.Readdir(state, fr, in.node(), r.fh, r.size, off);
         });
 }
 
 void Readdirplus(const Incoming &in, const ReaddirplusRequest &r) {
   auto off = static_cast<off_t>(r.offset);
   Serve(in, {.op = Op::kReaddirplus, .ino = in.ino(), .offset = off},
-        [&](DirCacheFS &fs, FuseRequest &fr) {
-          return fs.Readdirplus(fs.context().request, fr, in.node(), r.fh,
-                                r.size, off);
+        [&](DirCacheFS &fs, Request &state, FuseRequest &fr) {
+          return fs.Readdirplus(state, fr, in.node(), r.fh, r.size, off);
         });
 }
 
 void Releasedir(const Incoming &in, const ReleasedirRequest &r) {
   Serve(in, {.op = Op::kReleasedir, .ino = in.ino()},
-        [&](DirCacheFS &fs, FuseRequest &fr) {
+        [&](DirCacheFS &fs, Request & /*state*/, FuseRequest &fr) {
           return fs.Releasedir(fr, in.node(), r);
         });
 }
 
 void Fsyncdir(const Incoming &in, const FsyncdirRequest &r) {
   Serve(in, {.op = Op::kFsyncdir, .ino = in.ino()},
-        [&](DirCacheFS &fs, FuseRequest &fr) {
-          return fs.Fsyncdir(fs.context().request, fr, in.node(), r);
+        [&](DirCacheFS &fs, Request &state, FuseRequest &fr) {
+          return fs.Fsyncdir(state, fr, in.node(), r);
         });
 }
 
 void Statfs(const Incoming &in, const StatfsRequest & /*r*/) {
   Serve(in, {.op = Op::kStatfs, .ino = in.ino()},
-        [&](DirCacheFS &fs, FuseRequest &fr) {
-          return fs.Statfs(fs.context().request, fr, in.node());
+        [&](DirCacheFS &fs, Request &state, FuseRequest &fr) {
+          return fs.Statfs(state, fr, in.node());
         });
 }
 
 void Setxattr(const Incoming &in, const SetxattrRequest &r) {
   Serve(in, {.op = Op::kSetxattr, .ino = in.ino()},
-        [&](DirCacheFS &fs, FuseRequest &fr) {
-          return fs.Setxattr(fs.context().request, fr, in.node(), r.name,
+        [&](DirCacheFS &fs, Request &state, FuseRequest &fr) {
+          return fs.Setxattr(state, fr, in.node(), r.name,
                              std::string_view(r.value.data(), r.value.size()),
                              static_cast<int>(r.flags));
         });
@@ -390,58 +392,57 @@ void Setxattr(const Incoming &in, const SetxattrRequest &r) {
 
 void Getxattr(const Incoming &in, const GetxattrRequest &r) {
   Serve(in, {.op = Op::kGetxattr, .ino = in.ino()},
-        [&](DirCacheFS &fs, FuseRequest &fr) {
-          return fs.Getxattr(fs.context().request, fr, in.node(), r.name,
-                             r.size);
+        [&](DirCacheFS &fs, Request &state, FuseRequest &fr) {
+          return fs.Getxattr(state, fr, in.node(), r.name, r.size);
         });
 }
 
 void Listxattr(const Incoming &in, const ListxattrRequest &r) {
   Serve(in, {.op = Op::kListxattr, .ino = in.ino()},
-        [&](DirCacheFS &fs, FuseRequest &fr) {
-          return fs.Listxattr(fs.context().request, fr, in.node(), r.size);
+        [&](DirCacheFS &fs, Request &state, FuseRequest &fr) {
+          return fs.Listxattr(state, fr, in.node(), r.size);
         });
 }
 
 void Removexattr(const Incoming &in, const RemovexattrRequest &r) {
   Serve(in, {.op = Op::kRemovexattr, .ino = in.ino()},
-        [&](DirCacheFS &fs, FuseRequest &fr) {
-          return fs.Removexattr(fs.context().request, fr, in.node(), r.name);
+        [&](DirCacheFS &fs, Request &state, FuseRequest &fr) {
+          return fs.Removexattr(state, fr, in.node(), r.name);
         });
 }
 
 void Access(const Incoming &in, const AccessRequest &r) {
   Serve(in, {.op = Op::kAccess, .ino = in.ino()},
-        [&](DirCacheFS &fs, FuseRequest &fr) {
+        [&](DirCacheFS &fs, Request & /*state*/, FuseRequest &fr) {
           return fs.Access(fr, in.node(), static_cast<int>(r.mask));
         });
 }
 
 void Create(const Incoming &in, const CreateRequest &r) {
   Serve(in, {.op = Op::kCreate, .ino = in.ino(), .name = r.name},
-        [&](DirCacheFS &fs, FuseRequest &fr) {
-          return fs.Create(fs.context().request, fr, in.node(), r);
+        [&](DirCacheFS &fs, Request &state, FuseRequest &fr) {
+          return fs.Create(state, fr, in.node(), r);
         });
 }
 
 void Fallocate(const Incoming &in, const FallocateRequest &r) {
   Serve(in, {.op = Op::kFallocate, .ino = in.ino()},
-        [&](DirCacheFS &fs, FuseRequest &fr) {
-          return fs.Fallocate(fs.context().request, fr, in.node(), r);
+        [&](DirCacheFS &fs, Request &state, FuseRequest &fr) {
+          return fs.Fallocate(state, fr, in.node(), r);
         });
 }
 
 void CopyFileRange(const Incoming &in, const CopyFileRangeRequest &r) {
   Serve(in, {.op = Op::kCopyFileRange, .ino = static_cast<Ino>(r.nodeid_out)},
-        [&](DirCacheFS &fs, FuseRequest &fr) {
-          return fs.CopyFileRange(fs.context().request, fr, in.node(), r);
+        [&](DirCacheFS &fs, Request &state, FuseRequest &fr) {
+          return fs.CopyFileRange(state, fr, in.node(), r);
         });
 }
 
 void Lseek(const Incoming &in, const LseekRequest &r) {
   Serve(in, {.op = Op::kLseek, .ino = in.ino()},
-        [&](DirCacheFS &fs, FuseRequest &fr) {
-          return fs.Lseek(fs.context().request, fr, in.node(), r);
+        [&](DirCacheFS &fs, Request &state, FuseRequest &fr) {
+          return fs.Lseek(state, fr, in.node(), r);
         });
 }
 
@@ -454,7 +455,8 @@ void SyncIoctl(const Incoming &in) {
   FuseRequest fr(in.sink, in.request);
   DirCacheFS &fs = in.fs;
   fs.spinups().Begins(fs.context().now());
-  absl::Status synced = fs.SyncNow(fs.context().request);
+  Request state = Begun(in);
+  absl::Status synced = fs.SyncNow(state);
   // The program asked and is told; the daemon carries on (unless the
   // cache's durable point failed, which ends the run as any does). SyncNow
   // logged a failure: a backing's through WarnFailedSync's limit, the
@@ -503,17 +505,17 @@ void Ioctl(const Incoming &in, const FuseIoctlRequest &r) {
          .ino = in.ino(),
          .flags = r.cmd,
          .ioctl_arg = ioctl_arg},
-        [&](DirCacheFS &fs, FuseRequest &fr) {
-          return fs.Ioctl(fs.context().request, fr, in.node(), r.cmd, r.arg,
-                          r.flags, std::string_view(r.in.data(), r.in.size()),
+        [&](DirCacheFS &fs, Request &state, FuseRequest &fr) {
+          return fs.Ioctl(state, fr, in.node(), r.cmd, r.arg, r.flags,
+                          std::string_view(r.in.data(), r.in.size()),
                           r.out_size);
         });
 }
 
 void Tmpfile(const Incoming &in, const TmpfileRequest &r) {
   Serve(in, {.op = Op::kTmpfile, .ino = in.ino()},
-        [&](DirCacheFS &fs, FuseRequest &fr) {
-          return fs.Tmpfile(fs.context().request, fr, in.node(), r);
+        [&](DirCacheFS &fs, Request &state, FuseRequest &fr) {
+          return fs.Tmpfile(state, fr, in.node(), r);
         });
 }
 
@@ -592,7 +594,8 @@ void FuseDispatch::Destroy() {
   // to record, and no invariant of it to check.
   if (!fs_.CacheFailure().ok()) return;
   fs_.context().events->CheckDestroying(fs_.context(), fs_.bookkeeping());
-  fs_.Destroy(fs_.context().request);
+  Request state;  // No request asks for it: SessionLoop keeps DESTROY.
+  fs_.Destroy(state);
   fs_.context().events->CheckDestroyed(fs_.context(), fs_.bookkeeping());
 }
 

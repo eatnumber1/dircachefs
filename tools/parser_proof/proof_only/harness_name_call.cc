@@ -62,28 +62,30 @@ absl::Status DescriptorOf(absl::StatusOr<FileDescriptor> made) {
 
 absl::Status Ask(Context &ctx, const Credentials &caller,
                  const FileDescriptor &given) {
+  // Its first call was made: the time of that is not asked for again.
+  Request state{.first_backing_call = "first"};
   auto flags = static_cast<int>(g_calls.flags);
   switch (kCall) {
     case Call::kRename:
-      return RenameAt(ctx, ctx.request, caller, kParent, kName,
-                      g_calls.new_parent, kNewName, g_calls.flags);
+      return RenameAt(ctx, state, caller, kParent, kName, g_calls.new_parent,
+                      kNewName, g_calls.flags);
     case Call::kLink:
-      return LinkAt(ctx, ctx.request, caller, kSource, kParent, kName);
+      return LinkAt(ctx, state, caller, kSource, kParent, kName);
     case Call::kUnlink:
-      return UnlinkAt(ctx, ctx.request, caller, kParent, kName, flags);
+      return UnlinkAt(ctx, state, caller, kParent, kName, flags);
     case Call::kMkdir:
-      return MkdirAt(ctx, ctx.request, caller, given, kName, g_calls.mode);
+      return MkdirAt(ctx, state, caller, given, kName, g_calls.mode);
     case Call::kMknod:
-      return MknodAt(ctx, ctx.request, caller, given, kName, g_calls.mode,
+      return MknodAt(ctx, state, caller, given, kName, g_calls.mode,
                      g_calls.device);
     case Call::kSymlink:
-      return SymlinkAt(ctx, ctx.request, caller, given, kName, kTarget);
+      return SymlinkAt(ctx, state, caller, given, kName, kTarget);
     case Call::kCreate:
-      return DescriptorOf(CreateAt(ctx, ctx.request, caller, given, kName,
-                                   flags, g_calls.mode));
+      return DescriptorOf(
+          CreateAt(ctx, state, caller, given, kName, flags, g_calls.mode));
     case Call::kTmpfile:
       return DescriptorOf(
-          TmpfileAt(ctx, ctx.request, caller, given, flags, g_calls.mode));
+          TmpfileAt(ctx, state, caller, given, flags, g_calls.mode));
   }
   __builtin_unreachable();
 }
